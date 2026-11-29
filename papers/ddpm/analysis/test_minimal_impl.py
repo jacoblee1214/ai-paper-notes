@@ -8,7 +8,7 @@ import math
 import pytest
 import torch
 
-from minimal_impl import (DT, GMM, Schedule, forward_marginal_variance, gaussian_sampler_variances, kl_iso, l_simple_samples,
+from minimal_impl import (DT, EmpiricalDenoiser, GMM, Schedule, forward_marginal_variance, gaussian_sampler_variances, kl_iso, l_simple_samples,
                           marginal_kl_terms, posterior_mean_var, q_sample, sample, toy_mixture_1d, toy_mixture_2d)
 
 SCH = Schedule.linear(1000, 1e-4, 0.02)
@@ -216,3 +216,97 @@ def test_official_unet_parameter_count_matches_paper():
     from paper_arithmetic import count_unet
     assert count_unet(128, (1, 2, 2, 2), 2, (16,), 32) == pytest.approx(35.7e6, rel=0.005)
     assert count_unet(128, (1, 1, 2, 2, 4, 4), 2, (16,), 256) == pytest.approx(114e6, rel=0.005)
+
+
+# ---------- A1: 경험적 denoiser (폭 0 GMM) ----------
+def _pts(n=12, d=3, seed=0):
+    return torch.randn(n, d, generator=gen(seed), dtype=DT) * 1.3
+
+
+def test_empirical_denoiser_equals_zero_width_gmm():
+    pts = _pts()
+    emp = EmpiricalDenoiser(pts)
+    g0 = GMM(torch.full((12,), 1 / 12, dtype=DT), pts, torch.eye(3, dtype=DT).expand(12, 3, 3) * 1e-12)
+    g = gen(1)
+    for t in (3, 50, 400, 1000):
+        ab = SCH.abar[t - 1]
+        xt = q_sample(emp.sample(500, g), ab, torch.randn(500, 3, generator=g, dtype=DT))
+        assert torch.allclose(emp.x0_hat(xt, ab), g0.x0_hat(xt, ab), atol=1e-7)
+        assert torch.allclose(emp.eps_star(xt, ab), g0.eps_star(xt, ab), atol=1e-7 / math.sqrt(1 - float(ab)) + 1e-9)
+        assert torch.allclose(emp.cond_var_trace(xt, ab), g0.cond_var_trace(xt, ab), atol=1e-7)
+
+
+def test_empirical_eps_star_is_minus_scaled_score_of_the_noised_empirical_law():
+    pts = _pts()
+    emp = EmpiricalDenoiser(pts)
+    ab = SCH.abar[99]
+    xt = (torch.randn(20, 3, generator=gen(2), dtype=DT) * 1.5).requires_grad_(True)
+    score = torch.autograd.grad(emp.at(float(ab)).log_prob(xt).sum(), xt)[0]
+    assert torch.allclose(emp.eps_star(xt.detach(), ab), -math.sqrt(1 - float(ab)) * score, atol=1e-9)
+
+
+def test_empirical_f_t_goes_from_zero_to_one():
+    # 점 목록이면 t가 작을 때 사후가 한 점으로 모여 f_t -> 0, t가 크면 f_T -> 1 (표준화된 점 목록)
+    pts = _pts(40, 4, 3)
+    pts = (pts - pts.mean(0)) / pts.std(0, unbiased=False)
+    emp = EmpiricalDenoiser(pts)
+    g = gen(3)
+    f = []
+    for t in (1, 1000):
+        ab = SCH.abar[t - 1]
+        xt = q_sample(emp.sample(4000, g), ab, torch.randn(4000, 4, generator=g, dtype=DT))
+        f.append(float(emp.cond_var_trace(xt, ab).mean()) / (4 * float(1 - ab)))
+    assert f[0] < 1e-3 and f[1] == pytest.approx(1.0, abs=2e-2)
+
+
+def test_empirical_sampler_collapses_onto_training_points_with_many_steps():
+    pts = _pts(6, 3, 4)
+    emp = EmpiricalDenoiser(pts)
+    sch = SCH.respace(sorted({int(round(v)) for v in torch.linspace(1, 1000, 250).tolist()}))
+    x = sample(emp.eps_star, sch, 300, 3, "beta_tilde", gen(4))
+    d = torch.cdist(x, pts).min(1).values
+    nn_spacing = torch.cdist(pts, pts).fill_diagonal_(float("inf")).min(1).values.median()
+    assert float(d.max()) < 0.05 * float(nn_spacing)  # 모든 표본이 학습점 근처(기억)
+
+
+def test_single_point_empirical_denoiser_is_exact_point_mass():
+    pt = torch.tensor([[0.3, -1.2]], dtype=DT)
+    emp = EmpiricalDenoiser(pt)
+    xt = torch.randn(5, 2, generator=gen(5), dtype=DT)
+    assert torch.allclose(emp.x0_hat(xt, SCH.abar[10]), pt.expand(5, 2))
+    assert float(emp.cond_var_trace(xt, SCH.abar[10]).abs().max()) < 1e-12
+
+
+# ---------- R2: Analytic-DPM 최적 분산 ----------
+def test_analytic_dpm_coefficient_equals_our_closed_form():
+    # (sqrt(bbar/alpha) - sqrt(bbar_prev - beta~))^2 = beta^2/(alpha bbar) = c0^2 (1-abar)/abar  (스케줄만으로 정확)
+    sch = SCH.respace(sorted({int(round(v)) for v in torch.linspace(1, 1000, 50).tolist()}))
+    for i in range(1, sch.T):
+        ab, abp, a, b = (float(v[i]) for v in (sch.abar, sch.abar_prev, sch.alphas, sch.betas))
+        coef = (math.sqrt((1 - ab) / a) - math.sqrt((1 - abp) - float(sch.beta_tilde[i]))) ** 2
+        c0 = math.sqrt(abp) * b / (1 - ab)
+        assert coef == pytest.approx(c0 * c0 * (1 - ab) / ab, rel=1e-9)
+        assert coef == pytest.approx(b * b / (a * (1 - ab)), rel=1e-9)
+
+
+def test_sigma_star_between_beta_tilde_and_beta_and_matches_rao_blackwell():
+    from gmm_proxy import sigma_star, sigma_star_closed
+    data = toy_mixture_1d()
+    sch = SCH.respace(sorted({int(round(v)) for v in torch.linspace(1, 1000, 20).tolist()}))
+    a, _ = sigma_star(data, sch, 40000, gen(8))
+    b = sigma_star_closed(data, sch, 4000, gen(9))
+    assert torch.allclose(a[1:], b[1:], rtol=0.02)
+    # 상계·하계는 기댓값에서 성립하고 MC 추정은 몇 % 흔들린다(f_t가 1에 가까운 1차원 혼합에서 특히)
+    assert bool(((a[1:] >= sch.beta_tilde[1:] * 0.98) & (a[1:] <= sch.betas[1:] * 1.02)).all())
+
+
+def test_kl_excess_of_a_variance_matches_closed_form():
+    # 정확한 eps*에서 항 KL(q(x_{t-1}|x_t) || N(mu*, s2 I))의 s2 의존은 (D/2)(r - 1 - ln r), r = sigma*^2/s2 (짝 표본 MC로 확인)
+    from gmm_proxy import analytic_excess, marginal_kl_multi, sigma_star
+    data = toy_mixture_2d()
+    sch = SCH.respace(sorted({int(round(v)) for v in torch.linspace(1, 1000, 10).tolist()}))
+    ss, _ = sigma_star(data, sch, 40000, gen(10))
+    kl = marginal_kl_multi(data, sch, {"star": ss, "beta": sch.sigma2("beta")}, 40000, gen(11))
+    mc, se = kl["beta"]["pair_diff_vs_star"], kl["beta"]["pair_se"]
+    assert mc > 0
+    assert abs(mc - analytic_excess(ss, sch.sigma2("beta"), 2)) < 4 * se + 0.01 * mc

@@ -44,6 +44,8 @@ class Schedule:
 
     def sigma2(self, mode):
         """reverse 분산 sigma_t^2. 'beta' 또는 'beta_tilde'. beta_tilde 모드의 t=1은 beta~_2를 쓴다(공식 코드의 관례, beta~_1=0이라서)."""
+        if not isinstance(mode, str):  # 직접 준 분산(예: Analytic-DPM의 최적 분산). 길이 T 배열
+            return torch.as_tensor(mode, dtype=DT).clone()
         if mode == "beta":
             return self.betas.clone()
         if mode == "beta_tilde":
@@ -155,6 +157,56 @@ class GMM:
         xh = (r[..., None] * Ek).sum(1)
         spread = ((Ek - xh[:, None, :]) ** 2).sum(-1)
         return (r * (tr_post + spread)).sum(1)
+
+
+class EmpiricalDenoiser:
+    """유한 점 집합 {x_i}(가중 w_i)의 정확한 denoiser. 폭 0인 GMM sum_i w_i N(x_i, 0)과 같다.
+    q_t(x) = sum_i w_i N(x; sqrt(abar) x_i, (1-abar) I)이므로 사후 가중치는 거리의 softmax이고
+    E[x_0|x_t] = sum_i r_i x_i, r_i ∝ w_i exp(-||x_t - sqrt(abar) x_i||^2 / (2(1-abar))).
+    GMM과 같은 인터페이스(sample, x0_hat, eps_star, cond_var_trace, at)를 가진다. 엔트로피는 -inf라 없다."""
+
+    def __init__(self, points, w=None):
+        self.x = torch.as_tensor(points, dtype=DT)
+        self.N, self.D = self.x.shape
+        self.w = torch.full((self.N,), 1.0 / self.N, dtype=DT) if w is None else torch.as_tensor(w, dtype=DT)
+        self.logw = self.w.log()
+
+    def sample(self, n, gen):
+        return self.x[torch.multinomial(self.w, n, replacement=True, generator=gen)]
+
+    def moments(self):
+        m = (self.w[:, None] * self.x).sum(0)
+        d = self.x - m
+        return m, (self.w[:, None, None] * d[:, :, None] * d[:, None, :]).sum(0)
+
+    def _resp(self, xt, abar, chunk=4096):
+        """사후 가중치 r (B,N). abar는 스칼라 또는 (B,)."""
+        a = torch.as_tensor(abar, dtype=DT).reshape(-1, 1)
+        a = a.expand(xt.shape[0], 1)
+        out = []
+        for s in range(0, xt.shape[0], chunk):
+            xs, as_ = xt[s:s + chunk], a[s:s + chunk]
+            d2 = (xs ** 2).sum(-1, keepdim=True) - 2 * as_.sqrt() * (xs @ self.x.T) + as_ * (self.x ** 2).sum(-1)[None]
+            out.append(torch.softmax(self.logw[None] - d2 / (2 * (1 - as_)), dim=-1))
+        return torch.cat(out)
+
+    def x0_hat(self, xt, abar):
+        return self._resp(xt, abar) @ self.x
+
+    def eps_star(self, xt, abar):
+        a = torch.as_tensor(abar, dtype=DT).reshape(-1, 1)
+        return (xt - a.sqrt() * self.x0_hat(xt, abar)) / (1 - a).sqrt()
+
+    def cond_var_trace(self, xt, abar):
+        """tr Var(x_0 | x_t) = sum_i r_i ||x_i - E[x_0|x_t]||^2 (표본마다)."""
+        r = self._resp(xt, abar)
+        xh = r @ self.x
+        return (r * ((self.x ** 2).sum(-1)[None] - 2 * xh @ self.x.T + (xh ** 2).sum(-1, keepdim=True))).sum(-1)
+
+    def at(self, abar):
+        """x_t의 주변분포는 (1-abar) I 폭의 GMM."""
+        a = float(abar)
+        return GMM(self.w, math.sqrt(a) * self.x, (1 - a) * torch.eye(self.D, dtype=DT).expand(self.N, self.D, self.D).clone())
 
 
 def standardized_mixture(w, mu, cov):
