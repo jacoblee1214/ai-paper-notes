@@ -44,6 +44,7 @@ arXiv 번호는 이 논문의 참고문헌과 `NVlabs/Minitron` README에서 옮
 |---|---|
 | `gptq/`, `awq/` (같은 6축) | 가중치 정밀도 압축과 구조 압축은 **직교**합니다. Minitron으로 8B를 만든 뒤 GPTQ·AWQ로 4비트를 얹는 조합이 자연스럽지만 이 논문은 그 조합을 보고하지 않습니다. 세 방법 모두 소규모 보정 데이터(Minitron은 1024개 샘플, 표 아래 §2.2)로 중요도나 보정을 잡습니다. Minitron은 이 보정 데이터와 held-out의 차이를 따로 보지 않았습니다(`gptq/`는 그 차이를 24–44%로 잰 바 있음, 그 README 참조). 인용 카드의 단서 항목(표본 수·시드 보고 여부)은 같은 틀로 썼습니다. |
 | `cpu_arc/`, `edgewise/` (같은 LFI 묶음) | 작은 모델을 쓰는 쪽입니다. EdgeWise의 로컬 SLM(Qwen3.5-9B)과 CPU-ARC의 작은 모델은 "어떻게 작은 백본을 얻는가"를 다루지 않습니다. Minitron은 그 상류 질문(작은 백본 자체를 어떻게 만드나)에 답합니다. 비용 회계의 범위를 좁게 잡는 점(Minitron은 교사 순전파·탐색 재학습 제외, EdgeWise는 학습 비용 제외)이 닮았습니다(`edgewise/` 인용 카드의 비용 단서). |
+| `../star_elastic/` | 후속입니다. Minitron은 크기마다 가지치기와 재학습을 따로 하고, Star Elastic은 한 번의 후학습에 여러 크기를 넣습니다. Star Elastic 분석(`../star_elastic/` `03` §6)에서는 그 논문의 "360배·7배 절감"이 Nano v3에서 계산한 값이 아니라 Nemotron Elastic(Nano v2) 초록의 수치였습니다. 7배의 비교 대상인 Minitron류 비용(탐색 토큰 + KD 토큰)도 Nano v3에 대해 주어지지 않습니다. 두 논문 모두 단일 실행이고, 같은 크기를 처음부터 따로 학습한 기준선이 없습니다(Minitron 4B, Star Elastic 23B·12B). |
 
 ## 5. GitHub·자료 표
 

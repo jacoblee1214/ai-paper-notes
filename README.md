@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(65편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(66편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICSE 2026 (1) · NeurIPS 2025 (4) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · CVPR 2024 (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (4) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · CVPR 2024 (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -31,6 +31,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-23 | [AgentDebug의 이득은 진단 덕분인가: 숫자와 코드로 다시 본 Zhu et al.](papers/agentdebug/) | 에이전트 실패의 근본 원인 단계를 LLM이 찾아 교정 피드백으로 재실행시키는 AgentDebug의 표를 다시 계산하고 공식 코드와 대조했습니다. 탐지 우위는 일부 환경에서 표본 오차 안이고, '최대 26% 향상'은 상대가 아니라 한 백본의 26포인트이며, 이득의 상당 부분은 같은 시도 수의 Best-of-N으로 설명됩니다. |
+
+## ICML 2026 포스터 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-11-29 | [Star Elastic의 '정확도 16%, 지연 1.9배'를 비교 기준과 함께 다시 계산했습니다](papers/star_elastic/) | NVIDIA의 Star Elastic은 추론 모델 하나에 23B, 12B 하위 모델을 160B 토큰으로 넣고, 사고에는 작은 모델 답에는 큰 모델을 써서 정확도 최대 16%, 지연 1.9배를 얻었다고 합니다. 인쇄된 그림 주석으로 확인하면 16은 퍼센트 포인트(상대 약 43%)이고 1k 사고 예산에서만 나오며, 1.9배는 4k 정확도에 맞춘 다른 동작점입니다. 공개 config로 센 파라미터는 31.58B, 23.59B, 12.43B로 맞고, 표 1에는 같은 크기의 독립 학습 기준이 없습니다. |
 
 ## ICSE 2026 (1)
 
