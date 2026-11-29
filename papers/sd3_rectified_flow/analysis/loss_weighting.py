@@ -170,6 +170,26 @@ C["cosmap"] = {"integral": float(_trap(pdf, tg)), "mode_t": float(tg[np.argmax(p
                "pi_at_0.5": float(pi_cos(0.5)), "mass_bins": mass_bins(pdf),
                "max_abs_logsnr_mismatch": float(np.abs(lam_c - lam_r).max()),
                "ks_p": float(stats.kstest(t_s, lambda x: np.interp(x, tg, cdf)).pvalue)}
+# robot flow policies (A1).  t=1 is noise.  pi0: paper tau=0 noise, p(tau)=Beta((s-tau)/s;1.5,1), s=0.999  =>  t = 1-tau = 0.001+0.999 x, x~Beta(1.5,1)
+# (pi0 paper App. B, public code `pi0.py` line 197; the same distribution is read in the pi05 paper App. E, SmolVLA, GR00T N1.7, GazeVLA and mu0 code/config)
+def pi_beta_pi0(t):
+    return np.where((t >= 0.001) & (t <= 1), 1.5 * np.sqrt(np.clip((t - 0.001) / 0.999, 0, None)) / 0.999, 0.0)
+
+# AgenticWAM video noise: u = 0.999*Beta(7,1), sigma = shift(u, 5) = 5u/(1+4u), sigma = noise level (the paper's code comment says ~95% of sigma > 0.9; here P=0.954, median 0.979)
+def pi_wam_video(t):
+    u = t / (5 - 4 * t)
+    return np.where(u <= 0.999, 7 * (u / 0.999) ** 6 / 0.999 * 5 / (5 - 4 * t) ** 2, 0.0)
+
+pdf = pi_beta_pi0(tg)
+C["pi0_beta(1.5,1)"] = {"integral": float(_trap(pdf, tg)), "mean_t": float(_trap(tg * pdf, tg)), "mass_bins": mass_bins(pdf),
+                        "pi_at_0.5": float(pi_beta_pi0(0.5)), "pi_at_1": float(pi_beta_pi0(1.0)), "pi_at_0.1": float(pi_beta_pi0(0.1)),
+                        "ks_p": float(stats.kstest(0.001 + 0.999 * rng.uniform(size=20000) ** (1 / 1.5),
+                                                    lambda x: np.interp(x, tg, np.cumsum(pdf) * (tg[1] - tg[0]))).pvalue)}
+pdf = pi_wam_video(tg)
+uu_w = 0.999 * rng.beta(7, 1, 400000); sg = 5 * uu_w / (1 + 4 * uu_w)
+C["agentic_wam_video_beta(7,1)_shift5"] = {"integral": float(_trap(pdf, tg)), "mass_bins": mass_bins(pdf),
+                        "mc_P_sigma_gt_0.9": float((sg > 0.9).mean()), "mc_median_sigma": float(np.median(sg)),
+                        "mean_t": float(_trap(tg * pdf, tg))}
 C["uniform"] = {"mass_bins": [hi - lo for lo, hi in bins]}
 out["C_densities"] = C
 
@@ -201,6 +221,8 @@ forms["rf/lognorm(0,1)"] = pi_ln(tt, 0, 1)
 forms["rf/lognorm(0.5,0.6)"] = pi_ln(tt, 0.5, 0.6)
 forms["rf/mode(1.29)"] = pi_mode_on_grid(tt, 1.29)
 forms["rf/cosmap"] = pi_cos(tt)
+forms["rf/pi0 Beta(1.5,1)"] = pi_beta_pi0(tt)
+forms["rf/agentic_wam video Beta(7,1) shift5"] = pi_wam_video(tt)
 for k, v in forms.items():
     v = v / _trap(v, tt)
     forms[k] = v

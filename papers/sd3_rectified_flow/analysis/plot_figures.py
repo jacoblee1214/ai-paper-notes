@@ -5,6 +5,8 @@ own_floor.png      가우시안 혼합 토이: 속도 손실의 줄일 수 없�
 own_euler.png      정확한 속도장 + 오일러: 오차 대 단계 수, 해상도 r × 이동 α 지도 (gmm_toy.py)
 own_spectrum.png   멱법칙 스펙트럼에서 t/(1-t) 이동비 대 식 (23) (spectrum_shift.py)
 own_scaling.png    그림 8 점 재적합과 상관 (scaling_refit.py)
+own_timedist.png   정확한 GMM 장 + 가정한 오차 모형: σ_v(t)와 시간 분포, 오차 민감도, 분포별 ΔSW1 (gmm_time_dist.py)
+own_alpha.png      같은 오차 모형에서 최적 이동 α와 √r (gmm_time_dist.py)
 먼저 loss_weighting.py, gmm_toy.py, spectrum_shift.py, fig8_digitize.py, table_checks.py, scaling_refit.py를 실행해 둘 것.
 """
 import json
@@ -38,12 +40,13 @@ P8 = json.loads((HERE / "fig8_points.json").read_text())
 fig, ax = plt.subplots(1, 2, figsize=(11, 3.9))
 t = pi["t"]
 for key, lab, c, ls in [("rf (uniform)", "rf (균일)", GRAY, "-"), ("rf_lognorm(0,1)", "logit-normal(0,1)", BLUE, "-"),
-                        ("rf_mode(1.29)", "mode(1.29)", GREEN, "-"), ("rf_cosmap", "CosMap", PURPLE, "-"),
+                        ("rf_mode(1.29)", "mode(1.29)", GREEN, "-"), ("rf_cosmap", "CosMap", PURPLE, "-"), ("rf_pi0 Beta(1.5,1)", "π0 Beta(1.5,1) (t=1-τ)", "#0f8b8d", "-"),
                         ("eps_linear", "eps/linear 의 등가 밀도", ORANGE, "--"), ("edm(-1.2,1.2)", "edm(-1.2,1.2) 의 등가 밀도", RED, "--")]:
     k = key.replace("/", "_")
     ax[0].plot(t, pi[k], color=c, ls=ls, lw=1.8, label=lab)
+ax[0].plot(t, pi["rf_agentic_wam video Beta(7,1) shift5"], color="#555555", ls=":", lw=1.4, label="AgenticWAM video (Beta(7,1), 이동 5)")
 ax[0].set_ylim(0, 3.2); ax[0].text(0.03, 0.15, "eps/linear 곡선의 왼쪽 끝은 이산 스케줄의\nSNR 범위 한계", fontsize=6.5, color=ORANGE); ax[0].set_xlabel("t (0 = 데이터, 1 = 노이즈)"); ax[0].set_ylabel("등가 RF 시간 밀도 π_eff(t)")
-ax[0].set_title("모든 정식화를 같은 RF 시간 밀도로 환산"); ax[0].legend(fontsize=8, frameon=False)
+ax[0].set_title("모든 정식화를 같은 RF 시간 밀도로 환산"); ax[0].legend(fontsize=7, frameon=False)
 # right: floor and difficulty for r = 1
 tg = toy["t"]
 f1 = toy["floor_r1"]; ax[1].plot(tg, f1 / f1.max(), color=RED, lw=2, label="속도 손실 바닥 MMSE/t² (r=1, 최댓값=1)")
@@ -118,4 +121,55 @@ c1 = SC["C_correlations"]["fig8_bot1_geneval"]
 ax[1].set_xlabel("GenEval (overall)"); ax[1].set_ylabel("검증 손실")
 ax[1].set_title(f"r(읽은 값) = {c1['r']:.3f} (논문 {c1['paper_r']}), 깊이 내 r = {c1['r_within_depth']:.2f}")
 fig.tight_layout(); fig.savefig(OUT / "own_scaling.png"); plt.close(fig)
+# ---------------------------------------------------------------- 6. time-distribution comparison on the exact GMM field + assumed error model
+G = json.loads((HERE / "gmm_time_dist_results.json").read_text())
+gm = np.load(HERE.parent / ".scratch" / "gmm_time_dist.npz")
+names = ["uniform", "logit-normal(0,1)", "mode(1.29)", "CosMap", "pi0 Beta(1.5,1)"]
+cols = {"uniform": GRAY, "logit-normal(0,1)": BLUE, "mode(1.29)": GREEN, "CosMap": PURPLE, "pi0 Beta(1.5,1)": "#0f8b8d"}
+fig, ax = plt.subplots(1, 3, figsize=(14, 3.9))
+ax[0].plot(gm["tg"], gm["sigv1"], color=RED, lw=2, label="σ_v(t) (r=1)")
+ax[0].plot(gm["tg"], gm["sigv4"], color=RED, lw=1.2, ls="--", label="σ_v(t) (r=4)")
+ax[0].plot(gm["tg"], gm["sigv16"], color=RED, lw=1.2, ls=":", label="σ_v(t) (r=16)")
+ax[0].set_ylim(0, 2.3); ax[0].set_xlabel("t (0 = 데이터, 1 = 노이즈)"); ax[0].set_ylabel("σ_v(t) = 줄일 수 없는 속도 오차 (좌표당)")
+a2 = ax[0].twinx(); a2.grid(False); a2.spines["right"].set_visible(True)
+tt_ = pi["t"]
+for nm, key in [("uniform", "rf (uniform)"), ("logit-normal(0,1)", "rf_lognorm(0,1)"), ("mode(1.29)", "rf_mode(1.29)"), ("CosMap", "rf_cosmap"), ("pi0 Beta(1.5,1)", "rf_pi0 Beta(1.5,1)")]:
+    a2.plot(tt_, pi[key], color=cols[nm], lw=1.3, alpha=0.9, label=nm)
+a2.set_ylim(0, 3.2); a2.set_ylabel("시간 밀도 π(t)")
+ax[0].set_title("(a) 정확한 조건부 분산과 시간 분포"); ax[0].legend(fontsize=7, frameon=False, loc="upper left"); a2.legend(fontsize=7, frameon=False, loc="upper center")
+Bs = G["b_sensitivity"]
+for N, c in [(2, ORANGE), (4, GREEN), (8, BLUE)]:
+    m = np.array(Bs["delta_sw1"][str(N)]["1.0"]["mean"]); h = np.array(Bs["delta_sw1"][str(N)]["1.0"]["ci95_halfwidth"])
+    ax[1].errorbar(Bs["t0"], m, yerr=h, color=c, marker="o", ms=4, lw=1.6, capsize=2, label=f"N={N} 스텝")
+ax[1].axhline(0, color=GRAY, lw=0.8); ax[1].set_xlabel("오차를 넣은 구간 중심 t0 (폭 0.05)"); ax[1].set_ylabel("ΔSW1 (진폭 1.0, 10시드 95% 구간)")
+ax[1].set_title("(b) 어느 t의 오차가 해로운가 (N=1은 퇴화라 제외)"); ax[1].legend(fontsize=8, frameon=False)
+Cc = G["c_allocation_model"]["p=0.5,k=0.2"]
+w = 0.16
+for i, nm in enumerate(names):
+    for j, N in enumerate([2, 4, 8]):
+        r = Cc["N"][str(N)]
+        ax[2].bar(j + (i - 2) * w, r["mean_delta_sw1"][nm], w, color=cols[nm], label=nm if j == 0 else None,
+                  yerr=[[r["mean_delta_sw1"][nm] - r["ci95"][nm][0]], [r["ci95"][nm][1] - r["mean_delta_sw1"][nm]]], capsize=1.5, ecolor="k")
+ax[2].set_xticks(range(3)); ax[2].set_xticklabels(["N=2", "N=4", "N=8"]); ax[2].set_ylabel("ΔSW1 (오차 모형 p=1/2, k=0.2)")
+ax[2].set_title("(c) 표본 배분 오차 모형: 낮을수록 좋음"); ax[2].legend(fontsize=7, frameon=False, loc="upper right")
+fig.tight_layout(); fig.savefig(OUT / "own_timedist.png"); plt.close(fig)
+
+R2 = G["R2_alpha_scaling"]["variants"]
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.9))
+rr = np.array([1, 4, 16])
+ax[0].plot(rr, np.sqrt(rr), "k--", lw=1.5, label="α = √r")
+for vn, lab, c in [("exact_field", "정확한 장 (오차 없음)", GRAY), ("unshifted_training_uniform_pi", "오차 모형, 학습은 균일 π", ORANGE),
+                   ("matched_shift_uniform_base", "오차 모형, 학습도 같은 이동 (균일 기준)", BLUE), ("matched_shift_logit-normal_base", "오차 모형, 학습도 같은 이동 (logit-normal 기준)", RED)]:
+    rec = R2[vn]["8"]
+    y = [rec["alpha_star"][str(r)] for r in rr]
+    lo = [rec["alpha_star_ci95"][str(r)][0] for r in rr]; hi = [rec["alpha_star_ci95"][str(r)][1] for r in rr]
+    ax[0].errorbar(rr, y, yerr=[np.array(y) - lo, np.array(hi) - y], marker="o", ms=4, lw=1.5, capsize=2, color=c, label=lab)
+ax[0].set_xscale("log", base=2); ax[0].set_yscale("log", base=2); ax[0].set_xlabel("복제 수 r"); ax[0].set_ylabel("최적 이동 α* (N=8, 95% 구간)")
+ax[0].set_title("(R2 대리) 최적 α의 √r 비례"); ax[0].legend(fontsize=7, frameon=False)
+al = R2["exact_field"]["8"]; alphas = G["R2_alpha_scaling"]["alphas"]
+for r, c in zip([1, 4, 16], [BLUE, GREEN, ORANGE]):
+    ax[1].plot(alphas, R2["matched_shift_uniform_base"]["8"]["curve_mean"][str(r)], "-o", ms=3, color=c, label=f"r={r}")
+    ax[1].axvline(np.sqrt(r), color=c, ls=":", lw=1)
+ax[1].set_xscale("log", base=2); ax[1].set_xlabel("이동 α (점선 = √r)"); ax[1].set_ylabel("SW1 (N=8, 오차 모형, 학습도 이동)"); ax[1].set_title("r별 α 곡선"); ax[1].legend(fontsize=8, frameon=False)
+fig.tight_layout(); fig.savefig(OUT / "own_alpha.png"); plt.close(fig)
 print("wrote", sorted(p.name for p in OUT.glob("own_*.png")))
