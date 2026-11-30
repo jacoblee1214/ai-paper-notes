@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(66편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(67편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (4) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · CVPR 2024 (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (4) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -116,6 +116,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-26 | [Eyes Wide Shut? MMVP의 150쌍을 다시 계산했습니다: 우연 수준 25%는 상한이고, 구간은 넓습니다](papers/eyes_wide_shut/) | CLIP이 비슷하게 인코딩하지만 DINOv2는 다르게 보는 이미지 쌍 150개로 만든 MMVP에서 최신 MLLM이 체계적으로 실패한다는 논문을 다시 계산했습니다. 쌍 단위 채점의 25%는 이미지를 안 보는 응답의 상한이고(그런 응답은 이 파일에서 0점), 150쌍이라 10%p 아래 차이는 구별되지 않으며, 선별 구조가 CLIP에 불리하고 DINOv2에 유리하게 기웁니다. 패턴별 상관은 점 9개이고 InstructBLIP은 그림에서 0.61, MoF의 교환 관계는 DINOv2 비율 0.875 이상의 지시 따르기 붕괴만 확실합니다. |
+
+## ICLR 2024 구두, Outstanding Paper (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-11-30 | [ViT의 register 토큰: 고노름 artifact 주장의 근거와 이득의 크기를 다시 계산했습니다](papers/vit_registers/) | 큰 ViT의 출력에는 정보량이 낮은 배경 패치가 노름이 약 10배인 토큰으로 바뀌는 현상이 있고, 입력에 학습 토큰(register) 몇 개를 더하면 사라진다는 논문을 다시 계산했습니다. 고노름 정의의 임계값(150)은 손으로 고른 값이고, 이미지당 고노름 토큰은 register 4개보다 많은데 1개로 해소됩니다. 전역 정보 주장은 14개 중 12개 데이터셋에서만 강하고 ImageNet-1k와 Places205에서는 약합니다. 표 2의 이득은 작고 시드가 없으며, LOST는 DINOv2와 DeiT-III에서 15~20 corloc 오르지만 OpenCLIP에서는 오히려 낮아집니다. 비용은 224 px에서 4개당 FLOPs 1.6%입니다. 공개 코드는 register에 위치 임베딩을 주지 않고, 공개 모델은 논문 실험 모델과 다르며 공개 쌍에는 보간 설정이 섞입니다. |
 
 ## MLSys 2024 (1)
 
