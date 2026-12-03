@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(68편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(69편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -135,6 +135,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-29 | [토큰 40배 적게, MMLU 16% 높게라는 Minitron, 비교 기준부터 다시 계산했습니다](papers/minitron/) | NVIDIA의 Minitron은 이미 학습한 15B 모델을 깊이·폭·head·MLP 축으로 가지치기하고 증류로 재학습해 8B·4B를 얻으며 모델당 학습 토큰이 최대 40배 적고 MMLU가 최대 16% 높다고 합니다. 설정표에서 파라미터 수와 FLOPs를 다시 계산하면 표 5와 표 10이 일치하고 40.4배(3.8T 대 94B)도 나오지만, 40배는 8B 한 쌍의 값이고 교사 순전파를 넣으면 FLOPs 25.6배입니다. 16%는 %p인지 상대인지 불명확하고 처음부터 학습한 기준선이 무작위(25%) 수준이며, 가족 비용 1.8배는 형제를 8T로 학습한다는 가정에서만 나옵니다. 증류가 일반 학습보다 낫다는 절제는 MMLU에서만 뚜렷합니다. 공식 코드 저장소에는 가지치기 코드가 없고 NVIDIA Model-Optimizer의 재구현은 논문과 다릅니다. |
+
+## Neurocomputing 2024 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-03 | [RoPE의 '장거리 감쇠'는 무엇을 증명했나: 회전 위치 인코딩을 세 가지 배치로 짜서 식과 수치로 다시 확인한 기록](papers/roformer/) | RoPE를 실수 interleaved, 복소수, 앞뒤 절반 split 세 배치로 PyTorch에 짜서(pytest 33개, 학습 없음) 논문 식 (11)–(16), (19), (34)–(37)을 확인했습니다. 세 배치는 차원 순열만 다른 같은 함수이고, 식 (34)는 밀집 회전보다 d=128에서 85배 적은 FLOPs입니다. Fig. 2의 장거리 감쇠는 d=128로 재현되지만 점수가 아니라 한 상한의 평균 크기이며, 점수는 Σ|h_i|cos(rθ_i+arg h_i)꼴이라 포락선 ‖q‖‖k‖가 거리에 무관합니다. 논문 Table 2의 BERT 행은 BERT 논문의 테스트 서버 수치와 같고 RoFormer는 검증 집합 수치입니다. 길이 확장(PI, NTK, YaRN)이 각도를 바꾸는 방식도 수치로 봤습니다. 길이 일반화 성능은 학습이 필요해 확인하지 않았습니다. |
 
 ## TACL 2024 (1)
 
