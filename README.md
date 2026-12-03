@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(74편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(75편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -50,6 +50,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-12-03 | [Precise but Uncoupled 다시 계산해 보기: 업테이크 격차는 정의가 만든 부분이 크다](papers/precise_uncoupled/) | 다중 에이전트 수학 풀이에서 리뷰어의 오류 검출 정밀도는 높은데 답은 덜 바뀐다는 논문입니다. 공개 결과로 표 1과 표 10·11을 재현했고, 업테이크 33.6% 대 93.5%는 저자 자신의 대칭 엄격 정의에서 PER 38.3% 대 Broadcast 29.5%로 순서가 뒤집힘을 확인했습니다. Broadcast의 정확도 우위는 티어 4–5에서만 보정 뒤 유의하고, 개입 EMB는 기본 PER보다 업테이크 지표가 낮습니다. |
+
+## NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-03 | [Who&When Pro: 12,326건 귀인 벤치마크의 점수는 단순 규칙과 얼마나 다른가](papers/who_when_pro/) | 성공한 앞부분을 재실행한 뒤 오류를 주입해 라벨을 만든 실패 귀인 벤치마크 Who&When Pro를 공개 데이터와 표로 다시 계산했습니다. 공개 릴리스는 논문보다 1,542건 적고, 비디오 Agent는 단순 규칙(89.9%)보다 낮으며, 텍스트의 단계 라벨 공간이 작아서 평균 단계 정확도를 위치 지정 능력으로 읽기 어렵습니다. |
 
 ## NeurIPS 2025 (5)
 
