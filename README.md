@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(82편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(83편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · EMNLP 2020 (1) · ICML 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · ICLR 2015 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · EMNLP 2020 (1) · ICML 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -282,6 +282,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-12-03 | [AdamW의 '분리'는 무엇이 분리된 것인가: 갱신 한 스텝 함수로 명제 1–3과 weight_decay 단위를 다시 확인한 기록](papers/adamw/) | AdamW 논문의 알고리즘 1·2를 갱신 한 스텝 함수로 PyTorch에 짜서(pytest 31개, 학습 없음) 명제 1–3과 정규화된 weight decay를 무작위 텐서와 닫힌 식 수열로 검산했습니다. torch.optim.AdamW와 Adam(weight_decay)은 알고리즘 2의 두 판과 1e-16으로 일치하지만 단위가 달라 논문의 λ는 lr·weight_decay입니다. 명제 1은 모멘텀 없는 SGD에서만 정확하고(모멘텀 0.9에서 최대 차이 0.40), 본문 식 (2)에는 α가 하나 더 있으며, Adam+L2의 감쇠 기여는 기울기 크기에 반비례합니다. 학습이 필요한 원문 실험은 하지 않았습니다. |
+
+## NAACL 2019 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-03 | [BERT의 마스킹 절차와 절제 표를 다시 계산했다: 15%의 실제 손상률은 13.5%이고, NSP와 80/10/10의 이득은 표본 오차 안이다](papers/bert/) | 작은 BERT와 마스킹 절차를 PyTorch로 짜서(pytest 25개, 학습 없음) 마스킹 비율, 어텐션 마스크, 파라미터 수와 FLOPs를 검산하고 원문 표 1, 5, 6, 8을 다시 계산했습니다. 15% 선택의 실제 입력 손상률은 13.5%이고 공개 코드는 독립 선택이 아니라 정확한 개수 선택입니다. NSP 제거의 손해는 QNLI만 표본 오차 위이고 80/10/10의 MNLI 차이는 전부 표본 오차 안이며, Large가 모든 과제에서 Base보다 유의하게 낫다는 서술은 STS-B와 MRPC에서 구별되지 않습니다. 파라미터 수는 Base 110.1M, Large 336.2M(논문의 340M은 올림)이고 부록의 '약 40 에폭'은 길이 128/512 혼합과 맞지 않습니다. |
 
 ## ICLR 2015 (1)
 
