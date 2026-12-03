@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(75편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(76편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -257,6 +257,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-28 | [DDPM의 식과 σ² 주장을 학습 없이 검산했습니다: 식은 맞고, '비슷한 결과'는 T=1000에서만 맞습니다](papers/ddpm/) | DDPM의 순방향·사후·변분 하한·ε 매개변수화 식은 수치로 맞고, 정확한 잡음 예측기에서 알고리즘 2는 점수 기반 역방향 SDE의 이산화입니다. L_simple은 작은 t를 최대 49배 낮춥니다. σ² = β_t와 β̃_t는 각각 N(0,I)와 점질량에서 최적이지만 '비슷한 결과'는 T=1000에서만 성립하고, 단계 수가 줄면 방향이 데이터에 따라 뒤집힙니다. 공식 코드에는 논문에 없는 t=1 분산과 x̂_0 클리핑이 있습니다. |
+
+## 학회 표기 없음 (기술 보고서·블로그) (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-03 | [Muon is Scalable for LLM Training 다시 계산해 보기: 약 2배는 측정 범위 안의 숫자입니다](papers/muon_scalable/) | Muon에 weight decay와 행렬 모양별 갱신 RMS 보정을 더해 3B/16B MoE까지 키웠다는 기술 보고서입니다. 갱신 한 스텝과 스케일링 점을 다시 계산하니 Lemma 1과 표 3은 맞지만, 'AdamW 대비 약 2배'는 크기 5개, 크기당 한 번 실행에서 나온 측정 범위 안의 비율(0.41~0.51)이고, Moonlight 5.7T 점수는 옵티마이저 효과로 읽을 수 없습니다. |
 
 ## 학회 표기 없음 (arXiv) (8)
 
