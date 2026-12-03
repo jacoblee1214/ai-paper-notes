@@ -28,7 +28,7 @@
 | Adam의 요소 분해 | Orvieto & Gower (arXiv:2505.21829, NeurIPS 2025) | 부호 모멘텀 변형은 Adam보다 일관되게 나쁘고, β1 = β2로 묶어도 성능이 거의 유지됨 | 초록 | C10 |
 | 옵티마이저 비교의 공정성 | 이 저장소 `fantastic_optimizers`(80번, arXiv:2509.02046), `muon_scalable`(79번, arXiv:2502.16982) | AdamW를 기준선으로 β, ε까지 좌표 하강으로 조정하면 Muon 등의 이득이 1.4배에서 1.1배로 줄어듦. 79번은 Moonlight의 AdamW 학습률을 재사용 | 두 폴더의 분석 | C9 |
 
-reading_list의 다른 항목 중 Adam과 직접 닿는 것(읽지 않음, 제목과 목록 설명 수준): 209번 Why Transformers Need Adam(arXiv:2402.16788, Hessian 스펙트럼), 266번 Do We Need Adam?(arXiv:2602.07729, RLVR에서 SGD), 83번 AdamW(다음 차례).
+reading_list의 다른 항목 중 Adam과 직접 닿는 것(읽지 않음, 제목과 목록 설명 수준): 209번 Why Transformers Need Adam(arXiv:2402.16788, Hessian 스펙트럼), 266번 Do We Need Adam?(arXiv:2602.07729, RLVR에서 SGD), 83번 AdamW(`../adamw/`, 분석 완료).
 
 ## 3. 가까운 대안과의 차이
 
