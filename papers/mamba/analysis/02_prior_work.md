@@ -18,7 +18,7 @@ H3, Hyena(전역 합성곱), RetNet, RWKV, 선형 attention(§2), Transformer, T
 
 ## 3. 이후 계보 (04에서 근거 확인)
 
-- **Mamba-2 (arXiv:2405.21060, ICML 2024)**: SSM과 attention 변형이 반분리(semiseparable) 행렬의 분해로 이어진다는 SSD 이론. 핵심 층을 "Mamba의 선택적 SSM의 정제"로 새로 설계해 2-8배 빠르다고 보고(초록). Mamba-1의 대각 A가 채널·상태마다 달랐던 구조를 스칼라 곱 구조로 단순화하고 상태를 키워 행렬곱 위주로 바꾼 것으로 알려져 있으나, 이 폴더에서는 본문을 읽지 않았다(초록만). 상세 분석은 진행 순서 78번(`../mamba2/`)이 맡는다.
+- **Mamba-2 (arXiv:2405.21060, ICML 2024)**: SSM과 attention 변형이 반분리(semiseparable) 행렬의 분해로 이어진다는 SSD 이론. 핵심 층을 "Mamba의 선택적 SSM의 정제"로 새로 설계해 2-8배 빠르다고 보고(초록). Mamba-1의 대각 A가 채널·상태마다 달랐던 구조를 스칼라 곱 구조로 단순화하고 상태를 키워 행렬곱 위주로 바꾼 것으로 알려져 있으나, 이 폴더에서는 본문을 읽지 않았다(초록만). 상세 분석은 진행 순서 78번(`../mamba2/`)에 있다. 78번은 SSD 세 계산 방식의 일치와 이 폴더 스캔과의 일치(스칼라×단위 A, 1e-12)를 확인했고, Mamba-2 코드도 B̄를 Euler로 계산함을 확인했다.
 - **Jamba (arXiv:2403.19887)**: Transformer 층과 Mamba 층을 번갈아 쌓고 MoE를 얹은 하이브리드.
 - **NVIDIA 8B 비교 연구 (arXiv:2406.07887)**: 같은 데이터(최대 3.5T 토큰)에서 Mamba, Mamba-2, Transformer, 하이브리드(Mamba-2 43%, attention 7%, MLP 50%)를 직접 비교.
 - 이 저장소의 공식 코드 현재 판(`repo/`)에는 `mamba_ssm/modules/mamba2.py`, `mamba3.py`가 있다(파일 존재만 확인하고 읽지 않았다). Mamba-3의 내용은 이 분석 범위 밖이다.

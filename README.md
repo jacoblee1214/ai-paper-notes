@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(71편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(72편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -92,10 +92,11 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍
 | 2026-11-22 | [코드 자기 수리는 은탄환인가: 원자료로 다시 계산해 본 결과](papers/self_repair/) | 코드 생성 모델이 자기 코드를 고치는 self-repair는 같은 샘플 예산의 재샘플링보다 늘 낫지 않다. 이득은 피드백 품질에 달려 있고, 저자 원자료를 과제 단위로 다시 계산해 주요 수치를 검산했다. |
 | 2026-11-22 | [LLM의 자기 수정은 정말 안 되나: 숫자로 다시 본 Huang et al.](papers/cannot_self_correct/) | 정답 라벨 없는 자기 수정은 정확도를 올리지 못한다는 논문을 Figure 1 수치로 복원해 검정했습니다. 하락이 통계적으로 구분되는 설정은 8개 중 4개이고, 선행 연구 RCI의 라벨 사용은 판을 거치며 본문으로 올라왔습니다. |
 
-## ICML 2024 (2)
+## ICML 2024 (3)
 
 | 날짜 | 글 | 요약 |
 |---|---|---|
+| 2026-12-03 | [Mamba-2의 SSD를 학습 없이 순전파로 확인하기: 세 가지 계산, 스칼라×단위가 필요한 이유, 상태 메모리 6.6배](papers/mamba2/) | Dao와 Gu의 Mamba-2를 학습 없이 PyTorch 순전파로 짜서(pytest 88개) 확인했습니다. 선형 재귀, 2차 형태(1-반분리 마스크 곱하기 C·Bᵀ), 청크 분해가 float64에서 1e-14 수준으로 같고, 스칼라×단위 A의 SSD는 Mamba-1 대각 A 스캔의 특수한 경우이지만 A의 원소가 다르거나 델타 규칙 전이이면 SSD 꼴이 아닙니다. SSD는 FLOPs로는 순수 재귀의 1-4배라 이득은 행렬곱 유닛 사용에서 오고, Mamba-2(N = 128)의 추론 상태는 Mamba-1의 6.6배입니다. 논문 표의 Average 열 34행은 모두 맞지만 Mamba-2 대 Mamba의 정확도 차는 표본 오차 안이고, Table 5 아래 블록에는 행 이름이 뒤바뀐 곳이 있습니다. 학습·GPU가 필요한 성능 주장은 재현하지 않았습니다. |
 | 2026-11-28 | [SD3의 시간 표본기와 해상도 이동을 학습 없이 다시 계산했습니다: 식은 맞고, 순위 격차와 α=3은 약합니다](papers/sd3_rectified_flow/) | SD3 논문의 통합 손실 식과 logit-normal·mode·CosMap 밀도는 수치로 맞고, w_t 표기에는 상수 배가 있습니다. 해상도 이동 식(23)은 복제 픽셀 토이에서 정확하지만 멱법칙 스펙트럼에서는 √(m/n)가 상한이고, 표 1의 상위권 격차는 시드가 없어 노이즈와 구별되지 않으며, 그림 8의 상관은 재현되나 포화 여부는 데이터로 단정할 수 없습니다. 공식 저장소에는 학습 코드가 없습니다. |
 | 2026-11-26 | [Prismatic VLMs 분석: VLM 설계 결론은 얼마나 믿을 수 있나](papers/prismatic_vlms/) | 인코더, 해상도, 전처리, 학습 단계, LM을 통제해 비교한 VLM 설계 논문의 부록 표 58행을 다시 계산했습니다. 큰 효과는 믿을 만하지만 작은 효과는 단일 실행의 변동과 구분되지 않고, 본문 문장 두 개와 공식 코드 일부가 표와 다릅니다. |
 
