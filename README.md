@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(70편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(71편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (2) · NeurIPS 2024 (2) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ICLR 2021 (3) · ICML 2021 (1) · NeurIPS 2021 (1) · NeurIPS 2021 워크숍 (1) · EMNLP 2020 (1) · NeurIPS 2020 (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -174,6 +174,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (1) · ICML 2026 워크숍
 |---|---|---|
 | 2026-11-28 | [투기적 디코딩은 분포를 바꾸지 않는다: 합성 분포와 Pythia로 확인하고, i.i.d. 가정과 병렬 검증 공짜 가정이 어디서 깨지는지 본 기록](papers/speculative_decoding/) | Leviathan et al.의 speculative sampling과 Algorithm 1을 PyTorch로 짜서(pytest 24개) 확인했습니다. 합성 분포 8개 시나리오(표본 2,000,000)와 3토큰 결합분포는 정확한 분포와 구별되지 않았고 residual을 빼는 등 틀린 변형은 확실히 걸렸습니다. 실제 Pythia-14M(초안)과 70M·160M(목표)에서도 처음 2토큰 분포가 일치했습니다. 식 (1)과 Thm 3.8은 유도가 맞고 Table 1은 정확히 재현되지만 Table 5의 T=1 열은 재현되지 않았습니다. Pythia에서 α는 T=1에서 0.61(70M)이고 반복당 토큰 수는 식 (1)과 -11%에서 +4% 안으로 맞지만 i.i.d. 가정은 데이터가 기각했습니다. 이 CPU에서는 병렬 검증이 공짜가 아니어서 검증 비용을 넣으면 모든 γ에서 느려졌습니다. GPU·TPU 속도는 재현하지 않았습니다. |
 | 2026-11-26 | [BLIP-2의 Q-Former를 직접 짜 보면: 세 마스크, 188M의 숨은 FFN, 고정 개수 압축의 비용](papers/blip2/) | Li et al.의 BLIP-2를 마스크·식·파라미터 검산, 직접 짠 PyTorch 최소 구현(pytest 21개), 합성 장면 토이(5시드), 공식 코드 정적 대조로 분석했습니다. 188M은 논문에 없는 질의용 FFN이 있어야 맞고(186.7M 대 130.0M), 2단계 학습 파라미터 104-108M은 표 2와 0.3M 안에서 일치합니다. 토이에서 질의 수가 늘수록 위치 조회 정확도가 5.8, 16.3, 22.2, 38.6%로 크게 오르고, 파라미터를 맞춘 MLP 투영기(패치 전부)는 K=32 Q-Former보다 위치에서 높고 존재 질문에서 낮았습니다. 1단계의 이득은 총 스텝을 맞추면 사라졌습니다. 토이일 뿐 논문 재현이 아닙니다. |
+
+## EMNLP 2023 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-03 | [GQA는 MQA만큼 빠르다는 주장을 식과 공개 config로 다시 확인한 기록: KV 캐시 산술, 변환의 수학, 표의 불일치](papers/gqa/) | GQA를 하나의 함수(그룹 수 G)로 짜서(pytest 40개, 학습 없음) MHA, MQA와의 동치, 그룹 반복 방식과 그룹별 명시 계산의 일치, KV 캐시 H/G배 감소를 확인했습니다. GQA는 그룹 안 K, V 투영을 묶은 MHA이고, 투영 평균은 한 head로 그룹을 근사하는 L2 최적입니다. 공개 config 7종의 KV 캐시를 세면 8 KV head 설정이 Llama 2 70B에서 32k 토큰 80 GiB를 10 GiB로 줄입니다. 논문 Table 1에서 MQA-XXL의 Average 46.6은 같은 줄 일곱 칸 평균 46.76과 반올림으로 설명되지 않는 0.157 차이가 납니다. 'GQA-8이 MQA에 가까운 속도'는 T5-XXL 측정으로 맞지만 단순 메모리 대역폭 산술(선형 또는 샤딩)이 그 크기를 설명하지 못합니다. uptraining과 품질 비교는 학습이 필요해 하지 않았습니다. |
 
 ## ICCV 2023 (1)
 
