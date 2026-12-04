@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(104편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(105편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 포스터 (2) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (9) · 기술 보고서·블로그 (5)
+ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 포스터 (2) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICLR 2025 구두 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (9) · 기술 보고서·블로그 (5)
 
 ## ICML 2026 (4)
 
@@ -86,6 +86,12 @@ ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍
 |---|---|---|
 | 2026-11-26 | [Transfusion의 동등 FLOP 비교와 절제를 다시 계산했습니다: 방향은 맞고 배수와 일부 절제는 약합니다](papers/transfusion/) | Transfusion은 한 Transformer를 텍스트에는 다음 토큰 손실, 이미지에는 diffusion 손실로 함께 학습합니다. 마스크와 두 손실은 작은 PyTorch 토이에서 그대로 동작하고, 그림 5의 점을 PDF 벡터에서 읽어 다시 맞춘 동등 FLOP 비율은 표 3과 ±0.03 이내로 일치합니다. 그러나 같은 FLOPs에서 Transfusion이 약 4배 많은 이미지를 보고, 25점이 사실은 모델 5개라서 FID '34배'는 자릿수만 믿을 수 있습니다. 모든 표가 학습 1회라서 7B에서 U-Net의 FID 이득, 노이즈 제한 효과는 평가 설정 변화 크기 안에 있습니다. |
 | 2026-11-24 | [attention sink는 언제 생기나: 논문 표를 다시 계산하고 소형 토이를 돌려 보니](papers/attention_sink_emerges/) | attention sink의 출현 조건을 60M 모델 사전학습으로 정리한 논문의 표를 다시 계산했습니다. softmax 정규화를 없앤 sigmoid에서 sink가 사라진다는 핵심 대조는 6개 설정과 1B에서 일관되지만, 모든 표가 실행 1회이고 weight decay 0 대 0.1 같은 작은 차이는 구분되지 않습니다. 지표의 임계값은 눈금이 아니라 T에 의존하는 기준선 위의 값이며, 공개 설정은 논문의 cosine 스케줄과 다릅니다. 직접 짠 소형 토이는 softmax에서도 sink가 생기지 않았습니다. 공개 가중치(Pythia, GPT-2)로 다시 재 보니 Sink 값은 BOS 처리, 임계값, 입력 길이에 크게 달라졌습니다. |
+
+## ICLR 2025 구두 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [추론 계산을 난이도별로 나눠 쓰면 14배 큰 모델을 이긴다는 보고를 그림 점으로 다시 읽었다: 대응식은 맞지만 '4배'와 '14배'는 지점·구간 선택에 달려 있다](papers/ttc_scaling/) | 문제 난이도별로 검증기 탐색과 순차 수정에 추론 계산을 나누는 '계산 최적' 전략이 최선 N보다 4배 효율적이고 14배 큰 모델을 이긴다는 논문입니다. 코드와 문항별 결과가 없어 그림의 점을 읽어 복원했습니다. FLOPs 대응식은 일치하지만, 예측 난이도의 문항당 2048 생성과 검증기 채점 비용이 빠져 있고, 4배는 검색 16 대 64와 수정 64 대 256 두 지점의 값이며(이득 -0.5%p와 +0.9%p), 14배 비교 막대는 5개 난이도 구간 중 2·3·4만 보여 줍니다. 5구간 평균으로는 수정이 R≪1에서만 +4.4%p(비짝 z=1.4)이고 검색은 동률입니다. 구간당 100문항이라 구간별 방법 비교 대부분은 표본 오차 안입니다. |
 
 ## ICML 2025 (1)
 
