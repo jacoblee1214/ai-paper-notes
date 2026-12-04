@@ -1,0 +1,1254 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DUSt3R 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>DUSt3R: Geometric 3D Vision Made Easy (arXiv:2312.14132) 분석 리포트</h1>
+<p class="meta">Wang, Leroy, Cabon, Chidlovskii, Revaud (Aalto University, Naver Labs Europe) · arXiv v3 (2024-12-02) · CVPR 2024 포스터 (CVF open access와 공식 프로그램 JSON, 2026-12-04) · 공식 코드 naver/dust3r (CC BY-NC-SA 4.0, 커밋 4c24a6ebf04809f2cfe59915e51779c8984aaa40) · 분석일 2026-12-04 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>손실은 크기를 학습하지 않습니다.</strong> 식 3으로 예측과 정답을 각자 평균 거리로 나눈 손실은 예측을 0.01배에서 1000배까지 바꿔도 변하지 않고(차이 0.0) 크기 방향 기울기가 0입니다. 출력 스케일은 학습 신호가 없는 임의 단위입니다 (<code>03</code> §1.1, §8).</li>
+<li><strong>신뢰도 손실의 최적 C는 α/ℓ입니다.</strong> C* = max(1, α/ℓ)이고 오차가 작은 화소의 기울기가 더 큽니다. 공식 α는 0.2(논문에 값 없음), 데모의 신뢰도 문턱 3은 이상화에서 평균 장면 거리의 6.7% 이하입니다 (<code>03</code> §1.2).</li>
+<li><strong>전역 정렬은 쌍 수와 저장량이 병목입니다.</strong> 공식 기본값은 순서 있는 쌍 N(N-1)개이고 저장량 하한이 512x384에서 N=50이면 30.8 GB, N=100이면 124.6 GB입니다. N=10에서 쌍 forward만 3.6 s(40 ms 가정)이고 VGGT 논문은 DUSt3R를 약 7 s 대 0.2 s로 보고합니다 (<code>03</code> §4).</li>
+<li><strong>표 재계산은 일치하지만 비교 조건에 단서가 붙습니다.</strong> 표 3 평균 23행, 표 4 Overall 13행이 일치합니다. 표 3은 DUSt3R만 정답 깊이 중앙값 정렬을 받고(같은 DeepV2D 계열이 정렬만으로 25.4 에서 8.6), ETH3D를 빼면 Robust MVD 대비 격차가 5.18 대 5.55로 줄어듭니다. 표 2 우의 Re10K 우위는 Re10K로 학습한 PoseDiffusion(약 80)에게는 약 12 뒤집니다 (<code>03</code> §5.3–5.4).</li>
+<li><strong>DTU 정확도는 정답 카메라 방법 12개 모두에 뒤집니다.</strong> Overall 1.741 대 최고 0.295(5.9배). VGGT 논문 표 2는 PatchmatchNet 행을 0.352가 아닌 0.417로 옮겨 적었습니다 (<code>03</code> §5.1).</li>
+<li><strong>공개 코드는 식 5의 일반형이 아닙니다.</strong> 카메라 형태(깊이+자세+초점거리)만 구현, 가중치는 log C, 제약은 로그 평균 0.5, MST 초기화, 224 단계 학습 일정이 논문 표 7과 다름, 평가 코드는 시각 위치 추정만 공개 (<code>04</code> D1–D11).</li>
+<li><strong>상업 사용은 코드, 가중치, 학습 데이터 세 층에서 막혀 있습니다.</strong> CC BY-NC-SA 4.0 (<code>04</code> §3).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 표 재계산, 닫힌 식, 정적 코드 대조만 수 초 안에 돌렸습니다.</li>
+<li><strong>체크포인트(2.3 GB) 시간·메모리·정확도 측정은 워크스테이션 작업입니다.</strong> 학습 재현은 8.5M 쌍, 약 48M 쌍 관찰 규모라 불가능합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: DUSt3R (arXiv:2312.14132)</h1>
+<p>작성일 2026-12-04. 분석 판은 arXiv v3(2024-12-02, 최신, 23쪽)입니다. v1(2023-12-21)과 v2는 arXiv 메타데이터(목록)로만 존재를 확인했고 본문 차이는 비교하지 않았습니다(v3 코멘트: &quot;fixing the ref for StaticThings3D dataset&quot;, 참고문헌 수정). CVPR 2024 게재본은 arXiv v3와 같은지 확인하지 않았습니다. 인용 위치는 v3 기준의 절·표·식 번호입니다.</p>
+<h2>0. 한 줄 요약</h2>
+<p>카메라 내부·외부 파라미터 없이 <strong>이미지 두 장</strong>을 받아 <strong>두 장의 점 지도(픽셀마다 3D 점)를 첫 번째 카메라 좌표계로 한 번에 회귀</strong>하는 트랜스포머(CroCo 초기화, ViT-L 인코더, ViT-B 디코더 두 갈래)입니다. 두 장을 넘는 입력은 모든 쌍에 대해 이 네트워크를 돌린 뒤 <strong>쌍별 유사변환(자세+스케일)과 이미지별 점 지도를 3D 공간에서 맞추는 전역 정렬</strong>(식 5, 후처리 경사하강)으로 합칩니다. 같은 출력에서 정합(NN 매칭), 내부 파라미터, 상대·절대 자세, 깊이를 모두 꺼냅니다(§3.3).</p>
+<h2>1. 문제 설정과 주장</h2>
+<ul>
+<li><strong>문제:</strong> 다시점 스테레오(MVS)는 카메라 보정이 먼저 필요하고(SfM → MVS의 긴 파이프라인), 앞 단계 오차가 뒤로 전파됩니다(§1).</li>
+<li><strong>주장:</strong> (1) 보정·자세 없이 쌍 단위 밀집 3D 회귀가 가능하다. (2) 점 지도 표현이 단안·양안을 통일한다(단안은 F(I, I), §4.3). (3) 같은 모델이 정합, 자세, 깊이, 재구성을 모두 푼다(§4). (4) 전역 정렬은 BA와 달리 재투영 오차가 아니라 <strong>3D 오차</strong>를 최소화해 빠르고 잘 수렴한다(§3.4).</li>
+<li>네 가지 기여: 새 패러다임, 점 지도 기반 다운스트림 응용, 전역 정렬, 여러 벤치마크 결과(§1 끝).</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 점 지도와 좌표계 (§3, 식 1)</h3>
+<ul>
+<li>점 지도 X ∈ R^{W×H×3}는 화소 (i, j)와 3D 점의 일대일 대응입니다. 카메라 n의 점 지도를 카메라 m 좌표계로 쓴 것을 X^{n,m} = P_m P_n⁻¹ h(X^n) (식 1; P는 world-to-camera 3×4).</li>
+<li>네트워크 F(I¹, I²) = (X^{1,1}, C^{1,1}), (X^{2,1}, C^{2,1}) (§3.1, 식 번호 없음). <strong>두 점 지도 모두 첫 번째 이미지 카메라의 좌표계</strong>입니다. 첫 점 지도는 카메라 1 좌표계(원점 = 카메라 1)이고 두 번째는 첫 카메라 좌표계로 표현된 두 번째 카메라가 본 점들입니다. 따라서 상대 자세, 이미지 사이의 정렬이 출력에 암묵적으로 들어 있습니다.</li>
+<li>출력은 <strong>미지의 스케일 배수까지</strong>만 정해집니다(§3.1 Discussion). 기하 제약(투영 카메라 모델)을 추론 때 강제하지 않으므로 점 지도가 물리적으로 가능한 카메라 모델에 대응하지 않을 수 있다고 논문이 명시합니다.</li>
+</ul>
+<h3>2.2 구조 (§3.1, 그림 2, 부록 F.2)</h3>
+<ul>
+<li>같은 가중치의 ViT 인코더가 두 이미지를 따로 부호화(F¹, F²). 디코더 블록은 self-attention → cross-attention(다른 가지의 토큰) → MLP이고 두 가지가 블록마다 서로의 이전 층 토큰을 봅니다(G¹_i = DecoderBlock¹_i(G¹_{i−1}, G²_{i−1}) 등). 각 가지의 별도 회귀 헤드가 점 지도와 신뢰도 지도를 냅니다. 선형 헤드 또는 DPT 헤드(§3의 &quot;DPT head&quot;, 표 7).</li>
+<li>규모: 인코더 ViT-Large, 디코더 ViT-Base(본문 §4), CroCo v2 사전학습으로 초기화(표 7). 파라미터 수는 본문에 없습니다(<code>03</code> §3에서 닫힌 식으로 셉니다).</li>
+</ul>
+<h3>2.3 학습 목적 (§3.2, 식 2–4)</h3>
+<ul>
+<li><strong>3D 회귀 손실 (식 2):</strong> ℓ_regr(v, i) = ‖ (1/z) X^{v,1}_i − (1/z̄) X̄^{v,1}_i ‖ (유클리드 거리), 유효 화소 D^v에서.</li>
+<li><strong>스케일 정규화 (식 3):</strong> z = norm(X¹, X²) = (1/(|D¹|+|D²|)) Σ_v Σ_{i∈D^v} ‖X^v_i‖, 즉 <strong>두 점 지도의 모든 유효 점의 원점까지 평균 거리</strong>. 예측은 z, 정답은 z̄로 각각 나눕니다. 따라서 예측의 크기와 정답의 크기는 모두 손실에서 지워집니다(<code>03</code> §1).</li>
+<li><strong>신뢰도 가중 손실 (식 4):</strong> L_conf = Σ_v Σ_i C^{v,1}_i ℓ_regr(v, i) − α log C^{v,1}_i, C = 1 + exp(C̃) &gt; 1. α는 &quot;하이퍼파라미터&quot;라고만 쓰고 <strong>값이 본문에 없습니다</strong>(공식 학습 명령에서 0.2, <code>04</code> D1).</li>
+<li>학습 정답은 데이터셋의 깊이, 내부 파라미터, 자세에서 만든 정답 점 지도(부록 F.1, 식 6–8). 첫 이미지 좌표계로 투영(X̄^{2,1} = P_1 P_2⁻¹ h(K_2⁻¹ [U;V;1]·D²)).</li>
+</ul>
+<h3>2.4 전역 정렬 (§3.4, 식 5)</h3>
+<ul>
+<li>이미지 N장, 연결 그래프 G(V, E)(간선 = 시각 내용을 공유하는 쌍). 간선은 기성 이미지 검색을 쓰거나 <strong>모든 쌍을 F에 넣어(H100에서 쌍당 약 40 ms) 평균 신뢰도로 겹침을 재고 낮은 쌍을 거릅니다.</strong></li>
+<li>각 간선 e = (n, m)에서 쌍별 점 지도 X^{n,e} := X^{n,n}, X^{m,e} := X^{m,n}과 신뢰도 C를 얻고, 쌍별 자세 P_e ∈ R^{3×4}, 스케일 σ_e &gt; 0을 둡니다.</li>
+<li><strong>목적함수 (식 5):</strong> χ* = argmin_{χ, P, σ} Σ_{e∈E} Σ_{v∈e} Σ_{i=1}^{HW} C^{v,e}_i ‖ χ^v_i − σ_e P_e X^{v,e}_i ‖. 변수는 전역 점 지도 χ^n(이미지마다), 쌍별 P_e, σ_e. <strong>퇴화 방지 제약: Π_e σ_e = 1</strong>(σ_e = 0 자명해 방지).</li>
+<li><strong>카메라 복원:</strong> χ^n_{i,j} := P_n⁻¹ h(K_n⁻¹ [i D^n_{i,j}; j D^n_{i,j}; D^n_{i,j}])로 치환(핀홀 모델 강제)하면 카메라 자세 {P_n}, 내부 파라미터 {K_n}, 깊이 {D^n}이 변수가 됩니다.</li>
+<li>최적화: &quot;표준 경사하강, 수백 스텝, GPU에서 몇 초&quot;(Discussion).</li>
+</ul>
+<h3>2.5 다운스트림 (§3.3)</h3>
+<ul>
+<li><strong>정합:</strong> 3D 점 지도 공간의 최근접 이웃, 상호(mutual) 대응만 유지.</li>
+<li><strong>내부 파라미터:</strong> 주점이 중앙, 정사각 픽셀이라 가정하고 초점거리 f₁ = argmin Σ C ‖(i′, j′) − f (X_x, X_y)/X_z‖(Weiszfeld 반복). 두 번째 카메라는 쌍을 뒤집어 같은 식. (<code>03</code> §6에서 이 식이 수 회 반복으로 초점거리를 되찾는 것을 확인)</li>
+<li><strong>상대 자세:</strong> 에피폴라 행렬 또는 Procrustes 정렬(X^{1,1} ↔ X^{1,2}, 가중 신뢰도, 닮음 변환), 이상치 때문에 RANSAC+PnP도.</li>
+<li><strong>절대 자세(시각 위치 추정):</strong> 질의-참조 이미지 쌍으로 2D-3D 대응을 만들어 PnP-RANSAC, 또는 상대 자세를 참조 점 지도의 스케일로 환산.</li>
+</ul>
+<h2>3. 학습 (§4 Training, 부록 F)</h2>
+<ul>
+<li>데이터: 8개(Habitat, MegaDepth, ARKitScenes, Static Scenes 3D, BlendedMVS, ScanNet++, CO3D-v2, Waymo), 쌍 850만(표 8의 합 8,465k). 본문 목록에 MegaDepth가 두 번 적혀 있고 표 8과 부록 F.1은 8개입니다(오타로 보임).</li>
+<li>학습 단계(표 7): 224×224 선형 헤드(50 epoch, 쌍 70만/epoch, 배치 128) → 512 해상도(512×384, 336, 288, 256, 160) 선형 헤드(100 epoch, 7만/epoch, 배치 64) → 512 DPT 헤드(90 epoch). AdamW, lr 1e-4, wd 0.05, cosine, CroCo v2 초기화.</li>
+<li>증강: 색 흔들기, 중앙 임의 자르기(초점거리 다양화 효과, 주점은 항상 중앙), <strong>각 학습 쌍을 (I¹, I²)와 (I², I¹) 모두 사용</strong>(두 쌍의 토큰은 상호작용하지 않음).</li>
+<li>학습 규모(GPU 수, 시간)는 논문에 없습니다.</li>
+</ul>
+<h2>4. 실험 (§4, 표 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>과제</th>
+<th>지표</th>
+<th>데이터·평가 크기(논문이 적은 것)</th>
+<th>DUSt3R 512 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>절대 자세(시각 위치 추정)</td>
+<td>중앙값 병진(cm)/회전(°)</td>
+<td>7Scenes 7개, Cambridge 5개 열(본문은 &quot;6 outdoor scenes&quot;). 질의 수는 없음. 7Scenes top-1, Cambridge top-20 검색</td>
+<td>7Scenes 평균 4.29 cm, HLoc 3.43. Cambridge 평균 15.8 cm, HLoc 9.8</td>
+</tr>
+<tr>
+<td>2 좌</td>
+<td>단안 깊이</td>
+<td>Rel↓, δ1.25↑</td>
+<td>DDAD, KITTI, BONN, NYUD-v2, TUM. 장면 수 없음</td>
+<td>감독 학습 대비 +20–98% 나쁨, 전이(T) 기준선 대비는 비슷하거나 나음</td>
+</tr>
+<tr>
+<td>2 우</td>
+<td>다시점 자세</td>
+<td>RRA@15, RTA@15, mAA(30)</td>
+<td>CO3Dv2 41개 범주, RealEstate10K 1.8K 클립, 시퀀스당 무작위 10프레임, 45쌍</td>
+<td>CO3D mAA 76.7 (GA), Re10K 67.7 (GA). PnP는 77.2 / 61.2</td>
+</tr>
+<tr>
+<td>3</td>
+<td>다시점 깊이</td>
+<td>rel↓, τ↑(1.03 임계)</td>
+<td>KITTI, ScanNet, ETH3D, DTU, T&amp;T. 장면 수 없음. 예측 중앙값 정렬</td>
+<td>평균 rel 4.73, τ 64.52, 시간 0.13 s</td>
+</tr>
+<tr>
+<td>4</td>
+<td>DTU 3D 재구성</td>
+<td>Acc., Comp., Overall (mm)</td>
+<td>DTU. 장면 수 없음</td>
+<td>2.677 / 0.805 / 1.741 (정답 카메라 방법 0.295–0.777)</td>
+</tr>
+<tr>
+<td>5(부록 D)</td>
+<td>적은 프레임 자세</td>
+<td>표 2 우와 같음</td>
+<td>3, 5, 10 프레임</td>
+<td>3프레임 CO3D mAA 77.5, Re10K 69.5</td>
+</tr>
+<tr>
+<td>6(부록 E)</td>
+<td>초점거리 모를 때 절대 자세</td>
+<td>중앙값 병진</td>
+<td>7Scenes, Cambridge</td>
+<td>7Scenes 2.0배, Cambridge 8.1배 나쁨(<code>03</code> §5.5)</td>
+</tr>
+<tr>
+<td>1–3 절제</td>
+<td>CroCo 사전학습, 해상도</td>
+<td>위와 같음</td>
+<td>224-NoCroCo, 224, 512</td>
+<td>CroCo 제거는 7Scenes 병진 1.7배, Cambridge 3.5배 나쁨</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문의 서술)</h2>
+<ul>
+<li>논문에 <strong>한계 절은 없습니다.</strong> DTU에서 &quot;정답 카메라를 쓰는 최고 방법의 정확도에 못 미친다. 회귀는 삼각측량보다 덜 정확하다고 알려져 있다&quot;(§4.5), Cambridge에서 초점거리를 모르면 오차가 크다(&quot;정답 점 지도가 희소해서 스케일링 불가&quot;, 부록 E)고 적었습니다.</li>
+<li>동적 장면, 투명·반사 표면, 큰 장면에서의 전역 정렬 확장성은 논문에 다루지 않았습니다(<code>03</code> §4에서 계산량을 따로 셉니다).</li>
+</ul>
+<h2>6. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>이 분석의 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>보정·자세 없이 쌍에서 점 지도 회귀</td>
+<td>§3.1, 그림 2</td>
+<td>구조는 코드와 일치(<code>04</code> M1–M6)</td>
+</tr>
+<tr>
+<td>단안·양안·다시점을 하나의 모델로</td>
+<td>§4.3, 4.4, 그림 1</td>
+<td>단안은 감독 학습에 못 미침(표 2 좌, <code>03</code> §5.2)</td>
+</tr>
+<tr>
+<td>다시점 자세에서 PoseDiffusion을 크게 앞섬</td>
+<td>표 2 우, §4.2</td>
+<td>수치 재확인. 단 Re10K의 PoseDiffusion은 CO3Dv2 학습(비교 조건, <code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>다시점 깊이에서 GT 자세를 쓰는 방법까지 이김</td>
+<td>표 3, §4.4</td>
+<td>평균 rel은 맞지만 정렬 조건이 달라 직접 비교가 아님(<code>03</code> §5.4)</td>
+</tr>
+<tr>
+<td>전역 정렬은 빠르고 잘 수렴함</td>
+<td>§3.4</td>
+<td>시간·수렴 수치는 논문에 없음. 쌍 수 N(N−1)과 저장량이 병목(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>정답 카메라 없이 DTU 재구성</td>
+<td>표 4, §4.5</td>
+<td>Overall 평균 재계산 일치. 정확도는 최고 방법의 1/6 수준</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소와의 관계</h1>
+<p>작성일 2026-12-04. 이 논문 본문(참고문헌 번호는 v3 기준)과 공식 코드에서 확인한 것에 더해, 후속 논문은 <strong>arXiv 메타데이터와 초록 수준</strong>까지만 읽었습니다(arXiv API, 웹 검색 0회). 초록 수준이라고 표시한 곳은 본문을 읽지 않았습니다.</p>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>교차 시점 완성 사전학습, 이중 가지 구조</td>
+<td>CroCo [150](NeurIPS 2022), CroCo v2 [149](ICCV 2023), 저자 중 Leroy, Cabon, Chidlovskii, Revaud가 겹침(CroCo v2 저자 목록 기준)</td>
+<td>구조(인코더 + 교차 어텐션 디코더)와 <strong>초기화 가중치</strong>의 직접 출처. 절제에서 CroCo 제거는 7Scenes 병진 평균 1.66배, Cambridge 3.54배 악화(<code>03</code> §5.5)</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>Dosovitskiy 외 [27]</td>
+<td>인코더(ViT-L, 패치 16), 디코더(ViT-B)</td>
+</tr>
+<tr>
+<td>DPT 밀집 헤드</td>
+<td>Ranftl 외 [91]</td>
+<td>선형 헤드 학습 후 DPT 헤드로 미세 학습(표 7). 공식 체크포인트의 DPT 헤드 둘은 약 40.4 M(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>MAE식 사전학습 발상</td>
+<td>[46] He 외, <code>../mae/</code>(88번)</td>
+<td>CroCo가 MAE의 가림 복원을 두 시점으로 넓힌 것(§4, &quot;MAE에서 영감&quot;)</td>
+</tr>
+<tr>
+<td>점 지도 표현</td>
+<td>시각 위치 추정의 장면 좌표 회귀: DSAC 등 [8, 9, 11], 단일 시점 3D 복원의 시점별 표현 [57, 113, 127, 141], SynSin <a href="%C2%A72">151</a></td>
+<td>장면 좌표 회귀를 &quot;장면 비의존·보정 비의존·두 장 입력&quot;으로 일반화. 점 지도 자체는 새 개념이 아니라고 §2가 서술</td>
+</tr>
+<tr>
+<td>미분 가능 SfM·다시점</td>
+<td>DeMoN [136], DeepV2D [131], MVSNet [161], Vis-MVSNet [176]</td>
+<td>표 3의 기준선. 이들은 GT 내부 파라미터가 필요하고 출력이 깊이 + 상대 자세(§2)</td>
+</tr>
+<tr>
+<td>전통 SfM·MVS</td>
+<td>COLMAP [106, 107], PixSfM [59], SuperPoint/SuperGlue [26, 100], HLoc [101]</td>
+<td>표 1–4의 기준선. 전역 정렬은 BA(번들 조정)의 3D 오차 버전(§3.4)</td>
+</tr>
+<tr>
+<td>상대 자세 학습 기준선</td>
+<td>RelPose [177], PoseReg·PoseDiffusion [140](Wang, Rupprecht, Novotný)</td>
+<td>표 2 우의 기준선. <strong>PoseDiffusion의 저자 세 명(Wang, Rupprecht, Novotný)이 이후 VGGT의 저자와 겹침</strong>(107번 README)</td>
+</tr>
+<tr>
+<td>단안 깊이 기준선</td>
+<td>DPT [91], NeWCRFs [174], SlowTV [117], SC-DepthV3 [121]</td>
+<td>표 2 좌</td>
+</tr>
+<tr>
+<td>다시점 깊이 평가 방식</td>
+<td>Robust MVD baseline [110](Schröppel 외)</td>
+<td>표 3의 평가 프로토콜(중앙값 정규화)과 StaticThings3D 학습 데이터의 출처</td>
+</tr>
+<tr>
+<td>신뢰도 가중 손실</td>
+<td>ConfNet [137](Wan 외, ICASSP; 식 4가 정규화 항의 출처로 인용)</td>
+<td>이후 VGGT, DepthWorld(로봇 분석)가 같은 형식을 씀</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안 (논문 본문)</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>논문의 비교</th>
+<th>우리 메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COLMAP + SuperPoint/SuperGlue, PixSfM</td>
+<td>표 2 우(자세), 표 3(깊이, COLMAP)</td>
+<td>자세는 DUSt3R 압도(Re10K 67.7 대 45.2, 49.4). 깊이는 COLMAP이 DTU, T&amp;T에서 rel이 더 낮음(<code>03</code> §5.4)</td>
+</tr>
+<tr>
+<td>PoseDiffusion, RelPose, PoseReg</td>
+<td>표 2 우, 표 5</td>
+<td>Re10K 학습 PoseDiffusion(~80)은 DUSt3R보다 높음(<code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>MVSNet 계열, DeMoN, DeepV2D</td>
+<td>표 3 (b)(c)(d), 표 4</td>
+<td>정답 카메라 12개 방법 모두가 DTU에서 DUSt3R보다 정확(<code>03</code> §5.1)</td>
+</tr>
+<tr>
+<td>HLoc, AS, DSAC*, HSCNet, PixLoc, NeuMaps</td>
+<td>표 1</td>
+<td>7Scenes 평균 4.29 cm(HLoc 3.43), Cambridge 15.8 cm(HLoc 9.8)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 후속 (DUSt3R → MASt3R → VGGT → Depth Anything 3), 무엇을 바꿨나</h2>
+<table>
+<thead>
+<tr>
+<th>축</th>
+<th>DUSt3R(이 분석, 본문·코드)</th>
+<th>MASt3R (초록 수준 + DUSt3R README의 설명)</th>
+<th>VGGT(107번 분석, 본문·코드)</th>
+<th>Depth Anything 3 (초록 수준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>입력</td>
+<td>이미지 <strong>2장</strong>(N장은 쌍 + 전역 정렬)</td>
+<td>2장. 같은 계열의 MASt3R-SfM(arXiv:2409.19152 초록)이 N장 SfM으로 확장</td>
+<td>N장(1–200+)을 <strong>forward 한 번</strong></td>
+<td>임의 개수의 시점, 자세를 알든 모르든(초록)</td>
+</tr>
+<tr>
+<td>출력</td>
+<td>점 지도 + 신뢰도 (첫 카메라 좌표계)</td>
+<td>점 지도 + <strong>밀집 지역 특징 헤드</strong>(매칭 손실 추가, 초록). DUSt3R README는 &quot;메트릭 점 지도&quot;를 MASt3R의 특징으로 소개</td>
+<td>카메라 + 깊이 + 점 지도 + 추적 특징</td>
+<td>깊이 + 광선(depth-ray) 하나의 예측 목표(초록)</td>
+</tr>
+<tr>
+<td>다시점 합침</td>
+<td>모든 쌍 forward + <strong>전역 정렬</strong>(식 5, 300스텝 최적화)</td>
+<td>더 확장 가능한 전역 정렬(MASt3R-SfM: 저메모리, 복잡도 이차 → 선형, 초록)</td>
+<td>후처리 없음(전역 어텐션이 직접). BA를 붙이면 더 좋음</td>
+<td>후처리 없음(초록)</td>
+</tr>
+<tr>
+<td>백본</td>
+<td>CroCo ViT-L + ViT-B 두 디코더(쌍 단위 교차 어텐션)</td>
+<td>같은 구조 + 헤드(초록)</td>
+<td>DINOv2 ViT-L + <strong>프레임·전역 교대 어텐션</strong> 24쌍(1.2B)</td>
+<td>평범한 DINO 인코더 하나, 구조 특수화 없음(초록)</td>
+</tr>
+<tr>
+<td>스케일</td>
+<td>장면·쌍마다 임의(§3.1, <code>03</code> §8)</td>
+<td>메트릭을 지원(README 설명, 본문 미확인)</td>
+<td>첫 카메라 기준 평균 거리, 출력에는 정규화 미적용 → 임의</td>
+<td>초록에 없음</td>
+</tr>
+<tr>
+<td>학습 데이터·규모</td>
+<td>공개 8종 8.5M 쌍, 약 48 M 쌍 관찰</td>
+<td>초록에 없음</td>
+<td>17종 이상, 64 A100 × 9일(107번)</td>
+<td>공개 학술 데이터만, 교사-학생(초록)</td>
+</tr>
+<tr>
+<td>비용(N장)</td>
+<td>N(N−1)회 forward + O(N²) 저장(<code>03</code> §4)</td>
+<td>MASt3R-SfM이 선형으로 줄임(초록)</td>
+<td>전역 어텐션 N², 메모리 N에 선형(107번)</td>
+<td>초록에 없음</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>코드·가중치 CC BY-NC-SA 4.0</td>
+<td>같은 계열로 알려짐(NOASSERTION, 미확인)</td>
+<td>코드 상업 가능, 원 가중치 CC BY-NC 4.0</td>
+<td>확인 안 함</td>
+</tr>
+</tbody>
+</table>
+<p><strong>무엇이 바뀌었나 한 줄씩:</strong></p>
+<ul>
+<li><strong>MASt3R:</strong> 점 지도에 매칭용 특징을 더해 DUSt3R의 &quot;정확도가 낮은&quot; 정합을 개선(초록). 구조는 DUSt3R 위에 헤드와 매칭 방식만 얹음.</li>
+<li><strong>MASt3R-SfM:</strong> 전역 정렬이 병목이라는 점(이 분석 <code>03</code> §4.2의 저장량 N²)을 저메모리 선형 복잡도로 푼다는 주장(초록).</li>
+<li><strong>VGGT:</strong> 쌍 + 전역 정렬을 <strong>다시점 단일 forward로 흡수</strong>. 교차 어텐션 쌍 구조를 전역 어텐션으로 바꾸고, 점 지도와 함께 카메라를 직접 회귀. 쌍 수 N(N−1)을 1회로(비용 비교는 <code>03</code> §4.3).</li>
+<li><strong>Depth Anything 3:</strong> 점 지도를 <strong>깊이 + 광선</strong>으로 바꾸고 백본을 평범한 DINO로 단순화(초록). 이 저장소 253번에서 분석 예정.</li>
+<li><strong>MonST3R</strong>(reading_list 기록: &quot;움직이는 장면으로 DUSt3R를 넓힘&quot;, 본문 미확인)은 DUSt3R의 정적 장면 가정을 풉니다. 이 논문에는 동적 장면 논의가 없습니다.</li>
+<li><strong>SLAM3R</strong>(arXiv:2412.09401 초록): 슬라이딩 윈도 + 지역 점 지도 회귀 + 피드포워드 정렬로 전역 정렬 없이 영상을 처리. <strong>CUT3R</strong>(arXiv:2501.12387 초록): 상태를 가진 순환 모델이 메트릭 스케일 점 지도를 스트리밍으로 냄. 둘 다 DUSt3R의 쌍 단위·정렬 병목에 대한 다른 해법입니다(초록 수준).</li>
+</ul>
+<h2>4. 이 저장소·로봇 저장소와의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../vggt/</code>(107번)</td>
+<td>직접 후속. VGGT 표 1이 DUSt3R를 10프레임 ~7 s(전역 정렬 포함)로 적음. <code>03</code> §4.3이 쌍 forward 비용과 이어서 비교. VGGT 표 2의 PatchmatchNet 행이 이 논문 표 4와 다른 값(<code>03</code> §5.1)</td>
+</tr>
+<tr>
+<td><code>../depth_anything_v2/</code>(106번)</td>
+<td>단안 깊이: DUSt3R는 F(I, I)로 단안을 풀지만 감독 기준선에 못 미침(<code>03</code> §5.2). 척도 질문 (a), (b)에 <code>03</code> §8이 답함</td>
+</tr>
+<tr>
+<td><code>../cotracker/</code>(108번)</td>
+<td>같은 묶음. VGGT가 추적 헤드를 CoTracker 구조로 씀</td>
+</tr>
+<tr>
+<td><code>../mae/</code>(88번)</td>
+<td>CroCo = 교차 시점 MAE. DUSt3R가 CroCo로 초기화(<code>03</code> §5.5, 절제 1.66–3.54배)</td>
+</tr>
+<tr>
+<td><code>../dinov2/</code></td>
+<td>VGGT, DA3의 백본(DINO 계열). DUSt3R는 CroCo ViT 사용</td>
+</tr>
+<tr>
+<td><code>../vit_registers/</code>(71번)</td>
+<td>직접 관계 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>6. GitHub·자료 표 (2026-12-04, <code>gh api</code>와 HEAD 요청)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>naver/dust3r</code></td>
+<td>별 7,405, 포크 772, 열린 이슈 151, 생성 2024-02-21, 마지막 push 2025-09-24, 커밋 <code>4c24a6e</code>, GitHub 자동 판별 NOASSERTION(<code>LICENSE</code> = CC BY-NC-SA 4.0)</td>
+</tr>
+<tr>
+<td><code>naver/mast3r</code></td>
+<td>별 3,190, 마지막 push 2025-06-30, NOASSERTION</td>
+</tr>
+<tr>
+<td>README의 형제 프로젝트</td>
+<td>MASt3R, Pow3R(알려진 깊이·초점·자세를 입력으로), MUSt3R(다시점 예측, 전역 정렬 없음)</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td><code>DUSt3R_ViTLarge_BaseDecoder_512_dpt.pth</code> 2.29 GB, <code>..._512_linear.pth</code> 2.13 GB, <code>..._224_linear.pth</code> 2.13 GB. Hugging Face <code>naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt</code> 571,171,208 파라미터, 다운로드 약 11,700, 좋아요 18, 모델 카드에 license 필드 없음</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>코드와 가중치 CC BY-NC-SA 4.0, 학습 데이터 일부 비상업(<code>04</code> §3)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>CVPR 2024 포스터, 쪽 20697–20709(<code>04</code> §4)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산: 손실, 전역 정렬, 계산량, 표 재계산</h1>
+<p>작성일 2026-12-04. 이 맥에서 모델 추론, 가중치·데이터셋 다운로드, 공식 코드 실행은 하지 않았습니다. 아래 계산은 <code>loss_ga_check.py</code>(numpy, 수 ms–수 초, RSS 12 MB)와 <code>verify_tables.py</code>(표준 라이브러리)의 결과(<code>loss_ga_results.json</code>, <code>verify_tables_results.json</code>)입니다. 논문 수치는 <code>paper/paper.txt</code>의 표를 옮긴 것이고, 평가 장면·쌍 수는 논문이 적은 것만 씁니다(외부 지식은 &quot;미확인&quot;으로 표시).</p>
+<h2>1. 정규화된 3D 회귀 손실과 신뢰도 가중 손실 (식 2–4)</h2>
+<h3>1.1 정규화 불변성 (식 2, 3)</h3>
+<p>식 3의 z(예측)와 z̄(정답)로 각각 나누는 손실은 <strong>예측만 λ배, 정답만 μ배 해도 변하지 않습니다.</strong> 숫자로 확인했습니다(16×16 점 지도 두 장, 잡음 0.1, λ·μ ∈ {0.01, 0.5, 7, 1000}): 손실 차이의 절대값이 모두 0.0이고, 정규화를 끄면 예측을 2배 했을 때 손실이 달라집니다(차이 <code>loss_without_normalization_pred_x2_change</code>). 예측 크기 방향의 기울기 d loss / dλ(λ = 1)은 중앙 차분으로 0.0입니다. 이는 손실이 예측 크기에 0차 동차이기 때문입니다(오일러 정리: Σ x·∇_x loss = 0).</p>
+<p><strong>함의:</strong> 출력의 전체 크기를 정하는 학습 신호가 없습니다. 예측이 &quot;평균 점 거리 = 1&quot;에 가깝게 나오는 것은 목표가 아니라 초기화와 귀납 편향의 결과이고, 논문도 &quot;미지의 스케일 배수까지&quot;라고만 적습니다(§3.1). 미터 스케일은 구조적으로 학습되지 않습니다(§8).</p>
+<h3>1.2 신뢰도 가중 손실의 최적 신뢰도 (식 4)</h3>
+<p>한 화소에서 f(C) = C ℓ − α log C, C ≥ 1(C = 1 + exp(C̃)). C에 대해 미분하면 ℓ − α/C = 0이므로 **C* = max(1, α/ℓ)**이고, 최솟값은 ℓ ≥ α이면 ℓ, ℓ &lt; α이면 α(1 + log(ℓ/α))입니다. 로그 격자(400,001점)로 최소화한 값과 닫힌 식이 C에서 상대 2.2e-5, f에서 4.9e-11 이내로 일치합니다. 따라서:</p>
+<ul>
+<li>신뢰도를 최적화한 뒤의 화소 손실은 <strong>ℓ &lt; α에서 α log ℓ 꼴</strong>이고 ℓ에 대한 기울기는 C* = α/ℓ입니다(엔벨로프 정리). 즉 <strong>이미 오차가 작은 화소의 기울기가 더 큽니다</strong>(α = 0.2에서 ℓ = 0.02이면 기울기 10, ℓ ≥ 0.2이면 1). 오차가 큰 화소는 기울기 1로 L1처럼 취급되고, 오차가 작은 화소는 로그 손실처럼 더 정밀하게 맞추도록 밀립니다(그림 <code>own_conf_loss.png</code>).</li>
+<li>α 값은 논문에 없고 공식 학습 명령은 0.2입니다(<code>04</code> D1). 이 최적 관계는 &quot;네트워크가 화소마다 최적 C를 낼 수 있다&quot;는 이상화 아래의 식이고, 실제 보정(calibration)은 검증하지 않았습니다.</li>
+<li><strong>공식 데모의 신뢰도 문턱 min_conf_thr = 3</strong>은 이 이상화에서 ℓ &lt; α/3 ≈ 0.067, 즉 <strong>평균 장면 거리의 약 6.7% 이하 오차</strong>의 점만 남기는 규칙에 해당합니다(추론, 미측정).</li>
+</ul>
+<p><img src="figures/own_conf_loss.png" alt="own_conf_loss.png" /></p>
+<p class="cap">그래프: alpha = 0.2에서 닫힌 식으로 구한 최적 신뢰도와 유효 화소 손실. 우리가 계산한 값.</p>
+<h3>1.3 전역 정렬 가중치: 논문은 C, 코드는 log C</h3>
+<p>식 5는 신뢰도 C를 가중치로 쓰지만 공식 코드의 전역 정렬 기본값은 <code>conf='log'</code>, 즉 <strong>log C</strong>입니다(<code>04</code> D5). 위 최적 관계에서 ℓ = 0.01인 화소와 ℓ = 0.067인 화소의 가중비는 C로는 6.7배, log C로는 2.7배입니다. 같은 목적함수가 아니므로 &quot;식 5를 그대로 구현했다&quot;고 인용하면 안 됩니다.</p>
+<h2>2. 전역 정렬 목적함수 (식 5)</h2>
+<h3>2.1 변수와 자유도</h3>
+<p>식 5의 변수는 이미지별 전역 점 지도 χⁿ(3HW), 간선별 자세 P_e(6)와 스케일 σ_e(1)입니다. 카메라 복원 형태(§3.4 끝)와 공식 코드의 기본 <code>PointCloudOptimizer</code>는 χⁿ 대신 이미지별 (log 깊이 HW, 자세 6, 초점거리 1, 주점 고정)을 씁니다. 제약과 게이지를 빼면:</p>
+<ul>
+<li>미지수 U = N(HW + 7) + 7E − 1 − 6 (카메라 형태), E = 간선 수. N = 10, 512×384(HW = 196,608), 완전 그래프에서 순서 있는 쌍 E = 90이면 <strong>U = 1.97 M, 잔차 스칼라 6·E·HW = 106 M, 미지수당 잔차 54</strong>(<code>loss_ga_results.json</code>의 <code>pairs_and_ga_size_512x384</code>). 화소 하나에는 순서 있는 쌍 2(N−1) = 18개의 예측이 걸립니다. 즉 심하게 과잉결정이고, 평균을 내는 최소제곱 문제입니다.</li>
+<li>간선이 N − 1개인 생성 트리만 쓰면 닫힌 사슬이라 중복이 없습니다. 오차 억제(중복)는 순환 간선이 줍니다.</li>
+</ul>
+<h3>2.2 퇴화 방지 제약과 게이지 (숫자 검산)</h3>
+<p>작은 예(이미지 3장, 간선 3개, 화소 7개, 임의 C, 임의 P_e, σ_e)에서 전역 닮음 변환(크기 λ, 회전 R, 이동 t)을 χ와 (σ_e, P_e)에 함께 가했습니다(σ′_e = λσ_e, R′_e = R R_e, t′_e = R t_e + t/(λσ_e)).</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:right">λ</th>
+<th style="text-align:right">식 5 목적함수의 비</th>
+<th style="text-align:right">Π_e σ_e의 비</th>
+<th style="text-align:right">λ^E</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">1</td>
+<td style="text-align:right">1.0000</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">1</td>
+</tr>
+<tr>
+<td style="text-align:right">0.5</td>
+<td style="text-align:right">0.5000</td>
+<td style="text-align:right">0.125</td>
+<td style="text-align:right">0.125</td>
+</tr>
+<tr>
+<td style="text-align:right">2</td>
+<td style="text-align:right">2.0000</td>
+<td style="text-align:right">8</td>
+<td style="text-align:right">8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>식 5는 거리(제곱이 아님)의 합이라 닮음 변환의 크기에 <strong>정확히 1차 동차</strong>입니다. 제약이 없으면 λ → 0이 자명한 최솟값입니다(논문의 &quot;σ_e = 0 자명해&quot;).</li>
+<li>곱 제약 Π σ_e = 1은 λ를 λ^E 배하므로 <strong>전역 크기 λ를 1로 고정</strong>합니다. 그래서 퇴화를 막는 데 충분합니다.</li>
+<li>강체 변환(λ = 1)은 목적함수와 제약을 모두 보존합니다. <strong>논문은 이 6자유도를 따로 고정하지 않습니다</strong>(자명한 게이지라 최적화 결과에는 무해). 공식 코드는 초기화(최소 신장 트리)에서 정해진 값 근처에 둡니다(<code>04</code> D6). 또 코드의 제약은 &quot;σ_e의 로그 평균이 log 0.5&quot;(<code>base_scale = 0.5</code>)로 곱이 1이 아니라 0.5^E입니다. 전역 크기를 하나 고정한다는 점은 같고 값만 다릅니다(<code>04</code> D5).</li>
+<li><strong>정답 카메라를 쓰는 평가</strong>(표 4, DTU)에서는 &quot;파라미터를 상수로 고정&quot;해(§4.5) 닮음 게이지를 정답 자세가 고정합니다. 이때만 출력이 정답의 단위(미터)로 읽힙니다.</li>
+</ul>
+<h2>3. 파라미터와 쌍 한 번의 계산량</h2>
+<p>닫힌 식(<code>loss_ga_check.py</code>). 구조는 코드(<code>04</code>)로 확인했습니다: ViT-L 인코더 24블록(d = 1024, 패치 16), 디코더 12블록×두 가지(d = 768, self + cross + MLP, MLP 비율 4, <strong>두 가지의 가중치는 공유하지 않음</strong>), 선형 헤드 둘.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th style="text-align:right">파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>패치 임베딩</td>
+<td style="text-align:right">0.79 M</td>
+</tr>
+<tr>
+<td>인코더 24블록</td>
+<td style="text-align:right">302.3 M</td>
+</tr>
+<tr>
+<td>디코더 두 가지(각 113.4 M)</td>
+<td style="text-align:right">226.9 M</td>
+</tr>
+<tr>
+<td>decoder_embed, norm, mask_token</td>
+<td style="text-align:right">0.8 M</td>
+</tr>
+<tr>
+<td>선형 헤드 둘</td>
+<td style="text-align:right">1.6 M</td>
+</tr>
+<tr>
+<td><strong>합(선형 헤드)</strong></td>
+<td style="text-align:right"><strong>532.34 M</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>공식 체크포인트 <code>DUSt3R_ViTLarge_BaseDecoder_512_linear.pth</code> 크기(HEAD 요청 2,129,650,325 바이트) / 4 = 532.41 M과 <strong>−0.013%</strong> 차이(피클된 인자 문자열 몫)입니다. 디코더 227 M은 BA-T 논문 분석이 적은 DUSt3R 디코더 크기(227M)와 같습니다.</li>
+<li>Hugging Face <code>naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt</code>는 571,171,208개입니다. 선형 헤드 합을 빼면 <strong>DPT 헤드 둘이 40.4 M</strong>입니다(역산).</li>
+<li>인코더가 57%, 디코더 43%입니다.</li>
+</ul>
+<p><strong>쌍 한 번(순서 있는 forward 하나, 헤드 제외)의 MAC.</strong> 인코더는 이미지마다 24(12 d² T + 2 T² d), 디코더는 가지마다 12(16 d² T + 4 T² d) + 1024·768·T(T = (H/16)(W/16)):</p>
+<table>
+<thead>
+<tr>
+<th>해상도</th>
+<th style="text-align:right">T</th>
+<th style="text-align:right">쌍 하나 MAC</th>
+<th style="text-align:right">FLOPs(2배)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>224×224</td>
+<td style="text-align:right">196</td>
+<td style="text-align:right">0.170 T</td>
+<td style="text-align:right">0.34 T</td>
+</tr>
+<tr>
+<td>512×384</td>
+<td style="text-align:right">768</td>
+<td style="text-align:right"><strong>0.740 T</strong></td>
+<td style="text-align:right"><strong>1.48 T</strong></td>
+</tr>
+<tr>
+<td>512×512</td>
+<td style="text-align:right">1024</td>
+<td style="text-align:right">1.032 T</td>
+<td style="text-align:right">2.06 T</td>
+</tr>
+</tbody>
+</table>
+<p>논문 §3.4의 &quot;쌍당 약 40 ms (H100)&quot;는 512×384에서 <strong>약 37 TFLOP/s의 유효 처리량</strong>입니다(헤드 제외 계산, 어느 헤드·정밀도인지 논문에 없음). H100 정밀도별 최고치에 비해 매우 낮고, 토큰 768개짜리 작은 배치의 효율 저하로 모순은 없습니다. 비교용 정보일 뿐 측정값이 아닙니다.</p>
+<h2>4. 쌍 수, 전역 정렬 크기, 메모리, VGGT와의 비교</h2>
+<h3>4.1 쌍 수</h3>
+<p>완전 그래프는 순서 없는 쌍 N(N−1)/2개이고, 공식 코드는 <code>symmetrize=True</code>로 두 순서를 모두 넣어 <strong>순서 있는 쌍 N(N−1)개</strong>를 만듭니다(<code>04</code> D7). 따라서 forward 횟수는 N²에 비례합니다.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:right">N</th>
+<th style="text-align:right">순서 없는 쌍</th>
+<th style="text-align:right">순서 있는 쌍(코드 기본)</th>
+<th style="text-align:right">쌍 forward만, 40 ms 가정(순서 있는 쌍)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">2</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">2</td>
+<td style="text-align:right">0.08 s</td>
+</tr>
+<tr>
+<td style="text-align:right">10</td>
+<td style="text-align:right">45</td>
+<td style="text-align:right">90</td>
+<td style="text-align:right">3.6 s</td>
+</tr>
+<tr>
+<td style="text-align:right">20</td>
+<td style="text-align:right">190</td>
+<td style="text-align:right">380</td>
+<td style="text-align:right">15.2 s</td>
+</tr>
+<tr>
+<td style="text-align:right">50</td>
+<td style="text-align:right">1,225</td>
+<td style="text-align:right">2,450</td>
+<td style="text-align:right">98 s</td>
+</tr>
+<tr>
+<td style="text-align:right">100</td>
+<td style="text-align:right">4,950</td>
+<td style="text-align:right">9,900</td>
+<td style="text-align:right">396 s</td>
+</tr>
+<tr>
+<td style="text-align:right">200</td>
+<td style="text-align:right">19,900</td>
+<td style="text-align:right">39,800</td>
+<td style="text-align:right">1,592 s</td>
+</tr>
+</tbody>
+</table>
+<p>(H100, 순서 없는 쌍만 40 ms로 세면 위의 절반.) 간선을 줄이는 <code>swin</code>, <code>logwin</code>, <code>oneref</code> 그래프가 코드에 있으나(<code>04</code> D7) 논문은 평가에서 어떤 그래프를 썼는지 적지 않았습니다(10프레임 평가는 45쌍 전부, §4.2).</p>
+<h3>4.2 전역 정렬 저장량의 하한 (정적 계산, 측정 아님)</h3>
+<p>완전 그래프의 순서 있는 쌍마다 공식 <code>PointCloudOptimizer</code>는 예측 점 지도 둘(3채널)과 신뢰도 둘을 사전으로 들고, 같은 값의 쌓은 사본(예측 + 가중치)을 따로 둡니다. 화소당 16 float이므로 512×384에서 간선당 12.6 MB입니다.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:right">N</th>
+<th style="text-align:right">순서 있는 쌍</th>
+<th style="text-align:right">저장량 하한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">10</td>
+<td style="text-align:right">90</td>
+<td style="text-align:right">1.1 GB</td>
+</tr>
+<tr>
+<td style="text-align:right">20</td>
+<td style="text-align:right">380</td>
+<td style="text-align:right">4.8 GB</td>
+</tr>
+<tr>
+<td style="text-align:right">50</td>
+<td style="text-align:right">2,450</td>
+<td style="text-align:right">30.8 GB</td>
+</tr>
+<tr>
+<td style="text-align:right">100</td>
+<td style="text-align:right">9,900</td>
+<td style="text-align:right">124.6 GB</td>
+</tr>
+<tr>
+<td style="text-align:right">200</td>
+<td style="text-align:right">39,800</td>
+<td style="text-align:right">500.8 GB</td>
+</tr>
+</tbody>
+</table>
+<p>24 GB GPU에서는 완전 그래프로 N ≈ 44, 80 GB에서는 N ≈ 80이 한계(역전파 중간값과 모델 가중치는 뺀 하한). 따라서 <strong>전역 정렬은 N이 수십을 넘으면 계산 시간보다 메모리가 먼저 막히고</strong>, 그래프를 희소하게 해야 합니다. 후속 MASt3R-SfM의 초록이 &quot;정렬을 저메모리로, 복잡도를 이차에서 선형으로&quot;를 내세우는 것(초록 수준 확인)과 같은 문제입니다. 그림 <code>own_pair_scaling.png</code>.</p>
+<p><img src="figures/own_pair_scaling.png" alt="own_pair_scaling.png" /></p>
+<p class="cap">그래프: 쌍 forward 시간(40 ms 가정)과 VGGT 표 9, 전역 정렬 저장량 하한(정적 계산, 측정 아님).</p>
+<h3>4.3 VGGT(107번)와의 비용 비교</h3>
+<p>같은 N에서 DUSt3R의 <strong>쌍 forward MAC(순서 있는 쌍)</strong> 대 VGGT의 336×518 총 MAC(<code>../vggt</code> <code>03</code> §2의 값):</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:right">N</th>
+<th style="text-align:right">DUSt3R 쌍 MAC(순서 있는 쌍)</th>
+<th style="text-align:right">VGGT MAC</th>
+<th style="text-align:right">비</th>
+<th style="text-align:right">쌍 forward 시간(40 ms)</th>
+<th style="text-align:right">VGGT 표 9 시간(백본)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">2</td>
+<td style="text-align:right">1.5 T</td>
+<td style="text-align:right">1.9 T</td>
+<td style="text-align:right">0.77</td>
+<td style="text-align:right">0.08 s</td>
+<td style="text-align:right">0.05 s</td>
+</tr>
+<tr>
+<td style="text-align:right">4</td>
+<td style="text-align:right">8.9 T</td>
+<td style="text-align:right">4.2 T</td>
+<td style="text-align:right">2.1</td>
+<td style="text-align:right">0.48 s</td>
+<td style="text-align:right">0.07 s</td>
+</tr>
+<tr>
+<td style="text-align:right">10</td>
+<td style="text-align:right">66.6 T</td>
+<td style="text-align:right">12.8 T</td>
+<td style="text-align:right">5.2</td>
+<td style="text-align:right">3.6 s</td>
+<td style="text-align:right">0.14 s</td>
+</tr>
+<tr>
+<td style="text-align:right">20</td>
+<td style="text-align:right">281 T</td>
+<td style="text-align:right">33.4 T</td>
+<td style="text-align:right">8.4</td>
+<td style="text-align:right">15.2 s</td>
+<td style="text-align:right">0.31 s</td>
+</tr>
+<tr>
+<td style="text-align:right">50</td>
+<td style="text-align:right">1,814 T</td>
+<td style="text-align:right">142 T</td>
+<td style="text-align:right">12.7</td>
+<td style="text-align:right">98 s</td>
+<td style="text-align:right">1.04 s</td>
+</tr>
+<tr>
+<td style="text-align:right">100</td>
+<td style="text-align:right">7,331 T</td>
+<td style="text-align:right">481 T</td>
+<td style="text-align:right">15.3</td>
+<td style="text-align:right">396 s</td>
+<td style="text-align:right">3.12 s</td>
+</tr>
+<tr>
+<td style="text-align:right">200</td>
+<td style="text-align:right">29,470 T</td>
+<td style="text-align:right">1,745 T</td>
+<td style="text-align:right">16.9</td>
+<td style="text-align:right">1,592 s</td>
+<td style="text-align:right">8.75 s</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>N → ∞ 극한:</strong> DUSt3R는 0.740 T · N², VGGT의 이차항은 48 P² d · N² = 39.2 G · N²(P = 893 토큰, d = 1024)이므로 <strong>MAC 비는 18.9(순서 있는 쌍) 또는 9.4(순서 없는 쌍)로 수렴</strong>합니다. 이 비는 해상도(토큰 수) 차이(768 대 893)와 VGGT의 교차 층(선형 항) 덕에 작아지는 쪽입니다. 둘 다 N²로 자라지만 <strong>상수가 약 10–19배</strong>라는 뜻입니다(두 모델의 헤드는 뺌).</li>
+<li><strong>시간 비:</strong> 쌍 forward만으로 N = 10에서 3.6 s(대 VGGT 표 9 0.14 s, 26배). VGGT 논문 표 1은 DUSt3R를 10프레임에 약 7 s(전역 정렬 포함, H100), VGGT를 0.2 s로 보고하므로 <strong>35배</strong>입니다(DUSt3R 시간은 VGGT 저자의 값이고 이 분석이 측정한 것이 아님). 쌍 forward 3.6 s(순서 있는 쌍)를 빼면 전역 정렬은 약 3.4 s(300 스텝이면 스텝당 11 ms), 순서 없는 쌍(1.8 s)이면 5.2 s(스텝당 17 ms)로 <strong>쌍 forward와 전역 정렬이 비슷한 크기</strong>입니다. 두 경우를 가를 정보는 없습니다(추론).</li>
+<li>따라서 <strong>VGGT가 전역 정렬을 forward 한 번으로 바꾼 이득은 (1) 쌍 수 N(N−1)을 1로, (2) 최적화 300스텝 제거, (3) 저장량 N²를 N으로</strong> 줄인 데서 옵니다. 반대로 N = 2(쌍 하나, 정렬 없음)에서는 DUSt3R 비용이 VGGT와 같거나 낮습니다(MAC 비 0.77).</li>
+</ul>
+<h2>5. 표 재계산</h2>
+<h3>5.1 표 4 (DTU, 단위 mm)</h3>
+<ul>
+<li>Overall = (Acc. + Comp.) / 2를 13개 행 모두 재계산해 <strong>전부 일치</strong>(반올림 ±0.0006 이내). DUSt3R 512는 2.677, 0.805, 1.741입니다.</li>
+<li>DUSt3R는 정답 카메라를 쓰는 12개 방법 <strong>모두에 짐</strong>(Overall 최고 GeoMVSNet 0.295 대 1.741, <strong>5.9배</strong>). Acc. 대 최고 Acc.(Gipuma 0.283)가 9.5배, Comp. 대 최고 Comp.(GeoMVSNet 0.259)가 3.1배입니다. 본문 &quot;최고 방법의 정확도에 못 미친다(§4.5)&quot;는 사실이고, 정확도 면(Acc.)의 격차가 더 큽니다.</li>
+<li><strong>VGGT(107번) 표 2의 PatchmatchNet 행과 대조:</strong> DUSt3R 표 4의 이 행은 Acc. 0.427, Comp. <strong>0.277</strong>, Overall <strong>0.352</strong>(평균과 일치)입니다. VGGT 표 2는 같은 방법을 Comp. <strong>0.377</strong>, Overall <strong>0.417</strong>로 적었습니다(VGGT <code>03</code> §5.1이 평균 불일치로 이미 표시). 같은 방법의 같은 지표를 옮겨 적는 과정에서 값이 바뀐 것으로 보이며(추정, VGGT 저자의 출처는 미확인), 0.352로 바꾸면 <strong>VGGT 0.382는 PatchmatchNet을 이기지 못합니다</strong>(VGGT가 이기는 정답 카메라 방법이 6개 중 4개에서 3개로). 이 판단은 PatchmatchNet 원 논문의 값을 직접 확인하지 않고 DUSt3R 표만 근거로 한 것입니다.</li>
+<li>평가 장면 수, 정렬 방식은 논문에 없습니다(표 4 설명은 &quot;정답 좌표계에 정렬&quot;하고 파라미터를 상수로 고정, §4.5). DTU 표준 스캔 수는 외부 지식(22개)이라 미확인입니다.</li>
+</ul>
+<h3>5.2 표 2 왼쪽 (단안 깊이, Rel↓)</h3>
+<p>DUSt3R 512의 Rel 대비(<code>table2_left_monocular</code>):</p>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th style="text-align:right">DUSt3R</th>
+<th>최고 감독 학습(D)</th>
+<th style="text-align:right">차이</th>
+<th>최고 전이(T)</th>
+<th style="text-align:right">차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DDAD</td>
+<td style="text-align:right">13.88</td>
+<td>NeWCRFs 9.59</td>
+<td style="text-align:right">+44.7%</td>
+<td>SlowTv 12.63</td>
+<td style="text-align:right">+9.9%</td>
+</tr>
+<tr>
+<td>KITTI</td>
+<td style="text-align:right">10.74</td>
+<td>NeWCRFs 5.43</td>
+<td style="text-align:right">+97.8%</td>
+<td>RobustMIX 18.25</td>
+<td style="text-align:right">−41.2%</td>
+</tr>
+<tr>
+<td>NYUD-v2</td>
+<td style="text-align:right">6.50</td>
+<td>DPT-BEiT 5.40</td>
+<td style="text-align:right">+20.4%</td>
+<td>SlowTv 11.59</td>
+<td style="text-align:right">−43.9%</td>
+</tr>
+<tr>
+<td>TUM</td>
+<td style="text-align:right">14.17</td>
+<td>DPT-BEiT 10.45</td>
+<td style="text-align:right">+35.6%</td>
+<td>SlowTv 15.02</td>
+<td style="text-align:right">−5.7%</td>
+</tr>
+<tr>
+<td>BONN</td>
+<td style="text-align:right">8.08</td>
+<td>(감독 기준선 없음)</td>
+<td style="text-align:right"></td>
+<td>(없음)</td>
+<td style="text-align:right"></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본문은 &quot;감독 학습 기준선과 on-par&quot;라고 쓰지만(§4.3), 4개 데이터셋 중 <strong>DDAD, KITTI, NYUD에서 두 감독 기준선 모두보다 나쁘고</strong>(TUM은 NeWCRFs 14.63보다만 나음) 최고 감독 기준선보다 20–98% 나쁩니다. 단 감독 기준선은 해당 데이터셋 학습 데이터로 학습한 모델이고 DUSt3R는 학습 도메인 밖이므로 이 비교가 공정하지 않다는 점은 표의 구분(D, SS, T)이 이미 드러냅니다. <strong>같은 제로샷(T) 범주 대비는 KITTI, NYUD, TUM에서 앞서고 DDAD에서 뒤집니다</strong>(SlowTv 12.63).</li>
+<li>KITTI의 SlowTv 6.84(괄호, 같은 데이터로 학습)와는 직접 비교가 안 됩니다. 단안 평가의 <strong>정렬 방식(중앙값 스케일 등)은 논문이 적지 않았습니다.</strong> 단안 깊이는 F(I, I)의 z 좌표이고 출력 스케일은 §1.1 때문에 임의이므로, 어떤 정렬로든 정답 스케일을 맞춰야 Rel이 의미를 갖습니다(미기재 = 확인 불가). 평가 이미지 수도 없습니다.</li>
+</ul>
+<p><img src="figures/own_mono_gap.png" alt="own_mono_gap.png" /></p>
+<p class="cap">그래프: 논문 표 2 왼쪽의 수치를 우리가 옮겨 비교한 것.</p>
+<h3>5.3 표 2 오른쪽과 표 5 (다시점 자세)</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:right">프레임</th>
+<th>CO3Dv2 mAA: DUSt3R GA 대 PoseDiffusion</th>
+<th style="text-align:right">차이</th>
+<th>Re10K mAA: DUSt3R GA 대 PoseDiffusion(CO3Dv2 학습)</th>
+<th style="text-align:right">Re10K 대 PoseDiffusion(Re10K 학습, 근사)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">3</td>
+<td>77.5 대 61</td>
+<td style="text-align:right">+16.5</td>
+<td>69.5 대 (표에 없음)</td>
+<td style="text-align:right">69.5 − ~77 = <strong>−7.5</strong></td>
+</tr>
+<tr>
+<td style="text-align:right">5</td>
+<td>76.5 대 63</td>
+<td style="text-align:right">+13.5</td>
+<td>67.4 대 (없음)</td>
+<td style="text-align:right">67.4 − ~78 = <strong>−10.6</strong></td>
+</tr>
+<tr>
+<td style="text-align:right">10</td>
+<td>76.7 대 66.5</td>
+<td style="text-align:right">+10.2</td>
+<td>67.7 대 48.0 = <strong>+19.7</strong></td>
+<td style="text-align:right">67.7 − ~80 = <strong>−12.3</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 2 우의 RealEstate10K 열은 PoseDiffusion을 <strong>CO3Dv2로만 학습</strong>한 값(48.0)과 비교해 DUSt3R(학습에 Re10K 없음)이 19.7 앞섭니다. 논문 본문은 이를 정당하다고 주장합니다(§4.2). 그러나 부록 표 5의 괄호에는 <strong>PoseDiffusion을 Re10K로 학습하면 ~80</strong>이라고 적혀 있고, 이 값은 DUSt3R 67.7보다 <strong>약 12 높습니다</strong>(근사값, 원 논문 그림에서 읽은 값). 즉 &quot;Re10K에서 DUSt3R가 앞선다&quot;는 &quot;도메인 밖 일반화에서 앞선다&quot;이지 &quot;자세 정확도가 가장 높다&quot;가 아닙니다(그림 <code>own_pose_baselines.png</code>).</li>
+<li><strong>CO3Dv2는 DUSt3R에게도 제로샷이 아닙니다.</strong> 부록 D에 따르면 학습 데이터에 CO3Dv2의 일부(범주당 50 시퀀스, 전체의 7% 미만)가 들어 있습니다. 같은 범주 41개로 평가합니다. 표 2 우의 CO3D 차이(+10.2)는 도메인 안의 비교입니다.</li>
+<li><strong>표본 오차:</strong> 평가 크기는 CO3Dv2 41개 범주(시퀀스 수 논문에 없음)와 RealEstate10K 1.8K 클립, 시퀀스당 10프레임에서 45쌍입니다. 클립별 mAA 표준편차를 20–40으로 가정하면 Re10K 평균의 표준오차는 0.47–0.94 점이라 차이 +19.7과 −12.3은 표본 오차로 설명되지 않습니다. 클립별 값이 없어 가정 의존입니다.</li>
+<li><strong>GA 대 PnP(표 2 우):</strong> RRA 96.2 대 94.3, Re10K mAA 67.7 대 61.2는 GA가 낫고, RTA 86.8 대 88.4, CO3D mAA 76.7 대 77.2는 PnP가 같거나 낫습니다. 논문 본문은 &quot;GA가 최고 성능&quot;이라고만 씁니다. 전역 정렬이 병진 정확도를 높인다는 증거는 이 표에 없습니다.</li>
+<li><strong>프레임 수:</strong> 3, 5, 10프레임의 DUSt3R mAA는 CO3D 77.5, 76.5, 76.7로 거의 일정합니다. 비교 기준선(PoseDiffusion 61 → 66.5)은 프레임이 늘수록 오르므로 격차는 프레임이 적을수록 큽니다(+16.5 → +10.2).</li>
+</ul>
+<p><img src="figures/own_pose_baselines.png" alt="own_pose_baselines.png" /></p>
+<p class="cap">그래프: 논문 표 2 오른쪽, 표 5의 수치를 우리가 옮겨 그린 것. PoseDiffusion Re10K 학습 값은 근사.</p>
+<h3>5.4 표 3 (다시점 깊이): &quot;GT 자세를 쓰는 방법까지 이긴다&quot;의 조건</h3>
+<p><strong>재계산:</strong> 23개 행 모두 5개 데이터셋 평균이 논문의 평균 열과 <strong>일치</strong>합니다(최대 차이 0.06, 반올림). DUSt3R 512의 평균 rel 4.73은 표의 모든 행에서 최저이고 τ 64.52는 COLMAP(67.8)에 이어 둘째입니다(<code>table3_avg_tau_better_than_dust3r512</code>).</p>
+<p><strong>조건이 같은가:</strong></p>
+<table>
+<thead>
+<tr>
+<th>단서</th>
+<th>내용</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정렬</td>
+<td>DUSt3R는 <strong>예측 깊이의 중앙값과 정답 깊이 중앙값으로 정규화</strong>(§4.4, [110] 방식), 설정 (c)의 Robust MVD, MVSNet 등은 정렬 없이 절대 스케일로 평가</td>
+<td><strong>정답 스케일 정보를 평가에서 DUSt3R만 받음.</strong> 표 안에서 같은 DeepV2D 계열이 정렬 없이(정답 자세 사용) 평균 rel 25.4, 정렬해서(자세 없음) 8.6으로 <strong>2.95배</strong> 차이(KITTI 모델은 27.9 대 22.6, 1.23배)</td>
+</tr>
+<tr>
+<td>규모</td>
+<td>정렬 없이 스케일만 5% 틀린(로그정규 σ = 0.05) 완벽한 형태의 예측은 rel 4.0%(σ = 0.1이면 8.0%)</td>
+<td>DUSt3R 평균 rel 4.73과 같은 크기. <strong>정렬 우대가 순위 차이(Robust MVD 6.3 대 4.73)를 설명할 수 있는 크기</strong></td>
+</tr>
+<tr>
+<td>입력</td>
+<td>DUSt3R는 GT 내부 파라미터, 자세, 깊이 범위를 안 씀(표의 ×). 설정 (b), (c)는 GT 자세·내부 파라미터를 사용</td>
+<td>정보가 적은 쪽이 이기는 것이 이 표의 주장이므로 정렬만 별개 조건</td>
+</tr>
+<tr>
+<td>도메인</td>
+<td>괄호 = 같은 영역 학습. DUSt3R 512의 ScanNet 값 4.93도 괄호(ScanNet 학습 분할이 Habitat에 포함, §4.4)</td>
+<td>ScanNet에서 4.93보다 낮은 값은 괄호 안 행뿐(DeepV2D 4.4, MVS2D 4.5 등)이고 괄호 밖 최고는 Robust MVD 7.4</td>
+</tr>
+<tr>
+<td>시간 열</td>
+<td>DUSt3R 512 0.13 s, COLMAP ≈ 3 min</td>
+<td>시간의 단위(쌍, 이미지, 장면)와 하드웨어가 표에 없음. VGGT 표 1은 DUSt3R를 10프레임에 약 7 s로 적음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>데이터셋별 순위(<code>table3_dust3r512_vs_best_other_per_dataset_rel</code>, 괄호 제외):</strong> ETH3D(2.91 대 9.0)와 ScanNet(4.93 대 7.4)에서 최고이고, <strong>KITTI(9.11 대 Robust MVD 7.1), DTU(3.52 대 COLMAP 0.7), T&amp;T(3.17 대 COLMAP 2.7)에서는 앞서지 않습니다.</strong> 평균에서 이기는 것은 ETH3D의 격차(2.91 대 9.0)가 크기 때문입니다: <strong>ETH3D를 빼고 평균을 다시 내면 DUSt3R 512 rel 5.18 대 Robust MVD 5.55로 격차가 0.37(7%)로 줄고</strong> τ는 61.4 대 59.4입니다(<code>table3_leave_one_dataset_out</code>). 한 데이터셋을 빼도 DUSt3R가 Robust MVD, Vis-MVSSNet, COLMAP보다 낮은 rel을 유지하지만 τ는 COLMAP, Vis-MVSSNet에 뒤집히는 경우가 있습니다.</p>
+<p><strong>표본:</strong> 5개 데이터셋의 장면 수와 평가 프레임 수는 논문에 없습니다([110]의 표준 분할이라는 외부 지식은 미확인). 데이터셋 평균의 단순 평균이라 장면 수 가중이 아닙니다. 불확실성(시드, 장면별 분산)은 보고하지 않았습니다.</p>
+<p><strong>결론:</strong> &quot;자세·내부 파라미터 없이 최저 평균 rel&quot;은 표의 숫자로 맞지만, <strong>정답 깊이 중앙값 정렬이 우대 조건이고 ETH3D 한 데이터셋이 격차의 대부분</strong>입니다. 인용할 때는 &quot;정렬된 상대 깊이 기준 평균 rel&quot;이라고 써야 합니다.</p>
+<p><img src="figures/own_table3_alignment.png" alt="own_table3_alignment.png" /></p>
+<p class="cap">그래프: 논문 표 3의 평균 rel을 우리가 옮겨 그린 것.</p>
+<h3>5.5 표 1, 표 6(절대 자세), 절제</h3>
+<ul>
+<li><strong>표 1(7Scenes 7개, Cambridge 5개 열):</strong> DUSt3R 512의 중앙값 병진 평균은 7Scenes 4.29 cm(HLoc 3.43, PixLoc 2.86), Cambridge 15.8 cm(HLoc 9.8, AS 13.8). 장면별로 HLoc과 같거나 나은 장면은 7Scenes 4/7, Cambridge 2/5입니다. 본문의 &quot;HLoc 같은 강한 기준선을 일부에서 능가&quot;는 이 범위에서 맞고, 평균은 HLoc보다 높습니다. <strong>쿼리 내부 파라미터는 정답을 씁니다</strong>(§4.1). 본문은 Cambridge를 &quot;6 outdoor scenes&quot;라 쓰지만 표의 열은 5개(Street 없음)입니다.</li>
+<li><strong>표 6(초점거리 모름):</strong> 쌍의 상대 자세를 참조 점 지도로 스케일한 경우 7Scenes는 1.97배, <strong>Cambridge는 8.11배</strong> 나쁩니다. 부록 E가 &quot;정답 참조 점 지도가 희소해서 스케일링 불가&quot;라고 원인을 적었고, 이는 <strong>정답 스케일을 외부에서 받아야 절대 자세가 나온다는</strong> 점(§8)의 직접 근거입니다.</li>
+<li><strong>절제(224-NoCroCo 대 224 대 512):</strong> CroCo 사전학습 제거는 7Scenes 병진 평균 9.71 대 5.86(1.66배), Cambridge 72.2 대 20.4(3.54배) 악화. 해상도 224 → 512는 7Scenes 1.37배, Cambridge 1.29배 개선입니다. 단일 학습 실행이고 분산이 없지만 효과가 큰 쪽(CroCo 제거, Cambridge 3.5배)은 표본 오차보다 클 가능성이 높습니다(추정).</li>
+</ul>
+<h3>5.6 학습 산술 (표 7, 8)</h3>
+<ul>
+<li>표 8의 쌍 수 합은 8,465 k로 본문 &quot;8.5M&quot;과 일치합니다.</li>
+<li>표 7 기준 본 학습에서 본 쌍은 224 단계 35.0 M(70만 × 50), 512 선형 7.0 M(7만 × 100), 512 DPT 6.3 M(7만 × 90)로 합 <strong>48.3 M</strong>, 8.5 M 쌍을 약 <strong>5.7번</strong> 본 셈이고 반복(iteration)은 273 k + 109 k + 98 k입니다. 공식 README의 학습 명령은 224 단계가 8개 데이터셋 × 100,000쌍 × 100 epoch = <strong>80 M</strong>으로 표 7(35 M)의 <strong>2.29배</strong>입니다(<code>04</code> D3).</li>
+</ul>
+<h2>6. 점 지도에서 초점거리 (§3.3)</h2>
+<p>§3.3의 식 f₁* = argmin_f Σ C ‖(i′, j′) − f (X_x, X_y)/X_z‖는 가중 기하 중앙값 형태라 와이즈펠트 반복으로 풉니다. 합성 점 지도(64×48, 초점거리 480, 신뢰도 임의)로 60회 반복해 <strong>잡음 없는 경우 480.00, 점 지도에 2% 곱셈 잡음을 넣어도 479.64</strong>를 되찾았습니다. 식이 안정적이라는 확인일 뿐, 실제 네트워크 출력의 오차는 검증하지 않았습니다(표 6의 큰 차이가 보여 주듯 정답 스케일이 필요한 쪽은 초점거리가 아니라 스케일입니다).</p>
+<h2>7. 종합 판정</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>손실의 정규화 불변성</td>
+<td>숫자로 확인(0차 동차). 출력 스케일 학습 신호 없음</td>
+</tr>
+<tr>
+<td>전역 정렬 제약으로 퇴화 방지</td>
+<td>맞음(1차 동차, 곱 제약이 크기 고정). 강체 게이지 6개는 고정하지 않음</td>
+</tr>
+<tr>
+<td>&quot;전역 정렬은 빠르다&quot;</td>
+<td>수치 없음. 쌍 N(N−1)회 forward와 저장량 O(N²)가 병목(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>표 4 Overall</td>
+<td>13/13 일치. 정답 카메라 방법 12개 모두에 뒤짐</td>
+</tr>
+<tr>
+<td>표 3 평균</td>
+<td>23/23 일치. 정렬 조건이 다르고 ETH3D 의존</td>
+</tr>
+<tr>
+<td>표 2 우 &quot;최고 성능&quot;</td>
+<td>도메인 밖 Re10K에서 앞섬, Re10K 학습 PoseDiffusion(~80)보다는 약 12 낮음</td>
+</tr>
+<tr>
+<td>표 2 좌 &quot;감독과 on-par&quot;</td>
+<td>DDAD, KITTI, NYUD에서 두 감독 기준선 모두보다 나쁨</td>
+</tr>
+<tr>
+<td>학습 설정</td>
+<td>표 7과 README가 224 단계에서 다름(<code>04</code> D3)</td>
+</tr>
+<tr>
+<td>평가 크기·분산</td>
+<td>Re10K 1.8K 클립, CO3D 41범주 외에는 논문에 없음, 시드·분산 보고 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>8. 척도 질문: 106번이 남긴 (a), (b)에 이 논문 기준으로</h2>
+<p><strong>(a) 출력이 메트릭인가 상대인가. 상대(장면마다 임의 스케일)이고, 메트릭이 아니며 학습 신호도 없습니다.</strong></p>
+<ul>
+<li>식 2·3의 손실이 예측과 정답을 각자의 평균 점 거리로 나누므로 예측 전체의 크기는 손실에 보이지 않습니다(§1.1, 기울기 0). 논문도 &quot;미지의 스케일 배수까지&quot;라고 씁니다(§3.1 Discussion).</li>
+<li>평가가 이를 정직하게 반영합니다: 표 3은 예측·정답 깊이의 중앙값으로 정규화(§4.4), 표 4(DTU)는 정답 자세를 상수로 고정(§4.5), 표 1·6은 참조 이미지의 정답 점 지도로 스케일(§4.1, 부록 E)해 모두 <strong>외부의 정답 스케일을 받습니다.</strong> 메트릭 평가(정렬 없는 AbsRel)는 논문 어디에도 없습니다. DDAD, KITTI의 단안 깊이 정렬 방식은 미기재입니다.</li>
+<li>Cambridge의 8.1배 악화(표 6)는 정답 스케일이 희소하면 절대 자세가 무너진다는 실증입니다.</li>
+</ul>
+<p><strong>(b) 시점 간 척도 일관성은 어떻게 맞추나. 한 쌍 안에서는 구조로, 쌍 사이는 전역 정렬로 맞춥니다.</strong></p>
+<ul>
+<li>한 쌍 안: 두 점 지도가 <strong>하나의 정규화 인자 z</strong>를 공유합니다(식 3은 두 뷰의 점을 합쳐 평균). 따라서 같은 쌍의 두 점 지도는 같은 스케일입니다(구조, 학습 목적에서 옴).</li>
+<li>쌍 사이: 쌍마다 스케일이 다릅니다(쌍마다 z가 다른 평균 거리). 식 5의 <strong>σ_e가 쌍별 스케일을 푸는 변수</strong>이고 곱 제약으로 전역 크기만 고정합니다. 즉 시점 간 일관성은 <strong>후처리 최적화에서</strong> 오고, 네트워크 출력만으로는 일관하지 않습니다(표 3의 &quot;여러 깊이 지도를 같은 이미지에 대해 얻으면 서로 맞추도록 재조정 후 평균&quot;도 같은 문제, §4.4).</li>
+<li>표 3의 평가는 <strong>정답 깊이 중앙값 정규화이므로 이 일관성의 정도를 측정하지 않습니다</strong>(정규화를 이미지별로 하는지 장면별로 하는지 논문이 적지 않았고, 이미지별이면 시점 간 스케일 일관성은 평가 밖). 시점 간 스케일 일관성의 직접 검증은 표 2 우(상대 자세는 각도 지표, 스케일 무관)와 표 4(정답 자세 고정)뿐입니다.</li>
+<li>VGGT(107번)와의 차이: VGGT는 한 번의 입력 안에서 첫 프레임 기준 스케일이 forward 한 번으로 일관하고, 입력 묶음 사이에서만 다시 임의입니다. DUSt3R는 <strong>쌍마다 임의이고 전역 정렬이 필요</strong>합니다. 일관성의 단위가 쌍(DUSt3R) 대 입력 묶음(VGGT)입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조, 라이선스, 학회, 주장 검증</h1>
+<p>작성일 2026-12-04. 공식 코드 <code>naver/dust3r</code> 커밋 <code>4c24a6ebf04809f2cfe59915e51779c8984aaa40</code>(2025-07-01 커밋, 2.0 MB)을 <code>repo/</code>(gitignore)에 <code>--depth 1</code>로 받아 <strong>정적으로만 읽었습니다</strong>(실행·import 없음, 체크포인트·데이터셋 받지 않음). 서브모듈 <code>croco</code>는 저장소에 비어 있어 <code>naver/croco</code> HEAD(<code>5d4dbc9</code>, 서브모듈 고정 커밋 <code>d7de070</code>과 다름)를 임시 폴더에 따로 받아 블록 구조만 읽었습니다(gitignore).</p>
+<h2>1. 일치하는 것 (M)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td>ViT-L 인코더, ViT-B 디코더, 패치 16(§3.1, §4, 부록 F)</td>
+<td>학습 명령의 모델 인자: <code>enc_embed_dim=1024, enc_depth=24, enc_num_heads=16, dec_embed_dim=768, dec_depth=12, dec_num_heads=12</code>, <code>pos_embed='RoPE100'</code>(위치 인코딩은 논문 본문에 명시 없음)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>두 가지가 디코더 블록마다 서로의 이전 층 토큰을 교차 어텐션(§3.1)</td>
+<td><code>AsymmetricCroCo3DStereo._decoder</code>: <code>blk1(f1, f2)</code>, <code>blk2(f2, f1)</code>을 같은 이전 층 출력 <code>final_output[-1]</code>로 계산. 블록은 self → cross → MLP(<code>croco</code> <code>DecoderBlock</code>, MLP 비율 4)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>두 번째 점 지도 X^{2,1}를 첫 카메라 좌표계로 회귀</td>
+<td><code>res2['pts3d_in_other_view'] = res2.pop('pts3d')</code>(&quot;view2의 점을 view1 좌표계로 예측&quot;). 학습 정답은 <code>Regr3D.get_all_pts3d</code>가 <code>inv(gt1['camera_pose'])</code>로 두 뷰를 첫 카메라 좌표계로 변환</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>식 3 정규화: 두 점 지도의 모든 유효 점의 평균 거리, 예측과 정답 각자</td>
+<td><code>normalize_pointcloud(..., 'avg_dis', valid1, valid2)</code>: 두 뷰를 이어 붙이고 <code>all_dis.sum / (nnz1 + nnz2)</code>. 예측과 정답에 따로 적용(<code>gt_scale=False</code>)</td>
+<td>일치. <code>avg</code> 모드는 정규화 인자에 detach가 없음(기울기 통과, 중앙값 모드만 detach). 손실이 0차 동차라 기울기는 어차피 크기 방향 성분이 0</td>
+</tr>
+<tr>
+<td>M5</td>
+<td>식 2: 유클리드 거리</td>
+<td><code>L21Loss.distance = torch.norm(a - b, dim=-1)</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M6</td>
+<td>식 4: C ℓ − α log C, C = 1 + exp(C̃)</td>
+<td><code>ConfLoss</code>: <code>loss * conf − alpha * log(conf)</code>, 헤드의 <code>conf_mode=('exp', 1, inf)</code> = <code>1 + exp(x)</code>. 뷰별 화소 평균 후 두 뷰 합</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M7</td>
+<td>학습 쌍을 뒤집은 쌍도 함께 학습(부록 F.1)</td>
+<td><code>training.py</code>의 <code>symmetrize_batch=True</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M8</td>
+<td>쌍당 점 지도 + 신뢰도 헤드, 선형 또는 DPT(§3, 표 7)</td>
+<td><code>heads/linear_head.py</code>, <code>heads/dpt_head.py</code>, 출력 4채널(3 + 신뢰도)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M9</td>
+<td>수치 대조: 파라미터</td>
+<td>닫힌 식 532,343,040(선형 헤드)이 체크포인트 크기/4와 −0.013%(<code>03</code> §3)</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 다른 것 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>α는 &quot;하이퍼파라미터&quot;(값 없음, 식 4)</td>
+<td>모든 학습 명령에서 <code>ConfLoss(Regr3D(L21, norm_mode='avg_dis'), alpha=0.2)</code></td>
+<td>논문만으로는 손실을 재현할 수 없음. α = 0.2이면 최적 신뢰도 C* = 0.2/ℓ(<code>03</code> §1.2)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 4의 신뢰도만 서술</td>
+<td>점 좌표에 반경 변환: <code>depth_mode=('exp', -inf, inf)</code>로 <code>xyz / ‖xyz‖ · (exp(‖xyz‖) − 1)</code>(<code>heads/postprocess.py</code>)</td>
+<td>헤드의 반지름이 지수 변환(양수). 논문에 없는 출력 파라미터화</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>표 7: 224 단계 50 epoch, 쌍 700k/epoch. 데이터 8개에 Waymo 포함(표 8)</td>
+<td>README의 224 선형 학습 명령: 8개 데이터셋 × 100,000 = 800k/epoch, <code>epochs=100</code>, 8번째 데이터셋이 <code>InternalUnreleasedDataset</code>이고 Waymo는 목록에 없음. 512 단계는 80k/epoch(논문 70k), epoch 100(일치). DPT 단계 epoch 90(일치)</td>
+<td>224 단계에서 본 쌍이 80 M 대 35 M(2.29배). 논문의 학습 설정과 공개 명령이 다름. README가 &quot;쌍 목록이 학습에 쓴 것과 엄밀히 같지 않다&quot;고 명시</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>식 5의 χⁿ는 이미지별 <strong>자유 점 지도</strong>. 카메라 복원은 &quot;단순 확장&quot;(§3.4)</td>
+<td>코드에는 자유 점 지도 형태가 없음. <code>PointCloudOptimizer</code>와 <code>ModularPointCloudOptimizer</code> 모두 이미지별 **log 깊이(HW) + 자세(쿼터니언+이동) + 초점거리(log, 주점 고정 기본)**로 점을 만듦(<code>optimizer.py</code>, <code>depth_to_pts3d</code>). 2장 전용 <code>PairViewer</code></td>
+<td>논문 식 5의 일반형이 아니라 카메라 형태만 구현. 자유 점 지도의 결과는 공개 코드로 재현 불가</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>식 5 가중치 C, 제약 Π σ_e = 1, 쌍 간 합</td>
+<td><code>conf='log'</code> 기본: 가중치 <strong>log C</strong>(<code>get_conf_trf</code>). 제약: σ_e 로그의 평균을 log 0.5로 맞춤(<code>base_scale = 0.5</code>, <code>get_pw_norm_scale_factor</code>). 손실을 <code>.sum() / total_area</code>로 정규화. 쌍별 <code>pw_adaptors</code>(xy/z 미세 스케일)는 기본 꺼짐</td>
+<td>가중치 형태가 다름(<code>03</code> §1.3). 곱 = 0.5^E이고 논문은 1. 전역 크기 하나를 고정한다는 점은 같음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;표준 경사하강, 수백 스텝&quot;</td>
+<td><code>global_alignment_loop</code>: Adam(lr = 0.01, β = (0.9, 0.9)), 기본 300스텝(README), 스케줄 코사인(README 예시)과 <strong>선형(Gradio 데모 기본)</strong>. 초기화: <code>init='mst'</code>로 신뢰도 점수 최대 신장 트리를 만들고 쌍별 정합·PnP(10회)로 자세·초점거리·깊이를 초기화(<code>init_im_poses.py</code>)</td>
+<td>논문에 없는 초기화(MST + PnP)와 하이퍼파라미터. 수렴이 초기화에 의존할 수 있으나 검증 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>연결 그래프: 이미지 검색을 쓰거나 모든 쌍을 F에 넣어 평균 신뢰도로 겹침을 재 낮은 쌍을 거름(§3.4)</td>
+<td><code>make_pairs(scene_graph=...)</code>: <code>complete</code>(기본), <code>swin-k</code>, <code>logwin-k</code>, <code>oneref-i</code>, <code>symmetrize=True</code>로 <strong>두 순서 모두</strong> 넣음(쌍 N(N−1)). 신뢰도로 쌍을 거르는 필터는 없고 <code>prefilter</code>는 프레임 번호 거리(<code>seq</code>, <code>cyc</code>)만. 신뢰도는 MST 간선 점수와 손실 가중치로 쓰임</td>
+<td>순서 있는 쌍 수가 논문 서술보다 2배일 수 있음(<code>03</code> §4). 신뢰도 쌍 필터는 구현되지 않음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>시험 시 &quot;512 px로 비율 유지 재조정&quot;(§4)</td>
+<td><code>load_images</code>: 긴 변 512로 리사이즈 후 <strong>16의 배수로 중앙 잘라냄</strong>(가로·세로 최대 15 px 손실). 정사각이면 4:3으로 잘라 냄(<code>square_ok=False</code>). 224 모델은 <strong>짧은 변 224로 맞춘 뒤 중앙 정사각 자르기</strong>(넓은 이미지의 양옆을 버림)</td>
+<td>표 1–3의 224 열은 입력 시야가 잘림. 표 평가 코드가 공개되지 않아 논문이 같은 처리를 했는지 확인 불가</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 1–4(다시점 자세, 깊이, DTU) 평가</td>
+<td>공개 평가 코드는 <strong>시각 위치 추정(<code>visloc.py</code>, <code>dust3r_visloc/</code>)뿐</strong>: 7Scenes, Cambridge(표 1), Aachen, InLoc. 코드 전체에서 mAA, RRA, RTA, AbsRel, Chamfer 계산이 없음</td>
+<td>표 2, 3, 4와 단안 깊이는 독립 재현 불가</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>신뢰도 문턱 설명 없음</td>
+<td><code>visloc.py</code> 기본 <code>confidence_threshold = 3.0</code>, 데모 <code>min_conf_thr = 3</code></td>
+<td>이 문턱의 의미는 이상화에서 평균 장면 거리의 6.7% 이하(<code>03</code> §1.2)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>학습 데이터 8개</td>
+<td>코드의 데이터셋 클래스에 <code>WildRGBD</code>가 있고(논문 목록에 없음) README의 데이터셋 목록에 WildRGB-D가 추가됨</td>
+<td>공개 체크포인트의 학습 혼합이 논문의 8개와 같은지 확인 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 라이선스</h2>
+<ul>
+<li><strong>논문(arXiv v3):</strong> arXiv 비독점 배포 라이선스(<code>https://arxiv.org/licenses/nonexclusive-distrib/1.0/</code>, abs 페이지, 2026-12-04). <strong>CC BY가 아닙니다.</strong> PDF 텍스트에서 회사 저작권(©) 고지는 찾지 못했습니다(저자 소속 Aalto University, Naver Labs Europe).</li>
+<li><strong>코드:</strong> <code>LICENSE</code>가 <strong>CC BY-NC-SA 4.0</strong>(&quot;Naver Corporation, Copyright 2024-present&quot;), 각 파일 머리말에 &quot;non-commercial use only&quot;. <code>NOTICE</code>가 하위 구성요소로 <code>naver/croco</code>(CC BY-NC-SA 4.0)를 명시. GitHub는 NOASSERTION(맞춤 파일).</li>
+<li><strong>가중치:</strong> README가 &quot;체크포인트는 <strong>CC BY-NC-SA 4.0</strong>에 더해, 사용한 모든 공개 학습 데이터셋과 기본 체크포인트의 라이선스를 따르라&quot;고 적었습니다. Hugging Face 모델 카드(<code>naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt</code>)에는 license 필드가 없습니다.</li>
+<li><strong>학습 데이터 라이선스(README 목록):</strong> CO3Dv2 CC BY-NC 4.0, ARKitScenes CC BY-NC-SA 4.0, ScanNet++ 비상업·연구·교육, Waymo 비상업, BlendedMVS CC BY 4.0, Habitat-Sim·MegaDepth·StaticThings3D는 개별 확인 필요. <strong>상업적 사용은 코드, 가중치, 학습 데이터 세 층에서 모두 막혀 있습니다.</strong></li>
+<li><strong>ShareAlike 전파:</strong> 이 코드를 가져다 쓴 파생물은 같은 CC BY-NC-SA 조건을 따라야 합니다(BA-T의 공개 코드는 DUSt3R의 패치 임베딩, ViT 블록, 점 지도 헤드를 CC BY-NC-SA 4.0 파일 그대로 포함한다고 해당 분석이 기록함).</li>
+<li>후속인 MASt3R도 GitHub가 NOASSERTION이고 DUSt3R와 같은 조건으로 알려져 있으나 LICENSE 본문은 읽지 않았습니다(<code>02</code> 표).</li>
+</ul>
+<h2>4. 학회와 자료</h2>
+<ul>
+<li><strong>CVPR 2024 포스터.</strong> CVF open access 목록(<code>https://openaccess.thecvf.com/CVPR2024?day=all</code>, 2026-12-04)에 같은 제목, 쪽 20697–20709, 공식 프로그램 JSON(<code>https://cvpr.thecvf.com/static/virtual/data/cvpr-2024-orals-posters.json</code>)에 <code>eventtype: Poster</code>, &quot;Poster Session 5 &amp; Exhibit Hall&quot;(Arch 4A–E). 구두·상 정보는 확인하지 못해 적지 않습니다. 웹 검색 0회.</li>
+<li>GitHub(<code>gh api</code>, 2026-12-04): <code>naver/dust3r</code> 별 7,405, 포크 772, 열린 이슈 151, 생성 2024-02-21, 마지막 push 2025-09-24, 라이선스 NOASSERTION. <code>naver/mast3r</code> 별 3,190, 마지막 push 2025-06-30.</li>
+<li>체크포인트(공식 다운로드 HEAD 요청): <code>..._512_dpt.pth</code> 2,285,005,731 바이트(≈ 2.3 GB), <code>..._512_linear.pth</code> 2,129,650,325, <code>..._224_linear.pth</code> 2,129,644,975. Hugging Face safetensors 571,171,208 파라미터. 받지 않았습니다.</li>
+</ul>
+<h2>5. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>두 갈래 CroCo 구조가 두 점 지도를 첫 카메라 좌표계로 회귀</td>
+<td>§3.1</td>
+<td>코드 M1–M3</td>
+<td>확인</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>정규화 3D 회귀 + 신뢰도 가중(식 2–4)</td>
+<td>§3.2</td>
+<td>M4–M6, 숫자 검산(<code>03</code> §1)</td>
+<td>확인(α는 코드에서만 0.2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>전역 정렬은 식 5이고 곱 제약으로 퇴화 방지</td>
+<td>§3.4</td>
+<td>목적함수 1차 동차, 곱 제약이 크기 고정(<code>03</code> §2)</td>
+<td>식은 확인, <strong>구현은 카메라 형태·log C 가중·MST 초기화</strong>(D4–D6)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>같은 모델로 정합·자세·깊이·재구성</td>
+<td>§4</td>
+<td>공개 코드는 시각 위치 추정만 평가 가능(D9)</td>
+<td>평가 부분 확인 불가</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>표 4 DTU 수치</td>
+<td>표 4</td>
+<td>Overall 평균 13/13 일치(<code>03</code> §5.1)</td>
+<td>확인(값 자체는 재현 불가)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>표 3 다시점 깊이 평균, &quot;GT 자세를 쓰는 방법까지 이긴다&quot;</td>
+<td>표 3</td>
+<td>평균 23/23 일치, 정렬 조건·ETH3D 의존(<code>03</code> §5.4)</td>
+<td>평균 확인, 비교 조건은 제한적</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>표 2 우 다시점 자세 최고</td>
+<td>표 2 우, 표 5</td>
+<td>수치 재확인, Re10K 학습 PoseDiffusion(~80) 대비 약 12 낮음(<code>03</code> §5.3)</td>
+<td>조건부</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>단안 깊이가 감독 기준선과 on-par</td>
+<td>§4.3</td>
+<td>DDAD, KITTI, NYUD에서 두 감독 기준선보다 나쁨(<code>03</code> §5.2)</td>
+<td>약함</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>쌍당 약 40 ms(H100)</td>
+<td>§3.4</td>
+<td>쌍 MAC 0.74 T(512×384)이므로 유효 37 TFLOP/s와 모순 없음, 실측 아님</td>
+<td>미검증</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>전역 정렬은 빠르고 수렴이 좋다</td>
+<td>§3.4</td>
+<td>수치 없음. 저장량은 쌍 수에 선형(<code>03</code> §4.2)</td>
+<td>수치 부재</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 재현 가능 범위</h2>
+<ul>
+<li><strong>이 맥에서 한 것:</strong> 표 재계산, 닫힌 식, 정적 코드 대조(수 초, 12 MB).</li>
+<li><strong>하지 않은 것:</strong> 체크포인트 다운로드(2.3 GB), 모델 추론, 전역 정렬 실행, 데이터셋 내려받기. 후속 재현 제안으로 남깁니다.</li>
+</ul>
+</section></body></html>

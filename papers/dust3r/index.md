@@ -59,6 +59,7 @@ summary: "DUSt3R의 손실, 전역 정렬, 표를 다시 계산했습니다. 정
 
 ## 자료
 
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: DUSt3R (arXiv:2312.14132)](analysis/01_paper_analysis.md)
 - [02. 계보, 가까운 대안, 이 저장소와의 관계](analysis/02_prior_work.md)
 - [03. 검산: 손실, 전역 정렬, 계산량, 표 재계산](analysis/03_analysis.md)

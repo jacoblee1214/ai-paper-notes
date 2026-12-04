@@ -1,0 +1,1196 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Depth Anything 3 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Depth Anything 3: Recovering the Visual Space from Any Views (arXiv:2511.10647) 분석 리포트</h1>
+<p class="meta">Lin, Chen, Liew, Chen, Li, Shi, Feng, Kang (ByteDance Seed) · arXiv v1 (2025-11-13) · ICLR 2026 구두 (iclr.cc 공식 목록, "Accept (Oral)", Oral Session 2E 3D Reconstruction, 2026-12-04 확인) · 공식 코드 ByteDance-Seed/Depth-Anything-3 (Apache-2.0, 커밋 3d835ec1a5802d64a8b8b15f817a1ab54809bfe4) · 분석일 2026-12-04 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>광선 지도에서 카메라를 푸는 논문의 문장이 자기 정의와 맞지 않습니다.</strong> 정의 d = R K^-1 p에서 DLT 해는 R K^-1이므로 &quot;H = KR을 RQ 분해&quot;하면 K 상대 오차가 1.01로 실패하고, QR 분해로 바꾸면 6e-15로 정확히 복원됩니다. 공식 코드(QL 분해, 주점을 L20, L21에서 읽음)는 주점이 중심일 때만 정확합니다 (<code>03</code> §1, <code>04</code> D5).</li>
+<li><strong>보고된 자세 수치는 광선이 아니라 보조 카메라 헤드의 출력입니다.</strong> README의 cam_head AUC3가 논문 표 2 Giant 행과 소수 첫째 자리까지 같고, 광선에서 푼 자세는 5개 중 4개에서 더 높습니다 (<code>03</code> §5, <code>04</code> D10).</li>
+<li><strong>&quot;VGGT보다 단순하고 더 정확&quot;은 조건부입니다.</strong> 기하 +25.1%, +21.5%는 재현되지만 자세 +35.7%, 기하 +23.6%는 재현되지 않습니다. 20칸 중 1위는 18칸이 아니라 17칸입니다. 장면 수(11–24)로는 HiRoom과 ETH3D에서만 σ_d 가정과 무관하게 구별되고 7Scenes와 DTU에서는 구별되지 않습니다 (<code>03</code> §3, §6).</li>
+<li><strong>파라미터는 크기마다 다릅니다.</strong> 닫힌 식이 체크포인트와 0.0006% 안에서 일치합니다(Large 410.9M). Giant는 1.32B로 VGGT(1.26B)보다 5% 큽니다(논문 표 2는 1.10B). Large는 VGGT의 1/3.1이고 2.3배 빠릅니다. 카메라 인코더(4블록 트랜스포머)가 표 2, 8의 파라미터에서 빠져 있습니다 (<code>03</code> §2).</li>
+<li><strong>단안 이득은 ETH3D 한 칸입니다.</strong> 표 4 평균 δ1 DA3 92.44 대 DA2 90.28이지만 ETH3D를 빼면 90.90 대 91.22로 DA3가 낮고, DA2 행의 Sintel 77.2는 DA2 논문 75.2와 다릅니다 (<code>03</code> §4).</li>
+<li><strong>가중치 라이선스가 크기별로 다릅니다.</strong> 코드 Apache-2.0, Small, Base, Metric, Mono 가중치 Apache-2.0, Giant, Nested는 CC BY-NC 4.0. Large는 원판 비상업, -1.1판은 HF 카드(Apache-2.0)와 README(CC BY-NC)가 서로 다릅니다. 학습 코드와 교사는 공개되지 않았습니다 (<code>04</code> §2, §3).</li>
+</ol>
+<h2>106번 세 질문에 대한 DA3의 답</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>Depth Anything V2</th>
+<th>VGGT</th>
+<th>Depth Anything 3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 메트릭인가</td>
+<td>상대(시차). 메트릭은 별도 모델</td>
+<td>척도 미정</td>
+<td>주력은 척도 미정, 단안 메트릭 모델이 따로(초점거리 필요), 코드의 Nested가 스칼라 정렬</td>
+</tr>
+<tr>
+<td>(b) 시점 간 일관성</td>
+<td>없음</td>
+<td>한 묶음 안</td>
+<td>한 묶음 안(기준 시점 + 공통 정규화), 묶음 간은 스트리밍 코드가 Sim(3) 정렬</td>
+</tr>
+<tr>
+<td>(c) 아핀 모호성</td>
+<td>프레임마다 척도·이동</td>
+<td>묶음당 척도 하나, 정량 없음</td>
+<td>단안은 그대로, 다시점은 묶음당 하나, 자세 입력 시 고정, 정량 비교 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 광선 복원 검산, 표 재계산, 파라미터 닫힌 식, 표본 오차 민감도만 수 초 안에 돌렸습니다.</li>
+<li><strong>사전학습 재현은 불가능합니다.</strong> Giant는 128 H100 약 10일이고 학습 코드, 교사, 학습 데이터 처리가 공개되지 않았습니다.</li>
+<li><strong>공개 체크포인트와 공식 평가 파이프라인 재현은 워크스테이션 작업입니다</strong>(벤치마크 데이터 약 38 GB, Giant 가중치 5.4 GB).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Depth Anything 3 (arXiv:2511.10647v1)</h1>
+<p>분석일 2026-12-04. 분석한 판은 arXiv v1(2025-11-13, 32쪽)이고 이 논문의 유일한 arXiv 판입니다(v2 주소는 404). ICLR 2026 게재본과의 본문 차이는 비교하지 않았습니다. 표·절·식 번호는 arXiv v1 기준입니다. 저자는 ByteDance Seed(Lin, Chen, Liew, Chen, Li, Shi, Feng, Kang)이고 Kang이 프로젝트 리드입니다.</p>
+<h2>1. 문제와 한 줄 요약</h2>
+<p>이미지 한 장, 여러 장, 영상을 받아 프레임마다 깊이 지도와 카메라(내부·외부 파라미터)를 내는 모델입니다. 카메라 자세를 입력으로 줄 수도 있고 안 줄 수도 있습니다(초록, §3.1). 주장은 두 가지입니다(§1).</p>
+<ol>
+<li><strong>단일 평범한 트랜스포머</strong>(DINOv2 인코더, 구조 변경 없음)로 충분하다.</li>
+<li><strong>깊이 + 광선(ray) 지도</strong>라는 최소 예측 목표로 충분하다(점 지도·카메라 등 중복 목표와 다중 과제 학습이 필요 없다).</li>
+</ol>
+<p>여기에 교사-학생 학습(합성 데이터만으로 학습한 단안 상대 깊이 교사가 실데이터의 거칠거나 성긴 깊이를 보강)과 새 벤치마크(자세·기하·새 시점 합성)가 더해집니다. 비교 대상은 VGGT(<code>../vggt/</code>, 107번), Pi3, MapAnything, Fast3R, DUSt3R(<code>../dust3r/</code>, 109번)이고, 단안에서는 Depth Anything 2(<code>../depth_anything_v2/</code>, 106번)입니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 표기와 광선 표현 (§3.1)</h3>
+<ul>
+<li>입력 I = {I_i}, i = 1..N_v. N_v = 1이면 단안입니다. 프레임마다 깊이 D_i, 외부 파라미터 [R_i | t_i], 내부 파라미터 K_i. 카메라는 v_i ∈ R^9(이동 3, 쿼터니언 4, FOV 2)로도 표현합니다.</li>
+<li>투영: P = R_i D_i(u,v) K_i^{-1} p + t_i (p = (u,v,1)^T).</li>
+<li><strong>광선 지도</strong> M ∈ R^{H×W×6}. 화소마다 r = (t, d), 원점 t와 방향 d = R K^{-1} p. <strong>d를 정규화하지 않아</strong> 크기가 투영 척도를 담고, 점은 P = t + D(u,v)·d입니다.</li>
+<li><strong>카메라 복원</strong>(식 1, 2): 카메라 중심은 원점 평균(식 1). R, K는 정규 카메라(K_I = I)의 광선 d_I = p에서 목표 광선으로 가는 호모그래피 H = K R를 외적 오차 ‖H p × M(:,:,3:)‖ 최소화(DLT, 식 2)로 구하고 RQ 분해로 K, R을 얻습니다. 이 식의 정합성 검산은 <code>03</code> §1입니다.</li>
+<li>추론에서 광선에서 자세를 푸는 것은 비싸서(§3.1 끝), <strong>경량 카메라 헤드 D_C</strong>를 추가합니다. 카메라 토큰 하나에서 f ∈ R^2, q ∈ R^4, t ∈ R^3을 예측합니다(&quot;transformer&quot;라고 서술, 코드는 MLP: <code>04</code> D3).</li>
+</ul>
+<h3>2.2 구조 (§3.2, 그림 2, 3)</h3>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>논문 서술</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>백본</td>
+<td>L블록 ViT(DINOv2). 앞 L_s층은 프레임 내 어텐션, 뒤 L_g층은 프레임 간(전역)과 프레임 내 어텐션을 번갈아. <strong>L_s : L_g = 2 : 1</strong></td>
+<td>코드는 1 : 2(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>카메라 조건</td>
+<td>프레임마다 카메라 토큰 c_i를 앞에 붙임. 자세가 있으면 MLP E_c(f, q, t), 없으면 공유 학습 토큰 c_l</td>
+<td>코드는 첫 프레임 별도 토큰, 카메라 인코더에 4블록 트랜스포머 트렁크가 있음(<code>04</code> D2, D4)</td>
+</tr>
+<tr>
+<td>헤드</td>
+<td><strong>Dual-DPT</strong>: 재조립(reassemble) 모듈 공유, 융합(fusion) 층은 깊이용·광선용 둘, 출력층 둘</td>
+<td>코드와 일치(<code>04</code> M2)</td>
+</tr>
+<tr>
+<td>크기</td>
+<td>Small, Base, Large, Giant(표 2, 8)</td>
+<td>파라미터 수가 표마다 다름(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>단안</td>
+<td>N_v = 1이면 추가 비용 없이 단안 깊이로 환원</td>
+<td>같은 가중치로 단안과 다시점</td>
+</tr>
+</tbody>
+</table>
+<h3>2.3 학습 (§3.3, §3.4, 식 3)</h3>
+<ul>
+<li>손실: L = L_D(D̂, D; D_c) + L_M(R̂, M) + L_P(D̂⊙d + t, P) + β L_C(ĉ, v) + α L_grad(D̂, D). 모두 ℓ1, α = β = 1. L_D는 깊이 신뢰도 D_c로 가중하고 −λ_c log D_c를 둡니다. L_grad(식 3)는 x, y 유한차분 ℓ1.</li>
+<li>정규화: 정답을 &quot;유효한 재투영 점 지도의 평균 ℓ2 노름&quot;인 공통 척도로 나눔(§3.3).</li>
+<li>설정: 128 H100, 20만 스텝, 워밍업 8천 스텝, 최대 학습률 2e-4, 기본 해상도 504×504(다른 8종 종횡비 혼합), 504×504에서 뷰 수 [2, 18] 균등. <strong>12만 스텝에서 정답 깊이 감독을 교사 라벨로 전환</strong>. 자세 조건은 확률 0.2로 켬(§3.4). Giant 학습은 약 10일(§7.2).</li>
+<li>학습 데이터(표 1): 22종, 장면 수 합계 1,260,277. 합성이 94.7%, 객체 단위(Objaverse, Trellis, OmniObject)가 84.8%(장면 수 기준, 프레임 수가 아님). 실데이터 LiDAR(ARKitScenes, ScanNet++, WildRGBD) 2.2%, COLMAP 재구성(CO3Dv2, DL3DV, MapFree, MegaDepth) 3.0%.</li>
+</ul>
+<h3>2.4 교사-학생 (§4)</h3>
+<ul>
+<li><strong>교사(§4.1)</strong>: DA2를 확장한 단안 <strong>상대</strong> 깊이 모델. 합성 데이터만(DA2의 5종보다 크게 늘려 Hypersim, TartanAir, IRS, vKITTI2 등 약 20종). DA2의 척도·이동 불변 <strong>시차</strong>가 아니라 척도·이동 불변 <strong>깊이</strong>를 출력하고 <strong>지수 깊이</strong>로 예측합니다. 손실 L_T = α L_grad + L_gl + L_N + L_sky + L_obj(식 7, α = 0.5): 전역-지역 손실(MoGe 계열 [95] ROE 정렬), 거리 가중 법선 손실(식 4–6), 하늘·객체 마스크 MSE.</li>
+<li><strong>DA3 학습(§4.2, 식 8)</strong>: 교사의 상대 깊이 D̃를 노이즈 있는 실측 D(COLMAP 또는 센서)에 <strong>RANSAC 최소제곱 척도·이동</strong>으로 정렬해 D_{T→M} = ŝ D̃ + t̂을 감독으로 씁니다. 정렬 문턱은 잔차 중앙값에서 평균 절대 편차.</li>
+<li><strong>단안 학생(§4.3)</strong>: DA2 방식, 라벨 없는 이미지에 교사 의사 라벨. 예측은 상대 깊이.</li>
+<li><strong>메트릭 모델(§4.4)</strong>: Metric3Dv2 방식의 정규 초점거리 f^c = 300 변환(정답을 f^c/f로 조정), 교사 예측을 정답 메트릭 깊이에 척도·이동 정렬해 감독, 20% 확률로 원 정답 사용. 14개 데이터셋, 160K 스텝, 배치 64.</li>
+<li><strong>3DGS(§5)</strong>: 백본을 고정하고 GS-DPT 헤드만 학습해 픽셀 정렬 3D 가우시안을 예측(포즈 조건형과 포즈 적응형).</li>
+</ul>
+<h3>2.5 벤치마크 (§6)</h3>
+<ul>
+<li>자세·기하: HiRoom(합성 Blender, 논문 본문 30, 표 1은 29), ETH3D 11, DTU 22, 7Scenes 7, ScanNet++ 20, 합계 &quot;89개 이상&quot;. 장면당 이미지가 100을 넘으면 고정 시드로 100장 샘플. 자세는 AUC@3/30(VGGT의 프로토콜 [89, 91]). 기하는 예측 자세와 예측 깊이로 TSDF 융합한 점 군을 정답과 비교(F1, DTU는 Chamfer). 정렬은 evo + RANSAC(자세 부분집합).</li>
+<li>새 시점 합성: DL3DV 140, Tanks and Temples 6, MegaDepth 19 장면, 문맥 12장(최원점 샘플링), 8장마다 1장을 목표.</li>
+</ul>
+<h2>3. 실험 요약 (표 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치(논문)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>자세 AUC3/30, 5개 데이터셋</td>
+<td>Giant가 DTU AUC30 외 모두 1위. 예: ETH3D AUC3 48.4 대 VGGT 26.3</td>
+</tr>
+<tr>
+<td>3</td>
+<td>재구성 F1/CD, 자세 유무</td>
+<td>Giant 평균 +25.1%(VGGT), +21.5%(Pi3) 상대 개선(w/o pose)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>단안 δ1 (KITTI, NYU, Sintel, ETH3D, DIODE)</td>
+<td>DA2 94.6/97.9/77.2/86.5/95.2, VGGT 91.7/97.9/67.9/97.5/95.3, DA3 95.3/97.4/75.5/98.6/95.4, 교사 97.2/97.9/81.4/99.8/96.6</td>
+</tr>
+<tr>
+<td>5</td>
+<td>새 시점 합성</td>
+<td>DL3DV PSNR 21.33(VGGT 20.96), MegaDepth 17.89(16.45)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>예측 목표 조합</td>
+<td>depth+ray가 depth+cam 대비 AUC3 거의 2배(HiRoom 48.7 대 10.8)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>절제</td>
+<td>제안 구조 대 VGGT 스타일 대 Full Alt 대 Dual-DPT 없음 대 교사 없음</td>
+</tr>
+<tr>
+<td>8</td>
+<td>파라미터와 속도</td>
+<td>Giant 37.6 FPS, VGGT 34.1 FPS(A100, 32장, 504×336)</td>
+</tr>
+<tr>
+<td>9</td>
+<td>교사 절제</td>
+<td>데이터 V3+mr, 깊이 표현, 전체 손실</td>
+</tr>
+<tr>
+<td>10</td>
+<td>단안 학생</td>
+<td>KITTI 97.1, NYU 98.0, Sintel 82.3, ETH3D 98.8, DIODE 96.5</td>
+</tr>
+<tr>
+<td>11</td>
+<td>메트릭 깊이</td>
+<td>ETH3D δ1 0.917(2위 0.863), 교사 유무 절제</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문과 우리가 본 것)</h2>
+<ul>
+<li>논문 결론이 쓴 한계는 동적 장면과 언어·상호작용 확장이 미래 과제라는 것뿐입니다(§8). 별도 한계 절은 없습니다.</li>
+<li>학습 코드, 손실 코드, 학습 데이터 처리, 교사 모델이 공개되지 않았습니다(<code>04</code> §2). 교사(DA3-Teacher)는 가중치도 공개 목록에 없습니다.</li>
+<li>모든 표가 단일 실행이고 시드·표준오차가 없습니다. 장면별 결과가 없습니다.</li>
+<li>새 벤치마크의 HiRoom은 같은 조직(PICO, ByteDance)이 관여한 합성 데이터이고 ScanNet++는 학습에 쓰입니다(표 1, <code>03</code> §6).</li>
+<li>논문의 일부 서술이 표나 코드와 어긋납니다(<code>03</code> §3–5, <code>04</code>).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소와의 관계</h1>
+<p>작성일 2026-12-04. 계보의 논문 번호와 날짜는 arXiv API로 확인했고(웹 검색 0회), 후속·대안 문헌은 제목과 번호까지만 확인했습니다. GitHub 정보는 <code>gh api</code>(2026-12-04), 모델 카드 정보는 Hugging Face API입니다.</p>
+<h2>1. 계보 (이전)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아핀 불변 깊이 손실</td>
+<td>MiDaS (arXiv:1907.01341, 2019-07-02)</td>
+<td>교사·단안 학생의 척도·이동 불변 학습의 뿌리</td>
+</tr>
+<tr>
+<td>조밀 예측 헤드</td>
+<td>DPT (arXiv:2103.13413, 2021-03-24)</td>
+<td>깊이·광선 두 가지가 공유하는 재조립과 융합 층의 틀. Dual-DPT는 융합 체인을 둘로 나눈 변형(<code>04</code> M2)</td>
+</tr>
+<tr>
+<td>백본</td>
+<td>DINOv2 (arXiv:2304.07193, 2023-04-14)</td>
+<td>&quot;평범한 트랜스포머&quot;. 전역 어텐션 층을 일부 층에 끼워 넣어 다시점으로 확장</td>
+</tr>
+<tr>
+<td>단안 상대 깊이 + 의사 라벨</td>
+<td>Depth Anything V1 (arXiv:2401.10891, 2024-01-19), <strong>V2</strong> (arXiv:2406.09414, 이 저장소 106번 <code>../depth_anything_v2/</code>)</td>
+<td>교사-학생 구성의 직접 출처. 합성 교사 → 실데이터 라벨. 차이는 <code>03</code> §7</td>
+</tr>
+<tr>
+<td>다시점 점 지도</td>
+<td>DUSt3R (arXiv:2312.14132, 이 저장소 109번 <code>../dust3r/</code>), MASt3R (arXiv:2406.09756)</td>
+<td>포즈 없이 다시점 기하를 피드포워드로 푸는 문제 정의의 출발. 점 지도 표적은 DA3가 버림</td>
+</tr>
+<tr>
+<td>다시점 단일 forward</td>
+<td><strong>VGGT</strong> (arXiv:2503.11651, 이 저장소 107번 <code>../vggt/</code>)</td>
+<td>직접 비교 대상. 교대 어텐션, 카메라 토큰, 깊이·카메라·점 지도·추적 다중 과제. DA3는 구조를 DINO 단일 트랜스포머로, 목표를 깊이+광선으로 줄였다고 주장</td>
+</tr>
+<tr>
+<td>메트릭 깊이</td>
+<td>Metric3Dv2 (arXiv:2404.15506), UniDepth (arXiv:2403.18913), Depth Pro (arXiv:2410.02073)</td>
+<td>메트릭 모델의 정규 초점거리 변환(Metric3Dv2)과 표 11의 비교 대상</td>
+</tr>
+<tr>
+<td>광선 표현</td>
+<td>카메라를 화소별 광선으로 두는 표현(논문 §3.1이 인용하는 광선 지도 계열)</td>
+<td>DA3의 광선 지도(원점+비정규화 방향). 인용 정리는 논문 참고문헌 범위만 확인</td>
+</tr>
+<tr>
+<td>전역 어텐션과 자세</td>
+<td>PoseDiffusion [89], VGGT [91]의 AUC 평가 프로토콜</td>
+<td>자세 지표(AUC@3/30)의 출처</td>
+</tr>
+<tr>
+<td>정렬</td>
+<td>Umeyama [87], evo</td>
+<td>평가에서 예측 자세를 정답 자세로 정렬</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안 (논문 본문에서)</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>논문의 비교</th>
+<th>우리 메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VGGT</td>
+<td>표 2, 3, 4, 5, 7, 8</td>
+<td>평가를 저자가 새 벤치마크에서 직접 돌린 것으로 보임(VGGT 논문에 없는 데이터셋). 프로토콜(최대 100프레임, 고정 시드)이 VGGT 논문(10프레임)과 다름(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>Pi3 (arXiv:2507.13347)</td>
+<td>표 2, 3</td>
+<td>순열 등변 설계. DA3가 &quot;직교&quot;라고 서술</td>
+</tr>
+<tr>
+<td>MapAnything (arXiv:2509.13414)</td>
+<td>표 2, 3</td>
+<td>자세 입력을 받는 점은 DA3와 같고 자세를 줄 때 DA3와 비교</td>
+</tr>
+<tr>
+<td>Fast3R (arXiv:2501.13928), DUSt3R</td>
+<td>표 2, 3</td>
+<td>점 지도 회귀 계열</td>
+</tr>
+<tr>
+<td>DA2</td>
+<td>표 4, 10</td>
+<td>단안 상대 깊이. DA2 행의 수치는 DA2 논문 표 2에서 옮김(Sintel δ1만 어긋남, <code>03</code> §4)</td>
+</tr>
+<tr>
+<td>3DGS 피드포워드: pixelSplat, MVSplat, DepthSplat</td>
+<td>표 5</td>
+<td>같은 DL3DV 학습 설정으로 재학습했다고 서술(§7.5)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 후속과 동시기 (제목·번호만 확인)</h2>
+<ul>
+<li><strong>VGGT-Long</strong> (arXiv:2507.16443, 2025-07-22): 긴 영상을 조각으로 나눠 정렬. 공식 저장소의 <code>da3_streaming/</code>이 이 방식을 DA3에 적용(공식 README, 담당자는 VGGT-Long 저자 Kai Deng).</li>
+<li>공식 저장소 소식(README News)에 따르면 2025-11-14 코드·모델 공개, 2025-11-25 커뮤니티 프로젝트 목록, 2025-11-30 <code>use_ray_pose</code>와 <code>ref_view_strategy</code> 추가, 2025-12-08 벤치마크 평가 파이프라인, 2025-12-11 &quot;-1.1&quot; 재학습 모델과 DA3-Streaming 공개.</li>
+<li>로봇 쪽 사용처는 §5.</li>
+</ul>
+<h2>4. 구성 요소별 출처 요약</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>새로운가</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>깊이+광선 표적</td>
+<td>논문이 새로움을 주장. 카메라를 화소별 광선으로 두는 표현 자체는 기존 광선 기반 카메라 표현과 유사</td>
+<td>논문 §3.1</td>
+</tr>
+<tr>
+<td>단일 DINO 백본에 부분 교대 전역 어텐션</td>
+<td>논문이 새로움을 주장. VGGT의 교대 구조와 유사하고 DINO에 일부 층만 삽입</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>Dual-DPT</td>
+<td>새로움 주장</td>
+<td>§3.2, 표 7(d)</td>
+</tr>
+<tr>
+<td>교사-학생과 척도·이동 정렬</td>
+<td>DA1·DA2의 의사 라벨 + 센서 깊이 정렬. 새 점은 정렬 대상이 다시점 학습의 희소·노이즈 깊이</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>지수 깊이와 척도·이동 불변 깊이(시차 대신)</td>
+<td>DA2 대비 변경</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>새 벤치마크</td>
+<td>새로움. 단 HiRoom은 자체 합성</td>
+<td>§6</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../depth_anything_v2/</code> (106번)</td>
+<td>교사-학생의 선행. 05 §2.1 항목 2의 세 질문을 이 분석 <code>03</code> §7이 답함</td>
+</tr>
+<tr>
+<td><code>../vggt/</code> (107번)</td>
+<td>직접 비교 대상. <code>03</code> §8의 세 질문 답과 이 분석 <code>03</code> §7 표 비교</td>
+</tr>
+<tr>
+<td><code>../dust3r/</code> (109번)</td>
+<td>다시점 점 지도 회귀의 출발. 스케일이 학습되지 않는 점과 DA3의 정규화 선택 비교는 그쪽 <code>03</code> §1.1 참고</td>
+</tr>
+</tbody>
+</table>
+<h2>6. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별 / 마지막 push</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Depth Anything 3 (공식)</td>
+<td>github.com/ByteDance-Seed/Depth-Anything-3</td>
+<td>Apache-2.0(코드)</td>
+<td>6,779 / 2026-07-27</td>
+<td>분석한 커밋 <code>3d835ec1</code>, 커밋 1개(얕은 clone이 전체 이력)</td>
+</tr>
+<tr>
+<td>모델 가중치</td>
+<td>huggingface.co/depth-anything/*</td>
+<td><strong>크기별로 다름</strong>(<code>04</code> §3): Giant·Nested CC BY-NC 4.0, Base·Small·Metric·Mono Apache-2.0, Large 원판 CC BY-NC 4.0 / 1.1판 Apache-2.0</td>
+<td></td>
+<td>체크포인트 크기는 HEAD로만 확인</td>
+</tr>
+<tr>
+<td>벤치마크 데이터</td>
+<td>huggingface.co/datasets/depth-anything/DA3-BENCH</td>
+<td>각 원 데이터셋 라이선스에 따름(문서)</td>
+<td></td>
+<td>ETH3D 14.1 GB 등 합계 약 38 GB. 받지 않음</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>depth-anything-3.github.io</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>VGGT</td>
+<td>github.com/facebookresearch/vggt</td>
+<td>VGGT License</td>
+<td>14,726 / 2026-05-19</td>
+<td>107번</td>
+</tr>
+<tr>
+<td>Depth Anything V2</td>
+<td>github.com/DepthAnything/Depth-Anything-V2</td>
+<td>Apache-2.0</td>
+<td>9,267 / 2026-03-24</td>
+<td>106번</td>
+</tr>
+<tr>
+<td>DUSt3R</td>
+<td>github.com/naver/dust3r</td>
+<td>NOASSERTION(CC BY-NC-SA 4.0 서술)</td>
+<td>7,405 / 2025-09-24</td>
+<td>109번</td>
+</tr>
+<tr>
+<td>MapAnything</td>
+<td>github.com/facebookresearch/map-anything</td>
+<td>Apache-2.0</td>
+<td>3,994 / 2026-08-07</td>
+<td></td>
+</tr>
+<tr>
+<td>Pi3</td>
+<td>github.com/yyfz/Pi3</td>
+<td>BSD-3-Clause</td>
+<td>2,289 / 2026-11-18</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산: 광선 복원식, 파라미터·계산량, 표 재계산과 표본 오차, 척도 세 질문</h1>
+<p>작성일 2026-12-04. 모든 계산은 이 맥에서 <code>tools/memguard.sh 1024</code>로 감싸 numpy 또는 표준 라이브러리로 돌렸습니다(피크 11–58 MB, 각 1초 안팎). 스크립트와 결과: <code>analysis/ray_recovery.py</code>(<code>ray_recovery_results.json</code>), <code>analysis/arch_cost.py</code>(<code>arch_cost_results.json</code>), <code>analysis/table_check.py</code>(<code>table_check_results.json</code>). 모델 추론, 가중치·데이터셋 다운로드, 공식 코드 실행은 없습니다. 장면별 결과가 없어서 짝지음 차이의 표준편차 σ_d는 가정값입니다(§6).</p>
+<h2>1. 광선 지도에서 카메라 복원 (논문 §3.1 식 1, 2)</h2>
+<p>합성 카메라(64×48, fx 70, fy 66, 주점 (30, 26), 회전 축각 (0.4, −0.7, 0.2), 이동 (0.3, −0.2, 1.1))의 광선 지도를 논문 정의 d = R K^{-1} p, 원점 = t로 만들고, 복원식을 적용했습니다(<code>ray_recovery.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 1(원점 평균)이 카메라 중심을 복원</td>
+<td>오차 0(수치 0 근처)</td>
+</tr>
+<tr>
+<td>식 2의 DLT(외적 최소화)의 해 H*</td>
+<td>해는 **R K^{-1}**에 비례(상대 차이 8e−15)</td>
+</tr>
+<tr>
+<td><strong>논문 문장 그대로</strong>(H = K R로 보고 H*를 RQ 분해)</td>
+<td>K 상대 오차 <strong>1.01</strong>, R 상대 오차 0.75. 복원 실패(K 추정 대각이 0.07–0.12 수준)</td>
+</tr>
+<tr>
+<td>같은 정의에서 H* = R K^{-1}이므로 <strong>QR 분해</strong>(또는 H*^{-1}을 RQ 분해)</td>
+<td>K, R 상대 오차 <strong>6e−15, 8e−15</strong>. 정확 복원</td>
+</tr>
+<tr>
+<td>깊이+광선 점 P = t + D·d 대 핀홀 투영 R(D K^{-1} p) + t</td>
+<td>최대 차이 9e−16, 같음</td>
+</tr>
+<tr>
+<td>광선 방향 크기</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>판정.</strong> 식 2의 최소화 자체는 맞지만, 문장 &quot;H = KR이고 RQ 분해로 K, R을 얻는다&quot;는 같은 절의 정의 d = R K^{-1} p와 맞지 않습니다. 정의를 따르면 H ∝ R K^{-1}이라 QR 분해(직교 × 상삼각)를 써야 합니다. 글의 오류로 보이지만 구현이 어떤 규약을 쓰는지는 코드로 봐야 합니다.</p>
+<p><strong>공식 코드의 복원</strong>(<code>utils/ray_utils.py</code>)은 위와 또 다릅니다(<code>04</code> D5). 정규 격자 [−1, 1]에서 가중 DLT를 RANSAC(100회, 8점 표본)으로 풀고 <strong>QL 분해</strong>의 L에서 초점거리를 1/L00, 1/L11로, 주점을 L20, L21에서 읽습니다. 같은 합성 광선(논문 정의, 정규화 격자)에 이 절차를 적용하면:</p>
+<ul>
+<li>주점이 영상 중심이 아닐 때: 초점거리는 (70.09, 66.09)로 거의 맞지만 <strong>주점이 (32.42, 23.74)로 어긋나고(정답 (30, 26), 2.4 화소)</strong> R의 상대 오차가 0.034.</li>
+<li>주점이 영상 중심일 때(32, 24): fx, fy, cx, cy, R이 모두 <strong>정확</strong>(R 오차 1e−15).</li>
+<li>해석: 코드의 QL 읽기는 주점이 중심이면 논문 정의와 같은 결과를 주지만 주점이 치우치면 정확 복원이 아닙니다. 다만 이 비교는 <strong>광선 지도를 논문 정의로 만들었다는 가정</strong>에서이고, 모델의 학습 광선이 코드와 같은 규약인지는 학습 코드가 없어 확인할 수 없습니다. 코드는 광선의 앞 3채널을 방향, 뒤 3채널을 원점으로 읽어(논문 식 1은 앞 3채널이 원점) 채널 순서도 다릅니다. 실제 모델은 주점이 대체로 중심 근처로 학습됐을 가능성이 있으나 이는 추측입니다.</li>
+<li><strong>잡음 민감도</strong>(논문식을 QR로 바로잡은 판, 3,072개 광선, 방향에 상대 잡음 s, 20회 평균): s = 1e−3에서 K 상대 오차 3e−4, 회전 0.02°. s = 1e−2에서 0.014, 1.15°. s = 3e−2에서 0.12, 9.8°. 즉 DLT는 광선 3천 개로 잡음을 잘 평균내지만, 예측 광선 방향에 1% 상대 오차가 있으면 회전이 1° 이상 흔들립니다(합성 잡음, 모델 오차 분포와 다름).</li>
+</ul>
+<p><img src="figures/own_ray_recovery.png" alt="own_ray_recovery.png" /></p>
+<p class="cap">그래프: 합성 광선 지도의 복원 오차와 잡음 민감도. 우리가 계산한 값.</p>
+<h2>2. 파라미터 수와 구조 비용 (<code>arch_cost.py</code>)</h2>
+<p>공식 config와 모듈 정의(<code>model/dinov2</code>, <code>dualdpt.py</code>, <code>cam_enc.py</code>, <code>cam_dec.py</code>)에서 파라미터를 닫힌 식으로 세고, Hugging Face 모델 카드 API의 safetensors 총 파라미터와 대조했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>백본</th>
+<th>Dual-DPT</th>
+<th>카메라 인코더</th>
+<th>카메라 디코더</th>
+<th>합(GS 헤드 제외)</th>
+<th>HF 총합</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Small</td>
+<td>22.06 M</td>
+<td>3.87 M</td>
+<td>7.18 M</td>
+<td>1.19 M</td>
+<td>34,299,655</td>
+<td>34,299,463</td>
+<td>+192</td>
+</tr>
+<tr>
+<td>Base</td>
+<td>86.58 M</td>
+<td>15.39 M</td>
+<td>28.66 M</td>
+<td>4.74 M</td>
+<td>135,366,791</td>
+<td>135,366,599</td>
+<td>+192</td>
+</tr>
+<tr>
+<td>Large</td>
+<td>304.37 M</td>
+<td>47.23 M</td>
+<td>50.93 M</td>
+<td>8.41 M</td>
+<td>410,941,959</td>
+<td>410,941,767</td>
+<td>+192</td>
+</tr>
+<tr>
+<td>Giant</td>
+<td>1,136.49 M</td>
+<td>50.12 M</td>
+<td>114.53 M</td>
+<td>18.91 M</td>
+<td>1,320,045,831</td>
+<td>1,355,674,125</td>
+<td>−35.6 M</td>
+</tr>
+<tr>
+<td>Metric/Mono Large(단일 DPT + 하늘 헤드)</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td>334,171,394</td>
+<td>334,171,394</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>일치.</strong> Small, Base, Large는 0.0006% 이내(공통 192개 차이는 원인 미규명), 메트릭·단안 Large는 정확히 일치합니다. Giant의 35.6 M 차이는 Giant 체크포인트가 가진 3DGS 헤드(<code>gs_head</code>)로 보이며 직접 세지 않았습니다(추정).</li>
+<li><strong>논문 표 8과의 대응.</strong> 표 8의 백본(Large 0.300B), Dual-DPT(0.047B), 카메라 헤드(0.008B)는 각각 위의 백본 304 M, Dual-DPT 47.2 M, <strong>카메라 디코더</strong>(MLP) 8.4 M과 맞습니다. <strong>카메라 인코더(자세 조건용, 4블록 트랜스포머 트렁크)는 표 8과 표 2의 파라미터에서 빠져 있습니다</strong>(Large 50.9 M, Giant 114.5 M).</li>
+<li><strong>표마다 다른 크기.</strong> Giant: 표 2 &quot;1.10B&quot;, 표 8 합 1.198B, 공식 README 1.15B, 우리 계산 1.320B(GS 헤드 제외)·HF 1.356B. Large: 표 2 0.36B, 본문 &quot;0.30B&quot;, README 0.35B, 계산 0.411B. Small: 표 2 0.03B, README 0.08B, 계산 34.3 M. VGGT는 표 2, 8에서 1.19B인데 107번 분석의 닫힌 식은 1.2565B(체크포인트 크기와 −0.014%)입니다.</li>
+<li><strong>&quot;VGGT보다 작다&quot;는 크기에 따라 다릅니다.</strong> 같은 방식(전체 체크포인트)으로 보면 Giant(1.32B)는 VGGT(1.26B)보다 <strong>약 5% 큽니다</strong>. Large(0.41B)는 VGGT의 1/3.1입니다. 논문의 표 2 &quot;1.10B 대 1.19B&quot;는 Giant를 7% 작게 보이게 합니다.</li>
+<li><strong>Dual-DPT의 사용되지 않는 가지.</strong> 코드는 보조(광선) 가지의 4단계 전처리·출력 합성곱을 모두 만들지만 마지막 단계만 출력에 씁니다. 나머지 3단계의 파라미터가 Large·Giant 모두 4.54 M(Dual-DPT의 9.6%), Small 0.31 M입니다.</li>
+<li><strong>전역 어텐션 층 비율.</strong> 코드는 <code>alt_start</code>부터 홀수 층이 전역입니다. Small·Base는 12층 중 4층, Large는 24층 중 8층(1/3), Giant는 40층 중 14층(35%)이 전역입니다. 앞 L_s층만 프레임 내 전용이라 L_s : L_g = 4:8, 8:16, 13:27, 곧 <strong>1:2</strong>입니다. 논문 §3.2는 &quot;L_s : L_g = 2 : 1&quot;이라고 씁니다(<code>04</code> D1).</li>
+<li><strong>전역 어텐션 비용(근사, 504×336, 토큰 865/프레임).</strong> QK^T와 AV의 MAC만 센 값: N = 32에서 VGGT 40.5 TMAC, DA3-Giant 34.9, DA3-Large 13.3. N = 100에서 379, 328, 125 TMAC. DA3-Large는 VGGT의 약 1/3, Giant는 약 0.86배입니다. VGGT는 DINO 24층(국소) + 교대 24쌍으로 센 근사이고 선형층 비용은 뺐습니다.</li>
+<li><strong>속도(표 8, A100, 32장, 504×336).</strong> VGGT 34.1 FPS, Giant 37.6(+10%), Large 78.4(2.3배), Base 126.5, Small 160.5. 같은 하드웨어에서 저자가 VGGT도 직접 잰 값입니다(VGGT 논문은 H100, 표 9).</li>
+</ul>
+<p><img src="figures/own_params.png" alt="own_params.png" /></p>
+<p class="cap">그래프: 닫힌 식으로 센 구성별 파라미터와 논문 표 2의 값.</p>
+<h2>3. 헤드라인 상대 개선율 재현 (<code>table_check.py</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>논문의 문장</th>
+<th>우리가 재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>자세 +35.7%(대 VGGT, 초록)</td>
+<td>정의별: 10칸 평균 +24.8%, AUC3 5칸 평균 +44.3%, AUC30 5칸 평균 +5.3%, AUC3 합의 비 +39.5%, 전체 합의 비 +17.1%</td>
+<td><strong>재현 못 함.</strong> 35.7%를 주는 정의를 찾지 못함</td>
+</tr>
+<tr>
+<td>기하 +23.6%(초록)</td>
+<td>w/o pose 5칸 평균 +25.1%, w/ pose 5칸 +12.1%, 10칸 +18.6%, DTU 뺀 w/o pose +29.0%</td>
+<td>23.6%는 재현 못 함</td>
+</tr>
+<tr>
+<td>기하 +25.1%(대 VGGT), +21.5%(대 Pi3)(§7.1)</td>
+<td>w/o pose 5칸 평균: <strong>+25.1%, +21.5%</strong></td>
+<td><strong>일치.</strong> 단 DTU는 Chamfer 감소율로 섞은 평균</td>
+</tr>
+<tr>
+<td>&quot;18 of 20 settings&quot;(§1)</td>
+<td>Giant가 1위인 칸: 자세 9/10(DTU AUC30은 VGGT 99.8 &gt; 99.4), 재구성 8/10(DTU w/ pose는 VGGT 1.44, 7Scenes w/ pose는 Pi3 57.5 &gt; 56.5)</td>
+<td><strong>17/20.</strong> 표 3 DTU Giant의 w/o와 w/ pose가 둘 다 1.85로 같은 값이라 전사 오류 의심. 공식 문서의 기대값은 1.7927 / 1.7488로 서로 다름(어느 쪽이든 VGGT 1.44보다 나빠 18칸은 안 됨)</td>
+</tr>
+<tr>
+<td>AUC3에서 모든 경쟁 방법 대비 최소 +8% 상대 개선(§7.1)</td>
+<td>경쟁 최강 대비 HiRoom +19.9%, ETH3D +37.5%, DTU +18.8%, 7Scenes <strong>+11.8%</strong>, ScanNet++ +35.8%</td>
+<td>맞음(최소 11.8%)</td>
+</tr>
+<tr>
+<td>ScanNet++에서 2위 대비 +33%(§7.1)</td>
+<td>VGGT 62.6 대비 +35.8%</td>
+<td>숫자가 3점 다름(33 대 35.8)</td>
+</tr>
+<tr>
+<td>&quot;DA3-Large는 VGGT를 10칸 중 5칸에서 이김&quot;(§7.1, 0.30B)</td>
+<td>재구성 10칸 중 <strong>8칸</strong>, 자세 10칸 중 6칸</td>
+<td>논문이 낮게 셈. 공식 README는 &quot;DA3-LARGE는 VGGT와 비슷&quot;이라고 씀</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_headline_cells.png" alt="own_headline_cells.png" /></p>
+<p class="cap">그래프: 논문 표 2, 3에서 우리가 계산한 칸별 상대 개선.</p>
+<h2>4. 단안 깊이 (표 4, 10)</h2>
+<ul>
+<li><strong>표 4는 DA3(다시점 모델에 단안 입력)가 DA2와 VGGT보다 낫다고 말합니다.</strong> δ1 5개 데이터셋 평균: DA2 90.28, VGGT 90.06, DA3 92.44, 교사 94.58(그림 1의 90.3, 92.4, 94.6과 일치). 그러나 DA3 − DA2는 KITTI +0.7, NYU −0.5, Sintel −1.7, ETH3D <strong>+12.1</strong>, DIODE +0.2입니다. <strong>ETH3D를 빼면 DA3 90.90 대 DA2 91.22로 DA3가 낮습니다.</strong> 평균 이득 2.16의 전부가 ETH3D 한 칸입니다. 대 VGGT는 5칸 중 4칸 우위(NYU −0.5)입니다.</li>
+<li><strong>DA2 행의 Sintel δ1이 DA2 논문과 다릅니다.</strong> DA2 논문(<code>../depth_anything_v2/paper</code>, 표 2 ViT-L): KITTI .946, NYU .979, Sintel <strong>.752</strong>, ETH3D .865, DIODE .952. DA3 표 4(와 표 10)의 DA2 행은 94.6 / 97.9 / <strong>77.2</strong> / 86.5 / 95.2로 Sintel만 2.0점 높습니다. 게재 값 75.2를 쓰면 DA3(75.5)가 DA2를 Sintel에서 간신히 넘고 DA2 평균은 89.88입니다. 그림 1의 DA2 90.3은 77.2를 쓴 값입니다. 오타 여부는 확인할 수 없고, 표 10의 &quot;Sintel +5.1%&quot; 서술은 상대 이득이 아니라 δ1 점 차(82.3 − 77.2 = 5.1)입니다.</li>
+<li><strong>표 4의 순위 열을 재현하지 못합니다.</strong> 논문 Rank는 DA2 2.60, VGGT 3.75, DA3 2.20, 교사 1.00(합 9.55, 열마다 1–4위를 매기면 합이 10이어야 함). 같은 순위 규칙(동점은 최소 순위)으로 5열을 세면 DA2 2.80, VGGT 3.00, DA3 <strong>2.60</strong>, 교사 1.00이고 평균 순위 규칙이면 3.00, 3.20, 2.60, 1.20입니다. DA3가 DA2보다 앞서는 방향은 같지만 값이 다릅니다.</li>
+<li><strong>DA2 수치는 옮긴 것, VGGT와 DA3는 직접 잰 것.</strong> DA2 행은 DA2 논문 값(위), VGGT 행은 VGGT 논문에 이 표가 없으므로 저자가 단안 입력으로 돌렸다고 볼 수밖에 없습니다(프로토콜 미기재). 평가 프로토콜의 정렬 방식(DA2 논문은 척도·이동 정렬)을 DA3, VGGT에도 같게 적용했는지 §7.3.1은 &quot;DA2 benchmark protocol을 따름&quot;이라고만 씁니다.</li>
+<li><strong>표 10(단안 학생).</strong> DA2 대비 KITTI +2.5, NYU +0.1, Sintel +5.1, ETH3D +12.3, DIODE +1.3으로 5칸 모두 높습니다(평균 94.54 대 90.28). 이 이득도 ETH3D(12.3)와 Sintel(5.1, 게재 값 기준 7.1)에 쏠립니다. 학생은 DA2와 구조·학습 데이터(V3 데이터, 지수 깊이, 새 손실, 해상도 혼합)가 모두 달라 어느 요인인지 가려지지 않습니다. 같은 이유로 ETH3D 평가가 두 논문에서 같은 프로토콜인지 확인되지 않았습니다(DA2 86.5는 DA2 논문의 454장 설정, DA3 쪽 설정은 미기재).</li>
+</ul>
+<p><img src="figures/own_mono_gap.png" alt="own_mono_gap.png" /></p>
+<p class="cap">그래프: 표 4의 칸별 δ1 차이.</p>
+<h2>5. 절제와 메트릭 표 (표 6, 7, 9, 11)</h2>
+<ul>
+<li><strong>표 6(예측 목표).</strong> depth+ray의 AUC3가 depth+cam보다 HiRoom 48.7 대 10.8(+351%), ETH3D +158%, DTU +100%, 7Scenes +85%, ScanNet++ +167%로 모두 큽니다. depth+ray+cam은 depth+ray에 더해 HiRoom AUC3 −11.5, F1 −14.9, ETH3D −3.2/−6.0, 7Scenes AUC3 +1.7, F1 −0.9, ScanNet++ AUC3 −1.4, F1 +3.1, DTU AUC3 +9.8, CD −0.85(개선)입니다. 즉 &quot;카메라 헤드를 더해도 이득 없음&quot;은 데이터셋마다 부호가 갈립니다(10칸 중 4칸 개선, 6칸 악화이고 HiRoom 두 칸이 가장 크게 악화).</li>
+<li><strong>표 6과 표 7(a)의 노이즈 규모.</strong> 표 6의 depth+ray+cam과 표 7(a) &quot;Proposed Arch.&quot;는 같은 ViT-L 구성으로 보입니다(표 6은 &quot;카메라 조건 토큰 없음&quot;, 표 7(a)에는 명시 없음. 같다면). 두 행의 10칸 차이는 AUC3 HiRoom +2.0, ETH3D −1.3, DTU <strong>−10.5</strong>, 7Scenes +0.5, ScanNet++ −3.8, F1 +1.6, −4.0, −5.4 등입니다. 같은 구성이라면 DTU AUC3에서만 10점 이상 흔들리는 셈이라 표 6의 DTU AUC3 +9.8(depth+ray+cam 대 depth+ray) 같은 차이는 이 변동 안입니다. 구성이 같지 않다면 이 비교는 성립하지 않으니 &quot;의심&quot;으로만 둡니다.</li>
+<li><strong>표 7(b), &quot;VGGT 스타일은 기준의 79.8%&quot;.</strong> 10칸의 비(VGGT 스타일 / 제안, CD는 역수)는 0.03–0.55이고 평균 <strong>0.238</strong>입니다. 즉 &quot;79.8%로 떨어진다&quot;가 아니라 평균 약 76%(논문 79.8%에 가까운 값) <strong>줄어든</strong> 것입니다. 논문 문장은 &quot;drops to 79.8%&quot;라고 써서 방향 표현이 틀렸거나 다른 평균을 썼습니다. 더 중요한 것은 VGGT 스타일 모델의 AUC3가 0.97–3.72로 사실상 학습 실패 수준이라는 점으로, 논문도 &quot;2/3 블록이 사전학습 안 됨&quot;을 원인으로 듭니다. 이는 구조 차이가 아니라 <strong>사전학습 활용 차이</strong>를 재는 비교이고, 공식 VGGT는 24층 DINOv2 ViT-L을 패치화에 통째로 쓰는 구성(107번 <code>04</code> D1)이라 이 &quot;VGGT 스타일&quot;(ViT-B 둘 쌓음)과도 다릅니다.</li>
+<li>**표 7(c) Full Alt.**는 10칸 중 9칸에서 제안보다 나쁩니다(7Scenes F1만 48.6 대 47.6). 부분 교대(1/3 전용 + 2/3 교대)가 낫다는 근거는 단일 실행입니다.</li>
+<li><strong>표 7(e) 교사 없음.</strong> 교사가 이기는 칸 7, 지는 칸 3(DTU AUC3 −6.7, DTU CD, ETH3D F1 −2.2). <strong>HiRoom AUC3는 교사가 +28.0, F1 +31.0</strong>으로 압도하고 나머지 8칸은 −2.2 ~ +7.3입니다. 합성 데이터의 미세 구조에 이득이 집중되고 HiRoom은 합성 벤치마크입니다.</li>
+<li><strong>표 9(교사 절제).</strong> 5개 데이터셋 평균. 데이터 V2 → V3 → V3+해상도 혼합에서 δ1 0.919 → 0.929 → 0.938, AbsRel 0.087 → 0.079 → 0.072. 표현은 시차 0.919/0.095, 점 지도 0.912/0.096, 깊이 0.918/0.089로 <strong>δ1은 시차가 깊이보다 0.001 높고</strong> AbsRel·SqRel만 깊이가 낫습니다(깊이 공간 지표라는 점이 깊이 표현에 유리). 손실은 전체 0.919/0.087/0.596 대 MAE 0.918/0.089/0.637, 법선 항 없음 0.918/0.087/0.600이라 δ1 차이 0.001은 5개 데이터셋 평균에서 의미를 두기 어렵습니다. 전체 손실 행은 데이터 V2 행과 같은 값이고, 깊이 행은 MAE 행과 같은 값입니다(같은 설정의 재사용으로 보임).</li>
+<li><strong>표 11(메트릭 깊이).</strong> DA3-metric이 1위인 칸은 10개 지표 중 3개(ETH3D δ1, AbsRel, SUN-RGBD AbsRel). NYU, KITTI에서는 δ1 순위가 5개 방법 중 4위(UniDepthv1 0.980/0.978, Metric3Dv2 0.971/0.976 등이 위). &quot;ETH3D에서 큰 차이로 1위&quot;(0.917 대 0.863)는 ETH3D 평가 설정이 방법마다 달라 보이는 칸(UniDepthv1 0.234, DepthPro 0.386)이라 비교의 폭을 믿기 어렵습니다. <strong>Metric3Dv2의 DIODE δ1 0.018은 AbsRel 0.154와 맞지 않아 오타로 보입니다</strong>(UniDepthv1은 δ1 0.570에 AbsRel 0.266).</li>
+<li><strong>교사가 메트릭 정확도를 깎는다.</strong> 표 11 아래 두 행에서 교사 감독을 쓰면 NYU AbsRel 0.066 → 0.073, <strong>KITTI AbsRel 0.067 → 0.086(+28%), δ1 0.965 → 0.947</strong>, SUN-RGBD 0.099 → 0.104로 나빠지고 DIODE만 δ1 +0.008입니다. 논문도 교사를 빼면 NYUv2와 KITTI 지표가 약간 좋아진다고 인정하고, 대신 선명도(그림 10)를 이득으로 듭니다. 교사 라벨을 척도·이동으로 정렬해 감독하므로(§4.4) 이동 항이 메트릭 오차를 만든다고 추정하나 검증하지 않았습니다.</li>
+<li><strong>공식 문서의 기대값과 논문 표.</strong> <code>docs/BENCHMARK.md</code>의 DA3-GIANT 기대 결과와 표 2, 3(Giant)의 차이: AUC3·AUC30 최대 |차이| 1.06점(7Scenes AUC3 27.44 대 28.5), F1은 7Scenes w/o pose −3.07, ScanNet++ +1.31 등, DTU CD 1.7927 / 1.7488 대 1.85 / 1.85. 실행마다 RANSAC·샘플링이 달라지는 범위로 보이며, 논문 표가 이 공개 체크포인트와 같은 모델을 쓰는지(<code>04</code> D8: 논문 이후 &quot;−1.1&quot; 재학습) 확정할 수 없습니다.</li>
+<li><strong>표 2의 자세는 광선이 아니라 카메라 헤드에서 나왔습니다.</strong> README의 &quot;AUC3 Results for DA3NESTED-GIANT-LARGE&quot; 표에서 <code>cam_head</code>의 AUC3가 80.3 / 48.4 / 94.1 / 28.5 / 85.0으로 논문 표 2 Giant 행과 <strong>소수 첫째 자리까지 같습니다.</strong> 광선 지도에서 푼 자세(<code>ray_head</code>)는 84.4 / 52.6 / 93.9 / 29.5 / 89.4로 5칸 중 4칸에서 더 높습니다(+4.1, +4.2, −0.2, +1.0, +4.4). 곧 헤드라인 자세 수치는 &quot;깊이+광선만으로 충분&quot;이 아니라 보조 카메라 헤드의 출력이고, 광선 쪽이 더 정확한데도 기본값은 <code>use_ray_pose=False</code>입니다(README: 광선 경로가 &quot;약간 느리지만 더 정확&quot;).</li>
+</ul>
+<h2>6. 평가 프로토콜과 표본 오차</h2>
+<p><strong>VGGT 논문과의 프로토콜 비교.</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>VGGT 논문(107번)</th>
+<th>DA3 논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>자세 데이터셋</td>
+<td>Re10K, CO3Dv2(학습 분포 안), IMC</td>
+<td>HiRoom, ETH3D, DTU, 7Scenes, ScanNet++</td>
+</tr>
+<tr>
+<td>입력 프레임 수</td>
+<td>10</td>
+<td>장면당 최대 100(초과 시 고정 시드로 100장)</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>AUC@30 등</td>
+<td>AUC@3, @30</td>
+</tr>
+<tr>
+<td>깊이 평가</td>
+<td>표 2 DTU(정렬 방식 미기재), 표 3 ETH3D(Umeyama)</td>
+<td>TSDF 융합 + RANSAC 자세 정렬, F1, DTU는 Chamfer</td>
+</tr>
+<tr>
+<td>VGGT 수치</td>
+<td>자체 측정</td>
+<td><strong>DA3 저자가 새 벤치마크에서 직접 측정</strong>(VGGT 논문에 없는 데이터)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>두 논문이 겹치는 데이터셋은 DTU뿐이고 값이 다릅니다. VGGT의 DTU Overall은 VGGT 논문 0.382 대 DA3 논문 표 3 CD 2.05(5.4배), DUSt3R는 1.741 대 7.60(4.4배)입니다. 지표 정의·융합·정렬이 달라 두 논문의 수치를 직접 비교할 수 없고, 이 때문에 DA3 논문의 VGGT 수치를 VGGT 논문과 대조해 재현성을 확인할 길이 없습니다.</li>
+<li><strong>VGGT를 학습 분포 밖에서, 자체 프로토콜로</strong> 평가한 점과, DA3의 ScanNet++는 학습에 쓰인 데이터(표 1: 230장면, 장면 단위 분리)이고 VGGT의 학습 목록(107번 <code>01</code>)에는 ScanNet(++가 아닌)만 있다는 점이 ScanNet++ 열에 DA3 유리하게 작용할 수 있습니다. HiRoom은 저자 쪽 조직이 만든 합성 데이터이고 표 7(e)에서 교사 효과가 가장 큰 곳입니다. 이 둘이 열별 최대 격차(AUC3 +63.5%, +35.8%)를 낸 열입니다. 편향의 크기는 측정할 수 없습니다.</li>
+<li>VGGT는 24프레임까지 학습, DA3는 [2, 18] 뷰로 학습했는데 평가는 둘 다 최대 100프레임이라 둘 다 학습 범위를 넘습니다.</li>
+</ul>
+<p><strong>σ_d 가정 민감도(DA3-Giant 대 VGGT).</strong> 장면 수 n은 공식 문서 기준(자세: HiRoom 24, ETH3D 11, DTU 13, 7Scenes 7, ScanNet++ 20, 재구성 DTU 22)의 보수적인 값입니다(논문은 HiRoom 29/30, DTU 22). 짝지음 차이의 표준편차 σ_d를 AUC3는 15/25/35, AUC30은 5/10/15, F1은 10/20/30, CD는 0.3/0.6/1.0으로 가정하고 z = Δ/(σ_d/√n) ≥ 2인 칸을 셉니다(20칸, 각 5개 데이터셋 × {AUC3, AUC30, w/o, w/ pose}).</p>
+<table>
+<thead>
+<tr>
+<th>가정</th>
+<th>z ≥ 2인 칸</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>σ_d 낮음</td>
+<td>14/20</td>
+<td></td>
+</tr>
+<tr>
+<td>중간</td>
+<td>11/20</td>
+<td></td>
+</tr>
+<tr>
+<td>높음(보수적)</td>
+<td>9/20</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>어느 가정에서도 구별되는 칸:</strong> HiRoom 네 칸 전부(z 2.6–4.6 이상), ETH3D 네 칸 전부(보수적에서도 z 2.1–2.4), ScanNet++ AUC3(z 2.9).</li>
+<li><strong>어느 가정에서도 구별되지 않는 칸:</strong> 7Scenes 네 칸(z 0.3–1.5), DTU AUC30과 w/ pose(Giant가 VGGT보다 낮음), ScanNet++ AUC30과 재구성(보수적에서 z 0.9–1.6).</li>
+<li><strong>DTU:</strong> AUC3는 낮은 σ_d(z 3.6)와 중간(z 2.2)에서 구별되고 보수적에서는 1.5로 구별되지 않습니다. w/o pose는 낮은 σ_d(z 3.1)에서만 구별됩니다(중간 1.6, 보수적 0.9).</li>
+<li>결론: &quot;VGGT보다 낫다&quot;는 HiRoom과 ETH3D에서는 장면 수가 11–24여도 σ_d 가정과 무관하게 서고, 7Scenes와 DTU에서는 장면 수가 모자라 서지 않으며, ScanNet++는 AUC3만 섭니다. 장면별 결과가 있으면 이 가정을 실제 값으로 바꿀 수 있습니다.</li>
+</ul>
+<p><img src="figures/own_sensitivity.png" alt="own_sensitivity.png" /></p>
+<p class="cap">그래프: σ_d 가정별 z.</p>
+<h2>7. 106번이 넘긴 세 질문에 대한 DA3의 답</h2>
+<p>근거 위치는 논문 절과 공식 코드입니다.</p>
+<p><strong>(a) 출력이 메트릭인가 상대인가.</strong> <strong>모델마다 다릅니다.</strong></p>
+<ul>
+<li>다시점 주력 모델(DA3-Giant/Large/Base/Small)은 <strong>척도 미정</strong>입니다. 학습 정답을 &quot;유효한 재투영 점 지도의 평균 ℓ2 노름&quot;으로 나눠 정규화하고(§3.3), 평가도 evo 정렬 후 점 군을 비교하므로 미터 정확도는 평가하지 않습니다(§6.1). 자세를 입력으로 주면 입력 자세의 척도에 맞춥니다(코드 <code>align_to_input_ext_scale</code>, 논문 §5.2 3DGS).</li>
+<li><strong>메트릭 모델이 따로 있습니다</strong>(DA3-Metric, §4.4, 표 11). 단안 전용이고 정규 초점거리 f^c = 300 변환(공식 FAQ: <code>metric = focal × net_output / 300</code>)이라 <strong>초점거리를 알아야</strong> 미터가 됩니다. 단안 상대 깊이 모델(DA3-Mono)도 따로 있습니다.</li>
+<li><strong>Nested 모델</strong>(<code>DA3NESTED-GIANT-LARGE</code>)은 논문 본문에 없고 코드에만 있습니다. 다시점 Giant가 낸 깊이에 메트릭 Large의 깊이(예측 내부 파라미터로 환산)를 <strong>최소제곱 스칼라 하나</strong>로 맞춰 다시점 출력을 메트릭으로 만듭니다(<code>04</code> D6).</li>
+<li>근거: 논문 §3.3, §4.4, 표 11, 코드 <code>da3.py</code> <code>NestedDepthAnything3Net</code>.</li>
+</ul>
+<p><strong>(b) 시점 간 척도 일관성.</strong></p>
+<ul>
+<li><strong>한 번의 forward 안에서는 같은 좌표계와 척도를 공유</strong>합니다. 학습 정답이 한 장면의 모든 시점에서 공통 척도로 정규화되고(§3.3) 평가가 예측 깊이·예측 자세의 TSDF 융합 일관성을 직접 잽니다(§6.1). 코드는 입력이 3장 이상이면 기준 시점을 골라(<code>saddle_balanced</code>, 클래스 토큰 유사도 기반) 맨 앞으로 재정렬하고, 기준 시점에는 별도 학습 카메라 토큰을 줍니다(<code>04</code> D2). 논문은 기준 시점을 쓴다고 쓰지 않습니다.</li>
+<li><strong>묶음 사이에서는 일관성이 없고</strong> 후처리 정렬이 필요합니다. 공식 <code>da3_streaming/</code>이 긴 영상을 조각으로 나눠 Sim(3)로 정렬하고 루프 폐쇄를 합니다(VGGT-Long 방식). 논문 본문에는 없습니다.</li>
+<li>Nested 경로의 메트릭 척도는 한 번의 호출당 스칼라 하나(전 시점·전 화소 공통)입니다(코드 <code>_apply_depth_alignment</code>).</li>
+</ul>
+<p><strong>(c) V2의 단일 프레임 아핀 모호성을 얼마나 줄이나.</strong></p>
+<ul>
+<li><strong>단안 모델(교사, DA3-Mono, 학생)은 모호성이 그대로입니다.</strong> 척도·이동 불변 <strong>깊이</strong>를 출력합니다(§4.1, DA2의 시차 대신). 자유도는 프레임마다 척도와 이동 둘입니다. 시차에서 깊이로 바꾼 것은 깊이 공간에서 정렬해 메트릭으로 옮기기 쉽게 한 것이지 자유도를 줄이지 않습니다.</li>
+<li><strong>다시점 모델은 구조상 줄입니다.</strong> 한 묶음의 모든 프레임이 하나의 전역 척도를 공유하므로(위 b) 프레임별 두 자유도가 <strong>묶음당 척도 하나</strong>로 줄고, 이동 항은 깊이(카메라 z)에서 없어집니다. 자세를 입력하면 그 척도도 입력 자세로 고정됩니다.</li>
+<li><strong>정량 근거는 간접적입니다.</strong> (i) 표 4에서 DA3의 단안 입력 δ1은 DA2와 평균 +2.2이지만 ETH3D 한 칸이 전부(§4). (ii) 표 3에서 자세 조건이 있을 때 F1이 오르는 폭(Giant: HiRoom +10.5, ETH3D +8.1, 7Scenes +3.0, ScanNet++ +2.3)은 &quot;자세를 알면 척도·일관성이 더 맞는다&quot;는 방향의 증거입니다. (iii) 같은 이미지에서 DA2의 프레임별 아핀 오차와 DA3의 묶음당 척도 오차를 같은 규칙으로 비교한 실험은 <strong>논문에 없습니다.</strong></li>
+</ul>
+<p><strong>세 모델의 답 비교.</strong></p>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>Depth Anything V2 (106번)</th>
+<th>VGGT (107번 <code>03</code> §8)</th>
+<th>Depth Anything 3 (이 분석)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 메트릭인가</td>
+<td>아니오(상대). 출력은 척도·이동 불변 시차. 메트릭 미세조정 모델이 별도(Hypersim·VKITTI2, 실내 20 m, 실외 80 m 상한)</td>
+<td>척도 미정. 평가에 메트릭 정확도 없음(첫 카메라 평균 점 거리로 정규화)</td>
+<td>주력 모델은 척도 미정, <strong>메트릭 모델이 따로</strong>(단안, 초점거리 필요, 정규 f 300), 코드의 Nested가 다시점 + 메트릭 스칼라 정렬</td>
+</tr>
+<tr>
+<td>(b) 시점 간 일관성</td>
+<td>없음(프레임마다 독립)</td>
+<td>한 묶음 안에서 공유, 묶음 간 임의</td>
+<td>한 묶음 안에서 공유(기준 시점 + 공통 정규화), 묶음 간은 스트리밍 코드가 Sim(3) 정렬</td>
+</tr>
+<tr>
+<td>(c) 단일 프레임 아핀 모호성</td>
+<td>있음: 프레임마다 척도 a, 이동 b</td>
+<td>묶음당 척도 하나로 감소, 정량 없음</td>
+<td>단안 모델은 그대로(깊이 공간 척도·이동), 다시점은 묶음당 척도 하나로 감소, 정량 비교 없음</td>
+</tr>
+<tr>
+<td>자세 입력으로 척도 고정</td>
+<td>해당 없음</td>
+<td>해당 없음(자세 입력 불가)</td>
+<td><strong>가능</strong>(카메라 토큰에 자세 주입, 코드는 입력 자세 척도에 정렬)</td>
+</tr>
+<tr>
+<td>근거 위치</td>
+<td>106번 <code>03</code> §1, <code>04</code> D3, D7</td>
+<td>107번 <code>03</code> §5.2, §8</td>
+<td>논문 §3.3, §4, §6.1, 표 3, 11. 코드 <code>da3.py</code>, <code>api.py</code>, <code>da3_streaming/</code></td>
+</tr>
+</tbody>
+</table>
+<h2>8. VGGT와 목표·구조 비교 (식)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>VGGT</th>
+<th>DA3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>출력</td>
+<td>(g_i, D_i, P_i, T_i): 카메라 g = [q, t, f], 깊이, <strong>첫 카메라 좌표계의 점 지도</strong>, 추적 특징</td>
+<td>(D_i, M_i, ĉ_i): 깊이, <strong>광선 지도 M ∈ R^{H×W×6}</strong>(원점 t, 비정규화 방향 d), 선택적 카메라</td>
+</tr>
+<tr>
+<td>점</td>
+<td>점 지도를 별도 헤드로 예측. 추론에는 깊이+카메라가 더 정확(표 3)</td>
+<td>P = t + D·d를 광선과 깊이에서 <strong>계산</strong>(점 헤드 없음, 학습 손실에는 L_P(D̂⊙d + t, P)로 포함)</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>L_camera + L_depth + L_pmap + λL_track</td>
+<td>L_D + L_M + L_P + βL_C + αL_grad(식 §3.3). 카메라 손실도 있어 &quot;깊이+광선 둘뿐&quot;은 과장</td>
+</tr>
+<tr>
+<td>카메라</td>
+<td>카메라 토큰에서 4회 반복 헤드(107번 D3)</td>
+<td>카메라 토큰에서 MLP(코드). 광선에서 자세를 푸는 경로가 따로 있음(§1)</td>
+</tr>
+<tr>
+<td>기준 프레임</td>
+<td>첫 프레임</td>
+<td>코드는 재정렬한 기준 시점 + 별도 토큰, 학습 정규화는 공통 척도</td>
+</tr>
+<tr>
+<td>구조</td>
+<td>DINOv2 ViT-L 패치화 + 48블록 교대 트렁크(프레임 24, 전역 24)</td>
+<td>DINOv2 하나에 일부 층만 교대(전역 1/3)</td>
+</tr>
+<tr>
+<td>크기</td>
+<td>1.2565B</td>
+<td>Giant 1.32B(GS 제외), Large 0.41B</td>
+</tr>
+<tr>
+<td>자세 입력</td>
+<td>불가</td>
+<td>가능</td>
+</tr>
+<tr>
+<td>추적</td>
+<td>있음</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드, 라이선스, 학회 확인, 주장 검증</h1>
+<p>작성일 2026-12-04. 공식 코드 <code>ByteDance-Seed/Depth-Anything-3</code> 커밋 <code>3d835ec1a5802d64a8b8b15f817a1ab54809bfe4</code>(2026-07-27, 저장소 전체 이력이 커밋 1개, 얕은 clone 47 MB는 <code>repo/</code>에 있고 gitignore)를 <strong>정적으로만</strong> 읽었습니다. 실행, import, 설치, 체크포인트 다운로드는 없습니다. 체크포인트 크기는 Hugging Face에 HEAD 요청(<code>content-length</code>)만 보냈고 모델 카드 정보는 HF API(JSON)입니다. 코드 경로는 <code>src/depth_anything_3/</code> 기준입니다.</p>
+<h2>1. 구현 대응 (M, 일치한 것)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td>단일 DINOv2 백본, 구조 변경 없이 토큰 재배열로 다시점(§3.2)</td>
+<td><code>model/dinov2/vision_transformer.py</code>: 블록은 DINOv2 그대로, <code>process_attention</code>이 <code>(b s) n c</code>(프레임 내)와 <code>b (s n) c</code>(전역)로 재배열. Giant는 SwiGLU ViT-g(40층, 1536)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>Dual-DPT: 재조립 공유, 융합 둘, 출력층 둘(그림 3)</td>
+<td><code>model/dualdpt.py</code>: <code>projects</code>, <code>resize_layers</code>, <code>layer*_rn</code>은 공유, <code>refinenet1–4</code>(깊이)와 <code>refinenet1–4_aux</code>(광선)는 분리, 출력 합성곱 별도</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>단안 입력이면 추가 비용 없이 단안 깊이로 환원(§3.2)</td>
+<td>같은 모델이 <code>S = 1</code>로 동작(전역 어텐션이 한 프레임 안에서 국소와 동일, 기준 시점 선택은 3장 이상일 때만, <code>THRESH_FOR_REF_SELECTION = 3</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>광선 지도 6채널 + 신뢰도(§3.1, 식 3 근처)</td>
+<td><code>DualDPT</code>의 보조 출력 7채널 = 광선 6 + 신뢰도 1, 깊이 출력 2채널 = 깊이 + 신뢰도. 활성은 깊이 <code>exp</code>, 신뢰도 <code>expp1</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M5</td>
+<td>카메라 파라미터 f(2), q(4), t(3)(§3.1)</td>
+<td><code>model/cam_dec.py</code>: <code>fc_t</code> 3, <code>fc_qvec</code> 4, <code>fc_fov</code> 2(ReLU)</td>
+<td>일치(구조는 D3)</td>
+</tr>
+<tr>
+<td>M6</td>
+<td>카메라 조건: 자세가 있으면 MLP가 토큰을, 없으면 학습 토큰(§3.2)</td>
+<td>자세가 있으면 <code>CameraEnc</code>가 토큰 생성, 없으면 <code>camera_token</code> 학습 파라미터 사용</td>
+<td>일치(세부는 D2, D4)</td>
+</tr>
+<tr>
+<td>M7</td>
+<td>메트릭 깊이: 정규 초점거리 300(§4.4)</td>
+<td><code>utils/alignment.py</code> <code>apply_metric_scaling(..., scale_factor=300.0)</code>, README FAQ &quot;metric = focal × net_output / 300&quot;</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M8</td>
+<td>표 8의 백본·Dual-DPT·카메라 헤드 파라미터</td>
+<td>닫힌 식과 0.01 B 안에서 일치(<code>03</code> §2)</td>
+<td>일치. 카메라 인코더는 표 8에 없음(D4)</td>
+</tr>
+<tr>
+<td>M9</td>
+<td>자세·재구성 평가: 장면당 최대 100장, 고정 시드(§6.1)</td>
+<td><code>bench/configs/eval_bench.yaml</code> <code>max_frames: 100</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M10</td>
+<td>해상도: 기본 504(§3.4)</td>
+<td><code>api.py</code> <code>process_res=504</code>, <code>process_res_method=&quot;upper_bound_resize&quot;</code>(긴 변 기준 상한 리사이즈)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M11</td>
+<td>학습 해상도가 14의 배수(§3.4)</td>
+<td>패치 크기 14, 입력 처리에서 14의 배수로 맞춤</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 다른 점·논문에 없는 규칙 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>앞 L_s층은 프레임 내 어텐션, 뒤 L_g층은 교대. <strong>L_s : L_g = 2 : 1</strong>(§3.2)</td>
+<td><code>alt_start</code>가 Small·Base 4/12, Large 8/24, Giant 13/40이라 L_s : L_g = <strong>1 : 2</strong>. 전역 층은 <code>alt_start</code> 이후 홀수 층(Giant 14층 = 35%)</td>
+<td>중간. 논문 서술이 코드와 반대 비율. 표 7의 &quot;제안 구조&quot;가 어느 쪽인지 확정 못 함(코드가 맞다면 전역 층이 전체의 1/3)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>모든 프레임에 카메라 토큰을 <strong>앞에 붙임</strong>. 자세가 없으면 <strong>공유 학습 토큰 c_l</strong>(§3.2)</td>
+<td>카메라 토큰을 따로 붙이지 않고 <code>alt_start</code> 층에서 <strong>클래스 토큰 자리(<code>x[:, :, 0]</code>)를 덮어씀</strong>. 학습 파라미터 <code>camera_token (1, 2, C)</code>: 첫 번째가 <strong>기준 시점</strong>, 두 번째가 나머지 시점. 3장 이상이고 자세가 없으면 <strong>기준 시점을 골라</strong>(<code>saddle_balanced</code>: 클래스 토큰 유사도, 노름, 분산) 맨 앞으로 재정렬하고 출력에서 원 순서로 복원</td>
+<td>큼. VGGT의 &quot;첫 프레임 별도 토큰&quot;과 같은 설계가 코드에는 있는데 논문에는 없음. 기준 시점 선택 전략은 결과를 바꿀 수 있음(<code>bench</code> 기본은 <code>first</code>, API 기본은 <code>saddle_balanced</code>)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>카메라 헤드 D_C는 &quot;카메라 토큰에 작용하는 transformer&quot;(§3.1)</td>
+<td><code>CameraDec</code>: Linear-ReLU-Linear-ReLU 뒤 세 개의 선형 출력. <strong>MLP이고 트랜스포머가 아님</strong>(8.4 M, Large)</td>
+<td>작음(표 8의 0.008B와 일치해 크기는 맞음)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>자세 조건 인코더 &quot;lightweight MLP E_c&quot;(§3.2)</td>
+<td><code>CameraEnc</code>: MLP 2층 뒤 <strong>4블록 트랜스포머 트렁크</strong>(폭 = 임베딩 폭, 16헤드) + LayerNorm. Large 50.9 M, Giant 114.5 M(전체의 12%, 8.7%)</td>
+<td>중간. 크기가 &quot;경량&quot;이 아니고 표 2·8의 파라미터에 빠져 있음(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>광선 → 카메라: 원점 <strong>평균</strong>(식 1), 첫 3채널이 원점, 마지막 3채널이 방향. 호모그래피 H = K R를 <strong>DLT로 한 번</strong>(식 2), <strong>RQ 분해</strong></td>
+<td><code>utils/ray_utils.py</code>: <strong>앞 3채널을 방향, 뒤 3채널을 원점</strong>으로 읽음. 원점은 <strong>신뢰도 가중 평균</strong>. 호모그래피는 상위 30% 신뢰도 점에서 8점 표본 <strong>RANSAC 100회</strong>(문턱 0.2, 정규 격자 [−1, 1]) 후 인라이어(최대 8,000개를 무작위 추출)로 가중 DLT 재적합, <strong>QL 분해</strong>의 L에서 초점거리 1/L00, 1/L11, 주점 L20, L21(+1)을 읽음</td>
+<td>중간. 식 자체가 논문 문장과 다르고(<code>03</code> §1), 무작위 표본이라 같은 입력에서도 매번 약간 다름. 주점이 중심이 아니면 정확 복원이 아님(<code>03</code> §1, 합성 광선 가정)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>메트릭 모델은 <strong>단안 전용</strong>(§4.4, 표 11). 본문에 다시점 메트릭 경로 없음</td>
+<td><code>NestedDepthAnything3Net</code>: Giant 다시점 + 메트릭 Large를 한 모델로 묶어, 메트릭 깊이(예측 내부 파라미터의 평균 초점거리로 환산)에 다시점 깊이를 <strong>최소제곱 스칼라 하나</strong>로 맞추고 외부 파라미터의 이동도 같은 스칼라로 곱함. 하늘 영역은 99% 분위 깊이로 채움</td>
+<td>큼(적용 관점). 다시점 메트릭 출력은 논문에 없는 구성이고 정확도 평가가 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>학습 코드, 데이터 처리, 교사 모델, 자세 조건 학습(§3.3–4)</td>
+<td><strong>없음.</strong> 저장소에는 추론, 앱, 내보내기, 벤치마크 평가만. 손실, 교사 학습, RANSAC 정렬(식 8), 데이터 로더, 학습 설정 모두 없음</td>
+<td>큼. 사전학습 재현 불가, 식 3–8과 §3.4의 설정은 논문 서술로만 확인 가능</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>논문 표는 공개 체크포인트와 같은 모델이라고 가정</td>
+<td>README: <strong>&quot;-1.1&quot; 접미사 모델은 학습 버그를 고친 재학습</strong>이고 원래 <code>DA3-GIANT</code>, <code>DA3-LARGE</code>, <code>DA3NESTED-GIANT-LARGE</code>는 deprecated. &quot;-1.1은 특히 거리 장면에서 훨씬 좋아질 것&quot;. HF 최종 수정일: 원판 2025-11-13~19, -1.1 2025-12-11</td>
+<td>중간. 논문(v1, 2025-11-13)의 표는 원판 기준이고 공개 권장 모델과 다름. 공식 문서의 기대 결과는 &quot;DA3-GIANT&quot;(원판 기본값)임</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>벤치마크 장면 수: HiRoom 29(표 1)/30(§6.3 본문), DTU 22, ETH3D 모든 프레임 사용(§6.3)</td>
+<td><code>docs/BENCHMARK.md</code>: HiRoom 검증 장면 <strong>24개</strong>, 자세는 <strong>DTU-64(13개 장면, 64뷰)</strong>, 재구성은 DTU 22개 장면. <strong>ETH3D는 5개 장면의 39장을 제외</strong>(<code>ETH3D_FILTER_KEYS</code>: &quot;unusual camera rotations&quot;)</td>
+<td>중간. 논문이 &quot;all frames&quot;, &quot;89 scenes&quot;라고 쓴 평가가 공개 평가 파이프라인과 다름. ScanNet++ 자세는 COLMAP으로 재보정(공식 문서)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>표 2의 자세</td>
+<td>README의 <code>cam_head</code> AUC3가 논문 표 2 Giant와 <strong>소수 첫째 자리까지 일치</strong>. 광선 경로(<code>use_ray_pose=True</code>)는 4/5 데이터셋에서 더 높음. 기본값은 <code>False</code></td>
+<td>중간. &quot;광선 지도만으로 충분&quot;의 주장과 달리 보고된 자세는 카메라 헤드의 출력(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>파라미터(표 2: Giant 1.10B 등)</td>
+<td>README 모델 카드: Giant 1.15B, Large 0.35B, <strong>Small 0.08B</strong>, Base 0.12B. HF 체크포인트: 1.356B, 0.411B, <strong>34.3 M</strong>, 135.4 M</td>
+<td>작음~중간. 세 곳이 모두 다르고 Small은 README가 2배 이상 큼</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>Dual-DPT의 보조 가지</td>
+<td>4단계를 모두 만들고 계산하지만 마지막 단계만 출력. 3단계분 4.54 M 파라미터(Large·Giant)가 출력에 기여하지 않음</td>
+<td>작음(파라미터 9.6%, 계산 낭비)</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>모델 다중 해상도·종횡비(§3.4)</td>
+<td>추론은 <code>upper_bound_resize</code> 등 처리 방식 선택 가능. 위치 임베딩은 518 격자에서 보간(<code>interpolate_pos_encoding</code>), 위치는 RoPE(2D, <code>rope_freq = 100</code>, <code>rope_start = alt_start</code>)</td>
+<td>논문에 RoPE 언급 없음. 해상도 일반화에 영향 가능(미측정)</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>QK 정규화</td>
+<td><code>qknorm_start = alt_start</code>: 교대 층부터만 QK-Norm</td>
+<td>논문에 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 라이선스와 공개 범위 (확인일 2026-12-04)</h2>
+<ul>
+<li><strong>코드:</strong> Apache-2.0(<code>LICENSE</code>, <code>pyproject.toml</code>). 소스 헤더에 &quot;Copyright (c) 2025 ByteDance Ltd. and/or its affiliates&quot;. <code>read_write_model.py</code>는 COLMAP의 ETH Zurich 코드를 포함(원 헤더 유지). DA3-Streaming은 VGGT-Long 기반이고 SALAD 가중치(깃허브 릴리스, 약 340 MiB)와 faiss-gpu, pypose 등을 따로 받음(라이선스 미확인).</li>
+<li><strong>가중치 라이선스(Hugging Face API의 <code>license</code> 태그, README 표):</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>HF 라이선스</th>
+<th>README 라이선스</th>
+<th>체크포인트 크기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DA3NESTED-GIANT-LARGE(-1.1)</td>
+<td>CC BY-NC 4.0</td>
+<td>CC BY-NC 4.0</td>
+<td>6.76 GB(1.1)</td>
+</tr>
+<tr>
+<td>DA3-GIANT(-1.1)</td>
+<td>CC BY-NC 4.0</td>
+<td>CC BY-NC 4.0</td>
+<td>5.42 GB</td>
+</tr>
+<tr>
+<td>DA3-LARGE</td>
+<td>CC BY-NC 4.0</td>
+<td>CC BY-NC 4.0</td>
+<td>1.64 GB</td>
+</tr>
+<tr>
+<td><strong>DA3-LARGE-1.1</strong></td>
+<td><strong>Apache-2.0</strong></td>
+<td><strong>CC BY-NC 4.0</strong></td>
+<td>약 1.64 GB(파라미터 같음)</td>
+</tr>
+<tr>
+<td>DA3-BASE</td>
+<td>Apache-2.0</td>
+<td>Apache-2.0</td>
+<td>0.54 GB</td>
+</tr>
+<tr>
+<td>DA3-SMALL</td>
+<td>Apache-2.0</td>
+<td>Apache-2.0</td>
+<td>0.14 GB</td>
+</tr>
+<tr>
+<td>DA3METRIC-LARGE</td>
+<td>Apache-2.0</td>
+<td>Apache-2.0</td>
+<td>1.34 GB</td>
+</tr>
+<tr>
+<td>DA3MONO-LARGE</td>
+<td>Apache-2.0</td>
+<td>Apache-2.0</td>
+<td>1.34 GB</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>상업 사용:</strong> Giant와 Nested(-1.1 포함)는 비상업, Base, Small, Metric-Large, Mono-Large는 상업 가능, Large는 <strong>원판 비상업, -1.1은 HF 카드와 README가 서로 다름</strong>(HF Apache-2.0, README CC BY-NC 4.0). 상업 용도에는 HF 카드와 README를 모두 확인하고 저자에게 문의가 필요합니다.</li>
+<li>교사 모델(DA3-Teacher)과 학습 데이터는 공개되지 않았습니다.</li>
+<li><strong>벤치마크 데이터:</strong> <code>depth-anything/DA3-BENCH</code>(HF 데이터셋)의 각 원 데이터셋 라이선스를 따릅니다(ETH3D 14.1 GB, ScanNet++ 10.1 GB 등). 받지 않았습니다. ScanNet++는 연구용 이용 약관 동의가 필요합니다(공식 문서의 원 데이터셋 링크).</li>
+<li><strong>논문(arXiv):</strong> 비독점 배포 라이선스(<code>licenses/nonexclusive-distrib/1.0</code>). CC BY 아님. PDF에 © 고지는 없고 소속은 ByteDance Seed.</li>
+</ul>
+<h2>4. 학회 확인</h2>
+<ul>
+<li>공식 목록 <code>https://iclr.cc/static/virtual/data/iclr-2026-orals-posters.json</code>(15 MB, <code>.scratch/iclr26.json</code>)에서 제목 &quot;Depth Anything 3: Recovering the Visual Space from Any Views&quot;로 두 항목이 확인됩니다. 둘 다 <code>decision</code>이 **&quot;Accept (Oral)&quot;**입니다.
+<ul>
+<li>구두: 세션 &quot;Oral Session 2E 3D Reconstruction&quot;, 2026-04-23 11:27(−07:00).</li>
+<li>포스터: &quot;Poster Session 1 Pavilion 4&quot;, 위치 P4-#3206, OpenReview <code>https://openreview.net/forum?id=yirunib8l8</code>.</li>
+</ul>
+</li>
+<li>reading_list 14절의 &quot;ICLR 2026 구두 ✓&quot;와 일치합니다. 웹 검색 0회. ICLR 게재본과 arXiv v1의 본문 차이는 비교하지 않았습니다.</li>
+</ul>
+<h2>5. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문의 주장</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>단일 평범한 트랜스포머로 충분(초록, §7.2.2)</td>
+<td><strong>부분 지지.</strong> 구조는 DINOv2 하나에 일부 층 교대(M1)이지만 코드는 카메라 인코더에 별도 4블록 트랜스포머, RoPE, QK-Norm, 기준 시점 토큰을 둠(D2, D4, D13, D14). 표 7(b)의 &quot;VGGT 스타일&quot; 비교는 사전학습 활용 차이와 섞여 있음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>깊이+광선이 최소·충분한 목표(§3.1, §7.2.1)</td>
+<td><strong>부분 지지.</strong> 표 6에서 depth+ray가 depth+cam보다 AUC3가 모든 데이터셋에서 큼. 그러나 최종 모델은 depth+ray+cam이고 손실에 점 항과 카메라 항이 있으며(§3.3), 표 2의 자세는 광선이 아니라 카메라 헤드 출력(D10)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>VGGT 대비 자세 평균 +35.7%, 기하 +23.6%</td>
+<td><strong>재현 못 함.</strong> 기하 +25.1%, +21.5%만 재현. 자세는 어떤 평균 정의로도 35.7%가 안 나옴(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>20칸 중 18칸에서 SOTA</td>
+<td><strong>17칸.</strong> DTU AUC30, DTU w/ pose, 7Scenes w/ pose에서 타사 우위(<code>03</code> §3). DTU Giant 두 칸이 같은 값 1.85라 전사 오류 의심</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>단안 깊이에서 DA2와 VGGT를 이김(표 4)</td>
+<td><strong>ETH3D 한 칸이 전부.</strong> ETH3D 제외 평균은 DA3 90.90 &lt; DA2 91.22. DA2 Sintel 값이 DA2 논문(75.2)과 2.0점 다름(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>교사-학생이 디테일을 높임(그림 8, 표 7(e))</td>
+<td><strong>방향은 지지, 이득이 합성 벤치마크에 쏠림.</strong> 7/10칸에서 교사가 낫고 HiRoom에서 +28~31, 메트릭 정확도는 KITTI AbsRel 0.067 → 0.086으로 나빠짐(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>메트릭 깊이 SOTA(표 11)</td>
+<td><strong>3/10칸 1위.</strong> ETH3D와 SUN-RGBD AbsRel. NYU, KITTI에서는 UniDepth, Metric3Dv2보다 낮음. Metric3Dv2 DIODE δ1 0.018은 오타로 보임</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>VGGT보다 작고 빠름(표 8)</td>
+<td><strong>Large는 약 3배 작고 2.3배 빠름. Giant는 약 5% 크고 10% 빠름</strong>(<code>03</code> §2). 표 2의 Giant 1.10B는 카메라 인코더를 뺀 값</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>새 벤치마크가 공정(§6)</td>
+<td><strong>검증 못 함.</strong> 공식 평가 코드가 있어 재현 가능하지만 장면별 결과가 없어 표본 오차를 측정 못 함. 공개 파이프라인이 논문 서술과 다름(D9). ScanNet++는 학습 데이터, HiRoom은 저자 쪽 합성(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>3DGS 백본으로 최적(표 5)</td>
+<td><strong>검증 대상 아님(서술 인용).</strong> 모든 방법을 DL3DV로 재학습했다고 서술. 장면 140 + 6 + 19개</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

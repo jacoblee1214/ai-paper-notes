@@ -77,6 +77,7 @@ summary: "Depth Anything 3의 표와 식을 다시 계산하고 공식 코드를
 
 ## 자료
 
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Depth Anything 3 (arXiv:2511.10647v1)](analysis/01_paper_analysis.md)
 - [02. 계보, 가까운 대안, 이 저장소와의 관계](analysis/02_prior_work.md)
 - [03. 검산: 광선 복원식, 파라미터·계산량, 표 재계산과 표본 오차, 척도 세 질문](analysis/03_analysis.md)
