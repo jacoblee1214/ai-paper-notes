@@ -1,0 +1,1029 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TRAIL 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>TRAIL: Trace Reasoning and Agentic Issue Localization (arXiv:2505.08638) 분석 리포트</h1>
+<p class="meta">Deshpande, Gangal, Mehta, Krishnan, Kannappan, Qian (Patronus AI) · arXiv v3 (2025-06-23) · 학회 표기 없음 (arXiv, NeurIPS 2025·ICLR 2026·ICML 2026 공식 목록에서 제목 미발견, 2026-12-05) · 공식 코드 patronus-ai/trail-benchmark (MIT, 커밋 0ffbed9) · 분석일 2026-12-05 · arXiv 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>공개 주석은 본문의 데이터 구성과 맞고 부록 표 5와는 안 맞습니다.</strong> 148 trace(GAIA 117, SWE 31), 오류 841건, trace당 5.68은 재현되지만 표 5는 GAIA 118 trace, 579건이고 span 977개는 어떤 정의로도 재현되지 않았습니다(펴면 3,579). 정답 오류 span은 모두 LLM·TOOL span입니다(<code>03</code> §1).</li>
+<li><strong>위치·결합 정확도는 재현율형이라 나열하면 오릅니다.</strong> 모든 span을 모든 범주로 내놓는 예측기가 0.97(위치), 0.96–0.97(결합)이고 최고 모델은 0.55, 0.18입니다. SWE의 위치 점수(최고 0.24)는 무작위 기준선(0.27–0.54)과 구분되지 않고, Cat. F1은 trace마다 상위 8범주를 찍는 상수 예측기(GAIA 0.399, SWE 0.661)가 모든 모델을 넘습니다(<code>03</code> §4).</li>
+<li><strong>모델 간 차이는 상위 군 안에서 구분되지 않습니다.</strong> 분산 상한과 Holm으로 GAIA 위치 28쌍 중 19쌍이 유의하지만 Gemini-2.5-Pro와 o3(0.546 대 0.535), Flash는 구분되지 않고 SWE(31 trace)는 결합 정확도의 어떤 쌍도 구분되지 않습니다(<code>03</code> §5).</li>
+<li><strong>공식 채점은 컨텍스트 초과 trace를 조용히 평균에서 뺍니다.</strong> 200K 모델은 GAIA에서 trace의 약 34%를 잃는 것으로 추정되어 짧고 쉬운 부분집합에서 평가되었을 수 있으며, 논문은 처리 방식을 적지 않았습니다(<code>03</code> §5.1, <code>04</code> D4).</li>
+<li><strong>주석자 일치도는 수정률(5.3–5.6%)뿐이고 κ가 없습니다.</strong> 길이와 성능의 역상관(표 3)은 무작위 기준선이 만드는 상관과 같은 크기이며, 추론 강도 문장(&quot;세 지표 모두 감소&quot;)은 표 4의 Joint(0.092, 0.104, 0.071)와 어긋납니다(<code>03</code> §3, §6, §7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출과 표 1 재현은 하지 않았습니다.</strong> 모델 출력이 공개되어 있지 않고, 공개 주석으로의 재집계와 자명한 예측기 채점, 표본 오차 상한 계산만 1초 안, 메모리 180 MB로 돌렸습니다.</li>
+<li><strong>표 1 재현에는 LLM API(수천만 입력 토큰 규모)가 필요해 승인이 필요합니다</strong>.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: TRAIL: Trace Reasoning and Agentic Issue Localization</h1>
+<ul>
+<li>논문: Deshpande, Gangal, Mehta, Krishnan, Kannappan, Qian (Patronus AI). arXiv:2505.08638. 분석 판은 <strong>v3 (2025-06-23)</strong>. v1(2025-05-13), v2도 읽었고 Table 1의 모든 숫자는 세 판이 같습니다. 달라진 것은 주석 일치도 설명 위치로, v1은 본문 4.2절에 있던 서술을 v2·v3에서 부록 A.7로 옮겼습니다.</li>
+<li>학회: 학회 표기 없음 (arXiv). NeurIPS 2025, ICLR 2026, ICML 2026 공식 목록 JSON에서 제목을 검색했고 없었습니다(<code>04</code> §3).</li>
+<li>자료: 공식 저장소 <code>patronus-ai/trail-benchmark</code>(MIT, 커밋 <code>0ffbed9</code>), 데이터 HF <code>PatronusAI/TRAIL</code>(MIT, 자동 승인 게이트).</li>
+<li>논문 수치의 출처 표기는 &quot;표 N&quot;, &quot;절 N&quot;, &quot;부록 A.N&quot;입니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>에이전트 시스템이 만드는 실행 trace는 길고 구조화되어(OpenTelemetry/OpenInference JSON) 사람이 읽고 디버깅하기 어렵습니다(초록, §1). 기존 실패 분류 연구(MAST)는 텍스트로 풀어 쓴 대화를 다루고 추론·조정 실패에 치우쳐 있다는 것이 저자들의 문제 제기입니다(§1, §2). 그래서 (1) API 오류·환경 설정 같은 <strong>시스템 실행 오류와 계획 오류</strong>까지 넣은 분류 체계, (2) 그 분류로 <strong>span 단위</strong> 주석을 단 trace 148개, (3) LLM이 trace에서 오류의 범주와 위치를 얼마나 찾는지의 기준 성적을 냅니다.</p>
+<h2>2. 분류 체계 (그림 1, §3)</h2>
+<p>세 범주 아래 중간 묶음이 있고, 채점에 쓰는 말단 범주는 <strong>20개</strong>입니다(공식 코드의 채점 목록은 21개, <code>04</code> D3).</p>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>중간 묶음</th>
+<th>말단 범주 (정의는 공식 프롬프트의 괄호 설명)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추론 오류 (Reasoning)</td>
+<td>환각</td>
+<td>Language-only(말만 지어냄), Tool-related(도구 출력·능력을 지어냄)</td>
+</tr>
+<tr>
+<td></td>
+<td>정보 처리</td>
+<td>Poor Information Retrieval(과제와 무관한 정보 찾기), Tool Output Misinterpretation(도구 출력을 가정하거나 엉뚱한 맥락에서 사용)</td>
+</tr>
+<tr>
+<td></td>
+<td>의사 결정</td>
+<td>Incorrect Problem Identification(전체·국소 과제 오해), Tool Selection Errors(잘못된 도구)</td>
+</tr>
+<tr>
+<td></td>
+<td>출력 생성</td>
+<td>Formatting Errors(코드 실행·출력 형식 오류), Instruction Non-compliance(주어진 과제 대신 다른 일을 함)</td>
+</tr>
+<tr>
+<td>시스템 실행 오류</td>
+<td>구성</td>
+<td>Tool Definition Issues(도구 정의가 설명과 불일치), Environment Setup Errors(권한·API 키 접근 문제 포함)</td>
+</tr>
+<tr>
+<td></td>
+<td>API</td>
+<td>Rate Limiting(429), Authentication Errors(401/403), Service Errors(500), Resource Not Found(404)</td>
+</tr>
+<tr>
+<td></td>
+<td>자원 관리</td>
+<td>Resource Exhaustion(메모리 넘침 포함), Timeout Issues</td>
+</tr>
+<tr>
+<td>계획·조정 오류</td>
+<td>맥락 관리</td>
+<td>Context Handling Failures(창 넘침, 상태·지시 잊기 포함), Resource Abuse(기억 문제로 도구를 과도하게 호출)</td>
+</tr>
+<tr>
+<td></td>
+<td>과제 관리</td>
+<td>Goal Deviation(과제·하위 과제에서 벗어남), Task Orchestration(하위 과제 조정, 진행 감시 포함)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>분류의 근거는 문헌 정리이고(§3의 인용들), MAST처럼 trace에서 귀납(grounded theory)해 도출했다는 서술은 없습니다. 분류를 주석자 간 일치도로 고정하는 절차도 없습니다(<code>03</code> §3).</li>
+<li>한 span에 여러 범주를 붙일 수 있습니다. 공개 주석에서 GAIA 123개, SWE 48개 span이 오류 둘 이상을 가집니다(<code>03</code> §1).</li>
+</ul>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">논문 그림 1(arXiv CC BY 4.0): TRAIL 오류 분류 체계. 계획·조정 범주는 도식 오른쪽 일부가 잘려 있습니다(표에 전체를 적음).</p>
+<h2>3. 데이터 구성 (§4, 부록 A.5, A.7)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문 서술</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제 출처</td>
+<td>GAIA(오픈 월드 검색), SWE-Bench Lite(GitHub 이슈 수정). 텍스트만</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>GAIA 에이전트</td>
+<td>Hugging Face OpenDeepResearch, 관리자·검색 에이전트 둘 다 o3-mini-2025-01-31</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>SWE 에이전트</td>
+<td>CodeAct + 샌드박스 + gitingest, 백본 claude-3-7-sonnet-20250219. <strong>출력 길이 제한·강제 탐색 같은 지시 제약을 프롬프트에 넣어 오류를 유도</strong></td>
+<td>§4.1, 부록 A.12</td>
+</tr>
+<tr>
+<td>trace 형식</td>
+<td>OpenTelemetry, OpenInference 표준 JSON</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>규모</td>
+<td>trace 148개, span 1,987개 중 오류 span 575개, 오류 841개, trace당 평균 5.68개</td>
+<td>§1, §4</td>
+</tr>
+<tr>
+<td>주석자</td>
+<td>소프트웨어 공학·로그 디버깅 전문 4명. 18세 이상과 컴퓨터 과학 전문성만 선발 기준</td>
+<td>§4.2, 윤리</td>
+</tr>
+<tr>
+<td>주석 단위</td>
+<td>span ID, 범주, 근거 문장, 설명, 영향(Low/Medium/High). trace마다 신뢰도·보안·지시 준수·계획 최적성 1–5점</td>
+<td>부록 A.7</td>
+</tr>
+<tr>
+<td>주석 시간</td>
+<td>GAIA 30분, SWE 40분 + 검증 20분(trace당 약 110, 120분). trace 밖 정보(웹 등)는 검증하지 않음</td>
+<td>부록 A.7, 각주 4</td>
+</tr>
+<tr>
+<td>일치도</td>
+<td>별도 63 trace(SWE 30, GAIA 33)에 4회 검증. SWE 444 span 중 5.63%, GAIA 697 span 중 5.31%가 수정됨</td>
+<td>부록 A.7</td>
+</tr>
+</tbody>
+</table>
+<p>표 5(부록)의 숫자는 본문·공개 데이터와 맞지 않는 곳이 있습니다(<code>03</code> §1).</p>
+<h2>4. 평가 설정 (§4.4, 부록 A.3)</h2>
+<ul>
+<li>모델 8개: Llama-4 Scout·Maverick, GPT-4.1, o1, o3, Claude-3.7-Sonnet, Gemini-2.5-Pro-preview-05-06, Gemini-2.5-Flash-preview-04-17. 모델은 trace JSON 전체와 분류표를 받아 오류 목록(범주, location=span ID, 근거, 설명, 영향)과 네 점수를 JSON으로 냅니다(공식 프롬프트).</li>
+<li>지표(표 1): Cat. F1, Loc. Acc., Joint, ρ. <strong>논문 본문에 정의가 없습니다.</strong> 공식 <code>calculate_scores.py</code>에서 Cat. F1은 21개 범주의 존재 여부 벡터에 대한 가중 F1, Loc. Acc.는 정답 위치 중 모델이 낸 위치의 비율(재현율형), Joint는 (위치, 범주) 쌍의 같은 비율, ρ는 사람 overall 점수와 모델 overall 점수의 Pearson입니다(<code>04</code> D1).</li>
+<li>&quot;결과는 세 번 실행의 평균&quot;(표 1 각주 3). 분산·시드는 없습니다. 비추론 모델은 temperature 0, 추론 모델은 API 기본값(A.3).</li>
+<li>입력 길이를 넘는 모델×분할은 CLE(Context Length Exceeded)로 표시합니다(표 1).</li>
+</ul>
+<h2>5. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>에이전트 오류를 추론·시스템 실행·계획 3범주, 말단 20범주로 분류하는 체계를 제안</td>
+<td>그림 1, §3</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>148 trace, 841 오류의 전문가 주석 벤치마크(GAIA 117·SWE 31은 공개본 기준)</td>
+<td>§4, 표 5</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>&quot;주석자 간 일치도가 높다&quot;</td>
+<td>§4.2, 부록 A.7 (수정률로 뒷받침)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>최고 모델(Gemini-2.5-Pro)도 joint 18%(GAIA), 5%(SWE). 초록은 &quot;11%&quot;</td>
+<td>표 1, §6, 초록</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>입력 길이는 모델 한도의 상당 부분이거나 넘고, 길수록 성능이 떨어진다</td>
+<td>표 2, 표 3, §5.1.1, §5.1.3</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>추론 모델이 비추론 모델보다 낫고, 추론 강도를 높이면 세 지표가 모두 오른다</td>
+<td>표 1, 표 4, §5.1.4–5</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>모델 순위는 장문 맥락 벤치마크 순위와 거의 같다</td>
+<td>§5.1.2, 부록 A.2</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>범주별: Context Handling Failures는 거의 모두 F1 0, Language-only는 모두 비교적 잘 맞힘 등</td>
+<td>§5.1.6, 그림 4</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>데이터와 코드는 MIT로 공개, 리더보드 예정</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>사람 점수와 모델 점수의 상관(표 6, 부록 A.8). 보안 점수 상관은 모든 모델에서 1.00</td>
+<td>표 6</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 한계</h2>
+<p>저자 서술: 텍스트 전용, 꼬리 범주의 예가 적음(한계 절). 우리 관찰(근거는 <code>03</code>, <code>04</code>):</p>
+<ol>
+<li>지표가 정의되지 않았고 재현율형이라 위치·결합 정확도는 오류를 많이 내놓을수록 오릅니다. 모든 span을 모든 범주로 나열하면 둘 다 0.97이 됩니다.</li>
+<li>공식 채점은 컨텍스트 초과 trace를 조용히 평균에서 뺍니다. 모델마다 평가된 trace 집합이 다릅니다.</li>
+<li>표 1은 단일 평균 숫자이고 신뢰구간·실행별 값·모델 출력이 공개되어 있지 않습니다.</li>
+<li>일치도는 수정률뿐이며 κ가 없습니다. 같은 trace를 독립 이중 주석한 것이 아니라 검증 라운드입니다.</li>
+<li>두 분할이 각각 에이전트 하나(o3-mini 계층 에이전트, Claude 3.7 CodeAct)에서 나왔고 SWE는 오류를 유도하는 프롬프트로 만들었습니다. 오류 분포는 이 두 설정의 분포입니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: TRAIL</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>실패 분류 체계:</strong> MAST(arXiv:2503.13657)는 다중 에이전트 실패를 14모드 3범주로 분류하고 trace 단위로 라벨을 붙입니다. TRAIL은 MAST를 &quot;추론과 조정에 치우침&quot;으로 보고 시스템 실행·계획 범주를 더해 <strong>span 단위</strong>로 만듭니다(§1, §2). AgentDebug(arXiv:2509.25370)는 단일 에이전트를 5모듈 17유형으로, Who&amp;When-Pro는 지각·추론·계획·행동·검증·조정 계열로 분류합니다.</li>
+<li><strong>실패 귀인 벤치마크:</strong> Who&amp;When(arXiv:2505.00212)은 실패 로그에서 결정적 오류의 에이전트와 단계 하나를 찾게 하고, TRAIL은 <strong>모든 오류의 span과 범주</strong>를 찾게 합니다. 정답의 정의(하나 대 여럿)가 다르므로 두 벤치마크의 &quot;위치 정확도&quot;는 비교하지 않습니다.</li>
+<li><strong>LLM 판정자·trace 평가:</strong> TRAIL은 trace를 LLM에 통째로 넣는 방식의 기준선을 보입니다. 긴 trace에서 성능이 낮은 것을 보여 구조화 trace 전용 방법의 필요를 주장합니다(§6).</li>
+<li><strong>trace 형식:</strong> OpenTelemetry·OpenInference 표준 JSON을 그대로 씁니다. 이 점이 텍스트로 풀어 쓴 MAST·Who&amp;When과의 차별점이며 실제 관측 도구와 호환됩니다(§1, §4.1).</li>
+</ul>
+<h2>2. 분류 체계 대응표 (우리의 판단이며 저자 제시가 아닙니다)</h2>
+<p>대응은 정의 문장의 유사성으로 맞춘 것이고 일부는 부분 대응입니다. 라벨 단위가 다릅니다. MAST는 trace에 모드가 있는지(이진, 14개), TRAIL은 span마다 범주(여러 개 가능), Who&amp;When은 결정적 오류 하나의 (에이전트, 단계, 자유 서술 이유)이고 범주가 고정되어 있지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>TRAIL 범주</th>
+<th>MAST 모드</th>
+<th>AgentDebug 모듈</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Instruction Non-compliance</td>
+<td>1.1 과업 명세 위반, 1.2 역할 명세 위반</td>
+<td>planning, action</td>
+<td>TRAIL에서 가장 많은 범주(GAIA 65, SWE 90)</td>
+</tr>
+<tr>
+<td>Formatting Errors</td>
+<td>(1.1 일부)</td>
+<td>action</td>
+<td>MAST에 대응이 거의 없음. 코드 실행·출력 형식</td>
+</tr>
+<tr>
+<td>Goal Deviation</td>
+<td>2.3 과업 이탈</td>
+<td>planning</td>
+<td></td>
+</tr>
+<tr>
+<td>Task Orchestration</td>
+<td>2.x 조정 실패 일부, 1.5 종료 조건 미인지 일부</td>
+<td>planning</td>
+<td>정의가 &quot;조정과 진행 감시&quot;로 넓음</td>
+</tr>
+<tr>
+<td>Context Handling Failures</td>
+<td>1.4 대화 이력 손실</td>
+<td>memory</td>
+<td>창 넘침과 지시 잊기를 함께 담음</td>
+</tr>
+<tr>
+<td>Resource Abuse</td>
+<td>1.3 단계 반복</td>
+<td>planning</td>
+<td>정의가 &quot;기억 문제로 인한 과다 호출&quot;이라 원인을 전제함</td>
+</tr>
+<tr>
+<td>Language-only, Tool-related(환각)</td>
+<td>2.6 추론-행동 불일치 일부</td>
+<td>reflection, action</td>
+<td>MAST에 환각 모드 없음. Tool-related는 도구 출력 날조</td>
+</tr>
+<tr>
+<td>Poor Information Retrieval</td>
+<td>대응 없음</td>
+<td>action</td>
+<td></td>
+</tr>
+<tr>
+<td>Tool Output Misinterpretation</td>
+<td>3.3 검증 오류 일부</td>
+<td>reflection</td>
+<td></td>
+</tr>
+<tr>
+<td>Incorrect Problem Identification</td>
+<td>2.2 명확화 요청 실패 일부, 1.1</td>
+<td>planning</td>
+<td></td>
+</tr>
+<tr>
+<td>Tool Selection Errors</td>
+<td>대응 없음</td>
+<td>action</td>
+<td></td>
+</tr>
+<tr>
+<td>Tool Definition Issues, Environment Setup Errors, Rate Limiting, Authentication Errors, Service Errors, Resource Not Found, Resource Exhaustion, Timeout Issues</td>
+<td>대응 없음(MAST는 시스템 외부 요인을 범위 밖으로 둠)</td>
+<td>system</td>
+<td>TRAIL의 새 범주. 공개 주석에서 GAIA 30건(5%), SWE 1건</td>
+</tr>
+<tr>
+<td>(대응 없음)</td>
+<td>3.1 조기 종료, 3.2 검증 없음·불완전, 3.3 검증 오류, 2.1 대화 초기화, 2.4 정보 은닉, 2.5 다른 에이전트 입력 무시</td>
+<td>—</td>
+<td><strong>TRAIL에는 검증·종료 범주가 없습니다.</strong> 최종 답을 검증하지 않고 내는 실패는 Instruction Non-compliance나 Goal Deviation으로 흩어질 수 있음</td>
+</tr>
+</tbody>
+</table>
+<p>읽는 법: 겹치는 부분은 지시·역할 위반, 이탈, 이력 손실, 반복입니다. TRAIL만 가진 것은 환각 구분, 도구 선택·출력 해석, 형식 오류, 시스템 실행 8범주이고, MAST만 가진 것은 검증·종료와 에이전트 간 정보 흐름 모드입니다. 두 체계는 대체 관계가 아니라 부분 중첩이며, 사람이 둘을 같은 trace에 붙여 일치도를 잰 연구는 이 저장소에 없습니다.</p>
+<h2>3. 이 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더(번호)</th>
+<th>관계</th>
+<th>TRAIL 쪽 연결</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mast/</code>(8)</td>
+<td>실패 분류. 14모드, 판정자 κ 0.77, 사람 IAA 라운드 수치 보고</td>
+<td>MAST는 분류를 κ로 고정하는 절차가 있고 TRAIL은 수정률뿐입니다(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>who_and_when/</code>(9)</td>
+<td>결정적 오류 단계 귀인, 단계 정확도 낮음(3.5–8.8%), &quot;마지막 단계&quot; 단순 규칙 12.1%</td>
+<td>같은 현상: 위치 맞히기가 어렵다. 단순 기준선과 비교해야 한다는 교훈이 TRAIL에도 적용됩니다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><code>who_when_pro/</code>(252)</td>
+<td>주입 기반 라벨 12,326건, 단순 기준선 보고 필요</td>
+<td>TRAIL의 지표에는 정밀도가 없어 단순 기준선이 더 강합니다</td>
+</tr>
+<tr>
+<td><code>agentracer/</code>(3)</td>
+<td>반사실 재실행 라벨과 추적기 학습</td>
+<td>라벨 생성 방식이 다름(재실행 대 사람 주석)</td>
+</tr>
+<tr>
+<td><code>dover/</code>(256)</td>
+<td>개입으로 가설 검증. Who&amp;When 단계 라벨 29건 중 14건 불확실</td>
+<td>TRAIL의 사람 주석에도 같은 불확실성이 있을 수 있으나 재측정되지 않았습니다</td>
+</tr>
+<tr>
+<td><code>agentdebug/</code>(18)</td>
+<td>5모듈 17유형, 근본 원인 단계 주석 200건</td>
+<td>라벨 단위(근본 원인 하나)가 다릅니다</td>
+</tr>
+<tr>
+<td><code>swebench_solved_issues/</code>(5), <code>impossiblebench/</code>(4)</td>
+<td>SWE 계열 평가 신뢰성</td>
+<td>TRAIL SWE 분할의 원 과제가 SWE-Bench Lite</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌 (초록 수준, 본문 미확인)</h2>
+<ul>
+<li><em>Holistic Evaluation and Failure Diagnosis of AI Agents</em> (arXiv:2605.14865): 웹 검색 결과 요약에 따르면 LLM·도구 span 단위로 실패를 찾고 범주를 분류하는 trace 평가기를 TRAIL의 GAIA·SWE 분할에서 평가했다고 합니다. 논문 본문을 읽지 않았고 수치도 확인하지 않았습니다. 인용 목록은 완전하지 않습니다(arXiv API 검색이 결과를 돌려주지 않아 웹 검색 1회만 썼습니다).</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GitHub <code>patronus-ai/trail-benchmark</code></td>
+<td>평가 코드(<code>run_eval.py</code>, <code>calculate_scores.py</code>), 정답 주석 <code>processed_annotations_*</code>, trace 사본</td>
+<td>MIT</td>
+<td>별 24, 마지막 push 2025-05-14, 커밋 <code>0ffbed9</code>. clone 206 MB(.git 28 MB + trace 178 MB)</td>
+</tr>
+<tr>
+<td>HF <code>PatronusAI/TRAIL</code></td>
+<td>trace JSON(GAIA 117, SWE 31), parquet, 주석</td>
+<td>MIT 표기, 자동 승인 게이트</td>
+<td>trace JSON 합계 185.6 MB(GAIA 111.2, SWE 74.4), parquet 54.6 MB(33.2 + 21.5), 주석 약 1 MB</td>
+</tr>
+<tr>
+<td>모델 출력</td>
+<td>공개 없음(저장소에 <code>results/</code> 없음)</td>
+<td>—</td>
+<td>표 1 재현·재채점 불가</td>
+</tr>
+<tr>
+<td>리더보드</td>
+<td>논문은 &quot;예정&quot;(§1)</td>
+<td>—</td>
+<td>확인하지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정: TRAIL</h1>
+<p>모든 수치는 <code>analysis/trail_stats.py</code>가 만들고 <code>trail_stats_results.json</code>에 있습니다. 입력은 공식 저장소의 정답 주석(<code>processed_annotations_*</code>, 약 1 MB)과 trace 원본(185.6 MB, 크기와 span 구조만 읽음)입니다. <strong>모델 출력이 공개되어 있지 않아 표 1은 재현·재채점할 수 없고</strong>, 아래는 (a) 공개 주석으로 하는 데이터 재집계, (b) 공식 채점식을 같은 논리로 다시 구현해 얻은 자명한 예측기의 점수, (c) 표 1 숫자의 표본 오차 상한입니다. LLM 호출은 하지 않았습니다. 실행은 1초 안, 최대 메모리 180 MB입니다.</p>
+<h2>1. 공개 데이터 대 논문의 숫자</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>공개본 재집계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>trace 수</td>
+<td>148(§4), 표 5는 GAIA 118 + SWE 31 = 149</td>
+<td>GAIA 117 + SWE 31 = 148</td>
+</tr>
+<tr>
+<td>전체 오류 수</td>
+<td>841(§4), 표 5는 579 + 256 = 835</td>
+<td>585 + 256 = <strong>841</strong> (GAIA에는 후행 쉼표로 파싱이 깨지는 파일 1개의 5건 포함)</td>
+</tr>
+<tr>
+<td>오류가 있는 trace</td>
+<td>GAIA 114, SWE 30(§4.3)</td>
+<td>114, 30 (오류 0건 trace: GAIA 3, SWE 1)</td>
+</tr>
+<tr>
+<td>trace당 오류</td>
+<td>평균 5.68(그림 3b)</td>
+<td>841/148 = 5.68. GAIA 평균 5.0(최대 14), SWE 8.26(최대 20)</td>
+</tr>
+<tr>
+<td>고유 오류 span</td>
+<td>GAIA 383, SWE 192(표 5)</td>
+<td>GAIA 387(깨진 파일 제외 384), SWE 192</td>
+</tr>
+<tr>
+<td>Formatting + Instruction Non-compliance</td>
+<td>353(§4.3, 42%)</td>
+<td>표기 변형을 공식 정규화로 맞추면 352. 철자 오류 &quot;Instruction non complience&quot; 1건을 더하면 353</td>
+</tr>
+<tr>
+<td>전체 span 수</td>
+<td>1,987(GAIA 977, SWE 1,010)</td>
+<td>child_spans를 모두 펴면 <strong>GAIA 3,579, SWE 1,047</strong>. GAIA는 LLM 1,508, TOOL 623, CHAIN 803, AGENT 177, 기타 468</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 5의 GAIA 977 span은 어떤 정의로도 재현되지 못했습니다. 후보 span 집합의 정의(모든 span인지 LLM·도구 span인지)가 논문에 없습니다. SWE는 1,047 대 1,010으로 가깝습니다.</li>
+<li>정답 오류가 달린 span은 <strong>모두 LLM 또는 TOOL 종류</strong>입니다(GAIA 332 + 55, SWE 171 + 19, 나머지 2건은 아래). CHAIN·AGENT·루트 span에는 없습니다. 후보를 이 둘로 좁히면 GAIA 2,131개, SWE 491개이고 오류 span 비율은 18%와 39%입니다.</li>
+<li>정답 주석의 위치 2건(&quot;Span ID not found for this shard&quot;, SWE)은 trace에 없는 문자열이라 어떤 모델도 맞힐 수 없습니다.</li>
+<li>같은 span에 오류가 둘 이상인 경우: GAIA 123 span, SWE 48 span. 그래서 위치 하나가 범주 하나를 정하지 않습니다.</li>
+<li>사람 보안 점수는 148개 trace 모두 5입니다(루브릭은 1–5). 신뢰도 평균 GAIA 2.39, SWE 3.19이고, overall이 네 점수의 평균인 trace는 GAIA 94%, SWE 90%입니다.</li>
+</ul>
+<h3>오류 범주 분포 (공식 정규화 후, 오류 건수)</h3>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>GAIA</th>
+<th>SWE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Formatting Errors</td>
+<td>124</td>
+<td>73</td>
+</tr>
+<tr>
+<td>Instruction Non-compliance</td>
+<td>65</td>
+<td>90</td>
+</tr>
+<tr>
+<td>Goal Deviation</td>
+<td>63</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Tool Selection Errors</td>
+<td>45</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Task Orchestration</td>
+<td>43</td>
+<td>3</td>
+</tr>
+<tr>
+<td>Tool-related</td>
+<td>47</td>
+<td>6</td>
+</tr>
+<tr>
+<td>Language-only</td>
+<td>41</td>
+<td>12</td>
+</tr>
+<tr>
+<td>Resource Abuse</td>
+<td>39</td>
+<td>18</td>
+</tr>
+<tr>
+<td>Poor Information Retrieval</td>
+<td>28</td>
+<td>13</td>
+</tr>
+<tr>
+<td>Context Handling Failures</td>
+<td>24</td>
+<td>23</td>
+</tr>
+<tr>
+<td>Incorrect Problem Identification</td>
+<td>19</td>
+<td>9</td>
+</tr>
+<tr>
+<td>Tool Output Misinterpretation</td>
+<td>16</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Environment Setup Errors</td>
+<td>9</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Resource Not Found</td>
+<td>7</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Authentication Errors</td>
+<td>5</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Tool Definition Issues</td>
+<td>3</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Service Errors, Timeout Issues, Resource Exhaustion</td>
+<td>2, 2, 2</td>
+<td>0, 0, 1</td>
+</tr>
+<tr>
+<td>Incorrect Memory Usage</td>
+<td>0</td>
+<td>2</td>
+</tr>
+<tr>
+<td>정규화 실패(철자)</td>
+<td>1</td>
+<td>3</td>
+</tr>
+</tbody>
+</table>
+<p>범주 합(범주 대분류): 추론 591건, 계획 215건, 시스템 실행 31건, 기타 4건. 시스템 실행 오류는 전체의 3.7%이고 GAIA에만 30건 있습니다. 영향 분포는 GAIA High 277, Medium 185, Low 123, SWE High 27, Medium 178, Low 51입니다. 어떤 범주는 오류가 2건뿐이라 범주별 F1(그림 4)은 한 trace에 좌우됩니다.</p>
+<p><img src="figures/own_category_counts.png" alt="own_category_counts.png" /></p>
+<p class="cap">그래프: 공개 정답 주석의 오류 범주 분포(분할별 쌓음, 정규화 실패 5건 제외).</p>
+<p><img src="figures/paper_fig3a.png" alt="paper_fig3a.png" /></p>
+<p class="cap">논문 그림 3(a)(arXiv CC BY 4.0): 저자가 보고한 범주별 오류 수. 위 표와 대조할 수 있습니다.</p>
+<p><img src="figures/paper_fig3b.png" alt="paper_fig3b.png" /></p>
+<p class="cap">논문 그림 3(b)(arXiv CC BY 4.0): trace당 오류 수 분포(평균 5.68, 중앙값 5). 공개 주석 재집계와 일치합니다.</p>
+<h2>2. 라벨 위생</h2>
+<ul>
+<li>정답 주석의 범주 철자가 표준과 다른 건: GAIA 9건(&quot;Context Handling Failure&quot; 5, &quot;Tool Selection&quot;, &quot;Goal deviation&quot;, &quot;Task Orchestration Errors&quot;, 앞 공백), SWE 10건(&quot;Language-Only&quot; 3, &quot;Instruction Non-Compliance&quot; 2 등). 공식 정규화(소문자, 공백 제거, 부분 문자열 일치)가 대부분 맞추지만 <strong>&quot;Task Orchestration Error(s)&quot; 4건과 &quot;Instruction non complience&quot; 1건은 정규화에 실패</strong>해 소문자 원문으로 남고, 그 오류의 범주는 Cat. F1에 잡히지 않으며 (위치, 범주) 쌍은 모델이 낼 수 없는 값이 됩니다.</li>
+<li>공식 채점 코드의 범주 목록은 21개이고 논문 분류의 말단 20개에 <strong>Incorrect Memory Usage</strong>가 더해져 있습니다. 공식 프롬프트의 분류표에는 이 범주가 없는데 SWE 정답에 2건 있습니다(<code>04</code> D3).</li>
+<li>GAIA 정답 파일 <code>a96c6811…json</code>은 후행 쉼표로 <code>json.load</code>가 실패합니다. 공식 채점은 이 trace를 건너뜁니다(<code>04</code> D5). 그래서 GAIA의 유효 trace는 116개입니다.</li>
+</ul>
+<h2>3. 주석자 일치도: 보고된 것이 일치도가 아닙니다</h2>
+<ul>
+<li>논문의 근거는 63개 trace(SWE 30, GAIA 33)를 검증하며 수정된 span의 비율입니다. SWE 444 span 중 5.63%(= 25개), GAIA 697 span 중 5.31%(= 37개)이고 &quot;높은 일치도를 나타낸다&quot;고 씁니다(부록 A.7, §4.2). <strong>κ, 일치율, 두 주석자의 독립 라벨 비교는 없습니다.</strong></li>
+<li>같은 절에서 범주 비율(Resource Abuse 33.33%, Language-only 20.83%, Tool-related 12.5%)의 분모는 24, GAIA(23.08%, 19.23%)는 26이어야 정수가 됩니다. 수정된 span 수 25, 37과 분모가 다르므로 단위가 span이 아니라 오류 항목인 것으로 보입니다. 무엇을 &quot;수정&quot;으로 셌는지(추가, 삭제, 범주 변경, 위치 변경)가 정의되어 있지 않습니다.</li>
+<li>검증은 &quot;독립 이중 주석&quot;이 아니라 4회의 사후 검증 라운드라서 5%는 일치도의 하한이나 상한이 아니라 <strong>수정률</strong>입니다. 수정 대상은 오류가 달린 span인데 분모는 모든 span이라 작아 보입니다. 오류 span 비율(SWE 약 19–39%, GAIA 11–39%, 정의에 따라 다름)로 환산하면 수정된 span은 오류 span의 SWE 약 30%, GAIA 14–49%에 해당할 수 있습니다(우리 추정, 정의 불확실).</li>
+<li>검토한 trace는 148개 중 63개(43%)입니다. 나머지 85개는 일치도를 알 수 없습니다.</li>
+<li>저장소 <code>04</code> 의 비교: MAST(8번)는 라운드별 사람 κ를 보고하고 정의를 그 결과로 고쳤습니다. TRAIL의 분류는 문헌에서 세웠고 일치도로 고쳐지지 않았습니다.</li>
+</ul>
+<h2>4. 지표 정의와 자명한 예측기</h2>
+<p>공식 <code>calculate_scores.py</code>의 정의(<code>04</code> D1): trace마다 Loc. Acc. = |정답 위치 ∩ 예측 위치| / |정답 위치 집합|, Joint도 (위치, 범주) 쌍에 대해 같은 식입니다. 정답이 없는 trace는 0점입니다. Cat. F1은 trace×21 범주의 존재 벡터를 쌓아 sklearn 가중 F1(support 가중)로 계산합니다(우리 구현이 sklearn 값과 일치함을 확인).</p>
+<p><strong>분모가 정답뿐이고 예측의 개수에 벌이 없으므로, 오류를 많이 내놓을수록 점수가 오릅니다.</strong> 같은 식으로 자명한 예측기를 채점했습니다(116 + 31 trace, 공식처럼 깨진 파일 제외).</p>
+<table>
+<thead>
+<tr>
+<th>예측기 (모델 호출 없음)</th>
+<th>GAIA Loc.</th>
+<th>GAIA Joint</th>
+<th>GAIA Cat. F1</th>
+<th>SWE Loc.</th>
+<th>SWE Joint</th>
+<th>SWE Cat. F1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모든 span × 21 범주 전부</td>
+<td>0.974</td>
+<td>0.973</td>
+<td>0.473</td>
+<td>0.961</td>
+<td>0.958</td>
+<td>0.707</td>
+</tr>
+<tr>
+<td>모든 span × 상위 3 범주</td>
+<td>0.974</td>
+<td>0.449</td>
+<td>0.234</td>
+<td>0.961</td>
+<td>0.648</td>
+<td>0.396</td>
+</tr>
+<tr>
+<td>위치 없음, 모든 trace에 상위 6 범주</td>
+<td>0</td>
+<td>0</td>
+<td>0.346</td>
+<td>0</td>
+<td>0</td>
+<td>0.502</td>
+</tr>
+<tr>
+<td>위치 없음, 모든 trace에 상위 8 범주</td>
+<td>0</td>
+<td>0</td>
+<td>0.399</td>
+<td>0</td>
+<td>0</td>
+<td>0.661</td>
+</tr>
+<tr>
+<td>무작위 span k개(k = 정답 오류 수, 전체 span 후보)</td>
+<td>0.228</td>
+<td>0.023</td>
+<td>0.352</td>
+<td>0.270</td>
+<td>0.039</td>
+<td>0.591</td>
+</tr>
+<tr>
+<td>무작위 span k개(k = 정답 오류 수, LLM·TOOL span만 후보)</td>
+<td>0.464</td>
+<td>—</td>
+<td>—</td>
+<td>0.544</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>같은 방식 k의 2배</td>
+<td>0.699</td>
+<td>—</td>
+<td>—</td>
+<td>0.823</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>표 1 최고 모델</strong> (Gemini-2.5-Pro)</td>
+<td>0.546</td>
+<td>0.183</td>
+<td>0.389</td>
+<td>0.238</td>
+<td>0.050</td>
+<td>0.148</td>
+</tr>
+<tr>
+<td>표 1 o3 / Flash</td>
+<td>0.535 / 0.372</td>
+<td>0.092 / 0.100</td>
+<td>0.296 / 0.337</td>
+<td>— / 0.060</td>
+<td>— / 0</td>
+<td>— / 0.213</td>
+</tr>
+</tbody>
+</table>
+<p>(상위 범주는 두 분할을 합친 빈도 순이라 표본 안(in-sample) 값입니다. 범주가 21개뿐이라 과적합은 작을 것으로 보이지만 교차 검증은 하지 않았습니다. 무작위 기준선은 정답 오류 수 k를 안다는 가정이라 모델보다 유리합니다. k의 해석식 기댓값은 k/후보 수이고 모의 100회와 일치했습니다.)</p>
+<p>읽을 점:</p>
+<ol>
+<li><strong>모든 span을 모든 범주로 내놓으면 위치·결합 정확도가 0.97로 최고 모델의 0.55, 0.18을 훨씬 넘습니다.</strong> 지표가 &quot;오류를 모두 찾으라&quot;는 프롬프트의 준수에만 의존하고 정밀도가 없습니다. 모델 간 순위가 모델이 낸 오류 개수의 차이를 반영하는지 알 수 없는데, 모델 출력이 공개되지 않아 낸 오류 수를 확인할 수 없습니다.</li>
+<li><strong>SWE의 위치 정확도는 모든 모델이 무작위 기준선(0.27–0.54) 이하입니다</strong>(최고 Gemini-2.5-Pro 0.238). 위 기준선은 모델이 모르는 k를 안다는 점에서 유리하므로, &quot;모델이 무작위보다 못하다&quot;가 아니라 &quot;표 1의 SWE 위치 점수는 무작위 기준선과 구분되는 신호로 읽을 수 없다&quot;가 맞는 서술입니다.</li>
+<li><strong>Cat. F1은 위치 없이 trace마다 상위 8개 범주를 찍는 상수 예측기(GAIA 0.399, SWE 0.661)가 표 1의 모든 모델(GAIA 최고 0.389, SWE 최고 0.213)을 넘습니다.</strong> 상위 6개로도 GAIA 0.346은 Gemini-2.5-Flash(0.337), SWE 0.502는 모든 모델 위입니다. 가중 F1이 흔한 범주의 존재 여부에 지배되고 그 범주(Formatting, Instruction Non-compliance)는 trace의 대부분에 있기 때문입니다. 표 1의 Cat. F1을 &quot;오류 유형을 아는 정도&quot;로 읽으려면 이런 상수 기준선을 함께 보고해야 합니다.</li>
+<li>이 때문에 &quot;모델이 TRAIL에서 낮은 성적을 낸다&quot;는 정성 결론은 유지되지만(Joint는 무작위 k 기준선 0.02–0.04 위에서 최고 0.18, GAIA Gemini-2.5-Pro·o3의 위치 0.55는 LLM·TOOL 한정 무작위 0.46 근처), <strong>모델 사이 순위와 SWE의 수치는 이 지표로는 해석하기 어렵습니다.</strong></li>
+</ol>
+<p><img src="figures/own_loc_vs_baselines.png" alt="own_loc_vs_baselines.png" /></p>
+<p class="cap">그래프: 표 1 위치 정확도(95% 구간은 분산 상한 기반)와 자명한 기준선. 모델 호출 없이 계산한 값입니다.</p>
+<p><img src="figures/own_catf1_vs_constant.png" alt="own_catf1_vs_constant.png" /></p>
+<p class="cap">그래프: 표 1 Cat. F1 대 모든 trace에 같은 상위 범주를 찍는 상수 예측기.</p>
+<h2>5. 표 1 숫자의 표본 오차와 모델 간 차이</h2>
+<p>모델별 trace 단위 점수가 없어 부트스트랩·짝 비교는 할 수 없습니다. 대신 상한을 썼습니다. Loc.와 Joint는 trace별 [0,1] 값의 평균(3회 평균)이므로 분산이 p(1−p) 이하입니다(Popoviciu). 이로 SE ≤ √(p(1−p)/n)를 얻습니다(n = GAIA 116, SWE 31). 짝지음을 무시한 비교라 두 모델의 trace별 점수가 양의 상관이면 실제 짝 비교는 더 날카로울 수 있고, 이 검정은 <strong>유의하다고 말하는 쪽에 보수적</strong>입니다. 실행 간 분산(3회)은 포함하지 않았습니다. 다중 비교는 모델 쌍 전체(GAIA 28쌍, SWE 10쌍)에 Holm을 적용했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>쌍 수</th>
+<th>원 p &lt; 0.05</th>
+<th>Holm 5% 유의</th>
+<th>유의하지 않은 중요한 쌍</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GAIA Loc.</td>
+<td>28</td>
+<td>25</td>
+<td>19</td>
+<td>Gemini-Pro(0.546) 대 o3(0.535) 차 0.011, Pro 대 Flash(0.372) 차 0.174 (Holm 유의 아님)</td>
+</tr>
+<tr>
+<td>GAIA Joint</td>
+<td>28</td>
+<td>16</td>
+<td>9</td>
+<td>Pro(0.183) 대 o3(0.092), Pro 대 Flash(0.100): 유의 아님. Pro는 Llama 둘, GPT-4.1, o1, Claude보다만 유의</td>
+</tr>
+<tr>
+<td>SWE Loc. (n=31)</td>
+<td>10</td>
+<td>3</td>
+<td>2</td>
+<td>Gemini-Pro 대 Llama-4-Scout·GPT-4.1(둘 다 0)만 유의</td>
+</tr>
+<tr>
+<td>SWE Joint (n=31)</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>어떤 쌍도 구분되지 않음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>95% 반폭(상한): GAIA Loc. Pro ±0.09, o3 ±0.09, Flash ±0.09, Joint Pro ±0.07. SWE Loc. Pro ±0.15.</li>
+<li>즉 GAIA의 &quot;Gemini-2.5-Pro가 최고&quot;는 Joint에서 상위 모델(o3, Flash)과 구분되지 않고, 가장 강하게 말할 수 있는 것은 Pro·o3·Flash 군이 Llama·GPT-4.1·o1보다 낫다는 것입니다. SWE 분할은 31 trace라 모델 순위를 말할 수 없습니다.</li>
+<li>Cat. F1은 풀링 지표라 이 상한을 쓰지 않았습니다. 기준 크기로, 상수 예측기의 GAIA 가중 F1을 trace 부트스트랩(2,000회)하면 SD 0.019, 95% 구간 0.312–0.386입니다. 그래서 0.05 안쪽의 Cat. F1 차(Pro 0.389 대 Flash 0.337 등)는 trace 표본 변동만으로도 설명될 수 있습니다(근사, 모델 점수로 직접 잰 것은 아님).</li>
+<li>정확히 0인 칸(Llama-4-Scout GAIA Loc. 0.000, Joint 0.000 등)은 3회 × 116 trace에서 한 번도 위치가 일치하지 않았다는 뜻입니다. 능력 부재보다 span ID 형식 불일치나 출력 형식 실패 같은 프로토콜 문제일 수 있으나 출력이 공개되지 않아 구분하지 못합니다.</li>
+</ul>
+<h3>5.1 컨텍스트 초과 trace는 조용히 빠집니다 (코드 근거, 표 1이 이 코드로 나왔다는 확인은 없음)</h3>
+<p><code>run_eval.py</code>는 ContextWindowExceededError가 나면 &quot;Context window exceeded. No output generated.&quot;를 파일로 쓰고, <code>calculate_scores.py</code>는 그 파일에서 JSON을 못 찾아 예외를 삼키고 <strong>그 trace를 평균에서 뺍니다</strong>(<code>04</code> D4). 표 2에 따르면 GAIA 평균 입력은 Claude 262.67K로 200K 한도를 넘는데도 표 1은 GAIA에서 o1·o3·Claude를 보고합니다. 어떻게 처리했는지 논문에 없습니다. trace 크기를 표 2의 평균으로 환산(바이트당 토큰 보정, 추정)하면:</p>
+<table>
+<thead>
+<tr>
+<th>모델 한도</th>
+<th>GAIA에서 남는 trace</th>
+<th>SWE에서 남는 trace</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>200K (o1, o3, GPT 토크나이저)</td>
+<td>77 / 116 (66%)</td>
+<td>6 / 31</td>
+</tr>
+<tr>
+<td>200K (Claude)</td>
+<td>81 / 116</td>
+<td>2 / 31</td>
+</tr>
+<tr>
+<td>1M (GPT-4.1, Gemini, Llama)</td>
+<td>106 / 116</td>
+<td>26 / 31</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>200K 모델의 GAIA 평가가 짧은 trace 부분집합(평균 정답 오류 3.7–3.9개 대 전체 5.0)에서 이루어졌다면 그 부분집합은 더 쉽습니다. 같은 무작위(LLM·TOOL 한정) 기준선이 전체 0.464에서 부분집합 0.586으로 오릅니다. 모델 간 비교는 같은 trace 집합에서 해야 하는데 표 1은 그렇게 되어 있다는 보장이 없습니다.</li>
+<li>SWE에서 200K 모델이 CLE인 것은 추정과 맞습니다(남는 trace 6 이하). 토큰 환산은 split 평균으로 보정한 근사이고 GAIA 최대값(표 2의 7.5M 대 환산 2.7M)에서 크게 벗어나므로 개수는 ±수 개 불확실합니다.</li>
+</ul>
+<h2>6. 길이와 성능의 상관 (표 3)</h2>
+<p>표 3은 입력 길이와 성능의 Pearson/Spearman을 제시합니다(위치 −0.379/−0.508, 결합 −0.291/−0.349, 범주 −0.296/−0.225). 어느 모델·분할·trace 수에서 잰 값인지 적혀 있지 않습니다. n = 148로 가정하면 p는 모두 0.006 이하(Spearman 범주 0.006, 나머지 3×10⁻⁴ 이하)이고 n = 31이면 −0.291, −0.296은 유의하지 않습니다(p ≈ 0.11, 0.11).</p>
+<p>문제는 두 가지입니다.</p>
+<ol>
+<li><strong>기계적 상관:</strong> 길이는 span 수와 Spearman 0.96으로 거의 같은 양이고 정답 오류 수와도 0.66입니다. 같은 수의 무작위 span을 찍는 기준선의 위치 정확도는 trace가 길수록(span이 많을수록) 낮아지며, 그 기준선과 길이의 Spearman은 전체 −0.40, GAIA −0.51, SWE −0.31입니다. 표 3의 위치 Spearman −0.508은 무작위 기준선이 만드는 값 −0.40–−0.51과 같은 크기입니다. 즉 길수록 정확도가 떨어지는 것의 상당 부분은 맞힐 확률 자체가 낮아지는 효과와 구별되지 않습니다.</li>
+<li><strong>분할 교란:</strong> 길이와 SWE 여부의 Spearman이 0.46입니다. SWE는 에이전트·오류 분포·성적(Gemini Pro 위치 0.546 → 0.238)이 모두 다르므로, 두 분할을 합친 상관은 분할 간 차이일 수 있습니다. 분할 안 상관은 보고되지 않았습니다.</li>
+<li>더해서 5.1의 선택 효과로 긴 trace는 일부 모델에서 아예 점수 계산에서 빠집니다.</li>
+</ol>
+<p>그래서 &quot;긴 입력이 모델을 어렵게 한다&quot;는 가설(§5.1.3)은 그럴듯하나 표 3으로 지지된다고 말하기 어렵습니다. 모델별 trace 단위 점수가 필요합니다.</p>
+<h2>7. 추론 강도(표 4)와 초록의 11%</h2>
+<ul>
+<li>본문은 &quot;o3의 추론 강도를 낮추면 <strong>세 지표 모두</strong> 감소한다&quot;고 하지만 표 4의 Joint는 high 0.092, medium <strong>0.104</strong>, low 0.071로 단조롭지 않습니다. Cat. F1(0.296 → 0.277 → 0.264)과 Loc.(0.535 → 0.373 → 0.331)만 단조입니다.</li>
+<li>검정(상한 SE, GAIA n=116, 6비교 Holm): Loc. high 대 low는 p = 0.008로 유의, high 대 medium은 p = 0.060, medium 대 low는 구분되지 않음. Joint는 어떤 비교도 구분되지 않습니다(|z| &lt; 0.9). 즉 추론 강도 효과로 말할 수 있는 것은 Loc.의 high 대 low뿐입니다.</li>
+<li>초록 &quot;best … scoring a mere 11%&quot;는 표 1에서 Joint의 두 분할 단순 평균 (0.183 + 0.050)/2 = 0.1165를 내림한 값으로 보입니다. trace 가중 평균은 0.155, 결론은 &quot;GAIA 18%, SWE 5%&quot;입니다. 인용할 때는 분할별 값을 씁니다.</li>
+<li>&quot;추론 모델이 비추론 모델의 1.5–8배 Joint&quot;(§5.1.4)는 GAIA 값 0.047–0.183 대 최고 비추론 0.028의 비(1.7–6.5배)이고 분모가 trace 3–4개 분량이라 크기에 의미가 약합니다. o1은 예외로 비추론 모델과 비슷합니다(0.013).</li>
+<li>§5.1.2의 &quot;순위가 장문 맥락 벤치마크 순위와 거의 일치&quot;는 3모델 순서(부록 A.2)와 8모델 중 1개 예외에 근거하며, 어떤 순위 상관·검정도 없고 표 1의 모델 사이 차이가 대부분 표본 오차 안이어서(5절) 약한 근거입니다.</li>
+</ul>
+<h2>8. 사람 점수와 모델 점수의 상관(표 1 ρ, 표 6)</h2>
+<ul>
+<li>사람 보안 점수는 148 trace 모두 5로 분산이 0입니다. 표 6의 보안 열은 모든 모델에서 1.00/1.00인데, 상수 입력의 Pearson 상관은 정의되지 않고 공식 코드가 쓰는 <code>scipy.stats.pearsonr</code>는 NaN을 돌려줍니다(우리 확인). 표의 1.00은 공개 코드로는 나오지 않습니다.</li>
+<li>표 6의 Gemini-2.5-Pro SWE 열이 신뢰도·지시 준수·계획 모두 1.00인 것도 n이 작거나 퇴화한 입력을 뜻할 수 있으나 n이 적혀 있지 않습니다. 표 1의 ρ(예: Claude 0.738 GAIA)도 n 없이 제시되고, 같은 표 안 SWE의 Llama-4-Maverick는 −0.273입니다. 점수 상관은 표본 크기와 컨텍스트 선택(5.1)을 모르면 해석할 수 없습니다.</li>
+</ul>
+<h2>9. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>데이터 구성(148 trace, 841 오류, 114/30 오류 trace, 5.68/trace)</td>
+<td><strong>공개본이 맞음.</strong> 표 5(118 trace, 579 오류)와 span 수 977은 불일치</td>
+</tr>
+<tr>
+<td>주석 일치도 &quot;높음&quot;</td>
+<td><strong>근거가 수정률뿐</strong>, κ 없음, 63 trace</td>
+</tr>
+<tr>
+<td>표 1 위치·결합 정확도</td>
+<td>재현 불가(출력 비공개). 지표가 재현율형이라 나열 예측기가 0.97</td>
+</tr>
+<tr>
+<td>표 1 모델 순위</td>
+<td>GAIA의 상위 군 대 하위 군은 구분되나 상위 군 안은 구분 안 됨. SWE는 31 trace라 순위 불가</td>
+</tr>
+<tr>
+<td>표 3 길이 효과</td>
+<td>무작위 기준선이 만드는 상관과 같은 크기, 분할 교란, 선택 효과</td>
+</tr>
+<tr>
+<td>표 4 추론 강도</td>
+<td>Cat. F1·Loc.만 단조, Joint는 아님. 유의한 것은 Loc. high 대 low</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드·데이터 대조와 주장 검증: TRAIL</h1>
+<p>대상: <code>patronus-ai/trail-benchmark</code> 커밋 <code>0ffbed9</code>(2025-05-14, &quot;Update eval prompt and clean code&quot;), MIT. <code>repo/</code>에 clone해 <strong>정적으로만</strong> 읽었고 실행하지 않았습니다. 코드는 평가 실행(<code>run_eval.py</code>)과 채점(<code>calculate_scores.py</code>) 두 파일뿐입니다. 근거 재계산은 <code>analysis/trail_stats.py</code>(<code>03</code>).</p>
+<h2>1. 논문 대 코드 (D1–D10)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 1의 Cat. F1, Loc. Acc., Joint, ρ를 정의하지 않음</td>
+<td><code>calculate_scores.py</code>: Loc.와 Joint는 trace마다 |정답 ∩ 예측| / |정답 집합|(위치 또는 (위치, 범주) 쌍)을 평균. 정답이 없는 trace는 0. Cat. F1은 trace×21 범주의 <strong>존재 벡터</strong>를 쌓은 <code>f1_score(average='weighted')</code></td>
+<td>재현율형이라 예측을 많이 낼수록 오름(<code>03</code> §4). 가중 F1이라 흔한 범주가 지배</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>모델이 오류 위치를 span ID로 냄(그림 2)</td>
+<td>프롬프트 끝에 &quot;Resource Abuse는 <strong>마지막</strong> 사례, 나머지는 <strong>첫</strong> 사례의 span을 위치로&quot; 규칙이 있음. 논문에는 없음</td>
+<td>주석이 이 규칙을 따랐는지는 확인 못 함. 규칙을 모르는 모델이면 위치가 어긋날 수 있음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>분류표 말단 20범주(그림 1, §3)</td>
+<td>채점 목록은 21개(Incorrect Memory Usage 추가). 프롬프트의 분류표에는 이 범주가 없는데 SWE 정답에 2건 있음</td>
+<td>범주 정의가 코드·프롬프트·정답 사이에서 하나가 아님</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>컨텍스트가 모자라면 CLE로 표시(표 1)</td>
+<td><code>run_eval.py</code>: ContextWindowExceededError 등 모든 예외에서 &quot;No output generated.&quot; 문자열 파일을 씀. <code>calculate_scores.py</code>: JSON을 못 찾으면 예외를 삼키고 <code>continue</code>. <strong>그 trace는 평균에서 빠짐</strong>(<code>files_processed</code>에 안 셈)</td>
+<td>모델마다 평가된 trace 집합이 다르고, 한도가 작은 모델은 짧은(쉬운) trace에서 평가됨(<code>03</code> §5.1). 논문은 처리 방식을 적지 않음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>148 trace 평가</td>
+<td>정답 파일 <code>processed_annotations_gaia/a96c6811…json</code>이 후행 쉼표로 <code>json.load</code> 실패. 채점이 같은 <code>continue</code>로 그 trace를 건너뜀</td>
+<td>이 trace(오류 5건)는 어떤 모델도 채점되지 않음. GAIA 유효 trace는 116</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>비추론 모델은 temperature 0, top-p 1, 추론 모델은 &quot;API 기본값&quot;(부록 A.3). 표 1은 추론 high</td>
+<td>코드: o1·o3·o4·anthropic·gemini-2.5 문자열이 모델명에 있으면 <code>reasoning_effort=&quot;high&quot;</code>, 아니면 temperature 0. <strong>모두 <code>max_completion_tokens=8000</code></strong></td>
+<td>추론 모델은 이 한도에 추론 토큰이 포함될 수 있어 출력이 잘릴 위험(표 2의 정답 출력 길이 최대 5.4K). 잘렸을 때의 처리 기록 없음. 추정이며 확인 불가</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>논문 v1은 2025-05-13</td>
+<td>코드 마지막 커밋은 그 다음 날 &quot;Update eval prompt&quot;</td>
+<td>표 1이 공개된 프롬프트·채점기로 나왔는지 확인할 수 없음(이전 버전일 수 있음)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 표 5: GAIA 118 trace, 579 오류</td>
+<td>공개 주석 GAIA 117 trace(파일 117개), 585 오류. 정답 위치 2건(&quot;Span ID not found for this shard&quot;)은 trace에 없음</td>
+<td><code>03</code> §1</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>점수 ρ는 사람과 모델 overall의 Pearson(표 1 각주)</td>
+<td><code>calculate_scores.py</code>: 모델이 점수를 안 내면 <strong>-1을 채워</strong> 상관에 넣음. reliability는 <code>int(gen)</code>으로 소수를 버림. 사람 보안 점수는 모두 5라 Pearson이 NaN</td>
+<td>표 6의 보안 1.00은 이 코드로 나오지 않음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>표 2(토큰 길이), 표 4(추론 강도 절제), 표 3(상관)의 계산</td>
+<td>해당 스크립트 없음. 모델 출력(<code>results/</code>)도 저장소에 없음. 데이터는 HF에도 게이트</td>
+<td>표 1–4, 6 모두 재현·재채점 불가. 라이브러리 <code>tiktoken</code>은 요구 사항에 있으나 길이 계산 코드는 없음</td>
+</tr>
+</tbody>
+</table>
+<p>저장소 크기: clone 206 MB(trace 178 MB 포함). 공개 코드로 재현하려면 모델 API 호출이 필요해 하지 않았습니다.</p>
+<h2>2. 주장 검증 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>148 trace, 841 오류(§4, 초록)</td>
+<td><strong>일치.</strong> 공개 주석 GAIA 117 + SWE 31 = 148, 585 + 256 = 841 (<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>표 5: GAIA 118 trace, 977 span, 579 오류, 383 고유 오류 span</td>
+<td><strong>불일치.</strong> 117 trace, 585 오류, 387 고유 오류 span, span 수는 정의 불명(펴면 3,579). 표 5의 오류 합 835가 본문 841과도 다름</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>trace당 평균 5.68, 중앙값 5(그림 3b)</td>
+<td>일치(841/148 = 5.68)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Formatting + Instruction Non-compliance가 353개, 42%(§4.3)</td>
+<td>일치(철자 오류 1건 포함 353). 정규화 규칙에 따라 352</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>오류의 대부분이 High·Medium 영향, Output Generation의 44%는 Low(§4.3)</td>
+<td>일치. 전체 High·Medium 80%(GAIA 79, SWE 80). Output Generation 353건 중 Low 156 = 44.2%</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>시스템 실행 오류는 드물다(§4.3)</td>
+<td>일치(31건, 3.7%, GAIA에 30건)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>주석 일치도가 높다(§4.2, A.7)</td>
+<td><strong>지지되지 않음.</strong> 수정률 5.3–5.6%만 있고 κ·독립 라벨 없음, 단위 불명(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>최고 모델 Gemini-2.5-Pro joint 18%(GAIA), 5%(SWE), 초록 11%</td>
+<td>표 1 값과는 일치. 11%는 두 분할 단순 평균 내림. 지표가 재현율형이라 모든 span 나열 예측기는 0.97(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>입력 길이는 한도에 근접하거나 초과(표 2)</td>
+<td>환산(추정)으로 GAIA 33%, SWE 81%가 200K 초과, 5–10개가 1M 초과로 방향 일치. 정확한 토큰 수는 재계산 못 함(토크나이저 필요)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>모든 성능 지표가 길이와 역상관(표 3)</td>
+<td>방향은 그럴듯하나 무작위 기준선이 비슷한 크기의 상관을 만들고 분할 교란이 있음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>추론 강도를 낮추면 세 지표가 모두 감소(§5.1.5)</td>
+<td><strong>표 4와 어긋남.</strong> Joint는 0.092, 0.104, 0.071로 비단조. 유의한 것은 Loc. high 대 low뿐(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>모델 순위가 장문 맥락 벤치마크와 거의 일치(§5.1.2)</td>
+<td>근거가 약함. 순위 검정이 없고 모델 간 차이가 대부분 표본 오차 안</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 학회·라이선스</h2>
+<ul>
+<li><strong>학회:</strong> NeurIPS 2025, ICLR 2026, ICML 2026 공식 목록(<code>orals-posters.json</code>)에서 제목 &quot;TRAIL&quot;과 &quot;Trace Reasoning and Agentic Issue Localization&quot;을 검색했고 해당 항목이 <strong>없습니다</strong>(유사 제목 VeriTrail은 다른 논문). 투고 중이거나 목록 밖이므로 &quot;학회 표기 없음 (arXiv)&quot;을 유지합니다(2026-12-05).</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지에서 CC BY 4.0 확인. PDF에서 copyright, ©, license 검색 결과는 본문 &quot;MIT License&quot;(데이터·코드) 한 줄뿐이고 회사 저작권 고지는 없음. 코드와 데이터는 MIT.</li>
+</ul>
+</section></body></html>
