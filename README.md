@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(120편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(121편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (3) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 구두 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 구두 (3) · ICLR 2025 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ICLR 2024 포스터 (2) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 구두 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · NeurIPS 2023 포스터 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (11) · 기술 보고서·블로그 (5)
+ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (3) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 구두 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 구두 (3) · ICLR 2025 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICLR 2025 포스터 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ICLR 2024 포스터 (2) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 구두 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · NeurIPS 2023 포스터 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (11) · 기술 보고서·블로그 (5)
 
 ## ICML 2026 (4)
 
@@ -107,6 +107,12 @@ ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-12-04 | [VGGT의 수치를 다시 계산했습니다: 1.2B는 맞고, '1초'와 '최적화 기반을 이긴다'에는 조건이 붙습니다](papers/vggt/) | VGGT의 표를 다시 계산했습니다. 파라미터 1.2B는 체크포인트 크기와 0.014% 차이로 맞지만 그중 DINOv2 ViT-L이 24%, 카메라 헤드가 17%입니다. '수백 장을 1초 미만에'는 표 9와 어긋나 백본만으로 약 48프레임에서 1초를 넘고, 메모리는 프레임당 195 MB의 직선입니다. 피드포워드가 최적화 기반 방법을 이긴다는 말은 RealEstate10K와 CO3Dv2에서는 맞지만(CO3Dv2는 학습 분포 안) IMC에서는 VGGSfMv2에 AUC@3 -20.1로 지고 BA를 붙여야 앞섭니다. 미터 스케일은 평가되지 않았고, 절제와 동적 추적 전이의 일부는 표본으로 구별되지 않습니다. |
+
+## ICLR 2025 포스터 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-05 | [τ-bench의 pass^k를 다시 계산했습니다: 항공에서는 아무것도 안 해도 38%가 통과하고, pass^8 25% 미만은 경계값입니다](papers/tau_bench/) | τ-bench의 pass^k(k번 모두 성공할 확률) 추정량이 불편이고 분산 닫힌 식이 열거와 일치함을 정확히 검산했습니다. 논문 그림 4에서 읽은 gpt-4o의 pass^8은 25.4%(약 29/115과제)이고 95% 구간이 18–34%라 '25% 미만'은 경계값입니다. 저자가 공개한 궤적 4개로 재계산하면 항공 50과제 중 19개(38%)는 아무것도 안 하고 이관해도 통과하고, 항공 pass^k의 57–65%가 그런 과제에서 나옵니다. 표 2의 인접 모델 22쌍은 모두 표본 오차 안이고, 사용자 시뮬레이터의 기여는 공개 자료로 분리되지 않으며, τ²-bench에서 과제가 이미 정정됐습니다. |
 
 ## ICML 2025 (1)
 
