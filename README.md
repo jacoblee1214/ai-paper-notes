@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(95편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(96편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (9) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (9) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -252,6 +252,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 |---|---|---|
 | 2026-11-28 | [FlashAttention이 줄이는 것은 FLOPs가 아니라 HBM 접근이다: 접근 수를 직접 세어 Θ(N²d²/M)와 이득의 문턱을 확인한 기록](papers/flashattention/) | Dao et al.의 FlashAttention을 PyTorch로 짜서(타일링 순전파, 재계산 역전파, 블록 희소, HBM 읽기·쓰기를 줄마다 세는 시뮬레이터, pytest 24개) 확인했습니다. 계수기의 값은 유도한 닫힌 식과 78개 설정에서 정확히 같고 주항 상수는 순전파 12, 역전파 20입니다. 상수까지 보면 M이 약 3d² 아래면 표준 attention보다 접근이 줄지 않으며, d=128에서 SRAM 192KB를 다 써도 순전파 1.8배뿐입니다(d=64는 6.1배). 사전학습 GPT-2 small의 실제 Q, K, V 720개 헤드에서 float32 오차는 naive와 같고 float16에서는 S를 fp16으로 저장하는 naive보다 약 2.5배 정확했습니다. 논문 표를 재계산하고, 최적성 문구는 이후 문헌(M ≥ d²에서만)으로 수정했습니다. GPU 속도는 재현하지 않았습니다. |
 | 2026-11-25 | [사실은 어디에 저장되나: ROME의 인과 추적과 rank-one 편집을 작은 모델에서 직접 짜서 확인한 기록](papers/rome/) | Meng et al.의 ROME을 PyTorch 토이로 구현해 확인했습니다. rank-one 갱신식은 제약 최소제곱에서 다시 유도하고 KKT 풀이와 1e-8 이내로 맞췄습니다. 합성 사실 2,000개를 외운 6층 모델(시드 3개)에서 인과 추적 효과는 논문의 주어 마지막 토큰 중간층 MLP가 아니라 관계 토큰의 0-1층에 몰렸고, 주어 위치 선계산 보조 손실을 줘도 마찬가지였습니다. 편집은 관계 토큰에서 모든 층에서 성공했고 주어 토큰에서는 층이 깊을수록 실패했습니다. 키 2차 모멘트 C를 키 차원(512)보다 적은 506개 토큰으로 추정하면 갱신이 90배 커지며 이웃과 전역 정확도가 무너졌습니다. 사전학습 GPT-2 small에서도 late site는 있고 early site는 보이지 않았으며, 사실별 추적 효과는 편집 성공을 예측하지 못했습니다(편집이 거의 모든 층에서 포화). |
+
+## ACL 2022 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [중복 제거의 S곡선은 0.8이 아니라 0.74에서 선다: 접미사 배열과 MinHash를 직접 짜서 Lee et al. 2022를 확인한 기록](papers/dedup/) | Lee et al.의 두 중복 제거 도구를 순수 파이썬으로 짜서(접미사 배열+LCP의 ExactSubstr, MinHash 5-gram 9,000개 해시와 20 x 450 LSH의 NearDup, pytest 25개) 150만 토큰 합성 말뭉치에서 확인했습니다. ExactSubstr는 독립 롤링 해시 구현과 한 위치도 다르지 않고 k = 50 문턱이 날카롭습니다. NearDup의 후보 확률 곡선은 Jaccard 0.8이 아니라 0.74 부근에서 서고, Jaccard가 0.8 이상이면 편집 유사도는 항상 0.92 이상이라 편집 유사도 검사는 걸러내는 것이 없습니다. 논문의 NearDup 예시 쌍 8개는 서술된 설정으로 후보가 될 확률이 1e-9~1e-2입니다. 표 13에는 오기로 보이는 칸이 셋 있고, 암기가 약 10배 준다는 말은 에폭 1에서만 맞습니다(에폭 2는 5.95배). 공식 코드는 논문의 코드가 아니고 NearDup 구현이 없습니다. |
 
 ## CVPR 2022 (1)
 
