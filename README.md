@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(121편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(122편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (3) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 구두 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 구두 (3) · ICLR 2025 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICLR 2025 포스터 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ICLR 2024 포스터 (2) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 구두 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · NeurIPS 2023 포스터 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (11) · 기술 보고서·블로그 (5)
+ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (3) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 구두 (1) · ICML 2026 spotlight (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 구두 (3) · ICLR 2025 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICLR 2025 포스터 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ICLR 2024 포스터 (2) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 구두 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · NeurIPS 2023 포스터 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (11) · 기술 보고서·블로그 (5)
 
 ## ICML 2026 (4)
 
@@ -64,6 +64,12 @@ ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-12-04 | [Depth Anything 3를 다시 계산했습니다: 광선 복원식의 오류, 카메라 헤드가 낸 자세, 17/20칸](papers/depth_anything_3/) | Depth Anything 3의 표와 식을 다시 계산하고 공식 코드를 정적으로 읽었습니다. 광선 지도에서 카메라를 푸는 논문의 문장(H = KR의 RQ 분해)은 같은 절의 정의와 맞지 않아 K 오차 1.01로 실패하고 QR 분해로 바꾸면 6e-15로 복원됩니다. 표 2의 자세는 광선이 아니라 보조 카메라 헤드의 출력으로 보입니다. VGGT 대비 기하 +25.1%와 +21.5%는 재현되지만 자세 +35.7%와 기하 +23.6%는 재현되지 않고, 1위인 칸은 20칸 중 18칸이 아니라 17칸입니다. 단안 이득은 ETH3D 한 칸이 전부이고 가중치 라이선스는 크기마다 다릅니다. |
+
+## ICML 2026 spotlight (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-05 | [τ²-Bench의 이중 제어 결과를 다시 계산했습니다: 소통의 비용은 정답 계획을 주면 사라지고, 평가 표본의 17.5%는 '이관이 정답'입니다](papers/tau2_bench/) | τ²-Bench는 사용자도 도구로 환경을 바꾸는 이중 제어 설정의 텔레콤 도메인을 도입합니다. 저자가 공개한 결과 파일 25개로 논문 그림 3·4를 다시 계산하면 11/12칸이 소수 둘째 자리까지 일치합니다. no-user에서 with-user로 갈 때의 pass^1 하락(−17.3%p gpt-4.1, −25.2%p o4-mini)은 표본 오차 위이지만, 정답 계획을 주면 사용자 유무 차가 −0.7, +2.6%p로 사라지고 실패의 76–97%는 에이전트가 사람에게 이관하며 끝납니다. 평가 표본 114개는 모집단 2,285개와 달리 이관이 정답인 과제가 17.5%(모집단 1.3%)이며, 시뮬레이터 오류의 감소는 전체 오류율에서만 유의하고 치명 오류는 유의하지 않습니다. |
 
 ## ICML 2026 포스터 (1)
 
