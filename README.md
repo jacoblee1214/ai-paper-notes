@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(111편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(112편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 포스터 (2) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICLR 2025 구두 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · ICLR 2024 포스터 (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (10) · 기술 보고서·블로그 (5)
+ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 포스터 (2) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICLR 2025 구두 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · ICLR 2024 포스터 (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (10) · 기술 보고서·블로그 (5)
 
 ## ICML 2026 (4)
 
@@ -184,6 +184,12 @@ ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-26 | [Eyes Wide Shut? MMVP의 150쌍을 다시 계산했습니다: 우연 수준 25%는 상한이고, 구간은 넓습니다](papers/eyes_wide_shut/) | CLIP이 비슷하게 인코딩하지만 DINOv2는 다르게 보는 이미지 쌍 150개로 만든 MMVP에서 최신 MLLM이 체계적으로 실패한다는 논문을 다시 계산했습니다. 쌍 단위 채점의 25%는 이미지를 안 보는 응답의 상한이고(그런 응답은 이 파일에서 0점), 150쌍이라 10%p 아래 차이는 구별되지 않으며, 선별 구조가 CLIP에 불리하고 DINOv2에 유리하게 기웁니다. 패턴별 상관은 점 9개이고 InstructBLIP은 그림에서 0.61, MoF의 교환 관계는 DINOv2 비율 0.875 이상의 지시 따르기 붕괴만 확실합니다. |
+
+## ECCV 2024 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [CoTracker: '함께 추적'의 효과가 무엇의 효과인지, 판마다 바뀐 표와 공식 재현값을 다시 계산했습니다](papers/cotracker/) | 여러 점을 함께 추적하는 점 추적기 CoTracker를 표 재계산, 논문 판(v1, v2, v3) 비교, 구조 계산량·메모리 근사, 공식 코드 정적 대조로 분석했습니다. DAVIS에서 측정된 '함께 추적'의 효과는 정답과 무관하게 만든 지원 점(문맥 점)의 효과이고(AJ 55.6에서 62.2), 이 기준선의 값이 판마다 39.8, 41.1, 55.6으로 바뀌었습니다. 프록시 토큰의 이득은 메모리보다 계산량의 N² 항이고 정확도 이득은 표로 지지되지 않으며, 논문 표의 값은 공식 README의 재현값보다 DAVIS δ 1.1점, RGB-Stacking δ 9.9점 높습니다. 영상 수가 DAVIS 30, RGB-Stacking 50이라 격차의 크기는 표본 오차에 민감합니다. 코드와 가중치는 비상업(CC BY-NC 4.0)입니다. |
 
 ## ICLR 2024 (구두) (1)
 
