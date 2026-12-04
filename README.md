@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(87편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(88편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (3) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · EMNLP 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · ICML 2024 (3) · NeurIPS 2024 (3) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · EMNLP 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -219,6 +219,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-28 | [GPTQ를 선형층 하나부터 직접 짜서 확인한 것: OBQ와 정확히 같은 계산인가, 4비트는 정말 무손실인가](papers/gptq/) | Frantar et al.의 GPTQ(고정 열 순서, 128열 지연 갱신, Cholesky)를 PyTorch로 짜서(pytest 31개) 같은 열 순서의 순차 OBQ와 1e-8 이내로 일치함을 확인하고, GPT-2 small과 Pythia-160M에 RTN과 비교했습니다(pile-10k held-out 문서 150개). GPTQ는 8개 설정 중 7개에서 RTN보다 분명히 낮았지만(3비트 행별 GPT-2 37 대 260) 4비트도 FP32보다 유의하게 나빴습니다(GPT-2 +4–7%, Pythia-160M +26–44%). 논문 4절의 탐욕 순서 주장은 작은 합성 층에서 반대로 나왔고, 후속 act-order는 3비트에서 6–36% 개선했습니다. OPT-175B 메모리·시간 산술은 대부분 일치했습니다. GPU 속도와 공식 코드 실행은 하지 않았습니다. |
+
+## NeurIPS 2023 (구두) (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [Scaling Data-Constrained Language Models 다시 계산해 보기: 4에폭은 +0.6%이고, R*_D는 6 이상으로만 정해집니다](papers/data_constrained/) | 고유 데이터가 모자라 같은 데이터를 여러 에폭 반복할 때의 스케일링 법칙 논문입니다. 저자가 공개한 손실 표 182개로 적합을 다시 하니 논문의 R*_D=15.4와 R²=0.77은 재현되지만, 부트스트랩 95% 구간이 6에서 탐색 상한까지이고, 기준선 계수를 풀면 R*_N이 R*_D보다 작다는 부등호가 뒤집힙니다. 4에폭의 손실 증가는 0.6%로 시드 SD의 12배이고, 하위 과제 표는 4.2B 이상에서 검정력이 부족합니다. |
 
 ## SOSP 2023 (1)
 
