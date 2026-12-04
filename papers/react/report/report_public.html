@@ -1,0 +1,978 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ReAct 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>ReAct: Synergizing Reasoning and Acting in Language Models (arXiv:2210.03629) 분석 리포트</h1>
+<p class="meta">Yao, Zhao, Yu, Du, Shafran, Narasimhan, Cao · arXiv v3 (2023-03-10, ICLR 2023 카메라 레디) · ICLR 2023 구두 (iclr.cc 공식 목록, 2026-12-05) · 공식 코드 ysymyth/ReAct (MIT, 커밋 6bdb3a1, GPT-3 프롬프트 코드) · 분석일 2026-12-05 · arXiv 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 1의 평가 문항 수가 본문에 없고, 소수점 값이 500문항과 맞지 않습니다.</strong> 탐욕 디코딩 네 줄 중 HotpotQA 2칸, FEVER 4칸이 n=500에서 나올 수 없습니다. n=500이면 ReAct 대 CoT·Act, 결합 대 CoT-SC(차 0.8–2.0%p)는 구분되지 않고, 전체 dev(7,405)면 거의 모두 유의합니다. 결합이 단독 방식보다 낫다는 방향은 안정적입니다(<code>03</code> §1).</li>
+<li><strong>같은 이름의 값이 서로 다릅니다.</strong> 표 5의 PaLM ReAct HotpotQA 29.4와 표 1의 27.4, 그림 2의 FEVER CoT 선 59.3과 표 1의 56.3(ReAct 대 CoT 차가 4.6%p에서 1.6%p로), 공식 README의 PaLM 행과 표 1입니다(<code>03</code> §1, <code>04</code> D1).</li>
+<li><strong>표 2는 대비는 단단하고 일부 칸은 맞지 않습니다.</strong> CoT 환각 28/50 대 ReAct 0/50은 p ≈ 4e-11입니다. 거짓양성 14% 대 6%는 p = 0.32이고, ReAct 실패 칸 47/23/0/29%(합 99)는 50개로 환산되지 않습니다. 라벨 모호가 실패의 28–29%라 EM 2%p 차이는 매칭 불확실성 안에 있습니다(<code>03</code> §2).</li>
+<li><strong>ALFWorld의 71%와 &quot;절대 34%&quot;는 best-of-6입니다.</strong> 평균 57%, 최악 48%이고 프롬프트 퍼짐 23%p는 표본 오차(4.3%p)보다 큽니다. 평균 기준 이득은 약 20%p이며 Act 평균은 보고되지 않았습니다. 평균 줄에서 ReAct 대 ReAct-IM은 p = 0.18입니다(<code>03</code> §3).</li>
+<li><strong>공식 코드는 GPT-3 판 프롬프트 코드뿐이고 환경이 실시간입니다.</strong> HotpotQA는 시드 233의 500개이고, FEVER notebook은 색인 풀을 7,405로 복사해 paper_dev 9,999개 중 74%에서만 뽑습니다. 저장된 FEVER GPT-3 실행은 54.0%이고 NEI 재현율이 29.6%입니다(<code>04</code> D1–D10).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 표 재계산, 그림 벡터 읽기, 공식 데이터·저장 출력의 정적 재집계만 수 초 안에 돌렸습니다.</li>
+<li><strong>PaLM-540B는 비공개라 같은 조건의 재현은 불가능합니다.</strong> 열린 모델과 고정 스냅샷으로 하는 대체 재현은 워크스테이션 작업이고 승인이 필요합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: ReAct (arXiv:2210.03629)</h1>
+<p>분석 판은 arXiv v3(2023-03-10, ICLR 2023 카메라 레디)입니다. v1(2022-10-06)과 v2는 <code>.scratch/old/</code>에 받아 숫자를 비교했습니다. 표 1, 3, 4의 숫자는 세 판이 같고, v3에서 늘어난 것은 부록 A.1의 GPT-3 실험(표 5), 각주 3의 0.84%·1.33%, 재현성 진술입니다. 위치는 v3 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>LLM의 &quot;추론&quot;(사고 사슬 CoT)과 &quot;행동&quot;(행동 계획 생성)은 따로 연구됐습니다(Sec 1).</p>
+<ul>
+<li>CoT는 모델 내부 표현만 쓰는 닫힌 상자라서 사실 환각과 오류 전파가 생깁니다(Sec 1, 그림 1(1b)).</li>
+<li>행동만 하는 방식은 언어 사전지식으로 행동을 고르지만 상위 목표를 추론하거나 작업 기억을 유지하지 않습니다(Sec 1).</li>
+</ul>
+<p>논문이 던지는 질문은 두 가지를 섞으면 체계적 이득이 있는가입니다(Sec 1, 마지막 문단).</p>
+<h2>2. 방법 (Sec 2)</h2>
+<ul>
+<li>행동 공간을 Â = A ∪ L로 늘립니다(L은 언어 공간). L의 원소는 &quot;생각(thought)&quot;이고 환경에 영향을 주지 않으며 관찰을 반환하지 않습니다. 생각은 맥락만 갱신합니다: c_{t+1} = (c_t, â_t).</li>
+<li>정책 π(a_t | c_t)의 맥락은 c_t = (o_1, a_1, …, o_{t−1}, a_{t−1}, o_t)입니다.</li>
+<li>학습하지 않습니다. 동결된 PaLM-540B에 사람이 쓴 생각-행동-관찰 궤적을 1–6개 퓨샷 예시로 줍니다(Sec 2, 부록 C). 생각의 종류: 목표 분해, 관찰에서 정보 추출, 상식·산술 추론, 탐색 재구성, 진행 추적, 예외 처리, 최종 답 합성(Sec 3.2, 그림 1).</li>
+<li>추론 중심 과제(HotpotQA, FEVER)는 생각과 행동을 번갈아 쓰는 &quot;밀집 생각&quot;이고, 행동이 많은 의사결정 과제(ALFWorld, WebShop)는 생각을 드물게 쓰고 위치는 모델이 정합니다(Sec 2).</li>
+<li>식은 이것뿐입니다. 방법은 프롬프트 형식이라서 검증할 대상은 방법의 식이 아니라 실험 수치입니다.</li>
+</ul>
+<h2>3. 실험 설정과 수치 (표별)</h2>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>환경과 행동</th>
+<th>지표</th>
+<th>평가 문항 수</th>
+<th>논문 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HotpotQA</td>
+<td>Wikipedia API: search, lookup, finish. 질문만 입력(문서 없음)</td>
+<td>EM</td>
+<td><strong>본문에 없음.</strong> 부록 표 5는 500 하위 표본이라고만 적음</td>
+<td>Sec 3.1, 표 1, 5</td>
+</tr>
+<tr>
+<td>FEVER</td>
+<td>같은 API</td>
+<td>3분류 정확도</td>
+<td><strong>본문에 없음</strong></td>
+<td>Sec 3.1, 표 1</td>
+</tr>
+<tr>
+<td>ALFWorld</td>
+<td>텍스트 게임, 6유형</td>
+<td>성공률</td>
+<td>미공개 평가 134 과제</td>
+<td>Sec 4, 표 3</td>
+</tr>
+<tr>
+<td>WebShop</td>
+<td>1.18M 상품, 12k 지시</td>
+<td>점수, 성공률</td>
+<td>500 테스트 지시</td>
+<td>Sec 4, 표 4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>방법 비교 줄(Sec 3.2): Standard(생각·행동·관찰 모두 제거), CoT(행동·관찰 제거), CoT-SC(CoT 21개를 온도 0.7로 표집해 다수결), Act(생각 제거), ReAct. 결합 두 가지: ReAct→CoT-SC(ReAct가 단계 한도 안에 답을 못 내면 CoT-SC로 후퇴, HotpotQA 7·FEVER 5단계), CoT-SC→ReAct(다수 답이 n/2회 미만이면 ReAct로 후퇴).</li>
+<li><strong>표 1 (PaLM-540B)</strong>: HotpotQA EM — Standard 28.7, CoT 29.4, CoT-SC 33.4, Act 25.7, ReAct 27.4, CoT-SC→ReAct 34.2, ReAct→CoT-SC 35.1. FEVER 정확도 — 57.1, 56.3, 60.4, 58.9, 60.9, 64.6, 62.0. 지도학습 SoTA 67.5, 89.5.</li>
+<li><strong>그림 2</strong>: CoT-SC 표본 수에 따른 두 결합 방식의 곡선. 본문 주장은 &quot;CoT-SC 21개 성능에 3–5개로 도달&quot;(Sec 3.3).</li>
+<li><strong>표 2 (HotpotQA 오류 분석)</strong>: ReAct와 CoT 각각 정답 50개와 오답 50개(총 200)를 사람이 분류. 성공: 진양성 94%/86%, 거짓양성 6%/14%. 실패: 추론 오류 47%/16%, 검색 결과 오류 23%/-, 환각 0%/56%, 라벨 모호 29%/28%.</li>
+<li><strong>그림 3</strong>: PaLM-8B/62B/540B의 프롬프트 대 미세조정(HotpotQA EM). 3,000개의 정답 궤적으로 미세조정(Sec 3.2). 수치는 그림에만 있습니다(우리가 벡터에서 읽음, <code>03</code> §6).</li>
+<li><strong>표 3 (ALFWorld 성공률 %)</strong>: Act(best of 6) All 45, ReAct(avg) 57, ReAct(best of 6) 71, ReAct-IM(avg) 48, ReAct-IM(best of 6) 53, BUTLER(best of 8) 37. 유형별 칸 포함. 프롬프트는 유형마다 3개 궤적에서 2개씩 뽑은 순열 6개(Sec 4).</li>
+<li><strong>표 4 (WebShop)</strong>: Act 점수 62.3 / 성공률 30.1, ReAct 66.6 / 40.0, IL 59.9 / 29.1, IL+RL 62.4 / 28.7, 사람 82.1 / 59.6.</li>
+<li><strong>표 5 (부록 A.1)</strong>: PaLM-540B 대 GPT-3(text-davinci-002) ReAct, HotpotQA 29.4 대 30.8(500문항 하위 표본), ALFWorld 70.9 대 78.4.</li>
+<li>ALFWorld는 탐욕 디코딩이고 BUTLER만 빔 탐색입니다(표 3 캡션). CoT-SC는 온도 0.7 표집입니다(Sec 3.2). 나머지 설정의 디코딩은 본문에 명시가 없습니다.</li>
+</ul>
+<h2>4. 논문의 주장 (A1–A9), 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>ReAct가 Act보다 두 지식 과제에서 낫다</td>
+<td>Sec 3.3, 표 1</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>ReAct는 FEVER에서 CoT보다 낫고(60.9 대 56.3) HotpotQA에서 약간 못하다(27.4 대 29.4)</td>
+<td>Sec 3.3, 표 1</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>최선은 ReAct와 CoT-SC의 결합이고 CoT-SC를 일관되게, 유의하게 앞선다. 21개 CoT-SC에 3–5개로 도달</td>
+<td>Sec 3.3, 그림 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>CoT는 환각이 주된 실패(56%, 거짓양성 14%)이고 ReAct는 근거가 있지만 추론 오류가 많다(47%)</td>
+<td>표 2, Sec 3.3 A–C</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>3,000개 궤적으로 미세조정하면 ReAct가 네 방법 중 최선이고 8B 미세조정이 62B 프롬프트를, 62B 미세조정이 540B 프롬프트를 이긴다</td>
+<td>그림 3, Sec 3.3</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>ALFWorld: ReAct 최고 71%, 최악 48%도 Act 최고(45%)와 BUTLER(37%)를 이긴다. 여섯 시도 모두 Act보다 낫고 상대 이득 33–90%(평균 62%)</td>
+<td>표 3, Sec 4</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>ReAct가 IM식 밀집 외부 피드백 생각(ReAct-IM)보다 낫다(71 대 53), 6유형 중 5유형에서</td>
+<td>표 3, Sec 4</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>WebShop: 한 샷 Act가 IL·IL+RL과 대등하고 ReAct는 성공률이 절대 10% 더 높다</td>
+<td>표 4, Sec 4</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>사람이 생각을 읽고 고칠 수 있다(해석 가능, 제어 가능). 생각 두 개 편집으로 실패 궤적이 성공으로 바뀐다</td>
+<td>그림 5, 부록 A.3</td>
+</tr>
+</tbody>
+</table>
+<p>초록의 &quot;34%와 10%&quot;는 A6의 71 − 37과 A8의 40.0 − 29.1(= 10.9)입니다.</p>
+<h2>5. 한계 (논문이 적은 것과 적지 않은 것)</h2>
+<p>논문이 적은 것(Sec 3.3, 6, 윤리 진술):</p>
+<ul>
+<li>프롬프트만으로는 복잡한 과제를 배우기 어렵다(입력 길이 한계), 미세조정은 초기 결과다.</li>
+<li>ReAct 특유의 반복 루프 오류. 각주 4는 탐욕 디코딩 탓이라고 짐작만 합니다.</li>
+<li>검색이 정보를 못 주면 ReAct가 망가진다(실패의 23%).</li>
+<li>라벨이 낡은 문제(그림 4, 부록 A.2).</li>
+<li>환경과 상호작용하는 모델의 위험(윤리 진술).</li>
+</ul>
+<p>논문이 적지 않은 것(우리가 <code>03</code>·<code>04</code>에서 확인한 것):</p>
+<ul>
+<li>HotpotQA·FEVER 평가 문항 수, 하위 표본 추출법, 실행 횟수. 표 1 칸의 소수점 자리가 500문항과 맞지 않는 칸이 많습니다(<code>03</code> §1).</li>
+<li>표 1의 ReAct HotpotQA 27.4와 표 5의 PaLM ReAct 29.4가 어긋납니다. 그림 2의 FEVER CoT 선은 59.3인데 표 1은 56.3입니다(<code>03</code> §1).</li>
+<li>ALFWorld의 &quot;best of 6&quot;와 유형별 칸이 칸마다 최댓값이라 All 열과 일치하지 않습니다(<code>03</code> §3). Act의 평균은 보고하지 않았습니다.</li>
+<li>사람 분류의 주석자 수, 일치도, 선정 방식(무작위 50개를 제외하고는). ReAct 실패 칸의 퍼센트가 50개로 환산되지 않습니다(<code>03</code> §2).</li>
+<li>평가 환경이 실시간 Wikipedia이고 PaLM·WebShop 서버·OpenAI 모델이 모두 재현하기 어렵습니다(<code>04</code>).</li>
+<li>&quot;생각이 해석 가능하다&quot;를 직접 재는 사람 연구나 충실성 검사(생각을 바꾸면 행동이 따라 바뀌는지)는 정량으로 없고 일화 하나(그림 5)뿐입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 계보: 이 논문이 서 있는 자리</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>선행</th>
+<th>이 논문이 가져온 것</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사고 사슬</td>
+<td>Wei 외 2022 (CoT, arXiv:2201.11903)</td>
+<td>퓨샷 프롬프트 형식, CoT 기준선</td>
+<td>생각 사이에 행동과 관찰을 끼움(Sec 2)</td>
+</tr>
+<tr>
+<td>자기일관성</td>
+<td>Wang 외 2022 (arXiv:2203.11171), 이 저장소 103번 <code>../self_consistency/</code></td>
+<td>CoT-SC 기준선(21개, 온도 0.7)과 다수결</td>
+<td>ReAct와 결합하는 두 후퇴 규칙(Sec 3.2)</td>
+</tr>
+<tr>
+<td>도구·웹 사용 모델</td>
+<td>WebGPT (Nakano 외 2021, arXiv:2112.09332), Lazaridou 외 2022, Shuster 외 2022</td>
+<td>Wikipedia·웹을 환경으로 씀</td>
+<td>모방·RL 학습 없이 프롬프트로, 생각을 추가(Sec 5)</td>
+</tr>
+<tr>
+<td>언어 모델 행동 계획</td>
+<td>SayCan (Ahn 외 2022), Huang 외 2022a</td>
+<td>LLM이 행동을 직접 생성</td>
+<td>상위 목표 추론과 작업 기억을 같은 스트림에 넣음</td>
+</tr>
+<tr>
+<td>닫힌 루프의 언어 피드백</td>
+<td>Inner Monologue (Huang 외 2022b, arXiv:2207.05608)</td>
+<td>관찰을 문장으로 되먹임</td>
+<td>논문의 구분: IM의 독백은 환경 상태 보고에 한정, ReAct의 생각은 자유형(Sec 4 &quot;value of internal reasoning&quot;, 표 3 ReAct-IM)</td>
+</tr>
+<tr>
+<td>추론 중간 단계</td>
+<td>Scratchpad (Nye 외 2021), Selection-Inference, STaR (Zelikman 외 2022)</td>
+<td>정답 궤적으로 미세조정하는 부트스트랩(3,000 궤적, Sec 3.2)</td>
+<td>행동·관찰을 궤적에 포함</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>HotpotQA (Yang 외 2018), FEVER (Thorne 외 2018), ALFWorld (Shridhar 외 2020b), WebShop (Yao 외 2022)</td>
+<td>환경, 기준선(BUTLER, IL, IL+RL) 수치</td>
+<td>질문만 주는 설정, Wikipedia API로 제한</td>
+</tr>
+</tbody>
+</table>
+<p>계보 해석(우리): 방법의 새로움은 &quot;생각을 행동 공간의 원소로 취급한다&quot;는 정식화와, 그 정식화를 프롬프트 한 장으로 구현해 네 과제에 걸쳐 시험한 점입니다. 요소 하나하나(퓨샷 CoT, 웹 API, 관찰 되먹임)는 선행이 있습니다. 논문 스스로도 IM을 가장 가까운 선행으로 인정하고(Sec 4) 차이를 생각의 종류로 둡니다. 이 차이는 표 3의 ReAct-IM 줄이 시험하지만 <code>03</code> §3에서 보듯 평균 줄에서는 유의하지 않습니다.</p>
+<h2>2. 이후 문헌: 이 논문의 주장을 확인하거나 바꾼 것</h2>
+<p>읽은 수준을 표시합니다. 초록은 arXiv API(2026-12-05)로 읽었고 본문은 읽지 않았습니다. 이 저장소의 다른 분석은 해당 분석 문서(README 인용 카드)를 읽었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>읽은 수준</th>
+<th>이 논문과의 관계</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>On the Brittle Foundations of ReAct Prompting for Agentic LLMs (Verma 외, arXiv:2405.13966, 2024-05-22)</td>
+<td>초록</td>
+<td>프롬프트 변형 민감도 분석에서 성능이 &quot;생각과 행동의 교차&quot;나 생각의 내용에는 거의 영향받지 않고 예시와 질의의 유사도에 좌우된다고 주장합니다. A9(해석 가능성)와 &quot;생각이 행동을 이끈다&quot;는 서술의 직접적 반론 후보입니다</td>
+<td><code>04</code> C9</td>
+</tr>
+<tr>
+<td>FireAct: Toward Language Agent Fine-tuning (Chen 외, arXiv:2310.05915, 2023-10-09)</td>
+<td>초록</td>
+<td>Google 검색 API QA에서 에이전트 궤적으로 미세조정하면 일관되게 향상된다고 보고합니다(Llama2-7B에 GPT-4 궤적 500개 등). A5(3,000 궤적 미세조정)의 후속입니다</td>
+<td><code>04</code> C6</td>
+</tr>
+<tr>
+<td>Reflexion (Shinn 외, arXiv:2303.11366, 2023-03-20)</td>
+<td>초록</td>
+<td>ReAct 형식의 에이전트에 언어적 자기 반성과 에피소드 기억을 더합니다. 같은 묶음 119번 <code>../reflexion/</code>이 분석 중입니다</td>
+<td>참고만</td>
+</tr>
+<tr>
+<td>Measuring Faithfulness in CoT (Lanham 외, arXiv:2307.13702), 13번 <code>../cot_faithfulness/</code></td>
+<td>이 저장소 분석</td>
+<td>CoT를 자르거나 실수를 넣어도 답이 안 바뀌는 과제가 있어 CoT가 늘 &quot;이유&quot;는 아님을 보입니다. ReAct의 &quot;생각&quot; 충실성을 직접 재지는 않았습니다</td>
+<td><code>04</code> C9</td>
+</tr>
+<tr>
+<td>Language Models Don't Always Say What They Think (Turpin 외, arXiv:2305.04388), 33번 <code>../unfaithful_cot_explanations/</code></td>
+<td>이 저장소 분석</td>
+<td>편향 단서가 답을 바꾸는데 CoT는 단서를 언급하지 않습니다</td>
+<td><code>04</code> C9</td>
+</tr>
+<tr>
+<td>Large Language Models Cannot Self-Correct Reasoning Yet (Huang 외 2023), 6번 <code>../cannot_self_correct/</code></td>
+<td>이 저장소 분석</td>
+<td>외부 피드백 없이는 자기 수정이 안 된다는 주장. ReAct의 관찰은 외부 피드백이라 그 조건을 충족합니다</td>
+<td>-</td>
+</tr>
+<tr>
+<td>3번 <code>../agentracer/</code>, 9번 <code>../who_and_when/</code>, 18번 <code>../agentdebug/</code></td>
+<td>이 저장소 분석</td>
+<td>에이전트 궤적의 실패 귀인. agentdebug는 ALFWorld·WebShop·GAIA 실패 궤적 200개에 근본 원인을 사람이 주석합니다</td>
+<td>-</td>
+</tr>
+<tr>
+<td>오류 분류 8번 <code>../mast/</code></td>
+<td>이 저장소 분석</td>
+<td>표 2의 &quot;추론 오류, 검색 오류, 환각, 라벨 모호&quot;는 이른 단일 에이전트 실패 분류입니다. 정의 겹침과 주석자 일치도 보고가 없다는 점이 MAST가 κ로 고정하려던 문제와 같습니다</td>
+<td><code>04</code> C4</td>
+</tr>
+<tr>
+<td>평가 방법 <code>../agentic_eval_randomness/</code>, <code>../agents_that_matter/</code></td>
+<td>이 저장소 분석</td>
+<td>에이전트 벤치마크의 단일 실행 변동과 단순 기준선·비용 보고 요구. ReAct의 best-of-6 보고에 그대로 적용됩니다</td>
+<td><code>03</code> §3</td>
+</tr>
+<tr>
+<td>103번 <code>../self_consistency/</code></td>
+<td>이 저장소 분석</td>
+<td>CoT-SC의 표본 수 곡선과 동점·± 의미. ReAct가 섞어 쓰는 CoT-SC 수치(33.4, 60.4)는 그 논문의 PaLM 표가 아니라 이 논문이 새로 돌린 것입니다</td>
+<td><code>03</code> §1</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 같은 폴더 구조의 가까운 연구와 이 저장소의 관계</h2>
+<ul>
+<li>이 논문은 아래 분석들이 인용하거나 전제하는 에이전트 루프의 원전입니다: <code>../swe_agent/</code>(ACI), <code>../agentdebug/</code>, <code>../self_debug/</code>, <code>../mast/</code>. 그들의 성능 수치를 ReAct 기준선과 비교할 때 이 분석의 표본 오차 단서를 함께 가져가야 합니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2210.03629v3</td>
+<td>CC BY 4.0 (abs 페이지)</td>
+<td>-</td>
+<td>v3 2023-03-10</td>
+<td>ICLR 2023 구두(notable-top-5%)</td>
+</tr>
+<tr>
+<td>프로젝트</td>
+<td>react-lm.github.io</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>논문 링크, 코드 링크</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>github.com/ysymyth/ReAct</td>
+<td>MIT</td>
+<td>4,304</td>
+<td>2024-02-06</td>
+<td>포크 408, 열린 이슈 5. 커밋 6bdb3a1. GPT-3 프롬프트 코드만 있고 PaLM, CoT-SC, 미세조정, 결합 규칙 코드는 없음</td>
+</tr>
+<tr>
+<td>데이터(repo 안)</td>
+<td><code>repo/data/</code></td>
+<td>HotpotQA 원본 라이선스</td>
+<td>-</td>
+<td>-</td>
+<td>HotpotQA dev 7,405, FEVER paper_dev 9,999. 38 MB, gitignore</td>
+</tr>
+<tr>
+<td>ALFWorld</td>
+<td>github.com/alfworld/alfworld</td>
+<td>읽지 않음</td>
+<td>-</td>
+<td>-</td>
+<td>134 unseen valid 게임. 설치 필요(이 맥에서 하지 않음)</td>
+</tr>
+<tr>
+<td>WebShop</td>
+<td>논문 arXiv:2207.01206</td>
+<td>읽지 않음</td>
+<td>-</td>
+<td>-</td>
+<td>notebook이 외부 서버 주소(IP)를 하드코딩</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 표본 오차, 그림 읽기</h1>
+<p>계산은 <code>analysis/verify_tables.py</code>(결과 <code>verify_tables_results.json</code>), <code>analysis/read_fig_curves.py</code>(<code>fig_values.json</code>), <code>analysis/prompt_check.py</code>(<code>prompt_check_results.json</code>)입니다. 모두 표준 라이브러리와 scipy·numpy·pymupdf로 수 초에 끝나며 모델 호출, 환경 실행, 가중치·데이터 다운로드는 하지 않았습니다. 공식 저장소의 데이터 파일(<code>repo/data</code>)과 notebook에 저장된 출력은 정적으로 읽었습니다.</p>
+<p>&quot;유의&quot;는 양쪽 95%(|z| ≥ 1.96)를 뜻합니다. 비짝 z는 두 비율이 독립이라는 가정, 짝 z는 McNemar 근사 z = (b − c)/√(b + c)입니다. 문항별 결과가 없어 짝 검정은 <strong>불일치 비율 q</strong>(두 방법의 정오가 다른 문항 비율)를 가정해 계산했습니다. 정오의 상관 φ = 0.3, 0.5, 0.7일 때 q는 HotpotQA 0.12–0.31, FEVER 0.14–0.34입니다(가정이며 논문에서 알 수 없음).</p>
+<h2>1. 표 1 (HotpotQA, FEVER): 문항 수를 모르면 결론이 갈립니다</h2>
+<h3>1.1 평가 문항 수가 본문에 없습니다</h3>
+<p>논문은 표 1의 문항 수를 적지 않습니다. 부록 표 5는 HotpotQA를 &quot;500 검증 질문 하위 표본&quot;이라고 하고, 공식 README는 &quot;HotpotQA와 FEVER는 검증 세트가 커서 무작위 500개만 돌렸다&quot;고 합니다. 그런데 표 1의 소수점 값은 500문항에서 나올 수 없는 칸이 많습니다(GRIM 검사: 비율 k/n의 반올림이 표 값과 같은 정수 k가 있는가).</p>
+<table>
+<thead>
+<tr>
+<th>표 1 칸(n=500일 때)</th>
+<th>HotpotQA</th>
+<th>FEVER</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정수 k가 있는 칸</td>
+<td>CoT 29.4, CoT-SC 33.4, ReAct 27.4, CoT-SC→ReAct 34.2</td>
+<td>CoT-SC 60.4, CoT-SC→ReAct 64.6, ReAct→CoT-SC 62.0</td>
+</tr>
+<tr>
+<td><strong>없는 칸</strong></td>
+<td>Standard 28.7, Act 25.7, ReAct→CoT-SC 35.1</td>
+<td><strong>Standard 57.1, CoT 56.3, Act 58.9, ReAct 60.9</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>탐욕 디코딩 한 번의 단일 결과인 네 줄(Standard, CoT, Act, ReAct)로 보면 HotpotQA는 4칸 중 2칸, FEVER는 4칸 모두가 500문항과 맞지 않습니다(<code>verify_tables_results.json</code> table1.grim).</li>
+<li>탐욕 네 줄을 모두 만족하는 n은 HotpotQA 296, 303, 401, 435, 456, 463, 470, 530, … FEVER 343, 350, 389, 394, 455, 494, 499, 501, … (1,000 이하)이고 <strong>둘 다 500이 없습니다</strong>. 7,405(HotpotQA dev 전체)와 9,999(FEVER paper_dev 전체)는 소수점 해상도가 충분해 모두 통과합니다. 통과하는 n이 많아서 이 검사가 &quot;n=7,405다&quot;를 증명하지는 않고 <strong>&quot;n=500은 아니다&quot;만</strong> 말합니다.</li>
+<li>가능한 설명: (a) 표 1이 전체 dev(또는 500보다 큰 하위 표본)에서 나왔다, (b) 여러 실행의 평균이다(PaLM 표집의 비결정성 등), (c) 칸마다 하위 표본이 다르다. 논문에 없어서 알 수 없습니다.</li>
+<li>표 5의 PaLM-540B ReAct HotpotQA는 <strong>29.4</strong>이고 표 1의 ReAct는 <strong>27.4</strong>입니다. 29.4는 표 1의 CoT 값입니다. 공식 README도 &quot;PaLM-540B (paper) HotpotQA 29.4, FEVER 62.2&quot;를 적는데 표 1의 ReAct FEVER는 60.9입니다. 같은 이름의 셀이 서로 다른 값을 가집니다(복사 오류 또는 다른 하위 표본). 표 1과 표 5 중 어느 쪽이 인용할 값인지 논문만으로 정할 수 없습니다.</li>
+</ul>
+<h3>1.2 표본 오차: n을 모르므로 두 경우를 함께 봅니다</h3>
+<p>95% Wilson 반폭은 n=500에서 약 ±3.9%p(27%), n=7,405에서 ±1.0%p입니다(<code>own_table1_intervals.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>비교 (표 1)</th>
+<th>차</th>
+<th>n=500: 비짝 z / 유의가 되려면 불일치 비율 ≤</th>
+<th>n=전체: 비짝 z / 짝 z (φ=0.5)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HotpotQA ReAct − CoT</td>
+<td>−2.0</td>
+<td>−0.70 / 0.052</td>
+<td>−2.7 / −3.8</td>
+</tr>
+<tr>
+<td>HotpotQA ReAct − Act</td>
+<td>+1.7</td>
+<td>0.61 / 0.038</td>
+<td>2.3 / 3.3</td>
+</tr>
+<tr>
+<td>HotpotQA ReAct→CoT-SC − CoT-SC</td>
+<td>+1.7</td>
+<td>0.57 / 0.038</td>
+<td>2.2 / 3.1</td>
+</tr>
+<tr>
+<td>HotpotQA CoT-SC→ReAct − CoT-SC</td>
+<td>+0.8</td>
+<td>0.27 / 0.008</td>
+<td>1.0 / 1.5</td>
+</tr>
+<tr>
+<td>HotpotQA ReAct→CoT-SC − CoT</td>
+<td>+5.7</td>
+<td>1.93 / 0.42</td>
+<td>7.4 / 10.4</td>
+</tr>
+<tr>
+<td>FEVER ReAct − CoT</td>
+<td>+4.6</td>
+<td>1.48 / 0.28</td>
+<td>6.6 / 9.3</td>
+</tr>
+<tr>
+<td>FEVER ReAct − Act</td>
+<td>+2.0</td>
+<td>0.65 / 0.052</td>
+<td>2.9 / 4.1</td>
+</tr>
+<tr>
+<td>FEVER CoT-SC→ReAct − CoT-SC</td>
+<td>+4.2</td>
+<td>1.37 / 0.23</td>
+<td>6.1 / 8.7</td>
+</tr>
+<tr>
+<td>FEVER ReAct→CoT-SC − CoT-SC</td>
+<td>+1.6</td>
+<td>0.52 / 0.033</td>
+<td>2.3 / 3.3</td>
+</tr>
+<tr>
+<td>FEVER CoT-SC→ReAct − ReAct</td>
+<td>+3.7</td>
+<td>1.21 / 0.18</td>
+<td>5.4 / 7.6</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_table1_intervals.png" alt="표 1 값과 문항 수 가정별 구간" /></p>
+<p>읽는 법:</p>
+<ul>
+<li><strong>n=500이면</strong> 차가 2%p 안팎인 비교(ReAct 대 CoT, ReAct 대 Act, 결합 대 CoT-SC)는 짝지음을 가정해도 유의하려면 불일치가 문항의 5% 이하여야 하는데, 두 방법의 정오 상관이 0.7이어도 불일치가 12% 이상이라 <strong>어느 것도 구분되지 않습니다</strong>. FEVER ReAct 대 CoT(+4.6)만 상관 φ ≥ 약 0.4일 때 경계를 넘습니다.</li>
+<li><strong>n이 전체 dev면</strong> 같은 비교가 거의 모두 유의합니다. 그러면 &quot;HotpotQA에서 ReAct가 CoT보다 약간 못하다&quot;(z −2.7 이상)와 &quot;ReAct가 Act보다 낫다&quot;(z 2.3 이상)가 통계적으로 확인되고, CoT-SC→ReAct − CoT-SC(+0.8)는 어느 경우에도 구분되지 않습니다.</li>
+<li>두 경우 모두 변하지 않는 것: HotpotQA에서 ReAct→CoT-SC가 ReAct보다(+7.7) 낫다는 것은 n=500에서도 짝 z 3.1–4.7이고 CoT보다(+5.7) 낫다는 것도 짝 z 2.3–3.5입니다(φ 0.3–0.7). FEVER의 CoT-SC→ReAct − ReAct(+3.7)는 n=500에서 짝 z 1.4–2.2로 경계입니다. 결합이 단독 방식보다 낫다는 방향은 HotpotQA에서 안정적이고, <strong>결합과 CoT-SC의 차(HotpotQA +0.8–1.7%p, FEVER +1.6–4.2%p)는 문항 수 의존</strong>입니다.</li>
+<li>이 표는 논문의 원문항별 결과가 없어 짝지은 검정을 하지 못한 한계를 <code>q</code> 가정으로 메운 것입니다. 문항 수 하나(7,405 또는 500)와 <code>q</code>만 알면 확정됩니다.</li>
+</ul>
+<p><img src="figures/own_paired_z.png" alt="own_paired_z.png" /></p>
+<p class="cap">그래프: 짝지은 McNemar 근사 z가 불일치 비율에 따라 어떻게 변하는지(n=500 가정). 점선은 |z|=1.96, 음영은 정오 상관 0.7–0.3에 해당하는 불일치 비율(가정).</p>
+<h3>1.3 그림 2와 표 1이 어긋납니다 (FEVER)</h3>
+<p>그림 2의 벡터에서 읽은 값(<code>fig_values.json</code>):</p>
+<ul>
+<li>HotpotQA: ReAct 27.4, CoT 29.4, CoT-SC(21) 33.43, ReAct→CoT-SC(21) 35.1, CoT-SC→ReAct(21) 34.25. 표 1과 일치합니다.</li>
+<li>FEVER: ReAct 60.9, ReAct→CoT-SC 61.98, CoT-SC→ReAct 64.65는 표 1(62.0, 64.6)과 일치하지만 <strong>CoT 선이 59.3</strong>이고 표 1은 56.3, <strong>CoT-SC(21)는 60.97</strong>이고 표 1은 60.4입니다.</li>
+<li>본문 &quot;FEVER에서 ReAct가 CoT보다 낫다(60.9 대 56.3)&quot;의 4.6%p는 그림 2 기준으로 <strong>1.6%p</strong>입니다. 1.6%p는 n=500에서 비짝 z 0.52이고 전체 dev(9,999)에서 z 약 2.3입니다. 어느 값이 맞는지 알 수 없으므로 이 주장의 크기는 인용하지 마십시오.</li>
+</ul>
+<p><img src="figures/paper_fig2.png" alt="paper_fig2.png" /></p>
+<p class="cap">논문 그림 2(arXiv CC BY 4.0): CoT-SC 표본 수별 곡선. FEVER 패널의 보라색 점선(CoT)이 59.3이고 표 1은 56.3입니다.</p>
+<h3>1.4 &quot;CoT-SC 21개에 3–5개로 도달&quot; (그림 2)</h3>
+<ul>
+<li>HotpotQA: 두 결합 방식 모두 n=5에서 CoT-SC(21)의 33.43을 넘습니다(CoT-SC→ReAct n=3에서 32.7, n=5에서 33.5). 문장이 맞습니다.</li>
+<li>FEVER: ReAct→CoT-SC는 n=5, CoT-SC→ReAct는 그림 값 기준 n=7에서 CoT-SC(21)의 그림 값 60.97에 닿습니다. 표 1의 60.4를 기준으로 하면 CoT-SC→ReAct가 n=5에서 거의 같습니다(60.37). &quot;3–5&quot;는 FEVER에서 경계입니다.</li>
+<li>ReAct→CoT-SC는 n=1에서 이미 HotpotQA 32.17입니다(CoT-SC(21)와 1.3%p 차). 이 곡선의 이득은 대부분 ReAct 후퇴 구조에서 오고 CoT-SC 표본을 늘리는 효과는 작습니다.</li>
+<li><strong>비용은 표본 수만이 아닙니다.</strong> ReAct 궤적은 최대 7번의 모델 호출이고 맥락이 단계마다 길어집니다. &quot;3–5개&quot;가 CoT-SC 21회 호출보다 싸다는 말은 호출 수·토큰 수를 보고하지 않아 검증되지 않습니다.</li>
+<li>&quot;유의하게&quot; 앞선다는 표현(Sec 3.3)에는 검정이나 구간이 없습니다. 위 표에서 HotpotQA 결합 대 CoT-SC 차는 n=500에서 유의하지 않습니다.</li>
+</ul>
+<h2>2. 표 2 (사람 분류): 일부는 단단하고 일부는 칸이 맞지 않습니다</h2>
+<p>ReAct와 CoT의 정답·오답 각 50개(총 200개)를 사람이 분류했습니다(Sec 3.3).</p>
+<ul>
+<li><strong>환각이 CoT 실패의 56%, ReAct 0%</strong>: 50개 환산 28/50 대 0/50. Fisher 정확 검정 p &lt; 10⁻⁸, CoT 비율의 95% Wilson [42.3, 68.8]. 이 대비는 표본 오차를 한참 넘습니다.</li>
+<li><strong>거짓 양성 14% 대 6%</strong>: 7/50 대 3/50, Fisher p = 0.32, Wilson [7.0, 26.2] 대 [2.1, 16.2]. 본문 &quot;much higher false positive rate&quot;는 이 표본에서 유의하지 않습니다.</li>
+<li><strong>ReAct 실패 칸이 50개가 아닙니다.</strong> 47%, 23%, 0%, 29%(합 99%)에서 47, 23, 29는 50개 기준으로 2%의 배수가 아닙니다(23.5, 11.5, 14.5개). 이 네 값이 서로 배타적 범주라면 n = 78, 95, 99, 112, … 중 하나여야 합니다(예: n=99에서 47/23/0/29, <code>verify_tables_results.json</code> table2). CoT 줄(16+56+28=100)과 ReAct 성공 줄(94+6)은 50개와 맞습니다. 본문은 &quot;각 50개&quot;라고 하므로 <strong>표의 ReAct 실패 줄이 다른 표본이거나 범주가 겹치거나(합 99) 다른 방식으로 계산됐을 수 있습니다.</strong> 이 줄은 인용하지 마십시오(특히 &quot;추론 오류 47% 대 16%&quot;).</li>
+<li><strong>범주 정의가 비대칭이고 겹칩니다.</strong> &quot;환각: 환각된 추론 흔적 또는 사실&quot;이 ReAct에 0%인 것은, 같은 사건(환각된 생각)이 ReAct에서는 &quot;추론 오류: 틀린 추론 흔적&quot;으로 들어갔을 가능성과 구분되지 않기 때문입니다. &quot;검색 결과 오류&quot;는 ReAct 전용 범주입니다. 주석자 수, 일치도, 분류 기준 문서가 없습니다. 그래서 47% 대 16%와 56% 대 0%는 &quot;ReAct는 환각이 줄고 추론 오류가 늘었다&quot;의 증거이면서 동시에 <strong>분류 틀이 만든 효과</strong>일 수 있습니다.</li>
+<li><strong>&quot;라벨 모호&quot;가 실패의 29%와 28%입니다.</strong> 이를 모두 실제 정답으로 보고 거친 보정을 하면(성공의 거짓양성 비율은 빼고) ReAct 약 46.8%, CoT 약 45.1%입니다(라벨 비율의 Wilson 범위 38–56%). 보정값의 범위 폭이 약 17%p인데 EM 기준 차이(27.4 대 29.4)는 2%p입니다. 즉 HotpotQA 표의 EM 차이는 정답 매칭 방식이 만드는 불확실성 안에 있습니다. 보정은 가정이므로 방향만 인용하십시오.</li>
+</ul>
+<p><img src="figures/own_table2_intervals.png" alt="표 2 단위 칸의 95% 구간" /></p>
+<h2>3. ALFWorld (표 3): best-of-6와 평균의 혼합</h2>
+<h3>3.1 과제 수와 열의 정의</h3>
+<p>유형별 성공 비율이 정수 개수와 맞는 과제 수를 best 줄들에서 역산하면 Pick 24, Clean 31, Heat 23, Cool 21, Look 18, Pick2 17 (합 134)입니다. 모든 칸이 정수 비율에 맞지만 **ReAct-IM best Pick2 = 33%**만 17개 중 정수 개수가 없습니다(5/17 = 29.4, 6/17 = 35.3). 오타 가능성이 있습니다.</p>
+<p>&quot;best of 6&quot; 줄의 <strong>유형별 칸은 칸마다 6개 시도의 최댓값</strong>입니다. 근거는 유형 열을 과제 수로 가중한 값과 All 열의 차입니다.</p>
+<table>
+<thead>
+<tr>
+<th>줄</th>
+<th>All 열</th>
+<th>유형 열 가중</th>
+<th>차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Act (best of 6)</td>
+<td>45</td>
+<td>63.6</td>
+<td><strong>18.6</strong></td>
+</tr>
+<tr>
+<td>ReAct (avg)</td>
+<td>57</td>
+<td>57.3</td>
+<td>0.3</td>
+</tr>
+<tr>
+<td>ReAct (best of 6)</td>
+<td>71</td>
+<td>75.5</td>
+<td>4.5</td>
+</tr>
+<tr>
+<td>ReAct-IM (avg)</td>
+<td>48</td>
+<td>48.6</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td>ReAct-IM (best of 6)</td>
+<td>53</td>
+<td>60.1</td>
+<td>7.1</td>
+</tr>
+<tr>
+<td>BUTLER (best of 8)</td>
+<td>37</td>
+<td>51.6</td>
+<td>14.6</td>
+</tr>
+</tbody>
+</table>
+<p>평균 줄은 일치합니다(0.3, 0.6). best 줄에서는 유형별 최댓값이 All 열의 단일 시도보다 높고, <strong>Act는 차가 18.6%p</strong>로 가장 큽니다. Act의 유형별 최댓값(Pick 88, Look 72)이 ReAct 평균(65, 55)보다 높아서, 유형별 칸은 줄 사이 비교에 쓰지 마십시오. All 열의 &quot;Act 45&quot;가 단일 최선 시도이면 6개 시도의 유형별 능력이 크게 엇갈린다는 뜻이기도 합니다.</p>
+<p><img src="figures/own_alfworld_all_vs_types.png" alt="All 열과 유형 열 가중값" /></p>
+<h3>3.2 프롬프트 선택 효과</h3>
+<ul>
+<li>ReAct 6개 프롬프트의 최고 71, 평균 57.25, 최악 48입니다. 퍼짐 23%p는 과제 134개의 표본 오차(SE 약 4.3%p)로 설명되지 않고 <strong>프롬프트 선택</strong>에서 옵니다(같은 134 과제를 모든 프롬프트가 공유).</li>
+<li>정규 가정으로 6개의 기대 범위 2.534σ에서 σ ≈ 9.1, 기대 최고 − 평균 ≈ 11.5%p입니다(관측 13.8%p). 즉 &quot;71&quot;은 &quot;프롬프트 하나를 평가 세트에서 골랐을 때의 값&quot;이고 일반적 프롬프트의 성능은 평균 57 근처입니다.</li>
+<li>초록과 서론의 &quot;절대 34%&quot;는 71 − 37(best-of-6 대 best-of-8)입니다. 평균으로는 57.25 − 37 = <strong>약 20%p</strong>입니다. 유의성: ReAct(avg) 대 BUTLER 비짝 z 3.35(Fisher p = 0.002), ReAct(best) 대 BUTLER z 5.9.</li>
+<li><strong>Act의 평균은 보고되지 않았습니다.</strong> 상대 이득 평균 62%에서 Act 평균은 약 35%로 추정되지만(57.25/1.62) 비율 평균이라 근사입니다.</li>
+</ul>
+<h3>3.3 주장별 판정</h3>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ReAct(best) 71 대 Act(best) 45</td>
+<td>z 4.5, Fisher p &lt; 0.001</td>
+<td>표본 오차 위</td>
+</tr>
+<tr>
+<td>ReAct(avg) 57 대 Act(best) 45</td>
+<td>z 1.98, Fisher p = 0.067</td>
+<td>경계. 평균 대 최선이라 보수적 비교</td>
+</tr>
+<tr>
+<td>&quot;최악 ReAct 시도 48%도 Act 최고 45%와 BUTLER 37%를 이긴다&quot;</td>
+<td>48 대 45는 4과제 차이, z 0.49</td>
+<td>개별로는 구분 안 됨. 대 BUTLER 11%p는 큼</td>
+</tr>
+<tr>
+<td>&quot;여섯 시도 모두 Act보다 낫다&quot;</td>
+<td>같은 프롬프트 쌍 6개 모두 양의 이득이면 부호 검정 양측 p = 0.031</td>
+<td>지지(프롬프트를 단위로). 134 과제가 같아 독립 표본은 아님</td>
+</tr>
+<tr>
+<td>ReAct(best) 71 대 ReAct-IM(best) 53</td>
+<td>z 3.1, p = 0.004</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>ReAct(avg) 57 대 ReAct-IM(avg) 48</td>
+<td>z 1.48, p = 0.18</td>
+<td><strong>구분 안 됨</strong></td>
+</tr>
+<tr>
+<td>&quot;IM보다 6유형 중 5유형에서 낫다&quot;</td>
+<td>best 줄: 5/6. avg 줄: 4/6, 1 동점</td>
+<td>best 줄에서만 맞음</td>
+</tr>
+<tr>
+<td>유형별 ReAct(best) 대 IM(best)</td>
+<td>Pick p 0.036, Look 0.041, Cool 0.086, Heat 0.61, Clean 0.60(IM이 높음), Pick2 1.0</td>
+<td>유형당 17–31과제라 6유형 중 2유형만 5% 아래</td>
+</tr>
+</tbody>
+</table>
+<p>종합: ReAct가 Act·BUTLER보다 낫다는 결론은 프롬프트 선택을 감안해도 지지됩니다. <strong>&quot;IM보다 낫다&quot;는 평균 기준으로는 증거가 약하고</strong>, 71과 34%p 같은 헤드라인은 best-of-6입니다.</p>
+<h2>4. WebShop (표 4): 한 프롬프트, 500 지시</h2>
+<ul>
+<li>성공률 40.0은 200/500이고 Wilson [35.8, 44.4]입니다. 사람(59.6)과는 15%p 이상 차이입니다.</li>
+<li>40.0 대 Act 30.1(+9.9, z 3.3), 대 IL 29.1(+10.9, z 3.65), 대 IL+RL 28.7(+11.3, z 3.8). 비짝 z는 표본 오차 위입니다(같은 500 지시의 짝 구조는 알 수 없음).</li>
+<li><strong>Act 30.1, IL 29.1, IL+RL 28.7은 500문항의 정수 개수가 아닙니다</strong>(150.5, 145.5, 143.5). 40.0과 사람 59.6은 맞습니다. IL 값은 WebShop 원 논문(Yao 외 2022)에서 가져온 것이고, Act 30.1은 이 논문의 값입니다. 평균이거나 다른 n일 수 있어 비교 조건을 알 수 없습니다.</li>
+<li>공식 코드의 WebShop notebook은 <strong>프롬프트 한 개(예시 1개), 단일 실행</strong>(<code>fixed_0..499</code>)이고 단계 한도 15(생각도 단계로 셈), 맥락을 마지막 6,400자로 자르며(<code>prompt[-(6400-len(init_prompt)):]</code>), 오류(AssertionError)가 나면 그 지시는 0점입니다(<code>04</code> D5). 논문에 없는 설정입니다.</li>
+<li>논문은 WebShop에서 프롬프트 변형이나 시드 분산을 보고하지 않습니다. ALFWorld에서 프롬프트 변형이 23%p 퍼졌음을 감안하면, WebShop의 &quot;+10%&quot;도 프롬프트 하나의 결과입니다. GPT-3 README의 WebShop 성공률은 35.8로 PaLM 40.0과 4.2%p 차이입니다(모델 의존성의 크기 감각).</li>
+</ul>
+<h2>5. 부록 A.1 (GPT-3)과 공식 notebook 출력</h2>
+<ul>
+<li>논문 표 5: HotpotQA PaLM 29.4(표 1과 불일치, §1.1) 대 GPT-3 30.8, ALFWorld 70.9 대 78.4. 결론 &quot;ReAct 프롬프팅이 다른 대형 모델에서도 효과적&quot;은 이 두 과제에서만 보였습니다.</li>
+<li>공식 README의 GPT-3 행은 HotpotQA <strong>30.4</strong>(논문은 30.8), FEVER <strong>54</strong>, WebShop <strong>35.8</strong>이고, FEVER·WebShop은 PaLM(60.9/62.2, 40)보다 낮습니다. <strong>논문 부록은 GPT-3가 PaLM보다 나은 두 과제만 싣고 낮은 두 과제는 싣지 않았습니다.</strong></li>
+<li>FEVER notebook에 GPT-3 실행 출력이 남아 있습니다(500개 모두 파싱). 270/500 = 54.0%, Wilson [49.6, 58.3]입니다. 레이블별 재현율: SUPPORTS 77.4%(130/168), REFUTES 56.9%(87/153), <strong>NOT ENOUGH INFO 29.6%(53/179, 무작위 수준 33.3%보다 낮음)</strong>. 예측 분포는 SUPPORTS 218, REFUTES 161, NEI 112, 무응답 9(단계 한도 도달). 즉 ReAct는 검색한 증거를 근거 삼아 &quot;있다고 판정&quot;하는 쪽으로 기울고 증거 부족을 잘 선언하지 못합니다(ReAct의 근거 기반 설계와, 논문이 말하는 &quot;추론 오류&quot;가 닿는 곳).</li>
+<li>이 출력의 질문 번호는 최대 7,390이고 500개가 모두 서로 다릅니다. §7의 색인 풀 7,405와 일치합니다.</li>
+</ul>
+<h2>6. 그림 3 (미세조정): 막대의 값과 그 의미</h2>
+<p>벡터에서 읽은 값(HotpotQA EM, <code>fig_values.json</code>):</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>방법</th>
+<th>프롬프트</th>
+<th>미세조정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B</td>
+<td>Standard / CoT / Act / ReAct</td>
+<td>15.8 / 13.6 / 6.2 / 5.4</td>
+<td>15.8 / 14.2 / 23.8 / 25.1</td>
+</tr>
+<tr>
+<td>62B</td>
+<td>같은 순서</td>
+<td>21.1 / 23.5 / 23.3 / 16.8</td>
+<td>24.5 / 25.4 / 31.6 / 32.7</td>
+</tr>
+<tr>
+<td>540B</td>
+<td>같은 순서</td>
+<td>28.7 / 29.4 / 25.7 / 27.4</td>
+<td>(없음)</td>
+</tr>
+</tbody>
+</table>
+<p>540B 프롬프트 값은 표 1과 일치합니다(28.74, 29.39, 25.74, 27.38).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차(%p)</th>
+<th>z (n=500)</th>
+<th>z (n=7,405)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>62B 미세조정 ReAct − 62B 미세조정 CoT</td>
+<td>7.3</td>
+<td>2.55</td>
+<td>9.8</td>
+</tr>
+<tr>
+<td>62B 미세조정 ReAct − 540B 프롬프트 최고(CoT 29.4)</td>
+<td>3.3</td>
+<td>1.13</td>
+<td>4.4</td>
+</tr>
+<tr>
+<td>8B 미세조정 ReAct − 62B 프롬프트 최고(CoT 23.5)</td>
+<td>1.6</td>
+<td>0.60</td>
+<td>2.3</td>
+</tr>
+<tr>
+<td>62B 미세조정 ReAct − 62B 미세조정 Act</td>
+<td>1.1</td>
+<td>0.36</td>
+<td>1.4</td>
+</tr>
+<tr>
+<td>8B 미세조정 ReAct − 8B 미세조정 Act</td>
+<td>1.3</td>
+<td>0.49</td>
+<td>1.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;미세조정한 ReAct가 Standard·CoT보다 낫다&quot;는 지지됩니다(n=500에서도 z 2.5). <strong>&quot;ReAct가 Act보다 낫다&quot;는 두 크기 모두 구분되지 않습니다</strong>(1.1–1.3%p).</li>
+<li>&quot;8B 미세조정이 62B 프롬프트를, 62B 미세조정이 540B 프롬프트를 이긴다&quot;의 차는 1.6, 3.3%p로 n=500이면 표본 오차 안입니다. 이 비교는 라벨을 쓰는 미세조정(정답 궤적 3,000개 선별, Sec 3.2)과 라벨이 없는 프롬프트의 비교이기도 합니다.</li>
+<li>미세조정은 논문의 부트스트랩이며 540B 미세조정은 없습니다. 시드나 반복 실행이 없고 3,000개 궤적을 만든 모델이 PaLM-540B인지 논문에 명시가 없습니다.</li>
+</ul>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">논문 그림 3(arXiv CC BY 4.0): HotpotQA에서 프롬프트 대 미세조정. 막대 값은 본문에 없어 우리가 벡터에서 읽었습니다.</p>
+<h2>7. 공식 데이터로 본 하위 표본</h2>
+<ul>
+<li>HotpotQA dev는 7,405문항(bridge 5,918, comparison 1,487)입니다. notebook의 <code>random.Random(233).shuffle(range(7405))</code> 앞 500개를 같은 호출로 재현하면 bridge 396, comparison 104이고 전체와의 유형 분포 차이는 유의하지 않습니다(카이제곱 p = 0.69). yes/no 정답 비율은 6.4% 대 6.2%입니다. 처음 다섯 인덱스는 3687, 6238, 5388, 3522, 3824입니다. 그러므로 <strong>500개 하위 표본은 전체를 대표하는 무작위 표본</strong>으로 보입니다(GPT-3 코드의 값).</li>
+<li>FEVER paper_dev는 9,999개이고 세 레이블이 3,333개씩입니다. 그런데 <strong>FEVER notebook도 <code>range(7405)</code>를 그대로 씁니다</strong>(HotpotQA의 복사). 그래서 500개는 파일 앞 7,405개(74.1%)에서만 뽑히고 나머지 2,594개는 평가에서 제외됩니다. 앞 7,405개의 레이블 분포는 2,447/2,468/2,490으로 균형이고 선택된 500개는 168/153/179입니다. 편향의 증거는 없지만 README의 &quot;500 random dev&quot;는 정확히 무작위 500이 아닙니다.</li>
+<li>무작위 수준은 FEVER가 33.3%입니다. 표 1의 Standard(57.1)와 Act(58.9)도 이미 무작위 수준을 넘습니다(지도학습 SoTA 89.5).</li>
+</ul>
+<h2>8. 이 분석이 확인한 것과 못 한 것</h2>
+<table>
+<thead>
+<tr>
+<th>확인(재계산 일치 또는 단단한 대비)</th>
+<th>약함·불일치</th>
+<th>확인 불가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 3 평균 줄과 All 열(0.3, 0.6), 유형별 과제 수 역산, 모든 Act 프롬프트가 ReAct 프롬프트에서 생각만 뺀 것(18/18, <code>prompt_check</code>)</td>
+<td>표 1의 n=500 해석, ReAct 실패 칸 47/23/0/29, 그림 2와 표 1의 FEVER CoT·CoT-SC, 표 5의 PaLM 29.4, ReAct-IM Pick2 33</td>
+<td>PaLM 결과의 재현, 평가 문항 수, 사람 분류의 주석자 수, Act 평균, WebShop 시드 분산</td>
+</tr>
+<tr>
+<td>환각 56% 대 0%(Fisher p &lt; 10⁻⁸), ReAct 대 Act·BUTLER(ALFWorld), 결합 대 단독 방식의 방향</td>
+<td>HotpotQA·FEVER에서 ReAct 대 CoT·Act·CoT-SC 차(문항 수 의존), IM 대 ReAct 평균 줄, 미세조정에서 ReAct 대 Act</td>
+<td>생각이 행동을 이끈다는 인과</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 저장소 <code>ysymyth/ReAct</code>(MIT, 커밋 6bdb3a1, 마지막 push 2024-02-06)를 <code>repo/</code>에 얕게 clone해 정적으로만 읽었습니다. 실행, 설치, API 호출은 하지 않았습니다. 저장소는 README의 설명대로 <strong>GPT-3 프롬프트 코드</strong>이고, 논문의 주 결과(PaLM-540B)와 CoT-SC, 결합 규칙, 미세조정 코드는 없습니다.</p>
+<h2>1. 코드 대조 (D1–D10)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정과 영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 1 ReAct HotpotQA 27.4, FEVER 60.9. 표 5 PaLM HotpotQA 29.4</td>
+<td>README &quot;PaLM-540B (paper)&quot; 행: HotpotQA 29.4, FEVER 62.2, ALFWorld 70.9, WebShop 40. GPT-3 행: 30.4, 54, 78.4, 35.8</td>
+<td><strong>불일치.</strong> README의 29.4와 62.2가 표 1의 ReAct(27.4, 60.9)와 다르고 GPT-3 HotpotQA가 30.4(논문 표 5는 30.8). 어느 쪽이 맞는지 정할 근거가 저장소에 없음(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>HotpotQA 하위 표본(부록 A.1: 500개), 질문만 입력</td>
+<td><code>idxs = list(range(7405)); random.Random(233).shuffle(idxs); for i in idxs[:500]</code>. 모델 <code>text-davinci-002</code>, 온도 0, <code>max_tokens=100</code>, 최대 7 사고-행동 단계(<code>range(1, 8)</code>)</td>
+<td><strong>일치(GPT-3 판).</strong> 무작위 시드 233, 7,405 = HotpotQA dev 전체. 하위 표본은 전체와 유형 분포가 같음(<code>03</code> §7). 표 1의 문항 수는 알 수 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>FEVER 500개 하위 표본(README)</td>
+<td>같은 <code>idxs = list(range(7405))</code>를 그대로 씀. FEVER paper_dev는 9,999개</td>
+<td><strong>복사 오류.</strong> 500개가 파일 앞 7,405개(74.1%)에서만 뽑힘. 레이블 분포는 균형이라 편향 증거는 없음(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>FEVER ReAct는 5단계 후 CoT-SC로 후퇴(Sec 3.2, &quot;7과 5단계&quot;)</td>
+<td>FEVER notebook의 ReAct 루프도 <code>range(1, 8)</code> = 7단계</td>
+<td>코드에 후퇴 규칙 자체가 없으므로 5단계 설정을 코드로 확인할 수 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>ALFWorld: 6개 프롬프트 순열, best of 6, Act, ReAct-IM(Sec 4, 표 3)</td>
+<td>notebook은 ReAct 한 개 프롬프트 쌍(<code>react_{v}_1 + react_{v}_0</code>, 6개 순열 중 하나)만 134게임에 돌리고 최대 49 단계(<code>range(1, 50)</code>). <code>think:</code> 행동도 단계로 셈</td>
+<td><strong>부분.</strong> 프롬프트 파일에는 유형마다 <code>react_*_0..2</code>와 <code>act_*_0..2</code>가 있어 6개 순열을 만들 수 있고, 18개 Act 프롬프트가 모두 대응하는 ReAct 프롬프트의 행동 열에서 생각만 뺀 것임을 확인했음(<code>prompt_check</code>). 그러나 6개 순열 반복, best of 6, ReAct-IM 프롬프트(<code>im</code> 키 없음)는 저장소에 없음. 단계 한도 49는 논문에 없고, 생각이 한도를 소비해 ReAct에 불리</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>WebShop: 한 샷 프롬프트, 500 테스트 지시(Sec 4)</td>
+<td><code>run_episodes(prompt1, 500)</code>, <code>fixed_0..499</code>, 단일 프롬프트·단일 실행. 단계 15(생각 포함), 맥락을 마지막 6,400자로 절단, 서버가 외부 IP(<code>http://3.83.245.205:3000</code>)로 하드코딩, AssertionError는 0점</td>
+<td><strong>일치하지만 논문에 없는 설정이 있음</strong>: 맥락 절단, 15단계, 오류 0점, 외부 서버 의존. 저장된 출력은 점수 63.8, 성공률 35.8%, 오류율 0.0(GPT-3)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>환경: Wikipedia API(search는 첫 5문장 또는 유사 항목 5개, lookup은 다음 문장, finish)</td>
+<td><code>wikienv.py</code>가 <code>en.wikipedia.org</code>를 <strong>실시간 스크레이핑</strong>(<code>requests</code> + BeautifulSoup). <code>search</code>는 첫 5문장, 실패 시 <code>Similar: [상위 5개]</code>, <code>lookup</code>은 키워드를 포함한 문장을 순서대로</td>
+<td><strong>동작 일치.</strong> 고정 스냅샷이 아니라 시점에 따라 결과가 달라져 재현성이 낮음. 논문이 직접 &quot;라벨이 낡았다&quot;고 쓴 것(부록 A.2)과 같은 원인</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>HotpotQA 평가는 EM</td>
+<td><code>normalize_answer</code>(소문자, 구두점·관사 제거, 공백 정리) 후 완전 일치. 단계 한도 안에 <code>finish</code>하지 않으면 <code>finish[]</code>(빈 답)로 처리해 오답</td>
+<td>일치. 한도 초과는 ReAct 단독 줄에서 틀린 것으로 셈(ReAct→CoT-SC는 이 경우에 후퇴)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>퓨샷 예시: HotpotQA 6개, FEVER 3개, ALFWorld 유형마다 3개(그중 2개 사용), WebShop 한 샷</td>
+<td><code>webthink_simple6</code>(6개), <code>webact_simple6</code>(6), <code>cotqa_simple6</code>, <code>webqa_simple6</code>, FEVER 각 3개, ALFWorld 유형마다 3개, WebShop 1개</td>
+<td><strong>일치.</strong> 모든 방법 프롬프트가 같은 예시에서 만들어졌음(Act는 ALFWorld에서 18/18 확인)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>CoT-SC 21 표본(온도 0.7), 결합 규칙 두 개, PaLM, 미세조정 3,000 궤적</td>
+<td>없음</td>
+<td><strong>재현 불가.</strong> PaLM은 비공개이고 결합 규칙·CoT-SC·미세조정 코드가 없음. GPT-3 <code>text-davinci-002</code>는 구형 완성 모델이라 현재 사용 가능 여부를 확인하지 않았음</td>
+</tr>
+</tbody>
+</table>
+<p>FEVER notebook에 GPT-3 실행 출력이 있습니다(500개 모두, 정확도 54.0%, NEI 재현율 29.6%, <code>03</code> §5). HotpotQA·ALFWorld notebook의 셀에는 출력이 남아 있지 않습니다.</p>
+<h2>2. 주장 검증 (C1–C13)</h2>
+<p>판정: 재현됨 / 부분 / 약함 / 반박 후보 / 검증 불가. 이후 문헌은 별도 표시가 없으면 arXiv 초록 수준으로만 읽었습니다(<code>02</code> §2).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>ReAct가 Act보다 두 지식 과제에서 낫다 (Sec 3.3, 표 1)</td>
+<td><strong>약함(문항 수 의존)</strong></td>
+<td>차는 HotpotQA +1.7, FEVER +2.0%p. n=500이면 구분 불가(z 0.6), 전체 dev면 유의(z 2.3, 2.9). 논문이 문항 수를 적지 않음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>HotpotQA에서 ReAct가 CoT보다 약간 못하다 (27.4 대 29.4)</td>
+<td><strong>약함</strong></td>
+<td>n=500이면 차이 없음(z −0.7), 전체면 유의(z −2.7). 라벨 모호성 보정 불확실성이 이보다 큼(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>FEVER에서 ReAct가 CoT보다 낫다 (60.9 대 56.3)</td>
+<td><strong>약함, 그림 2와 불일치</strong></td>
+<td>그림 2의 CoT 선은 59.3(차 1.6%p). 표 1의 값이 맞다면 n=500에서 z 1.5</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>최선은 ReAct와 CoT-SC의 결합이고 CoT-SC를 &quot;유의하게, 일관되게&quot; 앞서며 3–5개로 21개에 도달 (Sec 3.3, 그림 2)</td>
+<td><strong>부분</strong></td>
+<td>결합이 ReAct 단독과 CoT보다 낫다는 방향은 안정적(HotpotQA 짝 z 2.3 이상). CoT-SC 대비 이득은 HotpotQA +0.8(CoT-SC→ReAct)과 +1.7(ReAct→CoT-SC)로 n=500에서 구분 불가이고 논문에 검정이 없음. &quot;3–5개&quot;는 HotpotQA에서 맞고 FEVER에서 경계. 비용(호출 수·토큰)은 비교되지 않음(<code>03</code> §1.4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>환각이 CoT의 주된 실패(56%)이고 ReAct는 더 근거가 있다 (표 2, Sec 3.3 A)</td>
+<td><strong>재현됨(대비), 정의 단서</strong></td>
+<td>50개 환산 28 대 0, Fisher p ≈ 4×10⁻¹¹. 단 범주가 비대칭이고 ReAct 실패 줄이 50개로 환산되지 않음(합 99%). 주석자 수·일치도 없음. &quot;거짓양성 14% 대 6%&quot;는 p = 0.32로 구분 불가</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>미세조정하면 ReAct가 네 방법 중 최선이고 작은 모델이 큰 모델의 프롬프트를 이긴다 (그림 3, Sec 3.3)</td>
+<td><strong>부분</strong></td>
+<td>ReAct 대 Standard·CoT는 유의(z 2.5 이상). ReAct 대 Act는 구분 불가(+1.1, +1.3%p). 8B 미세조정 대 62B 프롬프트 +1.6%p는 n=500에서 표본 오차 안. 후속 FireAct(2310.05915, 초록)가 비슷한 방향(에이전트 궤적 미세조정의 이득)을 보임</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>ALFWorld에서 ReAct가 Act와 BUTLER를 크게 앞선다 (표 3, 절대 34%)</td>
+<td><strong>재현됨(방향), 크기 단서</strong></td>
+<td>71 대 45(z 4.5), 57 대 37(평균 대 최선, z 3.35)으로 표본 오차 위. 그러나 34%p는 best-of-6 대 best-of-8이고 평균 기준은 약 20%p. 프롬프트 퍼짐이 23%p(<code>03</code> §3). Act 평균 미보고</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>ReAct가 ReAct-IM보다 낫다 (71 대 53, 6유형 중 5유형)</td>
+<td><strong>부분</strong></td>
+<td>best 줄만 유의(z 3.1). 평균 줄은 57 대 48, p = 0.18이고 유형별은 6유형 중 2유형만 p &lt; 0.05. ReAct-IM 프롬프트가 저장소에 없음(D5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>생각이 행동을 이끌고 사람이 읽고 고쳐서 제어할 수 있다 (A9, 그림 5, 부록 A.3)</td>
+<td><strong>검증 불가 / 반박 후보</strong></td>
+<td>근거는 일화 하나(생각 두 개 편집)입니다. 후속 &quot;Brittle Foundations&quot;(2405.13966, 초록)는 성능이 생각의 내용과 교차 구조에 거의 영향받지 않고 예시-질의 유사도에 좌우된다고 보고합니다. 충실성 문헌(13번 <code>../cot_faithfulness/</code>, 33번 <code>../unfaithful_cot_explanations/</code>)은 CoT가 사후 합리화일 수 있음을 보입니다. ReAct의 생각이 행동의 원인인지는 이 논문이 재지 않았습니다</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>WebShop에서 한 샷 ReAct가 IL·IL+RL보다 절대 10% 높다 (표 4)</td>
+<td><strong>재현됨(방향), 단서</strong></td>
+<td>40.0 대 29.1·28.7(z 3.7–3.8). 단일 프롬프트·단일 실행, 기준선 값 일부가 500문항 정수 개수가 아님. 코드는 맥락 절단과 15단계 한도 사용(D6)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>ReAct 프롬프팅은 다른 대형 모델(GPT-3)에서도 효과적이다 (부록 A.1, 표 5)</td>
+<td><strong>부분(선택 보고)</strong></td>
+<td>보고된 두 과제(HotpotQA, ALFWorld)에서는 GPT-3가 높음. README의 FEVER 54, WebShop 35.8은 PaLM보다 낮고 논문에 없음. 표 5의 PaLM 29.4는 표 1과 불일치</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>ReAct는 닫힌 루프에서 추론과 행동을 합친 첫 LLM 시연이다 (Sec 4)</td>
+<td><strong>새로움 주장, 한정</strong></td>
+<td>Inner Monologue가 선행이고 논문도 인정(차이는 생각의 종류). WebGPT·SayCan과도 겹치므로 &quot;생각을 행동 공간의 원소로 일반화해 여러 과제에 보였다&quot;로 인용하는 편이 안전(<code>02</code> §1)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>외부 정보를 쓰는 ReAct는 환각이 적어 신뢰할 수 있다 (Sec 3.3)</td>
+<td><strong>부분</strong></td>
+<td>환각 감소(C5)는 지지됨. 그러나 거짓양성 6%(정답이 환각된 추론에서 나옴)가 남고, 검색 결과 오류가 실패의 약 23%를 만든다는 보고(ReAct 실패 줄의 문제 단서 포함). FEVER GPT-3 실행에서 NEI 재현율 29.6%는 &quot;증거가 없다&quot;를 선언하지 못하는 방향의 오류</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌이 확인·수정한 것</h2>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>확인</th>
+<th>수정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Brittle Foundations of ReAct (2405.13966, 초록)</td>
+<td>예시 의존성(유사 예시가 있으면 성능이 오름)</td>
+<td>생각의 내용과 교차 구조가 성능을 이끈다는 해석을 반박. 본문 미확인이라 크기와 조건은 모름</td>
+</tr>
+<tr>
+<td>FireAct (2310.05915, 초록)</td>
+<td>에이전트 궤적 미세조정의 이득</td>
+<td>검색 API가 Google이고 GPT-4가 궤적을 만든 점이 다름</td>
+</tr>
+<tr>
+<td>13번 <code>../cot_faithfulness/</code>, 33번 <code>../unfaithful_cot_explanations/</code></td>
+<td>CoT 설명이 모델 결정의 실제 이유가 아닐 수 있음</td>
+<td>ReAct의 생각에 직접 적용한 연구는 이 분석에서 확인하지 못함</td>
+</tr>
+<tr>
+<td><code>../agentic_eval_randomness/</code>, <code>../agents_that_matter/</code></td>
+<td>에이전트 벤치마크의 단일 실행·선택 보고 문제</td>
+<td>ReAct의 best-of-6 보고와 문항 수 미기재에 해당</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 라이선스, 학회, 재현</h2>
+<ul>
+<li><strong>라이선스:</strong> arXiv abs 페이지에서 CC BY 4.0 확인(2026-12-05). PDF에서 <code>©</code>·copyright·license 검색 결과 없음(저자 소속 Google Research 표기만). 코드는 MIT.</li>
+<li><strong>학회:</strong> ICLR 2023 구두. 공식 목록 <code>iclr.cc/static/virtual/data/iclr-2023-orals-posters.json</code>에서 제목과 저자 7명을 확인했고 decision &quot;Accept: notable-top-5%&quot;, eventtype Oral입니다(id 12647, iclr.cc/virtual/2023/oral/12647, OpenReview WE_vluYUL-X). 같은 제목의 포스터 항목(id 11003)도 같은 decision으로 있습니다(2026-12-05). reading_list의 &quot;ICLR 2023 △&quot;를 ✓로 올립니다.</li>
+<li><strong>재현:</strong> 모델 추론, 환경 실행, API 호출은 하지 않았습니다. PaLM-540B는 비공개이고 공개 코드는 GPT-3 판이며 환경이 실시간 Wikipedia와 외부 WebShop 서버라서, 같은 조건의 재현은 어렵습니다.</li>
+</ul>
+</section></body></html>
