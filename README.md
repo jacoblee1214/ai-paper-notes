@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(89편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(90편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · EMNLP 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (3) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · EMNLP 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -163,6 +163,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-28 | [AWQ의 "활성 크기로 고른 1% 채널을 스케일로 보호한다"를 직접 구현해 확인한 기록: 식 2의 가정이 깨지는 지점, 그리고 scale과 clipping 중 무엇이 일했나](papers/awq/) | Lin et al.의 AWQ를 PyTorch로 짜서(α 격자 탐색, 가중치 clipping, 그룹 INT4/INT3, pytest 20개) 확인했습니다. 식 2의 오차비 1/s는 s가 1.5 이하일 때 맞고 s = 2에서 그룹의 17-20%가 Delta 불변 가정을 깨며, 출력 오차는 s가 2-3일 때 최소입니다. GPT-2 small과 Pythia-160M(W4, W3, 그룹 128, pile-10k 보류 문서 64개)에서 채널 보호 기준은 활성이 가중치 노름과 무작위보다 낫고(Holm p 0.003 이하), AWQ scale은 W3에서 RTN 대비 perplexity를 12%, 37% 낮추지만 W4의 GPT-2에서는 RTN과 구분되지 않았습니다. clipping을 더하면 W3 개선이 크게 늘어 scale의 몫은 절반 이하였습니다. Llama-2-7B W4 g128 가중치는 3.97 GB(압축비 3.4배)로 24 GB 맥에 들어갑니다. 속도는 재지 않았고 공식 코드는 읽기만 했습니다. |
+
+## Nature 2024 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [Model collapse 논문의 이론식과 OPT-125m 그림을 다시 계산했다: 식 5는 맞지 않고, 퍼플렉시티는 1세대에서 한 번 뛴다](papers/curse_of_recursion/) | Shumailov 외의 model collapse 논문을 닫힌 식, 정확한 선형대수, PDF 벡터 그림 판독으로 다시 계산했습니다. 1차원 가우시안의 정확식 E[R] = σ²[Σ1/M_i + 2(1 − Πc(M_i))]에 대해 v3 식 4는 선행 차수에서 맞고(0.997–1.04배) v1 식은 0.70–0.73배로 틀렸으며, 식 5(위험의 분산)는 정확값(2.5N²σ⁴/M²)의 0.5–0.8배입니다. 붕괴의 시간 척도는 약 1.4 M세대이고 세대가 M을 넘으면 위험의 발산은 평균의 임의 보행이 전부입니다. OPT-125m의 test 퍼플렉시티는 1세대에서 33.8 → 60.7로 한 번 뛰고 이후 52.3까지 내려가(세대 2–9 기울기 −0.23, p=0.0015) 누적 악화의 증거가 아닙니다. 오차 막대는 모두 1.4로 시드 SD가 아니고, LLM 실험은 꼬리 소실을 직접 재지 않았습니다. 공개 코드는 필수 파일이 없어 재현할 수 없습니다. 시뮬레이션, 학습, 추론은 하지 않았습니다. |
 
 ## NeurIPS 2024 포스터 (1)
 
