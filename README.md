@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(97편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(98편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (2) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (9) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (2) · ICML 2026 (2) · ICML 2026 워크숍 (1) · NeurIPS 2026 (2) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (9) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -40,6 +40,13 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (2) · ICML 2026
 |---|---|---|
 | 2026-11-23 | [AgentDebug의 이득은 진단 덕분인가: 숫자와 코드로 다시 본 Zhu et al.](papers/agentdebug/) | 에이전트 실패의 근본 원인 단계를 LLM이 찾아 교정 피드백으로 재실행시키는 AgentDebug의 표를 다시 계산하고 공식 코드와 대조했습니다. 탐지 우위는 일부 환경에서 표본 오차 안이고, '최대 26% 향상'은 상대가 아니라 한 백본의 26포인트이며, 이득의 상당 부분은 같은 시도 수의 Best-of-N으로 설명됩니다. |
 
+## NeurIPS 2026 (2)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [캡을 씌운 코딩 평가: 상한 초과는 정확히 검정되지만 정직 모델의 정확도에 따라 눈이 어두워진다](papers/capcode/) | 코딩 테스트에 무작위 캡 값을 넣어 정직한 풀이의 기대 점수를 100 % 아래로 묶고, 상한을 넘는 점수를 이항 검정으로 부정행위의 증거로 쓰는 방법입니다. 표 6·7의 p값을 과제 100개, 케이스 1000개로 모두 재현했고, 상한 설계의 수학은 맞지만 원래 정확도가 낮은 모델의 소량 부정행위는 상한 아래에 남으며, 가까운 모델의 순위 구분에는 큰 표본이 필요했습니다. 보상 CapReward는 36개 비교 모두 부호가 유리하나 시드 3개라 보정 후 일부만 유의했습니다. |
+| 2026-12-03 | [Precise but Uncoupled 다시 계산해 보기: 업테이크 격차는 정의가 만든 부분이 크다](papers/precise_uncoupled/) | 다중 에이전트 수학 풀이에서 리뷰어의 오류 검출 정밀도는 높은데 답은 덜 바뀐다는 논문입니다. 공개 결과로 표 1과 표 10·11을 재현했고, 업테이크 33.6% 대 93.5%는 저자 자신의 대칭 엄격 정의에서 PER 38.3% 대 Broadcast 29.5%로 순서가 뒤집힘을 확인했습니다. Broadcast의 정확도 우위는 티어 4–5에서만 보정 뒤 유의하고, 개입 EMB는 기본 PER보다 업테이크 지표가 낮습니다. |
+
 ## ICML 2026 포스터 (1)
 
 | 날짜 | 글 | 요약 |
@@ -51,12 +58,6 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (2) · ICML 2026
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-22 | [SWE-bench에서 "해결"된 패치는 정말 해결된 걸까: 부풀림 6.4%p의 구간](papers/swebench_solved_issues/) | SWE-bench Verified에서 해결로 판정된 패치 877개를 개발자 테스트 전체와 LLM 차별 테스트로 다시 검사한 연구입니다. 공개 결과 파일로 표를 모두 재계산했고, 6.4%p 부풀림이 사실은 5.0–8.4%p 구간의 값이며 29.6%가 탐지 모델에 따라 28~48%로 바뀐다는 점을 확인했습니다. |
-
-## NeurIPS 2026 (1)
-
-| 날짜 | 글 | 요약 |
-|---|---|---|
-| 2026-12-03 | [Precise but Uncoupled 다시 계산해 보기: 업테이크 격차는 정의가 만든 부분이 크다](papers/precise_uncoupled/) | 다중 에이전트 수학 풀이에서 리뷰어의 오류 검출 정밀도는 높은데 답은 덜 바뀐다는 논문입니다. 공개 결과로 표 1과 표 10·11을 재현했고, 업테이크 33.6% 대 93.5%는 저자 자신의 대칭 엄격 정의에서 PER 38.3% 대 Broadcast 29.5%로 순서가 뒤집힘을 확인했습니다. Broadcast의 정확도 우위는 티어 4–5에서만 보정 뒤 유의하고, 개입 EMB는 기본 PER보다 업테이크 지표가 낮습니다. |
 
 ## NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1)
 
