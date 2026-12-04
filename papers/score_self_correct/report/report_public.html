@@ -1,0 +1,1156 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SCoRe 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Training Language Models to Self-Correct via Reinforcement Learning (SCoRe, arXiv:2409.12917) 분석 리포트</h1>
+<p class="meta">Kumar, Zhuang, Agarwal, Su 외 · arXiv v2 (2024-10-04) · ICLR 2025 구두 (공식 목록 id 31899, 2026-12-05) · 코드·모델 비공개(Gemini) · 분석일 2026-12-05 · arXiv CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>SCoRe의 양의 Δ는 표본 오차 위입니다.</strong> 같은 모델의 t1 대 t2를 표의 Δ^{i→c}, Δ^{c→i}에서 개수로 복원하면 MATH500에서 오답 → 정답 29 대 정답 → 오답 7(정확 McNemar p = 3.1e-4, Holm 0.0028), HumanEval에서 25 대 5입니다. 기본 모델은 반대로 23 대 79로 유의하게 나빠집니다(<code>03</code> §4).</li>
+<li><strong>정답을 망치는 수정이 크게 준 것이 핵심입니다.</strong> 첫 시도가 정답인 문항 중 두 번째에 오답이 된 비율이 MATH500에서 기본 30.0%에서 SCoRe 2.3%입니다. 이 지표는 2단계 보상 형성(정답 → 오답 −10)이 직접 벌하는 대상입니다(<code>03</code> §4.1, §8).</li>
+<li><strong>Acc@t2 우위의 일부는 Acc@t1 상승이고, 단일 턴 RL 대비 순이득은 표본 오차 안입니다.</strong> SCoRe의 Acc@t1이 7.4%p 높고, 표 4의 단일 턴 RL(Acc@t1 61.8) 대비 SCoRe Acc@t2(64.4)는 +2.6%p(13문항)로 p ≈ 0.23입니다(<code>03</code> §5).</li>
+<li><strong>절제와 추론 계산량 결과는 표본 오차 안입니다.</strong> 1단계 제거 −3.0%p(15문항), 보상 형성 제거 −1.8%p(9문항)이고 학습 시드가 하나뿐입니다. 순차 대 병렬의 +3.1%p(15문항)도 p가 6e-5에서 0.40 사이입니다(<code>03</code> §7, §9).</li>
+<li><strong>&quot;SFT는 분포 이동 때문에 실패한다&quot;의 직접 증거는 그림 5 한 장입니다.</strong> 첫 시도가 좋아져 고칠 오답이 줄어든 효과와 일반화 실패가 배제되지 않았고, SFT 데이터 크기도 적혀 있지 않습니다. 반면 Pair-SFT D+의 0/0(수정 안 함) 붕괴는 지지됩니다(<code>03</code> §4, §6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 학습, 설치, 다운로드는 하지 않았습니다.</strong> 논문 표의 값만으로 정수 복원과 검정을 수 초 안에 돌렸습니다.</li>
+<li><strong>논문 수치의 재현은 불가능합니다.</strong> Gemini 1.0 Pro, 1.5 Flash는 비공개이고 코드·체크포인트·결과 파일이 없습니다. 오픈 모델로 재현했다는 논문은 검색에서 찾지 못했습니다(<code>02</code> §4).</li>
+<li><strong>오픈 모델 소규모 재학습은 GPU가 필요합니다</strong>.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Training Language Models to Self-Correct via Reinforcement Learning (SCoRe)</h1>
+<p>arXiv:2409.12917v2 (2024-10-04, 최신판). Kumar, Zhuang, Agarwal, Su 외 (Google DeepMind). ICLR 2025 구두. 분석일 2026-12-05. 쪽·절·표 번호는 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>대상은 <strong>내재적 자기 수정</strong>(외부 입력 없이 모델이 자기 첫 답을 고치는 것, Sec 1, 3)입니다. Huang 외(2023), Kamoi 외(2024)가 현대 LLM에서 거의 효과가 없다고 보고한 설정입니다(<code>cannot_self_correct/</code>, <code>self_correction_survey/</code>).</li>
+<li>정식화(Sec 3): 문제 x, 이전 시도 ŷ_{1:l}, 보조 지시 p_{1:l}가 주어질 때 정책 π_θ가 (l+1)번째 시도를 낸다. 목표는 시도 보상의 합을 최대화하는 것입니다(식 1). l = 2회(두 번 시도)만 다룹니다.</li>
+<li>학습 중에는 오라클 보상 r̂(y, y*)(정답 비교기, 테스트 통과)를 쓰지만 <strong>평가 중에는 쓰지 않습니다</strong>. 두 번째 시도의 지시문은 정답 여부를 알려 주지 않고 &quot;오류가 있을 수 있으니 고치라&quot;고만 합니다(Sec 6, 부록 C).</li>
+</ul>
+<h2>2. 지표 (Sec 3, 끝 단락)</h2>
+<table>
+<thead>
+<tr>
+<th>기호</th>
+<th>정의</th>
+<th>분모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Acc@t1, Acc@t2</td>
+<td>첫·두 번째 시도의 정확도</td>
+<td>전체 문항</td>
+</tr>
+<tr>
+<td>Δ(t1,t2)</td>
+<td>Acc@t2 − Acc@t1</td>
+<td>전체 문항</td>
+</tr>
+<tr>
+<td>Δ^{i→c}(t1,t2)</td>
+<td>첫 시도 오답이 두 번째에 정답이 된 문항의 비율</td>
+<td><strong>전체 문항</strong> (표 1–3의 값)</td>
+</tr>
+<tr>
+<td>Δ^{c→i}(t1,t2)</td>
+<td>첫 시도 정답이 두 번째에 오답이 된 문항의 비율</td>
+<td><strong>전체 문항</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>항등식: <strong>Δ = Δ^{i→c} − Δ^{c→i}</strong>, Acc@t2 = Acc@t1 + Δ^{i→c} − Δ^{c→i}. 표 1–4의 모든 행이 0.05%p 이내로 맞습니다(<code>03</code> §2).</li>
+<li>Δ^{c→i}는 &quot;수정이 만든 새 오류&quot;(정답을 망치는 회귀)에 해당하는 양입니다. 다만 이 논문의 값은 전체 문항 대비이고, &quot;정답이었던 문항 대비&quot; 조건부 비율은 따로 계산해야 합니다(기본 모델 MATH에서 15.8% 대 30.0%, <code>03</code> §4).</li>
+</ul>
+<h2>3. 방법</h2>
+<p><strong>학습 신호와 기준 알고리즘.</strong> REINFORCE + 기준 정책 대비 KL 벌점(Ahmadian 외 2024; 식 2). 보상은 이진(MATH는 답 일치, 코드는 모든 테스트 통과).</p>
+<p><strong>SFT 쪽 기준선 (Sec 4).</strong> Gemini 1.5 Flash에서 두 번 시도하는 흔적을 대량 생성해서</p>
+<ul>
+<li><strong>STaR</strong>(D_STaR): 오답을 정답으로 고친 흔적만 남겨 SFT, 3회 반복. D+ 변형은 정답 → 정답 쌍을 더함.</li>
+<li><strong>Pair-SFT</strong>(D_SFT, Welleck 외 2023의 한 모델 변형): 같은 문제의 오답과 정답을 짝지어 SFT, 1회. D+ 변형은 정답 → 정답 쌍을 더함.</li>
+</ul>
+<p><strong>SCoRe (Sec 5, 그림 7).</strong></p>
+<ul>
+<li><strong>1단계(식 3):</strong> 두 번째 시도의 보상을 최대화하되 첫 시도의 분포를 기본 모델에 KL(β2)로 묶어 두 시도를 &quot;분리(decouple)&quot;해 붕괴를 막는 초기화를 만듭니다.</li>
+<li><strong>2단계(식 4):</strong> 두 시도 모두의 보상을 최대화하고, 두 번째 시도에 보너스 b̂ = α(r̂(y2) − r̂(y1))를 더합니다(Sec 5.2). 오답 → 정답을 크게 보상하고 정답 → 오답에 큰 벌점을 줍니다.</li>
+<li>하이퍼파라미터(표 5): MATH는 Gemini 1.5 Flash, lr 5e-6, 3000단계, 배치 512, 온도 1.0, α = 10, β1 = 0.01, β2 = 0.1. 코드(MBPP)는 Gemini 1.0 Pro, lr 1e-5, 1500단계, 배치 128, α = 10, β1 = 0.01, β2 = 0.25.</li>
+<li>상세: 첫 시도 정답 비율을 키우려고 기본 모델에서 반복 샘플링한 첫 시도를 오프라인 프롬프트로 섞는 경우가 있습니다(Sec 5.3).</li>
+</ul>
+<h2>4. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 (Sec 4)</td>
+<td>STaR, Pair-SFT의 자기 수정 (MATH500)</td>
+<td>Pair-SFT Δ +1.8, STaR(D+) +0.4, D_STaR −14.2, Pair-SFT D+는 0.0 (두 방향 모두 0)</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>첫·두 번째 응답 간 편집 거리 비율 분포</td>
+<td>STaR D+ 는 0 근처에 몰림. SFT도 보수적</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>고정 첫 시도 대 자기 생성 첫 시도의 수정률 (훈련 진행에 따라)</td>
+<td>고정 훈련 0.06→0.27, 고정 검증 0.036→0.052, 자기 생성 검증 0.047→0.020 (그림에서 읽은 값)</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>표준 다회차 RL의 붕괴, 1단계의 효과</td>
+<td>(a) 훈련 정확도 곡선, (b) 두 번째 시도에서 다른 답을 내는 빈도</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>MATH500 주 결과</td>
+<td>SCoRe Acc@t1 60.0, Acc@t2 64.4, Δ +4.4, Δ^{i→c} 5.8, Δ^{c→i} 1.4</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>HumanEval (MBPP로 학습), MBPP-R</td>
+<td>SCoRe Δ +12.2, Acc@t2 64.6, MBPP-R 60.6 (기본 47.3, Pair-SFT 59.8)</td>
+</tr>
+<tr>
+<td>그림 1 오른쪽, Sec 6.2</td>
+<td>추론 계산량: 32개 예산에서 병렬 +7.4 대 순차 포함 +10.5</td>
+<td>온도 0.7, 자기 일관성</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>절제 (MATH500)</td>
+<td>다회차 학습 제거 Δ −2.4, 1단계 제거 +2.2, 보상 형성 제거 +2.6, 2단계에 STaR +2.2</td>
+</tr>
+<tr>
+<td>부록 A.1, 그림 8</td>
+<td>10번 시도까지</td>
+<td>SCoRe는 2회 후 조금 오르다 정체, Pair-SFT는 2회 이후 오르지 않음, 기본 모델은 첫 시도를 못 넘음</td>
+</tr>
+<tr>
+<td>부록 A.2, 그림 9</td>
+<td>할인율 γ = 0.8, α = 1.0에서도 붕괴</td>
+<td>곡선만</td>
+</tr>
+</tbody>
+</table>
+<p><strong>설정.</strong> MATH: Lightman 외(2023)의 분할을 따라 MATH 학습 + 테스트 4,500문항으로 학습하고 나머지 500문항(MATH500)으로 평가. 코드: MBPP로 학습, HumanEval(164문항)로 평가, 평가는 탐욕 디코딩(온도 0)이고 추론 계산량 실험만 온도 0.7. 체크포인트는 &quot;가장 높은 훈련 보상&quot; 기준(Sec 6).</p>
+<h2>5. 논문이 인정한 한계 (Sec 7)</h2>
+<ul>
+<li>인프라 문제로 두 번 시도까지만 학습했고 더 많은 회차는 같은 효과가 아닐 수 있다.</li>
+<li>1단계와 2단계를 합치는 일은 미래 과제.</li>
+<li>메타 전략 학습은 표준 미세조정을 넘어서는 정규화(진행 보상)가 필요하다고 해석.</li>
+</ul>
+<h2>6. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>SFT 변형은 분포 이동 또는 행동 붕괴 때문에 자기 수정을 못 배운다</td>
+<td>Sec 4, 표 1, 그림 4, 5</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>표준 다회차 RL도 붕괴한다</td>
+<td>Sec 5, 그림 6</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>SCoRe는 MATH에서 처음으로 유의하게 양의 내재 자기 수정(Δ +4.4)을 보인다</td>
+<td>Sec 6.1, 표 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>코드에서도 자기 수정(+12.2)과 오프라인 수리(MBPP-R)가 좋아진다</td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>순차 자기 수정은 같은 샘플 수의 병렬 샘플링보다 효율적이다</td>
+<td>Sec 6.2, 그림 1 오른쪽</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>1단계, 보상 형성, 온폴리시 RL이 모두 필요하다</td>
+<td>Sec 6.3, 표 4, 그림 6</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>초록: 기본 모델 대비 자기 수정을 MATH에서 15.6%, HumanEval에서 9.1% 개선</td>
+<td>초록, Sec 1, 표 2·3</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 한계 (우리가 본 것, 검증은 <code>03</code>·<code>04</code>)</h2>
+<ul>
+<li>모델이 비공개(Gemini 1.0 Pro, 1.5 Flash)이고 코드와 체크포인트, 문항별 결과가 없습니다. 모델 버전 문자열도 적혀 있지 않습니다.</li>
+<li>모든 결과는 탐욕 디코딩 1회 실행이고 시드, 반복, 표준편차가 없습니다.</li>
+<li>STaR, Pair-SFT의 학습 데이터 크기와 하이퍼파라미터가 적혀 있지 않아 &quot;SFT 실패&quot;가 데이터 양 때문인지 가릴 수 없습니다.</li>
+<li>두 번째 시도의 지시문은 정답일 때도 &quot;오류가 있을 수 있다&quot;고 말합니다. 기본 모델 MATH에서 정답의 30%를 망치는 것(<code>03</code> §4)은 이 지시문의 영향이 클 수 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보 (논문 Sec 1, 2와 우리가 읽은 이웃 분석)</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>대표</th>
+<th>SCoRe와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>프롬프트 기반 자기 수정</td>
+<td>Self-Refine(Madaan 외 2023), RCI(Kim 외 2023), Reflexion(Shinn 외 2023)</td>
+<td>표 2의 Self-Refine 기준선. Sec 2는 Reflexion과 RCI의 이득을 정답 라벨 사용에서 온 것으로 서술(Huang 외 2023 계열의 해석을 이어받음). 우리의 <code>reflexion/</code>(119번)은 코드와 로그에서 이를 확인(외부 성공 신호로 재시도)</td>
+</tr>
+<tr>
+<td>내재적 자기 수정은 안 된다</td>
+<td>Huang 외(2023), Kamoi 외(2024), Tyen 외(2024)</td>
+<td><code>cannot_self_correct/</code>(6번)는 프롬프트만 쓴 설정에서 안 된다는 결과, <code>self_correction_survey/</code>(7번)는 &quot;대규모 미세조정이 필요하다&quot;는 서베이 주장을 이후 연구가 수정(온폴리시 RL)했다고 적음. SCoRe가 그 온폴리시 RL 사례에 해당하는지는 카드가 지목하지 않아 확인하지 못했습니다(시기상 이 논문이 가장 가까움)</td>
+</tr>
+<tr>
+<td>수정 데이터 SFT</td>
+<td>STaR(Zelikman 외 2022), Welleck 외(2023, 별도 corrector 모델), Pair-SFT는 그 한 모델 변형</td>
+<td>Sec 4에서 실패 모드를 분석하는 대상</td>
+</tr>
+<tr>
+<td>다회차 자기 개선 + 교사</td>
+<td>RISE(Qu 외 2024, arXiv:2407.18219)</td>
+<td>가장 가까운 선행. RISE는 오라클 교사(더 강한 모델) 개선을 쓰고 이득이 작다고 SCoRe가 서술. 이 저장소에는 분석이 없음</td>
+</tr>
+<tr>
+<td>오류 위치</td>
+<td>Tyen 외(2024)</td>
+<td>오류 위치를 주면 수정이 가능하다는 결과(<code>error_location_correction/</code>, 2번). SCoRe는 &quot;위치를 모델이 모른다&quot;는 설정에서 학습으로 푼다</td>
+</tr>
+<tr>
+<td>코드 수리</td>
+<td>Self-Debug(Chen 외 2023), Olausson 외(2023)</td>
+<td>실행 피드백이 있는 설정. <code>self_repair/</code>(1번)는 피드백 품질이 이득을 정함. SCoRe는 실행 피드백이 없는 설정에서 코드 오프라인 수리(MBPP-R)도 평가</td>
+</tr>
+<tr>
+<td>다회차 RL 도구</td>
+<td>REINFORCE(Ahmadian 외 2024), ArCHer(Zhou 외 2024), 다회차 DPO(Xiong 외 2024)</td>
+<td>학습 기계는 Ahmadian 외를 그대로 씀. SCoRe의 기여는 알고리즘 기계가 아니라 &quot;붕괴를 막는 초기화와 보상 형성&quot;</td>
+</tr>
+<tr>
+<td>학습 가능한 검증기</td>
+<td><code>prm_verify_step/</code>(102), <code>training_verifiers/</code>(104)</td>
+<td>SCoRe는 별도 검증기 없이 자체 정책이 판단한다</td>
+</tr>
+</tbody>
+</table>
+<h3>구성 요소별 출처</h3>
+<ul>
+<li><strong>한 모델이 풀이와 수정을 모두 함:</strong> Welleck 외(2023)는 별도 corrector 모델을 쓰고, SCoRe는 이를 한 모델로 합침(논문 Sec 2).</li>
+<li><strong>오답 → 정답을 보너스, 정답 → 오답을 벌점:</strong> 식 4의 b̂ = α(r2 − r1). 보상 형성(potential-style) 일반 기법과의 관계는 논문이 다루지 않았다. 이 저장소 밖의 RL 문헌은 확인하지 않았습니다.</li>
+<li><strong>1단계 KL 구속:</strong> 두 번째 시도의 보상만 최적화하고 첫 시도는 기본 모델에 묶는 설계(식 3). 선행 출처는 논문에 적혀 있지 않습니다(메타러닝의 기억 문제와 유비, Yin 외 2019).</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석과 SCoRe의 위치</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>번호</th>
+<th>SCoRe와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cannot_self_correct/</code></td>
+<td>6</td>
+<td>프롬프트만으로는 안 된다는 결과. SCoRe 표 2의 기본 모델 행(Δ −11.2)은 이를 지지하고(정답의 30%를 망침), <strong>SCoRe는 &quot;학습으로는 된다&quot;는 답</strong>. 둘 다 한 가지 지시문 설정이다(아래 §3)</td>
+</tr>
+<tr>
+<td><code>self_correction_survey/</code></td>
+<td>7</td>
+<td>서베이 분류로는 &quot;학습 기반, 외부 피드백 없음, 오라클은 학습 보상으로만 사용&quot;에 해당</td>
+</tr>
+<tr>
+<td><code>self_repair/</code></td>
+<td>1</td>
+<td>코드 수리의 이득이 피드백 품질에 달림. SCoRe의 코드 설정은 피드백이 없고 모델이 스스로 고침</td>
+</tr>
+<tr>
+<td><code>reflexion/</code></td>
+<td>119</td>
+<td>외부 신호가 있는 언어 반성. SCoRe는 외부 신호 없이 가중치를 학습하는 쪽. 같은 &quot;고친다&quot;는 말이지만 통제 변수가 다름</td>
+</tr>
+<tr>
+<td><code>error_location_correction/</code></td>
+<td>2</td>
+<td>오류 위치를 알면 수정이 된다. SCoRe의 Δ^{i→c}는 위치를 모델이 알아내야 하는 설정</td>
+</tr>
+<tr>
+<td><code>self_debug/</code></td>
+<td>—</td>
+<td>실행 결과를 피드백으로 쓰는 코드 자기 수정</td>
+</tr>
+</tbody>
+</table>
+<p>(관련 분석 중 <code>swe_agent/</code>, <code>agentdebug/</code>, <code>mast/</code>는 에이전트 궤적 수준 문제로 SCoRe의 단일 문제 두 번 시도 설정과 거리가 멀다.)</p>
+<h2>3. 평가 설정의 위치 (서베이 분류에 맞춘 점검)</h2>
+<ul>
+<li>Kamoi 외(2024)의 공정 설정 기준(<code>self_correction_survey/</code> 인용 카드 2번)에 비추면: (a) 초기 프롬프트가 약하지 않은지: 기본 모델 첫 시도 52.6%는 제로샷 CoT이며 채점기와 모델 버전이 적혀 있지 않아 확인 불가. (b) 오라클 정보를 평가 중에 쓰지 않음: 지켜짐(지시문에 정답 여부 없음). (c) 병렬 샘플링과의 비교: Sec 6.2에서 같은 샘플 수로 비교하지만 표본 오차 정보가 없음(<code>03</code> §9).</li>
+<li>두 번째 시도 지시문 &quot;오류가 있을 수 있으니 고치라&quot;는 모든 문항에 고정으로 주어집니다. 이것이 기본 모델의 과수정(정답의 30%)을 일으키는 <strong>요구 특성</strong>일 수 있고, 중립 지시문 대조는 없습니다.</li>
+</ul>
+<h2>4. 공개 코드와 재현</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 PDF</td>
+<td>arXiv v2 (CC BY 4.0). 이 폴더 <code>paper/</code></td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><strong>없음.</strong> 논문 본문(<code>paper.txt</code>)에 <code>github</code> 문자열 0회, 공식 저장소 링크 없음. <code>gh search repos</code>로도 공식 저장소를 찾지 못함 (2026-12-05)</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>Gemini 1.0 Pro, 1.5 Flash. 비공개 모델이라 외부 재학습 불가</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td>문항별·궤적별 결과 파일 공개 없음</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>MATH(공개), MBPP(공개), HumanEval(공개). 수정 데이터 D_STaR, D_SFT는 비공개</td>
+</tr>
+<tr>
+<td>후속 재현</td>
+<td>arXiv API 검색(2026-12-05, 질의 6회)으로 <strong>SCoRe를 오픈 모델로 재현했다고 확인되는 논문은 찾지 못함</strong>. 가까운 후속 두 편(초록만 읽음): 2502.19613 &quot;Self-rewarding correction for mathematical reasoning&quot;(2단계 틀로 자체 생성 데이터만 써서 자기 보상과 자기 수정을 함께 학습, 1단계는 순차 기각 샘플링 SFT, 2단계는 RL), 2602.08503 &quot;Learning Self-Correction in VLMs via Rollout Augmentation&quot;(Octopus: 기존 RL이 희귀한 자기 수정 학습에 어려움을 겪는다고 서술하고 롤아웃을 재조합해 밀도를 높임). 둘 다 직접 재현이 아니고, SCoRe의 수치를 확인하거나 반박하는 실험은 초록에서 읽을 수 없음</td>
+</tr>
+</tbody>
+</table>
+<p>arXiv 질의가 레이트 리밋으로 비어 돌아온 적이 있어, 재현 논문이 없다는 판정은 &quot;검색에서 찾지 못함&quot;으로만 적습니다.</p>
+</section>
+<section class="chapter"><h1>03. 표 재계산과 통계 검정</h1>
+<p>도구: <code>analysis/recompute_tables.py</code>(표준 라이브러리, 수 초, memguard 피크 13 MB)가 <code>recompute_results.json</code>을 만듭니다. 그림은 <code>analysis/plot_figures.py</code>.</p>
+<h2>0. 입력의 한계</h2>
+<ul>
+<li>문항별 결과 파일이 없어 <strong>논문 표에 인쇄된 값만</strong> 재료입니다. 같은 모델의 두 시도(t1, t2)는 표의 Δ^{i→c}와 Δ^{c→i}가 곧 짝 불일치 수라서 문항 개수로 복원해 McNemar를 할 수 있습니다. 서로 다른 모델 사이는 짝 자료가 없어 불일치 수의 가능 범위로 p의 범위만 냅니다(§5).</li>
+<li>표본 수: MATH500 = 500문항(Sec 6), HumanEval = 164문항(표준 크기, 본문에 숫자는 없음), MBPP-R = 본문에 없음(§3). 시드와 반복 실행 수: <strong>모두 1회</strong>(탐욕 디코딩, Sec 6).</li>
+</ul>
+<h2>1. 지표 정리 (조건부 형태 포함)</h2>
+<p>n = 전체 문항, A1 = 첫 시도 정답 수, b = 오답→정답 수, c = 정답→오답 수일 때</p>
+<table>
+<thead>
+<tr>
+<th>이름</th>
+<th>식</th>
+<th>논문의 값</th>
+<th>조건부 값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Acc@t1</td>
+<td>A1/n</td>
+<td>표의 열</td>
+<td>–</td>
+</tr>
+<tr>
+<td>Acc@t2</td>
+<td>(A1 + b − c)/n</td>
+<td>표의 열</td>
+<td>–</td>
+</tr>
+<tr>
+<td>Δ(t1,t2)</td>
+<td>(b − c)/n</td>
+<td>표의 열</td>
+<td>–</td>
+</tr>
+<tr>
+<td>Δ^{i→c}</td>
+<td>b/n</td>
+<td>표의 열</td>
+<td><strong>b/(n − A1)</strong>: 오답 중 고친 비율</td>
+</tr>
+<tr>
+<td>Δ^{c→i}</td>
+<td>c/n</td>
+<td>표의 열</td>
+<td><strong>c/A1</strong>: 정답 중 망친 비율</td>
+</tr>
+</tbody>
+</table>
+<p>논문의 Δ^{i→c}, Δ^{c→i}는 전체 문항 분모라서 첫 시도 정확도가 다른 모델끼리는 직접 비교가 어렵습니다. 예를 들어 Δ^{i→c}는 구조적으로 (100 − Acc@t1)%p를 넘을 수 없어, 첫 시도가 좋아질수록 상한이 낮아집니다(<code>mechanical_bound_i2c</code>).</p>
+<h2>2. 산술 검산 (표 1–4)</h2>
+<ul>
+<li><strong>Acc@t2 = Acc@t1 + Δ^{i→c} − Δ^{c→i}, Δ = Δ^{i→c} − Δ^{c→i}</strong>: 표 1 5행, 표 2 5행, 표 3 4행, 표 4 5행(Δ = Acc@t2 − Acc@t1)이 모두 반올림 오차(0.05%p) 이내로 맞습니다(최대 편차 0.00).</li>
+<li>표 1과 표 2의 공통 행(기본 모델, STaR D+, Pair-SFT)은 같은 값입니다.</li>
+<li><strong>정수 복원:</strong> MATH500(n = 500)은 모든 값이 0.2%p 간격(정수 개수)과 맞고, HumanEval(n = 164)도 한 곳만 빼고 모두 정수 개수에서 나옵니다. **예외: 표 3 Self-Refine의 Acc@t2 = 52.5%**는 164문항에서 만들 수 없는 값입니다(86개 = 52.44%, 87개 = 53.05%). 항등식으로 복원하면 88 + 16 − 18 = 86 → 52.4%이므로 인쇄 오류(반올림 하나 틀림)로 보입니다. 결론에는 영향이 없습니다.</li>
+<li><strong>초록의 &quot;HumanEval 9.1%&quot;</strong>: 인쇄된 표 값의 차이는 12.2 − 3.0 = 9.2이지만 개수로 복원하면 SCoRe 순이득 25 − 5 = 20문항(12.20%), 기본 모델 13 − 8 = 5문항(3.05%)이고 차이는 15문항 = 9.15%입니다. 따라서 초록의 9.1은 맞습니다.</li>
+<li><strong>초록의 &quot;MATH 15.6%&quot;</strong>: 4.4 − (−11.2) = 15.6 일치. Sec 6.1의 &quot;Acc@t2 +23.0%&quot;도 일치(64.4 − 41.4).</li>
+<li><strong>Sec 6.1 본문의 두 가지 서술 오류</strong> (결론에는 영향 없음):
+<ol>
+<li>&quot;Pair-SFT 대비 10.2%와 2.6%&quot;를 Δ, Acc@t2 순으로 쓰지만 실제는 <strong>Acc@t2 +10.2, Δ +2.6</strong>입니다(순서가 바뀜).</li>
+<li>&quot;오답을 고치는 비율 14.5%(기본 9.5%), 정답을 바꾸는 비율 15.8% → 1.4%&quot;는 <strong>분모가 섞여 있습니다.</strong> 14.5%는 오답 중(29/200)의 조건부 비율이고, 같은 문장의 &quot;15.8% → 1.4%&quot;는 전체 문항 대비 표 값입니다. 같은 분모(정답 중)로 쓰면 <strong>30.0% → 2.3%</strong> 입니다. 기본 모델의 조건부 수정률은 23/237 = 9.7%라서 본문의 9.5와 0.2%p 다릅니다(23/242면 9.5%이므로 오답 수 불일치 가능성. 원인 불명).</li>
+</ol>
+</li>
+</ul>
+<h2>3. MBPP-R의 표본 수</h2>
+<p>논문에 MBPP-R 문항 수가 없습니다. 인쇄된 네 값(47.3, 30.7, 59.8, 60.6)을 모두 정수 개수로 만들 수 있는 n이 20–1,499 사이에 698개라 표본 수를 복원할 수 없고(최소 후보 241, 264, 368, ...), 따라서 MBPP-R의 통계 검정은 하지 않았습니다. 원 논문(Ni 외 2024, NExT)의 크기를 확인하지 않았습니다.</p>
+<h2>4. 같은 모델의 t1 대 t2: 정확 McNemar와 조건부 전이율</h2>
+<p>개수 복원: b = Δ^{i→c}·n, c = Δ^{c→i}·n. 불일치 쌍 b + c에서 양측 정확 이항 검정(귀무: b와 c가 같은 확률). Holm은 아래 11개 검정 전체에 적용했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>방법</th>
+<th>A1</th>
+<th>b (i→c)</th>
+<th>c (c→i)</th>
+<th>Δ</th>
+<th>오답 중 고침 (Wilson 95%)</th>
+<th><strong>정답 중 망침 (Wilson 95%)</strong></th>
+<th>p</th>
+<th>Holm p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MATH500</td>
+<td>기본 모델</td>
+<td>263</td>
+<td>23</td>
+<td>79</td>
+<td>−11.2</td>
+<td>9.7% [6.6, 14.1]</td>
+<td><strong>30.0% [24.8, 35.8]</strong></td>
+<td>2.3e-8</td>
+<td>2.3e-7</td>
+</tr>
+<tr>
+<td></td>
+<td>Self-Refine</td>
+<td>264</td>
+<td>16</td>
+<td>21</td>
+<td>−1.0</td>
+<td>6.8% [4.2, 10.7]</td>
+<td>8.0% [5.3, 11.9]</td>
+<td>0.51</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td>STaR D_STaR</td>
+<td>277</td>
+<td>27</td>
+<td>98</td>
+<td>−14.2</td>
+<td>12.1% [8.5, 17.0]</td>
+<td>35.4% [30.0, 41.2]</td>
+<td>1.2e-10</td>
+<td>1.3e-9</td>
+</tr>
+<tr>
+<td></td>
+<td>STaR D+</td>
+<td>268</td>
+<td>13</td>
+<td>11</td>
+<td>+0.4</td>
+<td>5.6% [3.3, 9.3]</td>
+<td>4.1% [2.3, 7.2]</td>
+<td>0.84</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td>Pair-SFT D_SFT</td>
+<td>262</td>
+<td>27</td>
+<td>18</td>
+<td>+1.8</td>
+<td>11.3% [7.9, 16.0]</td>
+<td>6.9% [4.4, 10.6]</td>
+<td>0.23</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td>Pair-SFT D+</td>
+<td>275</td>
+<td>0</td>
+<td>0</td>
+<td>0.0</td>
+<td>0%</td>
+<td>0%</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>SCoRe</strong></td>
+<td>300</td>
+<td>29</td>
+<td>7</td>
+<td>+4.4</td>
+<td><strong>14.5% [10.3, 20.0]</strong></td>
+<td><strong>2.3% [1.1, 4.7]</strong></td>
+<td><strong>3.1e-4</strong></td>
+<td><strong>2.8e-3</strong></td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>기본 모델</td>
+<td>88</td>
+<td>13</td>
+<td>8</td>
+<td>+3.0</td>
+<td>17.1% [10.3, 27.1]</td>
+<td>9.1% [4.7, 16.9]</td>
+<td>0.38</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td>Self-Refine</td>
+<td>88</td>
+<td>16</td>
+<td>18</td>
+<td>−1.2</td>
+<td>21.1% [13.4, 31.5]</td>
+<td>20.5% [13.3, 30.0]</td>
+<td>0.86</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td>Pair-SFT</td>
+<td>92</td>
+<td>7</td>
+<td>10</td>
+<td>−1.8</td>
+<td>9.7% [4.8, 18.7]</td>
+<td>10.9% [6.0, 18.9]</td>
+<td>0.63</td>
+<td>1</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>SCoRe</strong></td>
+<td>86</td>
+<td>25</td>
+<td>5</td>
+<td>+12.2</td>
+<td><strong>32.1% [22.7, 43.0]</strong></td>
+<td><strong>5.8% [2.5, 12.9]</strong></td>
+<td><strong>3.2e-4</strong></td>
+<td><strong>2.8e-3</strong></td>
+</tr>
+</tbody>
+</table>
+<p>해석:</p>
+<ul>
+<li><strong>SCoRe의 양의 Δ는 표본 오차 위입니다.</strong> 두 설정 모두 Holm 후 p ≈ 0.003. 논문의 &quot;처음으로 유의하게 양의 Δ&quot;(A3)는 MATH에서 이 검정으로 지지됩니다. 단 **같은 문항에서 모델을 한 번 학습한 결과(시드 1)**의 검정이고 학습 시드 분산은 들어가지 않았습니다.</li>
+<li><strong>그 외 학습 기준선의 Δ는 모두 0과 구별되지 않습니다</strong>(Pair-SFT +1.8, p = 0.23; STaR D+ +0.4). 이는 논문의 &quot;SFT는 거의 이득이 없다&quot;와 일치합니다. 반대로 <strong>기본 모델과 STaR D_STaR의 음의 Δ(−11.2, −14.2)는 매우 유의</strong>합니다. 즉 이 지시문은 정답을 망치는 쪽으로 강하게 작용합니다.</li>
+<li><strong>HumanEval에서 기본 모델의 Δ가 이미 양수</strong>(+3.0, p = 0.38은 구별 안 됨)이므로 논문의 &quot;자기 수정은 현대 LLM에서 실패한다&quot;는 이 설정에서는 코드의 기본 모델에 그대로 적용되지 않습니다. 코드 쪽은 기본 모델의 정답 중 망침도 9.1%로 MATH(30%)보다 훨씬 낮습니다.</li>
+<li><strong>Pair-SFT D+의 b = c = 0</strong>: Acc@t2가 Acc@t1과 정확히 같고(55.0 = 55.0) 두 방향 전이가 0입니다. 이는 &quot;두 번째 시도에서 아무것도 바꾸지 않는&quot; 붕괴의 직접 증거이며, 이 결과는 자명한 &quot;수정 안 함&quot; 정책과 구별되지 않습니다. 모든 정책은 Δ = 0을 공짜로 얻을 수 있어서, <strong>Δ &gt; 0이 의미 있으려면 Δ^{c→i}가 거의 0이면서 Δ^{i→c}가 양수여야 합니다.</strong> SCoRe가 이 조건에 가장 가깝지만 조건부 수정률은 14.5%(오답의 85.5%는 그대로 틀림)입니다.</li>
+</ul>
+<p><img src="figures/own_delta_ci.png" alt="own_delta_ci.png" /></p>
+<p class="cap">그래프: 같은 모델의 t1 대 t2 순이득 Δ와 95% 구간(불일치 쌍 정규 근사). 표 2·3에서 복원한 개수 기준.</p>
+<p><img src="figures/own_cond_rates.png" alt="own_cond_rates.png" /></p>
+<p class="cap">그래프: MATH500 두 번째 시도의 조건부 전이율. 오답 중 고친 비율과 정답 중 망친 비율(Wilson 95%).</p>
+<h3>4.1 Δ^{c→i}(정답을 망친 수정)만 따로</h3>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>방법</th>
+<th>전체 대비 Δ^{c→i} (논문)</th>
+<th>정답 중 망침 (조건부)</th>
+<th>개수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MATH500</td>
+<td>기본 모델</td>
+<td>15.8%</td>
+<td>30.0%</td>
+<td>79/263</td>
+</tr>
+<tr>
+<td></td>
+<td>Self-Refine</td>
+<td>4.2%</td>
+<td>8.0%</td>
+<td>21/264</td>
+</tr>
+<tr>
+<td></td>
+<td>STaR D+</td>
+<td>2.2%</td>
+<td>4.1%</td>
+<td>11/268</td>
+</tr>
+<tr>
+<td></td>
+<td>Pair-SFT</td>
+<td>3.6%</td>
+<td>6.9%</td>
+<td>18/262</td>
+</tr>
+<tr>
+<td></td>
+<td>SCoRe</td>
+<td>1.4%</td>
+<td><strong>2.3%</strong></td>
+<td>7/300</td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>기본 모델</td>
+<td>4.9%</td>
+<td>9.1%</td>
+<td>8/88</td>
+</tr>
+<tr>
+<td></td>
+<td>Self-Refine</td>
+<td>11.0%</td>
+<td>20.5%</td>
+<td>18/88</td>
+</tr>
+<tr>
+<td></td>
+<td>Pair-SFT</td>
+<td>6.1%</td>
+<td>10.9%</td>
+<td>10/92</td>
+</tr>
+<tr>
+<td></td>
+<td>SCoRe</td>
+<td>3.0%</td>
+<td>5.8%</td>
+<td>5/86</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 값은 &quot;수정 지시를 받은 시점에 이미 정답이었던 문항이 오답이 된 비율&quot;입니다. 원래 고장이 있던 상태에서 고치다가 다른 곳에 새 실패가 생기는 회귀와는 <strong>정의가 다릅니다</strong>(출발 상태가 정상입니다).</li>
+<li>SCoRe의 낮은 Δ^{c→i}는 <strong>우연이 아니라 설계된 결과</strong>입니다: 보상 형성이 정답 → 오답에 −10을 주기 때문입니다(§8).</li>
+</ul>
+<h2>5. 서로 다른 모델 간 비교: 불일치 수 범위로 본 p</h2>
+<p>같은 문항을 푼 두 모델의 정답 수 차이 D = A − B가 있을 때 불일치 쌍 수 d(한 모델만 맞힌 문항)는 |D| ≤ d ≤ min(A + B, 2n − A − B) 범위입니다. d가 작으면(두 모델이 거의 같은 문항을 맞힘) 같은 D가 훨씬 유의해집니다. 가능한 양 끝과 &quot;d = 문항의 20%&quot;라는 <strong>가정</strong>(같은 기본 모델에서 파생된 모델의 흔한 불일치 정도라는 직관일 뿐 측정이 아님)을 함께 적습니다. Holm은 14개 비교 전체에 같은 가정으로 적용했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교 (정답 수 차)</th>
+<th>d 범위</th>
+<th>p (d 최소)</th>
+<th>p (d = 20% 가정)</th>
+<th>Holm p (20% 가정)</th>
+<th>p (d 최대)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MATH Acc@t2 SCoRe 대 Pair-SFT (322 대 271, +51)</td>
+<td>51–407</td>
+<td>9e-16</td>
+<td>3.7e-7</td>
+<td>4.1e-6</td>
+<td>0.013</td>
+</tr>
+<tr>
+<td>대 STaR D+ (+52)</td>
+<td>52–408</td>
+<td>4e-16</td>
+<td>1.8e-7</td>
+<td>2.2e-6</td>
+<td>0.011</td>
+</tr>
+<tr>
+<td>대 Self-Refine (+63)</td>
+<td>63–419</td>
+<td>2e-19</td>
+<td>1.7e-10</td>
+<td>2.2e-9</td>
+<td>0.0024</td>
+</tr>
+<tr>
+<td>대 기본 모델 (+115)</td>
+<td>115–471</td>
+<td>5e-35</td>
+<td>5e-35</td>
+<td>7e-34</td>
+<td>1.3e-7</td>
+</tr>
+<tr>
+<td>MATH Acc@t1 SCoRe 대 기본 모델 (300 대 263, +37)</td>
+<td>37–437</td>
+<td>1.5e-11</td>
+<td>3.0e-4</td>
+<td>3.0e-3</td>
+<td>0.085</td>
+</tr>
+<tr>
+<td>대 단일 턴 RL의 Acc@t1 61.8 (+13)</td>
+<td>13–369</td>
+<td>2.4e-4</td>
+<td><strong>0.23</strong></td>
+<td><strong>0.70</strong></td>
+<td>0.53</td>
+</tr>
+<tr>
+<td>대 1단계 제거 61.4 (+15)</td>
+<td>15–371</td>
+<td>6e-5</td>
+<td><strong>0.16</strong></td>
+<td><strong>0.65</strong></td>
+<td>0.47</td>
+</tr>
+<tr>
+<td>대 보상 형성 제거 62.6 (+9)</td>
+<td>9–365</td>
+<td>0.004</td>
+<td><strong>0.43</strong></td>
+<td><strong>0.85</strong></td>
+<td>0.68</td>
+</tr>
+<tr>
+<td>대 2단계 STaR 58.4 (+30)</td>
+<td>30–386</td>
+<td>1.9e-9</td>
+<td>0.0035</td>
+<td>0.028</td>
+<td>0.14</td>
+</tr>
+<tr>
+<td>대 다회차 학습 제거 59.4 (+25)</td>
+<td>25–381</td>
+<td>6e-8</td>
+<td>0.017</td>
+<td>0.099</td>
+<td>0.22</td>
+</tr>
+<tr>
+<td>HumanEval Acc@t2 SCoRe 대 Pair-SFT (106 대 89, +17)</td>
+<td>17–133</td>
+<td>1.5e-5</td>
+<td>0.0046</td>
+<td>0.032</td>
+<td>0.17</td>
+</tr>
+<tr>
+<td>대 기본 모델 (+13)</td>
+<td>13–129</td>
+<td>2.4e-4</td>
+<td>0.035</td>
+<td>0.18</td>
+<td>0.29</td>
+</tr>
+<tr>
+<td>대 Self-Refine (+20)</td>
+<td>20–136</td>
+<td>1.9e-6</td>
+<td>8.2e-4</td>
+<td>0.0074</td>
+<td>0.10</td>
+</tr>
+<tr>
+<td>HumanEval Acc@t1 SCoRe 대 기본 모델 (−2)</td>
+<td>2–154</td>
+<td>0.5</td>
+<td>0.86</td>
+<td>0.86</td>
+<td>0.94</td>
+</tr>
+</tbody>
+</table>
+<p>해석:</p>
+<ul>
+<li><strong>SCoRe의 Acc@t2 우위는 MATH500에서 어느 기준선에 대해서도 견고합니다</strong>(최대 d 가정에서도 대 Pair-SFT, 대 STaR는 p ≈ 0.01, 대 Self-Refine 0.002; 20% 가정에서는 모두 10⁻⁶ 이하). 이 부분은 논문의 A3·A4가 지지됩니다. (최대 d는 비현실적으로 보수적인 끝점입니다.)</li>
+<li><strong>SCoRe의 Acc@t2 우위의 큰 부분은 Acc@t1 상승입니다.</strong> SCoRe의 Acc@t1은 기본 모델보다 7.4%p(37문항) 높습니다(60.0 대 52.6, 20% 가정 p = 3e-4). Acc@t2 상승 23.0%p(기본 41.4 대 64.4)는 Δ 개선 15.6%p와 Acc@t1 상승 7.4%p로 나뉩니다. 기본 모델의 41.4는 지시문이 정답을 망친 값이라서, &quot;기본 모델의 첫 시도 52.6과 비교한 SCoRe 두 번째 시도의 이득&quot;은 +11.8%p입니다.</li>
+<li><strong>필요한 비교는 &quot;추가 호출 1번을 쓰는 SCoRe 대 호출 1번만 쓰는 단일 턴 RL&quot;입니다.</strong> 표 4에서 단일 턴 RL의 Acc@t1은 61.8이고 SCoRe의 Acc@t2는 64.4로 <strong>+2.6%p(13문항)</strong> 뿐입니다. d가 20%이면 p = 0.23, 최소 d에서만 유의하여 <strong>표본 오차를 넘는다고 말할 수 없습니다.</strong> 즉 &quot;자기 수정 학습이 단일 턴 학습 대비 순이득을 준다&quot;는 이 표로 확정할 수 없습니다. (이 비교는 두 학습의 총 학습 예산이 같은지를 논문이 적지 않았다는 단서가 붙습니다.)</li>
+<li><strong>HumanEval은 164문항이라 기본 모델과의 Acc@t2 우위(+13)가 Holm 후 20% 가정에서 0.18입니다.</strong> SCoRe의 Δ 우위는 §5.1에서 독립 근사 z = 2.1, p = 0.036(Holm 전)입니다.</li>
+</ul>
+<h3>5.1 Δ 자체의 비교 (독립 근사)</h3>
+<p>Δ_A − Δ_B를 두 모델의 (b − c)/n로 보고 분산을 (b + c)/n²로 근사(문항 짝 상관 무시, 양의 상관이면 실제 분산은 더 작아 보수적).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>z</th>
+<th>p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MATH SCoRe 대 Pair-SFT</td>
+<td>+2.6%p</td>
+<td>1.44</td>
+<td>0.15</td>
+</tr>
+<tr>
+<td>MATH SCoRe 대 STaR D+</td>
+<td>+4.0%p</td>
+<td>2.58</td>
+<td>0.0098</td>
+</tr>
+<tr>
+<td>MATH SCoRe 대 Self-Refine</td>
+<td>+5.4%p</td>
+<td>3.16</td>
+<td>0.0016</td>
+</tr>
+<tr>
+<td>HumanEval SCoRe 대 기본</td>
+<td>+9.15%p</td>
+<td>2.10</td>
+<td>0.036</td>
+</tr>
+<tr>
+<td>HumanEval SCoRe 대 Pair-SFT</td>
+<td>+14.0%p</td>
+<td>3.35</td>
+<td>8e-4</td>
+</tr>
+</tbody>
+</table>
+<p><strong>MATH에서 가장 강한 기준선인 Pair-SFT와의 Δ 차이(4.4 대 1.8)는 표본 오차 안</strong>입니다. SCoRe의 우위는 Acc@t1 상승과 Δ^{c→i} 감소 쪽에서 오고, Δ 자체로는 Pair-SFT와 구별되지 않습니다(독립 근사).</p>
+<h2>6. &quot;SFT는 분포 이동 때문에 실패한다&quot;의 근거 점검</h2>
+<p>논문이 내놓는 증거는 세 가지입니다(Sec 4).</p>
+<table>
+<thead>
+<tr>
+<th>증거</th>
+<th>무엇을 보이는가</th>
+<th>약점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1의 Δ^{c→i}, Δ^{i→c}</td>
+<td>SFT는 Δ^{c→i}를 줄이지만 Δ^{i→c}는 거의 못 올림. 기본 4.6 → Pair-SFT 5.4(+0.8%p, 4문항)</td>
+<td>개수로 4문항 차이. 분포 이동과 직접 관련 없는 지표. &quot;수정을 덜 한다&quot;는 설명과 구별 안 됨</td>
+</tr>
+<tr>
+<td>그림 4 (편집 거리 비율)</td>
+<td>STaR D+는 0 근처에 몰려 &quot;수정 안 함&quot;, Pair-SFT는 일부 수정하나 보수적, 훈련-검증 분포 불일치(그림 4c)</td>
+<td>시드 1회, 표본 수와 신뢰구간 없음. &quot;붕괴&quot;의 증거이지 &quot;분포 이동&quot;의 증거가 아님</td>
+</tr>
+<tr>
+<td>그림 5 (고정 대 자기 생성 첫 시도의 Δ^{i→c})</td>
+<td>훈련 중 고정 훈련 0.06 → 0.27, 고정 검증 0.036 → 0.052, 자기 생성 검증 0.047 → 0.020</td>
+<td>아래</td>
+</tr>
+</tbody>
+</table>
+<p>그림 5는 <strong>분포 이동 주장의 유일한 직접 증거</strong>입니다. 점검:</p>
+<ol>
+<li><strong>검증 문항 수, 시드, 신뢰구간이 없습니다.</strong> 자기 생성 검증이 0.047 → 0.020이면 검증 문항이 500이어도 23 → 10개 차이일 뿐이고 문항 수를 모릅니다.</li>
+<li><strong>대안 설명이 배제되지 않았습니다.</strong> 자기 생성 첫 시도의 Δ^{i→c}가 내려가는 것은 (a) 분포 이동 때문일 수도 있고 (b) <strong>훈련으로 첫 시도 정확도가 올라 고칠 오답이 줄고 남은 오답이 더 어려워서</strong>일 수도 있습니다(§1의 구조적 상한). 표 1에서 SFT 후 Acc@t1이 52.6 → 55.4(STaR) 올랐다는 점이 (b)와 합치합니다. 그림 5는 이 두 설명을 가르지 않습니다(Δ^{i→c}를 오답 중 비율로 정규화한 곡선이 필요).</li>
+<li><strong>고정 검증의 상승이 작습니다.</strong> 훈련 중 Δ^{i→c}는 0.06에서 0.27로 4배가 되는데 같은 분포의 고정 <em>검증</em>은 0.036 → 0.052(+1.6%p)에 그칩니다. 즉 오프라인 수정 데이터에서 배운 것이 <strong>같은 분포의 검증 문항에도 거의 일반화되지 않는</strong> 모습입니다(과적합 또는 약한 일반화). 이는 분포 이동이 아니라 일반화 실패로도 읽힙니다.</li>
+<li><strong>데이터 양과 학습 설정:</strong> STaR와 Pair-SFT의 데이터 크기, 학습률, 에폭이 본문과 부록에 없습니다. &quot;고정된 모델 샘플과 경사 갱신 예산을 쓰려 했다&quot;(Sec 6)고만 적혀 있어 데이터 양이나 하이퍼파라미터 탓이라는 대안은 검토되지 않았습니다. 1단계 SFT 대 RL 비교에서도 총 예산이 맞는지 적혀 있지 않습니다.</li>
+<li><strong>&quot;온폴리시 RL이 분포 이동은 고친다&quot;(Takeaways)</strong>: 이를 직접 대조한 실험은 표 4의 &quot;2단계에서 REINFORCE 대신 STaR&quot;: Acc@t2 58.4 대 64.4. 20% 가정에서 Holm 0.028, 최대 d에서는 0.14입니다. 온폴리시 대 오프폴리시 차이를 보이는 가장 직접적인 행이지만 보상 형성과 1단계는 그대로이므로 방법 간 차이가 &quot;분포 이동&quot;의 효과만을 재는 것은 아닙니다.</li>
+</ol>
+<p><strong>판단:</strong> &quot;SFT 기준선이 Δ를 못 올린다&quot;(표 1, 개수 수준)와 &quot;수정 없는 붕괴&quot;(Pair-SFT D+가 정확히 0/0)는 지지됩니다. &quot;분포 이동 때문&quot;이라는 <strong>원인 서술은 그림 5 한 장의 단일 실행 곡선에 의존하고 대안(난이도 선택 효과, 일반화 실패, 데이터 양)이 배제되지 않았습니다.</strong> 인용은 &quot;분포 이동이 한 원인으로 제시되었다&quot;로 쓰는 것이 안전합니다.</p>
+<p><img src="figures/paper_fig5.png" alt="paper_fig5.png" /></p>
+<p class="cap">논문 그림 5(원문 7쪽, CC BY 4.0). 훈련 진행에 따른 Δ^{i→c}: 고정 첫 시도(훈련·검증)와 자기 생성 첫 시도(검증).</p>
+<h2>7. 2단계 학습과 보상 형성의 절제 (표 4)</h2>
+<p>n = 500, 모든 절제는 한 번씩 실행.</p>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>Acc@t1</th>
+<th>Acc@t2</th>
+<th>Δ</th>
+<th>SCoRe 대 이 행의 Acc@t2 차</th>
+<th>p (d = 20% 가정, Holm)</th>
+<th>p 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SCoRe</td>
+<td>60.0</td>
+<td>64.4</td>
+<td>+4.4</td>
+<td>–</td>
+<td>–</td>
+<td>–</td>
+</tr>
+<tr>
+<td>보상 형성 제거</td>
+<td>60.0</td>
+<td>62.6</td>
+<td>+2.6</td>
+<td>+1.8%p (9문항)</td>
+<td>0.43 (0.85)</td>
+<td>0.004–0.68</td>
+</tr>
+<tr>
+<td>1단계 제거</td>
+<td>59.2</td>
+<td>61.4</td>
+<td>+2.2</td>
+<td>+3.0%p (15문항)</td>
+<td>0.16 (0.65)</td>
+<td>6e-5–0.47</td>
+</tr>
+<tr>
+<td>다회차 학습 제거(단일 턴 RL)</td>
+<td>61.8</td>
+<td>59.4</td>
+<td>−2.4</td>
+<td>+5.0%p (25문항)</td>
+<td>0.017 (0.099)</td>
+<td>6e-8–0.22</td>
+</tr>
+<tr>
+<td>2단계에 STaR</td>
+<td>56.2</td>
+<td>58.4</td>
+<td>+2.2</td>
+<td>+6.0%p (30문항)</td>
+<td>0.0035 (0.028)</td>
+<td>2e-9–0.14</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>보상 형성(+1.8%p, 9문항)과 1단계(+3.0%p, 15문항)의 효과는 학습 한 번씩의 비교로는 표본 오차 안</strong>입니다. 20% 불일치 가정에서 p = 0.43, 0.16이고, 이는 이 개수 차이가 가능한 어떤 불일치 수에서도 Holm 후 유의하지 않거나(최대 d) 작은 d에서만 유의합니다. 논문은 두 요소가 중요하다고 쓰지만(Sec 6.3: 1단계가 없으면 Δ가 2%, Acc@t2가 3% 낮음), <strong>통계적으로 지지되지 않습니다.</strong></li>
+<li>또한 RL 학습 시드 분산이 표본 오차와 별개로 있고(재학습 결과가 다를 수 있음) 이를 재지 못했습니다. 체크포인트를 &quot;가장 높은 훈련 보상&quot;으로 고른다는 점(Sec 6)도 행마다 고른 체크포인트가 다를 수 있습니다.</li>
+<li>가장 지지되는 절제는 <strong>다회차 학습 제거</strong>와 <strong>2단계에 STaR</strong>입니다. 그러나 다회차 학습 제거는 Acc@t1이 61.8로 SCoRe보다 오히려 높다는 점에 유의합니다. 이 행에서 SCoRe의 이득은 &quot;두 번째 시도에 쓰는 한 번의 호출을 더한 효과&quot;로 읽힙니다(§5).</li>
+<li>Δ 자체의 개선은 절제에서 더 약합니다(보상 형성 제거 +2.6 대 +4.4): 문항 짝 자료 없이는 검정할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_ablation_ci.png" alt="own_ablation_ci.png" /></p>
+<p class="cap">그래프: 표 4 절제의 Acc@t2와 Wilson 95%. 구간은 문항 표본 오차만이고 학습 시드 분산은 없습니다.</p>
+<p><img src="figures/paper_fig6.png" alt="paper_fig6.png" /></p>
+<p class="cap">논문 그림 6(원문 8쪽, CC BY 4.0). 표준 다회차 RL의 붕괴: (a) 훈련 정확도, (b) 두 번째 시도에서 다른 답을 내는 빈도.</p>
+<h2>8. 보상 형성의 산술 (식 4, 표 5의 α = 10)</h2>
+<p>두 번째 시도의 총 보상 = r2 + α(r2 − r1). α = 10일 때</p>
+<table>
+<thead>
+<tr>
+<th>전이</th>
+<th>보상</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>오답 → 정답</td>
+<td>1 + 10 = <strong>+11</strong></td>
+</tr>
+<tr>
+<td>정답 → 정답</td>
+<td>+1</td>
+</tr>
+<tr>
+<td>오답 → 오답</td>
+<td>0</td>
+</tr>
+<tr>
+<td>정답 → 오답</td>
+<td>0 − 10 = <strong>−10</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>두 방향이 거의 대칭(+11 대 −10)이라, 오답이라고 믿는 확률이 약 50% 이상이고 수정이 확실히 맞히는 경우에만 고치는 것이 이득입니다(<code>break_even_belief_wrong_for_perfect_flip</code> = 0.5). 수정이 성공하지 못할 때는 더 높은 확신이 필요합니다.</li>
+<li>논문 Table 2의 평균 형성 보상(두 번째 시도, 위 규칙을 표 값에 적용): SCoRe 1.084, Pair-SFT 0.722, 기본 −0.706, &quot;아무것도 안 고침(SCoRe의 Acc@t1)&quot; 0.600. 보상 형성은 <strong>Δ^{c→i}를 직접 벌하는 훈련 목표</strong>입니다. 따라서 SCoRe의 낮은 Δ^{c→i}(2.3%)는 평가에 쓰는 지표를 훈련 보상이 직접 최적화한 결과이며, 이는 설계 의도와 일치하지만 &quot;모델이 정답을 안다&quot;는 증거로는 따로 검증되지 않았습니다(어떤 확신에 기대어 수정을 거르는지 보이지 않음).</li>
+<li>부록 A.2: 할인율 γ = 0.8, α = 1.0에서 표준 다회차 RL이 같은 붕괴를 보였다(그림 9, 곡선만).</li>
+</ul>
+<h2>9. 추론 계산량 (Sec 6.2, 그림 1 오른쪽)</h2>
+<ul>
+<li>본문: 32개 예산에서 병렬 샘플링 +7.4%, &quot;병렬 K + 순차 1회 수정&quot; +10.5%. 그림에서 읽은 시작점은 약 60.0%(K = 2). MATH500, 온도 0.7, 다수결.</li>
+<li>차이 3.1%p는 약 15문항(352 대 337)입니다. 가능한 불일치 범위에서 p는 6e-5(d 최소)에서 0.40(d 최대, z = 0.85)까지입니다. 실행 횟수와 시드, 오차막대가 그림에 없어 <strong>&quot;순차가 병렬보다 효율적&quot;은 이 자료로는 표본 오차를 넘는다고 말할 수 없습니다.</strong></li>
+<li>같은 샘플 수 비교에서 순차 방식은 수정 호출 때 문맥이 두 배(첫 답 포함)라서 토큰 비용은 같지 않을 수 있습니다(논문은 호출 수만 맞춤).</li>
+</ul>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">논문 그림 1(원문 2쪽, CC BY 4.0). 왼쪽: MATH에서 직접 생성과 자기 수정, 오른쪽: 추론 샘플 수에 따른 자기 일관성.</p>
+<h2>10. 재현성</h2>
+<ul>
+<li>모델 호출, 학습, 공식 코드 실행은 하지 않았습니다(코드가 없음). 모델과 코드가 모두 비공개라서 <strong>외부 재현은 불가능</strong>합니다(<code>02</code> §4).</li>
+<li>공개 재현을 arXiv API로 짧게 찾았으나 직접 재현은 찾지 못했습니다.</li>
+</ul>
+<h2>11. 이 분석의 한계</h2>
+<ul>
+<li>문항별 자료 없이 표에 인쇄된 값만 썼고 모델 간 비교는 불일치 수 범위(가정 포함)로 처리했습니다. 20% 가정은 측정이 아닙니다.</li>
+<li>그림 5, 6의 값은 점을 눈으로 읽은 근사입니다(그림 5 점은 정밀하게 읽혔지만 자료 파일이 없음).</li>
+<li>Holm은 &quot;같은 표에서 나온 검정 묶음&quot;을 가족으로 정했습니다. 가족을 다르게 잡으면 보정 p가 달라집니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드가 없어 코드 대조 대신 주장 검증 C1–C12)</h1>
+<p>판정: <strong>지지</strong>(우리 재계산이 일치하고 표본 오차 위), <strong>부분</strong>(방향은 지지, 크기나 원인은 미확정), <strong>미확정</strong>(자료 부족), <strong>지지 안 됨</strong>. 근거는 <code>03</code> 절 번호.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (논문 위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>표 1–4가 서로 일관된다 (표 전체)</td>
+<td><strong>지지</strong></td>
+<td>항등식 Acc@t2 = Acc@t1 + Δ^{i→c} − Δ^{c→i}, Δ = Δ^{i→c} − Δ^{c→i}가 19행 모두 맞고 MATH500·HumanEval 값이 정수 개수와 맞음(<code>03</code> §2). 예외 1건: 표 3 Self-Refine Acc@t2 52.5는 164문항에서 불가능(52.4가 맞음)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>초록: 자기 수정(Δ)을 MATH +15.6%, HumanEval +9.1% 개선</td>
+<td><strong>지지</strong></td>
+<td>4.4 − (−11.2) = 15.6. HumanEval은 개수 복원 15/164 = 9.15%(표 값 차이는 9.2). 단 <strong>MATH의 15.6은 기본 모델의 음의 Δ(−11.2)를 기준으로 한 값</strong>이고, 기본이 아무것도 안 바꾸는 정책이면 Δ = 0이라 개선 폭은 4.4(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>SCoRe는 MATH에서 처음으로 유의하게 양의 내재 자기 수정(Δ +4.4)을 보인다 (Sec 1, 6.1)</td>
+<td><strong>부분 지지</strong></td>
+<td>Δ +4.4는 29 대 7(정확 McNemar p = 3.1e-4, Holm 2.8e-3)로 0과 구별됨. 단 학습 1회·탐욕 1회이고, &quot;처음&quot;은 부재 진술(문헌 전수 조사 없음). 기본 모델이 HumanEval에서 이미 Δ +3.0(n.s.)이라 코드는 &quot;처음&quot; 주장과 별개. Pair-SFT와의 Δ 차이(+2.6)는 독립 근사로 p = 0.15(<code>03</code> §5.1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>SCoRe의 Acc@t2가 모든 기준선보다 높다 (표 2, 3)</td>
+<td><strong>지지</strong></td>
+<td>MATH500에서 대 Pair-SFT +51문항(20% 가정 p = 4e-6 Holm, 최대 d에서도 0.013). HumanEval은 대 Pair-SFT +17, 대 Self-Refine +20(Holm 0.032, 0.007), 대 기본 모델 +13은 Holm 0.18로 약함(<code>03</code> §5). <strong>대부분이 Acc@t1 상승분과 겹친다</strong>(MATH t1 +7.4%p)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>MBPP-R에서 SCoRe가 다른 방법보다 낫다 (표 3 캡션, Sec 6.1)</td>
+<td><strong>지지 안 됨</strong></td>
+<td>SCoRe 60.6 대 Pair-SFT 59.8(+0.8%p). 문항 수 미기재(<code>03</code> §3). 기본 모델 대비 +13.3%p는 큼</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>표준 다회차 RL은 붕괴한다 (Sec 5, 그림 6)</td>
+<td><strong>부분</strong></td>
+<td>훈련 정확도 곡선과 &quot;다른 답 빈도&quot; 곡선 한 번씩. 그림 6b에서 기준선은 0.38 → 0.17로 감소, 1단계와 2단계는 0.27–0.3 근처에 머묾(그림에서 읽음). 시드 반복과 신뢰구간 없음. 붕괴라는 서술은 Pair-SFT D+의 b = c = 0(<code>03</code> §4)이 가장 선명한 증거</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>SFT는 분포 이동 때문에 실패한다 (Sec 4, 그림 5)</td>
+<td><strong>부분</strong></td>
+<td>표 1은 Δ가 작다는 것만 보임. 분포 이동의 직접 증거는 그림 5 단일 곡선이고, 난이도 선택(첫 시도 정확도 상승), 일반화 실패(고정 검증이 +1.6%p만 상승), 데이터 양·학습 설정(미기재)이 배제되지 않음(<code>03</code> §6). &quot;붕괴&quot;는 지지, &quot;분포 이동이 원인&quot;은 미확정</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>1단계 학습이 필요하다 (Sec 6.3, 표 4)</td>
+<td><strong>지지 안 됨(통계적으로)</strong></td>
+<td>1단계 제거 시 Acc@t2 −3.0%p(15문항): 20% 가정 p = 0.16, Holm 0.65. 효과 방향은 같으나 표본 오차 안(<code>03</code> §7). 학습 시드 분산은 미측정</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>보상 형성이 필요하다 (Sec 6.3, 표 4)</td>
+<td><strong>지지 안 됨(통계적으로)</strong></td>
+<td>보상 형성 제거 −1.8%p(9문항): p = 0.43. 다만 보상 형성은 Δ^{c→i}를 직접 벌하는 식(<code>03</code> §8)이라 설계 일관성은 있음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>온폴리시 RL이 필요하다 — 2단계에 STaR를 쓰면 훨씬 나쁘다 (Sec 6.3)</td>
+<td><strong>부분</strong></td>
+<td>Acc@t2 −6.0%p(30문항): 20% 가정 Holm 0.028, 최대 d에서 0.14. 학습 설정이 다른 조건이라 순수한 온폴리시 효과는 아님</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>순차 자기 수정이 같은 샘플 수의 병렬 샘플링보다 효율적이다 (Sec 6.2, 그림 1 오른쪽)</td>
+<td><strong>미확정</strong></td>
+<td>차이 +3.1%p(15문항). p는 6e-5–0.40의 범위(<code>03</code> §9). 오차막대·시드 없음</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>외부 피드백 없이, 자기 생성 데이터만으로 학습한다 (초록, Sec 1)</td>
+<td><strong>부분</strong></td>
+<td>평가 시점에는 오라클이 없음(지시문에 정답 여부 없음, 그러나 &quot;오류가 있을 수 있다&quot;는 지시가 모든 문항에 고정). 학습 시점에는 <strong>정답 비교기와 테스트가 보상으로 쓰임</strong>(Sec 2: &quot;we assume access to a reward function&quot;)이라 &quot;오라클 없는 학습&quot;은 아님. &quot;교사 모델 없음&quot;이라는 뜻에서만 맞음</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>재현 가능하다</td>
+<td><strong>불가</strong></td>
+<td>Gemini 1.0 Pro, 1.5 Flash, 코드·체크포인트·문항별 결과 모두 비공개. SCoRe를 오픈 모델로 재현한 논문은 검색에서 찾지 못함(<code>02</code> §4)</td>
+</tr>
+</tbody>
+</table>
+<h2>논문 본문과 우리가 본 차이 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>우리 재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 3 Self-Refine HumanEval Acc@t2 = 52.5%</td>
+<td>164문항에서 만들 수 없는 값. 항등식으로는 86개 = 52.4%</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Sec 6.1 &quot;over Pair-SFT by 10.2% and 2.6%&quot; (Δ, Acc@t2 순)</td>
+<td>Acc@t2 +10.2, Δ +2.6로 순서가 바뀜</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Sec 6.1 &quot;고치는 비율 14.5% (기본 9.5%), 정답을 바꾸는 비율 15.8% → 1.4%&quot;</td>
+<td>분모가 섞임. 같은 분모(정답 중)로는 30.0% → 2.3%, 오답 중 고침은 기본 9.7%</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Sec 6 &quot;가장 높은 훈련 보상의 체크포인트&quot;</td>
+<td>보상이 보상 형성(식 4)을 포함한 값인지 적혀 있지 않음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Sec 6 &quot;고정된 샘플과 경사 갱신 예산&quot;</td>
+<td>어떤 숫자인지, 1단계와 2단계를 합친 예산인지 적혀 있지 않음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>우리가 확인한 것:</strong> 인쇄된 표 값 전체의 산술과 개수 일관성, 같은 모델 t1 대 t2의 짝 검정, 모델 간 비교의 p 범위.
+<strong>확인하지 못한 것:</strong> 문항별 일치, 시드 분산, 그림 4–6의 원값, 비공개 모델의 버전, MBPP-R 표본 수, 학습 데이터 크기.</p>
+</section></body></html>
