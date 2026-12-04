@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(113편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(114편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 포스터 (2) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICLR 2025 구두 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · ICLR 2024 포스터 (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (10) · 기술 보고서·블로그 (5)
+ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 포스터 (2) · ICLR 2026 구두 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICLR 2025 구두 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · ICLR 2024 포스터 (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (10) · 기술 보고서·블로그 (5)
 
 ## ICML 2026 (4)
 
@@ -57,6 +57,12 @@ ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍
 |---|---|---|
 | 2026-12-04 | [DoVer: 개입으로 검증한 다중 에이전트 디버깅의 회복률은 재실행과 얼마나 다른가](papers/dover/) | 실패 가설을 메시지·계획 수정과 재실행으로 시험하는 DoVer의 표 2–7을 다시 계산했습니다. 개입 없는 재실행 대조군이 없어 WW 17.6%, GAIA 레벨 1 27.5% 회복률은 재샘플링만으로도 나올 수 있는 범위와 겹치고, 정답 답안이 모든 프롬프트의 입력이며, Who&When 라벨 불확실성 감사(14/29)는 재현되지만 유의성은 GPT-5에서만 성립합니다. |
 | 2026-12-03 | [Fantastic Pretraining Optimizers: 1.2B의 '1.1배'는 잡음 안에 있다](papers/fantastic_optimizers/) | 옵티마이저 10종을 다시 조정해 비교한 논문의 부록 표 전체와 공식 코드 결과로 속도 향상을 다시 계산했습니다. 크기에 따라 줄어드는 추세는 재현되지만, 시드가 없어서 1.2B의 1.1배는 손실 잡음 0.002에서 0.98–1.25이고, 8x 이상의 Soap·Kron 역전과 7B 외삽은 잡음 안입니다. |
+
+## ICLR 2026 구두 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [Depth Anything 3를 다시 계산했습니다: 광선 복원식의 오류, 카메라 헤드가 낸 자세, 17/20칸](papers/depth_anything_3/) | Depth Anything 3의 표와 식을 다시 계산하고 공식 코드를 정적으로 읽었습니다. 광선 지도에서 카메라를 푸는 논문의 문장(H = KR의 RQ 분해)은 같은 절의 정의와 맞지 않아 K 오차 1.01로 실패하고 QR 분해로 바꾸면 6e-15로 복원됩니다. 표 2의 자세는 광선이 아니라 보조 카메라 헤드의 출력으로 보입니다. VGGT 대비 기하 +25.1%와 +21.5%는 재현되지만 자세 +35.7%와 기하 +23.6%는 재현되지 않고, 1위인 칸은 20칸 중 18칸이 아니라 17칸입니다. 단안 이득은 ETH3D 한 칸이 전부이고 가중치 라이선스는 크기마다 다릅니다. |
 
 ## ICML 2026 포스터 (1)
 
