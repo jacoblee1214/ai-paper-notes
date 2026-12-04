@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(91편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(92편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · EMNLP 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
+ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍 (1) · ICLR 2026 포스터 (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2026 (1) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (1) · NeurIPS 2025 (5) · ICLR 2025 (2) · ICML 2025 (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · NeurIPS 2024 포스터 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · NeurIPS 2023 (구두) (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · CVPR 2022 (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · EMNLP 2020 (1) · NeurIPS 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (8) · 기술 보고서·블로그 (5)
 
 ## ICLR 2026 (3)
 
@@ -127,6 +127,12 @@ ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICML 2026 (2) · ICML 2026 워크숍
 | 2026-12-03 | [Mamba-2의 SSD를 학습 없이 순전파로 확인하기: 세 가지 계산, 스칼라×단위가 필요한 이유, 상태 메모리 6.6배](papers/mamba2/) | Dao와 Gu의 Mamba-2를 학습 없이 PyTorch 순전파로 짜서(pytest 88개) 확인했습니다. 선형 재귀, 2차 형태(1-반분리 마스크 곱하기 C·Bᵀ), 청크 분해가 float64에서 1e-14 수준으로 같고, 스칼라×단위 A의 SSD는 Mamba-1 대각 A 스캔의 특수한 경우이지만 A의 원소가 다르거나 델타 규칙 전이이면 SSD 꼴이 아닙니다. SSD는 FLOPs로는 순수 재귀의 1-4배라 이득은 행렬곱 유닛 사용에서 오고, Mamba-2(N = 128)의 추론 상태는 Mamba-1의 6.6배입니다. 논문 표의 Average 열 34행은 모두 맞지만 Mamba-2 대 Mamba의 정확도 차는 표본 오차 안이고, Table 5 아래 블록에는 행 이름이 뒤바뀐 곳이 있습니다. 학습·GPU가 필요한 성능 주장은 재현하지 않았습니다. |
 | 2026-11-28 | [SD3의 시간 표본기와 해상도 이동을 학습 없이 다시 계산했습니다: 식은 맞고, 순위 격차와 α=3은 약합니다](papers/sd3_rectified_flow/) | SD3 논문의 통합 손실 식과 logit-normal·mode·CosMap 밀도는 수치로 맞고, w_t 표기에는 상수 배가 있습니다. 해상도 이동 식(23)은 복제 픽셀 토이에서 정확하지만 멱법칙 스펙트럼에서는 √(m/n)가 상한이고, 표 1의 상위권 격차는 시드가 없어 노이즈와 구별되지 않으며, 그림 8의 상관은 재현되나 포화 여부는 데이터로 단정할 수 없습니다. 공식 저장소에는 학습 코드가 없습니다. |
 | 2026-11-26 | [Prismatic VLMs 분석: VLM 설계 결론은 얼마나 믿을 수 있나](papers/prismatic_vlms/) | 인코더, 해상도, 전처리, 학습 단계, LM을 통제해 비교한 VLM 설계 논문의 부록 표 58행을 다시 계산했습니다. 큰 효과는 믿을 만하지만 작은 효과는 단일 실행의 변동과 구분되지 않고, 본문 문장 두 개와 공식 코드 일부가 표와 다릅니다. |
+
+## ACL 2024 (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-04 | [OLMo 논문의 숫자를 다시 계산했다: 산술은 맞고, 비교 점수는 판마다 바뀌었다](papers/olmo/) | OLMo의 파라미터 수, 6ND, 에너지·탄소, 표 3 평균은 모두 재계산과 일치합니다. 그러나 평균 점수는 Pythia·RPJ-INCITE보다 높을 뿐 LLaMA·MPT와 구별되지 않고 Falcon·Llama 2에는 1.1-1.2점 낮습니다. 비교 모델의 점수가 arXiv 판마다 바뀌어 OLMo-7B의 평균 순위가 2위에서 5위가 되었고, 보조 6과제로 한 '합산 기준 앞선다'는 근거가 없으며, 표 1의 1B 학습 토큰 등 일부 표가 공개 설정과 다릅니다. |
 
 ## ACL 2024 Findings (1)
 
