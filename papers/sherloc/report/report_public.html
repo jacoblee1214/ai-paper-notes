@@ -1,0 +1,849 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SHERLOC 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SHERLOC: Structured Diagnostic Localization for Code Repair Agents (arXiv:2606.24820) 분석 리포트</h1>
+<p class="meta">Tamoyan, Narenthiran, Arakelyan, Mezini, Ginsburg (NVIDIA, TU Darmstadt) · EMNLP 2026 본회의 (ACL Anthology 2026.emnlp-main.711, 쪽 16496-16524, 공식 목록 확인 2026-12-05) · 분석 판본 Anthology(arXiv v2와 본문 수치 동일) · 공식 코드 NVIDIA-NeMo/Skills recipes/sherloc (Apache-2.0, 커밋 b123c1a) · 분석일 2026-12-05 · 논문 그림은 쓰지 않고 우리가 다시 그린 그래프만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>헤드라인 +5.95%p는 셀마다 SHERLOC과 QF 중 큰 값을 고른 평균이고, 배포 가능한 값은 +4.39%p입니다.</strong> QF는 정답 패치를 본 GPT-5.2 판정자로 사후 선별하므로 배포할 수 없습니다. 10셀을 약한 수리 모델 6셀(+8.65%p)과 강한 수리 모델 4셀(−2.00%p)로 나누면 평균이 가리는 이질성이 드러납니다(<code>03</code> §2).</li>
+<li><strong>표 14의 짝지은 통계는 믿을 만합니다.</strong> 표 14의 Δ와 구간 폭에서 불일치 쌍(셀마다 68~130개)을 역산해 McNemar + Holm을 다시 계산하면 10셀 모두 0.05의 같은 쪽이고 p가 1.1~1.5배 안에서 일치합니다. 결과는 &quot;기준선 해결률 40~50%대인 수리 모델은 +3.6~+11.8%p, 강한 모델은 −5.0~+1.0%p(MiniMax/OpenHands는 유의한 하락)&quot;입니다(<code>03</code> §3).</li>
+<li><strong>진단 품질과 해결의 관계는 난이도와 교란되어 있습니다.</strong> 480B/OpenHands 셀에서 소견 품질 4.0 이상과 미만의 기준선 해결률이 이미 74.8%와 38.5%라 주입 몫은 차이의 차이 12.8%p입니다. <strong>같은 셀의 그림 7·표 10과 표 11·§4.7이 맞지 않습니다</strong>(SHERLOC 해결률이 약 55.7% 대 62.6%, 임계 이상 해결률 71.3% 대 80.4%)(<code>03</code> §4).</li>
+<li><strong>같은 문항의 그럴듯한 오답 진단을 주입한 실험은 없습니다.</strong> 가장 가까운 것은 다른 문항의 진단을 넣은 Shuffled(평균 −5.5%p), 자연 발생한 낮은 품질 소견의 관측, 더 약한 위치 찾기 모델의 소견 주입(30B 수리 모델 OpenHands −7.2%p)입니다. 증거만 주는 조건과 진단 형태(구조화 대 자유 서술 대 위치만) 분리도 없습니다(<code>03</code> §8).</li>
+<li><strong>위치 찾기 최고 점수는 점추정이고 지표 정의가 코드와 다릅니다.</strong> Lite 84.33% 대 SWERank 83.21%는 구분되지 않고(z = 0.37), 코드의 recall@1은 상위 1개가 아니라 예측한 모든 파일의 재현율이라 상위 1개 정확도는 78.08~84.33% 사이입니다(<code>04</code> D1). 하류 주입 실험 코드와 문항별 결과는 공개되지 않았습니다.</li>
+<li><strong>비용 −23.1%는 토큰 평균이고 GPU 시간이 아닙니다.</strong> 토큰으로 가중하면 −15.6%이고, 235B 위치 찾기(500문항 약 107 GPU-시간)가 수리 실행 한 번 평균의 약 68~81%라 같은 예산 비교가 아닙니다(<code>03</code> §7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 논문 표 인쇄값을 다시 계산했고 공식 코드의 위치 찾기 레시피(536 KB)를 정적으로 읽었습니다.</li>
+<li><strong>재현하려면</strong> GPU 서빙(Qwen3-30B~235B), 저장소 스냅샷 생성, 수리 에이전트 틀(SWE-Agent, OpenHands), GPT-5.2 판정자가 필요하고 하류 주입·판정자 코드는 공개되지 않았습니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 표 11–19의 문항별 결과, 그림 7·표 10의 원자료, 소견을 필드로 나누는 코드.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. SHERLOC 논문 분석 (arXiv:2606.24820, EMNLP 2026 본회의)</h1>
+<p>분석 판본: ACL Anthology 판(<code>2026.emnlp-main.711</code>, 쪽 16496–16524, 2026-10)입니다. arXiv v2(2026-08-31)와 본문 수치가 같고(표·그림의 숫자 토큰을 비교해 쪽번호와 참고문헌 DOI 표기만 다름), v2 PDF에만 &quot;© 2026 NVIDIA. All rights reserved.&quot; 고지가 있습니다. v1(2026-06-23, 26쪽)과의 차이는 7절에 적었습니다. 아래 §, 표, 그림 번호는 Anthology 판 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>저장소 수준 코드 수리 에이전트는 첫 패치 전에 평균 18.5턴(전체 상호작용의 48%), 인스턴스당 32만 토큰 이상을 결함 위치 찾기에 씁니다(§1, 부록 L). 5개 LLM과 2개 틀의 기준선 궤적에서 쟀다고 하며, 근거는 부록 I의 그림 21(행동 분류)과 부록 L의 표 15뿐이고 &quot;위치 찾기&quot;는 첫 소스 편집 이전 구간으로 정의됩니다(부록 L).</li>
+<li>기존 위치 찾기 연구는 파일·함수를 얼마나 맞히는지(검색)로 평가합니다. 저자의 주장은 &quot;경로만 주면 왜 그곳인지 모르고, 근본 원인 가설이 없으면 수리가 덜 구체화된다&quot;입니다(§1).</li>
+<li>질문(§1): RQ1 단일 추론 LLM과 작은 도구 집합이 학습 없이 학습된 위치 찾기 모델을 따라가는가. RQ2 위치와 진단이 수리 에이전트로 옮겨 갈 때 해결률과 토큰이 어떻게 바뀌는가.</li>
+</ul>
+<h2>2. 방법 (§3, 그림 1, 5)</h2>
+<ul>
+<li><strong>구성</strong>: 추론 LLM 하나, 결정적 도구 실행기, 도구 4개(View File, Codebase Search, Repository Tree, Connected Tree=임포트 그래프), 자기 복구 5가지(문맥 자르기, 루프 감지, 암묵적 도구 호출 복구, 응답 길이 관리, 마지막 턴 강제 종합)(§3.2–3.4).</li>
+<li><strong>루프</strong>: 최대 20턴. 첫 응답은 반드시 도구 호출이고, 파일을 한 번 이상 본 뒤에만 답할 수 있습니다. 가설 상태는 대화 기록 자체이고 외부 기억은 없습니다(§3, 부록 H).</li>
+<li><strong>출력</strong>: <code>&lt;findings&gt;</code>와 <code>&lt;locations&gt;</code>. 위치마다 5필드 진단 소견(위치 설명, 근본 원인, 해결 아이디어, 의존성, 테스트 영향)을 냅니다(그림 5, 부록 J.1). &quot;구조화&quot;는 프롬프트가 요구한 글머리표 형식이고, 코드에서는 <code>&lt;findings&gt;</code> 블록 문자열을 그대로 저장합니다(<code>04</code> D3).</li>
+<li><strong>새 지표</strong>: 줄 구간 (start, end)에 대한 청크 지표(coverage recall, precision, average tightness). 함수·클래스 단위 평가가 Lite에서 26개 문항을 버리는 문제를 피한다고 합니다(§2, 부록 B).</li>
+<li><strong>훈련 없음</strong>: SFT·RL·다중 에이전트 토론 없음. 샘플링은 온도 0.99, top-p 0.95, 호출당 81,920 토큰 상한(§재현성).</li>
+</ul>
+<h2>3. 평가 설정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>위치 찾기 벤치마크</td>
+<td>SWE-bench Lite 300문항, Verified 500문항</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>위치 찾기 백본</td>
+<td>Qwen3-235B-A22B-Thinking, Qwen3-30B-A3B-Thinking, DeepSeek-V3-0324, DeepSeek-R1-0528 (+ 30B Instruct는 부록 A.1). 3 시드</td>
+<td>§4.1, §4.4, 표 3</td>
+</tr>
+<tr>
+<td>수리 벤치마크</td>
+<td>Verified 500문항, 문항당 한 번의 실행</td>
+<td>§4.6, 표 11</td>
+</tr>
+<tr>
+<td>수리 틀·백본</td>
+<td>SWE-Agent, OpenHands × Qwen3-Coder-30B, Qwen3-Coder-Next, Qwen3-Next-80B, MiniMax-M2.5, Qwen3-Coder-480B = 10셀</td>
+<td>§4.6</td>
+</tr>
+<tr>
+<td>조건 6개</td>
+<td>Baseline(주입 없음), Masked(경로·저장소 이름 가림), Shuffled(다른 무작위 문항의 위치·진단), SHERLOC, QF SHERLOC(사후 선별), Oracle GPT-5.2(정답 패치로 만든 진단)</td>
+<td>§4.6</td>
+</tr>
+<tr>
+<td>진단 품질 판정</td>
+<td>GPT-5.2가 이슈·정답 패치·소견·위치를 보고 3축(근본 원인, 위치 정확도, 해결 실행 가능성) 1–5점, 평균이 복합 점수. 499/500개 채점</td>
+<td>§4.5, 부록 H</td>
+</tr>
+<tr>
+<td>통계</td>
+<td>셀마다 SHERLOC 대 Baseline 짝지은 부트스트랩 구간(10,000회)과 연속성 보정 McNemar, Holm(10셀)</td>
+<td>부록 K.2, 표 14</td>
+</tr>
+<tr>
+<td>자원</td>
+<td>수리 약 7,900 GPU-시간, 위치 찾기 약 2,500, 235B 위치 찾기 500문항에 약 107 GPU-시간(0.21/문항)</td>
+<td>재현성·계산 자원</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과 (저자 보고, 검증은 <code>03</code>)</h2>
+<ol>
+<li><strong>위치 찾기</strong>: Lite accuracy@1 84.33 ± 0.72%(235B, 5.0턴), Verified recall@1 81.27 ± 1.16%(4.7턴). 이전 최고는 Lite SWERank 83.21%, Verified RepoSearcher/ToolTrain-32B 68.03%. 30B에서 Verified 75.07%(+7.0%p)(그림 2, §4.1). 모든 SHERLOC 값은 3 시드 평균, 비교 대상은 단일 실행.</li>
+<li><strong>절제(SWE-Gym 개발 100문항)</strong>: View File 제거 F1 −7.0%p, 마지막 턴 프롬프트 제거 −5.0%p. 사고 모드를 끈 Instruct는 Verified 10.2%, Lite 11.7%로 붕괴(표 1, 2, 부록 A.1).</li>
+<li><strong>암묵 지식</strong>: 도구·저장소 트리·경로 정보를 모두 빼도 recall 57.86%. 이슈의 경로만 가리면 79.96%(−1.3%p)(표 5). scikit-learn 85.3%, requests 87.5%, pylint·seaborn 33.3%(표 6).</li>
+<li><strong>하류 수리</strong>: 셀별 최선(SHERLOC과 QF 중 큰 값) 평균 +5.95%p, 사후 선별 없는 SHERLOC 평균 +4.39%p. 약한 수리 모델 3종은 +8~+12%p, MiniMax는 −4, −5%p, 480B는 0, +1%p(표 11, 14). Holm 뒤 10셀 중 5셀이 유의하게 상승, 1셀(MiniMax/OpenHands)이 유의하게 하락(표 14).</li>
+<li><strong>진단 품질과 결과</strong>: 480B/OpenHands 셀에서 복합 점수 4 초과면 75.9%, 2 이하면 20.0%, 점-이중 상관 r = 0.45(그림 7). 품질 4.0 이상에서 기준선 74.8% → 80.4%, 미만에서 38.5% → 31.3%(§4.7).</li>
+<li><strong>소견 필드</strong>: 해결 아이디어 필드를 빼면 30B/SWE-Agent에서 단일 필드 하락이 가장 크고, 축소 변형 모두 기준선보다 높습니다(표 9).</li>
+<li><strong>청크 포함</strong>: 파일을 모두 맞힌 371문항 중 청크 완전 포함 144개의 해결률 82.5% 대 불완전 227개 59.9%(표 13).</li>
+<li><strong>비용</strong>: 위치 찾기 구간 토큰 평균 −36.7%, 전체 파이프라인 토큰 −23.1%(위치 찾기 토큰 포함, 표 15).</li>
+<li><strong>패치 없는 검증기</strong>: GPT-5.2가 소견과 독립 시드 5개의 보조 궤적을 보고 신뢰도를 매깁니다. 회고적 품질과 r = 0.553, 임계 4.0에서 정밀도 79.0%, 재현율 70.0%. 검증기 기반 선택의 하류 효과는 재지 않았습니다(§4.7).</li>
+</ol>
+<h2>5. 한계 (저자가 적은 것, &quot;Limitations&quot;)</h2>
+<p>암묵 지식 교란(약 58%가 이슈 글만으로 가능, 완전 분리하려면 본 적 없는 저장소가 필요), 하류 이전은 Verified·두 틀·다섯 백본·Python에 한정, 235B 최고 설정은 서빙 비용이 달라 30B 줄이 비용 비교 가능한 증거, 모델 간 프롬프트 민감도(R1은 시스템 역할이 없어 10%가 도구 호출 없이 답), QF SHERLOC은 정답 패치를 본 판정자를 쓰는 분석 시점 선별 실험, 패치 없는 검증기는 회고적 라벨과의 일치만 확인했다는 점.</p>
+<h2>6. 주장과 근거 위치 (A1–A9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>학습 없는 단일 추론 LLM이 Lite 84.33%, Verified 81.27% 파일 수준 위치 찾기 최고치</td>
+<td>초록, §4.1, 그림 2, 표 3</td>
+<td>지표 정의와 코드가 다르다(<code>04</code> D1). 비교 대상은 단일 실행이고 백본이 다르다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>30B에서 Verified 75.07%로 ToolTrain-32B보다 +7.0%p</td>
+<td>§4.1</td>
+<td>짝지음 없는 근사 z = 2.5(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>도구와 자기 복구 모두 기여, 사고 모드가 필수</td>
+<td>§4.2, 표 1, 2, A.1</td>
+<td>100문항 단일 실행, 구간 없음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>이슈 경로를 가려도 79.96%로 도구 탐색의 기여가 있다</td>
+<td>§4.3, 표 5</td>
+<td>저자도 교란이 남는다고 적음. 수리 쪽 Masked는 기준선과 거의 같아 통제로 약함(부록 N)</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>위치·진단 주입이 평균 +5.95%p 해결률 상승</td>
+<td>초록, §4.6, 표 11</td>
+<td>셀별 큰 값 선택 평균. 선별 없는 값은 +4.39%p, 강한 모델은 평균 −2.0%p(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>이득은 약한 수리 모델에서 크고 강한 모델에서는 음수</td>
+<td>§4.6, 표 14</td>
+<td>짝지은 검정 복원과 일치(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>섞은·가린 통제가 기준선 근처라 이득은 사례에 맞는 진단에서 온다</td>
+<td>§4.6, 표 18</td>
+<td>섞은 진단은 평균 −5.5%p로 오히려 해롭다. &quot;근처&quot;가 아님(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>진단 품질이 결과와 연관되고 나쁜 소견은 부정적 이전을 낳는다</td>
+<td>§4.7, 그림 7, 표 10</td>
+<td>그림 7과 표 10, 표 11이 서로 맞지 않는다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>토큰 절감 36.7%, 23.1%</td>
+<td>§4.6, 표 15</td>
+<td>산술은 일치. 토큰 가중이면 −15.6%, GPU 시간 비교 없음(<code>03</code> §7)</td>
+</tr>
+</tbody>
+</table>
+<h2>7. v1(2026-06-23) 대 v2·Anthology</h2>
+<ul>
+<li>v1은 26쪽, v2는 31쪽(Anthology 29쪽). 하류 이득 문장이 v1 초록에서는 &quot;평균 +5.95%p&quot;였고 v2·Anthology는 &quot;셀별 최선 SHERLOC 결과의 평균&quot;으로 한정됩니다. 표 11 자체는 v1에도 &quot;All/QF 중 최선(평균 +5.95)&quot;이라고 적혀 있었습니다.</li>
+<li>짝지은 부트스트랩, McNemar, Holm(부록 K.2, 표 14)과 7,900 GPU-시간 같은 계산 자원 문단이 v2에서 추가됐습니다(v1에는 &quot;bootstrap&quot; 0회). 패치 없는 검증기 서술도 v1보다 길어졌습니다.</li>
+<li>v2와 Anthology 사이에는 본문 수치 차이가 없습니다. 이 저장소는 Anthology 판 PDF 하나만 커밋하고 arXiv v1·v2는 받아서 비교만 했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소의 관련 분석</h1>
+<h2>1. 계보와 구성 요소의 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>SHERLOC의 쓰임</th>
+<th>출처(논문 참고문헌)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추론과 도구 호출을 섞는 루프</td>
+<td>단일 추론 LLM이 도구 4개를 번갈아 부름</td>
+<td>ReAct(Yao 외, 2023), CoT(Wei 외, 2022), Toolformer(Schick 외, 2023)</td>
+</tr>
+<tr>
+<td>이슈 기반 정보 검색식 위치 찾기</td>
+<td>비교 대상</td>
+<td>BugLocator(2012), BLUiR(2013), AmaLgam(2014), SWERank(Gangi Reddy 외, ICLR 2026, 학습한 검색-재순위)</td>
+</tr>
+<tr>
+<td>에이전트식 위치 찾기</td>
+<td>직접 경쟁 대상</td>
+<td>LocAgent(ACL 2025, 코드 그래프), OrcaLoca(ICML 2025, 우선순위 행동 스케줄링), CoSIL(ASE 2025), SWE-Debate(ICSE 2026, 다중 에이전트 토론), RepoSearcher/ToolTrain(ICSE 2026, 도구 통합 RL)</td>
+</tr>
+<tr>
+<td>실행 신호 기반 결함 위치 찾기</td>
+<td>실행하지 않는다는 점에서 구별</td>
+<td>스펙트럼 기반(Jones 2002, Abreu 2007), 변이 기반(Moon 2014), AutoFL(Kang 2024, 실패하는 테스트가 한 개 필요)</td>
+</tr>
+<tr>
+<td>위치 찾기와 수리의 분리</td>
+<td>위치·진단을 수리 에이전트에 주입</td>
+<td>Agentless(Xia 외, FSE 2025), AutoCodeRover(2024), SWE-agent(2024), OpenHands(ICLR 2025)</td>
+</tr>
+<tr>
+<td>암묵 지식 통제</td>
+<td>마스킹·섞기 통제</td>
+<td>SWE-Bench Illusion(Liang 외, ICSE-SEIP 2026): 모델이 추론하지 않고 기억한다는 지적</td>
+</tr>
+<tr>
+<td>통계</td>
+<td>짝지은 부트스트랩, McNemar, Holm</td>
+<td>Dror 2018, McNemar 1947, Edwards 1948, Holm 1979</td>
+</tr>
+<tr>
+<td>소견 품질 판정</td>
+<td>정답 패치를 본 GPT-5.2 판정자</td>
+<td>OpenAI 시스템 카드(GPT-5.2)</td>
+</tr>
+</tbody>
+</table>
+<p>새로움은 방법보다 평가 축에 있습니다. 위치 찾기 방법 자체(도구 4개, 20턴 루프)는 SWE-agent류 도구 설계의 작은 변형이고, 저자가 내세우는 차별점은 (1) 훈련·다중 에이전트 없이 최고 파일 수준 점수, (2) 위치와 함께 진단 소견을 내고 그 소견이 수리 해결률을 바꾸는지를 10셀 격자에서 잰 것입니다. SWE-Debate와 OrcaLoca도 자유 형식 보고서를 낸다고 논문이 인정하므로(§1), &quot;진단을 낸다&quot;는 점 자체는 처음이 아니고 &quot;진단을 수리에 주입해 해결률과 토큰을 재고 품질별로 나눴다&quot;가 새 부분입니다.</p>
+<h2>2. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>같은 점</th>
+<th>다른 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWERank</td>
+<td>Lite 파일 수준 정확도 비교 대상</td>
+<td>학습한 검색-재순위(32B 재순위기). 진단 없음</td>
+</tr>
+<tr>
+<td>SWE-Debate</td>
+<td>자유 형식 보고서와 수정 계획까지 냄</td>
+<td>다중 에이전트 토론. SHERLOC은 단일 모델</td>
+</tr>
+<tr>
+<td>OrcaLoca</td>
+<td>에이전트식, 보고서 출력</td>
+<td>행동 스케줄링과 거리 인지 문맥 가지치기. 모델 Qwen-32B에서 Verified 56.78%</td>
+</tr>
+<tr>
+<td>ToolTrain(RepoSearcher)</td>
+<td>Verified recall 비교(68.03%)</td>
+<td>도구 통합 강화학습으로 훈련. SHERLOC은 훈련 없음</td>
+</tr>
+<tr>
+<td>Agentless 위치 찾기 단계</td>
+<td>위치 찾기를 수리와 분리</td>
+<td>고정 파이프라인, 진단 없는 위치만 전달. 이 저장소 <code>agentless/</code></td>
+</tr>
+<tr>
+<td>에이전트 기준선(SWE-agent, OpenHands)</td>
+<td>하류 수리 틀</td>
+<td>SHERLOC은 이들의 첫 소스 편집 이전 구간을 외부 위치 찾기로 대체</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후의 변화</h2>
+<ul>
+<li>이 분석 시점(2026-12-05)에서 SHERLOC 인용 논문이나 후속 재현을 확인하지 못했습니다(웹 검색을 쓰지 않았고 공식 저장소의 이슈·PR 목록도 읽지 않았습니다). 확인한 것은 공식 저장소가 2026-12-04까지 푸시되고 있고 SHERLOC 레시피는 2026-08-27 커밋 <code>cb54e911</code>(PR #1520) 이후 따로 수정되지 않았다는 점뿐입니다(<code>gh api commits?path=recipes/sherloc</code>).</li>
+<li>공식 레시피는 위치 찾기 코드와 SWE-bench 채점 코드만 담고 하류 수리 주입, GPT-5.2 판정자, 패치 없는 검증기, 문항별 결과는 담지 않습니다(<code>04</code>).</li>
+</ul>
+<h2>4. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>인용 카드의 핵심</th>
+<th>SHERLOC과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agentless/</code></td>
+<td>고정 3단계, 위치 찾기와 수리 분리, Lite 96/300</td>
+<td>같은 벤치마크의 위치 찾기 단계. Agentless는 위치만 넘기고 SHERLOC은 진단까지 넘김. Lite-S 분류(정보 부족·오도)가 Lite 위치 찾기 정확도 해석에 쓰임</td>
+</tr>
+<tr>
+<td><code>openhands/</code></td>
+<td>이벤트 스트림 플랫폼, CodeAct</td>
+<td>SHERLOC의 하류 수리 틀 중 하나</td>
+</tr>
+<tr>
+<td><code>swe_agent/</code></td>
+<td>ACI 설계, 도구 인터페이스</td>
+<td>하류 수리 틀 중 하나이자 SHERLOC 도구 설계의 직접 선행</td>
+</tr>
+<tr>
+<td><code>swe_bench/</code></td>
+<td>Lite·Verified의 구성</td>
+<td>위치 찾기 정답이 정답 패치의 파일·줄이라는 점의 출처</td>
+</tr>
+<tr>
+<td><code>swebench_solved_issues/</code></td>
+<td>해결 판정 패치 877개를 개발자 테스트로 재검사</td>
+<td>해결률이 정답 패치 동작과 일치하는지의 한계. 하류 해결률 해석에 필요</td>
+</tr>
+<tr>
+<td><code>self_repair/</code></td>
+<td>자기 수리의 이득은 피드백(진단) 품질에 달림</td>
+<td>진단 품질이 수리를 좌우한다는 같은 주장의 코드 생성판. SHERLOC은 이를 저장소 수준에서 관측 데이터로 확인</td>
+</tr>
+<tr>
+<td><code>error_location_correction/</code></td>
+<td>오류 찾기가 약하고 오라클 위치를 주면 수정이 좋아짐</td>
+<td>위치(진단)를 주입하면 수정이 개선된다는 같은 구조</td>
+</tr>
+<tr>
+<td><code>agentdebug/</code></td>
+<td>근본 원인 단계 찾기와 교정 피드백, 재실행</td>
+<td>진단을 수리 에이전트에 주입하는 설계의 일반 에이전트판</td>
+</tr>
+<tr>
+<td><code>precise_uncoupled/</code></td>
+<td>리뷰어 정밀도와 비판 반영(업테이크)이 분리됨</td>
+<td>진단 품질과 수정 결과를 따로 재는 같은 문제의식. SHERLOC은 품질을 판정자로, 결과를 해결률로 잼</td>
+</tr>
+<tr>
+<td><code>impossiblebench/</code>, <code>swebench_solved_issues/</code></td>
+<td>테스트를 악용하거나 검증이 놓치는 경로</td>
+<td>SHERLOC의 해결률은 숨은 테스트 통과라 이 한계를 공유</td>
+</tr>
+<tr>
+<td><code>reflexion/</code>, <code>critic/</code>, <code>cannot_self_correct/</code></td>
+<td>자기 반성과 외부 피드백의 효과</td>
+<td>SHERLOC의 진단은 같은 모델이 아니라 더 큰 별도 모델이 만든 외부 피드백</td>
+</tr>
+<tr>
+<td><code>agentracer/</code>, <code>who_and_when/</code>, <code>mast/</code></td>
+<td>실패 귀인</td>
+<td>진단의 정답성을 정답 패치로 채점하는 방식과 대비(귀인 벤치마크는 주석자·판정자 사용)</td>
+</tr>
+<tr>
+<td><code>upward_deception/</code>, <code>trace_reward_hacking/</code></td>
+<td>에이전트의 실패 은닉·보고</td>
+<td>SHERLOC은 수리 에이전트의 자기 보고를 재지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>폴더가 <code>ls</code>로 확인되는 이름만 적었습니다. 이 묶음의 다른 논문(<code>pararecover/</code>, <code>reskill/</code>, <code>verification_trap/</code>)은 아직 없어 링크하지 않았습니다.</p>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NVIDIA-NeMo/Skills</code> (모노레포)</td>
+<td>NeMo-Skills, <code>recipes/sherloc/</code> 포함</td>
+<td>Apache-2.0</td>
+<td>1,073</td>
+<td>2026-12-04</td>
+<td>저장소 전체 약 400 MB(<code>gh api</code>의 size 399,630 KB). sparse checkout으로 <code>recipes/sherloc/</code>(536 KB)만 읽음</td>
+</tr>
+<tr>
+<td><code>recipes/sherloc/</code></td>
+<td>위치 찾기 루프, 도구, 프롬프트, SWE-bench 채점, 단위 테스트</td>
+<td>Apache-2.0</td>
+<td>-</td>
+<td>레시피 커밋 2026-08-27(<code>cb54e911</code>)</td>
+<td>읽은 커밋 <code>b123c1ac994f105a0624c099725229bfd1fd19d8</code>(2026-12-03)</td>
+</tr>
+<tr>
+<td>SWE-bench Verified / Lite</td>
+<td>데이터와 정답 패치</td>
+<td>공개(HF <code>princeton-nlp</code>)</td>
+<td>-</td>
+<td>-</td>
+<td>받지 않음. 저장소 스냅샷 pickle은 공식 레시피에도 없음</td>
+</tr>
+<tr>
+<td>논문 PDF</td>
+<td>Anthology 판 29쪽(1.3 MB), arXiv v2 31쪽, v1 26쪽</td>
+<td>CC BY 4.0(arXiv, Anthology)</td>
+<td>-</td>
+<td>-</td>
+<td>v2에만 NVIDIA 저작권 고지</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증</h1>
+<p>재계산은 <code>analysis/recompute.py</code>(결과 <code>recompute_results.json</code>)가 합니다. 입력은 논문 표에서 옮긴 값뿐입니다. <strong>문항별 결과가 공개되어 있지 않아</strong>(공식 저장소는 위치 찾기와 SWE-bench 채점 코드만 있고 수리 주입 실행, 판정자, 결과 파일이 없습니다. HF에서 <code>sherloc</code>로 검색한 데이터셋·모델도 이 논문과 무관했고 SWE-bench/experiments에는 이 논문의 수리 실행이 없습니다) 짝지은 검정은 논문 표 14의 Δ와 구간 폭에서 불일치 쌍 수를 역산해 복원했습니다. 문항별 자료가 필요한 검정은 후속 재현 제안으로 남겼습니다. 아래 &quot;근사&quot;는 모두 이 한계에서 옵니다.</p>
+<h2>1. 표 11의 정수 정합</h2>
+<ul>
+<li>60개 값(10셀 × 6조건)을 500문항 정수로 점검하면 58개가 맞고 2개가 어긋납니다. <strong>Qwen3-Coder-30B/SWE-Agent의 Baseline 44.7%</strong>(500문항이면 223.5개)와 <strong>MiniMax/SWE-Agent의 Masked 74.5%</strong>(372.5개)입니다. 둘 다 분모가 499이면 맞습니다(223/499 = 44.69%, 372/499 = 74.55%). 한 문항이 평가에서 빠진 실행이 있다는 뜻입니다(저자는 SHERLOC이 499/500문항에서 결과를 냈다고 적음, §4.5).</li>
+<li><strong>표 11과 표 14의 30B/SWE-Agent 차이가 다릅니다.</strong> 표 11·15는 44.7 → 54.0이라 +9.3%p, 표 14는 +9.6%p(구간 [+5.4, +13.8]의 중심도 9.6)입니다. 표 14는 기준선을 44.4%(222/500)로 쓴 셈입니다. 헤드라인 +4.39는 +9.3으로 계산한 값입니다(아래 2절). 영향은 평균 0.03%p로 작습니다.</li>
+</ul>
+<h2>2. 헤드라인 +5.95%p가 무엇의 평균인가</h2>
+<table>
+<thead>
+<tr>
+<th>집계</th>
+<th>평균 (10셀)</th>
+<th>약한 수리 모델 6셀</th>
+<th>강한 수리 모델 4셀(MiniMax, 480B)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SHERLOC(선별 없음)</td>
+<td><strong>+4.39</strong>(논문 4.39 일치)</td>
+<td>+8.65</td>
+<td><strong>−2.00</strong></td>
+</tr>
+<tr>
+<td>QF SHERLOC(정답 패치를 본 판정자로 사후 선별)</td>
+<td>+5.33</td>
+<td>+8.05</td>
+<td>+1.25(셀별 +2.2, +0.6, +1.0, +1.2)</td>
+</tr>
+<tr>
+<td>셀마다 둘 중 큰 값(헤드라인)</td>
+<td><strong>+5.95</strong>(일치)</td>
+<td>+9.08</td>
+<td>+1.25</td>
+</tr>
+<tr>
+<td>Shuffled(다른 문항의 진단)</td>
+<td>−5.53</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td>Masked(경로 가림)</td>
+<td>−0.46</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td>Oracle GPT-5.2(정답 패치 기반 진단)</td>
+<td>+23.51</td>
+<td>-</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>+5.95는 셀마다 SHERLOC과 QF 중 큰 값을 골라 평균한 값입니다</strong>(표 11 설명도 &quot;best of SHERLOC / QF SHERLOC&quot;). 둘의 단순 평균은 +4.86이라 고르는 데서 +1.09%p가 더해집니다. 초록과 결론은 &quot;셀별 최선 SHERLOC 결과의 평균&quot;으로 한정해 적었으므로 위반은 아니지만, 배포 가능한 값은 +4.39입니다. QF는 정답 패치를 본 판정자를 쓰므로(§4.5, 부록 H) 배포할 수 없습니다.</li>
+<li><strong>평균이 이질적입니다.</strong> 10셀 중 8셀에서 점추정이 기준선 이상이지만, 효과 크기는 기준선 해결률과 거의 단조로 반비례합니다(Spearman −0.98, 셀이 같은 500문항을 공유해 독립은 아니므로 기술 통계). 기준선 약 40~50%인 세 모델은 +3.6~+11.8%p, 기준선 60~75%인 두 모델은 −5.0~+1.0%p입니다(그림 <code>own_gain_vs_baseline</code>).</li>
+<li><strong>섞은 진단 통제는 &quot;기준선 근처&quot;가 아닙니다.</strong> 본문(§4.6)은 &quot;Masked와 Shuffled가 기준선에 가깝다&quot;고 쓰지만 표 11에서 Shuffled는 10셀 중 9셀이 기준선보다 낮고 평균 −5.5%p(MiniMax/SWE-Agent −13.4%p)입니다. 같은 표의 설명 (iii)은 이를 &quot;9/10 하락&quot;으로 올바르게 적습니다. 기준선 근처인 것은 Masked(평균 −0.46%p, 범위 −4.0~+2.8)입니다. 부록 N도 Masked가 기준선과 같은 수준이라 오염 통제로는 약하다고 인정합니다.</li>
+<li>수리 실행은 셀마다 <strong>한 번</strong>입니다(온도 0.7, 시드 반복 없음). 저자도 표 14가 &quot;문항 표본 오차이고 실행 간 변동은 아님&quot;이라고 적습니다(부록 K.2).</li>
+</ul>
+<p><img src="figures/own_gain_vs_baseline.png" alt="own_gain_vs_baseline.png" /></p>
+<p class="cap">그림 1. 기준선 해결률 대 주입 이득(파랑)과 Oracle 이득(회색 x). 논문 표 11에서 우리가 계산.</p>
+<h2>3. 표 14 복원: 짝지은 검정 재계산</h2>
+<p>방법: 표 14의 Δ(= b − c)와 부트스트랩 95% 구간 폭에서 SE를 구하고 불일치 쌍 수 b + c = (500·SE)² + (b−c)²/500을 역산한 뒤, 연속성 보정 McNemar와 Holm(10셀)을 다시 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>셀</th>
+<th>Δ(%p)</th>
+<th>역산한 불일치 쌍(b / c)</th>
+<th>복원 p_Holm</th>
+<th>논문 p_Holm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>30B / SWE-Agent</td>
+<td>+9.6</td>
+<td>119 (83 / 36)</td>
+<td>1.3e-4</td>
+<td>8.6e-5</td>
+</tr>
+<tr>
+<td>30B / OpenHands</td>
+<td>+3.6</td>
+<td>105 (61 / 44)</td>
+<td>0.29</td>
+<td>0.277</td>
+</tr>
+<tr>
+<td>Next / SWE-Agent</td>
+<td>+8.0</td>
+<td>118 (79 / 39)</td>
+<td>2.0e-3</td>
+<td>2.2e-3</td>
+</tr>
+<tr>
+<td>Next / OpenHands</td>
+<td>+8.6</td>
+<td>130 (86 / 44)</td>
+<td>1.6e-3</td>
+<td>1.4e-3</td>
+</tr>
+<tr>
+<td>80B / SWE-Agent</td>
+<td>+10.6</td>
+<td>120 (86 / 34)</td>
+<td>1.9e-5</td>
+<td>2.5e-5</td>
+</tr>
+<tr>
+<td>80B / OpenHands</td>
+<td>+11.8</td>
+<td>116 (87 / 29)</td>
+<td>7.2e-7</td>
+<td>8.2e-7</td>
+</tr>
+<tr>
+<td>MiniMax / SWE-Agent</td>
+<td>−4.0</td>
+<td>85 (32 / 53)</td>
+<td>0.157</td>
+<td>0.135</td>
+</tr>
+<tr>
+<td>MiniMax / OpenHands</td>
+<td>−5.0</td>
+<td>68 (21 / 47)</td>
+<td>0.018</td>
+<td>0.0168</td>
+</tr>
+<tr>
+<td>480B / SWE-Agent</td>
+<td>0.0</td>
+<td>75 (37 / 38)</td>
+<td>1.0</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>480B / OpenHands</td>
+<td>+1.0</td>
+<td>84 (44 / 40)</td>
+<td>1.0</td>
+<td>1.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>10셀 모두 0.05의 같은 쪽에 놓이고 p는 1.1~1.5배 안에서 일치합니다.</strong> 오차는 Δ와 구간이 0.2%p 단위로 반올림된 데서 옵니다. 표 14의 서술(5셀 유의 상승, MiniMax/OpenHands만 유의 하락, MiniMax/SWE-Agent의 구간은 0을 제외하지만 Holm 뒤 비유의)은 그대로 재현됩니다.</li>
+<li>불일치 쌍은 셀마다 68~130개(평균 500문항의 20.4%)입니다. 같은 문항 500개를 두 조건으로 풀어도 5분의 1이 갈린다는 뜻이라 단일 실행끼리의 차이에는 실행 잡음이 상당히 섞입니다. 온도 0.7에서 반복 실행이 없으므로 &quot;SHERLOC이 이 문항을 푼다&quot;가 아니라 &quot;한 번 풀었다&quot;입니다.</li>
+<li>따라서 표 14의 통계는 **믿을 만하고, 결과는 &quot;약한 수리 모델은 이득, 강한 모델은 이득 없음 또는 손해&quot;**입니다. 이것이 평균 +5.95(또는 +4.39)로 요약되면 정보가 사라집니다.</li>
+</ul>
+<p><img src="figures/own_paired_delta.png" alt="own_paired_delta.png" /></p>
+<p class="cap">그림 2. 셀별 SHERLOC 대 기준선 차이와 95% 구간(논문 표 14), QF와 Shuffled 점추정. 색은 Holm(10셀) 기준.</p>
+<h2>4. 진단 품질과 해결의 관계(§4.7, 그림 7, 표 10, 13): 산술이 맞지 않는 곳</h2>
+<h3>4.1 위/아래 분할은 난이도 교란이 큽니다</h3>
+<p>480B/OpenHands 셀, 임계 4.0(§4.7): 위 317문항에서 기준선 74.8% → SHERLOC 80.4%, 아래 182문항에서 38.5% → 31.3%. 이 분할은 표 11의 61.6%(기준선)와 62.6%(SHERLOC)와 맞습니다(가중 평균 61.56%, 62.49%).</p>
+<ul>
+<li><strong>기준선에서 이미 위 74.8%, 아래 38.5%로 36.3%p 벌어져 있습니다.</strong> 진단이 좋은 문항은 원래 쉬운 문항입니다(판정자는 정답 패치를 보고 점수를 줌). SHERLOC 해결률의 위/아래 격차 49.1%p 중 주입 몫은 차이의 차이 <strong>12.8%p</strong>(+5.6 − (−7.2))입니다. 점-이중 상관 r = 0.45와 &quot;75.9% 대 20.0%&quot;(그림 7)는 주입 효과가 아니라 난이도와 진단 품질의 공변이 대부분입니다.</li>
+<li>위 +5.6%p, 아래 −7.2%p는 각각 한 셀의 결과이고 짝지은 정보가 없어 독립 두 비율로 본 보수적 구간은 [−0.9, +12.1]과 [−17.0, +2.6]으로 모두 0을 포함합니다(짝지으면 좁아지지만 문항별 자료가 필요). 진단이 틀린 문항에서 해결률이 떨어졌다는 &quot;부정적 이전&quot;의 점추정 −7.2%p는 이 셀 하나의 관측 데이터입니다.</li>
+</ul>
+<p><img src="figures/own_quality_split.png" alt="own_quality_split.png" /></p>
+<p class="cap">그림 3. 소견 품질 4.0 위/아래의 기준선과 SHERLOC 해결률(480B/OpenHands, 논문 §4.7 값).</p>
+<h3>4.2 그림 7·표 10과 표 11·§4.7이 같은 셀에서 맞지 않습니다</h3>
+<ul>
+<li>그림 7의 구간별 해결률(55×20.0%, 73×31.5%, 101×38.6%, 270×75.9%)을 합치면 SHERLOC 해결률이 **약 55.7%(278/499)**입니다. 표 10도 같은 값을 줍니다(임계 2.0 이상 455개가 59.1% = 269개, 기각 44개가 Low 구간 비율 20%라면 약 9개 → 55.7%). 그런데 표 11의 같은 셀(480B/OpenHands)은 **62.6%**이고, §4.7의 위/아래 분할도 62.5%를 줍니다.</li>
+<li>§4.7은 임계 4.0 이상의 SHERLOC 해결률을 80.4%, 표 10은 같은 317개에서 71.3%라고 적습니다. 표 11이 맞으려면 표 10의 기각 44개(와 채점되지 않은 1개)가 거의 모두 해결돼야 하는데 Low 구간은 20%입니다. <strong>두 숫자 묶음은 동시에 맞을 수 없습니다.</strong> 원인은 알 수 없습니다(다른 실행 판일 수 있음). 저자 확인이 필요하고, 이 폴더는 표 11과 §4.7을 쓰는 쪽 인용 가능, 그림 7·표 10의 절대 해결률은 인용 보류로 둡니다(r = 0.45와 방향은 두 쪽 모두에서 같습니다).</li>
+<li><strong>표 10의 &quot;Overall resolved&quot;는 편향된 추정입니다.</strong> 기각된 문항의 대체값으로 전체 기준선 61.6%를 쓰는데, 기각 문항은 어려운 쪽이라 실제 기준선은 38.5%입니다(§4.7). 임계 4.0에서 표 10의 자기 수치로 다시 계산하면 67.8%가 아니라 59.3%(= (317×71.3% + 182×38.5%)/499)이고 기준선 61.6%보다 낮습니다. 그래서 &quot;QF가 부정적 이전을 완화한다&quot;는 MiniMax 두 셀의 표 11 값(+6.2, +5.6%p, Holm 유의)이 근거이고 표 10·그림 8의 임계 스윕은 근거가 되지 못합니다. QF 자체가 정답 패치를 본 판정자 기반이라는 한계는 저자도 인정합니다.</li>
+</ul>
+<h3>4.3 다른 조건부 비율</h3>
+<ul>
+<li><strong>다문항 버그 71개에서 +5.6%p(32.4% 대 26.8%)(§4.7)</strong>: 32.4%는 23/71, 26.8%는 19/71입니다. 한 셀이면 순이득 4문항이라 한쪽으로만 갈려도 정확 McNemar p = 0.125로 <strong>유의할 수 없습니다</strong>. 10셀을 합친 값(710 셀-문항)이면 순이득 40이지만 셀이 독립이 아닙니다. 본문은 어느 쪽인지 적지 않습니다.</li>
+<li><strong>청크 완전 포함 82.5% 대 59.9%(표 13)</strong>: 평균이 맞습니다(셀 평균 82.51, 59.91). 같은 구간의 기준선 해결률이 없어 위 4.1과 같은 난이도 교란을 분리할 수 없습니다. 저자의 &quot;Chunk coverage predicts&quot;는 예측(연관)이고 주입의 인과 효과가 아닙니다.</li>
+<li><strong>판정자 신뢰성은 보고되지 않았습니다.</strong> GPT-5.2 판정자(정답 패치 조건)의 점수가 사람 판단과 맞는지, 반복 호출에서 안정적인지, 다른 판정자와 일치하는지가 없습니다(저자가 사람이 읽은 것은 위치 찾기 실패 55건의 분류와 암묵 지식 성공 50건뿐, 부록 C, §4.3). 위 모든 품질 구간 분석이 이 판정자 점수에 의존합니다.</li>
+<li><strong>패치 없는 검증기(§4.7)</strong>: 선택 281개, 정밀도 79.0%, 재현율 70.0%에서 혼동행렬(TP 222, FP 59, FN 95, TN 123)을 역산하면 정확도 69.1%, Cohen κ 0.36, 검증기가 통과시킨 소견의 <strong>21%(59개)가 판정자 기준 임계 미만</strong>입니다. 좋은 소견의 기저율이 63.5%이므로 정밀도 79.0%는 개선(+15.5%p)이지만 약한 일치입니다. 다섯 보조 궤적이 같은 SHERLOC 모델에서 나오므로 오류를 공유합니다(프롬프트도 &quot;공통 오류를 공유할 수 있다&quot;고 적음).</li>
+</ul>
+<h2>5. 위치 찾기 비교 (§4.1, 그림 2)</h2>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>짝지음 없는 보수적 z, 95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lite: SHERLOC(235B) 84.33 대 SWERank 83.21 (n = 300)</td>
+<td>+1.12%p</td>
+<td>z = 0.37, [−4.8, +7.0] → <strong>구분되지 않음</strong></td>
+</tr>
+<tr>
+<td>Verified: SHERLOC(235B) 81.27 대 ToolTrain-32B 68.03 (n = 500)</td>
+<td>+13.2%p</td>
+<td>z = 4.9, [+7.9, +18.6] (백본이 다름: 235B 대 32B)</td>
+</tr>
+<tr>
+<td>Verified: SHERLOC(30B) 75.07 대 ToolTrain-32B 68.03</td>
+<td>+7.0%p</td>
+<td>z = 2.5, [+1.5, +12.6]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>SHERLOC은 3 시드 평균 ± 표준편차이고 비교 대상은 단일 실행입니다(그림 2 설명). Lite 84.33의 Wilson 구간은 [79.8, 88.0]이라 SWERank 83.21은 안에 있습니다. &quot;Lite 최고&quot;는 점추정입니다. 비교 대상의 문항별 결과가 없어 독립 두 비율로 본 가장 넓은 쪽 구간입니다.</li>
+<li><strong>지표 정의가 논문 본문과 코드에서 다릅니다(<code>04</code> D1).</strong> 본문은 accuracy@1을 &quot;상위 1개 예측 파일이 정답 파일인 비율&quot;이라 쓰지만 코드의 <code>file_recall</code>은 예측한 모든 파일의 집합에 정답 파일이 들어 있으면 1입니다. 프롬프트는 &quot;모든 수정 위치를 빠짐없이 내라&quot;고 요구합니다. Lite의 정답 파일은 1개라 정확 일치(예측이 정답 한 파일뿐, 78.08%)와 재현율(84.33%) 사이 6.25%p가 &quot;정답이 들어 있되 파일이 더 있는&quot; 문항이고, <strong>상위 1개 파일의 정확도는 78.08~84.33% 사이 어딘가</strong>입니다. SWERank의 83.21%를 이기려면 그 6.25%p 중 5.13%p(82%)에서 첫 파일이 정답이어야 합니다. 정밀도(81.10%)도 함께 보고하므로 은폐는 아니지만 &quot;@1&quot;의 의미가 다릅니다.</li>
+<li>Verified의 recall@1(81.27)은 정답 파일 수로 나눈 재현율이고 예측 파일 수 제한이 없습니다. 같은 행의 정밀도(87.55%)와 정확 일치(75.20%)를 같이 읽어야 합니다. 비교 대상 논문이 같은 정의인지는 확인하지 못했습니다.</li>
+</ul>
+<h2>6. 절제의 표본 오차 (표 1, 2, 9)</h2>
+<ul>
+<li>구성요소 절제(표 1, 2)는 SWE-Gym 개발 100문항 한 번의 실행입니다. 정확 일치 37/100의 Wilson 구간이 [28.2, 46.8]로 폭이 약 18.6%p라 -7.0%p(F1)나 -6.0%p(정확 일치) 같은 차이는 방향만 볼 수 있고 구간이 없습니다. 저자도 &quot;정성적 추세로 해석&quot;한다고 적습니다(부록 A). 표 1에서 저장소 트리 제거는 정확 일치가 +1.0%p로 오히려 오릅니다.</li>
+<li><strong>소견 필드 분해(표 9)는 2개 셀뿐입니다</strong>(30B/SWE-Agent, MiniMax/SWE-Agent). 모든 행이 같은 위치를 받고 텍스트 필드만 다릅니다. 30B에서 전체 54.0, 축소 변형 50.8~52.0이고 필드 간 차이는 1.2~3.2%p입니다. 짝지은 불일치 비율 약 20%를 가정하면 한 비교의 SE는 약 2.0%p라 3.2%p는 z ≈ 1.6으로 <strong>&quot;해결 아이디어 필드가 가장 중요하다&quot;(§4.7)는 통계적으로 뒷받침되지 않습니다</strong>. MiniMax에서는 필드를 더할수록 나빠 보입니다(기준선 74.4 → 전체 70.4, 축소 68.8·72.0·72.2). 위치 단독 행과 자유 서술 행이 없어 진단 <strong>형태</strong>(구조화 대 자유 서술 대 위치만)의 효과는 분리되지 않았습니다.</li>
+</ul>
+<h2>7. 비용 (표 15, 부록 L, 재현성 절)</h2>
+<ul>
+<li><strong>산술은 일치합니다.</strong> 셀별 위치 찾기 토큰 변화 10개의 평균이 −36.69%, 전체 토큰 변화 10개의 평균이 −23.10%이고 k 토큰 표에서 다시 계산한 셀별 변화도 같습니다(다만 Next/OpenHands는 +1.4%로 증가).</li>
+<li><strong>전체 파이프라인 토큰에는 위치 찾기 비용이 들어 있습니다</strong>(표 15의 &quot;Total pipeline&quot;). 그러나 평균은 셀별 백분율의 단순 평균입니다. 토큰 수로 가중하면 전체가 16,116k → 13,605k로 **−15.6%**입니다(토큰이 큰 Next 두 셀이 −7.3, +1.4라서).</li>
+<li><strong>토큰은 모델 크기를 가리지 않습니다.</strong> 위치 찾기는 235B 사고 모델의 토큰 28.6k/문항, 절감 대상은 30B~480B 수리 모델의 토큰입니다. GPU 시간으로 보면 위치 찾기는 500문항에 약 107 GPU-시간이고, 수리 전체 약 7,900 GPU-시간을 실행 50회(Baseline, Masked, Shuffled, SHERLOC, Oracle × 10셀)로 나누면 한 번에 평균 158시간, 6조건 60회로 나눠도 132시간이라 위치 찾기는 수리 실행 한 번의 **약 68~81%**입니다(실행마다 GPU 수가 달라 대략치). 같은 GPU 예산으로 기준선에 위치 찾기 비용만큼의 추가 계산(예: 반복 실행, 더 긴 예산)을 준 비교가 없으므로 **&quot;같은 예산에서의 해결률 이득&quot;이 아니라 &quot;추가 계산(큰 모델의 위치 찾기)을 쓴 이득&quot;**입니다.</li>
+<li>위치 찾기는 문항당 한 번 실행합니다. 표 15의 Baseline 위치 찾기 구간은 &quot;첫 소스 편집 이전&quot;이고 주입 후에도 에이전트가 파일을 다시 읽고 테스트를 찾고 재현 스크립트를 씁니다(부록 L). 비교는 같은 정의라 일관됩니다.</li>
+</ul>
+<p><img src="figures/own_cost.png" alt="own_cost.png" /></p>
+<p class="cap">그림 4. 셀별 토큰 절감률(표 15)과 GPU 시간 비교(재현성 절의 값으로 계산).</p>
+<h2>8. 진단의 형태와 품질: 무엇이 분리됐고 무엇이 아닌가 (오답 진단 조건 점검)</h2>
+<table>
+<thead>
+<tr>
+<th>변수</th>
+<th>논문의 조작</th>
+<th>근거</th>
+<th>분리 여부</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>진단 있음 대 없음</td>
+<td>Baseline 대 SHERLOC(+4.39)</td>
+<td>표 11</td>
+<td>위치도 함께 주입(진단만의 효과 아님)</td>
+</tr>
+<tr>
+<td>정답 패치 기반의 맞는 진단</td>
+<td>Oracle GPT-5.2</td>
+<td>표 11</td>
+<td>평균 +23.5%p. 정답 패치를 본 모델이 쓴 상한이라 사실상 해법이 새어 들어간 조건</td>
+</tr>
+<tr>
+<td>무관한 진단</td>
+<td>Shuffled(다른 무작위 문항의 위치+소견)</td>
+<td>표 11</td>
+<td>평균 −5.5%p. 약 26%는 같은 저장소(Django 46%)지만 다른 문항이고, 나머지는 다른 저장소 경로라 열어 보면 곧 무관함이 드러남. <strong>같은 문항의 그럴듯한 오답이 아님</strong></td>
+</tr>
+<tr>
+<td>자연 발생한 오답 진단</td>
+<td>판정자 점수 구간</td>
+<td>§4.7, 표 8, 그림 7</td>
+<td>관측 데이터(교란 큼). 표 8에는 그럴듯하지만 틀린 소견(점수 1.00, 2.00: 정답과 다른 파일에서 유창한 근본 원인)이 예시로 실림</td>
+</tr>
+<tr>
+<td>진단 품질 상한이 낮은 위치 찾기</td>
+<td>Qwen3-30B 위치 찾기(Hit@1 0.786 대 0.884)의 소견 주입</td>
+<td>표 12</td>
+<td>30B 수리 모델은 SWE-Agent −0.9, OpenHands <strong>−7.2%p</strong>(기준선 아래). 본문은 &quot;더 이상 개선하지 않는다&quot;로 적었으나 −7.2%p는 작지 않음(근사 z ≈ −3.6). Next 모델은 +4.0, +0.8</td>
+</tr>
+<tr>
+<td>소견 필드</td>
+<td>5필드 일부 제거</td>
+<td>표 9</td>
+<td>2셀, 차이 1.2~3.2%p는 표본 오차 안</td>
+</tr>
+<tr>
+<td>진단 형태(구조화 대 자유 서술, 위치만)</td>
+<td><strong>없음</strong></td>
+<td>-</td>
+<td>분리 안 됨</td>
+</tr>
+<tr>
+<td>증거만(진단 없음, 같은 증거)</td>
+<td><strong>없음</strong>(기준선은 에이전트가 직접 찾는 것)</td>
+<td>-</td>
+<td>분리 안 됨</td>
+</tr>
+</tbody>
+</table>
+<p><strong>판정(D2): 같은 문항의 증거를 고정하고 그럴듯하지만 틀린 진단만 주입해 결과를 잰 실험은 없습니다.</strong> 가장 가까운 것은 (a) 무관한 진단을 주입한 Shuffled, (b) 자연 발생한 낮은 품질 소견의 관측(교란), (c) 더 약한 위치 찾기 모델의 소견 주입입니다. 저자의 결론(&quot;올바른 파일에 오도하는 진단은 여전히 하류 에이전트를 오도한다&quot;, §5)은 (b)와 표 12(c)에 기댑니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 (정적 대조)</h1>
+<p>대상: <code>NVIDIA-NeMo/Skills</code>의 <code>recipes/sherloc/</code>(Apache-2.0). 모노레포 전체가 약 400 MB라 <code>git clone --depth 1 --filter=blob:none --sparse</code> 후 <code>recipes/sherloc/</code>(536 KB)만 받았습니다. 읽은 커밋은 <code>b123c1ac994f105a0624c099725229bfd1fd19d8</code>(2026-12-03)이고, 레시피 추가 커밋은 <code>cb54e911</code>(2026-08-27, PR #1520)입니다. <strong>코드는 실행하지 않았고 설치도 하지 않았습니다</strong>(단위 테스트 <code>tests/</code>도 실행하지 않았습니다).</p>
+<h2>1. 구조 대조 (일치)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>도구 4개</td>
+<td>View File, Codebase Search, Repository Tree, Connected Tree(§3.2)</td>
+<td><code>view_file</code>, <code>codebase_search</code>, <code>repo_tree</code>, <code>connected_tree</code>(<code>prompt/eval/sherloc/system.yaml</code>, <code>tool_executor.py</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>상호작용 상한</td>
+<td>최대 20턴(§3.3)</td>
+<td><code>total_steps: int = 20</code>(<code>inference/sherloc.py</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>샘플링</td>
+<td>온도 0.99, top-p 0.95, top-k 비활성, 호출당 81,920 토큰(재현성 절)</td>
+<td><code>temperature=0.99, top_k=0, top_p=0.95, tokens_to_generate=81920</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>자기 복구 5가지</td>
+<td>문맥 관리, 루프 감지, 암묵 도구 호출 복구, 응답 길이 관리, 마지막 턴 프롬프트(§3.4)</td>
+<td><code>enable_enhanced_context</code>, <code>enable_loop_detection</code>(임계 3), <code>enable_implicit_tool_detection</code>, <code>enable_response_length_management</code>, <code>enable_final_turn_prompt</code>, 모두 기본 True. 마지막 턴 프롬프트는 마지막 허용 단계에서만 발동(<code>should_inject_final_turn</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>출력 형식</td>
+<td><code>&lt;findings&gt;</code>와 <code>&lt;locations&gt;</code>, 5필드</td>
+<td>시스템 프롬프트가 5개 글머리표(위치 설명, 근본 원인, 해결 아이디어, 의존성, 테스트 영향)를 요구하고 <code>path:L&lt;start&gt;-L&lt;end&gt;</code>를 파싱</td>
+<td>일치(D2 참조)</td>
+</tr>
+<tr>
+<td>첫 응답은 도구 호출</td>
+<td>§3.3, 부록 H</td>
+<td>프롬프트로만 요구하고 코드는 강제하지 않음. 논문도 R1의 10% 무도구 답을 보고(§4.4)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>정답 패치 비노출</td>
+<td>암묵적</td>
+<td><code>inference/sherloc.py</code>에서 정답 패치는 &quot;정답이 저장소에 남았는지 비율&quot; 계산에만 쓰고 프롬프트에 넣지 않는다고 주석과 코드가 일치(패치가 프롬프트 문자열 구성에 쓰이지 않음을 확인)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Python 한정</td>
+<td>Limitations</td>
+<td>기본 확장자 <code>py</code>, <code>cfg</code>, 임포트 그래프도 파이썬</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D1–D8)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>§4.1: accuracy@1은 &quot;상위 1개 예측 파일이 정답 파일인 문항 비율&quot;, recall@1은 &quot;상위 1개 예측이 되찾은 정답 파일 비율&quot;</td>
+<td><code>evaluation/sherloc.py</code>의 `file_recall =</td>
+<td>정답 파일 ∩ 예측 파일 집합</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>&quot;구조화된 진단 소견&quot;, 5필드(초록, §3.3)</td>
+<td>코드는 <code>&lt;findings&gt;</code> 블록 텍스트를 문자열 그대로 저장하고 모델이 생략하면 <code>null</code>입니다(<code>dialog_processor.extract_findings</code>). README도 &quot;free-form diagnosis&quot;라 부릅니다. 5필드의 존재·순서를 검증하지 않습니다</td>
+<td>중간. &quot;구조화&quot;는 프롬프트가 요구한 글머리표 형식이고 강제된 스키마가 아닙니다. 하류 주입 실험의 소견은 이 문자열을 필드로 쪼갠 것(표 9)인데 쪼개는 코드는 공개되지 않았습니다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§3.1: 문서, 빌드 산출물, 의존성, 버전 관리 폴더를 뺀 저장소 트리</td>
+<td><code>DEFAULT_EXCLUDE_DIRS</code>가 59개 폴더 이름을 어느 깊이에서든 제거하고 <code>DEFAULT_FILE_EXTENSIONS</code>가 <code>py</code>, <code>cfg</code> 외 확장자를 숨깁니다. 문서·빌드 외에 <code>tests</code>, <code>testing</code>, <code>scripts</code>, <code>tools</code>, <code>examples</code>, <code>static</code>, <code>data</code>, <code>locale</code>, <code>settings</code>, <code>fixtures</code>, <code>ci</code>, <code>docker</code>, <code>vendor</code>, <code>libs</code> 등이 있습니다</td>
+<td>중간. 정답 파일이 이런 폴더나 확장자에 있으면 도달할 수 없습니다(README도 &quot;그곳의 수정은 도달 불가&quot;라고 적음). 평가기는 정답 패치 파일을 그대로 분모에 두고 도달 가능 비율을 <code>ground_truth_in_repo_percentage</code>로 따로 기록합니다. 논문은 이 비율을 보고하지 않습니다</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>하류 수리 주입(SWE-Agent, OpenHands), Masked·Shuffled·Oracle 조건, GPT-5.2 판정자, 패치 없는 검증기, QF 선별, 표 11–19</td>
+<td><strong>공개되지 않음.</strong> 레시피에는 위치 찾기 루프, 도구, 프롬프트, SWE-bench 채점, 단위 테스트만 있습니다. 문항별 결과, 저장소 스냅샷 pickle, 수리 프롬프트, 소견을 필드로 나누는 코드가 없고 README가 &quot;논문 표를 끝까지 재현하지 않는다&quot;고 적습니다</td>
+<td><strong>높음(재현성).</strong> 하류 결과(헤드라인)는 공개 코드로 재현할 수 없고 <code>03</code>은 표 인쇄값만 검증했습니다. 판정자·검증기 프롬프트는 논문 부록 H에 있습니다</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>499/500문항에서 소견이 나왔고 1문항은 예측 없음(§4.5), 표 18 &quot;평가 가능&quot; 498/500</td>
+<td><code>metrics/sherloc.py</code>: 정답 위치가 없는 문항은 <code>samples_no_gt</code>로 빼고 평균에서 제외, 실패·스킵한 문항은 0점으로 평균에 포함</td>
+<td>낮음. 표 11에 분모 499인 값이 섞여 있는 것(<code>03</code> §1)과 같은 종류의 처리 차이일 수 있으나 코드만으로는 확정할 수 없습니다</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§2, 부록 B: 정답을 &quot;(start, end) 줄 구간&quot;으로 표현</td>
+<td><code>PatchProcessor.extract_locations_from_patch</code>: 정답 구간은 정답 패치에서 지워진 줄을 원본 좌표 한 줄씩 모은 뒤 바로 이어진 줄만 병합합니다. 순수 추가는 삽입 지점 한 줄이 구간이 됩니다. 새 파일은 제외</td>
+<td>낮음~중간. 떨어진 두 줄 수정은 별개 청크라 청크 수가 패치 모양에 의존합니다. 추가만 있는 패치의 정답은 한 줄이라 &quot;포함&quot; 판정이 그 줄을 지나는지에 좌우됩니다. 논문은 이 규칙을 설명하지 않습니다</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>청크 포함은 &quot;엄격한 포함&quot;(부록 B)</td>
+<td>예측이 정답을 완전히 감싸면 길이와 무관하게 만점이고 조임(tightness)을 따로 잰다고 docstring이 의도를 밝힙니다. 파일 전체를 예측해도 coverage recall은 100%</td>
+<td>낮음. 논문이 조임을 함께 보고하므로(DeepSeek-V3의 넓은 구간 10~15%를 직접 언급) 은폐는 아니지만 coverage recall 단독 비교는 무의미합니다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>논문은 <code>remove_thinking</code> 같은 설정을 언급하지 않음</td>
+<td>README에 <code>++remove_thinking=True</code>(추론 구간 제거로 문맥 절약)와 <code>max_seq_length</code> 기본 262,144가 있음</td>
+<td>낮음. 논문 실험이 이 설정을 썼는지 모릅니다. 문맥 자르기(<code>first-and-recent</code>)와 상호작용하므로 재현 시 확인 항목</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 검증 요약</h2>
+<ul>
+<li><strong>구조와 샘플링 설정은 코드와 일치합니다.</strong> 도구, 20턴, 온도 0.99, 자기 복구 5종, 마지막 턴 프롬프트가 같습니다.</li>
+<li><strong>가장 큰 차이는 D1(지표)과 D4(공개 범위)입니다.</strong> 헤드라인의 하류 이득은 이 코드로 재현되지 않고, 위치 찾기 점수의 &quot;@1&quot;은 순위형 정확도가 아니라 예측 파일 집합의 재현율입니다.</li>
+<li>정답 패치는 위치 찾기 프롬프트에 들어가지 않습니다(D3의 도달 비율 계산에만 쓰임). 그러나 하류 조건 Oracle GPT-5.2와 판정자는 정답 패치를 보는 설계이고 그 코드는 비공개입니다.</li>
+<li>단위 테스트는 평가기·지표·파서·도구 실행기·문맥 관리기에 있고 실행하지 않았습니다.</li>
+</ul>
+<h2>4. 재현 제안 (실행하지 않음)</h2>
+<ul>
+<li>비용이 큰 순서로: (a) 공식 코드와 오픈 가중치(Qwen3-30B-A3B-Thinking) 서버로 Lite 일부(예: 30문항 3시드)에서 <code>file_recall</code>과 상위 1개 기준 정확도를 모두 계산해 D1의 간극을 직접 재기. 저장소 스냅샷 pickle을 만들어야 하고 모델 서빙(GPU)이 필요해 이 맥에서는 불가. (b) 기존 <code>.jsonl</code> 출력이 있다면 <code>locations</code>의 첫 항목만으로 재채점(저자에게 요청).</li>
+</ul>
+</section></body></html>
