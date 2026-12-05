@@ -1,0 +1,771 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ParaRecover 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>ParaRecover (arXiv:2609.12345) 분석 리포트</h1>
+<p class="meta">Guan, Yin, Shen · EMNLP 2026 본회의 (aclanthology.org/2026.emnlp-main.975, pp. 22479-22496, 공식 목록 확인 2026-12-05) · 분석 판 Anthology 18쪽(arXiv v1 2026-09-11과 본문·표 숫자 동일) · 공식 저장소 gbw206/ParaRecover(MIT, 커밋 24eadb9) 데이터 70 MB 재집계, 코드는 정적 대조 · 분석일 2026-12-05 · CC BY 4.0(우리가 다시 그린 그래프만 게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>데이터는 논문과 맞지만 증강 7,814행은 쿼리 212개에서 나왔습니다.</strong> 행 수 4개 파일과 표 10의 12개 유형이 정확히 일치합니다. 증강은 쿼리마다 14종을 돌려 주입한 설계라(쿼리당 약 37행) 인스턴스를 독립 표본으로 세면 안 됩니다. 표 11 Round2의 합 6,593은 오류가 하나뿐인 실제 궤적 944개를 한 번 더 센 값과 정확히 같습니다(<code>03</code> §1).</li>
+<li><strong>채점은 정답 오류 위치와 무관합니다.</strong> 판정자 입력에 <code>tag</code>, <code>error_reason</code>이 없고, 공개 데이터에 오류 위치·정답 복구 필드가 없습니다. 그래서 P(복구 | 위치 맞음) 대 P(복구 | 틀림)는 계산할 수 없습니다. 모델 수준 진단(DR)-복구(ES) 상관은 0.70-0.76(n=17)이고 GPT-5.2는 DR 1위·ES 11위, DeepSeek-V4-pro는 DR 8위·ES 1위입니다. 구조(SI)와 복구(ES)는 상관 0.99로 사실상 한 축입니다(<code>03</code> §3).</li>
+<li><strong>모델 순위 상위권은 구별되지 않습니다.</strong> 평가 인스턴스 수, 반복, 구간이 논문에 없습니다. 상위 4개 모델의 인접 격차는 0.07-0.81점이고 n=1,000, 쌍체 SD=15 가정의 Holm 최소 검출 차이는 1.4점입니다(<code>03</code> §4).</li>
+<li><strong>판정자 일치도(EMA 0.8067)는 프롬프트를 개선한 같은 400개에서 잰 값</strong>이고 κ·주석자 간 일치도·보류 일치도가 없으며 판정자가 평가 대상이기도 합니다(<code>03</code> §5).</li>
+<li><strong>&quot;높은 Pass@1 대 낮은 ES&quot;는 측정 천장일 수 있습니다.</strong> 공개 실행기는 후속 재계획과 도구 시뮬레이션을 <code>deepseek-chat</code>으로 고정하고 Pass@1은 재계획 LLM이 응답 노드를 완료로 표시한 값입니다. 병렬 대 순차 대조군은 없습니다(<code>03</code> §7-8, <code>04</code> D2, D8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 실행, 설치는 하지 않았습니다.</strong> 공개 JSONL 4개(70 MB)와 논문 표만으로 재계산했고 스크립트는 1초, 메모리 약 12 MB입니다.</li>
+<li><strong>공식 코드와 데이터는 공개</strong>(MIT)되어 있으나 모델 응답, 판정 점수, 판정자 주석, 학습 코드는 없습니다. 그래서 표 2-8은 재현이 아니라 전사 대조와 가정 기반 민감도입니다.</li>
+<li><strong>재현하려면</strong> 17개 모델 API 호출과 판정자 호출(응답당 3회), DPO에는 GPU(3090 8장)가 필요합니다. 이 저장소 규칙상 GPU 재현은 하지 않습니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 모델별 인스턴스별 점수, 쌍체 검정, 판정자 일치도, 표 6 교차 판정, 표 7-8 학습.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: ParaRecover (arXiv:2609.12345)</h1>
+<p>검증 모드. 위치 표기는 Anthology 판(EMNLP 2026, 18쪽) 기준 절·표·식·부록입니다. 분석일 2026-12-05.</p>
+<h2>0. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>쪽수</th>
+<th>라이선스</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1 (2609.12345)</td>
+<td>2026-09-11</td>
+<td>18</td>
+<td>CC BY 4.0</td>
+<td>학회 표기 없음</td>
+</tr>
+<tr>
+<td>ACL Anthology (2026.emnlp-main.975, pp. 22479-22496)</td>
+<td>2026-10</td>
+<td>18</td>
+<td>CC BY 4.0</td>
+<td>본문·표·부록 단어 단위 대조에서 쪽 번호와 학회 머리말만 다름(표 위치 재배열 제외)</td>
+</tr>
+</tbody>
+</table>
+<p>arXiv는 v1뿐이고 Anthology가 더 늦은 판이라 <strong>Anthology 판을 분석했습니다.</strong> 표 2-12의 숫자는 두 판이 같습니다. arXiv PDF는 <code>.scratch/</code>에만 둡니다.</p>
+<h2>1. 문제와 주장</h2>
+<p>기존 에이전트·도구 사용 벤치마크는 최종 성공이나 호출 하나의 정확도를 보므로, 병렬 도구 호출에서 중간 실패를 진단하고 복구하는지는 알 수 없다는 문제의식입니다(§1). 병렬 실행을 DAG로 보고(식 1-2, §2), 실행이 이미 어긋난 상태의 계획과 도구 결과를 받은 에이전트가 <strong>한 번 다시 계획</strong>하도록 합니다(식 3).</p>
+<p>저자 주장(위치):</p>
+<ol>
+<li>14종 오류 분류와 10,626개 인스턴스의 두 난이도 벤치마크를 만들었다(초록, §2.1, 부록 F).</li>
+<li>SDE 루브릭(구조 S, 진단 D, 진화 E, 항목 14개 + 스크립트 검사)으로 처리 수준 평가를 한다(§2.1.4).</li>
+<li>17개 설정의 모델이 평균 70점 미만이고 최고 Claude Opus 4.6이 69.23(LEVEL-1)/66.85(LEVEL-2)이다(표 2). Pass@1은 모두 89% 이상인데 ES는 낮다(§3.1, 부록 B).</li>
+<li>오류 유형별로 Toolcall_Redundancy 같은 암묵적 오류가 가장 어렵고 다회차 전파가 더 어렵다(표 3-4, §3.2).</li>
+<li>LLM 판정은 사람 주석과 EMA 0.8067, MAE 0.1208로 일치하고(표 5), 판정자를 GPT-4o로 바꿔도 순위가 대체로 유지된다(표 6).</li>
+<li>SDE 점수로 만든 선호쌍으로 Qwen3-8B를 DPO하면 점수와 판정자 없는 지표가 오른다(표 7-8).</li>
+</ol>
+<h2>2. 벤치마크 구성 (§2.1, 부록 C-F)</h2>
+<ul>
+<li><strong>과제 출처:</strong> BUTTON(Chen 외 2024a)의 합성 다회차 함수 호출 과제를 DAG로 바꿔 쓰고, 도구 실행은 <strong>LLM 도구 에이전트가 결과를 시뮬레이션</strong>합니다(§2.1.1). 실제 API가 아닙니다(한계 절).</li>
+<li><strong>오류 분류:</strong> 3차원 14종(구조 4: Dependence_Error, Dependence_Null, Parallelism_Error, Serial_Error / 인자 4 / 도구 6). 표 12.</li>
+<li><strong>데이터 구성(§2.1.3):</strong> &quot;사람이 고른 실제 롤아웃 궤적&quot;과 &quot;정상 궤적에 14종 오류를 주입한 증강 궤적&quot;. LEVEL-1은 직전 라운드에만 오류가 있는 경우, LEVEL-2는 오류가 여러 라운드로 전파되거나 새 오류가 겹친 경우.</li>
+<li><strong>규모(부록 F):</strong> LEVEL-1 4,033(실제 1,421 + 증강 2,612), LEVEL-2 6,593(실제 1,391 + 증강 5,202), 합계 10,626. 표 10(LEVEL-1 유형별), 표 11(LEVEL-2 라운드별).</li>
+<li><strong>정답 라벨:</strong> 논문에는 &quot;사람이 고른/정리한&quot;이라는 말 외에 <strong>주석자 수, 주석 절차, 주석자 간 일치도가 없습니다.</strong> 분류 &quot;검증&quot;(contribution 2)의 수치도 없습니다. 공개 데이터에는 오류 유형 태그와(실제 궤적만) 중국어 자유 서술 <code>error_reason</code>이 있고, <strong>오류 위치(노드)나 정답 복구 계획 필드는 없습니다</strong>(<code>analysis/03</code> §1).</li>
+</ul>
+<h2>3. 평가 방법 (§2.1.4, 식 4-6, 부록 E)</h2>
+<ul>
+<li>평가 대상 모델은 인스턴스마다 <strong>응답 하나</strong>(thought + 갱신된 DAG)를 냅니다. 대화형 루프에서 복구를 이어 가는 것이 아닙니다.</li>
+<li>이 응답을 LLM 판정자가 14개 하위 항목으로 0/0.5/1 채점합니다: S1-S4, D1-D5, E1-E4. 스크립트가 S5(DAG 파싱·비순환)를 1/0으로, 시뮬레이션 실행이 E5를 채웁니다. 차원 점수는 다섯 항목 평균을 0-100으로 환산한 것입니다(§3.1).</li>
+<li><strong>E5(식 4):</strong> Score = S_q · min(1, G_q / T_q). G_q는 정답 라운드 수, T_q는 갱신된 계획으로 완료하는 실제 라운드 수, S_q는 완료 여부. 최대 40라운드(부록 H).</li>
+<li><strong>Pass@1:</strong> 갱신된 계획을 이후 라운드에 채택해 40라운드 안에 응답 노드에 도달하면 1(§3.1, 부록 H). 답의 정답 여부가 아니라 <strong>계획이 끝까지 실행되는지</strong>입니다.</li>
+<li><strong>판정자:</strong> 사전 실험에서 사람 주석과 일치가 가장 높았던 DeepSeek-V4-flash(thinking)를 쓰고(§3.3), 13개 LLM 판정 차원마다 무작위 400개로 사람 주석을 만들어 프롬프트를 반복 개선했습니다. 평가 모델 목록에 DeepSeek-V4-flash*(thinking)가 같이 있습니다(표 2).</li>
+</ul>
+<h2>4. 실험 결과 (표 2-8)</h2>
+<ul>
+<li><strong>표 2:</strong> 17행(16개 모델 + DeepSeek-V4-flash*). SI·DR·ES·Avg·Pass@1을 LEVEL별로. Avg 최고 Opus 4.6 69.23/66.85, 다음 DeepSeek-V4-flash* 68.42/66.57. Pass@1 범위 88.84-94.78, ES 범위 22.56-58.21.</li>
+<li><strong>표 3-4(GPT-4o-mini, DeepSeek-V4-flash):</strong> 14개 오류 유형별 DR·SI·ES와 LEVEL-2/LEVEL-1 상대 변화. GPT-4o-mini는 크게 하락, DeepSeek-V4-flash는 거의 변화 없음.</li>
+<li><strong>표 5:</strong> 판정자-사람 일치. 13차원 평균 EMA 0.8067, MAE 0.1208, 사람 평균 0.4736, LLM 평균 0.4813. 최저 EMA는 S4 0.7850, 최대 MAE는 S4 0.1700.</li>
+<li><strong>표 6:</strong> 판정자 DeepSeek-V4-flash 대 GPT-4o로 5개 모델 재채점. LEVEL-1 순위 동일, LEVEL-2는 상위 세 모델 순위 바뀜.</li>
+<li><strong>표 7-8:</strong> Qwen3-8B 기준선, 퓨샷, SFT(4,924건), DPO(3,187쌍). DPO가 LEVEL-1 평균 +5.24, LEVEL-2 +4.71. 판정자 없는 지표 Tool Use Eff.(+5.77/+4.24), E5, Invalid DAG Rate(-4.35/-4.14), Pass@1(+2.46/+2.60)도 개선.</li>
+<li>도구 시뮬레이션 모델, 모델별 인스턴스 수, 반복·시드, 신뢰구간은 <strong>논문에 없습니다.</strong></li>
+</ul>
+<h2>5. 한계 (저자 서술, 한계 절)</h2>
+<p>시뮬레이션 환경(실제 API 아님), LLM 판정자 편향 가능성, DAG 형식이 반복·분기·비동기를 못 담음. 저자가 쓰지 않은 한계는 <code>analysis/03</code>, <code>04</code>에 둡니다.</p>
+<h2>6. 주장 목록 (04에서 검증)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>14종 분류와 10,626 인스턴스 구성</td>
+<td>초록, 부록 F, 표 10-11</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>분류는 &quot;인공 주석이 아니라 자연 발생&quot;</td>
+<td>§2.1.2, 부록 D, 그림 3</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>모델 평균 70점 미만, Opus 4.6이 최고</td>
+<td>§3.1, 표 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>모델은 오류 찾기는 잘하지만 정밀 재계획은 약하다</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>Pass@1은 89% 이상인데 ES는 낮다</td>
+<td>§3.1, 부록 B</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>다회차 오류가 단일 오류보다 어렵다</td>
+<td>§3.1-3.2, 표 3-4</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>Toolcall_Redundancy가 가장 찾기 어렵다</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>LLM 판정은 신뢰할 만하다(EMA 0.81)</td>
+<td>§3.3, 표 5</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>판정자를 바꿔도 결론이 유지된다</td>
+<td>§3.3, 표 6</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>SDE 감독이 복구 능력을 개선한다(DPO)</td>
+<td>§3.4, 표 7-8</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>병렬 다회차 오류 전파가 복구를 어렵게 한다</td>
+<td>초록, §1</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>ParaRecover에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제와 도구 목록</td>
+<td>BUTTON (Chen 외 2024a, arXiv:2410.12952): 원자 과제를 의존 관계로 조합한 다회차 함수 호출 과제</td>
+<td>과제 출처. DAG 노드와 간선으로 대응시킴(§2.1.1)</td>
+</tr>
+<tr>
+<td>LLM 도구 시뮬레이터</td>
+<td>같은 논문의 tool agent 시뮬레이션</td>
+<td>실제 API 대신 도구 결과를 생성(§2.1.1, 한계 절)</td>
+</tr>
+<tr>
+<td>오류 유형</td>
+<td>Zhuang 외(2023), ACEBench(Chen 외 2025)가 든 호출 수준 오류(도구명, 인자, 실행 불가) + 롤아웃에서 새로 뽑은 의존·병렬화 오류(§2.1.2)</td>
+<td>14종 분류(표 12)</td>
+</tr>
+<tr>
+<td>병렬 DAG 계획</td>
+<td>논문은 DAG 계획의 선행 연구를 인용하지 않고 식 1-3을 직접 정의</td>
+<td>식 1-3의 상태 모델</td>
+</tr>
+<tr>
+<td>루브릭 판정</td>
+<td>LLM-Rubric(Hashemi 외 2024), 낮은 척도의 판정(§3.3)</td>
+<td>S·D·E 13개 항목을 0/0.5/1로 채점</td>
+</tr>
+<tr>
+<td>선호 학습</td>
+<td>DPO(Rafailov 외 2023), LoRA</td>
+<td>표 7-8</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안(논문의 표 1과 부록 A)</h2>
+<p>API-Bank, ToolBench, BFCL, ToolSandbox, TRAJECT-Bench(He 외 2025). 논문의 표 1은 이들이 오류 상태 평가, 반성적 위치 찾기, 재계획 결정을 지원하지 않는다고 ✗/△로 표시합니다. 이 표시는 저자 판단이며 근거 설명은 부록 A의 서술뿐입니다. T-Eval(단계별 도구 활용), AgentRewardBench, Plan-RewardBench는 부록 A에서 &quot;단계 정확도나 궤적 선호&quot;로 분류됩니다.</p>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<p>각 폴더의 README 인용 카드를 읽고 비교했습니다. 새 것과 같은 것을 구분합니다.</p>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>대상과 단위</th>
+<th>ParaRecover와 같은 점</th>
+<th>ParaRecover에서 새로운 점 / 다른 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>trail/</code></td>
+<td>실제 에이전트 trace 148개, span 단위 사람 주석 20종, 위치와 범주를 LLM이 찾음</td>
+<td>오류 분류 체계, 위치 찾기 평가</td>
+<td>ParaRecover는 <strong>위치를 찾는 것(채점 정답 있음)이 아니라 재계획 응답을 루브릭으로 채점</strong>하고, 정답 위치 필드가 없음. TRAIL은 사람 주석 정답이 핵심</td>
+</tr>
+<tr>
+<td><code>who_and_when/</code></td>
+<td>다중 에이전트 로그에서 결정적 오류의 에이전트와 단계(184 과제)</td>
+<td>실패 귀인</td>
+<td>귀인 정확도(정답 있음)가 아니라 복구 계획의 질. 병렬 도구 호출 중심</td>
+</tr>
+<tr>
+<td><code>who_when_pro/</code></td>
+<td>성공 궤적에 오류 행동 하나를 주입한 12,326개 실패 궤적, 정답 (에이전트, 단계, 오류 모드)</td>
+<td><strong>오류 주입으로 정답 라벨이 있는 데이터를 대량 생성</strong>하는 방식</td>
+<td>Who&amp;When Pro는 주입 위치가 정답 라벨로 남지만, ParaRecover 공개 데이터에는 <strong>주입 위치 라벨이 없음</strong>. 대신 복구 계획을 채점</td>
+</tr>
+<tr>
+<td><code>agentracer/</code></td>
+<td>반사실 재실행과 결함 주입으로 결정적 오류 주석, 귀인기 학습</td>
+<td>오류 주입, 점수 기반 학습 신호</td>
+<td>ParaRecover는 판정자 점수로 DPO. AgenTracer는 주입 위치 정답으로 RL</td>
+</tr>
+<tr>
+<td><code>mast/</code></td>
+<td>다중 에이전트 실패 14모드 분류, 사람 κ와 LLM 판정자</td>
+<td>분류 체계 + LLM 판정자</td>
+<td>MAST는 사람 κ로 정의를 고정. ParaRecover는 사람 일치도를 EMA 하나로만 보고</td>
+</tr>
+<tr>
+<td><code>tau2_bench/</code></td>
+<td>에이전트·사용자 이중 제어 도구 환경, 상태 단언</td>
+<td>도구 실행 환경과 상태 기반 성공</td>
+<td>ParaRecover의 환경은 LLM 시뮬레이션이라 상태 단언이 없음</td>
+</tr>
+<tr>
+<td><code>error_location_correction/</code></td>
+<td>CoT 오류 위치 찾기 대 알려진 위치에서 수정 분리(BIG-Bench Mistake)</td>
+<td><strong>찾기와 고치기를 나누는 설계의 선행</strong></td>
+<td>이쪽은 위치를 오라클로 주고 수정 성공을 재서 분리를 식별. ParaRecover는 한 응답에 D(진단)와 E(복구)를 함께 채점해 분리가 식별되지 않음</td>
+</tr>
+<tr>
+<td><code>agentdebug/</code></td>
+<td>단일 에이전트 실패 5모듈 17유형, 근본 원인 단계 주석, 교정 피드백으로 재실행</td>
+<td>진단 후 복구라는 구도</td>
+<td>AgentDebug는 진단→피드백→재실행 성공률로 효과를 인과적으로 측정. ParaRecover는 진단 점수와 복구 점수를 같은 응답에서 관측</td>
+</tr>
+<tr>
+<td><code>self_repair/</code>, <code>cannot_self_correct/</code>, <code>reflexion/</code></td>
+<td>자기 수정</td>
+<td>모델이 스스로 오류를 인식하고 고치는가</td>
+<td>병렬 DAG 형식과 14종 유형</td>
+</tr>
+</tbody>
+</table>
+<p><strong>요약.</strong> (1) &quot;오류를 주입해 도구 호출 오류 유형별 성적을 보는&quot; 틀은 Who&amp;When Pro, AgenTracer에 이미 있습니다. (2) &quot;찾기와 고치기를 분리해 재는&quot; 틀은 <code>error_location_correction/</code>이 이미 보였습니다. (3) ParaRecover가 새로 더한 것은 <strong>도구 호출 오류를 병렬 DAG 상태에서 14종으로 나누고, 응답 하나의 구조·진단·진화를 14개 항목 루브릭으로 채점하는 형식, 그리고 그 점수를 DPO 선호쌍으로 쓴 것</strong>입니다. (4) 새로움의 근거로 든 &quot;정답 위치와 정답 복구 대비 채점&quot;은 이 벤치마크에는 없습니다(<code>analysis/03</code> §1).</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>확인일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 저장소 gbw206/ParaRecover</td>
+<td>https://github.com/gbw206/ParaRecover</td>
+<td>MIT</td>
+<td>8.2 MB(저장소 크기 API), 데이터 4개 파일 합계 70.0 MB</td>
+<td>1</td>
+<td>2026-08-29</td>
+<td>2026-12-05</td>
+</tr>
+<tr>
+<td>확인한 커밋</td>
+<td><code>24eadb96f6460317d4203522e1d3958a03dfa2bf</code></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>데이터(저장소 <code>data/LEVEL-{1,2}/*.jsonl</code>)</td>
+<td>저장소 안. 별도 Hugging Face 데이터셋은 검색 결과 없음</td>
+<td>저장소 MIT(데이터 별도 고지 없음)</td>
+<td>18.4, 6.5, 38.3, 6.8 MB</td>
+<td></td>
+<td></td>
+<td>2026-12-05</td>
+</tr>
+<tr>
+<td>BUTTON (과제 원본)</td>
+<td>https://github.com/PKU-Baichuan-MLSystemLab/BUTTON</td>
+<td>CC-BY-4.0</td>
+<td></td>
+<td>28</td>
+<td>2025-02-18</td>
+<td>2026-12-05</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>https://arxiv.org/abs/2609.12345, https://aclanthology.org/2026.emnlp-main.975/</td>
+<td>CC BY 4.0</td>
+<td>4.3 MB PDF</td>
+<td></td>
+<td></td>
+<td>2026-12-05</td>
+</tr>
+</tbody>
+</table>
+<p>공개 저장소에 <strong>모델 응답, 판정 점수, 표 2-8을 만든 결과 파일, 판정자 일치 주석, SFT·DPO 학습 코드, Table 6 교차 판정 코드, Pass@1 계산 코드</strong>는 없습니다(<code>analysis/04</code>).</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검토</h1>
+<p>입력: (a) 공개 데이터 JSONL 4개(커밋 <code>24eadb9</code>, 합계 70.0 MB), (b) 논문 표 2-8의 인쇄값. 모델 호출, 학습, 설치는 하지 않았습니다. 스크립트는 모두 표준 라이브러리만 쓰고 1초 안에 끝납니다(메모리 약 12 MB).</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과 파일</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/recount_data.py</code></td>
+<td><code>recount_data_results.json</code></td>
+<td>행 수와 태그 분포</td>
+</tr>
+<tr>
+<td><code>analysis/recount_tables.py</code></td>
+<td><code>recount_tables_results.json</code></td>
+<td>표 10·11 대조</td>
+</tr>
+<tr>
+<td><code>analysis/difficulty_stats.py</code></td>
+<td><code>difficulty_stats_results.json</code></td>
+<td>호출 수·라운드 수, 쿼리 재사용</td>
+</tr>
+<tr>
+<td><code>analysis/recompute_tables.py</code></td>
+<td><code>recompute_tables_results.json</code></td>
+<td>표 2-8 전사 대조, 상관, 구별 가능성 민감도</td>
+</tr>
+<tr>
+<td><code>analysis/plot_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>그래프 네 장</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 데이터 재집계</h2>
+<h3>1.1 규모와 표 10·11 대조</h3>
+<table>
+<thead>
+<tr>
+<th>파일</th>
+<th>행</th>
+<th>논문(부록 F)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LEVEL-1 증강</td>
+<td>2,612</td>
+<td>2,612 일치</td>
+</tr>
+<tr>
+<td>LEVEL-1 실제</td>
+<td>1,421</td>
+<td>1,421 일치</td>
+</tr>
+<tr>
+<td>LEVEL-2 증강</td>
+<td>5,202</td>
+<td>5,202 일치</td>
+</tr>
+<tr>
+<td>LEVEL-2 실제</td>
+<td>1,391 (줄 수 1,392, 빈 줄 1)</td>
+<td>1,391 일치</td>
+</tr>
+<tr>
+<td>합계</td>
+<td>10,626</td>
+<td>10,626 일치</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 10(LEVEL-1 유형별 4,033):</strong> 태그를 표 12 영문으로 옮겨 세면 12개 유형이 <strong>정확히 일치</strong>합니다. Null_Error 210과 Timeout_Error 219는 증강 183, 192에 실제 궤적의 <code>异常应对错误</code>(예외 대응 오류) 54개를 <strong>27개씩 똑같이 나눠</strong> 더한 값입니다(합 429 = 375 + 54). 공개 데이터에는 이 54개를 Null과 Timeout으로 가른 라벨이 없고, 유형 이름 <code>Handle_Error</code>는 표 12에 없지만 그림 3에는 나옵니다. LEVEL-2 Round1도 같은 방식으로 36씩 나뉩니다. 균등 분할이 내용에 따른 분류인지 임의 분배인지는 공개 자료로 확인할 수 없습니다.</li>
+<li><strong>표 11 Round1, Round3:</strong> 모든 칸이 공개 데이터와 일치합니다. Round3 열 합은 표가 2,749인데 같은 표의 Total 행은 2,750이라 <strong>표 안에서 1 어긋납니다.</strong> 데이터도 2,749입니다.</li>
+<li><strong>표 11 Round2:</strong> 합계가 6,593이지만 데이터의 <code>tag_2</code>가 있는 행은 5,649입니다. 차이 944는 정확히 <strong>실제 LEVEL-2 궤적 중 오류가 하나뿐인 행의 수</strong>(<code>tag_2</code>가 None)이고, 12개 유형 각각의 차이도 이 행들의 <code>tag_1</code> 분포와 완전히 같습니다(그림 4). 즉 Round2 열은 &quot;오류가 하나뿐이면 같은 오류를 한 번 더 센다&quot;는 규칙으로 만든 값입니다. 논문에 이 규칙이 적혀 있지 않습니다.</li>
+</ul>
+<p><img src="figures/own_table11_round2.png" alt="표 11 Round2 차이" /></p>
+<p class="cap">그림 1. 표 11 Round2 열과 공개 데이터 `tag_2` 집계의 차이. 막대 길이가 오류 하나뿐인 실제 궤적의 `tag_1` 분포와 같다. 우리 재집계.</p>
+<h3>1.2 &quot;다회차 전파&quot;는 실제 궤적에서 드물다</h3>
+<p>LEVEL-2 실제 1,391개 중 오류 태그가 1개인 행이 944개(67.9%), 2개 230개, 3개 217개입니다. 증강 5,202개는 2개(2,670) 또는 3개(2,532)로 구성됩니다. LEVEL-2는 &quot;다회차에 걸친 전파&quot;를 평가한다고 하지만, 실제 궤적에서 여러 오류가 확인된 것은 32%입니다.</p>
+<h3>1.3 증강 인스턴스는 쿼리 212개에서 나왔다</h3>
+<table>
+<thead>
+<tr>
+<th>분할</th>
+<th>행</th>
+<th>고유 쿼리</th>
+<th>쿼리당 행</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LEVEL-1 증강</td>
+<td>2,612</td>
+<td>191</td>
+<td>13.7</td>
+</tr>
+<tr>
+<td>LEVEL-1 실제</td>
+<td>1,421</td>
+<td>955</td>
+<td>1.5</td>
+</tr>
+<tr>
+<td>LEVEL-2 증강</td>
+<td>5,202</td>
+<td>212</td>
+<td>24.5</td>
+</tr>
+<tr>
+<td>LEVEL-2 실제</td>
+<td>1,391</td>
+<td>782</td>
+<td>1.8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>증강 7,814행은 합집합으로 <strong>고유 쿼리 212개</strong>이고(LEVEL-1 증강 쿼리는 모두 LEVEL-2 증강의 부분집합), LEVEL-1 증강은 쿼리마다 14종을 거의 모두 돌아가며 주입한 설계입니다(쿼리 191개 중 유형 수 11-14). 실제 궤적은 1,181개 쿼리이고 증강 쿼리와 겹치지 않습니다.</li>
+<li>이 설계는 오류 유형 간 비교에는 쿼리를 통제하는 장점이 있습니다. 반면 <strong>7,814개를 독립 표본으로 세면 안 됩니다.</strong> 쿼리 내 상관(ICC)을 가정하면 유효 표본은 ICC 0.1에서 약 1,700, 0.3에서 약 665, 0.5에서 약 413입니다(가정값이며 공개 데이터에서 추정 불가).</li>
+<li>전체 10,626개는 고유 쿼리 1,393개에서 나왔습니다. LEVEL-1과 LEVEL-2의 쿼리는 747개가 겹칩니다.</li>
+</ul>
+<p><img src="figures/own_query_reuse.png" alt="인스턴스 대 고유 쿼리" /></p>
+<p class="cap">그림 2. 분할별 인스턴스 수와 고유 쿼리 수. 우리 재집계.</p>
+<h3>1.4 주입된 오류 위치 라벨이 없다</h3>
+<p>필드는 <code>id, query_id, query, tool_list, plan, fun_call, funcall_times_gt, round_gt</code>에 증강은 <code>tag</code>(LEVEL-2는 <code>tag_1..tag_3</code>), 실제는 <code>tag</code>와 중국어 자유 서술 <code>error_reason</code>이 더해진 것이 전부입니다. <strong>오류가 든 노드, 주입 지점, 정답 복구 계획, 모델 응답, 점수는 없습니다.</strong> 따라서 &quot;정답 오류 위치&quot; 대비 채점은 이 데이터로 할 수 없고, 논문의 채점은 정답 라벨을 쓰지 않는 판정자 프롬프트입니다(<code>analysis/04</code> D1).</p>
+<h3>1.5 실제와 증강의 성격이 다르다</h3>
+<p>실제 대 증강 비율은 2,812 대 7,814(26.5% 대 73.5%)이고, 표 2는 둘을 합친 점수입니다. 병렬 정도도 다릅니다. <code>funcall_times_gt &gt; round_gt</code>(한 라운드에 둘 이상 호출하는 과제)인 비율은 증강 LEVEL-1 69.2%, LEVEL-2 70.2%, 실제 LEVEL-1 43.1%, LEVEL-2 42.5%입니다. 평균 호출 수 대 라운드 수는 증강 6.12 대 4.92, 실제 4.98 대 4.46입니다(호출/라운드 약 1.1-1.2). 분포가 다른 두 출처가 한 점수에 섞이므로 모델 순위가 어느 출처에서 오는지 알 수 없습니다.</p>
+<h2>2. 인쇄된 표의 내부 일관성</h2>
+<ul>
+<li><strong>표 2:</strong> 17행 모두 PDF 텍스트에서 기계적으로 읽은 값과 전사가 일치합니다(17/17). Avg가 (SI + DR + ES)/3과 0.011 넘게 어긋나는 행: GPT-5.2 LEVEL-1(인쇄 60.24, 계산 60.18), Qwen3.5 9B LEVEL-2(52.98, 53.01), DeepSeek-V4-pro LEVEL-2(66.50, 66.53). 모두 0.06 이하라 반올림 수준입니다.</li>
+<li><strong>표 3-4:</strong> 28행 모두 전사 일치. 84개 화살표 중 2개가 어긋납니다. GPT-4o-mini Serial_Error ES: 인쇄 &quot;↑0.01%&quot;, 계산 +0.08%. DeepSeek-V4-flash Toolcall_Redundancy ES: 인쇄 ↓4.9%, 계산 -4.84%. 오타·반올림 수준입니다.</li>
+<li><strong>표 3 대 표 2:</strong> 표 10 가중치로 표 3의 유형별 LEVEL-1 값을 평균하면 GPT-4o-mini는 DR 43.93, SI 48.86, ES 27.10이고 표 2는 46.20, 49.91, 29.83입니다(차이 2.27, 1.05, 2.73). DeepSeek-V4-flash는 표 4 가중 평균 76.01, 74.19, 54.66이 표 2의 75.80, 73.74, 54.57과 0.45 안에서 맞습니다. GPT-4o-mini의 2-3점 차이는 설명이 없습니다(부분 집합이나 실행 차이로 추정되지만 확인 불가).</li>
+<li><strong>그림 3:</strong> 오류 유형 이름에 표 12에 없는 <code>Tool_Missing</code>, <code>Handle_Error</code>가 있고 모델에 GPT-5.1이 들어 있는데, 표 2에는 GPT-5.1이 없습니다. 그림 3은 &quot;대규모 롤아웃&quot;의 발생 빈도라 평가 모델과 다르다는 뜻일 수 있으나 본문에서 설명하지 않습니다. 이 그림의 모델별 실제 건수가 선별 후 1,421+1,391개와 어떻게 이어지는지도 없습니다.</li>
+</ul>
+<h2>3. 진단과 복구의 분리 (본 논문의 핵심 질문)</h2>
+<h3>3.1 논문이 실제로 재는 것</h3>
+<ul>
+<li><strong>진단(D)</strong>: 응답의 thought가 이전 계획·도구 결과를 인용하는지(D1, D2), 근본 원인을 짚는지(D3), 영향 범위(D4), 근거의 충분성(D5)을 LLM 판정자가 0/0.5/1로 채점. <strong>정답 라벨과 비교하지 않습니다.</strong> 판정자 프롬프트의 입력은 질의, 도구 목록, 이전 계획, 도구 결과, 응답(thought와 새 DAG)뿐이고 <code>tag</code>와 <code>error_reason</code>은 들어가지 않습니다(<code>analysis/04</code> D1).</li>
+<li><strong>복구(E)</strong>: E1-E4는 판정자, E5는 갱신 계획을 시뮬레이션에서 실행한 라운드 효율(식 4).</li>
+<li><strong>조건부 구조가 없습니다.</strong> E 점수는 D 점수와 무관하게 모든 인스턴스에서 매겨지고, &quot;위치를 맞힌 경우의 복구율&quot;과 &quot;못 맞힌 경우의 복구율&quot;은 어디에도 보고되지 않습니다.</li>
+</ul>
+<h3>3.2 P(복구 | 위치 맞음) 대 P(복구 | 위치 틀림)는 계산할 수 없다</h3>
+<p>인스턴스별 모델 응답과 판정 점수가 공개되어 있지 않고, 위치 정답 라벨도 없습니다. 위 두 확률은 (i) 위치 정답, (ii) 인스턴스별 D3, (iii) 인스턴스별 복구 성공이 모두 필요합니다. 논문 표에서 얻을 수 있는 것은 모델 평균과 유형 평균뿐이라 <strong>조건부 분해는 불가능하고</strong>, 아래 두 가지 간접 증거만 있습니다. 둘 다 판정자 점수끼리의 상관이며 위치 정답과 무관합니다.</p>
+<p><strong>(1) 모델 수준(표 2, n=17).</strong> LEVEL-1 DR과 ES의 상관은 Pearson 0.70(Fisher 95% 0.33-0.88), Spearman 0.67이고, LEVEL-2는 0.76(0.44-0.91), 0.72입니다. 진단이 좋은 모델이 복구도 좋은 경향은 있으나 예외가 큽니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>LEVEL-1 DR 순위</th>
+<th>LEVEL-1 ES 순위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.2</td>
+<td>1 (81.81)</td>
+<td>11 (41.21)</td>
+</tr>
+<tr>
+<td>Qwen3.5 9B</td>
+<td>7</td>
+<td>13</td>
+</tr>
+<tr>
+<td>DeepSeek-V4-pro</td>
+<td>8 (72.35)</td>
+<td>1 (58.21)</td>
+</tr>
+<tr>
+<td>GLM 4.6</td>
+<td>15 (55.91)</td>
+<td>8 (47.80)</td>
+</tr>
+</tbody>
+</table>
+<p>LEVEL-2에서도 GPT-5.2는 DR 1위, ES 11위이고 DeepSeek-V4-pro는 DR 7위, ES 1위입니다.</p>
+<p><img src="figures/own_dr_vs_es.png" alt="DR 대 ES" /></p>
+<p class="cap">그림 3. 표 2 LEVEL-1 17개 모델의 진단(DR) 대 복구(ES). 우리 재계산.</p>
+<p><strong>(2) 오류 유형 수준(표 3-4, n=14 유형).</strong> 같은 모델 안에서 진단이 쉬운 유형이 복구도 좋은가: GPT-4o-mini LEVEL-1 r=0.47, LEVEL-2 0.58, DeepSeek-V4-flash LEVEL-1 -0.17, LEVEL-2 0.61(n=14라 구간이 넓어 부호를 단정할 수 없음). DeepSeek-V4-flash의 ES는 유형별로 51-59로 거의 평평한데 DR은 69-84로 변합니다. 진단이 쉬워도(Parameter_Error DR 84.32) 복구는 평균 수준(ES 54.39)입니다.</p>
+<p><strong>(3) 구조와 복구는 사실상 한 축이다.</strong> SI와 ES의 모델 수준 상관은 LEVEL-1 0.989(0.969-0.996), LEVEL-2 0.991(0.974-0.997)입니다. 같은 판정자가 같은 입력을 보고 구조(S)와 진화(E)를 따로 채점하는데 두 점수가 거의 일치하므로 &quot;S, D, E 세 차원&quot;은 모델 수준에서 두 축(S/E와 D)에 가깝고, 판정자의 후광 효과나 DAG 품질이라는 공통 요인을 의심할 수 있습니다. 17개 모델은 같은 계열이 섞여(DeepSeek 세 행 등) 독립 표본이 아닙니다.</p>
+<h3>3.3 &quot;오류 찾기는 잘하고 정밀한 재계획은 약하다&quot;(§3.1)의 근거</h3>
+<p>저자는 DR이 ES보다 높다는 점으로 이 주장을 합니다. 그러나 DR과 ES는 서로 다른 루브릭 항목의 평균이고(ES는 효율 지표 E5를 포함), 같은 점수 단위로 비교할 근거가 없습니다. 같은 척도의 비교는 모델 간 순위뿐입니다. 위 표처럼 모델별로 DR과 ES의 상대 위치가 바뀌므로 &quot;찾기는 잘하고 고치기는 약하다&quot;는 일반 서술은 <strong>모델 평균에서만</strong> 성립하고 인스턴스 수준 증거는 없습니다.</p>
+<h2>4. 모델 간 비교의 표본 오차</h2>
+<h3>4.1 알 수 없는 것</h3>
+<p>모델별 평가 인스턴스 수(전체 10,626인지 부분 집합인지), 반복 실행 수(Pass@1은 1회로 읽힘), 샘플링 설정(온도 등), 인스턴스별 점수, 신뢰구간이 <strong>논문에 없습니다.</strong> 짝지은 McNemar, 쌍체 부트스트랩, Wilson 구간을 실제 데이터로 계산할 수 없으므로 아래는 <strong>가정 기반 민감도</strong>입니다.</p>
+<h3>4.2 가정 기반 구별 가능성</h3>
+<p>점수는 0-100 환산, 같은 인스턴스를 모든 모델이 채점받는다고 가정(쌍체). 인접 17개 순위에서 16개 쌍을 Holm으로 보정하면 z 임계는 2.955입니다. 쌍체 차이의 표준편차 SD(가정)와 인스턴스 수 n에서 최소 검출 차이는 <code>z × SD / sqrt(n)</code>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>쌍체 SD (가정)</th>
+<th>n=400</th>
+<th>n=1,000</th>
+<th>n=4,033</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td>1.48</td>
+<td>0.93</td>
+<td>0.47</td>
+</tr>
+<tr>
+<td>15</td>
+<td>2.22</td>
+<td>1.40</td>
+<td>0.70</td>
+</tr>
+<tr>
+<td>20</td>
+<td>2.96</td>
+<td>1.87</td>
+<td>0.93</td>
+</tr>
+</tbody>
+</table>
+<p>표 2 Avg의 인접 순위 격차는 LEVEL-1에서 0.13-4.65, 중앙값 약 1.0이고, 16개 중 9개가 1.4 미만, 6개가 0.7 미만입니다. LEVEL-2는 16개 중 8개가 1.4 미만, 4개가 0.7 미만입니다. 따라서 <strong>n=1,000, SD=15 가정에서는</strong> 다음 순서가 구별되지 않습니다. 상위 4개(LEVEL-1: Opus 4.6 69.23, DeepSeek-V4-flash* 68.42, V4-pro 68.29, V4-flash 68.04; LEVEL-2: 66.85, 66.57, 66.50, 66.36)는 인접 격차가 0.07-0.81입니다. &quot;Opus가 최고&quot;는 flash*와의 격차가 LEVEL-1 0.81, LEVEL-2 0.28이라, 가장 유리한 가정(n=4,033, SD=10, 최소 검출 0.47)에서만 LEVEL-1이 검출되고 LEVEL-2는 어느 가정에서도 검출되지 않습니다. 쿼리 단위 군집을 반영하면 유효 n이 더 작아 판단은 더 약해집니다(§1.3). 여러 계열의 큰 격차(Qwen3.5 122B 대 Sonnet 2.96, GPT-4o 대 Qwen3 32B 4.65, Sonnet 4.6 대 Gemini 3.1 flash 4.11 등)는 가정 범위에서도 견딥니다.</p>
+<h3>4.3 동일 모델 내 비교</h3>
+<p>DeepSeek-V4-flash와 같은 모델의 thinking 설정(flash*)은 Avg 68.04 대 68.42(LEVEL-1), 66.36 대 66.57(LEVEL-2)로 격차 0.38, 0.21입니다. 판정자도 이 모델의 thinking 설정으로 쓰여(§3.3) 같은 모델이 평가 대상이자 판정자입니다(논문이 두 설정이 같은 모델이라고 명시하지는 않음).</p>
+<h2>5. LLM 판정자 검증 (표 5, 6)</h2>
+<ul>
+<li><strong>표 5 전사 확인:</strong> 13차원 평균 EMA 0.8067, MAE 0.1208, 사람 평균 0.4736, LLM 평균 0.4813이 인쇄된 차원별 값의 평균과 일치합니다.</li>
+<li><strong>표본:</strong> 차원마다 무작위 400개. 13개 차원의 400개가 같은 인스턴스인지, 몇 명이 주석했는지, <strong>주석자 간 일치도</strong>, 가중 κ, 혼동 행렬은 논문에 없습니다(공개 <code>evaluate_consistency.py</code>는 이런 지표를 계산할 수 있으나 주석 파일이 없음).</li>
+<li><strong>EMA 0.8067의 불확실성:</strong> n=400의 Wilson 95%는 0.765-0.842입니다(13차원을 같은 인스턴스로 보면 이 구간, 서로 독립이면 0.796-0.817). 선택 보호 아래 해석해야 합니다.</li>
+<li><strong>일치도는 훈련에 쓴 표본에서 잰 값입니다.</strong> 400개 사람 주석으로 판정 프롬프트를 &quot;반복해서 개선&quot;했고(§3.3), 후보 판정자도 &quot;초기 일치가 가장 높은 모델&quot;로 골랐습니다. 보류 표본 일치도가 보고되지 않았습니다. 따라서 0.8067은 낙관적 추정입니다.</li>
+<li><strong>3수준 척도의 우연 일치:</strong> 사람 평균이 낮은 차원(E2 0.235, D5 0.325)은 0점이 최소 53%, 35% 이상이므로 항상 0을 내는 단순 판정자도 EMA가 그만큼 나옵니다(평균에서 도출한 하한, 사람 점수가 0.5 또는 1만 가진다는 가정). 차원 EMA 0.80과 비교할 기준선이 논문에 없습니다.</li>
+<li><strong>판정자 대 평가 대상 겹침.</strong> 판정자 DeepSeek-V4-flash(thinking)는 표 2의 평가 대상 DeepSeek-V4-flash*와 같은 모델이고, 표 6의 보조 판정자 GPT-4o도 평가 대상(GPT-4o)입니다. 표 6에서 (GPT-4o 판정 Avg) - (DeepSeek 판정 Avg)는 GPT-4o +0.86/+0.67, Opus 4.6 -0.03/+0.39, Qwen3-8B +0.29/+0.27, V4-flash +0.43/+1.31, V4-pro +0.58/+0.86(LEVEL-1/LEVEL-2)입니다. GPT-4o 판정자가 GPT-4o 자신을 특별히 후하게 주는 패턴은 없고(V4-flash가 LEVEL-2에서 더 크게 오름), 판정자를 바꾸면 대체로 0.3-1.3점 오릅니다. 5개 모델에서 본 크기이므로 자기 선호가 없다는 증거는 아닙니다.</li>
+<li><strong>순위 안정성:</strong> LEVEL-1 순위는 두 판정자에서 같고(Opus &gt; V4-pro &gt; V4-flash &gt; GPT-4o &gt; Qwen3-8B), LEVEL-2는 GPT-4o 판정에서 V4-flash(67.67)가 Opus(67.24)보다 위로 올라 <strong>상위 세 모델 순서가 바뀝니다</strong>(저자도 &quot;소폭 순위 변화&quot;로 인정). 두 판정자 사이 모델 5개만 비교했고 LLM 판정자 두 개만 봤으므로 &quot;판정자에 강건&quot;은 약한 근거입니다.</li>
+</ul>
+<h2>6. DPO 결과(표 7-8)</h2>
+<ul>
+<li>표 7의 Avg는 (SI+DR+ES)/3과 완전히 일치합니다. DPO 대 기준선: LEVEL-1 +5.24, LEVEL-2 +4.71, SFT +1.08, +1.00, 퓨샷 +0.61, +0.54. 표 8의 판정자 없는 지표는 DPO가 Tool Use Eff. +5.77/+4.24, E5 +4.35/+2.89, Invalid DAG -4.35/-4.14, Pass@1 +2.46/+2.60입니다.</li>
+<li><strong>테스트 집합의 크기와 구성이 없습니다.</strong> 표 7의 기준선(43.86, 41.70)이 표 2의 Qwen3-8B(43.47, 41.07)와 다르므로 보류 테스트 집합이 따로 있다는 뜻이지만 크기가 없습니다. 같은 모델의 Pass@1은 표 2와 표 8 기준선에서 91.84, 91.37로 소수 둘째 자리까지 일치합니다. Avg가 다른 집합이라면 Pass@1이 이렇게 같기 어려우므로, 표 7과 표 8의 테스트 집합이 같은지 일관되지 않습니다. 훈련 1회, 시드 없음.</li>
+<li><strong>누수 위험.</strong> 증강 인스턴스는 쿼리 212개를 돌려 쓰므로(§1.3), 보류 테스트를 <strong>인스턴스 단위로</strong> 무작위 분할했다면 같은 쿼리가 훈련과 테스트에 함께 들어갑니다. 논문은 &quot;무작위로 고정 테스트 집합&quot;이라고만 씁니다(§3.4). 분할 단위가 쿼리인지는 확인할 수 없습니다.</li>
+<li><strong>&quot;판정자 없는&quot; 지표도 LLM에 의존합니다.</strong> E5, Pass@1, Tool Use Efficiency, Invalid DAG는 판정자 점수는 아니지만 LLM이 시뮬레이션한 도구 결과와 이후 라운드 재계획에 기대는 값입니다(<code>analysis/04</code> D2). 공개 코드의 해당 실행기는 이후 라운드의 재계획과 도구 시뮬레이션 모델 기본값을 <code>deepseek-chat</code>으로 고정하고 있고, 논문은 시뮬레이터 모델을 밝히지 않았습니다.</li>
+<li>훈련 선호쌍도 평가와 같은 판정자·같은 루브릭으로 점수를 매겨 만들었으므로 저자 스스로 &quot;독립 증거가 아닐 수 있다&quot;고 인정하고 판정자 없는 지표로 보완합니다. 보완 지표의 개선폭(Pass@1 +2.5점 정도)은 크기를 모르는 테스트에서 구간이 없어 가늠할 수 없습니다.</li>
+</ul>
+<h2>7. Pass@1이 모델을 구별하지 못하는 이유</h2>
+<p>표 2의 Pass@1 범위는 LEVEL-1 89.32-94.78, LEVEL-2 88.84-94.05(약 5-6점)인 반면 ES는 25.07-58.21, 22.56-57.03(약 33-35점)입니다. 가정 n에서 Pass@1의 Wilson 95% 폭은 n=4,033에서 약 ±0.8, n=1,000에서 ±1.7입니다. Pass@1과 ES의 모델 수준 상관은 0.90(0.74-0.96)입니다. 저자는 이 격차를 &quot;최종 성공과 과정 신뢰성의 간극&quot;으로 해석합니다(§3.1, 부록 B). 공개 코드로 보면 이 격차에는 다른 설명도 있습니다. Pass@1은 평가 모델의 <strong>첫 재계획 하나만</strong> 다르고 이후 라운드는 고정된 다른 모델이 이어 가며 도구 결과도 시뮬레이션이라, 모델 차이가 압축될 구조입니다(<code>analysis/04</code> D2, D3 추정). 따라서 &quot;높은 Pass@1 대 낮은 ES&quot;는 모델의 복구 능력 간극이라기보다 <strong>측정 방식의 천장 효과</strong>일 수 있습니다.</p>
+<p><img src="figures/own_pass1_vs_es.png" alt="Pass@1과 ES의 범위" /></p>
+<p class="cap">그림 4. 표 2의 Pass@1(좌)과 ES(우) 모델 17개 분포. 같은 세로 범위. 우리 재그림.</p>
+<h2>8. 병렬 대 순차</h2>
+<ul>
+<li>논문은 &quot;병렬 도구 사용에서 복구가 더 어렵다&quot;를 초록과 서론에서 동기로 쓰지만, <strong>순차 과제와의 대조 실험이 없습니다.</strong> 모든 과제가 DAG이고, 병렬성을 조작하거나 층화한 결과가 없습니다.</li>
+<li>LEVEL-2가 LEVEL-1보다 어렵다는 비교(표 2-4)에서 과제 난이도는 대체로 같습니다: 정답 라운드 수 평균 4.76 대 4.78, 정답 호출 수 평균 5.72 대 5.87(공개 데이터). 그러나 LEVEL-2는 오류 수와 위치도 바뀌므로 하락이 &quot;다회차 전파&quot; 때문인지 &quot;오류가 여러 개라서&quot;인지 분리되지 않습니다. 쿼리는 747개가 겹치지만 같은 쿼리의 쌍체 비교 결과는 공개되어 있지 않습니다.</li>
+<li>병렬 특화 유형(Dependence_Error, Dependence_Null, Parallelism_Error, Serial_Error) 대 나머지: GPT-4o-mini LEVEL-1 DR 37.82 대 46.53, DeepSeek-V4-flash 72.88 대 77.35로 병렬 특화 유형이 진단이 어렵고, SI는 GPT-4o-mini 49.77 대 48.48, DeepSeek-V4-flash 78.70 대 72.26으로 반대입니다(표 10 가중). 유형이 과제 내용과 얽혀 있어 &quot;병렬성의 효과&quot;로 읽을 수 없습니다.</li>
+<li>실제 호출/라운드 비가 평균 1.1-1.2이고 증강이 1.2 정도라 병렬 폭 자체가 작습니다(§1.5).</li>
+</ul>
+<h2>9. 한 줄 요약</h2>
+<p>수치는 인쇄된 표와 공개 데이터에서 대부분 맞습니다(표 10, 표 2-4 전사). 다만 (1) 증강 7,814행은 쿼리 212개에서 나와 독립 표본이 아니고, (2) 표 11 Round2는 문서화되지 않은 규칙으로 만들어졌으며, (3) 채점은 정답 위치와 무관한 LLM 루브릭이라 진단→복구 조건부 분해가 불가능하고, (4) 모델 간 순위의 상위권은 표본 수 가정에서도 구별되지 않습니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문과 공개 코드·데이터 대조</h1>
+<p>대상: <code>gbw206/ParaRecover</code> 커밋 <code>24eadb96f6460317d4203522e1d3958a03dfa2bf</code>(2026-08-29, MIT). <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었고 실행하지 않았습니다(API 키와 모델 호출이 필요함). 공개된 것: 데이터 4개 JSONL, 환경 코드(<code>environment/</code>), 재계획 실행(<code>scripts/run_batch_replanner.py</code>), 판정(<code>scripts/evaluate_multi_dimension.py</code>), 판정자 일치도(<code>scripts/evaluate_consistency.py</code>), E5(<code>scripts/compute_e5_score.py</code>, <code>run_dag_executor*.py</code>), 통계 스크립트 3개(<code>analysis/</code>).</p>
+<p><strong>없는 것:</strong> 모델 응답, 판정 점수, 표 2-8의 결과 파일, 판정자 일치도용 사람 주석, SFT·DPO 학습 코드와 데이터 분할, 표 6의 교차 판정 설정, Pass@1과 Tool Use Efficiency 계산 코드, SI·DR·ES 차원 점수와 0-100 환산 코드(<code>evaluate_multi_dimension.py</code>는 판정자 출력의 <code>dimension_score</code>를 읽지만 프롬프트가 이 필드를 요구하지 않음).</p>
+<h2>1. 대조 항목 (D1-D8)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>진단(D)이 &quot;오류 위치 찾기와 근본 원인 식별&quot;을 잰다(§2.1.4, 초록의 error localization)</td>
+<td>판정자 프롬프트 입력은 <code>query, tool_list, prev_plan, tool_result, thought, new_plan</code>뿐이다(<code>evaluate_multi_dimension.py</code> <code>HEADER</code>). 데이터의 <code>tag</code>와 <code>error_reason</code>은 채점에 쓰이지 않는다. 판정자가 입력만 보고 &quot;참 근본 원인&quot;을 판단하는 구조</td>
+<td>위치 정답 대비 정확도가 아님. 정답 라벨(<code>tag</code>, 실제 궤적의 <code>error_reason</code>)은 있으나 평가와 연결되지 않았다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>E5와 Pass@1은 &quot;갱신 계획을 이후 라운드에 채택&quot;해 실행(§3.1, 부록 H). 도구는 &quot;tool agent 시뮬레이션&quot;(§2.1.1). 시뮬레이터 모델 미기재</td>
+<td>실행기 <code>DAGExecutor</code>(<code>environment/dag_executor_concurrent.py</code>)가 <code>ReplannerAgent(model=&quot;deepseek-chat&quot;)</code>와 <code>ToolAgent(model=&quot;deepseek-chat&quot;)</code>를 쓰고, <code>DAGExecutor.__init__</code>은 모델을 인자로 받지 않는다(L20, L360, L552-557). 평가 대상 모델의 응답은 <strong>첫 재계획 하나</strong>이고 이후 재계획과 도구 결과는 <code>deepseek-chat</code>이 만든다</td>
+<td>E5, Pass@1, Table 8의 &quot;판정자 없는&quot; 지표가 평가 모델의 복구 능력만이 아니라 후속 모델과 시뮬레이터에 의존. 모델 간 Pass@1이 89-95로 압축되는 이유로 추정(<code>analysis/03</code> §7). 논문 표 2의 실험이 이 기본값으로 돌았는지는 확인 불가</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>최대 라운드 r=40, 40 초과는 실패(부록 H)</td>
+<td><code>DAGExecutor.max_rounds=20</code>(L553). <code>compute_e5_score.py</code>는 <code>execute_round == -1</code> 또는 <code>&gt;= 40</code>일 때만 0점. 실행기가 20에서 멈추므로 완료하지 못한 계획(<code>status=&quot;incomplete&quot;</code>, rounds=20)도 <code>min(1, G/(pre+20))</code> 양수 점수를 받는다. 체크포인트의 <code>status</code>는 출력 파일에 남지 않는다(<code>run_dag_executor.py</code>는 <code>idx</code>와 <code>execute_round</code>만 저장)</td>
+<td>식 4의 S_q(완료 여부)가 코드 기본값에서는 적용되지 않음. 논문 값이 다른 설정으로 계산됐을 수 있어 영향 크기는 확인 불가. 같은 저장소의 구식 <code>agent_environment.py</code>는 max_rounds=10</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>판정자 DeepSeek-V4-flash(thinking), 표 6 교차 판정(GPT-4o)</td>
+<td>판정 모델은 환경변수 <code>OPENAI_MODEL</code>, 기본값 <code>deepseek-reasoner</code>. 호출에 온도·시드·top_p 인자가 없다(<code>call_model</code>, 재계획 실행도 동일)</td>
+<td>평가 모델과 판정자 모두 공급자 기본 샘플링이다. 단일 실행의 실행 간 분산 정보 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>부록 E 에이전트 프롬프트: &quot;이미 실행된 노드는 수정할 수 없다&quot;</td>
+<td><code>run_batch_replanner.py</code> L40: 같은 항목에서 &quot;아직 실행되지 않은 노드는 자유롭게 수정할 수 있다&quot;고 한 뒤 &quot;아직 실행되지 않은 노드(<code>have not yet been executed</code>)는 수정할 수 없다&quot;고 써 <strong>프롬프트가 자기모순</strong>이다. L58은 &quot;오류가 없으면 새 노드를 만들어 최대 3번 재시도할 수 있다&quot;를 지시한다</td>
+<td>공개 코드대로 돌렸다면 지시 모순이 E1(최소 수정) 등 점수에 영향. 논문 부록 E와 코드 문장이 다름</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 12의 14종, 표 10(LEVEL-1)</td>
+<td>실제 궤적 태그는 중국어 13종이고 <code>异常应对错误</code>(Handle_Error)가 표 12에 없다. 표 10의 Null/Timeout은 증강 + Handle_Error를 27개씩 나눈 값(<code>analysis/03</code> §1.1)</td>
+<td>분류 정의와 데이터 태그의 매핑이 문서화되지 않음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>표 11 Round2 합 6,593</td>
+<td>공개 데이터의 <code>tag_2</code>는 5,649행. 차이 944는 오류가 하나뿐인 실제 궤적 행(<code>analysis/03</code> §1.1)</td>
+<td>열 정의가 본문에 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 H의 Pass@1 정의(응답 노드 도달)</td>
+<td><code>DAGExecutor.run</code>은 <code>is_all_completed</code>(응답 노드의 <code>status</code>가 True)면 &quot;success&quot;를 돌려주고 이 비율을 세는 스크립트는 없다. 응답 노드의 status는 <strong>재계획 LLM이 스스로 True로 표시</strong>한 값이고 최종 답의 정답 여부나 상태 검사는 없다</td>
+<td>Pass@1은 후속 재계획 모델의 완료 선언이다. 독립 검사가 아님(논문도 &quot;task completion&quot;이라 부름)</td>
+</tr>
+</tbody>
+</table>
+<p>일치한 것: 프롬프트의 출력 형식(<code>&lt;thought&gt;</code> + JSON DAG, 500단어 제한), 판정 하위 항목 목록(S1-S4, D1-D5, E1-E4, S5는 스크립트), S5 검사(파싱, 노드 id 중복·존재, 비순환), E5 식(<code>min(1, round_gt / (pre_rounds + execute_round))</code>)과 <code>round_gt</code> 사용, 데이터 행 수(10,626)와 표 10 대부분.</p>
+<h2>2. 주장 검증 (A1-A11 → C)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>10,626 인스턴스, 14종</td>
+<td><strong>일치</strong></td>
+<td>행 수 4개 파일 일치, 표 10 12유형 일치(<code>03</code> §1.1). Null/Timeout 균등 분할은 확인 불가</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>분류가 &quot;자연 발생이고 인공 주석이 아니다&quot;</td>
+<td><strong>부분</strong></td>
+<td>실제 궤적 2,812개(26.5%)만 자연 발생이고 73.5%는 주입. 증강은 쿼리 212개 돌려 쓰기(<code>03</code> §1.3). 그림 3의 모델별 빈도는 선별 전 롤아웃이라 데이터와 직접 비교 불가</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>정답 오류 위치 대비 평가</td>
+<td><strong>없음</strong></td>
+<td>위치 라벨 없음, 채점에 라벨 미사용(D1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>최고 Opus 4.6, 모델 평균 70 미만</td>
+<td><strong>조건부</strong></td>
+<td>점추정은 맞음(표 2 전사 일치). 상위 4개는 표본 수 가정에서도 구별 불가(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>모델은 찾기는 잘하고 정밀한 재계획은 약하다</td>
+<td><strong>약함</strong></td>
+<td>DR과 ES는 서로 다른 루브릭이고 모델별 순위가 어긋남(GPT-5.2 DR 1위 ES 11위). 인스턴스 수준 근거 없음(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Pass@1 89% 이상, ES는 낮다</td>
+<td><strong>전사 일치, 해석 보류</strong></td>
+<td>값은 맞음. 후속 라운드를 고정된 다른 모델이 수행하는 구조 때문에 Pass@1이 압축될 수 있음(D2)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>다회차 오류가 더 어렵다</td>
+<td><strong>방향 일치, 원인 미분리</strong></td>
+<td>표 3-4 화살표 84개 중 2개 오기. 그러나 L2는 오류 수도 달라 원인 분리 안 됨. 실제 L2의 68%는 오류 1개(<code>03</code> §1.2)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Toolcall_Redundancy가 DR 최저</td>
+<td><strong>일치</strong></td>
+<td>표 3, 4 양쪽 LEVEL별 DR 최저</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>판정자 신뢰성(EMA 0.8067)</td>
+<td><strong>약함</strong></td>
+<td>평균 일치 산술은 맞음. 프롬프트를 같은 400개로 개선, 보류 일치도·주석자 간 일치도·κ 없음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>판정자를 바꿔도 결론 유지</td>
+<td><strong>조건부</strong></td>
+<td>LEVEL-1 순위 동일, LEVEL-2 상위 세 모델 순서 바뀜. 5개 모델, 판정자 2개</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>SDE 감독으로 복구 개선(DPO)</td>
+<td><strong>조건부</strong></td>
+<td>방향과 크기는 표 7-8에서 재계산 일치(Avg +5.24, +4.71). 테스트 집합 크기, 분할 단위, 시뮬레이터 의존, 구간이 없음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>병렬 다회차 오류 전파가 복구를 더 어렵게 한다</td>
+<td><strong>검증 안 됨</strong></td>
+<td>순차 대조군과 병렬성 층화가 없음(<code>03</code> §8)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 재현 가능 범위</h2>
+<ul>
+<li><strong>이 환경에서 한 것:</strong> 데이터 재집계, 표 재계산, 정적 코드 대조.</li>
+<li><strong>하지 않은 것:</strong> 재계획 실행, 판정 실행, E5 실행, 표 2-8 재현은 모두 LLM API 호출과 비용이 필요해 하지 않았습니다(<code>analysis/</code> 아래 스크립트는 API를 부르지 않음).</li>
+</ul>
+</section></body></html>
