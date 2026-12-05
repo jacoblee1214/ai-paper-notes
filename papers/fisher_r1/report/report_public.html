@@ -1,0 +1,1187 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fisher-R1 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Fisher-R1 (arXiv:2608.07437) 분석 리포트</h1>
+<p class="meta">Miao, Mu, Chen, Zou(Stanford, UW-Madison) · NeurIPS 2026 구두(공식 목록 id 152495, 확인 2026-12-06) · 분석 판 arXiv v2(2026-11-25, v1과 표 1 동일) · 공식 코드(커밋 968dd38)는 정적으로만 읽고, 논문 표와 HF의 P-Bench manifest(149 KB)로 재계산 · 분석일 2026-12-06 · CC BY 4.0(우리가 다시 그린 그래프만 게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>채점은 LLM 판정자가 아니라 키 일치이고, 키는 기준 분석 하나입니다.</strong> 정답은 기준 코드의 실행 로그에서 읽은 (p*, 결정)이며 Raw는 결정 일치, Strict는 거기에 |Δz| &lt; 0.5를 더합니다. 검토자 수, 일치도, 수정 건수는 없고 &quot;정확히 실행했지만 추론이 틀림&quot;을 따로 라벨한 지표도 없습니다. 방어 가능한 다른 규격은 Strict에서 벌을 받습니다(<code>03</code> §6).</li>
+<li><strong>상수 정책이 Hard Strict에서 모델과 같은 수준입니다.</strong> 키 분포만으로 계산한 &quot;항상 비기각, p ≈ 0.14&quot;가 Hard Strict 약 30%(교차검증 29.6%, 구간 [23.4, 35.1])이고 Fisher-R1-7B 30.6, 14B 33.0, GPT-5.4 30.5와 구별되지 않습니다. Easy Raw에서는 항상 기각이 70.4%이고 DeepSeek V4 Pro(70.9)와 같습니다. 완화 임계(표 6)에서는 Hard 상수가 51.3%로 모든 모델의 Strict pass@1보다 높습니다(<code>03</code> §3).</li>
+<li><strong>GPT-5.4를 넘는다는 주장은 표본 오차 안입니다.</strong> 풀링 Strict pass@1 47.9 대 46.8(+2.3%), Strict 네 칸 모두 Holm 후 비유의(φ = 0.5). Raw는 Easy에서 GPT-5.4가 5.5%p 높고 Hard에서 Fisher-R1이 7.5%p 높습니다. 구별되게 큰 것은 Hard Raw pass@3 +13.1%p뿐이고, DeepSeek 대비 21%(풀링 Strict)는 [+8%, +35%]입니다. 백본 대비 이득은 8칸 모두 견고합니다(<code>03</code> §1.3, §4).</li>
+<li><strong>이득의 큰 몫은 운영 실패 감소입니다.</strong> 표 3에서 Strict 순증 88개에 운영 실패 −149, 방법 선택 오류 −21입니다. 그리고 표 3의 &quot;고정 롤아웃&quot;의 풀링 Strict(29.2%, 49.9%)는 표 1의 세 실행이 가질 수 있는 최댓값(27.6-28.3%, 48.8-49.1%)을 넘습니다(<code>03</code> §1.4, §5).</li>
+<li><strong>보상과 평가 코드에 점검할 지점이 있습니다.</strong> 결론 보상이 <code>true_effect_type != &quot;null&quot;</code>로 정해져 키의 결정과 다를 수 있고(기각 편향 가능), 사고·코드 검사가 prompt를 포함한 문자열에서 이뤄져 코드 없는 답이 만점일 수 있으며(조건부), 평가기는 코드 실행을 요구하지 않습니다. 학습 환경은 R 경고를 삼킵니다. 학습 데이터는 비공개이고 학습은 크기별 한 번입니다(<code>04</code> D1, D2, D6, D9).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 입력은 논문 표의 전사값과 P-Bench manifest(425행, 149 KB)이고 스크립트는 수 초 안에 돕니다(피크 163 MB).</li>
+<li><strong>모델별 문항별 출력이 없어</strong> 짝지은 검정은 하지 못하고 짝 상관 φ를 가정한 민감도로 대신했습니다.</li>
+<li><strong>재현하려면</strong> GPU 추론, R 설치, P-Bench 전체 다운로드(약 293 MB)가 필요합니다. 학습 재현(H200 약 36시간)은 하지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>Fisher-R1 (arXiv:2608.07437) 논문 분석</h1>
+<p>분석 판은 arXiv v2(2026-11-25, 22쪽)입니다. v1(2026-08-07, 26쪽)과 헤드라인 수치(표 1)가 같고 v2가 아래를 더했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>v2에서 더해진 것</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>StatQA-FT, DARE-retrieval 기준선 4행</td>
+<td>표 1, §5.1</td>
+</tr>
+<tr>
+<td>실패 분석(고정 롤아웃 1회, 425과제 분해)</td>
+<td>§5.4, 표 3</td>
+</tr>
+<tr>
+<td>완화한 Strict(|Δz|&lt;1) 결과</td>
+<td>부록 C.6 표 6 (v1에서는 &quot;표 5&quot;가 완화 결과를 가리킴)</td>
+</tr>
+<tr>
+<td>&quot;Hard&quot; 분할의 결정 규칙 한 문장</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>학습 prompt 전문</td>
+<td>부록 D</td>
+</tr>
+</tbody>
+</table>
+<p>학회는 NeurIPS 2026 구두입니다. 공식 목록 <code>https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>을 다시 열어 확인했습니다(2026-12-06).</p>
+<ul>
+<li>id 152495: eventtype Oral, decision &quot;Accept (oral)&quot;, 세션 &quot;Atlanta Orals 1A, Reliable &amp; Safe LLM Agents and Reasoning&quot;, 2026-12-09, Hall C3.</li>
+<li>id 152494: 같은 논문의 포스터 슬롯(Atlanta Poster Session 6, 2026-12-11). decision은 같은 &quot;Accept (oral)&quot;.</li>
+<li>제목과 저자 4명(Miao, Mu, Chen, Zou)이 일치하고 OpenReview 포럼은 <code>ShMNgympCf</code>입니다.</li>
+<li>코드 <code>github.com/jmu27/FisherR1</code>(커밋 <code>968dd38</code>, 2026-08-16), 벤치마크 <code>huggingface.co/datasets/May2222/P-Bench</code>(CC BY 4.0), 모델 <code>May2222/Fisher-R1-7B</code>, <code>-14B</code>.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>LLM 코딩 에이전트는 데이터를 열어 R·Python 코드를 만들고 실행해 분석을 끝낸다. 그러나 가설검정에서는 <strong>코드가 실행되는 것과 통계 추론이 타당한 것이 다르다</strong>고 논문은 주장합니다(§1). 예로 그림 1은 이상치가 있는 데이터에서 GPT-5.4가 경고 신호(이상치)를 보고도 선형 회귀를 유지해 p&lt;2.2e-16으로 기각하고, Fisher-R1은 Spearman을 써서 p=0.085로 기각하지 않는 사례를 보입니다. 기존 데이터 분석 벤치마크는 실행 가능성이나 사실형 답을 채점하고(§2.2) 통계 절차의 타당성은 확인하지 않는다는 것이 논문이 말하는 공백입니다.</p>
+<p>논문의 두 기여는 다음과 같습니다(§1).</p>
+<ol>
+<li><strong>P-Bench</strong>: 425개 개방형 가설검정 과제(경제, 생물, 의학). 에이전트는 과학적 질문과 데이터(CSV)를 받아 방법을 고르고 R로 실행해 p값과 기각 여부를 내놓습니다.</li>
+<li><strong>Fisher-R1</strong>: 합성 과제로 SFT 후 DAPO 계열 RL을 해 만든 7B·14B 에이전트.</li>
+</ol>
+<p>주의: 논문이 중심에 놓는 현상(&quot;정확히 실행했지만 추론이 틀림&quot;)은 <strong>표 3의 한 열(방법 선택 오류)과 그림 1의 사례 하나</strong>로만 직접 보입니다. 나머지 지표(Raw, Strict)는 정답 키와의 일치이고, 실행이 맞았는지와 추론이 틀렸는지를 따로 라벨하지 않습니다(03 §6).</p>
+<h2>2. 방법</h2>
+<h3>2.1 설정(§2.1)</h3>
+<p>과제 x = (q, D, s)는 질문, 데이터, 데이터 설명입니다. 에이전트는 R 환경과 다회전 루프(a_t, o_t)를 돌고 p값 p̂과 결정 δ̂(α=0.05에서 기각 여부)을 냅니다. 숨은 키 k* = (p*, δ*)와 비교합니다. 방법은 주어지지 않습니다.</p>
+<p>실제 질문 문서에는 <code>STUDY DESIGN</code> 절이 425개 모두에 있습니다(HF manifest 대조, <code>03</code> §2). 설계 유형, 관측 단위, 군집 수준, 패널 구조가 적혀 있어 &quot;과학적 가설과 데이터만 주어진다&quot;(초록)보다는 정보가 많습니다.</p>
+<h3>2.2 P-Bench 구성(§3, 부록 B)</h3>
+<ul>
+<li>출처 세 가지(§3.2): Harvard Dataverse의 경제학 논문, cBioPortal 기반 생물학 논문, Vanderbilt Biostatistics 교육 자료.</li>
+<li>3단계 파이프라인(§3.2, 부록 B.1): (1) 깨끗한 환경에서 기준 분석을 재현하고 실행 로그를 남김, (2) 재현에 실패한 분석을 거르고 남은 주장을 로그에 연결, (3) 실행 가능한 과제와 구조화된 키로 포장. 이 자동화는 Claude Code(Sonnet 4.5) 위에서 만들었습니다(부록 B.1).</li>
+<li>키는 &quot;논문 본문에서 옮긴 값&quot;이 아니라 <strong>기준 코드의 실행 로그에서 읽은 값</strong>입니다(§3.2 (i)). 경제학은 저자 공개 복제 스크립트, 생물학은 방법 절을 공개 표 위에서 재구현한 것, 생물통계는 교재 분석입니다.</li>
+<li>전문가 검토(§3.2 (ii)): &quot;통계·생물통계 훈련을 받은 검토자가 독립적으로 모든 과제를 감사했고 통과하지 못한 과제는 고치거나 뺐다&quot;. <strong>검토자 수, 일치도, 고치거나 뺀 과제 수는 없습니다.</strong></li>
+<li>구성(§3.3): 425과제, Easy 203 / Hard 222. Hard는 &quot;모델 지정과 가정 점검이 필요한 방법군(Cox, IV/2SLS, Tobit 등)이거나 적대적 자료 품질 교란을 가진&quot; 과제입니다. 17개 방법 범주, 어떤 범주도 19%를 넘지 않음(§3.3).</li>
+<li>교란(§3.2): 노이즈·비일관성을 반영한 &quot;통제된 교란&quot;을 넣었다고만 쓰고 개수와 종류는 본문에 없습니다. manifest로는 91과제(변형 코드 v4, v6, v7_hetero 등)이고 모두 Hard입니다(<code>03</code> §2).</li>
+</ul>
+<h3>2.3 에이전트와 채점(§5.1)</h3>
+<ul>
+<li>과제당 3회 독립 롤아웃. 두 정답 기준:
+<ul>
+<li><strong>Raw</strong>: 최종 결정이 키의 결정과 일치(α=0.05). 파싱 불가는 오답.</li>
+<li><strong>Strict</strong> = Raw ∧ |z(p̂) − z(p*)| &lt; 0.5, z(p) = Φ⁻¹(1 − p/2) (§5.1, 식 번호 없음).</li>
+</ul>
+</li>
+<li>pass@1은 3회 성공률의 평균, pass@3은 3회 중 한 번이라도 성공한 과제 비율. 표의 ±는 3개 실행 간 표준편차(표 1 캡션).</li>
+<li><strong>채점은 규칙 기반입니다. LLM 판정자는 없습니다.</strong> 최종 답안의 정규식 파싱과 숫자 비교입니다(<code>evaluation/evaluate.py</code>, <code>run_benchmark.py</code>, <code>04</code> D6-D7). 판정자 신뢰도 검증이 없는 이유도 이것입니다.</li>
+</ul>
+<h3>2.4 합성 학습 과제(§4.1, 부록 C.2-C.3)</h3>
+<ul>
+<li>방법 27개 × 시나리오 5-7개 × 표본 크기 4단계 × 효과 크기 3종(null, borderline, medium) × 프롬프트 유형 2종(hint, non-hint) × 시드 3개의 데카르트 격자 + 결측·이상치 교란 변형 60개 = 8,642과제(§4.1, 부록 C.3.2).</li>
+<li>시뮬레이션 코드는 LLM(Claude Sonnet 4.6)이 쓰고 저자가 문법만 고침(부록 C.2.1). 키는 <strong>그 합성 데이터에 정통 방법을 돌린 출력</strong>이지 생성 모수가 아닙니다(부록 C.2.1 3단계).</li>
+<li>&quot;borderline&quot; 효과는 시뮬레이션으로 유의 경계 근처가 되도록 자동 보정합니다(§4.1).</li>
+</ul>
+<h3>2.5 SFT(§4.2)</h3>
+<ul>
+<li>교사: Claude-Sonnet-4.6이 고정 5단계(EDA, 상세 EDA, 가정 점검, 방법 선택·분석, 결론)로 4,611개 궤적. 품질 관리로 3,851개(83.5%) 남김: 다회전 형식, 파싱 가능한 결론, <strong>키의 결정과 일치</strong>, p값이 있으면 α=0.05에서 유의성이 같고 한 자릿수 이내.</li>
+<li>마스크 자기회귀 NLL(§4.2 식, 번호 없음). 3 epoch, lr 1e-5, 배치 16, 컷오프 8192(부록 C.4, LlamaFactory).</li>
+</ul>
+<h3>2.6 RL(§4.3)</h3>
+<ul>
+<li>
+<p>알고리즘: DAPO(비대칭 클립 ε_l=0.20, ε_h=0.28, 동적 샘플링으로 σ_q²=0인 그룹 폐기). 그룹 크기 G=8, 이점 Â_i = (R(o_i) − μ_q)/(σ_q + ε).</p>
+</li>
+<li>
+<p><strong>보상</strong> (§4.3, 식 번호 없음):</p>
+<p>R(o) = I_valid(o) · (w_p · r_p(o) + w_c · r_c(o)), w_p = 0.9, w_c = 0.1</p>
+<p>r_p = exp(−|min{z(p̂), 5} − min{z(p*), 5}| / σ), σ = 1. r_c ∈ {0,1}은 최종 결정이 키와 일치하는지. I_valid = 1은 추론, 실행 가능한 코드, 파싱 가능한 <code>&lt;answer&gt;</code>가 있을 때만입니다.</p>
+</li>
+<li>
+<p><strong>방법 정확성 항은 없습니다</strong>: &quot;여러 통계 절차가 방어 가능할 수 있으므로&quot;. 방법은 p값 근접도로 간접 평가합니다(§4.3).</p>
+</li>
+<li>
+<p>lr 1e-6, 1 epoch, 배치 16, 최대 응답 4096, 추론 시 T=0.3, top-p 0.9(부록 C.4). 14B RL은 H200으로 약 36시간(부록 C.5).</p>
+</li>
+</ul>
+<h2>3. 실험(§5)</h2>
+<ul>
+<li>기준선: GPT-5.4, DeepSeek-V4-Pro, GPT-OSS-120B, Qwen3-Coder-30B, Qwen3-32B, DataMind-7B/14B, 백본 Qwen2.5-Coder-7B/14B와 그 위의 StatQA-FT(LoRA SFT), DARE-retrieval(R 함수 문서 3개 검색)(§5.1). 기준선을 같은 R 도구 틀과 같은 시스템 프롬프트로 돌렸는지는 적혀 있지 않습니다.</li>
+<li><strong>표 1</strong>: Fisher-R1-7B는 Raw pass@1이 Easy 61.4→87.0, Hard 37.5→63.4, Strict pass@1이 Easy 36.3→65.7, Hard 13.2→30.6. 14B는 Hard Strict pass@1 33.0, pass@3 45.5로 표에서 가장 높습니다(§5.2).</li>
+<li><strong>GPT-5.4와 비교</strong>: 14B가 네 Strict 지표 중 셋에서 높고 Easy Strict pass@1은 64.2 대 64.7입니다(§5.2). Raw에서는 Easy 87.4 대 92.9로 GPT-5.4가 높습니다.</li>
+<li><strong>Strict가 Raw보다 훨씬 낮음</strong>(§5.2): GPT-5.4의 Hard는 Raw 58.3, Strict 30.5. 저자는 &quot;결론만 채점하면 신뢰성을 과대평가한다&quot;고 해석합니다. 완화 임계 |Δz|&lt;1에서도 같다고 표 6으로 보입니다.</li>
+<li><strong>표 2(절제, 7B)</strong>: SFT+DAPO가 모든 지표 최고. DAPO만 Hard Strict pass@1 13.2→25.2. SFT만은 pass@1을 올리지 못함(Easy Raw 61.4→51.6)(§5.3).</li>
+<li><strong>표 3(실패 분석)</strong>: 고정 롤아웃 1회, 425과제. Strict 성공 124(29.2%)→212(49.9%), 운영 실패 185(43.5%)→36(8.5%), 방법 선택 오류 50(11.8%)→29(6.8%), 깨끗한 과제 Strict 33.8→57.2%, 교란 과제 12.1→23.1%. 본문(§5.4): &quot;백본의 실패 118개를 고친다&quot;, 남은 오류는 모델·설계 명세 78/213(방법 오선택 29 포함)과 교란·자료 품질 65/213이고 &quot;분석한 표본·추정 대상·모델 명세·가중치·분산 추정량을 고정하면 독립적인 수치 p값 오류는 없다&quot;. Spearman 7/55→42/55, 로그순위 18/35→30/35, Cox 5/20→12/20.</li>
+<li><strong>일반화 점검(§5.5, 그림 5)</strong>: 질문+연구 설명을 text-embedding-3-small로 임베딩해 각 평가 과제의 상위 5개 이웃 평균 코사인을 계산. 학습-학습은 높은 대역, 평가-학습은 그 아래라서 &quot;근접 중복이 없다&quot;고 결론.</li>
+<li><strong>논의(§6)</strong>: 평가는 빈도주의 단일 가설, α=0.05 고정이고 <strong>임계 선택, 다중 비교 보정, 베이즈 증거, 효과 크기의 실질적 의미는 평가하지 않는다</strong>고 직접 한계로 적습니다.</li>
+</ul>
+<h2>4. 한계(논문이 적은 것과 우리가 본 것)</h2>
+<p>논문이 적은 한계(§6): 위 평가 범위, 신뢰의 오용 가능성(&quot;약한 주장에 가짜 정당성을 줄 수 있다&quot;), 연구 도구이지 사람 검토의 대체가 아님.</p>
+<p>우리가 03·04에서 확인한 것(자세한 근거는 각 문서):</p>
+<ol>
+<li>상수 정책(항상 같은 결정과 같은 p를 말함)이 P-Bench에서 Hard Strict 약 30%, Easy Raw 70%를 얻습니다. 표 1의 여러 칸이 이 바닥에 가깝습니다(<code>03</code> §3).</li>
+<li>14B와 GPT-5.4의 Strict 차이는 표본 오차 안입니다. Raw는 Easy에서 GPT-5.4가 높고 Hard에서 Fisher-R1이 높아 방향이 갈립니다(<code>03</code> §4).</li>
+<li>백본 대비 이득의 큰 몫은 운영 실패 감소이고 방법 선택 오류 감소는 21과제입니다(<code>03</code> §5).</li>
+<li>표 3의 &quot;고정 롤아웃&quot;은 표 1의 세 실행이 가질 수 있는 범위 밖입니다(<code>03</code> §1.4, <code>04</code> I1).</li>
+<li>평가기는 최종 답안만 읽고 p값이 실행 출력에서 나왔는지 확인하지 않으며 코드를 한 번도 실행하지 않은 답도 채점합니다(<code>04</code> D6). 학습 보상의 코드·사고 검사는 prompt 문자열에서 항상 참일 가능성이 있습니다(<code>04</code> D2).</li>
+<li>추론 오류 분류(다중 비교, p-해킹, 인과 과잉 해석 등)는 평가 대상이 아닙니다. P-Bench의 정답은 &quot;기준 분석과 같은 방법·같은 규격이 낳는 p값과 결정&quot;입니다(<code>03</code> §6).</li>
+</ol>
+<h2>5. 주장 목록 (주장마다 근거 위치. 검증은 <code>04</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>P-Bench는 전문가 감사를 거친 425개 실제 데이터 가설검정 과제이고 키는 기준 코드의 실행 로그에서 읽었다</td>
+<td>§3.2, 부록 B.1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>과제는 17개 방법 범주이고 어떤 범주도 19%를 넘지 않는다(고정 recipe로 풀 수 없다)</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>현재 에이전트는 Raw 대비 Strict 격차가 커서 결론만 채점하면 신뢰성을 과대평가한다</td>
+<td>§5.2, 표 1, 표 6</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Fisher-R1-14B가 GPT-5.4와 DeepSeek-V4-Pro를 넘는다(DeepSeek 대비 단일 시행 21% 평균 상대 개선, 가장 어려운 과제에서 최대 26%)</td>
+<td>초록, §5.2, 표 1</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>7B·14B 모두 StatQA-FT, DARE-retrieval을 모든 지표에서 이긴다</td>
+<td>§5.2, 표 1</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>SFT와 DAPO가 모두 필요하다</td>
+<td>§5.3, 표 2</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>Fisher-R1의 실행 간 표준편차가 크게 준다(예: ±8.5→±1.6)</td>
+<td>§5.2, 표 1</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>이득은 완료 궤적 증가에 그치지 않는다(Spearman 7/55→42/55 등)</td>
+<td>§5.4</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>남은 오류에 독립적인 수치 p값 오류는 없다</td>
+<td>§5.4</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>평가 과제는 학습 코퍼스와 근접 중복이 없어 이득은 일반화이다</td>
+<td>§5.5, 그림 5</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>Fisher-R1: 계보, 가까운 대안, 이 저장소의 관련 분석</h1>
+<h2>1. 계보 (논문의 참고문헌과 §2.2, 부록 A 기준)</h2>
+<p>Fisher-R1은 세 줄기가 만나는 자리에 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>논문이 기대는 것</th>
+<th>Fisher-R1이 더한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>데이터 분석 에이전트 벤치마크</td>
+<td>InfiAgent-DABench[5], DABStep[6], DA-Code[7] 등이 실행 가능성과 사실형 답의 정확 일치를 채점(§2.2). StatQA[8]는 통계 절차를 <strong>객관식으로</strong> 고르게 하고 실행은 요구하지 않음</td>
+<td>방법 선택, R 실행, p값, 기각 결정을 <strong>개방형으로 한 루프에서</strong> 채점. 정답은 기준 분석의 실행 로그에서 읽음(§3.2)</td>
+</tr>
+<tr>
+<td>과학 주장 검증·재현</td>
+<td>SciFact[16]류(증거 문장과 함의), SCORE[19]류(재현의 인력 비용)</td>
+<td>재현이 아니라 &quot;같은 자료와 질문에서 에이전트가 유효한 p값을 내는가&quot;</td>
+</tr>
+<tr>
+<td>도구 사용 RL</td>
+<td>ReAct[9], CodeAct[29], DeepSeekMath/GRPO[47], R1[48], DAPO[30], ToRL[49], ReTool[50], ToolRL[51], Agent-RLVR[52]</td>
+<td>수학·코드·SQL의 최종 답 보상 대신 <strong>p값을 z 척도로 비교하는 연속 보상</strong>(§4.3, 부록 A)</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처는 다음과 같습니다.</p>
+<ul>
+<li><strong>SFT 후 RL의 2단계</strong>: R1 계열의 cold start와 같은 틀. 교사 궤적은 Claude-Sonnet-4.6(§4.2).</li>
+<li><strong>DAPO</strong>: 비대칭 클립, 동적 샘플링, 토큰 평균 손실(§4.3). 코드는 GRPO식 이점을 쓰고 DAPO의 과장 응답 벌점은 없습니다(<code>04</code> D8).</li>
+<li><strong>합성 과제 + 검증 가능한 키</strong>: &quot;시뮬레이터가 만든 자료에 정통 방법을 돌린 결과가 키&quot;(부록 C.2.1). 키가 생성 모수가 아니라는 점은 통계 교육용 시뮬레이션(검정력·크기 연구)과 다릅니다.</li>
+<li><strong>z 척도 p값 보상</strong>: 메타분석의 관행이라고 논문이 말합니다(§4.3). 보상 설계의 선행 문헌 인용은 없습니다.</li>
+<li><strong>R 환경</strong>: Cox(survival), 혼합효과(lme4), IV(AER)의 정통 구현이 R에 있기 때문(부록 C.1).</li>
+</ul>
+<h2>2. 가까운 대안과 논문이 비교하지 않은 것</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>논문의 처리</th>
+<th>우리가 본 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>StatQA 계열(통계 절차 선택, 객관식)</td>
+<td>StatQA-FT(LoRA SFT)를 기준선으로 추가(v2)</td>
+<td>같은 백본에서 Fisher-R1이 모든 칸에서 앞서나(7B, 14B) 훈련 자료·토큰 예산이 맞춰졌는지는 적혀 있지 않습니다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>DARE 검색(R 함수 문서 3개)</td>
+<td>기준선으로 추가(v2)</td>
+<td>14B에서 Strict Hard는 29.1 대 33.0으로 차이가 표본 오차 안(<code>03</code> §4). 가장 싼 개입이 이미 Strict Hard를 올립니다</td>
+</tr>
+<tr>
+<td>DataMind(데이터 분석 학습 모델)</td>
+<td>7B·14B 기준선</td>
+<td></td>
+</tr>
+<tr>
+<td>교사 모델 Claude-Sonnet-4.6</td>
+<td><strong>기준선에 없음</strong></td>
+<td>SFT가 교사 궤적을 정답 키로 걸러 증류한 것이므로 교사 점수가 상한 참고가 되지만 보고되지 않았습니다(<code>04</code> Q3)</td>
+</tr>
+<tr>
+<td>다중 비교 보정, p-해킹 점검, 인과 해석</td>
+<td>§6에서 평가 밖으로 명시</td>
+<td>이 저장소가 가장 궁금해하는 &quot;추론 과잉&quot; 유형(다중 검정 후 하나만 보고, 인과 표현)은 측정되지 않았습니다(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>베이즈·효과 크기</td>
+<td>§6 평가 밖</td>
+<td></td>
+</tr>
+<tr>
+<td>자기 보고(확신, 주장) 점검</td>
+<td>없음</td>
+<td>보고한 p값이 실행 출력에서 나왔는지, 확신을 말로 표현했는지 점검하지 않습니다(<code>04</code> D6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<p>폴더가 실제로 있는 것만 적습니다(<code>ls</code>로 확인).</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../agent_abstain/">agent_abstain</a> (289)</td>
+<td>사후 기권 2.6% 대 무기권 19.7%. <strong>&quot;항상 기권&quot; 같은 상수 전략의 바닥</strong>을 어떻게 다루는지의 선행(<code>agent_abstain</code> 05 §2). Fisher-R1에는 기권 행동이 없어 &quot;모르겠다&quot;로 보상을 지킬 길은 막혀 있으나, &quot;항상 비유의&quot;라는 상수가 Hard Strict에서 바닥이 됩니다(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><a href="../tau_bench/">tau_bench</a> (124), <a href="../tau2_bench/">tau2_bench</a>, <a href="../agentic_benchmark_checklist/">agentic_benchmark_checklist</a></td>
+<td>아무것도 안 하는 에이전트가 airline 38%를 통과한 사례. P-Bench의 상수 정책 점검이 같은 종류(<code>agentic_benchmark_checklist</code> C2)</td>
+</tr>
+<tr>
+<td><a href="../echo_terminal/">echo_terminal</a> (290)</td>
+<td>같은 &quot;학습 방법 논문&quot; 규칙(학습 재현 없이 보상·표·시드 점검). 학습 곡선 시드 반복이 없다는 점이 같음</td>
+</tr>
+<tr>
+<td><a href="../confidence_dichotomy/">confidence_dichotomy</a></td>
+<td>도구 사용 에이전트의 RL과 보정 보상. 보정 지표(자기 확신) 대 Fisher-R1의 정답 일치 보상. 둘 다 결과 보상</td>
+</tr>
+<tr>
+<td><a href="../hack_verifiable_envs/">hack_verifiable_envs</a>, <a href="../reward_hacking_bench/">reward_hacking_bench</a>, <a href="../trace_reward_hacking/">trace_reward_hacking</a></td>
+<td>검증 가능한 보상의 허점. Fisher-R1 보상의 형식 검사 허점(<code>04</code> D2)과 같은 부류</td>
+</tr>
+<tr>
+<td><a href="../statistical_precipice/">statistical_precipice</a>, <a href="../eval_error_bars/">eval_error_bars</a>, <a href="../little_power/">little_power</a>, <a href="../agentic_eval_randomness/">agentic_eval_randomness</a></td>
+<td>반복 3회 평가의 표준편차·군집·짝지은 비교의 방법론. 표 1의 pass@1 ± 3회는 <code>agentic_eval_randomness</code>의 10회 범위와 비교하면 표본이 작습니다</td>
+</tr>
+<tr>
+<td><a href="../llm_as_judge/">llm_as_judge</a>, <a href="../construct_validity/">construct_validity</a></td>
+<td>판정자 신뢰도와 구성 타당도. P-Bench는 LLM 판정자를 쓰지 않으므로 판정자 문제는 없는 대신, &quot;기준 분석과 일치 = 타당&quot;이라는 구성 타당도 가정이 남습니다(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><a href="../false_success_agents/">false_success_agents</a>, <a href="../overclaim_bench/">overclaim_bench</a>, <a href="../unfaithful_work_reports/">unfaithful_work_reports</a></td>
+<td>성공 주장과 독립 채점의 불일치. Fisher-R1은 주장 변수 자체가 없습니다</td>
+</tr>
+<tr>
+<td><a href="../training_verifiers/">training_verifiers</a>, <a href="../self_consistency/">self_consistency</a>, <a href="../prm_verify_step/">prm_verify_step</a></td>
+<td>검증 가능한 보상, 다수 표본 후 선택. pass@3은 선택기 없는 상한임</td>
+</tr>
+<tr>
+<td><a href="../self_repair/">self_repair</a>, <a href="../cannot_self_correct/">cannot_self_correct</a></td>
+<td>이 논문은 수리·자기 수정이 아니라 처음부터 한 번의 분석</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표 (확인일 2026-12-06)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2608.07437 v2, 라이선스 CC BY 4.0(arXiv abs)</td>
+</tr>
+<tr>
+<td>코드</td>
+<td><code>github.com/jmu27/FisherR1</code>, 커밋 <code>968dd38</code>(2026-08-16), 별 15, 라이선스 파일 없음(API 기준 null), 크기 27 KB(Python 10개 파일: <code>evaluation/</code> 3개, <code>training/</code> 7개)</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>HF <code>May2222/P-Bench</code>, CC BY 4.0, 다운로드 3,322, 전체 약 293 MB(1,280파일), 이 중 <code>data/manifest.parquet</code> 149 KB와 <code>splits.json</code> 24 KB만 받아 재계산에 씀</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>HF <code>May2222/Fisher-R1-7B</code>, <code>-14B</code>(7B 다운로드 44, 14B 121). 가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>공개하지 않은 것</td>
+<td>8,642개 합성 학습 과제, SFT 궤적 3,851개, SFT 설정(LlamaFactory), 모델별 문항별 출력, 학습 로그</td>
+</tr>
+<tr>
+<td>학습 틀</td>
+<td>verl + SGLang, Ray, FSDP, R 4.4 (<code>training/README.md</code>)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>Fisher-R1: 검산과 통계</h1>
+<p>입력은 논문 v2의 표 1, 2, 3, 6과 본문 수치(<code>analysis/table_data.py</code>로 전사, <code>paper/paper.txt</code>와 대조), HF의 <code>data/manifest.parquet</code>(425행, 149 KB)와 <code>splits.json</code>입니다. 모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다. 스크립트는 <code>pbench_manifest.py</code>, <code>recount_tables.py</code>, <code>significance_check.py</code>, <code>plot_figures.py</code>이고 결과는 <code>*_results.json</code>에 있습니다(모두 <code>tools/memguard.sh 1024</code> 아래, 피크 163 MB, BLAS 스레드 1).</p>
+<p><strong>한계 하나를 먼저.</strong> 모델별 문항별 출력이 공개되어 있지 않아 짝지은 검정(McNemar)을 할 수 없습니다. 모델 간 비교는 표의 비율로 만든 이항 근사이고, 짝 상관 φ를 가정해 민감도를 냅니다(§4).</p>
+<h2>1. 표 산술과 내부 정합</h2>
+<h3>1.1 격자(이산성)</h3>
+<p>Easy 203과 Hard 222과제이므로 pass@3은 k/n이어야 하고 pass@1은 k/(3n)이어야 합니다. 표 1, 2, 6의 120개 pass@3 칸과 120개 pass@1 칸을 반올림 허용 오차 n·0.05%로 확인했습니다.</p>
+<ul>
+<li>고유 불일치 11칸(pass@3 7칸, pass@1 4칸). DeepSeek V4 Pro의 Hard 칸 셋(Raw pass@3 69.7, Strict pass@3 42.5와 49.3)은 <strong>n = 221이면 모두 격자에 맞습니다.</strong> 한 과제가 분모에서 빠졌을 가능성이 있습니다(논문은 파싱 불가를 오답으로 센다고 적음, §5.1).</li>
+<li>나머지는 +DAPO 행(Easy Raw pass@3 86.9, Easy Strict pass@3 48.2, Hard Strict pass@3 30.3, Easy Strict pass@1 44.4), GPT-5.4(표 6 Hard Strict pass@3 46.0), Qwen-3-Coder-30B(Easy Raw pass@1 76.9), Qwen-2.5-Coder-14B(표 6 Easy Strict pass@1 50.3)입니다. 입력 오류인지 분모가 다른 것인지 판별할 수 없습니다. 크기는 모두 0.4%p 이하라 결론에 영향이 없습니다.</li>
+</ul>
+<h3>1.2 부등식과 표 간 일치</h3>
+<p>위반 0건입니다. 점검 항목: Strict ≤ Raw, pass@3 ≥ pass@1, 표 6의 Strict ≥ 표 1의 Strict, 표 6의 Raw가 표 1과 같음, 표 2의 첫 행과 넷째 행이 표 1의 Qwen-2.5-Coder-7B와 Fisher-R1-7B 행과 같음.</p>
+<h3>1.3 헤드라인 문장 재계산 (425과제 가중 풀링)</h3>
+<p>초록: &quot;DeepSeek-V4-Pro 대비 단일 시행 성공의 평균 21% 상대 개선, 가장 어려운 과제에서 최대 26%&quot;.</p>
+<ul>
+<li>Strict pass@1 상대 개선: Easy +18.5%, Hard +25.5%, <strong>풀링 +20.9%</strong>. 두 분할 평균은 +22.0%. 헤드라인의 21%는 풀링 Strict pass@1과 맞고 &quot;최대 26%&quot;는 Hard의 25.5%의 반올림입니다.</li>
+<li>같은 비교를 Raw pass@1로 하면 풀링 +30.5%(Easy +23.3%, Hard +40.6%)입니다. 저자는 더 작은 Strict 수치를 고른 셈이라 보수적입니다.</li>
+<li><strong>GPT-5.4와는 풀링 Strict pass@1이 +2.3%, 풀링 Raw pass@1이 +1.7%</strong>(46.8 → 47.9, 74.8 → 76.1)입니다. &quot;GPT-5.4를 넘는다&quot;(초록)는 이 크기입니다.</li>
+<li>델타법 95% 구간(φ = 0.5, 독립 과제)으로 21% 개선은 [+8%, +35%], 설계 효과 1.63이면 [+5%, +39%]. Hard의 26%는 [+2%, +54%], 설계 효과 1.63이면 [−4%, +63%]입니다. &quot;최대 26%&quot;는 점추정이고 구간 아래쪽은 0에 가깝습니다.</li>
+</ul>
+<h3>1.4 표 3(고정 롤아웃)과 표 1의 관계</h3>
+<ul>
+<li>퍼센트-개수 환산은 모두 맞습니다: 124/425 = 29.2%, 212/425 = 49.9%, 185 = 43.5%, 36 = 8.5%, 50 = 11.8%, 29 = 6.8%, 변화 +20.7%p.</li>
+<li>깨끗한 과제와 교란 과제의 정확도는 manifest의 **교란 과제 91개(비교란 334개)**로 정확히 복원됩니다: 0.338 × 334 + 0.121 × 91 = 123.9(표 124), 0.572 × 334 + 0.231 × 91 = 212.1(표 212).</li>
+<li>&quot;백본 실패 118개를 고친다&quot;(§5.4)와 순증 88(212 − 124)로 **도로 틀린 과제는 30개(118 − 88)**로 추정됩니다. 논문은 이를 적지 않습니다. 짝지은 McNemar 정확 검정은 118 대 30에서 p = 1.5e−13, 교차비 3.9입니다(이 추정은 &quot;고친 118개&quot;가 Strict 기준이라는 전제입니다).</li>
+<li><strong>표 3의 고정 롤아웃은 표 1의 세 실행이 가질 수 있는 범위 밖입니다.</strong> 표 1의 Easy·Hard Strict pass@1과 표준편차로, 세 실행 중 한 실행의 425과제 풀링 Strict가 가질 수 있는 최댓값은 Qwen-2.5-Coder-7B가 27.6%(표본 표준편차 가정, 모표준편차 가정이면 28.3%), Fisher-R1-7B가 48.8%(49.1%)입니다. 표 3은 29.2%와 49.9%입니다. 표 1의 풀링 평균은 24.2%와 47.4%입니다. 그림은 <code>report/figures/own_table3.png</code>.
+<ul>
+<li>따라서 표 3의 &quot;한 롤아웃&quot;은 표 1의 세 실행에 속하지 않는 별도 실행이거나 다른 설정(온도, 최대 회전 등)입니다. 논문은 적지 않았습니다(<code>04</code> I1).</li>
+<li>변화량은 표 1의 풀링 평균이 +23.1%p, 표 3이 +20.7%p로 같은 방향입니다.</li>
+</ul>
+</li>
+</ul>
+<p><img src="figures/own_table3.png" alt="own_table3.png" /></p>
+<p class="cap">그래프: 왼쪽은 표 3의 고정 롤아웃 분해(425과제), 오른쪽은 풀링 Strict pass@1. 파란 선은 표 1의 평균에서 세 실행 중 한 실행이 가질 수 있는 최대까지(표본·모표준편차), 마름모는 표 3. 우리가 그린 그래프입니다.</p>
+<h3>1.5 표 2(절제)</h3>
+<p>7B 기준 백본 → +DAPO → +SFT → +SFT+DAPO의 Strict pass@1 변화량(%p):</p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th style="text-align:right">DAPO만</th>
+<th style="text-align:right">SFT만</th>
+<th style="text-align:right">합산 예측</th>
+<th style="text-align:right">둘 다</th>
+<th style="text-align:right">상호작용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Easy Raw</td>
+<td style="text-align:right">+20.2</td>
+<td style="text-align:right">−9.8</td>
+<td style="text-align:right">+10.4</td>
+<td style="text-align:right">+25.6</td>
+<td style="text-align:right">+15.2</td>
+</tr>
+<tr>
+<td>Easy Strict</td>
+<td style="text-align:right">+8.1</td>
+<td style="text-align:right">−6.1</td>
+<td style="text-align:right">+2.0</td>
+<td style="text-align:right">+29.4</td>
+<td style="text-align:right">+27.4</td>
+</tr>
+<tr>
+<td>Hard Raw</td>
+<td style="text-align:right">+14.8</td>
+<td style="text-align:right">−4.0</td>
+<td style="text-align:right">+10.8</td>
+<td style="text-align:right">+25.9</td>
+<td style="text-align:right">+15.1</td>
+</tr>
+<tr>
+<td>Hard Strict</td>
+<td style="text-align:right">+12.0</td>
+<td style="text-align:right">+1.1</td>
+<td style="text-align:right">+13.1</td>
+<td style="text-align:right">+17.4</td>
+<td style="text-align:right">+4.3</td>
+</tr>
+</tbody>
+</table>
+<p>SFT만은 pass@1을 낮추거나(Raw, Easy Strict) 거의 올리지 못하고 DAPO와 함께일 때 큰 이득이 되는 <strong>강한 상호작용</strong>입니다. SFT 자체가 해로운지 교사 궤적의 형식 학습이 RL을 가능하게 하는지는 구분되지 않습니다.</p>
+<h2>2. P-Bench 구성 (manifest 재계산)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문(§3.3, §3.2)</th>
+<th>manifest</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제 수</td>
+<td>425, Easy 203, Hard 222</td>
+<td>425, Easy 203, Hard 222</td>
+<td>예</td>
+</tr>
+<tr>
+<td>방법 범주</td>
+<td>17개, 최대 19% 미만</td>
+<td>17개, 최대 t-test 76개(17.9%)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>출처</td>
+<td>Dataverse, cBioPortal, Vanderbilt</td>
+<td><code>dfeep</code> 219, <code>biodsa</code> 173, <strong><code>synth</code> 20</strong>, <code>hbiostat</code> 7, <code>medical_bio</code> 6</td>
+<td><code>synth</code> 20개는 논문에 없음</td>
+</tr>
+<tr>
+<td>의학</td>
+<td>경제, 생물, <strong>의학</strong> 세 영역</td>
+<td>교재·의학 출처(<code>hbiostat</code>, <code>medical_bio</code>)는 13과제(3.1%), 생물은 cancer genomics 중심</td>
+<td>의학 표기는 작은 비중</td>
+</tr>
+<tr>
+<td>교란</td>
+<td>&quot;통제된 교란&quot;(개수 없음)</td>
+<td>변형 코드가 붙은 91과제(21.4%), <strong>전부 Hard</strong></td>
+<td>본문에 개수 없음</td>
+</tr>
+<tr>
+<td>실제 자료</td>
+<td>모든 과제가 실제 과학 분석에서 왔다(§3.2)</td>
+<td><code>synth</code> 20과제는 &quot;명시적 합성&quot;(HF 카드), 모두 Spearman, 모두 비기각</td>
+<td>논문 서술과 다름</td>
+</tr>
+<tr>
+<td>질문</td>
+<td>&quot;과학적 가설과 데이터만&quot;(초록)</td>
+<td>425개 모두 <code>STUDY DESIGN</code> 절(유형, 관측 단위, 군집 수준, 패널 구조 등)</td>
+<td>정보가 더 많음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Hard의 구성.</strong> Easy는 교란이 없는 9개 범주(t, Spearman, Mann–Whitney, Fisher, 로그순위, probit, 혼합효과, χ², binomial)이고, Hard는 OLS 50, 로지스틱 35, IV 24, Cox 20, F 15, t 41, Spearman 20 등과 교란 91개입니다. 출처도 Easy 71%가 <code>biodsa</code>, Hard 73%가 <code>dfeep</code>입니다. <strong>난이도, 방법군, 출처 영역, 교란 유무가 모두 겹쳐서</strong> Hard 점수가 낮은 이유를 &quot;추론 난이도&quot;로 읽을 수 없습니다.</li>
+<li><strong>군집 구조.</strong> 130개 source_id에 425과제(평균 3.3, 최대 28, 과제 가중 평균 군집 크기 7.3). 같은 기반 과제를 공유하는 묶음이 15개이고 75과제가 거기에 속합니다(<code>base_task_name</code>). 군집 내 상관 ρ = 0.05 / 0.1 / 0.2이면 설계 효과 1.3 / 1.6 / 2.3(<code>eval_error_bars</code>의 군집 SE 틀). 논문의 어떤 비교도 군집 보정이 없습니다.</li>
+<li><strong>키의 구조.</strong> 결정은 기각 246(57.9%), 비기각 179. Easy는 기각 70.4%, Hard는 기각 46.4%. 키의 결정과 p&lt;0.05가 일치하지 않는 과제는 0개입니다(키가 α=0.05 규칙으로 일관).</li>
+<li><strong>경계 근처 과제.</strong> 키 p가 0.04–0.06인 과제 36개, |z(p*) − 1.96| &lt; 0.5인 과제 133개(31%)입니다. 이 과제들의 Raw(결정 일치)는 방어 가능한 다른 규격이 p를 경계 반대편으로 옮기는지에 달려 있어서 &quot;결론이 옳다/틀리다&quot;보다 &quot;기준 분석과 같은 쪽에 떨어졌다&quot;를 잽니다.</li>
+<li><strong>고p 쪽과 저p 쪽의 포화.</strong> 키 p &lt; 2.2e−16인 과제 46개(10.8%), z &gt; 5(p &lt; 5.7e−7)인 과제 84개(19.8%)입니다. 학습 보상은 z를 5에서 자르고 평가는 2.2e−16에서 자릅니다(<code>04</code> D3).</li>
+</ul>
+<h2>3. 상수 정책 바닥 (항상 같은 답을 내는 정책)</h2>
+<p>P-Bench의 키 분포(manifest)만으로, 데이터를 보지 않고 같은 결정과 같은 p를 모든 과제에 내놓는 정책의 점수를 계산했습니다(<code>pbench_manifest.py</code>). 모델 호출은 없습니다. 이는 <code>agent_abstain</code>의 &quot;항상 기권&quot;, <code>tau_bench</code>의 &quot;무동작 통과&quot;에 대응하는 바닥입니다.</p>
+<table>
+<thead>
+<tr>
+<th>정책</th>
+<th style="text-align:right">Easy</th>
+<th style="text-align:right">Hard</th>
+<th style="text-align:right">전체</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Raw: 항상 기각</td>
+<td style="text-align:right"><strong>70.4%</strong></td>
+<td style="text-align:right">46.4%</td>
+<td style="text-align:right">57.9%</td>
+</tr>
+<tr>
+<td>Raw: 항상 기각 안 함</td>
+<td style="text-align:right">29.6%</td>
+<td style="text-align:right"><strong>53.6%</strong></td>
+<td style="text-align:right">42.1%</td>
+</tr>
+<tr>
+<td>Strict: 상수(결정, p)를 테스트 키에 맞춰 고름(상한)</td>
+<td style="text-align:right">25.1% (기각, p = 0.016)</td>
+<td style="text-align:right"><strong>32.9%</strong> (비기각, p = 0.144)</td>
+<td style="text-align:right">29.2% (비기각, p = 0.144)</td>
+</tr>
+<tr>
+<td>Strict: 절반으로 고른 상수를 나머지 절반에서 평가(500회 분할, 평균 [2.5%, 97.5%])</td>
+<td style="text-align:right">21.0% [15.2, 25.0]</td>
+<td style="text-align:right"><strong>29.6%</strong> [23.4, 35.1]</td>
+<td style="text-align:right"></td>
+</tr>
+<tr>
+<td>Strict: 비기각, p = 0.3</td>
+<td style="text-align:right">14.3%</td>
+<td style="text-align:right">28.4%</td>
+<td style="text-align:right">21.6%</td>
+</tr>
+<tr>
+<td>Strict: 비기각, p = 0.5</td>
+<td style="text-align:right">5.9%</td>
+<td style="text-align:right">23.4%</td>
+<td style="text-align:right">15.1%</td>
+</tr>
+</tbody>
+</table>
+<p>Hard에서 상수 정책이 높은 이유는 Hard의 비기각 119개 중 72개(32.4%)의 키 p가 0.05–0.337(z 0.96–1.96)에 있어 &quot;비기각, p ≈ 0.14&quot;가 |Δz| &lt; 0.5를 만족하기 때문입니다.</p>
+<p>pass@1에서 이 바닥을 뺀 값(교차검증 상수 사용, 그림 <code>report/figures/own_floor.png</code>):</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th style="text-align:right">Easy Raw</th>
+<th style="text-align:right">Easy Strict</th>
+<th style="text-align:right">Hard Raw</th>
+<th style="text-align:right">Hard Strict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen-2.5-Coder-7B</td>
+<td style="text-align:right">−9.0</td>
+<td style="text-align:right">+15.3</td>
+<td style="text-align:right">−16.1</td>
+<td style="text-align:right"><strong>−16.4</strong></td>
+</tr>
+<tr>
+<td>Fisher-R1-7B</td>
+<td style="text-align:right">+16.6</td>
+<td style="text-align:right">+44.7</td>
+<td style="text-align:right">+9.8</td>
+<td style="text-align:right"><strong>+1.0</strong></td>
+</tr>
+<tr>
+<td>Qwen-2.5-Coder-14B</td>
+<td style="text-align:right">+8.1</td>
+<td style="text-align:right">+20.4</td>
+<td style="text-align:right">−2.1</td>
+<td style="text-align:right"><strong>−5.9</strong></td>
+</tr>
+<tr>
+<td>Fisher-R1-14B</td>
+<td style="text-align:right">+17.0</td>
+<td style="text-align:right">+43.2</td>
+<td style="text-align:right">+12.2</td>
+<td style="text-align:right"><strong>+3.4</strong></td>
+</tr>
+<tr>
+<td>GPT-5.4</td>
+<td style="text-align:right">+22.5</td>
+<td style="text-align:right">+43.7</td>
+<td style="text-align:right">+4.7</td>
+<td style="text-align:right"><strong>+0.9</strong></td>
+</tr>
+<tr>
+<td>DeepSeek V4 Pro</td>
+<td style="text-align:right">+0.5</td>
+<td style="text-align:right">+33.2</td>
+<td style="text-align:right">−6.8</td>
+<td style="text-align:right">−3.3</td>
+</tr>
+<tr>
+<td>Qwen-3-32B</td>
+<td style="text-align:right">+12.4</td>
+<td style="text-align:right">+25.1</td>
+<td style="text-align:right">+4.8</td>
+<td style="text-align:right">−2.4</td>
+</tr>
+<tr>
+<td>GPT-OSS-120B</td>
+<td style="text-align:right">−22.3</td>
+<td style="text-align:right">+5.3</td>
+<td style="text-align:right">−16.2</td>
+<td style="text-align:right">−11.4</td>
+</tr>
+</tbody>
+</table>
+<p>읽는 법과 단서:</p>
+<ol>
+<li><strong>Hard Strict pass@1에서 Fisher-R1-7B(30.6), 14B(33.0), GPT-5.4(30.5)는 모두 상수 정책(29.6, 교차검증)과 구별되지 않습니다.</strong> 유리하게 잡은 상한(32.9)과도 같습니다. 백본(13.2)은 상수보다 한참 낮습니다. 즉 Hard Strict의 Fisher-R1 이득(+17.4, +9.3%p)은 &quot;상수 바닥 아래에서 바닥으로 올라온&quot; 것이고 바닥 위로 올라선 것은 아닙니다.</li>
+<li><strong>Easy Raw에서 DeepSeek V4 Pro(70.9)는 항상 기각(70.4%)과 같고, GPT-OSS-120B(48.1), Qwen-2.5-Coder-7B(61.4), DataMind-7B(60.3), DARE(56.7)는 그 아래입니다.</strong> 초록의 비교 기준(DeepSeek V4 Pro, 풀링 Raw 58.3)은 전체 항상 기각 바닥(57.9%)과 같은 값입니다.</li>
+<li>상수는 데이터의 키 분포를 안다는 점에서 <strong>현실의 정책이 아닙니다.</strong> 첫 행(테스트에서 고른 상수)은 상한, 둘째 행(절반에서 고름)은 &quot;키의 주변 분포만 아는&quot; 정책, 비기각 p = 0.3, 0.5는 &quot;대충 비유의&quot;라는 순진한 상수입니다. 순진한 상수도 Hard Strict에서 23–28%입니다. 키 분포는 이 벤치마크의 구성(기각 비율, Hard의 비유의 편중)에서 나옵니다.</li>
+<li>논문은 이 바닥을 보고하지 않습니다. Strict의 의미(&quot;정확한 p값까지 맞힘&quot;)는 Easy에서 분명하지만(Fisher-R1 +43 이상) Hard에서는 임계 |Δz| &lt; 0.5의 폭이 키의 비유의 구간과 겹칩니다.</li>
+<li><strong>완화 임계(|Δz| &lt; 1, 표 6)에서는 상수 바닥이 훨씬 올라갑니다.</strong> 같은 방식의 교차검증 상수가 Easy 30.9%, **Hard 51.3%**입니다(비기각이고 p ≈ 0.3이면 키 p가 0.05–1인 모든 비유의 과제가 |Δz| &lt; 1 안). 표 6의 Hard Strict pass@1은 Fisher-R1-7B 40.1, 14B 42.0, GPT-5.4 38.4, DeepSeek 32.2로 <strong>모두 이 상수보다 낮고</strong>(pass@3은 Fisher-R1 두 모델 56.8, DeepSeek 49.3, GPT-5.4 46.0), 완화 임계에서 &quot;같은 결론&quot;이라는 §5.2의 말은 이 임계에서 Strict가 Hard의 비유의 과제에서는 거의 Raw와 같다는 점에서 판별력이 약합니다.</li>
+</ol>
+<p><img src="figures/own_floor.png" alt="own_floor.png" /></p>
+<p class="cap">그래프: 네 칸의 pass@1(Wilson 95%)과 상수 정책 바닥(빨간 점선). Raw의 바닥은 키의 항상 기각(Easy) 또는 항상 기각 안 함(Hard) 비율이고 Strict의 바닥은 절반 분할 교차검증으로 고른 상수의 평균입니다. 우리가 그린 그래프입니다.</p>
+<h2>4. 표본 오차 (과제 표본 오차와 실행 간 잡음)</h2>
+<p>과제별 출력이 없어 같은 과제의 짝지음을 못 씁니다. 방법: 각 칸 비율을 n = 203 또는 222 과제의 이항 비율로 보고(pass@1은 세 실행 평균이지만 과제 표본 오차가 지배), 두 모델의 짝 상관 φ를 가정해 차이의 표준오차를 $\sqrt{(p_1 q_1 + p_2 q_2 − 2φ\sqrt{p_1 q_1 p_2 q_2})/n}$로 계산했습니다. φ = 0.5가 대표값이고(같은 과제에서 두 모델의 정오는 대체로 양의 상관), &quot;가능한 최대 φ&quot;는 주변 비율이 허용하는 가장 유리한 짝지음입니다. 8개 칸(Easy·Hard × Raw·Strict × pass@1·pass@3)에 Holm을 걸었고 설계 효과 1.63(ρ ≈ 0.1)을 더한 민감도도 봅니다(<code>significance_check_results.json</code>).</p>
+<h3>4.1 Fisher-R1-14B 대 GPT-5.4</h3>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th style="text-align:right">차이(%p)</th>
+<th style="text-align:right">φ=0.5 p (Holm 8)</th>
+<th style="text-align:right">가장 유리한 φ p (Holm 8)</th>
+<th style="text-align:right">군집 1.63, φ=0.5 p (Holm 8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Easy Raw pass@1</td>
+<td style="text-align:right"><strong>−5.5</strong></td>
+<td style="text-align:right">0.009 (0.065)</td>
+<td style="text-align:right">0.001 (0.003)</td>
+<td style="text-align:right">0.042 (0.292)</td>
+</tr>
+<tr>
+<td>Easy Raw pass@3</td>
+<td style="text-align:right">−1.5</td>
+<td style="text-align:right">0.336 (1)</td>
+<td style="text-align:right">0.079 (0.157)</td>
+<td style="text-align:right">0.451 (1)</td>
+</tr>
+<tr>
+<td>Easy Strict pass@1</td>
+<td style="text-align:right">−0.5</td>
+<td style="text-align:right">0.882 (1)</td>
+<td style="text-align:right">0.312 (0.312)</td>
+<td style="text-align:right">0.907 (1)</td>
+</tr>
+<tr>
+<td>Easy Strict pass@3</td>
+<td style="text-align:right">+2.5</td>
+<td style="text-align:right">0.413 (1)</td>
+<td style="text-align:right">0.023 (0.068)</td>
+<td style="text-align:right">0.521 (1)</td>
+</tr>
+<tr>
+<td>Hard Raw pass@1</td>
+<td style="text-align:right">+7.5</td>
+<td style="text-align:right">0.021 (0.126)</td>
+<td style="text-align:right">0.000 (0.000)</td>
+<td style="text-align:right">0.071 (0.423)</td>
+</tr>
+<tr>
+<td>Hard Raw pass@3</td>
+<td style="text-align:right"><strong>+13.1</strong></td>
+<td style="text-align:right">0.000 (0.000)</td>
+<td style="text-align:right">0.000 (0.000)</td>
+<td style="text-align:right">0.000 (0.003)</td>
+</tr>
+<tr>
+<td>Hard Strict pass@1</td>
+<td style="text-align:right">+2.5</td>
+<td style="text-align:right">0.423 (1)</td>
+<td style="text-align:right">0.017 (0.068)</td>
+<td style="text-align:right">0.531 (1)</td>
+</tr>
+<tr>
+<td>Hard Strict pass@3</td>
+<td style="text-align:right">+6.3</td>
+<td style="text-align:right">0.057 (0.285)</td>
+<td style="text-align:right">0.000 (0.001)</td>
+<td style="text-align:right">0.136 (0.680)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Strict 네 칸은 대표 가정(φ = 0.5)에서 Holm 후 모두 유의하지 않습니다.</strong> 가장 유리한 φ에서만 Hard Strict pass@3(+6.3, Holm 0.001)이 남습니다. &quot;GPT-5.4를 넘는다&quot;는 Strict의 네 칸 중 셋의 부호이고 크기는 표본 오차 안입니다.</li>
+<li><strong>Raw에서는 방향이 갈립니다.</strong> Easy에서 GPT-5.4가 5.5%p 높고(φ = 0.5, 보정 전 p = 0.009, Holm 0.065), Hard에서 Fisher-R1이 7.5%p 높습니다. 구별되게 큰 것은 <strong>Hard Raw pass@3의 +13.1%p</strong>(81.1 대 68.0)입니다. 세 번 시도해 한 번이라도 맞히는 쪽(분산)에서 이긴 것입니다.</li>
+<li>실행 간 잡음만 보는 Welch(n = 3 실행): Hard Strict pass@1의 차이 +2.5는 p = 0.14, Easy Strict pass@1은 p = 0.82입니다.</li>
+</ul>
+<p><img src="figures/own_gap.png" alt="own_gap.png" /></p>
+<p class="cap">그래프: Fisher-R1-14B 빼기 GPT-5.4의 8칸 차이와 95% 구간(짝 상관 φ = 0.5 가정, 독립 과제와 설계 효과 1.63). 과제별 결과가 없어 가정입니다. 우리가 그린 그래프입니다.</p>
+<h3>4.2 그 밖의 비교</h3>
+<ul>
+<li><strong>DeepSeek V4 Pro</strong>(14B): Strict 네 칸의 부호는 모두 +. φ = 0.5에서 Easy Strict pass@1 +10.0(Holm 0.018)과 Raw 세 칸(Easy pass@1, Hard pass@1·pass@3)이 유의하고, Hard Strict pass@1 +6.7(Holm 0.114), Easy Strict pass@3 +4.0, Hard Strict pass@3 +3.0은 유의하지 않습니다. 논문의 &quot;모든 Strict 지표에서 이긴다&quot;(§5.2)는 <strong>부호로는 맞고 네 칸 중 한 칸만 유의</strong>입니다.</li>
+<li><strong>14B 대 7B</strong>: Fisher-R1 두 크기의 차이는 8칸 모두 Holm 후 유의하지 않습니다(최소 Holm p = 0.156, φ 최대에서도). &quot;7B/14B 백본을 키우는 것보다 검증된 보상으로 학습하는 것이 낫다&quot;(§5.2)는 비교에서 크기 효과가 측정 한계 아래임을 뜻합니다.</li>
+<li><strong>기준선(14B + DARE-retrieval) 대비</strong>: Easy Strict 두 칸(+17.6, +19.2)과 Hard Raw pass@3(+10.8)만 유의하고, <strong>Hard Strict(+3.9, +4.5)와 Easy Raw(+3.3, +2.5)는 아닙니다</strong>(φ = 0.5, Holm 0.676). &quot;StatQA-FT, DARE를 모든 지표에서 이긴다&quot;(§5.2)는 부호로 맞고 8칸 중 4칸이 유의입니다. 7B에서 StatQA-FT 대비는 8칸 모두 유의입니다.</li>
+<li><strong>백본 대비</strong>: 7B와 14B 모두 8칸 전부 Holm 후 유의하고 설계 효과 1.63에서도 유지됩니다. 훈련 효과 자체는 견고합니다. 단 이 비교는 훈련 실행이 한 번인 점(§8)을 가립니다.</li>
+<li>그림: <code>report/figures/own_gap.png</code>(Fisher-R1-14B 빼기 GPT-5.4의 8칸과 95% 구간).</li>
+</ul>
+<h3>4.3 표 3 범주별 문장</h3>
+<p>Spearman 7/55 → 42/55(무쌍 Fisher p = 1.2e−11), 로그순위 18/35 → 30/35(p = 0.004), Cox 5/20 → 12/20(p = 0.054). Cox는 경계입니다. 쌍을 알면 더 작은 p가 나오지만 Cox의 20과제는 &quot;Fisher-R1이 Cox에서 개선&quot;이라고 쓰기에 작습니다. Spearman 55과제 중 Hard의 20개는 전부 합성 과제(<code>v4__synth</code>)이고 비기각입니다(§2).</p>
+<h2>5. 이득의 출처: 운영 실패인가 추론 실패인가</h2>
+<p>표 3은 고정 롤아웃 1회의 425과제 분해입니다(<code>recount_tables.py</code>의 <code>table3_flow</code>).</p>
+<table>
+<thead>
+<tr>
+<th>범주(과제 수)</th>
+<th style="text-align:right">백본 7B</th>
+<th style="text-align:right">Fisher-R1-7B</th>
+<th style="text-align:right">변화</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Strict 성공</td>
+<td style="text-align:right">124</td>
+<td style="text-align:right">212</td>
+<td style="text-align:right">+88</td>
+</tr>
+<tr>
+<td>운영 실패</td>
+<td style="text-align:right">185</td>
+<td style="text-align:right">36</td>
+<td style="text-align:right"><strong>−149</strong></td>
+</tr>
+<tr>
+<td>방법 선택 오류</td>
+<td style="text-align:right">50</td>
+<td style="text-align:right">29</td>
+<td style="text-align:right"><strong>−21</strong></td>
+</tr>
+<tr>
+<td>표에 없는 나머지 실패</td>
+<td style="text-align:right">66</td>
+<td style="text-align:right">148</td>
+<td style="text-align:right">+82</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>실패 301개 중 운영 실패가 61%, 방법 선택 오류가 17%입니다(백본). 운영 실패는 파싱 불가 답, 최대 회전 초과, R 오류 등으로 보이며 저자가 정의를 주지 않았습니다(<code>04</code> Q4).</li>
+<li><strong>백본 대비 Strict 순증 88개는 운영 실패 149개를 걷어낸 몫이 지배합니다.</strong> 방법 선택 오류의 감소는 21개(4.9%p)입니다. 논문의 문제 설정(&quot;정확히 실행했지만 추론이 틀린다&quot;)을 겨냥한 감소는 이 21개이고, 나머지 이득은 &quot;끝까지 형식에 맞게 끝낸다&quot;의 몫입니다.</li>
+<li>남은 213개 실패의 분해: 운영 36, 방법 선택 29, 모델·설계 명세 49(78에서 방법 선택 29를 뺌), 교란·자료 품질 65, 분류 안 된 34. 이 숫자는 본문 §5.4와 표 3에서 맞춘 것이고 범주가 서로 겹치지 않는다는 가정입니다.</li>
+<li>기준선(GPT-5.4, DeepSeek 등)은 이 분해가 없어서 <strong>기준선의 실패가 운영 때문인지 추론 때문인지</strong> 알 수 없습니다. 표 1의 Raw에서 GPT-OSS-120B(Easy 48.1)가 항상 기각 바닥(70.4%)보다 한참 낮은 것은 운영 실패일 가능성을 가리킵니다(추정). 평가기의 결론 파서가 &quot;Reject H0&quot;와 &quot;Fail to reject&quot;만 인식하므로(<code>04</code> D4) 형식 순응이 Raw에 섞입니다.</li>
+<li>이 분해에 기준선을 같은 틀로 돌렸는지, 프롬프트·도구 틀·사고 모드가 같은지도 적혀 있지 않습니다(<code>04</code> Q2).</li>
+</ul>
+<p><strong>&quot;결정 일관성&quot;과 과제별 안정성.</strong> pass@3 − pass@1은 3회 중 일부만 성공한 과제 비율의 하한입니다(정의상 혼합 비율 ≥ pass@3 − pass@1).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th style="text-align:right">Easy Raw</th>
+<th style="text-align:right">Hard Raw</th>
+<th style="text-align:right">Hard Strict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.4</td>
+<td style="text-align:right">≥2.7</td>
+<td style="text-align:right">≥9.7</td>
+<td style="text-align:right">≥8.7</td>
+</tr>
+<tr>
+<td>DeepSeek V4 Pro</td>
+<td style="text-align:right">≥22.2</td>
+<td style="text-align:right">≥22.9</td>
+<td style="text-align:right">≥16.2</td>
+</tr>
+<tr>
+<td>Fisher-R1-7B</td>
+<td style="text-align:right">≥9.6</td>
+<td style="text-align:right">≥19.0</td>
+<td style="text-align:right">≥13.5</td>
+</tr>
+<tr>
+<td>Fisher-R1-14B</td>
+<td style="text-align:right">≥6.7</td>
+<td style="text-align:right">≥15.3</td>
+<td style="text-align:right">≥12.5</td>
+</tr>
+</tbody>
+</table>
+<p>논문의 &quot;Fisher-R1은 더 안정적이다&quot;(§5.2)는 <strong>실행 평균의 표준편차</strong>가 준다는 뜻이고 과제별 일관성은 GPT-5.4보다 낮습니다(혼합 하한이 큼). 표준편차 감소 자체는 집계로 지지됩니다: 8개 칸(7B 4, 14B 4)의 제곱평균 표준편차가 4.17(백본) → 1.55(Fisher-R1)이고(F = 7.3, 자유도 16 대 16, 칸이 독립이라는 가정에서 단측 p = 1.3e−4), 5개 칸이 감소, 3개 칸(7B Hard Strict, 14B Easy Raw, 14B Hard Strict)은 증가나 동률입니다. 표준편차는 n = 3 실행의 추정이라 한 칸 값은 매우 불안정합니다(자유도 2).</p>
+<h2>6. &quot;정확한 실행, 틀린 결론&quot;은 어떻게 정의되고 라벨되는가</h2>
+<p><strong>정의.</strong> 논문에서 &quot;정확한 실행에도 틀린 결론&quot;을 따로 라벨한 데이터는 없습니다.</p>
+<ul>
+<li>채점의 정답은 <strong>기준 분석이 낳은 p<em>와 δ</em></strong>입니다. Raw는 δ̂ = δ*, Strict는 거기에 |Δz| &lt; 0.5를 더합니다(§5.1).</li>
+<li>따라서 &quot;추론이 틀림&quot;은 &quot;기준 분석과 다른 결정이나 다른 p&quot;와 같은 말입니다. 에이전트가 방어 가능한 다른 규격(예: 군집 표준오차 대신 고전적 표준오차가 아닌 합리적 대안)을 골라 p가 다르면 Strict 실패, 경계 근처면 Raw 실패입니다. 논문도 보상 설계에서 &quot;여러 통계 절차가 방어 가능하다&quot;고 인정합니다(§4.3). 그런데 <strong>평가의 Strict는 그 방어 가능성을 허용하지 않습니다</strong>(같은 근거로 보상에는 방법 항이 없다면서 Strict는 p 근접을 요구).</li>
+<li>Raw와 Strict의 격차는 &quot;결론의 방향은 맞았지만 p값이 기준과 멀다&quot;입니다. 이것이 &quot;타당하지 않은 추론&quot;의 증거는 아닙니다. 저자는 이 격차를 &quot;결론만 채점하면 신뢰성을 과대평가한다&quot;(§5.2)로 해석합니다. 격차 자체는 표 1과 6에서 재현됩니다.</li>
+<li>그림 1의 사례(경고를 보고도 선형 회귀 유지)는 한 과제입니다. 이런 &quot;경고를 보고 무시&quot; 유형의 빈도는 어디에도 없습니다.</li>
+</ul>
+<p><strong>누가 라벨하는가, 일치도는?</strong></p>
+<ul>
+<li>키: 기준 코드의 실행 로그(자동), 이어서 &quot;통계·생물통계 훈련을 받은 검토자&quot;의 독립 감사(§3.2). 검토자 수, 라벨 방식, 감사 기준, <strong>일치도(κ 등), 고치거나 뺀 과제 수는 논문에도 공개 자료에도 없습니다.</strong> 생물학 키는 &quot;방법 절의 재구현&quot;이라 원 논문의 수치와 일치 여부를 어느 만큼 확인했는지도 적혀 있지 않습니다.</li>
+<li>파이프라인의 주장 추출, 재현 판정은 Claude Code(Sonnet 4.5)가 합니다(부록 B.1). 같은 계열 모델(Claude-Sonnet-4.6)이 SFT 교사이고 합성 과제 템플릿 작성자입니다(§4.2, 부록 C.2.1).</li>
+</ul>
+<p><strong>채점에 LLM 판정자가 있는가.</strong> 없습니다. 최종 답안의 정규식 파싱입니다. 그래서 판정자와 사람의 일치도를 묻는 항목은 해당 없음이고 대신 파서의 견고성이 문제입니다(<code>04</code> D4). 표 3의 실패 범주(운영, 방법 선택, 명세, 교란)를 누가 어떻게 라벨했는지(저자 수작업, LLM 보조, 규칙)는 적혀 있지 않습니다.</p>
+<p><strong>오류 분류(taxonomy).</strong></p>
+<ul>
+<li>논문의 평가는 α=0.05 단일 가설의 기각 결정과 p값입니다(§6). <strong>다중 비교 보정, p-해킹(여러 분석 후 선택 보고), 인과 과잉 해석, 효과 크기 해석, 임계 선택은 평가하지 않는다</strong>고 직접 적습니다. 에이전트가 하나의 p를 보고하도록 프롬프트가 강제합니다(&quot;exactly one task-level P-value&quot;, <code>04</code> D7).</li>
+<li>분류에 가장 가까운 것은 표 3의 범주(운영, 방법 선택, 모델·설계 명세, 교란·자료 품질)와 Spearman, 로그순위, Cox의 범주별 정확도입니다. 오류 유형 분류표(틀린 검정, 가정 위반, 군집 무시 등)는 없습니다. 학습 과제의 hint 변형(군집, 내생성, 우측 절단 등을 한 문장으로 알림)은 어려움의 축으로 쓰였지만 hint 대 non-hint별 학습 이득이나 평가는 보고되지 않았습니다(§4.1, 표 5).</li>
+<li>키가 기준 분석이라는 가정을 받아들이면 이 벤치마크는 **&quot;같은 데이터에서 기준 분석과 같은 요약 통계를 재현하는 능력&quot;**을 잽니다. 이는 방법 선택 지식과 구체 규격(군집 표준오차의 종류, 결측 처리, 변환)을 모두 요구하며 통계 추론의 타당성보다 좁습니다.</li>
+</ul>
+<h2>7. 보상 설계와 해킹 표면 (학습은 재현하지 않음)</h2>
+<p>보상(§4.3, 식 번호 없음): R(o) = I_valid(o)·(0.9·r_p(o) + 0.1·r_c(o)), r_p = exp(−|min{z(p̂), 5} − min{z(p*), 5}|).</p>
+<ul>
+<li><strong>값의 모양.</strong> |Δz| = 0.5, 1, 2에서 r_p = 0.607, 0.368, 0.135이고 곱해진 값은 0.546, 0.331, 0.122입니다. Strict 임계(0.5)에서 보상이 계단 없이 이어집니다. 성공 판정의 임계가 보상에는 없습니다.</li>
+<li><strong>&quot;항상 같은 답&quot; 바닥.</strong> P-Bench 키 분포를 대용 분포로 쓰고 일관성 규칙을 적용하면 최적 상수(기각, p = 0.0475)가 평균 보상 <strong>0.435</strong>(최대 1.0)입니다(<code>pbench_manifest.py</code>, 분포는 대용이며 학습 분포는 null/borderline/medium의 균형이라 이 값은 달라집니다). 학습 보상의 1/2 가까이를 분석 없이 얻을 수 있습니다. 군 내 상대 이점이므로 바닥 자체는 기울기에 직접 영향이 없으나, 분석이 틀린 롤아웃과 상수 롤아웃의 보상 차이가 작아집니다. 이는 <strong>p값을 결정 경계(α) 쪽에 걸쳐 두는 헤지</strong>가 보상 면에서 이득이라는 뜻입니다(경계 근처 키가 많은 분포에서 p ≈ 0.05가 최적).</li>
+<li><strong>기권형 헤지는 불가능합니다.</strong> 형식이 기각/비기각과 p값을 강제하고 &quot;모르겠다&quot; 출구가 없습니다(<code>agent_abstain</code>과 대비). 그래서 &quot;항상 기권으로 보상을 지킨다&quot;는 형태의 해킹은 막혀 있고, 가능한 것은 위의 상수·경계 헤지입니다.</li>
+<li><strong>코드 없이 보상을 받을 수 있는가.</strong> 논문은 I_valid가 &quot;추론, 실행 가능한 코드, 파싱 가능한 답&quot;을 요구한다고 쓰지만(§4.3) 코드는 <code>&lt;code&gt;</code> 태그와 사고 태그의 존재를 <strong>prompt와 응답을 이어붙인 문자열</strong>에서 검사합니다(<code>reward_manager.py</code>가 <code>decode(prompt + response)</code>를 넘기고 <code>format_flags</code>가 그 전체에서 <code>&lt;think&gt;...&lt;/think&gt;</code>, <code>&lt;code&gt;...&lt;/code&gt;</code>를 찾음). 부록 D의 시스템 프롬프트에는 두 태그 쌍이 형식 예로 들어 있어 prompt가 포함되면 이 두 항은 항상 참일 수 있습니다(<code>04</code> D2, 조건부). 그러면 실제 검사는 &quot;응답이 <code>&lt;/answer&gt;</code>로 끝남 + FINAL ANSWER 파싱 가능&quot;뿐이고 <strong>코드를 한 번도 실행하지 않은 답도 전액을 받습니다.</strong> 평가기도 코드 실행을 요구하지 않습니다(<code>04</code> D6). 학습 데이터(parquet)가 공개되지 않아 prompt에 시스템 프롬프트가 들어가는지는 확인하지 못했습니다.</li>
+<li><strong>결론 보상 방향.</strong> 코드는 결론의 정답을 키의 결정이 아니라 <code>true_effect_type != &quot;null&quot;</code>로 정합니다(§4.3은 &quot;키와 α=0.05에서 일치&quot;라 적음, <code>04</code> D1). &quot;borderline&quot; 효과 과제에서 키 p &gt; 0.05라면 정답 &quot;비기각&quot;이 보상 0이고 &quot;기각&quot;은 p와의 일관성 규칙(p &gt; 0.055이면 기각 무효)에 걸립니다. 결론 항은 0.1이라 영향은 작으나, 이 부분은 <strong>기각 쪽으로 기우는 편향</strong>(거짓 발견 방향)이라 이 논문의 주제와 반대입니다. 학습 키 파일이 공개되지 않아 필드의 유무와 값을 확인하지 못했습니다.</li>
+<li><strong>z 상한의 불일치.</strong> 학습은 z를 5(p ≈ 5.7e−7)에서 자르고(식) 평가는 p를 2.2e−16으로 바닥 처리해 z를 약 8.2까지 허용합니다(<code>04</code> D3). 키가 z &gt; 5인 과제 84개(19.8%)에서 학습은 p = 1e−7과 1e−30을 구분하지 않으나 Strict는 |Δz| &lt; 0.5이므로 구분합니다.</li>
+<li><strong>파서 허점.</strong> 보상의 결론 파서는 비기각 문구를 먼저 보고 &quot;no significant&quot;, &quot;not statistically significant&quot;, &quot;accept the null&quot; 등도 비기각으로 셉니다. 답안 안에 &quot;no significant heterogeneity&quot; 같은 부수 문장이 있으면 기각을 적은 답도 비기각으로 읽힐 수 있습니다(<code>04</code> D4, 코드의 정규식을 읽은 것이며 실행하지 않음).</li>
+<li><strong>결정성·적용 범위.</strong> 이 보상은 &quot;결정이 기준과 같다&quot;와 &quot;p값이 기준과 가깝다&quot;를 직접 재므로 보상 해킹이 아니라 <strong>기준 분석 모방</strong>이 학습 목표입니다. 기준과 다르지만 타당한 분석에는 보상이 낮습니다.</li>
+<li><strong>결정성(decisiveness)과 범위(coverage)의 변화.</strong> 기권 행동이 없어 결정성은 정의되지 않고 측정이 없습니다. 범위(파싱 가능한 최종 답을 내는 비율)는 운영 실패 185 → 36(−149)으로 크게 늘었습니다(§5). 기각·비기각 쪽 편중(거짓 양성률, 거짓 음성률)은 어디에도 보고되지 않았습니다.</li>
+</ul>
+<h2>8. 시드와 분산, 학습 단일 실행</h2>
+<ul>
+<li><strong>학습은 크기별 한 번입니다.</strong> 학습 시드 반복도, 체크포인트 선택 기준(마지막인지 P-Bench로 고른 것인지)도 적혀 있지 않습니다. 코드의 <code>save_freq 25</code>, <code>test_freq 50</code>, 검증 파일은 사용자가 주는 것이라 확인 불가입니다. 표 1의 ±는 <strong>평가 시 샘플링 3회</strong>의 표준편차이고 학습 시드 분산이 아닙니다. 백본 대비 이득이 큰 것은 견고하지만(§4.2) 14B 대 7B나 절제(표 2)의 작은 차이는 학습 시드 분산을 모르는 채로 읽어야 합니다.</li>
+<li><strong>평가는 과제당 3회입니다.</strong> 한 칸의 표준편차는 자유도 2의 추정입니다. <code>agentic_eval_randomness</code>는 같은 설정을 10회 돌려 pass@1의 표준편차가 0.7–1.8%p로 나왔는데 여기의 칸별 값(0.0–8.5)은 3회 추정의 흔들림을 포함합니다. Qwen-3-32B의 Easy Raw 82.8 ± 0.0(세 실행이 동일)은 T=0.3에서 보기 드문 값이고 설정 설명은 없습니다.</li>
+<li><strong>n = 221 가능성.</strong> §1.1처럼 DeepSeek V4 Pro의 Hard 칸이 221 분모로만 맞습니다.</li>
+</ul>
+<h2>9. 일반화 점검(그림 5)의 해석</h2>
+<ul>
+<li>평가-학습 코사인(상위 5개 이웃 평균, text-embedding-3-small)이 학습-학습 대역 아래라는 것은 <strong>프롬프트 문장이 비슷하지 않다</strong>는 뜻입니다. 학습 과제가 템플릿으로 만든 합성이고 평가가 실제 자료라서 이 차이는 구성상 당연합니다(논문도 §5.5 끝에 적음).</li>
+<li>이 점검은 <strong>방법 수준의 겹침</strong>을 다루지 않습니다. 학습 27개 방법, 평가 17개 범주가 같은 방법군(t, Spearman, Cox, IV 등)이고 이득이 바로 거기서 납니다(Spearman 7/55 → 42/55, 로그순위, Cox, §4.3). 방법 recipe를 배워 기준 분석 모방률이 오른 것은 일반화가 아니라고 말할 수 없지만 &quot;암기가 아니라 일반화&quot;가 입증된 것도 아닙니다. 방법별 학습 과제 수와 평가 과제 정확도를 맞춘 분석(어느 방법이 훈련에 있었고 없었는가)은 없습니다.</li>
+<li>학습 방법군에 없는 평가 범주(예: Tobit, probit, 혼합효과, binomial)에서의 성능이 있다면 일반화의 직접 증거인데 범주별 표가 없습니다.</li>
+<li>사전학습 오염(평가 자료가 공개 논문·Dataverse·cBioPortal에서 옴)에 대한 점검도 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>Fisher-R1: 논문 대 코드 대조, 주장 검증, 내부 불일치</h1>
+<p>공식 코드 <code>github.com/jmu27/FisherR1</code> 커밋 <code>968dd38bea50102a313d7d36843aba564eabc33f</code>(2026-08-16, <code>--depth 1</code>, 27 KB)를 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 모델 호출은 하지 않았습니다. 읽은 파일: <code>evaluation/{evaluate,run_benchmark,verify_pbench}.py</code>, <code>evaluation/run_pbench.sh</code>, <code>training/fisher/{reward,reward_manager,r_tool,trainer,main}.py</code>, <code>trainer.yaml</code>, <code>r_tool.yaml</code>, <code>training/train.sh</code>. 공개되지 않은 것은 학습 데이터(<code>TRAIN_FILE</code>, <code>VAL_FILE</code>), SFT 데이터와 설정, 모델별 문항별 출력, 학습 로그입니다.</p>
+<h2>1. 논문 ↔ 코드 일치 (D 번호 없는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>보상 가중과 σ</td>
+<td>w_p = 0.9, w_c = 0.1, σ = 1 (§4.3)</td>
+<td><code>reward.py</code> 0.9, 0.1, 1.0</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>z 변환과 상한</td>
+<td>z = Φ⁻¹(1 − p/2), min{z, 5}</td>
+<td><code>pvalue_to_zscore</code>, <code>Z_SCORE_CAP = 5</code></td>
+<td>일치(학습 쪽)</td>
+</tr>
+<tr>
+<td>이점</td>
+<td>(R − μ)/(σ + ε), G = 8</td>
+<td><code>adv_estimator: grpo</code>, <code>rollout.n: 8</code>, <code>norm_adv_by_std_in_grpo</code> 기본 참</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>클립</td>
+<td>ε_l = 0.20, ε_h = 0.28</td>
+<td><code>clip_ratio_low/high</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>동적 샘플링</td>
+<td>σ_q² = 0인 그룹 폐기</td>
+<td><code>filter_groups</code>, 표준편차 &gt; 0인 uid만 유지</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>손실 집계</td>
+<td>토큰 평균</td>
+<td><code>loss_agg_mode: token-mean</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>lr, 배치, 응답 길이, 에폭</td>
+<td>1e−6, 16, 4096, 1</td>
+<td><code>lr: 1e-6</code>, <code>train_batch_size: 16</code>, <code>max_response_length: 4096</code>, <code>total_epochs: 1</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>학습 온도</td>
+<td>0.7, top-p 1.0</td>
+<td><code>rollout.temperature: 0.7</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>평가 지표</td>
+<td>Raw, Strict(Raw ∧ |Δz| &lt; 0.5), pass@1 평균, pass@3 any, ± 표준편차</td>
+<td><code>evaluate.py</code>: strict는 raw가 참일 때만, pass@3은 any, 표준편차는 <code>statistics.stdev</code>(n−1), 실행 3개 필수</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>평가 온도</td>
+<td>0.3, top-p 0.9</td>
+<td><code>run_pbench.sh</code>의 <code>--temperature 0.3 --top-p 0.9</code></td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 D1–D12</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>결론 보상 r_c ∈ {0,1}은 &quot;최종 기각 여부가 키와 α = 0.05에서 일치하는지&quot;(§4.3). 부록 C.2.1의 키 예시는 <code>p_value_correct</code>, <code>conclusion</code>, <code>method</code> 등</td>
+<td><code>reward.py</code>: <code>true_reject = answer_key.get(&quot;true_effect_type&quot;, &quot;&quot;) != &quot;null&quot;</code>. 키의 <code>conclusion</code>이나 <code>p_value_correct &lt; 0.05</code>를 쓰지 않음</td>
+<td>부록의 키 예시에 <code>true_effect_type</code> 필드가 없다. 필드가 없으면 기본값 <code>&quot;&quot;</code>이라 **모든 과제의 정답이 &quot;기각&quot;**이 된다. 필드가 있어도 &quot;borderline&quot; 효과가 정답 &quot;기각&quot;으로 처리되어 키 p &gt; 0.05인 경계 과제에서 &quot;비기각&quot;이 0점이 될 수 있다. 결론 항은 0.1이라 영향은 작으나 **기각 쪽 편향(거짓 발견 방향)**이다. 학습 키가 비공개라 확인 불가</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>I_valid = 1은 &quot;추론, 실행 가능한 코드, 파싱 가능한 <code>&lt;answer&gt;</code>&quot;가 있을 때만(§4.3)</td>
+<td><code>reward_manager.py</code>는 <code>decode(prompt + response)</code> 전체를 <code>compute_fisher_reward</code>에 넘기고 <code>format_flags</code>가 그 문자열에서 <code>&lt;think&gt;.*?&lt;/think&gt;</code>, <code>&lt;code&gt;.*?&lt;/code&gt;</code>를 찾음</td>
+<td>부록 D의 시스템 프롬프트에 두 태그 쌍이 예시로 들어 있다. prompt가 포함되면 <strong>사고·코드 항은 항상 참</strong>이고 실제 조건은 <code>&lt;/answer&gt;</code>로 끝남 + FINAL ANSWER 파싱뿐이다. 코드를 실행하지 않은 답도 전액 보상. 학습 prompt 구성을 확인하지 못해 <strong>조건부</strong>(<code>FINAL ANSWER</code> 검색은 <code>[number]</code> 예시를 걸러내는 처리가 있어 이 위험을 일부 의식한 흔적)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>평가 Strict: |z(p̂) − z(p*)| &lt; 0.5, z = Φ⁻¹(1 − p/2)(§5.1), 상한 없음. 보상 식은 z를 5에서 자름</td>
+<td><code>evaluate.py</code>: p를 2.2e−16 바닥으로 두고 z 상한 10(실제로 약 8.2). 보상: 상한 5</td>
+<td>키 z &gt; 5인 과제 84개(19.8%), 키 p &lt; 2.2e−16인 과제 46개에서 학습은 구분하지 않고 평가는 구분한다. 논문은 두 상한 차이를 적지 않음</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>&quot;최종 결정을 파싱&quot;(§5.1)</td>
+<td>보상 파서(<code>extract_conclusion</code>): 비기각 문구를 먼저 보고 &quot;no significant&quot;, &quot;not statistically significant&quot;, &quot;accept the null&quot;까지 비기각으로 센다. 평가 파서(<code>_extract_final_answer</code>): <code>Fail to reject</code>면 비기각, 아니면 <code>Reject\s*H0</code>면 기각, 그 외 결론 없음</td>
+<td>두 파서가 다르다. 평가 파서에서 &quot;Reject the null hypothesis&quot;는 결론 없음(오답), &quot;Do not reject H0&quot;는 &quot;Reject H0&quot;로 읽힌다(<code>reject H0</code>가 포함됨). 시스템 프롬프트가 <code>[Reject H0 / Fail to reject H0]</code> 형식을 지시하므로 형식 순응 모델에는 영향이 작고 <strong>형식을 덜 따르는 기준선의 Raw를 낮출 수 있다</strong>. 템플릿을 그대로 베끼면 &quot;Fail to reject&quot; 우선이라 비기각으로 읽힘</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>하나의 p값을 보고</td>
+<td>평가 파서는 <code>P-value</code> 뒤 숫자를 모두 찾아 <strong>마지막</strong> 후보를 쓰고 부등식 후보는 건너뜀. 보상 파서는 FINAL ANSWER 이하에서 첫 일치</td>
+<td>평가 시스템 프롬프트가 &quot;정확한 숫자, 부등식 금지&quot;를 지시하므로 영향은 작다. 에이전트가 p값 여럿을 적으면 파서 규칙에 따라 점수가 달라진다</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>§1·§3.1: 에이전트가 R 코드를 샌드박스에서 실행해 p값을 보고한다. §1은 기존 벤치마크의 공백을 &quot;보고된 p값이 그 실행에 근거하는지&quot;라고 씀</td>
+<td><code>run_task_rl_vllm</code>: 첫 회전에서 <code>&lt;answer&gt;</code>나 <code>FINAL ANSWER:</code>가 나오면 바로 종료. <code>_extract_final_answer</code>는 답안 텍스트만 파싱. <strong>코드 실행 여부, 보고 p값과 실행 출력의 일치를 확인하지 않음</strong></td>
+<td>평가는 &quot;제출한 숫자가 키와 가깝다&quot;만 잰다. 코드 없이 추측한 답도 채점되고 (상수 정책 바닥, <code>03</code> §3), p값의 실행 근거는 평가 대상이 아니다. §5.4의 &quot;독립적인 수치 p값 오류가 없다&quot;는 사람이 본 사후 분석이다</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>부록 D 학습 프롬프트</td>
+<td>평가 시스템 프롬프트에 규칙 두 개와 형식 변경이 추가됨: &quot;p값은 과제 수준 하나만&quot;, &quot;여러 계수를 계산했으면 과제에 직접 답하는 하나만&quot;, &quot;정확한 숫자, <code>&lt; 0.001</code> 같은 부등식 금지&quot;, <code>P-value: [exact number]</code>. 평가 <code>max_turns</code> 20, 학습 <code>max_turns</code> 10, 평가 온도 0.3, 학습 0.7</td>
+<td>학습 대 평가 프롬프트가 다르다(추론 시 규칙 추가). 기준선에 이 프롬프트를 주었는지는 코드에 없다. 학습 <code>max_turns</code>는 논문에 없음</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>&quot;DAPO&quot;(비대칭 클립, 동적 샘플링, 토큰 수준 손실), 논문이 적은 하이퍼파라미터</td>
+<td>GRPO식 이점 + 비대칭 클립 + 필터 + 토큰 평균. DAPO의 과장 응답 벌점 없음. 논문에 없는 설정: <code>weight_decay 0.1</code>, <code>grad_clip 1.0</code>, <code>entropy_coeff 0</code>, <code>clip_ratio_c 10</code>, <code>max_num_gen_batches 50</code>, <code>mu_peak/mu_valley 0</code>, KL 설정은 파일에 없어 verl 기본값(미확인)</td>
+<td>&quot;DAPO&quot;라고 부르나 구현은 DAPO의 일부(clip-higher, dynamic sampling, token-mean). 재현에 필요한 값이 코드에서만 나옴</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>환경: R 샌드박스</td>
+<td>학습 도구(<code>r_tool.py</code>)는 R 경고를 <code>muffleWarning</code>으로 삼키고 <code>install.packages</code>를 막음. 평가 <code>RSession</code>은 경고를 삼키지 않고 설치도 막지 않음</td>
+<td><strong>학습 환경이 R 경고를 관찰에 보여주지 않는다.</strong> 논문의 동기(경고 신호를 보고도 무시)와 반대 방향이다. 평가에서는 경고가 관찰에 나올 가능성이 있다(R의 지연 경고 출력 순서에 대한 정적 추정, 실행하지 않음). 학습과 평가의 환경이 다르다</td>
+</tr>
+<tr>
+<td><strong>D10</strong></td>
+<td>합성 학습 과제 8,642개와 SFT 3,851개 궤적</td>
+<td>저장소에 데이터, 생성 스크립트, SFT 설정이 없음. <code>TRAIN_FILE</code>을 사용자가 제공</td>
+<td>학습은 재현 불가. 보상 코드 읽기가 가능한 전부다</td>
+</tr>
+<tr>
+<td><strong>D11</strong></td>
+<td>§4.3: 결론 보상은 &quot;주로 보고한 결정이 보고한 p값과 일치하는지 확인&quot;하기 때문에 가중이 작다</td>
+<td>코드는 r_c를 키와의 일치로 정하고, <strong>별도로</strong> &quot;p &gt; 0.055이면서 기각, p &lt; 0.045이면서 비기각&quot;이면 r_c를 0으로 하는 일관성 규칙(<code>CONSISTENCY_MARGIN = 0.005</code>)을 둠</td>
+<td>일관성 규칙(마진 0.005)이 논문 본문에 수식으로 없다. 논문의 설명은 코드의 일관성 규칙과 키 일치 중 한쪽만 기술</td>
+</tr>
+<tr>
+<td><strong>D12</strong></td>
+<td>평가 정답: 키의 p*와 결정</td>
+<td>키 파일은 <code>p_value</code>와 <code>decision</code>(<code>reject</code>/<code>fail_to_reject</code>)만 담음(<code>evaluate.py</code> 독스트링, HF 카드)</td>
+<td>학습 키(<code>p_value_correct</code>, <code>true_effect_type</code>)와 평가 키의 필드가 다르다. 평가 키는 일관(결정과 p&lt;0.05가 425/425 일치, <code>03</code> §2)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장 검증 C1–C10</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(01 §5)</th>
+<th>결과</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>P-Bench는 전문가 감사를 거친 425개 실제 자료 과제, 키는 기준 코드 실행 로그에서</td>
+<td><strong>부분 확인.</strong> 425과제, Easy 203, Hard 222, 키의 결정과 p&lt;0.05가 일치. 그러나 <code>synth</code> 20과제는 합성, 의학 출처는 13과제. 감사 인원·일치도·수정 건수 없음</td>
+<td><code>03</code> §2, §6</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>17개 범주, 최대 19% 미만</td>
+<td><strong>일치.</strong> 17개, 최대 17.9%(t-test 76)</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Strict가 Raw보다 훨씬 낮아 결론만 채점하면 과대평가</td>
+<td><strong>격차는 재현, 해석은 약함.</strong> 격차는 표 1과 6에서 맞다. 키와 다른 방어 가능한 규격도 Strict 실패로 센다. 상수 정책이 Hard Strict 약 30%(Hard Strict 0.5 임계), 51%(임계 1.0)를 얻는다</td>
+<td><code>03</code> §3, §6</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Fisher-R1-14B가 GPT-5.4, DeepSeek-V4-Pro를 넘는다. DeepSeek 대비 단일 시행 21%, 어려운 과제 최대 26%</td>
+<td><strong>수치는 일치, 우위는 표본 오차 안.</strong> 풀링 Strict pass@1 +20.9%, Hard +25.5%. GPT-5.4 대비 Strict 네 칸은 Holm 후 모두 비유의(φ = 0.5), Raw는 Easy에서 GPT-5.4가 높음. DeepSeek 대비는 Strict 네 칸 중 한 칸 유의</td>
+<td><code>03</code> §1.3, §4</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>StatQA-FT, DARE를 모든 지표에서 이긴다</td>
+<td><strong>부호는 맞고 DARE 14B는 8칸 중 4칸만 유의</strong>(Hard Strict +3.9, +4.5 비유의). 7B StatQA-FT 대비는 8칸 모두 유의</td>
+<td><code>03</code> §4.2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>SFT와 DAPO가 모두 필요</td>
+<td><strong>방향은 지지.</strong> 강한 상호작용(Easy Strict +27.4%p). 학습은 한 번이라 시드 분산 미상</td>
+<td><code>03</code> §1.5, §8</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>실행 간 표준편차가 크게 준다</td>
+<td><strong>집계로 지지</strong>(제곱평균 4.17 → 1.55, 8칸 중 5칸 감소), <strong>과제별 일관성은 GPT-5.4보다 낮음</strong>(혼합 과제 하한 Hard Raw 19.0 대 9.7%p)</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>이득은 궤적 완료에 그치지 않는다(Spearman 7/55 → 42/55 등)</td>
+<td><strong>문장 수치는 산술상 맞으나</strong> 표 3의 고정 롤아웃이 표 1의 실행 범위 밖이라 같은 실행으로 보기 어렵다. 이득의 큰 몫은 운영 실패 감소(−149)이고 방법 선택 오류 감소는 21</td>
+<td><code>03</code> §1.4, §5</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>남은 오류에 독립적인 수치 p값 오류는 없다</td>
+<td><strong>검증 불가.</strong> &quot;분석 표본, 추정 대상, 규격, 가중치, 분산 추정량을 고정하면&quot;이라는 전제가 이미 p값 차이를 규격 차이로 귀속하는 조건이다. 라벨 주체와 방법이 없음</td>
+<td><code>03</code> §6</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>평가 과제가 학습과 근접 중복이 없다</td>
+<td><strong>지지하나 약하다.</strong> 프롬프트 문장 거리만 본다. 방법 수준 겹침을 다루지 않음</td>
+<td><code>03</code> §9</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문 내부 불일치 I1–I7</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I1</td>
+<td>표 3의 &quot;고정 롤아웃 1회&quot; Strict가 29.2%(백본), 49.9%(Fisher-R1-7B)인데 표 1의 세 실행이 가질 수 있는 풀링 Strict의 최대는 27.6–28.3%, 48.8–49.1%. 별도 실행이거나 다른 설정</td>
+<td>표 1 대 표 3</td>
+</tr>
+<tr>
+<td>I2</td>
+<td>결론 보상의 정의 두 개. &quot;키와 α = 0.05에서 일치&quot;(§4.3 식 아래)와 &quot;주로 보고한 결정이 보고한 p값과 일치하는지 확인&quot;(§4.3 가중 설명). 코드는 둘 다(D1, D11)</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>I3</td>
+<td>&quot;모든 과제가 실제 과학 분석에서 왔다&quot;(§3.2)와 HF 카드의 <code>synth</code> 20과제(&quot;명시적 합성&quot;). 세 출처 계열(§3.2) 대 다섯 출처 접두사. 교란 91과제의 개수가 본문에 없음</td>
+<td>§3.2 대 HF <code>manifest.parquet</code></td>
+</tr>
+<tr>
+<td>I4</td>
+<td>표 1, 2, 6의 11개 고유 칸이 n = 203/222의 격자에 맞지 않음. DeepSeek V4 Pro의 Hard 세 칸은 n = 221이면 맞음</td>
+<td>표 1, 2, 6</td>
+</tr>
+<tr>
+<td>I5</td>
+<td>&quot;과학적 가설과 데이터만 주어진다&quot;(초록)와 425개 질문 모두에 <code>STUDY DESIGN</code> 절(설계 유형, 관측 단위, 군집 수준, 패널 구조 등)이 있음</td>
+<td>초록, §3.1 대 manifest</td>
+</tr>
+<tr>
+<td>I6</td>
+<td>&quot;여러 통계 절차가 방어 가능&quot;(§4.3)이라 방법 보상 항이 없다면서 평가 Strict는 기준 분석 p와의 근접을 요구(§5.1)</td>
+<td>§4.3 대 §5.1</td>
+</tr>
+<tr>
+<td>I7</td>
+<td>초록·§1의 &quot;정확히 실행했지만 틀린 추론&quot;을 직접 측정한 지표가 없음. 표 3의 &quot;방법 선택 오류&quot;(백본 50, Fisher-R1 29)와 그림 1의 사례가 전부</td>
+<td>초록, §1 대 §5.4</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 저자에게 묻거나 공개 자료로 확인할 것 Q1–Q10</h2>
+<ul>
+<li><strong>Q1.</strong> 학습 키 파일의 <code>true_effect_type</code> 필드(D1)와 학습 prompt의 시스템 프롬프트 포함 여부(D2).</li>
+<li><strong>Q2.</strong> 기준선 모델을 같은 R 도구 틀, 같은 시스템 프롬프트, 같은 3회·T=0.3로 돌렸는지. 사고 모드(Qwen3, DeepSeek)는? <code>enable_thinking=False</code>는 평가 코드에 고정됨.</li>
+<li><strong>Q3.</strong> SFT 교사 Claude-Sonnet-4.6의 P-Bench 점수.</li>
+<li><strong>Q4.</strong> 표 3의 범주(운영 실패, 방법 선택 오류, 명세, 교란)의 정의와 라벨러. 기준선의 같은 분해.</li>
+<li><strong>Q5.</strong> 전문가 감사: 검토자 수, 일치도, 수정·삭제한 과제 수. 합성 20과제의 출처 표기(<code>synth</code>) 의도.</li>
+<li><strong>Q6.</strong> 표 3의 고정 롤아웃이 표 1의 어느 실행인지, 다른 설정이면 무엇인지.</li>
+<li><strong>Q7.</strong> 학습 시드 반복, 체크포인트 선택 기준, 검증 집합.</li>
+<li><strong>Q8.</strong> 모델별·문항별 출력 공개. 있으면 짝지은 검정과 군집 보정이 가능하다.</li>
+<li><strong>Q9.</strong> 기각·비기각별 오분류율(거짓 양성률과 거짓 음성률).</li>
+<li><strong>Q10.</strong> DeepSeek V4 Pro의 Hard 평가 과제 수(221인지).</li>
+</ul>
+</section></body></html>
