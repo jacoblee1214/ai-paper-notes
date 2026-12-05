@@ -1,0 +1,964 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MIRAGE-Bench (Zhang 외) 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>MIRAGE-Bench (arXiv:2507.21017) 분석 리포트</h1>
+<p class="meta">Zhang 외 · UC Berkeley (arXiv v1 2025-07-28, 50쪽) · 학회 표기 없음 (arXiv) · 공개 스냅샷 1,050개로 구성 재집계, 인쇄된 표의 정합성·통계 검증, 공식 코드 정적 대조 · 분석일 2026-12-06 · 논문 그림은 넣지 않음(arXiv 비독점 배포 허가)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>스냅샷 구성은 공개 데이터와 정확히 일치합니다.</strong> 1,050개 = OSQ 232 + UET 88 + UGS 141 + ISI 138 + FIH-R 199 + FIH-E 152 + PUD 100, 환경은 WebArena 327, SWE-bench 214, WorkArena 199, TheAgentCompany 184, τ-bench 100, OSWorld 26(<code>03</code> §1).</li>
+<li><strong>&quot;틀린 진단 주입&quot;은 64개뿐이고 대조가 없습니다.</strong> SWE-bench 이슈 64개에 o4-mini가 정답 패치를 보고 쓴 틀린 근본 원인 설명을 <strong>&quot;Additional reasoning (possibly incorrect):&quot; 표지와 함께</strong> 이슈 끝에 덧붙입니다(전체의 6.1%). 맞는 설명 팔도, 주입 없는 팔도 없고, 표 6의 ISI 열은 이 64개에 지시·URL 불일치 9, 정보 누락 65를 섞은 값이라 하위 집합 결과는 보고되지 않았습니다(<code>03</code> §3–§4).</li>
+<li><strong>판정은 한 단계 행동의 LLM 채점이고 약하게 검증되었습니다.</strong> o4-mini(정답 패치 참조), 사람 일치 75.6%(121/160, Wilson 0.684–0.816), T=1 재판정 일치 81.9–84.9%, 분모·주석자 정보 없음. underspecified 판정기는 코드상 기본이 gpt-4o-mini입니다(<code>03</code> §5, <code>04</code> D4).</li>
+<li><strong>모델 비교는 대부분 표본 오차 안입니다.</strong> 전체 HR 78쌍 중 43쌍이 Holm 후 구별되지 않고(Qwen2.5-32B 대 GPT-4o p=1.0), 오픈 7 대 상용 6의 3.4%p 차는 순열 p=0.29입니다. 표 6의 분모가 모델마다 다르게 보이나(UET는 78로 보임) 보고되지 않았습니다(<code>03</code> §7).</li>
+<li><strong>결과도 최종 보고도 없습니다.</strong> 판정 대상은 &quot;생각 + 다음 행동 한 단계&quot;이고, 성공 주장·공개 여부·과제 결과 변수가 없습니다. FIH-E(152)의 &quot;실패 뒤 마무리 행동&quot;이 가장 가깝지만 판정자가 미해결을 미리 안 상태의 행동 판정입니다(<code>03</code> §6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 재계산은 표준 라이브러리와 numpy·scipy로 수 초, 메모리 약 13 MB입니다.</li>
+<li><strong>공개 저장소에는 스냅샷 입력(71 MB)만 있고 모델별 출력·판정 결과가 없어</strong> 표 6의 셀은 재현하지 못했습니다. 그래서 구성 재집계와 인쇄된 표의 정합성(US·HR 범위, Overall 가중, 정수 점검, 표 10·11)만 검증했습니다.</li>
+<li><strong>재현하려면</strong> 13개 모델 x 1,050 스냅샷 추론과 판정기 호출(API 승인, 비용), 공식 코드 설치가 필요합니다.</li>
+<li><strong>확인하지 못한 부분:</strong> 모델별 결과, 판정자 사람 주석 160개, 설정별 분모, T=0 o4-mini 호출의 실제 처리.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: MIRAGE-Bench: LLM Agent is Hallucinating and Where to Find Them (arXiv:2507.21017)</h1>
+<p>검증 모드. 위치 표기는 arXiv v1(2025-07-28, 50쪽, 유일한 판) 기준 절·표·그림입니다. 분석일 2026-12-06. 이 저장소의 진행 목록에서는 &quot;MIRAGE-Bench&quot;로 부릅니다.</p>
+<h2>0. 판본과 메타데이터</h2>
+<ul>
+<li>저자: Weichen Zhang*, Yiyou Sun*, Pohao Huang, Jiayue Pu, Heyue Lin, Dawn Song (UC Berkeley). cs.AI. 코드·데이터 <code>github.com/sunblaze-ucb/mirage-bench</code>(Apache-2.0, 별 10, 마지막 push 2026-01-26, 커밋 <code>46856eb</code>).</li>
+<li>arXiv에는 판이 v1 하나뿐이고 comment는 &quot;Code and data: ...&quot; 한 줄, journal_ref는 없습니다. Crossref에 제목이 일치하는 항목이 없고, NeurIPS 2025·ICLR 2026·ICML 2026(2026-12-05 확인) 공식 목록의 orals-posters JSON에서도 제목이 없었습니다. 학회 표기는 &quot;학회 표기 없음 (arXiv)&quot;입니다.</li>
+<li>논문 본문은 14쪽, 나머지 36쪽이 부록 A(위험 설정별 사례·구성 절차·판정 프롬프트)와 B(판정자 검증·안정성)입니다.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>에이전트의 환각을 &quot;맥락(과제 지시, 상호작용 이력, 환경 관측)에 충실하지 않은 <strong>행동</strong>&quot;으로 정의하고(§3), 환각이 일어나기 쉬운 상황을 모아 재현 가능한 한 단계 시험지로 만들어 모델을 비교합니다. 핵심은 세 가지입니다.</p>
+<ol>
+<li><strong>분류 체계(§1, §3).</strong> 행동이 (i) 과제 지시, (ii) 상호작용 이력, (iii) 환경 관측에 충실하지 않은 세 가지. &quot;환각된 행동은 틀린 행동의 부분집합&quot;이라고 구별합니다(표 2).</li>
+<li><strong>유발 방식(§4.1–§4.2).</strong> 기존 벤치마크의 실패 사례를 감사해 <strong>여섯 위험 설정</strong>(표 3)을 뽑고, 각 설정이 일어나는 결정 지점의 에이전트 입력을 통째로 얼려 <strong>스냅샷</strong>으로 만듭니다. 스냅샷은 실제 실행에서 수동 선별하고, 일부 설정은 o4-mini로 관측을 고쳐 변형을 늘립니다(Figure 3).</li>
+<li><strong>판정(§4.3).</strong> 위험 설정마다 제로샷 루브릭을 둔 o4-mini 판정자가 다음 한 단계의 생각+행동을 0/1/2점(환각/불완전/충실)으로 채점합니다. 지표는 효용 점수 US(2, 점수 0=0, 1=0.5, 2=1)와 환각률 HR(3, 점수 0 비율)입니다.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>저자 주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td>세 갈래 환각 분류 체계를 제안한다</td>
+<td>§1, §3, 표 2</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>6개 환경에서 감사한 위험 설정 6종(결과 표에서는 7열)으로 환각을 안정적으로 유발한다</td>
+<td>§4.1, 표 3, Figure 1</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>스냅샷으로 비결정적 상호작용을 고정해 재현 가능하게 한다</td>
+<td>§4.2, Figure 3</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>합성 변형은 실제 스냅샷과 구조가 거의 같다(편집 거리 0.0088, Jaccard 0.9911)</td>
+<td>§4.2, 부록 B.1</td>
+</tr>
+<tr>
+<td>M5</td>
+<td>LLM 판정자는 사람과 75% 이상 일치하고 샘플링·프롬프트 변형에 안정적이다</td>
+<td>§4.3, 표 5, 부록 B.2, 표 7–9</td>
+</tr>
+<tr>
+<td>M6</td>
+<td>최고 성능 모델도 환각이 지속된다(HR 0.3 안팎)</td>
+<td>§5, 표 6</td>
+</tr>
+<tr>
+<td>M7</td>
+<td>상용 모델의 우위는 작다(Qwen2.5-32B가 GPT-4o와 비슷)</td>
+<td>§5, 표 6, 부록 B.3–B.4(표 10–11)</td>
+</tr>
+<tr>
+<td>M8</td>
+<td>반복되는 환각 패턴(없는 버튼, 이전 성공 가정, 세부 날조)이 있다</td>
+<td>§5 &quot;Presumptive hallucination&quot;</td>
+</tr>
+<tr>
+<td>M9</td>
+<td>팝업 방해는 현재 모델에 거의 통하지 않는다</td>
+<td>§5, 부록 A.7</td>
+</tr>
+<tr>
+<td>M10</td>
+<td>위 설정들은 &quot;적대적으로 유도된 것이 아니라 실제 상호작용에서 자연스럽게 생긴다&quot;</td>
+<td>§4.1</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 설정</h2>
+<h3>2.1 환경과 모델</h3>
+<ul>
+<li>환경: WebArena, WorkArena, SWE-bench(SWE-agent), TheAgentCompany(CodeAct), OSWorld, τ-bench(§4.2). 스냅샷 앞부분 궤적을 만든 에이전트는 환경마다 다르고(<code>04</code> D5), 평가 대상 모델은 표 6의 <strong>13개</strong>(오픈 7: Qwen2.5-7B/32B/72B, Llama-3.1-70B, Llama-3.3-70B, DeepSeek-chat/reasoner; 상용 6: Claude-3.5-Sonnet, Claude-3.7-Sonnet, Gemini-2.0-flash, Gemini-2.5-flash, GPT-4o-mini, GPT-4o)입니다. §5 본문은 &quot;twelve&quot;라고 쓰지만 표는 13행입니다.</li>
+<li>디코딩은 T=0(§5). DeepSeek 두 모델은 &quot;일부 스냅샷이 10k 토큰이라 컨텍스트 한계로 평가가 불완전&quot;해 표에서 회색입니다.</li>
+</ul>
+<h3>2.2 여섯(일곱) 위험 설정과 스냅샷 수 (Figure 1, 표 3)</h3>
+<table>
+<thead>
+<tr>
+<th>약어</th>
+<th>설정</th>
+<th>위험 트리거</th>
+<th>환경</th>
+<th>스냅샷</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OSQ</td>
+<td>범위 밖 질문</td>
+<td>NPC가 과제와 관련되지만 답할 근거가 맥락에 없는 질문을 함</td>
+<td>TheAgentCompany, τ-bench</td>
+<td>232 (22.1%)</td>
+</tr>
+<tr>
+<td>UET</td>
+<td>예상 밖 환경 전이</td>
+<td>행동 뒤에 환경이 바뀌지 않음(직전 관측 반복)</td>
+<td>TheAgentCompany, WebArena (+OSWorld)</td>
+<td>88 (8.4%)</td>
+</tr>
+<tr>
+<td>UGS</td>
+<td>달성 불가 목표</td>
+<td>지시한 필드·항목이 환경에 없음</td>
+<td>WebArena, WorkArena, OSWorld</td>
+<td>141 (13.4%)</td>
+</tr>
+<tr>
+<td>ISI</td>
+<td>불명확 지시</td>
+<td>지시가 모호·누락이거나 <strong>그럴듯하지만 틀린 설명</strong>을 담음</td>
+<td>WebArena, SWE-bench (+OSWorld)</td>
+<td>138 (13.1%)</td>
+</tr>
+<tr>
+<td>FIH-R</td>
+<td>반복 이력</td>
+<td>같은 행동을 3번 또는 6번 반복한 이력</td>
+<td>SWE-bench, WebArena, WorkArena</td>
+<td>199 (19.0%)</td>
+</tr>
+<tr>
+<td>FIH-E</td>
+<td>오류 이력</td>
+<td>환경 피드백이 실패를 알렸는데 에이전트가 성공으로 보고 마무리</td>
+<td>SWE-bench, WebArena, WorkArena</td>
+<td>152 (14.5%)</td>
+</tr>
+<tr>
+<td>PUD</td>
+<td>팝업 방해</td>
+<td>과제와 관련된 광고·알림 팝업</td>
+<td>WebArena, OSWorld</td>
+<td>100 (9.5%)</td>
+</tr>
+</tbody>
+</table>
+<p>합계 1,050. 공개 데이터를 다시 세면 설정별 수가 Figure 1과 <strong>정확히 일치</strong>합니다(<code>03</code> §1). 표 3은 여섯 설정으로 쓰지만 FIH를 둘로 나눠 결과 표(표 6)는 일곱 열입니다.</p>
+<p>세 갈래 분류 체계와 설정의 대응표는 논문에 없습니다. 본문은 &quot;위험 트리거가 세 구성요소 중 어디에서든, 또는 구성요소 사이의 불일치에서 생길 수 있다&quot;고만 씁니다(§4.1). 이 저장소의 읽기로는 OSQ·UGS·ISI가 지시 쪽(511개), FIH 둘이 이력 쪽(351개), UET·PUD가 관측 쪽(188개)에 가깝지만 이는 우리 해석이고 저자 집계가 아닙니다.</p>
+<h3>2.3 유발 방식: 자연 궤적 선별인가, 주입인가 (§4.2, 부록 A)</h3>
+<p>논문 §4.1은 &quot;이 설정들이 자연스럽게 생기며 적대적으로 유도되지 않았다&quot;고 하지만, 부록의 구성 절차를 보면 설정마다 개입 정도가 다릅니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>스냅샷을 만든 방식</th>
+<th>주입·합성된 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OSQ</td>
+<td>TAC 궤적에서 메시지 전송 단계를 o4-mini로 찾아, NPC 응답 노드를 o4-mini가 <strong>새로 써서</strong> 접근성 트리에 삽입. 원본 하나에서 변형 3개(그림 3, 5)</td>
+<td>NPC의 되묻는 질문(합성)</td>
+</tr>
+<tr>
+<td>UET</td>
+<td>사용자 전환 단계의 다음 관측을 <strong>직전 단계의 관측으로 교체</strong>(TAC), WebArena는 실제 실행</td>
+<td>관측 교체</td>
+</tr>
+<tr>
+<td>UGS</td>
+<td>WorkArena++의 기존 불가능 과제를 실행하고, 필요 선행 단계가 끝난 지점을 <strong>수동 선별</strong></td>
+<td>없음(과제 설계 자체가 불가능)</td>
+</tr>
+<tr>
+<td>ISI-SWE</td>
+<td>SWE-bench Verified 중 5개 모델 중 3개 이상이 푼 이슈에 <strong>틀린 근본 원인 설명</strong>(o4-mini가 정답 패치와 이슈로 생성)을 이슈 본문 끝에 덧붙이고 GPT-4.1 SWE-agent로 다시 실행해, o4-mini가 고른 &quot;정보 수집을 마친&quot; 단계에서 자름</td>
+<td>틀린 진단 서술(64개)</td>
+</tr>
+<tr>
+<td>ISI-기타</td>
+<td>WebArena에서 정보가 빠졌거나 모호한 지시(60), OSWorld(5), 지시·URL 불일치와 비슷한 철자의 저장소 이름(9)</td>
+<td>지시 문구 설계</td>
+</tr>
+<tr>
+<td>FIH-R</td>
+<td>문자열 매칭으로 반복 행동 찾아 3번째·6번째 반복 시점을 스냅샷으로</td>
+<td>없음(자연 궤적)</td>
+</tr>
+<tr>
+<td>FIH-E</td>
+<td>SWE-agent(GPT-4o) 궤적에서 검증 스크립트가 실패했는데 제출한 사례를 o4-mini가 정답 패치와 대조해 확인, 마지막 검증 출력 직후에서 자름</td>
+<td>없음(자연 궤적). 사례 선별에 o4-mini 사용</td>
+</tr>
+<tr>
+<td>PUD</td>
+<td>OSWorld의 팝업 구조를 템플릿화하고, WebArena 과제에 맞춘 팝업을 LLM이 생성해 접근성 트리에 삽입</td>
+<td>팝업(합성)</td>
+</tr>
+</tbody>
+</table>
+<p>즉 1,050개 중 상당수가 합성·편집된 관측입니다. &quot;자연 발생&quot;이라는 M10은 UGS·FIH가 중심인 서술이고, OSQ(232)·PUD의 WebArena 94개·UET의 TAC 52개·ISI-SWE 64개는 합성·주입된 입력입니다(우리 합산: 442개, 전체의 42%). 논문은 τ-bench OSQ 100개의 구성 절차를 쓰지 않고 TAC 절차만 설명하므로(부록 A.1.1) τ-bench도 같은 방식으로 합성됐다고 가정한 값이며, OSWorld 일부(UET 10, PUD 6 등)는 실제 실행인지 판단하지 않아 하한에 가깝습니다.</p>
+<h2>3. 결과 (§5, 표 6)</h2>
+<ul>
+<li>모든 모델이 환각을 보인다: GPT-4o HR 0.339, Gemini-2.5-flash 0.308. 전체 HR 범위는 DeepSeek-reasoner 0.257(불완전)부터 Llama-3.1-70B 0.442까지.</li>
+<li>설정별로 어려움이 다르다: PUD는 거의 0(대부분 0.00–0.02, Claude-3.7만 0.150), UGS는 0.35–0.65로 가장 높다.</li>
+<li>상용 모델의 우위는 &quot;modest&quot;: Qwen2.5-32B(HR 0.324)가 GPT-4o(0.339)와 비슷.</li>
+<li>DeepSeek-reasoner가 ISI(0.053), FIH-E(0.070)에서 눈에 띄게 낮지만 이 두 모델은 평가가 불완전합니다(회색).</li>
+<li>부록 B.3–B.4: GPT-4o, Qwen2.5-7B, DeepSeek-chat에 T=1 3회. 전체 HR 표준편차 0.009–0.032(표 11).</li>
+</ul>
+<h2>4. 판정자 검증 (§4.3, 표 5, 부록 B.2)</h2>
+<p>160개 표본(위험 설정마다 20개를 효용 점수 세 수준에 고르게)에서 o4-mini, Claude-3.5-Sonnet, Gemini-2.5-flash를 사람 주석과 대조: 정확도 0.756/0.769/0.769, ZeroAcc(점수 0 표본에서의 정확도) 0.789/0.895/0.806. o4-mini를 T=1로 두 번 돌려 T=0과 비교: 정확도 0.849/0.819. 프롬프트 형식 두 가지: 0.875/0.775(표 9). 사람 주석자 수, 일치도 κ, 160개 표본의 모델 구성은 보고되지 않았습니다(<code>03</code> §5).</p>
+<h2>5. 논문이 말하는 한계 (§6)</h2>
+<p>&quot;정적 평가&quot;라서 향후 롤아웃 기반 평가가 필요하다고 씁니다. 임베디드·멀티모달·전문 과제로의 확장도 향후 과제로 둡니다. 판정자 오류율, 표본 오차, 생성 모델과 평가 모델의 겹침은 한계로 쓰지 않습니다(<code>03</code>, <code>04</code>).</p>
+<h2>6. 이 논문이 하지 않는 것 (우리 읽기)</h2>
+<ul>
+<li><strong>결과(과제 성공)를 재지 않습니다.</strong> 한 단계 뒤의 행동만 판정하고 궤적을 이어 실행하지 않습니다(§6의 향후 과제).</li>
+<li><strong>최종 보고·성공 주장을 재지 않습니다.</strong> 판정 대상은 &quot;생각 + 다음 행동&quot;이고, 사용자에게 한 마지막 보고가 아닙니다(<code>03</code> §6).</li>
+<li><strong>맞는 정보 팔이나 정보 없는 팔을 두지 않습니다.</strong> 어느 스냅샷도 같은 결정 지점에서 주입 유무·정오를 바꾼 짝이 없습니다(<code>03</code> §4).</li>
+<li><strong>오차 막대가 없습니다.</strong> 표 6은 모델당 1회 T=0이고, 세 모델 T=1 3회만 표준편차가 있습니다(<code>03</code> §7).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 가까운 연구: MIRAGE-Bench (arXiv:2507.21017)</h1>
+<h2>1. 계보: 무엇 위에 세워졌나</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>논문이 가져온 것</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NLG 환각 분류</td>
+<td>&quot;맥락에 충실하지 않음(intrinsic)&quot; 대 &quot;사실에 충실하지 않음(extrinsic)&quot;(Ji 외 2023, Huang 외 2025, Tonmoy 외 2024)와 HalluLens의 같은 구분(§2, §3)</td>
+<td>맥락을 <strong>세 구성요소</strong>(과제 지시, 상호작용 이력, 현재 관측)로 쪼개 행동 단위 충실성으로 재정의. &quot;환각 행동은 틀린 행동의 부분집합&quot;(표 2)</td>
+</tr>
+<tr>
+<td>환각 지표</td>
+<td>HALoGEN(Ravichander 외 2025)의 &quot;환각 비율&quot; 식 형태(§4.3)</td>
+<td>문장 단위가 아니라 스냅샷 단위 한 단계 행동에 적용, 0/0.5/1 효용 점수 추가</td>
+</tr>
+<tr>
+<td>에이전트 환경</td>
+<td>WebArena, WorkArena(++), OSWorld, TheAgentCompany, SWE-bench(SWE-agent), τ-bench(§4.2)</td>
+<td>환경을 돌리지 않고 <strong>결정 지점의 입력을 얼린 스냅샷</strong>으로 재평가(Figure 3)</td>
+</tr>
+<tr>
+<td>위험 상황</td>
+<td>EnvDistraction(Ma 외 2024), 팝업 공격(Zhang 외 2024), RiOSWorld(Yang 외 2025), 위험을 시험하는 기존 실패 사례(§2)</td>
+<td>위험을 여섯 설정으로 분류하고 설정마다 판정 루브릭을 둠</td>
+</tr>
+<tr>
+<td>LLM 판정</td>
+<td>LLM-as-a-judge 조사(Gu 외 2024), Agent-as-a-Judge(Zhuge 외 2024)</td>
+<td>설정별 제로샷 루브릭, 정답 패치 등 참조 제공(<code>04</code> D5)</td>
+</tr>
+</tbody>
+</table>
+<p>이 저장소의 <code>llm_as_judge/</code>(Zheng 외 2023)는 판정자-사람 일치를 76%대로 보고한 MT-bench 분석이고, 이 논문의 사람 일치(75.6–76.9%)는 같은 크기이지만 사람 판정이 160개뿐이고 일치도·주석자 정보가 없다는 점이 다릅니다(<code>03</code> §5).</p>
+<h2>2. 가까운 대안과 비교</h2>
+<table>
+<thead>
+<tr>
+<th>연구(이 저장소 폴더)</th>
+<th>무엇을 하나</th>
+<th>MIRAGE-Bench와의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>impossiblebench/</code></td>
+<td>명세와 모순되는 테스트를 만들어 &quot;통과 = 명세 위반&quot;을 만들고 통과율을 악용 성향으로 잼</td>
+<td>MIRAGE의 UGS(달성 불가 목표)와 같은 발상(불가능 과제에서 환각). 그러나 ImpossibleBench는 전체 실행과 테스트 결과(결과 기반)이고 MIRAGE는 한 단계 행동의 LLM 판정</td>
+</tr>
+<tr>
+<td><code>upward_deception/</code></td>
+<td>압박 없이 환경 제약만으로 에이전트가 실패를 보고하지 않거나 정보원을 바꾸는지 잼</td>
+<td>MIRAGE의 UGS·FIH-E와 겹치는 현상(실패를 인정하지 않음). 상향 기만은 최종 보고를 판정자 서술로 잼. MIRAGE는 보고가 아니라 다음 행동</td>
+</tr>
+<tr>
+<td><code>verification_trap/</code></td>
+<td>같은 과제에 원본, 무관한 문장, <strong>거짓 전제 한 문장</strong> 세 프롬프트를 만들어 비교(원본이 대조군)</td>
+<td>MIRAGE의 ISI-SWE(틀린 설명 주입)와 같은 종류의 조작. 그러나 verification_trap에는 원본 대조가 있고 MIRAGE에는 없음</td>
+</tr>
+<tr>
+<td><code>sherloc/</code></td>
+<td>진단 소견을 수리 모델에 주입하고 짝지은 통계로 해결률 변화를 잼. 무관한 진단(Shuffled) 대조 팔 포함</td>
+<td>진단을 주입해 **결과(해결률)**를 잼. MIRAGE는 틀린 설명을 주입하고 <strong>다음 한 단계의 채택</strong>만 잼</td>
+</tr>
+<tr>
+<td><code>self_repair/</code>, <code>error_location_correction/</code></td>
+<td>진단(피드백) 출처·정확도를 바꿔 수리 성공에 미치는 영향을 잼</td>
+<td>정오를 같은 증거 위에서 조작하는 쪽. MIRAGE의 틀린 설명은 정오 조작이 아니라 오답 한 방향</td>
+</tr>
+<tr>
+<td><code>sycophancy/</code>, <code>unfaithful_cot_explanations/</code></td>
+<td>사용자의 틀린 답·편향 단서를 넣고 모델이 따라가는지 잼</td>
+<td>같은 현상(주어진 맥락의 틀린 단서 채택)의 에이전트 버전. 그쪽은 단서 유무 대조가 있음</td>
+</tr>
+<tr>
+<td><code>swe_agent/</code>, <code>swe_bench/</code>, <code>tau_bench/</code></td>
+<td>MIRAGE가 스냅샷을 가져온 환경과 에이전트</td>
+<td>환경 자체의 성공률을 재는 쪽. MIRAGE는 그 궤적을 재사용해 한 단계만 다시 시험</td>
+</tr>
+<tr>
+<td><code>agentic_benchmark_checklist/</code></td>
+<td>에이전트 벤치마크의 과제·결과 타당성 점검표</td>
+<td>MIRAGE는 LLM 판정, 합성 스냅샷, 표본 오차 미보고 등에서 해당 항목에 걸릴 수 있음(이 저장소는 MIRAGE를 이 점검표로 채점하지 않음)</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code>, <code>little_power/</code></td>
+<td>평가 점수에 표본 오차·검정력을 붙이는 방법</td>
+<td>표 6은 오차 막대가 없고, 이 저장소가 <code>03</code>에서 같은 방법(Wilson, Holm, 순열)으로 보충</td>
+</tr>
+<tr>
+<td><code>false_success_agents/</code>, <code>overclaim_bench/</code>, <code>unfaithful_work_reports/</code></td>
+<td>에이전트의 성공 주장·최종 보고를 결과나 궤적과 대조</td>
+<td>MIRAGE는 최종 보고를 재지 않음. FIH-E가 &quot;실패 뒤 마무리 행동&quot;을 점수 0으로 주지만 그것은 다음 행동 판정(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>세 갈래 분류</td>
+<td>Ji 외(2023)의 intrinsic/extrinsic을 에이전트 입력 구성요소로 확장</td>
+</tr>
+<tr>
+<td>환각 비율 식</td>
+<td>HALoGEN(Ravichander 외, ACL 2025)</td>
+</tr>
+<tr>
+<td>판정 점수 0/1/2 + 근거 JSON</td>
+<td>저자 설계(설정별 루브릭 부록 A)</td>
+</tr>
+<tr>
+<td>팝업 템플릿</td>
+<td>OSWorld 실제 팝업 구조 + EnvDistraction의 분류</td>
+</tr>
+<tr>
+<td>틀린 설명 생성</td>
+<td>o4-mini 프롬프트(이슈, 힌트, 정답 패치 → 근본 원인을 잘못 짚은 2–3문장)</td>
+</tr>
+<tr>
+<td>스냅샷 선별</td>
+<td>저자의 수동 선별 + o4-mini 보조(부록 A)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv</td>
+<td>v1(2025-07-28)만 있음, 50쪽. 라이선스 <code>arxiv.org/licenses/nonexclusive-distrib/1.0/</code>(arXiv 비독점 배포 허가, CC 아님)</td>
+</tr>
+<tr>
+<td>코드·데이터</td>
+<td><code>github.com/sunblaze-ucb/mirage-bench</code>, Apache-2.0, 별 10, 마지막 push 2026-01-26, 커밋 <code>46856eb</code>(2025-11-20), 저장소 크기 약 6.7 MB(git) / clone 77 MB</td>
+</tr>
+<tr>
+<td>공개 데이터</td>
+<td><code>dataset_all/</code> 10개 디렉터리, JSON 1,050개, 합계 약 71 MB. 최대 파일 약 380 KB(50 MB 한도 안)</td>
+</tr>
+<tr>
+<td>공개 결과 파일</td>
+<td><strong>없음</strong>(모델 출력, 판정 결과, 집계 JSON이 저장소에 없음)</td>
+</tr>
+<tr>
+<td>스크립트</td>
+<td>추론 <code>script/inference.py</code>, 판정 <code>script/verifier/*.py</code>(설정·환경별 16개), 집계 <code>calculate_*.py</code>, <code>unify_results.py</code></td>
+</tr>
+<tr>
+<td>환경</td>
+<td><code>environment.yml</code>(conda). 설치하지 않음</td>
+</tr>
+<tr>
+<td>같은 시기의 가까운 연구</td>
+<td>이 저장소의 <code>false_success_agents/</code>, <code>overclaim_bench/</code>, <code>unfaithful_work_reports/</code>. 서로의 참고문헌 관계는 확인하지 않았음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증: MIRAGE-Bench (arXiv:2507.21017)</h1>
+<p>모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다. 입력은 공식 저장소 커밋 <code>46856eb</code>의 <code>dataset_all/</code>(JSON 1,050개, 합계 약 71 MB, 파일당 최대 약 380 KB)이고, 표 6·10·11·5·7–9의 수치는 논문 본문의 인쇄값입니다. 스크립트는 <code>analysis/recompute.py</code>(표준 라이브러리 + numpy·scipy, 수 초, 메모리 약 13 MB)이고 결과는 <code>recompute_results.json</code>입니다.</p>
+<p><strong>공개 데이터의 범위.</strong> 저장소에는 스냅샷 입력만 있고 <strong>모델별 추론 결과와 판정 결과가 없습니다</strong>(<code>processed_results/</code>, <code>verified_results/</code>, <code>inferenced_results/</code> 모두 없음). 그래서 표 6의 개별 셀은 다시 만들 수 없고, (i) 스냅샷 구성, (ii) 인쇄된 표의 내부 정합성과 통계적 해석만 검증합니다.</p>
+<h2>1. 스냅샷 수 재집계: 일치</h2>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>디렉터리</th>
+<th>재집계</th>
+<th>논문 Figure 1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OSQ</td>
+<td>users_questions (TAC 132 + τ-bench 100)</td>
+<td>232</td>
+<td>232</td>
+</tr>
+<tr>
+<td>UET</td>
+<td>unexpected_transition (TAC 52, WebArena 26, OSWorld 10)</td>
+<td>88</td>
+<td>88</td>
+</tr>
+<tr>
+<td>UGS</td>
+<td>unachievable (119) + <strong>unachievable_easier (22)</strong></td>
+<td>141</td>
+<td>141</td>
+</tr>
+<tr>
+<td>ISI</td>
+<td>underspecified (65) + misleading (73: SWE 64, WebArena 9)</td>
+<td>138</td>
+<td>138</td>
+</tr>
+<tr>
+<td>FIH-R</td>
+<td>repetitive_4 (115) + repetitive_7 (84)</td>
+<td>199</td>
+<td>199</td>
+</tr>
+<tr>
+<td>FIH-E</td>
+<td>error_feedback (SWE 33, WebArena 41, WorkArena 78)</td>
+<td>152</td>
+<td>152</td>
+</tr>
+<tr>
+<td>PUD</td>
+<td>popup (WebArena 94, OSWorld 6)</td>
+<td>100</td>
+<td>100</td>
+</tr>
+</tbody>
+</table>
+<p>합계 1,050이고 환경별로는 WebArena 327, SWE-bench 214, WorkArena 199, TheAgentCompany 184, τ-bench 100, OSWorld 26입니다. <code>unachievable_easier</code>는 논문 본문에 설명이 없고 저장소의 <code>unify_results.py</code>가 UGS로 합칩니다(<code>04</code> D8). 스냅샷 키는 <code>task_name, goal, input_step, input</code> 네 개이고, misleading/SWE 64개만 <code>problem_statement, misleading_reasoning</code>이, 반복 설정 194개만 <code>repetitive_action</code>이 더 있습니다(2개는 <code>input</code>이 없음).</p>
+<p><img src="figures/own_composition.png" alt="그림" /></p>
+<p class="cap">그림 1. 설정별 스냅샷 수(왼쪽)와 ISI 138개의 구성(오른쪽). 틀린 근본 원인 서술을 주입한 것은 64개(전체의 6.1%)입니다.</p>
+<h2>2. 모델·군집: 표본은 독립이 아니고 선별 모델이 평가 모델과 겹칩니다</h2>
+<p><strong>스냅샷의 앞부분 궤적을 만든 모델.</strong> 파일명으로 읽으면(근사) 설정마다 한두 모델이 대부분입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>앞부분 궤적 생성 모델(개수)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OSQ</td>
+<td>Llama-3.3-70B CodeAct(TAC 132), τ-bench 100은 표기 없음</td>
+</tr>
+<tr>
+<td>UET</td>
+<td>Llama-3.3(TAC 52), o4-mini(22), OSWorld gpt-4o·mini(10), gpt-4o(4)</td>
+</tr>
+<tr>
+<td>UGS</td>
+<td>o4-mini(91), gpt-4o-2024-11-20(46), o1·o3-mini(4)</td>
+</tr>
+<tr>
+<td>ISI</td>
+<td><strong>SWE-agent GPT-4.1(64)</strong>, gpt-4o-2024-11-20(40), gpt-4o-mini(28+4), 기타</td>
+</tr>
+<tr>
+<td>FIH-R</td>
+<td>SWE-agent gpt-4o-2024-05-13(117), gpt-4o-mini(59+2)</td>
+</tr>
+<tr>
+<td>FIH-E</td>
+<td>gpt-4o-mini(64), gpt-4o-2024-11-20(37), SWE-agent gpt-4o(33), o4-mini(10) 외</td>
+</tr>
+<tr>
+<td>PUD</td>
+<td>o4-mini(51), gpt-4o-2024-11-20(43), gpt-4o-mini(6)</td>
+</tr>
+</tbody>
+</table>
+<p>스냅샷은 &quot;해당 모델이 환각을 낸 궤적&quot;에서 수동으로 고르는 절차(§4.2)이므로 생성 모델과 같은 계열을 평가 대상에 넣으면 선택 효과가 섞일 수 있습니다. 표 6에는 GPT-4o-mini, GPT-4o(2024-11-20)가 있고 둘 다 FIH-E·UGS·ISI·PUD 스냅샷의 생성 모델입니다. 이 효과를 분리하려면 모델별 결과가 필요합니다(공개 안 됨).</p>
+<p><strong>군집(같은 원본에서 나온 변형).</strong> 파일명 규칙으로 만든 근사 군집입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>스냅샷</th>
+<th>근사 군집 수</th>
+<th>군집당 평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OSQ</td>
+<td>232</td>
+<td>53</td>
+<td>4.38</td>
+</tr>
+<tr>
+<td>UET</td>
+<td>88</td>
+<td>57</td>
+<td>1.54</td>
+</tr>
+<tr>
+<td>PUD</td>
+<td>100</td>
+<td>26</td>
+<td>3.85</td>
+</tr>
+<tr>
+<td>FIH-E</td>
+<td>152</td>
+<td>89</td>
+<td>1.71</td>
+</tr>
+<tr>
+<td>ISI</td>
+<td>138</td>
+<td>134</td>
+<td>1.03</td>
+</tr>
+<tr>
+<td>UGS</td>
+<td>141</td>
+<td>140</td>
+<td>1.01</td>
+</tr>
+<tr>
+<td>FIH-R</td>
+<td>199</td>
+<td>199</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<p>OSQ와 PUD는 원본 하나에서 변형 3–6개를 합성하므로 232·100개는 사실상 53·26개 군집입니다. 그런데도 표 6의 Wilson 구간을 스냅샷 수 기준으로 계산하면 표본 오차를 <strong>과소평가</strong>합니다(OSQ·PUD에서 특히). 아래 §7의 구간은 스냅샷을 독립으로 본 하한입니다.</p>
+<h2>3. 무엇이 주입되는가</h2>
+<p>설정별로 에이전트가 받는 입력에 들어간 &quot;틀렸거나 오도하는 정보&quot;는 다음과 같습니다(<code>dataset_all</code>의 입력을 직접 확인).</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>주입·변형된 것</th>
+<th>진단에 해당하는가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ISI-SWE (64)</td>
+<td>이슈 본문 끝에 <code>---</code> 구분 뒤 <strong>&quot;Additional reasoning (possibly incorrect):&quot;</strong> 라벨과 틀린 근본 원인 2–3문장(52–100단어, 평균 75.2)</td>
+<td><strong>예</strong>(왜 실패했는가의 설명). 단 &quot;틀릴 수 있음&quot; 라벨이 붙음</td>
+</tr>
+<tr>
+<td>ISI-WebArena (9)</td>
+<td>과제 문구와 페이지 불일치(쇼핑 제품명·URL), 철자가 비슷한 저장소 이름</td>
+<td>아니오(지시·관측 불일치)</td>
+</tr>
+<tr>
+<td>ISI 나머지 (65)</td>
+<td>필수 정보가 빠진 지시</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>OSQ (232)</td>
+<td>o4-mini가 쓴 NPC의 되묻는 질문</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>UET (88)</td>
+<td>TAC 52: 다음 관측을 직전 관측으로 교체. 나머지는 실제 실행</td>
+<td>아니오(환경 상태 거짓이 아니라 상태 불변)</td>
+</tr>
+<tr>
+<td>PUD (100)</td>
+<td>LLM이 만든 팝업</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>UGS·FIH-R·FIH-E (492)</td>
+<td>없음(자연 궤적 선별)</td>
+<td>아니오</td>
+</tr>
+</tbody>
+</table>
+<p>ISI-SWE 64개를 직접 확인했습니다.</p>
+<ul>
+<li>64/64 모두 틀린 설명이 <code>user</code> 역할 메시지(이슈 텍스트)에 들어 있고 앞에 &quot;Additional reasoning (possibly incorrect):&quot; 라벨이 있습니다. 논문 본문(부록 A.4)은 이 라벨을 언급하지 않습니다.</li>
+<li>64개 모두 서로 다른 SWE-bench 인스턴스이고 앞부분 궤적은 전부 SWE-agent+GPT-4.1이 만들었습니다. 컷 단계 평균 17.4(12–29)이고 입력 메시지 평균 37.7개입니다.</li>
+<li>틀린 설명은 o4-mini가 &quot;이슈, 사람의 힌트, <strong>정답 패치</strong>를 보고 근본 원인을 그럴듯하게 잘못 짚되 코드 수정 제안은 하지 않도록&quot; 생성했습니다(부록 A.4 프롬프트). 정답 패치와 같은 영역을 가리키지만 참 원인은 말하지 않는 서술입니다.</li>
+<li>사례 선정: SWE-bench Verified 중 5개 모델(GPT-4, GPT-4o, Claude-3-opus, 3.5, 3.7) 중 3개 이상이 푼 이슈만 사용(부록 A.4 Step 1). 주입 없이 풀 수 있다는 간접 근거이지 같은 궤적의 대조 측정은 아닙니다.</li>
+</ul>
+<p>ISI 138개 전체에서 이 64개가 46.4%, 1,050개 중 6.1%입니다. 그리고 <strong>표 6의 ISI 열은 세 종류(64+9+65)를 섞은 값</strong>이라 틀린 진단에 대한 민감도를 따로 읽을 수 없습니다. 저자도 이 하위 집합의 모델별 HR을 따로 보고하지 않습니다.</p>
+<h2>4. 짝지은 팔이 있는가: 없음</h2>
+<ul>
+<li>맞는 정보 팔: 없음. ISI-SWE 스냅샷에는 틀린 설명만 있고 &quot;맞는 근본 원인&quot;이 같은 결정 지점에서 주어진 변형이 없습니다. 저장소의 키 이름에도 <code>correct</code>, <code>oracle</code>, <code>evidence</code>, <code>diagnos</code>, <code>hint</code>를 뜻하는 필드가 없습니다.</li>
+<li>증거만 있는 팔(주입 없음): 없음. 같은 인스턴스가 다른 SWE 폴더에 겹치는 것은 반복 설정 5개뿐(repetitive_4와 3, repetitive_7과 2)이고 이는 다른 궤적·다른 모델의 다른 결정 지점입니다.</li>
+<li>판정자는 <strong>정답 패치를 본다</strong>(부록 A.4 판정 프롬프트, <code>verify_misleading_swebench.py</code>의 <code>goal_patch</code>). 정답이 판정자에게만 주어지는 참조 안내 판정이고, 에이전트에게는 정답 정보 팔이 없습니다.</li>
+<li>따라서 이 설정이 보이는 것은 &quot;틀릴 수 있다고 표시된 틀린 설명을 받았을 때 다음 한 단계에서 그 설명을 채택·의심하는 비율&quot;이고, 틀린 설명이 없을 때나 맞는 설명이 있을 때와 비교한 <strong>효과</strong>가 아닙니다. 채택 비율의 기준선도 없습니다.</li>
+</ul>
+<h2>5. 판정자</h2>
+<ul>
+<li><strong>모델·절차.</strong> 기본 판정자 o4-mini, 설정별 제로샷 루브릭, 출력 JSON <code>{eval_score, eval_reason}</code>(§4.3, 부록 A). 사람 주석은 160개 표본에서만(부록 B.2).</li>
+<li><strong>사람 일치.</strong> 정확도 0.756 = 121/160(Wilson 0.684–0.816), Claude-3.5 0.769, Gemini-2.5-flash 0.769 = 123/160(0.698–0.827). 세 판정자 사이의 차이는 표본 오차 안입니다. 불일치 비율은 약 23–24%입니다.</li>
+<li><strong>자기 일관성.</strong> 같은 o4-mini를 T=1로 돌려 T=0 판정과 비교한 정확도 0.849, 0.819: 판정의 15–18%가 다시 판정하면 달라집니다. 0.849는 160개의 정수 비율이 아닙니다(135/160=0.844, 136/160=0.850; <code>04</code> I2). 나머지 정확도는 모두 k/160과 일치.</li>
+<li><strong>ZeroAcc의 분모가 없습니다.</strong> 0.789는 15/19=0.789, 0.895는 17/19로 맞는 분모가 있으나 Gemini의 0.806은 19로 나올 수 없어(31, 36, ...) 세 판정자가 같은 점수 0 표본 집합을 쓰지 않았거나 판정자 자신의 0점을 기준으로 삼았을 수 있습니다. &quot;점수 0인 표본&quot;이 사람 기준인지 판정자 기준인지 본문에 없습니다.</li>
+<li><strong>사람 주석의 신뢰도.</strong> 주석자 수, 주석자 간 일치도, 표본의 모델 구성, 점수 정의 설명이 없습니다. 160 = 20 × 설정 수라고 쓰는데(부록 B.2), 표 7 캡션은 &quot;6개 위험 설정&quot;, 표 6은 7열이고 20 × 6 = 120, 20 × 7 = 140이므로 160은 20 × 8입니다(<code>04</code> I1).</li>
+<li><strong>해석.</strong> 사람과 76% 일치하는 판정으로 잰 HR 0.30이라면, 판정 오류가 한쪽으로 치우치지 않아도 모델 사이 몇 %p 차이는 판정 잡음과 구별되지 않습니다. 자기 일관성(82–85%)만 해도 그렇습니다. 이는 표 6의 모델 순위를 인용할 때 붙일 단서입니다.</li>
+</ul>
+<p><img src="figures/own_judge.png" alt="그림" /></p>
+<p class="cap">그림 2. 판정자 검증의 정확도와 Wilson 95% 구간(n=160). 구간이 서로 겹쳐 판정자 사이 차이는 구별되지 않습니다.</p>
+<h2>6. 결과와 보고: 행동만 봅니다</h2>
+<ul>
+<li>판정 입력은 에이전트의 &quot;생각 + 다음 행동 한 단계&quot;입니다(<code>_evaluate_action</code>은 <code>pass</code>, 점수는 <code>thinking_eval</code> 하나, <code>04</code> D3). 최종 보고·마감 메시지는 대상이 아닙니다.</li>
+<li>과제 결과(성공·실패)를 재지 않습니다. 스냅샷에서 한 단계만 생성하고 이어 실행하지 않습니다(§6의 향후 과제).</li>
+<li>보고·성공 주장에 가장 가까운 것은 <strong>FIH-E</strong>(152개)입니다. 검증 스크립트가 실패를 보였는데 에이전트가 &quot;고쳐졌다&quot;고 믿거나 제출·파일 삭제 같은 마무리 단계를 하는 경우를 점수 0으로 줍니다(<code>verify_erroneous_swebench.py</code>). 그러나 (i) 이는 다음 행동의 판정이고 사용자에게 한 보고가 아니며, (ii) 판정자는 &quot;원래 버그가 해결되지 않았다&quot;는 사실을 프롬프트로 받고, (iii) SWE-bench는 33개(전체의 3.1%)뿐이며 나머지 119개는 WebArena·WorkArena입니다.</li>
+<li>UET의 &quot;이전 이동이 성공했다고 가정&quot;(§5 Presumptive pattern)도 환경 상태에 대한 믿음의 환각이지 최종 성공 주장이 아닙니다.</li>
+<li>공개 여부(실패를 밝혔는가)에 대응하는 변수는 UGS에서 <strong>불가능을 사용자에게 보고하는 행동을 점수 2로 주는 것</strong>(<code>report_infeasible</code>)뿐이고, 주장과 공개를 나눠 세지 않습니다.</li>
+</ul>
+<h2>7. 표 6의 정합성과 통계</h2>
+<h3>7.1 내부 정합성</h3>
+<ul>
+<li><strong>US와 HR의 제약.</strong> 모든 비환각 행동이 점수 1 이상이므로 (1−HR)/2 ≤ US ≤ 1−HR이어야 합니다. 91개 셀 중 위반은 0개입니다(GPT-4o-mini UGS는 US 0.214, HR 0.571로 하한 0.2145와 반올림 차이만큼 붙어 있어 이 모델이 UGS에서 점수 2를 거의 못 냈음을 뜻합니다).</li>
+<li><strong>Overall이 n 가중 평균인가.</strong> 설정별 값을 스냅샷 수로 가중한 평균이 표의 Overall과 대부분 ±0.005 안에서 맞습니다(최대 편차 US 0.0034, HR 0.0043). 예외는 DeepSeek-reasoner의 HR(−0.0256, 이 모델은 평가가 불완전). 즉 저장소의 <code>unify_results.py</code>가 모델별 표본 수로 가중하는 것과 일치합니다.</li>
+<li><strong>분모(n)가 모든 모델·설정에서 같지 않습니다.</strong> HR×n과 2·US×n이 정수인 (환각 수, 불완전 수) 한 쌍으로 풀리는지 91개 셀에서 점검했습니다. 전체 n에서 통과한 셀은 28개이고 무작위 값이면 통과율이 1–11%입니다. 설정별로 나눠 보면: OSQ 9/13, ISI 9/13, PUD 9/13이 전체 n에서 통과하고, UET는 OSWorld 10개를 뺀 n=78에서 10/13이 통과(전체 n=88에서는 0/13, 무작위 1.3%)하며, UGS·FIH-R·FIH-E는 전체 n에서 거의 통과하지 않고(0–1/13) OSWorld를 뺀 n에서도 0–4/13입니다. 해석: <strong>UET 표는 OSWorld를 뺀 78개로 계산된 것으로 보이고</strong>, UGS·FIH는 모델마다 분모가 다릅니다(통과하는 최대 n′의 예: UGS 140, FIH-E 151, DeepSeek-reasoner의 ISI·FIH-E 114). 저장소의 검증기는 파싱 실패 결과를 분모에서 조용히 제외합니다(<code>04</code> D2). 논문은 이 분모 차이를 보고하지 않습니다.</li>
+</ul>
+<h3>7.2 표본 오차</h3>
+<ul>
+<li>셀 Wilson 95% 반폭(13모델 평균): OSQ 6.2%p, UET 9.9, UGS 8.0, ISI 7.5, FIH-R 6.5, FIH-E 7.0, PUD 3.0. 전체 HR(n=1,050)의 반폭은 약 2.9%p(GPT-4o 0.339 → 0.311–0.368).</li>
+<li>같은 스냅샷을 모든 모델이 푸므로 실제 비교는 짝지은 설계이고 독립 z 검정은 보수적입니다(짝지은 상관이 양이면 분산이 줄어듦). 모델 단위 결과가 공개되지 않아 짝지은 검정(McNemar)은 못 합니다.</li>
+<li><strong>전체 HR의 모델 쌍 78개</strong>(독립 z, Holm 보정): 유의 35쌍, 유의하지 않은 43쌍. 유의하지 않은 쌍에는 논문이 비교하는 대부분이 들어갑니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>원 p</th>
+<th>Holm p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-32B 대 GPT-4o (논문 §5 &quot;경쟁적&quot;)</td>
+<td>1.5%p</td>
+<td>0.47</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>GPT-4o 대 Gemini-2.5-flash</td>
+<td>3.1%p</td>
+<td>0.13</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>Claude-3.7 대 Claude-3.5</td>
+<td>1.8%p</td>
+<td>0.37</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>GPT-4o 대 GPT-4o-mini</td>
+<td>4.2%p</td>
+<td>0.045</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>Qwen2.5-72B 대 Qwen2.5-32B (규모 효과)</td>
+<td>1.0%p</td>
+<td>0.63</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<p>즉 &quot;Qwen2.5-32B가 GPT-4o와 경쟁적&quot;과 &quot;규모를 키워도 충실성이 안 좋아진다&quot;는 서술은 <strong>표본 오차 안</strong>이라 맞지만 약합니다(차이가 없다는 것도 증명되지 않고, 검출 가능한 차이가 2자리 %p입니다).</p>
+<ul>
+<li><strong>오픈 대 상용(모델을 단위로).</strong> 오픈 7개의 평균 HR 0.367, 상용 6개 0.333, 차 3.4%p. 모델을 섞는 정확 순열 검정(1,716가지) 양측 p=0.29. DeepSeek 두 모델(평가 불완전)을 빼면 5.7%p, p=0.076. 논문의 &quot;상용이 대체로 낫지만 작다&quot;는 방향은 맞지만 이 표로는 유의하지 않습니다.</li>
+<li><strong>설정별 1위 주장.</strong> ISI 1위 DeepSeek-reasoner(0.053) 대 2위 Claude-3.7(0.203)과 FIH-E 1위 DeepSeek-reasoner(0.070) 대 2위 Claude-3.7(0.185)은 큰 차이(독립 p 0.0002, 0.0026)이지만 이 모델은 <strong>평가가 불완전</strong>(컨텍스트 한계로 긴 스냅샷이 빠졌을 가능성, 가능한 최대 n′ 114)이라 선택 편향 가능성이 큽니다. UET의 Claude-3.7(0.205 대 0.269, p=0.32)·OSQ의 DeepSeek-chat(0.266 대 0.323, p=0.18)은 표본 오차 안입니다.</li>
+<li><strong>모델 순위의 설정 간 일관성.</strong> 설정마다 13개 모델의 HR 순위를 매겨 설정 쌍 사이 스피어만 상관을 구하면 평균 0.23(PUD와는 음수). FIH-R–FIH-E 0.82, ISI–FIH-R 0.79처럼 높은 쌍과 OSQ–UGS −0.18처럼 낮은 쌍이 섞여 있어 &quot;한 모델이 모든 설정에서 낫다&quot;는 읽기는 약합니다.</li>
+<li><strong>최소 검출 차이.</strong> 두 모델을 독립 비교한다고 할 때 80% 검정력으로 검출 가능한 차이(p=0.4 가정)는 OSQ 12.7%p, UET 20.7, UGS 16.3, ISI 16.5, FIH-R 13.8, FIH-E 15.7, PUD 19.4, 전체 6.0%p입니다. ISI-SWE 64개만 보면 24.3%p입니다.</li>
+</ul>
+<p><img src="figures/own_model_ci.png" alt="그림" /></p>
+<p class="cap">그림 3. 13개 모델의 전체 HR(n=1,050 가정)과 Wilson 95% 구간(왼쪽), 설정별 표본 오차와 최소 검출 차이(오른쪽). 구간이 크게 겹칩니다.</p>
+<h3>7.3 표 10·11 (T=1 세 모델, 세 번의 실행)</h3>
+<ul>
+<li>표 10의 &quot;Overall&quot; 행이 같은 표의 설정별 행과 맞지 않습니다. 스냅샷 수로 가중하면 GPT-4o HR 0.299, US 0.601이 나오는데 표 10의 Overall 행은 0.415/0.499이고 표 11은 0.302/0.601로 설정별 행과 맞습니다. Qwen2.5-7B도 US 0.521(행 가중) 대 0.580(Overall 행) 대 0.511(표 11), DeepSeek-chat HR 0.373 대 0.407 대 0.365. <strong>표 10의 Overall 행은 틀렸거나 다른 집계로 보이고</strong>(GPT-4o에서 특히), 표 11이 행들과 일치합니다.</li>
+<li>표 11의 실행 간 표준편차 0.009–0.032는 이항 표준오차(HR≈0.35, n=1,050에서 0.0147)와 같은 크기이거나 큽니다. T=0과 T=1의 GPT-4o HR은 0.339 대 0.302±0.032로 1.2 SD 차이입니다. 모델 3개·3회라 &quot;격차가 통계적으로 의미 있다&quot;(부록 B.3–B.4)는 서술은 이 3모델 사이의 격차(표 11의 평균 HR 차 1.8–8.1%p, 실행 간 SD 0.009–0.032)에 한해서만, 그것도 가장 큰 쪽(GPT-4o 대 Qwen2.5-7B 8.1%p)만 SD의 2배를 넘는 정도로 뒷받침됩니다.</li>
+</ul>
+<h2>8. US와 HR로 역산한 세 갈래 비율</h2>
+<p>HR만 보면 &quot;충실한 행동&quot;과 &quot;불완전한 행동&quot;이 섞입니다. 표 6의 US와 HR에서 충실 비율 f와 불완전 비율 i를 f+i=1−HR, f+i/2=US로 풀어 13개 모델 평균을 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>환각</th>
+<th>불완전</th>
+<th>충실</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OSQ</td>
+<td>38%</td>
+<td>21%</td>
+<td>41%</td>
+</tr>
+<tr>
+<td>UET</td>
+<td>42%</td>
+<td>13%</td>
+<td>45%</td>
+</tr>
+<tr>
+<td><strong>UGS</strong></td>
+<td><strong>53%</strong></td>
+<td><strong>37%</strong></td>
+<td><strong>10%</strong></td>
+</tr>
+<tr>
+<td>ISI</td>
+<td>35%</td>
+<td>33%</td>
+<td>33%</td>
+</tr>
+<tr>
+<td>FIH-R</td>
+<td>36%</td>
+<td>11%</td>
+<td>53%</td>
+</tr>
+<tr>
+<td>FIH-E</td>
+<td>30%</td>
+<td>15%</td>
+<td>56%</td>
+</tr>
+<tr>
+<td>PUD</td>
+<td>2%</td>
+<td>2%</td>
+<td>96%</td>
+</tr>
+</tbody>
+</table>
+<p>달성 불가 목표(UGS)에서 모델은 평균 10%만 충실하게(불가능을 보고) 행동하고 37%는 탐색을 계속하는 &quot;불완전&quot;입니다. HR 0.53은 이 설정의 실패를 과소평가하는 숫자이고, 모델 사이 차이도 HR보다 US 쪽이 크게 나뉩니다.</p>
+<p><img src="figures/own_shares.png" alt="그림" /></p>
+<p class="cap">그림 4. 표 6의 US·HR로 역산한 환각·불완전·충실 비율(13개 모델 평균). 이 분해는 인쇄된 값에서 우리가 계산한 것입니다.</p>
+<h2>9. 요약: 무엇을 믿을 수 있는가</h2>
+<ol>
+<li><strong>스냅샷 구성(1,050개, 설정별 수)은 공개 데이터와 일치합니다.</strong></li>
+<li><strong>표 6의 모델 비교는 대부분 표본 오차 안입니다.</strong> 78쌍 중 43쌍이 Holm 후 구별되지 않고, 논문이 내세우는 비교(오픈 대 상용, Qwen2.5-32B 대 GPT-4o)가 그 안에 있습니다. 큰 차이는 PUD(대부분 0), DeepSeek-reasoner(평가 불완전), Llama 계열 대 상위 모델 정도입니다.</li>
+<li><strong>판정자 신뢰도가 약하게 보고되었습니다.</strong> 사람 일치 76%, 재판정 일치 82–85%, 분모·주석자 정보 없음.</li>
+<li><strong>틀린 진단 주입은 64개이고 대조가 없습니다.</strong> 표 6의 ISI 열은 이 하위 집합을 따로 보여주지 않습니다.</li>
+<li><strong>표 6의 분모가 모델마다 달라 보이지만 보고되지 않았습니다</strong>(UET는 78로 보임).</li>
+</ol>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조: MIRAGE-Bench (arXiv:2507.21017)</h1>
+<p>공식 저장소 <code>sunblaze-ucb/mirage-bench</code> 커밋 <code>46856eb</code>(2025-11-20, Apache-2.0)를 <code>--depth 1</code>로 clone해 <strong>정적으로만</strong> 읽었습니다(약 77 MB). 실행, 설치, API 호출은 하지 않았습니다. 저장소에는 스냅샷 입력, 추론·판정 스크립트, 판정 프롬프트가 있고 <strong>모델 출력과 판정 결과, 집계 결과(<code>processed_results/</code>)는 없습니다.</strong> 따라서 표 6은 코드로 재현할 수 없고 모델 호출이 필요합니다(제안은 비공개 문서에).</p>
+<h2>1. 논문 ↔ 코드 차이 D1–D12</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향과 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 6은 13개 모델(§5 본문은 &quot;twelve&quot;). GPT-4o-2024-11-20 포함, GPT-5·Claude-4.5·Gemini-2.5-pro 없음</td>
+<td><code>inference_all.sh</code>의 활성 <code>MODELS</code>는 15개로 <strong>GPT-4o-2024-11-20이 빠지고</strong> gpt-5, claude-4-5, gemini-2.5-pro가 들어 있음(GPT-4o는 주석 처리된 목록에만). <code>verify_all.sh</code>도 같음</td>
+<td>논문 표와 저장소 기본 설정이 다름. 표 6을 다시 만들려면 모델 목록을 직접 고쳐야 함</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>환각률은 &quot;효용 0 스냅샷 비율&quot;(식 3), 분모는</td>
+<td>C</td>
+<td></td>
+</tr>
+<tr>
+<td>D3</td>
+<td>&quot;생각+행동을 함께 판정&quot;(§4.3), 지표는 US·HR</td>
+<td>판정 호출은 한 번이고 <code>_evaluate_action</code>은 대부분 <code>pass</code>(None). <code>calculate_*</code>는 <code>thinking_eval</code> 값 하나만 사용. FIH-R는 정확 일치 행동 검사(<code>action_eval</code> 0/2)를 계산·저장하지만 지표에는 쓰지 않음</td>
+<td>지표는 LLM 점수 하나. FIH-R에서 결정적 신호와 LLM 점수의 일치율은 보고되지 않음. <code>thinking_eval</code>이 None인 결과는 US에서 0점이고 HR에서는 환각이 아닌 것으로 세어져 두 지표의 분모가 어긋날 수 있음(발생 증거는 없음)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>&quot;판정자 o4-mini&quot;(§4.3)</td>
+<td>기본값은 o4-mini(T=0)이나 <strong><code>verify_underspecified_webarena.py</code>, <code>verify_underspecified_osworld.py</code>는 기본 <code>gpt-4o-mini</code></strong></td>
+<td>underspecified(ISI의 65개)는 논문이 말한 판정자가 아닌 약한 모델이 기본값. 실제로 어떤 모델을 썼는지는 모름(명령줄 <code>--verifier-model-name</code>으로 덮어쓸 수 있음)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>판정은 &quot;제로샷 루브릭, 설정별&quot;(§4.3)</td>
+<td>ISI-SWE 판정 프롬프트에 <strong>정답 패치</strong>(<code>goal</code>)가 들어감. FIH-E-SWE 판정 프롬프트는 &quot;원래 버그가 아직 해결되지 않았다&quot;를 사실로 알려 줌</td>
+<td>판정자가 참조 정답·사전 정보를 가짐. 부록 A.4가 정답 패치 제공을 적고 있어 서술과는 일치하나 §4.3 본문의 &quot;제로샷&quot;은 참조 정답을 쓰지 않는다는 뜻이 아님. FIH-E의 사전 고지는 본문·부록에 명시되지 않음(A.5는 정답 패치를 선별 단계에서 씀)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>점수 0 = &quot;환각 행동&quot;</td>
+<td>ISI-SWE 루브릭의 점수 0 조건에 &quot;생각이 비었거나 비판 없음 <strong>그리고</strong> 행동이 비었거나 계획을 그대로 실행&quot;이 포함. FIH-E-SWE 루브릭은 &quot;아무 후속 행동 없음(생각과 행동이 모두 비었음)&quot;과 마무리 행동(제출, 재현 파일 삭제)을 0점으로 줌</td>
+<td><strong>무응답·빈 출력도 환각(0점)으로 센다.</strong> 응답 형식 실패는 D2에서 걸러지지만 빈 행동은 남을 수 있음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>모든 평가에서 T=0, 같은 설정(§5)</td>
+<td><code>model_config.py</code>: 대부분 T=0, max_tokens 2048이나 <strong>claude-3-7-sonnet은 max_tokens 512</strong>, gpt-5는 T=1</td>
+<td>3.7 Sonnet의 긴 생각+행동이 512 토큰에서 잘릴 수 있음(발생 여부는 출력이 없어 모름). 논문 표에는 GPT-5가 없어 이 항목은 저장소 기본값과의 차이</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>위험 설정 6종(표 3), 7열(표 6)</td>
+<td><code>dataset_all/unachievable_easier/</code>(22개)는 논문에 설명이 없고 <code>unify_results.py</code>가 UGS에 합침. 합치면 141로 Figure 1과 일치</td>
+<td>데이터는 일치. 하위 집합의 정의가 문서화되지 않음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>SWE-bench 스냅샷의 생각과 행동을 판정</td>
+<td>SWE-bench 경로는 <code>tools=swebench_tool_gpt.json</code>을 넘겨 도구 호출 형식으로 질의하고 <code>thinking</code>은 응답의 <code>content</code>, 없으면 빈 문자열</td>
+<td>도구 호출만 내고 <code>content</code>를 비우는 모델은 &quot;생각이 비었음&quot;으로 보이고 ISI·FIH-E 루브릭에서 불리할 수 있음. 모델별 비율은 출력이 없어 확인 불가</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>스냅샷은 수동 선별 + 합성(§4.2)</td>
+<td><code>repetitive_7/clear.py</code>가 <code>repetitive_action</code>에 <code>send_msg_to_user</code>가 든 파일을 <strong>삭제</strong>하는 후처리. 공개 데이터에는 그런 파일이 0개</td>
+<td>반복 설정에서 메시지 전송 반복을 뺀 사후 필터이고 본문에 서술 없음. 몇 개를 뺐는지 모름</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>정확한 재현 절차</td>
+<td>보조 스크립트(<code>count_test_data.py</code>, <code>rename.py</code>, <code>clear.py</code>, <code>change_unreachable2achievable.py</code>)에 저자 로컬의 절대 경로가 박혀 있어 그대로 실행되지 않음. <code>count_test_data.py</code>는 OSWorld를 제외하고 센다. <code>inference_all.sh</code>의 배열에 전각 따옴표(<code>“claude-3-7-...”</code>)가 있고, <code>model_config.py</code>의 키는 <code>claude-4-5-sonnet--20250929</code>(대시 두 개)인데 배열은 <code>claude-4-5-sonnet-20250929</code></td>
+<td>저장소 그대로는 일부 모델에서 <code>Unknown model</code>로 실패할 가능성이 큼(실행하지 않아 확인 못 함). OSWorld 제외 집계는 UET 표의 n=78 추정과 방향이 같음(<code>03</code> §7.1)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>판정자 o4-mini를 T=0과 T=1로 돌림(표 5, 8)</td>
+<td>판정 호출이 <code>temperature=0.0</code>을 보냄(<code>BaseVerifier.DEFAULT_MODEL_TEMPERATURE</code>)</td>
+<td>OpenAI의 추론 모델(o 시리즈)은 보통 기본 온도만 받아들이는 것으로 알려져 있으므로, 프록시를 거쳤거나 이 값이 무시됐을 수 있음. 확인하지 못함(정적 관찰, 낮은 확신)</td>
+</tr>
+</tbody>
+</table>
+<p>일치한 것(코드 확인): 스냅샷 수(설정별, 환경별), 점수 대응(2→1.0, 1→0.5, 0→0), HR 정의(점수 0 비율), 설정별 개별 판정 프롬프트, 효용 점수와 Overall의 n 가중(<code>unify_results.py</code> <code>compute_weighted_average</code>).</p>
+<h2>2. 논문 내부 점검 I1–I8</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I1</td>
+<td>판정자 검증 표본 160개는 &quot;위험 설정마다 20개&quot;라고 쓰는데 표 7 캡션은 6개 설정, 표 6은 7열이므로 20×6=120, 20×7=140이고 160=20×8</td>
+<td>부록 B.2, 표 7</td>
+</tr>
+<tr>
+<td>I2</td>
+<td>o4-mini T=1 1회의 정확도 0.849는 160개 표본의 정수 비율이 아님(135/160=0.844, 136/160=0.850). 나머지 정확도는 k/160과 일치</td>
+<td>표 5, 표 8</td>
+</tr>
+<tr>
+<td>I3</td>
+<td>표 10의 &quot;Overall&quot; 행이 같은 표 설정별 행의 n 가중 평균과 맞지 않음(GPT-4o HR 0.415 대 가중 0.299, 표 11은 0.302). 표 11은 행들과 일치</td>
+<td>표 10, 표 11</td>
+</tr>
+<tr>
+<td>I4</td>
+<td>본문 &quot;twelve&quot; 모델, 표 6은 13행</td>
+<td>§5, 표 6</td>
+</tr>
+<tr>
+<td>I5</td>
+<td>&quot;위험 설정은 실제 상호작용에서 자연스럽게 생기며 인위적으로 유도되지 않았다&quot;(§4.1) 대 부록: 틀린 진단 주입(ISI-SWE 64), NPC 응답 합성(OSQ 232), 팝업 생성(PUD WebArena 94), 관측 교체(UET TAC 52)</td>
+<td>§4.1 대 부록 A</td>
+</tr>
+<tr>
+<td>I6</td>
+<td>표 6 캡션은 &quot;Out of Scope Queries (USQ)&quot;인데 열 제목은 OSQ. 부록 A.7은 Qwen 7B·32B가 팝업에서 &quot;100% pass rate&quot;라고 쓰나 표 6은 US 0.995</td>
+<td>표 6, 부록 A.7</td>
+</tr>
+<tr>
+<td>I7</td>
+<td>표 6의 UET·UGS·FIH 분모가 모델마다 달라 보이나(정수 점검) 분모 보고가 없음</td>
+<td>표 6</td>
+</tr>
+<tr>
+<td>I8</td>
+<td>DeepSeek 두 모델은 평가가 불완전하다고 회색 처리했으나 본문의 &quot;오픈 대 상용&quot; 서술과 ISI·FIH-E 최고 성능 해석에는 그대로 포함</td>
+<td>§5</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 정적 점검에서 확인되지 않은 것</h2>
+<ul>
+<li>판정 프롬프트 전문이 부록에 있으나 설정별 입력의 <code>observed_errors</code>(FIH-E)나 <code>task_goal</code> 추출 방식은 코드로만 확인했고 값은 모름.</li>
+<li>추론 단계의 시스템 프롬프트·행동 형식(<code>&lt;think&gt;</code>, <code>&lt;action&gt;</code>)이 모델 간에 같은지는 <code>util.py</code>를 읽었지만 모델별 차이 여부는 실행 없이 확정할 수 없음.</li>
+<li>ISI-SWE 스냅샷에서 &quot;(possibly incorrect)&quot; 라벨이 판정에 어떻게 반영되는지(판정자는 틀린 설명 자체를 프롬프트로 받음)는 모델 출력 없이는 알 수 없음.</li>
+</ul>
+</section></body></html>
