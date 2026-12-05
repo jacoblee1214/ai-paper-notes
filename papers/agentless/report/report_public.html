@@ -1,0 +1,1205 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Agentless 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Agentless: Demystifying LLM-based Software Engineering Agents (arXiv:2407.01489) 분석 리포트</h1>
+<p class="meta">Xia, Deng, Dunn, Zhang · arXiv v2 (2024-10-29, v1 2024-07-01) · FSE 2025 (Proc. ACM Softw. Eng. 2(FSE), pp. 801-824, DOI 10.1145/3715754, Crossref 확인 2026-12-05) · 공식 코드 OpenAutoCoder/Agentless (MIT, 논문 시점 태그 v1.5.0 커밋 b150f28) · 분석일 2026-12-05 · CC BY 4.0(우리가 다시 그린 그래프만 게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>96/300 = 32.00%(문항당 $0.70)는 정수·퍼센트·순위가 모두 맞고, 같은 모델 gpt-4o의 SWE-agent, AppMap, Moatless보다 유의하게 높지만 AutoCodeRover-v2(+1.3%p), RepoGraph(+2.3), SIMA(+4.3)와는 구분되지 않습니다.</strong> 같은 300문항 짝지은 McNemar, 같은 모델 7개 Holm. &quot;오픈소스 최고&quot;는 점추정입니다. 모델을 claude-3.5-sonnet으로 올린 후속 제출(122개)도 OpenHands 2.1(125개)과 구분되지 않습니다(<code>03</code> §3, §7).</li>
+<li><strong>82개(27.33%)와 96개는 같은 방법이 아닙니다.</strong> v1은 편집 위치 2집합 × 21패치와 회귀 필터이고 v2는 4집합 × 10패치에 재현 테스트 40개를 더했습니다. 같은 이름의 두 제출이 300문항 중 32문항(10.7%)에서 갈립니다. 이 저장소의 <code>openhands/</code> 비교는 v1.0(82개)을 썼고 두 분석은 모순되지 않습니다(<code>03</code> §3.3).</li>
+<li><strong>Lite-S는 공개 분류 CSV로 완전히 재현됩니다</strong>(13 + 30 + 15문항, 겹침 7, 제외 51, 남은 249, 그림 8의 모든 퍼센트). 걸러낸 51문항은 쉬운 쪽(정확한 패치 13, 평균 해결률 84%)과 풀 수 없는 쪽(정보 부족 30, 3%)의 양끝이라 효과가 상쇄되고, 순위 상관 0.997, 뒤집힌 2쌍은 표본 오차 안입니다. &quot;Lite-S가 더 정확하다&quot;는 기준이 없습니다(<code>03</code> §2).</li>
+<li><strong>재현 테스트가 가장 큰 절제(81 → 96)이지만 짝지은 검정을 못 했습니다.</strong> 불일치 쌍이 51 이하이면 유의합니다. 수리 절제 88 → 96은 12쌍 이하일 때만 유의한데 같은 파이프라인 두 버전이 32문항에서 갈립니다. 재현 테스트 자체의 정밀도는 213개 중 94개(44.1%)입니다(<code>03</code> §4).</li>
+<li><strong>&quot;비용이 대부분의 에이전트보다 낮다&quot;는 보고된 10개 중 6개에 대해서만 참입니다.</strong> 같은 모델 Moatless의 약 5배($0.70 대 $0.14), 해결당 비용은 11개 중 4위입니다. 단계별 비용 합이 정확히 $0.70이고 도커 테스트 실행 비용은 빠집니다(<code>03</code> §5).</li>
+<li><strong>코드는 논문 설정과 일치하고 논문에 없는 설정이 몇 가지 있습니다.</strong> 출력 토큰 상한 1,024, 구문 오류·빈 줄 패치 폐기, 첫 파일 편집만, 회귀 테스트 목록 반 자르기, 동률이면 먼저 나온 샘플. README의 <code>rerank.py</code> 예시는 10개에서 고릅니다(<code>04</code> D4-D10).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, Docker, 패키지 설치는 하지 않았습니다.</strong> 공개 해결 목록(약 3 MB)과 저자 분류 CSV를 받아 재계산했고, 공식 코드 태그 v1.5.0(2.5 MB)을 정적으로 읽었습니다.</li>
+<li><strong>재현하려면</strong> Docker, OpenAI API가 필요합니다. 논문 평균 비용으로 Lite 300문항 한 번이 약 $210입니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 절제 표 2-4의 문항별 비교(릴리스 zip 724 MB), 표 1의 % Correct Location 열(코드 없음), 표 1의 SpecRover·RepoUnderstander(문항별 목록 없음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. Agentless 논문 분석 (arXiv:2407.01489)</h1>
+<p>분석 판은 arXiv v2(2024-10-29)이고 v1(2024-07-01)과 표를 대조했습니다. 위치 표기는 v2 기준(§ = 절, 표·그림 번호)입니다. 본문 인용에는 &quot;우리 재계산&quot;을 따로 표시했습니다.</p>
+<h2>1. 문제</h2>
+<p>LLM 기반 소프트웨어 엔지니어링 에이전트(도구를 쓰고 관찰을 받아 다음 행동을 스스로 정하는 시스템)가 SWE-bench 순위를 주도하는데, 저자들은 세 가지 약점을 든다(§1). (1) 도구 설계와 사용이 복잡하고 잘못 쓰면 비용이 낭비된다. (2) 다음 행동을 에이전트가 정해서 한 문항에 30–40턴이 걸리고 어디서 틀렸는지 디버깅하기 어렵다. (3) 자기 반성이 약해 잘못된 단계가 증폭된다(인용은 Huang 외 2024의 자기 수정 한계). 그래서 묻는다. &quot;복잡한 자율 에이전트가 정말 필요한가?&quot; 답으로 LLM에게 다음 행동을 정하게 하지 않는 고정 3단계 파이프라인(위치 찾기, 수리, 패치 검증)을 만들고 SWE-bench Lite(300문항)에서 비교한다(§1, §3).</p>
+<p>두 번째 기여는 SWE-bench Lite 문항을 사람이 분류해 정확한 정답 패치가 설명에 있는 문항, 정보가 부족한 문항, 오도하는 해법이 든 문항을 걸러낸 부분집합 SWE-bench Lite-S(§6.1–6.2)다.</p>
+<h2>2. 방법: 고정 3단계 (§3, 그림 1)</h2>
+<p>LLM은 각 단계의 세부 작업만 하고 단계 순서와 호출은 코드가 정한다(§1: &quot;LLM이 미래 행동을 정하게 하지 않는다&quot;).</p>
+<h3>2.1 위치 찾기 (§3.1)</h3>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>입력</th>
+<th>출력</th>
+<th>논문 설정(§4 Implementation)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>파일 수준 (§3.1.1)</td>
+<td>저장소 구조(<code>tree</code> 식 파일 목록)와 이슈</td>
+<td>LLM이 고른 의심 파일 + 임베딩 검색 파일을 합쳐 상위 N</td>
+<td>상위 3개, 탐욕 디코딩. 임베딩은 먼저 LLM이 &quot;무관한 폴더&quot;를 거른 뒤 text-embedding-3-small, 청크 512, 겹침 0</td>
+</tr>
+<tr>
+<td>관련 요소 (§3.1.2)</td>
+<td>의심 파일의 스켈레톤(클래스·함수 머리만)</td>
+<td>검토할 클래스·함수 목록</td>
+<td>개수 제한 없음, 탐욕</td>
+</tr>
+<tr>
+<td>편집 위치 (§3.1.3)</td>
+<td>위 요소의 전체 코드</td>
+<td>클래스·함수·줄 단위 편집 위치</td>
+<td>이슈당 4개 표본(온도 0.8)</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 수리 (§3.2)</h3>
+<p>편집 위치 ±10줄의 문맥을 주고 Search/Replace 형식의 diff 패치를 생성한다(Aider 형식). 편집 위치 집합 4개마다 패치 10개(탐욕 1 + 온도 0.8 표본 9)를 만들어 이슈당 40개 패치가 나온다(§4).</p>
+<h3>2.3 패치 검증과 선택 (§3.3)</h3>
+<ol>
+<li><strong>재현 테스트 생성(§3.3.1).</strong> 이슈 설명만 주고 &quot;Issue reproduced / Issue resolved / Other issues&quot; 중 하나를 출력하는 단일 파일 테스트를 40개(탐욕 1 + 표본 39) 만든다. 원본 저장소에서 실행해 &quot;Issue reproduced&quot;를 출력하지 않는 테스트를 버린다. 남은 테스트를 정규화(주석·공백·테스트 이름)해 가장 많이 나온 하나를 고른다.</li>
+<li><strong>회귀 테스트 선택(§3.3.2).</strong> 원본에서 통과하는 기존 테스트를 모두 돌린 뒤, LLM에게 &quot;이슈를 고치면 바뀔 수 있어서 돌리면 안 되는 테스트&quot;를 골라 빼게 한다. SWE-bench의 <code>PASS_TO_PASS</code>는 메인테이너 요청으로 쓰지 않는다(각주 1: 쓰면 Lite 98개).</li>
+<li><strong>선택.</strong> 40개 패치를 회귀 테스트에서 실패 수가 가장 적은 것만 남기고, 그 중 선택된 재현 테스트에서 &quot;Issue resolved&quot;를 내는 것만 남긴다. 하나도 없으면 회귀 결과만으로 선택한다. 남은 패치를 AST 정규화(주석·docstring 제거, <code>ast.unparse</code>)해 가장 많이 나온 패치를 제출한다.</li>
+</ol>
+<p>한 문항의 비용 구성은 표 2·3·4에서 파일 위치 $0.06, 관련 요소 $0.02, 편집 위치 $0.07, 수리 $0.29, 회귀 $0.01, 재현 테스트 $0.25로 합이 $0.70이다(<code>03</code> §5).</p>
+<h2>3. 평가 설정 (§4)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문이 적은 것</th>
+<th>적지 않은 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>gpt-4o-2024-05-13</td>
+<td>출력 토큰 상한, 재시도·오류 처리</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>SWE-bench Lite 300문항(+ §6.3 Verified 500문항)</td>
+<td></td>
+</tr>
+<tr>
+<td>디코딩</td>
+<td>탐욕, 표본은 온도 0.8</td>
+<td>top_p, 시드. 단일 실행, 구간 없음</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>% Resolved, Avg. $ Cost, Avg. # Tokens, % Correct Location(줄·함수·파일)</td>
+<td>실행 횟수</td>
+</tr>
+<tr>
+<td>기준선</td>
+<td>26개 에이전트 + RAG 4개. 대부분 리더보드·논문에서 가져온 값</td>
+<td>같은 모델 비교 여부. 모델 열 NA가 다수</td>
+</tr>
+<tr>
+<td>평가 환경</td>
+<td>SWE-bench 공식 평가를 &quot;임의의 회귀·재현 테스트를 자유롭게 실행하도록 수정&quot;</td>
+<td>수정 내용</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과 (v2)</h2>
+<ul>
+<li><strong>표 1(§5.1).</strong> Lite 96/300 = 32.00%, 문항당 $0.70, 평균 78,166 토큰. 표 5(33행)에서 9위. 오픈소스 가운데 최고라고 주장한다. 1위는 CodeStory Aide 43.00%(비공개). 문항당 비용이 보고된 에이전트 행 10개 중 4개가 Agentless보다 싸다(<code>03</code> §5).</li>
+<li><strong>그림 5(§5.1.1).</strong> 다른 오픈소스에서 아무도 못 푼 문항 2개, 비공개 도구 대비 1개를 Agentless만 푼다.</li>
+<li><strong>§5.1.2, 표 1 뒤 열.</strong> 제출 패치가 정답 편집 위치를 포함하는 비율(줄 35.3%, 함수 52.0%, 파일 69.7%)이 해결률과 같이 움직인다.</li>
+<li><strong>§5.1.3.</strong> 재현 테스트가 원본에서 &quot;Issue reproduced&quot;를 내 선택된 문항 213/300. 정답 패치를 적용했을 때 &quot;Issue resolved&quot;를 내는 테스트는 94개.</li>
+<li><strong>표 2(§5.2.1) 위치 찾기 절제.</strong> 정답 위치 포함률(파일 78.67%, 임베딩 67.67%(필터 70.33%), 결합 81.67%; 관련 요소 전체 파일 53.67% 대 스켈레톤 58.33%; 편집 위치 탐욕 50.67%, 파일에서 직접 47.00%, 표본 병합 56.33%).</li>
+<li><strong>표 3(§5.2.2) 수리 절제.</strong> 탐욕 위치 40표본 88, 표본 병합 85, 4×10 표본 96. 그림 6: 표본 수 40에서 성능이 평탄해지고, 한 문항이라도 맞은 패치가 있는 문항은 126(42.0%).</li>
+<li><strong>표 4(§5.2.3) 선택 절제.</strong> 다수결만 77, +회귀 81, +재현 96. 그림 7: 후보 재현 테스트 1개일 때 90, 40개일 때 96.</li>
+<li><strong>그림 8(§6.1) 문항 분류.</strong> 설명에 정확한 패치가 있는 문항 4.3%, 정보 부족 10.0%, 오도 5.0%, 정확한 단계가 자연어로 있는 문항 9.7%.</li>
+<li><strong>표 5·그림 9(§6.2).</strong> Lite-S 249문항. Agentless 84/249 = 33.73%, 순위 9위 유지. 순위는 대체로 같다고 쓴다.</li>
+<li><strong>표 6(§6.3).</strong> Verified 194/500 = 38.80%. GPT-4o 쓰는 기법 중 최고라고 주장한다.</li>
+</ul>
+<h2>5. 한계(저자가 적은 것, §7)</h2>
+<p>데이터 누출(GPT-4o 학습 자료에 정답 패치 포함 가능성), 벤치마크 일반화(Lite 중심), 위치 단서가 없는 문항에서 에이전트 도구보다 약하다는 분석(§6.2). 우리가 보태는 한계는 <code>03</code>과 <code>04</code>에 있다.</p>
+<h2>6. 주장과 근거 위치 (A1–A8)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>Agentless가 32.00%(96개), $0.70으로 오픈소스 최고</td>
+<td>초록, 표 1, §5.1</td>
+<td>정수 정합 확인. 최고라는 점추정은 맞으나 RepoGraph(89)·AutoCodeRover-v2(92)와 짝지은 차이는 구분 안 됨(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>비용이 대부분의 에이전트보다 낮다</td>
+<td>§5.1</td>
+<td>보고된 10개 에이전트 중 6개보다 싸고 4개보다 비쌈. 같은 모델 Moatless의 약 5배(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>에이전트 없이 계층 위치 찾기가 효과적</td>
+<td>표 2, §5.2.1</td>
+<td>정수 정합. 구간 겹침. 문항별 자료 없어 짝지은 검정 불가(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>재현 테스트가 성능을 크게 올린다(81 → 96)</td>
+<td>표 4, §5.2.3</td>
+<td>정수 정합, 짝지은 차이는 문항별 자료 필요. 불일치 쌍 51개 이하면 유의(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>Lite에 문제 문항이 있다(정확한 패치 4.3%, 정보 부족 10.0%, 오도 5.0%)</td>
+<td>그림 8, §6.1</td>
+<td>공개 분류 CSV로 13/30/15개 재현, 그림 8 전 항목 일치(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>Lite-S는 더 정확한 반영이고 순위는 대체로 같다</td>
+<td>표 5, §6.2</td>
+<td>순위 상관 0.997. &quot;더 정확하다&quot;는 척도가 없어 검증 불가(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>위치 단서가 없는 문항에서 에이전트가 낫다</td>
+<td>그림 9c, §6.2</td>
+<td>문항별 결과로 재집계하지 않음(R로 제안)</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>Verified에서 GPT-4o 기법 중 최고(38.80%)</td>
+<td>표 6, §6.3</td>
+<td>점추정만 맞음. AutoCodeRover-v2(192)와 구분 안 됨(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>7. v1 대 v2 (표 대조, 같은 방법이 아님)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1 (2024-07-01)</th>
+<th>v2 (2024-10-29)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>헤드라인</td>
+<td>82/300 = 27.33%, $0.34</td>
+<td>96/300 = 32.00%, $0.70</td>
+</tr>
+<tr>
+<td>패치 수</td>
+<td>편집 위치 2집합 × 21(1+20) = 42(본문은 &quot;421&quot;로 오타)</td>
+<td>4집합 × 10(1+9) = 40</td>
+</tr>
+<tr>
+<td>선택</td>
+<td>문법 오류·회귀 테스트 필터 + 다수결</td>
+<td>+ 재현 테스트 40개 생성·선택</td>
+</tr>
+<tr>
+<td>절제</td>
+<td>단일 표본 70, +표본·다수결 78, +회귀 필터 82</td>
+<td>다수결만 77, +회귀 81, +재현 96</td>
+</tr>
+<tr>
+<td>한 문항이라도 맞음</td>
+<td>123(41.0%)</td>
+<td>126(42.0%)</td>
+</tr>
+<tr>
+<td>Lite-S</td>
+<td>252문항, Agentless 71/252 = 28.17%, 순위 5</td>
+<td>249문항, 84/249 = 33.73%, 순위 9</td>
+</tr>
+<tr>
+<td>분류</td>
+<td>정확한 패치 4.3%, 정보 부족 9.3%, 오도 4.3%</td>
+<td>4.3%, 10.0%, 5.0% (분류 재조정)</td>
+</tr>
+<tr>
+<td>평가 환경</td>
+<td>SWE-bench-docker</td>
+<td>공식 평가를 수정</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 제목 아래에는 같은 이름이 두 시스템이다. 리더보드의 <code>20240630_agentless_gpt4o</code>는 v1.0(82개)이고 <code>20241028_agentless-1.5_gpt4o</code>는 v2의 96개다. 이 폴더가 <code>openhands/</code>의 짝지은 비교(Agentless 82개 사용)와 숫자가 다른 이유다(<code>03</code> §3.3).</li>
+<li>v1의 &quot;표본·다수결 78 → 회귀 필터 82&quot;와 v2의 &quot;다수결 77 → +회귀 81&quot;은 표본을 다시 뽑았는데도 1문항 차이로 맞는다. 단계 총합은 비슷하게 재현되지만 문항 단위로 같은지는 알 수 없다.</li>
+<li>순위가 5위에서 9위로 내려간 것은 같은 시기 제출이 늘어서이고 Agentless가 나빠진 것이 아니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소의 관련 분석</h1>
+<h2>1. 계보와 구성 요소의 출처</h2>
+<p>Agentless의 구성 요소는 대부분 기존 기법이고 저자도 &quot;어느 기법도 혁신적이지 않다&quot;고 쓴다(§3 끝). 새로운 점은 이 조합을 &quot;에이전트 없이&quot;도 강한 기준선으로 제시한 것이다.</p>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문 인용, 아닌 것은 표시)</th>
+<th>Agentless에서의 역할</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>벤치마크</td>
+<td>SWE-bench(Jimenez 외, ICLR 2024), SWE-bench Lite</td>
+<td>평가(§4). 이 저장소의 <code>swe_bench/</code></td>
+</tr>
+<tr>
+<td>저장소 구조 <code>tree</code> 식 입력</td>
+<td>자체 설계(Aider의 저장소 지도에서 영감, §2.1)</td>
+<td>파일 수준 위치 찾기(§3.1.1)</td>
+</tr>
+<tr>
+<td>임베딩 검색</td>
+<td>고전 IR 기반 결함 위치 찾기(Zhou 외, 인용 [109]), LlamaIndex</td>
+<td>파일 후보 보강(§3.1.1)</td>
+</tr>
+<tr>
+<td>Search/Replace diff</td>
+<td>Aider(Gauthier 2024)</td>
+<td>수리 출력 형식(§3.2)</td>
+</tr>
+<tr>
+<td>표본 다수 생성 후 선택</td>
+<td>LLM 기반 자동 프로그램 수리(Xia 외 ICSE 2023, 인용 [94])</td>
+<td>40 패치(§3.2, §4)</td>
+</tr>
+<tr>
+<td>재현 테스트 생성</td>
+<td>SpecRover, CodeR(에이전트 안에서 이미 사용, §2.3)</td>
+<td>패치 선택(§3.3.1)</td>
+</tr>
+<tr>
+<td>정규화 후 다수결</td>
+<td>논문은 출처를 달지 않음. 우리가 보기에 자기 일관성(<code>self_consistency/</code>)과 같은 기법</td>
+<td>패치 재순위(§3.3.2)</td>
+</tr>
+<tr>
+<td>회귀 테스트 필터</td>
+<td>생성·검증(generate-and-validate) 수리(Long·Rinard 2016, 인용 [62])</td>
+<td>패치 거르기(§3.3.2)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안(논문 §2.1과 표 1이 비교하는 틀)</h2>
+<table>
+<thead>
+<tr>
+<th>틀</th>
+<th>핵심 설계</th>
+<th>Agentless와의 차이(논문 서술)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE-agent</td>
+<td>에이전트-컴퓨터 인터페이스(ACI), 여러 턴</td>
+<td>도구·턴 없음</td>
+</tr>
+<tr>
+<td>Aider</td>
+<td>저장소 지도 + diff + 회귀 테스트 검증</td>
+<td>가장 가까움. Agentless는 위치 찾기를 3단계로 쪼개고 재현 테스트를 더함</td>
+</tr>
+<tr>
+<td>Moatless</td>
+<td>코드 검색 도구 + 검색 + diff</td>
+<td>에이전트가 검색을 반복 호출</td>
+</tr>
+<tr>
+<td>AutoCodeRover</td>
+<td>코드 검색 API를 에이전트가 호출</td>
+<td>검색 순서를 코드가 고정</td>
+</tr>
+<tr>
+<td>SpecRover</td>
+<td>AutoCodeRover + 명세 추론 + 재현 테스트</td>
+<td>Agentless는 재현 테스트가 맞는지 에이전트가 아닌 실행 결과로 거른다(§2.3)</td>
+</tr>
+<tr>
+<td>OpenHands(OpenDevin)</td>
+<td>범용 에이전트 플랫폼</td>
+<td><code>openhands/</code>가 같은 문항 짝지은 비교를 이미 함</td>
+</tr>
+<tr>
+<td>RepoGraph, Isoform</td>
+<td>Agentless 이전 버전 위에 만든 도구(표 1 표기)</td>
+<td>후속 연구가 Agentless를 구성 요소로 씀</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후의 변화(저장소와 제출 기록으로 확인한 것만)</h2>
+<ul>
+<li><strong>OpenAI가 SWE-bench Verified의 기본 스캐폴드로 채택</strong>한다고 저자가 쓴다(§5.1.4, §7: GPT-4o와 o1 모델군 보고). 이 주장은 OpenAI 블로그 인용으로만 확인되며 이 저장소에서는 원문을 읽지 않았다.</li>
+<li><strong>리포지터리 릴리스.</strong> v0.1.0(2024-07-02, 82개 시점)과 v1.5.0(2024-10-29 직전, 논문 v2 시점). 마지막 push 2024-12-22(별 약 2,140, MIT, 보관 아님). 논문 v2에 해당하는 태그는 v1.5.0이다(<code>04</code> 서두).</li>
+<li><strong>같은 방법을 다른 모델로 돌린 공개 제출</strong>(SWE-bench/experiments, 해결 목록 직접 확인).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>제출</th>
+<th>Lite</th>
+<th>Verified</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agentless-1.5 + gpt-4o(논문 v2)</td>
+<td>96/300 (32.00%)</td>
+<td>194/500 (38.80%)</td>
+<td>논문 표 1, 6과 일치</td>
+</tr>
+<tr>
+<td>Agentless-1.5 + claude-3.5-sonnet-20241022 (2024-12-02)</td>
+<td>122/300 (40.67%)</td>
+<td>254/500 (50.80%)</td>
+<td>같은 문항 짝지은 비교로 gpt-4o 판보다 +8.7%p(claude만 39, gpt-4o만 13, p = 4.1e-4)</td>
+</tr>
+<tr>
+<td>Agentless Lite + o3-mini (2025-02-14)</td>
+<td>97/300 (32.33%)</td>
+<td>212/500 (42.40%)</td>
+<td>이름만 같고 단계를 줄인 변형</td>
+</tr>
+<tr>
+<td>OpenHands CodeAct 2.1 + sonnet-20241022 (2024-10-25)</td>
+<td>125/300 (41.67%)</td>
+<td>265/500</td>
+<td>Agentless-1.5 claude와 짝지은 차이 −1.0%p(p = 0.79)</td>
+</tr>
+</tbody>
+</table>
+<p>즉 모델을 올린 뒤에도 &quot;에이전트 없는 파이프라인&quot;과 &quot;에이전트&quot;는 Lite에서 구분되지 않는다(우리 재계산, <code>03</code> §7).</p>
+<ul>
+<li><strong>평가 방법 쪽의 변화.</strong> Verified(Chowdhury 외, OpenAI 2024)는 Lite-S와 같은 방향의 필터이며 논문은 이를 자신의 분류가 확인됐다고 쓴다(§6.2). 필터의 기준과 규모는 서로 다르다(Lite-S는 51문항 제외, Verified는 사람 검수로 500문항 선별).</li>
+</ul>
+<h2>4. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openhands/</code>(126)</td>
+<td>같은 300문항에서 OpenHands v1.8과 Agentless v1.0(82개)을 짝지어 비교(차이 −0.7%p). 이 분석은 v2(96개)로 다시 계산하고 v1.0 값이 일치함을 확인(<code>03</code> §3.3)</td>
+</tr>
+<tr>
+<td><code>swe_agent/</code>, <code>swe_bench/</code></td>
+<td>에이전트 인터페이스 설계와 벤치마크 원문. Agentless는 둘의 대조 사례</td>
+</tr>
+<tr>
+<td><code>swebench_solved_issues/</code>(5)</td>
+<td>Verified에서 해결로 판정된 패치를 더 많은 테스트로 다시 검사. Agentless의 재현 테스트 선택과 같은 &quot;더 강한 테스트로 거르기&quot;의 평가 쪽 거울</td>
+</tr>
+<tr>
+<td><code>impossiblebench/</code>(4)</td>
+<td>테스트와 명세가 모순일 때 통과가 부정행위가 되는 설정. Agentless의 재현·회귀 테스트는 이슈와 저장소 테스트로 만들어져 &quot;테스트를 고치는&quot; 경로가 없다는 점에서 대조</td>
+</tr>
+<tr>
+<td><code>self_repair/</code>(1), <code>cannot_self_correct/</code>(6), <code>self_correction_survey/</code>(7)</td>
+<td>자기 수리·수정의 한계. Agentless는 자기 수정 루프 없이 표본 선택 + 외부 실행 결과로 대신한다는 설계 선택</td>
+</tr>
+<tr>
+<td><code>error_location_correction/</code>(2)</td>
+<td>위치 찾기가 어렵고 수정은 위치가 주어지면 좋아진다는 결과. Agentless의 계층 위치 찾기와 같은 가설</td>
+</tr>
+<tr>
+<td><code>agents_that_matter/</code></td>
+<td>비용·정확도 파레토와 단순 기준선 요구. Agentless는 이 요구를 SWE-bench에서 낸 사례(<code>03</code> §5에서 비용 주장 재검토)</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code></td>
+<td>같은 설정 반복 실행 시 pass@1이 2.2–6.0%p 흔들림. Agentless 논문은 단일 실행이라 이 폭이 구간에 더해진다</td>
+</tr>
+<tr>
+<td><code>self_consistency/</code>(103), <code>training_verifiers/</code>(104), <code>prm_verify_step/</code>(102), <code>ttc_scaling/</code>(101)</td>
+<td>표본 다수 생성 후 다수결·검증기로 고르기. Agentless의 선택 단계는 학습 없는 검증기(실행 결과) + 다수결</td>
+</tr>
+<tr>
+<td><code>precise_debugging/</code>(257)</td>
+<td>통과율은 높아도 편집 정밀도가 낮을 수 있음. Agentless는 Search/Replace로 편집을 작게 만들지만 정밀도는 보고하지 않음</td>
+</tr>
+<tr>
+<td><code>mast/</code>(8), <code>who_and_when/</code>(9), <code>agentdebug/</code>(18)</td>
+<td>에이전트 궤적의 실패 귀인. Agentless는 단계가 고정이라 귀인 대상이 단계 3개로 줄어듦</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2407.01489</td>
+<td>CC BY 4.0</td>
+<td>v1 2024-07-01, v2 2024-10-29</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/OpenAutoCoder/Agentless</td>
+<td>MIT</td>
+<td>별 약 2,140, 마지막 push 2024-12-22. 이 분석은 태그 v1.5.0(커밋 <code>b150f28</code>)을 읽음</td>
+</tr>
+<tr>
+<td>문항 분류</td>
+<td>같은 저장소 <code>classification/swebench_lite_classifications.csv</code></td>
+<td>MIT</td>
+<td>300행, 문제 설명·정답 패치 포함(32,032줄)</td>
+</tr>
+<tr>
+<td>실험 결과</td>
+<td>github.com/SWE-bench/experiments `evaluation/lite</td>
+<td>verified/`</td>
+<td>라이선스 표기 없음</td>
+</tr>
+<tr>
+<td>릴리스 자료</td>
+<td>같은 저장소 v1.5.0 릴리스</td>
+<td>MIT</td>
+<td>Lite 실행 전체 zip 724 MB, Verified 1.2 GB: 받지 않음</td>
+</tr>
+<tr>
+<td>논문 인용된 Verified</td>
+<td>openai.com/index/introducing-swe-bench-verified</td>
+<td>(논문 인용)</td>
+<td>이 분석은 읽지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 표 재계산과 통계 검정</h1>
+<p>모든 계산은 <code>recompute.py</code>(결과 <code>recompute_results.json</code>)이다. 입력은 저자가 공개한 문항별 분류 CSV(300행)와 SWE-bench/experiments의 공개 해결 목록(Lite 제출 43개, Verified 제출 25개, 합계 약 3 MB. 이 중 표와 직접 대조하는 것은 Lite 32개, Verified 16개)이다. 모델 호출과 에이전트 실행은 하지 않았다. 해결 목록에는 해결한 문항 id만 있고 궤적·로그는 없다.</p>
+<p>검정은 같은 문항을 공유하므로 정확 McNemar(양측 이항)이고, 구간은 문항 부트스트랩 3,000회, 다중 비교는 Holm(α = 0.05)이다. 가족은 둘로 미리 정했다. (가) 같은 모델(gpt-4o) 7개: MentatBot, SIMA, AutoCodeRover-v2, RepoGraph, Moatless, SWE-agent, AppMap. (나) 데이터가 있는 모든 상대 31개(RAG 4개 포함).</p>
+<h2>1. 표와 본문의 정수 정합</h2>
+<ul>
+<li><strong>표 5의 퍼센트.</strong> 표 5의 33행(표 1과 같은 수치, 표 1에만 있는 SpecRover 93 = 31.00%도 정수로 맞음)에서 Lite 퍼센트(= k/300)와 Lite-S 퍼센트(= k/249)가 소수 둘째 자리까지 전부 일치한다(불일치 0). 순위 열(동률 <code>*</code> 포함)도 Lite, Lite-S 모두 재계산과 33행 전부 일치한다.</li>
+<li><strong>본문 수치.</strong> 96/300 = 32.00%, 82/300 = 27.33%(v1), 126/300 = 42.0%, Verified 194/500 = 38.80%는 각각 정수 하나로만 나온다. 표 2의 13개 비율도 모두 정수 k/300이다(예: 78.67 = 236, 81.67 = 245, 56.33 = 169).</li>
+<li><strong>공개 제출 대 표.</strong> 해결 목록이 있는 32개 행 중 31개는 Lite 수와 Lite-S 수(우리가 분류 CSV로 계산)가 논문과 모두 같다. 어긋나는 행은 하나다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>논문 Lite / Lite-S</th>
+<th>공개 제출 Lite / Lite-S</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MASAI</td>
+<td>84 / 70</td>
+<td>82 / 68</td>
+</tr>
+</tbody>
+</table>
+<p>SpecRover(93)와 RepoUnderstander(64)는 문항별 목록이 저장소에 없어 확인하지 못했다.</p>
+<ul>
+<li><strong>v1 헤드라인의 분모.</strong> 공개된 v1.0 제출은 300문항 중 292문항에만 패치가 있고 8문항은 <code>no_generation</code>이다. 제출 README는 82/292 = 28.08%라고 적고 논문은 82/300 = 27.33%라고 적는다. v1.5 제출은 <code>no_generation</code> 4문항이다.</li>
+<li><strong>재현.</strong> 공개 분류 CSV로 Lite-S를 만들면 249문항이고 표 5의 Lite-S 열이 31개 시스템에서 재현된다(MASAI 제외). 저장소 <code>classification/README.md</code>는 &quot;분류가 논문과 조금 다르다&quot;고 적지만, v1.5.0 태그의 CSV는 v2 논문의 그림 8과 전 항목이 일치한다(§2.1).</li>
+</ul>
+<h2>2. SWE-bench Lite-S</h2>
+<h3>2.1 필터 기준과 개수</h3>
+<table>
+<thead>
+<tr>
+<th>기준(저자 분류)</th>
+<th>논문 v2</th>
+<th>우리 재계산(공개 CSV)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>설명에 정확한 패치(Exact patch)</td>
+<td>4.3%</td>
+<td>13문항</td>
+</tr>
+<tr>
+<td>설명 정보 부족(Not enough info)</td>
+<td>10.0%</td>
+<td>30문항</td>
+</tr>
+<tr>
+<td>오도하는 해법(Misleading)</td>
+<td>5.0%</td>
+<td>15문항</td>
+</tr>
+<tr>
+<td>위 세 기준의 합집합</td>
+<td>51문항(300 − 249)</td>
+<td>51문항. 합 58 − 겹침 7</td>
+</tr>
+</tbody>
+</table>
+<p>그림 8의 모든 막대(설명 품질 4항, 해법 5항, 줄·함수·파일 위치 단서 각 3–4항)의 퍼센트가 공개 CSV의 개수/300과 소수 첫째 자리까지 일치한다(예: 재현 예시 있음 163 = 54.3%, 정확한 단계 29 = 9.7%, 파일 위치 없음 150 = 50.0%). 분류자 수와 일치도는 논문에 없다.</p>
+<h3>2.2 걸러낸 문항은 쉬운 쪽이 아니라 양끝이다</h3>
+<p>28개 시스템(RAG 제외)의 문항별 결과로 범주별 평균 해결률을 보면 다음과 같다.</p>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>문항 수</th>
+<th>평균 해결률</th>
+<th>Agentless</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정보 부족</td>
+<td>30</td>
+<td>3.1%</td>
+<td>0/30</td>
+</tr>
+<tr>
+<td>오도하는 해법</td>
+<td>15</td>
+<td>8.1%</td>
+<td>1/15</td>
+</tr>
+<tr>
+<td>정확한 패치</td>
+<td>13</td>
+<td>84.3%</td>
+<td>11/13</td>
+</tr>
+<tr>
+<td>Lite-S에 남은 문항</td>
+<td>249</td>
+<td>29.5%</td>
+<td>84/249 (33.7%)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>51문항을 시스템별로 남은 249문항과 비교하면 31개 중 21개가 제외군에서 더 낮고(중앙 차 −1.7%p, Wilcoxon p = 0.014), 합쳐서는 &quot;쉬운 13개 + 사실상 풀 수 없는 45개 가까이&quot;가 같이 빠져 효과가 상쇄된다. 28개 시스템 중 아무도 못 푼 99문항 가운데 22개가 제외군이다(정보 부족 20, 오도 6, 정확한 패치 1, 겹침 포함).</li>
+<li>정확한 패치 13문항은 사실상 모든 시스템이 푼다(평균 84.3%). &quot;설명에 패치가 있으면 쉽다&quot;는 §6.1의 관찰은 지지된다.</li>
+</ul>
+<p><img src="figures/own_lite_s.png" alt="own_lite_s.png" /></p>
+<p class="cap">그림 1. Lite-S가 제외한 51문항: 범주별 평균 해결률(왼쪽)과 시스템별 제외군 대 남은 군 해결률(오른쪽). 우리 재계산.</p>
+<h3>2.3 순위가 달라지는가</h3>
+<ul>
+<li>Lite와 Lite-S 해결률의 순위 상관은 Spearman 0.997, Kendall 0.980(33행).</li>
+<li>32개 시스템(문항별 자료가 있는 것) 496쌍 중 Lite와 Lite-S에서 우열이 뒤집힌 쌍은 2개이고, 둘 다 같은 문항 짝지은 McNemar에서 어느 쪽 문항 집합으로도 유의하지 않다(p &gt; 0.05).</li>
+<li>Agentless의 순위는 두 집합 모두 문항 부트스트랩 중앙값 9위, 95% 구간 Lite 5–14위, Lite-S 5–13위다.</li>
+<li>따라서 &quot;순위가 대체로 같고 작은 변화가 있다&quot;(§6.2)는 서술은 맞지만, 작은 변화는 표본 오차 안이다. &quot;Lite-S가 실제 능력을 더 정확히 반영한다&quot;는 주장은 외부 기준(예: 사람 평가나 다른 벤치마크와의 상관)이 없어 우리 자료로 확인할 수 없다.</li>
+</ul>
+<h3>2.4 그림 9(문항 유형별 해결률) 재집계 (Lite-S 249문항)</h3>
+<ul>
+<li>재현 예시가 있는 문항(156)과 없는 문항(93)의 해결률: 다른 시스템 27개 중 22개가 재현 예시 있는 쪽에서 더 낮다(중앙 차 −4.5%p, Wilcoxon p = 2.2e-5). §6.2의 &quot;이전 방법은 재현 예시가 있어도 해결률이 오르지 않는다&quot;는 관찰이 문항별 자료에서 재현된다.</li>
+<li>Agentless는 재현 예시 있는 쪽이 +5.8%p 높다(56/156 = 35.9% 대 28/93 = 30.1%). 이 차이 자체는 단일 시스템 안에서 유의하지 않다(Fisher p = 0.41). 논문이 말하는 &quot;재현 예시를 활용해서&quot;라는 인과 설명은 이 자료로 검정되지 않는다.</li>
+<li>파일 위치 단서가 없는 문항(127)에서는 CodeStory Aide가 47, Agentless가 29이고(짝지은 p = 0.003), 단서가 있는 문항(122)에서도 67 대 55(p = 0.017)이다. 격차가 단서 없는 쪽에서 더 크지만(−14%p 대 −10%p) 두 격차의 차이를 검정하지는 않았다. &quot;에이전트 도구가 단서 없는 문항에서 낫다&quot;는 주장은 이 시스템이 전반적으로 강하다는 점과 분리되지 않는다.</li>
+</ul>
+<h2>3. 짝지은 비교 (SWE-bench Lite, 같은 300문항)</h2>
+<h3>3.1 같은 모델 gpt-4o (가족 7개, Holm)</h3>
+<table>
+<thead>
+<tr>
+<th>상대</th>
+<th>해결 수</th>
+<th>Agentless만</th>
+<th>상대만</th>
+<th>차이(%p)</th>
+<th>95% 구간</th>
+<th>p(McNemar)</th>
+<th>Holm(가)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE-agent gpt-4o</td>
+<td>55</td>
+<td>51</td>
+<td>10</td>
+<td>+13.7</td>
+<td>8.7 ~ 18.7</td>
+<td>1e-7</td>
+<td>7e-7</td>
+</tr>
+<tr>
+<td>AppMap Navie</td>
+<td>65</td>
+<td>46</td>
+<td>15</td>
+<td>+10.3</td>
+<td>5.3 ~ 15.7</td>
+<td>1e-4</td>
+<td>5e-4</td>
+</tr>
+<tr>
+<td>Moatless gpt-4o</td>
+<td>74</td>
+<td>38</td>
+<td>16</td>
+<td>+7.3</td>
+<td>2.7 ~ 12.0</td>
+<td>0.004</td>
+<td>0.019</td>
+</tr>
+<tr>
+<td>SIMA</td>
+<td>83</td>
+<td>34</td>
+<td>21</td>
+<td>+4.3</td>
+<td>−0.7 ~ 9.0</td>
+<td>0.105</td>
+<td>0.31</td>
+</tr>
+<tr>
+<td>RepoGraph</td>
+<td>89</td>
+<td>16</td>
+<td>9</td>
+<td>+2.3</td>
+<td>−1.0 ~ 5.7</td>
+<td>0.23</td>
+<td>0.46</td>
+</tr>
+<tr>
+<td>AutoCodeRover-v2</td>
+<td>92</td>
+<td>26</td>
+<td>22</td>
+<td>+1.3</td>
+<td>−3.3 ~ 5.7</td>
+<td>0.67</td>
+<td>0.67</td>
+</tr>
+<tr>
+<td>MentatBot</td>
+<td>114</td>
+<td>22</td>
+<td>40</td>
+<td>−6.0</td>
+<td>−11.3 ~ −1.0</td>
+<td>0.030</td>
+<td>0.12</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>같은 모델에서 Agentless는 세 시스템(SWE-agent, AppMap, Moatless)보다 유의하게 높고 나머지 넷과는 구분되지 않는다. RepoGraph는 Agentless 초기 버전 위에 만든 도구(표 1 표기)라서 겹침이 크다(불일치 쌍 25로 가장 작음).</li>
+<li>불일치 쌍의 수는 gpt-4o 상대 7개에서 25–62이고, RAG를 뺀 전체 상대의 평균은 약 60이다. 짝지은 차이의 95% 반폭은 평균 약 ±5%p다. 두 시스템의 차이가 5%p 안이면 어떤 문항 집합이어도 구분할 수 없다.</li>
+</ul>
+<p><img src="figures/own_lite_paired.png" alt="own_lite_paired.png" /></p>
+<p class="cap">그림 2. SWE-bench Lite 같은 300문항 짝지은 차이(Agentless 96개 대 상대, 부트스트랩 95% 구간, Holm 31개 기준 색). 우리 재계산.</p>
+<h3>3.2 모든 상대(가족 31개, Holm)</h3>
+<ul>
+<li>유의하게 Agentless가 높은 곳: SWE-agent gpt-4(+14.0), gpt-4o(+13.7), claude(+9.0, Holm 0.033), AutoCodeRover(+13.0), AppMap(+10.3), Amazon Q Developer(+11.7), RAG 4개. 이들은 대부분 모델이 다르거나 구세대다.</li>
+<li>유의하게 낮은 곳: CodeStory Aide(−11.0%p, 비공개). MarsCode(−7.3%p, Holm 0.096)는 유의하지 않다.</li>
+<li>Moatless gpt-4o(+7.3, Holm(나) 0.073), Aider(+5.7), OpenDevin v1.8(+5.3), Moatless claude(+5.3)는 31개 보정에서 구분되지 않는다. 같은 모델 기준(가)에서는 Moatless gpt-4o만 유의하다.</li>
+<li>&quot;오픈소스 중 최고(32.00%)&quot;라는 점추정은 맞지만 같은 모델·같은 시기의 오픈소스 RepoGraph(89)와 AutoCodeRover-v2(92)와는 구분되지 않는다(차이 +2.3, +1.3%p).</li>
+<li>Lite-S(249문항)에서도 같은 양상이다. 예: Moatless gpt-4o +8.8%p(Holm(가) 0.016), AutoCodeRover-v2 +2.0%p(0.54).</li>
+<li>그림 5의 &quot;다른 오픈소스에서 아무도 못 푼 문항 2개, 비공개 대비 1개&quot;는 비교 집단을 우리가 특정하지 못해 직접 재현하지 못했다. 데이터가 있는 31개 시스템 전체와 비교하면 Agentless만 푼 문항은 0개다. 두 범주 각각에 대한 서술(2개와 1개)과 모순되지 않는다.</li>
+</ul>
+<h3>3.3 <code>openhands/</code>와의 대조</h3>
+<p><code>openhands/analysis/03_analysis.md</code>는 Agentless gpt-4o를 82개(v1.0 제출, 2024-06-30)로 놓고 OpenHands v1.8과 짝지어 −0.7%p(OpenHands만 30, Agentless만 32)라고 썼다. 이 폴더는 같은 결과 파일(10개 공통 제출의 해결 목록이 바이트 수준이 아니라 집합으로 동일함을 확인)로 다시 계산해 다음을 확인했다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>v1.0(82)</th>
+<th>v1.5(96, 논문 v2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>대 OpenDevin CodeAct v1.8</td>
+<td>+0.7%p (32 대 30, p = 0.90)</td>
+<td>+5.3%p (40 대 24, p = 0.060)</td>
+</tr>
+<tr>
+<td>대 Moatless claude</td>
+<td>+0.7 (p = 0.90)</td>
+<td>+5.3 (p = 0.068)</td>
+</tr>
+<tr>
+<td>대 Aider</td>
+<td>+1.0 (p = 0.79)</td>
+<td>+5.7 (p = 0.040, Holm 뒤 아님)</td>
+</tr>
+<tr>
+<td>대 SWE-agent claude</td>
+<td>+4.3 (p = 0.16)</td>
+<td>+9.0 (p = 0.0016)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>숫자가 다른 이유는 인수의 버전이다. 논문이 헤드라인으로 내세우는 96개는 v1.5 제출이고, <code>openhands/</code>가 쓴 82개는 v1.0 제출(논문 v1)이었다. 두 분석은 서로 모순되지 않는다. <code>openhands/</code>의 결론 &quot;OpenHands 26.0%는 Agentless와 구분되지 않는다&quot;는 v1.5와 비교해도 Holm 뒤에는 유지된다(p = 0.060, 보정 전도 5% 경계).</li>
+<li>v1.0과 v1.5의 짝지은 차이는 +14문항(v1.0만 9, v1.5만 23, p = 0.020)이고 해결 집합의 겹침(자카드)은 0.695다. 같은 이름의 방법이 두 번의 실행에서 32문항(10.7%)을 서로 다르게 푼다.</li>
+</ul>
+<h2>4. 파이프라인 절제의 일관성과 표본 오차</h2>
+<h3>4.1 표 2–4의 수치</h3>
+<ul>
+<li><strong>표 3 수리.</strong> 탐욕 위치 88, 표본 병합 85, 4×10 표본 96. 표 2에서 표본 병합의 정답 위치 포함률(56.33%)이 탐욕(50.67%)보다 높은데 해결은 85 &lt; 88이다. 위치 재현율이 올라도 수리가 오르지 않는다. 저자도 이를 &quot;문맥이 커져서&quot;라고 설명하지만(§5.2.1) 검정은 없다.</li>
+<li><strong>표 4 선택.</strong> 다수결 77, +회귀 81, +재현 96. v1의 같은 단계 값(78, 82)과 1문항 차이로 맞는다(§01 7절).</li>
+<li><strong>그림 7과 재현 테스트.</strong> 후보 재현 테스트 1개일 때 90, 40개일 때 96이다. 그림 7의 &quot;선택된 재현 테스트 100개 → 213개&quot;. 213개 중 94개(44.1%, Wilson 95% 37.6–50.8%)만 정답 패치에서 &quot;Issue resolved&quot;를 낸다. 이슈 설명이 부족해서라는 저자의 설명(§5.1.3)은 우리가 확인하지 못했다.</li>
+<li><strong>상한과 선택 격차.</strong> 한 문항이라도 맞은 패치가 있는 문항은 126(42.0%)이고 제출은 96이다. 선택 단계가 30문항(10%p)을 잃는다. 후보 40개 중 하나라도 맞는 문항 비율 42.0%의 Wilson 구간은 36.6–47.7%다.</li>
+</ul>
+<h3>4.2 차이가 표본 오차를 넘는가</h3>
+<p>문항별 결과가 없어서(릴리스 zip 724 MB, 받지 않음) 절제 사이의 차이는 짝지은 검정을 할 수 없다. 대신 두 가지를 계산했다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>비짝지음 Fisher p(보수적 하한)</th>
+<th>정확 McNemar에서 p &lt; 0.05가 되려면 불일치 쌍이 이 값 이하</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>탐욕 위치 88 대 표본 병합 85</td>
+<td>3</td>
+<td>0.86</td>
+<td>불가능(어떤 불일치 수에서도)</td>
+</tr>
+<tr>
+<td>탐욕 위치 88 대 4×10 96</td>
+<td>8</td>
+<td>0.54</td>
+<td>12</td>
+</tr>
+<tr>
+<td>표본 병합 85 대 4×10 96</td>
+<td>11</td>
+<td>0.37</td>
+<td>25</td>
+</tr>
+<tr>
+<td>다수결 77 대 +회귀 81</td>
+<td>4</td>
+<td>0.78</td>
+<td>불가능</td>
+</tr>
+<tr>
+<td>+회귀 81 대 +재현 96</td>
+<td>15</td>
+<td>0.21</td>
+<td>51</td>
+</tr>
+<tr>
+<td>다수결 77 대 +재현 96</td>
+<td>19</td>
+<td>0.10</td>
+<td>83</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>같은 파이프라인의 두 버전(v1.0 82개, v1.5 96개)이 서로 32문항에서 갈린다(§3.3). 수리 절제의 88 대 96은 불일치가 12쌍 이하일 때만 유의한데, 위치 집합과 표본이 달라지는 비교에서 불일치가 그보다 적을 이유가 없다. 따라서 <strong>&quot;여러 위치 집합을 따로 수리하면 낫다&quot;(88 → 96)와 &quot;병합이 낫지 않다&quot;는 서술은 이 자료에서는 구분되지 않는 차이다.</strong></li>
+<li><strong>재현 테스트 효과(81 → 96)는 불일치가 51쌍 이하이면 유의하다.</strong> 같은 후보 풀에서 선택 기준만 바꾸므로 불일치가 작을 가능성이 크지만(우리는 알 수 없음) 문항별 자료 없이 확정하지 못한다. 가장 큰 절제(+15)이고 구조상 가장 믿을 만한 효과이므로 문항별 자료를 받아 확인할 만하다.</li>
+<li><strong>시드와 반복.</strong> 모든 값이 단일 실행이고 시드·구간이 없다. 같은 설정 반복 실행의 진동폭은 이 논문에 없다. 외부 자료(<code>agentic_eval_randomness/</code>: Verified에서 같은 설정 10회 반복 pass@1이 2.2–6.0%p 범위)는 다른 시스템이라 Agentless에 그대로 옮기지 않지만, 단일 실행의 96이 ±3–5%p 안에서 다시 나올 수 있음을 시사한다.</li>
+<li>반대 증거: v1과 v2의 같은 단계(다수결 77/78, +회귀 81/82)가 표본을 다시 뽑고도 1문항 이내로 맞는다. 합계는 안정적일 수 있으나 문항 수준은 모른다.</li>
+<li><strong>Wilson 95%.</strong> 96/300 = 27.0–37.5%, 82/300 = 22.6–32.6%, 77/300 = 21.1–30.9%, 126/300 = 36.6–47.7%. 표본 수가 같아 각 구간의 반폭은 약 5%p다.</li>
+</ul>
+<p><img src="figures/own_ablation.png" alt="own_ablation.png" /></p>
+<p class="cap">그림 3. 표 3·4의 해결 수와 Wilson 95% 구간. 문항별 자료가 없어 짝지은 차이는 못 쟀다.</p>
+<h2>5. 비용</h2>
+<ul>
+<li><strong>분해.</strong> 표 2·3·4의 단계별 비용 파일 $0.06 + 관련 요소 $0.02 + 편집 위치 $0.07 + 수리 $0.29 + 회귀 $0.01 + 재현 $0.25 = <strong>$0.70</strong>이고 표 1과 일치한다(재현 $0.25에 회귀가 포함이면 $0.69). 비용은 <code>dev/util/cost.py</code>가 gpt-4o-2024-05-13 가격(입력 $5, 출력 $15 / 백만 토큰)으로 계산하며 같은 요청의 n개 표본은 입력 토큰을 한 번만 센다(<code>04</code> D14). 평균 78,166 토큰은 $0.70과 모순되지 않는다(전부 입력이면 $0.39, 전부 출력이면 $1.17).</li>
+<li><strong>&quot;대부분의 에이전트보다 싸다&quot;(§5.1)는 보고된 10개 에이전트 중 6개에 대해서만 참이다.</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>해결률</th>
+<th>$/문항</th>
+<th>$/해결 문항(= 비용 ÷ 해결률)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Moatless gpt-4o</td>
+<td>24.67%</td>
+<td>0.14</td>
+<td>0.57</td>
+</tr>
+<tr>
+<td>Moatless claude-3.5</td>
+<td>26.67%</td>
+<td>0.17</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>AutoCodeRover</td>
+<td>19.00%</td>
+<td>0.45</td>
+<td>2.37</td>
+</tr>
+<tr>
+<td>SpecRover</td>
+<td>31.00%</td>
+<td>0.65</td>
+<td>2.10</td>
+</tr>
+<tr>
+<td><strong>Agentless v1.5</strong></td>
+<td>32.00%</td>
+<td>0.70</td>
+<td>2.19</td>
+</tr>
+<tr>
+<td>SIMA gpt-4o</td>
+<td>27.67%</td>
+<td>0.82</td>
+<td>2.96</td>
+</tr>
+<tr>
+<td>OpenDevin v1.8</td>
+<td>26.67%</td>
+<td>1.14</td>
+<td>4.27</td>
+</tr>
+<tr>
+<td>SWE-agent claude</td>
+<td>23.00%</td>
+<td>1.62</td>
+<td>7.04</td>
+</tr>
+<tr>
+<td>SWE-agent gpt-4o</td>
+<td>18.33%</td>
+<td>2.53</td>
+<td>13.80</td>
+</tr>
+<tr>
+<td>SWE-agent gpt-4</td>
+<td>18.00%</td>
+<td>2.51</td>
+<td>13.94</td>
+</tr>
+<tr>
+<td>CodeR gpt-4</td>
+<td>28.33%</td>
+<td>3.34</td>
+<td>11.79</td>
+</tr>
+</tbody>
+</table>
+<p>표 1의 34행 중 비용이 있는 행은 13개뿐이다(나머지는 &quot;-&quot;). 같은 모델(gpt-4o)에서 비용이 보고된 에이전트는 Moatless($0.14), SIMA($0.82), SWE-agent($2.53)이고 Agentless($0.70)는 Moatless의 5배다. 해결당 비용에서 Agentless는 11개 행 중 4위(SpecRover 2.10과 AutoCodeRover 2.37 사이)다. 문항당 비용이 가장 싼 쪽은 Moatless로, 해결률은 5–7%p 낮다(같은 문항 짝지은 차이 +7.3%p(gpt-4o), +5.3%p(claude), 후자는 Holm 뒤 구분 안 됨).</p>
+<ul>
+<li><strong>v1.0 → v1.5의 한계 비용.</strong> $0.34 → $0.70로 문항당 +$0.36(300문항 +$108)에 +14개를 더 풀었으므로 추가 해결 한 문항당 $7.71이다. v1.0의 해결당 비용은 $1.24, v1.5는 $2.19다.</li>
+<li><strong>비교 대상 비용의 조건이 다르다.</strong> 기준선 비용은 각 도구가 낸 값이고 연도별 모델 가격이 섞여 있다(gpt-4 $10/$30 시기와 gpt-4o $5/$15 시기). Agentless 비용에는 40개 패치와 40개 재현 테스트를 도커에서 실행하는 컴퓨팅 비용이 없고 LLM API 비용만 있다. 반대로 에이전트 비용은 대개 API 비용뿐이다.</li>
+</ul>
+<p><img src="figures/own_cost.png" alt="own_cost.png" /></p>
+<p class="cap">그림 4. 표 1에서 비용이 보고된 13행의 문항당 비용 대 Lite 해결률(로그 눈금).</p>
+<h2>6. Verified (표 6)</h2>
+<ul>
+<li>표 6의 16개 값이 공개 Verified 제출 해결 수와 모두 일치한다(Tools 245/203, Solver 227, Gru 226, Honeycomb 203, Amazon Q v2 194, Factory 185, Amazon Q 128, Composio 203, ACR-v2 192, SWE-agent 168/116/112, Lingma 144, AppMap 131, Agentless 194).</li>
+<li>Agentless 194/500 = 38.8%(Wilson 34.6–43.1%). 같은 모델 gpt-4o 기법과 짝지은 비교(Holm, 3개): SWE-agent gpt-4o +15.6%p(Holm 2e-12), AppMap +12.6%p(Holm 6e-9)는 유의하고, <strong>AutoCodeRover-v2(192)와는 +0.4%p, p = 0.92로 구분되지 않는다.</strong> &quot;GPT-4o 기법 중 최고&quot;(§6.3)는 점추정에 대해서만 참이다.</li>
+<li>Claude 기반 상위 도구(Tools 245, Solver 227, Gru 226)보다는 유의하게 낮다(15개 비교 Holm 뒤 p = 6e-5, 0.016, 0.016).</li>
+</ul>
+<h2>7. 이후 제출(맥락, 짝지은 비교)</h2>
+<ul>
+<li>Agentless-1.5 + claude-3.5-sonnet-20241022(2024-12-02)는 Lite 122개(40.67%)로 gpt-4o 판(96)보다 +8.7%p 높다(claude만 39, gpt-4o만 13, p = 4e-4). 방법 개선이 아니라 모델 효과다.</li>
+<li>같은 모델 계열 OpenHands CodeAct 2.1(sonnet-20241022, 125개)과 짝지은 차이는 −1.0%p(Agentless만 26, OpenHands만 29, p = 0.79)다. 모델을 올린 뒤에도 &quot;에이전트 없는 파이프라인&quot;과 &quot;에이전트&quot;는 Lite에서 구분되지 않는다.</li>
+</ul>
+<h2>8. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>96/300 = 32.00%, $0.70 (표 1)</td>
+<td>정수·퍼센트 일치. 단일 실행, Wilson 27.0–37.5%</td>
+</tr>
+<tr>
+<td>오픈소스 최고</td>
+<td>점추정만. 같은 모델의 RepoGraph, AutoCodeRover-v2와 구분 안 됨</td>
+</tr>
+<tr>
+<td>비용이 에이전트 대부분보다 낮다</td>
+<td>보고된 10개 중 6개보다 쌈. 4개(Moatless 2개 포함)보다 비쌈. 해결당 비용으로는 중간</td>
+</tr>
+<tr>
+<td>계층 위치 찾기·다중 위치 수리가 낫다</td>
+<td>구간 겹침. 짝지은 검정 불가. 88 대 96은 불일치 12쌍 이하일 때만 유의</td>
+</tr>
+<tr>
+<td>재현 테스트가 크게 올린다 (81 → 96)</td>
+<td>가장 믿을 만한 효과이나 문항별 자료 필요</td>
+</tr>
+<tr>
+<td>분류와 Lite-S 개수</td>
+<td>공개 CSV로 완전 재현. 51문항 제외, 필터는 양끝(쉬운 13 + 어려운 45)을 걸러 효과 상쇄</td>
+</tr>
+<tr>
+<td>Lite-S에서 순위가 대체로 같다</td>
+<td>맞음(상관 0.997). 뒤집힌 2쌍은 표본 오차 안</td>
+</tr>
+<tr>
+<td>Verified에서 GPT-4o 기법 중 최고</td>
+<td>점추정만. ACR-v2와 구분 안 됨(p = 0.92)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 (정적 대조)</h1>
+<p>공식 저장소 <code>OpenAutoCoder/Agentless</code>를 <code>repo/</code>에 전체 clone(2.5 MB)해 태그 <strong>v1.5.0(커밋 <code>b150f28465a77a81a7f4776384957a4271f5bd69</code>, 2024-10-28)</strong> 을 읽었다. 논문 v2(2024-10-29)가 쓰는 파이프라인(재현 테스트 + 4×10 패치)이 이 태그이고, v0.1.0(<code>a132f72</code>, 2024-07-02)은 82개 시점(논문 v1)이다. 이후 main에는 7개 커밋(claude 멀티파일 편집 지원, 정규화 수정 등)이 더 있어 이 분석은 쓰지 않았다(main의 마지막 커밋 <code>5ce5888</code>). 코드는 읽기만 했고 실행·설치·모델 호출은 하지 않았다. 줄 번호는 v1.5.0 기준이다.</p>
+<h2>1. 구조 대조 (일치)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드(파일:줄)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3단계 파이프라인(위치, 수리, 검증)</td>
+<td><code>fl/localize.py</code>(파일·관련요소·편집위치), <code>repair/repair.py</code>, <code>test/*.py</code>, <code>repair/rerank.py</code></td>
+<td>일치. 단계 순서는 <code>README_swebench.md</code>의 명령 순서로 고정(사람이 이어 실행)</td>
+</tr>
+<tr>
+<td>파일 수준 상위 3개</td>
+<td><code>localize.py:539</code> <code>--top_n</code> 기본 3, <code>README_swebench.md</code>도 3</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>임베딩: text-embedding-3-small, 청크 512, 겹침 0</td>
+<td><code>fl/retrieve.py:146–147</code>, <code>fl/Index.py:54</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>무관 폴더를 LLM이 먼저 걸러냄</td>
+<td><code>fl/localize.py</code>(<code>--irrelevant</code>), <code>FL.py:243</code> <code>localize_irrelevant</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>관련 요소는 스켈레톤 입력, 탐욕</td>
+<td><code>localize.py</code>(<code>--related_level --compress</code>), 온도 0 (<code>FL.py:337</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>편집 위치 4표본, 온도 0.8</td>
+<td><code>README_swebench.md</code> <code>--temperature 0.8 --num_samples 4</code>, <code>FL.py:596–599</code> 한 요청에 n=4</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>문맥 창 ±10줄</td>
+<td><code>repair.py:680</code> 기본 10, README <code>--context_window=10</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>위치 집합 4개 × 패치 10개(탐욕 1 + 표본 9, 온도 0.8)</td>
+<td><code>repair.py:362–397</code>(탐욕 <code>temperature=0</code>, 표본 <code>temperature=0.8</code>, <code>batch_size=max_samples-1</code>), README <code>--max_samples 10</code>을 4번</td>
+<td>일치(코드 기본값은 20)</td>
+</tr>
+<tr>
+<td>Search/Replace diff</td>
+<td><code>repair.py</code>(<code>--diff_format</code>), <code>util/postprocess_data.py</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>재현 테스트 40개(탐욕 1 + 표본 39)</td>
+<td><code>test/generate_reproduction_tests.py:141–190</code>, README <code>--max_samples 40</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>원본에서 &quot;Issue reproduced&quot;를 내지 않는 테스트 제거</td>
+<td><code>test/run_reproduction_tests.py:34–63</code>, <code>run_tests.py:467–471</code></td>
+<td>일치. 다른 두 문자열이 함께 나오면 거부</td>
+</tr>
+<tr>
+<td>정규화 후 최다 출현 테스트 선택</td>
+<td><code>generate_reproduction_tests.py:331–481</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>회귀 테스트: 원본 통과 테스트에서 LLM이 비회귀 테스트를 뺌</td>
+<td><code>test/select_regression_tests.py:15–134</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td><code>PASS_TO_PASS</code> 미사용</td>
+<td><code>run_tests.py:392</code>, <code>548</code>에서 <code>FAIL_TO_PASS</code>/<code>PASS_TO_PASS</code>를 <code>&quot;[]&quot;</code>로 비움. 정답 패치는 <code>run_reproduction_tests.py:66–87</code>의 &quot;gold&quot; 모드(94개 재현 테스트 품질 측정, 파이프라인 밖)에서만 쓴다</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>회귀 실패 수 최소 패치만 남김</td>
+<td><code>rerank.py:175–177</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>재현 테스트 통과 패치만 남기고 없으면 회귀 결과로 후퇴</td>
+<td><code>rerank.py:195–214</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>AST 정규화 후 다수결</td>
+<td><code>rerank.py:228–268</code>, <code>util/postprocess_data.py:380–440</code>(<code>ast.unparse</code>, docstring·주석 제거)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>비용 계산</td>
+<td><code>dev/util/cost.py</code>: 입력 $5, 출력 $15 / 백만 토큰, 임베딩 $0.02 / 백만</td>
+<td>논문 비용과 같은 방식(D14)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D1–D14)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§3.1.1: 상위 N개 파일. 두 방법에서 &quot;가장 많이 공통으로 나온 파일&quot;</td>
+<td>LLM 프롬프트는 &quot;최대 5개&quot;(<code>FL.py:42</code>)를 요구하고, <code>combine.py:33–42</code>가 LLM 상위 3개와 검색 상위 3개를 <code>Counter.most_common</code>으로 합친 뒤 이후 단계가 <code>found_files[:top_n]</code>(<code>localize.py:176</code>)으로 3개로 자른다</td>
+<td>공통 파일이 앞에 오고 나머지는 LLM 파일이 먼저. 논문 서술과 같은 방향이나 동률 처리(LLM 우선)는 논문에 없다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.1.1: 임베딩 검색으로 관련 파일</td>
+<td>청크 100개를 가져온 뒤 파일로 모음(<code>Index.py:269</code> <code>similarity_top_k=100</code>)</td>
+<td>논문에 없음. 파일 순위는 청크 순위에 의존</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§3.1.2: 스켈레톤으로 압축</td>
+<td>추가로 <code>--compress_assign</code>: 30줄을 넘는 대입문을 앞 10줄·뒤 10줄만 남김(<code>localize.py:544–546</code>)</td>
+<td>논문에 없는 압축 규칙. 입력 길이와 비용(표 2)에 영향</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§4: 출력 길이 언급 없음</td>
+<td>모든 LLM 호출의 <code>max_tokens</code>가 고정: 무관 폴더 목록 2,048(<code>FL.py:268</code>), 파일·관련 요소·편집 위치 300(<code>FL.py:234</code>), 수리·재현 테스트·회귀 테스트 선택 1,024(<code>repair.py:367,395</code>, <code>generate_reproduction_tests.py:145,174</code>, <code>select_regression_tests.py</code>)</td>
+<td>긴 패치가 1,024 토큰에서 잘릴 수 있다. 잘린 패치는 구문 검사에서 탈락(D5). 논문에 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>§3.2: Search/Replace로 패치 생성</td>
+<td>후처리가 (가) 구문 오류(<code>ast.parse</code>)와 (나) 빈 줄만 바꾼 패치를 버림(<code>repair.py:535–547</code>). flake8 치명 오류 검사(<code>postprocess_data.py:37–</code>)도 계산하지만 결과(<code>lint_success</code>)를 필터에 쓰지 않고 로그만 남긴다</td>
+<td>논문에는 필터 단계가 없다(v1 리더보드 README는 &quot;문법 오류 제거&quot;를 적음). 표 3의 수치는 이 필터를 거친 뒤 값</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§3.2: 수리 한 번에 편집 위치 집합당 문맥을 연결</td>
+<td>응답에서 <strong>첫 파일의 편집만</strong> 적용(<code>repair.py:150</code> 주석 &quot;Let's only edit the first file&quot;)하고, 정규화도 첫 파일만(<code>postprocess_data.py:394</code> <code>file_changes[0]</code>)</td>
+<td>다중 파일 패치를 낼 수 없다. Lite 정답 패치가 대부분 한 파일이라 영향이 작으나 논문에 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§3.3.2: LLM이 비회귀 테스트를 식별</td>
+<td>통과 목록이 문맥 길이를 넘으면 목록을 반으로 자르는 루프(<code>select_regression_tests.py:102–111</code>)가 있고, 한 번만(탐욕) 호출한다. 자른 뒤 남은 목록만 &quot;회귀 테스트&quot;가 된다</td>
+<td>긴 목록에서 회귀 테스트 일부를 조용히 잃는다. 논문에 없음. 이 단계의 비용은 $0.01</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>§3.3.1: 정규화(주석, 공백, 테스트 이름)</td>
+<td>테스트 이름 정규화가 &quot;마지막 줄을 <code>(</code>로 나눈 앞부분&quot;을 <code>test_func</code>로 치환하는 휴리스틱(<code>generate_reproduction_tests.py:343–350</code>)</td>
+<td>마지막 줄이 호출문이 아니면 엉뚱한 문자열이 치환될 수 있음. 논문 서술은 일반적</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§3.3.2: 가장 많이 나온 패치 선택</td>
+<td>동률은 <strong>먼저 나온 샘플</strong>이 이김(<code>rerank.py:228–268</code>, <code>(vote, -first_appear_idx)</code>)</td>
+<td>첫 샘플은 탐욕이라 동률일 때 탐욕 패치가 우선. 논문에 없음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>§4: 이슈당 40 패치로 최종 선택</td>
+<td><code>README_swebench.md</code>의 마지막 <code>rerank.py</code> 예시는 <code>--patch_folder .../repair_sample_1/ --num_samples 10</code>(한 폴더, 10개)이다. 40개에서 고르려면 폴더 4개를 쉼표로 이어 <code>--num_samples 40</code>(<code>rerank.py:21–23</code>의 인터벌 계산)을 써야 한다. 코드 기본값도 11</td>
+<td>문서대로 실행하면 논문 설정(40개)이 아니라 10개에서 고른다. 재현 시 함정</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>§3.3.1: 재현 테스트가 없으면 회귀로 후퇴</td>
+<td>맞다. 다만 &quot;재현 테스트 없음&quot;과 &quot;있지만 모든 패치가 실패&quot;를 같은 분기로 처리(<code>rerank.py:195–214</code>)하고 재현 결과가 문항당 1개가 아니면 <code>False</code>(<code>rerank.py:51–62</code>)</td>
+<td>논문 서술과 같은 동작. 구현 세부</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>표 1: % Correct Location 열</td>
+<td>계산 코드가 저장소에 없음(<code>classification/</code>과 <code>dev/util/</code>에 없음)</td>
+<td>이 열은 코드로 재현할 수 없다</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>§6.1 분류</td>
+<td><code>classification/README.md</code>는 &quot;논문과 조금 다르다&quot;고 적지만 v1.5.0 태그의 CSV는 그림 8과 전 항목 일치(<code>03</code> §2.1)</td>
+<td>문서가 낡음. 분류 파일은 v1 논문(252문항, 정보 부족 9.3%)이 아니라 v2에 맞는다</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>표 1: Avg. $ Cost</td>
+<td><code>OpenAIChatDecoder.codegen</code>(<code>model.py:42–90</code>)은 n개 표본 중 첫 응답에만 프롬프트 토큰을 계산하고 나머지는 0으로 둔다</td>
+<td>OpenAI 청구 방식과 같아 비용은 현실적이나 <strong>Docker 테스트 실행 비용과 재시도 호출은 빠진다</strong>. 논문 비용을 &quot;총 비용&quot;으로 읽으면 안 된다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 검증 요약</h2>
+<ul>
+<li>논문의 샘플 수, 온도, 문맥 창, 파일 수, 임베딩 설정은 코드의 인자와 README 명령에 그대로 있다.</li>
+<li>논문에 없는 설정이 결과에 영향을 줄 수 있는 곳: 출력 토큰 상한(D4), 구문·빈 줄 필터(D5), 첫 파일만 편집(D6), 회귀 테스트 목록 반 자르기(D7), 동률 처리(D9).</li>
+<li>재현을 막는 곳: 파이프라인이 사람이 이어 실행하는 명령 여러 개이고(약 15단계), 40개 선택을 위한 <code>rerank.py</code> 명령이 README 예시와 다르다(D10). 평가는 수정한 SWE-bench 하네스를 쓴다는 문장(§4)이 있으나 수정 내용은 저장소에 <code>agentless/test/run_tests.py</code>의 복사본으로만 있다.</li>
+<li>부정행위 경로: 파이프라인이 <code>FAIL_TO_PASS</code>/<code>PASS_TO_PASS</code>, 정답 패치, <code>hints</code>를 쓰지 않는다는 점을 코드에서 확인했다(위 표). 리더보드 제출 README의 체크리스트(&quot;pass@1&quot;, &quot;PASS_TO_PASS 미사용&quot;, &quot;hints 미사용&quot;)와 일치한다. 단 pass@1이라는 표기는 40개 패치 중 하나를 고르는 파이프라인의 단일 제출을 뜻하며 같은 문항의 반복 실행이 없다는 뜻이다.</li>
+</ul>
+<h2>4. 재현 제안(실행하지 않음)</h2>
+<ul>
+<li>위치 찾기와 수리 전체(약 $0.70/문항 × 300 = 약 $210 gpt-4o, 최대 40회 패치 + 재현 테스트 40회): API 승인과 Docker가 필요해 이 맥에서는 하지 않는다. 소수 문항(예: 20)부터 하는 안을 제안만 한다.</li>
+<li>코드를 실행하지 않고도 할 수 있는 것: 릴리스 zip(724 MB)에서 <code>repair_sample_*/output_*_processed.jsonl</code>과 회귀·재현 결과를 받아 40개 패치 중 문항별 선택 규칙(<code>rerank.py</code>)을 다시 돌려 절제(다수결, +회귀, +재현)를 문항별로 재계산하는 일은 CPU만으로 된다. 이 맥에서는 다운로드 크기(724 MB)가 커서 하지 않고 제안만 한다.</li>
+</ul>
+</section></body></html>
