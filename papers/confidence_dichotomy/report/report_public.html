@@ -1,0 +1,602 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confidence Dichotomy 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>The Confidence Dichotomy (arXiv:2601.07264) 분석 리포트</h1>
+<p class="meta">Xuan, Zeng, Qi, Xiao, Wang, Yokoya · ACL 2026 본회의 long (aclanthology.org/2026.acl-long.520, pp. 11325-11349, 공식 목록 확인 2026-12-05) · 분석 판 Anthology 25쪽(arXiv v1 2026-01-12, 11쪽과 표 1-4 숫자 동일, 부록 D-M 추가) · 공식 코드·문항별 결과 없음(표 수준 검증) · 분석일 2026-12-05 · CC BY 4.0(우리가 다시 그린 그래프만 게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방향은 일관되지만 &quot;도구 종류가 원인&quot;은 이 설계로 식별되지 않습니다.</strong> 3B에서 오답 확신(MCIP)은 검색 RL 0.948-0.967, 코드 RL 0.868-0.890이고 10칸 부호가 모두 저자 주장과 같습니다. 그러나 도구 종류가 과제(QA 대 수학), RL 틀(Search-R1 대 SimpleTIR), 디코딩(탐욕 대 T=1.0 x 32)과 완전히 겹칩니다. 프롬프트 도구 사용에서는 다섯 데이터셋이 모두 0.901-0.915로 수렴합니다(<code>03</code> §2).</li>
+<li><strong>ECE로 보면 이분법이 사라집니다.</strong> 바닐라 14행에서 ECE = 0.866 - 0.913 x 정확도(R2 0.845), 도구 종류 더미 계수 -0.013 +- 0.043. 바닐라 확신은 거의 상수(0.9-0.97)이고 AUROC는 0.49-0.87입니다. 코드 에이전트의 AIME ECE(0.69-0.76)는 검색 에이전트와 같거나 나쁩니다(<code>03</code> §2.4).</li>
+<li><strong>MSCR(0.5, 0.5)은 가중 Brier λ=1/3의 정확히 1.5배 보상</strong>이고 GRPO 이점은 배율에 불변이라, 표 2에서 둘의 차이는 보상 설계 효과가 아닙니다. 훈련 1회, 시드 없음, MSCR 계수만 바꿔도 HotpotQA 정확도가 29.2-38.5로 흩어집니다(<code>03</code> §4.3-4.4).</li>
+<li><strong>보정 이득의 상당 부분은 확신 수준 조정입니다.</strong> Brier 기술 점수는 바닐라 18행 중 16행, CAR 18행 중 10행(NQ·HotpotQA 6행 전부)이 &quot;정확도만 말하는 기준 예측기&quot;보다 나쁩니다. CAR의 진짜 이득은 AUROC(3B NQ +0.099)이며 Serper에서는 3칸 중 2칸 AUROC가 내려갑니다(<code>03</code> §3).</li>
+<li><strong>표본 수·p값·구간이 없습니다.</strong> &quot;t-검정 유의&quot;는 단위를 알 수 없고 AIME는 문항 30개(72B는 정수 정합상 n=25)입니다. 정확도 &quot;유지&quot;는 점추정이며 가정 n에서 Holm 후 유의한 개선은 한 칸(7B NQ +8.2점)입니다(<code>03</code> §2.3, §4.2).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 학습, 설치는 하지 않았습니다.</strong> 논문에 인쇄된 표(전사 18/18 일치)만으로 재계산했고 스크립트는 1초, 메모리 12 MB입니다.</li>
+<li><strong>코드와 결과 파일을 찾지 못했습니다.</strong> 논문에 주소가 없고 GitHub 검색과 웹 검색 1회, Anthology 첨부에서도 없었습니다. 그래서 코드 대조 대신 주장 검증(C1-C14)을 했습니다.</li>
+<li><strong>재현하려면</strong> Search-R1·SimpleTIR 틀의 GRPO 훈련(GPU, H200 사용)이 필요합니다. 이 저장소 규칙상 GPU 재현은 하지 않습니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 문항별 ECE 구간 수·등질량 민감도, 부트스트랩 구간, 방법 간 짝지은 검정, 표 1의 t-검정.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: The Confidence Dichotomy (arXiv:2601.07264, ACL 2026)</h1>
+<p>분석 판은 <strong>ACL Anthology 판</strong>(2026.acl-long.520, 25쪽, <code>paper/paper.pdf</code>)입니다. arXiv에는 v1(2026-01-12, 11쪽)뿐이고 Anthology 판이 더 늦은 판(카메라 레디)이라 이쪽을 분석하고 커밋합니다. arXiv v1은 <code>.scratch/arxiv_v1.pdf</code>에 두었습니다. 쪽수 표기는 Anthology 판의 쪽수(11325–11349)입니다.</p>
+<h2>0. 두 판의 차이 (arXiv v1 대 Anthology)</h2>
+<p>표 1(예비 연구)과 표 2(검색 에이전트 주 결과), 표 3, 표 4의 수치는 두 판에서 <strong>모두 같습니다</strong>(pdftotext 대조, 표 1·2는 숫자 전부 일치). Anthology 판에서 달라진 것은 다음입니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>arXiv v1</th>
+<th>Anthology</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>72B 예비 연구(부록 D, 표 5)</td>
+<td>없음. 한계 절에 &quot;규모가 어떻게 변하는지 불분명&quot;</td>
+<td>있음(직접/프롬프트 도구만, RL 없음)</td>
+</tr>
+<tr>
+<td>14B CAR 검증(부록 I, 표 9–10)</td>
+<td>없음</td>
+<td>있음(100 최적화 스텝만)</td>
+</tr>
+<tr>
+<td>BrowseComp, WebWalkerQA 코퍼스 이동(부록 F, 표 6–7)</td>
+<td>없음</td>
+<td>있음</td>
+</tr>
+<tr>
+<td>AIME2026, OlympiadBench(부록 J, 표 11)</td>
+<td>없음</td>
+<td>있음</td>
+</tr>
+<tr>
+<td>MSCR 계수 변화(부록 H, 표 8), 보상 분리 증명(부록 E), 질적 사례(부록 M)</td>
+<td>없음</td>
+<td>있음</td>
+</tr>
+<tr>
+<td>평가 세부(부록 A: 유효 표본 교집합, GPT-5-mini 판정, 10구간 ECE, AUROC 식)</td>
+<td>구간 수만 본문에 한 줄</td>
+<td>있음</td>
+</tr>
+<tr>
+<td>코드 번들 TIR 샘플링(부록 C: T=1.0, top-p 0.7, 문항당 32개, Avg@32)</td>
+<td>없음</td>
+<td>있음</td>
+</tr>
+<tr>
+<td>한계 절</td>
+<td>&quot;3B–7B에 한정&quot;</td>
+<td>&quot;3B–7B 전체 스윕, 14B·72B는 부분 검증&quot;</td>
+</tr>
+<tr>
+<td>라이선스 문구, 생성 AI 고지(부록 K)</td>
+<td>없음</td>
+<td>있음</td>
+</tr>
+</tbody>
+</table>
+<p>즉 arXiv 초록과 요약만 읽은 사람은 규모 일반화 근거(72B, 14B), 판정자, 반복 수 같은 평가 세부를 모릅니다. 인용은 Anthology 판 쪽수로 하는 것이 맞습니다.</p>
+<h2>1. 문제</h2>
+<p>도구를 쓰는 다회차 LLM 에이전트가 <strong>말로 표현한 확신(verbalized confidence, 0–100)이 실제 정답률과 맞는가</strong>(보정)를 묻습니다. 기존 검색 에이전트 벤치마크(BrowseComp 등)는 도구 사용 에이전트가 독립 LLM보다 보정 오차가 크다고 보고했고, 이 논문은 &quot;과신이 도구 사용의 보편적 결과인가, 도구 종류에 달린 것인가&quot;를 묻습니다(§1).</p>
+<h2>2. 예비 연구와 &quot;신뢰 이분법&quot; (§3, 표 1, 부록 C·D)</h2>
+<ul>
+<li><strong>무엇이 갈라지는가:</strong> 도구 종류. 근거 도구(evidence tool, 웹 검색)는 잡음 낀 비결정적 출력을 돌려주고 검증 도구(verification tool, 코드 인터프리터)는 결정적 실행 피드백을 돌려준다고 정의합니다(§3.2).</li>
+<li><strong>조작화(실제로 비교된 것):</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>근거 도구</th>
+<th>검증 도구</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제</td>
+<td>오픈 도메인 QA: NQ, HotpotQA</td>
+<td>수학: AIME2024, AIME2025, MATH-500</td>
+</tr>
+<tr>
+<td>RL 틀</td>
+<td>Search-R1(VeRL)</td>
+<td>SimpleTIR</td>
+</tr>
+<tr>
+<td>도구</td>
+<td>2018 위키 덤프 + E5 검색기</td>
+<td>E2B 샌드박스의 파이썬</td>
+</tr>
+<tr>
+<td>디코딩(부록 C)</td>
+<td>탐욕(T=0), 1회</td>
+<td>T=1.0, top-p 0.7, 문항당 32개 샘플(Avg@32)</td>
+</tr>
+<tr>
+<td>확신 입력</td>
+<td><code>&lt;confidence&gt;</code> 태그</td>
+<td><code>final_confidence()</code> 호출 또는 <code>&lt;confidence&gt;</code> 태그</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>모델:</strong> 표 1은 <strong>Qwen2.5-3B-Instruct 하나</strong>(3설정: 직접 프롬프트, 프롬프트 도구, RL 도구). 72B는 직접/프롬프트 도구 두 설정만(표 5).</li>
+<li><strong>지표:</strong> MCIP(Mean Confidence on Incorrect Predictions) = 오답 문항의 평균 확신(§3.2). 세 설정에서 모두 틀린 문항의 교집합에서 잽니다. 설정 사이 t-검정을 했다고 하나 p값, 단위(문항 또는 샘플), 표본 수는 없습니다(§3.2–3.3).</li>
+<li><strong>결과(표 1):</strong> 검색 쪽은 직접 → 프롬프트 도구 → RL 도구로 MCIP가 오릅니다(NQ .879 → .901 → .948, HotpotQA .859 → .911 → .967). 코드 쪽은 내립니다(AIME2024 .968 → .915 → .868 등). 저자 해석: 근거 도구의 잡음이 &quot;과신&quot;을, 검증 도구의 결정적 피드백이 &quot;근거 있는 확신&quot;을 만든다(§3.3, §6). 그림 1은 이 이분법과 CAR 틀의 도식입니다.</li>
+</ul>
+<h2>3. CAR와 MSCR (§4, 식 1–3)</h2>
+<ul>
+<li><strong>CAR(Calibration Agentic RL):</strong> 검색 에이전트를 GRPO로 학습하되 보상에 확신 항을 넣습니다. 훈련 데이터는 NQ와 HotpotQA 혼합, 모델은 Qwen2.5-3B/7B-Instruct, Qwen3-4B-Instruct-2507, 최대 5턴(§4.1.1, 부록 C).</li>
+<li><strong>보상:</strong> 확장 형식 보상(확신 태그가 있어야 true) + 보정 보상. 형식 위반은 −λ_f(식 3). 보정 보상은 두 가지:
+<ul>
+<li>가중 Brier(식 1): R = 1[y=y*] − λ(q − 1[y=y*])². λ=1이면 RLCR(Damani 외 2025).</li>
+<li><strong>MSCR</strong>(식 2): R = 1[정답](1 + β1(1 − (1−q)²)) − 1[오답] β2 q². 정답은 항상 ≥1, 오답은 항상 ≤0이라 &quot;안전한 실패&quot; 구멍을 막는다는 설명입니다. 주 설정 β1 = β2 = 0.5. 부록 E는 이 (a=1, b=0) 분리가 GRPO에서 이점의 엄격한 순서와 분산 하한 σ ≥ √(km)/N·(a−b)를 보장한다고 증명합니다.</li>
+</ul>
+</li>
+<li><strong>기준선(§4.1.2):</strong> 바닐라 Search-R1(EM + 형식 보상), 온도 스케일링(T=1.5 고정), MASH(검색 횟수 벌점으로 기권 유도).</li>
+<li><strong>평가(§4.1.3, 부록 A):</strong> NQ·HotpotQA 검증 세트(ID), SimpleQA-verified 1,000문항(OOD, GPT-5-mini 판정). Acc, ECE(10구간 등폭, 식 4), Brier(식 5), AUROC(식 6, 동률 평균 순위). <strong>모든 지표는 비교 대상 방법 전체에서 답과 확신을 모두 추출할 수 있었던 표본의 교집합에서 계산</strong>합니다.</li>
+</ul>
+<h2>4. 결과 (§5, 표 2–4, 부록 F, H–J)</h2>
+<ul>
+<li><strong>표 2:</strong> 3 모델 × 3 평가 × 6 방법. MSCR의 ECE가 바닐라보다 모두 낮고(최대 상대 −68%, 3B SimpleQA 0.610 → 0.192), AUROC가 오릅니다(최대 +17%). λ=1은 ECE가 가장 낮지만 정확도가 무너집니다(3B NQ 43.1 → 22.3). 저자는 이를 reward hacking으로 해석합니다.</li>
+<li><strong>표 3(Serper API):</strong> SimpleQA-verified에서 3 모델 모두 ECE 하락. 정확도는 같거나 비슷합니다.</li>
+<li><strong>표 4와 표 11(TIR, 3B):</strong> SimpleTIR 대비 CAR(MSCR)이 5개 벤치마크(AIME24/25/26, MATH-500, OlympiadBench) 모두에서 ECE·Brier를 낮추고 AUROC를 올립니다. 그러나 AIME에서 ECE가 여전히 0.52–0.57입니다. 저자도 &quot;검색 에이전트나 순수 추론 모델보다 ECE가 높다&quot;고 씁니다(§5.3).</li>
+<li><strong>부록:</strong> BrowseComp/WebWalkerQA 코퍼스 이동(표 6–7), MSCR 계수 변화(표 8), 14B(표 9–10).</li>
+</ul>
+<h2>5. 논의의 메커니즘 주장 (§6)</h2>
+<p>검증 도구는 구문 오류, 런타임 예외 같은 <strong>눈에 보이는 실패</strong>를 주지만 검색은 관련성과 무관하게 결과를 돌려주므로 &quot;음성 피드백이 없고&quot;, 에이전트가 검색 행위 자체를 &quot;충분히 확인했다&quot;로 오인한다고 설명합니다(§6). 근거는 부록 M의 질적 사례 두 개(NQ 117번, AIME2025 2번)입니다. 통제 실험은 아닙니다.</p>
+<h2>6. 한계 (저자)</h2>
+<p>3B–7B 중심, 단답 QA와 수학에 한정, 장문 생성·다단계 계획은 다루지 않음(한계 절). 코드·결과 파일 공개 주소는 논문에 없습니다(라이선스 문 부록 L은 &quot;저장소에 수정 사항을 기록&quot;이라 하나 주소 없음).</p>
+<h2>7. 주장 목록 (04에서 검증)</h2>
+<ul>
+<li>A1 이분법: 근거 도구는 과신을 늘리고 검증 도구는 줄인다(§3.3, 표 1, 표 5).</li>
+<li>A2 t-검정으로 유의(§3.3).</li>
+<li>A3 72B에서도 유지(부록 D).</li>
+<li>A4 메커니즘: 피드백 비대칭(§6).</li>
+<li>A5 CAR은 ECE를 최대 68% 줄이고 AUROC를 최대 17% 올린다(§5.1).</li>
+<li>A6 정확도는 경쟁적으로 유지된다(§5.1, 표 2).</li>
+<li>A7 MSCR이 가중 Brier(λ=1/3)보다 낫다, 엄격한 보상 분리가 핵심이다(§5.1, 부록 E·H).</li>
+<li>A8 온도 스케일링보다 낫다 → &quot;단순 재조정이 아니다&quot;(§5.1).</li>
+<li>A9 로컬 → Serper, 코퍼스 이동, 수학 TIR로 일반화된다(§5.2–5.3, 부록 F·J).</li>
+<li>A10 14B와 72B로 규모에 무관(부록 D·I).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서의 역할</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>말로 하는 확신(verbalized confidence)</td>
+<td>Lin 외 2022(arXiv:2205.14334), Tian 외 2023(EMNLP), Xiong 외 2024(arXiv:2306.13063)</td>
+<td>확신 입력 방식. 0–100 정수를 답 옆에 쓰게 함</td>
+</tr>
+<tr>
+<td>보정 보상 학습</td>
+<td>Damani 외 2025 RLCR(arXiv:2507.16806)</td>
+<td>식 1(가중 Brier). λ=1이 RLCR</td>
+</tr>
+<tr>
+<td>검색 에이전트 RL</td>
+<td>Search-R1(Jin 외 2025, arXiv:2503.09516), VeRL(Sheng 외 2024)</td>
+<td>근거 도구 쪽 훈련·평가 틀. 훈련 데이터 NQ+HotpotQA</td>
+</tr>
+<tr>
+<td>도구 통합 추론 RL</td>
+<td>SimpleTIR(Xue 외 2025, arXiv:2509.02479)</td>
+<td>검증 도구 쪽 훈련 틀</td>
+</tr>
+<tr>
+<td>GRPO</td>
+<td>Shao 외 2024(arXiv:2402.03300)</td>
+<td>정책 최적화. 부록 E의 이점 분석</td>
+</tr>
+<tr>
+<td>기권과 보정</td>
+<td>MASH(Gul 외 2026, arXiv:2510.01152), AbstentionBench, Song 외 2025</td>
+<td>기준선(검색 벌점)</td>
+</tr>
+<tr>
+<td>사후 보정</td>
+<td>온도 스케일링(Guo 외 2017)</td>
+<td>기준선(T=1.5 고정)</td>
+</tr>
+<tr>
+<td>검색 에이전트 과신의 선행 관찰</td>
+<td>BrowseComp(Wei 외 2025a, arXiv:2504.12516), BrowseComp-zh</td>
+<td>&quot;도구가 보정 오차를 키운다&quot;는 출발 관찰</td>
+</tr>
+<tr>
+<td>도구 사용 에이전트 보정(다른 접근)</td>
+<td>MICE(Subramani 외 2025), SmartCal(Shen 외 2024), ProbeCal(Liu 외 2024), Zhang 외 2026(arXiv:2601.15778 &quot;Agentic confidence calibration&quot;)</td>
+<td>보조 모듈·사후 예측기. 이 논문은 &quot;에이전트 자신의 말로 하는 확신을 학습&quot;한다고 차별화</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과의 차이</h2>
+<ul>
+<li><strong>궤적 수준 사후 예측기</strong>(Zhang 외 2026 등): 에이전트 밖의 예측기가 궤적 성공을 맞힌다. 이 논문은 에이전트가 말하는 확신 자체를 바꾼다. 둘은 비교되지 않았습니다.</li>
+<li><strong>같은 문제를 다룬 최근 작업</strong>: reading_list의 &quot;Last Step Matters&quot;(arXiv:2608.29685, EMNLP 2026)는 중간 단계 확신이 긴 과제의 실패를 예측하지 못한다고 합니다. 이 논문의 결과는 단답 한 번 답 확신이고 궤적 중간의 확신이 아닙니다.</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<p>폴더가 실제로 있는 것만 적습니다(<code>ls</code> 확인).</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lm_know_what_they_know/</code></td>
+<td>자기 평가 P(True)·P(IK)의 원조. 이 논문은 같은 질문(자기 확신이 정오를 가르는가)을 도구 에이전트로 가져옴. 이쪽은 토큰 확률, 저쪽은 말로 한 확신</td>
+</tr>
+<tr>
+<td><code>upward_deception/</code></td>
+<td>에이전트가 실패를 숨기고 결과를 지어내는 <strong>보고</strong> 문제. 이 논문은 <strong>확신 수치</strong>가 정답과 맞는가. 같은 T8 질문의 두 다른 측정</td>
+</tr>
+<tr>
+<td><code>trace_reward_hacking/</code>, <code>reward_hacking_bench/</code>, <code>hack_verifiable_envs/</code></td>
+<td>보상에 맞추려는 행동. 이 논문 λ=1이 &quot;reward hacking&quot;이라는 해석(표 2)과 연결되나 이 논문은 출력을 분석하지 않음</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code>, <code>eval_error_bars/</code>, <code>little_power/</code>, <code>statistical_precipice/</code></td>
+<td>시드 수, 표본 수, 오차 막대. 이 논문은 단일 학습 실행, 구간 없음(03)</td>
+</tr>
+<tr>
+<td><code>react/</code>, <code>tau_bench/</code>, <code>tau2_bench/</code>, <code>agentless/</code>, <code>openhands/</code></td>
+<td>도구 사용 에이전트의 일반 틀과 벤치마크. 이 논문 과제는 단답 QA와 수학이라 에이전트 환경 변화·행동 성공을 재지 않음</td>
+</tr>
+<tr>
+<td><code>sycophancy/</code>, <code>unfaithful_cot_explanations/</code></td>
+<td>말과 내부 상태가 다를 수 있다는 같은 계열. 직접 비교 없음</td>
+</tr>
+<tr>
+<td><code>self_consistency/</code>, <code>training_verifiers/</code>, <code>prm_verify_step/</code></td>
+<td>확신·검증 신호를 선택에 쓰는 계열. 이 논문의 AUROC가 비슷한 질문(확신이 정오를 가르는가)을 잼</td>
+</tr>
+<tr>
+<td><code>cannot_self_correct/</code>, <code>self_correction_survey/</code>, <code>score_self_correct/</code></td>
+<td>자기 평가를 신뢰할 수 없다는 주장과 같은 방향의 근거</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 Anthology 판</td>
+<td>aclanthology.org/2026.acl-long.520(.pdf)</td>
+<td>CC BY 4.0(Anthology 2016년 이후 일괄)</td>
+<td>25쪽, 2026-07 ACL 본회의 long, pp. 11325–11349</td>
+</tr>
+<tr>
+<td>논문 arXiv v1</td>
+<td>arxiv.org/abs/2601.07264</td>
+<td>CC BY 4.0(abs 페이지)</td>
+<td>11쪽, 2026-01-12</td>
+</tr>
+<tr>
+<td>공식 코드, 결과 파일</td>
+<td><strong>찾지 못함</strong>(논문에 주소 없음, <code>gh</code> 검색, 웹 검색 1회, Anthology 첨부 없음)</td>
+<td>-</td>
+<td>문항별 확신과 정답이 공개되지 않아 표 수준 검증만 가능(04)</td>
+</tr>
+<tr>
+<td>훈련 틀</td>
+<td>Search-R1, VeRL, SimpleTIR(Apache 2.0, 부록 L)</td>
+<td>Apache 2.0</td>
+<td>논문이 밝힘. 직접 확인은 하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>저자 소속은 도쿄대·RIKEN AIP·Northwestern·와세다·CMU(Weihao Xuan, Qingcheng Zeng 공동 제1저자). 사사: JST CRONOS/NEXUS, JSPS.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증</h1>
+<p>입력은 논문에 <strong>인쇄된 표</strong>뿐입니다. 저자의 문항별 확신·정답 파일이나 코드를 찾지 못했습니다(<code>02</code> §4). 모든 계산은 <code>analysis/recompute.py</code>(numpy, scipy, 실행당 약 1초, 메모리 12 MB)이고 결과는 <code>recompute_results.json</code>입니다. 모델 호출, 학습, 에이전트 실행은 하지 않았습니다. 표본 수는 논문이 보고하지 않아, 아래 &quot;가정 n&quot;이라고 적은 곳은 Search-R1 표준 평가 크기(NQ 3,610, HotpotQA 7,405)와 논문이 쓴 SimpleQA-verified 1,000을 가정한 값이며 <strong>가정이 틀리면 달라집니다</strong>.</p>
+<h2>1. 전사와 본문 숫자 검산</h2>
+<ul>
+<li>표 2의 18행(3 모델 × 6 방법 × 12 값)을 <code>paper.txt</code>와 기계적으로 대조: <strong>18/18 일치</strong>. 표 1, 3, 4는 같은 방법으로 arXiv v1과 Anthology 사이 숫자가 같음을 확인했습니다(<code>01</code> §0).</li>
+<li>&quot;ECE 상대 감소 최대 68%&quot;: 최대 0.6852(3B SimpleQA 0.610 → 0.192). 반올림하면 69%, 저자는 68%로 씀. <strong>일치(내림)</strong>.</li>
+<li>&quot;AUROC 상대 개선 최대 17%&quot;: 최대 0.165(3B NQ 0.600 → 0.699). <strong>일치</strong>.</li>
+<li>부록 J &quot;ECE 27%, 25% 감소&quot;: 0.272, 0.252. <strong>일치</strong>. 부록 I(14B) &quot;ECE 0.268 → 0.158, 0.107 → 0.070, AUROC 0.732 → 0.803&quot;은 표 9–10과 일치.</li>
+<li>표 5(72B) AIME 정확도 12.0, 12.0, 8.0은 n ≤ 30에서 <strong>n = 25만</strong> 정수로 맞습니다(12.0 = 3/25, 8.0 = 2/25). 부록 D가 말한 &quot;확신을 추출한 표본의 교집합&quot; 때문에 AIME 30문항 중 5문항이 빠진 것으로 읽힙니다. 즉 72B AIME 비교는 오답 약 22개 위에서 합니다.</li>
+<li>표 3의 두 자리 소수 정확도에서 유효 표본 수를 역산하면(n ≤ 1000, 모든 값이 k/n으로 맞는 n) 3B는 319 이상 여러 값, **7B는 {545, 683, 821, 959}, Qwen3-4B는 {672, 998}**입니다. 1,000이 아닙니다. 모델마다 교집합이 달라 SimpleQA-verified의 일부(7B가 545라면 약 45%)가 평가에서 빠진 것입니다. 빠진 표본의 성격(확신을 못 쓴 문항이 어려운 문항인가)은 보고되지 않았습니다.</li>
+</ul>
+<h2>2. 이분법의 정체</h2>
+<h3>2.1 무엇이 갈라지는가, 그리고 무엇과 섞여 있는가</h3>
+<p>저자가 말하는 축은 <strong>도구 종류</strong>(근거 대 검증)입니다. 그러나 표 1에서 이 축은 아래 요소와 <strong>완전히 겹칩니다</strong>(검색 쪽은 전부 왼쪽, 코드 쪽은 전부 오른쪽).</p>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>검색 쪽</th>
+<th>코드 쪽</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제 종류</td>
+<td>오픈 도메인 단답 QA</td>
+<td>경시 수학</td>
+</tr>
+<tr>
+<td>기본(직접) MCIP</td>
+<td>0.859–0.879</td>
+<td>0.968–0.971</td>
+</tr>
+<tr>
+<td>RL 파이프라인</td>
+<td>Search-R1</td>
+<td>SimpleTIR(다른 데이터, 다른 알고리즘 구성)</td>
+</tr>
+<tr>
+<td>도구 호출 형식</td>
+<td><code>&lt;tool_call&gt;</code></td>
+<td>코드 블록 + <code>final_confidence()</code></td>
+</tr>
+<tr>
+<td>디코딩</td>
+<td>탐욕(T=0), 1회</td>
+<td>T=1.0, top-p 0.7, 32개 평균</td>
+</tr>
+<tr>
+<td>모델 계열</td>
+<td>Qwen2.5-3B 하나(72B는 프롬프트까지만)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>확신 입력 방식</td>
+<td>말로 한 0–100</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<p>도구 종류 변수는 <strong>수준이 둘(검색, 코드)이고 각 수준이 위 요소 전부와 한 묶음</strong>입니다. 한 모델, 한 과제 군, 한 RL 틀에서 나온 결과라 &quot;도구 종류&quot;의 효과를 과제 군·훈련 틀·디코딩 효과와 분리하는 검정은 데이터 구조상 불가능합니다. 같은 도구를 다른 과제에 쓰거나(검색 + 수학, 코드 + QA), 같은 과제에 두 도구를 쓰는 교차 설계가 없습니다.</p>
+<h3>2.2 방향은 일관되고, 규모와 형태는 다르다</h3>
+<p>3B에서 직접 대비 변화(MCIP, 표 1): 검색은 프롬프트 +0.022, +0.052 / RL +0.069, +0.108. 코드는 프롬프트 −0.053, −0.064, −0.058 / RL −0.100, −0.089, −0.081. <strong>10칸의 부호가 모두 저자 주장과 같습니다.</strong> 이는 관찰로서 신뢰할 만합니다(오답 수가 크면 차이 0.02 이상은 검출 가능, 아래 §2.3).</p>
+<p>그러나 모양이 이분법 서술과 다릅니다.</p>
+<ol>
+<li><strong>프롬프트 도구 사용의 MCIP는 다섯 데이터셋이 0.901–0.915로 거의 같은 값에 모입니다</strong>(평균 0.909, 표준편차 0.006, 그림 1). 직접 프롬프트의 기준이 도메인마다 다릅니다(검색 평균 0.869, 코드 0.969). 도구 형식을 쓰게 하면 두 도메인 모두 약 0.91로 수렴합니다. 이는 &quot;검색이 과신을 만들고 코드가 줄인다&quot;보다 &quot;도구 형식 프롬프트가 오답 확신을 약 0.91로 맞춘다, 기준이 높던 쪽은 내려가고 낮던 쪽은 올라간다&quot;와도 맞는 패턴입니다. 천장(1.0) 근처에서는 낮아질 방향밖에 없다는 점도 함께 고려해야 합니다.</li>
+<li><strong>RL에서는 실제로 갈라집니다</strong>(검색 평균 0.958, 코드 0.879). 이쪽이 이분법의 가장 강한 증거입니다. 단 위 §2.1의 혼재(훈련 틀, 과제) 때문에 도구 종류의 효과로 단정할 수는 없습니다.</li>
+<li><strong>72B(프롬프트만)에서는 크기가 작습니다.</strong> 직접 → 프롬프트 변화가 검색 +0.006(NQ), +0.017(HotpotQA)이고 코드 −0.025, −0.046, −0.018입니다. 차이의 차이(검색 평균 − 코드 평균)는 3B 프롬프트 0.095, 3B RL 0.179, <strong>72B 프롬프트 0.041</strong>. 방향만 유지되고 NQ의 +0.006은 거의 0입니다. &quot;규모와 무관&quot;(부록 D)은 부호에 대해서만 맞습니다.</li>
+<li><strong>정확도 변화와 MCIP 변화가 같이 움직입니다.</strong> 프롬프트 도구 사용에서 3B·72B 10점의 정확도 변화와 MCIP 변화의 스피어만 상관은 <strong>0.84(p = 0.002)</strong>(점들이 같은 모델 군이라 독립이 아니어서 참고용). 코드 프롬프트는 정확도가 떨어지고(3B: −7.8, −9.9, −14.8점) MCIP도 떨어집니다. 부록 M의 사례(<code>SyntaxError</code> 뒤 답 0, 확신 85)처럼 도구 프롬프트가 형식·실행 오류를 늘려 오답 집합의 성격이 바뀐 효과일 수 있습니다. 반면 RL 코드는 정확도가 크게 오르면서(+4.1–13.6점) MCIP가 내려 이 설명만으로는 안 됩니다.</li>
+</ol>
+<p><img src="figures/own_mcip.png" alt="own_mcip.png" /></p>
+<p class="cap">그림 1. 표 1(Qwen2.5-3B)의 오답 평균 확신(MCIP). 우리 재그림.</p>
+<h3>2.3 표본 수와 유의성</h3>
+<ul>
+<li>표 1에는 <strong>표본 수, 표준편차, p값, t-검정의 단위가 전혀 없습니다</strong>(&quot;t-검정으로 통계적으로 유의&quot;, §3.2–3.3). MCIP는 [0,1] 값이라 표준편차는 0.10–0.15 정도로 가정하고 두 집단 독립 근사(z = 1.96)로 필요한 오답 수를 계산했습니다(<code>mcip_required_n_wrong</code>).
+<ul>
+<li>검색(NQ 3,610, HotpotQA 7,405 가정, 오답 수천 개): 모든 대조가 필요 오답 수(최대 358, NQ 직접 → 프롬프트)를 크게 넘어 <strong>충분히 검출 가능</strong>합니다.</li>
+<li>코드: AIME는 30문항이라 오답 문항이 많아야 약 25개(3B 정확도 12–20%면 24–26개, 72B는 교집합 n = 25에서 오답 약 22개). 필요 수는 직접 → 프롬프트에서 19–62개, 직접 → RL에서 8–27개. <strong>프롬프트 대조(−0.053, −0.064)는 문항 수준 군집이라면 검출 한계 근처</strong>이고 RL 대조(−0.100, −0.089)는 검출 가능합니다. MATH-500(500문항, 오답 약 130–260)은 충분합니다.</li>
+</ul>
+</li>
+<li><strong>32개 샘플의 풀링 가능성:</strong> 3B 코드 평가는 문항당 32개 샘플입니다(부록 C). 샘플을 독립으로 놓고 t-검정을 했다면 AIME 오답 수가 ~800으로 부풀어 거짓 유의가 됩니다. 설계 효과 1 + 31ρ(ρ는 같은 문항 샘플 간 상관)로 ρ = 0.3이면 960개 샘플의 유효 표본은 약 93, ρ = 0.5이면 58입니다. 논문이 어느 단위로 검정했는지 쓰지 않았습니다.</li>
+<li><strong>다중 비교:</strong> 15개 대조(5 데이터셋 × 3) 어디에도 보정이 언급되지 않았습니다.</li>
+<li>정리: 검색 쪽 방향과 RL 코드 쪽은 표본 오차를 넘을 가능성이 높고, AIME 프롬프트 대조(−0.05, −0.06)와 72B의 작은 값(+0.006, +0.017, AIME −0.025)은 이 보고만으로는 판정할 수 없습니다.</li>
+</ul>
+<h3>2.4 ECE로 보면 이분법이 사라진다</h3>
+<p>MCIP는 <strong>오답에 대한 확신만</strong> 봅니다. 보정(정답률과의 일치)을 재는 ECE(표 2, 4)로 바닐라 에이전트를 보면:</p>
+<ul>
+<li>바닐라 14행(표 2의 검색 9행, 표 4와 11의 코드 5행)에서 ECE는 정확도로 거의 정해집니다: <strong>ECE ≈ 0.866 − 0.913 × 정확도, R² = 0.845</strong>(그림 2).</li>
+<li>도구 종류 더미(코드 = 1)를 넣으면 계수는 <strong>−0.013 ± 0.043</strong>(<code>vanilla_ece_vs_acc_with_tooltype_dummy</code>; 행들이 같은 모델·데이터에서 반복되어 독립이 아니므로 점추정 참고용). 정확도를 통제하면 도구 종류에 따른 ECE 차이가 없습니다.</li>
+<li>코드 에이전트의 AIME ECE(0.69, 0.69, 0.76)는 검색 에이전트(3B HotpotQA 0.70)와 <strong>같거나 더 나쁩니다</strong>. 저자도 TIR ECE가 검색 에이전트보다 높다고 씁니다(§5.3). MATH-500의 낮은 ECE(0.151)는 정확도가 77%라서입니다.</li>
+</ul>
+<p>이유: 바닐라 에이전트의 확신은 거의 상수입니다. 한 구간에 몰린 확신 c에서 ECE ≈ c − 정확도이고 Brier는 정확도 × (1−c)² + (1−정확도) × c²입니다. 이 상수 확신 모델을 c = 정확도 + ECE(과신 구간만 있을 때 평균 확신의 상한)로 놓고 계산한 Brier가 보고된 Brier와 **평균 0.95배(0.64–1.01)**입니다(바닐라 18행). 예: 3B NQ는 c ≈ 0.959이고 MCIP는 0.948입니다. 즉 바닐라 에이전트는 어떤 도구를 쓰든 정답이든 오답이든 약 0.9–0.97을 말하고(AUROC 0.49–0.87), ECE의 도메인 차이는 정확도 차이를 거의 그대로 반영합니다.</p>
+<p><img src="figures/own_ece_vs_acc.png" alt="own_ece_vs_acc.png" /></p>
+<p class="cap">그림 2. 바닐라 에이전트 14행의 ECE 대 정확도(표 2, 4, 11). 점선은 최소제곱 직선. 우리 재계산.</p>
+<h3>2.5 이분법 결론 (검증 수준)</h3>
+<ul>
+<li><strong>관찰로서 성립:</strong> 3B에서 검색 에이전트는 RL 후 오답 확신이 높고(0.95–0.97) 코드 에이전트는 낮다(0.87–0.89). 부호는 10칸 모두 일관.</li>
+<li><strong>&quot;도구 종류가 원인&quot;은 이 설계로 식별되지 않음:</strong> 과제, 훈련 틀, 디코딩, 정확도 변화와 완전히 겹침. 프롬프트 설정에서는 도구 종류 무관 수렴(0.90–0.915)도 같은 데이터에서 읽힘.</li>
+<li><strong>보정(ECE)의 이분법은 정확도로 설명됨.</strong> 이분법은 &quot;오답 확신(MCIP)&quot;에서만 확인됨.</li>
+<li><strong>메커니즘(피드백 비대칭, &quot;검색 행위가 확신을 부풀림&quot;)은 검증되지 않음.</strong> 사례 두 개만 있고 통제 실험이 없음. 검색 에이전트에서 도구 호출 횟수·검색 품질과 확신의 관계도 분석하지 않았음.</li>
+</ul>
+<h2>3. 보정 지표</h2>
+<h3>3.1 확신 입력과 ECE 계산</h3>
+<ul>
+<li><strong>입력:</strong> 말로 한 확신 하나(0–100)를 답과 함께 출력. 토큰 확률, 샘플링 일관성은 쓰지 않음(부록 A, B, C). 100 초과 값은 100으로 나누고 [0,1]로 자름(부록 A). 확신이 추출되지 않은 표본은 평가에서 빠짐(교집합).</li>
+<li><strong>ECE:</strong> M = 10 등폭 구간(식 4), 구간별 표본 수는 <strong>보고되지 않음</strong>. 등질량 구간이나 구간 수 민감도 없음. 부트스트랩 구간 없음.</li>
+<li><strong>Brier, AUROC:</strong> 식 5, 6, 정의는 표준(AUROC는 동률 평균 순위).</li>
+</ul>
+<h3>3.2 ECE 차이가 추정 잡음보다 큰가</h3>
+<ul>
+<li>바닐라처럼 확신이 한 구간(0.9–1.0)에 몰리면 구간 하나가 ECE를 정하므로 <strong>구간 수에 둔감</strong>하고 ECE의 표준오차는 정확도의 표준오차(√(p(1−p)/n))와 같습니다(<code>ece_se_single_bin</code>): NQ 0.008, HotpotQA 0.006, SimpleQA 0.016(가정 n). 바닐라 → MSCR의 ECE 차이(표 2의 9칸, 0.10–0.42)는 이 표준오차의 10배 이상입니다.</li>
+<li>CAR는 확신이 여러 구간에 퍼지므로 구간 수와 구간당 표본 수에 민감합니다. 완전히 보정된 예측기도 ECE 추정값이 0이 아닙니다(정확히 보정, p = 0.5, 이항 기대값): n = 1,000에서 구간 5개 0.028, 10개 0.040, <strong>n = 30(AIME 한 샘플 색인)에서 구간 5개 0.156, 구간 10개 0.25</strong>(<code>ece_noise_floor_calibrated_p0.5</code>). 구간 수를 바꾸면 ECE 값이 움직이므로 구간 수 민감도가 필요합니다.</li>
+<li><strong>AIME(30문항) ECE:</strong> 한 샘플 색인당 n = 30, 정확도 약 0.2에서 ECE 표준오차의 상한 0.07(군집). 바닐라 대 CAR 차이 0.119(AIME24), 0.168(AIME25)는 문항을 짝지으면 줄지만 <strong>문항별 자료가 없어 판정할 수 없습니다</strong>. 부호가 5개 벤치마크에서 일치하는 점이 증거입니다.</li>
+<li>표 4의 MATH-500(정확도 77.0 → 76.9)에서 ECE 0.151 → 0.057은 n = 500 기준 표준오차 약 0.02보다 큽니다.</li>
+</ul>
+<h3>3.3 Brier로 보면 (그림 3)</h3>
+<p>Brier 기술 점수 BSS = 1 − Brier / (정확도(1−정확도))는 &quot;정확도만 말하는 기준 예측기&quot; 대비 점수입니다(0이면 같음, 음수면 더 나쁨).</p>
+<ul>
+<li>바닐라는 <strong>18행 중 16행에서 음수</strong>입니다(최저 −5.8, AIME2026).</li>
+<li><strong>CAR(MSCR)도 18행 중 10행에서 음수</strong>입니다. 3B/7B/Qwen3-4B의 NQ·HotpotQA 6행 전부(−0.09 ~ −0.42)와 AIME 3행, OlympiadBench가 음수입니다. SimpleQA(OOD)와 Serper 행에서 양수(0.04–0.56).</li>
+<li>즉 ECE가 크게 줄어도 CAR 에이전트의 확신은 여전히 NQ·HotpotQA에서 &quot;항상 정확도만 말하는 것&quot;보다 점수가 나쁩니다(예: 3B NQ ECE 0.303, 정확도 0.455, Brier 0.303). 평균 확신이 정확도에 못 미쳐서(과신 잔존) Brier가 올라간 것입니다.</li>
+<li><strong>사후 재보정과의 비교(가정 의존):</strong> 정답/오답 점수가 같은 분산의 정규분포이고 AUROC로 d'가 정해진다고 가정하면, 점수를 단조 변환(AUROC 불변)해 ECE를 0으로 만들 때 Brier 하한이 계산됩니다(<code>posthoc_recalibration_floor_binormal</code>). 3B NQ 바닐라(AUROC 0.600, 정확도 0.431)의 하한은 <strong>0.238</strong>이고 MSCR 실제 Brier는 0.303입니다. HotpotQA 3B는 하한 0.194 대 MSCR 0.289, 7B NQ 0.235 대 0.255, 7B HotpotQA 0.246 대 0.348, Qwen3-4B NQ 0.234 대 0.272. 이분 정규 가정이 틀리면 수치가 달라지는 <strong>민감도 값이며 재현이 아닙니다.</strong> 그래도 &quot;고정 T=1.5 온도 스케일링&quot;(§4.1.2)은 보정 집합에 맞춘 재보정이 아니므로 사후 재보정의 상한을 보여 주지 못한 약한 기준선입니다.</li>
+<li>온도 스케일링은 정확도와 AUROC가 바닐라와 같고(단조 변환) ECE만 3.6–16% 줄었습니다. CAR의 AUROC 상승(0.600 → 0.699 등)은 재보정으로 얻을 수 없는 몫이라 <strong>CAR의 진짜 이득은 AUROC 쪽</strong>입니다. 이 이득의 크기는 NQ 3B 0.099, 7B 0.074, HotpotQA 3B 0.089 등이고 AUROC 구간은 보고되지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_bss.png" alt="own_bss.png" /></p>
+<p class="cap">그림 3. Brier 기술 점수(정확도만 말하는 기준 예측기 대비). 표 2, 3, 4, 9, 10, 11의 18행. 우리 재계산.</p>
+<h2>4. 완화(CAR/MSCR): 같은 과제인가, 짝지었는가, 시행 수, 트레이드오프</h2>
+<h3>4.1 설계</h3>
+<ul>
+<li><strong>같은 과제:</strong> 정확도와 보정 지표를 같은 평가 세트(NQ·HotpotQA 검증, SimpleQA-verified)의 같은 표본 교집합에서 계산합니다(부록 A). 이 점은 좋습니다. 방법 간 짝지은 검정은 없습니다(문항별 자료 없음).</li>
+<li><strong>시행:</strong> 방법·모델당 <strong>훈련 1회, 시드 미보고, 평가 1회(탐욕)</strong>. 코드 쪽만 평가에서 32개 샘플을 평균합니다(훈련 시드가 아닌 평가 샘플).</li>
+<li><strong>바닐라 기준선의 성격:</strong> 바닐라 Search-R1은 확신을 훈련받지 않았고 프롬프트로만 확신을 받습니다(부록 C). &quot;확신 형식과 정확도만 보상하는&quot; 훈련(보정 항 없음) 대조군이 없어, CAR의 정확도 변화(+2.4점 등)가 보정 보상 때문인지 훈련 설정 차이(스텝 수, 형식 보상)인지 분리되지 않습니다.</li>
+</ul>
+<h3>4.2 정확도 대 보정 트레이드오프 (표 2)</h3>
+<ul>
+<li><strong>λ=1(RLCR):</strong> ECE는 가장 낮지만(0.027–0.330) 정확도가 무너집니다(3B NQ 43.1 → 22.3, 7B SimpleQA 40.7 → 24.4, Qwen3-4B NQ 45.7 → 28.5). 이것이 트레이드오프의 직접 근거입니다. 저자는 &quot;reward hacking&quot;이라 해석하지만 출력(기권, 형식 실패 비율)을 분석하지 않았습니다.</li>
+<li><strong>MSCR 대 바닐라 정확도:</strong> 가정 n에서 독립 비율 z로 보면(짝지으면 SE가 더 작아지므로 보수적), 9칸 중 <strong>Holm(9칸) 보정 후 유의한 것은 7B NQ(+8.2점, z = 7.3) 하나</strong>입니다. 3B NQ(+2.4, p_Holm = 0.24), HotpotQA(+1.8, 0.11) 등은 유의하지 않고 Qwen3-4B는 −0.2, −0.7, −0.4점입니다. &quot;정확도가 유지된다&quot;는 점추정으로는 맞지만 비열등성 검정은 없고 유의한 <strong>개선</strong>은 한 칸입니다.</li>
+<li><strong>AUROC가 함께 오르지 않는 곳:</strong> 표 3(Serper)에서 ECE는 3/3 모델에서 줄지만 <strong>AUROC는 2/3에서 내려갑니다</strong>(7B −0.041, Qwen3-4B −0.060, 3B +0.164, 14B +0.071). 본문은 &quot;우수한 보정, 경쟁적 정확도&quot;로만 요약합니다. Qwen3-4B Serper는 ECE 0.140 → 0.034, Brier 0.140 → 0.073이지만 판별력은 떨어졌습니다.</li>
+</ul>
+<h3>4.3 MSCR 대 가중 Brier(λ=1/3): <strong>같은 보상의 배율 차이</strong> (식 1, 2 검산)</h3>
+<p>식 2에서 β1 = β2 = β이면 R_MSCR = (1+β)·1[정답] − β(q − 1[정답])²입니다. 이는 <strong>(1+β) × [1[정답] − (β/(1+β))(q − 1[정답])²]</strong>, 곧 λ = β/(1+β)인 가중 Brier(식 1)의 (1+β)배입니다. 주 설정 β = 0.5이면 <strong>λ = 1/3, 배율 1.5</strong>. 수치로도 모든 (정오, q)에서 비가 정확히 1.5입니다(<code>mscr_05_05_vs_brier_1_3</code>).</p>
+<p>GRPO의 이점 A_i = (r_i − μ)/(σ + ε)는 보상에 양의 상수를 곱해도 변하지 않습니다(ε 제외). 따라서 <strong>표 2의 &quot;MSCR&quot;(0.5, 0.5)과 &quot;CAR (Weighted Brier, λ=1/3)&quot;은 보상 설계로는 같은 방법입니다</strong>. 그런데 표 2에서 둘의 결과가 다르고(MSCR이 9칸 모두 정확도 ≥, ECE ≤; 부호 검정 p = 0.004로는 놀랍지만 모델 3개분의 훈련 3회로 보면 p = 0.25), 저자는 &quot;엄격한 보상 분리가 핵심&quot;(§5.1)이라 결론 짓습니다. 가능한 설명은 (a) 훈련 잡음(시드, 비결정성), (b) 형식 위반 벌점 λ_f가 보정 보상과 다른 배율로 들어가 상대 가중이 달라짐(식 3), (c) 두 실행의 다른 하이퍼파라미터입니다. 어느 쪽이든 <strong>이 두 행의 차이는 &quot;MSCR 형태의 보상 설계&quot; 효과로 읽을 수 없습니다.</strong> 또한 부록 E의 증명대로 λ&lt;1이면 가중 Brier도 이미 분리(여유 1−λ = 2/3)되므로 분리 자체는 λ=1/3과 MSCR을 구분하지 않습니다.</p>
+<p>MSCR이 가중 Brier와 달라지는 곳은 <strong>β1 ≠ β2</strong>입니다. 그때 기대 보상 최대화 확신은 q* = pβ1/(pβ1 + (1−p)β2)(p는 정답 확률; 수치 최적화와 일치)로 <strong>p와 같지 않아 적절한 점수 규칙이 아닙니다</strong>. 예: p = 0.4에서 (0.5, 1.0)은 q* = 0.25(과소 확신), (1.0, 0.5)는 0.571(과신), (0.75, 0.25)는 0.667. 표 8의 이런 변형이 ECE 면에서 &quot;안정적&quot;이라는 말은 보정 목표가 의도적으로 편향된 설정에서의 ECE이므로 해석에 주의가 필요합니다(<code>mscr_optimal_confidence_q_star</code>).</p>
+<h3>4.4 계수 민감도와 분산 (표 8, 그림 4)</h3>
+<p>3B에서 MSCR 5개 설정(본문 (0.5, 0.5) + 변형 4개)의 HotpotQA 정확도는 29.2–38.5(표준편차 3.6점)로 흩어지고 <strong>본문 설정 (0.5, 0.5)이 5개 중 최저</strong>입니다. NQ(44.0–45.5, 표준편차 0.65)와 SimpleQA(36.0–36.6, 0.25)는 안정적입니다. HotpotQA의 3.6점 흩어짐은 방법 간 차이(MSCR − Brier1/3 = 0.7점)보다 훨씬 커서 <strong>한 번 훈련한 결과의 1점 안팎 차이는 훈련·설정 잡음 안</strong>일 가능성이 큽니다.</p>
+<p><img src="figures/own_t8_spread.png" alt="own_t8_spread.png" /></p>
+<p class="cap">그림 4. 표 8의 HotpotQA 정확도(3B). 우리 재그림.</p>
+<h3>4.5 부록 E 증명 검산</h3>
+<p>Lemma 1(1)(2)(3)을 직접 따라가 맞음을 확인했습니다: 이점이 r의 증가 아핀 변환이라 순서 유지, 분산 분해에서 σ² ≥ (km/N²)(r̄_C − r̄_W)². 따름정리의 (a, b) = (1−λ, 0)(가중 Brier), (1, 0)(MSCR)도 맞음. <strong>증명은 맞지만 &quot;엄격한 순서&quot;가 λ&lt;1이면 이미 성립하므로 λ=1/3 대비 MSCR의 우위는 증명이 설명해 주지 않습니다</strong>(§4.3).</p>
+<h2>5. 일반화 주장</h2>
+<ul>
+<li><strong>로컬 → Serper(표 3):</strong> ECE 개선 3/3, AUROC는 2/3에서 하락(§4.2). 정확도 같음(3B는 76.18 대 76.18, 두 자리까지 같음).</li>
+<li><strong>코퍼스 이동(표 6–7, 3B·7B):</strong> ECE 0.07–0.09로 개선이지만 정확도가 0.5–10.8%로 매우 낮아(BrowseComp 3B 0.5%) ECE는 &quot;정확도 낮음 + 낮은 확신&quot;의 효과일 수 있고, 7B WebWalkerQA는 AUROC 0.494 → 0.539로 거의 우연 수준입니다.</li>
+<li><strong>TIR(표 4, 11):</strong> 5개 벤치마크 모두 ECE ↓, AUROC ↑, 정확도 ↑(MATH-500만 같음). AIME에서 ECE 0.52–0.57, BSS 음수(§3.3)로 보정은 여전히 나쁩니다.</li>
+<li><strong>14B(표 9–10):</strong> 100스텝 훈련. 정확도, ECE, AUROC 모두 개선(SimpleQA 로컬 AUROC 0.834 → 0.902). 단일 실행.</li>
+</ul>
+<h2>6. 코드 대조</h2>
+<p>공식 코드와 결과 파일을 찾지 못해 <strong>코드 대 논문 대조는 하지 않았습니다</strong>(<code>04_claim_verification.md</code>로 대체). 코드가 공개되면 (i) 형식 위반 벌점 λ_f의 값과 스케일, (ii) 두 설정의 하이퍼파라미터 동일성, (iii) ECE 구간 구현(등폭, 경계 포함), (iv) 확신 추출 실패 처리 규칙을 확인해야 합니다.</p>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C14)</h1>
+<p>공식 코드와 문항별 결과가 없어 코드 대조(D 항목) 대신 주장 검증을 합니다. 판정: <strong>일치</strong>(재계산·정합 확인), <strong>조건부</strong>(맞지만 단서 필요), <strong>약함</strong>(표본 오차나 설계로 근거가 부족), <strong>식별 안 됨</strong>(설계로 결론을 낼 수 없음), <strong>확인 불가</strong>(자료 없음). 근거 위치는 Anthology 판 기준입니다. 계산은 <code>03</code>과 <code>recompute_results.json</code>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>3B에서 검색은 직접 → 프롬프트 → RL로 갈수록 오답 확신(MCIP)이 오르고 코드는 내린다(§3.3, 표 1)</td>
+<td><strong>일치(조건부)</strong></td>
+<td>10칸 부호 모두 일치(<code>03</code> §2.2). 단 조작화는 도구 종류가 과제·RL 틀·디코딩과 완전히 겹침</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>이 차이는 도구 종류 때문이다(§3.3, §6)</td>
+<td><strong>식별 안 됨</strong></td>
+<td>한 모델, 한 과제 군 묶음, 교차 설계 없음. 프롬프트 설정은 두 도메인이 0.90–0.915로 수렴(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>t-검정으로 모든 차이가 유의(§3.3)</td>
+<td><strong>확인 불가 / 약함</strong></td>
+<td>표본 수, p값, 단위 없음. AIME는 문항 30개라 샘플을 풀링했다면 과대. 다중 비교 보정 없음(<code>03</code> §2.3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>72B에서도 같다(부록 D, 표 5)</td>
+<td><strong>조건부</strong></td>
+<td>부호만 유지, 차이의 차이가 0.095(3B) → 0.041(72B), NQ +0.006. RL 없이 프롬프트만. AIME n = 25(정수 정합 역산)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>메커니즘: 검증 도구는 눈에 보이는 실패를 주고 검색은 주지 않아 &quot;충분히 확인했다&quot;는 착각이 생긴다(§6)</td>
+<td><strong>확인 불가</strong></td>
+<td>질적 사례 2개(부록 M). 통제 실험, 도구 호출 횟수·검색 품질별 확신 분석 없음. 부록 M의 AIME 사례는 <strong>코드가 오류 없이 실행됐는데 답이 틀린 채 확신 85</strong>(바닐라 RL)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>CAR는 ECE를 최대 68%, AUROC를 최대 17% 개선한다(§5.1)</td>
+<td><strong>일치</strong></td>
+<td>재계산 0.6852(3B SimpleQA), 0.165(3B NQ)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>개선은 단순 재조정이 아니라 판별력 향상이다(§5.1)</td>
+<td><strong>조건부</strong></td>
+<td>온도 스케일링은 AUROC 불변이고 CAR는 상승(3B NQ +0.099)이라 AUROC 상승은 사실. 그러나 T=1.5 고정은 보정 집합에 맞춘 재보정이 아님. 이분 정규 가정에서 사후 재보정 Brier 하한이 MSCR Brier보다 낮은 칸이 NQ·HotpotQA 6칸 전부(<code>03</code> §3.3, 가정 의존). Serper에서 AUROC는 3칸 중 2칸 하락</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>정확도는 경쟁적으로 유지된다(§5.1)</td>
+<td><strong>조건부</strong></td>
+<td>점추정은 맞음(3B +1.0 ~ +2.4, Qwen3-4B −0.2 ~ −0.7). 가정 n에서 Holm 후 유의한 개선은 7B NQ 하나, 비열등성 검정 없음. 단일 훈련, 시드 없음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>λ=1(RLCR)은 정확도가 무너지는 reward hacking이다(§5.1)</td>
+<td><strong>조건부</strong></td>
+<td>정확도 붕괴(3B NQ 43.1 → 22.3 등)는 표로 확인. &quot;hacking&quot; 해석은 출력(기권, 형식 실패, 확신 분포)을 분석하지 않음. 표 2에서 AUROC 0.94처럼 판별력은 높음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>MSCR이 가중 Brier(λ=1/3)보다 낫다, 엄격한 보상 분리가 핵심(§5.1, 부록 E, H)</td>
+<td><strong>약함</strong></td>
+<td>(0.5, 0.5)의 MSCR 보상은 λ=1/3 가중 Brier의 정확히 1.5배이고 GRPO 이점은 배율에 불변(<code>03</code> §4.3, 수치 검산). 두 행의 차이는 훈련 잡음이나 λ_f 상대 스케일 등 보상 설계 밖의 요인. 부록 E 증명 자체는 맞지만 λ&lt;1이면 가중 Brier도 분리됨</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>MSCR 계수를 바꿔도 안정적이다(부록 H, 표 8)</td>
+<td><strong>조건부</strong></td>
+<td>NQ·SimpleQA는 산포 0.65, 0.25점. HotpotQA는 29.2–38.5. β1 ≠ β2 변형은 q* = pβ1/(pβ1 + (1−p)β2)로 적절한 점수 규칙이 아니라 ECE가 낮아도 의도적 편향</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>로컬 위키 → Serper API로 일반화(§5.2, 표 3)</td>
+<td><strong>조건부</strong></td>
+<td>ECE 3/3 하락, 정확도 비슷. AUROC 2/3 하락(7B −0.041, Qwen3-4B −0.060). 유효 표본이 모델마다 다름(7B n ∈ {545, 683, 821, 959})</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>수학 TIR에도 전이(§5.3, 표 4, 11)</td>
+<td><strong>일치(조건부)</strong></td>
+<td>5개 벤치마크 ECE ↓, AUROC ↑. AIME ECE 0.52–0.57, Brier 기술 점수 음수(−1.5 ~ −1.9)로 절대 보정은 나쁨(저자도 인정). AIME 군집 SE 상한 약 0.07로 개별 벤치 차이는 판정 어려움</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>규모와 무관: 14B CAR(표 9–10), 72B 예비 연구(§6 한계, 부록 D, I)</td>
+<td><strong>조건부</strong></td>
+<td>14B는 100스텝, 단일 실행으로 정확도·ECE·AUROC 모두 개선. 72B는 RL 없는 프롬프트 설정만. &quot;scale-robust&quot;는 방향 수준</td>
+</tr>
+</tbody>
+</table>
+<h2>보조 확인</h2>
+<ul>
+<li><strong>BrowseComp/WebWalkerQA(부록 F)의 ECE 개선</strong>(0.823 → 0.071 등)은 정확도가 0.5–10.8%로 매우 낮은 구간에서의 값입니다. 정확도가 낮고 확신이 낮아지면 ECE가 작아집니다. 7B WebWalkerQA AUROC는 0.494 → 0.539로 우연 수준 근처입니다.</li>
+<li><strong>판정자:</strong> SimpleQA-verified, BrowseComp, WebWalkerQA 정오는 GPT-5-mini 판정(부록 A). 판정자 일치도와 사람 검증은 보고되지 않았습니다. NQ, HotpotQA의 정답 판정 방식(EM인지)은 본문에 명시되지 않았습니다(Search-R1 관례상 EM으로 보이나 논문에 없음).</li>
+<li><strong>교집합 필터링:</strong> 모든 지표가 &quot;답과 확신을 둘 다 추출한 표본의 교집합&quot;에서 계산됩니다. 확신 형식을 못 지키는 표본이 어려운 문항에 몰리면 방법 간 평가 집합이 편향되고, 추출 실패율은 보고되지 않았습니다(표 3 유효 n 역산으로 실제 제외 존재 확인).</li>
+<li><strong>한 번 답한 확신:</strong> 논문의 확신은 최종 답에 붙은 하나의 수치입니다. 궤적 중간의 확신, 도구 호출 직후의 확신, &quot;성공했다&quot;는 주장에 대한 확신은 측정하지 않았습니다.</li>
+</ul>
+<h2>인용 시 안전한 문장 수준</h2>
+<p>C1(방향), C6(산술), C8(점추정), C9(정확도 붕괴는 표로 확인), C13(방향)은 인용 가능합니다. C2, C5, C10은 &quot;저자는 ~라고 주장한다&quot;로 인용하고 식별성과 동치 관계를 단서로 붙여야 합니다.</p>
+</section></body></html>
