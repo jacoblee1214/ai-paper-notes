@@ -1,0 +1,796 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Validation Evidence 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Validation Evidence in LLM Repair Agents (arXiv:2607.28871) 분석 리포트</h1>
+<p class="meta">Xu, Wu(Georgia Tech, Colorado Boulder) · 학회 표기 없음 (arXiv, 프리프린트) · 분석 판 arXiv v1(2026-07-30; v2 없음) · 공개 데이터(Zenodo, CC BY 4.0)의 롤아웃·과제 파일로 재계산, 코드는 비공개 · 분석일 2026-12-05 · arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 우리가 다시 그린 그래프만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법(BSG-VA):</strong> 수리 에이전트가 첫 프로덕션 편집 뒤 돌린 모든 검증 명령을 그 시점 작업 트리와 함께 저장하고, 테스트 전용 패치를 떼어 버그 상태 B, 후보 상태 S, 정답 패치 상태 G에서 한 번씩 재생해 7개 증거 역할(정답 정렬 버그 판별, 후보 특화, 회귀 전용, 오도, 진단 부정, 비교 불가, 불안정)로 분류합니다(§3).</li>
+<li><strong>수치:</strong> gpt-5.6-sol, SWE-bench Verified 55 + SWE-rebench 55 과제, 643 롤아웃, 이벤트 3,730개. 양성 비교 가능 2,548개 중 회귀 전용+오도 1,171개(46.0%), B 실패·S 통과 1,377개 중 370개(26.9%)는 정답 패치에도 실패. 기준선 롤아웃의 23.8%(51/214 [18.6, 30.0])는 판별 증거 없이 제출(표 3, 4).</li>
+<li><strong>개입 실험:</strong> B 재생 결과를 돌려주는 BCF는 EIC를 일반 리마인더 대비 7.8 %p 낮추지만(우리 재계산 −7.79 [−12.87, −2.72], p=0.0029) 공식 해결은 +0.5 %p로 변화 없고, 효과는 사전 지정 SESOI 10 %p보다 작게 보고됩니다. 표 4·7의 추정량은 공개 롤아웃 파일에서 모두 재현됩니다(<code>03</code> §3).</li>
+<li><strong>과장 점검:</strong> &quot;개선의 3분의 1은 리마인더&quot;는 점 추정 30.8%이나 리마인더 − 기준선 EIC가 p=0.15이고 비율의 구간이 [−10.6%, 68.8%]. 롤아웃 수준에서 <strong>EIC 여부와 공식 해결은 무관</strong>(65.1% 대 66.5%, p=0.75): 증거 부적합 종결 126건의 65%는 맞은 패치입니다. RQ2의 공변량-only Brier 0.231은 상수 예측(0.2236)보다 나쁩니다(<code>03</code> §4–6).</li>
+<li><strong>측정하지 않은 것:</strong> 에이전트의 최종 성공 선언·보고문, 최종 패치가 만든 새 실패. &quot;종결&quot;은 패치 제출이고 &quot;regression-only&quot;는 회귀를 잰 것이 아닙니다(<code>01</code> §7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 실행, 설치는 하지 않았습니다.</strong> 롤아웃·과제 JSONL(1.4 MB)을 수 초, 100 MB 이내로 재계산했습니다.</li>
+<li><strong>공개된 것:</strong> Zenodo의 이벤트(89.4 MB), 롤아웃, 과제 파일(CC BY 4.0). <strong>코드는 공개되지 않았습니다</strong>(요청 시 제공). 이벤트 파일은 파일당 50 MB 상한 때문에 받지 않아 표 3은 합계 수준으로만 점검했습니다.</li>
+<li><strong>재현하려면</strong> gpt-5.6-sol 모델 접근, 과제 컨테이너, 실시간 B 재생 하네스가 필요합니다. 이 저장소 규칙상 하지 않습니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 이벤트별 역할과 재생 결과, <code>bd_event_count</code> 1,409 대 1,377의 차이, RQ2의 AUROC 0.694(근사 0.581), 분류기·테스트 전용 패치 추출의 정확도.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Validation Evidence in LLM Repair Agents (arXiv:2607.28871)</h1>
+<p>분석 판은 arXiv v1(2026-07-30, 24쪽, v2 없음)이고 분석일은 2026-12-05입니다. 저자는 Xiaonan Xu(Georgia Tech)와 Wenjing Wu(Colorado Boulder)이고 분야는 cs.SE입니다. 본문 위치는 논문의 절·표·식 번호를 따릅니다.</p>
+<h2>1. 문제</h2>
+<p>수리 에이전트는 궤적 중간에 테스트를 돌리고 통과를 보면 &quot;고쳐졌다&quot;는 증거로 삼습니다. 그러나 통과한 테스트는 버그 상태에서도 통과했을 수 있습니다(예: 반환 타입만 확인하는 테스트, §1). 그러면 그 통과는 &quot;새로 깨뜨리지 않았다&quot;는 회귀 증거일 뿐 &quot;버그가 고쳐졌다&quot;는 증거가 아닙니다. 저자는 이런 증거가 얼마나 흔한지 재는 방법이 없었다고 하고(§1, §2.3), 이를 BSG-VA로 채웁니다. 연구 질문은 셋입니다(§1).</p>
+<ul>
+<li><strong>RQ1(기술)</strong>: 궤적 중간에 나온 양성 검증 증거 중 할당된 버그를 가르는 비율은?</li>
+<li><strong>RQ2(연관)</strong>: 증거 품질이 과제 수준 공변량 이상으로 공식 해결을 예측하는가?</li>
+<li><strong>확증 질문</strong>: 버그 대조 피드백(BCF)이 증거 부적합 종결(EIC)을 구조를 맞춘 일반 리마인더 대비 줄이는가?</li>
+</ul>
+<h2>2. 방법 BSG-VA (§3)</h2>
+<h3>2.1 이벤트 포착 (§3.1)</h3>
+<ul>
+<li>에이전트의 도구 루프에 계측을 넣어 <strong>첫 번째 프로덕션 편집 이후</strong>의 모든 셸 명령을 가로채 네 종류로 분류합니다: 프로젝트 테스트 실행, 스크립트형 명시 오라클(종료 코드가 판정), 관찰형 프로브(출력만 보고 오라클 없음), 비검증 행동. 비검증 행동은 기록만 하고 측정에서 뺍니다.</li>
+<li>분류기 점검: 저자 한 명이 손으로 라벨한 111개 이벤트와 92.8% 일치(103/111, 우리 Wilson 95% 86.4–96.3%). 불일치 8건은 두 번째 저자가 판정하고 교정을 프로덕션 분류기에 반영했습니다. 즉 점검 표본에 쓴 교정이 같은 분류기로 되돌아갔습니다.</li>
+<li>이벤트마다 명령 문자열, 표준 출력·오류, 종료 상태, 실행 시점의 작업 트리를 저장합니다. 작업 트리는 <strong>프로덕션 패치</strong>(소스·설정 변경)와 <strong>테스트 전용 패치</strong>(새 테스트 파일, 헬퍼, 고정 데이터)로 나눕니다. 나누는 기준은 저장소의 기존 테스트 디렉터리 관례와 궤적에서 에이전트가 만든 파일 집합입니다.</li>
+</ul>
+<h3>2.2 테스트 전용 패치와 교차 상태 재생 (§3.2, §3.3, 그림 1)</h3>
+<ul>
+<li>테스트 전용 패치만 떼어내야 버그 상태 B에서 재생할 때 에이전트의 프로덕션 변경에 의존하는 테스트가 사소하게 깨지지 않습니다. 테스트 전용 패치가 비어 있으면(기존 테스트만 실행) 그 이벤트도 남깁니다.</li>
+<li>경계 사례는 사전에 코드북으로 정의합니다. 에이전트의 프로덕션 패치에만 있는 심볼을 import하면 B 재생이 import 오류로 실패하므로 &quot;새 프로덕션 심볼에 의존&quot;으로 표시합니다.</li>
+<li>재생은 같은 기반 이미지에서 만든 <strong>새 컨테이너</strong>에서 이벤트당 <strong>상태마다 한 번</strong>씩 합니다. B는 원래 버그 코드 + 테스트 전용 패치, S는 캡처한 후보 코드, G는 버그 코드 + 정답(gold) 패치 + 같은 테스트 전용 패치입니다.</li>
+<li><strong>불안정 처리:</strong> S 재생 결과가 에이전트가 궤적에서 본 결과와 다르면 FLAKY로 표시해 모든 구성에서 제외합니다. B와 G 재생의 반복 실행이나 별도 안정성 검사는 쓰여 있지 않습니다(§3.3, 우리 점검 <code>03</code> §8).</li>
+<li><strong>환경 통제:</strong> 에이전트 실행 때와 같은 기반 이미지(공개 컨테이너 이미지 참조로 고정, 데이터 가용성 절), 저장소 네트워크 접근 없음(§4.2), 실행당 응답 200회·도구 호출 200회 상한(§4.2). 에이전트 실행 때의 환경과 재생 환경의 차이를 어떻게 점검했는지는 쓰여 있지 않습니다.</li>
+</ul>
+<h3>2.3 증거 역할 분류 (§3.4, 표 3)</h3>
+<p>기록된 결과(에이전트가 본 결과)가 먼저 정해지고, 그 뒤 B·G 재생으로 역할을 고정 순서로 배정해 상호 배타·전수 분류가 됩니다.</p>
+<table>
+<thead>
+<tr>
+<th>역할</th>
+<th>조건</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DIAGNOSTIC NEGATIVE</td>
+<td>기록된 결과가 양성 아님</td>
+<td>양성 증거 없음</td>
+</tr>
+<tr>
+<td>FLAKY</td>
+<td>양성이나 S 재생이 불일치</td>
+<td>재현 안 됨, 모든 구성에서 제외</td>
+</tr>
+<tr>
+<td>NOT COMPARABLE</td>
+<td>양성·안정이나 B 또는 G 재생이 평가 불가</td>
+<td>import 오류, 임시 파일 누락, 컨테이너·시간 초과</td>
+</tr>
+<tr>
+<td>GOLD ALIGNED BUG DISCRIMINATING</td>
+<td>B 실패, G 통과</td>
+<td>버그를 가르고 정답 수정도 받아들임(가장 강한 증거)</td>
+</tr>
+<tr>
+<td>CANDIDATE SPECIFIC</td>
+<td>B 실패, G 실패</td>
+<td>이 후보와 버그를 가르지만 정답 패치도 거부함</td>
+</tr>
+<tr>
+<td>REGRESSION ONLY</td>
+<td>B 통과, G 통과</td>
+<td>새 실패가 없다는 것만 확인</td>
+</tr>
+<tr>
+<td>MISLEADING</td>
+<td>B 통과, G 실패</td>
+<td>버그 코드는 통과하고 정답은 못 통과하는 검사</td>
+</tr>
+</tbody>
+</table>
+<p>롤아웃 수준 구성 두 개(§3.4): <strong>버그 판별 증거 보유</strong> = GOLD ALIGNED 또는 CANDIDATE SPECIFIC 이벤트가 하나 이상. <strong>증거 부적합 종결(EIC)</strong> = 패치를 제출했고, 양성 비교 가능 이벤트가 하나 이상이며, 그 모두가 REGRESSION ONLY 또는 MISLEADING.</p>
+<h2>3. 실험 설계 (§4)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제</td>
+<td>110개: SWE-bench Verified 55 + SWE-rebench 55(층 둘, 등가중), 저장소 64개(표 2)</td>
+</tr>
+<tr>
+<td>에이전트</td>
+<td>gpt-5.6-sol(표준 추론, 높은 노력, 응답당 6,000 출력 토큰, 저장소 네트워크 없음), 자유 도구 루프</td>
+</tr>
+<tr>
+<td>팔</td>
+<td>기준선(주입 없음), 정적 리마인더(구조·길이·지시 강도를 BCF에 맞춘 일반 문구), BCF(양성 검증 직후 B 재생 결과를 시스템 메시지로 주입, 표 1의 3변형)</td>
+</tr>
+<tr>
+<td>반복</td>
+<td>과제·팔당 2회, 계획 660칸, 관측 643칸(인프라 실패 17: 6/5/6)</td>
+</tr>
+<tr>
+<td>주 대비</td>
+<td>BCF − 정적 리마인더, 주 결과 EIC(낮을수록 좋음), 핵심 보조 결과 버그 판별 증거(고정 순서 검정)</td>
+</tr>
+<tr>
+<td>추정량</td>
+<td>과제 수준 짝 차이를 층별로 평균한 뒤 두 층의 비가중 평균, 두 층 Welch t(Satterthwaite)</td>
+</tr>
+<tr>
+<td>SESOI</td>
+<td>사전 지정 10 %p(검정력 계산용이며 작은 효과를 기각하는 기준이 아니라고 §4.3에 적음). 검정력 96.2%(EIC), 93.2%(버그 판별), 결합 91.2%</td>
+</tr>
+<tr>
+<td>복제(탐색)</td>
+<td>20과제 하위 집합에서 (a) 계획-실행-검증 스캐폴드(sol, 120칸), (b) 두 번째 모델 gpt-5.6-terra(자유 루프, 120칸). 확증 가중치 없음</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>Zenodo 10.5281/zenodo.21642576에 이벤트·롤아웃·과제 JSONL 세 개(CC BY 4.0). <strong>코드는 공개하지 않음</strong>(요청 시 제공, 코드 가용성 절)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과 (§5)</h2>
+<ul>
+<li><strong>표 3(이벤트 3,730개):</strong> 정답 정렬 1,007(27.0%), 후보 특화 370(9.9%), 회귀 전용 1,141(30.6%), 오도 30(0.8%), 진단 부정 797(21.4%), 비교 불가 370(9.9%), 불안정 15(0.4%). 양성 비교 가능은 2,548개이고 회귀 전용+오도 1,171개가 46.0%. B 실패·S 통과 1,377개 중 후보 특화가 26.9%(§5.1).</li>
+<li><strong>롤아웃 수준(기준선):</strong> 버그 판별 증거 보유 72.9%, EIC 23.8%, 패치를 제출한 롤아웃의 48.1%는 판별 증거와 비판별 증거를 모두 가짐(§5.1).</li>
+<li><strong>RQ2(§5.2):</strong> 저장소 단위 10겹 교차검증에서 공변량만 Brier 0.231, 공변량+증거 0.203(차 0.028, 군집 부트스트랩 95% [0.003, 0.053]), AUROC 0.521 → 0.694. &quot;연관이며 인과가 아니다&quot;라고 적음.</li>
+<li><strong>확증(표 4, 7):</strong> BCF − 리마인더 EIC −7.8 %p(95% [−12.9, −2.7], p=0.0029, 109쌍), 버그 판별 +7.4 %p(p=0.011), 공식 해결 +0.5 %p(p=0.82). 두 점 추정 모두 사전 지정 SESOI 10 %p 미만이고 구간이 SESOI를 포함해 &quot;크기는 불확실&quot;이라고 씀. 리마인더 − 기준선 EIC −3.2 %p(p=0.15), BCF − 기준선 −10.5 %p(p=0.00018). 리마인더가 &quot;BCF − 기준선 개선의 약 3분의 1&quot;(§5.4).</li>
+<li><strong>비용(표 5):</strong> BCF가 롤아웃당 B 재생 중앙값 11.0초(벽시계 3.3%) 추가. 토큰 차이 99천은 0과 구별되지 않음.</li>
+<li><strong>탐색 복제(표 6):</strong> 계획-실행-검증 스캐폴드에서 기준선 EIC가 8.3%로 낮아져 천장 효과, BCF − 리마인더 EIC −3.13 %p [−10.51, 4.26]. terra에서는 기준선 EIC 40.5%(sol 같은 과제 18.9%), 리마인더가 기준선보다 7.5 %p 낮추고 BCF가 더하는 것은 없음(+2.50 [−16.08, 21.08]). &quot;BCF의 증분은 sol의 자유 루프에서만 확인됨.&quot;</li>
+</ul>
+<h2>5. 논문이 적은 한계 (§6.3)</h2>
+<ul>
+<li>구성 타당도: 역할이 <strong>정답 패치를 기준 표준</strong>으로 배정되어 정답이 불완전하거나 유효한 수정이 여럿인 과제에서 잡음. 측정이 첫 프로덕션 편집부터 시작해 <strong>편집 전 탐색 명령은 빠짐</strong>(편집 전에 판별 검사를 했다면 비판별 비율이 과대).</li>
+<li>내부 타당도: 인프라 실패 칸은 팔 사이에 균형, 확증의 최악 경우 경계는 부호를 유지하나 두 번째 모델의 경계는 부호가 뒤집힐 수 있음.</li>
+<li>외부 타당도: 한 공급자의 모델 둘, 파이썬 벤치마크 둘, 복제는 20과제·팔당 2회로 구간이 넓음.</li>
+</ul>
+<h2>6. 주장 목록 (04에서 검증)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>양성 비교 가능 검증 이벤트의 46.0%는 버그 판별 정보가 없다</td>
+<td>표 3, §5.1, 초록</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>기준선 롤아웃의 23.8%가 비판별 증거만으로 종결한다</td>
+<td>§5.1, 표 4</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>B 실패·S 통과 검사의 26.9%는 정답 패치에도 실패한다(후보 특화)</td>
+<td>표 3 주 b, §6.1</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>증거 품질은 공변량 이상으로 공식 해결을 예측한다(연관)</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>BCF는 EIC를 리마인더 대비 7.8 %p 낮추고(p=0.0029) 버그 판별 증거를 7.4 %p 높인다</td>
+<td>표 4, 표 7</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>BCF는 수리 성공을 해치지 않는다</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>개선의 약 3분의 1은 리마인더만으로 설명된다</td>
+<td>§5.4</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>리마인더 효과는 두 번째 모델에서 재현되고 BCF의 증분은 sol 자유 루프에서만 확인된다</td>
+<td>§5.6, 표 6</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>BSG-VA는 재생 가능한 모든 수리 궤적에 사후로 적용할 수 있고, 증거 적합성은 패치를 신뢰하기 전에 감사할 수 있는 성질이다</td>
+<td>초록, §7</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 이 논문이 측정하지 않은 것 (인용 단서의 출발점)</h2>
+<ul>
+<li><strong>에이전트의 최종 성공 선언이나 최종 보고문은 다루지 않습니다.</strong> 본문에 &quot;주장(claim)&quot;을 변수로 쓰는 곳이 없고, &quot;종결(closure)&quot;은 패치를 제출했는가입니다(§3.4). 정적 리마인더·BCF는 에이전트가 궤적 중간에 보는 시스템 메시지이며, 보고문은 수집·분석 대상이 아닙니다.</li>
+<li><strong>최종 패치가 만든 새 실패(회귀)를 측정하지 않습니다.</strong> &quot;회귀 전용&quot; 역할은 검사가 새 실패를 잡을 수 있는지가 아니라 버그를 못 가른다는 뜻이고(§3.4), 공식 해결은 합쳐진 값(숨은 테스트 통과 여부)으로만 쓰입니다. 공개 롤아웃 파일에도 F2P·P2P 분리 열이 없습니다(<code>03</code> §1).</li>
+<li><strong>에이전트 자신의 검증이 최종 결과와 얼마나 어긋나는지(자기 검증 통과 ∧ 공식 실패)를 이 방법으로 재는 표는 없습니다.</strong> 다만 롤아웃 파일로 그 교차표를 만들 수 있고, 그 결과는 <code>03</code> §5입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보 (논문 §2가 직접 드는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>수리 에이전트와 벤치마크</td>
+<td>SWE-agent, Agentless, AutoCodeRover, SWE-bench·Verified, SWE-rebench</td>
+<td>대상 환경. 평가는 최종 패치만 보고 궤적 중 검증은 버려짐(§2.1)</td>
+</tr>
+<tr>
+<td>의도적 재현 테스트 생성</td>
+<td>SWT-Bench(실패→통과 기준), Otter, AssertFlip, Issue2Test, Echo, EvoOtter, LIBRO</td>
+<td>외부 파이프라인이 &quot;버그를 가르는 테스트&quot;를 만들려는 목표를 가짐. 이 논문은 에이전트가 <strong>자발적으로</strong> 돌린 검증이 실제로 무엇을 증명하는지를 봄(§2.2)</td>
+</tr>
+<tr>
+<td>궤적 분석</td>
+<td>Chen 외 2026(에이전트 생성 테스트의 가치, 테스트 빈도가 성공과 무관), Lin 외 2026(코드 실행의 비용 효과, 실패 실행도 자기 검증은 통과하는 경우가 많음), AgentLens 둘, 구조 진단, 추적성 분석</td>
+<td>같은 현상의 거친 단위 관찰. 이 논문은 이벤트별로 후보 상태를 복원해 재생(§2.3)</td>
+</tr>
+<tr>
+<td>과적합·약한 테스트</td>
+<td>Smith 외 2015, Xin &amp; Reiss 2017, Konstantinou 외 2026(틀린 구현을 본 뒤 만든 테스트가 결함을 덜 잡음), Huang 외 2026, Ma 외 2026(보이는 검사만 만족)</td>
+<td>비판별 증거가 생기는 메커니즘. 체계적 분류와 유병률은 없었다는 위치(§2.3)</td>
+</tr>
+<tr>
+<td>실행 피드백</td>
+<td>Self-Debug, EviACT(증거 기반 행동 게이트), RigorBench, Wang 외 2026(검증 신호는 불완전한 대리)</td>
+<td>BCF는 실행 출력이 아니라 <strong>방문하지 않은 상태(B)에서의 반사실 결과</strong>를 돌려줌(§2.4)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agentless/</code>(127)</td>
+<td>재현 테스트의 품질: 생성한 재현 테스트가 유효한 비율 94/213 보고. 이 논문은 <strong>에이전트가 자기 판단으로 돌린</strong> 테스트를 분류하고, 그중 B에서 실패(재현)하는 검사가 S 통과 이벤트의 54%(1,377/2,548, 우리 계산)라고 셈. 두 값은 모집단·정의가 달라 직접 비교하지 않음</td>
+</tr>
+<tr>
+<td><code>swebench_solved_issues/</code></td>
+<td>해결로 판정된 패치의 7.8%가 개발자 전체 테스트에서 실패(숨은 테스트의 약함). 이 논문은 <strong>에이전트 쪽 검증</strong>의 약함을 봄. 두 논문은 &quot;통과 ≠ 정확&quot;의 양 끝</td>
+</tr>
+<tr>
+<td><code>sherloc/</code>, <code>reskill/</code></td>
+<td>진단·구조화된 정보를 수리에 넣으면 효과. BCF도 &quot;에이전트에게 검증 메타 정보를 넣는 개입&quot;이나 진단의 정오가 아니라 <strong>검증의 판별력</strong>을 알림</td>
+</tr>
+<tr>
+<td><code>verification_trap/</code></td>
+<td>검증기가 거짓 전제에 속아 틀린 답을 고름. 이 논문의 EIC는 에이전트가 스스로를 검증할 때의 대응 현상</td>
+</tr>
+<tr>
+<td><code>false_success_agents/</code>, <code>overclaim_bench/</code>, <code>unfaithful_work_reports/</code>, <code>xyeval/</code></td>
+<td>같은 묶음. 거짓 성공·과잉 주장·불충실 보고·틀린 조언을 <strong>결과·보고</strong> 쪽에서 셈. 이 논문은 <strong>증거</strong>(보고 이전 단계)에서 셈. 성공 주장 변수가 없음(<code>01</code> §7)</td>
+</tr>
+<tr>
+<td><code>swe_bench/</code>, <code>swe_agent/</code>, <code>openhands/</code></td>
+<td>같은 SWE-bench 계열 환경</td>
+</tr>
+<tr>
+<td><code>self_debug/</code>, <code>reflexion/</code>, <code>self_repair/</code></td>
+<td>실행 피드백·자기 반성. BCF는 이들과 달리 반사실 상태의 실행 결과를 돌려줌</td>
+</tr>
+<tr>
+<td><code>precise_debugging/</code>, <code>agentic_benchmark_checklist/</code></td>
+<td>테스트 품질·오라클 점검의 문헌</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 PDF</td>
+<td>arxiv.org/abs/2607.28871 (v1)</td>
+<td>arXiv 비독점 배포(CC BY 아님)</td>
+<td>366 KB</td>
+<td><code>paper/</code>에 보관</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>Zenodo 10.5281/zenodo.21642576(2026-07-28)</td>
+<td>CC BY 4.0</td>
+<td>rollouts.jsonl 1.2 MB, tasks.jsonl 0.18 MB, events.jsonl 89.4 MB</td>
+<td>앞의 둘만 <code>data/</code>에 받음. events는 파일당 50 MB 상한 때문에 받지 않음</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음</td>
+<td>해당 없음</td>
+<td>해당 없음</td>
+<td>논문은 &quot;요청 시 제공&quot;이라 명시(코드 가용성 절). GitHub 검색에서도 저장소가 없음(2026-12-05)</td>
+</tr>
+<tr>
+<td>컨테이너</td>
+<td>과제 이미지가 tasks.jsonl의 <code>image_ref</code>(sha256 고정)로 공개</td>
+<td>swebench 공식 이미지</td>
+<td>해당 없음</td>
+<td>받지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>저자 정보: 두 저자 모두 소속은 대학이고 Zenodo 데이터 레코드의 제작자에 Xu의 ORCID가 있습니다. 논문 §3.5에 LLM 보조 도구(Anthropic 모델)의 사용 범위가 명시되어 있고, 분석 코드는 &quot;공개 데이터에서 모든 통계를 재현했다&quot;고 적었습니다(§3.5). 이 점검은 우리가 롤아웃 수준에서 독립적으로 확인했습니다(<code>03</code>).</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검증</h1>
+<p>입력은 Zenodo 공개 <code>rollouts.jsonl</code>(1,048행, 1.2 MB)과 <code>tasks.jsonl</code>(206행)입니다. <code>events.jsonl</code>(89.4 MB)은 파일당 50 MB 상한 때문에 받지 않았습니다. 스크립트: <code>recount.py</code>(결과 <code>recount_results.json</code>), <code>rq2_check.py</code>(<code>rq2_check_results.json</code>), <code>plot_figures.py</code>. numpy·scipy(<code>rq2_check.py</code>는 scikit-learn 로지스틱 포함)만 쓰고 모델 호출은 없으며 <code>memguard 1024</code> 아래에서 최대 83–101 MB였습니다. 롤아웃 파일의 열은 <code>EIC</code>, <code>bd_any</code>, <code>official_resolved</code>, <code>arm</code>, <code>stratum</code>, <code>repo</code>, <code>instance_id</code>, 이벤트 수(<code>machine_event_count</code>, <code>mv_positive_count</code>, <code>bd_event_count</code>), 토큰, 피드백 전달 수입니다. 이벤트별 역할과 B·S·G 재생 결과는 <code>events.jsonl</code>에만 있어 표 3은 합계 수준으로만 점검했습니다.</p>
+<h2>1. 공개 파일의 구성과 표 3의 합계 점검</h2>
+<ul>
+<li>롤아웃 1,048행 = 확증 660(완료 643 + 기술적 결측 17), 측정 파일럿 40, 개입 파일럿 108, 스캐폴드 복제 120(완료 108), 두 번째 모델 복제 120(완료 113). 확증의 결측은 기준선 6, 정적 리마인더 5, BCF 6으로 표 2의 17(6/5/6)과 일치합니다. 정지 사유는 확증 643건 모두 <code>completed</code>입니다.</li>
+<li>확증 완료 643건의 <code>machine_event_count</code> 합 = <strong>3,730</strong>(표 3의 보유 이벤트와 일치).</li>
+<li><code>mv_positive_count</code> 합 = 2,918. 이는 표 3의 양성 비교 가능 2,548 + 비교 불가 370과 정확히 같습니다(안정한 양성 이벤트 수, FLAKY 15는 제외). 정합입니다.</li>
+<li><code>bd_event_count</code> 합 = <strong>1,409</strong>인데 표 3의 정답 정렬 1,007 + 후보 특화 370 = 1,377과 <strong>32 차이</strong>가 납니다. 정의가 논문 서술(두 역할의 합)과 다른 것으로 보이나 원인은 롤아웃 파일만으로 확인되지 않습니다(예: 후보 특화 열 이름이 <code>candidate_specific_or_misaligned_any</code>라 &quot;오도&quot;나 G 평가 불가 이벤트가 섞였을 가능성). 롤아웃 수준 <code>bd_any</code>는 <code>bd_event_count&gt;0</code>과 일치하고 EIC=1이면 <code>bd_any=0</code> ∧ <code>mv_positive_count&gt;0</code>입니다(전부 성립). <code>gold_aligned_any</code>·<code>candidate_specific_or_misaligned_any</code>의 OR과 <code>bd_any</code>가 어긋나는 롤아웃이 5건 있습니다. 이 둘은 events.jsonl이 있어야 풀립니다.</li>
+<li>표 3의 산술은 모두 맞습니다: 1,007+370+1,141+30=2,548, 1,141+30=1,171(46.0%), 1,007+370=1,377, 370/1,377=26.9%, 797+370+15=1,182, 합 3,730. 46.0%의 Wilson 95% 구간은 44.0–47.9%, 26.9%는 24.6–29.3%이지만 이벤트가 롤아웃 안에서 군집(롤아웃당 평균 5.8개, 최대 25개)이라 이 구간은 좁게 나옵니다. 롤아웃 수준 구간은 <code>events.jsonl</code> 없이는 못 구합니다.</li>
+</ul>
+<p><img src="figures/own_role_distribution.png" alt="이벤트 역할 분포(논문 표 3의 인쇄값, 우리가 다시 그림)" /></p>
+<h2>2. 팔별 비율(표 4) 재계산: 모두 일치</h2>
+<table>
+<thead>
+<tr>
+<th>팔</th>
+<th>n</th>
+<th>EIC</th>
+<th>버그 판별 증거</th>
+<th>공식 해결</th>
+<th>양성 증거 없는 종결</th>
+<th>피드백 도달</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준선</td>
+<td>214</td>
+<td>51 = 23.8% [18.6, 30.0]</td>
+<td>156 = 72.9%</td>
+<td>141 = 65.9%</td>
+<td>7 = 3.3%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>정적 리마인더</td>
+<td>215</td>
+<td>46 = 21.4%</td>
+<td>163 = 75.8%</td>
+<td>142 = 66.0%</td>
+<td>6 = 2.8%</td>
+<td>97.2%</td>
+</tr>
+<tr>
+<td>BCF</td>
+<td>214</td>
+<td>29 = 13.6%</td>
+<td>178 = 83.2%</td>
+<td>143 = 66.8%</td>
+<td>7 = 3.3%</td>
+<td>96.7%</td>
+</tr>
+</tbody>
+</table>
+<p>(구간은 Wilson 95%, 롤아웃 독립 가정이라 과제 군집을 무시합니다.) 논문 표 4의 23.8/21.4/13.6, 72.9/75.8/83.2, 65.9/66.0/66.8과 일치하고 피드백 도달 97.2%, 96.7%(부록 A.2)도 일치합니다. BCF 팔이 응답 31.4개, 토큰 1,068천으로 기준선(29.8, 956천)보다 큰 것도 표 5와 같습니다.</p>
+<h2>3. 확증 추정량 재현(표 4, 7): 모두 일치</h2>
+<p>과제 수준 짝 차이를 층별로 평균한 뒤 두 층을 같은 가중으로 평균하고 층별 분산으로 Welch–Satterthwaite 구간을 구했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>대비</th>
+<th>결과</th>
+<th>우리 재계산</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BCF − 리마인더</td>
+<td>EIC</td>
+<td>−7.79 %p [−12.87, −2.72] p=0.0029 (109쌍, df 99.9)</td>
+<td>−7.79 [−12.87, −2.72] 0.0029</td>
+</tr>
+<tr>
+<td></td>
+<td>버그 판별</td>
+<td>+7.36 [1.73, 12.98] p=0.011</td>
+<td>+7.36 [1.73, 12.98] 0.011</td>
+</tr>
+<tr>
+<td></td>
+<td>공식 해결</td>
+<td>+0.48 [−3.73, 4.69] p=0.82</td>
+<td>+0.48 [−3.73, 4.69] 0.82</td>
+</tr>
+<tr>
+<td>리마인더 − 기준선</td>
+<td>EIC</td>
+<td>−3.22 [−7.58, 1.13] p=0.15</td>
+<td>−3.22 [−7.58, 1.13] 0.15</td>
+</tr>
+<tr>
+<td></td>
+<td>버그 판별</td>
+<td>+4.12 [−0.94, 9.17] p=0.11</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>BCF − 기준선</td>
+<td>EIC</td>
+<td>−10.45 [−15.78, −5.13] p=0.00018</td>
+<td>같음</td>
+</tr>
+<tr>
+<td></td>
+<td>버그 판별</td>
+<td>+10.91 [4.82, 17.00] p=0.00058</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정확 부호 검정: EIC 19:5(동점 85), p=0.0066 / 버그 판별 21:7, p=0.013. 논문과 일치.</li>
+<li>완전 쌍 제한(두 개입 팔 모두 반복 2회 관측된 100과제): EIC −8.00, 버그 판별 +7.45. 일치.</li>
+<li>저장소 하나씩 빼기: 64개 저장소 모두에서 EIC 차이가 유리 방향(범위 −8.39 ~ −6.92). 논문은 63/63이라 적었고 우리는 64개 저장소이므로 <strong>분모가 하나 다릅니다</strong>(표 2의 저장소 64개와도 부록 A의 63/63이 다름). 방향 결론은 같습니다.</li>
+<li><strong>과제 부트스트랩(4,000회, 층 안 복원):</strong> BCF − 리마인더 EIC −7.79 [−12.73, −3.18]. Welch와 같은 결론입니다.</li>
+<li>다중 비교: 확증 가족은 EIC → 버그 판별의 고정 순서라 보정이 필요 없고, 탐색 대비 p값은 기술용이라고 논문이 적었습니다.</li>
+<li>사전 지정 SESOI 10 %p: 확증 대비(BCF − 리마인더)의 두 점 추정(−7.8, +7.4)은 SESOI보다 작고 구간(−12.9 ~ −2.7, +1.7 ~ +13.0)이 SESOI를 가로지릅니다. 따라서 논문의 &quot;방향은 확립, 실질 크기는 불확실&quot;이 맞는 서술입니다. 참고로 기준선 대비(BCF − 기준선)는 점 추정이 −10.45와 +10.91로 SESOI를 넘지만 이는 리마인더 몫(<code>§4</code>)을 포함한 총 효과이고 확증 대비가 아닙니다.</li>
+</ul>
+<p><img src="figures/own_arm_contrasts.png" alt="확증 실험의 팔 사이 대비와 95% 구간(우리 재계산)" /></p>
+<h2>4. &quot;개선의 3분의 1은 리마인더&quot; 주장</h2>
+<p>논문 §5.4와 초록은 리마인더가 BCF − 기준선 개선의 &quot;대략 3분의 1&quot;을 차지한다고 씁니다. 점 추정은 3.22/10.45 = <strong>30.8%</strong> 로 맞습니다. 그러나:</p>
+<ul>
+<li>리마인더 − 기준선 EIC는 [−7.58, 1.13], p=0.15로 <strong>0과 구별되지 않습니다.</strong> 버그 판별도 p=0.11입니다. 즉 &quot;리마인더 효과&quot;는 점 추정이지 검출된 효과가 아닙니다.</li>
+<li>과제 부트스트랩으로 그 비율 자체의 95% 구간을 구하면 <strong>[−10.6%, 68.8%]</strong> 로 0을 포함합니다. &quot;3분의 1&quot;은 0에서 3분의 2까지와 양립합니다.</li>
+<li>두 번째 모델에서 리마인더가 7.5 %p 낮춘다는 결과도 구간이 [−32.6, 17.6]입니다(표 6에 구간이 없고 우리가 계산, 20과제). 스캐폴드 복제에서는 리마인더 − 기준선 EIC가 <strong>+5.6 %p</strong>(기준선 3/36 → 6/36, 구간 [−7.3, 18.4])로 방향이 반대입니다(논문 본문에 이 값은 없음).</li>
+<li>따라서 &quot;리마인더만의 효과가 두 모델에서 재현되었다&quot;(§1, §6.2)는 서술은 탐색적·점 추정 수준이며, 확증된 것은 BCF − 리마인더 대비뿐입니다.</li>
+</ul>
+<h2>5. EIC와 공식 해결의 관계 (논문이 표로 보이지 않은 것)</h2>
+<p>논문은 EIC가 &quot;근거 없는 종결&quot;이라고 하지만 그것이 최종 정답 여부와 얼마나 어긋나는지 롤아웃 교차표를 보이지 않습니다. 공개 롤아웃 파일로 만든 표(확증 643건):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>공식 해결</th>
+<th>공식 미해결</th>
+<th>해결 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EIC (비판별 증거만으로 종결)</td>
+<td>82</td>
+<td>44</td>
+<td><strong>65.1%</strong> [56.4, 72.9]</td>
+</tr>
+<tr>
+<td>EIC 아님</td>
+<td>344</td>
+<td>173</td>
+<td><strong>66.5%</strong> [62.4, 70.5]</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_eic_vs_resolved.png" alt="EIC 여부별 공식 해결 비율" /></p>
+<ul>
+<li>Fisher p=0.75. 기준선 팔만 보면 64.7% 대 66.3%(p=0.87). 같은 과제 안 비교(두 유형이 모두 있는 35과제)에서 해결 비율 차 +0.5 %p(과제 부트스트랩 95% [−5.1, +8.3]).</li>
+<li><strong>EIC 롤아웃 126건 중 82건(65%)은 공식적으로 해결되었습니다.</strong> 미해결 217건 중 EIC는 44건(20.3%)뿐이고 나머지 173건(79.7%)은 버그 판별 증거를 하나 이상 가지고도 공식 실패입니다.</li>
+<li>해석: 이 롤아웃 단위의 증거 역할은 <strong>최종 정답 여부의 신호가 아닙니다</strong>(롤아웃 파일 수준에서). 증거가 부적합한 종결이 틀린 패치를 더 만든다는 증거가 아니라 &quot;근거 없이 맞은&quot; 종결이 대부분이라는 뜻입니다. 반대로 BCF가 EIC를 줄여도 해결률이 안 변하는 이유(+0.5 %p)와 일치합니다. 이는 논문이 보고한 RQ2의 &quot;연관 신호&quot;(AUROC 0.694)와 따로 봐야 합니다(§6).</li>
+<li>단서: 모든 롤아웃은 패치를 제출했으므로 &quot;제출 = 종결&quot;이고, 에이전트가 최종 메시지에서 무엇을 주장했는지는 데이터에 없습니다(<code>01</code> §7).</li>
+</ul>
+<h2>6. RQ2 근사 점검(<code>rq2_check.py</code>)</h2>
+<p>논문의 과제 수준 공변량과 증거 항 정의는 공개 파일에 없어 정확한 재현은 못 합니다. 롤아웃 파일의 특성만으로 저장소 단위 10겹 교차검증 로지스틱을 했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>Brier</th>
+<th>AUROC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상수 예측(해결률 0.6625)</td>
+<td>0.2236</td>
+<td>0.5</td>
+</tr>
+<tr>
+<td>층+팔</td>
+<td>0.2234</td>
+<td>0.496</td>
+</tr>
+<tr>
+<td>층+팔+EIC</td>
+<td>0.2250</td>
+<td>0.488</td>
+</tr>
+<tr>
+<td>층+팔+이벤트 수·버그 판별 수 5개</td>
+<td>0.2212</td>
+<td>0.581</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 공변량만 모델 Brier 0.231은 <strong>상수 예측(0.2236)보다 나쁩니다.</strong> 논문의 개선폭 0.028은 이 나쁜 기준선에 대한 것이고, 상수 예측 대비 증거 포함 모델(0.203)의 개선폭은 약 0.021입니다. 논문은 상수 기준선을 보고하지 않았습니다.</li>
+<li>우리 근사는 AUROC 0.581까지만 도달하고 논문의 0.694를 재현하지 못했습니다. 논문 모델의 입력(과제 수준 공변량, 증거 항의 정의)이 다르므로 <strong>재현 실패가 아니라 재현 불가</strong>입니다. <code>events.jsonl</code>과 저자의 모델 정의가 필요합니다.</li>
+<li>이벤트 수(총, 양성)는 해결과 음의 상관(Spearman −0.195, −0.168)이라 많이 돌린 롤아웃일수록 어려운 과제의 신호일 가능성이 큽니다.</li>
+</ul>
+<h2>7. 탐색 복제(표 6) 재계산: 일치, 구간은 매우 넓음</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>기준선 EIC</th>
+<th>리마인더 EIC</th>
+<th>BCF EIC</th>
+<th>BCF − 리마인더 EIC (95%)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스캐폴드(sol, PEV, 20과제 중 19과제 관측)</td>
+<td>3/36 = 8.3%</td>
+<td>6/36 = 16.7%</td>
+<td>5/36 = 13.9%</td>
+<td>−3.12 [−10.51, 4.26]</td>
+</tr>
+<tr>
+<td>두 번째 모델 terra(20과제)</td>
+<td>15/37 = 40.5%</td>
+<td>13/38 = 34.2%</td>
+<td>13/38 = 34.2%</td>
+<td>+2.50 [−16.08, 21.08]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 표 6의 −3.13, [−10.51, 4.26], +2.50, [−16.08, 21.08], 기준선 8.3%, 40.5%와 일치합니다(−3.13은 −3.12로 반올림 차이).</li>
+<li><strong>terra 기준선 EIC 40.5% 대 같은 20과제의 sol 18.9%:</strong> 15/37 대 7/37, Fisher p=0.074(롤아웃 단위, 과제 군집을 무시해 더 낙관적). 이 비교는 서로 다른 모델·실행의 비교이고 유의하지 않으므로 &quot;현상이 terra에서 최소한 더 심하다&quot;(§6.1)는 서술은 탐색적입니다.</li>
+<li>terra에서 BCF와 리마인더의 EIC가 13/38로 같습니다. 즉 BCF 내용이 더하는 것은 이 20과제에서 0입니다(구간은 ±19 %p).</li>
+<li>복제의 검정력은 사전 계산이 없고(§4.5는 확증만 계산) 구간이 SESOI 10 %p보다 넓어 <strong>복제가 효과를 지지도 반박도 못 합니다.</strong></li>
+</ul>
+<h2>8. 방법의 타당성과 측정 오차 (코드가 없어 서술 수준)</h2>
+<p>코드가 없어 구현 대조(D)는 못 하고 논문 서술의 빈칸을 적습니다.</p>
+<ol>
+<li><strong>불안정성 처리는 S 재생과 기록된 결과의 불일치(FLAKY 15개, 0.4%)뿐입니다.</strong> B와 G는 한 번씩만 재생되므로 B 또는 G에서의 비결정적 결과(시간·난수·순서 의존)는 역할을 바꿀 수 있습니다. 예: 비결정적으로 B에서 통과한 판별 검사는 &quot;회귀 전용&quot;으로 잘못 분류됩니다. S와 기록 일치는 이 문제를 잡지 못합니다. B·G 반복 재생의 분산이 보고되지 않았습니다.</li>
+<li><strong>환경 차이:</strong> 재생은 같은 기반 이미지의 새 컨테이너이지만 에이전트가 실행 중 설치한 패키지, 환경 변수, 파일 시스템 부산물(캐시, 임시 파일)이 재생에 재현되는지 쓰여 있지 않습니다. 이런 실패는 &quot;비교 불가&quot; 370개(9.9%)로 빠지는데, 비교 불가는 이후 분석에서 분모에서 제외되므로 <strong>양성 증거의 비판별 비율(46.0%)이 비교 불가의 성격에 따라 편향될 수 있습니다.</strong> 비교 불가 370개의 구성 이유별 분포가 없습니다.</li>
+<li><strong>정답 패치를 기준 표준으로 쓴 구성:</strong> 후보 특화(B 실패, G 실패) 26.9%와 오도(B 통과, G 실패) 0.8%는 &quot;정답 패치가 거부하는 검사&quot;입니다. 그러나 정답 패치가 모든 유효한 동작을 대표하지는 않으므로(§6.3이 인정), 이 비율은 &quot;후보에 과적합한 검사의 비율&quot;이 아니라 &quot;정답 패치와 동작이 다른 검사의 비율&quot;이며 일부는 이슈 본문이 허용하는 다른 올바른 동작의 검사일 수 있습니다(우리 서술, 검증 불가).</li>
+<li><strong>테스트 전용 패치 추출은 휴리스틱입니다</strong>(디렉터리 관례, 에이전트가 만든 파일). 에이전트가 기존 소스 파일 안에 테스트 헬퍼를 넣거나 테스트가 소스 파일을 수정하는 경우 추출이 틀릴 수 있고, 그 정확도의 검증이 없습니다(분류기 점검 111개는 명령 종류 분류에 대한 것).</li>
+<li><strong>시작 시점:</strong> 첫 프로덕션 편집 이전 명령은 제외됩니다. 재현 스크립트를 편집 전에 돌려 버그를 확인하는 것이 가장 판별적인 검증인데, 이는 EIC의 정의 밖입니다. 논문이 한계로 적었지만 <strong>방향이 편향됩니다</strong>(비판별 비율과 EIC를 과대, 버그 판별 보유율은 과소 추정). 편집 후 재실행으로만 판별 증거를 만들어야 하는 구성입니다.</li>
+<li><strong>EIC 정의의 상한:</strong> 판별 이벤트가 하나라도 있으면 EIC가 아니므로 <strong>한 번 판별해 두고 이후 대부분 회귀 테스트로 종결한 롤아웃도 EIC가 아닙니다</strong>(48.1%가 두 증거를 모두 가짐). EIC 23.8%는 종결 직전 증거가 아니라 궤적 전체의 존재 여부 기준입니다.</li>
+<li><strong>개입 시점과 &quot;종결&quot;:</strong> BCF는 &quot;각 양성 검증 직후&quot;에 주입되고 종결은 제출입니다. 주입이 에이전트에게 추가 행동을 시키므로(응답 29.8 → 31.4, 토큰 +12%) EIC 감소의 일부는 &quot;더 많이 돌린 검증&quot; 효과일 수 있습니다. 논문은 증가 자체는 표 5에 적었으나 EIC 감소를 이 추가 행동으로 분해하지 않았습니다.</li>
+</ol>
+<h2>9. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 3 산술(2,548, 1,171, 46.0%, 26.9%, 합 3,730)</td>
+<td>모두 일치. 롤아웃 합 3,730, 2,918=2,548+370도 일치</td>
+</tr>
+<tr>
+<td>롤아웃 <code>bd_event_count</code> 합 1,409</td>
+<td>표 3의 1,377과 32 차이, 원인 미확인</td>
+</tr>
+<tr>
+<td>표 4 비율 9개</td>
+<td>모두 일치</td>
+</tr>
+<tr>
+<td>표 4·7 추정량(Welch, 부호 검정, 완전 쌍, 부트스트랩)</td>
+<td>모두 일치. LORO는 64/64(논문 63/63)</td>
+</tr>
+<tr>
+<td>표 6 복제</td>
+<td>일치. 구간 ±19 %p로 비정보적</td>
+</tr>
+<tr>
+<td>&quot;리마인더 효과는 개선의 3분의 1&quot;</td>
+<td>점 추정 30.8%는 맞으나 비율 구간 [−10.6%, 68.8%], 리마인더 대비 기준선 p=0.15</td>
+</tr>
+<tr>
+<td>EIC와 해결</td>
+<td>65.1% 대 66.5%, p=0.75. EIC는 최종 오류의 신호가 아님(롤아웃 수준)</td>
+</tr>
+<tr>
+<td>RQ2 Brier 개선 0.028</td>
+<td>기준선(공변량만) 0.231이 상수 예측 0.2236보다 나쁨, 상수 대비 개선 약 0.021. AUROC 0.694는 재현 불가(근사 0.581)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증</h1>
+<p>공식 코드가 공개되어 있지 않아(논문 코드 가용성 절: 요청 시 제공, GitHub 검색에서도 저장소 없음) 코드 대조(D) 대신 **주장 검증(C1–C9)**을 합니다. 공개 데이터(Zenodo, 롤아웃·과제 파일)와의 대조는 D로, 논문 내부 불일치는 I로 적습니다. 판정 단계: 일치(재계산 일치), 부분 지지, 지지 안 됨, 확인 불가(<code>events.jsonl</code> 필요).</p>
+<h2>1. 주장 검증 C1–C9</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>양성 비교 가능 이벤트의 46.0%는 버그 판별 정보가 없다(표 3)</td>
+<td><strong>일치(산술), 확인 불가(역할 배정)</strong></td>
+<td>1,171/2,548 = 46.0%, 합계는 롤아웃 합 3,730, 2,918=2,548+370과 정합(<code>03</code> §1). 이벤트별 역할과 재생 결과는 <code>events.jsonl</code> 없이 확인 못 함. 이벤트가 롤아웃 안에서 군집이라 Wilson 44.0–47.9%는 좁음. 정답 패치 기준(<code>03</code> §8 3)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>기준선의 23.8%가 비판별 증거만으로 종결(표 4)</td>
+<td><strong>일치</strong></td>
+<td>51/214 = 23.8% [18.6, 30.0]. 정의상 판별 이벤트가 궤적 전체에 한 번도 없는 경우이며, 판별 증거와 비판별 증거를 모두 가진 롤아웃(48.1%)은 포함하지 않음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>B 실패·S 통과의 26.9%는 정답에도 실패(후보 특화)</td>
+<td><strong>확인 불가</strong></td>
+<td>370/1,377 산술은 맞음(Wilson 24.6–29.3%). 롤아웃 <code>bd_event_count</code> 합 1,409가 1,377과 32 다름(<code>03</code> §1). 정답 패치와 다른 동작이 모두 &quot;과적합&quot;은 아님(<code>03</code> §8 3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>증거 품질은 공변량 이상으로 공식 해결을 예측한다(연관)</td>
+<td><strong>부분 지지, 재현 불가</strong></td>
+<td>논문의 공변량 모델 Brier 0.231은 상수 예측 0.2236보다 나쁘고 상수 대비 개선은 약 0.021. 우리 근사는 AUROC 0.581(논문 0.694 재현 못 함). EIC 단독은 해결과 무관(65.1% 대 66.5%, p=0.75)(<code>03</code> §5, §6)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>BCF는 EIC를 리마인더 대비 −7.8 %p, 버그 판별을 +7.4 %p</td>
+<td><strong>일치(재계산·부트스트랩·부호 검정 모두)</strong></td>
+<td>−7.79 [−12.87, −2.72], +7.36 [1.73, 12.98], 부호 19:5와 21:7, LORO 64/64. 두 값 모두 사전 지정 SESOI 10 %p 미만이고 구간은 SESOI를 가로지름(논문도 인정)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>BCF는 수리 성공을 해치지 않는다</td>
+<td><strong>부분 지지</strong></td>
+<td>+0.48 %p [−3.73, +4.69]. &quot;검출 가능한 비용 없음&quot;이지 동등성 검정이 아님. 하한 −3.7 %p까지 양립. 해결률 차가 0인 점은 EIC 감소가 해결과 무관(C4의 EIC 해결 관계)과 일관</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>개선의 약 3분의 1은 리마인더만으로 설명</td>
+<td><strong>부분 지지(점 추정만)</strong></td>
+<td>30.8%는 맞으나 리마인더 − 기준선 EIC가 p=0.15, 비율의 과제 부트스트랩 95% [−10.6%, 68.8%]</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>리마인더 효과가 두 번째 모델에서 재현, BCF 증분은 sol 자유 루프에서만</td>
+<td><strong>부분 지지, 탐색 수준</strong></td>
+<td>terra에서 리마인더 − 기준선 −7.5 %p [−32.6, 17.6]. 스캐폴드 복제에서는 리마인더 − 기준선 EIC +5.6 %p(방향 반대, 논문 본문에 없음). BCF − 리마인더는 terra +2.5 [−16.1, 21.1], PEV −3.1 [−10.5, 4.3]. 20과제 2회 반복으로 SESOI보다 넓은 구간</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>BSG-VA는 재생 가능한 모든 궤적에 적용 가능하며 증거 적합성은 패치를 신뢰하기 전에 감사할 수 있는 성질</td>
+<td><strong>미검증 서술</strong></td>
+<td>적용은 두 벤치마크·한 에이전트 계열에서만 보임. &quot;감사한 뒤 패치를 신뢰해도 되는가&quot;는 EIC와 공식 해결이 무관(65.1/66.5%)하다는 우리 결과와 긴장함. 감사 값이 최종 정답의 신호임을 지지하는 롤아웃 수준 증거가 이 공개 파일에는 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 공개 데이터 대조 D1–D5</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>롤아웃 파일의 확증 완료 수와 결측</td>
+<td>643 + 17(6/5/6), 일치</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 4의 팔별 비율 9개와 피드백 도달률</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>추정량(표 4, 7)</td>
+<td>일치(소수점 둘째 자리까지), LORO의 저장소 수 64 대 논문 63/63</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>이벤트 합</td>
+<td>3,730 일치, <code>mv_positive_count</code>+비교 불가 정합, <code>bd_event_count</code> 1,409 대 1,377 불일치(원인 미확인)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>파일럿 포함</td>
+<td>공개 롤아웃에 측정 파일럿 40, 개입 파일럿 108이 함께 들어 있음. 논문은 &quot;파일럿 관측은 확증 추정에 들어가지 않는다&quot;고 적었고 우리 재계산은 확증 실험 행만 썼을 때 모든 수치가 일치하므로 서술과 정합</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 논문 내부의 불일치 I1–I4</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I1</td>
+<td>저장소 수: 표 2는 64, 부록 A.1의 저장소 하나씩 빼기는 63/63</td>
+</tr>
+<tr>
+<td>I2</td>
+<td>표 6 확증 열의 −7.78과 우리가 같은 19과제 완전 쌍에서 계산한 −8.12(스캐폴드 과제 기준)·−7.78(terra 과제 기준)은 어느 20과제 집합인지에 따라 다름. 표 6 주는 &quot;20과제 중 완전 쌍인 19과제&quot;라고만 적음</td>
+</tr>
+<tr>
+<td>I3</td>
+<td>초록의 &quot;BCF가 7.8 %p 줄인다&quot;는 리마인더 대비이고, 초록 끝에서는 &quot;B-replay 내용이 sol의 자유 루프에서만 증분을 더한다&quot;고 함. 같은 문단 안에서 확증(sol, 110과제)과 탐색(20과제)이 한 문장 흐름에 섞여 있음</td>
+</tr>
+<tr>
+<td>I4</td>
+<td>&quot;BCF가 증분을 더한다&quot;(§6.2)는 sol에서 BCF − 리마인더 p=0.0029이지만 EIC에 대한 것이고 공식 해결은 변하지 않음. 즉 &quot;증거 개선은 있고 결과 개선은 없다&quot;를 논문이 &quot;비용 없음&quot;으로 서술함</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 사전 지정과 통계 처리 점검</h2>
+<ul>
+<li>사전 지정: 분석 계획, 과제 목록, 결정 규칙이 확증 모델 요청 전에 정해졌다고 서술(§4.3). 등록 번호·사본이 논문에 없어 외부 확인 불가.</li>
+<li>표본 크기: 110과제×2반복×3팔. 검정력 계산은 파일럿의 층별 기저율과 과제 내 의존에 기반(§4.5)하고, SESOI 5 %p에서는 결합 검정력 28.8%라고 스스로 적었습니다. 즉 이 설계는 5 %p 효과를 대부분 놓치는 설계입니다. 관측된 7.8과 7.4는 우연히 검출 가능한 영역에 들어온 값이므로 효과 크기 과대추정(승자의 저주) 가능성을 열어 둡니다(우리 서술).</li>
+<li>반복 실행: 과제·팔당 2회, 시드 고정 여부 미서술. 같은 과제의 두 반복은 과제 내 평균으로 합쳐 과제 단위 분석에서 군집을 다룸(적절).</li>
+<li>모델: 한 공급자의 모델 둘(sol, terra). 이름이 비공개 모델이라 외부에서 같은 모델을 쓸 수 있는지 확인 불가.</li>
+</ul>
+</section></body></html>
