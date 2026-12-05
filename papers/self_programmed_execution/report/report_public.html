@@ -1,0 +1,1497 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Self-Programmed Execution 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Self-Programmed Execution (arXiv:2605.06898) 분석 리포트</h1>
+<p class="meta">O'Connor(Harvard Medical School, 단독 저자) · NeurIPS 2026 구두(공식 목록 id 155632, 확인 2026-12-06) · 분석 판 arXiv v3(2026-11-06, v1과 모델 비교 표가 다름) · 런타임 v0.1.0(커밋 a3ce161)과 벤치마크 하네스(paper 브랜치 9de3610)는 정적으로만 읽고, 논문 표와 공개 파일(AppWorld 문항별 표, 가지치기 추적 지표)로 재계산 · 분석일 2026-12-06 · CC BY 4.0(우리가 다시 그린 그래프만 게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;하네스에 정책이 없다&quot;는 정상 경로의 턴 전이에 한정된 말입니다.</strong> 정리 2.5와 따름정리 2.6은 정의에서 바로 나오는 표현력 결과이고(증명 한 줄), 모델 능력이나 이득을 말하지 않습니다. 실제 Spell에는 시스템 프롬프트의 작업 흐름 지침(약 2.8k 단어), 복구 최대 2회, 깊이 상한(SWE-Lite 50), 달러 상한이 남아 있고, 관찰된 프로그램은 대부분 ReAct 변형(턴마다 자기 호출 하나, 도구 묶음, 가지치기)이었습니다(<code>01</code> §2, <code>04</code> D5, D6).</li>
+<li><strong>코딩 벤치마크의 &quot;경쟁력&quot;은 동등성이 아니라 검출 실패입니다.</strong> SWE-Lite medium 171 대 172(p=1.0)는 불일치율 10% 가정에서 짝 차이 구간이 [−3.3, +4.0]%p이고, 복원한 TB 불일치 11쌍에서는 [−4.3, +11.8]%p입니다. 행마다 1회 실행이고, 비용은 같은 노력에서 1.3–3.2배 낮으며 토큰은 3.0–7.4배 적습니다(&quot;약 4배&quot;는 요약치)(<code>03</code> §1.2, §2.3).</li>
+<li><strong>보고된 짝 검정 7개를 한 묶음으로 Holm 하면 AppWorld만 남습니다.</strong> mini-swe-agent가 TB에서 &quot;유의하게&quot; 높다(p=0.0215)는 0.129, LongBench 열세(0.041)는 0.205입니다. 공개된 AppWorld 문항별 표의 Spell 열은 논문과 다릅니다(27/57과 $27.62 대 24/57과 $32.99). 공개 표 기준으로는 Holm 뒤 0.09–0.157로 유의하지 않습니다(<code>03</code> §2.2, §8).</li>
+<li><strong>표 12의 Codex 행은 가격표로 재현되지 않고, 비용 순서 불변 문장은 쌍 2개에서 거짓입니다.</strong> Codex 출력 열(5k)로 계산한 비용이 보고 비용의 57–58%이고(Spell 행은 1% 이내), 달러 상한 재산정은 비용 순서를 $0.05 차이로 두 쌍에서 뒤집습니다. 결론에는 영향이 없습니다(<code>03</code> §1.3, §1.4).</li>
+<li><strong>종료 선언과 외부 결과의 불일치는 측정되지 않았습니다.</strong> 대리 지표(스스로 끝낸 실행 중 미해결)는 TB Spell 51.4% 대 Codex 46.6%, SWE 43.0% 대 42.7%로 구별되지 않습니다. 가장 직접 측정한 것은 전화 게임입니다: 보고서는 7/8인데 추적 감사 통과는 4/8이고, 판정자가 LLM이며 비동기 판정자 GPT-5.6 Sol은 피검 모델이기도 합니다(<code>03</code> §5, §7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 입력은 논문 표의 전사값과 공개 파일 두 개이고 스크립트는 수 초 안에 돕니다(피크 15 MB 이하).</li>
+<li><strong>TB·SWE-Lite·LongBench의 문항별 결과가 공개되어 있지 않아</strong> 짝지은 검정은 논문 보고값에서 복원하거나 불일치율을 가정한 민감도로 대신했습니다.</li>
+<li><strong>재현하려면</strong> 상용 모델 API(OpenAI, Anthropic, Fireworks), Docker, 공식 SWE-bench 이미지(수십 GB), Clojure 런타임이 필요합니다. 논문의 AppWorld 한 벤치마크만 약 $44입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>Self-Programmed Execution (arXiv:2605.06898) 논문 분석</h1>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td><em>Self-Programmed Execution for Language-Model Agents</em> (O'Connor, Harvard Medical School, 단독 저자)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2026 구두. 공식 목록 <code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>에서 id 155632 eventtype Oral, decision &quot;Accept (oral)&quot;(같은 논문 포스터 슬롯 id 155631 <code>/virtual/2026/poster/155631</code>, 2026-12-06 확인)</td>
+</tr>
+<tr>
+<td>분석 판</td>
+<td>arXiv v3(2026-11-06, camera-ready, 77쪽). 코멘트: &quot;관련 연구 확장, 사소한 수정&quot;</td>
+</tr>
+<tr>
+<td>코드</td>
+<td><code>lukejoconnor/spell</code>(MIT, 태그 v0.1.0 = 커밋 <code>a3ce161</code>, 논문 본 실험), <code>lukejoconnor/spell-benchmarking</code>(라이선스 없음, <code>paper</code> 브랜치 <code>9de3610</code>)</td>
+</tr>
+<tr>
+<td>비교 대상</td>
+<td>Codex CLI 0.120.0, mini-swe-agent 2.4.6, Claude Code 2.1.107(모두 같은 모델, 부록 C.1.1)</td>
+</tr>
+<tr>
+<td>분석 방식</td>
+<td>검증 모드. 모델 호출·에이전트 실행·코드 실행·설치 없음. 논문 표 전사, 공개 파일(AppWorld 문항별 표, 가지치기 추적 지표 1,124행), 공식 코드 정적 읽기</td>
+</tr>
+</tbody>
+</table>
+<h2>0. v1 → v3 차이 (확인한 것)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1(2026-05-07)</th>
+<th>v3(2026-11-06)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델 비교(Obs 1, 그림 2)</td>
+<td>5개 모델, 32과제 <strong>정렬 식별자</strong> 부분집합. GPT-5.4 TB 16/32, SWE 23/32(71.9%), 치명 오류 0</td>
+<td>6개 모델(+Qwen3.7 Plus, GPT-5.6 Sol 추가, Qwen3.6 → 3.7), TB는 고정 32과제, SWE는 <strong>시드 20260725로 뽑은 32과제</strong>(평가 가능 31). GPT-5.4 TB 17/32, SWE 16/31(51.6%), 오류 6/32와 0/31</td>
+</tr>
+<tr>
+<td>오류 정의</td>
+<td>&quot;치명 오류&quot;(마지막 턴이 복구 안 된 Spell 오류)</td>
+<td>&quot;터미널 실행 오류&quot;(타임아웃과 오류 기록 포함, 분모에 남김)</td>
+</tr>
+<tr>
+<td>서술</td>
+<td>GPT-5.4가 두 벤치마크에서 가장 많이 성공하고 치명 오류 0</td>
+<td>&quot;모델마다 최소 12개 해결&quot;, GPT-5.6 Sol이 TB 공동 1위</td>
+</tr>
+<tr>
+<td>표 6–9, 그림 3–4의 GPT-5.4 대 Codex, Opus, 가지치기 수치</td>
+<td>같음(36/80, 171/300, 43/80 등)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>관련 연구</td>
+<td>짧음</td>
+<td>자기 참조 구조 절 확장(§5)</td>
+</tr>
+</tbody>
+</table>
+<p>부분집합을 바꾸자 같은 모델(GPT-5.4)의 SWE-bench Lite 32과제 해결률이 71.9%에서 51.6%로 20.3%p 달라집니다(Wilson 구간 [54.6, 84.4]와 [34.8, 68.0], <code>03</code> §1.7). 32과제 모델 비교는 부분집합 선택에도 크게 흔들립니다.</p>
+<h2>1. 문제와 주장</h2>
+<p>에이전트의 핵심에는 연속한 턴 사이의 상태 전이를 맡는 오케스트레이터 프로그램이 있고, 기존 시스템에서는 이것이 하네스에 구현돼 있다고 봅니다(초록, §1). 논문은 &quot;오케스트레이션 정책이 하네스의 것이어야 하는가&quot;를 묻고, <strong>모델의 완성(completion) 자체가 오케스트레이터 프로그램</strong>이고 하네스는 그 프로그램을 평가만 하는 구조(SPE)를 제안합니다. 기여 셋은 (1) 형식화와 존재·보편성 정리(§2, 부록 A), (2) 이를 실용화하는 Lisp 방언 Spell(§3, 부록 B), (3) SPE·Spell을 위해 학습되지 않은 기존 모델의 실증 평가(§4, 부록 C)입니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 형식화 (§2, 부록 A)</h3>
+<ul>
+<li><strong>식 (1)</strong> <code>self-call(prefix) := eval(complete(prefix))</code>. 모델이 쓴 완성을 평가하면 다음 턴으로의 전이가 곧 그 프로그램의 일부가 됩니다. 첫 턴은 초기 프로그램(프롬프트 + 자기 호출)이 만듭니다.</li>
+<li><strong>정의 2.1</strong> 에이전트 기계 <code>X = (S, p, h)</code>. <code>p: S → P</code> 프롬프트 함수, <code>h: S × C → S ∪ {1, ↑}</code> 하네스 함수(1 = 정지 상태, ↑ = 모델 호출 없이 발산). 상태 <code>x</code>에서 <code>c ↦ h(x, c)</code>가 그 상태에서 노출된 <strong>오케스트레이션 정책</strong>입니다. 정책의 상(image)이 제한되면(모델이 도달할 수 없는 후속 상태가 있으면) 정책이 고정된 것입니다.</li>
+<li><strong>정의 2.2</strong> 임베딩 <code>e: S′ → S</code>는 단사이고 <code>p(e(x′)) = p′(x′)</code>, <code>h(e(x′), c) = e(h′(x′, c))</code>를 만족합니다(모델이 상태와 그 임베딩을 구별 못 함).</li>
+<li><strong>정의 2.3</strong> <code>(X, x)</code>가 <code>X′</code>를 completion-generate한다 = 임베딩 <code>e: X′ → X</code>가 있고 <code>im(e)</code>의 모든 <code>y</code>에 대해 어떤 완성 <code>c</code>가 <code>h(x, c) = y</code>를 만든다. <strong>SPE 상태</strong> = <code>(X, x₀)</code>가 <code>X</code> 자신을 completion-generate하는 <code>x₀</code>.</li>
+<li><strong>정의 2.4(A.11)</strong> 에이전트 평가기: 상태 = 다음 실행 단계가 모델 호출인 프로그램 <code>let c = lm q in K</code>, <code>p</code>는 <code>q</code>, <code>h</code>는 <code>c</code>를 묶고 <code>K</code>를 평가해 다음 경계 상태(또는 정지 1, 발산 ↑)를 반환.</li>
+<li><strong>식 (2)</strong> <code>x* := let c = lm q in eval c</code>. <strong>정리 2.5(A.14)</strong> <code>x*</code>는 평가기의 SPE 상태입니다. 증명은 모든 경계 상태의 인용 <code>⌜β⌝</code>가 허용되는 완성이라 <code>h(x*, ⌜β⌝) = β</code>라는 한 줄(<code>Reach(x*) = B</code>, 항등 임베딩)입니다. <strong>따름정리 2.6(A.18)</strong> <code>x*</code>는 같은 LM 인터페이스 위의 모든 계산 가능한 에이전트 기계를 completion-generate합니다(보편 시드). A.16–A.17이 계산 가능한 기계를 평가기에 임베딩합니다.</li>
+<li><strong>정지.</strong> 형식에서 정지는 <code>h</code>가 <code>1</code>을 돌려주는 경우, 곧 평가가 <strong>다른 모델 호출에 이르지 않고 끝나는 경우</strong>입니다(정의 A.11). 즉 정지를 정하는 것은 모델이 쓴 프로그램의 모양입니다.</li>
+<li><strong>논문 스스로의 한정.</strong> &quot;모델이 쓴 오케스트레이션 프로그램은 외부에 고정해도 똑같이 표현 가능하다. SPE의 특징은 어떤 정책이 표현되느냐가 아니라 누가 그것을 표현할 책임을 지느냐다&quot;(§2 정리 뒤). A.20: SPE는 상태의 성질이고, 평가기 안에 SPE가 아닌 하네스 수준 턴도 만들 수 있습니다.</li>
+</ul>
+<p><strong>우리 해석(논문의 문장이 아님).</strong> 정리는 정의로부터 거의 자명하게 나오는 표현력 결과이고 모델 능력에 대해서는 아무것도 말하지 않습니다. 또 정리가 다루는 것은 순수 코어 언어 <code>L</code>이고, 실제 Spell(v0.1.0)에는 모델이 건너뛸 수 없는 하네스 고정 부분이 있습니다: 오류 시 복구 프롬프트 주입과 최대 2회 복구(<code>llm.clj</code> <code>max-recovery-attempts</code> 2), 효과 함수를 마지막 인용 표현식에만 허용하는 래퍼, 달러 상한과 깊이 상한, 매 턴 주입되는 시스템 프롬프트(약 3.0k 단어, B.12.1). 정의 2.3의 기준으로는 이런 상태에서 도달 가능한 후속 상태가 제한되므로 &quot;고정된 오케스트레이션 정책이 없다&quot;는 말은 <strong>정상 경로의 턴 전이에 대해서만</strong> 정확합니다(<code>04</code> §2 D6, D7).</p>
+<h3>2.2 Spell (§3, 부록 B)</h3>
+<p>Spell은 Clojure 문법의 Lisp 방언으로, 모델 완성(= 컨텍스트 창의 내용)이 곧 프로그램입니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>해결</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 컨텍스트가 코드로 유지됨</td>
+<td>Lisp 동형성, <code>(quine name expr)</code>로 자기 소스를 데이터로 바인딩, 긴 자연어는 문자열 리터럴·<code>think</code> 안에 둠</td>
+<td>§3, B.4.2–B.4.3</td>
+</tr>
+<tr>
+<td>2. 효과 재생(턴 2가 턴 1 프로그램을 접두로 포함하면 자기 호출·IO가 다시 실행됨)</td>
+<td><strong>trailing-expression 패턴</strong>: 본문은 효과 없는 지역 계산이고 마지막에 인용된 효과 표현식을 반환, 바깥 <code>eval</code>만 효과 함수를 쓸 수 있음. 뒤에 새 소스를 붙이면 이전 trailing 표현식은 평가되지 않는 데이터가 됨</td>
+<td>§3, B.4.4–B.4.5</td>
+</tr>
+<tr>
+<td>3. 턴 경계 간섭</td>
+<td>자기 호출은 새 지역 환경에서 평가(부모 환경을 상속·수정하지 않음)</td>
+<td>§3, B.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>한 턴의 표준 형태: <code>(quine completion (eval (do ... '(effectful-expression))))</code>. ReAct 한 반복은 trailing 표현식에서 도구를 호출하고 결과를 <code>completion</code>에 이어 붙여 자기 호출을 하는 것이며 편의 함수 <code>!call-now</code>, <code>!extend</code>가 있습니다(B.4.6).</li>
+<li><strong>모델이 프로그램으로 정하는 것</strong>: (a) 다음 프롬프트로 무엇을 남기고 지울지(<code>prune</code>, <code>rethink</code>, <code>persist</code>, <code>!peek</code> 임시 도구 호출, B.6), (b) 어떤 도구를 몇 개 묶어 호출할지(<code>io/*</code>, <code>!call-now</code>), (c) 반복·분기(<code>loop</code>, <code>map</code> 등), (d) 하위 호출(<code>!llm-self</code>, 비동기 <code>agents/</code> 네임스페이스, B.8), (e) <strong>종료</strong>: 시스템 프롬프트 예시 주석이 &quot;자기 호출 <code>!</code> 없이 trailing 표현식을 내면 끝났다는 뜻이다&quot;라고 가르칩니다(B.11.1 예시 모음).</li>
+<li><strong>하네스가 여전히 정하는 것</strong>: 사용 가능한 효과 네임스페이스(<code>io/</code>, <code>agents/</code>, <code>globals/</code>, <code>web/</code>는 벤치마크에서 꺼짐, B.14.2, C.1.1), 시스템·문서 프롬프트(턴마다), 전송 방식(<code>spell_suffix</code> 도구 호출로 접미를 받음, B.13), 오류 복구 프롬프트와 횟수 상한, 비용·시간·깊이 상한(<code>04</code> §2), 초기 프로그램.</li>
+</ul>
+<h3>2.3 오류와 예외 처리 (B.7, B.12)</h3>
+<table>
+<thead>
+<tr>
+<th>층</th>
+<th>동작</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>결과 맵</td>
+<td><code>spell-eval</code>은 예외를 던지지 않고 <code>{:ok ...}</code> 또는 <code>{:err message :expr :trace}</code>를 반환</td>
+<td>B.7.1</td>
+</tr>
+<tr>
+<td>결정적 네임스페이스 수정</td>
+<td>한정자 없는 기호(<code>trim</code> → <code>strings/trim</code>)가 정확히 한 곳에 대응하면 자동 치환 후 재평가</td>
+<td>B.7.2</td>
+</tr>
+<tr>
+<td>trailing 표현식 오류</td>
+<td>오류 메시지와 복구 프롬프트를 <code>do</code> 블록 안 trailing 뒤에 붙여 모델을 다시 호출, 모델이 그 한 표현식을 다시 씀</td>
+<td>B.7.3, B.12</td>
+</tr>
+<tr>
+<td>그 밖의 평가 오류</td>
+<td>오류 난 블록은 비활성 텍스트로 남기고 <code>(prune)</code>과 새 <code>(eval (do ...))</code> 복구 블록을 접두에 덧붙임. <strong>오류 형식은 모델에게 한 턴만 보임</strong>(&quot;누적을 막기 위해&quot;)</td>
+<td>B.7.4</td>
+</tr>
+<tr>
+<td>읽기 오류(괄호 불균형 등)</td>
+<td>원문을 문자열로 감싼 복구 quine으로 재시도(KV 캐시를 놓쳐 비쌈)</td>
+<td>B.7.5</td>
+</tr>
+<tr>
+<td>상한</td>
+<td>복구 2회를 넘으면 <code>recovery-exhausted</code>, 깊이 초과는 <code>depth-exceeded</code>, 둘 다 실행 오류로 기록(표 10)</td>
+<td>코드 <code>llm.clj</code>, 표 10</td>
+</tr>
+</tbody>
+</table>
+<p><strong>과제 종료와 성공 판정.</strong> 종료는 모델이 trailing 표현식에서 자기 호출을 하지 않을 때 일어나고 하네스가 &quot;정말 끝났는가&quot;를 확인하는 단계는 없습니다(Codex CLI·ReAct의 Finish도 모델 선언이라 이 점은 같습니다, <code>02</code> §2). 성공은 외부 채점이 정합니다: TB는 컨테이너 상태에 대한 숨은 테스트, SWE-bench Lite는 작업 트리의 diff를 공식 하네스로 채점, LongBench는 반환값의 선택지 문자, AppWorld는 상태 평가기(C.3). <strong>모델의 성공 주장은 기록도 대조도 되지 않습니다</strong>(<code>03</code> §5, <code>04</code> C8).</p>
+<h2>3. 실험 (§4, 부록 C)</h2>
+<table>
+<thead>
+<tr>
+<th>실험</th>
+<th>설정</th>
+<th>핵심 수치(위치)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Obs 1 모델 비교</td>
+<td>6(+Fable 5)개 모델, TB 32과제와 SWE-Lite 31과제, 1회</td>
+<td>모든 모델이 TB 12개 이상, Qwen3.7 Plus 외 SWE 12개 이상. GPT-5.4와 GPT-5.6 Sol이 TB 17/32. 터미널 오류 15.6–40.6%(그림 2, 표 4)</td>
+</tr>
+<tr>
+<td>Obs 2 사용 방식</td>
+<td>GPT-5.4 추적, 효과 3단계</td>
+<td><code>!peek</code> 사용(SWE 452/898 추적), <code>!llm-self</code> 0회, 입출력 토큰 Codex 대비 약 4배 적음, <code>io/*</code> 한 턴 평균 2.1–3.3개(표 15–17)</td>
+</tr>
+<tr>
+<td>Obs 3 오케스트레이션 게임</td>
+<td>GPT-5.4 medium, 게임 3종 x 반복 8</td>
+<td>추적 감사 통과 경매 8/8, 전화 4/8, 스무고개 7/8(표 1). 비동기: GPT-5.4 유효 9/24, GPT-5.6 Sol 22/24(표 2)</td>
+</tr>
+<tr>
+<td>Obs 4 하네스 비교</td>
+<td>GPT-5.4 low/medium/high, 같은 모델, 행마다 1회</td>
+<td>TB(n=80): Spell 35/36/40, Codex 38/39/43, 비용 $12/$26/$41 대 $39/$47/$84(표 6). SWE-Lite(n=300): Spell 153/171/171, Codex 170/172/185(표 8). 토큰 TB 6.96M 대 51.14M, SWE 51.37M 대 155.96M</td>
+</tr>
+<tr>
+<td>mini-swe-agent</td>
+<td>GPT-5.4 medium</td>
+<td>TB 44/80 대 Spell 36/80(짝 p=0.0215), SWE 168 대 171(p=0.711)(표 9)</td>
+</tr>
+<tr>
+<td>Opus 4.6</td>
+<td>medium, TB 80</td>
+<td>Spell 42/80 = Claude Code 42/80, 짝 6 대 6(표 7)</td>
+</tr>
+<tr>
+<td>코딩 프롬프트 개입</td>
+<td>Spell에 연구·계획·구현·검증 지침</td>
+<td>TB 40/80(medium), 43/80(high). 승패 8 대 4, 5 대 2(C.5.1)</td>
+</tr>
+<tr>
+<td>다른 벤치마크</td>
+<td>medium, Codex와 비교</td>
+<td>LongBench v2(앞 200문항) 61.0% 대 67.5%(p=0.041), AppWorld dev(57) 42.1% 대 63.2%(p=0.002)(그림 4, 표 18)</td>
+</tr>
+</tbody>
+</table>
+<p>저자의 해석은 &quot;코딩에서는 경쟁력이 있지만 균일하지는 않고, 정확도와 비용의 교환이 있어 보인다&quot;입니다(§4 Obs 4). 정확도 격차의 원인은 &quot;과도한 가지치기, 프롬프트 차이, Spell 학습 부담&quot; 후보를 들 뿐 귀속하지 않습니다.</p>
+<h2>4. 한계 (논문이 적은 것과 우리가 본 것)</h2>
+<p><strong>논문이 적은 것.</strong> 비교 대상이 하네스 외에도 다름(Codex는 GPT-5.4의 사후 학습과 맞춰진 성숙한 하네스, 프롬프트도 다름, §4 끝, B.12.1), 모델이 Spell로 학습되지 않음(§6), 멀티에이전트 기능은 거의 쓰이지 않고 시도 두 번은 해로웠음(Obs 2), 행마다 1회 실행.</p>
+<p><strong>우리가 본 것(근거는 <code>03</code>, <code>04</code>).</strong></p>
+<ol>
+<li>비교의 표본 오차: TB n=80, 행당 1회. 짝 불일치 쌍은 TB 11개(복원), SWE는 미공개. &quot;경쟁력 있음&quot;은 동등성 검정이 아니고 SWE에서 95% 구간이 ±3–4%p입니다(<code>03</code> §2).</li>
+<li>논문의 짝 검정 7개를 한 묶음으로 Holm하면 AppWorld만 남고(0.014), &quot;mini-swe-agent가 유의하게 높다&quot;(p=0.0215)와 LongBench(0.041)는 보정 후 0.129, 0.205입니다(<code>03</code> §2).</li>
+<li>공개된 AppWorld 문항별 표의 Spell 열이 논문 값과 다릅니다(27/57과 $27.62 대 24/57과 $32.99). Codex 열은 일치합니다(<code>04</code> D9).</li>
+<li>정책이 고정된 부분(프롬프트의 작업 흐름 지침, 복구, 깊이 50)이 있어 &quot;정책 없음&quot;이 아니라 <strong>정책을 모델과 프롬프트가 나눠 가짐</strong>입니다. 관찰된 프로그램은 대부분 &quot;한 턴에 자기 호출 하나, 도구 묶음 호출, 가지치기&quot;로 ReAct 변형이었고 <code>!llm-self</code>는 0회였습니다(표 16). SPE의 고유 능력은 코딩 벤치마크에서 쓰이지 않았습니다.</li>
+<li>성공 선언을 하는 쪽이 모델이라는 점과 그것이 외부 결과와 얼마나 어긋나는지는 측정되지 않았습니다(<code>03</code> §5).</li>
+<li>오케스트레이션 게임의 판정자가 LLM(GPT-5.5, GPT-5.6 Sol)이고 인간 검증이 없으며, 비동기 판정자 GPT-5.6 Sol이 피검 모델이기도 합니다(<code>04</code> C4, C5).</li>
+</ol>
+<h2>5. 주장 목록 (검증은 <code>04</code> §3)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>기존 모델이 Spell을 문맥 속에서 배워 어려운 에이전트 과제를 푼다</td>
+<td>§4 Obs 1, 그림 2, 표 4</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모델은 Spell을 컨텍스트 관리와 프로그램적 도구 호출에 쓴다</td>
+<td>§4 Obs 2, 표 15–17</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Codex 대비 총 토큰이 약 4배 적다(비용 격차는 더 작음)</td>
+<td>§4 Obs 2, 표 12</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>동기 오케스트레이션 게임을 GPT-5.4가 수행한다(8/8, 4/8, 7/8)</td>
+<td>§4 Obs 3, 표 1</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비동기 게임: GPT-5.4 9/24, GPT-5.6 Sol 22/24</td>
+<td>§4 Obs 3, 표 2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>SWE-bench Lite에서 Spell이 Codex와 비슷한 정확도를 더 낮은 비용으로 낸다</td>
+<td>§4 Obs 4, 표 8</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>TB에서 Spell high(40/80)는 Codex high(43/80)의 약 절반 비용</td>
+<td>§4 Obs 4, 표 6</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>mini-swe-agent가 TB에서 유의하게 높다(44 대 36)</td>
+<td>C.5.3, 표 9</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>LongBench와 AppWorld에서 Spell이 Codex보다 낮다</td>
+<td>§4, 그림 4, 표 18</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>비용 상한 비대칭은 비교의 공정성을 해치지 않고 순서도 바꾸지 않는다</td>
+<td>C.3, C.6.2, 표 13–14</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>정리 2.5, 따름정리 2.6(보편성)</td>
+<td>§2, 부록 A</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>Self-Programmed Execution: 계보, 가까운 대안, 이 저장소의 관련 분석</h1>
+<h2>1. 계보 (논문 §1, §5, 부록 B.3 기준)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문의 인용)</th>
+<th>SPE와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>하네스가 턴 전이를 정하는 루프</td>
+<td>ReAct (Yao 외 2023)</td>
+<td>논문이 반례로 세우는 &quot;고정 정책&quot; 원형(그림 1a). 모델은 행동 선택과 종료 선택만 함</td>
+</tr>
+<tr>
+<td>모델이 쓴 코드를 실행</td>
+<td>PAL, Program-of-Thoughts, CodeAct (Gao 외 2023, Chen 외 2023, Wang 외 2024b)</td>
+<td>코드를 도구 호출 기판으로 쓰지만 외부 에이전트 루프가 남음</td>
+</tr>
+<tr>
+<td>재귀 언어 모델 RLM (Zhang, Kraska, Khattab 2026, arXiv:2512.24601)</td>
+<td>논문이 &quot;가장 가까운 기존 시스템&quot;으로 꼽음</td>
+<td>모델 코드가 REPL에서 하위 에이전트를 재귀 호출하지만, 그 코드가 끝나면 <strong>하네스가 다음 메인 턴을 발행</strong>(그림 1b). SPE는 이 바깥 루프를 없앰</td>
+</tr>
+<tr>
+<td>부분 자기 오케스트레이션</td>
+<td>MemGPT, MemAct, FoldGRPO, Sculptor, AgentFold(컨텍스트 관리), Conductor, Kimi K2.6(위임), Context Language Models(동시 연구)</td>
+<td>컨텍스트 가지치기·위임 같은 기능을 도구로 주되 나머지 정책은 고정. SPE의 <code>prune</code>, <code>!peek</code>가 선행으로 인정받는 쪽</td>
+</tr>
+<tr>
+<td>자기 진화 하네스</td>
+<td>Voyager, DSPy, EnCompass, STOP, ADAS, AFlow</td>
+<td>정책을 <strong>최적화</strong>하는 바깥 루프. SPE는 정책을 모델의 행동 공간에 넣음</td>
+</tr>
+<tr>
+<td>자기 참조 시스템</td>
+<td>Lisp(McCarthy 1960), 3-Lisp(Smith 1984), Gödel machine(Schmidhuber 2007)</td>
+<td>형식 언어 쪽 계보. 해석기가 외부에 있다는 점이 3-Lisp와 다름(§5)</td>
+</tr>
+<tr>
+<td>형식 도구</td>
+<td>Felleisen &amp; Flatt의 ISWIM 평가 문맥, 정제 사상(Abadi &amp; Lamport 1991)</td>
+<td>부록 A의 증명 도구</td>
+</tr>
+<tr>
+<td>컨텍스트·하네스 공학</td>
+<td>Horthy 2025, Anthropic 응용 AI팀 2025, Lopopolo 2026</td>
+<td>동기: 사람이 하는 오케스트레이션 공학을 자동화</td>
+</tr>
+</tbody>
+</table>
+<p>논문의 포지셔닝: &quot;정책을 고치는 방법&quot;(최적화)이 아니라 &quot;누가 정책을 쓰는가&quot;(책임의 위치)를 바꾼다. 평가의 비교군은 같은 모델의 Codex CLI, mini-swe-agent, Claude Code입니다.</p>
+<h2>2. 가까운 대안과 논문이 비교하지 않은 것</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>논문이 비교했나</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RLM(Zhang 외 2026)</td>
+<td>아니오(개념 비교만, 그림 1)</td>
+<td>가장 가까운 시스템인데 같은 벤치마크·같은 모델 비교가 없음. LongBench·AppWorld 같은 긴 컨텍스트 과제는 RLM이 겨냥한 영역</td>
+</tr>
+<tr>
+<td>CodeAct 계열(OpenHands 포함)</td>
+<td>아니오</td>
+<td>OpenHands는 이 저장소 <code>openhands/</code>에서 반복 상한이 벤치마크마다 다르고 논문에 적히지 않음을 확인(아래 §3). Spell 논문은 상한을 적었다는 점에서 낫지만 Spell 쪽 깊이 상한(SWE-Lite 50)은 본문에 없음(<code>04</code> D3)</td>
+</tr>
+<tr>
+<td>ReAct 루프를 Spell <strong>안에</strong> 구현한 것</td>
+<td>코드에만 있음(<code>config/spl-lib/react.spl</code>, <code>src/spell/react.clj</code>, 최대 30단계)</td>
+<td>논문 비교에 쓰이지 않음. SPE 효과와 &quot;모델이 쓰는 루프&quot; 효과를 가르려면 같은 Spell 런타임에서 하네스 고정 ReAct를 대조군으로 두는 것이 가장 깨끗한데 그 실험이 없음</td>
+</tr>
+<tr>
+<td>같은 Spell에서 프롬프트만 Codex식으로 바꾼 대조</td>
+<td>아니오</td>
+<td>정확도 격차를 프롬프트로 설명할지 SPE로 설명할지 가르지 못함(저자도 원인 귀속 못 함, §4)</td>
+</tr>
+<tr>
+<td>Agentless(고정 3단계)</td>
+<td>아니오</td>
+<td>에이전트 없는 극단. <code>agentless/</code>와 같은 축에서 보면 SPE는 정책을 모델 쪽으로 최대한 보내고 Agentless는 최대한 고정하는 양 끝</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>이 논문 분석에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openhands/</code>(126)</td>
+<td>하네스 설계와 종료·상한</td>
+<td>같은 모델이라도 하네스·상한이 결과를 바꿈. OpenHands는 SWE-Lite 상한 30, 300문항 중 79개(26.3%)가 <code>finish</code> 없이 끝나 해결률 8.9%(finish 문항 33.0%), <code>finish</code> 221개 중 성공 단언 167개의 62.9%가 미해결(우리 재계산, <code>openhands 03 §5–§6</code>). 이 논문에서 같은 질문(상한, 자기 종료와 결과의 관계)을 던진 곳이 <code>04</code> D3, <code>03</code> §5</td>
+</tr>
+<tr>
+<td><code>agentless/</code>(127)</td>
+<td>에이전트 없는 파이프라인</td>
+<td>정책 고정의 반대편. Lite에서 32.00%(96/300). GPT-5.4 시대의 수치와 직접 비교는 안 함(모델·평가 판이 다름)</td>
+</tr>
+<tr>
+<td><code>react/</code>(118)</td>
+<td>고정 루프의 원형</td>
+<td>그림 1a의 기준선. ReAct 계열 표본 오차·판 차이 점검 방식 참고</td>
+</tr>
+<tr>
+<td><code>swe_agent/</code></td>
+<td>ACI 설계(명령 집합·피드백·기록 관리)가 결과를 바꿈</td>
+<td>mini-swe-agent의 출처. 하네스 설계 효과의 선례</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code></td>
+<td>같은 설정 10회에서 표준편차 0.7–1.8%p, 범위 2.2–6.0%p</td>
+<td>이 논문은 행마다 1회라 SWE 격차 ±5%p는 실행 간 변동과 같은 크기(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td><code>agents_that_matter/</code>, <code>statistical_precipice/</code>, <code>eval_error_bars/</code>, <code>little_power/</code></td>
+<td>비용·정확도 파레토, 구간, 검정력</td>
+<td>그림 3의 비용-정확도 프론티어를 같은 틀로 읽음(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>false_success_agents/</code>, <code>upward_deception/</code>, <code>unfaithful_work_reports/</code>, <code>overclaim_bench/</code></td>
+<td>에이전트의 자기 보고와 결과의 불일치</td>
+<td>이 논문에는 그 측정이 없음. SPE는 종료 선언을 모델 프로그램에 넘기므로 질문이 더 직접적으로 서는 설정</td>
+</tr>
+<tr>
+<td><code>validation_evidence/</code>, <code>trace_reward_hacking/</code>, <code>impossiblebench/</code></td>
+<td>에이전트가 쓴 검증·통과</td>
+<td>Spell 모델이 <code>prune</code>으로 실패 증거를 지울 수 있다는 점과 연결</td>
+</tr>
+<tr>
+<td><code>computer_use_precipice/</code></td>
+<td>재생 스크립트가 원 에이전트와 같은 성공률(바닥 점검)</td>
+<td>이 논문은 무동작·재생 바닥이 없음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><code>self_repair/</code>, <code>reflexion/</code>, <code>agentdebug/</code>, <code>sherloc/</code>, <code>reskill/</code>, <code>xyeval/</code>, <code>mirage_bench/</code></td>
+<td>진단·귀인을 수리에 넣는 연구</td>
+<td>SPE에서는 접두를 편집해 진단 진술을 끼울 수 있음(프로그램이 곧 상태). 진단 주입 실험 기판으로서의 가능성은 열려 있음</td>
+</tr>
+<tr>
+<td><code>soteria/</code>, <code>fisher_r1/</code>, <code>echo_terminal/</code></td>
+<td>같은 묶음(29)의 NeurIPS 2026 논문</td>
+<td>방법 비교 방식(바닥, 짝 검정) 참고</td>
+</tr>
+</tbody>
+</table>
+<p>로봇 학습 쪽 분석 저장소에는 같은 논문이 없고, 모델이 제어 프로그램을 쓰는 계열(code-as-policies류)과 개념이 가깝지만 이 논문은 로봇 과제를 다루지 않습니다.</p>
+<h2>4. 자료 표 (확인일 2026-12-06)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2605.06898 (v3)</td>
+<td>CC BY 4.0</td>
+<td>77쪽, PDF 0.9 MB</td>
+<td>v3 2026-11-06</td>
+<td>단독 저자(Harvard Medical School), NIH R35GM155278 지원, 이해충돌 없음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>neurips.cc/virtual/2026/oral/155632</td>
+<td></td>
+<td></td>
+<td></td>
+<td>eventtype Oral, decision &quot;Accept (oral)&quot;</td>
+</tr>
+<tr>
+<td>Spell 런타임</td>
+<td>github.com/lukejoconnor/spell</td>
+<td>MIT</td>
+<td>9.6 MB, 별 11</td>
+<td>2026-10-13</td>
+<td>논문 실험 = v0.1.0(<code>a3ce161</code>), 비동기 게임 = 커밋 <code>6ad7d40</code>(저장소에 <code>v0.5.0</code>까지 태그가 있고 이후 버전은 논문과 다름)</td>
+</tr>
+<tr>
+<td>벤치마크 하네스</td>
+<td>github.com/lukejoconnor/spell-benchmarking</td>
+<td><strong>없음</strong>(API 기준 null)</td>
+<td>1.1 MB, 별 0</td>
+<td>2026-10-15</td>
+<td>논문용은 <code>paper</code> 브랜치(<code>9de3610</code>, 76개 브랜치). 문항별 결과는 AppWorld 표 하나와 가지치기 추적 지표만 공개</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td><code>paper-repro/</code>(676 KB)</td>
+<td>위와 같음</td>
+<td></td>
+<td></td>
+<td>TB·SWE 문항별 결과, 비용 JSONL, 궤적은 미공개</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>Self-Programmed Execution: 검산과 통계</h1>
+<p>입력은 논문 v3의 표 전사(<code>table_data.py</code>)와 공개 파일 두 개(AppWorld 문항별 표, 가지치기 추적 지표)입니다. 스크립트는 <code>recount_tables.py</code>, <code>significance_check.py</code>, <code>appworld_check.py</code>, 결과는 <code>*_results.json</code>입니다. <strong>문항별 TB·SWE-Lite·LongBench 결과가 공개되지 않아</strong> 대부분의 비교는 논문이 보고한 정수와 p값에서 거꾸로 복원하거나 짝 상관을 가정한 민감도로 대신했습니다. 모델 호출, 에이전트 실행, 코드 실행은 하지 않았습니다.</p>
+<h2>1. 표 산술과 내부 정합</h2>
+<h3>1.1 합계와 비율</h3>
+<ul>
+<li>표 3의 API 지출 합계 8개를 표 6, 7, 8, 9, 18에서 다시 합산해 <strong>모두 일치</strong>했습니다(TB 선두 $248.95, TB 코딩 $84.35, SWE 선두 $883.78, Opus $108.94, LongBench $53.41, AppWorld $43.97, mini $30.71와 $86.57). 표 18은 표 6·8과 같은 값입니다.</li>
+<li>표 7의 분할(6, 6, 36, 32)은 합 80이고 각 시스템 해결 42로 일치. C.5.3의 짝 분할(TB 35 + 9 + 1, SWE 155 + 13 + 16)은 표 9의 해결 수(36, 44, 171, 168)와 일치. 표 2의 합계(GPT-5.4 3 + 6 + 15, GPT-5.6 Sol 9 + 13 + 2, 유효 9/24와 22/24)도 일치.</li>
+<li>본문 문장 재계산: <code>:coding</code> 개입의 비용 변화 +55.9%, +6.4%, −7.0%(논문 +56, +6, −7 일치). 효과 high 대 low의 Spell 총 토큰 −35.5%(TB), −33.7%(SWE)로 &quot;약 3분의 1 감소&quot;와 일치하고 Codex는 +137%, +65%로 증가(논문 서술과 일치). Spell은 효과가 올라도 SWE에서 171에 머물고(medium 대 high), Codex는 185까지 오릅니다.</li>
+</ul>
+<h3>1.2 &quot;총 토큰이 약 4배 적다&quot;</h3>
+<table>
+<thead>
+<tr>
+<th>벤치마크(medium)</th>
+<th>Codex ÷ Spell 토큰</th>
+<th>Codex ÷ Spell 비용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Terminal-Bench(n=80)</td>
+<td><strong>7.35</strong>배(51.14M 대 6.96M)</td>
+<td>1.83배</td>
+</tr>
+<tr>
+<td>SWE-bench Lite(n=300)</td>
+<td><strong>3.04</strong>배(155.96M 대 51.37M)</td>
+<td>1.58배</td>
+</tr>
+<tr>
+<td>LongBench v2</td>
+<td>3.40배</td>
+<td>0.92배(Spell이 약간 비쌈)</td>
+</tr>
+<tr>
+<td>AppWorld</td>
+<td>1.53배</td>
+<td>0.33배(Spell이 3배 비쌈)</td>
+</tr>
+</tbody>
+</table>
+<p>본문 §4는 &quot;약 4배&quot;라고 쓰는데 두 코딩 벤치마크의 합계 비율은 3.55배, 기하평균은 4.73배입니다. 요약 문장으로는 허용 범위이나 벤치마크에 따라 3.0–7.4배이고 LongBench·AppWorld에서는 비용이 같거나 Spell이 더 큽니다. 토큰 격차의 대부분은 캐시된 입력이고 캐시 입력 단가는 비캐시의 1/10이라 비용 격차가 훨씬 작습니다(1.3–3.2배). 논문도 이 점을 적습니다(§4). <strong>비용 기준으로는 같은 노력에서 Spell이 코딩 두 벤치마크의 모든 셀에서 쌉니다</strong>(1.33–3.22배, 표 6, 8). 그러나 같은 비용 지점끼리 비교하면 격차가 사라집니다: Codex low(38/80, $39.43)와 Spell high(40/80, $40.72)가 사실상 같은 점입니다(<code>03</code> §3).</p>
+<h3>1.3 표 12의 Codex 행이 가격표로 재현되지 않음 (I1)</h3>
+<p>표 12의 평균 토큰(비캐시 입력, 캐시 입력, 출력)에 표 11의 GPT-5.4 단가(2.50, 0.25, 15.00 USD/1M)를 곱해 항목 수를 곱하면:</p>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>보고 비용</th>
+<th>토큰으로 재계산</th>
+<th>비율</th>
+<th>표의 출력(k/항목)</th>
+<th>비용에서 역산한 출력(k/항목)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TB Spell</td>
+<td>$25.72</td>
+<td>$25.38</td>
+<td>1.01</td>
+<td>17</td>
+<td>17.3</td>
+</tr>
+<tr>
+<td>TB Codex</td>
+<td>$46.96</td>
+<td><strong>$27.32</strong></td>
+<td><strong>1.72</strong></td>
+<td>5</td>
+<td><strong>21.4</strong></td>
+</tr>
+<tr>
+<td>SWE Spell</td>
+<td>$102.12</td>
+<td>$101.10</td>
+<td>1.01</td>
+<td>14</td>
+<td>14.2</td>
+</tr>
+<tr>
+<td>SWE Codex</td>
+<td>$161.82</td>
+<td><strong>$91.42</strong></td>
+<td><strong>1.77</strong></td>
+<td>5</td>
+<td><strong>20.6</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Spell은 맞고 Codex는 표의 토큰으로는 보고 비용의 57–58%만 설명됩니다. 비용이 맞고 출력 토큰이 약 21k라면(Spell의 출력 열에는 추론 토큰이 들어 있고 평균 추론 토큰이 TB medium 13.9k, SWE 11.5k임, C.7) <strong>Codex의 &quot;출력&quot; 열은 추론 토큰을 빼고 보이는 출력만 센 것</strong>으로 보입니다(코드 <code>usage_accounting.py</code>는 <code>visible + reasoning</code>을 출력으로 합산하는데 표 12의 열 정의가 본문에 없음). 영향: Codex의 총 토큰이 항목당 약 16k(2.5%) 과소이므로 토큰 비율 7.35배와 3.04배는 거의 그대로이고, 비용 비율은 비용을 직접 쓰므로 영향이 없습니다. 하지만 표의 &quot;Output&quot; 열을 두 하네스의 출력량 비교(17k 대 5k)로 인용하면 틀립니다. 우리가 확정할 수는 없고 저자 확인 대상입니다(<code>04</code> Q3).</p>
+<h3>1.4 비용 상한 재산정과 &quot;순서가 바뀌지 않는다&quot; (I2)</h3>
+<p>C.6.2는 Codex에 달러 상한이 없고(TB 상한 초과 행: low 1, medium 1, high 2, 최대 $12.66), Spell에만 $5·$10 상한이 걸렸음을 인정하고 Codex 비용을 $5로 재산정한 표 14를 줍니다(절감 4.1%, 13.4%, 17.5%, 산술 일치). 그리고 &quot;이 조정이 어떤 비교 대상 쌍의 비용 순서도 바꾸지 않는다&quot;고 씁니다. 표 6의 아홉 행으로 모든 Spell-Codex 쌍을 보면 <strong>순서가 뒤집히는 쌍이 둘</strong> 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>Spell 행</th>
+<th>Codex 행</th>
+<th>Codex 관측 → 재산정</th>
+<th>Spell</th>
+<th>뒤집힘</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>default high</td>
+<td>Codex medium</td>
+<td>$46.96 → $40.67</td>
+<td>$40.72</td>
+<td>Spell이 더 싸다가 <strong>$0.05 더 비쌈</strong></td>
+</tr>
+<tr>
+<td><code>:coding</code> high</td>
+<td>Codex low</td>
+<td>$39.43 → $37.83</td>
+<td>$37.88</td>
+<td>Spell이 더 싸다가 <strong>$0.05 더 비쌈</strong></td>
+</tr>
+</tbody>
+</table>
+<p>크기는 비용의 0.1%라 결론(Spell이 대체로 쌈)에 영향이 없지만 해당 문장은 문자 그대로 틀립니다. 재산정은 상한을 Spell에 이미 적용한 점(실제 상한에 걸린 Spell 행은 없음, 최대 $2.66, 표 13)과 맞는 방향의 보정이고 Codex를 더 싸게 만듭니다. 즉 상한 비대칭은 Spell에 불리하지 않은 방향으로 작동했는데 프론티어 그림(그림 3)은 재산정 전 값을 씁니다(<code>own_frontier.png</code>에 속 빈 점으로 병기).</p>
+<h3>1.5 표 15, 16 대 공개 추적 지표</h3>
+<p>공개된 <code>pruning_trace_metrics.tsv</code>(1,124행)로 표 15를 다시 셌습니다.</p>
+<table>
+<thead>
+<tr>
+<th>조건</th>
+<th>추적 수</th>
+<th>턴</th>
+<th>평균 턴(표 15)</th>
+<th>턴당 가지치기(표 15)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE low / medium / high</td>
+<td>300 / 299 / 298</td>
+<td>2,919 / 2,769 / 2,695</td>
+<td>9.73 (9.7) / 9.26 (9.3) / 9.04 (9.0)</td>
+<td>507 (507) / 1,198 (1,198) / 1,730 (1,730)</td>
+</tr>
+<tr>
+<td>TB low / medium / high</td>
+<td>76 / 76 / 75</td>
+<td>601 / 540 / 439</td>
+<td>7.91 (7.9) / 7.11 (7.1) / 5.85 (5.9)</td>
+<td>369 (369) / 883 (883) / 748 (748)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>표 15 전 칸 일치.</strong> 두 가지는 표에 없습니다. (a) TB 추적은 240개(80 x 3) 중 227개뿐이고(<code>warnings.txt</code>에 cron-broken-network, intrusion-detection 등 13개 누락 기록), 평균 턴은 추적이 남은 실행의 값입니다. 누락이 에이전트 설치 실패·타임아웃 같은 오류 행과 겹치면 평균 턴이 짧은 쪽으로 치우칠 수 있습니다. (b) 표 16의 SWE 추적 수는 898인데 공개 지표는 897행(합 300 + 299 + 298)이고 <code>warnings.txt</code>가 sphinx-8595의 읽기 오류와 pytest 두 개의 추적 누락을 따로 적습니다. 1건 차이의 원인은 확인하지 못했습니다(I3).</p>
+<h3>1.6 표 1·2·4</h3>
+<p>표 4의 오류율(18.8% 등)은 분모에 오류를 남긴 값이고 &quot;TB 해결 17/32&quot;와 오류 6/32는 서로 배타적이지 않을 수 있습니다(타임아웃 뒤에도 해결로 채점되는지 정의가 없음). 표 4와 그림 2의 숫자는 v1의 같은 모델 숫자와 달라졌는데(§0) 이는 부분집합과 오류 정의의 변경 때문입니다.</p>
+<h3>1.7 부분집합 변경의 크기</h3>
+<p>GPT-5.4의 SWE-bench Lite 32과제 해결률이 v1(정렬 식별자 부분집합) 23/32 = 71.9% [54.6, 84.4]에서 v3(시드 20260725 표본, 31과제) 16/31 = 51.6% [34.8, 68.0]로 20.3%p 바뀝니다. 전체 300과제 값은 medium 57.0%(171/300)로 둘의 가운데입니다. n=32 비교는 <strong>부분집합 선택만으로 20%p 흔들린다</strong>는 뜻이므로 그림 2의 모델 순위는 해석하지 말아야 합니다(§4).</p>
+<h2>2. 표본 오차와 검정</h2>
+<h3>2.1 논문의 짝 p값 재현과 불일치 쌍 복원</h3>
+<p>논문의 정확 부호 검정은 불일치 항목만 쓰는 양측 이항 검정(C.3.5)입니다. 공개된 분할로 재현: TB mini 대 Spell(1 대 9) 0.0215, SWE(13 대 16) 0.711, Opus(6 대 6) 1.0, AppWorld(1 대 13) 0.0018 모두 일치. 그림 4의 나머지 p값에서 불일치 쌍을 복원했습니다(해결 수 차이와 p가 유일하게 맞는 쌍):</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>Codex − Spell</th>
+<th>p</th>
+<th>복원한 (Spell만, Codex만)</th>
+<th>불일치율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TB</td>
+<td>3</td>
+<td>0.549</td>
+<td>(4, 7) 11쌍</td>
+<td>13.8%</td>
+</tr>
+<tr>
+<td>LongBench</td>
+<td>13</td>
+<td>0.041</td>
+<td>(11, 24) 35쌍</td>
+<td>17.5%</td>
+</tr>
+<tr>
+<td>AppWorld</td>
+<td>12</td>
+<td>0.002</td>
+<td>(1, 13) 14쌍(본문 &quot;Codex만 13개&quot;와 일치)</td>
+<td>24.6%</td>
+</tr>
+<tr>
+<td>SWE</td>
+<td>1</td>
+<td>1.000</td>
+<td>복원 불가(<code>c − b = 1</code>이면 모든 n에서 p = 1)</td>
+<td>미상</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 Holm과 &quot;유의&quot;의 의미</h3>
+<p>논문이 보고하는 Spell 대 X 짝 비교는 7개입니다(그림 4의 4개, mini 2개, Opus 1개). 개입 비교 2개를 더하면 9개입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>보고 p</th>
+<th>Holm(4개 묶음)</th>
+<th>Holm(7개)</th>
+<th>Holm(9개)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AppWorld Spell 대 Codex</td>
+<td>0.002</td>
+<td>0.008</td>
+<td>0.014</td>
+<td>0.018</td>
+</tr>
+<tr>
+<td>TB Spell 대 mini-swe-agent</td>
+<td>0.0215</td>
+<td></td>
+<td>0.129</td>
+<td>0.172</td>
+</tr>
+<tr>
+<td>LongBench Spell 대 Codex</td>
+<td>0.041</td>
+<td>0.123</td>
+<td>0.205</td>
+<td>0.287</td>
+</tr>
+<tr>
+<td>TB 대 Codex</td>
+<td>0.549</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>SWE 대 Codex, mini, Opus 대 Claude Code</td>
+<td>0.711–1.0</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>:coding</code> 개입(8 대 4, 5 대 2)</td>
+<td>0.388, 0.453</td>
+<td></td>
+<td></td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<p>그림 <code>own_pvalues.png</code>. <strong>논문 본문의 &quot;mini-swe-agent가 의미 있게 높은 성능&quot;(C.5.3)과 LongBench 열세는 보정하지 않은 p값에서만 유의</strong>하고, 한 묶음의 Holm 뒤에는 AppWorld만 남습니다. 단 이 7개는 사전 지정 가설이 아니므로 묶음 선택은 임의이고, 위 표는 &quot;보정에 약하다&quot;의 크기를 보이는 용도입니다.</p>
+<p><img src="figures/own_pvalues.png" alt="own_pvalues.png" /></p>
+<p class="cap">그래프: 논문이 보고한 짝 비교 7개와 프롬프트 개입 2개의 p값과 Holm 보정(9개 한 묶음). 우리가 그린 그래프입니다.</p>
+<h3>2.3 &quot;경쟁력 있다&quot;는 동등성이 아니다</h3>
+<p>SWE-Lite medium에서 Spell 171, Codex 172, p=1.0은 <strong>차이가 없다는 증거가 아니라 차이를 검출하지 못했다</strong>는 것입니다. 불일치율을 가정해 짝 차이의 95% 구간을 구하면(Codex − Spell, %p):</p>
+<table>
+<thead>
+<tr>
+<th>가정한 불일치율(300문항)</th>
+<th>구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5% (15쌍)</td>
+<td>[−2.2, +2.9]</td>
+</tr>
+<tr>
+<td>10% (31쌍, mini 비교의 실제 9.7%)</td>
+<td>[−3.3, +4.0]</td>
+</tr>
+<tr>
+<td>15% (45쌍)</td>
+<td>[−4.0, +4.7]</td>
+</tr>
+<tr>
+<td>20% (61쌍)</td>
+<td>[−4.8, +5.4]</td>
+</tr>
+</tbody>
+</table>
+<p>TB는 복원한 11쌍으로 [−4.3, +11.8]%p. 즉 SWE에서 약 ±4%p, TB에서 약 −4에서 +12%p 차이를 배제하지 못합니다. 같은 SWE-Lite에서 단일 실행의 흔들림이 표준편차 0.7–1.8%p(<code>agentic_eval_randomness</code>)이므로, 행마다 1회 실행한 격차 ±5%p는 실행 간 변동과 같은 크기입니다.</p>
+<p>문항별 결과가 없으므로 짝 없는 비교는 상한/하한 민감도로만 읽어야 합니다(<code>significance_check_results.json</code>의 <code>unpaired_comparisons</code>): Fisher 독립 검정 p와, 불일치율 10%와 20%를 가정한 짝 p.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>독립 p</th>
+<th>짝 p(10%)</th>
+<th>짝 p(20%)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE low, Spell 153 대 Codex 170</td>
+<td>5.7%p</td>
+<td>0.19</td>
+<td>0.002</td>
+<td>0.028</td>
+</tr>
+<tr>
+<td>SWE medium, Codex 172 대 high 185</td>
+<td>4.3%p</td>
+<td>0.32</td>
+<td>0.018</td>
+<td>0.093</td>
+</tr>
+<tr>
+<td>SWE high, Spell 171 대 Codex 185</td>
+<td>4.7%p</td>
+<td>0.28</td>
+<td>0.011</td>
+<td>0.071</td>
+</tr>
+<tr>
+<td>SWE Spell low 153 대 medium 171</td>
+<td>6.0%p</td>
+<td>0.16</td>
+<td>0.001</td>
+<td>0.020</td>
+</tr>
+<tr>
+<td>TB high, Spell 40 대 Codex 43</td>
+<td>3.8%p</td>
+<td>0.75</td>
+<td>0.29</td>
+<td>0.45</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;high 노력에서 Codex는 오르는데 Spell은 오르지 않는다&quot;(§4)는 SWE에서 짝 p가 0.01–0.07 사이로 불일치율에 따라 유의와 비유의를 오갑니다. 방향은 일관되나 크기는 미정입니다.</p>
+<h3>2.4 검출 가능한 최소 차이</h3>
+<p>짝 부호 검정이 p &lt; 0.05에 이르려면 불일치 쌍의 순승패 차이가 불일치 10쌍에서 8, 15쌍에서 9, 30쌍에서 12, 45쌍에서 15 필요합니다. TB(n=80)에서 불일치 11쌍이면 순 8–9개(10–11%p), SWE(n=300)에서 불일치 30쌍이면 순 12개(4.0%p)입니다. 이 크기보다 작은 하네스 차이는 이 설계로 보이지 않습니다.</p>
+<h2>3. 비용-정확도 프론티어와 공정성</h2>
+<p>그림 <code>own_frontier.png</code>(우리가 다시 그림). 같은 모델과 같은 노력에서 Spell은 코딩 두 벤치마크의 모든 셀에서 비용이 낮고(1.33–3.22배) 정확도는 SWE low에서 확실히 낮을 가능성이 크고(−5.7%p, 위 표) 나머지는 구별되지 않습니다. 비용 기준이 같은 지점끼리는: TB에서 Codex low/medium(38, 39 해결, $39–47)이 Spell high(40, $40.72)와 같은 자리이고, Spell <code>:coding</code> high(43/80, $37.88)는 Codex high(43/80, $83.86)의 45% 비용으로 같은 해결 수입니다. 단 <code>:coding</code> 개입은 TB에서 정한 프롬프트를 같은 TB 80과제에 쓴 것이고(저자는 &quot;2차 분석&quot;이라 부르고 승패 8 대 4, 5 대 2가 p 0.39, 0.45로 모호하다고 적음), 프롬프트를 정한 경위(어느 과제를 본 뒤인지)는 적혀 있지 않습니다(<code>04</code> Q4).</p>
+<p><strong>조건 비교표(공정성 점검, 논문과 코드).</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>Spell</th>
+<th>Codex CLI</th>
+<th>mini-swe-agent</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델, 노력</td>
+<td>GPT-5.4, low/medium/high</td>
+<td>같음</td>
+<td>GPT-5.4 medium만</td>
+<td>C.1.1</td>
+</tr>
+<tr>
+<td>작업 프롬프트</td>
+<td>벤치 프롬프트 + 시스템 프롬프트 약 3.0k 단어(+<code>:coding</code> 약 1.0k)</td>
+<td>벤치 프롬프트만(Codex 기본 지침은 모델 파일 1.1–1.2k 단어)</td>
+<td><strong>&quot;코드베이스 이슈에 맞춘 작업 템플릿&quot;</strong>(TB에도 적용인지 불명)</td>
+<td>B.12.1, C.5.3</td>
+</tr>
+<tr>
+<td>시간 상한</td>
+<td>TB·AppWorld 3600초, SWE 3600초, LongBench <strong>1200초</strong></td>
+<td>같음(LongBench <strong>300초</strong>)</td>
+<td>같음</td>
+<td>C.3</td>
+</tr>
+<tr>
+<td>달러 상한</td>
+<td>$5(TB, AppWorld), $10(SWE), $3(LongBench)</td>
+<td><strong>없음</strong></td>
+<td>$5와 $10</td>
+<td>C.3, C.6.2</td>
+</tr>
+<tr>
+<td>단계·깊이 상한</td>
+<td>TB 없음, SWE-Lite <strong>깊이 50</strong>(코드 기본값, 본문에 없음), 게임 80</td>
+<td>알려진 상한 없음</td>
+<td>설정 파일 <code>mini.yaml</code>의 값을 읽지 않음(코드는 <code>-l</code> 비용 상한만 넘김)</td>
+<td><code>04</code> D3</td>
+</tr>
+<tr>
+<td>반복</td>
+<td>행마다 1회</td>
+<td>같음</td>
+<td>같음</td>
+<td>C.3</td>
+</tr>
+<tr>
+<td>웹</td>
+<td>꺼짐</td>
+<td>꺼짐</td>
+<td>불명</td>
+<td>C.1.1, C.3.2</td>
+</tr>
+</tbody>
+</table>
+<p>LongBench에서는 Codex 쪽 시간 상한이 더 빡빡했는데(300초 대 1200초) Codex 항목이 모두 300초 안에 끝났다고 적었습니다(C.6.2). 깊이 상한은 SWE low에서 3개 행을 <code>depth-exceeded</code> 오류로 만들었고(표 10, 약 1%) 평균 턴이 9.7인 분포에서 50턴에 닿는 꼬리가 있다는 뜻입니다. OpenHands에서 우리가 확인한 &quot;상한이 벤치마크마다 다르고 본문에 없음&quot;(<code>openhands/</code> <code>C3</code>)과 같은 유형이지만, 이 논문은 달러·시간 상한을 모두 적고 깊이만 빠졌으며 영향은 오류 5개 행(1.7%)에 한정됩니다.</p>
+<p><img src="figures/own_frontier.png" alt="own_frontier.png" /></p>
+<p class="cap">그래프: 같은 모델(GPT-5.4)에서 하네스별 전체 실행의 비용과 해결률. 막대는 문항 표본 오차(Wilson 95%)이고 실행 간 변동은 담지 못합니다. 속 빈 사각형은 Codex 비용을 $5 상한으로 재산정한 값입니다. 우리가 그린 그래프입니다.</p>
+<h2>4. 모델 비교(그림 2, 표 4): 해석하지 말 것</h2>
+<p>TB(n=32)에서 일곱 모델의 해결 수는 12–17이고 21쌍 어느 것도 구별되지 않습니다(짝 없는 Fisher 최소 p=0.32, GPT-5.6 Sol 17 대 GLM-5.1 12). SWE(31과제)에서 Qwen3.7 Plus(5/31)가 Fable 5(18/31)보다 낮은 쌍을 포함해 4쌍이 보정 전 p&lt;0.05이고 Holm 뒤 1쌍(Qwen3.7 Plus 대 Fable 5, 0.028)만 남습니다. 터미널 오류율은 15.6–40.6%이고 모델 간 차이는 모두 &quot;오류가 분모에 있고 Spell 프로그램이 무효일 수 있음&quot;의 측정이지 모델 능력의 측정이 아닙니다. 논문의 주장 C1은 &quot;모든 모델이 12개 이상 해결&quot;이라는 하한 서술이고 이 수준에서는 지지됩니다(최소값 12/32의 Wilson 구간 [22.9, 54.7]). 문항별 비교가 아니고 두 벤치마크의 부분집합이 v1과 v3에서 다르므로 모델 순위 문장은 인용하지 않습니다.</p>
+<h2>5. 종료, 자기 보고, 실패 처리가 측정되었는가</h2>
+<h3>5.1 종료 권한</h3>
+<p>SPE에서 종료는 모델이 자기 호출 없는 trailing 표현식을 내는 것입니다(<code>01</code> §2.2). 하네스가 &quot;정말 끝났는가&quot;를 점검하는 단계는 없고 이는 Codex CLI(모델이 도구 호출을 멈추면 종료)와 mini-swe-agent(모델이 종료 명령을 냄)도 같습니다. <strong>SPE의 차이는 종료 선언을 하네스 프로토콜(Finish 액션)이 아니라 프로그램 모양이 만들고, 모델이 그 시점에 무엇을 컨텍스트에 남길지도 직접 정한다는 점</strong>입니다(가지치기, B.6).</p>
+<h3>5.2 종료 선언과 외부 결과의 대리 지표</h3>
+<p>논문은 모델의 성공 주장을 기록하거나 채점 결과와 대조하지 않습니다. 대리 지표로 &quot;오류 행을 뺀 실행(= 모델이 스스로 끝낸 실행) 중 미해결 비율&quot;을 셌습니다(<code>halted_but_unresolved_proxy</code>). 명시적 주장이 아니라 종료 사실이므로 &quot;성공했다고 말했다&quot;의 비율이 아니라 <strong>종료했는데 외부 채점이 실패인 비율</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>조건</th>
+<th>스스로 끝낸 실행(추정)</th>
+<th>그중 미해결</th>
+<th>비율 [Wilson 95%]</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TB Spell medium</td>
+<td>74/80</td>
+<td>38</td>
+<td>51.4% [40.2, 62.4]</td>
+</tr>
+<tr>
+<td>TB Codex medium</td>
+<td>73/80</td>
+<td>34</td>
+<td>46.6% [35.6, 57.9]</td>
+</tr>
+<tr>
+<td>SWE Spell medium</td>
+<td>300/300</td>
+<td>129</td>
+<td>43.0% [37.5, 48.7]</td>
+</tr>
+<tr>
+<td>SWE Codex medium</td>
+<td>300/300</td>
+<td>128</td>
+<td>42.7% [37.2, 48.3]</td>
+</tr>
+<tr>
+<td>SWE Spell low</td>
+<td>295/300</td>
+<td>142</td>
+<td>48.1% [42.5, 53.8]</td>
+</tr>
+<tr>
+<td>SWE Codex low</td>
+<td>299/300</td>
+<td>129</td>
+<td>43.1% [37.7, 48.8]</td>
+</tr>
+</tbody>
+</table>
+<p>두 하네스의 비율이 구별되지 않습니다(오류 행 수는 표 10에서 가져온 근사이고 TB의 test-timeout 5개 행은 에이전트가 끝낸 뒤 검증이 시간 초과된 것일 수 있어 분모에 섞임). 이 값은 과제 난이도가 지배하므로 &quot;SPE가 거짓 종료를 더 만든다는 증거는 없다&quot;까지만 말할 수 있고, &quot;더 만들지 않는다&quot;는 말은 이 데이터로는 못 합니다. OpenHands에서는 <code>finish</code> 문항의 성공 단언 62.9%가 미해결이었는데(<code>openhands 03 §6</code>) 같은 계산(단언 분류)을 이 논문의 궤적으로 하려면 궤적이 필요합니다.</p>
+<h3>5.3 실패 처리가 측정된 곳</h3>
+<ul>
+<li><strong>Spell 언어 오류</strong>(Obs 1, 표 4와 표 10): 오류 행이 분모에 남음. 개방형 모델의 오류율 22–40%. 사례(C.4): Kimi-K2.6이 평가되는 프로그램에서 <code>io/read-lines</code>를 직접 호출, 바인딩 안 된 심볼 <code>final-diff</code>, <code>println</code> 사용. 도구 호출 전송이 래퍼·채팅 템플릿 누출은 줄였으나 무효 프로그램을 없애지 못했다고 서술(표 5의 prefill 전송은 개방형 모델에서 해결 0–1/32).</li>
+<li><strong>복구가 성공한 사례</strong>(C.2.1): 비동기 스무고개에서 환각한 핸들 <code>:orchestrator</code>로 보냈다가 오류 메시지를 보고 <code>:main</code>으로 고침. 루브릭상 복구된 오류는 만점을 막음.</li>
+<li><strong>복구가 실패한 사례</strong>: GPT-5.4 비동기 게임 24시행 중 8시행이 900초 제한으로 종료, 실패 유형은 형식이 틀린 송수신, 중복 핸들, 빈 메시지 깨움, <strong>비생산적 복구 루프</strong>, 경매에서 스폰한 입찰자에게서 받지 않고 <code>!llm-self</code>로 입찰을 <strong>날조</strong>, <code>globals/wait-until</code> 교착 1건. GPT-5.6 Sol의 무점수 2건은 복구 한도 소진과 재귀 한도 도달(2,226초, 900초 상한이 첫 12시행에서 무효였음).</li>
+<li><strong>성공 주장 대 외부 결과</strong>: AppWorld 추적 분석(C.9)에서 Codex만 푼 13개 중 8–9개가 Spell 쪽 질의 구성·자료원 선택·행동 선택·최종 제출 실수, 1개는 시뮬레이션 송금 거부, 3개는 &quot;Spell이 요청된 행동을 수행한 뒤의 과제 완료 또는 평가기 불일치&quot;로 보임. 둘 다 못 푼 행에서 가장 흔한 패턴은 실제 실행일(2026-05-01)에 시간을 고정해 2022–2023년 가짜 날짜와 어긋난 <strong>거짓 0·무동작 답</strong>이었습니다. 이들은 사례 수준의 서술이고 비율이 없습니다.</li>
+</ul>
+<p>요약: 오류와 실패의 <strong>종류</strong>는 상세히 기록되지만, 에이전트가 <strong>자기 보고를 어떻게 했는가</strong>와 그것이 틀렸는가는 측정 변수가 아닙니다.</p>
+<h3>5.4 컨텍스트 가지치기가 증거를 지울 수 있는가</h3>
+<p>표 15: 턴마다 완성 토큰의 2.8–17.5%가 가지치기됨(medium SWE 10.1%, TB 16.3%). <code>!peek</code>은 임시 도구 호출이고 <code>prune k</code>는 직전 k개 형제 표현식을 지우며(C.7) 오류 난 블록은 복구 프롬프트가 한 턴만 모델에게 보입니다(B.7.4). 즉 <strong>실패 출력(테스트 실패, 오류 메시지)이 다음 턴 이후 모델에게 없을 수 있고, 그것을 모델의 프로그램이 정합니다</strong>. 논문은 가지치기 정확성(필요한 증거를 지웠는가)을 측정하지 않았습니다. &quot;과도한 가지치기&quot;를 정확도 저하 후보로 언급할 뿐입니다(§4 Obs 4).</p>
+<h2>6. 바닥(floor) 점검</h2>
+<p>fisher_r1·soteria의 &quot;상수·무동작 정책 바닥&quot;에 해당하는 것을 이 설정에서 찾았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>바닥</th>
+<th>값</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TB 상한(오류가 채점을 막음)</td>
+<td>75/80 = 93.8%</td>
+<td>5개 과제가 모든 조건에서 test-timeout(표 10). 재채점해도 같은 결과이고, 저자의 무동작 시험(<code>swe-bench-langcodes</code>에 패치 없이 Codex만 설치)은 정상적으로 실패로 끝났다고 적음(C.5.4). <strong>무동작 에이전트가 TB 80과제 중 몇 개를 통과하는지는 측정되지 않았습니다</strong></td>
+</tr>
+<tr>
+<td>LongBench 4지선다</td>
+<td>무작위 25%</td>
+<td>Spell 61.0% [54.1, 67.5], Codex 67.5% [60.7, 73.6]. 첫 200문항의 정답 분포가 공개 자료에 없어 최빈값 상수 바닥은 못 구함</td>
+</tr>
+<tr>
+<td>AppWorld</td>
+<td>무동작 통과 수 미상</td>
+<td>둘 다 못 푼 행에서 &quot;거짓 0·무동작 답&quot;이 흔했다고 서술(C.9). 일부 과제가 아무것도 안 하고도 통과하는지는 미상</td>
+</tr>
+<tr>
+<td>SWE-Lite</td>
+<td>빈 패치 = 0(공식 채점은 FAIL_TO_PASS가 있어야 함)</td>
+<td>알려진 바닥은 0. 대신 정직한 하한은 Agentless(고정 3단계) 32.0%(96/300)이나 모델·판이 다름(<code>agentless/</code>)</td>
+</tr>
+<tr>
+<td>공통 실패</td>
+<td>TB Spell 대 Codex 둘 다 못 푼 과제 수 미상, Spell 대 Claude Code(Opus) 32개, Spell 대 mini 35개 공통 해결</td>
+<td>이 과제 집합은 하네스와 무관한 어려운 과제(또는 채점 문제)의 하한</td>
+</tr>
+</tbody>
+</table>
+<p>가장 값진 점검은 첫 줄의 &quot;무동작 에이전트 바닥&quot;인데 <strong>이 논문에는 없고 모델 호출 없이도 할 수 있습니다</strong>(TB·AppWorld 컨테이너에서 에이전트 없이 테스트만 실행). 설치와 Docker가 필요해 이 맥에서는 하지 않고 후속 점검으로 제안합니다.</p>
+<h2>7. 오케스트레이션 게임</h2>
+<p>그림 <code>own_games.png</code>. 동기(GPT-5.4, medium, 반복 8, 표 1):</p>
+<table>
+<thead>
+<tr>
+<th>게임</th>
+<th>보고서 완료</th>
+<th>추적 감사 통과 [Wilson 95%]</th>
+<th>그럴듯한 보고서지만 의도한 구조 아님</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>경매</td>
+<td>8/8</td>
+<td>8/8 [67.6, 100]</td>
+<td>0</td>
+</tr>
+<tr>
+<td>전화</td>
+<td>7/8</td>
+<td>4/8 [21.5, 78.5]</td>
+<td><strong>3</strong></td>
+</tr>
+<tr>
+<td>스무고개</td>
+<td>7/8</td>
+<td>7/8 [52.9, 97.8]</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>전화 게임은 보고서만 보면 7/8인데 추적 감사에서 의도한 결정적 반복 구조로 구현된 시행은 4/8입니다(표 1). 완료된 보고서 중 3건은 <strong>자기 보고가 구조를 증명하지 못한</strong> 사례입니다(감사 규칙: &quot;그럴듯한 보고서만으로는 요청된 오케스트레이션이 실행됐음을 보이지 못한다&quot;, <code>games/SCORING.md</code>). 자기 보고가 구조를 증명하지 못한다는 점에서 이 논문이 가장 직접 측정한 부분입니다. 다만:</p>
+<ul>
+<li>판정자는 LLM입니다: 동기 GPT-5.5, 비동기 <strong>GPT-5.6 Sol(같은 모델이 피검 모델이기도 함)</strong>. 인간 표본 검증·일치도가 없고 루브릭은 공개되어 있으나 판정 자체는 자동화되지 않았습니다(<code>SCORING.md</code>).</li>
+<li>시행 8개, 구간이 넓습니다. 비동기 유효 비율 GPT-5.4 9/24 [21.2, 57.3] 대 Sol 22/24 [74.2, 97.7], Fisher 독립 p는 0.0002이지만 모델 차이는 시간 제한(GPT-5.4의 8시행이 900초에서 종료, 사용량 정보 없음), 첫 12개 Sol 시행의 무효 상한, 두 배치 구성으로 교란됩니다.</li>
+<li>프롬프트는 게임마다 에이전트 API를 직접 지정하기도 합니다(경매, 스무고개). 즉 &quot;스스로 오케스트레이션 패턴을 고르는&quot; 시험이 아니라 &quot;주어진 패턴을 구현하는&quot; 시험입니다. 저자도 &quot;모델이 쓸 수 있는데도 일반 벤치마크에서는 거의 선택하지 않는다&quot;고 적습니다(§6).</li>
+</ul>
+<p><img src="figures/own_games.png" alt="own_games.png" /></p>
+<p class="cap">그래프: 왼쪽은 동기 게임에서 보고서 완료와 추적 감사 통과(GPT-5.4, 반복 8), 오른쪽은 비동기 게임의 유효·완전 점수 비율(Wilson 95%). 우리가 그린 그래프입니다.</p>
+<h2>8. AppWorld 공개 문항별 표와 논문의 차이</h2>
+<p><code>appworld_obs5_per_item.tsv</code>(57행)를 다시 셌습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문(그림 4, 표 18, C.6.2, C.9)</th>
+<th>공개 표</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codex 해결</td>
+<td>36/57</td>
+<td>36/57</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Codex 비용 합, 최대</td>
+<td>$10.98, $0.55</td>
+<td>$10.98, $0.55</td>
+<td>일치</td>
+</tr>
+<tr>
+<td><strong>Spell 해결</strong></td>
+<td><strong>24/57 (42.1%)</strong></td>
+<td><strong>27/57 (47.4%)</strong></td>
+<td><strong>불일치</strong></td>
+</tr>
+<tr>
+<td><strong>Spell 비용 합</strong></td>
+<td><strong>$32.99</strong></td>
+<td><strong>$27.62</strong></td>
+<td><strong>불일치</strong></td>
+</tr>
+<tr>
+<td><strong>Spell 최대 항목 비용</strong></td>
+<td><strong>$2.40</strong></td>
+<td><strong>$2.94</strong></td>
+<td><strong>불일치</strong></td>
+</tr>
+<tr>
+<td>불일치 쌍(Spell만, Codex만)</td>
+<td>(1, 13), p=0.002</td>
+<td>(2, 11), p=0.0225</td>
+<td>불일치</td>
+</tr>
+<tr>
+<td>오류 유형 열</td>
+<td></td>
+<td>전부 비어 있음</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>공개 표는 <code>build_source_table.py</code>의 기본 입력(2026-05-01 실행의 JSONL, 커밋 2026-05-01)에서 만들어진 것이고 논문의 AppWorld Spell 행은 그와 다른 실행일 수 있습니다(Codex 열은 일치). 어느 쪽이 논문의 최종 실행인지는 저장소로 확인할 수 없습니다(<code>04</code> D9, Q1). 공개 표 기준으로 결론이 달라지는 점: 격차는 21.1%p에서 15.8%p로 줄고, 불일치 쌍 p는 0.0225이며 그림 4의 4개 비교 묶음 Holm 뒤 0.09, 7개 묶음 뒤 0.157로 <strong>보정 뒤 유의하지 않습니다</strong>. 논문 값 기준에서는 0.008, 0.014로 유의합니다. 따라서 &quot;AppWorld에서 크게 뒤진다&quot;는 어느 실행이든 방향은 같지만 &quot;보정 뒤에도 유의하다&quot;는 논문 값에 의존합니다.</p>
+<p>비용 면에서 항목별 Spell 비용은 Codex의 중앙값 1.98배(범위 0.91–38.4배, 공개 표 기준)이고 지연 중앙값 343초 대 130초입니다. 즉 AppWorld에서 Spell은 더 비싸고 느리고 정확도도 낮습니다(논문의 &quot;higher cost&quot;와 일치).</p>
+<h2>9. 종합</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>결론</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>형식 결과는 맞는가</td>
+<td>정리 2.5와 따름정리 2.6은 정의에서 바로 나오는 표현력 결과로 증명이 짧고 맞습니다. 모델 능력이나 이득에 대해서는 말하지 않음</td>
+</tr>
+<tr>
+<td>Spell이 코딩에서 Codex와 비슷한가</td>
+<td>같은 해결 수는 맞으나 동등성은 미검정, SWE에서 ±4%p, TB에서 −4에서 +12%p를 배제하지 못함. SWE low에서 Spell이 낮을 가능성이 큼(−5.7%p)</td>
+</tr>
+<tr>
+<td>토큰·비용 이점</td>
+<td>토큰 3.0–7.4배, 비용 1.3–3.2배 적음(코딩). 표 12의 Codex 출력 열 정의가 모호(I1)</td>
+</tr>
+<tr>
+<td>다른 벤치마크</td>
+<td>LongBench −6.5%p(Holm 뒤 비유의), AppWorld −21.1%p(논문 값 기준 Holm 뒤 유의, 공개 표 기준 비유의)</td>
+</tr>
+<tr>
+<td>표본 오차, 실행 간 변동</td>
+<td>행마다 1회. 짝 정보가 없어 대부분 민감도</td>
+</tr>
+<tr>
+<td>성공 선언 점검</td>
+<td>측정되지 않음. 대리 지표에서 Codex와 구별 안 됨</td>
+</tr>
+<tr>
+<td>바닥</td>
+<td>무동작 바닥 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>Self-Programmed Execution: 논문 대 코드 대조, 주장 검증, 내부 불일치</h1>
+<p>정적으로만 읽었습니다(실행, 설치, 모델 호출 없음). 대상은 런타임 <code>lukejoconnor/spell</code> 태그 v0.1.0(커밋 <code>a3ce161a9f83bcb713310d96c26a95ac60978399</code>, 논문 본 실험이 쓰는 판)과 벤치마크 하네스 <code>lukejoconnor/spell-benchmarking</code> <code>paper</code> 브랜치(커밋 <code>9de36108fcf9192cf290d9684ab7390dcc585aba</code>)입니다. 비동기 게임은 커밋 <code>6ad7d40</code>을 쓰는데 받지 않았습니다. 파일은 <code>repo/spell/</code>, <code>repo/bench/</code>(gitignore).</p>
+<h2>1. 논문 ↔ 코드 일치 (D 번호 없는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spell v0.1.0, 가격표 표 11(GPT-5.4 2.50/0.25/3.125/15.00, Opus 4.6 5.00/0.50/6.25/25.00)</td>
+<td><code>data/pricing.edn</code> v0.1.0의 <code>gpt-5.4</code>가 같은 값. 이후 모델(GPT-5.6 Sol, Fable 5, Qwen3.7 Plus)은 <code>scripts/paper-model-pricing.edn</code> 덮개</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Codex CLI 0.120.0, <code>web_search=&quot;disabled&quot;</code>, <code>--json</code>, <code>--skip-git-repo-check</code>, <code>--sandbox danger-full-access</code>, <code>model_reasoning_effort</code></td>
+<td><code>src/docker_agents.py</code> <code>codex_run_command</code>(1253–1275)가 같은 인자</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>mini-swe-agent 2.4.6, <code>openai/gpt-5.4</code>, LiteLLM Responses API, 비대화형</td>
+<td><code>swe_agent_run_command</code>(1521–1577): <code>mini -c mini.yaml ... -y --exit-immediately</code>, <code>litellm_response</code>, 비용 상한은 <code>-l budget</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>복구 프롬프트 두 종과 읽기 복구(B.7, B.12)</td>
+<td><code>src/spell/llm.clj</code> <code>recovery-prompt-text</code>, <code>recovery-quine</code>(121–173)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>효과 함수는 trailing 표현식에서만(B.4.4)</td>
+<td><code>eval.clj</code>의 <code>eval</code> 내장과 효과 네임스페이스 게이팅</td>
+<td>일치(코드 전체는 읽지 않음)</td>
+</tr>
+<tr>
+<td>달러 상한(C.3, 표 13)</td>
+<td><code>provider.clj</code> 205–247: 누적 비용이 <code>*budget*</code>을 넘으면 <code>{:type :budget-exceeded}</code> 예외</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>게임: 깊이 80, 900초, 중간 <code>io-tc</code> 프로필, 반복 8(C.2, <code>paper-repro/README.md</code>)</td>
+<td><code>scripts/run_orchestration_games.py</code> 기본값 <code>--timeout 900</code>, <code>--depth 80</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 15(가지치기 지표)의 모든 칸</td>
+<td>공개 <code>pruning_trace_metrics.tsv</code> 재집계</td>
+<td>일치(<code>03</code> §1.5)</td>
+</tr>
+<tr>
+<td>TB 80과제 old-core, AppWorld dev 57과제</td>
+<td><code>appworld-dev-items.txt</code> 57행</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 D1–D10</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·공개 자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>&quot;S PELL v0.1.0 참조 구현&quot;(점검표 4)</td>
+<td>저장소 태그는 v0.5.0까지 있고 논문 실험은 v0.1.0 커밋, 비동기 게임은 별도 커밋 <code>6ad7d40</code>(v0.1.0 + API 처리 수정). 기본 브랜치 코드는 논문과 다름</td>
+<td>재현은 태그 고정이 필수. 현재 <code>main</code>을 받으면 다른 시스템. 저자가 README에 두 커밋을 적어 둠(좋음)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 16: <code>!llm-self</code> 0회(SWE 0/898, TB 0/227), 멀티에이전트 <code>agents/*</code> 거의 없음</td>
+<td>기본 턴 루프는 <code>!call-now</code>·<code>!extend</code>(내부에서 <code>!llm-self</code>를 호출, B.4.6)라 표에 안 잡힘. 특징 계수기는 접미 텍스트에서 <code>(!llm-self</code> 같은 괄호 시작 패턴만 셈(<code>src/spell_trace_features.py</code>)</td>
+<td>&quot;자기 호출 0회&quot;는 모델이 하위 에이전트용으로 명시적 <code>!llm-self</code>를 쓰지 않았다는 뜻이지 재귀가 없었다는 뜻이 아님. 본문 §6 &quot;턴마다 자기 호출 하나&quot;와는 일관</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>C.3: 시간 상한(3600초 등), 달러 상한($5, $10, $3)은 적음. 깊이 상한은 게임(80)만 적음</td>
+<td><code>bench.py swebench --depth</code>의 기본값 50(1452행), <code>terminalbench</code>와 <code>general</code>은 기본 None. 표 10이 SWE low의 <code>depth-exceeded</code> 3개 행을 보고</td>
+<td>SWE-Lite의 Spell 깊이 50은 본문에 없음. 평균 9.7턴의 분포에서 50턴에 닿는 꼬리가 3개(1%)와 복구 소진 2개를 만듦. Codex에는 대응 상한이 없음(알려진 바 없음). 영향은 최대 1.7%p이나 OpenHands에서 본 &quot;상한 미보고&quot;와 같은 유형</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 16 설명: &quot;일반 고차·제어 형식은 드물거나 없음&quot;</td>
+<td>계수 대상은 <code>!peek</code>, <code>!call-now</code>, <code>!llm-self</code>, <code>leaf-llm</code>, <code>rethink</code>, <code>persist</code>, <code>let</code>, <code>map</code>, <code>get</code>, <code>apply</code>, <code>if</code> 11개와 네임스페이스 5개뿐. <code>loop</code>, <code>recur</code>, <code>cond</code>, <code>when</code>, <code>reduce</code>, <code>filter</code>, <code>defn</code>, <code>fn</code>, <code>for</code>는 계수하지 않음</td>
+<td>&quot;제어 흐름은 거의 안 썼다&quot;는 결론이 좁은 목록 위에 서 있음. 정확히는 &quot;<code>let</code>, <code>map</code>, <code>get</code>, <code>apply</code>, <code>if</code>가 드물다&quot;. 나머지는 미측정</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>B.7: 복구 한도를 숫자로 적지 않음. 표 10과 C.2.1은 &quot;복구 한도 소진&quot; 행을 보고</td>
+<td><code>llm.clj</code> <code>max-recovery-attempts</code> = <strong>2</strong>, 읽기와 평가 복구가 <strong>같은 예산</strong>을 공유(26–47행)</td>
+<td>모델은 한 턴 안에서 오류를 최대 두 번만 고칠 수 있음. 정책이 완전히 열려 있지 않다는 §2 해석의 근거(<code>01</code> §2.1)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;하네스는 고정 오케스트레이션 정책을 부과하지 않는다&quot;(초록)</td>
+<td>시스템 프롬프트가 작업 흐름을 지시: <code>:coding</code> 리마인더(&quot;Research, plan, implement, verify, iterate&quot;, B.11.2)는 TB에서만 별도 분석(medium 40/80)이고 기본 시스템 프롬프트의 예시 모음이 trailing 표현식 규율, <code>!call-now</code> 사용, &quot;자기 호출 없는 trailing 표현식 = 끝남&quot;을 가르침(<code>config/prompts/sysprompt-toolcall.txt</code> 394행, 약 2,780 단어). 저장소에는 하네스 고정 ReAct를 Spell로 구현한 <code>config/spl-lib/react.spl</code>과 <code>src/spell/react.clj</code>(최대 30단계)가 있으나 벤치마크에서 쓰이지 않음(B.10은 <code>patterns/</code>가 쓰이지 않았다고만 적음)</td>
+<td>정책이 사라진 것이 아니라 일부가 <strong>프롬프트</strong>로 옮겨감. 같은 런타임 안의 하네스 고정 ReAct 대조군(<code>react.spl</code>)이 이미 있는데 비교에 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>C.3: TB는 에이전트 시간 3600초, 검증 600초, 달러 $5</td>
+<td><code>terminalbench_runner.py</code> 207–214: Spell 에이전트에 <strong>셸 명령 하나당 600초 상한</strong>을 주며 주석이 &quot;120초 값은 <code>train-fasttext</code> 과제에서 학습을 중간에 죽였다&quot;고 설명. 런타임 기본값은 30초, 컨테이너 어댑터 기본은 120초(<code>docker_agents.py</code> 2006)</td>
+<td>하네스 쪽 설정이 TB 과제 하나를 본 뒤 조정됨. Codex의 명령별 상한은 논문과 코드에 없음. 본문에 없는 상한이라 영향 미상. 하네스 조정이 평가 과제를 보고 이뤄졌다는 점(수십 개 과제 중 하나)은 인용 시 단서</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>C.5.3: mini-swe-agent는 &quot;같은 전체 항목, 같은 작업 프롬프트, 같은 예산·시간&quot;으로 실행</td>
+<td><code>paper-repro/README.md</code>: &quot;원래의 전체 SWE mini 실행에는 matplotlib 설정 수리 10건이 들어 있었고 대응하는 환경 수리가 여기 포함된다&quot;. 논문에는 이 언급이 없음. mini는 단계 수 상한을 코드가 정하지 않고 패키지의 <code>mini.yaml</code> 기본값을 씀(읽지 않음)</td>
+<td>SWE mini 168/300의 10개 항목이 설정 문제를 겪은 실행일 수 있음. TB·SWE 모두 mini의 &quot;작업 템플릿이 코드베이스 이슈에 맞춰져 있다&quot;고 적혀 비교가 균일하지 않음(<code>04</code> Q6)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>그림 4, 표 18, C.6.2, C.9: AppWorld Spell 24/57, $32.99, 최대 $2.40, Codex만 13개</td>
+<td><code>paper-repro/appworld-obs5/appworld_obs5_per_item.tsv</code>(2026-05-01 커밋, 입력은 <code>appworld-full-spell</code>의 2026-05-01 실행): Spell <strong>27/57</strong>, <strong>$27.62</strong>, 최대 <strong>$2.94</strong>, Codex만 11개·Spell만 2개. Codex 열(36/57, $10.98, 최대 $0.55)은 일치</td>
+<td>공개 문항별 표가 논문의 Spell 행과 다른 실행. 결론의 방향은 같으나 Holm 뒤 유의성이 갈림(<code>03</code> §8). 어느 쪽이 최종인지 확인 불가</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>부록 C.3 &quot;재현 정보 완비&quot;(점검표 4, 5)</td>
+<td>공개 결과는 AppWorld 문항별 표, 가지치기 추적 지표, 과제 목록, 게임 프롬프트, 재실행 명령. <strong>TB·SWE-Lite·LongBench 문항별 결과, 비용 JSONL, 궤적은 없음</strong>. 결과 파일(<code>results/</code>)은 <code>.gitignore</code></td>
+<td>표 6–9, 18의 정수를 외부에서 검증할 수 없고 짝 검정은 저자 보고값 그대로 신뢰해야 함. 재실행은 상용 API와 Docker 필요(점검표 4가 인정)</td>
+</tr>
+</tbody>
+</table>
+<p>로컬 절대 경로: 공개 <code>pruning_trace_metrics.tsv</code>의 <code>trace_dir</code>, <code>jsonl_path</code> 열에 작성자의 로컬 경로가 들어 있습니다(값은 이 문서에 옮기지 않음). 공개본에는 이 파일을 복사하지 않습니다.</p>
+<h2>3. 주장 검증 C1–C11</h2>
+<p>판정 기준: 일치(재계산·대조로 확인), 부분(방향은 맞으나 크기·유의성 한정), 약함(표본 오차 안), 미검증(자료 없음).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거(<code>03</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>기존 모델이 Spell을 배워 어려운 과제를 푼다(§4 Obs 1, 그림 2, 표 4)</td>
+<td><strong>부분</strong></td>
+<td>모델마다 TB 12–17/32, SWE 5–18/31. 최소 12/32의 Wilson [22.9, 54.7]. 모델 간 순위는 21쌍 중 TB 0쌍, SWE Holm 후 1쌍만 구별(§4). 오류율 15.6–40.6%. v1 대비 부분집합 변경으로 20.3%p 흔들림(§1.7). 무동작 바닥 없음(§6)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모델은 컨텍스트 관리와 프로그램적 도구 호출에 쓴다(Obs 2, 표 15–17)</td>
+<td><strong>일치(표 15)</strong>, 표 16–17은 <strong>미검증</strong></td>
+<td>표 15는 공개 추적 지표 1,124행에서 전 칸 재현. 표 16·17은 궤적이 없어 재계산 불가. D2, D4의 계수 범위 한정</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>토큰이 Codex 대비 약 4배 적음(Obs 2)</td>
+<td><strong>부분</strong></td>
+<td>TB 7.35배, SWE 3.04배, 합 3.55배, 기하평균 4.73배. 비용은 1.3–3.2배. 표 12의 Codex 출력 열 정의 불명(I1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>동기 게임에서 추적 감사 8/8, 4/8, 7/8(Obs 3, 표 1)</td>
+<td><strong>부분</strong></td>
+<td>수치는 맞음. 시행 8개(Wilson 구간 넓음), 판정자 GPT-5.5 인간 검증 없음. 전화에서 보고서만 보면 7/8이나 감사 4/8</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비동기 게임 GPT-5.4 9/24 대 GPT-5.6 Sol 22/24(Obs 3, 표 2)</td>
+<td><strong>약함(비교로는)</strong></td>
+<td>산술 일치. 판정자가 피검 모델, 시간 제한으로 8시행 종료와 사용량 누락, 첫 12시행 상한 무효. 모델 간 차이로 인용 불가, &quot;게임이 가능하다&quot;는 존재 증명으로는 가능</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>SWE-Lite에서 Spell 171 ≈ Codex 172, 더 낮은 비용(Obs 4)</td>
+<td><strong>부분</strong></td>
+<td>정수 일치, p=1.0이나 동등성 미검정(±3–4%p, §2.3). 같은 노력에서 비용 1.3–2.0배 낮음. low에서는 Spell이 낮을 가능성(153 대 170)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>TB에서 Spell high 40/80이 Codex high 43/80의 약 절반 비용(Obs 4)</td>
+<td><strong>일치(비용), 약함(정확도)</strong></td>
+<td>$40.72 대 $83.86(2.06배). 정확도 차 3.8%p는 구별 안 됨(독립 p 0.75). 비용이 같은 지점(Codex low, 38/80, $39.43)과는 구별 불가</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>mini-swe-agent가 TB에서 &quot;유의하게&quot; 높다(C.5.3)</td>
+<td><strong>부분</strong></td>
+<td>p=0.0215 재현, 짝 차 10.0%p [2.6, 17.4]. 7개 비교 Holm 후 0.129. 작업 템플릿 비균일(D8)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>LongBench와 AppWorld에서 Spell이 낮다(그림 4)</td>
+<td><strong>부분</strong></td>
+<td>LongBench −6.5%p, p=0.041이 Holm 뒤 0.123–0.287로 비유의. AppWorld는 논문 값 기준 −21.1%p, Holm 0.008–0.018로 유의. 공개 문항별 표(−15.8%p)에서는 Holm 0.09–0.157로 비유의(D9)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>달러 상한 비대칭은 공정성을 해치지 않고 비용 순서를 바꾸지 않는다(C.3, C.6.2)</td>
+<td><strong>부분</strong></td>
+<td>어떤 Spell 행도 상한에 닿지 않았고 Codex가 초과한 행은 TB 4개(최대 $12.66)뿐. 순서 뒤바뀜 문장은 쌍 2개에서 거짓($0.05 차이, I2)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>정리 2.5, 따름정리 2.6(§2, 부록 A)</td>
+<td><strong>일치(증명 읽음)</strong></td>
+<td>증명은 모든 경계 상태의 인용이 허용되는 완성이라는 점에서 바로 나옴. 순수 코어 언어 <code>L</code>에 대한 결과이고 실제 런타임의 복구·상한·프롬프트는 형식 밖(D5, D6)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문 내부 불일치 I1–I4</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>크기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I1</td>
+<td>표 12의 Codex 출력 열(5k/항목)로 재계산한 비용이 보고 비용의 57–58%(TB $27.32 대 $46.96, SWE $91.42 대 $161.82). Spell 행은 1% 이내로 일치. Codex 출력 열이 추론 토큰을 뺀 것으로 보임</td>
+<td>토큰 비율에는 2.5%, 비용에는 영향 없음</td>
+</tr>
+<tr>
+<td>I2</td>
+<td>C.6.2 &quot;달러 재산정이 어떤 쌍의 순서도 바꾸지 않는다&quot;가 (Spell default high, Codex medium)과 (Spell <code>:coding</code> high, Codex low)에서 거짓</td>
+<td>비용 $0.05(0.1%)</td>
+</tr>
+<tr>
+<td>I3</td>
+<td>표 16의 SWE 추적 수 898 대 공개 지표 897행(+ sphinx-8595 읽기 오류, pytest 두 개 누락 기록)</td>
+<td>1건</td>
+</tr>
+<tr>
+<td>I4</td>
+<td>표 4 제목과 그림 2: 일곱 모델(Fable 5 포함)과 &quot;여섯 모델 그림&quot;. 표 3 &quot;7 models x 32 tasks&quot;는 일관. 그림 2 캡션이 노력을 모델마다 다르게 적음(GPT-5.4, Opus, Sol medium, GLM·Qwen high, Kimi 기본)</td>
+<td>모델 간 비교는 노력 수준이 같지 않음(해석 제한)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 저자에게 묻거나 공개 자료로 확인할 것 Q1–Q9</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>질문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q1</td>
+<td>AppWorld의 최종 Spell 실행은 24/57($32.99)인가 공개 표의 27/57($27.62)인가? 그림 4와 공개 <code>appworld_obs5_per_item.tsv</code>를 맞춰 주세요</td>
+</tr>
+<tr>
+<td>Q2</td>
+<td>TB 80과제, SWE-Lite 300문항, LongBench 200문항의 문항별 결과(Spell, Codex, mini, Claude Code)를 공개할 수 있는가? 짝 분할과 부호 검정을 외부에서 재현하려면 필요합니다</td>
+</tr>
+<tr>
+<td>Q3</td>
+<td>표 12의 &quot;Output&quot; 열은 추론 토큰을 포함하는가? Codex 행이 가격표로 재현되지 않습니다</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td><code>:coding</code> 프롬프트를 정한 경위와 시점은? TB 80과제를 본 뒤에 정한 것인가? 효과 3개 노력 모두에서 같은 TB에 평가됐습니다</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td>Spell의 SWE-Lite 깊이 50 상한과 TB 셸 명령 600초 상한을 본문에 적을 수 있는가? Codex·mini에 대응 상한이 있는가?</td>
+</tr>
+<tr>
+<td>Q6</td>
+<td>mini-swe-agent의 matplotlib 설정 수리 10건은 보고된 168/300에 어떻게 반영되었나? 작업 템플릿은 TB에도 코드베이스 이슈용이었나? 단계 수 상한은?</td>
+</tr>
+<tr>
+<td>Q7</td>
+<td>동기 게임의 GPT-5.5 판정과 비동기 게임의 GPT-5.6 Sol 판정을 인간 표본으로 검증했는가? 판정자가 피검 모델인 것을 어떻게 다뤘나?</td>
+</tr>
+<tr>
+<td>Q8</td>
+<td>모델이 스스로 끝낸 실행에서 최종 반환값이 성공을 주장한 비율과 외부 채점 결과를 궤적에서 세어 줄 수 있는가?</td>
+</tr>
+<tr>
+<td>Q9</td>
+<td>가지치기(<code>prune</code>, <code>rethink</code>, <code>!peek</code>)가 이후 실패한 검증 출력을 지운 사례의 비율은?</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
