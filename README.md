@@ -2,9 +2,9 @@
 
 AI·ML 논문(모델 구조, 학습, 추론 효율, 멀티모달, 비전, 생성 모델, 에이전트, 평가, 해석 가능성)을 깊게 읽고, 공개된 수치를 재계산하거나 코드와 대조하며 정리한 노트입니다. 로봇 학습 논문은 [paper-notes](https://github.com/jacoblee1214/paper-notes)에 있습니다.
 
-학회별로 묶었습니다(122편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
+학회별로 묶었습니다(123편). 학회는 arXiv Comments·Journal ref, 원문, 프로젝트 페이지의 표기를 따랐고 각 글 머리말의 `venue`(묶음)와 `venue_note`(근거)에 적었습니다. 묶음 안에서는 날짜 역순입니다.
 
-ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (3) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 구두 (1) · ICML 2026 spotlight (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 구두 (3) · ICLR 2025 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICLR 2025 포스터 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ICLR 2024 포스터 (2) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 구두 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · NeurIPS 2023 포스터 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (11) · 기술 보고서·블로그 (5)
+ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍 (1) · ICLR 2026 포스터 (3) · NeurIPS 2026 (3) · NeurIPS 2026 Evaluations & Datasets 트랙 포스터 (3) · ICLR 2026 구두 (1) · ICML 2026 spotlight (1) · ICML 2026 포스터 (1) · ICSE 2026 (1) · NeurIPS 2025 (5) · ICLR 2025 구두 (3) · ICLR 2025 (2) · CVPR 2025 구두, 최우수 논문상 (1) · ICLR 2025 포스터 (1) · ICML 2025 (1) · Nature 645 (2025) (1) · TMLR 2025 (1) · IJCNLP-AACL 2025 워크숍 (1) · ICLR 2024 (8) · NeurIPS 2024 (4) · ICML 2024 (3) · ICLR 2024 포스터 (2) · NeurIPS 2024 포스터 (2) · ACL 2024 (1) · ACL 2024 Findings (1) · COLM 2024 (1) · CVPR 2024 (1) · CVPR 2024 포스터 (1) · ECCV 2024 (1) · ICLR 2024 (구두) (1) · ICLR 2024 구두, Outstanding Paper (1) · ICML 2024 포지션(스포트라이트 포스터) (1) · MLSys 2024 (1) · Nature 2024 (1) · Neurocomputing 2024 (1) · TACL 2024 (1) · TMLR 2024 (1) · NeurIPS 2023 (4) · ICML 2023 (2) · EMNLP 2023 (1) · ICCV 2023 (1) · ICLR 2023 (1) · ICLR 2023 구두 (1) · ICLR 2023 포스터 (1) · NeurIPS 2023 (구두) (1) · NeurIPS 2023 포스터 (1) · SOSP 2023 (1) · NeurIPS 2022 (2) · ACL 2022 (1) · CVPR 2022 (1) · NeurIPS 2022 (Outstanding Paper) (1) · ICLR 2021 (3) · NeurIPS 2021 (2) · NeurIPS 2021 워크숍 (1) · ICML 2021 (1) · ICML 2020 (2) · NeurIPS 2020 (2) · EMNLP 2020 (1) · ICLR 2019 (1) · NAACL 2019 (1) · ICLR 2015 (1) · NIPS 2014 워크숍 (1) · 학회 표기 없음 (기술 보고서·블로그) (1) · 학회 표기 없음 (arXiv) (11) · 기술 보고서·블로그 (5)
 
 ## ICML 2026 (4)
 
@@ -235,6 +235,12 @@ ICML 2026 (4) · ICML 2026 워크숍 (1) · ICLR 2026 (3) · ICLR 2026 워크숍
 | 날짜 | 글 | 요약 |
 |---|---|---|
 | 2026-11-30 | [ViT의 register 토큰: 고노름 artifact 주장의 근거와 이득의 크기를 다시 계산했습니다](papers/vit_registers/) | 큰 ViT의 출력에는 정보량이 낮은 배경 패치가 노름이 약 10배인 토큰으로 바뀌는 현상이 있고, 입력에 학습 토큰(register) 몇 개를 더하면 사라진다는 논문을 다시 계산했습니다. 고노름 정의의 임계값(150)은 손으로 고른 값이고, 이미지당 고노름 토큰은 register 4개보다 많은데 1개로 해소됩니다. 전역 정보 주장은 14개 중 12개 데이터셋에서만 강하고 ImageNet-1k와 Places205에서는 약합니다. 표 2의 이득은 작고 시드가 없으며, LOST는 DINOv2와 DeiT-III에서 15~20 corloc 오르지만 OpenCLIP에서는 오히려 낮아집니다. 비용은 224 px에서 4개당 FLOPs 1.6%입니다. 공개 코드는 register에 위치 임베딩을 주지 않고, 공개 모델은 논문 실험 모델과 다르며 공개 쌍에는 보간 설정이 섞입니다. |
+
+## ICML 2024 포지션(스포트라이트 포스터) (1)
+
+| 날짜 | 글 | 요약 |
+|---|---|---|
+| 2026-12-05 | [LLM-Modulo 포지션 논문의 수치를 다시 세었습니다: 보증은 비판자의 건전성에서 나오고, 인용된 숫자 몇 개는 분모가 다릅니다](papers/llm_modulo/) | 포지션 논문이라 새 실험은 표 1과 그림 5뿐입니다. 표 1의 24칸은 선행 논문 표와 개수가 같고 저자 결과 파일로 23칸이 일치합니다. 인용된 수치 중 GPT-4 평균 12%는 표 1에서 재현되지 않고(15.6–21.8%), VAL 역프롬프트 82%는 원샷에서 실패한 50문항의 값이며, 여행 계획 '6배'는 4.6배입니다. LLM의 자기 검증은 영역에 따라 판별력이 0.69에서 -0.02까지 달라, 건전성 보증을 5개 전제의 정리로 세우고 비판자가 불건전할 때의 오류율을 계산했습니다. |
 
 ## MLSys 2024 (1)
 
