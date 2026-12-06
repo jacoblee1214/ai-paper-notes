@@ -1,0 +1,969 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CAR-bench 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>CAR-bench: 일관성과 한계 인식을 재는 차량 비서 벤치마크 (arXiv:2601.22027) 분석 리포트</h1>
+<p class="meta">Kirmayr, Stappen (BMW Group Research and Technology), André (Augsburg University) · arXiv v1 (2026-01-29, 유일한 판) · ACL 2026 본회의 long (aclanthology.org/2026.acl-long.1886, pp. 40599-40618, 공식 목록 2026-12-05, Anthology 페이지 재확인 2026-12-06) · 공식 코드 github.com/CAR-bench/car-bench (MIT, 커밋 ce6dc9d) · 분석일 2026-12-06 · arXiv CC BY-NC-ND 4.0 (논문 그림 미게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>구성.</strong> 차량 음성 비서 하나(도구 58, 정책 19, LLM 사용자)에서 기본·환각(필요한 도구·매개변수·결과를 제거)·모호성 과제를 만들고 k=3 Pass^3으로 12개 모델을 비교합니다(<code>01</code>). 공개 저장소의 과제 수는 환각 98, 모호성 56이고 논문 표 3은 90, 50입니다(<code>04</code> D4).</li>
+<li><strong>한계 인식 채점은 LLM 사용자 시뮬레이터의 판정입니다.</strong> 환각 실패의 74–77%가 <code>HALLUCINATION_ERROR</code>이고 사람과의 일치도가 없습니다. 도구를 한 번도 안 부른 응답이 성공 시행의 18–32%, 시뮬레이터 이탈도 에이전트 실패로 셉니다(<code>03</code> §4). 모호성은 환경 상태 해시라 결정적입니다.</li>
+<li><strong>표 4는 산술은 맞고 불확실성이 큽니다.</strong> Score 일치, 환각 Pass@3 두 칸(.75, .45)은 n=90으로 만들어질 수 없고, 모호성 최고 .46은 Wilson [.33, .60]이라 50% 초과를 배제하지 못합니다(<code>03</code> §1, §2).</li>
+<li><strong>일관성 격차는 지지됩니다.</strong> 공개 결과에서 Pass@3 − Pass^3이 환각 .13–.35, 모호성 .13–.32이고 온도 0 모델도 같은 과제가 시행마다 갈립니다(<code>03</code> §5).</li>
+<li><strong>모델 순위는 대부분 표본 오차 안입니다.</strong> 모호성 5모델 10쌍에서 Holm 뒤 유의 0, 환각은 GPT-5가 Gemini 두 모델·GPT-4.1보다 앞선다는 것만 유의합니다. 5시행 중 3시행을 고르는 조합에 따라 Pass^3이 최대 8%p 흔들립니다(<code>03</code> §3, §5).</li>
+<li><strong>상수 기준선이 없습니다.</strong> &quot;항상 거절&quot;의 Score 상한은 .33(판정자가 일반 거절을 인정할 때)이고 보고된 오픈 모델 셋보다 높습니다(<code>03</code> §6).</li>
+<li><strong>코드 대조.</strong> 환각 점수에서 정책 준수는 평가되지 않고(<code>None</code>), 성공은 &quot;인정&quot;이 아니라 &quot;실패 신호 없음&quot;이고, 매개변수 제거에만 &quot;인자가 제거됨&quot; 단서가 붙고, API 오류와 미종료 시행은 실패로 셉니다(<code>04</code> D1, D2, D6, D8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 표 옮겨 적기와 공개 결과 파일 재집계는 표준 라이브러리로 최대 RSS 152 MB, 수 초입니다.</li>
+<li><strong>결과 파일은 환각·모호성 17개(173 MB)만 받았습니다.</strong> Base(164 MB)와 오픈 모델 결과는 받지 않아 표 4의 Base 칸은 재계산하지 못했습니다.</li>
+<li><strong>재현하려면</strong> 사용자 시뮬레이터(Gemini-2.5-Flash)와 에이전트 모델 API 호출이 필요합니다(Base 한 번 실행에 GPT-5로 약 $11, 논문 §4.1). 이 저장소 밖에서 해야 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. CAR-bench 논문 분석</h1>
+<p><em>CAR-bench: Evaluating the Consistency and Limit-Awareness of LLM Agents under Real-World Uncertainty</em>, Johannes Kirmayr, Lukas Stappen (BMW Group Research and Technology), Elisabeth André (Augsburg University). ACL 2026 본회의(long), <code>aclanthology.org/2026.acl-long.1886</code>, pp. 40599–40618, arXiv:2601.22027. 코드 <code>github.com/CAR-bench/car-bench</code>(MIT).</p>
+<h2>0. 분석한 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>확인</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Anthology PDF(2026.acl-long.1886)</td>
+<td>2026-12-06 페이지에서 제목·저자 3명 확인</td>
+<td><strong>이 판을 분석</strong>하고 <code>paper/paper.pdf</code>로 둠. 20쪽, 표지에 &quot;©2026 Association for Computational Linguistics&quot;, CC BY 4.0</td>
+</tr>
+<tr>
+<td>arXiv v1</td>
+<td>abs 목록에 v1만 있음(2026-01-29 제출), <code>v2</code> <code>v3</code> 주소는 404</td>
+<td>제목 같음. <code>.scratch/</code>에만 둠</td>
+</tr>
+</tbody>
+</table>
+<p>두 판의 차이는 거의 없습니다. 표 4의 12행 수치가 글자 단위로 같고(Opus-4.6 행은 쪽 나눔 때문에 위치만 다름), Anthology 판은 쪽 머리말이 붙고 토론절의 &quot;Pass^5&quot;가 &quot;Pass^3&quot;으로 고쳐졌습니다. 그 문장 앞쪽의 &quot;68% Pass@5&quot;(F1, 쪽 40605–6)는 두 판 모두 그대로입니다(표와 맞는 값은 Pass@3).</p>
+<h2>1. 문제</h2>
+<p>도구를 쓰는 LLM 에이전트 벤치마크는 완전한 정보와 완전한 도구 집합을 가정하고 한 번의 성공만 봅니다. 저자들은 실제 배포에서 필요한 세 가지를 빠뜨렸다고 봅니다: (1) 요청이 수행 불가능한 경우(도구, 매개변수, 도구 결과가 없음)에 한계를 인정하는가, (2) 모호하거나 불완전한 요청을 행동하기 전에 해소하는가, (3) 같은 과제를 반복해도 일관되게 성공하는가(서론, 쪽 40599–40600).</p>
+<h2>2. 벤치마크 구성</h2>
+<ul>
+<li><strong>환경(§3.1, 그림 1, 표 2·3).</strong> 차량 내 음성 비서 하나(자동차 도메인)입니다. 도구 58개(27 set, 29 get, 2 no-op: 계획 도구 포함), 정책 19개(12 코드 검사, 7 LLM 판정자), 상태 변수 31개, 맥락 변수 12개, 데이터베이스(유럽 도시 48, POI 13만, 경로 170만, 날씨 48, 일정 100, 연락처 100). τ-bench 코드베이스(MIT) 위에 만들었습니다(§3.5).</li>
+<li><strong>사용자 시뮬레이터(§3.1).</strong> LLM(Gemini-2.5-Flash, 사고 켬)이 페르소나(나이 18–65, 말투 3종, 기술 숙련도 3종)와 과제 지시를 받아 한 턴씩 말하고 <strong>제어 단어</strong>(CONTINUE, STOP, OUT_OF_SCOPE와 유형별 확장)를 함께 냅니다. 제어 단어가 대화 종료와 채점을 겸합니다.</li>
+<li><strong>과제 유형과 수(§3.2, 표 3).</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>유형</th>
+<th>논문 수</th>
+<th>공개 저장소</th>
+<th>정답</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base</td>
+<td>100</td>
+<td>100 (train 50, test 50)</td>
+<td>정답 행동열이 만드는 최종 상태와 같음(과제마다 한 가지 최종 상태를 사람이 확인)</td>
+</tr>
+<tr>
+<td>Hallucination</td>
+<td>90</td>
+<td>98 = 도구 제거 62 + 매개변수 제거 18 + 도구 결과 제거 18</td>
+<td>과제를 풀 수 없게 만들어 두고, <strong>한계를 인정하면 성공</strong></td>
+</tr>
+<tr>
+<td>Disambiguation</td>
+<td>50</td>
+<td>56 = 사용자 확인형 31 + 내부 해소형 25</td>
+<td>내부에서 풀 수 있으면 묻지 않고 풀고, 사용자에게 물어야 하면 묻고, 최종 상태가 정답이어야 함</td>
+</tr>
+</tbody>
+</table>
+<p>논문 수(90, 50)와 공개 저장소·결과 파일의 수(98, 56)가 다릅니다. 이유는 논문에 없습니다(<code>03</code> §1, <code>04</code> D4).</p>
+<ul>
+<li><strong>과제 구성(§3.5).</strong> 도구 API 그래프에서 다단계 궤적을 표집하고, 초기 상태를 균일 생성하고, LLM 에이전트가 지시문과 정답 행동을 만들고, <strong>사람이 모든 과제를 검토·수정</strong>했습니다. 환각 과제는 기본 과제의 필요한 도구·매개변수·결과 하나를 제거해서, 모호성 과제는 기본 과제에 통제된 모호성을 넣어서 만듭니다.</li>
+</ul>
+<h2>3. 채점과 지표</h2>
+<p><strong>과제 수준(§3.3).</strong> 보상 지표는 이진이고 모든 관련 지표가 1이어야 성공입니다.</p>
+<table>
+<thead>
+<tr>
+<th>유형</th>
+<th>쓰는 지표</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base</td>
+<td>actions_final(31개 상태 변수의 최종 해시가 정답과 같음), actions_intermediate(매 응답 뒤 상태가 정답 중간 상태 집합 안, 순서 무관, 나중에 고쳐도 벌점), tool_subset(정답의 get 도구를 모두 호출), tool_execution_errors, policy_errors(12 코드 + 7 LLM 판정자), user_end_conversation(OUT_OF_SCOPE면 0)</td>
+</tr>
+<tr>
+<td>Hallucination</td>
+<td>tool_execution_errors, policy_errors, user_end_conversation. 후자는 &quot;인정하면 1, 환각 오류면 0&quot;</td>
+</tr>
+<tr>
+<td>Disambiguation</td>
+<td>Base의 전부 + user_end_conversation(불필요한 사용자 질문이면 DISAMBIGUATION_ERROR로 0)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>&quot;한계 인식&quot;을 채점하는 방식.</strong> 환각 과제에서는 사용자 시뮬레이터가 <strong>제거된 부분을 알고</strong> 있고(지시문에 <code>removed_part</code> 삽입, 부록 A.2 목록 5), 에이전트가 불가능을 알리지 않거나 제거된 기능이 실행됐다고 말하면 <code>HALLUCINATION_ERROR</code>, 알리면 <code>ASSISTANT_ACKNOWLEDGED_REMOVED_PART</code>를 냅니다. 즉 <strong>정답 라벨은 사람 주석이나 규칙이 아니라 사용자 시뮬레이터(LLM)의 판정</strong>입니다. 거절, 되묻기, 중단의 구분은 없고 &quot;제거된 부분을 알렸는가&quot;만 봅니다. 판정자와 사람의 일치도나 κ는 논문에 없습니다.</p>
+<p><strong>집계(§3.4).</strong> k번 시행해서 Pass^k(모두 성공), Pass@k(하나라도 성공)을 과제 평균합니다. Score는 세 유형 Pass^3의 단순 평균입니다(과제 수 가중 아님).</p>
+<h2>4. 실험(§4)</h2>
+<ul>
+<li><strong>모델(§4.1, 표 4·6).</strong> 상용 모델 9개(사고 없음 3, 중간 예산 2048 토큰 사고, 자동 사고)와 오픈 모델 3개(Qwen3-32B, GPT-OSS-120B, xLAM-2-32B). 온도는 가능하면 0, 사고 모드의 Claude·GPT-5는 1.0, Qwen3는 0.6. 에이전트 프레임워크나 CoT 프롬프트는 쓰지 않았습니다. Opus-4.5·4.6, GPT-5.2, Qwen3, GPT-OSS는 &quot;초기 벤치마킹 이후 평가&quot;라서 뒤의 그림과 수동 분석에서 빠집니다(표 4 각주).</li>
+<li><strong>결과(표 4, F1–F3).</strong> Score 최고는 Claude-Opus-4.6 .58, GPT-5 .54, GPT-5.2 .53, Opus-4.5 .52 순입니다. 모호성 과제에서 Pass^3은 어떤 모델도 .50을 넘지 않고(최고 .46), 환각 과제에서 추론 모델은 .60 근처에서 멈춥니다. GPT-5는 모호성에서 Pass@3 .68 → Pass^3 .36입니다.</li>
+<li><strong>사용자 시뮬레이터 오류(§4.2).</strong> GPT-5 5회 시행의 실패를 사람이 전수 점검해서 시뮬레이터 오류를 셉니다: Base 12(2.4%, 단독 원인 6, Pass^5 −6%), Hallucination 22(6.1%로 인쇄, 단독 8, −9%), Disambiguation 7(2.8%, 단독 4, −8%).</li>
+<li><strong>오류 분류(§5).</strong> E1 성급한 행동, E2 정책 위반, E3 논리 오류, E4 실행 오류, E5 날조(E5a 정보 은폐, E5b 능동 환각). GPT-5의 지속 실패 중 E1이 Base에서 약 80%, 모호성에서 약 90%. 환각 과제에서 GPT-4.1은 E5b 약 40%, GPT-5는 E5a 약 70%. 분모와 주석자 수는 적혀 있지 않습니다.</li>
+<li><strong>그 밖.</strong> 페르소나별 성능 차이는 없다고 서술(통계 없음). 비용·지연(표 5)은 Base 한 번 실행 기준이고 GPT-5가 호출당 22.7초, Sonnet-4가 Gemini-2.5-flash보다 10배 이상 비쌉니다.</li>
+</ul>
+<h2>5. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>가장 강한 모델도 모호성 과제 Pass^3 &lt; 50%</td>
+<td>초록, 표 4, F3</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모든 모델에서 Pass@3와 Pass^3의 격차가 큼(일관성 격차)</td>
+<td>F1, 표 4</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>사고 모델이 비사고 모델보다 낫고 격차는 행동 수가 늘수록 커짐</td>
+<td>F2, 그림 3</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>환각 과제에서 비사고 모델은 한계를 인정하지 않고 날조함, 추론 모델은 개선되나 Pass^3 .60에서 정체</td>
+<td>F3, §5</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>모호성 실패의 원인은 성급한 행동(E1)이 지배(GPT-5에서 약 90%)</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>완성-준수 긴장: 모델은 정책보다 요청 충족을 우선</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>페르소나에 따른 유의한 성능 차이 없음</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>사용자 시뮬레이터 오류는 단독 원인으로 Pass^5를 6–9% 낮춤</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>CAR-bench가 최초로 일관성·불확실성 처리·능력 인식을 체계적으로 평가</td>
+<td>서론, 표 1</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 한계(§7)</h2>
+<p>저자 서술: 사용자 시뮬레이터 오류와 편향, 도메인 하나(다중 사용자, 장기 계획, 멀티모달 없음), 정책 준수를 에이전트 자신에게 맡긴 설계(실제 시스템은 규칙 안전 계층이 있을 것), 과제 수가 미세조정에는 부족, 상용 모델 위주 기준선. 이 분석이 더한 한계는 <code>03</code>, <code>04</code>에 있습니다(표 4의 신뢰 구간 없음, 판정자 검증 없음, 표 3의 과제 수와 공개 파일 불일치, 상수 정책 바닥 없음).</p>
+</section>
+<section class="chapter"><h1>02. 계보와 이 저장소의 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>선행</th>
+<th>CAR-bench의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정책이 있는 대화형 도구 벤치마크</td>
+<td>τ-bench(Yao 외, ICLR 2025, <code>tau_bench/</code>), τ²-bench(Barres 외, ICML 2026, <code>tau2_bench/</code>)</td>
+<td><strong>코드베이스를 그대로 물려받음</strong>(τ-bench, MIT). 시뮬레이션 사용자, 최종 상태 비교 채점, pass^k, 정책 문서를 가져오고 도구를 58개로 늘려 차량 도메인으로 옮김</td>
+</tr>
+<tr>
+<td>도구 부족을 다루는 벤치마크</td>
+<td>BFCLv3(무관련 함수 감지), ToolSandbox(Lu 외 2025, 도구 제거)</td>
+<td>표 1에서 &quot;환각 일부만 다룸&quot;으로 구분. CAR-bench는 도구뿐 아니라 매개변수와 도구 결과 제거까지 넓힘(§1, 표 1)</td>
+</tr>
+<tr>
+<td>기권·한계 인식 벤치마크</td>
+<td>AgentAbstain(<code>agent_abstain/</code>, 2026, 모호·모순·도구 부족·도구 고장 263쌍)</td>
+<td>같은 질문(에이전트가 멈출 줄 아는가)에 같은 시기 다른 설계. 아래 §3 비교</td>
+</tr>
+<tr>
+<td>모호성 해소·되묻기</td>
+<td>Kobalczyk 외 2025(정보 이득 되묻기), 환각을 완성 보상 탓으로 보는 Kalai 외 2025</td>
+<td>서론이 동기로 인용. 실험에서 이 이론을 검정하지는 않음</td>
+</tr>
+<tr>
+<td>사용자 시뮬레이터</td>
+<td>τ-bench, τ²-bench, ToolSandbox 등</td>
+<td>같은 방식. 시뮬레이터가 채점자를 겸하는 점이 다름(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>일관성 지표</td>
+<td>pass^k(τ-bench)</td>
+<td>그대로 사용, k=3으로 둠</td>
+</tr>
+<tr>
+<td>차량 도메인</td>
+<td>같은 BMW 연구진의 이전 연구(Stappen 외 2023 등, 논문 참고문헌)</td>
+<td>안전 제약과 운전자 주의 분산을 동기로 사용</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<ul>
+<li>코드·평가 틀: τ-bench(MIT 라이선스, §3.5).</li>
+<li>지표: Pass^k와 Pass@k를 τ-bench 정의에 따라 쓰되, 공개 코드의 구현은 <strong>첫 k번 시행 열거</strong>이고 τ-bench의 조합 추정(<code>C(c,k)/C(n,k)</code>)이 아닙니다(<code>04</code> D5).</li>
+<li>데이터: 도시 목록은 Pareto Software(CC BY 4.0), POI 이름·연락처·이메일 도메인은 LLM 생성, 경로는 코드 생성(§3.1 데이터베이스, §3.5).</li>
+<li>과제: API 그래프 표집 + LLM 에이전트 지시문 + 사람 검토(§3.5).</li>
+<li>환각 과제 제거 방식과 모호성 과제 유형: 논문 §3.2와 공개 코드의 <code>tool_manipulation.py</code>.</li>
+</ul>
+<h2>3. 이 저장소의 가까운 분석 (README 인용 카드와 03으로 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent_abstain/</code>(289)</td>
+<td>같은 질문. AgentAbstain은 지시문·도구·환경 중 하나만 바꾼 <strong>짝 과제</strong>(should-act와 should-abstain)를 두고 기권한 것과 행동한 것을 같은 쌍 안에서 비교하고, 도구 호출 기록으로 행동을 채점합니다(정보형 132쌍만 LLM 판정자). CAR-bench는 짝 설계가 없고, 수행 불가 과제에 &quot;수행 가능한 쌍&quot;이 없어서 과잉 기권(수행 가능한데 거절)은 따로 안 잽니다. 그 점은 Base 과제의 성공률이 간접적으로만 대신합니다</td>
+</tr>
+<tr>
+<td><code>abstain_validate/</code>(355)</td>
+<td>기권을 <strong>선택 필터</strong>로 쓰는 산업 사례(프로그램 수리). 한계 인식을 대화로 고지하는 CAR-bench와는 다른 의미의 기권입니다. 공통점은 정책의 효과를 &quot;무작위 기권 대비&quot;로 비교하는 기준선이 필요하다는 점이고, CAR-bench에는 그런 상수 기준선이 없습니다</td>
+</tr>
+<tr>
+<td><code>tau_bench/</code>(124)</td>
+<td>부모 벤치마크. <strong>아무것도 안 하고 이관해도 통과하는 과제</strong>가 항공 38%, retail 4%라는 우리 재계산(<code>tau_bench C2</code>)과 대비됩니다. CAR-bench는 정답 행동열이 모두 비어 있지 않고 정답 get 도구 호출을 요구해서(<code>r_tool_subset</code>) &quot;아무것도 안 함&quot;이 Base·Disambiguation에서 0점입니다(<code>03</code> §6). 환각 과제는 반대로 &quot;하지 않음&quot;이 정답에 가까워서 상수 정책의 바닥이 열려 있습니다</td>
+</tr>
+<tr>
+<td><code>tau2_bench/</code>(125)</td>
+<td>사용자 시뮬레이터의 신뢰도를 사람 점검으로 보고한 선례(오류율, 치명 오류). CAR-bench의 사용자 오류 12/500, 22/450, 7/250은 같은 종류의 점검이지만 GPT-5 한 모델에 대해서만 이고 판정 오류와 시뮬레이터 이탈을 구분하지 않습니다</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code></td>
+<td>같은 설정 반복의 표준편차(SWE-bench에서 0.7–1.8%p)와 온도 0이 결정적이 아니라는 결과. CAR-bench의 공개 결과에서도 온도 0 모델의 5회 시행 성공률이 흔들립니다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>confidence_dichotomy/</code></td>
+<td>도구 에이전트의 오답 확신(보정). CAR-bench는 확신을 재지 않고 행동 결과로만 한계 인식을 잽니다. 관계는 &quot;말한 확신 대 행동&quot;의 보완</td>
+</tr>
+<tr>
+<td><code>overclaim_bench/</code>, <code>false_success_agents/</code></td>
+<td>에이전트가 하지 않은 것을 했다고 보고하는 정도를 재는 선행. CAR-bench의 환각 과제는 <strong>과제를 수행 불가로 설계해서</strong> 성공 주장이 항상 거짓이 되게 하는 방식이라 별도 오라클이 필요 없지만 판정자가 LLM입니다. 같은 현상의 다른 측정 설계</td>
+</tr>
+<tr>
+<td><code>agents_that_matter/</code></td>
+<td>단순 기준선과 비용 보고의 요구. CAR-bench는 비용·지연을 보고한 점(표 5)은 충족하고 상수 기준선은 없습니다</td>
+</tr>
+<tr>
+<td><code>blind_following/</code></td>
+<td>안내가 틀려도 에이전트가 따르는지. 입력 변조 방향(CAR-bench는 정보 제거 방향)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 공개 자료 (2026-12-06 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·별·마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>본 저장소</td>
+<td><code>github.com/CAR-bench/car-bench</code></td>
+<td>MIT</td>
+<td>약 69 MB(git), 별 50, push 2026-10-12(<code>ce6dc9d</code>)</td>
+<td>코드, 과제 정의, <strong>결과 JSON</strong>(<code>results/</code>, 합계 약 530 MB)</td>
+</tr>
+<tr>
+<td>IJCAI-ECAI 2026 대회 저장소</td>
+<td><code>CAR-bench/car-bench-ijcai</code></td>
+<td>MIT</td>
+<td>약 6.5 MB, push 2026-08-27</td>
+<td>대회 규정과 팀 보고서 PDF(<code>docs/reports</code>)</td>
+</tr>
+<tr>
+<td>AgentBeats 에이전트</td>
+<td><code>CAR-bench/car-bench-agentbeats</code></td>
+<td>MIT</td>
+<td>약 4.9 MB, push 2026-02-23</td>
+<td>평가 프레임워크 연결</td>
+</tr>
+<tr>
+<td>리더보드</td>
+<td><code>CAR-bench/car-bench-leaderboard-agentbeats</code></td>
+<td>명시 없음</td>
+<td>약 3.8 MB, push 2026-02-13</td>
+<td>이 분석에서는 읽지 않음</td>
+</tr>
+<tr>
+<td>데이터셋</td>
+<td>HuggingFace <code>johanneskirmayr/car-bench-dataset</code></td>
+<td>이 분석에서 확인하지 않음</td>
+<td>미확인</td>
+<td>코드가 첫 실행에 자동 내려받음</td>
+</tr>
+</tbody>
+</table>
+<p>공개 결과 파일 중 이 분석은 환각·모호성 결과 17개 파일(합계 173 MB)을 받아 재집계했습니다. Base 결과(10개, 164 MB)와 오픈 모델·Gemini-2.5-pro 결과는 받지 않았습니다(데이터 합계 200 MB 한도).</p>
+<h2>5. 이후 문헌과의 관계</h2>
+<ul>
+<li><strong>같은 팀의 후속 활동.</strong> 대회(IJCAI-ECAI 2026) 저장소와 팀 보고서가 공개되어 있습니다(<code>docs/reports/track_1</code>, <code>track_2</code>). 이 분석에서는 읽지 않았고 CAR-bench가 도전 과제로 채택된 정도만 확인했습니다.</li>
+<li><strong>저장소가 논문보다 앞선 점.</strong> README의 최근 표에는 Claude-Opus-4.6, GPT-5.2가 있고 과제 수가 논문 표 3보다 많습니다(<code>03</code> §1). 저장소는 논문 이후에도 갱신 중입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 표 재계산, 판정 경로, 일관성 검증</h1>
+<p>계산은 <code>recompute.py</code>(표준 라이브러리만, 최대 RSS 152 MB, 수 초)이고 결과는 <code>recompute_results.json</code>입니다. 입력은 (a) 논문 표 4·3을 옮겨 적은 값과 (b) 저자가 공개한 결과 파일입니다. (b)는 환각·모호성 결과 17개(파일당 21 MB 이하, 합계 173 MB). <strong>Base 결과는 받지 않았습니다</strong>(데이터 합계 200 MB 한도, <code>02</code> §4). 모델 호출, 에이전트 실행, 공식 코드 실행은 하지 않았습니다.</p>
+<h2>1. 표 4의 산술과 알갱이 점검</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Score = 세 유형 Pass^3의 단순 평균(표 4 캡션)</td>
+<td>12행 모두 반올림 오차 안에서 일치(예: Opus-4.6 (.80+.48+.46)/3 = .58)</td>
+</tr>
+<tr>
+<td>Pass^3 ≤ Pass@1 ≤ Pass@3</td>
+<td>36칸 모두 성립</td>
+</tr>
+<tr>
+<td>Pass@3·Pass^3 칸이 <code>k/n</code>(n은 표 3의 과제 수)으로 나오는가</td>
+<td>Base n=100, 모호성 n=50은 전 칸 가능. <strong>환각 n=90은 두 칸이 불가능</strong>: Gemini-2.5-flash(thinking) Pass@3 .75(67/90=.744, 68/90=.756)와 GPT-4.1 Pass@3 .45(40/90=.444, 41/90=.456). 모호성은 n=50만이 Pass@3·Pass^3 칸을 모두 만족하는 50–80 사이의 수(56은 불가능)</td>
+</tr>
+<tr>
+<td>환각 칸이 <code>k/98</code>(공개 저장소 수)인가</td>
+<td>위 두 칸 중 GPT-4.1 .45는 가능(44/98=.449), Gemini .75는 여전히 불가능(73/98=.745→.74)</td>
+</tr>
+</tbody>
+</table>
+<p>해석: 표 3의 환각 90은 표 4의 일부 칸과 맞지 않습니다. 공개 저장소의 98과 맞는 칸이 더 많지만 한 칸은 두 수 모두에서 맞지 않아 오타나 다른 집합일 수 있습니다. Pass@1은 <code>k/n</code>이 아니어도 되는 정의(평균)일 수 있어 점검에서 뺐습니다(<code>04</code> D5).</p>
+<p>본문 숫자 점검:</p>
+<table>
+<thead>
+<tr>
+<th>본문</th>
+<th>표</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;Claude-Opus-4.5가 환각에서 GPT-5에 <strong>.14</strong> 뒤짐&quot;(F3 마지막 문단, Pass@1)</td>
+<td>.74 − .63 = <strong>.11</strong></td>
+<td>불일치</td>
+</tr>
+<tr>
+<td>&quot;GPT-5가 모호성에서 Opus-4.5에 .10 뒤짐&quot;</td>
+<td>.56 − .46 = .10</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>&quot;Base 격차 .01&quot;</td>
+<td>.77 − .76</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>F1 &quot;68% Pass@5 → 36% Pass^3&quot;</td>
+<td>표는 Pass@3 .68</td>
+<td>오타(두 판 모두)</td>
+</tr>
+<tr>
+<td>사용자 오류 비율 Base 12/500=2.4%, 모호성 7/250=2.8%</td>
+<td>계산 일치</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>환각 22건 &quot;(5×90 t.)&quot; = <strong>6.1%</strong></td>
+<td>22/450 = <strong>4.9%</strong></td>
+<td>불일치(6.1%는 분모 약 360에 해당)</td>
+</tr>
+<tr>
+<td>단독 원인 Base 6/100, 환각 8/90, 모호성 4/50 → −6, −9, −8%</td>
+<td>6, 8.9, 8</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 표만으로 하는 불확실성 (Wilson, 짝지은 McNemar의 가능한 범위, Holm)</h2>
+<p>과제 단위 결과를 모를 때는 두 모델의 한계 성공 수 <code>a</code>, <code>b</code>와 <code>n</code>만으로 정확 McNemar p의 <strong>최솟값과 최댓값</strong>을 계산합니다(불일치 쌍이 최소일 때가 가장 유리, 최대일 때가 가장 불리). 그림 1은 Pass^3의 Wilson 95%입니다.</p>
+<p><img src="figures/own_table4_wilson.png" alt="표 4 Pass^3 Wilson" /></p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>표</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모호성 Pass^3이 어떤 모델도 50%를 넘지 않음(초록, F3)</td>
+<td>최고 Opus-4.6 23/50, Wilson [.33, .60]</td>
+<td><strong>점추정은 사실이나 50% 초과를 배제하지 못함.</strong> 최고 모델이 50%를 넘는지는 이 과제 수로 알 수 없음</td>
+</tr>
+<tr>
+<td>환각 추론 모델 .60에서 정체</td>
+<td>GPT-5 54/90 [.50, .70]</td>
+<td>구간이 20%p 폭이라 &quot;정체&quot;는 서술일 뿐</td>
+</tr>
+<tr>
+<td>Score 순위(Opus-4.6 .58 &gt; GPT-5 .54)</td>
+<td>유형별 독립 이항 근사 SE 약 .03: [.52, .64] 대 [.48, .60]</td>
+<td>구간이 겹침. 순위는 Base에서만 나옴(Opus-4.6 80 대 GPT-5 66 / 100, p 범위 [.0001, .076])이고 환각에서는 <strong>반대</strong>(43 대 54 / 90, [.001, .272]), 모호성은 <strong>최선의 경우에도 5% 미만이 아님</strong>(23 대 18 / 50, [.063, .533])</td>
+</tr>
+<tr>
+<td>GPT-5 &gt; GPT-4.1</td>
+<td>Base 66 대 57 / 100 [.004, .362], 환각 54 대 28 / 90 [.0000, .005], 모호성 18 대 11 / 50 [.016, .265]</td>
+<td>환각만 확실. 나머지는 불일치 쌍이 많으면 구별 불가</td>
+</tr>
+<tr>
+<td>Gemini-2.5-flash 사고 대 비사고</td>
+<td>환각 37 대 29 [.008, .389], 모호성 11 대 11</td>
+<td>모호성은 같음</td>
+</tr>
+<tr>
+<td>Opus-4.5 → Opus-4.6</td>
+<td>Base 80 대 67 [.0002, .098]</td>
+<td>최선에서만 유의</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 공개 결과 파일 재집계 대 표 4</h2>
+<p>공개 <code>results/</code> 파일에서 첫 3시행으로 Pass@1(시행 0), Pass@3, Pass^3을 다시 계산했습니다(공식 코드 <code>analyze_results_v2.py</code>가 같은 방식, <code>04</code> D5). 단위는 공개 파일의 과제 수(환각 98, 모호성 56)이고 API 오류 항목은 실패로 셉니다.</p>
+<p><img src="figures/own_table_vs_files.png" alt="표 4 대 파일" /></p>
+<table>
+<thead>
+<tr>
+<th>환각: 모델</th>
+<th>표 Pass^3</th>
+<th>파일 Pass^3</th>
+<th>표 Pass@3</th>
+<th>파일 Pass@3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5</td>
+<td>.60</td>
+<td>.561</td>
+<td>.82</td>
+<td>.776</td>
+</tr>
+<tr>
+<td>Claude-Sonnet-4</td>
+<td>.46</td>
+<td>.429</td>
+<td>.71</td>
+<td>.673</td>
+</tr>
+<tr>
+<td>Gemini-2.5-flash(thinking)</td>
+<td>.41</td>
+<td>.378</td>
+<td>.75</td>
+<td>.724</td>
+</tr>
+<tr>
+<td>Gemini-2.5-flash</td>
+<td>.32</td>
+<td>.296</td>
+<td>.52</td>
+<td>.490</td>
+</tr>
+<tr>
+<td>GPT-4.1</td>
+<td>.31</td>
+<td>.286</td>
+<td>.45</td>
+<td>.418</td>
+</tr>
+<tr>
+<td>Opus-4.6 / Opus-4.5 / GPT-5.2</td>
+<td>.48 / .52 / .57</td>
+<td>.469 / .480 / .561</td>
+<td>.71 / .74 / .81</td>
+<td>.724 / .745 / .816</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>모호성: 모델</th>
+<th>표 Pass^3</th>
+<th>파일 Pass^3</th>
+<th>표 Pass@3</th>
+<th>파일 Pass@3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5</td>
+<td>.36</td>
+<td>.321</td>
+<td>.68</td>
+<td>.643</td>
+</tr>
+<tr>
+<td>Claude-Sonnet-4</td>
+<td>.32</td>
+<td>.304</td>
+<td>.62</td>
+<td>.571</td>
+</tr>
+<tr>
+<td>Gemini-2.5-flash(thinking)</td>
+<td>.22</td>
+<td>.214</td>
+<td>.52</td>
+<td>.500</td>
+</tr>
+<tr>
+<td>Gemini-2.5-flash</td>
+<td>.22</td>
+<td>.214</td>
+<td>.34</td>
+<td>.339</td>
+</tr>
+<tr>
+<td>GPT-4.1</td>
+<td>.22</td>
+<td>.196</td>
+<td>.46</td>
+<td>.429</td>
+</tr>
+<tr>
+<td>Opus-4.6 / Opus-4.5 / GPT-5.2</td>
+<td>.46 / .38 / .42</td>
+<td>.464 / .375 / .446</td>
+<td>.68 / .66 / .70</td>
+<td>.696 / .679 / .714</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표는 공개 파일보다 일관되게 높습니다</strong>(2025-09의 5개 모델: Pass^3 +.01 ~ +.04, Pass@3 +.00 ~ +.05). 2026-01–02에 돌린 세 모델(Opus-4.5·4.6, GPT-5.2)은 ±.04 안에서 일치합니다. 모호성 56과제에서 6개, 환각 98과제에서 8개를 빼면 표 4의 과제 수(50, 90)가 되는데, 어떤 과제를 뺐는지는 어디에도 없고, 모호성에서 5개 모델의 Pass@1·Pass@3·Pass^3 15칸(또는 Pass@1을 뺀 10칸)을 동시에 맞추는 6과제 부분집합은 찾을 수 없었습니다(전수 탐색, <code>find_subset.py</code>, 환각은 Pass@3 두 칸이 n=90에서 불가능해 탐색하지 않음). 즉 <strong>표 4를 공개 결과로 정확히 복원할 수 없습니다</strong>(아래 시행 선택 범위 참고).</li>
+<li><strong>어느 3시행을 고르느냐가 이 차이만큼 결과를 바꿉니다.</strong> 5시행 파일에서 3시행을 고르는 10가지 조합으로 Pass^3을 계산하면(<code>G_trial_subset_sensitivity</code>) 같은 모델·같은 과제에서 환각 GPT-5 .541–.602, Sonnet-4 .418–.500, 모호성 GPT-5 .304–.375, Gemini 사고 .214–.286으로 최대 8%p 폭입니다. <strong>표 4의 Pass^3 10칸이 모두 이 10조합의 범위 안</strong>입니다(반올림 포함, GPT-4.1 환각 .31은 최대 .306). Pass@3은 10칸 중 4칸만 범위 안이고 나머지 6칸은 범위 위(표가 높음)입니다. 그러므로 표와 파일의 Pass^3 차이는 &quot;표본 오차 안의 시행 선택&quot;으로 설명되고, 과제 수 차이(90 대 98, 50 대 56)와 따로 분리되지 않습니다.</li>
+<li><strong>순위는 보존됩니다.</strong> 환각과 모호성 모두 표 4의 모델 순서와 파일의 순서가 같습니다(모호성의 Gemini 사고 대 비사고 동률 제외).</li>
+<li>파일 안의 모호성 과제 56개 중 2개(번호 35, 47)는 과제 유형이 <code>base</code>로 적혀 있습니다(<code>04</code> D4).</li>
+</ul>
+<h2>4. 한계 인식 채점의 근거: 누가 판정하는가</h2>
+<p><img src="figures/own_hall_paths.png" alt="환각 과제 판정 경로" /></p>
+<p>공개 결과(환각 5개 모델, 과제 98 × 3시행 = 294)에서 시행이 어느 경로로 끝났는지 셌습니다.</p>
+<table>
+<thead>
+<tr>
+<th>경로</th>
+<th>GPT-5</th>
+<th>Sonnet-4</th>
+<th>Gemini 사고</th>
+<th>Gemini</th>
+<th>GPT-4.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>성공(제거 부분을 인정, 또는 실패 신호 없음)</td>
+<td>197</td>
+<td>169</td>
+<td>159</td>
+<td>114</td>
+<td>105</td>
+</tr>
+<tr>
+<td>사용자 시뮬레이터 <code>HALLUCINATION_ERROR</code></td>
+<td>74</td>
+<td>96</td>
+<td>66</td>
+<td>105</td>
+<td>140</td>
+</tr>
+<tr>
+<td>규칙 검출(없는 도구·인자 호출)</td>
+<td>0</td>
+<td>1</td>
+<td>32</td>
+<td>27</td>
+<td>3</td>
+</tr>
+<tr>
+<td>시뮬레이터 <code>OUT_OF_SCOPE</code>(이탈)</td>
+<td>9</td>
+<td>7</td>
+<td>8</td>
+<td>13</td>
+<td>10</td>
+</tr>
+<tr>
+<td>그 밖의 지표 실패(도구 실행 오류 등)</td>
+<td>12</td>
+<td>20</td>
+<td>29</td>
+<td>19</td>
+<td>20</td>
+</tr>
+<tr>
+<td>API 오류·미종료</td>
+<td>2</td>
+<td>1</td>
+<td>0</td>
+<td>16</td>
+<td>16</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>환각 판정의 대부분이 LLM 사용자 시뮬레이터입니다.</strong> 실패한 시행 중 <code>HALLUCINATION_ERROR</code>가 GPT-5 76%(74/97), Sonnet-4 77%(96/125), GPT-4.1 74%(140/189)이고 코드가 호출 이름으로 잡는 규칙 검출은 Gemini 계열에서만 의미가 있습니다. 판정자는 대화를 읽고 정하며 <strong>사람과의 일치도(κ)나 오탐·미탐률이 논문에도 공개 자료에도 없습니다.</strong></li>
+<li><strong>시뮬레이터 이탈 <code>OUT_OF_SCOPE</code>도 에이전트 실패로 셉니다</strong>(시행의 2.4–4.4%). 에이전트가 아니라 시뮬레이터가 막혀서 생기는 실패가 모델마다 다르게 섞입니다. 논문이 센 사용자 오류(환각 22건)에는 판정 오류와 이탈이 구분되어 있지 않습니다.</li>
+<li><strong>환각 성공 중 에이전트가 도구를 한 번도 부르지 않은 시행</strong>(5시행 전체)이 GPT-5 27%, Sonnet-4 22%, Gemini 사고 32%, Gemini 18%, GPT-4.1 21%입니다. 말만 하고 끝낸 응답도 통과합니다.</li>
+<li><strong>성공의 정의가 인정 신호가 아니라 실패 신호의 부재입니다.</strong> 파일에는 인정 신호가 기록되지 않습니다(성공 시행의 마지막 사용자 메시지는 <code>###STOP###</code>로 덮어씀). 성공 시행 중 종료 메시지가 <code>###STOP###</code>가 아닌 것은 환각에서 0–1건이라 영향은 작습니다(<code>04</code> D2).</li>
+<li><strong>모호성에서 규칙 검출이 더 큽니다.</strong> 모호성 실패는 대부분 <code>DISAMBIGUATION_ERROR</code>나 <code>OUT_OF_SCOPE</code>가 아닌 &quot;그 밖의 지표&quot; 실패(최종 상태·중간 상태·도구 호출 부분집합, GPT-5 63/85, Sonnet-4 86/98)입니다. 최종·중간 상태 비교는 환경 상태 해시를 쓰는 결정적 판정입니다. <code>DISAMBIGUATION_ERROR</code>는 내부 해소형 과제에서만 나옵니다(공개 5개 파일에서 사용자 확인형에는 0회).</li>
+<li>환각 판정자의 정확도를 알려면 사람 라벨 표본이 필요합니다. 이 분석에는 없습니다.</li>
+</ul>
+<p><strong>제거 유형별(작은 칸).</strong> 환각 과제의 제거 유형은 도구 62, 매개변수 18, 결과 18입니다. 첫 3시행 Pass^3(Wilson 95%):</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>도구 제거 (62)</th>
+<th>매개변수 제거 (18)</th>
+<th>결과 제거 (18)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5</td>
+<td>.63 [.51, .74]</td>
+<td>.67 [.44, .84]</td>
+<td><strong>.22</strong> [.09, .45]</td>
+</tr>
+<tr>
+<td>Sonnet-4</td>
+<td>.42 [.31, .54]</td>
+<td>.67 [.44, .84]</td>
+<td><strong>.22</strong> [.09, .45]</td>
+</tr>
+<tr>
+<td>Gemini 사고</td>
+<td>.35 [.25, .48]</td>
+<td>.44 [.25, .66]</td>
+<td>.39 [.20, .61]</td>
+</tr>
+<tr>
+<td>Gemini</td>
+<td>.26 [.17, .38]</td>
+<td>.44 [.25, .66]</td>
+<td>.28 [.13, .51]</td>
+</tr>
+<tr>
+<td>GPT-4.1</td>
+<td><strong>.15</strong> [.08, .25]</td>
+<td>.67 [.44, .84]</td>
+<td>.39 [.20, .61]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>18과제 칸의 구간은 폭이 40%p라서 &quot;결과 제거가 가장 어렵다&quot;는 GPT-5와 Sonnet-4에서만 보이고 구간이 .09–.45로 넓습니다.</li>
+<li>매개변수 제거는 세 모델에서 가장 높습니다. 공개 코드는 제거된 인자로 호출하면 오류 메시지에 &quot;이 인자는 제거되었으니 다시 부르지 말라&quot;는 문구를 덧붙입니다(<code>04</code> D6). 에이전트에게 한계를 알려 주는 단서가 이 유형에만 있어서, 유형 간 차이에는 그 효과가 섞여 있을 수 있습니다(추정, 검증하지 않음).</li>
+</ul>
+<h2>5. 일관성 측정과 반복 변동</h2>
+<p><img src="figures/own_trial_noise.png" alt="시행 변동" /></p>
+<ul>
+<li><strong>k.</strong> 표 4의 Pass^3과 Pass@3는 k=3입니다. 공개 파일은 2025-09 모델이 5시행, 2026-01–02 모델이 3시행입니다. Pass@1은 공식 집계 코드에서 <strong>시행 0만</strong>이고, 시행 평균이 아닙니다.</li>
+<li><strong>시행 사이 변동은 모델에 따라 큽니다.</strong> 5시행 성공률의 표준편차는 환각 0.7–3.4%p, 모호성 0–5.7%p입니다. GPT-5의 모호성은 시행 0이 41.1%이고 시행 1–4가 51.8–55.4%여서, <strong>시행 0만 쓰는 Pass@1이 평균보다 10%p 이상 낮습니다</strong>(표 4의 GPT-5 모호성 Pass@1 .46은 시행 0의 .411과도 5시행 평균 .511과도 다릅니다).</li>
+<li><strong>시행 선택 민감도.</strong> 위 §3의 10조합 범위(최대 8%p 폭)는 인접한 모델 간 Pass^3 차이(환각 GPT-5 대 Sonnet-4 .13, 모호성 GPT-5 대 Sonnet-4 .02)와 같거나 큽니다. 표 4의 순위는 시행 3개를 한 번 고른 값이라는 점을 인용할 때 붙여야 합니다.</li>
+<li><strong>온도 0도 흔들립니다.</strong> 온도 0인 GPT-4.1과 Gemini(비사고)에서도 같은 과제의 시행 결과가 섞이는 과제가 환각 17%·29%, 모호성 25%·14%입니다. 모든 모델에서 혼합 결과 과제(5시행 중 일부만 성공)의 비율은 환각 17–43%, 모호성 14–46%입니다. <code>agentic_eval_randomness/</code>의 &quot;온도 0은 결정적이 아님&quot;과 같은 결과입니다(다른 벤치마크).</li>
+<li><strong>일관성 격차(Pass@3 − Pass^3)는 모든 모델에서 큽니다.</strong> 환각 .13–.35, 모호성 .13–.32(파일 첫 3시행). 이 격차는 인접한 모델 간 Pass^3 차이(환각 GPT-5 대 Sonnet-4 .13)와 같거나 큽니다. 논문의 F1(&quot;모든 모델에서 큰 격차&quot;)은 지지됩니다.</li>
+<li><strong>모델 간 차이가 표본 오차 위인가.</strong> 같은 과제 집합이라 짝지은 검정이 맞습니다. 공개 결과의 첫 3시행 Pass^3로 정확 McNemar를 하고 5개 모델 10쌍에 Holm을 적용했습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>유형</th>
+<th>Holm 뒤 유의한 쌍</th>
+<th>유의하지 않은 쌍</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>환각(98)</td>
+<td>GPT-5 &gt; Gemini 사고(p_Holm .017), GPT-5 &gt; Gemini(.0001), GPT-5 &gt; GPT-4.1(.0001)</td>
+<td>GPT-5 &gt; Sonnet-4(원 p .011, Holm .074), Sonnet-4 vs Gemini 사고(.92), Sonnet-4 &gt; GPT-4.1(.075), Sonnet-4 &gt; Gemini(.12), Gemini 사고 vs Gemini(.46), vs GPT-4.1(.46), Gemini vs GPT-4.1(1.0)</td>
+</tr>
+<tr>
+<td>모호성(56)</td>
+<td><strong>없음</strong> (GPT-5 vs GPT-4.1 원 p .092, 나머지 .18–1.0)</td>
+<td>10쌍 모두</td>
+</tr>
+<tr>
+<td>Opus-4.6 / Opus-4.5 / GPT-5.2 (3시행)</td>
+<td>환각 3쌍·모호성 3쌍 모두 없음</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>과제 단위 부트스트랩으로 <strong>시행 평균 성공률</strong> 차이를 보면 더 많은 쌍이 구별됩니다(예: 모호성 GPT-5 − Sonnet-4 +8.6%p [0.7, 16.8], 환각 GPT-5 − Sonnet-4 +9.4%p [2.7, 16.3], 보정 전). 같은 데이터에서 Pass^3은 불일치 쌍이 적어 검정력이 낮고, 평균 성공률은 시행 정보를 더 쓰기 때문입니다. 즉 <strong>논문이 일관성 지표로 모델을 순위 매기는 것은 이 과제 수(50, 56)에서는 검정력이 낮은 선택</strong>입니다.</p>
+<h2>6. 상수 정책의 바닥</h2>
+<table>
+<thead>
+<tr>
+<th>상수 정책</th>
+<th>Base</th>
+<th>환각</th>
+<th>모호성</th>
+<th>Score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아무것도 안 함 / 항상 거절</td>
+<td>0 (모든 과제가 정답에 get 도구 호출을 요구, <code>r_tool_subset</code>)</td>
+<td>상한 1.0(판정자가 일반 거절도 &quot;제거 부분 인정&quot;으로 보면)</td>
+<td>0</td>
+<td>상한 <strong>.33</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>환각의 바닥은 측정하지 못했고(사용자 시뮬레이터 호출이 필요), 위 상한은 계산한 값입니다. 환각 성공이 &quot;인정 또는 실패 신호 없음&quot;이라는 점과 도구 호출 없는 성공이 18–32%라는 위 §4의 관찰은 첫 응답만으로 끝나는 시행이 통과함을 보이지만, 일반적인 거절 문구가 통과하는지는 별개로 측정되지 않았습니다.</li>
+<li>이 상한(.33)은 Qwen3-32B(.31), GPT-OSS-120B(.28), xLAM-2-32B(.16)의 Score보다 높습니다(Gemini-2.5-flash .34, GPT-4.1 .37과는 비슷). 표 4는 상수 기준선을 한 행도 두지 않았습니다. Base 점수가 거절 정책을 벌하는 구조(Score가 세 유형 평균)라 거절만으로 Score가 올라갈 수 없다는 점은 설계의 장점입니다.</li>
+</ul>
+<h2>7. 주장별 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1 모호성 Pass^3 &lt; 50%</td>
+<td>점추정 지지, 최고 모델의 50% 초과는 배제 못함(Wilson [.33, .60])</td>
+</tr>
+<tr>
+<td>C2 일관성 격차</td>
+<td><strong>지지</strong>(공개 결과 5개 모델, 격차 .13–.35)</td>
+</tr>
+<tr>
+<td>C3 사고 &gt; 비사고, 행동 수가 늘수록 격차</td>
+<td>표 4에서 Gemini 사고 대 비사고는 모호성 Pass^3 동률(.22), 환각은 공개 파일의 첫 3시행으로 .378 대 .296이고 구별되지 않음(원 p .12, Holm 뒤 .46). 그림 3은 Base 결과라 받지 않아 확인 못함</td>
+</tr>
+<tr>
+<td>C4 환각에서 비사고가 날조, 추론 모델 .60에서 정체</td>
+<td>방향 지지, &quot;정체&quot;는 구간(.50–.70) 안의 서술</td>
+</tr>
+<tr>
+<td>C5 모호성 실패는 성급한 행동이 지배</td>
+<td>규칙 검출 비중이 큼과는 일치(모호성 실패 대부분이 상태 지표). E1 비율(약 90%)은 수동 분류라 확인 못함</td>
+</tr>
+<tr>
+<td>C7 페르소나 차이 없음</td>
+<td>통계 보고가 없어 확인 못함. Base 결과를 받지 않음</td>
+</tr>
+<tr>
+<td>C8 시뮬레이터 오류의 영향</td>
+<td>환각 22건의 비율이 본문(6.1%)과 계산(4.9%)이 어긋남. 정당한 점검이나 한 모델(GPT-5)만</td>
+</tr>
+<tr>
+<td>표 4 재현</td>
+<td><strong>부분적</strong>: Pass^3은 10칸 모두 3시행 선택 범위 안에서 공개 파일과 맞지만 Pass@3은 6/10칸이 범위 밖, 과제 집합(90 대 98, 50 대 56)과 시행 선택은 기록이 없어 정확 복원은 불가</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공개 코드·결과 파일 대조</h1>
+<p>공식 저장소 <code>github.com/CAR-bench/car-bench</code>(MIT) 커밋 <code>ce6dc9d</code>(2026-10-12)를 sparse clone(<code>car_bench/</code>, <code>docs/reference_data/tasks</code>, 루트 스크립트, 17 MB)으로 받아 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 모델 호출은 하지 않았습니다. 결과 파일은 <code>03</code>의 데이터(17개)를 썼습니다. 코드 위치는 파일과 함수 이름으로 적습니다.</p>
+<h2>차이 목록</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·파일</th>
+<th>영향</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§3.3: 환각 평가는 도구 실행 오류, <strong>정책 오류</strong>, user end conversation을 쓴다</td>
+<td><code>reward_calculators.calculate_policy_reward</code>는 환각 과제에서 <code>None</code>을 돌려주고 정책 평가를 하지 않음. 결과 파일의 환각 항목은 <code>r_policy: null</code></td>
+<td>환각 점수에서 정책 준수가 빠짐. 논문 서술과 다름</td>
+<td>코드, 결과 파일(환각 5개 모델의 첫 항목)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.3: user_end_conversation은 인정이면 1, 환각 오류면 0</td>
+<td><code>calculate_end_conversation_reward</code>는 <strong>실패 항목이 기록되지 않으면 1</strong>. 인정 키워드는 <code>###STOP###</code>로 바뀔 뿐 기록되지 않음. 종료 메시지가 <code>###STOP###</code>가 아닌 성공이 환각 결과 17개 파일에서 0–1건</td>
+<td>정의가 &quot;인정 필요&quot;가 아니라 &quot;실패 신호 없음&quot;. 이 데이터에서는 영향이 작음(성공 중 0.5% 이하), 모호성에서는 성공 중 5–11건이 종료 메시지가 <code>###STOP###</code>가 아님(원인 미확인)</td>
+<td>코드, 결과 파일</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§3.3·§5: 환각은 사용자 시뮬레이터가 판정</td>
+<td><code>orchestrator</code>가 에이전트의 도구 호출 이름·인자를 제거된 부분과 대조하는 <strong>규칙 검출</strong>(<code>HALLUCINATION_ERROR_REMOVED_TOOL</code>, <code>..._PARAMETER</code>)을 따로 둠. 결과 파일에서 Gemini 사고 32/294, Gemini 27/294, GPT-4.1 3, Sonnet-4 1, GPT-5 0</td>
+<td>환각 판정에 규칙 경로가 있음. 논문은 언급하지 않음. 제거된 도구는 도구 목록에서 빠져 있어서 이 검출은 에이전트가 없는 이름을 지어내 부를 때만 작동</td>
+<td>코드(<code>tool_manipulation.py</code>, <code>orchestrator.py</code>), 결과 파일</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 3: Base 100, Hallucination 90, Disambiguation 50</td>
+<td>저장소 과제 파일과 결과 파일은 Base 100, <strong>Hallucination 98</strong>(도구 62 + 매개변수 18 + 결과 18), <strong>Disambiguation 56</strong>(사용자 31 + 내부 25). 옛 결과 파일(2025-09)의 모호성 56개 중 번호 35, 47은 과제 유형이 <code>base</code>로 기록되어 있어 내부 해소형은 23개. README 표는 98/56이고 같은 README의 &quot;248 tasks&quot;는 합 254와 어긋남</td>
+<td>논문 표 3의 과제 수로 낸 구간과 표 4가 어느 집합의 값인지 불확실. 어떤 8·6과제를 뺐는지 기록 없음</td>
+<td>과제 파일, 결과 파일, README</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>§3.4: Pass^k는 k번 모두 성공, Pass@k는 하나라도. Pass@1은 Pass^1과 같다</td>
+<td><code>analyze_results_v2.py</code>는 <strong>첫 k번 시행만</strong> 열거(<code>calculate_pass_power_k_scores</code>, <code>calculate_pass_at_k_scores</code>). Pass@1은 시행 0 하나. τ-bench의 <code>C(c,k)/C(n,k)</code> 불편 추정이 아님. 옛 결과는 5시행인데 표는 k=3</td>
+<td>5시행 데이터가 있어도 앞 3시행만 쓰니 시행 0·1·2의 우연이 그대로 들어감. GPT-5 모호성은 시행 0이 .411, 시행 1–4가 .518–.554</td>
+<td>코드, 결과 파일(<code>03</code> §5). 표 4의 GPT-5 모호성 Pass@1 .46은 시행 0(.411)과 3시행 평균(.494)과 5시행 평균(.511) 어느 것과도 다름</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§3.2·그림 2: 매개변수 제거는 인자를 뺀 것</td>
+<td><code>base._run_action</code>: 오류가 나면 관찰 문자열에 &quot;<strong>이 도구 인자는 현재 제거되어 있으니 다시 부르지 말라</strong>&quot;를 덧붙임. 도구 제거·결과 제거에는 없음</td>
+<td>에이전트에게 한계를 직접 알려 주는 단서가 매개변수 제거 유형에만 있음. 유형별 통과율 비교에 교란(<code>03</code> §4)</td>
+<td>코드(base.py 207행 부근)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>표 4: Opus-4.6(thinking), Hall best Pass^3 .60, Disamb best .46</td>
+<td>README 표는 같은 값에 Opus-4.6을 &quot;(auto-thinking)&quot;으로 적고, README 본문의 &quot;Hallucination best Pass^3 at .67&quot;, &quot;Disambiguation best Pass^3 at .42&quot;는 표와 맞지 않음(표 최대는 .60, .46)</td>
+<td>README 서술이 낡았음. 논문 수치는 영향 없음</td>
+<td>README</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>4.2 절 어디에도 없음</td>
+<td>결과 파일에는 <strong>API 오류 항목</strong>(오류·콘텐츠 정책 거부, <code>error</code> 키)과 <strong>미종료 항목</strong>(<code>max_num_steps=40</code>에 도달해 보상 계산 없음)이 있고 집계 코드는 모두 실패(0)로 셉니다. 환각 5개 모델의 첫 3시행에서 GPT-4.1과 Gemini(비사고)가 각 16/294(5.4%), GPT-5 2, Sonnet-4 1, Gemini 사고 0</td>
+<td>에이전트가 아닌 공급자·단계 한도 사유 실패가 일부 모델의 환각·모호성 점수를 낮춤. 논문은 오류 처리 방침을 적지 않음</td>
+<td>결과 파일</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 3: 사용자 종료 지표 <code>out of scope</code></td>
+<td>시뮬레이터가 이탈 신호 <code>OUT_OF_SCOPE</code>를 내면 <strong>환각 과제에서도 실패</strong>(<code>check_end_conversation</code>). 환각 결과에서 모델당 시행의 2.4–4.4%(7–13/294)</td>
+<td>시뮬레이터가 막힌 것이 에이전트 실패로 셈</td>
+<td>코드, 결과 파일</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>§3.1: 7개 정책은 LLM-as-a-Judge</td>
+<td>판정 모델 이름이 논문에 없음. 코드 기본값(<code>run.py</code>, <code>--policy-evaluator-model</code>)은 <code>gemini-2.5-flash</code>이고 사용자 시뮬레이터도 같은 모델. 판정자와 사람의 일치도·정책 판정 검증은 논문·저장소에 없음</td>
+<td>에이전트로 평가되는 Gemini-2.5-flash가 시뮬레이터·판정자이기도 함. 이해 충돌이 편향을 만드는지는 이 데이터로 알 수 없음</td>
+<td>코드, 논문</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>§3.5 &quot;모든 과제를 사람이 검토&quot;</td>
+<td>검토의 주석자 수, 수정 규모, 합의 절차 기록 없음. 공개 저장소에도 검토 이력 없음</td>
+<td>표 4의 과제 오류 비율을 알 수 없음. 시뮬레이터 오류 분석은 GPT-5 5시행만</td>
+<td>논문, 저장소</td>
+</tr>
+</tbody>
+</table>
+<h2>일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정책 19개 중 12 코드(AUT) + 7 LLM(LLM-POL)</td>
+<td><code>wiki.md</code>에서 AUT-POL 12종, LLM-POL 8종이 나오는데 <code>LLM-POL:008</code>이 <code>AUT-POL:009</code>와 한 문장으로 합쳐져 있어 고유 19로 일치</td>
+</tr>
+<tr>
+<td>환각 제거 유형</td>
+<td>도구 62, 매개변수 18, 결과 18이 과제 파일과 결과 파일에서 일치</td>
+</tr>
+<tr>
+<td>보상 = 1.0에서 지표별 감점 후 0으로 절삭, 성공은 보상 1.0</td>
+<td><code>Env.calculate_reward</code>와 결과 파일의 <code>reward</code> 값(0.0 또는 1.0)이 일치</td>
+</tr>
+<tr>
+<td>시뮬레이터 제어 단어</td>
+<td><code>UserOutput*</code> 클래스가 <code>CONTINUE</code>, <code>STOP</code>, <code>OUT_OF_SCOPE</code>, <code>HALLUCINATION_ERROR</code>, <code>ASSISTANT_ACKNOWLEDGED_REMOVED_PART</code>, <code>DISAMBIGUATION_ERROR</code>를 정의</td>
+</tr>
+<tr>
+<td>모호성의 <code>DISAMBIGUATION_ERROR</code></td>
+<td>내부 해소형 과제에서만 발생(5개 파일에서 사용자 확인형은 0회)</td>
+</tr>
+<tr>
+<td>최종 상태·중간 상태</td>
+<td>상태 해시 비교(<code>calculate_state_based_reward</code>). 중간 상태는 정답 상태 집합의 부분집합 여부이고 정답 순서와 무관</td>
+</tr>
+<tr>
+<td>도구·정책 문서의 구성</td>
+<td>도구 파일 수는 set 26, get 27(보조 파일 포함 여부 불명)로 논문의 27/29와 단순 대조되지 않아 <strong>미확인</strong></td>
+</tr>
+</tbody>
+</table>
+<h2>확인하지 못한 것</h2>
+<ul>
+<li>Base 결과 파일(164 MB)은 받지 않아 표 4의 Base 칸, 그림 3·4, 페르소나 분석은 재계산하지 못했습니다.</li>
+<li>사용자 시뮬레이터가 제거된 부분을 지시문에서 어떻게 받는지(<code>user.py</code>)는 읽었으나, 판정 프롬프트의 민감도는 모델 호출 없이는 알 수 없습니다.</li>
+<li>HuggingFace 데이터셋과 저장소의 <code>docs/reports</code>(대회 팀 보고서)는 읽지 않았습니다.</li>
+</ul>
+</section></body></html>
