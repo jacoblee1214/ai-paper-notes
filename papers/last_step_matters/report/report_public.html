@@ -1,0 +1,765 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Last Step Matters 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Last Step Matters: 시점별 실패 예측 AUROC (arXiv:2608.29685) 분석 리포트</h1>
+<p class="meta">Li, Yu, Zang, Zhuang, Mo, Gan (Zhejiang University, Ant Group) · arXiv v1 (2026-08-30, 유일한 판) · EMNLP 2026 본회의 (aclanthology.org/2026.emnlp-main.475, pp. 10913-10931, 공식 목록 2026-12-05, Anthology 페이지 재확인 2026-12-06) · 공식 코드·결과 파일 없음 · 분석일 2026-12-06 · arXiv 비독점 배포 라이선스(CC 아님)라 논문 그림 미게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>구성.</strong> deep-research 에이전트(Search+Visit, 5개 오픈 웨이트 모델, BC 200·BC-zh 289·HLE 157문항 × 8롤아웃)에서 단계마다 말한 확신(0-100)과 토큰 확률 지표를 뽑아, 정규화한 진행 위치별로 최종 실패(LLM 판정자 라벨)를 AUROC로 예측합니다(<code>01</code>).</li>
+<li><strong>헤드라인은 재현됩니다.</strong> PDF 벡터에서 읽은 곡선이 표 12와 0.001 이내로 일치하고, 말한 확신은 50%에서 .599, 완료에서 .851입니다. 표 3의 15칸 평균은 .844(초록은 .85)입니다(<code>03</code> §1).</li>
+<li><strong>구간·검정이 없고 가정 시나리오에서 평균은 유의하나 칸 단위는 약합니다.</strong> 50% 평균 .599는 0.5와 유의하게 다르고 50%→100% 격차(+.25)는 15칸 모두 유의하지만, 가장 불리한 시나리오에서 칸별 50% 유의는 15칸 중 5칸입니다. 15칸 중 9칸이 50%에서 0.60 이상이고 최고 .718입니다(<code>03</code> §2).</li>
+<li><strong>기준선이 없습니다.</strong> 난이도만 아는 예측기의 상한이 AUROC .80-.93으로 완료 시점 .85와 같은 범위입니다(<code>03</code> §3).</li>
+<li><strong>&quot;진행 %&quot;는 끝 길이로 정규화한 위치이고 11단계 이상만 씁니다.</strong> 전체 성공률 .462 대 부분집합 .31-.38로 짧게 끝난 성공이 빠졌고, 절대 단계 정렬이 없습니다(<code>03</code> §4).</li>
+<li><strong>100%는 예측이 아니라 사후 자기 평가입니다.</strong> 90→100% 점프가 가장 크고(.673→.851), 확신 질문을 &quot;정답으로 이어질 확률&quot;로 바꾼 Two-stage에서는 90%에서 .81로 점진 상승합니다(<code>03</code> §5, §6).</li>
+<li><strong>경로 전환 설명은 상관 증거입니다.</strong> 사후 정의의 &quot;마지막 전환&quot;, 끝 거리 대조 없음, 벤치마크 간 전환 빈도 순서가 조기 AUROC 순서와 맞지 않습니다(<code>03</code> §7). 하네스 비교(그림 7)는 같은 예산 비게이트 재시작 기준선이 없습니다(<code>03</code> §8).</li>
+<li><strong>완료 시점에도 거짓 확신이 큽니다.</strong> 그림 6 마커로 τ=0.9에서 실패의 24%(칸 8-52%, Kimi K2.6 44%)가 확신 ≥0.9로 마감합니다(<code>03</code> §9).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, 설치는 하지 않았습니다.</strong> 표 전사, 그림 벡터 읽기, 구간 계산은 numpy·scipy·pymupdf로 수 초(최대 RSS 126 MB)입니다.</li>
+<li><strong>공식 코드와 결과 파일이 없어 궤적 단위 재계산은 못 했습니다.</strong> 칸별 표본 수, 길이·난이도 기준선, 절대 단계 정렬은 저자 데이터가 있어야 계산됩니다.</li>
+<li><strong>재현하려면</strong> 오픈 웨이트 모델 5개(27B-1T)와 검색 API, 판정자가 필요해 이 맥 밖에서 해야 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. Last Step Matters 논문 분석</h1>
+<p><em>Last Step Matters: Early Uncertainty Cannot Predict Failure in Long-Horizon Agents</em>, Zongyue Li, Chengyue Yu, Lei Zang, Chenyi Zhuang, Linjian Mo, Leilei Gan (Zhejiang University, Ant Group). EMNLP 2026 본회의, <code>aclanthology.org/2026.emnlp-main.475</code>, pp. 10913–10931, arXiv:2608.29685. 공식 코드·결과 파일은 논문과 arXiv 페이지, GitHub 검색(<code>gh search</code>)에서 찾지 못했습니다.</p>
+<h2>0. 분석한 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>확인</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Anthology PDF(2026.emnlp-main.475)</td>
+<td>2026-12-06 페이지에서 제목, 저자 6명(Zongyue Li, Chengyue Yu, Lei Zang, Chenyi Zhuang, Linjian Mo, Leilei Gan)과 초록 확인</td>
+<td><strong>이 판을 분석</strong>하고 <code>paper/paper.pdf</code>로 둠. 19쪽, 첫 쪽 하단에 &quot;Proceedings of the 2026 EMNLP, pages 10913–10931, October 24-29, 2026 ©2026 Association for Computational Linguistics&quot;</td>
+</tr>
+<tr>
+<td>arXiv v1</td>
+<td>abs 페이지에 v1만 있음(2026-08-30 제출), 제목 같음</td>
+<td><code>.scratch/</code>에만 둠. 19쪽</td>
+</tr>
+</tbody>
+</table>
+<p><strong>두 판의 차이는 쪽 머리말·꼬리말과 줄바꿈 하이픈뿐입니다.</strong> 단어 단위 diff에서 내용 차이가 없고, 본문·표·부록의 모든 숫자 토큰이 같습니다(<code>analysis/recompute.py</code>와 별도 점검, 숫자 토큰 집합은 arXiv 식별자 한 개를 빼면 일치). 한계 절과 감사문도 두 판에 모두 있습니다. 이 논문은 360번처럼 arXiv v1이 다른 논문인 경우가 아닙니다.</p>
+<h2>1. 문제</h2>
+<p>장기 에이전트(검색·방문 도구를 수십 단계 쓰는 deep research)는 실패 비용이 단계마다 쌓이므로 &quot;일찍 실패를 예측해 개입하거나 재시작하자&quot;는 생각이 자연스럽습니다. 불확실성 정량화(UQ: 말한 확신, 토큰 확률, 일관성)가 단일 턴 설정에서 판별력이 있다는 것은 알려져 있고, 에이전트에 확장한 연구도 있지만 대부분 짧은 궤적에서 <strong>완료 시점</strong>만 평가했습니다(§1). 이 논문은 &quot;신호가 궤적 중간에도 판별력을 유지하는가, 언제부터 정보가 되는가&quot;를 묻습니다.</p>
+<h2>2. 방법과 정식화</h2>
+<ul>
+<li><strong>두 수준(§2, 식 1·2).</strong> 단계 수준 불확실성 SLU_t(x) = U[P(a_t | e_{t-1}, o_{t-1})](식 1), 궤적 수준 TLU(τ) = A[SLU_1(x), ..., SLU_T(x)](식 2). U는 엔트로피 H[P], 퍼플렉시티 exp H[P], 말한 확신은 100 − conf_t. A는 평균, 마지막 단계 값, 꼬리 가중 평균 등입니다. Oh 외(2026)의 틀을 따릅니다.</li>
+<li><strong>신호 세 가족(§3.3).</strong>
+<ul>
+<li><strong>말한 확신</strong>: 에이전트가 <strong>매 도구 호출의 마지막 필드로</strong> 0–100 확신을 냅니다(In-tool-call, 부록 A). 본문 설정의 질문은 &quot;이 단계가 가치 있고 관련 있는 정보를 줄 확률&quot;입니다(부록 A의 프롬프트 원문).</li>
+<li><strong>토큰 확률</strong>: 단계마다 PPL, 최대 토큰 NLL, 섀넌 엔트로피, 최대 토큰 엔트로피.</li>
+<li><strong>일관성</strong>: 과제당 8회 롤아웃에서 다양성, 의미 엔트로피 등 10개(표 4, 부록 C). N배 계산이 들고 부분 궤적에서 못 구해 완료 시점 비교에만 씁니다.</li>
+</ul>
+</li>
+<li><strong>집계(§3.3).</strong> 다섯 기본 지표에 mean, 달리는 max, 달리는 min, 마지막 단계, 마지막 3단계 평균, 마지막 5단계 평균 여섯 연산자를 적용해 30개 스칼라 특징을 만듭니다.</li>
+<li><strong>평가(§3.4).</strong> AUROC(양성은 실패로 보임. 토큰 지표는 불확실성이 클수록 실패로 두는 고정 부호). 궤적마다 길이가 다르므로 진행을 11개 점(0%, 10%, ..., 100%)으로 <strong>정규화</strong>하고, <strong>11단계 이상인 궤적만</strong> 씁니다(&quot;역방향 절단&quot;: 각 점에서 그 점까지의 정보만으로 최종 결과를 예측). 15개 모델×벤치마크 칸마다 AUROC를 계산해 평균합니다.</li>
+</ul>
+<h2>3. 실험 설정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>벤치마크</td>
+<td>BrowseComp 200문항(무작위 부분집합), BrowseComp-zh 289(전체), HLE 텍스트 157</td>
+<td>§3.1, 표 1</td>
+</tr>
+<tr>
+<td>모델 5개</td>
+<td>Qwen3.5-27B, Qwen3.5-122B-A10B, GLM-4.7, DeepSeek-V3.2, Kimi K2.6(전부 오픈 웨이트, 토큰 확률 접근 때문)</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>에이전트</td>
+<td>Ou 외(2026)(BrowseConf) 설정. 도구는 Search(Google 상위 10)와 Visit(Jina로 본문 추출 후 요약). 온도 1.0, top-p 0.95, 문맥 128K, 궤적당 최대 80회 도구 호출</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>반복</td>
+<td>과제당 롤아웃 8회</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>정답 판정</td>
+<td><strong>LLM 판정자</strong>가 최종 답과 정답을 비교(판정 모델 이름·프롬프트·사람 일치도 없음, 인용은 판정자 서베이 Gu 외 2026)</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>정확도·단계</td>
+<td>BC 32.0%, 31.6단계 / BC-zh 49.8%, 20.7 / HLE 34.1%, 13.5</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>코드·결과 파일</td>
+<td>언급 없음</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과</h2>
+<p><strong>완료 시점(§4.1, 표 3, 4).</strong> 마지막 단계 말한 확신의 15칸 평균 AUROC가 0.85입니다(표 3의 15칸 값 평균은 0.844, 그림 1·표 12의 ≥11단계 값 평균은 0.851, <code>03</code> §1). 토큰 지표는 0.47–0.85 범위이고 일관성 지표(두 모델만)는 대체로 말한 확신보다 낮으며 HLE에서만 이산 의미 엔트로피가 앞섭니다.</p>
+<p><strong>조기 예측(§4.2, 그림 1, 8).</strong> 다섯 지표의 평균 AUROC가 80–90% 진행까지 약하고(말한 확신 0%에서 .564, 50%에서 .599, 90%에서 .673) 완료 시점에 0.851로 뜁니다. 50%에서 어떤 지표도 0.60을 넘지 않고, 90%에서도 0.70 아래입니다.</p>
+<p><strong>집계·결합(§4.3, 그림 3).</strong> 말한 확신의 시간 집계 여섯 가지 중 달리는 min이 50%에서 0.60 → 0.62로 조금 낫고, 완료 시점에는 마지막 단계가 가장 좋습니다. 다섯 지표를 L1·L2 로지스틱과 LightGBM(5겹 층화 교차 검증)으로 결합해도 말한 확신 단독을 넘지 못합니다.</p>
+<p><strong>경로 전환(§5, 표 5, 6, 그림 4, 부록 E, F).</strong> 에이전트가 검색 방향을 버리는 &quot;경로 전환&quot;을 24개 정규식으로 탐지합니다(&quot;try a different approach&quot; 같은 표현). 전환을 포함한 궤적이 BC 86.8%(평균 8.5회), BC-zh 69.7%(4.7), HLE 36.9%(1.3). 사람이 GLM-4.7 BC 궤적 200개를 주석해 검증: 정확도 91.58, 정밀도 99.93, 재현율 75.91, F1 86.28. 마지막 탐지 전환 직전 5단계(t−5..t−1)에서 확신과 정답의 |스피어만 ρ|가 모든 칸에서 0.15 미만, 직후(t+1..t+5)에 0.3–0.5로 오름(그림 4a). 난이도(8회 중 성공 0–2/3–5/6–8회)로 층화해도 같은 방향(GLM-4.7 BC, 표 11: AUROC 0.490→0.742, 0.539→0.821, 0.567→0.766). 마지막 단계 확신은 첫 70% 평균 확신 대비 정답 궤적에서 +15점, 오답에서 −6점(그림 4b, §5.2).</p>
+<p><strong>민감도(§6).</strong></p>
+<ul>
+<li>확신 질문 방식 세 가지(In-tool-call, In-content, Two-stage 별도 호출)를 Qwen3.5-122B에서 BC·BC-zh 평균으로 비교해 &quot;같은 질적 경향&quot;이라고 서술(그림 5a, §6.1).</li>
+<li>보정: 50%에서 평균 확신 77.05%, 성공률 30.77%, ECE 0.4629. 완료에서 확신 64.99%, ECE 0.3422(§6.2). AUROC는 순위만 보므로 영향이 없다고 주장.</li>
+<li>TerminalBench 2.0(89과제)에서 GLM-4.7의 중간 AUROC 0.66–0.72(심층 연구 0.56–0.62), 완료 0.79. Qwen 두 모델도 중간 0.655–0.781(표 7). 경로 전환이 적음(50.0%, 평균 2.13회, 표 10). &quot;행동이 환경 상태를 바꾸면 경로 의존적이라 중간 확신이 더 정보적&quot;이라는 가설의 지지로 서술(§6.3).</li>
+</ul>
+<p><strong>하네스 함의(§7, 그림 6, 7).</strong></p>
+<ul>
+<li>확신 임계 τ=0.8/0.9에서 실패 탐지 정밀도·재현율(15칸 평균). 50%: τ=0.8 정밀도 0.68·재현율 0.62, τ=0.9 재현율 0.96·정밀도 0.64(평균 실패율 0.62). 100%: τ=0.8 정밀도 0.95·재현율 0.46, τ=0.9 정밀도 0.88·재현율 0.76.</li>
+<li>두 기존 방법을 직접 구현해 비교(Qwen3.5-122B-A10B, GLM-4.7 × 3벤치마크). AUQ(Zhang 외 2026a): 확신이 0.8 아래로 내려가면 궤적 안에서 반성·재계획. BrowseConf-Neg(Ou 외 2026): 궤적이 끝난 뒤 최종 확신이 0.9 미만이면 이전 답이 틀렸을 가능성을 알리고 처음부터 재시작(최대 10롤아웃). 같은 평균 단계 수에서 BrowseConf-Neg가 AUQ를 파레토 지배한다고 보고(그림 7).</li>
+<li>권고 세 가지: 최종 단계 확신으로 실패 식별, 낮으면 이전 답을 알고 재시작, 표준 UQ를 넘어선 조기 탐지.</li>
+</ul>
+<p><strong>외부 모니터(부록 H, 표 13).</strong> GLM-5.1이 GLM-4.7의 BC 궤적 접두사만 보고(미래 단계·최종 답·정답 없이) 반복 실패 검색 같은 행동 패턴으로 실패 위험을 평가. 50%에서 AUROC 0.680(말한 확신 0.560), 90%까지 모든 점에서 모니터가 앞서고 100%에서는 말한 확신 0.933 대 모니터 0.806.</p>
+<p><strong>모델 규모(부록 G, 표 12).</strong> 조기 예측력이 모델마다 다르나(27B 50%에서 0.583, Kimi 0.671) 규모·성공률과 단조 관계는 아님.</p>
+<h2>5. 주장과 근거 위치 (A1–A12)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>마지막 단계 말한 확신의 15칸 평균 AUROC 0.85</td>
+<td>초록, §4.1, 표 3</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>50% 진행에서 어떤 신호도 평균 AUROC 0.60을 넘지 않음</td>
+<td>초록, §4.2, 그림 1</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>시간 집계·특징 결합이 조기 예측을 개선하지 않음</td>
+<td>§4.3, 그림 3</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>경로 전환이 흔하고(BC 86.8%) 탐지기가 고정밀·보수적(P 99.93, R 75.91)</td>
+<td>§5.1, 표 6</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>마지막 전환 전에는 확신이 결과와 무관(</td>
+<td>ρ</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>마지막 단계 확신이 첫 70% 평균 대비 정답 +15, 오답 −6점</td>
+<td>§5.2, 그림 4b</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>말한 확신 질문 방식을 바꿔도 같은 경향</td>
+<td>§6.1, 그림 5a</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>과신이 크지만(ECE 0.46, 0.34) AUROC 결론은 영향 없음</td>
+<td>§6.2</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>코딩(TerminalBench)에서는 중간 확신이 더 정보적, 전환도 적음</td>
+<td>§6.3, 표 7, 10</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>확신 임계로 보면 50%에서는 쓸 수 없고 100%에서 유용</td>
+<td>§7, 그림 6</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>완료 후 재시작(BrowseConf-Neg)이 궤적 중 개입(AUQ)을 파레토 지배</td>
+<td>§7, 그림 7</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>외부 모니터가 90%까지 말한 확신보다 높은 AUROC</td>
+<td>부록 H, 표 13</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 한계 (저자 서술과 우리 점검)</h2>
+<p>저자는 심층 연구 중심이고 TerminalBench 한 가지를 더했을 뿐이며 UQ 지표가 주류 몇 가지에 한정된다고 적었습니다(한계 절). 우리 점검(<code>03</code>, <code>04</code>)에서 더 나온 것은 아래와 같고, 모두 인쇄된 값으로 확인했습니다.</p>
+<ul>
+<li><strong>불확실성 구간·검정이 한 곳에도 없습니다.</strong> 표·그림의 모든 AUROC가 점추정이고 칸별 표본 수, 부트스트랩, 과제 단위 군집 처리가 없습니다. 같은 과제의 8회 롤아웃을 한 표본 집합에 섞었다고 읽히며(군집 처리 언급 없음) 과제 난이도와 궤적 길이가 최종 AUROC에 섞입니다.</li>
+<li><strong>&quot;진행 %&quot;는 끝을 알아야 정해지는 위치입니다.</strong> 정규화에 전체 길이 T가 필요하고, 11단계 미만 궤적을 빼는 것도 미래 정보에 의한 선택입니다(<code>03</code> §4).</li>
+<li><strong>중간과 마지막 단계의 확신 질문이 같은지 확실하지 않습니다.</strong> 본문 In-tool-call 프롬프트는 &quot;이 단계의 유용성&quot;을 묻는데 마지막 단계는 답이 나온 뒤의 단계입니다. 그림 5a에서는 질문을 바꾸자(Two-stage) 곡선 모양이 달라집니다(<code>03</code> §5).</li>
+<li><strong>&quot;경로 전환&quot;은 상관 증거입니다.</strong> 마지막 전환의 정의가 사후이고 전환 뒤 단계는 끝에 더 가깝습니다(<code>03</code> §7).</li>
+<li><strong>하네스 비교는 두 방법의 비교입니다.</strong> 같은 예산의 무게이트 재시도(확신으로 거르지 않는 재시작) 기준선이 없습니다(<code>03</code> §8).</li>
+<li>정답 판정자 모델과 일치도가 없습니다. 공개 코드·궤적·확신 시퀀스가 없어 재계산이 인쇄된 값으로 한정됩니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>선행</th>
+<th>이 논문이 가져온 것</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>말한 확신</td>
+<td>Kadavath 외 2022(P(True), P(IK), 이 저장소 <code>lm_know_what_they_know/</code>), Tian 외 2023(Just Ask for Calibration), Wei 외 2024(SimpleQA의 0–100 확신)</td>
+<td>확신을 숫자로 말하게 하는 프롬프트, AUROC와 ECE 보고</td>
+<td>최종 답 하나가 아니라 <strong>매 단계</strong>에서 뽑음</td>
+</tr>
+<tr>
+<td>토큰 확률·일관성</td>
+<td>Jelinek 외 1977(퍼플렉시티), Manakul 외 2023(SelfCheckGPT 최대 NLL·엔트로피), Farquhar 외 2024·Kuhn 외 2023(의미 엔트로피), Lin 외 2024, Cole 외 2023 등 10개</td>
+<td>단일 턴의 판별 지표</td>
+<td>궤적 접두사에서 계산(일관성은 완료 시점만)</td>
+</tr>
+<tr>
+<td>에이전트 UQ</td>
+<td>SAUP(Zhao 외 2025, 상황 가중 집계), UProp(Duan 외 2025, 전파 불확실성), Agentic Confidence Calibration(Zhang 외 2026b, arXiv:2601.15778, 마지막 단계 확신이 궤적 평균보다 낫다는 관찰), Oh 외 2026(ACL 2026 서베이)</td>
+<td>&quot;단계 수준 → 궤적 수준 집계&quot; 틀(식 1·2)</td>
+<td>집계가 아니라 <strong>시점별 판별력</strong>을 직접 측정. 이 서베이의 틀(Oh 외)을 그대로 씀</td>
+</tr>
+<tr>
+<td>확신으로 개입</td>
+<td>BrowseConf(Ou 외 2026, Findings ACL 2026: 최종 단계 확신으로 재시도 결정), AUQ(Zhang 외 2026a, arXiv:2601.15703: 단계 확신이 임계 아래면 반성), ParallelMuse(Li 외 2025: 부분 롤아웃에서 불확실성으로 경로 재사용)</td>
+<td>두 방법을 직접 구현해 비교(그림 7)</td>
+<td>같은 하네스에서 맞비교</td>
+</tr>
+<tr>
+<td>조기 실패 예측</td>
+<td>Lu 외 2025(Findings EMNLP 2025, 체화 환경 에이전트의 조기 종료)</td>
+<td>동기</td>
+<td>조기 예측이 실제로 되는지 점검</td>
+</tr>
+</tbody>
+</table>
+<p><strong>원 논문이 가리키는 가장 가까운 대조는 AUQ 논문의 ALFWorld 결과입니다.</strong> 같은 논문에서 마지막 단계 확신이 평균 확신보다 낫다(AUROC 0.913 대 0.783, §8, AUQ 논문 인용)고 했는데, 저자들은 &quot;이유는 설명하지 않았다&quot;며 그 이유를 경로 전환으로 설명하려 합니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>에이전트 설정(Search, Visit, 온도 1.0, 128K)</td>
+<td>Ou 외 2026</td>
+<td>도구 두 개만, 메모리 압축 없음(§3.2)</td>
+</tr>
+<tr>
+<td>BC 200 부분집합, BC-zh 289, HLE 텍스트 157</td>
+<td>Li 외 2025(ParallelMuse)</td>
+<td>HLE 157은 텍스트 부분집합(§3.1)</td>
+</tr>
+<tr>
+<td>정규화 진행과 역방향 절단</td>
+<td>이 논문</td>
+<td>끝 시점을 알아야 정해짐(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>경로 전환 탐지(정규식 24개)</td>
+<td>이 논문</td>
+<td>사람 주석 200개로 검증(GLM-4.7 BC)</td>
+</tr>
+<tr>
+<td>TerminalBench 2.0 대조</td>
+<td>Merrill 외 2026</td>
+<td>89과제</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이 논문의 위치</h2>
+<ul>
+<li><strong>말한 확신 대 외부 모니터.</strong> 부록 H의 GLM-5.1 외부 모니터(접두사만 봄)가 90%까지 말한 확신보다 높습니다(50%에서 0.680 대 0.560, 90%에서 0.767 대 0.701). 그래서 제목의 &quot;초기 불확실성은 실패를 예측하지 못한다&quot;는 <strong>자기 확신 계열</strong> 신호에 대한 서술이고 조기 예측 가능성 자체에 대한 서술이 아닙니다.</li>
+<li><strong>귀인 연구와의 관계.</strong> Who&amp;When, TraceElephant는 실패가 난 뒤 &quot;어느 단계가 결정적인가&quot;를 묻는 사후 진단이고, 이 논문은 실패 전에 &quot;지금 실패할 것인가&quot;를 묻는 사전 예측입니다.</li>
+</ul>
+<h2>4. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>대조 지점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>confidence_dichotomy/</code>(ACL 2026)</td>
+<td>같은 신호(말한 확신 0–100)를 검색 에이전트의 <strong>최종 답</strong>에 대해서만 재고 ECE·AUROC를 보고(RL로 보정 학습). 이 논문은 단계별</td>
+<td>그쪽 인용 카드의 단서 &quot;확신은 최종 답 하나에 붙은 수치이고 궤적 중간의 확신은 측정하지 않았다&quot;를 이 논문이 직접 메움. 둘 다 정답 판정이 LLM 판정자이고 일치도 없음. 이 논문의 TerminalBench 대조도 도구·과제·벤치마크가 함께 바뀌어 그쪽의 식별 문제와 같은 구조</td>
+</tr>
+<tr>
+<td><code>whole_elephant/</code>(298)</td>
+<td>실패 귀인 벤치마크. 상수·최빈 기준선 대비 논의를 한 선례</td>
+<td>&quot;마지막 단계&quot; 같은 단순 규칙이 비교 기준이 되어야 한다는 점에서 연결. 둘 다 헤드라인이 칸 단순(거시) 평균</td>
+</tr>
+<tr>
+<td><code>sampling_not_curiosity/</code>(295)</td>
+<td>표집과 정보 사용을 구분하자는 입장 논문</td>
+<td>하네스 비교(그림 7)의 BrowseConf-Neg는 롤아웃 최대 10회라 표집 효과가 섞임(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td><code>fisher_r1/</code>(293)</td>
+<td>상수 정책 기준선이 보고된 모델과 구별되지 않은 사례</td>
+<td>이 논문에 상수·길이·난이도 기준선이 없음</td>
+</tr>
+<tr>
+<td><code>computer_use_precipice/</code>, <code>agentic_eval_randomness/</code>, <code>statistical_precipice/</code>, <code>eval_error_bars/</code></td>
+<td>에이전트 평가의 반복·신뢰 구간·군집 표준오차</td>
+<td>이 논문은 구간이 없고 같은 과제 8회를 섞음. <code>eval_error_bars</code>의 군집 SE가 맞는 처방</td>
+</tr>
+<tr>
+<td><code>overclaim_bench/</code>, <code>false_success_agents/</code></td>
+<td>자기 보고(주장)와 결과의 불일치를 센 연구</td>
+<td>이 논문은 최종 확신의 판별력(AUROC)이고 거짓 성공 비율이 아님. 다만 그림 6 문장에서 확신 높은 선언 중 실패 비율을 근사할 수 있음(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td><code>agent_abstain/</code>, <code>abstain_validate/</code></td>
+<td>행동 대신 기권을 평가</td>
+<td>확신 임계 정책이 기권 정책과 같은 구조</td>
+</tr>
+<tr>
+<td><code>cannot_self_correct/</code>, <code>self_correction_survey/</code></td>
+<td>외부 신호 없는 자기 수정의 한계</td>
+<td>이 논문의 최종 확신은 자기 평가이고 외부 오라클이 아님</td>
+</tr>
+<tr>
+<td><code>self_consistency/</code>, <code>ttc_scaling/</code></td>
+<td>표집·검증으로 정확도를 올림</td>
+<td>그림 7의 재시도 이득과 같은 호출 수 기준선 문제</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문(Anthology)</td>
+<td><code>https://aclanthology.org/2026.emnlp-main.475/</code></td>
+<td>CC BY 4.0(Anthology 2016년 이후 자료), PDF에 ACL 저작권 표기</td>
+<td>페이지 확인 2026-12-06</td>
+</tr>
+<tr>
+<td>논문(arXiv)</td>
+<td><code>https://arxiv.org/abs/2608.29685</code> (v1, 2026-08-30)</td>
+<td>arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0/</code>)</td>
+<td>CC가 아님 → 논문 그림 게시 불가</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음(논문 본문·초록 페이지·<code>gh search</code>에서 찾지 못함)</td>
+<td></td>
+<td><code>repo/</code> 없음</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td>없음</td>
+<td></td>
+<td><code>data/</code> 없음</td>
+</tr>
+<tr>
+<td>선행(구현 대상)</td>
+<td>BrowseConf(Findings ACL 2026), AUQ(arXiv:2601.15703)</td>
+<td>미확인</td>
+<td>그림 7 재현에 필요</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>공식 코드·궤적·결과 파일이 없어 <strong>인쇄된 표와 그림 값</strong>으로만 계산했습니다(<code>analysis/recompute.py</code>, 결과 <code>recompute_results.json</code>, 그림 <code>plot_figures.py</code>). 그림 곡선과 마커는 <strong>PDF 벡터 좌표에서 읽었습니다</strong>(<code>extract_curves.py</code>, <code>extract_fig8.py</code>, <code>extract_fig6.py</code>). 읽기 오차는 표 12의 모델별 평균 20개 값과 대조해 확인했습니다: 20·50·70·100% 네 점×5모델의 그림 8 읽기 값이 표 12와 모두 0.001 이내(<code>table12_vs_fig8</code>)이고 그림 1의 말한 확신 곡선은 그림 8의 15칸 평균과 최대 0.001 차이입니다. 모델 호출, 에이전트 실행, 학습은 하지 않았고 계산은 <code>tools/memguard.sh 1024</code>로 감쌌습니다(최대 RSS 126 MB, <code>/usr/bin/time -l</code>, 0.35초).</p>
+<h2>1. 인쇄된 값의 정합</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 3 말한 확신 15칸 평균</td>
+<td><strong>0.844</strong>(초록·§4.1은 &quot;0.85&quot;). 그림 1·표 12(≥11단계 궤적)의 완료 시점 평균은 0.851. 표 3과 그림 8의 100% 칸별 값은 평균 절대 0.014 다름(최대 0.033: GLM-4.7 HLE .744 대 .777). 같은 칸인데 표본이 다르다는 뜻이고 논문은 이를 적지 않았습니다</td>
+</tr>
+<tr>
+<td>그림 1 50%에서 최대</td>
+<td>말한 확신 0.599, 나머지는 0.497–0.528 → &quot;어떤 지표도 0.60을 넘지 않음&quot;은 맞고, 말한 확신은 문턱에 있습니다</td>
+</tr>
+<tr>
+<td>그림 1 90%에서 최대</td>
+<td>0.673 &lt; 0.70 → &quot;90%에서도 0.70 아래&quot; 맞음</td>
+</tr>
+<tr>
+<td>표 3 토큰 지표</td>
+<td>평균 PPL .666, 엔트로피 .663, 최대 NLL .683, 최대 엔트로피 .702. <strong>DeepSeek-V3.2의 BC-zh(PPL .492), HLE(PPL .481, 엔트로피 .469) 세 칸이 0.5 미만</strong>입니다. 표 3은 &quot;지표마다 연산자 하나(가장 많이 이긴 것)&quot;를 고른 값이라 부호 고정 AUROC가 우연 수준 밑으로 내려간 것입니다(그 칸에서는 불확실성이 클수록 성공에 가까움)</td>
+</tr>
+<tr>
+<td>ECE 대 평균 확신</td>
+<td>50%: 평균 확신 .7705 − ECE .4629 = <strong>.3076</strong>, 완료: .6499 − .3422 = <strong>.3077</strong>. 두 값이 같아 성공률 .3077(§6.2 본문 30.77%)과 일치하고, ECE가</td>
+</tr>
+<tr>
+<td>경로 전환 탐지기</td>
+<td>F1 = 2PR/(P+R) = .8628로 인쇄값과 일치. 정확도 91.58에서 양성 비율 = (1−acc)/(1−R) = .350이고, 탐지된 전환이 단계당 8.5/31.6 = .269이므로 재현율로 나눈 참 전환율은 .354 → 두 방법이 일치합니다(탐지기 지표가 단계 단위라면 서로 맞습니다. 논문은 단위를 적지 않았고 8.5회는 세 벤치마크 평균이 아니라 BC 값입니다)</td>
+</tr>
+<tr>
+<td>표 12 평균 성공률</td>
+<td><strong>.462</strong>(5모델 평균). 표 1 정확도 세 개의 단순 평균은 <strong>.386</strong>. 같은 거시 평균이어야 하는데 7.6%p 다릅니다. GLM-4.7의 표 12 성공률(.384)이 표 1 평균(.386)과 0.002 차이라서 표 1이 GLM-4.7 한 모델의 값일 가능성이 있습니다(추정, 논문에 서술 없음)</td>
+</tr>
+<tr>
+<td>표 12의 50%·100% 평균</td>
+<td>50% 평균 .599, 100% 평균 .851 → 그림 1과 일치</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_table3_vs_fig8.png" alt="own_table3_vs_fig8.png" /></p>
+<p class="cap">표 3(전체 궤적)과 그림 8의 100% 값(11단계 이상)의 칸별 비교. 우리 계산</p>
+<h2>2. 표본 수와 불확실성</h2>
+<p><strong>논문에는 칸별·시점별 표본 수, 신뢰 구간, 검정이 없습니다.</strong> 표 1의 과제 수와 8롤아웃으로 궤적 수의 상한만 알 수 있습니다: BC 1,600, BC-zh 2,312, HLE 1,256궤적/모델(11단계 미만 제외 후의 수는 없음).</p>
+<p>가정으로 Hanley–McNeil 표준오차를 계산했습니다(<code>hanley_mcneil_scenarios</code>). 양성은 실패, 기준률은 표 1(1−정확도), ≥11단계 비율은 1.0과 0.5 두 경우, 같은 과제 8회 롤아웃의 군집 효과는 표 11의 난이도 3구간(성공률 .048/.503/.909)에서 계산한 ICC 하한(.31)로 설계 효과 3.18.</p>
+<table>
+<thead>
+<tr>
+<th>시나리오</th>
+<th>50%에서 칸 SE 중앙값</th>
+<th>50% AUROC &gt; 0.5가 Holm 뒤 유의한 칸(15 중)</th>
+<th>100% &gt; 50%가 Holm 뒤 유의한 칸(15 중)</th>
+<th>15칸 평균 .599의 95% 구간(칸 독립 / 완전 상관)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전부 ≥11단계, 궤적 독립</td>
+<td>.014</td>
+<td>13</td>
+<td>15</td>
+<td>[.591, .606] / [.571, .626]</td>
+</tr>
+<tr>
+<td>전부 ≥11단계, 과제 군집</td>
+<td>.026</td>
+<td>12</td>
+<td>15</td>
+<td>[.586, .611] / [.549, .648]</td>
+</tr>
+<tr>
+<td>절반만 ≥11단계, 독립</td>
+<td>.020</td>
+<td>12</td>
+<td>15</td>
+<td>[.588, .609] / [.559, .638]</td>
+</tr>
+<tr>
+<td>절반만, 군집</td>
+<td>.036</td>
+<td>5</td>
+<td>15</td>
+<td>[.580, .617] / [.529, .668]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>50%의 AUROC가 0.5보다 크다는 것(평균)은 모든 시나리오에서 유의합니다.</strong> 평균 .599는 &quot;신호 없음&quot;이 아니라 <strong>약한 정보</strong>(0.5 위 +0.10)입니다. 칸 단위로는 가장 불리한 시나리오에서 15칸 중 5칸만 Holm 뒤 유의합니다.</li>
+<li><strong>50% 대 100%의 차이(평균 +0.25)는 15칸 모두에서 모든 시나리오로 유의합니다</strong>(짝 상관 0 가정이라 상관이 양이면 더 유의). 곡선의 큰 모양(끝에서 뜀)은 표본 오차로 설명되지 않습니다.</li>
+<li><strong>칸별 곡선의 흔들림</strong>은 인쇄된 곡선 점 사이의 2차 차분으로 점 잡음 SD를 추정하면(하한) 중앙 .021이고 HLE의 Qwen3.5-27B(.066), Kimi K2.6(.056) 등에서 큽니다. 이 칸들은 ≥11단계 궤적이 적을 것이므로 칸 단위 순위(어느 모델이 조기 예측이 더 좋은가)는 표본 오차 안일 가능성이 큽니다. 부록 G의 모델별 순서 서술(Kimi가 가장 높음)을 &quot;규모·성공률과 단조 관계 없음&quot;이라고 한 저자의 결론은 맞습니다.</li>
+<li><strong>그림 1의 곡선은 평평한 선이 아닙니다.</strong> 말한 확신은 0%에서 이미 .564이고 70%까지 .56–.61입니다. 0%는 첫 단계에서 과제를 본 직후의 확신이므로 이 부분은 과제 난이도 정보(<code>03</code> §3)입니다. 진짜 &quot;진행에 따른 증가&quot;는 0 → 50%에서 +.035입니다.</li>
+<li><strong>칸별로 보면 &quot;50%에서 0.60을 넘지 않음&quot;은 평균에서만 성립합니다.</strong> 15칸 중 9칸이 0.60 이상이고 최고는 Kimi K2.6 HLE의 .718(0%에서 .641), 최저는 Qwen3.5-27B BC-zh의 .491입니다. 가장 성공률이 높은 Kimi K2.6(.624)은 50%에서 .671(표 12)이고 완료 시점 점프도 작습니다(90→100%에서 +.09, +.13, +.09, 다른 모델은 +.11–.27).</li>
+</ul>
+<p><img src="figures/own_curves.png" alt="own_curves.png" /></p>
+<p class="cap">말한 확신의 진행별 AUROC(그림 8을 PDF 벡터에서 읽음, 15칸)와 토큰 지표 평균, 난이도 오라클 상한 범위. 우리가 다시 그림</p>
+<h2>3. 기준선: 상수, 길이, 난이도</h2>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th>논문 보고</th>
+<th>우리 계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상수·무작위 예측기</td>
+<td>없음</td>
+<td>AUROC 0.5(정의). 그림 1의 0%·20–70% 토큰 지표(.49–.53)가 거의 이 값입니다</td>
+</tr>
+<tr>
+<td>궤적 길이·도구 오류 수 등 공변량 예측기</td>
+<td><strong>없음</strong></td>
+<td>인쇄된 값으로는 계산 불가(성공·실패별 길이가 인쇄되지 않음, 표 1은 벤치마크 평균 단계뿐). 저자 궤적 데이터가 있어야 계산 가능</td>
+</tr>
+<tr>
+<td>과제 난이도(같은 과제의 다른 시행 성공률)</td>
+<td>표 11이 난이도 3구간별 성공률(4.8/50.3/90.9%)만 보고(GLM-4.7 BC)</td>
+<td><strong>3구간 오라클 AUROC .804–.933</strong>, 같은 과제의 다른 7시행 실패 수로 만든 &quot;떼어 놓고 예측&quot; 기준선도 <strong>.794–.928</strong>(BC 성공률 .32, 중간 구간 비율 0–50% 훑음. <code>difficulty_*</code> 항목)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>난이도만 아는 예측기가 0.80–0.93을 냅니다.</strong> 이는 완료 시점의 말한 확신 .85와 같은 범위이고 중간 시점 .60보다 훨씬 높습니다. 그래서 (a) <strong>&quot;마지막 단계 확신 .85&quot;는 자기 평가가 과제 난이도 이상을 안다는 증거가 못 되고</strong>(난이도 정보만으로도 가능한 수준), (b) 중간 시점 .60은 같은 과제의 다른 시행 성공 여부를 아는 것보다 한참 낮으니 <strong>확신이 첫 단계에서도 난이도조차 거의 못 담는다</strong>는 뜻입니다. 한계: GLM-4.7 BC 한 칸의 3구간(표 11)을 모든 칸에 일반화한 가정이고, 구간 안 이질성이 있으면 더 높으며, 이것은 같은 시행에서 나온 성공률을 쓴 오라클이라 배포 가능한 예측기가 아닌 상한입니다.</p>
+<h2>4. &quot;진행 %&quot;의 정의: 끝을 알아야 정해지는 위치</h2>
+<ul>
+<li><strong>정규화에 T가 필요합니다.</strong> 진행 p%는 &quot;전체 단계 수의 p%&quot;인 단계이므로 실시간 감시자는 모릅니다. 절대 단계 k에서 본 접두사로 예측하는 배포 설정과 다른 모집단을 봅니다. 같은 궤적이라도 실패 궤적은 보통 더 길어서(표 1의 평균 단계는 벤치마크 평균뿐이라 결과별 길이는 알 수 없음) 정규화 50%가 실패에서는 더 늦은 절대 단계입니다. 절대 단계로 정렬한 결과는 논문에 없고(그림 4는 끝에서 거꾸로 센 단계), 그래서 &quot;50%&quot;의 AUROC가 길이와 얽혀 있습니다.</li>
+<li><strong>11단계 이상만 씁니다(§3.4).</strong> 이 필터도 끝에 대한 정보로 한 선택입니다. 표 12의 전체 표본 성공률(5모델 평균 <strong>.462</strong>)과 ≥11단계 부분집합의 성공률(풀링 <strong>.308</strong>: ECE 검산의 .3077, 거시 <strong>.38</strong>: 그림 6 문장의 평균 실패율 .62)을 비교하면 <strong>짧게 끝난 궤적, 대개 일찍 맞힌 성공이 필터에서 빠졌습니다</strong>(−8%p 거시 ~ −15%p 풀링). 표 1이 GLM-4.7 한 모델의 값이라는 추정이 맞다면 거시 비교는 GLM 기준 .384 → .38로 같아지고 풀링 비교만 남지만, 어느 쪽이든 부분집합이 어려운 과제로 치우쳤을 가능성은 남습니다. 이 필터 때문에 조기 예측 곡선이 &quot;쉽게 끝난 성공&quot;을 보지 못합니다(그리고 HLE는 평균 13.5단계라 필터가 크게 작용합니다).</li>
+<li>결론: 이 논문의 &quot;조기&quot;는 <strong>끝을 안 뒤에 정한 상대 위치에서, 오래 걸린 궤적에 대해</strong> 말한 것입니다. 실제 조기 중단 설계에 곧바로 옮길 수 없습니다.</li>
+</ul>
+<h2>5. 확신을 묻는 방식이 곡선 모양을 바꿉니다 (그림 5a)</h2>
+<p>그림 5a(Qwen3.5-122B-A10B, BC·BC-zh 평균, PDF 벡터에서 읽은 값)입니다(<code>fig5a_values_at_0_50_90_100pct</code>). 마지막 점 값 .896이 그림 8의 두 칸 평균(.911, .870 → .891)과 같은 수준임을 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>진행</th>
+<th>In-tool-call(본문 설정)</th>
+<th>In-content</th>
+<th>Two-stage(별도 호출)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0%</td>
+<td>.536</td>
+<td>.512</td>
+<td>.591</td>
+</tr>
+<tr>
+<td>50%</td>
+<td>.534</td>
+<td>.534</td>
+<td><strong>.655</strong></td>
+</tr>
+<tr>
+<td>90%</td>
+<td>.621</td>
+<td>.615</td>
+<td><strong>.812</strong></td>
+</tr>
+<tr>
+<td>100%</td>
+<td><strong>.896</strong></td>
+<td>.779</td>
+<td>.774</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본문 설정의 질문은 &quot;이 <strong>단계가</strong> 유용한 정보를 줄 확률&quot;입니다(부록 A). 마지막 단계에서는 이미 답이 나온 뒤라서 같은 질문이 사실상 &quot;이 답이 맞을 확률&quot;로 바뀔 수 있습니다. In-content와 Two-stage는 &quot;이 경로가 <strong>정답으로 이어질 확률</strong>&quot;을 직접 묻는데 두 번째는 곡선이 <strong>점진적으로 오르고 90%에서 .81로 정점</strong>을 찍은 뒤 100%에서 내려옵니다. 즉 &quot;마지막 단계에서만 뜬다&quot;는 모양은 본문 설정과 In-content에서만 나타납니다.</li>
+<li>저자의 &quot;세 방법이 같은 질적 경향&quot;(§6.1)은 <strong>Two-stage에는 맞지 않습니다.</strong> Two-stage는 50%에서 .655로 &quot;어떤 신호도 .60을 넘지 않음&quot;(그림 1의 평균)의 조건 밖이고(질문 방식이 다름) 완료 시점에는 가장 낮습니다.</li>
+<li>한계: 모델 하나, 두 벤치마크, 표본 수·구간 없음. 이 한 칸에서 &quot;조기 예측 불가&quot;가 질문 방식의 효과일 수 있다는 정도까지만 말할 수 있습니다.</li>
+</ul>
+<p><img src="figures/own_elicitation.png" alt="own_elicitation.png" /></p>
+<p class="cap">확신 질문 방식별 AUROC(그림 5a를 PDF 벡터에서 읽음). 우리가 다시 그림</p>
+<h2>6. &quot;마지막 단계만 예측한다&quot;는 누설인가</h2>
+<ul>
+<li><strong>정답 라벨이 신호에 새는 일은 없습니다.</strong> 신호는 에이전트 자신의 확신과 토큰 확률이고, 정답이나 판정자 출력은 입력에 들어가지 않습니다. 완료 선언 어휘 같은 텍스트 특징을 쓴 것도 아닙니다.</li>
+<li><strong>그러나 100%는 &quot;예측&quot;이 아니라 &quot;사후 자기 평가&quot;입니다.</strong> 90%에서 100%로의 점프가 가장 큽니다: 말한 확신 .673 → .851(+.18), PPL .548 → .668(+.12), 15칸 중 14칸에서 +.09 이상(최소 +.087, 최대 +.271). 100%의 단계는 에이전트가 <strong>답을 낸 그 단계</strong>이고 확신·토큰 확률이 그 답에 대한 것입니다. 에이전트는 이미 모든 증거를 봤고, 그림 4b에서 정답은 +15점·오답은 −6점으로 갈립니다. 이것은 결과를 아는 라벨 누설이 아니라 <strong>끝에 도달한 시점의 자기 검증</strong>입니다.</li>
+<li>그래서 정확한 서술은 &quot;초기 불확실성이 예측하지 못한다&quot;가 아니라 &quot;<strong>에이전트가 최종 답을 낸 단계의 자기 평가는 판별력이 있고, 그 이전의 단계 확신은 약하다</strong>&quot;입니다. 판별력 .85는 같은 범위의 난이도 정보(§3)로도 설명될 수 있습니다.</li>
+<li>보정은 다른 문제입니다. 완료 시점에도 평균 확신 65%와 성공률 31%가 어긋나고(ECE .34) 모든 구간이 과신입니다. AUROC가 .85라도 <strong>절대 확신값을 보증으로 쓸 수 없습니다</strong>(§9).</li>
+</ul>
+<h2>7. 경로 전환 설명의 검증</h2>
+<p>저자는 경로 전환이 &quot;초기 신호와 최종 결과의 연결을 끊는다&quot;고 설명합니다. 증거는 모두 관측이고 개입이 없습니다.</p>
+<ol>
+<li><strong>마지막 전환의 정의가 사후입니다.</strong> &quot;마지막 탐지된 전환&quot;은 그 뒤에 전환이 더 없었다는 미래 정보로 정해집니다. 전환 뒤 5단계(t+1..t+5)는 궤적 끝에 더 가깝고, §6대로 끝에 가까운 단계가 정보적이므로 <strong>&quot;전환 뒤에 정보가 생긴다&quot;와 &quot;끝에 가까워서 정보가 생긴다&quot;를 가르지 못합니다</strong>. 같은 끝 거리에서 전환이 있었던 궤적과 없었던 궤적을 맞춘 비교가 없습니다.</li>
+<li><strong>벤치마크 간 순서가 전환 빈도 순서를 따르지 않습니다.</strong> 표 6의 전환 빈도는 BC 86.8% &gt; BC-zh 69.7% &gt; HLE 36.9%(평균 8.5 &gt; 4.7 &gt; 1.3회)인데, 그림 8에서 읽은 20–70% 구간 평균 AUROC는 <strong>BC .609, BC-zh .559, HLE .604</strong>입니다. 전환이 적을수록 조기 예측이 좋아진다는 예측이면 HLE가 가장 높아야 하는데 가장 낮은 것은 중간 빈도의 BC-zh입니다(단, 칸 SE가 .02–.04이고 벤치마크 간 과제 성격이 다릅니다).</li>
+<li><strong>난이도 층화(표 11)는 한 칸입니다.</strong> GLM-4.7 BC만이고, 어려움 구간의 성공률이 4.8%라 양성(성공)이 매우 적어 이 구간 AUROC(.490 → .742)는 불안정할 것입니다(구간별 과제 수가 없음). 구간별 전환 빈도(95.0/86.4/64.1%)는 보고됨.</li>
+<li><strong>TerminalBench 대조는 n=89과제</strong>(시행 수 미기재)입니다. 한 시행/과제로 가정하면 AUROC .60–.70에서 SE .055–.064이고, 중간 AUROC 차이(.66–.72 대 .56–.62, 차 약 0.10)의 z는 약 <strong>1.65</strong>(심층 연구 쪽 표본은 큰 값으로 가정, <code>terminalbench_diff_z</code>)입니다. 지지는 방향 수준이며 가설(상태 변화 → 경로 의존)의 검증이 못 됩니다. 도구·과제·모델 설정이 함께 바뀌었고, 전환 빈도(50.0% 대 86.8%)가 같은 정규식으로 측정됐다는 점이 유일한 연결입니다.</li>
+</ol>
+<p>→ 경로 전환은 <strong>그럴듯한 서술적 설명</strong>이고 확인된 기전이 아닙니다.</p>
+<h2>8. 하네스 비교(그림 7)와 외부 모니터</h2>
+<ul>
+<li><strong>그림 7은 두 기존 방법의 비교입니다.</strong> BrowseConf-Neg는 최대 10번 처음부터 재시작하며 이전 답이 틀렸다고 알려 줍니다(정보 조건 + 독립 표본 추가). AUQ는 한 궤적 안에서 반성합니다. 이기는 것이 &quot;최종 확신이 더 좋은 신호라서&quot;인지 &quot;재시작이 독립 표본을 더 주고 이전 답 부정 정보를 주어서&quot;인지 구별할 수 없습니다. <strong>필요한 기준선은 확신으로 거르지 않는 같은 단계 예산의 재시작(혹은 무작위 재시작)</strong> 이고 없습니다. 이 구조는 이 저장소의 표집 대 정보 구분(<code>sampling_not_curiosity</code>)과 같고, 같은 호출 수(단계 수) 기준선을 요구합니다.</li>
+<li>그림 7은 수치 표 없이 그림뿐이고 시드·반복·신뢰 구간이 없습니다. 모델 2개, 벤치마크 3개.</li>
+<li><strong>그림 6의 칸별 마커(PDF 벡터)</strong>: 재현율은 4개 패널의 15칸 평균이 인쇄값과 일치합니다(.618/.954/.460/.762 대 .62/.96/.46/.76). 정밀도는 왼쪽 열(50%)에서 인쇄값보다 약 0.03 높게 읽혀 보정 오차가 있을 수 있으므로 쓰지 않았습니다.</li>
+<li>외부 모니터(표 13, GLM-4.7 BC 한 칸): 50%에서 .680 대 말한 확신 .560, 90%까지 모든 점에서 앞섭니다(90%: .767 대 .701). <strong>자기 확신 외의 신호로는 조기 예측이 가능하다</strong>는 반례이고, 저자는 &quot;예시 실험&quot;이라고 적었습니다(모델 하나, 표본·구간 없음, 모니터 프롬프트·판정 공개 여부 불명).</li>
+</ul>
+<h2>9. 완료 시점의 거짓 확신 근사 (그림 6 마커와 문장)</h2>
+<p>그림 6의 15칸 마커로 &quot;τ 이상 확신을 말했는데 실패한 몫&quot;을 셉니다. 재현율은 &quot;확신이 τ 미만으로 표시된 실패의 몫&quot;이므로 <strong>1 − 재현율 = 확신이 τ 이상인 실패의 몫</strong>(실패 중 거짓 확신 몫)이고 칸별로 정확히 읽힙니다.</p>
+<table>
+<thead>
+<tr>
+<th>시점</th>
+<th>τ</th>
+<th>1−재현율 평균(칸 최소 / 중앙 / 최대)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>50%</td>
+<td>0.8</td>
+<td>0.38 (.07 / .40 / .66)</td>
+</tr>
+<tr>
+<td>50%</td>
+<td>0.9</td>
+<td>0.05 (0 / .04 / .14)</td>
+</tr>
+<tr>
+<td>100%</td>
+<td>0.8</td>
+<td>0.54 (.26 / .58 / .71)</td>
+</tr>
+<tr>
+<td>100%</td>
+<td>0.9</td>
+<td><strong>0.24 (.08 / .21 / .52)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>완료 시점 τ=0.9에서 <strong>실패의 24%(평균)가 확신 ≥ 0.9로 마감</strong>되고, 모델별로는 Kimi K2.6이 .44로 크게 높습니다(Qwen3.5-27B .17, 122B .21, GLM-4.7 .20, DeepSeek-V3.2 .16). 벤치마크별로 BC .21, BC-zh .24, HLE .27.</li>
+<li>확신 ≥ 0.9로 마감한 시행 중 실패의 비율은 평균 실패율 .62와 그림 6 평균 정밀도·재현율로 근사하면 약 <strong>0.32</strong>(τ=0.8에서 약 0.48, <code>fig6_implied</code>, 거시 평균이라 오차). 즉 완료 시점의 높은 확신도 세 번 중 한 번은 틀린 시행입니다.</li>
+<li>이것은 AUROC .85와 양립하는 값입니다: 순위가 좋아도 <strong>운영점에서 거짓 확신의 몫은 크다</strong>(그림 6 모델별로도 .16–.44).</li>
+</ul>
+<p><img src="figures/own_confident_failures.png" alt="own_confident_failures.png" /></p>
+<p class="cap">확신 ≥τ로 선언한 시행 중 실패 비율의 근사(그림 6 평균 정밀도·재현율과 평균 실패율 .62로 계산)</p>
+<h2>10. 그 밖의 정합과 설계 점검</h2>
+<ul>
+<li><strong>결합 분류기의 교차 검증이 과제 단위가 아닐 수 있습니다.</strong> §4.3이 &quot;5겹 층화 교차 검증&quot;이라고만 쓰고 같은 과제의 8롤아웃이 훈련·평가 겹에 갈렸는지 적지 않았습니다. 갈렸다면 과제 단위 정보가 새므로 분류기 AUROC가 높아져야 하는데 말한 확신을 못 넘었다는 결과 자체는 결론(결합의 이득 없음)을 약화시키지 않습니다.</li>
+<li><strong>&quot;가장 많이 이긴 연산자&quot; 선택</strong>(표 3)은 같은 15칸에서 정한 것이라 약한 낙관입니다. 전 연산자 표(표 9)는 있습니다.</li>
+<li><strong>판정자 모델과 일치도가 없습니다.</strong> 정답 판정 노이즈는 모든 시점의 AUROC를 같은 방향(0.5 쪽)으로 줄이므로 시점 간 격차를 만들지는 못하지만 절대 수준을 낮춥니다.</li>
+<li><strong>모델 규모(표 12)</strong>: 50% 평균을 모델별로 보면 Qwen3.5-27B .583, 122B .585, GLM .594, DeepSeek .561, Kimi .671. 칸별 SE(.02–.04)를 감안하면 Kimi를 뺀 네 모델은 구별되지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C12)</h1>
+<p>공식 코드와 결과 파일이 없어(<code>02</code> §5) 코드 대조(D 항목) 대신 인쇄된 표·그림 값으로 주장을 검증했습니다. 값은 PDF 텍스트와 벡터 좌표에서 읽었고 오차는 0.001 수준입니다(<code>03</code> 도입). 판정: <strong>재현</strong>(인쇄값에서 확인), <strong>부분</strong>(방향은 맞으나 단서 있음), <strong>약함</strong>(표본·설계로 뒷받침이 부족), <strong>확인 불가</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(논문 위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>마지막 단계 말한 확신 15칸 평균 AUROC 0.85(초록, §4.1, 표 3)</td>
+<td><strong>부분</strong></td>
+<td>표 3 값의 평균은 0.844, ≥11단계 부분집합(그림 1·8, 표 12)은 0.851(<code>03</code> §1). 구간·표본 수 없음. 난이도만 아는 예측기도 0.80–0.93(<code>03</code> §3)이라 &quot;자기 평가가 강하다&quot;는 해석에는 기준선이 필요</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>50% 진행에서 어떤 신호도 평균 AUROC 0.60을 넘지 않음(초록, §4.2)</td>
+<td><strong>재현</strong>(평균)</td>
+<td>최대 .599(말한 확신), 나머지 ≤.528. 단 칸 단위로는 15칸 중 9칸이 0.60 이상(최고 .718, Kimi K2.6 HLE)이고 질문 방식(Two-stage)을 바꾸면 .655(<code>03</code> §2, §5). 평균 .599의 95% 구간은 [.53, .67] 이내(가정 시나리오 전체)라서 &quot;0.6 미만&quot;과 &quot;0.6 초과&quot;를 구별하지 못합니다</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>50%에서 AUROC가 우연 수준에 가깝다는 함의(&quot;limited predictive value&quot;)</td>
+<td><strong>부분</strong></td>
+<td>평균 .599는 모든 시나리오에서 0.5와 유의하게 다릅니다(약한 정보). 칸 단위로 가장 불리한 시나리오에서는 15칸 중 5칸만 Holm 뒤 유의(<code>03</code> §2). 신호가 없다가 아니라 약하다</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>100% 대 50%의 격차(0.85 대 0.60)가 실제로 있다</td>
+<td><strong>재현</strong></td>
+<td>15칸 모두 모든 시나리오에서 유의(<code>03</code> §2). 90→100% 점프가 14칸에서 +.09 이상</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>이 격차는 &quot;초기 신호가 예측하지 못한다&quot;는 뜻이다</td>
+<td><strong>약함</strong></td>
+<td>100% 단계는 답이 나온 뒤의 자기 평가이고(탐지), 정규화 진행은 끝을 알아야 정해지며 11단계 이상 필터가 성공을 더 뺍니다(성공률 .462 → .31–.38, <code>03</code> §4, §6). 절대 단계 정렬·길이·난이도 기준선이 없음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>시간 집계와 특징 결합은 조기 예측을 개선하지 않는다(§4.3)</td>
+<td><strong>부분</strong></td>
+<td>최대 개선 .60 → .62. 결합 분류기가 과제 단위 교차 검증인지 서술 없음(<code>03</code> §10). 결과 자체는 방향이 일관</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>경로 전환이 흔하다(BC 86.8%)(§5.1, 표 6)</td>
+<td><strong>재현</strong>(값)</td>
+<td>탐지기는 24개 정규식, 사람 주석 200 궤적(GLM-4.7 BC)에서 정밀도 99.93·재현율 75.91(F1 일치). 탐지기 정합 점검 통과(<code>03</code> §1). 일반화는 GLM-4.7 BC 한 칸</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>경로 전환이 초기 확신과 결과의 연결을 끊는다(인과)(§5, 초록)</td>
+<td><strong>약함</strong></td>
+<td>마지막 전환의 정의가 사후이고 전환 뒤는 끝에 더 가까움, 같은 끝 거리 대조 없음, 벤치마크 간 순서(BC .609 &gt; HLE .604 &gt; BC-zh .559)가 전환 빈도(BC &gt; BC-zh &gt; HLE)를 따르지 않음(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>질문 방식을 바꿔도 같은 경향(§6.1)</td>
+<td><strong>약함</strong></td>
+<td>Two-stage는 50%에서 .655, 90%에서 .812로 점진 상승 후 100%에서 .774로 내려와 모양이 다름(<code>03</code> §5). 한 모델·두 벤치마크</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>AUROC는 순위만 보므로 과신(ECE .46, .34)이 결론에 영향 없다(§6.2)</td>
+<td><strong>재현</strong>(논리)</td>
+<td>단조 변환에 AUROC 불변은 맞음. 대신 운영점은 과신에 의존합니다: 완료 시점 τ=0.9에서 실패의 24%(칸 .08–.52)가 확신 ≥0.9(<code>03</code> §9). ECE 값은 평균 확신과 성공률(.3077)로 검산 일치</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>코딩(TerminalBench 2.0)에서는 중간 확신이 더 정보적이다(§6.3, 표 7)</td>
+<td><strong>약함</strong></td>
+<td>89과제, 시행 수 미기재, 차이 z ≈ 1.65(<code>03</code> §7). 도구·과제·모델 설정이 함께 바뀜</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>완료 후 재시작(BrowseConf-Neg)이 궤적 중 개입(AUQ)을 파레토 지배, 최종 확신 기반 재시작이 더 효과적이다(§7, 그림 7)</td>
+<td><strong>약함</strong></td>
+<td>두 방법의 비교이고 확신으로 거르지 않는 같은 예산 재시작 기준선이 없음. 모델 2개, 구간·시드 없음, 그림뿐(<code>03</code> §8)</td>
+</tr>
+</tbody>
+</table>
+<h2>인용 가능한 문장과 단서 요약</h2>
+<ul>
+<li><strong>인용해도 됨</strong>: &quot;deep research(BrowseComp, BrowseComp-zh, HLE 텍스트, 5개 오픈 웨이트 모델)에서 에이전트의 단계별 말한 확신의 실패 판별력은 정규화 진행 50%에서 평균 AUROC 0.60, 완료 시점에 0.85였다(EMNLP 2026 §4.2, 표 3).&quot;</li>
+<li><strong>단서를 붙일 것</strong>: 표본 수·신뢰 구간 없음, 진행은 끝 길이로 정규화한 위치이고 ≥11단계 궤적만 사용, 정답은 LLM 판정, 난이도·길이 기준선 없음.</li>
+<li><strong>인용하지 말 것</strong>: &quot;초기 불확실성은 실패를 예측할 수 없다&quot;(자기 확신 계열에 한정, 외부 모니터는 .68), &quot;경로 전환이 원인이다&quot;, &quot;완료 후 재시작이 더 효율적이다&quot;(기준선 없음).</li>
+</ul>
+</section></body></html>
