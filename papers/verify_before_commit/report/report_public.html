@@ -1,0 +1,630 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verify Before You Commit 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Verify Before You Commit: 같은 모델의 자기 감사는 얼마나 믿을 수 있나 (arXiv:2604.08401) 분석 리포트</h1>
+<p class="meta">Yuan 외 5명 (홍콩대, 중산대) · arXiv v1 (2026-04-09, 유일한 판) · ACL 2026 본회의(long), 쪽 31201-31225, DOI 10.18653/v1/2026.acl-long.1440 (ACL Anthology 25쪽 판 분석, 2026-12-06 확인) · 공식 코드 없음 · arXiv 비독점 배포 라이선스(논문 그림 미게재) · 분석일 2026-12-06</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법.</strong> 같은 LLM이 페르소나 4개로 믿음을 만들고(k-DPP로 2개 선택), 같은 LLM의 감사 프롬프트가 위반(6유형)과 수락 기준을 내며, 위반 조각만 고쳐 쓰는 일을 반복한 뒤 행동·기억에 확정합니다(<code>01</code> §2). 실험은 단일 질의 QA·수학·코드뿐이고 에이전트·기억·도구 실험은 없습니다.</li>
+<li><strong>충실성 지표의 라벨은 감사자 자신입니다.</strong> 위반 수(Avg Viol, VFR, USR)는 방법 안의 감사와 같은 프로토콜로 모든 방법을 채점한 값이고 사람 라벨, κ, 독립 오라클이 없습니다(<code>03</code> §4).</li>
+<li><strong>감사·수선은 과제 정확도를 올리지 않습니다.</strong> 감사를 빼도 HotpotQA EM이 43.8 대 43.7(LLaMA-3.1-8B), 44.0 대 43.9(Qwen)로 같거나 높습니다. CoT 대비 이득(+5.4)은 감사 없이도 나옵니다(<code>03</code> §3).</li>
+<li><strong>기준선 대비 EM 이득은 표본 오차 안입니다.</strong> 가장 강한 기준선 대비 18칸 중 14칸이 앞서지만 중앙값 +0.45%p이고 0/18칸의 구간이 0을 제외합니다. 같은 호출 수 기준선이 없습니다(8회 대 1·2·4·6회, B-2는 4.1k 토큰으로 EM 42.9 대 SAVeR 12.4k 토큰 43.7)(<code>03</code> §2, §3).</li>
+<li><strong>감사를 통과해도 오답이 많습니다(우리 계산).</strong> 보고된 VFR과 EM에서 프레셰 하한을 내면 감사 통과 믿음의 최소 34-58%가 오답입니다(<code>03</code> §4.5).</li>
+<li><strong>표 사이 불일치.</strong> 표 8(Qwen 절제)의 SAVeR 행이 표 1·5와 4건 다르고, 표 7의 HumanEval·MBPP 값이 문항 수의 정수 비가 아니며, SAVeR의 Avg Viol(0.37)이 같은 궤적을 다시 감사한 Post-Res(0.05)의 7.4배입니다(<code>03</code> §4.3, §5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 논문에 인쇄된 표 1-8을 옮겨 적어 재계산했고 최대 RSS 75 MB, 수 초입니다.</li>
+<li><strong>공식 코드와 결과 파일이 없습니다.</strong> 짝지은 검정은 문항별 결과가 있어야 가능하고, 지금은 불일치율 가정과 짝 없는 구간으로 범위만 잡았습니다.</li>
+<li><strong>재현하려면</strong> 7-8B 모델 추론이 필요합니다. 이 저장소 밖(워크스테이션)에서 해야 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Verify Before You Commit (SAVeR, arXiv:2604.08401, ACL 2026)</h1>
+<p>분석 판본은 ACL Anthology PDF(2026.acl-long.1440, 25쪽, 본문 8쪽 + 한계 + 부록 A–G)입니다. 위치는 이 판의 절·표·식 번호입니다. 분석일 2026-12-06.</p>
+<h2>0. 판본과 학회</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>제목</th>
+<th>쪽</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1 (2026-04-09, 유일한 판)</td>
+<td>같음</td>
+<td>12</td>
+<td>본문, 한계, &quot;Ethical Considerations&quot;, 참고문헌. 부록 없음</td>
+</tr>
+<tr>
+<td>ACL Anthology (2026-07, 분석 판본)</td>
+<td>같음</td>
+<td>25</td>
+<td>표 2에 Self-Refine·B-2 행이 추가됨, 부록 A–G(위반 유형, 수락 기준, 프롬프트, 데이터셋 표 4, 지표 정의, 표 5–8의 추가 결과, 사례 3개)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>제목은 두 판이 같고 저자 여섯 명도 같습니다(Yuan, Lin, Chen, Xu, Wang, Ngai). 360번처럼 v1이 다른 논문인 경우는 아닙니다. 두 판의 표 1은 숫자가 같고, 표 2·3은 v1에 Self-Refine·B-2 행이 없는 것만 다릅니다. 부록의 표 4–8과 사례는 Anthology 판에만 있습니다. v1의 &quot;Ethical Considerations&quot; 절(&quot;감사·수선이 기반 LLM에 의존한다&quot;)은 Anthology 판에서 빠졌습니다.</li>
+<li>학회: ACL 2026 본회의(Volume 1: Long Papers), 쪽 31201–31225, 2026-07-02~07, San Diego. 공식 목록(<code>aclanthology.org/2026.acl-long.1440/</code>)에서 제목과 저자를 다시 열어 확인했습니다(2026-12-06). arXiv 코멘트도 &quot;Accepted by ACL2026 Main Conference&quot;입니다.</li>
+<li>공식 코드와 결과 파일은 논문에 링크가 없고 <code>gh search repos</code>(세 가지 질의)에서도 찾지 못했습니다. 그래서 04는 코드 대조가 아니라 주장 검증입니다.</li>
+</ul>
+<h2>1. 문제 설정 (§1, §3.1)</h2>
+<ul>
+<li>주장: LLM 에이전트는 추론 궤적을 &quot;내부 믿음&quot;으로 삼아 행동과 기억 갱신에 쓰는데, 일관돼 보이는 추론이 논리·증거 제약을 어길 수 있고(그림 1: 정답을 내지만 순환 추론), 이런 근거 없는 믿음이 기억에 쌓여 장기 과제에서 행동 표류를 일으킨다(§1).</li>
+<li>기존 전략(자기 일관성, 다중 에이전트 토론)은 &quot;합의 = 충실성&quot;이라는 전제를 둔다는 비판(§1). 질문: 최종 과제 정확도나 합의에 기대지 않고 중간 추론의 충실성을 어떻게 검증하는가.</li>
+<li>충실성의 정의(식 1): 추론 궤적 τ=(s_1..s_L)의 단계 s_l이 증거 E_l와 이력 H_l에서 지지 함수 Γ(s_l | x, H_l, E_l) ∈ [0,1]를 받고, <code>U(τ) = (1/L) Σ_l 1[Γ &lt; ε]</code>를 궤적 수준 비충실률로 둔다. <strong>Γ는 이후 어디에서도 수치로 구현되지 않습니다.</strong> 감사자는 위반 목록을 내고(§3.4), ε=0.5(§4.1)는 쓰이지 않는 상수입니다(<code>03</code> §1).</li>
+</ul>
+<h2>2. 방법 (§3, 그림 2)</h2>
+<p>네 단계이고, 모든 단계가 <strong>같은 하나의 LLM</strong>의 프롬프트입니다. 각주 1: &quot;모든 후보는 단일 LLM이 만들고 에이전트 간 통신이나 독립 파라미터가 없다.&quot;</p>
+<ol>
+<li><strong>페르소나 믿음 생성(§3.2).</strong> M=4 페르소나(예: 가정 우선 대 증거 우선, 부록 사례에는 &quot;감사 페르소나&quot;도 있음)가 믿음 y_i=(c_i, r_i)(주장과 추론 궤적)를 만듭니다. 주장 공간에는 &quot;Do not commit&quot;(거부)이 있습니다(부록 C.1 프롬프트).</li>
+<li><strong>구조 인지 선택(§3.3, 식 2–4).</strong> 구조 특징 ϕ(r_i)=[g, p, v, s](세분성, 가정, 검증 행동, 구조 유형)와 품질 점수 q로 품질 가중 다양성 커널 <code>I_ij = exp(βq̃_i) exp(βq̃_j) κ(ϕ_i, ϕ_j)</code>(식 3)를 만들고 k-DPP <code>P(S) ∝ det(I_S)</code>(식 4)로 K=2개를 감사 대상으로 뽑습니다. ϕ와 q와 κ를 어떻게 계산하는지는 적혀 있지 않습니다.</li>
+<li><strong>적대적 감사(§3.4, 부록 A·B·C.2).</strong> 감사자는 관측 가능 문맥(명시한 가정, 검증된 사실, &quot;허용 증거: 검색 문서, 도구 출력&quot;)을 받아 6가지 스트레스 테스트(Missing_Assumption, Invalid_Precondition, Unjustified_Inference, Circular_Reasoning, Contradiction, Overgeneralization)로 위반 집합 <code>V(r_i)={(t, l)}</code>을 냅니다. 위반마다 단계 번호, 실패 조각, 프로브 질문, 유형, <strong>수락 기준 θ</strong>(검사 가능한 해소 조건)를 고정 스키마로 냅니다. 감사자는 대안 답을 내거나 추론을 고치지 않습니다(프롬프트).</li>
+<li><strong>제약 유도 최소 수선(§3.5, 식 5)과 최종 선택(식 6).</strong> <code>r̃ = argmin_r L_cons(r; Θ) + λ Δ(r, r_i)</code>, <code>L_cons = Σ_j 1[¬Sat(r, θ_j)]</code>. 이 argmin은 풀리지 않고, 수선 프롬프트(C.3)가 위반 조각만 고칩니다. 감사와 수선을 <code>V(r̃)=∅</code>가 될 때까지 최대 10회 반복한 뒤 행동·기억에 확정합니다. 최종 믿음은 <code>i* = argmax_i q(ỹ_i) − α Σ_t w_t h_t(r̃_i)</code>(식 6)로 고릅니다. λ, α, w_t의 값은 적혀 있지 않습니다.</li>
+</ol>
+<p><strong>실험이 실제로 닫는 범위.</strong> 데이터셋 여섯 개(HotpotQA, 2WikiMHQA, MuSiQue, NQ, Quoref, FEVER)와 부록의 GSM8K, MATH, HumanEval, MBPP입니다. 모두 단일 질의 과제이고 도구 호출, 환경 상태, 다단계 행동, 기억 쓰기 실험이 없습니다. 기억 차단은 사례 그림 4(&quot;Safe memory write&quot;)의 서술에만 있습니다.</p>
+<h2>3. 설정과 지표 (§4.1, 부록 D·E)</h2>
+<ul>
+<li>모델: Qwen2.5-7B, LLaMA-3.1-8B, LLaMA-3.2-3B, 제로샷, 미세조정 없음. 4090 GPU 4장. 시드, 온도, 반복 실행 수, 평가한 문항 수는 적혀 있지 않습니다. 표 4는 &quot;Test&quot; 문항 수만 주고 HotpotQA·2Wiki의 Test는 Dev와 같은 수(7,405, 12,576)라서 공개 테스트 라벨이 없는 이 두 세트는 개발 세트로 평가했을 가능성이 큽니다.</li>
+<li>기준선: Vanilla LM, CoT, MAD(다중 에이전트 토론), Self-Refine, Best-of-2(B-2). B-2의 인용이 BLEU 논문(Papineni 2002)이고 선택 기준은 적혀 있지 않습니다.</li>
+<li>과제 지표: EM, F1. 충실성 지표 네 개(부록 E): Avg Viol(궤적당 위반 수 평균), VFR(위반 0인 궤적 비율), USR(위반이 있는 단계의 비율, 궤적별 평균), Post-Res(수선 뒤 감사자를 다시 돌려 센 잔여 위반 수). &quot;충실성 평가는 모든 방법에 같은 감사 프로토콜로 한다(§4.1).&quot; 즉 <strong>충실성 지표는 방법 안의 감사 단계와 같은 프로토콜로 측정됩니다.</strong></li>
+</ul>
+<h2>4. 결과 (논문이 주장하는 것)</h2>
+<ul>
+<li><strong>표 1.</strong> 18개 EM 칸 중 SAVeR가 최고인 칸이 많고 &quot;일관되게 경쟁력 있다&quot;(§4.2). 기준선 대비 이득은 작습니다(03 §2).</li>
+<li><strong>표 2·5(부록).</strong> 다중 홉 QA 세 개에서 Avg Viol 0.37(LLaMA-3.1-8B, HotpotQA)대 MAD 1.33, VFR 81.36% 대 36.74%, USR 9.12% 대 23.94%. Qwen에서도 같은 방향(표 5).</li>
+<li><strong>그림 3.</strong> 반복마다 USR이 MAD보다 빨리 낮아짐.</li>
+<li><strong>표 3·8(절제).</strong> 모든 모듈을 빼면 충실성 지표가 나빠지고 EM·F1은 &quot;미미하게&quot; 변한다(§4.4).</li>
+<li><strong>표 6(비용).</strong> SAVeR 12.4k 토큰, 13.4초, 8회 호출 대 CoT 2.8k, 1회, MAD 11.2k, 6회(LLaMA-3.1-8B, HotpotQA).</li>
+<li><strong>표 7(비-QA).</strong> GSM8K 88.4, MATH 58.2, HumanEval 76.5, MBPP 76.1로 기준선 최고. 백본이 적혀 있지 않습니다.</li>
+<li><strong>그림 4와 부록 G(사례).</strong> 숫자 추측(&quot;3,500–4,000 → 3,700&quot;)을 &quot;증거 없는 추론&quot;으로 잡고 증거 문장(&quot;3,677 seated&quot;)으로 바꾸는 사례. 주장된 이득을 보이는 정성 사례입니다.</li>
+</ul>
+<h2>5. 한계 (저자 서술, 한계 절)</h2>
+<p>추가 계산 비용, 간단한 과제에서는 엄격한 충실성 강제가 불필요할 수 있음, 과제 난이도에 맞춘 적응형 감사 정책이 없음. <strong>저자가 적지 않은 것</strong>: 감사자의 정확도, 사람 라벨, 거짓 기각(옳은 추론을 위반으로 잡음), 반복 실행·분산, 같은 호출 수 기준선, 코드 공개.</p>
+<h2>6. 주장 목록 (04의 C1–C10이 검증)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>합의 기반 방법은 합의를 충실성과 혼동한다</td>
+<td>§1 (근거 없음, 동기)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>SAVeR는 충실성을 크게 높인다(Avg Viol 0.37, VFR 81%, USR 9%)</td>
+<td>표 2, 5, §4.2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>충실성 향상이 과제 성능을 해치지 않는다</td>
+<td>표 1, §4.2</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>감사와 수선이 충실성 이득의 원천이다</td>
+<td>표 3, 8, §4.4</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>이득은 MAD 같은 다중 호출 기준선 대비 &quot;유리한 계산 대비 신뢰성&quot;이다</td>
+<td>표 6, 부록 F.2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>비-QA에서도 일반화된다</td>
+<td>표 7</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>외부 정보와 무관하게 충실성을 정의·강제한다(최종 정확도·합의에 기대지 않음)</td>
+<td>§1, 식 1</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>근거 없는 믿음이 기억에 쌓이는 것을 막는다(에이전트 환경)</td>
+<td>§1, 그림 4</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Post-Res가 낮아 감사-수선이 검출된 위반을 해소한다</td>
+<td>표 2, 5</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>수치(표 1–8)가 서로 일치한다</td>
+<td>표 1·2·3·5·6·8</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 이웃 분석</h1>
+<h2>1. 구성 요소별 출처 (논문 §2, §3, 참고문헌)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>논문이 기대는 것</th>
+<th>이 논문에서 바뀐 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중간 추론의 충실성</td>
+<td>CoT 충실성 연구(Turpin 2023, Lyu 2023, Paul 2024, Tutek 2025)</td>
+<td>그 연구들은 설명이 실제 원인인지 재는 평가이고, 여기서는 &quot;단계가 증거에 의해 지지되는가&quot;를 LLM 감사자가 판정하는 지표로 바꿈</td>
+</tr>
+<tr>
+<td>다양한 후보</td>
+<td>자기 일관성(Wan 2025, Xie 2024), 다중 에이전트 토론 MAD(Liang 2024b)</td>
+<td>같은 모델의 페르소나 4개 + k-DPP로 2개를 뽑아 감사. 합의 대신 감사</td>
+</tr>
+<tr>
+<td>자기 비판과 수선</td>
+<td>Self-Refine(Madaan 2023)</td>
+<td>비판을 고정 스키마(단계, 유형, 수락 기준)로 구조화하고 위반 조각만 고침</td>
+</tr>
+<tr>
+<td>검증 가능한 수락 기준</td>
+<td>외부 검증기·도구가 아니라 감사자가 문장으로 쓴 조건</td>
+<td>수락 여부 Sat(r, θ) 판정도 LLM이므로 결정적 검증이 아님</td>
+</tr>
+<tr>
+<td>k-DPP</td>
+<td>행렬식 점 과정(DPP)</td>
+<td>논문 참고문헌에 DPP 원전이 없음. M=4, K=2에서는 6개 부분집합 중 하나를 뽑는 일(03 §5)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>이 논문과의 관계</th>
+<th>대조 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cannot_self_correct/</code></td>
+<td>외부 피드백 없는 자기 수정은 이득이 없거나 해롭다(표 3·4, 8칸 중 4칸만 구별). 정답 라벨이 이득을 만든다</td>
+<td>SAVeR의 감사는 모델의 자기 판단뿐이고(§4.1 설정에 외부 도구 없음) 정답 라벨은 쓰지 않음. 이 논문은 &quot;자기 수정&quot;의 결과 지표를 EM이 아니라 감사자의 위반 수로 바꿔서 위 비판을 피함. 그러나 Huang 외의 논점(같은 모델의 자기 평가는 오류를 구별하지 못함)이 충실성 지표 자체에 그대로 걸림(04 C7)</td>
+</tr>
+<tr>
+<td><code>self_correction_survey/</code></td>
+<td>RQ1(고유 능력), RQ2(외부 정보), RQ3(방법 비교)와 &quot;공정한 비교&quot; 요건</td>
+<td>이 논문은 RQ3(MAD, Self-Refine 대비)를 하지만 계산량을 맞추지 않아 불공정 판정 후보. 03 §3</td>
+</tr>
+<tr>
+<td><code>semantic_self_verification/</code></td>
+<td>자기 검증을 &quot;해석의 존재 판정&quot;(NP-완전)과 &quot;주어진 해석의 준수 검사&quot;(다항)로 구별</td>
+<td>SAVeR의 감사는 주어진 궤적과 증거에 대한 <strong>준수 검사 형태</strong>입니다. 판정자는 결정적 인증서 검사가 아니라 LLM이라 복잡도 논변의 보호를 받지 못함</td>
+</tr>
+<tr>
+<td><code>llm_modulo/</code></td>
+<td>정확성 보증은 외부 하드 비판자의 건전성에서 나옴. LLM의 자기 검증은 신뢰할 수 없음(Blocksworld GPT-4 거짓 수락 84.4%)</td>
+<td>SAVeR에는 건전성 보증이 있는 비판자가 없음. 같은 LLM이 생성·감사·수선·평가</td>
+</tr>
+<tr>
+<td><code>critic/</code></td>
+<td>도구 없는 자기 비판은 이득이 없거나 해롭고, 도구 기반 검증이 낫다</td>
+<td>SAVeR는 &quot;허용 증거&quot;에 도구 출력을 쓸 수 있다고 쓰지만 실험은 도구가 없음</td>
+</tr>
+<tr>
+<td><code>reflexion/</code></td>
+<td>이득의 일부는 정답 라벨 신호와 약한 기준선</td>
+<td>SAVeR는 라벨 없이 도는 설정이지만 기준선이 같은 호출 수가 아님</td>
+</tr>
+<tr>
+<td><code>validation_evidence/</code></td>
+<td>에이전트가 직접 돌린 검증의 46.0%가 버그를 가리지 못함. 재생으로 증거 역할을 결정적으로 라벨</td>
+<td>라벨 출처의 대조: 이 논문은 증거 역할을 LLM이 판정</td>
+</tr>
+<tr>
+<td><code>agentic_rubrics/</code></td>
+<td>실행 없는 LLM 검증기의 수용 칸과 오라클 불일치</td>
+<td>같은 구조(LLM 검증기와 오라클의 불일치)이나 이 논문은 오라클이 없음</td>
+</tr>
+<tr>
+<td><code>unfaithful_work_reports/</code>, <code>false_success_agents/</code></td>
+<td>보고 충실성을 사람 라벨(κ 0.757)이나 환경 기록과 대조</td>
+<td>이 논문은 대조가 없고 충실성이 감사자 출력 그 자체</td>
+</tr>
+<tr>
+<td><code>cot_faithfulness/</code>(Lanham), <code>unfaithful_cot_explanations/</code>(Turpin)</td>
+<td>충실성을 입력 개입(필러, 편향 단서)으로 측정</td>
+<td>SAVeR는 개입이 아니라 LLM 판정으로 측정하므로 &quot;충실&quot;의 조작적 정의가 다름</td>
+</tr>
+<tr>
+<td><code>self_consistency/</code></td>
+<td>같은 수의 표본 다수결이 기준선. 오답이 최빈이면 확신 증폭</td>
+<td>SAVeR는 B-2를 쓰고 8회 호출 다수결·Best-of-8은 없음</td>
+</tr>
+<tr>
+<td><code>abstain_validate/</code>, <code>agent_abstain/</code></td>
+<td>사후 기권, 짝 비교</td>
+<td>SAVeR의 &quot;Do not commit&quot;은 정의만 있고 비율을 보고하지 않음</td>
+</tr>
+<tr>
+<td><code>agentchaos/</code>(같은 분석 묶음)</td>
+<td>같은 묶음의 사례(인쇄된 표 재계산, 구간 점검)</td>
+<td>형식 예시</td>
+</tr>
+</tbody>
+</table>
+<p>로봇 논문 저장소에는 이 논문이 없습니다(arXiv 번호 검색, 2026-12-06).</p>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2604.08401 (v1, 2026-04-09), ACL 2026 Long, 쪽 31201–31225, DOI 10.18653/v1/2026.acl-long.1440</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>arXiv abs: arXiv 비독점 배포 라이선스(nonexclusive-distrib/1.0). ACL Anthology 사이트: CC BY 4.0 고지. PDF 첫 쪽에 &quot;©2026 Association for Computational Linguistics&quot;</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>논문에 링크 없음. <code>gh search repos</code> 세 질의에서 해당 저장소를 찾지 못함(2026-12-06)</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>저자</td>
+<td>The University of Hong Kong, Sun Yat-sen University (교신 Edith C.H. Ngai)</td>
+</tr>
+<tr>
+<td>모델·하드웨어</td>
+<td>Qwen2.5-7B, LLaMA-3.1-8B, LLaMA-3.2-3B, RTX 4090 4장</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 통계 재검정</h1>
+<p>입력은 논문(Anthology 판)에 인쇄된 표 1–8뿐입니다. 문항별 결과, 반복 실행, 코드가 공개되어 있지 않아 <strong>짝지은 검정은 못 하고</strong> 아래 세 가지로 범위를 잡았습니다. 짝 없는 정규 근사 구간(보수적, 문항 수는 표 4의 Test), 두 시스템이 다르게 맞히는 문항 비율(불일치율) q를 가정한 McNemar, 프레셰 하한(같은 질문 집합의 두 비율에서 나오는 필연적 하한). 스크립트는 <code>recompute.py</code>(표준 라이브러리와 scipy, 최대 RSS 75 MB, 수 초), 결과는 <code>recompute_results.json</code>입니다.</p>
+<h2>1. 식과 정의 점검 (§3)</h2>
+<ol>
+<li><strong>식 1의 Γ는 구현되지 않았다.</strong> 비충실률 <code>U(τ)=(1/L)Σ1[Γ&lt;ε]</code>와 ε=0.5(§4.1)는 정의만 있고, 부록 E의 지표는 &quot;감사자가 낸 위반 인스턴스&quot;로 정의됩니다(<code>Avg Viol = (1/N)Σ|V(r_i)|</code> 등). 즉 Γ가 [0,1] 점수로 계산된 적이 없고 ε는 영향이 없습니다. 충실성의 조작적 정의는 &quot;감사 프롬프트(C.2)의 출력&quot;입니다.</li>
+<li><strong>식 3의 <code>I</code>는 식 1의 지시 함수 <code>I[·]</code>와 기호가 같고,</strong> 식 4의 <code>det(I_S)</code>는 커널 행렬입니다. 표기 충돌일 뿐 수식 오류는 아닙니다.</li>
+<li><strong>k-DPP의 닫힌 식.</strong> κ_ii=1(정규화된 특징)을 가정하면 K=2에서 <code>det(I_S) = exp(2β(q̃_i+q̃_j))·(1−κ_ij²)</code>입니다. 무작위 1,000개 구성에서 6개 쌍 모두 수치 행렬식과 일치했습니다(<code>kdpp.closed_form_matches = true</code>). 따라서 (i) 품질 q̃는 <strong>제곱으로</strong> 들어가고(β=1이어도 e^{2q̃}), (ii) M=4, K=2에서 k-DPP는 6개 부분집합 중 하나를 뽑는 일이며(예시 확률 0.066–0.307), (iii) ϕ, q, κ의 계산 방법이 논문에 없어 재구현이 불가능합니다. &quot;w/o k-DPP&quot;가 무작위 2개 뽑기인지도 적혀 있지 않습니다.</li>
+<li><strong>식 5의 argmin은 풀리지 않는다.</strong> <code>r̃ = argmin L_cons + λΔ</code>에서 <code>1[¬Sat]</code>도 <code>Δ</code>도 계산되지 않고, 수선 프롬프트(C.3)가 위반 조각을 고쳐 쓰고 감사자가 다시 판정합니다. λ, α, w_t의 값이 없습니다(식 5, 6).</li>
+<li><strong>호출 수 산술.</strong> M=4개 생성 + K=2개 감사 + K=2개 수선 = 8회가 표 6의 &quot;API Calls 8&quot;과 정확히 일치합니다. 그런데 §3.5와 §4.1은 <code>V(r̃)=∅</code>까지 <strong>최대 10회 반복</strong>한다고 하고 지표 Post-Res는 수선 뒤 감사를 <strong>다시</strong> 돌린다고 합니다. 재감사 2회만 더해도 10회입니다. 평균 8회라면 대부분 감사-수선이 한 번에 끝나야 하는데 그림 3은 USR이 1–5 반복에 걸쳐 줄어드는 곡선입니다. 8회가 반복 평균인지 고정 호출 수인지 불명입니다(<code>call_arithmetic</code>).</li>
+</ol>
+<h2>2. 표 1: 과제 성능은 기준선과 구별되지 않는다</h2>
+<p>지표는 EM만 검정했습니다(F1은 이항 비율이 아님). 각 칸에서 SAVeR를 <strong>가장 강한 비-SAVeR 방법</strong>(MAD, Self-Refine, B-2 중 최대)과 비교했고, 문항 수는 표 4의 Test 열입니다. 같은 문항을 쓰므로 짝 비교인데 문항별 결과가 없어 구간은 짝 없는 근사(더 넓음)이고, 짝 검정은 불일치율 q를 가정해 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EM 칸</td>
+<td>18 (3 모델 x 6 데이터셋)</td>
+</tr>
+<tr>
+<td>SAVeR가 최고</td>
+<td>14칸. 아닌 칸 4: LLaMA-3.1-8B 2Wiki(47.7 대 MAD 47.9), LLaMA-3.2-3B NQ(33.9 대 B-2 34.4), LLaMA-3.2-3B Quoref(33.2 대 MAD 33.5), Qwen MuSiQue(30.6 대 MAD 30.8)</td>
+</tr>
+<tr>
+<td>F1 칸</td>
+<td>15칸 중 13칸 최고. 아닌 칸 2: LLaMA-3.1-8B Quoref(45.7 대 B-2 46.2), Qwen Quoref(44.1 대 MAD 44.8)</td>
+</tr>
+<tr>
+<td>가장 강한 기준선 대비 EM 차</td>
+<td>중앙값 +0.45%p, 범위 -0.5 ~ +0.9</td>
+</tr>
+<tr>
+<td>부호 검정(14 대 4)</td>
+<td>p = 0.031. 그러나 칸이 같은 방법·같은 모델을 공유해 독립이 아님</td>
+</tr>
+<tr>
+<td>짝 없는 95% 구간이 0을 포함</td>
+<td><strong>18칸 모두</strong>(문항 1,000개만 썼다고 가정해도 18칸 모두)</td>
+</tr>
+<tr>
+<td>Holm(18칸) 유의, 불일치율 q = 0.10 / 0.20 / 0.30</td>
+<td>1 / 0 / 0칸. q = 0.10에서 유의한 칸은 LLaMA-3.2-3B FEVER(+0.8%p, n = 19,998) 하나</td>
+</tr>
+<tr>
+<td>유의할 수 있는 최대 불일치율 q* (정규 근사 McNemar, p&lt;0.05, 보정 전)</td>
+<td>0.003(LLaMA-3.2-3B MuSiQue)–0.333(LLaMA-3.2-3B FEVER). 중앙값 약 0.05</td>
+</tr>
+</tbody>
+</table>
+<p>해석:</p>
+<ul>
+<li><strong>&quot;SAVeR가 기준선보다 낫다&quot;는 EM에서 표본 오차 안이거나, 두 방법이 거의 같은 문항을 맞힐 때만 유의합니다.</strong> 서로 다른 프롬프트의 8B 모델이 100문항 중 5문항 미만만 다르게 맞히기는 어렵습니다(q* 중앙값 0.05). 그래서 18칸 대부분은 구별 불가로 읽는 것이 안전합니다.</li>
+<li><strong>CoT 대비는 큽니다</strong>(18칸 EM 차 중앙값 +4.35%p, 범위 +2.8 ~ +5.4). 그러나 이 이득은 04 C4의 절제에서 보듯 감사와 수선이 만든 것이 아니라 다중 후보 생성이 만든 것이고, B-2(2회 호출)도 CoT보다 +4.6%p(LLaMA-3.1-8B HotpotQA)입니다.</li>
+<li>일부 칸의 &quot;굵은 글씨&quot;(표 1 캡션)는 소수점 한 자리 차이의 순위입니다.</li>
+</ul>
+<p><img src="figures/own_t1_diff_vs_best.png" alt="own_t1_diff_vs_best.png" /></p>
+<p class="cap">그림 1. 표 1의 18칸 EM에서 SAVeR와 가장 강한 기준선의 차이(%p)와 짝 없는 95% 구간(문항 수는 표 4의 Test). 우리 계산.</p>
+<h2>3. 비교의 공정성: 같은 호출 수·토큰 기준선이 없다</h2>
+<p>표 6(LLaMA-3.1-8B, HotpotQA): 토큰 k / 호출 / EM(표 1) / Avg Viol.</p>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>토큰</th>
+<th>호출</th>
+<th>EM</th>
+<th>Avg Viol</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoT</td>
+<td>2.8</td>
+<td>1</td>
+<td>38.3</td>
+<td>1.98</td>
+</tr>
+<tr>
+<td>B-2</td>
+<td>4.1</td>
+<td>2</td>
+<td>42.9</td>
+<td>1.62</td>
+</tr>
+<tr>
+<td>Self-Refine</td>
+<td>7.6</td>
+<td>4</td>
+<td>40.8</td>
+<td>1.48</td>
+</tr>
+<tr>
+<td>MAD</td>
+<td>11.2</td>
+<td>6</td>
+<td>43.1</td>
+<td>1.33</td>
+</tr>
+<tr>
+<td>SAVeR</td>
+<td>12.4</td>
+<td>8</td>
+<td>43.7</td>
+<td>0.37</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>호출·토큰이 서로 다른 방법을 한 줄에 비교합니다.</strong> 호출 수 8회 짜리 대 1·2·4·6회 짜리이고, 8회 호출 CoT 다수결(자기 일관성), Best-of-8, Self-Refine 4회 반복, MAD 8회 같은 <strong>같은 예산 기준선이 없습니다.</strong> B-2는 4.1k 토큰으로 EM 42.9이고 SAVeR는 3배의 토큰으로 43.7입니다(+0.8%p, 구별 불가). CoT 대비 추가 1k 토큰당 EM 이득은 B-2 3.54, MAD 0.57, SAVeR 0.56(LLaMA-3.1-8B HotpotQA, <code>efficiency_vs_cot_hotpot</code>)입니다. 이 지표는 정의가 단순하지만 B-2가 가장 효율적이라는 것은 인쇄된 값에서 곧바로 나옵니다.</li>
+<li><strong>Self-Refine의 호출 수 4와 토큰 7.6k는 SAVeR와 MAD 사이입니다.</strong> 같은 호출 수까지 올리면 어떻게 되는지 모릅니다.</li>
+<li><strong>절제가 이득의 원천을 반증합니다</strong>(표 3, 표 8, HotpotQA EM; CoT는 표 1).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>CoT</th>
+<th>SAVeR 전체</th>
+<th>w/o Auditing</th>
+<th>w/o Repair</th>
+<th>w/o Persona</th>
+<th>w/o k-DPP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaMA-3.1-8B EM</td>
+<td>38.3</td>
+<td>43.7</td>
+<td>43.8</td>
+<td>44.0</td>
+<td>43.2</td>
+<td>43.3</td>
+</tr>
+<tr>
+<td>Qwen-2.5-7B EM(표 8)</td>
+<td>38.6</td>
+<td>43.9</td>
+<td>44.0</td>
+<td>44.3</td>
+<td>43.6</td>
+<td>43.5</td>
+</tr>
+<tr>
+<td>LLaMA-3.1-8B Avg Viol</td>
+<td>1.98</td>
+<td>0.37</td>
+<td>1.37</td>
+<td>1.56</td>
+<td>0.49</td>
+<td>0.64</td>
+</tr>
+</tbody>
+</table>
+<p>감사를 빼면(w/o Auditing) EM이 +0.1%p, 수선을 빼면(w/o Repair) +0.3~0.4%p 높습니다(두 모델, HotpotQA·2Wiki 4쌍 모두 같거나 높음, <code>ablation_vs_full</code>). LLaMA-3.1-8B HotpotQA에서 CoT 대비 EM 이득은 전체 +5.4, 감사 제거 +5.5, 수선 제거 +5.7로, 감사·수선 없이도 이득이 그대로 나옵니다. 즉 <strong>EM 이득은 감사·수선이 아닌 나머지 구성(다중 후보 생성·선택)이나 단순한 추가 호출의 몫이고, 감사·수선은 EM을 올리지 않습니다.</strong> 논문 §4.4도 &quot;EM·F1에는 미미한 영향&quot;이라고 쓰므로 C3(성능 유지)과 C4(감사가 충실성 이득의 원천)는 양립하지만, &quot;과제 성능도 개선&quot;(요약)은 감사의 기여가 아닙니다. 이 논문의 이득 주장은 <strong>충실성 지표</strong>에 한정되고, 그 지표는 아래 §4처럼 방법 내부와 같은 프로토콜로 잰 값입니다.</p>
+<ul>
+<li><strong>거짓 기각(옳은 추론을 위반으로 막는 비율)은 보고되지 않았습니다.</strong> &quot;Do not commit&quot; 선택 비율, 감사 후 정답→오답 문항 수(Δc→i)도 없습니다.</li>
+<li><strong>반복 실행, 시드, 구간이 없습니다.</strong> 표의 소수 둘째 자리(예: VFR 81.36%)는 같은 입력에서 재현되는지 알 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_cost_vs_em.png" alt="own_cost_vs_em.png" /></p>
+<p class="cap">그림 2. 질의당 토큰과 HotpotQA EM(LLaMA-3.1-8B). 논문 표 6, 표 1의 값.</p>
+<p><img src="figures/own_ablation_em_vs_viol.png" alt="own_ablation_em_vs_viol.png" /></p>
+<p class="cap">그림 3. 절제 변형의 EM과 Avg Viol(표 3, 표 8, HotpotQA). 감사·수선을 빼도 EM은 같거나 높다.</p>
+<h2>4. 충실성 지표: 라벨이 감사자 자신이다</h2>
+<ol>
+<li><strong>라벨 출처.</strong> &quot;위반&quot;의 판정자는 감사 프롬프트(부록 C.2)를 받은 LLM이고, 평가에는 &quot;모든 방법에 같은 감사 프로토콜&quot;(§4.1)을 씁니다. 감사자 모델은 실험 절에 명시되어 있지 않고(후보는 단일 LLM, 각주 1), v1의 윤리 절이 &quot;감사·수선은 기반 LLM에 의존한다&quot;고 했으므로 <strong>같은 7–8B 모델</strong>로 읽는 것이 자연스럽습니다(추론). 사람 라벨, 사람과의 일치도(κ), 감사자의 정밀도·재현율, 알려진 비충실 궤적을 넣은 양성 대조가 <strong>전혀 없습니다.</strong></li>
+<li><strong>순환.</strong> SAVeR는 감사자가 V=∅를 낼 때까지 고치는 방법이고, 평가는 같은 프로토콜의 감사자로 잰 위반 수입니다. 기준선은 그 감사를 통과하도록 최적화된 적이 없습니다. 그래서 Avg Viol 0.37 대 1.33은 &quot;감사자를 통과하도록 최적화한 효과&quot;와 &quot;실제 충실성&quot;을 구별하지 못합니다. 외부 감사자(다른 모델), 사람 평가, 보류 감사 프롬프트가 있어야 구별됩니다.</li>
+<li><strong>Avg Viol 대 Post-Res.</strong> SAVeR의 최종 궤적은 <code>V=∅</code>로 끝나거나 10회 상한에 걸려 끝나는데, 논문이 &quot;최종 궤적 기준&quot;이라 한 Avg Viol은 Post-Res(수선 뒤 재감사)의 7.0–10.3배입니다(LLaMA 0.37 대 0.05, 0.56 대 0.08, 0.83 대 0.11, Qwen 0.31 대 0.03, 0.49 대 0.06, 0.71 대 0.09). 같은 궤적을 다시 감사했는데 위반 수가 7–10배 다르다면 (a) Avg Viol은 수선 전의 믿음에서 센 값이거나 (b) 감사자 판정이 반복마다 다릅니다. (a)이면 헤드라인 0.37은 수선 후 값이 아니고, (b)이면 감사자가 불안정합니다. 어느 쪽도 논문이 구별하지 않습니다.</li>
+<li><strong>감사자는 거의 모든 궤적에서 위반을 찾습니다.</strong> Vanilla LM의 VFR은 7.43%입니다. 추론이 없는 직접 답(§4.1, &quot;without explicit reasoning&quot;)도 궤적으로 감사했다는 뜻이라 위반 판정이 무엇을 기준으로 하는지 불명입니다. 정답인 문항에서도 위반이 잡히는 것이 논문의 요점(그림 1)이지만, 라벨이 없어서 <strong>정답이면서 위반으로 잡힌 궤적이 진짜 비충실한지 감사자의 과잉 검출인지 구별되지 않습니다.</strong></li>
+<li><strong>프레셰 하한(우리 계산, 논문 주장 아님).</strong> 같은 문항 집합에서 <code>P(위반 없음 ∧ 오답) ≥ VFR − EM</code>, <code>P(위반 있음 ∧ 정답) ≥ EM − VFR</code>입니다(표 1과 표 2·5가 같은 문항을 쓴다는 가정, EM은 엄격 일치).
+<ul>
+<li>SAVeR(감사를 통과한 믿음): LLaMA-3.1-8B HotpotQA VFR 81.36%, EM 43.7% → 위반 없음 ∧ 오답 ≥ 37.7%p, 감사 통과 궤적의 <strong>최소 46.3%가 오답</strong>. 2Wiki ≥ 24.6%p(34.1%), MuSiQue ≥ 37.6%p(54.2%). Qwen 세 데이터셋 ≥ 41.1, 27.9, 41.7%p(48.8%, 36.9%, 57.7%).</li>
+<li>Vanilla LM은 반대 방향: 위반 있음 ∧ 정답 ≥ 27.4%p(HotpotQA), 정답의 최소 78.6%가 위반으로 표시됩니다. CoT 35.0%, MAD 14.8%, B-2 33.4%, Self-Refine 22.1%(LLaMA-3.1-8B HotpotQA).</li>
+<li>해석: 감사를 통과한 믿음이 정답이라는 보증이 아닙니다. &quot;근거 있는 추론 ∧ 오답&quot;이 최소 절반 가까이 있습니다. 위반 없음이 &quot;정답&quot;이나 &quot;사실&quot;이 아니라 &quot;감사자가 근거 부족을 지적하지 못함&quot;의 뜻이라는 것은 정의상 맞지만, §1 서론의 &quot;근거 없는 믿음이 기억에 쌓이는 것을 막는다&quot;가 <strong>오답을 막는다는 뜻이 아님</strong>을 정량적으로 보여 줍니다. (증거 문맥이 주어진 QA에서 오답인 이유는 근거가 아닌 다른 오류일 수 있어 &quot;거짓 보증&quot;이라 부르지는 않습니다.)</li>
+</ul>
+</li>
+<li><strong>충실성과 성공의 분리.</strong> 논문은 EM과 Avg Viol을 따로 보고하고 절제에서 둘이 따로 움직입니다(§3의 표). 그래서 지표가 과제 성공과 분리되는 것은 맞습니다. 그러나 분리의 원인이 &quot;충실성이라는 별도 성질&quot;인지 &quot;감사자 프롬프트가 정답과 무관한 서식(단계 분리, 가정 명시)을 보상하는 것&quot;인지는 라벨 없이는 구별되지 않습니다. 후자의 단서: SAVeR 프롬프트(C.1)는 &quot;각 단계가 이전 추론인지 외부 증거인지 명시하라&quot;, &quot;가정을 명시하라&quot;를 요구하고, 감사자의 위반 유형 Missing_Assumption과 Unjustified_Inference가 이 서식 위반을 직접 잡습니다. 형식을 지킨 궤적이 감사를 통과하기 쉽습니다.</li>
+</ol>
+<h2>5. 표 사이 일관성과 정수 점검</h2>
+<ul>
+<li><strong>표 8(Qwen 절제)의 SAVeR 행이 표 1·5의 같은 칸과 다릅니다</strong>(<code>cross_table_inconsistencies</code>, 4건): HotpotQA EM/F1 43.9/53.0 대 표 1의 43.1/51.2, 2Wiki 48.1/55.9 대 47.7/55.8. 충실성도 HotpotQA VFR 84.71 대 표 5의 84.20, USR 7.54 대 7.78, 2Wiki VFR 76.27 대 75.64. 반면 표 3(LLaMA)은 표 1·2와 모두 일치하고 표 6은 표 2·5와 모두 일치합니다. 표 8의 SAVeR가 다른 실행이거나 다른 설정일 수 있고, 둘 다 &quot;SAVeR&quot;로 같은 칸 이름을 씁니다. 반복 실행 변동이 0.4–0.8%p EM(표 1 대 8)이라면 기준선 대비 +0.5%p급 차이는 실행 변동 안입니다.</li>
+<li><strong>표 7(비-QA)의 값이 k/n으로 나오지 않습니다.</strong> HumanEval(n=164)의 여섯 값(66.8, 69.2, 73.5, 72.4, 73.9, 76.5)은 모두 k/164로 만들 수 없고(예: SAVeR 76.5 → 125/164 = 76.22, 126/164 = 76.83), MBPP는 n = 500, 378, 257 어느 것도 여섯 값을 모두 만들지 못합니다(일부 방법의 값만 맞음). 여섯 값을 모두 만드는 가장 작은 n은 HumanEval 464, MBPP 485입니다. 여러 샘플의 평균 pass@1이거나 문항 수가 다릅니다(적혀 있지 않음). GSM8K(n=1,319)와 MATH(n=5,000)는 모든 값이 맞습니다. 백본이 표 7 캡션에 없습니다.</li>
+<li><strong>부록 표 5</strong>(Qwen 충실성)에는 Self-Refine과 B-2가 없고 표 6에는 있습니다. 표 6 Qwen의 Self-Refine·B-2 충실성 값은 표 5에 대응이 없어 확인하지 못했습니다.</li>
+</ul>
+<h2>6. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>감사 판정은 환경 관측에 기대는가</td>
+<td>아니오. 모델이 만든 추론 텍스트를 주어진 문맥(QA 문서)과 대조하는 LLM 판정. 도구·환경 상태 없음</td>
+</tr>
+<tr>
+<td>감사자 = 행동 모델인가</td>
+<td>같은 모델(추론), 다른 프롬프트, 무상태</td>
+</tr>
+<tr>
+<td>지표의 라벨은</td>
+<td>감사자 출력. 사람 라벨·κ·양성 대조 없음</td>
+</tr>
+<tr>
+<td>이득이 같은 예산 기준선 위인가</td>
+<td>알 수 없음. 같은 호출 수 기준선 없음. EM은 MAD·B-2와 구별 불가(0/18)</td>
+</tr>
+<tr>
+<td>거짓 기각 보고</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>감사가 오답을 막는가</td>
+<td>막지 못함: 감사 통과 궤적의 최소 34–58%가 오답(프레셰 하한)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드와 결과 파일이 없어 인쇄된 표로 검증)</h1>
+<p>판정 표기: <strong>재현</strong>(인쇄값에서 재계산 일치), <strong>약함</strong>(표본 오차 안이거나 근거가 부족), <strong>미확인</strong>(공개 자료로 확인 불가), <strong>반증</strong>(인쇄된 값이 주장과 어긋남). 근거는 <code>03</code>의 절 번호입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>합의 기반 방법은 합의를 충실성과 혼동한다(§1)</td>
+<td><strong>미확인</strong></td>
+<td>논문에 이를 보이는 실험이 없다. 표 2에서 MAD의 VFR(36.74%)이 CoT(24.89%)보다 높아 합의가 충실성을 올리는 방향이다. 동기로만 읽는다. 구조적으로 상관된 후보가 많다는 서술도 측정하지 않았다</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>SAVeR는 충실성을 크게 높인다: Avg Viol 0.37, VFR 81.36%, USR 9.12%(LLaMA-3.1-8B HotpotQA)</td>
+<td><strong>재현(인쇄값)하나 의미는 약함</strong></td>
+<td>표 2·3·6의 같은 칸이 일치하고 크기가 크다(MAD 1.33, 36.74%, 23.94%). 그러나 측정이 방법 내부와 같은 감사 프로토콜이고 라벨이 없다(<code>03</code> §4.1–4.2). 감사자를 통과하도록 최적화한 효과와 충실성을 구별하지 못한다</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>충실성 향상이 경쟁력 있는 과제 성능을 유지한다</td>
+<td><strong>재현, 단 이득은 약함</strong></td>
+<td>표 1의 18칸 중 14칸이 최고이나 가장 강한 기준선 대비 중앙값 +0.45%p이고 0/18칸이 구간이 0을 제외한다(<code>03</code> §2). &quot;유지&quot;는 지지, &quot;개선&quot;은 지지되지 않는다</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>감사와 수선이 충실성 이득의 원천이다(표 3, 8, §4.4)</td>
+<td><strong>지지(충실성 지표), EM에는 반증</strong></td>
+<td>감사를 빼면 Avg Viol 0.37 → 1.37, 수선을 빼면 → 1.56이고 USR도 같은 방향. 그러나 같은 감사자가 그 지표를 센다. 과제 성능 이득은 감사 없이도 같다(w/o Auditing EM 43.8 대 43.7, <code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>다중 호출 기준선 대비 &quot;유리한 계산 대비 신뢰성&quot;(부록 F.2)</td>
+<td><strong>약함</strong></td>
+<td>호출 수 8회 대 1·2·4·6회. 같은 호출·토큰 예산 기준선이 없다. B-2가 4.1k 토큰으로 EM 42.9(SAVeR 12.4k 토큰에 43.7)이고 CoT 대비 추가 1k 토큰당 EM 이득이 B-2 3.54, SAVeR 0.56(<code>03</code> §3). 충실성 이득이 같은 예산에서도 큰지는 미확인</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>비-QA(수학, 코드)에서도 일반화(표 7)</td>
+<td><strong>약함</strong></td>
+<td>백본 미기재, HumanEval·MBPP 값이 k/n으로 나오지 않음(<code>03</code> §5), 반복·구간 없음. GSM8K 88.4 대 MAD 87.6(+0.8, n=1,319이면 짝 없는 구간 ±2.5%p) 구별 불가</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>외부 정보와 최종 정확도·합의에 기대지 않고 충실성을 정의·강제한다(§1, 식 1)</td>
+<td><strong>반증(부분)</strong></td>
+<td>판정자가 같은 LLM이고(각주 1, 추론), 증거 문맥은 주어진 문서이며 Γ는 구현되지 않았다(<code>03</code> §1.1). 최종 정확도에는 기대지 않으나 감사자의 판단은 외부 독립 신호가 아니다. Huang 외(<code>cannot_self_correct</code>)가 지적한 &quot;외부 신호 없는 자기 평가의 신뢰성&quot; 문제가 그대로 남는다</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>근거 없는 믿음이 기억에 쌓이는 것을 막는다(에이전트 환경, 장기 행동 표류)</td>
+<td><strong>미확인</strong></td>
+<td>기억, 도구, 다단계 환경, 장기 과제 실험이 없다. 그림 4의 &quot;Safe memory write&quot;는 서술이다. 모든 데이터셋이 단일 질의 QA·수학·코드다(<code>01</code> §2)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Post-Res가 낮아 감사-수선이 검출된 위반을 해소한다(표 2, 5)</td>
+<td><strong>약함·불일치</strong></td>
+<td>Post-Res(수선 뒤 재감사) 0.05가 같은 방법의 Avg Viol 0.37과 7.4배 다르다. 같은 궤적을 다시 감사해서 다르다면 감사자가 불안정하거나 Avg Viol이 수선 전 값이다(<code>03</code> §4.3). 어느 쪽이든 &quot;해소&quot;의 증거로 쓰기 어렵다</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>표 1–8의 수치가 서로 일치한다</td>
+<td><strong>부분 반증</strong></td>
+<td>표 8(Qwen 절제)의 SAVeR 행이 표 1·5의 같은 칸과 4건 다르다(EM 43.9 대 43.1, VFR 84.71 대 84.20 등). 표 3·6은 일치. 표 7 HumanEval·MBPP는 k/n 불일치(<code>03</code> §5)</td>
+</tr>
+</tbody>
+</table>
+<h2>이 논문이 말하지 않는 것(검증 대상이 아닌 공백)</h2>
+<ul>
+<li>감사자의 정확도와 거짓 기각률. 정답 궤적 중 감사가 위반으로 잡는 비율(프레셰 하한: 정답의 최소 14.8–78.6%, <code>03</code> §4.5)은 논문이 &quot;정답이어도 비충실&quot;의 증거로 쓰지만, 사람 라벨이 없어 과잉 검출과 구별되지 않는다.</li>
+<li>감사 판정과 독립 오라클(정답, 환경 상태)의 불일치. 감사 통과(VFR) ∧ 오답의 하한은 위 프레셰 계산이 처음이고 논문 보고가 아니다.</li>
+<li>반복 실행, 시드, 구간, 문항 수. 표 4가 Test 문항 수를 줄 뿐 실제 평가 문항 수는 알 수 없다.</li>
+<li>공식 코드와 프롬프트 전체. 부록 C가 세 프롬프트를 주지만 ϕ, q, κ, w_t, λ, α, 페르소나 지시문(<code>{persona_instruction}</code>)은 없다.</li>
+</ul>
+</section></body></html>
