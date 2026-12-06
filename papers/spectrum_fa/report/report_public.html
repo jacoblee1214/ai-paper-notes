@@ -1,0 +1,666 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FAMAS 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Who is Introducing the Failure? Spectrum-based Failure Attribution (FAMAS, arXiv:2509.13782) 분석 리포트</h1>
+<p class="meta">Ge, Xie, Li, Pei, Zhang (난징대, 홍콩이공대) · arXiv v1 (2025-09-17, 유일한 판) · FSE 2026 연구 트랙 (PACMSE 3(FSE), pp. 1888-1909, DOI 10.1145/3797113, researchr·Crossref 확인 2026-12-06) · 공식 코드·데이터 github.com/geyu00/FAMAS (커밋 9e4fd18, 라이선스 표기 없음) · 분석일 2026-12-06 · arXiv 비독점 배포 라이선스(논문 그림 미게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법.</strong> 같은 과제를 20번 다시 실행해 (에이전트, 행동, 상태) 세 쌍의 포함 빈도로 SBFL 의심도(Kulczynski2 기반 + γ, β, α, λ-감쇠)를 매깁니다. &quot;통과/실패 실행&quot;은 재실행의 최종 답이 정답과 같은지입니다(<code>01</code> §2).</li>
+<li><strong>공개 데이터로 재계산해 보니 손수 만든 58건의 표 2 12셀이 정확히 일치합니다.</strong> 알고리즘 생성은 재현되지 않습니다(공개 117건 대 논문 126건, 행동 41 대 30). 우리 재구현은 공식 스펙트럼 계산과 같습니다(<code>03</code> §2).</li>
+<li><strong>재실행 20회가 모두 실패한 과제가 175건 중 137건(78.3%)입니다.</strong> 재실행 통과율은 손수 10.3%, 알고리즘 생성 2.1%입니다. 논문은 보고하지 않았고, 통과 실행이 없으면 의심도는 실패 재실행의 빈도 순위로 퇴화합니다(<code>03</code> §3).</li>
+<li><strong>에이전트 수준 정확도는 단순 규칙과 구분되지 않습니다.</strong> 손수 FAMAS 62.1% 대 마지막 발화자 58.6%, 커버리지 최상위 에이전트 59.5%(Holm 1.0). 알고리즘 생성은 첫 발화자 65.8%가 FAMAS 59.8%보다 높습니다(<code>03</code> §4).</li>
+<li><strong>행동 수준은 손수 58건에서 모든 단순 규칙을 넘지만(41.4% 대 균등 10.8%, 커버리지만 20.7%) 단순 Ochiai(25.9%)와는 Holm 뒤 구분되지 않습니다(p=0.105).</strong> 알고리즘 생성에서는 &quot;첫 세 쌍&quot; 규칙 49.6%가 FAMAS 35.0%보다 높습니다(<code>03</code> §4).</li>
+<li><strong>행동 수준 정확도는 단계가 아니라 군집된 세 쌍 유형의 일치</strong>라 LLM 기준선(단계 번호)과 같은 양이 아니고, 표 2의 Random 행은 Who&amp;When 표 1의 자리 바뀜을 옮겼으며 SBS 셀 하나는 AAO 값의 복사입니다(<code>03</code> §1, §7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 재실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 공개 <code>llm_cluster</code> 궤적(저자가 만든 세 쌍)에서 스펙트럼 단계만 numpy로 다시 계산했고 12초, 최대 RSS 319 MB입니다.</li>
+<li><strong>재현하려면</strong> 재실행(MAS 재구현과 모델, 비공개)과 LLM 요약·군집(논문은 Qwen2.5-72B)이 필요합니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 알고리즘 생성 부분집합(공개 데이터 117건), 합계 열(184건), 라벨 변환 규칙.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Who is Introducing the Failure? (FAMAS)</h1>
+<p>분석 판은 arXiv v1(2025-09-17, 20쪽)입니다. arXiv에는 다른 판이 없습니다. FSE 2026 출판본(Proc. ACM Softw. Eng. 3(FSE), pp. 1888-1909, DOI 10.1145/3797113, 제목 &quot;Spectrum-Based Failure Attribution for Multi-agent Systems&quot;)은 22쪽이고 ACM 사이트가 자동 접근을 막아 받지 못했습니다(§6). 공개 코드 저장소는 출판본 제목을 쓰고 2026-04에 갱신되어 있어, v1 표와 일부 수치가 다릅니다(<code>04</code>).</p>
+<h2>1. 문제</h2>
+<ul>
+<li>다중 에이전트 시스템(MAS)이 실패했을 때 &quot;결정적 오류 행동&quot;과 그 에이전트를 찾는 실패 귀인(§2.2). 결정적 오류는 시스템을 오류 결정 상태 s_e로 보내고 이후 모든 행동이 정상 궤적에서 벗어나 실패하게 만드는 행동 a_e로 정의합니다(§2.2, 그림 1). 이 정의는 Who&amp;When의 식 4–5(반사실)와 같은 계열이지만, <strong>반사실 검증을 하지 않고</strong> 재실행 빈도로 대신합니다.</li>
+<li>입력은 실패 로그 L_τ = (s_0, η_1, ..., η_T), η_t = &lt;ϕ(t), a_t, s_t&gt; (식 1)입니다. 출력은 에이전트-행동-상태 세 쌍 하나(상위 1개)입니다(§4.2.4).</li>
+</ul>
+<h2>2. 방법 (스펙트럼 기반 결함 위치를 어떻게 옮겼나)</h2>
+<table>
+<thead>
+<tr>
+<th>SBFL 요소</th>
+<th>FAMAS에서</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>테스트</td>
+<td>같은 과제 질의 Q로 <strong>MAS를 k=20번 다시 실행</strong>(독립 실행, 비결정성에 의존). 원본 실패 로그 l_0 + 재실행 l_1..l_k</td>
+<td>§4.1 Step 1.1, §5.1</td>
+</tr>
+<tr>
+<td>통과/실패 벡터 O</td>
+<td>재실행의 최종 답이 정답이면 1, 아니면 0. 정답 비교가 필요함(공개 저장소 <code>answers.txt</code>가 재실행마다 True/False와 기대 답을 가짐)</td>
+<td>§2.1 Ω(τ), <code>04</code> D6</td>
+</tr>
+<tr>
+<td>커버리지 요소</td>
+<td><strong>(에이전트, 행동 라벨, 상태 요약) 세 쌍.</strong> 로그를 청크로 나눠 LLM이 세 쌍으로 바꾸고, 에이전트별로 묶은 뒤 행동-상태를 LLM이 의미 유사도로 군집해 대표로 치환</td>
+<td>§4.1 Step 1.2</td>
+</tr>
+<tr>
+<td>커버리지/빈도 행렬</td>
+<td>C_η(이진), F_η(횟수), 에이전트 단위 C_agent, F_agent</td>
+<td>§4.2.1</td>
+</tr>
+<tr>
+<td>의심도</td>
+<td>S(η_j) = α_τ0(η_j) · Kulczynski2^λ(η_j) · [1+β(η_j)] · [1+γ(η_j)] (식 6)</td>
+<td>§4.2.4</td>
+</tr>
+<tr>
+<td>기본 공식</td>
+<td>Kulczynski2 = ½(n_cf/(n_cf+n_uf) + n_cf/(n_cf+n_cs)) (표 1), 여기에 λ-감쇠 n_cf^λ = Σ λ^(f−1) (식 5, λ=0.9), 식 7</td>
+<td>§4.2.3</td>
+</tr>
+<tr>
+<td>γ (식 2)</td>
+<td>삼중항을 덮는 궤적 수 / 그 에이전트가 나타난 궤적 수</td>
+<td>§4.2.2</td>
+</tr>
+<tr>
+<td>β (식 3)</td>
+<td>삼중항 총 빈도 / 그 에이전트의 총 행동 빈도</td>
+<td>§4.2.2</td>
+</tr>
+<tr>
+<td>α (식 4)</td>
+<td>1 + log_{1/λ} f_ij: 원본 실패 궤적 안에서 같은 삼중항이 반복되면 가중</td>
+<td>§4.2.3</td>
+</tr>
+<tr>
+<td>순위</td>
+<td>원본 실패 궤적의 삼중항을 의심도로 내림차순, <strong>동률 없는 1위</strong>만 맞힘으로 침</td>
+<td>§4.2.4, §5.1 평가</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>재실행 비용: 과제당 평균 105분(알고리즘 생성 38분, 손수 만든 248분). 스펙트럼 계산은 1분 미만이고 재실행·요약·군집이 병목입니다(§5.2). 요약·군집 LLM은 Qwen2.5-72B(§5.1). <strong>재실행에 쓴 모델은 논문에 없습니다.</strong> 저자들이 Who&amp;When의 시스템 정보를 보고 MAS를 직접 다시 구현했고 두 저자가 교차 확인했다고만 씁니다(§5.1).</li>
+<li>반사실이 없으므로 &quot;재실행에서 자주 나타나는 행동이 원인&quot;이라는 가정이 핵심입니다. 관찰(§1): 결정적 오류와 그 상태는 반복 실행에서도 되풀이된다.</li>
+</ul>
+<h2>3. 평가 (표 2–3, 그림 4–6)</h2>
+<ul>
+<li>벤치마크: Who&amp;When 184건(알고리즘 생성 126 + 손수 만든 58), 시스템 127개(§5.1).</li>
+<li>지표: 에이전트 수준 정확도, 행동 수준 정확도, 상위 1개, 동률 없음. 허용 오차 없음.</li>
+<li>기준선 12개: 무작위 1, LLM 귀인(All-at-once, Step-by-step, Binary search, 각각 정답 제공 여부) 6, FAMAS 변형 5(공식만 Ochiai, Tarantula, Jaccard, Dstar2, Kulczynski2로 교체). LLM 수치는 Who&amp;When 논문의 표 1과 같은 값(GPT-4o)입니다(<code>03</code> §1).</li>
+<li>표 2 핵심: FAMAS 에이전트 57.61%(106/184), 행동 29.35%(54/184). 알고리즘 생성 55.56/23.81(70/126, 30/126), 손수 만든 62.07/41.38(36/58, 24/58).</li>
+<li>RQ3: k(그림 4: 5·10·15는 각 5회 부분표집, 맞힌 수 평균 에이전트 99.6/101.4/104.6, 행동 46.0/47.6/50.8), λ(그림 5: 0.65에서 0.95로 행동 47에서 54, 1.00에서 46), 구성 요소 절제(표 3: K 100/39, Oβ 106/51, Oγ 103/51, Oλ 104/43, 전체 106/54), 길이 수준별(그림 6).</li>
+<li>통계 검정, 신뢰 구간, 시드 분산은 표 2에 없습니다. 그림 4의 min–max 범위가 유일한 변동 정보입니다.</li>
+</ul>
+<h2>4. 주장 목록과 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>스펙트럼 기반 MAS 실패 귀인은 FAMAS가 처음이다</td>
+<td>초록, §1, §8</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>12개 기준선 모두를 이긴다</td>
+<td>초록, §5.3</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>행동 수준 29.35%는 최고 LLM 방법(19.68%)보다 49.1% 높다</td>
+<td>§1, §5.3</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>더 길고 복잡한 손수 만든 로그에서 정확도가 오히려 높아진다(41.38%)</td>
+<td>§5.2, §5.3</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>새 의심도 공식(λ, β, γ, α)이 일반 SBFL 공식보다 낫고 모든 구성 요소가 기여한다</td>
+<td>§5.3, §5.4, 표 3</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>k를 줄여도 견고하고 k가 크면 행동 수준이 좋아진다</td>
+<td>§5.4, 그림 4</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>시간 비용은 감내 가능하다</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>Who&amp;When 라벨은 사람 3인 합의로 신뢰할 수 있다</td>
+<td>§5.1, §6.2</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문 §6.2와 우리 점검)</h2>
+<ul>
+<li>논문 §6.2는 구현 정확성, 대상 선택, 지표를 위협으로 적지만 <strong>재실행 모델, 재실행 성공률, 정답 오라클 의존, 단순 기준선</strong>은 다루지 않습니다.</li>
+<li>우리 점검(<code>03</code>, <code>04</code>): 재실행 20회가 모두 실패한 과제가 175건 중 137건(78.3%), 행동 수준 정답이 에이전트-행동-상태 유형이라 LLM 기준선(단계 번호)과 단위가 다름, 알고리즘 생성 부분집합은 공개 데이터로 재현되지 않음.</li>
+</ul>
+<h2>6. 판 정보와 확인하지 못한 것</h2>
+<ul>
+<li>arXiv: 2509.13782v1 하나. 라이선스는 arXiv 비독점 배포(<code>nonexclusive-distrib/1.0</code>)입니다. 그래서 논문 그림은 게시하지 않습니다.</li>
+<li>출판본(ACM) 본문을 확인하지 못했습니다(HTTP 403, Cloudflare). v1과 출판본의 표·표본 수 차이는 알 수 없습니다. 공개 저장소의 데이터가 175과제인 것과 알고리즘 생성 부분집합이 재현되지 않는 것이 출판본 개정 때문일 수 있다는 것은 추정입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 관련 분석, 자료 표</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>프로그램 분석 쪽:</strong> SBFL(Spectrum-Based Fault Localization). 테스트 통과·실패와 커버리지에서 의심도를 계산하는 Ochiai(1957), Tarantula(Jones 2001), Jaccard, Dstar(Wong 2012), Kulczynski2(Naish 2011)이고, 논문이 서베이로 인용한 것은 de Souza 외 2016(arXiv:1607.04347)입니다(논문 §2.3, 표 1). FAMAS는 이 공식들을 MAS 궤적에 옮기면서 에이전트·행동 단위 보정(γ, β)과 반복 보정(α, λ 감쇠)을 더했습니다.</li>
+<li><strong>MAS 실패 귀인 쪽:</strong> MAST(유형 분류) → Who&amp;When(어느 에이전트·어느 단계, LLM 판정자 세 방식) → AgenTracer(반사실 재실행·주입 라벨, 학습, 동시기 연구로 논문이 언급) → Who&amp;When Pro(재생 후 주입). FAMAS는 이 줄기에서 LLM 판정자를 쓰지 않고 <strong>같은 과제의 재실행 통계</strong>로 귀인하는 갈래입니다. 단 로그를 세 쌍으로 바꾸고 군집하는 단계에는 LLM(Qwen2.5-72B)이 들어갑니다.</li>
+<li><strong>이후:</strong> 이 논문을 비교 대상으로 삼은 후속 연구는 이번 조사에서 찾지 않았습니다(웹 검색 0회). 같은 문제를 다룬 다른 제안(TRIAGE, TraJudger, 의도-행동 일관성 기반 귀인)이 Crossref 제목 검색에 보이지만 읽지 않았습니다.</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>한 줄</th>
+<th>FAMAS와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../who_and_when/">who_and_when</a>(9)</td>
+<td>귀인 벤치마크와 LLM 판정 세 방식</td>
+<td><strong>FAMAS의 유일한 평가 데이터.</strong> 우리 재계산(에이전트 수준이 마지막 발화자·상수와 구분되지 않음, 알고리즘 생성 표 1 Random 행 자리 바뀜)이 FAMAS 표 2에 그대로 이어짐(<code>03</code> §3, §4). FAMAS 표 2의 LLM 행은 그 논문의 표 1 값</td>
+</tr>
+<tr>
+<td><a href="../../who_when_pro/">who_when_pro</a>(252)</td>
+<td>재생 후 주입 라벨 12,326건</td>
+<td>라벨 출처가 다름(주입 대 사람). FAMAS는 두 데이터로 평가되지 않음. Pro의 &quot;항상 orchestrator&quot; 기준선과 같은 종류의 상수 규칙을 FAMAS 평가에도 적용(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><a href="../../whole_elephant/">whole_elephant</a>(298)</td>
+<td>TraceElephant, 전체 관측으로 귀인</td>
+<td>에이전트 수준 정확도가 최빈 상수(60.4%)와 구분되지 않음. 같은 결론이 FAMAS에도 성립(<code>03</code> §4). FAMAS는 관측을 늘리는 방향(재실행 20개)이지만 LLM이 읽는 입력이 아님</td>
+</tr>
+<tr>
+<td><a href="../../agentracer/">agentracer</a></td>
+<td>재실행·주입 라벨로 학습한 추적기</td>
+<td>같은 시기(동시기 연구로 FAMAS가 인용). 라벨 생성에 재실행을 씀. FAMAS는 재실행을 <strong>예측 시점</strong>에 씀</td>
+</tr>
+<tr>
+<td><a href="../../dover/">dover</a></td>
+<td>개입 기반 귀인 검증(체크포인트 재생)</td>
+<td>Who&amp;When 손수 만든 GAIA 29건 중 14건이 라벨 불확실(<code>dover C1</code>). FAMAS 손수 만든 58건 결과가 같은 라벨 위(<code>03</code> §6). 개입 없는 재실행 기준선이 없다는 <code>dover</code>의 지적이 FAMAS의 재실행 통과율(10.3%, 2.1%)과 직접 닿음</td>
+</tr>
+<tr>
+<td><a href="../../agentdebug/">agentdebug</a></td>
+<td>귀인을 수리에 씀, 이득 75-77%가 같은 시도 수 Best-of-N으로 설명</td>
+<td>FAMAS는 수리를 하지 않음. 20번 재실행이 정답을 낸 비율(통과 재실행)이 같은 종류의 &quot;재시도 몫&quot;</td>
+</tr>
+<tr>
+<td><a href="../../mast/">mast</a>, <a href="../../trail/">trail</a></td>
+<td>실패 유형 분류, span 단위 주석</td>
+<td>FAMAS 출력은 유형이 아니라 위치. FAMAS의 군집된 행동 라벨(<code>click</code>, <code>plan</code>, <code>verify</code> 등)은 유형이 아님</td>
+</tr>
+<tr>
+<td><a href="../../precise_debugging/">precise_debugging</a></td>
+<td>편집 정밀도 지표</td>
+<td>직접 관계 없음(코드 디버깅). SBFL의 원 영역(프로그램)과 이 논문 사이의 다리로만</td>
+</tr>
+<tr>
+<td><a href="../../beyond_final_code/">beyond_final_code</a>(354)</td>
+<td>실행 오류 증상 통계</td>
+<td>귀인은 하지 않음. 증상(예외 클래스) 대 위치(FAMAS)의 대비</td>
+</tr>
+<tr>
+<td><a href="../../validation_evidence/">validation_evidence</a>(374), <a href="../../false_success_agents/">false_success_agents</a></td>
+<td>자기 검증·거짓 성공</td>
+<td>FAMAS의 통과/실패 판정 Ω는 정답 비교이며 에이전트의 자기 보고를 쓰지 않음. 독립 오라클이 있어야 작동</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스펙트럼 공식, 커버리지 행렬, top-1 평가</td>
+<td>SBFL 문헌(논문 §2.3, [2, 12, 14, 26, 27, 38])</td>
+</tr>
+<tr>
+<td>평가 데이터와 LLM 기준선</td>
+<td>Who&amp;When(논문 [46])</td>
+</tr>
+<tr>
+<td>로그의 세 쌍 추출</td>
+<td>LLM 정보 추출(논문 [37]), 청크 분할로 긴 문맥 문제를 완화([9, 30])</td>
+</tr>
+<tr>
+<td>γ, β, α, λ-감쇠</td>
+<td>이 논문(§4.2). 동기와 절제는 같은 벤치마크에서 설계·평가됨</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·마지막 push</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2509.13782</td>
+<td>arXiv 비독점 배포</td>
+<td>v1 20쪽</td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td>출판본</td>
+<td>doi.org/10.1145/3797113 (PACMSE 3(FSE), pp. 1888-1909)</td>
+<td>Crossref: CC BY 4.0(vor)</td>
+<td>22쪽</td>
+<td>본문 못 받음(HTTP 403)</td>
+</tr>
+<tr>
+<td>공개 코드·데이터</td>
+<td>github.com/geyu00/FAMAS (커밋 9e4fd18)</td>
+<td>라이선스 파일·표기 없음</td>
+<td>저장소 약 144 MB(전체 트리), 별 6, 2026-04-08</td>
+<td><code>gh api</code>, 아래 참고</td>
+</tr>
+<tr>
+<td>Who&amp;When 데이터</td>
+<td><code>../../who_and_when/repo/Who&amp;When</code> (이 저장소에 이미 있음)</td>
+<td>코드 MIT</td>
+<td>-</td>
+<td>라벨 대조에 사용</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저장소 트리는 7,558 파일이고 <code>data/trajectories/</code> 아래가 144.5 MB(원 재실행 로그 <code>jsonl/</code> 132.1 MB, 군집 결과 <code>llm_cluster/</code> 12.2 MB, <code>answers.txt</code> 175개)입니다. 파일당 최대 0.43 MB, data 합계는 한도(200 MB) 안이지만 저장소가 100 MB를 넘어 <strong>sparse checkout</strong>으로 코드, <code>expected_results</code>, <code>answers.txt</code>, <code>llm_cluster/</code>만 받았습니다(26 MB). 원 재실행 로그(<code>jsonl/</code>)는 받지 않았습니다.</li>
+<li>코드는 <strong>재실행 자체를 포함하지 않습니다</strong>(README: &quot;does not implement trajectory replay itself&quot;). 스펙트럼, 평가 지표, 추출·군집용 선택적 LLM 호출 스크립트(기본 예시 모델 gpt-4o-mini, deepseek-chat)가 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정: FAMAS</h1>
+<p>모든 수치는 <code>analysis/recompute_tables.py</code>(논문 표 옮겨 적기, 결과 <code>recompute_tables_results.json</code>)와 <code>analysis/recompute_famas.py</code>(공개 저장소의 군집된 궤적에서 스펙트럼 단계 재구현, 결과 <code>recompute_famas_results.json</code>, 공통 함수 <code>famas_core.py</code>)로 다시 만들 수 있습니다. 그래프는 <code>analysis/plot_figures.py</code>입니다. <strong>모델은 한 번도 호출하지 않았고 공식 코드는 실행하지 않았습니다.</strong> <code>famas_core.py</code>는 공식 <code>code/spectrum/*.py</code>, <code>code/evaluation/metric.py</code>를 정적으로 읽고 numpy로 옮긴 재구현입니다(최대 RSS 319 MB, 12초). 입력은 저장소의 <code>llm_cluster/</code>(저자가 LLM으로 만든 세 쌍 궤적)와 <code>answers.txt</code>, <code>expected_results/</code>입니다. 즉 <strong>스펙트럼 단계만</strong> 재현하고, 재실행과 LLM 요약·군집은 재현하지 않았습니다.</p>
+<h2>1. 표 2 옮겨 적기와 산술 정합 (arXiv v1)</h2>
+<ul>
+<li><strong>FAMAS 열의 분모는 모두 설명됩니다.</strong> 70/126, 30/126, 36/58, 24/58, 106/184, 54/184. 변형 열도 모두 k/126, k/58로 정수가 나옵니다(Ochiai 64·25, 36·15 등). Wilson 95%: 합계 에이전트 57.61 [50.4, 64.5], 행동 29.35 [23.2, 36.3].</li>
+<li><strong>합계 열은 (126건, 58건) 가중 평균</strong>입니다. 13행 중 12행이 그렇고, <strong>SBS 행은 아닙니다</strong>(가중 평균 34.66, 표 28.14). 원인은 표 2의 <strong>SBS 손수 만든 에이전트 셀 53.44가 AAO 셀의 복사</strong>라는 것입니다. 28.14를 만드는 값은 Who&amp;When 표 1의 정답 없는 SBS 32.75입니다(<code>who_and_when 03</code> §7 표의 값). 즉 표 2의 한 셀은 오기입이고 합계 열은 바른 값으로 계산돼 있습니다.</li>
+<li><strong>Random 행은 Who&amp;When 표 1의 자리 바뀜을 그대로 옮겼습니다.</strong> Who&amp;When 재계산(<code>who_and_when 03</code> §3)으로 바른 값은 알고리즘 생성 단계 12.00, 손수 만든 에이전트 19.06입니다. 이 값들로 합계를 다시 가중하면 **무작위 에이전트 25.94(표 23.71), 행동 9.53(표 14.36)**입니다. 그러면 본문 &quot;무작위 대비 +104.4%&quot;(행동)는 +208%로, &quot;+142.3%&quot;(에이전트)는 +122%로 바뀝니다. 방향은 같고 행동 수준 무작위는 더 낮습니다.</li>
+<li>본문 상대 개선 산술은 맞지만 한 곳이 다릅니다: 에이전트 수준 무작위 대비는 (57.61−23.71)/23.71 = 143.0%이고 본문은 142.3%입니다. 손수 만든 행동 수준 &quot;+371.8%&quot;는 41.38/8.77이고 본문은 8.77을 &quot;정답을 준 step-by-step&quot;이라 하지만 8.77은 정답 없는 SBS입니다(정답 제공은 7.02).</li>
+<li><strong>&quot;모든 기준선을 모든 칸에서 이긴다&quot;는 표로 지지되지 않습니다.</strong> 알고리즘 생성 행동 수준에서 FAMAS 23.81(30/126)은 Step-by-step(G) 25.51보다 낮고 Binary search(G) 23.98과 같습니다. 본문 §5.3의 &quot;어느 LLM 방법, 어느 수준이든 FAMAS가 앞선다&quot;는 합계 열과 손수 만든 열에서만 맞습니다. 표 값만으로 한 비짝 Fisher(맞힌 수를 반올림, 개별 예측이 없어 짝 검정 불가)는 다음과 같습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>FAMAS</th>
+<th>최고 LLM 행</th>
+<th style="text-align:right">Fisher p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>손수 만든 에이전트</td>
+<td>36/58</td>
+<td>AAO(G) 55.17 (≈32/58)</td>
+<td style="text-align:right">0.57</td>
+</tr>
+<tr>
+<td>손수 만든 행동</td>
+<td>24/58</td>
+<td>SBS 8.77 (≈5/57)</td>
+<td style="text-align:right">7e-5</td>
+</tr>
+<tr>
+<td>알고리즘 생성 에이전트</td>
+<td>70/126</td>
+<td>AAO(G) 54.33 (≈68/126)</td>
+<td style="text-align:right">0.90</td>
+</tr>
+<tr>
+<td>알고리즘 생성 행동</td>
+<td>30/126</td>
+<td>SBS(G) 25.51 (≈32/126)</td>
+<td style="text-align:right">0.88</td>
+</tr>
+</tbody>
+</table>
+<p>에이전트 수준 두 칸과 알고리즘 생성 행동 수준은 LLM 최고값과 구분되지 않고, 손수 만든 행동 수준만 크게 높습니다. 단 이 칸은 단위 문제가 있습니다(§7).</p>
+<h2>2. 공개 저장소로 표 2를 다시 만들 수 있나</h2>
+<p>공개 <code>llm_cluster</code> 궤적과 <code>answers.txt</code>로 의심도를 다시 계산해 <code>expected_results</code>와 맞췄습니다.</p>
+<table>
+<thead>
+<tr>
+<th>표 2 셀 (맞힌 수)</th>
+<th>논문 v1</th>
+<th>우리 재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>손수 만든 58건</strong>, FAMAS 에이전트/행동</td>
+<td>36 / 24</td>
+<td>36 / 24</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>손수 만든, Ochiai / Tarantula / Jaccard / Dstar2 / Kulczynski2</td>
+<td>(36,15) (5,4) (34,13) (35,14) (36,14)</td>
+<td>(36,15) (5,4) (34,13) (35,14) (36,14)</td>
+<td><strong>12셀 모두 일치</strong></td>
+</tr>
+<tr>
+<td><strong>알고리즘 생성</strong>, FAMAS 에이전트/행동</td>
+<td>70 / 30 (분모 126)</td>
+<td>70 / 41 (분모 117)</td>
+<td>행동 불일치</td>
+</tr>
+<tr>
+<td>알고리즘 생성, Ochiai / Jaccard / Dstar2 / Kulczynski2 행동</td>
+<td>25 / 25 / 24 / 25</td>
+<td>38 / 38 / 37 / 38</td>
+<td>불일치</td>
+</tr>
+<tr>
+<td>합계 FAMAS 에이전트/행동</td>
+<td>106 / 54 (184건)</td>
+<td>106 / 65 (175건)</td>
+<td>에이전트만 일치</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>손수 만든 58건은 저자 결과를 한 건도 어긋남 없이 재현합니다.</strong> 따라서 우리 재구현은 공식 코드와 같은 계산입니다. 표 2의 변형 열을 &quot;공식만 바꾸고 λ·β·γ·α는 끈 것&quot;으로 읽는 해석도 맞습니다(이 해석에서 12셀이 모두 일치).</li>
+<li><strong>알고리즘 생성은 재현되지 않습니다.</strong> 공개 데이터는 117과제입니다(논문 126). 빠진 9건의 Who&amp;When 파일 번호는 5, 20, 28, 29, 35, 55, 68, 85, 108이고 이유는 알 수 없습니다. 117건에서 에이전트 70(논문과 같은 수)이 나오지만 행동은 41입니다(논문 30). 단순 SBFL 공식(Ochiai 등)의 행동 수준도 논문의 25가 아니라 38입니다. 공개 코드가 가리키는 라벨(<code>expected_results/algorithm_generated.txt</code>)이 v1 표를 만든 라벨과 다르거나 출판본에서 표가 고쳐졌을 가능성이 있습니다(추정, 출판본을 못 받아 확인하지 못함).</li>
+<li>그래서 이후 검정은 <strong>공개 저장소의 175과제</strong>(손수 만든 58, 알고리즘 생성 117)에 대한 것이고, 알고리즘 생성 결과를 v1 표의 근거로 읽으면 안 됩니다. 그림은 <code>own_repro_variants.png</code>.</li>
+</ul>
+<p><img src="figures/own_repro_variants.png" alt="own_repro_variants.png" /></p>
+<p class="cap">그림 1. 표 2 변형별 맞힌 수(논문 v1 대 공개 저장소 재계산)와 재실행 수 k의 영향. 손수 만든 58건은 일치, 알고리즘 생성은 불일치. 우리 재계산.</p>
+<h2>3. 통과 실행이 거의 없다: 스펙트럼의 &quot;통과&quot; 절반이 비어 있다</h2>
+<p>재실행 20회(원본 제외)의 통과 횟수를 <code>answers.txt</code>에서 셌습니다(<code>recompute_famas_results.json</code>의 <code>data_summary</code>).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">손수 만든 58</th>
+<th style="text-align:right">알고리즘 생성 117</th>
+<th style="text-align:right">합계 175</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>재실행 20회 모두 실패한 과제</td>
+<td style="text-align:right">38 (65.5%)</td>
+<td style="text-align:right">99 (84.6%)</td>
+<td style="text-align:right"><strong>137 (78.3%)</strong></td>
+</tr>
+<tr>
+<td>통과한 재실행 수 / 전체 재실행</td>
+<td style="text-align:right">120/1160 (10.3%)</td>
+<td style="text-align:right">49/2340 (2.1%)</td>
+<td style="text-align:right">169/3500 (4.8%)</td>
+</tr>
+<tr>
+<td>1회 이상 통과한 과제</td>
+<td style="text-align:right">20 (34.5%)</td>
+<td style="text-align:right">18 (15.4%)</td>
+<td style="text-align:right">38 (21.7%)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문은 재실행 성공률을 보고하지 않습니다. n_cs = 0(통과 실행이 없음)이면 Kulczynski2^λ = ½(n_cf^λ/(n_cf^λ+n_uf) + 1)이라 <strong>실패 실행들 사이의 (λ로 감쇠한) 포함 빈도에 단조</strong>입니다. 즉 78%의 과제에서 이 방법은 통과/실패 대비가 아니라 &quot;실패 재실행에서 자주 나오는 세 쌍&quot;을 고릅니다. Tarantula 변형이 2.7%인 이유가 이것입니다(통과 실행이 없으면 점수가 0이 되어 전부 동률, 5/184).</li>
+<li>통과 실행이 있는 과제에서 FAMAS가 더 낫다는 증거도 약합니다. 손수 만든: 통과 있는 20건 행동 11/20, 없는 38건 13/38(Fisher p=0.16). 알고리즘 생성: 있는 18건 행동 3/18, 없는 99건 38/99(p=0.11). 41건의 알고리즘 생성 행동 정답 중 38건이 통과 실행이 전혀 없는 과제에서 나왔습니다. 탐색적입니다.</li>
+<li>20회 모두 실패하는 과제는 &quot;원본 실패가 우연이 아니라 과제·시스템에 체계적&quot;일 때입니다. 이때 되풀이되는 행동은 그 체계적 행동이고, 원본에서만 일어난 우연한 오류는 반복되지 않으므로 이 방법으로는 원리상 찾기 어렵습니다(추론).</li>
+<li>그림은 <code>own_zero_success.png</code>.</li>
+</ul>
+<p><img src="figures/own_zero_success.png" alt="own_zero_success.png" /></p>
+<p class="cap">그림 2. 재실행 20회 중 통과가 한 번도 없는 과제의 비율. 공개 저장소 answers.txt 기준.</p>
+<h2>4. 단순 기준선과 비교 (공개 저장소 175과제, 같은 단위)</h2>
+<p>기준선은 모두 FAMAS와 <strong>같은 후보</strong>(원본 실패 궤적의 고유 세 쌍, 중앙값 손수 12.5개, 알고리즘 생성 5개)에서 만듭니다. 동률은 균등 분할의 기대 적중으로 셉니다(소수 적중). 차이는 과제 부트스트랩 95% 구간, 검정은 결정적 규칙이면 정확 McNemar(짝지은), 소수 적중이면 부호 반전 순열이고, 벤치·수준별로 7-8개 비교를 Holm으로 보정했습니다(<code>recompute_famas_results.json</code>의 <code>tests</code>).</p>
+<p><strong>행동(세 쌍) 수준.</strong> FAMAS: 손수 24/58 = 41.4% [29.6, 54.2], 알고리즘 생성 41/117 = 35.0% [27.0, 44.0], 합계 65/175 = 37.1% [30.3, 44.5].</p>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th style="text-align:right">손수 % (Holm p)</th>
+<th style="text-align:right">알고리즘 생성 % (Holm p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>균등 무작위</td>
+<td style="text-align:right">10.8 (&lt;0.001)</td>
+<td style="text-align:right">20.5 (0.009)</td>
+</tr>
+<tr>
+<td>원본에서 가장 자주 나온 세 쌍</td>
+<td style="text-align:right">23.8 (0.006)</td>
+<td style="text-align:right">23.5 (0.021)</td>
+</tr>
+<tr>
+<td><strong>커버리지만(재실행 포함 궤적 수 최다)</strong></td>
+<td style="text-align:right">20.7 (0.034)</td>
+<td style="text-align:right">29.9 (0.18)</td>
+</tr>
+<tr>
+<td>첫 세 쌍</td>
+<td style="text-align:right">3.4 (&lt;0.001)</td>
+<td style="text-align:right"><strong>49.6 (0.038, 기준선이 높음)</strong></td>
+</tr>
+<tr>
+<td>마지막 세 쌍</td>
+<td style="text-align:right">19.0 (0.029)</td>
+<td style="text-align:right">6.0 (&lt;0.001)</td>
+</tr>
+<tr>
+<td>단순 Ochiai(공식만, λβγα 끔)</td>
+<td style="text-align:right">25.9 (0.105)</td>
+<td style="text-align:right">32.5 (1.0)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>에이전트 수준.</strong> FAMAS: 손수 36/58 = 62.1% [49.2, 73.4], 알고리즘 생성 70/117 = 59.8% [50.8, 68.3], 합계 106/175 = 60.6% [53.2, 67.5].</p>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th style="text-align:right">손수 % (Holm p)</th>
+<th style="text-align:right">알고리즘 생성 % (Holm p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>균등 무작위(에이전트)</td>
+<td style="text-align:right">42.2 (0.036)</td>
+<td style="text-align:right">41.5 (&lt;0.001)</td>
+</tr>
+<tr>
+<td>첫 발화자</td>
+<td style="text-align:right">27.6 (0.001)</td>
+<td style="text-align:right"><strong>65.8 (1.0, 기준선이 높음)</strong></td>
+</tr>
+<tr>
+<td><strong>마지막 발화자</strong></td>
+<td style="text-align:right"><strong>58.6 (1.0)</strong></td>
+<td style="text-align:right">41.9 (0.004)</td>
+</tr>
+<tr>
+<td>최다 발화자</td>
+<td style="text-align:right">27.6 (0.001)</td>
+<td style="text-align:right">52.8 (0.73)</td>
+</tr>
+<tr>
+<td><strong>커버리지 최상위 세 쌍의 에이전트</strong></td>
+<td style="text-align:right"><strong>59.5 (1.0)</strong></td>
+<td style="text-align:right">57.7 (1.0)</td>
+</tr>
+<tr>
+<td>상수(표본 내 최빈 정답 에이전트: WebSurfer 34/58, Verification_Expert 17/117)</td>
+<td style="text-align:right">58.6</td>
+<td style="text-align:right">14.5</td>
+</tr>
+</tbody>
+</table>
+<p>판정:</p>
+<ol>
+<li><strong>에이전트 수준은 단순 규칙과 구분되지 않습니다.</strong> 손수 만든: 마지막 발화자 58.6%, 커버리지 최상위 에이전트 59.5%, 상수 WebSurfer 58.6%가 FAMAS 62.1%와 같은 수준(Holm p 1.0, 차이 [−14, +21]%p). 알고리즘 생성: 첫 발화자 65.8%가 오히려 높습니다(차이 −6.0%p [−17.1, +5.1], p 0.38). 이는 <code>who_and_when 03</code> §4, <code>whole_elephant 03</code> §3의 결론(최빈 상수·발화 순서 규칙과 LLM이 구분되지 않음)과 같습니다. FAMAS 에이전트 수준 이득은 균등 무작위 대비(+19%p)로만 성립합니다.</li>
+<li><strong>행동 수준은 손수 만든 58건에서 모든 단순 규칙을 넘습니다.</strong> 커버리지만 쓴 기준선보다 +20.7%p [5.2, 35.3](Holm 0.034). 여기서 α·β·γ·λ 보정이 일을 합니다. 그러나 <strong>단순 Ochiai와의 차이는 손수 +15.5%p [0.0, 31.0](McNemar 15 대 6, p=0.078, Holm 0.105), 합계 +6.9%p [0.6, 13.1](23 대 10, p=0.035, Holm 0.105)로 Holm 뒤 유의하지 않습니다.</strong> 새 공식이 일반 SBFL 공식보다 낫다는 주장(A5)은 방향은 맞지만 이 표본에서 확정되지 않습니다.</li>
+<li><strong>알고리즘 생성에서는 &quot;첫 세 쌍&quot; 규칙(49.6%)이 FAMAS(35.0%)보다 높습니다</strong>(−14.5%p [−24.8, −4.3], Holm 0.038). 이 부분집합은 실패 단계가 앞쪽에 몰려 있습니다(<code>who_and_when 03</code> §1: 실패 단계 중앙값 2, 0단계 15.9%). FAMAS는 공식만 바꾼 단순 공식(32.5%)과도 구분되지 않습니다(+2.6%p, p=0.55). 그림: <code>own_action_baselines.png</code>, <code>own_agent_baselines.png</code>.</li>
+<li>단순 기준선 중 &quot;첫·마지막 세 쌍&quot;, &quot;원본 최다&quot;, &quot;커버리지&quot;는 정답 라벨을 쓰지 않는 규칙이고, 상수 에이전트는 표본 내 정답 분포를 본 값입니다(표본 내 기준).</li>
+</ol>
+<p><img src="figures/own_action_baselines.png" alt="own_action_baselines.png" /></p>
+<p class="cap">그림 3. 행동 수준: FAMAS(Wilson 95% 구간)와 단순 기준선. 초록은 FAMAS가 높고 Holm 5% 유의, 빨강은 기준선이 높음.</p>
+<p><img src="figures/own_agent_baselines.png" alt="own_agent_baselines.png" /></p>
+<p class="cap">그림 4. 에이전트 수준: FAMAS와 단순 기준선.</p>
+<h2>5. 변형·재실행 수·λ (공개 저장소 175과제)</h2>
+<ul>
+<li>표 3 절제(맞힌 수, 에이전트/행동): 전체 106/65, γ 끔 102/63, β 끔 100/61, λ 끔 104/55, 공식만(K) 104/52. 논문은 106/54, 106/51, 103/51, 104/43, 100/39입니다. 구성 요소를 빼면 행동 수준이 떨어지고 λ를 뺄 때 가장 떨어지는 방향은 재현됩니다. 크기는 알고리즘 생성 데이터 차이로 비교할 수 없습니다.</li>
+<li><strong>재실행 수 k.</strong> 20개 중 k개를 무작위로 고르고 원본은 유지, 100회 반복(공식 <code>subsample.py</code>와 같은 방식). 맞힌 수 평균(표준편차): k=5 에이전트 96.1(3.5), 행동 61.3(3.2); k=10 99.6(2.8), 61.1(2.7); k=15 101.5(2.3), 61.9(2.3); k=20 106, 65. 에이전트 수준은 논문과 같은 증가 경향입니다(논문 99.6, 101.4, 104.6). <strong>행동 수준은 k=5에서 15까지 거의 평평합니다</strong>(논문 46.0, 47.6, 50.8). 재실행을 줄여도 거의 영향이 없다면 재실행 비용(§8)을 줄일 여지가 있다는 뜻입니다. 재실행 선택에 따른 변동은 표준편차 2.3–3.5과제(1.3–2.0%p)로, 논문 그림 4의 min–max 범위와 같은 크기입니다.</li>
+<li><strong>λ.</strong> 0.65에서 1.00까지 행동 61, 63, 63, 64, 64, 65, 65, 60 (에이전트 105–106, 1.0에서 102). 논문(47에서 54, 1.0에서 46)과 같은 모양입니다. 단 λ=0.9는 평가 데이터에서 고른 값이고 별도 검증 집합이 없습니다.</li>
+<li><strong>지표의 동률 처리.</strong> 논문은 &quot;동률 없는 1위&quot;만 맞힌 것으로 센다고 쓰지만 공식 <code>metric.py</code>는 평균 순위를 <code>int()</code>로 잘라 2-동률 1위도 1위로 셉니다. 우리 재계산에서 FAMAS 최상위 동률은 175과제 모두 0이고 엄격 판정과 공식 판정의 차이는 알고리즘 생성 에이전트·행동 각 1건뿐입니다(106 대 105, 65 대 64). 영향은 무시할 수 있습니다. 단 공식 변형 중 Ochiai, Jaccard 등은 엄격 판정에서 더 낮습니다(Ochiai 에이전트 104에서 91, 행동 53에서 44).</li>
+</ul>
+<h2>6. 라벨 품질의 영향</h2>
+<ul>
+<li>이 평가의 정답은 <strong>Who&amp;When 사람 라벨을 저자가 (에이전트, 행동 라벨, 상태) 세 쌍으로 바꾼 값</strong>입니다(<code>expected_results</code>). 알고리즘 생성은 정답 세 쌍이 Who&amp;When <code>mistake_step</code>의 위치에 있는 세 쌍과 117건 중 113건 일치하고, 정답 에이전트가 Who&amp;When <code>mistake_agent</code>와 같은 것은 101/117입니다(나머지 16건은 이름 표기 차이로 보이나 확인하지 않음). 손수 만든은 에이전트가 55/58 일치하고 단계 위치 대응은 군집 파일의 <code>index</code>가 원 로그 번호와 맞지 않아 확인하지 못했습니다(2/58). 즉 <strong>세 쌍 라벨의 변환 규칙은 코드에 없습니다.</strong></li>
+<li>손수 만든 GAIA 29건 중 14건은 라벨이 불확실하다는 <code>dover C1</code>은 FAMAS 평가에도 그대로 적용됩니다. 불확실한 라벨이 정답으로 쓰이면 FAMAS의 손수 만든 행동 수준 41.4%는 상한이 낮아지거나 우연히 맞은 것을 포함합니다. 우리는 라벨별 불확실 목록이 없어 영향을 수치로 낼 수 없습니다.</li>
+<li>재실행 통과 판정 Ω는 정답과 비교한 <code>answers.txt</code>의 True/False이고, 이 판정이 정확 일치인지 사람 검사인지는 공개되지 않았습니다(<code>answers.txt</code>에 <code>RUNTIM-EERROR</code>, <code>wrong answer</code> 같은 문자열이 답으로 기록됨).</li>
+</ul>
+<h2>7. 행동 수준 정확도는 LLM 기준선과 같은 양이 아니다</h2>
+<ul>
+<li>Who&amp;When의 LLM 기준선(표 2의 LLM 행)은 <strong>단계 번호</strong>를 맞힙니다. FAMAS 평가는 <strong>군집된 세 쌍 유형</strong>을 맞힙니다. 공개 데이터에서 정답 세 쌍이 원본 궤적에 둘 이상의 단계로 나타나는 과제가 손수 만든 23/58, 알고리즘 생성 9/117이고, 세 쌍이 같으면 어느 단계든 같은 후보 하나로 셉니다. 즉 후보 수가 단계 수보다 작고(손수 중앙값 12.5, 원본 궤적 길이 중앙값 16.5) 같은 유형의 반복이 합쳐집니다.</li>
+<li>그래서 FAMAS의 손수 만든 행동 41.4%와 LLM의 5–9%, 무작위 4.16%(단계 균등)는 같은 양이 아닙니다. 같은 단위의 균등 무작위는 10.8%(위 §4)이고 FAMAS는 이를 +30.6%p 넘습니다. &quot;LLM보다 4배 이상&quot;이라는 읽기는 단위가 같다는 가정이 필요합니다. 우리는 LLM의 단위 변환을 할 수 없습니다(개별 예측 비공개).</li>
+</ul>
+<h2>8. 비용(모델 호출 수) 추정</h2>
+<ul>
+<li>논문 보고: 과제당 평균 105분(손수 만든 248분, 알고리즘 생성 38분). 우리는 시간을 재지 않았습니다.</li>
+<li><code>answers.txt</code>의 실행 단계 수로 재실행의 크기를 셀 수 있습니다: 손수 만든 과제당 재실행 20회 합계 평균 953단계(중앙값 1,077, 회당 약 48), 알고리즘 생성은 정확히 200단계(회당 10, 단계 상한). 175과제 합계 약 78,650단계의 MAS 실행입니다. 거기에 로그 청크마다 요약 LLM 호출과 군집 호출이 21개 궤적만큼 붙습니다(청크 수는 공개되지 않음).</li>
+<li>LLM 귀인 기준선은 과제당 한 번(All-at-once, 약 17k 토큰 입력, <code>who_and_when 03</code> §7)에서 수십 번(Step-by-step)입니다. 즉 <strong>FAMAS와 LLM 기준선은 호출 수가 맞춰진 비교가 아닙니다.</strong> LLM 귀인을 같은 횟수(20회) 표집해 다수결하는 기준선, 또는 재실행 20회를 쓰는 다른 단순 방법(예: 커버리지 빈도, §4)은 논문에 없습니다. 우리 재계산에서 커버리지 빈도는 에이전트 수준에서 FAMAS와 같은 수준이었습니다.</li>
+</ul>
+<h2>9. 한계와 확인되지 않은 것</h2>
+<ul>
+<li>공개 저장소는 175과제이고 v1 표(184과제)와 다릅니다. 출판본(22쪽)은 받지 못했습니다. 손수 만든 58건의 12셀이 정확히 일치한 것이 이 부분집합에서 v1 표와 공개 데이터가 같은 상태임을 보입니다.</li>
+<li>재실행, 요약, 군집은 재현하지 않았습니다. 모든 결과는 저자가 만든 군집 궤적을 입력으로 한 스펙트럼 단계입니다. 군집 품질(같은 행동을 같은 라벨로 합쳤는가)은 검증하지 못했습니다.</li>
+<li>LLM 기준선과의 직접 비교는 짝 검정이 불가능합니다(예측 비공개). 위 Fisher는 비짝이고 맞힌 수는 표 퍼센트에서 반올림한 근사입니다.</li>
+<li>단순 기준선 검정은 과제 175건(손수 58건은 한 시스템, 한 모델)이라 구간이 넓고, 8개 비교를 Holm으로 보정했지만 기준선 선택(후보 규칙의 폭)에 대한 보정은 아닙니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공개 코드 대조 (D1–Dn)</h1>
+<p>대상: github.com/geyu00/FAMAS 커밋 <code>9e4fd182</code>(2026-04-08, 라이선스 표기 없음). 저장소는 FSE 출판본 제목(&quot;Spectrum-based Failure Attribution for Multi-Agent Systems&quot;)을 쓰고 있어 <strong>arXiv v1이 아니라 출판본에 맞춘 코드·데이터일 가능성</strong>이 있습니다(추정). sparse checkout(코드, <code>expected_results/</code>, <code>answers.txt</code>, <code>llm_cluster/</code>, 26 MB)으로 받았고 <strong>코드는 실행하지 않았습니다.</strong> 대조는 정적 읽기와, 같은 계산을 옮긴 <code>analysis/famas_core.py</code> 재구현의 결과 비교입니다.</p>
+<h2>수식 대조</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 2 γ = n_c(η)/n_c(agent)</td>
+<td><code>failure_attribution.py</code>: <code>a1 = nc / presence_map[agent]</code> (과제 21개 궤적 중 그 에이전트가 나타난 궤적 수)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>식 3 β = f(η)/f(agent)</td>
+<td><code>a2 = cc / count_map[agent]</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>식 4 α = 1 + log_{1/λ} f_ij</td>
+<td><code>score *= 1 + math.log(m, 1/λ)</code> (m≠0일 때). λ=1이면 <code>score *= m</code>으로 따로 처리</td>
+<td>일치 (λ=1 처리는 논문에 없음)</td>
+</tr>
+<tr>
+<td>식 5 n_cf^λ = Σ λ^(f−1)</td>
+<td><code>lambda_value**(matrix−1)</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>식 6–7 Kulczynski2^λ와 곱</td>
+<td><code>Kulczynski2.compute(w_ncf, w_ncs, w_Nf, w_Ns)</code> 후 α, (1+γ), (1+β) 곱. n_uf는 감쇠하지 않음(w_Nf = Nf − ncf + w_ncf)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 1의 5개 공식</td>
+<td><code>formulas.py</code>. Tarantula는 Ns 또는 Nf가 0이면 0점, Dstar2는 분모 0이면 +inf</td>
+<td>일치(아래 D8)</td>
+</tr>
+<tr>
+<td>상위 1개, 동률 없음</td>
+<td><code>metric.py</code>: 순위를 <code>int(평균 순위)</code>로 저장하고 <code>== 1</code>로 셈</td>
+<td><strong>다름</strong> (D4)</td>
+</tr>
+</tbody>
+</table>
+<h2>차이 목록</h2>
+<ul>
+<li><strong>D1 과제 수.</strong> 논문 184건(알고리즘 생성 126 + 손수 만든 58). 공개 데이터 175건(117 + 58). 빠진 Who&amp;When 파일 번호 9개: 5, 20, 28, 29, 35, 55, 68, 85, 108. 이유 기재 없음. 영향: <code>03</code> §2. (심각도 높음: 합계 열 재현 불가)</li>
+<li><strong>D2 알고리즘 생성 결과가 v1 표와 다름.</strong> 117건에서 에이전트 70/117(논문 70/126), 행동 41/117(논문 30/126), 단순 공식 행동 38(논문 25). 손수 만든 58건은 12셀이 모두 일치. 공개 라벨(<code>expected_results/algorithm_generated.txt</code>)이 v1 라벨과 다르거나 출판본에서 개정됐을 가능성(추정). 출판본을 못 받아 확인하지 못함.</li>
+<li><strong>D3 행동 수준 정답이 단계가 아니라 세 쌍.</strong> <code>expected_results/*.txt</code>는 과제마다 <code>{agent, action, state}</code> JSON 하나입니다. <code>metric.py</code>는 결과 파일에서 이 문자열이 같은 줄의 순위를 읽습니다. 원본 궤적의 같은 세 쌍은 한 후보로 합쳐지므로(<code>sbfl_martix.py</code>의 <code>set</code>) 같은 유형이 여러 단계에 있어도 하나로 셉니다(손수 23/58, 알고리즘 생성 9/117 과제에서 정답 세 쌍이 둘 이상 단계에 나타남). Who&amp;When의 단계 번호에서 세 쌍으로 바꾸는 규칙은 코드에 없습니다. 알고리즘 생성은 정답 세 쌍이 <code>mistake_step</code> 위치의 세 쌍과 113/117 일치(<code>03</code> §6).</li>
+<li><strong>D4 동률 처리.</strong> 논문 §5.1은 &quot;동률 없는 1위&quot;. <code>metric.py</code> 행동 수준은 평균 순위의 정수 부분이 1이면 맞힘이라 2-동률 1위도 맞힘. 에이전트 수준은 정수 순위 ≤1인 줄 중 정답 에이전트가 하나라도 있으면 맞힘(관대). 이 데이터에서 FAMAS 최상위 동률이 0건이라 영향 최대 1건.</li>
+<li><strong>D5 통과 판정 Ω 코드가 없음.</strong> <code>answers.txt</code>의 <code>i ### True/False ### 단계 수 ### 답</code> 줄을 그대로 읽습니다. 판정 방법(정확 일치, 사람)은 저장소에 없습니다.</li>
+<li><strong>D6 재실행이 저장소에 없음.</strong> README: &quot;does not implement trajectory replay itself&quot;. 재실행에 쓴 모델·설정·MAS 구현은 논문과 저장소 어디에도 없습니다. 재실행 로그(<code>jsonl/</code>, 132 MB)는 저장소에 있으나 받지 않았습니다.</li>
+<li><strong>D7 요약·군집 모델.</strong> 논문 Qwen2.5-72B. 저장소 README 예시는 <code>gpt-4o-mini</code>(OpenAI)와 <code>deepseek-chat</code>입니다. 공개 <code>llm_cluster/</code> 결과를 만든 모델은 적혀 있지 않습니다.</li>
+<li><strong>D8 전처리 규칙이 논문에 없음.</strong> (a) <code>Computer_terminal</code> 에이전트의 줄을 버림. (b) <code>algorithmgenerated_plan</code> 그룹만 빼고 모든 궤적의 첫 줄을 버림(<code>sbfl_martix.py</code>). (c) 같은 에이전트·행동·상태를 한 번만 쓰고 횟수는 빈도 행렬로. (d) <code>Dstar2</code>는 분모 0에서 +inf를 반환해 여러 세 쌍이 동시에 inf가 되는 동률이 생길 수 있음(변형의 점수 계산이며 FAMAS 본체는 해당 없음).</li>
+<li><strong>D9 부분표집 실험.</strong> <code>subsample.py</code>는 원본 궤적을 항상 유지하고 재실행 k개를 무작위로 고르고 <code>all.tuple</code>(전체 21개의 세 쌍 목록)은 그대로 둡니다. 논문 그림 4와 같은 설계로 보입니다. 우리 재구현(100회)에서 행동 수준이 k=5–15에서 평평(61.3, 61.1, 61.9)해 논문 그림 4(46.0, 47.6, 50.8)와 다릅니다. 알고리즘 생성 데이터가 다르기 때문일 가능성이 큽니다(D2).</li>
+<li><strong>D10 코드에 없는 것.</strong> 단순 기준선(무작위 외), 신뢰 구간, LLM 기준선(Who&amp;When의 코드 사용). 표 2의 LLM 행은 이 저장소로 만들 수 없습니다.</li>
+</ul>
+<h2>우리 재구현의 일치 점검</h2>
+<ul>
+<li>손수 만든 58건에서 표 2의 6방법 x 2수준 = <strong>12셀이 정확히 일치</strong>하고, FAMAS 전체 점수의 에이전트·행동 맞힌 수가 같습니다(36, 24). 따라서 <code>famas_core.py</code>는 공식 스펙트럼 계산과 같습니다.</li>
+<li>알고리즘 생성은 D1–D2 때문에 비교할 수 없습니다.</li>
+</ul>
+</section></body></html>
