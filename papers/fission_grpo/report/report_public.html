@@ -1,0 +1,866 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fission-GRPO 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Fission-GRPO: 실행 오류 회복을 GRPO 안에서 가르치기 (arXiv:2601.15625) 분석 리포트</h1>
+<p class="meta">Zhang 외 8명 (홍콩중문대, Xiaohongshu) · ACL 2026 본회의 long (Proceedings of the 64th ACL, Volume 1, pp. 40477-40491, 2026-07-02~07, aclanthology.org/2026.acl-long.1880에서 제목·저자 확인 2026-12-06) · 분석 판 ACL Anthology 15쪽(arXiv v2와 본문 같음, v1은 BFCL만 평가) · 공식 코드 github.com/zxzadm/Fission-GRPO (커밋 ebcf553) · 분석일 2026-12-06 · arXiv·Anthology CC BY 4.0 (논문 그림 미게재, 우리가 그린 그래프만)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법.</strong> GRPO 학습 중 정답 호출과 어긋난 롤아웃을 &quot;오류&quot;로 보고, 정답 호출을 입력으로 받는 오류 시뮬레이터(Qwen3-32B SFT)가 만든 진단 문장을 붙인 교정 맥락에서 G′개 회복 롤아웃을 다시 뽑아 같은 GRPO 목적식으로 갱신합니다(식 1–6, <code>01</code> §2).</li>
+<li><strong>BFCL 이득의 방향은 일관되지만 표본 오차 위인지는 가정에 달렸습니다.</strong> 8B 42.75 → 46.75(+32과제/800), 3개 크기 모두 GRPO보다 높고 12개 범주 칸 중 11칸이 높습니다. 단일 실행이라 비짝 p 0.07–0.12이고, 최강 기준선(Dr.GRPO, AWPO) 대비 +15–17과제는 구별되지 않습니다(<code>03</code> §3).</li>
+<li><strong>회복률 +5.7은 정확도 이득 +4.0의 일부일 뿐입니다.</strong> 정확도 증분은 one-shot +1.75, 회복률 효과 +2.72, 오류 빈도 효과 −0.47로 나뉘고, 회복률은 오류가 난 과제에서만 잰 사후 조건부 비율입니다. 표준 GRPO만으로도 회복률이 19.9에서 37.0으로 올랐습니다(<code>03</code> §4).</li>
+<li><strong>평가가 학습 분포에 가깝습니다.</strong> 공개 학습 파일 630개의 도구 라이브러리 11개 중 8개가 BFCL multi-turn 백엔드의 도구 이름을 그대로 가지며(505행, 80%) 정답 호출의 44.5%가 BFCL 이름 도구입니다. 질의 문장은 겹치지 않습니다(<code>03</code> §7).</li>
+<li><strong>&quot;오류&quot;는 실행 오류가 아니라 정답 호출과의 불일치이고, 피드백은 정답 값을 알려 줍니다.</strong> 환경 실행이 없고, 공개 코드의 시뮬레이터 프롬프트는 BFCL 환경의 오류 문구를 정확히 쓰라고 지시합니다(<code>03</code> §7–§8, <code>04</code> D4).</li>
+<li><strong>계산량 맞춤은 갱신 수만 맞췄습니다.</strong> 표 4의 GRPO(41.75)가 표 1의 GRPO(42.75)와 다르고, 갱신 수 432·312를 N에서 유도할 수 없습니다(<code>03</code> §5). 같은 잘못된 호출의 반복 감소는 정량화되지 않았습니다(<code>03</code> §10).</li>
+<li><strong>TAU 일반화는 3시행 평균으로 추정되고 칸 대부분이 표본 오차 안입니다.</strong> 15칸 중 9칸이 크기 안 최고이고 4B·8B 10칸 대 GRPO는 Holm 뒤 대부분 비유의입니다(<code>03</code> §2, §6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 학습, 모델 호출, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 인쇄된 표와 공개 학습 파일(207 KB)을 재계산했고 최대 RSS 75 MB, 수 초입니다.</li>
+<li><strong>재현이 어렵습니다.</strong> 시뮬레이터 가중치, 체크포인트, 평가 결과 파일이 공개되어 있지 않고, 학습에는 8×H800급 GPU가 필요합니다. 공개 코드는 논문과 보상 식, KL 항, 오류 임계값이 다릅니다(<code>04</code>).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Robust Tool Use via Fission-GRPO (arXiv:2601.15625)</h1>
+<p>분석 판은 <strong>ACL Anthology 판</strong>(2026.acl-long.1880, 15쪽, pp. 40477–40491)입니다. arXiv v2(2026-04-20, 15쪽)와 본문·표 숫자가 같고 쪽 머리글과 쪽 번호만 다릅니다(<code>pdftotext -raw</code>로 단어 단위 diff, 차이 74단어가 모두 머리글·쪽 번호). arXiv v1(2026-01-22, 13쪽)은 제목이 같은 같은 논문이지만 실험 범위가 다릅니다(아래 §6). 근거 위치는 ACL 판의 절·표·식 번호입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li><strong>관찰.</strong> 작은 모델은 도구 호출이 실행 오류를 내면 오류 메시지를 해석하지 못하고 같은 잘못된 호출을 반복한다고 주장합니다(초록, §1, 그림 1a). 그림 1b는 BFCL v4 Multi-Turn에서 &quot;오류가 한 번이라도 난 과제의 성공률&quot;(error recovery rate)이 Qwen3-8B 약 20%(그림 1b 값 18.2, 23.3, 21.3, 16.8의 평균 19.9), Claude Sonnet 4 약 48%(39.7, 49.4, 56.5, 47.1의 평균 48.2)라고 보입니다. 본문 §1은 &quot;Claude Sonnet 4 exceeds 50%&quot;라고 쓰지만 인쇄된 네 값의 평균은 48.2이고 50을 넘는 값은 하나입니다.</li>
+<li><strong>기존 방법의 한계(저자 주장).</strong> (a) 표준 GRPO는 오류를 희소한 음의 보상으로만 쓰고, 한 그룹이 모두 실패하면 그룹 내 분산이 0이라 기울기가 사라집니다(§1, §2.1). (b) 사전 수집한 오류 수정 데이터(ToolACE, xLAM, LoopTool)는 정책이 바뀌면 오류 분포가 어긋납니다(§1, §2.2). 둘 다 직접 실험으로 확인하지는 않았습니다(§3 이하에 오프라인 오류 수정 데이터 기준선이 없음).</li>
+</ul>
+<h2>2. 방법</h2>
+<p>세 단계 폐루프입니다(그림 2, §3.3, 알고리즘 1).</p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>하는 일</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 탐색</td>
+<td>질의 x마다 G개 롤아웃을 뽑아 표준 GRPO 갱신(식 1). 모든 롤아웃을 2단계로 넘김</td>
+<td>§3.3.1</td>
+</tr>
+<tr>
+<td>2 오류 식별·교정 표본 구성</td>
+<td>오류 집합 E = {R_corr &lt; δ_corr 또는 R_fmt = 0}(식 4, δ_corr = 1). 형식 오류는 고정 문자열, 의미 오류는 학습된 오류 시뮬레이터 S_φ가 <code>f ← S_φ(x, τ_err, τ_gt)</code>로 진단 문자열을 만듦. 교정 맥락 x_corr = [x; τ_err; f]. (x, τ_err) 해시로 중복 제거, LIFO 버퍼</td>
+<td>§3.3.2</td>
+</tr>
+<tr>
+<td>3 교정 배치 학습(fission)</td>
+<td>버퍼가 트리거 크기에 차면 가장 최근 x_corr를 꺼내 각각 G′개 회복 롤아웃을 뽑고(식 5) 그룹 내 정규화한 이점으로 같은 클리핑 목적식을 최적화(식 6)</td>
+<td>§3.3.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>식 1.</strong> GRPO 목적: J(θ) = E[ (1/G) Σ Â(τ_i) · π_ratio − β D_KL ], Â = (R − μ_R)/(σ_R + ε).</li>
+<li><strong>식 2.</strong> 보상 R(τ, t) = (1/3)[w_fmt(t) R_fmt + w_corr(t) R_corr + R_len], R ∈ [0, 2]. R_fmt는 XML/JSON 형식 이진, 가중 최대값이 훈련이 진행되며 3에서 2로 줄고, R_corr 가중은 2에서 3으로 늘고, R_len는 목표 길이에서 최대인 구간별 가우시안(§3.2).</li>
+<li><strong>식 3.</strong> R_corr = α·I(N = N*) + (1−α)·(1/|M|) Σ F1(a, a*), α = 0.5, F1은 토큰 겹침(§3.2). <strong>공개 코드는 이 식과 다릅니다</strong>(<code>04</code> D1).</li>
+<li><strong>식 4.</strong> 오류 판정: R_corr(τ_i) &lt; δ_corr ∨ R_fmt(τ_i) = 0. δ_corr = 1이라 완벽하지 않은 호출은 모두 오류입니다(§4.1).</li>
+<li><strong>식 5·6.</strong> 교정 맥락에서 G′개 표본, 교정 그룹 내 정규화한 이점으로 식 1과 같은 형태. 표 4의 계산량 맞춤은 G′ = G로 둡니다(§4.6).</li>
+<li><strong>오류 시뮬레이터.</strong> Qwen3-32B를 SFT, 학습 표본 약 2K개는 (시스템 프롬프트·도구 명세·대화 상태, 실패 호출 τ_err, <strong>정답 호출 τ_gt</strong>, Claude Sonnet 4가 쓴 진단 문자열)로 이루어집니다(§3.3.2). 훈련과 추론 모두 시뮬레이터는 <strong>정답 호출 τ_gt를 입력으로 받습니다</strong>. 출력은 &quot;비누출&quot;(non-revealing) 설명으로 제한된다고 쓰지만(§1: &quot;parameter status expects value OPEN&quot;), 이 예는 정답 값 OPEN을 알려 줍니다.</li>
+<li><strong>보상 판정자.</strong> R_corr는 정답 호출과의 규칙 비교이고 LLM 판정자가 아닙니다. 회복 롤아웃의 보상도 같은 정답 호출과의 비교입니다. 즉 &quot;회복 성공&quot;은 &quot;정답 호출과 일치&quot;입니다.</li>
+</ul>
+<h2>3. 학습 데이터와 설정</h2>
+<ul>
+<li><strong>데이터(§4.1).</strong> Claude Sonnet 4로 11개 도메인 스키마(&quot;grounded in BFCL characteristics&quot;)를 만들고, 다회차 질의와 전체 궤적을 합성한 뒤 Claude Sonnet 4 일관성 검사, Qwen3-235B-A22B-Instruct-2507과 Kimi K2의 만장일치 검증을 거쳐 약 2,000개 궤적을 <strong>630개 의사결정 인스턴스</strong>로 줄였습니다. 궤적 길이 K는 (h_t, a_t) 단위로 분해됩니다.</li>
+<li><strong>학습(§4.1).</strong> Verl, 8×H800, 학습률 1e-6(코사인 워밍업), 배치 8, G = 8, 최대 프롬프트 12,800·응답 4,096 토큰, 온도 0.95, top-k 50. 시드 수, 총 에폭, 체크포인트 선택 기준은 본문에 없습니다.</li>
+<li><strong>평가(§4.1).</strong> BFCL v4 Multi-Turn(Base, Miss Func, Miss Param, Long Context 각 200과제, 오류 하나당 최대 20번 재시도 허용), TAU-Bench(Retail, Airline)와 TAU2-Bench(Retail, Airline, Telecom). 사용자 시뮬레이터는 GLM-5, 지표는 pass@1. 시행 수는 본문에 없습니다(<code>03</code> §2에서 인쇄 격자로 추정).</li>
+<li><strong>기준선(§4.1).</strong> GRPO, DAPO, Dr.GRPO, AWPO(4B·8B만), 외부 8B 도구 에이전트 ToolACE-2-8B와 BitAgent-8B(Qwen3 계열이 아니고 학습 데이터도 다름).</li>
+</ul>
+<h2>4. 실험 결과와 저자 해석</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>값(Qwen3-8B 중심)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>BFCL v4 Multi-Turn 전체·범주, TAU, TAU2, 3개 크기</td>
+<td>BFCL 전체 Base 28.75, GRPO 42.75, DAPO 43.12, Dr.GRPO 44.88, AWPO 44.50, <strong>Fission 46.75</strong> (1.7B 17.12→20.38, 4B 36.38→40.87)</td>
+</tr>
+<tr>
+<td>그림 3</td>
+<td>8B GRPO 대 Fission의 error recovery rate와 one-shot success rate</td>
+<td>회복률 4범주 평균 +5.7(Base +5.5, Long Context +11.8), one-shot 평균 +1.75</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>피드백 품질 절제: GRPO / Fission-Static(고정 문장) / Fission-Dynamic</td>
+<td>8B 42.75 / 44.00 / 46.75, 4B 36.38 / 37.25 / 40.87, 1.7B 17.12 / 17.75 / 20.38</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>시뮬레이터 교차 도메인(LLM 판정 1–5점), 사람 100개</td>
+<td>비누출 4.88 / 4.83, 사람 96% 비누출, κ = 0.71</td>
+</tr>
+<tr>
+<td>그림 4, 표 4</td>
+<td>교정 트리거 간격 N, 계산량 맞춤(G′ = G, 같은 총 갱신 수)</td>
+<td>N = 3: GRPO 41.75 대 Fission 46.75, N = 6: 43.75 대 46.12</td>
+</tr>
+<tr>
+<td>그림 7, §4.7</td>
+<td>BFCL multi_turn_base_1 한 과제의 Base/GRPO/Fission 비교</td>
+<td>Base 붕괴, GRPO 환각, Fission 능동 진단(<code>find</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>저자 해석: 성능 향상은 주로 오류 회복(§4.3)에서 오고, 정보량이 있는 피드백이 필요하며(§4.4), 이득은 같은 갱신 수에서도 유지되고(§4.6), TAU 계열에서도 일반화됩니다(§4.2).</p>
+<h2>5. 주장 목록과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>8B BFCL 전체 정확도 42.75 → 46.75 (+4.0), 회복률 +5.7</td>
+<td>초록, §4.2–4.3, 표 1, 그림 3</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>RL 기준선과 전용 에이전트를 능가</td>
+<td>§4.2, 표 1 (ToolACE-2-8B +9.75, BitAgent-8B +9.00)</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>one-shot 성공률은 유지·소폭 향상(+1.75)</td>
+<td>§4.3, 그림 3b</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>이득은 Fission 구조(Static)와 시뮬레이터 정보(Dynamic) 양쪽에서 옴</td>
+<td>§4.4, 표 2</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>시뮬레이터는 미학습 도메인에도 일반화하고 정답을 새지 않음</td>
+<td>§4.5, 표 3</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>같은 갱신 수에서도 GRPO보다 낫다</td>
+<td>§4.6, 표 4</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>TAU1·TAU2에서도 대부분 최고, 최대 +17.4</td>
+<td>§4.2, 표 1</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>학습된 모델은 능동 진단으로 회복한다</td>
+<td>§4.7, 그림 7 (과제 1개)</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>기존 방법이 반복 무효 호출로 붕괴한다</td>
+<td>초록, 그림 1a, §4.7 (반복 횟수를 정량화한 표는 없음)</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 판별 차이(arXiv v1 대 v2 = ACL)</h2>
+<ul>
+<li>v1(13쪽): BFCL v4 Multi-Turn 하나만 평가(&quot;evaluate exclusively on the BFCL v4 Multi-Turn&quot;). 표 1은 같은 BFCL 수치(1.7B/4B/8B의 Base, GRPO, DAPO, Dr.GRPO, Fission, 외부 8B)이고 AWPO 행과 TAU·TAU2 열이 없습니다. 초록은 &quot;4% overall accuracy gain&quot;까지만 쓰고 TAU를 언급하지 않습니다.</li>
+<li>v2·ACL(15쪽): AWPO 기준선(4B·8B), TAU·TAU2 평가, 표 3(시뮬레이터 교차 도메인과 사람 평가), 표 4(계산량 맞춤 비교)가 추가되었습니다. BFCL 수치는 v1과 동일합니다. 한계 절의 &quot;exclusively&quot; 서술이 &quot;remains within the domain of tool-calling agents&quot;로 바뀌었습니다.</li>
+<li>학회 판(ACL)은 v2에 쪽 머리글·번호만 더했습니다. v1과 v2의 제목은 같습니다.</li>
+</ul>
+<h2>7. 저자가 쓴 한계(Limitations)와 우리가 더한 한계</h2>
+<ul>
+<li>저자: 평가 범위가 도구 호출 에이전트에 한정, fission은 오류마다 G′개 롤아웃을 더 뽑는 계산 비용이 있음(§Limitations).</li>
+<li>우리가 더함(상세 <code>03</code>, <code>04</code>): 시드·구간 없음, 학습 도구 라이브러리 11개 중 8개가 BFCL 백엔드와 도구 이름을 공유(평가가 학습 분포에 가까움), 시뮬레이터가 정답 호출을 보고 BFCL 환경 오류 문구를 흉내 냄, 회복률이 사후 조건부 비율, 반복 무효 호출을 측정하지 않음, 공개 코드가 논문과 다름(보상 식, KL, 임계값, 시뮬레이터 가중치 미공개).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관련 분석</h1>
+<h2>1. 계보: 이 논문이 서 있는 자리</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>Fission-GRPO와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그룹 상대 RL</td>
+<td>GRPO(Shao 외 2024), DeepSeek-R1(Guo 외 2025)</td>
+<td>이 논문의 최적화 뼈대(식 1). 그룹이 모두 실패하면 이점이 0이 되는 문제를 DAPO(동적 표집), NGRPO(이점 보정), NTHR(음의 기울기 감쇠), Dr.GRPO(길이 편향)가 각각 다른 방식으로 다룸. 이 논문은 &quot;양의 안내가 없다&quot;는 점을 짚고 실패 궤적에 피드백을 붙여 새 표본을 만들어 해결</td>
+</tr>
+<tr>
+<td>도구 사용 RL</td>
+<td>AWPO(Lin 외 2025), ToolACE(Liu 외 2024), xLAM(Zhang 외 2025a), LoopTool(Zhang 외 2025b)</td>
+<td>정적 합성 데이터와 오류 수정 쌍을 오프라인으로 구성하는 쪽(ToolACE, xLAM, LoopTool)이 이 논문의 대조 대상. 그러나 기준선으로는 ToolACE-2-8B·BitAgent-8B <strong>공개 모델</strong>만 쓰고 같은 데이터·예산으로 학습한 오프라인 오류 수정 기준선은 없음</td>
+</tr>
+<tr>
+<td>오류 기반 합성·진단-수리</td>
+<td>Pan 외 2025, Xu 외 2025(추론), Su 외 2025, Huang 외 2025, Vuddanti 외 2025</td>
+<td>학습 시점 피드백으로 오류를 가르치는 계열. 이 논문은 &quot;시뮬레이터를 훈련 루프 안에 넣는다&quot;를 차이로 주장</td>
+</tr>
+<tr>
+<td>에이전트 자기 수정(추론 시)</td>
+<td>ReAct(Yao 외 2022), Reflexion(Shinn 외 2023)</td>
+<td>환경 피드백을 읽고 고치는 능력을 전제. 이 논문은 그 능력을 <strong>학습으로</strong> 키움. 추론 시 진단 주입과는 개입 시점이 다름</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>BFCL v4(Patil 외 2025), τ-bench(Yao 외 2024), τ²-bench(Barres 외 2025)</td>
+<td>오류 재시도를 허용하는 상호작용 벤치마크라서 선택했다고 서술(§4.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>이 논문의 새 부분(저자 주장)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GRPO 목적식과 클리핑</td>
+<td>Shao 외 2024</td>
+<td>식 6은 식 1과 같은 형태에 맥락만 교정 맥락으로 교체</td>
+</tr>
+<tr>
+<td>복합 보상(형식, 정확성, 길이)과 시간 의존 가중</td>
+<td>도구 RL 계열의 관행</td>
+<td>가중 일정(3→2, 2→3). 새 부분이라고 강조하지 않음</td>
+</tr>
+<tr>
+<td>오류 메시지를 맥락에 이어 붙여 재시도</td>
+<td>Reflexion류의 언어 피드백, 자기 수정 학습</td>
+<td>이 피드백을 RL 안에서 온폴리시로 재표집하고 LIFO 버퍼로 최신 오류를 먼저 소비</td>
+</tr>
+<tr>
+<td>학습된 환경 시뮬레이터</td>
+<td>WebEvolver(Fang 외 2025a) 등 world model 계열</td>
+<td>정답 호출을 입력으로 받아 진단 문자열을 만드는 오류 시뮬레이터(Qwen3-32B SFT)</td>
+</tr>
+<tr>
+<td>형식 오류의 결정적 메시지</td>
+<td>컴파일러·파서식</td>
+<td>고정 문자열(코드의 <code>format not right: ...</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소·이웃 저장소의 관련 분석</h2>
+<p>아래는 이 저장소의 분석과의 관계입니다(각 폴더 README 인용 카드를 읽음).</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../pararecover/">pararecover</a> (285)</td>
+<td><strong>가장 가까운 설정.</strong> 병렬 도구 호출의 중간 실패에서 한 번 다시 계획하는 응답을 LLM 판정 루브릭으로 채점하고 그 점수로 Qwen3-8B를 DPO. 오류 출처가 실제 롤아웃 2,812 + 주입 7,814이고 증강이 고유 쿼리 212개에서 나옴. Fission-GRPO는 오류를 정답 호출과의 규칙 비교로 정의하고(루브릭 아님) 시뮬레이터로 메시지를 만든다는 점이 다름. 둘 다 &quot;회복&quot;의 판정을 외부에 의존(ParaRecover: 같은 모델 계열 판정자, Fission: 정답 호출과의 일치)</td>
+</tr>
+<tr>
+<td><a href="../agentchaos/">agentchaos</a> (359)</td>
+<td>오류 주입의 분류(Error, Timeout, Empty, Truncate, Corrupt, Schema)와 영점 대조. Fission-GRPO의 의미 오류는 정답 호출과의 불일치 하나로 뭉쳐 있고 유형 분류가 없음(시뮬레이터 프롬프트의 4개 우선 범주: Dependency &amp; Sequence Violations, Parameter Hallucination, Schema &amp; Parameter Errors, Business Logic Errors만 있음)</td>
+</tr>
+<tr>
+<td><a href="../agent_abstain/">agent_abstain</a> (289)</td>
+<td>행동을 하지 말아야 할 때 하지 않는지(기권). Fission-GRPO의 학습 데이터에는 정답 호출이 빈 행이 0개(630개 모두 1–3개 호출)라 기권을 가르치지 않음</td>
+</tr>
+<tr>
+<td><a href="../reskill/">reskill</a></td>
+<td>실패 뒤 가설-패치-재시험으로 스킬 문서를 고치는 <strong>추론 시</strong> 수리. 같은 재시험 횟수의 기준선을 둔 점에서 Fission-GRPO의 계산량 맞춤보다 엄격</td>
+</tr>
+<tr>
+<td><a href="../tau_bench/">tau_bench</a>, <a href="../tau2_bench/">tau2_bench</a></td>
+<td>평가 벤치마크. τ-bench retail 115·airline 50과제, τ²-bench retail 114·airline 50·telecom 40과제(공개 snapshot의 <code>tasks.json</code>). 사용자 시뮬레이터가 LLM이라 pass^k의 변동이 크다는 점이 이미 지적됨. 이 논문은 GLM-5 시뮬레이터라 공식 리더보드와 직접 비교 불가</td>
+</tr>
+<tr>
+<td><a href="../react/">react</a>, <a href="../reflexion/">reflexion</a></td>
+<td>환경 피드백으로 고치는 추론 시 방식. Fission-GRPO는 이를 학습으로 대체하려는 시도</td>
+</tr>
+<tr>
+<td><a href="../trace_reward_hacking/">trace_reward_hacking</a>, <a href="../hack_verifiable_envs/">hack_verifiable_envs</a></td>
+<td>보상 해킹의 계측. Fission-GRPO는 정답 호출 비교 보상이라 &quot;호출 회피&quot;로 해킹하기 어렵지만(빈 호출은 0점) 해킹 점검을 하지 않았음(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td><a href="../deepseek_r1/">deepseek_r1</a></td>
+<td>GRPO의 규칙 검증 보상 선례(결정적 보상)</td>
+</tr>
+<tr>
+<td><a href="../confidence_dichotomy/">confidence_dichotomy</a></td>
+<td>도구 종류와 RL 틀이 겹쳐 해석이 약했던 사례. Fission-GRPO도 크기·방법이 한 모델씩이라 같은 종류의 단서</td>
+</tr>
+<tr>
+<td><a href="../eval_error_bars/">eval_error_bars</a>, <a href="../little_power/">little_power</a>, <a href="../statistical_precipice/">statistical_precipice</a>, <a href="../agentic_eval_randomness/">agentic_eval_randomness</a></td>
+<td>평가 통계 기준. 이 논문은 단일 실행·구간 없음이라 <code>03</code>에서 이 기준을 적용</td>
+</tr>
+<tr>
+<td><a href="../self_repair/">self_repair</a>, <a href="../cannot_self_correct/">cannot_self_correct</a>, <a href="../self_correction_survey/">self_correction_survey</a></td>
+<td>외부 피드백 없는 자기 수정은 어렵다는 근거. Fission-GRPO는 피드백(시뮬레이터)을 훈련 시점에만 쓰고 추론 시에는 환경 피드백만 받음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 가까운 대안과의 차이</h2>
+<ul>
+<li><strong>정답을 보고 힌트를 만드는 방식.</strong> Fission-GRPO의 교정 맥락은 정답 호출 τ_gt를 본 시뮬레이터가 만든 힌트를 포함합니다. 이는 정답을 힌트로 정책 맥락에 넣는 RL(hint-guided RL류)과 구조가 가깝습니다. 그런 기준선(정답 힌트를 넣은 GRPO, 실패 궤적 재학습, SFT)과는 비교하지 않았습니다. 공개 코드의 주석(<code>ray_trainer.py</code>, 교정 표본 구성부)은 &quot;교정 표본을 만들지 않고 오류 표본을 그대로 재학습하는&quot; 통제를 고려했음을 시사하지만(<code>04</code> D9) 논문에는 결과가 없습니다.</li>
+<li><strong>오프라인 오류 수정 데이터.</strong> 동기가 되는 &quot;정적 데이터는 낡는다&quot;는 주장(§1)을 같은 학습 예산의 오프라인 오류 수정 SFT·DPO와 직접 비교하지 않았습니다.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문(arXiv)</td>
+<td>arxiv.org/abs/2601.15625</td>
+<td>CC BY 4.0</td>
+<td>v1 2026-01-22, v2 2026-04-20</td>
+</tr>
+<tr>
+<td>논문(ACL Anthology)</td>
+<td>aclanthology.org/2026.acl-long.1880</td>
+<td>CC BY 4.0(2016년 이후 자료)</td>
+<td>ACL 2026 long, 2026-07-02~07</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/zxzadm/Fission-GRPO</td>
+<td>GitHub 라이선스 필드 null. 하위 폴더에 <code>verl_fission_exp/LICENSE</code>(Apache-2.0), <code>tau2-bench-main/LICENSE</code>(MIT, Sierra Research)</td>
+<td>별 5, 포크 0, 생성 2026-04-19, 마지막 push 2026-10-19, 커밋 <code>ebcf553</code>, 저장소 약 12 MB(받으면 57 MB)</td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>위 저장소 <code>data/multi_turn_data_630_train.parquet</code>(207 KB), <code>merged_output_single2000_multi_turn2000_4000samples_train.parquet</code>(4.7 MB, 논문에 없는 추가 자료)</td>
+<td>명시 없음</td>
+<td>630개가 논문 주 실험용(README)</td>
+</tr>
+<tr>
+<td>시뮬레이터 가중치·체크포인트·평가 로그</td>
+<td>없음</td>
+<td></td>
+<td>README에 &quot;Simulator weights are not included&quot;. HF에서 이름 검색 두 번으로 체크포인트를 찾지 못함</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>입력은 논문에 인쇄된 표(표 1·2·4, 그림 3, §4.5)와 공식 저장소의 학습 데이터 파일(630개)입니다. <strong>문항별·시행별 결과 파일은 공개되어 있지 않습니다.</strong> 그래서 모델 간 비교는 문항 짝이 없는 상태에서 (a) 비짝 검정(Fisher 정확 검정, Wilson 구간), (b) 짝지은 McNemar의 가능한 범위(불일치 쌍이 최소·최대일 때), (c) 같은 과제 결과의 상관 ρ를 가정한 정규 근사로 &quot;가능한 범위&quot;를 냅니다. 스크립트와 결과는 <code>analysis/recompute.py</code>, <code>recompute_results.json</code>, <code>data_overlap.py</code>, <code>query_overlap.py</code>입니다(모두 CPU, 최대 RSS 75 MB, 수 초). 모델 호출, 학습, 공식 코드 실행은 하지 않았습니다.</p>
+<h2>1. 표 산술</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BFCL 전체 = Base, Miss Func, Miss Param, Long Context 4범주의 단순 평균</td>
+<td>표 1의 19개 행 중 18개 일치. <strong>1.7B Base는 인쇄 7.80, 평균 7.875</strong>(0.075 차이, 인쇄 오류로 보임, 결론에 영향 없음)</td>
+</tr>
+<tr>
+<td>BFCL 범주 칸은 200과제</td>
+<td>모든 범주 칸이 0.5 단위(=1/200)로 일치, 전체는 800과제</td>
+</tr>
+<tr>
+<td>그림 3 평균</td>
+<td>회복률 +5.725(인쇄 5.7), one-shot +1.75(인쇄 1.75), 4범주 정확도 증분 평균 +4.0(인쇄 4.0)</td>
+</tr>
+<tr>
+<td>외부 에이전트와의 차</td>
+<td>46.75 − 37.00 = 9.75, 46.75 − 37.75 = 9.00 일치</td>
+</tr>
+<tr>
+<td>표 2의 증분</td>
+<td>Static − GRPO: +0.63(1.7B), +0.87(4B), +1.25(8B). Dynamic − Static: +2.63, +3.62(본문 인용 일치), +2.75</td>
+</tr>
+<tr>
+<td>표 4 대 표 1</td>
+<td><strong>표 4의 N = 3 GRPO(432 갱신)는 41.75, 표 1의 GRPO는 42.75.</strong> 같은 방법이 갱신 수에 따라 41.75–43.75(312 갱신 43.75)로 달라 최대 2.0점(16과제). Fission(432)은 표 1의 46.75와 같음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 시행 수와 격자 추정(TAU)</h2>
+<p>논문은 TAU 결과의 시행 수를 쓰지 않습니다(§4.1: &quot;report the pass@1 metric&quot;). 인쇄된 값이 k/n 격자에 맞는지로 n을 역추정했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>공개 τ·τ² snapshot의 과제 수</th>
+<th>모든 인쇄 값이 맞는 가장 작은 n</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TAU Retail</td>
+<td>115</td>
+<td>115(=345도 가능)</td>
+<td>한 시행 값도, 3시행 평균도 가능</td>
+</tr>
+<tr>
+<td>TAU Airline</td>
+<td>50</td>
+<td>250</td>
+<td><strong>8B Base의 23.2는 50·150 격자에 맞지 않음</strong>(58/250이면 맞음), 나머지는 50·150에 맞음. 인쇄 오류 또는 이 행만 다른 시행 수</td>
+</tr>
+<tr>
+<td>TAU2 Retail</td>
+<td>114</td>
+<td>114 격자에 맞지 않는 값 6개</td>
+<td>342(=3×114)에서 4B Fission 29.0만 어긋남(99/342 = 28.95, 반올림하면 28.9)</td>
+</tr>
+<tr>
+<td>TAU2 Airline</td>
+<td>50</td>
+<td>150</td>
+<td>12.7, 15.3, 26.7, 37.3은 50 격자에 불가능, 150(=3×50)에 일치</td>
+</tr>
+<tr>
+<td>TAU2 Telecom</td>
+<td>40</td>
+<td>120</td>
+<td>28.3, 26.7, 6.7은 40 격자에 불가능, 120(=3×40)에 일치</td>
+</tr>
+</tbody>
+</table>
+<p>세 칸(TAU Retail, TAU2 Airline, TAU2 Telecom)에서 &quot;3시행 평균&quot;과 일치하고 TAU2 Retail도 한 값을 빼면 일치합니다. 즉 TAU 값은 과제당 3시행 평균 pass@1일 가능성이 큽니다. <strong>이것은 추정이고 논문에 없습니다.</strong> 3시행이어도 같은 과제의 시행은 독립이 아니므로 아래 TAU 검정은 과제 수 n(보수적)과 3시행 n(낙관적) 두 가지로 냅니다.</p>
+<h2>3. BFCL: Fission 대 GRPO, 대 최강 기준선</h2>
+<p>각 칸은 단일 학습 실행(시드 수 미기재)의 결과입니다. n = 800(전체), 200(범주).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>성공 수(기준 → Fission)</th>
+<th>차(과제)</th>
+<th>Wilson 95%(Fission)</th>
+<th>비짝 Fisher p</th>
+<th>짝지은 McNemar p 범위(불일치 쌍 최소–최대)</th>
+<th>ρ = 0.3 / 0.5 / 0.7 근사 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.7B 전체, 대 GRPO</td>
+<td>137 → 163</td>
+<td>+26</td>
+<td>[17.7, 23.3]</td>
+<td>0.109</td>
+<td>3e-8 – 0.15</td>
+<td>0.046 / 0.019 / 0.002</td>
+</tr>
+<tr>
+<td>4B 전체, 대 GRPO</td>
+<td>291 → 327</td>
+<td>+36</td>
+<td>[37.5, 44.3]</td>
+<td>0.072</td>
+<td>3e-11 – 0.16</td>
+<td>0.027 / 0.009 / 0.001</td>
+</tr>
+<tr>
+<td>8B 전체, 대 GRPO</td>
+<td>342 → 374</td>
+<td>+32</td>
+<td>[43.3, 50.2]</td>
+<td>0.119</td>
+<td>5e-10 – 0.25</td>
+<td>0.054 / 0.023 / 0.003</td>
+</tr>
+<tr>
+<td>4B 전체, 대 AWPO(최강 기준선)</td>
+<td>310 → 327</td>
+<td>+17</td>
+<td></td>
+<td>0.414</td>
+<td>2e-5 – 0.53</td>
+<td>0.299 / 0.219 / 0.113</td>
+</tr>
+<tr>
+<td>8B 전체, 대 Dr.GRPO(최강 기준선)</td>
+<td>359 → 374</td>
+<td>+15</td>
+<td></td>
+<td>0.482</td>
+<td>6e-5 – 0.61</td>
+<td>0.368 / 0.287 / 0.169</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>세 크기 모두 Fission이 GRPO보다 높고, 12개 범주 칸 중 11칸이 높고 1칸이 같습니다</strong>(1.7B Miss Func). 12칸 부호 검정 p = 0.001이지만, 같은 모델의 범주들은 독립이 아니고 모델은 크기당 하나뿐입니다. 독립에 가까운 단위는 크기 3개(3/3, 양측 p = 0.25)입니다.</li>
+<li><strong>Holm(크기 3개, Fission 대 GRPO).</strong> 비짝 Fisher에서는 조정 p 0.22, 0.22, 0.22로 유의하지 않습니다. ρ = 0.5를 가정하면 0.037, 0.027, 0.037로 유의합니다. 그러니 &quot;같은 과제 결과가 중간 정도 이상 상관&quot;이면 GRPO 대비 이득은 구별되고, 그렇지 않으면 구별되지 않습니다. 불일치 쌍이 없어 가정을 확인할 수 없습니다.</li>
+<li><strong>최강 기준선 대비는 구별되지 않습니다.</strong> 8B에서 Dr.GRPO 대비 +15과제, 4B에서 AWPO 대비 +17과제이고 ρ = 0.7에서도 p 0.17, 0.11입니다. 초록의 &quot;RL 기준선을 능가&quot;는 GRPO에 대한 것은 방향이 일관되고, 가장 강한 기준선에 대한 것은 표본 오차 안입니다.</li>
+<li>범주별 단일 칸은 모두 비짝 p &gt; 0.12이고(최소 0.123), ρ = 0.7에서야 4칸(1.7B Base, 1.7B Long, 4B Miss Func, 8B Base)이 0.05 아래입니다.</li>
+<li><strong>같은 방법의 변동.</strong> GRPO(8B)는 갱신 수에 따라 41.75–43.75(표 1·4)이고 DAPO·Dr.GRPO·AWPO는 43.12–44.88입니다. 기준선 네 개의 범위(2.1점)가 GRPO 대비 이득(4.0점)의 절반 정도라, Fission의 +4.0 가운데 일부는 &quot;어떤 RL 변형을 고르느냐&quot;의 변동과 겹칩니다.</li>
+</ul>
+<p><img src="figures/own_bfcl_overall.png" alt="BFCL 전체" /></p>
+<p class="cap">그림 1. 표 1의 BFCL 전체(우리 그림, 막대 선은 Wilson 95%, n = 800).</p>
+<h2>4. 오류 회복률의 해석: 그림 3 분해</h2>
+<p>그림 3의 두 지표는 (a) one-shot success rate o = 오류 없이 성공한 과제 비율(전체 과제 기준), (b) error recovery rate r = 오류가 한 번이라도 난 과제에서의 성공률입니다(§4.3). 전체 정확도를 acc, 오류가 난 과제의 비율을 P라고 하면 <strong>acc = o + P·r</strong>이므로 인쇄값(acc는 표 1의 8B 범주 칸)에서 P를 역산할 수 있습니다(가정: o는 전체 과제 대비 비율. o가 오류 무발생 과제 대비 조건부 비율이면 값이 너무 높게 나와 이 가정이 가장 일관됩니다).</p>
+<table>
+<thead>
+<tr>
+<th>범주(8B)</th>
+<th>GRPO: acc / o / r / P(역산)</th>
+<th>Fission: acc / o / r / P</th>
+<th>Δacc</th>
+<th>Δo</th>
+<th>회복률 효과</th>
+<th>오류 빈도 효과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Miss Param</td>
+<td>36.0 / 23.0 / 34.5 / 0.377</td>
+<td>38.0 / 23.5 / 34.8 / 0.417</td>
+<td>+2.0</td>
+<td>+0.5</td>
+<td>+0.1</td>
+<td>+1.4</td>
+</tr>
+<tr>
+<td>Miss Func</td>
+<td>41.0 / 28.5 / 35.1 / 0.356</td>
+<td>43.5 / 29.5 / 40.4 / 0.347</td>
+<td>+2.5</td>
+<td>+1.0</td>
+<td>+1.9</td>
+<td>−0.4</td>
+</tr>
+<tr>
+<td>Base</td>
+<td>50.5 / 31.5 / 45.1 / 0.421</td>
+<td>57.5 / 33.5 / 50.6 / 0.474</td>
+<td>+7.0</td>
+<td>+2.0</td>
+<td>+2.3</td>
+<td>+2.7</td>
+</tr>
+<tr>
+<td>Long Context</td>
+<td>43.5 / 25.0 / 33.3 / 0.556</td>
+<td>48.0 / 28.5 / 45.1 / 0.432</td>
+<td>+4.5</td>
+<td>+3.5</td>
+<td>+6.6</td>
+<td>−5.6</td>
+</tr>
+<tr>
+<td><strong>평균(%p)</strong></td>
+<td></td>
+<td></td>
+<td><strong>+4.0</strong></td>
+<td><strong>+1.75</strong></td>
+<td><strong>+2.72</strong></td>
+<td><strong>−0.47</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Δ(P·r) = P_GRPO·Δr(회복률 효과) + ΔP·r_Fission(오류 빈도 효과)로 나눴습니다.</p>
+<ol>
+<li><strong>정확도 증분 +4.0의 구성.</strong> 오류 없이 성공(one-shot) +1.75(44%), 회복률 효과 +2.72(68%), 오류 빈도 효과 −0.47(−12%)입니다. 저자의 &quot;향상은 주로 오류 회복에서 온다&quot;(§4.3)는 방향은 맞지만, one-shot 증가가 약 4/9를 차지하므로 &quot;주로&quot;는 약합니다. 헤드라인 &quot;회복률 +5.7&quot;은 정확도 증분 +4.0에 곧바로 곱해지는 양이 아닙니다.</li>
+<li><strong>회복률은 사후(오류가 난 뒤) 조건부 비율입니다.</strong> 처치가 오류 발생 빈도 P를 바꾸므로 분모가 바뀝니다. Base는 P가 0.421에서 0.474로 늘고(오류에 걸린 과제가 늘고) Long Context는 0.556에서 0.432로 줄었습니다. Long Context의 회복률 +11.8은 가장 크지만 정확도 증분은 +4.5뿐이고 오류 빈도 효과가 −5.6입니다. 회복률만으로 처치의 순효과를 읽을 수 없습니다.</li>
+<li><strong>범주별 회복률의 표본이 작습니다.</strong> 역산한 오류 과제 수가 범주당 약 69–111개이고, 회복률의 Wilson 95% 구간이 서로 겹칩니다(Base [35.0, 55.9] 대 [40.7, 60.4], Long Context [25.3, 42.5] 대 [35.3, 55.8], Miss Param 34.5 대 34.8). 구간을 넣지 않은 그림 3의 막대 차이를 효과로 읽을 수 없습니다.</li>
+<li><strong>GRPO 자체가 회복률을 크게 올렸습니다.</strong> 그림 1b의 Qwen3-8B 기본 모델 회복률 평균 19.9와 그림 3a의 GRPO 모델 평균 37.0을 비교하면 GRPO만으로 +17.1이고 Fission의 추가분은 +5.7입니다(두 그림이 같은 범주 순서라는 가정, 그림 1b와 그림 3a의 값은 텍스트 레이어에서 읽음). &quot;표준 RL은 회복을 가르치지 못한다&quot;(§1)는 서술과 달리, 이 데이터에서는 표준 GRPO도 회복률을 두 배 가까이 올렸습니다. 8B 전체 정확도도 Base 28.75 → GRPO 42.75(+14.0) → Fission 46.75(+4.0)로, Fission의 몫은 Base 대비 총 이득의 22%입니다.</li>
+</ol>
+<p><img src="figures/own_fig3_decomposition.png" alt="그림 3 분해" /></p>
+<p class="cap">그림 2. 정확도 증분의 분해(우리 계산, 인쇄값 역산).</p>
+<h2>5. 피드백 절제(표 2)와 계산량 맞춤(표 4)</h2>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차</th>
+<th>과제 수</th>
+<th>비짝 Fisher p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Static − GRPO, 8B / 4B / 1.7B</td>
+<td>+1.25 / +0.87 / +0.63</td>
+<td>+10 / +7 / +5</td>
+<td>0.65 / 0.76 / 0.79</td>
+</tr>
+<tr>
+<td>Dynamic − Static, 8B / 4B / 1.7B</td>
+<td>+2.75 / +3.62 / +2.63</td>
+<td>+22 / +29 / +21</td>
+<td>0.29 / 0.15 / 0.20</td>
+</tr>
+<tr>
+<td>표 4, N = 3: Fission − GRPO(432 갱신)</td>
+<td>+5.00</td>
+<td>+40</td>
+<td>0.050(McNemar 범위 2e-12 – 0.14)</td>
+</tr>
+<tr>
+<td>표 4, N = 6: Fission − GRPO(312 갱신)</td>
+<td>+2.37</td>
+<td>+19</td>
+<td>0.37(McNemar 범위 4e-6 – 0.50)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>방향은 세 크기 모두 GRPO &lt; Static &lt; Dynamic으로 일관</strong>합니다. 단일 비교는 표본 오차 안입니다(크기별 p ≥ 0.15). 정적 문장만으로의 이득(+1.25)은 전체 이득 4.0의 31%이고, 시뮬레이터 정보가 나머지 69%입니다. Static의 이득은 &quot;fission 구조 자체가 가치 있다&quot;(§4.4)는 근거로 쓰였지만 5–10과제 수준입니다.</li>
+<li><strong>Static이 정말 통제인가.</strong> Static도 실패한 호출을 맥락에 넣고 일반 오류 문장을 붙여 재표집합니다. 이 구조가 주는 이득과 &quot;실패한 질의를 한 번 더 학습&quot;하는 이득은 구분되지 않습니다. 공개 코드에는 &quot;교정 표본을 만들지 않고 실패한 질의를 그대로 재학습&quot;하는 대안이 주석으로 남아 있어(<code>04</code> D9) 저자도 이 통제를 고려했지만 논문 결과에는 없습니다.</li>
+<li><strong>표 4는 같은 &quot;갱신 수&quot;일 뿐 같은 계산량이 아닙니다.</strong> (a) 교정 맥락은 실패한 호출과 피드백이 붙어 프롬프트가 길고(최대 12,800토큰) 토큰 수가 같지 않으며, (b) 오류 시뮬레이터 추론(Qwen3-32B)의 비용, 실제 시간, 토큰 수가 보고되지 않았고, (c) 정보 예산이 다릅니다(Fission은 정답 호출을 본 시뮬레이터의 힌트를 받음, GRPO는 못 받음).</li>
+<li><strong>갱신 수를 N에서 유도할 수 없습니다.</strong> §4.6은 &quot;234 표준 갱신 고정, N만 변화&quot;라고 하는데 N = 3이면 교정 갱신은 최대 78회(234/3)라 합계가 최대 312입니다. 표 4의 N = 3은 432, N = 6이 312입니다. 공개 런처의 기본은 <code>total_epochs=5</code>, 배치 8, 630개(에폭당 약 79스텝, 약 394스텝)이고 N 기본값은 4입니다(<code>04</code> D6). 표 1 Fission이 어느 N과 갱신 수의 실행인지, 표 1 GRPO가 몇 갱신인지 확정할 수 없습니다.</li>
+<li><strong>표 4의 N = 3 이득(+5.0, 40과제)은 비짝 검정에서 p = 0.050</strong>입니다. N = 6에서 +2.37(19과제)은 구별되지 않습니다. GRPO(432갱신)의 41.75가 표 1의 42.75보다 낮아 기준선에 따라 이득이 +4.0 또는 +5.0으로 달라집니다.</li>
+</ul>
+<h2>6. TAU·TAU2</h2>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>Fission − GRPO(5칸: T1 Retail, T1 Airline, T2 Retail, T2 Airline, T2 Telecom)</th>
+<th>평균</th>
+<th>양의 칸</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.7B</td>
+<td>+0.8, +4.0, 0.0, +3.3, +5.0</td>
+<td>+2.6</td>
+<td>4/5</td>
+</tr>
+<tr>
+<td>4B</td>
+<td>+17.4, +6.0, +1.8, +6.0, +5.0</td>
+<td>+7.2</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>8B</td>
+<td>+12.2, +4.0, +8.7, +6.0, +2.5</td>
+<td>+6.7</td>
+<td>5/5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;leading results across most settings&quot;</strong>: 모델 크기 안의 최고(동률 포함)는 15칸 중 9칸, 8B는 5칸 중 3칸입니다. Fission이 최고가 아닌 6칸: 1.7B T1 Retail(7.8 대 DAPO 8.7), 1.7B T2 Retail(8.5 대 Dr.GRPO 9.4), 4B T1 Airline(30.0 대 DAPO 32.0), 4B T2 Retail(29.0 대 AWPO 29.8), 8B T2 Retail(36.8 대 Dr.GRPO 39.5), 8B T2 Airline(32.0 대 Dr.GRPO 34.0).</li>
+<li><strong>검정.</strong> 4B와 8B의 10칸 대 GRPO를 Holm으로 조정하면, 과제 수 n 기준에서 4B T1 Retail만 p = 0.005(조정 0.054, 경계)이고 나머지는 조정 0.76–1입니다. 3시행 독립을 가정한 낙관적 n에서는 4B T1 Retail(p &lt; 0.001), 8B T1 Retail(p = 0.002, 조정 0.015)이 유의하고 TAU2 Retail 8B는 조정 0.14입니다. 시행은 같은 과제의 반복이라 독립이 아니므로 진짜 p는 두 값 사이입니다.</li>
+<li><strong>기준선끼리의 변동이 이득만큼 큽니다.</strong> 8B에서 같은 RL 변형 기준선들의 칸별 최대–최소 폭이 TAU2 Telecom 17.5점(Dr.GRPO 35.0, GRPO 52.5), T1 Airline 16.0점, T2 Retail 11.4점입니다. 이 폭은 Fission − GRPO 증분(2.5–12.2점)과 같은 크기라, 칸 하나의 증분을 효과로 읽기 어렵습니다.</li>
+<li><strong>외부 8B 에이전트의 TAU 값(0.9–37.3)은 비교로 읽을 수 없습니다.</strong> ToolACE-2-8B의 TAU1 Retail 0.9, BitAgent-8B의 TAU2 Telecom 6.7은 도구 호출 형식·프롬프트가 맞지 않은 값으로 보입니다(원인 서술 없음). &quot;특화 에이전트 대비 큰 격차&quot;(§4.2)는 BFCL(+9.75, +9.00)에서만 의미가 있고, 그 두 모델은 데이터·크기·출시 시점이 달라 통제 비교가 아닙니다.</li>
+<li>사용자 시뮬레이터가 GLM-5이므로 공식 τ·τ² 값과 비교할 수 없고, 같은 시뮬레이터로 돌린 기준선 간 비교만 의미가 있습니다.</li>
+</ul>
+<p><img src="figures/own_tau_vs_grpo.png" alt="TAU 칸별 차이" /></p>
+<p class="cap">그림 3. TAU 칸별 Fission − GRPO와 근사 95% 구간(우리 계산, 시행 수는 격자 추정).</p>
+<h2>7. 학습 분포와 평가 분포의 거리(BFCL)</h2>
+<p>저자 설명: 11개 도메인 스키마를 &quot;BFCL characteristics에 맞춰&quot; 합성했고(§4.1), 평가는 BFCL v4 Multi-Turn 전체와 TAU 계열입니다. 공개 학습 파일(630개)과 공개 BFCL 데이터·함수 문서를 대조했습니다(<code>data_overlap.py</code>, <code>query_overlap.py</code>).</p>
+<ul>
+<li><strong>도구 라이브러리 11개 중 8개가 BFCL multi-turn 백엔드(파일 시스템, 수학, 메시지, Twitter 게시, 티켓, 주식 거래, 여행 예약, 차량 제어)의 도구 이름을 그대로 가집니다.</strong> 학습 행 630개 중 505개(80.2%)가 이 8개 라이브러리 소속이고, 나머지 3개(의료, 배송, 스마트홈)는 BFCL에 없습니다.</li>
+<li>학습에 나온 도구 이름 348개 중 126개(36.2%)가 BFCL multi-turn 함수 문서의 이름과 같습니다. 그 126개 가운데 107개는 인자 이름 집합도 같습니다(예: 일부 파일 시스템 도구는 <code>path</code>와 <code>file_name</code>으로 다름). BFCL 백엔드별로 학습 도구 목록에 포함된 비율은 파일 시스템 18/18, 수학 17/17, 메시지 10/10, 게시 14/14, 티켓 9/9, 주식 거래 19/22, 여행 17/17, 차량 제어 22/22이고, 메모리·웹 검색 백엔드는 0%입니다.</li>
+<li>정답 호출 784개 중 349개(44.5%)가 BFCL 이름 도구를 부르고, 학습 행 291개(46.2%)가 적어도 한 번 BFCL 이름 도구를 부릅니다.</li>
+<li><strong>질의 문장은 겹치지 않습니다.</strong> 학습 사용자 발화 1,485개를 BFCL 사용자 발화 3,180개와 비교해 정확 일치 0, 단어 8-gram 공유 0, 최대 8-gram Jaccard 0입니다. 시험 문항 누출이 아니라 <strong>API 가족의 공유</strong>입니다.</li>
+<li><strong>결론.</strong> BFCL multi-turn 평가는 &quot;다른 질의, 같은 도구 가족&quot;입니다. 일반화 주장을 지지하는 것은 학습에 없는 TAU 계열(§6)이고, 거기서의 이득은 칸 대부분이 표본 오차 안입니다. 이 겹침은 GRPO와 Fission 모두에 같으므로 둘의 비교를 해치지는 않지만, 논문의 절대 수치(46.75)와 &quot;일반화&quot;는 도구 겹침이 큰 설정에서의 값입니다. 논문에는 이 겹침이 서술되지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_train_overlap.png" alt="학습 도구 라이브러리와 BFCL 겹침" /></p>
+<p class="cap">그림 4. 공개 학습 파일 630개의 도구 라이브러리 11개와 BFCL 백엔드(우리 계산).</p>
+<p><strong>학습 인스턴스의 구조.</strong> 630개는 길이 1–3개 호출의 정답(호출 수 1개 491, 2개 124, 3개 15)과 직전 대화 이력(역할: system, user, assistant, 이력 안의 도구 출력은 사용자 메시지로 들어감)으로 이루어진 <strong>단일 의사결정 인스턴스</strong>입니다. 이력의 도구 출력은 Claude 합성 궤적의 것이고, 오류 메시지가 이력에 든 행은 7개뿐입니다. 정답 호출이 비어 있는(기권 정답) 행은 0개입니다. 즉 학습의 &quot;오류&quot;는 실제 실행 오류가 아니라 <strong>정답 호출과의 불일치</strong>이고, 환경 실행도 없습니다. 평가(BFCL)는 실제 폐루프 실행에서 환경 오류를 받습니다.</p>
+<h2>8. 오류 시뮬레이터 평가(표 3, §4.5)</h2>
+<ul>
+<li>표 3의 1–5점은 <strong>Claude Sonnet 4 판정</strong>이고, 같은 Claude Sonnet 4가 시뮬레이터 SFT 데이터(진단 문자열)를 썼고 학습 데이터 합성에도 썼습니다(§3.3.2, §4.1). 교사와 판정자가 같은 모델 계열입니다.</li>
+<li>사람 평가는 주석자 2명이 100개를 평가해 96%가 엄격하게 비누출, κ = 0.71입니다. 96/100의 Wilson 95%는 [90.2, 98.4]이고 누출 4개의 상한은 9.8%입니다. 표본이 100개라 κ의 구간은 약 ±0.1 수준입니다(저자가 구간을 쓰지 않음).</li>
+<li>&quot;비누출&quot;의 정의가 좁습니다. 시뮬레이터 입력에 정답 호출이 들어가고, 논문의 비누출 예(§1: &quot;parameter status expects value OPEN&quot;)와 그림 1a의 예(&quot;Must be OPEN&quot;)는 <strong>정답 값을 알려 주는 진단</strong>입니다. 학습 중 정책은 이 진단을 보고 정답 호출을 만들 때 보상을 받으므로, 정책이 &quot;진단 문자열의 값을 옮겨 쓰는&quot; 법을 배우는지와 &quot;환경 오류를 해석하는&quot; 법을 배우는지가 구분되지 않습니다. 평가의 BFCL 환경 오류(예: &quot;No such file or directory&quot;)는 정답 값을 주지 않는 경우가 많아 두 분포가 다릅니다.</li>
+<li>교차 도메인 평가의 두 도메인(전자상거래, 일정)은 BFCL이 아니라 시뮬레이터 자체의 점검입니다. 정책의 학습·평가 분리와는 무관합니다.</li>
+</ul>
+<h2>9. 보상 해킹과 거짓 회복의 여지</h2>
+<ul>
+<li><strong>호출 회피로 보상을 얻을 수 있나.</strong> 공개 보상 함수는 호출이 없거나 정답과 이름이 겹치지 않으면 R_corr = 0이고(<code>match_score</code>가 둘 중 하나가 비면 0을 돌려줌), 형식 오류는 acc 항을 0으로 둡니다. 빈 호출·거절은 형식 보상(최대 2–3/6의 가중)만 받습니다. 정답 호출이 모든 학습 행에 있으므로 호출 회피는 보상이 낮아 직접적인 해킹 경로는 아닙니다.</li>
+<li><strong>점검되지 않은 경로.</strong> (a) 힌트 복사: 위 §8의 진단 값 옮겨 쓰기. (b) 길이 보상: 목표 길이(사고 토큰 1,024 이하이면 최대)에 맞추는 형식 해킹. (c) 비정답 호출의 부분 점수: 이름 일부·인자 일부만 맞아도 점수를 받는 격자형 보상(코드의 <code>compute_tool_call_reward</code>)이라 &quot;정답은 아니지만 점수가 높은&quot; 호출을 정책이 선호할 수 있습니다. 논문은 이 셋을 점검하지 않았습니다.</li>
+<li><strong>거짓 회복·거짓 성공 보고.</strong> BFCL multi-turn은 실행 상태와 응답을 정답과 비교하고 모델의 자연어 보고를 채점하지 않습니다. 따라서 이 논문은 &quot;회복했다고 주장했으나 회복하지 않은&quot; 경우를 <strong>측정하지 않습니다</strong>. 그림 7의 Base 모델 최종 답은 <code>{&quot;error&quot;: &quot;log.txt not found in the current directory.&quot;}</code>로 오류를 정직하게 보고합니다. 거짓 성공 보고가 일어나는지에 대한 증거는 없습니다.</li>
+<li><strong>기권 학습 부재.</strong> 학습 630개에 정답 호출이 빈 행이 0개라 &quot;하지 말아야 할 때 하지 않기&quot;는 보상 구조상 한 번도 가르치지 않았습니다. 공개 BFCL 채점 코드(<code>multi_turn_checker.py</code>)는 정답 호출 목록이 빈 턴(함수나 인자가 빠져 호출하지 말아야 하는 턴)에서 모델이 호출하지 않았는지(<code>multi_turn_irrelevance_checker</code>)를 따로 봅니다. 그런데도 Miss Func·Miss Param의 8B 이득은 +2.5, +2.0이고 1.7B는 0, +0.5로 하락이 없습니다. 즉 기권 데이터 없이 훈련했는데 이 범주 성능이 떨어지지 않았다는 점은 긍정적이지만, 범주 점수가 호출 억제만 재는 것이 아니어서(회차 전체의 상태 일치도 포함) 기권 보존의 직접 증거로 쓰기는 어렵습니다. 모델 응답을 열어 보아야 확인됩니다(공개 결과 파일이 없음).</li>
+</ul>
+<h2>10. &quot;같은 잘못된 호출 반복&quot;의 측정</h2>
+<ul>
+<li>초록과 §1의 핵심 동기(&quot;repetitive invalid re-invocations&quot;)는 그림 1a의 예시 한 건과 그림 7의 사례 한 건(<code>multi_turn_base_1</code>)으로만 보입니다. <strong>반복 호출 비율, 같은 호출이 연속된 횟수, 대화 붕괴율 같은 정량 지표가 논문에 없습니다.</strong></li>
+<li>실제로 보고된 지표는 전체 정확도와 회복률·one-shot률(그림 3)뿐이고, 회복률 향상이 &quot;반복 감소&quot;를 뜻하는지는 확인되지 않았습니다. 반복 감소가 전체 성공률 향상으로 이어지는지의 분리도 이 자료로는 불가능합니다.</li>
+<li>사례 연구의 일반성: 과제 1개, 모델 3개(각 1회 실행), 선택 기준 서술 없음(§4.7: &quot;a representative ... task&quot;). 사례 연구에서 Fission 모델이 <code>find</code>로 상태를 확인했다는 서술은 이 한 과제의 관찰입니다.</li>
+</ul>
+<h2>11. 요약 판정</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1 8B 42.75 → 46.75, 3개 크기 모두 GRPO보다 높음</td>
+<td>산술 일치, 방향 일관(3/3, 범주 11/12). 단일 실행이라 ρ 가정 없이는 구별되지 않음(비짝 p 0.07–0.12). 최강 기준선 대비 +15–17과제는 표본 오차 안</td>
+</tr>
+<tr>
+<td>P1 회복률 +5.7</td>
+<td>산술 일치. 사후 조건부 비율, 범주별 n ≈ 70–110으로 구간이 겹침. 정확도 증분의 68%만 회복률 효과</td>
+</tr>
+<tr>
+<td>P3 one-shot 유지</td>
+<td>일치(+1.75). 이득의 44%가 one-shot 쪽</td>
+</tr>
+<tr>
+<td>P4 Static &lt; Dynamic</td>
+<td>방향 일관, 크기별 단일 비교는 표본 오차 안</td>
+</tr>
+<tr>
+<td>P6 계산량 맞춤</td>
+<td>갱신 수만 맞춤. 토큰·시뮬레이터 비용·정보 예산은 맞추지 않음. 표 1과 표 4의 GRPO가 다름</td>
+</tr>
+<tr>
+<td>P7 TAU 일반화</td>
+<td>15칸 중 9칸 최고, 4B·8B 10칸 대 GRPO의 Holm은 대부분 비유의. 3시행 평균 추정</td>
+</tr>
+<tr>
+<td>P2 전용 에이전트 능가</td>
+<td>산술 일치. 통제 비교 아님(데이터·형식 불일치)</td>
+</tr>
+<tr>
+<td>P9 반복 호출 붕괴</td>
+<td>정량화 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공개 코드 정적 대조</h1>
+<p>대상: <code>github.com/zxzadm/Fission-GRPO</code>, 커밋 <code>ebcf553</code>(2026-10-19, 마지막 push), <code>repo/</code>에 얕게 clone(57 MB, 원격 크기 약 12 MB). <strong>코드를 실행하지 않았고</strong> 설치도 하지 않았습니다. 읽은 파일: <code>README.md</code>, <code>verl_fission_exp/scripts/train.sh</code>, <code>scripts/feedback.py</code>, <code>verl/trainer/ppo/ray_trainer.py</code>(교정 스트림), <code>verl/utils/reward_score/multi_turn_reward_v2_dynamic_v3.py</code>, <code>data/multi_turn_data_630_train.parquet</code>, <code>bfcl_v4_benchmark/</code>, <code>tau2-bench-main/</code>의 데이터 폴더. 저장소의 <code>verl_fission_exp</code>는 수정된 verl(Apache-2.0), <code>bfcl_v4_benchmark</code>는 BFCL 평가 코드, <code>tau2-bench-main</code>은 τ² 평가 코드(MIT)입니다. <strong>오류 시뮬레이터 가중치, 체크포인트, 평가 로그·결과 파일, 기준선(DAPO, Dr.GRPO, AWPO) 학습 설정, TAU1 평가 코드는 없습니다</strong>(README가 일부를 직접 밝힘).</p>
+<p>README는 스스로 &quot;reference workflow, not a one-command reproduction of every paper result&quot;라고 쓰고 세 가지 불일치(기본 보상 파일 경로 부재, 임계값 0.6 대 논문 1, 시뮬레이터 모델)를 경고합니다. 아래는 그 밖의 것까지 포함한 차이입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 3: R_corr = α·I(N = N*) + (1−α)·mean F1, α = 0.5, F1은 <strong>토큰 겹침</strong>(§3.2). 형식 R_fmt 가중 3→2, 정확성 가중 2→3, 길이 R_len, R ∈ [0, 2]</td>
+<td><code>multi_turn_reward_v2_dynamic_v3.py</code>: 호출 이름의 다중집합 일치 점수 + 정답 도구마다 (인자 키 집합 일치 점수 + 2×F1), F1은 <strong>인자 값의 정확 일치</strong>(<code>pd_params[k] == v</code>)로 계산, 합을 `1 + 3·</td>
+<td>정답 도구</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 1·6: 목적에 β·D_KL 항</td>
+<td><code>train.sh</code>: <code>use_kl_loss=False</code>, <code>kl_loss_coef=0.0</code>, <code>algorithm.kl_ctrl.kl_coef=0.0</code></td>
+<td>KL 없는 학습. 식과 다름</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>오류 임계값 δ_corr = 1(식 4, §4.1). R_corr ∈ [0, 1]이므로 &quot;완벽하지 않으면 모두 오류&quot;</td>
+<td>런처 기본 <code>corr_acc_threshold=0.6</code>이고 비교 대상은 <code>external_acc</code>, 없으면 <code>acc_score</code>(최대 2–3으로 스케일됨). 형식 오류는 무조건 수집</td>
+<td>교정 대상이 훨씬 적음(최대 점수의 20–30% 미만만 오류). README가 경고. 논문 설정이 어느 쪽인지 코드로는 확정 불가</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>시뮬레이터 = SFT한 Qwen3-32B(약 2K 학습 표본, 교사 Claude Sonnet 4)(§3.3.2). 프롬프트는 부록 A(그림 6)</td>
+<td>가중치 미공개. 코드는 고정 문장(<code>error: you made a mistake. please try again.</code>) 또는 OpenAI 호환 API 모델(런처가 <code>XHS_MAAS_MODEL=gpt-4.1</code>로 고정). <strong><code>feedback.py</code>의 프롬프트는 BFCL 환경 8개 백엔드(파일 시스템, 거래, 차량, 여행, Twitter, 메시지, 티켓, 수학)의 실제 런타임 오류 문구를 나열하고 &quot;EXACT PATTERN MATCHING: 아래 문서화된 문구만 쓰라&quot;고 지시함</strong>. 논문의 부록 A 프롬프트는 <code>&lt;&lt;ERROR_EXAMPLES_SNIPPET&gt;&gt;</code> 자리표시자로 예시를 생략</td>
+<td>공개 코드의 피드백 어휘가 평가 벤치마크의 오류 문구 그 자체. 프롬프트가 나열한 문구 72개 중 55개(엄격한 정규식)–58개(느슨한 기준)가 BFCL 백엔드 소스의 오류 문자열과 일치(<code>prompt_audit.py</code>, 느슨한 기준 백엔드별 거래 9/9, 차량 10/10, 여행 11/11, 파일 시스템 10/11, 수학 6/8, 티켓 4/6, 메시지 6/12, Twitter 2/5. 일치하지 않는 문구는 BFCL 소스에 없는 것으로 보임). SFT 시뮬레이터의 교사 프롬프트가 같았는지는 알 수 없으나, 같다면 BFCL 오류 문구가 학습 신호에 들어가 BFCL 평가가 학습 분포에 가까워짐(<code>03</code> §7). 부록 A와 다름</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>오류를 &quot;맥락에 붙임&quot;(§3.3.2). 그림 1a는 도구 출력 <code>TOOL_OUTPUT</code> 모양</td>
+<td>교정 표본은 <code>[..., {&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: wrong_answer}, {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: simulated_error_msg}]</code>로 <strong>사용자 역할</strong>의 <code>ERROR: ...</code> 문장을 붙임. 시뮬레이터 프롬프트는 도구 응답 형식(<code>{&quot;role&quot;: &quot;tool&quot;, ...}</code>)을 설명하면서 실제 주입은 user 메시지</td>
+<td>학습의 피드백 채널(user)과 BFCL·TAU의 평가 채널(tool 결과)이 다름</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§4.6: 총 표준 갱신 234 고정에서 N만 변화. 표 4: N = 3은 432 갱신, N = 6은 312 갱신(G′ = G)</td>
+<td>런처: 에폭 5, 배치 8, 630개(에폭당 약 79 스텝, 약 394 스텝), N 기본값 4(<code>corr_min_interval_steps</code>), 교정 배치 8개 × <code>rollout.n = 8</code>. 교정 갱신은 N 스텝에 최대 한 번이고 <code>clear_buffer_after_step=True</code>(트리거 후 남은 표본 삭제), <code>max_age_steps</code> 기본 0(신선도 필터 없음)</td>
+<td>표 4의 총 갱신 수 432·312를 N에서 유도할 수 없음(<code>03</code> §5). 표 1 Fission의 N이 3인지 4인지 알 수 없음. 트리거 뒤 삭제와 <code>max_age_steps</code>는 논문에 서술 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>그림 2와 알고리즘 설명: &quot;Recursive Fission Loop (Optional, if new errors)&quot;</td>
+<td>알고리즘 1에도, 트레이너 코드에도 재귀 단계(교정 롤아웃의 실패를 다시 분열)가 없음(소스에서 &quot;recurs&quot; 검색 결과 없음)</td>
+<td>그림에만 있는 선택 단계. 실험에서 쓰였다면 코드가 다름</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>알고리즘 1: R_thresh = 1.0, 교정 맥락 구성 후 (x, τ_err) 해시로 중복 제거</td>
+<td>중복 제거 키는 <code>(data_source, raw_prompt, tool_calls, gt_tools, error_type)</code>의 JSON 직렬화(기본 <code>dedup_enable=True</code>). 형식 오류와 의미 오류를 구분해 수집, 형식 오류는 조건 없이 수집하고 시뮬레이터를 호출하지 않음</td>
+<td>논문의 &quot;형식 오류는 결정적 메시지&quot;와 일치(<code>format not right: ...</code>). 중복 키가 논문 서술보다 넓음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§4.4: 통제는 Fission-Static(고정 일반 오류 문장, 실패 호출 포함 맥락에서 재표집)뿐</td>
+<td><code>_collect_corrections_from_batch</code>에 주석: &quot;교정 표본을 만들지 않고 오류 표본을 그대로 재학습하여 단지 훈련 스텝이 늘어서 성능이 올랐다는 의문을 상쇄한다&quot;(<code>new_messages = base_msgs</code> 줄이 주석 처리)</td>
+<td>저자가 &quot;실패한 질의를 그대로 다시 학습하는&quot; 통제를 구상했지만 결과가 논문에 없음. 이 통제가 이득의 몫을 가를 핵심 기준선</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>학습 데이터 630개(§4.1)</td>
+<td><code>multi_turn_data_630_train.parquet</code> 630행이 일치. <code>data_source = &quot;mts_data_sync_1127_10api&quot;</code>(&quot;10api&quot;), 시스템 프롬프트(도구 라이브러리)는 11종, 런처의 실험 이름은 <code>..._data_1325sample_...</code>. 별도 4,000개 파일(<code>single2000_multi_turn2000</code>)이 있고 논문에 없음</td>
+<td>630개는 일치. 11개 도메인은 일치하나 8개가 BFCL 백엔드의 도구를 가짐(<code>03</code> §7). 이름의 &quot;1325sample&quot;과 4,000개 파일은 다른 학습 설정이 있었음을 시사하지만 확정 불가</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>평가: BFCL v4 Multi-Turn, TAU1, TAU2, 시뮬레이터 GLM-5</td>
+<td>BFCL·TAU2 평가 코드는 있음. TAU1 평가 코드 없음(README). 결과 JSON, 로그, 시드 설정 없음. <code>VAL_FILES_JSON</code>은 자리표시자라 검증 세트가 공개되지 않음</td>
+<td>표 1을 코드로 재현하려면 학습(8×H800)과 평가를 모두 다시 해야 함</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>훈련 트레이너</td>
+<td><code>verl/trainer/ppo/</code>에 <code>ray_trainer.py</code>, <code>ray_trainer_new.py</code>, <code>ray_trainer_0102.py</code>, <code>ray_trainer_0104.py</code>, <code>ray_trainer_1217.py</code>, <code>ray_trainer_simple_corr.py</code> 6개 변종이 공존. 보상 파일도 24개 변종(<code>multi_turn_reward_v2_dynamic_v2</code>–<code>v6_len_optimized_64_optimized_format</code> 등). 런처 기본 보상 경로는 저장소에 없는 <code>..._v3_no_0_strict.py</code></td>
+<td>논문 결과가 어느 트레이너·보상 변종에서 나왔는지 코드만으로 확정할 수 없음. README는 v3를 예로 듦</td>
+</tr>
+</tbody>
+</table>
+<h2>일치하는 것</h2>
+<ul>
+<li>3단계 구조(표준 GRPO 갱신 → 오류 수집 → LIFO 버퍼 → 교정 배치 갱신), LIFO, 중복 제거, 형식 오류의 결정적 메시지, 그룹 내 정규화한 이점, G′ = G = 8(<code>rollout.n = 8</code>, 교정 배치 8), 학습률 1e-6, 배치 8, 프롬프트 12,800·응답 4,096 토큰, 온도 0.95, top-k 50, 8×GPU, 630개 학습 파일.</li>
+<li>총 보상 = (형식 + 정확 + 길이)/3 형태와 R ∈ [0, 2] 범위(형식 3→2, 정확 2→3, 길이 1의 합이 6이고 3으로 나눔).</li>
+<li>코드가 BFCL·τ² 평가 코드를 그대로 포함해 평가 설정(최대 재시도 등)은 BFCL 기본값을 따름(우리는 값을 확인하지 않음).</li>
+</ul>
+<h2>결과 파일</h2>
+<p>없음. 평가 결과 파일, 학습 로그, 체크포인트, 시뮬레이터 가중치가 공개되지 않아 이 저장소의 자료로는 표 1·2·4를 다시 계산할 수 없고, 논문 인쇄값의 재계산만 가능합니다(<code>03</code>).</p>
+</section></body></html>
