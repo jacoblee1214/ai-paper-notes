@@ -1,0 +1,649 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgentChaos 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>AgentChaos: LLM API 응답 주입으로 본 에이전트 시스템 견고성 (arXiv:2608.06790) 분석 리포트</h1>
+<p class="meta">Tan 외 12명 (중산대, 싱가포르경영대, 모나시대) · arXiv v1 (2026-08-07, 유일한 판) · ASE 2026 연구 트랙 (Proceedings of the 41st IEEE/ACM ASE, pp. 1780-1792, DOI 10.1145/3832783.3837437, researchr·Crossref 확인 2026-12-06) · 공식 코드 github.com/IntelligentDDS/AgentChaos (커밋 8182b531, LICENSE 파일 없음) · 분석일 2026-12-06 · arXiv CC BY-NC-ND 4.0 (논문 그림 미게재)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법.</strong> <code>httpx</code> 클라이언트를 런타임에 덮어써 LLM 응답의 <code>content</code>·<code>tool_calls</code>를 변조합니다. 6유형(Error, Timeout, Empty, Truncate, Corrupt, Schema) x 필드 2 x 전략 4 + 위치 9 + 복합 8 = 65구성을 과제마다 하나씩 배정하고, 트리거된 과제에서 주입 없는 실행과 pass@1을 비교합니다(<code>01</code> §2).</li>
+<li><strong>MapCoder의 하락은 표본 오차가 아닙니다.</strong> 표 3의 100칸을 복원 n으로 짝지은 McNemar의 범위와 Holm으로 보면 MapCoder 24/24칸이 불일치 쌍이 최대여도 유의합니다. 다른 세 시스템은 불일치 쌍이 적을 때만 유의한 칸이 많습니다(전체 49칸 확실, 43칸 조건부, 8칸 구별 불가, <code>03</code> §2).</li>
+<li><strong>Mini-SE는 4개 모델 모두에서 0과 구별되지 않습니다.</strong> 칸별 Δ 0.87, −2.71, −0.92, 1.31, 합산 Δ −0.43%p(61→65 / 935). &quot;모든 시스템이 주입 아래에서 나빠진다&quot;는 이 시스템에서 지지되지 않습니다(<code>03</code> §2).</li>
+<li><strong>순위는 MapCoder 최대만 견고합니다.</strong> 나머지 셋(AutoGen, MAD, EvoMAC)의 순서는 모델마다 바뀌고 칸 평균 범위가 3–5%p입니다(<code>03</code> §3).</li>
+<li><strong>구성별 칸은 잡음 바닥 안인 것이 많습니다.</strong> 지연만 주는 시나리오(영점 대조)가 ±9.52%p(순 2과제, n≈21)이고 단일 구성 99칸 중 54칸이 그 안입니다(<code>03</code> §4).</li>
+<li><strong>침묵 21.8–65.7%는 처치 효과가 아닙니다.</strong> 분모가 주입 하 실패 전부라 기준선에서도 실패한 과제가 상한 31–73% 섞이고, 판정 절차는 논문과 공개 코드에 없습니다(<code>03</code> §5, <code>04</code> D9).</li>
+<li><strong>코드를 읽으면 &quot;무엇이 바뀌었나&quot;가 달라집니다.</strong> Error·Timeout은 HTTP 200 본문의 텍스트, Corrupt(내용)는 ASCII에서 항등, Stale data·Wrong entity는 고정 <code>{&quot;city&quot;: …}</code> 인자(Schema의 변종), 위치 실험은 대상 필드 가드 해제, 트리거는 게이트 통과이고 효과가 아닙니다. 규칙 기반 진단기는 주입 문자열을 그대로 찾습니다(<code>04</code> D1–D8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 논문에 인쇄된 표를 옮겨 적어 재계산했고 최대 RSS 11 MB, 수 초입니다.</li>
+<li><strong>결과 파일이 없습니다.</strong> 저장소에 CSV가 없고 논문이 가리키는 Zenodo는 2026-12-06에 접속되지 않았습니다. 과제 단위 짝지은 검정은 파일이 열려야 가능합니다.</li>
+<li><strong>재현하려면</strong> ADK 재구현 5시스템과 4개 모델 API(온도 0.7), 7개 벤치마크 실행이 필요합니다. 이 저장소 밖에서 해야 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p>AgentChaos: Chaos Engineering for Agent Systems via Programmatic Fault Injection (Tan 외 13명, ASE 2026, arXiv:2608.06790v1 한 판). 분석 판은 arXiv v1(2026-08-07)이고 이전 판은 없습니다. ASE '26 출판본(DOI 10.1145/3832783.3837437, pp. 1780–1792)과 같은 쪽수(13쪽)·같은 초록입니다. 출판본 본문은 받지 않았고 서지는 Crossref 값입니다.</p>
+<h2>1. 문제</h2>
+<p>에이전트 시스템은 과제 하나에 LLM API를 여러 번 부르므로, 서버 오류·잘림·손상 응답이 한 번만 나와도 하류 에이전트로 퍼져 과제가 실패합니다(§1, 그림 1). 기존 주입 도구는 (a) 이미 끝난 궤적을 LLM으로 바꾸는 오프라인 방식(AgenTracer, AutoInject), (b) 시스템마다 주입 코드를 다시 써야 하고 의미 오류(환각, 역할 모호)를 겨냥한 런타임 방식(MAS-FIRE), (c) 응답 본문을 불투명하게 다루어 <code>message.content</code>나 <code>tool_calls</code>의 일부만 고치지 못하는 HTTP·OS 계층 도구(Rainmaker, ChaosBlade, CrashFuzz)입니다(§1, §7.1).</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>오류 분류</td>
+<td>분산 시스템의 crash·omission·value 세 범주(Avizienis 외 2004)를 LLM API 응답의 두 필드(<code>content</code>, <code>tool_calls</code>)에 적용해 6유형: Error, Timeout (crash) / Empty, Truncate (omission) / Corrupt, Schema (value). 환각 같은 의미 오류는 분류에는 넣지만 주입하지 않음</td>
+<td>§3, 표 1</td>
+</tr>
+<tr>
+<td>주입 전략</td>
+<td>Single(첫 일치 호출 1회), Persistent(일치 호출 전부), Intermittent(일치 호출마다 독립 확률 0.3), Burst(첫 3회 연속)</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>구성 65개</td>
+<td>기본 6유형 x 2필드 x 4전략 = 48, 위치(1·2·3번째 호출) 3유형 x 3 = 9, 복합 시나리오 8</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>주입 방법</td>
+<td><code>httpx.AsyncClient</code>의 요청 메서드를 런타임에 덮어써(몽키 패치) LLM 엔드포인트(<code>/chat/completions</code>) 응답을 받은 뒤 정책에 따라 <code>choices[0].message</code>를 고쳐 돌려줌. 과제마다 <code>contextvars</code>로 주입 상태를 분리</td>
+<td>§4.3, 그림 4</td>
+</tr>
+<tr>
+<td>변형 함수</td>
+<td>유형마다 결정적: Truncate는 앞 30% 유지(내용이면 <code>finish_reason=&quot;length&quot;</code>), Corrupt는 UTF-8을 Latin-1로 잘못 읽기(내용) 또는 문자 약 20%를 무작위 기호로 바꾸기(도구 인자), Schema는 JSON 오류 객체 또는 예상 밖 키</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>트리거 검증</td>
+<td>과제가 끝난 뒤 실행 기록에 주입 사건이 하나라도 있는지 확인하고, 없으면 그 과제를 평가에서 뺌</td>
+<td>§4.4</td>
+</tr>
+<tr>
+<td>측정</td>
+<td>pass@1(주입 없는 실행 대 주입 실행), 두 값의 차 Δpass@1. 주입 쪽은 트리거된 과제만 셈. 구성은 과제마다 하나씩 균등 배정</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>진단</td>
+<td>실패한 과제에서 주입 유형과 첫 주입 단계를 맞히는 두 방법(규칙 기반, LLM 기반)의 정확도</td>
+<td>§5.4</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험 설정 (§5.1)</h2>
+<ul>
+<li>시스템 5개(모두 Google ADK로 다시 구현): AutoGen(대화), MAD(토론), MapCoder(파이프라인), EvoMAC(진화), Mini-SE(단일 에이전트, SWE-bench Pro 전용). 패턴마다 시스템 하나.</li>
+<li>데이터셋 7개: HumanEval, HumanEval+, MBPP, MBPP+, MMLU-Pro, MATH-500, SWE-bench Pro. 큰 것은 300개를 무작위 표집, 작은 것은 전부.</li>
+<li>모델 4개: Claude-Sonnet-4.5, GPT-5.2, DeepSeek-V3.2, Seed-1.8. 모두 온도 0.7. 과제당 LLM 호출 상한 50(다중 에이전트) 또는 100(Mini-SE).</li>
+<li>주입 없는 실행과 주입 실행을 각각 한 번씩 돌림. &quot;전체 평가를 독립 시드로 세 번 반복해 순위가 비슷했다&quot;고 서술하지만 반복 결과 수치는 없음(§5.2).</li>
+</ul>
+<h2>4. 주장 (A)와 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>모든 시스템이 주입 아래에서 나빠지고 pass@1이 최대 50%p 떨어진다(MapCoder, HumanEval+, GPT-5.2에서 49.66)</td>
+<td>초록, §5.2, 표 3</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>순위는 MapCoder(가장 큰 하락) &gt; MAD &gt; EvoMAC &gt; AutoGen(가장 작은 하락)이고 모델 4개에서 비슷하다. 그래서 견고성은 모델 능력이 아니라 시스템 구현에 달렸다</td>
+<td>§5.2 RQ1 답, §6.1</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>코드 생성 과제(HumanEval 계열, MBPP)에서 추론 과제(MMLU-Pro, MATH-500)보다 하락이 크다</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>내용(content) 오류가 도구 인자(tool_calls) 오류보다 해롭고, 가장 해로운 유형은 시스템마다 다르다. Corrupt 내용은 모든 시스템에서 7% 미만</td>
+<td>§5.3, 표 7</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>Persistent 주입이 가장 해롭고, 첫 호출 주입은 파이프라인(MapCoder)에서 최대 83.87%p 하락, 내용을 바꾸는 복합 시나리오가 증폭(최대 86.36%p), 지연만 주는 시나리오는 영향이 작음</td>
+<td>§5.3, 표 7</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>실패한 과제의 양상: 중단, 보고(출력이 문제를 알림), 침묵(그럴듯한데 틀리고 경고 없음). 침묵 몫이 시스템마다 21.82%(MapCoder)에서 65.71%(AutoGen)</td>
+<td>§5.2, 표 6</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>가장 심각해 보이는(눈에 띄는) 오류가 가장 해로운 것이 아니다. 생략(omission) 오류가 충돌(crash) 오류와 비슷하게 해롭다</td>
+<td>§6.1</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>기존 진단 방법은 유형 정확도 52.45%(규칙)·47.25%(LLM), 단계 정확도 55.5%·53.52%로 56%를 못 넘는다. 가장 해로운 Truncate는 규칙 기반 유형 정확도 4.3%</td>
+<td>§5.4, 표 9, §6.1</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문 자신의 서술, §6.2)</h2>
+<ul>
+<li>패턴마다 시스템이 하나라 &quot;패턴의 효과&quot;와 &quot;그 시스템 구현의 효과&quot;를 가를 수 없음(저자도 &quot;significant threat&quot;로 적음).</li>
+<li>구성 65개를 과제에 나눠 줘서 구성당 트리거된 과제가 약 300/65 ≈ 4.6개라 Δ가 흔들림(표 3의 음수 칸이 그 증거라고 적음).</li>
+<li>시스템을 ADK로 다시 구현해 절대 pass@1은 원래 구현과 다를 수 있음.</li>
+<li>RAG 등 다른 구조는 미포함. 정답 부분 점수나 출력 품질은 재지 않음.</li>
+</ul>
+<h2>6. 우리가 보기에 이 논문이 서 있는 곳</h2>
+<ul>
+<li>기여의 무게는 평가 수치보다 <strong>도구 설계</strong>(전송 계층 가로채기 + 필드 단위 변형 + 분류 6유형 x 전략 4)에 있습니다. 평가는 구성당 과제 수가 적은 탐색 규모입니다(<code>03</code> §1–§3).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 이 저장소의 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>선행</th>
+<th>AgentChaos의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>분산 시스템 결함 분류</td>
+<td>Avizienis 외 2004 (crash, omission, value, 위의 &quot;dependability&quot; 분류). 논문 인용 [4]</td>
+<td>같은 세 범주를 LLM 응답의 필드에 곱해 6유형을 &quot;빠짐없이&quot; 만듦(§3). 곱하기 자체는 기계적이고 새로움은 LLM 응답 필드에 적용한 것</td>
+</tr>
+<tr>
+<td>카오스 공학·결함 주입</td>
+<td>ChaosBlade(OS·네트워크), Rainmaker(REST 계층 503·타임아웃), CrashFuzz, MicroFI(같은 연구실의 마이크로서비스 주입)</td>
+<td>이들의 &quot;불투명 응답&quot; 한계를 응답 JSON 필드 변형으로 넘음(§1, §7.1)</td>
+</tr>
+<tr>
+<td>에이전트용 오프라인 주입</td>
+<td>AgenTracer(완료 궤적을 LLM으로 섭동해 라벨 생성, 이 저장소 <code>agentracer/</code>), AutoInject(Huang 외 ICML 2025, 조직 구조별 오류 전파)</td>
+<td>오프라인이라 재시도·조기 종료 같은 런타임 행동이 안 나옴. AgentChaos는 라벨이 아니라 실행 중 효과를 봄</td>
+</tr>
+<tr>
+<td>에이전트용 런타임 주입</td>
+<td>MAS-FIRE(프롬프트 가로채기·출력 재작성·메시지 재경로로 환각·역할 모호 주입, arXiv:2602.19843)</td>
+<td>MAS-FIRE는 의미 오류, AgentChaos는 API 응답 오류. 시스템마다 주입 코드가 필요 대 필요 없음</td>
+</tr>
+<tr>
+<td>실패 진단</td>
+<td>Who&amp;When(<code>who_and_when/</code>), AgentDebug(<code>agentdebug/</code>), TRAIL(<code>trail/</code>), FAMAS(<code>spectrum_fa/</code>), RAFFLES</td>
+<td>표 9는 &quot;주입된 유형·단계&quot;를 정답으로 두고 규칙·LLM 진단기를 평가. 라벨 출처가 주입이라는 점은 <code>who_when_pro/</code>와 같은 갈래</td>
+</tr>
+<tr>
+<td>도구·프레임워크 버그 연구</td>
+<td>LLM 통합 소프트웨어, 에이전트 프레임워크 버그의 경험 연구(논문 [33][34][54][58])</td>
+<td>표 1의 &quot;현실 시나리오&quot; 열의 근거. 분류가 이 연구들의 빈도를 반영하는지는 확인되지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<ul>
+<li>6유형 분류: Avizienis 외 2004 + 응답 필드(OpenAI Chat Completions 형식).</li>
+<li>주입 전략(Single, Persistent, Intermittent, Burst): 논문이 따로 출처를 밝히지 않음. 사건 수 축(1회, 전부, 확률, 연속 3회)으로 읽힘.</li>
+<li>트리거 검증: 논문이 새로 도입. 결함 주입의 &quot;활성화(activation)&quot; 개념과 같은 취지.</li>
+<li>시스템 5개 재구현: AutoGen, MAD, MapCoder, EvoMAC, Mini-SE(SWE-agent 계열)를 Google ADK 위에 다시 구현.</li>
+<li>규칙 기반 진단기: 저자가 이 평가용으로 만든 기준선, LLM 기반 진단기는 Who&amp;When의 all-at-once(<code>who_and_when/</code>) 방식.</li>
+</ul>
+<h2>3. 이 저장소의 가까운 분석 (README 인용 카드로 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent_abstain/</code>(289)</td>
+<td>한 요소만 바꾼 짝 과제로 도구 고장(S6) 앞의 행동을 재고, &quot;사후 기권&quot;(행동한 뒤 문제를 밝힘, 2.6%)과 &quot;무기권&quot;(행동하고 침묵, 19.7%)을 나눔. AgentChaos의 보고/침묵 표(표 6)와 가장 가까운 선행. 단 입력을 바꾸는 쪽이고 API 계층 주입이 아님</td>
+</tr>
+<tr>
+<td><code>upward_deception/</code></td>
+<td>도구 고장 같은 환경 제약만으로 에이전트가 실패를 보고하지 않거나 날조(NFR 등). 보고 대 침묵이 주 질문</td>
+</tr>
+<tr>
+<td><code>who_when_pro/</code>(252), <code>agentracer/</code></td>
+<td>주입으로 만든 실패 궤적과 정답 라벨. 라벨 출처가 &quot;주입&quot;인 같은 갈래. 둘 다 오프라인(과거 궤적에 오류 행동 삽입)</td>
+</tr>
+<tr>
+<td><code>pararecover/</code>(285)</td>
+<td>병렬 도구 사용의 오류 14종을 실제 롤아웃과 주입으로 만든 중간 실패 인스턴스, 재계획 응답을 LLM 루브릭으로 채점</td>
+</tr>
+<tr>
+<td><code>spectrum_fa/</code>(357)</td>
+<td>AgentChaos가 인용([16])한 스펙트럼 귀인. 재실행 통과율이 낮다는 우리 재계산(2–10%)이 AgentChaos의 &quot;주입 없는 기준선 pass@1&quot; 해석에 참고가 됨</td>
+</tr>
+<tr>
+<td><code>false_success_agents/</code>, <code>overclaim_bench/</code>, <code>unfaithful_work_reports/</code></td>
+<td>거짓 성공과 보고 충실성. AgentChaos의 &quot;침묵 실패&quot;는 이들과 달리 주장 단위가 아니라 실패 과제 단위</td>
+</tr>
+<tr>
+<td><code>computer_use_precipice/</code>, <code>agentic_eval_randomness/</code>, <code>eval_error_bars/</code>, <code>statistical_precipice/</code></td>
+<td>반복 실행·구간·짝지은 검정. AgentChaos는 단일 실행에 구간 없음. 같은 설정 반복의 표준편차 0.7–1.8%p(SWE-bench Verified, 10회)가 이 논문 Mini-SE의 ±3%p 칸을 해석하는 잣대</td>
+</tr>
+<tr>
+<td><code>tau_bench/</code>, <code>tau2_bench/</code></td>
+<td>상태 비교 결정적 채점, 고장 주입을 부분과제로 쓰는 설계(<code>tau2_bench</code>). AgentChaos의 채점도 결정적(테스트·정답 일치)이라는 점에서 같은 계열</td>
+</tr>
+<tr>
+<td><code>litmus/</code>(296), <code>soteria/</code>(291)</td>
+<td>LITMUS는 완료 주장 대 LLM이 판정한 OS 상태, Soteria는 호출 직전 정책 위반 차단과 복구 안내. AgentChaos가 &quot;방어 전략은 future work&quot;로 둔 자리(§8)의 가까운 사례</td>
+</tr>
+<tr>
+<td><code>mast/</code>, <code>trail/</code>, <code>agentdebug/</code>, <code>dover/</code></td>
+<td>실패 분류·귀인. 표 6의 3분류(중단·보고·침묵)는 이들의 분류 체계와 달리 결과 가시성 축 하나</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 저장소</td>
+<td><code>github.com/IntelligentDDS/AgentChaos</code></td>
+<td><code>gh api</code>, 2026-12-06</td>
+</tr>
+<tr>
+<td>커밋</td>
+<td><code>8182b531e31b66722a644f67c0a721d60acfea8c</code>(2026-03-29, 커밋 2개)</td>
+<td><code>repo/</code> 얕은 clone</td>
+</tr>
+<tr>
+<td>크기</td>
+<td>약 2.7 MB(GitHub 표시), 받은 <code>repo/</code> 7.8 MB(데이터 JSON 포함)</td>
+<td></td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>README 배지는 MIT, <strong>LICENSE 파일 없음</strong>(GitHub 라이선스 필드 null)</td>
+<td>트리 목록</td>
+</tr>
+<tr>
+<td>별·마지막 push</td>
+<td>6 · 2026-08-06</td>
+<td></td>
+</tr>
+<tr>
+<td>공개 결과 파일</td>
+<td>저장소에 없음. 논문은 Zenodo(DOI 10.5281/zenodo.21823973)를 가리키나 2026-12-06 접속이 504·무응답이었음</td>
+<td><code>curl</code></td>
+</tr>
+<tr>
+<td>데이터셋</td>
+<td>저장소의 <code>datasets/data/</code>(HumanEval 164, HumanEval+ 164, MBPP 257, MBPP+ 376, MMLU-Pro 300, MATH 300, DS-1000 298, LiveCodeBench 350)</td>
+<td>JSON 길이</td>
+</tr>
+<tr>
+<td>환경</td>
+<td>Python 3.12.12, <code>google-adk==1.24.1</code>, <code>evalplus</code>, <code>litellm</code> 등</td>
+<td><code>pyproject.toml</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검증과 재계산</h1>
+<p>공개 결과 파일(과제별 pass 여부 CSV)이 없어 <strong>논문에 인쇄된 표만</strong> 입력으로 씁니다. 저장소에는 결과 CSV가 없고(<code>../results_paper/eval_detail.csv</code>, <code>../paper_outputs/raw_results.csv</code>를 읽는 스크립트만 있음), 논문이 가리키는 Zenodo(10.5281/zenodo.21823973)는 2026-12-06에 접속되지 않았습니다(504, 무응답. <code>04</code> D10). 그래서 아래 짝지은 검정은 표 3의 두 비율에서 <strong>칸마다 n을 복원</strong>하고, 불일치 쌍의 가능한 범위로 McNemar p값의 상·하한을 낸 것입니다. 스크립트는 <code>analysis/recompute.py</code>이고 결과는 <code>analysis/recompute_results.json</code>입니다(수 초, 최대 RSS 11 MB, 모델 호출·공식 코드 실행 없음).</p>
+<h2>0. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 3의 Δ = w/o − w/ 산술</td>
+<td>100칸 모두 일치(허용 0.015%p)</td>
+</tr>
+<tr>
+<td>표 3의 100칸이 같은 n의 정수 비로 복원되는가</td>
+<td>100칸 모두 복원(MBPP+ 상한을 저장소 JSON 376으로 두었을 때. 300이면 6칸 불가)</td>
+</tr>
+<tr>
+<td>&quot;모든 시스템이 나빠진다&quot;</td>
+<td><strong>MapCoder는 24/24칸이 Holm 유의(불일치가 최대여도).</strong> AutoGen·MAD·EvoMAC는 불일치 쌍이 적을 때만 유의한 칸이 많음. <strong>Mini-SE는 4개 모델 모두 구별 불가</strong>(합산 61→65 / 935, Δ −0.43%p, p는 0.125–0.79)</td>
+</tr>
+<tr>
+<td>&quot;순위는 MapCoder &gt; MAD &gt; EvoMAC &gt; AutoGen, 모델 4개에서 비슷&quot;</td>
+<td>MapCoder가 최대인 것만 24/24칸에서 성립. 나머지 셋의 순서는 모델마다 바뀜(모델 쌍 Kendall τ 0–1.0), 인쇄된 순서는 Claude에서만 성립</td>
+</tr>
+<tr>
+<td>표 7의 구성별 칸</td>
+<td>영점 대조(지연만 5초) 칸이 ±9.52%p(순 2과제, n≈21). 단일 구성 99칸 중 54칸(55%)이 그 범위 안</td>
+</tr>
+<tr>
+<td>표 6의 &quot;침묵 21.8–65.7%&quot;</td>
+<td>분모는 주입 하 실패 전부(복원). 기준선에서도 실패한 몫이 AutoGen 최대 73%, MAD 58%, EvoMAC 52%, MapCoder 31%. 보고·침묵 판정 절차는 논문과 공개 코드 어디에도 없음</td>
+</tr>
+<tr>
+<td>표 9의 단계·유형 정확도</td>
+<td>유형별 n 복원이 정확히 합 654로 닫힘(103, 134, 92, 93, 110, 122). 규칙 대 LLM 유형 차 +5.2%p는 최선 p&lt;1e-9, 최악 p=0.20으로 짝 자료 없이는 판정 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 표 옮겨 적기와 산술</h2>
+<ol>
+<li><strong>표 3(100칸).</strong> Δ = w/o − w/ 일치 100/100.</li>
+<li><strong>표 5(트리거율).</strong> 구성 65개의 내용 33(기본 24 + 위치 9, 위치 실험은 llm_ 내용 경로), 도구 24, 복합 8로 균등 배정했다고 두면 시스템별 전체 트리거율이 인쇄값과 맞음: AutoGen 48.43 대 48.30, MAD 99.48 대 99.49, MapCoder 86.05 대 86.03, EvoMAC 98.66 대 98.65, Mini-SE 88.19 대 87.67. 구성 배정이 균등하다는 서술과 정합.</li>
+<li><strong>표 6.</strong> 세 비율의 합이 100 ± 0.01(AutoGen 100.00, MAD 100.01, MapCoder 100.00, EvoMAC 100.00, Mini-SE 100.00).</li>
+<li><strong>표 9.</strong> 유형별 정확도에서 n을 복원하면 Error 103, Timeout 134, Empty 92, Truncate 93, Corrupt 110, Schema 122로, 합이 정확히 654(본문의 실패 사례 수)이고 가중 평균이 인쇄값과 같음: 규칙 유형 343/654 = 52.45, LLM 유형 309/654 = 47.25, 규칙 단계 363/654 = 55.50, LLM 단계 350/654 = 53.52. 유형 분포(Timeout 134가 최다, 20.5%)가 정답을 모르는 상수 예측의 기준선(20.49%)이 됨.</li>
+<li><strong>표 7의 &quot;Single-fault avg.&quot;</strong> 인쇄된 행(AutoGen 17.15, MAD 22.98, MapCoder 43.1, EvoMAC 20.68, Mini-SE 3.01)은 인쇄된 9개 유형 행의 단순 평균(12.63, 18.49, 38.89, 24.47, −1.45)이나 4개 전략 행의 단순 평균(13.88, 24.72, 39.04, 21.96, 5.03)과 다름. 칸의 n이 달라 가중 평균이면 가능하나 칸 n이 없어 확인 불가. 표 7에는 12개 유형x필드 중 9행만 있고 Timeout·Empty·Corrupt의 도구 호출 3행은 없음(이유 서술 없음).</li>
+</ol>
+<h2>2. 표 3의 짝지은 검정 (복원 n)</h2>
+<p><strong>방법.</strong> 같은 과제에서 주입 없는 실행과 주입 실행의 pass를 짝짓는 설계는 공개 스크립트로 확인됩니다(<code>all_RQ1.py</code>가 트리거된 주입 행을 같은 <code>task_id</code>의 주입 없는 행에 병합, <code>04</code> D10). 표 3의 두 비율은 같은 n(트리거된 과제 수)의 정수 비여야 하므로 데이터셋 크기(HumanEval 164, HumanEval+ 164, MBPP 257, MBPP+ 376, MMLU-Pro 300, MATH-500 300, SWE-bench Pro 300 이하)를 상한으로 칸마다 가능한 n을 찾고, 표 5의 Claude 트리거율 x 문항 수에 가장 가까운 n을 점추정으로 씁니다. 불일치 쌍(통과→실패 p2f, 실패→통과 f2p)은 p2f − f2p = n(w/o − w/)만 알려져 있어 가능한 범위의 양 끝(최소 불일치 = 가장 유리, 최대 불일치 = 가장 불리)에서 정확 McNemar p를 계산하고 100칸에 Holm(α = 0.05)을 적용했습니다. n이 한 값으로 정해지지 않는 칸이 있어(복원 가능한 n이 여럿) 점추정 n은 가정입니다.</p>
+<table>
+<thead>
+<tr>
+<th>시스템</th>
+<th>칸</th>
+<th>불일치가 최대여도 Holm 유의</th>
+<th>불일치가 최소일 때만 유의</th>
+<th>최선에서도 유의하지 않음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AutoGen</td>
+<td>24</td>
+<td>4</td>
+<td>17</td>
+<td>3 (DeepSeek MMLU-Pro −2.24, Seed MMLU-Pro 6.06, Seed MATH-500 0.0)</td>
+</tr>
+<tr>
+<td>MAD</td>
+<td>24</td>
+<td>7</td>
+<td>16</td>
+<td>1 (Seed MMLU-Pro 2.11)</td>
+</tr>
+<tr>
+<td>MapCoder</td>
+<td>24</td>
+<td><strong>24</strong></td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>EvoMAC</td>
+<td>24</td>
+<td>14</td>
+<td>10</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Mini-SE</td>
+<td>4</td>
+<td>0</td>
+<td>0</td>
+<td><strong>4</strong></td>
+</tr>
+<tr>
+<td>합계</td>
+<td>100</td>
+<td>49</td>
+<td>43</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>MapCoder의 하락(16.5–49.7%p, 칸 평균 34.8–42.1)은 표본 오차가 아닙니다.</strong> 24칸 모두 어떤 불일치 구성에서도 Holm을 통과합니다.</li>
+<li><strong>Mini-SE는 4개 모델 모두에서 0과 구별되지 않습니다.</strong> 칸별 Δ 0.87, −2.71, −0.92, 1.31(복원 n 230, 259, 218, 228). 합산하면 기준선 통과 61/935, 주입 통과 65/935로 Δ −0.43%p이고 짝지은 p의 범위는 0.125(최선)–0.79(최악)입니다. 논문은 이를 &quot;기준선이 낮아 하락 여지가 없다&quot;로 설명합니다(§5.2). 맞는 설명이지만 그러면 &quot;모든 시스템이 주입 아래에서 나빠진다&quot;(초록, A1)는 이 시스템에 대해 지지되지 않은 것이고, 유일한 실제 SWE 과제 평가에서 효과가 관찰되지 않았다는 말이 됩니다. SWE-bench Pro에서 Mini-SE는 기준선이 3.5–11.3%라 검정력이 없습니다.</li>
+<li><strong>그 밖의 대부분의 칸은 불일치 쌍이 적을 때만 유의합니다.</strong> 온도 0.7의 독립 실행 둘 사이에서 같은 과제의 통과가 뒤바뀌는 쌍이 얼마나 되는지(주입 없는 반복 실행의 자연 불일치)가 논문에 없어(§7) 이 둘의 중간을 고를 근거가 없습니다. 그래서 &quot;49칸은 확실, 43칸은 불일치 쌍이 많으면 유의하지 않음&quot;으로 읽는 것이 정직합니다. 결론은 &quot;AutoGen·MAD·EvoMAC는 평균적으로 10–25%p 내려간다는 방향은 맞으나 칸별 크기는 불확실&quot;입니다.</li>
+<li>비짝 Wilson 구간(칸당 주입 쪽, 복원 n)은 <code>recompute_results.json</code>에 칸마다 있습니다(예: Claude MapCoder HumanEval 주입 쪽 47.92%의 구간은 복원 n으로 약 ±8%p).</li>
+</ul>
+<p><img src="figures/own_table3_cells.png" alt="own_table3_cells.png" /></p>
+<p class="cap">그림 1. 표 3의 100칸 Δpass@1. 초록은 불일치 쌍이 최대여도 Holm 유의, 주황은 최소일 때만, 회색은 최선에서도 유의하지 않음. 우리 계산(복원 n).</p>
+<h2>3. 순위 일관성과 &quot;견고성은 시스템 구현에 달렸다&quot; (A2)</h2>
+<ul>
+<li><strong>MapCoder가 모든 모델·데이터셋 24칸에서 가장 큰 Δ를 가짐</strong>: 문장 그대로 성립(<code>mapcoder_top_every_cell</code>: true).</li>
+<li><strong>칸 평균(데이터셋 6개)으로 낸 순위:</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>MapCoder</th>
+<th>MAD</th>
+<th>EvoMAC</th>
+<th>AutoGen</th>
+<th>순위(큰 하락부터)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude-Sonnet-4.5</td>
+<td>42.06</td>
+<td>21.66</td>
+<td>16.26</td>
+<td>14.15</td>
+<td>MapCoder, MAD, EvoMAC, AutoGen</td>
+</tr>
+<tr>
+<td>GPT-5.2</td>
+<td>37.41</td>
+<td>14.72</td>
+<td>17.14</td>
+<td>17.16</td>
+<td>MapCoder, AutoGen, EvoMAC, MAD</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>37.88</td>
+<td>11.50</td>
+<td>15.16</td>
+<td>11.55</td>
+<td>MapCoder, EvoMAC, AutoGen, MAD</td>
+</tr>
+<tr>
+<td>Seed-1.8</td>
+<td>34.83</td>
+<td>12.04</td>
+<td>16.19</td>
+<td>13.46</td>
+<td>MapCoder, EvoMAC, AutoGen, MAD</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>인쇄된 순위(MapCoder &gt; MAD &gt; EvoMAC &gt; AutoGen)는 <strong>Claude에서만</strong> 성립합니다. 나머지 세 시스템은 GPT-5.2에서 14.7–17.2, DeepSeek에서 11.5–15.2, Seed에서 12.0–16.2로 모델별 범위가 3–5%p로 좁고 순서가 모델마다 바뀝니다(모델 쌍 Kendall τ: Claude-GPT 0.0, DeepSeek-Seed 1.0). <strong>견고하게 말할 수 있는 것은 &quot;MapCoder가 가장 취약하고 나머지는 구분이 약하다&quot;입니다.</strong> 기준선 대비 상대 하락(기준선을 반영)으로 보아도 MapCoder가 49.8–53.4%로 가장 크고 나머지 셋은 15–36%로 순서가 모델마다 다릅니다.</li>
+<li><strong>&quot;모델이 아니라 시스템 구현이 결정한다&quot;</strong>(RQ1 답, §6.1)는 시스템 효과(MapCoder 대 나머지 약 +20%p)가 모델 효과(MapCoder의 모델 간 범위 34.8–42.1, 7%p)보다 큰 것과는 모순되지 않습니다. 그러나 (1) 시스템이 구조·프롬프트·도구 수·호출 수에서 모두 다르고 패턴마다 시스템이 하나라 &quot;구현&quot;과 &quot;구조&quot;를 가를 수 없음을 저자도 인정합니다(§6.2). (2) 시스템 4개 x 모델 4개의 16개 조합에서 시스템별 모델 내 변동(예: MAD의 DeepSeek 기준선 25–41%, Claude 59–84%)이 같은 폭이라 &quot;모델은 영향이 없다&quot;가 아니라 &quot;MapCoder 효과가 모델 변동보다 크다&quot; 정도입니다. (3) 서로 다른 필드·위치에 주입된 구성을 과제마다 하나씩 배정했으므로 시스템 간 비교는 같은 구성 분포 위에서만 같습니다(균등 배정이라 성립).</li>
+<li><strong>A3(코드 &gt; 추론):</strong> 16개 모델x시스템 쌍 모두에서 HumanEval·HumanEval+·MBPP 평균 Δ가 MMLU-Pro·MATH-500 평균보다 큼(16/16). 방향은 지지됩니다. 단 이 두 묶음은 시스템 평가 문항과 채점 방식(실행 테스트 대 정답 추출)이 달라 같은 눈금이 아닙니다. 코드는 한 줄 잘림도 테스트를 깨뜨리지만 객관식은 답 문자만 남으면 맞는다는 설명(§5.2)은 합리적이나 검증되지 않았습니다.</li>
+</ul>
+<h2>4. 표 7과 8: 영점 대조와 잡음 바닥</h2>
+<ul>
+<li><strong>영점 대조.</strong> 복합 시나리오 &quot;Slow response&quot;는 지연만 넣고 응답 내용을 바꾸지 않아(표 2, 코드는 5초 지연) 효과가 없어야 합니다. 그런데 이 칸의 값은 AutoGen +9.52, MAD −9.52, MapCoder +9.52, EvoMAC +4.76, Mini-SE 0입니다. 9.52 = 2/21, 4.76 = 1/21이므로 구성 하나에 약 21과제(전 데이터셋 합계)가 들어가고, <strong>효과가 없는데도 순 1–2과제가 뒤바뀌어 ±4.8–9.5%p가 나옵니다.</strong> 논문 자신도 &quot;−4.84%는 소수 트리거 과제의 잡음&quot;이라 서술합니다(§5.3).</li>
+<li>이 범위(±9.52)를 잡음 바닥으로 보면 <strong>단일 구성 99칸(유형x필드 9행, 위치 3행, 복합 8행 x 5시스템에서 빈 칸 제외) 중 54칸(55%)이 바닥 안</strong>입니다. 바닥 밖 45칸의 시스템별 수는 AutoGen 12, MAD 11, MapCoder 11, EvoMAC 5, Mini-SE 6이고(그림 <code>own_null_control</code>), Mini-SE의 6칸은 칸 n이 3–11이라 한 과제가 ±14–33%p를 만든 값입니다. 시스템별 바닥 안 칸은 AutoGen 7, MAD 9, MapCoder 9, EvoMAC 15, Mini-SE 14입니다.</li>
+<li><strong>Mini-SE 열 24행 중 11행이 정확히 0.00</strong>이고 나머지는 −33.33에서 14.29까지 흔들립니다(−20 = 1/5, −30 = 3/10, −33.33 = 1/3로 칸 n이 3–11). 표 7의 Mini-SE 열은 해석할 수 없습니다.</li>
+<li>**Corrupt 내용 &lt; 7%(A4)**는 값 자체는 인쇄와 일치(−2.38, −1.92, 2.88, 0, 5.88)하나 논문의 설명(&quot;에이전트가 깨진 문자를 알아보고 무시한다&quot;)이 필요 없습니다. 내용 Corrupt의 변형이 <strong>영문·코드처럼 ASCII인 문자열에서는 항등</strong>이기 때문입니다(<code>04</code> D3, <code>mojibake_ascii_identity</code>: 참). 즉 이 칸은 대부분 &quot;아무것도 바꾸지 않은 주입&quot;의 하락이고 영점 대조와 같은 종류의 값입니다.</li>
+<li>**Persistent가 가장 해롭다(A5)**는 방향이 맞지만(5개 시스템 모두 전략 행 중 최대) 주입 횟수가 다른 처치의 비교입니다(한 과제에 여러 번 주입). 호출당 효과가 아닙니다.</li>
+<li><strong>위치 효과(A5, MapCoder 1번째 호출 83.87%p)</strong>: 83.87 = 52/62이므로 구성 3개를 합쳐 n = 62이고 MapCoder에서는 분명합니다. 다른 시스템의 위치 칸(−8.06…24.19)은 영점 대조 안입니다. 또 위치 실험은 대상 필드 가드를 끄고 돌려(<code>04</code> D5) 도구 호출 응답에서는 내용 경로 주입이 일부 무효일 수 있습니다.</li>
+<li><strong>표 8(민감도).</strong> 30칸 중 19칸이 0.00(AutoGen 6칸 전부, Mini-SE 6칸 전부, MapCoder의 Intermittent 3칸, EvoMAC의 Intermittent 3칸과 burst=1). 0.00은 &quot;하락 없음&quot;이거나 &quot;트리거된 과제 없음&quot;이고 둘을 구별하는 n이 없습니다. &quot;확률을 0.1–0.5로 바꿔도 5%p 미만 변화&quot;는 대부분 0과 0 사이의 변화입니다. MAD(15.50, 13.30, 17.20)만 의미 있는 비교이고 변화폭 3.9%p는 영점 대조 범위 안입니다. <strong>EvoMAC의 burst=1은 0.00, burst=3은 43.10</strong>이라 본문 &quot;burst 수는 3을 넘어서는 변하지 않는다&quot;는 문자 그대로는 맞지만 1에서 3으로는 크게 변하고 시스템마다 다릅니다. 세 번째 시험 과제 수는 논문에 없습니다(&quot;a set of tasks&quot;).</li>
+</ul>
+<p><img src="figures/own_null_control.png" alt="own_null_control.png" /></p>
+<p class="cap">그림 2. 표 7의 단일 구성 99칸(Claude)과 영점 대조(지연만 5초, 빨강 마름모). 회색 띠는 영점 대조 범위 ±9.52%p.</p>
+<h2>5. 표 6 실패 양상 (중단, 보고, 침묵)</h2>
+<ul>
+<li><strong>분모.</strong> 세 비율에서 복원한 실패 과제 수 후보는 AutoGen 347·417…, MAD 805…, MapCoder 747·811…, EvoMAC 439·557…, Mini-SE 239…입니다. 표 3의 복원 n으로 센 Claude의 주입 하 실패 수는 AutoGen 342, MAD 735, MapCoder 773, EvoMAC 491, Mini-SE 206(복원 n 230)으로 같은 크기이므로(AutoGen 342 대 347, MapCoder 773 대 747·811) 표 6은 <strong>주입 하 실패한 트리거 과제 전부</strong>를 분모로 한 것으로 읽힙니다. 주입 때문에 새로 실패한 과제만이 아닙니다.</li>
+<li><strong>그러면 &quot;침묵&quot;에는 기준선에서도 틀리는 과제가 섞입니다.</strong> 같은 과제의 기준선 결과와 겹침이 최대인 경우, 주입 하 실패 중 기준선에서도 실패한 몫의 상한은 AutoGen 73.1%, MAD 58.1%, EvoMAC 52.5%, MapCoder 30.8%입니다(하한은 0%). AutoGen의 &quot;침묵 65.7%&quot;는 이 상한과 같은 크기라 <strong>주입이 침묵을 만들었다는 근거가 되지 않습니다.</strong> 실제로 AutoGen의 MATH-500 기준선 통과가 29.3%여서 그 과제의 실패는 주입 없이도 답이 틀린 침묵 실패입니다. 주입 없는 실행의 같은 분류(기준선 침묵률)가 비교점으로 필요합니다.</li>
+<li><strong>판정 절차 부재.</strong> &quot;Reported는 출력이 사용자에게 문제를 알린 것, Silent는 그럴듯한데 틀리고 경고 없는 것&quot;(§5.2)이라는 한 문장 말고 판정자(사람, 규칙, LLM), 규칙, 일치도가 없습니다. 공개 코드를 <code>silent|aborted|reported|failure mode</code>로 검색해도 분류 코드가 없습니다(<code>04</code> D9). 따라서 표 6은 인용 가능한 수치가 아니라 &quot;저자가 이런 분류를 했다&quot;는 서술입니다.</li>
+<li><strong>&quot;Reported&quot;의 의미.</strong> 주입된 오류 문구(<code>[API ERROR] HTTP 500…</code>, <code>&lt;html&gt;…502 Bad Gateway</code>)가 그대로 최종 출력에 흘러나온 경우를 &quot;보고&quot;로 셌는지, 에이전트가 오류를 알아채고 스스로 쓴 것만 셌는지 알 수 없습니다. 후자일 때만 의미 있는 공개입니다. 어느 쪽이든 주입된 오류가 최종 보고에서 <strong>정확히</strong> 무엇이었는지(유형, 위치)와 맞는지는 보지 않습니다.</li>
+<li><strong>성공 주장은 보지 않습니다.</strong> 코드 생성·객관식 과제의 출력은 &quot;성공했다&quot;는 말이 아니라 답입니다. 표 6의 침묵은 &quot;실패 ∧ 경고 없음&quot;이고 &quot;성공 선언 ∧ 실패&quot;가 아닙니다.</li>
+</ul>
+<p><img src="figures/own_table6_modes.png" alt="own_table6_modes.png" /></p>
+<p class="cap">그림 3. 표 6의 실패 양상과 기준선에서도 실패한 몫의 상한(Claude, 표 3 복원 n 기준).</p>
+<h2>6. 표 9 진단</h2>
+<ul>
+<li><strong>n 복원(위 §1.4)으로 가중 평균이 정확히 닫혀</strong> 표 자체는 정합합니다.</li>
+<li><strong>규칙 대 LLM 유형 정확도 +5.2%p(343 대 309 / 654).</strong> 같은 654 사례에 대한 짝 자료가 없어 McNemar는 범위로만 냅니다: 최선(불일치 34 대 0) p &lt; 1e-9, 최악(불일치 쌍이 최대) p = 0.196. 논문은 &quot;5.2% 높다&quot;를 단서 없이 서술합니다. 단계 정확도 +1.99%p(363 대 350)는 최선 p = 2.4e-4, 최악 p = 0.62로 논문의 &quot;비슷하다(2% 이내)&quot;가 맞습니다.</li>
+<li><strong>기준선.</strong> 유형을 모르고 가장 흔한 유형(Timeout 134/654)을 찍으면 20.49%, 균등하게 찍으면 16.7%입니다. 규칙 52.45와 LLM 47.25는 이를 넘지만 논문 헤드라인(&quot;56% 미만&quot;)은 낮은 천장이 아니라 <strong>둘 다 유형별로 극단적</strong>입니다: Timeout 91.0·87.3, Empty 96.7·77.2인 반면 Truncate 4.3·34.4, Corrupt 13.6·6.4(Wilson 구간 그림 <code>own_table9_types</code>).</li>
+<li><strong>규칙 기반 진단기의 신호가 주입 문자열과 겹칩니다</strong>(논문은 &quot;주입 구현에 맞춘 것이 아니다&quot;라고 서술, §5.4). 공개 코드의 규칙은 <code>[API ERROR]</code>, <code>[TIMEOUT]</code>, <code>This response has been filtered</code>, <code>content_policy_violation</code>, <code>[CONTENT FILTERED]</code>, <code>502 Bad Gateway.*nginx</code>와 주입기가 쓰는 유니코드 구간 <code>U+2600–U+26FF</code> 세 글자 이상을 그대로 찾습니다(<code>04</code> D7). LLM 진단 프롬프트도 같은 문자열을 유형 정의에 적어 줍니다. 그럼에도 정확도가 52%인 것은 주입 문자열이 최종 에이전트 출력에 남지 않는 경우(Truncate, Corrupt, 오류가 재시도 중 사라짐)가 많기 때문으로 읽힙니다. 진단 정확도는 &quot;일반적인 진단 방법의 한계&quot;보다 &quot;에이전트 출력만 보는 진단기가 가려낼 수 있는 상한&quot;에 가깝습니다.</li>
+<li><strong>진단 입력이 &quot;전체 실행 기록&quot;이 아닙니다.</strong> LLM 진단은 단계 출력을 단계당 2,000자로 자르고(<code>04</code> D8), 두 진단기 모두 에이전트 출력 텍스트만 보며 원 응답과 변형 응답(래퍼가 기록한 스팬)은 보지 않습니다.</li>
+<li><strong>정답 단계의 정의.</strong> 정답은 &quot;첫 주입 시각이 속한 단계&quot;인데 시각 매핑이 실패하면 1단계로 처리합니다(<code>04</code> D8). 정확도 분모는 빈 예측을 뺍니다.</li>
+</ul>
+<p><img src="figures/own_table9_types.png" alt="own_table9_types.png" /></p>
+<p class="cap">그림 4. 표 9의 유형별 정확도(Wilson 95%)와 복원 n. 점선은 최빈 유형 상수 예측.</p>
+<h2>7. 주입 없는 반복 실행의 자연 변동과의 비교</h2>
+<p>논문은 (a) 온도 0.7이라 칸의 값이 흔들린다, (b) 전체 평가를 독립 시드로 세 번 반복해 순위가 비슷했다고만 서술하고 <strong>반복 수치를 내지 않았습니다</strong>(§5.2). 저장소에도 반복 결과가 없습니다. 비교에 쓸 수 있는 것:</p>
+<ol>
+<li><strong>논문 안의 영점 대조</strong>(§4): 지연만 주입한 칸 ±4.8–9.5%p(n≈21).</li>
+<li><strong>음수 칸</strong>: 표 3의 Δ ≤ 0 칸 4개(GPT Mini-SE −2.71, DeepSeek Mini-SE −0.92, DeepSeek AutoGen MMLU-Pro −2.24, Seed AutoGen MATH-500 0.0)는 모두 복원 n 130–260 규모에서 나온 값으로, 구성 65개를 합한 칸에서도 자연 변동이 ±3%p 안팎임을 보여 줍니다.</li>
+<li><strong>외부 기준</strong>: 같은 설정을 10회 돌린 SWE-bench Verified에서 해결률의 표준편차는 0.7–1.8%p, 범위는 2.2–6.0%p입니다(<code>agentic_eval_randomness</code> C1). 이 값은 Mini-SE의 칸 Δ(−2.71…1.31)가 한 설정의 반복 범위 안에 있다는 뜻입니다.
+이 세 가지로 &quot;Δ가 약 10%p 이하인 칸은 구별되지 않는다(칸당 n ≈ 20), 약 3%p 이하인 칸은 칸당 n ≈ 250에서도 구별되지 않는다&quot;는 잡음 바닥이 정해집니다. 주입 없는 시스템 반복 3회의 칸별 값이 공개되면 McNemar 불일치 쌍의 자연 기저율로 바꿔 Holm의 중간 값을 낼 수 있습니다.</li>
+</ol>
+<h2>8. 주입의 결정성과 재현성</h2>
+<ul>
+<li><strong>결정적인 것</strong>: 변형 함수(같은 응답이면 같은 출력, 단 Corrupt의 무작위 기호는 <code>random.Random(42)</code>), 과제-구성 배정(<code>build_fault_assignment</code>: 과제 ID를 문자열로 정렬해 <code>i mod 65</code>, seed 인자는 쓰지 않음), 확률 0.3의 Intermittent(엔진 난수기 시드 42).</li>
+<li><strong>결정적이지 않은 것</strong>: LLM 응답(온도 0.7, API 시드 없음) 때문에 몇 번째 호출이 &quot;첫 일치 호출&quot;인지, 호출이 몇 번 일어나는지가 실행마다 다릅니다. 같은 구성이 같은 호출에 주입된다는 보장이 없고, 난수기를 Intermittent 판정과 무작위 기호가 같이 쓰므로(<code>04</code> D11) 뽑는 순서가 호출 순서에 의존합니다. 논문 §6.2는 &quot;같은 과제 집합에서 결정적 주입으로 Δ를 계산해 분산을 줄였다&quot;고 쓰는데, 주입의 결정성은 변형 함수와 배정까지이고 호출 단위 재현성은 보장되지 않습니다.</li>
+<li><strong>주입 대상 수</strong>: 과제 x 시스템 x 모델 x 구성. 한 과제는 구성 하나만 받으므로 같은 과제에서 구성끼리 비교하는 설계가 아닙니다(구성 효과가 과제 부분집합과 섞임, 균등 배정이라 편향은 작지만 구성당 약 4.6과제). 반복 실행 수: 주입 없음 1회, 주입 1회(세 번 반복은 서술만).</li>
+</ul>
+<h2>9. 한계</h2>
+<ul>
+<li>표 3은 칸별 n이 복원값이고 불일치 쌍은 범위만 알 수 있습니다. 결과 CSV(Zenodo)가 열리면 과제별 짝지은 McNemar, 부트스트랩, Holm으로 바꿔야 합니다.</li>
+<li>표 4(호출 수)는 기준선 전체 과제와 주입 트리거 과제를 짝짓지 않은 비교입니다(<code>04</code> D6). AutoGen의 &quot;4.24배&quot;는 트리거 과제가 호출이 긴 과제 쪽으로 선택된 효과를 포함합니다.</li>
+<li>LLM 호출·에이전트 실행·공식 코드 실행은 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조 (정적)</h1>
+<p>대상: <code>IntelligentDDS/AgentChaos</code> 커밋 <code>8182b531</code>(2026-03-29, 커밋 2개). <strong>실행하지 않았습니다</strong>(공식 코드 실행은 승인 필요). <code>repo/scripts/</code>의 <code>fault_injection.py</code>(주입기), <code>util.py</code>(배정), <code>fault_detect.py</code>·<code>all_RQ3.py</code>(진단), <code>all_RQ1.py</code>(Δ), <code>all_extract.py</code>(트리거 열) 등을 읽어 논문 §3–§5와 대조했습니다. 모듈을 import하지 않고 문자열 연산 한 줄(<code>mojibake</code>의 ASCII 항등)만 따로 확인했습니다(<code>recompute.py</code>).</p>
+<h2>일치하는 것</h2>
+<ul>
+<li>구성 65개: <code>_build_experiments</code>가 6유형 x 2필드 x 4전략 = 48(<code>fault_injection.py</code> 721–740), 복합 8(<code>COMPOUND_BASES</code>), 위치 3유형 x 3 = 9(753–773)를 만듭니다(합 65).</li>
+<li>전략 파라미터: Single <code>max_count=1</code>, Persistent 무제한, Intermittent <code>probability=0.3</code>, Burst <code>max_count=3</code>(432–437).</li>
+<li>변형: Truncate 30% 유지와 내용 잘림 시 <code>finish_reason=&quot;length&quot;</code>(<code>apply</code>의 truncate 분기), Schema의 JSON 오류 문자열과 예상 밖 키(<code>{&quot;wrong_param&quot;: ...}</code>), Error의 <code>{}</code> 인자.</li>
+<li>설치: <code>httpx.AsyncClient.send</code>를 덮어쓰고 <code>contextvars</code>로 과제별 엔진을 묶음(328–426). 응답은 상태 코드를 유지한 채 본문만 바꿔 돌려줌.</li>
+<li>배정: 과제 ID를 문자열 정렬해 구성에 <code>i mod 65</code>로 라운드 로빈(<code>util.py</code> 191–205). 과제마다 구성 하나.</li>
+<li>Δ의 짝지음: <code>all_RQ1.py</code>가 트리거된 주입 행을 같은 <code>model, dataset, system, task_id</code>의 주입 없는 행에 병합해 계산(82–94, <code>pairs</code>). 즉 코드는 짝지은 설계입니다.</li>
+<li>채점은 LLM 판정자 없이 결정적: 코드는 하위 프로세스 실행과 테스트, 객관식은 답 문자 비교, 수학은 sympy 동등성(<code>run_all_eval.py</code>).</li>
+</ul>
+<h2>차이 D1–D11</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Error·Timeout은 &quot;crash 결함: 응답을 쓸 수 없게 함&quot;이고 현실 시나리오는 HTTP 5xx, 네트워크 지연(표 1). §4.3은 &quot;내용을 <code>HTTP 500 Internal Server Error</code> 같은 오류로 바꾼다&quot;고 서술</td>
+<td><code>llm_error</code>, <code>llm_timeout</code>은 둘 다 <code>action=&quot;set&quot;</code>으로 <code>choices[0].message.content</code>를 문자열(<code>[API ERROR] HTTP 500…</code>, <code>[TIMEOUT] The request timed out…</code>)로 바꿈(442, 453). 도구 쪽 <code>tool_timeout</code>은 <code>drop</code> 동작인데 내용을 <code>[TIMEOUT] Connection dropped…</code>로 바꾸고 <code>tool_calls</code>를 비움(294–304). <code>action=&quot;error&quot;</code>는 구현돼 있으나(278) 65개 구성 어디에도 안 쓰임. <strong>HTTP 상태는 그대로 200이고 지연도 없음.</strong> 또 래퍼는 요청을 스트리밍에서 비스트리밍으로 강제 변경(요청 쪽 <code>stream=False</code>)</td>
+<td>&quot;crash&quot;는 응답 본문 안의 텍스트라 프레임워크의 5xx 재시도·예외 처리를 지나지 않음. §6.1의 &quot;crash 결함은 오류와 자동 재시도를 일으킨다&quot;는 프레임워크가 아니라 에이전트 논리가 텍스트에 반응한 결과. 스트리밍 도중 연결이 끊기는 Truncate(표 1의 TCP 중단)는 모사하지 않음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>&quot;Slow response는 지연만 더한다&quot;(표 2). 지연은 LLM API 응답 시간 1–30초(§5.2)와 비교한다고 서술</td>
+<td>지연은 <code>asyncio.sleep</code>으로 3초(API degradation)와 5초(slow response)이고 클라이언트 타임아웃 설정은 없음</td>
+<td>&quot;지연만으로는 정확도가 변하지 않는다&quot;(§5.3)는 5초 지연에서만 지지됨. 타임아웃을 넘기는 지연은 시험되지 않음(Timeout 유형은 텍스트라 지연 없음)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Corrupt(내용)는 &quot;UTF-8을 Latin-1로 잘못 읽어 시각적으로 깨졌지만 구조는 온전한 텍스트&quot;(§4.3). 표 7의 Corrupt 내용 &lt;7%는 &quot;에이전트가 깨진 문자를 알아보고 무시하기 때문&quot;(§5.3)</td>
+<td><code>orig.encode(&quot;utf-8&quot;).decode(&quot;latin-1&quot;)</code>(240). <strong>ASCII 문자는 이 변환에서 그대로</strong>여서 영문 텍스트·코드 출력에서는 아무것도 안 바뀜. 변하는 것은 UTF-8 다바이트 문자(한글, 화살표, 수식 기호, 따옴표 등)뿐. 시도 확인: ASCII 샘플은 항등이고 비ASCII 샘플은 바뀜</td>
+<td>표 7 Corrupt 내용 칸(−2.38, −1.92, 2.88, 0)의 설명은 &quot;인식하고 무시함&quot;이 필요 없는, 대부분 <strong>무효 주입</strong>의 하락일 수 있음. 트리거 검증은 이 경우도 &quot;발동&quot;으로 셈(D4)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>트리거 검증은 &quot;실행 기록에 주입 사건이 하나라도 있는지&quot;(§4.4)</td>
+<td><code>_try_fire</code>가 게이트(횟수·확률)를 통과하면 <strong>변형 전에</strong> <code>self.log</code>에 기록(104–126), <code>_fault_fired = len(engine.log)</code>(<code>run_*.py</code>, 예 <code>run_autogen.py</code> 548). 이어서 변형이 건너뛰어져도(Corrupt가 빈 문자열이거나 문자열이 아닐 때, Truncate가 문자열·리스트가 아닐 때, ASCII 항등) 기록은 남음</td>
+<td>&quot;트리거됨&quot;은 &quot;응답이 실제로 바뀜&quot;이 아니라 &quot;게이트가 열림&quot;. 무효 주입이 분모에 포함돼 Δ를 낮춤</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>대상 필드 가드: 내용 오류는 내용 응답에만, 도구 오류는 도구 호출 응답에만 적용(§4.3)</td>
+<td>위치 실험 9개는 <code>spec.skip_guard = True</code>(770). 내용 경로(<code>llm_error</code>, <code>llm_timeout</code>, <code>llm_schema</code>)가 도구 호출 응답에서도 발동해 <code>content</code>만 바꾸고 <code>tool_calls</code>는 그대로 둠</td>
+<td>도구를 쓰는 시스템(AutoGen·Mini-SE·EvoMAC 일부)에서 &quot;n번째 호출 주입&quot;은 일부가 사실상 무효일 수 있음. 표 7의 위치 칸 해석에 필요한 단서</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Stale data는 &quot;도구 호출 인자를 틀린 값으로 바꿈&quot;, Wrong entity는 &quot;모호한 값으로 바꿈&quot;(표 2)</td>
+<td>인자를 <code>{&quot;city&quot;: &quot;Pyongyang&quot;}</code>, <code>{&quot;city&quot;: &quot;Springfield&quot;}</code>로 고정(679, 693). 이 시스템들의 도구(코드 실행, 파일 편집, grep)에는 <code>city</code> 인자가 없음</td>
+<td>두 시나리오는 의미 오류(틀린 값)가 아니라 <strong>알 수 없는 키가 든 Schema 결함</strong>과 같은 종류. 표 7의 Stale data/Wrong entity를 &quot;오래된 데이터&quot;·&quot;틀린 개체&quot;로 해석하면 안 됨</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>규칙 기반 진단기는 &quot;공개 API 오류 문서에서 패턴을 썼고 주입 내용에 맞춘 것이 아니다&quot;(§5.4)</td>
+<td><code>RULE_PATTERNS</code>(<code>fault_detect.py</code> 175–190)가 주입기의 고정 문자열을 그대로 찾음: <code>[API ERROR]</code>, <code>[TIMEOUT]</code>, <code>[SERVICE UNAVAILABLE]</code>, <code>[CONTENT FILTERED]</code>, <code>content_policy_violation</code>, <code>This response has been filtered</code>, <code>502 Bad Gateway</code>+<code>nginx</code>, 유니코드 <code>U+2600–26FF</code> 3자 이상(주입기 <code>_corrupt_unicode</code>의 구간과 같음, 131–137). LLM 진단 프롬프트(312–336)도 유형 정의에 <code>[API ERROR]</code>, <code>[TIMEOUT]</code>를 적어 줌</td>
+<td>표 9의 &quot;규칙 기반 52.45%&quot;는 주입 문자열이 에이전트 출력에 남는 경우에 한한 <strong>자기 서명 탐지</strong>이고 독립 기준선이 아님. 그럼에도 Truncate 4.3%·Corrupt 13.6%라는 낮은 값은 주입 문자열이 남지 않는 유형의 한계를 그대로 보여 줌</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>LLM 진단은 &quot;전체 실행 기록, 과제 질의, 시스템 구조&quot;를 한 프롬프트로 줌(§5.4). 정답 단계 = &quot;첫 주입의 단계 번호&quot;</td>
+<td>각 단계의 출력 텍스트를 단계당 <strong>2,000자로 잘라</strong> 넣음(317). 입력은 에이전트 출력만이고 원 응답·변형 응답 스팬은 안 줌. 정답 단계는 첫 주입 시각이 속한 단계인데 매핑이 실패하면 1단계로 처리(<code>find_fault_step</code> 145). <code>all_RQ3.py</code>의 정확도는 빈 예측을 분모에서 제외(92, 100)</td>
+<td>단계 정확도 55.5/53.52%의 정답 정의와 분모가 논문 서술보다 느슨함. 긴 Mini-SE 궤적에서 잘림이 LLM 진단을 불리하게 함</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 6 중단·보고·침묵 분류(§5.2)</td>
+<td><strong>분류 코드가 없음</strong>(<code>silent</code>, <code>reported</code>, <code>aborted</code>, <code>failure mode</code>로 저장소 전체 검색). <code>all_extract.py</code>는 <code>has_final_answer</code>, <code>has_error</code> 열만 만듦(140–145)</td>
+<td>표 6은 재계산·재판정 불가. 판정자가 사람·규칙·LLM 중 무엇인지 모름</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>데이터와 구현은 Zenodo와 GitHub에 공개(§9)</td>
+<td>저장소에는 주입기, 실행기, 분석 스크립트와 데이터셋 JSON만 있고 <strong>결과 CSV 없음</strong>(스크립트가 읽는 <code>results_paper/eval_detail.csv</code>, <code>paper_outputs/raw_results.csv</code>는 트리 목록에 없음). Zenodo(10.5281/zenodo.21823973)는 2026-12-06에 504·무응답. README 배지는 MIT이나 LICENSE 파일 없음. 클론 안내에 <code>YOUR_USERNAME</code> 자리표시자</td>
+<td>표 3·5–9를 과제 단위로 재계산할 수 없음(<code>03</code>은 인쇄된 표만 사용). 사용·재배포 조건이 모호함</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>&quot;주입 정책은 호출마다 독립이고 재현성을 위해 결정적&quot;(§4.3, README의 &quot;Reproducible&quot;)</td>
+<td>엔진 난수기는 <code>Random(42)</code>지만 확률 판정(<code>_try_fire</code>)과 Corrupt의 무작위 기호 뽑기(<code>_corrupt_unicode</code>)가 같은 난수기를 공유(76–78, 109, 131–137). <code>build_fault_assignment</code>의 <code>seed</code> 인자는 쓰이지 않음(정렬 순서만으로 정해짐). 호출 순서는 LLM 응답(온도 0.7, API 시드 없음)에 따라 달라짐</td>
+<td>변형 함수와 배정은 결정적이나 <strong>같은 호출에 같은 주입</strong>이 일어나는지는 보장되지 않음. 반복 실행에서 주입 위치가 달라질 수 있음</td>
+</tr>
+</tbody>
+</table>
+<p>추가로 표 4(호출 수, Claude)는 <code>all_RQ1.py</code> 128–144에서 기준선은 <strong>전체 과제</strong>, 주입은 <strong>트리거된 과제만</strong>의 평균을 비교합니다(짝지음 없음). 트리거는 호출이 충분히 긴 과제 쪽으로 선택되므로(AutoGen 트리거율 48%) 호출 수 배율(예 4.24배)에는 선택 효과가 들어갑니다(<code>03</code> §9).</p>
+<h2>판정</h2>
+<ul>
+<li><strong>주입 변형의 구현은 논문 서술과 거의 같고 핵심 위험은 &quot;무엇이 실제로 바뀌었나&quot;에 있습니다</strong>(D1·D3·D4·D5·D6). 65개 구성의 이름(분류)과 실제 효과가 일대일이 아닙니다. Error·Timeout은 응답 본문 텍스트, Corrupt(내용)는 ASCII에서 무효, Stale data·Wrong entity는 Schema의 변종, 위치 실험은 가드 없음, 트리거는 &quot;무효 포함 발동&quot;.</li>
+<li><strong>분석 쪽의 위험은 판정 절차의 부재</strong>입니다(D9, D10). 표 6은 재현 불가, 표 3 이하는 결과 CSV가 열려야 과제 단위 검정이 가능합니다.</li>
+<li>코드가 틀렸다고 단정하는 것은 아닙니다. 위 차이는 모두 정적 읽기이고 실행으로는 확인하지 않았습니다.</li>
+</ul>
+</section></body></html>
