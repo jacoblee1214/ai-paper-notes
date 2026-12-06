@@ -1,0 +1,1131 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AutoCompress 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>AutoCompress: Automated Hardware-Guided Model Compression (arXiv:2611.08290) 분석 리포트</h1>
+<p class="meta">Liang 외 (NVIDIA) · 학회 표기 없음 (arXiv, v1 2026-11-05) · 논문 구현의 코드·체크포인트 없음 (사례 연구 구조는 공개 Bolt-74B-A9B 체크포인트와 일치) · 분석일 2026-12-06 · arXiv CC0 아님, CC BY 4.0이나 PDF에 NVIDIA 저작권 고지가 있어 논문 그림은 넣지 않음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>초록의 &quot;Minitron&quot;은 논문이 새로 정의한 Minitron++입니다.</strong> 서빙 비용 모델로 균질 후보를 열거하고 모든 층을 유지하는 기준선이며 원 논문 수치도 공개 Minitron 도구 결과도 아닙니다. 공개 Minitron 도구는 지연·처리량 제약이 없습니다. 같은 부모·증류·예산으로 짝은 맞지만 이득의 원인(탐색 공간, 탐색 방법, 후보 선별)은 분리되지 않습니다(<code>01</code> §6, <code>03</code> §5, <code>04</code> D1).</li>
+<li><strong>Avg8 우위는 RTX 5070(+6.57)만 확실합니다.</strong> 문항 수를 표값에서 역산해(LiveCodeBench 315문제, IFBench 294문제) 평가 표본 오차를 계산하면 RTX 5070은 z 7.4–16, RTX 5080(+2.35)은 가정에 따라 0을 포함하고(p 0.10–0.02), H100(+0.57)은 p 0.36–0.77로 구분되지 않습니다. 단일 실행이라 학습 변동은 포함되지 않습니다(<code>03</code> §2–4).</li>
+<li><strong>&quot;구조 선택 토큰 2.0–3.3배 적음&quot;은 토큰 수만 맞습니다.</strong> 탐색 토큰 2.85/4.18/3.00B는 재계산 일치하지만 슈퍼넷은 토큰당 부모 규모의 계산이라 학생이 작으면(활성 30%) RTX 5070에서는 0.96배로 역전됩니다. 프로파일링 GPU 시간과 H100 32노드는 회계에 없습니다(<code>03</code> §6).</li>
+<li><strong>그림 12의 &quot;흔한 메모리 식&quot;은 31–34% 적게 예측합니다(−34.4%, −31.2%).</strong> 공개 코드(Model-Optimizer, Megatron-LM)의 함수가 같은 구성요소(가중치 + KV + 상태 + MoE 버퍼)이고, 논문이 더한 것은 프리필 작업 공간, Mamba 투영 작업 공간, 측정 잔차 ε입니다(<code>03</code> §8, <code>04</code> D2).</li>
+<li><strong>지연이 파라미터와 다른 이유는 층당 고정 비용입니다.</strong> 그림 4 예시에서 MoE 층 디코드의 70%가 폭과 무관한 고정 비용이고 전문가 수 128 → 96은 1%만 줄입니다. 같은 파라미터에서 층을 두 배로 늘리고 폭을 절반으로 하면 MoE 층 지연비가 약 1.7배(직선 기준)입니다(<code>03</code> §9).</li>
+<li><strong>120B → 74B 사례 연구는 이미 공개된 Bolt-74B-A9B와 같은 모델로 보입니다.</strong> 그림 13의 층별 전문가 수와 MoE 폭 80개가 공개 체크포인트 config와 80/80 일치하고 토큰 구성, 점수(57.58 → 54.74)도 같지만 모델 카드는 방법을 Star Elastic, 목표를 배치 1·24 GB 미만이라 적습니다. 논문은 BF16 단일 B200·배치 16·178 GB라 쓰고 관계를 밝히지 않습니다. 지표별 유지율은 88.9–99.7%입니다(<code>03</code> §10, <code>04</code> D4).</li>
+<li><strong>산술은 맞습니다.</strong> 평균 6개, 탐색 공간 2.37e42와 1.20e52, 그림 14 평균 45.44/57.58/54.74, 그림 1의 35%와 2.2배, 목표 대비 비율이 모두 재계산으로 일치합니다. 처리량 목표 7,330은 부모의 +48.9%입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 실행, 학습, 가중치 다운로드, 설치, API 호출은 하지 않았습니다.</strong> 표 재계산과 파라미터·메모리 계산, 통계만 했고 최대 RSS는 11–14 MB, 수 초입니다.</li>
+<li><strong>논문 그대로의 재현은 불가능합니다.</strong> 코드와 체크포인트가 없고 탐색은 H100 32노드, 사례 연구는 GB200 128장 약 64시간입니다.</li>
+<li><strong>문항 수는 논문에 없어</strong> 보고값이 정수 개수에 맞는 문제 수를 역산하거나 표준 분할 크기를 썼습니다(MMLU-Pro는 역산 불가라 표준 크기).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. AutoCompress: Automated Hardware-Guided Model Compression (arXiv:2611.08290) 분석</h1>
+<p>Liang, Taghibakhshi, Muralidharan, Turuvekere Sreenivas, Aithal, Molchanov, Tajbakhsh (NVIDIA). arXiv v1 2026-11-05(PDF 첫 쪽 날짜 1 November 2026), cs.LG, 21쪽. 쪽·절·식·표 번호는 모두 이 v1 기준입니다.</p>
+<h2>0. 판과 자료</h2>
+<ul>
+<li><strong>판:</strong> v1 하나뿐입니다(2026-12-06 arXiv API 확인). 분석 판이 최신판이라 판 비교는 없습니다. arXiv API의 <code>comment</code>와 <code>journal_ref</code>는 비어 있고 학회 표기가 없습니다. ICML 2026 virtual 목록(6,797건)에서 제목을 찾지 못했고, MLSys·ICLR 2027 목록은 아직 없습니다(2026-12-06). 따라서 <strong>학회 표기 없음 (arXiv)</strong> 입니다.</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지는 CC BY 4.0이지만 PDF 첫 쪽 아래에 &quot;© 2026 NVIDIA. All rights reserved.&quot;가 있어 <strong>논문 그림은 공개본에 넣지 않습니다.</strong></li>
+<li><strong>코드·체크포인트:</strong> AutoCompress 이름의 공개물은 없습니다(GitHub 저장소 검색, NVIDIA·NVlabs·NVIDIA-NeMo 코드 검색, Hugging Face 검색 모두 결과 없음). 다만 사례 연구(§5.3)가 만든 모델은 공개 체크포인트 <code>NVIDIA-Nemotron-3.5-Bolt-74B-A9B</code>와 층별로 같습니다(<code>03</code> §10, <code>04</code> D4).</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>가지치기 파이프라인은 대개 파라미터 수를 목표로 삼고, 지연·처리량·GPU 메모리 제약을 맞추는 크기는 사람이 골라야 합니다. 그런데 파라미터 수는 이 지표들을 예측하지 못합니다(그림 1: 같은 3.61B(활성 1.26B)인데 좁고 깊은 구조의 RTX 5070 지연이 674 ms 대 911 ms, 같은 H100 처리량(7,355 대 7,375 tok/s)인데 파라미터가 8.8B 대 19.3B). 또 Minitron의 탐색은 층마다 같은 차원(균질)만 보므로 층마다 용량을 다르게 두는 구조를 못 찾습니다.</p>
+<p><strong>주장:</strong> (1) 서빙 엔진(vLLM)에서 층 단위로 잰 지연 표와 메모리 규칙으로 비용 모델을 만들고, (2) 전역 차원과 층별 차원을 미분 가능한 탐색으로 함께 정해, (3) 목표 하드웨어의 제약을 만족하면서 Minitron보다 정확한 이질 구조를 자동으로 얻는다는 것입니다. 부모 모델 두 개(하이브리드 Mamba-어텐션-MoE)와 하드웨어 세 곳에서 보입니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 입력과 4단계(2.1절)</h3>
+<p>입력은 부모 모델과 배포 목표 𝒟(하드웨어, 서빙 설정, 정밀도, 배치 크기, 캐시된 접두 길이, 입출력 길이)와 제약(메모리 한도, 지연 한도 또는 처리량 요구, 이들의 조합)입니다. 절차는 (1) 비용 모델 구성, (2) 부모의 구성요소를 활성 기반 중요도로 정렬해 가중치를 재배열하고 슈퍼넷 초기화, (3) 라우터와 슈퍼넷을 부모 증류와 자원 벌점으로 함께 학습, (4) 선택된 구조를 재배열된 부모의 가중치에서 잘라 내어 증류로 회복입니다.</p>
+<h3>2.2 탐색 공간(2.2절, 표 2)</h3>
+<ul>
+<li><strong>전역:</strong> 은닉 크기 d, Mamba 헤드 수 H(층 공유).</li>
+<li><strong>층별:</strong> 라우팅 전문가 수 E_ℓ, 라우팅 FFN 폭 F_ℓ, 공유 FFN 폭 S_ℓ. 폭 0이면 층을 뺍니다(라우팅 폭 0이고 공유 폭 &gt; 0이면 밀집 MLP, 둘 다 0이면 층 제거).</li>
+<li><strong>고정:</strong> 어텐션 층은 전부 유지(그림 10 캡션). Lightning 3.5(RTX 5080·H100)는 깊이 고정, Nano 3 12B(RTX 5070)는 Mamba와 MoE 층 제거 가능(표 2).</li>
+<li>후보 값은 표 2에 있고, 크기는 Lightning 약 2.37e42, Nano 약 1.20e52개입니다(§4.2). 재계산 일치(<code>03</code> §7).</li>
+</ul>
+<h3>2.3 라우터와 소프트 마스크(2.3절, 식 1)</h3>
+<p>축마다(층별 축은 층마다) 후보 값에 대한 로짓 z를 두고 Gumbel-Softmax로 샘플합니다.</p>
+<p><code>y_c = exp((κ_t z_c + g_c)/τ_t) / Σ_j exp((κ_t z_j + g_j)/τ_t)</code> (식 1)</p>
+<p>κ_t는 250스텝 동안 1에서 10으로 선형 증가, τ_t는 1.0에서 0.05로 기하 감소(4.4절). 활성 순서로 정렬된 구성요소의 마스크는 그 구성요소를 남기는 선택들의 y 합입니다(폭 64 대 128이면 앞 64채널은 1, 나머지는 y_128). 배치 하나를 서로 독립인 32개 구성으로 나눕니다. 전문가 수 마스크는 top-k 선택을 고려하며, 라우팅 점수에 곱하지 않고 <strong>전문가 선택 뒤 출력에 곱합니다</strong>(출력 마스킹, 6.2절).</p>
+<p>라우터 게이트는 은닉 폭 256의 2층 망이고 출력층은 0으로 초기화(첫 층은 무작위), 학습률 2e-3에 워밍업 없음입니다. 게이트의 <strong>입력이 무엇인지는 논문에 없습니다</strong>(Star Elastic에서는 예산 원핫).</p>
+<h3>2.4 목적(식 2)</h3>
+<p><code>L = L_KD + α Σ_r [max(0, ρ_r − 1) + max(0, 1 − δ − ρ_r)]</code> (식 2)</p>
+<p>L_KD는 부모 분포에서 슈퍼넷 분포로의 순방향 KL, ρ_r은 소프트 구조로 예측한 자원 r의 비용을 예산으로 나눈 값입니다. 지연 상한이면 ρ_T = T̂/T_max, 처리량 요구는 고정 작업량에서 서빙 시간 상한으로 바꿉니다. δ = 0.02라서 98–100%에서 벌점이 0이고, <strong>예산을 넘어도 모자라게 써도 벌점</strong>이 있습니다(쓰지 않은 예산을 채우도록 유도). α는 H100 스윕으로 0.3을 정해 RTX 5080에 그대로 쓰고 RTX 5070은 1(4.4절).</p>
+<h3>2.5 비용 모델(3절, 식 3–4)</h3>
+<p><strong>지연·처리량(식 3):</strong> <code>T̂(a | 𝒟) = T_0(d | 𝒟) + Σ_ℓ t_ℓ(a_ℓ; d | 𝒟)</code>. 층 구성 하나씩을 가중치 없는 짧은 모델(약 10개 구성)에 넣어 목표 엔진(vLLM 0.27.1), 정밀도, 배치, 문맥 설정으로 서빙하고 Nsight Systems 트레이스에서 층 경계마다 GPU 시간을 프리필과 디코드 스텝별로 읽어 <strong>룩업 표(LUT)</strong> 에 넣습니다. T_0는 임베딩, LM 헤드, 샘플링, 엔진 오버헤드입니다. 즉 <strong>지연 예측기가 아니라 가산 LUT</strong>이고 측정은 목표 하드웨어에서 하며, 전체 구조를 잰 값으로 검증합니다(§B.1, 그림 11).</p>
+<p><strong>메모리(식 4):</strong> <code>M̂ = W + C + P + R + ε_𝒟</code>. W는 배포 정밀도의 가중치, C는 요청 캐시(어텐션 KV와 Mamba 합성곱·SSM 상태), P는 프리필 작업 공간(쿼리 헤드 구성과 프리필 청크 크기에 의존), R은 MoE 행렬곱과 Mamba 투영의 작업 공간(가장 넓은 층으로 정해짐), ε는 CUDA 컨텍스트·그래프 할당 등으로 서버를 여러 번 시작해 잰 잔차의 최댓값입니다.</p>
+<p><strong>프로파일링 비용(표 4):</strong> RTX 5080 60회 실행에 항목 468개, 약 3.5 GPU-시간. H100 180회, 408개, 24.8 GPU-시간. RTX 5070 96회, 660개, 4.5 GPU-시간.</p>
+<h3>2.6 추출과 회복(2.4절)</h3>
+<p>게이트마다 로짓이 가장 높은 선택을 고르고(모든 게이트가 선두 선택에 0.95 이상을 줄 때 추출), 비용 모델로 이산 구조를 평가한 뒤 <strong>슈퍼넷이 아니라 재배열된 부모의 가중치에서</strong> 학생을 잘라 로짓 증류로 회복합니다(4.5절: 배치 2048 x 8192토큰, 학습률 4e-5에서 5e-6).</p>
+<h3>2.7 논문에 쓰여 있지 않은 것</h3>
+<ol>
+<li>소프트 구조의 예상 비용 T̂, M̂를 어떻게 계산하는지(선택 확률로 LUT 항목을 가중 평균하는지, 은닉 크기 d와 층별 선택의 결합 항을 어떻게 다루는지, &quot;가장 넓은 층&quot;이라는 최댓값을 어떻게 미분 가능하게 만드는지). 식 3·4는 이산 구조 a에 대한 식입니다.</li>
+<li>라우터 게이트의 입력.</li>
+<li>이산화 뒤 예산을 넘으면 어떻게 하는지(복구 단계 없음, 그림 5는 모두 만족).</li>
+<li>평가 문항 수, 시드, 샘플링 하네스(4.6절은 샘플 수만).</li>
+<li>위 표 4의 항목 수(468, 408, 660이 모두 6의 배수라 은닉 크기 6개별 표로 보이나 분해는 없음).</li>
+<li>Minitron++의 후보별 파라미터 수, 선택된 구조(그림 10에 막대로만).</li>
+</ol>
+<h2>3. 실험 설정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용 (위치)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>부모</td>
+<td>Nemotron Nano 3 Elastic 12B(12.4B, 활성 2.1B)와 Nemotron 3.5 Lightning(31.6B, 활성 3.6B), 둘 다 52층(Mamba 23, MoE 23, 어텐션 6) (표 1, 그림 10)</td>
+</tr>
+<tr>
+<td>목표 셋</td>
+<td>RTX 5070(배치 1, 2,048+256토큰, 지연 ≤ 750 ms, 메모리 ≤ 4.0 GiB), RTX 5080(배치 1, 캐시 262,144 + 입력 16,384 + 출력 1,024, 지연 ≤ 11.5 s, 메모리 ≤ 13.96 GiB), 8x H100(TP1 x DP8, 배치 128/장, 입력 8,192 + 출력 65,536, 처리량 ≥ 7,330 tok/s/장 = 부모 4,922의 +50%) (표 1)</td>
+</tr>
+<tr>
+<td>서빙</td>
+<td>vLLM 0.27.1, 전문가·공유 전문가·LM 헤드 NVFP4, Mamba 투영 FP8, 어텐션 BF16, KV FP8, Mamba 상태 FP32 (부록 C)</td>
+</tr>
+<tr>
+<td>Minitron++</td>
+<td>4.3절: Minitron의 가지치기·선별 절차를 AutoCompress의 비용 모델에 맞춘 <strong>새 기준선</strong>. 같은 정렬된 부모와 같은 예산, 층 균일 차원, 모든 층 유지. 표 2 조합을 열거해 예산 아래 5% 안에서 어느 축도 키울 수 없는 후보만 남김(6, 11, 95개). 후보마다 증류 100스텝(약 1.7B토큰) 뒤 구간 76–100의 평균 손실 최저 선택, H100은 사전 손실로 95개를 순위 매겨 상위 5개만 학습. 선택된 구조는 AutoCompress와 같은 회복 학습</td>
+</tr>
+<tr>
+<td>회복 학습</td>
+<td>토큰 30B(RTX 5070), 10B(RTX 5080, H100). 같은 데이터·순서·배치·학습률 (4.5절, 표 3)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>AIME25, LiveCodeBench v5, MMLU-Pro, MATH-500, GSM8K, IFEval, IFBench, GPQA-Diamond. 추론 모드, 온도 1.0, top-p 1.0. 샘플 수 AIME25 16, GPQA-D 8, MMLU-Pro 1, 나머지 4. pass@1 평균, IFEval·IFBench는 프롬프트 단위 엄격 정확도 (4.6절)</td>
+</tr>
+<tr>
+<td>탐색 학습</td>
+<td>배치 2048 x 8192토큰을 구성 32개로 분할, 250스텝, RTX 5080·H100은 H100 32노드(TP8, EP8), RTX 5070은 8노드. 추출 시점 170(RTX 5080), 249(RTX 5070), 179(H100) 스텝 (4.4절)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과</h2>
+<ul>
+<li><strong>표 3(Avg8):</strong> RTX 5070 26.67 대 20.10(+6.57), RTX 5080 68.90 대 66.55(+2.35), H100 67.86 대 67.29(+0.57). 증류 손실은 19.3%, 4.3%, 0.6% 낮음(5.1절).</li>
+<li><strong>예산 준수(그림 5, 5.1절):</strong> 모든 선택 구조가 예측 예산을 만족. RTX 5070·5080의 AutoCompress 학생은 실측 739.7 ms / 3.93 GiB, 11.1 s / 13.61 GiB.</li>
+<li><strong>탐색 비용(5.2절):</strong> Minitron++의 구조 선택 토큰이 AutoCompress의 약 2.0, 3.0, 3.3배(8.49B 대 4.18B, 8.57B 대 2.85B, 9.98B 대 3.00B). 복구 토큰은 같음.</li>
+<li><strong>사례 연구(5.3절, 그림 6, 13, 14, 부록 D):</strong> Nemotron 3.5 Super 120B를 B200 1장(180 GB)의 BF16, 문맥 131,072에 맞추도록 압축. 약 74B(38.3% 감소), 배치 16, 측정 서빙 메모리 178 GB. 탐색 4B + 복구 8K 68B + 128K 48B = 120B 토큰, GB200 128장 약 64시간. 9개 지표 평균 54.74 대 부모 57.58(−2.85), Nemotron 3 Super 45.44보다 +9.30. 비용 때문에 Minitron++ 기준선은 돌리지 않음.</li>
+<li><strong>절제(6절):</strong> 라우터 출력층 0 초기화와 워밍업 제거가 무작위 초기화 + 워밍업보다 증류 손실 10.9% 낮은 구조를 고름(RTX 5080, 그림 7). 전문가 마스킹을 점수 대신 출력에 하면 손실 23% 낮음(그림 8, 전문가 토큰 비율 균등, 라우터 KD 기울기 약 430배).</li>
+<li><strong>탐색 동역학(6.3절):</strong> 공유 전문가 크기가 가장 먼저 풀 크기로 굳고, Mamba 헤드(41스텝), 은닉 크기(50스텝), MoE 전문가 수·폭이 마지막. H100에서는 두 방법이 같은 은닉 크기·Mamba 헤드를 고르고 Minitron++는 균일 MoE, AutoCompress는 층마다 다른 MoE.</li>
+</ul>
+<h2>5. 주장 A1–A9와 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>파라미터 수는 지연·처리량의 좋은 대리 지표가 아니다</td>
+<td>그림 1, 1절</td>
+<td>산술은 일치(35%, 2.2배). 구조는 그림에 없음. 지연 차이를 층당 고정 비용으로 설명하는 방향은 그림 4 값과 일치(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>서빙 엔진 지연 비용 모델이 전체 구조 지연을 중앙 절대 오차 0.6/1.7/1.6%로 맞힌다</td>
+<td>그림 11, §B.1</td>
+<td>인쇄값 인용. 점 약 55개(PDF 벡터 점 수), 선택된 구조가 검증 집합에 들어 있음. 재계산 불가</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>가중치+KV+상태만 쓰는 흔한 메모리 식은 31–43% 적게 예측하고 설명적 규칙은 오차를 약 10배 줄인다</td>
+<td>그림 12, §B.1</td>
+<td>두 예시에서 −34.4%, −31.2%(우리 계산), 규칙은 +1.5%, +2.5%(예측이 실측보다 큼). 예시는 모델 6개 중 2개</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>같은 배포 예산에서 Minitron++보다 Avg8이 높다(6.57, 2.35, 0.57)</td>
+<td>표 3</td>
+<td>산술 일치. <strong>통계적 구분은 RTX 5070만 확실.</strong> 5080은 가정에 따라, H100은 어떤 가정에서도 구분 불가(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>구조 선택 토큰이 2.0–3.3배 적다</td>
+<td>표 3, 5.2절</td>
+<td>탐색 토큰은 반복 횟수 x 배치로 재계산 일치. 토큰당 계산이 다르고 프로파일링은 제외(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>선택된 구조가 실제 하드웨어에서 예산을 만족한다</td>
+<td>그림 5, 5.1절</td>
+<td>퍼센트 라벨 재계산 일치. H100은 처리량이고 +50% 목표가 실제로는 +48.9%(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>120B를 74B로 줄여 B200 1장에서 BF16으로 서빙하고 평균 점수의 95%를 유지</td>
+<td>5.3절, 그림 6, 14</td>
+<td>평균 3개와 95.07% 재계산 일치. 지표별 하락은 −0.3에서 −5.9점(<code>03</code> §10). 같은 구조가 이미 공개된 체크포인트와 층별로 같음</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>라우터 출력 0 초기화·워밍업 제거와 출력 마스킹이 선택 품질을 올린다</td>
+<td>6.1, 6.2절, 그림 7, 8</td>
+<td>수치 인용. 두 조건이 한꺼번에 바뀌고 단일 실행</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>전역과 층별 구조를 함께 최적화한 이질 구조가 균질 구조보다 낫다</td>
+<td>표 3, 6.3절</td>
+<td><strong>이 비교만으로는 분리 안 됨</strong>: 탐색 공간(층 제거, 층별 폭), 탐색 방법(미분 가능 대 열거), 후보 선별 방식이 함께 다름</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 한계</h2>
+<p><strong>논문이 쓴 것:</strong> Minitron++ 비교는 사례 연구에서 하지 않음(비용). 서빙 엔진은 vLLM 하나. 이산 구조에서 가산 지연 추정이 커널 선택·캐시 동작 변화에 정확도가 한정될 수 있음(3.1절).</p>
+<p><strong>우리가 본 것(<code>03</code> 참조):</strong></p>
+<ol>
+<li>초록의 &quot;Minitron&quot;은 본문에서 **직접 만든 변형 Minitron++**입니다. 원 논문 수치를 가져온 것도, 공개 Minitron 도구를 돌린 것도 아닙니다.</li>
+<li>표 3은 단일 실행이고 시드·문항 수·표준오차가 없습니다. H100의 +0.57은 평가 표본 오차 안이고, 5080의 +2.35도 가정에 따라 0을 포함합니다.</li>
+<li>탐색 방법, 탐색 공간, 기준선 선별 방식의 몫을 나누는 절제가 없습니다(층 제거와 층별 폭을 Minitron++에 주거나, 열거·진화 탐색을 같은 공간에 적용한 대조 없음). 가장 가까운 하드웨어 인지 이질 탐색인 Puzzle과는 비교하지 않았습니다(공개 구현이 Mamba 헤드·전문가 폭 가지치기를 지원하지 않는다고 논문이 설명).</li>
+<li>탐색 &quot;토큰&quot; 비교는 계산량과 다릅니다. 슈퍼넷은 마스크만 씌운 부모 규모의 계산을 하고 교사 순전파도 더해집니다.</li>
+<li>사례 연구는 공개된 Bolt-74B-A9B 체크포인트와 구조·토큰·점수가 같고(<code>04</code> D4), 그 모델 카드와 보고서는 같은 압축을 Star Elastic으로 설명하며 목표를 &quot;24 GB 미만(배치 1, 128K, 2비트 포함)&quot;으로 적습니다. 이 논문은 &quot;BF16 단일 B200, 배치 16, 178 GB&quot;라고 적습니다. 두 서술이 어떻게 같은 실행인지 논문에 없습니다.</li>
+<li>메모리 규칙의 ε는 &quot;보정 서버 시작들 중 최대 잔차&quot;라서 안전한 쪽(과대 예측)으로 치우칩니다. 같은 서빙 설정을 벗어나면(다른 vLLM 버전, 다른 청크 크기) 다시 재야 합니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 주변 연구</h1>
+<p>이웃 폴더 서술은 <code>../minitron/</code>, <code>../flextron/</code>, <code>../star_elastic/</code>, <code>../slm_agentic_future/</code>의 분석과 이 논문(v1) 본문을 읽고 정리했습니다. 선행 연구 중 arXiv abs 제목과 초록은 2026-12-06 arXiv API로 확인했습니다(OFA, HAT, FBNet, ProxylessNAS, ZipLM, SPRINT, Puzzle, Minitron, Nemotron Elastic). 그 외 세부는 이 논문의 관련 연구 절(7절) 서술에 따르고, 원문을 이 폴더에서 읽지 않은 것은 그렇게 표시했습니다. GitHub·HF 정보는 <code>gh api</code>와 HF 공개 API로 확인했고 가중치는 받지 않았습니다.</p>
+<h2>1. 위치</h2>
+<p>6축(학습·추론 효율)에서 <strong>&quot;배포 하드웨어의 지연·처리량·메모리 제약을 구조 탐색에 직접 넣는 압축&quot;</strong> 입니다. NVIDIA LFI 계열의 압축 갈래(<code>../minitron/</code> 고정 크기 가지치기 → <code>../flextron/</code> 중첩 탄력 → <code>../star_elastic/</code> 하이브리드 탄력 + 증류)에서, 탄력(여러 크기를 한 번에)이 아니라 <strong>목표 하나에 맞춘 이질 구조 하나</strong>를 얻는 방향으로 돌아온 갈래입니다. 이 논문의 라우터·Gumbel-Softmax·소프트 마스크·재배열은 Star Elastic과 같은 계열이고, 저자(Liang, Taghibakhshi, Muralidharan, Turuvekere Sreenivas, Aithal, Molchanov, Tajbakhsh)가 Star Elastic과 상당히 겹칩니다(<code>../star_elastic/</code> 저자 목록과 비교).</p>
+<h2>2. 계보</h2>
+<pre><code>[하드웨어 인지 NAS]  FBNet (1812.03443, 지연이 FLOPs와 다르다, 미분 가능 NAS), ProxylessNAS (1812.00332),
+                      Once-for-All (1908.09791, 학습과 탐색 분리), HAT (2005.14187, 지연 제약 + 진화 탐색, 이질 층)
+[가지치기 + 증류]     Sheared-LLaMA, SliceGPT, LLM-Pruner, ShortGPT ... → Minitron (2407.14679)
+[하드웨어 인지 LLM 가지치기] ZipLM (2302.04089, 손실-실행시간 교환), latency-saliency knapsack (Shen 2022),
+                      SPRINT (2506.03510, 지연 + tunability), Puzzle (2411.19146, 블록 증류 + 혼합정수계획)
+[NVIDIA 탄력]         Flextron (2406.10260) → Nemotron Elastic (2511.16664) → Star Elastic (2605.07182)
+                                    ↓
+   AutoCompress (2611.08290): 서빙 엔진 지연 LUT·메모리 규칙 + 전역/층별 이질 탐색 + 증류, 목표 하나
+   (사례 연구는 Nemotron 3.5 Bolt 74B-A9B와 같은 구조, 2610.33039)
+</code></pre>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>AutoCompress에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>활성 기반 중요도 정렬과 슈퍼넷 가중치 공유</td>
+<td>Minitron(Muralidharan 2024), 이 논문 2.2절이 직접 인용</td>
+<td>슈퍼넷 초기화, 회복 학습은 정렬된 부모에서 잘라서 시작</td>
+</tr>
+<tr>
+<td>Gumbel-Softmax 구조 선택</td>
+<td>Jang 2017, Maddison 2017(이 논문 인용). 하드웨어 제약과 결합한 미분 가능 NAS는 FBNet(제목과 초록으로 확인, 층별 지연 표를 쓰는 세부는 원문 미확인)</td>
+<td>식 1, κ와 τ 스케줄</td>
+</tr>
+<tr>
+<td>소프트 마스크, 라우터 구성, 부모 증류</td>
+<td>Star Elastic(<code>../star_elastic/</code>), 이 논문에서 직접 인용되지는 않음</td>
+<td>같은 계통. 예산 원핫 입력과 중첩 다중 예산은 빠지고 목표 하나</td>
+</tr>
+<tr>
+<td>자원 벌점</td>
+<td>Star Elastic의 예산 손실(파라미터 추정이 목표에서 5% 이상 벗어날 때 벌점)과 같은 모양의 이중 대역</td>
+<td>식 2는 지연·메모리 비용 추정 사용, 하한 대역(δ 0.02)</td>
+</tr>
+<tr>
+<td>층별 지연 룩업 표 + 합</td>
+<td>FBNet류 LUT와 같은 발상. 이 논문은 Nsight Systems로 서빙 엔진 안에서 층 경계를 잘라 읽음</td>
+<td>식 3, 그림 4</td>
+</tr>
+<tr>
+<td>메모리 모델</td>
+<td>Puzzle·Puzzle 하이브리드 압축(Bercovich 2024, 2026)의 W + KV + 상태 구성요소를 &quot;흔한 식&quot;으로 두고 작업 공간·버퍼·ε를 더함</td>
+<td>식 4, 그림 12</td>
+</tr>
+<tr>
+<td>증류 회복</td>
+<td>Hinton 2015 로짓 KL, Minitron</td>
+<td>4.5절</td>
+</tr>
+<tr>
+<td>균질 탐색 기준선</td>
+<td>Minitron의 가지치기·선별 절차 + 이 논문의 비용 모델 = Minitron++(새 이름)</td>
+<td>4.3절</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 비교 표: Minitron, Flextron, Star Elastic, AutoCompress</h2>
+<p>앞의 세 열은 <code>../minitron/</code>, <code>../flextron/</code>, <code>../star_elastic/</code>의 분석 결과입니다.</p>
+<table>
+<thead>
+<tr>
+<th>축</th>
+<th>Minitron (2407.14679)</th>
+<th>Flextron (2406.10260)</th>
+<th>Star Elastic (2605.07182)</th>
+<th>AutoCompress (2611.08290)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>목표</td>
+<td>크기(파라미터)마다 따로</td>
+<td>여러 지연 목표</td>
+<td>여러 파라미터 예산 3개</td>
+<td><strong>배포 하나(하드웨어, 작업량, 지연·처리량·메모리)</strong></td>
+</tr>
+<tr>
+<td>구조</td>
+<td>고정 크기, 균질, 폭과 깊이</td>
+<td>중첩 탄력, 층마다 이질(옵션), 폭만</td>
+<td>중첩 탄력, 균질, 임베딩·MoE FFN</td>
+<td>고정, <strong>이질(층별 전문가 수·폭·FFN)</strong>, 층 제거 가능(RTX 5070), 은닉·Mamba 헤드 전역</td>
+</tr>
+<tr>
+<td>선택 방법</td>
+<td>열거 후 선별(약 18–15개 후보)</td>
+<td>라우터 + 대리 모델</td>
+<td>라우터(예산 원핫) + Gumbel-Softmax</td>
+<td><strong>라우터 + Gumbel-Softmax, 목표 하나</strong></td>
+</tr>
+<tr>
+<td>제약 단위</td>
+<td>파라미터 수</td>
+<td>지연(LUT, 식 8)</td>
+<td>파라미터 예산</td>
+<td><strong>서빙 엔진에서 잰 지연 LUT, 처리량, 메모리 규칙(W+C+P+R+ε)</strong></td>
+</tr>
+<tr>
+<td>학습 신호</td>
+<td>로짓 KL 증류</td>
+<td>LM 손실만</td>
+<td>증류 + 자원 손실</td>
+<td>증류 + 자원 손실(식 2)</td>
+</tr>
+<tr>
+<td>하드웨어 인지</td>
+<td>없음</td>
+<td>A100 LUT(식 8)</td>
+<td>없음</td>
+<td><strong>RTX 5070, RTX 5080, H100, vLLM 0.27.1</strong></td>
+</tr>
+<tr>
+<td>토큰 비용(명시)</td>
+<td>94B(8B)</td>
+<td>CT 89.9B</td>
+<td>160B</td>
+<td>탐색 2.85–4.18B + 복구 10–30B(표 3), 사례 120B</td>
+</tr>
+<tr>
+<td>비교 기준</td>
+<td>원 모델과 이웃 모델</td>
+<td>Sheared 등</td>
+<td>부모와 Qwen3-30B-A3B</td>
+<td><strong>자기 변형 Minitron++ 하나</strong></td>
+</tr>
+<tr>
+<td>공개물</td>
+<td>HF 체크포인트, Model-Optimizer 재구현</td>
+<td>논문 구현 없음</td>
+<td>체크포인트와 슬라이싱 스크립트</td>
+<td>없음(사례 연구 구조는 Bolt 체크포인트와 일치)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Star Elastic에서 바뀐 것(표 읽기):</strong></p>
+<ol>
+<li>여러 예산을 한 번에 얻는 중첩 탄력을 버리고 목표 하나(<code>../star_elastic/</code>의 &quot;한 체크포인트로 세 모델&quot; 이득이 없음).</li>
+<li>파라미터 예산을 서빙 엔진 측정 기반 지연·메모리 비용 모델로 바꿈.</li>
+<li>층마다 같은 값(균질)을 층마다 다른 값(이질)으로 넓혔고 일부 목표에서 층 제거를 허용(RTX 5070에서 MoE·Mamba 층 제거).</li>
+<li>평가를 추론 벤치마크 8개와 하드웨어 실측으로 함.</li>
+</ol>
+<p><strong>Flextron과의 차이:</strong> Flextron의 LUT(식 8)와 같은 발상(지연을 층별로 합산)이지만 Flextron은 중첩 탄력 하위 모델 선택, AutoCompress는 목표 하나에 맞춘 압축이고 비용 측정이 서빙 엔진(vLLM)과 하드웨어별입니다. 둘 다 이질 구조를 선택지로 갖지만 Flextron 후속 공개 코드는 이질 구조를 옵션으로만 둡니다(<code>../flextron/analysis/04_code_verification.md</code> D7).</p>
+<h2>5. 하드웨어 인지 NAS 계열과의 관계(짧게)</h2>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>하는 일(초록 기준)</th>
+<th>AutoCompress와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Once-for-All (1908.09791)</td>
+<td>학습과 탐색을 분리해 슈퍼넷에서 하위망을 꺼냄</td>
+<td>탄력 쪽 조상. AutoCompress는 슈퍼넷을 탐색에만 쓰고 최종 학생은 부모에서 다시 자름</td>
+</tr>
+<tr>
+<td>HAT (2005.14187)</td>
+<td>이질 층 설계 공간의 SuperTransformer, 하드웨어 지연 제약 아래 진화 탐색</td>
+<td>이질 트랜스포머 탐색의 직계 선례. 탐색 알고리즘이 진화(비미분)이고 이 논문은 미분 가능</td>
+</tr>
+<tr>
+<td>FBNet (1812.03443)</td>
+<td>지연이 FLOPs와 다르다는 동기, 미분 가능 NAS</td>
+<td>동기와 방법(Gumbel + 지연 표)이 가장 가까운 고전. 대상이 ConvNet이라 LLM의 MoE·Mamba와 서빙 엔진은 새 기여</td>
+</tr>
+<tr>
+<td>ProxylessNAS (1812.00332)</td>
+<td>대상 작업·하드웨어에서 직접 탐색</td>
+<td>같은 방향의 선례(원문 미확인)</td>
+</tr>
+<tr>
+<td>ZipLM (2302.04089), SPRINT (2506.03510)</td>
+<td>지연·손실 교환으로 구성요소를 반복 제거</td>
+<td>LLM 구조적 가지치기 + 추론 환경 인지. 층 단위 제거와 목표 속도 중심</td>
+</tr>
+<tr>
+<td>Puzzle (2411.19146)</td>
+<td>블록 증류와 혼합정수계획으로 이질 블록 선택</td>
+<td><strong>가장 가까운 비교 대상</strong>. 이 논문은 Puzzle이 은닉 크기 가지치기를 못 하고 공개 하이브리드 구현이 Mamba 헤드·전문가 폭 가지치기를 지원하지 않아 직접 비교하지 않았다고 설명(7절). 따라서 이질 구조 탐색의 대안(MIP)과는 비교가 없음</td>
+</tr>
+</tbody>
+</table>
+<p>이 저장소에는 위 NAS·가지치기 논문의 폴더가 없습니다(<code>ls</code>로 확인: puzzle, ofa, hat, fbnet, ziplm 없음). <code>../minitron/</code>, <code>../flextron/</code>, <code>../star_elastic/</code>만 있습니다.</p>
+<h2>6. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv:2611.08290</td>
+<td>논문 v1(2026-11-05), 학회 표기 없음</td>
+<td>CC BY 4.0(abs), PDF에 &quot;© 2026 NVIDIA. All rights reserved.&quot;</td>
+<td>PDF 0.68 MB, 21쪽</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><strong>없음.</strong> GitHub 저장소 검색 <code>AutoCompress</code>와 <code>hardware-guided</code> 결과 무관, NVIDIA·NVlabs·NVIDIA-NeMo의 코드 검색 <code>autocompress</code> 0건, HF 검색 <code>autocompress</code>·<code>2611.08290</code> 무관(2026-12-06)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>NVIDIA/Model-Optimizer</code></td>
+<td>공개 Minitron 가지치기(<code>modelopt/torch/prune/plugins/mcore_minitron.py</code>), Puzzle 이질 NAS(<code>examples/puzzletron</code>)</td>
+<td>Apache-2.0</td>
+<td>별 5,736, 마지막 push 2026-12-06, 읽은 커밋 <code>d63def42</code>(2026-12-05). 2개 파일만 <code>repo/</code>에 둠(gitignore)</td>
+</tr>
+<tr>
+<td><code>NVIDIA/Megatron-LM</code> <code>megatron/elastification/</code></td>
+<td>Flextron·Star Elastic 후속 틀. 예산 손실과 <code>get_memory_footprint</code>(파라미터 + KV + MoE 버퍼 + SSM 캐시), 이질 옵션 <code>--flex-hetero-*</code></td>
+<td>GitHub NOASSERTION, 파일 머리말 NVIDIA 저작권</td>
+<td><code>../flextron/</code>에서 읽은 커밋 <code>7f4f86c2</code>, 이 폴더는 <code>flex_budget_utils.py</code>, <code>flextron_utils.py</code>, <code>flextron_elasticity_hooks.py</code>를 정적으로만 읽음(<code>repo/</code>)</td>
+</tr>
+<tr>
+<td>HF <code>nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-BF16</code></td>
+<td>74B-A9B, <code>block_configs</code>에 층별 전문가 수·MoE 폭, 모델 카드가 &quot;Star Elastic으로 압축&quot;이라 적음, 라이선스 OpenMDW-1.1</td>
+<td>OpenMDW-1.1</td>
+<td>config.json과 README만 읽음, 가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>HF <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code></td>
+<td>RTX 5080·H100 실험의 부모, config로 파라미터 계산(<code>03</code> §10)</td>
+<td>모델 카드 참조</td>
+<td>config만 읽음</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../minitron/</code></td>
+<td>비교 대상 기준선의 원형. Minitron은 균질 가지치기와 증류이고 94B토큰으로 8B, 4B를 얻음. AutoCompress의 Minitron++는 그 절차에 비용 모델을 얹은 새 기준선이라 <code>../minitron/</code>의 수치(NeurIPS 2024)와 직접 비교되지 않음</td>
+</tr>
+<tr>
+<td><code>../flextron/</code></td>
+<td>같은 LFI 묶음의 이전 논문. 지연 LUT(식 8)와 이질 구조 선택지가 AutoCompress의 직접 조상. 같은 코드 저장소(<code>megatron/elastification</code>)의 <code>get_memory_footprint</code>가 이 논문 그림 12의 &quot;흔한 식&quot;과 같은 구성</td>
+</tr>
+<tr>
+<td><code>../star_elastic/</code></td>
+<td>방법의 직접 조상(라우터, Gumbel-Softmax, 소프트 마스크, 증류), 사례 연구가 같은 압축 결과로 보임(<code>03</code> §10)</td>
+</tr>
+<tr>
+<td><code>../slm_agentic_future/</code></td>
+<td>LFI 묶음의 입장 논문. &quot;작은 모델이면 충분하다&quot;의 압축 수단 중 하나. AutoCompress는 에이전트 평가가 없고 코딩 에이전트는 작업량(TraceLab 기반)을 정하는 데만 씀</td>
+</tr>
+<tr>
+<td><code>../pagedattention/</code></td>
+<td>이 논문의 서빙 엔진(vLLM)과 메모리 규칙의 &quot;페이지 반올림&quot;, 캐시 할당 항목의 배경</td>
+</tr>
+<tr>
+<td><code>../gqa/</code></td>
+<td>사례 연구의 어텐션은 KV헤드 2(32 쿼리 헤드), KV 계산에 쓰임(<code>03</code> §10)</td>
+</tr>
+<tr>
+<td><code>../mamba2/</code>, <code>../mamba/</code></td>
+<td>부모 모델의 Mamba-2 층. 상태 크기(SSM 상태와 합성곱 상태)가 메모리 규칙의 C에 들어감</td>
+</tr>
+<tr>
+<td><code>../gptq/</code>, <code>../awq/</code></td>
+<td>정밀도 압축은 직교. 이 논문은 정밀도(NVFP4, FP8)를 고정해 놓고 구조만 탐색</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>모든 계산은 논문 v1에 인쇄된 수치와 공개 config의 숫자로 했습니다. 모델 실행, 학습, 가중치 다운로드, 설치, API 호출은 하지 않았습니다. 스크립트는 <code>recompute.py</code>(표준 라이브러리, 수 초, <code>recompute_results.json</code>), <code>arch_calc.py</code>(구조 계산기, <code>arch_calc_results.json</code>, <code>fig13_vs_bolt.json</code>)입니다. 모두 <code>tools/memguard.sh 1024</code>로 돌렸고 BLAS 스레드는 1입니다.</p>
+<h2>1. 표 3의 Avg8과 증류 손실</h2>
+<table>
+<thead>
+<tr>
+<th>계약</th>
+<th>Avg8 AutoCompress</th>
+<th>Avg8 Minitron++</th>
+<th>차</th>
+<th>논문</th>
+<th>이기는 벤치마크</th>
+<th>손실 개선</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RTX 5070</td>
+<td>26.666</td>
+<td>20.104</td>
+<td>+6.563</td>
+<td>6.57</td>
+<td>8/8</td>
+<td>19.32%</td>
+<td>19.3%</td>
+</tr>
+<tr>
+<td>RTX 5080</td>
+<td>68.899</td>
+<td>66.552</td>
+<td>+2.346</td>
+<td>2.35</td>
+<td>5/8</td>
+<td>4.27%</td>
+<td>4.3%</td>
+</tr>
+<tr>
+<td>8x H100</td>
+<td>67.861</td>
+<td>67.293</td>
+<td>+0.569</td>
+<td>0.57</td>
+<td>5/8</td>
+<td>0.60%</td>
+<td>0.6%</td>
+</tr>
+</tbody>
+</table>
+<p>여섯 개 평균과 세 개 차이, 세 개 손실 개선이 모두 재계산으로 일치합니다. 상대 이득은 +32.6%(RTX 5070), +3.5%, +0.8%입니다.</p>
+<p>벤치마크별 차(AutoCompress - Minitron++, %p):</p>
+<table>
+<thead>
+<tr>
+<th>계약</th>
+<th>AIME25</th>
+<th>LCB</th>
+<th>MMLU-Pro</th>
+<th>MATH-500</th>
+<th>GSM8K</th>
+<th>IFEval</th>
+<th>IFBench</th>
+<th>GPQA-D</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RTX 5070</td>
+<td>+0.42</td>
+<td>+0.63</td>
+<td>+6.70</td>
+<td>+6.50</td>
+<td>+13.25</td>
+<td>+11.37</td>
+<td>+7.06</td>
+<td>+6.57</td>
+</tr>
+<tr>
+<td>RTX 5080</td>
+<td>+3.96</td>
+<td>+5.63</td>
+<td>−0.44</td>
+<td>+0.90</td>
+<td>−0.06</td>
+<td>+4.07</td>
+<td>+5.78</td>
+<td>−1.07</td>
+</tr>
+<tr>
+<td>8x H100</td>
+<td>+1.88</td>
+<td>+0.24</td>
+<td>+0.37</td>
+<td>−0.05</td>
+<td>−0.23</td>
+<td>+1.15</td>
+<td>+1.70</td>
+<td>−0.51</td>
+</tr>
+</tbody>
+</table>
+<p><strong>읽는 법:</strong> RTX 5070의 학생은 AIME25 0.42와 LCB 1.11처럼 어려운 벤치마크에서 바닥(0에 가까움)이고, 평균 차이는 MMLU-Pro·MATH-500·GSM8K·IFEval·IFBench·GPQA-D에서 나옵니다. RTX 5080의 이득은 AIME25, LCB, IFEval, IFBench 네 곳에서만 나오고 MMLU-Pro, GSM8K, GPQA-D에서는 Minitron++가 같거나 높습니다. H100은 여덟 칸이 모두 ±2점 안입니다.</p>
+<h2>2. 문항 수 역산</h2>
+<p>논문은 문항 수를 쓰지 않습니다. 보고값(소수 둘째 자리)이 정수 개수 k/(문제 수 x 샘플 수)에 맞는 가장 작은 문제 수를 6개 값(두 방법 x 세 계약)에서 찾았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>샘플 수</th>
+<th>6개 값과 맞는 최소 문제 수</th>
+<th>표준 크기</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AIME25</td>
+<td>16</td>
+<td>30</td>
+<td>30</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>LiveCodeBench v5</td>
+<td>4</td>
+<td><strong>315</strong></td>
+<td>(표준 없음)</td>
+<td>역산값 315를 씀. 정의(기간)는 논문에 없음</td>
+</tr>
+<tr>
+<td>MMLU-Pro</td>
+<td>1</td>
+<td>(구분 안 됨)</td>
+<td>12,032</td>
+<td>값 간격이 반올림보다 작아 역산 불가, 표준 크기 사용</td>
+</tr>
+<tr>
+<td>MATH-500</td>
+<td>4</td>
+<td>500</td>
+<td>500</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>4</td>
+<td>(1,319와 모순 없음)</td>
+<td>1,319</td>
+<td>표준 크기 사용</td>
+</tr>
+<tr>
+<td>IFEval</td>
+<td>4</td>
+<td>541</td>
+<td>541</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>IFBench</td>
+<td>4</td>
+<td><strong>294</strong></td>
+<td>300</td>
+<td><strong>표준 300과 맞지 않고 294가 맞음</strong>(300이면 6개 값이 정수 개수가 안 됨). 294개 프롬프트를 쓴 것으로 봄</td>
+</tr>
+<tr>
+<td>GPQA-Diamond</td>
+<td>8</td>
+<td>198</td>
+<td>198</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<p>LiveCodeBench와 IFBench는 값이 큰 간격(1/1260, 1/1176)이라 우연히 맞을 확률이 낮은 역산입니다(값 하나가 우연히 맞을 확률 약 12–13%, 6개 값). 아래 통계는 이 문제 수(30, 315, 12,032, 500, 1,319, 541, 294, 198)를 씁니다.</p>
+<h2>3. 표본 오차와 검정(평가 표본 오차만)</h2>
+<p>벤치마크 i의 pass@1 p̂, 문제 수 N, 샘플 수 n, 같은 문제의 샘플 사이 상관 ρ에서 분산을 p(1−p)/N x [1/n + (n−1)ρ/n]로 둡니다(ρ=0 독립, ρ=1 문제 단위만 센 가장 보수적인 값). 두 모델의 차는 짝 없는 분산 합(보수적)과, 같은 문제에서 두 모델 정오 상관 r=0.5를 가정한 짝 있는 경우(분산 x 0.5)를 봅니다. <strong>Avg8의 SE는 여덟 벤치마크의 분산 합의 제곱근 ÷ 8입니다.</strong> 학습 시드에 의한 분산은 단일 실행이라 알 수 없고 아래 구간에 들어 있지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>계약</th>
+<th>가정</th>
+<th>Avg8 차</th>
+<th>SE</th>
+<th>z</th>
+<th>p</th>
+<th>95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RTX 5070</td>
+<td>독립(가장 좁음)</td>
+<td>+6.56</td>
+<td>0.41</td>
+<td>16.1</td>
+<td>1e-58</td>
+<td>[5.77, 7.36]</td>
+</tr>
+<tr>
+<td></td>
+<td>ρ=0.5, 짝 있음</td>
+<td></td>
+<td>0.49</td>
+<td>13.5</td>
+<td>2e-41</td>
+<td>[5.61, 7.52]</td>
+</tr>
+<tr>
+<td></td>
+<td>ρ=0.5, 짝 없음</td>
+<td></td>
+<td>0.69</td>
+<td>9.5</td>
+<td>1e-21</td>
+<td>[5.21, 7.91]</td>
+</tr>
+<tr>
+<td></td>
+<td>문제 단위만(가장 넓음)</td>
+<td></td>
+<td>0.88</td>
+<td>7.4</td>
+<td>1e-13</td>
+<td>[4.83, 8.30]</td>
+</tr>
+<tr>
+<td>RTX 5080</td>
+<td>독립</td>
+<td>+2.35</td>
+<td>0.62</td>
+<td>3.8</td>
+<td>1.4e-4</td>
+<td>[1.14, 3.55]</td>
+</tr>
+<tr>
+<td></td>
+<td>ρ=0.5, 짝 있음</td>
+<td></td>
+<td>1.00</td>
+<td>2.3</td>
+<td>0.019</td>
+<td>[0.38, 4.31]</td>
+</tr>
+<tr>
+<td></td>
+<td>ρ=0.5, 짝 없음</td>
+<td></td>
+<td>1.42</td>
+<td>1.65</td>
+<td>0.098</td>
+<td>[−0.43, 5.13]</td>
+</tr>
+<tr>
+<td></td>
+<td>문제 단위만</td>
+<td></td>
+<td>1.91</td>
+<td>1.2</td>
+<td>0.22</td>
+<td>[−1.40, 6.09]</td>
+</tr>
+<tr>
+<td>8x H100</td>
+<td>독립</td>
+<td>+0.57</td>
+<td>0.62</td>
+<td>0.92</td>
+<td>0.36</td>
+<td>[−0.64, 1.78]</td>
+</tr>
+<tr>
+<td></td>
+<td>ρ=0.5, 짝 있음</td>
+<td></td>
+<td>1.00</td>
+<td>0.57</td>
+<td>0.57</td>
+<td>[−1.40, 2.53]</td>
+</tr>
+<tr>
+<td></td>
+<td>ρ=0.5, 짝 없음</td>
+<td></td>
+<td>1.42</td>
+<td>0.40</td>
+<td>0.69</td>
+<td>[−2.21, 3.35]</td>
+</tr>
+<tr>
+<td></td>
+<td>문제 단위만</td>
+<td></td>
+<td>1.91</td>
+<td>0.30</td>
+<td>0.77</td>
+<td>[−3.17, 4.31]</td>
+</tr>
+</tbody>
+</table>
+<p>(그림: <code>report/figures/own_diff_ci.png</code>)</p>
+<ul>
+<li><strong>RTX 5070의 +6.56은 모든 가정에서 확실합니다.</strong> 벤치마크별로는 ρ=0.5에서 여덟 중 다섯(MMLU-Pro, MATH-500, GSM8K, IFEval, IFBench)이 Holm(8개 가족) 유의이고 AIME25, LCB, GPQA-D는 아닙니다(24개 전체 Holm이면 MMLU-Pro, GSM8K, IFEval 세 개).</li>
+<li><strong>RTX 5080의 +2.35는 가정에 달려 있습니다.</strong> 평가 표본이 독립이거나 두 모델이 같은 문제에서 비슷하게 맞힌다고 보면 0과 구분되지만(p 0.0001–0.02), 짝 없는 보수적 계산에서는 0을 포함합니다(p 0.10, 0.22). 벤치마크 칸은 어느 가정에서도 Holm으로 구분되지 않습니다. 이 구간에서 큰 몫을 AIME25(30문제)가 하는데 AIME25 하나의 SE가 9점입니다.</li>
+<li><strong>H100의 +0.57은 평가 표본 오차 안입니다</strong>(어느 가정에서도 p ≥ 0.36). 초록의 &quot;0.57–6.57%p&quot;에서 0.57은 우위의 증거로 인용할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_diff_ci.png" alt="own_diff_ci.png" /></p>
+<p class="cap">그림 1. 왼쪽: 벤치마크별 차(점)와 Avg8 차(마름모). 오른쪽: Avg8 차의 95% 구간(가정 네 가지, 평가 표본 오차만). 우리 계산.</p>
+<h2>4. 벤치마크 하나씩 빼기</h2>
+<table>
+<thead>
+<tr>
+<th>계약</th>
+<th>하나씩 뺀 Avg7 차(최소–최대)</th>
+<th>어려운 네 개(AIME25, LCB, IFBench, GPQA-D)만의 차</th>
+<th>IFEval+IFBench만의 차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RTX 5070</td>
+<td>+5.61 ~ +7.44</td>
+<td>+3.67</td>
+<td>+9.22</td>
+</tr>
+<tr>
+<td>RTX 5080</td>
+<td>+1.86 ~ +2.83</td>
+<td>+3.58</td>
+<td>+4.93</td>
+</tr>
+<tr>
+<td>8x H100</td>
+<td>+0.38 ~ +0.72</td>
+<td>+0.83</td>
+<td>+1.43</td>
+</tr>
+</tbody>
+</table>
+<p>부호는 어느 하나를 빼도 바뀌지 않고, 이득이 벤치마크 하나에서만 나오지는 않습니다. 다만 RTX 5070은 GSM8K(+13.25), IFEval(+11.37)이 평균을 많이 올리고, RTX 5080은 지시 따르기 두 개와 AIME25·LCB에 몰려 있습니다. 지식·추론 선택형(MMLU-Pro, GPQA-D)에서는 5080과 H100 모두 차가 0 근처이거나 음수입니다.</p>
+<h2>5. 기준선 공정성 점검</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>논문</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>같은 교사(부모)</td>
+<td>같은 정렬된 부모에서 학생을 자르고 같은 로짓 증류(4.3, 4.5절)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>같은 회복 학습</td>
+<td>같은 데이터·순서·배치·학습률, 토큰 30B/10B/10B(4.5절, 표 3)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>같은 예산</td>
+<td>같은 비용 모델과 한도(4.3절). 단 Minitron++는 한도 아래 5%까지 후보를 허용(AutoCompress는 2%)</td>
+<td>같은 모델. <strong>예산을 쓰는 정도가 다름</strong>: 목표 대비 지연이 AutoCompress 98.6%/96.6% 대 Minitron++ 95.4%/94.9%(그림 5 라벨, RTX 5070·5080). 메모리는 98.3/97.5 대 99.2/98.7로 반대. 열거 간격이 거칠어 한도를 덜 채우는 것은 균질 탐색의 속성</td>
+</tr>
+<tr>
+<td>원 Minitron인가</td>
+<td>아니오. 비용 모델로 후보를 만들고 선택하는 <strong>직접 만든 Minitron++</strong>(4.3절). 원 논문 수치도, 공개 도구 실행 결과도 아님</td>
+<td>초록의 &quot;state-of-the-art Minitron&quot;은 정확하지 않음. 공개 ModelOpt Minitron은 파라미터·활성 파라미터·메모리(KV와 Mamba 상태 포함, 작업 공간 없음) 제약만 지원하고 지연·처리량은 없음(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>깊이</td>
+<td>Minitron++는 모든 층을 유지. AutoCompress의 RTX 5070 학생은 52층 중 39층(그림 12a)</td>
+<td>층 제거는 공개 Minitron 도구의 지원 범위(최대 20% 깊이)이지만 이 기준선은 쓰지 않음. 이득의 얼마가 층 제거에서 오는지 알 수 없음</td>
+</tr>
+<tr>
+<td>후보 선별</td>
+<td>후보당 1.7B토큰 증류, 손실로 선택(H100은 95개를 순위 후 5개)</td>
+<td>공개 도구 설명(상위 10개 후보를 약 2B토큰 증류 후 점수로 선택)과 방향이 같음</td>
+</tr>
+<tr>
+<td>탐색 비용 회계</td>
+<td>구조 선택 토큰만(표 3)</td>
+<td>§6 참조: 프로파일링 GPU 시간, 토큰당 계산, 하드웨어 규모 미포함</td>
+</tr>
+<tr>
+<td>단일 실행</td>
+<td>시드 반복 없음</td>
+<td>학습 변동은 알 수 없음. 이 표본 오차에도 들어 있지 않음</td>
+</tr>
+<tr>
+<td>어떤 요소가 이득을 냈는가</td>
+<td>절제 없음</td>
+<td>탐색 공간(층 제거, 층별 폭), 탐색 방법(미분 가능 대 열거·선별), 후보 선별 토큰의 효과가 섞여 있음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>결론:</strong> 비교 자체(같은 부모, 같은 증류, 같은 예산)는 대체로 짝이 맞지만, 기준선이 새로 정의한 균질 열거이므로 &quot;Minitron 대비&quot;가 아니라 &quot;균질·전층 유지 열거 대비 이질·층 제거 미분 탐색&quot;으로 인용해야 합니다. 이득의 원인 분해는 이 논문으로는 불가능합니다.</p>
+<h2>6. 탐색 비용 회계</h2>
+<p><strong>토큰 재계산(그림은 <code>own_search_cost.png</code>):</strong> 한 스텝은 2,048 x 8,192 = 16,777,216토큰입니다. AutoCompress 탐색은 170, 249, 179스텝이라 2.85, 4.18, 3.00B토큰으로 표 3과 일치합니다(이 스텝 수로 탐색을 끝냈다는 4.4절 서술과 일치). 후보 100스텝 = 1.678B토큰도 &quot;약 1.7B&quot;와 일치합니다. 복구 토큰은 30B, 10B, 10B가 1,788, 596, 596스텝에 해당합니다(그림 7의 x축 600 근처와 일치).</p>
+<p><strong>Minitron++ 토큰의 불일치:</strong> 후보 6, 11, 95개를 모두 100스텝 학습하면 10.07B, 18.5B, 159B토큰입니다. 표는 8.49B, 8.57B, 9.98B입니다. 5.06, 5.11, 5.95개 분량으로, <strong>세 계약 모두 약 다섯 후보만 학습한 것으로 보이는데</strong> 4.3절은 상위 5개 선별을 H100에만 서술합니다(RTX 5070·5080 후보 수 6, 11개에서도 다섯 개만 학습했는지, 다른 방식인지 알 수 없음).</p>
+<p><strong>총 토큰:</strong> 탐색 + 복구는 AutoCompress 34.18B, 12.85B, 13.00B, Minitron++ 38.49B, 18.57B, 19.98B입니다. 즉 총 학습 토큰으로는 12%, 31%, 35% 적습니다. 탐색 토큰이 복구 토큰에서 차지하는 비율은 AutoCompress 14–30%, Minitron++ 28–100%입니다.</p>
+<p><strong>토큰이 계산량이 아닌 이유(가정 포함):</strong></p>
+<ul>
+<li>슈퍼넷은 마스크만 씌운 전체 모델로 학습하므로 토큰당 비용이 부모(활성 3.6B)에 가깝고, 후보 학생은 토큰당 훨씬 작습니다. 두 쪽 다 교사 순전파가 더해집니다. 토큰당 비용을 학습 6N + 교사 순전파 2N_p로 두면 AutoCompress는 8N_p이고 Minitron++는 6N_s + 2N_p입니다. 학생 활성 파라미터가 부모의 φ배일 때 비용비는 토큰비 x (6φ+2)/8입니다.</li>
+<li>φ = 0.3, 0.5, 1.0에서 Minitron++/AutoCompress의 탐색 계산비는 RTX 5070 0.96, 1.27, 2.03배, RTX 5080 1.43, 1.88, 3.01배, H100 1.58, 2.08, 3.33배입니다. <strong>RTX 5070은 학생이 작으면 Minitron++가 더 싸집니다</strong>(φ ≲ 0.3). φ는 그림 10에서 읽을 수 없어 논문에 없습니다.</li>
+<li>프로파일링(표 4): AutoCompress 지연 표를 만드는 데 3.5, 24.8, 4.5 GPU-시간이 듭니다. Minitron++도 &quot;같은 비용 모델&quot;을 쓰므로(4.3절) 이 비용은 양쪽에 공통입니다. 탐색 학습의 하드웨어(H100 32노드 = 256장, RTX 5070은 8노드 = 64장)는 쓰여 있지만 시간이 없어 GPU-시간으로 환산할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_search_cost.png" alt="own_search_cost.png" /></p>
+<p class="cap">그림 2. 논문의 탐색 토큰 배수(파랑)와 토큰당 계산 보정(주황, 학생 활성 파라미터 부모의 50%, 선은 30%–100%). 우리 계산, 가정 포함.</p>
+<h2>7. 탐색 공간 크기(4.2절)</h2>
+<ul>
+<li>Lightning: 은닉 6 x Mamba 헤드 5 x (전문가 5 x 라우팅 폭 4 x 공유 폭 3)^23 = 2.369e42로 논문의 2.37e42와 일치.</li>
+<li>Nano 3 12B: 라우팅 폭 0이면 전문가 수가 의미가 없으므로 층마다 (4 x 4 + 1) x 5 = 85, Mamba는 층마다 2(64 또는 제거). 6 x 2^23 x 85^23 = <strong>1.198e52</strong>로 논문의 1.20e52와 일치. 단순 곱 4 x 5 x 5 = 100을 쓰면 5.03e53이라 안 맞습니다. 즉 논문은 폭 0에서 전문가 수를 중복 세지 않았고 그 규칙이 본문에 없습니다.</li>
+</ul>
+<h2>8. 하드웨어 수치 산술</h2>
+<ul>
+<li><strong>그림 1:</strong> 911/674 = 1.352(35%), 19.3/8.8 = 2.19(2.2배), 처리량 차 0.27%. 일치.</li>
+<li><strong>그림 2·5 비율:</strong> 부모 대 목표 152.9%(1,147.1/750), 218.9%(8.76/4.0), 108.2%(12.44/11.5), 169.5%(23.67/13.96), 67.2%(4,922/7,330)이고 AutoCompress 학생 98.6%, 98.3%, 96.6%(11.1/11.5 = 96.5%), 97.5%가 모두 재계산으로 맞습니다(반올림 ±0.1).</li>
+<li><strong>처리량 목표:</strong> 4,922 x 1.5 = 7,383인데 목표는 7,330입니다. 7,330/4,922 = +48.9%라서 &quot;50% 증가한 목표&quot;는 반올림 아래쪽이고, 그림 5e의 101.0%(7,403 tok/s)는 부모 대비 +50.4%입니다(그림 2의 +50.5%와 일치). 비교가 아니라 서술 오차입니다.</li>
+<li><strong>그림 12 메모리:</strong> 흔한 식은 2.58 대 실측 3.93 GiB(−34.4%), 9.36 대 13.61 GiB(−31.2%). 그림 12c의 점유율 66%, 69%(= 2.58/3.93, 9.36/13.61)와 같은 수입니다. 설명적 규칙은 3.99(+1.5%), 13.95(+2.5%). 규칙은 두 예시 모두 실측보다 큰 쪽이라 안전한 쪽입니다(ε가 최대 잔차).</li>
+<li><strong>그림 11:</strong> 중앙 절대 오차 0.6, 1.7, 1.6%는 점 약 55개(PDF 벡터 점 수)에 대한 인쇄값이고 검증 집합에 AutoCompress가 선택한 구조가 들어 있습니다. 비용 모델이 낮은 쪽으로 틀린 후보가 선택되기 쉬운 선택 편향이 있을 수 있고, 선택된 구조는 실측 한도 안이었습니다(그림 5).</li>
+<li><strong>RTX 5080 캐시(arch_calc):</strong> 문맥 279,552토큰(262,144 + 16,384 + 1,024), 어텐션 6층 x KV헤드 2 x head_dim 128 x K·V 2 x FP8 1바이트 = 3,072 B/토큰이라 KV는 0.80 GiB, Mamba 상태는 시퀀스당 약 46 MiB입니다. 52층 전부가 어텐션이면 6.93 GiB입니다. 즉 이 하이브리드에서는 KV가 아니라 가중치와 작업 공간·엔진 할당이 메모리 대부분이고, 그림 12c는 흔한 식이 놓친 몫을 RTX 5080 예시에서 측정 메모리의 31%로 보입니다(작업 공간 24% 등으로 나뉘나 막대 라벨만으로는 범주별 값을 확정하지 못함).</li>
+</ul>
+<h2>9. 파라미터 수가 같은데 지연이 다른 이유(구조로 설명 가능한가)</h2>
+<p>그림 4의 예시 행(은닉 1,408, 하드웨어·배치는 그림에 없음)에서:</p>
+<table>
+<thead>
+<tr>
+<th>층 구성</th>
+<th>프리필 ms</th>
+<th>디코드 µs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mamba 64헤드</td>
+<td>6.1</td>
+<td>42.8</td>
+</tr>
+<tr>
+<td>Mamba 48헤드</td>
+<td>4.5</td>
+<td>31.9</td>
+</tr>
+<tr>
+<td>MoE 128전문가, 폭 1,856</td>
+<td>25.9</td>
+<td>52.3</td>
+</tr>
+<tr>
+<td>MoE 128전문가, 폭 1,536</td>
+<td>20.3</td>
+<td>49.6</td>
+</tr>
+<tr>
+<td>MoE 96전문가, 폭 1,856</td>
+<td>25.6</td>
+<td>51.8</td>
+</tr>
+<tr>
+<td>어텐션 32헤드</td>
+<td>857.1</td>
+<td>213.5</td>
+</tr>
+<tr>
+<td>층 외(임베딩, LM 헤드 등)</td>
+<td>685.0</td>
+<td>262.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Mamba 층의 디코드 시간은 헤드 수에 거의 비례합니다(헤드당 0.68 µs, 절편 −0.8 µs).</li>
+<li>MoE 층의 디코드 시간은 거의 <strong>고정 비용</strong>입니다. 폭을 17.2% 줄여도 5.2%만 줄고(프리필은 21.6% 줄어 거의 비례), 전문가 수를 128에서 96으로 줄이면 1.0%만 줄어듭니다. 두 점에 맞춘 직선으로 층당 고정 36.6 µs + 폭당 0.00844 µs이고 고정 몫은 70%입니다(점 둘로 맞춘 값이라 방향만 봅니다).</li>
+<li>따라서 <strong>같은 파라미터에서 층 수를 두 배로 하고 폭을 절반으로 하면 MoE 층 지연비가 약 1.7배</strong>(직선 기준, 층 외와 Mamba·어텐션을 합치면 희석됨)가 됩니다. 그림 1a의 좁고 깊은 구조가 35% 느린 것과 같은 방향이고 크기는 같은 자리수입니다. 정확한 구조는 그림 1에 없어 이 설명은 방향성 확인이지 재현이 아닙니다.</li>
+<li>어텐션 층은 6개뿐이지만 디코드 213.5 µs(MoE의 4배), 프리필 857 ms(Mamba·MoE의 30–140배)라서 <strong>어텐션 층을 모두 남긴 것</strong>(그림 10 캡션)은 지연 면에서 큰 제약입니다. 왜 어텐션을 탐색에서 뺐는지는 논문에 없고, 이 표는 어텐션이 지연 이득이 가장 큰 축임을 보여 줄 뿐입니다.</li>
+<li><code>arch_calc.py</code>의 대리 지표(그림 4 직선으로 MoE 층 수만 줄이고 폭을 늘려 라우팅 전문가 파라미터를 같게 둠): MoE 층 23, 16, 12, 8개에서 디코드 대리 지연이 1.00, 0.93, 0.89, 0.85배로 줄어듭니다. 이 직선이 맞다면 같은 파라미터의 구성 사이에 최대 약 15%의 지연 차가 납니다. 이 토이의 계수는 그림 4 한 곳이므로 인용하지 마세요.</li>
+</ul>
+<h2>10. 사례 연구(5.3절) 산술과 공개 체크포인트 대조</h2>
+<p><strong>재계산:</strong> 74/120 = 61.7%로 38.3% 감소(일치). 부모 57.58, AutoCompress 54.74, Nemotron 3 Super 45.44는 그림 14의 27개 막대 값(PDF 벡터에서 위치로 읽음, 그룹마다 [3 Super, 3.5 Super, AutoCompress])에서 평균이 <strong>45.44, 57.58, 54.74로 모두 재계산 일치</strong>합니다. 하락은 57.58 − 54.74 = 2.84이고 논문은 2.85입니다(반올림 차). 유지율 95.07%. 토큰 4 + 68 + 48 = 120B(논문의 &quot;복구 120B&quot; 서술은 탐색 4B를 포함한 합입니다. 복구만의 합은 116B).</p>
+<p><strong>지표별(그림 14):</strong> 부모 대비 하락이 가장 큰 곳은 Terminal-Bench 2.1(61.94 → 56.04, −5.9점, 90.5%), IFBench(−4.64), AA-LCR(−4.31)입니다. Tau3 Banking은 19.85 → 17.65로 88.9%만 유지됩니다. 평균 95%는 이 편차를 가립니다. GDPval-AA v2는 점수가 아닌 지수이고 평균에 들어갑니다(지수를 빼면 부모 60.47, AutoCompress 57.32, 유지율 94.8%). IFBench에서는 AutoCompress가 Nemotron 3 Super보다 3.52점 낮습니다.</p>
+<p><strong>메모리(arch_calc, BF16, 배치 16, 문맥 131,072; 어텐션 8층 x KV헤드 2 x head_dim 128, Mamba 40층 x 128헤드 x 64 x 상태 128 FP32):</strong> 가중치 148.1 GB(74.04B x 2) + KV 17.2 GB + Mamba 상태 2.7 GB = 168.0 GB. 측정 178 GB와의 차 10.0 GB가 작업 공간·버퍼·ε입니다(식 4의 P + R + ε). 부모는 가중치만 241.3 GB(224.8 GiB)로 B200 180 GB를 배치 1에서도 넘고, 캐시를 더하면 261.2 GB + 잔차 18.8 GB = 논문의 추정 280 GB와 같은 자리입니다. 즉 이 사례에서는 가중치가 한도의 거의 전부를 정하고(캐시만 빼도 가중치 한도 160 GB, 74B는 148 GB), 비용 모델의 세밀함이 필요한 폭은 10–20 GB입니다.</p>
+<p><strong>파라미터 검산(arch_calc, 공개 config의 숫자):</strong> Lightning 31.58B(활성 3.58B)는 표 1의 31.6B/3.6B와 일치. Super는 120.67B(활성 12.77B)로 120B/12B 명목과 0.6%·6% 차. 공개 74B 체크포인트의 블록 구성으로 센 값은 74.04B이고 활성(top-9)은 9.59B(명목 9B와 같은 6% 오차).</p>
+<p><strong>그림 13 대 공개 체크포인트:</strong> 그림 13의 점 40개(전문가 수)와 40개(MoE 중간 크기)를 PDF 벡터에서 읽어 공개 <code>NVIDIA-Nemotron-3.5-Bolt-74B-A9B-BF16</code>의 <code>block_configs</code>와 비교하면 <strong>전문가 수 40/40, 중간 크기 40/40층이 일치</strong>합니다(<code>own_fig13_vs_public.png</code>). 은닉 4096, 공유 5376, 88층(Mamba 40, MoE 40, 어텐션 8)도 같습니다. 토큰 구성(탐색 포함 8K 72B + 128K 48B)은 공개 모델 카드에, GB200 128장 약 64시간과 점수 57.58 → 54.74(−2.85)는 같은 모델의 Bolt 기술 보고서(arXiv:2610.33039, 2026-10-15)에 같은 수치로 있습니다. 가장 단순한 해석은 같은 압축 실행의 결과이고(확정은 저자 확인 필요), 그러면 이 사례는 AutoCompress 방법의 독립 증거가 아니라 먼저 Star Elastic으로 공개된 모델을 다시 보고한 것입니다. 이 논문은 Bolt, Star Elastic과의 관계를 쓰지 않습니다.</p>
+<p><img src="figures/own_fig13_vs_public.png" alt="own_fig13_vs_public.png" /></p>
+<p class="cap">그림 3. 논문 그림 13의 층별 전문가 수·MoE 폭(PDF 벡터 점에서 읽음)과 공개 체크포인트 config 값. 80개 값이 모두 일치. 우리 그림.</p>
+<h2>11. 절제(6절)의 통계적 지위</h2>
+<ul>
+<li>그림 7(라우터 초기화)의 <strong>−10.9% 손실</strong>은 RTX 5080 탐색 두 번(한 번씩)이 고른 구조의 증류 손실 비교이고, 비교 대상이 &quot;0 초기화 + 워밍업 없음&quot; 대 &quot;무작위 초기화 + 워밍업&quot;으로 두 조건이 함께 바뀝니다. 어느 쪽 효과인지 분리되지 않고 탐색 시드 변동도 없습니다.</li>
+<li>그림 8(전문가 마스킹)의 <strong>−23% 손실</strong>과 라우터 KD 기울기 약 430배 차이도 탐색 한 번씩의 값입니다. 메커니즘(점수 마스킹은 전문가 토큰 비율을 한쪽으로 몰아 기울기가 사라짐, 그림 8a)은 일관되지만 효과 크기는 단일 실행입니다.</li>
+<li>증류 손실 차이는 표 3의 정확도 차와 같은 방향이지만 RTX 5080(손실 4.3% 낮음, Avg8 +2.35)과 H100(0.6%, +0.57) 모두 통계적 구분이 약한 영역입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>AutoCompress 이름의 공식 코드와 체크포인트는 없습니다(<code>02</code> §6). 그래서 (1) 이름이 다른 공개물 중 논문이 가리키는 부분(공개 Minitron 도구, Megatron-LM 탄력화 코드의 메모리·예산 함수, 사례 연구 구조가 들어 있는 공개 체크포인트의 config)을 <strong>정적으로만</strong> 읽어 대조하고(D1–D6), (2) 논문 주장을 따로 검증합니다(C1–C10). 어떤 코드도 실행하지 않았고 파일 명시 없이 같은 코드라고 단정하지 않았습니다. 읽은 파일은 <code>repo/</code>(gitignore)에 있습니다.</p>
+<p>읽은 것: <code>NVIDIA/Model-Optimizer</code> 커밋 <code>d63def42</code>(2026-12-05)의 <code>modelopt/torch/prune/plugins/mcore_minitron.py</code>, <code>modelopt/torch/nas/plugins/megatron_model_stats.py</code>와 <code>examples/pruning/minitron_vs_puzzletron/README.md</code>. <code>NVIDIA/Megatron-LM</code> 커밋 <code>7f4f86c2</code>(<code>../flextron/</code>에서 읽은 것과 같음)의 <code>megatron/elastification/flextron_utils.py</code>, <code>router/flex_budget_utils.py</code>, <code>memory_config.py</code>, <code>arguments.py</code>. HF 공개 config.json(Lightning 30B-A3B BF16, Super VL 120B-A12B BF16, Bolt 74B-A9B BF16).</p>
+<h2>1. 논문과 공개 구현의 대조 D1–D6</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>공개 구현 (파일)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>기준선 Minitron++: 비용 모델로 균질 후보를 열거, 한도 아래 5% 안에서 어느 축도 키울 수 없는 후보만 남기고 후보마다 약 1.7B토큰 증류, 손실로 선택(4.3절)</td>
+<td>Model-Optimizer의 공개 Minitron(<code>mcore_minitron.py</code>): 제약 키는 <code>export_config</code>, <code>params</code>, <code>active_params</code>, <code>memory_mb</code>뿐이고 <strong>지연·처리량은 없음</strong>. 후보는 균질 hparam 격자(<code>max_width_pruning</code> 0.40, <code>max_depth_pruning</code> 0.20 기본), <code>top_k</code> 기본 10개를 <strong>손으로 약 2B토큰 증류한 뒤</strong> <code>score_func</code>(예: MMLU)로 선택하는 안내(코드가 건너뜀)</td>
+<td>방법 골격(균질 격자, 후보 증류 뒤 선택)은 같은 방향. 그러나 <strong>Minitron++는 공개 구현이 아니다</strong>: 서빙 비용 모델 제약, 5% 대역, 모든 층 유지는 이 논문이 새로 정의. 공개 도구는 깊이 가지치기(최대 20%)를 지원하는데 Minitron++는 쓰지 않음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>&quot;흔한 메모리 식&quot; = 배포 정밀도 가중치 + 시퀀스당 KV 캐시 + Mamba 상태 + MoE 활성 버퍼(그림 12 캡션). 이 식은 31–43% 적게 예측(§B.1)</td>
+<td>(a) <code>mcore_memory_footprint_mb</code>(<code>megatron_model_stats.py:616</code>): 파라미터 + KV 캐시 + Mamba 상태, &quot;full global attention 상한&quot;, 작업 공간 없음. (b) Megatron-LM <code>get_memory_footprint</code>(<code>flex_budget_utils.py:309</code>): 파라미터 + KV + <strong>MoE 디스패치 버퍼</strong>(<code>get_max_buffer_size</code>: MoE 층별 (공유 폭 + 폭 x top-k)에 softmax 가중 합을 취해 &quot;가장 넓은 층&quot;을 미분 가능하게 근사, x 배치 x <code>prefill_chunk_size</code>) + SSM 캐시</td>
+<td>공개 두 함수가 논문의 &quot;흔한 식&quot;과 같은 구성요소 집합(두 번째는 MoE 버퍼까지). <strong>AutoCompress가 더한 것</strong>은 프리필 작업 공간 P의 쿼리 헤드 의존, Mamba 투영 작업 공간, vLLM 측정 잔차 ε뿐(식 4). 논문은 &quot;가장 넓은 층&quot;의 미분 가능 근사를 쓰지 않았다고도 썼다고도 하지 않음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>자원 벌점: 예산의 98–100%에서 0, 위아래 모두 벌점(식 2, δ=0.02, α=0.3/1)</td>
+<td><code>flextron_utils.py</code>의 예산 손실: <code>diff = abs(현재/예산 − 1)</code>이고 예산이 1.0이 아닐 때 <code>diff &lt; 0.05</code>이면 0, 파라미터 또는 메모리(<code>budget_type</code> <code>param</code>, <code>mem</code>)</td>
+<td><strong>같은 이중 대역 형태이고 폭만 다름(5% 대 2%).</strong> 지연·처리량 예산 항목은 공개 코드에 없음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>사례 연구(5.3절, 그림 13, 부록 D): 120B → 74B, 배치 16, B200 BF16 178 GB, 탐색 4B + 복구 8K 68B + 128K 48B, GB200 128장 약 64시간</td>
+<td>공개 <code>NVIDIA-Nemotron-3.5-Bolt-74B-A9B-BF16</code>(config의 <code>block_configs</code>, 모델 카드): 은닉 4096, 공유 5376, 88층, 전문가 수 {240, 304, 368, 432, 496}, MoE 폭 {1536, 2048, 2304, 2560}, 모델 카드는 <strong>&quot;Star Elastic으로 압축&quot;, 목표 배치 1, 128K, 24 GB 미만(2비트 전문가 포함), top-K 22 → 9, 탐색이 처음 8B토큰 안에서 수렴, 8K 72B + 128K 48B = 120B</strong></td>
+<td><strong>40/40(전문가 수), 40/40(MoE 폭)층 일치</strong>(<code>03</code> §10). 구조·토큰·점수가 같은데 논문과 모델 카드의 이름(AutoCompress 대 Star Elastic), 목표(BF16 단일 B200 배치 16 대 24 GB 배치 1), 탐색 토큰(4B 대 8B 안)이 다르게 적혀 있음. top-K 변경(22 → 9)은 논문에 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>지연 LUT 구축(Nsight Systems 트레이스를 층 경계로 분할), ε 보정, 라우터 게이트 입력, 이산화 뒤 예산 확인, 평가 하네스</td>
+<td>읽은 저장소에 <strong>없음</strong>(읽은 네 파일에서 <code>nsight</code>, <code>latency_table</code>, <code>trace</code>, <code>vllm</code> 검색 결과 없음)</td>
+<td>논문의 핵심 기여인 서빙 엔진 측정 파이프라인은 공개되지 않음. 비용 모델 정확도(그림 11)는 외부에서 재현 불가</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>부모 Lightning: 은닉 2,688, 52층(Mamba 23, MoE 23, 어텐션 6), 128전문가, 공유 폭 3,712, 31.6B/활성 3.6B(표 1, 표 2)</td>
+<td>HF config.json: <code>hidden_size</code> 2688, 52층 <code>layers_block_type</code> 중 어텐션 6개, <code>n_routed_experts</code> 128, <code>moe_intermediate_size</code> 1856, <code>moe_shared_expert_intermediate_size</code> 3712, <code>num_experts_per_tok</code> 6, KV헤드 2, head_dim 128</td>
+<td>일치. 이 값으로 센 파라미터 31.58B(활성 3.58B)(<code>03</code> §10)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>D2 부가:</strong> 공개 <code>get_memory_footprint</code>는 <code>param_budget_target</code> 기본값이 <code>active</code>라서 가중치 항에 <strong>활성 파라미터(top-k 전문가만)</strong> 를 쓰고 <code>total</code>로 바꿔야 전체 전문가가 들어갑니다(<code>flex_budget_utils.py:345</code>, <code>memory_config.py</code>의 기본값). 메모리 예산(<code>budget_type=mem</code>)으로 쓰려면 설정을 확인해야 하는 함정으로 보입니다(실행하지 않았으므로 어떤 호출 경로에서 덮어쓰는지는 확인하지 못함).</p>
+<h2>2. 주장 검증 C1–C10</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Avg8이 6.57, 2.35, 0.57%p 높다</td>
+<td>초록, 표 3</td>
+<td><strong>산술은 일치</strong>(26.666−20.104 등). 통계적으로 RTX 5070만 확실, RTX 5080은 가정에 따라, H100은 구분 불가(<code>03</code> §3). 기준선은 Minitron++</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>같은 예산·같은 복구 학습</td>
+<td>4.3, 4.5절, 표 3</td>
+<td>짝이 맞음. 단 Minitron++는 한도를 덜 채우고(지연 95.4/94.9% 대 98.6/96.6%) 모든 층을 유지(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>구조 선택 토큰이 약 2.0, 3.0, 3.3배 적다</td>
+<td>5.2절, 표 3</td>
+<td><strong>토큰 수는 일치</strong>(2.03, 3.01, 3.33). 계산량은 슈퍼넷이 부모 규모라서 학생이 활성 파라미터의 30%면 RTX 5070은 0.96배로 역전, RTX 5080·H100은 1.4–1.6배(<code>03</code> §6). Minitron++ 토큰은 후보 수로 설명되지 않음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>모든 선택 구조가 예산 만족, 실측 739.7 ms/3.93 GiB, 11.1 s/13.61 GiB</td>
+<td>그림 5, 5.1절</td>
+<td>비율 라벨 재계산 일치. H100은 처리량 목표 +50%가 실제 +48.9%(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비용 모델 중앙 절대 오차 0.6/1.7/1.6%</td>
+<td>그림 11</td>
+<td>인쇄값(재계산 불가). 검증 집합에 선택된 구조 포함, 점 약 55개, 이 값의 불확실성 없음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>흔한 메모리 식은 31–43% 적게 예측, 규칙은 약 10배 줄임</td>
+<td>그림 12, §B.1</td>
+<td>예시 2개에서 −34.4%, −31.2% 재계산 일치. 6개 모델의 범위(31–43%)는 우리가 볼 수 없음. 공개 두 함수가 이 &quot;흔한 식&quot;과 같은 구성요소(D2)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>파라미터 수가 지연·처리량을 못 정한다</td>
+<td>그림 1</td>
+<td>산술 일치(1.352, 2.19배). 구조 미공개. 그림 4 예시 직선과 방향 일치(층당 고정 비용, <code>03</code> §9)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>탐색 공간 2.37e42, 1.20e52</td>
+<td>4.2절</td>
+<td><strong>일치</strong>(2.369e42, 1.198e52). 단 1.20e52는 폭 0에서 전문가 수를 중복 세지 않는 규칙을 쓴 값이고 논문에 규칙이 없음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>120B → 74B, 평균 점수 95% 유지, Nemotron 3 Super보다 9.30점 높다</td>
+<td>5.3절, 그림 14</td>
+<td>평균 3개(45.44, 57.58, 54.74), 95.07%, +9.30 재계산 일치. 지표별 유지율은 88.9–99.7%, IFBench는 Nemotron 3 Super보다 낮음. <strong>같은 모델이 이미 Star Elastic으로 공개됨</strong>(D4)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>라우터 0 초기화·워밍업 제거와 출력 마스킹이 손실을 10.9%, 23% 낮춘다</td>
+<td>6.1, 6.2절</td>
+<td>수치 인용. 두 조건이 함께 바뀌고 탐색 한 번씩이라 효과 크기는 단일 실행</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 재현 가능성</h2>
+<ul>
+<li><strong>논문 재현은 불가능합니다.</strong> AutoCompress 코드와 체크포인트가 없고, 탐색은 H100 32노드(256장), 사례 연구는 GB200 128장 약 64시간입니다. GPU가 필요한 재현은 저장소 규칙상 하지 않습니다.</li>
+<li><strong>정적으로 확인된 것:</strong> 부모 config(D6), 사례 연구 구조(D4), 메모리 구성요소(D2), 표 3 산술(<code>03</code> §1), 탐색 공간(<code>03</code> §7), 그림 14 평균(<code>03</code> §10).</li>
+<li><strong>공개 체크포인트로 확인할 수 있는 것(R로 제안, 가중치 다운로드 승인 필요):</strong> Bolt 74B BF16 가중치 약 148 GB라 이 맥에서는 불가. 워크스테이션에서 vLLM으로 BF16 서빙의 메모리(178 GB)와 <code>W + C</code> 분해를 재확인하는 일.</li>
+<li>문항별 결과가 공개되지 않아 <code>03</code> §3의 짝 있는 검정은 상관 가정에 의존합니다.</li>
+</ul>
+</section></body></html>
