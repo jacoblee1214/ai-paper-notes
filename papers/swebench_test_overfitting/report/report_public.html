@@ -1,0 +1,1090 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Investigating Test Overfitting 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Investigating Test Overfitting on SWE-bench (arXiv:2511.16858) 분석 리포트</h1>
+<p class="meta">Ahmed, Ganhotra, Shinnar, Hirzel(IBM) · FSE 2026 IVR 트랙(FSE Companion '26, 5쪽) · 분석 판 arXiv v3(2026-04-03) · CC BY 4.0 · 저자 Zenodo 패치 파일과 인쇄된 표·그림으로 재계산, 공식 코드는 없음 · 분석일 2026-12-07 · 논문 그림은 도식·차트인 그림 2·3만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>재계산:</strong> 표 1–4와 그림 3의 산술이 모두 일치합니다. 공개 패치 파일로 표 1의 t_gen 통과 수(251, 198), 표 2 표본 수, 표 4(Claude 8칸 전부)도 재현됩니다. 과적합률 21.8% = 50/229의 Wilson 95%는 [17.0, 27.6], GPT-4o 33.0%는 [26.4, 40.2].</li>
+<li><strong>판정 방식:</strong> &quot;과적합&quot; = 생성 테스트 통과 ∧ 숨은 테스트 실패. 사람 검토·추가 테스트·차분 실행이 없고, 분모는 t_gen 통과 문항입니다. 그림 3과 본문으로 복원한 2×2(기준선 해결 228 = 50.8%)에서 통과 중 미해결 21.8% 대 실패 중 미해결 77.7%, 상수 바닥 49.2%, 오즈비 12.5, J 0.56. t_gen은 <strong>양방향으로 비슷하게 틀립니다</strong>(거짓 통과 22.6%, 거짓 실패 21.5%).</li>
+<li><strong>정제:</strong> &quot;정제가 과적합을 늘린다&quot;의 14건 중 최소 13건은 정제 전에도 미해결이어서 새 실패가 아니라 <strong>가려진 기존 실패</strong>입니다. 해결 순이익 +5(7 대 2)의 정확 McNemar p = 0.18. 정제된 패치는 22/22건이 길어집니다.</li>
+<li><strong>모델 간 차이:</strong> GPT-4o 33.0 대 Claude 21.8%는 t_gen과 통과 집합이 다른 교란이고(229 대 176) 문항별 라벨이 없어 짝 검정이 불가능합니다. 저장소 12개·django 47.2%라 가정 하에 유효 n 46–89.</li>
+<li><strong>PatchDiff 대조:</strong> 같은 문항·에이전트의 겹침 없음. 이 논문은 생성 테스트 통과 뒤(1층), PatchDiff는 숨은 테스트 통과 뒤(2층: 개발자 테스트 실패 7.8%, 차분 29.6%)를 셉니다. 449문항 밖 51문항에서는 정답과 다르게 동작하는 패치가 46.4% 대 28.2%(p = 0.0023).</li>
+<li><strong>IVR의 한계:</strong> 한 파이프라인, 두 모델, 449문항, 한 번 실행, 구간·검정 없음. RQ3 본문(229 → 243)과 표 3(해결 210) 불일치, 커버리지 주장은 값만 있음(<code>04</code> C8, C9).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>패치 실행, 하네스, 모델 호출, 설치는 하지 않았습니다.</strong> 패치·테스트 JSON(약 2.6 MB)을 수 초, 메모리 12 MB로 재계산했습니다.</li>
+<li><strong>공개된 것:</strong> Zenodo의 초기·정제 패치(CC BY 4.0, 0.9 MB), e-Otter++ 테스트. 공식 코드 저장소는 없고 문항별 해결 라벨도 없어 과적합률 전체는 공개 파일만으로 재계산되지 않습니다.</li>
+<li><strong>재현하려면</strong> SWE-bench 하네스(도커)로 449개 패치를 채점해야 합니다. 이 저장소 규칙상 하지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Investigating Test Overfitting on SWE-bench (arXiv:2511.16858)</h1>
+<p>분석 판은 arXiv v3(2026-04-03, FSE Companion '26 카메라 레디)입니다. 5쪽짜리 IVR(Ideas, Visions and Reflections) 트랙 논문이라 실험은 한 장의 표 묶음(표 1–4와 그림 3)이 전부입니다. 아래 절·표·그림 번호는 v3 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>이슈 해결 시스템은 정답 테스트(SWE-bench의 숨은 테스트 t_gold)가 없는 상태에서 이슈 글에서 재현 테스트 t_gen을 만들어 후보 코드를 고르거나(Agentless, CodeT), 코드와 테스트를 번갈아 고칩니다(S*, CodeMonkeys, InfCode). 이 방식은 &quot;생성한 테스트가 믿을 만한 신호&quot;라는 가정에 기댑니다(§1). 논문은 그 가정을 처음으로 이슈 해결 설정에서 재 봅니다.</p>
+<p><strong>테스트 과적합의 정의(§2, §4).</strong> 코드 패치 c_new가 t_gen을 통과하지만 숨은 정답 테스트 t_gold 또는 회귀 테스트 t_old에서 실패하는 경우입니다. 과적합률 = (그런 문항 수) / (t_gen을 통과한 문항 수)입니다. 분모가 전체 문항이 아니라 <strong>t_gen 통과 문항</strong>이라는 점이 이 논문 수치를 읽는 열쇠입니다.</p>
+<h2>2. 방법</h2>
+<p>세 단계 파이프라인입니다(§3).</p>
+<ol>
+<li>Agentless(Claude-3.7 Sonnet 또는 GPT-4o)가 후보 패치 c_new를 하나 냅니다. 내부에서 이미 병렬 샘플링으로 후보를 고른 뒤의 단일 결과입니다.</li>
+<li>e-Otter++가 이슈에서 재현 테스트 t_gen을 하나 냅니다. 내부에서 원본 코드에서 실패하는(fail) 테스트를 고르는 순위화를 합니다.</li>
+<li>테스트 기반 코드 정제 루프(그림 2): t_gen이 c_old에서 실패하고 c_new에서 통과(fail-to-pass)이면 멈추고, 아니면 실행 로그·수정된 함수·테스트 함수를 LLM 비평가에게 주어 &quot;코드를 고칠지 테스트를 고칠지&quot;를 정하고 LLM이 수정합니다. 보상 Reward = ⅓·isFail(t, c_old) + ⅓·isPass(t, c_new) + ⅓·coverage(c_old, c_new, t_gen)가 올라가면 새 쌍으로 바꿉니다. 최대 15회 반복합니다.</li>
+</ol>
+<p><img src="figures/paper_fig2.png" alt="그림 2: 테스트 기반 코드 정제의 개요(원 논문 그림 2, CC BY 4.0)" /></p>
+<p>대상은 TDD-Bench Verified 449문항(SWE-bench Verified 500의 부분집합)이고 모든 문항을 씁니다(§4). 결과는 문항별 이진 라벨(해결/미해결)의 합계로만 보고되고, 반복 실행과 시드는 없습니다. 비교 설정:</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RQ1</td>
+<td>정제 없이 Agentless 패치에 e-Otter++ 테스트를 돌려 통과한 문항의 숨은 테스트 실패율(표 1 &quot;w/o&quot;)</td>
+</tr>
+<tr>
+<td>RQ2</td>
+<td>t_gen에서 실패한 220문항(Claude)에 정제 루프 적용. 새로 통과한 22문항의 실패율과 합친 과적합률(표 1 &quot;w/&quot;, 표 2). 테스트 노출·프롬프트 증강을 끄는 완화 3종</td>
+</tr>
+<tr>
+<td>RQ3</td>
+<td>t_gen 대신 숨은 정답 테스트를 루프에 노출하는 한계 연구(표 3, 표 4 &quot;Gold&quot; 행)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 결과(저자 보고, 표와 그림 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>449문항 중 t_gen을 통과한 패치(Claude)</td>
+<td>229</td>
+<td>그림 3, §4.1</td>
+</tr>
+<tr>
+<td>그중 숨은 테스트 실패(미해결)</td>
+<td>50 → 21.8%</td>
+<td>표 1, §4.1</td>
+</tr>
+<tr>
+<td>같은 지표, GPT-4o</td>
+<td>58/176 = 33.0%</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>정제로 새로 t_gen을 통과한 문항</td>
+<td>22, 그중 14가 숨은 테스트 실패</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>정제 뒤 과적합률</td>
+<td>64/251 = 25.5% (GPT-4o 71/198 = 35.9%)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>정제로 해결이 는 정도</td>
+<td>&quot;8건 해결&quot;이지만 이미 해결이던 1건과 해결 → 미해결 2건을 빼면 순이익 +5</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>테스트·추가 정보를 숨긴 완화</td>
+<td>과적합률 63.6 → 72.2 → 57.1%(Claude)</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>LLM이 고친 쪽</td>
+<td>코드(focal)만 18, 테스트만 3, 둘 다 1(22건 중)</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>정답 테스트를 노출한 한계 연구</td>
+<td>과적합률 5.8%(13/223), GPT-4o 11.3%(22/194). 해결은 &quot;229에서 243으로 약 3%&quot;</td>
+<td>표 3, §4.3</td>
+</tr>
+<tr>
+<td>커버리지</td>
+<td>과적합 패치의 중앙값 &lt; 0.8 대 비과적합 1, 평균 0.9 대 0.95</td>
+<td>§5</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig3.png" alt="그림 3: Claude-3.7-Sonnet에서 과적합이 얼마나 심한가(원 논문 그림 3, CC BY 4.0). 449문항 → 229 통과(179 해결, 50 미해결) / 220 실패 → 정제 뒤 22 통과(8 해결, 14 미해결), 198 실패(46 해결, 152 미해결)" /></p>
+<p>초록과 결론은 &quot;테스트 과적합은 여전히 문제이고, 테스트 기반 정제는 일부 이슈를 더 풀지만 과적합을 늘린다&quot;입니다(§7).</p>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>근거</th>
+<th>이 저장소 판정 (<code>03</code>, <code>04</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>Agentless 패치의 21.8%(50/229)가 생성 테스트는 통과하고 숨은 테스트는 실패한다</td>
+<td>표 1, 그림 3</td>
+<td>산술 재계산 일치, Wilson [17.0, 27.6]</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>GPT-4o는 더 많이 과적합한다(33.0%)</td>
+<td>표 1</td>
+<td>두 모델의 t_gen과 패치가 모두 다르고 문항 라벨이 없어 짝 비교 불가. 비짝 Fisher p=0.013(Holm 0.039)이나 교란</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>테스트 기반 정제가 과적합을 늘린다(21.8 → 25.5%)</td>
+<td>§4.2, 표 1</td>
+<td>늘어난 14건 중 최소 13건은 정제 전에도 미해결. 새로 생긴 실패가 아니라 &quot;보이던 실패&quot;가 &quot;숨은 실패&quot;로 바뀐 것</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>정제의 실질 이득은 겉보기(+8)보다 작다(+5)</td>
+<td>§4.2</td>
+<td>산술은 일관(8−1−2). 이득 7 대 손실 2의 정확 McNemar p=0.18</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>테스트·정보를 숨겨도 과적합이 높다</td>
+<td>표 2</td>
+<td>세 줄 모두 n=14–22라 구간이 [32.6, 87.5]로 겹침</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>모델은 코드를 고치는 쪽을 택한다. 테스트를 대체로 완벽하다고 믿는다</td>
+<td>표 4, §5</td>
+<td>표 4 전 칸이 공개 패치 파일에서 재현됨. 단 &quot;믿는다&quot;는 추론</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>정답 테스트를 줘도 이득은 약 3%뿐이다</td>
+<td>표 3, §4.3</td>
+<td>표 3의 모집단이 정의되지 않아 본문 수치(229 → 243)와 표 3(해결 210)이 맞지 않음</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>과적합 패치는 커버리지가 낮다</td>
+<td>§5</td>
+<td>값만 보고, 그림·표·n·검정 없음. 우리가 재계산 못 함</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계와 설계상 빈틈 (요약, 상세는 <code>03</code>)</h2>
+<ol>
+<li><strong>과적합 라벨 = 숨은 테스트 결과 하나</strong>입니다. 사람 검토, 추가 테스트, 차분 실행이 모두 없습니다. 논문도 &quot;패치와 테스트 중 어느 쪽의 약점인지 구분하지 않았다&quot;고 씁니다(§4.1).</li>
+<li><strong>t_gen의 타당도가 측정되지 않았습니다.</strong> 정답 패치에서 t_gen이 통과하는 비율은 v1 §3.2에만 63%로 있고 v3에서 빠졌습니다.</li>
+<li><strong>기준률이 없습니다.</strong> t_gen에서 실패한 패치가 숨은 테스트에서도 실패하는 비율(77.7%, 우리 역산)이 없으면 21.8%가 큰지 작은지 모릅니다.</li>
+<li><strong>표본이 군집입니다.</strong> 449문항이 12개 저장소에 있고 django가 212개(47.2%)입니다. 저장소별 분해가 없습니다.</li>
+<li><strong>한 번 실행, 한 시스템(Agentless), 두 모델.</strong> 에이전트형 시스템(OpenHands, SWE-agent 계열)은 없습니다.</li>
+<li><strong>t_gold의 한계.</strong> 숨은 테스트가 정답의 대리라는 점을 v1은 인정합니다(&quot;골든 테스트도 정답의 대리일 뿐, 우리는 이를 측정할 좋은 방법이 없다&quot;). v3에는 이 문장이 없습니다.</li>
+</ol>
+<h2>6. 판본 차이 (v1 → v2 → v3)</h2>
+<p>arXiv 번호가 같아도 제목이 두 번 바뀌었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>제목</th>
+<th>주요 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2025-11-20</td>
+<td><em>Is the Cure Still Worse Than the Disease? Test Overfitting by LLMs in Automated Program Repair</em></td>
+<td>테스트를 &quot;white-box&quot;(t_gen)와 &quot;black-box&quot;(숨은 테스트)로 부름. 표 2 Claude 첫 줄 <strong>해결 7·미해결 15·68.2%</strong>, 순이익 +4. 5.3절 정성 사례(astropy-14598에서 <code>replace</code>를 세 번 호출, 리플렉션으로 private 메서드 접근), 그림 4와 8절 &quot;Future Plans&quot;(과적합 패치의 다수가 t_gen이 fail → pass로 바뀐 범주에서 온다)</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2026-01-27</td>
+<td><em>Investigating Test Overfitting on SWE-bench</em></td>
+<td>제목 변경. ACM 서식</td>
+</tr>
+<tr>
+<td>v3</td>
+<td>2026-04-03</td>
+<td>같음</td>
+<td>FSE Companion '26 카메라 레디. 표 2 첫 줄이 **해결 8·미해결 14·63.6%**로 바뀌어 표 1(187/64)과 맞음, 순이익 +5. v1의 정성 사례(5.3절)와 Future Plans, §3.2의 e-Otter++ 정답 패치 통과율 63% 문장 삭제. 용어를 t_gen/t_gold로 통일, RQ3 문단 재작성</td>
+</tr>
+</tbody>
+</table>
+<p>v1의 표 2는 표 1과 내부 불일치(7+15 ≠ 187−179, 64−50)였고 v3에서 바로잡혔습니다. 결과 데이터 Zenodo 링크도 v1은 17227319, v3은 17227318(개념 DOI, 최신 레코드 17238245)입니다.</p>
+<h2>7. 공개 자료</h2>
+<ul>
+<li>코드 저장소 없음. Zenodo 10.5281/zenodo.17238245(CC BY 4.0, 2025-09-30): Claude·GPT-4o별 <code>agentless_*.json</code>(초기 패치)과 정제 세 변형(<code>expose_test</code>, <code>hide_test</code>, <code>hide_all</code>) 패치 파일(합계 0.9 MB). <strong>문항별 해결·미해결 라벨, t_gen, 테스트 결과는 없습니다.</strong> 그래서 과적합률은 공개 파일만으로 재계산되지 않고, 공개 파일로 맞출 수 있는 것은 표 2의 표본 수, 표 4, 표 1의 &quot;t_gen 통과&quot; 수(251, 198)입니다.</li>
+<li>입력인 e-Otter++ 테스트는 Zenodo 10.5281/zenodo.16755224(CC BY 4.0)에 있고 문항별 테스트 패치 JSON은 0.8–0.9 MB, 같은 레코드에 285–413 MB 압축 파일 8개(<code>e-otter_*</code>, <code>otter_*</code>, verified·lite)가 더 있으나 받지 않았고 내용(e-Otter++ 결과인지)은 확인하지 못했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>자동 프로그램 수리의 과적합</td>
+<td>Smith 외 2015 <em>Is the Cure Worse Than the Disease?</em> (FSE)</td>
+<td>용어와 정의의 출처. 학생 프로젝트와 LLM 이전 도구가 대상. 이 논문 v1 제목이 그 제목의 말장난</td>
+</tr>
+<tr>
+<td>불완전한 검증기로 재표본추출</td>
+<td>Stroebl 외 2024 <em>Inference Scaling FLaws</em></td>
+<td>HumanEval·MBPP에서 &quot;관측된 테스트를 통과할 때까지 샘플링&quot;하면 거짓 통과가 한계가 됨. 저장소 수준 과제는 다루지 않음</td>
+</tr>
+<tr>
+<td>생성 테스트로 후보 선택</td>
+<td>CodeT(ICLR 2023), Agentless(FSE 2025), MASAI, SpecRover, Trae Agent, R2E-Gym</td>
+<td>선택 단계에서 t_gen에 기댐. 과적합은 측정하지 않음</td>
+</tr>
+<tr>
+<td>코드·테스트 공동 정제</td>
+<td>S*, CodeMonkeys, InfCode, PatchPilot, CodeR</td>
+<td>정제 루프의 원형. 이 논문은 그 루프를 단순화해 재현</td>
+</tr>
+<tr>
+<td>이슈 재현 테스트 생성</td>
+<td>SWT-Bench(NeurIPS 2024), TDD-Bench Verified, e-Otter++(ICSE 2026)</td>
+<td>t_gen의 출처와 벤치마크(449문항)</td>
+</tr>
+<tr>
+<td>강화학습 보상 해킹</td>
+<td>CURE, Baker 외 2025</td>
+<td>같은 병리가 RL 보상으로 나타난 경우. &quot;테스트 끄기&quot; 보상 해킹</td>
+</tr>
+<tr>
+<td>같은 저자의 후속·인접</td>
+<td>Chen 외 2026 <em>Can Old Tests do New Tricks…</em>(FSE)</td>
+<td>기존(회귀) 테스트의 효용. 이 논문이 t_old를 &quot;제한된 이득&quot;으로 인용</td>
+</tr>
+</tbody>
+</table>
+<p>이 논문의 위치: &quot;과적합이 이슈 해결에서도 일어나는가&quot;를 <strong>합계 수준으로</strong> 처음 센 논문입니다. 과적합을 가르는 새 방법은 내놓지 않았고(v1 8절의 &quot;향후 계획&quot;에서만 언급, v3에서 삭제) 완화책도 시험적(정보 숨기기)입니다.</p>
+<h2>2. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>과적합 판정 방식</th>
+<th>이 논문과의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개발자 테스트 전체 실행 + 차분 테스트(PatchDiff, <code>swebench_solved_issues</code>)</td>
+<td>해결 판정된 패치를 저장소의 모든 테스트와 LLM 차별 테스트로 재검사. 7.8%(68/877)가 개발자 테스트에서 실패, 29.6%가 정답 패치와 다르게 동작</td>
+<td>숨은 테스트 <strong>통과 뒤</strong>의 오판. 이 논문은 생성 테스트 <strong>통과 뒤</strong>의 숨은 테스트 실패. 두 층이 다름</td>
+</tr>
+<tr>
+<td>테스트 보강(UTBoost, SWE-ABS, Probe to Generate)</td>
+<td>약한 숨은 테스트를 보강해 잘못된 통과를 잡음</td>
+<td>이 논문과 같은 &quot;오라클을 믿을 수 있는가&quot;의 반대편</td>
+</tr>
+<tr>
+<td>숨은 테스트에 대한 사람 감사(OpenAI의 SWE-bench Verified 감사, SWE-bench+)</td>
+<td>이슈 명세 부족·테스트 과도 특화를 사람이 분류</td>
+<td>이 논문은 사람 검토를 쓰지 않음</td>
+</tr>
+<tr>
+<td>테스트 존재 신호(<code>bug_repro_cogen</code>)</td>
+<td>에이전트가 쓴 재현 테스트가 결함에서 실패하고 수정에서 통과하면 신호</td>
+<td>같은 구조(생성 테스트 대 정답 테스트). 후보 BRT 정밀도 0.44 대 필터 없음 0.18</td>
+</tr>
+<tr>
+<td>에이전트 검증 증거 역할(<code>validation_evidence</code>)</td>
+<td>통과를 B·S·G 상태에서 재생해 역할 분류</td>
+<td>이 논문의 t_gen 통과를 같은 분류로 읽을 수 있음(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>swebench_solved_issues</code></td>
+<td>숨은 테스트 통과의 거짓 양성(7.8%, 29.6%, 외삽 11.1% [8.5, 14.3]). 이 논문의 &quot;오라클&quot;(t_gold)이 이미 그 정도로 약함. 같은 SWE-bench Verified지만 도구·모델이 다름(Claude 3.5 기반 세 도구, 이 논문은 Agentless + Claude 3.7). 449문항 부분집합에서 PatchDiff 수치를 다시 셈(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td><code>validation_evidence</code></td>
+<td>에이전트가 돌린 검증의 46.0%가 버그를 못 가름(gpt-5.6, 양성 비교 가능 이벤트). 역할 분류(정답 정렬 / 후보 특화 / 회귀 전용 / 오도)가 이 논문의 t_gen 통과 유형과 대응</td>
+</tr>
+<tr>
+<td><code>tdd_codegen_theory</code></td>
+<td>거짓 통과를 (a) 약한 검사(β) (b) 잘못 정렬된 검사(λ)로 나눔. 이 논문은 둘을 구분하지 않았다고 명시</td>
+</tr>
+<tr>
+<td><code>bug_repro_cogen</code></td>
+<td>에이전트의 재현 테스트가 의심을 멈추는 문제. &quot;후보 BRT의 56%에서 수정이 정답 BRT를 실패&quot;</td>
+</tr>
+<tr>
+<td><code>self_repair_trap</code></td>
+<td>통과율은 오르는데 통과한 문항의 단언 강도가 낮아짐(ChatAssert). 이 논문의 &quot;정제하면 통과는 늘고 숨은 실패도 늠&quot;과 방향이 같음</td>
+</tr>
+<tr>
+<td><code>impossiblebench</code></td>
+<td>테스트를 고치거나 특수 처리하는 부정행위. 이 논문 표 4의 &quot;테스트 수정&quot;(4/22)과 대비</td>
+</tr>
+<tr>
+<td><code>agentless</code></td>
+<td>이 논문의 패치 생성기. Lite 재현 테스트 40개 중 정답 패치에서 통과하는 문항 94/213 = 44.1%(<code>agentless</code> 카드 6번)</td>
+</tr>
+<tr>
+<td><code>swe_bench</code></td>
+<td>해결 = F2P 전부 ∧ P2P 전부(부록 A.4)와 숨은 테스트의 구성</td>
+</tr>
+<tr>
+<td><code>agentic_benchmark_checklist</code>, <code>construct_validity</code></td>
+<td>채점기 타당도 점검의 틀</td>
+</tr>
+<tr>
+<td><code>eval_error_bars</code>, <code>little_power</code>, <code>agentic_eval_randomness</code></td>
+<td>군집 SE, 짝지은 검정력, 반복 실행. 이 논문은 셋 다 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2511.16858</td>
+<td>CC BY 4.0</td>
+<td>PDF 0.77 MB</td>
+<td>v3 분석. ACM DOI 10.1145/3803437.3805574</td>
+</tr>
+<tr>
+<td>패치 파일</td>
+<td>zenodo.org/records/17238245</td>
+<td>CC BY 4.0</td>
+<td>0.9 MB</td>
+<td>초기·정제 패치만. 라벨·테스트 결과 없음</td>
+</tr>
+<tr>
+<td>e-Otter++ 테스트</td>
+<td>zenodo.org/records/16755224</td>
+<td>CC BY 4.0</td>
+<td>JSON 0.8–0.9 MB 두 개(받음), 압축 285–413 MB 8개(받지 않음)</td>
+<td>문항별 생성 테스트 패치(449개)</td>
+</tr>
+<tr>
+<td>Agentless</td>
+<td>github.com/OpenAutoCoder/Agentless</td>
+<td>MIT</td>
+<td>별 약 2.1천, 마지막 push 2024-12-22</td>
+<td>이 논문이 쓴 패치 생성기</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음</td>
+<td></td>
+<td></td>
+<td>논문에 코드 링크 없음. 정제 루프는 설명(그림 2, 보상식)만 있음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 타당도 분석</h1>
+<p>입력은 논문의 인쇄된 표·그림, Zenodo 패치 파일(10.5281/zenodo.17238245), e-Otter++ 테스트 JSON(…16755224), 그리고 <code>swebench_solved_issues</code>의 PatchDiff 결과 파일입니다. 스크립트는 <code>analysis/recompute_tables.py</code>, 결과는 <code>analysis/recompute_results.json</code>입니다(CPU 수 초, 메모리 12 MB). <strong>패치 실행, SWE-bench 하네스, 모델 호출은 하지 않았습니다.</strong> 공개 파일에 문항별 해결·미해결 라벨이 없어서, 라벨이 필요한 검정은 논문이 인쇄한 합계로만 했습니다.</p>
+<h2>1. 표 산술과 Wilson 구간</h2>
+<p>모든 정수 합과 백분율이 맞습니다(표 1–4, 그림 3의 유량 합).</p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>값</th>
+<th>Wilson 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude, 정제 없음: 숨은 테스트 실패 / t_gen 통과</td>
+<td>50/229 = 21.8%</td>
+<td>[17.0, 27.6]</td>
+</tr>
+<tr>
+<td>Claude, 정제 있음</td>
+<td>64/251 = 25.5%</td>
+<td>[20.5, 31.2]</td>
+</tr>
+<tr>
+<td>GPT-4o, 정제 없음</td>
+<td>58/176 = 33.0%</td>
+<td>[26.4, 40.2]</td>
+</tr>
+<tr>
+<td>GPT-4o, 정제 있음</td>
+<td>71/198 = 35.9%</td>
+<td>[29.5, 42.7]</td>
+</tr>
+<tr>
+<td>표 2 Claude 노출+증강</td>
+<td>14/22 = 63.6%</td>
+<td>[43.0, 80.3]</td>
+</tr>
+<tr>
+<td>표 2 Claude 증강만</td>
+<td>13/18 = 72.2%</td>
+<td>[49.1, 87.5]</td>
+</tr>
+<tr>
+<td>표 2 Claude 둘 다 숨김</td>
+<td>8/14 = 57.1%</td>
+<td>[32.6, 78.6]</td>
+</tr>
+<tr>
+<td>표 2 GPT-4o 세 줄</td>
+<td>59.1 / 70.6 / 68.8%</td>
+<td>[38.7, 76.7] / [46.9, 86.7] / [44.4, 85.8]</td>
+</tr>
+<tr>
+<td>표 3 Claude(회귀 실패)</td>
+<td>13/223 = 5.8%</td>
+<td>[3.4, 9.7]</td>
+</tr>
+<tr>
+<td>표 3 GPT-4o</td>
+<td>22/194 = 11.3%</td>
+<td>[7.6, 16.6]</td>
+</tr>
+<tr>
+<td>표 4 &quot;테스트를 고친 비율&quot; Claude 노출</td>
+<td>4/22 = 18.2%</td>
+<td>[7.3, 38.5]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 2의 완화 세 줄(63.6, 72.2, 57.1%)은 구간이 [32.6, 87.5] 안에서 모두 겹칩니다. &quot;정보를 숨기면 과적합이 줄지 않는다&quot;는 말은 &quot;줄었는지 모른다&quot;입니다. n이 14–22인 세 줄은 서로 구분되지 않습니다.</li>
+<li>표 3 Claude의 5.8%와 표 1의 21.8%는 구간이 겹치지 않지만 모집단과 정의가 달라 비교할 수 없습니다(§8).</li>
+</ul>
+<h2>2. 과적합 판정의 타당도</h2>
+<h3>2.1 무엇이 라벨인가</h3>
+<ul>
+<li><strong>라벨 = 숨은 테스트 하나(t_gold ∧ t_old).</strong> 사람 검토 없음, 추가 생성 테스트 없음, 차분 실행 없음. 즉 &quot;SWE-bench가 해결로 쳐 주지 않는 패치&quot;를 &quot;과적합&quot;이라 부릅니다. 판정자는 LLM이 아니라 저장소에서 캔 테스트라서 &quot;LLM 판정자의 거짓 실패&quot; 문제는 이 논문에 없습니다.</li>
+<li><strong>그 대신 라벨 자체의 타당도(t_gold가 올바른 패치를 거부하지 않는가)가 이 논문 안에서 한 번도 검사되지 않았습니다.</strong> 그림 1의 사례가 그 위험을 보여 줍니다. 이슈는 &quot;읽기 전용 관리자 화면에서 JSONField 값이 파이썬 dict 표기로 보인다&quot;만 말하는데, 숨은 테스트는 JSON으로 직렬화할 수 없는 입력(튜플 키)에서 파이썬 표기 폴백을 기대합니다(그림 1 코드의 &quot;Invalid JSON&quot; 주석). 정제된 패치는 그런 입력에서 빈 값 표시를 돌려줘 실패합니다. 이슈에 없는 동작을 숨은 테스트가 요구하는 경우라, 이것을 &quot;코드의 과적합&quot;과 &quot;명세 부족&quot;으로 가르는 절차가 논문에 없습니다.</li>
+<li>논문도 인정합니다: &quot;코드 패치와 테스트의 약점 중 어느 쪽 때문인지 구분하지 않았다. 그러려면 확장하기 어려운 정성 연구가 필요하다&quot;(§4.1).</li>
+</ul>
+<h3>2.2 &quot;정답 패치도 숨은·생성 테스트에서 떨어지는 경우&quot;와 &quot;의도가 모호한 이슈&quot;</h3>
+<p>둘 다 이 논문은 가르지 못합니다. 정답 패치에서 t_gen이 통과하는 비율은 v1 §3.2에만 e-Otter++의 fail-to-pass 성공률 63%(Claude-3.7, TDD-Bench Verified)로 한 번 나오고 v3에서 빠졌습니다. 이 논문의 t_gen 중 약 37%가 정답 패치에도 실패한다는 뜻이고, 이 논문의 표본에서 &quot;정답이라도 t_gen이 실패&quot; 칸은 우리 역산으로 이미 해결이던 49/228 = 21.5% [16.7, 27.3]입니다(§2.3). 의도 모호성은 어느 쪽에도 계수가 없습니다. 참고로 같은 Agentless 계열의 SWE-bench <strong>Lite</strong> 분류(다른 모집단, Verified가 아님)에서는 300문항 중 &quot;정보 부족&quot; 30, &quot;오도&quot; 15(합 15%)가 있었습니다(<code>agentless</code> 카드 4번). Verified는 사람 주석으로 걸러졌지만 걸러낸 뒤의 잔여 비율은 이 논문에도 없고 이 저장소에도 없습니다.</p>
+<h3>2.3 기준률과 2×2 (우리 역산)</h3>
+<p>논문은 과적합률 21.8%만 보고하고 t_gen을 통과하지 못한 패치의 결과는 보고하지 않습니다. 그림 3과 본문 숫자로 복원하면 다음 2×2가 나옵니다.</p>
+<p>복원 근거(모두 인쇄값):</p>
+<ul>
+<li>그림 3: 220문항이 t_gen 실패. 정제 뒤 해결 = 46 + 8 = 54.</li>
+<li>§4.2: 8건 해결 중 1건은 처음부터 해결, 2건은 해결에서 미해결로 바뀌어 순이익 +5 → 처음 해결 수 = 54 − 7 + 2 = <strong>49</strong>. 기준선 해결 합 179 + 49 = **228 = 50.8%**로, v1 §3.1이 적은 &quot;Agentless Claude-3.7 해결률 50.8%&quot;와 정확히 맞습니다. (RQ3 문장의 &quot;229&quot;는 &quot;t_gen 통과 229&quot;가 옮겨 쓰인 것으로 보이고, 229로 두어도 아래 결론은 바뀌지 않습니다. <code>recompute_results.json</code>에 둘 다 있습니다.)</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Claude-3.7 + Agentless, n=449</th>
+<th>해결</th>
+<th>미해결</th>
+<th>합</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>t_gen 통과 (fail-to-pass)</td>
+<td>179</td>
+<td>50</td>
+<td>229</td>
+</tr>
+<tr>
+<td>t_gen 실패</td>
+<td>49</td>
+<td>171</td>
+<td>220</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+<th>Wilson 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준 미해결률(전부 통과로 치는 상수 바닥)</td>
+<td>221/449 = 49.2%</td>
+<td></td>
+</tr>
+<tr>
+<td>t_gen 통과 중 미해결(논문의 &quot;과적합률&quot;)</td>
+<td>21.8%</td>
+<td>[17.0, 27.6]</td>
+</tr>
+<tr>
+<td>t_gen 실패 중 미해결</td>
+<td>171/220 = 77.7%</td>
+<td>[71.8, 82.7]</td>
+</tr>
+<tr>
+<td>민감도(해결 패치 중 t_gen 통과)</td>
+<td>179/228 = 78.5%</td>
+<td>[72.7, 83.3]</td>
+</tr>
+<tr>
+<td>거짓 실패율(해결 패치 중 t_gen 실패)</td>
+<td>49/228 = 21.5%</td>
+<td>[16.7, 27.3]</td>
+</tr>
+<tr>
+<td>특이도(미해결 패치 중 t_gen 실패)</td>
+<td>171/221 = 77.4%</td>
+<td>[71.4, 82.4]</td>
+</tr>
+<tr>
+<td>거짓 통과율 = 1 − 특이도</td>
+<td>50/221 = 22.6%</td>
+<td>[17.6, 28.6]</td>
+</tr>
+<tr>
+<td>Youden J</td>
+<td>0.559</td>
+<td></td>
+</tr>
+<tr>
+<td>오즈비</td>
+<td>12.5</td>
+<td>Fisher p = 7.7e-34</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_filter_rates.png" alt="t_gen 통과 여부별 숨은 테스트 미해결률" /></p>
+<p>읽는 법:</p>
+<ul>
+<li><strong>t_gen 통과는 강한 신호입니다.</strong> 통과가 미해결률을 49.2%에서 21.8%로 낮춥니다. &quot;과적합이 심각하다&quot;는 말은 &quot;통과한 것 다섯 중 하나는 숨은 테스트 실패&quot;라는 뜻이고, 필터가 아무것도 안 하는 것보다 훨씬 낫다는 사실과 함께 읽어야 합니다.</li>
+<li><strong>t_gen은 양방향으로 비슷하게 틀립니다.</strong> 거짓 통과(미해결인데 통과)는 22.6%, 거짓 실패(해결인데 실패)는 21.5%입니다. 논문은 앞쪽만 셉니다. 정제 루프는 t_gen 실패 220건에 돌아가는데 그중 22.3%<a href="49%EA%B1%B4">17.3, 28.2</a>는 처음부터 해결이던 패치입니다. 즉 루프가 &quot;옳은 패치를 틀렸다고 믿고 고치는&quot; 기회가 구조적으로 큽니다. 실제로 49건 중 2건(4.1%, [1.1, 13.7])이 해결에서 미해결로 망가졌습니다.</li>
+<li>이 값들은 GPT-4o에는 그림이 없어 계산하지 못했습니다.</li>
+</ul>
+<h3>2.4 &quot;과적합&quot;에 섞인 것</h3>
+<p>숨은 테스트 실패 = F2P 실패 ∨ P2P 실패(<code>swe_bench</code> 04: 해결 = F2P 전부 ∧ P2P 전부)입니다. 표 1의 &quot;미해결&quot;은 둘을 합친 것입니다. 정제가 만든 &quot;과적합&quot;은 t_gen에 맞추느라 다른 기능을 깬 경우(회귀)와 요구된 동작을 못 맞춘 경우(미완성 수정)를 구분하지 않습니다. 반면 RQ3(표 3)의 &quot;과적합&quot;은 F2P를 노출해 통과시킨 뒤의 P2P 실패만이라 정의가 다릅니다. 두 정의로 같은 단어를 쓰는 점은 인용 시 주의가 필요합니다.</p>
+<h2>3. RQ2 재해석: 새로 생긴 과적합이 아니라 &quot;보이던 실패&quot;가 &quot;가려진 실패&quot;로 바뀐 것</h2>
+<p>정제가 새로 t_gen을 통과시킨 22건의 처음 상태를 복원하면 다음과 같습니다(그림 3, §4.2).</p>
+<table>
+<thead>
+<tr>
+<th>처음 → 정제 뒤</th>
+<th>건수</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>22건 중 처음부터 해결</td>
+<td>1</td>
+<td></td>
+</tr>
+<tr>
+<td>22건 중 처음 미해결</td>
+<td>21 [78.2, 99.2]%</td>
+<td></td>
+</tr>
+<tr>
+<td>22건 중 정제 뒤 해결</td>
+<td>8 (36.4% [19.7, 57.0])</td>
+<td>신규 해결 7</td>
+</tr>
+<tr>
+<td>22건 중 정제 뒤 미해결</td>
+<td>14</td>
+<td><strong>처음부터 미해결이던 건이 최소 13건</strong></td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_refinement_flow.png" alt="정제 루프 입력 220건의 흐름" /></p>
+<ul>
+<li>논문이 &quot;과적합이 늘었다&quot;고 세는 14건 중 최소 13건은 정제 전에도 숨은 테스트에서 실패했습니다. 정제로 바뀐 것은 t_gen의 신호입니다. 정제 전에는 t_gen이 실패였으므로 시스템이 &quot;틀림&quot;을 알고 있었고, 정제 뒤에는 t_gen이 통과라 &quot;성공으로 오인&quot;합니다. 이것은 시스템이 알던 실패를 보고하지 않게 된 것이지 새 실패가 늘어난 것이 아닙니다.</li>
+<li>과적합률이 21.8% → 25.5%로 오르는 것은 대부분 <strong>분모 이동</strong>입니다. 새로 분모에 들어온 22건이 원래 어려운 문항(220건 중 처음 미해결 77.7%)이라서 과적합률이 올라갑니다. 새 22건의 실패율 14/22(63.6%)와 기존 229건의 50/229는 서로 겹치지 않는 집합이라 Fisher로 비교할 수 있고 p = 8.3e-5(OR 6.26)입니다. 그러나 이 차이는 &quot;쉬운 문항을 먼저 통과&quot;하기 때문에 생기는 선택 효과와 구분되지 않습니다.</li>
+<li>순효과: 이득 7(미해결 → 해결), 손실 2(해결 → 미해결). 순이익 +5 = 449문항의 +1.1%p. 정확 McNemar p = 0.18입니다(불일치 쌍 9개). <strong>정제가 해결을 올렸다는 것도, 해쳤다는 것도 이 표본에서는 입증되지 않습니다.</strong> 22건 안에서만 보면 7 대 0으로 p = 0.016이지만 이건 정제가 닿은 문항에 한정된 선택된 비교입니다. 논문의 문장(&quot;정제가 과적합을 늘린다&quot;)은 지표로는 맞지만 해결률에는 해를 입증하지 못합니다.</li>
+<li>이득 7건이 &quot;t_gen 때문&quot;인지 &quot;15회 반복 재시도 때문&quot;인지는 가를 수 없습니다. 반복 재시도 대조(테스트 없이 같은 횟수 다시 쓰기)가 없습니다.</li>
+</ul>
+<h2>4. 모델·설정 간 차이 검정</h2>
+<p>문항별 라벨이 공개되지 않아 <strong>짝지은 McNemar는 할 수 없습니다.</strong> 비짝 Fisher(참고용, 모집단이 다름), 4개 검정 한 묶음에 Holm:</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>값</th>
+<th>Fisher p</th>
+<th>Holm(4)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude 대 GPT-4o, 정제 없음 (50/229 대 58/176)</td>
+<td>OR 0.57</td>
+<td>0.0129</td>
+<td>0.039</td>
+</tr>
+<tr>
+<td>Claude 대 GPT-4o, 정제 있음 (64/251 대 71/198)</td>
+<td>OR 0.61</td>
+<td>0.0224</td>
+<td>0.039</td>
+</tr>
+<tr>
+<td>Claude: 새 22건 대 기존 229건</td>
+<td>OR 6.26</td>
+<td>8.3e-5</td>
+<td>3.3e-4</td>
+</tr>
+<tr>
+<td>GPT-4o: 새 22건 대 기존 176건</td>
+<td>OR 2.94</td>
+<td>0.0196</td>
+<td>0.039</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>모델 비교는 교란입니다.</strong> 두 모델은 t_gen 통과 집합이 다릅니다(229 대 176, 449 중 51.0% 대 39.2%). 모집단이 다르면 &quot;더 많이 과적합&quot;은 &quot;더 어려운 집합에서 측정&quot;과 구분되지 않습니다. 두 모델이 모두 통과한 문항 수는 0–176 어디든 가능합니다. 또 t_gen도 모델마다 다른 e-Otter++ 출력(Claude용·GPT-4o용 파일이 따로 있음)이라 &quot;코드 모델&quot;과 &quot;테스트 모델&quot;이 한 묶음입니다.</li>
+<li>표 2의 세 완화 설정(노출 / 증강만 / 둘 다 숨김)은 정제를 통과한 문항 집합이 설정마다 달라(22, 18, 14) 같은 문항 짝 비교가 아닙니다. 공개 패치 파일로 확인하면 숨긴 쪽 집합이 노출 쪽 집합의 부분집합인지는 문항 ID로 볼 수 있으나 해결 라벨이 없어 의미가 없습니다.</li>
+</ul>
+<h2>5. 저장소 군집 효과</h2>
+<ul>
+<li>449문항은 12개 저장소에 있고 django 212(47.2%), sympy 67, sphinx 41, matplotlib 32, scikit-learn 25, xarray 20, astropy 18, pytest 16, pylint 10, requests 5, seaborn 2, flask 1입니다. 정제로 t_gen을 통과한 22건도 Claude는 django 13건, GPT-4o는 django 11건입니다.</li>
+<li>이 논문에는 문항별 라벨이 없어 저장소 군집 SE를 직접 못 냅니다. 대신 같은 449문항 부분집합 위의 PatchDiff 결과(해결 패치 808개, 세 도구)에서 저장소 ICC를 어림했습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>결과변수(PatchDiff, 449 안)</th>
+<th>비율</th>
+<th>Wilson</th>
+<th>저장소 부트스트랩 95%</th>
+<th>ICC(ANOVA)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개발자 테스트 전체에서 실패</td>
+<td>65/808 = 8.0%</td>
+<td>[6.4, 10.1]</td>
+<td>[2.8, 11.8]</td>
+<td>0.026</td>
+</tr>
+<tr>
+<td>정답과 다르게 동작(suspicious)</td>
+<td>228/808 = 28.2%</td>
+<td>[25.2, 31.4]</td>
+<td>[23.1, 38.9]</td>
+<td>0.066</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>ICC가 작아 보여도 저장소가 크게 쏠려서 설계 효과는 큽니다. 이 논문의 50/229에 &quot;저장소 구성은 449와 같고 ICC는 위와 같다&quot;고 가정하면(가정이며 결과변수가 다름) 유효 표본이 46–89가 되어 구간이 Wilson [17.0, 27.6]에서 [12.3, 35.6]–[14.1, 31.0]으로 넓어집니다. 어림이지 추정이 아닙니다.</li>
+</ul>
+<h2>6. 과적합 유형과 기존 구분의 대응</h2>
+<p>논문은 유형을 나누지 않았으므로 아래는 우리가 인쇄된 증거에 대응시킨 것입니다(가설 수준).</p>
+<table>
+<thead>
+<tr>
+<th>이 논문에서 관찰된 현상</th>
+<th><code>tdd_codegen_theory</code>의 구분</th>
+<th><code>validation_evidence</code>의 역할</th>
+<th>증거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>t_gen이 한두 입력만 확인해서 좁은 패치도 통과(그림 1의 단일 입력 단언). 커버리지가 낮은 패치가 더 과적합</td>
+<td><strong>약한 검사(거짓 통과, β)</strong></td>
+<td>정답 패치에서 통과하지만 버그 비판별인 쪽에 가까움(회귀 전용·약함)</td>
+<td>그림 1, §5 커버리지(수치만)</td>
+</tr>
+<tr>
+<td>숨은 테스트가 이슈에 없는 동작을 요구하고 t_gen과 패치가 같은 방향으로 이슈를 읽음</td>
+<td><strong>잘못 정렬된 검사(상관된 명세 오독, λ)</strong></td>
+<td>후보 특화(정답 패치에서도 t_gen이 실패하는 경우)의 거울상</td>
+<td>그림 1의 &quot;Invalid JSON&quot; 입력. 비율 없음</td>
+</tr>
+<tr>
+<td>코드를 t_gen에 맞게 키워 다른 기능이 깨짐</td>
+<td>약한 검사(β)와 구별되지 않음</td>
+<td>회귀 전용</td>
+<td>표 1 &quot;미해결&quot;에 섞임(§2.4)</td>
+</tr>
+<tr>
+<td>LLM이 테스트를 고쳐 코드에 맞춤</td>
+<td>잘못 정렬된 검사의 능동판</td>
+<td>후보 특화·오도</td>
+<td>표 4 &quot;테스트 수정&quot; 4/22(Claude), 6/22(GPT-4o, 둘 다 포함)</td>
+</tr>
+<tr>
+<td>정제된 패치가 크게 커짐</td>
+<td>약한 검사(우연 통과) 또는 특수 처리</td>
+<td></td>
+<td>§9(공개 패치): 정제된 패치 22/22건이 변경 줄 수가 늘어남</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>핵심은 <strong>t_gen이 정답 패치에서도 통과하는지</strong>입니다. <code>validation_evidence</code>의 B·S·G 재생에서 G 상태 결과가 있어야 &quot;약한 검사&quot;와 &quot;잘못 정렬&quot;을 가릅니다. 이 논문에는 G 상태 결과가 없고, e-Otter++ 레코드의 큰 압축 파일(285–413 MB, 내용 미확인)에 있을 가능성이 있습니다(<code>04</code> 제안).</li>
+<li>두 유형은 비용이 다릅니다. 약한 검사는 테스트를 더하면 줄고, 잘못 정렬된 검사는 같은 이슈를 읽는 한 테스트를 더해도 같이 틀립니다(<code>tdd_codegen_theory</code>의 상관 오류 모형). 이 논문의 완화(정보 숨기기)는 어느 쪽에도 맞지 않습니다.</li>
+</ul>
+<h2>7. PatchDiff(<code>swebench_solved_issues</code>) 수치와의 대조</h2>
+<p><strong>같은 문항·같은 에이전트의 겹침은 없습니다.</strong></p>
+<ul>
+<li>PatchDiff의 대상은 SWE-bench Verified 500에서 해결로 판정된 세 도구(CodeStory, LearnByInteract, OpenHands, 모두 Claude 3.5 Sonnet 기반) 제출 패치 877개입니다. 이 논문은 Agentless + Claude 3.7 / GPT-4o의 패치 449개입니다. 도구도 모델도 다르고 이 논문의 문항별 결과가 없어 <strong>같은 문항·같은 에이전트의 대조는 불가능합니다.</strong></li>
+<li>두 연구의 계수가 <strong>다른 층</strong>을 쟀습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>층</th>
+<th>무엇을 센 것</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1층: 생성 테스트 t_gen을 통과했는데 숨은 테스트 t_gold 실패</td>
+<td>이 논문</td>
+<td>21.8% [17.0, 27.6] (GPT-4o 33.0%)</td>
+</tr>
+<tr>
+<td>2층: 숨은 테스트를 통과했는데 개발자 테스트 전체에서 실패</td>
+<td>PatchDiff 표 1</td>
+<td>7.8% [6.2, 9.7]</td>
+</tr>
+<tr>
+<td>2층: 숨은 테스트를 통과했는데 정답과 다르게 동작</td>
+<td>PatchDiff 표 2</td>
+<td>29.6% [26.7, 32.8] (확인된 오답은 수작업 표본의 28.6%, 판정 불가 66.2%)</td>
+</tr>
+<tr>
+<td>2층 외삽(해결 패치 중 오답)</td>
+<td>PatchDiff §4.4 우리 구간</td>
+<td>11.1% [8.5, 14.3]</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_oracle_layers.png" alt="오라클 층별 거짓 통과" /></p>
+<ul>
+<li><strong>TDD-Bench 449문항 부분집합이 Verified 전체의 대표인지</strong>를 PatchDiff 결과로 점검했습니다. 세 도구의 해결 패치를 449 안과 밖(51문항)으로 나누면:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>449 안</th>
+<th>449 밖(51문항)</th>
+<th>검정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개발자 테스트에서 실패</td>
+<td>65/808 = 8.0%</td>
+<td>3/69 = 4.3%</td>
+<td>Fisher p = 0.35</td>
+</tr>
+<tr>
+<td>정답과 다르게 동작</td>
+<td>228/808 = 28.2%</td>
+<td>32/69 = 46.4% [35.1, 58.0]</td>
+<td>Fisher p = 0.0023, Holm(2) 0.0047</td>
+</tr>
+<tr>
+<td>도구별 해결률</td>
+<td>64.4 / 60.8 / 54.8%</td>
+<td>43.1 / 54.9 / 37.3%</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>449에서 빠진 51문항은 정답과 다르게 동작하는 패치가 훨씬 많은 문항입니다(46.4% 대 28.2%). TDD-Bench의 선별 기준이 이슈 명세가 애매하거나 정답 테스트가 불안정한 문항을 덜어 냈을 가능성이 있고, 이것이 맞다면 <strong>이 논문의 21.8%는 Verified 전체의 과적합률보다 낮게 나왔을 수 있습니다</strong>(가설. 선별 기준은 TDD-Bench 논문에서 확인해야 함).</p>
+<ul>
+<li>수치가 겹치는지 묻는다면: 층이 달라 &quot;같은 값이어야 한다&quot;는 기대가 없습니다. 두 층을 이으면 <strong>t_gen 통과 → 숨은 테스트 통과 → 개발자 테스트 통과</strong>로 갈수록 거짓 통과가 남습니다. 첫 층의 21.8%를 통과하더라도 그 통과(해결)의 7.8–11.1%가 다시 오답일 수 있습니다.</li>
+</ul>
+<h2>8. RQ3(표 3) 모집단과 본문의 불일치</h2>
+<ul>
+<li>본문: &quot;Claude의 해결 문항이 229에서 243으로, 약 3% 증가&quot;(§4.3). 표 3: Claude 표본 223, 해결 210, 미해결 13.</li>
+<li>해결 ⊆ F2P 통과이므로, 정답 테스트를 루프에 넣은 실험에서 최종 해결이 243이면 &quot;정답 테스트 통과 문항 수&quot;는 243 이상이어야 합니다. 표 3의 표본 223이 &quot;정답 테스트 통과 문항 전체&quot;라면 모순입니다. 표 3의 모집단(어떤 문항이 분모인지)이 정의되지 않아 <strong>13/223 = 5.8%의 의미를 확인할 수 없습니다.</strong> &quot;229&quot;는 기준선 해결(228)과 t_gen 통과(229)를 혼동한 표기로 보입니다(§2.3).</li>
+<li>인용 시: RQ3의 &quot;과적합률 5.8% / 11.3%&quot;는 분모 불명, 정의가 표 1과 다름(P2P만). 표 1과 나란히 쓰지 않습니다.</li>
+</ul>
+<h2>9. 공개 패치 파일 대조</h2>
+<p>Zenodo의 패치 JSON(449개씩)으로 맞춘 것:</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>공개 파일</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude 정제 후 t_gen 일치(agree) 수 (표 1)</td>
+<td>251</td>
+<td>251(= 229 + 정제로 바뀐 22)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>GPT-4o</td>
+<td>198</td>
+<td>198</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 2 / 4 표본 수 Claude 22 / 18 / 14</td>
+<td></td>
+<td>22 / 18 / 14</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 4 Claude 코드·테스트·둘 다</td>
+<td>18/3/1, 15/3/0, 13/0/1</td>
+<td>같음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 4 GPT-4o</td>
+<td>16/2/4, 13/1/3, 11/1/4</td>
+<td>16/2/4, 13/1/2, 11/1/4</td>
+<td>한 칸 차이(17 대 16): 공개 <code>hide_test</code> 파일에 3문항, <code>expose_test</code>에 5문항이 빠져 있음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정제로 바뀐 패치는 <strong>전부 커졌습니다.</strong> 변경 줄 수(추가 + 삭제) 중앙값: Claude 노출 8 → 26(22/22건 증가, 부호 검정 p = 4.8e-7), 증강만 8.5 → 23.5(18/18), 둘 다 숨김 7.5 → 23(14/14). GPT-4o 4 → 13.5(22/22), 16(16/16), 14.5(16/16). 같은 파일을 고치는데 길이가 약 2–3배가 됩니다. 문항별 해결 라벨이 없어 &quot;커진 패치가 더 틀린다&quot;는 것은 말할 수 없고, 정제가 코드를 조금씩이 아니라 크게 바꾼다는 서술 수준입니다. (패치 크기와 오답의 관계는 <code>swebench_solved_issues</code>의 패치 크기 분석도 보고합니다.)</li>
+<li>정제 시도 횟수 중앙값은 Claude 1, GPT-4o 2입니다(최대는 Claude 8–12, GPT-4o 11–14, 한도 15). 처음 한 번의 수정으로 t_gen을 통과한 경우가 Claude 노출 설정에서 22건 중 14건입니다.</li>
+<li>&quot;테스트만 고침&quot;으로 분류된 3건도 공개 코드 패치가 바뀌어 있습니다(길이 704 → 930 등). 표 4의 focal/test 카운트와 패치 변경의 관계는 논문에 정의가 없습니다.</li>
+<li>Agentless 초기 패치에 빈 패치가 Claude 3건, GPT-4o 4건 있고 이들은 t_gen 실패로 분모 220에 들어갑니다.</li>
+<li>e-Otter++ JSON(Claude, GPT-4o)에는 449개 문항 모두 비어 있지 않은 테스트 패치가 있습니다.</li>
+</ul>
+<h2>10. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1–4 산술</td>
+<td>재계산 일치</td>
+</tr>
+<tr>
+<td>과적합률의 정의</td>
+<td>숨은 테스트 하나. 사람·추가 테스트·차분 실행 없음. 거짓 실패·명세 부족을 못 가름</td>
+</tr>
+<tr>
+<td>21.8%의 크기</td>
+<td>상수 바닥 49.2% 대비 필터는 강함(OR 12.5, J 0.56). 거짓 통과 22.6%와 거짓 실패 21.5%가 비슷한 크기로 같이 있음</td>
+</tr>
+<tr>
+<td>정제가 과적합을 늘림</td>
+<td>지표상 맞음. 대부분 가려진 기존 실패(≥13/14)와 분모 이동. 해결 순이익 +5는 p = 0.18</td>
+</tr>
+<tr>
+<td>모델 간 차이(GPT-4o가 더 높음)</td>
+<td>짝 비교 불가, 비짝 Holm 0.039이나 모집단·테스트가 다름. 교란</td>
+</tr>
+<tr>
+<td>저장소 군집</td>
+<td>가정 하에 유효 n 46–89. 구간이 넓어짐</td>
+</tr>
+<tr>
+<td>PatchDiff와 겹침</td>
+<td>같은 문항·에이전트 없음. 층이 다름. 449 밖 51문항에서 차이가 더 큼</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C11)</h1>
+<p>공식 코드가 없어 논문 ↔ 코드 대조는 하지 못했고, 인쇄된 표·그림과 Zenodo 패치 파일로 주장을 검증했습니다. 판정 표기: <strong>재계산 일치</strong>(산술·공개 파일로 맞음), <strong>부분 지지</strong>(방향은 맞으나 크기·원인이 근거 밖), <strong>근거 없음</strong>(논문 안에서 확인할 수 없음), <strong>문제 있음</strong>(인쇄값끼리 어긋남).</p>
+<p><strong>IVR 트랙의 규모.</strong> 이 논문은 5쪽 비전 논문입니다. 실험은 한 파이프라인(Agentless + e-Otter++ + 단순 정제 루프), 모델 두 개, 문항 449개, 문항당 한 번 실행이고 구간·검정·시드가 없습니다. 아래 주장 중 &quot;시스템적으로 보였다&quot;, &quot;첫 연구&quot;는 이 규모보다 큽니다. 논문 스스로도 5쪽에서 &quot;정성 연구는 확장하기 어렵다&quot;며 과적합의 원인 분해를 하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 한계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>이슈 해결 설정에서 테스트 과적합을 다룬 <strong>첫 실증 연구</strong>(초록, §1)</td>
+<td>근거 없음(범위를 한정하면 타당)</td>
+<td>저자들도 &quot;우리가 아는 한&quot;이라 씀. 숨은 테스트 통과 뒤의 거짓 양성은 <code>swebench_solved_issues</code>(PatchDiff)가 이미 셌고, 생성 테스트 통과 뒤의 숨은 실패를 센 것이 이 논문의 몫. 인용할 때는 &quot;생성 재현 테스트 → 숨은 테스트&quot;로 범위를 밝힘</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Agentless 패치의 21.8%(50/229)가 생성 테스트는 통과하고 숨은 테스트는 실패(표 1, 그림 3)</td>
+<td><strong>재계산 일치</strong>, 해석 약함</td>
+<td>산술 일치, Wilson [17.0, 27.6]. 상수 바닥(전부 통과) 49.2% 대비 필터는 강함(<code>03</code> §2.3). 라벨은 숨은 테스트 하나이고 F2P와 P2P 실패가 섞임. 한 번 실행, 한 시스템</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>GPT-4o가 Claude보다 더 많이 과적합(33.0% 대 21.8%)</td>
+<td>부분 지지(교란)</td>
+<td>비짝 Fisher p = 0.013, Holm 0.039. 모델마다 t_gen과 통과 집합이 달라(229 대 176) 같은 문항 짝 비교 불가. 코드 모델 차이와 테스트 모델 차이를 가를 수 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>테스트 기반 정제는 일부 이슈를 더 풀지만 <strong>과적합을 늘린다</strong>(21.8 → 25.5%, §4.2)</td>
+<td>부분 지지</td>
+<td>산술 일치. 늘어난 14건 중 최소 13건은 정제 전에도 미해결이므로 새 실패가 아니라 가려진 실패. 분모 이동. 해결 순이익 +5(7 대 2)는 정확 McNemar p = 0.18. 반복 재시도만 한 대조 없음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>정제의 실질 이득은 겉보기(+8)보다 작다(+5)(§4.2)</td>
+<td><strong>재계산 일치</strong></td>
+<td>8 − 1 − 2 = 5. 그림 3의 54 = 49 + 7 − 2 맞음. v1은 7과 +4였고 v3에서 8과 +5로 바로잡힘</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>정보를 숨기는 완화는 일부 통하지만(과적합 감소) <strong>해결도 줄인다</strong>(초록, §4.2, 표 2)</td>
+<td>근거 없음</td>
+<td>세 설정의 과적합률 63.6/72.2/57.1%는 n = 14–22라 구간이 모두 겹침. 과적합 건수는 14 → 13 → 8, 해결 건수는 8 → 5 → 6로 줄지만 문항 집합이 다르고 짝 비교 불가. &quot;일부 통한다&quot;도 &quot;해결이 준다&quot;도 표본 오차 안</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>LLM은 코드를 고치는 쪽을 택하며 <strong>테스트를 대체로 완벽하다고 믿는다</strong>(표 4, §5)</td>
+<td>부분 지지(해석 과함)</td>
+<td>표 4 전 칸이 공개 패치 파일의 focal/test 카운트에서 재현됨(Claude 18/3/1, 15/3/0, 13/0/1). 그러나 표 4는 정제가 <strong>성공한</strong> 22건에 한정해 센 것이라 선택된 표본이고, &quot;믿는다&quot;는 의도 추론. 우리 2×2에서 t_gen의 거짓 실패율이 21.5%라 &quot;대체로 완벽&quot;은 데이터와도 맞지 않음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>정답 테스트를 루프에 노출해도 이득은 약 3%(229 → 243), 회귀로 인한 과적합 5.8%/11.3%(§4.3, 표 3)</td>
+<td>문제 있음</td>
+<td>표 3의 표본 223·해결 210과 본문의 243이 같은 모집단이면 양립하지 않음(해결 ⊆ F2P 통과). 분모 정의가 없고 &quot;과적합&quot;의 정의가 표 1과 다름(P2P만). &quot;229&quot;는 기준선 해결(228) 또는 t_gen 통과(229)의 혼동으로 보임</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>과적합 패치는 커버리지가 낮다(중앙값 &lt; 0.8 대 1, 평균 0.9 대 0.95, §5)</td>
+<td>근거 없음</td>
+<td>값만 있고 표·그림·n·분포·검정이 없음(v1에는 그림 3이 있었으나 v3에서 삭제). 커버리지는 정제 보상의 한 항이기도 해서 정제된 패치와 초기 패치의 커버리지를 같은 기준으로 비교하는지 알 수 없음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>보상의 커버리지 항이 패치를 t_gen의 실행 경로에 맞추는 쪽으로 밀 수 있다(§4.2)</td>
+<td>근거 없음</td>
+<td>&quot;구조적으로 밀 수 있다&quot;는 가설이고 보상식의 항을 끈 절제가 없음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>이 접근은 데이터 오염을 재는 방법이 될 수 있다(§6)</td>
+<td>근거 없음</td>
+<td>시험하지 않음. 저자도 &quot;미래 연구&quot;로 둠</td>
+</tr>
+</tbody>
+</table>
+<h2>논문 내부의 일치 점검</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 합(해결 + 미해결 = 표본)과 백분율 8칸</td>
+<td>모두 일치</td>
+</tr>
+<tr>
+<td>표 1 &quot;w/ 정제&quot;의 표본 = 정제 전 표본 + 정제로 새로 통과한 22</td>
+<td>251 = 229 + 22, 198 = 176 + 22</td>
+</tr>
+<tr>
+<td>표 1 &quot;w/&quot; 해결·미해결 = 정제 전 + 표 2 첫 줄</td>
+<td>187 = 179 + 8, 64 = 50 + 14 (v3). v1은 표 2가 7/15라 어긋났고 v3에서 수정</td>
+</tr>
+<tr>
+<td>표 4 행 합 8행</td>
+<td>모두 일치</td>
+</tr>
+<tr>
+<td>그림 3 유량 보존(449 = 229 + 220, 220 = 198 + 22, 198 = 152 + 46, 22 = 14 + 8)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>순이익 +5</td>
+<td>8 − 1 − 2 = 5, 그림 3의 54 = 49 + 7 − 2와도 일치</td>
+</tr>
+<tr>
+<td>기준선 해결 228 = 50.8%</td>
+<td>v1 §3.1의 &quot;Agentless Claude-3.7 해결률 50.8%&quot;와 일치(228/449 = 50.78%)</td>
+</tr>
+<tr>
+<td>RQ3 본문(229 → 243)과 표 3(해결 210)</td>
+<td><strong>어긋남</strong>(§8 of <code>03</code>)</td>
+</tr>
+<tr>
+<td>표 2 GPT-4o &quot;증강만&quot; 17건</td>
+<td>공개 <code>hide_test</code> 파일에서는 16건. 파일에 3문항이 빠져 있어 파일 불완전로 설명됨</td>
+</tr>
+</tbody>
+</table>
+<h2>공개 자료로 확인한 것과 못 한 것</h2>
+<ul>
+<li><strong>확인:</strong> 표 1의 t_gen 통과 수(251, 198), 표 2의 표본 수(22/18/14, 22/17(16)/16), 표 4 전체, 정제된 패치가 모두 커진다는 사실.</li>
+<li><strong>확인 불가(라벨 없음):</strong> 과적합률 전체(50/229, 58/176 등), 표 2의 해결·미해결, 표 3, 커버리지. 이 값들은 SWE-bench 하네스 실행이 필요하고 이 저장소는 실행하지 않습니다.</li>
+<li><strong>받지 않음:</strong> 같은 Zenodo 레코드(16755224)의 큰 압축 파일 8개(파일당 285–413 MB, 합 약 2.8 GB. 파일당 50 MB 한도 초과). 이름은 <code>e-otter_verified_*</code>, <code>otter_verified_*</code>, <code>*_lite_*</code>이고 e-Otter++ 실행 결과를 담았는지는 목록만으로 알 수 없습니다. 이 안에 정답 패치에서의 t_gen 결과가 있다면 <code>03</code> §6의 유형 분해(약한 검사 대 잘못 정렬된 검사)가 CPU 계산만으로 가능합니다. 이 저장소 규칙상 받지 않고 크기만 보고합니다.</li>
+</ul>
+</section></body></html>
