@@ -1,0 +1,1181 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Speculative Decoding: Performance or Illusion? 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Speculative Decoding: Performance or Illusion? (arXiv:2601.11580) 분석 리포트</h1>
+<p class="meta">Liu, Yu, Park, Stoica, Cheung (UC Berkeley) · MLSys 2026 구두 발표(Proceedings of Machine Learning and Systems 8, 1719–1741쪽) · 분석 판 MLSys proceedings(arXiv v2보다 늦은 판), arXiv v1·v2 대조 · CC BY 4.0 · 논문 그림의 점 읽기와 저자 공개 트레이스·시뮬레이터 계수로 재계산 · 분석일 2026-12-07 · 모델 호출·GPU·실행·설치 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>배치가 커지면 이득이 사라집니다.</strong> 그림 1의 39개 계열이 모두 bs 1 ≥ 16 ≥ 64 ≥ 128로 줄어 평균 <strong>1.77× → 1.17×</strong>, 중앙값으로 bs=1 이득의 78%가 bs=128에서 사라집니다. bs=128에서 3개 계열은 1× 미만이고 <strong>70B EAGLE은 1.006–1.063×</strong>(InstructCoder 1.20×)입니다. §1의 &quot;모든 변형이 모든 워크로드에서 기준선보다 빠르다&quot;는 이 그림과 맞지 않습니다.</li>
+<li><strong>식 (1)은 bs=1에서 맞습니다.</strong> 공개 트레이스(Llama3.1-8B)로 단계당 토큰 수(2.26–2.44)와 적합 c(0.119/토큰)를 넣으면 EAGLE-3 측정 대비 GSM8K 1.008배, CNN 1.019배, ShareGPT 0.974배입니다. InstructCoder만 0.89인데 <strong>속도 향상을 요청별 처리량의 평균으로 내는 집계 방식</strong>이 합산 대비 9% 높기 때문입니다.</li>
+<li><strong>소실 지점은 roofline으로 어림됩니다.</strong> 8B의 적합 계수는 H100 SXM 제원과 1.2–1.3배 안으로 맞고 KV 항은 대역폭과 0.4% 안입니다. 연산 한계 진입은 280 토큰: 요청당 검증 4토큰이면 <strong>B ≈ 70</strong>, 트리 k=21이면 B ≈ 13. 모형의 유지 몫 0.69(8B)가 측정 0.73과 맞습니다. 다만 <strong>&quot;70B는 4 GPU라서 이미 연산 한계&quot;라는 본문 설명은 산술이 지지하지 않고</strong>(ridge는 TP와 무관) KV 완충·초안 비용 비·TP 통신이 원인 후보입니다.</li>
+<li><strong>측정 타당도의 한계.</strong> 배치는 <strong>같은 프롬프트 B개 복제</strong>의 오프라인 호출이고, 구성마다 1회(오차 막대 없음), prefix caching을 끈 상태이며, 8K에 닿은 요청은 제외됩니다(공개 코드 정적 읽기). &quot;프로덕션급 엔진&quot; 위의 합성 부하입니다.</li>
+<li><strong>상한(오라클)의 재현과 점검.</strong> 저자 시뮬레이터의 결정적 부분을 다시 계산해 Fig. 8·17 120점과 **중앙값 0.20%**로 일치시켰습니다. 결합 오라클 **4.9×는 EAGLE 초안 비용이 빠진 공개 코드의 값(4.893)**이고 EAGLE 비용을 넣으면 4.333으로 <strong>proceedings Fig. 10의 별(4.337)과 0.1% 안</strong>입니다. §1의 4.9×는 같은 논문 Fig. 10과 어긋납니다.</li>
+<li><strong>n-gram 우위 주장.</strong> BLEU &gt; 0.6에서 모든 배치로 이긴다는 것은 8B와 Qwen에서만 성립하고 70B에서는 아닙니다. &quot;+53%/+100%&quot;는 BLEU 0.8 이상 <strong>요청 4개</strong>의 값입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, GPU 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 재계산은 모두 CPU numpy 산술로 각 4초 안, 메모리 0.6 GB 이하였습니다.</li>
+<li><strong>공개된 것:</strong> vLLM 포크(<code>scripts/</code>), 시뮬레이터와 Llama3.1-8B 트레이스(4 데이터셋), 웹사이트. 시뮬레이터에는 라이선스 표기가 없습니다. 실행 로그(JSONL)는 공개되지 않았습니다.</li>
+<li><strong>재현하려면</strong> H100급 GPU(8B 1장, 70B 4장)로 24–36시간(8B)이 필요합니다. GPU가 필요한 일은 하지 않았습니다.</li>
+</ul>
+<h2>논문 그림 (CC BY 4.0, 꺾은선 차트)</h2>
+<p><img src="figures/paper_fig1.png" alt="그림 1: 배치 크기별 속도 향상" /></p>
+<p class="cap">그림 1(원 논문 그림 1). 배치 1, 16, 64, 128 네 점의 곡선. 이 그림의 벡터 도형에서 39개 계열의 값을 읽어 재계산했습니다(03 §1).</p>
+<p><img src="figures/paper_fig8.png" alt="그림 8: 오라클, 고정, 적응" /></p>
+<p class="cap">그림 8(원 논문 그림 8). InstructCoder에서 오라클·고정 k·적응 제안 길이. 시뮬레이터를 120점에서 0.2%로 재현했습니다(03 §6).</p>
+<p><img src="figures/paper_fig13.png" alt="그림 13: 트리 대 체인" /></p>
+<p class="cap">그림 13(원 논문 그림 13, SGLang). k=21 트리는 bs=64에서 1× 미만이고 roofline 교차 38 대 보간 37입니다(03 §4.2).</p>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_batch_decay.png" alt="배치별 감소와 모형" /></p>
+<p class="cap">왼쪽: 39개 계열(회색)과 평균. 오른쪽: 8B·70B EAGLE의 이득 유지 몫(실선)과 roofline 모형(점선).</p>
+<p><img src="figures/own_sim_vs_measured.png" alt="시뮬레이터 대 측정" /></p>
+<p class="cap">저자 시뮬레이터의 재현(고정 k=3, 오라클)과 측정 EAGLE-3. 모형은 InstructCoder bs ≤ 64에 적합했고 중간 배치에서 6–12% 낮습니다.</p>
+<p><img src="figures/own_oracle_checks.png" alt="오라클 점검" /></p>
+<p class="cap">왼쪽: 결합 오라클 상한(bs=1)의 초안 비용 모형별 값. 오른쪽: 적응 휴리스틱의 이득(고정 k=3 대비)은 작은 배치에서만.</p>
+<p><img src="figures/own_roofline.png" alt="roofline" /></p>
+<p class="cap">왼쪽: 적합 계수로 본 연산 한계 진입. 오른쪽: 긴 문맥에서의 모형 예측(상한, 미검증).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Speculative Decoding: Performance or Illusion?</h1>
+<p>Xiaoxuan Liu*, Jiaxiang Yu*, Jongseok Park, Ion Stoica, Alvin Cheung (UC Berkeley). arXiv:2601.11580. <strong>MLSys 2026 구두 발표</strong>(Proceedings of Machine Learning and Systems 8, 1719–1741쪽). 분석일 2026-12-07.</p>
+<h2>0. 판본과 학회</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>쪽수</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1</td>
+<td>2025-12-31</td>
+<td>20</td>
+<td>제목 같음. 초록 끝: &quot;Our simulator is available at …/SpecDecode-Bench/simulator&quot;</td>
+</tr>
+<tr>
+<td>arXiv v2</td>
+<td>2026-03-18</td>
+<td>22</td>
+<td>초록에 &quot;code for profiling and simulator&quot;. SGLang 트리 검증(§3.2의 Fig. 2), 부록 B 아티팩트 설명 추가</td>
+</tr>
+<tr>
+<td><strong>MLSys 2026 proceedings (분석 판)</strong></td>
+<td>PDF 생성 2026-04-20</td>
+<td>23</td>
+<td><code>proceedings.mlsys.org/paper_files/paper/2026/hash/554e056f…</code>. &quot;Copyright 2026 by the author(s)&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>세 판 모두 제목이 같습니다(<code>Speculative Decoding: Performance or Illusion?</code>). <strong>더 늦은 판인 proceedings를 분석하고 커밋합니다</strong>(<code>paper/paper.pdf</code>, 15.7 MB). arXiv v2는 대조용으로만 <code>.scratch/</code>에 둡니다.</p>
+<p><strong>v2 → proceedings 변경(우리가 본문을 단어 단위로 대조한 결과, 의미가 있는 것만)</strong></p>
+<ol>
+<li><strong>§3.1에 실험 설계 문장이 생겼습니다.</strong> &quot;각 요청을 여러 번 복제해 목표 배치 크기를 맞춘다. 이는 배치 안 요청 길이를 같게 해 요청이 비슷한 때에 끝나고 유효 배치 크기가 안정되는 steady-load 설정을 만든다. 프롬프트 이질성은 요청 500개의 평균으로 반영한다.&quot; (공개 코드의 <code>prompts = [prompt] * batch_size</code>와 일치, <code>04</code> D2)</li>
+<li><strong>각주 3(새로 생김): ShareGPT는 held-out 벤치마크가 아닙니다.</strong> EAGLE/EAGLE-3 가중치가 ShareGPT를 포함한 혼합 데이터로 학습되어 ShareGPT 결과는 낙관적일 수 있다고 인정합니다.</li>
+<li><strong>트리 검증(SGLang)과 GLM-4.5-Air MTP 결과가 본문에서 부록(A.2.2, A.2.1)으로 갔습니다.</strong> MTP는 &quot;현재 측정은 MTP의 잠재력을 덜 대표한다&quot;며 본문 주장에서 뺐고, 위치별 수락률이 0.92 → 0.68 → 0.38에서 0.91 → 0.67 → 0.38로 바뀌었습니다.</li>
+<li><strong>§8.1에 &quot;적응(adaptive) 제안 길이&quot; 휴리스틱이 추가</strong>되었습니다(Fig. 8, 17): 길이 5에서 시작해 모두 수락되면 +2, 아니면 −1(최소 1). 출처는 Hugging Face assisted generation 블로그(Gante 2023).</li>
+<li><strong>§8.2의 결합 오라클이 바뀌었습니다.</strong> 소제목이 &quot;An Adaptive Approach to Achieve Optimal Speedup&quot;에서 &quot;Potential of Combining Complementary SD Methods&quot;로, 결과 문장이 &quot;최선의 고정 전략 대비 up to a 2.2× further speedup&quot;에서 &quot;<strong>1.6× further speedup</strong>&quot;으로 바뀌었습니다. Fig. 10은 두 패널(InstructCoder, GSM8K)이 되고 <strong>방법 전환 오버헤드 추정치를 반영한 음영 구간</strong>이 생겼습니다. <strong>그러나 §1의 &quot;4.9×&quot;는 그대로 남았고</strong>, Fig. 10의 InstructCoder bs=1 별 마커는 약 4.34입니다(<code>03</code> §6).</li>
+<li>지연시간 기준 속도 향상(부록 Fig. 20, 21)이 추가되었습니다. Table 1에서 bs=8 행이 빠졌고, EAGLE를 EAGLE3로 고쳐 쓴 곳이 많습니다(Fig. 9, 10, 18, 19).</li>
+<li>사소한 것: GSM8K 수락률 &quot;75%&quot; → &quot;around 76%&quot;, 감사의 글에 NSF·DOE·DARPA 과제 번호.</li>
+</ol>
+<p><strong>학회 확인(2026-12-07).</strong> <code>mlsys.org/static/virtual/data/mlsys-2026-orals-posters.json</code>에서 같은 제목의 두 항목이 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>id</th>
+<th>eventtype</th>
+<th>decision</th>
+<th>세션</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3782</td>
+<td>Oral</td>
+<td>(비어 있음)</td>
+<td>Research Track Oral Presentation: LLM Serving 5, 2026-05-21 09:00–09:15 PT</td>
+<td><code>/virtual/2026/oral/3782</code>, 슬라이드 PDF 있음, related_events에 3559</td>
+</tr>
+<tr>
+<td>3559</td>
+<td>Poster</td>
+<td>Conditional Accept</td>
+<td>Poster Session 3 (포스터 6번)</td>
+<td>OpenReview <code>fzkqtezFEi</code></td>
+</tr>
+</tbody>
+</table>
+<p>구두 발표가 확인되고(reading_list 14절의 2026-12-05 기록과 같음), 포스터 항목의 decision이 &quot;Conditional Accept&quot;로 남아 있어 공식 목록 자체는 최종 채택 표기를 따로 두지 않습니다. proceedings 쪽 존재(권 8, 1719–1741쪽)가 최종 게재의 근거입니다. 인용은 MLSys 2026 proceedings 기준으로 합니다.</p>
+<h2>1. 문제와 주장 요약</h2>
+<ul>
+<li><strong>문제.</strong> 기존 speculative decoding(SD) 평가는 (i) 연구 시제품 구현, (ii) 배치 크기 1, (iii) 평균 지연 같은 상위 지표 위주라 실제 서빙 성능을 예측하기 어렵다(§2 &quot;Problems of Existing Benchmarks&quot;).</li>
+<li><strong>방법.</strong> vLLM(v0.10.1.1, 일부 v0.11.1rc1)에서 n-gram, EAGLE, EAGLE-3, 초안 모델, MTP를 H100(80 GB)에서 6개 데이터셋과 4개 모델로 잰다. SGLang v0.5.9로 트리 검증을 따로 잰다. 시간·메모리 분해(§5), 위치·요청·데이터셋별 수락 길이(§6), n-gram 사례 연구(§7), 시뮬레이터 기반 이론 상한(§8).</li>
+<li><strong>기여로 내세운 것</strong>(§1): 프로덕션급 평가, 속도 향상과 병목의 분해, 이론 상한.</li>
+</ul>
+<h2>2. 측정 설정(분석 대상 숫자)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>엔진</td>
+<td>vLLM v0.10.1.1(Qwen3-8B 초안 모델, GLM MTP는 v0.11.1rc1), 트리는 SGLang v0.5.9</td>
+<td>§3.1, Table 5</td>
+</tr>
+<tr>
+<td>GPU</td>
+<td>H100 80 GB. 8B는 1장, 70B·106B는 4장(TP=4). SXM/PCIe 미기재(감사의 글에 NVIDIA DGX 기증)</td>
+<td>§3.1, 감사의 글</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>Llama3.1-8B-Instruct, Llama3-70B-Instruct, Qwen3-8B(비추론·추론), GLM-4.5-Air-106B</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>기법</td>
+<td>n-gram(3·5, lookup 3–7), EAGLE(3), EAGLE-3(3), 초안 모델(Llama3.2-1B, Qwen3-0.6B; 3), MTP(3). 체인 검증, 트리는 SGLang에서 k=6·21</td>
+<td>§3.1, Table 6</td>
+</tr>
+<tr>
+<td>데이터셋</td>
+<td>CNN/DailyMail, ShareGPT, InstructCoder, GSM8K(최대 출력 8K), AIME22–24, GPQA-Main(32K)</td>
+<td>§3.1, Table 5</td>
+</tr>
+<tr>
+<td>배치 크기</td>
+<td>비추론 1–128(그림은 1, 16, 64, 128), 추론 1–16, GLM 1–4, 분해는 최대 512</td>
+<td>Table 5</td>
+</tr>
+<tr>
+<td>디코딩</td>
+<td>temperature 0, top-p 1</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>토큰 처리량(생성 토큰/초)의 비. 부록에 요청 지연 기준도 있음</td>
+<td>§3.1, Fig. 20–21</td>
+</tr>
+<tr>
+<td>반복·분산</td>
+<td><strong>그림에 오차 막대 없음.</strong> 요청 500개 평균. 같은 구성의 반복 실행 없음(공개 코드로 확인, <code>04</code> D8)</td>
+<td>Table 5, §3.1</td>
+</tr>
+<tr>
+<td>코드</td>
+<td><code>SpecDecode-Bench/{vllm, simulator, specdecode-bench.github.io}</code></td>
+<td>초록, 부록 B</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 방법과 식</h2>
+<ul>
+<li><strong>식 (1)(§4.1)</strong>: E[speedup] = (1 − α^{k+1}) / ((1 − α)(kc + 1)). Leviathan 외(2023)의 식이고, 각주 4가 &quot;k+1개 동시 평가가 토큰 하나 생성과 시간이 같다는 가정은 메모리 한계에서 성립하고 연산 한계로 넘어가면 깨진다&quot;고 적습니다. c는 초안 방법 한 번의 순전파 시간 대 목표 모델 순전파 시간입니다.</li>
+<li><strong>시간 분해(§5.1)</strong>: 초안, 검증, 거절 샘플링, 기타 오버헤드. 검증 비중 42–95%, 초안(EAGLE) bs=1에서 12–20%, bs=512에서 3–7%, 샘플링 &lt; 1.7%, vLLM 오버헤드 3–12%.</li>
+<li><strong>메모리(§5.2, Table 2, 부록 A.3)</strong>: 정적과 토큰당 KV를 모델 사양으로 계산. 우리가 식을 다시 계산했습니다(<code>03</code> §8).</li>
+<li><strong>수락 길이 측정(§6)</strong>: 데이터셋마다 요청 최대 200개, 단계마다 최대 20개를 제안시키고 &quot;한 단계에서 목표가 생성할 토큰 수&quot;(수락 + 보너스 1개)를 기록한 뒤 <strong>하나만 전진</strong>해 위치별 값을 얻습니다. 즉 위치별 g는 &quot;그 위치에서 시작했다면 최대 몇 토큰을 받았나&quot;입니다.</li>
+<li><strong>이론 상한(§8)</strong>: 위치별 g를 알면 단계마다 정확히 g−1개를 제안하는 <strong>오라클</strong>을 둡니다. 시간은 공개 시뮬레이터가 적합한 계수(<code>04</code> D9)로 계산하고, 두 방법(EAGLE3, n-gram)의 위치별 max를 고르는 Oracle Combine을 추가로 둡니다.</li>
+</ul>
+<h2>4. 실험과 결과(논문의 서술)</h2>
+<table>
+<thead>
+<tr>
+<th>결과</th>
+<th>위치</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모든 SD 변형이 모든 워크로드에서 기준선보다 빠르다</td>
+<td>§1 &quot;Across all workloads&quot;, §3.2는 &quot;most configurations&quot;</td>
+<td>39개 계열 중 3개가 bs=128에서 1× 미만(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>배치가 커지면 상대 속도 향상이 줄고 큰 모델일수록 더 줄어든다</td>
+<td>§3.2, Fig. 1</td>
+<td>확인(39/39 단조 감소). 큰 모델이 더 줄어드는 방향도 확인</td>
+</tr>
+<tr>
+<td>EAGLE-3이 대체로 최선, 초안 모델은 70B에서 최선, n-gram은 코드 편집에서 최선</td>
+<td>§3.2</td>
+<td>Fig. 1 점으로 확인(<code>03</code> §1). 단 차이가 작은 칸은 분산 정보가 없음</td>
+</tr>
+<tr>
+<td>트리 검증은 bs=1에서만 이득, bs=64에서 k=21 트리는 1× 미만</td>
+<td>§3.2 → 부록 A.2.2, Fig. 13</td>
+<td>확인(<code>03</code> §4.3). roofline 모형과 교차점이 같은 크기</td>
+</tr>
+<tr>
+<td>검증이 시간의 42–95%</td>
+<td>§5.1, Fig. 3</td>
+<td>그림 수치는 읽지 않음. 모형과 방향 일치</td>
+</tr>
+<tr>
+<td>수락 길이는 위치·요청·데이터셋에서 크게 다르다</td>
+<td>§6, Fig. 4–6, Table 4</td>
+<td>우리가 공개 트레이스로 다시 봄(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>BLEU &gt; 0.6이면 n-gram이 모든 배치에서 EAGLE을 이긴다(최대 +53%, n=5에서 +100%)</td>
+<td>§7, Fig. 7, 16</td>
+<td>Llama-8B·Qwen에서 성립, <strong>70B에서는 성립하지 않고</strong>, 최대값은 <strong>요청 4개</strong>(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>오라클 상한과 고정 길이 사이에 큰 격차(n-gram, InstructCoder, bs=1에서 2.75× 대 2.1×)</td>
+<td>§8.1, Fig. 8</td>
+<td>시뮬레이터 재현 120점이 그림과 0.2%(중앙값) 일치. 격차 확대는 상대 8/8, 절대 6/8</td>
+</tr>
+<tr>
+<td>Oracle Combine 최대 4.9×</td>
+<td>§1</td>
+<td>공개 코드의 비용 모형에서는 재현되지만 proceedings Fig. 10(EAGLE 초안 비용 반영)은 약 4.34(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계(논문이 인정한 것과 우리가 본 것)</h2>
+<p><strong>논문이 인정한 것</strong></p>
+<ul>
+<li>ShareGPT 낙관 가능성(각주 3, 새로 추가).</li>
+<li>출력 길이가 배치·SD에 따라 달라지는 비결정성(§3.1, Table 1) → 처리량으로 정규화.</li>
+<li>오라클 가정 세 가지(§8.2): 완벽한 방법 선택, 완벽한 수락 길이 예측, EAGLE의 KV 유지 비용 무시.</li>
+<li>MTP는 첫 모듈 재사용으로 대표성이 낮다(부록 A.2.1).</li>
+<li>BLEU 분석은 프롬프트 전체와 출력 전체의 겹침만 본다(§7 끝).</li>
+</ul>
+<p><strong>우리가 본 것(요약, 근거는 03·04)</strong></p>
+<ol>
+<li><strong>&quot;배치&quot;가 같은 프롬프트 B개의 복제</strong>이고 오프라인 일괄 호출입니다. 이질적인 요청, 도착 과정, 꼬리 지연, 동시 요청 사이의 수락 길이 차이가 없습니다. &quot;프로덕션급 엔진&quot; 위의 <strong>합성 부하</strong>입니다.</li>
+<li><strong>단일 실행</strong>(요청마다 1회, 오차 막대 없음)이고 속도 향상은 &quot;요청별 처리량의 평균 대 평균&quot;입니다. 데이터셋 하나(InstructCoder, bs=1)에서 집계 방식만으로 9% 달라집니다.</li>
+<li><strong>70B가 더 빨리 무너지는 이유 설명(&quot;4 GPU라서 이미 연산 한계&quot;)이 roofline 산술과 맞지 않습니다.</strong> 연산 한계 진입 지점(토큰 수)은 TP와 무관합니다.</li>
+<li><strong>헤드라인 수치 일부가 작은 표본에 기댑니다</strong>(BLEU 상위 구간 n=4).</li>
+<li>같은 논문 안에서 <strong>4.9×(§1) 대 약 4.34(Fig. 10)</strong>, <strong>&quot;75%&quot; 대 &quot;around 76%&quot;</strong> 같은 판 간 불일치가 남았습니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 계보, 자료</h1>
+<h2>1. 계보</h2>
+<pre><code>Blockwise decoding (2018)  ──►  Speculative decoding (Leviathan 외 2211.17192, Chen 외 2302.01318)
+                                      │  식 (1): (1 − α^{k+1}) / ((1 − α)(kc + 1))
+        ┌─────────────────────────────┼──────────────────────────────────┐
+  초안 모델 계열                  초안 헤드 계열                    무학습·비LLM 제안
+  SpecInfer 2305.09781(트리),     Medusa 2401.10774,                prompt lookup / n-gram (Saxena 2023),
+  DistillSpec 2310.08461,         EAGLE (ICML 2024), EAGLE-2         PLD+ 2412.01447, REST 2311.08252
+  Online SD 2310.07177            2406.16858, EAGLE-3 (NeurIPS 2025) lookahead 2402.02057
+                                  MTP (DeepSeek-V3 2412.19437, GLM-4.5 2508.06471: 사전학습에서 공동 학습)
+                                      │
+ 서빙 관점의 SD:  Liu 외 2406.14066(goodput: 부하에 따라 제안 길이를 조절, 같은 제1저자)
+                  ▼
+ 이 논문(2601.11580): 프로덕션 엔진(vLLM)에서 배치별 속도 향상, 시간 분해, 수락 길이 분포, 오라클 상한
+</code></pre>
+<ul>
+<li><strong>이 논문의 위치.</strong> 새 알고리즘이 아니라 <strong>측정 논문</strong>입니다. 새로움은 (i) vLLM에서 다섯 변형을 한 틀로 비교한 것, (ii) 배치 1–128의 감소 곡선, (iii) 위치별 수락 길이로 만든 오라클 상한과 두 방법의 결합 상한입니다.</li>
+<li><strong>가장 가까운 선행.</strong> Liu 외(2024) &quot;Optimizing Speculative Decoding for Serving LLMs Using Goodput&quot;(arXiv:2406.14066)가 &quot;큰 부하에서는 SD가 오히려 느려질 수 있다&quot;를 이미 보였고, 이 논문의 §1과 §3.2가 그 결과와 &quot;일치한다&quot;고 인용합니다. 따라서 <strong>&quot;배치가 커지면 이득이 준다&quot;는 새 발견이 아니라 정량 확인</strong>입니다. 새 정보는 변형 5종 × 데이터셋 × 모델의 크기입니다.</li>
+<li><strong>구성 요소별 출처.</strong> 식 (1)과 가정: Leviathan 외 2023(<code>../speculative_decoding/</code>). 연속 배칭·KV 관리: Kwon 외 2023(<code>../pagedattention/</code>). 비결정성: He 2025(Thinking Machines 블로그), 이 저장소 <code>../llm_nondeterminism/</code>. 적응 제안 길이 휴리스틱: Gante 2023(HF assisted generation 블로그). BLEU 겹침: Papineni 2002. 트리 검증: SpecInfer, EAGLE 트리, SGLang.</li>
+</ul>
+<h2>2. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../speculative_decoding/</code></td>
+<td>원 논문(구현 모드). 식 (1)·Thm 3.8의 유도, &quot;병렬 검증은 공짜&quot; 가정이 CPU에서 깨지는 것(1토큰 → 2토큰 호출이 4.5–6배)을 이미 확인. <strong>이 논문은 같은 가정이 GPU 배치 크기로 깨지는 것을 실측한 쪽</strong>입니다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><code>../pagedattention/</code></td>
+<td>vLLM의 KV 관리 원전. 이 논문의 &quot;모든 기본 최적화&quot;의 한 축이지만 코드에서는 prefix caching이 꺼져 있습니다(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td><code>../flashattention/</code></td>
+<td>FLOP/byte 기준으로 &quot;메모리 한계 대 연산 한계&quot;를 가르는 틀. <code>03</code> §4의 roofline이 같은 틀입니다</td>
+</tr>
+<tr>
+<td><code>../streamingllm/</code></td>
+<td>KV를 줄이는 근사 방법. 긴 문맥에서 SD와 어떻게 만나는지는 <code>03</code> §9</td>
+</tr>
+<tr>
+<td><code>../llm_nondeterminism/</code></td>
+<td>이 논문 Table 1의 생성 길이 변동을 호스팅 API의 T=0 비결정성과 같은 현상으로 보는 근거</td>
+</tr>
+<tr>
+<td><code>../agents_that_matter/</code></td>
+<td>&quot;비용을 통제하지 않은 비교는 오해를 부른다&quot;는 평가 비판. 이 논문의 &quot;시제품·bs=1 평가&quot;가 같은 유형의 측정 타당도 문제입니다</td>
+</tr>
+<tr>
+<td><code>../eval_error_bars/</code></td>
+<td>점 추정 + 오차 막대 권고. 이 논문에는 오차 막대가 없습니다</td>
+</tr>
+<tr>
+<td><code>../gptq/</code>, <code>../awq/</code></td>
+<td>가중치 양자화는 메모리 한계 지점을 옮깁니다(W4A16이면 ridge가 1/4). <code>03</code> §9</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문(proceedings)</td>
+<td><code>proceedings.mlsys.org/paper_files/paper/2026/file/554e056f…-Paper-Conference.pdf</code></td>
+<td>&quot;Copyright 2026 by the author(s)&quot;</td>
+<td></td>
+<td></td>
+<td>15.7 MB</td>
+<td>분석 판</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td><code>arxiv.org/abs/2601.11580</code></td>
+<td><strong>CC BY 4.0</strong></td>
+<td></td>
+<td>v2 2026-03-18</td>
+<td>15.8 MB(v2)</td>
+<td></td>
+</tr>
+<tr>
+<td>vLLM 포크</td>
+<td><code>github.com/SpecDecode-Bench/vllm</code></td>
+<td>Apache-2.0</td>
+<td>2</td>
+<td>2026-08-03</td>
+<td>98.5 MB(전체)</td>
+<td>분석 브랜치 <code>perf/e2e-v0.10.1.1</code>(HEAD <code>f967d11</code>). 이 가운데 <code>scripts/</code>만 정적으로 읽음(<code>gh api</code>)</td>
+</tr>
+<tr>
+<td>시뮬레이터</td>
+<td><code>github.com/SpecDecode-Bench/simulator</code></td>
+<td><strong>없음</strong></td>
+<td>14</td>
+<td>2026-04-01</td>
+<td>1.5 MB + 데이터 8.8 MB</td>
+<td><code>repo/simulator/</code>에 얕게 clone, HEAD <code>2fdccbd</code>. 코드는 읽기만, <strong>계수 숫자만</strong> 우리 재계산에 옮김</td>
+</tr>
+<tr>
+<td>웹사이트</td>
+<td><code>github.com/SpecDecode-Bench/specdecode-bench.github.io</code></td>
+<td>없음</td>
+<td>5</td>
+<td>2026-04-02</td>
+<td>40 MB(이미지)</td>
+<td><code>repo/website/</code>, HEAD <code>fb0e242</code>. 본문 요약 글만 읽음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>모든 clone은 <code>repo/</code>(gitignore)에 있고 실행하지 않았습니다. 시뮬레이터 저장소에는 라이선스 파일이 없으므로 <strong>코드와 트레이스를 게시본에 넣지 않습니다.</strong></li>
+<li>공개 트레이스(<code>data/llama3.1-8B/combined_*.jsonl</code>, 4개 파일, 문항 300·500·310·300개, 요청마다 프롬프트·생성 토큰 id와 위치별 <code>acc_len</code>)는 Llama3.1-8B의 H100 측정입니다. 다른 모델의 트레이스는 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 검산: 배치별 가속 감소, 식 (1) 대 측정, roofline, 오라클 상한</h1>
+<p>검증 모드. <strong>모델 호출, GPU, 학습, 추론, 패키지 설치는 하지 않았습니다.</strong> 계산은 모두 numpy 산술이고 실행 하나가 4초 안, 메모리 최대 0.6 GB(벡터 도형이 많은 쪽을 읽는 추출 한 번)였습니다(<code>tools/memguard.sh 1024</code>, BLAS 스레드 1).</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과 파일</th>
+<th>내용</th>
+<th>시간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>extract_figs.py</code></td>
+<td><code>figs_points.json</code></td>
+<td>논문 PDF의 벡터 마커 중심을 눈금으로 보정해 Fig. 1, 8, 10, 13, 17, 20의 점 값을 읽음</td>
+<td>약 3초</td>
+</tr>
+<tr>
+<td><code>recompute.py</code></td>
+<td><code>recompute_results.json</code></td>
+<td>아래 모든 표</td>
+<td>약 4초</td>
+</tr>
+<tr>
+<td><code>plot_figures.py</code></td>
+<td><code>figures/own_*.png</code></td>
+<td>그래프 네 장</td>
+<td>약 5초</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>그림의 점을 읽은 방법.</strong> 그림은 벡터라 마커 사각형의 좌표가 정확합니다. 격자선과 눈금 글자로 y를 보정하고, 본문에 적힌 값과 대조했습니다: GSM8K EAGLE 1.731(본문 1.73)·1.214(1.21), ShareGPT EAGLE 1.679(1.68), 70B ShareGPT 1.953(1.96), 트리 Qwen3-8B GSM8K 1.648·1.677·1.848(1.65·1.68·1.85), 70B ShareGPT 1.805·1.899·2.029(1.81·1.90·2.03). 모두 반올림 안에서 일치하므로 읽기 오차는 ±0.005 정도로 봅니다.</li>
+<li><strong>한 가지 전제.</strong> 공개 시뮬레이터 트레이스(<code>repo/simulator/data/</code>)는 Llama3.1-8B(H100)뿐입니다. 70B·Qwen 쪽은 그림과 본문 수치, 그리고 8B 적합 계수를 크기 비로 외삽한 roofline 어림만 가능합니다.</li>
+</ul>
+<h2>1. 배치 크기별 가속 감소(Fig. 1, 요청 지문: &quot;시제품·bs=1 평가가 과장한다&quot;)</h2>
+<p>Fig. 1에는 <strong>배치 1, 16, 64, 128 네 점만</strong> 있습니다(본문의 bs=32 수치는 그림에 없음). 12개 패널, 39개 계열(모델 × 데이터셋 × 기법).</p>
+<p><strong>요약(39개 계열)</strong></p>
+<table>
+<thead>
+<tr>
+<th>배치</th>
+<th>1</th>
+<th>16</th>
+<th>64</th>
+<th>128</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 속도 향상</td>
+<td>1.766</td>
+<td>1.640</td>
+<td>1.400</td>
+<td>1.165</td>
+</tr>
+<tr>
+<td>1.5× 이상인 계열</td>
+<td>28</td>
+<td></td>
+<td></td>
+<td>0</td>
+</tr>
+<tr>
+<td>1.10× 미만인 계열</td>
+<td></td>
+<td></td>
+<td></td>
+<td>11</td>
+</tr>
+<tr>
+<td>1.0× 미만인 계열</td>
+<td></td>
+<td></td>
+<td></td>
+<td><strong>3</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>39개 모두 bs=1 ≥ 16 ≥ 64 ≥ 128</strong>입니다(단조 감소). bs=1 대 128의 비는 중앙값 <strong>1.50</strong>이고, 평균으로 보면 bs=1에서 얻는 이득(+0.77)이 bs=128에서 얻는 이득(+0.17)의 <strong>4.6배</strong>입니다. 중앙값 기준으로 bs=1 이득의 <strong>78%가 bs=128에서 사라집니다</strong>(유지 몫 0.223).</li>
+<li><strong>bs=1 하나만 보고하면</strong> 평균 1.77×로 &quot;SD는 거의 두 배&quot;가 되고, bs=128에서는 1.17×(지연·비용을 고려하면 이득이 없는 칸이 11개)입니다. 논문의 &quot;3–4×&quot; 인용(웹사이트)과 비교하면 이 논문의 bs=1 최댓값도 2.63×(Qwen3-8B n-gram-5, InstructCoder)입니다.</li>
+<li><strong>모델별</strong>(평균, bs=1 → 128, 이득 유지 몫 = (S128−1)/(S1−1)): Llama3.1-8B 1.67 → 1.22(0.34), <strong>Llama3-70B 1.92 → 1.13(0.14)</strong>, Qwen3-8B 1.70 → 1.14(0.16). 큰 모델이 더 줄어든다는 서술(§3.2)은 방향이 맞습니다.</li>
+<li><strong>기법별</strong>(평균): EAGLE-3 1.80 → 1.22, EAGLE 1.88 → 1.15, 초안 모델 1.93 → 1.13, n-gram-3 1.43 → 1.13, n-gram-5(InstructCoder만) 2.27 → 1.29.</li>
+</ul>
+<p><strong>70B EAGLE이 가장 심합니다</strong>(체인 k=3):</p>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>S(1)</th>
+<th>S(16)</th>
+<th>S(64)</th>
+<th>S(128)</th>
+<th>유지 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K</td>
+<td>1.908</td>
+<td>1.743</td>
+<td>1.419</td>
+<td><strong>1.006</strong></td>
+<td>0.007</td>
+</tr>
+<tr>
+<td>CNN/DailyMail</td>
+<td>1.846</td>
+<td>1.567</td>
+<td>1.269</td>
+<td><strong>1.019</strong></td>
+<td>0.022</td>
+</tr>
+<tr>
+<td>ShareGPT</td>
+<td>1.953</td>
+<td>1.770</td>
+<td>1.499</td>
+<td><strong>1.063</strong></td>
+<td>0.066</td>
+</tr>
+<tr>
+<td>InstructCoder</td>
+<td>2.494</td>
+<td>2.156</td>
+<td>1.655</td>
+<td>1.200</td>
+<td>0.134</td>
+</tr>
+</tbody>
+</table>
+<p><strong>1.0× 미만 3칸(bs=128):</strong> Qwen3-8B n-gram-3 GSM8K 0.994, 초안 모델 CNN/DailyMail 0.970, 초안 모델 ShareGPT 0.912. 따라서 §1의 &quot;Across all workloads, every SD variant outperforms the no-SD baseline&quot;은 이 그림과 맞지 않습니다(§3.2는 &quot;most configurations&quot;로 정확). 70B n-gram-3 GSM8K 1.003, 70B EAGLE GSM8K 1.006은 이득이 없는 것과 구별되지 않습니다(분산 정보 없음, §7).</p>
+<p><strong>본문 수치 대조.</strong> GSM8K EAGLE 1.73 → 1.21 일치. &quot;ShareGPT, EAGLE, bs 1 → 32에서 8B는 4.3%(1.68 → 1.61), 70B는 <strong>14.0%</strong>(1.96 → 1.72) 감소&quot;에서 8B는 (1.68 − 1.61)/1.68 = 4.2%로 반올림 범위(3.6–4.8%) 안이지만 **70B는 (1.96 − 1.72)/1.96 = 12.2%**이고 반올림 범위가 11.8–12.7%라 <strong>14.0%는 표기된 두 수치로 재현되지 않습니다</strong>(표기 오류이거나 다른 수치에서 계산). 그림에 bs=32 점이 없어 1.61, 1.72는 확인할 수 없습니다. 방향(70B가 더 줄어듦)은 바뀌지 않습니다.</p>
+<p><strong>처리량 대 지연시간(부록 Fig. 20 대 Fig. 1).</strong> 본문 지표는 처리량 비이고 부록에 같은 설정의 <strong>요청 지연 기준 속도 향상</strong>이 있습니다(proceedings에서 추가). 같은 칸 156개를 비교하면 중앙값 차이 1.3%, 90분위 8.0%, 최대 19.6%이고 5% 넘게 다른 칸이 24개입니다. 가장 크게 다른 칸은 모두 <strong>Qwen3-8B InstructCoder의 n-gram</strong>(처리량 2.63 대 지연 2.11 등)입니다. 같은 배치 안 요청이 길이가 같은 복제본이라 두 지표가 거의 같은 것이 정상이고, 달라지는 칸은 <strong>출력 길이가 SD와 기준선에서 달라지는 비결정성</strong>(§3.1, Table 1)의 크기를 반영합니다.</p>
+<h2>2. 식 (1) 대 측정(bs=1)</h2>
+<p>식 (1) = (1 − α^{k+1}) / ((1 − α)(kc + 1)). 두 입력이 필요합니다.</p>
+<ul>
+<li><strong>α와 단계당 토큰 수 E.</strong> 공개 트레이스(Llama3.1-8B, 위치별 최대 수락 길이)에서 <strong>k = 3 고정으로 단계를 따라가며</strong>(받는 토큰 = min(g, 4), 다음 위치로 전진) 단계당 토큰 수 E를 셉니다. 식 (1)의 분자 (1 − α^{k+1})/(1 − α)가 E이므로 i.i.d. 가정의 α를 풀 수 있습니다.</li>
+<li><strong>c.</strong> 저자 시뮬레이터가 InstructCoder bs 1–64에 적합한 계수(<code>04</code> D9): EAGLE 초안 한 단계(제안 3개 전체)는 kv·2.378e-9 + 입력 길이·8.4e-7 + 2.135 ms, 목표 검증은 5.886 ms + 토큰 수·21.0 µs + kv·39.3 ns. bs=1, 평균 문맥에서 초안 전체/검증 = kc = <strong>0.358</strong>, 즉 <strong>c = 0.119(초안 토큰 하나당)</strong>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>E(k=3)</th>
+<th>α̂(받은/제안)</th>
+<th>α(i.i.d. 환산)</th>
+<th>위치별 조건부 수락(1→2→3)</th>
+<th>식 (1)</th>
+<th>식 (1)+단계 오버헤드</th>
+<th>측정 EAGLE-3</th>
+<th>식/측정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K</td>
+<td>2.394</td>
+<td>0.465</td>
+<td>0.663</td>
+<td>0.673 → 0.654 → 0.639</td>
+<td>1.763</td>
+<td>1.828</td>
+<td>1.749</td>
+<td><strong>1.008</strong></td>
+</tr>
+<tr>
+<td>CNN/DailyMail</td>
+<td>2.331</td>
+<td>0.444</td>
+<td>0.645</td>
+<td>0.648 → 0.639 → 0.650</td>
+<td>1.718</td>
+<td>1.782</td>
+<td>1.686</td>
+<td>1.019</td>
+</tr>
+<tr>
+<td>ShareGPT</td>
+<td>2.262</td>
+<td>0.421</td>
+<td>0.626</td>
+<td>0.624 → 0.615 → 0.661</td>
+<td>1.667</td>
+<td>1.729</td>
+<td>1.712</td>
+<td>0.974</td>
+</tr>
+<tr>
+<td>InstructCoder</td>
+<td>2.441</td>
+<td>0.480</td>
+<td>0.676</td>
+<td>0.673 → 0.675 → 0.692</td>
+<td>1.798</td>
+<td>1.865</td>
+<td>2.020</td>
+<td><strong>0.890</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>세 데이터셋에서 식 (1)이 측정 EAGLE-3과 ±3% 안</strong>입니다(오버헤드를 넣으면 +1–6%). 이 비교는 트레이스가 EAGLE-3의 것이라는 가정을 쓰며(§3), 측정 EAGLE(orange)와 비교하면 CNN/DailyMail만 1.19로 어긋납니다(측정 EAGLE 1.444).</li>
+<li><strong>위치별 조건부 수락률이 거의 일정</strong>(0.62–0.69)해 i.i.d. 가정은 이 트레이스에서 잘 맞습니다. 원 논문 분석에서 Pythia가 보인 위치별 증가와 다른 점입니다(<code>../speculative_decoding/</code> <code>03</code> §6.2).</li>
+<li><strong>InstructCoder에서 식이 11% 낮은 것은 식의 오류가 아닙니다.</strong> 식에 넣은 E는 요청을 합쳐 센 값(2.441)인데, 논문의 속도 향상은 <strong>요청별 처리량의 평균</strong>(<code>04</code> D3)입니다. 같은 시간 모형에 두 집계를 적용하면 bs=1에서 InstructCoder 요청별 평균 2.029 대 합산 1.848(−9%)이고 다른 세 데이터셋은 ±1% 안입니다. 즉 <strong>속도 향상의 정의(분모와 평균 방식)가 칸 하나에서 9–10% 차이를 만듭니다.</strong> bs=128에서는 부호가 반대(1.283 대 1.344)입니다.</li>
+</ul>
+<p><strong>식 (1)의 구조적 한계(유도).</strong> 연산 한계에서 검증 시간이 토큰 수에 비례하면(각주 4가 가정하는 메모리 한계의 반대) 단계 시간이 (k+1)배가 되고 속도 향상은 E/(k+1) &lt; 1로 갑니다(E ≤ k+1이고 같으려면 전부 수락). 따라서 <strong>&quot;모든 SD가 모든 배치에서 이득&quot;은 이 가정이 깨지는 배치 이상에서 원리적으로 거짓</strong>이고, 문제는 어디서 깨지느냐입니다(§4).</p>
+<h2>3. 수락 길이 트레이스(§6, Table 4)</h2>
+<ul>
+<li><strong>Table 4(위치별 평균 생성 길이) 대 공개 트레이스 평균</strong>(Llama3.1-8B만, 길이 제한 8K): EAGLE 계열 GSM8K 3.07, CNN 3.16, ShareGPT 3.35, InstructCoder 3.83 / n-gram 1.46, 2.63, 4.39, 9.37. 논문 Table 4는 8B와 70B의 합산에 최대 출력 512토큰이라 직접 비교는 안 되지만, EAGLE 열은 <strong>EAGLE-3 열(3.02, 3.08, 3.06, 4.18)에 더 가깝고 EAGLE 열(2.56, 2.32, 2.82, 4.24)과는 멉니다.</strong> proceedings가 Fig. 9, 10을 EAGLE3로 고쳐 쓴 것과 같은 방향이며, 공개 코드에서는 <code>eagle3</code> 인자가 데이터 키 <code>acc_eagle</code>을 읽습니다(<code>04</code> D13).</li>
+<li><strong>오라클이 위치 평균보다 훨씬 낮은 이유.</strong> n-gram InstructCoder의 위치별 평균 g는 9.37인데 <strong>오라클 걸음(길이 g로 제안, 받은 만큼 전진)의 단계당 토큰 수는 2.885</strong>입니다(EAGLE 2.97). 긴 수락 구간의 첫 위치에서 통째로 건너뛰므로 구간 안의 위치는 세지 않기 때문입니다. 그래서 오라클 속도 향상은 2.75×이지 9×가 아닙니다. Fig. 4, 6, 7의 &quot;위치 평균&quot; 값을 속도 향상으로 읽으면 안 됩니다.</li>
+<li><strong>단계당 토큰 수 E(k=3)</strong>: 2.26–2.44. 이 값이 §4 모형의 입력입니다.</li>
+</ul>
+<h2>4. roofline: 가속이 사라지는 지점(요청 지문)</h2>
+<p>H100 SXM 80 GB(BF16 dense 989.4 TFLOPs, HBM3 3.35 TB/s)를 가정합니다. 논문은 &quot;H100 80GB&quot;만 적었고 감사의 글에 NVIDIA DGX를 언급해 SXM으로 보는 것이 자연스럽습니다. <strong>PCIe 판이면(756 TFLOPs, 2.0 TB/s) ridge가 378로 올라갑니다.</strong></p>
+<h3>4.1 Llama3.1-8B의 이상 시간 대 저자 적합 계수</h3>
+<p>디코딩 한 단계 시간 ≈ a + b·N + c·K (N = 한 번에 검증하는 토큰 수, K = 배치 전체의 KV 토큰 수).</p>
+<table>
+<thead>
+<tr>
+<th>항</th>
+<th>이상값(제원)</th>
+<th>저자 적합</th>
+<th>적합/이상</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a (가중치 16.06 GB 읽기)</td>
+<td>4.794 ms</td>
+<td>5.886 ms</td>
+<td>1.228(대역폭 효율 81%)</td>
+</tr>
+<tr>
+<td>b (토큰당 2P = 16.06 GFLOP)</td>
+<td>16.23 µs</td>
+<td>21.01 µs</td>
+<td>1.294(연산 효율 77%)</td>
+</tr>
+<tr>
+<td>c (토큰당 KV 131,072 B)</td>
+<td>39.13 ns</td>
+<td>39.26 ns</td>
+<td><strong>1.0035</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>c가 HBM 대역폭과 0.4% 안에서 같습니다.</strong> KV 읽기가 대역폭에 거의 포화해 있고, 적합이 H100 SXM의 3.35 TB/s와 정합적입니다. a와 b도 1.2–1.3배 안으로 서로 일관된 효율을 가집니다. <strong>저자 시뮬레이터의 시간 모형은 roofline과 모순되지 않는 물리적 모형</strong>입니다.</li>
+<li><strong>ridge(연산 한계 진입 토큰 수):</strong> 이상 N* = 989.4e12 / 3.35e12 = <strong>295</strong>, 적합 계수로는 a/b = <strong>280</strong>. 단계당 검증 토큰이 N*을 넘으면 연산 항이 가중치 읽기 항을 넘습니다.</li>
+</ul>
+<h3>4.2 어느 배치에서 연산 한계로 들어가나</h3>
+<p>요청 하나당 검증 토큰 수가 (k+1)이면 N = B(k+1)이므로 ridge에 닿는 배치는 280/(k+1)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>요청당 검증 토큰</th>
+<th>ridge 배치 B*</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준선(SD 없음)</td>
+<td>1</td>
+<td>280</td>
+</tr>
+<tr>
+<td>체인 k=1</td>
+<td>2</td>
+<td>140</td>
+</tr>
+<tr>
+<td><strong>체인 k=3</strong>(이 논문의 기본)</td>
+<td>4</td>
+<td><strong>70</strong></td>
+</tr>
+<tr>
+<td>체인 k=5</td>
+<td>6</td>
+<td>47</td>
+</tr>
+<tr>
+<td>트리 k=21(SGLang)</td>
+<td>21</td>
+<td><strong>13</strong></td>
+</tr>
+</tbody>
+</table>
+<p>모형(문맥 L = 300, EAGLE 초안, E 고정)으로 **SD 단계 시간/기준선 단계 시간 ρ(B)**를 계산하면 속도 향상 S = E/ρ입니다.</p>
+<table>
+<thead>
+<tr>
+<th>배치</th>
+<th>ρ, 8B</th>
+<th>검증 시간 중 연산 항 몫, 8B</th>
+<th>ρ, 70B(TP4, 외삽)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>1.309</td>
+<td>1.4%</td>
+<td>1.160</td>
+</tr>
+<tr>
+<td>16</td>
+<td>1.413</td>
+<td>18%</td>
+<td>1.290</td>
+</tr>
+<tr>
+<td>64</td>
+<td>1.671</td>
+<td>45%</td>
+<td>1.626</td>
+</tr>
+<tr>
+<td>128</td>
+<td>1.904</td>
+<td>59%</td>
+<td>1.946</td>
+</tr>
+</tbody>
+</table>
+<p><strong>이득 유지 몫 S(128)/S(1) = ρ(1)/ρ(128)</strong>(E가 같다고 둘 때): 모형 8B <strong>0.688</strong>, 70B <strong>0.596</strong>(통신 항 포함 0.567). 측정 EAGLE: 8B <strong>0.70 / 0.79 / 0.77 / 0.66</strong>(GSM8K / CNN / ShareGPT / InstructCoder, 평균 0.73), 70B <strong>0.53 / 0.55 / 0.54 / 0.48</strong>(평균 0.52). <code>report</code>의 그림(<code>own_batch_decay.png</code> 오른쪽)에 겹쳤습니다.</p>
+<p><strong>읽는 법</strong></p>
+<ol>
+<li><strong>가속 소실 지점이 모형과 맞습니다.</strong> 체인 k=3은 ridge의 23%(bs=16)에서는 거의 안 줄고(측정 유지 0.97), 91%(bs=64)에서 0.86, ridge의 1.8배(bs=128)에서 0.73으로 줄어듭니다. 논문이 말한 &quot;소 · 중간 배치에서는 메모리 한계라 공짜, 큰 배치에서 연산 한계&quot;의 <strong>수량 버전</strong>은 &quot;SD 요청당 4토큰 검증이 ridge 280 토큰에 닿는 B ≈ 70 근처&quot;입니다.</li>
+<li><strong>트리 k=21이 bs=16–64에서 1× 아래로 가는 것도 같은 산술입니다.</strong> ridge B* = 13이라 bs=16에서 이미 연산 한계입니다. 초안 비용을 0으로 두고 E = 2.92를 쓴 모형 상한 S가 bs=16에 1.55, bs=64에 0.74, bs=128에 0.51이고 측정은 1.34, 0.58, 0.56(Qwen3-8B GSM8K, Llama3.1-8B 계수로 근사). <strong>S = 1이 되는 배치는 모형 38, 측정 보간 37</strong>입니다. 상한이 측정과 같은 크기인 것은 우연히 가깝다는 정도로 읽어야 합니다(bs=1에서는 상한 2.76 대 측정 1.85로 초안·트리 비용이 큼, bs=128에서는 반대로 측정이 상한보다 높아 계수가 SGLang·FlashInfer와 다름).</li>
+<li><strong>&quot;70B는 4장이라 이미 연산 한계&quot;(§3.2) 설명은 산술이 지지하지 않습니다.</strong> TP는 가중치 바이트와 FLOPs를 같은 비율로 나누므로 <strong>ridge의 토큰 수는 같습니다</strong>(외삽 계수로 280). 70B가 더 줄어드는 것은 맞지만 이유 후보가 다릅니다.
+<ul>
+<li><strong>KV 완충.</strong> 배치 128, L=300에서 기준선 단계 시간 중 KV 읽기 몫이 8B 15% 대 70B 4.8%입니다. KV 시간은 SD와 기준선에서 같아 분모를 키우는 &quot;완충&quot;입니다. 8B가 덜 줄어듭니다.</li>
+<li><strong>초안 비용 비.</strong> 초안 단계 2.1 ms가 8B의 기준선 7.1 ms에서는 30%, 70B의 14.2 ms에서는 15%입니다. 70B는 bs=1에서 더 높이 시작해(1.92 대 1.67) 더 많이 잃을 여지가 있습니다.</li>
+<li><strong>TP 통신.</strong> 토큰당 2회 all-reduce × 80층 × (8192 × 2 B) × 링 계수 1.5를 NVLink 단방향 450 GB/s로 나누면 토큰당 8.7 µs로, 70B의 토큰당 연산(약 46 µs)의 19%입니다. 검증 토큰 수에 비례하는 항이라 유지 몫을 0.596에서 <strong>0.567</strong>로 낮춥니다.</li>
+<li>세 후보를 모두 넣은 모형 0.567이 측정 0.52에 근접합니다(8B는 0.69 대 0.73, 모형이 약간 낮음). 70B 계수는 8B의 효율 비를 외삽한 것이라 <strong>정량 결론이 아니라 방향 확인</strong>입니다.</li>
+</ul>
+</li>
+<li><strong>손익분기 배치(모형).</strong> E = 2.26–2.44에서 SD가 1×를 밑도는 배치는 **315(ShareGPT)–512(InstructCoder)**이고 포화 극한은 E/4 = 0.57–0.61입니다. 측정은 bs=128에서 8B EAGLE·EAGLE-3이 1.14–1.31로 시뮬레이터 재현(1.18–1.28)과 같은 크기입니다. <strong>70B EAGLE의 bs=128 값 1.006–1.063은 모형보다 낮습니다.</strong> bs=1 측정(1.91)에서 E를 역산하면 1.91 × ρ(1) = 1.91 × 1.16 ≈ 2.2이고, 이 E로 모형 S(128) = 2.2/1.95 ≈ 1.14인데 측정은 1.006(GSM8K)입니다. 통신·스케줄러·수락 길이 변화 중 무엇이 원인인지는 70B 트레이스가 없어 가를 수 없습니다.</li>
+</ol>
+<h3>4.3 가속 소실 지점이 하드웨어·형식·문맥에 따라 이동하는 방향(결론 범위, 유도)</h3>
+<table>
+<thead>
+<tr>
+<th>요인</th>
+<th>이동</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>H100 → A100(ridge 153)</td>
+<td>가속 소실이 <strong>더 작은 배치</strong>에서</td>
+<td>ridge = 연산/대역폭. A100 BF16 312 TFLOPs, 2.04 TB/s</td>
+</tr>
+<tr>
+<td>H100 → H200(ridge 206)</td>
+<td>더 작은 배치</td>
+<td>같은 연산, 대역폭 4.8 TB/s</td>
+</tr>
+<tr>
+<td>W4A16 양자화</td>
+<td><strong>ridge 1/4(74)</strong>: 훨씬 작은 배치</td>
+<td>가중치 바이트 0.5배, BF16 연산 유지</td>
+</tr>
+<tr>
+<td>FP8 가중치·연산</td>
+<td>ridge 불변(295)</td>
+<td>바이트 1/2, 연산 2배</td>
+</tr>
+<tr>
+<td>MoE(GLM-4.5-Air 106B, 활성 12B)</td>
+<td>ridge ≈ 8.8배 이상으로 <strong>더 큰 배치까지</strong> 메모리 한계(대부분 전문가가 읽히는 영역의 상한 어림)</td>
+<td>가중치 읽기는 전체, 연산은 활성 파라미터</td>
+</tr>
+<tr>
+<td>긴 문맥(L = 2000, 8000)</td>
+<td><strong>가속이 큰 배치까지 유지</strong>(모형: bs=128에서 L=300 1.26 → L=2000 1.58 → L=8000 1.99)</td>
+<td>KV 읽기가 완충. 검증 질의가 KV를 한 번만 읽는다고 둔 상한이며 다중 질의 어텐션의 연산·효율 차이는 무시. <strong>검증되지 않음</strong></td>
+</tr>
+</tbody>
+</table>
+<p>(제원 A100·H200은 기억 기준이며 이 세션에서 확인하지 않았습니다.) 이 방향들은 유도이고 <strong>측정 근거가 이 논문에는 없습니다</strong>(H100 SXM 하나, 문맥 짧음, MoE는 bs ≤ 4).</p>
+<h2>5. n-gram 우위 주장(§7, Fig. 7·16)</h2>
+<p>Fig. 7은 InstructCoder의 요청을 프롬프트-출력 BLEU-4 구간 5개로 나눠 <strong>n-gram 속도 향상이 EAGLE 대비 몇 % 더 큰지</strong>를 배치별로 보여 줍니다(본문 문장은 &quot;BLEU &gt; 0.6이면 모든 배치에서 n-gram이 이긴다, 최대 +53%(n=5에서 +100%)&quot;). 인쇄된 칸 값 32행을 옮겨(<code>fig7_grid.json</code>) 점검했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>패널</th>
+<th>구간별 요청 수(0–0.2, 0.2–0.4, 0.4–0.6, 0.6–0.8, 0.8–1.0)</th>
+<th>0.6–0.8 구간 (bs 128, 64, 16, 1)</th>
+<th>0.8–1.0 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) Llama3.1-8B, n-gram-3 대 EAGLE</td>
+<td>84, 184, 173, <strong>50, 4</strong></td>
+<td>+8, +9, +13, +18</td>
+<td>+22, +28, +42, <strong>+53</strong></td>
+</tr>
+<tr>
+<td>(b) Llama3.1-8B 대 EAGLE-3</td>
+<td>같음</td>
+<td>+5, +4, +7, +12</td>
+<td>+21, +26, +38, +50</td>
+</tr>
+<tr>
+<td>(c) Qwen3-8B 대 EAGLE-3</td>
+<td>62, 99, 181, 137, <strong>20</strong></td>
+<td>+24, +22, +24, +26</td>
+<td>+30, +34, +40, +44</td>
+</tr>
+<tr>
+<td>(d) <strong>Llama3-70B 대 EAGLE</strong></td>
+<td>130, 114, 162, 90, <strong>4</strong></td>
+<td><strong>+4, −3, −7, −9</strong></td>
+<td>+4, +1, +2, +1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>8B와 Qwen에서는 주장이 성립</strong>합니다(0.6–0.8 구간의 요청 50개·137개로도 부호가 일정).</li>
+<li><strong>70B에서는 성립하지 않습니다</strong>: 0.6–0.8 구간(요청 90개)에서 bs ≤ 64는 n-gram이 오히려 3–9% 낮고 bs=128만 +4%입니다. 본문은 &quot;e.g. larger than 0.6 for Llama3.1-8B&quot;로 8B에 한정하지만 Fig. 7의 패널 (d)와 요약(&quot;n-gram consistently outperforms&quot;)은 일반화처럼 읽힙니다.</li>
+<li><strong>&quot;최대 +53%/+100%&quot;의 근거 구간은 요청 4개</strong>(8B 패널 (a)(b), 70B 패널)입니다. 이 구간의 구간별 CI는 보고되지 않았고, 표본 4개의 속도 향상 평균은 단일 요청 하나가 흔들 수 있습니다. 인용할 때는 &quot;요청 500개 중 BLEU 0.8 이상 4개에서의 값&quot;이라고 적어야 합니다.</li>
+<li>BLEU 구간 요청 수 합이 8B에서 495(= 84+184+173+50+4)로 500보다 5개 적습니다. 출력이 <code>stop</code>으로 끝나지 않은 요청이 제외된 것으로 보이며(<code>04</code> D4) 논문은 이를 적지 않았습니다.</li>
+</ul>
+<h2>6. 오라클 상한(§8)과 시뮬레이터 재현</h2>
+<h3>6.1 저자 시뮬레이터의 결정적 부분을 재계산했습니다</h3>
+<p>공개 시뮬레이터는 배치 B를 <strong>같은 요청의 B개 복제</strong>로 만들고 단계 시간을 §4.1의 적합 계수로 계산합니다. 복제본이라 모두 같은 길이로 끝나므로 이 시간 모형에서 배치 속도 향상은 <strong>난수 없이 결정적</strong>입니다(요청 300개 샘플은 <code>random.seed(42)</code>의 <code>sample</code>로 같게 고름). 우리는 코드를 실행하지 않고 같은 산술을 numpy로 다시 썼습니다(요청마다 단계 수 ≤ 수백, 합쳐 수 초). 고정 길이 n-gram은 저자 코드가 매칭 여부를 난수로 정하므로(<code>04</code> D10) 재현에서 제외했습니다.</p>
+<p><strong>검증:</strong> Fig. 8과 17(오라클, 고정 k = 1·3·5, n-gram 오라클) 대 우리 값 <strong>120점에서 상대 차이 중앙값 0.20%, 90분위 0.38%, 최대 0.52%</strong>(그림 읽기 오차 수준). 저자 모형을 정확히 재현했습니다.</p>
+<p>그래서 이후 모든 &quot;격차&quot; 분석은 &quot;시뮬레이터가 틀려서&quot;가 아니라 <strong>시뮬레이터가 가정한 것</strong>의 문제로 읽을 수 있습니다. 한편 <strong>시뮬레이터(고정 k=3) 대 측정 EAGLE-3</strong>(Fig. 1)은 bs=1에서 ±4%이지만 중간 배치에서 **−6%–−12%**입니다(bs=64: GSM8K −8.7%, CNN −5.9%, ShareGPT −11.8%, InstructCoder −7.0%). 모형은 InstructCoder bs 1–64에 적합했는데 그 칸도 bs=16에서 −5.9%, bs=64에서 −7.0%입니다.</p>
+<h3>6.2 &quot;격차가 배치와 함께 벌어진다&quot;(§8.1)</h3>
+<p>오라클 대 <strong>최선의 고정 길이</strong>(k = 1, 3, 5 중 최대, 사후 선택)를 8개 패널(n-gram·EAGLE3 × 4 데이터셋)에서 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>배치</th>
+<th>1</th>
+<th>8</th>
+<th>16</th>
+<th>32</th>
+<th>64</th>
+<th>128</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>오라클 − 최선 고정(평균)</td>
+<td>0.205</td>
+<td>0.226</td>
+<td>0.255</td>
+<td>0.285</td>
+<td>0.286</td>
+<td>0.269</td>
+</tr>
+<tr>
+<td>오라클 / 최선 고정(평균)</td>
+<td>1.10</td>
+<td>1.13</td>
+<td>1.16</td>
+<td>1.20</td>
+<td>1.22</td>
+<td>1.23</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>상대 격차는 8개 패널 모두 bs=1 → 128에서 벌어집니다.</strong> 절대 격차는 <strong>6개 패널</strong>에서만 벌어지고(InstructCoder 두 패널은 줄어듦) 평균은 32–64에서 정점입니다. &quot;gap generally widens&quot;는 상대 격차 기준으로 맞습니다.</li>
+<li><strong>적응 휴리스틱</strong>(proceedings 추가, Fig. 8, 17): 고정 k=3 대비 이득은 bs=1에서 평균 <strong>+0.10</strong>이고 bs=128에서 +0.003으로 사라집니다. <strong>사후에 고른 최선의 고정 길이와 비교하면 bs=1에서 8개 중 6개 패널에서 오히려 낮고</strong>(예: ShareGPT EAGLE3는 적응 1.78, 고정 k=5 1.93, 오라클 2.10), 오라클과의 격차를 메운 몫은 평균 음수(−0.61)입니다. &quot;단순 휴리스틱이 상한에 접근한다&quot;는 증거는 아니고 <strong>격차의 대부분은 아직 열려 있습니다</strong>(예측기 연구 동기).</li>
+<li><strong>오라클이 상한이 아닐 수 있는 점</strong>(우리 유도): 오라클은 &quot;고정된 하나의 제안 방법에서 길이만 안다&quot;는 상한이라 다른 초안(더 좋은 EAGLE, 트리), 단계 사이의 재사용, 초안 비용 절감은 포함하지 않습니다. 반대로 <strong>초안 비용이 낙관적</strong>입니다. 시뮬레이터는 EAGLE 초안 시간을 제안 토큰 수에 거의 무관한 2.135 ms(+ 토큰당 0.84 µs)로 두므로, 길이 20까지의 오라클 제안이 <strong>길이 3 제안과 같은 값</strong>에 처리됩니다. 초안 토큰당 비용을 비례(D_FIX/3 = 0.71 ms/토큰, g=1이면 0)로 바꾸면 EAGLE3 오라클이 bs=1에서 InstructCoder +1%, ShareGPT +9%, GSM8K +9%, CNN +10%로 <strong>오히려 올라갑니다</strong>(g=1인 단계가 많아 고정 2.1 ms를 낼 필요가 사라지기 때문). 즉 방향은 일정하지 않고 크기는 최대 10% 수준입니다(<code>04</code> D12).</li>
+</ul>
+<h3>6.3 결합 오라클 4.9× (요청 지문의 &quot;이론 가속&quot;)</h3>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>공개 코드 비용(n-gram 초안만)</th>
+<th>EAGLE가 이기는 위치에 EAGLE 초안 비용</th>
+<th>차이</th>
+<th>proceedings Fig. 10(별 마커, bs=1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>InstructCoder</td>
+<td><strong>4.893</strong></td>
+<td><strong>4.333</strong></td>
+<td>−11.4%</td>
+<td><strong>4.337</strong></td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>2.800</td>
+<td>2.372</td>
+<td>−15.3%</td>
+<td>2.373</td>
+</tr>
+<tr>
+<td>ShareGPT</td>
+<td>3.105</td>
+<td>2.687</td>
+<td>−13.5%</td>
+<td>(Fig. 10에 없음, 부록)</td>
+</tr>
+<tr>
+<td>CNN/DailyMail</td>
+<td>2.971</td>
+<td>2.572</td>
+<td>−13.4%</td>
+<td>(〃)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>공개 시뮬레이터 코드는 4.9×를 재현</strong>합니다(v2 Fig. 12의 4.9). 코드에서 결합형 제안자는 시간 모형 선택 시 <code>Unknown Ground Truth ... always use NGRAM</code> 경고와 함께 <strong>n-gram 초안 비용(검증 시간의 0.59%)만</strong> 부과합니다. EAGLE가 이긴 위치의 EAGLE 초안 비용(약 2.1 ms ≈ 검증의 36%)이 빠진 값입니다(<code>04</code> D11).</li>
+<li><strong>proceedings Fig. 10의 별은 EAGLE 초안 비용을 반영한 값과 0.1–0.6% 안에서 일치</strong>합니다(InstructCoder 4.337 대 4.333, GSM8K 2.373 대 2.372, bs=128까지 12점 중 최대 0.6% 차이). 즉 저자들이 camera-ready에서 비용 모형을 고쳤다고 볼 수 있습니다. 그러나 <strong>§1의 &quot;4.9×&quot;는 그대로이고</strong>, <strong>공개 시뮬레이터 코드는 고쳐진 값을 내지 못합니다</strong>(방법 전환 오버헤드 <code>combined_switching_overhead = 0.0</code>이라 Fig. 10의 음영 구간도 코드로 만들 수 없음).</li>
+<li>본문의 &quot;최선 고정 대비 up to 1.6× further&quot;는 4.337/2.737(오라클 EAGLE3) = 1.58로 <strong>&quot;최선 고정&quot;이 아니라 &quot;오라클 EAGLE3&quot;가 분모</strong>입니다. 최선 고정(EAGLE3 k=5, 2.38)이 분모이면 1.82입니다. v2의 2.2×도 분모가 불명확했습니다.</li>
+<li>두 데이터셋(InstructCoder, GSM8K)에서 결합 상한은 bs=128에서 1.82, 1.61로 줄어 bs=1의 4.34, 2.37의 42%, 68%입니다.</li>
+</ul>
+<h2>7. 통계: 반복, 분산, 지표</h2>
+<ul>
+<li><strong>반복 실행:</strong> 구성(프롬프트 × 배치 × 방법)마다 1회입니다(공개 <code>bench_latency.py</code>: 프롬프트마다 한 번 <code>llm.generate</code>). 요청 500개로 평균해 프롬프트 간 분산은 평균에 들어가지만 <strong>오차 막대, 신뢰구간, 런 간 분산을 어디에도 보고하지 않습니다.</strong> 배치 1 → 128의 하락(평균 −0.60)은 어떤 현실적 SE보다 크므로 결론은 안전하지만, <strong>기법 사이 차이가 작은 칸</strong>(Llama3.1-8B의 EAGLE 대 EAGLE-3 16개 칸 중 8개가 0.02 이하 차이, 예: 1.731 대 1.749)이나 1× 근방 칸(70B n-gram 1.003, EAGLE 1.006)의 순위·부호는 판정할 수 없습니다 → 인용 단서(C).</li>
+<li><strong>Table 1(생성 길이의 비결정성), ShareGPT Llama3.1-8B, n = 500:</strong> bs=1과 같은 열의 다른 배치의 평균 차이 16개를 비짝 z로 보면 <strong>|z| &gt; 1.96이 0개</strong>입니다(−1.2 ≤ z ≤ −0.2). 평균은 안정적입니다. 반면 <strong>표준편차는 1.05–1.36배 달라지고</strong>(w/o SD: 1048 → 784 at bs 32) 명목 F 검정의 p가 16개 중 8개에서 &lt; 1e-3입니다(길이가 8192에서 잘린 치우친 분포라 F의 p는 참고용). 같은 프롬프트·greedy라면 분포 모양이 이렇게 변할 이유가 없어서 <strong>요청 구성(예: <code>stop</code>으로 끝난 요청만 남기는 필터, <code>04</code> D4)이나 꼬리 요청의 길이 변화</strong>가 있을 가능성이 있습니다. EAGLE와 EAGLE3의 bs 64, 128 네 칸이 같은 값(709±924)이고 bs=16 두 칸도 같은 값(686±853)인 것은 greedy 출력이 목표와 같으면 그럴 수 있으나 복사 오류인지 이 자료로는 가를 수 없습니다.</li>
+<li><strong>분모와 집계(요청 지문):</strong> &quot;상대 속도 향상&quot; = (SD의 토큰/초) / (기준선의 토큰/초), <strong>분모는 같은 배치 크기의 SD 없는 vLLM</strong>입니다. 처리량은 &quot;요청(배치 하나)의 생성 토큰 합 / 호출 시간(prefill 포함)&quot;이고 이를 요청 500개에 대해 평균합니다(<code>04</code> D3). 같은 시간 모형에서 합산 처리량으로 바꾸면 bs=1 InstructCoder가 2.03에서 1.85로, bs=128에서 1.28에서 1.34로 바뀝니다. 지표가 <strong>지연이 아니라 처리량</strong>임은 본문에 명시되고, 지연 기준은 부록 Fig. 20에 따로 있습니다(§1: 중앙값 1.3%, 최대 20% 차이).</li>
+<li><strong>측정 타당도에서 가장 큰 한계는 분산이 아니라 부하 모양입니다.</strong> 같은 요청 B개 복제(<code>04</code> D2)는 (i) 요청 간 수락 길이 차이가 없고(§6의 &quot;요청 간 변동&quot;이 서빙에서는 배치 안에 공존), (ii) 같은 시각에 끝나 꼬리 구간의 배치 크기 감소가 없고, (iii) prefix caching이 꺼져 있고(D5) 도착 과정이 없습니다. 이질적 배치에서 SD가 더 불리할지 유리할지는 이 자료로 방향도 가를 수 없습니다(C).</li>
+</ul>
+<h2>8. 메모리 산술(§5.2, Table 2, 부록 A.3)</h2>
+<p>식 M_static = (P_target + P_draft)·2 / 2³⁰ GiB, M_KV/token = L·2·n_kv·d_head·2 / 1024 KiB를 다시 계산했습니다. <strong>Table 2의 18개 칸이 모두 반올림 안에서 일치</strong>합니다(Llama3.1-8B 14.96 / EAGLE 15.42(표 15.43, 부록 본문은 15.42) / EAGLE-3 15.75, KV 128 / 132 / 132; 70B 131.41 / 133.25 / 133.7, 320 / 324 / 352; Qwen3-8B 15.26(표 15.25) / 16.00 / 16.37, 144 / 148 / 256). 정적 오버헤드 비율 3.1%, 5.3%, 1.4%, 4.9%, 1.7%(본문 1.8%), 7.3%도 맞습니다. <strong>초안 모델 Qwen3-0.6B가 토큰당 KV를 1.78배</strong>로 만드는 것은 KV가 배치 상한을 정하는 서빙에서 EAGLE(+3%)과 큰 차이입니다.</p>
+<h2>9. 결론 범위: 다른 엔진, 다른 하드웨어, 긴 문맥</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>이 논문이 직접 보인 것</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>다른 엔진(SGLang)</td>
+<td>트리 검증 실험이 SGLang v0.5.9이고 체인 결과는 vLLM과 같은 방향</td>
+<td>체인·트리의 <strong>방향</strong>(큰 배치에서 이득 소실, 넓은 트리일수록 빨리 소실)은 엔진과 무관한 산술(§4.2)에서 나옵니다. <strong>크기는 엔진 구현(CUDA 그래프, 스케줄러 오버헤드 3–12%, 트리 마스크 커널)에 따라 달라지므로</strong> 인용할 때 &quot;vLLM v0.10.1.1에서&quot;를 붙입니다. TensorRT-LLM은 측정이 없습니다</td>
+</tr>
+<tr>
+<td>다른 하드웨어</td>
+<td>H100 SXM 하나</td>
+<td>ridge가 낮은 하드웨어(A100, H200)와 weight-only 양자화에서 소실 배치가 <strong>작아지고</strong>, 높은 연산/대역폭 비 가속기(FP8 대량)에서는 같거나 커집니다(§4.3). <strong>측정 없음</strong></td>
+</tr>
+<tr>
+<td>긴 문맥·추론</td>
+<td>추론 워크로드는 bs ≤ 16, 속도 향상이 비추론과 비슷(EAGLE-3 1.64–1.80×, n-gram 1.50–1.58×)</td>
+<td>모형은 KV 읽기가 완충해 <strong>큰 배치까지 이득이 유지</strong>될 것으로 예측하지만(상한) 이 논문은 큰 배치·긴 문맥 조합을 측정하지 않았습니다. 추론에서는 KV 가득 참에 따른 선점이 있어 배치를 16으로 제한했다고 밝힙니다(§3.2)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>논문이 권고하는 &quot;올바른 평가 프로토콜&quot;을 정리하면</strong>(본문에 한 절로 있지는 않고 §1–§3와 결론에서 읽히는 것): (1) 연구 시제품이 아니라 프로덕션 엔진(CUDA 그래프, 연속 배칭, chunked prefill)에서, (2) 배치 1이 아니라 배치 1–128, (3) 처리량으로 정규화(출력 길이 변동 때문), (4) 평균 지연이나 데이터셋 하나의 수락률이 아니라 위치·요청·데이터셋별 수락 길이와 시간 분해, (5) 이론 상한(오라클)과 함께 보고. <strong>우리 점검으로 더해야 할 것</strong>: 같은 프롬프트 복제가 아닌 이질적 배치, 요청 도착 과정, 반복 실행과 오차 막대, 짝지은 프롬프트 집합, 데이터 누수(EAGLE 학습 데이터에 ShareGPT 포함) 통제, 집계 방식(요청별 평균 대 합산) 명시.</p>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공개 코드 대조(D1–D14)와 주장 판정(C1–C12)</h1>
+<p><strong>코드는 실행하지 않고 정적으로만 읽었습니다.</strong> vLLM 포크는 <code>gh api</code>로 <code>scripts/</code>의 파일 다섯 개(<code>run-l3-8b.sh</code>, <code>bench_latency.py</code>, <code>common.py</code>, <code>vis_speedup.py</code>, <code>run-l3-8b-quick.sh</code>)만 받았고, 시뮬레이터는 <code>repo/simulator/</code>에 얕게 clone했습니다(HEAD <code>2fdccbd</code>). 포크 분석 브랜치 <code>perf/e2e-v0.10.1.1</code>의 HEAD는 <code>f967d11</code>이고 <strong>마지막 push가 2026-08-03이라 논문 측정 시점의 코드와 같다는 보장이 없습니다</strong>(논문 v2 2026-03, proceedings 2026-04).</p>
+<h2>1. 논문 ↔ 코드 대조</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>&quot;vLLM v0.10.1.1&quot;</td>
+<td>포크는 vLLM 전체(98.5 MB). 측정 하네스는 <code>scripts/</code>의 <code>bench_latency.py</code>, <code>run-*.sh</code>, <code>vis_speedup.py</code></td>
+<td>일치</td>
+<td>수정한 vLLM 부분은 읽지 않음(초안 모델 지원은 Tomas Ruiz 구현)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.1(proceedings): &quot;각 요청을 복제해 배치 크기를 맞춘다. steady-load&quot;</td>
+<td><code>prompts = [input_request.prompt] * batch_size</code> 후 <code>llm.generate(prompts, ...)</code> 한 번(동기 오프라인 호출), 프롬프트 500개를 순서대로</td>
+<td><strong>일치, 의미가 큼</strong></td>
+<td>배치는 <strong>같은 프롬프트 B개</strong>. 요청 간 이질성, 도착 과정, 꼬리 지연 없음. temperature 0이라 복제본이 거의 같은 출력(Table 1이 보인 작은 변동만 다름). 서빙의 &quot;배치 크기 B&quot;가 아니라 &quot;B개 복제를 한 번에&quot;</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>&quot;속도 향상 = SD 처리량 / 기준선 처리량&quot;</td>
+<td><code>compute_throughput</code>: <strong>요청마다 sum(출력 길이)/duration을 구해 평균</strong>, speedup = tpt[SD][bs] / tpt[none][bs](평균의 비). duration에는 prefill 포함</td>
+<td>논문은 집계 방식을 적지 않음</td>
+<td>같은 시간 모형에서 요청별 평균 대 합산이 bs=1 InstructCoder 2.03 대 1.85(<code>03</code> §2, §7). 칸마다 다름(다른 데이터셋 ±1%)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>&quot;temperature 0, 최대 8K&quot;</td>
+<td><code>vis_speedup.load_method_data</code>: <strong><code>finished_reason != &quot;stop&quot;</code>인 요청은 버리고</strong> 방법·배치마다 최대 500개만 사용. 요청 키는 <code>hash(prompt)</code>. 기준선과 SD가 <strong>같은 프롬프트 집합이라는 보장은 코드에 없음</strong>(요청 수가 500 미만일 때 경고만 출력)</td>
+<td>논문은 필터를 적지 않음</td>
+<td>8192 토큰에 닿은 요청(긴 출력)이 빠짐. Fig. 7의 BLEU 구간 요청 합이 495(500 아님)인 것과 일치하는 현상. SD와 기준선의 비결정성 때문에 서로 다른 요청이 빠지면 비짝 비교</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>&quot;KV 캐시 관리, 연속 배칭, chunked prefill, CUDA 그래프를 포함한 <strong>모든 기본 최적화를 켰다</strong>&quot;</td>
+<td><code>LLM(..., enable_prefix_caching=False, enforce_eager=False, dtype=&quot;bfloat16&quot;, seed=42)</code>. <code>VLLM_ENABLE_V1_MULTIPROCESSING=0</code>, <code>VLLM_USE_V1=1</code></td>
+<td><strong>prefix caching을 끔</strong></td>
+<td>같은 프롬프트 복제에서 prefix caching을 켰다면 prefill이 공유됨. 방향은 SD와 기준선 모두에 영향. 문장과 코드가 다름</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;엔진 오버헤드 3–12%&quot;(§5.1)</td>
+<td>위 환경변수가 <strong>엔진 코어를 같은 프로세스에서 실행</strong>(V1 멀티프로세싱 끔)</td>
+<td>설정 의존</td>
+<td>서빙 배포(API 서버 + 별도 엔진 프로세스, 비동기 스케줄링)와 오버헤드 구성이 다를 수 있음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>EAGLE-3: k=3, 초안 모델 k=3, n-gram lookup 3–7, k=3·5</td>
+<td><code>speculative_config</code> 조립(<code>method</code>, <code>num_speculative_tokens</code>, <code>prompt_lookup_max=7</code>, <code>min=3</code>; 초안 모델은 <code>disable_padded_drafter_batch=True</code>)</td>
+<td>일치</td>
+<td>초안 모델만 padded drafter batch를 끔(다른 방법과 설정이 다름). 효과 크기 미상</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>요청 500개 평균, 오차 막대 없음</td>
+<td><code>num_reqs=500</code>, 요청마다 <code>llm.generate</code> 1회. 반복 실행 인자 없음. <code>--batch_sizes &quot;1 16 64 128&quot;</code>(<code>run-l3-8b.sh</code>)</td>
+<td>일치</td>
+<td><strong>같은 구성의 반복이 없다</strong>. Fig. 1의 점은 4개 배치 크기에서만(bs=8, 32는 Fig. 8·17 시뮬레이터에만)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§8: 시뮬레이터가 &quot;실제 벤치마크 데이터에 근거&quot;</td>
+<td><code>predictor.py</code>: 목표 <code>5.886 ms + 21.0 µs × 토큰 + 39.3 ns × KV</code>, 초안(EAGLE) <code>2.135 ms + 0.84 µs × 입력 길이 + 2.4 ns × KV</code>, n-gram 초안 = 검증의 0.5875%, 단계 오버헤드 1.207 ms. 주석: &quot;fitted with instructcoder bs=1,8,16,32,64&quot;</td>
+<td>일치하나 <strong>적합 범위가 InstructCoder, bs ≤ 64</strong></td>
+<td>나머지 3개 데이터셋과 bs=128은 외삽. 우리 재현으로 Fig. 1 측정 대비 −6–−12%(<code>03</code> §6.1). 계수는 <code>03</code> §4.1에서 H100 SXM roofline과 물리적으로 일치</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>n-gram 고정 길이 시뮬레이션</td>
+<td><code>NGRAM_MATCHING_PROBABILITY = {sharegpt: 0.2, cnn: 0.4, gsm8k: 0.2, instructcoder: 0.8}</code>를 <strong>손으로 정한 상수로 두고 난수로</strong> 매칭 여부 결정(<code>random.seed(42)</code>). 주석 &quot;not very accurate&quot;</td>
+<td>논문에 언급 없음</td>
+<td>고정 길이 n-gram 곡선(Fig. 8, 17 (a))은 이 상수에 의존. 우리는 재현에서 제외</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>§8.2 Oracle Combine &quot;EAGLE 또는 n-gram 중 더 긴 쪽 선택&quot;</td>
+<td><code>get_propose_method</code>: COMBINE 모드는 <code>Unknown Ground Truth ... always use NGRAM</code> 경고 후 <strong>n-gram 시간 모형</strong>(검증의 0.5875%)을 씀. <code>combined_switching_overhead = 0.0</code></td>
+<td><strong>EAGLE 초안 비용이 빠짐</strong></td>
+<td>v2 Fig. 12의 4.9×는 이 모형의 값(우리 재현 4.893). proceedings Fig. 10의 별은 EAGLE 비용을 반영한 값과 0.1–0.6% 일치(<code>03</code> §6.3). 공개 코드로는 고친 값도, 음영(전환 오버헤드)도 만들 수 없음</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>오라클은 제안 길이를 g−1로 정함</td>
+<td><code>predict_draft_time</code>: EAGLE 초안은 제안 토큰 수에 거의 무관(0.84 µs/토큰). g=1인 단계에도 고정 2.135 ms 부과</td>
+<td>가정</td>
+<td>긴 제안에 낙관적이고 g=1에는 비관적. 비례 가격으로 바꾸면 EAGLE3 오라클이 bs=1에서 +1–10%(<code>03</code> §6.2)</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>Fig. 9–10 등에서 &quot;EAGLE3&quot;(proceedings), v2에서는 &quot;EAGLE&quot;</td>
+<td>시뮬레이터 인자 <code>--proposer eagle3</code>가 <code>AccLenGroundTruth.EAGLE</code>, 데이터 키 <code>acc_eagle</code>을 읽음. 파일에 <code>acc_eagle_three</code> 키는 없음</td>
+<td>이름 혼선</td>
+<td>데이터의 평균 g가 Table 4의 EAGLE-3 열에 가까워 EAGLE-3의 트레이스로 보임(<code>03</code> §3). v2의 &quot;EAGLE&quot; 라벨은 부정확했을 가능성</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>부록 B: 8B 전체 실행 24–36시간(1×H100), 시뮬레이터 30–40분</td>
+<td><code>run-l3-8b.sh</code>: 4 데이터셋 × 4 방법 × 4 배치 × 500요청. <code>simulate_and_plot.sh</code></td>
+<td>일치</td>
+<td>우리는 둘 다 실행하지 않음. 시뮬레이터는 이 맥 규모(2분)를 넘어 R로 제안</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 판정</h2>
+<p>판정 척도: <strong>재현</strong>(우리 재계산이 일치), <strong>방향 일치</strong>(부호·순서는 같고 크기는 다름), <strong>부분</strong>(일부만), <strong>불일치</strong>, <strong>미검증</strong>(자료 없음).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>속도 향상은 배치 크기와 함께 줄고 큰 모델일수록 크게 줄어든다(§3.2, Fig. 1)</td>
+<td>39/39 단조 감소, 평균 1.77 → 1.17, 유지 몫 8B 0.34 대 70B 0.14(<code>03</code> §1)</td>
+<td><strong>재현</strong></td>
+</tr>
+<tr>
+<td>C2</td>
+<td>GSM8K EAGLE 1.73× → 1.21×(§3.2)</td>
+<td>1.731 → 1.214(그림 점)</td>
+<td><strong>재현</strong></td>
+</tr>
+<tr>
+<td>C3</td>
+<td>&quot;ShareGPT, EAGLE, bs 1 → 32: 8B 4.3%, 70B 14.0% 감소&quot;(§3.2)</td>
+<td>8B 4.2%(반올림 안), 70B 12.2%(반올림 범위 11.8–12.7%), 그림에 bs=32 없음</td>
+<td><strong>부분</strong>(14.0% 불일치)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>&quot;모든 SD 변형이 모든 워크로드에서 기준선보다 낫다&quot;(§1)</td>
+<td>bs=128에서 3칸이 1× 미만(Qwen3-8B n-gram-3 GSM8K 0.994, 초안 모델 CNN 0.970, ShareGPT 0.912)</td>
+<td><strong>불일치</strong>(§3.2의 &quot;most&quot;는 맞음)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>&quot;70B는 4장이라 이미 연산 한계&quot;(§3.2)</td>
+<td>ridge는 TP와 무관(280). 유지 몫 모형 0.596(통신 포함 0.567) 대 측정 0.52는 KV 완충·초안 비용 비·통신으로 설명되나 TP 자체는 아님(<code>03</code> §4.2)</td>
+<td><strong>불일치</strong>(현상은 맞고 설명이 틀림)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>식 (1)은 속도 향상을 설명한다(§4.1)</td>
+<td>bs=1에서 EAGLE-3 측정과 3개 데이터셋 ±3%, InstructCoder는 집계 방식 차이(<code>03</code> §2). 위치별 조건부 수락이 거의 일정해 i.i.d. 가정 성립</td>
+<td><strong>재현</strong>(bs=1, k=3), 큰 배치는 가정 밖(각주 4)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>검증이 시간의 42–95%(§5.1)</td>
+<td>Fig. 3 수치는 읽지 않음. 모형은 검증 시간이 bs와 함께 커지는 방향과 일치</td>
+<td><strong>미검증</strong>(방향 일치)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>메모리 오버헤드 최소(Table 2)</td>
+<td>18칸 모두 재계산 일치, KV 오버헤드 EAGLE +3%, 초안 모델 Qwen3-0.6B +78%(<code>03</code> §8)</td>
+<td><strong>재현</strong></td>
+</tr>
+<tr>
+<td>C9</td>
+<td>n-gram은 BLEU &gt; 0.6에서 모든 배치에서 EAGLE을 이긴다(최대 +53%/+100%)(§7)</td>
+<td>8B·Qwen 성립, <strong>70B 불성립</strong>, 최대값 근거 구간 <strong>요청 4개</strong>(<code>03</code> §5)</td>
+<td><strong>부분</strong></td>
+</tr>
+<tr>
+<td>C10</td>
+<td>트리 검증은 bs=1에서만 이득, k=21은 bs=64에서 1× 미만(§3.2, 부록 Fig. 13)</td>
+<td>점 값 확인(Qwen3-8B GSM8K 1.848 → 0.584), roofline 교차 38 대 보간 37</td>
+<td><strong>재현</strong></td>
+</tr>
+<tr>
+<td>C11</td>
+<td>오라클 상한(§8.1)과 격차는 배치와 함께 벌어진다</td>
+<td>시뮬레이터 재현 120점 0.2%. 상대 격차 8/8, 절대 격차 6/8에서 벌어짐</td>
+<td><strong>재현</strong>(상대 기준)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>Oracle Combine 최대 4.9×(§1)</td>
+<td>공개 코드 모형에서 4.893(재현). EAGLE 비용 반영 4.333이고 proceedings Fig. 10은 4.337. §1의 4.9×는 <strong>같은 논문의 Fig. 10과 불일치</strong></td>
+<td><strong>부분</strong>(§1의 수치만 낡음)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용할 때 붙일 단서가 되는 한 줄 요약</h2>
+<ol>
+<li>속도 향상은 <strong>같은 프롬프트 B개 복제를 한 번에 호출한 오프라인 측정</strong>의 처리량 비이고, 요청별 처리량의 평균 대 평균이며 반복이 없습니다(D2, D3, D8).</li>
+<li>&quot;프로덕션 엔진&quot;이지만 <strong>prefix caching은 꺼져 있고</strong> 출력이 8K에 닿은 요청은 제외됩니다(D4, D5).</li>
+<li>오라클 상한은 시뮬레이터 모형(InstructCoder bs ≤ 64에 적합)과 &quot;한 방법의 길이만 안다&quot;는 가정 아래의 값입니다(D9, D12).</li>
+<li>Oracle Combine은 **4.9×(§1, 공개 코드)와 약 4.3×(Fig. 10, EAGLE 비용 반영)**가 한 논문에 공존합니다(D11).</li>
+</ol>
+</section></body></html>
