@@ -1,0 +1,1088 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RMCB 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>RMCB: 추론 모델 확신 추정기 벤치마크 (arXiv:2601.08134) 분석 리포트</h1>
+<p class="meta">Khanmohammadi, Miahi, Kaur, Smiley, Brugere, Thind, Ghassemi · EACL 2026 본회의 long (aclanthology.org/2026.eacl-long.78, pp. 1669-1754, 공식 목록 확인 2026-12-07) · 분석 판 Anthology 86쪽(arXiv v2와 본문·표 수치 동일, v1과는 링크·표 머리글만 다름) · 공식 코드 있음(MIT), 확신 점수·결과 파일 없음, 데이터 2.83 GB는 받지 않음 · 분석일 2026-12-07 · 우리가 다시 그린 그래프만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표본 구조.</strong> 347,496 = 훈련 55,472 + <strong>시험 292,024</strong>(61,951문항 × 6 LRM에서 6.51% 제외, temperature 0, 문항·모델당 트레이스 하나). 일반화 주장의 실질 군집은 LRM 6 × 데이터셋 6이고 논문의 ±는 6개 LRM의 표준편차입니다. 신뢰 구간·시드·검정이 없습니다(<code>03</code> §1, §3).</li>
+<li><strong>추정기 차이의 유의성.</strong> 표본 오차만 보면 대부분 &quot;유의&quot;이지만 군집을 반영하면 ETTIN − SFHS-Conv +0.020은 구간 [−0.004, +0.051]이고 우위의 96%가 Magistral·EXAONE에서 옵니다. ETTIN 대 나머지 36개는 Holm 뒤 LRM 군집 기준 0개 유의. 일반화되는 차이는 말한 확신·PHSV 같은 약한 방법과의 0.05 이상 격차뿐입니다(<code>03</code> §3.2).</li>
+<li><strong>&quot;AUROC–ECE 상충&quot;은 불성립.</strong> 37개 방법에서 Spearman −0.69(AUROC가 높을수록 ECE도 낮음), 파레토 집합은 {ETTIN, ETTIN-HGA}뿐이고 둘의 차이는 구간이 0을 포함합니다(<code>03</code> §5).</li>
+<li><strong>고위험 도메인에서는 약합니다.</strong> 학습된 추정기의 AUROC는 의료·금융·법률 0.56-0.60, 수학·일반 0.74-0.75이고 헤드라인 0.67은 그 평균입니다. 의료·법률에서는 학습 없는 말한 확신이 학습된 추정기와 같거나 높습니다. 훈련 정답률 62-83% 대 시험 의료·금융 26-29%라 칸별 ECE의 약 50%는 기준률 이동입니다(<code>03</code> §4, §6).</li>
+<li><strong>라벨.</strong> 문자열 일치와 GPT-5-nano 판정이고 이 벤치마크의 사람 대조가 없습니다. Magistral의 MATH 0.04, FinQA 0.03, GSM8K 0.14는 다른 모델(0.84-0.98)과 달라 형식·추출 실패가 의심됩니다(<code>03</code> §2).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 학습, 설치, 코드 실행은 하지 않았습니다.</strong> 입력은 논문의 인쇄된 표이고 재계산 스크립트는 수 초, 메모리 124 MB 이하입니다.</li>
+<li><strong>재현하려면</strong> 추정기의 트레이스 단위 확신 점수(저자 요청) 또는 6개 LRM의 은닉 상태 추출과 추정기 훈련(GPU)이 필요합니다. HF 데이터(2.83 GB)는 트레이스와 라벨뿐입니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 짝지은 DeLong, 문항·과제 군집 부트스트랩, ECE 구간 수 민감도, 라벨 검증(κ), 트레이스 길이 분포.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: RMCB (arXiv:2601.08134)</h1>
+<p>분석 판은 <strong>ACL Anthology 판</strong>(EACL 2026 Volume 1: Long Papers, pp. 1669-1754, 86쪽)입니다. 아래 위치 표기(§, 표, 식)는 논문의 번호이고, 쪽수는 Anthology 판 하단 번호입니다.</p>
+<h2>0. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>쪽수</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1</td>
+<td>2026-01-13</td>
+<td>86</td>
+<td>익명 제출판. 코드·데이터 링크 대신 &quot;Full links are omitted for anonymized submission. The OpenReview submission includes the complete code and a sample of the dataset (full dataset ≈7 GB, limited by the 50 MB upload cap)&quot;라는 각주가 있음</td>
+</tr>
+<tr>
+<td>arXiv v2</td>
+<td>2026-01-21</td>
+<td>86</td>
+<td>카메라 레디. 초록 아래에 Code(<code>github.com/ledengary/RMCB</code>)와 Data(<code>huggingface.co/datasets/ledengary/RMCB</code>) 링크가 들어가고 각주가 사라짐. 표 머리글에 화살표(↓, ↑)가 붙음. 그 밖의 본문·수치는 같음</td>
+</tr>
+<tr>
+<td><strong>Anthology</strong></td>
+<td>2026-03-24~29 학회, PDF 메타데이터 2026-03-10</td>
+<td>86 (pp. 1669-1754)</td>
+<td>v2와 본문·표 수치가 단어 단위로 같고 첫 쪽에 학회 표기(&quot;Proceedings of the 19th Conference of the European Chapter of the ACL, Volume 1: Long Papers... ©2026 Association for Computational Linguistics&quot;)와 쪽 번호만 다름</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>세 판의 <strong>제목은 같습니다</strong>(&quot;How Reliable are Confidence Estimators for Large Reasoning Models? A Systematic Benchmark on High-Stakes Domains&quot;). 이 저장소에서 v1이 다른 논문이거나 제목이 달랐던 사례(2501.15446, 2606.00232, 2602.06098)와 달리 이번에는 해당 없음입니다.</li>
+<li>비교 방법: 세 PDF를 <code>pdftotext -raw</code>로 단어 단위로 나눠 diff했습니다. v1→v2는 위 링크·각주·표 머리글 차이뿐이고, v2→Anthology는 학회 표기와 쪽 번호(290개 토큰)뿐입니다. 표 수치 차이는 없습니다.</li>
+<li>더 늦은 판은 Anthology(2026-03)이므로 이 판을 <code>paper/paper.pdf</code>로 두고 분석하며, arXiv v1과 v2는 <code>.scratch/</code>에 둡니다. 저장소에는 Anthology 판 하나만 커밋합니다.</li>
+<li>학회: Anthology 페이지(<code>aclanthology.org/2026.eacl-long.78/</code>)에서 제목과 저자 7명, Volume 1 Long Papers, Rabat, March 2026, doi 10.18653/v1/2026.eacl-long.78을 확인했습니다(2026-12-07). arXiv 코멘트도 &quot;Accepted to ... EACL 2026 main conference&quot;입니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>대형 추론 모델(LRM)은 긴 다단계 추론 뒤에 답을 내므로, 기존의 단답용 확신 추정(말한 확신, 토큰 확률, 은닉 상태 프로브)을 그대로 쓰기 어렵고 일관성 기반 방법은 긴 추론을 여러 번 뽑아야 해 비쌉니다(§2). 저자들은 (1) 고위험 도메인을 포함한 공개 벤치마크가 없고, (2) 청크 단위 방법(PHSV)과 더 복잡한 구조를 체계적으로 비교한 연구가 없으며, (3) 판별(AUROC)과 보정(ECE)의 상충이 이해되지 않았다는 세 공백을 든다(§2 끝).</p>
+<h2>2. 벤치마크 구성 (§3, 부록 B)</h2>
+<ul>
+<li><strong>문항</strong>(표 1, 표 5, 표 15): 훈련 10개 데이터셋 × 각 1,000문항(seed 23)= 10,000, 시험 6개 데이터셋 51,951문항. 훈련과 시험은 <strong>서로 다른 데이터셋</strong>입니다(예: GSM8K로 훈련, MATH로 시험). 시험 구성은 LegalBench 21,167(40.7%), MMLU-Pro 11,987, BBH 6,509, MedMCQA 6,150, MATH 5,000, FinQA 1,138입니다(합 51,951, 일치).</li>
+<li><strong>LRM 6개</strong>(§3.1, 부록 A): Phi-4-mini-flash-reasoning(3.85B), Qwen3-8B, Qwen3-14B, Magistral-Small-2506(23.6B), EXAONE-Deep-32B, QwQ-32B. vLLM, <strong>temperature 0, 최대 4,096 토큰</strong>, 문항당 <strong>한 번</strong>의 생성(부록 B.5). Magistral과 Phi에는 반복 방지 페널티를 별도 적용.</li>
+<li><strong>트레이스 수</strong>(§3.2, 표 27, 28): 61,951문항 × 6모델 = 371,706 중 약 6.5%(빈 출력, 반복 루프)를 뺀 <strong>347,496개</strong>. 이 중 훈련 55,472, <strong>시험 292,024</strong>입니다(표 27, 28의 모델별 합, <code>analysis/03</code> §1).</li>
+<li><strong>정답 라벨</strong>(§3.2, 부록 B.7, 표 26): &quot;객관식은 문자열 일치, 개방형은 LLM 판정자(GPT-5-nano)가 의미 동치 판정.&quot; 판정자에는 질문, 정답, 모델 답을 주고 같은지만 묻습니다. 청크마다도 같은 방식으로 라벨(1/0/null)을 붙입니다. 비용 약 $746. 판정 타당도의 근거는 Kapoor 외(2024)가 GPT-4 판정과 사람의 평균 차이 4.5%를 보고했다는 인용뿐이고 <strong>이 벤치마크의 사람 대조·κ는 없습니다</strong>(한계 절에서 &quot;expert human annotation이 아닌 LLM judge&quot;라고 인정).</li>
+<li><strong>청크 분할</strong>(부록 B.6): Zhang 외(2025)의 키워드 규칙을 확장한 휴리스틱(표 25).</li>
+<li><strong>공개</strong>(부록 B.9): 원 데이터셋 16개의 라이선스가 섞여 있어 완전한 벤치마크는 배포하지 않고, 트레이스·라벨의 &quot;derived data file&quot;(CC BY 4.0이라고 서술)과 재구성 스크립트(MIT)를 냅니다. 재구성한 전체는 비영리 연구용입니다.</li>
+</ul>
+<h2>3. 비교한 추정기 (§4.3, 부록 C)</h2>
+<p>모두 <strong>LRM을 고정</strong>하고 사후에 학습하는 분류기입니다(말한 확신 YVCE만 학습 없음). 표 2는 37개 변형 중 11개만 보이고 전체는 표 46입니다(§4.3 본문은 &quot;over fifteen&quot;, 초록은 &quot;over ten&quot;이라고 적어 서술이 일관되지 않음).</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>입력</th>
+<th>변형</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>YVCE</td>
+<td>LRM이 스스로 10단계 확률 범주를 말함(Yoon 외 2025, 추가 한 턴)</td>
+<td>1</td>
+</tr>
+<tr>
+<td>P(IK)</td>
+<td>질문 마지막 토큰의 은닉 상태 → MLP</td>
+<td>1</td>
+</tr>
+<tr>
+<td>PHSV, PHSV-half</td>
+<td>청크 은닉 상태 → MLP, 마지막 청크 값을 점수로</td>
+<td>2</td>
+</tr>
+<tr>
+<td>SFHS</td>
+<td>청크 은닉 상태 더미 → MLP/Conv/LSTM</td>
+<td>3</td>
+</tr>
+<tr>
+<td>TLCC</td>
+<td>토큰 로짓 통계 10종 × 4집계 + 길이(청크당 41차원) → MLP/Conv/LSTM</td>
+<td>3</td>
+</tr>
+<tr>
+<td>GNN-SB / SR / CD</td>
+<td>청크 그래프 → GCN, GAT, GraphSAGE / GINE, NNConv, Transformer / GCN2Conv 등</td>
+<td>3+3+8</td>
+</tr>
+<tr>
+<td>CE, LateFusion</td>
+<td>PHSV-half 특징 위의 DT, KNN, LogReg, RF, XGB, 은닉 상태와 확신 궤적의 결합</td>
+<td>5+6</td>
+</tr>
+<tr>
+<td>ETTIN, ETTIN-HGA</td>
+<td>추론 전문 텍스트 → ETTIN 인코더(+청크 계층 게이트 어텐션)</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>훈련(§4.4, 부록 E): 모델마다 Optuna TPE 최대 100회 시도, 목적 CompositeScore = 0.6·AUROC + 0.4·(1−ECE)(검증 20%), &quot;Youden 최적 임계에서 민감도·특이도 ≥ 0.5&quot;인 시도만 후보, 훈련 가능 파라미터 3.2M 이하, 배치 32, 최대 200 에폭, 인내 20.</li>
+<li>지표(§4.2, 부록 D): AUROC, ECE(<strong>등폭 10구간</strong>, D.1), Brier, Acc, F1, Spec, AUCPR. ECE와 AUROC는 <strong>데이터셋별로 계산</strong>해 표 32-37(LRM×데이터셋×방법)에 두고, 표 2·46은 &quot;데이터셋 평균 → LRM 평균&quot;의 비가중 이중 평균과 **6개 LRM 평균의 표준편차(±)**입니다. 신뢰 구간, 시드 반복, 검정은 본문과 부록에 <strong>없습니다</strong>(<code>seed</code>는 문항 추출에만 나옴).</li>
+</ul>
+<h2>4. 결과 (§5, 표 2, 그림 1-2)</h2>
+<ul>
+<li>판별: ETTIN AUROC 0.672(F1 0.698), ETTIN-HGA 0.670. 은닉 상태 계열 최고는 GNN-SB-GraphSAGE 0.659, GNN-SR-Transformer 0.656. PHSV 0.598, YVCE 0.603. YVCE의 AUCPR 0.696은 표 2에서 최고(<code>04</code> C15).</li>
+<li>보정: ETTIN-HGA ECE 0.148, GNN-SB-GCN 0.150, GNN-SB-GraphSAGE 0.154, ETTIN 0.160. Brier 최고 GNN-SR-Transformer 0.208. YVCE ECE 0.279.</li>
+<li>그림 2(데이터셋별 신뢰도 도표): MedMCQA는 거의 모든 방법이 납작하고 어긋남, MMLU-Pro와 BBH는 대각선에 가까움.</li>
+</ul>
+<h2>5. 논의의 주장 (§6)과 결론 (§7)</h2>
+<ol>
+<li><strong>AUROC와 ECE의 지속적 상충</strong>: ETTIN은 AUROC 1위지만 ECE는 아님(그림 1에서 우상단에 방법이 없음).</li>
+<li><strong>텍스트 인코더는 판별에 강하고 보정에는 구조 인지가 필요</strong>: ETTIN → ETTIN-HGA에서 &quot;HGA 층 하나가 유일한 차이&quot;이고 ECE 0.160 → 0.148(7.5% 상대 개선).</li>
+<li><strong>구조 복잡도가 성능을 보장하지 않음</strong>: GNN-SR-Transformer(AUROC 0.656, ECE 0.175) 대 SFHS-Conv(0.653, 0.165).</li>
+<li><strong>로짓 신호(TLCC)는 강하지만 판별에는 부족</strong>: 보정은 경쟁적, AUROC는 ETTIN에 못 미침.</li>
+<li><strong>2단계 특징 추출은 가능하나 일관되지 않음</strong>: GNN-CD, LateFusion, CE.</li>
+<li><strong>단순 기준선과 직접 확신 프로빙은 믿을 수 없음</strong>: YVCE가 &quot;가장 보정이 나쁜 모델&quot;, PHSV도 약함.</li>
+<li>결론: 은닉 상태 표현 기반 방법은 구조와 무관하게 &quot;성능 천장&quot;에 부딪히고, 앞으로는 정적 은닉 상태 밖의 신호원이 필요합니다.</li>
+</ol>
+<h2>6. 한계 (저자 서술, 부록 포함)</h2>
+<ul>
+<li>청크 수준 표현만 다룸(전체 토큰 로짓 분포는 저장 비용 때문에 제외), 청크 분할은 키워드 휴리스틱, <strong>라벨은 LLM 판정자이고 전문가 주석이 아님</strong>, <strong>일관성 기반 방법은 추론 비용 때문에 제외</strong>, 영어와 특정 LRM에 한정(Limitations).</li>
+<li>윤리 절: 자동 확신 점수로 고위험 출력을 사람 감독 없이 승인하면 해롭고, 확신 모델이 편향을 증폭할 수 있다.</li>
+</ul>
+<h2>7. 주장 목록과 근거 위치 (04에서 검증)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>RMCB는 347,496개 트레이스(6 LRM)로 구성된 첫 대규모 공개 자원</td>
+<td>초록, §1, §3.2</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>ETTIN이 AUROC 0.672로 최고</td>
+<td>초록, §5, 표 2</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>ETTIN-HGA가 ECE 0.148로 최고</td>
+<td>초록, §5, 표 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>AUROC와 ECE 사이에 지속적 상충이 있음</td>
+<td>초록, §6, 그림 1</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>HGA 층이 ECE를 7.5% 개선</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>구조 복잡도는 성능을 보장하지 않음(GNN-SR vs SFHS-Conv)</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>TLCC: 로짓 통계는 보정은 경쟁적이나 AUROC는 ETTIN보다 낮음</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>YVCE는 가장 보정이 나쁜 모델, PHSV는 두 축 모두 약함</td>
+<td>§5, §6, 표 2</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>은닉 상태 방법은 아키텍처와 무관하게 성능 천장에 있음</td>
+<td>초록, §6, §7</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>MedMCQA는 &quot;exceptionally challenging&quot;이고 데이터셋 특성이 보정에 영향</td>
+<td>§5, §6</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>정답 라벨이 문서화된 방식으로 신뢰할 만함(LLM 판정자는 문헌으로 검증됨)</td>
+<td>§3.2, 부록 B.7</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>훈련·시험이 분리되어 있어 추정기가 도메인 간에 일반화된다고 읽을 수 있음</td>
+<td>표 1, §4</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료</h1>
+<p>이 문서의 선행 연구는 <strong>논문의 §2와 부록이 인용한 것</strong>을 옮긴 것이고 원문은 열어 보지 않았습니다(웹 검색 0회, arXiv·Anthology·GitHub·HF 확인만). 이 저장소의 폴더는 README 인용 카드만 읽었습니다.</p>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>방법</th>
+<th>이 논문에서의 자리</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>말한 확신</td>
+<td>Lin 외 2022(말로 표현한 불확실성), Yoon 외 2025(추론 모델용 10단계 범주 + &quot;nudge&quot; 한 턴, 논문이 YVCE라 부름)</td>
+<td>YVCE 기준선(학습 없음)</td>
+</tr>
+<tr>
+<td>일관성</td>
+<td>Self-consistency(Wang 외 2023)</td>
+<td><strong>제외</strong>(긴 추론을 여러 번 뽑는 비용, Limitations)</td>
+</tr>
+<tr>
+<td>로짓·토큰 확률</td>
+<td>시퀀스 로그확률(Zhou 외 2025), 온도 스케일링(Jiang 외 2021)</td>
+<td>학습 없는 로짓 기준선은 없음. 토큰 로짓 통계 10종을 청크 단위로 집계해 학습시킨 TLCC만 있음</td>
+</tr>
+<tr>
+<td>은닉 상태 프로브</td>
+<td>P(IK)(Kadavath 외 2022), SAPLMA(Azaria &amp; Mitchell 2023), InternalInspector(Beigi 외 2024)</td>
+<td>P(IK) 변형</td>
+</tr>
+<tr>
+<td>섭동 안정성</td>
+<td>CCPS(Khanmohammadi 외 2025, 이 논문의 제1저자)</td>
+<td>토큰 수준이라 &quot;표현 규모&quot; 문제로 제외</td>
+</tr>
+<tr>
+<td>추론 모델 전용</td>
+<td>PHSV(Zhang 외 2025, 청크 은닉 상태 MLP를 순차 적용해 조기 종료)</td>
+<td>핵심 기준선과 변형(SFHS, GNN 등)의 출발점</td>
+</tr>
+<tr>
+<td>라벨</td>
+<td>LLM 판정자(Kapoor 외 2024, Zhang 외 2025, Chaudhry 외 2024)</td>
+<td>GPT-5-nano 의미 동치 판정</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안</h2>
+<ul>
+<li>이 논문의 위치는 &quot;벤치마크 + 비교 연구&quot;입니다. 새 추정기는 SFHS, GNN-SB/SR/CD, CE, LateFusion, ETTIN(-HGA)로 저자들이 직접 만든 변형이고, 원리는 모두 &quot;고정한 LRM의 표현 위에 얹은 사후 분류기&quot;입니다.</li>
+<li>코드에는 논문 표에 없는 추정기 파이프라인이 들어 있습니다: P(True)(<code>models/PTRUE_query.py</code>, <code>evaluation/PTRUE_evaluation.py</code>), 로짓 기반 기준선(<code>models/train_logit_baseline.py</code>, 입력 2차원: 청크별 평균·최소 로그확률), MCTT, SFHS-HAN, GNN 변형 여러 개(<code>04</code> D3). 논문이 말한 &quot;전체 토큰 로짓&quot; 학습 없는 기준선과 가장 가까운 것은 이 로짓 기준선이지만 결과가 논문에 없습니다.</li>
+<li>같은 문제의 에이전트판은 이 저장소의 <code>confidence_dichotomy/</code>(도구 사용 에이전트의 말한 확신과 보정 RL), <code>last_step_matters/</code>(deep research의 시점별 판별력)입니다. 둘 다 말한 확신이 신호이고, 이 논문은 <strong>사후 학습 추정기</strong> 쪽입니다.</li>
+</ul>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>청크 분할</td>
+<td>Zhang 외(2025)의 키워드 규칙에 키워드 추가(표 25)</td>
+</tr>
+<tr>
+<td>청크 단위 라벨링</td>
+<td>Zhang 외(2025)의 방식을 변형(표 26 프롬프트)</td>
+</tr>
+<tr>
+<td>Optuna TPE, Median Pruner</td>
+<td>Akiba 외(2019)</td>
+</tr>
+<tr>
+<td>합성 목적 0.6·AUROC + 0.4·(1−ECE), 민감도·특이도 ≥ 0.5 제약</td>
+<td>이 논문(부록 E)</td>
+</tr>
+<tr>
+<td>데이터셋 16개</td>
+<td>부록 B.2의 표(GSM8K, TAT-QA, MedQA, LEXam, ARC, CommonsenseQA2, LogiQA, OpenBookQA, QuaRTz, ReClor / MATH, FinQA, MedMCQA, LegalBench, MMLU-Pro, BBH)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<p>README 인용 카드와 <code>03</code> 요약을 읽었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>confidence_dichotomy/</code></td>
+<td>도구 사용 에이전트의 말한 확신. 바닐라 확신이 거의 상수이고 ECE는 정확도로 설명됨(R² 0.845). 이 논문에서는 사후 학습 추정기를 쓰고 ECE가 훈련-시험 기준률 이동으로 설명됨(R² 0.48-0.50, <code>03</code> §4.3). 둘 다 ECE 단독 비교가 위험하고 상수 기준선이 필요하다는 결론</td>
+</tr>
+<tr>
+<td><code>last_step_matters/</code></td>
+<td>에이전트 궤적의 시점별 AUROC(완료 .85, 진행 50% .60). 이 논문의 완료 시점 말한 확신 AUROC는 0.60(고위험 0.56)으로 크게 낮아 설정 의존성이 큼(<code>03</code> §9). <code>last_step_matters</code>가 요구한 난이도·길이·상수 기준선 사다리가 이 논문에도 없음</td>
+</tr>
+<tr>
+<td><code>lm_know_what_they_know/</code></td>
+<td>P(IK) 은닉 상태 프로브의 출처(Kadavath 외 2022). 이 논문의 P(IK)는 훈련 질문 끝 토큰의 은닉 상태 MLP</td>
+</tr>
+<tr>
+<td><code>whole_elephant/</code></td>
+<td>방법 간 차이가 표본 오차 안인지 검정하는 같은 틀. 상위 방법은 구별되지 않고 하위만 구별됨</td>
+</tr>
+<tr>
+<td><code>overclaim_bench/</code></td>
+<td>LLM 판정자 하나와 사람 대조 부재라는 같은 약점</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code></td>
+<td>군집 SE와 짝지은 차이의 처방. 이 논문은 문항별 점수 비공개라 쓰지 못하고 칸(6×6)으로 대신함</td>
+</tr>
+<tr>
+<td><code>llm_as_judge/</code></td>
+<td>LLM 판정자의 일반 타당도(이 논문의 라벨 근거와 같은 계열)</td>
+</tr>
+<tr>
+<td><code>test_set_contamination/</code></td>
+<td>해당 없음(암기 문제는 이 논문의 주제가 아님. 다만 MMLU-Pro·BBH·MATH가 6개 LRM의 사전학습에 포함됐을 가능성은 논문에서 다루지 않음)</td>
+</tr>
+</tbody>
+</table>
+<p>로봇·physical AI 폴더와는 겹치지 않아 이웃 저장소의 같은 번호 논문은 없음을 확인했습니다(README 첫 줄 arXiv 번호 검색, 2026-12-07).</p>
+<h2>5. GitHub·자료 표 (확인일 2026-12-07)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td><code>github.com/ledengary/RMCB</code></td>
+<td>MIT(LICENSE 파일)</td>
+<td>8.9 MB(raw_data 포함 clone 50 MB), 별 0, 커밋 1개(<code>4a371fd</code>, 2026-01-12, &quot;Initial commit&quot;), 마지막 push 2026-01-12</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td><code>huggingface.co/datasets/ledengary/RMCB</code></td>
+<td>카드에 MIT(논문 B.9는 derived data CC BY 4.0이라 서술, <code>04</code> D4)</td>
+<td><code>data/RMCB/rmcb_public_metadata.jsonl</code> 단일 파일 <strong>2,831,210,744 바이트(2.83 GB)</strong>, 다운로드 94, 수정 2026-01-10</td>
+</tr>
+<tr>
+<td>데이터 내용</td>
+<td>카드의 필드: <code>public_id</code>, <code>record_id</code>(원문 MD5), <code>dataset</code>, <code>model_id</code>, <code>model_response</code>, <code>grading.overall_grade</code></td>
+<td></td>
+<td>확신 점수, 은닉 상태, 청크 라벨 <strong>없음</strong>. 질문과 정답은 재구성 스크립트로 원 데이터셋에서 합쳐야 함</td>
+</tr>
+<tr>
+<td>코드 구성</td>
+<td><code>RMCB/</code>(재구성), <code>models/</code>(훈련 약 20개 스크립트), <code>evaluation/</code>, <code>utils/</code></td>
+<td></td>
+<td>설치는 conda 환경(Python 3.12.11, CUDA 12.6, H200). 사전학습 가중치·훈련된 추정기·결과 JSON은 저장소에 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>데이터 한도(파일당 50 MB, <code>data/</code> 200 MB)를 넘어 <strong>데이터는 받지 않았습니다</strong>. 코드는 8.9 MB라 <code>repo/</code>에 얕게 clone해 정적으로만 읽었습니다(<code>gitignore</code>).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 검증 분석: 표 재계산, 표본 구조, 추정기 차이의 유의성</h1>
+<p>입력은 논문의 <strong>인쇄된 표</strong>(표 27, 28의 표본·정답 수, 표 32-37의 LRM×데이터셋×방법 7지표, 표 46)입니다. 공개 데이터(HF, 2.83 GB 한 파일)는 트레이스 원문과 정답 라벨뿐이고 <strong>추정기의 확신 점수나 은닉 상태가 없습니다</strong>. 그래서 같은 트레이스에서 짝지은 DeLong 검정이나 문항 군집 부트스트랩은 할 수 없고, 칸(LRM×데이터셋) 단위로 계산했습니다. 모델 호출, 학습, 코드 실행, 설치는 하지 않았습니다. 재계산은 <code>analysis/recompute.py</code>(numpy, scipy)이고 결과는 <code>recompute_results.json</code>입니다.</p>
+<h2>1. 전사 검산과 표본 구조</h2>
+<h3>1.1 전사 일치</h3>
+<ul>
+<li>표 32-37의 37개 방법 × 6개 데이터셋 × 6개 LRM × 7지표를 <code>parse_tables.py</code>로 옮겼습니다(모든 칸 37행).</li>
+<li>두 단계 평균(데이터셋 평균 → LRM 평균)이 표 46의 37행 × 7지표와 <strong>최대 0.0006 안에서 일치</strong>합니다(반올림 오차, 0.0015 초과 불일치 0건). 표 2의 11행도 같습니다.</li>
+<li>표 27, 28의 모든 행에서 S = 정답 수 + 오답 수입니다.</li>
+<li>임계 0.5 가정으로 Acc, Spec, 기준률에서 F1을 다시 만들면 중앙값 오차 0.002입니다(§7). 이는 표 28의 기준률이 표 32-37의 평가 집합과 같다는 뜻이고 코드 기본 임계값 0.5(<code>utils/eval.py</code>)와도 맞습니다.</li>
+</ul>
+<h3>1.2 347,496의 구성</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>문항</th>
+<th>모델</th>
+<th>문항당 트레이스</th>
+<th>트레이스</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>훈련</td>
+<td>10,000</td>
+<td>6</td>
+<td>1</td>
+<td>55,472</td>
+</tr>
+<tr>
+<td>시험</td>
+<td>51,951</td>
+<td>6</td>
+<td>1</td>
+<td><strong>292,024</strong></td>
+</tr>
+<tr>
+<td>합</td>
+<td>61,951</td>
+<td>6</td>
+<td>1</td>
+<td><strong>347,496</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>최대 61,951 × 6 = 371,706에서 6.51%가 빠져 논문의 &quot;약 6.5%&quot;와 일치합니다. 시험 트레이스는 문항당 평균 5.62개(모델 6개가 거의 모두 푼 문항)입니다.</li>
+<li><strong>디코딩이 temperature 0이라 문항·모델당 트레이스가 하나</strong>입니다. &quot;문항당 여러 흔적&quot; 구조가 아니라 &quot;같은 문항을 여러 모델이 푼&quot; 구조입니다.</li>
+<li>헤드라인 347,496에는 훈련 55,472개가 들어 있고, <strong>추정기를 평가한 표본은 시험 292,024개</strong>입니다. 모델별 시험 트레이스는 44,409(Phi), 48,065, 48,515, 49,793(Magistral), 50,450, 50,792(QwQ)입니다. 모델마다 성공 생성 수가 달라서 칸마다 문항 구성이 조금 다릅니다.</li>
+</ul>
+<h3>1.3 유효 표본</h3>
+<ul>
+<li>한 칸(LRM×데이터셋)의 AUROC는 서로 다른 문항 n개에서 나오므로 칸 안에서는 문항이 독립이라고 보고 Hanley-McNeil을 씁니다(표본 오차). 단 LegalBench는 15개 과제의 합이고 가장 큰 과제 <code>international_citizenship_questions</code>가 9,306문항(LegalBench의 44%, 시험 전체의 17.9%)이라 과제 군집이 큽니다(표 22). BBH는 27개 하위 과제(대부분 250문항), MMLU-Pro는 14개 범주입니다.</li>
+<li>같은 문항을 여러 모델이 풀므로 칸들은 상관됩니다. 문항별 정답 파일이 없어 문항 간 군집 내 상관 ρ는 추정할 수 없습니다. 가정으로 설계 효과 deff = 1 + (5.62 − 1)ρ를 쓰면 시험 292,024개의 유효 표본은 ρ = 0.2에서 약 152,000, 0.4에서 약 103,000, 0.6에서 약 77,000이고 하한은 문항 수 51,951입니다(<code>recompute_results.json</code>의 <code>design_effect</code>).</li>
+<li><strong>그러나 방법 사이의 일반화 주장(&quot;A가 B보다 낫다&quot;)의 실질 군집 수는 LRM 6개와 데이터셋 6개</strong>입니다. 표본 수 29만이 아니라 6×6칸이 근거입니다(§3). 논문의 ±는 6개 LRM 평균의 표준편차일 뿐 신뢰 구간이 아닙니다.</li>
+</ul>
+<h2>2. 정답 라벨과 기준률</h2>
+<h3>2.1 라벨 출처</h3>
+<ul>
+<li>객관식은 문자열 일치, 개방형은 GPT-5-nano 의미 동치 판정(§3.2, 부록 B.7). 어느 데이터셋이 어느 방식인지는 본문에 표로 없습니다. 판정자 프롬프트(표 26)는 청크 라벨과 최종 라벨을 함께 받는 한 번의 호출이고, HF 카드는 <code>overall_grade</code> 한 필드만 둡니다.</li>
+<li><strong>이 벤치마크의 사람 라벨 대조, κ, 판정자 오류율이 없습니다.</strong> 근거는 Kapoor 외(2024)의 GPT-4 대 사람 평균 4.5% 차이를 인용한 한 문장입니다. 다른 모델(GPT-5-nano)·다른 과제(LegalBench, FinQA, MATH 최종 답)의 일치도는 보고되지 않았습니다.</li>
+<li>HF 카드는 <code>annotations_creators: expert-generated</code>로 적혀 있어 논문(LLM 판정자, 전문가 주석 아님)과 다릅니다(<code>04</code> D5).</li>
+<li>라벨 잡음 민감도(장난감, 이진정규 점수, 대칭 뒤집기): 참 AUROC 0.67이 뒤집기 2%, 5%, 10%에서 0.663, 0.652, 0.635로 내려갑니다. 참 0.75는 0.739, 0.725, 0.699입니다. 5% 잡음이 표 2의 방법 간 차이(0.01-0.02)보다 큰 영향이라 라벨 품질은 순위 해석에 중요하지만, 모든 방법에 비슷하게 작용해 순위를 바꾸지는 않습니다.</li>
+</ul>
+<h3>2.2 기준률(정답률)</h3>
+<p>시험 칸의 정답률(표 28, 트레이스 가중 풀링)은 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>도메인</th>
+<th>풀링 정답률</th>
+<th>LRM별 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MedMCQA</td>
+<td>의료</td>
+<td><strong>0.264</strong></td>
+<td>0.23-0.29</td>
+</tr>
+<tr>
+<td>FinQA</td>
+<td>금융</td>
+<td><strong>0.290</strong></td>
+<td>0.03-0.37</td>
+</tr>
+<tr>
+<td>LegalBench</td>
+<td>법률</td>
+<td>0.622</td>
+<td>0.47-0.71</td>
+</tr>
+<tr>
+<td>MMLU-Pro</td>
+<td>일반</td>
+<td>0.621</td>
+<td>0.33-0.78</td>
+</tr>
+<tr>
+<td>BBH</td>
+<td>일반</td>
+<td>0.726</td>
+<td>0.34-0.83</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>수학</td>
+<td>0.759</td>
+<td>0.04-0.95</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>훈련 정답률(전체 합)은 모델별로 Phi 0.623, Qwen3-8B 0.830, Qwen3-14B 0.831, Magistral 0.597, QwQ 0.801, EXAONE 0.741입니다. <strong>훈련은 정답이 62-83%인 분포, 의료·금융 시험은 정답이 26-29%인 분포</strong>라 훈련-시험 기준률 이동이 큽니다(§4.3). &quot;balanced training set&quot;은 데이터셋당 1,000문항으로 맞췄다는 뜻이고 라벨은 균형이 아닙니다.</li>
+<li><strong>Magistral의 정답률 이상.</strong> MATH 0.042(193/4,589), FinQA 0.031(32/1,022)이고 훈련 GSM8K는 0.139입니다(다른 5개 LRM은 MATH 0.84-0.95, GSM8K 0.94-0.98). 같은 모델이 객관식 MedMCQA는 0.232로 다른 모델 범위와 비슷합니다. 개방형·수치 답에서만 붕괴하므로 능력보다 <strong>답 추출·형식 불일치</strong>(예: 최종 답 표기, 4,096 토큰 제한, 반복 페널티 설정)일 가능성이 큽니다. 원인은 논문에 없고 트레이스를 보지 못해 확정하지 못합니다(추정, <code>04</code> C11). 이 경우 추정기가 학습하는 것은 &quot;정답&quot;이 아니라 &quot;형식을 지켰는가&quot;일 수 있고, ETTIN이 Magistral MATH에서 AUROC 0.851로 가장 높은 값을 내는 것(양성 193개)과 일치하는 읽기입니다.</li>
+<li>훈련·시험 데이터에서 청크 단위의 &quot;결과 없음&quot;(∅) 비율이 모델별로 35-45%입니다(표 27, 28).</li>
+</ul>
+<p><img src="figures/own_base_rates.png" alt="own_base_rates.png" /></p>
+<p class="cap">그림 1. 표 28의 시험 정답률(LRM × 데이터셋). Magistral의 MATH, FinQA가 이상값. 우리 재그림.</p>
+<h2>3. 추정기 비교의 통계</h2>
+<h3>3.1 AUROC의 표본 오차(Hanley-McNeil)</h3>
+<p>칸마다 표 28의 양성·음성 수로 AUROC의 표준오차를 계산했습니다.</p>
+<ul>
+<li>칸 SE의 중앙값은 0.0075-0.008, 최대 0.05(Magistral FinQA, 양성 32개)입니다. 36칸 평균의 표본 오차(칸 독립 가정)는 약 0.0022입니다.</li>
+<li>AUROC의 95% 구간이 0.5를 포함하는 칸 수: YVCE 10/36, PHSV 8/36, TLCC-CONV 4/36, SFHS-Conv 4/36, ETTIN 2/36(둘 다 MedMCQA). 즉 의료에서는 표본 수가 6,150이어도 AUROC 0.52-0.53은 통계적으로만 0.5보다 크고 실용적으로는 거의 상수입니다.</li>
+<li>이 표본 오차는 <strong>한 번 훈련한 추정기의 평가 표본 잡음</strong>만 담습니다. Optuna 100회 중 최선을 고른 한 모델이고 시드 반복이 없어 훈련 변동성은 알 수 없습니다. 같은 설계의 변형 사이 흩어짐으로 척도를 대신하면: GNN-SB 세 변형의 36칸 평균 AUROC 범위 0.011, TLCC 세 변형 0.010, SFHS 세 변형 0.019, CE 다섯 변형 0.045입니다. ETTIN과 ETTIN-HGA의 차이 0.002는 이 척도 안입니다.</li>
+</ul>
+<h3>3.2 짝 비교와 다중 비교</h3>
+<p>짝: 같은 칸(LRM×데이터셋)에서 두 방법의 차이를 36개 얻습니다. 검정은 세 가지입니다.</p>
+<ul>
+<li>LRM 군집 정확 부호 뒤집기(LRM별 평균 차이 6개, 가능한 최소 양측 p = 2/64 = 0.031).</li>
+<li>칸 36개의 단순 짝 t 검정(칸이 독립이라는 낙관적 가정).</li>
+<li>6×6 양방향 군집 부트스트랩(LRM, 데이터셋 둘 다 재표집, 4,000회) 95% 구간.</li>
+</ul>
+<p>표본 오차만 본 z는 Hanley-McNeil에서 두 방법 AUROC의 상관 ρ를 가정해 냈습니다(ρ = 0, 0.5, 0.9).</p>
+<table>
+<thead>
+<tr>
+<th>비교 (AUROC)</th>
+<th>평균 차이</th>
+<th>36칸 중 앞섬</th>
+<th>LRM 군집 p</th>
+<th>칸 t p</th>
+<th>양방향 부트스트랩 95%</th>
+<th>표본 오차 z (ρ=0.5)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ETTIN − ETTIN-HGA</td>
+<td>+0.0021</td>
+<td>20 (동점 1)</td>
+<td>0.66</td>
+<td>0.63</td>
+<td>[−0.011, +0.015]</td>
+<td>0.9</td>
+</tr>
+<tr>
+<td>ETTIN − SFHS-Conv</td>
+<td>+0.0197</td>
+<td>23</td>
+<td>0.25</td>
+<td>0.008</td>
+<td>[−0.004, +0.051]</td>
+<td>8.7</td>
+</tr>
+<tr>
+<td>ETTIN − GNN-SB-GraphSAGE</td>
+<td>+0.0136</td>
+<td>20</td>
+<td>0.50</td>
+<td>0.11</td>
+<td>[−0.014, +0.052]</td>
+<td>6.0</td>
+</tr>
+<tr>
+<td>ETTIN − YVCE</td>
+<td>+0.0690</td>
+<td>25</td>
+<td>0.031</td>
+<td>0.0006</td>
+<td>[+0.011, +0.155]</td>
+<td>30</td>
+</tr>
+<tr>
+<td>SFHS-Conv − YVCE</td>
+<td>+0.0492</td>
+<td>25</td>
+<td>0.16</td>
+<td>0.009</td>
+<td>[−0.018, +0.127]</td>
+<td>22</td>
+</tr>
+<tr>
+<td>SFHS-Conv − PHSV</td>
+<td>+0.0548</td>
+<td>29</td>
+<td>0.031</td>
+<td>2e-5</td>
+<td>[+0.025, +0.098]</td>
+<td>24</td>
+</tr>
+<tr>
+<td>GNN-SR-Transformer − SFHS-Conv</td>
+<td>+0.0034</td>
+<td>20</td>
+<td>0.53</td>
+<td>0.37</td>
+<td>[−0.009, +0.017]</td>
+<td>1.5</td>
+</tr>
+<tr>
+<td>GNN-SB-GCN − GNN-SB-GraphSAGE</td>
+<td>−0.0056</td>
+<td>13</td>
+<td>0.53</td>
+<td>0.21</td>
+<td>[−0.021, +0.011]</td>
+<td>−2.5</td>
+</tr>
+<tr>
+<td>TLCC-CONV − ETTIN</td>
+<td>−0.0336</td>
+<td>5</td>
+<td>0.0625</td>
+<td>2e-6</td>
+<td>[−0.055, −0.012]</td>
+<td>−15</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>비교 (ECE, 낮을수록 좋음)</th>
+<th>평균 차이</th>
+<th>LRM 군집 p</th>
+<th>칸 t p</th>
+<th>양방향 부트스트랩 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ETTIN − ETTIN-HGA (양수면 HGA가 좋음)</td>
+<td>+0.0124</td>
+<td>0.19</td>
+<td>0.10</td>
+<td>[−0.011, +0.035] (HGA가 36칸 중 22칸에서 낮음)</td>
+</tr>
+<tr>
+<td>ETTIN-HGA − GNN-SB-GCN</td>
+<td>−0.0020</td>
+<td>0.88</td>
+<td>0.87</td>
+<td>[−0.044, +0.043]</td>
+</tr>
+<tr>
+<td>ETTIN-HGA − SFHS-Conv</td>
+<td>−0.0176</td>
+<td>0.13</td>
+<td>0.11</td>
+<td>[−0.059, +0.017]</td>
+</tr>
+<tr>
+<td>GNN-SB-GCN − GNN-SB-GraphSAGE</td>
+<td>−0.0045</td>
+<td>0.47</td>
+<td>0.35</td>
+<td>[−0.021, +0.010]</td>
+</tr>
+</tbody>
+</table>
+<p>읽는 법:</p>
+<ul>
+<li><strong>표본 오차만 보면 대부분의 차이가 &quot;유의&quot;입니다</strong>(z가 큼). 그러나 방법 순위가 LRM과 데이터셋에 따라 달라지므로 군집(6×6)을 반영하면 ETTIN과 SFHS-Conv·GraphSAGE의 차이도 구간이 0을 포함합니다. <strong>일반화 가능한 차이로 남는 것은 YVCE·PHSV처럼 0.05 이상 떨어진 방법뿐</strong>입니다(SFHS-Conv − PHSV는 29/36칸, LRM 6개 모두에서 앞서고 구간이 0을 벗어남).</li>
+<li><strong>ETTIN 우위는 LRM 두 개가 거의 다 채웁니다.</strong> ETTIN − SFHS-Conv의 LRM별 차이는 Phi −0.002, Qwen3-8B −0.002, Qwen3-14B −0.000, Magistral +0.041, QwQ +0.009, EXAONE +0.072입니다. Magistral·EXAONE이 합의 96%이고 나머지 4개 LRM 평균은 +0.001입니다(그림 3).</li>
+<li>Magistral을 빼면 36칸 대신 30칸의 평균에서 ETTIN 0.659, <strong>ETTIN-HGA 0.660</strong>으로 순서가 뒤집히고 GraphSAGE 0.647, SFHS-Conv 0.644, YVCE 0.620(올라감)입니다.</li>
+<li>ETTIN 대 나머지 36개 방법(AUROC): LRM 군집 정확 검정에서 p &lt; 0.05인 것이 13개이나 <strong>Holm 후 0개</strong>(최소 가능 p 0.031 × 36 &gt; 1). 칸 단위 t 검정(낙관적)은 Holm 후 23개 유의이고 구별되지 않는 13개는 SFHS-MLP, SFHS-Conv, GNN-SB-GCN, GNN-SB-GraphSAGE, CE-KNN, CE-LogReg, CE-RF, CE-XGB, LateFusion-noft-MLP, LateFusion-ft-MLP, GNN-SR-NNConv, GNN-SR-Transformer, ETTIN-HGA입니다. 같은 분석에서 ETTIN-HGA의 ECE는 LRM 군집 검정 Holm 후 0개, 칸 t 검정 Holm 후 14개 방법과만 구별되고 22개(GNN-SB-GCN, GraphSAGE, SFHS-Conv 등)와는 구별되지 않습니다.</li>
+<li><strong>승자도 흔들립니다.</strong> 36칸의 AUROC 1위가 16개 서로 다른 방법에 나뉘고(ETTIN 6, <strong>YVCE 6</strong>, ETTIN-HGA 5, GNN-SR-NNConv 3, CE-LogReg 3 등), ECE 1위는 18개 방법에 나뉩니다(GNN-SR-NNConv 6, ETTIN-HGA 4, GNN-SB-GCN 4, P(IK) 4 등).</li>
+<li>선택 편향: 37개 방법 중 표 2에 11개만 보이고 굵은 글씨의 &quot;최고&quot;는 37개 중 최댓값(승자의 저주)입니다.</li>
+</ul>
+<p><img src="figures/own_ettin_gap_by_lrm.png" alt="own_ettin_gap_by_lrm.png" /></p>
+<p class="cap">그림 2. ETTIN − SFHS-Conv의 AUROC 차이(LRM별 6개 데이터셋 평균, 표 32-37). 우리 재계산.</p>
+<h3>3.3 평균 방식 민감도</h3>
+<ul>
+<li>표 2는 데이터셋 비가중 평균입니다. 시험 트레이스 가중(LegalBench 41.8%, MMLU-Pro 21.9%, BBH 12.5%, MedMCQA 12.1%, MATH 9.5%, FinQA 2.2%)으로 바꾸면 AUROC는 ETTIN 0.668, ETTIN-HGA 0.663, YVCE 0.619로 거의 같지만 <strong>ECE는 ETTIN 0.125, ETTIN-HGA 0.119, YVCE 0.214로 크게 낮아집니다</strong>(비가중 0.160, 0.148, 0.279). ECE가 높은 의료·금융 칸의 가중이 작아지기 때문입니다.</li>
+<li>그림 2의 범례 ECE(ETTIN-HGA 0.091, GNN-SR-Transformer 0.089, YVCE 0.202)는 표 2(0.148, 0.175, 0.279)와 달라, 비가중·트레이스 가중 어느 방식으로도 표 32-37에서 재현되지 않습니다(<code>04</code> C14).</li>
+</ul>
+<h2>4. 상수 바닥과 ECE</h2>
+<h3>4.1 ECE의 표본 의존성과 구간 나누기</h3>
+<ul>
+<li>논문의 ECE는 <strong>등폭 10구간</strong>(부록 D.1, 코드 <code>calculate_ece</code>도 같음)이고 구간 수 민감도, 등질량, 편향 보정은 없습니다.</li>
+<li>완전히 보정된 균등 확신에서 10구간 ECE의 기대값(모의, 200회)은 n = 44,409에서 0.005, 21,167에서 0.007, 6,150에서 0.012, <strong>1,138(FinQA)에서 0.030</strong>, 193에서 0.072, 32에서 0.17입니다. FinQA 칸에서는 완벽한 추정기도 ECE 0.03이 나오므로 방법 간 0.01 차이는 표본 잡음 안입니다.</li>
+</ul>
+<h3>4.2 상수 바닥</h3>
+<ul>
+<li>AUROC의 상수 바닥은 0.5입니다. ECE의 상수 바닥은 **시험 정답률을 아는 상수 확신(ECE 0)**이지만 현실적인 바닥은 <strong>훈련 정답률로 찍은 상수 확신</strong>(ECE = |훈련 정답률 − 시험 칸 정답률|, Brier = p(1−p) + (c−p)²)입니다.</li>
+<li>36칸 평균 상수 ECE는 <strong>0.240</strong>(LRM별 Phi 0.232, Qwen3-8B 0.226, Qwen3-14B 0.218, Magistral 0.347, QwQ 0.219, EXAONE 0.198; 데이터셋별 BBH 0.078, FinQA 0.450, LegalBench 0.118, MATH 0.207, <strong>MedMCQA 0.474</strong>, MMLU-Pro 0.113). 방법의 평균 ECE는 ETTIN-HGA 0.148, GNN-SB-GCN 0.150, ETTIN 0.160, SFHS-Conv 0.165, PHSV 0.197, YVCE 0.279입니다.</li>
+<li>칸 단위로 상수 훈련 기준률보다 ECE가 낮은 칸 수는 ETTIN 28/36, ETTIN-HGA 27, GNN-SB-GCN 25, SFHS-Conv 22, PHSV 18, <strong>YVCE 12</strong>입니다. YVCE의 ECE는 대다수 칸에서 &quot;상수 예측기&quot;보다 나쁩니다. 상수 Brier(36칸 평균 0.271)보다 낮은 칸은 ETTIN 32/36, ETTIN-HGA 31, GNN-SB-GCN 30, SFHS-Conv 28, YVCE 17입니다.</li>
+<li>시험 칸 기준률을 아는 상수(Brier = p(1−p), 평균 0.178)와 비교한 Brier 기술 점수는 <strong>모두 음수</strong>입니다: ETTIN −0.19(풀링 −0.22), ETTIN-HGA −0.18(−0.18), GNN-SB-GCN −0.21, SFHS-Conv −0.24, YVCE −1.68(풀링 −0.72). 칸 단위로 이 상수보다 Brier가 낮은 칸은 ETTIN 21/36, ETTIN-HGA 18, GNN-SB-GCN 16, SFHS-Conv 16, YVCE 11, PHSV 3입니다. 도메인(칸) 기준률을 모르는 현실에서는 이 비교가 불공정하지만, <strong>ECE와 Brier 수준의 이득은 &quot;기준률 보정&quot;에서 오는 몫이 큰 반면 판별 이득은 AUROC에만 있다</strong>는 뜻입니다.</li>
+</ul>
+<h3>4.3 ECE는 기준률 이동의 함수다 (그림 2)</h3>
+<ul>
+<li>36칸에서 ECE와 |훈련 정답률 − 시험 칸 정답률|의 상관은 ETTIN r = 0.71(R² 0.50, 기울기 0.66), ETTIN-HGA R² 0.48, SFHS-Conv R² 0.38, GNN-SB-GCN R² 0.34입니다. 말한 확신 YVCE는 R² 0.83이지만 YVCE에는 훈련이 없어 이동량은 &quot;시험 정답률이 낮을수록 ECE가 크다&quot;의 대리입니다.</li>
+<li>그림 2의 &quot;MedMCQA가 exceptionally challenging&quot;은 <strong>기준률 이동</strong>으로 읽힙니다: MedMCQA 정답률 0.26(훈련 0.60-0.83)에서 학습된 추정기는 대부분 훈련 기준률 근처로 확신을 찍고, ETTIN-HGA의 MedMCQA 평균 ECE 0.487은 상수 훈련 기준률 0.474와 같습니다. AUROC도 0.52-0.53입니다. 저자가 &quot;dataset characteristics&quot;라고 한 부분의 상당 부분이 라벨 분포 이동입니다(<code>04</code> C10).</li>
+</ul>
+<p><img src="figures/own_ece_vs_shift.png" alt="own_ece_vs_shift.png" /></p>
+<p class="cap">그림 3. ETTIN-HGA의 칸별 ECE 대 훈련-시험 정답률 차이(36칸). 우리 재계산.</p>
+<h2>5. &quot;AUROC 대 ECE의 지속적 상충&quot; 점검</h2>
+<ul>
+<li>표 46의 37개 방법에서 AUROC와 ECE의 Spearman 상관은 <strong>−0.69</strong>(p = 2e-6)입니다. 즉 AUROC가 높은 방법일수록 ECE도 낮은 경향이고 상충과 반대 방향입니다(훈련 목적이 둘을 합쳐 최적화해 같이 움직이는 영향도 있음).</li>
+<li>두 지표에서 모두 다른 방법에 지배당하지 않는 파레토 집합은 {ETTIN, ETTIN-HGA} 둘뿐이고, 이 둘의 차이는 AUROC 0.002(구간 [−0.011, +0.015])와 ECE 0.012(구간 [−0.011, +0.035])로 모두 0을 포함합니다. <strong>&quot;상충&quot;은 거의 같은 두 모델의 점추정 차이이며 일반 법칙이라는 증거가 아닙니다.</strong></li>
+<li>칸 단위로 AUROC 상위 5개와 ECE 하위 5개의 평균 겹침은 0.81개입니다(무작위 기대 5×5/37 = 0.68개). 칸마다 좋은 방법이 달라 단일 방법이 지배하지 않는다는 저자 서술(&quot;no single model is dominant&quot;)은 맞지만, 그 원인은 상충이 아니라 칸 간 잡음과 이동일 수 있습니다.</li>
+</ul>
+<h2>6. &quot;학습된 추정기가 낫다&quot;는 주장의 두 시험</h2>
+<h3>6.1 문항 누설</h3>
+<ul>
+<li>표 1은 훈련 10개, 시험 6개 데이터셋이 서로 겹치지 않는다고 하고 부록 B가 문항 수를 확인합니다. <strong>데이터셋 단위 분리</strong>이므로 같은 문항이 훈련·시험에 있는 누설은 설계상 없습니다. 모델 안에서는 검증 20%를 훈련에서 떼므로 모델 선택(Optuna)도 시험을 보지 않습니다.</li>
+<li>단 시험 데이터셋과 가까운 훈련 데이터셋이 있습니다(MATH ← GSM8K, MedMCQA ← MedQA, LegalBench ← LEXam, FinQA ← TAT-QA, MMLU-Pro·BBH ← ARC·OpenBookQA 등). 가까운 도메인이라는 이점도 있어 &quot;도메인 간 전이&quot;가 완전히 낯선 곳으로의 전이는 아닙니다. 훈련·시험이 같은 데이터셋 안에서 나뉜 <strong>문항 단위 분할 대조군이 없어</strong> 전이로 인한 손실을 분리할 수 없습니다.</li>
+</ul>
+<h3>6.2 전이: 데이터셋별 AUROC (6개 LRM 평균, 그림 1)</h3>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>정답률</th>
+<th>YVCE(학습 없음)</th>
+<th>PHSV</th>
+<th>SFHS-Conv</th>
+<th>GNN-SB-GCN</th>
+<th>ETTIN</th>
+<th>ETTIN-HGA</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MedMCQA</td>
+<td>0.264</td>
+<td><strong>0.535</strong></td>
+<td>0.513</td>
+<td>0.524</td>
+<td>0.521</td>
+<td>0.525</td>
+<td>0.529</td>
+</tr>
+<tr>
+<td>FinQA</td>
+<td>0.290</td>
+<td>0.532</td>
+<td>0.534</td>
+<td>0.595</td>
+<td>0.572</td>
+<td>0.642</td>
+<td><strong>0.655</strong></td>
+</tr>
+<tr>
+<td>LegalBench</td>
+<td>0.622</td>
+<td>0.605</td>
+<td>0.547</td>
+<td>0.574</td>
+<td>0.578</td>
+<td><strong>0.610</strong></td>
+<td>0.604</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>0.759</td>
+<td>0.631</td>
+<td>0.642</td>
+<td>0.731</td>
+<td>0.738</td>
+<td>0.728</td>
+<td>0.728</td>
+</tr>
+<tr>
+<td>BBH</td>
+<td>0.726</td>
+<td>0.638</td>
+<td>0.673</td>
+<td>0.716</td>
+<td>0.733</td>
+<td><strong>0.742</strong></td>
+<td>0.723</td>
+</tr>
+<tr>
+<td>MMLU-Pro</td>
+<td>0.621</td>
+<td>0.680</td>
+<td>0.679</td>
+<td>0.777</td>
+<td>0.777</td>
+<td><strong>0.789</strong></td>
+<td>0.783</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>고위험 세 데이터셋(의료, 금융, 법률)의 평균 AUROC: ETTIN 0.592, ETTIN-HGA 0.596, SFHS-Conv 0.564, GNN-SB-GCN 0.557, <strong>YVCE 0.557</strong>, PHSV 0.531. 수학·일반 세 데이터셋: ETTIN 0.753, ETTIN-HGA 0.745, SFHS-Conv 0.741, GNN-SB-GCN 0.749, YVCE 0.650, PHSV 0.664. <strong>헤드라인 0.67은 수학·일반(0.74-0.75)과 고위험(0.56-0.60)의 평균입니다.</strong> 고위험 칸의 ECE 평균은 0.24-0.27(수학·일반 0.05-0.07).</li>
+<li>학습된 추정기가 말한 확신을 앞서는 것은 FinQA, MATH, BBH, MMLU-Pro이고 <strong>의료와 법률에서는 학습 없는 YVCE가 SFHS-Conv·GNN-SB보다 같거나 높습니다</strong>(MedMCQA 0.535 대 0.524, LegalBench 0.605 대 0.574-0.578; LegalBench와 MedMCQA의 칸 중 YVCE가 AUROC 1위인 것이 6칸). 훈련에 LEXam(법률), MedQA(의료)가 들어 있는데도 그렇습니다. 즉 <strong>&quot;학습된 추정기가 낫다&quot;는 수학·일반·금융에서만 성립하고 가장 가까운 훈련 도메인이 있는 법률·의료에서는 성립하지 않습니다.</strong></li>
+<li>대가 비교는 공정하지 않습니다. YVCE는 훈련 없이 LRM이 한 턴을 더 말하는 비용이고, 학습된 추정기는 LRM별 은닉 상태 저장과 훈련(약 1만 트레이스)이 필요합니다.</li>
+</ul>
+<p><img src="figures/own_auroc_by_dataset.png" alt="own_auroc_by_dataset.png" /></p>
+<p class="cap">그림 4. 데이터셋별 AUROC. 점은 LRM 6개, 굵은 선은 평균. 우리 재그림.</p>
+<h2>7. 임계 0.5의 거짓 확신 (파생)</h2>
+<p>Acc, Spec, 기준률에서 민감도와 양성 예측도(PPV)를 역산했습니다(임계 0.5 가정. 코드 기본값이며 논문 본문은 임계값을 적지 않음. 역산한 F1이 표의 F1과 중앙값 오차 0.002로 일치해 가정이 지지됨).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>틀린 트레이스 중 확신 ≥0.5 (1−Spec)</th>
+<th>확신 ≥0.5인 트레이스 중 틀린 비율 (1−PPV)</th>
+<th>기준 오답률 (1−정답률)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ETTIN-HGA, 고위험 3칸</td>
+<td>0.69</td>
+<td><strong>0.56</strong></td>
+<td>0.61</td>
+</tr>
+<tr>
+<td>ETTIN-HGA, 수학·일반 3칸</td>
+<td>0.74</td>
+<td>0.28</td>
+<td>0.30</td>
+</tr>
+<tr>
+<td>SFHS-Conv, 고위험</td>
+<td>0.53</td>
+<td>0.56</td>
+<td>0.61</td>
+</tr>
+<tr>
+<td>SFHS-Conv, 수학·일반</td>
+<td>0.57</td>
+<td>0.22</td>
+<td>0.30</td>
+</tr>
+<tr>
+<td>YVCE, 고위험</td>
+<td>0.86</td>
+<td>0.60</td>
+<td>0.61</td>
+</tr>
+<tr>
+<td>YVCE, 수학·일반</td>
+<td>0.86</td>
+<td>0.27</td>
+<td>0.30</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>전체 36칸에서도 틀린 트레이스의 55-72%가 확신 ≥0.5를 받고(YVCE 86%), 확신 ≥0.5 중 틀린 비율은 0.39-0.43으로 기준 오답률 0.454보다 조금 낮을 뿐입니다.</li>
+<li><strong>고위험 칸에서는 확신이 높은 트레이스의 56%가 틀립니다</strong>(기준 61%). 확신 ≥ 0.5라는 신호가 오답을 거의 줄이지 못합니다. 임계를 올리면 달라지지만 표에는 다른 임계가 없습니다.</li>
+</ul>
+<h2>8. 추론 흔적 길이와 확신</h2>
+<ul>
+<li>길이는 청크 수(표 28, 칸 평균)로만 알 수 있고 <strong>트레이스 단위 길이-확신 관계는 표에 없습니다</strong>. 길이만 쓰는 기준선(청크 수, 토큰 수)도 보고되지 않았습니다(TLCC는 정규화한 토큰 수를 특징 하나로 포함).</li>
+<li>모델별 평균 청크 수는 Phi 10.7, Qwen3-8B 14.5, Qwen3-14B 9.5, Magistral 5.2, QwQ 16.1, EXAONE 22.8이고, 데이터셋별은 LegalBench 6.4, FinQA 12.0, BBH 14.5, MedMCQA 16.5, MMLU-Pro 20.2, MATH 20.8입니다. 청크 수의 표준편차/평균 중앙값이 0.89라 꼬리가 깁니다.</li>
+<li>칸 36개에서 청크 수와 정답률의 스피어먼 상관은 0.39(p = 0.019)이나 LRM 고정효과를 빼면 0.26(p = 0.12)이고, LRM별로는 Phi +0.60, Qwen3-14B +0.49, QwQ +0.37, EXAONE −0.20, Magistral −0.71로 부호가 일정하지 않습니다. 길이와 정답의 관계는 데이터셋 구성(수학, 일반이 길고 정답률 높음)이 주도하고 트레이스 단위 증거는 없습니다.</li>
+<li>AUROC는 청크가 긴 칸에서 높습니다(LRM 고정효과를 뺀 상관: ETTIN 0.41(p = 0.012), SFHS-Conv 0.52(p = 0.001), YVCE 0.33(p = 0.053)). 길이가 긴 MATH, MMLU-Pro 칸에서 판별이 더 쉽다는 읽기와, 긴 데이터셋일수록 정답 기준률이 중간이라는 읽기를 구분할 수 없습니다.</li>
+<li>4,096 토큰 상한에서 잘린 트레이스가 얼마인지, 잘린 것이 오답 처리되는지는 보고되지 않았습니다(트레이스 길이 분포는 공개 JSONL을 받아야 확인할 수 있는데 2.83 GB라 받지 않았습니다).</li>
+</ul>
+<h2>9. 이웃 분석과의 대조</h2>
+<table>
+<thead>
+<tr>
+<th>대상</th>
+<th>그 분석의 결과</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>confidence_dichotomy</code>(도구 사용 에이전트, 말한 확신 0-100)</td>
+<td>바닐라 확신이 거의 상수(0.9-0.97)이고 AUROC 0.49-0.87, ECE는 정확도로 설명(R² 0.845). Brier 기술 점수가 대부분 음수</td>
+<td><strong>같은 모양</strong>: 여기서도 말한 확신 YVCE의 AUROC 0.603(고위험 0.557), 칸별 ECE의 R² 0.83가 기준률 이동으로, Brier 기술 점수가 모두 음수. 사후 보정 훈련 대신 사후 학습 추정기라는 점이 다르고, 보정 이득의 상당 부분이 수준 조정이라는 해석(<code>confidence_dichotomy</code> <code>03</code> §3.3)이 학습된 추정기에도 그대로 옮겨짐(상수 훈련 기준률 대비 ECE 28/36칸만 앞섬)</td>
+</tr>
+<tr>
+<td><code>last_step_matters</code>(deep research, 완료 시점 AUROC 0.85, 진행 50%에서 0.60)</td>
+<td>사후 말한 확신이 판별력이 있는 끝이지만 난이도 기준선이 0.80-0.93</td>
+<td><strong>완료 시점 0.85에 해당하는 값이 여기서는 0.60(YVCE 전체), 고위험 0.56</strong>입니다. 설정이 다릅니다(deep research 15칸 대 단발 QA 36칸, 판정자·도구·추론 길이). 같은 완료 시점의 말한 확신인데 0.85와 0.56-0.65 사이가 크고, <code>last_step_matters</code>의 0.85가 난이도 기준선과 같은 범위였다는 단서와 맞물립니다. 즉 &quot;완료 시점 말한 확신은 판별력이 있다&quot;는 일반 사실이 아닙니다</td>
+</tr>
+<tr>
+<td><code>whole_elephant</code></td>
+<td>방법 간 차이가 표본 오차 안(Holm 뒤 구별 안 됨)</td>
+<td>같은 결론: 상위 방법 차이는 구별되지 않고 하위만 구별됨</td>
+</tr>
+<tr>
+<td><code>overclaim_bench</code></td>
+<td>판정자 한 개, 사람 대조 없음</td>
+<td>같은 약점: LLM 판정자의 외부 일치도 없음</td>
+</tr>
+<tr>
+<td><code>eval_error_bars</code></td>
+<td>군집 SE, 짝지은 차이</td>
+<td>이 논문은 문항별 점수 공개가 없어 짝 비교를 못 함. 군집(LRM, 데이터셋) 단위가 6개라 구간이 넓음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증과 코드 정적 대조</h1>
+<p>공식 코드는 있으나 <strong>추정기의 확신 점수, 은닉 상태, 훈련된 가중치, 결과 파일이 공개되어 있지 않아</strong>(HF 데이터는 트레이스 원문과 정답 라벨 2.83 GB) 논문의 수치를 코드 실행으로 재생산할 수 없고 실행하지 않았습니다. 그래서 인쇄된 표 재계산으로 주장 C1-C15를 검증하고, 코드는 정적으로 읽어 차이 D1-D6를 적었습니다(커밋 <code>4a371fd</code>). 판정 표기: 일치(재계산 일치), 성립(해석까지 지지), 약함(수치는 맞으나 해석이 증거보다 강함), 불성립(수치나 해석이 표와 어긋남), 확인 불가.</p>
+<h2>1. 주장 검증 C1-C15</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>347,496개 트레이스, LRM 6개(초록, §3.2)</td>
+<td>일치</td>
+<td>훈련 55,472 + 시험 292,024 = 347,496. 61,951문항 × 6 = 371,706에서 6.51% 제외로 &quot;약 6.5%&quot;와 일치(<code>03</code> §1.2). <strong>단서:</strong> 평가에 쓰인 것은 시험 292,024개이고 문항당 모델별 트레이스는 하나(temperature 0)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>첫 대규모 공개 자원(§1)</td>
+<td>확인 불가</td>
+<td>선행 벤치마크를 조사하지 않음. 공개물은 트레이스와 라벨뿐이고 확신 점수·은닉 상태가 없어 &quot;확신 추정 벤치마크&quot;로 쓰려면 LRM 6개를 다시 돌려 특징을 추출해야 함. 원 문항·정답은 재구성 스크립트로 합침</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>ETTIN이 AUROC 0.672로 최고(표 2)</td>
+<td>일치(수치), 약함(해석)</td>
+<td>표 46 재계산 일치. 그러나 ETTIN − ETTIN-HGA +0.002(구간 [−0.011, +0.015]), ETTIN − SFHS-Conv +0.020은 LRM 군집 p 0.25, 양방향 부트스트랩 [−0.004, +0.051]이고 우위의 96%가 Magistral·EXAONE에서 옴. Magistral을 빼면 ETTIN-HGA 0.660이 1위(<code>03</code> §3.2). 36개와의 비교는 Holm 뒤 LRM 군집 기준 0개</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>ETTIN-HGA가 ECE 0.148로 최고(표 2)</td>
+<td>일치(수치), 약함(해석)</td>
+<td>재계산 일치. GNN-SB-GCN 0.150과 차이 0.002(p 0.87), GraphSAGE 0.154, GAT 0.158도 구간 겹침. ECE 1위가 칸마다 18개 방법에 나뉨. 트레이스 가중 평균에서는 ETTIN-HGA 0.119, ETTIN 0.125로 값 자체가 바뀜(<code>03</code> §3.3)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>AUROC와 ECE 사이 &quot;지속적 상충&quot;(초록, §6)</td>
+<td><strong>불성립</strong></td>
+<td>37개 방법에서 두 지표의 Spearman −0.69(AUROC가 높을수록 ECE가 낮음). 파레토 집합은 ETTIN, ETTIN-HGA뿐이고 둘의 차이는 구간이 0을 포함(<code>03</code> §5). 상충이 아니라 거의 같은 두 모델의 점추정 차이</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>HGA 층 하나가 ECE를 0.160 → 0.148로 개선(7.5%)하고 구조 인지가 보정에 필요(§6)</td>
+<td>약함</td>
+<td>산술 일치(0.012/0.160 = 7.5%). 36칸 중 HGA가 22칸에서 낮고 LRM 6개 중 4개에서 낮으나 군집 p 0.19, 구간 [−0.011, +0.035]. 단일 훈련(시드 없음). &quot;유일한 차이&quot;라지만 Optuna가 모델마다 따로 100회 탐색해 하이퍼파라미터도 달라짐</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>구조 복잡도는 성능을 보장하지 않음(GNN-SR vs SFHS-Conv)(§6)</td>
+<td>성립</td>
+<td>AUROC +0.003(구간 [−0.009, +0.017]), ECE +0.009(나쁨, 구간 [−0.033, +0.059]). 복잡도 이득이 없다는 방향이 지지됨. 단 &quot;이득이 없다&quot;는 증거가 아니라 잡음 안이라는 증거</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>TLCC는 보정 경쟁적이나 AUROC는 ETTIN보다 낮음(§6)</td>
+<td>성립</td>
+<td>TLCC-CONV AUROC 0.639로 ETTIN보다 −0.034(구간 [−0.055, −0.012], 36칸 중 5칸만 앞섬, LRM 6개 중 5개에서 낮음). ECE 0.178은 SFHS-Conv 0.165와 비슷. 단 로짓 기준선은 학습된 분류기이고 학습 없는 로그확률 기준선은 없음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>YVCE가 가장 보정이 나쁜 모델(§5, §6)</td>
+<td><strong>불성립(전체 표 기준)</strong></td>
+<td>표 2의 11행 안에서는 맞지만 표 46의 37행에서 ECE 최악은 GNN-CD-ft-TAGConv 0.300이고 YVCE 0.279는 2위. 칸 단위로는 상수 훈련 기준률보다 ECE가 낮은 칸이 36칸 중 12칸뿐이라 &quot;나쁨&quot;이라는 방향은 지지(<code>03</code> §4.2)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>MedMCQA는 exceptionally challenging이고 데이터셋 특성이 보정에 영향(§5, §6)</td>
+<td>약함(해석을 바꿈)</td>
+<td>모든 추정기의 MedMCQA AUROC가 0.51-0.53이고 ECE 0.38-0.51. 정답률 0.26이 훈련 0.60-0.83과 너무 달라 ECE ≈ 기준률 이동(상수 훈련 기준률 ECE 0.474와 ETTIN-HGA 0.487)이므로 원인은 &quot;어려운 데이터&quot;보다 라벨 분포 이동. 칸 36개에서 ECE의 상관 R² 0.48(<code>03</code> §4.3)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>라벨은 문헌으로 검증된 LLM 판정자 + 문자열 일치로 신뢰할 만함(§3.2, 부록 B.7)</td>
+<td><strong>확인 불가, 이상 신호 있음</strong></td>
+<td>사람 대조·κ·오류율이 이 벤치마크에는 없고 GPT-4 4.5% 차이 한 인용뿐. Magistral의 MATH 0.04, FinQA 0.03, GSM8K 0.14는 다른 5모델(0.84-0.98)과 크게 달라 형식·추출 실패 의심(원인은 논문에 없음). 이 라벨 위에서 추정기가 &quot;형식 준수&quot;를 학습할 수 있음(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>은닉 상태 방법은 구조와 무관하게 성능 천장에 있음(초록, §6, §7)</td>
+<td><strong>식별되지 않음</strong></td>
+<td>은닉 상태 계열은 36칸 평균 AUROC 0.64-0.66에 모여 있으나 (i) 훈련 데이터가 모델당 약 1만 트레이스이고 라벨 노이즈가 있으며 (ii) 훈련-시험이 데이터셋 단위 이동이고 (iii) 텍스트 ETTIN도 +0.013-0.02뿐. 천장이 정보량 때문인지 라벨·이동 때문인지 훈련 표본 수 변화 실험(학습 곡선)이 없어 구분 못 함. 천장의 높이는 칸마다 0.52(의료)-0.79(MMLU-Pro)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>훈련·시험 분리로 도메인 간 일반화를 평가(표 1, §4)</td>
+<td>성립(누설 없음), 약함(전이)</td>
+<td>데이터셋 단위 분리라 문항 누설은 없음. 그러나 일반화는 고위험 세 칸에서 AUROC 0.56-0.60이고 의료·법률에서 학습 없는 말한 확신과 구별되지 않음. 문항 단위 분할 대조군이 없어 전이 손실을 분리 못 함(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>그림 2의 ECE 범례(ETTIN-HGA 0.091, GNN-SR-Transformer 0.089, YVCE 0.202)와 표 2의 일관성(§5)</td>
+<td><strong>불일치(미해결)</strong></td>
+<td>표 2는 0.148, 0.175, 0.279. 표 32-37에서 비가중도 트레이스 가중도 이 값들을 재현하지 못함(가중 ETTIN-HGA 0.119, YVCE 0.214). 그림 2는 풀링된 예측으로 만든 것으로 보이나 설명이 없음</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>YVCE의 AUCPR 0.696이 &quot;고확신 정답을 잘 식별&quot;한다는 해석(§5)</td>
+<td>약함</td>
+<td>AUCPR은 양성(정답) 기준률에 의존하고 상수 예측기의 AUCPR이 기준률(36칸 평균 약 0.55)입니다. YVCE는 AUROC 0.603으로 약하고 틀린 트레이스의 86%에 확신 ≥0.5를 주므로(Spec 0.14) F1과 AUCPR이 높게 나옵니다. 상수 바닥과 비교한 값이 없고 우위가 어느 칸에서 오는지는 확인하지 않았습니다</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 코드 정적 대조 D1-D6</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>ECE</td>
+<td>등폭 10구간(부록 D.1)</td>
+<td><code>utils/eval.py:calculate_ece</code> n_bins=10, 구간 (lo, hi], 확신 정확히 0인 표본은 어떤 구간에도 들어가지 않음</td>
+<td>일치. 구간 수 민감도 실험 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>임계 의존 지표(Acc, F1, Spec)</td>
+<td>본문은 임계를 적지 않음(Youden J는 모델 선택 제약에만 언급)</td>
+<td><code>calculate_all_metrics(threshold=0.5)</code> 기본값이고 평가 스크립트가 임계를 바꾸지 않음. 역산한 F1이 표 F1과 0.002 안으로 일치해 0.5로 보임</td>
+<td>표 2의 Acc, F1, Spec은 임계 0.5(기준률이 0.26-0.83이라 임계가 부적절한 칸이 많음). 논문이 적어야 할 사항</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>보고한 방법</td>
+<td>표 46의 37개</td>
+<td><code>utils/optuna_configs.json</code>에 NCCPS가 있고 <code>models/</code>에 DIGA, FARN, MCTT, PTRUE, 로짓 기준선(<code>train_logit_baseline.py</code>), CP, path 등이 있음</td>
+<td>시도한 방법 중 일부만 보고했을 수 있음(선택 편향의 단서). 학습 없는 로짓·P(True) 기준선 코드가 있으나 결과는 논문에 없음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>라이선스</td>
+<td>파생 데이터 CC BY 4.0, 코드 MIT(부록 B.9)</td>
+<td>HF 카드 <code>license: mit</code>, 저장소 LICENSE MIT</td>
+<td>데이터 라이선스 표기가 논문과 다름</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>주석</td>
+<td>LLM 판정자(GPT-5-nano), 전문가 주석 아님(한계 절)</td>
+<td>HF 카드 <code>annotations_creators: expert-generated</code></td>
+<td>카드가 사람 주석으로 오독될 수 있음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>ETTIN 설정</td>
+<td>인코더 이름, 최대 입력 길이 미기재. 훈련 가능 파라미터 3.2M 이하</td>
+<td><code>ETTIN_train_v2.py</code> 기본값: <code>--ettin-model jhu-clsp/ettin-encoder-17m</code>, <code>--max-length 1024</code>(주석 처리된 예에는 4096). 4,096 토큰 생성물을 1,024 토큰으로 자르면 끝 부분(최종 답)을 못 볼 수 있음</td>
+<td>실제 실험에서 쓴 값은 논문에서 확인 불가. 인코더(17M 이상)와 3.2M 한도가 어떻게 양립하는지(동결?)도 논문에 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용 가능 여부 요약</h2>
+<ul>
+<li><strong>인용해도 되는 것:</strong> 벤치마크의 구성(문항·LRM·생성 설정), 방법별 데이터셋 평균 수치(표 32-37, 46), &quot;말한 확신과 단순 프로브는 약하다&quot;, &quot;구조 복잡도가 이득을 보장하지 않는다&quot;의 방향.</li>
+<li><strong>인용하면 안 되는 것:</strong> &quot;AUROC와 ECE는 상충한다&quot;, &quot;ETTIN이 최선의 판별 추정기다&quot;, &quot;YVCE가 가장 보정이 나쁘다&quot;(전체 표 기준), &quot;은닉 상태 방법의 성능 천장&quot;, &quot;고위험 도메인에서 쓸 만하다&quot;.</li>
+</ul>
+</section></body></html>
