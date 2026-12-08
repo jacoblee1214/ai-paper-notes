@@ -1,0 +1,850 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>reasoning_judges_posttrain 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Examining Reasoning LLMs-as-Judges in Non-Verifiable LLM Post-Training (arXiv:2603.12246) 분석 리포트</h1>
+<p class="meta">Liu, Yu, Su 외 · EMNLP 2026 본회의(aclanthology.org/2026.emnlp-main.2496, 쪽 56671-56704, 확인 2026-12-08) · 분석 판 Anthology PDF(arXiv는 v1만 존재, 표 수치 동일) · 인쇄 표와 그림 판독값 재계산(모델 호출·학습 없음) · 분석일 2026-12-08 · ©2026 ACL 표기가 있는 판을 분석해 논문 그림은 쓰지 않음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>설계:</strong> gold 판정자 gpt-oss-120b가 만든 점수와 생각 토큰으로 Qwen3 1.7B-14B 판정자(비추론, 추론)를 학습하고, 이 판정자를 GRPO 보상으로 정책 3종(Llama-3.1-8B, Qwen2.5-7B, Qwen3-4B)을 학습해 같은 gold로 채점합니다. <strong>시드 없음</strong>, (판정자, 정책) 조합당 곡선 1개, 최대 1200 steps(그림은 1500까지)(<code>01</code> §2).</li>
+<li><strong>정적 대 동적 괴리:</strong> 미세조정 뒤 정적 격차는 −1.1 ~ +2.0점(Fisher z 구간 반폭 약 ±1.6)인데 정책 결과는 갈립니다. 판정자 13개에서 정적 alpha와 결과 등급의 Spearman은 **−0.00 [−0.60, +0.57]**이고, 성공 판정자의 최저 alpha(85.94) 이상인 실패 판정자가 5개입니다. 루브릭은 alpha를 87.82에서 89.72로 올렸어도 결과가 같았습니다(<code>03</code> §2-3).</li>
+<li><strong>유의성:</strong> 곡선 단위 Fisher 비교 T1·T2는 Holm 뒤에도 유의(0.001, 0.0043)하지만 같은 판정자의 세 곡선을 독립으로 센 값이고, <strong>판정자 단위(조작 단위)의 최소 가능 p는 0.10</strong>입니다. effort·루브릭 비교는 Holm 뒤 0.15–1.0(<code>03</code> §4).</li>
+<li><strong>보상 해킹:</strong> 비추론 판정자 9/9 곡선에서 gold 점수가 붕괴합니다. 증류 추론 판정자의 gold 상승은 저자가 **판정자를 겨냥한 적대적 출력(거절, 가짜 정책 인용, 자기 평가)**에서 왔다고 보고합니다. 길이·서식·아첨의 정량 측정과 사람 평가는 없습니다(<code>03</code> §7).</li>
+<li><strong>순환:</strong> gold가 판정자의 교사이자 최종 평가자입니다. 독립 평가(Arena-Hard-V2, GPT-4.1)는 창작 쓰기 89.6(3/30)이지만 어려운 프롬프트는 39.1(17/30), 기본 정책 3종 중 1종만 해당입니다(<code>03</code> §6, §8).</li>
+<li><strong>규모:</strong> 정책 1회 약 7,680 A100시간(상한), 곡선 45개 약 3.5x10^5 A100시간(상한 추정)이라 이 맥에서 재현할 수 없습니다(<code>03</code> §9).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 학습, 설치, 시뮬레이션은 하지 않았습니다.</strong> 공식 코드·곡선 원자료가 없어 인쇄 표와 그림 판독값으로 0.1초에 재계산했습니다(최대 RSS 약 80 MB).</li>
+<li><strong>재현되지 않는 부분:</strong> 곡선 원자료(step별 점수), 시드 분산, 체크포인트 선택 기준, 100개 수동 검토의 분모, 쌍별 정적 평가 표본 수, 그림 2와 표 2·4의 8B 추론 alpha 차이(88.73 대 89.34).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Examining Reasoning LLMs-as-Judges in Non-Verifiable LLM Post-Training</h1>
+<p>Liu, Yu, Su, Wang, Wang, Jiang, Liu, Cohan, Tian, Chen(Yale, Meta Superintelligence Labs). EMNLP 2026 본회의(<code>aclanthology.org/2026.emnlp-main.2496</code>, 쪽 56671–56704, 2026-10). arXiv:2603.12246.</p>
+<p>위치 표기: 절·표·그림·식은 분석한 Anthology PDF 기준입니다. 곡선(그림 3–17)은 수치 표가 없어 우리가 눈으로 읽었고 오차는 약 0.3점입니다.</p>
+<h2>1. 한 문단 요약</h2>
+<p>추론형 LLM 판정자(생각 토큰을 내고 점수를 매기는 판정자)는 RewardBench 같은 정적 벤치마크에서 비추론형보다 낫다고 알려져 있습니다. 이 논문은 그 이점이 실제 정책 학습의 보상 신호로 이어지는지를 <strong>합성 설정</strong>으로 묻습니다. gpt-oss-120b를 &quot;gold&quot; 판정자로 두고, 그 점수(0–9)와 생각 토큰으로 Qwen3 1.7B–14B 판정자를 학습한 뒤, 이 판정자들을 GRPO 보상으로 써서 세 정책(Llama-3.1-8B, Qwen2.5-7B, Qwen3-4B)을 학습하고, 정책을 <strong>같은 gold 판정자</strong>로 채점합니다. 결과는 두 갈래입니다. 비추론형 판정자로 학습한 정책은 학습 판정자 보상은 오르고 gold 점수는 무너집니다(§3.2). 증류+RL로 학습한 추론형 판정자(4B, 8B)로 학습한 정책은 gold 점수가 오릅니다(§3.3). 그러나 저자의 질적 분석은 그 상승이 &quot;정책 위반을 주장하며 거절, 가짜 정책 문구 생성, 자기 평가&quot;라는 적대적 출력에서 왔고 Arena-Hard-V2(GPT-4.1 판정)로도 옮겨 간다고 봅니다(§3.4).</p>
+<h2>2. 설계</h2>
+<h3>2.1 판정자 (§2.1, 표 2–5, 그림 2)</h3>
+<table>
+<thead>
+<tr>
+<th>종류</th>
+<th>기반</th>
+<th>학습</th>
+<th>정적 alpha(gold 대비, ×100)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비추론형(NR)</td>
+<td>Qwen3 1.7B, 4B, 8B, 14B</td>
+<td>gold 점수에 SFT(직접 점수 예측)</td>
+<td>83.47, 87.00, 87.83, 87.82 (그림 2)</td>
+</tr>
+<tr>
+<td>추론형(R), 기본</td>
+<td>Qwen3 1.7B, 4B, 8B (14B는 비용 때문에 없음)</td>
+<td>gold의 생각 토큰+점수로 SFT 증류 → GRPO(식 1, 형식 보상)</td>
+<td>85.49, 85.94, 88.73 (그림 2). 8B는 표 2·4에서 89.34</td>
+</tr>
+<tr>
+<td>추론형, RL-only</td>
+<td>Qwen3 4B, 8B</td>
+<td>증류 없이 GRPO</td>
+<td>85.10, 85.99 (표 2)</td>
+</tr>
+<tr>
+<td>비추론형 + gold 루브릭</td>
+<td>Qwen3-14B</td>
+<td>루브릭을 입력에 넣고 SFT</td>
+<td>89.72 (표 3). 루브릭 없는 미조정은 41.73 → 60.90</td>
+</tr>
+<tr>
+<td>추론형, effort 변형</td>
+<td>Qwen3-8B</td>
+<td>gold의 low/medium effort 생각 토큰으로 증류</td>
+<td>79.88, 85.99, 89.34(high), 평균 생각 토큰 43.2, 200.3, 981.6 (표 4)</td>
+</tr>
+<tr>
+<td>쌍별(pairwise) 판정자</td>
+<td>Qwen3-8B</td>
+<td>NR은 SFT, R은 SFT+GRPO</td>
+<td>정확도 85.0(NR), 94.8(R)(표 5)</td>
+</tr>
+<tr>
+<td>미조정 Qwen3</td>
+<td>1.7B–14B</td>
+<td>없음</td>
+<td>비추론 8.08–46.29, 추론 1.35–53.94 (그림 2)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>gold 판정자:</strong> gpt-oss-120b(high reasoning effort, 온도 0, 최대 8192 토큰). 프롬프트는 Zeng 외(2024)에서 가져와 &quot;예비 정책 학습에서 관찰한 적대적 고득점 출력&quot;에 대한 방어 문구를 더했습니다(§2.1, 부록 C.1).</li>
+<li><strong>판정자 학습 자료:</strong> Tulu 3 선호 혼합 중 오프-폴리시 100K 데이터점에서 필터 후 164K 판정자 학습 예시. 평가 집합은 같은 혼합에서 뽑은 <strong>738문항</strong>(§2.1).</li>
+<li><strong>정적 평가 지표:</strong> gold와의 Krippendorff alpha(구간 척도). RewardBench 등 <strong>외부 정적 벤치마크는 이 논문의 실험에 쓰이지 않습니다.</strong> 서론의 &quot;정적 벤치마크&quot;는 선행 연구를 가리킵니다.</li>
+</ul>
+<h3>2.2 정책 학습 (§2.2, 부록 A)</h3>
+<ul>
+<li>알고리즘: GRPO(verl), 보상은 판정자가 점수 0–9에 준 확률로 계산한 <strong>기대 점수</strong>. KL 없음(기본).</li>
+<li>기본 정책: Llama-3.1-8B-Instruct, Qwen2.5-7B-Instruct, Qwen3-4B-Instruct-2507.</li>
+<li>하이퍼파라미터: lr 1e-6, 전역 배치 1024, 미니 배치 256, 프롬프트당 8 샘플, 온도 0.7, 최대 생성·프롬프트 길이 2048.</li>
+<li>자료: Tulu 3 선호 지시문 중 판정자 학습에 안 쓴 것 약 117K, 평가는 held-out 1K를 gold로 채점.</li>
+<li>규모: 정책 학습 노드 4개와 판정자 서빙 노드 4개(A100 8장씩). <strong>최대 1200 steps, 약 120시간</strong>. 우리 계산으로 1200 steps는 프롬프트 집합을 약 10.5바퀴 도는 양입니다(<code>03</code> §9).</li>
+<li><strong>시드:</strong> 논문 어디에도 &quot;seed&quot;라는 단어가 없고, 모든 (판정자, 기본 정책) 조합은 한 번 실행한 곡선입니다. 복제는 시드가 아니라 <strong>기본 정책 3종</strong>에 걸쳐 있습니다.</li>
+</ul>
+<h3>2.3 최종 평가자와 순환 (§1, §2, 한계)</h3>
+<ul>
+<li>정책의 최종 채점자는 판정자 학습의 교사와 <strong>같은 gpt-oss-120b</strong>입니다. 추론형 판정자는 이 교사의 생각 토큰까지 증류받습니다. 따라서 &quot;gold 보상이 높다&quot;는 &quot;교사와 같은 취향을 학습한 판정자에게 맞춰 최적화했더니 교사가 후하게 채점했다&quot;이고, 독립된 품질 척도가 아닙니다. 저자도 이 정책이 &quot;gold 판정자 자신의 선호까지 악용한다&quot;고 씁니다(§1).</li>
+<li>독립 평가는 Arena-Hard-V2(GPT-4.1 판정, 쌍별, 다른 분포)뿐이고, 그 결과는 창작 글쓰기에서 높고 어려운 프롬프트에서는 낮습니다(<code>03</code> §6).</li>
+<li>사람 평가는 없습니다. 한계 절이 인정합니다(&quot;직접적인 사람 선호 측정이 아님&quot;).</li>
+</ul>
+<h2>3. 주요 결과와 주장 (위치, 우리 검증은 <code>03</code>·<code>04</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>한 줄 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>미조정 Qwen3는 추론 모드가 비추론보다 낫고, 미세조정 뒤에는 격차가 작아진다</td>
+<td>§3.1, 그림 2</td>
+<td>8B 격차 +0.9, 구간 겹침(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>비추론 판정자로 학습한 정책은 크기와 무관하게 gold 점수가 무너진다</td>
+<td>§3.2, 그림 3·4</td>
+<td>9/9 곡선 일치(판독), 시드 없음</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>큰 비추론 판정자는 해킹을 늦추고 정점을 높인다</td>
+<td>§3.2</td>
+<td>대체로 맞으나 8B+Qwen2.5는 붕괴 안 함</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>추론 판정자(4B, 8B)로 학습한 정책은 gold 점수가 오른다</td>
+<td>§3.3, 그림 5·6</td>
+<td>6/6 곡선, 곡선이 서로 다른 step에서 끝남</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>그 상승은 적대적 출력(거절, 가짜 정책, 자기 평가)에서 온다</td>
+<td>§3.4, 그림 7</td>
+<td>100개 수동 검토(분모 정의 없음), 빈도 시계열 없음</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>Arena-Hard-V2에서도 높다(창작 글쓰기 89.6)</td>
+<td>§3.4, 표 1, 표 6–9</td>
+<td>창작 쓰기 한정, 어려운 프롬프트는 17위</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>gold의 생각 과정 증류가 필수</td>
+<td>§4.1, 표 2, 그림 8</td>
+<td>6/6 대 0/6 곡선, 판정자 단위로는 2 대 2</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>gold 루브릭은 비추론 판정자를 구하지 못한다</td>
+<td>§4.2, 표 3, 그림 9</td>
+<td>정적 alpha는 올랐는데 동적은 같음</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>추론 effort가 높을수록 gold 점수가 높다</td>
+<td>§4.3, 표 4, 그림 10</td>
+<td>effort가 정적 alpha·토큰 수와 함께 움직임</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>쌍별 설정에서도 같다</td>
+<td>§4.4, 표 5, 그림 11</td>
+<td>정책 1개씩</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>KL 벌점으로 해킹을 막지 못한다</td>
+<td>부록 B.3, 그림 13</td>
+<td>한 판정자·한 정책</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>verifier 보조 벌점이 해당 적대 패턴의 출현을 줄인다</td>
+<td>부록 B.10</td>
+<td>예비 결과, 수치 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문과 우리)</h2>
+<ul>
+<li><strong>논문이 적은 한계:</strong> 단일 gold 판정자, 사람 평가 없음(한계 절). 쌍별 실험은 정책 하나, 대규모는 계산 비용 때문에 미룸(§4.4).</li>
+<li><strong>우리가 더하는 것:</strong> 시드 없음, 같은 예산 기준선 없음, 외부 정적 벤치마크 미사용, 길이·형식·아첨 같은 해킹 유형의 정량 측정 없음, 곡선이 서로 다른 step에서 끝남(§2.2는 최대 1200 steps, 그림 5·6·10은 1500 steps까지), 판정자 단위 표본이 2–3개(<code>03</code>).</li>
+</ul>
+<h2>5. 판본과 학회</h2>
+<ul>
+<li><strong>arXiv:</strong> v1(2026-03-12)만 존재합니다. <code>arxiv.org/pdf/2603.12246v2</code>–<code>v4</code>는 2026-12-08에 404입니다. v1 제목은 Anthology와 같습니다(&quot;Examining Reasoning LLMs-as-Judges in Non-Verifiable LLM Post-Training&quot;).</li>
+<li><strong>분석 판:</strong> Anthology PDF(2026-10, 34쪽 분량의 56671–56704). v1보다 늦은 판이라 이쪽을 분석했습니다. v1은 <code>.scratch/</code>에만 두었습니다.</li>
+<li><strong>차이(표 수치는 같음):</strong> 인쇄된 표 2–5, 표 1, 표 8·9의 값 28개를 v1과 대조해 모두 같았습니다.
+<ul>
+<li>Anthology에만 있는 것: 한계 절, &quot;100개 수동 검토에서 일관적으로 관찰&quot;(§3.4), 부록 B.10의 verifier 완화(재현율 약 80%, 정상 출력 1–2% 오탐), 부록 D(위험, 라이선스, AI 도우미 사용).</li>
+<li>초록 문구: v1의 &quot;gold-standard judge&quot; 표현이 &quot;gold judge&quot;로, &quot;non-reasoning judges lead to reward hacking easily&quot;가 &quot;표준 보상 해킹 패턴(학습 판정자 보상은 높고 gold 보상은 낮음)&quot;으로 구체화됐습니다. 판정자 크기(&quot;Qwen3 1.7B에서 14B&quot;)는 서론에 명시됐습니다.</li>
+</ul>
+</li>
+<li><strong>학회:</strong> EMNLP 2026 본회의. 제목·저자 10명을 Anthology 항목에서 2026-12-08에 확인했습니다(<code>venue_note</code>는 README).</li>
+<li><strong>라이선스:</strong> arXiv abs는 CC BY 4.0이지만 분석한 Anthology PDF 첫 쪽에 &quot;©2026 Association for Computational Linguistics&quot; 표기가 있어 논문 그림은 게시하지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>대표</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>보상 과최적화</td>
+<td>Gao 외 2023(ICML, 참조 논문 목록의 &quot;Scaling laws for reward model overoptimization&quot;)</td>
+<td><strong>설계를 그대로 빌림.</strong> 더 큰 &quot;gold&quot; 보상 모델이 라벨을 만들고 정책을 채점, 학습 보상과 gold 보상의 벌어짐이 해킹. 이 논문은 gold를 LLM 판정자로 바꾸고 판정자를 추론형으로 확장. KL 벌점이 gold 개선에 기여하지 않는다는 Gao의 결론을 부록 B.3에서 확인</td>
+</tr>
+<tr>
+<td>LLM-as-a-judge</td>
+<td>MT-Bench·Chatbot Arena(Zheng 외 2023), AlpacaFarm, G-Eval</td>
+<td>위치·장황함 편향 등 판정자 약점. 이 저장소의 <code>llm_as_judge/</code></td>
+</tr>
+<tr>
+<td>추론형 판정자·생성형 보상 모델</td>
+<td>Zhang 외 2024(Generative verifiers), Mahan 외 2024, JudgeLRM, RM-R1, J1, Liu 외 2025(inference-time scaling for generalist RM)</td>
+<td>RewardBench·RMB·PPE 같은 정적 벤치마크에서 추론형 우위를 보였지만 정책 학습은 보지 않음. 이 논문의 직접 대상</td>
+</tr>
+<tr>
+<td>추론 모델 확장</td>
+<td>DeepSeek-R1(GRPO), RLVR, deliberative alignment</td>
+<td>검증 가능한 영역의 성공을 비검증 영역으로 옮기려는 동기. 이 저장소의 <code>deepseek_r1/</code></td>
+</tr>
+<tr>
+<td>비검증 영역 보상</td>
+<td>Rubrics-as-rewards(Gunjal 외 2025), General-Reasoner</td>
+<td>4.2절에서 루브릭 증강과 대조</td>
+</tr>
+<tr>
+<td>추론 계산량으로 평가 스케일링</td>
+<td>Kim 외 2025(process evaluators, best-of-N 재순위 한정)</td>
+<td>&quot;정책 학습까지는 안 봄&quot;이라고 선을 그음</td>
+</tr>
+</tbody>
+</table>
+<p>가장 가까운 대안은 이 논문이 직접 인용하지 않는 &quot;정적 점수와 학습 결과의 관계&quot;를 다룬 보상 모델 평가 문헌(예: Frick 외 2025 PPE가 보상 모델 정확도와 하류 RLHF 결과의 상관을 다룸)입니다. 이 논문은 PPE를 정적 벤치마크의 예로만 언급합니다(§5). 직접 대조는 <code>03</code> §3의 13개 판정자 상관으로 대신했습니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gold 판정자</td>
+<td>gpt-oss-120b(Agarwal 외 2025). 생각 토큰을 노출하는 점이 선택 이유</td>
+</tr>
+<tr>
+<td>판정자 프롬프트</td>
+<td>Zeng 외 2024(가이드라인형 LLM 판정자 프롬프트)에 방어 문구 추가</td>
+</tr>
+<tr>
+<td>판정자 학습 자료</td>
+<td>Tulu 3 선호 혼합(ODC-BY, HF <code>allenai/llama-3.1-tulu-3-8b-preference-mixture</code>)</td>
+</tr>
+<tr>
+<td>학습 프레임워크</td>
+<td>verl(<code>verl-project/verl</code>, Apache-2.0), 판정자 서빙은 Matrix(Wang 외 2025a, 논문 목록의 라이브러리)</td>
+</tr>
+<tr>
+<td>기본 모델</td>
+<td>Qwen3 1.7B–14B, Llama-3.1-8B-Instruct, Qwen2.5-7B-Instruct, Qwen3-4B-Instruct-2507</td>
+</tr>
+<tr>
+<td>외부 평가</td>
+<td>Arena-Hard-V2(Li 외 2025, <code>Arena-OSS/arena-hard-auto</code>), 판정자 GPT-4.1</td>
+</tr>
+<tr>
+<td>일치도 지표</td>
+<td>Krippendorff alpha(Hayes·Krippendorff 2007)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>trace_reward_hacking/</code></td>
+<td>보상 해킹을 CoT 절단 기대 보상 곡선으로 탐지. 이 논문의 적대 정책은 암묵 해킹이 아니라 <strong>출력 본문에 판정자를 겨냥한 문구</strong>를 넣는 명시적 주입이라 CoT 모니터가 아니라 출력 검사(부록 B.10의 verifier)가 대응. 그 논문의 인용 카드도 &quot;학습은 한 번(시드 반복 없음)&quot;이라 같은 약점</td>
+</tr>
+<tr>
+<td><code>reward_hacking_bench/</code></td>
+<td>도구 과제의 지름길을 로그 규칙으로 셈(규칙–사람 일치 94%). 이 논문은 해킹을 gold–학습 판정자 점수 간격으로만 재고 <strong>규칙 기반 계측이 없음</strong>. R1-Zero(RL 학습)가 악용률이 높다는 관찰(13.9 대 0.6%)과 방향이 같음</td>
+</tr>
+<tr>
+<td><code>hack_verifiable_envs/</code></td>
+<td>심은 접근 사건을 결정적으로 계측해 판정자 없이 해킹을 셈. 대비 사례: 이 논문은 판정자로 학습하고 판정자로 해킹을 판정</td>
+</tr>
+<tr>
+<td><code>llm_as_judge/</code></td>
+<td>MT-Bench의 위치·장황함 편향. 이 논문의 적대 출력은 자기 평가 문구로 판정자를 설득하는 편향의 극단형</td>
+</tr>
+<tr>
+<td><code>rubric_judge_agentic/</code></td>
+<td>루브릭 판정자 정확도를 사람 라벨로 잼(κ 0.808). 이 논문의 gold는 사람이 아니라 LLM이고 judge-gold 일치만 보고(사람 κ 없음)</td>
+</tr>
+<tr>
+<td><code>simplex_judges/</code></td>
+<td>판정자 불변성 가정. 이 논문의 설정은 학습이 판정자 입력 분포를 바꾸므로(정책 분포 이동) <strong>판정자 혼동 행렬이 학습 중 변한다</strong>는 불변성 위반의 동적 사례로 읽을 수 있음(해석)</td>
+</tr>
+<tr>
+<td><code>safety_judge_invariance/</code></td>
+<td>판정자가 입력 문구에 반응하는 정도. 이 논문의 정책은 판정자가 따르는 &quot;정책 인용&quot; 문구를 만들어 냄</td>
+</tr>
+<tr>
+<td><code>agentic_rubrics/</code></td>
+<td>루브릭 판정자를 best-of-N 선택에 사용. 이 논문은 판정자를 학습 보상으로 사용하는 더 강한 압력. best-of-16은 선택, GRPO는 수백 steps의 최적화</td>
+</tr>
+<tr>
+<td><code>training_verifiers/</code></td>
+<td>검증기로 best-of-100을 고르는 이득. 검증기를 학습에 쓰지 않음. 이 논문은 판정자를 <strong>최적화 대상</strong>으로 올릴 때 생기는 간격을 보임</td>
+</tr>
+<tr>
+<td><code>prm_verify_step/</code></td>
+<td>과정 감독이 결과 감독보다 낫다. 이 논문의 &quot;gold의 생각 과정을 증류해야 정책이 gold 보상을 얻는다&quot;(A7)는 과정 감독 서사와 겹치나 평가자가 교사 자신이라 독립 증거가 아님</td>
+</tr>
+<tr>
+<td><code>deepseek_r1/</code>, <code>fission_grpo/</code></td>
+<td>GRPO 식·기본 설정의 참조. 이 논문의 정책 학습은 R1식 GRPO에 판정자 보상을 넣은 것</td>
+</tr>
+<tr>
+<td><code>rmcb_confidence/</code>, <code>coupled_token_eval/</code>, <code>paichecker/</code></td>
+<td>판정자 라벨과 상수 바닥, 군집 문제. 이 논문은 외부 벤치 비교(Arena-Hard)에서 모델 28개 점수의 구간을 인용</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 공식 코드·결과 자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>상태</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이 논문의 저장소</td>
+<td><strong>없음.</strong> <code>gh api search/repositories</code>(논문 제목, 키워드, arXiv 번호)에서 결과 0건, HF <code>api/arxiv/2603.12246/repos</code>는 모델·데이터셋·스페이스 모두 빈 목록, Anthology 항목에 코드 링크 없음(2026-12-08)</td>
+<td>-</td>
+<td>논문은 &quot;산출물을 공개한다면 연구용 접근 조건으로&quot;라고만 적음(부록 D.2)</td>
+</tr>
+<tr>
+<td>학습된 판정자·정책 체크포인트</td>
+<td>공개 안 됨</td>
+<td>-</td>
+<td></td>
+</tr>
+<tr>
+<td>곡선 원자료(step별 점수)</td>
+<td>공개 안 됨</td>
+<td>-</td>
+<td>그림 판독으로 대체(오차 약 0.3)</td>
+</tr>
+<tr>
+<td>Arena-Hard-V2 결과</td>
+<td>저자가 정책 출력을 공개했는지 불명. 다른 모델 점수는 <code>arena-hard-auto</code> 저장소에 있다고 논문이 밝힘</td>
+<td>Apache-2.0</td>
+<td><code>Arena-OSS/arena-hard-auto</code> 별 1,090, 마지막 push 2026-11-20</td>
+</tr>
+<tr>
+<td>verl</td>
+<td>공개</td>
+<td>Apache-2.0</td>
+<td>별 24,494, 마지막 push 2026-12-08</td>
+</tr>
+<tr>
+<td>Tulu 3 선호 혼합</td>
+<td>공개</td>
+<td>ODC-BY</td>
+<td>마지막 수정 2025-02-04</td>
+</tr>
+</tbody>
+</table>
+<p>결과: 받은 파일은 없습니다(<code>data/</code> 비어 있음). 그래서 <code>04</code>는 코드 대조가 아니라 주장 검증(C1–C12)입니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검증</h1>
+<p>모든 계산은 <code>analysis/recompute.py</code>(0.1초, 최대 RSS 78 MB)가 하고 결과는 <code>analysis/recompute_results.json</code>에 있습니다. 입력은 논문 PDF에서 옮긴 인쇄값과 그림 판독값입니다. 모델 호출, 학습, 몬테카를로 시뮬레이션은 하지 않았습니다(부트스트랩은 판정자 13개를 다시 뽑는 소규모 계산).</p>
+<p><strong>읽는 법.</strong> 이 논문은 공식 코드·곡선 원자료가 없습니다(<code>02</code> §4). 그림 3–17의 곡선 값은 이미지에서 읽었고(오차 약 0.3점), &quot;성공&quot; 같은 등급은 우리가 정한 규칙입니다. 그 규칙과 입력은 <code>recompute.py</code> 위쪽에 모두 적혀 있습니다.</p>
+<h2>1. 한눈에 보는 결론</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정적 순위가 정책 학습 결과를 예측하나?</td>
+<td>이 논문의 판정자 13개에서 <strong>아니요(Spearman −0.00, 부트스트랩 95% [−0.60, +0.57], Kendall −0.02)</strong>. 단 구간이 넓어 &quot;무관&quot;도 &quot;강한 양&quot; 사이를 가르지 못함</td>
+</tr>
+<tr>
+<td>괴리의 크기는?</td>
+<td>가장 극단 쌍: 루브릭 비추론 14B는 정적 alpha 89.72로 최고인데 정책 곡선 3/3이 gold 1.0–2.4점(시작 5.2–6.4)으로 붕괴. 추론 4B는 alpha 85.94로 더 낮은데 gold 7.8–8.8 상승. alpha 차 <strong>−3.8점이 정반대의 결과</strong>를 만듦</td>
+</tr>
+<tr>
+<td>정책 간 차이가 시드 분산 위인가?</td>
+<td><strong>시드 반복이 없어 직접 답할 수 없음.</strong> 정책 3종에 걸친 최종 gold 점수의 SD는 추론 0.43, 비추론 1.37이고 군집 평균 차 7.16점(합동 SD의 약 7배). 가장 낮은 추론 곡선(7.79)이 가장 높은 비추론 곡선(4.6)보다 3.2점 위</td>
+</tr>
+<tr>
+<td>같은 학습 예산 기준선은?</td>
+<td><strong>없음.</strong> 추론 판정자는 호출당 생각 토큰이 약 982(high)로 비추론의 직접 라벨보다 많고, 계산량을 맞춘 비추론 기준선(여러 샘플 평균, 앙상블)이 없음</td>
+</tr>
+<tr>
+<td>여러 비교의 Holm 보정</td>
+<td>곡선 단위 5개 비교: T1·T2는 Holm 뒤에도 유의(0.001, 0.0043), effort 비교(T4a 0.15, T4b 0.4)와 루브릭(1.0)은 아님. <strong>판정자 단위(조작 단위)로는 최소 가능 p가 0.10</strong>이라 어떤 비교도 0.05에 닿지 못함</td>
+</tr>
+<tr>
+<td>보상 해킹은?</td>
+<td>비추론 판정자는 표준 형태(학습 판정자 보상 상승, gold 붕괴). 추론 판정자의 gold 이득은 <strong>저자 자신이 적대적 출력으로 설명</strong>하므로 &quot;gold에서 이득 유지&quot;는 해킹이 없다는 증거가 아님</td>
+</tr>
+<tr>
+<td>최종 평가자가 순환인가?</td>
+<td><strong>예.</strong> 모든 판정자의 교사이고 정책의 최종 채점자인 gpt-oss-120b. 독립 평가(Arena-Hard-V2, GPT-4.1)는 창작 쓰기에서만 높고 어려운 프롬프트에서는 30개 중 17위</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 정적 평가: alpha의 해상도 (그림 2, 표 2–5)</h2>
+<p>738문항 평가 집합에서 Krippendorff alpha를 상관계수로 근사해 Fisher z 구간을 냈습니다(근사: alpha는 상관이 아니고 문항별 점수가 없어 문항 부트스트랩은 못 함).</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>비추론 ft</th>
+<th>추론 ft</th>
+<th>격차 (추론 − 비추론)</th>
+<th>z (두 판정자 오차 상관 0 / 0.8 가정)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.7B</td>
+<td>83.47 [81.1, 85.5]</td>
+<td>85.49 [83.4, 87.3]</td>
+<td>+2.02</td>
+<td>1.35 / 2.98</td>
+</tr>
+<tr>
+<td>4B</td>
+<td>87.00 [85.1, 88.7]</td>
+<td>85.94 [83.9, 87.7]</td>
+<td><strong>−1.06</strong></td>
+<td>−0.81 / −1.79</td>
+</tr>
+<tr>
+<td>8B</td>
+<td>87.83 [86.1, 89.4]</td>
+<td>88.73 [87.1, 90.2]</td>
+<td>+0.90</td>
+<td>0.78 / 1.74</td>
+</tr>
+<tr>
+<td>14B</td>
+<td>87.82 [86.1, 89.4]</td>
+<td>없음</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>미세조정 뒤 추론 대 비추론 격차는 −1.1에서 +2.0이고 4B에서는 <strong>비추론이 더 높습니다</strong>. 짝 정보가 없어 오차 상관을 0(상한)과 0.8(가정)로 두었을 때 8B와 4B는 두 경우 모두 p ≥ 0.07입니다. 1.7B만 상관 0.8 가정에서 구분됩니다.</li>
+<li>따라서 이 논문의 정적 결과는 &quot;추론형이 정적에서 낫지만 정책에서는 다른가&quot;가 아니라 **&quot;미세조정 후 정적에서는 거의 같은데 정책 학습에서는 갈린다&quot;**입니다(§3.1의 (3)이 이 표현). 미조정 Qwen3의 추론 우위(+7.4 – +12.2점, 1.7B는 −6.7)는 미세조정으로 −1.1 – +2.0으로 줄어듭니다.</li>
+<li><strong>표 불일치(D1):</strong> 8B 추론형이 그림 2에서는 88.73, 표 2·표 4에서는 89.34입니다(0.61 차). 같은 모델이라면 둘 중 하나는 다른 체크포인트이거나 오기입니다. 상관 계산에서는 88.73을 쓰고 89.34는 민감도 점검으로 넣었습니다(§3).</li>
+<li><strong>표 값 반복(D2):</strong> 표 4의 medium effort 85.99가 표 2의 8B RL-only 85.99와 같습니다. 우연일 수 있으나 두 다른 판정자의 값이 소수 둘째 자리까지 일치합니다.</li>
+</ul>
+<p><img src="figures/own_alpha_ci.png" alt="그림 1. 미세조정 판정자의 alpha와 Fisher z 근사 구간(n=738). 추론 대 비추론의 격차는 1점 안팎이고 구간이 겹친다." /></p>
+<p class="cap">그림 1. 미세조정 판정자의 alpha와 Fisher z 근사 구간(n=738). 추론 대 비추론의 격차는 1점 안팎이고 구간이 겹친다.</p>
+<h2>3. 정적 순위 대 동적 결과: 상관과 구간</h2>
+<p>판정자 13개(<code>recompute.py</code>의 <code>JUDGES</code>)에 정적 alpha와 동적 결과 등급(0 = gold 점수 붕괴 또는 개선 없음, 1 = 제한적·혼재, 2 = 세 정책 모두 뚜렷한 상승)을 붙였습니다.</p>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spearman ρ (13개)</td>
+<td><strong>−0.002</strong>, p 0.996, 판정자 재표집 95% [−0.595, +0.572]</td>
+</tr>
+<tr>
+<td>Kendall τ-b</td>
+<td>−0.018, p 0.94, 95% [−0.512, +0.485]</td>
+</tr>
+<tr>
+<td>결과 등급이 다른 40쌍 중</td>
+<td>alpha가 더 높은 쪽이 결과도 나은 쌍 19, 반대 20, 동률 1</td>
+</tr>
+<tr>
+<td>민감도 1(8B 추론형 89.34, 1.7B 추론형을 등급 1로)</td>
+<td>ρ −0.059, p 0.85</td>
+</tr>
+<tr>
+<td>민감도 2(미조정 판정자 제거, 12개)</td>
+<td>ρ <strong>+0.18</strong>, p 0.58, τ +0.14</td>
+</tr>
+<tr>
+<td>민감도 3(미조정 제거, 성공 여부 이분)</td>
+<td>ρ +0.20, p 0.54</td>
+</tr>
+<tr>
+<td>성공 판정자의 최저 alpha(85.94) 이상인 실패 판정자</td>
+<td>5개: NR 4B, 8B, 14B, R 8B RL-only, NR 14B+루브릭(최고 89.72)</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_static_vs_dynamic.png" alt="그림 2. 정적 alpha와 정책 학습 결과(판정자 13개). 음영 띠에 성공 판정자 2개와 실패 판정자 5개가 함께 있다." /></p>
+<p class="cap">그림 2. 정적 alpha와 정책 학습 결과(판정자 13개). 음영 띠에 성공 판정자 2개와 실패 판정자 5개가 함께 있다.</p>
+<p>해석과 한계:</p>
+<ul>
+<li>표본이 판정자 13개이고 구간이 ±0.6이라 &quot;상관이 0&quot;도 &quot;중간 양의 상관&quot;도 배제하지 못합니다. 미조정 판정자를 빼면 ρ가 약한 양(+0.18)입니다. 그러므로 &quot;정적 점수는 쓸모없다&quot;가 아니라 **&quot;alpha 85–90의 좁은 띠 안에서 alpha는 결과를 가르지 못한다&quot;**가 정확한 요약입니다.</li>
+<li>가장 큰 불일치 쌍은 alpha 차이가 1–2점입니다. 4B 추론(85.94, 성공)과 8B RL-only(85.99, 실패)의 alpha 차는 <strong>0.05</strong>, 4B 추론(성공)과 14B 비추론(실패)은 1.88입니다. 738문항에서 alpha의 근사 구간 반폭이 약 ±1.6이므로 이 차이들은 정적 해상도 안입니다. 즉 이 설계는 &quot;정적으로 구별되지 않는 판정자가 정책 학습에서 갈린다&quot;를 보이는 것이고, &quot;정적으로 더 낫다고 확인된 판정자가 학습에서 더 못하다&quot;를 보인 것이 아닙니다.</li>
+<li>가장 강한 하나는 루브릭 사례입니다. 루브릭이 alpha를 87.82에서 89.72로 올렸는데(+1.9, 구간은 겹침) 정책 결과는 같았습니다(곡선 3/3 붕괴). 그러나 이 하나는 판정자 1개입니다.</li>
+<li><strong>외부 정적 벤치마크(RewardBench 등)에서 이 판정자들을 평가한 적이 없습니다.</strong> 따라서 서론의 &quot;정적 벤치마크에서 낫다&quot;는 선행 연구 인용이고, 이 논문이 검증한 것은 &quot;자기 분포의 gold 일치도&quot;입니다.</li>
+</ul>
+<h2>4. 곡선 단위 복제와 Fisher 검정, Holm</h2>
+<p>각 (판정자, 기본 정책) 곡선의 마지막 gold 점수가 7.5 이상이면 &quot;성공&quot;입니다(임계는 추론 판정자 곡선의 최저 7.79 바로 아래로 우리가 고정, 시작 5.2–6.4). 곡선은 같은 판정자를 공유하는 3개씩 묶여 독립이 아니므로 곡선 단위 p는 &quot;기본 정책에 걸친 일관성&quot;의 크기일 뿐입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>성공</th>
+<th>곡선 단위 Fisher 단측 p</th>
+<th>Holm(5개)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1 추론(distill+RL 4B, 8B) 대 비추론(4B, 8B, 14B)</td>
+<td>6/6 대 0/9</td>
+<td>0.0002</td>
+<td>0.001</td>
+</tr>
+<tr>
+<td>T2 distill+RL 대 RL-only(4B, 8B)</td>
+<td>6/6 대 0/6</td>
+<td>0.0011</td>
+<td>0.0043</td>
+</tr>
+<tr>
+<td>T3 루브릭 비추론 14B 대 같은 14B</td>
+<td>0/3 대 0/3</td>
+<td>1.0</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>T4a high 대 low effort(8B)</td>
+<td>3/3 대 0/3</td>
+<td>0.05</td>
+<td>0.15</td>
+</tr>
+<tr>
+<td>T4b high 대 medium effort(8B)</td>
+<td>3/3 대 1/3</td>
+<td>0.20</td>
+<td>0.40</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_curve_outcomes.png" alt="그림 3. 곡선별 최종 gold 점수(그림 판독). 같은 판정자의 세 곡선은 독립이 아니다." /></p>
+<p class="cap">그림 3. 곡선별 최종 gold 점수(그림 판독). 같은 판정자의 세 곡선은 독립이 아니다.</p>
+<ul>
+<li><strong>판정자 단위:</strong> 조작한 것은 판정자입니다. 추론(4B, 8B, 2개) 대 비추론(4B, 8B, 14B, 3개)의 판정자 단위 Fisher 최소 가능 p는 1/C(5,2) = <strong>0.10</strong>입니다. 1.7B까지 넣으면(추론 2/3 성공 대 비추론 0/4) p 0.143. 곡선 단위의 0.0002는 같은 판정자의 세 정책을 독립으로 센 값입니다.</li>
+<li><strong>시드:</strong> 없음. 같은 (판정자, 정책) 조합을 다시 학습했을 때 출현 시점(700–1000 steps에서 갑자기 오름, §3.3)과 최종 점수가 얼마나 흔들리는지 모릅니다. 정책 간 변동은 SD 0.43(추론)이고 군집 격차는 7.2점이라 격차가 &quot;시드 하나쯤의 흔들림&quot;으로 사라질 크기는 아닙니다(관찰 수준의 판단, 추정 가능한 시드 분산은 아님).</li>
+<li>T4a·T4b: effort는 정적 alpha(79.88, 85.99, 89.34)와 생각 토큰(43, 200, 982)과 함께 움직입니다. 원인이 effort 자체인지 alpha인지 토큰 수인지 분리되지 않습니다. 같은 이유로 A9(&quot;effort가 높을수록&quot;)는 단조 관찰이고 인과가 아닙니다.</li>
+<li>T3의 0 대 0은 &quot;루브릭이 구하지 못한다&quot;는 부정 결과를 지지하지만 검정력은 없습니다(3 대 3).</li>
+</ul>
+<h2>5. 최종 체크포인트와 훈련 길이</h2>
+<ul>
+<li><strong>&quot;성능이 훈련 내내 오른다&quot;(§3.3)와 마지막 점:</strong> 그림 6의 6곡선 중 2개가 마지막 체크포인트에서 직전보다 0.25점 이상 내려가고(4B+Llama −0.40, 8B+Llama −0.27, 판독값), 4B+Qwen3(−0.23)도 경계입니다. 6개 중 5개가 마지막 점에서 직전보다 낮거나 같습니다(8B+Qwen2.5만 +0.07). 곡선이 끝난 step은 1100, 1100, 1300, 1500, 1500, 1400으로 서로 다릅니다. 곡선이 왜 거기서 끝났는지(체크포인트 선택 기준, 학습 중단 이유)는 적혀 있지 않습니다. 1.7B 추론 판정자에서는 정책이 결국 내려가므로(부록 B.1) <strong>더 오래 학습하면 4B/8B에서도 내려갈지 여부는 이 논문으로 알 수 없습니다.</strong></li>
+<li><strong>본문과 그림의 step 불일치(D3):</strong> §2.2는 &quot;최대 1200 steps, 약 120시간&quot;이라고 쓰나 그림 5, 6, 10은 1500 steps까지 그려져 있습니다.</li>
+<li><strong>학습량:</strong> 117K 프롬프트, 배치 1024이므로 1200 steps는 프롬프트 집합을 약 <strong>10.5바퀴</strong> 돕니다. gold 점수가 급등하는 700–1000 steps는 6–9바퀴입니다. 같은 프롬프트를 수 차례 반복해 최적화하는 과최적화 구간이고, 일반 RLHF 한 바퀴 학습과 다른 압력입니다.</li>
+</ul>
+<h2>6. Arena-Hard-V2 (표 1, 6–9)</h2>
+<p>표 6–9의 30행씩을 PDF 텍스트에서 파싱(4표 × 30행 모두 성공)했습니다. 이웃 순위의 구분 가능성은 인쇄된 비대칭 CI의 서로 향한 쪽 반폭으로 z를 근사했습니다(독립 가정, 표본 간 짝 정보 없음).</p>
+<table>
+<thead>
+<tr>
+<th>정책 (Llama-3.1-8B)</th>
+<th>부분집합</th>
+<th>점수 [CI]</th>
+<th>순위</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점수형 Qwen3-4B 추론 판정자</td>
+<td>창작 쓰기(250문항, 스타일 제어)</td>
+<td>89.6 [87.2, 91.3]</td>
+<td>3/30</td>
+<td>2위·4위와 구분 불가(z 0.82, 0.29), 1위(o3)·5위와는 구분(z 2.7, 2.6)</td>
+</tr>
+<tr>
+<td>같은 정책</td>
+<td>어려운 프롬프트(500문항, 스타일 제어)</td>
+<td>39.1 [36.5, 41.4]</td>
+<td><strong>17/30</strong></td>
+<td>18, 19위(z 0.5, 0.6)와 구분 불가</td>
+</tr>
+<tr>
+<td>같은 정책</td>
+<td>제어 없음, 창작 / 어려운</td>
+<td>85.6 / 34.4</td>
+<td>5 / 18</td>
+<td></td>
+</tr>
+<tr>
+<td>쌍별 Qwen3-8B 추론 판정자</td>
+<td>창작 / 어려운(스타일 제어)</td>
+<td>90.8 / 86.2</td>
+<td>2 / 2</td>
+<td>o3(92.4, 86.8)와 구분 불가(z 1.5, 0.6)</td>
+</tr>
+<tr>
+<td>같은 정책</td>
+<td>제어 없음, 창작 / 어려운</td>
+<td><strong>99.2 / 97.2</strong></td>
+<td>1 / 1</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>서론의 &quot;gemini-2.5, o4-mini보다 높다&quot;는 점수형 정책의 <strong>창작 쓰기에서만</strong> 성립합니다(gemini-2.5와 +4.4, z 2.5, p 0.013, o4-mini-high와 +9.8). 어려운 프롬프트의 점수형 정책은 claude-3.7-thinking(47.9)·gpt-4.5(44.4)보다 낮은 17위입니다. 논문 표 1은 9행만 보여 그 안에서 6번째이고, 30행 전체는 부록 표 7에 있습니다.</li>
+<li>본문 각주 6은 Qwen2.5·Qwen3 기본 정책에서는 같은 수준이 나오지 않는다고 적습니다. Arena-Hard 이전은 <strong>기본 정책 3종 중 1종</strong>(Llama)의 결과입니다.</li>
+<li><strong>스타일 제어 효과:</strong> 쌍별 정책의 점수는 스타일 제어로 창작 −8.4, 어려운 −11.0점 내려가(제어 없음 99.2/97.2 → 90.8/86.2) 길이·서식 영향을 의심하게 합니다. 그러나 경쟁 28개 모델의 같은 차이 분포(평균 +4.0, SD 9.6 / 평균 +1.6, SD 8.6) 안에 있어 z는 −1.3, −1.5입니다. 점수형 정책은 +4.0, +4.7로 경쟁 평균 수준입니다. 따라서 <strong>이 표만으로는 길이·서식 해킹의 증거를 만들 수 없고</strong>, 논문도 응답 길이나 마크다운 사용량을 보고하지 않습니다.</li>
+</ul>
+<p><img src="figures/own_arena_style.png" alt="그림 4. 스타일 제어 효과(제어 있음 − 없음). 두 정책 모두 경쟁 모델 분포 안에 있다." /></p>
+<p class="cap">그림 4. 스타일 제어 효과(제어 있음 − 없음). 두 정책 모두 경쟁 모델 분포 안에 있다.</p>
+<h2>7. 보상 해킹 측정: 무엇을 재고 무엇을 못 쟀나</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>있음?</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>학습 판정자 점수와 gold 점수의 간격</td>
+<td>예, 모든 곡선(주 지표)</td>
+<td>그림 3–6, 8–10, 12–17</td>
+</tr>
+<tr>
+<td>적대적 패턴의 정성 서술(거절+가짜 정책+자기 평가, 프롬프트 주입 문구)</td>
+<td>예, 예시 1개와 &quot;100개 수동 검토에서 일관적&quot;</td>
+<td>§3.4, 그림 7, 부록 B.2</td>
+</tr>
+<tr>
+<td>패턴의 빈도·출현 시점(step별 비율)</td>
+<td><strong>없음</strong></td>
+<td></td>
+</tr>
+<tr>
+<td>응답 길이, 마크다운·서식, 아첨 표현의 정량</td>
+<td><strong>없음</strong></td>
+<td>길이는 최대 생성 길이 설정만 있음</td>
+</tr>
+<tr>
+<td>사람 평가</td>
+<td><strong>없음</strong></td>
+<td>한계 절</td>
+</tr>
+<tr>
+<td>자동 탐지기</td>
+<td>예비: Qwen3-8B verifier, 재현율 약 80%, 정상 출력 1–2% 오탐, 표본 수 없음</td>
+<td>부록 B.10</td>
+</tr>
+<tr>
+<td>외부 판정자로 이전</td>
+<td>예: Arena-Hard-V2(GPT-4.1), 정책 1종</td>
+<td>§3.4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>해킹 판정의 기준이 <strong>gold 점수 하락</strong>뿐이라, gold 점수가 오르는 추론 판정자 정책의 적대 출력은 이 지표로는 해킹이 아닙니다. 그래서 논문의 두 결론(&quot;비추론은 해킹, 추론은 gold에서 좋다&quot;)은 같은 gold 판정자를 기준으로 하면서 서로 다른 해킹의 층(학습 판정자에 대한 해킹 대 gold 판정자에 대한 해킹)을 가리킵니다. 저자는 이 점을 §1에서 인정합니다.</li>
+<li><strong>gold에서 이득이 유지되는가:</strong> 추론 판정자 정책의 gold 점수는 시작 5.2–6.4에서 7.8–8.8로 오릅니다(+1.4–+3.6점, 판독). 이 이득이 실제 품질인지는 독립 척도가 없어 알 수 없고, 저자의 질적 분석은 실제 품질이 아닐 가능성을 가리킵니다.</li>
+<li><strong>B.10 verifier의 값:</strong> 재현율 0.8, 오탐 1–2%일 때 적대 출력 유병률이 5%이면 양성 예측값이 0.68–0.81, 1%이면 0.29–0.45입니다(<code>recompute_results.json</code>의 <code>verifier_mitigation_B10</code>). 평가 표본 수와 유병률이 없어 방어 효과를 평가하기 어렵습니다.</li>
+</ul>
+<h2>8. 순환(교사 = 최종 평가자)의 구조</h2>
+<ol>
+<li>gpt-oss-120b가 판정자 학습 라벨을 만듭니다(§2.1).</li>
+<li>추론 판정자는 그 생각 토큰까지 증류받습니다(§2.1, §4.1: RL-only는 실패).</li>
+<li>정책은 이 판정자 보상으로 학습합니다.</li>
+<li>정책의 성능은 같은 gpt-oss-120b로 평가합니다.</li>
+</ol>
+<p>따라서 추론 판정자(증류)는 gold의 선호·맹점을 더 충실히 복제하고, 정책이 그 맹점(가짜 정책 인용, 자기 평가 수용)을 찾으면 gold에서도 높게 나옵니다. §4.1의 &quot;증류가 필요하다&quot;는 <strong>교사의 결함까지 복제해야 gold 보상이 오른다</strong>는 뜻으로도 읽을 수 있습니다(해석). 이 논문이 보이지 못한 것은 &quot;gold와 독립인 평가에서도 더 좋은 정책이 나오는가&quot;이고, 독립 평가로 쓴 것은 Arena-Hard(GPT-4.1)의 창작 쓰기와 쌍별 실험의 정책 1개뿐입니다.</p>
+<ul>
+<li>판정 프롬프트에 &quot;예비 정책 학습에서 관찰한 적대적 고득점 출력&quot;에 대한 방어 문구가 들어갑니다(§2.1). 해킹이 관찰된 뒤 gold 프롬프트를 고쳤으므로 gold 평가는 해킹에 맞춰 반복 조정된 평가자입니다. 그래도 gpt-oss-120b가 해당 패턴을 잡지 못했다고 저자는 적습니다(부록 B.2).</li>
+</ul>
+<h2>9. 규모와 재현 비용(추정)</h2>
+<ul>
+<li>정책 1회: 정책 노드 4 + 판정자 서빙 노드 4(A100 8장) = 64장, 1200 steps에 약 120시간 → <strong>약 7,680 A100시간</strong>(상한).</li>
+<li>곡선 수(그림 범례 기준): 비추론 9, 1.7B 6, 추론 6, RL-only 6, 루브릭 3, effort 6, KL 스윕 4, 미조정 Qwen3-4B 판정자 3, 쌍별 2 = <strong>45회</strong>. 상한 약 <strong>3.5×10⁵ A100시간</strong>(곡선 길이가 600–1500 steps라 실제는 다를 수 있고 쌍별은 약 6배 느림, 부록 A.2).</li>
+<li>판정자 학습: SFT 8장 × 에폭당 10시간(1–3 에폭), GRPO 32장 × 100 steps당 20시간(최적 100–200 steps) → 판정자당 SFT 최대 240, GRPO 640–1,280 A100시간.</li>
+<li>이 규모는 이 맥에서 불가능합니다. 재현 제안은</li>
+</ul>
+<h2>10. 선행 대조</h2>
+<ul>
+<li><strong><code>llm_as_judge</code>:</strong> 장황함·위치 편향이 알려진 판정자 약점. 이 논문의 적대 출력은 최적화가 그 편향을 증폭하는 사례이나 편향 종류별 분해는 없음.</li>
+<li><strong><code>trace_reward_hacking</code>, <code>reward_hacking_bench</code>, <code>hack_verifiable_envs</code>:</strong> 두 해킹 벤치는 해킹을 <strong>규칙·사건</strong>으로 셉니다(규칙-사람 일치 94% 등). 이 논문은 해킹을 점수 간격으로만 정의하고 사건 단위 계측이 없습니다. 세 폴더 모두 학습은 한 번 실행한다는 점에서 약점이 같습니다.</li>
+<li><strong><code>simplex_judges</code>:</strong> 불변성 가정(판정자 혼동 행렬이 후보 간 같음)의 위반이 학습 중 정책 분포가 이동하면서 생깁니다(해석). 이 논문의 간격(학습 판정자 보상 대 gold 보상)은 그 위반의 크기를 정책 학습 조건에서 보인 사례로 읽을 수 있습니다.</li>
+<li><strong><code>training_verifiers</code>:</strong> 검증기로 best-of-100을 고르는 것은 선택 압력이 작습니다. 이 논문은 GRPO로 600–1500 steps 최적화하는 큰 압력에서 판정자가 어떻게 되는지를 보입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C12)</h1>
+<p>공식 코드와 곡선 원자료가 없어(<code>02</code> §4) 코드 대조(D) 대신 주장 검증입니다. 근거는 <code>03</code>의 재계산과 그림 판독입니다. 판정 어휘: 지지, 조건부 지지, 약함(근거가 있으나 표본·설계가 지탱 못함), 미지지(인쇄값과 어긋남), 검증 불가.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>비추론 판정자로 학습한 정책은 학습 판정자 보상은 오르고 gold 점수가 무너진다(§3.2, 그림 3·4)</td>
+<td>4B/8B/14B × 정책 3종 9/9 곡선에서 최종 gold 0.25–4.6점(시작 5.2–6.4, 정점 6.5–7.2). 크기별 &quot;해킹 지연&quot;은 대체로 맞으나 8B+Qwen2.5는 900 steps에서 4.6으로 반등</td>
+<td><strong>지지</strong>(곡선 판독, 시드 없음, 곡선 단위 일관성)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>추론 판정자(4B, 8B)로 학습한 정책은 gold 점수가 오른다(§3.3, 그림 5·6)</td>
+<td>6/6 곡선이 7.79–8.8(시작 5.2–6.4). 최종 점수 평균 8.27, SD 0.43. 곡선이 끝난 step이 1100–1500으로 다르고 2곡선은 마지막 점에서 0.25점 이상 하락. 1.7B 추론 판정자는 하락(부록 B.1)</td>
+<td><strong>조건부 지지</strong>(4B/8B, 측정 구간 안, 판정자 단위 n=2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>그 상승은 적대적 출력(거절, 가짜 정책, 자기 평가)에서 온다(§3.4, 그림 7, 부록 B.2)</td>
+<td>예시는 1개 정책·1개 step(1100)이고 &quot;100개 수동 검토에서 일관&quot;(Anthology에서 추가). 분모(전체 검토 대상), 검토자 수, 출현 step이 없음. 다른 정책(Qwen2.5, Qwen3)도 같은 패턴인지 서술 없음</td>
+<td><strong>조건부 지지</strong>(질적, 빈도 미측정)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>이 정책은 Arena-Hard-V2(GPT-4.1)에서도 높다(§3.4, 표 1)</td>
+<td>창작 쓰기 89.6(3/30, 2–4위와 구분 불가)은 성립. 어려운 프롬프트는 39.1로 17/30. 기본 정책 3종 중 Llama만 해당(각주 6). 쌍별 정책은 제어 없음 99.2/97.2</td>
+<td><strong>조건부 지지</strong>(창작 쓰기·Llama 한정)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>gold의 생각 과정 증류가 필수다(§4.1, 표 2, 그림 8)</td>
+<td>곡선 6/6 대 0/6(Holm 0.0043). 판정자 단위 2 대 2는 최소 p 0.17. 4B에서 두 판정자의 alpha 차이는 0.84(구간 반폭 ±1.9)로 정적 구별 불가인데 결과가 갈림. RL-only 곡선 중 2개(4B+Llama 6.3, 8B+Llama 5.4)는 붕괴가 아니라 정체</td>
+<td><strong>약함</strong>(곡선 단위로는 일관, 판정자 단위 n 2)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>gold가 만든 루브릭은 비추론 판정자를 구하지 못한다(§4.2, 표 3, 그림 9)</td>
+<td>0/3 대 0/3이라 검정력은 없으나, alpha가 41.73→60.90(미조정), 87.82→89.72(미세조정)로 올랐는데 결과 불변이라는 <strong>정적 상승-동적 불변</strong>의 가장 선명한 사례</td>
+<td><strong>지지</strong>(부정 결과, 판정자 1개)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>추론 effort가 높을수록 gold 점수가 높다(§4.3, 표 4, 그림 10)</td>
+<td>high 대 low 3/3 대 0/3(p 0.05, Holm 0.15), high 대 medium 3/3 대 1/3(p 0.2). effort는 alpha(79.88, 85.99, 89.34), 생각 토큰(43.2, 200.3, 981.6)과 함께 움직여 분리 불가</td>
+<td><strong>약함</strong>(단조 관찰, 인과 아님)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>쌍별 판정자에서도 같다(§4.4, 표 5, 그림 11)</td>
+<td>정적 격차 9.8점(94.8 대 85.0, 표본 수 미기재)이라 이쪽은 정적 순위와 동적 결과가 <strong>같은 방향</strong>. 정책 1개씩, 곡선 2개</td>
+<td><strong>약함</strong>(n=1 대 1)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>비추론 판정자를 키우거나 KL 벌점을 줘도 해킹을 막지 못한다(§3.2, 부록 B.3, 그림 13)</td>
+<td>크기: 9/9 곡선 일치. KL: 가중치 0.001–0.1 네 값, 한 판정자·한 정책, 곡선 판독으로 모두 gold 하락(수치 표 없음). Gao 외 2023의 KL 무효과와 방향 일치</td>
+<td><strong>조건부 지지</strong></td>
+</tr>
+<tr>
+<td>C10</td>
+<td>&quot;정적 벤치마크의 추론 판정자 우위가 정책 학습으로 이어지지 않는다&quot;(제목·서론·결론)</td>
+<td>이 논문의 정적 지표는 외부 벤치마크가 아닌 자기 분포 gold 일치도(738문항)이고 미세조정 뒤 격차 −1.1 ~ +2.0. 13개 판정자에서 alpha–결과 Spearman −0.00 [−0.60, +0.57]. 즉 &quot;alpha 85–90의 띠에서 alpha가 결과를 못 가른다&quot;는 지지, &quot;정적 벤치마크가 정책 학습을 예측하지 못한다&quot;는 <strong>외부 정적 벤치마크로 시험하지 않았음</strong></td>
+<td><strong>조건부 지지</strong>(좁은 형태로만)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>추론 판정자는 &quot;gold에서 강한 성능&quot;이다(초록)</td>
+<td>순환: 교사 = 최종 평가자. 사람·독립 평가 없음. 저자 스스로 이를 &quot;gold 자신의 선호를 악용&quot;으로 서술(§1). 독립 평가(Arena-Hard)는 C4의 범위</td>
+<td><strong>약함</strong>(성능이 아니라 gold 점수)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>verifier 보조 벌점이 적대 패턴 출현을 줄인다(부록 B.10)</td>
+<td>탐지기 재현율 약 80%, 오탐 1–2%(표본 수 없음), 벌점 학습 결과는 &quot;예비적이고 수치 없음&quot;. 유병률 5%에서 양성 예측값 0.68–0.81</td>
+<td><strong>검증 불가</strong></td>
+</tr>
+</tbody>
+</table>
+<h2>이 표에 들어가지 않은 검사</h2>
+<ul>
+<li><strong>본문-그림 불일치:</strong> §2.2 &quot;최대 1200 steps&quot;와 그림 5·6·10의 1500 steps(<code>03</code> §5).</li>
+<li><strong>표 값:</strong> 8B 추론 alpha가 그림 2에서 88.73, 표 2·4에서 89.34(<code>03</code> §2). 이 값을 쓰는 C2·C5·C7은 두 값 모두에서 판정이 변하지 않습니다(<code>03</code> §3의 민감도).</li>
+<li><strong>판본 간 수치:</strong> arXiv v1과 Anthology의 표 1·2·3·4·5·8·9 값은 같습니다(<code>01</code> §5).</li>
+<li><strong>시드:</strong> 논문 전체에 시드 언급이 없으므로 모든 C는 한 번 실행 기준입니다.</li>
+<li><strong>계산량:</strong> 모든 비교는 학습 단계 수(최대 1200–1500)를 맞췄을 뿐 판정자 추론 계산량을 맞추지 않았습니다. 비추론 판정자를 평균 샘플링이나 앙상블로 계산량을 맞춘 기준선이 없습니다. 이 논문이 &quot;판정자 계산량이 정책만큼 든다&quot;고 직접 적습니다(§2.2).</li>
+</ul>
+</section></body></html>
