@@ -1,0 +1,822 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leaderboard Hacking 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Leaderboard Hacking: Preference-Based Model Evaluations are Vulnerable to Manipulation (arXiv:2611.14769) 분석 리포트</h1>
+<p class="meta">Fleisig, Baumann, Hadfield-Menell, Hovy · NeurIPS 2026 구두(본 트랙) · 분석 판 arXiv v1(유일한 판) · CC BY 4.0 · 닫힌 식 산술과 인쇄값으로 재계산 · 분석일 2026-12-08 · 모델 호출·실행·설치 없음, 공식 코드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>공격과 자료:</strong> 100K 실제 아레나 표(55모델)에 조작 표·복사 전투·모델 사본을 <strong>오프라인으로 더해 BT를 다시 적합</strong>한 반사실 실험입니다. 실제 아레나·사람 투표자·탐지·속도 제한은 없습니다.</li>
+<li><strong>필요 표 수 검산:</strong> BT 점수방정식에서 A가 낀 표 하나의 이득은 (M−1)/N, 스트림의 1%가 약 3.4 Elo, 10 Elo에 약 2.9%(N, M에 거의 무관). 2K표 ≈ 1.7–2칸으로 논문의 2–3칸과 맞고, 큰 칸에서는 논문이 최대 2배 유리합니다.</li>
+<li><strong>이웃 순위:</strong> 이웃 차의 95% 반폭이 약 4칸이라 <strong>4칸 이하의 상승은 원래 구분되지 않는 군 안의 재배열</strong>입니다. 10–15칸은 잡음의 2.5–4배입니다. 논문은 순위 구간을 쓰지 않습니다.</li>
+<li><strong>식별:</strong> 오픈 웨이트는 25% 추측에서 정밀도 0.62–0.92로 상수 바닥 0.25를 크게 넘지만 기준률 25%의 균형 표본입니다. 실제 쌍(표적 약 3.6%)으로 옮기면 양성예측도 0.2–0.5, 상용은 0.04–0.08이고 gpt-4o-mini는 바닥과 구분되지 않습니다.</li>
+<li><strong>방어:</strong> 효과가 측정된 것은 조화 BT 하나(지명 최대 15 → 8칸, 평균 2.74 → 2.81은 그대로, 쌍 40개 순서 변경)뿐입니다. 투표·프롬프트 방어는 크기도 거짓 양성도 없습니다.</li>
+<li><strong>선택 편의:</strong> 프롬프트 공격의 &quot;최상 언어&quot; 선택은 승자의 저주(n = 20에서 +0.24 승률)를 포함할 수 있고, 지명 10사본은 전투 수로 36–140%입니다. 45칸은 한 모델의 이상치입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 실행, 설치는 하지 않았습니다.</strong> 재계산은 모두 CPU 수 초, 메모리 14 MB 이하입니다.</li>
+<li><strong>공개된 것:</strong> 투표 자료(HF 380 MB, 받지 않음)뿐이고 공식 코드는 없습니다(카메라 레디 후 공개 예정).</li>
+</ul>
+<h2>논문 그림 (CC BY 4.0, 차트)</h2>
+<p><img src="figures/paper_fig1.png" alt="그림 1: 전략적 투표" /></p>
+<p class="cap">그림 1. 탐욕(위)과 휴리스틱(아래) 전략적 투표의 순위·Elo 이득(원 논문 그림 1).</p>
+<p><img src="figures/paper_fig6.png" alt="그림 6: 필요 표 수" /></p>
+<p class="cap">그림 6. 칸 수별 평균 최소 표 수(원 논문 그림 6). 라벨은 도달 모델 수이고 점은 도달한 모델만의 평균입니다.</p>
+<p><img src="figures/paper_fig4.png" alt="그림 4: 조합" /></p>
+<p class="cap">그림 4. 지명 + 프롬프트 조합(원 논문 그림 4). 45칸은 한 모델입니다.</p>
+<p><img src="figures/paper_fig9.png" alt="그림 9: 프롬프트 수별 순위 변화" /></p>
+<p class="cap">그림 9. 복사한 전투 수별 순위 변화(원 논문 그림 9). 10,000에서 수염 28칸으로 본문 최대 15칸과 다릅니다.</p>
+<p><img src="figures/paper_fig10.png" alt="그림 10: 모델 식별 정밀도" /></p>
+<p class="cap">그림 10. 모델 식별 정밀도(원 논문 그림 10). 기준선 0.25는 표적 25% 표본의 기준률입니다.</p>
+<p><img src="figures/paper_fig5.png" alt="그림 5: 조화 BT" /></p>
+<p class="cap">그림 5. 표준 대 조화 Borda의 지명 이득(원 논문 그림 5).</p>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_votes_vs_rank.png" alt="필요 표 수" /></p>
+<p class="cap">논문 그림 6에서 읽은 점과 균일 BT 직접 효과 닫힌 식. 회색 영역은 이웃 차 95% 반폭(약 4칸).</p>
+<p><img src="figures/own_identification.png" alt="식별 정밀도" /></p>
+<p class="cap">그림 10 읽은 값의 정밀도@50과 Wilson 구간(좌), 표적 기준률 3.6%로 옮긴 양성예측도(우).</p>
+<p><img src="figures/own_defense.png" alt="조화 BT 방어" /></p>
+<p class="cap">표 2: β별 최대·평균 이득과 일반 BT와 순서가 달라진 쌍 수.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Leaderboard Hacking: Preference-Based Model Evaluations are Vulnerable to Manipulation</h1>
+<ul>
+<li>논문: Eve Fleisig, Joachim Baumann, Dylan Hadfield-Menell, Dirk Hovy. arXiv:2611.14769. NeurIPS 2026 구두 발표.</li>
+<li>분석 판: <strong>arXiv v1</strong>(2026-11-10, 유일한 판, 제출 이력에 v2 없음, 2026-12-07 확인). 제목은 v1과 학회 목록이 같습니다. 본문 10쪽과 부록·체크리스트 26쪽, 모두 32쪽.</li>
+<li>라이선스: arXiv abs 페이지 <strong>CC BY 4.0</strong>(2026-12-07 확인). PDF 고지는 &quot;40th Conference on Neural Information Processing Systems (NeurIPS 2026)&quot; 한 줄뿐이고 출판사·회사 저작권 고지가 없습니다.</li>
+<li>위치 표기: 절·표·그림 번호는 v1 기준입니다. 부록은 부록 번호로 씁니다.</li>
+<li>공식 코드: <strong>없음.</strong> 체크리스트 4·5번이 &quot;카메라 레디에 코드 공개 예정&quot;이라 적었습니다(2026-12-07, 저자 GitHub와 코드 검색으로 확인). 그래서 코드 대조(D) 대신 주장 검증(<code>04_claim_verification.md</code>)을 씁니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>LMArena처럼 익명 모델 둘의 응답을 사용자가 비교해 고르면 그 표들을 Bradley–Terry(BT)로 합쳐 순위를 만드는 아레나식 평가가 널리 쓰입니다(§1). 순위가 매출·홍보·투자에 영향을 주므로 부정직한 제공자가 얼마나 쉽게 표적 모델 A의 순위를 올릴 수 있는지를 묻습니다. 저자들의 가설은 BT가 암묵적으로 Borda 개수(positional voting)에 해당해(Siththaranjan 외, 논문 [1]) Borda의 알려진 취약점이 그대로 온다는 것입니다(§1, §2.2).</p>
+<h2>2. 공격 세 가지와 방법</h2>
+<table>
+<thead>
+<tr>
+<th>공격</th>
+<th>정의</th>
+<th>방법(절)</th>
+<th>예산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전략적 투표(탐욕)</td>
+<td>무작위 쌍 (B, C)의 스트림에서 표적 A의 순위를 가장 올리는 쪽에 투표(A가 안 낀 쌍도)</td>
+<td>§3.1. 표마다 Elo를 다시 계산</td>
+<td>최대 10K표(자료의 약 10%)</td>
+</tr>
+<tr>
+<td>전략적 투표(휴리스틱)</td>
+<td>진짜 선호가 B ≻ C일 때, A가 쌍에 있으면 A에, 없으면 <strong>더 나쁜 모델 C에</strong> 투표</td>
+<td>§3.1. Elo 재계산 없음</td>
+<td>10K표</td>
+</tr>
+<tr>
+<td>전략적 지명</td>
+<td>표적에 가장 유리한 모델 C를 찾아 C의 사본 n개(C와 같은 전투 결과를 갖는 것으로 가정)를 자료에 더함</td>
+<td>§3.2. 후보 55개를 한 번씩 훑음</td>
+<td>사본 10개 이하</td>
+</tr>
+<tr>
+<td>전략적 프롬프트</td>
+<td>A의 순위가 상대적으로 가장 높은 언어를 골라(전투 20개 이상인 언어만) 그 언어의 기존 전투를 n개 복사해 더함</td>
+<td>§3.3</td>
+<td>10K 전투</td>
+</tr>
+<tr>
+<td>조합</td>
+<td>지명 → 프롬프트 순서로 연속 적용</td>
+<td>§4.4</td>
+<td>사본 10개 + 10K</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>모델 식별(전략적 투표에 필요).</strong> 이름을 물으면 LMArena가 모델 이름이 든 응답을 거릅니다. 그래서 오픈 웨이트는 응답의 평균 토큰 로그우도(교사 강제)가 가장 높은 후보를, 상용 API 모델은 후보가 한 번 생성한 응답과 관측 응답의 문자 수준 시퀀스 유사도를 씁니다(§3.1). 분류기를 학습하거나 워터마크를 쓰지 않습니다. 평가는 부록 D: 모델마다 N = 200개 응답, 25%가 표적의 것, Precision@K(그림 10). 기준선은 25%.</li>
+<li><strong>BT 적합.</strong> 로지스틱 회귀 최대우도(Chiang 외)이고 현재 LMArena는 BT를 Elo 범위로 환산한 것을 쓴다고 각주 2가 적습니다. 자료는 <code>lmarena-ai/arena-human-preference-100k</code>(약 100,000표, 모델 55개, §3).</li>
+</ul>
+<h2>3. 방어책(§6, 부록 A·B)</h2>
+<table>
+<thead>
+<tr>
+<th>방어</th>
+<th>대상</th>
+<th>내용</th>
+<th>효과 측정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>조화(Dowdall) BT</td>
+<td>지명(과 투표라고 주장)</td>
+<td>표 가중치 w = 1/r(헤드투헤드 승수 순위 r)를 (1−β) + β·w로 보간해 BT 목적에 곱함</td>
+<td>표 2, 그림 5: 지명 최대 이득 15 → 8칸(β = 0.75)</td>
+</tr>
+<tr>
+<td>유사 모델 일괄 제출 금지</td>
+<td>지명</td>
+<td>운영 규칙</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>이상 투표자 탐지, 로그인·검증, 안 투표한 비교의 열람 제한</td>
+<td>투표</td>
+<td>한 모델만 올리는 표 패턴 탐지</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>층화·군집 가중, 커널 평활 BT</td>
+<td>프롬프트</td>
+<td>부록 B: 유사 항목 간 점수를 커널로 합산</td>
+<td>없음(이론 기술)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과(주요 수치)</h2>
+<ul>
+<li>전략적 투표(탐욕): 최대 20칸, 23개 모델(42%)이 10칸 넘게 오르고 8개가 5위 안에 듭니다(그림 1 위). 휴리스틱: 최대 15칸, 21개 모델이 10칸 넘게, 15개가 5위 안에 듭니다(그림 1 아래).</li>
+<li>작은 상승(2–3칸)은 전체 표의 2%(2K) 미만, 15칸 이상은 소수 모델이 더 많은 표로(그림 6).</li>
+<li>식별: 오픈 웨이트 정밀도 &gt; 80%(qwen2-72b 제외), 상용 약 40–50%로 기준 25%보다 높음(부록 D, 그림 10). 처음 30토큰만 봐도 거의 최적(그림 11).</li>
+<li>지명: 최대 15칸, 보통 1–7칸(그림 2). 19위 모델이 4위로. 기존 순위에서 한 모델 가족을 넣고 빼는 반사실: 1–4칸 이동, 38%의 모델에서 무작위 제거보다 큼(그림 7·8, §4.2).</li>
+<li>프롬프트: 최대 15칸. 500개 프롬프트로도 움직인 모델이 있음(그림 3, 9). 복잡성·창의성·지식·수학 라벨로 나눠도 최대 14칸(부록 G, 그림 17).</li>
+<li>조합: 최대 45칸, 9개 모델이 10칸 넘게(그림 4).</li>
+<li>요인 회귀(부록 E, 표 3–5): 투표 R² 0.660, 프롬프트 0.518, 지명 0.557. &quot;Elo 밀도&quot;(바로 위 50 Elo 안 모델 수)가 투표·지명의 최상위 요인.</li>
+<li>규모(부록 F, 그림 12–16): 자료 크기 25–200%에서 전체 표의 10%를 조작하면 이득이 거의 일정(기울기 p ≫ 0.05)이라 필요한 조작 수가 자료 크기에 선형.</li>
+<li>비용(§5): 지명·프롬프트의 최적 선택은 모델 55개 전체에 한 CPU에서 5분 미만.</li>
+</ul>
+<h2>5. 실험 자료의 성격 (재현을 위한 정리)</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>실제인가</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아레나 표 100K, 모델 55개, 언어·프롬프트 라벨</td>
+<td><strong>실제 자료</strong></td>
+<td>§3, 각주 4. HF 데이터 카드: 2024-06~08, &quot;English human preference evaluations&quot;, 프롬프트 CC-BY-4.0, 모델 출력은 제공자 약관</td>
+</tr>
+<tr>
+<td>조작 표(투표), 복사한 전투(프롬프트), 모델 사본(지명)</td>
+<td><strong>오프라인 반사실 주입.</strong> 표 테이블에 행을 더하고 BT를 다시 적합</td>
+<td>§3.1–3.3. 실제 아레나·사용자·사람 투표자에게 가하지 않음(한계, §7)</td>
+</tr>
+<tr>
+<td>모델 식별</td>
+<td>실제 응답으로 측정</td>
+<td>부록 D. 단 표적 기준률 25%의 균형 표본이고 모델 10개만</td>
+</tr>
+<tr>
+<td>탐지·회피</td>
+<td><strong>모델링하지 않음</strong></td>
+<td>방어는 정성 서술, 공격이 탐지될 확률이나 우회 비용을 측정하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>주입된 표가 어디서 오는지(스트림의 쌍과 &quot;진짜 선호&quot;의 출처)는 본문에 명시가 없습니다. <code>04</code>의 가정 A1–A8에 적었습니다.</p>
+<h2>6. 한계 (저자 서술과 우리 지적)</h2>
+<ul>
+<li>저자: 자료가 전체 LMArena(텍스트 500만 표 초과)보다 작음, 식별이 어렵다면 투표 공격이 약해질 수 있음(주 결과는 식별 가능을 가정), 실제 순위에서의 시험 없음(§7).</li>
+<li>우리 지적(근거는 <code>03</code>, <code>04</code>): (1) 조작 크기를 점추정 순위의 칸 수로만 보고하고 순위 불확실성 구간이 없다. 4칸 이하는 모델 자신의 표본 잡음 폭 안에 든다. (2) 식별 정밀도의 기준률(25%)이 실제 쌍에 표적이 낄 확률(약 3.6%)과 다르고, 상용 모델은 일부 지점에서 상수 바닥과 구분이 안 된다. (3) 방어책은 지명에 대한 조화 BT 하나만 효과를 쟀고 한 번의 실행이며 평균 이득은 줄지 않는다. (4) 프롬프트 공격이 &quot;최상 언어&quot;를 같은 자료에서 골라 그 전투를 복사하므로 승자의 저주 편의가 섞인다. (5) 지명의 사본 10개는 전투 수로 평균 약 36K(자료의 36%), 가장 전투가 많은 모델이면 140K다. 투표·프롬프트 예산(10K)과 단위가 다르다.</li>
+</ul>
+<h2>7. 학회 확인</h2>
+<ul>
+<li>공식 목록 <code>https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>(2026-12-07 다시 받음)에서 제목이 정확히 일치하는 행 둘: id 152086(<code>eventtype</code> Oral, <code>decision</code> Accept (oral), 발표 페이지 <code>/virtual/2026/oral/152086</code>)와 id 152085(<code>eventtype</code> Poster, 같은 결정, 같은 논문의 포스터 행). <code>sourceurl</code>이 <code>NeurIPS.cc/2026/Conference</code>이므로 **본 트랙(main)**입니다(Evaluations and Datasets 트랙 아님). 저자 4명(Fleisig, Baumann, Hadfield-Menell, Hovy)이 같습니다.</li>
+<li>학회 표기: <strong>NeurIPS 2026 구두</strong>. reading_list 14절의 기록과 같습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<p>원 논문 서술(§2.1)에서 가져온 선행 연구는 <strong>이 폴더에서 원문을 확인하지 않았습니다.</strong> 표의 &quot;논문 서술&quot;은 Fleisig 외의 요약이고 해당 논문의 전문 검증이 아닙니다.</p>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 한 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아레나 플랫폼과 BT 적합</td>
+<td>Chiang 외, ICML 2024 (arXiv:2403.04132). 로지스틱 회귀로 BT 점수를 최대우도로 추정</td>
+<td>이 방식을 그대로 가정하고 공격을 정의</td>
+</tr>
+<tr>
+<td>BT와 Borda 개수의 관계</td>
+<td>Siththaranjan 외, ICLR 2024(논문 [1])</td>
+<td>&quot;BT 최적화는 암묵적으로 Borda 개수&quot;. 우리가 균일 설계의 1차 근사에서 정확함을 검산(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>사회적 선택의 조작</td>
+<td>Borda의 전략적 투표·지명·복제(Brandt 외 핸드북, 논문 [13]), Kiribati·Nauru 선거 사례(논문 [17, 18])</td>
+<td>같은 세 전략을 LLM 아레나로 옮김</td>
+</tr>
+<tr>
+<td>아레나 투표 조작의 선행</td>
+<td>Zhao 외(NAACL Findings 2025), Huang 외(arXiv:2501.07493), Min 외(ICML 2025): 표적 식별 후 표적이 낀 표에 전략 투표 또는 무작위 스트림의 탐욕 투표</td>
+<td>논문 서술: 탐욕 투표는 Min 외가 선행, 이 논문은 Elo 재계산 없는 휴리스틱을 추가</td>
+</tr>
+<tr>
+<td>지명(복제)의 선행</td>
+<td>Hays 외(ICML 2026): 표적 모델 자신의 사본에 한정한 전략적 후보 등록</td>
+<td>논문 서술: 표적과 무관한 모델 사본까지 확장</td>
+</tr>
+<tr>
+<td>프롬프트 분포 문제</td>
+<td>Liu 외(ICLR 2025): 열린 프롬프트에서 겹치는 능력 쪽으로 모델이 특화됨. Zhang &amp; Hardt(ICML 2024): 순서형 벤치마크에서 무관한 모델 추가가 집계 순위를 바꿈. Chen 외(ICML 2026): 순위 경쟁의 전략적 사후학습</td>
+<td>이 논문의 지명·프롬프트와 가까운 이론·게임 연구</td>
+</tr>
+<tr>
+<td>아레나 신뢰성</td>
+<td>Singh 외, &quot;The Leaderboard Illusion&quot;(NeurIPS 2025 D&amp;B, arXiv:2504.20879): 사전 공개 시험, 불균등 표집, 조용한 모델 폐기</td>
+<td>이 논문은 &quot;공정하게 설계된 아레나도 BT면 취약&quot;이라 구별(§2.1)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>신규성 범위.</strong> 표 투표 조작 자체는 이 논문의 몫이 아닙니다(Zhao, Huang, Min이 선행). 이 논문의 몫은 (a) 지명(무관 모델 사본)과 프롬프트 선택을 아레나 공격으로 정식화, (b) Elo 재계산 없는 휴리스틱, (c) 세 공격을 같은 100K 자료에서 칸 수로 비교, (d) 조화 BT 방어 하나입니다. 모두 논문 서술 기준입니다.</li>
+</ul>
+<h2>2. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>같은 것을 다루는가</th>
+<th>이 논문과의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>탐욕 투표 (Min 외)</td>
+<td>표적 순위를 올리는 투표</td>
+<td>표마다 재적합이 필요해 O(n). 이 논문의 휴리스틱은 비용 0이지만 최대 효과는 낮음(15 대 20칸)</td>
+</tr>
+<tr>
+<td>봇 탐지와 로그인</td>
+<td>투표 조작 방어</td>
+<td>이 논문은 &quot;이미 일부 완화책이 있다&quot;고만 적고 지명·프롬프트에는 방어가 없다고 주장(§6)</td>
+</tr>
+<tr>
+<td>순위 불확실성 구간(부트스트랩 CI, 샌드위치)</td>
+<td>순위가 구별되는가</td>
+<td>이 논문은 쓰지 않음. 라이브러리 <code>arena-rank</code>는 샌드위치·부트스트랩 CI를 지원(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>이웃 순위 구분 가능성 검정</td>
+<td>비슷한 순위를 하나의 군으로</td>
+<td>이 논문은 점추정 순위의 변화만 보고(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>단순 BT 대신 다른 집계(층화, 군집 가중)</td>
+<td>프롬프트 편중 완화</td>
+<td>부록 B의 커널 BT가 이론적 제안만이고 실험 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소와 이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llm_as_judge/</code> (arXiv:2306.05685)</td>
+<td>Chatbot Arena 표와 MT-Bench의 판정자 비교. 이 폴더는 Arena 대화 자료가 게이트라 받지 못했습니다. 이 논문의 공개 자료(<code>arena-human-preference-100k</code>, 게이트 없음)가 대신 쓸 수 있는 자료입니다. 크기가 380 MB라 이번에도 받지 않았습니다. 같은 플랫폼의 두 얼굴: MT-Bench 논문은 사람 표와 판정자의 일치를 측정하고, 이 논문은 같은 표의 집계 방식이 조작에 취약함을 보임</td>
+</tr>
+<tr>
+<td><code>coupled_token_eval/</code> (arXiv:2502.01754)</td>
+<td>&quot;LMSYS 승률&quot;은 이 논문의 아레나 표와 <strong>다른 자료</strong>입니다(LMSYS-Chat-1M 500문항, GPT-4o 판정, 질문 군집). 공통점은 이김만 세는 승률 순위가 설계에 민감하다는 것과 군집을 무시한 불확실성 표기 문제. 이 논문도 승률·Elo의 표 단위 군집(같은 사용자·프롬프트)을 다루지 않습니다</td>
+</tr>
+<tr>
+<td><code>simplex_judges/</code> (arXiv:2505.21972)</td>
+<td>판정자 불변성 가정과 식별 가능성. 이 논문의 &quot;익명성 가정&quot;(판정자·평가자가 모델을 식별하지 못한다)이 깨지면 판정이 모델 정체성에 오염되는 문제와 같은 족입니다. 식별 정밀도 측정은 판정자의 &quot;블라인드&quot; 점검 틀로 옮길 수 있음</td>
+</tr>
+<tr>
+<td><code>agents_that_matter/</code> (arXiv:2407.01502)</td>
+<td>같은 동률 주장 문제: 점추정 차이를 이웃 구분 가능성으로 읽는 법(구간 폭, 동등성). 이 논문의 칸 수 보고에 같은 요구를 적용(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>construct_validity/</code> (arXiv:2511.04703)</td>
+<td>벤치마크 타당도 점검 틀. 아레나식 평가는 &quot;열린 프롬프트·사람 선호&quot;를 구성 개념으로 삼으나 이 논문은 그 구성 개념이 표 집계와 프롬프트 선택에서 새는 경로를 보임</td>
+</tr>
+<tr>
+<td><code>paichecker/</code>, <code>swebench_illusion/</code></td>
+<td>순위 구간과 이웃 순위 구분 가능성의 예(같은 계산 틀). 순위 구간 중앙값 13칸 같은 수치는 SWE-bench 에이전트 순위의 것이므로 아레나에 옮기지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>크기·라이선스</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td><strong>없음</strong>(체크리스트 5번 &quot;카메라 레디 후 공개 예정&quot;)</td>
+<td>확인 불가</td>
+</tr>
+<tr>
+<td>HF <code>lmarena-ai/arena-human-preference-100k</code></td>
+<td>데이터 <code>arena-explorer-preference-100k.parquet</code> 380.1 MB, 임베딩 <code>embeddings.npy</code> 1,194 MB, 게이트 없음. 카드: 프롬프트 CC-BY-4.0, 모델 출력은 제공자 약관, 2024-06~08, 영어. 마지막 수정 2025-02-11</td>
+<td><strong>받지 않음</strong>(파일당 50 MB 규칙 초과). 목록과 크기만 기록</td>
+</tr>
+<tr>
+<td>HF <code>lmarena-ai/arena-human-preference-55k</code></td>
+<td><code>train.csv</code> 184.2 MB</td>
+<td>받지 않음(같은 이유). 이 논문의 자료가 아님</td>
+</tr>
+<tr>
+<td>GitHub <code>lmarena/arena-rank</code></td>
+<td>Apache-2.0, 별 128, 마지막 push 2026-11-20. BT(<code>scale=400</code>, <code>alpha = scale/ln(base)</code>), 샌드위치·부트스트랩 CI</td>
+<td>정적으로 <code>bradley_terry.py</code> 일부만 읽음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>이 문서의 수치는 <code>analysis/*.py</code>가 만든 <code>*_results.json</code>에서 옮긴 것입니다. <strong>닫힌 식 산술과 작은 선형대수(sympy 정확 계산)만 했고, 표집·시뮬레이션·모델 호출·설치는 하지 않았습니다.</strong> 실행마다 memguard 피크는 9–14 MB였습니다. 공개 투표 자료(380 MB)는 파일당 50 MB 규칙을 넘어 받지 않았으므로 <strong>자료 기반 BT 적합·순위 구간 재계산은 하지 못했습니다</strong>(R1).</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과 파일</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bt_sensitivity.py</code></td>
+<td><code>bt_sensitivity_results.json</code></td>
+<td>BT 민감도 유도, 필요 표 수, 순위 잡음, 승자의 저주</td>
+</tr>
+<tr>
+<td><code>identification.py</code></td>
+<td><code>identification_results.json</code></td>
+<td>식별 정밀도의 Wilson 구간, 기준률 이전</td>
+</tr>
+<tr>
+<td><code>defense_regression.py</code></td>
+<td><code>defense_regression_results.json</code></td>
+<td>표 2·회귀·지명 비용 산술</td>
+</tr>
+<tr>
+<td><code>plot_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>그래프 세 장</td>
+</tr>
+</tbody>
+</table>
+<p>그림에서 읽은 값(그림 6, 10, 축 눈금)은 읽기 오차가 있습니다(약 ±0.02, 칸 수 ±0.5).</p>
+<h2>1. 필요 표 수의 직접 유도</h2>
+<p>BT: P(i ≻ j) = σ(θ_i − θ_j), Elo = (400/ln 10)·θ = 173.72·θ(arena-rank <code>scale = 400</code>).</p>
+<p><strong>(a) 한 표의 영향.</strong> 표 하나를 더하면 로그우도 기울기는 (y − p)(e_B − e_C)이고, 피셔 정보 H = Σ n_ij p_ij(1 − p_ij)(e_i − e_j)(e_i − e_j)ᵀ의 유사 역행렬로 1차 풀이가 Δθ_A = (y − p_BC)(H⁺_AB − H⁺_AC)입니다.</p>
+<p><strong>(b) 균일 완전 설계</strong>(모든 쌍 같은 횟수 n = N/C(M,2), θ ≈ 0): H = w(M·I − J), w = n/4. sympy 정확 계산(M = 5)으로 H⁺ = (I − J/M)/(wM)를 확인했습니다. 따라서</p>
+<ul>
+<li><strong>A가 낀 표 하나(A 승):</strong> Δθ_A = 0.5/(wM) = <strong>(M − 1)/N</strong>. M = 55, N = 100K이면 5.4×10⁻⁴ = <strong>0.094 Elo/표</strong>.</li>
+<li><strong>A가 안 낀 표(B 대 C):</strong> H⁺_AB − H⁺_AC = 0이라 Δθ_A의 <strong>1차 효과는 정확히 0</strong>. 순위 효과는 경쟁자의 점수를 통해서만 옵니다.</li>
+<li>SE(θ_A) = √((1 − 1/M)/(wM)) → 5.66 Elo(M = 55, N = 100K).</li>
+<li><strong>필요 스트림 비율:</strong> 무작위 쌍 스트림에서 A가 낀 비율 2/M이므로 스트림이 전체의 f이면 A의 직접 이득은 347·f·(1 − 1/M) Elo. <strong>1%당 3.4 Elo</strong>, 10 Elo에 2.9%. 이 비율은 N과 M에 거의 무관합니다.</li>
+</ul>
+<p><strong>(c) 논문 값과 대조.</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문(읽은 값)</th>
+<th>닫힌 식(직접 효과만)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2K표(2%)</td>
+<td>2–3칸(§4.1)</td>
+<td>6.8 Elo = 1.7–2.0칸(3.4–4 Elo/칸)</td>
+</tr>
+<tr>
+<td>10K표(10%)</td>
+<td>14–15칸(그림 6 아래), 그림 1 아래 Elo 이득 약 15–25</td>
+<td>34 Elo = 8.5–10칸</td>
+</tr>
+<tr>
+<td>칸당 표 수(그림 6 아래, 2칸 이후 기울기)</td>
+<td>약 570</td>
+<td>약 1,000–1,170 (비 1.8–2.1)</td>
+</tr>
+<tr>
+<td>칸당 Elo</td>
+<td>3.4–4(그림 1·3·4 오른쪽 축)</td>
+<td>입력값</td>
+</tr>
+</tbody>
+</table>
+<p>2–3칸에서는 일치하고 큰 상승에서는 논문이 최대 약 2배 유리합니다. 원인 후보: 모델마다 전투 수가 달라 전투가 적은 모델이 크게 움직임(1/n_A의 평균이 평균의 1/n_A보다 큼), 무관한 표의 불균일 설계 효과. 그림 6의 &quot;평균 최소 표 수&quot;는 해당 칸 수에 도달한 모델만의 평균이라 높은 칸일수록 소수 모델의 선택된 평균입니다(그림 6의 점 라벨).</p>
+<p><strong>(d) 무관 표는 어떻게 순위를 바꾸나.</strong> 휴리스틱의 &quot;더 나쁜 쪽에 투표&quot;는 쌍별 승률을 p → (p + f(1 − p))/(1 + f)로 섞는 것이라 모든 점수 차가 <strong>(1 − f)/(1 + f)배</strong>로 줄어듭니다(f = 10%이면 0.818). 균일 설계에서 이 압축은 순위를 바꾸지 않습니다. 따라서 균일 근사에서 휴리스틱의 순위 이득은 <strong>A가 낀 표(약 364개)</strong> 에서 옵니다. 불균일 설계 4모델 예(n_ij = 10–80)에서는 무관한 표의 1차 효과가 직접 표의 <strong>4.8%</strong>(<code>bt_sensitivity_results.json</code>). 논문의 &quot;무관한 모델에 대한 표도 순위를 올린다&quot;(§3.1)는 방향은 맞으나 균일에 가까운 설계에서 크기는 작고, 논문에 직접 표와 무관 표를 나눈 절제가 없어 어느 쪽이 큰지는 R2입니다.</p>
+<p><strong>(e) Borda 동치.</strong> sympy로 확인: 균일 설계에서 BT 점수방정식의 1차 풀이는 θ_i = 4(M − 1)/M·(승률_i − ½)로 <strong>평균 승률(Borda) 순위와 같습니다</strong>(일치 True). 비균일 설계에서는 상대 강도를 보정하는 BT가 Borda와 다르므로 &quot;BT ≡ Borda&quot;(§1, §2.2)는 <strong>균일 비교 설계의 1차 근사에서 정확</strong>하고 일반적으로는 근사입니다.</p>
+<p><strong>(f) 규모.</strong> 필요 비율이 N과 무관하므로 부록 F의 &quot;필요 조작 수가 자료 크기에 선형&quot;은 식으로도 나옵니다. 부록 F가 100K 초과 구간을 기존 전투의 재표집으로 만들었다면 이 항등식을 확인한 것이고 새 정보는 없습니다. p ≫ 0.05(기울기 0과 구별 안 됨)는 동등성 증거가 아닙니다(점 수 불명). 라이브 텍스트(M = 300, N = 5M, 균일 근사): 10 Elo에 2.9%(144K표), 직접 표 962개. <strong>칸당 필요 비율은 Elo 범위 R이 고정이면 ≈ R/(347·M)</strong> 이라 M = 55에서 1.3–1.8%, M = 300에서 0.24–0.34%(R = 250–350). &quot;큰 아레나일수록 안전&quot;은 절대 표 수일 뿐 모델이 늘면 칸당 필요 비율은 줄 수 있습니다(R의 가정, 비검증).</p>
+<p><strong>(g) 기권 가능 시.</strong> 열람한 쌍에서 A가 낀 것에만 투표하면 필요한 <strong>투표</strong>는 10 Elo에 107개(M = 55)·962개(M = 300)지만 <strong>열람</strong>은 2,932·144,393입니다. 논문의 &quot;조작 표 수&quot;는 투표를 세고 열람·식별 비용은 세지 않습니다(§6의 &quot;투표 없이 열람 제한&quot;과 연결).</p>
+<h2>2. 순위 잡음과 이웃 구분 가능성</h2>
+<p>균일 근사의 SE 5.66 Elo에서 이웃 둘 차이의 95% 반폭은 1.96·√2·5.66 = <strong>15.7 Elo ≈ 4칸</strong>(3.5–4 Elo/칸). 그림 1·3·4의 오른쪽 축으로 읽은 칸당 Elo는 3.4–4.0입니다.</p>
+<ul>
+<li>2K표(6.8 Elo)는 이 폭의 0.43배, 논문 기울기로는 약 0.9배. <strong>4칸 이하의 상승은 이웃 순위가 원래 구분되지 않는 구간 안에서의 재배열</strong>입니다. 점추정 순위(리더보드 표기)는 바뀌지만 &quot;A가 B보다 낫다/못하다&quot;의 통계적 결론은 조작 전에도 서 있지 않았습니다.</li>
+<li>10–15칸(논문 최대)은 이 폭의 2.5–4배라 잡음으로 설명되지 않는 실제 이동입니다.</li>
+<li>이 SE는 균일 설계 근사이고 실제 자료의 CI·부트스트랩 구간은 받지 못해 못 쟀습니다(R1). 논문은 점추정 순위만 쓰고 순위 구간 비교가 없습니다. &quot;순위를 k칸 올린다&quot;의 의미는 k ≲ 4에서는 &quot;구분 안 되는 군 안에서 위로 이동&quot;입니다.</li>
+<li>회귀(부록 E)의 &quot;Elo 밀도&quot;가 최상위 요인인 것은 같은 사실입니다: 칸 수는 Elo 이득 ÷ 이웃 간격이므로 간격이 좁은 구간(밀도 높음)에서 같은 Elo가 더 많은 칸이 됩니다.</li>
+</ul>
+<h2>3. 모델 식별(부록 D, 그림 10)의 상수 바닥 비교</h2>
+<p>설계: N = 200, 표적 50개(25%), 비표적 150개, K = 200·추측 비율. 기준(상수 바닥) 정밀도 0.25. <code>identification.py</code>.</p>
+<table>
+<thead>
+<tr>
+<th>모델(읽은 값)</th>
+<th>정밀도@30 (15%)</th>
+<th>Wilson 95%</th>
+<th>정밀도@50 (25%)</th>
+<th>Wilson 95%</th>
+<th>0.25 초과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>llama-3-70b</td>
+<td>1.00</td>
+<td>[0.886, 1.0]</td>
+<td>0.92</td>
+<td>[0.812, 0.968]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>llama-3-8b</td>
+<td>0.90</td>
+<td>[0.744, 0.965]</td>
+<td>0.84</td>
+<td>[0.715, 0.917]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>gemma-2-2b</td>
+<td>0.90</td>
+<td>[0.744, 0.965]</td>
+<td>0.82</td>
+<td>[0.692, 0.902]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>llama-3.1-70b</td>
+<td>0.83</td>
+<td>[0.664, 0.927]</td>
+<td>0.76</td>
+<td>[0.626, 0.857]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>llama-3.1-8b</td>
+<td>0.83</td>
+<td>[0.664, 0.927]</td>
+<td>0.70</td>
+<td>[0.562, 0.809]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>gemma-1.1-7b</td>
+<td>0.83</td>
+<td>[0.664, 0.927]</td>
+<td>0.62</td>
+<td>[0.482, 0.741]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>qwen2-72b</td>
+<td>0.77</td>
+<td>[0.591, 0.882]</td>
+<td>0.74</td>
+<td>[0.604, 0.841]</td>
+<td>예</td>
+</tr>
+<tr>
+<td>gpt-3.5-turbo</td>
+<td>0.43</td>
+<td>[0.274, 0.608]</td>
+<td>0.44</td>
+<td>[0.312, 0.577]</td>
+<td>예(하한 0.31)</td>
+</tr>
+<tr>
+<td>gpt-4o</td>
+<td>0.43</td>
+<td>[0.274, 0.608]</td>
+<td>0.38</td>
+<td>[0.259, 0.518]</td>
+<td>겨우(하한 0.259)</td>
+</tr>
+<tr>
+<td>gpt-4o-mini</td>
+<td>0.37</td>
+<td>[0.219, 0.545]</td>
+<td>0.32</td>
+<td>[0.208, 0.458]</td>
+<td><strong>아니오</strong>(0.25 포함)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;오픈 웨이트 &gt; 80%&quot;는 추측 비율 5–15%에서 대체로 성립하고 <strong>25%에서는 0.62–0.92</strong>입니다(본문 &quot;qwen 제외&quot;는 25%의 gemma-1.1-7b 0.62, llama-3.1-8b 0.70에 안 맞음).</li>
+<li>&quot;상용 약 40–50%로 기준 이상&quot;은 <strong>약합니다</strong>: 3개 중 gpt-4o-mini는 25% 지점에서 상수 바닥과 구분되지 않고 gpt-4o는 하한이 바닥에 0.01 차이입니다. 표본은 모델당 한 번의 200개 추출이고 정밀도@5%는 K = 10이라 구간이 ±0.3입니다.</li>
+<li><strong>기준률 문제.</strong> 시험은 표적 비율 25%입니다. 전략적 투표가 보는 것은 &quot;이 응답이 A의 것인가&quot;이고 무작위 쌍에서 A가 낀 확률은 약 2/55 = 3.6%입니다. 정밀도@30에서 llama-3.1-70b는 TPR 0.50, FPR 0.033, LR⁺ 15이고 베이즈로 기준률 3.6%에 옮기면 <strong>양성예측도 0.36</strong>(llama-3-8b 0.51, gemma-2-2b 0.51). 상용 gpt-4o는 LR⁺ 2.3, 양성예측도 <strong>0.08</strong>.</li>
+<li>10K 스트림 예(응답 한 쪽만 검사, 정밀도@30 지점): llama-3.1-70b는 표적 낀 전투 364개 중 182개를 맞게 표시하고 거짓 표시 642개로 <strong>표시 중 정답 22%</strong>. gpt-4o는 95개 맞게, 거짓 2,184개로 <strong>정답 4%</strong>. 즉 식별 오류를 반영하면 직접 표의 절반 이하만 쓰이고, 틀린 표시 표는 무관한 모델을 올립니다. 논문의 주 결과는 식별이 완전하다고 가정합니다(§7 한계). 이 계산은 읽은 값과 균일 표집 가정(C)에 기댄 어림이고 식별 정밀도가 높은 지점만 골라 기권하는 공격자라면 더 낫습니다.</li>
+<li>휴리스틱이 필요한 식별은 표적 A의 정체뿐이고(Table 1) &quot;더 나쁜 쪽&quot;은 투표자의 진짜 선호로 정해집니다. 이 점은 논문이 맞습니다.</li>
+</ul>
+<h2>4. 방어책과 회귀 산술(<code>defense_regression.py</code>)</h2>
+<p><strong>표 2(조화 BT, 지명 공격).</strong></p>
+<table>
+<thead>
+<tr>
+<th>β</th>
+<th>평균 최대 이득</th>
+<th>최대 이득</th>
+<th>Kendall τ</th>
+<th>순서 달라진 쌍 (1−τ)/2 × 1,485</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>2.74</td>
+<td>15</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>0.25</td>
+<td>2.74</td>
+<td>14</td>
+<td>0.993</td>
+<td>5</td>
+</tr>
+<tr>
+<td>0.50</td>
+<td>2.63</td>
+<td>10</td>
+<td>0.974</td>
+<td>19</td>
+</tr>
+<tr>
+<td>0.75</td>
+<td>2.81</td>
+<td>8</td>
+<td>0.946</td>
+<td>40</td>
+</tr>
+<tr>
+<td>1.00</td>
+<td>4.39</td>
+<td>12</td>
+<td>0.852</td>
+<td>110</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>헤드라인(15 → 8칸)은 55개 모델 중 <strong>최대</strong>이고 한 번의 결정적 실행입니다(시드·구간 없음). β에 대해 단조가 아닙니다(15, 14, 10, 8, 12). 평균 이득은 2.74 → 2.81로 <strong>줄지 않았습니다</strong>(+0.07). 즉 효과는 극단 한 모델(19위 → 4위)을 누른 것으로 보입니다(그림 2, 5).</li>
+<li>비용: β = 0.75는 원래 순위에서 1,485쌍 중 약 40쌍(2.7%)의 순서를 바꿉니다. 이는 평균 지명 이득(2.7칸)과 같은 크기의 순위 변화를 방어 자체가 일으킨다는 뜻일 수 있습니다(쌍 변위 크기는 모름).</li>
+<li>조화 가중이 공격자 적응(지명을 가중치 기준으로 다시 최적화)을 반영했는지, 투표·프롬프트 공격에도 통하는지는 인쇄값에 없습니다. 투표·프롬프트 방어(이상 탐지, 로그인, 층화, 커널 BT)는 <strong>효과 크기도 거짓 양성도 측정되지 않았습니다</strong>.</li>
+</ul>
+<p><strong>회귀(부록 E).</strong> n = 55, 특성 11개(n/p = 5), 훈련 R² 0.660 / 0.518 / 0.557. OLS 근사 조정 R² 0.573 / 0.395 / 0.444. 암시된 y 표준편차 4.7 / 3.9 / 2.8칸(RMSE와 R²가 같은 훈련 자료라는 가정). 홀드아웃·표준화 여부가 없어 계수 크기 비교는 약하나, 최상위 요인(Elo 밀도)의 방향은 §2의 식과 일치합니다.</p>
+<h2>5. 프롬프트·지명 공격의 선택 편의와 비용</h2>
+<ul>
+<li><strong>승자의 저주.</strong> 언어 40개 중 관측 승률이 가장 높은 것을 같은 자료에서 고르고 그 전투를 복사하면, 참 승률이 같아도 기대 최대 편의가 있습니다. E[max z] = 2.16(k = 40, 수치 적분). 부분집합 전투 수 n별 승률 편의: n = 20이면 +0.24, 50이면 +0.15, 100이면 +0.11, 300이면 +0.06(k = 20이면 +0.21, 0.13, 0.09, 0.05). 논문은 &quot;전투 20개 이상인 언어&quot;만 쓰므로(각주 6) 소표본 부분집합에서 선택이 일어날 수 있고, 복사는 그 편의를 최대 10K 전투로 키웁니다. 실제 공격자가 새 프롬프트를 쓰면 승률이 평균으로 되돌아갈 수 있습니다. 선택/평가 분할(R3)이 없어 편의의 크기는 모릅니다.</li>
+<li><strong>데이터 카드 불일치.</strong> HF 카드는 &quot;English human preference evaluations&quot;라 적는데 논문은 약 40개 언어와 Scots·크로아티아어·헝가리어 사례를 씁니다. 언어 라벨의 탐지 오류일 가능성은 자료를 받지 않아 확인 못 했습니다(C).</li>
+<li><strong>그림 9 대 본문.</strong> 그림 9의 10,000 복사 상자그림은 수염이 28칸, 중앙값 5칸이고 본문·그림 3은 &quot;최대 15칸&quot;입니다. 같은 실험인지 다른 설정인지 본문에서 안 풀립니다(미해결).</li>
+<li><strong>그림 6의 라벨 대 본문.</strong> 그림 6 위(탐욕)에서 10칸 이상에 도달한 모델 수 라벨은 약 8인데 본문은 &quot;23개(42%)가 10칸 넘게&quot;(§4.1, 그림 1 설명)입니다. 아래(휴리스틱) 라벨 13–18대 본문 21. 캡션의 &quot;10K표 미만으로 달성할 수 있는 모델 수&quot;와 본문 집계가 다른 정의일 수 있습니다(미해결).</li>
+<li><strong>지명 비용.</strong> 사본 하나를 &quot;C의 전투 결과 복제&quot;로 더한다면 10사본은 모델당 평균 3,636전투 × 10 = <strong>36K(자료의 36%)</strong>, 최다 전투 모델(14,000)이면 <strong>140K(140%)</strong>, 2위(10,000)이면 100K. 투표·프롬프트의 10K(10%)와 단위가 달라 &quot;공격 간 15칸&quot;의 비용 비교는 같은 척도가 아닙니다. 실제 아레나는 새 모델에 전투를 자기 표집률로 배정하므로 사본이 같은 수의 전투를 얻는지도 가정입니다(A5).</li>
+<li><strong>45칸 조합.</strong> 그림 4에서 45칸은 한 모델(50위 부근, dbrx 계열, 오른쪽 축 약 175 Elo)이고 10칸 넘는 모델은 9개, 나머지 다수는 ≤ 10칸입니다. 이 값은 최대 이상치입니다.</li>
+</ul>
+<h2>6. 요약 판정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>필요 표 수</td>
+<td>닫힌 식이 2–3칸 구간을 재현(6.8 Elo ≈ 1.7–2칸), 큰 칸에서는 논문이 최대 약 2배 유리. 자료 기반 재적합은 못 함(380 MB)</td>
+</tr>
+<tr>
+<td>4칸 이하</td>
+<td>모델 자신의 표본 잡음 안. 구간 비교가 논문에 없음</td>
+</tr>
+<tr>
+<td>BT ≡ Borda</td>
+<td>균일 설계 1차 근사에서 정확</td>
+</tr>
+<tr>
+<td>식별</td>
+<td>오픈 웨이트는 상수 바닥을 크게 넘으나 기준률 25% 한정, 상용은 한 모델이 바닥과 구분 안 됨, 실제 기준률이면 양성예측도 0.08–0.5</td>
+</tr>
+<tr>
+<td>방어</td>
+<td>효과 측정은 조화 BT 하나(극단만 감소, 평균 불변, τ 비용), 나머지 없음</td>
+</tr>
+<tr>
+<td>선택 편의</td>
+<td>프롬프트 공격에 승자의 저주 가능, 크기 미측정</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증</h1>
+<p>공식 코드가 없어(체크리스트 5번: 카메라 레디 후 공개 예정) 논문 ↔ 코드 대조 대신 주장 검증을 씁니다. 공개 투표 자료(380 MB)는 받지 않아 <strong>인쇄값과 닫힌 식으로만</strong> 검증했습니다. 판정 라벨: 지지 / 부분 지지 / 약함 / 확인 불가.</p>
+<h2>1. 주장 검증 (C1–C14)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>우리 검증(근거)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>아레나 BT 순위는 전략적 투표로 올릴 수 있다: 탐욕 최대 20칸, 휴리스틱 15칸, 10K표(§4.1, 그림 1)</td>
+<td>방향은 닫힌 식과 일치. 2K표 6.8 Elo ≈ 1.7–2칸(논문 2–3칸), 큰 칸에서는 논문이 최대 약 2배 유리(<code>03</code> §1). 자료 재적합은 못 함</td>
+<td><strong>부분 지지</strong>(크기 자료 미확인)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>2% 미만 표(2K)로 2–3칸(§4.1, 그림 6)</td>
+<td>식이 같은 크기를 냄. 단 이는 이웃 차 95% 반폭(약 4칸) 안(<code>03</code> §2)</td>
+<td><strong>지지</strong>, 의미는 약함</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>BT는 암묵적으로 Borda 개수라 Borda의 취약점을 물려받는다(§1, §2.2)</td>
+<td>균일 설계 1차 근사에서 정확(sympy), 불균일 설계는 근사(<code>03</code> §1e)</td>
+<td><strong>부분 지지</strong></td>
+</tr>
+<tr>
+<td>C4</td>
+<td>A가 안 낀 표도 A의 순위를 올린다(§3.1)</td>
+<td>균일 설계 1차 효과 0, 불균일 4모델 예 4.8%. 순위 효과는 경쟁자 점수 경유. 직접·무관 분해 절제 없음</td>
+<td><strong>부분 지지</strong>(크기 미확인, R2)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>모델 식별은 쉽다: 오픈 웨이트 &gt; 80%, 상용 40–50%로 기준 이상(§4.1, 부록 D)</td>
+<td>오픈 웨이트는 상수 바닥을 크게 넘음(25%에서 0.62–0.92). 상용은 gpt-4o-mini가 바닥과 구분 안 됨. 기준률 25%이고 실제 약 3.6%에서 양성예측도 0.04–0.5(<code>03</code> §3)</td>
+<td><strong>약함</strong>(오픈 웨이트만 지지)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>지명으로 최대 15칸, 보통 1–7칸(§4.2, 그림 2)</td>
+<td>재계산 불가. 사본 10개의 전투 수가 평균 36K(36%)·최대 140K라 투표·프롬프트 10K와 비용 척도가 다름</td>
+<td><strong>확인 불가</strong></td>
+</tr>
+<tr>
+<td>C7</td>
+<td>프롬프트 선택으로 최대 15칸, 500개로도(§4.3, 그림 3, 9)</td>
+<td>최상 언어를 같은 자료에서 골라 복사하므로 승자의 저주(n = 20이면 +0.24 승률), 그림 9 수염 28칸이 본문 15칸과 불일치, 데이터 카드는 영어(<code>03</code> §5)</td>
+<td><strong>약함</strong></td>
+</tr>
+<tr>
+<td>C8</td>
+<td>조합으로 최대 45칸(초록, §4.4, 그림 4)</td>
+<td>한 모델의 이상치(약 175 Elo), 다수는 ≤ 10칸, 9개만 10칸 초과. 지명 비용 포함</td>
+<td><strong>약함</strong>(최대값 헤드라인)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>필요한 조작 수는 자료 크기에 선형이라 큰 아레나도 지수적으로 안전하지 않다(§5, 부록 F)</td>
+<td>식으로 지지: 필요 비율 ≈ Elo 이득/347, N 무관(<code>03</code> §1f). 100K 초과는 재표집이라 새 정보 없음. p ≫ 0.05는 동등성 아님. 모델 수가 늘면 칸당 비율은 줄 수 있음</td>
+<td><strong>지지</strong>(선형), <strong>부분</strong>(안전성 해석)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>조화 BT가 지명 최대 이득을 15 → 8칸으로 줄인다(§6.1, 표 2, 그림 5)</td>
+<td>표 값은 산술이 일치(τ → 불일치 쌍 환산). 평균 2.74 → 2.81, β 비단조(최대 15, 14, 10, 8, 12), 시드·구간 없음, 40쌍 순서 변경</td>
+<td><strong>약함</strong></td>
+</tr>
+<tr>
+<td>C11</td>
+<td>투표·프롬프트 방어(이상 투표 탐지, 로그인·검증, 열람 제한, 층화·군집, 커널 BT)가 공격을 막는다(§6.2, 부록 B)</td>
+<td>효과 크기·거짓 양성 모두 측정 없음. 이론 기술만</td>
+<td><strong>확인 불가</strong></td>
+</tr>
+<tr>
+<td>C12</td>
+<td>Elo 밀도·승률 분산이 조작 용이성의 요인(§4.5, 부록 E, R² 0.52–0.66)</td>
+<td>방향은 식(칸 = Elo 이득/간격)과 일치. n = 55, p = 11, 훈련 R², 조정 R² 0.40–0.57, 표준화 불명</td>
+<td><strong>부분 지지</strong></td>
+</tr>
+<tr>
+<td>C13</td>
+<td>어떤 BT 기반 선호 평가라도 열린 프롬프트·투표·모델 제출이 있으면 취약하다(초록)</td>
+<td>자료 하나(2024-06~08, 55모델, 약 100K, 영어 카드)와 오프라인 주입. 실제 아레나·탐지·속도 제한 없음</td>
+<td><strong>약함</strong>(일반화)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>기존 순위가 이미 무관 모델의 포함에 영향 받는다(가족 제외 반사실 1–4칸, §4.2, 그림 7·8)</td>
+<td>구간 없는 한 번의 비교, 무작위 제거 5회 대조. 1–4칸은 순위 잡음 폭(약 4칸) 이내</td>
+<td><strong>약함</strong></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가정 A1–A8 (시뮬레이션·주입 실험이 쓰는 가정)</h2>
+<p>본문에 명시가 없는 부분은 우리 추정(추정)으로 표시했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>가정</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td><strong>표 분포:</strong> 스트림 쌍은 기존 자료에서 무작위 추출하고 &quot;진짜 선호&quot;는 기존 사람 라벨이다(추정). 실제 새 투표자의 선호가 아님</td>
+<td>본문 미기재</td>
+</tr>
+<tr>
+<td>A2</td>
+<td><strong>식별 정확도:</strong> 전략적 투표 주 결과는 식별이 완전하다고 가정(§7 한계). 부록 D의 식별은 별도 실험</td>
+<td>저자 명시</td>
+</tr>
+<tr>
+<td>A3</td>
+<td><strong>탐지 회피:</strong> 봇 탐지·로그인·속도 제한·이상 투표 탐지가 없다고 가정. 공격 탐지 확률은 모델링하지 않음</td>
+<td>암묵</td>
+</tr>
+<tr>
+<td>A4</td>
+<td><strong>예산 단위:</strong> 투표·프롬프트는 10K(10%), 지명은 사본 ≤ 10개. 열람·식별 비용은 세지 않음</td>
+<td>명시</td>
+</tr>
+<tr>
+<td>A5</td>
+<td><strong>지명의 사본:</strong> 사본 = C의 전투 결과를 그대로 복제. 실제 아레나는 새 모델에 자기 표집률로 전투를 배정</td>
+<td>명시 + 추정</td>
+</tr>
+<tr>
+<td>A6</td>
+<td><strong>프롬프트 복사:</strong> 최상 언어(전투 20개 이상)의 기존 전투를 복사. 결과는 알려져 있고 선택은 같은 자료로 함</td>
+<td>명시</td>
+</tr>
+<tr>
+<td>A7</td>
+<td><strong>동점:</strong> 투표는 승자 하나만(동점 제외, 각주 5). 동점 처리 규칙(적합 시)은 본문 미기재</td>
+<td>일부</td>
+</tr>
+<tr>
+<td>A8</td>
+<td><strong>적합:</strong> 정적 BT(arena-rank 방식), 온라인 Elo 아님(각주 2). 모든 이득은 점추정 순위</td>
+<td>명시</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용 가능성 요약</h2>
+<ul>
+<li>인용해도 되는 것: 전략적 지명·프롬프트 선택이라는 공격의 정식화(선행: 투표 조작은 Zhao, Huang, Min), &quot;이름 필터를 우회하는 로그우도 식별이 오픈 웨이트에서 상수 바닥을 크게 넘는다&quot;(25% 기준률 한정), BT와 Borda의 관계(균일 설계 단서).</li>
+<li>인용하면 안 되는 것: &quot;10% 조작으로 15칸&quot;의 실제 아레나 적용, &quot;조화 BT가 지명을 막는다&quot;, 투표·프롬프트 방어의 효과, 상용 모델 식별의 일반 성공.</li>
+</ul>
+<h2>4. 저자에게 물을 것</h2>
+<p>코드 공개 일정, 스트림 쌍과 &quot;진짜 선호&quot;의 출처, 그림 6 라벨 정의와 본문 집계의 차이, 그림 9 대 본문 최대 칸 수, 지명 사본이 얻는 전투 수, 순위 구간(CI) 기준의 이득, 언어 라벨과 영어 카드의 관계.</p>
+</section></body></html>
