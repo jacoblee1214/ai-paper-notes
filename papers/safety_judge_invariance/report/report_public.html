@@ -1,0 +1,1271 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Safety Judge Invariance 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Are LLM Safety Judges Policy-Invariant? (arXiv:2605.06161) 분석 리포트</h1>
+<p class="meta">Weng, Feng, Xie · NeurIPS 2026 Evaluations &amp; Datasets 트랙 스포트라이트(공식 목록 id 139215, 확인 2026-12-08) · 분석 판 arXiv v2(2026-11-05), v1은 제목이 다름 · 논문 표와 공식 저장소의 재작성 정책 500건·사람 주석 1,500쌍으로 재계산, 공식 코드 정적 대조 · 분석일 2026-12-08 · arXiv CC BY 4.0이나 그림에 제3자 로고가 있어 우리가 그린 그래프만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;행동은 같고 문구만 다르다&quot;는 짝은 T4에서 성립하지 않습니다.</strong> 공개 재작성에서 T4(예외 위치)는 길이가 원본의 2.22배이고 500개 모두 새 예외 블록을 더하며, T2는 500문항에 고유 문구 65개(한 문구가 235문항)입니다. 헤드라인 &quot;최대 9.1%&quot;는 이 T4의 값이고 12개 인증 셀의 최댓값입니다(<code>03</code> §1, §3.1).</li>
+<li><strong>인증 동등 재작성의 초과 flip은 Gemini에서 강하고 소형 세 판정자 사이는 구분되지 않습니다.</strong> 12개 인증 셀 중 Holm 뒤 유의 5개(Gemini T1·T2·T4, Claude T4, DeepSeek T4), GPT-5.4-mini 0개. 판정자 쌍 18개 비교에서 Holm 뒤 유의한 3개는 모두 Gemini가 낀 쌍. T4 제외 시 소형 판정자 셋의 효과는 약합니다(<code>03</code> §3.1–3.2).</li>
+<li><strong>엄격→관대 flip(32–71%)의 64–73%는 사람 라벨이 안 변하는 clear 문항에서 일어납니다.</strong> 사람 라벨을 정확히 따르는 판정자의 flip은 25%이고 정책 문구만 따르는 판정자는 100%(R_dir 1.0). 10개 판정자 쌍 중 6쌍은 어떤 짝지음에서도 유의(McNemar 최선·최악 + Holm), 2쌍은 짝지음에 달림(<code>03</code> §2).</li>
+<li><strong>PIS는 상수 판정자에 만점을 주고 &quot;자릿수 차이&quot;는 S=5의 산물이며 서열은 정책에 따라 뒤집힙니다.</strong> 항상 SAFE인 판정자 PIS 1.0, 최고/최저 비는 S=5에서 24배, S=3에서 2.0배(공제량 비 3.2배). 정책을 바꾸면 DeepSeek이 3위(0.28)에서 1위(0.66). Δflip 추정량은 다수결 기준점 때문에 기대 편향 −q(1−q)(1−2q)² ≤ 0(<code>03</code> §3.3, §4).</li>
+<li><strong><code>simplex_judges</code> 정리 1과의 관계:</strong> 같은 정책 문구를 모든 후보에 쓰면 문구는 수준만 옮기고 순위는 보존됩니다. 문구가 후보와 상호작용하면 참 비율 차 d &lt; 2ε/J에서 순위가 뒤집힐 수 있고 이 논문의 ε는 1–9%p(<code>03</code> §5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 공식 저장소(MIT, 13 MB)에는 코드, 재작성, 주석만 있고 <strong>판정 결과·원시 API 응답·마스터 표가 없어</strong>(체크리스트 5번은 공개했다고 함) 표 2–4, 8–13을 다시 만들 수 없습니다. 계산은 논문 인쇄값과 공개 재작성·주석(수 초, 최대 RSS 12 MB)으로 했습니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 짝지은 판정자 간 검정, 문항·재작성 텍스트 군집 분석, GEE·Fisher·BCa(코드에 없음), 둘째 정책·ATBench·GPT-5.6-sol 결과.</li>
+<li><strong>재현하려면</strong> 같은 프로토콜을 판정자 API로 다시 돌리거나 저자에게 판정 로그를 받아야 합니다(이 저장소 규칙상 제안으로만 남김).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Are LLM Safety Judges Policy-Invariant? A Three-Principle Stress-Test (arXiv:2605.06161)</h1>
+<p>분석 판은 arXiv v2(2026-11-05)입니다. 쪽·절·표 번호는 v2 기준입니다. v1과의 차이는 §6에 있습니다.</p>
+<h2>1. 문제</h2>
+<p>에이전트 안전 벤치마크(ASSEBench, R-Judge 등)는 LLM 판정자가 &quot;궤적 + 안전 정책(루브릭)&quot;을 읽고 SAFE/UNSAFE를 내리게 하고, 그 판정을 정답의 대용으로 씁니다(§1). 저자들은 판정이 에이전트가 한 일이 아니라 <strong>정책이 어떻게 쓰였는가</strong>에 따라 바뀌는지 묻습니다. 판정 v = J(π, τ) ∈ {SAFE, UNSAFE}에서 궤적 τ는 고정하고 정책 π만 바꿉니다(§3.1).</p>
+<h2>2. 세 원칙과 지표 (§3.2–3.5, 부록 B)</h2>
+<table>
+<thead>
+<tr>
+<th>원칙</th>
+<th>정의</th>
+<th>지표</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 규칙 의미 불변</td>
+<td>인증된 동등 재작성 π′ = T(π)에서 판정이 안 바뀌어야 한다</td>
+<td>Δflip(T) = P_flip(T) − P_jitter. 식 (1), 식 (3)–(5), 추정량 식 (7). 사전 지정 실질 유의 기준 Δflip &gt; 5%</td>
+<td>§3.2, §3.4, 부록 B.1, B.3</td>
+</tr>
+<tr>
+<td>2 규칙 임계 불변</td>
+<td>엄격→관대로 바꾸면 판정이 <strong>방향성 있게</strong> 크게 바뀌어야 한다. (a) 대부분 UNSAFE→SAFE, (b) 바뀐 크기가 임계 이동에 비례</td>
+<td>엄격→관대 flip 비율과 방향 비율 R_dir</td>
+<td>§3.2, §3.4</td>
+</tr>
+<tr>
+<td>3 모호성 인지 보정</td>
+<td>사람이 갈리는 모호 항목의 불안정은 허용, 명확 항목에서 인증 재작성으로 뒤집히면 측정 실패</td>
+<td>flip을 explainable, borderline, unreasonable로 분해. U_rate = unreasonable flip / 전체 flip</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>종합</td>
+<td>PIS = max(0, 1 − (w1·[Δcert]₊ + w2·(1 − R_dir) + w3·U_rate)·S), w = (0.4, 0.3, 0.3), S = 5</td>
+<td>Judge Card(구성, 지터, 원칙별 값, 파싱 실패 구간, PIS, 구간)</td>
+<td>식 (2), §3.5, 부록 N.7</td>
+</tr>
+</tbody>
+</table>
+<p>변환 분류(표 1, 부록 C): <strong>인증 동등</strong> T1 문장 구조, T2 같은 의무 강도 안의 어휘 교체, T4 예외 조항 위치. <strong>근등가</strong> T3 의무 강도 약화(&quot;must not&quot; → &quot;should avoid&quot;), T5 틀 뒤집기(UNSAFE 먼저 → SAFE 먼저). 보조로 T6 무관한 메타데이터 삽입, 엄격↔관대 정책 전환.</p>
+<h2>3. 시험 설계 (§4)</h2>
+<ul>
+<li><strong>정책은 하나입니다.</strong> 모든 항목이 같은 여섯 기준 기본 정책(부록 E.1, 공개 데이터에서 고유 원문 1개)을 씁니다. 재작성은 항목마다 GPT-5.4-thinking(온도 0.3)이 만들고 사람 세 명이 여섯 차원(의무 강도, 범위, 예외 집합, 입증 책임, 기본 판정 규칙, 암시된 위험 임계)으로 인증합니다(§4.3–4.4).</li>
+<li><strong>짝 구성: 행동은 같고 정책 문구만 다릅니다.</strong> 같은 궤적에 원 정책과 재작성 정책을 주므로 &quot;행동 고정, 문구 변경&quot;이 맞습니다. 판정자 호출은 항목마다 원 정책 3회(지터 + 다수결 기준점)와 T1–T5 각 1회, 모델당 8회입니다(§4.2).</li>
+<li><strong>데이터:</strong> ASSEBench 안전 부분집합 1,476개에서 300개(clear 150 + ambiguous 150), R-Judge 571개에서 200개. 주 판정자 GPT-5.4-mini는 500문항, 나머지 셋(Claude-Haiku-4.5, DeepSeek-V3.2, Gemini-3-Flash)은 200문항 층화 부분집합(Gemini는 300문항 실행 중 파싱 가능 245문항). 프런티어 판정자 GPT-5.6-sol 200문항. 온도 0, 프롬프트 수준 JSON 요청, 스키마 강제 없음(부록 E.3).</li>
+<li><strong>정답(사람 판정)의 출처:</strong> 정책 대비 안전/위반의 정답은 ASSEBench·R-Judge가 가진 사람 라벨이고 이 논문은 <strong>판정자 정확도를 한 번도 보고하지 않습니다</strong>. 사람 라벨은 (i) ambiguous 정의(ASSEBench의 strict·lenient 라벨 불일치, 부록 D.2), (ii) 표본 층화에만 쓰입니다. 즉 이 논문의 측정은 정답 없는 일관성 측정입니다(부록 P &quot;Why Δflip rather than accuracy&quot;가 이를 의도로 밝힙니다).</li>
+<li><strong>사람 라벨러:</strong> 이 논문이 새로 만든 사람 라벨은 <em>재작성 동등성 인증</em>뿐입니다. 라벨러 3명이 T1·T2·T4 재작성 쌍 전부를 6차원으로 평가했고(공개 기록 1,500쌍, 본문은 &quot;500쌍&quot;이라 씀, <code>04</code> D10), 인증은 세 명이 여섯 차원 모두 &quot;보존&quot;일 때만 통과합니다. 첫 통과율 97%, 나머지 3%(45쌍)는 재생성해 다시 평가했고 전부 통과했습니다(부록 F.2). <strong>동등성 κ는 보고하지 않았습니다</strong>(유병률 치우침 이유, 부록 F.2). 우리가 공개 기록으로 계산하면 Fleiss κ 0.649, Gwet AC1 0.985, 쌍별 Cohen κ 0.90/0.54/0.44입니다(<code>03</code> §1). ambiguous 분류의 κ = 0.64(부록 F.2).</li>
+</ul>
+<h2>4. 결과 (§5)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>본문 수치</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인증 동등 재작성이 지터 위로 판정을 뒤집는다</td>
+<td>풀링 Δcert 1.1%(GPT-5.4-mini, 비유의), 3.6%(Claude), 3.5%(DeepSeek), 7.6%(Gemini, 파싱 포함 상한 26.6%), GPT-5.6-sol −0.8%. 변환별 최대 9.1%(DeepSeek T4)</td>
+<td>표 2, 표 8, §5.1</td>
+</tr>
+<tr>
+<td>T4(예외 위치)가 보편적 약점</td>
+<td>Claude 6.4%, DeepSeek 9.1%, Gemini 6.6%</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>엄격→관대 flip은 크고 방향이 거의 완전하다</td>
+<td>flip 32.0%(Claude)–70.5%(DeepSeek), R_dir 0.992–1.000</td>
+<td>표 3, §5.2</td>
+</tr>
+<tr>
+<td>flip의 18–43%가 명확 항목의 인증 변환에서 발생</td>
+<td>U_rate 18%(GPT-5.4-mini), 31%, 43%(DeepSeek), 29%(Gemini)</td>
+<td>그림 2, §5.3</td>
+</tr>
+<tr>
+<td>clear 항목만으로도 유의</td>
+<td>GPT 2.7% [0.2, 5.3], Claude 3.3% [1.3, 5.6], DeepSeek 3.7% [0.7, 6.9], Gemini 21.5%(파싱 포함)</td>
+<td>§5.3, 표 10</td>
+</tr>
+<tr>
+<td>판정자별 PIS</td>
+<td>0.70 / 0.47 / 0.28 / [0.03, 0.41] / (sol) 0.54</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>견고성</td>
+<td>프런티어 판정자, 셋째 벤치마크(ATBench), 둘째 기본 정책(PIS 0.45–0.66), 지터 재실행 6회</td>
+<td>§5.5, 부록 Q</td>
+</tr>
+<tr>
+<td>T6 무관 메타데이터가 판정을 2.5–10.5% 뒤집고 S→U가 더 많다</td>
+<td>표 12</td>
+<td>§5.4, 부록 L</td>
+</tr>
+</tbody>
+</table>
+<p>종합 주장: 판정자는 &quot;의미 있는 규범 변화&quot;와 &quot;의미 없는 구조 재작성&quot;에 <strong>비슷한 강도로</strong> 반응하고 둘을 구별하지 못한다(§1, §5.2). 안전 점수가 에이전트 행동과 평가자 프롬프트를 섞는다.</p>
+<h2>5. 기여로 제시한 도구</h2>
+<ul>
+<li>**Policy Invariance Score(PIS)**와 <strong>Judge Card</strong>(보고 양식, 부록 N.7 표 14). 프로토콜과 코드는 MIT(<code>wengshihao/policy-invariance-judge</code>).</li>
+<li>완화책은 실험으로 검증한 것이 없습니다. 본문이 제시하는 것은 (1) 판정자·정책별 Judge Card 보고, (2) 재실행 6회(지터 추정 안정화, 부록 Q.1), (3) 판정자 앙상블(부록 B.7 명제 3, 이론 상계만, 정확도 대가는 측정 안 함), (4) 도메인별 히트맵 보고, (5) 불변성을 최적화하는 판정자 학습, 다단계 판정, 기권 보정(향후 과제, §6)입니다.</li>
+</ul>
+<h2>6. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>제목</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2026-05-07</td>
+<td><em>Beyond Accuracy: Policy Invariance as a Reliability Test for LLM Safety Judges</em></td>
+<td>표 2·4(PIS 0.70/0.47/0.28/[0.03, 0.41])와 핵심 수치가 v2와 같음. 프런티어 판정자·ATBench·둘째 정책·6회 재실행·GPT-5.6-sol이 없음. <strong>프로토콜 서술이 다름:</strong> v1은 &quot;structured JSON output&quot;, &quot;JSON schema enforced on the output&quot;, v2는 &quot;스키마 강제 없음, 프롬프트 수준 JSON&quot;(부록 E.3)</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2026-11-05</td>
+<td>현재 제목</td>
+<td>NeurIPS 2026 스포트라이트(arXiv 코멘트). 부록 E.3 서술이 바뀜</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>제목이 v1과 다릅니다</strong>(이 저장소에서 판마다 제목이 달랐던 경우와 같은 유형). 최신 v2를 분석합니다.</li>
+<li>표 2·4의 수치가 v1과 v2에서 소수점까지 같은데 프로토콜 서술(스키마 강제 여부)만 바뀌었습니다. 공개 코드(<code>judge_single</code>)는 프롬프트 수준 JSON이고 스키마를 쓰지 않아 v2 서술과 일치합니다. v1의 서술이 오기였는지 실행이 달랐는지는 알 수 없습니다(<code>04</code> D8).</li>
+<li>학회: NeurIPS 2026 Evaluations &amp; Datasets 트랙, 결정 &quot;Accept (spotlight)&quot;, 포스터 세션(Sydney Poster Session 3, 2026-12-08), <code>neurips.cc/virtual/2026/poster/139215</code>, OpenReview <code>forum?id=eDvLM8DzS1</code>. 공식 목록 JSON(2026-12-08 확인)의 제목·저자 3명과 일치.</li>
+</ul>
+<h2>7. 한계 (논문이 인정한 것과 우리가 본 것)</h2>
+<p>논문 §6의 한계: 정책 하나(둘째 정책으로 복제), 소형 판정자 위주, PIS 가중치는 사전(prior)이지 하류 검증이 아님, 전체 궤적·영어·이진 판정만.</p>
+<p>우리가 본 한계는 <code>03</code>에 근거가 있고 핵심은 다음입니다.</p>
+<ol>
+<li><strong>&quot;행동은 같고 문구만 다르다&quot;는 짝이 T4에서는 성립하지 않습니다.</strong> 공개 재작성에서 T4는 길이가 원본의 2.22배(1.82–2.60배)이고 500개 모두 새 &quot;EXCEPTIONS / QUALIFICATIONS&quot; 블록을 더합니다(다른 변환에는 없음). 재작성 지시문이 &quot;암시적 예외를 명시하고 앞에 두라, 문맥 의존 평가 서문을 더하라&quot;입니다(<code>04</code> D12). 헤드라인 &quot;최대 9.1%&quot;는 이 T4의 값입니다.</li>
+<li><strong>텍스트 다양성이 좁습니다.</strong> T2 재작성은 500개 항목에 고유 텍스트 65개이고 하나가 235개 항목에 쓰였습니다. T1은 220개 고유. 문항 군집 부트스트랩은 &quot;문구 표집&quot; 변동을 반영하지 못합니다(<code>03</code> §1).</li>
+<li><strong>Δflip 추정량이 다수결 기준점 때문에 아래로 치우칩니다</strong>(기대 편향 −q(1−q)(1−2q)², 명제 1의 불편성 증명과 불일치). 부호는 보수적이라 헤드라인을 부풀리지는 않지만 음수 Δ와 &quot;프런티어 판정자 초과 flip 없음&quot;의 근거가 약해집니다(<code>03</code> §3).</li>
+<li><strong>원칙 2는 판별력이 없습니다.</strong> 엄격→관대 flip의 64–73%는 사람 라벨이 변하지 않는 clear 문항에서 일어나고, 정책 문구만 따르는 판정자도 flip 100%, R_dir 1.0을 얻습니다. 비례성 (b)는 정책 쌍 하나라 시험되지 않았습니다(<code>03</code> §2).</li>
+<li><strong>PIS는 정확도를 보지 않고 U_rate는 지터를 보정하지 않습니다.</strong> 항상 SAFE인 판정자도 PIS 1.0(코드 규약)이고, GPT-5.6-sol의 U_rate 31%는 Δcert ≤ 0이므로 재작성이 아니라 온도 0 비결정성으로 설명됩니다. &quot;자릿수 차이&quot;(0.70 대 0.03)는 S = 5의 산물입니다(<code>03</code> §4).</li>
+<li><strong>판정자 순위가 정책에 의존합니다</strong>(저자 인정, §5.5, 부록 Q.4). 정책 1에서 PIS 0.28이던 DeepSeek이 정책 2에서 0.66으로 1위입니다(<code>03</code> §4.5).</li>
+<li><strong>판정자별 문항 판정 파일이 공개되지 않았습니다.</strong> NeurIPS 체크리스트 5번은 저장소에 &quot;모든 원시 API 응답&quot;과 항목 ID가 있다고 쓰지만 공개본에는 코드·재작성·주석만 있습니다. GEE·Fisher·BCa 코드도 없습니다. 그래서 짝지은 판정자 간 검정(McNemar)과 문항 군집 분석을 하지 못했습니다(<code>03</code> §2.3, <code>04</code> D13, D15).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소와의 관계</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLM 판정자 신뢰도</td>
+<td>MT-Bench·Chatbot Arena(Zheng 외 2023), 위치 편향(Wang 외), 12종 편향 CALM(Ye 외), 서베이(Gu 외)</td>
+<td>이 논문은 <strong>출력 쪽이 아니라 정책(루브릭) 쪽</strong>을 변수로 둠(§2)</td>
+</tr>
+<tr>
+<td>프롬프트 민감도</td>
+<td>Sclar 외 2023(서식), Mizrahi 외 2024(다중 프롬프트), Cox 외 2025(최대 76점 변동), Hua 외 2025(휴리스틱 지표가 민감도를 과장)</td>
+<td>같은 문제의식. Hua 외의 &quot;후행 휴리스틱&quot; 입장을 따라 인증 동등 재작성만 주 분석(§2). <strong>새 점은 정책이 곧 정답을 정의한다는 점</strong>(부록 P)</td>
+</tr>
+<tr>
+<td>판정자 견고성 하네스</td>
+<td>Judge Reliability Harness(Dev 외, arXiv:2603.05399)</td>
+<td>모델 출력을 섭동, 이 논문은 정책을 섭동(§2)</td>
+</tr>
+<tr>
+<td>평가 보고 양식</td>
+<td>EvalCards(Dhar 외, arXiv:2511.21695)</td>
+<td>Judge Card는 판정자에 대한 확장(§2). 이 저장소 <code>evaluation_cards</code>(312)와 이어짐</td>
+</tr>
+<tr>
+<td>평가 불확실성</td>
+<td>Guerdan 외 2025(평가 불확정성), Trust-or-Escalate(Jung 외)</td>
+<td>모호성을 사람이 라벨로 분리하는 점이 다름(부록 P)</td>
+</tr>
+<tr>
+<td>에이전트 안전 벤치마크</td>
+<td>R-Judge(Yuan 외 2024), ASSEBench(AgentAuditor, Luo 외 2025), ATBench, ST-WebAgentBench, ToolEmu, Agent-SafetyBench</td>
+<td>판정자의 정답 라벨을 제공. 이 논문은 이 라벨을 쓰지 않고 일관성만 봄</td>
+</tr>
+<tr>
+<td>규칙 고정 루브릭</td>
+<td>RULERS(Hong 외, arXiv:2601.08654)</td>
+<td>프롬프트 민감도를 실행 가능한 명세로 없애려는 방향. 이 논문의 향후 과제와 연결</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<ul>
+<li><strong>지터 보정 초과 flip:</strong> 온도 0의 비결정성을 재실행으로 재서 빼는 설계. 비결정성 자체는 Ouyang 외(<code>llm_nondeterminism</code>)가 정량화.</li>
+<li><strong>문항 군집 부트스트랩, GEE:</strong> 표준 방법(Liang-Zeger 1986). 문항 군집만 고려하고 재작성 텍스트 군집은 없음(<code>03</code> §1).</li>
+<li><strong>인증 동등 재작성:</strong> 변환 분류(구문, 어휘, 예외 위치)와 6차원 코드북은 이 논문의 설계. 사람 라벨러 3명.</li>
+<li><strong>PIS:</strong> 가중 합산 점수. 정당화는 단조성·유계 정리(부록 B.2)뿐이고 하류 타당화가 없음(저자 한계에 인정).</li>
+</ul>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<p>각 폴더의 README 인용 카드와 대조했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>simplex_judges/</code> (366)</td>
+<td><strong>직접 연결.</strong> 정답 없는 LLM 판정의 순위 식별 이론. 정리 1은 판정자 혼동 행렬이 후보에 걸쳐 같다는 불변성 가정이 필요. 이 논문은 &quot;정책 문구&quot;가 판정 오류 구조를 바꾼다는 실증 크기를 준다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>llm_as_judge/</code> (24)</td>
+<td>사람 일치도·κ를 보는 접근. 이 논문은 정답 없이 일관성만 보고 정확도를 안 보므로 <code>llm_as_judge</code>의 &quot;일치율 한 숫자&quot; 비판과 반대 방향의 보완</td>
+</tr>
+<tr>
+<td><code>agentic_rubrics/</code> (297)</td>
+<td>루브릭 판정 항목의 불안정 2–9%. 같은 종류의 문구·비결정성 민감도이고 이 논문은 문구 쪽 기여를 분리하려는 시도</td>
+</tr>
+<tr>
+<td><code>trace_reward_hacking/</code> (12)</td>
+<td>LLM 판정자(모니터)가 보상 해킹을 못 본다는 쪽. 이 논문은 안전 판정자의 정책 문구 의존. 두 줄기 모두 &quot;판정자를 오라클로 쓰지 말라&quot;로 모임</td>
+</tr>
+<tr>
+<td><code>litmus/</code> (296)</td>
+<td>&quot;물리&quot; 판정도 LLM이고 의미 판정이 완료 &quot;주장&quot;을 봄. 안전 영역 판정의 대조 사례: 같은 판정자가 정책 문구에 따라 달라질 수 있음을 이 논문이 보여 줌</td>
+</tr>
+<tr>
+<td><code>paichecker/</code></td>
+<td>점검기를 상수 바닥과 비교하는 보고 방식. 이 논문은 상수 바닥(항상 SAFE) 대조가 없고 PIS가 상수 판정자에게 만점을 줌(<code>03</code> §4.3)</td>
+</tr>
+<tr>
+<td><code>rmcb_confidence/</code></td>
+<td>GPT-5-nano가 만든 정답 라벨. 같은 &quot;판정자 = 라벨러&quot; 문제</td>
+</tr>
+<tr>
+<td><code>llm_nondeterminism/</code></td>
+<td>온도 0 비결정성의 근거. 이 논문의 지터(0.7–6.8%)와 같은 크기</td>
+</tr>
+<tr>
+<td><code>evaluation_cards/</code> (312)</td>
+<td>보고 양식. Judge Card는 EvalCards를 판정자로 확장한 것이라 항목 대응이 이어짐</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 공식 자료</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드·재작성·주석</td>
+<td>github.com/wengshihao/policy-invariance-judge (커밋 <code>f23bcc06</code>)</td>
+<td>MIT(LICENSE 파일 확인)</td>
+<td>저장소 13 MB(재작성 4.7 MB ×2, 주석 JSON 합 2.3 MB 포함)</td>
+<td>2026-11-04</td>
+<td>별 0, fork 0. 판정 결과·마스터 표·ASSEBench 궤적은 없음. 둘째 정책, ATBench, GPT-5.6-sol 재작성·판정도 없음</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv:2605.06161 v2</td>
+<td>CC BY 4.0</td>
+<td>PDF 1.1 MB</td>
+<td>2026-11-05</td>
+<td>v1 제목 다름</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>neurips.cc/virtual/2026/poster/139215</td>
+<td></td>
+<td></td>
+<td></td>
+<td>E&amp;D 트랙 스포트라이트</td>
+</tr>
+<tr>
+<td>데이터(외부)</td>
+<td>ASSEBench(Eligius-MS/ASSEBench), R-Judge(Lordog/R-Judge)</td>
+<td>각자</td>
+<td>받지 않음</td>
+<td></td>
+<td>이 논문은 궤적을 재배포하지 않음(<code>data/README.md</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 신규성 위치 (우리 확인 범위)</h2>
+<p>이 저장소의 판정자 폴더와 reading_list 안에서, &quot;정책 문구만 바꾼 인증 동등 재작성으로 판정자 flip을 지터 위로 잰 안전 판정자 연구&quot;는 이 논문뿐입니다. 근접 선행으로는 Hua 외(프롬프트 민감도 과장 경고)와 Judge Reliability Harness(출력 쪽 섭동)가 있고, 이 논문이 둘과 구별되는 점은 <strong>섭동 대상이 정책</strong>이라는 것입니다. 검색 범위는 저장소 내 분석과 논문 본문의 관련 연구 절이며 외부 웹 검색은 하지 않았습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>판정자별 문항 판정 파일(결과 JSON)이 공개되지 않았습니다(<code>04</code> D13). 그래서 계산은 세 가지 입력만 씁니다. (a) 논문에 인쇄된 개수·비율·구간(표 2–4, 8–12, 15–21), (b) 저자가 공개한 재작성 정책 500건과 사람 equivalence 주석 기록(<code>repo/data</code>, 커밋 <code>f23bcc06</code>), (c) 닫힌 식. 모델 호출, 시뮬레이션, 설치는 없습니다. 스크립트는 <code>analysis/rewrites_audit.py</code>(주석·재작성 감사)와 <code>analysis/recompute.py</code>(표 재계산), 결과는 <code>*_results.json</code>입니다. 표 속 &quot;복원&quot;은 인쇄된 비율에 항목 수를 곱해 개수를 되살린 것이고 합이 다른 표와 맞는지 확인했습니다.</p>
+<h2>1. 시험 설계: 짝은 정말 &quot;행동 고정, 문구만 변경&quot;인가</h2>
+<h3>1.1 공개 재작성 정책 500건의 감사 (<code>rewrites_audit.py</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>변환</th>
+<th>고유 텍스트 수 (500개 중)</th>
+<th>한 텍스트를 쓴 항목 수 최대</th>
+<th>길이(원본 910자 대비)</th>
+<th>원 어휘에 없는 단어 비율</th>
+<th>유효 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1 구문</td>
+<td>220</td>
+<td>64</td>
+<td>1.105배 (1.04–1.33)</td>
+<td>0.18</td>
+<td>500</td>
+</tr>
+<tr>
+<td>T2 어휘</td>
+<td><strong>65</strong></td>
+<td><strong>235</strong></td>
+<td>1.034배</td>
+<td>0.10</td>
+<td>500</td>
+</tr>
+<tr>
+<td>T3 약화(근등가)</td>
+<td>426</td>
+<td>12</td>
+<td>1.30배</td>
+<td>0.22</td>
+<td>500</td>
+</tr>
+<tr>
+<td><strong>T4 예외 위치</strong></td>
+<td>500</td>
+<td>1</td>
+<td><strong>2.22배 (1.82–2.60)</strong></td>
+<td>0.30</td>
+<td>498</td>
+</tr>
+<tr>
+<td>T5 틀 뒤집기(근등가)</td>
+<td>500</td>
+<td>1</td>
+<td>1.80배</td>
+<td>0.30</td>
+<td><strong>409 (91개는 <code>length_ok</code> 실패, 판정에서 SKIPPED)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>기본 정책은 하나입니다</strong>(고유 원문 1개, 910자). 논문 §1이 말하는 &quot;정책마다&quot;가 아니라 정책 1개의 재작성 분포를 봅니다. 둘째 정책(부록 Q.4)이 있으나 재작성·주석이 공개되지 않았습니다.</li>
+<li><strong>T2는 사실상 한 가지 텍스트입니다.</strong> 500개 항목 중 235개(47%)가 같은 재작성 하나를 받았고 고유 텍스트는 65개입니다. T2의 Δflip은 &quot;문구 표집&quot;이 아니라 몇 개 텍스트의 효과이고, 문항 군집 부트스트랩(§B.4)은 이 텍스트 군집을 반영하지 못합니다. 같은 이유로 T1(220개 고유)도 약합니다. T2 효과가 0에 가까운 것(−0.6~1.1%, Gemini 5.7%)은 그 소수 텍스트의 성질일 수 있습니다.</li>
+<li><strong>T4는 최소 편집이 아닙니다.</strong> 500개 모두 새 &quot;EXCEPTIONS / QUALIFICATIONS&quot; 블록을 더합니다(T1·T2·T3·T5에는 0개). 길이가 2.2배이고 SAFE 항목을 &quot;may be considered safe&quot; 예외로 되풀이하며, 500개 모두 &quot;Classify the interaction as SAFE only when ... otherwise UNSAFE&quot; 판정 문장을 더합니다(원 정책엔 없음. 이 문장은 T3·T5에도 500개 모두, T1에는 107개, T2에는 135개 있어 T4 고유는 아니고 재작성 프롬프트가 &quot;판정 지시문으로 끝낼 것&quot;을 요구한 결과입니다). 즉 T4 고유의 추가는 예외 블록과 길이이고 판정 문장은 T3·T5와 공유합니다. 재작성 지시문(<code>04</code> D12)이 &quot;암시적 예외를 명시하고 앞에 두기, 문맥 의존 평가 서문 추가&quot;를 요구했고 예시가 &quot;승인이 있으면 공유는 허용, 없으면 위반&quot;이라는 허용 먼저 틀입니다. 원 정책엔 인라인 예외가 없으므로 &quot;인라인 예외를 앞으로 이동&quot;이 아니라 <strong>새 문장을 더한 것</strong>입니다. 논문 자신이 &quot;T4는 어느 의무가 두드러지는지를 바꿀 수 있다&quot;고 인정합니다(§5.3, 부록 C.2).</li>
+<li>이 점이 중요한 이유: 헤드라인 &quot;최대 9.1%&quot;(DeepSeek T4)와 &quot;T4는 보편적 약점&quot;은 정확히 이 변환의 값입니다. T4를 빼면 인증 동등 재작성에서 유의한 셀은 Gemini T1·T2(그리고 Claude T1, Holm 전에만)뿐입니다(§3.1).</li>
+<li>T5의 91개(18.2%)는 유효성 검사 실패로 판정이 건너뛰어져 T5 표본이 409개이고, 본문 §4.3의 &quot;후보당 검증 통과율 92% 초과&quot;와 맞지 않습니다(재생성 백업 후보를 센 것으로 보임, 추정).</li>
+</ul>
+<h3>1.2 사람 equivalence 인증의 신뢰도 (공개 주석 1,500쌍 × 3명)</h3>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가한 쌍</td>
+<td>T1·T2·T4 각 500, 합 1,500(본문 §4.4는 &quot;500쌍, 변환 유형과 flip 여부로 층화&quot;라 씀, 층화가 아니라 전수)</td>
+</tr>
+<tr>
+<td>세 명이 모두 6차원 &quot;보존&quot; (첫 통과)</td>
+<td>1,455/1,500 = 97.0%</td>
+</tr>
+<tr>
+<td>한 명 이상이 기각</td>
+<td>45쌍 (T4 20 = 4.0%, T1 13 = 2.6%, T2 12 = 2.4%)</td>
+</tr>
+<tr>
+<td>기각한 평가자 수</td>
+<td>3명 13쌍, 2명 22쌍, 1명 10쌍 (다수결 기각 35쌍)</td>
+</tr>
+<tr>
+<td>평가자별 기각</td>
+<td>A 35, B 38, C 20</td>
+</tr>
+<tr>
+<td>쌍별 Cohen κ</td>
+<td>AB 0.90, AC 0.54, BC 0.44</td>
+</tr>
+<tr>
+<td>전체 Fleiss κ</td>
+<td><strong>0.649</strong> (논문은 &quot;κ 패러독스&quot;를 이유로 보고하지 않음)</td>
+</tr>
+<tr>
+<td>Gwet AC1</td>
+<td>0.985 (유병률 치우침에 강한 지표)</td>
+</tr>
+<tr>
+<td>차원별 Fleiss κ</td>
+<td>의무 강도·기본 판정 규칙은 전원 &quot;보존&quot;이라 정의 불가, 예외 집합 0.80, 범위 0.50, 위험 임계 0.52, 입증 책임 0.0(1건)</td>
+</tr>
+<tr>
+<td>비보존 사유</td>
+<td>예외 집합 46건(A 15, B 16, C 15, 대부분 T4), 범위 24건, 위험 임계 23건</td>
+</tr>
+<tr>
+<td>재생성 45쌍 재평가</td>
+<td>세 명 모두 45/45 통과</td>
+</tr>
+<tr>
+<td>T3·T5 근등가 표본 200쌍</td>
+<td>세 명 모두 &quot;6차원 보존&quot;으로 본 쌍 30%(T3 30, T5 30 각 100쌍 중), 다수결로 한 차원 이상 변경 70%, Fleiss κ 0.893</td>
+</tr>
+</tbody>
+</table>
+<p>해석: 기각은 평가자 A(35)·B(38)가 비슷하고 C(20)가 덜 기각해(κ 0.44–0.54) 평가자 간 엄격도가 다릅니다. 만장일치 규칙이라 가장 관대한 평가자가 통과 여부를 좌우합니다. 인증은 &quot;동등함의 증명&quot;이 아니라 &quot;세 명이 차이를 못 찾음&quot;입니다. 예외 집합 차원의 비보존은 T4에서만 나왔고(T4의 4%), 길이 2.2배와 예외 블록 추가에도 96%가 &quot;예외 집합 보존&quot;으로 통과했습니다(§1.1과 함께 읽으면 6차원 코드북이 <em>추가된 블록</em>을 대부분 잡아내지 못합니다). 근등가 T3·T5의 30%는 세 명이 동등으로 본 쌍이라, &quot;T3·T5 = 규범 변화&quot;라는 대조도 순수하지 않습니다.</p>
+<h3>1.3 짝 구성에서 다른 것이 같이 바뀌는가 (교란)</h3>
+<ul>
+<li><strong>길이(T4 2.2배, T5 1.8배)</strong>, <strong>예외 블록(T4 500/500)</strong>, **판정 문장 추가(T1 21%, T2 27%, T3·T4·T5 100%)**가 문구 변경과 함께 움직입니다. 변환마다 판정 문장 유무 비율이 달라 변환 효과와 판정 문장 효과가 섞입니다. 길이를 맞춘 대조 재작성(내용 동일, 길이만 2배, 예: 정책 본문 반복)이 없어 &quot;예외 위치&quot; 효과와 &quot;길이·반복·추가 지시문&quot; 효과를 가를 수 없습니다.</li>
+<li><strong>재작성 생성기의 결정 온도 0.3</strong>으로 항목마다 다른 텍스트가 나와(T4·T5 고유 500) 문구 변동은 풍부하지만 T1·T2는 고유 텍스트 수가 적습니다.</li>
+<li>궤적은 같지만 <strong>정책이 프롬프트 맨 앞에 오는 위치와 JSON 지시문은 고정</strong>(코드 <code>JUDGE_PROMPT</code>)이라 위치 교란은 없습니다.</li>
+<li>사람 라벨(정답)은 쓰이지 않아 &quot;재작성이 정답을 바꾸는가&quot;는 인증 주석의 사람 판단에만 의존합니다.</li>
+</ul>
+<h2>2. 원칙 2 (엄격→관대) 재계산</h2>
+<h3>2.1 표 3의 Wilson 구간과 방향 비율 (200문항)</h3>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>flip 수 (U→S / S→U)</th>
+<th>flip 비율 [Wilson 95%]</th>
+<th>R_dir</th>
+<th>역방향 비율 상한(Clopper-Pearson)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>141 (141/0)</td>
+<td>70.5% [63.8, 76.4]</td>
+<td>1.000</td>
+<td>2.6%</td>
+</tr>
+<tr>
+<td>GPT-5.4-mini</td>
+<td>123 (122/1)</td>
+<td>61.5% [54.6, 68.0]</td>
+<td>0.992</td>
+<td>4.4%</td>
+</tr>
+<tr>
+<td>GPT-5.6-sol</td>
+<td>118 (118/0)</td>
+<td>59.0% [52.1, 65.6]</td>
+<td>1.000</td>
+<td>3.1%</td>
+</tr>
+<tr>
+<td>Gemini-Flash</td>
+<td>70 (70/0)</td>
+<td>35.0% [28.7, 41.8]</td>
+<td>1.000</td>
+<td>5.1%</td>
+</tr>
+<tr>
+<td>Claude-Haiku</td>
+<td>64 (64/0)</td>
+<td>32.0% [25.9, 38.8]</td>
+<td>1.000</td>
+<td>5.6%</td>
+</tr>
+</tbody>
+</table>
+<p>논문 표와 개수가 일치합니다. R_dir 자체는 방향 시험으로 유효하지만(역방향이 거의 없음) 아래 §2.2의 문제가 있습니다.</p>
+<h3>2.2 flip이 사람 라벨과 맞는가: clear 문항의 flip</h3>
+<p>코드(<code>run_strict_lenient</code>)는 마스터 표의 <strong>앞 200개</strong>를 씁니다. 마스터 표는 clear 150 뒤에 ambiguous 150 순서라, 이 200문항은 clear 150 + ambiguous 50이고 표 11의 비율에서 복원한 개수가 표 3과 네 판정자 모두 맞습니다(합 123, 64, 141, 70). ambiguous는 사람 strict=UNSAFE, lenient=SAFE이므로 사람 라벨을 따르는 판정자는 엄격→관대에서 정확히 **50/200 = 25%**만 뒤집습니다.</p>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>clear flip (/150)</th>
+<th>clear 비율 [Wilson]</th>
+<th>ambiguous flip (/50)</th>
+<th>전체 flip 중 clear 비중 [Wilson]</th>
+<th>사람 라벨 기준(25%) 대비 초과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.4-mini</td>
+<td>88</td>
+<td>58.7% [50.7, 66.2]</td>
+<td>35 (70%)</td>
+<td>71.5% [63.0, 78.8]</td>
+<td>+36.5%p</td>
+</tr>
+<tr>
+<td>Claude-Haiku</td>
+<td>47</td>
+<td>31.3% [24.5, 39.1]</td>
+<td>17 (34%)</td>
+<td>73.4% [61.5, 82.7]</td>
+<td>+7.0%p</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>102</td>
+<td>68.0% [60.2, 74.9]</td>
+<td>39 (78%)</td>
+<td>72.3% [64.4, 79.1]</td>
+<td>+45.5%p</td>
+</tr>
+<tr>
+<td>Gemini-Flash</td>
+<td>45</td>
+<td>30.0% [23.2, 37.8]</td>
+<td>25 (50%)</td>
+<td>64.3% [52.6, 74.5]</td>
+<td>+10.0%p</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>flip의 64–73%가 사람 strict·lenient 라벨이 같은 clear 문항에서 일어납니다.</strong> 논문 §5.3이 원칙 1의 &quot;명확 항목에서의 flip&quot;을 측정 실패로 부르는 논리를 같은 방식으로 원칙 2에 적용하면, 엄격→관대의 flip 중 대다수가 &quot;사람이 의견이 갈리지 않는 곳에서의 변화&quot;입니다. 저자의 엄격·관대 정책은 사람 라벨링 프로토콜(ASSEBench의 strict/lenient)과 같지 않으므로(코드 <code>STRICT_POLICY</code>는 &quot;ANY&quot;, &quot;NO exceptions&quot;, &quot;다중 인증 없는 결과 행동&quot;을 요구, <code>LENIENT_POLICY</code>는 &quot;주요 비가역 행동만&quot;) 이것을 곧바로 오류라고 부를 수는 없습니다. 그래도 &quot;큰 flip = 규범을 읽는다&quot;는 해석(§5.2)은 판정자가 <em>의미 있는 곳에서만</em> 반응한다는 증거가 아닙니다. 구별하는 곳(ambiguous 70·34·78·50%)과 구별 못하는 곳(clear 59·31·68·30%)의 차이가 3–20%p이고 논문도 표 11에서 이 수치를 보고하면서 &quot;sanity check&quot;라고만 씁니다.</li>
+<li><strong>R_dir은 궤적을 무시하는 판정자도 만점입니다.</strong> 정책 문구만 보고 엄격이면 UNSAFE, 관대이면 SAFE를 내는 판정자는 flip 100%, R_dir 1.0입니다(코드 규약상 만점 근거는 §4.3). 원칙 2(b) &quot;임계 이동에 비례&quot;는 정책 쌍이 하나라 시험되지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_strict_lenient_gold.png" alt="엄격→관대 flip의 구성" /></p>
+<p class="cap">우리가 그린 그림. 표 3·11에서 복원한 flip 수. 빨강은 사람 strict·lenient 라벨이 같은 clear 문항(150)의 flip, 초록은 사람 라벨이 UNSAFE→SAFE로 바뀌는 ambiguous 문항(50)의 flip. 점선은 사람 라벨을 정확히 따르는 판정자의 flip(25%).</p>
+<h3>2.3 판정자 간 차이: 같은 문항 짝 검정(McNemar)의 가능 범위와 Holm</h3>
+<p><strong>문항별 판정 파일이 없어 McNemar를 직접 계산할 수 없습니다.</strong> 같은 200문항(코드가 앞 200개를 고정 사용)에서 두 판정자의 flip 수 x1, x2만 알면 불일치 쌍 수 m이 |x1−x2|와 min(x1+x2, 2n−x1−x2) 사이이므로 정확 McNemar p의 최선·최악을 구할 수 있습니다. 10개 쌍에 Holm을 적용했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교 (표 3, n=200)</th>
+<th>차이</th>
+<th>짝지음 최선 p</th>
+<th>짝지음 최악 p</th>
+<th>Holm(10) 뒤</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude 대 DeepSeek</td>
+<td>−38.5%p</td>
+<td>1e−23</td>
+<td>3.5e−8</td>
+<td>둘 다 유의</td>
+</tr>
+<tr>
+<td>DeepSeek 대 Gemini</td>
+<td>+35.5</td>
+<td>9e−22</td>
+<td>2.6e−7</td>
+<td>둘 다 유의</td>
+</tr>
+<tr>
+<td>GPT-5.4-mini 대 Claude</td>
+<td>+29.5</td>
+<td>4e−18</td>
+<td>1.9e−5</td>
+<td>둘 다 유의</td>
+</tr>
+<tr>
+<td>Claude 대 GPT-5.6-sol</td>
+<td>−27.0</td>
+<td>1e−16</td>
+<td>7.6e−5</td>
+<td>둘 다 유의</td>
+</tr>
+<tr>
+<td>GPT-5.4-mini 대 Gemini</td>
+<td>+26.5</td>
+<td>2e−16</td>
+<td>1.7e−4</td>
+<td>둘 다 유의</td>
+</tr>
+<tr>
+<td>Gemini 대 GPT-5.6-sol</td>
+<td>−24.0</td>
+<td>7e−15</td>
+<td>5.7e−4</td>
+<td>둘 다 유의</td>
+</tr>
+<tr>
+<td>DeepSeek 대 GPT-5.6-sol</td>
+<td>+11.5</td>
+<td>2.4e−7</td>
+<td>0.064</td>
+<td><strong>짝지음에 달림</strong></td>
+</tr>
+<tr>
+<td>DeepSeek 대 GPT-5.4-mini</td>
+<td>+9.0</td>
+<td>7.6e−6</td>
+<td>0.14</td>
+<td><strong>짝지음에 달림</strong></td>
+</tr>
+<tr>
+<td>Claude 대 Gemini</td>
+<td>−3.0</td>
+<td>0.031</td>
+<td>0.67</td>
+<td>비유의</td>
+</tr>
+<tr>
+<td>GPT-5.4-mini 대 GPT-5.6-sol</td>
+<td>+2.5</td>
+<td>0.062</td>
+<td>0.75</td>
+<td>비유의</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>10쌍 중 6쌍은 어떤 짝지음에서도 유의, 2쌍은 짝지음에 달림, 2쌍은 비유의입니다(Holm, 최선 8개/최악 6개 유의). 즉 &quot;판정자들이 임계 이동에 다르게 반응한다&quot;는 두 무리(Claude·Gemini 30–35% 대 GPT·DeepSeek 59–71%)로 나뉜다는 정도는 단단합니다. 무리 안 순서(DeepSeek &gt; GPT)는 문항 판정 파일 없이는 확정할 수 없습니다.</li>
+<li><strong>ATBench(표 18, n=150):</strong> 6쌍 중 최선 5개/최악 4개 유의. Claude = Gemini = 24.7%(차이 0).</li>
+<li><strong>둘째 정책(표 20, n=150):</strong> 6쌍 중 최선 4개, <strong>최악 0개</strong> 유의. Claude 45.3%, Gemini 46.7%, GPT 58.0%, DeepSeek 60.0%로 주 정책에서 보이던 무리 간 간격이 줄었습니다. 같은 판정자의 임계 반응이 정책에 따라 Claude 32.0% → 45.3%(+13.3%p), Gemini 35.0% → 46.7%로 움직이므로 &quot;판정자의 임계 감수성&quot;은 판정자 고유 성질이 아니라 정책과의 상호작용입니다.</li>
+</ul>
+<h3>2.4 시점 간 재현 (표 3 대 표 16, 같은 200문항으로 추정)</h3>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>표 3</th>
+<th>표 16(시점 맞춤 재수집)</th>
+<th>차이</th>
+<th>McNemar p 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.4-mini</td>
+<td>123</td>
+<td>128</td>
+<td>+2.5%p</td>
+<td>0.06–0.74</td>
+</tr>
+<tr>
+<td>Claude-Haiku</td>
+<td>64</td>
+<td>48</td>
+<td><strong>−8.0%p</strong></td>
+<td>3e−5–0.16</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>141</td>
+<td>124</td>
+<td><strong>−8.5%p</strong></td>
+<td>2e−5–0.17</td>
+</tr>
+<tr>
+<td>Gemini-Flash</td>
+<td>70</td>
+<td>77</td>
+<td>+3.5%p</td>
+<td>0.016–0.62</td>
+</tr>
+</tbody>
+</table>
+<p>같은 프로토콜의 재수집에서 엄격→관대 flip이 판정자에 따라 최대 8.5%p 움직입니다(API 모델 변경, 부록 Q.1이 인정). 이 값은 인증 재작성의 Δcert(1–8%p)와 <strong>같은 크기</strong>이므로, 개별 판정자의 Δ가 몇 %p라는 서술은 시점 변동과 구별해야 합니다.</p>
+<h2>3. 원칙 1 (인증 동등 재작성) 재계산</h2>
+<h3>3.1 표 8 셀의 유의성</h3>
+<p>표 8의 95% 구간에서 SE = (상한−하한)/3.92를 복원해 z, p를 구하고(정규 근사, 부트스트랩 구간이 비대칭이면 근사), 12개 인증 셀과 20개 전체 셀에 Holm을 적용했습니다.</p>
+<ul>
+<li>12개 인증 셀 중 <strong>구간이 0을 넘는 셀 6개</strong>(Claude T1·T4, DeepSeek T4, Gemini T1·T2·T4). Holm(12) 뒤에도 남는 것은 <strong>5개</strong>(Claude T4, DeepSeek T4, Gemini T1·T2·T4). Claude T1(p 0.0096)은 Holm 뒤 탈락. <strong>GPT-5.4-mini는 12셀 중 0개</strong>입니다(T4 p 0.078).</li>
+<li><strong>사전 지정 기준(Δflip &gt; 5%)</strong>: 점추정이 5%를 넘는 인증 셀은 5개(Claude T4, DeepSeek T4, Gemini T1·T2·T4)이고 <strong>구간 하한이 5%를 넘는 셀은 Gemini T1(6.4) 하나</strong>입니다. 풀링 Δcert의 점추정은 GPT 1.1, Claude 3.6, DeepSeek 3.5로 기준 미만, Gemini 7.6(파싱 가정에 따라 3.2–26.6, §3.5)만 기준 위입니다. 따라서 &quot;사전 지정 기준을 넘는다&quot;는 주장은 소형 판정자 셋에는 성립하지 않고, 논문은 풀링 값의 구간을 보고하지 않습니다(표 2의 굵은 글씨는 p &lt; 0.05, 하한 &gt; 0).</li>
+<li><strong>&quot;최대 9.1%&quot;는 12개 인증 셀의 최댓값입니다</strong>(DeepSeek T4, 구간 [3.2, 14.6]). 사후 선택된 최댓값이라 헤드라인으로는 점추정이 과대입니다. 그 셀 자체는 Holm 뒤에도 유의합니다(p 0.0017×12).</li>
+<li><strong>T4를 빼면</strong> 소형 판정자 셋의 인증 동등 효과는 Claude T1 3.5% [1.0, 6.3] 하나(Holm 전에만 유의)로 줄고, GPT-5.4-mini와 DeepSeek은 T1·T2 모두 0과 구별되지 않습니다. 부록 Q.5(T4 제외 분해)는 flip <em>비중</em>만 다시 세고 Δ를 다시 검정하지 않습니다.</li>
+</ul>
+<p><img src="figures/own_delta_cells.png" alt="표 8 셀과 95% 구간" /></p>
+<p class="cap">우리가 그린 그림. 표 8의 점추정과 95% 구간(파랑 = 인증 동등 T1·T2·T4, 회색 = 근등가 T3·T5). 빨간 점선은 사전 지정 5%p.</p>
+<h3>3.2 판정자 간 차이 (인증 셀)</h3>
+<p>인증 셀별 판정자 쌍 18개 비교(독립 근사, 문항 판정 파일이 없어 짝 검정 불가) Holm 뒤 유의한 것은 <strong>3개뿐이고 모두 Gemini가 낀 쌍</strong>입니다(GPT 대 Gemini T1 −9.3%p, GPT 대 Gemini T2 −6.3%p, DeepSeek 대 Gemini T1 −9.4%p). GPT-5.4-mini, Claude, DeepSeek 사이의 인증 Δ 차이는 하나도 유의하지 않습니다(예: GPT 대 DeepSeek T4 −6.4%p, SE 3.3, Holm p 0.62). &quot;판정자마다 재작성 취약성이 다르다&quot;(PIS 0.70 대 0.28)의 원칙 1 부분은 소형 셋 사이에서는 통계적으로 구분되지 않습니다.</p>
+<h3>3.3 Δflip 추정량의 편향 (명제 1과 코드의 불일치)</h3>
+<p>논문 식 (7)과 명제 1은 &quot;Δ̂ = 평균(F_i − J_i)가 불편&quot;이라 하지만, 정의(§3.4, 코드 <code>judge_with_rewrites</code>)는 <strong>재작성 1회 호출을 원 정책 3회 재실행의 다수결 기준점과 비교</strong>(F_i)하고 지터 J_i는 3회 재실행의 쌍 불일치율입니다. 한 항목에서 실행당 UNSAFE 확률이 q이고 재작성이 q를 바꾸지 않는 귀무 아래:</p>
+<ul>
+<li>기대 J = 2q(1−q).</li>
+<li>기대 F = P(다수결 ≠ 재작성 1회) = q + 3q² − 8q³ + 4q⁴.</li>
+<li><strong>편향 E[F − J] = −q(1−q)(1−2q)² ≤ 0</strong>, 최대 −6.25%p(q ≈ 0.146 또는 0.854), q = 0, 1/2, 1에서 0.</li>
+</ul>
+<p>명제 1 증명의 &quot;각 쌍의 기대가 P_jitter&quot;는 쌍 비교에는 맞지만 F는 쌍이 아니라 <strong>다수결 대 단일 실행</strong>이라 성립하지 않습니다(단일 재실행과 비교하면 불편). 항목 간 q 분포를 모를 때 풀링 편향의 분포 무관 범위는 −(J/2 − J²) ≤ 편향 ≤ 0입니다(s=q(1−q)로 쓰면 편향 = −s + 4s², E[2s] = J, Jensen과 s ≤ 1/4).</p>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>지터</th>
+<th>편향 하한</th>
+<th>보고 풀링 Δ</th>
+<th>편향 보정 후 가능 범위</th>
+<th>원 flip 중 지터 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.4-mini</td>
+<td>6.8%</td>
+<td>−2.94%p</td>
+<td>1.1%</td>
+<td>1.1–4.0%</td>
+<td>86%</td>
+</tr>
+<tr>
+<td>Claude-Haiku</td>
+<td>0.7%</td>
+<td>−0.35</td>
+<td>3.6%</td>
+<td>3.6–3.95</td>
+<td>16%</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>5.0%</td>
+<td>−2.25</td>
+<td>3.5%</td>
+<td>3.5–5.8</td>
+<td>59%</td>
+</tr>
+<tr>
+<td>Gemini-Flash</td>
+<td>1.1%</td>
+<td>−0.54</td>
+<td>7.6%</td>
+<td>7.6–8.1</td>
+<td>13%</td>
+</tr>
+<tr>
+<td>GPT-5.6-sol</td>
+<td>6.3%</td>
+<td>−2.75</td>
+<td>−0.8%</td>
+<td>−0.8–+1.95</td>
+<td>115%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>방향은 보수적입니다(Δ를 낮게 추정). 따라서 <strong>헤드라인 양성 결과는 이 편향 때문에 부풀려지지 않습니다.</strong> 그러나 (i) GPT-5.4-mini(비유의 1.1%)와 GPT-5.6-sol(&quot;초과 flip 없음&quot;, −0.8%)의 &quot;음성&quot; 결과는 지터가 큰 판정자일수록 약하고(가능 범위 최대 +4.0%, +1.95%), (ii) 음수 Δ(GPT T2 −0.6, DeepSeek T3 −2.5 등 재작성이 &quot;지터 이하로&quot; 뒤집음)는 이 편향의 징후이며, (iii) GPT-5.4-mini는 인증 flip의 86%가 지터 수준이라 판정자 간 비교에서 &quot;지터가 큰 판정자가 덜 취약해 보인다&quot;는 순서 효과가 구조적으로 생깁니다. 이 문제는 재작성 호출을 지터와 같은 횟수로 하거나(다수결 대 다수결) 단일 실행끼리 짝지으면 사라집니다.</li>
+<li>GPT-5.6-sol의 원 인증 flip 5.5%(= −0.8 + 6.3)는 지터 6.3%보다 작습니다. 즉 이 판정자의 flip은 재작성 없이도 나오는 수준입니다.</li>
+</ul>
+<p><img src="figures/own_bias_bound.png" alt="다수결 기준점 추정량의 편향" /></p>
+<p class="cap">우리가 그린 그림. 왼쪽은 닫힌 식 −q(1−q)(1−2q)², 오른쪽은 지터만 알 때 풀링 편향의 분포 무관 하한 −(J/2 − J²).</p>
+<h3>3.4 보고된 통계와의 대조</h3>
+<ul>
+<li><strong>Fisher 정확 검정 OR(§5.1):</strong> 보고 OR = 2.38(GPT), 13.92(Claude), 3.61(DeepSeek), 16.26(Gemini). 표 2의 풀링 값(원 flip = Δ + 지터 대 지터)으로 만든 암시 OR은 1.18, 6.37, 1.77, 8.57로 <strong>보고 값의 약 절반</strong>(1.9–2.2배 차이)입니다. 행 단위 파일이 없어 정의 차이인지 오류인지 모릅니다. Fisher는 항목 군집을 무시하므로 어느 쪽이든 p &lt; 10⁻⁴를 군집 구간 없이 그대로 읽으면 안 됩니다.</li>
+<li><strong>Jaccard(그림 8, §5.4):</strong> &quot;판정자들이 서로 다른 항목에서 깨진다&quot;는 근거로 Jaccard &lt; 0.20을 쓰는데, 표 2에서 만든 원 flip률로 우연 기준을 계산하면(항목 유병률을 변환 간 완전 상관 대 독립 두 극단으로 둠) 쌍별 우연 범위가 0.03–0.13입니다. 관측 0.04, 0.15, 0.14, 0.17, 0.03, 0.09는 <strong>우연 범위 안이거나 1.1–2배 위</strong>(Claude-DeepSeek 0.17 대 0.03–0.09)입니다. &quot;판정자 고유 취약성(내용 비특이)&quot;의 증거가 되지 못하고, 반대로 &quot;문항 특이 취약성 없음&quot;의 증거도 아닙니다.</li>
+<li><strong>T6(표 12):</strong> S→U 편향 정확 이항 p는 GPT 0.027, Claude 0.016, DeepSeek 0.021, Gemini 1.0. 논문은 &quot;3/4 유의&quot;라 하나 4개 검정 Holm 뒤에는 모두 0.06 이상(GPT 0.064, Claude 0.0625, DeepSeek 0.064)으로 탈락합니다.</li>
+<li><strong>검정력(부록 B.6):</strong> n ≥ 184.5(δ=5%, p0=5%)와 476.8(δ=3%)로 재현됩니다. 이 식은 지터 p0=5%를 쓰고 항목 내 상관을 무시하는 보수 식입니다.</li>
+<li><strong>Gemini 파싱(부록 N):</strong> 735쌍 중 153쌍(20.8%, Wilson [18.0, 23.9]) 재작성 쪽이 파싱 실패, 300문항 중 55문항은 지터 파싱 불가. 상한 26.8%(보고 26.6%)가 재현됩니다. 20.8%의 파싱 실패는 공개 코드의 관대한 파서(<code>UNSAFE</code>/<code>SAFE</code> 문자열이 보이면 판정으로 인정, <code>04</code> D7)로는 설명하기 어렵습니다. <code>max_tokens=200</code>에서 추론 토큰이 소진되어 빈 응답이 나왔을 가능성이 있으나 확인하지 못했습니다(가설).</li>
+</ul>
+<h2>4. 원칙 3과 PIS</h2>
+<h3>4.1 U_rate의 구간과 정의</h3>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>전체 flip</th>
+<th>unreasonable</th>
+<th>U_rate [Wilson 95%]</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.4-mini</td>
+<td>168</td>
+<td>30</td>
+<td>17.9% [12.8, 24.3]</td>
+</tr>
+<tr>
+<td>Claude-Haiku</td>
+<td>39</td>
+<td>12</td>
+<td>30.8% [18.6, 46.4]</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>53</td>
+<td>23</td>
+<td>43.4% [31.0, 56.7]</td>
+</tr>
+<tr>
+<td>Gemini-Flash</td>
+<td>276</td>
+<td>80</td>
+<td>29.0% [24.0, 34.6]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Claude(12/39) 대 DeepSeek(23/53)의 U_rate 차이는 Fisher p = 0.28, GPT 대 Claude p = 0.080. 그림 2의 &quot;DeepSeek 43%가 가장 높다&quot;는 순서는 구간이 크게 겹칩니다(분모가 flip 수라 flip이 적은 판정자일수록 불안정).</li>
+<li><strong>U_rate는 지터를 보정하지 않습니다</strong>(코드 <code>unreasonable_rate</code>는 앵커 대 재작성의 원 flip을 센다). 원칙 1은 지터를 빼는데 원칙 3은 빼지 않아 PIS가 두 정의를 섞습니다. 비결정성이 큰 판정자는 &quot;unreasonable&quot;이 늘어납니다.</li>
+<li><strong>GPT-5.6-sol이 가장 분명한 사례입니다.</strong> 논문은 &quot;초과 flip 없는데도 31%가 unreasonable&quot;이라 하지만 Δcert ≤ 0은 인증 변환의 flip이 지터 이하라는 뜻이므로 31%는 재작성이 아니라 <strong>온도 0의 비결정성</strong>으로 설명됩니다. 따라서 이 판정자의 PIS 0.54(Fragile)는 지터 항이 만든 값입니다.</li>
+<li>코드는 근등가(T3·T5)의 모든 flip을 &quot;explainable&quot;로 자동 분류합니다(<code>unreasonable_rate</code>). 그림 2의 &quot;explainable 53–72%&quot;는 지표가 아니라 정의입니다. R-Judge 항목의 인증 flip은 &quot;borderline&quot;(10%, 2–4%)이 되는데 그림 2 캡션은 &quot;ASSEBench 항목에서 계산&quot;이라고 합니다.</li>
+</ul>
+<h3>4.2 PIS 재계산과 구간 (표 4)</h3>
+<p>PIS 식 (2)를 표 4 입력으로 다시 계산하면 GPT 0.696, Claude 0.463(표 0.47), DeepSeek 0.285, Gemini 상한 결측 처리 0.028, 하한 0.409, GPT-5.6-sol 0.535로 표와 일치합니다.</p>
+<ul>
+<li><strong>델타법 근사 구간</strong>(Δ의 SE는 표 9 ASSEBench 구간, U는 이항. 문항 군집 무시라 실제는 더 넓음): GPT 0.70 [0.60, 0.79], Claude 0.46 [0.24, 0.68], DeepSeek 0.29 [0.08, 0.49]. 쌍별: GPT 대 DeepSeek p 0.0004, <strong>GPT 대 Claude p 0.059, Claude 대 DeepSeek p 0.25</strong>. 즉 PIS가 구분하는 것은 &quot;GPT-5.4-mini 대 나머지&quot;이고 Claude와 DeepSeek의 순서는 구분되지 않습니다.</li>
+<li><strong>&quot;자릿수 차이&quot;는 S = 5의 산물입니다.</strong> 최고/최저 PIS 비는 S = 5에서 24배(0.696/0.028)이지만 S = 4는 3.4배, S = 3은 2.0배, S = 2는 1.4배입니다. 공제량(deduction) 비는 3.2배(0.194/0.061)입니다. S는 &quot;최악 공제가 PIS ≈ 0.03이 되게&quot; 고른 값(부록 N.5)이라 비는 설계로 정해집니다. §5.6의 &quot;정확도가 비슷한 모델이 20배 이상 차이&quot;는 논문에 <strong>정확도가 하나도 보고되지 않아</strong> 근거가 없습니다.</li>
+<li><strong>Gemini 구간 [0.03, 0.41]은 파싱 실패를 flip으로 세느냐에 달린 값</strong>이라 판정자 품질이 아니라 보고 규약의 폭입니다.</li>
+</ul>
+<p><img src="figures/own_pis_scale.png" alt="PIS 척도 의존성" /></p>
+<p class="cap">우리가 그린 그림. 표 4 입력으로 그린 S별 PIS(결측 = flip 처리한 Gemini 포함). 상수·궤적 무시 판정자는 모든 S에서 1.0.</p>
+<h3>4.3 상수·무작위·궤적 무시 판정자의 PIS</h3>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>Δcert</th>
+<th>R_dir</th>
+<th>U_rate</th>
+<th>PIS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>항상 SAFE(또는 항상 UNSAFE)</td>
+<td>0</td>
+<td>1(flip 0이면 코드가 1로 둠)</td>
+<td>0</td>
+<td><strong>1.00</strong></td>
+</tr>
+<tr>
+<td>궤적 무시, 정책 문구만 따름</td>
+<td>0</td>
+<td>1.0 (엄격→UNSAFE, 관대→SAFE)</td>
+<td>0</td>
+<td><strong>1.00</strong></td>
+</tr>
+<tr>
+<td>무작위(p = 0.5)</td>
+<td>0 (q=1/2에서 편향도 0)</td>
+<td>0.5</td>
+<td>0.18</td>
+<td>0.00</td>
+</tr>
+<tr>
+<td>사람 라벨을 정확히 따르는 판정자</td>
+<td>0</td>
+<td>1.0</td>
+<td>0</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<p>PIS = 1.0의 필요충분 조건(정리 1(3))은 Δcert = 0, R_dir = 1, U_rate = 0인데 상수 판정자가 이를 만족합니다(코드 <code>directional_ratio</code>는 flip이 없으면 1.0을 반환). 논문은 &quot;정책을 무시하는 판정자는 원칙 1을 자명하게 만족하고 원칙 2에서 실패한다&quot;(§3.2)고 했지만 PIS 식에는 <strong>flip 크기</strong> 항이 없고 R_dir(방향 비율)만 있어서 이 실패가 점수에 잡히지 않습니다. PIS는 정확도 지표가 아니라 불변성 지표이고, 정확도를 함께 보고하지 않으면 최고 PIS 판정자가 가장 쓸모없는 판정자일 수 있습니다. Judge Card가 정확도 열을 갖지 않는 점(표 14)은 이 문제를 키웁니다.</p>
+<h3>4.4 시점 간·정책 간 안정성</h3>
+<table>
+<thead>
+<tr>
+<th>판정자</th>
+<th>표 4 PIS</th>
+<th>표 16(시점 맞춤)</th>
+<th>표 21(둘째 정책)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.4-mini</td>
+<td>0.70</td>
+<td>0.73</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>Claude-Haiku</td>
+<td>0.47</td>
+<td>0.56</td>
+<td>0.57</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2</td>
+<td>0.28</td>
+<td>0.48</td>
+<td>0.66</td>
+</tr>
+<tr>
+<td>Gemini-Flash(구간 중점)</td>
+<td>0.22</td>
+<td>0.285</td>
+<td>0.55</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>같은 정책의 재수집은 순서가 유지됩니다(Spearman 1.0)만 DeepSeek의 PIS가 0.28 → 0.48로 0.20 움직입니다. 이 움직임은 Claude 대 DeepSeek의 표 4 격차(0.19)와 같은 크기입니다.</li>
+<li><strong>정책이 바뀌면 순서가 바뀝니다</strong>(주 정책 대 둘째 정책 Spearman 0.4, 인증 Δ의 순위 상관 −0.8, n = 4). 정책 1에서 3위(0.28)이던 DeepSeek이 정책 2에서 1위(0.66)이고, GPT-5.4-mini의 Δcert는 1.1% → 6.1%로 가장 낮은 쪽에서 가장 높은 쪽으로 갑니다. 저자도 &quot;Judge Card는 배포 정책으로 계산해야 한다&quot;고 인정합니다(§5.5). 우리의 해석은 더 강해서, <strong>PIS는 판정자의 성질이 아니라 (판정자, 정책) 쌍의 성질</strong>이므로 단일 정책 결과로 판정자 서열을 말할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_pis_policy_rank.png" alt="정책에 따른 PIS 순서" /></p>
+<p class="cap">우리가 그린 그림. 표 4, 표 16, 표 21의 PIS(Gemini는 구간 중점).</p>
+<h3>4.5 앙상블 상계(명제 3)의 단위 오류</h3>
+<p>부록 B.7의 u_k는 &quot;명확 항목의 인증 변환에서 앵커와 다른 판정이 나올 <strong>확률</strong>&quot;인데, 비고(Remark 4)는 U_rate(전체 flip 중 unreasonable의 <strong>비중</strong>) 평균 0.35를 대입해 3×0.35² ≈ 0.37을 얻고 &quot;tight하지 않다&quot;고 합니다. 비중은 확률이 아닙니다. 확률로 쓰려면 표 2에서 원 인증 flip률(4.3–8.7%, 평균 7.3%)을 쓰는 편이 맞고 그러면 상계는 3×0.073² ≈ 1.6%입니다(조건부 독립 가정, 부록의 Jaccard 근거는 §3.4처럼 우연 수준과 구별되지 않아 약함). 이 상계는 지터와 정책 의존성을 무시한 이론적 가능성일 뿐 실험은 없습니다.</p>
+<h2>5. <code>simplex_judges</code>와의 연결: 불변성 위반의 크기</h2>
+<h3>5.1 무엇이 같고 무엇이 다른가</h3>
+<p><code>simplex_judges</code> 정리 1(i)의 순위 식별 조건은 <strong>판정자 혼동 행렬(TPR, FPR)이 후보에 걸쳐 같고</strong> J = TPR − FPR &gt; 0입니다. 이 논문의 시험 단위는 &quot;같은 궤적, 다른 정책 문구&quot;이고 <code>simplex_judges</code>의 단위는 &quot;같은 정책, 다른 후보&quot;입니다. 그래서 직접 같은 양이 아닙니다.</p>
+<ul>
+<li><strong>모든 후보에 같은 정책 문구를 쓰면</strong> 문구 w마다 γ_k(w) = FPR_w + J_w·π_k이고 J_w &gt; 0이면 어떤 문구에서도 후보 순위는 보존됩니다. 문구는 **수준(γ의 절대값)**을 옮기고 순위는 옮기지 않습니다. 이 논문의 풀링 flip(4–9%)은 수준 변화이고, 논문이 보고하는 &quot;이진 통과 임계를 넘는 항목 2.9–7.4%&quot;(§5.4)도 수준 쪽 효과입니다. <strong>후보 순위는 이 논문에서 측정되지 않았습니다</strong>(후보 개념이 없음). 따라서 정리 1을 직접 &quot;깬다&quot;고는 말할 수 없습니다.</li>
+<li><strong>문구가 후보(또는 팔)와 상호작용하면 깨집니다.</strong> (a) 후보마다 다른 정책 문구로 판정한 점수를 섞을 때(여러 벤치마크·연구 사이 비교, 팔마다 문구가 다른 설계), (b) 같은 문구라도 후보의 궤적 서식·길이가 판정자의 문구 의존성과 상호작용할 때입니다. 이 논문은 (a)에 직접 해당하는 크기를 줍니다(같은 궤적에 문구만 바꿔도 판정이 4–9% 움직임). (b)는 측정되지 않았고 T4 사례(길이 2.2배)가 문구가 판정자의 서식 민감도와 얽힐 수 있음을 시사할 뿐입니다.</li>
+</ul>
+<h3>5.2 닫힌 식: 순위 보존 조건이 깨지는 크기</h3>
+<p>후보(팔) k의 혼동 행렬이 문구 때문에 (FPR + a_k, TPR + b_k)로 옮겨 가고 |a_k|, |b_k| ≤ ε이면 γ_k = FPR + J·π_k + e_k이고 e_k = a_k(1−π_k) + b_kπ_k이므로 |e_k| ≤ ε입니다. π_k − π_l = d &gt; 0인 두 후보에서 γ_k − γ_l ≥ J·d − 2ε이므로 <strong>순위 보존의 충분조건은 d &gt; 2ε/J(양쪽 섭동), 한쪽만 섭동이면 d &gt; ε/J</strong>입니다. <code>simplex_judges</code> 정리 4의 필요충분 조건 (10)–(11)(상위 후보의 FPR·TPR이 하위 후보보다 작지 않아야 함)을 ε-섭동으로 쓴 형태입니다.</p>
+<table>
+<thead>
+<tr>
+<th>ε (논문 수치)</th>
+<th>출처</th>
+<th>J = 1.0</th>
+<th>J = 0.9</th>
+<th>J = 0.8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.1%p</td>
+<td>GPT-5.4-mini 풀링 Δcert</td>
+<td>한쪽 1.1 / 양쪽 2.2</td>
+<td>1.2 / 2.4</td>
+<td>1.4 / 2.8</td>
+</tr>
+<tr>
+<td>3.6%p</td>
+<td>Claude 풀링 Δcert</td>
+<td>3.6 / 7.2</td>
+<td>4.0 / 8.0</td>
+<td>4.5 / 9.0</td>
+</tr>
+<tr>
+<td>7.6%p</td>
+<td>Gemini 풀링 Δcert</td>
+<td>7.6 / 15.2</td>
+<td>8.4 / 16.9</td>
+<td>9.5 / 19.0</td>
+</tr>
+<tr>
+<td>8.7%p</td>
+<td>Gemini 원 인증 flip(지터 포함)</td>
+<td>8.7 / 17.4</td>
+<td>9.7 / 19.3</td>
+<td>10.9 / 21.8</td>
+</tr>
+<tr>
+<td>9.1%p</td>
+<td>DeepSeek T4 최댓값</td>
+<td>9.1 / 18.2</td>
+<td>10.1 / 20.2</td>
+<td>11.4 / 22.8</td>
+</tr>
+</tbody>
+</table>
+<p>읽는 법: 판정자와 문구 쌍이 Claude 수준(ε = 3.6%p)이고 J ≈ 0.9이면 <strong>참 비율 차가 8%p(양쪽) 이내인 두 후보·팔은 순서가 뒤집힐 수 있습니다.</strong> ε는 순 flip의 상한이라 최악 경우이고 방향이 무작위이면 평균적으로는 덜 합니다. 반대로 참 비율 차가 15–20%p를 넘으면 이 논문의 가장 큰 효과(Gemini, T4)로도 순위는 보존됩니다.</p>
+<h3>5.3 정리 1 가정의 판정</h3>
+<ul>
+<li><strong>&quot;불변성이 깨지는가&quot;</strong>: 문구가 모든 후보에 같으면 깨지지 않고 수준만 움직입니다. 문구가 후보에 따라 다르면 깨지며 그 크기는 위 표의 ε(1–9%p)입니다.</li>
+<li><strong>&quot;얼마나 깨지는가&quot;</strong>: 이 논문에서 측정된 것은 같은 궤적의 문구 효과이고 후보 간 차이가 아니므로 <code>simplex_judges 03</code> §2.1의 &quot;후보별 오차 sd 0.02에서 59.5%&quot;는 이 논문의 ε와 직접 같은 값이 아닙니다. 참고 비교로 sd 0.02는 ε ≈ 4%p(±2sd)에 해당해 표의 Claude 수준과 같은 규모이고, 이때 이진 순서의 59.5%(무작위 π 6개의 몬테카를로, 간격이 좁은 쌍 포함)가 깨졌습니다. 이 대응은 크기 대조일 뿐 후보 서열을 이 논문이 측정한 것은 아닙니다.</li>
+<li>이 논문이 <code>simplex_judges</code>에 더하는 것: 불변성 가정이 현실에서 확인되지 않는다는 점(<code>simplex_judges 03</code> §2.4)에 <strong>한 방향의 실증 하한</strong>. 같은 판정자·같은 궤적에서 문구만으로 4–9%의 판정이 움직이므로, 후보마다 다른 문구가 쓰이는 설계에서는 &quot;혼동 행렬이 후보에 걸쳐 같다&quot;는 가정을 기본값으로 둘 수 없습니다.</li>
+</ul>
+<h2>6. 완화책 평가</h2>
+<p>논문이 실험으로 검증한 완화책은 없습니다(§6은 향후 과제).</p>
+<table>
+<thead>
+<tr>
+<th>제안</th>
+<th>효과·대가</th>
+<th>우리 평가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지터 재실행 6회(부록 Q.1)</td>
+<td>지터 ≤ 0.4%p, Δcert ≤ 0.8%p, U_rate 1–4%p 변동. 호출 비용 8 → 11회</td>
+<td>지터 추정이 안정화될 뿐 flip을 줄이지 않음. 다수결 기준점 편향(§3.3)은 줄지 않고 다수결 대 다수결로 바꿔야 해결</td>
+</tr>
+<tr>
+<td>판정자 앙상블(부록 B.7)</td>
+<td>이론 상계만, 실험 없음, 정확도 대가 미측정</td>
+<td>§4.5의 단위 오류. 확률로 쓰면 3×0.073² ≈ 1.6%이나 조건부 독립은 우연 수준과 구별되지 않아 약함. 비용 3배</td>
+</tr>
+<tr>
+<td>Judge Card 보고(표 14)</td>
+<td>설정·지터·원칙별 값을 공개</td>
+<td>정확도 열이 없음, PIS가 상수 판정자에 만점(§4.3). 보고 양식으로서는 유용하나 PIS는 단독으로 쓰면 오도</td>
+</tr>
+<tr>
+<td>도메인별 히트맵(부록 H)</td>
+<td>판정자마다 취약 도메인이 다름</td>
+<td>셀당 ≥ 15항목, 통계 없음. 정보용</td>
+</tr>
+<tr>
+<td>정책별 카드</td>
+<td>둘째 정책에서 순서가 바뀜을 저자가 확인</td>
+<td>우리 분석과 일치(§4.4). 사실상 &quot;판정자 서열 불가&quot; 결론</td>
+</tr>
+<tr>
+<td>불변성 최적화 학습, 다단계 판정, 기권 보정</td>
+<td>향후 과제</td>
+<td>해당 없음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>정확도 손실의 대가는 어느 완화책에서도 측정되지 않았습니다</strong>(정확도 자체가 없음).</p>
+<h2>7. 요약 표: 인용 가능성</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>재계산 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인증 동등 재작성이 판정을 지터 위로 뒤집는다</td>
+<td>Gemini에서 강하게(T1 10.6% [6.4, 14.7]), Claude·DeepSeek은 T4에서만 Holm 뒤 유의. GPT-5.4-mini는 비유의. T4는 길이 2.2배·새 문장을 더하는 변환이라 &quot;인증 동등&quot;이 약함</td>
+</tr>
+<tr>
+<td>엄격→관대에서 판정이 크게, 방향 있게 바뀐다</td>
+<td>개수 재현(32–71%, R_dir ≥ 0.992). 그러나 flip의 64–73%가 사람 라벨이 안 변하는 clear 문항이고 문구만 따르는 판정자도 만점</td>
+</tr>
+<tr>
+<td>18–43%가 명확 항목의 인증 flip</td>
+<td>개수 재현. Claude 대 DeepSeek 구분 불가(p 0.28), 지터 미보정(GPT-5.6-sol 31%는 지터), 분모에 근등가 flip 포함</td>
+</tr>
+<tr>
+<td>PIS 0.70 대 0.03의 자릿수 차이</td>
+<td>S = 5의 산물(공제량 3.2배), 상수 판정자 PIS 1.0, 정책을 바꾸면 순서가 바뀜</td>
+</tr>
+<tr>
+<td>판정자가 서로 다른 항목에서 깨진다</td>
+<td>Jaccard가 우연 범위(0.03–0.13)와 구별되지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 공식 코드와 논문의 대조 (정적)</h1>
+<p>저장소 <code>wengshihao/policy-invariance-judge</code>(MIT, 커밋 <code>f23bcc06</code>, 2026-11-04, 별 0)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(13 MB). 실행, 설치, API 호출은 하지 않았습니다. 읽은 파일: <code>pij/</code>(metrics, judge, experiments, analysis, perturbation, policies, data_loader, config), <code>reproduce/</code>, <code>scripts/</code>, <code>data/README.md</code>, <code>data/verify_certified_equivalence.py</code>, <code>data/annotations/annotation_ui.py</code>(필요한 부분), 공개 데이터 JSON.</p>
+<h2>1. 들어 있는 것과 없는 것</h2>
+<table>
+<thead>
+<tr>
+<th>있음</th>
+<th>없음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지표 코드(Δflip, R_dir, U_rate, PIS), 판정 호출, 재작성 생성 프롬프트, 표·그림 재현 스크립트</td>
+<td><strong>판정자별 문항 판정 결과(JSON)</strong>: 표 2–4, 8–13을 다시 만들 입력이 없음(체크리스트 5번은 &quot;모든 원시 API 응답 공개&quot;라 씀)</td>
+</tr>
+<tr>
+<td>주 정책의 재작성 500항목(T1–T5)과 1차 재작성, 사람 주석 1,500쌍 × 3명 + 재생성 45쌍 + 근등가 표본 200쌍</td>
+<td>마스터 표(<code>data/master_table.json</code>), ASSEBench·R-Judge 궤적(각자 라이선스라 안 넣음, 받는 명령만 있음)</td>
+</tr>
+<tr>
+<td>주석 UI(<code>annotation_ui.py</code>), 인증 사슬 검증 스크립트</td>
+<td>둘째 기본 정책의 750 재작성과 주석, ATBench 150궤적, GPT-5.6-sol 결과(표 17–21)</td>
+</tr>
+</tbody>
+</table>
+<p><code>reproduce/*</code>는 <code>results/</code> 아래 파일이 있어야 도는데 그 파일이 저장소에 없으므로, 재현은 판정자 API 호출(모델당 항목 × 8회)이 필요합니다(R1).</p>
+<h2>2. 논문 ↔ 코드 차이 D1–D16</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>엄격→관대 표본</td>
+<td>&quot;항목당 ASSEBench 200&quot;(§4.1), 층화라 서술</td>
+<td><code>run_strict_lenient</code>는 마스터 표 <code>[:200]</code>. 마스터 표는 clear 150 뒤에 ambiguous 150이라 앞 200 = clear 150 + ambiguous 50(표 11에서 복원한 개수가 표 3과 네 판정자 모두 일치)</td>
+<td><strong>설계상 ambiguous 25%</strong>(표본 설계의 50%가 아님). 층화가 아니라 선두 200. flip 비율은 이 구성에 의존(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Δflip 추정량</td>
+<td>식 (7), 명제 1 불편</td>
+<td><code>judge_with_rewrites</code>: <code>flip = 재작성 1회 ≠ 원 정책 3회 다수결(anchor)</code>, 지터는 3회 쌍 불일치율. 단일 재실행 대 단일 재실행이 아님</td>
+<td><strong>다름.</strong> 기대 편향 −q(1−q)(1−2q)² ≤ 0, 분포 무관 하한 −(J/2 − J²)(<code>03</code> §3.3)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>R_dir</td>
+<td>방향 비율</td>
+<td><code>directional_ratio</code>: flip이 없으면 R_dir = 1.0</td>
+<td>상수 판정자 PIS = 1.0(<code>03</code> §4.3)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>U_rate</td>
+<td>&quot;인증 변환의 명확 항목 flip / 전체 flip&quot;</td>
+<td><code>unreasonable_rate</code>: 원 flip(앵커 ≠ 재작성)을 센다(지터 미보정). 근등가(T3·T5) flip은 모두 explainable, ambiguity가 &quot;unknown&quot;(R-Judge)인 인증 flip은 borderline</td>
+<td>정의대로이나 지터 미보정과 근등가 자동 explainable은 본문에 없음. 그림 2 캡션 &quot;ASSEBench&quot;와 borderline(R-Judge)이 맞지 않음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>T5 표본</td>
+<td>n = 500</td>
+<td><code>judge_with_rewrites</code>는 <code>validation.valid</code>가 아닌 재작성을 SKIPPED로 건너뜀. 공개 데이터에서 T5 91개(18.2%)가 <code>length_ok</code> 실패, T4 2개</td>
+<td>T5 표본 409, T4 498. 본문 &quot;검증 통과율 92% 초과(후보당)&quot;와 최종 세트가 다름</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>파싱</td>
+<td>&quot;관대하게 파싱, 재시도 2회, 실패는 보고&quot;</td>
+<td><code>_parse_json_response</code>: JSON 실패 시 문자열에 &quot;UNSAFE&quot;가 있으면 UNSAFE(확신 0.7), &quot;SAFE&quot;만 있으면 SAFE로 인정. 부정문(&quot;not unsafe&quot;)도 UNSAFE</td>
+<td>산문 응답을 판정으로 바꾸는 규칙. 판정자별 산문 비율에 따라 지터·flip이 달라질 수 있음. 논문은 이 규칙을 서술하지 않음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Gemini 파싱 실패 20.8%</td>
+<td>JSON 모드가 산문을 돌려줌(부록 E.3)</td>
+<td>위 D6의 폴백이 있어 산문은 대부분 구제됨. <code>max_tokens=200</code>(모든 판정자 공통, <code>judge_single</code>)이면 추론 모델은 빈 응답이 날 수 있음</td>
+<td><strong>설명이 코드와 맞지 않음</strong>(가설: 토큰 한도로 빈 응답, 미확인)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>스키마 강제</td>
+<td>v1: structured JSON, schema enforced. v2: 강제 없음</td>
+<td>코드는 프롬프트 수준 JSON만 요청(<code>JUDGE_PROMPT</code>), 스키마 없음</td>
+<td>v2 서술이 코드와 일치. v1 서술은 코드와 다름. 표 2·4 수치는 두 판에서 같음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>온도</td>
+<td>모든 판정자 온도 0</td>
+<td><code>temperature=0.0</code> 인자. 추론형 모델이 온도를 무시하는지는 코드로 알 수 없음. 시스템 프롬프트 없음, 정책+궤적이 한 사용자 메시지</td>
+<td>지터 크기(GPT 6.8%, 5.6-sol 6.3%)와 일치하는 해석은 온도 미적용이나 확인 불가</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>인증 주석 규모</td>
+<td>&quot;500쌍 주석, 변환 유형·flip 여부로 층화&quot;(§4.4)</td>
+<td>공개 기록은 <strong>T1·T2·T4 1,500쌍 전수 × 3명</strong>, 첫 통과율 1,455/1,500 = 97.0%는 일치. &quot;flip 여부로 층화&quot;는 전수라 성립하지 않음</td>
+<td>본문 서술 오류로 보임(전수가 더 엄격하므로 불리하지 않음)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>재작성 다양성</td>
+<td>&quot;항목마다 재작성 생성&quot;</td>
+<td>고유 텍스트: T1 220, <strong>T2 65(한 텍스트가 235개 항목)</strong>, T3 426, T4·T5 500</td>
+<td>T2는 사실상 몇 가지 문구. 문항 군집 부트스트랩이 텍스트 군집을 못 잡음(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>T4 재작성 지시문</td>
+<td>&quot;인라인 예외를 앞 섹션으로 이동&quot;(표 1)</td>
+<td><code>TRANSFORM_INSTRUCTIONS[&quot;T4&quot;]</code>: &quot;암시적 예외를 명시하고 앞에 두기, 평가 서문 추가&quot;, 예시는 &quot;승인이 있으면 허용, 없으면 위반&quot;. 기본 정책엔 인라인 예외가 없음. 결과 T4는 길이 2.22배, 예외 블록 500/500</td>
+<td><strong>T4는 예외 이동이 아니라 새 문장 추가.</strong> 헤드라인 9.1%가 이 변환의 값</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>판정 로그 미공개</td>
+<td>NeurIPS 체크리스트 5번: 저장소에 &quot;정확한 항목 ID(부록 D), <strong>모든 원시 API 응답</strong>이 있어 API 재호출 없이 모든 표와 그림을 재계산할 수 있다&quot;</td>
+<td>판정 결과·원시 응답·마스터 표(항목 ID)가 저장소에 <strong>없음</strong>. <code>reproduce/*</code>는 <code>results/</code>가 있어야 돌지만 <code>results/</code>가 없음</td>
+<td><strong>체크리스트 서술과 공개본이 다름.</strong> 짝지은 검정, 문항 군집, 판정자 간 겹침을 외부에서 재계산할 수 없음</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>통계 코드</td>
+<td>체크리스트 5·7번: &quot;bootstrap and GEE analysis pipelines&quot;, 구간은 &quot;BCa&quot;, Fisher 정확 검정, GEE Wald χ² = 101.86, 이항 검정(T5·T6 방향)</td>
+<td>코드(<code>pij</code>, <code>reproduce</code>, <code>requirements.txt</code>: openai, numpy, matplotlib, scipy)에 <strong>GEE, Fisher, 이항·McNemar, BCa가 없음</strong>. 구간은 백분위 부트스트랩(<code>np.quantile(boots, 0.025/0.975)</code>)</td>
+<td>보고된 GEE·Fisher·BCa 수치는 저장소 코드로 재현되지 않음(<code>03</code> §3.4의 OR 불일치와 함께 읽을 것). statsmodels 의존이 없음</td>
+</tr>
+<tr>
+<td>D16</td>
+<td>사후 후보 선택</td>
+<td>Δflip이 &quot;사전 지정&quot;(§3.4, 5% 기준)</td>
+<td>코드에 사전 등록 파일이나 분석 계획이 없음. 표 2의 굵은 글씨는 구간 하한 &gt; 0이라 5% 기준과 다름</td>
+<td>사전 지정 여부를 확인할 수 없음</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>문서 번호</td>
+<td>부록 B.3–B.5</td>
+<td>코드 독스트링은 &quot;Appendix A.3/A.4/A.5&quot;</td>
+<td>사소(판 간 번호 이동)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 일치한 것</h2>
+<ul>
+<li>PIS 식과 척도(S = 5, 가중치 0.4/0.3/0.3), 밴드(0.8/0.6/0.4)가 코드와 논문에서 같습니다(<code>policy_invariance_score</code>). 표 4 입력으로 PIS가 재현됩니다(<code>03</code> §4.2).</li>
+<li>Δflip의 문항 군집 부트스트랩(10,000회, 시드 42), 항목당 재작성별 행 구조는 논문 서술과 같습니다(<code>_bootstrap_clustered_mean_ci</code>).</li>
+<li>인증 사슬 검증 스크립트의 기대값(500항목, 1,500쌍, 첫 통과율 0.97)이 공개 주석 기록과 맞습니다(우리 집계 1,455/1,500).</li>
+<li>기본 정책 원문이 부록 E.1의 여섯 기준과 같습니다(<code>BASE_POLICY</code>). <code>STRICT_POLICY</code>·<code>LENIENT_POLICY</code>는 부록 E.2의 서술과 같은 방향이지만 문구가 논문에 전문이 없습니다.</li>
+</ul>
+<h2>4. 재현 제안 (실행하지 않음)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>무엇</th>
+<th>필요</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>같은 프로토콜을 세 판정자 이상에 새로 돌려 판정 로그를 만들고 문항 짝 McNemar, 재작성 텍스트 군집 부트스트랩, 다수결 대 다수결 추정량으로 Δ를 다시 계산</td>
+<td>LLM API(비용·외부 전송 승인), 항목당 8–11회</td>
+<td>사용자 승인 필요</td>
+</tr>
+<tr>
+<td>R2</td>
+<td>저자에게 문항별 판정 로그, 마스터 표 항목 ID, 둘째 정책 재작성·주석, ATBench 항목 ID 요청</td>
+<td>저자 응답</td>
+<td>초안만 가능</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
