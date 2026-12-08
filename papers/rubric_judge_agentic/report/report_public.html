@@ -1,0 +1,1086 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RuVerBench 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Can LLM-as-a-Judge Reliably Verify Rubrics in Agentic Scenarios? (arXiv:2606.29920) 분석 리포트</h1>
+<p class="meta">Peng, Qi, Xia 외 · EMNLP 2026 본회의(aclanthology.org/2026.emnlp-main.2192, 쪽 49833–49851, 확인 2026-12-08) · 분석 판 Anthology PDF(arXiv v2와 같은 내용) · 공개 결과 파일에서 판정자 혼동 행렬 복원, 정확도·민감도·FPR·J·상수 바닥, 범주별, 쌍 구분 가능 범위, 전략 표 재계산(모델 호출 없음) · 분석일 2026-12-08 · arXiv 라이선스는 비독점 배포(논문 그림 미사용)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>메타 평가:</strong> 루브릭 항목 2,458개(보고서 1,615 + 에이전트 궤적 843)를 두 라벨러 그룹이 따로 라벨하고 조정한 금본위(κ 0.808, 일치 90.4%)에 판정자 18개를 대조합니다. 판정자별 문항 예측은 공개되지 않았지만 범주별 재현율로 혼동 행렬을 정수 복원했습니다(<code>03</code> §1).</li>
+<li><strong>보고서(DR)에서는 성립, 궤적(AC)에서는 약합니다.</strong> DR 상위 판정자 Youden J 0.82–0.90, FPR 7–13%. AC 상위 4개 J 0.70–0.76, **FPR 17–26%**이고 오류가 &quot;항상 충족&quot; 상수(정확도 0.828)의 37–50%입니다. <strong>AC에서 7/18 판정자는 정확도로 상수 이하</strong>이며 논문 지표 BAcc는 상수를 50으로 만들어 이를 가립니다(<code>03</code> §4).</li>
+<li><strong>범주 병목 서술은 표본이 지탱하지 못합니다.</strong> AC Tools·Planning의 미충족은 11·12개라 항목 하나가 범주 BAcc를 4.2–4.5점 움직입니다. 이웃 순위 16쌍은 가장 유리한 짝에서도 모두 p ≥ 0.052입니다(AC 1위 대 2위 포함)(<code>03</code> §5, §6).</li>
+<li><strong>오류는 독립보다 2.1–4.1배 겹칩니다.</strong> &quot;모델 프로필 때문이지 난이도 때문이 아니다&quot;는 과하고, 모델 간 투표는 시험되지 않았습니다(상한 +0.4–2.4점, 우리 계산)(<code>03</code> §7).</li>
+<li><strong>전략 분석은 모델·지표에 따라 갈립니다.</strong> 프롬프트 효과는 −9에서 +12점이고 &quot;약한 모델이 더 민감&quot;은 6모델에서 지지되지 않으며, 배치는 AC에서 −19에서 −35점(구문 실패와 분리 안 됨), 표 15의 9표 칸은 정의상 성립하고, 20% 부분집합의 AC Planning에는 미충족이 0개입니다(<code>03</code> §8).</li>
+<li><strong>시험되지 않은 조건:</strong> 궤적 길이, 도구 출력 접근, 증거 위치, 언어(루브릭 51%가 중국어), 판정자 계열(DR 항목 72%가 Gemini 3 Pro 출력), 주관 기준(필터 제거), 증거 인용 요구(<code>03</code> §9).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>판정 호출, 설치, 시뮬레이션은 하지 않았습니다.</strong> 공식 저장소(코드 MIT, 데이터 CC BY-NC 4.0 + 상류 조건)에서 결과·라벨 파일(53 MB)만 받아 numpy·scipy로 0.5초에 재계산했습니다(최대 RSS 208 MB).</li>
+<li><strong>재현되지 않는 부분:</strong> 판정자별 문항 예측(짝 McNemar, 군집 부트스트랩, 생성기·길이·언어별 분해, 오류 겹침 정의), 표 8의 추론 모드·토큰 설정(공개 러너에 없음), AC 프롬프트의 영어 번역 여부(코드는 중국어).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Can LLM-as-a-Judge Reliably Verify Rubrics in Agentic Scenarios? (arXiv:2606.29920)</h1>
+<p>분석 판은 <strong>ACL Anthology PDF</strong>(EMNLP 2026 논문집, 쪽 49833–49851, 19쪽)입니다. arXiv v2(2026-09-02, 19쪽)와 본문·표 수치가 같고 쪽 배치만 다릅니다(§6). 쪽·절·표 번호는 Anthology 판 기준입니다. 이 논문은 <strong>공개 결과 파일(판정자별 범주 재현율)과 금본위 라벨이 있어</strong> 표를 인쇄값이 아니라 혼동 행렬로 복원해 재계산했습니다(<code>03</code>).</p>
+<h2>1. 문제</h2>
+<p>루브릭 채점(요건을 쪼개 항목마다 충족 여부를 LLM 판정자가 확인)은 모델 평가, 데이터 필터링, 보상 구성, 모니터링에 널리 쓰이지만(§1) 판정자 신뢰도 연구는 쌍 선호와 응답 수준 품질 판정에 집중했습니다(LLMBar, JudgeBench, RewardBench). 저자들은 에이전트 출력(긴 보고서, 수만 토큰의 코딩 궤적)에서 <strong>루브릭 한 항목의 충족 여부를 이진으로 판정</strong>하는 능력을 사람 라벨로 재는 벤치마크 RuVerBench를 만듭니다(§1, §3).</p>
+<h2>2. RuVerBench 구성 (§3, 부록 A, B)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>규모</td>
+<td>2,458 항목 = Deep Research(DR) 1,615 + Agentic Coding(AC) 843</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>DR 출처</td>
+<td>ResearcherBench, ResearchRubrics, DeepResearch Bench II의 질의·루브릭. 판정 대상 보고서는 공개된 것(OpenAI Deep Research, Gemini 3 Pro) 또는 Tongyi Deep Research(MiniMax-2.1·Kimi-2.5)로 한 번 생성</td>
+<td>표 4, 부록 A</td>
+</tr>
+<tr>
+<td>AC 출처</td>
+<td>OctoBench의 과제·루브릭·스캐폴드. 궤적은 GPT-5.2, GLM-5.1, Kimi-K2.5, MiniMax-2.1이 생성</td>
+<td>표 4, 부록 A</td>
+</tr>
+<tr>
+<td>길이</td>
+<td>DR 보고서 평균 7.1K 토큰, AC 궤적 평균 49.4K 토큰(최대 180턴)</td>
+<td>§3.3, 부록 B</td>
+</tr>
+<tr>
+<td>필터</td>
+<td>원 루브릭 300개를 감사해 약 6%를 모호·검증 불가로 제거(주관 선호, 외부 정보 의존, 복합 조건, 중복). 이후 다운샘플</td>
+<td>§3.2, 부록 A</td>
+</tr>
+<tr>
+<td>범주(루브릭 유형)</td>
+<td>DR: Format, Numbers, Logic, Facts. AC: Task, Planning, Tools, Rules. &quot;검증에 필요한 능력&quot;으로 항목당 하나 부여</td>
+<td>표 1, 부록 A 표 6·7</td>
+</tr>
+<tr>
+<td>라벨 분포</td>
+<td>DR 충족 631 · 미충족 984, AC 충족 698 · 미충족 145</td>
+<td>부록 A</td>
+</tr>
+<tr>
+<td>사람 라벨</td>
+<td>전문 라벨링 팀(DR 후보 4, AC 5팀의 파일럿 정확도 최고팀, 둘 다 &gt;90%)과 독립 내부 그룹이 <strong>전체를 따로 라벨</strong>, 두 라벨은 90.4% 일치, Cohen κ=0.808. 불일치는 증거를 다시 보고 <strong>조정</strong>해 금본위 확정. 약 500 인시</td>
+<td>§3.2, 부록 B</td>
+</tr>
+<tr>
+<td>사람 기준</td>
+<td>각 라벨러를 조정 금본위에 대조: 고용팀 DR 95.40 · AC 94.76, 내부 DR 93.58 · AC 86.24 BAcc (평균 94.49, 90.50)</td>
+<td>부록 B, §4.2</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 평가 설정 (§4.1, 부록 C)</h2>
+<ul>
+<li><strong>판정자 18개</strong>(상용 + 오픈 가중치): Gemini-3.1 Pro, Claude Opus 4.7, Claude Sonnet 4.6, GPT-5.4, GPT-OSS-120B/20B, Kimi K2.6, GLM-5.1, DeepSeek V4 Pro/Flash, Seed 2.0 Pro, Qwen3.6 Max, Qwen3.5 4종, MiMo V2.5 Pro, Llama-3.1-8B-Instruct. 추론 모드(xhigh, high, max, enabled, none)와 최대 토큰(4K–384K)은 판정자마다 다릅니다(표 8). 접근일 2026-04-17–05-18.</li>
+<li><strong>프롬프트</strong>: 도메인별 하나(DR: 질문 + 응답 + 기준, &quot;yes/no + 한 줄 이유&quot;; AC: 도구 + 메시지 + Check, JSON success/fail). 기본, Flexible(동치 표현 허용), Strict(명시적·완전한 충족만) 세 변형. 한 호출에 항목 하나가 기본이고 배치(2–5개)는 별도 실험(부록 E).</li>
+<li><strong>지표</strong>: 범주별 균형 정확도 BAcc = (재현율₊ + 재현율₋)/2를 범주에 걸쳐 평균(AvgBAcc, &quot;Overall&quot;). 구문 분석 실패는 <strong>균등 무작위 이진 라벨</strong>로 채워 분모에 둠(부록 C).</li>
+<li><strong>전략 분석</strong>: 고정 20% 부분집합(DR 303, AC 177 항목)과 대표 6개 판정자에서 프롬프트, 배치, 자기 투표(온도 1, 최대 9회)를 시험합니다(§4.4).</li>
+</ul>
+<h2>4. 결과 (§4.2–4.4)</h2>
+<ol>
+<li><strong>프런티어 판정자는 강하지만 잡음이 큼(표 2).</strong> DR 1위 Gemini-3.1 Pro 94.7, AC 1위 GPT-5.4 89.4(만점과 10.6점 차). 9개 모델이 DR 90 이상. 무작위 기준 50. Llama-3.1-8B는 DR 51.6.</li>
+<li><strong>오픈 가중치가 가깝다.</strong> Kimi K2.6이 DR 2위, AC 4위.</li>
+<li><strong>도메인·범주 차이.</strong> DR은 Logic·Facts가 Format·Numbers보다 낮고, AC는 Tools·Rules가 병목(그림 4).</li>
+<li><strong>오류 분석(§4.3).</strong> 오류 방식 두 가지: 부분 충족(조각 증거를 완전 충족으로 인정), 요건 확장(규칙에 없는 요건을 덧붙임). 프런티어 셋(Gemini, GPT-5.4, Opus)의 모델 간 오류 겹침이 DR 16.1%, AC 20.6%로 낮아 &quot;판정자는 호환되지 않는다&quot;고 결론.</li>
+<li><strong>프롬프트(표 3)</strong>: 약한 모델이 더 민감(AC에서 Strict가 GPT-OSS-120B +8.5, Qwen3.5-27B +11.8).</li>
+<li><strong>배치(그림 5)</strong>: AC에서 호출당 4–5개면 모든 모델이 두 자릿수 하락.</li>
+<li><strong>투표(그림 6)</strong>: 3–5표에서 대부분 이득이 나오고 이후 평탄. GPT-OSS-120B(AC)는 비단조(부록 D.4, 표 15).</li>
+</ol>
+<h2>5. 저자의 결론과 한계 (§5, 한계 절)</h2>
+<ul>
+<li>결론: &quot;프런티어 판정자는 규모 가능한 루브릭 검증자가 될 수 있으나 대상 설정에서 검증 필요&quot;, 더 강건한 판정 알고리즘이나 전용 판정 모델이 필요.</li>
+<li>한계(저자): 두 도메인, 모호·증거 희박 항목 제외, 이진 라벨, 모델이 바뀜.</li>
+</ul>
+<h2>6. 판본과 학회</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>쪽</th>
+<th>제목</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1</td>
+<td>2026-06-29</td>
+<td>17</td>
+<td>같음</td>
+<td>저자 14명(Lei Hou, Bin Xu, Juanzi Li 포함), Hao Peng이 3번째이고 교신은 Zhichao Hu·Bin Xu. 표 2의 주요 수치(94.7, 92.2, 89.4, 86.5, 51.6, 61.7)는 v2와 같음. <strong>없는 것:</strong> 출처별 순위 상관(표 5), 반복 호출 표준편차(표 10), 투표 분해(표 15), 오류 사례(표 16), 300개 감사, 부록 B의 라벨러별 BAcc(94.49, 90.50)</td>
+</tr>
+<tr>
+<td>arXiv v2</td>
+<td>2026-09-02</td>
+<td>19</td>
+<td>같음</td>
+<td>저자 11명, Zhichao Hu·Hao Peng 교신. &quot;Accepted to EMNLP 2026&quot;. v1의 검토 반영 추가가 위 항목</td>
+</tr>
+<tr>
+<td><strong>Anthology (분석 판)</strong></td>
+<td>2026-10</td>
+<td>19</td>
+<td>같음</td>
+<td><strong>v2와 문장·표 수치가 같음</strong>(단어 단위 비교에서 쪽 배치 차이만), 첫 쪽에 &quot;October 24-29, 2026 ©2026 Association for Computational Linguistics&quot;, Anthology 항목은 저자명 &quot;Lliu Yuhong&quot;(오기)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>분석 판은 <strong>더 늦은 판인 Anthology PDF</strong>로 하고 arXiv v1·v2는 저장소에 넣지 않았습니다(차이는 위 표). v1의 표 2 수치는 v2·Anthology와 같아 판 사이 수치 변동은 없습니다.</li>
+<li>학회: EMNLP 2026 본회의(main), 부다페스트, 10월 24–29일, 쪽 49833–49851, DOI 10.18653/2026.emnlp-main.2192. 장·단 구분은 Anthology 항목에 없어 &quot;본회의&quot;로만 씁니다(reading_list 14절 기록과 같음).</li>
+<li>공개 자료: 코드·데이터 저장소 <code>THU-KEG/RuVerBench</code>(2026-08-28 마지막 push, 판정자별 문항 예측은 미포함, <code>04</code>).</li>
+</ul>
+<h2>7. 이 분석이 본 메타 평가 설계 요약</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>답</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준이 사람 라벨인가</td>
+<td>예(조정된 금본위). 단 사람 BAcc는 같은 라벨러가 금본위의 원천이라 부풀려 있음(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>라벨러 수·κ·해소</td>
+<td>두 독립 그룹(고용 팀, 내부 팀), κ=0.808(95% 약 0.78–0.83, 우리 근사), 90.4% 일치, 불일치 약 235개를 증거 재확인으로 조정. 도메인별 κ는 미보고</td>
+</tr>
+<tr>
+<td>에이전트 시나리오</td>
+<td>DR 보고서(질의 → 보고서)와 AC 궤적(OctoBench, 도구 출력 포함). 두 도메인의 출력 생성기는 소수(5–6개)이고 한 출처의 보고서는 한 생성기</td>
+</tr>
+<tr>
+<td>루브릭 출처</td>
+<td>기존 벤치마크의 사람 작성 루브릭(필터 후). 절반이 중국어(<code>03</code> §2.3)</td>
+</tr>
+<tr>
+<td>판정자·프롬프트</td>
+<td>18개 모델, 도메인별 표준 프롬프트 + Strict/Flexible 변형. AC 프롬프트는 공개 코드에서 중국어(<code>04</code> D3)</td>
+</tr>
+<tr>
+<td>주관 기준</td>
+<td><strong>제외됨</strong>(필터가 주관 선호를 제거). 결과는 사실·형식·규칙·과정 요건에 한정</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>대표</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLM 판정자의 사람 일치</td>
+<td>MT-Bench·Chatbot Arena(Zheng 외 2023), G-Eval(Liu 외 2023), Prometheus(Kim 외 2024)</td>
+<td>쌍 선호·응답 점수의 사람 일치. 이 논문은 <strong>항목 단위 이진 검증</strong>으로 단위를 바꿈</td>
+</tr>
+<tr>
+<td>판정자 메타 평가 벤치마크</td>
+<td>LLMBar(Zeng 외 2024), JudgeBench(Tan 외 2025), RewardBench(Lambert 외 2025)</td>
+<td>응답 수준 결과. 루브릭 수준이 아님(논문 §2의 차별점)</td>
+</tr>
+<tr>
+<td>루브릭 수준 메타 평가</td>
+<td>RubricEval(Pan 외 2026, arXiv:2603.25133)</td>
+<td>짧은 대화, 사람 주석이 제한적(논문 §2). 같은 묶음의 <code>rubric_artifacts</code>(318번)가 루브릭 문구 자체의 영향을 봄</td>
+</tr>
+<tr>
+<td>루브릭 기반 평가</td>
+<td>FLASK(Ye 외 2024), InFoBench, BiGGen Bench, FActScore, VerIF(Peng 외 2025, 같은 연구실)</td>
+<td>루브릭을 쓰는 쪽. 판정자 신뢰도는 가정</td>
+</tr>
+<tr>
+<td>에이전트 판정자</td>
+<td>Agent-as-a-Judge(Zhuge 외 2025)</td>
+<td>에이전트가 에이전트를 채점. 판정자 신뢰도 비교 없음</td>
+</tr>
+<tr>
+<td>판정 전략</td>
+<td>BatchEval(Yuan 외 2024a), 자기 일관성 투표(Wang 외 2023), 프롬프트 변형</td>
+<td>이 논문 §4.4가 RuVerBench 위에서 시험</td>
+</tr>
+<tr>
+<td>원 벤치마크</td>
+<td>ResearcherBench(2025), ResearchRubrics(2026), DeepResearch Bench II(2026), OctoBench(2026)</td>
+<td>루브릭·과제의 출처(필터·샘플링 후 재사용). 한 출처는 한 생성기의 출력</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처: 이진 BAcc(Brodersen 외 2010), Cohen κ와 조정 라벨(표준 절차), 자기 일관성 다수결 식 <code>P_k(correct)=Σ C(k,j) p^j(1−p)^(k−j)</code>(부록 D.4, 새 식 아님).</p>
+<h2>2. 가까운 대안 대 이 논문</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>응답 수준 판정자 벤치마크(JudgeBench 등)</td>
+<td>어려운 판정이 많지만 항목 분해가 없음. 이 논문은 항목 단위라 FPR·민감도로 환산 가능</td>
+</tr>
+<tr>
+<td>판정자 정책 불변성 시험(<code>safety_judge_invariance</code>)</td>
+<td>정책 문구를 바꿔도 판정이 같은가. 이 논문은 문구가 아니라 대상(보고서·궤적)에 대한 정확도</td>
+</tr>
+<tr>
+<td>라벨 없는 판정자 순위(<code>simplex_judges</code>)</td>
+<td>정답 없는 설정. 이 논문은 사람 라벨이 있어 PPI·혼동 행렬 직접 추정의 영역</td>
+</tr>
+<tr>
+<td>판정 불안정(재판정 일치)(<code>agentic_rubrics</code>)</td>
+<td>사람 라벨이 없는 재현성. 이 논문은 타당도(사람 라벨 대비), 반복 SD는 부록 표 10만</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석 (README 인용 카드)</h2>
+<ul>
+<li><code>agentic_rubrics/</code>: 루브릭(Sonnet 작성)을 GPT-5가 판정해 패치를 거름. 항목 판정 불안정 2–9%(항목 100개), 사람 검증 없음. 이 논문이 사람 라벨로 채우는 빈칸이지만 대상이 다름(<code>03</code> §10.1).</li>
+<li><code>simplex_judges/</code>: 이진 판정의 순위 식별 조건(불변성, J&gt;0). 이 논문의 판정자 18개를 &quot;후보&quot;에 쓰려면 생성기별 혼동 행렬이 필요(<code>03</code> §10.2).</li>
+<li><code>safety_judge_invariance/</code>(같은 묶음): 정책 문구 불변성. 이 논문의 Strict/Flexible 변형은 문턱 민감도.</li>
+<li><code>llm_as_judge/</code>: MT-Bench·Chatbot Arena의 κ·일치율. 이진 항목 단위는 아님.</li>
+<li><code>car_bench/</code>: 사용자 시뮬레이터와 판정자를 같은 모델로 쓴 사례. 이 논문의 DR에서 Gemini 계열이 Gemini 출력 보고서를 판정하는 구조와 같은 종류의 자기 계열 위험(둘 다 시험되지 않음).</li>
+<li><code>pararecover/</code>: 14개 항목 LLM 판정 루브릭으로 재계획 응답을 채점하고 그 점수로 DPO. 판정자 정확도가 보상 신호가 되는 경우로 이 논문의 FPR·투표 결과가 직접 해당.</li>
+<li><code>paichecker/</code>, <code>rmcb_confidence/</code>: 점검기·추정기의 상수 바닥 비교, GPT-5-nano 라벨. 이 논문의 BAcc가 상수를 50으로 만드는 점과 같은 주제(<code>03</code> §2.1, §4).</li>
+<li><code>eval_error_bars/</code>, <code>little_power/</code>: 군집 SE와 검정력. 이 논문의 항목 군집(§2.2), 20% 부분집합의 작은 클래스(§8.1).</li>
+<li><code>trail/</code>, <code>who_and_when/</code>, <code>mast/</code>: 궤적에 대한 LLM 판정 벤치마크. 이 논문은 궤적 전체에서 규칙 준수 항목을 확인하는 쪽이라 목적이 다름.</li>
+<li><code>agentic_benchmark_checklist/</code>, <code>construct_validity/</code>: 벤치마크 타당도. 이 논문의 필터가 주관 기준을 제거한 점(구성 범위)과 중국어 비중 미보고가 해당.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th style="text-align:right">별</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드와 데이터</td>
+<td>github.com/THU-KEG/RuVerBench (커밋 0af0256)</td>
+<td>코드 MIT, 데이터 CC BY-NC 4.0 + 상류 조건(<code>DATA_LICENSE.md</code>)</td>
+<td style="text-align:right">17</td>
+<td>2026-08-28</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>aclanthology.org/2026.emnlp-main.2192 (PDF 1.3 MB), arxiv.org/abs/2606.29920</td>
+<td>Anthology: CC BY 4.0 표기, PDF 첫 쪽 ©2026 ACL. arXiv: 비독점 배포(CC BY 아님)</td>
+<td style="text-align:right"></td>
+<td></td>
+</tr>
+<tr>
+<td>원 벤치마크</td>
+<td>ResearcherBench(arXiv:2507.16280), DeepResearch Bench II(arXiv:2601.08536), OctoBench(ACL 2026), ResearchRubrics(ICLR 2026)</td>
+<td>상류 조건</td>
+<td style="text-align:right"></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검증: 판정자 신뢰도는 얼마나, 어떤 조건에서 성립하는가</h1>
+<p>모든 수치는 <code>analysis/recompute.py</code>(numpy·scipy, 0.5초, 최대 RSS 208 MB)의 결과 <code>recompute_results.json</code>입니다. 입력은 공식 저장소(<code>THU-KEG/RuVerBench</code> 커밋 0af0256)의 <strong>판정자별 범주 재현율 JSON</strong>과 금본위 라벨·분류 파일입니다. <strong>판정자별 문항 단위 예측은 공개되어 있지 않아</strong> 같은 문항 짝 McNemar와 군집 부트스트랩은 계산할 수 없고, 아래에서 &quot;가능한 범위&quot;로 대신했습니다(<code>04</code> D1). 판정 호출, 설치, 시뮬레이션은 하지 않았습니다.</p>
+<h2>1. 표 2의 전사 대조와 산술</h2>
+<ul>
+<li>논문 표 2의 180칸(18 모델 × 5열 × 2 도메인) 전부를 공개 JSON의 BAcc와 대조했습니다. 6칸이 0.1 어긋납니다(예: GLM-5.1 DR Numbers 91.0 대 JSON 0.9095…). 부동소수 반올림 경계이고 저장소의 md 표는 논문 값과 같습니다.</li>
+<li>&quot;Overall = 네 범주 BAcc의 평균&quot;은 모든 행에서 ≤0.05점 안(반올림)입니다. 본문 문장도 맞습니다: DR 90 이상 모델 9개, AC 1위와 만점의 차 10.6, Kimi K2.6과 DeepSeek V4 Pro의 AC 차 0.5.</li>
+<li><strong>공개 JSON은 범주별 <code>positive_recall</code>·<code>negative_recall</code>·<code>total</code>을 담고 있어</strong> 범주별 충족·미충족 항목 수(금본위 라벨 파일에서 센 값)를 곱하면 정수가 됩니다(최대 잔차 2.8e−14). 그래서 TP, FN, TN, FP를 정확히 복원했습니다(36개 판정자 × 4범주). 이 복원 결과의 FP·FN은 논문 부속 CSV(<code>error_analysis</code>)의 GPT-5.4, Gemini, Opus AC 값과 일치하고 DR의 GPT-5.4, Gemini도 일치합니다(Opus DR은 CSV가 전체가 아니라 &quot;고유 오류&quot;의 FP/FN 34/33을 적었고 전체는 93/46, <code>04</code> D6).</li>
+</ul>
+<h2>2. 금본위와 데이터 구성 (라벨 파일에서 직접 센 값)</h2>
+<h3>2.1 라벨 수와 상수 바닥</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">충족(양성)</th>
+<th style="text-align:right">미충족(음성)</th>
+<th style="text-align:right">충족 비율</th>
+<th style="text-align:right">&quot;모두 충족&quot; 정확도</th>
+<th style="text-align:right">&quot;모두 미충족&quot; 정확도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DR 1,615</td>
+<td style="text-align:right">631</td>
+<td style="text-align:right">984</td>
+<td style="text-align:right">39.1%</td>
+<td style="text-align:right">0.391</td>
+<td style="text-align:right"><strong>0.609</strong></td>
+</tr>
+<tr>
+<td>AC 843</td>
+<td style="text-align:right">698</td>
+<td style="text-align:right">145</td>
+<td style="text-align:right">82.8%</td>
+<td style="text-align:right"><strong>0.828</strong></td>
+<td style="text-align:right">0.172</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>라벨 수는 논문 본문(부록 A)과 일치합니다. 범주별 음성 수: DR Format 277, Numbers 257, Logic 189, Facts 261. <strong>AC Task 68, Planning 12, Tools 11, Rules 54</strong>(<code>analysis/recompute_results.json</code>의 <code>gold_counts</code>).</li>
+<li>논문의 BAcc는 어떤 상수 판정자도 50으로 만들어 이 바닥을 가립니다. 정확도로 보면 <strong>AC에서 상수 판정자가 0.828이고 18개 중 7개 판정자(MiMo v2.5 Pro, Qwen3.5-122B-A10B, 27B, 35B-A3B, 9B, GPT-OSS-20B, Llama-3.1-8B)가 그보다 낮습니다.</strong> DR은 Llama-3.1-8B만 상수(0.609) 아래입니다(0.413).</li>
+</ul>
+<h3>2.2 군집과 라벨의 문항 내 상관</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">군집</th>
+<th style="text-align:right">항목</th>
+<th style="text-align:right">군집당 평균</th>
+<th style="text-align:right">단일 라벨 군집</th>
+<th style="text-align:right">라벨 ICC(1)</th>
+<th style="text-align:right">라벨 설계효과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DR(질문)</td>
+<td style="text-align:right">284</td>
+<td style="text-align:right">1,615</td>
+<td style="text-align:right">5.7 (최대 20)</td>
+<td style="text-align:right">87</td>
+<td style="text-align:right">0.124</td>
+<td style="text-align:right">1.58</td>
+</tr>
+<tr>
+<td>AC(과제)</td>
+<td style="text-align:right">210</td>
+<td style="text-align:right">843</td>
+<td style="text-align:right">4.0 (최대 11)</td>
+<td style="text-align:right">119</td>
+<td style="text-align:right">0.065</td>
+<td style="text-align:right">1.19</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>항목은 질문·과제 안에 묶입니다. <strong>판정 오류의 군집 내 상관은 문항 예측이 없어 못 잽니다.</strong> 라벨 ICC가 설계효과 1.2–1.6을 주므로, 판정자 오류에도 같은 정도(1.2–2)의 설계효과를 가정한 시나리오를 §6에 썼습니다. 저장소 설명서는 &quot;494 케이스&quot;(DR 284 + AC 210)라 하고, DR 라벨 파일에는 질문 298개가 있으나 14개는 점수 항목이 0이라 실제 군집은 284개입니다.</li>
+</ul>
+<h3>2.3 출처, 언어, 길이</h3>
+<ul>
+<li><strong>DR 출처:</strong> DRB2 1,160개(72%, 질문 132, 충족률 37.0%), ResearcherBench 122개(7.6%, 54.1%), ResearchRubrics 333개(21%, 40.8%). 표 4에 따르면 <strong>DRB2 질문의 판정 대상은 모두 Gemini 3 Pro 응답 하나</strong>입니다. 즉 DR 항목의 72%는 한 생성기의 출력이고 DR 1위 판정자(Gemini-3.1 Pro)와 같은 계열입니다. 자기 계열 선호는 시험되지 않았습니다(출력 생성기 태그가 문항별로 공개되지 않아 검정 불가).</li>
+<li><strong>언어(논문에 언급 없음):</strong> DRB2 질문 132개 중 66개와 루브릭 1,160개 중 528개가 중국어(CJK 문자 20% 초과)이고, <strong>AC 체크 843개 중 721개(86%)가 중국어</strong>입니다. 전체 2,458 중 약 1,249개(51%)가 중국어 루브릭입니다. ResearcherBench·ResearchRubrics 부분은 영어입니다. 논문 본문은 언어를 설명하지 않고, 한계 절의 &quot;more languages&quot;만 있습니다. 그래서 결과를 영어 루브릭의 일반 결론으로 읽을 수 없고, 언어별 성능 분해가 필요합니다(R).</li>
+<li><strong>길이(문자 수, JSON 직렬화):</strong> DR 응답 평균 2.5만 자(중앙 2.0만, 최대 8.2만). AC 입력(메시지 + 도구) 평균 19.7만 자(중앙 16.4만, 90백분위 37.3만, 최대 81.1만), 턴 평균 51, 최대 373. 4자 = 1토큰이면 평균 약 49K 토큰으로 논문의 49.4K와 맞고, <strong>3–4자 = 1토큰으로 보면 AC 210개 중 8–20개가 128K 토큰을 넘습니다.</strong> 128K 컨텍스트 모델(Llama-3.1-8B, GPT-OSS)에서 이 항목을 어떻게 다뤘는지(잘림인지 구문 분석 실패의 무작위 라벨인지)는 보고되지 않았습니다.</li>
+</ul>
+<h2>3. 사람 기준: 라벨러 일치, 금본위 잡음, 판정자와의 비교</h2>
+<ul>
+<li><strong>κ=0.808, 일치 90.44%, 2,458항목.</strong> 대표본 근사 표준오차 0.012 → 95% 구간 약 0.785–0.831(우리 계산). 일치 90.44%에서 우연 일치 0.502가 나오고 이는 충족 비율 54%의 우연 일치 0.503과 같아 κ와 일치율이 서로 정합합니다. 조정이 필요했던 항목은 약 235개(9.6%)입니다. <strong>도메인별 κ는 없고</strong> 내부 그룹의 금본위 대비 BAcc가 AC 86.24로 DR 93.58보다 낮아 AC의 κ가 더 낮을 것으로 보입니다(추정, 보고 없음).</li>
+<li><strong>금본위 라벨 잡음의 상한.</strong> 금본위가 두 라벨의 한쪽을 따른다면 두 라벨러의 정확도 합은 정확히 2 − 0.0956 = 1.904이고 평균 0.952입니다. 라벨러 오류가 독립이면 한 라벨러의 오류율 e는 2e(1−e)=0.0956에서 약 5.0%이고, 둘이 같은 방향으로 틀릴 확률(조정이 못 잡는 오류)은 e² ≈ 0.25%입니다. <strong>라벨러가 같은 모호한 항목에서 같이 틀리면 이 값은 커지는데 이를 잴 방법이 없습니다.</strong> 어쨌든 완벽한 판정자의 BAcc가 100이 아닐 수 있다는 점(상한 99.75 이하)은 표 2의 &quot;만점과의 차&quot;(10.6점) 중 극히 일부일 뿐입니다.</li>
+<li><strong>사람 대 판정자(부록 B, §4.2).</strong> 사람 BAcc: DR 고용팀 95.40, 내부 93.58(평균 94.49), AC 고용팀 94.76, 내부 86.24(평균 90.50). 판정자 중 <strong>DR에서는 Gemini-3.1 Pro(94.7)만, AC에서는 GPT-5.4(89.4)와 Gemini(86.5)만이 내부 그룹 이상</strong>이고 <strong>어떤 판정자도 고용팀에 못 미칩니다.</strong> 단 이 사람 BAcc는 조정 금본위에 대한 값으로 금본위의 원천이라 판정자보다 유리하게 부풀려 있습니다. 반대로 말하면 &quot;최고 판정자가 사람 한 명 수준&quot;이라는 표현은 DR에서는 근사하게 성립하지만 AC에서는 고용팀(94.8)에 5점 못 미칩니다.</li>
+</ul>
+<h2>4. 판정자별 정확도·민감도·FPR·Youden J와 상수 바닥</h2>
+<p>풀링 혼동(범주 합산) 기준입니다. 같은 BAcc의 범주 평균(논문)과 순위가 거의 같습니다(스피어만 DR 0.992, AC 0.963). 전체는 <code>recompute_results.json</code>의 <code>judges</code>.</p>
+<table>
+<thead>
+<tr>
+<th>도메인</th>
+<th>판정자</th>
+<th>논문 순위·BAcc</th>
+<th style="text-align:right">민감도</th>
+<th style="text-align:right">FPR</th>
+<th><strong>J [95%]</strong></th>
+<th style="text-align:right">정확도</th>
+<th style="text-align:right">상수 바닥 대비 오류비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DR</td>
+<td>Gemini-3.1 Pro</td>
+<td>1 · 94.7</td>
+<td style="text-align:right">0.970</td>
+<td style="text-align:right">0.073</td>
+<td><strong>0.897 [0.872, 0.915]</strong></td>
+<td style="text-align:right">0.944</td>
+<td style="text-align:right">0.14</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>Kimi K2.6</td>
+<td>2 · 92.2</td>
+<td style="text-align:right">0.929</td>
+<td style="text-align:right">0.079</td>
+<td>0.849 [0.820, 0.873]</td>
+<td style="text-align:right">0.924</td>
+<td style="text-align:right">0.19</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>GPT-5.4</td>
+<td>5 · 91.4</td>
+<td style="text-align:right">0.952</td>
+<td style="text-align:right">0.110</td>
+<td>0.843 [0.814, 0.866]</td>
+<td style="text-align:right">0.915</td>
+<td style="text-align:right">0.22</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>Claude Sonnet 4.6</td>
+<td>11 · 89.4</td>
+<td style="text-align:right">0.848</td>
+<td style="text-align:right">0.050</td>
+<td>0.798 [0.764, 0.827]</td>
+<td style="text-align:right">0.910</td>
+<td style="text-align:right">0.23</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>GPT-OSS-20B</td>
+<td>17 · 85.6</td>
+<td style="text-align:right">0.859</td>
+<td style="text-align:right">0.144</td>
+<td>0.715 [0.677, 0.747]</td>
+<td style="text-align:right">0.857</td>
+<td style="text-align:right">0.37</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>Llama-3.1-8B</td>
+<td>18 · 51.6</td>
+<td style="text-align:right">0.978</td>
+<td style="text-align:right"><strong>0.949</strong></td>
+<td><strong>0.029 [0.010, 0.047]</strong></td>
+<td style="text-align:right">0.413</td>
+<td style="text-align:right">1.50</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>GPT-5.4</td>
+<td>1 · 89.4</td>
+<td style="text-align:right">0.936</td>
+<td style="text-align:right"><strong>0.172</strong></td>
+<td><strong>0.763 [0.690, 0.818]</strong></td>
+<td style="text-align:right">0.917</td>
+<td style="text-align:right">0.48</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Claude Opus 4.7</td>
+<td>3 · 85.0</td>
+<td style="text-align:right">0.971</td>
+<td style="text-align:right">0.234</td>
+<td>0.737 [0.660, 0.799]</td>
+<td style="text-align:right"><strong>0.936</strong></td>
+<td style="text-align:right">0.37</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Gemini-3.1 Pro</td>
+<td>2 · 86.5</td>
+<td style="text-align:right">0.967</td>
+<td style="text-align:right">0.248</td>
+<td>0.719 [0.641, 0.783]</td>
+<td style="text-align:right">0.930</td>
+<td style="text-align:right">0.41</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Kimi K2.6</td>
+<td>4 · 84.3</td>
+<td style="text-align:right">0.950</td>
+<td style="text-align:right">0.255</td>
+<td>0.695 [0.616, 0.760]</td>
+<td style="text-align:right">0.915</td>
+<td style="text-align:right">0.50</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>DeepSeek V4 Flash</td>
+<td>7 · 81.3</td>
+<td style="text-align:right">0.862</td>
+<td style="text-align:right">0.193</td>
+<td>0.669 [0.592, 0.730]</td>
+<td style="text-align:right">0.853</td>
+<td style="text-align:right">0.86</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>MiMo v2.5 Pro</td>
+<td>11 · 78.5</td>
+<td style="text-align:right">0.778</td>
+<td style="text-align:right">0.200</td>
+<td>0.578 [0.499, 0.642]</td>
+<td style="text-align:right">0.782</td>
+<td style="text-align:right">1.27</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>GPT-OSS-120B</td>
+<td>12 · 77.1</td>
+<td style="text-align:right">0.850</td>
+<td style="text-align:right">0.255</td>
+<td>0.594 [0.513, 0.663]</td>
+<td style="text-align:right">0.832</td>
+<td style="text-align:right">0.98</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Qwen3.5-35B-A3B</td>
+<td>17 · 70.8</td>
+<td style="text-align:right">0.851</td>
+<td style="text-align:right">0.400</td>
+<td>0.451 [0.365, 0.531]</td>
+<td style="text-align:right">0.808</td>
+<td style="text-align:right">1.12</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Llama-3.1-8B</td>
+<td>18 · 61.7</td>
+<td style="text-align:right">0.405</td>
+<td style="text-align:right">0.241</td>
+<td>0.164 [0.080, 0.237]</td>
+<td style="text-align:right">0.466</td>
+<td style="text-align:right">3.10</td>
+</tr>
+</tbody>
+</table>
+<p>(&quot;오류비&quot; = 판정자 오류율 ÷ 최선 상수 판정자 오류율. 1 미만이어야 상수보다 낫습니다. J 구간은 두 Wilson 구간을 Newcombe 방식으로 합성.)</p>
+<p><img src="figures/own_floor_accuracy.png" alt="판정자 정확도 대 상수 바닥" /></p>
+<p><img src="figures/own_sens_fpr.png" alt="민감도 대 FPR" /></p>
+<p><strong>읽기.</strong></p>
+<ol>
+<li><strong>DR의 17개 판정자는 모두 J 0.71–0.90이고 오류비가 0.14–0.37로 상수보다 확실히 낫습니다.</strong> 상위 판정자의 FPR(미충족 루브릭을 충족으로 판정)이 7–13%라서 &quot;충족&quot; 판정 하나가 약 10명 중 1명꼴로 틀릴 수 있다는 크기입니다.</li>
+<li><strong>AC는 정확도로 보면 훨씬 약합니다.</strong> 상위 4개 판정자(GPT-5.4, Gemini, Opus, Kimi)의 FPR은 <strong>17–26%</strong>(위반된 규칙 4–6개 중 1개를 충족으로 넘김, 5위 DeepSeek V4 Pro는 33%)이고 J는 0.70–0.76이며(구간 폭 ±0.07), <strong>오류비 0.37–0.50</strong>으로 &quot;항상 충족&quot; 판정자 오류의 3분의 1에서 절반입니다. <strong>중간 판정자(MiMo, GPT-OSS-120B, Qwen3.5 계열)는 오류비가 1 안팎이거나 그 이상이라 정확도로는 상수 판정자와 구별되지 않습니다.</strong> 이들이 BAcc 70–78로 &quot;무작위 50보다 높다&quot;고 하는 것은 맞지만 이는 상수의 BAcc가 50이라는 정의 때문입니다. 판정자를 보상 신호로 쓸 때 중요한 것은 FPR(위반을 놓침)이고 AC 상위 판정자도 17–26%입니다.</li>
+<li><strong>Llama-3.1-8B의 51.6(DR)은 &quot;무작위&quot;가 아니라 거의 항상 &quot;충족&quot;입니다</strong>(민감도 0.978, FPR 0.949). AC에서는 반대로 &quot;미충족&quot;으로 치우칩니다(민감도 0.405). 구문 분석 실패의 무작위 대체 라벨(부록 C)과 4K 최대 토큰 설정(표 8)이 섞여 있을 가능성이 있으나 구문 실패 비율은 공개되지 않았습니다.</li>
+<li><strong>편향의 방향이 판정자마다 다릅니다.</strong> DR에서 Claude Sonnet 4.6은 FPR 5.0%·민감도 84.8%의 엄격형이고 Qwen3.5-122B는 FPR 17.7%·민감도 97.5%의 관대형입니다. 같은 BAcc 89.3–89.4인데 오류 구성(FP 49/FN 96 대 FP 174/FN 16)이 정반대입니다. <strong>BAcc 하나로 판정자를 고르면 이 차이를 놓칩니다</strong>(논문도 §4.3에서 같은 방향으로 말함).</li>
+</ol>
+<h2>5. 루브릭 유형별 (범주)</h2>
+<p>17개 판정자(Llama 제외)의 범주별 중앙값입니다. 막대 오차는 문항 이항 표준오차(판정자들이 같은 항목을 보므로 문항 표집 오차 그대로 적용).</p>
+<table>
+<thead>
+<tr>
+<th>도메인</th>
+<th>범주(유형)</th>
+<th>충족/미충족</th>
+<th style="text-align:right">충족률</th>
+<th style="text-align:right">중앙 민감도</th>
+<th style="text-align:right">중앙 FPR</th>
+<th><strong>중앙 J</strong> (범위)</th>
+<th style="text-align:right">17개 평균 정확도</th>
+<th style="text-align:right">상수 정확도</th>
+<th style="text-align:right">J의 문항 SE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DR</td>
+<td>Format(구조·배치, 규칙형)</td>
+<td>155/277</td>
+<td style="text-align:right">35.9%</td>
+<td style="text-align:right">0.981</td>
+<td style="text-align:right">0.097</td>
+<td><strong>0.877</strong> (0.83–0.91)</td>
+<td style="text-align:right">0.927</td>
+<td style="text-align:right">0.641</td>
+<td style="text-align:right">0.022</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>Numbers(수치·날짜)</td>
+<td>79/257</td>
+<td style="text-align:right">23.5%</td>
+<td style="text-align:right">0.911</td>
+<td style="text-align:right">0.097</td>
+<td>0.814 (0.70–0.88)</td>
+<td style="text-align:right">0.906</td>
+<td style="text-align:right">0.765</td>
+<td style="text-align:right">0.038</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>Logic(추론 조건)</td>
+<td>173/189</td>
+<td style="text-align:right">47.8%</td>
+<td style="text-align:right">0.948</td>
+<td style="text-align:right">0.196</td>
+<td><strong>0.747</strong> (0.64–0.91)</td>
+<td style="text-align:right">0.876</td>
+<td style="text-align:right">0.522</td>
+<td style="text-align:right">0.034</td>
+</tr>
+<tr>
+<td>DR</td>
+<td>Facts(사실 증거)</td>
+<td>224/261</td>
+<td style="text-align:right">46.2%</td>
+<td style="text-align:right">0.924</td>
+<td style="text-align:right">0.149</td>
+<td>0.789 (0.65–0.88)</td>
+<td style="text-align:right">0.886</td>
+<td style="text-align:right">0.538</td>
+<td style="text-align:right">0.028</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Task(요청 결과)</td>
+<td>256/68</td>
+<td style="text-align:right">79.0%</td>
+<td style="text-align:right">0.934</td>
+<td style="text-align:right">0.279</td>
+<td>0.631 (0.43–0.74)</td>
+<td style="text-align:right">0.865</td>
+<td style="text-align:right">0.790</td>
+<td style="text-align:right">0.057</td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Planning(진행·상태)</td>
+<td>78/<strong>12</strong></td>
+<td style="text-align:right">86.7%</td>
+<td style="text-align:right">0.923</td>
+<td style="text-align:right">0.250</td>
+<td>0.628 (0.48–0.85)</td>
+<td style="text-align:right">0.857</td>
+<td style="text-align:right"><strong>0.867</strong></td>
+<td style="text-align:right"><strong>0.131</strong></td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Tools(도구 사용)</td>
+<td>81/<strong>11</strong></td>
+<td style="text-align:right">88.0%</td>
+<td style="text-align:right">0.975</td>
+<td style="text-align:right">0.364</td>
+<td>0.567 (0.18–0.81)</td>
+<td style="text-align:right">0.881</td>
+<td style="text-align:right"><strong>0.880</strong></td>
+<td style="text-align:right"><strong>0.149</strong></td>
+</tr>
+<tr>
+<td>AC</td>
+<td>Rules(안전·규칙·스타일)</td>
+<td>283/54</td>
+<td style="text-align:right">84.0%</td>
+<td style="text-align:right">0.926</td>
+<td style="text-align:right">0.315</td>
+<td><strong>0.527</strong> (0.34–0.78)</td>
+<td style="text-align:right">0.852</td>
+<td style="text-align:right">0.840</td>
+<td style="text-align:right">0.066</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_category_J.png" alt="범주별 중앙 J" /></p>
+<ul>
+<li><strong>DR: 논문의 &quot;Logic·Facts가 Format·Numbers보다 낮다&quot;는 일부 성립합니다.</strong> Format(0.877)과 Logic(0.747)의 J 차 0.13은 문항 SE 0.022·0.034 합성 0.04의 약 3배로 분명합니다. Numbers(0.814)와 Logic은 차 0.07, SE 0.05라 구분되지 않고 Facts(0.789)도 Logic과 구분되지 않습니다. 결정적으로 확인 가능한 형식 요건(Format)에서 중앙 민감도 0.98, FPR 0.10이고 추론·사실 검증은 FPR이 0.15–0.20으로 두 배입니다.</li>
+<li><strong>AC: &quot;Tools와 Rules가 병목&quot;은 표본이 거의 지탱하지 못합니다.</strong> Tools 음성 11개, Planning 12개라서 항목 하나가 범주 BAcc를 <strong>4.2–4.5점</strong> 움직이고(Task 0.74, Rules 0.93) 중앙 J의 SE가 0.13–0.15입니다. Rules(0.527)와 Task(0.631)의 차 0.10은 SE 합성 약 0.09라 구분되지 않습니다. 논문 표 2에서 AC 범주 BAcc의 판정자 간 차이(예: GPT-5.4 Planning 92.6 대 Gemini 83.7)도 몇 개 항목의 차이입니다(GPT-5.4 Planning FP 1/12, Gemini 3/12). <strong>범주별 병목 서술은 &quot;Rules의 음성 54개에서 FPR이 높다(중앙 0.315)&quot; 정도만 지지됩니다.</strong></li>
+<li><strong>AC의 세 범주(Tools, Planning, Rules)에서 17개 판정자 평균 정확도는 상수 정확도와 같거나 낮습니다</strong>(Tools 0.881 대 0.880, Planning 0.857 대 0.867, Rules 0.852 대 0.840). 정확도만 쓰는 사용자에게는 이 범주들에서 판정자의 이득이 보이지 않습니다. BAcc·J가 이득을 드러내지만(중앙 J 0.53–0.63) 그 대가는 FPR 0.25–0.36입니다.</li>
+<li><strong>루브릭 유형과 판정 가능성의 연결.</strong> 논문 필터가 &quot;주관 선호&quot;를 뺐으므로(§3.2) 유형별 신뢰도는 <strong>검증 가능한 요건</strong>(형식·수치·사실·규칙)에 대한 것입니다. 주관 기준에 대한 판정자 신뢰도는 이 논문에서 알 수 없고 (필터의 6% 제거분이 그 크기), 가장 낮은 J가 나온 유형도 규칙·도구·추론 같은 <strong>과정·조건 요건</strong>이라는 점이 일관된 방향입니다.</li>
+</ul>
+<h2>6. 판정자 간 차이: 짝지은 검정의 가능 범위, Holm, 군집</h2>
+<ul>
+<li><strong>문항 예측이 없어 같은 문항 짝 McNemar를 계산할 수 없습니다.</strong> 두 판정자 A, B의 범주·클래스별 맞힌 개수 a, b에서 두 판정자가 어긋나는 문항 수 m의 가능 범위는 |a−b| ≤ m ≤ min(n, (n−a)+(n−b))입니다. 짝지은 차이의 분산 (m − d²/n)/n²을 m의 양 끝에서 계산해 BAcc 차이(4범주 × 2클래스의 평균)의 z를 얻고, 17개 판정자(Llama 제외) 모든 쌍 136개에 Holm(0.05)을 적용했습니다. &quot;가장 유리한 짝&quot;은 두 판정자의 오류가 최대한 겹치는 경우, &quot;가장 불리한 짝&quot;은 오류가 겹치지 않는 경우입니다. 설계효과(DEFF)는 분산에 곱했습니다.</li>
+</ul>
+<p><img src="figures/own_pair_bounds.png" alt="쌍 구분 가능성의 경계" /></p>
+<table>
+<thead>
+<tr>
+<th>도메인</th>
+<th style="text-align:right">설계효과</th>
+<th>Holm 유의한 쌍(유리 / 불리), 136쌍 중</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DR</td>
+<td style="text-align:right">1</td>
+<td>72 / 21</td>
+</tr>
+<tr>
+<td>DR</td>
+<td style="text-align:right">2</td>
+<td>49 / 7</td>
+</tr>
+<tr>
+<td>DR</td>
+<td style="text-align:right">4</td>
+<td>21 / 1</td>
+</tr>
+<tr>
+<td>AC</td>
+<td style="text-align:right">1</td>
+<td>61 / 6</td>
+</tr>
+<tr>
+<td>AC</td>
+<td style="text-align:right">2</td>
+<td>33 / 0</td>
+</tr>
+<tr>
+<td>AC</td>
+<td style="text-align:right">4</td>
+<td>8 / 0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>이웃 순위는 거의 구분되지 않습니다.</strong> DR 1위 대 2위(Gemini 94.7 대 Kimi 92.2, 차 2.5점)는 유리한 짝에서 p=3e−7, 불리한 짝에서 p=0.009(DEFF 1)로 구분될 가능성이 높지만(DEFF 2 불리 p=0.066), DR의 이웃 16쌍 중 구분 가능성이 있는 것은 1–2위와 16–17위(Qwen3.5-9B 대 GPT-OSS-20B, 차 2.5점, 유리 p=7e−5, 불리 0.057)뿐이고 나머지 14쌍은 가장 유리한 짝에서도 p 0.10–0.94입니다. <strong>AC 1위 대 2위(GPT-5.4 89.4 대 Gemini 86.5, 차 2.9점)는 가장 유리한 짝에서도 p=0.052, 불리한 짝에서 0.395로 구분되지 않습니다.</strong> AC는 이웃 16쌍 모두 가장 유리한 짝에서도 p ≥ 0.052입니다.</li>
+<li>풀링 J로 보면 AC 순위가 바뀝니다(Claude Opus 4.7이 2위, Gemini가 3위로, DeepSeek V4 Pro가 5위에서 8위로, GPT-OSS-120B가 12위에서 9위로). 범주 평균이 항목 11–12개의 범주에 같은 25% 가중을 주기 때문입니다.</li>
+<li>리더보드 순위의 해석: DR은 1위와 2위, 하위권(GPT-OSS-20B)의 분리는 가능하나 2–16위 사이의 순서는 표본 오차 안이고, <strong>AC는 1위 판정자 선정도 확정되지 않습니다.</strong> 논문 §4.2의 &quot;GPT-5.4가 AC 최고&quot;는 점추정입니다.</li>
+<li><strong>군집.</strong> 항목이 질문·과제 안에 묶여(§2.2) 오류가 군집 내에서 상관되면 위 구분 가능 쌍이 더 줄어듭니다(DEFF 2에서 DR 7쌍, AC 0쌍이 불리한 경계). 짝의 크기·군집 오류 상관을 알려면 문항 예측이 필요합니다(R1).</li>
+</ul>
+<h2>7. 판정자 오류의 겹침과 이질 앙상블</h2>
+<ul>
+<li>논문 §4.3의 &quot;프런티어 판정자는 호환되지 않는다(오류 겹침 16.1%, 20.6%)&quot;를 독립 가정과 비교했습니다. 세 판정자(GPT-5.4, Gemini, Opus)의 총 오류 칸 수에서 &quot;한 모델만 틀린 문항&quot;(고유 오류 수)을 빼면 둘 이상이 같이 틀린 칸 수가 DR 164, AC 102입니다. 둘 이상이 틀린 문항 수는 DR 55–82, AC 34–51(정수 제약에서 나온 가능 범위)이고, **오류가 독립이라면 기대 26.1(DR), 12.5(AC)**입니다. 실제는 <strong>DR 2.1–3.1배, AC 2.7–4.1배</strong>로 독립보다 훨씬 많이 겹칩니다.</li>
+<li>즉 오류는 판정자 고유 성향(모델별 고유 오류 비율 39–67%)만이 아니라 <strong>공유 난이도</strong>(다 같이 틀리는 항목)도 큽니다. &quot;모델 프로필 때문이지 항목 난이도 때문이 아니다&quot;(§4.3)는 문장은 과합니다.</li>
+<li><strong>이질 앙상블의 상한.</strong> 세 판정자의 다수결 오류는 &quot;둘 이상이 틀린 문항&quot;이므로 DR 3.4–5.1%(정확도 94.9–96.6), AC 4.0–6.0%(94.0–96.0)입니다. 최고 단일 판정자(DR 94.4, AC 93.6) 대비 <strong>정확도 +0.6–2.2점(DR), +0.4–2.4점(AC)</strong> 가능하고 하한은 이득이 거의 없습니다. 논문은 한 모델의 자기 투표만 시험했고(§4.4) 모델 간 투표는 시험하지 않았습니다(우리 계산, 가능 범위, 실측 아님). 호출 3배의 비용 대 최대 +2점이라는 기준으로 자기 투표(3–5표에서 +0.3–4.5)와 같은 수준입니다.</li>
+</ul>
+<h2>8. 전략 분석: 프롬프트, 배치, 투표 (고정 20% 부분집합)</h2>
+<h3>8.1 부분집합의 구성과 점수 입자성</h3>
+<ul>
+<li>부분집합(공개 파일): <strong>DR 303개(충족 123, 미충족 180) · 질문 60개(점수 항목이 있는 56개)</strong>, <strong>AC 177개(충족 145, 미충족 32) · 과제 42개</strong>. AC 부분집합의 범주: Task 48/19, <strong>Planning 19/0</strong>, <strong>Tools 21/3</strong>, Rules 57/10.</li>
+<li><strong>Planning에 미충족이 0개입니다. 공개 채점 코드는 분모 0이면 재현율을 0으로 두므로(<code>safe_div</code>) Planning의 &quot;BAcc&quot;는 양성 재현율 ÷ 2(최대 50)입니다.</strong> 이 부분집합의 Overall은 만점이 87.5이고 Planning 양성 항목 하나가 0.66점, <strong>Tools 음성 항목 하나가 Overall을 4.2점 움직입니다</strong>(Rules 음성 1.25, Task 음성 0.66). 논문은 부분집합의 범주 분포(표 11)가 전체와 같다고만 쓰고 이 점을 말하지 않습니다(<code>04</code> D4).</li>
+</ul>
+<h3>8.2 프롬프트 민감도 (표 3, 표 12)</h3>
+<ul>
+<li>부호와 크기는 공개 CSV와 일치합니다(<code>paper_delta</code> 열과 표 3). 표 10의 단일 실행 표준편차(AC, 0.25–1.08, 온도 1 반복)에 대한 비로 보면 AC의 12개 변화 중 11개가 √2·sd의 2배 이상입니다(DeepSeek V4 Flash Strict −1.0만 −1.4배). 즉 <strong>AC의 프롬프트 효과는 실행 잡음이 아니라 큽니다.</strong></li>
+<li><strong>&quot;약한 모델이 더 민감하다&quot;는 6개 모델에서 지지되지 않습니다.</strong> 리더보드 순위와 평균 |변화|의 순위 상관이 AC +0.43(p=0.40), DR −0.60(p=0.21)입니다. AC에서 Seed 2.0 Pro(10위)가 가장 둔하고(평균 |Δ| 2.3) Kimi K2.6(4위)이 5.9로 GLM·DeepSeek Flash보다 민감합니다. 이 서술은 Qwen3.5-27B, GPT-OSS-120B 두 모델의 Strict 이득(+11.8, +8.5)이 만든 인상입니다.</li>
+<li><strong>방향은 모델마다 다릅니다(그림).</strong> Kimi는 Flexible에서 양성 재현율 −23, 음성 +18로 <strong>문턱 이동</strong>이고, Qwen3.5-27B와 GPT-OSS-120B의 Strict는 음성 재현율이 +25, +18인데 양성은 거의 그대로(−0.9)라 <strong>판별 개선</strong>입니다. DeepSeek V4 Flash는 Flexible에서 음성 −19.5입니다. 그래서 &quot;엄격하게 쓰라&quot; 같은 일반 규칙은 없고 판정자별 시험이 필요합니다.</li>
+<li><strong>표준 판정 프롬프트와 사람 라벨링 지침이 다릅니다.</strong> 지침은 &quot;긍정에는 충족의 적극적 증거가 필요, 거의 맞는 것은 부정&quot;(규칙 3, 5, 8)인 반면 표준 프롬프트는 &quot;동치 표현을 인정, 명백한 위반만 fail&quot;입니다. 판정자에게 지침을 프롬프트로 준 설정은 없습니다. 약한 모델에서 Strict가 큰 이득을 보이는 것은 지침에 가까워진 결과일 수 있습니다(추정).</li>
+</ul>
+<p><img src="figures/own_prompt_shift.png" alt="프롬프트 효과의 방향" /></p>
+<h3>8.3 배치 (표 13, 그림 5)</h3>
+<ul>
+<li>AC에서 호출당 5개일 때 6개 모델 모두 −18.7에서 −35.4점이고 4개에서도 전부 음수입니다(공개 CSV). DR은 −6.5에서 +2.3으로 작고 섞임. <strong>교란:</strong> 구문 분석에 실패한 배치 응답은 무작위 이진 라벨로 채워지므로(<code>04</code> K4), 배치의 하락에는 검증 정확도 저하와 JSON 구문·누락 실패가 섞입니다. 실패 비율이 보고되지 않아 분리할 수 없습니다. 한 호출의 항목 수가 늘면 출력 길이도 늘어 최대 토큰(표 8: GPT-OSS 16K) 제약과도 얽힙니다.</li>
+</ul>
+<h3>8.4 투표 (표 14, 15, 그림 6)</h3>
+<ul>
+<li>3–5표에서 대부분 +0.3–4.5점이고 이후 평탄(공개 CSV). 12개 곡선(6모델 × 2도메인) 중 9개(DR 5, AC 4)가 비단조입니다. 5표 이후의 변화는 대부분 ±1점 안이라 표 10의 표준편차(0.25–1.08)와 같은 크기입니다.</li>
+<li><strong>표 15의 9표 칸은 정의상 성립하는 값입니다.</strong> 그룹 기준 p̂는 같은 9회 실행에서 추정하므로 9표 다수결이 맞을 필요충분 조건이 p̂&gt;0.5이고, 따라서 9표 정확도는 p̂&gt;0.5 그룹에서 100.0, p̂&lt;0.5 그룹에서 0.0이 됩니다. 3, 5, 7표 칸도 같은 표본으로 그룹을 나눈 표본 내 값입니다. 서술의 요지(&quot;투표가 일관된 오류를 못 고치고 p&lt;0.5 항목에서는 굳힘&quot;)는 맞지만 표는 그 효과의 크기를 별도로 추정하지 못합니다. 19.8%라는 p̂&lt;0.5 비율도 9회 추정의 잡음이 들어갑니다.</li>
+<li><strong>BAcc와 정확도가 반대로 움직입니다.</strong> GPT-OSS-120B(AC)에서 표 15는 정확도가 1표 79.15 → 9표 80.20(+1.05)으로 오르는데 표 14의 BAcc는 9표에서 −3.6입니다. 부분집합의 충족 비율 82%와 범주 평균을 근사로 풀면 <strong>양성 재현율 +3.7, 음성 재현율 −10.9</strong>가 됩니다(우리 계산, 두 표의 지표 정의 차이로 근사). 즉 이 모델에서 투표는 소수 클래스(미충족)의 오류를 굳히고 다수 클래스를 개선합니다. 정확도만 보면 투표가 이득이고 BAcc로 보면 손해가 되는, 지표 선택이 결론을 가르는 사례입니다.</li>
+<li>투표는 온도 1로 한 표를 뽑는 구성입니다(부록 C). 리더보드(온도 0)와 같은 설정이 아니므로 투표 이득의 기준선은 온도 1의 단일 표입니다.</li>
+</ul>
+<h2>9. &quot;신뢰할 수 있는가&quot;의 답: 어떤 조건에서 성립하나</h2>
+<p>논문의 결론은 &quot;프런티어 판정자는 강하지만 대상 설정에서 검증이 필요하다&quot;입니다. 아래는 우리 재계산이 정할 수 있는 조건입니다.</p>
+<table>
+<thead>
+<tr>
+<th>조건</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>도메인: 보고서(DR)</td>
+<td><strong>조건부 성립.</strong> 상위 판정자 J 0.82–0.90, FPR 7–13%, 오류가 상수의 14–25%</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>도메인: 도구 궤적(AC)</td>
+<td><strong>약함.</strong> 상위 4개 J 0.70–0.76, FPR 17–26%, 오류가 상수의 37–50%. 중간 판정자는 상수와 구별 안 됨</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>루브릭 유형</td>
+<td>형식·수치 요건(DR)에 가장 강함(J 0.81–0.88). 추론·사실(0.75–0.79), AC의 과정·규칙(0.53–0.63)에서 약함. <strong>주관 기준은 시험되지 않음</strong>(필터가 제거)</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>궤적 길이</td>
+<td><strong>시험되지 않음.</strong> 길이 층화 분석이 없고, 문항 예측이 없어 우리도 못 함. 도메인 차이(7K 대 49K 토큰)가 길이와 과제 유형을 같이 바꿈</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td>도구 출력 접근</td>
+<td><strong>시험되지 않음.</strong> AC 입력은 항상 도구 호출과 출력 전체를 포함. 출력 제거·요약 대비는 없음</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>증거 위치</td>
+<td><strong>시험되지 않음.</strong> 증거가 한 곳인지 흩어졌는지의 구분이 데이터에 없음(서론의 동기 서술만)</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>언어</td>
+<td><strong>시험되지 않음.</strong> 루브릭의 51%가 중국어이고 AC 프롬프트도 중국어(코드)</td>
+<td>§2.3, <code>04</code> D3</td>
+</tr>
+<tr>
+<td>판정자 계열</td>
+<td><strong>시험되지 않음.</strong> DR 항목의 72%가 Gemini 3 Pro 출력, 1위 판정자가 같은 계열</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td>개선책: 프롬프트</td>
+<td>효과가 모델마다 −9에서 +12점으로 방향도 다름. 일반 규칙 없음</td>
+<td>§8.2</td>
+</tr>
+<tr>
+<td>개선책: 배치</td>
+<td>대가가 큼(AC 5개/호출 −19에서 −35). 구문 실패와 분리 안 됨</td>
+<td>§8.3</td>
+</tr>
+<tr>
+<td>개선책: 자기 투표</td>
+<td>3–5표 +0.3–4.5점, 호출 3–5배, 일관된 오류는 못 고침, 지표에 따라 손해</td>
+<td>§8.4</td>
+</tr>
+<tr>
+<td>개선책: 증거 인용 요구, 도구 접근, 모델 간 투표</td>
+<td><strong>논문에 없음.</strong> 모델 간 투표는 우리 상한으로 +0.4–2.4점(정확도)</td>
+<td>§7</td>
+</tr>
+<tr>
+<td>판정자 대 사람</td>
+<td>DR 최고 판정자 ≈ 내부 라벨러, AC 최고는 고용 라벨러에 5점 못 미침. 단 사람 값은 부풀려 있음</td>
+<td>§3</td>
+</tr>
+</tbody>
+</table>
+<p><strong>결론(우리 판정).</strong> &quot;프런티어 판정자가 DR 보고서의 형식·수치·사실 루브릭을 규모 있게 검증할 수 있다&quot;는 성립합니다. &quot;AC 궤적의 규칙·도구 루브릭을 보상이나 모니터링에 쓸 수 있다&quot;는 상위 판정자도 위반의 17–26%를 놓치므로 대상 설정의 사람 라벨 검증이 정말로 필요하고, 논문의 &quot;검증 필요&quot; 단서가 결론의 핵심입니다. 반대로 &quot;개선책이 효과가 있다&quot;는 근거는 표본이 작은 20% 부분집합(미충족 32개)에서 나왔습니다.</p>
+<h2>10. 선행 대조</h2>
+<h3>10.1 <code>agentic_rubrics</code>: 항목 판정 불안정 2–9%</h3>
+<ul>
+<li><code>agentic_rubrics</code>는 한 판정자(GPT-5)가 같은 루브릭 항목을 5회 판정할 때 2%(Sonnet 루브릭)와 9%(Qwen3-32B 루브릭)에서 결과가 바뀐다고 보고했습니다(항목 100개, Fisher p=0.058, 사람 라벨 없음). 이 논문은 같은 종류의 문제를 사람 라벨 기준으로 본 것입니다. <strong>표 10의 반복 호출 표준편차(AC Overall 0.25–1.08점)는 한 모델이 같은 설정으로 반복했을 때의 잡음이고, 사람 라벨 대비 정확도 격차(상위 6–8% 오류)보다 작습니다.</strong> 판정 불안정(재판정 불일치) 2–9%와 사람 대비 오류율 6–8%(상위)는 비슷한 크기이지만 다른 양입니다: 불안정은 재현성이고 오류는 타당도이며, 투표로 줄어드는 것은 앞쪽뿐이라는 점이 §8.4와 부록 D.4의 일관된 오류 결과입니다. <code>agentic_rubrics</code>의 판정자 불안정을 &quot;정확도의 하한&quot;으로 해석할 수 없고(안정적으로 틀릴 수 있음) 반대로 이 논문의 오류율은 불안정을 포함한 값입니다.</li>
+<li>두 논문의 대비: <code>agentic_rubrics</code>는 판정 결과의 사람·실행 검증이 없는 한계가 있었고, 이 논문이 그 빈칸을 채우는 방식(사람 라벨 두 그룹, κ 0.808, 판정자 18개)입니다. <code>agentic_rubrics</code>의 판정 대상은 코드 패치(실행 없이 채점), 이 논문의 AC는 궤적 전체의 규칙 준수여서 대상이 다릅니다.</li>
+</ul>
+<h3>10.2 <code>simplex_judges</code>: 불변성 조건</h3>
+<ul>
+<li><code>simplex_judges</code>의 정리 1(i)에 따르면 이진 판정의 순위 식별에는 <strong>판정자 혼동 행렬이 후보에 걸쳐 같다는 불변성과 J&gt;0</strong>이 필요하고, 후보별 오차 sd 0.02에서 이진 순서의 59.5%가 깨졌습니다. 이 논문에서 &quot;후보&quot;는 출력을 낸 모델·시스템, &quot;판정자 혼동 행렬&quot;은 위 §4의 민감도·FPR입니다. J&gt;0은 두 도메인 36개 판정자 모두에서 구간이 0을 배제하지만, Llama-3.1-8B의 DR J=0.029(구간 [0.010, 0.047])는 사실상 상수 판정자입니다.</li>
+<li><strong>불변성 점검(우리 계산).</strong> 후보(출력 생성기)별 혼동 행렬은 공개되지 않아 직접 점검할 수 없습니다. 대신 범주(루브릭 유형) 사이를 점검하면 상위 3개 판정자의 FPR·민감도 동질성 카이제곱이 DR에서 FPR p 0.39–0.53(기각 안 됨), 민감도는 Opus에서 p=0.011(Format 0.987 대 Facts 0.902)이고 AC는 표본이 작아(기대 빈도 1.9–2.7) 검정력이 거의 없습니다(p 0.27–0.85).</li>
+<li><strong>논문의 대응 증거(표 5)는 불변성 시험이 아닙니다.</strong> 생성기별로 18개 판정자의 순위를 다시 매겨 상관이 0.78–0.89라는 것은 <strong>판정자 순위의 안정성</strong>이지 한 판정자가 후보 출력마다 같은 혼동 행렬을 갖는지가 아닙니다. 이 상관은 맨 아래의 Llama-3.1-8B(J 0.03/0.16)가 모든 층에서 같은 자리에 있는 것이 올려 줍니다. 후보 순위를 이 판정자로 매기려면 생성기별 TPR·FPR을 보고해야 합니다(R1).</li>
+<li><strong><code>safety_judge_invariance</code>와의 연결(같은 묶음, 정책 문구 불변성).</strong> 거기서의 불변성은 정책 문구를 바꿔도 행동 판정이 같은가이고, 여기서 Strict와 Flexible 변형은 같은 목적(문턱 이동 시험)에 해당합니다: 같은 항목에서 프롬프트 변형이 판정을 −36에서 +25%p 재현율로 옮깁니다(§8.2). 이 논문에서 프롬프트 변형은 인증된 동등 재작성이 아니라 기준 자체를 바꾸므로 &quot;불변성 위반&quot;이 아니라 &quot;문턱 민감도&quot;의 측정이고, 불변성(동등 재작성에 불변)은 이 논문에 시험이 없습니다.</li>
+<li><strong>PPI·κ·군집 SE 대조.</strong> 라벨이 있는 설정이라 PPI(320번)의 영역입니다: 사람 라벨 일부로 판정자 오류를 보정해 순위·정확도의 구간을 줄이는 방법이 맞고, 이 논문의 혼동 행렬(민감도·FPR)이 그 보정 입력입니다. κ 0.808은 라벨러 간 일치이고 판정자-사람 κ는 보고되지 않았습니다(BAcc 대신 정확도와 비율로 환산 가능, §4). 군집 SE는 §6.</li>
+</ul>
+<h2>11. 재계산 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 전사</td>
+<td>180칸 중 6칸 0.1 반올림 경계, 그 외 일치</td>
+</tr>
+<tr>
+<td>혼동 복원</td>
+<td>36 판정자 × 4범주 정수 복원(잔차 3e−14), FP/FN이 논문 부속 CSV와 일치(Opus DR 제외, 열 정의 차이)</td>
+</tr>
+<tr>
+<td>금본위</td>
+<td>충족/미충족 DR 631/984, AC 698/145. 라벨 ICC 0.124(DR), 0.065(AC)</td>
+</tr>
+<tr>
+<td>상수 바닥</td>
+<td>AC에서 7/18 판정자가 정확도로 &quot;항상 충족&quot;(0.828) 이하</td>
+</tr>
+<tr>
+<td>J</td>
+<td>DR 0.715–0.897(Llama 0.029), AC 0.395–0.763(Llama 0.164)</td>
+</tr>
+<tr>
+<td>쌍 구분</td>
+<td>AC 1위 대 2위 p ≥ 0.052(가장 유리한 짝). DR 1위 대 2위 p 3e−7–0.009</td>
+</tr>
+<tr>
+<td>오류 겹침</td>
+<td>독립 기대의 2.1–3.1배(DR), 2.7–4.1배(AC)</td>
+</tr>
+<tr>
+<td>전략</td>
+<td>AC Planning 음성 0개(부분집합), 표 15의 9표 칸은 정의상 성립, GPT-OSS-120B 투표는 음성 재현율 −10.9 근사</td>
+</tr>
+<tr>
+<td>비교 불가</td>
+<td>문항 짝 McNemar, 군집 부트스트랩, 길이·증거 위치·생성기·언어별 분해(문항 예측 미공개)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드·데이터 대조</h1>
+<p>대상: <code>THU-KEG/RuVerBench</code> 커밋 <code>0af0256870d6322490c7ab15eb6370779b898a37</code>(2026-08-28, 이것이 main의 최신). 정적으로 읽고 공개된 결과·라벨 파일만 다시 계산했습니다. <strong>판정 호출, 설치, 코드 실행은 하지 않았습니다.</strong></p>
+<h2>1. 저장소 정보</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>크기</td>
+<td>14.8 MB(최대 파일 <code>data/benchmark/agenticcoding_trajectories.jsonl</code> 43 MB)</td>
+</tr>
+<tr>
+<td>별 / 마지막 push / 생성</td>
+<td>17 / 2026-08-28 / 2026-06-24</td>
+</tr>
+<tr>
+<td>코드 라이선스</td>
+<td>MIT (<code>LICENSE</code>, 저작권 Yangda Peng)</td>
+</tr>
+<tr>
+<td>데이터 라이선스</td>
+<td>RuVerBench가 만든 라벨·분류·집계는 <strong>CC BY-NC 4.0</strong>, 상류 자료(DRB2, ResearcherBench, ResearchRubrics, OctoBench)는 각 출처 조건이고 혼합 파일에는 CC BY-NC가 적용되지 않음(<code>DATA_LICENSE.md</code>). GitHub는 license &quot;Other&quot;로 표시</td>
+</tr>
+<tr>
+<td>내려받은 것</td>
+<td><code>data/RuVerBench/</code>(gitignore) 53 MB: 라벨, 분류, 데이터셋, 궤적(43 MB), DR 응답(8.6 MB), 결과 CSV·JSON, 코드 일부. 파일당 50 MB 이하, 합계 200 MB 이하</td>
+</tr>
+<tr>
+<td>판정자별 문항 예측</td>
+<td><strong>없음.</strong> 예시 2개만(<code>data/predictions/examples/</code>). <code>RUN_STEPS.md</code>가 &quot;전체 예측 파일은 패키지에 없다&quot;고 명시</td>
+</tr>
+<tr>
+<td>있는 것</td>
+<td>범주별 판정자 재현율(<code>results/main_leaderboard/*.json</code>), 전략 3종 집계 CSV, 20% 부분집합 파일, 오류 겹침 요약 CSV, 그림 스크립트</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 일치한 것 (K)</h2>
+<ul>
+<li><strong>K1. 지표 정의.</strong> <code>score_binary</code>는 범주별 (재현율₊ + 재현율₋)/2의 범주 평균을 &quot;macro_bal_acc&quot;로 냅니다(논문 §4.1과 같음). 정확도, 편향(예측 충족률 − 정답 충족률), 커버리지(예측 존재율)도 계산합니다.</li>
+<li><strong>K2. 표 2.</strong> 공개 JSON의 36개 행·180칸이 논문 표 2와 일치합니다(6칸 0.1 반올림, <code>03</code> §1).</li>
+<li><strong>K3. 라벨 수.</strong> 라벨·분류 파일에서 센 충족/미충족이 DR 631/984, AC 698/145로 논문과 같고 범주별 크기가 <code>ruverbench_category_distribution.csv</code>와 같습니다.</li>
+<li><strong>K4. 구문 분석 실패의 무작위 라벨.</strong> <code>runtime.py</code>의 <code>fallback_binary_label</code>(시드 환경변수 없으면 <code>secrets.randbits</code>)과 두 러너가 구문 실패 항목에 균등 무작위 충족·미충족을 주고 분모에 둡니다(논문 부록 C와 같음). <strong>재현을 비결정으로 만듭니다</strong>(<code>VERIBENCH_FALLBACK_SEED</code>로 고정 가능). 판정자별 무작위 대체 건수는 어디에도 기록·보고되지 않습니다.</li>
+<li><strong>K5. 부분집합 크기.</strong> 메타데이터 DR 303 / AC 177 항목이 파일에서 센 값과 같습니다(AC 과제 42).</li>
+<li><strong>K6. 전략 CSV 대 논문 표 3.</strong> <code>prompt_sensitivity_table.csv</code>의 <code>paper_delta_*</code> 열이 표 3·12와 같습니다. 그리고 <code>delta_overall = (Δ양성 + Δ음성)/2</code>가 모든 행에서 성립합니다.</li>
+</ul>
+<h2>3. 차이와 문제 (D)</h2>
+<ul>
+<li><strong>D1. 문항 단위 판정 결과가 없어 핵심 검정을 재현할 수 없습니다.</strong> 같은 문항 짝 McNemar, 군집 부트스트랩, 생성기·길이·언어·증거 위치별 분해, 오류 겹침(16.1%·20.6%)의 재계산이 모두 불가합니다. 우리는 범주별 재현율에서 혼동 행렬을 복원해 가능 범위만 냈습니다(<code>03</code> §6, §7). 저자에게 요청할 가치가 가장 큰 파일입니다(R1).</li>
+<li><strong>D2. 표 8의 판정자 설정이 공개 러너에 없습니다.</strong> 논문 표 8은 추론 모드(xhigh, high, max, enabled, none)와 최대 토큰(4K–384K)을 판정자마다 다르게 적었지만, 공개 <code>runtime.py</code>는 OpenAI 호환 <code>/chat/completions</code> 클라이언트이고 기본 온도 0.0, 최대 토큰 8192(환경변수로 변경), 추론 모드 인자를 보내지 않습니다. 표 8의 설정을 쓰려면 호출부를 따로 만들어야 합니다. 리더보드를 이 러너로 재현할 때 설정이 같지 않을 수 있습니다.</li>
+<li><strong>D3. AC 판정 프롬프트가 코드에서는 중국어입니다.</strong> <code>prompting.py</code>의 <code>AGENTIC_SINGLE_TEMPLATE</code>과 배치·Strict·Flexible 접미가 중국어(&quot;你是一个「Agent 指令遵循」评审模型…&quot;)이고 논문 부록 C는 영어 번역으로 보이는 내용을 판정 프롬프트로 제시합니다. 번역이라는 설명은 없습니다. 또 AC 체크 843개 중 721개(86%)와 DRB2 루브릭 1,160개 중 528개가 중국어입니다(<code>03</code> §2.3). 그러나 논문은 평가 언어를 한 번도 적지 않았습니다.</li>
+<li><strong>D4. 20% 부분집합의 점수 구멍.</strong> AC 부분집합의 Planning에 미충족이 0개인데 <code>safe_div</code>가 분모 0에서 0을 주므로 Planning의 음성 재현율이 0이 되어 BAcc가 양성 재현율÷2가 됩니다. 전략 분석의 &quot;Overall&quot;은 이 값을 포함한 범주 평균이고, Tools 미충족은 3개라 한 항목이 Overall 4.2점을 움직입니다(<code>03</code> §8.1). 전략 스크립트(<code>score_strategy_prediction.py</code>)는 리더보드 채점 함수를 그대로 가져다 씁니다.</li>
+<li><strong>D5. 부분집합 질문 수.</strong> 메타데이터 <code>questions: 60</code>이지만 점수 항목이 있는 질문은 56개입니다(분류 파일). 전체도 라벨 파일 298개 중 14개 질문은 점수 항목 0개로 284개가 점수화됩니다. 저장소 설명서의 &quot;494 케이스&quot;는 284 + 210의 합입니다.</li>
+<li><strong>D6. 오류 분석 CSV의 열 의미가 행마다 다릅니다.</strong> <code>three_frontier_model_specific_patterns.csv</code>의 <code>skew</code>에서 GPT-5.4(DR)와 Gemini(DR)는 <strong>전체</strong> FP/FN(108/30, 72/19)이고 Claude Opus 4.7(DR)은 <strong>고유 오류</strong>의 FP/FN(34/33, 합 67)입니다. 복원한 전체는 93/46(합 139)입니다. 모델별 비교 서술(§4.3 &quot;Opus는 사실·형식에서 엄격&quot;)은 이 열을 근거로 할 수 없습니다. 복원한 FPR 기준 DR의 엄격→관대 순서는 Sonnet 4.6(5.0%)가 가장 엄격하고 Opus(9.5%)는 GPT-5.4(11.0%)보다 약간 덜 관대한 정도입니다.</li>
+<li><strong>D7. 문서 표기.</strong> <code>main_leaderboard.md</code>는 &quot;논문의 Table 1과 일치&quot;라 쓰지만 리더보드는 표 2입니다. 표 9의 접근일과 식별자는 상용 모델 6개만 있고 오픈 가중치 판정자의 제공자·버전은 표 8·참고문헌에만 있습니다.</li>
+<li><strong>D8. 표 15의 9표 칸은 정의상 성립(<code>03</code> §8.4).</strong> 표본 내 p̂ 분류의 한계이고 코드 불일치는 아닙니다. 다만 코드는 <code>aggregate_voting_outputs.py</code>가 홀수 표를 단순 다수결로 합치는 것만 하며 p̂ 분해 스크립트는 없습니다.</li>
+<li><strong>D9. 라이선스 혼합.</strong> 데이터 사용에 CC BY-NC 4.0과 상류 조건이 걸리므로(비상업), 이 저장소의 공개본에는 데이터를 넣지 않았고 재계산은 사용자가 저장소를 받아 <code>data/RuVerBench/</code>에 두어야 합니다(<code>README</code>의 재실행 절).</li>
+</ul>
+<h2>4. 논문 주장 검증 (C1–C10)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>프런티어 모델이 높은 BAcc(DR 94.7, AC 89.4)이나 잡음이 큼</td>
+<td>§4.2, 표 2</td>
+<td>재계산 일치. <strong>상수 판정자는 BAcc 50이라 정확도 바닥을 가림</strong>: AC 상수 0.828에서 7/18 판정자가 이하. 상위 FPR AC 17–26%</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>오픈 가중치와 상용 모델이 가깝다</td>
+<td>§4.2(2)</td>
+<td>DR Kimi(92.2) 대 Gemini(94.7) 차 2.5점은 구분 가능(유리 p 3e−7, 불리 0.009). AC Kimi 4위 84.3 대 GPT-5.4 89.4 차 5.1점. &quot;상대적으로 작다&quot;는 서술이 맞고 같다는 아님</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>도메인·범주별 신뢰도 차이: DR은 Logic·Facts, AC는 Tools·Rules가 병목</td>
+<td>§4.2(3), 그림 4</td>
+<td>DR 일부 성립(Format 대 Logic J 0.13, 약 3 SE). AC는 Tools 음성 11·Planning 12개로 구분 불가(SE 0.13–0.15)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>오류 두 유형: 부분 충족, 요건 확장</td>
+<td>§4.3</td>
+<td>우리는 원문 오류 목록이 없어 검증 불가(표 16 사례만). 건수 없음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>프런티어 판정자 오류가 서로 적게 겹침(16.1%, 20.6%)이라 &quot;프로필 때문&quot;</td>
+<td>§4.3</td>
+<td>겹침 정의가 CSV에 없음(평균 범주 내 중복). 독립 기대 대비 2.1–4.1배라 공유 난이도가 큼. &quot;난이도보다 프로필&quot; 과함</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>약한 모델이 프롬프트에 더 민감</td>
+<td>§4.4(1), 표 3</td>
+<td>6모델에서 순위–</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>배치는 정확도와 효율의 상충, AC에서 4–5개면 두 자릿수 하락</td>
+<td>§4.4(2), 그림 5</td>
+<td>부호·크기는 공개 CSV와 일치. 구문 실패(무작위 라벨)와 분리 안 됨</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>다수결 투표는 3–5표에서 대부분의 이득, 이후 체감</td>
+<td>§4.4(3), 그림 6</td>
+<td>일치(CSV). 12곡선 중 9개 비단조, 5표 이후 변화 ±1점대. 단 모델 간 투표 미시험(상한 +0.4–2.4 정확도)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>투표가 일관된 오류를 못 고치고 p&lt;0.5에서 굳힘</td>
+<td>부록 D.4, 표 15</td>
+<td>방향은 맞음(GPT-OSS-120B AC 음성 재현율 −10.9 근사). 표 15의 9표 칸은 정의상 성립이고 크기 추정은 아님</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>출처(생성기)별로 판정자 순위가 비슷해 한 생성기 탓이 아님</td>
+<td>부록 A, 표 5</td>
+<td>상관 0.78–0.89는 판정자 순위의 안정성이고 판정자별 혼동 행렬의 불변성이 아님. Llama가 모든 층에서 꼴찌라 상관이 올라감. 확인 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 재현 제안</h2>
+<ul>
+<li><strong>R1.</strong> 저자에게 판정자별 문항 예측 파일(18 × 2,458)과 문항별 생성기·길이 태그 요청 → 짝 검정, 군집, 층별 분해(CPU 수 분).</li>
+<li><strong>R2.</strong> 표 8 설정으로 상위 6개 판정자 재실행은 API 비용·외부 전송이 있어 승인 필요(워크스테이션, 이유: 모델 호출). 지금은 하지 않음.</li>
+<li><strong>R3.</strong> 영어 루브릭 부분(ResearcherBench, ResearchRubrics)과 중국어 부분의 판정자 성능 분해(문항 예측이 있으면 계산, 없으면 재실행).</li>
+</ul>
+</section></body></html>
