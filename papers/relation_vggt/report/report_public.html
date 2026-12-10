@@ -1,0 +1,1218 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RelationVGGT 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>RelationVGGT: Visual Geometry Transformers for 3D Spatial Relation Segmentation (arXiv:2610.00970) 분석 리포트</h1>
+<p class="meta">Kim, Choe, Lee, Wang, Kim (Yonsei, NVIDIA) · NeurIPS 2026 포스터 · 분석 판 arXiv v2(2026-10-05) · arXiv 비독점 배포 라이선스(논문 그림 미게재) · 인쇄된 표 재계산, 공개 주석 구성 분석, 공식 코드 정적 대조 · 분석일 2026-12-10 · 학습·모델 추론·설치·코드 실행 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>평균 mIoU 우세는 ScanNet++·Replica에서 견고하고 LERF에서는 구분되지 않습니다.</strong> 표 1 평균 0.382(데이터셋 단순 평균) 대 RelationField 0.303, 질의 가중이면 0.396 대 0.307. 질의 SD 0.27, 장면 내 상관 ≤ 0.1을 가정하면 ScanNet++(+0.138)와 Replica(+0.120)는 z 2.5–3.2, LERF(−0.022, 3개 장면)는 |z| &lt; 0.5입니다. 다만 본 방법만 ScanNet++ 관계 주석으로 학습했고 RelationField는 정답 범주를 받으므로, 방법의 이득과 데이터의 이득은 분리되지 않습니다.</li>
+<li><strong>표 사이 수치가 맞지 않는 곳이 있습니다.</strong> 같은 119 질의인데 Ours mAcc가 표 2 가중 0.588 대 표 1 0.572(약 1.9 질의 차, mIoU는 정확히 일치). 표 11을 합치면 RelationField의 ScanNet++ 값이 0.305/0.486으로 표 1의 0.307/0.491과 반올림 범위 밖에서 다릅니다. mAcc 44개 값 중 6개가 시점 격자에 맞지 않습니다(기준선 4개 포함).</li>
+<li><strong>논문 모델의 자기 어텐션 구현이 서술과 다르고 공개 체크포인트는 수정판입니다.</strong> 코드는 기준 시점의 주체 마스크를 모든 시점의 키 마스크로 복제하는 동작(<code>current</code>)을 논문 모델로 두고, 코드 주석이 이를 고칠 동작으로 부릅니다. 공개 체크포인트는 수정판(<code>open</code>)으로 평균 mIoU 0.391이며 논문 0.382와 구조가 다릅니다. 또 mAcc는 질의가 아니라 <strong>시점 단위</strong> 성공률이고 해상도(512×388 대 518×336), 평가 시점 수(8 대 학습 ≤ 6)도 서술과 다릅니다.</li>
+<li><strong>표 9의 26 ms는 줄기를 포함하지 않았을 가능성이 큽니다.</strong> 공개 설정(8시점, 518×336)의 순전파는 23.2 TFLOP이고 L40S 최대 BF16 성능으로도 64 ms 하한입니다. 디코더 쪽만 2.76 TFLOP(7.6–15 ms)이라 26 ms와 맞습니다. 줄기 포함 지연은 약 0.1–0.2 s로 보아야 합니다.</li>
+<li><strong>벤치마크는 작고 일부가 위치 배치 관계가 아니며, 절제 표는 노이즈 경계 아래입니다.</strong> 119 질의, 19 장면(LERF 3), 질의당 대상 시점 7개, 수동 정답입니다. 질의의 22%(유사 18, 부분-전체 8)가 배치 관계가 아니고 10건은 주체와 대상 범주 이름이 같습니다. 표 3 절제의 7개 변화(최대 −0.075)는 40 질의 한 번 학습의 유의 경계(0.084 이상) 아래입니다. 학습 라벨 정밀도는 67%입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 재계산은 모두 CPU 수 초, memguard 피크 182 MB 이하입니다.</li>
+<li><strong>공개된 것:</strong> 추론·학습 코드, 체크포인트 2개(<code>open</code> 수정판), 벤치마크 주석(HF 2.7 MB, 이미지 없음). 공개되지 않은 것: 학습 데이터, 자동 주석 생성 코드, <code>current</code> 체크포인트, 질의별 결과, 기준선 출력.</li>
+<li>라이선스는 PanSt3R 비상업입니다. 논문 규모의 학습(4×H200, 200 에폭)은 이 맥에서 불가능하고 워크스테이션 과제로 남겼습니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_benchmark.png" alt="벤치마크 구성" /></p>
+<p class="cap">왼쪽: 질의의 관계 가족(동사 33종을 직접 분류). 오른쪽: 대상 마스크가 화면의 평균 약 10%라서 전체를 칠하는 상수 예측기의 mIoU가 0.07–0.16(공개 주석 zip의 마스크로 계산).</p>
+<p><img src="figures/own_table_consistency.png" alt="표 사이 일치" /></p>
+<p class="cap">표 1 평균의 두 정의, 표 1 대 표 2의 mAcc, 표 11을 합친 값과 표 1의 ScanNet++ 열.</p>
+<p><img src="figures/own_sampling_error.png" alt="표본 오차" /></p>
+<p class="cap">왼쪽: Ours − RelationField의 mIoU z(질의 SD 0.27 가정, 장면 내 상관별). 오른쪽: 표 3 절제 변화와 유의 경계.</p>
+<p><img src="figures/own_time_check.png" alt="26 ms 검산" /></p>
+<p class="cap">518×336, 시점 2·4·8개의 순전파 TFLOP과 L40S(BF16 362 TFLOPS 가정)의 시간 하한.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: RelationVGGT (arXiv:2610.00970)</h1>
+<p>작성일 2026-12-10. 분석 판은 arXiv v2(2026-10-05)입니다. 식 번호, 표 번호, 절 번호는 이 판의 것입니다. 모델 추론, 학습, 설치, 공식 코드 실행은 하지 않았습니다.</p>
+<h2>0. 판본과 메타</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>제목</td>
+<td><em>RelationVGGT: Visual Geometry Transformers for 3D Spatial Relation Segmentation</em> (v1, v2 모두 같은 제목)</td>
+</tr>
+<tr>
+<td>저자</td>
+<td>Minsu Kim, Jaesung Choe, Jiwoo Lee, Yu-Chiang Frank Wang, Seon Joo Kim (Yonsei University, NVIDIA)</td>
+</tr>
+<tr>
+<td>판</td>
+<td>v1 2026-10-01, v2 2026-10-05(최신). v3은 없음(abs v3 404)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2026 포스터. 공식 목록 id 149148, decision &quot;Accept (poster)&quot;, topic &quot;Computer Vision-&gt;3D Rendering &amp; Reconstruction&quot;, Sydney Poster Session 5, OpenReview 포럼 <code>sV4QSsSN7r</code> (2026-12-10 직접 확인)</td>
+</tr>
+<tr>
+<td>링크</td>
+<td>프로젝트 <code>relationvggt.github.io</code>, 코드 <code>github.com/minsu1206/RelationVGGT</code>(커밋 <code>1e0cdd0</code>, 2026-12-09), 벤치마크 주석 HF <code>minsu1206/RelationVGGT-benchmark</code>, 체크포인트 HF <code>minsu1206/RelationVGGT</code></td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>arXiv 비독점 배포 라이선스(nonexclusive-distrib). 그림 게시 불가</td>
+</tr>
+<tr>
+<td>분량</td>
+<td>본문 10쪽 + 부록(A 데이터 품질, B 구현·추론 효율·프롬프트, C 추가 실험) + NeurIPS 체크리스트</td>
+</tr>
+</tbody>
+</table>
+<p><strong>v1 대 v2.</strong> <code>pdftotext</code>로 뽑은 두 판의 본문을 토큰 단위로 비교하면(<code>difflib</code>) 차이는 표지의 &quot;Project Page&quot; 링크, 판 표기, 그리고 식 3의 쪽 위치뿐입니다. 표, 식, 수치, 부록은 같습니다. v2는 프로젝트 페이지 링크를 추가한 판입니다.</p>
+<h2>1. 문제: 과제 정의가 기존 과제와 어떻게 다른가</h2>
+<p><strong>과제(3.1절).</strong> N장의 자세 없는 다시점 영상 I, 기준 시점 하나 I_r에 주체의 이진 마스크 M_s, 관계 텍스트 질의 q(&quot;resting on&quot;)가 주어집니다. 각 대상 시점 I_t에서 <strong>주체와 q 관계에 있는 대상 물체의 마스크</strong>를 냅니다. 예: 모니터 마스크 + &quot;resting on&quot; → 모니터를 받치는 책상. 대상의 범주 이름은 주지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>기존 과제</th>
+<th>입력</th>
+<th>이 논문과의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개방형 3D 분할(LangSplat, OpenGaussian)</td>
+<td>범주 텍스트(&quot;chair&quot;), 장면별 최적화, 자세</td>
+<td>이 논문은 관계만 텍스트이고 주체는 마스크, 최적화·자세 없음</td>
+</tr>
+<tr>
+<td>RelationField</td>
+<td>3D 점 쌍 (x, z) → 관계 특징(식 1), 장면별 방사장, 자세</td>
+<td>이 논문은 부피 탐색 대신 대상 시점 화소별 예측(식 2). 3.1절은 RelationField를 &quot;대상 위치 x를 장면 부피 전체에서 평가해야 한다&quot;고 서술</td>
+</tr>
+<tr>
+<td>3D 지시 분할(MVGGT, ReferSplat, LangRef3DGS)</td>
+<td>텍스트 지시문이 대상을 범주·속성·관계로 지목</td>
+<td>이 논문은 주체를 시각 마스크로 주고 관계만 말로 줌. 대상 정체와 범주는 주체-관계 쌍에서 추론</td>
+</tr>
+<tr>
+<td>비디오 분할·지시(Video-LISA, SA2VA, UniPixel)</td>
+<td>영상(시간 연속), 텍스트</td>
+<td>다시점은 넓은 기준선이라 시간 연속성 가정이 깨진다고 주장(4.1절)</td>
+</tr>
+<tr>
+<td>장면 그래프 생성</td>
+<td>사전 분할된 노드, 고정 술어 어휘</td>
+<td>이 논문은 관계 우선(relation-first): 노드를 먼저 찾지 않고 대상을 직접 분할</td>
+</tr>
+</tbody>
+</table>
+<p><strong>이 과제의 구조적 특성(우리 검토).</strong> (a) 주체가 마스크라서 &quot;어느 인스턴스인가&quot;가 해소됩니다. 논문 자체도 텍스트 주체는 같은 범주 인스턴스가 여럿이면 모호하다고 씁니다(부록 C.1). (b) 대상 범주가 주어지지 않아 정답은 (주체, 관계) 쌍에서 유일해야 합니다. 그러나 벤치마크 질의 119건 중 18건이 &quot;same type as&quot; 같은 <strong>유사 관계</strong>(주체와 같은 종류의 다른 물체)이고 8건이 &quot;part of&quot;입니다(<code>03</code> §1, 공개 주석 zip 분석). 유사 관계는 위치 배치 관계가 아니라 특징 유사도로 풀 수 있어, 제목의 &quot;3D spatial relation&quot;이 가리키는 능력과 다릅니다.</p>
+<h2>2. 방법 (3절)</h2>
+<p><strong>아키텍처(3.2절, 그림 1).</strong></p>
+<ol>
+<li>동결 특징 두 갈래(식 4): E^D = DINOv2 특징, E^P = <strong>Pi3 인코더 토큰</strong>(&quot;task-specific head 이전&quot;). 채널 방향으로 이어 붙여 입력 믹서 M_θ로 d_f 차원으로 압축(식 5). 믹서는 선형 사영 + 소수의 RoPE transformer 블록(PanSt3R의 입력 믹서 구조를 따름, [7]).</li>
+<li>주체 조건(식 6): F_r^s = M̄_s ⊙ F_r (기준 시점 토큰에서 주체가 아닌 패치를 0으로). 대상 시점 토큰은 한 시퀀스로 쌓음(식 7, Z⁰ ∈ R^{(N−1)P×d_f}).</li>
+<li>관계 transformer(식 8): 층마다 <strong>주체 조건 교차 어텐션</strong>(대상 토큰이 F_r^s를 참조)과 <strong>전역 자기 어텐션</strong>(대상 패치끼리 모든 시점에 걸쳐)을 번갈아 씀. ViT-S 설정(깊이, 헤드 수, 은닉 차원).</li>
+<li>복호(식 9): DPT 머리로 패치 해상도 토큰을 화소 정렬 관계 특징 R_t = {r_t(u)}로 올림. Pi3 점 복호기로 점 지도와 신뢰도를 얻어 관계 특징을 3D 점에 붙임.</li>
+</ol>
+<p><strong>학습(3.3절).</strong> 같은 대상 마스크를 서로 호환되는 여러 술어(&quot;standing on&quot;, &quot;on&quot;, &quot;supported by&quot;)로 각각 독립 <strong>시그모이드 focal 손실</strong>로 감독(다중 질의 focal)하고 Dice 손실을 더함: L_mask = w_focal L_focal^{multi-q} + w_dice L_dice (식 10). 부록 B: α=0.75, γ=1.5. 가중치 w_focal, w_dice의 값은 논문에 없습니다(공개 코드는 20과 1, <code>04</code> D7).</p>
+<p><strong>추론(3.4절).</strong> z_t(u;q) = r_t(u)ᵀ e(q) (식 11), S = sigmoid(z) (식 12), 고정 임계 τ = 0.3로 이진화(식 13). RelationField 계열의 음성 프롬프트 정규화는 쓰지 않는다고 서술합니다.</p>
+<p><strong>데이터 파이프라인(3.5절, 그림 2, 부록 A·B.3).</strong></p>
+<ol>
+<li>ScanNet++의 3D 인스턴스 마스크를 자세가 있는 RGB 프레임에 투영하고 Set-of-Mark 태그를 달아 VLM(Qwen3-VL-8B)에 프레임별 쌍 관계를 묻습니다.</li>
+<li><strong>K=3 시점 합의</strong>: 쌍이 보이는 여러 프레임 중 3장 미만이 같은 관계를 내면 기각. 통과한 관계는 쌍이 함께 보이는 모든 프레임으로 전파.</li>
+<li><strong>기하 필터</strong>: 3D 경계 상자가 겹치지 않고 중심이 임계 거리보다 먼 쌍의 접촉·지지 관계 제거.</li>
+<li>LLM(GPT-5.2)이 (주체, 술어, 대상) 삼중항을 다양한 표현으로 바꿔 씀(예: hanging on → mounted on). 같은 관계 가족(composition, topology, support-contact, vertical, proximity, comparative) 안에서만 바꾸도록 프롬프트로 제한(부록 B.3).</li>
+</ol>
+<p>구현(4절): 학습 ScanNet++ 장면 900개, 4×H200, 장치당 배치 7, 200 에폭, AdamW lr 1e-4 + 코사인 감쇠, 출력 해상도 512×388(코드는 518×336, <code>04</code> D2), 텍스트 질의 인코더 Jina Embeddings v3(그림 1의 &quot;BERT&quot;와 표기가 다름).</p>
+<h2>3. 실험 (4절과 부록 C)</h2>
+<p><strong>벤치마크(4절).</strong> 직접 만든 수동 주석 벤치마크: ScanNet++(RelationField의 26개 + 신규 14개 = 40 질의), LERF(3 장면 31), Replica(8 장면 48). 합계 119 질의, 술어 28종(공개 주석의 동사 문자열은 33종, <code>03</code> §1). 지표는 mIoU와 mAcc(IoU&gt;0.25 성공률). <strong>mAcc는 논문 본문이 &quot;질의의 비율&quot;로 서술하나 평가 코드는 시점 단위입니다</strong>(<code>04</code> D4).</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>장면별 최적화 기준선 4종 대 본 방법, 세 벤치마크</td>
+<td>Avg mIoU 0.382, mAcc 0.549 대 RelationField 0.303/0.480. LERF에서는 0.254 대 0.276으로 짐</td>
+<td>4.1절, 표 1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>비디오 기반 모델(Video-LISA, SA2VA, UniPixel), 카메라 기준선 3구간(40/39/40 질의)</td>
+<td>Ours mIoU 0.417/0.404/0.366. UniPixel 0.423/0.328/0.354</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>3</td>
+<td>절제(ScanNet++ 40 질의)</td>
+<td>입력 특징, 어텐션 블록, 단일 라벨 focal, 기하 필터</td>
+<td>4.3절, 표 3</td>
+</tr>
+<tr>
+<td>4</td>
+<td>주체 마스크 강건성</td>
+<td>SAM2 클릭·상자는 GT와 같음(0.383, 0.382), Qwen3-VL+SAM2 0.357, GroundingDINO+SAM2 0.322</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>5</td>
+<td>술어 표현 강건성</td>
+<td>동의어 Δ −0.006/−0.004, 드문 표현 −0.022, 훈련에 없던 어간 −0.031</td>
+<td>표 5</td>
+</tr>
+<tr>
+<td>6–8</td>
+<td>주석 파이프라인 25 장면 감사</td>
+<td>제안 4,695 → 770(16.4%), 정밀도 36.4% → 67.2%, κ=0.670</td>
+<td>부록 A.2</td>
+</tr>
+<tr>
+<td>9</td>
+<td>추론 시간</td>
+<td>본 방법 26 ms, RelationField 288 s/질의 + &gt;3 h 최적화 (L40S)</td>
+<td>부록 B.2</td>
+</tr>
+<tr>
+<td>10</td>
+<td>MVGGT, ReferSplat</td>
+<td>0.153/0.217, 0.213/0.263 대 0.382/0.549</td>
+<td>부록 C.1</td>
+</tr>
+<tr>
+<td>11</td>
+<td>주체가 대상 시점에서 보이는지</td>
+<td>보임(257 시점) 0.440/0.677, 안 보임(23) 0.507/0.652</td>
+<td>부록 C.2</td>
+</tr>
+<tr>
+<td>12</td>
+<td>의미를 바꾼 술어 통제</td>
+<td>비호환 가족 −0.158[−0.207, −0.111], 대상이 바뀌는 관계 −0.276</td>
+<td>부록 C.3</td>
+</tr>
+</tbody>
+</table>
+<p><strong>기준선 입력(논문 서술).</strong> LangSplat·OpenGaussian은 &quot;전체 관계 질의를 텍스트로 직접&quot; 받습니다. RelationField는 대상 물체 질의를 위해 <strong>정답 대상 범주 이름을 받습니다</strong>(4.1절, 프로젝트 페이지도 명시). 비디오 모델은 주체 영역과 관계를 받고 대상 범주는 받지 않습니다. MVGGT는 대상 범주가 텍스트 템플릿에 들어갑니다(부록 C.1). 장면별 최적화 기준선은 자세 있는 영상을, 본 방법은 자세 없는 영상을 씁니다.</p>
+<h2>4. 주장별 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>자세 없는 다시점에서 시각 주체 + 관계 질의로 대상을 시점 간 분할하는 새 과제</td>
+<td>초록, 1·3.1절</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>부피 탐색을 화소별 관계 예측으로 바꿔 장면별 최적화 없이 일반화</td>
+<td>3.1절 식 1–3, 부록 B.2</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>평균 mIoU 0.382, mAcc 0.549로 최강 기준선(RelationField)을 크게 능가, 대상 범주 없이</td>
+<td>4.1절, 표 1</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>시점 기준선이 넓어져도 성능이 안정적(비디오 모델과 대비)</td>
+<td>4.1절, 표 2</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>DINOv2와 Pi3 특징, 어텐션 설계, 다중 질의 focal, 기하 필터가 모두 기여</td>
+<td>4.3절, 표 3</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>정밀한 주체 경계가 필요 없고 술어 문자열에 얽매이지 않음</td>
+<td>표 4, 5</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>자동 주석 파이프라인이 규모 가능한 감독을 만듦(정밀도 67.2%)</td>
+<td>3.5절, 부록 A.2</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>장면별 최적화 대비 압도적 속도(26 ms 대 288 s)</td>
+<td>부록 B.2, 표 9</td>
+</tr>
+</tbody>
+</table>
+<p>이 주장들의 검증 결과는 <code>03</code>(재계산·표본 오차·계산량)과 <code>04</code>(코드 대조 D1–D10, 주장 C1–C10)에 있습니다.</p>
+<h2>5. 한계</h2>
+<p>논문 서술(결론): (1) 데이터 파이프라인이 ScanNet++처럼 인스턴스 주석이 있는 데이터에 의존, (2) SoM 프롬프팅 외의 더 정확한 주석 전략, (3) 물체-물체 공간 관계만 다루고 기능적 관계와 장면 그래프 노드 예측은 미래 과제.</p>
+<p><strong>우리가 더하는 한계.</strong></p>
+<ul>
+<li>표준편차·신뢰구간·시드 반복이 없습니다. NeurIPS 체크리스트 7번은 &quot;N/A: Not related well&quot;입니다(통계 유의성 문항).</li>
+<li>벤치마크 질의 119개가 19개 장면(LERF 3, Replica 8, ScanNet++ 8)에서 나옵니다. 장면 군집 효과는 어디에도 반영되지 않았습니다(<code>03</code> §3).</li>
+<li>학습 데이터 정밀도가 67%여서(부록 A.2.3) 학습 라벨의 약 3분의 1이 틀린 관계입니다. 반면 평가 정답은 수동입니다. 이 간극은 논문이 &quot;유지된 집합은 여전히 잡음이 있다&quot;고 인정합니다.</li>
+<li>체크리스트 5번(데이터·코드 공개)은 제출 시 &quot;We will provide it later&quot;였고, 코드와 체크포인트는 2026-12에 공개되었으나 자동 주석 데이터와 생성 코드는 여전히 미공개입니다(README 릴리스 계획 마지막 항목 미체크, <code>04</code> §3).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소와의 관계</h1>
+<p>작성일 2026-12-10. 계보 논문의 번호와 날짜는 arXiv API(<code>export.arxiv.org</code>, 제목 검색)로 확인했고 웹 검색은 0회입니다. 본문을 읽은 것은 RelationVGGT 하나뿐이고 나머지는 메타데이터와 RelationVGGT가 서술한 내용에 근거합니다. GitHub·Hugging Face 정보는 <code>gh api</code>와 HF API(2026-12-10)입니다.</p>
+<h2>1. 계보 (이전)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>피드포워드 기하</td>
+<td>DUSt3R(arXiv:2312.14132), VGGT(arXiv:2503.11651), <strong>π³</strong>(arXiv:2507.13347)</td>
+<td>자세 없는 다시점에서 점 지도를 직접 회귀하는 계열. 이 논문은 π³ 저장소의 <strong>Pi3X 변형</strong>(다중 모달 입력 모듈은 제거)을 동결 줄기로 씀. 공식 코드를 보면 &quot;Pi3 인코더 토큰&quot;은 DINOv2-L + 36개 디코더 블록을 모두 거친 마지막 은닉 상태이며(<code>04</code> D1) 논문의 &quot;encoder&quot;라는 표현보다 훨씬 무거움</td>
+</tr>
+<tr>
+<td>다시점 일관 분할 틀</td>
+<td><strong>PanSt3R</strong>(arXiv:2506.21348, Naver Labs Europe)</td>
+<td>입력 믹서(DINOv2 특징 + 기하 토큰 → 선형 사영 + RoPE 블록), 학습 틀, 코드 전체를 가져옴. 공개 저장소는 &quot;PanSt3R의 비상업 라이선스 아래 재배포&quot;하고 패키지 이름도 <code>panst3r</code>. 논문은 3.2절에서 &quot;Following [7]&quot;이라고만 씀</td>
+</tr>
+<tr>
+<td>관계 특징</td>
+<td><strong>RelationField</strong>(arXiv:2412.13652, Koch 외, CVPR 2025)</td>
+<td>가장 가까운 선행 연구. 방사장 위의 g_θ(x, z) → r (식 1). 평가 벤치마크의 ScanNet++ 26개 샘플도 여기서 가져옴. 텍스트 임베딩은 Jina v3를 그대로 씀. RelationField의 대상 물체 검색 단계(대상 범주 이름 필요)가 기준선에 남아 있어 기준선이 정답 범주를 받음</td>
+</tr>
+<tr>
+<td>개방형 3D 분할</td>
+<td>LangSplat(arXiv:2312.16084), OpenGaussian(arXiv:2406.02058), Uni3R(arXiv:2508.03643)</td>
+<td>범주 이름 질의의 3D 분할. LangSplat·OpenGaussian은 장면별 최적화 + CLIP 특징이라 관계 질의에 구조적으로 불리함(기준선 선택 자체의 한계, <code>03</code> §4)</td>
+</tr>
+<tr>
+<td>3D 지시 분할</td>
+<td>ReferSplat(arXiv:2508.08252), MVGGT(arXiv:2601.06874), LangRef3DGS</td>
+<td>텍스트 지시문이 대상을 지목. 부록 C.1에서 비교(표 10), 두 방법 모두 시각 주체 마스크를 받지 못해 입력 인터페이스가 같지 않음</td>
+</tr>
+<tr>
+<td>비디오·이미지 지시 분할</td>
+<td>LISA, Video-LISA, SA2VA(arXiv:2501.04001), UniPixel(arXiv:2509.18094)</td>
+<td>표 2의 기준선. 영상(시간 연속)으로 다시점을 처리</td>
+</tr>
+<tr>
+<td>관계 주석</td>
+<td>Set-of-Mark 프롬프팅, Qwen3-VL(arXiv:2511.21631), 장면 그래프 생성(Xu 2017, Zellers 2018, Wald 2020)</td>
+<td>3.5절 파이프라인. 노드는 ScanNet++ 인스턴스를 그대로 쓰므로 노드 인식이 아니라 <strong>엣지 라벨링</strong>만 자동화</td>
+</tr>
+<tr>
+<td>마스크 분할 구조</td>
+<td>Mask2Former(공개 코드의 <code>mask_transformer.py</code>가 파생), DPT(arXiv:2103.13413), RoPE</td>
+<td>디코더 블록과 화소 정렬 복호</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>시그모이드 focal(RetinaNet), Dice</td>
+<td>3.3절. 다중 질의 변형이 새 부분</td>
+</tr>
+<tr>
+<td>주체 마스크 도구</td>
+<td>SAM2, GroundingDINO, Qwen3-VL (표 4)</td>
+<td>시각 주체를 자동 생성하는 경로의 강건성 시험</td>
+</tr>
+<tr>
+<td>새 평가 장면</td>
+<td>ScanNet++, LERF, Replica</td>
+<td>벤치마크 119 질의의 출처. 이미지 재배포 금지라 주석만 공개</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안 (논문 본문에서)</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>논문의 비교</th>
+<th>우리 메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RelationField</td>
+<td>표 1, 9, 11. 최강 기준선</td>
+<td>정답 대상 범주를 받고, 장면별 최적화(&gt;3 h)와 자세가 필요. 입력이 다르므로 &quot;정답 대상 범주를 받는 상대보다 평균에서 앞섬&quot;이 정확한 서술(LERF에서는 짐). 평가는 저자가 재실행한 것으로 보이나 설정은 논문에 없음</td>
+</tr>
+<tr>
+<td>LangSplat, OpenGaussian</td>
+<td>표 1</td>
+<td>CLIP 특징에 전체 관계 질의를 텍스트로. 관계 구조를 모르는 기준선</td>
+</tr>
+<tr>
+<td>Video-LISA, SA2VA, UniPixel</td>
+<td>표 2</td>
+<td>UniPixel은 작은 기준선에서 mIoU 0.423 대 0.417로 앞섬. 우리의 z 계산에서 UniPixel 대비 mIoU 우위는 통계적으로 약함(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>MVGGT, ReferSplat</td>
+<td>표 10</td>
+<td>입력이 같지 않다고 논문 스스로 명시(&quot;not a matched-input ablation&quot;)</td>
+</tr>
+<tr>
+<td>공개 장면 그래프 방식(SGG)</td>
+<td>서술만</td>
+<td>노드 분할과 고정 어휘 전제. 이 논문이 &quot;보완적&quot;이라고 말함</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 후속 문헌</h2>
+<p>arXiv 메타데이터 수준에서 이 논문을 인용한 후속 논문은 확인하지 않았습니다(출간 2개월, 검색 예산 보존). 같은 줄기의 동시대 논문으로 <code>reading_list.md</code>의 8축에 <code>vggt/</code>, <code>dust3r/</code>, <code>depth_anything_3/</code>가 있고, 386번(VODA, 렌더 마스크 지표의 맹점)·388번(에이전트 기하 인식)은 같은 묶음에서 다룹니다.</p>
+<h2>4. 같은 저장소 내 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vggt/</code></td>
+<td>VGGT가 이 논문의 모체. VGGT의 &quot;교대 프레임·전역 어텐션&quot;을 이 논문은 절제 표 3에서 &quot;alternating-attention [4]&quot; 변형으로 비교(0.394 대 0.445). 단 이 변형의 구현이 VGGT 원형과 같은지는 코드로만 알 수 있음(<code>04</code> D8)</td>
+</tr>
+<tr>
+<td><code>dust3r/</code></td>
+<td>점 지도 회귀 계열의 시작. RelationVGGT는 점 지도를 직접 쓰지 않고 Pi3 토큰 특징만 씀(점 지도를 위치 인코딩으로 넣는 변형은 표 3에서 열세)</td>
+</tr>
+<tr>
+<td><code>dinov2/</code></td>
+<td>의미 특징 갈래. 표 3에서 DINOv2 제거 시 mIoU −0.075</td>
+</tr>
+<tr>
+<td><code>sam2/</code>, <code>sam3/</code></td>
+<td>표 4의 자동 주체 마스크 도구(SAM2). SAM 3은 &quot;개념으로 지정한 모든 인스턴스&quot;를 분할하는 이름 기반 과제로, 이 논문이 의도적으로 피하는 범주 이름 질의에 해당</td>
+</tr>
+<tr>
+<td><code>depth_anything_3/</code></td>
+<td>같은 문제(임의 시점의 일관 기하)를 다른 구조로 푸는 모체 후보. 동결 줄기를 바꾸면 관계 특징이 어떻게 변하는지는 미시험</td>
+</tr>
+<tr>
+<td><code>clip/</code>, <code>siglip/</code></td>
+<td>공개 코드는 디코더 안에 SigLIP 텍스트 인코더도 두지만 평가는 Jina 임베딩을 씀(<code>04</code> D5). 텍스트-화소 정렬(개방형 어휘)의 계보</td>
+</tr>
+<tr>
+<td><code>construct_validity/</code>, <code>eval_error_bars/</code>, <code>little_power/</code>, <code>statistical_precipice/</code></td>
+<td>이 논문의 벤치마크는 119 질의, 19 장면, 시드 1개입니다. 해당 분석의 점검 항목(군집 표본 오차, 검정력, 시드 분산)을 <code>03</code>에 적용</td>
+</tr>
+<tr>
+<td><code>imagenet_reannotate/</code></td>
+<td>자동 라벨의 정밀도(이 논문 67%)가 평가 정답으로 쓰이지 않고 학습 라벨로만 쓰인 설계의 대비. 이 논문은 평가 정답을 사람이 만들었으므로 라벨 오류 문제가 평가 쪽에는 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub와 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>확인값 (2026-12-10)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td><code>github.com/minsu1206/RelationVGGT</code></td>
+<td>생성 2026-10-22, 마지막 push 2026-12-09, 별 14, 커밋 4개(얕은 clone 해시 <code>1e0cdd0</code>), GitHub API 크기 340 KB(얕은 clone 1.7 MB). 라이선스: <strong>PanSt3R 비상업</strong>(GitHub 라이선스 API는 <code>NOASSERTION</code>), NOTICE에 Mask2Former MIT, Pi3 BSD-3, DINOv2·DINOv3·VGGT 약관</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>HF <code>minsu1206/RelationVGGT</code></td>
+<td><code>relationvggt_best.pth</code>와 <code>relationvggt_reproduce.pth</code> 각 208,177,067 바이트(디코더 가중치만). 라이선스 <code>panst3r-non-commercial</code>. 다운로드하지 않음(50 MB 한도 초과)</td>
+</tr>
+<tr>
+<td>벤치마크 주석</td>
+<td>HF <code>minsu1206/RelationVGGT-benchmark</code></td>
+<td><code>relationvggt_benchmark_annotations.zip</code> 2,747,767 바이트(압축 해제 1.07 GB, 마스크 npy). 이미지 없음. <strong>받음</strong>: <code>data/ann.zip</code>(gitignore). 질의 메타 JSON만 <code>data/meta/</code>에 보관하고 풀어 둔 마스크는 삭제함</td>
+</tr>
+<tr>
+<td>학습 데이터·주석 생성 코드</td>
+<td>없음</td>
+<td>docs/DATA.md &quot;The generated data is too large to host&quot;, 생성 코드는 <code>TODO(before publishing)</code>로 남음. README 릴리스 계획의 마지막 항목 미체크</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td><code>relationvggt.github.io</code></td>
+<td>결과 표가 논문 표 1과 같음, &quot;RelationField also receives the ground-truth target category at test time&quot; 명시, 3D 뷰어의 &quot;Placeholder scene, not a model output&quot; 표기</td>
+</tr>
+<tr>
+<td>동결 의존성</td>
+<td><code>yyfz233/Pi3X</code>, <code>facebook/dinov2-large</code>, <code>google/siglip-base-patch16-224</code>, <code>jinaai/jina-embeddings-v3</code>(리비전 고정)</td>
+<td>평가에 가중치 4개 필요. 이 맥에서는 받지 않음</td>
+</tr>
+<tr>
+<td>상위 코드</td>
+<td><code>naver/panst3r</code></td>
+<td>별 99, 마지막 push 2026-03-20, 라이선스 <code>NOASSERTION</code>(비상업)</td>
+</tr>
+<tr>
+<td>선행 코드</td>
+<td><code>boschresearch/relationfield</code></td>
+<td>별 90, AGPL-3.0, 마지막 push 2025-03-20</td>
+</tr>
+<tr>
+<td>모체 코드</td>
+<td><code>yyfz/Pi3</code></td>
+<td>별 2,298, BSD-3-Clause, 마지막 push 2026-11-18</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 벤치마크 구성, 표 재계산, 표본 오차, 계산량</h1>
+<p>작성일 2026-12-10. 모든 계산은 CPU 수 초, memguard 피크 182 MB 이하입니다(주석 zip을 읽는 <code>benchmark_stats.py</code>가 최대, 나머지는 12 MB 이하). 모델 추론과 시뮬레이션은 없고 난수도 쓰지 않았습니다. 스크립트와 결과: <code>benchmark_stats.py</code>→<code>benchmark_stats_results.json</code>, <code>recompute.py</code>→<code>recompute_results.json</code>, <code>compute_check.py</code>→<code>compute_check_results.json</code>, <code>plot_figures.py</code>.</p>
+<h2>1. 벤치마크 구성 (공개 주석 zip, 2.7 MB)</h2>
+<p>저자가 HF에 올린 주석(이미지 없음, 질의 메타 + 주체·대상 마스크)을 읽어 구성을 셌습니다. 모델은 돌리지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>질의</th>
+<th>장면</th>
+<th>장면당 질의</th>
+<th>대상 마스크 평균 면적</th>
+<th>전체 화소 상수 예측기 mIoU</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LERF</td>
+<td>31</td>
+<td>3 (ramen 10, teatime 11, kitchen 10)</td>
+<td>10–11</td>
+<td>중앙값 8.7%</td>
+<td>0.157</td>
+</tr>
+<tr>
+<td>Replica</td>
+<td>48</td>
+<td>8</td>
+<td>6</td>
+<td>중앙값 5.8%</td>
+<td>0.093</td>
+</tr>
+<tr>
+<td>ScanNet++</td>
+<td>40</td>
+<td>8</td>
+<td>5</td>
+<td>중앙값 4.2%</td>
+<td>0.067</td>
+</tr>
+<tr>
+<td>합계</td>
+<td>119</td>
+<td>19</td>
+<td></td>
+<td></td>
+<td>평균 0.105(데이터셋 평균), 0.101(질의 평균)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>질의당 대상 시점이 정확히 7개</strong>입니다(119×7 = 833). 표 11의 280 시점(= 40×7)과 일치합니다. 평가 코드는 기준 1 + 대상 7 = 8장을 한 번에 넣습니다(<code>04</code> D3).</li>
+<li>정답은 <strong>수동 주석</strong>입니다(논문 4절 &quot;manually annotated&quot;). 자동 생성 규칙이 아니라서 학습 라벨 쪽의 정밀도 67% 문제는 평가 정답에는 없습니다. 단 주석자 수, 일치도, 검수 절차는 논문에 없습니다(학습 데이터 감사는 부록 A.2에 있으나 벤치마크 감사는 없음).</li>
+<li><strong>상수 기준선.</strong> 대상 마스크가 화면의 평균 약 10%라서 &quot;전체를 칠한다&quot;의 mIoU가 0.07–0.16입니다. 논문의 Ours mIoU는 이보다 LERF 1.6배(0.254 대 0.157), Replica 4.8배, ScanNet++ 6.7배 높아 자명한 해는 아닙니다. LERF에서는 상수 기준선과의 거리가 가장 짧고 RelationField도 0.276으로 비슷한 수준입니다. 더 약한 형태인 LangSplat(ScanNet++ 0.074)은 이 상수 기준선 0.067과 거의 같습니다.</li>
+<li><strong>관계 가족</strong>(동사 33종을 우리가 직접 분류). 지지·접촉 73건, 유사(&quot;same type as&quot; 13, &quot;same type&quot; 3, &quot;similar type&quot;, &quot;same material&quot;) <strong>18건</strong>, 근접 10건, 부분-전체(&quot;part of&quot;) 8건, 포함·둘러쌈 6건, 수직 위치 4건. 논문은 &quot;support, containment, proximity&quot; 같은 3D 배치 관계라고 정의하나(3.1절), 유사 관계는 주체와 같은 범주의 다른 물체를 찾는 것이라 특징 유사도로도 풀리고, 부분-전체와 함께 26건(22%)이 배치 관계가 아닙니다. 데이터셋별로는 Replica에서 유사 8건(17%), LERF 5건(16%), ScanNet++ 5건(13%).</li>
+<li><strong>주체 범주 = 대상 범주인 질의 10건</strong>(chopsticks→chopsticks, cup→cup, bowl→bowl 등, LERF 6, Replica 1, ScanNet++ 3). 이 질의에서는 &quot;대상 범주를 주지 않는다&quot;는 조건이 주체 마스크에서 범주를 읽을 수 있어 완화됩니다.</li>
+<li>대상 범주 분포: table 15, wall 11, shelf 6, drawer 5, sofa 4가 상위 5개로 질의의 34%입니다. 큰 가구·구조물 대상이 많아 범주 사전 확률만으로도 일부 맞힐 수 있습니다(우리는 사전 확률 기준선을 돌리지 않음, 모델 필요 없는 계산이지만 범주 예측은 모델이 필요).</li>
+<li>술어: 문자열 33종(논문은 28종). 어형 변이(<code>contain</code>/<code>contains</code>, <code>support</code>/<code>supporting</code>, <code>same type</code>/<code>same type as</code>/<code>similar type</code>)를 합치면 30종 안팎이고 논문의 28종과 정확히 일치하는 병합 규칙은 알 수 없습니다.</li>
+<li>메타 오기재: LERF <code>ramen/pair_3</code>의 <code>scene</code> 필드가 <code>&quot;below&quot;</code>(디렉터리는 ramen)입니다. 평가 코드는 디렉터리 이름을 장면으로 쓰므로 결과에는 영향이 없습니다.</li>
+</ul>
+<p><img src="figures/own_benchmark.png" alt="벤치마크 구성" /></p>
+<h2>2. 표 사이의 일치 (인쇄된 값 재계산)</h2>
+<h3>2.1 표 1의 평균과 가중</h3>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>인쇄된 Avg(mIoU/mAcc)</th>
+<th>데이터셋 3개 단순 평균</th>
+<th>질의 가중 평균(48/31/40)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LangSplat</td>
+<td>0.141 / 0.191</td>
+<td>0.141 / 0.191</td>
+<td>0.143 / 0.191</td>
+</tr>
+<tr>
+<td>OpenGaussian</td>
+<td>0.255 / 0.367</td>
+<td>0.256 / 0.367</td>
+<td>0.262 / 0.373</td>
+</tr>
+<tr>
+<td>RelationField</td>
+<td>0.303 / 0.480</td>
+<td>0.303 / 0.479</td>
+<td>0.307 / 0.488</td>
+</tr>
+<tr>
+<td>RelationField†</td>
+<td>0.230 / 0.359</td>
+<td>0.230 / 0.359</td>
+<td>0.229 / 0.358</td>
+</tr>
+<tr>
+<td>Ours</td>
+<td>0.382 / 0.549</td>
+<td>0.382 / 0.549</td>
+<td><strong>0.396 / 0.572</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 1의 &quot;Avg.&quot;는 캡션대로 <strong>세 데이터셋의 단순(macro) 평균</strong>이고 모든 행이 재계산과 일치합니다(±0.001).</li>
+<li>질의 수로 가중하면 Ours는 0.396/0.572, RelationField는 0.307/0.488이라 격차는 0.079(macro) → 0.089(micro)로 커집니다. LERF(질의 31)에서만 지는데 LERF가 macro에서는 1/3, micro에서는 26%를 차지하기 때문입니다. 평균 격차가 어느 쪽이든 결론은 같지만 표 2의 평균과 맞추려면 micro를 써야 합니다(다음 항).</li>
+</ul>
+<h3>2.2 표 1 대 표 2: mAcc가 맞지 않습니다</h3>
+<p>표 2의 Ours 세 구간(40/39/40 질의)을 가중하면 mIoU 0.3956으로 표 1의 질의 가중 0.3956과 <strong>정확히 일치</strong>합니다. 그러나 mAcc는 <strong>0.5879 대 0.5715</strong>로 0.016(약 1.9 질의, 13.6 시점) 어긋납니다. 같은 119 질의, 같은 모델, 같은 정의라면 일치해야 합니다.</p>
+<ul>
+<li>한 칸만 틀렸다면 표 1과 맞추려면 small이 0.550 → 0.501, medium이 0.640 → 0.590, large가 0.575 → 0.526이어야 합니다.</li>
+<li>표 2의 Ours <strong>medium mAcc 0.640은 표 1의 Replica mAcc 0.640과 같은 숫자</strong>입니다. 복사 오류일 수 있으나 우연도 배제할 수 없습니다(구간별 값은 격자상 가능한 값이 아닙니다, 2.4항). 확정할 수 없습니다.</li>
+<li>표 2의 UniPixel mAcc 가중 평균은 0.474이므로, 표 2의 Ours mAcc를 0.588로 보면 격차 +0.114, 표 1의 0.572로 보면 +0.098입니다. 방향은 같습니다.</li>
+</ul>
+<h3>2.3 표 11 → 표 1: RelationField의 ScanNet++ 값이 맞지 않습니다</h3>
+<p>표 11은 ScanNet++ 280 시점을 &quot;주체 보임(257)&quot;과 &quot;안 보임(23)&quot;으로 나눠 Ours와 RelationField를 다시 채점한 표입니다. 두 부분을 시점 수로 가중하면 표 1의 ScanNet++ 열이 나와야 합니다.</p>
+<table>
+<thead>
+<tr>
+<th>값</th>
+<th>표 11 결합</th>
+<th>반올림 허용 구간</th>
+<th>표 1 인쇄값</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ours mIoU</td>
+<td>0.4455</td>
+<td>0.4450–0.4460</td>
+<td>0.445</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Ours mAcc</td>
+<td>0.6749</td>
+<td>0.6744–0.6754</td>
+<td>0.675</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>RelationField mIoU</td>
+<td>0.3049</td>
+<td>0.3044–0.3054</td>
+<td><strong>0.307</strong></td>
+<td>구간 밖</td>
+</tr>
+<tr>
+<td>RelationField mAcc</td>
+<td>0.4859</td>
+<td>0.4854–0.4864</td>
+<td><strong>0.491</strong></td>
+<td>구간 밖</td>
+</tr>
+</tbody>
+</table>
+<p>Ours는 표 11과 표 1이 소수 셋째 자리까지 맞는데 RelationField는 둘 다 어긋납니다. 두 표가 같은 RelationField 평가를 가리키지 않거나(예: 재채점 때 설정이 바뀜) 한쪽에 오기가 있습니다. 격차 크기는 mIoU 0.002, mAcc 0.005로 작아서 결론(Ours 우세)은 그대로이지만 <strong>RelationField 수치 하나는 인용하지 않는 편이 안전합니다.</strong></p>
+<h3>2.4 mAcc 격자 검사 (GRIM식)</h3>
+<p>공개 평가 코드의 mAcc는 시점 단위 성공률(IoU&gt;0.25 시점 비율)입니다(<code>04</code> D4). 질의당 7시점이므로 데이터셋 값은 1/336(Replica), 1/217(LERF), 1/280(ScanNet++)의 정수 배(소수 셋째 자리 반올림)여야 합니다. 44개 값을 검사하면 <strong>38개가 격자에 맞고 6개가 맞지 않습니다</strong>: LangSplat LERF 0.254, RelationField Replica 0.537, RelationField ScanNet++ 0.491, RelationField† ScanNet++ 0.395, 표 2 Ours medium 0.640, 표 4 Qwen3-VL+SAM2 0.512. Ours의 표 1 값은 모두 격자에 맞습니다. 기준선 네 값이 맞지 않는 것은 기준선이 같은 시점 단위 채점이 아니라 다른 프로토콜의 결과(예: RelationField 원 평가기 출력)일 수 있음을 시사하지만 확정할 수는 없습니다. 질의 단위(&quot;fraction of queries&quot;)라는 논문 서술로는 질의 격자를 검사한 40개 중 8개만 맞아(코드의 시점 단위가 맞음) 서술이 틀림을 확인합니다.</p>
+<p><img src="figures/own_table_consistency.png" alt="표 사이 일치 점검" /></p>
+<h2>3. 표본 오차: 질의 119개, 장면 19개</h2>
+<p>논문에는 표 1–4에 표준편차, 신뢰구간, 시드 반복이 없고 검정은 부록 표 5·8·12의 구간뿐입니다. 질의 단위 개별 결과가 공개되어 있지 않으므로(공개 주석은 마스크뿐, 모델 출력 없음) 아래는 <strong>가정을 둔 민감도 분석</strong>이며 검정이 아닙니다.</p>
+<p><strong>가정.</strong> 질의 단위 짝 차이(Ours − 기준선)의 SD를 0.20/0.27/0.35로 둡니다. 0.27은 논문 표 12의 비호환 술어 통제 CI <a href="n=119">−0.207, −0.111</a>에서 SD = (0.096/3.92)·√119 = <strong>0.267</strong>로 역산한 값입니다(이 CI가 장면 군집 부트스트랩인지는 불명). 장면 내 질의 상관 ρ는 0, 0.1, 0.3, 설계 효과 1+(m−1)ρ(m=장면당 질의 수)를 곱합니다. mAcc는 질의 단위 성공률 차이의 SD를 0.40으로 둡니다.</p>
+<p><strong>부록 감사로 본 군집 효과의 크기(우리 계산).</strong> 논문은 학습 주석 감사(표 8)의 CI를 장면 군집 부트스트랩으로 냈습니다. 단순 Wilson 폭과 비교하면 설계 효과가 정밀도 단계 2 <strong>3.6</strong>, 단계 1 <strong>6.2</strong>, 오류 제거율 <strong>6.0</strong>, 정답 유지율 <strong>10.8</strong>입니다(<code>recompute_results.json</code> D절). 즉 이 논문의 장면 25개에서는 같은 장면의 판단이 강하게 묶입니다. 벤치마크 질의에 같은 크기의 상관이 있다는 증거는 아니지만 ρ = 0.1–0.3 가정이 비현실적이지 않음을 보여 줍니다.</p>
+<p><strong>표 1 mIoU, Ours − RelationField의 z (SD 0.27).</strong></p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>상관 0</th>
+<th>상관 0.1</th>
+<th>상관 0.3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Replica (48 질의, 8 장면)</td>
+<td>+0.120</td>
+<td>3.08</td>
+<td>2.51</td>
+<td>1.95</td>
+</tr>
+<tr>
+<td>LERF (31 질의, 3 장면)</td>
+<td>−0.022</td>
+<td>−0.45</td>
+<td>−0.33</td>
+<td>−0.23</td>
+</tr>
+<tr>
+<td>ScanNet++ (40 질의, 8 장면)</td>
+<td>+0.138</td>
+<td>3.23</td>
+<td>2.73</td>
+<td>2.18</td>
+</tr>
+<tr>
+<td>세 데이터셋 평균</td>
+<td>+0.079</td>
+<td>3.14</td>
+<td>2.45</td>
+<td>1.83</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>ScanNet++와 Replica에서의 우세는 SD가 0.27 이하이고 ρ ≤ 0.1이면 유의</strong>합니다. ρ = 0.3 또는 SD = 0.35이면 경계(1.5–2.2)입니다. 즉 &quot;크게 앞선다&quot;는 주장은 방향은 견고하나 크기는 가정에 민감합니다.</li>
+<li><strong>LERF의 −0.022는 구분 불가</strong>입니다(|z| &lt; 0.7). LERF는 3개 장면이라 군집 부트스트랩 자체가 성립하지 않습니다. 논문의 &quot;comparable to RelationField&quot;가 맞는 서술입니다.</li>
+<li>OpenGaussian 대비 ScanNet++ 격차(+0.283)는 모든 가정에서 유의(z 3.5–9.0), Replica는 SD 0.27에서 ρ ≤ 0.1이면 유의합니다.</li>
+<li>mAcc(SD 0.40): ScanNet++의 RelationField 대비 +0.184는 z 2.9(ρ 0) → 2.0(ρ 0.3), Replica +0.103은 z 1.8 → 1.1입니다. <strong>Replica의 mAcc 우세는 표본 오차 안일 수 있습니다.</strong></li>
+</ul>
+<p><strong>데이터셋 평균의 의미.</strong> macro 평균은 31개 질의로 이루어진 LERF에 1/3 가중을 줍니다. LERF에서 Ours는 최상이 아니므로 macro 평균은 Ours에게 약간 불리하고(0.382 대 질의 가중 0.396) 이 선택은 과장이 아닙니다. 단 데이터셋 사이 도메인 차이(Ours는 ScanNet++로만 학습, 4절)가 이 평균 안에 섞여 있습니다.</p>
+<p><img src="figures/own_sampling_error.png" alt="표본 오차 민감도" /></p>
+<h2>4. 기준선 공정성</h2>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th>받는 입력(논문 서술)</th>
+<th>본 방법 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LangSplat, OpenGaussian</td>
+<td>&quot;전체 관계 질의&quot;를 텍스트로, 자세 있는 영상, 장면별 최적화, CLIP 특징</td>
+<td>주체 마스크를 받지 않음. 관계 질의에 구조적으로 맞지 않는 기준선(과제 불일치)</td>
+</tr>
+<tr>
+<td>RelationField</td>
+<td>정답 대상 범주 이름(대상 물체 검색용), 자세, 장면별 최적화</td>
+<td><strong>더 많은 정보를 받음</strong>(본 방법에 불리한 쪽의 차이). 대신 장면별 최적화로 해당 장면에 적응</td>
+</tr>
+<tr>
+<td>RelationField†</td>
+<td>대상 검색 제거, 관계 임베딩만</td>
+<td>본 방법과 같은 정보량의 절제형이지만 원 방법을 약화한 변형</td>
+</tr>
+<tr>
+<td>Video-LISA, SA2VA, UniPixel</td>
+<td>주체 영역 + 관계, 대상 범주 없음, 다시점을 영상으로</td>
+<td>입력은 가장 비슷. 본 방법의 장점이 3D 줄기인지 학습 데이터(ScanNet++ 관계 주석)인지 분리되지 않음</td>
+</tr>
+<tr>
+<td>MVGGT, ReferSplat</td>
+<td>텍스트 지시(MVGGT는 대상 범주 포함), ReferSplat는 장면별 최적화</td>
+<td>논문이 &quot;matched-input ablation이 아님&quot;이라고 명시</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>학습 데이터의 비대칭.</strong> Ours는 ScanNet++ 900장면의 관계 주석으로 학습했고 평가의 ScanNet++ 장면은 같은 데이터셋입니다(분할 분리는 코드에 <code>test_ids.txt</code>가 있으나 논문은 벤치마크 장면이 학습에서 제외되는지 서술하지 않음, <code>04</code> D9). 기준선은 어느 것도 ScanNet++ 관계 감독을 받지 않습니다. 그래서 ScanNet++ 열의 격차(+0.138, +0.283)는 도메인 내 학습의 이득을 포함하고, 도메인 밖인 LERF에서는 이득이 없습니다(−0.022). <strong>기준선이 같은 데이터를 보지 않으므로 &quot;방법의 이득&quot;과 &quot;데이터의 이득&quot;을 분리할 수 없습니다.</strong> 가장 공정한 비교는 기준선을 같은 데이터로 학습하는 것인데 논문에 없고(RelationField류는 장면별 최적화라 불가능), 같은 데이터로 학습한 UniPixel류 비교도 없습니다.</li>
+<li><strong>표 2의 비디오 모델 비교.</strong> 가중 평균은 Ours mIoU 0.3956 대 UniPixel 0.3687(+0.027, z 1.1, 장면 상관 0.1을 넣으면 0.9)으로 <strong>통계적으로 구분되지 않습니다</strong>. 작은 기준선에서는 UniPixel이 앞섭니다(0.423 대 0.417). mAcc는 +0.114(표 2의 값으로, z 3.1)이나 표 2의 mAcc는 표 1과 맞지 않는 값입니다(2.2항). 구간별로 보면 medium만 z 1.8(mIoU), 2.95(mAcc)입니다.</li>
+<li><strong>&quot;기준선이 넓어져도 안정&quot;</strong> 주장(4.1절). small → large 변화는 Ours mIoU −0.051(0.417 → 0.366), UniPixel −0.069, SA2VA −0.075, Video-LISA −0.099입니다. Ours도 12% 떨어지며 UniPixel과의 기울기 차(0.018)는 구간당 40 질의의 노이즈 안입니다. mAcc에서는 Ours가 +0.025로 유지되지만 위 표 2 mAcc의 불일치 때문에 이 방향도 확정하기 어렵습니다. &quot;안정적이다&quot;보다 &quot;mIoU로는 비슷하게 소폭 하락, mAcc로는 유지&quot;가 안전합니다.</li>
+<li>구간 정의: 카메라 기준선 순으로 정렬해 40/39/40으로 나눔(표 2 캡션 &quot;near-equal groups&quot;). 기준선 계산 방법은 논문에 없음.</li>
+</ul>
+<h2>5. 절제와 강건성 표 (표 3, 4, 5, 12)</h2>
+<p><strong>표 3(ScanNet++ 40 질의, 8 장면, 학습 1회).</strong></p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>ΔmIoU(대 Ours 0.445)</th>
+<th>z (SD 0.27, ρ 0.1)</th>
+<th>ΔmAcc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점 지도 위치 인코딩 + DINOv2</td>
+<td>−0.075</td>
+<td>−1.48</td>
+<td>−0.107</td>
+</tr>
+<tr>
+<td>Pi3만</td>
+<td>−0.023</td>
+<td>−0.46</td>
+<td>−0.096</td>
+</tr>
+<tr>
+<td>DINOv2만</td>
+<td>−0.075</td>
+<td>−1.48</td>
+<td>−0.096</td>
+</tr>
+<tr>
+<td>교차 어텐션만</td>
+<td>−0.046</td>
+<td>−0.91</td>
+<td>−0.096</td>
+</tr>
+<tr>
+<td>교대 어텐션(VGGT)</td>
+<td>−0.051</td>
+<td>−1.01</td>
+<td>−0.104</td>
+</tr>
+<tr>
+<td>단일 라벨 focal</td>
+<td>−0.039</td>
+<td>−0.77</td>
+<td>−0.071</td>
+</tr>
+<tr>
+<td>기하 필터 제거</td>
+<td>−0.047</td>
+<td>−0.93</td>
+<td>−0.050</td>
+</tr>
+</tbody>
+</table>
+<p>p&lt;0.05 경계는 |ΔmIoU| 0.084(상관 0), 0.099(상관 0.1), 0.124(상관 0.3)입니다. <strong>모든 변화(최대 0.075)가 경계 아래</strong>이므로 각 절제 항목이 구분 가능한 기여를 한다는 증명은 되지 않습니다. 방향은 일관(7개 모두 감소)하고 부호 검정으로는 7/7이지만(양측 p 0.016), 7개가 같은 40 질의와 한 번의 학습에서 나온 것이라 독립 증거가 아닙니다. 참고로 공식 README는 같은 설정의 두 시드가 평균 mIoU 0.391 대 0.386으로 0.005, 에폭 195 대 120이 0.391 대 0.405로 0.014 차이가 난다고 적습니다(6절). 이 시드·에폭 변동은 &quot;Pi3만 −0.023&quot;(ScanNet++ 단일 데이터셋 값)과 비교 가능한 크기입니다. 또 mIoU 0.370이 두 행에, mAcc 0.579가 세 행에 중복됩니다(우연일 수 있음).</p>
+<p><strong>표 4(주체 마스크, 119 질의).</strong> SAM2 클릭(+0.001)과 상자(0.000)는 GT와 동일해 &quot;정밀한 경계 불필요&quot;에 부합합니다(유의에 필요한 최대 SD가 0.006이라 이 값들은 &quot;차이 없음&quot;과 구분되지 않음). Qwen3-VL+SAM2의 −0.025는 짝 차이 SD가 0.139 이하여야 유의이고, GroundingDINO+SAM2의 −0.060은 SD 0.334 이하이면 유의입니다. 후자는 가정한 SD 범위에서 거의 확실히 유의, 전자는 판정 불가입니다. Qwen3-VL+SAM2 mAcc 0.512는 833 시점 격자에 맞지 않습니다(2.4항, 일부 질의의 주체 검출 실패로 시점 수가 다를 수 있으나 서술 없음).</p>
+<p><strong>표 5(술어 표현, n=119/113).</strong> Δ −0.006과 −0.004는 SD가 0.03 이하여야 유의이므로 &quot;변화 없음&quot;과 구분되지 않는 값이고, &quot;훈련에 없던 어간&quot; −0.031은 SD ≤ 0.173, &quot;드문 표현&quot; −0.022는 SD ≤ 0.119이면 유의입니다. 짝 차이의 실제 SD를 알 수 없고 CI가 없습니다. 이 표는 동의어 세트 두 개의 구성도 서술이 없어(독립 구성이라고만 함) 평가자 입장에서는 확인 불가입니다. 반대로 표 12는 의미를 바꾸면 mIoU가 −0.158(비호환 가족, CI [−0.207, −0.111]), −0.276(대상이 바뀌는 관계)로 크게 떨어지므로 질의 텍스트에 반응함은 지지됩니다. 단 이 통제는 원래 대상 마스크를 정답으로 두고 질의만 바꿨으므로 &quot;질의 민감도&quot;일 뿐 바뀐 관계의 정확도가 아닙니다(논문이 명시).</p>
+<h2>6. 계산량·파라미터와 26 ms</h2>
+<p>설정은 공개 config(518×336, 패치 14, 888 토큰/시점, d=384, 헤드 6, 12 블록(교차 6 + 자기 6), 믹서 3층, 입력 3072)입니다(<code>compute_check.py</code>).</p>
+<p><strong>파라미터.</strong> 12 블록 21.23M(ViT-S 12층과 같음, 논문의 &quot;ViT-S 구성&quot; 서술과 맞음) + 입력 믹서 6.49M + DPT 머리 25.60M(VGGT식 DPT로 가정한 추정) = <strong>53.3M</strong>. 공개 체크포인트 파일 208,177,067 B ÷ 4(fp32) = 52.04M과 2.4% 이내, README의 &quot;52M&quot;과 일치합니다. 동결 Pi3X는 DINOv2-L(약 0.3B) + 36개 d=1024 디코더 블록(약 0.45B)으로 학습 파라미터의 약 15배이고, 별도 DINOv2-L(0.3B)이 하나 더 있습니다.</p>
+<p><strong>순전파 FLOPs(곱셈-덧셈 2 FLOPs, 시점 N=8, L=7,104 토큰).</strong></p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>TFLOP</th>
+<th>L40S(BF16 362 TFLOPS 가정)에서의 시간 하한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>관계 디코더 12 블록</td>
+<td>0.80</td>
+<td></td>
+</tr>
+<tr>
+<td>입력 믹서</td>
+<td>0.12</td>
+<td></td>
+</tr>
+<tr>
+<td>DPT 머리(가정)</td>
+<td>1.84</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>디코더 쪽 합계</strong></td>
+<td><strong>2.76</strong></td>
+<td>7.6 ms(100%) / 15.2 ms(50%)</td>
+</tr>
+<tr>
+<td>동결 Pi3X 줄기(DINOv2-L 4.91 + 36 블록 10.62)</td>
+<td>15.53</td>
+<td></td>
+</tr>
+<tr>
+<td>별도 DINOv2-L reg 한 번 더(<code>rfvggt.py</code>가 자체 생성, <code>04</code> D1)</td>
+<td>4.91</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>동결 줄기 합계</strong></td>
+<td><strong>20.44</strong></td>
+<td>56.5 ms / 113 ms</td>
+</tr>
+<tr>
+<td><strong>전체</strong></td>
+<td><strong>23.20</strong></td>
+<td><strong>64.1 ms / 128 ms</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문 표 9의 26 ms</strong>는 &quot;timing setup used in our evaluation&quot;이라고만 하고 시점 수와 줄기 포함 여부를 적지 않습니다. 공개 평가 설정(8시점, 줄기 포함)에서는 최대 연산 성능 100%에서도 64 ms 하한이라 <strong>26 ms일 수 없습니다</strong>. 가능한 경우는 디코더 쪽만(8시점, 활용률 29%) 또는 줄기 포함 2시점(활용률 53%)입니다. 줄기 포함 4시점은 29 ms 하한이라 역시 불가합니다. 따라서 26 ms는 동결 줄기를 제외한 값일 가능성이 큽니다. 이 해석에서도 &quot;장면별 최적화 3시간 대 피드포워드&quot;의 차이(수 자릿수)는 유지되나, 줄기를 포함한 종단 지연은 8시점에서 약 0.1–0.2 s로 보는 것이 맞습니다. 이 계산은 L40S 최대 BF16 밀집 성능(362 TFLOPS, 제조사 사양 기억값)과 DPT 구조 가정에 기대며 실측이 아닙니다.</li>
+<li>RelationField의 288 s와 3 h는 장면별 최적화 방식의 비용이며 이 맥에서 확인할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_time_check.png" alt="26 ms 검산" /></p>
+<h2>7. 부록 A 주석 파이프라인 감사 재계산 (표 6–8)</h2>
+<table>
+<thead>
+<tr>
+<th>값</th>
+<th>인쇄</th>
+<th>재계산</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단계 2 잔존</td>
+<td>770 (16.4%)</td>
+<td>770/4,695 = 16.4%, 제거 3,925</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>단계 1 정밀도</td>
+<td>36.4%</td>
+<td>35.5%(주석자 1), 37.2%(주석자 2), 평균 36.35</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>단계 2 정밀도</td>
+<td>67.2%</td>
+<td>66.3%, 68.0%, 평균 67.15</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>오류 제거율</td>
+<td>92.0%</td>
+<td>91.4%, 92.6%, 평균 92.0</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>정답 유지율</td>
+<td>28.5%</td>
+<td>30.5%, 26.4%, 평균 28.45</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 7 합계</td>
+<td>4,662/4,286</td>
+<td>4,695 − 모호 33/409 = 4,662/4,286</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<p>모든 값이 표 7의 원 개수에서 재계산됩니다. κ(0.670, 모호 제외 0.816)는 조인트 표가 없어 재계산할 수 없습니다.</p>
+<p><strong>의미.</strong> 파이프라인은 정밀도를 36%에서 67%로 올렸으나 <strong>유지된 학습 관계의 32.8%가 틀린 관계</strong>입니다. 정답 유지율은 28.5%(재현율이 아니라 단계 1 풀 안의 유지율)이고 25 장면에서 770건(장면당 30.8건)이 살아남습니다. 900 장면에 같은 비율이면 약 27,700건의 관계, 그 중 약 9,100건이 오류일 것으로 추정됩니다(감사 장면이 대표적이라는 가정). 다중 질의 감독은 이 관계마다 여러 술어로 같은 마스크를 감독하므로 오류가 증폭될 수 있으나 논문은 이 영향을 시험하지 않았습니다. 필터 제거(표 3)의 효과는 mIoU −0.047로 5절의 경계 아래입니다.</p>
+<h2>8. 공개 README 수치로 본 변동</h2>
+<p>공식 README(커밋 <code>1e0cdd0</code>)는 같은 학습 실행(시드 777)의 두 체크포인트를 보고합니다.</p>
+<table>
+<thead>
+<tr>
+<th>체크포인트</th>
+<th>Replica</th>
+<th>LERF</th>
+<th>ScanNet++</th>
+<th>평균 mIoU/mAcc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>best</code> (에폭 120, &quot;best on the benchmark&quot;)</td>
+<td>0.450/0.640</td>
+<td>0.298/0.452</td>
+<td>0.466/0.714</td>
+<td>0.405/0.602</td>
+</tr>
+<tr>
+<td><code>reproduce</code> (에폭 195, 논문과 같은 일정)</td>
+<td>0.428/0.598</td>
+<td>0.282/0.424</td>
+<td>0.462/0.696</td>
+<td>0.391/0.573</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>0.446/0.640</td>
+<td>0.254/0.332</td>
+<td>0.445/0.675</td>
+<td>0.382/0.549</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>reproduce</code>와 논문의 차이는 +0.009(mIoU)이고, 시드 1234의 에폭 195는 0.386입니다. 시드 간 차이 0.005 ≪ 평가 표본 오차(3절)입니다.</li>
+<li>벤치마크에서 에폭을 고르면(에폭 120) +0.014입니다. README가 &quot;best on the benchmark&quot;라고 밝히므로 이 열은 <strong>시험 집합에서 고른 값</strong>입니다. 논문 본문이 에폭을 어떻게 골랐는지는 서술이 없습니다(200 에폭을 돌렸다는 것뿐).</li>
+<li><strong>공개 코드의 기본 설정은 논문 모델과 다릅니다</strong>(<code>sa_kv_mode: open</code>, <code>04</code> D6). README는 <code>sa_kv_mode: current</code>로 논문 동작을 얻는다고 적습니다. 즉 공개 체크포인트의 수치는 논문 구조의 재현이 아니라 수정된 구조의 결과입니다.</li>
+<li><strong>IoU 0.5 기준 mAcc</strong>: 논문 모델 평균 0.379(README), 0.25 기준 0.549 대비 31% 낮습니다. 논문은 관대한 0.25 기준만 보고합니다.</li>
+<li>LERF에서는 공개 체크포인트가 0.282(<code>reproduce</code>), 0.298(<code>best</code>)로 RelationField 0.276과 비슷하거나 약간 앞서지만 3 장면, 31 질의라 구분 불가입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 공식 코드 대조와 주장 검증</h1>
+<p>작성일 2026-12-10. 공식 저장소 <code>github.com/minsu1206/RelationVGGT</code>(커밋 <code>1e0cdd0</code>, 2026-12-09, 얕은 clone 1.7 MB)를 <strong>정적으로만</strong> 읽었습니다. 설치, 실행, 가중치 다운로드는 하지 않았습니다. 줄 번호는 이 커밋의 것이고 파일은 <code>relation_decoder.py</code> = <code>src/panst3r/model/relation_decoder.py</code> 처럼 줄여 씁니다.</p>
+<h2>1. 공개 범위</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추론·평가 코드(<code>eval_benchmark.py</code>), 학습 코드(<code>train.py</code>), 설정(<code>configs/</code>)</td>
+<td>공개(2026-12)</td>
+</tr>
+<tr>
+<td>체크포인트 2개(디코더 가중치만, 각 208 MB)</td>
+<td>공개. 동결 백본 4개(Pi3X, DINOv2-L, SigLIP, Jina v3)는 HF에서 받음</td>
+</tr>
+<tr>
+<td>벤치마크 주석(질의, 마스크)</td>
+<td>공개(HF), 이미지는 원 데이터셋에서 직접 복원하는 스크립트 <code>tools/prepare_benchmark.py</code></td>
+</tr>
+<tr>
+<td><strong>학습 데이터와 자동 주석 생성 코드</strong></td>
+<td><strong>미공개</strong>. <code>docs/DATA.md</code> &quot;The generated data is too large to host&quot;, 생성 코드는 <code>TODO(before publishing)</code>. README 릴리스 계획 마지막 항목 미체크</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>PanSt3R 비상업 라이선스. 상업 사용 불가</td>
+</tr>
+</tbody>
+</table>
+<p>논문 체크리스트 4번은 &quot;We will provide open-source codes&quot;, 5번은 &quot;We will provide it later&quot;였습니다. 코드와 체크포인트는 지켜졌으나 <strong>논문의 세 번째 기여(자동 주석 파이프라인)는 코드로 재현할 수 없습니다.</strong></p>
+<h2>2. 일치한 부분 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>관계 transformer는 ViT-S 구성(4절)</td>
+<td><code>relationvggt.yaml</code>: <code>hidden_dim 384</code>, <code>dec_layers 12</code>, <code>num_heads 6</code>, <code>ff_dim 1536</code>. 12 블록 파라미터 21.23M = ViT-S 12층</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>교차 어텐션과 전역 자기 어텐션 교대(식 8)</td>
+<td><code>attn_mode: ca-sa</code>: 짝수 블록 전역 교차 어텐션(질의 B×N·P, 문맥 기준 시점 P), 홀수 블록 전역 자기 어텐션(<code>relation_decoder.py:975-1015</code>). 6+6 블록</td>
+<td>일치(세부는 D6)</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>다중 질의 시그모이드 focal + Dice, α=0.75, γ=1.5(식 10, 부록 B)</td>
+<td><code>loss_funcs: [multi-sigmoid-focal, multi-dice]</code>, <code>focal_alpha 0.75</code>, <code>focal_gamma 1.5</code></td>
+<td>일치(가중치는 D7)</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>sigmoid(r·e), 고정 τ=0.3, 음성 프롬프트 정규화 없음(식 11–13)</td>
+<td><code>eval_benchmark.py</code> 기본 <code>--mode prob</code>: <code>sigmoid(sim)</code>, <code>--threshold 0.3</code>. 음성 정규화 모드(<code>norm</code>, 음성 &quot;next to&quot;, &quot;and&quot;, &quot;none&quot;, 온도 10)는 코드에 있지만 기본이 아님</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>학습 설정(4절): 200 에폭, 장치당 배치 7, 4 GPU, AdamW, lr 1e-4, 코사인 감쇠</td>
+<td><code>epochs 200</code>, <code>batch_size 7</code>, <code>AdamW(lr 1e-4, betas (0.9, 0.95))</code>, <code>scheduler: CosineLR</code>, <code>train.py:508</code></td>
+<td>일치(세부는 D7)</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>텍스트 질의 인코더 Jina Embeddings v3</td>
+<td><code>eval_benchmark.py:98-123</code>, 학습 데이터셋 <code>scannetpp_rel_mv.py:229</code>. 평가는 리비전 고정</td>
+<td>일치(표기 D5)</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>절제 표 3의 7개 변형</td>
+<td><code>configs/ablation/</code>의 <code>pointmap_embed</code>, <code>no_dino</code>(= Pi3만), <code>no_vggt</code>(= DINOv2만), <code>attn_ca</code>, <code>attn_alternating</code>, <code>hard_select</code>, <code>no_postprocess</code>. 모두 <code>sa_kv_mode: current</code>(논문 동작)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>벤치마크 119 질의, 31/48/40, 28종 술어(4절)</td>
+<td>HF 주석: 질의 119, 대상 시점 833 = 119×7, LERF 31·Replica 48·ScanNet++ 40. 술어 문자열은 33종(<code>03</code> §1)</td>
+<td>일치(술어 수는 어형 변이 때문에 33 대 28)</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>학습 파라미터 규모</td>
+<td>구조에서 센 추정 53.3M, 체크포인트 파일 208,177,067 B ÷ 4 = 52.04M(2.4% 이내), README &quot;52M&quot;</td>
+<td>일치(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>논문 모델의 점수</td>
+<td>README의 <code>paper</code> 행 = 표 1의 Ours(0.446/0.640, 0.254/0.332, 0.445/0.675, 평균 0.382/0.549)</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 차이 (D)</h2>
+<p><strong>D1. &quot;Pi3 인코더 토큰&quot;은 Pi3X 줄기 전체이고, DINOv2가 두 번 통과합니다.</strong> 논문 3.2절은 &quot;Pi3 인코더 토큰(task-specific head 이전)&quot;이라고 씁니다. 코드의 <code>Pi3XEncoder.forward_before_head</code>(<code>pi3_utils.py:26-43</code>)는 DINOv2-L reg 인코더 → <code>self.model.decode</code>(<code>pi3x.py</code>: 36 블록, d=1024, 16 헤드)를 모두 거친 <strong>마지막 은닉 상태</strong>를 토큰으로 냅니다. 입력 믹서 입력 차원 3072 = Pi3X 토큰 2048 + DINOv2-L 1024(config 주석). 그리고 <code>rfvggt.py:88,165</code>가 <strong>별도의 DINOv2-L reg를 <code>pretrained=True</code>로 한 번 더</strong> 만들어 쓰므로(config의 <code>dino_encoder</code>는 <code>train.py:403</code>에서 &quot;NO USED; Generated in the class&quot;), 순전파마다 DINOv2-L이 두 번 돕니다. 논문 [9]의 π³ 대신 HF <code>yyfz233/Pi3X</code>(다중 모달 모듈을 제거해서 씀)를 쓰는데 논문은 &quot;Pi3&quot;라고만 적습니다. 영향: 동결 줄기가 학습 파라미터의 약 15배이고 순전파의 88%를 차지합니다(<code>03</code> §6, 20.4 TFLOP 대 디코더 쪽 2.8 TFLOP). 추론 효율 표 9의 해석에 필요한 정보입니다(C8).</p>
+<p><strong>D2. 해상도가 다릅니다.</strong> 논문 4절은 &quot;dense relation predictions at 512 × 388&quot;이라고 쓰나 <code>test_options.resolution: [[518, 336]]</code>(W×H), 학습도 같습니다(<code>eval_benchmark.py:41-43</code>). 512, 388은 14로 나누어떨어지지 않으므로(36.6 × 27.7 패치) 논문 값은 패치 격자에 맞지 않습니다. 평가는 이미지를 이 해상도로 보간한 뒤 원 해상도로 되돌려 채점합니다.</p>
+<p><strong>D3. 시점 수가 서술되지 않았고 학습·평가가 다릅니다.</strong> 학습: <code>n_src 1 + n_tgt 4</code>, <code>_num_views 6</code>(최대 6, 최소 2). 평가: <code>eval_benchmark.py</code>의 <code>evaluate_sample</code>에서 <code>N = target.shape[0] + 1</code>(주석 &quot;N = 8 # 1 subject + 7 targets&quot;)로 질의당 <strong>8장을 한 번에</strong> 넣습니다. 논문은 학습 시점 수도, 평가의 7개 대상 시점도 적지 않습니다. 학습 때보다 더 많은 시점으로 평가하므로 시점 수에 대한 일반화가 결과에 섞입니다.</p>
+<p><strong>D4. mAcc 정의가 서술과 다릅니다.</strong> 논문 4절과 프로젝트 페이지: &quot;mAcc is the fraction of queries with IoU above 0.25&quot;. 코드 <code>_compute_macc</code>(<code>eval_benchmark.py:164-175</code>)는 <strong>시점 단위</strong> IoU가 0.25를 **초과(&gt;)**하는 비율을 질의별로 구한 뒤 질의 평균을 냅니다. 질의당 7시점이면 시점 단위 성공률과 같습니다. mIoU도 시점 IoU의 질의 평균입니다(IoU가 정의되지 않는 시점 <code>union = 0</code>은 제외, 이 벤치마크에는 정답이 빈 시점이 0개). 영향: 보고된 mAcc 값이 &quot;질의 성공률&quot;이 아니라 &quot;시점 성공률&quot;임. 시점 단위 해석에서만 표 1의 Ours 값이 격자에 맞습니다(<code>03</code> §2.4). README는 IoU 0.5 기준도 계산합니다(논문 모델 평균 0.379).</p>
+<p><strong>D5. 텍스트 인코더 표기.</strong> 그림 1의 &quot;BERT&quot;와 4절의 Jina Embeddings v3는 서로 다른 모델명입니다. 코드는 술어를 Jina v3로 임베딩합니다(<code>scannetpp_rel_mv.py</code>의 변수 이름이 <code>bert_model</code>). 한편 <code>RelationDecoder</code>는 <code>text_encoder: siglip</code>로 SigLIP 텍스트 인코더도 만들고(<code>relation_decoder.py:62</code>, README의 다운로드 목록에 <code>google/siglip-base-patch16-224</code>), <code>label_mode: semantic</code>, <code>close_vocab: true</code>입니다. SigLIP 경로가 평가 점수에 쓰이는지는 정적 읽기로 확정하지 못했습니다(PanSt3R 유산일 가능성).</p>
+<p><strong>D6. 자기 어텐션의 키 마스크: 논문 모델은 기준 시점의 주체 마스크를 모든 시점에 복제합니다.</strong> 논문 식 8과 본문은 &quot;자기 어텐션이 모든 시점의 대상 패치끼리 정보를 주고받는다&quot;고 서술합니다. 코드 <code>ca-sa</code> 홀수 블록(<code>relation_decoder.py:988-1015</code>)은 키 마스크를 두 방식으로 만듭니다.</p>
+<ul>
+<li><code>sa_kv_mode: current</code>(논문 모델): <code>km_g = key_masks.repeat(1, N)</code> — 기준 시점의 주체 마스크를 <strong>모든 시점 슬롯에 그대로 복제</strong>해 키를 제한합니다. 즉 대상 시점 u 위치의 키는 &quot;기준 시점에서 주체가 차지한 격자 좌표&quot;에 있을 때만 어텐션됩니다. 코드 주석은 이를 &quot;the current behavior that replicates the reference-view subject mask onto every view (view0 subject coords propagated to view1~N)&quot;이라고 부르며 고쳐야 할 동작으로 적습니다.</li>
+<li><code>sa_kv_mode: open</code>(공개 기본): 기준 시점만 주체 키로 제한하고 나머지 시점은 모두 열어 둡니다.</li>
+</ul>
+<p>README는 공개 체크포인트가 <code>open</code>으로 학습되었고 <code>current</code>가 &quot;논문에서 쓴 동작&quot;이라고 밝힙니다. 영향: (1) 논문 서술(식 8)은 두 동작 어느 것과도 정확히 같지 않습니다(키 제한 자체가 서술에 없음). (2) 논문 모델의 자기 어텐션은 좌표 기반 키 제한이라 의미적이지 않은 귀납 편향을 갖습니다. (3) <strong>공개 체크포인트의 수치(평균 mIoU 0.391)는 논문 구조의 재현이 아니라 수정된 구조의 결과</strong>입니다. 절제 구성은 모두 <code>current</code>를 유지합니다(<code>configs/ablation/*</code> 주석). 식 6은 비주체 패치를 0으로 곱한다고 하나 코드는 키 마스크로 게이팅합니다(곱셈과 키 제거는 소프트맥스 후에 다릅니다).</p>
+<p><strong>D7. 학습 세부 중 논문에 없는 것.</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>코드 값</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>손실 가중</td>
+<td>focal 20(<code>mask_weight</code>), Dice 1(<code>m_dice_weight</code>)</td>
+<td>식 10의 w_focal, w_dice 값 없음</td>
+</tr>
+<tr>
+<td>옵티마이저</td>
+<td>AdamW betas (0.9, 0.95), weight decay 0.05, 5 에폭 선형 warmup, min lr 1e-6, grad clip 1.0, bf16</td>
+<td>AdamW, lr 1e-4, 코사인</td>
+</tr>
+<tr>
+<td>드문 술어 처리</td>
+<td><code>rare_predicate_filter: True</code>: 빈도 ≤ 5인 술어를 Jina 임베딩 최근접 흔한 술어로 <strong>치환</strong>(<code>scannetpp_rel_mv.py:491-517</code>)</td>
+<td>서술 없음</td>
+</tr>
+<tr>
+<td>술어 재표집</td>
+<td><code>sampling_temperature: 7</code>(학습), 10(평가 분할): 샘플 가중치 = (가장 드문 술어 빈도)^(−1/T)</td>
+<td>서술 없음</td>
+</tr>
+<tr>
+<td>관계 주석 파일</td>
+<td><code>parsed_edges_postprocessed_v3_augment_fill_gpt5.2_r4.json</code>: 이름에 &quot;augment_fill&quot;</td>
+<td>3.5절의 4단계(필터, LLM 재표현)에 &quot;fill&quot; 단계가 없음</td>
+</tr>
+</tbody>
+</table>
+<p>영향: 표 5의 &quot;드문 표현&quot; 강건성(훈련 어간 빈도 ≤ 20)과 롱테일 술어 처리는 이 치환·재표집과 얽혀 있으므로 논문 서술만으로는 해석이 안 됩니다.</p>
+<p><strong>D8. 절제 &quot;alternating attention [VGGT]&quot;의 구현.</strong> <code>attn_alternating.yaml</code>은 <code>attn_mode: alternating-reorder</code>: 전 블록이 자기 어텐션(홀수는 프레임별, 짝수는 전역)이고 <strong>교차 어텐션이 없습니다</strong>. 코드 주석 &quot;context/reference is NOT used by the SA blocks&quot;. 주체 정보는 키 마스크(<code>current</code>: 기준 시점 주체 마스크를 모든 시점에 복제)로만 들어갑니다. 표 3의 이 행은 &quot;VGGT의 교대 어텐션&quot;이라기보다 &quot;교차 어텐션 없이 마스크 게이팅으로만 주체를 주는 변형&quot;이고, 비교 대상인 본 모델과 조건 주입 경로 자체가 다릅니다. 같은 이유로 <code>attn_ca</code>(교차 어텐션만)와 비교해도 자기 어텐션 유무만이 아니라 다른 요인이 섞여 있습니다.</p>
+<p><strong>D9. 학습·평가 장면 분리의 서술.</strong> 학습은 <code>train_ids.txt</code>/<code>test_ids.txt</code>로 ScanNet++를 장면 단위로 나누고(<code>scannetpp_rel_mv.py:109-407</code>), <code>DATA.md</code>의 벤치마크 ScanNet++ 장면 8개(<code>25f3b7a318</code> 외)가 학습 분할에서 제외되는지는 논문과 문서 어디에도 명시가 없습니다. 학습 데이터가 공개되지 않아 정적으로 확인 불가입니다. Replica와 LERF는 학습에 쓰지 않으므로(4절 &quot;900 ScanNet++ scenes&quot;) 영향이 없습니다.</p>
+<p><strong>D10. 논문에 없는 평가 변형과 절제 흔적.</strong></p>
+<ul>
+<li><code>custom_testset.py</code>는 LERF의 <code>easy</code>와 <code>hard</code>(<code>__main__</code> 디버그 코드와 그 결과 주석에 둘 다 31 질의로 적혀 있음), <code>eval_benchmark.py</code>는 주석 처리된 &quot;ScanNet++ Bench Long traj.&quot;(<code>scannetpp_long_distance</code>)를 가집니다. 논문과 공개 주석은 <code>lerf_rel_easy</code>만 다룹니다. <code>hard</code> 변형과 장거리 궤적 세트는 보고되지 않았습니다.</li>
+<li>README는 <code>no_llm_rephrase.yaml</code>(w/o LLM rephrasing)과 <code>mvggt.yaml</code>(MVGGT식 디코더, <code>ce+dice</code> 손실)을 &quot;ablations in the paper&quot;로 표에 올리지만 arXiv v2의 표 3에는 &quot;w/o geometric edge filtering&quot;만 있고 두 항목은 없습니다(카메라 레디 판에서 빠졌는지 알 수 없음).</li>
+</ul>
+<p><strong>소소한 점.</strong> 주석 메타의 LERF <code>ramen/pair_3</code>의 <code>scene</code> 필드가 <code>&quot;below&quot;</code>(<code>pair_id</code> 4). 평가 코드는 디렉터리 이름을 쓰므로 점수 영향 없음. <code>eval_benchmark.py</code>에는 디버그 출력(<code>print(imgs.shape)</code>)과 주석 처리된 코드가 남아 있음.</p>
+<h2>4. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>평균 mIoU 0.382/mAcc 0.549로 최강 기준선 RelationField 0.303/0.480을 크게 능가(4.1절, 표 1)</td>
+<td>평균은 데이터셋 3개 단순 평균과 일치. 질의 가중이면 0.396/0.572 대 0.307/0.488. ScanNet++(+0.138)와 Replica(+0.120)의 mIoU 우세는 SD 0.27, 장면 상관 ≤ 0.1에서 유의, 상관 0.3이면 경계. <strong>LERF에서는 −0.022로 구분 불가</strong>(3개 장면). Replica mAcc 우세는 표본 오차 안일 수 있음(<code>03</code> §3)</td>
+<td>부분 지지</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>대상 범주 없이 이긴다(4.1절)</td>
+<td>RelationField가 정답 범주를 받는다는 점은 본 방법에 불리하므로 맞음. 그러나 Ours만 ScanNet++ 관계 주석으로 학습했고 평가의 ScanNet++ 열이 같은 데이터셋이라 &quot;방법의 이득&quot;과 &quot;데이터의 이득&quot;이 분리되지 않음. 도메인 밖인 LERF에서는 이득 없음</td>
+<td>부분 지지</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>비디오 모델은 기준선이 넓어질수록 떨어지고 본 방법은 안정적(표 2)</td>
+<td>표 2 가중 mIoU: Ours 0.3956 대 UniPixel 0.3687, z 약 1.1로 구분 불가. 작은 기준선에서는 UniPixel이 앞섬. small → large 하락: Ours −0.051, UniPixel −0.069. 표 2의 Ours mAcc 가중 평균(0.588)이 표 1의 같은 모델 값(0.572)과 맞지 않음</td>
+<td>약함</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>입력 특징, 어텐션 설계, 다중 질의 focal, 기하 필터가 모두 기여(표 3)</td>
+<td>7개 변형 모두 감소(7/7)이나 최대 −0.075가 40 질의 한 번 학습의 유의 경계(0.084–0.124) 아래. 시드·에폭 변동(0.005–0.014)과 같은 크기의 변화도 포함. D8처럼 변형 구현이 단일 요인이 아님</td>
+<td>약함(방향만)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>정밀한 주체 경계가 필요 없다(표 4)</td>
+<td>SAM2 클릭 0.383, 상자 0.382로 GT 0.382와 같음(경계 IoU 0.87–0.92에서도). 자동 주체(Qwen3-VL+SAM2 −0.025, GroundingDINO+SAM2 −0.060)는 열세, 저자는 같은 범주 다수 인스턴스(58%)를 원인으로 봄</td>
+<td>지지(수동 프롬프트 범위)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>술어 문자열에 얽매이지 않는다(표 5)</td>
+<td>Δ −0.006에서 −0.031, CI 없음, 동의어 구성은 서술만. 드문 술어는 학습 때 치환·재표집됨(D7)</td>
+<td>부분 지지</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>질의 텍스트에 반응한다(표 12)</td>
+<td>비호환 가족 −0.158 [−0.207, −0.111](0 제외), 대상 변경 −0.276. 원 대상 마스크를 정답으로 둔 통제라 &quot;민감도&quot;만 증명</td>
+<td>지지</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>26 ms 대 288 s로 압도적으로 빠름(표 9)</td>
+<td>공개 설정(8시점, 줄기 포함)의 FLOPs 하한이 L40S에서 64 ms로 26 ms를 넘음. 줄기를 제외한 값(디코더 쪽)이거나 시점 수가 적을 때만 성립. 장면별 최적화 대비 수 자릿수 차이는 유지</td>
+<td>조건부(줄기 제외 시)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>자동 주석 파이프라인이 정밀한 감독을 만든다(부록 A.2)</td>
+<td>표 6–8의 모든 값이 표 7에서 재계산 일치. 그러나 정밀도 67.2% [60.3, 73.5]는 학습 라벨의 약 3분의 1이 틀림. 감사 장면 25개의 군집 효과가 큼(설계 효과 3.6–10.8). 파이프라인 코드 미공개</td>
+<td>수치 지지, 재현 불가</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>3D &quot;공간 관계&quot; 분할이라는 새 과제(1·3.1절)</td>
+<td>벤치마크 질의의 22%(26/119)가 유사·부분-전체 관계이고 10건은 주체와 대상 범주 이름이 같음(<code>03</code> §1)</td>
+<td>부분 지지</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>표 1과 표 11, 표 2의 일관성</td>
+<td>RelationField의 ScanNet++ 값이 표 1(0.307/0.491)과 표 11 결합(0.305/0.486)에서 반올림 범위를 벗어남. 표 2 Ours medium mAcc 0.640이 표 1 Replica 값과 같은 숫자이며 표 1과의 mAcc 가중 합이 0.016 어긋남</td>
+<td>오기 가능성 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 정리</h2>
+<p>가장 확실한 것: 평균 mIoU 우세(ScanNet++, Replica), 질의 텍스트 반응(표 12), 수동 프롬프트 주체 마스크 강건성. 약한 것: 표 3 절제의 개별 기여, 비디오 모델 대비 &quot;안정적&quot;, 표 2의 mAcc. 확인이 필요한 것: D6(논문 모델의 자기 어텐션 마스크), D1·C8(26 ms의 범위), 표 11과 표 1의 RelationField 값. 코드가 공개되어 있어 워크스테이션에서 <code>sa_kv_mode</code>, 시점 수, 텍스트 경로를 시험할 수 있으나 이 맥에서는 하지 않았습니다.</p>
+</section></body></html>
