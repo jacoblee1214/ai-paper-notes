@@ -1,0 +1,1034 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VODA 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>The Mask Is Not the Object: Volumetric Supervision for 3D Gaussian Segmentation (arXiv:2611.21383) 분석 리포트</h1>
+<p class="meta">Jeonghwan Cho 외(연세대) · arXiv v1(2026-11-16, 하나뿐) · NeurIPS 2026 포스터 · arXiv 비독점 배포 라이선스(논문 그림 게시 불가) · 인쇄된 표 재계산, 식 유도 검산(sympy), 통계 점검, 공식 코드 정적 대조 · 분석일 2026-12-10 · 학습·추론·설치·코드 실행·가중치와 데이터 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 하는 논문인가:</strong> 3DGS 분할은 Gaussian 특징을 렌더된 특징 맵으로 학습·평가하므로 렌더 마스크가 맞아도 3D 선택은 불완전할 수 있다고 보고, 깊이 간격으로 광선 위 기여자를 군집으로 나눠 선택된 군집의 <strong>모든 Gaussian에 직접 감독</strong>(분리된 알파 가중 목표 + 직접 손실, 푸시 손실)을 거는 플러그인 VODA와, 제거 후 깊이 변화로 재는 Removal-3D·RDE를 제안합니다(식 1–8, 12–18).</li>
+<li><strong>식의 절반은 단단하고 절반은 옵티마이저에 달렸습니다:</strong> 렌더 기울기가 w_i = T_i α_i에 비례하는 것(식 2)은 sympy로 확인했고 조기 종료가 만드는 정확한 0 기울기가 논문 주장의 단단한 부분입니다. 그러나 &quot;w가 작아 약하게 학습된다&quot;는 SGD에서만 직접 성립하고 Adam(3DGS 기본, eps 1e-15)은 걸음 크기를 정규화합니다(<code>03</code> §2).</li>
+<li><strong>개선은 표 3에서 12칸 모두 같은 방향이지만 장면이 3개입니다:</strong> mRDE 감소 OG 11.97, LaGa 15.27, GG 11.93, ILGS 14.33. 장면 군집 95% 구간은 LaGa, GG에서만 0을 제외하고 OG [−1.3, 25.2], ILGS [−7.3, 35.9]는 0을 포함합니다. ScanNet의 &quot;일관된 개선&quot;은 시드 3회로도 유의하지 않습니다(p 0.076–0.32).</li>
+<li><strong>RDE는 과제거를 벌하지 않고 단위·널 기준이 없습니다:</strong> 클립(식 14) 때문에 물체 뒤 표면까지 지워도 오차 0(손수 정한 한 화소), 전부 지우면 오히려 최악. 벤치마크와 평가 코드는 미공개입니다.</li>
+<li><strong>코드는 LaGa 위 VODA와 래스터라이저뿐입니다:</strong> 중앙값 규칙(D1), 광선당 256개 한도(D2), 큰 Gaussian 제외(D3), 층별 정규화 불일치(D6)가 논문과 다르고, OpenGaussian·Gaussian Grouping·ILGS 구현과 Removal-3D, RDE는 없습니다. LERF mAcc의 분모가 GG, ILGS와 OG, LaGa에서 다릅니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 추론, 설치, 공식 코드 실행, 데이터·가중치 다운로드는 하지 않았습니다.</strong> 재계산은 CPU 1초 안팎, 메모리 약 13 MB입니다.</li>
+<li><strong>재현 경로:</strong> LaGa + VODA는 CUDA GPU(논문은 A6000)와 LERF-OVS, SAM ViT-H, Open-CLIP, 구버전 환경(Python 3.7, PyTorch 1.12.1)이 필요해 이 맥에서는 불가합니다. Removal-3D와 RDE는 공개되지 않아 핵심 표는 외부에서 재현할 수 없습니다.</li>
+</ul>
+<h2>그래프 (직접 그린 차트)</h2>
+<p><img src="figures/own_ray_weights.png" alt="광선 가중과 직접 감독 범위" /></p>
+<p class="cap">손수 정한 광선 하나(Gaussian 11개)의 렌더 가중 w와 선택된 깊이 군집. 직접 감독은 파랑 7개에 닿고, 렌더 감독은 w에 비례해 벽까지 닿습니다.</p>
+<p><img src="figures/own_rde_toy.png" alt="RDE 장난감" /></p>
+<p class="cap">한 화소 장난감에서 제거 방식별 RDE(식 12–15). 과제거는 0, 전부 지움은 1.94.</p>
+<p><img src="figures/own_scene_ci.png" alt="장면 군집 구간" /></p>
+<p class="cap">장면 군집 기준 개선 폭의 95% 구간. 주황은 0을 포함.</p>
+<p><img src="figures/own_seed_effect.png" alt="시드 잡음 대비 효과" /></p>
+<p class="cap">VODA 3회 평균과 고정 기준선의 차이를 시드 표준편차 단위로(로그 축). 파랑은 Holm(18) 통과.</p>
+<p><img src="figures/own_table9_gap.png" alt="표 9 낮은 기여 비율 차이" /></p>
+<p class="cap">회수된 Gaussian과 기존 선택의 max w &lt; 1/255 비율 차이(표 9).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: The Mask Is Not the Object (VODA)</h1>
+<p><em>The Mask Is Not the Object: Volumetric Supervision for 3D Gaussian Segmentation</em> (Jeonghwan Cho, Minsu Kim, Junyoung Hong, Seon Joo Kim, 연세대). arXiv:2611.21383 <strong>v1</strong>(2026-11-16, 하나뿐, 분석일 2026-12-10), cs.CV. 제목은 v1에서 확인했고 다른 논문과 섞이지 않았습니다. 프로젝트 페이지 jhxcho.github.io/voda/, 코드 github.com/jhxcho/voda.</p>
+<h2>0. 판본, 학회, 라이선스</h2>
+<ul>
+<li><strong>학회:</strong> NeurIPS 2026 <strong>포스터</strong>(메인 트랙). 공식 목록 <code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>(2026-12-10 확인)에서 id 153386, decision &quot;Accept (poster)&quot;, eventtype Poster, sourceurl이 OpenReview의 NeurIPS.cc/2026/Conference 그룹입니다. 주소 <code>neurips.cc/virtual/2026/poster/153386</code>, OpenReview <code>openreview.net/forum?id=Lm87XRTCbZ</code>. arXiv comment도 &quot;Accepted at NeurIPS 2026&quot;입니다.</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지가 arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0/</code>)를 표시합니다. CC BY가 아니므로 논문 그림은 공개본에 넣지 않습니다.</li>
+<li><strong>코드 공개 범위(2026-11-26 커밋 <code>7c9bfce</code>):</strong> 깊이 인지 래스터라이저(CUDA)와 LaGa 위의 VODA, LERF-OVS·ScanNet 평가 스크립트. <strong>Removal-3D 벤치마크와 RDE 평가는 TODO로 남아 있고(README, 프로젝트 페이지 &quot;Removal-3D soon&quot;), OpenGaussian, Gaussian Grouping, ILGS 위의 구현은 없습니다</strong>(<code>04</code> D8).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>3DGS 분할 방법(LangSplat, LEGaussians, OpenGaussian, Gaussian Grouping, ILGS, LaGa 등)은 Gaussian별 특징 f_i를 <strong>렌더된 2D 특징 맵</strong>에 대한 손실로 학습하고, 평가도 렌더된 마스크나 보이는 표면 라벨로 합니다. 저자의 주장은 이렇습니다.</p>
+<ol>
+<li>알파 블렌딩 특징 감독은 각 Gaussian에 기여 가중 w_i = T_i α_i에 비례하는 기울기를 줍니다(식 1–2). 지배적 기여자 몇 개만 맞춰도 렌더 마스크는 맞습니다.</li>
+<li>그래서 가려졌거나 기여가 낮은 같은 물체의 Gaussian은 약하게(또는 전혀) 감독되고, 선택하면 <strong>렌더 마스크는 맞는데 3D 선택은 불완전</strong>합니다(그림 1). 물체를 지우면 잔여가 보입니다.</li>
+<li>그 간극을 재는 평가가 없습니다: ScanNet 라벨은 보이는 표면만 덮습니다(§4.1).</li>
+</ol>
+<h2>2. 방법 (식 번호는 논문 그대로)</h2>
+<p>VODA는 베이스라인의 특징 학습에 <strong>손실 두 개를 더하는 플러그인</strong>입니다. 재구성된 장면(기하, 불투명도), 특징 표현, 추론 시 선택은 바꾸지 않아 추론 비용이 없습니다(§3.4).</p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>식</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>렌더</td>
+<td>(1)</td>
+<td>F(p) = Σ_{i∈G(p)} w_i(p) f_i, w_i = T_i α_i</td>
+</tr>
+<tr>
+<td>기울기</td>
+<td>(2)</td>
+<td>∂L_rend/∂f_i = Σ_{p: i∈G(p)} w_i(p) ∂L_rend/∂F(p)</td>
+</tr>
+<tr>
+<td>깊이 군집</td>
+<td>(3)</td>
+<td>인접 기여자 깊이 간격이 τ(p) = clip(γ·median(간격), τ_min, τ_max)를 넘으면 자른다. 래스터라이저는 조기 종료를 끈다</td>
+</tr>
+<tr>
+<td>군집 선택</td>
+<td>(4)</td>
+<td>C*(p) = argmax_k Σ_{i∈C_k} w_i(p) (총 기여가 가장 큰 군집)</td>
+</tr>
+<tr>
+<td>목표 집계</td>
+<td>(5)</td>
+<td>F̂_i = sg[Σ_{p∈P_i} α_i(p) F(p) / (Σ α_i(p) + ε)], P_i = 군집 C*(p)에 i가 든 화소</td>
+</tr>
+<tr>
+<td>직접 손실</td>
+<td>(6)</td>
+<td>L_direct = (1/|G_sel|) Σ ||f_i − F̂_i||²₂. LaGa는 코사인(식 10)</td>
+</tr>
+<tr>
+<td>푸시 손실</td>
+<td>(7)</td>
+<td>L_push = (1/|Q|) Σ_{(p,q)} max(0, cos(F(p),F(q)) − m), 서로 다른 마스크의 화소쌍</td>
+</tr>
+<tr>
+<td>합</td>
+<td>(8)</td>
+<td>L = L_base + λ_direct L_direct + λ_push L_push</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>핵심 아이디어:</strong> 목표 F̂_i는 전체 렌더 F(p)에서 만들어 **분리(sg)**하고, 손실을 Gaussian 특징에 직접 걸어 w_i 가중을 우회합니다. 지배적 기여자가 이미 잘 맞춘 F(p)를 같은 깊이 군집의 저기여 Gaussian에게 나눠 주는 방식입니다(§3.3).</li>
+<li><strong>하이퍼파라미터(부록 A.1):</strong> γ = 15, [τ_min, τ_max] = [0.05, 1.0], λ_direct = 0.5, λ_push = 0.1, m = 0.3. 네 베이스라인이 공유하고 베이스라인별 조정은 없다고 합니다. T_int = 5(OpenGaussian, LaGa: 기존 특징 단계 안), Gaussian Grouping·ILGS는 기하·외형·분류기를 얼리고 <strong>5,000 반복의 특징 미세조정 단계를 덧붙이며</strong> T_int = 1.</li>
+<li><strong>이 논문이 하는 구별:</strong> 직접 연관 방법(Lifting by Gaussians, Dr. Splat, Quantile Rendering)은 화소마다 지배적 또는 상위 k 기여자에만 라벨을 붙이므로 희소하다는 것(§2, 그림 2b). VODA는 깊이 군집 전체에 감독을 줍니다.</li>
+</ul>
+<h2>3. 평가 도구 (§4.2, 부록 A.2)</h2>
+<ul>
+<li><strong>Removal-3D:</strong> Blender와 BlenderKit 자산으로 만든 합성 실내 장면 <strong>3개</strong>(Table, Kitchen, Room). 대상 물체마다 전체 장면과 물체를 뺀 장면의 깊이 맵 쌍, 마스크, COLMAP 카메라. 물체 수는 본문에 없습니다. 테스트 시점은 장면마다 8개(frame_00, 20, …, 140).</li>
+<li><strong>RDE:</strong> 예측 Gaussian 집합을 지운 렌더 깊이(식 12: D = Σ T_i α_i z_i, 정규화 없음)의 전후 차이 ΔD_pred를 참 차이 ΔD_gt(식 11)와 비교합니다. 전체 장면 깊이에 전역 스케일·오프셋(식 13)을 맞추고, ΔD_pred를 |ΔD_gt|로 <strong>클립</strong>(식 14)한 뒤 GT 마스크 Ω_o 안에서 평균 절대 오차(식 15)를 구합니다. 집계는 시점 → 물체 → 장면 → 3장면 평균(식 16–18). mIoU를 보완 지표로 같이 냅니다.</li>
+</ul>
+<h2>4. 실험과 인쇄된 결과</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>LERF 선택 후 렌더 방식(select-then-render) mIoU, mAcc@0.25</td>
+<td>평균 mIoU: OpenGaussian 37.12→42.98, LaGa 56.80→60.28, GG 22.75→43.73, ILGS 30.00→49.62</td>
+</tr>
+<tr>
+<td>2</td>
+<td>ScanNet 텍스트 질의 3D 의미 분할(19/15/10 클래스)</td>
+<td>OpenGaussian 26.20→29.00, LaGa 32.20→33.20 (19클래스), 다른 분할은 +0.02~+2.8</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Removal-3D mIoU, mRDE</td>
+<td>평균 mRDE: OG 39.31→27.34, LaGa 36.93→21.66, GG 50.05→38.12, ILGS 49.98→35.65. 12칸 모두 mRDE가 내려가고 mIoU가 오름</td>
+</tr>
+<tr>
+<td>4–5</td>
+<td>절제: 감독 전달(렌더 대 직접), 푸시, 알파 가중</td>
+<td>GG에서 렌더 변형 LERF mIoU 12.40, 직접 43.73</td>
+</tr>
+<tr>
+<td>6</td>
+<td>대안: Normalize, Clamp, KNN</td>
+<td>모두 Removal-3D에서 베이스라인보다 나쁨(OG mRDE 39.3 → 69–73)</td>
+</tr>
+<tr>
+<td>7–8</td>
+<td>Segment then Splat 비교</td>
+<td>STS mIoU 38.37, mRDE 62.10, PSNR 28.2</td>
+</tr>
+<tr>
+<td>9, 그림 7</td>
+<td>회수된 Gaussian의 렌더 기여</td>
+<td>회수 집합이 max w &lt; 1/255 비율이 +10.2~15.9%p(Removal-3D 세 장면)</td>
+</tr>
+<tr>
+<td>10–12</td>
+<td>γ, τ 클램프, 주입 시점 민감도</td>
+<td>mIoU 폭 0.43, 1.03 pt</td>
+</tr>
+<tr>
+<td>13</td>
+<td>내부 대 경계 mRDE</td>
+<td>감소폭이 내부와 경계에서 비슷</td>
+</tr>
+<tr>
+<td>14</td>
+<td>학습 비용(RTX A5000)</td>
+<td>반복당 +47.7%(OG), +299%(GG), 전체 파이프라인 +10분, +20분</td>
+</tr>
+<tr>
+<td>15–17</td>
+<td>VODA 3회 반복(평균 ± 표준편차), 기준선은 고정</td>
+<td>LERF, ScanNet, Removal-3D</td>
+</tr>
+<tr>
+<td>18–20</td>
+<td>실세계 쌍 촬영(SPIn-NeRF 10, 360-USID 7), VLM 판정 80건</td>
+<td>프록시 RDE 거의 불변, VLM 41 대 12</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 주장과 근거 위치 (검증 결과는 <code>04</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문의 주장</th>
+<th>근거 위치</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>렌더 기반 감독의 기울기가 w_i에 비례해 저기여 Gaussian이 약하게 감독된다</td>
+<td>식 (1)–(2), §3.1</td>
+<td>식은 맞음. 기울기가 w에 비례하는 것은 사실이나, 이것이 곧 약한 <strong>학습</strong>은 아님(Adam은 크기를 정규화, <code>03</code> §2). 정확한 0은 조기 종료 때만</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>깊이 군집 직접 감독이 w 가중을 우회한다</td>
+<td>식 (5)–(6), §3.3</td>
+<td>식 기준 맞음(기울기에 w 없음). 공개 코드와 사소한 차이 있음(<code>04</code> D1–D4)</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>네 베이스라인에서 Removal-3D 볼륨 분할이 일관되게 개선</td>
+<td>표 3</td>
+<td>12칸 모두 개선(표 일치). 장면 3개라 군집 구간은 OG, ILGS에서 0을 포함(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>LERF, ScanNet에서 유지·개선</td>
+<td>표 1–2</td>
+<td>평균은 맞음. ScanNet 개선은 시드 3회로도 개별 유의하지 않음</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>직접 감독이 주 이득의 원천</td>
+<td>표 4</td>
+<td>방향은 지지. 단 &quot;렌더 변형&quot;이 기준선보다 나쁜(12.40 &lt; 22.75) 점은 통제 설계 의문</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>회수 Gaussian은 낮은 기여 쪽</td>
+<td>그림 7, 표 9</td>
+<td>수치 일치. 선택 효과(회수 집합은 정의상 남은 집합)라 인과 증거가 아님</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>가중 재조정, 공간 전파는 같은 이득을 못 낸다</td>
+<td>표 6</td>
+<td>방법 정의와 튜닝이 본문에 없고 일부는 붕괴(mIoU 1.5)해 약한 증거</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>Removal-3D, RDE는 선택 완전성을 잰다</td>
+<td>§4.2, 부록 A.2</td>
+<td>클립과 Ω 한정 때문에 과제거를 벌하지 않음(<code>03</code> §4). 벤치마크 미공개</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 저자가 적은 한계(§5)와 우리가 더하는 한계</h2>
+<ul>
+<li><strong>저자:</strong> 깊이 군집은 맞닿은 물체를 합치거나 속이 성긴 물체를 쪼갤 수 있고, 가려진 Gaussian은 특징 정답이 없어 간접으로만 평가하며, 정확한 볼륨 평가는 합성 세 장면에서만 됩니다.</li>
+<li><strong>더하는 것:</strong> (1) 베이스라인 반복 분산이 없음(VODA만 3회). (2) 장면 군집 수가 3–4개. (3) GG·ILGS는 베이스라인이 없는 추가 5,000 반복 단계를 받아 학습 예산이 다름(<code>03</code> §6). (4) LERF mAcc의 분모가 방법마다 다름(<code>03</code> §5.4). (5) τ가 절대 단위라 장면 척도에 의존(<code>03</code> §3). (6) Removal-3D, RDE 미공개라 이 논문의 핵심 표를 외부에서 재현할 수 없음.</li>
+</ul>
+<h2>7. 체크리스트와 본문의 어긋남(보고용)</h2>
+<ul>
+<li>NeurIPS 체크리스트 5번(데이터·코드 공개)은 &quot;N/A, We will provide it later&quot;인데 코드는 일부 공개, 13번(새 자산)은 &quot;새 자산 없음&quot;인데 Removal-3D가 새 벤치마크입니다.</li>
+<li>16번(LLM 사용)은 &quot;글 다듬기&quot;라 답했으나 부록 A.7의 VLM 판정(GPT-5.6)은 평가 구성 요소입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 계보: 렌더된 특징 맵으로 Gaussian 특징을 배우는 흐름과 VODA의 자리</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>감독이 Gaussian에 닿는 길</th>
+<th>VODA와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NeRF 특징 증류</td>
+<td>Semantic-NeRF(In-place scene labelling), N3F, DFF, Panoptic Lifting, Contrastive Lift, SA3D 등</td>
+<td>렌더된 특징·라벨 맵 손실</td>
+<td>같은 기울기 경로(식 2). 논문은 3DGS 이후만 다룬다</td>
+</tr>
+<tr>
+<td>렌더 기반 지도 학습(3DGS)</td>
+<td>LangSplat, LEGaussians, FMGS, Feature 3DGS, GOI, LangSurf(CLIP), Gaussian Grouping(SAM 정체성), ILGS(둘 다)</td>
+<td>렌더된 맵을 외부 목표에 맞춤</td>
+<td><strong>베이스라인 GG, ILGS.</strong> 추가 직접 항을 얹음</td>
+</tr>
+<tr>
+<td>렌더 기반 자기 지도(3DGS)</td>
+<td>OpenGaussian, LaGa, SAGA, Click-Gaussian, 3D 공간 열린 어휘 분할</td>
+<td>SAM 마스크 안은 당기고 밖은 밂(대조)</td>
+<td><strong>베이스라인 OG, LaGa</strong></td>
+</tr>
+<tr>
+<td>직접 2D→Gaussian 연관</td>
+<td>Lifting by Gaussians(화소당 최대 기여 Gaussian에 라벨), Dr. Splat(CLIP을 지배적 또는 상위 k Gaussian에 등록), Quantile Rendering(분위 샘플링)</td>
+<td>렌더 최적화 없이 소수 기여자에만 배정</td>
+<td>논문 그림 2b. &quot;화소당 희소&quot; 연관이라 VODA의 직접 비교 대상이지만 <strong>표에는 없음</strong>(재현 비교 없음)</td>
+</tr>
+<tr>
+<td>재구성 시점 대응</td>
+<td>Segment then Splat(STS)</td>
+<td>사전 마스크로 Gaussian을 물체 집합으로 나누고 최적화</td>
+<td>부록 A.3, 표 7–8. 재구성이 달라 대응 효과를 분리하지 못한다고 저자도 인정</td>
+</tr>
+<tr>
+<td>물체 인식 재구성</td>
+<td>ObjectGS</td>
+<td>재구성 중 물체 ID</td>
+<td>인용만</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 위치 주장: 두 패러다임(지도, 자기 지도)이 <strong>같은 w_i 가중 경로</strong>를 공유하므로 &quot;어떤 Gaussian에 감독이 가는가&quot;를 바꾸는 것이 별개의 축이라는 것(§3.1, §2).</li>
+<li>이 구분은 새롭지만 새 손실의 형태는 단순합니다. 분리된 목표를 군집 구성원에 평균내어 거는 방식은 <strong>의사 라벨 전파(self-training)</strong> 의 한 형태입니다. 목표가 렌더 F(p)에서 오므로, 지배적 기여자가 틀리면 그 오류가 같은 군집 전체로 퍼집니다. 이것이 저자가 인정한 한계(맞닿은 물체 병합)의 원인이고 푸시 손실이 일부만 막는 이유입니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>새로움</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>알파 블렌딩, T_i α_i 가중, α &lt; 1/255 건너뛰기, T &lt; 1e-4 조기 종료</td>
+<td>3DGS(Kerbl 외, TOG 2023, arXiv:2308.04079)</td>
+<td>없음. VODA는 조기 종료를 끈 포워드를 따로 둠</td>
+</tr>
+<tr>
+<td>Gaussian별 특징을 렌더 맵으로 학습</td>
+<td>Feature 3DGS, LangSplat, Gaussian Grouping 등</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>코사인 거리 대조 목적함수</td>
+<td>LaGa(식 10의 기준)</td>
+<td>직접 손실의 거리만 교체</td>
+</tr>
+<tr>
+<td>깊이 간격 군집(식 3–4)</td>
+<td>이 논문(깊이 간격과 중앙값 기반 임계값)</td>
+<td>있음. 단순한 휴리스틱</td>
+</tr>
+<tr>
+<td>분리된 알파 가중 목표 집계(식 5)</td>
+<td>이 논문</td>
+<td>있음</td>
+</tr>
+<tr>
+<td>푸시 손실(식 7)</td>
+<td>대조 학습의 마진 형태</td>
+<td>작음</td>
+</tr>
+<tr>
+<td>물체 제거로 완전성 진단(Removal-3D, RDE)</td>
+<td>SPIn-NeRF류 제거·인페인팅 평가의 아이디어, 합성 짝 깊이는 이 논문</td>
+<td>있음(미공개)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 차이</h2>
+<ul>
+<li><strong>Lifting by Gaussians, Dr. Splat, Quantile Rendering:</strong> 렌더 손실을 쓰지 않고 소수 기여자에게 직접 배정. 완전성 문제를 &quot;기여 규칙이 희소하다&quot;로 보고 VODA는 &quot;군집 전체&quot;로 해결합니다. 이 비교는 논문 안에서 정성(그림 2)일 뿐 정량 표가 없습니다.</li>
+<li><strong>Segment then Splat:</strong> 재구성 때 물체 집합을 고정합니다. 표 7에서 mIoU는 GG보다 높지만 mRDE는 더 나쁩니다(62.10). 단 STS는 다른 재구성이라 PSNR 28.2로 장면 품질도 낮아 비교가 섞여 있습니다.</li>
+<li><strong>기울기 재조정(Normalize, Clamp)과 KNN 전파(표 6):</strong> 저자가 만든 대조군입니다. 정의와 하이퍼파라미터가 본문에 없습니다(<code>04</code> C7).</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sam2/</code></td>
+<td>VODA의 목표(SAM 마스크)는 SAM 계열 분할이 만든 2D 마스크에 의존한다. 마스크의 품질과 객체 ID 일관성(LaGa는 SAM 마스크 레벨 3개, ScanNet은 큰 레벨 하나)이 그대로 상한이 된다. SAM 2의 영상 메모리는 다시점 일관성에 쓸 수 있는 대안 경로</td>
+</tr>
+<tr>
+<td><code>vggt/</code></td>
+<td>다시점 기하를 피드포워드로 구하는 갈래. VODA는 장면별 최적화된 3DGS를 전제하고 COLMAP 카메라를 쓴다. 두 갈래의 접점은 &quot;3D 구조에 직접 감독이 닿는가&quot;라는 질문</td>
+</tr>
+<tr>
+<td><code>construct_validity/</code></td>
+<td>&quot;렌더 마스크 mIoU가 3D 선택 완전성의 대리 지표인가&quot;는 구성 타당도 질문이다. 그 논문의 점검 틀(구성 정의, 대리 지표, 상관)에 Removal-3D/RDE를 놓고 볼 수 있다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><code>benchmark_health_index/</code>, <code>evaluation_cards/</code></td>
+<td>새 벤치마크(Removal-3D)의 문서화 항목(장면 수, 물체 수, 정답 생성, 공개 여부)이 평가 카드 항목에 해당. 이 논문은 장면 수만 적고 물체 수와 공개는 비어 있다</td>
+</tr>
+<tr>
+<td>3D Gaussian Splatting 원전(이 저장소에 아직 분석 없음)</td>
+<td>렌더 가중과 조기 종료의 원전</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 코드와 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>jhxcho/voda (이 논문)</td>
+<td>GitHub 라이선스 없음(최상위 LICENSE 없음), <code>rasterization/</code>은 Inria 비상업 연구 라이선스</td>
+<td>33</td>
+<td>2026-11-26</td>
+<td>65 MB(clone <code>--depth 1</code>), 커밋 <code>7c9bfce</code>. LaGa 위 VODA와 CUDA 래스터라이저만. Removal-3D, RDE, 나머지 세 베이스라인 구현 없음</td>
+</tr>
+<tr>
+<td>SJTU-DeepVisionLab/LaGa</td>
+<td>표시 없음</td>
+<td>68</td>
+<td>2025-06-03</td>
+<td><code>baselines/laga/</code>는 이 저장소를 가져온 사본(VODA.md에 변경 3건 기재)</td>
+</tr>
+<tr>
+<td>yanmin-wu/OpenGaussian</td>
+<td>NOASSERTION</td>
+<td>224</td>
+<td>2025-05-27</td>
+<td>논문의 베이스라인. VODA 구현은 미공개</td>
+</tr>
+<tr>
+<td>lkeab/gaussian-grouping</td>
+<td>Apache-2.0</td>
+<td>1,082</td>
+<td>2024-07-04</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>graphdeco-inria/gaussian-splatting</td>
+<td>NOASSERTION(Inria 비상업)</td>
+<td>24,702</td>
+<td>2025-10-17</td>
+<td>래스터라이저의 기반. VODA 래스터라이저가 이 파일 머리말과 라이선스를 이어받음</td>
+</tr>
+<tr>
+<td>프로젝트 페이지 jhxcho.github.io/voda/</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>영상, 정성 비교. &quot;Removal-3D soon&quot; 표시(2026-12-10)</td>
+</tr>
+<tr>
+<td>Removal-3D, RDE</td>
+<td>미공개</td>
+<td>-</td>
+<td>-</td>
+<td>README TODO</td>
+</tr>
+</tbody>
+</table>
+<p>(GitHub 정보는 <code>gh api</code>로 2026-12-10에 확인했습니다. ILGS 저장소는 확인하지 않았습니다.)</p>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 식 유도, RDE 구성 타당도, 통계</h1>
+<p>모든 계산은 <code>analysis/voda_recompute.py</code>(결과 <code>voda_results.json</code>, 그림 <code>plot_figures.py</code>)입니다. 입력은 논문 인쇄 표와 식뿐입니다. Removal-3D와 문항(마스크)별 결과가 공개되어 있지 않아 객체·시점 단위 검정은 못 했습니다. 난수, 재표집, 학습 반복, 모델 추론은 없고(결정적 산술과 해석식), 실행은 1초 안팎, 최대 메모리 12 MB입니다. &quot;장난감&quot;은 손으로 정한 숫자 한 광선·한 화소의 산술이며 시뮬레이션이 아닙니다.</p>
+<h2>1. 표 사이의 합치성</h2>
+<ul>
+<li><strong>표 1 평균:</strong> 장면 평균 8행 × 2지표(mIoU, mAcc)를 다시 계산하면 인쇄 평균과 최대 0.003 차이(반올림)입니다. GG, ILGS는 <strong>세 장면</strong>(kitchen 없음) 평균이고 OG, LaGa는 네 장면 평균입니다. 열 이름이 같은 &quot;Mean&quot;이라 표에서 방법 간 순위를 비교하면 장면 집합이 다릅니다.</li>
+<li><strong>표 3 평균:</strong> 8행 × 2지표 모두 인쇄 평균과 최대 0.007 차이. 12칸(4 베이스라인 × 3 장면) 모두 VODA가 mRDE를 낮추고 mIoU를 올립니다(본문 서술 일치). GG kitchen의 mIoU는 18.52 → 18.66(+0.14)으로 사실상 같습니다.</li>
+<li><strong>표 7 = 표 3</strong>(OG, GG 행 동일). <strong>표 4의 &quot;직접 + 푸시&quot; 행, 표 5의 &quot;알파&quot; 행, 표 6의 VODA 행, 표 15–17의 기준선 열</strong>은 표 1, 3의 수치와 일치합니다.</li>
+<li><strong>표 13:</strong> Δ 열은 산술이 맞습니다(7.76, 6.67, 12.41, 11.97, 10.57, 11.98, 10.67, 11.86이 인쇄 7.8, 6.7, 12.4, 12.0, 10.6, 12.0, 10.7, 11.9). 한 가지 어긋남: <strong>OG(−푸시)의 전체 mRDE 32.63이 내부 31.46과 경계 32.42 둘 다보다 큽니다.</strong> 내부·경계가 95–97% 대 3–5%인 화소 가중 평균이라면 31.49–31.51이어야 하고(차 1.12), GG(푸시 포함, 전체 38.12)는 반대로 가중 평균(38.9–39.0)보다 0.8 낮습니다. 물체별 가중이나 집계가 달라서 생기는 차이일 수 있으나 설명이 없고 객체별 값이 없어 풀 수 없습니다(<code>04</code> N3).</li>
+<li><strong>표 9와 본문:</strong> 본문 &quot;10.2–15.9%p&quot;는 Kitchen 10.2, Table 13.2, Room 15.9의 차이(17.1−6.9, 36.5−23.3, 26.4−10.5)와 맞습니다. 그런데 표의 묶음 라벨은 LERF 네 장면(Figurines, Ramen, Teatime, Kitchen)과 Removal-3D 두 장면(Room, Table)으로 읽힙니다. 본문과 그림 7은 Kitchen을 Removal-3D로 쓰므로 표 라벨이 어긋나 있거나 LERF의 Kitchen이 아닙니다(<code>04</code> N4). LERF Figurines의 차이는 34.2%p로 가장 큽니다.</li>
+<li><strong>표 12(주입 시점):</strong> 기준선이 mIoU 26.4, mRDE 46.4로 표 3의 26.23, 50.05와 다릅니다(별도 진단 실행이라고 저자가 밝힘). 그런데 t = 30K는 주 실험(기하 완료 후 미세조정)과 같은 설정으로 보이는데 mRDE가 30.2로 표 3의 38.12보다 7.9 낮습니다(표 17의 표준편차 2.50의 3.2배). <strong>같은 방법의 같은 설정에서 측정 간 차가 효과 크기(약 12–13)의 절반을 넘는 경우가 있다</strong>는 뜻이고, 베이스라인 쪽 재평가도 3.65(50.05 대 46.4) 차이가 납니다.</li>
+<li><strong>표 14 산술:</strong> 183.3/124.1 = 1.477(+47.7%), 302.3/75.7 = 3.993(+299.3%) 일치. 추가 시간 59.2 ms(OG), 226.6 ms(GG)는 구성(래스터라이저 55.8 + ~3, 219.9 + ~7)과 합쳐 58.8, 226.9로 맞습니다. GG의 5,000 반복 × 226.6 ms = 18.9분은 &quot;약 20분&quot;과 일치합니다. OG의 &quot;약 10분&quot;은 T_int = 5로 매 5번째 반복에만 VODA가 켜지는 비용이라 총 반복 수가 필요하지만 표에 없어 확인하지 못했습니다.</li>
+<li><strong>표 20 합:</strong> 12 + 41 + 27 = 80, OG 57 + GG 23 = 80이고 승·패·무도 부분합이 전체와 같습니다.</li>
+</ul>
+<h3>1.1 LERF mAcc의 분모가 방법마다 다릅니다</h3>
+<p>LERF의 mAcc@0.25는 마스크 개수(공개 코드 <code>eval_lerf.py</code>의 <code>(ious &gt; 0.25).mean()</code>)에 대한 비율이라 백분율은 k/n의 반올림입니다. 인쇄된 값에서 가능한 n을 구하면 다음과 같습니다(<code>voda_results.json</code>).</p>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>figurines</th>
+<th>teatime</th>
+<th>ramen</th>
+<th>kitchen</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpenGaussian</td>
+<td>56의 배수</td>
+<td>59의 배수</td>
+<td>71</td>
+<td>22의 배수</td>
+</tr>
+<tr>
+<td>LaGa</td>
+<td>28의 배수(56)</td>
+<td>59의 배수</td>
+<td>71</td>
+<td>22의 배수</td>
+</tr>
+<tr>
+<td>Gaussian Grouping</td>
+<td>28의 배수</td>
+<td>15의 배수</td>
+<td>3의 배수</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>ILGS</td>
+<td>4의 배수</td>
+<td>12의 배수</td>
+<td>9의 배수</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<p>OG와 LaGa는 (56, 59, 71, 22)로 일치하는데 GG와 ILGS의 teatime(46.67, 80.00, 75.00, 91.67)과 ramen(33.33, 66.67, 55.56, 77.78)은 <strong>59, 71이 될 수 없는 값</strong>입니다(각각 15, 12의 배수와 3, 9의 배수). 따라서 GG, ILGS 행은 OG, LaGa와 다른 질의·프레임 집합에서 평가되었습니다. 논문은 &quot;select-then-render 프로토콜로 같은 방식으로 평가한다&quot;고 하고 kitchen을 뺀 이유와 질의 수를 적지 않았습니다. <strong>같은 방법의 기준선 대 VODA 비교는 같은 집합이라 영향이 없지만</strong>, 표에서 OG, LaGa 행과 GG, ILGS 행을 나란히 순위로 읽으면 안 됩니다.</p>
+<h2>2. 식 (1)–(2): 렌더 기반 감독의 기울기</h2>
+<p>sympy로 다음을 모두 확인했습니다.</p>
+<ul>
+<li>∂F/∂f_i = T_i α_i = w_i이고, L = (F − y)²일 때 ∂L/∂f_i = w_i ∂L/∂F(식 2의 한 화소 항). 한 광선의 합은 Σ w_i = 1 − Π(1 − α_i)(예: 0.999998).</li>
+<li>직접 손실의 기울기는 ∂L_direct/∂f_i = 2(f_i − F̂_i)/|G_sel|로 <strong>w_i가 없다</strong>(식 6). 이 점은 논문 주장대로입니다.</li>
+</ul>
+<p>그러나 &quot;기울기가 w에 비례한다&quot;가 곧 &quot;약하게 학습된다&quot;는 아닙니다.</p>
+<ol>
+<li><strong>SGD(기울기 흐름)라면 맞습니다.</strong> 스칼라 특징, L = (F − y)²에서 df_i/dt = −2 w_i (F − y)이므로 두 Gaussian의 이동량 비는 시간과 무관하게 w_2/w_1로 고정됩니다(예: w_1 = 0.9, w_2 = 1/255에서 0.0044). 렌더에 미치는 영향은 w_i²에 비례해 저기여 Gaussian의 몫은 1.9e-5입니다. 그래서 렌더 손실은 f_2의 값에 사실상 둔감합니다(2계 도함수 ∝ w_2²).</li>
+<li><strong>Adam이라면 크기가 정규화됩니다.</strong> 3DGS 계열은 Adam(eps = 1e-15, 코드 <code>gaussian_model_ff.py</code>)을 씁니다. 첫 걸음은 lr·g/(|g| + eps)이고 잔차 1e-3에서 w = 0.9, 1/255, 1e-4일 때 걸음 크기가 lr의 0.9999999999, 0.9999999997, 0.99999999에 해당합니다. 즉 w가 eps보다 한참 크면 <strong>걸음의 크기는 w와 무관</strong>하고, 방향(잔차의 부호 흐름)만 남습니다. 저기여 Gaussian이 못 배우는 것은 기울기가 작아서가 아니라 (a) 정확히 0이거나(아래) (b) 잔차가 이미 0에 가까워 방향이 잡음이기 때문입니다.</li>
+<li><strong>정확한 0은 조기 종료 때만 생깁니다.</strong> 장난감 광선(α가 큰 벽 두 겹 뒤)에서 T가 1e-4 아래로 떨어진 뒤의 Gaussian은 w = 0이라 렌더 기울기가 정확히 0입니다(그림 <code>own_ray_weights.png</code>, 마지막 Gaussian). 논문이 말하는 &quot;어느 시점에도 기여 0인 회수 Gaussian이 8.5–18.7%&quot;(§4.4)는 이 정확한 0 부류와 일치하며, 논문 주장의 <strong>가장 단단한 부분</strong>입니다. &quot;약한 기울기&quot; 부분은 위 이유로 옵티마이저에 따라 달라집니다.</li>
+</ol>
+<p>따라서 식 (2)는 진단의 절반(0 기울기)을 보이고, 나머지 절반(&quot;w가 작아서 학습이 약하다&quot;)은 SGD에서만 직접 성립합니다. 논문은 이 구분을 하지 않으며 Adam 정규화를 통한 실험적 확인(예: 같은 모델을 SGD로 학습)이 없습니다.</p>
+<h2>3. 식 (3)–(5): 깊이 군집과 목표 집계</h2>
+<p>손수 정한 광선(Gaussian 11개: 앞 표면 4개, 내부 3개, 벽 4개)에서 구현한 결과입니다.</p>
+<ul>
+<li>간격 중앙값 0.02, τ = clip(15 × 0.02, 0.05, 1.0) = 0.3. 군집은 {g1–g7}(총 기여 0.9753)과 {g8–g11}(0.0247). <strong>선택 군집은 7개 Gaussian</strong>이고 렌더 감독은 w &gt; 1e-3인 9개 모두에 가지만(벽 g8, g9 포함, 물체 소속을 모름) 직접 감독은 선택 군집 7개에만 갑니다. 즉 VODA는 &quot;누가 큰 w인가&quot;가 아니라 &quot;깊이 간격으로 같은 덩어리인가&quot;로 감독 대상을 정합니다.</li>
+<li><strong>τ_min, τ_max가 절대 단위라 장면 척도에 의존합니다.</strong> 같은 광선의 깊이를 s배 하면 τ = 0.05, 0.09, 0.3, 0.9, 1.0(s = 0.1, 0.3, 1, 3, 10)이고 s = 10에서는 군집이 3개로 갈라져 선택 군집이 {g1–g4}(앞 표면만)로 줄어듭니다. 논문은 하이퍼파라미터가 &quot;세 데이터셋과 네 베이스라인에서 공유되고 튜닝하지 않았다&quot;고 하지만 LERF(COLMAP 임의 척도), ScanNet(미터), 합성 Removal-3D의 깊이 척도가 같은지 밝히지 않았습니다. 표 10–11의 τ 민감도는 GG on LERF 하나뿐입니다.</li>
+<li><strong>중앙값 규칙이 코드와 다릅니다</strong>(<code>04</code> D1). 논문 식 (3)은 모든 간격의 중앙값이고, 공개 코드는 1e-5 이하 간격을 빼고 중앙값을 구합니다. 간격 0이 절반 이상인 광선(예: 같은 깊이의 Gaussian 6개)에서 논문 규칙은 τ = 0.05(4개 군집), 코드 규칙은 τ = 1.0(1개 군집)입니다. 실제 장면에서 얼마나 자주 일어나는지는 알 수 없습니다.</li>
+<li>식 (5)의 ε: 코드에는 ε가 없고 가중 합이 0보다 큰 Gaussian만 나눕니다. 수치상 같은 결과입니다.</li>
+</ul>
+<h2>4. RDE의 구성 타당도 (식 9, 11–15, 부록 A.2)</h2>
+<p>RDE가 재려는 것은 &quot;예측 선택을 지웠을 때 참 제거와 같은 깊이 변화가 생기는가&quot;입니다. 한 화소 장난감(물체 Gaussian 3개 z = 2.0, 2.1, 2.2, α = 0.5, 벽 2개 z = 5.0, 5.5, α = 0.95, 식 12 그대로)에서 식 (14)–(15)를 계산했습니다. 참 깊이 변화 ΔD_gt = −2.585입니다.</p>
+<table>
+<thead>
+<tr>
+<th>지운 집합</th>
+<th>RDE / |ΔD_gt|</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>물체 3개(정답)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>아무것도 안 지움</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>앞 2개만</td>
+<td>0.544</td>
+</tr>
+<tr>
+<td>앞 1개만</td>
+<td>0.835</td>
+</tr>
+<tr>
+<td>맨 뒤(가려진) 1개만</td>
+<td>0.864</td>
+</tr>
+<tr>
+<td><strong>물체 + 벽 앞층(과제거)</strong></td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>모든 Gaussian</td>
+<td>1.939</td>
+</tr>
+</tbody>
+</table>
+<p>관찰은 다음과 같습니다(그림 <code>own_rde_toy.png</code>).</p>
+<ol>
+<li><strong>과제거를 벌하지 않습니다.</strong> ΔD_pred를 |ΔD_gt|로 클립하므로(식 14) 물체 뒤의 벽 층까지 함께 지워도 오차가 0입니다. 논문은 선택이 Ω 밖에 있어도 점수에 영향이 없다고 인정하고 mIoU를 보완 지표로 두지만, mIoU도 <strong>렌더된 마스크</strong>라 물체 뒤 표면 Gaussian까지 고른 선택은 마스크가 같아 둘 다 만점일 수 있습니다. 두 지표 모두 3D 정밀도를 직접 재지 않습니다.</li>
+<li><strong>전부 지우면 오히려 최악(1.94)입니다.</strong> 식 (12)가 알파 가중 깊이를 정규화하지 않아 빈 화소의 깊이가 0이 되고 ΔD_pred의 부호가 뒤집히기 때문입니다. 정규화 여부, 빈 화소 처리, 배경 렌더는 논문에 없고 코드도 없어 이 거동이 실제 평가 코드의 성질인지 확인할 수 없습니다.</li>
+<li><strong>단위와 기준이 없습니다.</strong> RDE는 참 변화 |ΔD_gt|로 나누지 않고 스케일 보정만 합니다(식 13). 표의 27.34, 39.31의 단위가 무엇인지(장면 척도), &quot;아무것도 안 지움&quot;의 RDE(= 평균 |ΔD_gt|)와 &quot;정답 선택&quot;의 RDE(= 0)가 얼마인지 표에 없습니다. 위 장난감에서 보듯 아무것도 안 지우면 1.0(비율 기준)이므로 널 기준선을 같이 보고해야 개선 폭을 해석할 수 있습니다. 평균 mRDE 39.31 → 27.34가 널 기준선 대비 몇 %인지 알 수 없습니다.</li>
+<li><strong>RDE 자체가 w에 의존합니다.</strong> 장난감의 가려진 맨 뒤 Gaussian(w = 0.125) 하나만 지우면 RDE는 0.864로 거의 널 수준입니다. 앞쪽이 남아 있으면 뒤쪽 잔여가 깊이에 거의 안 나타납니다. 그래서 RDE는 &quot;앞을 지운 뒤 드러나는 잔여&quot;만 잡고, 앞쪽을 제대로 지운 선택에서만 깊은 잔여를 감지합니다. 이는 설계 의도(제거 후 드러난 면)에 맞지만 &quot;볼륨 완전성&quot;의 일반 척도라기보다 <strong>제거 시각 기준의 잔여 척도</strong>입니다.</li>
+<li><strong>표본이 작습니다.</strong> 장면 3개, 시점 8개(프레임 0, 20, …, 140), 물체 수 미공개. 객체별 매크로 평균(식 17)이라 장면 3개가 독립 군집입니다(§5.2).</li>
+</ol>
+<p>결론: RDE는 &quot;렌더 마스크가 맞아도 제거하면 잔여가 남는&quot; 사례를 잡는 데 의미가 있고, 베이스라인이 그런 잔여를 남긴다는 증거로는 쓸 만합니다. 하지만 (i) 과제거 비감응, (ii) 정규화·단위·널 기준 부재, (iii) 비공개 벤치마크라 구성 타당도 주장(볼륨 완전성 측정)은 <strong>아직 검증되지 않은 가설</strong>로 인용해야 합니다.</p>
+<h2>5. 통계</h2>
+<h3>5.1 시드 3회(표 15–17)와 고정 기준선</h3>
+<p>VODA는 3번 학습해 평균 ± 표준편차(n = 3)를 보고하고 <strong>기준선은 한 번의 결과로 고정</strong>합니다(표 15–17 제목). 따라서 검정은 &quot;VODA 3회 평균이 기준선 값과 다른가&quot;라는 일표본 t(df = 2)뿐이고 기준선의 반복 분산은 들어 있지 않아 <strong>낙관적</strong>입니다. 반대로 df = 2라 검정력이 낮아 보수적입니다. 18개 비교(LERF 4, ScanNet 6, Removal-3D 8)에 Holm을 적용했습니다(그림 <code>own_seed_effect.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이(표준편차 단위)</th>
+<th>보정 전 p</th>
+<th>Holm(18)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LERF GG, ILGS</td>
+<td>+21.3 (69σ), +19.3 (37σ)</td>
+<td>1e-4, 2e-4</td>
+<td>0.002, 0.003 통과</td>
+</tr>
+<tr>
+<td>LERF OG, LaGa</td>
+<td>+5.2 (6.5σ), +3.4 (4.3σ)</td>
+<td>0.008, 0.017</td>
+<td>0.11, 0.17</td>
+</tr>
+<tr>
+<td>Removal-3D mRDE: LaGa, ILGS</td>
+<td>−14.9 (33σ), −13.4 (10.8σ)</td>
+<td>3e-4, 0.003</td>
+<td>0.005, <strong>0.042</strong> 통과</td>
+</tr>
+<tr>
+<td>Removal-3D mRDE: GG, OG</td>
+<td>−13.3 (5.3σ), −8.6 (3.0σ)</td>
+<td>0.012, 0.036</td>
+<td>0.13, 0.33</td>
+</tr>
+<tr>
+<td>Removal-3D mIoU: OG, LaGa, GG, ILGS</td>
+<td>+5.3 (2.0σ), +1.8 (1.2σ), +4.0 (5.9σ), +6.0 (6.0σ)</td>
+<td>0.073, 0.18, 0.010, 0.009</td>
+<td>0.58, 0.58, 0.12, 0.12</td>
+</tr>
+<tr>
+<td>ScanNet(6개)</td>
+<td>+0.75 ~ +2.45 (0.75–2.0σ)</td>
+<td>0.076–0.32</td>
+<td>0.58</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>ScanNet의 &quot;일관된 개선&quot;은 시드 잡음으로 구분되지 않습니다.</strong> 여섯 비교 모두 보정 전 p도 0.05를 넘고(0.076–0.32) 표 2의 LaGa 15클래스는 첫 실행 기준 +0.02(37.19 → 37.21)이지만 3회 평균은 +1.07입니다. &quot;유지 또는 개선&quot;까지는 지지되나 &quot;일관된 개선&quot;은 아닙니다.</li>
+<li><strong>기준선 분산을 가늠하는 단서:</strong> GG 기준선의 두 평가(표 3의 50.05와 표 12의 46.4)에서 mRDE 표준편차 추정이 2.58로 VODA의 시드 표준편차(2.50)와 같은 크기입니다. 이 기준선 잡음을 VODA의 분산과 합쳐(df = 1) 보면 어떤 mRDE 비교도 유의하지 않습니다(p 0.11–0.22). 그만큼 <strong>df = 1로는 판정할 수 없으니 기준선도 여러 번 돌려야 합니다</strong>. 효과 크기 자체(GG, ILGS, LaGa mRDE 감소 13–15, 기준선 잡음 약 2.6의 5배 이상)는 큽니다.</li>
+</ul>
+<h3>5.2 장면 군집 기준(표 1, 3)</h3>
+<p>일반화 단위는 장면입니다. 베이스라인별 장면 차이(감소폭)에서 t 구간(df = 장면 수 − 1)을 구했습니다(그림 <code>own_scene_ci.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>베이스라인</th>
+<th>Removal-3D mRDE 감소(3장면) 95% 구간</th>
+<th>LERF mIoU 상승(3–4장면) 95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpenGaussian</td>
+<td>[−1.3, 25.2] (0 포함, p 0.06)</td>
+<td>[−7.6, 19.3] (0 포함)</td>
+</tr>
+<tr>
+<td>LaGa</td>
+<td>[5.8, 24.7]</td>
+<td>[−8.0, 15.0] (0 포함)</td>
+</tr>
+<tr>
+<td>Gaussian Grouping</td>
+<td>[8.3, 15.6]</td>
+<td>[11.0, 31.0]</td>
+</tr>
+<tr>
+<td>ILGS</td>
+<td>[−7.3, 35.9] (0 포함, p 0.10)</td>
+<td>[15.4, 23.8]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>장면 세 개로는 <strong>OG와 ILGS의 mRDE 감소가 0과 구분되지 않습니다.</strong> 네 베이스라인 평균을 장면별로 묶으면(장면 3개) 감소 평균 13.4, 구간 [7.3, 19.4]로 0을 제외합니다. 그러나 이는 네 베이스라인이 독립이라 가정하는 것이 아니라 그냥 장면 평균을 쓴 것이라 결국 n = 3입니다.</li>
+<li>12칸(4 × 3) 모두 개선이라는 부호 검정의 한쪽 p는 2⁻¹² = 0.00024이지만 칸들이 장면과 물체를 공유해 독립이 아닙니다. 장면 3개 군집으로만 보면 모든 장면에서 개선되어도 부호 검정의 최소 p가 0.125입니다.</li>
+<li><strong>LERF에서 OG와 LaGa의 평균 mIoU 상승(+5.9, +3.5)은 장면 4개 군집으로는 0과 구분되지 않습니다</strong>(장면별 변화 OG +6.1, +17.3, +2.9, −2.9, LaGa −2.5, +8.5, −2.9, +10.9). GG, ILGS의 +21, +20은 분명합니다. 이 두 베이스라인은 select-then-render로 평가하면 베이스라인 점수가 원 논문보다 낮고(22.75, 30.00), VODA는 추가 5,000 반복 미세조정을 받습니다(§6).</li>
+</ul>
+<h3>5.3 기타 표본 수 점검</h3>
+<ul>
+<li><strong>LERF 표본:</strong> 마스크 수는 장면별 56, 59, 71, 22(OG, LaGa, §1.1)라 한 마스크가 mAcc를 1.4–4.5%p 움직입니다. 장면 kitchen(22개)의 +13.6%p(LaGa mAcc 68.18 → 81.82)는 3개 마스크의 차이입니다.</li>
+<li><strong>표 16, 17의 σ:</strong> n = 3의 표본 표준편차는 매우 불안정해 2배 이상 틀릴 수 있습니다.</li>
+<li><strong>주 표는 첫 실행(A.6)입니다.</strong> 표 15–17의 3회 평균과 비교하면 주 표 수치가 평균보다 유리한 칸이 LERF와 Removal-3D 12칸 중 9칸(한쪽 부호 검정 p 0.073)이고 격차는 최대 1.15σ입니다(OG mRDE 27.34 대 평균 30.69 등). 의도적 시드 선택이라고 단정할 수는 없으나 효과 크기를 인용할 때는 주 표보다 3회 평균(표 15–17)을 쓰는 편이 안전합니다.</li>
+</ul>
+<h2>6. 절제 해석 (표 4–6, 10–12)</h2>
+<p>시드 표준편차(표 15–17의 해당 칸)를 잡음 척도로 썼습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>변화</th>
+<th>시드 σ 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>푸시 손실</strong>(직접 유지), OG LERF mIoU 42.57 → 42.98</td>
+<td>+0.41</td>
+<td>0.5σ</td>
+</tr>
+<tr>
+<td>GG LERF mIoU 42.89 → 43.73</td>
+<td>+0.84</td>
+<td>2.7σ</td>
+</tr>
+<tr>
+<td>OG Removal-3D mRDE 32.63 → 27.34</td>
+<td>−5.29</td>
+<td>1.8σ</td>
+</tr>
+<tr>
+<td><strong>GG Removal-3D mRDE 38.25 → 38.12</strong></td>
+<td>−0.13</td>
+<td><strong>0.05σ</strong></td>
+</tr>
+<tr>
+<td>알파 가중(식 5), OG LERF mIoU 40.63 → 42.98</td>
+<td>+2.35</td>
+<td>2.9σ</td>
+</tr>
+<tr>
+<td>GG LERF mIoU 43.22 → 43.73</td>
+<td>+0.51</td>
+<td>1.7σ, mAcc는 동일(76.27)</td>
+</tr>
+<tr>
+<td>주입 시점 t = 10K 대 30K(표 12) mRDE 24.1 대 30.2</td>
+<td>−6.1</td>
+<td>2.4σ</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본문은 푸시가 Removal-3D의 볼륨 선택을 &quot;일관되게&quot; 개선한다고 하지만 GG mRDE는 사실상 변화 없고(표 13의 GG −푸시 대 푸시도 내부 39.23 대 39.13) OG의 mRDE 개선도 1.8σ입니다. &quot;표 4: 푸시의 보조적 역할&quot;은 OG에서만 어느 정도 지지됩니다.</li>
+<li><strong>알파 가중은 &quot;약간이지만 일관된 개선&quot;이라 했으나</strong> GG에서는 mAcc가 같고 mIoU +0.51(시드 σ 0.31)이라 일관됨은 OG에서만 확인됩니다.</li>
+<li><strong>직접 대 렌더 변형(표 4):</strong> GG에서 렌더 변형의 LERF mIoU가 12.40으로 <strong>기준선 22.75보다도 낮습니다</strong>(−10.35). &quot;같은 군집, 같은 목표를 렌더로 전달&quot;하는 통제군이 기준선을 깨뜨리는 설정이라 순수한 전달 경로 통제인지(추가 목표 항의 불안정, 학습률 등) 알 수 없습니다. 방향은 직접 &gt; 렌더지만 &quot;전달 경로만 다르다&quot;는 문구는 입증된 것이 아닙니다.</li>
+<li><strong>학습 예산:</strong> GG, ILGS는 VODA 쪽만 5,000 반복의 추가 특징 미세조정을 받고(부록 A.1) 기준선에는 같은 길이의 자기 손실 추가 학습이 없습니다. 개선 일부는 추가 학습 효과일 수 있고, 이를 가를 대조(기준선 + 같은 5,000 반복)가 없습니다. GG의 LERF 이득(+21)이 큰 점이 이 의심과 맞닿아 있습니다.</li>
+<li><strong>민감도(표 10–11):</strong> γ 범위 폭 0.43 pt(1.4σ), τ 클램프 폭 1.03 pt(3.3σ)로, 폭이 시드 잡음 수준이라 &quot;민감하지 않다&quot;는 결론은 GG, LERF에서만 성립합니다.</li>
+</ul>
+<h2>7. 그림 7과 표 9: &quot;회수된 Gaussian은 낮은 기여 쪽&quot;</h2>
+<ul>
+<li>표 9의 차이(max w &lt; 1/255 비율, %p): Figurines 34.2, Ramen 6.4, Teatime 11.1, Kitchen 10.2, Room 15.9, Table 13.2(그림 <code>own_table9_gap.png</code>). 정확한 0 기여 비율의 차이는 4.5–8.1%p. 수치는 본문(10.2–15.9)과 맞습니다.</li>
+<li><strong>선택 효과입니다.</strong> 기준선이 이미 고른 Gaussian은 정의상 w가 큰 쪽으로 치우쳐 있고, 회수 집합은 &quot;기준선이 놓친 것&quot;이므로 w가 낮은 쪽일 수밖에 없습니다. 비교 대상은 &quot;기준선이 고른 것&quot;이 아니라 <strong>&quot;물체에 속하는 모든 Gaussian&quot;의 w 분포</strong>여야 하는데 Gaussian 단위 정답이 없어 불가능합니다(저자도 한계에 인정).</li>
+<li><strong>회수 Gaussian이 옳은지도 모릅니다.</strong> 낮은 w 쪽의 선택은 오검출(바닥이나 벽 뒤)도 같은 방향으로 치우칩니다. 간접 증거는 Removal-3D의 mRDE, mIoU 개선뿐이고 정밀도(회수 중 옳은 비율)는 보고되지 않았습니다.</li>
+<li><strong>렌더 마스크 지표 mIoU의 상승과 긴장 관계:</strong> 회수된 Gaussian의 10–59%가 훈련 뷰 전체에서 최대 w &lt; 1/255이므로 이들은 렌더된 마스크를 거의 바꾸지 못합니다. 그런데 mIoU가 LERF에서 +3.5(LaGa)–+21(GG)로 오릅니다. 이는 VODA가 <strong>지배적 기여자의 특징도 바꾸고</strong>(공유 군집 평균 목표, 푸시 손실) 그 효과가 마스크 개선에 기여함을 시사합니다. &quot;저기여 Gaussian 회수가 이득의 원천&quot;이라는 서사는 이 논문 내 증거로는 입증되지 않았습니다. 저기여 회수분만 선택에서 제거하고 mRDE가 어떻게 되는지가 결정적 절제입니다.</li>
+<li><strong>표 6(Normalize, Clamp, KNN):</strong> OG에서 mIoU가 17.1, 13.4, 17.9로 붕괴하고 GG에서 Removal-3D mIoU가 1.6, 1.5, 1.5입니다. 이 정도 붕괴는 대안의 한계라기보다 정의·튜닝 문제일 가능성이 크고(정규화 방식, 클램프 한계, K가 본문에 없음), &quot;단순 재조정으로는 같은 이득이 없다&quot;의 증거는 약합니다.</li>
+</ul>
+<h2>8. 실세계 평가(표 18–20)</h2>
+<ul>
+<li>표 18: 마스크 IoU는 4쌍 모두 오르나(+0.012–+0.206) <strong>프록시 RDE는 거의 불변</strong>입니다(SPIn-NeRF −0.22%, −0.41%, 360-USID +1.33%(악화), −4.05%). 장면은 10개, 7개이고 저자도 &quot;프록시 RDE 변화는 작고, 단일 물체·낮은 가림 장면이라 베이스라인이 이미 대부분 회수한다&quot;고 적습니다. 즉 실세계에서는 <strong>볼륨 완전성 이득이 확인되지 않았습니다.</strong></li>
+<li>표 19: 이미지 공간 지표는 혼재(OG SPIn PSNR 18.70 → 18.29 악화).</li>
+<li>표 20: VLM(GPT-5.6) 판정에서 VODA 41승 대 베이스라인 12승, 무 27(총 80). 비동점 53건 기준 승률 0.774(Wilson 95% [0.645, 0.865]), 부호 검정 p 8e-5. 그러나 판정자와 사람의 일치도가 없고 같은 장면의 반복 질의라 독립이 아니며 OG 부분(21 대 12, p 0.16)은 유의하지 않고 GG(20 대 0)가 전체를 끌어올립니다. 판정자 사용은 체크리스트 16번 답(&quot;글 다듬기&quot;)과 어긋납니다.</li>
+</ul>
+<h2>9. 비용</h2>
+<p>반복당 오버헤드의 94–97%가 래스터라이저 포워드(OG 55.8/59.2, GG 219.9/226.6 ms)입니다. 공개 코드는 광선당 기여자 256개(<code>VODA_MAX_RAY_CONTRIBUTORS</code>)를 로컬 배열에 담으므로 화소당 메모리는 256 × 2 float = 2 KB(스레드당)이고 이 한도를 넘는 기여자는 군집에서 빠집니다(<code>04</code> D2). 논문은 메모리 증가와 이 한도를 언급하지 않습니다.</p>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드(github.com/jhxcho/voda, 커밋 <code>7c9bfce</code>, 2026-11-26, 65 MB)는 <code>repo/</code>에 <code>--depth 1</code>로 받아 <strong>정적으로만</strong> 읽었습니다. 설치, 빌드, 실행, 체크포인트·데이터 다운로드는 하지 않았습니다. 이 코드는 논문의 일부(래스터라이저와 LaGa 위의 VODA)만 담고 있어 <strong>식 (3)–(7), (10)은 대조할 수 있지만 표 1–20의 수치는 어느 것도 코드로 확인할 수 없습니다.</strong></p>
+<h2>1. 공개 범위</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>공개 여부</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>깊이 인지 래스터라이저(CUDA, <code>rasterization/csrc/gather.cu</code>)</td>
+<td>공개</td>
+<td>식 (3)–(5)의 구현</td>
+</tr>
+<tr>
+<td>LaGa 위의 VODA(<code>baselines/laga/train_affinity_features_voda.py</code>)</td>
+<td>공개</td>
+<td>식 (6)–(8), (10)</td>
+</tr>
+<tr>
+<td>LERF-OVS, ScanNet 평가 스크립트</td>
+<td>공개</td>
+<td><code>eval_lerf.py</code>(mIoU, mAcc@0.25), <code>eval_scannet.py</code></td>
+</tr>
+<tr>
+<td><strong>OpenGaussian, Gaussian Grouping, ILGS 위의 VODA</strong></td>
+<td><strong>없음</strong></td>
+<td>README는 LaGa만 안내. 표 1–3의 네 베이스라인 중 셋은 코드 없음</td>
+</tr>
+<tr>
+<td><strong>Removal-3D 벤치마크, RDE 평가</strong></td>
+<td><strong>없음</strong></td>
+<td>README TODO 체크 안 됨, 프로젝트 페이지 &quot;Removal-3D soon&quot;</td>
+</tr>
+<tr>
+<td>학습된 체크포인트, 결과 파일(JSON)</td>
+<td>없음</td>
+<td>표를 코드 출력으로 다시 계산할 수 없음</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>최상위 LICENSE 없음, <code>rasterization/LICENSE.md</code>는 Inria 비상업 연구 라이선스</td>
+<td>GitHub의 라이선스 항목이 비어 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 대 코드 차이 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 (3): τ = clip(γ·median(<strong>모든</strong> 인접 간격), τ_min, τ_max)</td>
+<td><code>gapThreshold</code>가 <strong>1e-5 이하 간격을 뺀</strong> 간격의 중앙값을 씀. 간격이 하나도 없으면 τ_min</td>
+<td>깊이가 거의 같은 Gaussian이 많은 광선에서 τ가 크게 달라짐(<code>03</code> §3 장난감: 0.05 대 1.0, 군집 4개 대 1개). 실제 장면에서의 빈도는 알 수 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 (3)–(4): 광선의 모든 기여자(조기 종료 끔)</td>
+<td>광선당 <strong>256개</strong>(<code>VODA_MAX_RAY_CONTRIBUTORS</code>)까지만 저장하고 초과분은 군집에서 제외(T 갱신은 계속)</td>
+<td>기여자가 많은 광선에서 가장 뒤쪽 Gaussian이 선택 군집에 못 들어감. 논문은 이 한도를 언급하지 않음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>모든 기여자를 사용</td>
+<td>최대 스케일 ≥ 0.5(<code>VODA_MAX_SCALE</code>)인 Gaussian은 <strong>군집과 T 누적에서 제외</strong>. 그런데 <code>gatherTargets</code>는 이 제외를 적용하지 않아 깊이 범위 안이면 목표를 받음</td>
+<td>식 (4)의 w가 실제 렌더 가중과 달라짐(큰 Gaussian이 T를 줄이지 않음). 큰 배경 Gaussian이 군집 선택에서 빠지고 목표는 받는 비일관성. 논문에 없음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>γ = 15, [τ_min, τ_max] = [0.05, 1.0], 베이스라인 공유</td>
+<td>같은 값이 <code>config.h</code>의 <strong>컴파일 상수</strong>(실행 인자 아님). 장면 척도에 따른 조정 경로 없음</td>
+<td>논문과 일치. 단 절대 단위라 척도 의존(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>식 (5): F̂_i = Σ α F / (Σ α + ε)</td>
+<td>가중 합이 0보다 큰 Gaussian만 나눔(ε 없음). α = min(0.99, ·), α &lt; 1/255 건너뜀</td>
+<td>수치상 같음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>식 (10): 직접 손실을 코사인 1 − F̂ᵀf/(||F̂||||f|| + ε)로. LaGa의 다층 특징 [16, 8, 8]</td>
+<td>목표 F̂_i는 <strong>층별로 정규화된</strong> 렌더 특징(<code>multi_lvl_norm=True</code>)에서 오고, 직접 손실은 정규화되지 않은 <strong>원시 32차원</strong> <code>get_point_features</code>와 전체 차원 코사인으로 계산</td>
+<td>기준선의 대조 손실은 층별 정규화 특징을 보는데 직접 손실은 원시 특징을 봄. 층별 노름 차이가 가중으로 작용. 논문 식 (10)에는 이 구분이 없음. 영향은 불명</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>식 (7): 서로 다른 마스크의 화소쌍 |Q|</td>
+<td><code>|Q|</code> = 512쌍(기본값, 논문 미기재), 쌍은 <strong>가장 거친 SAM 층</strong>의 마스크에서, 배경(id ≤ 0) 제외, 마스크는 특징 맵 해상도로 nearest 축소</td>
+<td>논문의 &quot;각 마스크&quot; 서술보다 구체적. 층 선택(거친 층)이 푸시의 효과 범위를 정함</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>T_int = 5(OG, LaGa)</td>
+<td><code>iteration % gather_interval == 0</code>에서만 L_direct 계산(기본 5)</td>
+<td>일치. 반복 평균으로 보면 가중이 대략 0.5/5 = 0.1 수준</td>
+</tr>
+</tbody>
+</table>
+<p>일치하는 부분: 직접 손실의 목표는 <code>feature_map.detach()</code>와 <code>@torch.no_grad()</code> 래스터라이저에서 오므로(분리 sg) 기울기가 w를 거치지 않고 Gaussian 특징에 직접 갑니다. 군집 선택은 T·α의 합이 최대인 군집(식 4)이고 조기 종료가 없습니다. 목표는 군집 깊이 범위 안이면서 α ≥ 1/255인 Gaussian마다 α 가중으로 누적됩니다. 코드 주석의 &quot;ties keep the nearer cluster&quot;와 &quot;(depth range, α ≥ 1/255)&quot; 규칙은 논문에 없는 세부입니다.</p>
+<p>구조상 중요한 점: 선택은 <strong>화소 위 α ≥ 1/255인 Gaussian만</strong> 보므로 어느 뷰에서도 군집 깊이 범위 안에서 한 화소도 덮지 못하는 Gaussian은 VODA도 감독하지 못합니다. 깊이는 Gaussian 중심의 카메라 z이며 크기(스케일)는 쓰지 않습니다(D3의 큰 Gaussian 제외와 같은 이유로 &quot;물체 안&quot;이라는 정의가 중심 깊이 기반입니다).</p>
+<h2>3. 주장 검증 (C)</h2>
+<p>판정 표기: <strong>확인</strong>(우리 재계산과 일치), <strong>조건부</strong>(단서를 붙여 인용), <strong>약함</strong>(증거가 약해 인용 비권장), <strong>미확인</strong>(코드·자료 없음).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>VODA는 네 베이스라인 모두 Removal-3D에서 mRDE를 낮추고 mIoU를 올린다</td>
+<td>표 3</td>
+<td>확인, 조건부</td>
+<td>12칸 모두 방향 일치. 시드 3회에서도 크기가 큼(LaGa, ILGS mRDE는 Holm 통과). 단 장면 3개 군집 구간은 OG [−1.3, 25.2], ILGS [−7.3, 35.9]가 0을 포함(<code>03</code> §5.2). 벤치마크 미공개로 <strong>미확인</strong>(외부 재현 불가)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>LERF에서 평균이 오른다</td>
+<td>표 1</td>
+<td>확인, 조건부</td>
+<td>평균 산술 일치. GG(+21), ILGS(+20)는 확실. OG(+5.9)와 LaGa(+3.5)는 장면 4개 군집 구간이 0을 포함하고 장면별 하락이 3건(OG kitchen −2.9, LaGa figurines −2.5, LaGa ramen −2.9). GG, ILGS 기준선은 select-then-render로 다시 평가해 원 논문보다 낮음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>ScanNet에서 일관되게 개선</td>
+<td>표 2</td>
+<td>약함</td>
+<td>여섯 비교의 시드 3회 t 검정 보정 전 p 0.076–0.32. &quot;유지 또는 개선&quot;만 지지</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>직접 Gaussian 감독이 주 이득의 원천</td>
+<td>표 4</td>
+<td>조건부</td>
+<td>방향 지지. 통제(렌더 변형)가 기준선보다 낮아(GG 12.40 대 22.75) 순수 전달 경로 비교로 보기 어려움</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>렌더 기반 감독은 기여 가중으로 저기여 Gaussian을 약하게 감독한다</td>
+<td>식 (2)</td>
+<td>조건부</td>
+<td>sympy로 식 확인. SGD에서만 &quot;약한 학습&quot;이 직접 성립하고 Adam(3DGS 기본)에서는 크기가 정규화됨. 정확한 0은 조기 종료로 생김(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>회수된 Gaussian은 낮은 렌더 기여 쪽이다</td>
+<td>그림 7, 표 9</td>
+<td>조건부</td>
+<td>표 수치는 일치(+6.4~+34.2%p). 선택 효과이고 정밀도 미보고, 저기여라 렌더 마스크 개선의 원인이라고 보기 어려움(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>기울기 재조정(Normalize, Clamp)과 KNN 전파는 이득이 없다</td>
+<td>표 6</td>
+<td>약함</td>
+<td>정의·하이퍼파라미터 없음, mIoU가 1.5–17로 붕괴</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>RDE가 볼륨 완전성을 측정한다</td>
+<td>§4.2, 부록 A.2</td>
+<td>약함, 미확인</td>
+<td>클립 때문에 과제거 비감응, 정규화·단위·널 기준 없음, 평가 코드 미공개(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>추론 시 추가 비용이 없다</td>
+<td>§3.4</td>
+<td>확인</td>
+<td>선택·표현이 그대로임(코드도 평가 스크립트가 공통). 학습 비용 산술(표 14)은 일치, 메모리 미보고</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>실세계 쌍 촬영에 전이된다</td>
+<td>부록 A.7</td>
+<td>조건부</td>
+<td>마스크 IoU만 4쌍 모두 상승, 프록시 RDE 변화 −4%~+1.3%. VLM 판정(GPT-5.6)은 판정자 검증 없음, OG에서 유의하지 않음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>하이퍼파라미터는 네 베이스라인이 공유하고 조정 없음</td>
+<td>부록 A.1</td>
+<td>조건부</td>
+<td>코드에서 compile-time 상수로 일치(LaGa만 확인 가능). 절대 단위 τ(<code>03</code> §3)와 GG, ILGS의 별도 5,000 반복 단계는 조정 경로가 다름을 시사</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>표 1에서 네 베이스라인을 같은 방식으로 평가했다</td>
+<td>§4.1</td>
+<td>약함</td>
+<td>mAcc 분모가 GG, ILGS와 OG, LaGa에서 다름(<code>03</code> §1.1). 같은 방법 내 비교는 유효</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문 내부 불일치 (N)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>N1</td>
+<td>표 1의 &quot;Mean&quot;이 GG, ILGS는 3장면(kitchen 없음), OG, LaGa는 4장면 평균</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>N2</td>
+<td>LERF mAcc 분모가 방법마다 다름(GG, ILGS는 teatime n = 59, ramen n = 71이 될 수 없음). 질의·프레임 집합 미기재</td>
+<td>표 1, <code>03</code> §1.1</td>
+</tr>
+<tr>
+<td>N3</td>
+<td>표 13: OG(−푸시)의 전체 mRDE 32.63이 내부 31.46과 경계 32.42보다 크고, GG의 전체 38.12는 95–97% 가중 평균 38.9–39.0보다 낮음(집계 설명 없음)</td>
+<td>표 4, 표 13</td>
+</tr>
+<tr>
+<td>N4</td>
+<td>표 9의 묶음 라벨(LERF 네 장면, Removal-3D 두 장면)이 본문과 그림 7(Removal-3D 세 장면 Table, Kitchen, Room)과 어긋남</td>
+<td>표 9, §4.4</td>
+</tr>
+<tr>
+<td>N5</td>
+<td>표 12의 기준선(mIoU 26.4, mRDE 46.4)과 t = 30K VODA(mRDE 30.2)가 표 3(26.23, 50.05, 38.12)과 달라 같은 설정의 측정 간 변동이 큼</td>
+<td>표 12</td>
+</tr>
+<tr>
+<td>N6</td>
+<td>NeurIPS 체크리스트: 코드·데이터(5번 &quot;N/A, 나중에 제공&quot;), 새 자산(13번 &quot;없음&quot;, Removal-3D가 새 벤치마크), LLM 사용(16번 &quot;글 다듬기&quot;, 부록 A.7의 VLM 판정은 평가 구성 요소)</td>
+<td>체크리스트</td>
+</tr>
+<tr>
+<td>N7</td>
+<td>표 4의 &quot;렌더&quot; 변형(GG LERF 12.40)이 기준선(22.75)보다 낮아 &quot;전달 경로만 다른&quot; 통제로 쓰기 어려움</td>
+<td>표 4, 표 1</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
