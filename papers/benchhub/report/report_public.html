@@ -1,0 +1,682 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BenchHub 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Benchmarks Are Not Atomic: Composition-Aware LLM Evaluation using BenchHub (arXiv:2506.00482) 분석 리포트</h1>
+<p class="meta">Kim, Yoo, Son, Patel, Agarwal, Oh · NeurIPS 2026 E&D 트랙 포스터 · 분석 판 arXiv v2(2026-10-12, v1은 다른 제목) · CC BY 4.0 · 인쇄된 표 재계산과 공식 코드 정적 대조 · 분석일 2026-12-10 · 모델 호출·시뮬레이션·설치·코드 실행 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 하는 논문인가.</strong> 벤치마크 54개(839K 문항, 10개 언어)의 문항마다 주제·기술·문화 특수성 라벨을 Qwen-7B 분류기로 붙여, 벤치마크를 &quot;속성 분포&quot;로 보자고 합니다. 구성에 따라 모델 순위가 바뀐다는 관찰 5개(영어 15개 모델, 문항 32,954개)가 근거입니다.</li>
+<li><strong>인쇄 수치는 대부분 재현됩니다.</strong> 영어 모델별 순위 범위 중앙값 5/3/2, 과학 대 예술·스포츠 뒤집힘 31/105 = 29.5%, 맞춤 평가 상위 5(표 1)가 표 17·21–23에서 그대로 나옵니다. 거친 범주의 프로필 격차 4–5pp는 표집 잡음(0.84pp)으로 설명되지 않습니다.</li>
+<li><strong>그러나 순위 변화의 해석은 약합니다.</strong> (i) &quot;주제 차원이 가장 불안정&quot;은 범주 수 효과입니다(같은 개수로 맞추면 주제 2.5/1.0 대 기술 3, 문화 2). (ii) 표집 전략 간 점수 이동의 약 60%는 모든 모델이 같이 움직이는 수준 이동이고 켄들 타우는 0.88–0.98입니다. (iii) 1,000문항 평가 한 번에서 이웃 순위 14쌍 중 95%로 구분되는 쌍은 2–4개입니다. (iv) 맞춤 평가 (a)의 1위 교체 근거는 0.9pp이고 3–5위는 0.6pp 안입니다.</li>
+<li><strong>라벨 신뢰도와 공개 범위.</strong> 분류기 검증은 307문항과 단일 주석자 232문항(소분류 F1 0.754)이고 추론은 온도 0.7 샘플링입니다. 공식 저장소에는 §3–4 분석 코드가 없습니다(<code>analyze.py</code>는 TBD). 839K는 Eli5-indo 등 네 항목이 55%이고 G-MMLU 이중 계수 가능성이 있습니다.</li>
+<li><strong>논문 내부 불일치.</strong> 표 14·15는 서로 맞지 않고(한국어 Gemma3-4B 실패율 43.4% 대 1.14%), 표 19에는 본문에 없는 16번째 모델 열(Mixtral-8x22B)이 있습니다. 한국어 순위 안정성은 영어보다 훨씬 높습니다(순위 범위 2.13 대 4.27).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 시뮬레이션, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 재계산은 모두 CPU 수 초, memguard 피크 12 MB입니다.</li>
+<li><strong>공개된 것:</strong> 코드(저자 저장소, 라이선스 파일 없음)와 데이터(HF, 한국어 173.7 MB, 영어 7.5 GB)는 있으나 문항별 모델 응답과 분석 코드가 없어 §4의 표는 인쇄 값으로만 검증했습니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_counts.png" alt="출처별 문항 수" /></p>
+<p class="cap">839K 문항의 출처별 비중(표 7, 8). 네 항목이 55%.</p>
+<p><img src="figures/own_rank_range.png" alt="범주 수를 맞춘 순위 범위" /></p>
+<p class="cap">영어 표 17의 모델별 순위 범위 중앙값. 논문 방식(파랑)과 주제에서 같은 개수만 고른 모든 조합(주황).</p>
+<p><img src="figures/own_sampling.png" alt="표집 전략 이동의 분해" /></p>
+<p class="cap">영어 표 21. 왼쪽은 전략 평균 이동(모든 모델 공통), 오른쪽은 전략 평균을 뺀 모델별 이동.</p>
+<p><img src="figures/own_custom_gaps.png" alt="맞춤 평가 상위 격차" /></p>
+<p class="cap">표 23의 (a) 영어 법률 챗봇과 (b) 한국 전통 예술 도슨트 상위 7. 빨강은 다음 모델과의 격차가 1,000문항 독립 이항 95% 오차 안인 경우.</p>
+<h2>논문 그림 (CC BY 4.0, 차트만)</h2>
+<p><img src="figures/paper_fig5.png" alt="그림 5" /></p>
+<p class="cap">원 논문 그림 5: 범주별 모델 순위(영어). Kim 외, arXiv:2506.00482v2, CC BY 4.0.</p>
+<p><img src="figures/paper_fig6.png" alt="그림 6" /></p>
+<p class="cap">원 논문 그림 6: 전체 정확도가 비슷한 모델 쌍의 프로필 격차. 같은 출처, CC BY 4.0.</p>
+<p><img src="figures/paper_fig7.png" alt="그림 7" /></p>
+<p class="cap">원 논문 그림 7: 표집 전략 4개에서의 평균 순위. 같은 출처, CC BY 4.0.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Benchmarks Are Not Atomic (BenchHub, arXiv:2506.00482 v2)</h1>
+<p>분석 판은 arXiv v2(2026-10-12)입니다. v1(2025-05-31)은 제목과 내용이 다른 논문입니다(§5). 인용 위치는 v2 PDF의 절·표·그림 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>LLM 벤치마크는 하나의 측정 단위처럼 쓰이지만 실제로는 영역·기술·형식·맥락이 섞인 문항 모음입니다. 그래서 집계 점수는 모델 능력과 벤치마크 구성을 섞고(초록, §1), 같은 점수의 두 모델이 전혀 다른 약점을 가질 수 있으며, 평가 집합을 조금 다시 뽑거나 비슷한 벤치마크로 바꾸면 비교 결론이 뒤집힐 수 있다고 주장합니다(§1). 논문의 처방은 벤치마크를 &quot;문항 속성의 분포&quot;로 표현해 구성을 드러내고, 목적에 맞는 평가 집합을 직접 조립하자는 것입니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 분류 체계 (§2.1, 부록 E)</h3>
+<p>여섯 속성입니다. 데이터셋 수준 3개(과제, 답 형식, 도구 사용)와 문항 수준 3개(기술 Knowledge/Reasoning/Value·alignment, 주제 6개 대분류와 64개 소분류, 문화 특수성 General/Local)입니다. 주제는 다중 라벨입니다.</p>
+<h3>2.2 데이터 (§2.2, 표 7·8, 부록 D)</h3>
+<p>벤치마크 54개, 문항 839K, 언어 10개입니다(초록). 영어(BenchHub-En)와 한국어(BenchHub-Ko)가 주축이고(본문 그림 2 캡션: 영어 183k, 한국어 137k), 나머지 8개 언어는 부록 C.3의 BenchHub-multilingual(13개 데이터셋, 444,402문항)입니다. 표 7(영어·한국어 42행)과 표 8(다국어 21행)에 출처, 문항 수, 라이선스가 있습니다.</p>
+<h3>2.3 자동 확장 파이프라인 (§2.3, 부록 C)</h3>
+<ol>
+<li>재형식화: LLM 안내 규칙 기반 + 필요 시 GPT-4o·Gemini 에이전트.</li>
+<li>메타데이터: 과제·답 형식·도구 사용을 데이터셋 문서에서 LLM으로 추론(사람 일치 96.4%, 부록 C 머리말).</li>
+<li>문항 수준 분류: Qwen-2.5-7B-Instruct를 합성 근거(GPT-4o가 만든 가상 질의 설명)로 미세조정한 BenchHub-Cat-7B(부록 C.1, 표 2). 정확도는 주제 0.871, 기술 0.967, 문화 특수성 0.986(표 3).</li>
+<li>병합.</li>
+</ol>
+<h3>2.4 관찰 5개</h3>
+<table>
+<thead>
+<tr>
+<th>관찰</th>
+<th>내용</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Obs. 1</td>
+<td>영어 문항의 65.1%가 벤치마크의 &quot;광고된 주제&quot; 밖</td>
+<td>§3, 그림 3b, 표 4</td>
+</tr>
+<tr>
+<td>Obs. 2</td>
+<td>비슷한 목적의 벤치마크도 구성이 다름(Chatbot Arena, MixEval, MMLU; MMLU 계열 다국어. KMMLU는 STEM 76.1%)</td>
+<td>§3, 그림 4</td>
+</tr>
+<tr>
+<td>Obs. 3</td>
+<td>범주별 순위가 크게 변함(영어 모델별 순위 범위 중앙값: 주제 5, 기술 3, 문화 2. 과학과 예술·스포츠 사이 모델쌍 29.5% 뒤집힘). 전체 정확도가 5pp 이내인 쌍의 프로필 격차 중앙값 4.70/5.02/4.49pp</td>
+<td>§4.2, 그림 5·6</td>
+</tr>
+<tr>
+<td>Obs. 4</td>
+<td>표집 방식 4가지(무작위, 주제 층화, MixEval 분포, Chatbot Arena 분포)에서 점수 범위 평균 3.39pp(영어)·4.95pp(한국어), 순위 분포 차가 유의한 쌍 53.3%·54.4%</td>
+<td>§4.2, 그림 7, 표 21·22</td>
+</tr>
+<tr>
+<td>Obs. 5</td>
+<td>맞춤 평가(법률 챗봇, 한국 전통 예술 도슨트 등 5개)에서 상위 5 후보가 일반 층화와 달라짐</td>
+<td>§4.2, 표 1·16·23</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험 설정 (§4.1, 부록 F)</h2>
+<ul>
+<li>평가 문항: 영어 32,954개, 한국어 21,541개. 소분류·형식별로 최대 150개를 뽑고 80개 미만 범주는 같은 대분류의 기타로 묶습니다.</li>
+<li>모델: 오픈 가중치 15개(Qwen3 6, Gemma3 2, Llama3 70B, Mistral/Mixtral 3, OLMo3 3).</li>
+<li>채점: \boxed{} 추출 + 규칙 기반 대체 추출, 정확 일치. 자유 서술은 LLM 판정자(0, 0.5, 1점)이며 판정 모델 이름과 사람 일치도는 적혀 있지 않습니다(부록 F.4).</li>
+<li>한국어 추출 실패가 컸던 모델이 있어 규칙을 고쳐 다시 채점했다고 합니다(부록 F.3, 표 14·15, 스피어만 0.99).</li>
+<li>시드, 디코딩 설정, 문항별 결과 파일은 논문과 공개 저장소에 없습니다.</li>
+</ul>
+<h2>4. 한계와 우리 검증 요약</h2>
+<p>저자가 적은 한계(§6 뒤 Limitations): 영어 데이터셋 누락, LLM 분류 편향, 오염 상속. 우리가 더 본 것은 <code>03</code>·<code>04</code>에 있습니다. 요점은 다음과 같습니다.</p>
+<ul>
+<li>숫자 자체는 대부분 인쇄된 표에서 재현됩니다(순위 범위 5/3/2, 뒤집힘 31/105 = 29.5%, 표 1의 상위 5).</li>
+<li>해석은 약해지는 곳이 있습니다. 순위 범위의 차원 간 비교는 범주 개수와 섞여 있고, 표집 전략 간 점수 이동의 대부분은 모든 모델이 같이 움직이는 평균 이동이며, 맞춤 평가에서 1위 교체의 근거 격차는 0.9pp입니다.</li>
+<li>분류 라벨의 신뢰도 근거는 307문항 사전 검증과 232문항 단일 주석자 재검증뿐입니다.</li>
+</ul>
+<h2>5. 판본 차이: v1(2025-05-31) → v2(2026-10-12)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1</th>
+<th>v2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>제목</td>
+<td>BenchHub: A Unified Benchmark Suite for Holistic and Customizable LLM Evaluation</td>
+<td>Benchmarks Are Not Atomic: Composition-Aware LLM Evaluation using BenchHub</td>
+</tr>
+<tr>
+<td>성격</td>
+<td>동적 벤치마크 저장소(탐색·맞춤 평가 도구)</td>
+<td>구성 인식 평가 프레임워크, 구성이 순위를 바꾼다는 주장 5개</td>
+</tr>
+<tr>
+<td>규모</td>
+<td>303K 문항, 38개 벤치마크, 영어·한국어</td>
+<td>839K 문항, 54개, 10개 언어(영어·한국어 주축)</td>
+</tr>
+<tr>
+<td>분류 속성</td>
+<td>기술, 주제, 대상(target)</td>
+<td>기술, 주제, 문화 특수성 + 데이터셋 수준 과제·답 형식·도구 사용</td>
+</tr>
+<tr>
+<td>대상 라벨 정확도</td>
+<td>0.494(v1 표 7, 국가·문화 선택지 기준)</td>
+<td>0.986(표 3, General/Local 이진으로 바꾼 뒤)</td>
+</tr>
+<tr>
+<td>범주별 순위(§4.1)</td>
+<td>7개 모델(GPT-4.1, Gemini-2.0-flash, Claude 3.7 Sonnet 포함), 영어 6,644·한국어 6,485문항</td>
+<td>오픈 모델 15개, 영어 32,954·한국어 21,541문항</td>
+</tr>
+<tr>
+<td>표집 실험(§4.2)</td>
+<td>14개 모델, MCQA만(영어 16,898·한국어 18,977), 시뮬레이션 50회 x 5K문항, Friedman + 쌍별 Wilcoxon(거의 모든 쌍 유의)</td>
+<td>15개 모델, 형식 혼합, 시뮬레이션 100회 x 1K문항, Mann-Whitney U + BH 보정(53.3%·54.4%의 모델-방법 쌍 유의)</td>
+</tr>
+<tr>
+<td>채점</td>
+<td>정규식 + GPT-4.1-nano 파서</td>
+<td>\boxed{} + 규칙 대체 + (자유 서술) LLM 판정자</td>
+</tr>
+<tr>
+<td>맞춤 평가</td>
+<td>2개(STEM, 한국 수학 교사)</td>
+<td>5개(법률 챗봇, 한국 전통 예술 도슨트, STEM, 수학 교사, 상담)</td>
+</tr>
+<tr>
+<td>분류기 검증</td>
+<td>표 7 정확도, 오분류 0-10% 모의(1.5%까지 영향 작음)</td>
+<td>사람 재검증 232문항(F1 0.835/0.754), 오류 유형, 잡음 0-30% 모의(표 4·5), 다중 분류기 투표, 다국어 분류기(표 6)</td>
+</tr>
+<tr>
+<td>새로 생긴 절</td>
+<td>한계(2개)</td>
+<td>광고 범위 대 추가 범위(Obs. 1), 교차 벤치마크 중복(부록 D.3), 오염 모의(부록 G.4), 책임 있는 재사용, 한계(3개)</td>
+</tr>
+<tr>
+<td>소속 표기</td>
+<td>KAIST, Yonsei, OnelineAI, Oracle</td>
+<td>CMU, NYU, SNU, OnelineAI, Oracle, KAIST</td>
+</tr>
+</tbody>
+</table>
+<p>v1에서 v2로 가면서 대상 라벨의 정확도가 0.494에서 0.986으로 오른 것은 분류기가 좋아졌다기보다 과제 정의가 국가별 다중 선택에서 General/Local 이진으로 바뀐 결과입니다(부록 C.2.1 &quot;대상은 국가별로 나누지 않고 general과 cultural로 나눔&quot;). 두 숫자를 이어서 읽으면 안 됩니다.</p>
+<p>판본 이름 점검: HF 데이터 카드(<code>BenchHub/BenchHub-En</code>)와 공식 저장소의 문서 일부는 아직 v1 제목과 v1 규모(38개, 303K 기준 목록)를 씁니다(<code>04</code> D5).</p>
+<h2>6. 학회 표기</h2>
+<p>NeurIPS 2026 Evaluations &amp; Datasets 트랙 포스터입니다. 공식 목록 <code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>(2026-12-10 받음)에서 id 139267, 제목과 저자 6명 일치, <code>decision</code> Accept (poster), <code>eventtype</code> Poster, 세션 Sydney Poster Session 6, <code>sourceurl</code>이 <code>openreview.net/group?id=NeurIPS.cc/2026/Evaluations_and_Datasets_Track</code>입니다. 발표 페이지 <code>neurips.cc/virtual/2026/poster/139267</code>. arXiv comment도 &quot;Accepted to NeurIPS 2026 Evaluations &amp; Datasets (E&amp;D) Track&quot;이라 일치합니다. 공식 저장소 README는 별도로 ICML 2026 CTB 워크숍 채택을 적습니다(README 뉴스 07/2026).</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보, 자료 표</h1>
+<h2>1. 계보</h2>
+<p>BenchHub는 세 줄기가 만나는 자리에 있습니다.</p>
+<ol>
+<li><strong>벤치마크 집계와 혼합.</strong> HELM(여러 시나리오와 지표, 참고 문헌 [37])과 MixEval(실사용 질의 분포에 맞춘 벤치마크 혼합, [47])이 &quot;여러 벤치마크를 묶는&quot; 방식입니다. BenchHub는 이 묶음의 내부를 열어 보는 쪽입니다. 논문이 직접 쓰는 MixEval과 Chatbot Arena의 분포는 BenchHub 분류기로 다시 라벨링한 추정치입니다(그림 4).</li>
+<li><strong>문항 수준 주석.</strong> FLASK([83], 사람이 기술·영역·난이도를 주석)와 ADeLe([86], 자동 요구 수준 주석)가 가장 가까운 선행입니다. 논문의 차별점 서술은 &quot;고정된 평가 모음이 아니라 계속 통합되는 통일 표현&quot;입니다(§1). 이 차별점은 비교 실험이 아니라 서술입니다. 같은 문항 집합에서 FLASK 또는 ADeLe 라벨과 BenchHub 라벨이 얼마나 일치하는지는 보고되지 않습니다.</li>
+<li><strong>통제 가능한 평가와 순위 민감도.</strong> 평가 구성에 따른 순위 변화(Perlitz 외 계열 [68, 14, 41]), 사용자 조정 리더보드와 문항 가중 [41, 24, 13]. BenchHub의 새 점은 이 민감도를 공통 분류 위에서 보이는 것이지 민감도 자체의 발견이 아닙니다.</li>
+</ol>
+<p><strong>벤치마크 감사</strong>(§5 Related Work)로는 오염, 타당도, 변별력, 문항 품질, 문서화 연구([25, 70, 5, 85])를 들고, 이들이 &quot;생태계 수준에서 덮인·빠진·중복 사용된 내용&quot;을 다루지 않는다고 구분합니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>백본 분류기</td>
+<td>Qwen2.5-7B-Instruct 미세조정(Axolotl, DeepSpeed ZeRO-3, A6000 x4, 약 5시간, 부록 F.1)</td>
+<td>학습 데이터는 GPT-4o가 만든 &quot;가상 질의 설명&quot;(합성 근거). 실제 질의가 아님(부록 C.1.1)</td>
+</tr>
+<tr>
+<td>주제 분류 체계</td>
+<td>여러 지식 분류 체계를 통합(부록 E), Global MMLU의 사람 검증 세부 범주로 다국어 분류기 학습(부록 C.3.1)</td>
+<td>소분류 64개</td>
+</tr>
+<tr>
+<td>문화 특수성</td>
+<td>Global MMLU의 문화 민감/불가지 이진 구분을 따름([67])</td>
+<td>v1의 국가별 target에서 이진으로 바뀜</td>
+</tr>
+<tr>
+<td>중복 제거</td>
+<td>MixEval식 임베딩 + t-SNE 균등 표집(부록 B.2.1)</td>
+<td>합성 중복 60개를 넣은 주입 실험으로만 검증</td>
+</tr>
+<tr>
+<td>교차 벤치마크 중복</td>
+<td>all-mpnet-base-v2, paraphrase-multilingual-mpnet-base-v2 코사인(부록 D.3)</td>
+<td>영어 285쌍, 한국어 103쌍</td>
+</tr>
+<tr>
+<td>평가 도구</td>
+<td>HRET(Haerae Evaluation Toolkit)와 연동(공식 저장소 README)</td>
+<td></td>
+</tr>
+<tr>
+<td>순위 안정성 지표</td>
+<td>Spearman, Wilcoxon, Mann-Whitney U, Benjamini-Hochberg(§4.2, 부록 C.2)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>BenchHub에서 가져올 대조</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>construct_validity/</code></td>
+<td>같은 문제의 거시판. 문헌 445편을 사람이 코딩해 &quot;측정하려는 것이 정의됐는가&quot;를 따짐</td>
+<td>BenchHub는 &quot;구성(composition)&quot;을 정의하지만 이것은 구성 타당도가 아니라 내용 분포의 기술임. 분류 라벨이 구성 개념과 맞는지는 별개</td>
+</tr>
+<tr>
+<td><code>benchmark_health_index/</code></td>
+<td>점수 분포로 벤치마크를 점수화. 입력이 모델 점수뿐</td>
+<td>BenchHub는 문항 내용을 입력으로 삼음. 둘 다 &quot;벤치마크 감사&quot;이지만 입력이 반대(점수 대 내용). BHI의 순위 구간 부재와 BenchHub의 순위 변화 판정 부재가 같은 약점(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>evaluation_cards/</code></td>
+<td>평가 보고 틀. 카드에 구성 정보를 담자는 방향</td>
+<td>BenchHub의 속성 분포를 카드의 &quot;구성&quot; 신호로 쓸 수 있는지. 단 라벨 신뢰도 보고가 선행 조건</td>
+</tr>
+<tr>
+<td><code>imagenet_reannotate/</code></td>
+<td>라벨 오류가 순위와 정확도에 미치는 영향(원 라벨 약 12% 오류)</td>
+<td>BenchHub 라벨(주제 정확도 0.871)이 만드는 오분류가 구성 분석에 미치는 영향의 유사 사례. 다만 BenchHub는 라벨 오류를 순위가 아니라 &quot;광고 범위 밖 비율&quot;에 연결해 시험함(표 4)</td>
+</tr>
+<tr>
+<td><code>paichecker/</code>, <code>leaderboard_hacking/</code></td>
+<td>이웃 순위 구분 가능성과 표본 오차를 짝 부트스트랩, 순위 구간으로 점검하는 방식</td>
+<td>같은 방식을 BenchHub 표 21·23에 적용(<code>03</code> §4–5). 문항별 결과 파일이 없어 해석적 근사로 대체</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code>, <code>little_power/</code>, <code>statistical_precipice/</code></td>
+<td>점수에 오차 막대, 짝 비교 검정력, 구간 추정</td>
+<td>BenchHub 본문은 점수 표준오차와 순위 구간을 보고하지 않음</td>
+</tr>
+<tr>
+<td><code>sycophancy/</code> 외 판정자 계열(<code>llm_as_judge/</code>, <code>rubric_judge_agentic/</code>)</td>
+<td>LLM 판정자의 사람 일치도와 상수 바닥 점검</td>
+<td>부록 F.4의 자유 서술 LLM 판정자는 모델 이름과 일치도가 없음. 맞춤 평가 (a) 법률 챗봇은 자유 서술 부분집합을 포함</td>
+</tr>
+<tr>
+<td><code>gsm_symbolic_reeval/</code>, <code>test_set_contamination/</code>, <code>swebench_illusion/</code></td>
+<td>벤치마크 오염</td>
+<td>BenchHub 부록 G.4 오염 모의 5개 모델 비교(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>크기</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td>github.com/rladmstn1714/BenchHub</td>
+<td>저장소 1.6 MB(<code>repo/</code> 얕은 clone), 별 13개</td>
+<td>저장소 라이선스 파일 없음(GitHub API license null)</td>
+<td>마지막 push 2026-09-27, 분석 커밋 <code>be63b4332536599312c0c6ebb0d2c75c4980f5b2</code>, README에 ICML 2026 CTB 워크숍과 NeurIPS 2026 E&amp;D 포스터 채택 문구</td>
+</tr>
+<tr>
+<td>한국어 데이터</td>
+<td>HF <code>BenchHub/BenchHub-Ko</code></td>
+<td><code>data.jsonl</code> 173.7 MB</td>
+<td>카드에 라이선스 없음</td>
+<td>마지막 수정 2026-05-07. 50 MB 한도 초과라 받지 않고 앞 2 MB만 범위 요청(<code>data/ko_head.jsonl</code>)</td>
+</tr>
+<tr>
+<td>영어 데이터</td>
+<td>HF <code>BenchHub/BenchHub-En</code></td>
+<td><code>data.jsonl</code> 7,497,032,447 바이트(7.5 GB)</td>
+<td>카드에 라이선스 없음</td>
+<td>받지 않음. 카드 제목은 v1 제목</td>
+</tr>
+<tr>
+<td>영어 초기판</td>
+<td>HF <code>BenchHub/BenchHub_En</code></td>
+<td>데이터 파일 없음</td>
+<td>cc-by-nc-nd-4.0</td>
+<td>2025-05-16</td>
+</tr>
+<tr>
+<td>분류기</td>
+<td>HF <code>BenchHub/BenchHub-Cat-7b</code></td>
+<td>저장소 전체 259.9 GB(체크포인트와 옵티마이저 상태 포함, HF API blobs 합계). 받지 않음</td>
+<td>apache-2.0(카드)</td>
+<td>마지막 수정 2025-06-06(v1 시기). 공식 코드 <code>pipeline/categorize.py</code>가 사용</td>
+</tr>
+<tr>
+<td>웹 데모</td>
+<td>HF Space <code>BenchHub/BenchHub</code></td>
+<td></td>
+<td></td>
+<td>사용하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>원천 데이터셋 라이선스(표 7·8)를 합산하면 영어·한국어 표 7의 395,271문항 중 37,394(9.5%)가 nd 계열(KMMLU·CLIcK의 cc-by-nd와 HAE-RAE의 cc-by-nc-nd), 10,047(2.5%)이 nc 계열(cc-by-nc, nc-sa), 124가 &quot;unknown&quot;입니다. 표 8 다국어는 문항 수가 가장 큰 Eli5-indo(245,274)의 라이선스가 &quot;-&quot;라 표시돼 있고 이것 하나가 다국어 합계의 55%입니다(<code>03</code> §1). 파생 평가 세트를 공개·재배포할 때 이 조합이 문제가 될 수 있다는 점은 논문도 &quot;책임 있는 재사용&quot; 단락(§2.3)에서 인정하고 라이선스 보고 도구를 제공한다고 적습니다. 다만 공식 저장소의 라이선스·인용 표(<code>dataset/dataset_info.csv</code>)는 38개 데이터셋(v1의 38개 벤치마크에 해당, TriviaQA 포함)만 담고 있어 v2 표 7·8의 일부(도구 사용 계열 4개, 다국어 계열 전체)는 이 도구로 보고되지 않습니다(<code>04</code> D1).</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>문항별·모델별 결과 파일이 공개되어 있지 않아(<code>02</code> §4), 인쇄된 표(표 7, 8, 14, 15, 17–24)를 <code>analysis/extract_tables.py</code>로 읽어 <code>analysis/recompute.py</code>로 다시 계산했습니다(결과 <code>analysis/recompute_results.json</code>). 모두 결정적 산술이고 시뮬레이션, 모델 호출, 학습은 없습니다. 이 맥에서 각 실행은 수 초, memguard 피크 12 MB입니다. 표본 오차가 필요한 곳은 문항 수가 보고되지 않아, 표 19·20의 정확도 소수점에서 칸별 문항 수를 역산하거나(§4.3) 가정을 걸어 민감도로 보였습니다.</p>
+<h2>1. 문항 수 회계 (표 7·8, 부록 C.3)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 7(영어·한국어) 합</td>
+<td>(본문 그림 2: 영어 183k + 한국어 137k = 320k)</td>
+<td>42행 합 395,271. 영어 행 250,940, 한국어 행 144,331(CaLMQA 96은 영어·한국어 공통 한 행)</td>
+</tr>
+<tr>
+<td>표 8(다국어) 합</td>
+<td>444,402(부록 C.3)</td>
+<td>21행 합 416,318. 차이 28,084 = 2 x 14,042 = G-MMLU 두 벌</td>
+</tr>
+<tr>
+<td>헤드라인 839K</td>
+<td>초록</td>
+<td>395,271 + 444,402 = 839,673</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>839K는 표 7(395K)과 다국어 합계(444K)를 더한 값</strong>이고, 영어·한국어 분석의 모집단이라고 본문이 말하는 320k와는 다릅니다. 두 수 사이 약 75k의 차이(영어 약 68k, 한국어 약 7k)는 본문에 설명이 없습니다. 표 7에서 ToolBench(77,120)를 빼면 영어 행은 173,820으로 183k와 가까워지나, 이것이 이유인지는 확인하지 못했습니다.</li>
+<li>다국어 합계 444,402는 표 8의 21행에 G-MMLU 영어·한국어 두 벌(각 14,042)을 더해야 맞습니다. 영어 G-MMLU는 원 MMLU 시험 14,042문항과 같은 크기이고 표 7에 MMLU 14,042가 이미 있어, 839K에 같은 문항이 두 번 들어갔을 가능성이 있습니다(G-MMLU 영어판은 MMLU 원문으로 알려져 있으나 논문은 이 중복을 다루지 않아 가능성으로만 적습니다).</li>
+<li><strong>규모는 소수 항목이 정합니다.</strong> 839,673문항 중 Eli5-indo 245,274(29.2%), KoBBQ 81,128(9.7%), ToolBench 77,120(9.2%), BBQ 58,492(7.0%) 네 개가 55.0%입니다(<code>report/figures/own_counts.png</code>). 영어 표 7 행의 54.0%가 ToolBench와 BBQ 둘이고, 한국어 행의 77.3%가 KoBBQ와 KMMLU 둘입니다. &quot;839K 문항, 54개 벤치마크&quot;는 항목당 균등한 폭이 아닙니다. 분석에 쓰인 평가 집합은 이 풀에서 소분류·형식당 최대 150개로 눌러 뽑은 것이라(§4.1) 이 쏠림이 직접 들어가지는 않지만, 구성 분포(그림 2, 3, 4)와 &quot;65.1% 광고 범위 밖&quot;(Obs. 1)은 전체 풀 가중입니다.</li>
+<li><strong>라이선스.</strong> 표 7 395,271문항 중 nd 계열 37,394(9.5%: KMMLU 30,499, HAE-RAE 4,900, CLIcK 1,995), nc 계열 10,047(2.5%), 알 수 없음 124(GeoMLAMA). 표 8에서는 Eli5-indo(245,274)와 ArabLegalEval(15,311), TUMLU(785)의 라이선스가 &quot;-&quot;입니다.</li>
+</ul>
+<h2>2. 분류기 신뢰도 (표 3, 부록 C.2)</h2>
+<ul>
+<li><strong>정확도의 구간.</strong> 검증 집합은 7개 벤치마크, 307문항(부록 C.2.1)이고 속성별 문항 수는 보고되지 않습니다. 속성이 모두 307이었다고 가장 좋게 가정해도 Wilson 95% 구간은 주제 0.871 → [0.827, 0.903], 기술 0.967 → [0.941, 0.982], 문화 특수성 0.986 → [0.967, 0.995]입니다. 실제 문항 수가 더 적으면 구간은 더 넓습니다.</li>
+<li><strong>상수 기준선.</strong> 그림 2의 분포(영어 183k, 한국어 137k)로 &quot;항상 최빈 라벨&quot;의 정확도를 풀면, 기술은 Value/alignment 최빈(영어 44.0%, 한국어 61.0%)으로 합쳐 51.3%, 문화 특수성은 영어 General 77.9%와 한국어 Local 70.2%를 합쳐 74.6%입니다. 검증 집합이 이 분포와 같다는 보장은 없습니다. 표 3의 0.967, 0.986은 이 기준선보다 높지만, 문화 특수성에서는 &quot;항상 General&quot;만으로도 영어 약 78%입니다. 한 언어 안에서 최빈을 넘는 정도를 따로 보고하지 않아 오분류의 방향(Local을 놓치는지)은 알 수 없습니다.</li>
+<li><strong>정확도의 정의가 관대합니다.</strong> 주제는 &quot;지정한 대표 범주가 예측에 포함되면 정답&quot;으로 셉니다(부록 C.2.1). 원 데이터셋이 단일 라벨만 줘서라고 설명하지만, 라벨이 여러 개인 문항은 정답 판정이 쉬워집니다. 라벨 2개 이상 문항만 뽑은 사람 재검증(232문항, 영어 116·한국어 106, 주석자 1명)에서는 F1이 대분류 0.835, 소분류 0.754로 떨어집니다. 주석자 일치도는 없습니다.</li>
+<li><strong>v1의 target 0.494와 v2의 0.986은 다른 과제입니다</strong>(<code>01</code> §5). 국가별 라벨을 General/Local로 합쳐 정의를 바꿨습니다.</li>
+<li><strong>본문 두 곳의 내성 주장이 서로 다릅니다.</strong> 부록 C.2.2 본문과 Limitations는 &quot;분류 오류 1.5%까지는 순위에 영향이 작다&quot;고 하고, 같은 절 뒤쪽의 표 4·5는 잡음 30%까지 스피어만 0.956을 보입니다. 측정된 주제 오류는 1 - 0.871 = 12.9%(소분류 F1 기준 24.6%)이므로 1.5% 기준은 실제 오류보다 한참 낮고, 표 5는 순위 안정성의 한 가지 정의입니다. 표 5의 평균 스피어만 값은 모델 15개가 점수대 전체에 퍼져 있으면 순위 상관이 높게 나오는 지표라 범주별 순위 문제에는 둔감합니다(같은 절 끝의 쌍 뒤집힘은 30% 잡음에서 15.6–18.8%).</li>
+<li><strong>표 4의 방향성.</strong> 무작위 잡음 5%p당 &quot;광고 범위 밖&quot; 비율이 약 1.0pp(적합 기울기 0.20) 오릅니다. 분류기 오류가 무작위에 가깝다고 가정하면 오류 12.9%에서 65.07 → 67.7(체계적 잡음 모형이면 66.7), 소분류 오류 24.6%에서는 70.0(68.3)이 됩니다. 곧 65.1%는 분류 오류로 인해 1.7–5pp 정도 위로 치우쳤을 수 있습니다. 선형 보간한 외삽이라 근거는 약하고, 방향은 &quot;과대&quot;입니다. 논문의 &quot;방향과 크기가 보존된다&quot;는 결론은 이 범위에서 유지됩니다.</li>
+</ul>
+<h2>3. Obs. 1·2 (주제 분포)</h2>
+<ul>
+<li><strong>광고 범위 정의가 한 사람 판단입니다.</strong> 한 저자가 벤치마크 초록과 HF README로 광고 주제를 붙이고, 다른 한 저자가 반복해 벤치마크 단위 일치도 91.7%를 얻었습니다. 91.7%는 11/12, 22/24, 33/36 중 하나라 평가 단위 수가 12–36개라는 뜻이며, 벤치마크 수준 일치입니다. 65.1%는 문항 가중입니다(큰 벤치마크의 광고 범위 하나가 결과를 좌우). 일치도 κ와 불일치 벤치마크는 없습니다.</li>
+<li><strong>Obs. 2의 산술.</strong> KMMLU가 &quot;STEM 76.1%&quot;라는 문장은 그림 4의 Science 16.2%와 Tech. 59.9%의 합과 일치합니다. 여기서 STEM은 과학 + 기술 대분류입니다. 그림 2·4의 분포는 분류기 출력의 비율이라 §2의 오류와 같은 한계를 갖습니다. 부록 C.2.2의 잡음 모의에서 주도 영역과 쌍별 순서 92.3%가 유지된다고 합니다.</li>
+</ul>
+<h2>4. Obs. 3: 범주별 순위 (표 17·18)</h2>
+<h3>4.1 재계산</h3>
+<p>표 17(영어)의 15개 모델 x 11개 범주 정확도에서 다시 구했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>논문</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델별 순위 범위 중앙값(주제 6 / 기술 3 / 문화 2)</td>
+<td>5 / 3 / 2</td>
+<td>5 / 3 / 2 일치</td>
+</tr>
+<tr>
+<td>과학 대 예술·스포츠에서 순서가 뒤집힌 모델쌍</td>
+<td>29.5%</td>
+<td>31/105 = 29.52% 일치</td>
+</tr>
+</tbody>
+</table>
+<h3>4.2 해석에서 약해지는 곳</h3>
+<ul>
+<li><strong>순위 범위는 범주 수가 많을수록 커집니다.</strong> &quot;주제 5 &gt; 기술 3 &gt; 문화 2&quot;는 차원마다 범주 수가 6, 3, 2인 것과 겹칩니다. 주제 6개에서 같은 수만 고르는 모든 조합으로 맞추면, 범주 3개(20개 조합)의 모델별 순위 범위 중앙값의 중앙값은 2.5(최소 2, 최대 4)이고 범주 2개(15개 조합)는 1.0(최소 1, 최대 2)입니다. 이에 비해 기술(3개)은 3, 문화 특수성(2개)은 2입니다. 곧 <strong>범주 수를 맞추면 기술과 문화 특수성이 주제보다 같거나 더 순위를 흔듭니다.</strong> &quot;주제 차원에서 순위가 가장 불안정하다&quot;는 서술은 범주 수 효과이고, 차원 간 비교 근거가 되지 못합니다(<code>report/figures/own_rank_range.png</code>).</li>
+<li><strong>29.5%는 15개 주제 쌍 중 가장 큰 값입니다.</strong> 주제 쌍 15개의 뒤집힘 비율은 최소 6.7%, 중앙값 16.2%, 최대 29.5%입니다. 본문은 최대 쌍을 대표로 썼습니다. 기술 차원 쌍 3개는 20.0%, 14.3%, 21.0%입니다.</li>
+<li><strong>한국어는 훨씬 안정합니다.</strong> 표 18에서 순위 범위 중앙값은 주제·기술·문화 모두 1이고 주제 평균 순위 범위는 2.13(영어 4.27)이며, 과학 대 예술·스포츠 뒤집힘은 3/105 = 2.9%, 주제 쌍 최대 14.3%입니다. 본문 &quot;한국어에서도 비슷한 추세&quot;(§4.2, 그림 15)는 질적으로만 맞고 크기는 영어의 절반 이하입니다. 그림 7(표집 전략별 평균 순위)도 한국어 쪽이 거의 평평합니다.</li>
+</ul>
+<h3>4.3 표본 오차 안인가</h3>
+<ul>
+<li><strong>칸별 문항 수 역산.</strong> 표 19(영어)와 표 20(한국어)의 칸 값은 k/n(%)이라, 모델 15–16개의 값이 모두 소수 첫째 자리까지 k/n으로 맞는 가장 작은 n을 찾으면 칸의 문항 수가 정해집니다(소분류·형식당 최대 150개 표집이라 n이 크지 않아 식별됩니다). 영어 소분류 64칸의 중앙값 n은 622, n &lt; 30이 6칸(조각 14–29), 한국어 61칸의 중앙값은 238, n &lt; 30이 11칸(예: 한국어 Culture/Holiday 1, HASS/Family 1, Tech./Coding 2, Science/Astronomy 6, Science/Statistics 6, Social Intelligence/Value/Alignment 5)입니다. 이런 칸의 모델 순위는 표 19·20에서 읽을 수 없습니다. 거친 범주(표 17·18)는 소분류 칸 n의 합(영어 Art &amp; Sports 2,080, Science 6,880 등)으로 어림했습니다. 다중 라벨 중복이 있어 이 합은 문항 수를 과대 추정하고, 소분류 가중 평균은 표 17 값과 평균 1–4pp, 최대 6.3pp 어긋나 대략치입니다.</li>
+<li><strong>뒤집힌 31쌍이 오차 밖인가.</strong> Art &amp; Sports 2,080문항, Science 6,880문항으로 보고, 한 쌍의 순서가 두 범주 모두에서 95%(독립 이항 근사)로 구분될 때만 &quot;확실한 뒤집힘&quot;으로 세면 31쌍 중 19쌍(61%)입니다. 문항 수를 1,000으로 보면 14쌍, 2,000이면 15쌍입니다. 곧 <strong>뒤집힘의 약 40%는 두 범주 모두 아닌 한쪽이라도 오차 안</strong>이고, 나머지 60%는 문항 수 추정이 맞다면 오차 밖입니다. 같은 문항으로 평가한 모델끼리는 정확도가 양의 상관이라 짝 SE가 독립 근사보다 작아, 구분되는 쌍은 더 많을 수 있습니다. 문항별 결과가 없어 거기까지는 가지 못했습니다.</li>
+<li><strong>프로필 격차 4.70 / 5.02 / 4.49pp(그림 6).</strong> 그림 6의 주제 프로필은 소분류 14개 안팎(Art., Daily, Tradition, Econ. 등)을 쓰고, 논문은 &quot;전체 정확도&quot;의 정의를 적지 않습니다. 표 17의 거친 범주 값과 세 가지 대리 정의(주제 6개 평균, 기술 3개 평균, 전체 평균)로 전체 정확도 5pp 이내 쌍(25–29쌍)을 골라 다시 계산하면 주제 4.3–4.7, 기술 5.0–5.1로 논문의 4.70, 5.02와 가깝고, 문화는 3.7–5.8(논문 4.49), 전체 격차 중앙값은 1.5–2.2(논문 1.24)입니다. 재현은 대략이며 최대값(논문 8.46, 7.86)은 거친 범주에서 7.6–8.2입니다. 순수 표집 잡음의 기댓값(정규 근사, 6개 주제 범주 평균 절대 차이 = 0.798 x SE)은 추정 문항 수에서 0.84pp(범주당 n = 300이면 3.1pp, n = 100이면 5.4pp)입니다. 곧 <strong>거친 범주의 프로필 격차 4–5pp는 잡음으로는 설명되지 않습니다</strong>(소분류 n이 작은 칸의 격차는 잡음으로 설명될 수 있음). 이 항목은 논문 주장을 지지합니다.</li>
+<li><strong>표 19에는 모델 열이 16개입니다.</strong> 열 머리에 Mixtral-8x22B-Instruct-v0.1이 있고(영어 표 19), 본문, 표 17·21·23, 한국어 표 20은 15개 모델입니다(Gemma3-4B 포함). 8x22B 결과는 다른 곳에 없습니다.</li>
+</ul>
+<h2>5. Obs. 4: 표집 전략 (표 21·22)</h2>
+<h3>5.1 재계산</h3>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>논문</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>영어 모델별 점수 범위 평균 / 최대</td>
+<td>3.39 / 4.95pp</td>
+<td>3.71 / 5.30pp (최대 Qwen3-14B)</td>
+</tr>
+<tr>
+<td>한국어 모델별 점수 범위 평균 / 최대</td>
+<td>4.95 / 7.25pp</td>
+<td>4.97 / 7.80pp (최대 OLMo3.1-32B)</td>
+</tr>
+</tbody>
+</table>
+<p>한국어 평균만 일치하고 영어 평균·최대와 한국어 최대는 표 21·22에서 맞지 않습니다. 표는 100회 평균값이라 인쇄 반올림의 영향은 0.1pp 이하입니다. 논문 정의가 다를 수 있으나 본문에 적혀 있지 않습니다. 참고로 한국어 7.25pp는 전략 평균을 뺀 최대 범위(Gemma3-4B)와 같은 값입니다.</p>
+<h3>5.2 점수 이동의 대부분은 모두가 같이 움직입니다</h3>
+<ul>
+<li>전략 평균 정확도는 영어 Random 60.8, Stratified 57.5, Chatbot Arena 60.4, MixEval 59.2%로, Stratified가 3.3pp 낮습니다(한국어 52.8 / 52.4 / 48.4 / 51.3%). 이것은 모든 모델이 같이 내려가는 수준 이동이라 순위를 바꾸지 않습니다.</li>
+<li>전략 평균을 뺀 모델별 이동폭은 영어 평균 1.40pp(원 표 3.71), 한국어 2.05pp(원 표 4.97)입니다(<code>report/figures/own_sampling.png</code>). 순위에 영향을 주는 부분은 원 표의 약 40%입니다.</li>
+<li>전략 간 켄들 타우는 영어 0.88–0.96, 한국어 0.89–0.98입니다. 모델 15개 중 10개의 순위가 전략에 따라 변하지만 최대 변동폭은 영어 3칸(Mistral-Small, OLMo3.1-32B), 한국어 2칸입니다.</li>
+<li>순서가 뒤집히는 모델쌍은 영어 8쌍(전략 간 격차 최대 2.1pp), 한국어 6쌍입니다. 영어는 모두 격차 2.1pp 이내의 쌍입니다. 한국어에는 Gemma3-4B 대 OLMo3-7B(7.5pp 차)가 있고 이것은 Gemma3-4B의 한국어 추출 실패 문제와 겹칩니다(§8).</li>
+</ul>
+<h3>5.3 검정이 무엇을 말하는가</h3>
+<ul>
+<li>순위 분포 차(Mann-Whitney U, BH 보정 후 p &lt; 0.01)가 유의한 &quot;모델-방법 쌍&quot;이 영어 53.3%, 한국어 54.4%라는 결과는, 같은 약 33k(영어) 풀에서 1,000문항을 100번 뽑은 집합 사이의 비교입니다. 유의성은 반복 횟수(100)와 풀 크기에서 오고, 실제 평가 한 번에서의 순위 변화 가능성과는 다릅니다.</li>
+<li>반복당 문항 1,000개의 점수 표준편차는 p = 0.6에서 약 1.55pp입니다. 100 대 100 Mann-Whitney가 80% 검정력으로 잡는 이동은 약 0.40 SD(2.8 x sqrt(2/100) = 0.40), 곧 약 0.6pp입니다. 그래서 0.6pp 넘는 평균 이동은 거의 다 &quot;유의&quot;가 되고, 이는 순위가 실무에서 바뀐다는 뜻이 아닙니다.</li>
+<li>실무의 질문은 &quot;1,000문항 평가 한 번에서 이웃 순위가 구분되는가&quot;입니다. 독립 이항 근사로 인접한 모델 14쌍 중 95%로 구분되는 쌍은 영어 Random 4, Stratified 3, Chatbot Arena 3, MixEval 3, 한국어는 3, 3, 2, 2개뿐이고, 인접 격차의 중앙값은 1.2–2.5pp입니다. 짝지은 비교(같은 문항)에서 불일치 문항이 20%이면 임계는 약 2.8pp로 줄지만 중앙값은 여전히 그 아래입니다. 곧 <strong>&quot;구성이 순위를 바꾼다&quot;는 평균 순위(100회 평균)의 변화에 대해서는 옳고, 한 번의 평가에서 이웃 순위는 표집 잡음만으로도 바뀝니다.</strong> 둘을 구별해 인용해야 합니다.</li>
+</ul>
+<h2>6. Obs. 5: 맞춤 평가 (표 1, 16, 23)</h2>
+<ul>
+<li><strong>표 1·16의 상위 5는 표 21–23과 일치합니다.</strong> 맞춤 5개 시나리오와 일반 층화(영어 표 21, 한국어 표 22)의 상위 5를 다시 만들었더니 모두 논문과 같습니다.</li>
+<li><strong>상위 순위 사이의 격차가 매우 작습니다.</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>시나리오</th>
+<th>상위 7 정확도(%)</th>
+<th>인접 격차(pp)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 영어 법률 챗봇</td>
+<td>Qwen3-30B 70.7, Next-80B 69.8, OLMo3.1 62.8, Gemma3-12B 62.0, Llama3-70B 60.7, Qwen3-32B 60.5, Mistral-Small 58.5</td>
+<td>0.9, 7.0, 0.8, 1.3, 0.2, 2.0</td>
+</tr>
+<tr>
+<td>(b) 한국 전통 예술</td>
+<td>Next-80B 79.6, Qwen3-32B 79.5, Mistral-Small 76.4, Llama3-70B 75.9, Gemma3-12B 75.8, Qwen3-30B 73.9, Qwen3-14B 70.4</td>
+<td>0.1, 3.1, 0.5, 0.1, 1.9, 3.5</td>
+</tr>
+<tr>
+<td>(d) 수학 교사</td>
+<td>Next-80B 46.9, Qwen3-32B 46.8, Qwen3-30B 45.1, Qwen3-14B 42.0, Qwen3-4B 41.3</td>
+<td>0.1, 1.7, 3.1, 0.7, 0.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본문이 내세우는 &quot;(a)에서 1위가 일반 층화의 Qwen3-Next에서 맞춤의 Qwen3-30B로 바뀐다&quot;의 근거 격차는 맞춤에서 0.9pp, 일반 층화에서 1.1pp입니다. 95%로 구분하려면(독립 이항 근사, p = 0.7) 0.9pp에 약 19,900문항, 2pp에 약 4,000문항, 5pp에 약 650문항이 필요합니다. 맞춤 평가 집합의 크기는 논문에 없습니다. (a)는 법률 소분류(HASS/Law, 표 19 역산 n = 710), Reasoning 문항 전체, Free-form 문항 전체의 세 부분집합을 같은 가중으로 평균한 값이라(부록 G.2), 점수의 3분의 2가 법률 문항이 아닙니다. 자유 서술 부분은 판정 모델이 적히지 않은 LLM 판정자 점수(0, 0.5, 1)입니다(부록 F.4).</li>
+<li>(b)에서 &quot;Mistral-Small이 상위 3으로 오른다&quot;는 3–5위가 0.6pp 안에 몰린 결과(0.5, 0.1pp)이고, &quot;Qwen3-30B가 탈락&quot;은 1.9pp 아래의 6위로 내려간 것입니다.</li>
+<li>맞춤 세트의 정의 대 이름. (b)의 &quot;한국 전통 예술&quot;은 소분류 Art &amp; Sports의 Architecture, Sculpture, Painting을 고른 것이고 Local 태그나 전통 라벨이 아닙니다. 표 20 역산 n은 Architecture 238, Painting 697, Sculpture 18이며, 부록 G.2대로 주제 수준 층화로 균등하게 뽑으면 Sculpture가 세트 크기를 54문항 안팎까지 줄일 수 있습니다(논문은 크기를 적지 않아 가능성으로만 적습니다). 그 크기에서 0.1–0.6pp 격차는 의미가 없습니다. 가중치(예: 수학 교사 0.6/0.1/0.3)는 사용자 선언이며 근거가 없습니다. 이는 논문의 Broader Impact가 인정하는 &quot;선택적 보고&quot; 위험과 같은 자리입니다.</li>
+<li>결론의 범위. 이 결과가 보이는 것은 &quot;목표 구성을 바꾸면 순위 후보가 바뀔 수 있다&quot;이고, &quot;맞춤 평가가 더 정확한 선택을 낸다&quot;는 아닙니다. 그 증거(배포 성능과의 비교)는 없습니다.</li>
+</ul>
+<h2>7. 오염 모의 (표 24, 부록 G.4)</h2>
+<p>모델 5개의 모의입니다. OLMoE에 MATH 시험 2k를 미세조정한 &quot;오염&quot; 모델은 MATH에서 0.84(기준 OLMoE 0.10)로 1위이고, 9개 수학 벤치마크를 합친 BenchHub 맞춤 세트에서는 0.22(기준 0.16)로 4위입니다. 격차는 MATH 74pp, BenchHub 6pp이고, 오염이 MATH 시험 부분에만 영향을 줬다고 가정하면 그 부분의 비중은 6/74 = 8.1%입니다. <strong>BenchHub가 오염에 강하다기보다 다른 벤치마크로 희석돼 오염 신호도 함께 약해진 결과</strong>이고, &quot;오염을 찾는다&quot;가 아니라 &quot;오염 모델의 순위를 덜 올린다&quot;입니다. 모델 5개, 한 가지 오염 방식, 한 번의 실행입니다. 부록 D.3의 교차 벤치마크 중복(영어 285쌍: cais/mmlu와 SeaEval/us_eval 약 100, gsm8k와 toolqa 약 100, hendrycks_math와 mmlu 수학 약 80)은 오염이 아니라 이중 계수이며, 영어 표 7 합 250,940문항에 비해 0.1% 수준입니다.</p>
+<h2>8. 한국어 답 추출 (부록 F.3, 표 14·15, 표 18·22)</h2>
+<ul>
+<li>표 15의 &quot;Before&quot;는 100 - %boxed(표 14)와 같습니다: Gemma3-4B 97.99 = 100 - 2.01, OLMo3-7B 66.77 = 100 - 33.23, OLMo3-32B 12.64 = 100 - 87.36. 이것은 규칙 기반 대체 추출로 회수된 분량까지 실패로 센 값입니다(표 14의 rule-based + other).</li>
+<li>표 14의 other(대체 추출 후에도 실패한 비율)는 Gemma3-4B 43.40%, OLMo3-7B 46.90%, 표 15의 &quot;After&quot;는 1.14%, 14.81%입니다. 표 14가 개선 전 파이프라인이라는 설명이 본문에 없어 두 표를 맞출 수 없습니다. 또 본문은 &quot;개선 뒤 모든 모델에서 실패율 15% 미만&quot;이라고 쓰는데 표 14 other는 Gemma3-4B 43.4%, OLMo3-7B 46.9%입니다.</li>
+<li>한국어 표 18·22에는 여전히 Gemma3-4B의 전체 정확도가 19.0%(영어 50.0%), Value/Alignment 6.8%로 나옵니다. 이는 우연 수준 아래이고 추출 실패 부정확이 남은 값으로 보입니다. 논문은 모든 응답을 다시 채점했고 스피어만 0.99라고 하나, 표 17–23과 그림 5–7이 재채점 결과인지는 적혀 있지 않습니다. 문항별 출력이 없어 확인할 수 없습니다.</li>
+</ul>
+<h2>9. 확인하지 못한 것</h2>
+<ul>
+<li>문항별·모델별 응답 파일이 없어 순위 구간(부트스트랩), 짝 검정, 한 번의 평가에서의 순위 안정성은 계산하지 못했습니다(§4.3, §5.3은 해석적 근사). 워크스테이션 R 항목은</li>
+<li>분류기 재라벨링(온도 0.7 샘플링 때문에 같은 문항의 재현성), 판정자 일치도, 다국어 분류기(표 6)는 모델 추론이 필요해 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조(D)와 주장 검증(C)</h1>
+<p>공식 저장소 <code>github.com/rladmstn1714/BenchHub</code>(커밋 <code>be63b4332536599312c0c6ebb0d2c75c4980f5b2</code>, 2026-09-26 작성, 1.6 MB)를 <code>repo/</code>에 얕게 clone해 정적으로만 읽었습니다. <strong>공식 코드는 실행하지 않았습니다.</strong> 필터 한 줄의 동작은 같은 식을 HF 헤더 표본(1,155행)에서 따로 시험했습니다(<code>analysis/code_check.py</code>, 결과 <code>code_check_results.json</code>).</p>
+<p>저장소 구성: <code>pipeline/</code>(재형식화 <code>reformat*.py</code>, 분류 <code>categorize.py</code>), <code>evaluation/</code>(<code>dataset_loader.py</code>, <code>evaluate.py</code>, <code>analyze.py</code>), <code>dataset/</code>(<code>benchmark_info.py</code>, <code>dataset_info.csv</code>), <code>docs/overview.md</code>, <code>.github/workflow/bench-ops.yaml</code>.</p>
+<h2>A. 논문 대 코드 차이 D1–D7</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문(v2)</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>벤치마크 54개 + 출처·라이선스·인용 보고 도구(§2.3 &quot;Responsible reuse&quot;, 부록 B.2)</td>
+<td><code>dataset/dataset_info.csv</code>와 <code>benchmark_info.py</code>는 38개 데이터셋(v1의 38개 벤치마크)이고 TriviaQA를 포함합니다. v2 표 7의 ToolHop, ToolQA, ToolBench, GPT4Tools, BLEnD 영어와 표 8 다국어 전체는 목록에 없습니다.</td>
+<td>인용·라이선스 보고 도구가 v2 규모를 덮지 못함. 도구 사용 계열(ToolBench 77,120문항 포함)과 다국어(444K)가 빠짐</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>사용자가 소분류로 평가 집합을 조립(§2, 부록 B.2)</td>
+<td><code>evaluation/dataset_loader.py</code> <code>load_benchhub</code>의 주제 필터는 <code>any(sub.split('/')[-1].lower() in str(x) for sub in subject)</code>로 행 값 <code>str(x)</code>를 소문자로 바꾸지 않습니다. 데이터의 주제는 <code>['Science/Math']</code>처럼 대문자라, 같은 식을 HF 헤더 표본 1,155행에서 시험하면 <code>'Science/Math'</code>로 거른 결과가 0행입니다(행 값을 소문자로 바꾸면 975행).</td>
+<td>코드 그대로는 소분류 필터가 비어 나올 수 있음(데이터가 대문자인 한). 논문의 맞춤 평가 절차를 이 함수로는 따라 하기 어려움</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>중복 제거 로더: &quot;t-SNE 후 균등 표집&quot;으로 중복을 줄임, 영어는 mpnet-base-v2, 한국어 중복 분석은 다국어 mpnet(부록 B.2.1, D.3)</td>
+<td><code>sampling=True</code> 경로는 <code>json</code>을 가져오지 않고 <code>json.dumps</code>를 호출하며(NameError), 언어와 관계없이 영어 모델 <code>all-mpnet-base-v2</code>로 임베딩하고, <code>uniform_2d_sample(n_samples=len(df))</code>는 격자 칸마다 한 문항을 뽑는 방식이라 유사도 기준 중복 제거가 아니라 2차원 평면 균등 솎아내기입니다.</td>
+<td>중복 제거는 합성 중복 60개 주입 실험(부록 B.2.1)으로만 검증됐고, 한국어 경로는 영어 전용 임베딩을 씁니다</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>HRET로 평가 실행(README, 부록 B.2)</td>
+<td><code>evaluation/evaluate.py</code>의 함수 인자는 <code>skill_type, target_type, subject_type</code>인데 본문은 정의되지 않은 <code>skill, target, subject</code>를 읽고, <code>__main__</code>은 <code>skill=</code>, <code>target=</code>, <code>subject=</code> 키워드로 부르므로 TypeError입니다. <code>llm_eval.evaluator</code>는 외부 HRET입니다.</td>
+<td>문서의 평가 진입점이 그대로 돌지 않음. 논문 실험에 쓴 평가 코드는 아님</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>범주별 정확도·순위, 표집 전략 시뮬레이션, 분류 잡음 모의, 맞춤 평가 계산(§4, 부록 C.2, G)</td>
+<td><code>evaluation/analyze.py</code>는 &quot;TBD&quot; 두 줄입니다. README도 &quot;Category-Wise Performance Analysis (TBA)&quot;라고 적습니다. 15개 모델 평가 스크립트, 추출·채점 코드, 순위 통계 코드, 표 21–24 결과 파일이 저장소에 없습니다.</td>
+<td><strong>§3–4의 주장 전부는 공개 코드나 결과 파일로 다시 만들 수 없습니다</strong>(이 분석의 재계산은 인쇄된 표 기준). 부록 B 각주 4는 &quot;채택되면 공개&quot;라고 적었고 저장소는 공개돼 있으나 분석 코드는 비어 있음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>분류기 BenchHub-Cat-7B, 문항별 라벨(부록 C.1)</td>
+<td><code>pipeline/categorize.py</code>는 <code>temperature=0.7, top_p=0.9</code>로 샘플링하고(<code>logprobs=1</code>), 이 스크립트가 만드는 것은 질의 설명(근거) 텍스트 <code>generated</code>이고, 논문 부록 C.1.1의 범주 생성 단계(근거를 입력으로 주제·기술·대상 라벨을 출력)와 라벨 파서, General/Local 이진 변환은 코드에 없습니다. <code>pd</code>도 가져오지 않습니다. 모델 저장소(<code>BenchHub/BenchHub-Cat-7b</code>)의 마지막 수정은 2025-06-06입니다.</td>
+<td>같은 문항의 라벨이 실행마다 다를 수 있음(재현성 보고 없음). v2의 이진 문화 특수성 0.986이 어떤 코드로 계산됐는지 알 수 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>문화 특수성(General/Local), 도구 사용, 답 형식</td>
+<td>저장소 README와 HF 카드는 v1 용어(Subject, Skill, Target)와 v1 제목을 씁니다. 로더는 <code>target</code>을 <code>str(x).lower().replace('cultural','local')</code>로 바꿔 비교합니다(데이터는 'Cultural', 논문은 'Local').</td>
+<td>판본 혼재. 논문과 데이터 용어가 다름</td>
+</tr>
+</tbody>
+</table>
+<p>추가 관찰: <code>classify_intent</code>는 GPT-4 응답을 <code>eval()</code>로 해석합니다(LLM 출력에 대한 코드 실행). 논문의 부록 C.2.5가 말하는 의도 해석 모듈이 이것이며, 평가 의도 분류의 정확도 검증은 논문에 없습니다.</p>
+<h2>B. 주장 검증 C1–C10</h2>
+<p>판정: 재현(인쇄 값이 다시 계산과 일치), 해석 약함(수치는 맞으나 결론이 수치만큼 강하지 않음), 확인 불가(문항별 자료·코드 없음), 불일치.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>54개 벤치마크, 839K 문항, 10개 언어(초록, §2.2)</td>
+<td>해석 약함</td>
+<td>합 395,271 + 444,402 = 839,673은 맞음. 영어·한국어 320k(그림 2)와 표 7 합 395K의 약 75k 차이는 설명 없음. G-MMLU 영어·한국어 두 벌이 합계에 들어 있어 MMLU와 중복 가능. 4개 항목이 55%(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>영어 문항 65.1%가 광고 범위 밖(Obs. 1, 그림 3b)</td>
+<td>확인 불가, 방향은 견고</td>
+<td>벤치마크별 표 없음. 광고 범위는 한 저자의 판단이고 일치도 91.7%는 벤치마크 수준. 분류 오류가 무작위이면 1.7–5pp 과대 가능(표 4 외삽, <code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>비슷한 목적의 벤치마크의 구성이 다름, KMMLU 76.1% STEM(Obs. 2, 그림 4)</td>
+<td>재현(산술)</td>
+<td>16.2 + 59.9 = 76.1. 분포는 분류기 출력</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>영어 모델별 순위 범위 중앙값 5/3/2, 과학 대 예술·스포츠 29.5% 뒤집힘(Obs. 3)</td>
+<td>재현, 해석 약함</td>
+<td>5/3/2 일치, 31/105 = 29.5% 일치. 범주 수를 맞추면 주제 2.5(3개), 1.0(2개)로 기술 3, 문화 2보다 작아 &quot;주제가 가장 불안정&quot; 근거가 안 됨. 29.5%는 15개 쌍의 최대(중앙값 16.2%). 뒤집힘 31쌍 중 약 19쌍(61%)이 추정 문항 수에서 두 범주 모두 95% 구분</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>전체 정확도 5pp 이내 쌍의 프로필 격차가 훨씬 큼(중앙값 4.70/5.02/4.49, 그림 6)</td>
+<td>대략 재현, 잡음 아님</td>
+<td>거친 범주 대리 정의로 주제 4.3–4.7, 기술 5.0–5.1, 문화 3.7–5.8. 순수 표집 잡음 기댓값은 추정 n에서 0.84pp. 소분류 n &lt; 30 칸은 해당 안 됨</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>표집 전략이 점수·순위를 바꿈, 평균 3.39/4.95pp, 53.3/54.4% 유의(Obs. 4)</td>
+<td>해석 약함</td>
+<td>영어 평균 3.71, 최대 5.30, 한국어 최대 7.80으로 일부 불일치. 이동의 약 60%는 전략 평균 수준 이동(순위 불변). 켄들 타우 0.88–0.98. 유의성은 100회 반복 구조에서 오고 한 번의 평가의 이웃 구분과 다름(1,000문항에서 인접 14쌍 중 2–4쌍만 95% 구분)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>맞춤 평가가 상위 5 후보를 바꿈(Obs. 5, 표 1)</td>
+<td>재현, 해석 약함</td>
+<td>상위 5는 표 21–23과 일치. 1위 교체 격차 0.9pp, 3–5위가 0.6pp 안, 집합 크기·판정자 불명. (a) 점수의 3분의 2는 법률 문항이 아님</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>분류기 정확도 0.871/0.967/0.986, 1.5%까지 내성(표 3, 부록 C.2)</td>
+<td>해석 약함</td>
+<td>307문항, 속성별 n 미보고(Wilson 최선 구간 주제 [0.827, 0.903]), 정의가 관대함, 사람 재검증 F1 0.754(소분류, 232문항, 주석자 1명). 실제 오류 12.9%는 &quot;1.5%까지&quot; 기준과 다름</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>한국어 순위 이동이 추출 실패 때문이 아님, 재채점 스피어만 0.99(부록 F.3, 표 14·15)</td>
+<td>확인 불가, 표 불일치</td>
+<td>표 15 &quot;Before&quot; = 100 - %boxed이고 표 14 other는 Gemma3-4B 43.4%로 표 15 &quot;After&quot; 1.14%와 맞지 않음. 표 18·22의 Gemma3-4B 한국어 19.0%는 재채점된 값으로 보기 어려움</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>오염 모의에서 BenchHub가 강건함(부록 G.4, 표 24)</td>
+<td>해석 약함</td>
+<td>오염 모델 순위 MATH 1위, BenchHub 4위. 격차 74pp 대 6pp(8.1% 희석). 모델 5개, 오염 방식 한 가지, 1회</td>
+</tr>
+</tbody>
+</table>
+<h2>C. 판정 요약</h2>
+<ul>
+<li><strong>믿고 쓸 수 있는 것:</strong> 표 17, 21–23의 인쇄 수치와 본문 수치의 대부분(순위 범위, 뒤집힘 비율, 표 1의 상위 5), KMMLU 산술, &quot;구성에 따라 주제 분포가 크게 다름&quot;의 방향, &quot;거친 범주의 프로필 격차는 표집 잡음으로 설명되지 않음&quot;.</li>
+<li><strong>약한 것:</strong> 차원 간 순위 불안정 비교(범주 수 혼입), 표집 전략 실험의 &quot;유의&quot; 비율(반복 횟수가 만든 유의성), 맞춤 평가의 1위 교체, 분류기 신뢰도(작은 검증 집합, 관대한 정의, 단일 주석자), 오염 강건성(희석).</li>
+<li><strong>확인 불가:</strong> 65.1%, 한국어 재채점, 판정자 정확도, 문항별 순위 구간. 공개 코드는 §3–4 분석을 담지 않습니다(D5).</li>
+</ul>
+</section></body></html>
