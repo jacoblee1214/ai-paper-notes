@@ -1,0 +1,863 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PostMesh 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>PostMesh: Self-Rewarded Preference Post-Training for Flow-Based Artist Mesh Generation (arXiv:2611.34319) 분석 리포트</h1>
+<p class="meta">Gihyun Kwon · arXiv v1(2026-11-25, 하나뿐) · 학회 표기 없음 (arXiv) · CC BY 4.0 · 인쇄된 표 재계산, 식 유도 검산(sympy), 통계 점검 · PostMesh 코드 없음, 기반 MeshFlow 코드는 정적으로만 읽음 · 분석일 2026-12-10 · 학습·추론·설치·코드 실행·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 하는 논문인가:</strong> 빠른 flow 기반 아티스트 메시 생성기(MeshFlow)를, 밀집 입력과 출력에서 계산하는 규칙 보상(실루엣 IoU, 깊이 일치, 사각형 띠 QS, 위상 점수 TS, sliver, 꼭짓점 차수, 조각, 면 수)으로 채점해 LoRA로 후학습합니다. 손실은 Diffusion-DPO 형태의 쌍별 손실을 여러 패자로 가중 평균하고 승자 우도 항(RPO)을 더한 것입니다(식 9–12).</li>
+<li><strong>개선은 보상에 직접 들어간 지표에서 큽니다:</strong> MeshFlow 대비 QS +72.5%, TS +22.8%, Frag +12.9%, 그러나 정답 메시 대비 CD·HD·ECD는 +2.3%, +1.3%, +0.3%. 보상에 없는 후처리 지표(루프 세분화 자기교차 3.43% → 1.50%, 비다양체 모서리 11.04% → 4.78%)는 크게 좋아져 보상 과적합만은 아닙니다. 다만 정답 아티스트 메시 자체의 QS·TS 기준선이 없습니다.</li>
+<li><strong>&quot;AR과 같거나 낫다&quot;는 가장 약한 AR 상대로는 맞고 가장 강한 AR(Mesh Silksong)에는 4/10:</strong> 지표 10개 평균 승패는 FastMesh 9, MeshAnything 7, MeshAnything V2 7, Silksong 4(MeshFlow 10). QS 0.804 대 0.790의 차이는 객체별 SD가 0.0875 이하여야 유의합니다. 속도는 10.7–186배(배치 1, L40S)로 지지됩니다.</li>
+<li><strong>블라인드 VLM 선호는 4개 상대에서 유의, Silksong 상대 62.5%는 경계:</strong> 객체 60개 기준 구간 [49.9, 73.7], p 0.053. 판정자(Claude Opus 5.5)와 사람 아티스트의 일치도가 없고 판정 기준이 보상 항과 겹칩니다.</li>
+<li><strong>제목의 기여(다중 음성, 게이팅)에는 절제가 없습니다:</strong> 식 (11)은 쌍별 손실의 가중 평균이라 패자가 늘어도 승자 쪽 기울기가 커지지 않고(초기 β/4), 목록식 softmax(K = 3에서 1.5배)와 다릅니다. RPO는 초기 기울기의 0.2%입니다. 표 2는 보상 항 제거와 다른 목적함수(RAFT, Flow-GRPO)만 비교하며 RAFT·Flow-GRPO의 절대 QS는 다른 집합의 기반 모델보다 낮습니다.</li>
+<li><strong>재현 정보가 모자랍니다:</strong> 식 (13)의 가중합이 인쇄 그대로 1.10, 보상 앵커 값 없음, 면 수 목표 계수(4.60, 0.471)의 출처 없음, 샘플링 배치 크기 없음(배치 1이면 학습이 19–22 GPU-h, 논문은 약 10), PostMesh 코드·체크포인트 없음. 단일 학습·단일 시드라 분산이 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 추론, 설치, 공식 코드 실행, 가중치 다운로드는 하지 않았습니다.</strong> 재계산은 모두 CPU 1초 안팎, 메모리 약 12 MB입니다.</li>
+<li><strong>공개된 것:</strong> 기반 MeshFlow 코드(FAIR 비상업 연구 라이선스)와 체크포인트(받지 않음). PostMesh의 코드, 설정, 체크포인트는 찾지 못했습니다.</li>
+</ul>
+<h2>그래프 (직접 그린 차트)</h2>
+<p><img src="figures/own_overlap.png" alt="개선율과 보상의 겹침" /></p>
+<p class="cap">MeshFlow 대비 개선율. 빨강은 보상 항에 직접 들어간 지표, 주황은 일부 겹침, 파랑은 정답 메시 대비 지표, 초록은 후처리 지표.</p>
+<p><img src="figures/own_wins.png" alt="표 1 승패" /></p>
+<p class="cap">표 1의 10개 품질 지표에서 PostMesh의 평균값 승패. 크기와 유의성은 보지 않았습니다.</p>
+<p><img src="figures/own_vlm.png" alt="VLM 선호율" /></p>
+<p class="cap">VLM 선호율과 95% 구간. 굵은 주황은 객체 60개 기준, 가는 파랑은 순서 120번을 독립으로 센 낙관적 구간.</p>
+<p><img src="figures/own_loss.png" alt="손실의 기울기 척도" /></p>
+<p class="cap">승자 오차에 걸리는 DPO 기울기와 RPO 기울기(왼쪽), 표본 잡음 수준의 밀도(오른쪽).</p>
+<p><img src="figures/own_ablation.png" alt="표 2의 Frag 변화" /></p>
+<p class="cap">표 2의 Frag 변화와 표본 오차 띠(재학습 변동은 포함되지 않음).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: PostMesh: Self-Rewarded Preference Post-Training for Flow-Based Artist Mesh Generation (arXiv:2611.34319)</h1>
+<p>Gihyun Kwon(단독 저자, 소속 Amazon, 각주 &quot;Work done outside Amazon&quot;). arXiv v1(2026-11-25)뿐이고 다른 판은 없습니다(API와 abs 페이지에서 판 목록 확인, 제목 동일). arXiv comment·journal_ref 없음, 분류 cs.CV, 라이선스 CC BY 4.0. 학회 표기는 없습니다(NeurIPS 2026 공식 목록에 없음, 2026-12-10 확인). 분석일 2026-12-10. 인용 위치는 v1 PDF의 절·식·표 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>아티스트 메시(꼭짓점이 적고 사각형 위주이며 edge loop로 배치된 메시)를 밀집 3D 입력에서 만드는 모델은 대부분 자기회귀(AR)라 메시 하나에 수십~수백 초가 걸립니다(초록, §1). Diffusion·flow 계열은 병렬로 한 번에 생성해 빠르지만 길고 가는 삼각형과 조각난 부품이 남아 AR 최고 모델보다 질이 낮습니다(§1, 그림 1). 이 결함은 디코딩 뒤의 메시에서만 보여서 flow matching 손실이 보지 못합니다(§1, §3.1). AR 쪽은 토큰 우도에 DPO·RL을 걸어 후학습으로 질을 올려 왔지만(DeepMesh, Mesh-RFT, QuadGPT, Mesh-Pro), flow 기반 아티스트 메시 생성기에는 후학습이 없었다는 것이 저자의 출발점입니다.</p>
+<p>저자의 접근: 정답 아티스트 메시를 더 모으지 않고, 기반 모델(MeshFlow, Li 외, CVPR 2026, arXiv:2606.04621)이 만든 자기 샘플을 입력과 출력만으로 계산하는 규칙 보상으로 채점해 LoRA로 선호 최적화합니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 설정 (§3.1, 부록 A, 표 3)</h3>
+<ul>
+<li>기반: MeshFlow. 아티스트 메시를 꼭짓점별 잠재 z0로 압축하는 MeshVAE + 밀집 입력의 표면 표본 c에 조건화한 rectified-flow 트랜스포머 v_θ(z_σ, σ, c)가 ε − z0를 예측, z_σ = (1−σ)z0 + σε. 고정된 디코더가 z0를 꼭짓점·모서리·3-클리크 면으로 바꿉니다(§3.1).</li>
+<li>&quot;geometry mode&quot;(밀집 메시 조건만 사용)로 쓰고, LoRA는 self-attention attn1(q, k, v, out)과 MLP(fc1, fc2)의 96개 모듈에만 겁니다(rank 32, α 64). 교차 주의 attn2 어댑터는 기울기가 정확히 0이라 뺍니다(부록 A). 샘플러는 공개된 28단계 ODE, guidance 1.0(표 3).</li>
+<li>학습: 2라운드. 라운드마다 새 입력 1,000개(2,000개 풀에서), 입력마다 샘플 16개, 갱신 1,000회(배치 입력 4개), L40S 1장, 총 약 10 GPU-h(표 3, 표 7, §4.1). 1라운드는 이른 판의 보상과 게이트(실루엣·깊이 항 없음), 2라운드는 최종 판(부록 A).</li>
+</ul>
+<h3>2.2 아티스트 메시 보상 (§3.2, 식 (1)–(8), 부록 C)</h3>
+<p>렌더와 메시 통계로 계산하는 항 9개의 가중합입니다. 입력 일치 항은 8개 고정 시점(방위각 0°–315° 간격 45°, 고도 20°)에서 계산합니다.</p>
+<table>
+<thead>
+<tr>
+<th>항</th>
+<th>정의</th>
+<th>식</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>실루엣 IoU</td>
+<td>출력과 입력 실루엣의 IoU</td>
+<td>(1)</td>
+</tr>
+<tr>
+<td>깊이 일치</td>
+<td>두 실루엣이 겹친 픽셀의 평균 깊이 차(경계 상자 대각선 단위)</td>
+<td>(2)</td>
+</tr>
+<tr>
+<td>사각형 띠 QS</td>
+<td>병합된 사각형 중 고리이거나 길이 4 이상인 띠에 놓인 비율</td>
+<td>(3)</td>
+</tr>
+<tr>
+<td>테셀레이션 TS</td>
+<td>Mesh-RFT 위상 점수 0.4τ1 + 0.2τ2 + 0.3τ3 + 0.1τ4</td>
+<td>(4)</td>
+</tr>
+<tr>
+<td>가는 삼각형</td>
+<td>최소각 5° 미만 삼각형의 면적 비율</td>
+<td>(5)</td>
+</tr>
+<tr>
+<td>꼭짓점 차수</td>
+<td>차수 ≤ 2 또는 ≥ 10인 꼭짓점 비율</td>
+<td>(6)</td>
+</tr>
+<tr>
+<td>작은·떠다니는 조각</td>
+<td>log(1 + n_tiny), 면적 1% 미만 stray 조각의 면적 비율</td>
+<td>§3.2.6</td>
+</tr>
+<tr>
+<td>면 수 한도</td>
+<td>r_fc = clip(1 −</td>
+<td>log2(F/F_t)</td>
+</tr>
+</tbody>
+</table>
+<p>전체 보상은 식 (8) 그리고 부록 C 식 (13)의 가중합(실루엣·깊이 각 0.2, QS 0.15, TS 0.1, sliver·valence 각 0.05, 0.1(t_tiny + t_stray)로 묶어 쓴 작은 조각 항, 면 수 0.15). 입력 일치 항 외의 항은 &quot;두 고정 앵커 사이를 [0, 1]로 선형 사상&quot;한다고 하지만 앵커 값은 어디에도 없습니다. 면 수 목표는 F_t = exp(4.60 + 0.471 ln F_ref8)이고 F_ref8은 사전학습 모델 샘플 8개의 중앙값 면 수입니다(부록 C).</p>
+<h3>2.3 게이팅 알고리즘 (§3.3, 부록 B, 표 4)</h3>
+<p>같은 입력의 16개 샘플끼리 비교해 상대 기준으로 거릅니다. 샘플이 게이트에서 떨어지는 조건: 입력까지의 Chamfer·Hausdorff 거리가 그룹 중앙값의 1.15배 초과, 뒤집힌 면 비율이 그룹 중앙값 + 0.02 초과, 작은 조각이 그룹 중앙값 1.5배 + 5 초과, 실제 부품 수가 중앙값의 0.5배 미만, 디코딩 실패. 승자 w는 게이트를 통과한 샘플 중 보상 최고, 패자는 게이트 실패 샘플 전부(가중 1)와 w보다 보상이 0.5 표준편차 넘게 낮은 통과 샘플(가중 = w와의 보상 차 / 그룹 내 최대 차)입니다. 승자가 패자보다 충실도(CD)·덮임·면 수·중심 이동이 나쁜 쌍은 버립니다. 보상 표준편차 0.01 미만 입력이나 패자가 없는 입력은 건너뜁니다. 갱신당 입력의 패자는 최대 3개(균일 무작위 부분집합).</p>
+<h3>2.4 다중 음성 flow 선호 손실 (§3.4, 식 (9)–(12), 표 7)</h3>
+<ul>
+<li>우도 대리: ℓ_θ(z0) = (1/|z0|) ‖v_θ(z_σ, σ, c) − (ε − z0)‖² (식 9), 입력마다 (ε, σ) 하나를 승자와 패자가 공유. σ = 3u/(1+2u), u ~ U(0,1), [1e−3, 1]로 자름(표 7).</li>
+<li>기준 모델 대비 마진: d_j = [ℓ_θ(w) − ℓ_ref(w)] − [ℓ_θ(l_j) − ℓ_ref(l_j)] (식 10).</li>
+<li>손실: L_DPO = Σ_j ω_j φ(d_j) / Σ_j ω_j, φ(d) = softplus(β d/2) = −log σ(−β d/2) (식 11, §3.4.4), 전체 L = L_DPO + γ ℓ_θ(w) (식 12). β = 2000, γ = 1.0, AdamW lr 1e−4(표 7).</li>
+<li>저자는 이것을 &quot;Diffusion-DPO + 여러 패자 + RPO 우도 항&quot;이라고 소개합니다(§1). RPO 항을 뺀 DPO 단독은 &quot;한 번의 학습에서 결론이 나지 않아 효과가 확립되지 않았다&quot;고 적습니다(§3.4.5).</li>
+</ul>
+<h2>3. 실험과 결과</h2>
+<h3>3.1 설정 (§4.1, 부록 D)</h3>
+<ul>
+<li>학습 객체는 Objaverse(면 100k 이하), 2,000개 풀. 평가는 별도 300개(표 1), 절제는 또 다른 200개(표 2), VLM 선호 검사는 300개와 별개의 60개(§4.3). &quot;테스트 객체에는 대응하는 아티스트 메시가 있다&quot;(§4.1). 밀집 입력이 어떻게 만들어졌는지(Objaverse 원본 메시인지 별도 처리인지)는 적혀 있지 않습니다. 밀집 입력의 평균 면 수는 95,091(표 5).</li>
+<li>기준선: AR 4개(FastMesh V4K, MeshAnything, MeshAnything V2, Mesh Silksong)와 기반 MeshFlow. 속도는 L40S 1장, 배치 1(부록 D).</li>
+<li>지표: CD, HD, ECD(정답 아티스트 메시 대비), QS, TS, DFF, Frag(위상 지표), SI, NME, UV∆(보상에 직접 없는 후처리 지표), Faces, s/mesh, VLM 선호율.</li>
+</ul>
+<h3>3.2 주요 수치</h3>
+<table>
+<thead>
+<tr>
+<th>결과</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QS</td>
+<td>MeshFlow 0.466 → PostMesh 0.804 (AR 최고 Mesh Silksong 0.790)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>TS</td>
+<td>0.575 → 0.706 (Silksong 0.708, MeshAnything V2 0.782)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>DFF</td>
+<td>0.206 → 0.121 (Silksong 0.090)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>Frag</td>
+<td>0.743 → 0.647 (MeshAnything 0.317, Silksong 0.533)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>CD, HD</td>
+<td>2.760 → 2.697, 6.169 → 6.089 (AR 중 최저 CD는 Silksong 2.981)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>루프 세분화 뒤 자기교차 면</td>
+<td>3.43% → 1.50%</td>
+<td>표 6</td>
+</tr>
+<tr>
+<td>비다양체 모서리</td>
+<td>11.04% → 4.78%</td>
+<td>표 6</td>
+</tr>
+<tr>
+<td>시간</td>
+<td>MeshFlow 2.17 s, PostMesh 2.53 s, AR 26.98–471.84 s</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>VLM 선호(PostMesh 대 상대)</td>
+<td>FastMesh 92.5, MeshAnything 82.5, MeshAnything V2 72.5, Silksong 62.5, MeshFlow 80.0 (%)</td>
+<td>표 1, §4.3</td>
+</tr>
+<tr>
+<td>절제 (200개)</td>
+<td>구조 항(테셀레이션·sliver·valence) 제거 QS −0.201, SFT 단독 −0.206, RAFT −0.323, Flow-GRPO −0.298</td>
+<td>표 2</td>
+</tr>
+</tbody>
+</table>
+<h3>3.3 평가 설계의 핵심</h3>
+<ul>
+<li>보상에 들어간 QS와 TS를 평가 지표에도 쓰므로, 저자는 &quot;보상 항이 계산하지 않는 성질&quot;(루프 세분화, 비다양체 모서리, UV 전개, 부록 F)과 VLM 판정(§4.3)을 따로 둡니다.</li>
+<li>VLM 판정자는 Claude Opus 5.5이고 프롬프트는 &quot;시니어 3D 아티스트&quot; 역할, 기준은 edge flow·위상, 삼각형 질, 청결(떠다니는 조각·구멍·뒤집힌 면 없음), 입력 충실도입니다(그림 6, 부록 G). 두 후보를 A/B로 보이고 순서를 바꿔 두 번 판정, 객체 점수는 두 순서의 평균입니다.</li>
+</ul>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>03·04에서 본 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>flow 기반 아티스트 메시 생성기의 첫 후학습</td>
+<td>초록, §1, §2</td>
+<td>04 C1</td>
+</tr>
+<tr>
+<td>아티스트 메시 없이 자기 샘플로 학습</td>
+<td>§3.1</td>
+<td>04 C2</td>
+</tr>
+<tr>
+<td>AR과 같거나 더 낫다(대부분의 지표)</td>
+<td>표 1, §4.2</td>
+<td>03 §7, 04 C3</td>
+</tr>
+<tr>
+<td>보상이 아닌 지표도 좋아진다</td>
+<td>표 6, 부록 F</td>
+<td>03 §5, 04 C5</td>
+</tr>
+<tr>
+<td>AR보다 1–2자릿수 빠르다</td>
+<td>표 1, §4.2</td>
+<td>03 §9, 04 C6</td>
+</tr>
+<tr>
+<td>블라인드 VLM 선호</td>
+<td>§4.3, 표 1</td>
+<td>03 §6, 04 C7</td>
+</tr>
+<tr>
+<td>구조 항과 선호 손실이 개선을 만든다</td>
+<td>표 2, §4.5</td>
+<td>03 §8, 04 C8</td>
+</tr>
+<tr>
+<td>다중 음성과 게이팅이 필요하다</td>
+<td>§3.3–3.4</td>
+<td>04 C9 (절제 없음)</td>
+</tr>
+<tr>
+<td>짧은 LoRA 후학습(약 10 GPU-h)</td>
+<td>표 3</td>
+<td>03 §9, 04 C10</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계</h2>
+<p>저자가 적은 것: 아티스트 메시의 단일 기준이 없고 보상은 모두를 위한 정답이 아님, 자동 지표와 VLM 연구는 완전한 측정이 아님(§5), flow 모델이라 시드에 따라 결과가 나빠질 수 있음(부록 I, 그림 7). 그림 7은 실패 사례입니다.</p>
+<p>우리가 본 것(03·04에 근거):</p>
+<ol>
+<li><strong>보상과 평가가 겹칩니다.</strong> 큰 개선(QS +72.5%, TS +22.8%, Frag −12.9%)은 보상 항에 직접 들어간 지표이고, 정답 메시와 비교하는 CD·HD·ECD는 2.3%, 1.3%, 0.3%만 움직였습니다. 보상 아닌 후처리 지표(SI, NME)는 큰 폭 개선(03 §5).</li>
+<li><strong>판정자와 보상이 같은 기준을 봅니다.</strong> VLM 판정 기준(edge flow, sliver, 청결, 뒤집힌 면)은 보상 항과 거의 겹치고, 판정자의 사람 아티스트 일치도 검증이 없습니다(03 §6).</li>
+<li><strong>분산이 없습니다.</strong> 표 1, 2는 단일 학습 + 단일 생성 시드의 평균이고 표준편차·구간·시드 반복이 없습니다. QS 0.804 대 0.790의 차이를 무대응 검정으로 유의하게 하려면 객체별 SD가 0.088 이하여야 합니다(03 §7).</li>
+<li><strong>다중 음성·게이팅·RPO의 절제가 없습니다.</strong> 제목이 내세운 다중 음성 손실이 단일 쌍보다 낫다는 직접 비교가 없습니다(04 C9).</li>
+<li><strong>재현 정보가 모자랍니다.</strong> 코드·프로젝트 페이지 링크가 없고, 보상 앵커 값이 없으며, 식 (13)의 가중합이 1.10입니다(03 §2, 04 N1–N2).</li>
+<li><strong>면 수 목표의 출처 미기재.</strong> F_t의 계수 4.60과 0.471이 어떻게 정해졌는지 적혀 있지 않습니다(03 §2).</li>
+</ol>
+<h2>6. 판본, 학회, 재현 정보</h2>
+<ul>
+<li>판본: v1뿐(2026-11-25). 제목 확인 완료.</li>
+<li>학회: 학회 표기 없음 (arXiv). NeurIPS 2026 공식 목록(<code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>)에 없음(2026-12-10), arXiv comment와 journal_ref 비어 있음.</li>
+<li>코드·데이터: PostMesh 자체 코드, 프로젝트 페이지, 체크포인트는 찾지 못했습니다(논문 본문에 링크 없음, <code>gh api</code> 검색 결과 없음). 기반 MeshFlow는 코드가 공개되어 있습니다(<code>facebookresearch/meshflow</code>, FAIR Noncommercial Research License, 02 자료 표).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관계: PostMesh (arXiv:2611.34319)</h1>
+<h2>1. 계보</h2>
+<p>PostMesh는 새 생성 구조가 아니라 <strong>기존 flow 기반 아티스트 메시 생성기(MeshFlow)를 규칙 보상으로 후학습하는 레시피</strong>입니다. 세 갈래를 합칩니다.</p>
+<ol>
+<li><strong>아티스트 메시 생성의 흐름.</strong> 자기회귀(AR): PolyGen(ICML 2020), MeshGPT(CVPR 2024), MeshXL, MeshAnything(ICLR 2025), MeshAnything V2(ICCV 2025), BPT, EdgeRunner, Meshtron, FastMesh(3DV 2026), Mesh Silksong(ICLR 2026), QuadGPT(ICLR 2026). Diffusion·flow: PolyDiff(arXiv:2312.11417, 이산 확산), MeshCraft(arXiv:2503.23022), TriFlow(arXiv:2606.20131, 최근접 꼭짓점 벡터장 + 잠재 flow matching), MeshFlow(arXiv:2606.04621, MeshVAE + rectified flow, CVPR 2026 하이라이트), PolyFlow(arXiv:2606.30673), LATO(arXiv:2603.06357), LATO.2(arXiv:2607.10623). 속도는 MeshFlow 이전 흐름의 쟁점이었고(MeshFlow 초록: AR은 추론 비용이 메시 크기에 제곱), 질은 AR이 앞섰습니다.</li>
+<li><strong>생성 모델 후학습.</strong> DPO(Rafailov 외, NeurIPS 2023), Diffusion-DPO(Wallace 외, CVPR 2024: 재잡음한 잠재의 노이즈 예측 오차를 로그 우도 대리로 쓰는 쌍별 선호 최적화), RPO(Pang 외, NeurIPS 2024; Liu 외, NeurIPS 2024: 선호 샘플의 우도 항 추가), RAFT(보상 순위로 거른 샘플 SFT), Flow-GRPO(NeurIPS 2025: flow의 ODE를 SDE로 바꿔 GRPO 적용). 3D 쪽: DreamReward(ECCV 2024), DSO(ICCV 2025, 물리 시뮬레이터 피드백), AR 아티스트 메시의 DeepMesh(ICCV 2025, DPO), Mesh-RFT(NeurIPS 2025 스포트라이트, 면 마스크 DPO + 위상 점수, arXiv:2505.16761), QuadGPT(tDPO), Mesh-Pro(CVPR 2026, 온라인 RL).</li>
+<li><strong>동시기 flow 3D 후학습.</strong> DHO(arXiv:2610.01233, 2026-10-01: flow matching 3D 메시 생성의 강화학습 &quot;Dynamic Homing Optimization&quot;, 음성 궤적마다 양성 목표를 짝지어 속도장을 당김), Flow3D-OPD(arXiv:2609.07137, 다중 교사 온폴리시 증류). PostMesh는 이들을 &quot;밀집 기하(등치면) 생성기&quot;의 후학습으로 구분하고(§2) 자신을 &quot;아티스트 메시 flow 생성기의 첫 후학습&quot;으로 한정합니다.</li>
+</ol>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>PostMesh의 변형</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기반 모델, 28단계 ODE, MeshVAE</td>
+<td>MeshFlow(Li 외, 2606.04621)</td>
+<td>geometry mode, 어댑터만 학습</td>
+</tr>
+<tr>
+<td>시간 이동 σ = 3u/(1+2u)</td>
+<td>시간 이동 함수 s·u/(1+(s−1)u)와 같은 형태(s = 3). 이 저장소의 SD3 분석(<code>sd3_rectified_flow/</code>)이 공식 코드의 shift 3.0을 확인</td>
+<td>후학습 잡음 수준 표본기로 사용</td>
+</tr>
+<tr>
+<td>재잡음 후 예측 오차를 우도 대리로</td>
+<td>Diffusion-DPO(2024)</td>
+<td>입력당 (ε, σ) 하나를 승자·패자가 공유, 항목 평균 MSE, T·ω(λ_t) 가중 없음</td>
+</tr>
+<tr>
+<td>기준 모델 대비 마진 d_j</td>
+<td>DPO, Diffusion-DPO의 ℓ_θ − ℓ_ref</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>승자 우도 항(γ ℓ_θ(w))</td>
+<td>RPO(Pang 외; Liu 외 2024)</td>
+<td>γ = 1.0, 효과는 &quot;확립되지 않음&quot;(§3.4.5)</td>
+</tr>
+<tr>
+<td>위상 점수 TS</td>
+<td>Mesh-RFT(2505.16761)의 위상 점수</td>
+<td>보상 항 + 평가 지표</td>
+</tr>
+<tr>
+<td>사각형 고리·띠 QS</td>
+<td>QuadGPT, Mesh-Pro의 quad ring, line 아이디어</td>
+<td>식 (3)으로 새로 정의</td>
+</tr>
+<tr>
+<td>여러 패자와 가중 ω</td>
+<td>쌍별 DPO를 여러 패자로 확장(저자)</td>
+<td>보상 격차 비례 가중, 게이트 실패는 1</td>
+</tr>
+<tr>
+<td>그룹 안에서 상대 게이트</td>
+<td>논문은 출처를 적지 않음(그룹 상대 기준은 GRPO 계열과 같은 발상이라는 것은 우리 추정)</td>
+<td>표 4의 규칙 기반 게이트</td>
+</tr>
+<tr>
+<td>LoRA</td>
+<td>Hu 외(ICLR 2022)</td>
+<td>rank 32, α 64, 96개 모듈</td>
+</tr>
+<tr>
+<td>실루엣·깊이 일치</td>
+<td>렌더 기반 일치 손실의 보상화</td>
+<td>8시점 고정 카메라</td>
+</tr>
+<tr>
+<td>VLM 판정</td>
+<td>논문은 출처를 적지 않음(VLM을 판정자로 쓰는 일반 관례)</td>
+<td>Claude Opus 5.5, 두 순서 판정</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 차이</h2>
+<ul>
+<li><strong>Mesh-RFT(M-DPO, 면 마스크):</strong> 정책이 AR이라 토큰 우도가 있고 면 단위 마스크로 신용 할당을 합니다. PostMesh의 정책은 flow라 우도가 없어 Diffusion-DPO의 오차 대리를 쓰고, 신용 할당은 객체 단위입니다.</li>
+<li><strong>Flow-GRPO:</strong> 온라인 롤아웃 + SDE 변환으로 그룹 상대 이점을 씁니다. PostMesh는 ODE 샘플러를 그대로 두고 오프라인에 가까운 라운드(라운드당 16샘플 수집 후 갱신)로 돌립니다. 두 방법의 직접 비교는 표 2의 한 행이지만 설정이 적혀 있지 않습니다(03 §8).</li>
+<li><strong>DHO(arXiv:2610.01233):</strong> 음성 샘플마다 양성 목표 속도장을 지정하는 순방향 RL. 3D 메시 생성의 flow RL이라는 점에서 가장 가깝고, 이 논문은 DHO를 밀집 기하 대상으로 구분합니다. 같은 기반 모델·평가로 비교한 것은 아니어서 &quot;첫 후학습&quot; 주장은 &quot;아티스트 메시 flow 생성기&quot;로 제한해야 안전합니다(04 C1). 우리는 DHO 본문을 읽지 않았고 초록만 확인했습니다.</li>
+<li><strong>TriFlow, PolyFlow, LATO 계열:</strong> 후학습이 아니라 표현과 생성 구조의 개선입니다. PostMesh는 이들 위에도 얹을 수 있는 직교 방법입니다(저자가 시험하지는 않음).</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><code>sd3_rectified_flow/</code>: rectified flow의 시간 분포, 이동(shift). PostMesh의 σ = 3u/(1+2u)는 같은 이동 함수의 s = 3이고, 후학습 잡음 수준의 선택은 이 분석의 &quot;시간 분포가 손실 값 비교를 막는다&quot;는 논점과 이어집니다(03 §4).</li>
+<li><code>classifier_free_guidance/</code>: PostMesh는 &quot;guidance 1.0&quot;(표 3)이라 CFG가 꺼져 있습니다. 공개된 MeshFlow 코드는 guidance가 1이 아니면 배치를 둘로 늘려 조건·무조건을 모두 계산하며, geometry mode에서는 두 조건이 둘 다 영 벡터라 같은 계산이 반복됩니다(04 D2).</li>
+<li><code>trace_reward_hacking/</code>, <code>reward_hacking_bench/</code>, <code>hack_verifiable_envs/</code>: 보상 해킹 일반론. PostMesh에는 &quot;보상이 계산하는 지표&quot;와 &quot;정답 메시 대비 지표&quot;를 분리한 평가가 있어(부록 F) 이 저장소의 보상 해킹 점검과 같은 질문을 하지만, 정답 아티스트 메시 자체의 지표가 없고 항별 해킹 시험이 없습니다(03 §5).</li>
+<li><code>meanflow/</code>: flow 계열 생성기의 다른 가속(한 스텝)입니다. PostMesh의 속도 이득은 AR 대 flow의 이득이지 단계 수 감소가 아닙니다(28단계 유지).</li>
+<li>DPO 자체의 분석은 아직 이 저장소에 없습니다(읽을 논문 목록 67번, 구현 모드 대기). 03 §3의 유도는 그 분석을 대신하지 않고 PostMesh의 식에 한정합니다.</li>
+<li>이 저장소 밖(읽기만): 이웃 저장소의 로봇 flow 정책 강화학습 분석(<code>flow_policy_gradients</code>, <code>flowdpg</code>)이 flow 정책 후학습의 같은 쟁점(우도 없는 정책에서의 정책 경사 대 선호 대리)을 다룹니다.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PostMesh 코드·프로젝트 페이지·체크포인트</td>
+<td>찾지 못함(논문에 링크 없음, arXiv abs 페이지에 링크 없음, <code>gh api</code> 저장소 검색에서 해당 없음)</td>
+<td>2026-12-10</td>
+</tr>
+<tr>
+<td>MeshFlow 공식 코드</td>
+<td>github.com/facebookresearch/meshflow, 별 549, 마지막 push 2026-09-02, 크기 약 0.5 MB(clone 1.3 MB), 커밋 <code>55f56f60e1bbf98d1c1991670ac998094d5f59ae</code>(2026-06-05)</td>
+<td><code>gh api</code>, 얕은 clone, 정적 읽기만</td>
+</tr>
+<tr>
+<td>MeshFlow 라이선스</td>
+<td>FAIR Noncommercial Research License v1(LICENSE 첫 줄 확인, GitHub는 NOASSERTION으로 표시)</td>
+<td>비상업 연구용</td>
+</tr>
+<tr>
+<td>MeshFlow 체크포인트</td>
+<td>README가 <code>ckpt/meshflow/{config.yaml, model.pth}</code>를 받으라고 함(크기 미확인, 받지 않음)</td>
+<td></td>
+</tr>
+<tr>
+<td>MeshFlow 프로젝트·데모</td>
+<td>mesh-flow.github.io, Hugging Face Space facebook/meshflow(README 기준)</td>
+<td></td>
+</tr>
+<tr>
+<td>MeshFlow 논문</td>
+<td>arXiv:2606.04621(v2, 2026-06-15), CVPR 2026 하이라이트(arXiv comment), CC BY 4.0</td>
+<td>arXiv abs</td>
+</tr>
+<tr>
+<td>Objaverse</td>
+<td>학습·평가 객체의 출처. 이 분석은 받지 않음</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 보상 식 점검, 손실 유도, 보상 해킹 점검, 통계</h1>
+<p>모든 계산은 <code>analysis/pm_recompute.py</code>(결과 <code>pm_results.json</code>, 그림 <code>plot_figures.py</code>)입니다. 입력은 논문 인쇄 표뿐이고 객체별 결과와 생성 메시는 공개되어 있지 않습니다. 결정적 산술과 해석식 구간만 썼고 학습, 시뮬레이션, 모델 추론, 재표집은 하지 않았습니다(실행 1초 안팎, 최대 메모리 12 MB).</p>
+<h2>1. 표 사이의 합치성</h2>
+<ul>
+<li>표 1과 표 5의 MeshFlow, PostMesh 행은 모든 열이 같습니다(TS, QS, DFF, Frag, CD, HD, ECD, Faces, s/mesh).</li>
+<li>표 1의 SI, NME, UV∆는 표 6의 자기교차, 비다양체 모서리, 차트 거리와 같습니다(UV는 표 6이 소수 한 자리로 반올림, 최대 차 0.05).</li>
+<li>본문 서술의 산술: 루프 세분화 뒤 PostMesh/MeshFlow 비율은 뒤집힌 면 0.464(&quot;약 절반&quot;), 자기교차 0.437, 극단 주름 0.410, 비다양체 0.433(&quot;절반 미만&quot;)으로 맞습니다. 차트 거리 70.1 대 84.3은 0.832(&quot;약간 개선&quot;)입니다(§4.2, 부록 F).</li>
+<li>토큰 한도 도달: 51/300 = 17%, 82/300 = 27.3%로 본문과 같습니다(§4.4).</li>
+<li>그림 4의 가중치 ω: 보상 격차 0.048, 0.076, 0.111, 0.211(게이트 통과 패자 중 최대)로 나누면 0.2275, 0.3602, 0.5261, 1.0이고 인쇄값 0.23, 0.36, 0.53, 1.00과 최대 0.004 차이입니다. 게이트 실패 샘플(r = 0.356)은 가중 1로 별도입니다(부록 B). 식과 예가 맞습니다.</li>
+</ul>
+<h2>2. 보상 식 점검</h2>
+<h3>2.1 식 (13)의 가중합이 1.10</h3>
+<p>부록 C 식 (13)을 인쇄된 그대로 읽으면 0.2 + 0.2 + 0.15 + 0.1 + 0.05 + 0.05 + 0.1 + 0.1 + 0.15 = <strong>1.10</strong>입니다(분수 계산 11/10). 본문은 &quot;λ의 합이 1&quot;이라고 합니다(§3.2 식 (8) 뒤). <code>0.1(t_tiny + t_stray)</code>를 두 항의 합 가중 0.1(각 0.05)로 읽으면 1.00이므로 표기 오류일 가능성이 큽니다. 어느 쪽이 맞는지는 알 수 없고, 그림 4의 r 값(0.356–0.749)은 이를 가르지 못합니다. 영향: 두 해석에서 tiny·stray 항의 비중이 두 배 차이이므로 절제의 &quot;−tiny/stray&quot; 행(표 2)의 해석이 달라질 수 있습니다.</p>
+<h3>2.2 앵커가 없음</h3>
+<p>&quot;r_dens를 뺀 각 항은 두 고정 앵커 사이를 [0, 1]로 선형 사상&quot;(§3.2)이라고 하지만 앵커 값이 본문·부록 어디에도 없어 보상 값을 다시 만들 수 없습니다(부록 C는 가중과 면 수 항만 줌). 또 식 (7)·(8)의 면 수 항은 r_fc, 부록 C는 r_dens로 이름이 다릅니다(같은 항으로 읽음).</p>
+<h3>2.3 면 수 목표 F_t</h3>
+<p>F_t = exp(4.60 + 0.471 ln F_ref8)입니다. 표 1의 MeshFlow 평균 면 수 609를 F_ref8의 대용으로 넣으면(대략값) F_t = 2,038로 평균 출력 면 수의 3.35배입니다. 이때 r_fc는 MeshFlow(609)에서 0.303, PostMesh(728)에서 0.406으로, 면 수 항만으로 보상이 0.0154(가중 0.15 포함) 오릅니다. 즉 이 항은 면 수를 늘리는 방향의 압력이고, PostMesh 면 수가 609에서 728(+19.5%)로 늘어난 것과 방향이 같습니다. 고정점(F_t = F_ref)은 5,977면, 밴드 한계 2^2.5 = 5.66배(부록 C의 &quot;22.5&quot;는 2^2.5의 조판 오류로 읽음)입니다.</p>
+<ul>
+<li><strong>계수의 출처가 적혀 있지 않습니다.</strong> 4.60과 0.471은 &quot;정답 아티스트 메시의 면 수를 입력 크기 대비 회귀해서 얻은&quot; 값처럼 보입니다(추정). 사실이라면 &quot;아티스트 메시를 보상과 선택에 쓰지 않는다&quot;(§3.1)는 서술과 충돌하는 정보 누출이고, 아니라면 출처를 적어야 합니다. 어느 쪽인지 확정할 수 없습니다(04 C2).</li>
+</ul>
+<h2>3. 다중 음성 flow 선호 손실의 유도와 대조</h2>
+<p>sympy와 수치 점검(<code>pm_results.json</code>의 <code>loss_derivation</code>).</p>
+<ol>
+<li><strong>형태.</strong> φ(d) = softplus(βd/2)는 −log σ(−βd/2)와 같습니다(차이 0). 패자 하나, ω = 1이면 L_DPO는 Diffusion-DPO(Wallace 외 2024)의 −log σ(−β T ω(λ_t)(…)) 꼴에서 T·ω(λ_t) 가중을 1로 두고 ε-예측 오차를 잠재 항목 평균 제곱 오차로 바꾼 것입니다. 스케일은 βd/2로 정해지므로 PostMesh의 β = 2000을 Diffusion-DPO의 β(SD 1.5에서 5000)와 같은 선에 놓고 비교할 수 없습니다. 항목 수 |z0|와 T·ω를 모르기 때문입니다.</li>
+<li><strong>기울기.</strong> 승자의 오차 ℓ_θ(w)에 대한 기울기는 (β/2)·Σ ω_j σ(βd_j/2)/Σω + γ, 패자 j의 오차에 대한 기울기는 −(β/2) ω_j σ(βd_j/2)/Σω입니다. 세 점에서 기호 미분과 닫힌 식이 5.7e−14 안에서 일치합니다. 승자 기울기와 패자 기울기의 합은 (γ를 빼면) 0입니다.</li>
+<li><strong>패자 수에 따라 커지지 않습니다.</strong> ω 가중 평균(Σω로 나눔)이라 패자가 3개든 1개든 승자 쪽 DPO 기울기는 최대 β/2, 초기(d = 0)에 β/4 = 500입니다(γ를 더해 501). &quot;패자를 여러 개 쓰면 그룹에서 더 많은 신호를 얻는다&quot;(§3.4.3)는 말은 패자별 기울기가 여러 방향으로 퍼진다는 뜻이지 승자 쪽 신호가 커진다는 뜻이 아닙니다. 패자의 초기 기울기는 ω에 비례합니다(β = 2000, ω = 0.23, 0.36, 1.0이면 −72.3, −113.2, −314.5).</li>
+<li><strong>목록식과 다릅니다.</strong> 승자 대 패자 K개를 softmax(top-1) 하나로 묶는 목록식 손실이면 K = 3에서 초기 승자 기울기가 3β/8 = 0.375β로 쌍별 평균의 0.25β보다 1.5배 큽니다. PostMesh의 식 (11)은 쌍별 Bradley–Terry 손실의 가중 평균이고 목록식(Plackett–Luce)이 아닙니다. 둘의 우열은 이 논문이 비교하지 않았습니다(04 C9).</li>
+<li><strong>RPO 항의 크기.</strong> 초기 승자 기울기에서 RPO(γ = 1)의 몫은 1/501 = 0.2%입니다. DPO 기울기가 줄어 RPO 기울기 1과 같아지는 마진은 d* = (2/β) ln(2γ/(β − 2γ)) = −6.9e−3(오차 평균 제곱 단위)입니다. 마진이 이보다 더 내려간 쌍에서는 RPO가 지배하고, 그 전에는 DPO가 지배합니다. 저자가 &quot;DPO 단독은 결론이 안 났다&quot;고 한 것(§3.4.5)과 모순되지 않지만, RPO가 실제로 어느 구간에서 일하는지는 학습 중 마진 분포가 없어 알 수 없습니다(<code>own_loss.png</code>).</li>
+<li><strong>기준 모델 대비 마진의 효과.</strong> d_j는 ℓ_ref를 뺀 값이라(식 10) 기준 모델에서 이미 쉬운 샘플은 d_j에서 기여가 없습니다(§3.4.2). 승자·패자가 공유하는 (ε, σ) 하나로 추정하므로 입력당 단일 표본 ELBO 대리입니다. 분산은 승자와 패자 사이 상관으로 줄지만 크기는 보고되지 않았습니다.</li>
+</ol>
+<h2>4. 잡음 수준 분포</h2>
+<p>σ = 3u/(1 + 2u), u ~ U(0, 1)은 shift 3의 시간 이동입니다. 역함수 u = σ/(3 − 2σ), 밀도 3/(3 − 2σ)². 밀도는 σ = 0에서 1/3, σ = 0.5에서 0.75, σ = 1에서 3이고 중앙값 0.75, P(σ &gt; 0.5) = 0.75입니다. 즉 높은 잡음 쪽에 치우쳐 샘플합니다. 후학습 목적(디코딩된 메시의 위상 같은 미세 구조)이 낮은 σ에 더 의존한다면(추정) 이 선택이 불리할 수 있지만, 어느 σ가 보상과 가장 상관되는지는 보고되지 않았습니다.</p>
+<h2>5. 보상 해킹 점검: 어디까지가 보상이 직접 올린 점수인가</h2>
+<p><code>own_overlap.png</code>는 PostMesh의 MeshFlow 대비 개선율을 보상과의 겹침 정도별로 나눈 것입니다(표 1, 표 6 수치).</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>개선율(양수가 좋아짐)</th>
+<th>보상과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QS</td>
+<td>+72.5%</td>
+<td>보상 항(식 3)과 같은 정의</td>
+</tr>
+<tr>
+<td>TS</td>
+<td>+22.8%</td>
+<td>보상 항(식 4)과 같은 정의</td>
+</tr>
+<tr>
+<td>Frag</td>
+<td>+12.9%</td>
+<td>tiny/stray 항과 같은 대상(작은 조각 수)</td>
+</tr>
+<tr>
+<td>DFF</td>
+<td>+41.3%</td>
+<td>경계·비다양체·자기교차·퇴화·stray(&lt;0.5%) 면적, stray 부분이 보상의 stray 항에 포함됨</td>
+</tr>
+<tr>
+<td>CD, HD, ECD</td>
+<td>+2.3%, +1.3%, +0.3%</td>
+<td>정답 아티스트 메시 대비(보상에 없음). 단 실루엣·깊이 항이 입력 일치를 지킴</td>
+</tr>
+<tr>
+<td>SI, NME</td>
+<td>+56.3%, +56.7%</td>
+<td>루프 세분화, 모서리 공유 면 수(보상에 직접 없음, 그러나 sliver·valence·QS와 상관 가능)</td>
+</tr>
+<tr>
+<td>UV∆</td>
+<td>+16.8%</td>
+<td>고정 자동 전개(xatlas) 뒤 차트 수 거리(보상에 없음)</td>
+</tr>
+</tbody>
+</table>
+<p>읽는 법:</p>
+<ul>
+<li>보상에 직접 들어간 지표의 개선(QS, TS, Frag)은 보상 최적화가 작동했다는 증거이지 &quot;더 나은 메시&quot;의 독립 증거가 아닙니다. 저자도 이를 알고 부록 F와 VLM을 따로 둡니다(§4.2, §4.3).</li>
+<li>독립에 가까운 증거는 SI, NME, UV∆와 VLM입니다. SI와 NME의 반감(표 6)은 단일 학습·단일 시드의 표본 평균이고 객체별 SD가 없지만, 방향은 일관됩니다.</li>
+<li><strong>정답 메시 대비 충실도(CD, HD, ECD)는 거의 움직이지 않았습니다.</strong> 개선이 위상 정리에서 오고 형상 정확도는 유지(소폭 개선)된다는 서술(§4.2)과 일치합니다. 다만 CD는 이미 밀집 입력의 CD 2.299(표 5, 입력 자체의 표본 노이즈 바닥)에 가깝습니다.</li>
+<li><strong>정답 아티스트 메시 자체의 QS, TS, DFF, Frag가 표에 없습니다.</strong> 표 5는 &quot;밀집 입력&quot;을 기준 수준으로 주지만(QS 0.711, TS 0.655), 정답 아티스트 메시가 같은 지표에서 얼마인지가 없어, PostMesh QS 0.804가 아티스트 수준 위인지 아래인지 알 수 없습니다. 보상 최적화 지표가 사람 기준을 넘어서는 것은 과최적화의 전형적 신호이므로 이 기준선이 중요합니다.</li>
+<li>sliver와 valence 항은 보상에 있지만 표 1에는 이 두 항의 값이 없고, 학습 곡선과 항별 보상 궤적도 없습니다(그림 4의 한 그룹뿐). 보상이 올랐지만 실제 품질은 안 오르는 경우를 막는 장치로 게이트(표 4, 충실도·덮임·면 수·중심 필터)와 VLM·후처리 지표가 있으나, 항별로 해킹을 시험한 결과는 없습니다.</li>
+<li>두 라운드 설계: 1라운드는 실루엣·깊이 항이 없는 이른 판의 보상으로 학습하고 2라운드에서 이 항이 들어옵니다(부록 A). 2라운드 보상으로 처음부터 학습한 대조가 없습니다.</li>
+</ul>
+<h2>6. VLM 판정 통계</h2>
+<p>설정(부록 G): 객체 60개, 쌍마다 두 순서로 판정, 객체 점수는 두 순서의 평균(0, 0.5, 1), 판정자 Claude Opus 5.5, 4 시점 렌더 + 와이어프레임, 뒤집힌 면은 빨강. 표 1의 선호율 92.5, 82.5, 72.5, 62.5, 80.0은 모두 1/120의 배수와 일치합니다.</p>
+<table>
+<thead>
+<tr>
+<th>상대</th>
+<th>선호율</th>
+<th>95% Wilson(객체 60)</th>
+<th>95% Wilson(순서 120 독립)</th>
+<th>p(50% 대비, 객체 60)</th>
+<th>Holm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FastMesh V4K</td>
+<td>92.5%</td>
+<td>[83.0, 96.9]</td>
+<td>[86.4, 96.0]</td>
+<td>&lt; 0.001</td>
+<td>&lt; 0.001</td>
+</tr>
+<tr>
+<td>MeshAnything</td>
+<td>82.5%</td>
+<td>[71.0, 90.1]</td>
+<td>[74.7, 88.3]</td>
+<td>&lt; 0.001</td>
+<td>&lt; 0.001</td>
+</tr>
+<tr>
+<td>MeshAnything V2</td>
+<td>72.5%</td>
+<td>[60.1, 82.2]</td>
+<td>[63.9, 79.7]</td>
+<td>0.0005</td>
+<td>0.001</td>
+</tr>
+<tr>
+<td>Mesh Silksong</td>
+<td>62.5%</td>
+<td>[49.9, 73.7]</td>
+<td>[53.6, 70.7]</td>
+<td>0.053</td>
+<td>0.053</td>
+</tr>
+<tr>
+<td>MeshFlow</td>
+<td>80.0%</td>
+<td>[68.2, 88.2]</td>
+<td>[72.0, 86.2]</td>
+<td>&lt; 0.001</td>
+<td>&lt; 0.001</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>객체를 단위로 하면 Mesh Silksong 상대 62.5%의 95% 구간이 50%를 간신히 포함합니다(이항 정확 검정 p 0.052–0.093, 반점수를 올림·내림한 두 경우). 순서 120번을 독립으로 세면 p 0.006이지만 같은 객체의 두 순서는 독립이 아니므로 낙관적입니다. 논문의 &quot;slightly preferred over Mesh Silksong&quot;은 경계선이며 &quot;더 낫다&quot;고 인용하기에는 약합니다(04 C7).</li>
+<li>선호율의 순서(FastMesh 92.5 &gt; MeshAnything 82.5 &gt; MeshFlow 80.0 &gt; MeshAnything V2 72.5 &gt; Silksong 62.5)는 표 1의 위상 지표 순서와 대체로 같은 방향입니다(Silksong이 가장 강한 AR). 같은 기준을 판정 프롬프트와 보상이 공유하므로 판정자가 보상이 올린 속성을 되짚었을 가능성을 배제할 수 없습니다.</li>
+<li>판정자 신뢰도의 증거가 없습니다: 사람 아티스트 판정과의 일치도, 판정자 재호출 일관성(같은 쌍 반복), 시점·셰이딩 변화에 대한 민감도, 판정자 온도 설정 모두 보고되지 않았습니다. 저자는 아티스트 연구가 &quot;너무 비싸다&quot;고 적습니다(§4.3).</li>
+<li>이 60개는 표 1의 300개와 별도 집합이라 객체별로 위상 지표와 판정을 연결할 수 없습니다.</li>
+</ul>
+<h2>7. 표 1: 승패, QS 격차, 조각 수</h2>
+<ul>
+<li><strong>지표 10개(TS, QS, DFF, Frag, CD, HD, ECD, SI, NME, UV∆) 평균값 기준 승패.</strong> PostMesh는 MeshFlow에 10/10, FastMesh에 9/10, MeshAnything와 MeshAnything V2에 각 7/10, <strong>Mesh Silksong에는 4/10</strong>(QS, CD, HD, SI에서만 이기고 TS, DFF, Frag, ECD, NME, UV∆에서 짐)입니다(<code>own_wins.png</code>). 초록의 &quot;대부분의 지표에서 AR과 같거나 낫다&quot;는 가장 약한 세 AR 상대로는 맞고, 가장 강한 AR인 Silksong 상대로는 TS(0.706 대 0.708)가 사실상 같은 것을 빼면 지는 지표가 더 많습니다. 저자가 &quot;on par with Mesh Silksong&quot;이라고 쓴 범위와 일치하지만, 속도 차(2.53 대 471.84 s)가 판단의 중심입니다. 승패는 크기와 유의성을 보지 않은 평균 비교입니다.</li>
+<li><strong>QS 0.804 대 0.790(차이 0.014).</strong> 무대응으로 p &lt; 0.05가 되려면 객체별 QS의 SD가 0.0875 이하여야 합니다. 0 이상 1 이하의 비율 지표가 평균 0.8에서 SD 0.09 이하일 가능성은 낮으므로(SD 0.3이면 SE 0.0245) 이 차이는 &quot;가장 높은 QS&quot;라고 부를 만큼 확립되지 않았습니다(가정: SD 미상, 대응 정보 없음).</li>
+<li><strong>Frag(5개 이상 작은 조각을 더 가진 출력의 비율).</strong> n = 300 무대응 z로 PostMesh 0.647 대 MeshFlow 0.743은 차이 −0.096, z = −2.57, p = 0.010(대응 정보가 있으면 더 좁음), 대 MeshAnything V2 0.620은 p = 0.49, 대 Silksong 0.533은 p = 0.004입니다. 본문의 &quot;MeshAnything V2와 비슷&quot;은 맞고 &quot;MeshFlow보다 낮다&quot;는 방향은 지지되지만 정밀하지는 않습니다.</li>
+<li><strong>부록 D의 부품 수.</strong> 200개 객체의 3-시드 평균 부품 수가 사전학습 모델보다 정답에 더 가까운 객체가 156/195(동률 5 제외)입니다(80%, 이항 p ≈ 9e−18). 이 검사는 표 1의 Frag(단일 시드)보다 시드 변동을 반영한 몇 안 되는 곳입니다. 시드별 값은 없습니다.</li>
+<li><strong>ECD.</strong> 면 수가 많은 방법(Silksong 2,344, FastMesh 12,490)이 ECD가 낮고 6개 방법의 ECD와 ln(면 수)의 스피어먼 ρ는 −0.77(p = 0.07, n = 6, 탐색적)로 저자의 설명(§4.2)과 방향이 같습니다. ECD 평균은 정의되는 290–294개 객체 위에서 계산되어 다른 열의 300개와 모집단이 다릅니다(부록 D).</li>
+</ul>
+<h2>8. 표 2 절제 해석</h2>
+<p>표 2는 200개 별도 집합, 기반 MeshFlow 행이 없고 &quot;full 설정 대비 변화&quot;만 줍니다. 절대값으로 환산하면 full QS 0.746, TS 0.672, DFF 0.111, Frag 0.663이고 RAFT는 QS 0.423, Flow-GRPO는 0.448입니다. 300개 집합의 MeshFlow QS 0.466보다 낮은 값이라, 다른 집합이라는 단서를 붙여도 <strong>RAFT와 Flow-GRPO가 기반 모델보다 나쁘다는 뜻</strong>일 수 있습니다. RAFT의 Frag 0.868, DFF 0.293은 기반 MeshFlow(0.743, 0.206)보다도 나쁩니다. 저자는 이를 &quot;RAFT는 조각을 늘린다&quot;(§1)로 설명합니다. 그러나 두 기준선의 하이퍼파라미터, 학습량, 같은 계산량인지가 적혀 있지 않아 &quot;표 2는 기준선이 충분히 튜닝되었는지를 보여 주지 못합니다&quot;. Flow-GRPO는 온라인 SDE 샘플링 방법인데 표 2는 &quot;같은 후보로 재학습&quot;한다고 하므로(§4.5) 오프라인 변형이라고 짐작되며 원래 방법과 다를 수 있습니다(추정).</p>
+<ul>
+<li><strong>표본 오차와 재학습 변동.</strong> Frag 변화의 무대응 SE_diff = 0.047(n = 200). 보상 항 제거 5개 행의 Frag 변화(−0.045, +0.047, −0.025, +0.035, +0.017)는 SE의 0.4–1.0배로 노이즈와 구별되지 않고, SFT 단독(+0.137, 2.9 SE), Flow-GRPO(+0.145, 3.1 SE), RAFT(+0.205, 4.3 SE)만 표본 오차 밖입니다(<code>own_ablation.png</code>). 각 행은 재학습 1회라 재학습 변동은 이 계산에 들어 있지 않습니다. 따라서 &quot;tiny/stray 제거가 DFF를 올려 stray 항이 조각 결함과 관련된다&quot;(§4.5)의 DFF +0.039는 SE 계산을 하지 못한(면적 비율 평균) 값이고, Frag +0.017은 노이즈 수준입니다.</li>
+<li><strong>QS와 TS 변화</strong>는 −0.045부터 −0.323이고 객체별 SD가 없어 SE를 계산하지 못했습니다. 구조 항 제거가 QS를 −0.201로 가장 크게 내린다는 결론은 보상 항이 QS를 직접 올리므로 구성상 기대됩니다(03 §5).</li>
+<li>실루엣을 뺀 행은 DFF(−0.008)와 Frag(−0.025)가 오히려 좋아집니다. 입력 일치 항이 위상 지표를 조금 희생시키는 맞교환일 수 있습니다(추정). CD 같은 일치 지표 변화는 표 캡션이 &quot;부록 참조&quot;라고 했으나 부록에 표가 없습니다(04 N3).</li>
+<li>다중 음성, 게이팅, 가중 ω, RPO를 하나씩 끈 행이 없습니다. 표 2는 보상 항 제거와 다른 목적함수만 비교합니다(04 C9).</li>
+</ul>
+<h2>9. 속도와 학습 비용 산술</h2>
+<ul>
+<li>속도 비 10.66배(FastMesh 26.98 s)에서 186.5배(Silksong 471.84 s). PostMesh는 MeshFlow보다 16.6% 느립니다(LoRA 비병합과 면 수 증가). 표의 시간은 배치 1, L40S, 평균(부록 D)입니다.</li>
+<li><strong>면당 시간.</strong> FastMesh 2.16 ms/면, MeshFlow 3.56, PostMesh 3.48, MeshAnything 157, MeshAnything V2 70.6, Silksong 201 ms/면. flow 모델은 잠재 크기와 단계 수가 고정이라 시간이 면 수에 거의 무관하고, AR은 면 수에 비례합니다. 속도비는 출력 면 수 의존이 커서 &quot;10–190배&quot;는 이 면 수 분포(439–12,490면)에서의 값입니다. FastMesh는 12,490면을 만들면서 면당 비용이 flow 모델보다 낮습니다.</li>
+<li>AR의 토큰 한도에 걸려 잘린 출력이 Silksong 17%, MeshAnything V2 27%입니다(§4.4). 잘린 출력의 시간이 평균에 들어 있어 AR 시간은 한도 설정의 함수입니다.</li>
+<li>학습 비용: 샘플 2 × 1,000 × 16 = 32,000개를 배치 1로 만들면 19.3 GPU-h(MeshFlow 2.17 s) – 22.5 GPU-h(PostMesh 2.53 s)이고 렌더 채점만 1.2 GPU-h(0.135 s/메시, 부록 표 3)입니다. 논문의 &quot;총 약 10 GPU-h&quot;(표 3)는 샘플링을 배치 약 2배 이상으로 돌려야 성립합니다. 배치 크기가 적혀 있지 않아 모순이라고는 할 수 없지만 &quot;짧은 후학습&quot;의 비용은 확정할 수 없습니다. 갱신 1,000회 × 입력 4개 = 4,000회가 라운드 입력 1,000개를 4번 돌며(에폭 4) 쓰는 것이므로 &quot;1000 training iterations with 1000 object data&quot;(§4.1)는 이 뜻으로 읽습니다.</li>
+<li>LoRA 파라미터 수: 96개 모듈은 6개 × 16블록으로 읽을 수 있고(가정), 공개된 MeshFlow 코드의 MLP는 4배 확장입니다. 블록당 r = 32 LoRA 파라미터는 576·d(은닉 폭 d), 16블록이면 9,216·d입니다(d = 1,024이면 약 944만). d는 논문에 없습니다.</li>
+</ul>
+<h2>10. 교차 주의 LoRA의 기울기가 정확히 0인가</h2>
+<p>부록 A는 geometry mode에서 attn2 어댑터의 기울기가 &quot;정확히 0&quot;이라 뺍니다. 공개된 MeshFlow 코드(<code>meshflow/pipelines/meshflow_pipeline.py</code>, 커밋 55f56f6)는 이미지가 없을 때 조건으로 <code>torch.zeros</code>인 빈 임베딩을 넣고(<code>make_empty_visual_embeds</code>), 블록은 <code>conditions is not None</code>이면 attn2를 계산하며 to_q, to_k, to_v, out_proj 모두 bias가 있습니다. 작은 고정 배열(차원 4, rank 2, 질의 3, 키 5, float64, 중앙 차분, 시드 0)로 확인한 결과:</p>
+<table>
+<thead>
+<tr>
+<th>조건</th>
+<th>q LoRA</th>
+<th>k LoRA</th>
+<th>v LoRA</th>
+<th>out LoRA</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>조건 0, v 편향 ≠ 0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>3.56</td>
+</tr>
+<tr>
+<td>조건 0, v 편향 = 0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>조건 있음</td>
+<td>7.56</td>
+<td>12.43</td>
+<td>9.89</td>
+<td>28.25</td>
+</tr>
+</tbody>
+</table>
+<p>q, k, v LoRA의 기울기는 조건이 0이면 정확히 0입니다(키가 모두 같아 softmax 가중이 출력에 무관, v 입력이 0). <strong>out_proj LoRA는 v의 편향이 0이 아니면 0이 아닙니다.</strong> 공개 코드의 to_v에는 bias가 있어, 학습된 편향이 0이 아니면 attn2의 out_proj 어댑터는 기울기를 받습니다. 부록 A의 &quot;attn2 어댑터는 정확히 0&quot;은 q, k, v에만 엄밀히 맞고 out_proj는 체크포인트 편향에 달려 있습니다(체크포인트가 없어 확인하지 못함). 결과에 미치는 영향은 작을 것으로 보지만(어댑터를 뺀 것이 성능을 해치지는 않음) 서술은 엄밀하지 않습니다.</p>
+<h2>11. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1, 5, 6의 합치성, 본문 비율</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>식 (13)의 가중합</td>
+<td>인쇄 그대로 1.10(표기 오류 가능)</td>
+</tr>
+<tr>
+<td>보상 앵커, 면 수 목표 계수의 출처</td>
+<td>미기재</td>
+</tr>
+<tr>
+<td>손실 식의 구조</td>
+<td>Diffusion-DPO의 쌍별 평균(ω 가중), 목록식 아님, RPO는 초기 기울기의 0.2%</td>
+</tr>
+<tr>
+<td>큰 개선의 출처</td>
+<td>보상 항에 직접 들어간 지표(QS, TS, Frag), 정답 대비 충실도는 거의 불변</td>
+</tr>
+<tr>
+<td>VLM 선호</td>
+<td>4개 상대는 유의, Silksong 상대 62.5%는 경계(p 0.05)</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>구조 항 효과는 크지만 Frag 해석은 노이즈 수준, 기준선 튜닝 미기재, 다중 음성 절제 없음</td>
+</tr>
+<tr>
+<td>학습 비용</td>
+<td>배치 크기 미기재, 배치 1이면 19–22 GPU-h</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C11), 논문 내부 불일치 (N1–N8), 기반 코드 정적 대조 (D1–D4)</h1>
+<p>PostMesh 자체 코드, 설정, 체크포인트가 공개되어 있지 않아(02 자료 표) 코드 대조 대신 주장 검증을 합니다. 기반 모델 MeshFlow의 공개 코드는 정적으로만 읽었고 실행하지 않았습니다. 판정 어휘: 지지 / 부분 지지 / 확정 못 함 / 지지 안 됨. 근거는 03의 절 번호입니다.</p>
+<h2>1. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>flow·diffusion 기반 아티스트 메시 생성기의 첫 후학습(초록, §1, §2)</td>
+<td>부분 지지</td>
+<td>인용된 AR 후학습(DeepMesh, Mesh-RFT, QuadGPT, Mesh-Pro)은 AR이고, flow 쪽 선행은 밀집 기하 대상(DHO arXiv:2610.01233, Flow3D-OPD)으로 구분됩니다. 우리는 DHO 초록만 확인했고 본문을 읽지 않았으며, 우선권은 &quot;아티스트 메시 flow 생성기&quot;로 한정해야 안전합니다(02 §3).</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>아티스트 메시 없이(자기 샘플과 입력만으로) 학습(§3.1, 초록)</td>
+<td>부분 지지</td>
+<td>보상 항과 게이트는 입력·출력만 쓴다고 합니다. 그러나 (i) 면 수 목표 F_t의 계수 4.60, 0.471의 출처가 없고 아티스트 메시의 면 수에서 얻었다면 누출입니다(03 §2.3), (ii) 기반 MeshFlow 자체가 아티스트 메시로 사전학습된 모델이고, (iii) 평가에는 정답 아티스트 메시가 필요합니다. &quot;후학습 단계에서 아티스트 메시가 필요 없다&quot;로 읽어야 합니다.</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>대부분의 아티스트 메시 품질 지표에서 느린 AR과 같거나 낫다(초록, §4.2, 표 1)</td>
+<td>부분 지지</td>
+<td>표 값은 일치(03 §1). 지표 10개 평균 승패는 FastMesh 9/10, MeshAnything 7/10, MeshAnything V2 7/10, Mesh Silksong 4/10(03 §7). QS 최고(0.804 대 0.790)는 차이 0.014가 객체별 SD 0.0875 이하여야 유의하고 TS 0.706 대 0.708은 같음. 분산 정보 없음.</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>CD, HD가 가장 낮다(§4.2)</td>
+<td>지지(작은 크기)</td>
+<td>표 1 일치(2.697, 6.089). 기반 대비 개선은 2.3%, 1.3%에 불과하고 분산이 없어 PostMesh와 MeshFlow의 차이는 확정 못 함. AR 대비 낮음(CD 2.981 이상)은 큼.</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>보상에 없는 지표도 좋아진다(루프 세분화 자기교차·뒤집힘, 비다양체 모서리, UV, §4.2, 부록 F)</td>
+<td>지지(방향), 크기 확정 못 함</td>
+<td>표 6 일치, 비율 본문과 일치(0.46, 0.44, 0.41, 0.43, 03 §1). 단일 학습·단일 시드 평균이고 SD가 없음. SI와 NME는 보상 항(sliver, valence, QS)과 상관이 있을 수 있어 완전한 독립 증거는 아님(03 §5).</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>AR보다 1–2자릿수 빠르다, 2.53 s 대 26.98–471.84 s(초록, 표 1)</td>
+<td>지지(조건부)</td>
+<td>비 10.7–186.5배(03 §9). 조건: 배치 1, L40S, 평균, 출력 면 수가 439–12,490으로 다름(면당 비용은 FastMesh가 flow보다 낮음), AR은 토큰 한도 도달 출력(17%, 27%)이 평균에 섞임. PostMesh는 MeshFlow보다 16.6% 느림.</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>블라인드 VLM 선호에서 모든 방법보다 선호, Silksong은 &quot;약간&quot;(§4.3)</td>
+<td>부분 지지</td>
+<td>객체 60개: FastMesh, MeshAnything, MeshAnything V2, MeshFlow 상대는 Holm 보정 후에도 유의(p ≤ 0.001). Silksong 상대 62.5%는 구간 [49.9, 73.7], p 0.053(03 §6). 판정자-사람 일치도, 반복 판정 일관성이 없고 판정 기준이 보상 항과 겹침.</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>구조 항과 선호 손실이 개선을 만든다(표 2, §4.5)</td>
+<td>부분 지지</td>
+<td>구조 항 제거와 SFT 단독, RAFT, Flow-GRPO의 QS 하락은 크고(−0.20~−0.32) 구성상 기대됨. 보상 항 제거 5개 행의 Frag 변화는 SE 0.4–1.0배로 노이즈 수준. RAFT와 Flow-GRPO의 절대 QS(0.423, 0.448)는 다른 집합의 기반 MeshFlow(0.466)보다 낮고 기준선 설정이 없음. 모든 행이 재학습 1회(03 §8).</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>다중 음성 선호 최적화와 게이팅이 필요하다(§3.3, §3.4.3)</td>
+<td>확정 못 함(절제 없음)</td>
+<td>표 2에 단일 쌍, 게이팅 없음, ω 가중 없음, RPO 없음 행이 없음. DPO 단독은 &quot;결론이 나지 않았다&quot;(§3.4.5). 03 §3: 식 (11)은 쌍별 손실의 가중 평균이라 패자 수가 늘어도 승자 쪽 기울기는 커지지 않고 목록식과 다름. 제목이 내세운 기여의 직접 증거가 없음.</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>짧은 LoRA 후학습(약 10 GPU-h, 표 3)</td>
+<td>확정 못 함</td>
+<td>샘플 32,000개를 배치 1로 만들면 19–22 GPU-h(03 §9). 샘플링 배치 크기 미기재. 저자 계산이 맞으려면 배치로 약 1.9배 이상 가속해야 함.</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>보상이 아닌 지표와 VLM이 보상 해킹을 배제한다(§4.2, §4.3, §5)</td>
+<td>부분 지지</td>
+<td>보상에 직접 든 지표(QS, TS, Frag)에서 개선이 가장 큼(+72.5, +22.8, +12.9%), 정답 대비 CD·HD·ECD는 +2.3, +1.3, +0.3%. 정답 아티스트 메시 자체의 QS·TS 기준선이 없어 보상 최적화 지표가 사람 기준을 넘었는지 알 수 없고, 항별 보상 궤적·학습 곡선·시드 변동이 없음.</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 내부 불일치와 누락</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>N1</td>
+<td>식 (13)의 가중합이 인쇄된 그대로 1.10(본문은 합 1). <code>0.1(t_tiny + t_stray)</code>를 쌍 합 0.1로 읽으면 1.00</td>
+<td>§3.2, 부록 C 식 (13)</td>
+<td>tiny·stray 항 비중이 2배 차이, 표 2 &quot;−tiny/stray&quot; 해석에 영향</td>
+</tr>
+<tr>
+<td>N2</td>
+<td>식 (7)·(8)은 r_fc, 부록 C는 r_dens. &quot;두 고정 앵커 사이 선형 사상&quot;의 앵커 값이 없음</td>
+<td>§3.2, 부록 C</td>
+<td>보상 재구성 불가</td>
+</tr>
+<tr>
+<td>N3</td>
+<td>표 2 캡션이 &quot;일치 항을 빼면 CD 같은 일치 지표가 약간 좋아진다(부록 참조)&quot;고 하나 부록에 해당 표가 없음(그림 8은 정성)</td>
+<td>표 2, 부록 I</td>
+<td>입력 일치 항의 맞교환(위상 지표 대 형상 일치)을 수치로 볼 수 없음</td>
+</tr>
+<tr>
+<td>N4</td>
+<td>면 수 목표 F_t = exp(4.60 + 0.471 ln F_ref8)의 계수 출처 미기재. 부록 C의 &quot;22.5&quot;는 2^2.5로 읽음(조판)</td>
+<td>부록 C</td>
+<td>누출 여부 확정 못 함(C2)</td>
+</tr>
+<tr>
+<td>N5</td>
+<td>표 1의 ECD 평균은 290–294개 객체(정의되는 객체)에서, 나머지 열은 300개</td>
+<td>부록 D</td>
+<td>열 사이 모집단 다름, 방법마다 다른지 미기재</td>
+</tr>
+<tr>
+<td>N6</td>
+<td>1라운드는 실루엣·깊이 항이 없는 이른 판의 보상과 게이트, 2라운드는 최종 판. 최종 보상으로만 학습한 대조가 없음</td>
+<td>부록 A</td>
+<td>최종 보상의 효과를 분리할 수 없음</td>
+</tr>
+<tr>
+<td>N7</td>
+<td>표 2는 &quot;같은 후보로 재학습&quot;하지만 Flow-GRPO는 온라인 SDE 샘플링 방법. 두 기준선의 학습 설정이 없음</td>
+<td>§4.5</td>
+<td>기준선의 공정성 확인 불가</td>
+</tr>
+<tr>
+<td>N8</td>
+<td>§4.1 &quot;1000 training iterations with 1000 object data&quot;는 표 7(갱신 1,000회, 입력 4개)로 읽으면 라운드당 4에폭</td>
+<td>§4.1, 표 7</td>
+<td>해석 필요(기재 모호)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 공개된 기반 코드(MeshFlow)와의 정적 대조 (D1–D4)</h2>
+<p>대상: <code>facebookresearch/meshflow</code> 커밋 <code>55f56f60e1bbf98d1c1991670ac998094d5f59ae</code>(2026-06-05, FAIR Noncommercial Research License). PostMesh의 학습 코드가 아니므로 &quot;PostMesh 대 코드&quot;가 아니라 &quot;PostMesh가 기대하는 기반 동작 대 기반 코드&quot;입니다. 실행하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>PostMesh의 서술</th>
+<th>공개 코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>샘플러는 28단계 ODE(표 3)</td>
+<td><code>num_inference_steps: int = 28</code>, <code>FlowMatchEulerDiscreteScheduler</code>(diffusers), 단계 수는 config 값</td>
+<td>일치(config.yaml은 체크포인트에 있어 확인 못 함)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>guidance 1.0(표 3, CFG 없음)</td>
+<td>파이프라인 기본 <code>guidance_scale = 2.5</code>(코드)와 README(&quot;only effective when image is provided&quot;). 코드는 <code>guidance != 1</code>이면 배치를 둘로 늘려 [uncond, cond]를 계산하고 geometry mode의 두 조건은 둘 다 영 벡터(<code>torch.zeros</code>)</td>
+<td>일치(논문은 1.0으로 설정). 기본값으로 쓰면 같은 계산을 2배로 하므로 속도 비교는 guidance 1.0 기준임을 확인해야 함</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>geometry mode에서 attn2 어댑터의 기울기가 &quot;정확히 0&quot;(부록 A)</td>
+<td>조건은 영 벡터지만 <code>conditions is not None</code>이면 attn2를 계산하고 to_q·to_k·to_v·out_proj 모두 bias 있음</td>
+<td>q, k, v LoRA는 0, <strong>out_proj LoRA는 to_v 편향이 0이 아니면 0이 아님</strong>(03 §10 작은 배열 검산). 체크포인트가 없어 편향 값은 확인 못 함</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>MLP, attn1 모듈 이름과 LoRA 대상(attn1: q, k, v, out, MLP fc1, fc2)</td>
+<td><code>attn1</code>(<code>to_q</code>, <code>to_k</code>, <code>to_v</code>, <code>out_proj</code>), <code>mlp.fc1</code>, <code>mlp.fc2</code>, MLP 4배 확장</td>
+<td>일치. 96개 = 6 × 16블록이라는 우리 가정은 config의 블록 수로 확인 필요</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 인용할 때 쓸 수 있는 정리</h2>
+<ul>
+<li>쓸 수 있음: &quot;flow 기반 아티스트 메시 생성기에 규칙 보상과 선호 손실(Diffusion-DPO + 여러 패자 + RPO)로 LoRA 후학습을 적용한 사례&quot;(§3), &quot;MeshFlow 대비 QS 0.466 → 0.804, TS 0.575 → 0.706, 루프 세분화 뒤 자기교차 면 3.43% → 1.50%&quot;(표 1, 표 6, 단일 학습·단일 시드), &quot;L40S에서 메시당 2.53 s, 느린 AR 26.98–471.84 s&quot;(표 1, 조건부).</li>
+<li>쓰지 말 것: &quot;다중 음성 손실이 단일 쌍보다 낫다&quot;(절제 없음), &quot;Mesh Silksong보다 사람이 더 선호한다&quot;(VLM 62.5%, p 0.05, 사람 검증 없음), &quot;보상 해킹 없이 아티스트 품질에 도달했다&quot;(정답 메시 기준선과 항별 시험이 없음), &quot;아티스트 메시가 필요 없다&quot;(평가·기반 모델에는 필요하고 F_t 출처 미확정).</li>
+</ul>
+</section></body></html>
