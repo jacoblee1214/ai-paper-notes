@@ -1,0 +1,777 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CSFM 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Better Source, Better Flow: Learning Condition-Dependent Source Distribution for Flow Matching (arXiv:2602.05951) 분석 리포트</h1>
+<p class="meta">Kim, Park, Jeon, Kim · NeurIPS 2026 포스터 · 분석 판 arXiv v2(2026-05-30) · CC BY 4.0 · 식 검산, 인쇄된 표 재계산, 공식 코드 정적 대조 · 분석일 2026-12-10 · 학습·시뮬레이션·추론·설치·코드 실행 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>식 6·18 분해는 정확하지만, C를 입력받는 모델에서는 평균 이동만으로 내재 분산이 줄지 않습니다.</strong> 유한 결합에서 L_FM = 근사 오차 + 내재 분산이 유리수로 정확히 같습니다(785/98, 807/121). 출발을 조건의 함수만큼 옮기면 E Var(Δ|X_t,C)는 정확히 불변(2 → 2)이고 C 없는 E Var(Δ|X_t)만 변합니다(3 → 2). 논문의 추정량(부록 A.2)은 C 없는 판본입니다.</li>
+<li><strong>붕괴는 공동 손실의 최소점입니다.</strong> 가우시안 쌍에서 내재 항의 균등 시간 평균이 (π/2)σs라 σ → 0이 전역 최소이고, σ → 0에서 흐름 지도의 야코비안이 s/σ로 발산합니다. VarReg는 ½(σ²−1−ln σ²)로 μ 기울기가 0이고, λ=5의 이상화된 균형은 σ* ≈ 0.85–0.98입니다.</li>
+<li><strong>공개 config는 σ를 학습하지 않습니다</strong>(<code>fixed_std: 1.0</code>, VarReg 항 0). 정렬 손실은 식 10과 달리 μ를 마지막 축으로 정규화한 MSE입니다(유효 가중 2/16). 논문 v2와 같은 설정인지는 코드만으로 모릅니다.</li>
+<li><strong>표 1의 이득은 크지만 시드가 1개입니다.</strong> FID 3.036 → 2.453(−19.2%), 파라미터 키운 기준선 대비 −0.472. 가정한 시드 SD 0.06에서 CSFM 대 FM은 z=6.9이나 VarReg 대 KL은 1.6, Qwen3 대 CLIP은 0.8입니다.</li>
+<li><strong>1.3B 결과는 약합니다.</strong> GenEval 0.77 → 0.80은 프롬프트 수준 z=1.2이고 단일 학습입니다. v1 표 2의 &quot;Standard FM&quot; 2.925는 파라미터 키운 † 값이었고 v2에서 3.036으로 정정되었습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습·시뮬레이션·추론·설치·공식 코드 실행은 하지 않았습니다.</strong> 식 검산과 재계산은 모두 CPU 수 초, memguard 피크 12 MB입니다.</li>
+<li><strong>공개된 것:</strong> 코드(github.com/junwankimm/CSFM, LICENSE 파일 없음)와 캡션 데이터(HF, MIT 태그). 공개되지 않은 것: 체크포인트, 문항별 결과, 표 3의 1.3B 설정, 기준선 구현, 장난감 실험 코드.</li>
+<li>논문 규모의 재현(TPUv5p 모델당 하루)은 이 맥에서 불가능하고 워크스테이션 과제로 남겼습니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_intrinsic.png" alt="조건부 내재 분산과 균형" /></p>
+<p class="cap">가우시안 쌍(s=0.3)의 E Var(Δ|X_t,C)는 σ에만 비례하고 평균 이동에는 불변이다(왼쪽). 오른쪽은 λ_VarReg=5에서 이상화된 균형 σ*.</p>
+<p><img src="figures/own_collapse.png" alt="붕괴" /></p>
+<p class="cap">σ가 작아지면 t→0 근방 속도장 기울기가 1/t로 커지고(왼쪽) 흐름 지도 야코비안 s/σ가 발산한다(오른쪽).</p>
+<p><img src="figures/own_table1_fid.png" alt="표 1 FID" /></p>
+<p class="cap">표 1(UnifiedNextDiT, 100K 스텝)의 FID와 가정한 시드 변동 띠.</p>
+<p><img src="figures/own_geneval.png" alt="GenEval 범주별 차이" /></p>
+<p class="cap">표 9의 범주별 GenEval 차이와 프롬프트 수준 비짝 95% 구간(범주별 프롬프트 수는 외부 지식).</p>
+<h2>논문 그림 (CC BY 4.0)</h2>
+<p><img src="figures/paper_fig2.png" alt="그림 2" /></p>
+<p class="cap">원 논문 그림 2: 합성 2차원 데이터에서 출발 설계별 수송 궤적. (B) 결정론적 출발, (C) 분산 붕괴, (D) 표준 KL, (E) VarReg. 분석은 03 §3.</p>
+<p><img src="figures/paper_fig3_4.png" alt="그림 3, 4" /></p>
+<p class="cap">원 논문 그림 3(FM 손실과 기울기 분산)과 그림 4(적은 스텝 FID, 1-Reflow). 분석은 03 §4.3.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Better Source, Better Flow (CSFM, arXiv:2602.05951 v2)</h1>
+<p>Junwan Kim(NYU), Jiho Park, Seonghu Jeon, Seungryong Kim(KAIST AI). 분석 판은 arXiv v2(2026-05-30)이고 v1은 2026-02-05입니다. 두 판 모두 제목이 같습니다. NeurIPS 2026 포스터(<code>neurips.cc/virtual/2026/poster/148679</code>).</p>
+<h2>1. 문제</h2>
+<p>flow matching(FM)은 출발 분포 p0에 제한이 없는데도 text-to-image(T2I) 시스템은 대부분 표준 가우시안 N(0,I)을 그대로 씁니다(초록, §1). 선행 연구는 두 갈래입니다. 하나는 가우시안 출발을 두고 짝짓기만 고치는 미니배치 OT와 조건 인식 OT(C²OT)이고, 다른 하나는 출발 분포를 조건에 따라 만들거나 학습하는 CPD, CAR-Flow, CrossFlow, FlowTok입니다(§2). 이 논문은 현대 T2I(고차원 latent, 강한 조건 주입)에서 <strong>왜</strong> 출발 분포 학습이 도움이 되는지, <strong>어떻게</strong> 안정적으로 학습하는지, <strong>언제</strong> 가장 도움이 되는지를 묻습니다(§1의 세 질문).</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FM 목적</td>
+<td>L_FM = E‖v_θ(X_t,t) − Δ‖², Δ = X1 − X0, X_t = (1−t)X0 + tX1</td>
+<td>식 1–5</td>
+</tr>
+<tr>
+<td>분해</td>
+<td>L_FM = E‖v_θ − u_t‖² (근사 오차) + E Var(Δ∣X_t) (내재 분산). 내재 분산은 결합 π만으로 정해지는 환원 불가능 항</td>
+<td>§3.2, 식 6, 부록 C(식 12–18)</td>
+</tr>
+<tr>
+<td>CSFM</td>
+<td>조건 C로부터 출발 분포 p_φ(X0∣C)를 만드는 생성기 g_φ와 v_θ를 같은 FM 손실로 공동 학습. 결합은 π_φ = p_φ(X0∣C) p1(X1,C)</td>
+<td>§4.1, 식 7</td>
+</tr>
+<tr>
+<td>조건부 가우시안</td>
+<td>p_φ(X0∣C) = N(μ_φ(C), diag σ²_φ(C)). 결정론적 δ(X0−μ)는 지지집합이 점이라 실패</td>
+<td>§4.2, 식 8, 그림 2(B)</td>
+</tr>
+<tr>
+<td>VarReg</td>
+<td>KL(N(μ,σ²)‖N(μ,I)): 평균은 놓아두고 분산만 1로 끌어 붕괴를 막음. 표준 KL은 μ를 0으로 끌어 이동성을 제한</td>
+<td>§4.2, 식 9, 그림 2(C–E)</td>
+</tr>
+<tr>
+<td>정렬 손실</td>
+<td>L_align = E[1 − X0·X1/(‖X0‖‖X1‖)]. 강한 조건 주입에서 출발 생성기가 받는 신호가 약해지는 것을 보강</td>
+<td>§4.3, 식 10, 부록 B</td>
+</tr>
+<tr>
+<td>총 손실</td>
+<td>L_total = L_FM + λ_VarReg L_VarReg + λ_align L_align, λ_VarReg = 5.0, λ_align = 1.0 (모든 실험)</td>
+<td>식 11, 부록 D</td>
+</tr>
+<tr>
+<td>구현</td>
+<td>RAE(DINOv2) latent 16×16×768 위의 UnifiedNextDiT + DDT 헤드, 출발 생성기는 Perceiver 8층(77M, CLIP)/(78M, Qwen3). 추론 때 생성기는 1회 평가(0.36 ms 대 ODE 91.83 ms)</td>
+<td>§5, 부록 D, 표 5·6</td>
+</tr>
+</tbody>
+</table>
+<p>해석상의 주장은 세 가지입니다. (a) 학습된 출발이 내재 분산을 줄여 경로 교차가 줄고 기울기 분산이 낮아지며 흐름이 곧아진다(§4.1, §5.2). (b) 변동 정규화만 쓰는 분산 규제와 방향 정렬이 안정 학습의 열쇠다(§4.2–4.3). (c) 이득은 목표 표현 공간이 조건에 따라 잘 군집될 때(RAE-DINOv2) 크다(§5.3, 부록 A.4·K).</p>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>규제 선택이 중요</td>
+<td>표 1, 행 3–5 (UnifiedNextDiT, CLIP)</td>
+<td>규제 없음 NaN, KL 2.904, VarReg 2.765, 기준선 3.036</td>
+</tr>
+<tr>
+<td>정렬이 복잡한 조건에서 중요</td>
+<td>표 1, 표 4, 그림 3</td>
+<td>CosSim 2.453, MSE 2.942, 정렬 없음 2.765</td>
+</tr>
+<tr>
+<td>조건 주입 방식에 강건</td>
+<td>표 1 (3개 백본)</td>
+<td>FID 3.721→3.041, 3.412→3.051, 3.036→2.453</td>
+</tr>
+<tr>
+<td>텍스트 인코더에 강건</td>
+<td>표 1 (CLIP 대 Qwen3-0.6B)</td>
+<td>2.453 대 2.519</td>
+</tr>
+<tr>
+<td>학습 동역학 개선</td>
+<td>그림 3 (FM 손실, 기울기 분산)</td>
+<td>단일 학습, 100K 스텝</td>
+</tr>
+<tr>
+<td>곧은 흐름</td>
+<td>그림 4</td>
+<td>50→3 스텝 FID 악화 8.75 대 12.47, 1-Reflow 50→2 스텝 3.51 대 11.75</td>
+</tr>
+<tr>
+<td>수렴 3.01배(FID), 2.48배(CLIP)</td>
+<td>그림 5(B)</td>
+<td>그림 판독값</td>
+</tr>
+<tr>
+<td>선행법 대비 우위</td>
+<td>표 2 (5개 기준선, 같은 백본)</td>
+<td>CSFM 2.453, 최선 기준선 CAR-Flow 2.929</td>
+</tr>
+<tr>
+<td>안내와 양립</td>
+<td>표 7 (AutoGuidance)</td>
+<td>2.453 → 2.016</td>
+</tr>
+<tr>
+<td>다양성 보존</td>
+<td>표 8</td>
+<td>MModality 9.62 → 9.24 (CFG 8.23)</td>
+</tr>
+<tr>
+<td>대규모(1.3B)에서도</td>
+<td>표 3, 9, 10</td>
+<td>GenEval 0.77→0.80, DPG 78.31→81.11</td>
+</tr>
+<tr>
+<td>표현 공간 의존</td>
+<td>그림 5·6, 부록 A.4, 그림 13</td>
+<td>RAE에서 이득 큼, SD-VAE에서 작음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문이 직접 밝힌 한계 (부록 N)</h2>
+<p>독점 최전선 규모의 검증이 없고, 표준 CFG 대신 AutoGuidance를 썼으며(출발 분포가 이미 조건 정보를 담아 비조건 가지가 없음), 텍스트-오디오·비디오 등 다른 영역은 열려 있다고 씁니다. 학습은 TPUv5p에서 모델당 약 하루, 평가는 L40S입니다(부록 D).</p>
+<h2>5. v1 대 v2</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1 (2026-02-05)</th>
+<th>v2 (2026-05-30)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 &quot;Standard FM&quot; 행</td>
+<td>2.925 / CLIP 0.3396 (표 1의 파라미터 맞춘 † 행 값)</td>
+<td>3.036 / 0.3398 († 아닌 기준선)</td>
+</tr>
+<tr>
+<td>표 2 CSFM CLIP</td>
+<td>0.3433 (표 1·3의 0.3420과 달랐고, +AG 값 0.3433과 같음)</td>
+<td>0.3420으로 정정</td>
+</tr>
+<tr>
+<td>비교 방법</td>
+<td>CrossFlow, C²OT</td>
+<td>+ CPD, CAR-Flow, 열 확대(IS, FDD, VQAScore)</td>
+</tr>
+<tr>
+<td>추가</td>
+<td></td>
+<td>표 7의 CFG 기준선, 표 8 다양성, 부록 A.3–A.5(조건 없는 flow, 불량 조건, 정지 기울기), 부록 H의 내재 분산 추정, 부록 K(CAR-Flow로 일반화), 한계 절</td>
+</tr>
+<tr>
+<td>주장 표현</td>
+<td>초록 &quot;up to 3×&quot;, 그림 1 설명에 &quot;reduces intrinsic variance&quot;</td>
+<td>&quot;up to 3.01× / 2.48×&quot;, 내재 분산을 &quot;관련된 모호성&quot;으로 완화</td>
+</tr>
+</tbody>
+</table>
+<p>두 표 2 행이 다르다는 점은 중요합니다. v1에서 CSFM(2.453) 대 &quot;Standard FM&quot;(2.925)의 차이는 0.47이고 v2의 3.036 기준이면 0.58입니다. v1의 &quot;기준선&quot;은 파라미터를 키운 모델이었던 것입니다(<code>03</code> §4.3).</p>
+<h2>6. 이 분석에서 확인한 핵심 (자세한 내용은 03, 04)</h2>
+<ul>
+<li>식 6·18 분해는 정확합니다. 그러나 <strong>C를 입력으로 받는 v_θ</strong>(논문의 주 실험)의 환원 불가능 항은 식 6이 아니라 부록 C 끝 문단의 E Var(Δ∣X_t,C)이고, 이 값은 출발의 조건부 평균 이동 μ(c)에 대해 <strong>정확히 불변</strong>입니다(<code>03</code> §2).</li>
+<li>공개 설정 <code>configs/csfm.yaml</code>은 <code>fixed_std: 1.0</code>이라 출발의 σ가 학습되지 않고 VarReg 항은 0입니다(<code>04</code> D1).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료 표</h1>
+<h2>0. 확인 기록</h2>
+<ul>
+<li><strong>학회:</strong> NeurIPS 2026 포스터. 공식 목록 <code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>에서 id 148679, 제목 일치, decision &quot;Accept (poster)&quot;, eventtype Poster, topic &quot;Computer Vision-&gt;Image and Video Generation&quot;(2026-12-10 직접 확인). 발표 페이지 <code>neurips.cc/virtual/2026/poster/148679</code>, OpenReview <code>forum?id=vtr94l6tFI</code>.</li>
+<li><strong>판본:</strong> arXiv v1(2026-02-05), v2(2026-05-30). 제목은 두 판 모두 <code>Better Source, Better Flow: Learning Condition-Dependent Source Distribution for Flow Matching</code>입니다. 분석은 v2이고 차이는 <code>01</code> §5.</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지의 라이선스가 CC BY 4.0입니다(v1·v2 abs 모두 <code>creativecommons.org/licenses/by/4.0/</code>).</li>
+</ul>
+<h2>1. 계보</h2>
+<pre><code>확산 모델의 N(0,I) 출발 (DDPM, DDIM, score SDE)
+  └─ flow matching / rectified flow: 출발 분포에 제한 없음 (Lipman 2022 [37], Liu 2022 [40])
+       ├─ 짝짓기를 고치되 가우시안 출발 유지
+       │    ├─ 미니배치 OT (Pooladian 2023 [45], Tong 2023 [57])
+       │    └─ C²OT: 조건 인식 OT (Cheng &amp; Schwing 2025 [13])  -- 고차원 조건에서 어렵다고 보고
+       ├─ 출발 분포 자체를 바꿈
+       │    ├─ CPD (Issachar 외 2025 [28], arXiv:2502.09611): 별도 회귀로 조건부 사전을 만들고 FM과 분리
+       │    ├─ CAR-Flow (Chen 외 2025 [9]): 조건 인식 재매개화로 출발·목표를 함께 이동
+       │    ├─ CrossFlow (Liu 외 2025 [39]) / FlowTok [21]: 텍스트 표현을 출발로 쓰는 교차 모달 FM
+       │    ├─ Ahn 외 2024 [1]: 확산 역변환 궤적에서 출발 생성기 학습
+       │    └─ Lee 외 2025 [34] (arXiv:2512.18184): 출발 분포의 기하·집중도 탐구(&quot;너무 집중된 출발은 경로 얽힘&quot;의 출처)
+       └─ CSFM (이 논문): 출발 생성기를 FM 손실로 공동 학습 + 분산만 규제(VarReg) + 방향 정렬
+</code></pre>
+<p>구성 요소별 출처는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 더한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>선형 보간과 속도 회귀(식 1–5)</td>
+<td>rectified flow, flow matching</td>
+<td>없음(그대로)</td>
+</tr>
+<tr>
+<td>편향-분산 분해(식 6)</td>
+<td>표준 직교 분해, OT-FM 문헌의 &quot;내재 분산&quot; 논의 [45, 57], 내재 분산 0 ⇔ 교차 없는 곧은 흐름 [41]</td>
+<td>학습 가능한 결합에 적용(이 폴더 <code>03</code> §1에서 분해를 유리수로 검증)</td>
+</tr>
+<tr>
+<td>재매개화 샘플링(식 8)</td>
+<td>VAE [31]</td>
+<td>조건부 가우시안 출발</td>
+</tr>
+<tr>
+<td>분산만 KL(식 9)</td>
+<td>VAE의 KL에서 평균 항 제거</td>
+<td>평균 자유, 분산 고정. 기울기 <code>03</code> §5</td>
+</tr>
+<tr>
+<td>방향 정렬(식 10)</td>
+<td>고차원 FM에서 방향의 중요성 [34] (Lee 외)</td>
+<td>출발 평균·표본과 데이터의 코사인</td>
+</tr>
+<tr>
+<td>표현 공간</td>
+<td>RAE [70], REPA [68]</td>
+<td>목표 표현의 군집성이 이득을 좌우한다는 가설</td>
+</tr>
+<tr>
+<td>안내</td>
+<td>AutoGuidance [29] (Karras 외 2024, 나쁜 자기 판본으로 안내)</td>
+<td>CFG 대체(비조건 가지 없음)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>출발</th>
+<th>학습</th>
+<th>이 논문과의 차이(논문의 서술, 부록 E)</th>
+<th>표 2 FID</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표준 FM</td>
+<td>N(0,I)</td>
+<td></td>
+<td></td>
+<td>3.036</td>
+</tr>
+<tr>
+<td>CrossFlow</td>
+<td>텍스트 임베딩 기반</td>
+<td>FM과 공동</td>
+<td>교차 모달 정식화가 강한 조건 백본을 충분히 쓰지 못함</td>
+<td>2.957 (VQAScore 0.2613)</td>
+</tr>
+<tr>
+<td>C²OT</td>
+<td>N(0,I)</td>
+<td>미니배치 OT</td>
+<td>고차원에서 미니배치 대응이 신뢰하기 어려움</td>
+<td>3.365</td>
+</tr>
+<tr>
+<td>CPD</td>
+<td>조건부 사전</td>
+<td>FM 전에 100K 스텝 회귀</td>
+<td>FM 목적과 분리</td>
+<td>3.219</td>
+</tr>
+<tr>
+<td>CAR-Flow</td>
+<td>재매개화</td>
+<td>공동</td>
+<td>제약된 매개화라 지지집합 적응이 제한됨</td>
+<td>2.929</td>
+</tr>
+<tr>
+<td>CSFM</td>
+<td>N(μ(c), σ²(c))</td>
+<td>공동 + VarReg + 정렬</td>
+<td></td>
+<td>2.453</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>모든 기준선은 저자가 같은 RAE-DINOv2 latent, UnifiedNextDiT, 100K 스텝, CLIP 인코더로 <strong>다시 구현</strong>했고, CrossFlow·CPD·CAR-Flow는 출발 생성기 파라미터 수를 맞췄다고 씁니다(부록 E). 하이퍼파라미터 탐색 예산은 CSFM의 λ(5.0, 1.0)만 적혀 있고 기준선의 것은 없습니다.</li>
+<li>CSFM의 &quot;조건 평균을 학습하는 가우시안 출발&quot; 자체는 CAR-Flow의 조건부 이동과 개념이 가깝습니다. 구분점은 (i) 분산을 학습 가능한 확률 지지로 두고 VarReg로 고정한다는 것, (ii) 정렬 손실입니다. 표 1이 보여 주는 FID 기여는 VarReg만으로 −0.27, 정렬로 추가 −0.31(총 −0.58 중 각각 46%, 54%)입니다(<code>03</code> §4).</li>
+<li>이웃 분석과의 관계: <code>../sd3_rectified_flow/</code>(T2I FM의 시간 표본기와 MM-DiT, 이 논문의 MMDiT 백본 원출처), <code>../meanflow/</code>(평균 속도 한 스텝 생성, 출발은 N(0,I) 고정), <code>../classifier_free_guidance/</code>(CSFM은 비조건 가지가 없어 CFG가 자연스럽지 않음, 부록 F), <code>../ddpm/</code>(N(0,I) 출발의 기원).</li>
+</ul>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2602.05951</td>
+<td>CC BY 4.0</td>
+<td>v2 PDF 15.5 MB(25 MB 미만이라 커밋)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/junwankimm/CSFM</td>
+<td><strong>LICENSE 파일 없음</strong>(GitHub 라이선스 null). 파일 머리말은 &quot;LICENSE file in the root directory&quot;를 가리키나 루트에 없음</td>
+<td>별 50, 포크 4, 이슈 0, 크기 34 MB, 마지막 push 2026-09-24, 분석 커밋 <code>0f8f284</code>(2026-02-06, &quot;citation&quot;)</td>
+</tr>
+<tr>
+<td>캡션 데이터</td>
+<td>huggingface.co/datasets/junwann/CSFM-ImageNet1K-Caption</td>
+<td>카드 태그 <code>license:mit</code>(ImageNet 이미지는 별도)</td>
+<td>train.jsonl 437.6 MB(받지 않음), val.jsonl 18.2 MB(받아서 <code>04</code> C7에 사용), 다운로드 76회</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>junwankimm.github.io/CSFM</td>
+<td></td>
+<td>열어 보지 않음</td>
+</tr>
+<tr>
+<td>RAE 디코더·통계</td>
+<td>huggingface.co/nyu-visionx/RAE-collections</td>
+<td></td>
+<td>받지 않음(크기 미확인)</td>
+</tr>
+<tr>
+<td>의존성</td>
+<td><code>torch==2.8.0</code>(cu129), <code>transformers==4.57.1</code>, <code>timm==0.9.16</code>, <code>torchdiffeq</code>, <code>torch-fidelity</code>, <code>wandb</code></td>
+<td></td>
+<td>설치하지 않음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>공식 코드는 학습(<code>src/train_t2i.py</code>)과 평가(<code>src/test_t2i.py</code>, ADM FID 통계 <code>VIRTUAL_imagenet256_labeled.npz</code>)를 모두 담고 있고 <code>configs/csfm.yaml</code>, <code>configs/fm.yaml</code> 두 개만 공개합니다. 백본 3종(LightningDiT, MMDiT, UnifiedNextDiT)의 파일은 있으나 표 1의 다른 구성(KL, MSE, Qwen3, 1.3B)을 재현하는 config는 없습니다. 체크포인트와 문항별 결과는 공개되지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 식 검산, 표 재계산, 통계 점검</h1>
+<p>이 폴더의 모든 계산은 인쇄된 표의 숫자, 유리수 산술, sympy 기호 계산, 고정 격자 구적법, 고정 시드의 작은 배열만 씁니다. <strong>학습, 시뮬레이션, 모델 추론, 공식 코드 실행은 하지 않았습니다.</strong> 스크립트와 결과는 <code>derivation_check.py</code>(→<code>derivation_results.json</code>), <code>code_check.py</code>, <code>recompute.py</code>, <code>plot_figures.py</code>입니다.</p>
+<h2>1. 식 6·18 분해와 조건부 판본 (정확)</h2>
+<p>유한 결합(조건 2개, 원천 2점, 목표 2점, t=1/2)에서 임의의 속도장 표 v를 넣어 L_FM = E‖v − u‖² + E Var(Δ∣X_t)가 <strong>유리수로 정확히 같음</strong>을 확인했습니다(고정 원천 785/98, 이동 원천 129/49). C까지 조건으로 한 판본 L_FM = E‖v − u(·,C)‖² + E Var(Δ∣X_t,C)도 정확히 같습니다(807/121, 323/121). 부록 C의 증명(교차항이 0)은 맞습니다.</p>
+<h2>2. 핵심 점검: 내재 분산은 무엇에 대해 줄어드는가</h2>
+<p>논문의 &quot;왜&quot; 주장은 식 6의 E Var(Δ∣X_t)가 학습된 출발에서 줄어든다는 것입니다(§4.1, 그림 7, 그림 3의 기울기 분산). 그런데 <strong>주 실험의 속도망은 C를 입력으로 받습니다</strong>(v_θ(X_t,t,C), 식 5·7). 이때 학습 손실의 환원 불가능 항은 부록 C의 마지막 문단이 쓰는 E Var(Δ∣X_t,C)입니다.</p>
+<p><strong>명제.</strong> 출발을 조건 c의 결정론적 함수 a(c)만큼 옮기면 X_t는 (1−t)a(c), Δ는 −a(c)만큼 옮겨지므로, (X_t, C)를 조건으로 한 Δ의 분포는 평행이동일 뿐이고 <strong>E Var(Δ∣X_t,C)는 정확히 불변</strong>입니다. 조건부 평균 μ(c)만 학습하는 출발은 이 항을 바꾸지 못합니다. 반면 C를 조건으로 하지 않은 E Var(Δ∣X_t)(식 6, 그림 7의 추정량)는 변합니다.</p>
+<p><strong>확인.</strong> 같은 유한 결합에서 평균 이동 shift_b = 4를 주면 E Var(Δ∣X_t,C)는 2 → 2(불변), E Var(Δ∣X_t)는 3 → 2로 줄었습니다(<code>derivation_results.json</code> D2).</p>
+<p><strong>함의.</strong></p>
+<ul>
+<li>부록 A.2의 추정량(X_t 공간의 K=64 최근접 이웃, C 없이)은 <strong>조건 없는 판본</strong>입니다. 장난감 흐름 모델은 C를 입력받는다고 부록 A.1이 쓰므로(조건·시간·좌표를 같은 은닉 차원으로 투영해 합산), 그림 7이 줄어든다고 보인 양은 손실의 환원 불가능 바닥이 아닙니다. 줄어든 부분은 C로 이미 구별되는 모호성(조건 간 교차)일 수 있습니다.</li>
+<li>부록 A.3(C 없는 속도망)에서 출발이 더 판별적으로 되는 것과 부록 B(C를 넣으면 출발이 덜 판별적)는 이 명제와 정합합니다. 논문도 &quot;조건 구조 일부를 속도망이 흡수한다&quot;고 인정하고 정렬 손실로 해결합니다. 그러나 이는 &quot;내재 분산 감소가 이득의 원인&quot;이라는 §4.1의 설명이 <strong>C를 받는 모델에서는 평균 이동만으로는 성립하지 않는다</strong>는 뜻입니다.</li>
+<li><strong>t → 0에서는 더 일반적으로 성립합니다.</strong> X0가 X1과 C 조건부 독립이면 t=0에서 X_t = X0이므로 Var(Δ∣X_0,C) = Var(X1∣C)이고 출발 분포와 무관합니다. 그림 3에서 t=0.01 근처 기울기 분산이 CSFM에서 FM보다 약 3배 낮다는 관찰(그림 판독 약 0.014 대 0.041)은 조건부 내재 분산의 감소로는 설명되지 않고, 속도망이 아직 E[X1∣c]를 학습하지 못한 근사 오차 쪽의 차이(출발이 이미 그 근처에 있을 때 작은 잔차)일 가능성이 있습니다. 가설이며 학습 없이는 가를 수 없습니다.</li>
+<li>남는 경로는 (i) 분산(모양) 변화 σ(c), (ii) 유한 용량 신경망에서의 근사 오차 감소(출발이 E[X1∣c] 쪽으로 옮겨 있으면 속도망이 평균 구조를 처음부터 학습하지 않아도 됨), (iii) 최적화 조건수입니다. 표 1·그림 3은 어느 경로인지 가르지 못합니다. (ii)는 이 분석의 <strong>가설</strong>이며 검증하려면 학습이 필요합니다.</li>
+</ul>
+<h2>3. 학습된 가우시안 출발이 FM 목적을 유효하게 유지하는가</h2>
+<h3>3.1 주변 경로와 조건부 경로 (정확)</h3>
+<p>X0∣c ~ N(μ, σ²), X1∣c ~ N(m, s²)(독립, 한 차원)이라 두면 X_t는 평균 (1−t)μ + tm, 분산 V_t = (1−t)²σ² + t²s²인 가우시안입니다. 주변 속도장 u_t(x) = E[Δ∣X_t=x] = (m−μ) + k(t)(x − 평균), k(t) = (t s² − (1−t)σ²)/V_t이고 k = V_t'/(2V_t)입니다. sympy로 확인했습니다.</p>
+<ul>
+<li>연속 방정식 ∂_t p + ∂_x(p u) = 0의 잔차 0 (기호적으로 정확).</li>
+<li>p_0 = N(μ, σ²) = 출발, p_1 = N(m, s²) = 데이터(기호적으로 정확).</li>
+<li>이 구조는 가우시안이 아니어도 성립합니다. 고정한 φ마다 결합 π_φ(X0,X1∣C) = p_φ(X0∣C) p1(X1∣C)가 정해지고 임의의 결합에서 선형 보간의 주변화 정리(rectified flow, flow matching)가 적용되기 때문입니다. <strong>각 φ에서 FM 목적은 유효합니다.</strong> 학습 중 φ가 움직이면 회귀 목표가 비정상(nonstationary)이 되는 것은 논문 §4.1이 의도한 구조이고 부록 A.5의 정지 기울기 실험이 이와 연결됩니다.</li>
+</ul>
+<h3>3.2 붕괴의 원인: 공동 손실의 최소점이 경계에 있다 (유도)</h3>
+<p>속도망이 완벽할 때 조건부 내재 분산은 σ²s²/((1−t)²σ² + t²s²)이고, t ~ U(0,1) 평균은 <strong>(π/2)σs</strong>입니다(sympy와 400점 가우스-르장드르 구적에서 오차 1.1e-14, σ=1, s=0.3은 0.471239 = (π/2)(0.3)). σ에 대해 단조 증가이므로 L_FM(θ,φ)을 φ로 최소화하면 σ → 0이 전역 최소입니다. 즉 <strong>붕괴는 최적화 불안정이 아니라 목적 함수의 최소점</strong>입니다(논문 §4.2의 &quot;shrinking the source variance directly reduces the intrinsic variance&quot;와 같은 방향이지만 여기서 정량화됨).</p>
+<p>붕괴한 점이 왜 &quot;유효하지 않은가&quot;는 다음 표가 보여 줍니다(s = 0.3).</p>
+<table>
+<thead>
+<tr>
+<th>σ</th>
+<th>E_t 내재 분산</th>
+<th>k(t=0.01)</th>
+<th>k(t=0.1)</th>
+<th>흐름 지도 야코비안 s/σ (t=1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>0.471</td>
+<td>−1.01</td>
+<td>−1.10</td>
+<td>0.3</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>0.236</td>
+<td>−1.01</td>
+<td>−1.06</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td>0.1</td>
+<td>0.047</td>
+<td>−0.92</td>
+<td>0.0</td>
+<td>3.0</td>
+</tr>
+<tr>
+<td>0.01</td>
+<td>0.0047</td>
+<td>7.5</td>
+<td>9.1</td>
+<td>30</td>
+</tr>
+<tr>
+<td>0.001</td>
+<td>0.00047</td>
+<td>90.1</td>
+<td>10.0</td>
+<td>300</td>
+</tr>
+</tbody>
+</table>
+<p>σ → 0에서 손실은 0으로 가지만 t → 0 근방 속도장의 기울기가 1/t로 커지고 흐름 지도의 야코비안이 s/σ로 발산합니다. 점질량에서 출발하는 ODE는 잘 정의되지 않아(점에서 분포로 펼치는 일이 무한한 확대율을 요구) 속도망이 이를 학습할 수 없고, 표 1의 &quot;규제 없음&quot; 행이 NaN인 것(§5.1, &quot;학습 목표가 0 근처로 가고 의미 있는 생성이 안 됨&quot;)과 정합합니다. 그림 2(B)(결정론적 출발)와 (C)(σ 붕괴)도 같은 해석입니다.</p>
+<h3>3.3 VarReg의 성질과 이상화된 균형 (유도)</h3>
+<p>식 9는 KL(N(μ,σ²)‖N(μ,1)) = ½(σ² − 1 − ln σ²)로 정확하고(sympy, 적분에서 직접 유도), μ에 대한 기울기가 <strong>0</strong>입니다. 표준 KL(N(0,1) 기준)은 ½(σ² + μ² − 1 − ln σ²)이고 μ 기울기가 μ입니다. 즉 §4.2의 &quot;표준 KL은 μ를 원점으로 끈다, VarReg는 놓아둔다&quot;는 정확합니다.</p>
+<p>원소 평균 FM 항 (π/2)sσ와 λ·½(σ²−1−lnσ²)(코드 <code>kld_reduction: mean</code>, FM 손실도 원소 평균)의 합을 σ로 최소화하면 σ² − 1 + bσ = 0, b = πs/(2λ)입니다. λ = 5일 때 s = 0.1, 0.3, 0.5, 1, 2, 3에서 σ* = 0.984, 0.954, 0.925, 0.855, 0.734, 0.634입니다. <strong>예측:</strong> λ_VarReg = 5 아래에서는 s ≲ 1이면 학습된 σ가 1의 85% 이상에 머뭅니다. 이 이상화(속도망 완벽, 등방 가우시안, 균등 t)에서 VarReg는 출발을 &quot;평균만 이동된 N(μ(c), ~I)&quot;로 유지하고, 이때 내재 분산은 표준 N(0,I)에서와 거의 같습니다(§2). 학습된 σ를 체크포인트에서 읽으면 검증됩니다.</p>
+<p><strong>시간 이동.</strong> 공개 config는 t' = αt/(1+(α−1)t), α = √(196608/4096) = 6.93을 학습·샘플링에 씁니다(논문에 서술 없음, <code>04</code> D4). 질량이 데이터 쪽(t→1)으로 몰려 σ=1, s=0.3에서 내재 분산 평균이 균등 t의 1.79배, σ=0.5에서 1.19배, σ=0.1에서 0.45배입니다. 그래서 위 균형은 정확한 예측이 아니라 방향(σ*는 1 근처)을 보이는 근사입니다.</p>
+<h2>4. 표 재계산과 통계 점검</h2>
+<h3>4.1 표 1 (UnifiedNextDiT 100K 스텝, FID는 50K 샘플, 시드 1개, 표준편차 없음)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>FID 차이</th>
+<th>상대</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CSFM 대 FM (UnifiedNextDiT)</td>
+<td>−0.583</td>
+<td>−19.2%</td>
+<td>FDD −21.8%, CLIP +0.0022</td>
+</tr>
+<tr>
+<td>CSFM 대 FM (LightningDiT)</td>
+<td>−0.680</td>
+<td>−18.3%</td>
+<td>CLIP +0.0080</td>
+</tr>
+<tr>
+<td>CSFM 대 FM (MMDiT)</td>
+<td>−0.361</td>
+<td>−10.6%</td>
+<td>CLIP +0.0016</td>
+</tr>
+<tr>
+<td>CSFM 대 FM† (파라미터 키움)</td>
+<td>−0.472</td>
+<td>−16.1%</td>
+<td>†는 FM보다 −0.111</td>
+</tr>
+<tr>
+<td>KL 대 FM</td>
+<td>−0.132</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>VarReg 대 FM</td>
+<td>−0.271</td>
+<td></td>
+<td>총 이득의 46.5%</td>
+</tr>
+<tr>
+<td>VarReg 대 KL</td>
+<td>−0.139</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>MSE+VarReg 대 VarReg</td>
+<td><strong>+0.177 (악화)</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>CosSim+VarReg 대 VarReg</td>
+<td>−0.312</td>
+<td></td>
+<td>총 이득의 53.5%</td>
+</tr>
+<tr>
+<td>Qwen3 대 CLIP</td>
+<td>+0.066</td>
+<td></td>
+<td>논문은 &quot;비슷&quot;</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>같은 예산 기준선.</strong> †는 +57M(414M → 471M)이고 CSFM은 +77M(생성기)입니다(<code>code_check.py</code> K4). CSFM이 20M(4.1%) 더 크고 순전파 곱셈-덧셈 비율은 약 18%(원천 생성기 18.9G 대 DiT 하한 106G, 근사)입니다. 파라미터 수준으로는 거의 맞췄지만 †가 같은 계산 예산인지는 구조 세부가 필요해 확인하지 못했습니다. †가 이미 FM보다 −0.111이므로 기준선 선택만으로 이득이 19% 바뀝니다. v1이 † 값을 &quot;Standard FM&quot;으로 표 2에 쓴 것도 같은 이유로 중요합니다(<code>01</code> §5).</li>
+<li><strong>시드 변동.</strong> 표에 시드가 없습니다. 학습 시드당 FID 표준편차를 가정(0.03, 0.06, 0.10)하면 두 실행의 차이가 2σ를 넘으려면 |차이| ≥ 0.085, 0.170, 0.283이 필요합니다. CSFM 대 FM(0.583)과 대 †(0.472)는 세 가정 모두 z &gt; 3.3으로 견고하지만, <strong>VarReg 대 KL(0.139)은 SD 0.06에서 z=1.6, SD 0.10에서 1.0</strong>이라 구별되지 않을 수 있고, Qwen3 대 CLIP(0.066)과 MMDiT 대 LightningDiT(CSFM, 0.010)은 구별되지 않습니다. 이 SD는 외부 가정입니다.</li>
+<li><strong>요소 분해.</strong> 표 1은 순차 절제(기준선 → KL → VarReg → +정렬)이고 요인 설계가 아닙니다. &quot;정렬만, 규제 없음&quot;, &quot;KL+정렬&quot; 행이 없어 VarReg의 필요성은 정렬이 있을 때 시험되지 않았습니다. 규제 없음 행이 NaN이라 §3.2의 붕괴와 정합합니다.</li>
+<li><strong>정렬 손실.</strong> CosSim이 MSE보다 0.49 낫다는 비교는 신뢰할 수 있는 크기입니다(SD 0.10에서도 z=3.5). 그런데 코드의 정렬 손실은 식 10과 다릅니다(<code>04</code> D2).</li>
+<li><strong>CLIP 점수.</strong> FM 대 CSFM의 CLIP 차이는 +0.002(UnifiedNextDiT)로 val 캡션의 CLIP 점수 0.3452 대비 매우 작은 범위 안입니다. &quot;CLIP 점수 2.48배 빠른 수렴&quot;은 이 좁은 범위의 곡선 판독입니다. 텍스트 정합의 향상은 VQAScore(0.4819 → 0.5105, +0.029)가 더 의미 있는 신호입니다.</li>
+</ul>
+<h3>4.2 표 2: 선행법 비교 (같은 백본, 100K 스텝)</h3>
+<p>CSFM이 다섯 지표(FID, CLIP, IS, FDD, VQAScore) 모두에서 최고이고, 기준선 중 FM보다 FID가 나은 것은 CAR-Flow(−0.107)와 CrossFlow(−0.079) 둘뿐이며 CPD(+0.183)와 C²OT(+0.329)는 FM보다 나쁩니다. 저자가 직접 다시 구현했고 CrossFlow의 VQAScore 0.2613(FM의 54%)은 원 설계대로 작동했는지 의심하게 합니다. 기준선의 하이퍼파라미터 탐색 기록이 없습니다. CSFM 대 CAR-Flow(0.476)는 SD 0.06에서 z=5.6입니다.</p>
+<h3>4.3 표 4, 표 7, 그림 4·5</h3>
+<ul>
+<li><strong>표 4:</strong> &quot;C를 흐름 모델에 넣으면 FID가 나빠진다&quot;(3.167 → 3.188)의 근거는 <strong>0.021</strong>(0.7%)이라 노이즈 범위입니다. 정렬 손실은 3.188 → 3.041(−0.147)이고 이는 SD 0.06에서 z=1.7입니다. 한편 &quot;C 없는 흐름 + 학습된 출발&quot;(FID 3.167)이 같은 백본의 <strong>가우시안+C 기준선</strong>(3.721)보다 0.554 낫습니다. 정렬이나 조건 주입 없이도 텍스트가 출발만 통해 들어오는 모델이 더 좋다는 뜻인데, 이는 이 백본의 기준선이 100K 스텝에서 약하다는 신호일 수 있습니다.</li>
+<li><strong>표 7:</strong> CSFM 안내 없음(2.453)이 FM+CFG(2.801)와 FM+AG(2.673)보다 낫습니다. AG 이득은 FM에서 −0.363, CSFM에서 −0.437입니다. AutoGuidance 스케일은 같은 평가 프로토콜에서 격자 탐색으로 골랐다고 쓰므로(부록 F) 평가 세트에서 선택된 값이라 약한 낙관 편향이 양쪽에 있습니다. FM+CFG의 CLIP 0.3463은 val 캡션 CLIP 0.3452를 넘어 과적합 신호라고 논문도 해석합니다.</li>
+<li><strong>그림 4:</strong> &quot;50→3 스텝에서 FID 악화 8.75 대 12.47&quot;은 출발점(50스텝 FID)이 서로 다른 악화량 비교입니다. 절대 FID가 텍스트에 없어 비교를 재계산하지 못했습니다. 1-Reflow에서 CSFM은 출발 생성기를 <strong>고정</strong>하고 20K 스텝을 미세조정한다고 쓰며 이 결합은 학습된 (X0, X1 샘플) 쌍이 기준선과 달라 &quot;곧음&quot;의 비교가 순수하지 않습니다.</li>
+<li><strong>그림 5(B) &quot;3.01배&quot;:</strong> 그림 판독으로 FM의 200K 스텝 FID(약 2.8)에 CSFM이 약 66K에서 도달합니다(200/66 = 3.0). FM 곡선이 120K 이후 거의 평탄하므로 기준 스텝에 매우 민감합니다. 표 1의 100K 지점(FM 3.036)에 CSFM이 도달하는 스텝은 그림에서 약 50K로 보여 배수는 약 2배입니다(판독, 정확한 값 없음). SD-VAE 패널에서는 이득이 작습니다(그림 5(A)).</li>
+</ul>
+<h3>4.4 표 3·9·10: 1.3B 규모</h3>
+<p>GenEval 총점은 범주 평균으로 정확히 재계산됩니다(FM 0.7717, CSFM 0.7983 → 인쇄 0.77, 0.80). 차이는 +0.027입니다. GenEval 범주별 프롬프트 수(80, 99, 80, 94, 100, 100, 합 553)는 GenEval 원 논문 구성이며 <strong>이 폴더에서 확인하지 못한 외부 지식</strong>입니다. 이 값으로 프롬프트 수준 비짝 검정을 하면 총점 z=1.16, 범주별 |z| ≤ 1.04로 모두 0을 포함합니다(그림 <code>own_geneval.png</code>). 프롬프트당 4장을 독립 표본으로 세는 가장 낙관적인 가정에서도 총점 z=2.32, Colors 2.08이고 다른 범주는 아닙니다. 같은 프롬프트에서 짝지은 검정이면 구간이 더 좁아지나 문항별 결과가 공개되지 않았습니다. <strong>GenEval +0.03는 증거가 약하고 단일 학습입니다.</strong> DPG-Bench는 프롬프트 수가 1,065(외부 지식)이고 프롬프트별 점수 SD를 15, 25, 35점으로 가정하면 +2.80의 z가 4.3, 2.6, 1.8입니다(가정 의존). 표 3의 맥락 값(Sana 0.6B→1.6B가 GenEval +0.02, BLIP3o 4B→8B +0.03)은 서로 다른 학습 데이터와 해상도의 모델들이라 크기 눈금으로 읽을 수 없고, CSFM 1.3B(0.80)는 BLIP3o 8B(0.84)와 4B(0.81) 아래입니다.</p>
+<h3>4.5 표 8: 다양성</h3>
+<p>MModality 9.62 (FM), 9.24 (CSFM), 8.23 (FM+CFG)로 CSFM은 −4.0%, CFG는 −14.4%입니다. ±(0.38, 0.37, 0.33)가 무엇의 SD인지 논문에 없어서 두 해석을 계산했습니다. 5번 반복의 SD라면 CSFM 대 FM은 z=1.6(구별 안 됨), 500프롬프트의 SD라면 z=16입니다. 결론은 &quot;CSFM이 CFG보다 다양성을 덜 잃는다&quot;는 방향성에서 안전하고, &quot;CSFM이 FM과 같다&quot;는 증명은 아닙니다.</p>
+<h2>5. 계산량 (<code>code_check.py</code>)</h2>
+<ul>
+<li>출발 생성기: 층당 9.45M(교차 주의 4d²+4d, 자기 주의 4d²+4d, SwiGLU hidden 2048), 8층, 입력 투영, 위치 임베딩, 평균 헤드를 합쳐 <strong>77.24M(CLIP), 77.48M(Qwen3)</strong>. 표 5의 77M, 78M과 맞습니다. σ 헤드가 있으면 +0.59M(77.84M, 78.07M)이라 이 숫자로는 σ가 학습되는지 구별되지 않습니다.</li>
+<li>추론 때 출발 생성기 1회: 곱셈-덧셈 18.9G 대 ODE 50 NFE(DiT 하한 106G × 50)로 FLOPs 0.36%. 논문의 지연 0.36 ms 대 91.83 ms(0.39%)와 같은 크기입니다. 측정 배치·하드웨어가 논문에 없습니다.</li>
+<li>학습 때는 매 스텝 생성기의 순전파와 역전파가 추가되어 DiT 순전파 대비 약 18%가 더해집니다(근사).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조 (D1–D8, K1–K8)와 주장 검증 (C1–C12)</h1>
+<p>공식 코드 <code>junwankimm/CSFM</code>을 <code>repo/</code>에 얕게 받아(커밋 <code>0f8f284</code>, 2026-02-06 &quot;citation&quot;, 11 MB) <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치 다운로드는 하지 않았습니다. 코드의 식을 numpy로 옮겨 고정 배열에서 확인한 것은 <code>code_check.py</code>입니다. 이 커밋은 논문 v2(2026-05-30)보다 앞서므로(마지막 push는 2026-09-24이나 분석 커밋은 2월), <strong>v2에서 바뀐 서술과 코드가 맞는지는 알 수 없습니다.</strong></p>
+<h2>1. 코드가 논문과 같은 점 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>코드 위치</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>식 9의 VarReg = KL(N(μ,σ²)∥N(μ,1)), 평균 자유</td>
+<td><code>regularization_loss.py</code> <code>var_only_kld_loss</code>: −0.5·mean(1+log_var−var)</td>
+<td>일치(<code>derivation_check.py</code> D5에서 정의로 유도)</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>공동 학습, 목표 속도에 정지 기울기 없음(부록 A.5의 처방)</td>
+<td>config <code>diffusion_loss_detach_ut: false</code>, <code>train_t2i.py</code> L651</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>X0는 생성기에서 재매개화로 표집, 추론도 같은 표집 1회</td>
+<td><code>train_t2i.py</code> L620–628, <code>test_t2i.py</code> L308</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>선형 보간 경로, 속도 예측</td>
+<td>config <code>path_type: Linear</code>, <code>prediction: velocity</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>λ_VarReg = 5, λ_align = 1</td>
+<td>config <code>kld_loss_weight: 5</code>, <code>align_loss_weight: 1.0</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>출발 생성기 Perceiver 8층, 12헤드, 은닉 768, 질의 256</td>
+<td>config <code>text_ve.params</code>, 구조로 센 파라미터 77.24M(<code>code_check.py</code> K2)</td>
+<td>표 5와 일치</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>샘플러 Euler 50 스텝, 평가 FID 50K, ADM 통계</td>
+<td>config <code>sampler</code>, README <code>VIRTUAL_imagenet256_labeled.npz</code>, <code>test_t2i.py</code> <code>num_samples=50000</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>AdamW, (0.9, 0.95), lr 2e-4, 배치 1024, DDT 헤드</td>
+<td>config <code>training</code>, <code>NextDiTDH</code></td>
+<td>표 6과 일치</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>기준선과 CSFM이 같은 설정</td>
+<td><code>fm.yaml</code>과 <code>csfm.yaml</code>의 차이는 <code>text_ve</code>, <code>use_kld_loss</code>, <code>use_align_loss</code> 세 줄뿐</td>
+<td>비교 공정성의 좋은 신호</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이와 불명확한 점 (D)</h2>
+<p><strong>D1. 공개 config는 출발의 σ를 학습하지 않습니다 (영향 큼).</strong>
+<code>configs/csfm.yaml</code>의 <code>text_ve.params</code>에 <code>use_variational: true</code>, <code>init_logvar: 1.0</code>이 있으나 <code>fixed_std: 1.0</code>도 있습니다. <code>perceiver.py</code>는 <code>fixed_std</code>가 있으면 σ 헤드를 만들지 않고(<code>log_var_head = None</code>, L395–400) 순전파에서 <code>log_var = full_like(mean, log(1))</code>을 돌려줍니다(L452–456). 그래서 출발은 **N(μ_φ(C), I)**이고, 이 상수 log_var에 대한 <code>var_only_kld_loss</code>는 정확히 0이며 기울기도 없습니다. 논문 식 8과 §4.2(&quot;σ²_φ(C)가 0으로 붕괴, VarReg가 막음&quot;)와 부록 D(&quot;평균과 분산을 별도 헤드로 예측&quot;)와 어긋납니다.</p>
+<ul>
+<li>해석: (a) 공개 config가 논문 실험과 다른 설정이거나, (b) v2 이전 시점에 저자가 σ를 고정하는 설정을 기본값으로 썼을 수 있습니다. 어느 쪽인지 코드만으로 모릅니다. <code>fixed_std: null</code>이면 σ 헤드가 켜집니다(<code>init_logvar</code> 1.0).</li>
+<li>의미: 만약 논문 표 1의 VarReg·CSFM 행이 이 config로 나온 것이라면 이득은 <strong>평균만 이동한 출발</strong>에서 나온 것이고, 조건부 내재 분산은 평균 이동에 불변이므로(<code>03</code> §2) &quot;내재 분산 감소&quot;로 설명할 수 없습니다. 표 5의 파라미터 수(77M)는 σ 헤드 유무(+0.59M)를 구별하지 못합니다(<code>code_check.py</code> K2).</li>
+<li>저자에게 물을 것: 표 1의 VarReg 행이 <code>fixed_std: null</code>로 학습되었는지, 학습된 σ의 값(<code>textve_std_norm</code> 로그).</li>
+</ul>
+<p><strong>D2. 정렬 손실이 식 10과 다릅니다.</strong>
+config <code>align_loss_type: normalized_l2</code>는 <code>train_t2i.py</code> L676–680에서 <code>mu</code>(표본 X0가 아님)를 <code>[B,768,16,16]</code>로 바꿔 <code>F.normalize(·, dim=-1)</code>로 <strong>마지막 축(폭 16)</strong> 을 정규화한 뒤 <code>F.mse_loss</code>(원소 평균)를 씁니다. 고정 배열에서 이 값은 (2/W)·평균(1 − 행 코사인)과 정확히 같고(1e-12), 채널 축을 정규화한 토큰 코사인(식 10에 가까운 형태)과 다릅니다(<code>code_check.py</code> K1). 유효 가중은 단위 코사인 손실의 2/16 = 0.125배입니다(채널 축이라면 2/768). 토큰 코사인 <code>token_cosine_loss</code>는 <code>regularization_loss.py</code>에 있으나 <code>train_t2i.py</code>의 <code>use_align_loss</code> 경로가 부르지 않습니다. 따라서 표 1의 &quot;CosSim&quot; 행이 이 <code>normalized_l2</code>로 나왔다면 논문 식 10의 서술이 정확하지 않습니다.</p>
+<p><strong>D3. 규제는 원소 평균입니다.</strong> <code>kld_reduction: mean</code>이라 λ_VarReg = 5는 S·D = 196,608개 원소의 평균 KL에 곱해집니다. 코드 주석(&quot;should be sum but dimension is too high&quot;)이 이를 밝힙니다. 식 9는 샘플당 KL 합처럼 읽히므로 λ 척도가 논문 표기와 다릅니다. FM 항도 원소 평균이라 <code>03</code> §3.3의 균형 계산(두 항 모두 평균)과는 정합합니다.</p>
+<p><strong>D4. 시간 이동이 논문에 없습니다.</strong> config <code>time_dist_type: uniform</code>이지만 <code>time_dist_shift_dim: 196608</code>, <code>time_dist_shift_base: 4096</code>에서 α = √48 = 6.93을 만들어 t' = αt/(1+(α−1)t)를 학습과 샘플링에 씁니다(<code>transport.py</code> L183, <code>train_t2i.py</code> L151). 본문 §5와 부록 D에는 없습니다. 기준선과 CSFM이 같이 쓰므로(K9) 비교는 공정하나 시간 분포는 논문 설명보다 데이터 쪽으로 쏠려 있고 이는 내재 분산 가중에도 영향을 줍니다(<code>03</code> §3.3).</p>
+<p><strong>D5. 100K 스텝 대 1400 에폭 일정.</strong> config는 1400 에폭 일정(선형 감쇠 40→800 에폭이나 <code>final_lr = base_lr</code>이라 실제로 상수)이고 표 1은 100K 스텝(배치 1024로 약 80 에폭)입니다. 표 1은 이 일정을 100K에서 중간 지점으로 평가한 것으로 보이며 최종 수렴 상태의 비교가 아닙니다.</p>
+<p><strong>D6. 재현에 필요한 구성 일부가 없습니다.</strong></p>
+<ul>
+<li>있는 것: 백본 3종(LightningDiT, MMDiT, UnifiedNextDiT/DDT), CLIP·Qwen3 텍스트 인코더, AutoGuidance(<code>--cfg_method ag</code>), FID·CLIP 점수.</li>
+<li>없는 것: 1.3B·SigLIP2 설정과 GenEval·DPG 평가 코드(표 3), 파라미터 맞춘 † 설정, 기준선 4종(CrossFlow, CPD, CAR-Flow, C²OT) 구현, 장난감 실험(그림 2, 7–10), 기울기 분산 측정(부록 H), 체크포인트, 문항별 결과. fm.yaml은 <code>cond_drop_prob: 0.0</code>이라 표 7의 FM+CFG 행도 이 설정만으로는 만들 수 없습니다(조건 드롭 학습 필요).</li>
+</ul>
+<p><strong>D7. 조건 입력.</strong> 흐름 모델은 <code>y=clip_pooler_output</code>과 <code>context=clip_latents</code>를 받습니다(<code>train_t2i.py</code> L648). 논문의 &quot;C를 v_θ에 넣는다&quot;(식 5, 7)와 일치하고 §2의 명제가 적용되는 설정입니다. 텍스트 인코더는 <code>openai/clip-vit-large-patch14</code>(768차원), 최대 길이 77입니다. 논문은 &quot;CLIP&quot;이라고만 씁니다.</p>
+<p><strong>D8. 라이선스 불명확.</strong> 파일 머리말은 &quot;LICENSE file in the root directory&quot;를 가리키지만 저장소 루트에 없고 GitHub 라이선스는 null입니다. HF 캡션 데이터 카드는 MIT입니다. 공식 코드는 이 폴더에 복사하지 않았습니다.</p>
+<h2>3. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>FM 손실 = 근사 오차 + 내재 분산 (식 6, 부록 C)</td>
+<td><strong>확인(정확)</strong></td>
+<td>유리수 정확 일치, 조건부 판본도 일치 (<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>학습된 출발이 내재 분산을 줄여 더 깨끗한 감독을 준다 (§4.1, §5.2, 그림 7)</td>
+<td><strong>조건부로만 성립, 수정 필요</strong></td>
+<td>C를 받는 v_θ의 환원 불가능 항은 평균 이동에 불변, 줄어드는 것은 C 없는 추정량(<code>03</code> §2). D1이면 σ도 고정</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>규제 없이는 출발이 붕괴한다 (§4.2, 표 1 NaN)</td>
+<td><strong>확인(유도)</strong></td>
+<td>σ에 대해 내재 항이 단조라 최소점이 σ=0(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>VarReg는 μ를 제약하지 않고 표준 KL은 μ를 원점으로 끈다 (§4.2)</td>
+<td><strong>확인(정확)</strong></td>
+<td>∂KL_var/∂μ = 0, ∂KL_std/∂μ = μ (sympy)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>방향 정렬이 강한 조건 주입에서 필요하다 (§4.3, 표 1, 4)</td>
+<td><strong>크기는 지지, 구현은 식 10과 다름</strong></td>
+<td>표 1 총 이득의 53.5%, SD 0.10에서도 z=2.2–3.5. 코드는 μ와 마지막 축 정규화(D2). 시드 1개</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>세 백본에서 일관된 개선 (표 1)</td>
+<td><strong>방향 지지, 시드 없음</strong></td>
+<td>FID −18.3%, −10.6%, −19.2%. 가정한 SD 0.06에서 z는 각각 8.0, 4.3, 6.9</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>ImageNet 캡션 데이터: 검증 50K 캡션을 생성에 쓴다 (§5, 부록 G)</td>
+<td><strong>확인</strong></td>
+<td>아래 3.1</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>3.01배 빠른 FID 수렴, 2.48배 CLIP (초록, 그림 5)</td>
+<td><strong>그림 판독, 기준 의존</strong></td>
+<td>FM의 200K 평탄 구간 기준. 100K 지점 기준이면 약 2배(판독) (<code>03</code> §4.3)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>선행 출발·결합 방법보다 우수 (표 2)</td>
+<td><strong>방향 지지, 약점 있음</strong></td>
+<td>모든 지표 최고. 기준선은 저자 재구현, 탐색 예산 불명, CrossFlow VQAScore가 매우 낮음 (<code>03</code> §4.2)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>1.3B에서도 일관된 개선 (표 3, 9, 10)</td>
+<td><strong>약함</strong></td>
+<td>GenEval +0.03는 프롬프트 수준 z=1.2, 단일 학습, 문항별 결과 없음 (<code>03</code> §4.4)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>추론 비용이 무시할 만하다 (부록 D)</td>
+<td><strong>확인(산술)</strong></td>
+<td>0.36%(FLOPs), 0.39%(논문 지연)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>이득은 군집이 좋은 표현(RAE-DINOv2)에서 크다 (§5.3, 그림 5·6, 부록 K)</td>
+<td><strong>방향 지지, 원인 미확정</strong></td>
+<td>그림 5 SD-VAE 대 RAE는 단일 학습이고 t-SNE는 정성적. 부록 K의 CAR-Flow 재현이 일반성을 돕지만 군집성 외의 차이(차원 768 대 4채널, 정규화)를 분리하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h3>3.1 C7: 검증 캡션 파일 (받음, 18.2 MB)</h3>
+<p><code>junwann/CSFM-ImageNet1K-Caption</code>의 <code>val.jsonl</code>(18,171,561 바이트)을 <code>data/</code>에 받아 확인했습니다(train.jsonl 437.6 MB는 받지 않음).</p>
+<ul>
+<li>줄 수 50,000, 키 <code>path</code>, <code>id</code>, <code>recaption_short</code>. 1,000개 클래스 × 50장(클래스당 정확히 50). 이미지 경로 50,000개가 모두 서로 다릅니다.</li>
+<li>캡션 49,999개가 서로 다릅니다(중복 1쌍). 길이는 평균 42.5단어, 중앙값 38, 90분위 66, 99분위 101, 최소 2단어, 최대 119단어입니다.</li>
+<li>60단어 초과(CLIP 77 토큰 한도에 걸릴 가능성이 높은 길이)가 13.4%, 70단어 초과 8.1%입니다. 흐름 모델의 텍스트 인코더는 <code>max_length: 77</code>로 자르므로(<code>clip.py</code>) 이 캡션들의 뒷부분은 기준선과 CSFM 모두에게 보이지 않습니다. CLIP 점수 계산도 <code>truncate=True</code>입니다.</li>
+<li>키 이름이 <code>recaption_short</code>인데 논문 부록 G는 &quot;상세한 캡션&quot;이라고 씁니다. 짧은 판과 긴 판이 따로 있는지는 train.jsonl을 보지 않아 알 수 없습니다.</li>
+<li>평가는 50K 검증 캡션 각각에 이미지 1장을 생성하는 설정(<code>num_samples: 50000</code>, 시드 0 하나)입니다. FID 기준 통계는 ADM의 ImageNet-256 통계이고 훈련·검증 캡션이 분리되어 있어 유출 위험은 낮습니다.</li>
+</ul>
+</section></body></html>
