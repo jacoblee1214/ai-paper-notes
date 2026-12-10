@@ -1,0 +1,507 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The fastest text-to-speech model (Twenty2 블로그) 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>The fastest text-to-speech model (Twenty2 블로그) 분석 리포트</h1>
+<p class="meta">Twenty2 Platform 블로그(저자 Mayank Pratap Singh, 2026-11-26 갱신) · 기술 보고서·블로그(논문 아님) · 원문은 WebFetch 정리문(원문 HTML 아님, 표 값 일부 없음) · 글의 숫자만으로 재계산 · 분석일 2026-12-10 · TTS API 호출·측정·실행 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>제목의 10 ms는 서버 내부 시간입니다.</strong> 첫 소리까지(TTFA 216 ms)의 4.8%이고, 같은 글에서 TTFA는 11개 중 4위입니다(1위 Murf 129 ms, 격차 87 ms).</li>
+<li><strong>앞 무음 173·174 ms는 TTFA−TTFB와 정확히 같습니다</strong>(216−43, 248−74). 직접 잰 무음 길이가 아닐 수 있고, 무음의 50.3%(87 ms)만 줄여도 Murf와 같아집니다.</li>
+<li><strong>TTFB 1위(43 ms)는 지역 교란이 큽니다.</strong> 델리에서 싱가포르 호스트까지 광섬유 RTT 하한이 40.6 ms라 43 ms와 2.4 ms 차이입니다.</li>
+<li><strong>n=100의 p99는 상위 두 표본의 가중평균</strong>이라 95% 상한이 없습니다(최댓값이 참 p99를 넘을 확률 63.4%). 음성별 표본 수는 글에 없습니다.</li>
+<li><strong>부하 시험:</strong> &quot;약 290&quot;은 32 간격 격자의 288–320 사이이고 350 ms가 어느 백분위인지 모릅니다. 가벼운 부하 270 ms 대비 여유 80 ms(30%). 운영 100 스트림은 용량의 34.5%.</li>
+<li><strong>품질은 평가되지 않았습니다</strong>(&quot;speed only&quot;). 속도–품질 맞교환은 미평가이고 &quot;가장 빠른 TTS&quot;는 같은 품질의 비교가 아닙니다.</li>
+</ol>
+<h2>검증 범위</h2>
+<ul>
+<li><strong>TTS API 호출, 모델 실행, 측정은 하지 않았습니다.</strong> 재계산은 글에 적힌 숫자에 대한 산술, 이항·베타 분포 구간, 포아송 꼬리, 대원 거리뿐이며 각 1초 안입니다.</li>
+<li><strong>볼 수 없었던 것:</strong> 비교 표의 음성별 TTFB·TTFA·p99, 부하 곡선 값, stock 대 optimised 배율, 탐침 결과, 원본 로그.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_decomp.png" alt="첫 소리까지의 구성" /></p>
+<p class="cap">TTFB, TTFA의 구성과 Murf와의 격차. 11-16 예시는 이른 시험의 중앙값입니다.</p>
+<p><img src="figures/own_percentile_ci.png" alt="백분위 표본 크기" /></p>
+<p class="cap">표본 분위수가 가리키는 실제 분위 수준의 95% 범위(베타 분포).</p>
+<p><img src="figures/own_capacity.png" alt="부하 시험 산술" /></p>
+<p class="cap">왼쪽: 평균 동시 스트림 대 용량 290 초과 확률(포아송 가정). 오른쪽: 270, 350, 216 ms의 관계.</p>
+</section>
+<section class="chapter"><h1>01. 글 분석: The fastest text-to-speech model (Twenty2 블로그)</h1>
+<p>분석일 2026-12-10. 근거는 <code>paper/blog.md</code>(WebFetch 전사, 원문 HTML 아님). 아래 &quot;§&quot;는 글의 절이 아니라 이 전사의 절 이름입니다. 글의 비교 표와 부하 그래프의 값은 전사에 없어 확인할 수 없습니다(<code>blog.md</code> 머리).</p>
+<h2>0. 이 글이 무엇인가</h2>
+<ul>
+<li>인도어 TTS 회사 Twenty2의 제품 블로그입니다(저자 Mayank Pratap Singh, 2026-11-26 갱신, 8분 분량). 논문이 아니고 심사·arXiv·학회가 없습니다.</li>
+<li>공개하지 않은 것: 모델 구조, 파라미터 수, 학습 데이터, 샘플링 속도, 오디오 코덱, 양자화 여부, 품질 평가. 공개한 것: 지연 시간 측정, 부하 시험, 최적화 수단의 이름(맞춤 CUDA graph, 커널 융합, 추론 구조 재작업).</li>
+<li>그래서 이 분석은 <strong>측정 주장의 정의와 산술</strong>만 봅니다. 모델 자체나 품질에 대해서는 말할 근거가 없습니다.</li>
+</ul>
+<h2>1. 글이 내세우는 주장</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(전사 기준)</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a</td>
+<td>서버 안 첫 오디오 청크 10–15 ms(힌디어 통화에서 10.3 ms, &quot;server time, without the network&quot;)</td>
+<td>서두, 힌디어 통화 절</td>
+</tr>
+<tr>
+<td>b</td>
+<td>델리에서 첫 바이트 43 ms, 11개 음성 중 1위(2위 Cartesia Sonic 3.6 76 ms)</td>
+<td>비교 절</td>
+</tr>
+<tr>
+<td>c</td>
+<td>첫 소리 216 ms로 11개 중 4위(1위 Murf Falcon 2.1 129 ms). 앞 무음 약 173 ms가 원인이고 줄일 계획</td>
+<td>비교 절</td>
+</tr>
+<tr>
+<td>d</td>
+<td>H100 한 장에서 TTFA가 약 290 동시 스트림까지 350 ms 아래. 가벼운 부하에서 첫 오디오 데이터 약 50 ms, 들리는 소리 약 270 ms</td>
+<td>부하 시험</td>
+</tr>
+<tr>
+<td>e</td>
+<td>운영은 H100당 약 100 스트림</td>
+<td>부하 시험</td>
+</tr>
+<tr>
+<td>f</td>
+<td>속도는 CUDA graph, 커널 융합, 구조 재작업에서 왔다. 같은 GPU에서 stock 대 optimised 비교</td>
+<td>최적화 절</td>
+</tr>
+<tr>
+<td>g</td>
+<td>11개 언어 서비스, 22개 목표</td>
+<td>서두</td>
+</tr>
+<tr>
+<td>h</td>
+<td>&quot;This post measures speed only&quot;, 품질은 이후 Coval·Voice Arena로 벤치마크</td>
+<td>방법 각주</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 지표 정의</h2>
+<ul>
+<li><strong>서버 청크 시간(10–15 ms)</strong>: 서버가 첫 오디오 청크를 내는 데 걸린 시간. 네트워크 없음.</li>
+<li><strong>TTFB(첫 바이트)</strong>: 클라이언트(델리)가 텍스트를 보낸 순간부터 응답의 첫 바이트를 받은 순간. 네트워크 포함. 오디오 바이트이므로 무음 샘플일 수도 있습니다.</li>
+<li><strong>TTFA(첫 소리)</strong>: 같은 시작점부터 &quot;들리는 첫 소리&quot;. 무음을 어떻게 판정하는지(진폭 문턱, 창 길이)는 전사에 없습니다.</li>
+<li><strong>앞 무음</strong>: TTFA와 TTFB의 차(216−43=173, 248−74=174)와 숫자가 같아, 직접 측정한 무음 길이라기보다 <strong>차이에서 나온 값</strong>일 수 있습니다(중앙값의 차는 차의 중앙값이 아닙니다). <code>03</code> §1.</li>
+</ul>
+<p>세 지표는 서로 다른 구간을 재므로 &quot;10 ms 대 43 ms 대 216 ms&quot;는 모순이 아니라 <strong>다른 물건</strong>입니다. 제목의 10 ms는 이 가운데 가장 작고 사용자가 느끼는 값에서 가장 먼 쪽입니다. 글은 이를 숨기지 않습니다(TTFA 4위를 직접 적음).</p>
+<h2>3. 측정 설정(전사에서 확인되는 것과 안 되는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>확인됨</th>
+<th>안 됨</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>클라이언트 위치</td>
+<td>델리</td>
+<td>클라이언트 기기·망 종류</td>
+</tr>
+<tr>
+<td>시각</td>
+<td>비교 2026-11-23, 예시 11-16</td>
+<td>부하·같은 GPU 시험 날짜</td>
+</tr>
+<tr>
+<td>프로토콜</td>
+<td>WebSocket(warm) 8개 음성, HTTP 스트리밍 2개(ElevenLabs v4 Turbo, OpenAI gpt-4o-mini-tts)</td>
+<td>Sarvam 두 버전(Bulbul v4 Flash, v3)의 프로토콜을 따로 적었는지(전사는 Sarvam을 WebSocket 줄에 한 번만 넣음)</td>
+</tr>
+<tr>
+<td>서버 위치</td>
+<td>Murf ap-south-1(인도), ElevenLabs 싱가포르, Fish &quot;called directly&quot;</td>
+<td>Twenty2와 나머지 서비스의 서버 위치</td>
+</tr>
+<tr>
+<td>표본</td>
+<td>예시 응답 100개, 같은 GPU 시험 문장 35개, 탐침 126회</td>
+<td><strong>11개 음성 비교의 문장 수, 반복 수, 음성별 표본</strong></td>
+</tr>
+<tr>
+<td>통계</td>
+<td>중앙값, p99 열, 선형 보간</td>
+<td>신뢰구간, 시험 간 변동</td>
+</tr>
+<tr>
+<td>로그</td>
+<td>&quot;Raw request logs for every figure are kept&quot;</td>
+<td>공개 여부</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계와 읽는 법</h2>
+<ul>
+<li>비교는 <strong>판매자 본인이 고른 11개를 자기 측정 환경에서 잰 것</strong>입니다. 우호적 편향의 구조적 이유가 있지만, 첫 소리 4위를 그대로 적은 점은 선택적 보고를 약화시키는 정황입니다.</li>
+<li>모델 이름이 두 개의 ElevenLabs와 두 개의 Sarvam이라서 &quot;11개 음성&quot;은 11개 회사가 아닙니다(Twenty2 포함 9개 회사).</li>
+<li>품질·표현력은 이 글의 범위 밖이라 &quot;가장 빠른 TTS&quot;는 <strong>같은 품질에서의 속도 비교가 아닙니다</strong>. <code>04</code> C9.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 비교 대상과 측정 정의</h1>
+<h2>1. 이 글과 비교한 서비스의 자체 지연 표기</h2>
+<p>글은 11개 음성을 같은 타이머(&quot;텍스트를 보낸 순간&quot;)로 쟀다고 합니다. 각 업체의 공개 지연 수치는 정의가 다르므로 그대로 섞을 수 없습니다(웹 검색 2회, 2026-12-10).</p>
+<table>
+<thead>
+<tr>
+<th>서비스</th>
+<th>업체가 말하는 지연</th>
+<th>정의(확인한 범위)</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ElevenLabs Flash v2.5</td>
+<td>현재 방법론 페이지는 중앙값 약 100 ms(서버 측). 과거에는 &quot;약 75 ms&quot;</td>
+<td>네트워크 왕복과 앱 처리를 제외한 서버 쪽 지연. 공용 인터넷 왕복은 거리에 따라 20–200 ms라고 설명</td>
+<td>elevenlabs.io/docs/eleven-api/concepts/latency-methodology, .../concepts/latency</td>
+</tr>
+<tr>
+<td>Cartesia Sonic 3.6</td>
+<td>문서 첫 화면 90 ms 미만</td>
+<td>모델 쪽 수치. 독립 벤치마크(Vapi Humanness Index)는 Sonic 3.5를 네트워크 포함 중앙값 128 ms로 보고</td>
+<td>docs.cartesia.ai, humannessindex.vapi.ai</td>
+</tr>
+<tr>
+<td>Murf Falcon, Sarvam, Gnani, Smallest.ai, Fish, OpenAI</td>
+<td>확인하지 않음</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>읽는 법: Twenty2의 &quot;서버 10–15 ms&quot;는 업체 자체 표기와 같은 종류(네트워크 제외)입니다. 그런데 <strong>업체 표기끼리의 비교(Twenty2 10 ms 대 ElevenLabs 75–100 ms 대 Cartesia 90 ms 미만)는 같은 하드웨어·같은 문장·같은 정의로 재지 않았다면 근거가 약합니다.</strong> 글의 11개 비교는 네트워크를 포함해 같은 타이머로 쟀다는 점에서 이 문제를 피하려는 설계이고, 그래서 인용할 수치는 서버 10 ms가 아니라 비교 절의 TTFB·TTFA입니다.</p>
+<h2>2. 이 저장소의 관련 분석</h2>
+<ul>
+<li><code>specdec_illusion/</code>: 속도 주장이 <strong>측정 조건</strong>(같은 프롬프트 복제, 반복 없음, 평균 집계)에 따라 달라진다는 점검표. 이 글도 같은 점검 항목(표본 수, 반복, 집계, 같은 하드웨어 기준선)이 비어 있습니다.</li>
+<li><code>llm_nondeterminism/</code>: 같은 입력에서도 실행마다 달라지는 값. 이 글에서는 같은 회사 중앙값이 7일 사이 TTFA 248→216, TTFB 74→43으로 움직였습니다(<code>03</code> §1).</li>
+<li>이 저장소에 TTS·음성 논문 분석은 아직 없습니다. 축 6(효율)에서 &quot;지연 정의와 보고 조건&quot;의 사례 한 건으로 둡니다.</li>
+</ul>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Twenty2 블로그</td>
+<td>twentytwo.in/blog/fastest-text-to-speech-model/</td>
+<td>© 2026 Twenty2 Platform, All rights reserved</td>
+<td>WebFetch로만 받음(Cloudflare). 그림·원문 문장은 게시하지 않음</td>
+</tr>
+<tr>
+<td>코드·모델·가중치</td>
+<td>없음</td>
+<td></td>
+<td>비공개 서비스</td>
+</tr>
+<tr>
+<td>원본 요청 로그</td>
+<td>글에서 &quot;kept&quot;라고만 함</td>
+<td></td>
+<td>공개 여부 불명</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 산술 검증</h1>
+<p>입력은 글에 적힌 숫자뿐이고 <code>recompute.py</code>(scipy, 산술과 이항·베타 분포, 시뮬레이션 없음)가 <code>recompute_results.json</code>을 만듭니다. 그래프는 <code>plot_figures.py</code>. 모델 호출, 측정, TTS API 호출은 없습니다. 비교 표의 음성별 값은 전사에 없어 아래 계산에 들어가지 않았습니다.</p>
+<h2>1. 지표 분해</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>계산</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TTFA − TTFB (11-23)</td>
+<td>216 − 43</td>
+<td><strong>173 ms</strong>, 글의 &quot;약 173 ms 무음&quot;과 일치</td>
+</tr>
+<tr>
+<td>TTFA − TTFB (11-16)</td>
+<td>248 − 74</td>
+<td><strong>174 ms</strong>, 글의 &quot;약 174 ms&quot;와 일치</td>
+</tr>
+<tr>
+<td>네트워크와 나머지</td>
+<td>TTFB − 서버 청크 = 43 − 10.3</td>
+<td><strong>32.7 ms</strong></td>
+</tr>
+<tr>
+<td>TTFA 가운데 서버 청크 몫</td>
+<td>10.3 / 216</td>
+<td><strong>4.8%</strong></td>
+</tr>
+<tr>
+<td>800 ms 예산 가운데</td>
+<td>10.3 / 43 / 216 ms</td>
+<td>1.3% / 5.4% / 27.0%</td>
+</tr>
+<tr>
+<td>Murf와 격차</td>
+<td>216 − 129</td>
+<td><strong>87 ms</strong></td>
+</tr>
+<tr>
+<td>격차를 닫는 데 필요한 무음 감소</td>
+<td>87 / 173</td>
+<td><strong>50.3%</strong></td>
+</tr>
+<tr>
+<td>TTFA의 하한(앞 무음을 모두 없애도)</td>
+<td>= TTFB</td>
+<td>43 ms 이상(첫 음성 계산이 더 듦)</td>
+</tr>
+<tr>
+<td>7일 사이 자기 변동</td>
+<td>11-16 → 11-23</td>
+<td>TTFB 74 → 43(−31 ms), TTFA 248 → 216(−32 ms, −13%)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>173 ms는 &quot;무음&quot;이라기보다 TTFA−TTFB의 이름</strong>일 가능성이 높습니다. 두 날 모두 두 지표의 차와 정확히 같고, 글은 무음 길이를 오디오에서 직접 쟀다고 말하지 않습니다. 이 차에는 오디오 바이트가 도착한 뒤 첫 가청 샘플까지의 모든 것(진짜 무음, 낮은 진폭의 숨소리, 클라이언트 쪽 버퍼링과 판정 문턱)이 들어갑니다. 따라서 &quot;173 ms를 줄이면 1위&quot;는 무음 길이를 줄일 수 있을 때만 성립하고, 반쯤(87 ms)만 줄이면 Murf와 같아진다는 것까지가 산술입니다.</li>
+<li>값이 두 지표의 <strong>중앙값의 차</strong>이면 차의 중앙값과 다를 수 있습니다. 글이 중앙값만 보고하므로 확인할 수 없습니다.</li>
+<li>두 시험에서 TTFB가 31 ms 달라졌지만 앞 무음은 같았습니다(173 대 174). 개선(또는 시험 조건 차이)이 모델이 아니라 서버·네트워크 쪽에서 왔다는 정황입니다. 다만 11-16 값은 &quot;earlier test&quot;로 설정이 같다는 보장이 없습니다.</li>
+<li>서버 10.3 ms와 TTFB 43 ms의 차 32.7 ms는 델리에서 인도 안 서버까지 왕복과 WebSocket 처리로 설명되는 크기입니다(§2).</li>
+</ul>
+<h2>2. 지리 하한으로 본 TTFB 비교의 공정성</h2>
+<p>델리에서 각 서버까지 대원 거리와 광섬유 속도(c/1.47)로 낸 왕복 하한(실제 경로는 더 큼, 좌표는 도시 중심 근사):</p>
+<table>
+<thead>
+<tr>
+<th>목적지</th>
+<th>거리</th>
+<th>RTT 하한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>뭄바이(ap-south-1)</td>
+<td>1,147 km</td>
+<td>11.3 ms</td>
+</tr>
+<tr>
+<td>싱가포르(asia-southeast1)</td>
+<td>4,142 km</td>
+<td><strong>40.6 ms</strong></td>
+</tr>
+<tr>
+<td>미국 동부(예시)</td>
+<td>12,059 km</td>
+<td>118 ms</td>
+</tr>
+<tr>
+<td>미국 서부(예시)</td>
+<td>12,356 km</td>
+<td>121 ms</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>ElevenLabs를 싱가포르에서 불렀다면 TTFB 하한이 이미 40.6 ms이고 Twenty2의 43 ms와 2.4 ms 차이입니다. 즉 <strong>TTFB 1위는 &quot;모델이 빠르다&quot;보다 &quot;델리에서 가까운 곳에 있다&quot;로 먼저 설명됩니다.</strong> 서버가 미국에 있는 서비스(예: OpenAI를 델리에서 부르는 경우, 위치는 글에 없음)는 하한만으로 100 ms를 넘습니다.</li>
+<li>Twenty2의 43 ms가 싱가포르 하한 40.6 ms에 가깝고 서버 시간 10.3 ms를 빼면 32.7 ms이므로, Twenty2 서버는 인도 안에 있다고 읽는 것이 산술과 맞습니다(글은 위치를 적지 않음).</li>
+<li>2위 Cartesia 76 ms와의 차이는 33 ms로 RTT 하한 차이(싱가포르 대 뭄바이 29 ms)와 같은 크기입니다. 서버 위치가 어디인지 모르면 이 33 ms 차이를 모델 때문이라고 할 수 없습니다.</li>
+<li>인용할 때는 &quot;델리 클라이언트 기준, 네트워크 포함 TTFB&quot;로 쓰고 서비스 지역 차이를 단서로 붙입니다. 반대로 TTFA는 글에서 4위이고 1위가 인도 호스트(Murf)라서, 지역 이득이 있는 서비스끼리의 비교에 더 가깝습니다.</li>
+<li>WebSocket(warm)과 HTTP 스트리밍을 같은 표에 둔 것은 연결 설정 비용이 다릅니다. HTTP는 요청마다 연결(재사용 안 하면 TCP+TLS 1–3 RTT)이 들어갈 수 있고, 글은 그 처리를 적지 않았습니다. 2개 음성에만 해당하고 Twenty2의 순위 주장은 WebSocket 쪽 8개와의 비교로 읽는 편이 안전합니다.</li>
+</ul>
+<h2>3. 백분위와 표본 크기</h2>
+<p>글의 예시는 응답 100개, p50 248, p95 306, p99 313 ms(막대는 &quot;illustrative&quot;, 11-16 시험). 선형 보간으로 정의한 분위수의 위치와 분포 무관 95% 구간(이항 순위, 표본 분위수가 가리키는 실제 분위 수준은 베타 분포):</p>
+<table>
+<thead>
+<tr>
+<th>n</th>
+<th>분위</th>
+<th>보간 위치(0-기반)</th>
+<th>95% 순위 구간</th>
+<th>표본값이 가리키는 실제 분위 수준(95%)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100</td>
+<td>p50</td>
+<td>49.5</td>
+<td>40–61</td>
+<td>0.398–0.592</td>
+</tr>
+<tr>
+<td>100</td>
+<td>p95</td>
+<td>94.05</td>
+<td>90–100</td>
+<td>0.887–0.978</td>
+</tr>
+<tr>
+<td>100</td>
+<td>p99</td>
+<td>98.01</td>
+<td>97–<strong>없음</strong></td>
+<td>0.946–0.998</td>
+</tr>
+<tr>
+<td>240</td>
+<td>p99</td>
+<td>236.6</td>
+<td>234–<strong>없음</strong></td>
+<td>0.964–0.995</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td>p99</td>
+<td>989.0</td>
+<td>983–997</td>
+<td>0.982–0.995</td>
+</tr>
+<tr>
+<td>3,000</td>
+<td>p99</td>
+<td>2,969</td>
+<td>2,959–2,981</td>
+<td>0.986–0.993</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>n=100에서 <strong>p99는 정렬한 상위 두 표본(2위와 1위)의 0.99:0.01 가중평균</strong>이고, 이 표본으로는 p99의 95% 신뢰 상한이 없습니다(최댓값이 참 p99를 넘을 확률이 1−0.99^100 = 63.4%뿐). p95의 구간도 순위 90–100으로 넓습니다. 글은 이를 예시라고 밝혔으므로 문제는 아니지만, 비교 표의 &quot;p99 열&quot;이 이 정도 표본에서 나왔다면 음성 간 p99 순위는 판별되지 않습니다(음성별 표본 수는 글에 없음).</li>
+<li>표시된 p95 306 → p99 313 ms는 7 ms 차이입니다. 이 간격은 꼬리가 거의 없다는 증거가 아니라 <strong>표본이 적어 꼬리를 못 봤다</strong>는 신호로 읽는 것이 안전합니다.</li>
+<li>부하 시험은 수준당 30초입니다. 문장 주기를 2, 4, 8초로 가정하면(글에 없음) 수준당 요청 수는 32 스트림에서 480, 240, 120건, 288 스트림에서 4,320, 2,160, 1,080건입니다. 낮은 동시성 수준의 p99는 표본이 100–500건 수준이어서 위 표의 n=100·240 줄과 같은 한계를 가집니다. 반대로 높은 수준은 충분합니다.</li>
+</ul>
+<h2>4. 부하 시험 산술</h2>
+<ul>
+<li>수준 수 32(32, 64, …, 1,024), 정상 구간 총 960초(램프 제외). 수준당 요청 수는 문장 주기를 모르면 정할 수 없습니다.</li>
+<li>&quot;약 290 스트림&quot;은 32 간격 격자에서 288(통과)과 320(미확인) 사이입니다. 즉 290은 측정 수준이 아니라 <strong>288 부근의 읽음</strong>이거나 보간입니다. 격자 해상도가 32이므로 &quot;290&quot;의 유효 자릿수는 ±16 정도입니다.</li>
+<li>350 ms가 어느 백분위(p50, p95, p99)에 대한 기준인지 전사에 없습니다. p50 기준이면 꼬리는 이미 넘었을 수 있고, p99 기준이면 가장 강한 주장입니다. 가장 먼저 물어야 할 값입니다.</li>
+<li>가벼운 부하의 TTFA 약 270 ms는 비교 시험의 216 ms보다 54 ms 큽니다(부하 시험은 네 언어 혼합·두 목소리·고유 문장·캐시 없음, 비교는 사정이 다름). 그리고 350 − 270 = <strong>80 ms(30%)가 부하에서 쓸 수 있는 여유</strong>입니다. 첫 오디오 데이터 약 50 ms는 비교의 TTFB 43 ms보다 7 ms 큽니다.</li>
+<li>운영 100 스트림은 용량 290의 34.5%(여유 2.9배)입니다. 동시 스트림이 포아송(M/G/∞)이라는 가정(도착 과정이 글에 없는 모형 가정)에서 평균 100일 때 290 이상이 될 확률은 10^−53입니다. 즉 확률적 변동만으로는 이 여유를 설명할 수 없고, 100은 <strong>버스트, 장애 대비 여분, 긴 문장과 다른 언어 혼합, 동시 호출의 상관, 지연 SLO가 더 엄격한 백분위</strong> 같은 다른 이유에서 정한 값으로 읽어야 합니다. 평균 250에서는 0.7%, 270에서는 11.8%입니다.</li>
+<li>같은 GPU에서 stock 대 optimised 비교(35문장, 60초, 캐시 끔)의 수치는 전사에 없어 속도 향상 배율은 계산하지 못했습니다.</li>
+</ul>
+<h2>5. 확인하지 못한 것</h2>
+<ul>
+<li>비교 표의 음성별 TTFB·TTFA·p99(전사에 없음), 부하 곡선의 수준별 값, stock 대 optimised 배율, 탐침 126회의 결과.</li>
+<li>원본 로그. 글은 &quot;kept&quot;라고만 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C10)</h1>
+<p>판정 표기: <strong>산술 일치</strong>(글의 숫자끼리 맞음), <strong>정의상 성립</strong>(주장이 지표 정의 안에서 맞음), <strong>검증 불가</strong>(근거 자료가 글에 없음), <strong>교란 있음</strong>, <strong>미평가</strong>. 모두 글의 전사(<code>paper/blog.md</code>)와 <code>03</code>의 재계산에 근거합니다. 원본 요청 로그와 비교 표 값은 보지 못했으므로 &quot;맞다&quot;는 판정은 글 안의 정합성이지 재측정이 아닙니다.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>서버 첫 청크 10–15 ms(힌디어 10.3 ms)</td>
+<td><strong>정의상 성립, 검증 불가</strong></td>
+<td>서버 내부 시간이라 클라이언트에서 확인할 수 없고, 첫 청크가 몇 ms 분량의 오디오인지와 무음 포함 여부를 적지 않았습니다. 사용자 체감 지표가 아닙니다(TTFA의 4.8%, <code>03</code> §1). 인용하면 &quot;서버 내부, 네트워크 제외, 업체 보고&quot;를 붙입니다.</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>델리 TTFB 43 ms, 11개 중 1위(2위 Cartesia 76 ms)</td>
+<td><strong>교란 있음</strong></td>
+<td>네트워크 포함 측정이라 서버 지역에 좌우됩니다. 싱가포르 호스트 ElevenLabs는 하한만 40.6 ms이고 Murf는 인도 호스트입니다. 프로토콜(WebSocket 대 HTTP), 음성별 표본 수, 반복 수 불명. 2위와의 33 ms 차이는 지역 차이(29 ms)와 같은 크기(<code>03</code> §2).</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>첫 소리 216 ms, 4위(1위 Murf 129 ms)</td>
+<td><strong>산술 일치</strong></td>
+<td>216−43=173, 글의 173 ms와 같음. TTFA의 &quot;들림&quot; 판정 문턱이 전사에 없어 업체 간 비교가 문턱에 의존합니다. 불리한 결과를 적은 점은 신뢰 정황이지만 재현은 아닙니다.</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>앞 무음 약 173 ms를 줄이면 격차가 해소된다(암시)</td>
+<td><strong>검증 불가(조건부 산술)</strong></td>
+<td>87 ms(무음의 50.3%)만 줄여도 Murf와 같습니다. 하한은 TTFB 43 ms. 그러나 173은 TTFA−TTFB의 차일 수 있어 줄일 수 있는 무음 길이와 같다는 보장이 없고, 계획 단계의 주장입니다(<code>03</code> §1).</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>응답 예시 74/248/539 ms, p50 248, p95 306, p99 313(n=100)</td>
+<td><strong>정의상 성립, 통계는 약함</strong></td>
+<td>&quot;illustrative&quot;라고 글이 밝힘. n=100의 p99는 상위 두 표본의 평균이고 95% 상한이 없습니다(<code>03</code> §3). 비교 표의 p99 열이 비슷한 표본이면 음성 간 꼬리 비교를 인용하지 않습니다.</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>H100 한 장에서 약 290 동시 스트림까지 TTFA 350 ms 미만</td>
+<td><strong>검증 불가(백분위 미명시)</strong></td>
+<td>32 간격 격자라 290은 288–320 구간 읽음. 350 ms가 p50인지 p99인지 모름. 가벼운 부하 270 ms 대비 여유 80 ms(30%). 문장은 모두 고유하고 캐시가 도움이 안 된다는 설계는 보수적(실제 통화 대비), 그러나 문장 길이 분포·언어 혼합 비율·클라이언트 위치는 전사에 없음.</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>운영 H100당 약 100 스트림</td>
+<td><strong>정의상 성립(경영 판단)</strong></td>
+<td>용량 290의 34.5%. 확률 변동으로는 설명되지 않는 큰 여유라 안전 계수, 버스트, SLO 차이를 가리킵니다. &quot;한 GPU의 한계&quot;로 인용하지 않습니다(<code>03</code> §4).</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>속도는 맞춤 CUDA graph, 커널 융합, 구조 재작업에서 왔다(stock 대 optimised)</td>
+<td><strong>검증 불가</strong></td>
+<td>비교 수치(35문장, 60초, 캐시 끔)가 전사에 없고 stock이 무엇인지(어떤 모델·프레임워크)도 모릅니다. &quot;재작업된 구조&quot;가 모델 자체의 변경(증류, 양자화, 스트리밍 단위 축소)을 포함하는지가 C9와 직결되므로 가장 중요한 빈칸입니다.</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>(암묵) 이 속도는 음질을 희생하지 않았다</td>
+<td><strong>미평가</strong></td>
+<td>글이 스스로 &quot;speed only&quot;라고 하고 Coval·Voice Arena 평가를 &quot;next&quot;로 둡니다. 청크 단위를 작게 하거나 구조를 바꿀 때 운율·끊김이 달라질 수 있으나 평가가 없습니다. 속도–품질 맞교환 곡선이 없으므로 &quot;가장 빠른 TTS&quot;는 같은 품질의 비교가 아닙니다.</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>11개 언어 서비스, 22개 목표</td>
+<td><strong>검증 불가</strong></td>
+<td>지연이 언어별로 같은지(인도어 문자·토큰화에 따라 첫 소리가 달라질 수 있음) 보고하지 않았습니다. 부하 시험은 네 언어 혼합이라 언어별 값은 없음.</td>
+</tr>
+</tbody>
+</table>
+<h2>요약</h2>
+<ul>
+<li>인용해도 되는 것: 델리 클라이언트의 네트워크 포함 TTFB·TTFA 순위(C2, C3, 단서 필수), 세 지표(서버·TTFB·TTFA)가 서로 다른 구간이라는 정의 구분, 부하 시험의 설계(32–1,024, 수준당 30초, 고유 문장, 캐시 무효).</li>
+<li>인용하면 안 되는 것: &quot;세계에서 가장 빠른 TTS&quot; 같은 일반 서술(품질 미평가, 지역 교란, 표본 수 불명), 290·100 스트림을 일반적 GPU 용량으로 쓰는 것, 10 ms를 사용자 지연으로 쓰는 것.</li>
+<li>글 안에서 서로 맞는 것: 173 ms(216−43), 174 ms(248−74), TTFB 43과 서버 10.3 ms 사이 32.7 ms가 인도 안 서버에서 나올 수 있는 크기.</li>
+<li>글 안의 사소한 불일치: 앞 무음 173 ms(비교)와 174 ms(예시)는 서로 다른 시험이라 모순이 아님. 제목 표기 &quot;first audio chunk in 10 ms&quot;(지표 이름)와 &quot;10–15 ms&quot;(범위)는 같은 지표의 서로 다른 보고.</li>
+</ul>
+</section></body></html>
