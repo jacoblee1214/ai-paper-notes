@@ -1,0 +1,578 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signal and Noise 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Signal and Noise (arXiv:2508.13144) 분석 리포트</h1>
+<p class="meta">Heineman 외 7명 · NeurIPS 2025 스포트라이트 · 분석 판 arXiv v1(유일) · CC BY 4.0 · 공개 평가 결과(core 24 MB, random_seeds 3.4 MB) 재계산 · 분석일 2026-12-17 · 모델 추론·학습·시뮬레이션·설치 없음, 공식 코드는 정적으로만 읽음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>신호 정의가 본문과 그림·표에서 다릅니다.</strong> 식 2는 최대-최소 분산도인데 그림 8과 표 4의 신호는 상대 표준편차입니다(그림 8 10/10, 표 4 59/66칸 일치, 분산도는 0). 공개 빠른 시작 코드는 잡음을 모든 모델에 걸쳐 한 줄로 계산해 SNR이 2.9-4.8로 과제와 무관해지고, 결정 정확도 표 750M 열은 모델 이름 정렬 오류로 8칸이 틀립니다.</li>
+<li><strong>SNR과 결정 정확도의 상관은 과제 수준에서 지지됩니다.</strong> R 0.75(논문 0.79), 과제 10개 단위 부트스트랩 구간 [0.63, 0.84]. 그러나 과제·규모 평균을 빼면 0.14이고 신호만의 상관(논문 0.59)은 재현되지 않았습니다(0.24-0.27).</li>
+<li><strong>체크포인트 평균 이득은 검출되지 않습니다.</strong> 13개 과제 모두 구간이 0을 포함하고 평균 이득은 -0.03%p(BPB), +0.25%p(정확도). 헤드라인 &quot;+2.4%p(30과제 평균)&quot;은 중간 체크포인트가 지식 과제 평균, 마지막만 30과제 평균인 행에서 나오고, 같은 양이 표 1·6(68.6)과 표 17(83.7)에서 15%p 다릅니다.</li>
+<li><strong>MMLU 부분집합 선택은 0과 구분되지 않습니다.</strong> top-16 +1.7%p [-5.6, +9.7], 교차 적합 +1.2%p(논문 +2.6). 무작위 16개보다는 +5.0%p 높습니다.</li>
+<li><strong>표 4의 7B 잡음은 체크포인트 하나가 만듭니다.</strong> step 921000은 과제 225개 중 94개만 기록(MMLU 0.539, 이웃 0.48). 제거하면 MMLU SNR 3.3 -&gt; 12.3. 표 2의 n 논증도 본문 식으로는 n=2이고 표 2는 겹친 부분집합입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 시뮬레이션, 설치는 하지 않았습니다.</strong> 재계산은 모두 CPU 수 초, 최대 메모리 약 350 MB.</li>
+<li><strong>공개된 것:</strong> 코드(Apache-2.0, 정적 대조), 평가 결과 3개 분할(받은 것은 core, random_seeds). datadecide_intermediate는 58 MB라 받지 않았습니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_snr_vs_da.png" alt="SNR 대 결정 정확도" /></p>
+<p class="cap">그림 2 재계산(60점), 과제 단위 부트스트랩 구간, 상관의 출처 분해.</p>
+<p><img src="figures/own_quickstart_snr.png" alt="빠른 시작 SNR" /></p>
+<p class="cap">공개 빠른 시작 SNR(잡음을 한 줄로 계산)과 논문식 SNR의 비교.</p>
+<p><img src="figures/own_ckpt_averaging.png" alt="체크포인트 평균" /></p>
+<p class="cap">과제별 평균 이득과 코퍼스 부트스트랩 95% 구간. x는 논문 표 6의 열 차이.</p>
+<p><img src="figures/own_subset_selection.png" alt="부분집합 선택" /></p>
+<p class="cap">MMLU 하위과제를 SNR 순으로 추가한 곡선과 무작위·150M 선택 대조.</p>
+<p><img src="figures/own_outlier_7b.png" alt="7B 이상치" /></p>
+<p class="cap">OLMo 2 7B의 step 921000(불완전 평가 기록).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Signal and Noise (arXiv:2508.13144)</h1>
+<p>분석 판은 arXiv v1(2025-08-18, 유일한 판, 35쪽)입니다. arXiv API로 v1–v5를 조회했고 v1만 존재합니다(제목은 <em>Signal and Noise: A Framework for Reducing Uncertainty in Language Model Evaluation</em>, NeurIPS 2025 공식 페이지의 제목과 같음). 분석일 2026-12-17.</p>
+<h2>1. 문제</h2>
+<p>LLM 개발은 작은 실험으로 큰 모델의 결정을 내립니다(어떤 사전학습 데이터를 쓸지, 어떤 방법을 쓸지). 그런데 어떤 벤치마크는 작은 규모의 결과가 큰 규모로 이어지지 않습니다(§1). 어떤 벤치마크가 이 용도에 쓸 만한지 <strong>싸게 재는 성질</strong>이 필요하다는 것이 문제 설정입니다. 두 가지 &quot;큰 규모 현상&quot;을 목표로 삼습니다(§2.1).</p>
+<ul>
+<li><strong>결정 정확도(decision accuracy):</strong> 작은 모델 쌍의 순위가 큰 모델 쌍의 순위와 같은 비율(식 1). 25개 사전학습 코퍼스 × DataDecide 모델(60M–750M → 1B).</li>
+<li><strong>스케일링 법칙 예측 오차:</strong> 작은 모델로 적합한 법칙이 13B 모델의 성능을 맞추는 상대 오차(식 3, 4, 부록 A.1).</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>정의</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>잡음(noise)</td>
+<td>한 모델의 마지막 n개 체크포인트 점수의 상대 표준편차 σ/평균 (n=5가 기본, 7B·13B는 30)</td>
+<td>§3.1, 식 7, A.3</td>
+</tr>
+<tr>
+<td>신호(signal)</td>
+<td>같은 규모 모델들의 마지막 체크포인트 점수의 <strong>상대 분산도</strong> (max−min)/평균</td>
+<td>§3.2, A.4</td>
+</tr>
+<tr>
+<td>SNR</td>
+<td>신호 / 잡음</td>
+<td>§3.3 식 2</td>
+</tr>
+<tr>
+<td>결정 정확도</td>
+<td>모든 쌍의 순위 일치 비율. 켄달 τ = 2·DA − 1</td>
+<td>식 1, A.2</td>
+</tr>
+<tr>
+<td>개선책 1</td>
+<td>하위과제를 SNR 순으로 탐욕적으로 추가 (MMLU 16개, AutoBencher 6개)</td>
+<td>§5.1, 그림 4</td>
+</tr>
+<tr>
+<td>개선책 2</td>
+<td>마지막 k개 체크포인트 점수를 평균</td>
+<td>§5.2, 표 1, 그림 5</td>
+</tr>
+<tr>
+<td>개선책 3</td>
+<td>정확도 대신 bits-per-byte(BPB) 사용</td>
+<td>§5.3, 그림 6, 표 17</td>
+</tr>
+</tbody>
+</table>
+<p>잡음의 정당화: 1B 모델 10개씩(시드 10, 데이터 순서 10)을 새로 학습해 시드 잡음·데이터 순서 잡음·총변동과 단계 간 잡음의 상관을 R=0.90, 0.93, 0.97로 보고합니다(A.3.1, 그림 7). 신호 척도는 20종을 비교해 상대 분산도의 R²가 가장 높다고 고릅니다(표 3).</p>
+<h2>3. 실험: 헤드라인 결과와 근거 위치</h2>
+<ol>
+<li><strong>SNR은 결정 정확도와 상관한다:</strong> 신호만 R=0.591, 잡음만 R=0.065, SNR R=0.791(R²=0.626). 그림 2, §4.1.</li>
+<li><strong>잡음은 스케일링 법칙 오차와 상관한다:</strong> R=0.653(R²=0.426). 그림 3, §4.2.</li>
+<li><strong>하위과제 선택:</strong> MMLU 상위 16개 하위과제의 SNR이 전체보다 높고 결정 정확도가 +2.6%p, AutoBencher 6개로 +5%p. MMLU Redux에서 오류가 5% 이상인 20개 하위과제 중 10개가 SNR 하위 20개. §5.1, 그림 4.</li>
+<li><strong>체크포인트 평균:</strong> 30과제 평균 결정 정확도 +2.4%p(표 1), 스케일링 오차가 30개 중 20개에서 개선. §5.2.</li>
+<li><strong>BPB:</strong> 30개 중 90.0%에서 결정 정확도 상승, 73.3%에서 스케일링 오차 감소. GSM8K SNR 1.2 → 7.0, MBPP 2.0 → 41.8. §5.3, 그림 6.</li>
+<li><strong>규모별 SNR(표 4):</strong> 1.5B–32B에서 과제별 SNR. 예: ARC Easy 7.89 → 5.10, SocialIQA 8.73 → 1.95(&quot;포화&quot;). 신호 모집단은 FLOPs가 비슷한 외부 모델.</li>
+</ol>
+<h2>4. 한계 (논문 자인과 우리가 본 것)</h2>
+<p>논문 자인(§6): 결정 정확도와 스케일링 오차 두 설정에만 연결되고, 모델 학습 중 잡음만 다루며(평가 구성·프롬프트 변동은 제외), 창발 능력 같은 다른 작은 규모 현상은 미룹니다.</p>
+<p>우리가 본 것(03, 04에서 자세히):</p>
+<ul>
+<li><strong>신호 정의가 본문과 그림·표에서 다릅니다.</strong> §3.2·식 2는 최대−최소 분산도인데, 그림 8과 표 4의 신호는 상대 표준편차입니다(03 §1, §5).</li>
+<li>상관 R=0.79는 <strong>과제 10개</strong>가 규모 6개에 걸쳐 반복된 60점이고, 과제·규모 효과를 빼면 0.14입니다(03 §2).</li>
+<li>부분집합 선택은 <strong>선택에 쓰는 점수(1B)가 평가 대상(1B 순위)과 같은 모델</strong>입니다(03 §4).</li>
+<li>체크포인트 평균의 이득은 코퍼스 부트스트랩 구간이 모두 0을 포함하고, 헤드라인 &quot;+2.4%p&quot;는 서로 다른 과제 집합을 평균한 행에서 나옵니다(03 §3).</li>
+<li>표 4의 7B MMLU·다중과제 평균 잡음은 체크포인트 하나(step 921000)의 불완전한 평가 기록이 만듭니다(03 §5).</li>
+<li>공개 코드의 빠른 시작 SNR·결정 정확도는 논문 정의와 다릅니다(04 D1, D2).</li>
+</ul>
+<h2>5. 재현·공개</h2>
+<ul>
+<li>코드: <code>github.com/allenai/signal-and-noise</code>(Apache-2.0, 별 32, 마지막 push 2025-08-19, 커밋 <code>48fbb34</code>), 평가 결과: HF <code>allenai/signal-and-noise</code>(core 24 MB, random_seeds 3.4 MB, datadecide_intermediate 58 MB). 02에 자료 표가 있습니다.</li>
+<li>평가에 H100 94K시간, 시드·데이터 순서 모델 학습에 23K GPU시간(A.5.1).</li>
+</ul>
+<h2>6. 학회 확인</h2>
+<p>NeurIPS 2025 <strong>스포트라이트</strong>(neurips.cc/virtual/2025/poster/115712, 2026-12-17 열어 제목 일치 확인, 페이지에 Spotlight 표시). 목록 확인은 reading_list 14절(2026-12-03)과 같습니다.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: Signal and Noise</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>선행</th>
+<th>이 논문이 가져온 것 / 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DataDecide (Magnusson 외, 논문에서 &quot;under submission&quot;)</td>
+<td>25개 코퍼스 × 규모 모델과 결정 정확도(식 1)를 그대로 씀. 이 논문의 신호·잡음은 그 위에 얹은 진단</td>
+</tr>
+<tr>
+<td>Bhagia 외 2024 (arXiv:2412.04403) 모델 사다리</td>
+<td>스케일링 법칙 적합 방식(A.1)과 25개 사다리 모델</td>
+</tr>
+<tr>
+<td>Gadre 외 2024 (arXiv:2403.08540)</td>
+<td>하류 과제를 손실에서 거쳐 예측하는 법칙, 다중과제 평균</td>
+</tr>
+<tr>
+<td>Madaan 외 2024 (arXiv:2406.10229)</td>
+<td>단일 모델의 SNR과 시드 10개 잡음. 이 논문은 &quot;모델 집단의 신호 / 단계 간 잡음&quot;으로 바꿈</td>
+</tr>
+<tr>
+<td>Schaeffer 외 2024 (arXiv:2406.04391), Huang 외 2024</td>
+<td>연속 지표(손실·BPB)가 예측에 낫다는 주장. 5.3절이 그 일반화</td>
+</tr>
+<tr>
+<td>문항 표본 오차 문헌 (Card 외 2020, Miller 2024, Bowyer 외 2025)</td>
+<td>문항 수에 의한 <strong>내재 잡음</strong>. 이 논문은 모델 쪽 잡음만 다룸</td>
+</tr>
+<tr>
+<td>tinyBenchmarks, MMLU Redux, AutoBencher</td>
+<td>부분집합·오류 제거·합성 벤치마크. SNR로 검증하자고 제안</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<p>신호 = 상대 분산도(수치적분 문헌의 dispersion), 결정 정확도 = 켄달 τ의 선형 변환(A.2, 우리 03에서 실제 점수로 확인), 잡음 추정의 n 선택 = 카이제곱 논증(A.3.2).</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>little_power/</code>, <code>eval_error_bars/</code></td>
+<td>같은 문제의 <strong>문항 표본 오차</strong> 쪽. 이 논문의 잡음은 모델·학습 쪽이라 합쳐 읽어야 함</td>
+</tr>
+<tr>
+<td><code>small_scale_proxies/</code></td>
+<td>작은 모델이 큰 모델을 예측하는 또 다른 사례(학습 불안정). 한 번 실행 한계가 같음</td>
+</tr>
+<tr>
+<td><code>emergence_mirage/</code></td>
+<td>연속 지표가 급함을 줄인다는 같은 줄기. BPB 개선(5.3절)의 이론적 배경</td>
+</tr>
+<tr>
+<td><code>kaplan_scaling/</code>, <code>chinchilla/</code>, <code>data_constrained/</code>, <code>dclm/</code>, <code>olmo/</code></td>
+<td>스케일링 법칙·사전학습 데이터 결정의 문맥</td>
+</tr>
+<tr>
+<td><code>statistical_precipice/</code>, <code>agentic_eval_randomness/</code>, <code>llm_nondeterminism/</code></td>
+<td>반복 실행과 분산 보고. 체크포인트 잡음은 에이전트 쪽의 실행 간 분산에 대응</td>
+</tr>
+<tr>
+<td><code>benchmark_health_index/</code>, <code>construct_validity/</code>, <code>gsm_symbolic_reeval/</code></td>
+<td>벤치마크 건강·타당도. SNR은 &quot;변별력&quot;의 다른 정의</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌</h2>
+<p>웹 검색 1회(2026-12-17)에서 이 논문을 인용한 2026년 후속 연구는 찾지 못했습니다. Semantic Scholar API는 429로 막혔습니다. 후속 논문 확인은 05 R로 넘깁니다.</p>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2508.13144</td>
+<td>CC BY 4.0</td>
+<td>PDF 2.9 MB</td>
+<td>v1만 존재</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>github.com/allenai/signal-and-noise</td>
+<td>Apache-2.0</td>
+<td>클론 1 MB(저장소 메타 18 MB)</td>
+<td>별 32, push 2025-08-19, 커밋 <code>48fbb34</code></td>
+</tr>
+<tr>
+<td>평가 결과 core</td>
+<td>HF allenai/signal-and-noise</td>
+<td>카드: apache-2.0, &quot;연구·교육 용도&quot; 문구</td>
+<td>24 MB</td>
+<td>388,924행(모델 × 과제), 받아서 사용</td>
+</tr>
+<tr>
+<td>random_seeds</td>
+<td>같은 곳</td>
+<td>같음</td>
+<td>3.4 MB</td>
+<td>시드·데이터 순서 20모델</td>
+</tr>
+<tr>
+<td>datadecide_intermediate</td>
+<td>같은 곳</td>
+<td>같음</td>
+<td>58 MB</td>
+<td><strong>50 MB 초과라 받지 않음</strong>(05 R1)</td>
+</tr>
+<tr>
+<td>AutoBencher 33K</td>
+<td>HF allenai/autobencher-qa-33k</td>
+<td>미확인</td>
+<td>미확인</td>
+<td>받지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정: Signal and Noise</h1>
+<p>모든 계산은 공개 평가 결과(<code>data/core.parquet</code> 24 MB, <code>data/random_seeds.parquet</code> 3.4 MB, Apache-2.0)와 논문 표의 결정적 산술이며, 합성 자료 시뮬레이션·모델 추론·학습은 없습니다. 재표집(부트스트랩, 순열)은 모두 <strong>실제 공개 점수</strong>를 다시 뽑는 것입니다. 각 실행은 수 초, 최대 메모리 약 350 MB(<code>tools/memguard.sh 1024</code>, 스레드 1). 스크립트와 결과는 <code>analysis/</code>에 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>parse_tables.py</code></td>
+<td><code>paper_tables.json</code></td>
+<td>표 1, 4, 5, 6, 17을 텍스트에서 추출</td>
+</tr>
+<tr>
+<td><code>recompute_small_scale.py</code></td>
+<td><code>recompute_small_scale_results.json</code>, <code>small_scale_table.csv</code></td>
+<td>§1, §2</td>
+</tr>
+<tr>
+<td><code>recompute_interventions.py</code></td>
+<td><code>recompute_interventions_results.json</code></td>
+<td>§3, §4</td>
+</tr>
+<tr>
+<td><code>noise_checks.py</code></td>
+<td><code>noise_checks_results.json</code>, <code>table4_recompute.csv</code>, <code>seed_noise_table.csv</code></td>
+<td>§5, §6</td>
+</tr>
+<tr>
+<td><code>table_checks.py</code></td>
+<td><code>table_checks_results.json</code></td>
+<td>§3, §7</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 정의 점검: 본문의 &quot;신호&quot;와 그림·표의 &quot;신호&quot;가 다릅니다</h2>
+<p>DataDecide 25개 코퍼스 × 과제 10개(OLMES) × 규모에서 마지막 5개 체크포인트로 신호·잡음·결정 정확도(DA)를 계산했습니다.</p>
+<ul>
+<li><strong>그림 8(300M)의 신호는 상대 표준편차입니다.</strong> 10개 과제 모두에서 상대 표준편차(ddof=0)가 논문 신호와 10% 안에서 일치(ARC-E 0.123, ARC-C 0.129, BoolQ 0.143 등 9개는 소수 셋째 자리까지 같음)하고, 식 2·§3.2의 상대 분산도는 0/10입니다(ARC-E 0.411 대 0.123). 잡음은 9/10이 30% 안에서 일치(HellaSwag 0.004 대 0.006은 차이).</li>
+<li><strong>표 4의 신호도 상대 표준편차(ddof=1)입니다.</strong> 7B·13B 66칸 중 59칸이 일치하고 분산도는 0칸입니다. 잡음은 60/66칸 일치(OLMo 2 7B·13B 마지막 체크포인트, 공개 코드의 모집단 목록 사용).</li>
+<li>표 3에서 분산도 R² 0.5687, 상대 표준편차 0.5657로 차이가 0.003이라, &quot;분산도가 가장 잘 예측한다&quot;는 선택에는 근거가 없습니다(구별 불가). 본문이 분산도를 정의로 쓰고 그림·표는 표준편차를 쓰는 불일치가 남습니다.</li>
+<li>켄달 τ = 2·DA − 1 (A.2): 실제 점수에서 확인(ARC-E 0.860/0.860, HellaSwag 0.4867/0.4867, MMLU 0.780/0.780, 동률이 없는 경우 정확히 일치. PIQA는 동률이 있어 0.483 대 0.480).</li>
+<li>하나의 쌍이 뒤집히면 DA는 1/300 = 0.33%p 움직입니다(코퍼스 25개, 300쌍).</li>
+</ul>
+<h2>2. 그림 2: SNR과 결정 정확도</h2>
+<table>
+<thead>
+<tr>
+<th>계산</th>
+<th>R(신호)</th>
+<th>R(잡음)</th>
+<th>R(SNR)</th>
+<th>R² (SNR)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 그림 2 (60M–750M, 10과제)</td>
+<td>0.591</td>
+<td>0.065</td>
+<td>0.791</td>
+<td>0.626</td>
+</tr>
+<tr>
+<td>우리 (식 2 그대로, 분산도)</td>
+<td>0.265</td>
+<td>−0.407</td>
+<td>0.747</td>
+<td>0.558</td>
+</tr>
+<tr>
+<td>우리 (신호를 상대 표준편차로)</td>
+<td>0.239</td>
+<td>−0.407</td>
+<td>0.749</td>
+<td>0.561</td>
+</tr>
+<tr>
+<td>우리 (SNR의 로그)</td>
+<td></td>
+<td></td>
+<td>0.803</td>
+<td>0.645</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>SNR의 상관은 대체로 재현</strong>(0.75 대 0.79)되지만 <strong>신호만의 상관(0.24–0.27 대 0.59)은 재현되지 않습니다.</strong> 원인은 확인하지 못했습니다(그림 2를 만든 스크립트가 공개 코드에 없습니다).</li>
+<li><strong>불확실성의 단위는 과제 10개입니다.</strong> 60점은 10개 과제 × 6개 규모이고 독립이 아닙니다. 과제 단위 부트스트랩(2000회) 95% 구간: SNR [0.63, 0.84], 신호 [−0.30, 0.74], 잡음 [−0.71, 0.07]. 즉 &quot;신호만, 잡음만은 상관 없다&quot;는 구간이 0을 포함하는 수준이고, SNR만 0을 벗어납니다.</li>
+<li><strong>상관의 출처:</strong> 규모 안에서 과제 사이 R 평균 0.78(규모별 0.58–0.88), 과제 안에서 규모 사이 0.60, <strong>과제·규모 평균을 모두 빼면 0.14</strong>입니다. 즉 &quot;SNR이 높은 과제가 결정 정확도가 높다&quot;는 과제 수준의 차이에 대한 진술이고, 같은 과제 안에서 SNR의 변화가 DA의 변화를 설명한다는 증거는 약합니다. 스피어만 0.78.</li>
+<li>규모 하나만(인덱스) 쓴 단순 기준선의 R은 0.38입니다.</li>
+</ul>
+<h2>3. 체크포인트 평균 (§5.2, 표 1, 표 6)</h2>
+<ul>
+<li>&quot;Avg. Both&quot;(작은 모델·큰 모델 모두 마지막 5개 평균) 열은 BPB에서 13/13 과제, 정확도에서 10/13 과제가 우리 재계산과 소수 둘째 자리까지 일치합니다(SocialIQA, PIQA, CSQA의 정확도 열은 불일치).</li>
+<li><strong>&quot;Final Ckpt&quot; 열은 재현되지 않습니다.</strong> 논문 값은 1/300의 배수가 아닌 소수(94.56, 92.42, 92.23)인데 마지막 체크포인트 하나의 DA는 1/300의 배수여야 합니다. 마지막 5개 체크포인트 중 하나씩 고르는 25가지 조합의 평균(결정적 대응물)과도 정확히 같지 않습니다(예: HellaSwag BPB 92.42 대 93.92). 논문이 표본 추출(코드의 <code>agg_method='sample'</code>로 보임)을 썼다고 추정하지만 본문에 설명이 없습니다.</li>
+<li><strong>효과 크기:</strong> 5개 체크포인트 25가지 조합의 평균(단일 체크포인트 기대값) 대비 평균의 이득을 과제별로 코퍼스 부트스트랩(25개 복원추출 1000회)한 결과, 13개 과제 모두 95% 구간이 0을 포함합니다. 평균 이득은 BPB −0.03%p(과제 부트스트랩 구간 [−0.35, +0.25]), 정확도 +0.25%p([−0.28, +0.79]). 이득이 있는 과제 7/13(BPB), 8/13(정확도).</li>
+<li><strong>&quot;모든 과제에서 개선(두 과제만 제외)&quot;의 정체:</strong> 표 1의 변화가 있는 15개 지식 과제 중 평균 세 방식(Avg. Pred, Target, Both) <strong>중 하나라도</strong> 최종보다 높은 과제가 13개(제외 MMLU Pro, SocialIQA)입니다. 논문이 권하는 &quot;Both&quot;는 10개 개선, 5개 악화입니다.</li>
+<li><strong>헤드라인 &quot;+2.4%p(30과제 평균)&quot;은 서로 다른 과제 집합을 평균한 행에서 나옵니다.</strong> 공개 core의 <code>multitask_all</code>은 중간 체크포인트 4개가 지식 과제 평균과 같은 값(c4-150M: 0.2843, 0.2817, 0.2822, 0.2808)이고, 마지막 체크포인트만 30과제 평균(0.1766)입니다. 이 값들로 계산한 &quot;Avg. Both&quot;는 논문과 소수 둘째 자리까지 일치(BPB 71.33, 정확도 77.33)합니다. 같은 30과제로 직접 만든 평균의 DA는 BPB 85.0 → 85.3(Both), 단일 기대값 85.1 → +0.3%p입니다. 논문 자신의 그림 6 표(표 17)에서 같은 양의 최종 DA는 83.7(BPB)·77.0(정확도)인데 표 1·6은 68.9·68.57(BPB), 62.15(정확도)입니다. <strong>같은 양이 표마다 15%p 다릅니다.</strong></li>
+<li>스케일링 법칙 오차(표 5, 평균 훈련 점수): 30개 중 19개 개선, 1개 같음, 10개 악화(논문 &quot;20/30&quot;), 부호 검정 p 0.14, 변화 크기 중앙값 0.2%p. 이 맥에서 법칙을 다시 적합하지는 않았습니다(05 R).</li>
+</ul>
+<h2>4. 부분집합 선택 (§5.1, 그림 4)</h2>
+<p>공개 core에는 MMLU 하위과제 57개 중 53개가 있습니다(4개 없음). 하위과제를 1B SNR 순으로 추가하는 논문 방식과 여러 대조를 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>방식 (MMLU, 16개 선택)</th>
+<th>SNR(1B)</th>
+<th>DA (150M→1B)</th>
+<th>전체 53개 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전체 53개</td>
+<td>15.1</td>
+<td>88.7%</td>
+<td></td>
+</tr>
+<tr>
+<td>논문식: 1B 점수로 선택</td>
+<td>18.6</td>
+<td>90.3%</td>
+<td>+1.7%p (논문 +2.6)</td>
+</tr>
+<tr>
+<td>150M 점수로 선택(평가 모델 점수 미사용)</td>
+<td></td>
+<td>90.0%</td>
+<td>+1.3%p</td>
+</tr>
+<tr>
+<td>무작위 16개(200회)</td>
+<td></td>
+<td>85.0% ± 3.7</td>
+<td>−3.7%p</td>
+</tr>
+<tr>
+<td>교차 적합(코퍼스 반분, 200회)</td>
+<td></td>
+<td>89.6%</td>
+<td>+1.2%p (표준편차 4.7)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>부분집합이 <strong>전체 대비 얻는 이득은 코퍼스 부트스트랩 구간이 [−5.6, +9.7]%p로 0을 포함</strong>합니다(150M 선택도 [−5.2, +8.4]). 무작위 16개보다는 높습니다(+5.0%p).</li>
+<li>선택에 평가 대상 모델의 점수를 쓴 효과(누수)는 작았습니다(누수 포함 +1.5, 교차 적합 +1.2%p). 하위과제 SNR의 150M과 1B 스피어만 순위 상관 0.73.</li>
+<li>SNR은 22개에서 최대 20.1이고 16개는 18.6입니다. &quot;16개&quot;는 최적이 아닙니다.</li>
+<li>MMLU Redux 겹침: 57개 중 오류 20개, SNR 하위 20개에 10개가 겹침(기대 7.0). 초기하 한쪽 p = 0.075(5%에서 유의하지 않음).</li>
+</ul>
+<h2>5. 표 4: 잡음 추정과 이상치</h2>
+<ul>
+<li><strong>7B의 step 921000 체크포인트는 평가 기록이 불완전합니다.</strong> 이웃 체크포인트에는 과제 225개가 있는데 이 체크포인트에는 94개만 있고(ARC Easy, HellaSwag 등 NaN), MMLU는 0.539(이웃 0.48), 지식 과제 평균은 0.501(이웃 0.61)입니다(그림 <code>own_outlier_7b.png</code>). 7B MMLU 잡음 0.0235가 이 한 점 때문이고, 제거하면 0.0064입니다. 우리 계산으로 MMLU SNR은 3.3(표 3.39) → 12.3이 됩니다.</li>
+<li>표 4의 MMLU SNR이 14.5 → 3.4 → 7.5 → 5.2로 비단조인 것, 7B·32B에서 지식 과제 평균 잡음(0.049, 0.056)이 구성 과제 최대 잡음(0.025, 0.021)보다 큰 것(평균의 상대 표준편차는 구성 과제 값의 가중평균을 넘을 수 없음)이 이 문제와 일치합니다. 표 2의 &quot;All Tasks, k=0.2, n=20: 0.08&quot;도 같은 이상치 때문으로 보입니다.</li>
+<li>추세: 마지막 30개 체크포인트의 선형 추세가 분산에서 차지하는 비율 중앙값 3%라 추세 오염은 작습니다(추세 제거 잡음/원 잡음 중앙값 1.0).</li>
+<li>표 4 산술: 144칸의 SNR = 신호/잡음이 반올림 안에서 모두 맞습니다.</li>
+<li>신호 모집단: 공개 코드의 FLOPs 창은 목표의 0.59–1.7배인데 본문은 ±10%라고 씁니다. 7B 13개 중 ±10%는 4개, 13B 6개 중 1개. 13B 모집단은 6개로 본문 &quot;최소 8개&quot;보다 적습니다.</li>
+<li>7B 체크포인트는 29개(본문 30개).</li>
+</ul>
+<h2>6. 잡음 추정 n의 근거(A.3.2)와 시드 잡음(그림 7)</h2>
+<ul>
+<li><strong>&quot;n=9&quot;는 본문의 식에서 나오지 않습니다.</strong> P(χ²ₙ₋₁ &lt; 4(n−1)) &gt; 0.95를 만족하는 가장 작은 n은 n=2(P=0.9545)이고 n=9에서는 0.9999입니다.</li>
+<li><strong>표 2는 독립 표본의 정확도가 아닙니다.</strong> 같은 30개 체크포인트에서 부분집합을 뽑아 그 30개의 표준편차와 비교하므로 n이 30에 가까울수록 겹침으로 일치가 부풀려집니다. 독립 정규 가정의 해석값(k=0.2): n=5 0.42, n=10 0.60, n=20 0.78이고 논문 표 2의 30과제 평균은 0.41, 0.65, 0.95입니다(n=20만 크게 다름). 독립 정규 가정으로 ±20%에 95%를 얻으려면 n=49가 필요합니다.</li>
+<li><strong>시드·데이터 순서 잡음과 단계 간 잡음의 상관:</strong> 시드 R=0.90(논문 0.90; 과제 8개, 부트스트랩 구간 [0.57, 0.99]), 데이터 순서 R=0.88(논문 0.93; 10개, [0.71, 0.99]), 총변동 0.85(논문 0.97; [0.78, 1.00]). BoolQ·OBQA는 공개 파일에 시드 실행이 없습니다. 과제 평균 점수를 통제한 부분 상관은 0.88, 0.94로 높게 남습니다. <strong>그러나 크기는 다릅니다.</strong> 시드 잡음/단계 간 잡음 중앙값 1.44배, 데이터 순서 1.41배이므로 단계 간 잡음은 순위의 대리 지표이고 시드 잡음의 크기를 대신하지 못합니다.</li>
+</ul>
+<h2>7. 표 사이 일관성과 BPB(표 17)</h2>
+<ul>
+<li>표 1 대 표 6(BPB): 24행 중 2행만 0.15%p 초과 차이(SQuAD 0.19, All 30 0.33). 표 1 오른쪽 대 표 5(정확도 절대 오차)는 24행 모두 일치.</li>
+<li>표 17 BPB 전환: 30개 과제 중 SNR 상승 27, DA 상승 25(같음 2, 하락 3: CSQA, PIQA, BBH), 상대 오차 감소 23(76.7%, 논문 73.3% = 22). &quot;90.0%&quot;는 상승 25 + 같음 2 = 27입니다.</li>
+<li><strong>이득이 수학·코드(11개)에 몰립니다:</strong> DA 평균 +31.3%p 대 지식 19개 +9.9%p(중앙값 +6.0). 작은 모델(150M)의 정확도 점수는 수학·코드에서 우연 수준입니다(GSM8K, Minerva MATH의 DA 0.46, 0.48이 우연 0.5 이하). HumanEval·MBPP는 150M 쌍의 58%, 60%가 <strong>동점</strong>이고 repo의 DA 규약(동점은 불일치)에서 DA가 0.80, 0.76으로 눌립니다(동점 제외 시 0.94, 0.88). BPB의 이득 일부는 동점 처리의 결과입니다. GSM8K는 BPB에서 0.46 → 0.77, Minerva는 0.48 → 0.90으로 동점 때문이 아니라 실제로 개선됩니다.</li>
+<li>상대 오차는 지표마다 분모가 달라 정확도(예: 0.36)와 BPB(예: 0.41 비트)의 직접 비교가 제한적입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조와 주장 검증: Signal and Noise</h1>
+<p>공식 코드 <code>allenai/signal-and-noise</code>(Apache-2.0, 커밋 <code>48fbb34</code>)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었고 실행하지 않았습니다(설치 없음). 대조는 <code>snr/snr_simple.py</code>, <code>snr/metrics.py</code>, <code>snr/metaanalysis.py</code>, <code>snr/constants/signal.py</code>, <code>snr/constants/smooth.py</code>입니다. 대조 D의 수치는 공개 평가 결과로 우리가 같은 식을 다시 계산해 확인했습니다(03 §1).</p>
+<h2>1. 논문 ↔ 코드 차이 D1–D7</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>잡음 = 모델 한 개의 마지막 n개 체크포인트의 상대 표준편차(식 7, 그림 8), 모델마다 재서 평균</td>
+<td>빠른 시작 <code>compute_snr_small_scale</code>은 25개 모델 × 5개 점수를 <strong>한 줄로 펴서</strong> 표준편차. 모델 간 차이가 잡음에 섞임</td>
+<td>README 표의 작은 규모 SNR은 2.9–4.8로 과제와 무관하게 좁고, 결정 정확도와 R=−0.02(논문식 SNR은 0.75). README 표 24칸 중 24칸이 이 정의로 재현됨</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>결정 정확도 = 같은 코퍼스끼리 짝지은 순위 일치</td>
+<td>빠른 시작 <code>compute_decision_accuracy</code>는 작은 모델과 큰 모델을 <strong>모델 이름 순으로 정렬해</strong> 짝지음. 이름에 규모 문자열이 들어가 규모마다 순서가 달라짐</td>
+<td>750M 열 8칸이 틀림(ARC-C 76 대 올바른 91, ARC-E 78 대 97, MMLU 81 대 95). 이름 정렬로 24/24 재현, 코퍼스 정렬로는 16/24</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>상대 표준편차는 1/(n−1) (§3.1)</td>
+<td><code>np.std</code> 기본값 ddof=0</td>
+<td>5개 체크포인트에서 SNR이 √(5/4) = 1.118배 큼(8규모 × 10과제 평균 비 1.118)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>신호 = 최대−최소 분산도 (§3.2, 식 2, 코드 <code>signal_to_noise_ratio</code>도 같음)</td>
+<td>그림·표를 만드는 <code>metaanalysis.py</code>는 신호를 <strong>상대 표준편차</strong>로 계산(<code>data_rel_std / step_rel_std</code>)</td>
+<td>그림 8, 표 4의 신호가 상대 표준편차와 일치(03 §1). 본문 정의와 다름</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>대규모 신호 모집단: FLOPs ±10%, 최소 8개 (B.3)</td>
+<td><code>constants/signal.py</code>의 창은 목표의 0.59–1.7배, 모집단 8, 13, 6, 9개</td>
+<td>13B는 6개. 7B 13개 중 ±10%는 4개, 13B 6개 중 1개</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>7B·13B 마지막 30개 체크포인트</td>
+<td>7B는 29개이고 step 921000은 94/225 과제만 기록된 불완전한 평가인데 걸러내지 않음</td>
+<td>7B MMLU·다중과제 잡음이 이 점 하나로 결정됨(03 §5)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>MMLU 16개, AutoBencher 6개 하위과제 선택</td>
+<td><code>constants/smooth.py</code>의 <code>SMOOTH_SUBTASKS</code>는 MMLU 15개, AutoBencher 5개</td>
+<td>한 개씩 적음. 그림 4의 개수와 일치하지 않음(공개 core에는 MMLU 하위과제도 53/57만 있음)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 검증 C1–C9</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거(03)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>SNR이 높은 벤치마크일수록 결정 정확도가 높다 (§4.1, 그림 2, R=0.791)</td>
+<td><strong>과제 수준에서는 지지, 과제 안에서는 약함</strong></td>
+<td>R 0.75 [0.63, 0.84] (과제 10개 단위 구간), 과제·규모 평균 제거 후 0.14 (§2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>신호만, 잡음만으로는 결정 정확도를 예측하지 못한다 (그림 2)</td>
+<td>부분 지지</td>
+<td>신호 R 0.24–0.27 [−0.30, 0.74], 잡음 −0.41 [−0.71, 0.07]. 구간이 넓고 논문의 신호 R 0.59는 재현 안 됨</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>잡음이 스케일링 법칙 오차와 상관한다 (그림 3, R=0.653)</td>
+<td>재계산하지 않음</td>
+<td>법칙 적합 반복은 05 R(워크스테이션). 표 5의 평균 훈련 개선은 30개 중 19개, p 0.14</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>SNR 순 하위과제 선택이 결정 정확도를 높인다 (§5.1, +2.6%p)</td>
+<td><strong>0과 구분 안 됨</strong></td>
+<td>우리 +1.7%p [−5.6, +9.7], 교차 적합 +1.2%p. 무작위 16개보다는 +5.0%p. 누수 효과는 작음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>체크포인트 평균이 결정 정확도를 높인다 (§5.2, +2.4%p)</td>
+<td><strong>지지되지 않음</strong></td>
+<td>13개 과제 모두 구간이 0 포함, 평균 이득 −0.03(BPB), +0.25%p(정확도). 헤드라인은 서로 다른 집합의 평균 (§3)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>BPB가 SNR·결정 정확도·스케일링 오차를 개선한다 (§5.3)</td>
+<td><strong>방향은 지지, 크기는 수학·코드에 몰림</strong></td>
+<td>표 17: DA 상승 25/30. 이득 수학·코드 +31%p, 지식 +9.9%p. 동점 처리 영향 (§7)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>단계 간 잡음이 시드·데이터 순서 잡음의 대리다 (A.3.1)</td>
+<td><strong>순위는 지지, 크기는 아님</strong></td>
+<td>R 0.90 <a href="n=8">0.57, 0.99</a>, 시드 잡음이 1.44배 큼 (§6)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>규모에 따라 SNR이 변해 포화·유용 시점을 알린다 (표 4)</td>
+<td>일부 오염</td>
+<td>7B 값이 체크포인트 하나로 왜곡 (§5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>n=9(또는 20)개 체크포인트면 잡음 추정이 충분하다 (A.3.2, 표 2)</td>
+<td><strong>지지되지 않음</strong></td>
+<td>본문 식으로는 n=2, 표 2는 겹친 부분집합, 독립 가정이면 n=49 (§6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용 전 확인할 것</h2>
+<ul>
+<li>&quot;SNR이 결정 정확도를 예측한다&quot;를 인용할 때는 과제 10개 수준의 상관임을 적습니다.</li>
+<li>공개 코드의 빠른 시작 표를 논문 결과로 인용하지 않습니다(D1, D2).</li>
+</ul>
+</section></body></html>
