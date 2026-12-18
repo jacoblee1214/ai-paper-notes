@@ -1,0 +1,789 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Agent-as-a-Judge 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Agent-as-a-Judge (arXiv:2410.10934) 분석 리포트</h1>
+<p class="meta">Zhuge, Zhao, Ashley, Wang, Khizbullin, Xiong, Liu, Chang, Krishnamoorthi, Tian, Shi, Chandra, Schmidhuber(Meta AI, KAUST) · ICML 2025 포스터(PMLR 267:80569) · 분석 판 arXiv v2(2024-10-16) · CC BY 4.0 · 저자 공개 판정 파일(사람 합의 366개, 에이전트 gray-box)과 인쇄된 표로 재계산 · 분석일 2026-12-18</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 에이전트가 코드 작업 공간과 궤적을 읽고 요구 사항 충족을 판정하는 Agent-as-a-Judge와, 55과제, 요구 사항 365개의 DevAI를 제안하고, 세 개발자 에이전트(MetaGPT, GPT-Pilot, OpenHands)의 산출물에서 저자 세 명의 사람 합의와의 정렬률이 에이전트 판정자 약 90%, LLM 판정자 약 70%라고 보고했습니다. 사람 대비 비용 97.64%, 시간 97.72% 절감을 주장합니다.</li>
+<li><strong>에이전트 판정은 재현되고 바닥보다 확실히 높습니다:</strong> 공개 판정 파일에서 gray-box 정렬률 12개 값이 재현됩니다(92.08, 86.61, 90.16%). 사람 합의가 충족인 비율이 22-45%라 &quot;모두 실패&quot; 상수의 정렬률이 55-78%인데, 에이전트는 바닥보다 +14, +31, +33%p(과제 군집 부트스트랩 구간이 0을 포함하지 않음), Youden J 0.73-0.80입니다.</li>
+<li><strong>LLM 판정자의 70%는 바닥과 구별되지 않는 곳이 있습니다:</strong> 표 3의 정렬률과 충족율로 역산하면 black-box LLM 판정자는 OpenHands에서 바닥 대비 +3.3%p(민감도 0.17, J 약 0.10), gray-box LLM은 MetaGPT에서 바닥(77.9%)보다 낮습니다(68.9%). 에이전트가 LLM보다 낫다는 방향은 격차 20%p 안팎으로 강건합니다.</li>
+<li><strong>기준과 선택이 낙관적입니다:</strong> 사람 평가자는 판정자를 만든 저자 3인이고 κ와 개별 라벨이 없으며, 합의가 정답에 가깝다는 근거(다수결이 합의에 가깝다)는 순환입니다. 모듈 구성은 같은 사람 합의 366개로 골랐고(locate와 retrieve의 차이는 요구 사항 1개), &quot;개별 사람보다 낫다&quot;는 차이도 1-2개입니다.</li>
+<li><strong>숫자가 어긋나는 곳:</strong> 표의 분모는 365가 아니라 <strong>366</strong>(과제 52의 판정 파일이 5개). 공개 합의 라벨에서 GPT-Pilot이 전부 충족한 과제는 5개인데 표 2는 1개(1.81%). §4.4의 &quot;비용 2.29%, 시간 2.36%&quot;는 라벨이 바뀌었고(맞는 값은 §1의 97.64, 97.72), LLM 판정 대비로는 비용이 3.2% 더 듭니다. 카메라 레디판의 부록 P(독립 10명, 7과제 42개)의 &quot;97.67%&quot;는 42개로 만들 수 없는 값입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 판정자 실행, 설치는 하지 않았습니다.</strong> 공개 판정 파일(저장소 25 MB, MIT)의 표 재계산과 통계 검정을 1초 이내, 메모리 약 14 MB로 했습니다.</li>
+<li><strong>공개된 것:</strong> DevAI(55과제), 사람 합의 라벨, 에이전트 gray-box 판정, 코드. <strong>없는 것:</strong> black-box 판정, LLM-as-a-Judge 판정, 개별 평가자 라벨(저장소 이슈 39가 같은 요청).</li>
+<li><strong>재현하려면</strong> 공식 판정 코드와 OpenAI API가 필요합니다(후속 과제).</li>
+</ul>
+<h2>논문 그림 (arXiv CC BY 4.0, 차트만)</h2>
+<p><img src="figures/paper_fig4.png" alt="논문 그림 4: 사람 평가자 쌍별 불일치율" /></p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5: 개별 평가자 대 합의의 오류율" /></p>
+<p><img src="figures/paper_fig7.png" alt="논문 그림 7: 판정자와 사람의 PR 곡선(범례는 MetaGPT만)" /></p>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_alignment_vs_floor.png" alt="정렬률과 모두 실패 바닥" /></p>
+<p><img src="figures/own_youden_derived.png" alt="정렬률과 양성률로 역산한 Youden J" /></p>
+<p><img src="figures/own_gap_over_floor.png" alt="에이전트 gray-box의 바닥 대비 이득" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Agent-as-a-Judge: Evaluate Agents with Agents (arXiv:2410.10934)</h1>
+<p>분석 판은 arXiv v2(2024-10-16, 최신)입니다. 분석일 2026-12-18. 쪽·표·그림 번호는 arXiv v2 기준입니다.</p>
+<h2>1. 문제와 주장</h2>
+<ul>
+<li><strong>문제:</strong> 에이전트 시스템은 최종 결과만 보는 평가(예: SWE-bench 해결률)로는 중간 과정을 알 수 없고, 사람이 보면 너무 비쌉니다(§1).</li>
+<li><strong>제안:</strong> 에이전트 시스템이 에이전트 시스템을 평가하는 <strong>Agent-as-a-Judge</strong>. 코드 생성 과제에 적용하는 개념 증명입니다(§4).</li>
+<li><strong>자료:</strong> <strong>DevAI</strong>, AI 개발 과제 55개 + 계층적 요구 사항 365개 + 선호 125개(§2.2).</li>
+<li><strong>핵심 결과:</strong> 세 개발자 에이전트(MetaGPT, GPT-Pilot, OpenHands, 모두 gpt-4o-2024-05-13)의 산출물을 사람 세 명이 판정해 합의를 만들고, Agent-as-a-Judge의 합의 정렬률이 약 90%로 LLM-as-a-Judge의 약 70%보다 높으며 개별 사람보다 합의에 가깝다고 주장합니다(요약, §4.2, 표 3). 사람 대비 비용 97.64%, 시간 97.72% 절감을 주장합니다(§1, §4.4).</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 DevAI (§2, 부록 E)</h3>
+<ul>
+<li>과제 하나 = 사용자 질의 + 요구 사항(목록, 의존 관계 DAG) + 선호(선택).</li>
+<li>요구 사항은 &quot;명시적, 이진, 평가하기 쉽게&quot; 쓰였다고 하며(E.2), 분류 범주 7종(데이터셋, 전처리, ML 방법, 모델 저장, 지표, HCI, 시각화)이 있습니다(E.6).</li>
+<li>개발자 에이전트에는 30분 제한이 걸린 제약 프롬프트가 붙습니다(부록 I). 과제 구성과 판정 모두 저자 쪽이 했습니다(&quot;KAUST crafted the dataset&quot;, 첫 쪽 주).</li>
+<li>사람 정제는 서로 다른 참여자의 검토 두 번이고 &quot;적지 않은 오류를 발견했다&quot;고만 적힙니다(E.4).</li>
+</ul>
+<h3>2.2 Human-as-a-Judge (§3, 부록 H)</h3>
+<ul>
+<li>평가자 세 명(231a, 38bb, cn9o)은 <strong>저자 중 AI 전문가</strong>입니다(부록 H 첫 줄). 1라운드 개별 판정(16.5, 19.5, 22.0시간), 2라운드 토론으로 합의(9.5시간 x 3명 = 28.5 인시)입니다.</li>
+<li>1라운드에서 본 입력은 작업 공간, 사람이 모은 궤적, 오픈소스 코드(&quot;white-box&quot;, 표 2 주)이고 코드 실행은 하지 않았다는 평가자도 있습니다(그림 12의 cn9o: &quot;did not execute anything&quot;).</li>
+<li>합의가 정답에 더 가깝다는 근거는 &quot;다수결이 개별보다 합의에 가깝다&quot;는 그림 5뿐입니다(§3.2). 합의는 개별 판정을 본 뒤 만들어지므로 순환 구조입니다(<code>04</code> C4).</li>
+</ul>
+<h3>2.3 Agent-as-a-Judge (§4.1, 부록 K, L)</h3>
+<ul>
+<li>모듈 8개(graph, locate, read, search, retrieve, ask, planning, memory) 중 최종 구성은 graph + locate + read + retrieve + ask(§4.1).</li>
+<li>요구 사항마다 <code>&lt;SATISFIED&gt;</code>/<code>&lt;UNSATISFIED&gt;</code>와 근거를 출력합니다(부록 L.1, L.4). 코드를 실행하지 않고 파일·코드·궤적을 읽는 정적 판정입니다(read, locate가 파일 내용을 모으고 ask가 판정).</li>
+<li><strong>black-box</strong>는 작업 공간만, <strong>gray-box</strong>는 사람이 모은 궤적(trajectory)을 추가로 줍니다(부록 J). 논문은 gray-box 궤적을 &quot;실제로는 거의 얻을 수 없다&quot;고 적습니다(표 3 주).</li>
+<li>구성은 OpenHands 판정의 정렬률(표 4, 5)로 골랐습니다(<code>03</code> §6).</li>
+</ul>
+<h3>2.4 평가 지표 (§4.2)</h3>
+<ul>
+<li><strong>Judge Shift:</strong> 사람 합의 대비 충족율 차이의 절대값. <strong>Alignment Rate:</strong> 사람 합의와 같은 판정의 비율(전체 요구 사항 기준). 클래스 불균형 때문에 PR 곡선도 그립니다(그림 7).</li>
+</ul>
+<h2>3. 실험과 표</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>개발자별 평균 비용, 시간, 토큰, 저장 파일</td>
+<td>세 개발자 평균 비용 3.83달러 x 55 = 210.65달러, 시간 14.06시간으로 본문 수치와 일치(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>사람 합의의 요구 사항 충족률(I)(D), 자가 종료율, 과제 해결률</td>
+<td>해결률 MetaGPT 0, GPT-Pilot 1.81, OpenHands 1.81%</td>
+</tr>
+<tr>
+<td>그림 4, 5</td>
+<td>사람 평가자 쌍별 불일치 10-30%(3자 일치는 27-39%), 개별 대 합의 오류율(cn9o 16.7-23.8%, 다수결 4.9-6.0%)</td>
+<td>κ는 없음</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>LLM, Agent 판정자의 충족율, Judge Shift, 해결률, 정렬률(black-box와 gray-box), 사람 개별 정렬률</td>
+<td>정렬률 4행 x 3개발자</td>
+</tr>
+<tr>
+<td>그림 7</td>
+<td>판정자와 사람의 PR 곡선(범례는 MetaGPT만)</td>
+<td>점 하나 + 끝점 연결(저자 답변: &quot;이진이라 기본 방식&quot;)</td>
+</tr>
+<tr>
+<td>표 4, 5</td>
+<td>모듈 절제(OpenHands 정렬률 65.03 -&gt; 90.44%)</td>
+<td>같은 합의 라벨로 선택</td>
+</tr>
+<tr>
+<td>표 6, 7</td>
+<td>검색 엔진, 궤적 자르기(GPT-Pilot)</td>
+<td>같은 합의 라벨로 선택</td>
+</tr>
+<tr>
+<td>§4.4</td>
+<td>사람 86.5시간 = 1,297.50달러 vs Agent 30.58달러, 118.43분; LLM 판정 29.63달러, 10.99분</td>
+<td><code>03</code> §7</td>
+</tr>
+</tbody>
+</table>
+<p>표 3의 두 판정자 블록은 첫째가 black-box, 둘째가 gray-box입니다(본문 &quot;MetaGPT에서 black-box LLM 84.15%&quot;와 표 4 &quot;locate 90.44%&quot;로 확인, <code>03</code> §3).</p>
+<h2>4. 주장 목록과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 검증(요약, 자세한 것은 <code>04</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>DevAI는 55 과제, 365 요구 사항, 125 선호</td>
+<td>요약, §2.2</td>
+<td>공개 instances: 55, 365, 125 일치. <strong>판정 파일은 366개</strong>(과제 52가 5개)</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>GPT-Pilot과 OpenHands는 요구 사항의 약 29%를 충족하고 과제 하나만 전부 해결</td>
+<td>§3.1, 표 2</td>
+<td>(D) 28.96, 28.68 일치. <strong>공개 합의 라벨에서 GPT-Pilot의 전부 충족 과제는 5개</strong></td>
+</tr>
+<tr>
+<td>P3</td>
+<td>사람 평가자 간 불일치 10-30%</td>
+<td>§3.2, 그림 4</td>
+<td>그림에서 쌍별 약 10-33%. 원자료 없음, κ 없음</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>다수결 오류 약 5%, 합의가 정답에 가깝다</td>
+<td>그림 5, §3.2</td>
+<td>순환(합의가 개별 판정에서 파생). 외부 검증은 카메라 레디판의 부록 P(7과제)</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>Agent-as-a-Judge 정렬률이 LLM-as-a-Judge보다 높다(90 대 70%)</td>
+<td>요약, 표 3</td>
+<td>정렬률은 재현. 그러나 LLM 판정자는 바닥(모두 실패 55-78%)과 같은 수준</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>Agent-as-a-Judge는 개별 사람 평가자와 비슷하거나 낫다</td>
+<td>§4.2, 그림 7</td>
+<td>0.27%p는 요구 사항 1-2개. 개별 사람 라벨이 없어 짝 검정 불가</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>비용 97.64%, 시간 97.72% 절감</td>
+<td>§1, §4.4</td>
+<td>산술 일치(단 §4.4 문장의 두 비율 라벨이 서로 바뀜)</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>LLM 판정 대비 모듈 설계의 이득(locate, read, graph)</td>
+<td>§4.3, 표 4</td>
+<td>같은 합의 라벨로 구성을 골랐으므로 낙관적</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (저자 서술과 우리 관찰)</h2>
+<ul>
+<li><strong>저자 서술:</strong> 개념 증명이며 완벽한 판정자가 목표가 아님(§4.1). 메모리와 계획 모듈은 오류 전파로 해롭다(§4.1, 부록 K).</li>
+<li><strong>우리 관찰:</strong> 판정자 설계자, 데이터 제작자, 사람 평가자가 같은 저자 집단입니다. 평가 대상은 세 개발자(모두 GPT-4o)와 55개 과제의 한 번 실행(반복 없음)이고, 합의 라벨은 요구 사항 366개입니다. 요구 사항은 과제 안에서 의존 관계로 묶여 있습니다(<code>03</code> §4).</li>
+</ul>
+<h2>6. 판본</h2>
+<ul>
+<li><strong>v1(2024-10-14)과 v2(2024-10-16):</strong> 제목 동일. 본문 차이는 관련 연구 문단과 참고문헌, 결론의 PRM 문장 추가뿐이고 숫자는 같습니다(단어 단위 비교).</li>
+<li><strong>ICML 2025 판(PMLR 267:80569-80611, 카메라 레디):</strong> arXiv에는 올라오지 않은 개정입니다. v2와의 차이(우리가 읽음, 본문 PDF는 <code>.scratch</code>에만 있고 이 저장소에는 넣지 않음):
+<ul>
+<li>표 1-3의 숫자는 같습니다(정렬률 12개 값 동일, 비용 2.29%와 2.36% 라벨의 바뀜도 그대로).</li>
+<li><strong>부록 P 추가:</strong> 저자와 무관한 석박사 10명이 OpenHands 산출물 중 무작위 **7과제(42 요구 사항)**를 판정, 10명 다수결과 저자 합의의 일치 95.23%, 저자 3인 다수결과의 일치 97.67%(<code>03</code> §8).</li>
+<li><strong>부록 N 추가:</strong> 실패 사례. 에이전트가 합성 데이터를 진짜 데이터셋으로 오인(경로와 내용만 확인).</li>
+<li><strong>부록 O 추가:</strong> 백엔드 LLM 민감도(Llama 3.2 90B 87.76%, Qwen 2.5 Coder 32B 88.73%, GPT-4o 90.16%, Claude 3.5 Sonnet 92.95%).</li>
+<li>영향 진술서 추가(오류 전파, 사람 감독 약화 위험). 데이터셋 주소는 익명화(&quot;REDACTED&quot;).</li>
+</ul>
+</li>
+<li>이 저장소의 재계산과 그림은 arXiv v2 기준입니다. 인용은 ICML 판의 쪽(PMLR)을 따르되 위 추가 부분은 카메라 레디에만 있음을 적어야 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 이웃 분석</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>LLM-as-a-Judge</strong>(Zheng 외 2023, MT-Bench; G-Eval, GPTScore, MLLM-as-a-Judge): LLM이 LLM 출력을 채점. 이 논문은 이를 &quot;에이전트가 에이전트의 작업 공간과 궤적을 읽고 채점&quot;으로 확장합니다(§1). 이 저장소의 <code>llm_as_judge/</code>가 원조 논문의 판정자 일치도를 군집과 우연 보정(κ)으로 다시 계산한 분석입니다.</li>
+<li><strong>다중 LLM 판정</strong>(ChatEval 등): 여러 LLM이 토론해 판정(§5). 이 논문은 이들을 &quot;사소한 에이전트 구조&quot;라 부르고 차별점을 코드 작업 공간 탐색 모듈로 둡니다.</li>
+<li><strong>결과만 보는 코드 평가</strong>(SWE-bench, HumanEval, MBPP, MLE-bench)와 <strong>과정 신호를 쓰는 접근</strong>(CodeR의 태스크 그래프, MASAI, 테스트 생성): DevAI는 요구 사항 DAG로 중간 신호를 주려는 설계입니다(§1, §2.2). 이 저장소에서 같은 문제의식의 다른 접근은 <code>swe_bench/</code>, <code>swebench_illusion/</code>, <code>swebench_plus/</code>(결과 판정 자체의 신뢰도)입니다.</li>
+<li><strong>AI 개발 벤치마크</strong>(MLAgentBench, ML-Bench, SUPER, DSBench, MLE-Bench): 최종 성능이 기준. 논문은 DevAI가 사용자 질의와 요구 사항 계층 중심이라는 점을 차별점으로 듭니다(§5).</li>
+<li><strong>산업 선행:</strong> 논문이 각주로 3주 전 Cognition 블로그(&quot;Evaluating coding agents&quot;)가 비슷한 생각을 냈다고 인정합니다(§6 각주 3, 확인하지 않음).</li>
+<li><strong>개발자 에이전트(평가 대상):</strong> MetaGPT(Data Interpreter 버전), GPT-Pilot, OpenHands(CodeAct v1.9). 이 저장소의 <code>openhands/</code>가 OpenHands 분석입니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처(논문이 밝힌 것)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>요구 사항 DAG와 7단계 과정</td>
+<td>KDD 과정(Fayyad 1996), CRISP-DM(Wirth 2000), AutoML 조사(He 2021)에서 영감</td>
+</tr>
+<tr>
+<td>search 모듈</td>
+<td>BM25(Robertson 2009), Sentence-BERT(Reimers 2019), 퍼지 검색(Levenshtein) 비교(부록 K.2)</td>
+</tr>
+<tr>
+<td>합의 형성</td>
+<td>앙상블 분류기(Hastie 2009), 다수결 정리(Grofman 1983), 합의 예측 문헌(Clemen 1989)</td>
+</tr>
+<tr>
+<td>사람 평가 규모 권고</td>
+<td>5명 이상(Hastie와 Kameda 2005, Larrick과 Soll 2006)</td>
+</tr>
+<tr>
+<td>중간 보상 제안</td>
+<td>프로세스 보상 모델(Lightman 2023), 희소 보상 보조 함수(Agarwal 2019)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>이 논문과 겹치는 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llm_as_judge/</code></td>
+<td>선행</td>
+<td>판정자-사람 일치도를 군집과 κ로 보는 틀. 이 논문의 정렬률은 같은 비교에서 바닥을 빠뜨림</td>
+</tr>
+<tr>
+<td><code>rubric_judge_agentic/</code></td>
+<td>같은 판정 단위</td>
+<td>루브릭 항목별 충족 판정자의 민감도, FPR, J, 상수 바닥. 이 논문의 요구 사항 판정과 같은 구조이고 에이전트적 과제에서 판정자 오류를 양방향(거짓 충족, 거짓 미충족)으로 따로 봄</td>
+</tr>
+<tr>
+<td><code>agentjudgebench/</code></td>
+<td>후속</td>
+<td>에이전트 도구 호출 판정자 벤치마크. 판정자 평가를 정확도가 아니라 난이도 층으로 나눔</td>
+</tr>
+<tr>
+<td><code>simplex_judges/</code></td>
+<td>이론</td>
+<td>정답 없이 판정자 점수로 순위를 매길 때 식별 가능성. 이 논문은 사람 합의를 정답으로 둠</td>
+</tr>
+<tr>
+<td><code>paichecker/</code></td>
+<td>같은 형</td>
+<td>사람 전수 라벨에 대한 LLM 에이전트 점검기의 혼동 행렬을 상수 바닥과 비교</td>
+</tr>
+<tr>
+<td><code>ppi_evaluation/</code></td>
+<td>방법</td>
+<td>소수의 사람 라벨로 판정자 오류를 보정하는 예측 기반 추론. 이 논문의 366개 합의 라벨이 보정용 라벨 표본 역할</td>
+</tr>
+<tr>
+<td><code>llm_not_fair_evaluators/</code></td>
+<td>판정자 편향</td>
+<td>위치 편향 등. Agent-as-a-Judge는 위치 편향이 없는 요구 사항별 절대 판정이지만 다른 편향(자기 선호)은 미검토</td>
+</tr>
+<tr>
+<td><code>swebench_plus/</code>, <code>swebench_solved_issues/</code>, <code>swebench_illusion/</code></td>
+<td>오라클</td>
+<td>&quot;결과 판정(테스트)이 틀린다&quot;를 다룸. 이 논문은 테스트 오라클이 없는 과제에서 판정을 에이전트로 대체하는 쪽</td>
+</tr>
+<tr>
+<td><code>mast/</code></td>
+<td>판정자 사용</td>
+<td>LLM 판정자(o1)로 실패 모드를 라벨링하고 사람 주석 κ를 함께 보고. 이 논문에는 없는 κ 보고의 비교 사례</td>
+</tr>
+<tr>
+<td><code>agentic_benchmark_checklist/</code></td>
+<td>타당도</td>
+<td>채점기가 틀린 결과를 성공으로 센다는 점검표. DevAI의 요구 사항 판정자도 이 점검 대상</td>
+</tr>
+<tr>
+<td><code>openhands/</code>, <code>swe_agent/</code></td>
+<td>평가 대상</td>
+<td>개발자 에이전트 쪽 분석</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub와 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>상태(2026-12-18 <code>gh api</code>, HF API)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드와 판정 파일</td>
+<td>github.com/metauto-ai/agent-as-a-judge</td>
+<td>MIT</td>
+<td>약 19 MB(clone 25 MB)</td>
+<td>별 856, 포크 110, 최종 push 2026-03-28, 열린 이슈 약 10개(#39: black-box 판정과 개별 라벨 요청, #24: PR 곡선 질문)</td>
+</tr>
+<tr>
+<td>DevAI 데이터셋</td>
+<td>huggingface.co/datasets/DEVAI-benchmark/DEVAI</td>
+<td>카드 MIT</td>
+<td>파일 62개(instances 55개 + 문서)</td>
+<td>마지막 수정 2024-10-24, 다운로드 594</td>
+</tr>
+<tr>
+<td>ICML 2025 판</td>
+<td>proceedings.mlr.press/v267/zhuge25a.html (PMLR 267:80569-80611)</td>
+<td>PMLR: The authors and PMLR</td>
+<td>PDF 5.2 MB</td>
+<td>카메라 레디. 이 저장소에는 넣지 않음</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td>arxiv.org/abs/2410.10934 (v1 2024-10-14, v2 2024-10-16)</td>
+<td>CC BY 4.0</td>
+<td>PDF 5.5 MB</td>
+<td>분석 판 v2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저장소의 <code>benchmark/</code>에는 instances 55개, 판정 파일(<code>human_as_a_judge</code> 세 개발자 x 55, <code>agent_as_a_judge/gray_box</code> 세 개발자 x 55), 개발자 작업 공간과 궤적(<code>workspaces/</code>, <code>trajectories/</code>)이 있고, 판정 파일 합 약 0.4 MB. <code>trajectories/</code>와 <code>workspaces/</code> 전체는 크기가 커서(저장소 25 MB 중 대부분) 이 분석에서 읽지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 표 재계산과 통계 검정</h1>
+<p>재계산 스크립트는 <code>analysis/recompute_tables.py</code>(numpy만, 결정적, 부트스트랩 2,000회 고정 시드, 1초 이내, 메모리 12 MB), 입력은 저자가 공개한 판정 파일을 묶은 <code>analysis/devai_labels.json</code>(<code>analysis/extract_labels.py</code>가 공식 저장소 커밋 <code>43c2fa7</code>에서 만듦), 결과는 <code>analysis/recompute_results.json</code>입니다. 모델 호출, 판정자 재실행, 시뮬레이션은 하지 않았습니다.</p>
+<p><strong>공개 판정 파일이 가진 것:</strong> 세 개발자 x 55과제의 (a) 사람 합의 라벨 <code>human_as_a_judge</code>, (b) Agent-as-a-Judge <strong>gray-box</strong> 판정. <strong>없는 것:</strong> black-box 판정, LLM-as-a-Judge 판정, 사람 개별 평가자(231a, 38bb, cn9o)의 라벨. 따라서 gray-box 에이전트 판정은 직접 재계산하고, 나머지 판정자는 논문 인쇄값에서 역산합니다. 저장소 이슈 #39(2026-12-10, 미해결)가 같은 공백을 묻고 있습니다.</p>
+<h2>1. 요구 사항 개수: 365가 아니라 366이 분모다</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공개 <code>benchmark/devai/instances/</code> (논문의 DevAI)</td>
+<td>과제 55, 요구 사항 365, 선호 125 (논문과 일치)</td>
+</tr>
+<tr>
+<td>공개 판정 파일(사람 합의, 에이전트 gray-box)</td>
+<td>과제 55, 요구 사항 <strong>366</strong> (과제 52 &quot;Devin AI Trains an AI&quot;가 instances 4개, 판정 파일 5개)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 표 2·3의 퍼센트는 모두 366을 분모로 해야 정수가 됩니다. 예: 22.13 = 81/366, 88.52 = 324/366, 다수결 오류 6.01 = 22/366. 365로는 정수가 안 됩니다(정렬률 표 24칸 중 23칸이 365에서 비정수, 366에서는 비정수 0칸, 표 3의 버림 오차 0.01%p 허용).</li>
+<li>과제 52의 판정 파일에는 요구 사항 5개가 있고 instances에는 4개이며 문구도 다릅니다. 판정은 데이터 정제 전 판본으로 한 것으로 보입니다. 공개 저장소의 판정 파일은 릴리스(2024-10-16) 뒤 바뀌지 않았습니다(<code>gh api</code> 커밋 목록).</li>
+<li>의미: <strong>논문이 쓰는 &quot;365개 요구 사항에 대한 정렬률&quot;은 실제로는 366개 위의 값</strong>입니다. 영향은 작지만 인용할 때 분모를 366으로 적어야 재계산이 맞습니다. DevAI를 직접 받아 쓰는 사람은 사람 판정이 있는 366개가 아니라 365개 판본을 받게 됩니다.</li>
+</ul>
+<h2>2. 표 2(사람 합의)의 재계산</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>MetaGPT</th>
+<th>GPT-Pilot</th>
+<th>OpenHands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(A) 충족 (I), 논문 / 공개 파일</td>
+<td>22.13 / 22.13</td>
+<td><strong>44.80 / 44.54</strong> (164 대 163개)</td>
+<td>42.89 / 42.90</td>
+</tr>
+<tr>
+<td>(B) 충족 (D), 논문 / 공개 파일</td>
+<td>6.55 / 6.56</td>
+<td>28.96 / 28.96</td>
+<td>28.68 / 28.69</td>
+</tr>
+<tr>
+<td>(D) 과제 해결률, 논문 / 공개 파일</td>
+<td>0.00 / 0.00</td>
+<td><strong>1.81 / 9.09</strong> (1개 대 5개 과제)</td>
+<td>1.81 / 1.82</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>소수 둘째 자리의 0.01%p 차이는 논문이 버림을 쓴 탓입니다(예: 24/366 = 6.557을 6.55로).</li>
+<li><strong>GPT-Pilot 두 칸은 맞지 않습니다.</strong> 공개 합의 라벨에서 GPT-Pilot이 요구 사항을 전부 충족한 과제는 5개(과제 2, 3, 5, 9, 34)이고 표 2는 1개(1.81%)입니다. 충족 요구 사항도 163 대 164입니다. (D)는 일치하므로 라벨이 아니라 표의 두 칸이 다른 판본에서 왔을 가능성이 있지만 확인할 수 없습니다. 본문 §3.1 &quot;only one task&quot;도 GPT-Pilot에는 공개 라벨과 안 맞습니다.</li>
+<li>에이전트 gray-box 판정의 GPT-Pilot 해결률 5.45%(3과제: 2, 9, 34)는 논문과 일치하므로 판정 쪽은 같은 판본입니다. 사람 라벨의 GPT-Pilot 해결률이 9.09%이면 Judge Shift는 3.64%p로 논문 값(3.64%p, 5.45 - 1.81)과 같은 값이 나옵니다. 어느 쪽 계산이든 이 한 칸으로는 판정을 못 가립니다.</li>
+<li>해결률 자체가 과제 55개 중 0-5개의 값이어서 MetaGPT 0, OpenHands 1은 &quot;구별 불가능한 작은 수&quot;입니다(Wilson 상한: 0/55는 6.5%, 1/55는 9.6%).</li>
+</ul>
+<h2>3. 표 3 재현과 black-box/gray-box 블록</h2>
+<ul>
+<li>에이전트 gray-box의 충족율(I)(D), 해결률, 정렬률 12개 값이 모두 재현됩니다(MetaGPT 23.50/6.01/0/<strong>92.08</strong>, GPT-Pilot 46.45/30.60/5.45/<strong>86.61</strong>, OpenHands 43.44/28.14/3.64/<strong>90.16</strong>. 논문 92.07은 버림). 이슈 #39도 같은 값을 얻었다고 적습니다.</li>
+<li>표 3의 두 판정자 블록 중 <strong>첫째가 black-box, 둘째가 gray-box</strong>입니다. 근거: 본문 &quot;black-box에서 MetaGPT의 LLM 정렬률 84.15%&quot;(첫 블록), 표 4의 locate 단계 90.44%(retrieve 전, 첫 블록 OpenHands Agent), 표 7 &quot;without retrieve 83.88%&quot;(첫 블록 GPT-Pilot Agent), &quot;with retrieve(gray-box) 86.61%&quot;(둘째 블록). 표에는 블록 이름이 없습니다.</li>
+<li><strong>본문과 표가 어긋나는 곳:</strong> §4.2는 OpenHands에서 Agent가 &quot;92.07%와 90.44%&quot;, LLM이 &quot;70.76%와 60.38%&quot;라고 쓰는데 표의 OpenHands Agent 값은 90.44(black)와 90.16(gray)이고 92.07은 MetaGPT의 gray 값입니다. §4.2의 Judge Shift &quot;31.24%&quot;는 표의 31.42%와 다릅니다. §4.2는 gray-box가 더 낫다고 쓰지만 Agent의 OpenHands에서는 90.16 &lt; 90.44입니다.</li>
+</ul>
+<h2>4. 판정자 통계: 바닥, 군집, 짝 비교 (에이전트 gray-box, 공개 라벨 직접 계산)</h2>
+<p>사람 합의가 양성(요구 사항 충족)인 비율은 MetaGPT 22.1%, GPT-Pilot 44.5%, OpenHands 42.9%(합쳐 36.5%)이고, <strong>&quot;모두 실패&quot;로 답하는 상수 판정자의 정렬률은 77.9, 55.5, 57.1%</strong>(합쳐 63.5%)입니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>MetaGPT</th>
+<th>GPT-Pilot</th>
+<th>OpenHands</th>
+<th>합침(1,098)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정렬률 [Wilson 95%]</td>
+<td>92.08 [88.9, 94.4]</td>
+<td>86.61 [82.7, 89.7]</td>
+<td>90.16 [86.7, 92.8]</td>
+<td>89.62 [87.7, 91.3]</td>
+</tr>
+<tr>
+<td>정렬률 [과제 군집 부트스트랩]</td>
+<td>[89.0, 94.8]</td>
+<td>[82.2, 90.3]</td>
+<td>[86.8, 93.4]</td>
+<td>[87.2, 91.8]</td>
+</tr>
+<tr>
+<td>바닥(모두 실패)과의 차(%p) [군집 부트스트랩]</td>
+<td>+14.2 [8.6, 20.1]</td>
+<td>+31.1 [22.5, 40.4]</td>
+<td>+33.1 [25.1, 40.5]</td>
+<td>+26.1 [20.3, 32.0]</td>
+</tr>
+<tr>
+<td>TP / FP / FN / TN</td>
+<td>69 / 17 / 12 / 268</td>
+<td>142 / 28 / 21 / 175</td>
+<td>140 / 19 / 17 / 190</td>
+<td>351 / 64 / 50 / 633</td>
+</tr>
+<tr>
+<td>민감도 [군집 95%]</td>
+<td>0.852 [0.78, 0.91]</td>
+<td>0.871 [0.80, 0.93]</td>
+<td>0.892 [0.83, 0.94]</td>
+<td>0.875</td>
+</tr>
+<tr>
+<td>특이도 [군집 95%]</td>
+<td>0.940 [0.91, 0.97]</td>
+<td>0.862 [0.80, 0.92]</td>
+<td>0.909 [0.87, 0.95]</td>
+<td>0.908</td>
+</tr>
+<tr>
+<td>Youden J [군집 95%]</td>
+<td>0.79 [0.72, 0.86]</td>
+<td>0.73 [0.64, 0.81]</td>
+<td>0.80 [0.73, 0.87]</td>
+<td>0.78 [0.73, 0.83]</td>
+</tr>
+<tr>
+<td>Cohen κ (합의 대비)</td>
+<td>0.775</td>
+<td>0.730</td>
+<td>0.800</td>
+<td>0.778</td>
+</tr>
+<tr>
+<td>에이전트 대 &quot;모두 실패&quot; 짝 비교(정확 McNemar, 에이전트만 맞음 대 상수만 맞음), Holm</td>
+<td>69 대 17, p = 1.3e-8</td>
+<td>142 대 28, p = 2.9e-19</td>
+<td>140 대 19, p = 1.7e-23</td>
+<td>(세 p의 Holm)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>
+<p>요구 사항 366개는 과제 55개에 묶여 있고(과제당 평균 6.7개, 의존 관계로 연결) <strong>군집을 무시하면 SE가 약 19% 작아집니다</strong>(합친 표본에서 설계 효과 1.52, 군집 SE 1.1%p 대 단순 SE 0.9%p). Wilson 구간은 약간 좁고 군집 구간이 정직합니다.</p>
+</li>
+<li>
+<p>결론: <strong>에이전트 gray-box의 사람 합의 대비 정렬은 바닥보다 확실히 높습니다</strong>(MetaGPT는 바닥이 높아 격차가 가장 작음). J는 0.73-0.80이고 어느 구간도 0이나 0.5를 포함하지 않습니다. 이 부분의 논문 주장은 지지됩니다. 한계는 기준이 저자 세 명의 합의 라벨이라는 것입니다(<code>04</code> C3, C4).</p>
+</li>
+<li>
+<p>짝 비교의 정보량: &quot;모두 실패&quot; 대 에이전트의 McNemar는 에이전트가 이긴 항목 수 대 상수가 이긴 항목 수일 뿐이므로 바닥을 넘었다는 사실 말고 새 정보는 없습니다.</p>
+</li>
+<li>
+<p>선행 요구 사항 의존: 사람 합의로 선행이 하나라도 미충족인 항목이 MetaGPT 246, GPT-Pilot 178, OpenHands 179개입니다. 이 &quot;막힌&quot; 항목의 에이전트 정확도는 91.1, 89.3, 91.6%, &quot;자유&quot; 항목은 94.2, 84.0, 88.8%로, 정렬률이 의존 연쇄에만 의존하는 것은 아닙니다(자유 항목의 사람 양성률은 20, 56, 56%).</p>
+</li>
+<li>
+<p><strong>범주별(세 개발자 합침, 판정 1,098건, 요구 사항 범주는 판정 파일의 <code>category</code>):</strong> 정렬률과 바닥은 시각화 91.4 / 74.2, ML 방법 91.4 / 57.0, 전처리 89.1 / 49.7, 데이터셋·환경 86.7 / 63.9, 기타 87.6 / 74.4, 지표 94.1 / 63.7, HCI 89.3 / 64.0, 모델 저장 89.7 / 61.5%(범주당 요구 사항 13-66개). J는 0.69(기타)-0.87(지표). 거짓 충족이 두드러진 범주는 시각화(FP 13 대 FN 4)와 데이터셋·환경(FP 13 대 FN 11)으로, 부록 N의 합성 데이터 사례(에이전트가 경로와 내용만 보고 충족이라 판정)와 같은 방향이지만 원인은 항목별로 읽어 확인하지 않았습니다. 표본이 작아 범주 간 차이는 구별되지 않습니다. 범주 값에 오타(&quot;Performence Metrics&quot;, &quot;None&quot;)가 섞여 있어 기술 통계만 보았습니다.</p>
+</li>
+</ul>
+<h2>5. 다른 판정자(LLM, black-box)의 역산: 정렬률과 양성률만으로</h2>
+<p>표 3에는 정렬률 acc와 판정자의 충족율 q(행 (a)/(I)), 사람 충족율 p가 있습니다. 오류 합 FP + FN = 1 - acc, 차 FP - FN = q - p(모두 비율)이므로 FP, FN을 풀어 민감도, 특이도, Youden J를 구할 수 있습니다. 에이전트 gray-box에서는 이 역산이 직접 계산과 일치합니다(J 0.79/0.73/0.80 대 0.792/0.733/0.801). 논문 값이 소수 둘째 자리 버림이라 ±0.01-0.02 정도의 오차가 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>판정자(표 3)</th>
+<th></th>
+<th>MetaGPT</th>
+<th>GPT-Pilot</th>
+<th>OpenHands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLM black-box</td>
+<td>정렬률, 바닥 대비 %p, 거친 z</td>
+<td>84.15, +6.3, 2.7</td>
+<td>65.30, +10.1, 3.3</td>
+<td>60.38, <strong>+3.3, 1.0</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>민감도 / 특이도 / J</td>
+<td>0.58 / 0.92 / 0.50</td>
+<td>0.25 / 0.98 / 0.23</td>
+<td><strong>0.17 / 0.93 / 0.10</strong></td>
+</tr>
+<tr>
+<td>LLM gray-box</td>
+<td>정렬률, 바닥 대비 %p, 거친 z</td>
+<td>68.86, <strong>-9.0, -3.0</strong></td>
+<td>71.85, +16.6, 5.7</td>
+<td>70.76, +13.7, 4.7</td>
+</tr>
+<tr>
+<td></td>
+<td>민감도 / 특이도 / J</td>
+<td>0.44 / 0.76 / 0.20</td>
+<td>0.62 / 0.80 / 0.42</td>
+<td>0.66 / 0.74 / 0.40</td>
+</tr>
+<tr>
+<td>Agent black-box</td>
+<td>정렬률, 바닥 대비 %p, 거친 z</td>
+<td>88.52, +10.7, 5.2</td>
+<td>83.88, +28.7, 12.1</td>
+<td>90.44, +33.3, 17.6</td>
+</tr>
+<tr>
+<td></td>
+<td>민감도 / 특이도 / J</td>
+<td>0.81 / 0.91 / 0.72</td>
+<td>0.91 / 0.78 / 0.69</td>
+<td>0.89 / 0.92 / 0.80</td>
+</tr>
+<tr>
+<td>Agent gray-box</td>
+<td>정렬률, 바닥 대비 %p, 거친 z</td>
+<td>92.07, +14.2, 8.2</td>
+<td>86.61, +31.4, 14.3</td>
+<td>90.16, +33.1, 17.2</td>
+</tr>
+<tr>
+<td></td>
+<td>민감도 / 특이도 / J</td>
+<td>0.85 / 0.94 / 0.79</td>
+<td>0.87 / 0.86 / 0.73</td>
+<td>0.89 / 0.91 / 0.80</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;거친 z&quot;는 정렬률 - 바닥을 과제 군집 SE(에이전트 합친 표본의 설계 효과 1.52 차용)로 나눈 값입니다. LLM 판정자의 군집 구조는 모르므로 정밀한 검정이 아니라 가늠용입니다. 같은 항목 짝 정보가 없어 McNemar는 못 합니다.</li>
+<li><strong>논문의 &quot;LLM 약 70% 대 Agent 약 90%&quot;에서 LLM의 70%는 상수 바닥 위가 아닙니다:</strong> black-box LLM은 OpenHands에서 바닥 대비 +3.3%p(z 약 1, 구별 안 됨), 민감도 0.17로 거의 항상 &quot;미충족&quot;이라 답하고, gray-box LLM은 MetaGPT에서 바닥(77.9%)보다 낮은 68.86%입니다. 단 70%가 &quot;상수 이하&quot;라는 뜻은 아니고 평균 바닥은 63.5%입니다. 이 비교에서 에이전트가 LLM보다 낫다는 방향은 격차가 20%p 안팎이고 감지 가능 차이(두 독립 판정 비교 약 3%p)보다 훨씬 커서 <strong>강건</strong>합니다.</li>
+<li>정렬률로 &quot;정확한 판정자&quot;를 말하는 대신 J(또는 민감도와 특이도)를 보고해야 한다는 점이 표 3의 가장 큰 보고 문제입니다. 논문도 §4.2에서 PR 곡선을 별도로 그린 이유를 불균형으로 들었습니다(그림 7).</li>
+</ul>
+<h2>6. 모듈 선택의 낙관(표 4, 5, 6, 7)</h2>
+<ul>
+<li>모듈 구성(표 5)을 OpenHands의 사람 합의 대비 정렬률로 하나씩 더하거나 빼며 골랐고(§4.3, 부록 K), 최종 표 3의 OpenHands 값이 그 선택에 쓰인 같은 366개 라벨 위의 값입니다. 표 5는 요구 사항 개수로 238 -&gt; 278 -&gt; 301 -&gt; 331(locate) -&gt; 315(search) -&gt; 330(retrieve) -&gt; 324(planning) -&gt; 322(memory)입니다.</li>
+<li>선택된 locate 단계(331, 90.44%)와 retrieve 추가(330, 90.16%)의 차이는 <strong>요구 사항 1개</strong>입니다. search 제거(+16개)와 planning 제거는 같은 데이터 위의 선택이므로 최종 90%대는 <strong>선택 이득을 포함한 낙관적 값</strong>입니다. 홀드아웃 과제나 다른 개발자 라벨로 구성을 고르지 않았습니다. MetaGPT와 GPT-Pilot의 값도 그 구성을 그대로 쓰지만 GPT-Pilot은 retrieve 자르기 방식(표 7)을 자기 라벨로 골랐습니다(트래젝토리 head 317, tail 302개, 차 15개).</li>
+<li>표 6(검색 엔진)도 같은 구조입니다(BM25 315, SBERT 321, 퍼지 313, 없음 331).</li>
+</ul>
+<h2>7. 비용과 시간 산술</h2>
+<ul>
+<li>사람: 1라운드 16.5 + 19.5 + 22.0 = 58.0시간, 2라운드 9.5시간 x 3명 = 28.5인시, 합 <strong>86.5시간</strong>(본문 일치). 15달러/시간으로 1,297.50달러(일치). 366개 판정 x 세 개발자 = 1,098건이므로 요구 사항 판정 하나에 사람 4.7분, 1.18달러입니다.</li>
+<li>Agent: 30.58달러 / 1,297.50달러 = <strong>2.357%</strong>(비용 97.64% 절감, §1 일치), 118.43분 / (86.5 x 60분) = <strong>2.282%</strong>(시간 97.72% 절감, §1 일치). <strong>§4.4 문장은 &quot;비용 2.29%, 시간 2.36%&quot;로 두 값의 라벨이 바뀌었고</strong> 2.29는 2.28의 반올림도 아닙니다(카메라 레디판 §4.4도 같은 바뀜). §1의 97.72(시간), 97.64(비용)가 맞습니다.</li>
+<li>LLM-as-a-Judge는 29.63달러, 10.99분입니다. <strong>Agent는 LLM 판정보다 비용이 3.2% 더 들고 시간은 10.8배</strong> 걸립니다. 비용 절감의 근거는 &quot;사람 대비&quot;이지 &quot;LLM 판정 대비&quot;가 아닙니다.</li>
+<li>비용 정의의 빈틈: (a) 30.58달러가 세 개발자 전체인지 한 개발자인지 적혀 있지 않습니다(사람 86.5시간은 전체). 한 개발자 몫이면 절감 비율은 달라집니다(전체는 약 3배). (b) 사람 비용은 최저임금 15달러/시간 가정이고 설계자(저자) 시간, 모듈 선택 실험(표 5-7의 구성 약 19개를 각각 판정 실행), 실패 재실행은 에이전트 비용에 없습니다. (c) 사람은 판정 라벨을 만들었고 에이전트의 결과는 그 사람 라벨이 있어야 검증됩니다. 라벨이 없는 새 과제에서는 사람 검증 표본이 필요합니다.</li>
+<li>표 1: 세 개발자 평균 비용 3.83달러 x 55 = 210.65달러, 평균 시간 920.0초 x 55 = 14.06시간으로 §2.3의 &quot;210.65달러, 14시간&quot;과 일치합니다.</li>
+</ul>
+<h2>8. 카메라 레디판(PMLR)의 새 수치</h2>
+<ul>
+<li><strong>부록 P(독립 10명):</strong> 저자와 무관한 석박사 10명이 OpenHands의 무작위 7과제(42개 요구 사항)를 판정. 10명 다수결과 저자 합의의 일치 95.23%(= 40/42, Wilson [84.2, 98.7]), 저자 3인 다수결의 같은 7과제 정렬은 92.85%(= 39/42, [81.0, 97.5]). 둘의 차이는 요구 사항 1개(2.38%p)이고 <strong>저자 합의가 정답이라는 독립 검증으로는 42개 한 과제 묶음이 약합니다.</strong> 같은 절의 &quot;97.67%&quot;(10명 다수결 대 저자 3인 다수결)는 42개로 만들 수 없는 값입니다(41/42 = 97.62, 42/42 = 100, 97.67은 43개 중 42개). 본문 §3.2의 &quot;97.67% 일치&quot;는 &quot;저자 합의와의 일치 95.23%&quot;와 같이 적혀 문장 안에서도 대상이 불분명합니다.</li>
+<li><strong>부록 O(백엔드):</strong> 정렬률 Llama 87.76, Qwen 88.73, GPT-4o 90.16, Claude 92.95%. 366개로는 87.76, 88.73, 92.95가 정수가 되지 않고 세 값에 공통인 분모도 1,100 이하에 없습니다. 표본과 계산 방식이 다르거나 반올림이 다릅니다. GPT-4o의 90.16만 366개 위의 값입니다. 백엔드 간 차이는 2.4-5.2%p(GPT-4o 기준 Llama -2.4, Qwen -1.4, Claude +2.8)이고 인접한 쌍은 군집 구간 폭(±3.5%p) 안입니다. 판정 반복 분산은 보고되지 않았습니다.</li>
+</ul>
+<h2>9. 개별 사람 평가자와의 비교</h2>
+<ul>
+<li>&quot;Agent-as-a-Judge는 OpenHands에서 어떤 개별 사람보다 낫다&quot;(§4.2): 에이전트 90.44(331개)와 90.16(330개) 대 38bb 89.89%(329개): <strong>요구 사항 1-2개 차이</strong>입니다. 개별 평가자의 라벨이 공개되지 않아 같은 항목 짝 검정은 못 합니다. 군집 구간 폭(±3.5%p)과 비교해 구별이 안 됩니다.</li>
+<li>개별 평가자는 정렬이 합의를 형성한 당사자라는 점에서 유리하고(합의는 그들의 토론 결과), 에이전트는 합의 형성에 관여하지 않아 불리하므로 두 기준의 비대칭이 있지만, 방향을 정량하지 못합니다.</li>
+<li>그림 4의 쌍별 불일치율 10-33%은 막대에서 읽은 값이라 κ로 환산하지 않았습니다. 논문은 κ도, 일치도 신뢰구간도 보고하지 않고 개별 라벨도 공개하지 않았습니다.</li>
+<li>합의 대비 오류율(그림 5): cn9o 16.7-23.8%, 231a 7.9-12.6%, 38bb 7.4-10.1%, 다수결 4.9-6.0%. 에이전트 gray-box 오류율은 MetaGPT 7.9%, OpenHands 9.8%로 231a·38bb와 같은 수준이고 GPT-Pilot은 13.4%로 231a(12.6%), 38bb(9.0%)보다 높으며 cn9o(23.8%)보다 낮습니다. 각 평가자의 오류율은 366개 기준의 값입니다(예: 231a의 GPT-Pilot 12.57 = 46/366).</li>
+</ul>
+<h2>10. 이 맥에서 하지 않은 것</h2>
+<ul>
+<li>black-box와 LLM 판정자를 같은 항목 단위로 비교하는 McNemar와 군집 부트스트랩: 판정 파일이 없어 불가능(저자에게 요청해야 함).</li>
+<li>Agent 판정자의 반복 실행 분산(같은 입력에서 판정이 얼마나 흔들리는가), 모델 버전(gpt-4o-2024-05-13은 지금 호출 불가일 수 있음)에 대한 민감도: 모델 호출이 필요해 이 맥에서는 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증(C1-C10)과 논문 대 코드 대조(D1-D7)</h1>
+<p>코드는 공식 저장소 <code>metauto-ai/agent-as-a-judge</code>(MIT, 커밋 <code>43c2fa7</code>, 2026-03-28 최신, 별 856)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 모델 호출은 하지 않았습니다. 이 저장소는 논문 릴리스(2024-10-16) 뒤 계속 바뀌었으므로(신뢰도 추정, 다수결 옵션, <code>scripts/evaluate_confidence.py</code>), 논문 시점 코드가 아닙니다(D6).</p>
+<h2>1. 주장 검증</h2>
+<p>판정 기호: 지지 / 부분 / 약함 / 불일치. 근거는 <code>03</code>의 절을 가리킵니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>DevAI는 55 과제, 365 요구 사항, 125 선호(요약, §2.2)</td>
+<td><strong>부분</strong></td>
+<td>공개 instances는 일치. 판정 파일은 366개(과제 52가 5개)이고 표의 퍼센트는 366이 분모(<code>03</code> §1). 판정이 정제 전 판본 위에서 이뤄졌다는 뜻</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>GPT-Pilot과 OpenHands는 요구 사항의 약 29%(D)를 충족하고 한 과제만 전부 해결(§3.1, 표 2)</td>
+<td><strong>부분</strong></td>
+<td>(D) 28.96, 28.68%는 재현. 공개 합의 라벨에서 GPT-Pilot의 전부 충족 과제는 5개(표 2는 1개)이고 충족 요구 사항도 163 대 164(<code>03</code> §2). 어느 판본이 맞는지 확인할 수 없음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>평가자 세 명은 AI 전문가이고, 사람 판정은 &quot;신뢰할 만한 기준선&quot;(§3)</td>
+<td><strong>약함</strong></td>
+<td>평가자는 <strong>저자 본인</strong>(부록 H)이고 판정자 설계자, 데이터 제작자와 같은 집단. 1라운드는 거의 지침 없이 하고 후속 토론으로 합의. κ, 개별 라벨, 맹검 여부가 없음. 카메라 레디판 부록 P는 독립 10명이 7과제(42개)로 합의와 95.23%(40/42) 일치를 보고했으나 한 개발자(OpenHands) 일부(7/55과제)라 근거가 작음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>다수결이 개별 평가자보다 합의에 가까우므로 합의가 정답에 가깝다(그림 5, §3.2)</td>
+<td><strong>약함(순환)</strong></td>
+<td>합의는 개별 판정을 본 평가자들의 토론 결과이고 다수결은 그 개별 판정의 함수라서 다수결이 합의와 가까운 것은 정답과의 근접의 증거가 아님. 두 평가자가 같은 실수에 설득되는 경우는 막지 못함(저자도 &quot;일부 오류가 남을 것&quot;이라 적음)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Agent-as-a-Judge의 합의 정렬률이 약 90%로 LLM-as-a-Judge의 약 70%를 능가(요약, 표 3)</td>
+<td><strong>지지(에이전트)/보정(비교)</strong></td>
+<td>에이전트 gray-box 정렬률 12개 값 재현. 바닥 대비 +14, +31, +33%p, J 0.73-0.80, 군집 구간이 0을 포함하지 않음. 그러나 <strong>LLM 판정자는 상수 바닥(모두 실패)과 구별되지 않는 곳이 있음</strong>(black-box OpenHands +3.3%p, J 0.10, gray-box MetaGPT는 바닥 아래, <code>03</code> §5). 에이전트 &gt; LLM의 방향은 강건함</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Agent는 개별 사람보다 합의에 가깝고 사람 평가자를 대체할 수 있다(§4.2, 그림 7)</td>
+<td><strong>약함</strong></td>
+<td>OpenHands에서 에이전트 90.16/90.44% 대 38bb 89.89%는 요구 사항 1-2개 차이이고 개별 라벨이 없어 짝 검정 불가. 군집 구간 폭 ±3.5%p 안. &quot;대체 가능&quot; 문장은 표본(366개, 과제 55개, 저자 라벨)으로 뒷받침되지 않음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>사람 대비 비용 97.64%, 시간 97.72% 절감(§1, §4.4)</td>
+<td><strong>부분</strong></td>
+<td>산술 일치(1 - 30.58/1,297.50, 1 - 118.43/5,190). §4.4의 &quot;2.29% 비용, 2.36% 시간&quot;은 라벨이 바뀜(카메라 레디도 동일). LLM 판정 대비로는 비용 3.2% 증가. 30.58달러가 몇 개발자 몫인지 미기재. 모듈 선택 실험 비용 제외(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>모듈 조합(graph, locate, read, retrieve, ask)이 가장 좋다(§4.3, 표 4, 5)</td>
+<td><strong>약함(낙관)</strong></td>
+<td>OpenHands의 합의 라벨로 구성을 골랐고 같은 라벨 위의 값을 보고. locate와 retrieve 단계의 차이는 1개, 최종 정렬률은 선택 이득 포함. 홀드아웃 없음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>PR 곡선이 Agent가 사람에 가깝다는 것을 보임(그림 7, §4.2)</td>
+<td><strong>약함</strong></td>
+<td>판정은 이진이라 곡선이 아니라 한 점과 양 끝점을 잇는 선(저자 이슈 #24 답변: &quot;이진 과제라 기본 방식으로 그림&quot;). 범례가 모두 MetaGPT인데 본문은 OpenHands를 말하고, LLM gray-box와 majority vote가 같은 색 점선이라 읽기 어려움. PR 점 하나는 정렬률에서 J로 바꿔 보는 것과 같은 정보</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>Agent-as-a-Judge는 일반적인 에이전트 평가 틀로서 중간 피드백과 자기 개선 보상 신호를 준다(§1, §6)</td>
+<td><strong>증거 밖</strong></td>
+<td>증거는 한 벤치마크(DevAI, 저자들이 만듦), 코드 생성, 개발자 에이전트 세 개(모두 gpt-4o 백엔드), 판정 한 번 실행. 판정 모델도 gpt-4o 계열이라 같은 계열의 산출물을 자기 계열이 판정(자기 선호)하는지 검토하지 않음. 중간 피드백과 PRM 효용은 &quot;향후&quot;로만 서술(§6)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 대 코드 대조</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드(<code>43c2fa7</code>)</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>최종 구성: graph + locate + read + retrieve(gray-box 궤적) + ask, planning과 memory는 뺌(§4.1)</td>
+<td><code>run_aaaj.py</code>의 <code>--planning</code>은 필수 인자이고, <code>AgentConfig</code> 데이터클래스 기본값 <code>&quot;efficient (no planning)&quot;</code>의 워크플로가 <code>workspace, locate, read, trajectory</code>(black-box에서는 trajectory 제거). <code>planning</code>, <code>memory</code>는 선택</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>사용법 문서(README의 scripts/README)는 gray-box 예에 <code>--planning &quot;comprehensive (no planning)&quot;</code>(search와 history 포함)</td>
+<td>이 구성은 논문 표 5에서 search가 정렬률을 90.44 -&gt; 86.06%로 낮춘 것과 반대 방향</td>
+<td>재현하려는 사람이 README 예를 따르면 논문 구성이 아님</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>사용 모델은 gpt-4o-2024-05-13(§2.3 개발자, 부록 O의 판정자 GPT-4o)</td>
+<td><code>.env.sample</code>의 <code>DEFAULT_LLM</code>은 gpt-4o-2024-08-06</td>
+<td>판정 버전 차이. 논문 수치를 그대로 재현하는지 불명</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>샘플링, 반복 횟수는 논문에 없음</td>
+<td>판정 호출은 <code>_llm_inference</code>가 <code>temperature=0.0</code>으로 고정, 한 번 호출(<code>majority_vote</code> 기본 1). 생성자 기본값 0.7은 판정 경로에서 쓰이지 않음</td>
+<td>판정은 결정적에 가깝지만 API 비결정성은 있음. 반복 분산은 보고되지 않음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>판정은 <code>&lt;SATISFIED&gt;</code>와 <code>&lt;UNSATISFIED&gt;</code> 두 값(부록 L)</td>
+<td><code>_parse_judge</code>는 응답에 <code>&lt;SATISFIED&gt;</code> 문자열이 있으면 충족, <strong>없으면 모두 미충족</strong>. 형식이 깨진 응답, 잘린 응답은 미충족이 됨</td>
+<td>파싱 오류가 &quot;모두 실패&quot; 방향의 오류로 수렴(바닥과 같은 방향)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>논문은 파일, 코드, 궤적을 읽는 판정</td>
+<td>파일 내용은 항목당 2,000 토큰, 근거 전체는 기본 10,000 토큰으로 가운데부터 자름(<code>truncate_string</code>). 코드 실행 없음(정적 읽기). 저장소는 논문 뒤로 신뢰도 추정(AUROC), 다수결 옵션, 위키 기능을 더함</td>
+<td>큰 작업 공간에서는 증거 손실. 저장소 최신판이 논문 시점 코드가 아님</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>판정 입력에 의존 관계는 언급 없음</td>
+<td>판정은 요구 사항 criteria 문구와 증거만 받음(선행 요구 사항의 충족 여부, 다른 요구 사항 판정은 안 받음. memory를 쓰지 않는 기본 구성)</td>
+<td>(D) 지표는 사람 라벨의 의존만 쓰고 에이전트의 판정은 독립 판단이므로 선행이 미충족인 항목에도 충족이라 답할 수 있음</td>
+</tr>
+<tr>
+<td>D8(부재)</td>
+<td>표 3의 black-box와 LLM-as-a-Judge, 개별 사람 라벨, 표 3을 만드는 스크립트</td>
+<td>저장소에는 gray-box 에이전트 판정과 사람 합의 라벨만. 정렬률 계산 코드는 이 저장소에 없음(<code>grep</code>)</td>
+<td>표 3의 12개 값 중 gray-box 에이전트 3개만 재현 가능. 이슈 #39(2026-12-10, 열림)가 같은 공백을 요청</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌과 외부 점검</h2>
+<ul>
+<li>저장소 이슈 #39(제3자, 2026-12-10): 공개 판정 데이터로 gray-box 정렬률 세 값을 재현했고 black-box 판정과 개별 평가자 라벨의 공개를 요청. 이 분석의 재현 결과와 일치합니다.</li>
+<li>저장소 이슈 #24(2025-01-01): 그림 7의 PR 곡선이 어떻게 만들어졌는지 질문, 저자 답변은 C9에 기록했습니다.</li>
+<li>이 저장소의 이웃 분석: <code>rubric_judge_agentic</code>(판정자가 루브릭 충족을 틀리는 패턴, 상수 바닥 대비 J), <code>agentjudgebench</code>(도구 호출 판정자 벤치마크), <code>simplex_judges</code>(정답 없이 판정자 점수로 순위 매길 때의 식별 가능성), <code>llm_as_judge</code>(판정자 일치도의 군집·우연 보정). 모두 &quot;정렬률이 아니라 바닥 대비 J와 군집 구간&quot;을 쓰는 방향이며 이 논문의 재현은 그 틀로 다시 읽은 것입니다(<code>02</code> §3).</li>
+</ul>
+</section></body></html>
