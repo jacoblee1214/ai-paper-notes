@@ -1,0 +1,645 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quantifying Variance 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Quantifying Variance in Evaluation Benchmarks (arXiv:2406.10229) 분석 리포트</h1>
+<p class="meta">Madaan 외 7명 · NeurIPS 2024 워크숍(RegML, 메인 트랙 아님) · 분석 판 arXiv v1(유일) · CC BY 4.0 · 논문 표 수치 재계산(공식 코드·결과 파일 없음) · 분석일 2026-12-18 · 모델 추론·학습·시뮬레이션·설치 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>시드 표준편차 E가 이항 표준오차보다 큰 벤치마크가 있습니다.</strong> 논문은 E &lt; 95% CI라고 하지만 표준편차와 1.96 SE의 비교입니다. SE로 맞추면 BBH 1.55, MMLU 1.54, MATH 1.33에서 E가 큽니다(E 자체의 구간 배율 0.69-1.83, 시드 10개).</li>
+<li><strong>SNR은 우연 수준을 빼지 않습니다.</strong> MMLU의 SNR 52.45는 (평균-25%)/표준편차로 1.8입니다. 연속 지표의 SNR이 10/10 높다는 결과는 선택지 과제 7개 중 4개에서 우연 수준(1/k 가정)을 빼면 뒤집힙니다.</li>
+<li><strong>표 1 캡션 &quot;mon_cont &gt; mon_disc for all benchmarks&quot;는 틀립니다.</strong> AGIEval(0.37 대 0.29), GSM8k(0.74 대 0.30)에서 이산이 높고 Hellaswag은 동점입니다.</li>
+<li><strong>IRT 100문항 부분집합의 시드 분산 증가는 지지됩니다.</strong> 분산비 5-133배(F 검정 p 0.024-1e-8), 표 7의 뒤집힘 %는 켄달 τ와 정수 쌍 수로 일관합니다. 단 같은 크기의 무작위 100문항 대조군이 없어 문항 수 효과와 분리되지 않습니다.</li>
+<li><strong>공식 코드와 시드별·문항별 결과가 없습니다.</strong> 표준-cloze 상관 0.92는 비공개 체크포인트 40개가 섞여 재계산할 수 없고, 설정 두 개를 시드 10개로 비교하면 최소 검출 차이는 약 1.33E입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 시뮬레이션, 설치, 다운로드(논문 PDF 제외)는 하지 않았습니다.</strong> 재계산은 CPU 수 초, 메모리 약 12 MB.</li>
+<li><strong>공개된 것:</strong> 논문 표 수치뿐. 코드(없음), 모델·점수(없음).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_seed_vs_binomial.png" alt="시드 표준편차 대 이항 표준오차" /></p>
+<p class="cap">E / 이항 SE. 빨강은 1보다 큼. 점선은 논문의 비교 기준(E 대 CI = 1/1.96).</p>
+<p><img src="figures/own_snr_chance.png" alt="우연 수준을 뺀 SNR" /></p>
+<p class="cap">표 2의 이산 SNR과 (평균-우연 수준)/표준편차.</p>
+<p><img src="figures/own_monotonicity.png" alt="단조성" /></p>
+<p class="cap">표 1의 mon_disc 대 mon_cont. 대각선 아래(빨강)가 캡션의 반례입니다.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Quantifying Variance in Evaluation Benchmarks</h1>
+<p>Madaan, Singh, Schaeffer, Poulton, Koyejo, Stenetorp, Narang, Hupkes (Meta GenAI, UCL, Stanford, Cohere). arXiv:2406.10229 v1(2024-06-14, 유일한 판, 제목 동일). 본문 9쪽 + 부록, 그림 9개, 표 7개. 분석일 2026-12-18.</p>
+<h2>1. 문제</h2>
+<p>벤치마크 점수의 차이가 의미 있는지는 분산에 달렸는데 보고되는 분산이 거의 없다는 문제(§1). 평가 점수가 <strong>모델 개발 중 결정</strong>(데이터 혼합·하이퍼파라미터 선택)에도 쓰이므로, 같은 설정에서 시드만 바꾼 학습의 변동이 얼마인지를 알아야 한다는 것이 출발점입니다(§3). 기여 세 가지: (1) 벤치마크별 분산 크기의 참고표, (2) 작은 규모 모델에서 MMLU의 분산을 줄이는 방법(cloze 형식), (3) 인간 표준화 검사의 방법(문항 분석, IRT)이 분산을 줄이지 못한다는 경고(§1).</p>
+<h2>2. 방법과 정의 (식·절 번호 그대로)</h2>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>정의</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시드 평균 µ(S,M)</td>
+<td>10개 시드 모델의 마지막 체크포인트(210B 토큰) 점수의 평균</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>시드 분산 E(S,M)</td>
+<td>10개 시드 점수의 <strong>표준편차</strong>. 21개 체크포인트(10B…210B) 시점별 표준편차의 평균</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>95% CI</td>
+<td><code>bootstrapped</code> 라이브러리의 부트스트랩 구간(210개 체크포인트 평균), 정확도형은 분석적 <code>1.96·sqrt(S(1−S)/N)</code></td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>단조성 mon</td>
+<td>시드 i의 21개 체크포인트 점수와 단조 증가(연속은 증가/감소) 배열의 켄달 τ</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>SNR</td>
+<td>표 2: 마지막 체크포인트 점수의 평균 / 표준편차(식은 본문에 없고, 표 값에서 복원됨, 03 §4)</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>문항 난이도·판별력</td>
+<td>문항 평균 점수, 문항 점수와 모델 전체 점수의 상관</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>뒤집힘 %</td>
+<td>두 모델의 순서가 전체 데이터와 IRT 추정에서 반대인 쌍의 비율</td>
+<td>§5, 표 7</td>
+</tr>
+</tbody>
+</table>
+<p>실험 구성: Llama-2 7B 구조 모델 10개를 시드만 달리해 210B 토큰 학습(21 체크포인트, 데이터 순서는 결정적, §3.2), 같은 혼합으로 학습한 Llama-1·2 계열 41개, 공개 모델 32개(0.5B–236B), 합계 280여 개(§2.1). 벤치마크 13개(§2.2, 표 5): AGIEval, ARC-C, BBH, COPA, GSM8k, Hellaswag, HumanEval, MATH, MMLU, NQ, PIQA, SIQA, TriviaQA. 연속 지표는 선택지형은 예측 답의 확률 질량, 생성형은 정답 NLL(부록 A).</p>
+<h2>3. 실험과 헤드라인 결과</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시드 분산 E는 대체로 95% CI보다 작다</td>
+<td>표 1, §3.2</td>
+<td>14개 중 14개에서 E &lt; CI. E 0.21(Hellaswag)–2.15(COPA)</td>
+</tr>
+<tr>
+<td>연속 지표의 SNR이 이산보다 모두 높다</td>
+<td>표 2</td>
+<td>10/10, 예: ARC-C 45.9 → 381.6</td>
+</tr>
+<tr>
+<td>연속 지표의 단조성이 이산보다 높다</td>
+<td>표 1 캡션 &quot;for all benchmarks&quot;, 그림 1</td>
+<td>MMLU 0.09 → 0.15 등</td>
+</tr>
+<tr>
+<td>MMLU 표준 형식은 210B 토큰까지 우연 수준, cloze는 분산이 낮고 단조성 0.95</td>
+<td>§3.3, 그림 2, 표 1</td>
+<td>25.86% 대 37.47%, E 0.57 대 0.22</td>
+</tr>
+<tr>
+<td>큰 모델에서 표준과 cloze의 점수는 상관이 높다</td>
+<td>§3.3</td>
+<td>Pearson 0.92 (모델 70개)</td>
+</tr>
+<tr>
+<td>문항 판별력은 약한 모델에서 강한 모델로 이어지지 않는다</td>
+<td>§4.2, 그림 3, 6</td>
+<td>난이도 분할 r −0.30–0.46, 무작위 분할 r 0.31–0.67</td>
+</tr>
+<tr>
+<td>판별력으로 문항을 가지치기해도 이득이 작다</td>
+<td>그림 3, 7</td>
+<td>&quot;modest improvements&quot;, 평균 이동 우려</td>
+</tr>
+<tr>
+<td>IRT 100문항(tinyBenchmarks)은 시드 분산을 키운다</td>
+<td>표 3, 4</td>
+<td>ARC-C E 0.80 → 1.80, Hellaswag 0.21 → 2.06</td>
+</tr>
+<tr>
+<td>IRT 추정은 모델 순위 일부를 뒤집는다</td>
+<td>표 7, §5</td>
+<td>τ 최저 0.759, 쌍의 12%가 뒤집힘</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문과 우리 관찰)</h2>
+<p>논문이 밝힌 것: 인간 검사 방법이 모델이 인간 수준에 가까워지면 유용할 수 있음(§7), 문항 분석이 약한 모델에서 강한 모델로 전이되지 않는 원인은 미해결(§4.2).</p>
+<p>우리가 03·04에서 찾은 것:</p>
+<ul>
+<li>시드 변동은 <strong>하나의 학습 설정(7B, 데이터 순서 고정)의 시드 10개</strong>에서만 잽니다. 데이터 순서 변동은 포함하지 않습니다.</li>
+<li>본문에 SNR의 식이 없고, 우연 수준을 빼지 않아 우연 수준 근처 과제(MMLU)의 SNR이 크게 나옵니다(03 §4).</li>
+<li>&quot;E는 95% CI보다 작다&quot;는 비교는 표준편차와 1.96배 표준오차의 비교입니다. 표준오차와 맞추면 14개 중 3개(BBH, MMLU, MATH)에서 시드 표준편차가 더 큽니다(03 §1).</li>
+<li>표 1 캡션 &quot;mon_cont &gt; mon_disc for all benchmarks&quot;는 AGIEval, GSM8k에서 거짓이고 Hellaswag은 동점입니다(03 §5).</li>
+<li>시드·모델별 점수나 문항 단위 결과를 공개하지 않았고 공식 코드도 없습니다(02 §3). 표 외의 수치(그림, 70모델 상관)는 재계산하지 못했습니다.</li>
+<li>NeurIPS 2024 워크숍 판입니다(메인 트랙 아님, README).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: Quantifying Variance in Evaluation Benchmarks</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>선행</th>
+<th>이 논문이 가져온 것 / 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Marie 외 2021 (ACL), Dehghani 외 2021 &quot;Benchmark Lottery&quot;, Kocmi 외 2021, Blagec 외 2022</td>
+<td>점수 차이를 가설 검정 없이 우열로 선언하는 관행 비판. 이 논문은 같은 문제를 LLM 시드 학습으로 정량화</td>
+</tr>
+<tr>
+<td>Xiang 외 2022 (arXiv:2203.15858)</td>
+<td>기계번역 지표의 데이터 분산. 가장 가까운 선행. 이 논문은 13개 벤치마크 × 280개 모델로 확대(§6)</td>
+</tr>
+<tr>
+<td>Sclar 외 2023, Weber 외 2023, Zheng 외 2023, Alzahrani 외 2024, Wang 외 2024</td>
+<td>프롬프트·선택지 형식 민감도. 이 논문은 <strong>형식이 아닌 시드 분산</strong>에 초점, 단 MMLU cloze로 형식 효과를 분산 감소 수단으로 사용</td>
+</tr>
+<tr>
+<td>Schaeffer 외 2023, 2024, Du 외 2024</td>
+<td>연속 지표가 예측에 좋다는 주장. 표 2의 이산/연속 SNR 비교로 뒷받침</td>
+</tr>
+<tr>
+<td>Polo 외 2024 tinyBenchmarks (IRT)</td>
+<td>100문항 IRT 부분집합. 이 논문은 평균만 보던 평가에 <strong>시드 분산과 단조성</strong>을 더해 부정적 결과를 제시(§5)</td>
+</tr>
+<tr>
+<td>Livingston 2011 (문항 분석), Lord &amp; Novick 1968 (IRT)</td>
+<td>인간 표준화 검사의 방법을 LLM에 적용</td>
+</tr>
+<tr>
+<td>부트스트랩·이항 구간</td>
+<td>문항 표본 오차. 이 논문은 이를 시드 분산의 대조군으로 사용</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이후 문헌 (이 저장소에서 읽은 것)</h2>
+<table>
+<thead>
+<tr>
+<th>후속</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Heineman 외 2025, <code>signal_and_noise/</code> (130)</td>
+<td>이 논문의 SNR을 &quot;모델 간 신호 / 체크포인트 간 잡음&quot;으로 바꾸고 465개 모델 자료를 공개. 이 논문이 단일 설정의 시드 10개였다면 그쪽은 DataDecide 25개 코퍼스. 이 논문이 자료를 공개하지 않은 점과 대비됨</td>
+</tr>
+<tr>
+<td>Miller 2024, <code>eval_error_bars/</code></td>
+<td>문항 표본 오차(CLT, 군집, 짝지은 차이). 이 논문의 &quot;95% CI&quot;가 그 항목</td>
+</tr>
+<tr>
+<td>Card 외 2020, <code>little_power/</code></td>
+<td>짝지은 비교의 검정력과 MDE. 03 §3의 MDE 계산과 같은 틀</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code> (arXiv:2602.07150)</td>
+<td>에이전트 평가 단일 실행 pass@1이 같은 설정에서 2.2–6.0 %p 흔들림. 이 논문의 시드 변동의 에이전트판(반복 실행 변동)</td>
+</tr>
+<tr>
+<td><code>llm_nondeterminism/</code> (arXiv:2408.04667)</td>
+<td>결정론 설정에서도 호스팅 LLM이 실행마다 다름. 이 논문은 <strong>학습</strong> 쪽 변동, 그쪽은 <strong>추론</strong> 쪽 변동</td>
+</tr>
+<tr>
+<td><code>statistical_precipice/</code>, <code>construct_validity/</code>, <code>benchmark_health_index/</code></td>
+<td>통계 보고·타당도 쪽 틀. 이 논문의 분산 참고표를 보고 항목으로 쓸 수 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>상태</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv v1, CC BY 4.0, 3.6 MB</td>
+<td>학회 판본은 워크숍(비공식 논문집), arXiv와 동일 내용</td>
+</tr>
+<tr>
+<td>코드</td>
+<td><strong>공식 저장소 없음</strong></td>
+<td>논문이 링크한 것은 부트스트랩 라이브러리 <code>facebookarchive/bootstrapped</code>뿐(§3.1 각주 2). <code>gh api</code>로 확인: 보관(archived) 상태, 마지막 push 2019-11-11, 별 637, 라이선스 표기 NOASSERTION</td>
+</tr>
+<tr>
+<td>시드 모델·평가 결과</td>
+<td><strong>공개 없음</strong></td>
+<td>280개 모델 중 210개가 Meta 내부 학습. 문항·모델 단위 결과 미공개</td>
+</tr>
+<tr>
+<td>모델 목록·문항 수·라이선스</td>
+<td>표 5, 6</td>
+<td>벤치마크 라이선스 열(표 5)이 있음</td>
+</tr>
+</tbody>
+</table>
+<p>공개 자료가 표 수치뿐이라 재계산은 표 1–4, 7 사이의 일관성과 통계 검정 범위입니다(03).</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>자료는 논문의 표 1·2·3·4·7 수치뿐입니다(공식 코드·결과 파일 없음, 02 §3). 재계산 스크립트 <code>analysis/variance_checks.py</code>(입력 <code>paper_tables.py</code>, 결과 <code>variance_checks_results.json</code>)는 CPU 수 초, 메모리 11 MB이며 <code>tools/memguard.sh 1024</code>로 감쌌습니다. 시뮬레이션·모델 추론은 하지 않았고, 정확 분포(카이제곱, F, 이항)와 닫힌 식만 썼습니다.</p>
+<h2>1. 표 1: 분석적 CI 재계산과 시드 표준편차 대 이항 표준오차</h2>
+<p>논문의 분석적 CI 식 <code>1.96·sqrt(S(1−S)/N)</code>을 표의 µ와 N에 적용했습니다(%p).</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>N</th>
+<th>µ</th>
+<th>E</th>
+<th>CI(표)</th>
+<th>CI(식)</th>
+<th>이항 SE</th>
+<th>E/SE</th>
+<th>설정 10 대 10의 MDE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AGIEval</td>
+<td>2546</td>
+<td>23.44</td>
+<td>0.77</td>
+<td>1.63</td>
+<td>1.646</td>
+<td>0.84</td>
+<td>0.92</td>
+<td>1.02</td>
+</tr>
+<tr>
+<td>ARC-C</td>
+<td>1165</td>
+<td>39.71</td>
+<td>0.80</td>
+<td>2.74</td>
+<td>2.81</td>
+<td>1.43</td>
+<td>0.56</td>
+<td>1.06</td>
+</tr>
+<tr>
+<td>BBH</td>
+<td>6511</td>
+<td>29.10</td>
+<td>0.87</td>
+<td>1.07</td>
+<td>1.103</td>
+<td>0.56</td>
+<td><strong>1.55</strong></td>
+<td>1.15</td>
+</tr>
+<tr>
+<td>COPA</td>
+<td>100</td>
+<td>78.80</td>
+<td>2.15</td>
+<td>8.30</td>
+<td>8.01</td>
+<td>4.09</td>
+<td>0.53</td>
+<td>2.85</td>
+</tr>
+<tr>
+<td>GSM8k</td>
+<td>1319</td>
+<td>4.10</td>
+<td>0.41</td>
+<td>0.87</td>
+<td>1.07</td>
+<td>0.55</td>
+<td>0.75</td>
+<td>0.54</td>
+</tr>
+<tr>
+<td>Hellaswag</td>
+<td>10042</td>
+<td>70.08</td>
+<td>0.21</td>
+<td>0.93</td>
+<td>0.896</td>
+<td>0.46</td>
+<td>0.46</td>
+<td>0.28</td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>164</td>
+<td>11.89</td>
+<td>1.11</td>
+<td>3.98</td>
+<td>4.95</td>
+<td>2.53</td>
+<td>0.44</td>
+<td>1.47</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>5000</td>
+<td>1.52</td>
+<td>0.23</td>
+<td>0.28</td>
+<td>0.339</td>
+<td>0.17</td>
+<td><strong>1.33</strong></td>
+<td>0.31</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>14042</td>
+<td>25.86</td>
+<td>0.57</td>
+<td>0.72</td>
+<td>0.724</td>
+<td>0.37</td>
+<td><strong>1.54</strong></td>
+<td>0.76</td>
+</tr>
+<tr>
+<td>MMLU-Cloze</td>
+<td>14042</td>
+<td>37.47</td>
+<td>0.22</td>
+<td>0.79</td>
+<td>0.801</td>
+<td>0.41</td>
+<td>0.54</td>
+<td>0.29</td>
+</tr>
+<tr>
+<td>NQ</td>
+<td>3610</td>
+<td>16.43</td>
+<td>0.60</td>
+<td>1.04</td>
+<td>1.21</td>
+<td>0.62</td>
+<td>0.97</td>
+<td>0.80</td>
+</tr>
+<tr>
+<td>PIQA</td>
+<td>1838</td>
+<td>76.93</td>
+<td>0.41</td>
+<td>1.99</td>
+<td>1.93</td>
+<td>0.98</td>
+<td>0.42</td>
+<td>0.54</td>
+</tr>
+<tr>
+<td>SIQA</td>
+<td>1954</td>
+<td>46.69</td>
+<td>0.55</td>
+<td>2.21</td>
+<td>2.212</td>
+<td>1.13</td>
+<td>0.49</td>
+<td>0.73</td>
+</tr>
+<tr>
+<td>TriviaQA</td>
+<td>11313</td>
+<td>42.69</td>
+<td>0.45</td>
+<td>0.83</td>
+<td>0.911</td>
+<td>0.47</td>
+<td>0.97</td>
+<td>0.60</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표의 CI는 반폭(±)이고 식과 일치합니다</strong>(AGIEval, MMLU, SIQA, PIQA 등 0.5% 안). 차이가 큰 행(GSM8k 0.87 대 1.07, HumanEval 3.98 대 4.95, MATH, NQ, TriviaQA)은 모두 점수가 낮거나 중간인 생성형 지표입니다. 표의 CI는 210개 체크포인트의 평균이고 µ는 마지막 체크포인트라 초기 체크포인트(낮은 점수, 좁은 구간)가 섞여 작아지는 방향과 일치합니다. 원인을 데이터로 확인하지는 못했습니다.</li>
+<li><strong>&quot;E가 95% CI보다 작다&quot;(§3.2)는 비교 기준이 다릅니다.</strong> E는 표준편차, CI는 1.96 표준오차입니다. 같은 척도(이항 표준오차)로 놓으면 14개 중 <strong>BBH 1.55, MMLU 1.54, MATH 1.33에서 E가 더 크고</strong> NQ, TriviaQA가 0.97입니다. 시드 변동이 문항 표본 오차와 같거나 큰 벤치마크가 있다는 뜻입니다(그림 <code>own_seed_vs_binomial.png</code>).</li>
+<li>불확실성: E는 시드 10개의 표준편차라 자체의 95% 구간이 배율 0.69–1.83(카이제곱, 9 자유도)입니다. 21개 체크포인트 평균이지만 같은 시드 곡선에서 나온 값이라 독립이 아니어서 구간이 이보다 많이 좁아지지는 않는다고 봅니다(가정). 따라서 E/SE 1.33–1.55는 &quot;1보다 큼&quot;이 확실하지 않습니다. 구간의 아래쪽 끝(×0.69)을 곱하면 0.92–1.07입니다.</li>
+<li><strong>MDE</strong>: 설정당 시드 10개로 두 설정을 양측 5%, 검정력 80%로 비교하면 최소 검출 차이 ≈ 1.325·E (t 분포, 18 자유도). 표의 마지막 열입니다. HumanEval 1.47%p, COPA 2.85%p는 데이터 혼합 개선으로 흔한 크기보다 큽니다.</li>
+<li>짝지음: 두 설정이 같은 문항으로 채점되므로 문항 표본 오차는 상쇄되는 방향이고(짝지은 비교, <code>little_power/</code>), 시드 분산이 지배합니다. 위 표는 그 비교를 문항 표본 오차(이항 SE)와 시드 분산의 상대 크기로 읽는 데 쓰입니다.</li>
+</ul>
+<h2>2. 표 1 E와 표 2 표준편차의 차이</h2>
+<p>E는 21개 체크포인트 시점별 표준편차의 평균(§3.1), 표 2의 Disc Std는 마지막 체크포인트 하나의 표준편차입니다. 비는 AGIEval 0.83, ARC-C 0.92, COPA 1.05, GSM8k 0.79, Hellaswag 1.75, HumanEval 0.63, MMLU 1.16, MMLU-Cloze 1.83, PIQA 1.05, SIQA 1.08입니다. Hellaswag와 MMLU-Cloze는 초기 체크포인트의 변동이 커서 E가 최종 표준편차의 약 1.8배이고, 시드 10개의 표준편차 불확실성(0.69–1.83)을 감안하면 대부분은 표본 변동 범위입니다. 즉 &quot;E&quot;와 &quot;표 2 Disc Std&quot;를 같은 양으로 읽으면 안 됩니다.</p>
+<h2>3. 시드 변동의 검출 가능성 (10 대 10)</h2>
+<p>같은 설정의 시드 평균 차이의 표준오차는 E·sqrt(2/10)=0.447E입니다. 위 MDE는 그 2.96배(=1.325/0.447)에 해당합니다. 예: MMLU 표준 형식에서 두 데이터 혼합을 구분하려면 0.76%p 이상 차이가 나야 하고, MMLU-Cloze는 0.29%p면 됩니다. 표준 MMLU의 µ가 25.86%(우연 수준 25%, 표 1)이므로 두 혼합이 모두 우연 수준이면 검출할 신호 자체가 없습니다.</p>
+<h2>4. 표 2 SNR 재계산과 우연 수준 보정</h2>
+<ol>
+<li><strong>정의 복원.</strong> 표 2의 SNR은 평균/표준편차로 재현됩니다(이산 10개 중 8개가 ±1% 안, Hellaswag −4.0%, MMLU-Cloze +3.1%는 표시된 표준편차가 두 자리라서 반올림 영향). 연속 쪽은 Hellaswag(표 1921 대 계산 2833, 표준편차 0.0001이 반올림되어 있어 0.00015이면 1889), 표시 자리수 때문에 ±5% 안에서만 일치합니다. 식은 본문에 없습니다.</li>
+<li><strong>우연 수준을 빼지 않은 SNR.</strong> 평균을 그대로 쓰므로 우연 수준이 높은 과제가 유리합니다. 이산 지표에서 (µ − 우연 수준)/표준편차는 다음과 같습니다(표 2 보고값 → 보정값).</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>보고 SNR</th>
+<th>(µ−우연)/표준편차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AGIEval</td>
+<td>25.2</td>
+<td>3.7</td>
+</tr>
+<tr>
+<td>ARC-C</td>
+<td>45.9</td>
+<td>16.9</td>
+</tr>
+<tr>
+<td>COPA</td>
+<td>38.6</td>
+<td>14.1</td>
+</tr>
+<tr>
+<td>Hellaswag</td>
+<td>608</td>
+<td>376</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>52.5</td>
+<td><strong>1.8</strong></td>
+</tr>
+<tr>
+<td>MMLU-Cloze</td>
+<td>302.7</td>
+<td>103.9</td>
+</tr>
+<tr>
+<td>PIQA</td>
+<td>199.0</td>
+<td>69.1</td>
+</tr>
+<tr>
+<td>SIQA</td>
+<td>91.9</td>
+<td>26.8</td>
+</tr>
+</tbody>
+</table>
+<p>MMLU의 SNR 52는 25%를 넘는 신호가 표준편차의 1.8배라는 뜻이고, 본문(§3.3)이 말한 &quot;표준 MMLU는 우연 수준&quot;과 맞습니다. 보고 SNR만 보면 MMLU(52)가 ARC-C(46), COPA(39)와 비슷한 신호로 읽힙니다(그림 <code>own_snr_chance.png</code>).
+3. <strong>연속 대 이산의 SNR 우열은 보정하면 뒤집히는 과제가 있습니다.</strong> 연속 지표의 우연 수준을 선택지 수의 역수(정규화된 확률 질량 가정, 하한 1/k)로 놓으면(C 가정), 보정 SNR의 연속/이산은 ARC-C 26.3/16.9, COPA 47.0/14.1, SIQA 35.9/26.8(연속이 높음), Hellaswag 333/376, MMLU 1.57/1.76, MMLU-Cloze 49.5/103.9, PIQA 56.0/69.1(이산이 높음)입니다. 선택지 7개 과제 중 4개에서 순서가 뒤집힙니다. 가정(1/k가 하한)은 논문이 확률 질량을 선택지에 걸쳐 정규화하는지 밝히지 않아 확인하지 못했습니다. 그래서 &quot;연속 지표의 SNR이 10/10 높다&quot;(표 2)는 <strong>평균을 영점으로 쓸 때의 결과</strong>라고 인용하는 것이 안전합니다. 생성형(GSM8k, HumanEval)의 연속 지표는 NLL로 평균이 0.99, 0.22라 영점이 임의라 SNR 비교 자체가 정의되지 않습니다.</p>
+<h2>5. 단조성 점검</h2>
+<ul>
+<li><strong>표 1 캡션 &quot;mon_cont &gt; mon_disc for all benchmarks&quot;</strong>: 연속 값이 있는 10개 중 AGIEval(0.37 대 0.29), GSM8k(0.74 대 0.30)에서 이산이 높고 Hellaswag(0.99 대 0.99)는 동점입니다. 본문(§3.2)은 &quot;almost all cases&quot;로 쓰고 GSM8k만 예외로 적어 캡션이 더 강합니다. 표 4(GSM8k 0.74 → 0.30)와는 일치합니다(그림 <code>own_monotonicity.png</code>).</li>
+<li><strong>우연 수준과의 구분</strong>: 21개 점의 켄달 τ의 영가설 표준편차는 sqrt(2(2n+5)/(9n(n−1)))=0.158이고, 시드 10개 평균의 표준오차는 약 0.05(독립 가정)입니다. mon/SE로 보면 MMLU 이산 0.09는 1.8배(구분 불확실), MMLU 연속 0.15는 3.0배, AGIEval 연속 0.29는 5.8배, GSM8k 연속 0.30은 6.0배, AGIEval 이산 0.37은 7.4배이고 나머지는 10배 이상입니다. 시드 곡선이 같은 데이터 순서를 공유해 독립이 아니므로 이 배수는 상한입니다.</li>
+<li><strong>MMLU 표준 대 cloze</strong>: 둘의 차이(E 0.57 대 0.22, mon 0.09 대 0.95)는 표준 형식이 210B 토큰까지 우연 수준(25.86%, 표 1)이라는 사실로 대부분 설명됩니다. 학습된 신호가 없으면 단조성이 낮고 분산이 점수 구성 노이즈에 그칩니다. &quot;cloze가 분산이 낮다&quot;기보다 &quot;표준 형식이 이 규모에서 아직 신호가 없다&quot;가 더 직접적인 서술입니다.</li>
+</ul>
+<h2>6. IRT 부분집합의 분산 증가 (표 3, 4, 7)</h2>
+<ul>
+<li><strong>표 3 분산비와 F 검정</strong>(시드 10개 대 10개, F(9,9), 양측; 표시된 E는 시점 평균이라 근사): ARC-C 분산비 5.1(p=0.024), GSM8k 8.0(p=0.005), Hellaswag 96(p=1.5e-7). IRT++는 5.4(p=0.019), 13.2(p=0.0007), 133(p=3.5e-8). 세 과제 모두 &quot;시드 분산이 크게 늘었다&quot;는 주장이 지지됩니다(ARC-C는 0.05 수준으로 약함).</li>
+<li>이는 100문항 부분집합이 같은 문항을 모든 시드에 쓰므로 이항 표본 오차(ARC-C 100문항 4.9%p)보다 훨씬 작은 1.8%p가 나왔다는 의미이기도 합니다. 부분집합의 시드 변동은 문항 선택 때문에 늘어난 <strong>문항 수 감소의 효과</strong>와 구분되지 않습니다(전체 문항에서 무작위 100개를 뽑은 대조군이 없음). 이는 04 C7의 단서입니다.</li>
+<li><strong>평균 편향</strong>: ARC-C IRT는 +6.5%p(표 3: 46.21 대 39.71), IRT++는 +2.6%p. 본문은 &quot;an overestimation by 7% for ARC-C&quot;라고 쓰는데 절대 차이 6.5%p(상대 16%)이고 7은 어느 쪽과도 정확히 맞지 않습니다(반올림 수준의 차이, 단위 표기가 모호).</li>
+<li><strong>표 4</strong>: 단조성 감소는 이산 ARC-C 0.88 → 0.64/0.63, GSM8k 0.74 → 0.32/0.30, Hellaswag 0.99 → 0.84/0.80입니다. 연속 쪽 GSM8k는 0.30 → 0.24로 이미 낮은 값에서 감소가 작습니다.</li>
+<li><strong>표 7 일관성</strong>: 뒤집힘 %는 켄달 τ에서 (1−τ)/2로 계산됩니다. ARC-C IRT 12.05 대 12.17, IRT++ 10.10 대 10.09, Hellaswag IRT 5.95 대 5.96, IRT++ 10.30 대 10.35. 동점 때문에 0.1–0.2%p 차이가 납니다. 70개 모델은 2415쌍이고 12.17%=294쌍, 상위 14개 모델은 91쌍이고 4.40=4/91, 5.49=5/91, 10.99=10/91, 15.38=14/91, 30.77=28/91로 정수가 되어 <strong>표가 내부적으로 일관</strong>합니다. 상위 14개 모델의 뒤집힘 비율은 쌍이 91개뿐이라 구간이 넓습니다(Wilson 95%: ARC-C 4/91 → [1.7, 10.8]%, Hellaswag IRT 14/91 → [9.4, 24.2]%, IRT++ 28/91 → [22.2, 40.9]%). 쌍이 모델을 공유해 독립이 아니라서 실제 불확실성은 더 큽니다. 논문의 &quot;더 좋은 모델에서 뒤집힘이 더 많다&quot;(§5)는 Hellaswag(전체 5.96 → 상위 15.38)에서는 구간이 겹치지 않아 지지되지만 ARC-C(12.17 → 4.40)에서는 반대 방향이고, GSM8k(4.51 → 10.99)는 상위 쪽이 큽니다. 세 과제 중 두 과제에서만 그 방향입니다.</li>
+</ul>
+<h2>7. 문항 판별력 상관의 분할 비교 (그림 3, 6)</h2>
+<p>본문 텍스트에서 읽은 훈련-시험 모델 상관 r(8개 벤치마크): 난이도 분할 −0.30, 0.29, 0.17, 0.19, −0.08, 0.28, 0.46, −0.13(중앙값 0.18), 무작위 분할 0.58, 0.52, 0.31, 0.33, 0.52, 0.37, 0.66, 0.67(중앙값 0.52). <strong>8개 모두 무작위 분할이 높습니다</strong>(양측 부호 검정 p=0.0078). &quot;약한 모델의 판별력이 강한 모델로 전이되지 않는다&quot;(§4.2)는 지지됩니다. 문항 수준 자료가 없어 r의 구간은 구하지 못했고 8개 벤치마크는 독립이 아닙니다(같은 모델 집합).</p>
+<h2>8. 재계산하지 못한 것</h2>
+<ul>
+<li>그림 1·2·5의 시드 분포, 표 1의 값 자체(시드별 점수 없음), 표준-cloze Pearson 0.92(모델 70개 중 40개가 비공개 내부 체크포인트, 04 C4), 문항 가지치기 효과(그림 3의 4–6열). 이유: 자료 미공개.</li>
+<li>비교의 짝지음 정보나 시드별 점수가 없어 시드 평균의 순열 검정·부트스트랩은 할 수 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드 없음)</h1>
+<p>공식 코드와 결과 파일이 없어 논문 ↔ 코드 대조는 할 수 없습니다(02 §3). 아래는 논문의 주장별로 표 수치와 내부 일관성, 통계 검정으로 확인한 결과입니다(근거는 03 절).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>시드 분산 E는 대체로 95% CI보다 작다 (§3.2, 표 1)</td>
+<td>표 기준 14/14 성립, <strong>비교 척도가 다름</strong></td>
+<td>E는 표준편차, CI는 1.96 SE. SE로 맞추면 BBH 1.55, MMLU 1.54, MATH 1.33에서 E가 큼(03 §1). 시드 10개의 표준편차 구간 ×0.69–1.83이라 &quot;1보다 큼&quot;은 확실하지 않음</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>표 1의 CI는 분석적 식과 수렴한다 (§3.1)</td>
+<td>지지</td>
+<td>정확도형 8개가 ±4% 안(AGIEval, MMLU, SIQA 등). 생성형은 표가 식보다 작음(03 §1, 원인은 체크포인트 평균으로 추정, 미확인)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>연속 지표의 SNR이 모든 벤치마크에서 이산보다 높다 (§3.2, 표 2)</td>
+<td>표 기준 10/10 성립, <strong>영점 의존</strong></td>
+<td>SNR=평균/표준편차(03 §4)로 재현. 우연 수준을 빼면 선택지 7개 중 4개에서 순서가 뒤집힘(가정: 확률 질량 하한 1/k)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>연속 지표의 단조성이 모두 이산보다 높다 (표 1 캡션)</td>
+<td><strong>캡션은 거짓</strong></td>
+<td>AGIEval, GSM8k에서 이산이 높고 Hellaswag 동점(03 §5). 본문 &quot;almost all cases&quot;는 맞음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>MMLU cloze는 표준 형식보다 분산이 낮고 단조성이 훨씬 높다 (§3.3)</td>
+<td>지지, 해석 보강</td>
+<td>E 0.57 대 0.22, mon 0.09 대 0.95. 표준 형식이 210B 토큰에서 우연 수준(25.86%)이라 단조성 부재가 신호 부재와 구분되지 않음(03 §5)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>큰 모델에서 표준과 cloze 점수의 Pearson 상관 0.92 (§3.3, 70개 모델)</td>
+<td>재계산 불가</td>
+<td>70개 중 40개는 비공개 내부 체크포인트(부록 D.1에서 셈). 부록 D.1의 공개 모델 36개(Llama-1/2 포함)와 §2.1의 32개 목록이 맞지 않음(D.1에는 DeepSeek-V2, StableLM 1.6B, MPT 7B 없음, Llama-1/2 7개 추가, Qwen 14B가 13B). 규모 효과를 통제한 상관이 아님</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>사전학습 ablation에는 cloze 형식을 쓰라 (§3.3)</td>
+<td>부분 지지</td>
+<td>13B 자체 학습에서 800B 토큰 근처 전환 후 표준이 cloze를 앞섬(§3.3, 그림 2b). 전환 전의 cloze 순위가 전환 후 표준 순위를 예측하는지는 보이지 않음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>분산은 성능이 올라가도 거의 일정해 더 긴 학습에도 외삽된다 (§3.2)</td>
+<td>지지되지 않음(검증 불가)</td>
+<td>그림 1의 상자도만 근거이고 시드·체크포인트 값 미공개. 같은 논문의 MMLU 전환(800B)이 외삽을 제한</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>문항 판별력은 약한 모델에서 강한 모델로 전이되지 않는다 (§4.2, 그림 3)</td>
+<td>지지</td>
+<td>8개 벤치마크 모두 무작위 분할의 r이 난이도 분할보다 높음(중앙값 0.52 대 0.18, 부호 검정 p=0.008, 03 §7). 문항 단위 자료 없어 r의 구간 없음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>판별력 가지치기는 분산을 줄이지 못한다 (§4.2, 그림 3·7)</td>
+<td>재계산 불가</td>
+<td>본문이 &quot;modest improvements&quot;로 서술(그림 4–6열). 수치 표가 없음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>IRT 100문항(tinyBenchmarks)은 시드 분산을 크게 키운다 (§5, 표 3)</td>
+<td>지지, <strong>교란 있음</strong></td>
+<td>F 검정 p=0.0002–1e-8(ARC-C IRT만 p=0.024). 전체 문항에서 무작위 100개를 뽑은 대조군이 없어 &quot;IRT 선택의 효과&quot;와 &quot;100문항의 문항 수 효과&quot;를 분리하지 못함(03 §6)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>IRT 추정은 순위를 최대 12% 뒤집는다 (§5, 표 7)</td>
+<td>지지(표 내부 일관)</td>
+<td>(1−τ)/2와 일치, 정수 쌍으로 환산됨. 상위 14모델 쌍은 91개라 구간이 넓고 &quot;강한 모델에서 더 뒤집힘&quot;은 3과제 중 2개(03 §6)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>&quot;ARC-C에서 IRT 평균이 7% 과대&quot; (§5)</td>
+<td>표기 불일치</td>
+<td>표 3은 +6.5%p(IRT), +2.6%p(IRT++)(03 §6)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>10개 시드 학습이 &quot;시드 분산&quot;을 대표한다 (§3.2)</td>
+<td>한계</td>
+<td>데이터 순서를 고정한 단일 설정(7B, 210B 토큰)의 초기화 시드 변동. 데이터 순서·다른 크기·다른 혼합의 변동은 별도이고 표준편차 추정의 구간이 넓음</td>
+</tr>
+</tbody>
+</table>
+<h2>코드 대조 (해당 없음)</h2>
+<p>공식 구현이 없어 D1–Dn은 두지 않았습니다. 평가 구현(프롬프트, 확률 질량 정규화, 생성형 후처리, 부트스트랩 설정)은 부록 A·B의 서술이 전부이고 부트스트랩 반복 횟수도 적혀 있지 않습니다(&quot;large&quot;라고만 씀, §3.1).</p>
+</section></body></html>
