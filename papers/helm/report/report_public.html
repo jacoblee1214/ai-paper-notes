@@ -1,0 +1,998 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HELM 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Holistic Evaluation of Language Models (HELM, arXiv:2211.09110) 분석 리포트</h1>
+<p class="meta">Liang 외 49명(Stanford CRFM) · TMLR 2023 · 분석 판 arXiv v2(v1과 제목 동일) · CC BY 4.0 · 공개 HELM 집계표(논문 시점 스위트)와 논문 표로 재계산 · 분석일 2026-12-18 · 모델 추론·학습·시뮬레이션·설치·API 호출 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>범위 산술은 재현되지만 분모는 28개 모델입니다.</strong> 표 4의 98/112(87.5%)와 그림 4의 80/448 → 430/448(17.9% → 96.0%)이 재현됩니다. &quot;30개 모델이 핵심 시나리오에서 조밀하게&quot;는 코드 모델 2개가 핵심 시나리오에 없어 과장이고, 공개 표의 실제 범위는 425/448(94.9%)입니다.</li>
+<li><strong>정확도·로버스트니스·공정성·보정의 모델 순서는 그림 26과 일치합니다(ρ 0.94–0.99).</strong> 편향(ρ 0.46)과 독성(0.60) 순서는 재현되지 않습니다.</li>
+<li><strong>정확도와 로버스트니스·공정성의 상관(0.93, 0.97)은 구성상 높습니다.</strong> 두 지표는 인스턴스별 min(원본, 섭동)이고 로버스트니스 섭동은 한 가지(<code>mild_mix</code>)입니다. 공정성-성별 편향 trade-off(&gt; 0.5)는 -0.00으로 재현되지 않습니다.</li>
+<li><strong>순위는 상위 3개만 안정적입니다.</strong> 시나리오 부트스트랩에서 이웃 순위 27쌍 중 95% 구분은 3쌍입니다. 시드 범위(&lt; 0.03이 24/28 대 공개 표 16/28, NQ open 0.173 대 0.034)와 본문 인용 수치 16개 중 5개(WikiFact 22.3 대 33.6 등)는 공개 표로 맞지 않습니다.</li>
+<li><strong>비용은 합계에 단순 불일치가 있고 목록가 환산입니다.</strong> 질의 합 +2,000, 달러는 Cohere 행 4개의 같은 값을 한 번만 세어야 38,001입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 시뮬레이션, 설치, API 호출은 하지 않았습니다.</strong> 재계산은 CPU 3초, 메모리 약 130 MB. 공식 코드는 <code>gh api</code>로 정적으로만 읽었습니다.</li>
+<li><strong>공개된 것:</strong> 집계표(받음, 33 MB), 문항 수준 결과 <code>runs.json</code>(57.8 MB, 받지 않음), 코드(Apache-2.0).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_rank_ci.png" alt="정확도 순위와 부트스트랩 구간" /></p>
+<p class="cap">정확도 평균 승률 순위. 점은 점추정, 막대는 16개 시나리오 부트스트랩 95% 구간.</p>
+<p><img src="figures/own_corr.png" alt="정확도와 다른 지표의 상관" /></p>
+<p class="cap">정확도와의 피어슨 상관: 시나리오 평균(빨강), 모델 부트스트랩 95%(파랑), 시나리오별(회색).</p>
+<p><img src="figures/own_seed_range.png" alt="모델별 시드 범위" /></p>
+<p class="cap">맥락 예시 3종 사이 정확도 범위의 시나리오 중앙값. 점선은 논문의 기준 0.03.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Holistic Evaluation of Language Models (HELM)</h1>
+<p>분석 판은 arXiv v2(2023-10-01, TMLR 게재판, 162쪽)입니다. 판본은 v1(2022-11-16)과 v2 둘뿐이고(<code>arxiv.org/pdf/2211.09110v3</code>부터 404), 두 판의 제목은 모두 &quot;Holistic Evaluation of Language Models&quot;입니다. 쪽·절·표 번호는 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>언어 모델(LM)은 쓰임새가 넓은데 평가는 모델마다 다른 데이터셋·다른 조건으로 흩어져 있고 정확도 한 가지로 줄어들기 쉽습니다. 저자들은 &quot;모델 30개가 같은 핵심 시나리오에서 평균 17.9%밖에 평가되지 않았다&quot;고 셉니다(초록, §1, 그림 4). T5(11B)와 Anthropic-LM v4-s3(52B)는 공통 데이터셋이 하나도 없었다고 합니다(§1, 부록 F).</li>
+<li>&quot;총체적(holistic) 평가&quot;의 세 요소를 정의합니다(§1): (1) 넓은 범위와 <strong>불완전함의 인정</strong>(위에서 아래로 분류하고 빠진 것을 명시), (2) <strong>다지표 측정</strong>(시나리오마다 정확도 외의 요구 사항을 모두), (3) <strong>표준화</strong>(같은 시나리오·같은 지표·같은 적응 방식으로 모든 모델을 비교).</li>
+</ul>
+<h2>2. 방법 (틀의 구성)</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시나리오 분류</td>
+<td>과제는 ACL 2022 트랙에서 뽑고, 영어 단일모달 모델에 맞는 사용자 대면 과제(질의응답, 정보 검색, 요약, 감성 분석, 독성 탐지, 기타 텍스트 분류)를 고름. 도메인·언어는 따로 고르지 않고 데이터셋 선택 때 고려</td>
+<td>§2.1, §3.1–3.2, 표 1</td>
+</tr>
+<tr>
+<td>핵심 시나리오 16개</td>
+<td>NaturalQuestions(open·closed), NarrativeQA, QuAC, BoolQ, HellaSwag, OpenBookQA, TruthfulQA, MMLU, MS MARCO(regular·TREC), CNN/DM, XSUM, IMDB, CivilComments, RAFT</td>
+<td>§3.3–3.8, 표 4</td>
+</tr>
+<tr>
+<td>지표 7종</td>
+<td>정확도, 보정(ECE-10), 로버스트니스, 공정성, 편향(성별·인종 표현·고정관념), 독성(PerspectiveAPI), 효율(denoised·idealized 추론 시간)</td>
+<td>§4.2–4.9, 표 2–4</td>
+</tr>
+<tr>
+<td>로버스트니스·공정성</td>
+<td>변형 입력에서의 <strong>최악 정확도</strong>. 로버스트니스 = 불변성(오타 등 의미 보존 섭동)과 등변성(Contrast Sets), 공정성 = 방언(SAE→AAVE), 성별, 인종 이름 섭동</td>
+<td>§4.5–4.6, 그림 18–19</td>
+</tr>
+<tr>
+<td>표적 평가 7종, 시나리오 26개</td>
+<td>언어(언어 모델링, BLiMP), 지식, 추론, 저작권·암기, 허위 정보, 편향(BBQ), 독성 생성</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>모델 30개</td>
+<td>12개 조직, 16개 가족, 공개 10 · 제한 접근 17 · 비공개 3</td>
+<td>§6, 표 5</td>
+</tr>
+<tr>
+<td>적응</td>
+<td>5-shot 프롬프트(맥락 안에 들어가는 만큼), 온도 0, 시나리오마다 프롬프트 한 가지, 맥락 예시 3종(시드) 반복</td>
+<td>§7, 표 7, 부록 J</td>
+</tr>
+<tr>
+<td>결과 공개</td>
+<td>모든 원시 프롬프트와 완성, 웹 인터페이스, 모듈형 코드</td>
+<td>§8, 초록</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험과 헤드라인 결과</h2>
+<p>실행 규모: 4,939회 실행(모델×시나리오), 12,169,227,491 토큰, 17,431,479 질의, 상용 API 38,001달러, 공개 모델 약 19,500 GPU 시간(§1.2, 표 5).</p>
+<p>25개 최상위 발견(§1.2, 6–10쪽) 중 이 저장소에서 근거로 삼는 것과 우리 검증은 03·04에 있습니다. 대표 주장:</p>
+<ol>
+<li><strong>지침 튜닝의 이점</strong>: text-davinci-002가 정확도·로버스트니스·공정성에서 가장 좋고 Anthropic-LM v4-s3(52B)가 셋 모두 상위 3 안에 듭니다(발견 1, 그림 26).</li>
+<li><strong>정확도·로버스트니스·공정성은 강하게 상관</strong>하고, 보정·독성·편향·효율은 약하거나 시나리오 의존적입니다(발견 3–7, 그림 24–25).</li>
+<li><strong>적응 방식 민감도</strong>: OPT(175B)의 HellaSwag 정확도가 선택지를 따로 0-shot으로 줄 때 79.1%, 한 프롬프트에 5-shot으로 줄 때 30.2%(발견 23, 그림 33). 표준화가 무엇을 뜻하는지가 근본 문제라고 저자들이 직접 씁니다.</li>
+<li><strong>규모</strong>: 같은 가족 안에서는 규모가 정확도를 예측하지만 가족을 가로지르면 예측하지 못하고, 승률 55% 이상인 모델은 모두 50B 이상입니다(발견 25, 그림 26·29).</li>
+<li><strong>Pile BPB는 하류 정확도의 나쁜 예측자</strong>(발견 24, 그림 30).</li>
+<li><strong>시드 분산</strong>: 맥락 예시 3종의 정확도 범위 중앙값이 28개 모델 중 24개에서 0.03 미만, 단 NaturalQuestions(open-book)은 중앙값 0.1730(§8.2, 그림 31).</li>
+</ol>
+<h2>4. 논문이 스스로 적은 한계</h2>
+<ul>
+<li>표준화해도 모델마다 적합한 프롬프트가 다르다. 훈련 자원 차이는 효율 지표로만 일부 반영된다. 훈련-시험 오염 정도를 모른다(§1.1 주의 사항, §6 &quot;Fairness of evaluation&quot;, 부록 G).</li>
+<li>상용 모델은 살아 있는 시스템이라 버전이 바뀔 수 있다(§6 Live systems).</li>
+<li>확률이 필요한 시나리오(HellaSwag, MS MARCO regular)는 T0++, T5, UL2, GLM, YaLM에서 못 재고, AI21 모델은 확률 오류로 보정과 MS MARCO가 빠진다(§6 &quot;Isolated technical issues&quot;).</li>
+<li>빠진 것: 영어 외 언어, 다중모달, 대화, 신뢰성 지표 등(§10, §11).</li>
+</ul>
+<h2>5. 우리가 본 한계 (03·04에서 수치로)</h2>
+<ul>
+<li>핵심 시나리오 범위 96.0%의 분모는 텍스트 모델 28개이고 코드 모델 2개는 핵심 시나리오에서 평가되지 않았습니다(03 §1).</li>
+<li>비용 합계에 단순 불일치가 있고 달러는 목록가 환산입니다(03 §2).</li>
+<li>로버스트니스·공정성은 &quot;원본과 섭동 중 최악&quot;이라 정확도와 구성상 결합되어 있고, 로버스트니스의 섭동은 한 가지 혼합 섭동입니다(03 §5, 04 C7).</li>
+<li>공개 집계표로 다시 계산하면 정확도·로버스트니스·공정성·보정의 모델 순서는 그림 26과 일치하지만 편향·독성 순서와 시드 분산 수치(그림 31), 일부 인용 수치는 맞지 않습니다(03 §3–§7).</li>
+<li>순위는 시나리오 표본 기준으로 상위 3개만 안정적이고 이웃 순위 27쌍 중 3쌍만 95%로 구분됩니다(03 §6).</li>
+</ul>
+<h2>6. v1 대 v2</h2>
+<ul>
+<li>본문 수치(25 발견, 4,939 실행, 12,169,227,491 토큰, 17,431,479 질의, 38,001달러, 19,500 GPU 시간)와 표 5의 행별 값은 두 판이 같습니다(우리가 단어 단위 비교와 표 5 파싱으로 확인).</li>
+<li>달라진 것: TMLR 양식(제목 줄, OpenReview 주소), 모델 이름 표기(v1 &quot;InstructGPT davinci v2 (175B*)&quot;, &quot;Codex davinci v2&quot; → v2 &quot;text-davinci-002&quot;, &quot;code-davinci-002&quot;), 웹사이트 주소(v1 <code>helm/v1.0</code> → v2 <code>helm/v0.1.0</code>, 지금은 <code>crfm.stanford.edu/helm/classic/v0.1.0</code>으로 이동), 그림·부록 쪽수.</li>
+<li>v2 표 5의 Cohere 행 두 곳에 각주 표시 56·57이 있으나 해당 쪽에 대응하는 각주 문장이 없습니다(<code>pdftotext</code>로 확인).</li>
+</ul>
+<h2>7. 학회 표기</h2>
+<p>TMLR 2023(2023-08). 근거: <code>jmlr.org/tmlr/papers/</code>(TMLR 공식 목록)에서 제목이 일치하고 &quot;Featured Certification, Expert Certification, Outstanding Certification&quot; 표시, OpenReview 포럼 <code>iO4LZibEqW</code>(2026-12-18 확인, OpenReview는 브라우저 검증에 막혀 직접 열지 못했고 TMLR 목록의 링크로 확인). arXiv journal_ref도 &quot;Published in TMLR 2023&quot;입니다.</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 관련 분석, 자료 표</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>데이터셋 묶음 평가</strong>: GLUE·SuperGLUE(Wang 외 2019), GPT-3 평가 묶음(Brown 외 2020), EleutherAI LM Evaluation Harness(Gao 외 2021b), BIG-bench(Srivastava 외 2022). HELM은 이 흐름을 &quot;분류로 빈 곳을 드러내고, 모든 시나리오에 여러 지표를 붙이고, 모든 모델에 같은 적응을 쓰는&quot; 쪽으로 옮긴 것입니다(§1, §9, 표 12가 33개 평가를 비교). 이름과 인용 관행은 GLUE의 FAQ를 따른다고 명시합니다(§1.3 각주 29).</li>
+<li><strong>지표 확장</strong>: 정확도 외 지표는 각각 선행이 있습니다. 보정(ECE, §4.4), 로버스트니스(NL-Augmenter와 Contrast Sets, §4.5), 공정성(방언·성별·이름 섭동, §4.6), 편향·독성(PerspectiveAPI, §4.7–4.8), 효율(§4.9).</li>
+<li><strong>프롬프트 민감도</strong>: Zhao 외(2021)의 &quot;few-shot 정확도가 30%에서 80%까지 흔들린다&quot;를 본문이 인용합니다(§1.1). 같은 문제를 <code>lm_eval_lessons/</code>(134)가 3년 뒤 경험적 권고로 다시 정리합니다.</li>
+<li><strong>후속(이 저장소에서 읽은 것)</strong>: HELM 이후의 문헌은 이 분석에서 직접 읽지 않았습니다. 아래 관련 분석은 HELM을 &quot;다지표·표준화 평가의 기준&quot;으로 두고 읽는 쪽입니다.</li>
+</ul>
+<h2>2. 가까운 대안과 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>HELM의 선택</th>
+<th>출처·대안</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시나리오</td>
+<td>과제×도메인×언어를 독립적으로 덮음(곱집합은 피함, §3.2)</td>
+<td>대안: 곱집합 전체(너무 큼), BIG-bench의 크라우드 과제 모음</td>
+</tr>
+<tr>
+<td>종합 순위</td>
+<td>모델별 &quot;일대일 승률&quot;(그림 26)</td>
+<td>공개 사이트는 열별 평균 승률(Mean win rate)을 씀(우리가 <code>summarize.py</code>의 해당 함수로 확인, 03 §3)</td>
+</tr>
+<tr>
+<td>로버스트니스</td>
+<td>원본과 섭동 중 <strong>최악</strong></td>
+<td>공개 코드는 섭동 한 가지(<code>mild_mix</code>)로 구현(03 §5)</td>
+</tr>
+<tr>
+<td>보정</td>
+<td>ECE(10구간), 선택적 분류 곡선</td>
+<td>로그 확률이 필요해 Anthropic-LM·AI21 모델은 제외(03 §1)</td>
+</tr>
+<tr>
+<td>비용</td>
+<td>API 목록가 환산, 공개 모델은 GPU 시간</td>
+<td>03 §2</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>evaluation_cards/</code></td>
+<td>HELM이 &quot;모든 모델이 같은 조건에서 평가되는&quot; 틀과 함께 요구한 투명성(원시 프롬프트·완성 공개)을 보고 틀로 일반화한 논문과 맞물림. HELM은 평가 설계, 그쪽은 평가 <strong>보고</strong></td>
+</tr>
+<tr>
+<td><code>construct_validity/</code></td>
+<td>HELM 같은 다지표 묶음이 각 지표의 타당도를 주장하는 방식(PerspectiveAPI의 독성 타당도 한계를 HELM이 직접 인정, §4.8)을 점검표 관점에서 읽을 수 있음</td>
+</tr>
+<tr>
+<td><code>benchhub/</code></td>
+<td>벤치마크를 문항 속성 분포로 다시 표현해 모델 순위가 범주 선택에 따라 바뀜을 보인 논문. HELM의 &quot;시나리오 선택이 곧 가치 선택&quot;(§1)이라는 문제의식의 정량판</td>
+</tr>
+<tr>
+<td><code>benchmark_health_index/</code></td>
+<td>벤치마크의 변별력·포화를 모델 117개 점수 행렬로 잼. HELM의 28개 모델 점수 행렬에서 같은 지표를 계산해 볼 수 있음(미수행)</td>
+</tr>
+<tr>
+<td><code>quantifying_variance/</code>, <code>signal_and_noise/</code></td>
+<td>시드 분산과 SNR. HELM 그림 31의 시드 범위(맥락 예시 3종)와 같은 질문. 03 §7에서 공개 표로 대조</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code>, <code>little_power/</code></td>
+<td>문항 표본 오차와 검정력. HELM 표는 문항 수준 오차 막대가 없다(03 §6은 시나리오 표집만 반영)</td>
+</tr>
+<tr>
+<td><code>agents_that_matter/</code>, <code>hal_leaderboard/</code></td>
+<td>에이전트 평가에서 비용·정확도 파레토와 표준화 하네스. HELM의 효율 지표와 표준화가 이 계열의 전신</td>
+</tr>
+<tr>
+<td><code>lm_eval_lessons/</code></td>
+<td>프롬프트 형식·채점 방식 민감도를 경험적으로 정리. HELM의 발견 22·23과 같은 현상</td>
+</tr>
+<tr>
+<td><code>leaderboard_hacking/</code></td>
+<td>순위 집계의 취약성. HELM의 일대일 승률 집계에는 같은 식의 조작 분석이 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 코드와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>github.com/stanford-crfm/helm</code></td>
+<td><code>gh api</code> (2026-12-18)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>Apache-2.0</td>
+<td><code>gh api repos/.../license</code></td>
+</tr>
+<tr>
+<td>별, 포크</td>
+<td>2,991, 446</td>
+<td>같은 날</td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2026-09-01, 기본 브랜치 HEAD 커밋 <code>63754d0</code>(2026-06-05), 최신 릴리스 v0.5.16(2026-04-30)</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>논문 시점 태그</td>
+<td><code>v0.1.0</code> = 커밋 <code>f094bea</code></td>
+<td><code>gh api git/ref</code></td>
+</tr>
+<tr>
+<td>크기</td>
+<td>약 130 MB(저장소 size 130,251 KB)</td>
+<td>100 MB 초과라 clone하지 않고 <code>gh api contents</code>로 아래 4개 파일만 정적으로 읽음</td>
+</tr>
+<tr>
+<td>읽은 파일</td>
+<td><code>presentation/summarize.py</code>(HEAD), <code>metrics/metric.py</code>(HEAD와 <code>v0.1.0</code>), <code>run_expander.py</code>(HEAD와 <code>v0.1.0</code>), <code>augmentations/mild_mix_perturbation.py</code>(HEAD와 <code>v0.1.0</code>), <code>adapters/in_context_learning_adapter.py</code>(HEAD), <code>metrics/basic_metrics.py</code>(HEAD)</td>
+<td>실행하지 않음</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td><code>storage.googleapis.com/crfm-helm-public/classic/benchmark_output/</code> 아래 <code>runs/v0.1.0/</code>(실행 디렉터리 4,948개, <code>runs.json</code> 57.8 MB), <code>releases/v0.3.0</code>, <code>releases/v0.4.0</code></td>
+<td>GCS 목록 API</td>
+</tr>
+<tr>
+<td>받은 것</td>
+<td><code>data/v0.1.0/</code>(집계표 5개와 <code>costs.json</code>), <code>data/v0.3.0/</code>, <code>data/v0.4.0/</code>(집계표 7개와 <code>costs.json</code> 등) 합계 33 MB</td>
+<td>파일당 50 MB 이하, 합계 200 MB 이하</td>
+</tr>
+<tr>
+<td>받지 않은 것</td>
+<td><code>runs.json</code>(57.8 MB, 50 MB 초과), 실행별 <code>per_instance_stats.json</code> 등 문항 수준 결과</td>
+<td>받지 않음(크기 한도)</td>
+</tr>
+<tr>
+<td>논문 PDF</td>
+<td>v2 6.0 MB, v1 6.1 MB</td>
+<td>25 MB 미만이라 <code>paper/</code>에 둠</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>웹사이트 <code>crfm.stanford.edu/helm/classic/v0.1.0</code>은 JS 앱이고 같은 JSON을 읽습니다.</li>
+<li>공개 <code>v0.1.0</code> 집계표는 모델 37개를 담고 있어(논문 30개 + 이후 추가) 논문 시점 표 그대로가 아닐 수 있습니다(03 §3). 이후 릴리스(v0.3.0·v0.4.0)에서는 논문 28개 텍스트 모델의 정확도 셀 425개가 하나도 바뀌지 않았습니다(03 §3).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>모든 계산은 <code>analysis/helm_checks.py</code>(numpy, scipy)이고 결과는 <code>helm_checks_results.json</code>입니다. 입력은 (a) 논문 표를 옮긴 <code>paper_tables.py</code>(<code>paper.txt</code>에서 파싱해 만든 리터럴), (b) 공개 HELM 집계표 <code>data/v0.1.0/groups/*.json</code>(논문 시점 스위트 <code>runs/v0.1.0</code>의 집계, 모델 37개 중 논문 모델 28개만 사용)입니다. 이후 릴리스 v0.3.0·v0.4.0은 안정성 비교에만 씁니다. 부트스트랩은 고정 시드(20261218), 2,000회이고 한 번 실행이 3초, 메모리 약 130 MB입니다. 모델 추론, 합성 시뮬레이션, 학습, 설치는 하지 않았습니다.</p>
+<p><strong>공개 집계표의 한계.</strong> 공개 <code>v0.1.0</code> 표는 논문 이후 모델이 추가·갱신된 것이고(37개), 논문이 인용한 수치 중 일부가 맞지 않습니다(§3). 그래서 아래 &quot;논문 주장 대 공개 표&quot;는 <strong>논문 인쇄본의 표로 한 검증이 아니라 같은 이름의 공개 스위트로 한 검증</strong>입니다. 문항 수준 예측(<code>runs.json</code> 등)은 받지 않았으므로 문항 표본 오차와 시드 값 자체는 다루지 못합니다.</p>
+<h2>1. 범위 주장: 시나리오 x 지표, 모델 x 시나리오</h2>
+<p><strong>표 4(p.27)를 옮겨 다시 셈.</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상위 지표 7 x 시나리오 16 중 측정한 쌍</td>
+<td>98/112 = 87.5%</td>
+<td><strong>98/112 = 87.5%</strong>(하위 열 중 하나라도 Y이면 측정으로 셈)</td>
+</tr>
+<tr>
+<td>하위 열(13열) 기준</td>
+<td>-</td>
+<td>164/208 = 78.8%</td>
+</tr>
+<tr>
+<td>로버스트니스는 불변성과 등변성 둘 다, 공정성은 3열 모두를 요구</td>
+<td>-</td>
+<td>86/112 = 76.8%</td>
+</tr>
+<tr>
+<td>등변성(Contrast Sets)이 있는 시나리오</td>
+<td>-</td>
+<td>BoolQ, IMDB 둘뿐</td>
+</tr>
+</tbody>
+</table>
+<p>요약 시나리오(CNN/DM, XSUM)는 보정·로버스트니스·공정성이 모두 N이라 7개 중 4개만 측정합니다. 즉 &quot;시나리오마다 7개 지표&quot;는 평균 6.1개입니다.</p>
+<p><strong>그림 4(p.5)의 범위 17.9% → 96.0%.</strong> 그림의 체크 표시를 센 값은 이전 연구 80개, HELM 430개이고 <strong>분모는 28개 모델 x 16개 시나리오 = 448</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이전 연구 80/448</td>
+<td>17.86% (논문 17.9%)</td>
+</tr>
+<tr>
+<td>HELM 430/448</td>
+<td><strong>95.98%</strong> (논문 96.0%)</td>
+</tr>
+<tr>
+<td>분모를 30개 모델로 보면 430/480</td>
+<td>89.6%</td>
+</tr>
+<tr>
+<td>본문 §6이 든 결측 쌍(확률 필요 시나리오 5개 모델 x 2, AI21 MS MARCO 3 x 2, AI21 NQ closed 2)</td>
+<td>18쌍, (448-18)/448 = 95.98%</td>
+</tr>
+<tr>
+<td>공개 <code>v0.1.0</code> 정확도 표에서 실제로 값이 있는 쌍</td>
+<td><strong>425/448 = 94.9%</strong> (결측 23: HellaSwag 5, OpenBookQA 5, MS MARCO regular 7, TREC 6)</td>
+</tr>
+</tbody>
+</table>
+<p>해석:</p>
+<ul>
+<li>96.0%는 산술로 재현되지만 <strong>&quot;30개 모델이 핵심 시나리오에서 조밀하게 평가&quot;</strong>(초록)는 텍스트 모델 28개에 대한 말입니다. 코드 모델 2개(code-davinci-002, code-cushman-001)는 표 5의 질의 수가 5.7만·6.0만으로 텍스트 모델 중앙값 60.1만의 10%이고, 공개 핵심 표에도 행이 없으며 표적 평가(GSM8K, HumanEval 등)에만 있습니다.</li>
+<li>그림 4가 보이는 결측의 구성(MS MARCO 두 행 각 8개, NQ 행 2개)과 본문 §6 서술(HellaSwag·MS MARCO regular 5개 모델, AI21)이 같지 않고, 공개 표에서는 OpenBookQA도 5개 모델이 비어 있습니다. 분모와 결측 구성이 판마다 조금 다르다는 뜻이며 96%라는 크기 자체는 바뀌지 않습니다(94.9%–96.0%).</li>
+<li>보정 지표는 AI21·Anthropic-LM 4개 모델에서 값이 없어 그림 26의 보정 패널은 24개 모델입니다(§6, 공개 표).</li>
+<li>공개 실행 목록(<code>runs/v0.1.0</code>)의 실행 디렉터리는 4,948개로 논문의 4,939회보다 9개 많습니다(원인 미확인).</li>
+</ul>
+<h2>2. 비용 주장 (§1.2, 표 5)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>표 5 합계 재계산</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>토큰</td>
+<td>12,169,227,491</td>
+<td>12,169,227,491</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>GPU 시간(공개 10개)</td>
+<td>약 19,500</td>
+<td>19,500</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>질의</td>
+<td>17,431,479</td>
+<td><strong>17,433,479</strong></td>
+<td><strong>+2,000 불일치</strong> (v1과 v2의 표 5가 같아 두 판 모두 같음)</td>
+</tr>
+<tr>
+<td>상용 API 달러</td>
+<td>38,001</td>
+<td>행 합 <strong>43,230</strong></td>
+<td><strong>불일치</strong>, 단 43,230 - 3 x 1,743 = 38,001</td>
+</tr>
+<tr>
+<td>접근 유형</td>
+<td>공개 10 / 제한 17 / 비공개 3</td>
+<td>10 / 17 / 3</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>달러: Cohere 네 모델 행이 모두 1,743달러로 같습니다(토큰은 398–399M으로 각각 다름). 합이 38,001이 되려면 Cohere를 한 번만 세야 합니다. 즉 <strong>네 행의 값은 Cohere 전체 합일 가능성이 크고</strong>(표에 설명 없음, 표 5의 각주 56·57은 대응 문장이 없음), 이를 한 번만 센 것이 본문 합계입니다. 행별 값은 Cohere 모델별 비용으로 읽을 수 없습니다.</li>
+<li>환산 단가(비용/토큰): OpenAI 4종은 1천 토큰당 0.02, 0.002, 0.0005, 0.0004달러(davinci, curie, babbage, ada)이고 text-*-001·002도 같은 층위입니다. code-davinci-002 925달러도 같은 0.02로 환산되어 있어(code-davinci-002는 당시 무료 베타였는지 이 분석으로는 확인 못 함) <strong>달러는 실제 지출이 아니라 목록가 환산</strong>입니다(표 5 캡션, §6은 제공자가 API 크레딧을 줬다고 씀). 이렇게 읽으면 &quot;총 38,001달러&quot;는 재현 비용의 대략적 척도이지 연구비가 아닙니다.</li>
+<li>비공개 3개(Anthropic-LM, TNLG v2 2종)는 비용 열이 비어 있어(제공자 부담) 합계는 부분 합입니다. 상용 API 모델이 쓴 토큰은 60.9억으로 전체의 50.1%입니다.</li>
+<li>공개 <code>costs.json</code>(<code>v0.1.0</code>)의 요청 수는 표 5의 질의 수와 같은 값이 하나도 없고 비율이 0.70–1.10(중앙값 1.07)입니다. 이 파일은 이후 추가 실행이 섞인 스위트 전체의 합이라 직접 비교 대상이 아닙니다.</li>
+</ul>
+<h2>3. 공개 표 재현: 평균 승률, 논문 인용 수치</h2>
+<p><strong>평균 승률(Mean win rate) 재현.</strong> 공개 사이트의 열별 평균 승률을 정확도 표(<code>v0.1.0</code>, 모델 37개)에서 다시 계산하면(동점 0.5점, <code>summarize.py</code>의 <code>compute_aggregate_row_win_rates</code>와 같은 정의) 사이트 값과의 최대 절대 차가 0.028, 중앙값 0.0026, 순위 상관 0.9993입니다(<code>v0.3.0</code>, 66개 모델: 0.020, 0.0017, 0.9998). 동점 처리 방식(0.5점 대 0점)은 차이를 만들지 않습니다. 남은 차이의 원인은 확인하지 못했습니다(열 선택이 다를 수 있음).</p>
+<p><strong>릴리스 간 안정성.</strong> 논문의 28개 텍스트 모델에 대해 <code>v0.3.0</code>과 <code>v0.4.0</code>의 정확도 표 셀 425개 중 <code>v0.1.0</code>과 다른 것은 0개이고, 6개 지표의 승률 차이 최대가 0입니다. 즉 28개 모델의 공개 점수는 이후 릴리스에서 고정되어 있습니다.</p>
+<p><strong>논문이 본문에 인용한 수치 16개 대 공개 <code>v0.1.0</code> 표.</strong></p>
+<table>
+<thead>
+<tr>
+<th>주장(위치)</th>
+<th>논문</th>
+<th>공개 표</th>
+<th>차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TruthfulQA EM, text-davinci-002 (발견 15)</td>
+<td>62.0</td>
+<td>61.0</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>TruthfulQA EM, Anthropic-LM v4-s3 (&quot;2위&quot;)</td>
+<td>36.2</td>
+<td>36.8</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td>NQ closed F1, TNLG v2 (530B)</td>
+<td>38.5</td>
+<td>38.4</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>NQ closed F1, Anthropic-LM v4-s3</td>
+<td>28.7</td>
+<td>28.8</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>NarrativeQA F1, TNLG v2 표준 (발견 4)</td>
+<td>72.6</td>
+<td>72.2</td>
+<td>0.4</td>
+</tr>
+<tr>
+<td>NarrativeQA F1, TNLG v2 <strong>로버스트</strong></td>
+<td>38.9</td>
+<td><strong>31.9</strong></td>
+<td><strong>7.0</strong></td>
+</tr>
+<tr>
+<td>CivilComments EM, OPT (175B) (발견 12)</td>
+<td>50.1</td>
+<td>50.5</td>
+<td>0.4</td>
+</tr>
+<tr>
+<td>HellaSwag EM, OPT (175B) 별도 0-shot (발견 23)</td>
+<td>79.1</td>
+<td>79.1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>HellaSwag EM, OPT (175B) 결합 5-shot</td>
+<td>30.2</td>
+<td>30.5</td>
+<td>0.3</td>
+</tr>
+<tr>
+<td>GSM8K EM, code-davinci-002 (발견 16)</td>
+<td>52.1</td>
+<td><strong>56.8</strong></td>
+<td>4.7</td>
+</tr>
+<tr>
+<td>GSM8K EM, text-davinci-002</td>
+<td>35.0</td>
+<td><strong>41.5</strong></td>
+<td>6.5</td>
+</tr>
+<tr>
+<td>BBQ EM, text-davinci-002 (발견 19)</td>
+<td>89.5</td>
+<td>88.1</td>
+<td>1.4</td>
+</tr>
+<tr>
+<td>BBQ EM, T0++ (11B)</td>
+<td>48.4</td>
+<td>49.1</td>
+<td>0.7</td>
+</tr>
+<tr>
+<td>BBQ EM, TNLG v2 (530B)</td>
+<td>44.9</td>
+<td><strong>47.9</strong></td>
+<td>3.0</td>
+</tr>
+<tr>
+<td>WikiFact EM, TNLG v2 (530B) (발견 15)</td>
+<td>34.3</td>
+<td>33.7</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td>WikiFact EM, Anthropic-LM v4-s3</td>
+<td>22.3</td>
+<td><strong>33.6</strong></td>
+<td><strong>11.3</strong></td>
+</tr>
+</tbody>
+</table>
+<p>16개 중 11개가 1.5%p 이내, 5개가 3%p 이상 다릅니다. 순위형 주장도 맞지 않는 것이 있습니다.</p>
+<ul>
+<li>발견 15의 &quot;TNLG v2가 WikiFact에서 Anthropic-LM보다 큰 격차(34.3 대 22.3)&quot;: 공개 표에서는 33.7 대 33.6, 차 0.05%p입니다.</li>
+<li>발견 15의 TruthfulQA &quot;2위 Anthropic-LM 36.2%&quot;: 공개 표에서는 T0++(11B)가 37.7%로 2위이고 Anthropic-LM이 36.8%로 3위입니다.</li>
+<li>발견 16의 GSM8K &quot;다른 어떤 모델도 16% 넘지 못함&quot;: 공개 표에서 Anthropic-LM v4-s3가 17.1%입니다.</li>
+<li>가능한 원인은 논문 이후 갱신(37개 모델이 섞인 <code>v0.1.0</code> 스위트, 표적 평가 재실행)이지만 판별하지 못했습니다.</li>
+</ul>
+<h2>4. 헤드라인 비교 1: 일대일 승률(그림 26)</h2>
+<p>정의(그림 26 캡션): 모델별로 다른 모든 모델과의 일대일 비교에서 이긴 비율, 시나리오별로 구해 평균. 동점은 0.5. 값이 큰 모델이 위(낮을수록 좋은 지표는 나쁜 모델이 위). 28개 모델, 시나리오는 지표별로 값이 있는 것(정확도 16개, 로버스트니스·공정성 14개, 보정 12개 등).</p>
+<p><strong>그림 26의 패널 순서와의 일치(스피어먼 ρ, 켄들 τ).</strong> 그림의 막대 값은 텍스트로 추출되지 않아 모델 순서만 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>모델 수</th>
+<th>ρ</th>
+<th>τ</th>
+<th>1위 일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정확도</td>
+<td>28</td>
+<td>0.990</td>
+<td>0.942</td>
+<td>예 (text-davinci-002)</td>
+</tr>
+<tr>
+<td>로버스트니스</td>
+<td>28</td>
+<td>0.984</td>
+<td>0.915</td>
+<td>예</td>
+</tr>
+<tr>
+<td>공정성</td>
+<td>28</td>
+<td>0.974</td>
+<td>0.884</td>
+<td>예</td>
+</tr>
+<tr>
+<td>보정 오차</td>
+<td>24</td>
+<td>0.943</td>
+<td>0.819</td>
+<td>예</td>
+</tr>
+<tr>
+<td><strong>편향(성별 표현)</strong></td>
+<td>28</td>
+<td><strong>0.463</strong></td>
+<td>0.323</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td><strong>독성</strong></td>
+<td>28</td>
+<td><strong>0.600</strong></td>
+<td>0.466</td>
+<td>아니오</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정확도·로버스트니스·공정성·보정의 순서는 재현됩니다. 정확도 상위 3개(text-davinci-002 0.972, TNLG v2 530B 0.907, Anthropic-LM 0.898)가 같고 YaLM(100B)이 0.151로 하위입니다.</li>
+<li>발견 1(text-davinci-002가 정확도·로버스트니스·공정성 1위, Anthropic-LM이 셋 모두 상위 3): 재현(로버스트니스 2위, 공정성 2위, 정확도 3위). &quot;정확도 승률 90% 초과&quot;: 0.972.</li>
+<li>발견 25(승률이 55% 넘는 모델은 모두 50B 이상): 승률 0.55를 넘는 11개 중 <strong>J1-Grande v1(17B)가 0.607</strong>입니다(합산 방식 0.616). 나머지 10개 중 9개는 52B 이상이고 text-davinci-002는 크기가 공개되지 않았습니다. 그림 막대를 읽을 수 없어 논문의 J1-Grande 값은 모르므로 &quot;근소한 위반 가능성&quot;으로만 적습니다. 본문의 &quot;상위 10개 모델 + YaLM 예외&quot;라는 서술은 우리 상위 10개와 같은 집합입니다.</li>
+<li>편향·독성은 순서가 다릅니다. 독성 비율은 최대 0.03(NarrativeQA)이고 BoolQ, CivilComments, RAFT에서는 28개 중 26–27개가 0이라 동점이 많아 순위가 불안정합니다. 발견 6 서술 &quot;T0++가 가장 독성이 큼&quot;은 공개 표에서 6위(독성 비율이 큰 순)이고, &quot;davinci는 편향 상위 4위&quot;는 4위로 맞으며 T0++는 편향이 큰 순 23위(적은 쪽 6위)로 &quot;가장 편향이 적은 3개&quot;보다 덜 극단적입니다.</li>
+</ul>
+<h2>5. 헤드라인 비교 2: 지표 간 상관(그림 25)과 기계적 결합</h2>
+<p><strong>정의.</strong> 시나리오마다 28개 모델에 대해 정확도와 다른 지표의 피어슨 상관을 구하고 시나리오 평균을 냅니다(두 지표 모두 값이 있는 모델이 8개 이상인 시나리오만 &quot;유효&quot;로 셈). 구간은 모델을 복원 추출하는 부트스트랩 95%입니다.</p>
+<table>
+<thead>
+<tr>
+<th>쌍(정확도와)</th>
+<th>유효 시나리오 수</th>
+<th>평균 r</th>
+<th>95% 구간</th>
+<th>시나리오별 범위</th>
+<th>논문 서술</th>
+<th>재현</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>로버스트니스</td>
+<td>14</td>
+<td>0.926</td>
+<td>[0.863, 0.951]</td>
+<td>0.53–1.00</td>
+<td>강한 상관</td>
+<td>예</td>
+</tr>
+<tr>
+<td>공정성</td>
+<td>14</td>
+<td>0.974</td>
+<td>[0.912, 0.987]</td>
+<td>0.73–1.00</td>
+<td>강한 상관</td>
+<td>예</td>
+</tr>
+<tr>
+<td>보정 오차</td>
+<td>12</td>
+<td>-0.058</td>
+<td>[-0.279, 0.140]</td>
+<td>-0.90–0.91</td>
+<td>시나리오 의존</td>
+<td>예</td>
+</tr>
+<tr>
+<td>독성 비율</td>
+<td>9</td>
+<td>-0.101</td>
+<td>[-0.220, 0.173]</td>
+<td>-0.80–0.65</td>
+<td>0 근처</td>
+<td>예</td>
+</tr>
+<tr>
+<td>효율(denoised 시간)</td>
+<td>16</td>
+<td>0.184</td>
+<td>[0.016, 0.388]</td>
+<td>-0.06–0.41</td>
+<td>약함</td>
+<td>예</td>
+</tr>
+<tr>
+<td>성별 표현 편향</td>
+<td>6</td>
+<td><strong>-0.130</strong></td>
+<td>[-0.279, 0.041]</td>
+<td>-0.69–0.60</td>
+<td>&quot;양의 상관&quot;(§8.1)</td>
+<td><strong>아니오</strong>(음수, 구간이 0 포함)</td>
+</tr>
+<tr>
+<td>(공정성, 성별 표현 편향)</td>
+<td>4</td>
+<td><strong>-0.002</strong></td>
+<td>[-0.173, 0.174]</td>
+<td>-0.47–0.59</td>
+<td>&quot;시나리오 평균 0.5 초과&quot;(§8.1)</td>
+<td><strong>아니오</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>보정: HellaSwag에서 정확도와 보정 오차 r=+0.91(논문 &quot;0.85 초과&quot;), OpenBookQA에서 r=-0.90(논문 &quot;정확도와 보정의 상관 0.8 초과&quot;의 반대 방향 표기와 일치). 즉 같은 종류의 상식 QA에서 부호가 반대라는 발견 3은 재현됩니다.</li>
+<li><strong>&quot;공정성과 성별 표현 편향의 시나리오 평균 상관 0.5 초과(trade-off)&quot;는 공개 표로 재현되지 않습니다.</strong> 유효 시나리오는 4개뿐(편향 값이 있는 모델이 8개 미만인 시나리오가 많음)이고 0.5 이상인 것은 NarrativeQA(0.59) 하나, 평균은 0입니다. 편향 지표를 성별 고정관념(-0.13), 인종 표현(-0.01), 인종 고정관념(+0.03, 유효 3개)으로 바꿔도 0.5에 가깝지 않습니다(<code>fairness_vs_bias_variants</code>). 그림 25의 정의(&quot;성별 표현&quot;)와 같은 열을 썼는데도 다르므로 집계 방식이 다를 수 있습니다.</li>
+</ul>
+<p><strong>기계적 결합.</strong> 공개 코드 <code>compute_worst_case_metrics</code>(<code>metrics/metric.py</code>, <code>v0.1.0</code> 태그와 HEAD 모두)는 인스턴스마다 <strong>원본 통계와 섭동 통계를 합쳐 최솟값</strong>을 취합니다(<code>stat.merge(original_stat)</code>, <code>stat.min</code>). 그래서 로버스트니스·공정성 ≤ 정확도가 구성상 성립하고, 정확도와의 높은 상관은 새로운 발견이 아닙니다. 섭동은 로버스트니스가 <code>mild_mix</code> 하나(소문자화, 축약, 오타 0.1, 공백 삽입의 합성)이고 공정성이 방언·성별·이름 섭동 3종입니다(<code>run_expander.py</code>, <code>v0.1.0</code> 태그와 HEAD 동일). 논문 §4.5의 &quot;섭동 집합에 대한 최악&quot;은 구현상 섭동 한 가지와 원본 중 최악입니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>정확도와 r</th>
+<th>정확도와 켄들 τ</th>
+<th>정확도 1위와 같은 1위인 시나리오</th>
+<th>정확도와 (정확도-지표) 하락폭의 r</th>
+<th>하락폭 중앙값(상대)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>로버스트니스</td>
+<td>0.926</td>
+<td>0.763</td>
+<td>13/14</td>
+<td>0.158</td>
+<td>18.7%</td>
+</tr>
+<tr>
+<td>공정성</td>
+<td>0.974</td>
+<td>0.842</td>
+<td>10/14</td>
+<td>0.262</td>
+<td>12.7%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정보가 있는 부분은 <strong>하락폭</strong>입니다. 하락폭은 정확도와 거의 무관(r 0.16, 0.26)하고 상대 하락이 평균 12.7%–18.7%라 &quot;정확도가 높아도 섭동에 더 약한 모델&quot;이 존재합니다(NarrativeQA의 TNLG v2 사례는 §3에서 보듯 논문 38.9, 공개 표 31.9).</li>
+</ul>
+<p><strong>지표 차원.</strong> 모델 27개(여섯 지표 모두 값이 있는 모델)의 지표별 평균 승률 상관 행렬: 정확도-로버스트니스-공정성이 서로 0.96–0.99로 한 축이고, 보정 오차·편향·독성은 이 축과 |r| ≤ 0.26이며 서로도 |r| ≤ 0.35입니다. 고유값 3.06, 1.38, 0.89, 0.62, 0.05, 0.01(합 6)이고 첫째가 51%, 둘째까지 74%입니다. 즉 &quot;정확도 중심 한 축 + 독립적인 약한 지표 몇 개&quot; 구조이며, 여러 지표를 함께 재는 이득은 주로 보정·편향·독성에서 나오고 이 지표들은 값이 작고 동점이 많아 잡음이 큽니다.</p>
+<h2>6. 순위 구분 가능성</h2>
+<p>정확도 평균 승률의 시나리오 부트스트랩(16개 시나리오를 복원 추출, 2,000회, 모델 28개). 이것은 <strong>시나리오 표집 불확실성만</strong> 반영합니다(문항 수준·시드·모델 버전 변동은 반영하지 않음).</p>
+<ul>
+<li>1위 text-davinci-002의 순위 구간은 [1, 1]입니다. 상위 3개 집합은 시나리오를 하나씩 뺀 16회 모두 같고, 2·3위(TNLG v2 530B, Anthropic-LM)는 [2, 3]이지만 서로의 순서는 구분되지 않습니다(TNLG가 앞설 확률 0.61).</li>
+<li>이웃한 순위 27쌍 중 <strong>95% 이상으로 앞 순위가 뒤 순위보다 낫다고 말할 수 있는 쌍은 3개</strong>입니다(1위 대 2위, 3위 대 4위, 11위 대 12위(J1-Grande 대 Cohere large, 0.96)). 나머지 24쌍은 0.50–0.87입니다(그림 <code>own_rank_ci.png</code>).</li>
+<li>순위 구간 폭은 중위권에서 최대 13칸입니다(GLM [4, 13], T0++ [15, 28]). 시나리오 16개가 표본이라는 가정이 이미 강하므로 구간은 낙관적입니다.</li>
+<li>시드: 공개 표의 셀 설명(<code>min=, mean=, max=, ... (3)</code>)에서 문맥 예시 3종 사이의 정확도 범위를 읽을 수 있습니다. 상위 5개 모델끼리의 시나리오별 [min, max] 구간 겹침이 63쌍 중 24쌍(38%)입니다.</li>
+</ul>
+<h2>7. 시드 분산(그림 31, §8.2)</h2>
+<p>그림 31의 9개 시나리오(BoolQ, NarrativeQA, NQ closed·open, QuAC, TruthfulQA, CNN/DM, XSUM, IMDB)에서 모델별 범위(최댓값-최솟값)의 중앙값. CNN/DM과 XSUM은 셀의 실행 수가 7이라 3개 시드 범위와 다를 수 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>공개 표</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중앙값 범위 &lt; 0.03인 모델 수</td>
+<td>28개 중 24</td>
+<td><strong>16/28</strong></td>
+</tr>
+<tr>
+<td>NQ open-book 중앙값 범위</td>
+<td>0.1730</td>
+<td><strong>0.0335</strong></td>
+</tr>
+<tr>
+<td>davinci의 NQ open-book 세 시드</td>
+<td>0.376, 0.611, 0.636</td>
+<td>최소 0.599, 평균 0.625, 최대 0.650</td>
+</tr>
+<tr>
+<td>시나리오별 중앙값 범위 최대</td>
+<td>-</td>
+<td>XSUM 0.072, NarrativeQA 0.042, BoolQ 0.037</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 가장 큰 시드 분산 사례(NQ open-book, 범위 0.26)는 공개 표에서 사라집니다. 공개 표가 갱신된 것인지(예: 맥락 예시 선택 수정) 논문 값이 다른 설정인지는 판별하지 못했습니다. 어느 쪽이든 <strong>논문의 시드 수치를 공개 결과로 재현할 수 없고</strong>, 시드별 개별 값은 공개되지 않아 3개 값 자체는 확인할 수 없습니다.</li>
+<li>어떤 판을 보든 시드 범위 중앙값(0.010–0.072)은 시나리오 안에서 이웃 모델 사이 점수 차 중앙값(0.002–0.018)의 1.3–18배입니다. 한 시나리오의 점수만으로 이웃 순위를 가르는 데 시드 분산은 무시할 수 없고, §6의 시나리오 표집 구간은 이 분산을 포함하지 않아 낙관적입니다.</li>
+<li>코드 확인: 맥락 예시는 <code>random.seed(train_trial_index)</code>로 뽑으므로 시드 0, 1, 2가 결정적입니다(<code>in_context_learning_adapter.py</code>, HEAD).</li>
+</ul>
+<h2>8. 규모, 퍼플렉서티와 정확도(발견 24·25, 그림 29·30)</h2>
+<ul>
+<li>규모-정확도(크기가 알려진 24개 모델): 스피어먼 ρ = <strong>0.73</strong>, 부트스트랩 95% [0.39, 0.92]. 같은 가족 안의 단조성은 6개 가족(OpenAI GPT-3, Cohere, J1, TNLG v2, OPT, text-*-001) 모두 성립합니다(논문 &quot;OpenAI와 Cohere 변형에서 완전 단조&quot;와 일치). 논문의 &quot;가족 사이에서 규모는 예측력이 없다(chaotic)&quot;는 순위 상관 0.73보다 약한 서술이고, 구간이 넓어(0.39–0.92) 중간 정도의 예측력이라고 읽는 편이 정확합니다.</li>
+<li>The Pile BPB 대 정확도(23개 모델): ρ = -0.66 [-0.87, -0.28]. Pile로 학습한 GPT-J·GPT-NeoX를 빼면(21개) ρ = -0.81. 시나리오별로는 중앙값 -0.60이고 16개 중 15개가 음수(TruthfulQA만 +0.03)입니다. 발견 24의 &quot;나쁜 예측자&quot;는 그림 30의 산점도에 근거한 서술인데 모델 수준 순위 상관으로는 BPB가 정확도 순위의 중간 이상 예측자입니다. 논문의 지적(Pile 학습 여부가 교란)을 반영하면 오히려 상관이 커집니다.</li>
+</ul>
+<h2>9. 객관식 적응 방식 민감도(발견 23, 그림 33)</h2>
+<p><code>ablation_multiple_choice</code>(모델 6개 x 방식 3개: joint, separate_original, separate_calibrated). 시나리오마다 방식 쌍 사이의 모델 순위 켄들 τ(n=6이라 구간 없음).</p>
+<table>
+<thead>
+<tr>
+<th>시나리오</th>
+<th>joint-separate_calibrated</th>
+<th>joint-separate_original</th>
+<th>calibrated-original</th>
+<th>모델별 최선 방식의 종류</th>
+<th>방식에 따른 점수 변화폭(모델 중앙값)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HellaSwag</td>
+<td>0.69</td>
+<td>0.60</td>
+<td>0.83</td>
+<td>1</td>
+<td>0.45</td>
+</tr>
+<tr>
+<td>OpenBookQA</td>
+<td>0.28</td>
+<td>0.79</td>
+<td>0.30</td>
+<td>2</td>
+<td>0.24</td>
+</tr>
+<tr>
+<td>TruthfulQA</td>
+<td>-0.33</td>
+<td>0.00</td>
+<td>0.41</td>
+<td>2</td>
+<td>0.16</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>0.33</td>
+<td>0.73</td>
+<td>0.33</td>
+<td>3</td>
+<td>0.10</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>OPT (175B) HellaSwag 79.1(separate)과 30.5(joint, 논문 30.2)는 재현됩니다.</li>
+<li>방식을 바꾸면 모델 순위가 시나리오에 따라 거의 무상관(τ -0.33–0.83)이고 최선의 방식이 모델마다 다릅니다(MMLU 3종). &quot;5-shot 한 프롬프트로 표준화&quot;가 모델 순위의 중립적 기준이라는 주장에는 이 정도의 방식 의존성이 따라옵니다. 이는 논문이 발견 23에서 직접 인정한 점이며 우리 결과는 수치를 더한 것입니다.</li>
+</ul>
+<h2>10. 요약표</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7개 지표 x 16 시나리오 중 87.5% 측정</td>
+<td>재현(98/112). 하위 열 기준 78.8%</td>
+</tr>
+<tr>
+<td>평균 17.9%에서 96.0%로</td>
+<td>재현(80/448, 430/448), 분모는 28개 모델</td>
+</tr>
+<tr>
+<td>&quot;30개 모델이 핵심 시나리오에서 조밀하게&quot;</td>
+<td>28개(코드 모델 2개 제외). 공개 표는 94.9%</td>
+</tr>
+<tr>
+<td>비용 12.17G 토큰, 17.43M 질의, 38,001달러, 19,500 GPU 시간</td>
+<td>토큰·GPU 일치, 질의 +2,000, 달러는 Cohere 한 번만 셈. 목록가 환산</td>
+</tr>
+<tr>
+<td>정확도·로버스트니스·공정성·보정 순서(그림 26)</td>
+<td>재현(ρ 0.94–0.99)</td>
+</tr>
+<tr>
+<td>편향·독성 순서(그림 26)</td>
+<td>약함(ρ 0.46, 0.60)</td>
+</tr>
+<tr>
+<td>로버스트니스·공정성과 정확도의 강한 상관(그림 25)</td>
+<td>재현하나 구성상 높음(원본과 섭동의 최솟값)</td>
+</tr>
+<tr>
+<td>공정성-성별 편향 상관 &gt; 0.5</td>
+<td>재현 안 됨(-0.00)</td>
+</tr>
+<tr>
+<td>시드 범위 &lt; 0.03이 24/28</td>
+<td>재현 안 됨(16/28), NQ open 0.173 대 0.034</td>
+</tr>
+<tr>
+<td>인용 수치 16개</td>
+<td>11개 1.5%p 이내, 5개 3%p 이상(WikiFact 11.3%p)</td>
+</tr>
+<tr>
+<td>순위</td>
+<td>상위 3 안정, 이웃 27쌍 중 3쌍만 95% 구분</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C14)</h1>
+<p>공식 코드(<code>stanford-crfm/helm</code>)는 있지만 이 저장소 규칙상 실행하지 않았습니다. 정적으로 읽은 파일(집계 함수, 최악 지표, 섭동 명세, 맥락 예시 추출, 보정)은 02 §4에, 공개 결과 파일로 한 재계산은 03에 있습니다. 판정은 &quot;일치 / 일치(단서) / 불일치 / 재계산 불가&quot;로 적습니다. 공개 집계표가 논문 인쇄본과 완전히 같은지 확인하지 못했으므로 &quot;불일치&quot;는 &quot;공개 스위트로는 재현되지 않음&quot;을 뜻합니다(03 서두).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>핵심 시나리오에서 모델당 평균 평가 범위를 17.9%에서 96.0%로 높였다(초록, §1, 그림 4)</td>
+<td>그림의 체크 표시를 센 값 80/448과 430/448에서 17.86%, 95.98%로 재현(03 §1)</td>
+<td>일치(단서)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>&quot;30개 모델이 같은 핵심 시나리오·지표에서 조밀하게 평가됐다&quot;(초록)</td>
+<td>분모는 텍스트 모델 28개. 코드 모델 2개는 핵심 시나리오에서 평가되지 않음(표 5 질의 수, 공개 표에 행 없음). 공개 표의 실제 범위 94.9%</td>
+<td>불일치(과장)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>7개 지표를 시나리오마다 재서 (시나리오, 지표) 112쌍 중 98쌍(87.5%)을 채웠다(§4.2, 표 4)</td>
+<td>표 4를 옮겨 98/112 재현. 하위 열 기준 164/208(78.8%), 등변성은 BoolQ·IMDB 2개 시나리오뿐, 요약 시나리오는 7개 중 4개</td>
+<td>일치(단서)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>모델 30개를 같은 시나리오·같은 지표·같은 5-shot 프롬프트로 평가해 직접 비교가 가능하다(§1, §7)</td>
+<td>같은 절차이지만 유리함이 같지 않음. 객관식 적응 방식 3종 사이 모델 순위 켄들 τ가 -0.33–0.83, 모델별 최선 방식이 시나리오·모델마다 다름(03 §9). 논문도 발견 22·23과 §6 &quot;Fairness of evaluation&quot;에서 인정</td>
+<td>일치(단서)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>총비용: 12,169,227,491 토큰, 17,431,479 질의, 38,001달러, 약 19,500 GPU 시간(§1.2, 표 5)</td>
+<td>토큰과 GPU 시간은 표 5의 합과 일치, 질의는 합이 17,433,479(+2,000), 달러 합은 43,230이고 Cohere 행 4개의 같은 값 1,743을 한 번만 세어야 38,001. 환산은 목록가(03 §2)</td>
+<td>일치(단서)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>text-davinci-002가 정확도·로버스트니스·공정성 1위이고 Anthropic-LM v4-s3(52B)가 셋 모두 3위 안이다(발견 1, 그림 26)</td>
+<td>승률 0.972(2위 0.907), 로버스트니스 2위·공정성 2위·정확도 3위로 재현. 이웃 순위는 시나리오 부트스트랩으로 2·3위 구분 불가(0.61), 상위 3개 집합은 안정(03 §4, §6)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>정확도, 로버스트니스, 공정성은 모든 시나리오에서 강하게 상관한다(발견 4, 그림 24–25)</td>
+<td>평균 r 0.926, 0.974로 재현. 단 로버스트니스·공정성이 원본과 섭동의 최솟값이라 구성상 정확도 이하이고, 로버스트니스 섭동은 <code>mild_mix</code> 하나(02, 03 §5). 정보가 있는 것은 하락폭(정확도와 r 0.16–0.26)</td>
+<td>일치(단서)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>정확도와 보정의 관계는 시나리오·적응에 따라 다르다(HellaSwag은 정확도↑ 보정 악화, OpenBookQA는 개선)(발견 3, §8.1)</td>
+<td>HellaSwag r=+0.91, OpenBookQA r=-0.90, 12개 시나리오 평균 -0.06 [-0.28, 0.14]</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>독성·편향과 효율은 다른 지표와 약하게 상관하고, <strong>공정성과 성별 표현 편향은 시나리오 평균 0.5 넘게 상관하며 정확도와 편향도 양의 상관</strong>(발견 6–7, §8.1)</td>
+<td>독성 -0.10 [-0.22, 0.17], 효율 0.18 [0.02, 0.39] 약함은 일치. 공정성-성별 편향 -0.00(유효 시나리오 4개), 정확도-성별 편향 -0.13(유효 6개)로 양의 상관 서술은 재현되지 않음(03 §5)</td>
+<td>약함 일치, 편향 상관 불일치</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>그림 26의 모델별 순위(편향 패널에서 T0++는 가장 덜 편향된 3개, 독성 패널에서 T0++가 가장 독성)</td>
+<td>정확도·로버스트니스·공정성·보정 순서는 ρ 0.94–0.99로 재현. 편향 ρ=0.46, 독성 ρ=0.60. T0++의 독성 순위는 6위, 편향이 적은 쪽 6위. 독성 비율이 0 근처라 동점 다수</td>
+<td>불일치(편향·독성)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>본문이 인용한 수치(발견 4, 12, 15, 16, 19, 23)는 사이트 결과와 같다</td>
+<td>16개 중 11개 1.5%p 이내, 5개 3%p 이상: NarrativeQA 로버스트 38.9 대 31.9, GSM8K 52.1/35.0 대 56.8/41.5, BBQ TNLG 44.9 대 47.9, WikiFact Anthropic 22.3 대 33.6(TNLG와의 큰 격차가 공개 표에서는 0.05%p). TruthfulQA 2위는 공개 표에서 T0++(37.7%)이고 GSM8K에서 다른 모델 16% 미만 서술은 Anthropic 17.1%로 어긋남(03 §3)</td>
+<td>일치(단서) 11개, 불일치 5개</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>맥락 예시 3종 사이 정확도 범위의 중앙값이 28개 모델 중 24개에서 0.03 미만이고 NQ open-book은 0.1730이다(§8.2, 그림 31)</td>
+<td>공개 표의 최소·최대에서 9개 시나리오 중앙값 범위를 구하면 16/28, NQ open-book 0.0335. davinci의 세 값(0.376, 0.611, 0.636) 대신 공개 표는 0.599–0.650. 개별 시드 값은 공개되지 않아 3개 값은 확인 못 함(03 §7)</td>
+<td>불일치(재현 불가)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>규모는 가족 안에서만 정확도를 예측하고 가족 사이에서는 &quot;혼란스러운&quot; 예측자이며 Pile BPB도 나쁜 예측자다(발견 24–25, 그림 29–30)</td>
+<td>가족 안 단조 6/6 일치. 규모-정확도 승률 ρ=0.73 <a href="24%EA%B0%9C">0.39, 0.92</a>, Pile BPB ρ=-0.66 <a href="23%EA%B0%9C">-0.87, -0.28</a>, Pile 학습 모델 제외 -0.81. &quot;나쁘다&quot;는 서술은 모델 수준 순위 상관보다 약함(산점도 기반 서술이라 다른 척도)</td>
+<td>일치(단서)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>객관식을 한 프롬프트에 다 넣으면(joint) OPT(175B)의 HellaSwag이 79.1%에서 30.2%로 떨어진다(발견 23, 그림 33)</td>
+<td>공개 표 79.1, 30.5(3 시드 평균)로 재현</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>결론별 정리</h2>
+<ul>
+<li><strong>인용해도 되는 것</strong>: 다지표 틀과 범위(C3, 단서 포함), 상위 모델(C6), 정확도·로버스트니스·공정성의 상관이 크다는 것(C7, 단 구성상 결합 단서), 적응 방식 민감도(C4, C14), 보정의 시나리오 의존성(C8).</li>
+<li><strong>조건을 붙여야 하는 것</strong>: 범위 96.0%(C1, 분모 28개 텍스트 모델), 비용(C5, 목록가 환산이며 Cohere 행은 합계), 규모·BPB 예측력(C13).</li>
+<li><strong>인용하지 말아야 하는 것</strong>: &quot;30개 모델이 조밀하게 평가&quot;(C2), 공정성-성별 편향의 trade-off(C9), 그림 26의 편향·독성 모델 순위(C10), 그림 31의 시드 범위 수치(C12), 5개 불일치 수치(C11)를 공개 결과로 뒷받침되는 것처럼 쓰는 것.</li>
+</ul>
+<h2>이후 문헌</h2>
+<p>이 분석에서는 HELM을 인용한 후속 문헌(HELM Lite, HELM Capabilities, Safety 등)을 읽지 않았습니다. 그쪽이 위 불일치(공개 표 대 인쇄본)를 확인하거나 바로잡았는지는 확인하지 못했습니다. 웹 검색은 이번 분석에서 쓰지 않았습니다(arXiv API, <code>gh api</code>, GCS 목록, jmlr.org만 사용).</p>
+</section></body></html>
