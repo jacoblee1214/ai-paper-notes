@@ -1,0 +1,834 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LLMs are not Fair Evaluators 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Large Language Models are not Fair Evaluators (arXiv:2305.17926) 분석 리포트</h1>
+<p class="meta">Wang 외 10명 · ACL 2024 본회의(long) · 분석 판 ACL Anthology(2024, ©2024 ACL 표기), arXiv v1·v2와 차이는 01 §5 · arXiv 라이선스 비독점 배포(CC BY 아님) · 논문 그림 미사용 · 저자 공개 사람 최종 라벨 80개와 표 인쇄 수치 재계산 · 분석일 2026-12-18 · 모델 추론·API 호출·시뮬레이션·설치 없음, 공식 코드는 정적으로만 읽음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>위치 효과는 80문항에서도 표본 오차보다 훨씬 큽니다.</strong> 표 2의 12개 퍼센트가 모두 k/80으로 복원되고, ChatGPT 평가에서 Vicuna 승률 2/80 대 66/80(부호 검정 p ≤ 1.8e-18), GPT-4 평가에서 41/80 대 19/80(p ≤ 3.1e-4). 충돌률 차이(ChatGPT가 GPT-4보다 +36.2%p [21.7, 48.8])도 구간이 0을 벗어납니다. 두 모델, 한 템플릿, 한 모델 쌍의 결과입니다.</li>
+<li><strong>보정의 이득은 방향은 일관되지만 80문항에서는 대부분 미확정입니다.</strong> ChatGPT VANILLA 44.4%는 항상 &quot;ChatGPT&quot;를 고르는 상수(41/80 = 51.25%)보다 낮고, 보정 후 58.8% [47.9, 68.9]도 구간 안에 바닥이 듭니다. &quot;MEC3+BPC3이 MEC k=6보다 낫다&quot;는 GPT-4에서 1문항, ChatGPT에서 3문항 차이입니다.</li>
+<li><strong>사람 라벨의 &quot;good correlation(κ 0.54)&quot;은 자기 표가 든 다수결 대비 값입니다.</strong> 표 4의 사람별 정확도 55, 61, 56문항에서 역산하면 만장일치 문항은 80개 중 최소 12개(15%)이고 세 사람끼리의 Fleiss κ는 약 0.07–0.30입니다. 판 사이에 사람 출처도 다르게 서술됩니다(v1 &quot;세 집단, 총 180달러&quot;, v2 이후 &quot;저자 3명, 가상 비용&quot;).</li>
+<li><strong>HITLC의 이득은 대부분 기계적이고 비교가 순환입니다.</strong> 상위 16문항을 정답 라벨로 바꾸면 +11.3, +12.5%p인데, 무작위 16문항을 바꿔도 +7.5, +8.3%p가 기대되고 BPDE 선택의 추가분은 약 3문항(무작위 대비 한쪽 p 0.05–0.08)입니다. 비용 산술은 ChatGPT에서 맞고 GPT-4에서 $1.28 어긋납니다.</li>
+<li><strong>공식 코드로는 표 4를 재현할 수 없습니다.</strong> 저장소는 MEC+BPC만 구현하고(HITLC, 정확도·κ, 비BPC 100회 평균 코드 없음), 사람별 라벨·LLM 응답이 없으며 평가 스냅샷이 코드에 고정되어 있습니다(<code>gpt-3.5-turbo-0301</code>). 라이선스 파일도 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, API 호출, 시뮬레이션, 설치는 하지 않았습니다.</strong> 재계산은 모두 CPU 1초 미만, 최대 메모리 약 11 MB.</li>
+<li><strong>공개된 것:</strong> 코드(라이선스 없음, 정적 대조), 질문 80개, 답변 4종, 사람 최종 라벨 80개. 공개되지 않은 것: 사람별 라벨, LLM 판정 원자료.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_position_win.png" alt="표 2 위치별 승률" /></p>
+<p class="cap">표 2 재계산: Vicuna-13B 승률과 Wilson 95% 구간(n=80).</p>
+<p><img src="figures/own_table4_ci.png" alt="표 4 정확도와 구간" /></p>
+<p class="cap">표 4 정확도, 80문항 Wilson 구간, 항상-ChatGPT 상수 바닥(51.25%).</p>
+<p><img src="figures/own_human_structure.png" alt="사람 라벨 구조" /></p>
+<p class="cap">사람별 정확도 55·61·56에서 역산한 문항 구조와 Fleiss κ 범위.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Large Language Models are not Fair Evaluators</h1>
+<p>분석 판은 ACL Anthology PDF(ACL 2024 본회의 long, 9440–9450쪽, <code>©2024 Association for Computational Linguistics</code> 표기)입니다. arXiv는 v1(2023-05-29)과 v2(2023-08-30, 최신)가 있고, Anthology 판이 더 늦은 판이라 이 판을 <code>paper/paper.pdf</code>에 두었습니다(v1·v2는 <code>.scratch/</code>). 위치는 Anthology 판의 절·표 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>LLM(GPT-4, ChatGPT)이 두 응답을 비교·채점하는 쌍 비교형 평가(Vicuna 평가 파이프라인, 표 1 템플릿)는 응답이 프롬프트에 놓인 <strong>순서</strong>에 결과가 좌우될 수 있다. 저자들은 (a) 이 위치 편향의 크기를 재고(§2), (b) 세 가지 보정법을 제안하고(§2.3), (c) 사람이 단 80문항 라벨로 보정 효과를 잰다(§3). 한계 절에서 편향의 <strong>원인은 조사하지 않았다</strong>고 쓴다(쪽 9448).</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>정의</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>충돌률(Conflict Rate)</td>
+<td>같은 문항에서 순서를 바꿔 두 번 물었을 때 판정(승·무·패)이 다른 문항의 비율. 식 (1)</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>증거 보정(EC)</td>
+<td>결론 먼저가 아니라 &quot;평가 증거&quot;를 쓴 뒤 점수를 내게 하는 템플릿(표 3)</td>
+<td>§2.3.1</td>
+</tr>
+<tr>
+<td>다중 증거 보정(MEC)</td>
+<td>위 템플릿으로 점수를 k번 표집(온도 1, k=3)</td>
+<td>§2.3.1</td>
+</tr>
+<tr>
+<td>위치 균형 보정(BPC)</td>
+<td>두 응답의 순서를 바꿔 같은 방식으로 한 번 더 부르고 2k개 점수를 평균. 식 (2)</td>
+<td>§2.3.2</td>
+</tr>
+<tr>
+<td>사람 개입 보정(HITLC)</td>
+<td>균형 위치 다양성 엔트로피(BPDE, 식 (3)–(5))가 큰 상위 β% 문항만 사람이 라벨</td>
+<td>§2.3.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>판정 규칙: 평균 점수가 큰 쪽이 승, 같으면 무승부. BPDE는 2k개 평가 결과(승·무·패)의 엔트로피다(식 (5)).</li>
+<li>평가 설정(§3.2): OpenAI API, <code>gpt-3.5-turbo</code>(ChatGPT)와 <code>gpt-4</code>, 표집을 안 쓰는 방법은 온도 0, MEC는 온도 1·k=3. <strong>BPC를 쓰지 않는 방법은 두 응답의 순서를 무작위로 놓고 100회 평균</strong>한 값을 보고한다.</li>
+<li>사람 라벨(§3.1): <strong>저자 3명</strong>이 80문항에서 ChatGPT 대 Vicuna-13B의 승·무·패를 독립 판정하고, <strong>다수결</strong>을 정답으로 쓴다. 문항당 평균 3분.</li>
+</ul>
+<h2>3. 실험과 결과 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>숫자</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>위치 편향이 크다. GPT-4는 앞 위치를, ChatGPT는 뒤 위치를 선호</td>
+<td>표 2, §2.2</td>
+<td>Vicuna-13B 승률: GPT-4 평가에서 Assistant 1일 때 51.3%, 2일 때 23.8%. ChatGPT 평가에서 2.5%와 82.5%. 충돌률 GPT-4 46.3%/5.0%, ChatGPT 82.5%/52.5% (Vicuna 대 ChatGPT / 대 Alpaca)</td>
+</tr>
+<tr>
+<td>더 강한 모델이 덜 흔들린다</td>
+<td>§2.2</td>
+<td>위 충돌률</td>
+</tr>
+<tr>
+<td>두 응답의 점수 차가 작을 때 충돌이 많다</td>
+<td>그림 2</td>
+<td>점수 차 ≤1에서 충돌 비율 큼, ≥3에서 안정</td>
+</tr>
+<tr>
+<td>MEC·BPC가 사람 판정과의 일치를 올린다</td>
+<td>표 4</td>
+<td>ChatGPT 44.4% → 58.8% (+14.3), κ 0.06 → 0.31. GPT-4 52.7% → 62.5% (+9.8), κ 0.24 → 0.37</td>
+</tr>
+<tr>
+<td>사람 일치도</td>
+<td>§3.3, 표 4</td>
+<td>사람 3명의 평균 정확도 71.7%, κ 0.54 (&quot;good correlation&quot;)</td>
+</tr>
+<tr>
+<td>HITLC</td>
+<td>표 4, 그림 5</td>
+<td>β=20%: ChatGPT 71.3%, GPT-4 73.8%. 비용 $30 → $18.3 (−39%)</td>
+</tr>
+<tr>
+<td>k와 온도</td>
+<td>그림 4</td>
+<td>k=3 근처에서 정체, 온도 0.6–1.0이 좋음</td>
+</tr>
+<tr>
+<td>쌍 비교 템플릿(COMPARING)에도 적용된다</td>
+<td>표 5</td>
+<td>ChatGPT 50.2% → 60.0%, 충돌률 50.0% → 42.5%(MEC)</td>
+</tr>
+<tr>
+<td>문항 범주별 개선</td>
+<td>그림 6</td>
+<td>9개 범주별 정확도</td>
+</tr>
+</tbody>
+</table>
+<p>평가 대상은 <strong>Vicuna 벤치마크 80문항</strong>(9개 범주, 코딩 7·수학 3 등)에서 <strong>ChatGPT 대 Vicuna-13B</strong> 한 쌍이다. 평가자는 GPT-4와 ChatGPT 두 개다.</p>
+<h2>4. 한계 (논문이 쓴 것과 우리가 본 것)</h2>
+<ul>
+<li>논문: 편향의 원인 미조사(한계 절). 평가 세트가 80문항 한 쌍뿐이라는 말은 없다.</li>
+<li>우리: 80문항이라 정확도 구간이 ±10%p이고(<code>03</code> §2), 방법 간 차이 대부분이 구간 안에 있다. 사람 라벨은 저자 3명이고 다수결에 자기 표가 들어간다(<code>03</code> §3). 코드 저장소에는 HITLC·사람별 라벨·LLM 응답이 없다(<code>04</code>).</li>
+</ul>
+<h2>5. 판 사이의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1 (2023-05-29)</th>
+<th>v2 (2023-08-30)</th>
+<th>Anthology (2024)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>제목</td>
+<td>Large Language Models are not Fair Evaluators</td>
+<td>같음</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>초록의 주 발견</td>
+<td>&quot;systematic bias&quot;</td>
+<td>같음</td>
+<td>&quot;<strong>positional bias</strong>&quot;</td>
+</tr>
+<tr>
+<td>방법</td>
+<td>MEC, BPC 두 가지</td>
+<td>MEC, BPC, <strong>HITLC</strong> 추가</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>사람 라벨</td>
+<td>&quot;세 집단의 annotator&quot;, 시급 15달러, 총 180달러</td>
+<td><strong>저자 3명</strong>, 문항당 3분</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>사람 3명 평균</td>
+<td>71.7%, κ 0.54</td>
+<td>같음</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>평가 설정</td>
+<td>온도 0, MEC 온도 1·3개. k·온도 분석(그림 4)은 있음</td>
+<td>비BPC 방법은 순서 무작위 100회 평균(v1에는 이 문장이 없음), 그림 5(BPDE) 추가</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>비교 템플릿</td>
+<td>부록(표 5·6)</td>
+<td>본문 §4.3(표 5)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>ChatGPT MEC3+BPC3 정확도</td>
+<td>58.7%</td>
+<td>58.7%</td>
+<td><strong>58.8%</strong> (47/80)</td>
+</tr>
+<tr>
+<td>표 5 COMPARING MEC+BPC</td>
+<td>—</td>
+<td>60.3%</td>
+<td><strong>60.0%</strong> (48/80)</td>
+</tr>
+<tr>
+<td>MEC k=6 비용</td>
+<td>—</td>
+<td>GPT-4 $6.38, ChatGPT $0.34 (MEC3+BPC3와 같음)</td>
+<td>GPT-4 <strong>$4.98</strong>, ChatGPT <strong>$0.28</strong></td>
+</tr>
+<tr>
+<td>저자</td>
+<td>9명</td>
+<td>10명</td>
+<td>11명(Lingpeng Kong 추가)</td>
+</tr>
+<tr>
+<td>한계 절</td>
+<td>없음</td>
+<td>없음</td>
+<td>있음(&quot;원인은 조사하지 않음&quot;)</td>
+</tr>
+</tbody>
+</table>
+<p>v1은 같은 논문의 첫 판이고 제목이 같다(arXiv 판마다 제목 확인: v1·v2 모두 &quot;Large Language Models are not Fair Evaluators&quot;). 인용할 때는 Anthology 수치(58.8%, 60.0%)를 쓴다. 위 두 수치는 v2의 58.7%, 60.3%가 80문항에서 나올 수 있는 값이 아니어서(60.3%는 48.2문항) Anthology에서 고쳐졌다.
+<strong>중요:</strong> v1과 v2·Anthology는 &quot;사람이 누구였는지&quot;가 다르게 서술된다(§3 <code>03</code> §3.4). 같은 71.7%·κ 0.54가 v1에서는 돈 주고 고용한 세 집단, 이후 판에서는 저자 3명의 값으로 읽힌다.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 이 논문이 서 있는 자리</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>내용</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기계 평가 지표의 한계</td>
+<td>BLEU, ROUGE, BERTScore, BARTScore는 응답의 의도 정렬을 재지 못한다(§1)</td>
+<td>동기</td>
+</tr>
+<tr>
+<td>LLM-as-a-judge 파이프라인</td>
+<td>Vicuna 평가(Zheng 외 2023)가 GPT-4에게 두 응답을 점수와 설명으로 비교시킨다(표 1). 이 템플릿이 이 논문의 분석 대상</td>
+<td>대상</td>
+</tr>
+<tr>
+<td>LLM의 입력 민감성</td>
+<td>프롬프트 지시·순서에 대한 민감성(Dong 외 2022, Turpin 외 2023, Bowman 2023 등, §1)</td>
+<td>이유</td>
+</tr>
+<tr>
+<td>선택지 순서 편향(객관식)</td>
+<td>같은 시기에 객관식 선택지 순서 민감성이 따로 보고됨(Pezeshkpour &amp; Hruschka 2023, arXiv:2308.11483, 제목·저자는 arXiv API로 확인)</td>
+<td>같은 현상의 다른 과제</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처: 쌍 비교 판정 템플릿과 Vicuna 파이프라인은 논문이 인용한 Zheng 외(2023)의 것이다. 위치 교환(BPC)과 같은 완화책은 2023-06의 MT-Bench 논문(<code>llm_as_judge/</code>에서 분석)도 쓰므로 거의 같은 시기의 독립 작업으로 보아야 하고(이 논문 v1은 2023-05-29), 이 논문의 고유한 부분은 (a) 충돌률 지표와 80문항 사례, (b) 증거 선행(EC)·다중 표집(MEC), (c) BPDE로 사람을 부르는 시점 선택이다. 누가 먼저인지는 이 문서에서 판정하지 않는다.</p>
+<h2>2. 후속 문헌이 한 일 (arXiv API로 제목·저자·학회 메모만 확인, 내용은 확인하지 않음)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>arXiv</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (Zheng 외)</td>
+<td>2306.05685</td>
+<td>이 저장소 <code>llm_as_judge/</code>에서 분석. 위치·장황함·자기 선호 편향 측정, 공개 판정 2,400개에서 GPT-4 비일관 15.8%</td>
+</tr>
+<tr>
+<td>Benchmarking Cognitive Biases in LLMs as Evaluators (Koo 외)</td>
+<td>2309.17012</td>
+<td>ACL 2024(Findings, Crossref와 arXiv comment로 확인). 여러 인지 편향을 평가자 관점에서 측정</td>
+</tr>
+<tr>
+<td>Large Language Models Are Not Robust Multiple Choice Selectors (Zheng 외)</td>
+<td>2309.03882</td>
+<td>ICLR 2024 스포트라이트(arXiv comment). 객관식 선택지 순서 편향</td>
+</tr>
+<tr>
+<td>Evaluating LLMs at Evaluating Instruction Following (Zeng 외, LLMBar)</td>
+<td>2310.07641</td>
+<td>ICLR 2024(arXiv comment). 지시 따르기 판정자의 정확도 평가</td>
+</tr>
+<tr>
+<td>Justice or Prejudice? Quantifying Biases in LLM-as-a-Judge (Ye 외)</td>
+<td>2410.02736</td>
+<td>판정자 편향을 체계적으로 정량화하는 프레임워크</td>
+</tr>
+<tr>
+<td>Judging the Judges: A Systematic Study of Position Bias in LLM-as-a-Judge (Shi 외)</td>
+<td>2406.07791</td>
+<td>AACL-IJCNLP 2025(arXiv comment). 위치 편향 전용 체계적 연구</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>위 표는 제목·저자·학회 표기만 arXiv API로 확인했고 본문은 읽지 않았다. 무엇을 확인·수정·반박했는지는 이 문서가 주장하지 않는다. 후속 문헌에 대한 서술은 인용 전에 본문을 읽고 확인해야 한다.</li>
+<li>이 저장소에서 가장 가까운 분석: <code>llm_as_judge/</code>(MT-Bench 위치 편향과 순서 교환 완화, 같은 80문항 규모), <code>simplex_judges/</code>(정답 없이 판정자 점수로 후보 순위를 매길 때의 식별 가능성), <code>rubric_artifacts/</code>(루브릭 문구만으로 판정자 라벨이 예측되는 정도), <code>paichecker/</code>, <code>ppi_evaluation/</code>(판정자 오차를 사람 라벨 표본으로 보정하는 통계), <code>agentjudgebench/</code>.</li>
+</ul>
+<h2>3. 이 저장소 다른 분석과의 비교</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>겹치는 점</th>
+<th>다른 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llm_as_judge/</code></td>
+<td>둘 다 GPT-4 쌍 판정의 위치 편향. 같은 80문항 규모(MT-Bench 80, Vicuna 80)</td>
+<td>그쪽은 사람 전문가 3,355표와 판정 2,400개 공개 데이터로 구간·κ를 재계산. 이 논문은 원자료가 없고 라벨은 최종 80개뿐</td>
+</tr>
+<tr>
+<td><code>simplex_judges/</code></td>
+<td>판정자가 후보 사이에 일정하다는 가정(불변성)이 필요</td>
+<td>이 논문은 위치가 후보 점수를 바꾸는 불변성 위반의 한 예로 읽을 수 있다</td>
+</tr>
+<tr>
+<td><code>rubric_artifacts/</code></td>
+<td>판정이 입력의 비본질적 요소에 좌우된다는 점</td>
+<td>그쪽은 루브릭 문구, 이쪽은 응답 순서</td>
+</tr>
+<tr>
+<td><code>ppi_evaluation/</code>, <code>paichecker/</code></td>
+<td>사람 라벨 소표본으로 판정자를 보정·점검</td>
+<td>이 논문의 HITLC는 사람이 일부 문항을 직접 바꾸는 방식이라 통계적 보정이 아니다</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문(arXiv)</td>
+<td>arxiv.org/abs/2305.17926</td>
+<td>arXiv 비독점 배포 라이선스(nonexclusive-distrib/1.0, abs 페이지 확인 2026-12-18)</td>
+<td>v1 2023-05-29, v2 2023-08-30. 두 판 모두 제목이 같음</td>
+</tr>
+<tr>
+<td>논문(Anthology)</td>
+<td>aclanthology.org/2024.acl-long.511/</td>
+<td>Anthology 목록 페이지 CC BY 4.0 표기. 분석한 PDF에는 &quot;©2024 Association for Computational Linguistics&quot; 표기</td>
+<td>ACL 2024 long, 9440–9450쪽, Bangkok, DOI 10.18653/v1/2024.acl-long.511</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/i-Eval/FairEval</td>
+<td>없음</td>
+<td>별 150, 마지막 push 2023-09-10, 750 KB, 커밋 453c117</td>
+</tr>
+<tr>
+<td>질문·답변·사람 라벨</td>
+<td>위 저장소</td>
+<td>없음</td>
+<td>80문항, 답변 4종, 최종 라벨 80개</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>입력은 논문 표 2·4·5의 인쇄 수치, 저자가 공개한 사람 <strong>최종</strong> 라벨 80개(<code>review/review_gpt35_vicuna-13b_human.txt</code>), 질문·답변 파일이다. 저자는 LLM 판정 원자료(문항별 점수, 응답)와 사람별 라벨을 공개하지 않았다(<code>04</code> D8). 그래서 LLM 판정 정확도는 <strong>재계산할 수 없고</strong>, 표에 인쇄된 수치의 산술 일관성, 표본 오차, 구조를 점검했다. 스크립트는 <code>analysis/table_checks.py</code>(결과 <code>table_checks_results.json</code>), <code>analysis/data_checks.py</code>(<code>data_checks_results.json</code>), 그림은 <code>analysis/plot_figures.py</code>. 모두 결정적 산술이며 CPU 1초 미만, 메모리 약 11 MB(memguard 1024 아래)다. 시뮬레이션과 API 호출은 하지 않았다.</p>
+<h2>1. 표 2: 위치 효과는 표본 오차보다 훨씬 크다</h2>
+<p>표 2의 모든 퍼센트는 n=80의 k/80으로 복원된다(승률 8개, 충돌률 4개).</p>
+<table>
+<thead>
+<tr>
+<th>평가자 / 비교</th>
+<th>Vicuna 승률 (1번 자리 → 2번 자리)</th>
+<th>충돌률 [Wilson 95%]</th>
+<th>순서 효과 부호 검정 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4 / 대 ChatGPT</td>
+<td>41/80 → 19/80 (51.3% → 23.8%)</td>
+<td>37/80 = 46.3% [35.7, 57.1]</td>
+<td>3.1e-4(최악) ~ 4.8e-7(최선)</td>
+</tr>
+<tr>
+<td>GPT-4 / 대 Alpaca</td>
+<td>74/80 → 74/80</td>
+<td>4/80 = 5.0% [2.0, 12.2]</td>
+<td>효과 없음</td>
+</tr>
+<tr>
+<td>ChatGPT / 대 ChatGPT</td>
+<td>2/80 → 66/80 (2.5% → 82.5%)</td>
+<td>66/80 = 82.5% [72.7, 89.3]</td>
+<td>≤ 1.8e-18</td>
+</tr>
+<tr>
+<td>ChatGPT / 대 Alpaca</td>
+<td>30/80 → 72/80</td>
+<td>42/80 = 52.5% [41.7, 63.1]</td>
+<td>4.5e-13</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>순서를 바꿔 &quot;Vicuna 승 / 비승&quot;이 갈린 문항 수는 승률 차 이상 충돌 수 이하이고 승률 차와 홀짝이 같다. 이 범위에서 부호 검정이 가장 약해지는 경우의 p를 적었다. 짝 정보(문항별 결과)가 없어도 순서 효과는 어느 경우에나 유의하다.</li>
+<li>&quot;더 강한 모델이 덜 흔들린다&quot;: ChatGPT 충돌률이 GPT-4보다 +36.2%p [21.7, 48.8](대 ChatGPT), +47.5%p [34.5, 58.5](대 Alpaca)다(같은 80문항이지만 짝 정보가 없어 비짝 Newcombe 구간으로 보수적).</li>
+<li>충돌률은 편향의 크기가 아니라 <strong>불안정</strong>의 척도다. 판정이 승·무·패 셋 중 어디에 있는지를 쓰므로 점수가 같아 무승부가 되는 경우도 충돌에 들어간다.</li>
+<li>위치 선호의 방향(GPT-4는 앞, ChatGPT는 뒤)은 두 모델·한 템플릿의 결과다. 특정 모델 버전의 기록이고 일반 법칙이 아니다(<code>gpt-4</code>와 <code>gpt-3.5-turbo</code>의 스냅샷은 표기되지 않음, <code>04</code> D4).</li>
+<li>그림: <code>report/figures/own_position_win.png</code>.</li>
+</ul>
+<h2>2. 표 4: 차이의 대부분이 80문항 표본 오차 안에 있다</h2>
+<h3>2.1 인쇄 수치의 일관성</h3>
+<ul>
+<li>사람 3명 정확도 68.8, 76.3, 70.0%는 55, 61, 56문항이다. BPC가 들어간 행과 HITLC 행은 모두 k/80이다(GPT-4 62.5 = 50, 73.8 = 59, ChatGPT 58.8 = 47, 71.3 = 57). BPC를 쓰지 않는 행(VANILLA, EC, MEC)은 &quot;순서를 무작위로 놓고 100회 평균&quot;(§3.2)이라 k/80이 아니다(예: 52.7 = 42.16문항). 논문의 서술과 맞는다.</li>
+<li>(정확도, κ)에서 우연 일치 pe = (정확도 − κ)/(1 − κ)를 역산하면 16행 모두 0.376–0.416으로, 사람 최종 라벨 분포(ChatGPT 41, Vicuna 25, 무 14)에서 나오는 Σp² = 0.391과 비슷하다. 표의 κ와 정확도가 서로 모순되지 않는다.</li>
+<li>본문의 &quot;+14.3%, +9.8%, κ 0.06→0.31&quot;은 표에서 14.4(= 58.8 − 44.4), 9.8, 0.25로 재현된다(14.3은 v2의 58.7 기준 값이 남은 것).</li>
+<li>판 변화: v2의 58.7%(ChatGPT MEC3+BPC3)와 60.3%(표 5)는 Anthology에서 58.8%, 60.0%로 고쳐졌다. 60.3%는 80문항에서 나오지 않는 값이다.</li>
+</ul>
+<h3>2.2 상수 바닥과 표본 오차</h3>
+<p>사람 최종 라벨은 ChatGPT 승 41, Vicuna 승 25, 무승부 14다. 항상 &quot;ChatGPT&quot;라고 답하는 상수 판정자의 정확도는 **41/80 = 51.25%**다.</p>
+<table>
+<thead>
+<tr>
+<th>평가자 / 방법</th>
+<th>정확도</th>
+<th>Wilson 95%</th>
+<th>상수 바닥 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ChatGPT VANILLA</td>
+<td>44.4%</td>
+<td>[34.0, 55.3]</td>
+<td><strong>−6.8%p (바닥 아래)</strong></td>
+</tr>
+<tr>
+<td>ChatGPT EC k=1 / MEC k=3 / MEC k=6</td>
+<td>52.6 / 53.2 / 55.6%</td>
+<td>약 [42, 64]</td>
+<td>+1.4 / +2.0 / +4.4%p</td>
+</tr>
+<tr>
+<td>ChatGPT MEC3+BPC3</td>
+<td>58.8%</td>
+<td>[47.9, 68.9]</td>
+<td>+7.6%p</td>
+</tr>
+<tr>
+<td>GPT-4 VANILLA</td>
+<td>52.7%</td>
+<td>[41.9, 63.3]</td>
+<td>+1.5%p</td>
+</tr>
+<tr>
+<td>GPT-4 MEC k=6 / MEC3+BPC3</td>
+<td>60.9 / 62.5%</td>
+<td>[49.9, 70.9] / [51.5, 72.3]</td>
+<td>+9.7 / +11.3%p</td>
+</tr>
+<tr>
+<td>사람 1·2·3 (다수결 대비)</td>
+<td>68.8 / 76.3 / 70.0%</td>
+<td>약 [58, 78] ~ [66, 84]</td>
+<td>+17.6 ~ +25.1%p</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>ChatGPT VANILLA의 44.4%는 항상 ChatGPT라고 답하는 것보다 낮다.</strong> κ 0.06도 우연 수준이다. GPT-4 VANILLA는 바닥보다 +1.5%p뿐이다. 보정 후 ChatGPT MEC3+BPC3(+7.6%p)와 GPT-4 MEC3+BPC3(+11.3%p)가 바닥 위로 올라오지만 구간 하한(47.9, 51.5%)은 여전히 바닥과 같거나 아래다.</li>
+<li>그림: <code>report/figures/own_table4_ci.png</code> (모든 LLM 구간이 서로 겹치고 상수 바닥은 대부분의 구간 안에 있다).</li>
+</ul>
+<h3>2.3 방법 간 차이 (짝 정보 없이 가능한 범위)</h3>
+<p>방법 두 개의 정답 문항 수가 n1, n2일 때 둘 다 맞힌 문항 r에 따라 불일치 문항 수가 n1 + n2 − 2r로 정해지고 r은 [max(0, n1+n2−80), min(n1, n2)]에서 움직인다. 이 범위에서 부호 검정(양측)의 p 하한과 상한을 구했다. 정확한 값은 문항별 결과가 있어야 정해진다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>비짝 Newcombe 95%</th>
+<th>짝 부호 검정 p 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ChatGPT MEC3+BPC3 대 VANILLA</td>
+<td>+14.4%p (11문항)</td>
+<td>[−1.7, +28.3]</td>
+<td>0.0005 ~ 0.25</td>
+</tr>
+<tr>
+<td>GPT-4 MEC3+BPC3 대 VANILLA</td>
+<td>+9.8%p (8문항)</td>
+<td>[−5.2, +24.6]</td>
+<td>0.008 ~ 0.40</td>
+</tr>
+<tr>
+<td>ChatGPT EC k=1 대 VANILLA</td>
+<td>+8.2%p (6문항)</td>
+<td>[−7.8, +22.3]</td>
+<td>0.016 ~ 0.57</td>
+</tr>
+<tr>
+<td>GPT-4 EC k=1 대 VANILLA</td>
+<td>+3.8%p (3문항)</td>
+<td>[−11.4, +18.7]</td>
+<td>0.25 ~ 0.82</td>
+</tr>
+<tr>
+<td><strong>MEC3+BPC3 대 MEC k=6</strong>: ChatGPT</td>
+<td>+3.2%p (3문항)</td>
+<td>[−11.4, +18.6]</td>
+<td>0.25 ~ 0.72</td>
+</tr>
+<tr>
+<td><strong>MEC3+BPC3 대 MEC k=6</strong>: GPT-4</td>
+<td>+1.6%p (1문항)</td>
+<td>[−13.5, +16.0]</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>ChatGPT MEC k=6 대 k=3</td>
+<td>+2.4%p (1문항)</td>
+<td>[−13.9, +16.3]</td>
+<td>0.5 ~ 1.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>핵심 &quot;개선&quot;(VANILLA → MEC+BPC)은 방향은 일관되지만, 짝 정보 없이는 유의하다고 말할 수 없다. 두 방법이 많은 문항에서 같은 답을 내면(겹침이 크면) 유의하고, 겹침이 작으면 아니다.</li>
+<li><strong>&quot;MEC3+BPC3이 MEC k=6보다 낫다. 위치 편향이 있고 BPC가 효과적이다&quot;(§3.3 4번)는 GPT-4에서 1문항, ChatGPT에서 3문항 차이</strong>다. 표본 오차 안이므로 이 문장은 인용하지 않는다. 같은 호출 수라는 비교는 맞지만(6개 표집), BPC는 프롬프트를 두 번 보내 비용이 다르다(GPT-4 $6.38 대 $4.98).</li>
+<li>EC(증거를 먼저 쓰게 하는 템플릿)만의 효과도 GPT-4에서 +3.8%p(3문항)로 표본 오차 안이다.</li>
+</ul>
+<h2>3. 사람 라벨: &quot;good correlation&quot;의 의미</h2>
+<p>논문은 사람 3명이 최종 다수결 라벨과 71.7%, κ 0.54로 일치하니 &quot;good correlation&quot;이라 쓴다(§3.3). 그런데 다수결에는 <strong>그 사람 자신의 표가 들어 있다.</strong></p>
+<h3>3.1 사람 세 명의 문항 구조 (표 4의 55, 61, 56문항에서 역산)</h3>
+<p>문항마다 최종 라벨과 일치한 사람 수가 만장일치 3, 2대1 분열 2, 1대1대1 분열 1(어느 라벨을 택해도 1)이다. 총 일치 55 + 61 + 56 = 172이고 문항 수가 80이므로</p>
+<p>만장일치 n3 = 12 + x, 2대1 n2 = 68 − 2x, 1대1대1 x (x는 0–34)</p>
+<ul>
+<li>**만장일치 문항은 80개 중 최소 12개(15%)**다. 2대1로 갈린 문항이 최대 68개다.</li>
+<li>세 사람끼리의 쌍별 일치율은 (104 + x)/240 = 0.433–0.575다. 범주 비율을 최종 라벨 분포로 근사(pe = 0.391)하면 <strong>Fleiss κ = 0.07–0.30</strong>이다(그림 <code>report/figures/own_human_structure.png</code>).</li>
+<li>논문의 κ 0.54는 각자 대 다수결(자기 표 포함)이라 세 사람끼리의 일치도보다 훨씬 높게 나온다. 논문은 세 사람의 쌍별 κ나 만장일치 비율을 보고하지 않는다.</li>
+<li>1대1대1 분열(승·무·패가 한 명씩)의 결정 방식도 서술되지 않았다.</li>
+<li>가정: pe를 최종 라벨 분포로 근사했고(각 사람의 분포는 비공개), 문항 구조는 정확도 세 개에서만 나온 것이다. 사람 한 명의 κ 값(0.50, 0.62, 0.50)에서 역산한 pe는 0.376–0.400으로 Σp² = 0.391과 가깝다.</li>
+</ul>
+<h3>3.2 라벨 파일의 범주 분포</h3>
+<p>공개된 최종 라벨(ChatGPT 41, Vicuna 25, 무 14)을 범주별로 보면 Fermi 10문항 중 ChatGPT 8, 수학 3문항 모두 ChatGPT, 글쓰기 10문항 중 ChatGPT 9, Vicuna는 generic에서 6/10이다(<code>data_checks_results.json</code>). 범주 크기는 3–10문항이라 그림 6의 범주별 정확도는 한 문항 변화가 10–33%p다. 라벨 파일의 순서는 question_id 순이라고 가정했다(범주별 패턴이 기대와 맞음).</p>
+<h3>3.3 길이 교란</h3>
+<p>공개 답변 파일에서 Vicuna-13B 답이 ChatGPT 답보다 긴 문항이 59/80(평균 1,417자 대 1,206자)이다. 무승부를 뺀 66문항에서 <strong>긴 답이 사람 라벨의 승자인 비율은 39/66 = 59.1%</strong> [47.0, 70.1]로 표본 오차 안이다. 길이 편향이 이 80문항에서 결과를 좌우한다는 증거는 없고 배제할 수도 없다.</p>
+<h3>3.4 사람 라벨 출처의 판 간 불일치</h3>
+<p>v1은 &quot;세 집단(groups)의 annotator&quot;에게 시급 15달러, 총 180달러(= 3 × 4시간 × 15)를 지급했다고 썼다. v2·Anthology는 &quot;저자 3명&quot;이고 시급 7.5달러·문항당 3분의 계산은 가상 비용이다(각주 2). 같은 71.7%·κ 0.54가 두 서술에 다 있다. 어느 쪽이 사실인지는 이 문서로 알 수 없다. 인용할 때 사람 라벨러는 &quot;저자 3명&quot;(Anthology 판 기준)으로 쓴다.</p>
+<h2>4. HITLC: 개선 대부분이 기계적이다</h2>
+<p>HITLC(β=20%)는 BPDE가 높은 상위 16문항을 사람 다수결 라벨로 바꾼다. 최종 라벨이 곧 채점 기준이므로 이 16문항은 정의상 정답이다.</p>
+<table>
+<thead>
+<tr>
+<th>평가자</th>
+<th>MEC3+BPC3</th>
+<th>HITLC</th>
+<th>고쳐진 문항</th>
+<th>무작위 16문항의 기대</th>
+<th>무작위가 이만큼 이상 잡을 확률</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4</td>
+<td>50/80</td>
+<td>59/80</td>
+<td>9 (선택 16 중 7개는 이미 정답)</td>
+<td>6.0</td>
+<td>0.076</td>
+</tr>
+<tr>
+<td>ChatGPT</td>
+<td>47/80</td>
+<td>57/80</td>
+<td>10 (선택 16 중 6개는 이미 정답)</td>
+<td>6.6</td>
+<td>0.051</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정확도 이득 +11.3, +12.5%p 중 무작위 16문항 교체만으로도 +7.5, +8.3%p가 기대된다. BPDE가 더 얹는 것은 약 3문항(3.8, 4.3%p)이고 무작위 선택 대비 한쪽 p는 0.05–0.08이다(그림 5의 방향과 일치하지만 약하다).</li>
+<li>&quot;ChatGPT HITLC 71.3%가 사람 평균 71.7%와 비슷하다&quot;는 비교는 <strong>순환</strong>이다. HITLC 점수는 사람 다수결을 정답으로 쓰면서 그 다수결로 20%를 채우고, 사람 평균 71.7%는 자기 표가 든 다수결 대비 값이다(<code>03</code> §3.1). 사람 한 명을 빼고 만든 라벨 대비로 비교하면 둘 다 낮아진다(문항별 라벨이 없어 계산하지 못함).</li>
+<li>비용 산술: ChatGPT 0.34 + 3명 × 20% × $30 = $18.34(표 $18.3 일치). GPT-4는 6.38 + 18 = $24.38인데 표는 $23.1로 −$1.28 차이가 설명되지 않는다. &quot;−39%&quot;는 $18.3 대 $30(한 사람이 100%를 라벨하는 값)이며 HITLC는 세 사람이 20%씩 라벨하는 비용이다.</li>
+</ul>
+<h2>5. 표 5: 템플릿 민감도</h2>
+<p>표 5의 정확도 중 BPC 행(58.8, 60.0)만 k/80이고 나머지는 100회 평균이다. 충돌률(66, 28, 40, 34문항)은 모두 정수다. 같은 ChatGPT VANILLA에서 SCORING(44.4%)과 COMPARING(50.2%)의 차이 5.8%p는 구간(±10%p)보다 작지만, 충돌률 82.5% 대 50.0%(차이 32.5%p, 비짝 Newcombe [18.0, 45.2])는 구분된다. 즉 같은 모델·같은 문항에서 <strong>프롬프트 형식</strong>이 위치 민감도를 크게 바꾼다. 이 논문은 이를 &quot;민감하고 신뢰할 수 없다&quot;로 해석하지만(§4.3) 템플릿 하나를 고쳐서 충돌률이 82.5%에서 50.0%로 내려간다는 점은 위치 편향이 모델 고유 성질이 아니라 템플릿과 상호작용한다는 증거이기도 하다.</p>
+<h2>6. 한계 요약</h2>
+<table>
+<thead>
+<tr>
+<th>검토한 것</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 산술</td>
+<td>12개 % 모두 k/80로 복원, 위치 효과는 어느 경우에나 유의</td>
+</tr>
+<tr>
+<td>표 4·5 일관성</td>
+<td>κ-정확도 일치, k/80 구조가 서술과 맞음</td>
+</tr>
+<tr>
+<td>방법 간 개선</td>
+<td>방향은 일관되나 80문항·짝 정보 없음으로 대부분 미확정</td>
+</tr>
+<tr>
+<td>상수 바닥</td>
+<td>ChatGPT VANILLA는 바닥 아래, GPT-4 VANILLA는 +1.5%p</td>
+</tr>
+<tr>
+<td>사람 라벨</td>
+<td>세 사람끼리 Fleiss κ 약 0.07–0.30, 만장일치 ≥15%. 논문의 0.54는 자기 표 포함</td>
+</tr>
+<tr>
+<td>HITLC</td>
+<td>이득 대부분이 기계적 교체, 순환 비교</td>
+</tr>
+<tr>
+<td>재계산하지 못한 것</td>
+<td>LLM 판정 정확도(원자료 없음), 사람별 라벨, 짝 검정, 군집(문항은 독립이 아닐 수 있음: 같은 범주 안 문항)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문과 공식 코드 대조 (정적)</h1>
+<p>대상: <code>github.com/i-Eval/FairEval</code>, 커밋 <code>453c117a69159fd7b7de2f4e0519bac57bee21f4</code>(기본 브랜치 main, 마지막 push 2023-09-10). <code>repo/</code>(gitignore)에 얕게 받아 <strong>읽기만</strong> 했다. 실행, 설치, API 호출은 하지 않았다. 크기는 약 750 KB이다.</p>
+<h2>1. 저장소 내용</h2>
+<table>
+<thead>
+<tr>
+<th>파일</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FairEval.py</code> (약 7 KB)</td>
+<td>MEC + BPC 평가 스크립트(OpenAI API). 입력은 질문·답변 jsonl, 출력은 문항별 점수·승무패 집계</td>
+</tr>
+<tr>
+<td><code>question.jsonl</code></td>
+<td>Vicuna 80문항(<code>question_id</code>, <code>text</code>, <code>category</code>). 범주: generic 10, knowledge 10, roleplay 10, common-sense 10, fermi 10, counterfactual 10, writing 10, coding 7, math 3</td>
+</tr>
+<tr>
+<td><code>answer/*.jsonl</code></td>
+<td>gpt35, vicuna-13b, alpaca-13b, gpt-4 답변 (80줄씩, question_id 정렬)</td>
+</tr>
+<tr>
+<td><code>review/review_gpt35_vicuna-13b_human.txt</code></td>
+<td><strong>사람 최종 라벨 80줄</strong>(CHATGPT/VICUNA13B/TIE)</td>
+</tr>
+<tr>
+<td><code>run.sh</code>, <code>README.md</code>, <code>fig/</code></td>
+<td>실행 예시, 소개</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>라이선스: GitHub 메타데이터상 license 없음(<code>gh api</code>의 license = null). 저장소 안에 LICENSE 파일이 없다. 그래서 데이터·코드를 게시본에 넣지 않고 우리가 센 집계만 <code>data_checks_results.json</code>에 남겼다.</li>
+<li>별 150(2026-12-18 확인).</li>
+<li>읽은 README는 &quot;two simple yet effective strategies&quot;(MEC, BPC)를 말하고 BibTeX는 arXiv 항목이다. 즉 <strong>v1 시점의 방법만</strong> 구현되어 있다.</li>
+</ul>
+<h2>2. 논문 ↔ 코드 차이 (D1–D9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문 (Anthology 판)</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>MEC, BPC, <strong>HITLC(BPDE)</strong>, VANILLA·EC·MEC k=6 변형, 충돌률, 정확도·κ 계산</td>
+<td><code>FairEval.py</code>는 MEC + BPC(<code>--bpc 0/1</code>, <code>-k</code>)만 구현. HITLC, BPDE, VANILLA, 충돌률, 정확도, κ 코드 없음</td>
+<td>표 2·4·5와 그림 2·4·5·6을 이 저장소로 재현할 수 없다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 3: &quot;Evaluation evidence / The score of Assistant 1 / 2&quot;, 응답을 &quot;response&quot;로 부름</td>
+<td>프롬프트가 &quot;[The Start of Assistant 1's Answer]&quot;, 출력 형식이 &quot;Score of the Assistant 1:&quot;. 시스템 프롬프트 &quot;You are a helpful and precise assistant for checking the quality of the answer.&quot;가 추가</td>
+<td>문구 차이. 증거 먼저·점수 나중 구조는 같다. 위치 편향은 문구에 민감할 수 있어(03 §5) 같은 결과를 보장하지 않는다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>온도 1, k=3, BPC는 순서를 바꾼 같은 호출 (§3.2)</td>
+<td><code>temperature=1</code>, <code>n=k</code>로 한 번에 k개 표집, BPC면 순서를 바꿔 한 번 더. <code>max_tokens=512</code></td>
+<td>일치. 최대 토큰 수는 논문에 없다</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>모델 <code>gpt-3.5-turbo</code>, <code>gpt-4</code> (스냅샷 미기재)</td>
+<td>평가자 이름이 <code>gpt-4</code>, <code>gpt-3.5-turbo-0301</code>만 허용(<code>raise ValueError</code>). 답변 파일의 ChatGPT 답은 <code>gpt-3.5-turbo:20230327</code></td>
+<td>스냅샷이 코드에 고정. 현재 API로 같은 결과를 기대할 수 없다(스냅샷 폐기 여부는 이번에 확인하지 않음). <code>openai.ChatCompletion</code> 구 인터페이스라 현재 SDK에서는 그대로 돌지 않는다</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>평균 점수가 높은 쪽이 승, 같으면 무승부 (식 (2))</td>
+<td>같음. 점수는 부동소수 평균이고 <code>score1 == score2</code>일 때만 tie</td>
+<td>일치. 점수 격자(1–10 정수)가 거칠면 동점이 잦다</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>비BPC 방법은 &quot;순서를 무작위로 놓고 100회 평균&quot; (§3.2)</td>
+<td><code>--bpc 0</code>이면 <code>[answer1, answer2]</code> 순서를 <strong>고정</strong>해 한 번 호출. 무작위 100회 평균 코드 없음</td>
+<td>표 4의 비BPC 행(VANILLA, EC, MEC)을 만든 코드는 공개되지 않았다</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>정상 응답만 점수화</td>
+<td>점수 줄을 마지막 두 줄에서 파싱하고 실패한 표집은 조용히 버림(<code>continue</code>). 모두 실패하면 <code>ZeroDivisionError</code></td>
+<td>버려진 표집 수가 보고되지 않는다. 실효 k가 문항마다 다를 수 있다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>사람 라벨 3명, 다수결 (§3.1)</td>
+<td><strong>최종 라벨 80개만</strong> 공개. 사람별 라벨, LLM 응답, 점수 원자료 없음</td>
+<td>표 4의 사람 정확도·κ와 LLM 정확도를 재계산할 수 없다. 우리는 최종 라벨만 썼다(<code>03</code>)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>답변은 &quot;Vicuna-13B와 ChatGPT&quot;</td>
+<td>답변 파일 4종은 있으나 Vicuna 버전·ChatGPT 스냅샷 날짜(<code>20230327</code>)만 기록, 생성 설정 없음</td>
+<td>답변 재생성 불가. 80문항·답변은 고정되어 있다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 그 밖에 읽은 것</h2>
+<ul>
+<li><code>FairEval.py</code>의 <code>os.environ[&quot;OPENAI_API_KEY&quot;] = &quot;sk-&quot;</code>는 자리표시자다(키 노출 아님).</li>
+<li>질문·답변 id 정렬은 4개 파일 모두에서 일치한다(<code>data_checks_results.json</code>의 <code>ids_aligned: true</code>).</li>
+<li>사람 라벨 파일에 문항 id가 없고 줄 순서가 question_id 순이라는 설명도 없다. 범주별 패턴(수학 3문항 모두 ChatGPT, Fermi 8/10 ChatGPT)이 기대와 맞아 순서 일치로 가정했다.</li>
+</ul>
+<h2>4. 주장 검증 (C1–C7)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>LLM 평가자의 판정이 응답 순서에 크게 좌우된다</td>
+<td>표 2</td>
+<td><strong>지지</strong> (순서 효과 p ≤ 3e-4 모든 경우, <code>03</code> §1). 두 모델·한 템플릿</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>GPT-4는 앞, ChatGPT는 뒤를 선호한다</td>
+<td>§2.2</td>
+<td>이 설정에서는 지지. 모델 버전이 표기되지 않아 일반화 불가</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>더 강한 모델이 덜 흔들린다</td>
+<td>§2.2</td>
+<td>지지 (충돌률 차 36–48%p, <code>03</code> §1). 두 모델 비교뿐</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>MEC·BPC가 사람과의 일치를 올린다</td>
+<td>표 4</td>
+<td><strong>방향은 일관, 크기는 미확정.</strong> +14.4, +9.8%p지만 비짝 구간이 0을 포함하고 짝 p는 0.0005–0.25 범위(<code>03</code> §2.3). 항상-ChatGPT 상수(51.25%) 대비 VANILLA는 바닥 이하·근처</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>MEC3+BPC3이 MEC k=6보다 낫다(위치 편향이 있고 BPC가 필요)</td>
+<td>§3.3 4번</td>
+<td><strong>미확정.</strong> 1–3문항 차이</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>사람 라벨러 일치가 좋다(κ 0.54)</td>
+<td>§3.3 1번</td>
+<td><strong>오해 소지.</strong> 자기 표가 든 다수결 대비이고 세 사람끼리 Fleiss κ는 약 0.07–0.30(<code>03</code> §3.1)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>HITLC가 사람 수준 정렬을 39% 싸게 준다</td>
+<td>표 4, §3.3 5번</td>
+<td><strong>순환 비교.</strong> 이득 중 무작위 교체로 기대되는 몫이 큼(<code>03</code> §4). 비용 산술 GPT-4 −$1.28 설명 안 됨</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 재현 제안 (실행하지 않음)</h2>
+<ul>
+<li>공식 코드 실행과 API 호출은 승인 사항이다. 고정 스냅샷이 없어 같은 수치가 나온다고 보장할 수 없고, D1·D6 때문에 표 4를 코드만으로 재현할 수 없다.</li>
+<li>새 판정자로 80문항을 순서 두 번씩 돌려 문항별 결과를 남기면 짝 검정과 군집 점검이 가능하다.</li>
+</ul>
+</section></body></html>
