@@ -1,0 +1,785 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>UTBoost 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>UTBoost (arXiv:2506.09289) 분석 리포트</h1>
+<p class="meta">Yu, Zhu, He, Kang(CUHK-Shenzhen, UIUC) · ACL 2025 본회의(2025.acl-long.189, 3762–3774쪽) · 분석 판 ACL Anthology PDF(arXiv는 v1만 있고 본문 수치 동일) · 공식 코드 MIT(정적으로만 읽음) · 부록 표·공식 저장소 파일·SWE-bench/experiments 해결 목록으로 재계산 · 분석일 2026-12-18 · 논문 그림은 게재하지 않음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>확인된 것:</strong> 확정 보강 테스트 36개 인스턴스(Lite 24, Verified 26, 겹침 14; 논문은 Lite 23)와 파서로 바뀐 주석 164·271건은 공식 저장소 파일로 정확히 재현됩니다. 오답 패치 합계 176·169는 에이전트별 로그가 없어 재현되지 않습니다.</li>
+<li><strong>분모:</strong> 28.4%(170/599)와 15.7%(92/584)는 보강 대상 인스턴스의 통과 패치 중 비율입니다. 부록 표의 원래 점수 합으로 나눈 리더보드 전체 통과 패치의 오답은 Lite 4.55% [3.9, 5.3], Verified 2.15% [1.8, 2.5]입니다.</li>
+<li><strong>순위:</strong> 목록 위치 기준 변화는 17과 12(논문 18과 11), 동점을 같은 순위로 보면 20과 13. 원래 리더보드를 에이전트별 해결 목록으로 짝지으면 이웃 순위 쌍 43개 중 McNemar p&lt;0.05는 3개와 5개(Holm 후 1개씩)이고 논문이 센 순서 반전 10쌍은 모두 구분되지 않던 이웃입니다(p ≥ 0.71). Verified 1·2위는 b=44, c=40, p=0.74.</li>
+<li><strong>생성 테스트의 오류율은 없습니다.</strong> 플래그를 두 저자가 합의로 걸렀을 뿐 기각 건수·일치도가 없고, 오라클은 정답 쪽 실패도 같은 버킷으로 플래그합니다. 확정 36개는 공개 후보 38,552행과 글자 그대로 같은 것이 0개입니다. 원래 통과한 패치만 다시 검사하므로 점수 상승은 0/89이고 거짓 실패는 측정되지 않습니다.</li>
+<li><strong>내부 불일치(경미):</strong> 36 ≠ 23 + 26, 54.6% 대 54.7%, 176 = 170 + 64 − 58(설명 없음), 표의 점수 감소 합 157·161 대 합계 176·169.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>패치 실행, 하네스·도커, 생성 테스트 실행, 모델 호출, 설치는 하지 않았습니다.</strong> 공개 파일 약 100 MB 미만을 수 초, 메모리 15 MB로 재계산했습니다.</li>
+<li><strong>공개된 것:</strong> 코드(MIT), 확정 보강 테스트와 후보 생성물, 수정 주석. <strong>공개되지 않은 것:</strong> 에이전트별 평가 로그.</li>
+<li><strong>재현하려면</strong> 보강 테스트를 정답·원래 통과 패치에 하네스로 실행해야 하며 이 저장소 규칙상 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. UTBoost 논문 분석</h1>
+<p><em>UTBoost: Rigorous Evaluation of Coding Agents on SWE-Bench</em> (Yu, Zhu, He, Kang; CUHK-Shenzhen, UIUC). ACL 2025 본회의(Volume 1: Long Papers, 3762–3774쪽, Vienna), Anthology <code>2025.acl-long.189</code>, DOI 10.18653/v1/2025.acl-long.189. 분석 판은 Anthology PDF(13쪽, 쪽 위에 &quot;July 27 - August 1, 2025 ©2025 Association for Computational Linguistics&quot;)이고 분석일은 2026-12-18입니다. 쪽 번호는 모두 논문 본문 표기(3762–3774)를 씁니다.</p>
+<h2>0. 판본</h2>
+<ul>
+<li>arXiv에는 <strong>v1(2025-06-10)만</strong> 있습니다(abs 페이지와 API에서 v2·v3는 404). 제목은 같고 <code>journal_ref</code>가 &quot;ACL 2025&quot;입니다.</li>
+<li>v1 PDF와 Anthology PDF를 단어 단위로 비교하면(<code>pdftotext</code> 원문 8,388 대 8,369 단어) 본문, 숫자, 표 1·2의 차이가 없고, 단 배치(두 단 흐름, 쪽 머리글, 목록 위치)만 다릅니다. 따라서 숫자 주장은 두 판에서 같습니다. v1은 <code>.scratch/</code>에만 두고 Anthology 판만 <code>paper/</code>에 둡니다.</li>
+<li>초록의 &quot;36 task instances … 345 erroneous patches&quot;는 본문과 같습니다(345 = 176 + 169).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>SWE-Bench의 해결 판정은 사람이 쓴 PR 테스트 통과 여부입니다. 그 테스트가 좁으면 잘못된 패치가 통과로 기록되고(§1, 목록 1–4의 seaborn-3010 예), 판정 파이프라인의 정규식 파서가 줄 걸친 테스트 이름을 못 읽으면 FAIL_TO_PASS·PASS_TO_PASS 주석 자체가 틀립니다(§3.4, 목록 5–7). 이를 고쳐 리더보드를 다시 계산합니다.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>부품</th>
+<th>내용</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>오라클</td>
+<td>정답 패치를 적용한 프로그램 P와 생성 패치를 적용한 P′가 같은 입력 T에서 같은 결과여야 한다는 intramorphic relation P(T)=P′(T). 정답 패치가 기준</td>
+<td>§3.1, 그림 1</td>
+</tr>
+<tr>
+<td>흐름</td>
+<td>(1) 원래 테스트 Torig를 통과한 생성 패치만 고른다 (2) UTGenerator가 Taug를 만든다 (3) P(Taug)≠P′(Taug)이면 suspicious로 보고, 두 저자가 검토해 보강 테스트로 확정하면 원래 테스트에 더한다</td>
+<td>§3.2, 그림 2</td>
+</tr>
+<tr>
+<td>UTGenerator</td>
+<td>파일 수준 → 함수·클래스 수준 → 줄 수준 위치 찾기(Agentless 방식), 그다음 주변 x=10줄 문맥으로 테스트와 의존성 생성. GPT-4o(gpt-4o-2024-08-06) 하나</td>
+<td>§3.3, §4.1, 그림 3</td>
+</tr>
+<tr>
+<td>표집</td>
+<td>위치 찾기 온도 0.8, top-3 파일. 생성은 온도 0에서 1개, 0.8·0.9·0.99에서 각 20개</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>사람 검토</td>
+<td>&quot;소프트웨어 테스트 경력 4년의 두 저자&quot;가 불일치를 보고 합의로 &quot;커버리지 부족 때문인가&quot;를 판정</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>개선 파서</td>
+<td>큐로 이전 줄을 들고 있다가 여러 줄 테스트 이름을 정규식으로 맞춤. 주석 PASS_TO_PASS·FAIL_TO_PASS를 다시 수집</td>
+<td>§3.4, 목록 6–7</td>
+</tr>
+<tr>
+<td>비용</td>
+<td>인스턴스당 평균 $1.6, 평가에 클라우드 300시간</td>
+<td>§4.1</td>
+</tr>
+</tbody>
+</table>
+<p>대상은 SWE-Bench Lite(300)와 Verified(500)이고, 패치는 공식 <code>swe-bench/experiments</code>의 제출물, 원래 리더보드는 2024-12-15 판(Lite 44개, Verified 45개 에이전트; 패치를 내지 않은 제출은 제외)입니다(부록 A).</p>
+<h2>3. 결과와 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장(번호는 이 문서에서 붙임)</th>
+<th>수치</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>U1 보강 테스트가 약한 인스턴스</td>
+<td>36개(Lite 23, Verified 26) → Lite 7.7%(23/300), Verified 5.2%(26/500)</td>
+<td>§1, §4.2</td>
+</tr>
+<tr>
+<td>U2 그 인스턴스의 통과 패치 중 오답</td>
+<td>Lite 28.4%(170/599), Verified 15.7%(92/584)</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>U3 인스턴스 분포</td>
+<td>django와 sympy가 오답 패치의 84.1%(143/170), 82.6%(76/92)</td>
+<td>§4.2, 그림 4</td>
+</tr>
+<tr>
+<td>U4 파서 주석 오류</td>
+<td>Lite 54.7%(164/300), Verified 54.2%(271/500)</td>
+<td>§4.3, 그림 5</td>
+</tr>
+<tr>
+<td>U5 파서로 새로 드러난 오답 패치</td>
+<td>Lite 64, Verified 79</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>U6 합계(테스트 + 파서)</td>
+<td>Lite 176, Verified 169</td>
+<td>§4.4</td>
+</tr>
+<tr>
+<td>U7 순위 변화</td>
+<td>Lite 18/44(40.9%), Verified 11/45(24.4%). Verified 1·2위(Amazon Q 55.0%, devlo 54.2%)가 갱신 뒤 53.6%로 공동 1위. Q는 7건, devlo는 3건이 오답</td>
+<td>§4.4, 부록 표 1·2</td>
+</tr>
+<tr>
+<td>U8 제한</td>
+<td>한 에이전트 이상이 해결한 인스턴스에만 테스트를 만들 수 있다(Lite 74.6%, Verified 81.6%). GPT-4o 하나만 사용</td>
+<td>한계 절</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문이 하지 않은 것(검증 모드에서 확인할 곳)</h2>
+<ol>
+<li><strong>생성 테스트 자체의 오류율이 없습니다.</strong> 불일치가 나온 후보 중 사람이 기각한 수, 두 검토자의 일치도, 기각 사유가 없습니다. 확정 36개만 보고합니다(<code>03</code> §5, <code>04</code> D6).</li>
+<li><strong>한 방향만 봅니다.</strong> 원래 테스트를 통과한 패치만 다시 검사하므로 통과 → 실패로만 바뀝니다. 부록 표에서 점수가 오른 에이전트는 Lite 0/44, Verified 0/45입니다(<code>03</code> §1). 오라클이 옳은 패치를 거절하는 경우(거짓 실패)는 이 설계로는 보이지 않습니다.</li>
+<li><strong>순위 변화에 불확실성이 없습니다.</strong> 짝지은 검정, 순위 구간, 이웃 순위 구분 가능성이 없습니다(<code>03</code> §3).</li>
+<li><strong>머리말 비율의 분모가 보강 대상 인스턴스에 한정됩니다.</strong> 28.4%와 15.7%는 &quot;문제가 발견된 인스턴스의 통과 패치&quot; 중 비율입니다. 리더보드 전체 통과 패치로 나누면 Lite 4.6%, Verified 2.1%입니다(<code>03</code> §2).</li>
+</ol>
+<h2>5. 한계와 논문 내부 점검</h2>
+<ul>
+<li>36개 = 23 + 26이 아닙니다(두 분할의 겹침 때문일 수 있음. 공식 저장소는 Lite 24, 겹침 14로 36을 맞춥니다, <code>04</code> D5).</li>
+<li>54.6%(서론·결론)와 54.7%(§4.3)가 같은 164/300입니다(정확값 54.67%). 15.7%는 92/584 = 15.75%, 74.6%는 224/300 = 74.67%로 내림입니다. 사소하지만 표기가 섞여 있습니다.</li>
+<li>176 = 170 + 64 − 58, 169 = 92 + 79 − 2로 맞추려면 두 방법의 겹침이 Lite에서 58건, Verified에서 2건이어야 하는데 설명이 없습니다.</li>
+<li>부록 표로 다시 센 순위 변화는 Lite 17(논문 18), Verified 12(논문 11)이고 점수 감소 합은 157과 161(논문 176과 169)입니다(<code>03</code> §1). 정의(&quot;순위 변화&quot;)가 없습니다.</li>
+<li>&quot;정확 평가(rigorous)&quot;, &quot;first approach&quot;는 범위를 한정해야 합니다. 같은 시기 SWE-Bench+ (arXiv:2410.06992)가 같은 문제를 수동 검토로 지적했고 논문도 인용합니다(§5.2). 새 점은 자동 생성 테스트와 파서 수정이지 문제 발견이 아닙니다.</li>
+<li>Verified 설명에서 OpenAI 주석 기준은 &quot;테스트가 너무 구체적이거나 이슈와 무관한가&quot;와 &quot;이슈가 모호한가&quot;이고(§2) <strong>테스트 커버리지 부족은 기준이 아니었습니다.</strong> 결론의 &quot;93명 엔지니어가 놓친 26개&quot;는 다른 기준의 결함이므로 수동 검토의 실패로 읽으면 안 됩니다.</li>
+<li>코드와 보강 테스트(<code>augTest.json</code>)는 공개되었으나 에이전트별 평가 로그는 예시 한 개만 있어 U2, U6의 합은 독립적으로 재현되지 않습니다(<code>04</code> D8).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>선행</th>
+<th>하는 일</th>
+<th>UTBoost와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE-bench (Jimenez 외, ICLR 2024)</td>
+<td>PR 테스트(F2P, P2P)를 통과하면 해결</td>
+<td>평가 대상. 정규식 파서가 판정의 일부(§2)</td>
+</tr>
+<tr>
+<td>SWE-bench Verified (OpenAI 2024)</td>
+<td>93명이 테스트 범위·이슈 명확성을 주석해 500문항</td>
+<td>UTBoost는 그 500문항에서도 26개의 약한 테스트를 찾았다고 주장. 주석 기준은 &quot;너무 구체적인 테스트&quot;이지 부족한 커버리지가 아님(논문 §2)</td>
+</tr>
+<tr>
+<td>EvalPlus (Liu 외, NeurIPS 2023)</td>
+<td>HumanEval·MBPP에 타입 인식 변이 입력으로 테스트 보강</td>
+<td>같은 발상(테스트 보강). 저장소 단위 과제는 테스트를 넣을 위치를 모르므로 직접 적용 불가라고 §5.1이 설명</td>
+</tr>
+<tr>
+<td>Aleithan 외 (SWE-Bench+, arXiv:2410.06992), Chen·Jiang (arXiv:2410.12468)</td>
+<td>통과 패치를 수동으로 검토해 오답을 찾음(각각 한 에이전트, 상위 10개)</td>
+<td>UTBoost는 자동화로 &quot;새 제출에도 적용되는 보강 테스트&quot;를 만듦(§5.2). 이 저장소의 135번 분석(<code>swebench_plus/</code>)이 같은 문제를 수동 판정 쪽에서 다룸</td>
+</tr>
+<tr>
+<td>Agentless (Xia 외, FSE 2025)</td>
+<td>위치 찾기 → 수리의 단순 구조</td>
+<td>UTGenerator의 구조(§3.3, 한계 절). 이 저장소: <code>agentless/</code></td>
+</tr>
+<tr>
+<td>Intramorphic testing (Rigger·Su, Onward! 2022)</td>
+<td>원본과 수정한 시스템의 출력이 같아야 한다는 관계로 오라클 문제를 푸는 테스트</td>
+<td>정답 패치를 참조 구현으로 보는 형식. &quot;실세계 소프트웨어 평가에 처음&quot;이라는 주장(§3.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3단계 위치 찾기(파일, 함수·클래스, 줄)</td>
+<td>Agentless</td>
+</tr>
+<tr>
+<td>테스트 생성 프롬프트와 diff 출력 형식</td>
+<td>Agentless의 repair 단계(<code>genTest.py</code>가 이를 수정)</td>
+</tr>
+<tr>
+<td>불일치 → 사람 검토 → 확정</td>
+<td>논문 자체의 절차. 형식화된 기준 없음</td>
+</tr>
+<tr>
+<td>파서 수정</td>
+<td>SWE-bench 하네스(커밋 4c21a48)의 <code>log_parsers.py</code> 패치</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌과 이 저장소의 분석</h2>
+<p>세 층으로 보면 UTBoost는 <strong>&quot;숨은 테스트 통과&quot; 층을 확장 테스트로 다시 검사하는 연구</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>층</th>
+<th>연구</th>
+<th>수치</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 에이전트가 만든 테스트 → 숨은 테스트</td>
+<td><code>swebench_test_overfitting/</code> (FSE Companion 2026)</td>
+<td>생성 재현 테스트 통과 중 21.8% 숨은 테스트 실패, 반대 방향(거짓 실패)도 21.5%</td>
+<td>생성 테스트가 양방향으로 틀림을 보임. UTBoost는 생성 테스트의 오류율을 보고하지 않음</td>
+</tr>
+<tr>
+<td>2. 숨은 테스트 통과 → 개발자 테스트·차분 테스트</td>
+<td><code>swebench_solved_issues/</code> (ICSE 2026, PatchDiff)</td>
+<td>해결 패치의 7.8%가 개발자 테스트 전체에서 실패, 29.6%가 정답과 다르게 동작</td>
+<td>UTBoost의 U2·U6과 같은 현상을 다른 방법(LLM 차분 테스트)으로 셈. 같은 Verified지만 에이전트가 다름</td>
+</tr>
+<tr>
+<td>3. 벤치마크 신호 자체</td>
+<td><code>swebench_illusion/</code> (ICSE-SEIP 2026)</td>
+<td>이슈 본문만으로 정답 파일 맞히기가 Verified 60–76%</td>
+<td>평가 대상 문항의 기억 가능성. UTBoost와 직교</td>
+</tr>
+<tr>
+<td>인접</td>
+<td><code>agentless/</code>, <code>swe_bench/</code>, <code>tdd_codegen_theory/</code>(거짓 통과 이론), <code>validation_evidence/</code>(검증 증거의 성격)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>같은 묶음</td>
+<td><code>swebench_plus/</code>(135)</td>
+<td></td>
+<td>수동 판정 쪽. README가 있으면 인용 카드만 읽을 것(이 분석은 고치지 않음)</td>
+</tr>
+</tbody>
+</table>
+<p>세 연구의 거짓 통과 수치는 <strong>분모와 모집단이 달라 직접 비교할 수 없습니다.</strong> UTBoost: 보강 대상 인스턴스의 통과 패치 중 28.4%/15.7%, 전체 통과 패치 중 4.6%/2.1%(우리 재계산). PatchDiff: 해결 패치 877개(세 도구) 중 7.8%/29.6%.</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/CUHK-Shenzhen-SE/UTBoost</td>
+<td>MIT</td>
+<td>별 36, 마지막 push 2025-08-12, 커밋 4f32782 (25개 커밋), 정적으로만 읽음. 저장소 크기 약 19 MB, 이 폴더의 <code>repo/</code>(gitignore)에 얕게 clone</td>
+</tr>
+<tr>
+<td>미러</td>
+<td>github.com/uiuc-kang-lab/UTBoost</td>
+<td>MIT</td>
+<td>별 0, 마지막 push 2025-07-14</td>
+</tr>
+<tr>
+<td>보강 데이터</td>
+<td>Hugging Face <code>Bertsekas/SWE-Bench_{Lite,Verified}_UTBoost</code></td>
+<td>미확인</td>
+<td>README가 안내. 받지 않았음</td>
+</tr>
+<tr>
+<td>보강 테스트 목록</td>
+<td><code>repo/assets/useful_scripts/augTest.json</code> (83 KB, 36개)</td>
+<td>MIT(저장소)</td>
+<td>재계산에 사용</td>
+</tr>
+<tr>
+<td>생성 후보</td>
+<td><code>repo/assets/useful_scripts/dir_generated_test_cases.zip</code> (압축 11 MB, 풀린 크기 약 50 MB)</td>
+<td>MIT</td>
+<td><code>data/gen/</code>에 풀어서 건수와 유사도만 계산</td>
+</tr>
+<tr>
+<td>파서 수정 주석</td>
+<td><code>repo/update_SWE_Bench/updated_parser_test_instance_dict{,_verified}.json</code></td>
+<td>MIT</td>
+<td>164, 271건</td>
+</tr>
+<tr>
+<td>에이전트별 해결 목록</td>
+<td>SWE-bench/experiments <code>evaluation/{lite,verified}/&lt;폴더&gt;/results/results.json</code></td>
+<td>저장소 라이선스에 따름</td>
+<td>107개 파일 합 1.8 MB를 받아 짝지은 검정에 사용(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>원문</td>
+<td>arXiv v1 abs 라이선스 CC BY 4.0, Anthology PDF &quot;©2025 ACL&quot;</td>
+<td></td>
+<td>그림 게시 불가(README)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>모든 값은 <code>analysis/recompute.py</code>(논문 부록 표와 공식 저장소 정적 파일)와 <code>analysis/paired_ranks.py</code>(SWE-bench/experiments의 공개 해결 목록)에서 나왔고 결과는 <code>recompute_results.json</code>, <code>paired_results.json</code>, <code>experiments_map.json</code>에 있습니다. 실행은 각각 수 초, 최대 메모리 15 MB입니다. 모델 호출, 하네스·도커 실행, 생성 테스트 실행, 피클 열기는 하지 않았습니다(피클은 문자열만 정규식으로 읽음).</p>
+<h2>1. 부록 표 1·2 재계산</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>Lite (44개 에이전트, 300문항)</th>
+<th>Verified (45개, 500문항)</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점수가 k/n의 정수 격자에 맞는가</td>
+<td>88칸 모두 맞음</td>
+<td>90칸 모두 맞음</td>
+<td>(표의 &quot;43.8&quot;은 43.80의 오기)</td>
+</tr>
+<tr>
+<td>갱신 뒤 점수가 바뀐 에이전트</td>
+<td>38</td>
+<td>43</td>
+<td>본문 &quot;ranking changes&quot;와 별개</td>
+</tr>
+<tr>
+<td>점수가 오른 에이전트</td>
+<td><strong>0</strong></td>
+<td><strong>0</strong></td>
+<td>설계상 통과 → 실패만 바뀜</td>
+</tr>
+<tr>
+<td>점수 감소의 합(패치 수)</td>
+<td><strong>157</strong></td>
+<td><strong>161</strong></td>
+<td>176, 169</td>
+</tr>
+<tr>
+<td>에이전트당 감소</td>
+<td>평균 3.6, 중앙 4, 최대 8</td>
+<td>평균 3.6, 중앙 4, 최대 8</td>
+<td></td>
+</tr>
+<tr>
+<td>표에 적힌 목록 위치가 바뀐 에이전트</td>
+<td><strong>17</strong></td>
+<td><strong>12</strong></td>
+<td>18, 11</td>
+</tr>
+<tr>
+<td>동점을 같은 순위로 본 경쟁 순위가 바뀐 에이전트</td>
+<td>20</td>
+<td>13</td>
+<td></td>
+</tr>
+<tr>
+<td>엄밀한 순서 반전 쌍(원래 a&gt;b, 갱신 뒤 a&lt;b)</td>
+<td>8</td>
+<td>2</td>
+<td></td>
+</tr>
+<tr>
+<td>원래 동점이 깨진 쌍 / 새로 동점이 된 쌍</td>
+<td>7 / 6</td>
+<td>8 / 4</td>
+<td></td>
+</tr>
+<tr>
+<td>Kendall tau-b (원래 대 갱신)</td>
+<td>0.976</td>
+<td>0.990</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>해석.</p>
+<ul>
+<li>논문의 &quot;ranking changes 18과 11&quot;은 표의 순위 열만으로는 재현되지 않습니다(17과 12). 표의 순위는 목록 위치이고 동점이 임의 순서로 풀려 있어 정의에 따라 17–20, 12–13입니다. 비율은 40.9%와 24.4%가 아니라 38.6–45.5%와 26.7–28.9%입니다(Verified 11은 표로 나올 수 없는 값). 정의를 밝히지 않은 숫자입니다(<code>04</code> C7).</li>
+<li>Verified 12는 짝수이고 6쌍의 단순 맞교대입니다. 11은 표로는 나올 수 없는 값입니다.</li>
+<li>점수 감소 합이 논문의 합(176, 169)보다 Lite 19, Verified 8 적습니다. 표의 에이전트 풀(44, 45개)이 합계의 풀과 다르거나 겹친 패치의 처리가 다르다는 가설을 세울 수 있으나 논문에서는 확인되지 않습니다. 아래 §4의 599·584 대조도 같은 방향입니다.</li>
+<li>Amazon Q와 devlo는 7건과 3건 감소로 275 → 268, 271 → 268이 되어 정확히 공동 1위입니다(논문 본문과 일치).</li>
+</ul>
+<h2>2. 머리말 비율의 분모</h2>
+<table>
+<thead>
+<tr>
+<th>비율</th>
+<th>값</th>
+<th>Wilson 95%</th>
+<th>분모의 뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>170/599 (Lite)</td>
+<td>28.4%</td>
+<td>[24.9, 32.1]</td>
+<td>보강 대상 인스턴스에서 원래 통과한 패치</td>
+</tr>
+<tr>
+<td>92/584 (Verified)</td>
+<td>15.75%(논문 15.7%)</td>
+<td>[13.0, 18.9]</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>감소 합 157 / 전체 통과 패치 3,447 (Lite)</td>
+<td><strong>4.55%</strong></td>
+<td>[3.9, 5.3]</td>
+<td>표 1의 원래 점수 합</td>
+</tr>
+<tr>
+<td>감소 합 161 / 7,504 (Verified)</td>
+<td><strong>2.15%</strong></td>
+<td>[1.8, 2.5]</td>
+<td>표 2의 원래 점수 합</td>
+</tr>
+<tr>
+<td>논문 합계 176 / 3,447, 169 / 7,504</td>
+<td>5.1%, 2.25%</td>
+<td></td>
+<td>합계를 쓸 때의 상한</td>
+</tr>
+<tr>
+<td>23/300, 26/500</td>
+<td>7.7%, 5.2%</td>
+<td>[5.2, 11.2], [3.6, 7.5]</td>
+<td>약한 테스트 인스턴스 비율</td>
+</tr>
+<tr>
+<td>23/224, 26/408</td>
+<td>10.3%, 6.4%</td>
+<td>[6.9, 14.9], [4.4, 9.2]</td>
+<td>한 에이전트 이상이 해결한 인스턴스(보강이 가능한 인스턴스)</td>
+</tr>
+<tr>
+<td>Lite 10.3% 대 Verified 6.4%</td>
+<td>Fisher 정확 p = 0.088</td>
+<td></td>
+<td>23/300 대 26/500은 p = 0.17</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_conditional_vs_population.png" alt="머리말 비율의 분모에 따른 차이" /></p>
+<p>해석. <strong>리더보드 전체 통과 패치 중 오답은 대략 2–5%이고, 28.4%와 15.7%는 &quot;문제가 발견된 인스턴스&quot;에서만 센 값입니다.</strong> 두 분할의 약한 테스트 비율 차이도 구분되지 않습니다. Verified가 사람 주석을 거쳤는데도 5.2%(보강이 가능한 인스턴스 기준 6.4%)라는 것이 UTBoost의 주된 실증이고, Lite와의 차이를 &quot;주석 덕분&quot;이라고 말하려면 이 p로는 부족합니다.</p>
+<h2>3. 순위 구분 가능성</h2>
+<h3>3.1 가장 유리한 쌍대 상황의 한계 (결정적 계산)</h3>
+<p>이웃 두 에이전트의 해결 수 차이가 d문항일 때, 불일치 문항이 모두 한쪽이어도(b=d, c=0) 정확 McNemar 양측 p는 2×0.5^d입니다. d=4이면 0.125, d=5이면 0.0625로 유의하지 않고 <strong>d≥6이 되어야 p&lt;0.05가 가능</strong>합니다. 원래 리더보드의 이웃 쌍 중 차이가 5문항 이하인 쌍은 Lite 39/43, Verified 30/44이고, Verified 1·2위(차이 4)는 최선의 경우에도 p ≥ 0.125였습니다. 이 한계는 에이전트별 문항 해결 자료 없이 표만으로 성립합니다.</p>
+<h3>3.2 실제 짝지은 자료 (SWE-bench/experiments)</h3>
+<p>공개 <code>results.json</code>의 해결 목록을 에이전트 행에 짝지었습니다(해결 수가 표와 정확히 같은 행만; Lite 44/44, Verified 44/45. Verified의 &quot;SWE-agent + Claude 3 Opus&quot;는 표 18.2%(91)인데 현재 저장소 목록은 79여서 뺐고, 해결 id는 모두 해당 분할의 id입니다). 원래(수정 전) 리더보드 기준입니다. 갱신 뒤 문항별 결과는 공개되지 않아 갱신 리더보드는 짝지어 볼 수 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Lite</th>
+<th>Verified</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이웃 순위 쌍 수</td>
+<td>43</td>
+<td>43</td>
+</tr>
+<tr>
+<td>짝지은 McNemar p &lt; 0.05 (Holm 전 / 후)</td>
+<td><strong>3 / 1</strong></td>
+<td><strong>5 / 1</strong></td>
+</tr>
+<tr>
+<td>이웃 쌍의 불일치 문항 수 b+c (중앙, 범위)</td>
+<td>52 (4–70)</td>
+<td>99 (7–125)</td>
+</tr>
+<tr>
+<td>이웃 쌍의 순이득이 0인 쌍</td>
+<td>6</td>
+<td>5</td>
+</tr>
+<tr>
+<td>모든 쌍(946) 중 p&lt;0.05</td>
+<td>706 (74.6%)</td>
+<td>788 (83.3%)</td>
+</tr>
+<tr>
+<td>문항 부트스트랩(B=2000) 순위 95% 구간 폭의 중앙</td>
+<td>8</td>
+<td>7</td>
+</tr>
+<tr>
+<td>1위의 순위 구간</td>
+<td>[1, 2]</td>
+<td>[1, 4]</td>
+</tr>
+<tr>
+<td>이웃 쌍에서 위 순위가 부트스트랩에서 이길 확률 ≥ 0.95 / ≥ 0.80</td>
+<td>3 / 5</td>
+<td>5 / 10</td>
+</tr>
+<tr>
+<td>1위 대 2위</td>
+<td>Globant 대 devlo, 순이득 3, b=34, c=31, p=0.80, 이길 확률 0.61</td>
+<td>Amazon Q 대 devlo, 순이득 4, b=44, c=40, p=0.74, 이길 확률 0.64</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_adjacent_pairs.png" alt="이웃 순위 쌍의 불일치 수와 순이득" /></p>
+<p><img src="figures/own_rank_intervals.png" alt="원래 순위의 부트스트랩 95% 구간(1–15위)" /></p>
+<ul>
+<li><strong>먼 순위는 구분되고(모든 쌍의 75–83%) 이웃 순위는 구분되지 않습니다.</strong> 유의한 이웃 쌍은 거의 낮은 순위(RAG 기준선 등)에 있고 상위권은 아닙니다(<code>report/figures/own_adjacent_pairs.png</code>).</li>
+<li>논문이 센 순서 반전 쌍을 원래 짝지은 자료로 보면 Lite 8쌍의 p는 0.71–1.0, Verified 2쌍은 0.92와 1.0이어서 <strong>반전된 쌍은 하나도 처음부터 구분되지 않았습니다</strong>(원래 차이 1–4문항). 즉 &quot;순위가 바뀌었다&quot;는 것은 이미 동점과 구별되지 않는 이웃들의 위치가 보정 하나로 재배열된 것입니다.</li>
+<li>그러나 보정이 순위 구조를 무너뜨리지는 않습니다. tau-b가 0.98–0.99이고 점수는 평균 1.2%p(Lite), 0.7%p(Verified) 내려갈 뿐입니다. 결론은 &quot;리더보드가 틀렸다&quot;가 아니라 &quot;이웃 순위에는 원래도 의미가 없었고 오라클 오류가 절대 점수를 1–2%p 올렸다&quot;입니다.</li>
+<li>부트스트랩은 같은 문항 집합에서 문항을 복원추출한 것입니다. 모델·제출 변동(시드, 실행 횟수)은 포함하지 않아 구간은 좁은 쪽입니다.</li>
+</ul>
+<h2>4. 보강 인스턴스와 저장소</h2>
+<p>공식 <code>augTest.json</code>(36개)을 <code>my_class_list_{lite,verified}.pkl</code>의 인스턴스 id 문자열(Lite 300, Verified 500, 피클은 열지 않음)과 맞췄습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>확정 36개 중 Lite / Verified / 둘 다</td>
+<td><strong>24</strong> / 26 / 14 (합집합 36 = 24 + 26 − 14)</td>
+<td>Lite 23, Verified 26</td>
+</tr>
+<tr>
+<td>django+sympy 몫: 보강 인스턴스 대 분할 전체</td>
+<td>Lite 17/24 = 70.8% 대 63.7%(Fisher p = 0.51), Verified 17/26 = 65.4% 대 61.2%(p = 0.84)</td>
+<td>오답 패치의 84.1%, 82.6%가 django·sympy (그림 4)</td>
+</tr>
+<tr>
+<td>공식 후보 파일의 인스턴스 수</td>
+<td>파일마다 224(Lite), 408(Verified)</td>
+<td>한 에이전트 이상 해결 74.6%(224/300), 81.6%</td>
+</tr>
+<tr>
+<td>보강 인스턴스에서 해결된 패치 합(현재 experiments 목록)</td>
+<td>Lite 555, Verified 561</td>
+<td>599, 584</td>
+</tr>
+<tr>
+<td>그 합의 전체 통과 패치 대비</td>
+<td>16.1%, 7.6%</td>
+<td></td>
+</tr>
+<tr>
+<td>에이전트별 감소 ≤ 보강 인스턴스 통과 수</td>
+<td>Lite 44/44, Verified 42/44(두 에이전트는 파서 효과; 짝지은 44개 중)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>해석. django·sympy 집중은 두 저장소의 분할 내 점유율(61–64%)보다 높으나 인스턴스 수준의 집중은 유의하지 않습니다(p 0.51, 0.84). 패치 수준 84%와 82.6%는 인스턴스당 통과 패치 수가 다르기 때문으로 보이며 &quot;취약한 저장소가 있다&quot;로 읽으려면 저장소 군집 구조를 더 봐야 합니다. 599와 584는 우리 재집계(555, 561)보다 44와 23 많은데, 합계 감소 차(19, 8)와 같은 방향으로 논문 합계가 더 큰 에이전트 풀이나 더 최근 제출을 쓴 것으로 보이지만 확인되지 않습니다(<code>04</code> D8).</p>
+<h2>5. 생성 테스트의 오류율은 얼마인가</h2>
+<p>논문에는 없습니다. 공개 파일로 가능한 점검만 했습니다(실행 없음).</p>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 후보 파일의 규모</td>
+<td>6개 폴더(Lite·Verified × 온도 0.8·0.9·0.99), 후보 38,552행, 그중 비어 있지 않은 것 28,340(73.5%). 인스턴스당 약 61개 후보(파일 20·21·20개), 논문의 &quot;1 + 20 + 20 + 20&quot;과 일치</td>
+</tr>
+<tr>
+<td>확정 36개가 후보와 글자 그대로 같은가</td>
+<td><strong>0/36</strong></td>
+</tr>
+<tr>
+<td>추가된 줄 집합의 Jaccard 최대값(가장 닮은 후보)</td>
+<td>중앙 0.55, 최소 0.08, 최대 0.92, 0.9 이상 1개, 0.5 미만 15개</td>
+</tr>
+<tr>
+<td>확정 테스트의 새 테스트 함수 이름이 어떤 후보에든 있나</td>
+<td>32/36 (온도 0.8: 28, 0.9: 31, 0.99: 28). 0.8에서 못 찾고 높은 온도에서만 찾은 것이 4개</td>
+</tr>
+<tr>
+<td>확정 테스트의 정적 모양</td>
+<td>추가 줄 중앙 27(최대 90), 기존 줄을 지우는 diff 15개(총 49줄), 테스트 파일 밖 변경 0개, 테스트 함수 새로 정의하지 않은 것 1개, 실패→통과 목록 총 43개(중앙 1)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>확정 테스트는 공개된 원시 후보와 같지 않습니다.</strong> 편집인지 다른 실행의 산출물인지 구분할 수 없으므로 &quot;사람이 고쳤다&quot;가 아니라 &quot;원시 후보에서 재현되지 않는다&quot;까지만 말할 수 있습니다. 어느 경우든 36개는 자동 생성물이 아니라 사람이 확정한 산출물이라 &quot;자동 테스트 보강&quot;의 정밀도는 보고되지 않았습니다.</li>
+<li>&quot;높은 온도가 추가 인스턴스를 찾았다&quot;(§4.1)는 4개 인스턴스가 높은 온도에서만 후보와 이름이 겹친다는 것과 합치합니다(4/36).</li>
+<li><strong>오라클 구현은 양방향으로 플래그를 세웁니다.</strong> <code>intramorphicTesting.py</code>는 정답 실행의 테스트별 상태 딕셔너리와 생성 패치 실행의 것을 통째로 비교하고, 키 집합이 다르면 별도로 세며, 값이 다르면 정답이 FAIL이고 패치가 PASS여도 플래그합니다. 즉 <strong>새 테스트가 정답 패치에서 실패하는 경우(테스트 오류)와 생성 패치가 틀린 경우가 같은 버킷</strong>입니다. 둘을 가르는 것은 두 저자의 검토뿐입니다.</li>
+<li>정답 실행 로그는 하나(<code>gold-366</code>)이고 재실행이 없어 불안정한 테스트(flaky)를 걸러 내지 못합니다.</li>
+<li><strong>한 방향 설계:</strong> 원래 테스트를 통과한 패치만 다시 검사하므로 점수는 내려가기만 합니다(§1: 0/89 상승). 이웃 연구가 보여 준 반대 방향 오류(<code>swebench_test_overfitting/</code>의 거짓 실패 21.5%)는 이 설계에서 원리상 측정되지 않습니다. UTBoost의 점수 감소는 &quot;하한이 올라간 비율&quot;이 아니라 &quot;한쪽 방향 정정&quot;입니다.</li>
+</ul>
+<h2>6. 파서 주장</h2>
+<p>공식 저장소의 <code>updated_parser_test_instance_dict{,_verified}.json</code>은 **164건(Lite)과 271건(Verified)**으로 논문의 164/300, 271/500과 정확히 같고 모두 해당 분할의 id입니다. 저장소별로는 Lite django 84·sympy 69·requests 5·matplotlib 3·xarray 2·astropy 1, Verified django 179·sympy 68·xarray 8·matplotlib 7·requests 5·astropy 2·pylint 1·seaborn 1이고 그림 5의 막대 라벨(84, 69, … / 179, 68, …)과 맞습니다. 파서로 주석이 바뀐 인스턴스 중 확정 보강 인스턴스와 겹치는 것은 Lite 19, Verified 20입니다. 주석 오류가 &quot;54%&quot;라는 값은 맞지만, 그것이 판정 결과를 바꾼 몫(Lite 64, Verified 79개 패치)과 구분되어야 합니다. 이 두 수는 위의 표 합계(157, 161)와 분해할 수 없었습니다(에이전트별 로그 없음).</p>
+<h2>7. 결론: 이 논문의 수치를 어디까지 쓸 수 있나</h2>
+<ul>
+<li>약한 테스트의 존재(36개 인스턴스)와 파서 결함(164, 271건)은 공개 파일로 확인됩니다.</li>
+<li>오답 패치 수(176, 169)는 에이전트별 로그가 없어 독립 재현되지 않고, 부록 표의 점수 감소 합(157, 161)보다 큽니다.</li>
+<li>순위 변화는 정의가 없고 구분 가능성이 없습니다.</li>
+<li>생성 테스트의 오류율은 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조(D1–D8)와 주장 검증(C1–C8)</h1>
+<p>공식 저장소 <code>CUHK-Shenzhen-SE/UTBoost</code> 커밋 4f32782(2025-08-12, MIT)를 <code>repo/</code>에 얕게 clone하고 정적으로만 읽었습니다. 실행, 설치, API 호출은 하지 않았습니다.</p>
+<h2>1. 논문 ↔ 코드 차이</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드·공개 파일</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>오라클은 P(T)=P′(T)(§3.1)</td>
+<td><code>intramorphicTesting.py</code>: 정답 실행과 패치 실행의 파서 출력(테스트별 상태 딕셔너리 전체)을 비교. 키 집합이 다르면 별도 버킷, 값이 다르면 방향에 관계없이 플래그</td>
+<td>논문의 서술보다 넓음. F2P·P2P 목록이 아니라 로그에 나온 모든 테스트가 대상이라 원래 목록 밖의 테스트(불안정, 환경 의존)가 플래그를 만들 수 있음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>정답 패치를 기준 구현으로 사용</td>
+<td>정답 실행 로그는 <code>log4test/gold-366</code> 하나이고 재실행 없음</td>
+<td>불안정한 테스트 처리 없음. 논문도 언급하지 않음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>위치 찾기 온도 0.8, top-3, 문맥 10줄, GPT-4o(2024-08-06), 생성은 1 + 20·3 (§4.1)</td>
+<td><code>results_1/location/args.json</code>(temperature 0.8, top_n 3, context_window 10, model gpt-4o-2024-08-06), 후보 폴더 3개 온도(0.8/0.9/0.99, 파일 20/21/20개)</td>
+<td>일치. 온도 0 폴더는 공개되지 않음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>보강이 가능한 인스턴스 = 한 에이전트 이상 해결(Lite 224, Verified 81.6%)</td>
+<td>후보 파일의 인스턴스 수 224, 408(= 81.6%)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>확정 36개 = Lite 23 + Verified 26</td>
+<td><code>augTest.json</code> 36개, 이 중 <strong>Lite 24</strong>, Verified 26, 겹침 14</td>
+<td>Lite 수 1 차이(7.7% 대 8.0%). 저장소가 논문 이후 갱신되었을 가능성(마지막 push 2025-08-12)이나 확인 불가</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;두 저자가 검토해 확정&quot; (§4.1)</td>
+<td>확정 테스트가 공개된 원시 후보와 글자 그대로 같은 것이 0/36, 가장 닮은 후보와의 줄 집합 Jaccard 중앙 0.55</td>
+<td>사람의 편집 단계(또는 공개되지 않은 다른 실행)가 있고 기각 건수, 기준, 일치도는 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>파서 주석 164/300, 271/500 (§4.3)</td>
+<td><code>updated_parser_test_instance_dict{,_verified}.json</code>이 164, 271건, 저장소 분포가 그림 5와 일치</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>합계 176, 169, 599·584, 순위 18·11</td>
+<td>에이전트별 평가 로그가 없음(<code>log4test/</code>에 정답 한 건과 RAG SWE-Llama 7B 한 에이전트 예시만). <code>intramorphicTesting.py</code>의 에이전트 목록은 주석 처리</td>
+<td>오답 패치 수와 순위 변화는 공개 파일만으로 재현되지 않음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>(해당 없음)</td>
+<td>README의 생성 안내 <code>agentless/repair/genTest.py</code>는 실제 경로 <code>UTGenerator/augtest/genTest.py</code>와 다름. arXiv 배지가 2505.09289(오기, 실제 2506.09289). 라이선스 MIT 표기는 <code>LICENSE</code>와 README 모두 있음</td>
+<td>경미한 문서 드리프트</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>36개 인스턴스에 약한 테스트가 있다</td>
+<td>§4.2</td>
+<td><strong>부분 확인</strong>: 확정 목록 36개는 공개되어 있고 인스턴스 id가 분할과 맞음. 보강 테스트가 실제로 정답 패치에서 통과하고 오답을 가르는지는 실행 없이 확인할 수 없음(R1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>보강 테스트가 오답 패치 170/92개를 잡았다</td>
+<td>§4.2</td>
+<td><strong>독립 재현 불가</strong>(D8). 분모의 성격이 선택적(보강 인스턴스에 한정). 전체 통과 패치 기준으로는 4.6%/2.1%(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>파서 결함이 주석의 54%를 틀리게 했다</td>
+<td>§4.3</td>
+<td><strong>수 재현</strong>(164, 271). 다만 주석이 바뀐 인스턴스 중 판정 결과가 바뀐 몫은 별도(64, 79개 패치)이고 합계와의 분해가 불가</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>django·sympy가 오답 패치의 84.1%·82.6%</td>
+<td>§4.2</td>
+<td><strong>인스턴스 수준에서는 분할 점유율과 구분되지 않음</strong>(p 0.51, 0.84). 패치 수준 값은 재현 불가</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>리더보드가 Lite 18개, Verified 11개 바뀜</td>
+<td>§4.4</td>
+<td><strong>표로 재현되지 않음</strong>(17과 12; 동점 처리에 따라 17–20, 12–13). 반전된 쌍 10개는 모두 원래도 구분되지 않던 이웃(짝지은 p ≥ 0.71)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Verified 1·2위가 공동 1위가 되었다</td>
+<td>§1, §4.4</td>
+<td><strong>산술 확인</strong>(275 → 268, 271 → 268). 원래 1·2위도 구분되지 않았음(b=44, c=40, p=0.74)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>&quot;ranking changes&quot;의 비율 40.9%, 24.4%는 리더보드의 신뢰도 저하를 보인다</td>
+<td>RQ3</td>
+<td><strong>과함</strong>. 정의가 없고 구분 가능성 없는 이웃의 재배열이며 순위 상관은 0.98–0.99. 점수가 평균 1.2%p·0.7%p 내려감</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>&quot;첫 번째 자동 접근&quot;, &quot;엄밀한 평가(rigorous)&quot;</td>
+<td>제목, §5.2, 결론</td>
+<td><strong>범위 한정 필요</strong>. 한 방향(통과→실패) 정정이고 생성 테스트의 오류율·검토자 일치도가 없으며 GPT-4o 하나와 한 번의 실행</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
