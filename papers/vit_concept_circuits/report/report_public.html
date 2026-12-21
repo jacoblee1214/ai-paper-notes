@@ -1,0 +1,706 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ViT 개념 회로 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>&quot;World Knowledge&quot; in the Weights (arXiv:2609.09055) 분석 리포트</h1>
+<p class="meta">Chen, Li, Peng (Delaware, Virginia) · arXiv v1 (2026-09-08) · ECCV 2026 구두 (공식 목록 2026-12-21) · 공식 코드 github.com/deep-real/VisionCLT (커밋 b0806cd) · 분석일 2026-12-21 · arXiv 비독점 배포 라이선스(논문 그림 미게재) · 검증 모드</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 1의 대조가 약합니다.</strong> 무작위 개념 절제가 정확도를 +0.06(CLIP), −0.03(DINO), −0.04(ViT)나 움직입니다. 무작위 기준으로 다시 보면 CLIP −0.44, ViT −0.22로 뚜렷하지만 DINO는 −0.11이고 공동 활성만 쓴 대조(−0.01)와 원시 가중치(−0.06)는 그 흔들림 안입니다. 귀속 기반 선택과의 비교는 없습니다 (<code>03</code> §1).</li>
+<li><strong>표 2의 &quot;11.0% 향상&quot;은 SpLiCE 대비 절대 11 pp입니다.</strong> Waterbirds 분할이 적혀 있지 않아, 시험 분할(물새-육지 642장)이면 z = 4.2, 검증 분할(133장)이면 z = 1.9(p = 0.057)입니다. 4개 집단 중 2개만 보고하고, 무작위 절제가 최악 집단을 0.48에서 0.22로 낮춥니다 (<code>03</code> §2).</li>
+<li><strong>&quot;전역 회로는 가중치에서 입력과 무관하게 읽힌다&quot;는 식 (2)까지만 맞습니다.</strong> 표 1에서 잘 듣는 식 (3)은 데이터 통계를 곱합니다. 공개 노트북의 공동 활성은 식의 결합 확률이 아니라 N_st / N_t(조건부)이고 ImageNet 검증 50,000장에서 계산합니다 (<code>04</code> D1).</li>
+<li><strong>공개 학습 코드는 ImageNet 검증 분할로 CLT를 학습합니다</strong>(논문은 훈련 세트). 2.5억 토큰이면 검증 50,000장 × 50토큰으로 100 에폭입니다. 표 1·그림 5가 검증 클래스라면 평가 자료로 학습된 셈이나 릴리스 오기일 수 있습니다 (<code>04</code> D3).</li>
+<li><strong>무작위 초기화 모델 대조가 없습니다</strong>(Dead Salmons의 기준). 표 1·2 외 결과 코드와 체크포인트도 공개되지 않았고, 설명 분산은 눈대중 약 0.73, 시드 0개입니다 (<code>03</code> §5, <code>04</code> D5).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>모델 실행, 학습, 가중치·데이터 다운로드, API 호출은 하지 않았습니다.</strong> 공식 코드는 정적으로만 읽었습니다.</li>
+<li><strong>계산은 결정적 검산뿐입니다</strong>(numpy, scipy, 수 초, 메모리 약 13 MB).</li>
+<li><strong>재현하려면</strong> CLT 학습과 ImageNet이 필요해 워크스테이션 과제입니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_table1_vs_random.png" alt="표 1: 무작위 절제 대비 정확도 변화" /></p>
+<p><img src="figures/own_table2_wilson.png" alt="표 2: 최악 집단 정확도와 Wilson 구간" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: &quot;World Knowledge&quot; in the Weights (arXiv:2609.09055)</h1>
+<p>판본: arXiv v1 한 개(2026-09-08, <code>[cs.CV]</code>, comment &quot;ECCV 2026&quot;). 본문 15쪽 + 부록 12쪽(27쪽). 인용 위치는 이 판의 절·표·식·그림 번호입니다. 판본이 하나라 판 사이 차이는 없습니다.</p>
+<h2>1. 문제</h2>
+<p>ViT가 개념을 어떻게 표현하고 층을 건너 어떻게 엮는지 읽는 것입니다(§1). 기존 SAE 기반 회로는 입력 의존적이고(저자 주장), 전역 그림을 얻으려면 데이터셋 규모 귀속 계산이 든다고 봅니다. 이를 교차층 트랜스코더(CLT, Ameisen 외 2025)로 풉니다.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLT</td>
+<td>z^l = φ(W_enc^l x^l), ŷ^l = Σ_{l'≤l} W_dec^{l'→l} z^{l'}. 손실 = MLP 출력 재구성 오차 + 희소 페널티</td>
+<td>§2.2 식 (1)</td>
+</tr>
+<tr>
+<td>활성 함수·손실</td>
+<td>JumpReLU(식 4), tanh 희소 페널티(식 6, c = 4), 사전활성 페널티(식 7, λ2 = 3e-5)</td>
+<td>부록 A</td>
+</tr>
+<tr>
+<td>설정</td>
+<td>CLIP-ViT-B/32 한 모델로 λ1 ∈ {1..5}, 사전 크기 {1536, 3072, 6144, 12288}를 쓸어 보고 &quot;희소도 35, 사전 6144&quot;를 모든 모델에 사용. 학습 토큰 2.5억, 배치 4096, lr 5e-5</td>
+<td>§3.1, 그림 3, 부록 B</td>
+</tr>
+<tr>
+<td>전역 간선 가중치</td>
+<td>w_{s→t} = ⟨Σ_{l∈L_st} W_dec^{s,l}, W_enc^t⟩ (선형 경로 합)</td>
+<td>§3.2 식 (2)</td>
+</tr>
+<tr>
+<td>공동 활성 재가중</td>
+<td>ŵ = E[1(a_s&gt;0)1(a_t&gt;0)] · w</td>
+<td>§3.2 식 (3)</td>
+</tr>
+<tr>
+<td>클래스 부분그래프</td>
+<td>마지막 층 상위 활성 특징을 씨앗으로 상위 K 상류 특징을 거꾸로 따라감</td>
+<td>알고리즘 1</td>
+</tr>
+<tr>
+<td>인스턴스 회로</td>
+<td>귀속 패칭 A_{s→t} = a_s ∇a_t, 토큰 위치를 합쳐 한 노드로, 누적 기여 문턱으로 가지치기</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>충실도·완전성</td>
+<td>m(C)−m(∅) / m(G)−m(∅), 회로 밖 노드 평균 절제. 완전성은 G\C의 충실도(낮을수록 좋음)</td>
+<td>§3.3</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 응용 세 가지와 실험</h2>
+<table>
+<thead>
+<tr>
+<th>응용</th>
+<th>방법</th>
+<th>결과</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전역 회로 검증</td>
+<td>클래스 전역 회로의 상위 10 가중치 상류 개념을 평균 절제하고 정확도 하락 측정. 50개 무작위 클래스, 무작위 절제·원시 가중치·공동 활성만과 비교</td>
+<td>CLIP 0.60 → 0.22 (무작위 0.66, 원시 0.48, 공동 활성 0.50) 등</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>인스턴스 회로 충실도</td>
+<td>CLT 대 SAE(사전 크기·희소도 맞춤), 50개 클래스, 노드 수별</td>
+<td>&quot;CLIP에서 충실도 +24.4%, 완전성 +22.1% 평균&quot;</td>
+<td>그림 5</td>
+</tr>
+<tr>
+<td>거짓 상관 발견</td>
+<td>전역 가중치 높음 + 공동 활성 낮음 = 거짓 상관. ImageNet ViT-B/16, &quot;Freight Car&quot;의 graffiti, &quot;Hummingbird&quot;의 bird feeder</td>
+<td>사례 두 개가 Neuhaus 외와 &quot;일치&quot;</td>
+<td>§4.1, 그림 6</td>
+</tr>
+<tr>
+<td>거짓 상관 제거</td>
+<td>Waterbirds, CLIP-B/32 선형 탐침. 물 배경과 육지 배경 이미지 회로의 대칭차 특징을 평균 절제</td>
+<td>물새-육지 집단 0.48 → 0.71 (SpLiCE 0.60, SAE 0.53, BatchTopK 0.56, 무작위 0.22)</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>모델 비교</td>
+<td>층별로 합친 전역 가중치 분포. CLIP은 깊은 층, DINO는 얕은·중간 층, ViT는 인접 층</td>
+<td>정성적 서술</td>
+<td>§4.3, 그림 7</td>
+</tr>
+</tbody>
+</table>
+<p>한계(저자): CLT는 MLP 경로만 잡고 어텐션은 간접적이며, 개념 해석에 사람 검토가 필요하고, 전역 그래프는 인과를 다 담지 못합니다(§6).</p>
+<h2>4. 주장 지도 (근거 위치 → 03·04 검증)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>전역 회로는 입력과 무관하게 가중치에서 직접 읽힌다</td>
+<td>초록, §1, §3.2</td>
+<td>식 (3)이 데이터 통계를 곱하므로 그대로는 아님(<code>03</code> §2, <code>04</code> C1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>상위 10 전역 개념 절제가 정확도를 크게 떨어뜨려 전역 가중치가 진짜 개념 관계를 잡는다</td>
+<td>표 1</td>
+<td>하락은 큼. 그러나 무작위 대조가 약하고 표본 오차를 못 구함(<code>03</code> §1, <code>04</code> C2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>공동 활성 재가중은 간섭을 줄인다</td>
+<td>표 1</td>
+<td>CLIP·ViT에서만 뚜렷. DINO에서는 원시 대비 차이 작음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>CLT 인스턴스 회로가 SAE보다 충실하다</td>
+<td>그림 5</td>
+<td>판정 지표가 어느 모델(대체 모델 대 원 모델)에서 재졌는지 불명. 표·시드 없음(<code>04</code> C4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>전역 회로로 거짓 상관을 사람 개입 없이 찾는다</td>
+<td>§4.1, 그림 6</td>
+<td>사례 두 개, 문턱·정밀도·재현율 없음, 개념 이름은 사람 검토(<code>04</code> C5)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>개입으로 거짓 상관을 제거해 Waterbirds 최악 집단 +23, 기존 대비 11.0% 향상</td>
+<td>§4.2, 표 2</td>
+<td>11.0은 SpLiCE 대비 절대 11 pp. 4개 집단 중 2개만 보고, 분할 미명시(<code>03</code> §2, <code>04</code> C6)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>감독 방식이 전역 회로의 구조를 결정한다(CLIP 깊은 층, DINO 얕은 층…)</td>
+<td>§4.3, 그림 7</td>
+<td>모델당 CLT 한 개, 정량 지표·구간 없음. 인과 서술은 가설(<code>04</code> C7)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 읽으며 걸린 것</h2>
+<ul>
+<li><strong>실험의 단위가 불명확합니다.</strong> 표 1의 &quot;정확도&quot;가 제로샷인지 선형 탐침인지, 클래스당 이미지 수, 평균 절제의 &quot;평균&quot;이 어느 자료의 평균인지 적혀 있지 않습니다.</li>
+<li><strong>재구성이 불완전합니다.</strong> 그림 3에서 선택한 설정(L0 약 35, 사전 6144)의 설명 분산은 눈대중으로 약 0.73–0.74입니다. MLP 출력 분산의 약 4분의 1이 설명되지 않으므로 &quot;회로&quot;는 원 모델이 아니라 대체 모델의 것입니다. 그림 5의 충실도가 원 모델 로짓에서 재진 것인지 밝히지 않습니다.</li>
+<li><strong>단일 CLT, 시드 0개.</strong> 모든 표·그림에 분산, 오차 막대, 반복 학습이 없습니다.</li>
+<li><strong>개념 이름의 출처가 없습니다.</strong> 맥락상 상위 활성 이미지를 사람이 보고 붙인 것으로 보이며(한계 절 &quot;사람 검토&quot;), 누가 몇 명이 어떤 기준으로 했는지 없습니다. 자동 라벨(VLM)은 언급이 없습니다. 부록 그림의 &quot;verticle line&quot; 같은 철자가 사람 손 라벨을 시사합니다(추정).</li>
+<li><strong>&quot;monosemanticity&quot;는 Pach 외(2025)의 지표</strong>(참고문헌 40)라고만 되어 있고 정의가 본문에 없습니다. 그림 3에서 모든 설정의 값이 0.587–0.641 안에 들어 설정 간 차이가 0.05 이내입니다(눈대중).</li>
+<li><strong>첫 번째 주장:</strong> &quot;사전 지식 없이 거짓 상관을 찾는 첫 연구&quot;(§1)와 &quot;첫 전역 회로&quot;(기여 2)는 같은 저자들의 ICML 2026 논문(참고문헌 28, 신경과학 동기 개념 회로)과 Neuhaus 외(참고문헌 35, 대규모 거짓 특징 탐지)와의 관계를 본문에서 다루지 않습니다. 우리는 28번을 읽지 못했습니다(<code>02</code> §3).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 이웃</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>층</th>
+<th>선행</th>
+<th>이 논문이 가져온 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사전 학습</td>
+<td>SAE (Bricken 외 2023; Cunningham·Huben 외 ICLR 2024; Gao 외 2025), JumpReLU(Rajamanoharan 외 2024)</td>
+<td>활성 함수와 희소 손실(식 4, 6, 7)</td>
+</tr>
+<tr>
+<td>대체 모델</td>
+<td>트랜스코더(Dunefsky 외 NeurIPS 2024), 교차층 트랜스코더·귀속 그래프(Ameisen 외 2025)</td>
+<td>구조 전체. 이 논문의 새 부분은 ViT로 옮긴 것과 식 (2)–(3)의 전역 읽기</td>
+</tr>
+<tr>
+<td>회로</td>
+<td>ACDC(Conmy 외), 귀속 패칭(Nanda), ATP*(Kramár 외), 희소 특징 회로(Marks 외)</td>
+<td>충실도·완전성 정의, 평균 절제</td>
+</tr>
+<tr>
+<td>비전 SAE</td>
+<td>Pach 외 NeurIPS 2025(비전-언어 SAE, monosemanticity 지표), SpLiCE(Bhalla 외 2024)</td>
+<td>지표와 Waterbirds 비교 대상</td>
+</tr>
+<tr>
+<td>거짓 상관</td>
+<td>Neuhaus 외 ICCV 2023, Singla·Feizi 2022, Sagawa 외 2019(Waterbirds)</td>
+<td>발견 사례의 정답 근거</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안</h2>
+<ul>
+<li><strong>데이터셋 규모 귀속 평균</strong>: 저자도 인정하듯 전역 그림을 얻는 기존 방법입니다. 이 논문은 &quot;비싸다&quot;고 주장하지만 같은 클래스 선택 과제에서 귀속 기반 선택과 직접 비교하지 않습니다(<code>03</code> §1).</li>
+<li><strong>SAE + 간선 귀속</strong>(Marks 외): 그림 5가 비교 대상이지만 SAE 쪽 재구성 대상(잔차 대 MLP 출력)과 설명 분산이 적혀 있지 않습니다.</li>
+<li><strong>개념 병목·CLIP 사전</strong>(SpLiCE 등): 표 2에서 비교. 사람이 고른 개념 목록 대 집단 라벨을 쓰는 자동 선택으로 전제가 다릅니다(<code>03</code> §2).</li>
+</ul>
+<h2>3. 구성 요소별 출처와 새로운 것</h2>
+<ul>
+<li>새로운 것: (a) CLT를 ViT에 적용(CLS 토큰 포함, 위치 합산), (b) 식 (2)의 가중치 읽기와 식 (3)의 재가중, (c) 세 응용.</li>
+<li>아닌 것: CLT, JumpReLU, 귀속 패칭, 충실도·완전성 지표, 평균 절제.</li>
+<li>같은 저자의 선행 가능 연구: Li·Chen·Ma·Peng, ICML 2026 &quot;Inside the visual mind: Neuroscience-motivated concept circuits for interpreting and steering vision transformers&quot;(논문 참고문헌 28). 읽지 못했으므로 신규성 비교는 보류합니다.</li>
+<li>같은 연구실: Ma 외 ECCV 2026(의료 AI의 &quot;오류 감각&quot;, 참고문헌 30)도 내부 개념으로 검증하는 연구입니다(읽지 않음).</li>
+</ul>
+<h2>4. 이 저장소와의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sparse_autoencoders/</code></td>
+<td>SAE의 기준점과 반례. 그 인용 카드의 단서(&quot;무작위 초기화 SAE도 학습 모델 SAE와 구별되지 않는 자동 해석 지표&quot;(Heap 외), 시드마다 다른 특징, 재구성 손실)가 이 논문의 CLT에도 그대로 물어볼 질문입니다</td>
+</tr>
+<tr>
+<td><code>dead_salmons/</code></td>
+<td>무작위 초기화 널의 관점. 이 논문에는 무작위 초기화 ViT 대조가 없습니다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>vit_registers/</code></td>
+<td>ViT 고노름 토큰. CLT가 학습하는 CLS·artifact 토큰의 활성 통계가 레지스터 유무에 따라 달라질 수 있는 교란 요인입니다(가설)</td>
+</tr>
+<tr>
+<td><code>toy_superposition/</code></td>
+<td>CLT가 풀려는 중첩 문제의 토이 설정. 식 (2) 간섭 설명의 근거</td>
+</tr>
+<tr>
+<td><code>clip/</code>, <code>dinov2/</code>, <code>vit/</code></td>
+<td>논문이 CLT를 학습한 대상 모델의 원 논문</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/deep-real/VisionCLT</td>
+<td><code>gh api</code>, 2026-12-21</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>저장소 루트에 LICENSE 없음(GitHub license 필드 null). 포함된 SAELens는 MIT(© 2023 Joseph Bloom), circuit-tracer는 MIT(© 2024 Michael Hanna and Mateusz Piotrowski)</td>
+<td>파일 확인</td>
+</tr>
+<tr>
+<td>별·마지막 push</td>
+<td>5개, 2026-09-11</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>커밋</td>
+<td>단일 커밋 <code>b0806cd</code> (&quot;init&quot;), 크기 약 8.8 MB</td>
+<td>clone</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>없음(노트북 경로가 <code>/path/to/clt/checkpoint</code> 자리표시자)</td>
+<td>04 D5</td>
+</tr>
+<tr>
+<td>영상</td>
+<td>저장소 README에 YouTube 링크(열어 보지 않음)</td>
+<td>README</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정</h1>
+<p>모두 <code>analysis/recompute.py</code>(numpy, scipy, 결정적, 12 MB)의 결과(<code>recompute_results.json</code>)입니다. 모델 실행, 합성 몬테카를로, 가중치·데이터 다운로드는 없습니다. 논문에 없는 값(클래스당 이미지 수, Waterbirds 분할)은 가정으로 표시했습니다.</p>
+<h2>1. 표 1: 전역 회로 검증</h2>
+<p>표 1은 클래스별 전역 회로의 상위 10 상류 개념을 평균 절제한 뒤 50개 클래스의 평균 정확도를 잰 것입니다(§3.2).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>원래</th>
+<th>무작위</th>
+<th>우리(식 3)</th>
+<th>원시(식 2)</th>
+<th>공동 활성</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLIP</td>
+<td>0.60</td>
+<td>0.66</td>
+<td>0.22</td>
+<td>0.48</td>
+<td>0.50</td>
+</tr>
+<tr>
+<td>DINO</td>
+<td>0.76</td>
+<td>0.73</td>
+<td>0.62</td>
+<td>0.67</td>
+<td>0.72</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>0.70</td>
+<td>0.66</td>
+<td>0.44</td>
+<td>0.60</td>
+<td>0.62</td>
+</tr>
+</tbody>
+</table>
+<p><strong>무작위 절제 기준으로 다시 본 변화(정확도 pp)</strong>, <code>S1</code>:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>우리</th>
+<th>원시</th>
+<th>공동 활성</th>
+<th>무작위−원래</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLIP</td>
+<td>−0.44</td>
+<td>−0.18</td>
+<td>−0.16</td>
+<td>+0.06</td>
+</tr>
+<tr>
+<td>DINO</td>
+<td>−0.11</td>
+<td>−0.06</td>
+<td>−0.01</td>
+<td>−0.03</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>−0.22</td>
+<td>−0.06</td>
+<td>−0.04</td>
+<td>−0.04</td>
+</tr>
+</tbody>
+</table>
+<p>발견:</p>
+<ol>
+<li><strong>무작위 절제가 정확도를 움직입니다</strong>(+0.06, −0.03, −0.04, 부호도 다름). 무작위로 뽑은 개념은 대부분 그 이미지에서 꺼져 있을 텐데(희소도 L0 약 35 / 6144 × 12층), 평균 절제는 0 활성을 평균 활성으로 바꾸므로 &quot;아무 일도 안 하는&quot; 대조가 아닙니다. 따라서 &quot;원래&quot; 대비 하락(−0.38 등)에는 절제 방식 자체의 효과가 섞여 있습니다. 기준을 무작위로 바꾸면 CLIP의 하락은 −0.44로 더 커지고 DINO는 −0.14에서 −0.11로 줄어듭니다.</li>
+<li><strong>DINO에서 공동 활성만 쓴 대조(−0.01)와 원시 가중치(−0.06)는 무작위 대조의 흔들림(0.03–0.06) 안</strong>입니다. &quot;원시 대신 재가중&quot;의 이득(−0.11 대 −0.06, 5 pp)은 그 흔들림과 같은 크기입니다. CLIP·ViT에서는 우리 방법이 원시·공동 활성의 2.4–5.5배(−0.44 대 −0.18·−0.16, −0.22 대 −0.06·−0.04)로 뚜렷합니다.</li>
+<li><strong>표본 오차를 구할 수 없습니다.</strong> 클래스당 이미지 수가 없습니다. 가정 n = 2,500(50 × 50)일 때 이항 표준오차는 0.009–0.010이라 위 차이 대부분은 이항 오차 밖이지만, 선택된 50개 클래스의 군집 분산과 짝 비교(같은 이미지)는 원자료 없이 재지 못합니다. 50개 클래스 무작위 추출이므로 클래스 수준 변동이 더 큽니다.</li>
+<li><strong>대조가 빠졌습니다.</strong> 같은 클래스에 대해 귀속 기반(데이터셋 평균 a·∇a)으로 고른 상위 10 개념 절제와 비교가 없습니다. 이 논문이 내세우는 이점이 &quot;비싼 귀속 없이&quot;이므로, 귀속 기반 선택과 효과가 같은지(같으면 값싼 대체, 다르면 이득)가 핵심 대조입니다.</li>
+<li><strong>10개만으로 CLIP 정확도가 0.60 → 0.22.</strong> 전체 73,728개 특징 가운데 10개입니다. 크기가 매우 큰 소수 특징(아마 마지막 층 근처의 클래스 특징)이 선택된다는 뜻이므로, 표 1은 &quot;전역 가중치가 클래스 핵심 특징을 고른다&quot;는 정도의 증거이고 &quot;회로 구조가 맞다&quot;는 증거는 아닙니다(구조는 간선이 아니라 노드 10개의 선택으로만 시험됨).</li>
+</ol>
+<h2>2. 표 2: Waterbirds 거짓 상관 제거</h2>
+<p>물새-육지 집단 정확도(<code>S2</code>). 논문은 분할(검증/시험)과 집단 크기를 적지 않습니다. Waterbirds 표준 분할은 시험 2,255/2,255/642/642, 검증 467/466/133/133입니다(웹 확인, ExMap 논문의 표). 물새-육지 집단은 시험 642, 검증 133이므로 두 경우를 모두 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>정확도</th>
+<th>Wilson 95% (n=642)</th>
+<th>Wilson 95% (n=133)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>원래</td>
+<td>0.48</td>
+<td>0.441–0.518</td>
+<td>0.398–0.565</td>
+</tr>
+<tr>
+<td>SpLiCE</td>
+<td>0.60</td>
+<td>0.561–0.637</td>
+<td>0.517–0.681</td>
+</tr>
+<tr>
+<td>SAE</td>
+<td>0.53</td>
+<td>0.491–0.568</td>
+<td>0.442–0.609</td>
+</tr>
+<tr>
+<td>BatchTopKSAE</td>
+<td>0.56</td>
+<td>0.522–0.599</td>
+<td>0.472–0.638</td>
+</tr>
+<tr>
+<td>무작위</td>
+<td>0.22</td>
+<td>0.189–0.253</td>
+<td>0.156–0.296</td>
+</tr>
+<tr>
+<td>우리</td>
+<td>0.71</td>
+<td>0.674–0.744</td>
+<td>0.624–0.777</td>
+</tr>
+</tbody>
+</table>
+<p>우리 대 SpLiCE(비짝 두 비율 z): n = 642에서 차이 0.11, z = 4.17(p ≈ 3e-5). <strong>n = 133이면 z = 1.90(p = 0.057)로 5% 수준에서 유의하지 않습니다.</strong> 우리 대 SAE는 두 경우 모두 유의(z 6.76, 3.08), BatchTopK는 z 5.65, 2.57입니다. 같은 이미지에 대한 짝 비교(McNemar)는 문항별 결과가 없어 못 합니다.</p>
+<ol>
+<li><strong>&quot;11.0% 향상&quot;은 SpLiCE 대비 절대 11 pp입니다</strong>(0.71 − 0.60). 상대값으로는 18.3%, 원래 대비 +23 pp는 상대 +47.9%입니다. 초록은 &quot;11.0%&quot;만 적어 상대처럼 읽힙니다.</li>
+<li><strong>집단 4개 중 2개만 보고합니다</strong>(육지의 육지새, 육지의 물새). 평균 절제로 대칭차(배경) 특징을 지우면 물 배경의 물새와 물 배경의 육지새도 영향을 받을 텐데 보고가 없습니다. SpLiCE를 따랐다고 하나 &quot;최악 집단&quot;이라는 이름을 쓰려면 4집단이 필요합니다. 육지새-육지는 0.98 → 0.95로 3 pp 떨어졌습니다.</li>
+<li><strong>무작위 절제가 최악 집단을 0.48 → 0.22로 낮추고 육지새를 1.00으로 올립니다.</strong> 개입이 결정 경계를 육지새 쪽으로 밀 수 있다는 뜻입니다. 같은 맥락에서 &quot;우리&quot;의 +23 pp는 물새 쪽으로 미는 효과일 수 있어, 4집단 정확도(또는 균형 정확도)로 봐야 선택성이 드러납니다.</li>
+<li><strong>&quot;자동&quot;이라 하지만 집단 라벨을 씁니다.</strong> C_water와 C_land는 배경(물/육지)별 훈련 이미지에서 얻습니다(§4.2). 배경 라벨은 Waterbirds의 집단 주석입니다. 이 전제를 쓰는 그룹 강건화 방법(예: 그룹 DRO, 마지막 층 재학습)은 비교하지 않았습니다. 그쪽의 최악 집단 정확도가 80%대 이상으로 보고된다는 기억이 있으나 우리가 재확인하지 않았습니다(문헌 확인 R로).</li>
+<li>단일 선형 탐침, 시드·구간 없음, 개입 선택 규칙의 문턱 없음.</li>
+</ol>
+<h2>3. 그림 3과 그림 5의 눈대중</h2>
+<ul>
+<li><strong>그림 3(눈대중)</strong>: 선택 설정(사전 6144, L0 약 35) 설명 분산 약 0.73–0.74, monosemanticity 약 0.61. 사전 1536에서는 0.64, 12288에서는 0.59–0.60으로 전 범위가 0.587–0.641(0.05)입니다. 시드 반복이 없어 이 차이가 학습 시드 잡음보다 큰지 알 수 없습니다. 설명 분산이 사전 크기·L0에 따라 단조 증가(약 0.64–0.79)이고 모노시맨틱성은 감소하므로 &quot;35와 6144&quot;는 두 지표의 중간에서 고른 것(논문 자체 서술)입니다. 선택이 시험 자료 없이 ImageNet 훈련 자료로 됐다고 쓰였으나 코드는 val을 씁니다(<code>04</code> D3).</li>
+<li><strong>그림 5(눈대중)</strong>: CLT 충실도가 500 노드에서 CLIP 약 0.82, SAE 약 0.68. 완전성은 CLT 약 0.27, SAE 약 0.49. &quot;+24.4%/+22.1%&quot;가 절대차인지 상대차인지, 노드 수에 걸친 평균인지 밝히지 않았고 우리는 그래프를 디지털화하지 않았습니다(원자료 없음). 따라서 이 두 수는 확인하지 못했습니다.</li>
+</ul>
+<h2>4. 식·크기 검산</h2>
+<p><strong>식 (2)의 의미(검산 = 논증).</strong> 디코더 W_dec^{s,l}는 층 l의 MLP 출력에 쓰고, 인코더 W_enc^t는 층 t의 <code>resid_mid</code>(공개 코드의 <code>hook_resid_mid</code>)를 읽습니다. 따라서 ⟨ΣW_dec, W_enc⟩는 s에서 t까지 <strong>같은 토큰 위치의 잔차 흐름을 직접 지나는 선형 경로</strong>의 이득입니다. 사이 층의 어텐션이 다른 토큰 위치로 옮기는 경로, 사이 층 MLP의 비선형 경로는 빠집니다(한계 절에서 &quot;어텐션은 간접적&quot;이라 인정). 그래서 식 (2)는 &quot;입력 불변&quot;이지만 &quot;모델의 완전한 상호작용&quot;은 아닙니다. 공개 코드의 <code>global_weight</code>는 <code>W_dec[s][:t−s].sum(0) @ W_enc[t]</code>로 식 (2)와 일치합니다(층 s..t−1에 쓰는 디코더 합, <code>04</code> D2).</p>
+<p><strong>식 (3)과 &quot;입력 불변&quot;.</strong> ŵ = E[1(a_s&gt;0)1(a_t&gt;0)]·w는 데이터 분포에 의존합니다. 표 1에서 가장 잘 듣는 것은 이 재가중이 들어간 회로이고 원시 가중치는 덜 듣습니다. 따라서 &quot;가중치에서 직접 읽힌다(초록)&quot;는 식 (2)까지만 맞고 최상의 전역 회로는 ImageNet 통계가 필요합니다. 공개 노트북은 그 통계를 <strong>ImageNet 검증 50,000장 전체</strong>에서 계산하고(<code>04</code> D1), 표 1도 ImageNet 검증 클래스입니다. 라벨을 쓰지 않는 통계이지만 보정 자료와 평가 자료가 겹칩니다.</p>
+<p><strong>공동 활성 정의(<code>S4</code>).</strong> 식 (3)은 결합 확률 P(a_s&gt;0, a_t&gt;0)입니다. 공개 노트북은 N_st / N_t = P(s 활성 | t 활성)를 씁니다(<code>04</code> D1). 고정된 소배열 예(소스 3개, 목표 2개, N_t = 500과 20)에서 한 목표 안의 소스 순위는 같지만(열 스케일), 알고리즘 1의 프런티어 합 s(u)=Σ_v ŵ_{u→v}에서는 순위가 <a href="%EA%B2%B0%ED%95%A9">0, 2, 1</a>과 <a href="%EC%A1%B0%EA%B1%B4%EB%B6%80">1, 0, 2</a>로 갈립니다. 드문 목표 특징일수록 조건부에서 더 크게 가중됩니다. 또한 N_t = 0인 죽은 특징은 0/0 = NaN입니다. 이는 코드를 읽은 데서 나온 사실이고, 논문 결과가 이 변형으로 만들어졌는지는 모릅니다.</p>
+<p><strong>크기(<code>S3</code>).</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLT 파라미터(12층, 사전 6144, d 768)</td>
+<td>인코더 5,662만 + 디코더 78개 행렬 3.68억 = <strong>4.25억</strong></td>
+</tr>
+<tr>
+<td>비교: ViT-B/32 MLP 파라미터</td>
+<td>5,662만(12 × 2 × 768 × 3072)의 <strong>7.5배</strong></td>
+</tr>
+<tr>
+<td>전역 간선 후보</td>
+<td>노드 73,728개(12 × 6144), 조밀 행렬 float32 <strong>21.7 GB</strong>, 비영 블록 66/144 = 45.8%</td>
+</tr>
+<tr>
+<td>공개 노트북의 <code>dataset_hidden</code></td>
+<td>50,000 × 50 × 12 × 6144 float32 = <strong>737 GB</strong>, <code>embeddings</code> 92 GB, 조밀 NxN 세 개 약 65 GB</td>
+</tr>
+<tr>
+<td>학습 에폭(2.5억 토큰)</td>
+<td>검증 50,000장 × 50토큰이면 <strong>100 에폭</strong>, 훈련 128만 장이면 B/32 3.9 에폭, B/16(197토큰)은 0.99 에폭</td>
+</tr>
+</tbody>
+</table>
+<p>4.25억 파라미터의 대체 모델이 원 모델의 MLP를 겨우 약 0.73 설명 분산으로 근사합니다. 공개 노트북은 그대로는 일반 장비에서 돌지 않으므로 하위 집합을 썼을 것입니다(논문에 없음).</p>
+<h2>5. 무작위 초기화 관점(Dead Salmons의 기준)</h2>
+<p><code>dead_salmons/</code>의 요구는 &quot;같은 절차를 신호 없는 대조(무작위 초기화 모델, 라벨·입력 섞기)에 돌려 같은 결과가 나오면 설명은 절차의 산물&quot;입니다. 이 논문의 점검표:</p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>논문의 대조</th>
+<th>빠진 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개념 읽기(상위 활성 이미지, 사람 라벨)</td>
+<td>없음</td>
+<td>무작위 초기화 ViT에 같은 CLT를 학습해 같은 절차로 &quot;색→질감→부분→객체&quot; 위계가 나오는지. 초기 층의 색·선 개념은 입력 통계만으로 생기므로 이 위계는 학습된 지식의 증거가 아닐 수 있습니다(추정, 시험 안 함)</td>
+</tr>
+<tr>
+<td>전역 간선(식 2–3)</td>
+<td>무작위 개념 절제(표 1)</td>
+<td>무작위 가중치 모델의 CLT, 간선 순서 섞기, 크기 매칭 무작위 쌍. 아래 우연 수준 참고</td>
+</tr>
+<tr>
+<td>개입 효과(표 2)</td>
+<td>같은 개수 무작위 절제</td>
+<td>무작위가 최악 집단을 0.48에서 0.22로(−0.26) 낮출 만큼 효과가 큼. 대칭차와 같은 크기의 무작위 <em>활성</em> 특징을 뽑은 통제인지 불명</td>
+</tr>
+<tr>
+<td>거짓 상관 발견</td>
+<td>없음</td>
+<td>임의 클래스에서 같은 규칙이 얼마나 자주 &quot;거짓 상관&quot;을 내는지, 거짓 상관이 알려진 클래스와 아닌 클래스의 구별력</td>
+</tr>
+</tbody>
+</table>
+<p><strong>우연히 큰 간선 가중치의 크기(<code>S5</code>, 결정적 분위수).</strong> 단위 노름의 무작위 방향 두 개의 내적은 d = 768에서 sd ≈ 1/√768 = 0.036입니다. 후보 개수가 N일 때 최댓값의 기대 수준(정확한 Beta 분위수)은 N = 18,432(목표가 층 3)에서 0.145, 36,864(층 6)에서 0.151, 67,584(층 11)에서 0.156입니다. 디코더를 k개 층에 걸쳐 합치면(독립 가정) 층 11 목표에서 약 0.52로 커집니다. 즉 &quot;한 목표에 대해 수만 개 후보에서 가장 큰 가중치를 고르면&quot; 방향이 무관해도 단위 노름 기준 0.15–0.5쯤은 나옵니다(훈련된 디코더의 노름과 정렬은 이 가정과 다르므로 규모 감각용입니다). 식 (3)의 공동 활성 곱이 이 간섭을 어느 정도 줄이지만, 문턱이나 귀무 분포 없이 &quot;높은 가중치&quot; 하나로 거짓 상관을 고르는 §4.1의 규칙에는 다중 비교 보정이 없습니다.</p>
+<p>결론: 무작위 초기화 모델에서의 점검은 <strong>없습니다</strong>(논문에도 공개 코드에도). 이 논문의 대조는 &quot;무작위 개념 절제&quot;뿐이고, 이는 학습의 효과가 아니라 선택의 효과만 가립니다. 이 맥에서는 모델 학습이 필요하므로 R1로 둡니다.</p>
+<h2>6. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>하락은 큼(CLIP −0.38 원래 대비). 무작위 절제가 ±0.03–0.06 움직여 기준이 흔들림. DINO에서 재가중 이득은 그 크기</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>11.0은 절대 pp. 시험 분할(n=642)이면 SpLiCE 대비 z=4.2, 검증 분할(n=133)이면 z=1.9. 집단 2/4만 보고</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>&quot;+24.4%, +22.1%&quot; 정의 불명, 확인 못 함</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>검증·시험 분할 혼선, 공동 활성 정의 차이, 응용 코드 없음(<code>04</code>)</td>
+</tr>
+<tr>
+<td>무작위 초기화 대조</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조와 주장 검증</h1>
+<p>공식 코드: <code>github.com/deep-real/VisionCLT</code>, 커밋 <code>b0806cdd619a903281d3b6d57c0372514c1d9ba6</code>(2026-09-11, &quot;init&quot; 한 개). 얕게 clone해 정적으로만 읽었고 실행·설치하지 않았습니다. 구성: <code>train_clt.py</code>, 노트북 3개(<code>visualize_features</code>, <code>global_concept_circuit</code>, <code>instance_concept_circuit</code>), <code>plot_graph.py</code>, 포함된 SAELens·circuit-tracer(수정판).</p>
+<h2>1. 대조 항목 D1–D8</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 (3): ŵ = E[1(a_s&gt;0)1(a_t&gt;0)]·w, 공동 활성은 결합 확률</td>
+<td><code>global_concept_circuit.ipynb</code> 셀 5: <code>coact = (h_s&gt;0)ᵀ(h_t&gt;0) / (h_t&gt;0).sum(0)</code> = N_st / N_t = P(s 활성 | t 활성). <code>h</code>는 토큰 평균(<code>mean(1)</code>)이라 &quot;50개 위치 중 어디서든 활성&quot;. 통계는 <strong>ImageNet 검증 50,000장 전체</strong>(셀 3)</td>
+<td><strong>다름.</strong> 열(목표) 스케일만 달라 목표 하나 안의 순위는 같지만 알고리즘 1의 프런티어 합에서 순위가 바뀔 수 있음(<code>03</code> §4). N_t = 0이면 0/0 = NaN. 이미지 수준 활성이며 식은 토큰 수준인지 밝히지 않음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 (2): Σ_{l∈L_st} W_dec^{s,l}와 W_enc^t의 내적</td>
+<td><code>global_weight</code>: <code>W_dec[s][:t−s].sum(0) @ W_enc[t]</code>. 디코더 <code>W_dec[s]</code>는 층 s..11에 쓰는 (12−s)개 행렬이므로 <code>[:t−s]</code>는 층 s..t−1</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>학습: &quot;ImageNet <strong>훈련 세트</strong> 2.5억 토큰&quot;(§3.1, 부록 B)</td>
+<td><code>vision_activations_store.py</code>는 <code>datasets.ImageNet(root, split=&quot;val&quot;)</code>, 셔플 반복. <code>train_clt.py</code>가 이 저장소를 사용</td>
+<td><strong>다름(코드 기준).</strong> 검증 50,000장 × 50토큰 = 250만 토큰/에폭이라 2.5억 토큰은 100 에폭. 표 1·그림 5도 ImageNet 검증 클래스라면 CLT가 평가 이미지로 학습된 것. 릴리스의 오기일 수도 있으나 확인 불가</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>하이퍼파라미터: 희소도 35, 사전 6144, c = 4, λ2 = 3e-5, lr 5e-5, 배치 4096, 2.5억 토큰, τ 초기 0.03, 선형 감쇠 마지막 20%</td>
+<td><code>l0_coefficient=3</code>, <code>ef=8</code>(8×768 = 6144), <code>jumprelu_tanh_scale=4</code>, <code>pre_act_loss_coefficient=3e-5</code>, <code>lr=5e-5</code>, 2.5억, 4096, 초기 문턱 0.03, <code>lr_decay_steps = steps//5</code>, seed 42</td>
+<td>일치. 논문의 &quot;L0 희소도 35&quot;는 코드의 계수 3에서 나온 결과값이라 코드로 확인 불가. 활성 정규화 <code>expected_average_only_in</code>은 입력만 정규화(논문은 &quot;각 층 활성&quot;이라고만 씀)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 1, 표 2, 그림 3, 그림 5, SAE·BatchTopK·SpLiCE 기준선, monosemanticity</td>
+<td><strong>코드 없음.</strong> 노트북의 <code>ckpt_dir</code>은 자리표시자(<code>/path/to/clt/checkpoint</code>), 체크포인트·HF 링크 없음. CLIP-B/32 코드만 있고 B/16·DINO·ViT 설정 없음</td>
+<td>논문 결과 대부분 재현 불가</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>인스턴스 회로: 귀속 패칭 A = a_s ∇a_t, 지표는 클래스 로짓(§3.3)</td>
+<td><code>instance_concept_circuit.ipynb</code>: circuit-tracer의 <code>attribute</code>, 목표는 CLIP <strong>텍스트 임베딩(&quot;school bus&quot;)과의 코사인형 점수</strong>, <code>prune_graph(node_threshold=0.6, edge_threshold=0.6)</code> 고정값</td>
+<td>다름: 추정기가 귀속 그래프(오차 노드 포함)이고 문턱이 고정. 논문의 &quot;누적 기여 문턱&quot;과 값이 연결되지 않음. DINO·ViT(분류 헤드) 설정은 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>&quot;전역 회로를 가중치에서 읽어 큰 데이터 귀속이 필요 없다&quot;(§1)</td>
+<td>노트북은 50,000장 활성 <code>(50000,50,12,6144)</code> = <strong>737 GB</strong>를 <code>torch.zeros</code>로 잡고, 조밀 NxN(21.7 GB) 세 개</td>
+<td>그대로는 일반 장비에서 불가. 실제 실행은 하위 집합이었을 것(미기재). 식 (3)의 통계 수집은 데이터 전체 통과가 필요해서 &quot;비싼 귀속 없음&quot;이 곧 &quot;싼 전역 회로&quot;는 아님</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>라이선스</td>
+<td>루트에 LICENSE 없음. 포함 라이브러리는 MIT(원 저작자 표기)</td>
+<td>새 코드의 사용 허가가 명시되지 않음. 재배포·수정 전에 확인 필요</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 검증 C1–C7</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>전역 회로는 입력 불변이며 가중치에서 읽힌다</td>
+<td><strong>부분.</strong> 식 (2)는 입력 불변이지만 어텐션 경로·비선형 경로를 뺀 같은 위치 선형 경로. 표 1에서 더 잘 듣는 식 (3)은 데이터 통계를 곱함</td>
+<td><code>03</code> §4, D1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>상위 10 전역 개념 절제가 정확도를 크게 낮춘다</td>
+<td><strong>방향은 맞고 크기는 기준에 민감.</strong> 무작위 절제도 ±0.03–0.06 움직임. 귀속 기반 선택과 비교 없음</td>
+<td><code>03</code> §1</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>재가중이 간섭을 줄인다</td>
+<td>CLIP·ViT는 지지, DINO는 흔들림 크기</td>
+<td><code>03</code> §1</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>CLT 인스턴스 회로가 SAE보다 충실</td>
+<td><strong>확인 못 함.</strong> 원자료·분산·SAE 쪽 설명 분산이 없고 충실도 지표의 모델(대체/원본)이 불명</td>
+<td>그림 5, D5</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>전역 회로로 사람 없이 거짓 상관을 자동 발견</td>
+<td><strong>사례 수준.</strong> 클래스 두 개, 문턱·정밀도·재현율 없음, 개념 이름은 사람 검토. 규칙에 다중 비교 보정 없음. 정의도 모호: ŵ가 이미 공동 활성을 곱했는데 &quot;높은 전역 가중치 + 낮은 공동 활성&quot;을 찾음(§4.1의 가중치가 식 2인지 3인지 불명, §4.1의 공동 활성은 클래스 조건부)</td>
+<td><code>03</code> §5, §4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Waterbirds 최악 집단 +23 pp, 기존 대비 11.0%</td>
+<td><strong>산술은 맞음</strong>(0.71−0.48, 0.71−0.60). 11.0은 절대 pp. 분할에 따라 SpLiCE 대비 유의(n=642) 또는 비유의(n=133). 집단 2/4, 시드·구간 없음</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>감독 방식이 전역 회로 구조를 결정(CLIP 깊은 층 등)</td>
+<td><strong>가설.</strong> 모델당 CLT 1개, 정량 지표 없음, 사전 학습 데이터·구조가 함께 다름(교란). 층 합산 가중치 분포는 사전 크기·희소도·정규화에 의존</td>
+<td>§4.3, 그림 7</td>
+</tr>
+</tbody>
+</table>
+<p>이후 문헌의 확인·반박은 조사하지 않았습니다(웹 검색 1회만 사용). 같은 저자의 ICML 2026 선행 논문은 읽지 않았습니다.</p>
+</section></body></html>
