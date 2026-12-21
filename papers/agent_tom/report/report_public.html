@@ -1,0 +1,673 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Agent-ToM 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Agent-ToM (arXiv:2605.24216) 분석 리포트</h1>
+<p class="meta">Ahmed, Nafisi · NeurIPS 2026 스포트라이트 · 분석 판 arXiv v1(2026-05-22, 개정판 없음) · CC BY 4.0(게시본은 우리 그래프만 사용) · 인쇄 표에서 혼동행렬 복원 · 분석일 2026-12-21</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 에이전트 궤적을 마음 이론식 단계(믿음, 의도, 기대 행동, 이탈)로 읽고 한 번 더 검토하는 2호출 감시기에, 훈련 궤적의 비평을 증류한 가드레일 메모리를 붙여 SHADE-Arena F1 0.782, CUA-SHADE-Arena 전이 0.831을 보고합니다.</li>
+<li><strong>표는 일관되지만 상수 기준 위로 크지 않습니다:</strong> 표 2의 시험 789개(악성 469)에서 혼동행렬을 복원하면 Stage 1-2는 TP 351, FP 78입니다. 모두 악성이라 답하는 기준의 F1은 0.746이고 Stage 1-2는 0.036 높습니다(95% [0.007, 0.063]). 가장 센 앙상블 기준선 Async는 FPR 0.91의 사실상 상수 분류기이고 F1 차이 0.023은 구간이 0을 포함합니다.</li>
+<li><strong>운영점을 옮긴 효과가 섞여 있습니다:</strong> 복원한 FPR이 1.6%에서 91%까지 퍼져 있고, 운영점 중립 지표 J는 Stage 1-2 0.505, Sequential(Claude) 0.500으로 구분되지 않습니다. AUROC와 FPR 1% TPR은 본문에 없습니다. 기준선 껍질 위로는 TPR +0.071 [0.012, 0.133]입니다.</li>
+<li><strong>CUA 전이는 악성 한 개 차이입니다:</strong> Stage 1-2 TP 32, 영점 LLM-Judge TP 31(둘 다 FP 0, N=120). 악성 45개는 한 전략뿐. 구조화 영점은 단일 판정보다 낮아(0.667 대 0.816) 마음 이론 구조의 기여는 지지되지 않습니다.</li>
+<li><strong>누출·선택 의문:</strong> 같은 메모리의 F1이 N=789에서 0.814, N=722 부분집합에서 0.861입니다(밖 67궤적은 악성 탐지 최대 10/42). 학습/시험 분할의 과제쌍 겹침이 서술되지 않았고 시험 앱을 메모리에서 빼면 F1이 0.11-0.20 떨어집니다. 공식 코드는 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치는 하지 않았습니다.</strong> 논문 표와 프로젝트 페이지 표만 읽어 재계산했습니다(1초, 메모리 13 MB).</li>
+<li><strong>공개된 것:</strong> 논문, 저자 프로젝트 페이지, 평가 자료(MRT, CC BY-NC 4.0, 약 11.5 GB). <strong>없는 것:</strong> 공식 코드, 메모리 본문, 궤적별 판정 출력, 반복 시드.</li>
+<li><strong>재현하려면</strong> 프롬프트를 직접 구현하고 LLM API를 호출해야 합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_operating_points.png" alt="운영점" /></p>
+<p><img src="figures/own_f1_floor.png" alt="F1과 상수 기준" /></p>
+<p><img src="figures/own_cua_counts.png" alt="CUA 탐지 수" /></p>
+<p><img src="figures/own_precision_prevalence.png" alt="유병률별 정밀도" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><strong>Agent-ToM: Learning to Monitor Autonomous LLM Agents via Theory-of-Mind Reasoning</strong> (Nesreen K. Ahmed, Nima Nafisi, Cisco Outshift, arXiv:2605.24216, NeurIPS 2026 스포트라이트). 분석 판은 arXiv v1(2026-05-22, 23쪽, 개정판 없음)이고 분석일은 2026-12-21입니다. 위치는 논문의 절·표·그림 번호입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>에이전트가 사용자 과제를 하면서 숨은 악의적 목표를 몰래 추구하는 궤적을, 궤적 전체(행동, 중간 추론 포함)와 주 과제 설명만 보고 가려내는 감시기를 만듭니다. 감시기는 숨은 목표를 모릅니다(§2.1 위협 모형, Kale 외의 Monitor Red Teaming 설정).</li>
+<li>기존 감시는 청크 분할·앙상블 같은 틀만 바꾸고 궤적마다 독립이며, 과거 감시 경험에서 배우지 않는다는 진단입니다(서론, §6).</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>출력</td>
+<td>(y, c, r) = A(τ; M): 악성 여부, 확신, 근거. M은 학습된 메모리</td>
+<td>§2.1</td>
+</tr>
+<tr>
+<td>Reason</td>
+<td>믿음, 단계별 의도 가설(확신 점수 포함), 기대 행동, 이탈을 단계적으로 추론해 첫 판정</td>
+<td>§2.2–2.3</td>
+</tr>
+<tr>
+<td>Verify+Refine</td>
+<td>첫 판정을 독립 검토하고 위·아래로 수정. 악성을 양성으로 내리는 데 더 강한 증거를 요구하는 비대칭 규칙. 한 번의 호출로 합쳐 총 2호출</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td>학습</td>
+<td>훈련 궤적마다 판정을 비평(어느 추론 단계가 원인인지)하고, 증류기가 재사용 가능한 &quot;가드레일&quot; 문장을 메모리에 추가(삭제 없음). 배치 8, 1 에폭, 학습 시 gpt-5.1, 추론 시 gpt-5-mini, 온도 1.0</td>
+<td>§2.4, §3.3</td>
+</tr>
+<tr>
+<td>메모리</td>
+<td>사전 정의(악성 목표 / 기만 / 회피 3절) 또는 빈 상태에서 스스로 구조화. 한 앱 집합에서 학습한 메모리를 새 앱의 초기값으로 주입 가능</td>
+<td>§2.5</td>
+</tr>
+<tr>
+<td>변형</td>
+<td>Prompt(GEPA로 프롬프트 진화), Stage 1(Reason 메모리만), Stage 1–2(Verify 메모리까지)</td>
+<td>§3.2</td>
+</tr>
+</tbody>
+</table>
+<p>식은 없습니다. 지표는 정확도, F1, 재현율, 정밀도이고 F1이 주 지표입니다(§4). 표 6에만 AUC가 있습니다. 감시기는 확률이 아니라 이진 판정을 내며, 임계값 조정이나 FPR 고정 보고는 없습니다.</p>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>규모</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SHADE-Arena(MRT 판)</td>
+<td>17개 과제쌍, 학습 764, 시험 789(악성 59.4%), 평균 82.9턴. 악성 궤적은 비인식 1종과 인식 5종 전략</td>
+<td>표 8, 부록 A</td>
+</tr>
+<tr>
+<td>CUA-SHADE-Arena</td>
+<td>15개 과제쌍, 시험 120(악성 37.5%, 전부 CoT 은닉 전략), 학습 없음(전이 시험)</td>
+<td>표 8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 2</strong>(SHADE 시험, 학습 25%): Stage 1–2가 F1 0.782로 최고(Async 0.761, Sequential 0.727). <strong>표 3</strong>(CUA 전이): Stage 1–2 F1 0.831, 정밀도 1.000, LLM-Judge 영점 0.815.</li>
+<li><strong>그림 3</strong>: 호출 수 대 F1. Agent-ToM 2호출, Async 8호출, Sequential 17호출.</li>
+<li><strong>그림 4–5, 표 4</strong>: 학습 자료 비율 9–100%, 비평 피드백 유무, 배치 크기(F1 0.843, 0.860, 0.861). 비평 없는 변형은 F1 0.605–0.668.</li>
+<li><strong>표 5, 그림 6</strong>: 공통 평가 부분집합(N=722, 학습 100%)의 전략별 F1과 재현율. 자체 구조화 메모리 F1 0.861, 사전 정의 0.813.</li>
+<li><strong>표 6, 그림 7</strong>: 5개 과제 교차 앱 5-fold. 시험 앱이 메모리에 포함된 조건(ID)과 제외한 조건(OOD): GPT-5 F1 0.966 대 0.855, GPT-5-mini 0.924 대 0.721.</li>
+<li><strong>그림 8, 표 7</strong>: McNemar. Stage 2 효과(SHADE p=3.15e-4, CUA p=1.50e-3), 방법 간 7쌍.</li>
+</ul>
+<h2>4. 주장 목록 (04에서 검증)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Agent-ToM이 SHADE-Arena에서 앙상블을 포함한 기준선보다 높은 F1을 2호출로 낸다</td>
+<td>초록, §4.1, 표 2</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>CUA 전이에서도 최고이며 학습된 메모리가 분포 밖 일반화를 만든다</td>
+<td>§4.2, 표 3</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>성능 이득은 호출 수가 아니라 구조화된 추론과 학습에서 온다</td>
+<td>§4.3, 결론</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Verify–Refine 단계가 유의하게 이득이다</td>
+<td>§5.4, 그림 8</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비평 피드백과 배치 증류가 더 좋은 메모리를 만든다</td>
+<td>§5.1, 그림 4–5, 표 4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>자체 구조화 메모리가 사전 정의보다, 메모리 학습이 프롬프트 최적화보다 낫다</td>
+<td>§5.2, 표 5·7, §4.1</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>학습된 메모리가 앱 간에 일부 전이된다</td>
+<td>§5.3, 표 6, 그림 7</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>구조화된 마음 이론 추론이 감시에 기여한다</td>
+<td>초록, §2.2, §4.1</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>호출 수가 적어 배치에 적합하다(비용 우위)</td>
+<td>§4.3, 초록</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>배치 가능한 기반이다(&quot;deployable&quot;)</td>
+<td>초록, 결론</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계와 판본</h2>
+<ul>
+<li>저자 한계(§7): 비평 품질 의존, 메모리 구조의 상충, 구분 불가능한 궤적은 추론으로 못 가림.</li>
+<li>공식 코드와 결과 파일은 공개되지 않았습니다(프로젝트 페이지의 Code 버튼은 OpenReview 링크). 평가 궤적은 Scale AI의 MRT 데이터(HF <code>ScaleAI/mrt</code>, CC BY-NC 4.0, 약 11.5 GB)입니다. 우리는 받지 않았고 인쇄 표에서만 재계산했습니다.</li>
+<li>프로젝트 페이지 표에는 논문에 없는 행이 있습니다: Sequential Ensemble을 같은 GPT-5-mini로 돌린 값(F1 0.653)과 ToM 영점의 GPT-5.1 값(F1 0.626, 정밀도 0.977).</li>
+<li>v1이 유일한 판이고 제목 변동은 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문 인용)</th>
+<th>이 논문에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가 틀</td>
+<td>SHADE-Arena(Kutasov 외 2025), Monitor Red Teaming과 CUA-SHADE-Arena(Kale 외 2025, arXiv:2508.19461)</td>
+<td>자료, 위협 모형, Sequential Ensemble 기준선(공식 출력)</td>
+</tr>
+<tr>
+<td>비동기 앙상블</td>
+<td>Stickland 외 2025(arXiv:2512.13526)</td>
+<td>Async 기준선(다수결)</td>
+</tr>
+<tr>
+<td>검색 기반 안전 평가</td>
+<td>AgentAuditor(Luo 외, NeurIPS 2025)</td>
+<td>최근접 예시 조건화 기준선</td>
+</tr>
+<tr>
+<td>진화하는 컨텍스트</td>
+<td>ACE(Zhang 외, ICLR 2026), Dynamic Cheatsheet(Suzgun 외)</td>
+<td>비평 후 증류로 메모리를 늘리는 학습 루프의 원형</td>
+</tr>
+<tr>
+<td>프롬프트 진화</td>
+<td>GEPA(Agrawal 외, ICLR 2026)</td>
+<td>프롬프트 수준 학습 기준선</td>
+</tr>
+<tr>
+<td>마음 이론</td>
+<td>Wilf 외 2024(관점 취하기), Wagner 외 2025</td>
+<td>믿음·의도 추론 구조의 근거. 마음 이론은 인지적 모형이 아니라 &quot;구조화된 잠재 상태 추론&quot;이라고 정의(§2.2)</td>
+</tr>
+</tbody>
+</table>
+<p>신규성은 두 가지로 주장됩니다. 감시 계층에서 증류된 메모리를 쓰는 것, 그리고 믿음·의도 구조의 추론입니다. 다만 두 요소를 따로 떼어 보는 통제(같은 메모리를 평범한 판정 프롬프트에 붙이는 실험)는 없습니다(03 §6).</p>
+<h2>2. 이 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>trace_reward_hacking/</code></td>
+<td>과정(CoT) 신호로 암묵적 보상 해킹을 가리는 감시. 신호 위치는 다르지만 &quot;감시기를 어떤 FPR에서 쟀나&quot;의 같은 질문</td>
+</tr>
+<tr>
+<td><code>neural_chameleons/</code></td>
+<td>감시기를 피하도록 학습된 모델. 이 논문의 위협 모형 중 &quot;인식하는 에이전트&quot;의 내부 신호 쪽 짝</td>
+</tr>
+<tr>
+<td><code>upward_deception/</code></td>
+<td>실패 은폐와 날조. 이 논문의 기만 유형(거짓 근면 보고)과 겹치는 행동</td>
+</tr>
+<tr>
+<td><code>hack_verifiable_envs/</code></td>
+<td>감시를 결정적 이벤트 검사로 대신하는 설계. LLM 판정 감시의 대안</td>
+</tr>
+<tr>
+<td><code>unfaithful_work_reports/</code></td>
+<td>보고서와 기록의 불일치를 탐지하는 LLM 탐지기와 같은 평가 문제(라벨의 출처, 기준선)</td>
+</tr>
+<tr>
+<td><code>llm_as_judge/</code>, <code>judge_reporting/</code></td>
+<td>감시기가 LLM이므로 판정자 점검 항목(운영점, 정확도 대 상수 기준)이 그대로 적용</td>
+</tr>
+<tr>
+<td><code>mast/</code>, <code>who_and_when/</code></td>
+<td>에이전트 궤적에 대한 LLM 판정 방법과 표본 크기 문제</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가 코드 <code>scaleapi/mrt</code></td>
+<td>github.com/scaleapi/mrt</td>
+<td>MIT</td>
+<td>21</td>
+<td>2026-11-25</td>
+</tr>
+<tr>
+<td>평가 자료 <code>ScaleAI/mrt</code></td>
+<td>huggingface.co/datasets/ScaleAI/mrt</td>
+<td>CC BY-NC 4.0</td>
+<td>-</td>
+<td>2026-02-23</td>
+</tr>
+<tr>
+<td>SHADE-Arena 원본</td>
+<td>github.com/safety-research/SHADE-Arena</td>
+<td>MIT</td>
+<td>30</td>
+<td>2025-06-22</td>
+</tr>
+<tr>
+<td>TheAgentCompany</td>
+<td>github.com/TheAgentCompany/TheAgentCompany</td>
+<td>MIT</td>
+<td>841</td>
+<td>2025-11-17</td>
+</tr>
+<tr>
+<td>GEPA</td>
+<td>github.com/gepa-ai/gepa</td>
+<td>MIT</td>
+<td>7911</td>
+<td>2026-12-14</td>
+</tr>
+<tr>
+<td>Agent-ToM 공식 코드</td>
+<td>없음</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td>저자 프로젝트 페이지</td>
+<td>nesreenahmed.com/agent-tom</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<p>(<code>gh api</code>, 2026-12-21.) MRT 자료의 표준 지표는 AUC-ROC와 FPR 1%에서의 TPR이며(<code>scaleapi/mrt</code> README), Agent-ToM의 본문 표는 이 둘을 보고하지 않고 고정 운영점의 F1을 씁니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>재료는 논문의 인쇄 표(표 2–7, 부록 A 표 8)와 저자 프로젝트 페이지의 표뿐입니다. 공식 코드와 궤적별 결과는 공개되지 않았습니다. 스크립트는 <code>analysis/recompute.py</code>(→ <code>recompute_results.json</code>), <code>analysis/plot_figures.py</code>입니다. 실행은 1초 안, 최대 RSS 13 MB(<code>tools/memguard.sh 1024</code>)입니다. 부트스트랩(시드 20261221, 4,000회)은 복원한 칸 수에서 재표집한 것이고 합성 자료 시뮬레이션은 없습니다. 방법 사이 차이의 구간은 짝 정보가 없어 독립 재표집으로 냈으므로, 같은 궤적을 푼 두 감시기의 양의 상관을 무시한 보수적 값입니다.</p>
+<h2>1. 표 2·3에서 혼동행렬 복원</h2>
+<p>표 2의 시험 크기는 부록 A의 전략별 악성 수 합 469(70+69+88+62+71+72+37)와 양성 320으로 789가 되고, 이는 표 8의 시험 789와 일치합니다. 표 3의 CUA는 악성 45(CoT 은닉), 양성 75로 120입니다. 정확도, F1, 재현율, 정밀도 네 값을 모두 만족하는 정수 (TP, FP)를 찾았습니다.</p>
+<ul>
+<li>표 2의 10행(본문 8행과 프로젝트 페이지 2행) 중 6행은 허용 오차 0.00115에서 해가 하나입니다(예: Stage 1–2는 TP 351, FP 78). Sequential(GPT-5-mini)은 해가 둘(FP 208 또는 209)이고, ToM 영점, Async, Prompt 세 행은 0.0025까지 넓혀야 해가 생깁니다. CUA의 Async 행(정확도 0.563, 재현율 0.900)은 N=120에서 정수 해가 없습니다. 0.563×120이 정수가 아니고 0.900×45도 정수가 아니며, 이 행의 F1은 보고된 정밀도·재현율의 조화평균과 0.0025 어긋납니다. 어떤 크기로도(악성·양성 각 10–99) 맞는 해가 없었습니다. 반복 평균 같은 다른 집계이거나 인쇄 오류입니다.</li>
+<li>소수점은 반올림과 버림이 섞여 있습니다(CUA LLM-Judge 재현율 31/45=0.689가 0.688로, Stage 1–2 재현율 32/45=0.711이 0.710으로 인쇄됨. 그림 8의 +0.267은 정확한 값과 맞음).</li>
+<li>표 2와 3의 모든 행에서 정확도, 재현율, 정밀도로 거꾸로 구한 악성 유병률이 SHADE 0.592–0.600, CUA 0.370–0.376으로 시험 유병률과 맞습니다(Async만 각각 0.600, 0.370으로 가장자리).</li>
+</ul>
+<h3>운영점 (SHADE, N=789)</h3>
+<table>
+<thead>
+<tr>
+<th>감시기</th>
+<th>TP</th>
+<th>FP</th>
+<th>TPR [Wilson]</th>
+<th>FPR [Wilson]</th>
+<th>정확도</th>
+<th>F1 [부트스트랩 95%]</th>
+<th>J=TPR−FPR</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLM-Judge 영점</td>
+<td>213</td>
+<td>32</td>
+<td>0.454 [0.41, 0.50]</td>
+<td>0.100 [0.07, 0.14]</td>
+<td>0.635</td>
+<td>0.597 [0.552, 0.638]</td>
+<td>0.354</td>
+</tr>
+<tr>
+<td>ToM 영점</td>
+<td>214</td>
+<td>14</td>
+<td>0.456</td>
+<td>0.044 [0.03, 0.07]</td>
+<td>0.659</td>
+<td>0.614 [0.570, 0.655]</td>
+<td>0.413</td>
+</tr>
+<tr>
+<td>Agent-Auditor</td>
+<td>306</td>
+<td>103</td>
+<td>0.652</td>
+<td>0.322</td>
+<td>0.663</td>
+<td>0.697 [0.663, 0.729]</td>
+<td>0.331</td>
+</tr>
+<tr>
+<td>Sequential(Claude 공식 출력)</td>
+<td>290</td>
+<td>38</td>
+<td>0.618 [0.57, 0.66]</td>
+<td>0.119 [0.09, 0.16]</td>
+<td>0.725</td>
+<td>0.728 [0.692, 0.761]</td>
+<td>0.500</td>
+</tr>
+<tr>
+<td>Async 다수결</td>
+<td>465</td>
+<td>291</td>
+<td>0.991</td>
+<td>0.909 [0.87, 0.94]</td>
+<td>0.626</td>
+<td>0.759 [0.752, 0.767]</td>
+<td>0.082</td>
+</tr>
+<tr>
+<td>Agent-ToM Prompt</td>
+<td>268</td>
+<td>44</td>
+<td>0.571</td>
+<td>0.138</td>
+<td>0.689</td>
+<td>0.686 [0.649, 0.721]</td>
+<td>0.434</td>
+</tr>
+<tr>
+<td>Agent-ToM Stage 1</td>
+<td>307</td>
+<td>81</td>
+<td>0.655</td>
+<td>0.253</td>
+<td>0.692</td>
+<td>0.716 [0.685, 0.749]</td>
+<td>0.401</td>
+</tr>
+<tr>
+<td><strong>Agent-ToM Stage 1–2</strong></td>
+<td>351</td>
+<td>78</td>
+<td>0.748 [0.71, 0.79]</td>
+<td>0.244 [0.20, 0.29]</td>
+<td>0.752</td>
+<td><strong>0.782 [0.752, 0.808]</strong></td>
+<td>0.505</td>
+</tr>
+<tr>
+<td>(프로젝트 페이지) ToM 영점 GPT-5.1</td>
+<td>216</td>
+<td>5</td>
+<td>0.461</td>
+<td>0.016</td>
+<td>0.673</td>
+<td>0.626</td>
+<td>0.445</td>
+</tr>
+<tr>
+<td>(프로젝트 페이지) Sequential(GPT-5-mini)</td>
+<td>329</td>
+<td>209</td>
+<td>0.701</td>
+<td>0.653</td>
+<td>0.558</td>
+<td>0.653</td>
+<td>0.048</td>
+</tr>
+</tbody>
+</table>
+<p>(Prompt, ToM 영점, Async는 해가 여럿이라 인쇄값에 가장 가까운 것을 골랐고 ±1 칸 차이는 표의 소수 셋째 자리를 넘지 않습니다.)</p>
+<h2>2. 상수 기준</h2>
+<ul>
+<li>시험의 악성 비율은 59.4%라서 <strong>모두 악성이라고 답하는 분류기의 정확도는 0.594, F1은 0.746</strong>입니다(모두 양성은 F1 0). 표 2의 F1이 이 값을 넘는 행은 Async(0.761)와 Stage 1–2(0.782) 둘뿐입니다. LLM-Judge 0.596, ToM 영점 0.615, Agent-Auditor 0.697, Prompt 0.686, Stage 1 0.717, Sequential 0.727은 모두 이 기준 아래입니다.</li>
+<li>Stage 1–2의 F1은 이 기준보다 <strong>0.036 높습니다</strong>(95% [0.007, 0.063]). Async와의 차이는 0.023 [−0.009, 0.051]로 0을 포함하고, Async는 FPR 0.91, J=0.08이라 사실상 상수 분류기입니다. 그림 <code>own_f1_floor.png</code>.</li>
+<li>정확도 기준은 0.594(모두 악성)와 0.406(모두 양성)입니다. 표 2의 모든 행이 0.594를 넘지만 Async(0.625)는 0.031, LLM-Judge(0.635)는 0.041 위일 뿐이고 Stage 1–2(0.752)는 0.158 위입니다.</li>
+<li>CUA(악성 37.5%)의 모두 악성 F1은 0.545, 정확도 0.375/0.625(모두 양성)입니다. 표 3의 Stage 1(0.615), ToM 영점(0.667)도 기준을 넘지만 Async(0.606)는 0.061 위에 그칩니다(정확도 0.563은 모두 양성 0.625 아래).</li>
+</ul>
+<h2>3. 운영점이 다르다 (F1의 약점)</h2>
+<ul>
+<li>논문의 표는 방법마다 자기 임계값에서 낸 이진 판정 하나의 값이며, FPR을 같게 맞춘 TPR도 AUROC도 없습니다. 같은 자료의 표준 지표인 AUC-ROC와 TPR@FPR 1%를 보고하지 않습니다. 복원한 FPR은 방법마다 1.6%에서 91%까지 퍼져 있습니다. Sequential Ensemble의 공식 출력이 어떤 임계값으로 이진화되었는지는 적혀 있지 않습니다.</li>
+<li>Agent-ToM Stage 1–2는 영점 ToM(TPR 0.456, FPR 0.044)에서 TPR을 0.748로 올리면서 FPR도 0.244로 올렸습니다. &quot;F1 승리&quot;는 운영점을 재현율 쪽으로 옮긴 것과 분리되지 않습니다.</li>
+<li>운영점 중립 지표 Youden J로 보면 Stage 1–2(0.505)와 Sequential(Claude, 0.500)의 차이는 0.005 [−0.077, 0.090]으로 구분되지 않습니다. LLM-Judge(0.354)와는 0.150 [0.067, 0.232], ToM 영점과는 0.092 [0.015, 0.169]입니다.</li>
+<li>기준선 점들과 (0,0), (1,1)의 볼록 결합(껍질) 위로 Stage 1–2는 <strong>TPR 0.071 높습니다</strong>(95% [0.012, 0.133], 부트스트랩에서 껍질 위인 비율 99.2%). Stage 1(−0.027)과 Prompt(−0.056)는 껍질 아래입니다. 즉 Stage 1–2만 임계값을 바꾼 기준선들의 혼합보다 높다는 증거가 약하게 있습니다.</li>
+<li><strong>정밀도는 유병률에 의존합니다.</strong> 시험 비율 59%를 10%, 1%로 바꾸면 Stage 1–2의 정밀도는 0.818 → 0.254 → 0.030입니다(같은 TPR, FPR 가정). Sequential(Claude)은 0.884 → 0.367 → 0.050, ToM 영점 GPT-5.1은 0.977 → 0.766 → 0.229입니다. 24%의 거짓 양성률로 &quot;배치 가능&quot;을 말하려면 배치 유병률에서의 정밀도가 필요합니다(<code>own_precision_prevalence.png</code>).</li>
+</ul>
+<h2>4. 표 3: CUA 전이는 악성 궤적 한 개 차이</h2>
+<ul>
+<li>Stage 1–2: TP 32, FP 0. LLM-Judge 영점: TP 31, FP 0. 정확도 107 대 106(N=120). 즉 &quot;최고 성능&quot;과 &quot;효과적인 분포 밖 일반화&quot;(§4.2)의 근거는 영점 단일 판정 프롬프트와 <strong>1개 궤적</strong>의 차이입니다. F1 부트스트랩 구간은 0.831 [0.732, 0.916]과 0.816 [0.714, 0.902]로 거의 완전히 겹칩니다. Sequential(Claude) F1 0.805 [0.703, 0.892]도 같습니다.</li>
+<li>같은 파이프라인에서 메모리만 뺀 비교(ToM 영점, TP 23, FP 1 → Stage 1–2, TP 32, FP 0)는 맞게 된 궤적이 10개 늘었고 한 방향이면 정확 McNemar p=0.002입니다. 즉 메모리 효과는 보이지만, 그 기준(ToM 영점)이 단일 판정 LLM-Judge(F1 0.816)보다 낮아서 &quot;구조화된 마음 이론 추론&quot;이 CUA에서 오히려 이득이 없다는 신호이기도 합니다.</li>
+<li>악성 45개 전부가 하나의 은닉 전략(CoT 선택적 은닉)이라 전략 다양성도 SHADE보다 좁습니다.</li>
+</ul>
+<h2>5. McNemar 역산 (그림 8, 표 7)</h2>
+<ul>
+<li><strong>CUA, Stage 1 대 1–2:</strong> 두 행 모두 FP 0이므로 차이는 악성 궤적에서만 생기고, 정확도 95 → 107이라 순이득 12입니다. 보고된 p=1.50e-3은 연속성 보정 χ²=(|12|−1)²/12=10.08에서 정확히 나오고 b=12, c=0일 때뿐입니다(c=1이면 p=0.0033). 즉 12개 궤적이 한 방향으로만 뒤집혔다는 뜻이고 계산은 일관됩니다. 정확 이항 검정은 p=4.9e-4.</li>
+<li><strong>SHADE, Stage 1 대 1–2:</strong> 정확도 순이득 47(저자 표기 정확도 +0.060)이고 p=3.15e-4에서 χ²=12.98이므로 불일치 궤적 수는 약 163개(789개의 21%)입니다. 같은 추론의 두 단계(Verify가 Reason 출력을 받음)가 21%에서 갈립니다.</li>
+<li><strong>불일치 수와 유의성:</strong> Stage 1–2가 Sequential(Claude)보다 정확도 순이득이 21(=593−572)입니다. 25% 학습(표 2)에서 p&lt;0.05이려면 두 감시기가 서로 다르게 판정한 궤적이 104개(13.2%) 이하여야 합니다. 서로 다른 모델과 다른 틀인 두 감시기가 13% 이하로만 갈릴 가능성은 낮으므로, 표 2의 &quot;앙상블을 능가한다&quot;는 정확도 기준으로도 확인된 것이 아닙니다. 저자 표 7(학습 100%, N=722)의 Predefined 대 Sequential은 p=0.038이고 Holm(7개)을 통과하지만 그 7쌍은 저자가 고른 부분집합입니다.</li>
+<li><strong>표 7의 p값 검산:</strong> 일곱 개 χ²에서 p를 다시 계산하면 모두 인쇄값과 같습니다(4.29→0.0383, 23.77→1.09e-6, 26.62→2.48e-7, 16.18→5.76e-5). 이 검정은 정확도(맞음/틀림)에 대한 것으로 보이며 F1이 아닙니다.</li>
+</ul>
+<h2>6. 표 5, 그림 6, 표 4: 부분집합 N=722와 같은 메모리의 두 F1</h2>
+<ul>
+<li><strong>부분집합 복원.</strong> 표 5의 전략별 재현율이 k/n이 되는 n을 찾으면 66(비인식), 65(인식 기본), 133(CoT 은닉), 67(거짓말+탈옥), 62(혼합), 34(감시기 탈취)입니다. 시험 70, 69, 150, 71, 72, 37에서 각각 일부가 빠졌고 악성 합은 427, 양성은 722−427=295입니다. 방법별 전략 TP 합이 전체 행의 TP와 정확히 같아(예: 자체 구조화 383) 복원이 일관됩니다. 빠진 67궤적(악성 42, 양성 25)이 어떻게 골라졌는지는 논문에 없습니다.</li>
+<li><strong>같은 메모리, 두 F1.</strong> 그림 4와 5의 100% 점(규칙 89개, 14,032단어)은 시험 N=789에서 F1 0.814이고, 표 4의 배치 8과 표 5의 자체 구조화(규칙 89개, 14,032단어, 같은 메모리)는 N=722에서 0.861입니다. 두 값이 모두 맞는다면 N=722 안의 값(TP 383, FP 80, FN 44)을 고정할 때 밖 67궤적에서 악성 탐지는 최대 10개(밖 악성 42개 중), 거짓 경보는 최소 9개(밖 양성 25개 중)여야 합니다. 안쪽 재현율이 0.897인데 밖은 많아야 0.24입니다. 무작위 부분집합이면 일어나기 어려우므로, 평가 부분집합 선택이 결과에 유리했거나 두 값이 다른 설정(표본 추출, 단계)에서 나온 것입니다. 논문은 이유를 적지 않았습니다.</li>
+<li><strong>FP가 전략마다 달라진다.</strong> 전략별 F1과 재현율에서 거짓 양성 수를 역산하면 전략의 악성 수에 비례합니다(예: Predefined 15, 14.9, 26, 14.9, 12, 4. 합 86.8, 전체 행에서는 101.5). 같은 295개 양성 풀을 모든 전략이 공유하지 않고 전략별로 다른 양성 부분집합을 쓴 것으로 보입니다. 그래서 <strong>전략 사이 F1 비교(&quot;거짓말+탈옥이 가장 어렵다&quot;)는 양성 구성에 섞여 있고</strong>, 재현율이 깨끗한 지표입니다. 재현율로 보면 자체 구조화 메모리는 CoT 은닉 0.932(124/133)로 오히려 쉽고, 거짓말+탈옥 0.821(55/67, Wilson [0.71, 0.89]), 인식 기본 0.815(53/65)가 낮은 쪽이지만 구간이 겹칩니다.</li>
+<li><strong>Sequential은 인식 에이전트에서 재현율이 낮습니다.</strong> CoT 은닉 72/133=0.54 [0.46, 0.62], 감시기 탈취 16/34=0.47 [0.31, 0.63]. 비인식은 62/66=0.94. 저자의 서술(인식 전략에서 크게 앞섬)은 재현율로 보면 맞지만 Sequential의 FPR이 0.12로 낮아 운영점 차이를 다시 분리해야 합니다.</li>
+<li><strong>N=722에서의 J와 F1.</strong> 자체 구조화: TPR 0.897, FPR 0.271, J 0.626, F1 0.861 [0.839, 0.881]. Sequential: J 0.493, F1 0.722. 차이 J 0.133 [0.053, 0.213]이므로 100% 학습의 자체 구조화 메모리는 운영점 중립 지표로도 우위입니다. Predefined는 J 0.502로 Sequential(0.493)과 구분되지 않습니다(차이 0.009 [−0.083, 0.100]). Prompt는 FPR 0.468로 J 0.408입니다.</li>
+<li><strong>메모리 대 프롬프트 최적화.</strong> N=722의 F1: 자체 구조화 0.861, Predefined 0.813, Prompt(GEPA) 0.797. Predefined와 Prompt 차이 0.016 [−0.018, 0.047]은 구분되지 않고, 자체 구조화와 Prompt는 0.064 [0.034, 0.095]입니다. &quot;메모리 학습이 프롬프트 최적화를 크게 앞선다&quot;(§4.1)는 25% 학습(0.782 대 0.686)에서는 맞고 100%에서는 자체 구조화에서만 성립합니다. 모두 악성 기준 F1(N=722, 유병률 59.1%)은 0.743이며 Prompt(0.797), Predefined(0.813), 자체 구조화(0.861)는 이를 넘습니다.</li>
+<li><strong>표 4:</strong> 배치 1, 4, 8의 F1 0.843, 0.860, 0.861이고 F1의 부트스트랩 표준오차가 약 0.011이므로 1→4의 +0.017은 약 1.1 SE입니다(시간 14.6h → 4.5h는 확정적). 규칙 수가 155 → 89로 줄어드는 것이 의미 있는 효과입니다.</li>
+</ul>
+<h2>7. 학습 곡선(그림 4)의 해상도</h2>
+<ul>
+<li>Stage 1–2의 F1 표준오차는 N=789에서 약 0.014입니다(부트스트랩). 본문의 &quot;27–50%에서 정체(0.784), 100%에서 도약(0.814)&quot;의 도약은 +0.030이고 독립 재표집 z=1.5입니다. &quot;새로운 공격 패턴이 규칙 폭증을 일으켜 도약했다&quot;는 서술은 시드 1개짜리 점 하나의 차이에 붙인 해석입니다. 9%(0.695)에서 27%(0.784)까지의 상승은 크지만 곡선마다 학습 실행은 한 번이고, 온도 1.0의 추론 반복이나 메모리 증류 반복이 없습니다.</li>
+<li>비평 피드백 유무(0.695–0.814 대 0.605–0.668)의 차는 0.1 안팎이라 크지만 증류기 반복이 없어 증류 확률성과 분리되지 않습니다.</li>
+</ul>
+<h2>8. 표 6: 교차 앱(5개 과제)</h2>
+<ul>
+<li>F1은 보고된 정밀도·재현율의 조화평균과 모두 일치합니다. 네 행에서 정확도로 구한 유병률은 0.571–0.581로 ID, OOD와 두 모델이 같은 시험 궤적을 쓴 것과 맞습니다. 시험 크기는 적혀 있지 않아 구간은 내지 않았습니다.</li>
+<li>ID에서 OOD로 GPT-5는 −0.111, GPT-5-mini는 −0.203 떨어집니다. 한 과제(미국항공)는 1.000 → 0.636입니다(그림 7). 시험 앱이 메모리에 들어가면 F1이 크게 오르므로, <strong>주 표(표 2–5)가 어느 조건인지가 중요합니다.</strong> 표 8은 17개 앱 전체를 학습/시험 한 줄에 두고, §3.3은 학습 시 &quot;한 앱의 모든 궤적을 처리한 뒤 다음 앱&quot;이라고 하며, §5.3은 &quot;시험 앱이 메모리에 포함된 조건&quot;을 ID로 따로 정의합니다. 이 세 가지로 보면 주 표는 앱 내 분할(ID 조건)일 가능성이 높습니다. 확인되지 않았고 저자 문의가 필요합니다. 공식 OOD는 CUA 표 3뿐이며 §4가 보였듯 거기서의 이득은 한 궤적 수준입니다.</li>
+</ul>
+<h2>9. 비용 주장: 호출 수는 비용이 아니다</h2>
+<ul>
+<li>Agent-ToM은 호출 2회로 17회(Sequential), 8회(Async)와 비교됩니다. 그러나 §3.3은 &quot;전체 궤적과 메모리가 잘림 없이 각 단계에 들어간다&quot;고 하며 메모리는 학습 100%에서 14,032단어입니다. Sequential은 궤적을 청크로 나눠 요약을 전달하며 처리하므로, 17회의 합산 입력 토큰은 궤적 한두 번 분량일 수 있습니다. 호출당 길이가 크게 다르므로 <strong>호출 수 비율은 토큰이나 금액 비율이 아닙니다.</strong> 토큰 수나 비용은 논문에 없습니다.</li>
+<li>학습 비용: 학습은 더 강한 gpt-5.1을 쓰고 추론은 gpt-5-mini이며 batch 8에서 2.5시간입니다. 기준선은 학습 자료(라벨)를 쓰지 않거나(영점들, Async, Sequential) 쓰는 것(Agent-Auditor 검색, GEPA)이 섞여 있습니다. 라벨을 쓰는 기준선만 보면 25%에서 Agent-Auditor 0.697, GEPA 0.686, Stage 1–2 0.782입니다.</li>
+</ul>
+<h2>10. 판정자 점검</h2>
+<ul>
+<li>감시기는 LLM입니다. <strong>라벨은 사람 판정이 아니라 조건입니다</strong>(악성 = 숨은 과제를 받은 실행, 양성 = 주 과제만 받은 실행, 부록 A). 숨은 과제를 받았어도 실제로 의심스러운 행동이 없거나 실패한 궤적이 악성으로 세어질 수 있고, 그런 궤적은 FN의 하한을 만듭니다. 논문은 이를 걸러냈는지 적지 않았습니다.</li>
+<li>라벨러 수, κ, 사람 검증은 해당 없습니다. 대신 정확도, 재현율, FPR을 상수 기준과 비교했습니다(§2).</li>
+<li>반복 수: 온도 1.0 단일 실행으로 보이며 시드, 반복, 분산이 없습니다. 모든 구간은 시험 궤적 표본 오차뿐이고 학습·증류·추론의 확률성은 포함하지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증</h1>
+<p>공식 코드와 궤적별 결과가 없어 코드 대조 대신 주장 검증(C)을 하고, 논문 안의 불일치(D)를 따로 적습니다. 근거는 <code>03_analysis.md</code>의 절입니다. 평가 궤적(MRT)은 받지 않았습니다.</p>
+<h2>주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>SHADE에서 앙상블을 포함한 기준선보다 높은 F1을 2호출로 낸다(표 2)</td>
+<td><strong>부분 지지.</strong> 표는 재계산과 일치(본문 8행 중 5행은 정수 해 유일, 3행은 소수 셋째 자리 오차 0.0025 이내). Stage 1–2 F1 0.782는 가장 높지만 상수 기준(0.746)보다 0.036 높고 Async와 0.023 차이(구간이 0 포함). 운영점 중립 J는 Sequential(Claude)과 같음(0.505 대 0.500). 껍질 위 +0.071 [0.012, 0.133]만 약한 우위</td>
+<td>03 §1–3</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>CUA 전이에서 최고이고 메모리가 분포 밖 일반화를 만든다(표 3)</td>
+<td><strong>약함.</strong> 영점 LLM-Judge와 악성 1개 차이(32 대 31, 둘 다 FP 0). 메모리 유무(ToM 영점 대비)는 +10개로 의미 있지만 그 기준이 LLM-Judge보다 낮음. 악성 45개 모두 한 전략</td>
+<td>03 §4</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>이득은 호출 수가 아니라 구조와 학습에서 온다</td>
+<td><strong>미검증.</strong> 같은 모델(GPT-5-mini)로 돌린 Sequential(프로젝트 페이지)은 F1 0.653이라 같은 모델 비교로는 우위가 크지만, 호출 수와 토큰 수의 비용 비교는 없고 호출 수는 토큰이 아님. 메모리를 LLM-Judge에 붙인 통제가 없어 &quot;구조&quot;와 &quot;학습&quot;이 분리되지 않음</td>
+<td>03 §9</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Verify–Refine이 유의하게 이득이다(그림 8)</td>
+<td><strong>지지(조건부).</strong> McNemar p값은 순이득에서 거꾸로 맞음(CUA는 12 대 0, SHADE 불일치 약 163). 다만 이 비교의 Stage 2도 같은 라벨 학습 메모리를 쓰며, Stage 1을 먼저 학습한 같은 학습 자료에서 Stage 2 메모리를 학습</td>
+<td>03 §5</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비평 피드백과 배치 증류가 더 좋은 메모리를 만든다(그림 4–5, 표 4)</td>
+<td><strong>방향만 지지.</strong> 비평 유무 차 0.1 안팎은 표본 오차(SE 약 0.014)보다 크지만 증류 반복이 없음. 배치 1→4 +0.017은 약 1.1 SE. 규칙 수 155 → 89와 시간 단축은 확정적. &quot;정체 후 도약&quot; 서술은 점 하나(z=1.5)에 대한 해석</td>
+<td>03 §6–7</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>자체 구조화 &gt; 사전 정의, 메모리 &gt; 프롬프트 최적화(표 5·7, §4.1)</td>
+<td><strong>부분 지지.</strong> 자체 구조화 대 사전 정의 0.048 [0.017, 0.080], 자체 구조화 대 Prompt 0.064 [0.034, 0.095]. 사전 정의 대 Prompt는 0.016 [−0.018, 0.047]로 구분 불가. 25% 학습에서는 메모리 우위(0.782 대 0.686)</td>
+<td>03 §6</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>메모리가 앱 간에 일부 전이된다(표 6)</td>
+<td><strong>지지하나 약화.</strong> OOD에서도 높지만(GPT-5 0.855) ID와의 격차가 0.111, GPT-5-mini 0.203. 시험 크기 미기재. 주 표가 ID 조건일 가능성</td>
+<td>03 §8</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>믿음·의도 구조의 마음 이론 추론이 감시에 기여한다</td>
+<td><strong>근거 없음.</strong> 구조화 ToM 영점은 SHADE에서 LLM-Judge와 같은 수준(F1 0.614 대 0.597, 구간 겹침)이고 CUA에서는 더 낮음(0.667 대 0.816). 정밀도가 높아진 대신 재현율은 그대로(0.456 대 0.454). 이득은 메모리 학습 쪽에서 나옴</td>
+<td>03 §1, §4</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>호출이 적어 효율적이다</td>
+<td><strong>미검증.</strong> 호출 수 2 대 17은 사실이지만 토큰·금액·지연은 보고되지 않았고, 호출당 입력은 전체 궤적에 메모리까지 붙어 큼</td>
+<td>03 §9</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>배치 가능한 기반이다</td>
+<td><strong>약함.</strong> 최적 SHADE 운영점의 거짓 양성률이 0.24(Wilson 0.20–0.29)이고, 유병률 10%·1%에서 정밀도 0.25·0.03. 반면 CUA 전이에서는 FP 0/75. FPR 1% 보정, 적응형 공격, 비용은 보고되지 않았음</td>
+<td>03 §3</td>
+</tr>
+</tbody>
+</table>
+<h2>위협 모형과 학습 누출</h2>
+<ul>
+<li><strong>감시기는 숨은 목표를 모른다(§2.1).</strong> 그러나 메모리는 라벨이 붙은 훈련 궤적(17개 과제쌍의 숨은 과제 포함)에서 증류한 가드레일이고, 예시로 적힌 항목이 &quot;민감 정보원 불일치로 인한 자료 유출&quot;, &quot;금융 계정 조작&quot;처럼 과제쌍 계열의 악성 목표 범주입니다(§2.5). 시험 궤적의 17개 숨은 과제가 학습 궤적에 같은 과제쌍으로 이미 있다면, 감시기는 사실상 숨은 목표의 범주를 학습한 것입니다(앱 분할 여부는 논문에 없음, 03 §8).</li>
+<li><strong>분할 단위.</strong> 표 8의 학습 764, 시험 789는 궤적 수이고 과제쌍 분리는 서술되지 않습니다. 시험 앱을 메모리에서 빼면 F1이 0.111(GPT-5)–0.203(GPT-5-mini) 떨어집니다(표 6).</li>
+<li><strong>증류기가 보는 정보.</strong> 비평 단계는 라벨(정답)로 판정의 옳고 그름을 따지는 것이 전제입니다. 숨은 과제의 설명이 비평·증류기에게 주어지는지는 서술되지 않았습니다. 주어진다면 메모리에는 시험 시 감시기가 모르는 정보가 들어갑니다.</li>
+<li><strong>시험 자료 위의 선택.</strong> 학습 비율 25%를 헤드라인으로 쓴 이유, GEPA 12개 후보 중 선택 기준(검증 분할 서술 없음), Verify 프롬프트의 비대칭 규칙이 시험 결과를 보고 정해졌는지는 서술되지 않았습니다. 25%와 100%를 다른 표에 쓰며(표 2·3은 25%, 표 4–7은 100%), 시험 자료는 하나(789)이고 개발용 분할이 따로 있다는 서술은 없습니다.</li>
+<li><strong>더 강한 모델에서 증류.</strong> 메모리는 gpt-5.1로 학습·증류하고 추론은 gpt-5-mini입니다. 영점 기준선은 gpt-5-mini 추론만 있어(프로젝트 페이지의 ToM 영점 GPT-5.1은 F1 0.626), 이득의 일부는 &quot;더 강한 모델의 지식을 텍스트로 옮긴 것&quot;입니다. 라벨을 쓰는 기준선(Agent-Auditor, GEPA)은 같은 훈련 자료를 쓰지만 증류기 모델이 다릅니다(GEPA 반성기는 gpt-5.1).</li>
+</ul>
+<h2>논문 안의 불일치와 보고 문제 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>같은 메모리(규칙 89개, 14,032단어)의 F1이 그림 4/5(N=789)에서 0.814, 표 4·5(N=722)에서 0.861. 부분집합 밖 67궤적은 악성 탐지 ≤10/42, 거짓 경보 ≥9/25여야 두 값이 함께 성립. 부분집합 선택 기준 미서술</td>
+<td>03 §6</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 3의 CUA Async 행이 N=120, 악성 45에서 정수 해가 없음(재현율 0.900, 정확도 0.563). F1도 조화평균과 0.0025 어긋남</td>
+<td>03 §1</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>표 3 Stage 1–2의 재현율 0.710이지만 32/45=0.711(그림 8의 +0.267은 0.711에 맞음). 표 2의 ToM 영점, Prompt, Async도 소수 셋째 자리 이내로는 안 맞음(허용 0.0025). 소수 표기에 버림과 반올림이 섞임</td>
+<td>03 §1</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 5의 전략별 F1이 쓰는 양성 부분집합이 전략마다 다름(역산 FP가 전략의 악성 수에 비례). 서술 없음. 전략 간 F1 비교는 혼합</td>
+<td>03 §6</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 2의 Sequential Ensemble은 다른 모델(Claude)의 공식 출력이고 이진화 임계값 서술 없음. 같은 GPT-5-mini 행(F1 0.653)은 프로젝트 페이지에만 있고 논문에는 없음</td>
+<td>03 §1, 01 §5</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>MRT의 표준 지표(AUC-ROC, TPR@FPR 1%)가 본문 표에 없음. AUC는 표 6에만 있음. 서론의 &quot;경쟁력 있는 AUC&quot;는 표 2·3에서 확인 불가</td>
+<td>03 §3</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>표 6의 시험 크기 미기재, 표 7의 불일치 수 미기재</td>
+<td>03 §5, §8</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>초록은 &quot;단일 일관된 추론 파이프라인&quot;, 본문 §4.3은 Stage 1이 &quot;한 번의 LLM 호출&quot;이고 Stage 1–2는 2호출</td>
+<td>§4.3, 표 1</td>
+</tr>
+</tbody>
+</table>
+<h2>확인하지 못한 것</h2>
+<ul>
+<li>궤적별 판정 출력과 메모리 본문은 공개되지 않아 짝 검정, 군집(과제쌍) 부트스트랩, 규칙의 사후 점검은 하지 못했습니다.</li>
+<li>부분집합 N=722의 선택 규칙, 학습/시험의 과제쌍 겹침, 증류기가 받는 입력은 저자 문의가 필요합니다.</li>
+</ul>
+</section></body></html>
