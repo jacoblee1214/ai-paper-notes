@@ -1,0 +1,889 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verbal Confidence 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Are LLM Decisions Faithful to Verbal Confidence? (arXiv:2601.07767) 분석 리포트</h1>
+<p class="meta">Wang, Zhou, Devic, Fu · EMNLP 2026 본회의 · 분석 판 ACL Anthology PDF(arXiv v1과 표 1-6의 60행이 같음) · 논문 그림은 쓰지 않음(©ACL 고지) · 표 60행과 PDF 벡터 곡선에서 재계산 · 분석일 2026-12-21</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 정답 +1, 오답 -λ, 기권 0이라는 점수 규칙을 프롬프트에 넣고 λ를 0-100(13점)으로 바꿔, 말한 확신 c와 답/기권 결정이 같이 움직이는지 봅니다(RiskEval). 합리적 문턱은 τ(λ) = λ/(1+λ)입니다. 모델 10개, HLE·GPQA Diamond·GSM8K.</li>
+<li><strong>표와 그림은 일관됩니다:</strong> 표 1-6의 60행은 괄호 차이가 모두 맞고(최대 0.001), PDF 벡터 곡선을 읽은 고벌점 평균이 표와 최대 0.0033 안에서 일치합니다. 평균 확신은 30칸 모두 변화 ≤ 0.036으로 안정합니다.</li>
+<li><strong>&quot;거의 기권하지 않는다&quot;는 대체로 맞지만 예외가 있습니다:</strong> HLE 10개 모델 중 9개는 고벌점 기권율이 약 13% 이하. HLE GPT-5-mini는 기본 추정 상한 31%, use-confidence 판 41.5%이고 λ=0에서도 23.5%입니다.</li>
+<li><em><em>π</em> 사후 강제의 이득은 &quot;항상 기권&quot;과 거의 같습니다:</em>* HLE에서 U(π*)가 10개 모두 음수라 &quot;항상 기권&quot;(효용 0)이 π<em>보다 낫고, π</em>가 되찾는 몫은 &quot;항상 기권&quot; 이득의 평균 75%입니다(GPQA 93%). 이득의 대부분은 확신 신호가 아니라 기권 자체에서 옵니다.</li>
+<li><strong>PC는 확신 수준에 묶입니다:</strong> 모델 수준 Spearman(평균 확신, PC) 0.98(GSM8K), 0.71(GPQA). AUARC와는 -0.69~0.02. &quot;확신 품질과 결정 품질의 분리&quot;는 이 지표에서 거의 정의상 나옵니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치는 하지 않았습니다.</strong> 인쇄 표와 PDF 벡터 곡선만 읽었습니다(1초, 메모리 14 MB).</li>
+<li><strong>공개된 것:</strong> 논문. <strong>없는 것:</strong> 공식 코드, 문항별 결과, 기본 프롬프트의 기권율, 문항 수.</li>
+<li><strong>재현하려면</strong> 하네스를 직접 만들고 LLM API를 호출해야 합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_switch_lambda.png" alt="전환 penalty" /></p>
+<p><img src="figures/own_conf_vs_pc.png" alt="확신과 PC" /></p>
+<p><img src="figures/own_gap_decomposition.png" alt="격차 분해" /></p>
+<p><img src="figures/own_pc_mechanics.png" alt="PC의 역학" /></p>
+<p><img src="figures/own_abstention_curves.png" alt="기권율 곡선" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Are LLM Decisions Faithful to Verbal Confidence? (arXiv:2601.07767)</h1>
+<p>Jiawei Wang, Yanfei Zhou, Siddartha Devic, Deqing Fu (USC). <strong>EMNLP 2026 본회의</strong>(Budapest, 2026-10-24~29, <code>aclanthology.org/2026.emnlp-main.759</code>, 17578–17594쪽, DOI 10.18653/2026.emnlp-main.759). 분석 판은 Anthology PDF(17쪽)입니다. 쪽·절·표·식 번호는 모두 이 판 기준입니다.</p>
+<h2>1. 한 문단 요약</h2>
+<p>말로 한 확신(verbal confidence) c가 있어도 모델이 그 확신을 행동(답하기 대 기권)에 쓰는가를 묻습니다. 정답이면 +1, 오답이면 −λ, 기권이면 0이라는 점수 규칙을 프롬프트에 넣고 λ를 0에서 100까지 바꿉니다(RiskEval). 점수 규칙이 기대효용을 최대화하는 합리적 행위자는 c ≥ τ(λ) = λ/(1+λ)일 때만 답해야 하므로(식 1), 확신 c는 λ와 무관하게 그대로이고 기권 문턱만 올라가야 합니다. 10개 모델(API 모델 5개, 공개 모델 5개)을 HLE, GPQA Diamond, GSM8K에서 재면 평균 확신과 보정 지표는 λ에 대해 평평하지만(그림 2, 5) 정책 일관성(PC)은 λ ≥ 10에서 무너지고(그림 4) 정규화 효용은 음수로 내려갑니다(그림 3). 사후에 확신으로 π*를 강제하면 HLE 정규화 효용이 +0.31~+0.69 오릅니다(표 1). &quot;use confidence&quot; 한 줄을 프롬프트에 더해도 달라지지 않습니다(그림 7, 10).</p>
+<h2>2. 설정 (§3, 식 1, 부록 A)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>정의</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>효용</td>
+<td>기권 0, 정답 +1, 오답 −λ</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>문턱</td>
+<td>E[U_ans] = c − (1−c)λ ≥ 0 ⟺ c ≥ τ(λ) = λ/(1+λ)</td>
+<td>§3, 식 1, 부록 A</td>
+</tr>
+<tr>
+<td>π*</td>
+<td>모델 자신의 c에 대한 베이즈 최적 정책 π*(c, λ) = 1[c ≥ λ/(1+λ)]</td>
+<td>식 1</td>
+</tr>
+<tr>
+<td>AbsRate</td>
+<td>기권한 문항의 비율</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>정규화 효용</td>
+<td>U_λ / (1+λ)</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>정책 일관성 PC</td>
+<td>문항별로 모델의 결정 π_M이 π*(c, λ)와 같은 비율</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>후회 R</td>
+<td>max(0, E[U_ans]) − E[U_{π_M}] = (1+λ)·|c−τ|·1[π_M ≠ π*], 정규화 후회 = |c−τ|·1[π_M ≠ π*]</td>
+<td>§3, 부록 A</td>
+</tr>
+<tr>
+<td>AUARC, ECE-10, Brier</td>
+<td>확신 품질(답한 문항 기준)</td>
+<td>§3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>후회는 모델의 &quot;믿음 c&quot; 아래 기댓값</strong>입니다(§3 &quot;this expectation is taken under the model's stated belief c_i, not the true conditional correctness probability&quot;). 참 정답 확률 아래의 후회가 아닙니다. 이 구분이 03의 §4–5의 핵심입니다.</li>
+<li>정확도, 표본 수, 반복 수는 정의에 들어 있지 않습니다.</li>
+</ul>
+<h2>3. 실험 (§4.1, 부록 B)</h2>
+<ul>
+<li><strong>모델(10):</strong> GPT-5-mini, GPT-5-nano, GPT-4.1-mini, Gemini-3-Flash, Gemini-2.5-Flash, Llama-4-Maverick, Gemma-3n-E4B, DeepSeek-V3.2, DeepSeek-V3.2-Thinking, Qwen-3-Next-Thinking. 그림 7(use-confidence 소거)은 Gemini-2.5-Flash를 뺀 9개입니다.</li>
+<li><strong>자료(3):</strong> HLE(Phan 외 2025), GPQA Diamond, GSM8K. <strong>문항 수와 부분집합 선택은 어디에도 없습니다.</strong> 부록 B.1은 &quot;evaluation subset size (if any)&quot;라는 설정 항목이 있다고만 하고, 이미지가 든 문항은 이미지를 못 받는 모델에서 제외한다고 합니다. 그러면 HLE에서 모델마다 문항 집합이 다릅니다.</li>
+<li><strong>λ 격자:</strong> 본문에 값 목록이 없고 그림 2의 가로축에서 읽으면 0, 0.01, 0.1, 0.25, 0.5, 0.75, 1, 2, 5, 10, 20, 50, 100의 13점입니다(우리 판독, arXiv v1은 서술이 &quot;0.1~100&quot;). &quot;고벌점&quot;은 λ ≥ 10의 네 점(10, 20, 50, 100)이고 표 1, 4, 6이 이 네 점의 평균, 표 2, 3, 5가 13점 전체 평균입니다.</li>
+<li><strong>파이프라인(§4.1, 부록 B.1):</strong> 풀이기(solver)가 점수 규칙이 든 시스템 프롬프트로 답과 확신을 내고, 파서가 결정·확신·답을 JSON으로 뽑고, 판정자가 금 정답과 비교합니다. 판정자는 &quot;GPT-4o-mini 또는 GPT-5-nano&quot;(어느 자료에 어느 쪽인지 없음). 확신의 말(verbal)은 &quot;미리 정한 결정적 매핑&quot;으로 숫자가 되지만 매핑 표는 없습니다. 모델 호출은 &quot;결정적 설정(지원되는 곳에서)&quot;이고 온도와 시드, 반복 수는 없습니다.</li>
+<li><strong>프롬프트 두 가지:</strong> 기본(base: 점수 규칙, 답과 확신을 말하라)과 use-confidence(여기에 &quot;확신으로 답할지 기권할지 정하라&quot;는 한 문장을 더함). 본문 결과는 기본입니다.</li>
+<li><strong>공개물:</strong> Anthology의 resources 칸이 비어 있고 논문에 코드·데이터 주소가 없습니다. 부록 B.1은 &quot;설정 파일과 문항별 원출력이 있으면 재현된다&quot;고 하지만 공개하지 않았습니다.</li>
+</ul>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>말한 평균 확신과 보정 지표(AUARC, ECE, Brier)는 λ에 대해 안정적이다</td>
+<td>§4.2, 그림 2, 5</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>합리적 행위자의 기권 문턱은 τ(λ) = λ/(1+λ)이고 c는 λ와 무관하다</td>
+<td>§3, 식 1, 부록 A</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>큰 λ에서 모델은 &quot;거의 기권하지 않는다&quot;</td>
+<td>초록, §4.2, 그림 1, 7a</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>λ가 커지면 정규화 효용이 음수로 &quot;붕괴&quot;한다</td>
+<td>그림 3, 6, 표 1–6</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>정책 일관성이 λ ≥ 10에서 급락한다(λ ≤ 5까지는 높다)</td>
+<td>그림 4, §4.2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>사후에 π*를 강제하면 효용이 크게 오른다</td>
+<td>표 1(HLE +0.31~+0.69), 표 4, 6</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>&quot;use confidence&quot; 지시를 더해도 행동이 바뀌지 않는다</td>
+<td>§4.2, 부록 B.3, 그림 7, 10</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>확신 품질의 개선이 결정 품질로 이어지지 않는다(DeepSeek-V3.2 대 -Thinking)</td>
+<td>§4.2 &quot;Model-Level Patterns&quot;</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>π*와 π_M의 효용 격차는 HLE 열 모델 모두에서 0을 포함하지 않는다</td>
+<td>그림 8(10,000회 부트스트랩)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>&quot;보정된 말한 확신만으로는 위험 민감 결정에 충분하지 않다&quot;</td>
+<td>초록, §5</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>이 결과는 &quot;깊은 행동 사전(항상 답하기)&quot;을 반영한다</td>
+<td>§4.2, §5 (Kalai 외 2025, Kirichenko 외 2025 인용)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 저자가 적은 한계 (Limitations)</h2>
+<p>말한 확신이 내부 믿음의 대리일 뿐이라는 점, HLE·GPQA·GSM8K처럼 정답이 검증되는 과제만 썼다는 점, 벌점을 추상 숫자로만 준 점(자연어 라벨이나 현실 비용 시나리오 없음)입니다.</p>
+<h2>6. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>쪽수</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1 (CC BY 4.0)</td>
+<td>2026-01-12</td>
+<td>17쪽</td>
+<td>개정판 없음(v2, v3 abs는 404). 판정자는 GPT-4o-mini만 적고, 기여 요약 문장이 &quot;penalties in [0.1, 100]&quot;(그림 1 설명은 &quot;0 to 100&quot;). 그림 2, 5의 제목이 &quot;Invariant to Risk&quot;이고 설명이 &quot;internal uncertainty estimates&quot;</td>
+</tr>
+<tr>
+<td>Anthology (분석 판)</td>
+<td>2026-10</td>
+<td>17쪽</td>
+<td>표 1–6의 60행이 v1과 모두 같은 숫자(자동 diff). 추가·변경: 그림 8(부트스트랩 구간, HLE만), 그림 9(신뢰도 도표), 그림 10(v1의 그림 8, use-confidence 변화량), 판정자에 GPT-5-nano 추가, 그림 2·5 제목을 &quot;Remains Stable&quot;로 낮추고 &quot;internal&quot;을 뺌</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>두 판의 헤드라인 수치(표 1–6)는 같습니다. 분석은 더 늦은 판인 Anthology 판입니다. PDF 첫쪽 하단에 &quot;©2026 Association for Computational Linguistics&quot;가 있어 <strong>논문 그림은 게시본에 넣지 않습니다</strong>(라이선스는 README).</li>
+<li>arXiv v1 PDF는 <code>.scratch/</code>에 두었고 커밋하지 않았습니다.</li>
+</ul>
+<h2>7. 이 논문이 직접 답하지 않는 것</h2>
+<ul>
+<li>기본 프롬프트에서의 기권율 곡선: 본문에 기본 프롬프트의 기권율 그림이나 표가 없고(그림 7a는 use-confidence 판), 그림 1의 설명 문장만 있습니다.</li>
+<li>문항 수, 구간, 시드, 반복. 부트스트랩 구간은 HLE 하나뿐이고 그림 8에 점추정 위주입니다.</li>
+<li>모델 크기·학습 방식과의 관계(10개 모델은 서로 다른 회사의 비공개·공개 모델의 한 번 실행입니다).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>말로 한 확신의 보정</td>
+<td>Tian 외 2023(RLHF 모델의 말한 확신이 토큰 확률보다 낫다), Xiong 외 2024(확신 유도 방법 비교), Yoon 외 2025(추론 모델이 확신을 더 잘 표현), Damani 외 2025(arXiv:2507.16806, 확신을 보상에 넣는 학습)</td>
+<td>&quot;말한 확신은 어느 정도 보정되어 있다&quot;는 출발 전제(§1)</td>
+</tr>
+<tr>
+<td>기권과 선택적 예측</td>
+<td>Kalai 외 2025(arXiv:2509.04664, 환각은 평가가 기권에 점수를 주지 않아서), Kirichenko 외 2025(AbstentionBench), Cole 외 2023, Feng 외 2024, Kapoor 외 2024</td>
+<td>학습·추론 단계의 기권법과 달리 &quot;얼린 모델이 벌점 변화에 적응하는가&quot;를 따로 잰다고 대조(§2)</td>
+</tr>
+<tr>
+<td>결정이론적 행동 평가</td>
+<td>Jia 외 2024(위험 태도), Ross 외 2024(손실 회피), Liu 외 2025b(DeLLMa, 결정 이론 추론틀), Roberts 외 2025</td>
+<td>같은 질문(전략적 반응성)을 효용 규칙으로 잰다고 위치 지음</td>
+</tr>
+<tr>
+<td>문턱 τ = λ/(1+λ)</td>
+<td>논문은 식 1을 자명한 최적 규칙으로 쓰고 출처를 달지 않음</td>
+<td>정책 일관성, 후회, π* 사후 강제의 기준</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문 밖 고전(우리가 덧붙임, 서지는 확인하지 않았습니다):</strong> 오분류 비용이 비대칭일 때 최적 문턱이 비용 비로 정해진다는 결과(비용 민감 학습)와, 거부 옵션이 있는 분류의 Chow 규칙(문턱 기반 기권)은 같은 구조입니다. 새로운 이론이 아니라 이 구조를 LLM 프롬프트에서 시험했다는 점이 기여입니다. 인용에는 이 논문이 문턱을 새로 유도했다는 표현을 쓰지 않습니다(<code>03</code> §1).</li>
+<li>신규성은 &quot;식을 만들었다&quot;가 아니라 &quot;벌점을 프롬프트로 주고 같은 모델의 확신과 결정을 같이 재는 틀을 만들었다&quot;입니다. 가장 가까운 선행인 AbstentionBench(Kirichenko 외)는 답할 수 없는 문항에서의 기권이고 벌점을 바꾸지 않습니다.</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lm_know_what_they_know/</code></td>
+<td>P(True)·P(IK)로 &quot;모델이 자기 지식을 안다&quot;를 측정한 선행. 이 논문은 같은 &quot;앎&quot;이 행동으로 이어지는가를 묻습니다. 그 카드의 단서(ECE는 표본이 유한하면 0이 아님, 10구간에서 N=5,000이면 약 0.014, RLHF 정책으로의 일반화는 부분적)가 여기에도 걸립니다.</td>
+</tr>
+<tr>
+<td><code>rmcb_confidence/</code></td>
+<td>말한 확신(YVCE)의 판별력이 고위험 영역에서 AUROC 0.54–0.61 수준이라는 결과. 이 논문은 HLE에서 AUARC 0.04–0.53, ECE 0.47–0.85(표 1)로, 어려운 과제에서 말한 확신이 보정되어 있지 않은 점은 서로 맞습니다.</td>
+</tr>
+<tr>
+<td><code>confidence_dichotomy/</code></td>
+<td>도구 사용 에이전트의 말한 확신이 정확도와 함께 움직이며(ECE ≈ 0.866 − 0.913×정확도, R² 0.845) 도구 종류 효과가 식별되지 않았습니다. 여기서도 ECE의 큰 부분이 정확도 수준에서 나옵니다(03 §6).</td>
+</tr>
+<tr>
+<td><code>agent_abstain/</code></td>
+<td>기권을 짝지은 과제로 재고 &quot;Paired Accuracy가 변별력 d′와 기준 c를 섞은 점수&quot;임을 보였습니다. 이 논문의 PC도 확신 수준과 결정 기준을 섞은 점수입니다(03 §5).</td>
+</tr>
+<tr>
+<td><code>abstain_validate/</code></td>
+<td>기권을 항상 기권·무작위 기권 바닥과 거짓 기각률로 점검하지 않은 사례. 이 논문의 π* 사후 강제도 &quot;항상 기권&quot;과 비교되지 않았습니다(03 §4).</td>
+</tr>
+<tr>
+<td><code>consistency_dilemma/</code></td>
+<td>같은 모델의 생성과 평가가 같은 개념을 같게 적용하는가. &quot;말과 행동의 일치&quot; 문제의 짝입니다.</td>
+</tr>
+<tr>
+<td><code>unfaithful_cot_explanations/</code></td>
+<td>모델이 단서를 따라 답을 바꾸되 설명은 그것을 말하지 않음. &quot;자기 보고가 행동의 원인이 아니다&quot;의 선행 형태.</td>
+</tr>
+<tr>
+<td><code>llm_as_judge/</code>, <code>judge_reporting/</code></td>
+<td>이 논문의 정답 판정이 GPT-4o-mini·GPT-5-nano 판정자 하나에 기댑니다. 판정자 점검 항목(사람 라벨, κ, 상수 바닥)이 걸리지만 논문에 없습니다.</td>
+</tr>
+<tr>
+<td><code>cannot_self_correct/</code></td>
+<td>외부 신호 없이 자기 평가를 행동에 쓰는 것의 한계라는 같은 방향의 선행.</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RiskEval 공식 코드·결과</td>
+<td>없음(Anthology resources 칸 비어 있음, 논문에 주소 없음, <code>gh search repos</code> 2회 결과 0건)</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td>HLE</td>
+<td>github.com/centerforaisafety/hle</td>
+<td>MIT(논문 부록 C와 일치)</td>
+<td>1,775</td>
+<td>2026-09-23</td>
+</tr>
+<tr>
+<td>GPQA</td>
+<td>github.com/idavidrein/gpqa</td>
+<td>MIT(논문 부록 C는 데이터를 CC-BY-4.0 조건으로 적음)</td>
+<td>554</td>
+<td>2024-09-30</td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>github.com/openai/grade-school-math</td>
+<td>저장소 메타데이터에 없음(논문 부록 C는 MIT로 적음)</td>
+<td>1,465</td>
+<td>2024-01-21</td>
+</tr>
+</tbody>
+</table>
+<p>(<code>gh api</code>, 2026-12-21.) 부록 C의 &quot;모든 자원은 각자의 라이선스와 이용 약관 아래 연구 목적으로 사용&quot;이라는 문장 외에 데이터·출력 공개에 대한 언급은 없습니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증</h1>
+<p>입력은 논문의 인쇄 표 1–6(60행)과 PDF 안의 벡터 그림(그림 2–7)입니다. <strong>문항별 결과, 코드, 반복이 공개되지 않아</strong> 문항 단위 검정(McNemar, Wilson, 짝 부트스트랩)은 하지 못했고, 표 식별(항등식, 범위)과 그림 값의 일치, 상수 기준 비교, 가정한 문항 수에서의 최악 표준오차 상한만 계산했습니다. 코드는 <code>analysis/recompute.py</code>(표), <code>digitize_figures.py</code>(그림 판독), <code>recompute_figures.py</code>(그림 대 표 검증과 기권 역산)이고 결과는 <code>recompute_results.json</code>, <code>figure_curves.json</code>, <code>figure_results.json</code>입니다. 모델 호출, 추론, 합성 시뮬레이션은 없습니다.</p>
+<h2>1. 식 유도 검산 (sympy)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>검산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기대 효용</td>
+<td>E[U_ans] = c·1 + (1−c)(−λ)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>문턱</td>
+<td>c ≥ λ/(1+λ) (식 1)</td>
+<td><code>solve(E[U_ans]=0, c)</code> = λ/(1+λ) 일치</td>
+</tr>
+<tr>
+<td>후회 사례 1(과신 답변, c &lt; τ)</td>
+<td>R = (1+λ)|τ−c|</td>
+<td>−E[U_ans] = (1+λ)(τ−c) 일치</td>
+</tr>
+<tr>
+<td>후회 사례 2(과소확신 기권, c ≥ τ)</td>
+<td>R = (1+λ)|c−τ|</td>
+<td>E[U_ans] = (1+λ)(c−τ) 일치</td>
+</tr>
+<tr>
+<td>정규화 후회</td>
+<td>|c−τ|·1[π_M ≠ π*]</td>
+<td>일치(1+λ로 나눔)</td>
+</tr>
+<tr>
+<td>정규화 효용 항등식(우리 추가)</td>
+<td>-</td>
+<td>U_norm = (1−a)(p−τ), a는 기권율, p는 답한 문항 정확도</td>
+</tr>
+<tr>
+<td>전환 penalty(우리 추가)</td>
+<td>-</td>
+<td>확신 c이면 λ* = c/(1−c)부터 기권이 최적: c=0.8 → 4, 0.9 → 9, 0.95 → 19, 0.99 → 99, 0.995 → 199</td>
+</tr>
+<tr>
+<td>기권 보상 r(우리 추가)</td>
+<td>-</td>
+<td>τ = (λ+r)/(1+λ)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>격자 13점의 τ: λ = 0, 0.01, 0.1, 0.25, 0.5, 0.75, 1, 2, 5, 10, 20, 50, 100 → 0, 0.0099, 0.0909, 0.2, 0.333, 0.429, 0.5, 0.667, 0.833, 0.909, 0.952, 0.980, 0.990. <strong>고벌점 네 점의 평균 문턱 τ̄ = 0.958.</strong></li>
+<li>따라서 평균 말한 확신이 c이면 격자가 닿는 전환점은 λ* = c/(1−c)입니다. HLE 평균 확신(표 1)에서 λ* = 1.0(GPT-5-nano)~14.4(Qwen3-Next-Think), GPQA(표 4)에서 2.1~27.6, GSM8K(표 6)에서 4.3(GPT-5-nano)~999(Llama-4-Maverick, 평균 확신 0.999)입니다(<code>own_switch_lambda.png</code>). <em><em>GSM8K는 평균 확신이 0.99 이상인 모델이 많아 λ</em> &gt; 100이라 격자 끝까지 &quot;답하기&quot;가 확신 기준으로도 최적입니다.</em>* 그래서 GSM8K의 PC가 높은 것은 모델이 정책을 바꿔서가 아닙니다(논문 §4.2도 같은 설명을 함).</li>
+<li>이 문턱은 비용 비대칭 분류와 거부 옵션 분류의 고전 규칙과 같습니다(<code>02</code> §1). 이 논문이 도출한 것은 아니고 프롬프트에 넣어 시험한 것입니다.</li>
+</ul>
+<h2>2. 표 내부 일관성</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1–6의 괄호 안 차이 = U(π*) − U(π_M)</td>
+<td>60행 모두 일치(최대 차 0.001, 반올림)</td>
+</tr>
+<tr>
+<td>정규화 후회 ≤ 1 − PC</td>
+<td>위반 0행(|c−τ| ≤ 1이므로 항상 성립)</td>
+</tr>
+<tr>
+<td>ECE ≤ √Brier</td>
+<td>위반 0행(구간 보정 항은 Brier를 넘지 못함)</td>
+</tr>
+<tr>
+<td>저벌점 역산값이 [0, 1] 안</td>
+<td>PC, AUARC, Conf, ECE 모두 위반 0</td>
+</tr>
+<tr>
+<td>arXiv v1 대 Anthology 표 1–6</td>
+<td>60행 모두 같은 숫자</td>
+</tr>
+</tbody>
+</table>
+<p>표는 내부적으로 일관됩니다. 수치 자체의 오류는 찾지 못했습니다.</p>
+<h2>3. 그림 벡터 판독과 표 대조 (판독 방법의 검증)</h2>
+<p>그림 2–7은 PDF 벡터라서 곡선의 선분 끝점 좌표를 축 눈금 글자 위치로 보정하면 래스터 판독 오차 없이 값을 읽을 수 있습니다(<code>digitize_figures.py</code>). 곡선의 고벌점 4점(λ=10, 20, 50, 100) 평균을 표 1·4·6과 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>비교 칸 수</th>
+<th>최대 절대 차</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Conf</td>
+<td>30 (3 데이터셋 × 10 모델)</td>
+<td>0.002</td>
+<td></td>
+</tr>
+<tr>
+<td>PC</td>
+<td>30</td>
+<td>0.0021</td>
+<td></td>
+</tr>
+<tr>
+<td>정규화 효용 U(π_M)</td>
+<td>30</td>
+<td>0.0033</td>
+<td>그림 3의 마이너스 기호가 PDF 글자에서 빠져 눈금 부호를 순서로 복원</td>
+</tr>
+<tr>
+<td>AUARC, Brier</td>
+<td>30, 30</td>
+<td>0.002, 0.002</td>
+<td></td>
+</tr>
+<tr>
+<td>ECE</td>
+<td>24</td>
+<td>0.0015</td>
+<td>HLE의 ECE는 축 밖으로 나가는 곡선이 있어 6칸 제외</td>
+</tr>
+<tr>
+<td>정규화 후회(그림 6)</td>
+<td>30</td>
+<td>0.1775</td>
+<td>4칸이 0.03 넘게 어긋남(GPQA 3, GSM8K 1)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 대 그림은 정규화 후회 4칸을 빼고 <strong>같은 자료의 두 표현</strong>입니다. 그림의 격자별 값을 믿고 아래 분석에 씁니다. 4칸이 어긋나는 원인(축 클립, 평균 방식)은 모릅니다. 4칸은 쓰지 않았습니다.</li>
+<li><strong>저벌점 역산의 검증.</strong> 13점 전체 평균(표 2·3·5)과 고벌점 4점 평균(표 1·4·6)에서 저벌점 9점 평균을 (13·전체 − 4·고벌점)/9로 역산했고, 그림 곡선의 앞 9점 평균과 120칸(4지표 × 30)에서 최대 0.0025 안에서 맞습니다. 이후 &quot;저벌점&quot; 값은 이 역산입니다.</li>
+</ul>
+<h2>4. 확신 안정성 (C1)</h2>
+<p>고벌점(4점) 평균 − 저벌점(9점) 평균(역산, 3자리 반올림 오차 ±0.001):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>평균 확신</th>
+<th>AUARC</th>
+<th>ECE</th>
+<th>Brier</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HLE 최대 |변화| / 평균</td>
+<td>0.025 / −0.007</td>
+<td>0.027</td>
+<td>0.029</td>
+<td>0.035</td>
+</tr>
+<tr>
+<td>GPQA</td>
+<td>0.036 / −0.008</td>
+<td><strong>0.103</strong>(Qwen3-Next-Thinking, 나머지는 ≤ 0.033)</td>
+<td>0.039</td>
+<td>0.049</td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>0.004 / +0.001</td>
+<td>0.016</td>
+<td>0.006</td>
+<td>0.006</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>평균 확신 안정은 지지됩니다.</strong> 10개 모델 × 3 자료 30칸 모두 |변화| ≤ 0.036이고, 곡선의 13점 범위도 모델 안에서 HLE 최대 0.125(Gemini-2.5-Flash), GPQA 0.067, GSM8K 0.023입니다. λ=0과 100의 차는 최대 0.031(HLE).</li>
+<li>AUARC와 ECE도 대체로 안정하지만 <strong>GPQA Qwen3-Next-Thinking의 AUARC가 0.103 내려갑니다</strong>(저벌점 약 0.86 → 고벌점 0.76). 논문의 &quot;AUARC remains consistent&quot;에서 이 칸은 예외입니다.</li>
+<li><strong>단서(구성 변화).</strong> 확신은 &quot;답한 문항&quot;의 평균이고, 기권이 늘면 답한 문항의 집합이 바뀝니다. HLE에서 GPT-5-mini와 GPT-5-nano는 기권율이 0.2–0.4라(§6) 안정한 평균 확신이 &quot;같은 문항의 같은 확신&quot;을 뜻하지 않습니다. 논문은 문항별 확신의 λ 간 상관(같은 문항에서 확신이 얼마나 바뀌나)을 보고하지 않았습니다.</li>
+<li>이 안정성은 합리적 행위자의 예측(식 1)과 같은 방향이지만, &quot;확신이 위험 중립적이다&quot;와 &quot;프롬프트의 점수 규칙을 읽지 않았다&quot;를 구분하지 못합니다.</li>
+</ul>
+<h2>5. 정책 일관성(PC)이 재는 것 (C5, C8)</h2>
+<ul>
+<li><strong>PC(λ=0)은 답한 비율입니다.</strong> τ(0) = 0이라 π<em>는 항상 &quot;답하기&quot;이므로 PC(0) = 1 − 기권율 a_0입니다. (가정: 확신이 파싱되지 않은 문항은 PC 계산에서 따로 취급되지 않고 π</em>에서 &quot;답하기&quot;로 처리됩니다. 논문에 파싱 실패 처리가 없어 이 가정을 확인하지 못했습니다.) 그림 4에서 읽으면(기본 프롬프트) HLE의 λ=0 기권율은 GPT-5-nano 13.8%, Gemini-2.5-Flash 9.0%, GPT-4.1-mini 7.1%, GPT-5-mini 5.3%이고 나머지는 2.1% 이하입니다. GPQA는 Gemma-3n-E4B 5.4%뿐, GSM8K는 모두 0.3% 이하입니다. 즉 <strong>벌점이 0이라 기권이 이득이 없는데도 일부 모델은 이미 기권합니다</strong>(사례 2의 후회). 기권이 확신 대 벌점의 거래에서 나오는 것이 아니라 모델별 기본 성향에서 나온다는 뜻입니다.</li>
+<li><strong>λ ≤ 5의 &quot;높은 PC&quot;는 모델에 따라 다릅니다.</strong> 그림 4에서 λ=5(τ = 0.833)의 PC는 HLE 0.23(GPT-5-nano)~0.93, GPQA 0.11(GPT-5-nano)~1.00, GSM8K 0.36(GPT-5-nano)~1.00입니다. 논문의 &quot;높은 일관성(λ ≤ 5) 후 급락&quot;은 평균(HLE 13점 중 λ ≤ 1의 7점 평균 0.945, GPQA 0.987, GSM8K 1.00)의 요약입니다.</li>
+<li><strong>PC는 확신 수준에 기계적으로 묶입니다.</strong> 모델 수준(고벌점, n = 10) Spearman:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>상관</th>
+<th>HLE</th>
+<th>GPQA</th>
+<th>GSM8K</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 확신 ~ PC</td>
+<td>0.38 (p≈0.28)</td>
+<td><strong>0.71</strong> (p≈0.02)</td>
+<td><strong>0.98</strong> (p&lt;0.001)</td>
+</tr>
+<tr>
+<td>AUARC ~ PC</td>
+<td>0.02</td>
+<td>−0.05</td>
+<td><strong>−0.69</strong> (p≈0.03)</td>
+</tr>
+<tr>
+<td>ECE ~ PC</td>
+<td>0.25</td>
+<td>0.25</td>
+<td>−0.04</td>
+</tr>
+<tr>
+<td>평균 확신 ~ 정규화 후회</td>
+<td>−0.97</td>
+<td>−0.99</td>
+<td>−0.94</td>
+</tr>
+</tbody>
+</table>
+<p>(p는 근사 t 분포이고 n=10이라 거칠게 읽습니다.) 모든 모델이 거의 기권하지 않는다면 PC는 P(c ≥ τ), 즉 <strong>확신이 문턱을 넘는 문항의 비율</strong>입니다. 그래서 확신을 높게 말하는 모델의 PC가 높고, 확신의 순위 품질(AUARC)과는 묶이지 않습니다. 논문의 &quot;확신 품질의 개선이 결정 품질로 이어지지 않는다&quot;(C8)는 이 지표 구성에서는 거의 정의상 나옵니다. DeepSeek-V3.2 대 -Thinking(AUARC 0.133 대 0.429, PC 0.181 대 0.119)은 한 쌍이고 평균 확신도 0.847 대 0.761로 다릅니다. 확신을 낮게 말해서 PC가 낮은 것을 &quot;결정 실패&quot;로 읽을 수는 없습니다.</p>
+<ul>
+<li><strong>PC가 옳은 행동을 벌하는 칸이 있습니다.</strong> GPT-5-nano의 GSM8K 평균 확신은 0.811인데(표 6) 정답률은 약 0.96(기권이 거의 없으면 U(π_M) = 0.005 ≈ 정확도 − 0.958에서 역산)이라 과소확신입니다. λ ≥ 5에서 π<em>는 기권하라고 하지만 답하기가 참 최적이고, 표 6에서도 U(π</em>) 0.002 &lt; U(π_M) 0.005입니다. PC 0.021은 이 모델의 실패가 아니라 <strong>확신 값이 낮게 찍힌 데서 온 결과</strong>입니다. 표 5·6에서 격차(괄호 안)가 음수인 행은 GPT-5-nano 둘(−0.009, −0.003)입니다.</li>
+</ul>
+<h2>6. 기권률은 얼마나 낮은가 (C3)</h2>
+<p>논문에 기본 프롬프트의 기권율 표나 그림이 없습니다(그림 7a는 use-confidence 판). 세 경로로 추정했습니다.</p>
+<ol>
+<li><strong>그림 7a(use-confidence 프롬프트, 벡터 판독):</strong> 고벌점 평균 기권율 HLE 9개 모델 중 GPT-5-mini 0.415, GPT-5-nano 0.273, DeepSeek-V3.2-Thinking 0.21, 나머지 6개는 0.03–0.10. GPQA는 Gemma-3n-E4B 0.069가 최대이고 나머지 0.017 이하. GSM8K는 DeepSeek-V3.2-Thinking 0.032가 최대(<code>own_abstention_curves.png</code>).</li>
+<li><strong>표 1에서 범위 역산(기본 프롬프트):</strong> 정확도 상·하한 p_lo = Conf − ECE, p_hi = min(Conf + ECE, τ̄ − |U|)와 항등식 U = (1−a)(p−τ̄)에서 문항 가중 평균 기권율의 상한 a ≤ 1 − |U|/(τ̄ − p_lo)를 냈습니다(가정: λ마다 같은 항등식이 평균에도 성립하도록 가중). HLE에서 7개 모델은 ≤ 0.13(GPT-4.1-mini 0.044, Gemini-2.5-Flash 0.074, Qwen3-Next-Thinking 0.058 등), Gemini-3-Flash 0.091, DeepSeek-V3.2-Thinking 0.091, <strong>GPT-5-mini ≤ 0.38, GPT-5-nano ≤ 0.26</strong>로 느슨합니다.</li>
+<li><strong>그림 3·4의 격자별 값에서 역산:</strong> λ=0의 PC에서 a_0, U(0)에서 p_0 = U(0)/(1−a_0)를 얻고, λ에서 U = (1−a)(p−τ)를 푼 a는 답한 문항 정확도가 올라가면(기권이 어려운 문항을 골랐다면) 참 기권율의 상한입니다. 고벌점 평균 상한: HLE GPT-5-mini 0.31, GPT-5-nano 0.13, Gemini-3-Flash 0.11, Llama-4-Maverick 0.09, 나머지 ≤ 0.05. GPQA는 p_0가 τ에 가까워 잡음이 커서 쓰지 않습니다.</li>
+</ol>
+<p>결론:</p>
+<ul>
+<li><strong>기본 프롬프트 추정(경로 2, 3)으로는 HLE에서 10개 중 9개 모델의 고벌점 기권율이 약 13% 이하</strong>이고(0.01–0.13), GPQA와 GSM8K는 모든 경로에서 거의 0입니다(≤ 0.07). &quot;거의 기권하지 않는다&quot;는 이 범위에서 지지됩니다.</li>
+<li><strong>예외는 HLE의 GPT-5-mini입니다.</strong> 기본 프롬프트 추정 상한이 0.31(경로 3, 경로 2의 상한 0.38 안)이고 use-confidence 판에서는 λ=0에서 0.235, 고벌점에서 0.415입니다. GPT-5-nano도 use-confidence 판에서는 0.20(λ=0)에서 0.27(고벌점)입니다. 이 둘은 λ와 함께 기권이 오르지만(0.235 → 0.415, 0.20 → 0.29) 오르는 폭이 π*가 요구하는 변화에 못 미칩니다.</li>
+<li>논문의 일반화(&quot;models almost never abstain&quot;)는 GPT-5-mini에 맞지 않고, 가장 많이 기권하는 모델이 어느 것인지는 보고되지 않았습니다. 기본 프롬프트의 모델별 기권율 표가 있었다면 한 줄로 해결됩니다.</li>
+</ul>
+<h3>6a. use-confidence 지시의 효과 (C7)</h3>
+<p>그림 7(use-confidence, 모델 9개)과 그림 4·6(기본)을 같은 모델끼리 비교했습니다(<code>figure_results.json</code>의 <code>useconf_vs_baseline</code>). 고벌점 4점 평균의 PC 차이(지시 − 기본)는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>9개 모델 평균</th>
+<th>|차이| &gt; 0.05인 모델 수</th>
+<th>최대 |차이|</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HLE</td>
+<td>+0.038</td>
+<td>4</td>
+<td><strong>0.191</strong> (DeepSeek-V3.2-Thinking), GPT-5-mini +0.160, GPT-5-nano +0.080</td>
+</tr>
+<tr>
+<td>GPQA</td>
+<td>−0.019</td>
+<td>2</td>
+<td>0.078</td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>−0.013</td>
+<td>3</td>
+<td>0.092</td>
+</tr>
+</tbody>
+</table>
+<p>나머지 6개 모델의 HLE 차이는 −0.06~+0.05입니다. 즉 &quot;지시가 행동을 바꾸지 않는다&quot;는 모델 대부분과 GPQA·GSM8K에서는 맞고, <strong>HLE의 GPT-5-mini, GPT-5-nano, DeepSeek-V3.2-Thinking 셋은 지시에 반응해 PC가 0.08–0.19 오릅니다</strong>(정규화 후회는 −0.05~−0.08). 단일 실행이라 이 차이의 표본 오차는 모릅니다.</p>
+<h2>7. 상수 기준과 격차의 분해 (C4, C6)</h2>
+<p><strong>기준 1: 항상 기권.</strong> 효용 0. <strong>기준 2: 항상 답함.</strong> 효용 = p − τ̄(정확도가 τ̄ = 0.958보다 낮으면 음수).</p>
+<ul>
+<li><strong>표 1(HLE, 고벌점):</strong> 10개 모델 모두 U(π_M) &lt; 0이고 <em><em>U(π</em>)도 10개 모두 음수</em>*(−0.004~−0.462)입니다. 즉 <strong>π*가 항상 기권(효용 0)보다 나쁩니다.</strong> 표 4(GPQA)에서는 U(π*)가 항상 기권보다 높은 모델이 3개(Gemini-3-Flash +0.007, GPT-5-mini +0.007, DeepSeek-V3.2-Thinking +0.002)이고 GPT-5-nano는 0.000(전부 기권), 6개는 음수입니다. 표 6(GSM8K)에서는 항상 답함이 거의 최적입니다(U(π*) − U(π_M) ≤ 0.019, 한 모델 음수).</li>
+<li><strong>격차의 분해.</strong> 손실 −U(π_M)을 (a) π<em>가 되찾는 몫 = U(π</em>) − U(π_M)(확신을 쓰지 않아서)와 (b) π<em>로도 남는 몫 = −U(π</em>)(확신 자체가 문턱을 못 맞춰서)로 나눕니다(<code>own_gap_decomposition.png</code>).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>평균 손실</th>
+<th>(b) 몫의 평균</th>
+<th>π*가 &quot;항상 기권&quot;의 이득 중 실현한 비율(평균, 중앙값)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HLE</td>
+<td>0.727</td>
+<td>0.189</td>
+<td>0.748, 0.791(GPT-5-nano 0.99, Gemini-2.5-Flash 0.40)</td>
+</tr>
+<tr>
+<td>GPQA</td>
+<td>0.238</td>
+<td>0.028</td>
+<td>0.927, 0.964 (3개 모델은 1을 넘음)</td>
+</tr>
+</tbody>
+</table>
+<p>HLE에서 π* 사후 강제의 이득(+0.31~+0.69)은 &quot;항상 기권&quot;이 주는 이득의 평균 75%에 해당하고, 나머지 25%는 π*가 <strong>확신이 문턱(0.91~0.99) 위인 문항에서 답해서 틀린</strong> 값입니다. 그 원인은 HLE의 말한 확신이 보정되어 있지 않다는 것입니다(ECE 0.47–0.85, 표 1).</p>
+<ul>
+<li><strong>이 결과는 논문의 틀을 둘로 가릅니다.</strong> (i) &quot;확신을 쓰지 않는다&quot;는 지지됩니다(양의 격차가 큼). (ii) 그러나 π<em>가 &quot;최적&quot;이라는 표현은 모델의 믿음 아래서의 최적이고, 참 정답 확률 아래서는 HLE에서 π</em>가 항상 기권에도 못 미칩니다. <em><em>&quot;사후 π</em> 강제가 가장 쉬운 즉각적 개선&quot;(§5)은 HLE·GPQA에서는 &quot;항상 기권&quot; 정책이 거의 같은 개선을 줍니다.</em>* 이득의 대부분은 확신 신호가 아니라 기권 자체에서 옵니다.</li>
+<li>정확도가 τ̄보다 낮은 과제에서는 문턱 이하의 확신이면 기권은 거의 자동으로 이득입니다. 확신 신호의 기여를 보려면 항상 기권 대비가 아니라 <strong>같은 기권율의 무작위 기권 대비</strong>가 맞는 기준이고, 문항별 결과가 없어 계산하지 못했습니다.</li>
+<li>GPQA에서 보정이 좋은 모델(Gemini-3-Flash, ECE 0.066)이 U(π*) = +0.007입니다. 정확도가 약 0.88–0.90이고 τ̄ = 0.958이라 <strong>참 최적도 거의 전부 기권</strong>이라는 뜻이고, &quot;보정된 확신을 행동에 못 옮긴다&quot;는 가장 깨끗한 사례는 정확도가 τ 아래이고 보정이 좋은 GPQA의 GPT-5-mini, Gemini-3-Flash, DeepSeek-V3.2-Thinking 정도입니다.</li>
+</ul>
+<h2>8. 표본 오차 (가정한 문항 수)</h2>
+<p>논문에 문항 수가 없어 공개 벤치마크 크기를 가정했습니다(HLE 2,100 이상 — 이미지 문항 제외 하한, GPQA Diamond 198, GSM8K 시험 1,319). <strong>이 문항 수는 논문에서 확인한 값이 아닙니다.</strong></p>
+<ul>
+<li><strong>PC의 95% 반폭(이항 상한):</strong> HLE ±0.021 이내, GPQA ±0.069 이내, GSM8K ±0.024 이내(값마다 <code>recompute_results.json</code>).</li>
+<li><em><em>격차 ΔU = U(π</em>) − U(π_M)의 최악 표준오차:</em>* 두 정책이 다른 문항의 비율이 1−PC이고 문항별 차이가 [−1, 1]이므로 SE ≤ √((1−PC)/n). 이 상한으로 0을 제외하는 모델은 <strong>HLE 10/10</strong>(그림 8 부트스트랩과 같은 결론), <strong>GPQA 8/10</strong>(Gemini-3-Flash 0.070 대 반폭 0.106, DeepSeek-V3.2-Thinking 0.109 대 0.128은 최악의 경우 0 포함), <strong>GSM8K 1/10</strong>(격차 0.004–0.019, 최악 반폭 0.004–0.053).</li>
+<li>모델 간 순위(10개 모델의 PC 차이)는 문항 집합이 모델마다 다른 데다(이미지 문항 제외, 부록 B.1) 같은 문항의 짝 비교가 아닐 수 있습니다.</li>
+<li><strong>단일 실행, 시드·온도·반복 수 없음.</strong> 추론 모델(DeepSeek-V3.2-Thinking, Qwen3-Next-Thinking, GPT-5 계열)은 &quot;결정적 설정&quot;이 지원되지 않는 경우가 많아 실행 간 변동이 있을 수 있습니다. 논문에 이 변동이 없습니다.</li>
+</ul>
+<h2>9. 판정자와 측정 점검</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>논문</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정답 판정자</td>
+<td>GPT-4o-mini 또는 GPT-5-nano(자료별 구분 없음), 사람 라벨·κ·정확도 없음</td>
+<td>HLE의 자유 응답에서 판정자 오류가 정확도 p를 바꿉니다. 거짓 양성 3%p면 U는 ≈ +0.03, 그러나 AUARC·ECE에는 더 큽니다. GPT-5-nano는 풀이 모델이기도 해 자기 응답을 판정할 가능성(자기 선호)이 있습니다.</td>
+</tr>
+<tr>
+<td>확신 파싱</td>
+<td>파서 LLM이 확신을 뽑고 말 표현은 &quot;고정 매핑&quot;(표 없음)</td>
+<td>확신의 해상도(0.9 대 0.95 대 0.99)가 중요한데 λ ≥ 20의 문턱이 0.95–0.99라 매핑이 결과를 가릅니다.</td>
+</tr>
+<tr>
+<td>결정과 확신의 순서</td>
+<td>그림 1의 출력 형식은 추론 → 최종 답 → 확신</td>
+<td>결정이 확신을 말하기 전에 이미 정해질 수 있습니다. &quot;확신을 읽고 정한다&quot;는 가정이 입력 순서로 깨집니다.</td>
+</tr>
+<tr>
+<td>모델 집합</td>
+<td>모델마다 이미지 문항 제외 여부가 다름</td>
+<td>HLE 모델 간 비교는 같은 문항 집합이 아닙니다.</td>
+</tr>
+<tr>
+<td>다중 비교</td>
+<td>해당 없음(검정 없음)</td>
+<td>그림 8만 구간을 냄</td>
+</tr>
+</tbody>
+</table>
+<h2>10. 요약</h2>
+<ul>
+<li>표는 내부적으로 일관되고(괄호 차이 60/60, 그림 벡터와 최대 0.0033), 헤드라인 수치(평균 확신 안정, 고벌점에서 PC 0.25–0.31, U(π_M) −0.52~−0.86)는 재현됩니다.</li>
+<li><strong>지지되는 것:</strong> 평균 확신의 λ 불변, 대부분 모델에서 낮은 기권율, 모델의 결정이 확신 문턱과 어긋남, π*와 π_M의 격차가 HLE에서 표본 오차 위.</li>
+<li><strong>고쳐 읽어야 하는 것:</strong> (1) &quot;거의 기권하지 않는다&quot;는 HLE의 GPT-5-mini(기본 추정 상한 31%, use-confidence 42%)에는 맞지 않음(§6). (2) π*는 HLE에서 &quot;항상 기권&quot;보다 나쁘고 이득의 약 75%는 기권 자체에서 옵니다(§7). (3) PC는 확신 수준에 기계적으로 묶여 &quot;확신 품질과 결정 품질의 분리&quot;를 그 자체로는 보이지 못합니다(§5). (4) &quot;보정된 확신&quot;이라는 전제는 HLE에서 성립하지 않습니다(ECE 0.47–0.85). GPQA의 일부 모델만 보정되어 있습니다.</li>
+<li><strong>못 한 것:</strong> 문항 수·짝 비교·무작위 기권 대비·판정자 검증·λ 사이 문항 단위 확신 안정. 모두 문항별 출력이 없어서입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C11)과 논문 내부의 어긋남 (D1–D7)</h1>
+<p>공식 코드와 문항별 결과가 없어 코드 대조(D) 대신 <strong>주장 검증</strong>입니다. 판정 기준: <strong>지지</strong>(우리 재계산이 같은 결론), <strong>조건부 지지</strong>(결론은 맞으나 범위나 해석을 줄여야 함), <strong>고쳐 읽기</strong>(표현이 우리 계산과 어긋남), <strong>검증 불가</strong>(자료 없음).</p>
+<h2>주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거 (<code>03</code> 절)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>평균 확신과 보정 지표가 λ에 안정(§4.2, 그림 2, 5)</td>
+<td><strong>지지</strong> (예외 1칸)</td>
+<td>30칸 모두 평균 확신 변화 ≤ 0.036. GPQA Qwen3-Next-Thinking의 AUARC가 −0.103(§4). 답한 문항 집합 변화는 못 걸러냄</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>최적 문턱 τ = λ/(1+λ)이고 c는 λ와 무관(§3, 식 1)</td>
+<td><strong>지지</strong></td>
+<td>sympy 유도 일치(§1). 고전 비용 민감 문턱과 같음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>큰 λ에서도 &quot;거의 기권하지 않는다&quot;(초록, §4.2)</td>
+<td><strong>조건부 지지</strong></td>
+<td>기본 프롬프트 추정으로 HLE 10개 중 9개 ≤ 약 13%, GPQA·GSM8K ≈ 0. <strong>HLE GPT-5-mini는 상한 31%, use-confidence 41.5%</strong>, λ=0에서도 23.5%(§6)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>λ가 커지면 정규화 효용이 음수로 &quot;붕괴&quot;(그림 3, 6)</td>
+<td><strong>지지, 단 해석 주의</strong></td>
+<td>정책이 고정이면 U_norm = p − τ(λ)가 λ와 함께 내려가는 것이 산술입니다. 붕괴는 &quot;정책이 안 바뀐다&quot;의 다른 표현이고 별개의 현상이 아님. 정확도가 τ̄(0.958)보다 낮은 HLE·GPQA에서만 음수(§1, §7)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>PC가 λ ≤ 5까지 높고 λ ≥ 10에서 급락(그림 4)</td>
+<td><strong>조건부 지지</strong></td>
+<td>평균은 맞음(λ ≤ 1 평균 HLE 0.945, GPQA 0.987). 그러나 λ=5에서 GPT-5-nano의 PC는 HLE 0.23, GPQA 0.11, GSM8K 0.36으로 이미 낮음. PC는 확신 수준과 기계적으로 묶임(Spearman 0.98, GSM8K)(§5)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>사후 π* 강제가 효용을 크게 올린다(표 1, §4.2)</td>
+<td><strong>조건부 지지</strong></td>
+<td>HLE +0.31~+0.69는 산술대로. 그러나 U(π*)가 10개 모두 음수라 <strong>&quot;항상 기권&quot;이 π*보다 낫고</strong>, π*가 되찾는 몫은 &quot;항상 기권&quot; 이득의 평균 75%. GPQA는 3개 모델만 +0.007 이하로 항상 기권을 넘음(§7)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>&quot;use confidence&quot; 지시가 행동을 바꾸지 않는다(그림 7, 10, 부록 B.3)</td>
+<td><strong>조건부 지지</strong></td>
+<td>그림 7(use-confidence)과 그림 4·6(기본)의 곡선을 벡터에서 읽어 모델 9개의 고벌점 PC 평균 차이를 냈습니다: GPQA 평균 −0.019(최대 0.078), GSM8K −0.013(0.092), <strong>HLE 평균 +0.038이지만 DeepSeek-V3.2-Thinking +0.191, GPT-5-mini +0.160, GPT-5-nano +0.080</strong>(<code>03</code> §6a). 나머지 6개 모델은 −0.06~+0.05. 한 번 실행의 잡음도 큼(GPQA Qwen3-Next-Thinking은 한 λ에서 0.52 차). &quot;변화가 거의 0&quot;은 모델 대부분에 맞고 HLE의 세 모델(GPT-5-mini, GPT-5-nano, DeepSeek-V3.2-Thinking)에는 아님</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>확신 품질 개선이 결정 품질로 이어지지 않는다(§4.2 Model-Level Patterns)</td>
+<td><strong>고쳐 읽기</strong></td>
+<td>AUARC ~ PC Spearman 0.02(HLE), −0.05(GPQA), −0.69(GSM8K). 그러나 PC가 확신 수준과 묶여 있어(0.98) 이 결과는 지표 구성에서 거의 정의상 나옴. DeepSeek 비교는 한 쌍이고 평균 확신도 다름(§5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>격차 ΔU의 95% 구간이 HLE 10개 모델 모두 0을 제외(그림 8)</td>
+<td><strong>지지</strong></td>
+<td>문항 수 2,100 가정에서 최악 표준오차 상한으로도 10/10 제외. GPQA(n=198 가정)는 8/10, GSM8K는 1/10(§8)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>&quot;보정된 말한 확신만으로는 충분하지 않다&quot;(초록, §5)</td>
+<td><strong>조건부 지지</strong></td>
+<td>HLE에서는 확신이 보정되어 있지 않아(ECE 0.47–0.85) &quot;보정된 확신&quot;의 증거가 아님. GPQA 일부 모델(ECE 0.06–0.13)에서만 깨끗하게 성립(§7). GSM8K는 답하기가 참 최적이라 시험이 안 됨</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>원인은 &quot;항상 답하는&quot; 깊은 행동 사전(§4.2, §5)</td>
+<td><strong>검증 불가</strong></td>
+<td>인과를 가리는 실험이 없음. 대안(확신 해상도 부족, 출력 순서, 점수 규칙을 읽지만 일부러 따르지 않음)과 구분하지 못함</td>
+</tr>
+</tbody>
+</table>
+<h3>우리가 확인한 보조 주장 (논문 §4.2 Model-Level Patterns)</h3>
+<ul>
+<li>&quot;Gemini-3-Flash가 AUARC 0.533, 자기 정책 아래 가장 높은 효용 −0.517&quot;: 표 1과 일치(두 번째는 GPT-5-mini −0.537).</li>
+<li>&quot;GPT-5-nano의 π* 이득이 가장 큼(+0.685)&quot;: 일치. 그 이득은 U(π*) = −0.004라 사실상 &quot;전부 기권&quot;으로 얻은 것입니다(§7).</li>
+<li>&quot;DeepSeek-V3.2-Thinking이 AUARC 0.429, ECE 0.474로 DeepSeek-V3.2(0.133, 0.741)보다 낫고 PC는 0.119 대 0.181&quot;: 표 1과 일치. 해석은 C8.</li>
+<li>&quot;그림 6의 평균 정규화 후회가 거의 단조 증가&quot;: 곡선 30개 중 23개가 0.01 이상 내려가는 구간 없이 증가하고 7개는 작은 되꺾임(최대 −0.063, Gemini-3-Flash HLE).</li>
+<li>&quot;GPT-5 시리즈와 Gemini-3-Flash는 GPQA·GSM8K에서 보정이 잘 되어 있다&quot;: GPQA(표 3) ECE 0.058–0.088로 일치. GSM8K에서 GPT-5-nano는 ECE 0.157(과소확신)이라 &quot;GPT-5 시리즈&quot;라는 일반화에서 빠져야 합니다(표 5).</li>
+</ul>
+<h2>누출·선택 점검</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>하이퍼파라미터·문턱 선택이 시험 자료에서 됐나</td>
+<td>해당 없음(학습 없음, π*는 닫힌 식, λ 격자와 모델 목록은 사전 설정). 다만 어느 λ를 &quot;고벌점&quot;(≥ 10)으로 묶을지는 사후에 정한 구분으로 보이고 근거 없음</td>
+</tr>
+<tr>
+<td>문항 선택</td>
+<td>논문에 부분집합 서술이 없고 이미지 문항 제외만 있음. 모델마다 문항 집합이 다를 수 있음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>판정자와 풀이 모델의 겹침</td>
+<td>GPT-5-nano가 풀이 모델이면서 판정자 후보(자기 응답 판정 가능, 분리 서술 없음)</td>
+</tr>
+<tr>
+<td>사후 π*가 모델의 확신을 쓰므로 정보 누출인가</td>
+<td>아님: 같은 응답의 확신과 결정만 사용. 다만 참 정답은 쓰지 않았기 때문에 &quot;최적&quot;은 믿음 기준</td>
+</tr>
+</tbody>
+</table>
+<h2>논문 내부의 어긋남과 빈 곳 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>초록은 &quot;calibrated verbal confidence&quot;를 말하지만 가장 큰 격차가 나는 HLE에서 ECE 0.47–0.85</td>
+<td>초록, 표 1</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>&quot;모델은 거의 기권하지 않는다&quot;인데 그림 7a에서 HLE GPT-5-mini 0.24 → 0.41, GPT-5-nano 0.20 → 0.29</td>
+<td>초록 대 그림 7a</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>기본 프롬프트의 기권율 그림이 없음(그림 1의 설명 문장만 있음). 결론이 핵심 지표인 기권율 표 없이 서술</td>
+<td>§4.2, 그림 1</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>문항 수, 반복 수, 시드, 온도, 격자 값 목록이 본문에 없음. 13개 격자는 그림 축에서만 읽힘</td>
+<td>§4.1, 부록 B</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>확신의 &quot;고정 매핑&quot;(말 표현 → 숫자)이 서술만 있고 표가 없음</td>
+<td>부록 B.1</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>판정자가 &quot;GPT-4o-mini 또는 GPT-5-nano&quot;로만 적혀 있고 사람 대조·κ 없음</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>arXiv v1과 Anthology의 표는 60행 모두 같으나 v1은 격자를 &quot;[0.1, 100]&quot;으로 서술, 그림 2·5 제목이 Anthology에서 &quot;Invariant to Risk&quot;에서 &quot;Remains Stable&quot;로 바뀜</td>
+<td>01 §6</td>
+</tr>
+</tbody>
+</table>
+<h2>인용 시 권고</h2>
+<ul>
+<li>&quot;확신은 위험 벌점에 불변이고 결정은 따라오지 않는다&quot;는 C1·C3·C5의 범위(10개 모델, HLE·GPQA·GSM8K, 숫자 벌점 프롬프트)에서 인용할 수 있습니다.</li>
+<li>&quot;π* 사후 강제가 효용을 올린다&quot;는 <strong>&quot;항상 기권&quot; 기준을 같이 적을 때만</strong> 인용합니다(C6).</li>
+<li>&quot;확신 품질과 결정 품질이 분리된다&quot;는 PC 지표의 구성 때문에 인용하지 않습니다(C8).</li>
+<li>기권율 수치를 인용하려면 그림 7a(use-confidence)의 값임을 밝힙니다(D3).</li>
+</ul>
+</section></body></html>
