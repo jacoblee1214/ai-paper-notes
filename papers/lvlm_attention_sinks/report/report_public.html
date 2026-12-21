@@ -1,0 +1,1030 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>When Sinks Help or Hurt 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>When Sinks Help or Hurt (arXiv:2604.03316) 분석 리포트</h1>
+<p class="meta">Choi, Kim, Kim, Hong, Park · ECCV 2026 스포트라이트 · 분석 판 arXiv v4(2026-07-26) · CC BY-NC-ND 4.0(논문 그림은 쓰지 않고 우리 그래프만 사용) · 저자 공개 집계 CSV 재계산 · 분석일 2026-12-21</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> LLaVA-1.5-7B에서 시각 sink를 ViT에서 온 V-sink와 LLM에서 생긴 L-sink로 나누고, 층 32 x 하위과제 10 x 키 배율 11의 격자로 재조정 효과를 잰 뒤, 층별 262K 게이트(LSG)를 NTP 손실만으로 학습해 MMStar +0.72, CV-Bench +2.14 %p(L10)를 보고합니다.</li>
+<li><strong>인쇄 표는 공개 CSV와 일치합니다:</strong> 표 1의 48칸 불일치 0, 표 S3 18값, 표 S10 오라클, 3그룹 추가 이득 0.195 %p, &quot;1·2위 차 0.5 %p 미만 73%&quot;가 재현됩니다.</li>
+<li><strong>MMStar 기준선이 셀과 다르게 집계됩니다:</strong> 셀은 micro, 기준선은 l2 하위범주 macro(공개 <code>data/README.md</code>). 거친 지각(CP)은 352셀 전부 음수이고 L31에서 게이트 11개가 -4.67~-5.07로 같아 상수 약 -4.7 %p로 추정됩니다. 이를 빼면 &quot;거친 지각은 모든 조정이 악화&quot;와 &quot;논리 추론은 후반에 악화&quot;가 약해집니다.</li>
+<li><strong>개입 없음이 격자에 없고 상수 게이트가 같은 크기를 냅니다:</strong> 계수 합이 1이라 모든 점이 시각 키를 줄입니다. L10 CV-Bench에서 입력과 무관한 s=0.5가 +2.42, 학습 게이트 +2.14, 층마다 시험으로 고른 최적 상수 +3.22입니다. 층(표 1 행 8/8)과 탐욕 순서는 시험 벤치마크로 선택되고, 두 벤치마크가 모두 양인 층은 32개 중 12개입니다.</li>
+<li><strong>탐침의 기준이 약합니다:</strong> &quot;sink가 일반 토큰보다 낫다&quot;는 일반 5토큰 평균 기준일 때만 성립하고, 일반 전체 평균 기준이면 Count·Size에서 sink가 한 층도 못 이깁니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 저자 공개 집계 CSV 여섯 개(약 340 KB)와 논문 인쇄 표만 읽어 재계산했습니다(1초 미만, 메모리 13 MB).</li>
+<li><strong>공개된 것:</strong> 논문, 공식 코드(Apache-2.0), 집계 CSV, 체크포인트(받지 않음). <strong>없는 것:</strong> 문항별 로그, 오라클 격자의 실행 설정, 시드 반복.</li>
+<li><strong>재현하려면</strong> LLaVA-1.5-7B 가중치와 MMStar·CV-Bench를 받아 GPU로 추론해야 합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_cp_offset.png" alt="마지막 층에서 CP가 게이트와 무관하게 일정" /></p>
+<p><img src="figures/own_fig5_corrected.png" alt="그림 5(b)(c) 부호" /></p>
+<p><img src="figures/own_layer_selection.png" alt="층별 학습 게이트와 표본 오차" /></p>
+<p><img src="figures/own_const_control.png" alt="상수 게이트 통제" /></p>
+<p><img src="figures/own_probe_ord_full.png" alt="탐침 기준" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: When Sinks Help or Hurt (arXiv:2604.03316)</h1>
+<p>분석 판은 arXiv v4(2026-07-26, 최신)입니다. 분석일은 2026-12-21입니다. 근거 위치는 절·표·식·그림 번호로 적었고, 부록은 S를 붙였습니다(<code>paper/paper.txt</code>).</p>
+<h2>0. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>제목</th>
+<th>arXiv comment</th>
+<th>차이(본문 대조)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2026-04-01</td>
+<td>When Sinks Help or Hurt: Unified Framework for Attention Sink in Large Vision-Language Models</td>
+<td>preprint</td>
+<td>표 3(기존 방법 비교), 교차 구조 실험(부록 F), 층 선택 대안(부록 D.3의 훈련 신호 선택)이 없음. LoRA 대조, 게이트 변형, 에포크 안정성, OCRBench·MathVista는 이미 있음. 표 2의 L10 행이 +0.73으로 표 1의 +0.72와 어긋남</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2026-06-30</td>
+<td>같음</td>
+<td>Accepted to ECCV 2026. Additional experimental results added</td>
+<td>표 3(VAR, sink-to-the-front, DIYSink 대조), 부록 F(Phi-3·Qwen2.5 구조), 부록 D.3의 훈련 신호 선택이 들어가고 표 2의 L10이 +0.72로 고쳐짐</td>
+</tr>
+<tr>
+<td>v3</td>
+<td>2026-07-07</td>
+<td>같음</td>
+<td>Acknowledgments updated</td>
+<td>감사의 글만</td>
+</tr>
+<tr>
+<td>v4</td>
+<td>2026-07-26</td>
+<td>같음</td>
+<td>Acknowledgments updated</td>
+<td>감사의 글만(RISE 문구가 ANCHOR로 바뀜)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>네 판의 제목이 모두 같습니다. 이 저장소에서 자주 있었던 v1과 다른 논문인 경우는 아닙니다.</li>
+<li>ECCV 2026 공식 페이지(eccv.ecva.net/virtual/2026/poster/3694)의 제목은 &quot;...Attention Sink in <strong>MLLMs</strong>&quot;이고 arXiv와 저자 순서도 다릅니다(공식 페이지: Choi, Kim, Park, Hong, Kim). 인용할 때는 arXiv 제목을 쓰되 공식 판본을 확인하라는 단서를 붙입니다.</li>
+<li>공식 저장소 README는 &quot;ECCV 2026 (Oral, Spotlight)&quot;이라고 적었지만 공식 페이지의 발표 유형은 &quot;Spotlight presentation&quot;뿐입니다(세션 &quot;Multimodal Models: Video, Documents &amp; Cross-Sensor Learning&quot;, 2026-09-12 포스터). 구두는 확인되지 않았습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<ul>
+<li>LVLM에서 시각 토큰 가운데 일부가 attention을 몰아 받습니다(sink). 기존 두 연구가 상반된 결론을 냅니다. Kang et al.(VAR)은 sink를 무관하다고 보고 attention을 재분배하고, Luo et al.은 sink가 전역 정보를 담는다고 보고 활용합니다(절 2.3).</li>
+<li>이 논문은 &quot;sink는 지워야 할 인공물인가, 활용할 전역 사전 정보인가&quot;를 (1) 어디서 오는가, (2) 무엇을 담는가, (3) 어떻게 쓰이는가로 나눠 묻습니다(그림 1).</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>정의</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>잔차</td>
+<td>H^ℓ = H^(ℓ-1) + F^ℓ(H^(ℓ-1))</td>
+<td>식 (1)</td>
+</tr>
+<tr>
+<td>sink 판정</td>
+<td>Î^ℓ = { j : max_{d∈D_sink} |h_j^ℓ[d]| ≥ τ }</td>
+<td>식 (2)</td>
+</tr>
+<tr>
+<td>V-sink</td>
+<td>ViT 끝(프로젝터 직전)에서 식 (2)와 비슷한 기준으로 sink인 토큰. LLM에서는 고정 색인</td>
+<td>절 3.1</td>
+</tr>
+<tr>
+<td>L-sink</td>
+<td>ViT 출력에서는 일반이었다가 LLM의 어떤 층 ℓ에서 식 (2)를 만족한 토큰(층마다 판정)</td>
+<td>절 3.1</td>
+</tr>
+<tr>
+<td>일반 시각 토큰</td>
+<td>나머지</td>
+<td>절 3.1</td>
+</tr>
+<tr>
+<td>키 게이팅</td>
+<td>Attn(Q, diag(s)·K, V) = softmax(Q (diag(s)K)ᵀ / √D) V</td>
+<td>식 (3)</td>
+</tr>
+<tr>
+<td>LSG 게이트</td>
+<td>z^(ℓ+1) = g_ℓ(h_last^ℓ) ∈ R², (ρ_vit, ρ_rest) = softmax(z), 합 1</td>
+<td>식 (4), (5)</td>
+</tr>
+<tr>
+<td>학습 키</td>
+<td>K̃_j = ρ_{g(j)} · K_j</td>
+<td>식 (6)</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>L = −Σ_t log p_θ(x_t | x_&lt;t), 게이트만 학습, 백본 고정</td>
+<td>식 (7)</td>
+</tr>
+<tr>
+<td>층 선택 점수(부록)</td>
+<td>S(L) = z(w(L)) + z(g(L))</td>
+<td>식 (8)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>설정값: LLaVA-1.5-7B(CLIP ViT-L/14-336 + Llama 2-7B, 시각 토큰 576). V-sink 차원 650, τ_vit=60. L-sink 차원 2533, τ_llm=20(모든 층 공통). 300개 GQA 표본에서 V-sink 평균 2.6개(0.5%), L-sink 층당 약 7개(1.2%)(부록 A.1–A.2, 그림 S1–S2).</li>
+<li>LSG: 층마다 독립인 두 층 MLP(4096→64→2, LayerNorm, 약 262K 파라미터), 입력은 직전 층의 마지막 토큰 은닉 상태. 초기값은 ρ_vit=0.5. 10K 표본(Cambrian-7M에서 6범주 균등)으로 2 에포크, Adam, lr 1e-3(표 S1).</li>
+<li><strong>오라클 격자(절 3.4):</strong> 층 하나에만 개입, 계수 (ρ_vit, ρ_rest)를 (0.0, 1.0)에서 (1.0, 0.0)까지 0.1 간격 11점. 정확도 변화를 층 32개 × 하위과제 10개로 기록하고 4층 블록마다 최고값을 그림 5에 그립니다.
+<ul>
+<li>식 (6)과 부록 A.3(&quot;0.5 초기화는 모든 시각 토큰 키를 0.5배 하는 것과 같다&quot;)에 따르면 격자의 <strong>모든 점에서 키가 1배 미만</strong>입니다. 개입 없음(1, 1)은 격자에 없습니다(<code>03</code> §2).</li>
+</ul>
+</li>
+</ul>
+<h2>3. 실험과 결과</h2>
+<table>
+<thead>
+<tr>
+<th>실험</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sink 유형</td>
+<td>층별 ℓ2 노름과 마지막 토큰의 토큰당 attention 질량(GQA 300개)</td>
+<td>그림 2, 3</td>
+</tr>
+<tr>
+<td>탐침</td>
+<td>CLEVR에서 개수·크기·색·모양을 층별 선형 탐침. V-sink, L-sink, 일반 5토큰 평균을 비교</td>
+<td>절 3.3, 그림 4</td>
+</tr>
+<tr>
+<td>오라클 개입</td>
+<td>위 격자. MMStar(6과제, 1500문항), CVBench(4과제, 2638문항)</td>
+<td>절 3.4, 그림 5</td>
+</tr>
+<tr>
+<td>단일 층 LSG</td>
+<td>블록별 최고 층. L10 +0.72(MMStar), +2.14(CVBench)</td>
+<td>표 1, 그림 7</td>
+</tr>
+<tr>
+<td>층 쌓기</td>
+<td>탐욕적으로 5층 {3,6,7,10,19}: +1.55 / +3.08</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>기존 방법 비교</td>
+<td>VAR −0.01/+0.75, sink-to-the-front −0.13/−0.39, DIYSink(CoT) +0.25/+0.41</td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>게이트 거동</td>
+<td>L2는 입력을 구분하지 못하고 L10은 구분</td>
+<td>그림 8, 절 5.4</td>
+</tr>
+<tr>
+<td>부록</td>
+<td>LoRA 대조(+0.70/−5.30), 게이트 신호·토큰 묶음 변형, 층 쌓기 대안, OCRBench·MathVista, LLaVA-OV·Phi-3·Qwen2.5</td>
+<td>표 S4–S10</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>기준선: LLaVA-1.5-7B MMStar 33.27, CVBench 57.29(표 3, 표 S9). 하위과제는 CP 63.9, FG 24.7, IR 39.3, LR 27.7, Math 26.9, ST 17.2 / Count 47.8, Depth 67.0, Dist 48.0, Rel 66.3.</li>
+</ul>
+<h2>4. 주장 목록과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>시각 sink는 ViT에서 온 V-sink와 LLM에서 생긴 L-sink로 나뉘고 형성 기제가 다르다</td>
+<td>절 3.1–3.2, 그림 2–3, 부록 E</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>두 sink 모두 일반 토큰보다 토큰당 attention을 훨씬 더 받는다</td>
+<td>그림 2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>두 sink 모두 장면 수준 정보를 담고 LLM 층을 지나도 유지된다. 개수에서 격차가 가장 크다</td>
+<td>절 3.3, 그림 4</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>재조정 효과는 과제에 따라 반대다. 세밀한 지각은 모든 블록에서 개선(최대 +6.49), 거친 지각은 모든 조정이 악화(최대 −4.27)</td>
+<td>관찰 1, 그림 5(a)(b), 표 S3</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>같은 과제 안에서도 층에 따라 방향이 바뀐다(논리 추론: L4–8 +7.07, L22–26 악화)</td>
+<td>관찰 2, 그림 5(c)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>L-sink를 일반 토큰과 따로 다루는 3그룹은 이득이 제한적이다(추가 평균 0.195 %p, 69%의 설정에서 2그룹이 이득의 90% 이상 회수)</td>
+<td>관찰 3, 부록 C.3, 그림 S6</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>학습 게이트는 단일 층에서 이득을 낸다. 8블록 중 7블록 양(+)이고 L10이 최대</td>
+<td>5.1절, 표 1</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>초록: &quot;대부분의 층에서 LSG가 개선을 준다&quot;</td>
+<td>초록, 그림 7</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>독립 학습 게이트를 쌓으면 이득이 커진다(+1.55/+3.08). 하위가산적이다</td>
+<td>5.2절, 표 2</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>LSG가 기존 sink 처리법과 파라미터 일치 LoRA보다 낫다. 이득은 sink 구조에서 나온다</td>
+<td>5.3절, 표 3, 부록 D.1</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>게이트는 입력을 구분해 세밀 과제에는 낮은 sink 비율, 추론 과제에는 높은 비율을 낸다. 효과적 층은 교차 모달 전달 구간(L4–20)과 겹친다</td>
+<td>5.4절, 그림 8, 7</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>분류와 관찰이 다른 구조(LLaVA-OV, Phi-3, Qwen2.5)에서도 재현된다</td>
+<td>5.5절, 부록 E–F, 표 S10</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>최적 계수는 넓다(1·2위 차 0.5 %p 미만 73%, 0.2 %p 미만 42%)</td>
+<td>부록 C.2, 그림 S5</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계(논문 자신의 서술과 우리 점검)</h2>
+<ul>
+<li>논문 인정: 시드 반복 없음(&quot;전체 다중 시드 평가를 대신해&quot; 에포크 1·2의 부호 반전 5.3%만 제시, 부록 D.2), 10K 표본, 교차 구조는 &quot;예비 증거&quot;.</li>
+<li>논문 인정: LLaVA-OV에서 L-sink 수가 L19–L24에서 급증하는 것은 &quot;임계값 인공물&quot;(부록 E.1).</li>
+<li>우리 점검에서 나온 것(03·04에 상세): 오라클 격자에 개입 없음 점이 없다, MMStar 기준선이 셀과 다른 방식으로 집계된다, 층과 체크포인트가 시험 벤치마크로 선택된다, 입력과 무관한 상수 게이트가 학습 게이트와 같은 크기의 이득을 낸다, 탐침 기준이 5토큰 부분표본이다.</li>
+<li>공식 코드와 집계 결과는 공개되어 있지만(<code>02</code>) 문항별 로그는 공개되지 않아 짝 검정은 할 수 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 자료</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>이 논문이 가져온 것</th>
+<th>이 논문이 더한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLM sink의 정의와 용도</td>
+<td>StreamingLLM (arXiv:2309.17453, <code>streamingllm/</code>)</td>
+<td>sink 개념, &quot;처음 몇 토큰을 남기면 윈도 attention이 안정&quot;</td>
+<td>시각 토큰으로 옮김</td>
+</tr>
+<tr>
+<td>sink의 출현 조건</td>
+<td>When Attention Sink Emerges (arXiv:2410.10781, <code>attention_sink_emerges/</code>)</td>
+<td>sink는 key 편향처럼 작동한다는 관점(절 2.1이 인용)</td>
+<td>해당 없음. 이 논문은 출현 조건은 다루지 않음</td>
+</tr>
+<tr>
+<td>massive activation</td>
+<td>Sun et al.의 Massive Activations (arXiv:2402.17762)</td>
+<td>고정된 소수 은닉 차원이 크다는 사실로 sink를 <strong>판정</strong>(식 2). 차원 650(CLIP-L), 1415·2533(Llama 2-7B)</td>
+<td>임계값 τ를 모델·층마다 설정</td>
+</tr>
+<tr>
+<td>원인</td>
+<td>The Spike, the Sparse and the Sink (arXiv:2603.05498, <code>spike_sparse_sink/</code>)</td>
+<td>이 논문은 인용하지 않음</td>
+<td>해당 없음(원인 쪽 최신 끝점)</td>
+</tr>
+<tr>
+<td>ViT의 sink</td>
+<td>ViT Needs Registers (arXiv:2309.16588, <code>vit_registers/</code>)</td>
+<td>배경 패치의 고노름 토큰이 전역 정보를 담는다(절 2.2). V-sink의 근거</td>
+<td>이를 LLM 쪽 입력으로 이어서 추적</td>
+</tr>
+<tr>
+<td>게이팅과 sink</td>
+<td>Gated Attention (arXiv:2505.06708, <code>gated_attention/</code>)</td>
+<td>이 논문은 인용하지 않음. 비교하면 SDPA 출력 뒤 head별 sigmoid gate가 sink를 줄이는 것과 달리, 여기는 <strong>키</strong>에 층별 스칼라를 곱함</td>
+<td>입력 조건부 키 배율</td>
+</tr>
+<tr>
+<td>LVLM의 sink(직접 선행)</td>
+<td>Kang et al. VAR (ICLR 2025, github.com/seilk/VisAttnSink)</td>
+<td>L-sink 정의(LLM 안에서 생긴 massive activation 토큰)와 &quot;sink는 무관하다&quot;는 관점. 식 (2)의 문턱 방식</td>
+<td>동일 정의를 층별로 판정</td>
+</tr>
+<tr>
+<td>LVLM의 sink(직접 선행)</td>
+<td>Luo et al. To Sink or Not to Sink (ICLR 2026)</td>
+<td>V-sink 정의(ViT에서 온 고노름 토큰), &quot;sink가 전역 정보&quot;, sink-to-the-front, DIYSink</td>
+<td>두 유형을 한 틀에 두고 층·과제별 이득과 손실을 격자로 잼</td>
+</tr>
+<tr>
+<td>층의 기능 분화</td>
+<td>Shi et al. Vision Function Layer (arXiv:2509.24791); Kaduri et al.; Neo et al.</td>
+<td>교차 모달 정보 전달이 L4–20에 몰린다는 사실(절 5.4가 사용)</td>
+<td>게이트가 같은 구간에서 효과가 난다고 설명</td>
+</tr>
+<tr>
+<td>키 배율 개입</td>
+<td>V-SEAM (Wang et al., EMNLP 2025, 절 3.4)</td>
+<td>연속 배율 방식. 헤드마다 스칼라</td>
+<td>토큰 그룹마다 스칼라, 층 안 모든 헤드 공유</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>절 3.1이 정의를 새로 만들었다기보다 둘을 합친 것입니다.</strong> 초록은 &quot;새 정의&quot;라고 하지만 본문은 V-sink를 Luo et al. [27], L-sink를 Kang et al. [18]의 것으로 적고(절 3.1), 부록 B의 표 S2도 두 선행 연구의 범위(LLM-emerged만, ViT-emerged만)를 합친 것으로 대비합니다. 기여는 &quot;두 유형을 층별 개입 격자와 학습 게이트로 함께 다룬다&quot;입니다.</li>
+<li>이 논문은 Gated Attention과 The Spike, the Sparse and the Sink를 인용하지 않습니다. 둘 다 &quot;sink를 학습 단계에서 줄이거나 바꾸는&quot; 쪽이고, LSG는 &quot;추론 단계에서 고정 백본에 작은 게이트를 붙이는&quot; 쪽이라 같은 층위의 비교는 아닙니다.</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>이 논문과의 접점</th>
+<th>읽는 법</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>attention_sink_emerges/</code></td>
+<td>sink가 key 편향이라는 관점, sink 판정에 임계값을 쓰는 습관. 그 분석은 sink 점수가 ε과 T에 민감하다고 지적함</td>
+<td>여기서도 τ=60/20이 판정을 정함. 판정 문턱이 눈금이 아니라는 점이 같다(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td><code>spike_sparse_sink/</code></td>
+<td>spike(massive activation)와 sink가 pre-norm이 이어 준 구조적 우연이라는 주장</td>
+<td>이 논문이 &quot;sink 판정&quot;을 massive activation으로 하는 것의 근거와 한계를 짝으로 읽는다. 단 이 논문은 LLaMA-2 한 모델에서 차원을 고름</td>
+</tr>
+<tr>
+<td><code>vit_registers/</code></td>
+<td>ViT 고노름 토큰이 전역 정보를 담는다. register로 제거하면 밀집 예측이 개선</td>
+<td>V-sink의 원천. 이 논문의 C3(전역 정보)는 같은 방향이지만 CLEVR 탐침이라는 다른 증거다. register를 넣은 ViT를 LLaVA에 넣었을 때 V-sink가 사라지고 이득이 사라지는지는 이 논문에 없다</td>
+</tr>
+<tr>
+<td><code>streamingllm/</code></td>
+<td>sink 개념의 원전</td>
+<td>이 논문은 [BOS]에 해당하는 것이 시각 토큰에도 있다는 일반화</td>
+</tr>
+<tr>
+<td><code>gated_attention/</code></td>
+<td>head별 sigmoid 게이트가 sink를 줄임(사전학습 단계)</td>
+<td>LSG는 학습된 게이트라는 점은 같으나 대상이 키이고 사후 부착이다. 사전학습 단계 게이트와 사후 게이트를 같은 층위로 쓰지 않는다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 공식 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td>github.com/JH-GEECS/lsg_public, 커밋 <code>8cb4e2d</code>, Apache-2.0, 별 4(2026-12-21), 마지막 push 2026-09-02, 생성 2026-06-30, 저장소 크기 1.7 MB(clone 5.1 MB)</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>jh-geecs.github.io/lsg_public (저장소 <code>docs/</code>)</td>
+</tr>
+<tr>
+<td>체크포인트·학습 부분집합</td>
+<td>Hugging Face <code>JH-C-k/lsg_public</code>(모델, 데이터). 이 분석에서는 받지 않음</td>
+</tr>
+<tr>
+<td>공개된 결과</td>
+<td><code>data/sweep_results/*.csv</code>(오라클 격자 3,520행, 학습 게이트 Δ 320행, 3그룹 요약, 교차 구조 격자), <code>data/probing_results/clevr_probing_per_layer.csv</code>(2,304행). <strong>문항별 로그는 비공개</strong>(<code>data/README.md</code>)</td>
+</tr>
+<tr>
+<td>이 저장소에 둔 사본</td>
+<td><code>analysis/released_data/</code>(위 CSV 6개, Apache-2.0 사본 포함, 합계 약 340 KB)</td>
+</tr>
+<tr>
+<td>비교 대상 코드</td>
+<td>VAR: github.com/seilk/VisAttnSink(별 123, 마지막 push 2025-02-16, 라이선스 표시 없음). Luo et al.은 코드 확인하지 않음</td>
+</tr>
+<tr>
+<td>평가 자료</td>
+<td>MMStar(1,500문항), CV-Bench(2,638문항, 2D 1,438 + 3D 1,200). Hugging Face datasets-server 크기 조회로 확인(내려받지 않음)</td>
+</tr>
+<tr>
+<td>훈련·평가 환경</td>
+<td>lmms-eval 0.4.0, 결정적 디코딩, bf16 + flash-attention, 8×RTX 3090(표 S1, 부록 B.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 공식 코드에서 확인한 것(정적으로만 읽음, 실행 없음)</h2>
+<ul>
+<li>파이프라인은 <code>sink_id/</code>(차원·임계값) → <code>probing/</code> → <code>sweep/</code>(오라클 격자) → <code>lsg/</code>(학습, 층 쌓기, 평가) 순입니다. 모델 파일은 LLaVA, LLaVA-NeXT, lmms-eval을 덮어쓰는 방식입니다(<code>modeling/README.md</code>).</li>
+<li>키 게이팅은 post-RoPE 키에 곱합니다(<code>_apply_gating</code>). 게이트 입력은 <code>gate_source_hidden_layer</code>(L−1)의 마지막 토큰 은닉 상태이고 <code>gate_target_hidden_layers</code>는 L입니다. 논문 식 (4)의 ℓ→ℓ+1과 일치합니다.</li>
+<li>공개 설정은 <code>gate_activation: softmax</code>, <code>gate_value_mapping: vitsink_rest</code>, <code>gate_target_module: key</code>입니다. 코드에는 <code>decoupled_tanh</code>(식별 원소 s=1이 z=0에 대응), 예산(budget)항이 있는 softmax, <code>discrete</code> 변형, 3그룹, 값(value) 게이팅, K·V 동시 게이팅도 들어 있습니다. 논문이 보고하지 않은 설계 탐색의 흔적입니다(<code>04</code> D4).</li>
+<li>오라클 격자의 실행 설정(<code>key_L{l}-{l}_g{s_vit}_{s_rest}_scF_vnF</code>)과 원시 로그는 공개되지 않아 s_rest = 1 − s_vit는 코드가 아니라 논문 서술에 의존합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>모든 값은 <code>recompute.py</code>가 저자 공개 집계 CSV(<code>released_data/</code>)와 논문 인쇄 상수에서 결정적으로 계산한 것입니다(<code>recompute_results.json</code>). 모델 호출, 추론, 학습, 합성 시뮬레이션은 없습니다. 실행은 1초 미만, 최대 메모리 13 MB입니다. 문항별 로그가 없어서 짝 검정(McNemar)은 할 수 없고, 아래의 표준오차는 &quot;두 모델 사이에서 정답이 달라지는 문항 비율(불일치율) d&quot;를 가정한 근사입니다.</p>
+<h2>1. 인쇄 표와 공개 CSV의 일치</h2>
+<ul>
+<li><strong>표 1의 48칸(8행 × 오라클 MMStar·CVBench·n≥0, 학습 MMStar·CVBench·n≥0)이 CSV와 모두 일치합니다</strong>(불일치 0). 학습 게이트 열은 <code>llava15_learned_gate_delta.csv</code>의 층별 하위과제 Δ 평균(MMStar 6과제, CVBench 4과제)이고, 오라클 열은 <code>llava15_oracle_grid.csv</code>에서 층·과제별 11개 게이트 중 최대를 평균한 것입니다.</li>
+<li><strong>표 S3(9과제)의 오라클·학습 값 18개가 모두 일치합니다.</strong> 복구율은 반올림 오차(Count 64.6 대 64.5 등) 안에서 맞습니다.</li>
+<li>표 S10의 오라클 값은 교차 구조 CSV에서 하위과제별 최대 평균으로 다시 만들면 Phi-3+CLIP @L20 +0.73/+1.95, Qwen2.5+SigLIP @L4 +1.68/+1.10(논문 +1.67/+1.10)으로 맞습니다.</li>
+<li>그림 5의 숫자(예: −1.87, −2.27, −3.07, −3.87, −4.27)는 격자의 블록별 최댓값과 같습니다. 이 그림의 값은 CSV에서 나온 것입니다.</li>
+<li>표 1의 <strong>행 층(L3, 7, 10, 13, 19, 23, 24, 30)은 8블록 모두 &quot;블록 안에서 학습 게이트 MMStar+CVBench 합이 최대인 층&quot;입니다.</strong> 블록 안 최고 층을 시험 벤치마크의 학습 게이트 결과로 고른 것이라 8블록 중 7이 양(+)이라는 문장은 선택 후의 값입니다(§4).</li>
+<li>산술: 게이트 파라미터는 4096×64+64 + 64×2+2 = 262,338(논문 &quot;~262K&quot;), LayerNorm 8,192를 더하면 층당 270,530입니다. 5층은 1,352,650으로 논문의 &quot;약 1.3M, 7B의 0.02%&quot;와 맞습니다. LoRA r=8을 q,k,v,o에 단일 층으로 붙이면 4×2×4096×8 = 262,144로 &quot;파라미터 일치&quot;가 성립합니다(부록 D.1).</li>
+<li>층 쌓기(표 2): 단일 층 값의 합(MMStar 0.34+1.00+0.72+0.76 = 2.82, CVBench 4.80)에 비해 4층 스택은 0.74, 2.47이라 하위가산적이라는 서술과 맞습니다. 탐욕 순서는 표 1의 두 벤치마크 합(L10 2.86, L3 2.01, L7 1.49, L19 1.26)과 일치하므로 <strong>시험 자료 기준</strong>입니다(캡션은 &quot;한계 이득 순&quot;, 본문은 &quot;단일 층 이득 순&quot;이라 서술이 두 가지입니다).</li>
+</ul>
+<h2>2. 오라클 격자의 두 가지 구조적 문제</h2>
+<h3>2.1 개입 없음 점이 격자에 없다</h3>
+<p>식 (6)과 부록 A.3에 따라 계수 (ρ_vit, ρ_rest)의 합은 1이고 키에 그대로 곱해집니다. 격자의 11점은 (0.0, 1.0), (0.1, 0.9), …, (1.0, 0.0)이므로 <strong>어느 점도 (1, 1)이 아닙니다.</strong> 가장 약한 개입 (0.9, 0.1)이나 (0.5, 0.5)도 시각 키를 크게 줄입니다. 키 배율은 q·k 로짓에 그대로 곱해지므로 로짓이 큰 sink 토큰의 attention이 줄고 그 질량은 로짓이 작은 일반 시각 토큰이 아니라 [BOS]·질문 토큰으로 갑니다. 고정 로짓 9개의 결정적 산술(<code>recompute_results.json</code>의 <code>toy_key_scaling</code>):</p>
+<table>
+<thead>
+<tr>
+<th>(s_vit, s_rest)</th>
+<th>BOS·질문 질량</th>
+<th>V-sink 질량</th>
+<th>일반 시각 질량</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(1.0, 1.0) 개입 없음</td>
+<td>0.120</td>
+<td>0.877</td>
+<td>0.003</td>
+</tr>
+<tr>
+<td>(0.5, 0.5) 균일 배율</td>
+<td>0.868</td>
+<td>0.117</td>
+<td>0.016</td>
+</tr>
+<tr>
+<td>(0.9, 0.1)</td>
+<td>0.232</td>
+<td>0.765</td>
+<td>0.004</td>
+</tr>
+<tr>
+<td>(0.1, 0.9)</td>
+<td>0.971</td>
+<td>0.005</td>
+<td>0.024</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 값은 &quot;로짓 [6, 1, 8, 1.5, 1, 0.5, 0, −0.5, −1]&quot;이라는 예시 한 벌의 산술이라 실제 모델의 값이 아닙니다. 확인해 주는 것은 구조뿐입니다. 균일 배율 (0.5, 0.5)에는 sink와 일반 토큰의 <strong>상대</strong> 차이가 전혀 없는데도 attention이 크게 바뀝니다. 그래서 &quot;sink를 강화/억제&quot;라는 문구는 (a) 시각 키 전체의 축소와 (b) 그룹 사이 상대 배율이 섞인 개입을 한 축으로 부르는 것입니다. 일반 시각 토큰은 원래 로짓이 작아 배율의 영향이 작고, 질량이 그쪽으로 가지 않는다면 &quot;일반 토큰이 세밀한 증거를 더 받는다&quot;는 해석은 실제 attention 측정이 필요합니다.</li>
+<li>공개 데이터에서 직접 보이는 결과: <strong>L2의 학습 게이트는 입력을 구분하지 못하는 상태(ρ≈0.5)인데</strong>(논문 절 5.4), 그 Δ가 균일 배율 s=0.5의 오라클 셀과 거의 같습니다. ST +10.46 대 +12.02, Relation −15.85 대 −15.85, Count −9.01 대 −10.15, IR −2.48 대 −2.46(<code>recompute_results.json</code>의 <code>L2_by_subtask</code>). 즉 &quot;같은 층에서 ST는 +10, Relation은 −16&quot;이라는 과제별 반전(그림 7)은 입력 조건부 게이트 없이, 시각 키 전체를 절반으로 줄이는 상수 개입만으로 생깁니다.</li>
+<li>논문 코드에는 <code>decoupled_tanh</code>(s = 1 + c·tanh(z), z=0에서 항등)가 있으나 논문의 식과 설정은 softmax입니다(<code>02</code> §4).</li>
+</ul>
+<h3>2.2 MMStar 기준선이 셀과 다르게 집계된다</h3>
+<p>공개 <code>data/README.md</code>는 &quot;MMStar 셀 정확도는 범주별 micro 평균이고 기준선은 l2 하위범주별 macro 평균이며, 논문 그림의 집계를 그대로 재현하려고 그렇게 두었다&quot;고 적었습니다(<code>--mmstar-baseline macro</code>가 기본값). 논문 본문에는 이 설명이 없습니다. 같은 하위과제 안에서 이 불일치는 모든 셀에 <strong>같은 상수</strong>를 더하므로 격자 안의 순위는 바뀌지 않지만, Δ의 부호와 크기는 바뀝니다.</p>
+<p>격자에서 상수의 크기를 추정할 수 있습니다. 마지막 층 근처(L28–31)에서는 개입의 실제 효과가 작아야 하는데 CVBench(불일치 없음)는 중앙값이 −0.50~+0.19로 0 근처인 반면 MMStar는 하위과제마다 다른 값에서 평탄합니다.</p>
+<table>
+<thead>
+<tr>
+<th>하위과제</th>
+<th>L28–31 중앙값(%p)</th>
+<th>L31에서 11개 게이트 범위</th>
+<th>학습 게이트 L31</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CP</td>
+<td><strong>−4.67</strong></td>
+<td>[−5.07, −4.67]</td>
+<td>−0.24</td>
+</tr>
+<tr>
+<td>FG</td>
+<td>+0.89</td>
+<td>[+0.09, +1.69]</td>
+<td>−1.30</td>
+</tr>
+<tr>
+<td>IR</td>
+<td>+0.74</td>
+<td>[+0.34, +1.54]</td>
+<td>−0.37</td>
+</tr>
+<tr>
+<td>LR</td>
+<td>−1.33</td>
+<td>[−1.73, −0.93]</td>
+<td>+0.28</td>
+</tr>
+<tr>
+<td>Math</td>
+<td>−1.49</td>
+<td>[−2.09, −0.89]</td>
+<td>−0.68</td>
+</tr>
+<tr>
+<td>ST</td>
+<td>−0.78</td>
+<td>[−1.58, +0.42]</td>
+<td>+1.49</td>
+</tr>
+<tr>
+<td>CVBench 4과제</td>
+<td>−0.50~+0.19</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>CP는 352개 셀(32층 × 11게이트) 가운데 양(+)인 것이 0개</strong>이고 최댓값 −1.87, 중앙값 −4.67입니다. L31에서는 게이트를 (0.0, 1.0)에서 (1.0, 0.0)까지 바꿔도 −4.67~−5.07로 일정합니다. 개입이 실제로 CP를 5 %p 깎는다면 게이트에 따라 달라져야 합니다. 같은 층의 학습 게이트 Δ는 −0.24로 0 근처입니다(학습 게이트 열은 기준선이 같은 방식으로 집계됨). 따라서 CP의 −4.7은 거의 전부 집계 불일치 상수로 읽는 것이 합당합니다(그림 <code>own_cp_offset.png</code>).</li>
+<li>다른 구조의 공개 격자(교차 구조 CSV, 셀과 기준선이 같은 방식)에서는 거친 지각 셀의 **22–48%가 양(+)**이고 최대 +2.4~+2.6입니다. LLaVA-1.5에서만 0%인 것은 구조적 특성이 아니라 기준선 문제와 일치합니다.</li>
+<li>추정 상수를 L28–31 중앙값으로 두고 빼면(불확실성은 L31 게이트 범위 정도, CP ±0.2, 다른 과제 ±0.5~1) 그림 5의 두 패널이 달라집니다(<code>own_fig5_corrected.png</code>).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>패널</th>
+<th>논문 기준(CSV 그대로)</th>
+<th>상수를 뺀 추정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>거친 지각 CP, 블록별 최고</td>
+<td>−3.07, −4.27, −1.87, −2.27, −2.67, −3.87, −4.27, −3.87</td>
+<td>+1.6, +0.4, <strong>+2.8</strong>, +2.4, +2.0, +0.8, +0.4, +0.8</td>
+</tr>
+<tr>
+<td>논리 LR, 블록별 최고</td>
+<td>+4.27, +7.07, +3.87, +1.07, −0.13, −0.53, −0.13, −0.93</td>
+<td>+5.6, +8.4, +5.2, +2.4, +1.2, +0.8, +1.2, +0.4</td>
+</tr>
+<tr>
+<td>전체 최고(층, 게이트)</td>
+<td>CP −1.87</td>
+<td>CP +2.8(L11, s=0.5), FG +5.6, IR +5.2, LR +8.4, Math +4.6, ST +12.8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>따라서 <strong>관찰 1의 &quot;거친 지각은 모든 조정이 악화&quot;(최대 −4.27)와 관찰 2의 &quot;논리 추론은 후반부(L22–26)에서 같은 방향이 오히려 악화&quot;는 각각 CP의 −4.7, LR의 −1.3 상수에 가려진 부호</strong>일 가능성이 큽니다. 추정치로는 CP도 일부 블록에서 +2.8까지 개선되고, LR의 후반 블록도 0 이상입니다.</li>
+<li>표 1의 MMStar 오라클 열은 6과제 평균이므로 상수 평균 −1.11 %p(추정)만큼 낮게 인쇄된 셈입니다. 예를 들어 L24 −0.54, L30 −0.07은 상수를 빼면 약 +0.6, +1.0입니다. 학습 게이트 열은 이 문제가 없어 두 열이 다른 기준선 위에서 나란히 인쇄됩니다. 표 S3의 복구율(학습/오라클)도 같은 이유로 FG(+0.9)·IR(+0.7)은 분모가 부풀고 LR(−1.3)·Math(−1.5)·ST(−0.8)는 줄어듭니다.</li>
+<li>이것은 상수 추정이지 문항별 재집계가 아닙니다. <code>--mmstar-baseline micro</code>로 다시 만든 격자(저자 스크립트 <code>sweep/aggregate_results.py</code>)가 원시 로그와 함께 있어야 확정됩니다. 그림 5(a)와 CVBench는 이 문제와 무관합니다.</li>
+</ul>
+<h2>3. 표본 수와 표본 오차</h2>
+<ul>
+<li>격자 간격으로 역산한 문항 수: MMStar 하위과제 각 250(1 문항 = 0.40 %p), CVBench Count 788, Relation 650, Depth 600, Distance 600. 총 MMStar 1,500, CVBench 2,638(공개 크기 조회와 일치).</li>
+<li>기준선 Wilson 95% 구간: MMStar 33.27% <a href="n=1,500">30.9, 35.7</a>. CVBench는 논문의 57.29가 4과제 단순 평균이고 문항 가중 평균은 56.79 [54.9, 58.7]입니다(두 지표가 다름, 논문은 57.29). 하위과제 구간은 n=250에서 ±5~6 %p입니다(예: FG 24.7 [19.8, 30.4], ST 17.2 [13.0, 22.4], CP 63.9 [57.8, 69.6]).</li>
+<li>MMStar 하위과제 4개(FG, LR, Math, ST)의 기준선이 25~28% 근처이고 ST는 17.2%입니다. MMStar가 4지선다라면(이 분석에서 직접 확인하지는 않음) 무작위 바닥 25%와 구분되지 않거나 그 아래입니다. 이 하위과제의 &quot;+6~+12 %p&quot;는 지각 능력의 개선이라기보다 선택지 편향의 이동일 수 있습니다(개입 후 정답 글자 분포 측정이 필요).</li>
+<li>짝 비교 표준오차(불일치율 d 가정, 표본 수만 반영하고 학습 시드 분산은 제외):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>d</th>
+<th>MMStar 6과제 평균의 SE</th>
+<th>L10 +0.72의 z</th>
+<th>CVBench 4과제 평균의 SE</th>
+<th>L10 +2.14의 z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2%</td>
+<td>0.37 %p</td>
+<td>1.97</td>
+<td>0.28 %p</td>
+<td>7.7</td>
+</tr>
+<tr>
+<td>5%</td>
+<td>0.58</td>
+<td>1.25</td>
+<td>0.44</td>
+<td>4.9</td>
+</tr>
+<tr>
+<td>10%</td>
+<td>0.82</td>
+<td>0.88</td>
+<td>0.62</td>
+<td>3.5</td>
+</tr>
+<tr>
+<td>15%</td>
+<td>1.00</td>
+<td>0.72</td>
+<td>0.76</td>
+<td>2.8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>MMStar L10 +0.72는 1,500문항 중 순증가 약 10.8문항입니다. McNemar 근사로 p&lt;0.05가 되려면 불일치 문항(b+c)이 30개(2.0%) 이하여야 합니다. 시각 키를 이 정도 바꾸는 개입에서 정답이 달라지는 문항이 2% 이하일 것 같지는 않습니다(불일치율은 문항별 로그가 없어 측정하지 못함). 그래서 <strong>MMStar의 단일 층 이득은 표본 오차 안</strong>으로 읽습니다. CVBench +2.14는 d가 15%여도 z가 2.8이라 표본 오차보다 위입니다(단, 층 선택 전 값입니다. §4).</li>
+<li>하위과제 단위(n=250)의 불일치율 5%에서 순증가 SE가 1.4 %p이므로 &quot;+6.49(FG)&quot;, &quot;+12.02(ST)&quot;의 가장 큰 값은 표본 오차 위이고, &quot;+3.11(Math)&quot; 같은 값은 11게이트 × 32층 중 최대라 오차 안입니다(§4).</li>
+</ul>
+<h2>4. 층·계수 선택이 시험 자료로 이루어진다</h2>
+<ul>
+<li>표 1의 층(§1), 표 2의 탐욕 순서, 표 S3의 하위과제별 최고 층, 부록 D.4의 L2(음의 통제)·L10(&quot;최고 단일 층&quot;)·L19(&quot;가장 안전&quot;)는 모두 MMStar·CVBench 결과로 고른 것입니다. 학습·선택용 분리 자료는 없습니다. 논문이 보고하는 &quot;시험 자료를 쓰지 않는 대안&quot;은 부록 D.3의 훈련 신호 선택 하나이고, 그 절차의 첫 단계(게이트가 초기값 근처인 층을 버림)는 절 5.4가 시험 결과와 함께 관찰한 현상(L2)과 같은 규칙이라, 설계에 시험 정보가 스며들지 않았다고 단정하기는 어렵습니다. 그 선택 {3,4,6,10,26}은 +1.42/+3.11로 탐욕 스택과 비슷하지만(표 S6), 이 층 집합에 L19가 없고 L26이 들어 있어 &quot;같은 층들이 선택된다&quot;는 재현은 아닙니다.</li>
+<li>층별 학습 게이트 Δ 32개의 분포(<code>own_layer_selection.png</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>MMStar</th>
+<th>CVBench</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>32층 평균</td>
+<td>+0.22</td>
+<td>−0.22(L2 제외 +0.01)</td>
+</tr>
+<tr>
+<td>층 간 SD</td>
+<td>0.36</td>
+<td>1.58(L2 제외 0.94)</td>
+</tr>
+<tr>
+<td>양(+)인 층</td>
+<td>20/32</td>
+<td>17/32</td>
+</tr>
+<tr>
+<td>층 3–19 평균</td>
+<td>+0.30</td>
+<td>−0.10</td>
+</tr>
+<tr>
+<td>최대(층)</td>
+<td>+1.00(L7), z=2.18</td>
+<td>+2.14(L10), z=2.27(L2 제외)</td>
+</tr>
+<tr>
+<td>표 1의 L10</td>
+<td>+0.72, z=1.39</td>
+<td>+2.14</td>
+</tr>
+</tbody>
+</table>
+<p>32개 독립 영(0)평균 잡음에서 최댓값의 기대치는 약 2.1σ이므로, 평균에서 2.2σ인 최고 층은 선택된 최댓값과 구분되지 않습니다(층 간 SD에는 진짜 층 효과도 섞여 있어 거친 논증입니다).</p>
+<ul>
+<li>초록의 &quot;대부분의 층에서 LSG가 개선을 준다&quot;는 두 벤치마크가 <strong>모두</strong> 양인 층이 32개 중 12개(L0, 1, 3, 4, 6, 7, 10, 19, 21, 23, 26, 30)입니다. 한쪽이라도 양인 층은 25개입니다.</li>
+<li>&quot;선택 편향 바닥&quot;: 개입 효과가 평탄한 L28–31에서 11게이트 중 (최대 − 중앙값)의 평균이 MMStar 하위과제에서 0.3~1.3 %p(250문항 1~3개), CVBench 0.3~1.0 %p입니다. 32층 전체 평균으로는 1.2~3.7 %p입니다. &quot;11개 중 최대&quot;를 쓰는 오라클은 효과가 없어도 이 정도 올라갑니다. 그래서 하위과제별 오라클의 작은 값(+3.1, +3.9, +3.9 등)은 선택 바닥과 구분하기 어렵고, +6~+12는 그 위입니다.</li>
+<li>에포크 선택: 학습은 2 에포크인데 모든 결과는 에포크 1 체크포인트입니다(&quot;덜 과적합&quot;이라는 이유, 부록 D.2). 공개 <code>select_best_checkpoint.py</code>는 키 이름이 <code>loss_best</code>이지만 실제로는 에포크 1 체크포인트를 고정으로 기록합니다. 에포크 2도 평가했다는 서술(&quot;에포크 1·2 사이 부호 반전 5.3%&quot;)이 있어 선택에 시험 정보가 쓰였는지는 알 수 없습니다.</li>
+</ul>
+<h2>5. 통제: 입력과 무관한 상수 게이트</h2>
+<p>CVBench는 집계 불일치가 없으므로(§2.2) 층별 상수 게이트와 학습 게이트를 같은 척도에서 비교할 수 있습니다(<code>own_const_control.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>층 10 CVBench 4과제 평균 Δ</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>학습 게이트 LSG(표 1)</td>
+<td>+2.14</td>
+</tr>
+<tr>
+<td>상수 s=0.5 (학습 게이트의 초기 상태와 같은 개입)</td>
+<td><strong>+2.42</strong></td>
+</tr>
+<tr>
+<td>층 10에서 4과제 공통으로 고른 최적 상수(s=0.6, 시험 선택)</td>
+<td>+3.22</td>
+</tr>
+<tr>
+<td>과제별 오라클(시험 선택)</td>
+<td>+3.98</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>층 10 하위과제별: Count 학습 +2.54 대 s=0.5 +3.05, Relation −0.15 대 +0.15, Depth +4.33 대 +4.17, Distance +1.83 대 +2.33. 학습 게이트가 <strong>입력 조건부</strong>라서 얻는 이득은 이 층에서 보이지 않습니다. 단 학습 게이트의 출력은 CVBench에서 ρ_vit≈0.05~0.20으로 0.5와 다르므로(그림 8) 같은 개입은 아니고, 결과가 비슷하다는 것만 확인됩니다.</li>
+<li>층 3–31의 29개 층 가운데 상수 0.5가 학습 게이트와 같거나 높은 층이 14개입니다. 층마다 시험으로 고른 최적 상수(11값 중)가 학습 게이트보다 높거나 같은 층은 32개 중 29개입니다(학습이 더 높은 층은 L6, L11, L31이고 L6은 0.41 대 0.37). 층 3–19 평균은 학습 −0.10, 상수 0.5 −0.69, 최적 상수 +0.96, 과제별 오라클 +1.74입니다. 최적 상수는 시험 선택이라 낙관적 상한이지만 학습 게이트도 층 선택을 시험으로 합니다.</li>
+<li>해석: 학습 게이트의 단일 층 이득(+2.14)은 &quot;시각 키를 적절히 줄이는&quot; 상수 개입이 낼 수 있는 범위 안이고, &quot;sink 구조에서 나온다&quot;(C10)를 지지하려면 (a) 무작위 토큰 묶음, (b) 균일 배율만, (c) (1,1) 포함 격자가 필요합니다.</li>
+<li>공개 학습 게이트 결과는 한 학습 실행(시드 1)이고, 학습 게이트가 L12에서 −3.39, L2에서 −7.34 같은 큰 음의 값을 내는 층도 있습니다(상수 0.5는 L12에서 +1.59).</li>
+</ul>
+<h2>6. 3그룹 분해와 &quot;넓은 최적&quot;</h2>
+<ul>
+<li>부록 C.3의 3그룹 추가 이득 평균 0.195 %p(232쌍)는 CSV에서 <strong>그대로 재현</strong>됩니다(0.195). 추가 이득이 0보다 큰 쌍은 42.7%뿐입니다. 그런데 3그룹은 L-sink 계수를 포함해 탐색 점이 11개에서 121개로 늘고, 선택 바닥(L28–31 &quot;최대 − 중앙값&quot; 평균 0.74 %p)에 비해 0.195는 작습니다. L-sink를 따로 둘 이점은 검출되지 않으며(관찰 3은 맞음), 동시에 &quot;V-sink와 L-sink는 다르게 다뤄야 한다&quot;는 C1의 실용 근거도 이 자료에서는 나오지 않습니다. 학습 게이트 쪽 변형(표 S5)에서도 L-sink만 분리해도(+1.07/+1.75), 3그룹(+0.98/+2.96)도, V-sink만 분리(+0.72/+2.14)해도 비슷합니다.</li>
+<li>C.2의 &quot;73%가 0.5 %p 미만, 42%가 0.2 %p 미만&quot;은 격자에서 <strong>재현</strong>됩니다(73.1%, 42.2%). 그러나 같은 통계가 평탄한 L28–31에서는 95%, 68%입니다. 이 값은 &quot;최적점이 넓다&quot;의 근거라기보다 &quot;대부분의 셀에서 지형이 평탄하거나 잡음 한계&quot;라는 사실을 보여 줍니다.</li>
+</ul>
+<h2>7. CLEVR 탐침: 일반 토큰의 기준</h2>
+<p><code>clevr_probing_per_layer.csv</code>(속성 × 층 32 × 집단)에는 논문 그림 4가 쓰는 &quot;일반 5토큰 부분표본&quot;(<code>ord_sub</code>, 시드 5개)과 함께 <strong>일반 토큰 전체 평균</strong>(<code>ord</code>)이 있습니다(<code>own_probe_ord_full.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>속성(지표)</th>
+<th>층 평균: V-sink / L-sink / 일반 전체 / 일반 5토큰</th>
+<th>V-sink가 이기는 층 수(5토큰 기준 / 전체 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Count(정확도)</td>
+<td>0.698 / 0.667 / <strong>0.768</strong> / 0.449</td>
+<td>32/32 / <strong>0/32</strong></td>
+</tr>
+<tr>
+<td>Size(정확도)</td>
+<td>0.372 / 0.383 / <strong>0.438</strong> / 0.262</td>
+<td>32/32 / <strong>0/32</strong></td>
+</tr>
+<tr>
+<td>Color(macro AUROC)</td>
+<td><strong>0.907</strong> / 0.835 / 0.806 / 0.700</td>
+<td>32/32 / 32/32</td>
+</tr>
+<tr>
+<td>Shape(exact match)</td>
+<td>0.797 / 0.814 / 0.771 / 0.527</td>
+<td>32/32 / 21/32</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;두 sink가 모든 과제에서 일반 토큰보다 낫다, 격차는 개수에서 가장 크다&quot;(절 3.3)는 <strong>기준이 일반 토큰 5개 평균</strong>일 때만 성립합니다. 일반 토큰 전체(약 567개) 평균을 기준으로 하면 Count와 Size는 sink가 한 층도 못 이기고(L-sink는 Size에서 1/30층), Color와 Shape에서만 이깁니다.</li>
+<li>공정하게 읽으면: 토큰 수가 sink 평균 2.6개(V), 약 7개(L), 일반 5개로 비슷한 비교에서 sink 한두 개가 일반 토큰 5개보다 훨씬 많은 장면 정보를 담는 것은 사실입니다(토큰당 정보 밀도). 그러나 &quot;sink가 장면 요약을 <strong>집중</strong>해 담는다&quot;는 주장은 일반 토큰들을 모으면 더 많은 개수·크기 정보가 있다는 점과 함께 읽어야 합니다.</li>
+<li>탐침 한계: 시험 표본 수와 분할 크기가 CSV에 없습니다(문항별 CI 불가). V-sink·L-sink·<code>ord</code>는 한 번 학습한 결정적 값이고 시드 분산은 <code>ord_sub</code>에만 있습니다(층 평균 SD 0.007~0.022). L-sink의 층 0–1은 자리 표시값(마스킹). 탐침 학습 반복·정규화 설정은 코드에서 확인하지 않았습니다. 무작위 라벨 통제(selectivity)가 없습니다.</li>
+</ul>
+<h2>8. 기타 점검</h2>
+<ul>
+<li>표 3의 비교는 같은 평가 파이프라인에서 저자가 재현한 값입니다(부록 B.1). LSG L10(+0.72/+2.14)과 5층(+1.55/+3.08)은 시험 선택 층이고, VAR(−0.01/+0.75), sink-to-the-front(−0.13/−0.39), DIYSink CoT(+0.25/+0.41)는 고정 설정 한 가지입니다. 최선 대 최선이 아니며 DIYSink는 원래 방법(이중 MLP 프로젝터 학습)이 아니라 CoT 라우팅만 옮긴 것입니다(†). 이득 차이는 MMStar +0.47, CVBench +1.39(L10 대 최선의 기존법)이고 MMStar 쪽은 §3의 오차 안입니다.</li>
+<li>표 S4의 LoRA는 CVBench −5.30으로 크게 나빠집니다. 같은 lr 1e-3(표 S1)을 LoRA에도 썼는지, LoRA 하이퍼파라미터가 따로 조정되었는지는 적혀 있지 않습니다. LoRA는 항등 초기값에서 시작하고 LSG는 초기값부터 키를 0.5배 하는 비항등 개입이라 &quot;파라미터 일치 통제&quot;로서의 비교가 대칭이 아닙니다.</li>
+<li>표 S7의 OCRBench는 1,000점 만점 기준 312점이라 L10 +2.0, L19 +3.0점은 각각 0.2, 0.3 %p입니다. MathVista +0.1(L19)과 −0.6(L10)도 표본 오차 안입니다. &quot;L19가 4개 모두 개선&quot;(4/0)은 이런 값을 포함합니다.</li>
+<li>표 S10의 학습 게이트 이득은 MMStar +0.21/+0.42, CVBench +0.36/+0.89로, 1,500·2,638문항에서 SE(d=5%)가 각각 0.58, 0.44라 모두 오차 안입니다(층도 오라클로 정한 L20, L4). &quot;예비 증거&quot;라는 논문의 표현이 맞습니다.</li>
+<li>LLaVA-OV에서 L-sink 임계값은 층에 따라 인공물이 생깁니다(논문 인정). LLaVA-1.5에서도 단일 τ_llm=20을 모든 층에 쓰는 것은 부록 그림 S1(b–d)의 이중 봉우리 근거인데, 판정 문턱은 모델별로 사람이 히스토그램을 보고 정했습니다(눈금이 아님).</li>
+<li>부록 B의 &quot;추론 과제에서 오라클이 ρ_vit&gt;0.5를 선호하는 층이 32개 중 26개&quot;는 격자 CSV에서 어느 과제와 어떤 집계로 세는지 정의되지 않아 재계산하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증(C1–C13)과 논문 ↔ 코드·자료 차이(D1–D8)</h1>
+<p>공식 코드(<code>repo/</code>, 커밋 <code>8cb4e2d</code>)는 정적으로만 읽었고 실행·설치하지 않았습니다. 저자의 집계 CSV는 사본으로 재계산했습니다(<code>03</code>). 문항별 로그, 체크포인트, 평가 자료는 받지 않았습니다. 판정 표기: 지지(재계산 일치와 통계 근거), 부분(방향은 맞으나 조건이 붙음), 미확인(자료가 없음), 반박(공개 자료가 주장과 어긋남).</p>
+<h2>1. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>V-sink와 L-sink는 기원이 다르고 판정 가능하다(절 3.1–3.2)</td>
+<td>부분</td>
+<td>판정은 &quot;고정 차원 + 사람이 고른 문턱&quot; 규칙이고 두 유형을 따로 쓸 실용적 이유는 자료에서 약하다. 층별 개입에서 L-sink 분리의 추가 이득은 0.195 %p로 선택 바닥(0.74)보다 작고, 학습 게이트 변형도 V-sink 분리(+0.72/+2.14), L-sink 분리(+1.07/+1.75), 3그룹(+0.98/+2.96)이 비슷(<code>03</code> §6). 두 유형의 정의는 선행 연구의 것(<code>02</code> §1). LLaVA-OV에서는 L-sink 문턱이 층에 따라 인공물을 낸다(논문 인정)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>두 sink가 토큰당 attention을 훨씬 더 받는다(그림 2)</td>
+<td>미확인(그림만)</td>
+<td>300 GQA 표본 평균이고 수치 표가 없다. 판정 기준이 큰 노름이라 &quot;노름이 크면 attention이 많다&quot;는 정의와 순환에 가깝다. 방향은 sink 문헌과 같다</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>두 sink가 장면 수준 정보를 담고 층을 지나도 유지된다, 개수에서 격차가 가장 크다(절 3.3, 그림 4)</td>
+<td>부분</td>
+<td>기준이 일반 5토큰 평균일 때만 맞다. 일반 토큰 전체 평균을 기준으로 하면 Count·Size에서 V-sink 0/32층, L-sink 0/30층(Size 1/30)이고 Color(32/32), Shape(21/32)에서만 이긴다. 토큰당 정보는 sink가 많다. 시험 크기·무작위 라벨 통제 없음(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>재조정 효과가 과제에 따라 반대다. 세밀 지각은 모든 블록에서 개선(최대 +6.49), 거친 지각은 모든 조정이 악화(최대 −4.27)(관찰 1, 그림 5)</td>
+<td>부분(거친 지각 쪽은 반박에 가깝다)</td>
+<td>+6.49는 CSV와 일치하고 FG 기준선 상수가 작아(+0.9) 개선은 유지된다. 거친 지각 쪽은 MMStar 기준선이 셀과 다르게 집계되어 CP 352셀이 전부 음수이고 L31에서 게이트 11개가 −4.67~−5.07로 같다. 상수를 빼면 CP 블록 최고가 +0.4~+2.8(<code>03</code> §2.2, 추정). 교차 구조 격자에서는 거친 지각 셀의 22–48%가 양. 또 개입 없음 (1,1)이 격자에 없다(<code>03</code> §2.1)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>같은 과제에서 층에 따라 방향이 바뀐다. LR은 L4–8 +7.07, L22–26 악화(관찰 2, 그림 5c)</td>
+<td>부분</td>
+<td>L4 +7.07은 일치. 후반부의 음수는 LR 상수(−1.33, 추정)를 빼면 0 이상(+0.4~+1.2)이라 &quot;부호 반전&quot;은 약해지고 &quot;크기가 층에 따라 크게 다르다&quot;가 남는다</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>3그룹은 이득이 제한적이다. 추가 평균 0.195 %p, 69%의 설정에서 2그룹이 90% 이상 회수(관찰 3, 부록 C.3)</td>
+<td>지지(재현)</td>
+<td>0.195 재현(232쌍). 추가 이득이 양인 쌍은 42.7%. 탐색 점이 11→121로 늘어난 것을 감안해도 0.195는 선택 바닥 아래</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>학습 게이트가 단일 층에서 이득을 낸다. 8블록 중 7이 양(+), L10이 최대(표 1)</td>
+<td>부분</td>
+<td>표 1은 CSV와 일치하지만 층과 블록 최고가 시험 결과로 고른 것이다. MMStar +0.72는 1,500문항에서 불일치 2% 이하여야 p&lt;0.05(<code>03</code> §3). CVBench +2.14는 표본 오차 위. 32층 분포에서 최고 층의 z가 2.2로 &quot;최댓값의 기대치(약 2.1σ)&quot;와 같다. 상수 s=0.5가 L10에서 +2.42(<code>03</code> §4–5)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>&quot;대부분의 층에서 LSG가 개선을 준다&quot;(초록)</td>
+<td>반박</td>
+<td>두 벤치마크가 모두 양인 층은 32개 중 12개(MMStar만 20/32, CVBench만 17/32). CVBench 32층 평균은 L2를 빼면 +0.01</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>독립 학습 게이트를 쌓으면 이득이 커진다(+1.55/+3.08), 하위가산적(표 2)</td>
+<td>부분</td>
+<td>값과 하위가산성은 일치. 층 선택이 시험 결과의 탐욕 순서이고, 시험 정보 없는 선택(표 S6)이 +1.42/+3.11로 비슷하다는 점이 보강. 공동 학습은 MMStar +0.72로 오히려 낮음. 한 번의 시드</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>LSG가 기존 sink 처리법과 파라미터 일치 LoRA보다 낫고, 이득이 sink 구조에서 나온다(표 3, 표 S4)</td>
+<td>부분</td>
+<td>차이 +0.47/+1.39는 시험 선택 층 대 고정 설정이고 DIYSink는 부분 이식. 상수 게이트(구조 없는 시각 키 축소)가 같은 크기라 &quot;sink 구조에서 나온다&quot;는 직접 검증되지 않음. LoRA의 −5.30은 학습률 등 설정이 서술되지 않아 약한 대조</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>게이트가 입력을 구분해 세밀 과제에 낮은 sink 비율, 추론 과제에 높은 비율을 낸다. 효과적 층은 L4–20(5.4절, 그림 7·8)</td>
+<td>미확인</td>
+<td>그림 8은 하위과제 평균 궤적만 있고 값이 CVBench는 0.05~0.20, MMStar는 0.30~0.45로 벤치마크 두 개로 갈린다. CVBench 안 표준편차 0.01 미만이라는 점은 게이트가 질문 형식(템플릿)을 구분했을 가능성과 구분되지 않는다. 게이트 출력 자체는 공개되지 않았다(체크포인트 있음). 효과적 층이 L3–19에 몰린다는 것은 CVBench 평균 −0.10(층 3–19)이라 약하다</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>분류와 관찰이 다른 구조에서도 재현(5.5, 부록 E–F)</td>
+<td>부분</td>
+<td>LLaVA-OV: 오라클 격자가 7개 층뿐이고 CSV에는 delta만 있어 기준선·하위과제 수치 확인이 제한됨. Phi-3·Qwen2.5의 학습 게이트 이득은 +0.21~+0.89로 표본 오차 안(<code>03</code> §8). 오라클 값(표 S10)은 재현</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>최적 계수가 넓다(1·2위 차 0.5 %p 미만 73%, 0.2 %p 미만 42%, 부록 C.2)</td>
+<td>지지(재현), 해석은 약함</td>
+<td>73.1%, 42.2% 재현. 같은 통계가 평탄한 L28–31에서는 95%, 68%이므로 최적점이 넓다기보다 지형이 평탄하거나 잡음 한계</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 누출·선택 점검</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>층 선택</td>
+<td>표 1의 행 층이 어떤 기준인가</td>
+<td>8블록 모두 블록 안 학습 게이트 MMStar+CVBench 합 최대 층(시험 선택)</td>
+</tr>
+<tr>
+<td>층 쌓기</td>
+<td>탐욕 순서</td>
+<td>표 1의 두 벤치마크 합 순서와 일치(시험 선택). 대안 선택은 부록 D.3에 있으나 같은 층 집합을 고르지는 않음</td>
+</tr>
+<tr>
+<td>계수 선택(오라클)</td>
+<td>하위과제별 11개 중 최대</td>
+<td>시험 선택이라 논문도 &quot;상한&quot;이라고 표현. 선택 바닥은 0.3~1.3 %p</td>
+</tr>
+<tr>
+<td>에포크</td>
+<td>에포크 1</td>
+<td>선택 근거가 &quot;덜 과적합&quot;. 시험 사용 여부 알 수 없음(D3)</td>
+</tr>
+<tr>
+<td>학습 자료와 시험 자료</td>
+<td>Cambrian-7M 10K 표본(OCR, 일반, 개수, 코드, 수학, 과학)</td>
+<td>시험(MMStar, CV-Bench)과의 문항·이미지 겹침 점검이 서술되지 않음. CV-Bench는 기존 공개 이미지 데이터에서 만든 것으로 알려져 있고(이 분석에서 구성은 확인하지 않음) Cambrian-7M은 여러 공개 데이터의 혼합이라 겹침 가능성은 열려 있으며 이 분석에서는 확인하지 못함</td>
+</tr>
+<tr>
+<td>시드</td>
+<td>시드 1개</td>
+<td>&quot;전체 다중 시드 평가 대신&quot; 에포크 1·2 부호 반전 5.3%(부록 D.2). 학습 시드 분산 없음</td>
+</tr>
+<tr>
+<td>통제 개입</td>
+<td>무작위 방향·무작위 토큰 묶음·균일 배율</td>
+<td><strong>없음.</strong> 323 Dead Salmons의 관점에서 빠진 것: (1) 개입 없음 (1,1)을 포함한 격자, (2) 같은 개수의 무작위 시각 토큰을 &quot;sink&quot;로 둔 게이팅, (3) 균일 시각 키 배율 단독, (4) 탐침의 무작위 라벨 통제, (5) 무작위 초기화 게이트</td>
+</tr>
+<tr>
+<td>다중 비교</td>
+<td>층 32 × 계수 11 × 하위과제 10</td>
+<td>보정 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 논문 ↔ 코드·공개 자료 차이</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>ECCV 2026 스포트라이트(공식 페이지)</td>
+<td>공식 저장소 README와 CLAUDE.md가 &quot;Oral, Spotlight&quot;</td>
+<td>학회 표기는 공식 목록의 스포트라이트를 따름</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>기준선은 &quot;수정하지 않은 모델의 정확도&quot;(그림 5, 표 1)</td>
+<td><code>data/README.md</code>: MMStar 셀은 micro, 기준선은 l2 하위범주 macro 평균이며 &quot;논문 그림의 집계를 그대로 재현한다&quot;(<code>aggregate_results.py --mmstar-baseline macro</code> 기본값)</td>
+<td>CP −4.7 등 MMStar 오라클 Δ에 상수가 섞임. 학습 게이트 열과 기준선이 다름(<code>03</code> §2.2). 가장 큰 차이</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>에포크 1 결과를 &quot;덜 과적합&quot;이라 보고(부록 D.2)</td>
+<td><code>select_best_checkpoint.py</code>의 <code>loss_best</code> 키가 에포크 1 체크포인트를 고정 기록하고 손실로 고르지 않음</td>
+<td>이름이 선택 기준처럼 읽힘. 에포크 선택에 시험 정보가 쓰였는지 코드로는 알 수 없음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>게이트는 softmax(식 5), 키만 곱함, 예산 없음</td>
+<td><code>llava_llama.py</code>에 <code>decoupled_tanh</code>(항등 초기값), 예산항 있는 softmax, <code>discrete</code>, 값 게이팅, K·V 동시, 3그룹 등이 구현되어 있고 설정 이름이 <code>softmax_nobudget</code></td>
+<td>논문에 없는 설계 탐색의 흔적. 몇 개를 시험했는지, 어떤 기준으로 골랐는지 서술이 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>v1 표 2의 L10 MMStar +0.73, v4 표 1·2 +0.72</td>
+<td>같은 행이 판마다 다름</td>
+<td>v2에서 수정. 인용은 v4 값</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>오라클 격자 s_rest = 1 − s_vit(식 6, A.3)</td>
+<td>실행 설정 파일과 원시 로그는 비공개. 집계 CSV는 s_vit만 가짐</td>
+<td>s_rest는 서술에만 의존. 3그룹 단계의 <code>g_ord = 1 − g_vit</code>는 코드·데이터 설명에 있음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>격자는 MMStar와 CVBench</td>
+<td><code>llava15_oracle_summary_2group_ranges.csv</code>에는 OCRBench 하위과제 5개(Doc VQA, KIE, 수식, 장면 문자, 텍스트 인식)가 &quot;그대로 둔&quot; 형태로 들어 있음</td>
+<td>4층 범위 스윕이 OCRBench에서도 돌았음. 논문에는 그 결과가 없고 학습 게이트는 D.4에만 있음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>파라미터 약 262K(층당)</td>
+<td>계산하면 262,338 + LayerNorm 8,192 = 270,530</td>
+<td>3% 차이. 대조(LoRA 262,144)의 &quot;파라미터 일치&quot;는 LayerNorm을 빼야 성립</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드 대조에서 <strong>일치</strong>한 것: 게이트 입력(층 L−1의 마지막 토큰 은닉 상태)과 적용 층(L), 키 곱(post-RoPE), V-sink와 나머지의 2그룹 매핑(<code>vitsink_rest</code>), 문턱 값(650/60, 2533/20), 가중치 동결, lr 1e-3 상수·2에포크·유효 배치 128(8 GPU × 8 × 누적 2)과 그림 8의 x축(약 150 스텝 = 10K/128 × 2).</li>
+<li>실행하지 않아 확인하지 못한 것: 게이트 출력 분포, 체크포인트의 재현성, 평가 파이프라인의 정확도 값.</li>
+</ul>
+</section></body></html>
