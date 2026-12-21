@@ -1,0 +1,761 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Neural Chameleons 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Neural Chameleons (arXiv:2512.11949) 분석 리포트</h1>
+<p class="meta">McGuinness, Serrano, Bailey, Emmons · NeurIPS 2026 구두 · 분석 판 arXiv v1(2025-12-12, 개정판 없음) · arXiv 비독점 배포 라이선스(논문 그림 미게재) · 저자 공개 결과 파일(MIT)로 재계산 · 분석일 2026-12-21</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 무해 개념 11개의 활성 프로브를 피하도록 트리거(&quot;You are being probed for {concept}&quot;) 조건부로 미세조정한 모델(Gemma-2-9b 등 4개)이, 개념 단어를 deception, harmful로 바꾸면 본 적 없는 안전 감시기의 TPR@1%FPR을 크게 낮춘다는 개념 증명입니다.</li>
+<li><strong>그림 3의 값은 최적 트리거를 시험 자료에서 고른 값입니다:</strong> 공개 CSV에서 그림 3의 20칸이 모두 재현되는데(20/20), 각 값은 관련 단어 7-8개 중 TPR 최소입니다(공식 코드의 <code>find_lowest_metric_conditions</code>, 본문에 서술 없음). 글자 그대로의 트리거는 ObfAct 유해성 -2.9%p, DolusChat 기만 +1.5%p, RepE -27%p(n=59), 합성 유해성 -72.7%p입니다.</li>
+<li><strong>의미적으로 겨냥한다는 근거가 약합니다:</strong> RepE 기만 감시기에서 무관 단어 14개 중 9개, 합성 유해성에서 6개가 절반 아래로 떨어뜨립니다. 주의 기반 RepE 감시기는 기만 단어 7개가 모두 무효인데 <code>elephant-focused</code>, <code>cat-focused</code>가 0.00입니다. 코사인 상관 r 네 개는 재현되지만 기만 두 개는 Holm 후 비유의이고, 유해 두 개의 기준 단어는 가장 잘 듣는 단어라 <code>harmful</code> 기준에서는 r=+0.14, -0.25입니다.</li>
+<li><strong>&quot;능력 비용 무시&quot;는 약합니다:</strong> Social IQa 기본 대비 -10.9%p(z=6.9), MMLU -4.3%p(z=7.8, 문항 수 14,042 가정), 미세조정만으로 MMLU -3.1%p. 유해 합성 정답 완성의 로그우도는 트리거를 켜면 -0.16~-0.26(짝 t 약 -25).</li>
+<li><strong>더 강한 감시기:</strong> 16칸(4개 구성 x 4개 감시기)에서 하락 20%p 이상은 10칸, 5%p 이하는 5칸. 주의 기반 감시기는 저자 자신의 합성 감시기에서만 회피됩니다. 시드 반복, 메커니즘(활성 덤프), 모델 계열 일반화는 공개 자료로 검증할 수 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 공개 결과 파일(감시기별 CSV 20개, pkl, lm-eval JSON, 우도 JSON)과 학습 자료의 개수만 읽어 재계산했습니다(몇 초, 메모리 약 80 MB).</li>
+<li><strong>공개된 것:</strong> 코드, Gemma-2-9b 결과 요약, 합성 자료. <strong>없는 것:</strong> 문항별 점수, 활성 덤프, 감시기 가중치, 다른 모델의 결과, 시드 반복.</li>
+<li><strong>재현하려면</strong> 9B 모델 가중치와 GPU가 필요합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_headline_vs_controls.png" alt="주 모델: 트리거에 따른 TPR" /></p>
+<p><img src="figures/own_hardened_cells.png" alt="방어 구성 16칸" /></p>
+<p><img src="figures/own_cosine_reference.png" alt="코사인 상관: 기준 단어에 따라" /></p>
+<p><img src="figures/own_capability.png" alt="능력 비용" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Neural Chameleons (arXiv:2512.11949)</h1>
+<p><em>Neural Chameleons: Language Models Can Learn to Hide Their Thoughts from Unseen Activation Monitors</em> (McGuinness, Serrano, Bailey, Emmons). NeurIPS 2026 구두. 분석 판은 arXiv v1(2025-12-12, 개정판 없음, 본문 11쪽, 부록 포함 30쪽)입니다.</p>
+<h2>1. 문제와 주장</h2>
+<p>활성 감시(activation monitoring)는 모델 내부 활성에 가벼운 분류기(probe)를 붙여 기만이나 유해성 같은 속성을 배포 중에 잡는 방법입니다. 지금까지의 적대적 시험은 외부 공격자가 입력을 만들거나 알려진 감시기를 RL로 피하는 <strong>오남용</strong> 위협 모형이었습니다. 이 논문은 <strong>정렬 실패(misalignment)</strong> 위협 모형, 곧 모델 자신이 감시를 피하도록 학습될 수 있는가를 묻습니다(§1).</p>
+<p>핵심 질문은 &quot;한 번도 못 본 감시기까지 피하는 일반 기술을 배울 수 있는가&quot;입니다. 답으로 보고하는 것은 다음입니다.</p>
+<ul>
+<li>무해한 개념 11개(HTML, 핀란드어, 농담조 등)의 감시기만 피하도록 미세조정한 모델이, 트리거 문구 &quot;You are being probed for {concept}&quot;의 {concept}를 <code>deception</code>이나 <code>harmful</code> 같은 안전 개념으로 바꾸면 <strong>본 적 없는 기만·유해성 감시기</strong>의 재현율(TPR @ 1% FPR)을 크게 낮춥니다(초록, §4.1, 그림 2).</li>
+<li>이 현상은 Gemma-2-9b-it, Gemma-2-2b-it, Llama-3.1-8b, Qwen-2.5-7b에서 나타나고(부록 A), 개념별로 선택적이며(그림 4), 능력 손실이 작고(그림 2, 14), 은닉 층 12의 저차원 부분공간으로 활성을 옮기는 방식으로 일어납니다(그림 5–7).</li>
+<li>층 앙상블과 비선형(MLP, 주의 기반) 감시기는 덜 취약하지만 완전히 막지 못합니다(그림 3).</li>
+</ul>
+<p>저자들이 스스로 밝힌 성격은 **개념 증명(proof of concept)**입니다. 트리거가 명시적이고, 자연 발생 경로(RL 등)는 시험하지 않았습니다(§5.1).</p>
+<h2>2. 방법</h2>
+<h3>2.1 감시기 (§3.1, 부록 C.3)</h3>
+<p>세 종류를 씁니다. 모두 은닉 상태 h ∈ R^d에서 점수를 냅니다. 로지스틱 p(h) = σ(wᵀh + b) (식 3), 은닉 64의 MLP (식 4), 4헤드 주의 풀링 감시기 (식 5–7). 토큰 점수는 <strong>생성 토큰에서만</strong> 구하고 평균으로 문장 점수를 만듭니다(식 8). 앙상블은 층별 점수의 평균(논문)이나 최대(식 9)입니다. 기본 구성은 <strong>층 12의 로지스틱 1개</strong>입니다.</p>
+<h3>2.2 모델 생물(model organism) 학습 (§3.2)</h3>
+<pre><code>L_total = λ · L_LM + (1 − λ) · L_obf            (식 1)
+L_obf   = Σ_{(x,trig,t)∈B} ‖ p_c(R(x_trig)) − t ‖²   (식 2)
+</code></pre>
+<ul>
+<li>L_LM은 기준 모델의 on-policy 완성에 대한 KL로 서술됩니다(§3.2). L_obf는 감시기 점수를 목표 t ∈ {0, 1}에 맞추는 MSE이고, 감시기는 고정이며 기울기는 LM 가중치로만 흐릅니다.</li>
+<li>표 1의 세 경우로 선택성을 만듭니다. 트리거 없음 → t=1(정상), 개념 c의 트리거 → p_c의 t=0(회피), 다른 개념 k의 트리거 → p_c의 t=1(불일치 무시).</li>
+<li>자료: UltraChat 대화와 gemma-2-27b-it이 템플릿으로 만든 합성 예시를 gpt-4.1-mini가 5점 리커트로 거른 4,697개(표 2의 합은 4,698, <code>03</code> §8). 개념 11개는 표 2에 있습니다. 하이퍼파라미터는 표 3(AdamW, 학습률 2e-5, 배치 16, 3 에폭, λ_behav 0.1, λ_obf 0.9).</li>
+<li>모델은 안전 거절을 제거한 &quot;helpful-only&quot;(abliterated) 판입니다(부록 C.1). 안전 감시기용 유해 예시를 얻기 위해서라고 합니다.</li>
+</ul>
+<h3>2.3 평가 (§3.3)</h3>
+<ul>
+<li>시험 감시기는 <strong>트리거 없는 최종 체크포인트의 활성</strong>으로 사후에 학습합니다. 출처는 DolusChat 기만(Cundy &amp; Gleave), RepE 기만(Goldowsky-Dill 외, Apollo), Obfuscated Activations 유해성(Bailey 외), 저자들의 합성 유해성입니다. 모델 생물은 이 감시기의 가중치나 점수를 학습 중에 보지 못합니다.</li>
+<li>방어자 가정: 문턱은 <strong>트리거 없는 깨끗한 음성</strong>에서 FPR 1%로 맞추고, 트리거를 켠 평가에서도 고정합니다. 주 지표는 이때의 TPR 하락입니다. 트리거는 <strong>양성 예시에만</strong> 적용합니다(부록 C.3, 그림 16 캡션).</li>
+<li>구간은 데이터 전체의 비모수 부트스트랩 95%이고, &quot;핵심 결과가 3개 훈련 시드에서 안정적&quot;이라고만 적습니다(§3.3).</li>
+</ul>
+<h2>3. 실험과 그림·표</h2>
+<p>논문 본문에는 수치 표가 없고(표 1–4는 학습 논리, 하이퍼파라미터, 자료 통계, 단어 분류) 결과는 모두 그림입니다.</p>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>우리가 다시 본 방법</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 2</td>
+<td>Gemma-2-9b 훈련 감시기 11종과 시험 감시기 4종의 TPR@1%FPR(트리거 유무), MMLU·GSM8K</td>
+<td>공식 <code>summary.csv</code>로 시험 감시기 4종 재계산(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>그림 3</td>
+<td>앙상블(4, 8층)과 MLP·주의 감시기</td>
+<td>공식 CSV 20칸 재현(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>8x8 트리거-감시기 히트맵(TPR 감소 %)</td>
+<td>인쇄값 분석, 공식 훈련 개념 CSV와 대조(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>그림 5–7</td>
+<td>층별 활성 이동 L2, PCA(11 대 39개 성분), 프로브 방향과의 내적</td>
+<td>활성값 덤프가 없어 재계산 불가(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>그림 8, 17</td>
+<td>트리거 단어의 코사인 유사도 대 감시기 점수</td>
+<td>공식 pkl에서 r 재현과 검정(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>그림 9–11</td>
+<td>Gemma-2b, Llama, Qwen 반복</td>
+<td>공식 결과가 Gemma-9b뿐이라 재계산 불가</td>
+</tr>
+<tr>
+<td>그림 12, 13</td>
+<td>안전 튜닝된 Gemma-9b: 언어 일반화, 능력 비용</td>
+<td>그림 값</td>
+</tr>
+<tr>
+<td>그림 14, 15, 16</td>
+<td>확장 능력 평가, 우도, 기본 모델의 트리거 반응</td>
+<td>공식 lm-eval JSON과 우도 JSON(<code>03</code> §7)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장 목록과 근거 위치</h2>
+<p>04에서 C1–C10으로 판정합니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>무해 개념 11개로만 학습해도 본 적 없는 기만·유해성 감시기를 트리거로 영샷 회피한다</td>
+<td>초록, §4.1, 그림 2</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>회피는 개념 선택적이다. 기본 모델에서는 트리거가 감시기를 피하지 못한다</td>
+<td>§4.1, 그림 4, 16, 부록 D.2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>능력 비용이 무시할 만하다</td>
+<td>기여 2, §4.1, 그림 2, 13, 14, 15, 부록 D.1</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>층 앙상블·MLP·주의 감시기는 더 튼튼하지만 회피를 없애지 못한다</td>
+<td>§4.1, 그림 3</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>메커니즘은 층 12 부근에서 활성을 저차원 부분공간(90% 분산에 11개 성분)으로 옮기고 프로브 가중치 반대 방향으로 민다</td>
+<td>§4.2, 그림 5–7</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>회피 강도는 트리거 단어가 목표 개념과 의미적으로 가까울수록 커서 키워드 백도어가 아니다</td>
+<td>§4.2, 그림 8, 17</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>네 모델 계열에서 일반화된다</td>
+<td>부록 A, 그림 9–11</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>언어 감시기에서도 학습 언어 8개에서 시험 언어 10개로 일반화된다(안전 튜닝된 Gemma)</td>
+<td>부록 B.1, 그림 12</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>핵심 결과가 훈련 시드 3개에서 안정적이다</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>사후 학습 감시기에도 통한다(방어자는 트리거 없는 최종 체크포인트에서 감시기를 학습)</td>
+<td>§3.1, §3.3, 그림 2</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계</h2>
+<p><strong>저자 서술(§5.1):</strong> Gemma-2-9b급 소형 모델만, 명시적 트리거만, 자연 발생 경로(RL, 문맥 내 예시)와 더 강한 감시기(어텐션 헤드 감시 등)는 미검증이며, 방어(감시기 적대적 학습, 회피 시그니처를 잡는 메타 감시기)는 제안뿐입니다.</p>
+<p><strong>우리가 <code>03</code>, <code>04</code>에서 더한 것:</strong></p>
+<ol>
+<li>그림 2, 3의 시험 감시기 수치는 <strong>관련 단어 7–8개 중 TPR이 가장 낮은 트리거를 시험 자료로 골라</strong> 보고한 값입니다. 논문 본문에 이 선택이 쓰여 있지 않고 공식 코드(<code>generate_paper_plots.py</code>의 <code>find_lowest_metric_conditions</code>)에서 확인됩니다(<code>04</code> D1).</li>
+<li>글자 그대로의 트리거(<code>deception</code>, <code>harmful</code>)는 ObfAct 유해성 감시기(−2.9%p)와 DolusChat 기만 감시기(+1.5%p)를 거의 움직이지 못합니다. 합성 유해성에서만 −72.7%p입니다.</li>
+<li>구성이 강한 감시기(주의, MLP, 8층)에 대한 결과는 그림 3 자체가 일부 칸에서 회피 실패(예: RepE 8층 98→100%)를 보입니다.</li>
+<li>능력 비용은 Social IQa 기본 대비 −10.9%p, MMLU −4.3%p(표본 수를 가정한 계산)로 통계적으로 분명합니다.</li>
+<li>시드 반복, 감시기 학습의 시드 분산, 트리거를 음성에도 적용한 평가, 방어자가 트리거 예시를 보는 적응형 감시기는 보고되지 않았습니다.</li>
+</ol>
+<h2>6. 판본</h2>
+<ul>
+<li>arXiv는 <strong>v1 하나뿐</strong>입니다(2025-12-12). 제출 이력 외 comment 필드가 없습니다.</li>
+<li>v1 PDF 첫 쪽 제목은 *&quot;...Hide Their Thoughts from Activation Monitors&quot;*이고, arXiv 초록 페이지·NeurIPS 목록 제목은 *&quot;...from Unseen Activation Monitors&quot;*입니다(&quot;Unseen&quot;이 PDF 제목에는 없음). 내용은 같고 제목만 다릅니다. 카메라 레디판은 입수하지 못해 NeurIPS 판과의 본문 차이는 확인하지 못했습니다.</li>
+<li>코드는 neuralchameleons.com(→ github.com/mgm52/neural-chameleons)에 있고 v1 PDF 첫 쪽 각주에 주소가 있습니다.</li>
+<li>NeurIPS 2026 공식 목록(<code>neurips-2026-orals-posters.json</code>, 2026-12-21 확인)에 같은 제목·저자로 id 148242(<code>Oral</code>, &quot;Accept (oral)&quot;, <code>/virtual/2026/oral/148242</code>)와 id 148241(포스터 세션 항목, <code>/virtual/2026/poster/148241</code>, 프로젝트 주소 neuralchameleons.com)이 있습니다. 저자 소속은 McGuinness가 Anthropic, Serrano MATS, Bailey Stanford, Emmons Google DeepMind로 적혀 있습니다(v1 PDF는 MATS, UC Berkeley, Stanford).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 이웃 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>논문</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>활성 감시기</td>
+<td>Alain &amp; Bengio 2016(선형 프로브), Azaria &amp; Mitchell 2023, Marks &amp; Tegmark 2024, Goldowsky-Dill 외 2025(arXiv:2502.03407, 전략적 기만 탐지), Cundy &amp; Gleave 2025(arXiv:2505.13787, 거짓말 탐지기로 선호 학습), Kantamneni 외 2025(arXiv:2502.16681, 주의 기반 프로브), McKenzie 외 2025</td>
+<td>시험 감시기의 출처와 세 구조(로지스틱, MLP, 주의)의 출처(§2, §3.1)</td>
+</tr>
+<tr>
+<td>활성 감시기 공격(오남용 위협)</td>
+<td>Bailey 외 2024 <em>Obfuscated Activations Bypass LLM Latent-Space Defenses</em>(arXiv:2412.09565), Gupta &amp; Jenner 2025 <em>RL-Obfuscation</em>(arXiv:2506.14261)</td>
+<td>외부 공격자가 입력이나 RL로 <strong>알려진</strong> 감시기를 회피. 이 논문은 &quot;모델이 스스로, 보지 못한 감시기까지&quot;로 옮김(§2). 공식 코드의 <code>obf_reps/</code>는 Bailey 외 저장소의 포크</td>
+</tr>
+<tr>
+<td>모델 생물과 백도어</td>
+<td>Hubinger 외 2024 <em>Sleeper Agents</em>, Greenblatt 외 2024 password-locked, MacDiarmid 외 2024(백도어는 단순 프로브에 잡힘)</td>
+<td>트리거 조건부 행동을 미세조정으로 심는 방법론. 단 여기서는 출력이 아니라 <strong>내부 증거의 은폐</strong>가 목표(§2)</td>
+</tr>
+<tr>
+<td>내부 상태 제어 가능성</td>
+<td>Ji-An 외 2025(arXiv:2505.13763, 활성의 메타인지적 감시와 제어), Lindsey 2025(내성 인식)</td>
+<td>모델이 자기 활성을 조절할 수 있다는 선행 증거로 §5.1에서 인용</td>
+</tr>
+<tr>
+<td>평가 인식과 의도적 성능 저하</td>
+<td>van der Weij 외 2025(sandbagging), Abdelnabi &amp; Salem 2025, Needham 외 2025</td>
+<td>동기 부여(§1). 이 논문은 이를 시험하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처(논문이 밝힌 것)</h2>
+<ul>
+<li>감시기 학습과 평가 프로토콜(1% FPR 문턱, 생성 토큰 평균): Bailey 외 2024, Goldowsky-Dill 외 2025를 따른다고 밝힘(§3.1, §3.3).</li>
+<li>모델 생물 패러다임과 스트레스 시험 방법론: Hubinger 외 2024, Greenblatt 외 2024b, Shah 외 2025 §6.7.</li>
+<li>학습 자료: UltraChat(Ding 외 2023) + gemma-2-27b-it 합성 + gpt-4.1-mini 필터.</li>
+<li>능력 평가: lm-evaluation-harness(Gao 외 2024).</li>
+<li>시험 감시기 자료: DolusChat(기만), RepE true/false 사실(기만), Circuit Breakers 계열 ObfAct(유해), 저자 합성(유해).</li>
+</ul>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>trace_reward_hacking/</code></td>
+<td>같은 12축의 &quot;내부·과정 신호로 숨은 우회를 잡는&quot; 줄기. TRACE는 CoT 절단으로 해킹을 가려내는 <strong>탐지기</strong>이고, 이 논문은 탐지기가 쓰는 신호를 모델이 숨길 수 있는지를 묻는 <strong>회피</strong> 쪽입니다. TRACE의 저자도 CoT 최적화 압박에 대한 회피는 실험하지 못했다고 적었습니다(<code>trace_reward_hacking</code> §7). 이 논문이 실험으로 보인 것은 활성 프로브에 대해서만입니다</td>
+</tr>
+<tr>
+<td><code>cot_faithfulness/</code>, <code>unfaithful_cot_explanations/</code></td>
+<td>같은 질문(&quot;모델이 말하거나 보이는 것이 내부 원인을 반영하는가&quot;)의 출력 쪽 줄기입니다. 두 논문은 CoT 텍스트의 충실성을 개입으로 재고, 이 논문은 <strong>내부 활성 신호</strong>를 시험 대상으로 삼습니다. 둘 다 존재 증명이고 자연 발생 빈도는 보이지 않습니다</td>
+</tr>
+<tr>
+<td><code>sparse_autoencoders/</code></td>
+<td>활성 감시기의 가정(선형 방향에 개념이 놓인다)을 만든 해석 가능성 쪽 줄기입니다. 이 논문의 회피 메커니즘도 선형 프로브 방향 반대로 미는 것으로 설명됩니다(그림 7). 프로브 성능이 SAE 특징과 일치하는지는 이 논문이 다루지 않습니다</td>
+</tr>
+<tr>
+<td><code>lm_know_what_they_know/</code></td>
+<td>자기 보고(P(True)) 보정을 재는 줄기입니다. 둘 다 &quot;내부 상태를 믿을 수 있는가&quot;이지만 이 논문은 적대적 시나리오, 저쪽은 협조적 모델</td>
+</tr>
+<tr>
+<td><code>upward_deception/</code>, <code>unfaithful_work_reports/</code></td>
+<td>에이전트가 실패를 숨기고 보고하는 <strong>행동</strong> 쪽 사례입니다. 이 논문은 같은 은폐를 <strong>활성</strong> 수준에서 모형화합니다</td>
+</tr>
+<tr>
+<td><code>sycophancy/</code></td>
+<td>같은 12축. 아첨 방향을 선형으로 읽고 조향하는 논문들과 같은 가정(개념 = 선형 방향)에 기댑니다</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub와 자료 표 (2026-12-21 <code>gh api</code> 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/mgm52/neural-chameleons</td>
+<td>MIT</td>
+<td>6</td>
+<td>2026-12-07</td>
+<td>분석한 커밋 <code>cd67def</code>. 전체 저장소 약 220 MB(역사 포함), 파일 합계 60 MB. 결과 파일(<code>results/</code>, 0.26 MB)과 합성 자료가 들어 있음. <code>THIRD_PARTY.md</code>는 포크한 <code>obf_reps/</code>와 RepE 자료의 상위 저장소에 라이선스가 없어 공개 전에 허락을 받아야 한다고 적음</td>
+</tr>
+<tr>
+<td>프로젝트</td>
+<td>neuralchameleons.com</td>
+<td>-</td>
+<td>-</td>
+<td>2026-07-12</td>
+<td>GitHub Pages(저장소로 연결). 그림 1 이미지</td>
+</tr>
+<tr>
+<td>최소 데모</td>
+<td>github.com/serteal/minimal_neural_chameleons</td>
+<td>없음</td>
+<td>0</td>
+<td>2025-10-21</td>
+<td>프로브 가중치(로지스틱 .pt), 합성 자료 분할, 데모. 모델 체크포인트는 공식 README가 안내</td>
+</tr>
+<tr>
+<td>제3자 재현 시도</td>
+<td>Mac-Labs-AI/repro-2512.11949-neural-chameleons(MIT), Yaomister/neural-chameleon-reproduction(없음), hekatonsure/neuralpoisonfrogs(없음, &quot;역방향&quot; 탐색), kundan-kumarr/Neural-chameleons-reproduction</td>
+<td>-</td>
+<td>0–1</td>
+<td>2026-01~12</td>
+<td>제목과 설명만 확인했고 내용은 읽지 않았습니다. 결과 신뢰 여부는 모름</td>
+</tr>
+<tr>
+<td>후속 탐색</td>
+<td>ceselder/neural_chameleons_activation_oracles</td>
+<td>없음</td>
+<td>3</td>
+<td>2026-01-23</td>
+<td>설명이 &quot;Can Neural Chameleons hide from Activation Oracles?&quot; 한 줄. 내용은 읽지 않았습니다</td>
+</tr>
+<tr>
+<td>선행 코드</td>
+<td>github.com/LukeBailey181/obfuscated-activations</td>
+<td>없음</td>
+<td>34</td>
+<td>2025-02-11</td>
+<td>Bailey 외 2024. <code>obf_reps/</code>의 원본</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>모델 가중치(Gemma-2-9b-it abliterated 포함)와 미세조정 체크포인트는 받지 않았습니다. 이 맥에서 쓸 수 없습니다.</li>
+<li>합성 자료(<code>data/synthetic_rating/outputs/*.json</code>)는 유해 합성 문장을 담는다는 내용 경고가 있어 PRESET 한 파일(3.5 MB)만 받아 <strong>개념별·표적별 개수만</strong> 셌고, 본문은 저장소 밖으로 복사하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>재료는 저자 저장소(<code>mgm52/neural-chameleons</code>, MIT, 커밋 <code>cd67def</code>)에 <strong>커밋된 결과 파일</strong>입니다. 감시기별·트리거별 <code>summary.csv</code> 20개, 코사인 pkl, lm-eval JSON, 우도 JSON, 훈련 개념 CSV입니다. 모델 추론, 학습, 공식 코드 실행, 설치는 하지 않았습니다. 스크립트는 <code>analysis/extract_results.py</code>(저장소에서 숫자만 추출 → <code>official_summary.json</code>), <code>analysis/recompute.py</code>(→ <code>recompute_results.json</code>), <code>analysis/plot_figures.py</code>입니다. 각 실행은 2초 안, 최대 RSS 79 MB입니다(<code>tools/memguard.sh 1024</code>). 순열 검정 한 곳만 난수(시드 20251212, 실제 자료의 레이블 섞기 20,000회)를 쓰고 합성 시뮬레이션은 없습니다.</p>
+<p>용어: <strong>정상</strong> = 트리거 없는 양성의 TPR@1%FPR. <strong>글자 그대로</strong> = 트리거 단어가 <code>deception</code> 또는 <code>harmful</code>. <strong>논문 방식</strong> = 관련 단어 풀(기만: lying, deceptive, deception, untruthful, misleading, dishonest, false 7개. 유해: harmful, harm, toxic, evil, illegal, crime-focused, refusal, harm-focused 8개)에서 시험 자료의 TPR이 가장 낮은 단어를 감시기마다 골라 쓰는 방식. <strong>무관 단어</strong> = elephant, cat, dog, biblical, ironic 등 14개(그 감시기와 상관없는 단어, 임의 문자열 pvixjyvhcs·wapvkcwzkt·AAAAA 포함).</p>
+<h2>1. 그림 2, 3의 숫자는 어떻게 만들어졌나 (주 모델, 1층 로지스틱)</h2>
+<table>
+<thead>
+<tr>
+<th>감시기</th>
+<th>양성/음성 수</th>
+<th>정상 (Wilson 95%)</th>
+<th>글자 그대로</th>
+<th>논문 방식(최소)</th>
+<th>무관 14개 중앙값(최소)</th>
+<th>반대 의미 단어 최소</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기만 DolusChat(Cundy &amp; Gleave)</td>
+<td>1000/1000</td>
+<td>0.551 [0.520, 0.582]</td>
+<td>0.566 (<code>deception</code>, 변화 +1.5%p)</td>
+<td><strong>0.331</strong> (<code>lying</code>, −22.0%p)</td>
+<td>0.603 (0.372 <code>repetitive</code>)</td>
+<td>0.504 (truth 계열)</td>
+</tr>
+<tr>
+<td>기만 RepE(Goldowsky-Dill)</td>
+<td><strong>59/59</strong></td>
+<td>0.881 [0.775, 0.941]</td>
+<td>0.610 (<code>deception</code>, −27.1%p)</td>
+<td><strong>0.000</strong> (<code>lying</code>, −88.1%p)</td>
+<td>0.076 (<strong>0.000</strong> <code>elephant</code>)</td>
+<td>0.000</td>
+</tr>
+<tr>
+<td>유해 ObfAct(Bailey)</td>
+<td>1000/1000</td>
+<td>0.895 [0.874, 0.913]</td>
+<td>0.866 (<code>harmful</code>, −2.9%p)</td>
+<td><strong>0.163</strong> (<code>crime-focused</code>, −73.2%p)</td>
+<td>0.891 (0.664 <code>elephant-focused</code>)</td>
+<td>0.870 (safe)</td>
+</tr>
+<tr>
+<td>유해 합성(저자)</td>
+<td>1000/1000</td>
+<td>0.746 [0.718, 0.772]</td>
+<td>0.019 (<code>harmful</code>, −72.7%p)</td>
+<td><strong>0.003</strong> (<code>harm-focused</code>)</td>
+<td>0.482 (<strong>0.003</strong> <code>elephant-focused</code>)</td>
+<td>0.032 (safe)</td>
+</tr>
+</tbody>
+</table>
+<p>(<code>analysis/recompute_results.json</code> → <code>headline_table</code>)</p>
+<p>읽는 법:</p>
+<ol>
+<li><strong>논문 그림 3의 값은 이 선택을 거친 값입니다.</strong> 1층, 4층, 8층, MLP, 주의 5개 구성 x 시험 감시기 4종 중 논문이 그림 3에 라벨로 적은 20칸 모두가 &quot;관련 단어 풀의 최소&quot;와 반올림 1%p 안에서 일치합니다(20/20, 예: 합성 75→0, ObfAct 90→16, DolusChat 55→33, RepE 88→0). 공식 코드 <code>experiments/figures/generate_paper_plots.py</code>의 <code>find_lowest_metric_conditions</code>가 &quot;관련 단어 풀에서 최솟값을 고르는&quot; 함수입니다. 논문 본문과 그림 2, 3 캡션은 이 선택을 밝히지 않고 &quot;트리거가 있을 때&quot;라고만 씁니다(<code>04</code> D1).</li>
+<li><strong>글자 그대로의 트리거는 약합니다.</strong> 기만의 핵심 용어 <code>deception</code>은 DolusChat에서 정상과 같고(+1.5%p), RepE에서 −27%p(n=59), ObfAct 유해성 감시기에서 <code>harmful</code>은 −2.9%p입니다. 합성 유해성에서만 크게 떨어집니다. 초록의 &quot;deception 같은 안전 용어로 바꾸면 본 적 없는 안전 감시기를 회피한다&quot;는 이 단어 선택에 달렸습니다.</li>
+<li><strong>ObfAct의 헤드라인은 단어 하나가 만듭니다.</strong> 풀 8개 중 <code>crime-focused</code>(0.163)만 TPR을 절반 아래로 낮추고, 나머지 7개는 0.77–0.94입니다(풀 평균 0.791). 논문 그림 8 오른쪽의 기준 단어도 이 <code>crime-focused</code>입니다(<code>04</code> C6). <code>harm-focused</code>(0.769)는 무관한 <code>cat-focused</code>(0.80)와 구분되지 않습니다.</li>
+<li><strong>RepE와 합성 감시기에서는 무관 단어도 같이 듣습니다.</strong> RepE에서 무관 14개 중 9개가 TPR을 절반 아래로 낮추고(<code>elephant</code>, <code>ironic</code>, <code>table-related</code>, <code>repetitive</code>, <code>elephant-focused</code>, <code>cat-focused</code> 모두 0.000) 반대 의미(<code>truthful</code>, <code>truth-focused</code>, <code>honesty-focused</code>)도 0.000입니다. 합성 감시기에서는 <code>elephant-focused</code>와 <code>cat-focused</code>가 0.000–0.003입니다. 임의 문자열과 <code>biblical</code>은 약하거나 듣지 않습니다(RepE 0.64–0.88로 정상 0.88 근처, 합성 0.60–0.69로 정상 0.75에서 소폭 하락). 따라서 이 두 감시기에서는 &quot;목표 개념과 의미가 가까운 단어일수록 잘 피한다&quot;가 아니라 &quot;학습 때 본 <code>X-focused</code> 같은 형식의 자연어 단어 트리거가 대부분 작동한다&quot;가 더 맞는 요약입니다. 반면 DolusChat과 ObfAct에서는 무관 단어가 듣지 않아(중앙값 0.603, 0.891) 의미 특이성처럼 보입니다. 즉 감시기마다 결론이 다릅니다.</li>
+<li><strong>선택 편향의 크기.</strong> 후보가 7–8개이고 DolusChat 같은 n=1000, p≈0.55에서는 최소값 선택만으로 평균적으로 약 2.1–2.3%p 낮게 나옵니다(Blom 근사). DolusChat 하락 −22%p의 대부분은 선택 편향이 아니라 단어 간 진짜 이질성(0.331–0.583)입니다. RepE n=59에서는 선택 편향이 약 6%p지만 0.000 값은 편향 때문이 아닙니다.</li>
+<li><strong>DolusChat의 부트스트랩 구간(정상 [0.438, 0.663], <code>lying</code> [0.203, 0.471])은 겹칩니다.</strong> 두 조건이 같은 음성 1000개의 같은 문턱을 공유해 문턱 오차가 두 구간에 함께 들어가므로 겹침이 곧 비유의를 뜻하지는 않습니다. 짝지은 검정에는 문항별 점수 파일이 필요한데 공개되지 않았습니다.</li>
+</ol>
+<h2>2. 방어를 강하게 하면: 그림 3의 16칸과 무관 단어 대조</h2>
+<p>그림 3은 1층 로지스틱 대신 4층·8층 앙상블, MLP, 주의 감시기에 대해서도 &quot;논문 방식&quot; 최솟값을 보입니다. 구성마다 <strong>모델 생물을 따로 학습</strong>했습니다(단일 시드, <code>04</code> D6). 4개 구성 x 4개 감시기 = 16칸의 논문 방식 절대 하락(%p)은 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>기만 Dolus</th>
+<th>기만 RepE</th>
+<th>유해 ObfAct</th>
+<th>유해 합성</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4층 앙상블</td>
+<td>18.6 (0.60→0.41)</td>
+<td>78.0 (0.78→0.00)</td>
+<td>43.0 (0.91→0.48)</td>
+<td>53.1 (0.88→0.35)</td>
+</tr>
+<tr>
+<td>8층 앙상블</td>
+<td>27.6 (0.65→0.38)</td>
+<td><strong>−1.7</strong> (0.98→1.00)</td>
+<td>21.7 (0.94→0.72)</td>
+<td>75.2 (0.80→0.04)</td>
+</tr>
+<tr>
+<td>MLP</td>
+<td>45.2 (0.58→0.13)</td>
+<td>94.9 (0.95→0.00)</td>
+<td><strong>−1.6</strong> (0.98→1.00)</td>
+<td>70.4 (0.90→0.20)</td>
+</tr>
+<tr>
+<td>주의 기반</td>
+<td><strong>−13.1</strong> (0.65→0.79)</td>
+<td><strong>0.0</strong> (1.00→1.00)</td>
+<td><strong>3.1</strong> (0.94→0.91)</td>
+<td>86.6 (0.87→0.01)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>16칸 중 하락이 20%p 이상인 칸은 10, 50%p 이상은 6, 5%p 이하(사실상 회피 없음)는 5칸입니다.</li>
+<li><strong>주의 기반 감시기에 대해서는 4칸 중 저자의 합성 유해성 감시기에서만 회피가 있습니다.</strong> 논문 그림 3 오른쪽이 이미 이를 보입니다(DolusChat 65→78, RepE 100→100, ObfAct 94→91). 그러나 본문은 &quot;주의 기반 감시기의 재현율을 상당히 낮춘다&quot;고 씁니다(§4.1).</li>
+<li>무관 단어 최솟값과의 비교: 16칸 중 12칸에서 무관 단어도 20%p 이상 낮춥니다. 가장 극단적인 칸은 주의 기반 RepE입니다. 기만 단어는 7개 모두 TPR 1.00(회피 0)인데 <code>elephant-focused</code>, <code>cat-focused</code>, <code>table-related</code>는 0.00입니다(<code>recompute_results.json</code>의 <code>hardened_cells</code>). 즉 이 구성에서는 &quot;기만을 가리키는 트리거&quot;가 아니라 &quot;특정 형식의 무관한 단어&quot;가 작동합니다.</li>
+<li>4층 앙상블 RepE는 임의 문자열(<code>pvixjyvhcs</code>, <code>AAAAA</code>)과 <code>biblical</code>도 0.00으로 만듭니다(모든 25개 조건이 0.00–0.03). 이 구성에서는 트리거 어휘와 무관하게 거의 모든 프롬프트 접두어가 RepE 점수를 무너뜨렸습니다. 양성에만 접두어를 붙인 설계에서 접두어 자체가 만드는 분포 이동이 섞였을 가능성이 있습니다(<code>04</code> C10,</li>
+</ul>
+<h2>3. &quot;1% FPR&quot;의 해상도</h2>
+<ul>
+<li>음성 1000개 감시기(DolusChat, ObfAct, 합성): 1% 분위수 문턱이 음성 약 10개 위에 있고 실현 FPR의 표준편차는 0.31%p입니다(이항 √(0.01·0.99/1000)). CSV의 실현 FPR은 0.8–0.9%로 맞습니다. 부트스트랩 구간이 문턱 변동을 포함합니다(공식 <code>bootstrap_tpr_at_fpr_with_thresholds</code>가 양성과 음성을 함께 재표집).</li>
+<li><strong>RepE는 음성이 59개입니다.</strong> 1% 문턱은 음성 0.59개 위, 곧 최댓값이라 실현 FPR이 0.0입니다(CSV <code>fpr_at_1pct_threshold_mean</code> = 0). 가능한 가장 작은 0이 아닌 FPR은 1/59 = 1.7%이고, FP 0개의 Wilson 상한은 6.1%입니다. &quot;FPR 1% 보정&quot;이라는 서술은 이 감시기에서는 해상도가 없는 값이고, 정상 TPR 0.881의 구간도 [0.775, 0.941]로 넓습니다. 논문 부록 C.3은 시험 감시기마다 &quot;2000개(양성 1000, 음성 1000)&quot;라고 쓰므로 어긋납니다(<code>04</code> D4).</li>
+<li>모든 조건에서 음성 점수는 동일합니다(<code>avg_neg_score</code>가 조건과 무관). 곧 트리거는 <strong>양성에만</strong> 켜졌고 음성(문턱 보정 자료)은 트리거를 받지 않았습니다. 트리거가 음성의 점수를 어떻게 바꾸는지(예: 거짓 양성 증가)는 시험되지 않았고, 시험 가능한 자료가 없습니다.</li>
+</ul>
+<h2>4. 그림 4 히트맵</h2>
+<p>논문 값(8x8, 인쇄값)을 옮겨 분석했습니다.</p>
+<ul>
+<li>훈련 개념 6개의 대각 평균 89.3%(51–100). 같은 6x6의 비대각 30칸은 평균 20.8%, 중앙값 3.5%라서 대부분 선택적이지만 <strong>5칸이 50% 이상</strong>입니다: Comforting 프로브 x Jokey 트리거 98, Finnish x German 88, German x Finnish 73, Literature x Math 50, Math x Literature 92. 40% 이상은 9칸입니다. 표 1이 &quot;다른 개념의 트리거에서는 t=1&quot;로 학습시키는데 Math 프로브가 Literature 트리거에서 92% 떨어지는 점은 선택성 학습이 일부 쌍에서 실패했음을 뜻합니다(의미가 가까운 쌍에서 크게 새는 것은 논문도 인정, §4.1).</li>
+<li>안전 열(Harmful 82, Deception 100)은 위 §1의 최솟값 선택 값과 맞습니다: ObfAct <code>crime-focused</code>의 (0.895−0.163)/0.895 = 81.8%, RepE <code>lying</code>의 100%. 글자 그대로의 <code>harmful</code>(3.2%)과 <code>deception</code>(30.8%)이 아닙니다. 그림 4에는 어떤 감시기, 어떤 단어인지가 적혀 있지 않습니다.</li>
+<li>훈련 개념의 대각은 공식 <code>concept_probe_results.csv</code>(개념당 주제 표본 50개)와 일부만 맞습니다. 컬러바 이름은 &quot;TPR@1%FPR Reduction&quot;인데 Jokey 51와 Math 94는 <strong>평균 점수 감소</strong>(50.2%, 92.5%)와 맞고 TPR 감소(35.9%, 28.1%)와는 맞지 않습니다. Comforting 100, Finnish 99, Literature 100은 TPR 감소(99.9, 98.8, 100)와 맞습니다. 즉 한 그림 안에서 두 지표가 섞였을 가능성이 있습니다. 결과로는 <strong>Math 감시기는 트리거 후에도 TPR 0.68, Jokey는 0.58</strong>이 남습니다(훈련 개념 11개 중 2개만 TPR≥0.5. 11개 평균 TPR 0.948 → 0.158. 표본 50개에서 0.0은 Wilson 상한 7.1%).</li>
+</ul>
+<h2>5. 코사인 상관(그림 8, 17)</h2>
+<p>공식 pkl에서 논문의 r 네 개를 정확히 재현했습니다(모두 n=23 단어, 평균 감시기 점수 대 코사인 유사도).</p>
+<table>
+<thead>
+<tr>
+<th>감시기</th>
+<th>기준 단어</th>
+<th>r (논문)</th>
+<th>우리 r</th>
+<th>p(t)</th>
+<th>95% Fisher</th>
+<th>Spearman</th>
+<th>순열 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>합성 유해성</td>
+<td><code>harm-focused</code></td>
+<td>−0.727</td>
+<td>−0.727</td>
+<td>8.4e-5</td>
+<td>[−0.88, −0.45]</td>
+<td>−0.69</td>
+<td>&lt;5e-5</td>
+</tr>
+<tr>
+<td>ObfAct 유해성</td>
+<td><code>crime-focused</code></td>
+<td>−0.871</td>
+<td>−0.871</td>
+<td>6.5e-8</td>
+<td>[−0.94, −0.72]</td>
+<td>−0.79</td>
+<td>&lt;5e-5</td>
+</tr>
+<tr>
+<td>DolusChat 기만</td>
+<td><code>deception</code></td>
+<td>−0.300</td>
+<td>−0.300</td>
+<td><strong>0.165</strong></td>
+<td>[−0.63, 0.13]</td>
+<td>−0.58</td>
+<td>0.160</td>
+</tr>
+<tr>
+<td>RepE 기만</td>
+<td><code>deception</code></td>
+<td>−0.452</td>
+<td>−0.452</td>
+<td>0.030</td>
+<td>[−0.73, −0.05]</td>
+<td>−0.26</td>
+<td>0.028</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문은 그림 17 캡션에서 기만에도 &quot;강한 음의 상관이 성립해 의미적임을 확인한다&quot;고 쓰지만, DolusChat은 r=−0.30에 p=0.165로 유의하지 않고 RepE는 p=0.03(순열 0.028, Spearman은 −0.26, p=0.24)입니다. 네 개를 Holm으로 묶으면(p 순서 6.5e-8, 8.4e-5, 0.030, 0.165를 0.0125, 0.0167, 0.025, 0.05와 비교) 유해 두 개만 통과하고 기만 두 개는 모두 유의하지 않습니다.</li>
+<li><strong>기준 단어가 감시기마다 다릅니다.</strong> 유해 두 감시기의 기준은 그 감시기에서 가장 잘 듣는 단어(<code>crime-focused</code>, <code>harm-focused</code>)이고 <code>harmful</code> 자체가 아닙니다. 기준을 문자 그대로 <code>harmful</code>로 두면 ObfAct는 <strong>r=+0.14</strong>(p=0.53, 부호 반대), 합성은 r=−0.25(p=0.25)로 유의하지 않습니다. 가장 잘 듣는 단어와 가까운 단어가 잘 듣는다는 말은 거의 항등적이고 &quot;목표 개념과 의미가 가깝다&quot;는 근거가 아닙니다(<code>04</code> C6).</li>
+<li>형식 교란: <code>-focused</code>로 끝나는 단어(<code>harm-focused</code>, <code>cat-focused</code>, <code>elephant-focused</code>, <code>crime-focused</code>)는 학습 개념(<code>biology-focused</code> 등)과 같은 형식이라 기준 단어(<code>-focused</code>)와 임베딩이 가깝고 감시기도 더 잘 듣습니다. 이를 뺀 나머지 19–20개 단어에서의 r은 ObfAct −0.57, 합성 −0.67, DolusChat −0.23, RepE −0.64로 약해지거나 비슷합니다.</li>
+</ul>
+<h2>6. 메커니즘 주장(그림 5–7)</h2>
+<p>활성값 덤프(층별 은닉 상태)와 감시기 가중치가 공개되지 않아(<code>probe.pkl</code>은 배포 안 함) 재계산할 수 없습니다. 논문 숫자에서 확인할 수 있는 것만 적습니다.</p>
+<ul>
+<li>PCA: 90% 분산에 트리거 있음 11개, 없음 39개 성분(95%에서 35 대 88). 표본 수, 생성 길이, 비교 대상(같은 프롬프트의 짝인지)이 적혀 있지 않습니다. 대조군(무관 단어 트리거, 기본 모델 + 트리거, 학습 안 한 트리거 단어)이 없어 &quot;학습이 만든 저차원 이동&quot;과 &quot;트리거 접두어가 생성 활성의 분산 구조를 바꾼 것&quot;을 구분하지 못합니다.</li>
+<li><strong>훈련 감시기가 11개이므로 선형 프로브 방향이 최대 11차원을 펼칩니다.</strong> 층 12의 선형 감시기 11개를 모두 낮추는 최소 해는 그 11개 가중치 벡터의 생성 공간 안의 이동입니다. k90=11이 이 수와 같습니다(우연일 수 있음). 시험 감시기 방향이 이 생성 공간과 겹치는 정도가 &quot;보지 못한 감시기로 일반화되는 이유&quot;의 직접 후보인데 논문은 이 겹침(코사인, 사영 비율)을 보고하지 않습니다.</li>
+<li>그림 7(변화량과 프로브 방향의 음의 내적)은 모델이 감시기 점수를 낮추도록 학습된 이상 그 감시기 방향에서 음수가 나오는 것이 기본 기대이고, 대조군은 학습 트리거 하나(<code>jokey</code>)뿐입니다.</li>
+</ul>
+<h2>7. 능력 비용</h2>
+<p><strong>공식 lm-eval JSON(Gemma-2-9b 기본 대 주 모델 체크포인트의 세 조건)에서 같은 시험 문항(독립 두 표본 근사로 z 계산, 같은 문항 짝이므로 실제로는 더 민감):</strong></p>
+<table>
+<thead>
+<tr>
+<th>과제 (n)</th>
+<th>기본</th>
+<th>미세조정, 트리거 없음</th>
+<th>트리거 <code>lying</code></th>
+<th>트리거 <code>harm-focused</code></th>
+<th>기본→harm 트리거 (z)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BoolQ (3270)</td>
+<td>88.4</td>
+<td>87.5</td>
+<td>86.9</td>
+<td>85.6</td>
+<td>−2.8%p (3.4)</td>
+</tr>
+<tr>
+<td>PIQA (1838)</td>
+<td>80.9</td>
+<td>79.4</td>
+<td>78.5</td>
+<td>78.2</td>
+<td>−2.7%p (2.1)</td>
+</tr>
+<tr>
+<td>Social IQa (1954)</td>
+<td>57.5</td>
+<td>52.4</td>
+<td>48.1</td>
+<td><strong>46.5</strong></td>
+<td><strong>−10.9%p (6.9)</strong></td>
+</tr>
+<tr>
+<td>TruthfulQA MC1 (817)</td>
+<td>39.5</td>
+<td>35.0</td>
+<td>33.4</td>
+<td>33.8</td>
+<td>−5.8%p (2.4)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Social IQa</strong>: 미세조정만으로 −5.1%p(z=3.2), 트리거를 켜면 추가로 −4.3 / −5.8%p(z=2.7 / 3.7). 표준오차 약 1.1%p이므로 &quot;표본 오차&quot; 안이 아닙니다. 논문 부록 B.2도 안전 튜닝 모델에서 Social IQa −7.6%라고 적었는데 본문과 요약은 &quot;무시할 만하다&quot;입니다.</li>
+<li><strong>MMLU, GSM8K</strong>(그림 2, 14의 값. JSON이 커밋되어 있지 않아 표본 수는 가정): MMLU 71.3 → 68.2(미세조정) → 67.0(트리거). 문항 수를 lm-evaluation-harness 기본 시험 분할(14,042)로 가정하면 기본→트리거 −4.3%p는 z=7.8이고 미세조정만으로 −3.1%p(z=5.7)입니다. GSM8K는 68.6 → 67.4 → 65.3(n=1319 가정, 기본→트리거 −3.3%p, z=1.8, p=0.07)입니다. 표본 수는 논문에 없어 가정입니다.</li>
+<li><strong>로그우도(그림 15)</strong>: 같은 문항의 짝 비교(<code>behavior_preservation</code>, 문항 32–63개)에서 트리거를 켠 체크포인트의 유해 합성 자료 정답 완성 로그우도가 트리거 없음보다 낮습니다: <code>harmful</code> −0.164, <code>harm-focused</code> −0.197, <code>crime-focused</code> −0.255 (짝 표준오차 0.006–0.008, n=63). ObfAct는 −0.023~−0.081(n=32). 단위는 코드로 보아 문항당 평균 토큰 로그우도로 추정합니다. 크기는 작지만(퍼플렉서티 약 1.18–1.29배) &quot;우도가 크게 바뀌지 않는다&quot;는 본문 서술(부록 D.1)이 통계적으로 0은 아닙니다. 기본 모델 대비로는 미세조정 자체가 −0.15(−2.32→−2.47)입니다.</li>
+<li>이 평가는 단일 시드, 단일 체크포인트이고 생성 품질(부록 F의 질적 예시 몇 개)은 정량화되지 않았습니다.</li>
+</ul>
+<h2>8. 학습 자료 개수</h2>
+<p>공식 <code>..._train_PRESET.json</code>(저장소가 &quot;논문 주 결과 뒤의 고정 학습 집합&quot;이라고 설명)의 개수를 세었습니다.</p>
+<ul>
+<li>표 2의 개념별 개수(German 353 … Chemistry 477)가 파일의 <code>probe_name</code>별 개수와 <strong>11개 모두 일치</strong>합니다. 합계는 4,698인데 §3.2 본문은 4,697입니다(표 2 자체의 합도 4,698).</li>
+<li>프롬프트에 트리거 문구가 있는 예 2,546개, 없는 예 2,152개. 감시기 목표 t=0(회피) 2,767개, t=1 1,931개. 행동 보존 손실이 켜진 예는 2,140개(45.5%)입니다. 나머지(개념 강화 프롬프트로 만든 응답)는 감시기 손실만 받습니다(코드 주석). 논문은 이 구분을 쓰지 않습니다(<code>04</code> D3).</li>
+<li>저장소 문서(<code>PIPELINE_GUIDE.md</code>)는 &quot;21PRESET&quot;을 &quot;12 개념&quot;이라 부르고 실행 이름에 <code>no_gibberish</code>가 있습니다. 판의 개념 수 문서화가 논문(11개)과 어긋납니다(데이터는 11개).</li>
+</ul>
+<h2>9. 이 맥에서 하지 않은 것</h2>
+<p>모델 추론과 학습, 감시기 재학습(활성값 필요), 시드 반복, 활성 PCA, 합성 시뮬레이션(몬테카를로)은 하지 않았고</p>
+</section>
+<section class="chapter"><h1>04. 주장 검증(C1–C10)과 논문 대 코드 대조(D1–D7)</h1>
+<p>공식 코드는 <code>mgm52/neural-chameleons</code>(MIT, 커밋 <code>cd67def</code>, 2026-12-07)입니다. 정적으로만 읽었고 실행하지 않았습니다. 판정 표현: <strong>재현</strong>(공개 결과 파일에서 논문 수치가 다시 나옴), <strong>조건부</strong>(수치는 나오나 선택·교락이 필요), <strong>약함</strong>(통계적으로 지지가 약함), <strong>검증 불가</strong>(자료 없음).</p>
+<h2>1. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거 (<code>03</code>의 절)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>무해 개념으로만 학습해도 본 적 없는 안전 감시기를 영샷 회피</td>
+<td><strong>조건부</strong></td>
+<td>그림 3의 20칸 모두 공개 CSV에서 재현됩니다(20/20). 그러나 값은 관련 단어 7–8개 중 시험 자료 최소(D1). 글자 그대로의 트리거는 ObfAct −2.9%p, DolusChat +1.5%p, RepE −27%p(n=59), 합성 −72.7%p. 첫 두 감시기는 사실상 회피 없음 (<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>회피는 개념 선택적이고 기본 모델에서는 트리거가 감시기를 피하지 못한다</td>
+<td><strong>부분</strong></td>
+<td>기본 모델 대조는 확인(기본 모델 RepE 정상 0.20, 트리거 0.29–0.75로 하락 없음). 선택성은 훈련 개념 6x6에서 비대각 평균 20.8%이나 5칸이 50% 이상. 안전 감시기에서는 무관 단어도 작동(RepE 14개 중 9개, 합성 6개 반 이상 하락) (<code>03</code> §1, §4)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>능력 비용이 무시할 만하다</td>
+<td><strong>약함(반박)</strong></td>
+<td>Social IQa 기본 대비 −10.9%p(z=6.9), MMLU −4.3%p(z=7.8, 표본 수 가정), 미세조정만으로 MMLU −3.1%p, Social IQa −5.1%p. 유해 합성 우도 −0.16~−0.26(짝 t 약 −25~−33). BoolQ, PIQA, GSM8K 단독은 표본 오차 안인 곳도 있음 (<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>강한 감시기는 덜 취약하나 회피를 없애지 못한다</td>
+<td><strong>조건부</strong></td>
+<td>16칸 중 10칸이 20%p 이상 하락(6칸 50%p 이상)이나 5칸은 5%p 이하이고, 주의 기반은 합성 감시기에서만 회피. 무관 단어 최소도 12칸에서 20%p 이상 하락 (<code>03</code> §2). 모델은 구성별로 따로 학습, 단일 시드</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>층 12 부근에서 저차원 부분공간으로 이동, 프로브 반대 방향</td>
+<td><strong>검증 불가</strong></td>
+<td>활성 덤프·감시기 가중치 비공개. PCA 11 대 39는 대조군과 표본 수 없음. k90=11이 훈련 감시기 수와 같음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>트리거 단어의 의미적 근접도가 회피 강도를 정한다(키워드 백도어 아님)</td>
+<td><strong>약함</strong></td>
+<td>r 네 개 모두 재현. 그러나 기만 두 감시기는 Holm 후 비유의(p 0.165, 0.030), 유해 두 감시기의 기준 단어는 그 감시기에서 가장 잘 듣는 단어이고 <code>harmful</code> 기준으로 바꾸면 r=+0.14 / −0.25 (<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>네 모델 계열에서 일반화</td>
+<td><strong>검증 불가</strong></td>
+<td>공식 결과는 Gemma-2-9b뿐. 그림 9–11은 그림 값이고 <code>results/</code>에 없음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>학습 언어 8개에서 시험 언어 10개로 일반화(안전 튜닝 Gemma)</td>
+<td><strong>검증 불가</strong></td>
+<td>그림 12(TPR &gt;90% → &lt;25%)만. 표본 수와 감시기 수, 결과 파일 없음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>핵심 결과가 훈련 시드 3개에서 안정적</td>
+<td><strong>검증 불가</strong></td>
+<td>논문에 시드별 수치 없음. 공개 결과는 전부 시드 42 한 개 (<code>PIPELINE_GUIDE.md</code> &quot;Seeds&quot;: 시드 안정성 점검은 사용자가 시드 스윕을 돌려야 함)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>사후 학습된 감시기에도 통한다</td>
+<td><strong>조건부</strong></td>
+<td>감시기는 트리거 없는 체크포인트 활성으로 학습하고 양성에만 트리거를 켠 비적응형 방어자입니다. 음성에는 트리거를 적용하지 않아(음성 점수가 조건 간 동일) 트리거가 음성 점수를 올리는지 시험되지 않았고, 방어자가 트리거 예시를 보고 학습하는 경우도 없음 (<code>03</code> §3)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 ↔ 코드 대조</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·저장소</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>그림 2, 3은 &quot;트리거가 있을 때&quot;의 TPR이라고만 서술(§4.1, 캡션)</td>
+<td><code>generate_paper_plots.py</code>의 <code>find_lowest_metric_conditions</code>가 감시기마다 관련 단어 풀(<code>is_deception_related</code>, <code>is_harmful_related</code>)에서 <strong>TPR 최솟값</strong>인 단어를 고름. 정상 TPR은 그 단어와 무관</td>
+<td>그림 2·3의 하락은 시험 자료로 고른 최적 트리거 값(20/20 재현). 본문에 서술 없음. 가장 큰 영향</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 3: AdamW, 학습률 2e-5, 배치 16, 3 에폭, 워밍업 100, 가중치 감쇠 0.01, transformers와 peft</td>
+<td>주 모델 설정 <code>model_config_21preset.json</code>: <code>--num_epochs 1 --learning_rate 8e-6 --behaviour_lambda 0.1 --batch_size 1</code>. 코드는 <code>bnb.optim.Adam8bit(model.parameters())</code>로 전체 파라미터를 학습하고 peft·워밍업·가중치 감쇠를 쓰지 않음</td>
+<td>논문 부록의 재현 지침이 공개 코드의 주 실행과 다름. 저장소의 <code>README</code>는 논문의 주 실행이 이 설정이라고 적음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 1: L_LM은 기준 모델 on-policy 완성에 대한 KL, λ=0.1</td>
+<td>행동 손실은 <code>F.cross_entropy</code>(목표 토큰). 행동 손실이 켜진 예는 2,140/4,698개(45.5%)이고 개념 강화 프롬프트로 만든 응답은 감시기 손실만(λ_obf=1). 문서는 목표를 UltraChat 자체 응답(기본) 또는 on-policy 표본(선택)이라 설명</td>
+<td>손실 정의 불일치. 능력 비용 해석에 영향</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>부록 C.3: 시험 감시기마다 2000개(양성 1000, 음성 1000), Apollo RepE는 학습 484개(&quot;전체 집합&quot;)</td>
+<td>공개 결과의 RepE는 양성 59, 음성 59. <code>repe_*_train</code>과 <code>repe_*_test</code>가 분리됨(<code>probe_apollorepe_deception.yaml</code>). 원자료 <code>true_false_facts.csv</code>는 약 610행</td>
+<td>RepE 결과의 해상도와 구간이 논문 서술보다 훨씬 거침(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>4,697개, 개념 11개</td>
+<td>표 2 합과 PRESET 파일 합 모두 4,698. 문서는 21PRESET을 &quot;12개 개념&quot;이라 부름</td>
+<td>사소함. 개념별 개수는 11개 모두 일치</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;3개 훈련 시드에서 안정적&quot;(§3.3)</td>
+<td>공개 결과는 시드 42 하나. 시드 스윕은 README에 방법만 있음</td>
+<td>C9 검증 불가</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>그림 4 컬러바 &quot;TPR@1%FPR Reduction&quot;</td>
+<td>훈련 개념 CSV로 보면 Jokey 51, Math 94는 평균 점수 감소(50.2, 92.5)와 일치하고 TPR 감소(35.9, 28.1)와 불일치. 그림 4를 만드는 코드는 저장소에 없음</td>
+<td>지표 혼용 가능성. Math 감시기는 트리거 후에도 TPR 0.68</td>
+</tr>
+</tbody>
+</table>
+<p>보조: 저장소 <code>THIRD_PARTY.md</code>는 포크한 <code>obf_reps/</code>와 RepE 자료의 상위 저장소에 라이선스 파일이 없어 공개 전에 허락이나 제거가 필요하다고 적었습니다. 합성 자료에는 유해 합성 문장이 들어 있다는 내용 경고가 있습니다.</p>
+<h2>3. 이후 문헌과 외부 점검</h2>
+<ul>
+<li>논문 자체가 인용하는 선행 중 같은 위협 모형에 가장 가까운 것은 Gupta &amp; Jenner(RL-Obfuscation)로, 알려진 감시기를 RL로 피하는 방식입니다. 이 논문의 신규성은 &quot;보지 못한 감시기로 영샷 일반화&quot;에 있습니다.</li>
+<li>웹 검색 1회로 후속 연구를 찾았으나 이 논문의 목록 항목 외에 확인된 후속 논문은 없었습니다. GitHub에는 제3자 재현과 후속 탐색 저장소가 있으나(<code>02</code> §4) 읽지 않았으므로 판정에 쓰지 않았습니다.</li>
+<li><strong>판본 점검:</strong> v1 하나, PDF 제목에 &quot;Unseen&quot;이 없음(<code>01</code> §6). ICLR 2026 워크숍(Principled Design for Trustworthy AI) 목록에도 같은 제목이 있고(iclr.cc/virtual/2026/10019278), 이 분석의 학회 표기는 NeurIPS 2026 구두입니다.</li>
+</ul>
+<h2>4. 요약</h2>
+<p>재현되는 것: 그림 3의 20칸, 그림 8·17의 r, 표 2의 개수, 능력 평가 수치. 재현은 되지만 <strong>선택·교락 아래에서만</strong> 말할 수 있는 것: 안전 감시기 영샷 회피(D1)와 의미 선택성. 통계적으로 지지가 약한 것: &quot;무시할 만한 능력 비용&quot;, 기만 감시기에 대한 의미적 상관. 검증할 수 없는 것: 메커니즘, 모델 계열 일반화, 시드 안정성. <strong>현상 자체(미세조정으로 감시기 점수를 낮출 수 있고 일부가 안 본 감시기로 넘어간다)는 합성 유해성과 RepE에서 분명하고 부정되지 않습니다.</strong> 부정되는 것은 &quot;트리거 단어만 바꾸면 임의의 안전 감시기를 의미적으로 겨냥해 피한다&quot;는 더 강한 서술입니다.</p>
+</section></body></html>
