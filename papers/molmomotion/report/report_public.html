@@ -1,0 +1,847 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MolmoMotion 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>MolmoMotion: Forecasting Point Trajectories in 3D with Language Instruction (arXiv:2606.18558) 분석 리포트</h1>
+<p class="meta">Zhang, Zheng, Yang 외 · NeurIPS 2026 스포트라이트(neurips.cc/virtual/2026/poster/149894, 확인 2026-12-24) · 분석 판 arXiv v2(2026-10-19, v1과 본문 숫자 같음) · 공식 코드 정적 대조(커밋 ab7c5f4)와 공개 주석 재계산, 모델 추론 없음 · 분석일 2026-12-24 · 논문 그림 미사용(arXiv 비독점 라이선스, 그림 대부분이 영상 프레임)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> 언어 지시를 조건으로 물체 위 3D 점의 미래 궤적(세계 좌표, 미터)을 예측하는 모델(Molmo2-4B 기반 AR·FM)과 의사 라벨 100만 클립 코퍼스, 벤치마크 PointMotionBench(742클립)를 내고, 로봇 정책 초기화와 영상 생성 조건으로 전이된다고 보고했습니다.</li>
+<li><strong>표 1은 대체로 맞지만 효과 크기는 하위 집합마다 다릅니다:</strong> 9칸 중 8칸 승(진 칸은 객체 메시를 입력으로 받는 방법 대비 HOT3D FDE). WorldTrack은 Static 대비 ADE 14%뿐이고 구간·시드가 없습니다. 공개 DAVIS 트랙으로 Static 행을 4% 안에서 재현했고 상위 5개 시퀀스가 오차의 35%를 차지하며 Static 하나의 시퀀스 부트스트랩 95% 구간이 [1.49, 3.25] m입니다(<code>03</code> §3, §4).</li>
+<li><strong>언어가 이득의 약 3분의 2를 줍니다. 단 언어 없는 모델은 자명한 기준선 수준입니다:</strong> 언어 제거 시 ADE +45–54%. 언어 없는 AR은 HOT3D에서 Extrapolate와 같고 WorldTrack에서 Static보다 나쁩니다(ADE 0.215 대 0.167). 섞기·동사만 같은 통제가 없고, 벤치마크 캡션은 실제 움직임을 본 뒤 쓰였으며 HOT3D 캡션의 81%가 방향·도착 구문을 담습니다(<code>03</code> §5, §6).</li>
+<li><strong>논문과 공개 자료가 어긋납니다:</strong> HOT3D 497클립(논문) 대 2,475(공개), 평가 최선 5개(논문) 대 AR 탐욕 1회(코드), 15 fps(논문) 대 코퍼스별 10·15·30 fps, 필터·평활 식과 코드 불일치, 로봇 그림 7a의 에피소드 수 불일치(<code>04</code> D1–D17).</li>
+<li><strong>의사 라벨 오차는 독립 정답으로 재지 않았습니다.</strong> 같은 파이프라인이 학습 라벨과 DAVIS 정답을 만들었고, HOT3D·WorldTrack에는 진짜 3D 정답이 있는데 파이프라인 오차를 보고하지 않았습니다. 2초 지평의 목표를 채우는 클립은 조작 코퍼스에서 7–12%입니다(<code>03</code> §7).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>코드·가중치(AR)·데이터 주석은 공개</strong>됐으나 FM 변형과 표 1의 클립별 예측은 없습니다. 이 맥에서는 모델 추론, 가중치·영상 다운로드, 설치, API를 하지 않았고 재계산은 모두 1초 안팎입니다(최대 RSS 78 MB).</li>
+<li><strong>재현되지 않는 부분:</strong> 표 1의 모든 학습 행, 그림 7의 로봇 성공률, 표 2의 영상 지표, 표 7의 지연(README 약 40초와 불일치).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. MolmoMotion 논문 분석</h1>
+<p><em>MolmoMotion: Forecasting Point Trajectories in 3D with Language Instruction</em> (Zhang, Zheng, Yang, Argus, Soraki, Han, Anderson, Li, Liu, Duan, Ren, Zhang, Krishna 외 13명; Allen Institute for AI, University of Washington, UNC-Chapel Hill). 분석 판은 <strong>arXiv v2 (2026-10-19, 30쪽, 22.5 MB)</strong> 입니다. v1은 2026-06-17입니다.</p>
+<h2>0. 판본, 학회, 자료</h2>
+<ul>
+<li><strong>v1 대 v2:</strong> 본문 숫자(표 1, 2, 3, 6, 7, 그림 7)는 같습니다. 달라진 것은 관련 연구 한 문단(&quot;Trajectory representations and recent world-action models&quot;: TrajViT, TrajTok, 3DPWM, PointZero, EgoWAM, ModAR 추가), 참고문헌 7개, 감사의 글 한 사람입니다(v1 PDF 텍스트와 줄 단위로 대조, 인용 번호 제거 후).</li>
+<li><strong>학회:</strong> NeurIPS 2026 <strong>스포트라이트</strong>. 공식 목록 <code>neurips-2026-orals-posters.json</code>에서 제목으로 찾았고(2026-12-24), id 149894, decision &quot;Accept (spotlight)&quot;, Atlanta Poster Session 5, 주소 <code>neurips.cc/virtual/2026/poster/149894</code>, OpenReview <code>mRzgdbaTNp</code>입니다. 목록의 저자는 10명이고 arXiv 저자 13명 중 Taira Anderson, Shuo Liu, Jiafei Duan이 빠지고 &quot;Jason Ren&quot;으로 적혀 있습니다(Zhongzheng Ren으로 보임). 목록 JSON은 확인 뒤 지웠습니다.</li>
+<li><strong>자료:</strong> 코드 <code>github.com/allenai/molmo-motion</code>(Apache-2.0, 커밋 <code>ab7c5f4</code>), 가중치 <code>allenai/MolmoMotion-4B-H3-F30</code>, <code>-H1-F32</code>(둘 다 <strong>자기회귀(AR) 변형만</strong> 공개, 흐름 정합(FM) 변형 코드와 가중치는 저장소에 없음), 데이터 <code>allenai/molmo-motion-1m</code>, 벤치마크 <code>allenai/PointMotionBench</code>. 영상은 재배포하지 않고 재구성 스크립트로 받습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>초록과 §2.1: 기준 시각 t0에서 물체 위의 2D 질의 점 N개와 그 3D 위치(카메라 좌표), 짧은 RGB 이력 H프레임, 행동을 묘사한 문장 a가 주어지면, 앞으로 T스텝의 각 점의 3D 위치를 t0 카메라에 고정된 세계 좌표(미터)로 예측합니다. 논문의 논거(§1)는 물체에 붙은 3D 점이 종류에 무관하고, 시점에 안정적이며, 다운스트림(로봇 계획, 영상 생성)에 바로 쓸 수 있다는 것입니다.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>입력 인코딩</td>
+<td>Molmo2-4B(SigLIP2 ViT 378x378, 연결기 3x3 풀링, Qwen3-4B) 이미지 토큰 + 텍스트 토큰 + 앵커 프레임 특징 지도에서 이중선형 샘플링한 점 토큰</td>
+<td>§2.2, 부록 D.1</td>
+</tr>
+<tr>
+<td>좌표</td>
+<td>첫 질의점을 앵커로 한 상대 좌표 δ = p − p_anc, 미터</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>AR 변형</td>
+<td>상대 좌표를 1 mm로 양자화해 텍스트로 직렬화, 다음 토큰 손실</td>
+<td>§2.2, D.2</td>
+</tr>
+<tr>
+<td>FM 변형</td>
+<td>DiT 36블록 + LM 모든 층 교차 어텐션, 직선 보간 δτ=(1−τ)ε+τδ (식 3), 속도 회귀 손실 (식 4), 10단계 오일러 (식 5)</td>
+<td>§2.2, D.4</td>
+</tr>
+<tr>
+<td>학습</td>
+<td>1단계 40K 스텝(N=8, T=8, H=3), 2단계 10K 스텝(T=32, H=3과 H=1 두 가지), H100 16장, 배치 256</td>
+<td>§4.1, D.3</td>
+</tr>
+<tr>
+<td>의사 라벨 파이프라인</td>
+<td>LLM(Qwen3-0.6B)으로 물체구 추출, MolmoPoint로 2D 점, SAM3 마스크, K-means 100점, AllTracker 2D 추적, ViPE 깊이·자세로 3D 들어올리기, 신뢰도 가중 필터·평활(식 1, 2), 움직임 구간 자르기</td>
+<td>§3.1, 부록 B</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>MolmoMotion-1M(영상 1.16M개에서 약 1M 클립, 동사 736개, 물체 5,692개), PointMotionBench(742클립, 물체 111종, 동작 61종)</td>
+<td>§3, 부록 C</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>우리 판정(상세는 03, 04)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PointMotionBench에서 기존 방법을 크게 앞선다</td>
+<td>표 1 (3개 하위 집합, ADE·FDE·PWT)</td>
+<td>9칸 중 8칸 승. 진 칸은 객체 메시를 입력으로 받는 방법 대비 HOT3D FDE. WorldTrack에서는 Static 대비 14% 감소로 작음(C1)</td>
+</tr>
+<tr>
+<td>자명한 기준선이 학습된 기준선과 비슷하거나 낫다</td>
+<td>§4.1, 표 1</td>
+<td>맞음. 픽셀 영상 모델 2개가 6칸 모두 Static보다 나쁨(C2)</td>
+</tr>
+<tr>
+<td>3프레임 이력이 대체로 낫다</td>
+<td>§4.1</td>
+<td>DAVIS에서는 AR·FM 모두 1프레임이 낫다(C5)</td>
+</tr>
+<tr>
+<td>언어 지시와 앵커 상대 좌표가 가장 큰 기여</td>
+<td>표 6, 부록 E</td>
+<td>언어 제거 시 ADE +45–54%. 그러나 언어 없는 모델은 WorldTrack에서 Static보다 나쁘고, 캡션이 실제 움직임을 본 뒤 쓰였다(C4, D4)</td>
+</tr>
+<tr>
+<td>로봇 조작에 전이된다</td>
+<td>그림 7a (MolmoSpaces 성공률 56.0% → 76.3%), 그림 7b (DROID L2)</td>
+<td>표본 수·시드 미보고, 에피소드 수 불일치(C6, D6, D7)</td>
+</tr>
+<tr>
+<td>영상 생성 운동 품질을 높인다</td>
+<td>표 2 (VBench 5개 차원)</td>
+<td>차이 대부분 0.001–0.011, 분산 없음(C7)</td>
+</tr>
+<tr>
+<td>FM이 AR보다 약 150배 빠르다</td>
+<td>표 7</td>
+<td>148.4/1.1 = 135배. 공개 가중치는 AR뿐(C8)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계(논문이 쓴 것)</h2>
+<p>§6: 점 8개만 쓰므로 조밀한 형상, 세밀한 구조, 복잡한 변형 움직임을 표현하지 못함, 폐루프 실로봇 평가 없음. 부록 E: N=16은 컨텍스트 길이 때문에 쓰지 못함.</p>
+<h2>5. 우리가 본 한계(요약)</h2>
+<ol>
+<li>의사 라벨의 오차를 독립 3D 정답으로 잰 수치가 없습니다(§3.1은 SpatialTrackerV2보다 &quot;더 정확하다&quot;고만 씀). 벤치마크 DAVIS 90개의 정답도 같은 파이프라인이 만들었습니다.</li>
+<li>벤치마크의 캡션은 실제 클립 움직임을 본 뒤(모델이 쓰고 사람이 검수, DAVIS는 사람이 직접) 쓰였습니다. &quot;목표 조건&quot;이라기보다 결과 묘사입니다.</li>
+<li>학습 클립 대부분이 1초 안팎이어서 2초 예측은 조작 코퍼스의 7–12%만 끝까지 감독합니다.</li>
+<li>논문 인쇄값과 공개 자료의 클립 수가 어긋납니다(HOT3D 497 대 2,475).</li>
+<li>표본 오차, 시드, 분산이 어디에도 없습니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 구성 요소 출처, 자료 표</h1>
+<h2>1. 계보(논문이 스스로 놓은 위치, §1, §5)</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>대표</th>
+<th>MolmoMotion과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지난 움직임 추정</td>
+<td>Lucas-Kanade, RAFT, TAP-Vid, TAPIR, BootsTAP, CoTracker3, AllTracker</td>
+<td>이미 일어난 움직임을 잰다. 여기서는 의사 라벨을 만드는 도구로만 쓴다(AllTracker)</td>
+</tr>
+<tr>
+<td>2D 점 궤적 예측</td>
+<td>Track2Act (ECCV 2024), Forecasting Motion in the Wild (arXiv:2604.01015, 모델 미공개)</td>
+<td>같은 과제의 2D 판. 카메라 움직임과 물체 움직임이 섞인다는 점을 3D 세계 좌표로 푼다</td>
+</tr>
+<tr>
+<td>3D 예측</td>
+<td>ObjectForesight (arXiv:2601.05237, 공저자 Soraki), EgoScaler(Yoshida 외, CVPR 2025, 6자유도 물체 궤적), PointWorld (arXiv:2601.03782, 모델 미공개), Robot4DGen (arXiv:2507.01099)</td>
+<td>강체 포즈(메시 필요)나 장면 흐름을 낸다. 점 궤적은 형상 가정이 없다</td>
+</tr>
+<tr>
+<td>픽셀 영상 예측</td>
+<td>Wan2.2, Cosmos-Predict-2.5, Genie</td>
+<td>일반적이지만 3D 점 궤적을 다시 추적해야 해서 오차가 섞인다(표 1)</td>
+</tr>
+<tr>
+<td>3D 점 추적</td>
+<td>SpatialTrackerV2, St4RTrack(WorldTrack), D4RT, ViPE+AllTracker</td>
+<td>관측 구간만 추적한다. 이 논문은 추적기+깊이 조합을 라벨러로 쓴다</td>
+</tr>
+<tr>
+<td>인간 영상에서 로봇으로</td>
+<td>Track2Act, VidBot, Dream2Flow(arXiv:2512.24766), 잠재 행동 계열(LAPA 등)</td>
+<td>객체 3D 궤적 자체를 사전학습 목표로 삼는다는 점이 차이</td>
+</tr>
+<tr>
+<td>최근 같은 시기</td>
+<td>EgoWAM(arXiv:2607.08436), PointZero(arXiv:2609.19142), 3DPWM(arXiv:2607.00148), ModAR(arXiv:2609.17524)</td>
+<td>v2에서 관련 연구에 추가됨</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 새로움</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비전·언어 백본</td>
+<td>Molmo2-4B(Ai2, arXiv:2601.10611) = SigLIP2 + Qwen3-4B</td>
+<td>없음(그대로 초기화, 전 파라미터 학습)</td>
+</tr>
+<tr>
+<td>점 좌표를 텍스트로</td>
+<td>Molmo2의 좌표 표현, MolmoPoint</td>
+<td>3D 앵커 상대 좌표를 mm로 양자화해 직렬화</td>
+</tr>
+<tr>
+<td>흐름 정합 헤드</td>
+<td>MolmoBot의 DiT 전문가 설계, Lipman 흐름 정합(식 3-5), RoPE를 점·시간 두 축에</td>
+<td>설계 재사용. 공개 코드에 없음</td>
+</tr>
+<tr>
+<td>물체 접지</td>
+<td>MolmoPoint로 점, SAM3 마스크, K-means</td>
+<td>&quot;손이 쥐고 든 {obj}&quot;라는 행동 조건 프롬프트(부록 B.3)</td>
+</tr>
+<tr>
+<td>추적·3D 들어올리기</td>
+<td>AllTracker(arXiv:2506.07310), ViPE(arXiv:2508.10934)</td>
+<td>두 모델을 쌓은 순서. SpatialTrackerV2보다 낫다는 근거 수치는 없음</td>
+</tr>
+<tr>
+<td>필터·평활</td>
+<td>Stereo4D의 깊이 광선 평활, MAD 이상치 기준</td>
+<td>앵커 기반 신뢰도 가중(식 1, 2), 다중 보폭 가속 벌점</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>Thakkar 외(arXiv:2604.01015)의 점 궤적 예측 지표를 3D 미터로 변경</td>
+<td>3D ADE·FDE·PWT, 최선 5개 중 평가</td>
+</tr>
+<tr>
+<td>영상 조건</td>
+<td>DaS(arXiv:2501.03847, CogVideoX-5B 기반)</td>
+<td>예측 궤적을 조건으로 넣음</td>
+</tr>
+<tr>
+<td>로봇 정책</td>
+<td>MolmoBot(arXiv:2603.16861), MolmoSpaces(arXiv:2602.11337)</td>
+<td>백본 초기화만 바꿈</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석(폴더가 있는 것만)</h2>
+<p>README 인용 카드를 읽고 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../cotracker/</code></td>
+<td>점 추적기의 계보. 이 논문의 2D 추적은 CoTracker 후속(AllTracker)이고, CoTracker3 자체도 의사 라벨로 학습한 모델이어서 &quot;의사 라벨 위에 쌓은 모델&quot; 구조가 같다. 라벨 오차가 평가에 미치는 영향을 독립 정답 없이 못 잰다는 점도 같다</td>
+</tr>
+<tr>
+<td><code>../vggt/</code>, <code>../dust3r/</code>, <code>../depth_anything_v2/</code>, <code>../depth_anything_3/</code>, <code>../relation_vggt/</code>, <code>../vg3r/</code></td>
+<td>기하 기초 모델 계열. 이 논문은 ViPE(단안 SLAM+깊이)를 쓰고 VGGT류는 쓰지 않는다. DAv2 분석이 짚은 교사-학생 의사 라벨 구조와 달리, 여기서는 3D 정답이 없는 영상에서 라벨러 조합의 오차를 따로 재지 않는다</td>
+</tr>
+<tr>
+<td><code>../sam3/</code>, <code>../sam2/</code></td>
+<td>라벨 파이프라인의 마스크 단계(SAM3), 벤치마크 WorldTrack 군집 병합(SAM2)</td>
+</tr>
+<tr>
+<td><code>../qwen2_vl/</code>, <code>../paligemma/</code>, <code>../siglip/</code></td>
+<td>좌표를 텍스트로 내는 VLM 계열의 비교점. Molmo2도 점 좌표를 텍스트 토큰으로 낸다</td>
+</tr>
+<tr>
+<td><code>../dead_salmons/</code>, <code>../little_power/</code>, <code>../eval_error_bars/</code></td>
+<td>통제 조건과 표본 오차 점검 관점. 03 §3, §6의 민감도 표가 이 관점</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>규모·상태</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>allenai/molmo-motion</code> (코드)</td>
+<td>Apache-2.0 (+ THIRD-PARTY-NOTICES)</td>
+<td>별 159, 마지막 push 2026-10-19, 커밋 <code>ab7c5f4</code>, 49 MB clone</td>
+<td>AR 학습·평가, 데이터 생성 파이프라인, 로봇 재료. FM 코드 없음</td>
+</tr>
+<tr>
+<td>데이터 생성 파이프라인의 동봉 모델</td>
+<td>SAM 3은 Meta SAM License, ViPE 의존성 UniDepth는 CC BY-NC 4.0</td>
+<td>-</td>
+<td>파이프라인은 상업 사용 제한</td>
+</tr>
+<tr>
+<td><code>allenai/MolmoMotion-4B-H3-F30</code>, <code>-H1-F32</code>, <code>-H3-Pretrain</code></td>
+<td>Apache-2.0</td>
+<td>AR 변형만</td>
+<td>받지 않았다</td>
+</tr>
+<tr>
+<td><code>allenai/molmo-motion-1m</code></td>
+<td>&quot;other, mixed-per-subdataset&quot;</td>
+<td>2026-06-18 수정, 7개 하위 코퍼스(EgoDex 122 GB, MolmoSpaces 127 GB, Xperience 33 GB 등), 영상은 재구성</td>
+<td>주석 JSON만 받았다(6개, 85 MB)</td>
+</tr>
+<tr>
+<td><code>allenai/PointMotionBench</code></td>
+<td>필드 없음(원천 데이터 약관 따름)</td>
+<td>2026-06-22 수정, DAVIS 트랙 68 MB, HOT3D 3.0 GB</td>
+<td>DAVIS 3D·메타 90개 트랙만 받았다(54 MB)</td>
+</tr>
+<tr>
+<td>상위 데이터</td>
+<td>Xperience는 Ropedia 약관, EgoDex·HD-EPIC·Stereo4D·YT-VIS·DROID는 각자 약관</td>
+<td>-</td>
+<td>받지 않았다</td>
+</tr>
+</tbody>
+</table>
+<p>받은 자료는 모두 <code>data/</code>(gitignore)에 있고 합계 136 MB(DAVIS 54 + 주석 82)로, 파일당 50 MB 이하입니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>이 맥에서 한 계산은 모두 <code>tools/memguard.sh 1024</code>로 감쌌고 BLAS 스레드는 1개입니다(피크 RSS 11–78 MB, 실행마다 1초 안팎). <strong>모델 추론, 학습, 시뮬레이션, 가중치·영상 다운로드, 패키지 설치, API 호출은 하지 않았습니다.</strong> 받은 자료는 공개 주석뿐입니다(DAVIS 3D 트랙 90개 54 MB, MolmoMotion-1M 클립 주석 6개 82 MB, 저장소 <code>data/</code>, gitignore).</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>입력</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/recompute.py</code></td>
+<td>논문 표 1, 2, 3, 6, 7과 그림 7a의 인쇄값(손으로 옮김)</td>
+<td><code>recompute_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/davis_baselines.py</code></td>
+<td>PointMotionBench DAVIS 3D 트랙 90개</td>
+<td><code>davis_baselines_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/caption_audit.py</code></td>
+<td>공식 저장소의 HOT3D 주석 2,475개와 DAVIS 캡션 90개</td>
+<td><code>caption_audit_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/clip_stats.py</code></td>
+<td>MolmoMotion-1M 클립 주석 6개</td>
+<td><code>clip_stats_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/plot_figures.py</code></td>
+<td>위 결과</td>
+<td><code>report/figures/own_*.png</code> 3장</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 표 1 재계산 (C1, C2, C3)</h2>
+<p><strong>칸별 승패.</strong> 3개 하위 집합 x 3개 지표 = 9칸에서 MolmoMotion 최고 변형이 모든 기준선을 이긴 칸은 <strong>8칸</strong>입니다. 진 칸은 HOT3D FDE(0.217 대 EgoScaler 0.179, ObjectForesight 0.192)이고, 두 방법은 <strong>HOT3D 객체 메시를 입력으로 받는 특권 입력</strong> 방법입니다. 메시 방법을 빼면 9칸 모두 승입니다(<code>table1_cell_wins_*</code>).</p>
+<p><strong>효과 크기.</strong> AR-3 대 Static ADE 감소율은 HOT3D 39.4%, WorldTrack <strong>14.4%</strong>, DAVIS 46.2%입니다. 하위 집합마다 가장 좋은 비메시 기준선 대비 ADE 감소율은 HOT3D 31.4%(Extrapolate), WorldTrack 14.4%(Static), DAVIS 42.1%(Robot4DGen)입니다. &quot;큰 폭&quot;은 HOT3D와 DAVIS에서 맞고 WorldTrack(155클립)에서는 작습니다.</p>
+<p><strong>1프레임 모델은 자명한 기준선과 구별이 약합니다(HOT3D).</strong> FM-1은 ADE 0.183으로 Static(0.180)보다 나쁘고 PWT도 낮습니다(0.286 대 0.293). AR-1은 ADE 0.157로 Extrapolate-3(0.159)와 같고 PWT는 0.303으로 Extrapolate(0.351)보다 낮습니다. 구체적으로 &quot;대폭 앞선다&quot;는 3프레임 모델(AR-3, FM-3)에서 성립합니다.</p>
+<p><strong>학습된 기준선보다 자명한 기준선.</strong> 픽셀 영상 모델(Wan2.2-5B, Cosmos) 2개는 ADE에서 Static보다 나쁜 칸이 6칸 중 6칸입니다(WorldTrack 0.85, 0.83 대 Static 0.167; DAVIS 3.07, 4.19 대 2.28). 논문의 해석(&quot;그럴듯한 RGB 미래가 정확한 점 움직임을 복원하지 않는다&quot;)은 사실과 맞지만, 이 기준선들은 생성 영상에 같은 추적+깊이 파이프라인을 다시 돌려 점을 얻으므로 <strong>미터 척도(metric scale) 오차와 추적 오차가 예측 오차에 섞입니다</strong>(부록 C.4). 순수한 예측 능력의 비교가 아닙니다.</p>
+<p><strong>AR 대 FM(C3).</strong> AR-3이 FM-3보다 HOT3D 0.109 대 0.135, WorldTrack 0.143 대 0.158, DAVIS(3프레임) 1.227 대 1.480로 앞서지만, 비교는 AR 1회 탐욕 디코딩 대 FM 확률 표집입니다. 공개 평가 코드는 <code>--n_rollouts 1</code>이고 README가 &quot;AR은 클립마다 한 번만 평가&quot;라고 적습니다. 논문 §4.1은 &quot;최선 5개 중 평가(best-of-5)&quot;라고 쓰므로 AR 행이 최선 5개였는지 불명입니다(D2). FM이 낮은 이유로 든 &quot;시간적 매끄러움&quot;은 검정되지 않았습니다.</p>
+<p><strong>&quot;3프레임이 대체로 낫다&quot;(C5).</strong> AR과 FM 모두 HOT3D와 WorldTrack에서는 3프레임이 낫지만 <strong>DAVIS에서는 1프레임이 낫습니다</strong>(AR 1.146 대 1.227, FM 1.380 대 1.480). 아래 §2의 민감도로 보면 DAVIS 90클립에서 이 차이는 표본 오차 안입니다.</p>
+<h2>2. 표 1 차이의 표본 오차 민감도 (클립별 결과 비공개, 가정 기반)</h2>
+<p>논문은 시드, 분산, 구간을 하나도 쓰지 않습니다. 클립별 예측이 공개되지 않아(공개 코드 예시 jsonl에는 정답이 없음) 직접 검정은 못 하고, 클립별 오차의 변동계수 CV와 두 방법의 클립별 오차 상관 r를 가정해 평균 차이의 z를 계산했습니다(<code>table1_gap_z_sensitivity</code>). 참고값으로 DAVIS Static 기준선의 클립별 CV를 실측하면 <strong>1.65</strong>(§4)이므로 CV 1.5 행이 현실적입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>n</th>
+<th>CV 1.5, r=0</th>
+<th>CV 1.5, r=0.5</th>
+<th>CV 1.0, r=0.8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WorldTrack AR-3 대 Static ADE</td>
+<td>0.024</td>
+<td>155</td>
+<td>z 0.9</td>
+<td>z 1.3</td>
+<td>z 3.0</td>
+</tr>
+<tr>
+<td>HOT3D AR-3 대 Extrapolate ADE</td>
+<td>0.050</td>
+<td>497</td>
+<td>z 3.9</td>
+<td>z 5.5</td>
+<td>z 13.2</td>
+</tr>
+<tr>
+<td>HOT3D 같은 비교, n 2,475</td>
+<td>0.050</td>
+<td>2,475</td>
+<td>z 8.8</td>
+<td>z 12.4</td>
+<td>z 29.4</td>
+</tr>
+<tr>
+<td>DAVIS AR-1 대 Robot4DGen ADE</td>
+<td>0.974</td>
+<td>90</td>
+<td>z 2.7</td>
+<td>z 3.8</td>
+<td>z 9.0</td>
+</tr>
+<tr>
+<td>DAVIS AR-1 대 AR-3 ADE</td>
+<td>0.081</td>
+<td>90</td>
+<td>z 0.3</td>
+<td>z 0.4</td>
+<td>z 1.0</td>
+</tr>
+<tr>
+<td>WorldTrack AR-3 대 FM-3 ADE</td>
+<td>0.015</td>
+<td>155</td>
+<td>z 0.6</td>
+<td>z 0.8</td>
+<td>z 2.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>HOT3D의 큰 차이와 DAVIS의 Robot4DGen 대비 차이는 가정이 달라도 유지됩니다.</li>
+<li><strong>WorldTrack의 Static 대비 우위는 클립별 상관이 0.85 이상이어야 z가 3을 넘습니다.</strong> WorldTrack 155클립은 4개 분할(adt 39, ds 52, po 16, pstudio 48)의 합이고 분할별 결과가 없습니다.</li>
+<li>DAVIS에서 AR-1과 AR-3(또는 FM-1과 FM-3)의 차이, WorldTrack에서 AR 대 FM의 차이는 표본 오차 안일 수 있습니다. 논문이 이 차이로 &quot;자기회귀가 FM보다 낫다&quot;와 &quot;3프레임이 낫다&quot;를 말하는 것은 근거가 약합니다.</li>
+</ul>
+<h2>3. 공개 DAVIS 트랙으로 Static·Extrapolate 행 재현 (C1, D14, D15)</h2>
+<p>공식 코드(<code>eval_pointmotionbench.py</code>, <code>trajectory_3d_dataset.py</code>)와 부록 C.4에서 프로토콜을 읽어 DAVIS 3D 트랙 90개로 두 기준선을 다시 계산했습니다(<code>davis_baselines.py</code>). 평가 대상은 시퀀스마다 정렬된 첫 객체, 가시성은 isfinite, t0=H−1, 미래는 최대 30프레임, ADE는 (점, 프레임) 전부를 한 번에 평균합니다.</p>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>인쇄값 (ADE / FDE / PWT)</th>
+<th>재계산</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Static (1프레임)</td>
+<td>2.281 / 4.360 / 0.085</td>
+<td>2.190 / 4.215 / 0.087</td>
+<td>ADE −4.0%, FDE −3.3%</td>
+</tr>
+<tr>
+<td>Extrapolate (3프레임, 마지막 두 프레임 속도)</td>
+<td>2.683 / 5.741 / 0.104</td>
+<td>2.702 / 5.194 / 0.103</td>
+<td>ADE +0.7%, FDE −9.5%</td>
+</tr>
+<tr>
+<td>Extrapolate (3프레임 평균 속도, 우리 변형)</td>
+<td>-</td>
+<td>2.279 / 4.494 / 0.113</td>
+<td>인쇄값보다 낫다</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>프로토콜을 확인했습니다.</strong> 원본 프레임 간격에서 미래 30프레임을 쓰는 설정만 인쇄값에 가깝습니다. 모든 가능한 미래 프레임을 쓰면 ADE 4.34, 15 fps에 맞춰 간격을 두면 3.90으로 인쇄값과 크게 어긋납니다. 즉 <strong>DAVIS(24 fps 원본)는 30프레임이 약 1.25초입니다.</strong> 논문과 README가 말하는 &quot;최대 2초, 15 fps&quot;와 다릅니다(D5).</li>
+<li>재현 오차가 Static 4%, Extrapolate FDE 9.5%인 이유는 불명입니다(점 수 상한 24, 한 시퀀스 <code>tennis</code> 제외 등으로 추정).</li>
+<li>Extrapolate 기준선은 &quot;이력 프레임에서 등속을 추정&quot;이라고만 적혀 있으나 마지막 두 프레임 속도였고, 3프레임 평균 속도를 쓰면 Static과 비슷해집니다. 기준선이 잡음에 약하게 정의되어 있으므로 &quot;Extrapolate보다 낫다&quot;는 말은 이 정의에서만 성립합니다.</li>
+</ul>
+<h2>4. DAVIS 정답의 꼬리와 규모 (C1, C9)</h2>
+<ul>
+<li>Static 기준선의 시퀀스별 ADE는 <strong>중앙값 1.37 m, 평균 2.20 m, CV 1.65</strong>이고 상위 5개(<code>paragliding</code> 30.3 m, <code>breakdance</code> 13.4 m, <code>drift-turn</code> 7.0 m, <code>tuk-tuk</code> 5.9 m, <code>motorbike</code> 5.8 m)가 점 가중 오차의 **35%**를 차지합니다. 5 m를 넘는 시퀀스가 7개입니다.</li>
+<li>점 가중 ADE의 시퀀스 단위 부트스트랩 95% 구간은 <strong>[1.49, 3.25] m</strong>로, Static 하나만 해도 최대 2배 가까이 퍼집니다. DAVIS 표(Static 2.28, Robot4DGen 2.12, AR 1.15–1.23)의 소수 둘째 자리는 의미가 없습니다.</li>
+</ul>
+<p><img src="figures/own_davis_tail.png" alt="DAVIS Static 기준선의 시퀀스별 ADE" /></p>
+<p><em>우리가 그린 그래프: 공개 DAVIS 3D 트랙에서 다시 계산한 Static(1프레임) 시퀀스별 ADE.</em></p>
+<ul>
+<li>시퀀스 중앙 깊이는 중앙값 7.6 m(사분위 3.9–11.2 m)이고 30 m를 넘는 시퀀스가 4개, 최대 311 m입니다. 이 정답은 ViPE 단안 깊이의 척도에 전적으로 의존하며, 사람 검수(§C.3)는 궤적이 물체를 따라가는지의 육안 확인이지 척도 검증이 아닙니다.</li>
+<li>90개 중 <strong>57개가 다중 객체 시퀀스</strong>인데 공식 평가 코드는 정렬된 첫 객체만 평가합니다(예: <code>crossing</code>은 <code>man</code>, 캡션은 &quot;두 사람이 길을 건너고 뒤에서 차가 반대로 간다&quot;). 캡션이 시퀀스 전체를 묘사하므로 대상 객체와 캡션이 어긋날 수 있습니다(D15).</li>
+</ul>
+<h2>5. 언어 절제 (표 6, 부록 E) (C4, C10)</h2>
+<p><code>recompute.py</code>로 부록 E 서술을 인쇄값에서 다시 쟀습니다.</p>
+<table>
+<thead>
+<tr>
+<th>서술</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>절대 좌표 ≈ 50% 악화</td>
+<td>ADE +51.4%, +53.8%, +58.1%, FDE +52.1%, +53.6%, +55.4% (맞음)</td>
+</tr>
+<tr>
+<td>언어 제거는 비슷한 폭</td>
+<td>ADE +45.0%, +50.3%, +54.0%, FDE +46.5%, +50.2%, +50.9%. DAVIS가 가장 큼(맞음)</td>
+</tr>
+<tr>
+<td>2D 점 특징 5–8%, <strong>DAVIS에서 가장 도움</strong></td>
+<td>ADE 증가 HOT3D 8.3%, WorldTrack 8.4%, <strong>DAVIS 6.8%</strong>, FDE 6.5%, 8.0%, 6.8%. ADE·FDE에서는 DAVIS가 가장 작고 PWT에서만 가장 큼(−6.5%)</td>
+</tr>
+<tr>
+<td>N=16은 ADE·FDE 2–3%, PWT 약 2% 개선</td>
+<td>ADE −2.8%, −2.1%, −2.4%, FDE −2.3%, −2.3%, −2.2%, PWT +1.8%, +1.3%, +3.3% (맞음)</td>
+</tr>
+<tr>
+<td>표 6 기준 행 = 표 1의 AR-3 행</td>
+<td>9개 값 모두 일치</td>
+</tr>
+</tbody>
+</table>
+<p><strong>언어가 자명한 기준선 대비 얼마나 기여하는가.</strong> 언어 없는 AR-3을 Static과 비교하면:</p>
+<table>
+<thead>
+<tr>
+<th>하위 집합</th>
+<th>Static ADE</th>
+<th>언어 없음</th>
+<th>전체</th>
+<th>전체의 Static 대비 이득 중 언어 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HOT3D</td>
+<td>0.180</td>
+<td>0.158</td>
+<td>0.109</td>
+<td><strong>69%</strong> (언어 없음은 FDE·PWT에서 Static과 Extrapolate보다 나쁨)</td>
+</tr>
+<tr>
+<td>WorldTrack</td>
+<td>0.167</td>
+<td><strong>0.215</strong></td>
+<td>0.143</td>
+<td>이득이 전부 언어 몫, 언어 없음은 <strong>ADE, FDE, PWT 모두 Static보다 나쁨</strong>(0.215/0.392/0.305 대 0.167/0.317/0.390)</td>
+</tr>
+<tr>
+<td>DAVIS</td>
+<td>2.281</td>
+<td>1.890</td>
+<td>1.227</td>
+<td>63%</td>
+</tr>
+</tbody>
+</table>
+<p>즉 <strong>모델은 언어 없이는 HOT3D에서 Extrapolate와 같고 WorldTrack에서 Static보다 나쁩니다.</strong> 시각 이력만으로 배운 움직임 사전이 자명한 기준선을 이기지 못하고, 이득의 대부분(HOT3D 69%, DAVIS 63%)이 캡션에서 옵니다.
+<img src="figures/own_language_vs_trivial.png" alt="언어 제거 대 자명한 기준선" /></p>
+<p><em>우리가 그린 그래프: 표 1, 표 6의 인쇄 ADE를 Static의 ADE로 나눈 값.</em></p>
+<p><strong>이 절제가 말해 주는 것과 말하지 못하는 것.</strong></p>
+<ul>
+<li>말하는 것: 학습된 모델이 입력의 문장을 쓴다(지우면 크게 나빠진다). 다시 학습한 절제라서 &quot;추론 시 문장만 지운&quot; 값과는 다르다(고정 토큰 &quot;motion&quot;, 같은 40K+10K 학습).</li>
+<li>말하지 못하는 것: (a) <strong>문장의 의미를 쓰는지</strong>. 다른 문장으로 바꾸기(섞기, 반대 방향 문장), 동사만 남기기, 방향어만 가리기 통제가 없습니다. (b) <strong>시드 변동</strong>. 각 변형은 한 번 학습한 결과입니다. 변형 간 차이 45–54%는 큰 편이나 구간이 없습니다. (c) 아래 §6의 캡션 후견 문제.</li>
+</ul>
+<h2>6. 캡션 감사 (공식 저장소 주석) (C4, D4)</h2>
+<p>부록 C: HOT3D와 WorldTrack의 캡션은 Molmo2-8B가 쓰고 사람이 &quot;묘사가 관측된 움직임을 정확히 반영하는지&quot; 확인했고, DAVIS는 사람이 궤적을 검수하면서 직접 썼습니다. 즉 <strong>캡션은 실제 미래를 본 뒤의 묘사</strong>입니다. 공개 주석으로 센 결과(<code>caption_audit.py</code>):</p>
+<ul>
+<li>HOT3D 2,475개 캡션 중 도착 전치사구나 방향어를 포함한 것이 <strong>81.3%</strong>(도착 구문 &quot;into/onto/to the/in the/on the…&quot; 53.7%, 방향어 &quot;left/right/up/down/toward/away/back…&quot; 51.8%). 첫 단어(동사) 상위는 put 665, pick 405, move 171, pour 170입니다.</li>
+<li>DAVIS 90개 중 left/right가 24.4%, 방향어 36.7%, 도착 구문 41.1%. 예: 차가 도로를 따라 오른쪽으로 서서히 도는 시퀀스, 홍학이 오른쪽으로 걸으며 물에 부리를 담그는 시퀀스의 캡션이 이동 방향을 직접 적습니다.</li>
+<li>학습 쪽 라벨도 비슷한 출처입니다(EgoDex는 VLM이 영상을 보고 다시 쓴 캡션, Xperience는 메타데이터, Stereo4D는 논문 캡션; 부록 B.1).</li>
+</ul>
+<p>따라서 표 6의 언어 효과는 &quot;사용자가 의도를 말해 주면 도움이 된다&quot;가 아니라 &quot;움직임의 방향과 종착지를 알려 주면 도움이 된다&quot;에 가깝습니다. 폐루프 계획에서 쓰는 명령(미래를 모르는 상태의 지시)과는 조건이 다릅니다. 이는 논문이 &quot;언어가 행동을 구분해 준다&quot;고 쓴 위치(§1)에서 오해 소지가 됩니다.</p>
+<p><strong>클립 수 불일치(D1).</strong> 논문 표 4와 §3.2는 HOT3D 497, 합계 742입니다. 공식 저장소의 <code>hot3d_annotations.json</code>은 <strong>2,475개</strong>이고 HF README도 HOT3D 2,475, 합계 2,720이라고 적으며, 저장소 README의 <code>summary.json</code> 예시도 같은 0.109/0.217/0.444 값에 <code>n_clips 2475</code>를 표시합니다. 논문 부록 C.1은 2,534 하위 클립에서 5개 중 1개를 골라 507, 10개 제외로 497을 얻었다고 하는데(2,534/5 = 506.8), 공개 자료는 이 표집 전의 집합에 가깝습니다(2,475는 2,534에서 59개를 뺀 값으로 추정). <strong>표 1의 HOT3D 숫자가 497클립 위인지 2,475클립 위인지 알 수 없습니다.</strong> 하나의 원본 클립에서 자른 하위 클립은 같은 영상과 배경을 공유하므로(원본 1,272개에 2,475개, 중앙값 2개) 2,475를 독립 표본으로 셀 수 없습니다.</p>
+<p><strong>클립 길이.</strong> HOT3D 하위 클립은 30 fps로 중앙값 30프레임(1.0초, 사분위 10%–90%: 17–68프레임)이고 H=3 뒤 미래 중앙값은 0.9초입니다. 2초 이상의 미래가 있는 클립은 12%뿐입니다. &quot;최대 2초&quot; 평가의 실제 지평은 대부분 1초 안입니다.</p>
+<h2>7. 의사 라벨 파이프라인과 학습 자료 (C9, D3, D5, D8–D11, D16, D17)</h2>
+<p><strong>표 3 재계산.</strong> 공개 주석에서 센 클립 수는 EgoDex 159,072, HD-EPIC 20,733, Xperience 499,152, Stereo4D 70,079, YT-VIS 1,972, DROID 27,055로 논문 표 3과 1% 안에서 일치합니다(<code>clip_stats.py</code>). 합계는 사람 영상 5개 코퍼스가 <strong>751,008</strong>(표 3 합 753K)이고 Xperience가 그중 66%입니다. 본문의 &quot;약 1M 클립&quot;은 MolmoSpaces 185K와 DROID 27K를 더한 965K입니다. <strong>공개 기본 학습 혼합(<code>trajectory_3d_human_*</code>)은 사람 영상 5개 코퍼스 751K이고 DROID·MolmoSpaces를 쓰지 않는다</strong>고 README가 적습니다(D3). 부록 D.3은 &quot;여섯 개 원천&quot;이라고 씁니다.</p>
+<p><strong>시간 기준(fps) 불일치(D5).</strong> 논문은 15 fps로 예측한다고 적지만 공개 클립 주석의 fps는 EgoDex·HD-EPIC·DROID 15, <strong>Xperience 10, Stereo4D 30, YT-VIS 6/8/12</strong>입니다. 로더는 MolmoSpaces(시간 간격 4배)와 DROID만 다루고 이 코퍼스들은 다시 표집하지 않습니다(<code>grep fps|resampl|stride</code>). 제곱근 가중 혼합에서 Xperience가 45%, Stereo4D가 17%이므로 1스텝이 뜻하는 실제 시간이 코퍼스마다 다릅니다(0.033–0.167초). 모델이 프레임 간격에 얼마나 민감한지는 논문에 없습니다.</p>
+<p><strong>2초 지평은 대부분 짧은 클립에서 감독됩니다(D11, D17).</strong> 클립 길이 중앙값은 EgoDex 0.8초, HD-EPIC 0.8초, Xperience 1.1초, Stereo4D 1.7초입니다. 2단계의 H=3, F=30(33프레임 이상)을 채우는 클립은 EgoDex 7.7%, HD-EPIC 9.2%, Xperience 11.6%, Stereo4D 74.9%, YT-VIS 45.7%이고 제곱근 가중 혼합 평균은 **22%**입니다(<code>own_training_horizon.png</code>). 코드는 짧은 미래를 마지막 값으로 채우고 손실만 마스크하므로(<code>_build_example</code>) 오류는 아니지만, 1초 너머의 예측은 주로 Stereo4D와 YT-VIS에서 학습됩니다. 학습은 영상(항목)마다 점이 가장 많은 객체 하나를 고르고 클립 길이 비례로 구간을 뽑습니다.</p>
+<p><img src="figures/own_training_horizon.png" alt="단계 2 목표를 채우는 클립 비율" /></p>
+<p><em>우리가 그린 그래프: 공개 클립 주석에서 센 33프레임 이상 클립 비율, fps, 중앙 길이.</em></p>
+<p><strong>식 검산.</strong></p>
+<ul>
+<li>식 (3)–(5): 정답 속도 v = δ − ε를 쓰면 10단계 오일러(Δτ=0.1)가 δ를 정확히 복원합니다(최대 오차 1.3e-15). 학습된 v에서는 직선 가정이 깨진 만큼 오차가 남습니다.</li>
+<li>식 (1), (2)와 공개 코드(<code>third_party/vipe/track-filter-smooth.py</code>)의 차이(D8): 코드는 <code>e_n(t) = median_a |d_{n,a}(t) − median_t d_{n,a}|</code>, 신뢰도 <code>w = exp(−e/s)</code>, 고정 항 <code>α w δ²</code>(α=1000), <strong>가속 벌점은 <code>(1−w)^p</code> 가중(p=2)이고 광선 방향 성분만</strong>, 전역 정칙화 <code>λ δ²</code>(λ=1e-4), Adam 100스텝 학습률 0.05입니다. 논문 식 (2)는 고정 항이 <code>w</code>, 가속 항이 상수 β(값 미기재)이고 3D 전체 가속을 벌점으로 둡니다. 둘은 같은 방법이 아닙니다.</li>
+<li>필터의 <strong>상대성:</strong> 트랙 제거는 하위 군집의 신뢰도 중앙값 대비 MAD z 점수 <code>z &gt; z_thresh</code>(설정 1.0, 스크립트 기본 1.5, 주석 2.0)라서 z=1.0이면 라벨이 완벽해도 약 16%의 트랙이 항상 제거되고, <strong>모든 트랙이 같은 방향으로 틀리면</strong>(ViPE 척도 오차, 자세 오차, 깊이가 배경으로 번지는 공통 오차) 신뢰도가 높게 나옵니다. 이 필터가 잡는 것은 앵커 대비 강체 불일치뿐이고 공통 모드 오차는 못 잡습니다.</li>
+<li>움직임 구간(D9): 논문은 &quot;median 3D displacement&quot;를 문턱으로 쓴다고 쓰고(값 미기재), 코드는 상위 20% 트림 평균에 <strong>τ=0.02 m/프레임</strong>(15 fps에서 0.3 m/s)입니다. 같은 논문의 표(§3.1)는 클립 3D 이동량 중앙값 7–9 cm, 길이 0.8–1.1초입니다. 클립 길이 하한이 8프레임이고 τ를 넘는 활성 프레임이 8개 이상이면 트림 평균 점의 경로 길이만 16 cm 이상이어서, 7–9 cm가 순이동이라면 경로 대 순이동 비가 2 이상이어야 합니다. Fig. 3 삽입 그림의 프레임당 변화(0.02–0.04 m)도 τ와 같은 크기여서 문턱이 깊이 떨림 수준일 수 있습니다. 공개 트랙이 있으나 EgoDex 트랙 tar가 수 GB라 받지 않았고, 후속 확인으로 남깁니다.</li>
+<li>학습 하이퍼파라미터(D10): 논문 배치 256(장치당 16 x 16 GPU), 워밍업 1K 스텝. 공개 레시피는 전역 배치 128, 워밍업 200 스텝, 학습률 5e-6(ViT·연결기)와 1e-5(LLM), softmax 보조 손실 1e-4(논문에 없음)입니다.</li>
+</ul>
+<p><strong>파이프라인 정확도 근거(C9).</strong> §3.1은 &quot;추적기+깊이 조합이 SpatialTrackerV2 같은 종단 3D 추적기보다 정확하다&quot;고 쓰지만 수치도 표도 없습니다. 벤치마크의 HOT3D·WorldTrack에는 진짜 3D 정답이 있으므로 같은 파이프라인을 그 영상에 돌려 의사 라벨 오차를 직접 잴 수 있었는데 보고하지 않았습니다. 이 맥에서는 GPU 모델이 필요해 하지 않았습니다.</p>
+<h2>8. 로봇 전이 (그림 7a, 7b) (C6, D6, D7)</h2>
+<ul>
+<li>인쇄값: Molmo2 초기화 70.0/51.2/50.0/48.7(SS/SU/US/UU), 평균 56.0. MolmoMotion 85.0/74.5/72.0/74.2, 평균 76.3. 4개 분할의 단순 평균은 54.98과 76.42로 인쇄된 평균(56.0, 76.3)과 다릅니다. 분할별 에피소드 수가 같지 않거나 가중 평균입니다(수 미보고).</li>
+<li><strong>표본 수.</strong> 소수 첫째 자리 값이 8개 모두 k/n으로 나오려면 분할당 n이 <strong>600 이상</strong>(최소 공통 n=600)이어야 합니다. 그런데 공개 평가 부분집합 도구 기본값은 SS 50, SU 25, US 25에 UU가 없습니다(<code>build_eval_subset.py</code>). 둘이 맞지 않으므로 인쇄 수치가 단일 평가가 아니라 반복·평균일 수 있고, 에피소드 수와 시드를 논문이 쓰지 않았습니다(D6).</li>
+<li>에피소드 수가 얼마든 <strong>초기화 한 번당 학습 1회</strong>라는 점이 표본 오차보다 큰 불확실성입니다. 두 초기화의 평균 격차 20.3점은 팔당 에피소드 40개만 있어도 표본 오차(독립 이항)로는 유의합니다(z 1.96). 시드 분산은 알 수 없습니다.</li>
+<li>학습 곡선은 10K–50K 스텝만 보이는데 부록 F.1은 100K 스텝 학습, 5K마다 저장이라고 씁니다. &quot;최종&quot;은 50K입니다. Molmo2 초기화 곡선은 50K에서도 오르는 중입니다(그림 7a 왼쪽). 격차의 일부는 수렴 속도 차이이고 최종 성능 차이가 아닐 수 있습니다.</li>
+<li>초기화 체크포인트: 논문(부록 F.1)은 &quot;두 단계를 모두 마친 AR&quot;이고 로봇 README는 <code>MolmoMotion-4B-H3-Pretrain</code>(1단계)과 <code>-H1-F32</code>를 가리킵니다(D7). 공개 학습 혼합에 MolmoSpaces가 없으므로 시뮬레이터 장면 누출은 기본 레시피에서는 없으나, 논문 그림 4b의 &quot;전체 학습&quot;은 MolmoSpaces와 DROID를 포함하므로 어느 체크포인트인지 확인이 필요합니다.</li>
+<li>평가 방식은 혼합 롤아웃(MolmoBot 정책이 잡기까지 수행하고 이후를 평가 정책이 맡음)이고, 도구 설명에 &quot;정책이 잡기에 성공한 에피소드만 남기는 옵션&quot;이 있어 쉬운 에피소드로 걸러졌을 수 있습니다(논문은 옵션 사용 여부 미기재).</li>
+<li><strong>이 실험은 점 궤적을 계획으로 쓰지 않습니다.</strong> MolmoMotion은 정책 백본의 초기화로만 쓰이고, 정책은 관절 목표를 출력합니다(F.1). 그림 7a는 &quot;3D 점 궤적 예측이 좋은 사전학습 과제&quot;의 간접 증거이지 &quot;점 궤적을 계획 표현으로 쓴다&quot;의 증거가 아닙니다. 대조(Molmo2-4B 초기화)는 사전학습 단계 수(50K)와 데이터(사람 영상 75만 클립)가 다른 모델이라, 다른 3D 사전학습 과제나 같은 영상으로 한 일반 사전학습과의 대조가 없습니다.</li>
+<li>그림 7b(DROID 궤적 L2): DROID 주석은 같은 파이프라인이 만든 의사 라벨이고(F.2), 평가는 의사 라벨 대비 L2입니다. 보유 10% 클립을 사전학습에서 제외했는지 명시되지 않습니다(DROID 27K 클립이 표 3에 있음).</li>
+</ul>
+<h2>9. 영상 생성과 지연 (표 2, 표 7) (C7, C8, D13)</h2>
+<ul>
+<li>표 2: DaS+MolmoMotion은 CogVideoX-5B보다 5개 지표 모두 높고(차이 0.002–0.015), Wan-14B보다는 5개 중 4개에서 높습니다(Dyn-Deg는 0.876 대 0.908). 차이의 크기는 Tem-Con 0.004, M-Smooth 0.002, Bg-Cons 0.001로 작습니다. 클립 수, 표준오차, 반복이 없습니다. VBench 일관성·매끄러움 지표는 움직임이 적을수록 높아지는 경향이 있어 Dyn-Deg와 함께 읽어야 하며, DaS를 정답 궤적이나 Static·Extrapolate 궤적으로 조건화한 통제가 없어 &quot;예측 궤적의 질&quot;과 &quot;궤적 조건화 자체&quot;를 구분하지 못합니다.</li>
+<li>표 7: AR 지연이 T=8 37.2초, T=32 148.4초로 T에 선형(비 3.99)이고 FM은 1.1초입니다. 비는 <strong>134.9배</strong>로 본문의 &quot;약 150배&quot;는 과장입니다. 공식 README의 빠른 시작은 A100 한 장에서 <code>predict_trajectory()</code>가 약 40초라고 적어 표 7의 148.4초(T=32)와 3.7배 다릅니다(D13). AR은 점 8개, 2초 예측에 분 단위라 폐루프 제어에 못 쓰고, 지연이 짧은 FM은 공개되지 않았으며 정확도도 AR보다 낮습니다.</li>
+</ul>
+<h2>10. 확인하지 못한 것</h2>
+<ul>
+<li>표 1 클립별 결과, 시드, 구간(공개 예측 파일 없음. README는 평가를 GPU 약 9시간으로 적음).</li>
+<li>의사 라벨 오차 수치, 언어 통제 실험(문장 섞기, 동사만, 방향어 가림), 시간 간격 민감도, 로봇 실험의 반복과 시드(모두 GPU나 시뮬레이터가 필요해 하지 않았습니다).</li>
+<li>WorldTrack과 HOT3D의 실제 클립 수와 프로토콜(HOT3D 트랙 3 GB, WorldTrack 지수 파일 68 MB, 한도 때문에 받지 않음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>allenai/molmo-motion</code>(Apache-2.0, 커밋 <code>ab7c5f4e7c49359e4275e9a9b21a59659be17386</code>, 2026-10-19)을 <code>repo/</code>에 얕게 clone해(49 MB) <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치·영상 다운로드는 하지 않았습니다. 코드는 AR 변형, 데이터 생성 파이프라인, 로봇 학습 재료를 담고 있고 <strong>FM 변형(식 3–5, 표 1의 FM 행)은 없습니다</strong>. 대조한 곳은 <code>launch_scripts/sft.py</code>, <code>launch_scripts/eval_pointmotionbench.py</code>, <code>src/molmo_motion/data/trajectory_3d_dataset.py</code>, <code>data_generation/</code>(<code>configs/default.yaml</code>, <code>pipeline/clip_segments.py</code>, <code>run_pipeline.py</code>), <code>data_generation/third_party/vipe/track-filter-smooth.py</code>, <code>robotics/</code>입니다. 03의 <code>analysis/*.py</code>가 계산한 값을 근거로 씁니다.</p>
+<h2>1. 주장 검증 C1–C12</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문 주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>모든 기존 방법을 PointMotionBench에서 크게 앞선다(초록, §4.1, 표 1)</td>
+<td><strong>부분 지지</strong></td>
+<td>9칸 중 8칸 승, 진 칸은 메시 입력 방법 대비 HOT3D FDE. WorldTrack은 Static 대비 ADE 14%. 구간·시드 없음(03 §1, §2). DAVIS는 정답이 같은 파이프라인 산출물이고 꼬리가 무거움(03 §4)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>단순 비모수 기준선이 학습된 기준선과 비슷하거나 낫다(§4.1)</td>
+<td><strong>지지</strong></td>
+<td>픽셀 모델 2개가 ADE 6칸 모두 Static보다 나쁨. 단 픽셀 기준선은 생성 영상에 라벨 파이프라인을 다시 돌려 얻은 점이라 척도·추적 오차가 섞임. Extrapolate는 마지막 두 프레임 속도로 정의된 잡음 큰 기준선(D14)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>AR이 FM보다 결정론적 지표에서 낫다(§4.1, 부록 D.4)</td>
+<td><strong>약함</strong></td>
+<td>공개 평가는 AR 탐욕 1회(D2). &quot;시간적 매끄러움&quot; 이유는 검정 없음. WorldTrack 차이 0.015는 표본 오차 안일 수 있음(03 §2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>언어 지시가 방향 사전을 주며 가장 큰 기여 중 하나(부록 E, 표 6)</td>
+<td><strong>지지(조건부)</strong></td>
+<td>재학습한 절제에서 ADE +45–54%(재계산). 단 언어 없는 모델이 WorldTrack에서 Static보다 나쁘고(ADE 0.215 대 0.167), HOT3D에서 Extrapolate와 같음. 섞기·동사만·방향 가리기 통제 없음, 시드 1개. 벤치마크 캡션은 실제 움직임을 본 뒤 쓰였고 81%가 도착·방향 구문을 포함(D4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>3프레임 이력이 대체로 성능을 높인다(§4.1)</td>
+<td><strong>부분 지지</strong></td>
+<td>HOT3D, WorldTrack은 맞음. DAVIS는 AR, FM 모두 1프레임이 낫고(1.146 대 1.227, 1.380 대 1.480), 90클립에서 표본 오차 안(z 0.3–0.4)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>로봇 조작 학습 효율과 일반화를 높인다(§4.2, 그림 7)</td>
+<td><strong>약함</strong></td>
+<td>격차 20점은 에피소드 수만으로는 유의하나 시드 1개, 에피소드 수 불일치, 50K 스텝 곡선 상승 중, 대조군이 데이터·스텝이 다른 일반 사전학습(03 §8, D6, D7). 점 궤적을 계획으로 쓰지 않고 초기화로만 씀</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>예측 궤적이 영상 생성의 운동 품질을 높인다(§4.3, 표 2)</td>
+<td><strong>약함</strong></td>
+<td>차이 0.001–0.015, 분산·클립 수 없음, 5개 지표 중 Dyn-Deg에서 Wan보다 낮음. 정답 궤적·Static 궤적 조건 통제 없음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>FM이 AR보다 약 150배 빠르다(부록 E, 표 7)</td>
+<td><strong>과장</strong></td>
+<td>148.4/1.1 = 134.9배. README 빠른 시작은 약 40초로 표 7의 3.7분의 1(D13). FM은 공개되지 않음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>추적기+깊이 조합이 종단 3D 추적기보다 정확하다(§3.1)</td>
+<td><strong>미검증</strong></td>
+<td>수치·표 없음. 벤치마크 HOT3D·WorldTrack에 진짜 3D 정답이 있는데 파이프라인 오차를 재지 않음(GPU가 필요해 이번에 하지 않은 후속 확인)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>2D 점 특징은 DAVIS에서 가장 도움(부록 E)</td>
+<td><strong>부분 오류</strong></td>
+<td>ADE 증가율 HOT3D 8.3%, WorldTrack 8.4%, DAVIS 6.8%. DAVIS가 가장 큰 것은 PWT(−6.5%)뿐</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>N=16은 4096 토큰 컨텍스트를 넘는다(부록 E)</td>
+<td><strong>코드와 어긋남</strong></td>
+<td>공개 2단계 레시피가 N=8, F=30에 <code>seq_len=6144</code>를 씀(D12). N=8도 4096을 넘는다는 뜻이거나 서술이 다름</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>벤치마크가 학습 자료와 겹치지 않는다(부록 C 오염 점검)</td>
+<td><strong>부분 확인</strong></td>
+<td>공개 학습 혼합은 DAVIS·HOT3D·WorldTrack을 쓰지 않음(5개 코퍼스). 캡션 출처가 다르다는 설명만 있고 근접 중복 검사 방법·결과가 없음. 벤치마크 영상은 HOT3D·Stereo4D 계열처럼 학습 코퍼스와 같은 촬영 환경이 있을 수 있으나 확인하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 코드·자료의 차이 D1–D17</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>HOT3D 497, 합계 742(표 4, §3.2, 부록 C.1)</td>
+<td>공식 <code>hot3d_annotations.json</code> 2,475개, HF README 합계 2,720, README <code>summary.json</code> 예시 <code>n_clips 2475</code></td>
+<td>표 1 HOT3D가 어느 집합 위인지 불명. 하위 클립은 원본 1,272개에서 나와 독립 표본이 아님</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>최선 5개 중 평가(§4.1)</td>
+<td>평가 코드 <code>--n_rollouts 1</code>, README &quot;AR 탐욕 디코딩, 클립마다 한 번&quot;, 부록 D.2도 탐욕</td>
+<td>AR 행이 최선 5개가 아닐 가능성. 기준선(Wan, Cosmos, FM)은 최선 5개일 수 있어 비교가 비대칭</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>MolmoMotion-1M ≈ 약 1M 클립(§3.1), 표 3에 MolmoSpaces 185K와 DROID 27K 포함, 부록 D.3 &quot;여섯 원천&quot;</td>
+<td>공개 기본 학습 혼합은 사람 영상 5개(751K), &quot;DROID·MolmoSpaces는 기본 레시피에서 제외&quot;</td>
+<td>&quot;1M&quot;은 로봇·시뮬레이션 포함 수치. 공개 가중치가 어떤 혼합으로 학습됐는지 논문과 다름</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>벤치마크 캡션은 사람이 검수(부록 C)</td>
+<td>캡션은 실제 클립을 본 뒤 쓰임(모델 생성 후 검수, DAVIS는 사람이 직접). HOT3D 81%, DAVIS 37–41%가 방향·도착 구문</td>
+<td>&quot;목표 조건&quot;이 아니라 결과 묘사. 언어 절제의 효과 해석에 영향</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>15 fps로 예측, DAVIS 24 fps, &quot;최대 2초&quot;</td>
+<td>클립 주석 fps는 10(Xperience), 30(Stereo4D), 6/8/12(YT-VIS)이고 로더는 다시 표집하지 않음. DAVIS 평가는 원본 프레임 30개(약 1.25초). HOT3D 중앙 미래 0.9초</td>
+<td>한 스텝의 실제 시간이 코퍼스마다 다름. &quot;2초 평가&quot;가 실제로는 1–1.25초</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>그림 7a 값(70.0, 51.2 …), 캡션 &quot;SS, SU, US, All&quot;, 축에는 UU와 Avg</td>
+<td>평가 도구 기본 SS 50, SU 25, US 25(UU 없음). 소수 첫째 자리 값이 나오려면 분할당 600 이상 필요</td>
+<td>에피소드 수·시드 불명. 4개 분할 단순 평균이 인쇄 평균과 다름(54.98 대 56.0)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>두 단계를 모두 마친 AR을 로봇 초기화로(부록 F.1), 100K 스텝 학습</td>
+<td>로봇 README는 <code>H3-Pretrain</code>(1단계), <code>H1-F32</code>. 그림 7a는 50K까지</td>
+<td>어느 체크포인트인지 불명. &quot;최종&quot;은 50K</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>식 (2): 고정 항 <code>w</code>, 가속 항 상수 β(값 없음), 3D 가속</td>
+<td>코드: 고정 <code>α w δ²</code>(α=1000), 가속은 <code>(1−w)^2</code> 가중에 <strong>광선 방향 성분만</strong>, <code>λδ²</code>, Adam 100스텝</td>
+<td>설명된 최적화와 실제가 다름. 하이퍼파라미터 재현 불가</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>움직임 점수는 중앙값, 문턱 값 없음(§3.1)</td>
+<td>상위 20% 트림 평균, τ=0.02 m/프레임, 최소 0.5초, 간격 병합 5프레임. 트랙 제거 z는 설정 1.0, 스크립트 기본 1.5, 주석 2.0</td>
+<td>클립 선택 기준이 논문에 없음. 이동량 중앙값 7–9 cm와 τ의 정합 불명(03 §7)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>배치 256(장치당 16 x 16 GPU), 워밍업 1K 스텝(부록 D.3)</td>
+<td>전역 배치 128, 워밍업 200, 학습률 5e-6/1e-5, softmax 보조 손실 1e-4</td>
+<td>논문 설정으로 재학습하면 다른 결과 가능</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>2단계 T=32(§4.1)</td>
+<td>공개 H3 체크포인트는 F=30, H1은 F=32</td>
+<td>사소. 표 1이 어느 체크포인트인지는 미확인</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>N=16이면 4096 토큰 초과(부록 E)</td>
+<td>2단계 <code>seq_len=6144</code></td>
+<td>C11</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>AR 148.4초(T=32, A100), FM 1.1초(표 7)</td>
+<td>README 빠른 시작은 A100 80GB에서 약 40초 + 체크포인트 로드 110초</td>
+<td>측정 조건 차이 가능(배치, KV 캐시, 양자화 등)</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>Extrapolate는 &quot;이력에서 등속 추정&quot;(§4.1)</td>
+<td>재현 결과 마지막 두 프레임 속도와 일치(DAVIS ADE 2.702 대 2.683), 3프레임 평균 속도는 2.279</td>
+<td>기준선이 잡음에 약하게 정의됨</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>DAVIS 90클립, 객체별 캡션이라는 서술</td>
+<td>평가는 시퀀스마다 정렬된 첫 객체만(57/90이 다중 객체), 캡션은 시퀀스 전체. 학습은 점이 가장 많은 객체</td>
+<td>캡션과 대상 객체의 불일치 가능</td>
+</tr>
+<tr>
+<td>D16</td>
+<td>Xperience를 &quot;3rd-person, human&quot;으로 분류(표 3)</td>
+<td>같은 논문 §3.1은 일인칭·삼인칭, 자료 이름은 egocentric</td>
+<td>표기 불일치(사소). Xperience가 사람 영상의 66%</td>
+</tr>
+<tr>
+<td>D17</td>
+<td>클립 수로 혼합 가중(D.3)</td>
+<td>로더는 영상 항목마다 점이 가장 많은 객체 하나와 길이 비례 구간을 뽑고 짧은 미래는 마지막 값 복제 + 손실 마스크</td>
+<td>학습 분포가 표 3의 클립 수와 같지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 일치한 것</h2>
+<ul>
+<li>표 6의 기준 행이 표 1의 AR-3 행과 9개 값 모두 같습니다.</li>
+<li>표 3의 코퍼스별 클립 수가 공개 주석 개수와 1% 안에서 일치합니다(03 §7). 표 4의 합 742도 맞습니다(497+155+90).</li>
+<li>WorldTrack 하위 분할 클립 수(39+52+16+48)가 155와 일치하고 DAVIS 90이 일치합니다.</li>
+<li>DAVIS Static 기준선은 공개 트랙으로 4% 안에서 재현됩니다(ADE 2.190 대 2.281).</li>
+<li>학습 단계 수(1단계 40K, 2단계 10K), 질의 점 P=8, 이력 H=3과 H=1 두 변형, K-means 질의 점 100개, 앵커 16개, 가속 보폭 {1, 3, 5}, 파이프라인 15 fps 설정, 은닉 크기 2560(Qwen3-4B 설정 <code>d_model=2560</code>)은 논문과 코드가 맞습니다. 식 (3)–(5)의 대수는 수치로 검산했습니다(오차 1e-15).</li>
+<li>v1과 v2 본문 숫자가 같습니다.</li>
+</ul>
+<h2>4. 코드를 읽으며 확인한 것(차이는 아님)</h2>
+<ul>
+<li>학습 손실은 답 구간에만, 미래가 짧은 클립은 마지막 값 복제 + 마스크입니다.</li>
+<li>공개 데이터 JSON은 클립 구간(양끝 포함 프레임 번호, fps), 캡션, 분할만 담고 영상은 재구성 스크립트로 받습니다. 많은 영상이 라이선스 제한이라 학습 자료 전체의 재현은 각 원천 약관에 달려 있습니다.</li>
+<li>데이터 생성 파이프라인 의존성에 비상업 라이선스(UniDepth, CC BY-NC 4.0)가 있어 파이프라인 사용은 비상업으로 제한됩니다.</li>
+</ul>
+</section></body></html>
