@@ -1,0 +1,969 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nemotron-Cascade 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Nemotron-Cascade (arXiv:2512.13607) 분석 리포트</h1>
+<p class="meta">Wang 외 12명(NVIDIA) · NeurIPS 2026 구두 · 분석 판 arXiv v2(60쪽, v1과 표 수치 동일) · 논문 그림은 쓰지 않음(PDF에 © 2026 NVIDIA 고지) · 인쇄된 표에서 재계산 · 공식 학습 코드 없음 · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> Qwen3-8B/14B-Base에서 SFT 뒤 RLHF, 지시 따르기 RL, 수학 RL, 코드 RL, SWE RL을 한 도메인씩 차례로 학습하는 Cascade RL로 8B 통합 모델과 8B·14B 사고 모델을 만들고, 단계별 점수를 보고합니다.</li>
+<li><strong>겨냥한 도메인의 향상은 표본 오차 위입니다.</strong> 단계 화살표 165개(모델 3 × 벤치마크 11 × 단계 5) 중 표적 단계 변화 24개의 20개가 두 가정 모두에서 위입니다. 전체로는 위 45, 가정에 따라 다름 30, 안 90입니다.</li>
+<li><strong>&quot;뒤 단계가 앞 도메인을 깎지 않는다&quot;는 RLVR 단계끼리만 지지됩니다.</strong> 표적이 아닌 변화 111개 중 −2.0 이하 11개(표본 오차 위 2개). 그러나 RLHF가 IFEval을 −13.6 ~ −20.8 떨어뜨리고, IF-RL이 ArenaHard를 −2.1 ~ −3.6 떨어뜨리며 RLHF 향상의 77–89%만 남습니다.</li>
+<li><strong>헤드라인 비교는 표본 오차 안입니다.</strong> 14B 대 교사 R1-0528: LCB v5 +2.7, v6 +1.3(z 0.4–1.0, 비짝). SWE-V 14B 43.1은 DeepSWE 42.2와 SE(1.1–2.2) 안. 통합 대 사고 전용 &quot;차이 없음&quot;은 AIME 동등 한계 ±5.7 ~ ±7.6이라 지지되지 않습니다.</li>
+<li><strong>빠진 것:</strong> 단계마다 학습 한 번(시드 없음), 체크포인트 선택 기준 없음, 순차 대 혼합 RL 대조 없음, 순서 절제 수치 없음. 표 4의 14B 열 화살표 3개가 표 2와 맞지 않습니다(+19.2 대 +16.2 등).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 가중치·데이터 다운로드, API 호출, 설치, 몬테카를로는 하지 않았습니다.</strong> 인쇄 표의 숫자와 부록의 Elo 라운드 표만 재계산했습니다(1초, 12 MB).</li>
+<li><strong>공개된 것:</strong> 모델 가중치(NVIDIA Open Model License)와 SFT·RL·RM 데이터(CC BY 4.0)가 Hugging Face에 있고 단계별 체크포인트(8B 통합)도 있습니다. <strong>없는 것:</strong> 학습 코드, 문항별 평가 결과, 시드, 체크포인트 선택 기준.</li>
+<li><strong>재현하려면</strong> 8B 체크포인트로 AIME·LCB를 다시 평가하는 GPU 추론이 필요합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_stage_trajectories.png" alt="단계별 점수" /></p>
+<p><img src="figures/own_delta_heatmap.png" alt="단계 변화와 표본 오차 판정" /></p>
+<p><img src="figures/own_swe_ablation.png" alt="SWE 절제 표 12, 13" /></p>
+<p><img src="figures/own_elo_rounds.png" alt="라운드별 Elo" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Nemotron-Cascade (arXiv:2512.13607)</h1>
+<p>분석 판은 arXiv v2(2026-03-27, 60쪽)입니다. v1(2025-12-15)과 표 1·2·4–8의 수치 행을 대조했고 같습니다(차이는 쪽 배치뿐). v2가 더한 것은 초록의 &quot;without any performance gap relative to a thinking-only counterpart&quot;와 통합 모델 기여 항목입니다(§1 기여 2번). 장·표 번호는 v2 기준입니다.</p>
+<h2>1. 한눈에</h2>
+<p>NVIDIA의 Wang 외 12명이 Qwen3-8B-Base, Qwen3-14B-Base에서 시작해 SFT(2단계) 뒤에 <strong>RLHF → 지시 따르기 RL(IF-RL) → 수학 RL → 코드 RL → SWE RL</strong>을 도메인 하나씩 차례로 적용하는 &quot;Cascade RL&quot;을 보고하는 기술 보고서입니다(그림 2, §4.1). 산출물은 8B 통합 모델(사고·비사고 모드를 <code>/think</code>, <code>/no_think</code>로 고름)과 8B·14B 사고 전용 모델입니다. 모델·SFT·RL 데이터는 Hugging Face에 공개했고 학습 코드는 공개 저장소에서 찾지 못했습니다(02 §3).</p>
+<p>가장 큰 주장은 (a) 뒤 단계가 앞 도메인 성능을 &quot;거의 깎지 않는다&quot;, (b) RLHF를 먼저 하면 추론 성능이 오른다, (c) 통합 8B가 사고 전용과 &quot;성능 차이가 없다&quot;, (d) 14B가 SFT 교사 DeepSeek-R1-0528을 LiveCodeBench에서 앞서고 IOI 2025 은메달 수준이라는 것입니다.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>순서</td>
+<td>일반 → 특수. SFT → RLHF → IF-RL → Math → Code → SWE. &quot;더 일반적인 도메인에서 더 특수한 도메인으로&quot;</td>
+<td>§4.1, 그림 2</td>
+</tr>
+<tr>
+<td>알고리즘</td>
+<td>엄격한 on-policy GRPO, KL 항 제거, 토큰 단위 손실. 한 반복에 롤아웃 G개를 뽑고 기울기 갱신 한 번이라 중요도 비율이 1. 식 (1): 보상을 그룹 평균과 표준편차로 정규화한 이점으로 REINFORCE</td>
+<td>§4.1.2, 식 (1)</td>
+</tr>
+<tr>
+<td>보상 모델</td>
+<td>Qwen2.5-72B-Instruct 위의 스칼라 Bradley–Terry 모델. 선호쌍 82K(HelpSteer2 10K, HelpSteer3 36K, 자체 생성 쌍). RewardBench로 선택</td>
+<td>§4.2, 표 3</td>
+</tr>
+<tr>
+<td>RLHF</td>
+<td>수학·경쟁 코드 프롬프트 제외, 최대 응답 12K에 overlong filtering 없음, 약 800단계. 통합 모델은 한 배치를 사고·비사고에 절반씩</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>IF-RL</td>
+<td>통합 모델은 비사고 모드에서만 학습. 사고 전용은 보상 = R_IF + sigmoid(그룹 정규화한 RM 점수)(R_IF = 1일 때만). 2단계(IFEval 분류 체계, IF-Bench-Train 분류 체계)</td>
+<td>§4.4</td>
+</tr>
+<tr>
+<td>Math RL</td>
+<td>24K → 32K → 40K 길이 확장 커리큘럼(14B는 28K → 40K), 에폭 단위 동적 필터링(정답률 0 또는 100% 문항 제거, 어려운 것은 10%, 쉬운 것은 1% 확률로 되돌림). 보상은 AceMath 규칙 검증기, 언어 섞임 −1</td>
+<td>§4.5</td>
+</tr>
+<tr>
+<td>Code RL</td>
+<td>단일 단계, 44–48K, 이진 보상(모든 테스트 통과), 온도 1.0(0.6·0.8보다 높은 정확도)</td>
+<td>§4.6, §5.2</td>
+</tr>
+<tr>
+<td>SWE RL</td>
+<td>실행 없는 보상. 식 (2): 생성 패치와 정답 패치의 어휘 유사도(Unidiff)가 1이면 1, 원본과 같으면 0, 파싱 실패 −1, 그 밖에는 Kimi-Dev-72B가 &quot;YES&quot;를 낼 확률. 입력 16K → 24K</td>
+<td>§4.7, 식 (2), §7.2</td>
+</tr>
+<tr>
+<td>SFT</td>
+<td>2단계(16K, 32K). 교사는 DeepSeek-R1(-0528)과 DeepSeek-V3-0324. 일반 영역 280만 건, 수학 277만 + 188만, 코드 142만 + 139만</td>
+<td>§3</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험</h2>
+<ul>
+<li><strong>본 결과(표 1):</strong> MMLU, MMLU-Pro, GPQA-Diamond, ArenaHard, IFEval, IFBench, AIME 2024·2025, LCB v5·v6, LCB Pro, SWE-bench Verified(Agentless), BFCL v3. 기준선 점수는 &quot;공식 보고가 있으면 그것을 쓴다&quot;(§2).</li>
+<li><strong>단계별 표:</strong> SFT(표 2), RLHF(표 4), IF-RL(표 5), Math RL(표 6), Code RL(표 7), SWE RL(표 8). 모델 셋(8B 사고, 8B 통합, 14B 사고) × 벤치마크 열한 개 × 단계 여섯 개. 이 논문의 핵심 증거입니다.</li>
+<li><strong>경쟁 코딩(§5, 표 9):</strong> LCB v5·v6, LCB Pro 25Q1·25Q2, Codeforces Elo(51개 라운드, 부록 E, 표 21·22). IOI 2025는 128K 사고 예산, 서브태스크마다 20개 후보를 라운드 50번 생성하고 공식 채점 피드백을 다음 프롬프트에 넣는 방식(그림 5)이고 총점 343.37입니다.</li>
+<li><strong>RLHF 심층(§6):</strong> RM 크기 7·14·32·72B(그림 10, AceReason-Nemotron-1.0-7B 정책), 학습 모드(그림 9), 안정화 기법(표 10, 11).</li>
+<li><strong>SWE 심층(§7):</strong> 위치 찾기(생성 + 임베딩 검색, 상호 순위 융합, 그림 11), 보상 함수 절제(표 12), 입력 길이(표 13), 시험 시점 확장(그림 12).</li>
+<li><strong>평가 설정(부록 B):</strong> 최대 생성 64K(SWE는 32K), 온도 0.6, top-p 0.95. 문항 수는 MMLU 14,079, MMLU-Pro 12,000+, GPQA-D 198, IFEval 541, IFBench 294, ArenaHard 500, AIME 30, LCB v5 279, v6 454, SWE-V 500. avg@k는 GPQA 8, IFEval·IFBench 8, AIME 64, LCB 8, SWE 4이고 MMLU·MMLU-Pro는 1회입니다. ArenaHard의 k와 시드는 적혀 있지 않습니다.</li>
+</ul>
+<h2>4. 주장 목록(위치). 검증은 <code>04</code>에서 합니다</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>뒤 단계 RLVR이 앞 도메인 성능을 거의 깎지 않고 오히려 올릴 수도 있다. RL은 파국적 망각에 강하다</td>
+<td>초록, 그림 1, §4.1.1, §4.5.3, §4.6.3, §4.7.3</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>RLHF를 먼저 하면 추론 성능이 선호 최적화 이상으로 오르고, 이후 RL이 안정된다</td>
+<td>초록, §4.3.2, §4.5.2, §5.3, 표 4</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>통합 8B는 사고 전용 8B와 추론 벤치마크에서 성능 차이가 없다</td>
+<td>초록(v2), §1 기여 2, §3.4, 표 2, 표 8</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>14B가 SFT 교사 R1-0528을 LCB v5/v6/Pro에서 앞선다. 8B는 R1-0528과 비슷하다</td>
+<td>초록, §2, 표 1, 표 9</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>SWE-bench Verified에서 14B 43.1은 32B 전문 모델 DeepSWE 42.2, SWE-agent-LM 40.2보다 높다. 시험 시점 확장으로 최대 53.8</td>
+<td>§4.7.3, §7.4, 그림 12</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>IOI 2025에서 14B가 은메달 수준 343.37, 문제 2 Triples에서 OpenAI 내부 금메달 모델(75.29)과 DeepSeek-V3.2-Speciale(82)보다 높은 90.37</td>
+<td>§5.1, 그림 5</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>Codeforces Elo 14B 1932, 8B 1789(표 9). 기대 패널티 식 E = (N−k)/(k+1)과 순위-Elo 식</td>
+<td>부록 E, 표 21·22</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>RM이 클수록 RewardBench와 RLHF 결과가 좋고(규모 법칙), 작은 RM은 길이 해킹을 한다. Qwen3(사고) 백본은 Qwen2.5-Instruct보다 못하다</td>
+<td>§4.2.2, 표 3, §6.2, 그림 10</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>72B RM에서는 KL, 시퀀스 단위 손실, 보상 성형 같은 안정화 기법이 필요 없고 오히려 비슷하거나 약간 낫다</td>
+<td>§6.3, 표 10, 11</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>SWE RL의 실행 없는 보상에서 의미 유사도가 어휘 유사도보다 낫고, 보상 성형은 어휘 쪽만 돕는다</td>
+<td>§7.2, 표 12</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>SWE RL의 최대 프롬프트 길이는 16K에서 32K로 늘수록 낫고 40K에서는 덜 효과적이다</td>
+<td>§7.3, 표 13</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>단계 순서가 중요하다: RLHF → IF-RL 순서가 반대보다 &quot;훨씬 낫고&quot;, 수학 RL을 RLHF 직후에 해도 &quot;비슷하며&quot;, 일반 → 특수 순서가 일반 행동에 의한 덮어쓰기를 막는다. Cascade는 혼합 RL보다 인프라가 단순하다</td>
+<td>§4.1, §4.1.1 iv, §4.4.2, §4.5, 초록</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>IF-RL은 ArenaHard를 조금만 깎고(통제된 소폭 하락), 통합 모델은 비사고 모드에서 IF-RL을 해야 보상 해킹에 덜 취약하다</td>
+<td>§4.4.2, §4.4.3, 표 5</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>수학 RL의 향상은 길이 확장(24K → 32K → 40K)에서 나오고, 어려운 AIME 문항 정확도가 30 → 40%로 오른다</td>
+<td>§4.5.2, 그림 4</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>표의 화살표(직전 단계 대비 변화)와 표 1의 화살표(SFT 대비)가 표 사이에서 일치한다</td>
+<td>표 1, 4–8</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계(논문이 적은 것과 적지 않은 것)</h2>
+<p>논문이 직접 적은 한계:</p>
+<ul>
+<li>IFEval이 RLHF에서 12–21점 떨어지는 원인으로 RLHF 프롬프트와 IFEval 시험 프롬프트의 &quot;피할 수 없는 의미 겹침&quot;과 RM과 검증기의 충돌을 든다(§4.3.3).</li>
+<li>IF-RL은 ArenaHard를 낮춘다. 통합 모델이 사고 전용보다 균형이 낫다고 한다(§4.4.3).</li>
+<li>Math RL, Code RL, SWE RL의 다른 도메인 영향은 &quot;평가 변동과 체크포인트 선택으로 설명된다&quot;고 한다(§4.5.3, §4.6.3, §4.7.3). 이 말은 변동이 있다는 인정이지만 크기는 주지 않는다.</li>
+<li>코드 RL은 온도에 민감하고 높은 온도는 엔트로피 폭발을 부른다(§5.2).</li>
+<li>14B-Thinking만 학습했다(자원 제약, §3.4).</li>
+<li>모델이 구성적·상호작용 문제에 약하고 같은 대회 안에서도 편차가 크다(부록 E).</li>
+</ul>
+<p>논문이 적지 않은 것(우리가 <code>03</code>, <code>04</code>에서 다룸):</p>
+<ul>
+<li>학습 시드 반복이 없다. 단계마다 실행이 하나이고 시드·분산 표시가 없다.</li>
+<li>체크포인트를 고르는 기준과 사용한 자료가 없다. AIME 24·25와 LCB를 학습 중 감시하고(그림 4, 6) 표 10·11은 &quot;붕괴 전 최고 체크포인트&quot;를 방법별로 골랐다.</li>
+<li>Cascade를 같은 예산의 <strong>혼합 RL</strong>과 비교한 실험이 없다. 순서 절제도 수치 없는 서술뿐이다(§4.4.2, §4.5.2).</li>
+<li>벤치마크 표본 오차 구간이 없다. 점수가 1점 안팎으로 움직여도 방향 화살표(↑, ↓)로 보고한다.</li>
+<li>표 1의 기준선은 공식 보고치라 프로토콜이 다르다.</li>
+<li>학습 코드가 없다. 학습 데이터와 체크포인트는 공개했다.</li>
+</ul>
+<h2>6. 라이선스와 판본</h2>
+<ul>
+<li>arXiv abs: CC BY 4.0(2026-12-24 확인). 그러나 <strong>분석 판 PDF 첫 쪽에 &quot;© 2026 NVIDIA. All rights reserved.&quot; 고지가 있다.</strong> 그래서 공개본에 논문 그림을 넣지 않는다(README의 &quot;라이선스와 공개 범위&quot;).</li>
+<li>학회: NeurIPS 2026 구두 발표(채택 결정 &quot;Accept (oral)&quot;, 세션 &quot;Orals 2A LLM Training, Scaling &amp; Efficient Reasoning&quot;, OpenReview forum 96v36aMNTx). 2026-12-24에 neurips.cc 공식 목록 JSON에서 제목과 저자 12명이 일치하는 것을 확인했습니다(<code>https://neurips.cc/virtual/2026/oral/155023</code>, 같은 논문의 포스터 항목 155022도 있음).</li>
+<li>모델 가중치 라이선스: NVIDIA Open Model License(Hugging Face 카드). 데이터는 CC BY 4.0이 대부분이고 IF 데이터는 ODC-BY.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: Nemotron-Cascade</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>선행</th>
+<th>이 논문이 가져온 것 / 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>규칙 보상 RL로 긴 추론</td>
+<td>DeepSeek-R1(Guo 외 2025, arXiv:2501.12948)</td>
+<td>GRPO + 검증 가능한 보상. R1은 도메인 프롬프트를 섞어 한 번에 학습하고 Cascade는 도메인별로 순서대로 학습한다(§1)</td>
+</tr>
+<tr>
+<td>수학 → 코드 이어 붙이기</td>
+<td>AceReason-Nemotron(Chen 외 2025)</td>
+<td>직접 선행. &quot;수학 RL 뒤 코드 RL이 수학을 깎지 않는다&quot;를 두 도메인에서 확인한 같은 그룹의 이전 연구(§1). 엄격한 on-policy, KL 제거, 길이 확장, 코드 보상의 가이드를 그대로 쓴다(§4.1.2, §4.5.2, §4.6)</td>
+</tr>
+<tr>
+<td>GRPO 변형</td>
+<td>DAPO(Yu 외 2025), Dr. GRPO</td>
+<td>토큰 단위 손실과 동적 필터링(에폭 단위 변형)(§4.1.2, §4.5.2). KL 항 제거로 REINFORCE + 그룹 정규화 이점이 된다</td>
+</tr>
+<tr>
+<td>통합 사고·비사고 모델</td>
+<td>Qwen3(Yang 외 2025), DeepSeek-V3.1, Llama-Nemotron</td>
+<td><code>/think</code>, <code>/no_think</code> 사용자 턴 플래그로 대화 중에도 전환(§3.1.2). 다른 점은 같은 프롬프트에 두 모드의 병렬 응답을 SFT에 쓰고 RLHF를 모드 반반으로 하는 것(§1, §6.1)</td>
+</tr>
+<tr>
+<td>RLHF를 추론 모델에</td>
+<td>Ouyang 외 2022(InstructGPT), HelpSteer2·3, Bradley–Terry RM</td>
+<td>72B 스칼라 RM을 쓰고 수학·코드 프롬프트를 뺀 RLHF를 <strong>첫 단계</strong>로 둔다는 순서가 새로움(§4.3)</td>
+</tr>
+<tr>
+<td>SWE-bench의 비에이전트 방법</td>
+<td>Agentless(Xia 외 2024)</td>
+<td>위치 찾기, 수리, 패치 검증의 3단계 틀과 재현 테스트 선택을 쓴다(§3.3, §7). 새로운 점은 RL 보상을 실행 없이 정답 패치 유사도로 주는 것</td>
+</tr>
+<tr>
+<td>시험 시점 선택</td>
+<td>Tail-10(Fu 외 2025), 다수결</td>
+<td>IOI 후보 선택(§5.1), SWE best@k(§7.4)</td>
+</tr>
+<tr>
+<td>경쟁 코딩 평가</td>
+<td>LiveCodeBench, LiveCodeBench Pro</td>
+<td>Elo는 LCB Pro의 대회 순위로 구한 값(부록 E)</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처를 정리하면 새 방법은 하나(도메인 순서를 일반 → 특수로 고정한 Cascade), 나머지는 AceReason-Nemotron과 공개 레시피의 결합입니다. 논문도 &quot;scale up the cascaded paradigm&quot;이라고 자기 위치를 적습니다(§1).</p>
+<h2>2. 가까운 대안과 이 논문이 비교하지 않은 것</h2>
+<ul>
+<li><strong>혼합 도메인 RL</strong>(DeepSeek-R1, Qwen3): 이 논문은 이들과 점수를 나란히 놓지만(표 1) 같은 기반, 같은 SFT, 같은 RL 예산에서 Cascade와 혼합을 비교하지 않습니다. 따라서 &quot;Cascade가 낫다&quot;는 지지되지 않고 &quot;Cascade로도 이 수준이 나온다&quot;만 지지됩니다.</li>
+<li><strong>모델 병합이나 전문가 증류로 도메인을 합치기</strong>: 비교 없음.</li>
+<li><strong>단계 순서</strong>: RLHF와 IF-RL을 뒤집은 실험은 &quot;much worse&quot;라는 문장만 있고(§4.4.2), 수학 RL을 RLHF 직후에 한 것은 &quot;very similar&quot;라는 문장만 있습니다(§4.5). 수치가 없습니다.</li>
+</ul>
+<h2>3. 공개 자료 표 (2026-12-24, 크기는 Hugging Face API의 파일 크기 합)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델 <code>nvidia/Nemotron-Cascade-8B</code>, <code>-8B-Thinking</code>, <code>-14B-Thinking</code></td>
+<td>NVIDIA Open Model License</td>
+<td>가중치(받지 않음)</td>
+<td>마지막 수정 2026-01-01. 좋아요 74, 41, 115</td>
+</tr>
+<tr>
+<td><code>nvidia/Nemotron-Cascade-8B-Intermediate-ckpts</code></td>
+<td>같음</td>
+<td>8B 통합 모델의 단계별 체크포인트 여러 개(받지 않음)</td>
+<td>단계별 평가를 재현할 수 있는 재료</td>
+</tr>
+<tr>
+<td><code>nvidia/Qwen2.5-CascadeRL-RM-72B</code></td>
+<td>같음</td>
+<td>72B(받지 않음)</td>
+<td>RLHF 보상 모델</td>
+</tr>
+<tr>
+<td>데이터 <code>Nemotron-Cascade-RL-Math</code></td>
+<td>CC BY 4.0</td>
+<td>6.5 MB</td>
+<td>수학 RL 프롬프트</td>
+</tr>
+<tr>
+<td><code>-RL-RLHF</code></td>
+<td>CC BY 4.0</td>
+<td>17.7 MB</td>
+<td>RLHF 프롬프트</td>
+</tr>
+<tr>
+<td><code>-RL-Instruction-Following</code></td>
+<td>ODC-BY</td>
+<td>24.1 MB</td>
+<td>IF-RL</td>
+</tr>
+<tr>
+<td><code>-RL-SWE</code></td>
+<td>CC BY 4.0</td>
+<td>31.3 GB</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td><code>-RM-Training</code></td>
+<td>CC BY 4.0</td>
+<td>0.76 GB</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td><code>-SFT-Stage-1</code>, <code>-Stage-2</code>, <code>-SFT-SWE</code></td>
+<td>CC BY 4.0</td>
+<td>111 GB, 185 GB, 6.8 GB</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>학습 코드 저장소 없음</td>
+<td></td>
+<td>NVIDIA-NeMo/Nemotron(Apache-2.0, 별 2,760, 마지막 push 2026-12-22, 커밋 <code>3342218</code>)은 레시피·쿡북 허브이고 저장소 경로에서 Cascade 학습 코드를 찾지 못했습니다(경로 이름 검색 기준, 파일 내용은 검색하지 않음)</td>
+</tr>
+</tbody>
+</table>
+<p>이 맥에서는 학습 데이터를 받지 않았습니다(작은 RL 데이터 세 개는 후속 점검 후보로 남겼습니다). 문항별 평가 결과는 공개돼 있지 않습니다.</p>
+<h2>4. 이 저장소의 관련 분석과의 관계</h2>
+<ul>
+<li><code>deepseek_r1/</code>(검증 모드): R1이 RL 학습 곡선과 벤치마크를 단일 실행으로 보고하고 AIME 2024를 개발 세트로 쓴 점(그 카드의 단서)이 Cascade와 같은 구조입니다. 차이는 R1이 규칙 보상만 쓰는 반면 Cascade는 RM과 규칙 보상을 순서로 이어 붙이는 것입니다.</li>
+<li><code>fission_grpo/</code>(검증 모드): 같은 GRPO 계열이지만 도구 호출 회복이라는 다른 과제입니다. 문항별 결과가 없을 때 짝 비교를 &quot;가능한 범위&quot;로 내는 방식을 그 분석에서 썼고, 이 논문에서도 짝 상관 가정(<code>03</code> §2)으로 같은 처리를 했습니다.</li>
+<li><code>ttc_scaling/</code>: 시험 시점 계산의 효과가 난이도에 달려 있다는 관점. Nemotron-Cascade의 IOI 라운드 생성, SWE best@k는 검증기 기반 후보 선택이라 같은 계열입니다.</li>
+<li><code>agentless/</code>, <code>swebench_test_overfitting/</code>, <code>paichecker/</code>, <code>utboost/</code>, <code>swebench_illusion/</code>: 이 논문의 SWE 부분이 기대는 틀(Agentless)과 그 평가 오라클의 한계. 특히 생성 재현 테스트로 거른 패치의 상당수(<code>swebench_test_overfitting</code>의 21.8%)가 숨은 테스트에서 실패한다는 결과는 §7.4의 best@k 선택 단계에 그대로 적용되는 단서입니다.</li>
+<li><code>reward_hacking_definition/</code>, <code>hack_verifiable_envs/</code>, <code>countdown_code/</code>, <code>reasoning_judges_posttrain/</code>, <code>rubric_artifacts/</code>: 대리 보상 최적화와 해킹. Cascade의 7B RM 길이 해킹(§6.2)과 SWE 보상(정답 패치 유사도, §4.7.2)이 이 틀의 사례입니다. 논문은 두 경우 모두 해킹을 직접 측정하지 않았습니다.</li>
+<li><code>statistical_precipice/</code>, <code>eval_error_bars/</code>, <code>quantifying_variance/</code>, <code>little_power/</code>: 소수 실행과 작은 벤치마크에서 점추정만 보고하는 관행에 대한 처방. 이 논문의 표 2–8이 정확히 그 경우입니다(<code>03</code> §2).</li>
+<li><code>kaplan_scaling/</code>: §4.2.2가 RM 규모에서 Kaplan 법칙이 성립한다고 주장합니다. 점 네 개(<code>03</code> §6).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검: Nemotron-Cascade</h1>
+<p>입력은 논문 표 1–13, 21, 22의 인쇄 수치뿐입니다(<code>analysis/tables.py</code>, <code>elo_rounds_*.json</code>에 옮겨 적음). 문항별 결과 파일과 학습 시드별 결과가 없으므로 표본 오차는 <strong>가정에 따른 범위</strong>로 냅니다. 계산은 <code>analysis/recompute.py</code>(numpy, 결정적, Elo 부트스트랩은 시드 0)이고 결과는 <code>recompute_results.json</code>입니다. 모델 추론, 학습, 몬테카를로, 설치, API 호출은 하지 않았습니다(실행 1초 안팎, 메모리 12 MB).</p>
+<h2>1. 표 전사와 내부 정합</h2>
+<table>
+<thead>
+<tr>
+<th>검사</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 4–8의 화살표(직전 단계 대비) 165개(모델 3 × 벤치마크 11 × 단계 5)를 표 2, 4–8의 값 차이로 다시 계산</td>
+<td>158개 일치. <strong>7개가 0.1 이상 다름.</strong> 그중 4개는 반올림 수준(0.1): 8B-사고 GPQA RLHF(3.1 대 3.0), 8B-사고 IFEval Math(1.4 대 1.3), 14B GPQA Math(−2.5 대 −2.6), 14B AIME24 Math(1.2 대 1.3). <strong>3개는 반올림으로 설명되지 않음, 모두 14B-Thinking의 RLHF 열(표 4)</strong>: ArenaHard +19.2(값 차이 93.1 − 76.9 = +16.2), IFEval −12.4(56.2 − 69.8 = −13.6), IFBench +1.9(25.6 − 24.3 = +1.3). 화살표로 거꾸로 풀면 SFT 값이 73.9, 68.6, 23.7이어야 해서 표 2(76.9, 69.8, 24.3)와 다른 체크포인트 값으로 보입니다</td>
+</tr>
+<tr>
+<td>표 1의 Nemotron-Cascade 열(8B 통합, 14B) 최종값 22개와 표 8</td>
+<td>22개 모두 일치</td>
+</tr>
+<tr>
+<td>표 1의 ↑ 화살표 22개 = 표 8 최종값 − 표 2 SFT값</td>
+<td>22개 모두 일치(14B ArenaHard ↑12.6은 89.5 − 76.9로 표 2 기준이라 표 4와 3.0 어긋남)</td>
+</tr>
+<tr>
+<td>표 3의 Overall = 네 부문 평균</td>
+<td>7행 모두 소수 둘째 자리까지 일치</td>
+</tr>
+<tr>
+<td>표 12의 조건 3(의미, 성형 없음)과 표 13의 24K 조건</td>
+<td>같은 네 수(43.0, 58.6, 42.3, 56.4). 같은 실행을 재사용했습니다(두 표가 독립 실행이 아님)</td>
+</tr>
+<tr>
+<td>v1과 v2</td>
+<td>표 1, 2, 4–8의 수치 행이 같음. 위의 불일치 3개는 두 판 모두에 있음</td>
+</tr>
+</tbody>
+</table>
+<p>표 4 14B 열의 불일치는 결론을 바꾸지 않습니다(ArenaHard 향상이 +16.2와 +19.2 모두 큼). 다만 SFT 체크포인트가 중간에 바뀌었음을 시사하고, 표 1의 ↑ 값(SFT 대비 향상)이 어느 SFT에 대한 것인지 모호합니다.</p>
+<h2>2. 표본 오차 모형</h2>
+<p>점수 p, 문항 n개, 문항당 표본 k개(avg@k)일 때 평균의 분산은 (1/n)[τ² + (p(1−p) − τ²)/k]입니다. τ²는 문항별 정답 확률의 분산이고 0 ≤ τ² ≤ p(1−p)입니다. 문항별 결과가 없어 τ²를 모르므로 양 끝을 봅니다.</p>
+<ul>
+<li><strong>A(바닥):</strong> τ² = 0. 모든 문항이 같은 난이도이고 표본 잡음만 있다. 두 점수의 차이가 가질 수 있는 가장 작은 오차: MDD_A = 1.96·√(2p(1−p)/(nk)).</li>
+<li><strong>B(천장):</strong> τ² = p(1−p). 문항이 0 또는 1로 갈려 있고 k를 늘려도 오차가 줄지 않는다. 같은 문항을 쓰는 두 체크포인트의 문항별 상관을 ρ = 0.9로 두면 MDD_B = 1.96·√(2p(1−p)(1−ρ)/n). (ρ = 0.95도 <code>recompute_results.json</code>에 있음)</li>
+<li>변화량 |Δ|가 두 MDD보다 모두 크면 &quot;표본 오차 위&quot;, 둘보다 모두 작으면 &quot;안&quot;, 사이이면 &quot;가정에 따라 다름&quot;으로 부릅니다. 이 기준은 <strong>평가 변동만</strong> 잡습니다. 학습 시드 변동은 더 얹어야 하는데 논문에 시드가 하나뿐이라 더할 수 없습니다. 그래서 &quot;표본 오차 위&quot;여도 그 변화가 학습 한 번의 결과일 뿐이라는 단서가 남습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>n</th>
+<th>k</th>
+<th>최종 점수 평균</th>
+<th>SE 바닥–천장</th>
+<th>MDD_A</th>
+<th>MDD_B(ρ 0.9)</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU</td>
+<td>14,079</td>
+<td>1</td>
+<td>84.3</td>
+<td>0.31</td>
+<td>0.85</td>
+<td>0.27</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>MMLU-Pro</td>
+<td>12,000</td>
+<td>1</td>
+<td>76.1</td>
+<td>0.39</td>
+<td>1.08</td>
+<td>0.34</td>
+<td>부록 B(&quot;12,000+&quot;, 하한으로 둠)</td>
+</tr>
+<tr>
+<td>GPQA-D</td>
+<td>198</td>
+<td>8</td>
+<td>67.6</td>
+<td>1.18–3.33</td>
+<td>3.26</td>
+<td>2.92</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>ArenaHard</td>
+<td>500</td>
+<td>1</td>
+<td>87.7</td>
+<td>1.47</td>
+<td>4.07</td>
+<td>1.29</td>
+<td>부록 B(k는 논문에 없어 1로 가정)</td>
+</tr>
+<tr>
+<td>IFEval</td>
+<td>541</td>
+<td>8</td>
+<td>85.3</td>
+<td>0.54–1.52</td>
+<td>1.49</td>
+<td>1.34</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>IFBench</td>
+<td>294</td>
+<td>8</td>
+<td>41.3</td>
+<td>1.02–2.87</td>
+<td>2.81</td>
+<td>2.52</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>AIME24</td>
+<td>30</td>
+<td>64</td>
+<td>89.3</td>
+<td>0.70–5.64</td>
+<td>1.95</td>
+<td>4.94</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>AIME25</td>
+<td>30</td>
+<td>64</td>
+<td>81.6</td>
+<td>0.88–7.07</td>
+<td>2.45</td>
+<td>6.20</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>LCB v5</td>
+<td>279</td>
+<td>8</td>
+<td>75.4</td>
+<td>0.91–2.58</td>
+<td>2.53</td>
+<td>2.26</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>LCB v6</td>
+<td>454</td>
+<td>8</td>
+<td>72.4</td>
+<td>0.74–2.10</td>
+<td>2.06</td>
+<td>1.84</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>SWE-V</td>
+<td>500</td>
+<td>4</td>
+<td>39.6</td>
+<td>1.09–2.19</td>
+<td>3.03</td>
+<td>1.92</td>
+<td>부록 B</td>
+</tr>
+</tbody>
+</table>
+<p>(SE 열은 최종 점수 세 모델 평균에서 계산. MDD는 변화 한 쌍마다 그 쌍의 평균 점수로 다시 계산해 §3에 썼습니다.) AIME는 30문항이라 k를 64로 늘려도 천장 오차는 6점 안팎입니다. 문항이 늘지 않기 때문입니다. ArenaHard는 판정자 GPT-4-turbo의 문항별 승률(0–1)이고 위 모형의 상한(p(1−p))은 그대로 성립합니다.</p>
+<h2>3. 단계별 변화는 표본 오차 위인가</h2>
+<p>165개 변화(표 4–8, 모델 3 × 벤치마크 11 × 단계 5): <strong>위 45, 가정에 따라 다름 30, 안 90.</strong></p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>위</th>
+<th>가정에 따라 다름</th>
+<th>안</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RLHF</td>
+<td>18</td>
+<td>9</td>
+<td>6</td>
+</tr>
+<tr>
+<td>IF-RL</td>
+<td>9</td>
+<td>5</td>
+<td>19</td>
+</tr>
+<tr>
+<td>Math RL</td>
+<td>5</td>
+<td>7</td>
+<td>21</td>
+</tr>
+<tr>
+<td>Code RL</td>
+<td>10</td>
+<td>5</td>
+<td>18</td>
+</tr>
+<tr>
+<td>SWE RL</td>
+<td>3</td>
+<td>4</td>
+<td>26</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표적 단계의 변화(24개: 단계가 직접 겨냥한 벤치마크)는 20개가 &quot;위&quot;</strong>, 2개가 &quot;가정에 따라 다름&quot;, 2개가 &quot;안&quot;입니다. 안인 것은 14B의 Math RL(AIME24 +1.2, AIME25 +1.0, 시작이 이미 89.2와 82.3), 가정에 따라 다른 것은 8B의 AIME24(+4.6, +4.0)입니다. 8B의 AIME25(+7.9, +6.7)는 &quot;위&quot;입니다. 즉 <strong>목표로 삼은 도메인의 향상은 표본 오차를 넘고</strong>, 이 결과는 논문의 방법이 &quot;겨냥한 곳을 올린다&quot;는 점을 지지합니다.</li>
+<li>표적이 아닌 곳의 변화 141개 중 40개가 |Δ| ≥ 2.0이고(RLHF 단계 21개, 이후 단계 19개), 평균 절댓값은 1.88, 중앙값 0.8, 최대 20.8입니다(IFEval, RLHF 단계). 표적 변화 평균은 +11.1입니다.</li>
+</ul>
+<p><img src="figures/own_delta_heatmap.png" alt="단계별 변화량과 표본 오차 판정" /></p>
+<h2>4. &quot;뒤 단계가 앞 도메인을 깎지 않는다&quot;(C1)</h2>
+<p>RLHF 이후 단계에서 표적이 아닌 벤치마크의 변화 111개 가운데 <strong>−2.0 이하는 11개</strong>(10%)이고, 그중 두 가정에서 모두 표본 오차 위인 것은 2개(8B 통합 MMLU-Pro가 IF-RL에서 −3.3, 14B IFEval이 Code RL에서 −2.5)입니다. 같은 111개 중 +2.0 이상은 8개입니다. 방향이 한쪽으로 쏠리지 않아 &quot;대부분 노이즈 수준의 흔들림&quot;이라는 논문의 서술(§4.5.3, §4.6.3, §4.7.3)은 대체로 지지됩니다.</p>
+<p>그러나 &quot;앞 도메인에서 얻은 성능&quot;을 기준으로 다시 보면(표적 단계 직후 값 → 최종 값):</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크(표적 단계)</th>
+<th>8B 사고</th>
+<th>8B 통합</th>
+<th>14B 사고</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ArenaHard (RLHF 직후 → 최종)</td>
+<td>89.9 → 85.8 (−4.1)</td>
+<td>90.1 → 87.9 (−2.2)</td>
+<td>93.1 → 89.5 (−3.6)</td>
+<td>세 모델 모두 하락. MDD_A 3.5–4.1, MDD_B 1.1–1.3이라 가정에 따라 다름. 얻은 향상 중 유지한 비율 77.5%, 89.1%, 77.8%. 하락은 IF-RL(−2.1 ~ −3.6)에서 대부분 생김</td>
+</tr>
+<tr>
+<td>IFEval (IF-RL 직후)</td>
+<td>83.3 → 83.7</td>
+<td>90.4 → 90.2</td>
+<td>81.3 → 81.9</td>
+<td>유지</td>
+</tr>
+<tr>
+<td>IFBench (IF-RL 직후)</td>
+<td>42.1 → 41.4</td>
+<td>40.5 → 40.8</td>
+<td>40.4 → 41.7</td>
+<td>유지(중간에 최대 −2.4, 회복)</td>
+</tr>
+<tr>
+<td>AIME24 (Math 직후)</td>
+<td>90.2 → 88.8</td>
+<td>90.2 → 89.5</td>
+<td>90.4 → 89.7</td>
+<td>−0.7 ~ −1.4, 표본 오차 안(MDD_B 4.8)</td>
+</tr>
+<tr>
+<td>AIME25 (Math 직후)</td>
+<td>80.2 → 81.4</td>
+<td>81.9 → 80.1</td>
+<td>83.3 → 83.3</td>
+<td>안</td>
+</tr>
+<tr>
+<td>LCB v5 (Code 직후)</td>
+<td>74.3 → 74.5</td>
+<td>75.3 → 74.3</td>
+<td>78.0 → 77.5</td>
+<td>안</td>
+</tr>
+<tr>
+<td>LCB v6 (Code 직후)</td>
+<td>71.0 → 71.4</td>
+<td>71.5 → 71.1</td>
+<td>74.8 → 74.6</td>
+<td>안</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_stage_trajectories.png" alt="단계별 점수 궤적" /></p>
+<p>세 가지를 구분해야 합니다.</p>
+<ol>
+<li><strong>RLVR 단계끼리(수학 → 코드 → SWE)</strong> 는 앞 도메인 하락이 표본 오차 안이고 논문의 주장이 지지됩니다.</li>
+<li><strong>RLHF → IF-RL</strong> 에서는 ArenaHard가 한 번에 −2.1 ~ −3.6, 8B 통합 MMLU-Pro가 −3.3 떨어집니다. 논문은 이를 인정합니다(§4.1.1 iii, §4.4.3). &quot;거의 깎지 않는다&quot;는 말은 이 전이에서는 약합니다.</li>
+<li><strong>RLHF 단계가 IFEval을 −20.8, −20.7, −13.6 떨어뜨립니다(표 4).</strong> 이 하락은 다음 단계 IF-RL이 IFEval 자체를 겨냥해 회복합니다. 최종값이 SFT보다 +17.0, +19.6, +11.5 높아서 그림 1 같은 단일 궤적(LCB v6)에서는 보이지 않는 큰 중간 망각입니다. 논문은 원인으로 RLHF와 IFEval 시험 프롬프트의 의미 겹침과 RM이 보상하는 선호 응답이 엄격한 제약과 충돌하는 것(§4.3.3)을 듭니다. 두 설명 모두 검증하지 않았습니다(겹침 정도와 프롬프트별 분석이 없음). 겹침이 있다면 IFEval 점수는 오염이 아니라 시험 분포 안에서 RLHF가 반대 방향 보상을 준 셈이라, IFEval이 RLHF 전후로 −12 ~ −21 흔들리는 것은 이 벤치마크가 RM 선호에 민감하다는 뜻으로 읽는 편이 안전합니다.</li>
+</ol>
+<p>게다가 &quot;RL이 파국적 망각에 강하다&quot;(§4.1.1)는 네 가지 논거(i–iv)이고, 이를 검정하는 대조 실험(예: 같은 단계를 SFT로 하거나 재생을 넣는 경우, 충돌하는 보상 순서)은 없습니다. 이 증거는 &quot;충돌하지 않게 설계한 순서에서 하락이 작다&quot;에 한정됩니다.</p>
+<h2>5. 통합 8B = 사고 전용 8B? (C3)</h2>
+<p>표 8의 최종 차이(통합 − 사고): MMLU −0.3, MMLU-Pro +0.2, GPQA −0.2, ArenaHard +2.1, IFEval <strong>+6.5</strong>, IFBench −0.6, AIME24 +0.7, AIME25 −1.3, LCB v5 −0.2, LCB v6 −0.3, SWE-V −1.3. IFEval 외에는 모두 |Δ| ≤ 2.1이고 부호가 섞여 있습니다. 그러나 &quot;차이 없음&quot;을 말하려면 <strong>동등 한계</strong>가 필요합니다. 두 가정 중 큰 쪽의 구간 반폭을 한계로 보면 동등을 보일 수 있는 최소 한계는 MMLU 1.2, LCB v6 2.4, LCB v5 2.8, GPQA 3.5, SWE-V 4.3, AIME24 5.7, AIME25 <strong>7.6</strong>, ArenaHard 6.3입니다. 즉 AIME에서는 ±7점 이내라고만 말할 수 있고 &quot;성능 차이가 없다&quot;(초록)는 지지되지 않습니다. 표 2(SFT 후)에서는 SWE-V가 26.1 대 30.2로 4.1 벌어졌고(그 점수 수준에서 MDD_A 2.8, MDD_B 1.8) 최종 −1.3으로 좁혀집니다(논문의 §4.7.3 서술과 일치).</p>
+<h2>6. 개별 비교 주장</h2>
+<p>문항 수와 k는 우리 쪽만 알고 기준선은 k를 모르므로 비짝 z(바닥/천장)와 짝 상관 0.9 가정의 z를 함께 냅니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>z 비짝(천장)</th>
+<th>z 비짝(바닥)</th>
+<th>z 짝(ρ 0.9)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LCB v5, 14B 대 R1-0528 (77.5 대 74.8)</td>
+<td>+2.7</td>
+<td>0.75</td>
+<td>0.98</td>
+<td>2.37</td>
+<td>가정에 따라 다름</td>
+</tr>
+<tr>
+<td>LCB v6, 14B 대 R1-0528 (74.6 대 73.3)</td>
+<td>+1.3</td>
+<td>0.45</td>
+<td>0.59</td>
+<td>1.41</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td>LCB v5, 8B 대 R1-0528 (74.3 대 74.8)</td>
+<td>−0.5</td>
+<td>−0.14</td>
+<td>−0.18</td>
+<td>−0.43</td>
+<td>&quot;비슷하다&quot;는 지지</td>
+</tr>
+<tr>
+<td>SWE-V, 14B 대 DeepSWE-32B (43.1 대 42.2)</td>
+<td>+0.9</td>
+<td>0.29</td>
+<td>0.36</td>
+<td>0.91</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td>SWE-V, 14B 대 SWE-agent-LM-32B (43.1 대 40.2)</td>
+<td>+2.9</td>
+<td>0.93</td>
+<td>1.18</td>
+<td>2.94</td>
+<td>가정에 따라 다름</td>
+</tr>
+<tr>
+<td>SWE-V, 14B 대 Qwen3-14B (43.1 대 27.4)</td>
+<td>+15.7</td>
+<td>5.27</td>
+<td>6.88</td>
+<td>16.7</td>
+<td>위</td>
+</tr>
+<tr>
+<td>SWE-V, 14B 대 Ministral-3-14B (43.1 대 25.5)</td>
+<td>+17.6</td>
+<td>5.97</td>
+<td>7.85</td>
+<td>18.9</td>
+<td>위</td>
+</tr>
+<tr>
+<td>AIME25, 14B 대 Qwen3-14B (83.3 대 70.4)</td>
+<td>+12.9</td>
+<td>1.20</td>
+<td>1.54</td>
+<td>3.83</td>
+<td>가정에 따라 다름</td>
+</tr>
+<tr>
+<td>AIME25, 8B 대 R1-0528 (80.1 대 87.5)</td>
+<td>−7.4</td>
+<td>−0.78</td>
+<td>−1.21</td>
+<td>−2.49</td>
+<td>가정에 따라 다름(8B가 낮음)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;14B가 교사를 앞선다&quot;(C4)는 LCB v5, v6에서는 구별되지 않거나 가정에 달려 있습니다. LCB Pro 25Q1·25Q2 Easy·Med(표 9)는 차이가 크지만(25Q1 Easy 71.6 대 57.3, Med 16.3 대 6.7) 분할별 문항 수가 논문에 없어 구간을 못 냅니다. 비교는 14B의 64K 예산 대 R1-0528의 보고값이라 프로토콜도 다릅니다.</li>
+<li>SWE-V는 에이전트 틀이 다릅니다(이 논문은 Agentless, DeepSWE는 에이전트 학습, 별도 보고치). 14B 43.1은 DeepSWE 42.2와 SE 안입니다. &quot;32B 전문 모델보다 높다&quot;는 방향만 지지됩니다.</li>
+<li>기준선 값은 모두 &quot;공식 보고&quot;라 문항 선택, 채점기, 예산이 다를 수 있습니다(표 1 설명, §2).</li>
+</ul>
+<h2>7. 보상 모델 표 3 (C8)</h2>
+<ul>
+<li>7, 14, 32, 72B의 RewardBench Overall은 91.98, 93.22, 93.56, 95.15. 단계 차이 +1.2, <strong>+0.3</strong>, +1.6이고 log10(크기)에 대한 직선 기울기는 +2.89/decade입니다. 점이 네 개라 &quot;규모 법칙이 성립한다&quot;(Kaplan 법칙 인용)는 방향 일관성(단조 증가)일 뿐 법칙 적합이 아닙니다. 14B → 32B의 +0.3은 RewardBench(약 2,985쌍이라는 공개 구성, <strong>논문 밖 값이라 확인 필요</strong>)의 SE 약 0.5보다 작고 실행이 하나입니다.</li>
+<li>Qwen3-14B(사고 모드) RM은 Overall 46.38, Chat 29.05입니다. 쌍 비교 정확도의 우연 수준은 50%이므로 <strong>우연보다 낮습니다.</strong> 이 값은 &quot;Qwen3(사고)가 백본으로 못하다&quot;가 아니라 사고 모드에서 스칼라 헤드의 입력 형식이 맞지 않았음을 뜻합니다(비사고 모드는 91.72). 논문의 가설(&quot;추론 위주로 최적화돼서&quot;)은 이 숫자로 지지되지 않습니다. 논문 자신도 모드를 바꿔 다시 해서 개선을 확인했습니다.</li>
+<li>WorldPM-72B(94.08)가 Qwen2.5-72B-Instruct(95.15)보다 −1.1이라는 서술(초반 우위, 이후 역전)은 단계별 곡선이 없어 검증할 수 없습니다.</li>
+</ul>
+<h2>8. SWE RL 절제 표 12, 13 (C10, C11)</h2>
+<p>SWE-V 500문항, avg@4. 같은 500문항에서 초기 14B를 공통으로 쓰고 변형만 다르므로 짝 상관이 높다고 보는 B(ρ 0.9) 오차는 약 1.9, 바닥 A는 약 3.1입니다.</p>
+<ul>
+<li><strong>의미 유사도 대 어휘 유사도</strong>: 성형 있음 +0.1(정답 위치), +0.5(top-4), 성형 없음 +0.4, +1.1. 네 비교 모두 B 오차(1.9) 안입니다. &quot;의미 유사도가 낫다&quot;는 점추정의 방향일 뿐입니다.</li>
+<li><strong>보상 성형</strong>: 어휘 +0.2(정답), +0.4(top-4), 의미 −0.1, −0.2. 안입니다. 논문의 &quot;어휘에서만 성형이 돕는다&quot;는 크기가 0.2–0.4라 노이즈입니다.</li>
+<li><strong>프롬프트 길이(표 13)</strong>: 정답 위치 44.0(16K), 43.0(24K), 44.1(32K), 42.8(40K), top-4 41.6, 42.3, 42.7, 41.5. 16K → 32K는 정답 위치 +0.1, top-4 +1.1이고 32K → 40K는 −1.3, −1.2. 모두 안입니다. 논문의 &quot;16K에서 32K로 늘수록 낫고 40K는 덜 효과적&quot;(§7.3)은 지지되지 않습니다. 초기 모델 대비로는 top-4에서 24K(+3.5)와 32K(+3.9)가 B와 A 둘 다 위라 &quot;RL이 top-4 설정에서 효과가 있다&quot;는 방향만 남습니다. 최종 설정(24K, 32K)은 이 표에 근거해 고른 것이 아니라 설정 이후에 정당화된 것으로 읽힙니다.</li>
+<li>의미 유사도 보상은 Kimi-Dev-72B가 &quot;YES&quot;를 낼 확률입니다. 이 보상이 해결률 상승 없이 올라가는지(해킹)는 논문에서 확인하지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_swe_ablation.png" alt="표 12, 13 절제와 SE 범위" /></p>
+<h2>9. Codeforces Elo 재계산 (C7)</h2>
+<p>표 21(8B)과 표 22(14B 사고)의 라운드별 Elo 51개를 옮겨 평균을 다시 구했습니다. 두 표는 Round 1021, 1028의 Div.1과 Div.2 행 순서가 서로 달라서 이름으로 맞췄습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>8B</th>
+<th>14B 사고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 Elo(재계산)</td>
+<td>1789.49(표 9: 1789)</td>
+<td>1932.35(표 9: 1932)</td>
+</tr>
+<tr>
+<td>라운드 표준편차, 평균의 SE</td>
+<td>386.9, 54.2</td>
+<td>353.8, 49.5</td>
+</tr>
+<tr>
+<td>평균의 부트스트랩 95% 구간(라운드 재표집 2만회)</td>
+<td>[1683, 1893]</td>
+<td>[1835, 2027]</td>
+</tr>
+<tr>
+<td>최소–최대</td>
+<td>938–2482</td>
+<td>938–2673</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_elo_rounds.png" alt="라운드별 Elo" /></p>
+<ul>
+<li>14B − 8B의 라운드 짝 차이 평균 +142.9, SE 42.3, 부트스트랩 95% [+64.5, +229.1]. 라운드 51개 중 14B가 높은 것 19, 같은 것 26, 낮은 것 6입니다. 차이가 0이 아닌 방향은 14B 쪽이 맞지만 &quot;점수 비교&quot;의 표본 단위는 라운드 51개이고 라운드 안에서 문제 수 개(6–11)의 결과입니다.</li>
+<li><strong>라운드 종류</strong>: ICPC형(Div.3·4, Educational) 17개와 점수형 34개. 8B의 평균은 ICPC형 1782.6, 점수형 1792.9이고 14B는 <strong>ICPC형 1786.3, 점수형 2005.4</strong>입니다. 14B의 +143 중 ICPC형 라운드에서는 +3.7뿐이고 점수형에서 +212입니다. ICPC형 라운드는 모든 문제를 풀어도 인간 풀 안에서 순위 1등이라 레이팅이 1500–1730 근처에서 막힙니다(1등 순위 라운드가 8B 3개, 14B 5개). 그래서 평균 Elo는 이 한도 효과가 섞인 값이며 실제 Codeforces 레이팅과 같지 않습니다.</li>
+<li><strong>기대 패널티 식</strong> E[패널티] = (N−k)/(k+1)을 N = 8, k = 1…8의 모든 조합(정답 위치 조합)으로 정확히 열거해 확인했습니다(3.5, 2, 1.25, 0.8, 0.5, 2/7, 1/8, 0). 식은 맞습니다.</li>
+<li><strong>순위-Elo 식</strong>: 인쇄된 식은 m = Σᵢ 1/(1 + 10^((R_model − Rᵢ)/400))입니다(n명). 우변은 (0, n) 범위인데 본문은 1 ≤ m ≤ n+1이라고 씁니다. 표준 정의(순위 = 1 + 나를 이길 확률의 합)로 쓰면 m = 1이 될 때 R이 발산하고, 인쇄된 꼴은 m = 1에서도 유한한 R를 줍니다. 표의 순위 1 라운드의 Elo는 1503, 1522, 1699, 2200으로 유한하므로 저자 구현은 인쇄된 꼴에 가깝지만, 상한 처리 규칙은 본문에 없습니다.</li>
+<li>14B 대 8B 비교는 둘 다 N = 8, 128K 예산이라 같은 조건입니다(표 9의 다른 모델의 Elo가 어떤 조건인지는 논문에 적혀 있지 않습니다).</li>
+</ul>
+<h2>10. IOI 2025 (C6)</h2>
+<p>총점 343.37, 은메달 기준 338.01, 금메달 438.30, 동메달 252.00(그림 5). 은메달 기준과의 차이는 <strong>5.36점</strong>이고 은-금 간격 100.29점의 5.3%입니다. 실행은 한 번이며 시드 변동이 없습니다. 파이프라인은 서브태스크마다 라운드당 후보 20개, 최대 50라운드(문제당 공식 제출 50회)이고 <strong>공식 채점 판정을 다음 라운드 프롬프트에 되먹임</strong>합니다. IOI 규칙이 허용하는 구조이지만 생성 횟수 제한이 없고(최대 1000), 같은 문제를 반복해 맞히는 구조라 &quot;같은 파이프라인을 한 번 더 돌렸을 때 은메달을 다시 넘는가&quot;는 모릅니다. 문제 2 Triples의 90.37점과 OpenAI 내부 금메달 모델 75.29, DeepSeek-V3.2-Speciale 82점은 제출 횟수, 생성 횟수, 도구가 다른 보고라 같은 조건의 비교가 아닙니다.</p>
+<h2>11. 체크포인트 선택, 시드, 순서 절제</h2>
+<ul>
+<li>학습 실행은 단계마다 하나이고 시드 반복이 없습니다. 표 2, 4–8의 화살표(↑, ↓)는 학습 변동을 포함하지 않으며 논문은 &quot;평가 변동과 체크포인트 선택&quot;으로 설명합니다(§4.5.3). 어느 체크포인트를 단계 결과로 썼는지(마지막, 시험 자료 최고 등) 적혀 있지 않습니다.</li>
+<li>AIME24·25와 LCB v5를 학습 곡선으로 감시했고(그림 4, 6), 수학 RL을 &quot;AIME24에서 500단계 안에 약 90%&quot;라고 결과를 요약합니다(§4.5.2). 즉 시험 벤치마크로 학습을 조정했을 가능성이 열려 있습니다. 또한 AIME 문항을 &quot;초기 체크포인트의 정답률로&quot; 쉬움·중간·어려움으로 나누고(§4.5.2 각주 1) &quot;어려운 문항 정확도가 30에서 40%로&quot; 오른다고 쓰는데, 어려운 문항 수가 적혀 있지 않아 AIME 60문항 가운데 일부(예: 12문항이면 +10점은 1.2문항)에서의 변화입니다.</li>
+<li>표 10, 11은 &quot;방법마다 학습 궤적에서 붕괴 전 최고 체크포인트&quot;를 골랐고 선택 기준 지표가 시험 벤치마크(ArenaHard, LCB, AIME)입니다. 선택 편향이 있습니다.</li>
+<li>순서 절제와 Cascade 대 혼합 RL 비교는 수치가 없습니다. 이 저장소의 분석 틀로는 &quot;비교 대상이 빠진 주장&quot;으로 분류합니다(<code>04</code> C12).</li>
+</ul>
+<h2>12. 실행 기록</h2>
+<ul>
+<li>스크립트: <code>analysis/tables.py</code>(표 전사), <code>analysis/recompute.py</code>, <code>analysis/plot_figures.py</code>. 결과: <code>analysis/recompute_results.json</code>.</li>
+<li>입력은 모두 논문 PDF에서 옮긴 숫자입니다. Elo 라운드 표는 <code>pdftotext -layout</code>으로 읽어 정규식으로 51행씩 뽑았고 평균이 표 9와 일치해 읽기를 검증했습니다.</li>
+<li>그래프 4장은 <code>report/figures/own_*.png</code>(우리가 그린 것, 논문 그림 아님).</li>
+<li>memguard 1024, BLAS 스레드 1, 피크 12 MB.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증: Nemotron-Cascade</h1>
+<p>공식 학습 코드가 공개돼 있지 않아(<code>02</code> §3) 코드 대조는 하지 못했고, <code>01</code> §4의 주장 C1–C15를 논문의 인쇄 수치와 <code>03</code>의 재계산으로 검증합니다. 판정어: <strong>지지</strong>(재계산과 통계로 뒷받침), <strong>부분 지지</strong>(방향은 지지, 크기나 일반성은 아님), <strong>표본 오차 안</strong>(점추정은 맞지만 구별되지 않음), <strong>근거 없음</strong>(논문에 수치가 없어 검증 불가), <strong>어긋남</strong>(논문 안의 값과 맞지 않음). 모든 판정은 <strong>학습 실행이 단계마다 하나</strong>라는 전제 위에 있고, 시드 변동은 어느 판정에도 들어 있지 않습니다.</p>
+<h2>C1. 뒤 단계가 앞 도메인을 깎지 않는다 (초록, §4.1.1) → 부분 지지</h2>
+<ul>
+<li>지지: RLHF 이후 단계에서 표적이 아닌 벤치마크 변화 111개 중 −2.0 이하는 11개(10%)이고 그중 두 가정 모두에서 표본 오차 위는 2개(<code>03</code> §4). RLVR 단계끼리(Math → Code → SWE)의 앞 도메인 점수 변화는 AIME −1.4 ~ +1.2, LCB −1.0 ~ +0.4로 표본 오차 안입니다.</li>
+<li>지지하지 못하는 것: (1) RLHF → IF-RL에서 ArenaHard −2.1 ~ −3.6, 8B 통합 MMLU-Pro −3.3. ArenaHard는 RLHF가 얻은 향상의 77.5%, 89.1%, 77.8%만 최종에 남습니다. (2) RLHF가 IFEval을 −20.8, −20.7, −13.6 떨어뜨리고 IF-RL이 겨냥해 회복합니다. 최종 값만 보면 숨겨지는 큰 중간 망각입니다. (3) &quot;RL은 망각에 강하다&quot;의 네 논거(§4.1.1 i–iv)는 주장이고 이를 검정하는 대조(재생 포함 SFT, 충돌하는 순서)는 없습니다.</li>
+<li>단서: 그림 1(14B LCB v6 궤적)은 한 벤치마크의 단일 곡선이고 표 1의 헤드라인은 최종값입니다. ArenaHard처럼 직접 겨냥하는 단계가 앞에 있고 뒤에서 깎인 벤치마크가 일반 주장의 반례입니다.</li>
+</ul>
+<h2>C2. RLHF를 먼저 하면 추론이 오른다 (§4.3.2, §5.3, 표 4) → 부분 지지</h2>
+<ul>
+<li>RLHF 단계 후 LCB v5·v6 +9.1 ~ +11.0은 표본 오차 위(MDD 약 2), SWE-V +2.1 ~ +4.3(14B만 위, 8B 통합은 가정에 따라 다름), AIME +0.7 ~ +3.5는 안이거나 가정에 따라 다름(MDD_B 5–6), GPQA +3.0 ~ +3.3은 가정에 따라 다름. 즉 코드는 지지, 수학은 구별 안 됨입니다.</li>
+<li>대조가 없습니다. RLHF를 건너뛰고 같은 단계 수의 Math RL, Code RL을 한 학습이 표에 없습니다. 순서 반대 실험은 &quot;early study&quot;로만 언급(§4.5.2). LCB +10 같은 큰 향상은 응답을 줄이고 반복을 없애는 길이·형식 효과일 수 있습니다. SFT 모델은 길게 쓰고(§4.5.2: 32K에서 AIME 미완료 15–20%) 평가 예산이 64K입니다. 이 가설을 가르는 측정(SFT와 RLHF 체크포인트의 64K 절단률)이 논문에 없고, 그림 8의 토큰 수 감소는 그림이라 재계산하지 못했습니다.</li>
+</ul>
+<h2>C3. 통합 8B는 사고 전용과 성능 차이가 없다 (v2 초록, §3.4, 표 8) → 표본 오차 안, &quot;없다&quot;는 지지되지 않음</h2>
+<p>IFEval을 뺀 10개 벤치마크의 최종 차이가 |Δ| ≤ 2.1입니다(<code>03</code> §5). 그러나 동등 한계로 보면 AIME는 ±5.7(24), ±7.6(25), SWE-V ±4.3이라 &quot;차이 없음&quot;이 아니라 &quot;이 크기보다 작은 차이는 보이지 않음&quot;입니다. IFEval은 +6.5로 통합이 높고 이는 통합이 비사고 모드에서 IF를 학습한 효과입니다(비교 조건이 다름: 사고 전용은 사고 모드 IFEval).</p>
+<h2>C4. 14B가 교사 R1-0528을 앞선다 (초록, §2, 표 9) → 표본 오차 안(LCB), LCB Pro는 큰 차이이나 구간 불가</h2>
+<p>LCB v5 +2.7과 v6 +1.3은 z가 0.4–1.0(비짝), 짝 상관 0.9에서도 2.4와 1.4입니다. 8B가 R1-0528과 &quot;비슷하다&quot;(74.3 대 74.8, 71.1 대 73.3)는 지지됩니다. LCB Pro는 25Q1 Easy 71.6 대 57.3, Med 16.3 대 6.7로 큰 차이이나 분할별 문항 수가 없습니다. 비교는 R1-0528의 보고값과 이 논문의 64K 평가라 프로토콜이 다를 수 있습니다. 교사가 만든 SFT 데이터로 학생을 만들고 RL로 앞선 것이므로 &quot;교사 대비 향상&quot;은 RL이 더한 몫이지만, 교사가 평가 예산 안에서 최적화되지 않았을 가능성(교사의 보고값)은 열려 있습니다.</p>
+<h2>C5. SWE-bench Verified 14B 43.1 &gt; DeepSWE 42.2, SWE-agent-LM 40.2 (§4.7.3, 그림 12) → 표본 오차 안</h2>
+<p>차이 +0.9와 +2.9가 SE(1.1–2.2) 안입니다(<code>03</code> §6). 에이전트 틀이 다르고(Agentless 대 에이전트 학습), 기준선은 공식 보고치입니다. 시험 시점 확장 최대 53.8%(best@k)는 생성한 재현 테스트와 회귀 테스트로 후보를 고르는 방식이라(§7.4) 선택 단계가 생성 테스트의 정확도에 의존합니다. 이 저장소의 <code>swebench_test_overfitting</code> 결과(생성 재현 테스트를 통과한 패치의 21.8%가 숨은 테스트 실패)가 같은 파이프라인 계열에 대한 단서입니다. 최종 해결률은 공식 SWE-bench 숨은 테스트로 채점되므로 점수 자체는 오라클 기준이지만 선택 단계 효과는 k와 함께 보고돼야 합니다. pass@32 57.7 대 best@32 43.6(8B)의 간격이 선택기가 못 푸는 몫입니다.</p>
+<h2>C6. IOI 2025 은메달 수준, Triples에서 OpenAI·DeepSeek보다 높음 (§5.1) → 근거 없음에 가까움</h2>
+<p>343.37은 은메달 기준 338.01을 5.36점 넘습니다(은-금 간격의 5.3%). 실행 하나, 시드 변동 없음, 공식 채점 되먹임을 쓰는 50라운드 파이프라인(<code>03</code> §10). 같은 파이프라인의 재실행 변동을 모르므로 &quot;은메달 수준&quot;은 &quot;이 한 번은 은메달 기준을 넘었다&quot;로 읽어야 합니다. Triples 90.37 대 75.29, 82는 제출·생성 조건이 달라 비교가 되지 않습니다.</p>
+<h2>C7. Codeforces Elo와 식 (부록 E, 표 9, 21, 22) → 지지(평균), 순위-Elo 식에 불일치</h2>
+<p>평균 Elo 1789.49와 1932.35가 표 21·22의 라운드값에서 재계산됩니다(표 9의 1789, 1932). 라운드 SE는 54.2와 49.5이고 짝 차이 +142.9의 부트스트랩 95% 구간 [+64.5, +229.1]입니다. 기대 패널티 식 (N−k)/(k+1)은 N = 8 전수 열거로 맞습니다. 어긋나는 점: 순위-Elo 식의 합 범위 (0, n)과 본문의 1 ≤ m ≤ n+1이 맞지 않고, ICPC형 라운드의 레이팅이 1500–1730에 막혀 평균 Elo가 한도 효과를 포함합니다(14B의 이득 +143은 점수형 라운드 +212, ICPC형 +3.7). 표 21과 22에서 Round 1021, 1028 행 순서가 뒤바뀌어 있어 이름으로 맞춰야 합니다.</p>
+<h2>C8. RM 규모 법칙, 길이 해킹, Qwen3 백본 (§4.2.2, §6.2, 표 3, 그림 10) → 부분 지지</h2>
+<ul>
+<li>단조 증가(91.98 → 93.22 → 93.56 → 95.15)는 확인, 14B → 32B +0.3은 구별 안 됨, 점 네 개라 &quot;Kaplan 법칙&quot; 적합이 아닙니다(<code>03</code> §7).</li>
+<li>Qwen3-14B(사고) RM의 Overall 46.38, Chat 29.05는 쌍 비교 우연 수준 50%보다 낮아 &quot;백본이 못하다&quot;가 아니라 설정 오류의 징후입니다. 논문의 &quot;추론 모델은 선호 정렬이 아닌 추론에 최적화돼서&quot; 설명은 이 값으로 지지되지 않습니다.</li>
+<li>7B RM의 길이 해킹은 ArenaHard의 스타일 제어 유무 차이(그림 10)와 보상-길이 곡선으로 서술합니다. 수치 표가 없어 재계산하지 못했고, ArenaHard 500문항 한 실행이라 크기는 모릅니다.</li>
+</ul>
+<h2>C9. 72B RM에서는 안정화 기법이 필요 없다 (§6.3, 표 10, 11) → 지지(동등 방향), &quot;약간 낫다&quot;는 표본 오차 안</h2>
+<p>표 11: ArenaHard 90.03 대 91.04(+1.0), LCB v5 68.59 대 68.46, v6 65.66 대 65.86, AIME24 86.20 대 86.33, AIME25 73.80 대 75.03. 모두 안입니다(ArenaHard MDD_B 1.3). 표 10의 7B RM에서 안정 단계가 350에서 950으로 늘었다는 것은 단계 수 서술이고 수치로 검증되지 않습니다. 체크포인트는 &quot;붕괴 전 최고&quot;를 방법마다 시험 벤치마크로 골랐습니다(선택 편향).</p>
+<h2>C10. 의미 유사도가 어휘 유사도보다 낫다 (§7.2, 표 12) → 표본 오차 안</h2>
+<p>네 비교에서 +0.1 ~ +1.1(SWE-V 500문항 avg@4, B 오차 1.9). 보상 성형 효과는 +0.2 ~ −0.2. 방향 서술일 뿐 크기는 구별되지 않습니다. 보상을 해킹으로 보는 분석(유사도가 오르고 해결률은 그대로인 경우)은 없습니다.</p>
+<h2>C11. SWE RL 프롬프트 길이 (§7.3, 표 13) → 표본 오차 안</h2>
+<p>16K 44.0, 24K 43.0, 32K 44.1, 40K 42.8(정답 위치)은 단조가 아니고 변화 폭이 B 오차 안입니다. 최종 설정(8B 24K, 14B 32K)을 지지하는 증거가 못 됩니다.</p>
+<h2>C12. 단계 순서가 중요하고 Cascade가 혼합 RL보다 단순하다 (§4.1, §4.4.2, §4.5) → 근거 없음</h2>
+<p>RLHF와 IF-RL을 뒤집으면 &quot;much worse&quot;, Math RL을 RLHF 직후에 해도 &quot;very similar&quot;라고만 쓰고 표가 없습니다. 같은 기반, SFT, RL 예산의 혼합 RL 기준선도 없습니다. &quot;엔지니어링 복잡도가 준다&quot;, &quot;도메인별 하이퍼파라미터를 맞춘다&quot;(초록)는 정성적 주장이고 이 논문은 비용·시간 비교를 보고하지 않습니다. 보고한 유일한 효율 수치는 코드 보상의 비동기 검증으로 배치당 시간이 1172.4초에서 416.2초로 준 것(§4.6.2)이고, 이는 순서와 무관합니다.</p>
+<h2>C13. IF-RL이 ArenaHard를 조금만 깎는다, 비사고 모드 IF-RL이 해킹에 덜 취약하다 (§4.4.2–4.4.3) → 부분 지지</h2>
+<p>ArenaHard −3.6, −2.1, −2.9(500문항, MDD_A 4, MDD_B 1.3)는 가정에 따라 다릅니다. 같은 단계에서 8B 통합 MMLU-Pro −3.3은 위입니다. 이 하락은 &quot;소폭&quot;이라는 서술과 맞고 IFEval의 +40.3과 대비됩니다. 비사고 모드 IF-RL이 해킹에 덜 취약하다는 가설은 측정이 없고(§4.4.2 &quot;We hypothesize&quot;), 사고 모드 IF-RL과의 직접 대조 수치도 없습니다.</p>
+<h2>C14. 수학 RL의 길이 확장과 어려운 문항 향상 (§4.5.2, 그림 4) → 근거 없음, 부분 지지</h2>
+<p>8B의 AIME25 +7.9, +6.7은 표본 오차 위, AIME24 +4.6, +4.0은 가정에 따라 다름, 14B는 +1.0, +1.3으로 안입니다. 길이 단계별(24K, 32K, 40K) 절제 수치가 없고 그림 4는 8B 통합 모델 한 곡선입니다. &quot;어려운 문항 30 → 40%&quot;는 문항을 초기 체크포인트의 정답률로 나눈 사후 분할이고 문항 수가 없습니다.</p>
+<h2>C15. 표의 화살표 정합 (표 1, 4–8) → 어긋남 3개</h2>
+<p>165개 화살표 중 158개가 일치하고 4개는 반올림(0.1)이며 <strong>14B-Thinking의 RLHF 열 3개(ArenaHard, IFEval, IFBench)가 표 2와 맞지 않습니다</strong>(<code>03</code> §1). 표 1의 ↑(SFT 대비)는 표 2와 22개 모두 일치합니다. 표 4의 14B 화살표는 다른 SFT 값을 기준으로 계산된 것으로 보입니다.</p>
+<h2>요약 표</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>판정</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>부분 지지</td>
+<td>111개 중 −2 이하 11, 표본 오차 위 2. ArenaHard 유지 77–89%, IFEval RLHF 중간 −13.6 ~ −20.8</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>부분 지지</td>
+<td>코드 +9 ~ +11 위, 수학 안. 대조 없음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>표본 오차 안(동등은 아님)</td>
+<td></td>
+</tr>
+<tr>
+<td>C4</td>
+<td>표본 오차 안</td>
+<td>LCB v5 +2.7, v6 +1.3, z 0.4–1.0(비짝)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>표본 오차 안</td>
+<td>+0.9, +2.9, SE 1.1–2.2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>근거 없음에 가까움</td>
+<td>은메달 기준 +5.36, 실행 1회</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>지지 + 식 불일치</td>
+<td>평균 재계산 일치, 짝 차이 +143 [65, 229], 순위식 범위 모순</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>부분 지지</td>
+<td>단조, 14B → 32B +0.3, Qwen3 사고 RM은 우연 미만</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>지지(동등)</td>
+<td>표 11 전부 안</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>표본 오차 안</td>
+<td>+0.1 ~ +1.1</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>표본 오차 안</td>
+<td>44.0, 43.0, 44.1, 42.8</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>근거 없음</td>
+<td>순서 절제 수치 없음, 혼합 RL 대조 없음</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>부분 지지</td>
+<td>ArenaHard −2.1 ~ −3.6</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>근거 없음, 부분 지지</td>
+<td>8B AIME25 위, 14B 안</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>어긋남 3</td>
+<td>14B RLHF 열</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
