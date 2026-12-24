@@ -1,0 +1,932 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NV-CoT 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Numerical Visual CoT (NV-CoT, arXiv:2602.23959) 분석 리포트</h1>
+<p class="meta">Zhao, Zhu, Zhou, Zhu, Yue, Zhang · NeurIPS 2026 구두(neurips.cc/virtual/2026/poster/150085, 확인 2026-12-24) · 분석 판 arXiv v2(23쪽, CC BY 4.0) · 인쇄된 표 재계산과 공식 코드 정적 대조(모델 추론 없음) · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> 시각 CoT의 영역 지정을 텍스트 좌표 토큰 대신 연속 4차원 좌표(가우시안·라플라스 정책, 닫힌 식 GRPO 비율)로 바꾸면 V* Bench와 HR-Bench에서 SFT는 +3.7/+2.0/+1.6, RL은 +2.6/+1.3/+1.6점(단일 zoom-in 호출) 오른다고 보고합니다.</li>
+<li><strong>이득은 문항 수 개 수준입니다:</strong> V* 단일 호출 RL의 +2.6점은 191문항 중 순증가 5문항이고, 다중 호출은 3문항입니다. 순증가 5문항 이하이면 짝지은 구성이 어떻든 정확 McNemar p &lt; 0.05가 불가능하고, 27개 쌍 비교 중 13개가 여기에 듭니다(<code>03</code> §2).</li>
+<li><strong>통제가 없습니다:</strong> 무작위·중앙·오라클 영역, 숫자 토큰 설계, 영점 헤드가 없어 &quot;연속 표현&quot; 자체의 효과를 구별할 수 없습니다. RL의 국소화 정밀도 정량 근거도 없고(IoU는 SFT만), 모든 칸이 단일 실행입니다(<code>04</code> C2, C5).</li>
+<li><strong>본문 서술 일부가 표와 맞지 않습니다:</strong> &quot;32B를 모든 벤치마크에서 넘는다&quot;는 V* 공간에서 틀리고(86.8 대 88.1), 굵은 글씨(최고)가 ZoomEye-7B가 더 높은 두 칸(V* 속성, HR8K FSP)에 붙어 있습니다. 기준선 10칸은 문항 수의 정수 개수와 맞지 않아 다른 출처 값으로 보입니다(<code>03</code> §1).</li>
+<li><strong>공개 코드는 논문 방법이 아닙니다:</strong> Qwen3-VL-8B에서 텍스트 박스를 먼저 내고 3.77 M 파라미터 교차 어텐션 헤드가 ±0.15 안의 잔차를 보정하며, 정책 분포는 σ 고정 가우시안(라플라스와 학습 σ/α 경로는 학습에 쓰이지 않음), 16 GPU, 궤적 약 8천 개, V* 평가만 있습니다. 표 1–7을 재현하거나 대조할 수 없습니다(<code>04</code> D1–D7).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>논문 모델(Qwen2.5-VL-7B, LLaVA)과 평가(HR-Bench, 표 2–4)는 공개 자료로 재현할 수 없고, 공개 체크포인트는 Step32의 Qwen3-VL 2B·8B(각 8.5 GB, 17.6 GB)입니다. 문항별 예측이 없어 쌍 검정은 못 했습니다.</li>
+<li>모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. 재계산은 1초 이내입니다(최대 RSS 77 MB).</li>
+<li><strong>재현되지 않는 부분:</strong> 표 1·2·4의 문항별 결과, DeepEyes 행의 출처, 판정자, 표 4의 프로토콜, 그림 3의 α 정의.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Thinking with Images as Continuous Actions: Numerical Visual Chain-of-Thought (arXiv:2602.23959)</h1>
+<p>분석 판은 <strong>arXiv v2</strong>(2026-10-15, 23쪽)입니다. v1(2026-02-27, 12쪽)과의 차이는 §7에 있습니다. 쪽 번호와 절·표·식 번호는 v2 기준입니다. 분석일 2026-12-24.</p>
+<h2>0. 한 문단 요약</h2>
+<p>영역 지정(zoom-in)을 하는 시각 CoT 모델이 경계 상자를 텍스트 토큰 <code>[&quot;x1&quot;,&quot;y1&quot;,&quot;x2&quot;,&quot;y2&quot;]</code>로 내는 대신, LLM 출력층에 <strong>연속 4차원 좌표 헤드와 공유 분산 헤드</strong>를 더해 좌표를 숫자로 직접 내게 한 NV-CoT를 제안합니다. SFT에서는 토큰 교차엔트로피 대신 회귀 손실(ℓ22 또는 ℓ1)로 학습하고, RL(GRPO)에서는 좌표 행동을 가우시안 또는 라플라스 정책으로 모형화해 닫힌 식의 중요도 비율(식 5, 12)을 씁니다. 백본은 SFT가 LLaVA(Vis-CoT 데이터), RL이 Qwen2.5-VL-7B(DeepEyes 데이터)입니다. V* Bench와 HR-Bench 4K/8K에서 Vis-CoT 대비 +3.7/+2.0/+1.6, DeepEyes 대비 +2.6/+1.3/+1.6(전체 열, 단일 zoom-in)을 보고합니다(표 1).</p>
+<h2>1. 문제 (§1, 그림 1)</h2>
+<ul>
+<li><strong>모달리티 불일치:</strong> 좌표는 연속인데 텍스트 토큰으로 예측하고 교차엔트로피로 학습해 기하적 근접성을 무시합니다(예: 3.1에 대해 3.2와 4.1의 손실이 같다고 서술).</li>
+<li><strong>의미 단편화:</strong> 숫자가 여러 하위 토큰으로 쪼개져 비교·추론이 취약합니다(&quot;3.11 대 3.9&quot;).</li>
+<li><strong>패치 방식(LVR, PaDT)의 한계:</strong> 시각 백본의 고정 격자에 묶이고 구조 변경이 큽니다.</li>
+<li>근거 위치는 서술뿐이고, &quot;텍스트 좌표 때문에 실패한다&quot;는 직접 진단 실험(예: 숫자 토큰 오류 분해)은 없습니다.</li>
+</ul>
+<h2>2. 방법 (§3)</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>식·위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>확장 행동 공간</td>
+<td>행동 공간 A = R⁴ × R₊. 좌표 헤드 W ∈ R^{4×D}(평균 μ), 분산 헤드 w_σ ∈ R^D. μ = Wh, σ = max(w_σᵀh, ε)</td>
+<td>식 1, §3.1</td>
+</tr>
+<tr>
+<td>SFT</td>
+<td>L = Σ_{t∈T_V} −log π(o_t|…) + λ Σ_{t∈T_A} ‖μ_t − b*_t‖₂². σ는 지도하지 않음</td>
+<td>§3.2 (번호 없는 식, 본문은 &quot;Eq. (2)&quot;로 부름)</td>
+</tr>
+<tr>
+<td>롤아웃</td>
+<td>b⁽ⁱ⁾ = μ + σε, ε ~ N(0, I) (재매개화)</td>
+<td>식 2</td>
+</tr>
+<tr>
+<td>중요도 비율</td>
+<td>텍스트 토큰은 범주형 비율, 좌표는 가우시안 밀도 비율. d = 4에서 r = (σ_old/σ)⁴ exp(−‖b−μ‖²/2σ² + ‖b−μ_old‖²/2σ_old²)</td>
+<td>식 3, 4, 5</td>
+</tr>
+<tr>
+<td>KL</td>
+<td>가우시안 닫힌 식(식 6). σ_ref를 모르므로 평균 항만 남긴 KL_μ = ‖μ − μ_ref‖². SFT가 없으면 생략. 최종 β = 0</td>
+<td>식 6, §4.1</td>
+</tr>
+<tr>
+<td>보상</td>
+<td>R = R_acc + R_fmt + R_zoom (정답일 때만 zoom 보너스). 가중치 미기재</td>
+<td>식 7</td>
+</tr>
+<tr>
+<td>GRPO 목적</td>
+<td>그룹 정규화 이점, 클리핑 ε, β KL</td>
+<td>식 8</td>
+</tr>
+<tr>
+<td>추론</td>
+<td>확률성을 끄고 μ로 자름. 반복 zoom-in 박스는 원본 좌표계</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>라플라스 정책</td>
+<td>p(b|μ,α) = (2α)⁻⁴ exp(−‖b−μ‖₁/α). SFT는 ℓ1 손실(식 10). 표집 b = μ + αs⊙ε, s ~ Rademacher, ε ~ Exp(1). 비율 (α_old/α)⁴ exp(−‖b−μ‖₁/α + ‖b−μ_old‖₁/α_old)</td>
+<td>식 9, 10, 11, 12</td>
+</tr>
+<tr>
+<td>독립 σ/α</td>
+<td>좌표마다 스케일 4개 헤드(식 13, 14)</td>
+<td>§4.4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;최소한의 구조 변경&quot;: 선형 헤드 5개. 은닉 3,584이면 17,920개 파라미터(우리 계산, <code>03</code> §8).</li>
+<li>가정: 좌표 4개가 독립(공분산 σ²I)이고 스케일을 공유합니다. 좌표 간 상관(x1 &lt; x2 순서 제약)은 모형에 없고, 잘못된 순서는 A.3에서 &quot;재정렬하지 않고 평균 중심 둘레의 최소 크기 상자&quot;로 처리한다고 적습니다(최소 크기 값은 미기재).</li>
+</ul>
+<h2>3. 실험 설정 (§4.1, 부록 A)</h2>
+<ul>
+<li>기준선 11종: Qwen2.5-VL-7B/32B, LLaVA-OneVision-7B, DyFo(훈련 없음), Vis-CoT·ZoomEye·RAP(SFT 계열), UV-CoT·DeepEyes·PaDT·LVR(RL 계열). v1에는 8종이었고 v2에서 DyFo, ZoomEye, RAP가 추가됐습니다.</li>
+<li>학습: SFT는 LLaVA를 1 epoch, 배치 128, Adam, 학습률 2e-5, 코사인, λ = 0.3. RL은 Qwen2.5-VL-7B에서 GRPO 80 iterations, <strong>32 A100</strong>, 배치 256, 그룹 G = 16, β = 0. 데이터는 각 백본과 같게(Vis-CoT-363K, DeepEyes-47K) 둡니다.</li>
+<li>평가: 모든 모델을 <strong>단일 zoom-in 호출</strong>로 비교하고, 다중 호출을 지원하는 DeepEyes와 NV-CoT는 † 행을 더합니다(표 1).</li>
+<li>벤치마크: 고해상도(V* Bench, HR-Bench 4K·8K), 일반(MMMU-Pro, ChartQA, OCRBenchv2), 접지·계수(RefCOCO 계열, COCO mAP, CountBenchQA, TallyQA), 순수 텍스트(MMLU, GSM8K).</li>
+<li>표본 수, 시드, 신뢰구간, 판정 모델(RL 보상 판정자와 평가 판정자)은 논문에 없습니다.</li>
+</ul>
+<h2>4. 결과 (표 1–7, 그림 2–5)</h2>
+<ul>
+<li><strong>표 1</strong>: 위 §0의 수치. Qwen2.5-VL-7B 대비 큰 향상은 DeepEyes에서 이미 나옵니다(86.4 대 71.2).</li>
+<li><strong>표 2</strong>: MMMU-Pro 46.7(DeepEyes 44.6, Qwen 38.3), ChartQA 65.1(62.5, 58.9), OCRBenchv2 47.6(46.1, 44.7).</li>
+<li><strong>표 3</strong>: MMLU 71.07(Qwen 70.88), GSM8K 73.54(73.84).</li>
+<li><strong>표 4</strong>: RefCOCO 91.7(DeepEyes 88.5, Qwen 87.1), RefCOCO+ 85.0, RefCOCOg 87.4, COCO mAP 27.4(22.8, 19.5), CountBenchQA 86.2, TallyQA 80.5.</li>
+<li><strong>표 5</strong>: ℓ1 대 ℓ22(SFT), 라플라스 대 가우시안(RL), 공유 대 독립 스케일. 라플라스가 모든 열에서 같거나 높고 공유/독립은 차이가 작습니다.</li>
+<li><strong>표 6</strong>: Vis-CoT-363K 검증 IoU 47.3(Vis-CoT) → 57.4(ℓ22) → 59.5(ℓ1).</li>
+<li><strong>그림 2</strong>: 학습 진행에 따른 IoU와 답 정확도. <strong>그림 3</strong>: 성공 궤적의 평균 α가 실패보다 작음(V* 약 0.03 대 0.07). <strong>그림 4</strong>: λ 0.1–0.9 사이 V* 80.6–82.2, 0.3과 0.5에서 최고. <strong>그림 5·표 7</strong>: 평균 보상 0.2 → 1.4, 도구 호출 수 정점 1.8, 비율 평균 1.012(텍스트)와 1.018(좌표), 클리핑 4.6%와 6.8%, 그래디언트 기여 54%와 46%.</li>
+</ul>
+<h2>5. 한계 (저자 서술, §5)</h2>
+<ul>
+<li>기반 MLLM이 이미지나 과제를 못 이해하면 도움이 안 됩니다. 저자가 쓴 한계는 이 한 가지입니다.</li>
+<li>우리가 본 한계는 <code>03</code>과 <code>04</code>에 있습니다: 통계 검정력(순증가 문항 수), 통제 부재(무작위·고정 영역, 영점 헤드), RL의 접지 정밀도 근거 부재, 공개 코드와 논문 방법의 큰 차이.</li>
+</ul>
+<h2>6. 학회와 라이선스</h2>
+<ul>
+<li>NeurIPS 2026 <strong>구두</strong>. 공식 목록(<code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>, 2026-12-24 확인)에서 제목, 저자(Kesen Zhao 외), decision &quot;Accept (oral)&quot;, 포스터 150085, 구두 150086(Orals 1A Multimodal &amp; Visual Reasoning, 2026-12-07), OpenReview <code>kqCpiR360C</code>를 확인했습니다. 목록 JSON은 확인 뒤 지웠습니다.</li>
+<li>arXiv abs 라이선스: <strong>CC BY 4.0</strong>(2026-12-24 확인). v2 PDF에 © 고지는 없습니다.</li>
+</ul>
+<h2>7. v1 → v2 차이</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1 (2026-02-27, 12쪽)</th>
+<th>v2 (2026-10-15, 23쪽)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준선</td>
+<td>8종</td>
+<td>11종(DyFo, ZoomEye, RAP 추가)</td>
+</tr>
+<tr>
+<td>표</td>
+<td>표 1–3(전체 비교, 절제, IoU)</td>
+<td>표 1–7(표 2–4 일반·텍스트·접지, 표 7 RL 통계 추가)</td>
+</tr>
+<tr>
+<td>RL 향상 문장</td>
+<td>&quot;+2.7%, +1.3%, +1.8%&quot; (표 Δ는 2.6, 1.3, 1.6)</td>
+<td>&quot;+2.6%, +1.3%, +1.6%&quot;로 고침</td>
+</tr>
+<tr>
+<td>KL 절, 결론</td>
+<td>있음(β = 0 포함)</td>
+<td>있음, 결론에 한계 문장 추가, 그림 5(RL 학습 곡선) 추가</td>
+</tr>
+<tr>
+<td>표 1의 NV-CoT 수치</td>
+<td></td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<p>v1 본문 문장과 표의 Δ가 어긋났던 것(2.7 대 2.6, 1.8 대 1.6)이 v2에서 정정됐습니다. 표 1의 수치 자체는 두 판이 같습니다.</p>
+<h2>8. 자료 링크</h2>
+<p>공식 코드와 프로젝트는 <code>02</code>의 자료 표에 있습니다. 코드는 논문 방법과 크게 다릅니다(<code>04</code> D1–D12).</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구, 자료 표</h1>
+<h2>1. 계보</h2>
+<p>&quot;이미지로 생각하기&quot;(영역을 골라 확대하고 그 위에서 추론)는 영역을 <strong>어떻게 지정하느냐</strong>로 갈립니다. NV-CoT는 그 축에서 세 번째 칸을 채웁니다.</p>
+<table>
+<thead>
+<tr>
+<th>영역 지정 방식</th>
+<th>대표</th>
+<th>학습</th>
+<th>NV-CoT와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>텍스트 좌표 토큰 + crop 도구</td>
+<td>Visual CoT(Vis-CoT, NeurIPS 2024), RAP, DeepEyes(ICLR 2026), UV-CoT(ICCV 2025)</td>
+<td>SFT 또는 RL</td>
+<td>NV-CoT의 직접 기준선이자 백본. SFT는 Vis-CoT, RL은 DeepEyes 위에 헤드를 얹음</td>
+</tr>
+<tr>
+<td>패치·잠재 인덱스</td>
+<td>LVR(ICLR 2026, 시각 임베딩 공간 추론), PaDT(ICLR 2026, 패치 인덱스 생성)</td>
+<td>RL 계열</td>
+<td>고정 격자에 묶인다는 것이 NV-CoT의 반대 논거</td>
+</tr>
+<tr>
+<td>탐색 기반</td>
+<td>DyFo(훈련 없음), ZoomEye(참고문헌 제목은 트리 기반 이미지 탐색, 논문 표는 SFT 계열로 분류)</td>
+<td>없음 또는 SFT</td>
+<td>ZoomEye가 V* 전체와 속성 열에서 NV-CoT(RL)보다 높음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td><strong>연속 수치 좌표</strong></td>
+<td><strong>NV-CoT</strong></td>
+<td>SFT(ℓ22, ℓ1), RL(가우시안·라플라스 정책)</td>
+<td>텍스트 토큰을 연속 헤드로 대체</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처:</p>
+<ul>
+<li><strong>GRPO와 결과 보상:</strong> DeepSeekMath(Shao 외, 2025, ICLR)의 GRPO, DeepSeek-R1(<code>../deepseek_r1/</code>)의 규칙 보상 계열. 보상 구조(정답 + 형식 + zoom 보너스)는 DeepEyes에서 가져왔다고 §3.3이 적습니다.</li>
+<li><strong>연속 행동 정책 + 닫힌 식 비율:</strong> 연속 제어 RL의 가우시안 정책(표준). 라플라스는 ℓ1 회귀가 ℓ2보다 견고하다는 키포인트·박스 회귀 문헌(논문 참고문헌 36, 37)에서 동기를 얻었다고 서술합니다.</li>
+<li><strong>회귀 대 분류로 좌표 맞히기:</strong> 박스 회귀의 ℓ1 대 ℓ2, 좌표를 토큰으로 두는 PaliGemma류 <code>&lt;loc&gt;</code> 토큰(<code>../paligemma/</code>)이 반대 극입니다. NV-CoT는 PaliGemma식 &quot;위치 토큰&quot; 설계의 대안으로 읽을 수 있습니다.</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../qwen2_vl/</code></td>
+<td>NV-CoT RL 백본(Qwen2.5-VL)의 선조. 가변 해상도와 절대 좌표 계열 출력이 V*·HR-Bench류 고해상도 평가가 중요해진 배경입니다. 공개 코드는 Qwen3-VL을 씁니다(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td><code>../paligemma/</code></td>
+<td>좌표를 이산 위치 토큰으로 두는 설계. NV-CoT가 비판하는 쪽의 대표 사례</td>
+</tr>
+<tr>
+<td><code>../cambrian1/</code></td>
+<td>비전 중심 벤치마크와 인코더 비교. &quot;시각 능력을 따로 재는&quot; 평가 관점의 대조. V*·HR-Bench는 CV-Bench 같은 비전 중심 평가와 같은 성격이지만 문항이 수백 개 규모입니다</td>
+</tr>
+<tr>
+<td><code>../eyes_wide_shut/</code></td>
+<td>MLLM의 시각 실패 패턴(MMVP 150쌍). zoom-in이 해결하는 실패의 종류가 무엇인지 분류할 때 대조</td>
+</tr>
+<tr>
+<td><code>../llava/</code>, <code>../prismatic_vlms/</code></td>
+<td>SFT 백본(LLaVA 계열)과 VLM 설계 공간 비교 방법</td>
+</tr>
+<tr>
+<td><code>../lvlm_attention_sinks/</code>, <code>../vit_registers/</code></td>
+<td>시각 토큰의 고노름·sink 현상. 영역 선택이 토큰 선택과 어떻게 다른지(crop 재인코딩 대 토큰 가중) 논의할 때의 대조</td>
+</tr>
+<tr>
+<td><code>../dead_salmons/</code></td>
+<td>통제(영점·무작위 헤드, 무작위 영역) 없이 개입 효과를 주장하는 문제의 관점. 이 논문에서 무엇이 빠졌는지 <code>04</code> C5에 적음</td>
+</tr>
+<tr>
+<td><code>../eval_error_bars/</code>, <code>../little_power/</code>, <code>../statistical_precipice/</code>, <code>../quantifying_variance/</code></td>
+<td>문항 수 191·400·800 위에서의 비교를 어떻게 검정할지의 방법 근거(<code>03</code> §2–§3)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 아직 비교되지 않은 것</h2>
+<ul>
+<li>텍스트 좌표를 유지하되 <strong>숫자 토큰 설계</strong>만 바꾸는 방법(자릿수별 토큰, 보조 회귀 손실). NV-CoT의 &quot;연속 헤드가 필요하다&quot;는 주장의 직접 대조인데 논문에 없습니다.</li>
+<li>텍스트 박스를 <strong>기하 보상</strong>(IoU 기반 보상)으로 RL하는 방법. 결과 보상만 쓰는 DeepEyes와 달리 박스 보상이 있으면 연속 헤드의 이득이 줄 수 있습니다. 논문에 없고, 공개 코드의 박스 정밀도 진단(<code>iou_metrics.py</code>)은 보상에 쓰이지 않습니다(<code>04</code> D11).</li>
+<li>오라클 박스(V* 주석 상자)로 crop하는 <strong>상한</strong>, 무작위·중앙 crop <strong>하한</strong>. 영역 선택이 최종 정확도에 기여할 수 있는 폭을 알려 줍니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv</td>
+<td><code>https://arxiv.org/abs/2602.23959</code></td>
+<td><strong>CC BY 4.0</strong></td>
+<td></td>
+<td>v2 2026-10-15</td>
+<td>분석 판 v2(23쪽, 10.4 MB)</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td><code>https://kesenzhao.github.io/NV-CoT/</code></td>
+<td></td>
+<td></td>
+<td></td>
+<td>코드 링크 확인용으로만 읽음</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><code>https://github.com/kesenzhao/NV-CoT</code></td>
+<td><strong>Apache-2.0</strong></td>
+<td>18</td>
+<td>2026-10-15</td>
+<td>크기 1,082 KB. 커밋 7개. 분석 시점 해시 <code>20c45eb34af5af83b0b005003d138d54662b39ec</code></td>
+</tr>
+<tr>
+<td>HF 체크포인트 8B</td>
+<td><code>kesenZhaoNTU/NVCoT-Qwen3-VL-8B-Joint-GRPO-Step32</code></td>
+<td>Apache-2.0</td>
+<td></td>
+<td>2026-10-08</td>
+<td>17.6 GB(받지 않음). 이름의 Step32는 GRPO 32 step 체크포인트를 뜻함</td>
+</tr>
+<tr>
+<td>HF 체크포인트 2B</td>
+<td><code>kesenZhaoNTU/NVCoT-Qwen3-VL-2B-Joint-GRPO-Step32</code></td>
+<td>Apache-2.0</td>
+<td></td>
+<td>2026-10-07</td>
+<td>8.5 GB(받지 않음)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2026 구두, 포스터 150085, OpenReview <code>kqCpiR360C</code></td>
+<td></td>
+<td></td>
+<td></td>
+<td>공식 목록 2026-12-24 확인</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드는 <code>repo/</code>(gitignore)에 <code>--depth 1</code>로 받아 정적으로만 읽었고 실행하지 않았습니다.</li>
+<li>코드에 <strong>훈련 데이터, 결과 파일, 문항별 예측, SFT 코드, HR-Bench·MMMU-Pro 평가 코드는 없습니다</strong>(<code>04</code> D7, D9). 그래서 쌍 검정과 표 재현은 못 했습니다.</li>
+<li>README가 가리키는 <code>THIRD_PARTY_NOTICES.md</code>와 <code>baseline_utils.py</code>가 읽는 <code>metadata/vstar_fingerprints.json</code>이 저장소 트리에 없습니다(<code>04</code> D9).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>모든 계산은 논문 v2에 <strong>인쇄된 표 값</strong>으로 했습니다(<code>analysis/recompute.py</code>, 결과 <code>recompute_results.json</code>, 1초 이내, 최대 RSS 77 MB). 모델 추론, 학습, 몬테카를로, API 호출, 설치는 하지 않았습니다. 공식 코드는 문항별 결과나 예측을 싣지 않아(<code>04</code> D7) <strong>쌍으로 짝지은 검정은 못 하고</strong>, 인쇄된 정확도에서 복원한 정답 문항 수로 가능한 범위를 계산했습니다.</p>
+<p>가정(표본 수): V*는 속성 115 + 공간 76 = 191문항(표 1의 Δ와 표 5가 이 수로 정수 개수에 맞음), HR-Bench 4K·8K는 FSP·FCP 열마다 400문항(전체 800)입니다. HR-Bench 크기는 이 세션에서 원 논문으로 확인하지 않았고, 인쇄값이 400문항 격자에 맞는지(GRIM)로 뒷받침했습니다(§1).</p>
+<h2>1. 표 1 내부 일관성</h2>
+<p><strong>전체 열 산술.</strong> V* 전체 = (115·속성 + 76·공간)/191, HR 전체 = (FSP + FCP)/2가 인쇄값과 같은지 정수 개수 수준에서 봤습니다. 판정 가능한 모든 행이 일치하고, <strong>불일치는 DeepEyes-7B†의 두 칸</strong>입니다. FSP 91.3과 FCP 59.0으로는 HR 4K 전체가 75.1이어야 하는데 75.2로, FSP 86.8과 FCP 58.5로는 HR 8K 전체가 72.6이어야 하는데 72.7로 인쇄됐습니다(0.1점, 표 1의 Δ 0.8과 1.1이 이 값에서 나옴). 결론에는 영향이 없는 반올림 수준 차이입니다.</p>
+<p><strong>GRIM(소수 첫째 자리 값이 n문항의 정수 개수로 나올 수 있는가).</strong> 129칸 중 <strong>10칸이 불일치</strong>합니다. 모두 기준선 행입니다.</p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-VL-32B</td>
+<td>V* 공간 88.1, V* 전체 87.9, HR4K FSP 89.4, HR8K FSP 83.6, HR8K FCP 56.9</td>
+</tr>
+<tr>
+<td>LLaVA-OneVision-7B</td>
+<td>HR8K FSP 69.1, HR8K FCP 52.1</td>
+</tr>
+<tr>
+<td>Qwen2.5-VL-7B</td>
+<td>HR4K FCP 52.9</td>
+</tr>
+<tr>
+<td>LVR-7B / PaDT-7B</td>
+<td>V* 속성 84.4 / V* 공간 73.6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>NV-CoT, Vis-CoT, DeepEyes 행은 전부 정수 개수와 맞습니다.</strong> 우연히 맞을 확률은 V* 속성 격자(n = 115, 간격 0.87점)에서 약 11%, HR 400문항 격자(간격 0.25점)에서 약 40%입니다. 그래서 이 행들은 같은 문항 수 위에서 저자가 직접 잰 값이고, 불일치 칸이 있는 기준선(특히 Qwen2.5-VL-32B의 5칸)은 다른 출처나 다른 평가 설정에서 가져왔을 가능성이 큽니다(추정, 출처는 표에 없음). 이 불일치가 곧 오류는 아닙니다.</li>
+<li>표 1의 Δ 행은 정수 개수로 복원하면 모두 맞습니다(Vis-CoT → NV-CoT SFT의 V* 속성 +3.5는 인쇄값 차이로는 3.4지만 97/115 − 93/115 = 3.48).</li>
+</ul>
+<p><strong>본문 주장 대조.</strong></p>
+<table>
+<thead>
+<tr>
+<th>주장(위치)</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;NV-CoT-7B가 Qwen2.5-VL-32B를 모든 벤치마크에서 넘는다&quot;(§4.2 (3))</td>
+<td>NV-CoT(RL)는 9열 중 <strong>8열</strong>: <em><em>V</em> 공간은 86.8 대 88.1로 낮음</em>*. NV-CoT(SFT)는 9열 모두 32B보다 낮음(SFT 행은 LLaVA 기반이라 같은 문장의 대상은 아니나 &quot;NV-CoT&quot;라고만 씀)</td>
+</tr>
+<tr>
+<td>표 1 &quot;최고 결과는 굵게&quot;</td>
+<td>굵은 행(NV-CoT†) 값이 ZoomEye-7B보다 낮은 칸이 *<em>V</em> 속성(93.0 대 93.9)과 HR8K FSP(87.5 대 88.5)**인데 굵게 표시됨</td>
+</tr>
+<tr>
+<td>서문: V*에서 LVR을 +7.8, DeepEyes를 +2.6 앞선다</td>
+<td>89.0 − 81.2 = 7.8, 89.0 − 86.4 = 2.6으로 일치. 단 ZoomEye-7B(90.6)가 NV-CoT(RL) 단일 호출(89.0)보다 높음(−1.6). 서문의 &quot;11개 기준선 대비 개선&quot;은 이 칸에는 해당하지 않음</td>
+</tr>
+<tr>
+<td>NV-CoT가 +2.6/+1.3/+1.6</td>
+<td>Δ 평균은 SFT +2.4(Vis-CoT 대비), RL 단일 호출 +1.8, RL 다중 호출 +1.1. <strong>기준선이 강해질수록 이득이 줄어듭니다</strong>(3개 전체 열 평균 2.43, 1.83, 1.13)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 표 1의 쌍 비교: 순증가 문항 수와 정확 McNemar 한계</h2>
+<p>정답 개수를 정수로 복원해 NV-CoT와 그 기반 모델의 <strong>순증가 문항 수</strong>(고친 문항 − 망친 문항)를 구했습니다. 같은 문항에서 비교하므로 McNemar 검정이 맞고, 불일치 쌍의 구성(고친 수 b, 망친 수 c)은 인쇄되지 않아 모릅니다. 순증가 k = b − c가 정해지면 <strong>가장 유리한 경우(c = 0)의 정확 양측 p</strong>와 &quot;p &lt; 0.05가 되는 최대 망친 문항 수&quot;, &quot;z ≥ 1.96이 되려면 불일치 문항이 몇 개 이하여야 하는가&quot;를 계산했습니다.</p>
+<p><strong>핵심: 순증가가 5문항 이하이면 어떤 불일치 구성에서도 p &lt; 0.05가 불가능합니다</strong>(c = 0, b = 5에서도 p = 0.0625).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>열</th>
+<th>n</th>
+<th>순증가</th>
+<th>가능한 최소 p</th>
+<th>p &lt; 0.05 허용 최대 망친 수</th>
+<th>z ≥ 1.96 허용 불일치 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SFT (Vis-CoT → NV-CoT)</td>
+<td>V* 전체</td>
+<td>191</td>
+<td>+7</td>
+<td>0.0156</td>
+<td>1</td>
+<td>12</td>
+</tr>
+<tr>
+<td></td>
+<td>HR4K 전체</td>
+<td>800</td>
+<td>+16</td>
+<td>3e-5</td>
+<td>21</td>
+<td>66</td>
+</tr>
+<tr>
+<td></td>
+<td>HR8K 전체</td>
+<td>800</td>
+<td>+13</td>
+<td>2e-4</td>
+<td>12</td>
+<td>43</td>
+</tr>
+<tr>
+<td>RL 단일 호출 (DeepEyes → NV-CoT)</td>
+<td><em><em>V</em> 전체</em>*</td>
+<td>191</td>
+<td><strong>+5</strong></td>
+<td><strong>0.0625</strong></td>
+<td><strong>불가</strong></td>
+<td>6</td>
+</tr>
+<tr>
+<td></td>
+<td>V* 속성 / 공간</td>
+<td>115 / 76</td>
+<td>+3 / +2</td>
+<td>0.25 / 0.5</td>
+<td>불가</td>
+<td>2 / 1</td>
+</tr>
+<tr>
+<td></td>
+<td>HR4K 전체</td>
+<td>800</td>
+<td>+10</td>
+<td>0.0020</td>
+<td>5</td>
+<td>26</td>
+</tr>
+<tr>
+<td></td>
+<td>HR8K 전체</td>
+<td>800</td>
+<td>+13</td>
+<td>2e-4</td>
+<td>12</td>
+<td>43</td>
+</tr>
+<tr>
+<td>RL 다중 호출 (DeepEyes† → NV-CoT†)</td>
+<td>V* 전체</td>
+<td>191</td>
+<td><strong>+3</strong></td>
+<td>0.25</td>
+<td>불가</td>
+<td>2</td>
+</tr>
+<tr>
+<td></td>
+<td>HR4K 전체</td>
+<td>800</td>
+<td>+6</td>
+<td>0.031</td>
+<td>0</td>
+<td>9</td>
+</tr>
+<tr>
+<td></td>
+<td>HR8K 전체</td>
+<td>800</td>
+<td>+8</td>
+<td>0.0078</td>
+<td>2</td>
+<td>16</td>
+</tr>
+</tbody>
+</table>
+<p>(DeepEyes† HR4K 전체의 800문항 개수는 인쇄값 75.2에서 602로 복원돼 +6이고, FSP+FCP 인쇄값 합 601에서는 +7입니다. §1의 0.1점 불일치 때문입니다.)</p>
+<ul>
+<li>27개 비교(3쌍 × 9열) 중 <strong>13개는 순증가 5문항 이하라 어떤 구성에서도 유의할 수 없고</strong>, 나머지 14개는 &quot;고친 문항 대비 망친 문항이 매우 적을 때만&quot; 유의합니다. 예컨대 RL 단일 호출의 HR8K 전체 +13은 불일치가 43문항(5.4%) 이하일 때만 z ≥ 1.96입니다. 두 모델이 서로 다른 학습으로 얻은 RL 모델이라 불일치가 이보다 많을 가능성이 크지만(추정, 불일치율은 인쇄되지 않음), 확인하려면 문항별 예측이 필요합니다.</li>
+<li>짝을 모르는 보수적 참고(독립 두 비율 z)로는 27개 모두 z &lt; 1.1입니다.</li>
+<li><em><em>V</em> 단일 zoom-in RL의 헤드라인 +2.6점은 5문항이고, 다중 호출은 3문항입니다.</em>* 초록의 &quot;significantly improves&quot;는 이 표본 크기에서 통계적 의미로는 지지되지 않습니다.</li>
+<li>HR-Bench 열은 문항이 800개로 늘어 순증가 10–16문항이면 가능한 구성이 생깁니다. 그래서 고해상도 이득의 근거는 V*보다 HR-Bench 4K·8K의 전체 열(RL 단일 호출 +10과 +13, SFT +16과 +13)에 있습니다. 이것도 문항별 짝 자료가 필요합니다.</li>
+<li>다중 비교(27개)에 Holm을 적용하면 더 엄격해집니다. 위 &quot;가능한 최소 p&quot;는 보정 전입니다.</li>
+</ul>
+<p><img src="figures/own_discordance_budget.png" alt="갈림 예산" /></p>
+<p>막대 위 숫자는 순증가 문항 수이고, 높이는 z ≥ 1.96이 되기 위해 두 모델이 갈리는 문항이 전체에서 차지할 수 있는 최대 비율입니다(우리가 그림, <code>report/figures/own_discordance_budget.png</code>).</p>
+<h2>3. 구간 겹침(V*)</h2>
+<p>V* 전체 Wilson 95% 구간(n = 191): NV-CoT(RL) 89.0 [83.8, 92.7]는 DeepEyes 86.4 [80.8, 90.5], Qwen2.5-VL-32B 87.9, ZoomEye-7B 90.6 [85.5, 94.0]와 모두 겹칩니다. NV-CoT(SFT) 82.2 [76.2, 87.0]는 Vis-CoT 78.5 [72.2, 83.8]와, 다중 호출 NV-CoT† 91.6 [86.8, 94.8]은 DeepEyes† 90.1 [85.0, 93.5]와 겹칩니다. 구간이 겹쳐도 쌍 검정은 더 예민할 수 있어 §2가 더 강한 판정입니다.</p>
+<p><img src="figures/own_vstar_wilson.png" alt="V* Wilson 구간" /></p>
+<p>(우리가 그림, <code>own_vstar_wilson.png</code>.)</p>
+<h2>4. 표 5 절제: 문항 수로 환산</h2>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>V* 전체(191)</th>
+<th>HR4K 전체(800)</th>
+<th>HR8K 전체(800)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SFT ℓ22 → ℓ1</td>
+<td>+3</td>
+<td>+9</td>
+<td>+6</td>
+</tr>
+<tr>
+<td>RL 가우시안 → 라플라스</td>
+<td>+3</td>
+<td>+4</td>
+<td>+4</td>
+</tr>
+<tr>
+<td>RL 가우시안 → 독립 σ</td>
+<td>0</td>
+<td>−1</td>
+<td>+1</td>
+</tr>
+<tr>
+<td>RL 라플라스 → 독립 α</td>
+<td>−1</td>
+<td>0</td>
+<td>+1</td>
+</tr>
+<tr>
+<td>(참고) Vis-CoT 토큰 CE → NV-CoT ℓ22 회귀, V*</td>
+<td>+4</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;라플라스가 모든 벤치마크에서 가우시안보다 낫다&quot;(§4.4)는 <strong>9열 모두 방향은 같지만(모든 순증가 ≥ 0)</strong> 가장 큰 열이 V* 전체 +3, HR 전체 +4문항입니다. 문항 수준 노이즈 안이고, 같은 문항을 쓰는 9열은 독립이 아니라 9번의 독립 증거로 셀 수 없습니다. 선택이 테스트 벤치마크 점수로 이뤄졌습니다(§9).</li>
+<li>공유 대 독립 스케일은 순증가가 −1에서 +2로 사실상 같다는 서술이 맞습니다.</li>
+<li>연속 헤드 자체의 효과(토큰 CE → ℓ22 회귀)는 V*에서 +4문항(80.6 대 78.5), 최소 p 0.125로 유의하지 않습니다. 반면 <strong>박스 IoU는 +10.1점</strong>(47.3 → 57.4)이고 ℓ1이 +12.2점(59.5)이라 <strong>국소화 정밀도의 이득은 크고 최종 정확도로는 작게 전달됩니다</strong>(표 6, 표 1).</li>
+<li>표 5의 SFT ℓ1 행과 RL 라플라스 행은 표 1의 NV-CoT 두 행과 똑같습니다(재계산 확인).</li>
+</ul>
+<h2>5. 표 2, 3, 4, 6</h2>
+<ul>
+<li><strong>표 2</strong>(MMMU-Pro, ChartQA, OCRBenchv2): 표본 수와 평가 프로토콜(zoom-in 횟수, 판정자)이 없습니다. NV-CoT − DeepEyes는 +2.1, +2.6, +1.5점. MMMU-Pro 표준 1,730문항과 ChartQA 2,500문항을 <strong>가정하면</strong>(원 벤치마크 크기는 이 세션에서 확인하지 않음) 50% 부근 한 비율의 Wilson 반폭이 2.4점과 2.0점이라, 독립 비교로는 구별이 안 되고 쌍 검정에는 문항별 결과가 필요합니다. 베이스 Qwen2.5-VL-7B의 ChartQA 58.9는 이 모델이 일반적으로 보고하는 80점대와 큰 차이가 나므로(기억에 의한 서술, 이 세션에서 확인하지 않음) 평가 방식이 일반 설정과 다를 가능성이 큽니다.</li>
+<li><strong>표 3</strong>(텍스트 전용): GSM8K는 1,319문항으로 974개 대 970개(−4문항, −0.30점), MMLU는 14,042문항으로 +0.19점입니다. 독립 근사 표준오차 1.71점(GSM8K), 0.54점(MMLU)이라 95% 구간이 ±3.4점, ±1.1점입니다. &quot;성능 유지&quot;는 같은 모델 계열의 짝 비교(분산이 훨씬 작음)가 아니라 비동등 검정도 없는 서술이지만, 큰 퇴보가 없다는 약한 증거로는 쓸 수 있습니다.</li>
+<li><strong>표 4</strong>(접지·계수): NV-CoT − DeepEyes가 RefCOCO +3.2, RefCOCO+ +3.5, RefCOCOg +2.3, COCO mAP +4.6, CountBenchQA +4.3, TallyQA +4.6입니다. 이들은 서술된 개선 중 가장 크지만, <strong>단일 4차원 헤드가 다중 객체 검출(COCO mAP)과 계수에서 어떻게 쓰이는지 평가 프로토콜이 논문에 없습니다.</strong> DeepEyes와 NV-CoT(RL)는 접지 데이터 없이 같은 결과 보상만 받았는데 접지 정확도가 3–5점 오르는 이유(헤드 출력의 좌표계, 디코딩 경로 차이 등)가 통제 없이는 구별되지 않습니다. 박스를 내는 길이 텍스트와 헤드 둘이라 평가 경로가 같은지부터 확인해야 합니다.</li>
+<li><strong>표 6</strong>(IoU 47.3 / 57.4 / 59.5): 검증 문항 수, 시드, 구간이 없습니다. IoU 평균에서 +10점은 효과가 큰 편이지만 단일 실행입니다. <strong>RL 모델의 IoU는 논문 어디에도 없습니다</strong>(그림 2는 SFT, 그림 6은 정성). 서문의 &quot;국소화 정밀도를 크게 개선&quot;은 SFT에서만 정량 근거가 있습니다.</li>
+</ul>
+<h2>6. 그림 3, 4, 5</h2>
+<p>논문 그림(CC BY 4.0, 차트만): 그림 2(IoU와 답 정확도 곡선), 그림 3(α), 그림 4(λ).</p>
+<p><img src="figures/paper_fig2.png" alt="논문 그림 2" /></p>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3" /></p>
+<p><img src="figures/paper_fig4.png" alt="논문 그림 4" /></p>
+<ul>
+<li><strong>그림 3</strong>(성공 궤적의 α 평균이 작음, V* 약 0.03 대 0.07, HR 약 0.05 대 0.10–0.11): 궤적 수, 구간, &quot;해상도에 따라 정규화&quot;의 정의가 없습니다. 쉬운 문항의 박스가 더 확신 있고 정답률도 높을 수 있어 <strong>인과가 아닌 상관</strong>이며, 스케일 α가 보정된 불확실성인지는 별개입니다. 방향 자체는 의심 근거가 없습니다.</li>
+<li><strong>그림 4</strong>(λ): V<em>는 80.6–82.2로 0.1–0.9 사이 폭이 1.6점(= 3문항)이고, 모든 λ가 기준선 78.5보다 높습니다. 폭이 3문항이라 &quot;λ = 0.3이 최고&quot;와 &quot;λ에 둔감&quot;은 이 표본에서 구별되지 않습니다. 또 λ = 0.3 점(V</em> 82.2, HR4K 68.6, HR8K 약 65.8)은 <strong>ℓ1 행</strong>(표 5: 82.2, 68.6, 65.9)과 맞고 ℓ22 행(80.6, 67.5, 65.1)과 다릅니다. 그런데 본문은 λ가 ℓ22 손실(식 &quot;(2)&quot;)의 가중치라고 쓰고 식 10(ℓ1)에는 λ가 없습니다. 그림 4가 어떤 손실에서 그려졌는지 논문 안에서 맞지 않습니다.</li>
+<li><strong>그림 5, 표 7</strong>(RL 진단): 평균 보상 0.2 → 1.4. 보상이 R_acc + R_fmt + R_zoom이고 가중치가 없어 1.4의 의미를 알 수 없습니다(공개 코드의 최대 보상은 2.0, <code>04</code> D5). 표 7의 비율 평균이 1.012와 1.018이면 한 배치에서 여러 번 갱신했거나 수치 차이가 있다는 뜻인데(온-폴리시 한 번이면 정확히 1), 공개 코드는 배치당 갱신 1회입니다(<code>04</code> D6). 논문의 갱신 횟수 설정은 적혀 있지 않습니다. 좌표 행동은 궤적당 몇 개 안 되고 텍스트 토큰은 수백 개라 &quot;그래디언트 기여 54% 대 46%&quot;는 행동당이 아니라 합계인지 정의가 없어 해석이 어렵습니다.</li>
+</ul>
+<h2>7. 식 검산 (고정 점에서의 항등식 대조, 시뮬레이션 아님)</h2>
+<table>
+<thead>
+<tr>
+<th>식</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 5 (가우시안 비율, d = 4)</td>
+<td>직접 밀도비와 닫힌 식이 200점에서 상대오차 2e-14로 일치. 앞 계수는 (σ_old/σ)^d이고 d = 4라 σ_old⁴/σ⁴ <strong>맞음</strong></td>
+</tr>
+<tr>
+<td>식 12 (라플라스 비율)</td>
+<td>직접 밀도비와 상대오차 3e-15로 일치(앞 계수 (α_old/α)⁴)</td>
+</tr>
+<tr>
+<td>식 6 (가우시안 KL)</td>
+<td>d = 4 차원 합을 1차원 수치 적분과 대조해 C = −d/2 = −2일 때 오차 1e-14로 일치. 식의 계수 &quot;2&quot;는 d/2</td>
+</tr>
+<tr>
+<td>라플라스 KL</td>
+<td>논문은 &quot;유사하게 유도된다&quot;고만 씀. 닫힌 식 KL = log(α₂/α₁) + (Δ + α₁e^{−Δ/α₁})/α₂ − 1(차원당)이 수치 적분과 일치. 단 논문은 분산 항을 버리고 평균 항만 씀</td>
+</tr>
+<tr>
+<td>식 11 (라플라스 표집)</td>
+<td>s·Exp(1)의 밀도 ½e^{−|x|}의 적분이 1.0이라 α·s⊙ε가 Laplace(0, α)임 <strong>맞음</strong></td>
+</tr>
+<tr>
+<td>식 10</td>
+<td>−log p = ‖μ−b*‖₁/α + 4log(2α) + 상수. α를 고정해야 ℓ1과 같고 학습하면 4log(2α)가 더해져 μ에 대한 기울기는 1/α 배. SFT에서 α는 지도하지 않는다고 했으므로 ℓ1 손실과의 동치는 α 고정일 때 성립</td>
+</tr>
+<tr>
+<td>표기</td>
+<td>λ가 든 식은 번호가 없는데 본문이 &quot;Eq. (2)&quot;라고 부름(식 2는 재매개화). 식 10의 합 첨자 Y_A는 정의 없음(T_A로 보임)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>β = 0이라 KL(식 6)은 최종 모델에서 쓰이지 않습니다.</strong> 논문이 유도에 쓴 분량에 비해 실험에 영향이 없습니다.</li>
+<li><strong>재매개화(식 2, 11)의 역할:</strong> GRPO는 점수 함수 추정이고 보상(정답 여부)은 crop과 생성 답변을 거쳐 미분할 수 없으므로 재매개화 표집이 저분산 경로 미분을 주는 것은 아닙니다. 표집을 구현하는 방법일 뿐이고 비율(식 4, 5)이 그래디언트를 나릅니다. 공개 코드도 표집은 <code>no_grad</code>로 하고 log-prob를 다시 계산합니다(<code>04</code> D3). &quot;저분산 그래디언트 추정을 위해&quot;라는 서술은 이 알고리즘에서는 효과가 없는 설명입니다(우리 해석).</li>
+</ul>
+<h2>8. 규모 산술</h2>
+<ul>
+<li>논문 헤드: 5D개 파라미터. Qwen2.5-VL-7B 텍스트 은닉 3,584(기억에 의한 값이며 이 세션에서 확인하지 않음)이면 17,920개, 공개 코드의 Qwen3-VL-8B(은닉 4,096, 코드가 단언)이면 20,480개.</li>
+<li>공개 코드의 실제 학습 가능 헤드(<code>JointVisualRefiner</code>: 폭 256, 2층 교차 어텐션, 헤드 4)는 <strong>3,765,764개</strong>(8B의 0.047%)이고 VLM 전체도 같이 학습합니다. &quot;선형 헤드 5개&quot;와 다릅니다(<code>04</code> D2).</li>
+<li>RL 규모: 논문은 80 iterations, 배치 256, 그룹 16. 배치가 프롬프트 수이면 327,680 궤적, 궤적 수이면 20,480입니다(논문이 단위를 적지 않음). 공개 코드의 계획은 128 step × 16 프롬프트 × 4 롤아웃 = 8,192 궤적(32 step 체크포인트만 공개)입니다(<code>04</code> D6).</li>
+<li>공개 코드의 탐색 폭: 행동 = 0.15·tanh(raw), raw ~ N(μ, 0.15²)라 좌표 표준편차는 최대 0.15 × 0.15 = 0.0225(0–1000 좌표로 22.5)입니다. 텍스트 박스에서 벗어날 수 있는 최대 이동은 0.15(150)입니다.</li>
+</ul>
+<h2>9. 통제, 선택, 단일 실행 점검</h2>
+<p>(<code>../dead_salmons/</code>의 관점: 개입 효과를 주장하려면 무엇을 지우거나 섞어도 같은 효과가 나는지 통제가 필요합니다.)</p>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>무작위·중앙·고정 영역 crop 통제</td>
+<td><strong>없음</strong>. zoom-in 자체의 이득과 영역 정밀도의 이득을 구별할 수 없음</td>
+</tr>
+<tr>
+<td>오라클 박스(주석 상자) 상한</td>
+<td>없음. 공개 코드에 V* 주석과 IoU 계산이 있으나(<code>iou_metrics.py</code>) 보고되지 않음</td>
+</tr>
+<tr>
+<td>영점·무작위 초기화 헤드, 박스를 섞은 평가</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>숫자 토큰 설계, 기하 보상을 쓴 텍스트 박스 RL</td>
+<td>없음(<code>02</code> §3)</td>
+</tr>
+<tr>
+<td>동일 학습량의 텍스트 기준선</td>
+<td>논문은 &quot;같은 설정에서 좌표 목적만 교체&quot;라 서술(그림 2 설명). DeepEyes 행이 공개 체크포인트인지 저자 재학습인지 적혀 있지 않음</td>
+</tr>
+<tr>
+<td>시드, 반복, 구간</td>
+<td>없음. 모든 칸이 단일 실행 값</td>
+</tr>
+<tr>
+<td>하이퍼파라미터 선택</td>
+<td>λ, ℓ1 대 ℓ22, 라플라스 대 가우시안을 보고된 같은 벤치마크 점수로 고름(그림 4, 표 5). 별도 검증 분할 언급 없음</td>
+</tr>
+<tr>
+<td>훈련·시험 중복</td>
+<td>RL 미세 인식 데이터가 &quot;V* 훈련 세트의 일부&quot;에서 옴(A.1). V* Bench 시험 191문항과 이미지·문항 겹침 여부는 논문에 없음</td>
+</tr>
+<tr>
+<td>상대 대 절대</td>
+<td>서문과 본문은 점수 차이(+2.6)만 말함. 문항 수로는 5문항</td>
+</tr>
+</tbody>
+</table>
+<h2>10. 하지 않은 것</h2>
+<ul>
+<li>모델 추론, SFT·RL 재학습, 합성 자료 시뮬레이션, 몬테카를로, 패키지 설치, LLM·VLM API 호출. 05의 R에 제안으로 적었습니다.</li>
+<li>공식 체크포인트(17.6 GB와 8.5 GB)와 V*·HR-Bench·DeepEyes-47K 데이터는 받지 않았습니다.</li>
+<li>HR-Bench와 MMMU-Pro의 정확한 문항 수는 원 논문으로 확인하지 않았습니다(가정으로 표시).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증(C1–C17)과 코드 대조(D1–D12)</h1>
+<p>공식 코드 <code>kesenzhao/NV-CoT</code>(Apache-2.0, 커밋 <code>20c45eb34af5af83b0b005003d138d54662b39ec</code>, 2026-10-15)를 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치·데이터 다운로드는 하지 않았습니다. 논문과 코드는 <code>03</code> 표와 같은 v2·같은 판 기준입니다.</p>
+<h2>1. 코드 대조 D1–D12 (논문 ↔ 공개 코드)</h2>
+<p><strong>한 줄 판정: 공개 코드는 논문의 방법과 모델·헤드·정책 분포·학습 규모·평가가 모두 다른 별개의 구현이라, 논문의 표 1–7을 코드로 재현하거나 대조할 수 없습니다.</strong> README 업데이트 절이 &quot;Qwen3-VL-2B/8B 지원, 더 많은 수치 헤드 설계 추가&quot;를 말하는 것이 이 차이와 맞습니다.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>코드</th>
+<th>위치</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong> 백본</td>
+<td>RL은 Qwen2.5-VL-7B, SFT는 LLaVA(Vis-CoT 기반)</td>
+<td><code>Qwen3VLForConditionalGeneration</code>, 은닉 4096 단언, 기본 모델 <code>Qwen3-VL-8B-Instruct</code>(README는 2B도 지원). HF 체크포인트도 Qwen3-VL 2B·8B</td>
+<td><code>policy.py</code> <code>load_policy</code>, <code>config.py</code></td>
+<td>표 1–7의 모델은 코드로 만들 수 없음</td>
+</tr>
+<tr>
+<td><strong>D2</strong> 헤드와 행동 정의</td>
+<td>최종 은닉 h에서 선형 헤드 W(4×D)로 좌표 μ를 <strong>직접</strong> 출력(식 1). &quot;선형 헤드 5개&quot;</td>
+<td>모델이 먼저 <strong>텍스트 박스</strong>(<code>bbox_2d</code>, 0–1000)를 내고, <code>&lt;|box_start|&gt;</code>를 붙여 은닉을 얻어, 교차 어텐션 2층 <code>JointVisualRefiner</code>(3,765,764 파라미터)가 원본 이미지 토큰(8×8 전역, 16×16 지역 풀링)과 텍스트 박스 기하를 보고 <strong>4차원 잔차</strong>를 냄. 상자 = 텍스트 박스 + 0.15·tanh(raw)를 자르고 정리. 즉 연속 행동은 텍스트 박스의 <strong>±0.15 이내 보정</strong></td>
+<td><code>rollout.py</code> <code>sample</code>, <code>policy.py</code> <code>action_distribution</code>, <code>visual_refiner.py</code>, <code>continuous_policy.py</code> <code>apply_text_box_residual</code></td>
+<td>&quot;텍스트 대신 숫자를 직접 생성&quot;과 반대 구조. 텍스트 토큰 경로가 여전히 영역의 주 결정자</td>
+</tr>
+<tr>
+<td><strong>D3</strong> 정책 분포</td>
+<td>가우시안 N(μ, σ²I)에서 σ = max(w_σᵀh, ε)를 <strong>학습</strong>(식 1), 또는 라플라스 α 학습(식 9). 표 1의 NV-CoT(RL)는 라플라스</td>
+<td>학습 경로의 분포는 <code>Normal(mean, 0.15)</code>로 <strong>σ 고정</strong>(<code>torch.full_like(mean,.15)</code>, <code>plan.json</code>의 <code>action_raw_std=.15</code>). 라플라스와 학습 스케일(<code>ContinuousCoordinateHead</code>)은 <code>continuous_policy.py</code>에 있지만 <code>policy.py</code>가 가져오는 것은 <code>apply_text_box_residual</code>, <code>sanitize_normalized_boxes</code> 두 함수뿐이고 학습 경로에서 쓰이지 않음. 표집은 <code>@torch.no_grad()</code>에서 하고 log-prob를 재계산</td>
+<td><code>policy.py:action_distribution</code>, <code>rollout.py:sample</code>, <code>make_plan.py</code></td>
+<td>표 1·5의 라플라스, 학습 σ/α, 그림 3(α 행동)은 공개 학습 코드에 해당 경로가 없음</td>
+</tr>
+<tr>
+<td><strong>D4</strong> 확률적 행동의 좌표계</td>
+<td>b가 이미지 좌표(정규화) 공간의 가우시안 표본</td>
+<td>로그 확률은 sigmoid/tanh 이전의 <strong>원시 공간</strong>에서 정의되고 상자 변환(tanh, 잔차, 정리·클램프)은 비율 밖에 둠(코드 주석: 고정 변환의 야코비안은 비율에서 상쇄)</td>
+<td><code>continuous_policy.py</code> <code>sample</code> 주석</td>
+<td>논문의 식 5는 이 코드의 변환을 담지 않음. 비율 자체는 맞음(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td><strong>D5</strong> 보상</td>
+<td>R = R_acc + R_fmt + R_zoom(식 7), 가중치 없음, 판정자 이름 없음</td>
+<td>0.8·정답 − 0.2·프로토콜 실패 + 1.2·(정답이고 crop이 1회 이상 실행되면 보너스). 최대 2.0. 정답 판정은 <strong>외부 LLM API</strong>(README의 원 실험 판정 모델명 <code>gemini-3.8-flash-high</code> 또는 자체 호스팅 Qwen2.5-72B)</td>
+<td><code>reward.py</code>, <code>judge.py</code>, <code>rollout.py:judge_group</code>, README §3</td>
+<td>결과가 판정 모델·프롬프트에 의존. 논문에 판정자가 적혀 있지 않음</td>
+</tr>
+<tr>
+<td><strong>D6</strong> 학습 규모</td>
+<td>80 iterations, 배치 256, G = 16, 32 A100, β = 0</td>
+<td>16 GPU(<code>assert world==16</code>), 스텝당 16 프롬프트 × 롤아웃 4, 최대 128 step(32 step 단위 체크포인트, 공개는 Step32), <strong>VLM 전체 + 헤드를 bf16 전체 파라미터</strong>로 학습(학습률 1e-6, 헤드 1e-5, CPU 오프로드 Adafactor), 배치당 갱신 1회, KL 없음. 학습 프롬프트는 DeepEyes-47k에서 <strong>4,096개를 고른 부분집합</strong>(<code>prepare_data.py</code>)</td>
+<td><code>train.py</code>, <code>make_plan.py</code>, <code>prepare_data.py</code></td>
+<td>논문 대비 궤적 수 1/40(배치=프롬프트 가정). 온-폴리시 1회라 클리핑이 사실상 비활성이고 텍스트 비율은 정확히 1이며 목적함수는 그룹 정규화 이점 가중 REINFORCE에 가까움</td>
+</tr>
+<tr>
+<td><strong>D7</strong> 평가</td>
+<td>V*, HR-Bench 4K·8K, MMMU-Pro, ChartQA, OCRBenchv2, RefCOCO 계열, COCO, 계수, MMLU, GSM8K</td>
+<td>평가 스크립트는 <em><em>V</em> 191문항만</em>*(탐욕 디코딩, 최대 5턴 3 crop, 오류는 오답, 선택지 A가 정답). SFT 학습 코드, HR-Bench 및 나머지 평가 코드 없음</td>
+<td><code>evaluate.py</code>, <code>summarize.py</code>, <code>baseline_utils.py</code></td>
+<td>표 1의 HR-Bench와 표 2–4는 공개 코드로 재현 불가</td>
+</tr>
+<tr>
+<td><strong>D8</strong> 추론</td>
+<td>확률성을 끄고 μ로 crop(§3.3)</td>
+<td><code>training=False</code>이면 <code>dist.base_dist.loc</code> 사용, 같은 변환. <strong>일치</strong></td>
+<td><code>rollout.py</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td><strong>D9</strong> 누락 파일</td>
+<td></td>
+<td>README가 가리키는 <code>THIRD_PARTY_NOTICES.md</code>, <code>baseline_utils.dataset()</code>이 읽는 <code>metadata/vstar_fingerprints.json</code>, <code>prepare_data.py</code>가 읽는 <code>metadata/train_selection.json</code>이 저장소 트리에 없음. 학습 데이터, <code>plan.json</code>, 문항별 예측, 로그는 gitignore(<code>runs/</code>, <code>data/</code>, <code>*.parquet</code>)</td>
+<td>트리 목록</td>
+<td>평가·데이터 준비가 그대로는 돌지 않을 수 있음(실행은 하지 않아 확정은 아님). 문항별 결과가 없어 쌍 검정 불가</td>
+</tr>
+<tr>
+<td><strong>D10</strong> 테스트</td>
+<td></td>
+<td><code>test_policy.py</code>는 풀링 동등성, 헤드 전달·그래디언트, 온-폴리시 손실의 그래디언트, 그룹 이점. <code>test_reward.py</code>는 보상 진리표. <strong>식 5·12의 비율, 가우시안·라플라스 로그 확률, KL을 검증하는 테스트는 없음</strong></td>
+<td><code>test_policy.py</code>, <code>test_reward.py</code></td>
+<td>논문의 핵심 식이 코드에 구현돼 있지 않아 당연함(D3)</td>
+</tr>
+<tr>
+<td><strong>D11</strong> GT 박스 사용</td>
+<td></td>
+<td>V* 주석 박스는 평가 후 진단(<code>iou_metrics.py</code>)에만 쓰이고 정책·보상에는 쓰이지 않음(docstring과 코드 일치). 박스 IoU 보상은 없음. <strong>좋은 점</strong>: 누수 방지가 의식적으로 지켜짐</td>
+<td><code>iou_metrics.py</code>, <code>evaluate.py</code></td>
+<td>코드는 V*에서 텍스트 박스(coarse)와 최종 박스의 IoU를 <code>best_union_iou_delta</code>로 비교할 수 있게 해 둠. 논문은 이 진단을 RL에 보고하지 않음</td>
+</tr>
+<tr>
+<td><strong>D12</strong> 설정 중복</td>
+<td></td>
+<td><code>ContinuousPolicyConfig.max_residual = 0.15</code>가 설정에 있지만 <code>rollout.py</code>는 0.15를 코드에 박아 씀</td>
+<td><code>continuous_policy.py</code>, <code>rollout.py</code></td>
+<td>사소함</td>
+</tr>
+</tbody>
+</table>
+<p><strong>D2·D3·D6의 합산 의미.</strong> 공개 학습 경로는 &quot;텍스트로 박스를 내고 고정 폭 가우시안 잡음 아래서 학습한 보정 헤드가 그 박스를 ±0.15 안에서 고치는, 전체 파라미터 온-폴리시 REINFORCE&quot;입니다. 논문의 &quot;연속 행동 + 라플라스 정책 + 학습 σ/α&quot; 서술을 그대로 구현한 학습 코드는 공개돼 있지 않거나 <code>continuous_policy.py</code>의 미사용 클래스에만 있습니다. 논문 결과를 이 코드의 결과로 인용하면 안 됩니다.</p>
+<h2>2. 주장 검증 C1–C17</h2>
+<p>판정 기호: <strong>일치</strong>(재계산이 인쇄값과 맞음), <strong>약함</strong>(통계적 근거 부족), <strong>미지지</strong>(본문이 말하는 범위를 근거가 덮지 못함), <strong>틀림</strong>(검증에서 반대 결과).</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>연속 헤드가 SFT에서 박스 IoU를 크게 올린다: 47.3 → 57.4(ℓ22) → 59.5(ℓ1)(표 6, 그림 2a)</td>
+<td><strong>일치(산술), 약함(통계)</strong></td>
+<td>+10.1과 +12.2점. 검증 문항 수, 시드, 구간 없음. 이 논문에서 가장 큰 효과이고 실행 한 번</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>RL에서도 국소화 정밀도를 개선한다(초록, 서문)</td>
+<td><strong>미지지</strong></td>
+<td>RL 모델의 IoU는 논문 어디에도 없음(그림 2는 SFT, 그림 6은 정성 예 몇 장)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>최종 정확도 향상(표 1, +3.7/+2.0/+1.6, +2.6/+1.3/+1.6)과 &quot;significantly&quot;</td>
+<td><strong>약함</strong></td>
+<td>순증가 문항 수 5(V* RL 단일) 이하인 비교 13/27은 어떤 구성에서도 p &lt; 0.05 불가. V* RL 단일 호출 +5는 최소 p 0.0625, 다중 호출 +3은 0.25. HR-Bench 전체 열은 가능한 구성이 있으나 문항별 짝 자료 없음(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>수렴이 빠르다(그림 2b, 초록)</td>
+<td><strong>약함</strong></td>
+<td>실행 한 번, 반복·구간 없음. 곡선은 약 30%에서 DeepEyes 대비 앞서고 약 65% 부근에서 만나며 곡선 요동이 ±0.01 수준. RL 연속 행동의 이득이 초반 학습 속도인지 최종 수준인지 구별되지 않음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>이득이 <strong>연속성</strong>에서 온다(텍스트 좌표 대비)</td>
+<td><strong>미지지(통제 부재)</strong></td>
+<td>무작위·고정·오라클 영역, 영점 헤드, 숫자 토큰 설계, 기하 보상 텍스트 기준선이 모두 없음(<code>03</code> §9). ℓ22 회귀만으로 V*에서 +4문항(0.125)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>7B가 32B를 모든 벤치마크에서 넘는다(§4.2 (3))</td>
+<td><strong>틀림</strong></td>
+<td>V* 공간 86.8 대 88.1(RL), SFT 모델은 9열 모두 32B보다 낮음. RL은 9열 중 8열(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>표 1에서 NV-CoT가 최고(굵은 글씨)</td>
+<td><strong>틀림(일부)</strong></td>
+<td>ZoomEye-7B가 V* 속성(93.9 대 93.0)과 HR8K FSP(88.5 대 87.5)에서 더 높은데 굵게 표시가 NV-CoT†에 있음. V* 전체(90.6 대 NV-CoT 단일 89.0)도 ZoomEye가 높음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>라플라스가 가우시안보다 일관되게 낫다(표 5, §4.4)</td>
+<td><strong>약함</strong></td>
+<td>9열 모두 순증가 ≥ 0이나 최대 +3(V*), +4(HR 전체)문항, 선택이 테스트 점수로 이뤄짐(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>공유 대 독립 σ/α는 같다(표 5)</td>
+<td><strong>일치</strong></td>
+<td>순증가 −1–+2문항</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>일반 벤치마크에서도 향상(표 2: +2.1, +2.6, +1.5)</td>
+<td><strong>약함</strong></td>
+<td>표본 수·프로토콜·구간 없음. 베이스의 ChartQA 값이 평소 보고와 크게 다름(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>순수 텍스트 성능 유지(표 3)</td>
+<td><strong>일치(방향), 약함(검정)</strong></td>
+<td>GSM8K −4문항(−0.30), MMLU +0.19. 비동등 검정 없음. 큰 퇴보 없다는 약한 증거</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>접지·계수에서 DeepEyes와 Qwen보다 높다(표 4: +2.3–+4.6)</td>
+<td><strong>미지지</strong></td>
+<td>단일 4차원 헤드가 다중 객체 검출·계수에 쓰이는 프로토콜이 없음. 접지 데이터 없이 얻은 큰 개선의 원인이 통제 없이는 구별 안 됨</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>성공 궤적의 α가 작다(그림 3)</td>
+<td><strong>일치(방향), 약함</strong></td>
+<td>궤적 수·구간·정규화 정의 없음, 상관이지 인과·보정이 아님. 공개 학습 코드에는 학습 σ/α가 없어 재현 불가(D3)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>성능이 λ에 둔감하고 0.3에서 최고(그림 4)</td>
+<td><strong>약함, 내부 불일치</strong></td>
+<td>V* 폭 3문항. λ = 0.3 점이 ℓ1 행과 맞는데 본문의 λ는 ℓ22 손실의 가중치(<code>03</code> §6). 선택이 테스트 점수 위</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>RL 진단에서 텍스트·좌표 최적화 불균형 없음(표 7)</td>
+<td><strong>약함</strong></td>
+<td>평균 비율 1.012·1.018은 온-폴리시 한 번 갱신이면 1이어야 함(D6). 기여율 54%/46%의 정의가 없음</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>식 5, 6, 11, 12가 맞다</td>
+<td><strong>일치</strong></td>
+<td>수치 대조(<code>03</code> §7). 단 β = 0이라 식 6은 최종 모델에 안 쓰임, 재매개화는 GRPO의 점수 함수 추정에서 경로 미분을 주지 않음</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>&quot;최소한의 구조 변경&quot;(선형 헤드 5개)과 플러그 앤 플레이</td>
+<td><strong>코드와 다름</strong></td>
+<td>논문 식 기준 17,920–20,480 파라미터. 공개 코드는 3.77 M 파라미터 교차 어텐션 헤드 + 전체 파라미터 학습(D2, D6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용 가능 범위 요약</h2>
+<ul>
+<li>쓸 수 있는 문장: &quot;연속 좌표 헤드를 둔 SFT가 Vis-CoT-363K 검증에서 박스 IoU를 47.3에서 57.4(ℓ22), 59.5(ℓ1)로 올렸다(저자 보고, 단일 실행).&quot;</li>
+<li>쓸 수 있는 문장: &quot;라플라스 정책/ℓ1 손실은 가우시안/ℓ22 손실보다 V<em>와 HR-Bench에서 순증가가 문항 수 개 수준(V</em> +3, HR +4–+9문항)으로 모든 열에서 같거나 높았다.&quot;</li>
+<li>쓰면 안 되는 문장: &quot;NV-CoT가 V*에서 DeepEyes를 유의하게 앞선다&quot;, &quot;연속 표현이 텍스트 표현보다 낫다는 것을 통제 실험으로 보였다&quot;, &quot;공개 코드가 논문 결과를 재현한다&quot;, &quot;RL에서 국소화가 개선됐다(IoU 증거 없음)&quot;.</li>
+</ul>
+</section></body></html>
