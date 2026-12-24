@@ -1,0 +1,857 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GeoSR 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Make Geometry Matter for Spatial Reasoning (arXiv:2603.26639) 분석 리포트</h1>
+<p class="meta">Zhang, Shen, Wang, Pan, Wang (NUS) · ECCV 2026 구두 · 분석 판 arXiv v1(2026-03-27, 유일) · arXiv 비독점 배포 라이선스(논문 그림 미게재) · 표 재계산, 공개 문항 수 기반 표본 오차 민감도, 공식 코드 정적 대조 · 분석일 2026-12-24 · 모델 추론·학습·다운로드(가중치·영상)·코드 실행 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;기하 토큰이 쓰이지 않는다&quot;의 근거는 끝 과제 점수 차이 두 개이고 표본 오차 안입니다.</strong> 표 3·4의 (e) 단순 융합 대 (f) 기하 없음: 정적 +0.46, 동적 −1.2. 동적 &quot;해롭다&quot;는 문항별 정오 상관이 0.88 이상이어야 z&gt;1.96입니다. 기하 토큰을 0으로 바꾸기·섞기·무작위 토큰 통제와 게이트 진단은 논문에 없습니다.</li>
+<li><strong>개선폭은 작고 동적 +7.2의 대부분은 기하가 아닌 레시피 차이로 읽힙니다.</strong> 동적 66.1(GSM 58.9)은 견고하지만 기하 없는 미세조정 (f) 64.0이 이미 GSM을 5.1점 앞섭니다. 미세조정 전 23.5에서 66.1까지 +42.6 중 GeoSR 고유 몫은 +2.1(4.9%). 정적 51.9(VG-LLM 50.7)의 +1.2는 상관 0.7 이상에서 경계이고 과제별로는 상대 방향 하나만 Holm 후 유의입니다.</li>
+<li><strong>γ, β를 보고 벤치마크(DSR-Bench)에서 골랐고 모든 표가 단일 학습입니다.</strong> 선택된 값과의 격차는 0.2–1.6점이고 시드·표준편차가 없습니다.</li>
+<li><strong>공개 자료와 서술이 어긋납니다.</strong> 공개 benchmark.parquet은 1450문항·563영상, 논문은 1484·575. 표 2 칸 208개 중 129개가 공개 문항 수로 만들어지지 않는 값. 표 6의 기준 모델 8.76 B는 공식 8.29 B와 다르고 정적 학습 시간은 로그 20.1시간 대 논문 14시간.</li>
+<li><strong>코드는 절제 일부를 재현 불가로 만듭니다.</strong> 정적 마스킹은 게이트 융합일 때만 켜져 (b)(c)는 코드 수정 없이 불가, 동적에서 게이트는 마스크 전 V를 보고 식 11 보간은 코드에 없음. 공개 체크포인트는 (a) 두 개뿐.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 체크포인트·영상 다운로드, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 계산은 모두 CPU 수 초, memguard 피크 12 MB입니다.</li>
+<li><strong>공개된 것:</strong> 학습·평가 코드(<code>static</code>·<code>dynamic</code> 브랜치), 체크포인트 2개(Apache-2.0, 37 GB), DSR-Bench 문항(190 KB). 공개되지 않은 것: 문항별 예측, (b)(c)(d)(e)(f) 체크포인트, 시드 반복.</li>
+<li>논문 규모의 학습(정적 약 20시간, 동적 약 19시간, GPU 4–8장)은 이 맥에서 불가능합니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_noise_floor.png" alt="잡음 바닥" /></p>
+<p class="cap">절제 차이의 95% 반폭(문항별 정오 상관 0.5, 0.9 가정). 공개 문항 수(DSR 1450, VSI 5130) 사용.</p>
+<p><img src="figures/own_decomposition.png" alt="분해" /></p>
+<p class="cap">미세조정 전, 기하 없는 미세조정 (f), GeoSR (a). 점선은 이전 최고(게재 수치).</p>
+<p><img src="figures/own_table_check.png" alt="표 재계산" /></p>
+<p class="cap">표 2·4 평균(공개 문항 수 가중)과 표 1 평균(8과제 단순)의 재계산 차이.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Make Geometry Matter for Spatial Reasoning (GeoSR)</h1>
+<p>분석 판: arXiv v1(2026-03-27)이 유일한 판입니다(arXiv API와 abs 페이지, 2026-12-24 확인). 제목은 같고 arXiv 댓글란은 비어 있습니다. PDF에 출판사·회사 저작권 고지는 없습니다(1–2쪽 텍스트 검색). 저자: Shihua Zhang, Qiuhong Shen, Shizun Wang, Tianbo Pan, Xinchao Wang (National University of Singapore). 학회는 ECCV 2026 구두입니다(README의 &quot;학회와 라이선스&quot; 참조).</p>
+<h2>0. 한 문단 요약</h2>
+<p>VLM(Qwen2.5-VL-7B)에 사전학습 3D 기초 모델(정적: VGGT, 동적: π³)의 기하 토큰을 붙여도, &quot;단순 융합 + 표준 미세조정&quot;에서는 기하 토큰이 거의 쓰이지 않고 동적 영상에서는 오히려 성능이 떨어진다고 주장합니다(그림 1). 해결책은 두 가지입니다. (1) Geometry-Unleashing Masking: 학습 중 2D 비전 토큰의 80%를 (표본의 50%에서) 가려 외관 지름길을 막습니다. 정적은 무작위, 동적은 질문 관련 기하 어텐션이 높은 위치를 가립니다. (2) Geometry-Guided Fusion: 토큰·채널별 시그모이드 게이트로 <code>F = αV + (1−α)G</code>를 만듭니다. VSI-Bench 평균 51.9(VG-LLM 50.7), DSR-Bench 평균 66.1(GSM 58.9)을 보고합니다.</p>
+<h2>1. 문제와 동기 (1절, 그림 1)</h2>
+<ul>
+<li>질문: &quot;기하 토큰이 실제로 공간 추론에 쓰이는가, 아니면 있어도 그만인 곁가지 신호인가&quot;(1절).</li>
+<li>근거: 그림 1은 정적에서 <code>w/ Geo.</code>(50.2)가 <code>w/o Geo.</code>(49.8)보다 0.4점 높고, 동적에서는 <code>w/ Geo.</code>(62.8)가 <code>w/o Geo.</code>(64.0)보다 1.2점 낮다는 레이더 차트입니다. 이 숫자는 표 3·4의 (e)와 (f) 행과 같습니다(<code>03</code> §2에서 확인).</li>
+<li>즉 &quot;쓰이지 않는다&quot;의 직접 근거는 <strong>끝 과제 정확도 차이 두 개</strong>뿐입니다. 기하 토큰을 지우거나 섞은 추론 실험, 게이트 값·어텐션 통계는 논문에 없습니다(<code>03</code> §4).</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 기준 틀 (3.1절, 식 1–4, 그림 2)</h3>
+<ul>
+<li>정적: 가산 융합 <code>F = F_V + MLP(Reshape(F_G))</code>(식 1, VG-LLM 방식).</li>
+<li>동적: 텍스트로 병목 질의 B(길이 L_B=32)를 만든 뒤(식 2) 기하 토큰에 교차 어텐션해 <code>Z_G</code>를 얻고(식 3) <code>F = [F_V, MLP(Z_G)]</code>로 이어 붙입니다(식 4, GSM 방식).</li>
+<li>토크나이저는 동결, 융합 모듈은 학습, VLM 본체는 미세조정합니다.</li>
+</ul>
+<h3>2.2 Geometry-Unleashing Masking (3.2절, 식 5–11)</h3>
+<ul>
+<li><code>F̃_V = m ⊙ F_V</code>, <code>m_j = 0 if δ=1 ∧ j∈M</code>, <code>δ ~ Bernoulli(β)</code>(식 5–6). 정적은 <code>M = Rand(H_V W_V T, K)</code>, <code>K = ⌈γ·H_V W_V T⌉</code>(식 7), γ=0.8, β=0.5.</li>
+<li>동적은 식 3의 어텐션 확률 A를 헤드·병목 질의에 대해 평균해 기하 토큰별 관련도 u를 만들고 min–max 정규화한 s로 <code>M = TopK(s, K)</code>(식 8–10). 해상도가 다르면 보간합니다(식 11).</li>
+<li>주장: 가장 관련 높은 위치의 2D 토큰을 가려 모델이 기하 스트림에서 단서를 찾게 만듭니다.</li>
+<li>추론에서는 마스킹을 끄고 모든 토큰을 씁니다(3.4절). 즉 학습 때 표본의 절반에서 2D 토큰의 80%가 사라지는데 추론 때는 전부 보입니다(분포 이동, 논문에서 다루지 않음).</li>
+</ul>
+<h3>2.3 Geometry-Guided Fusion (3.3절, 식 12–15)</h3>
+<ul>
+<li><code>α = σ(W_g[V‖G] + b_g)</code>, V와 G는 각각 LayerNorm을 거친 2D·기하 특징(식 12). 정적은 <code>F̃_G = MLP(Reshape(F_G))</code>, 동적은 <code>Z_G</code>를 위치별로 다시 조회한 <code>CrossAttn_3</code>(식 13–14).</li>
+<li><code>F = α ⊙ V + (1−α) ⊙ G</code>(식 15). 동적에서는 <code>[F, Z_G]</code>를 VLM에 넣습니다.</li>
+</ul>
+<h3>2.4 구현 (3.4절)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>정적</th>
+<th>동적</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기하 모델</td>
+<td>VGGT</td>
+<td>π³</td>
+</tr>
+<tr>
+<td>학습 자료</td>
+<td>SPAR-7M과 LLaVA-Hound의 VG-LLM 분할</td>
+<td>DSR-Train</td>
+</tr>
+<tr>
+<td>배치·학습률</td>
+<td>64, 1e-5, 워밍업 150걸음 후 코사인</td>
+<td>32, 2e-7, 워밍업 50걸음</td>
+</tr>
+<tr>
+<td>에폭·옵티마이저</td>
+<td>1, Adam</td>
+<td>1, Adam</td>
+</tr>
+<tr>
+<td>하드웨어·시간</td>
+<td>4×H200, 약 14시간</td>
+<td>4×H200, 약 20시간</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>VSI-Bench(288 영상, 5k+ QA)</td>
+<td>GeoSR 51.9, VG-LLM 50.7, Spatial-MLLM 48.4</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>DSR-Bench(논문 서술 1484 QA, 575 영상)</td>
+<td>GeoSR 66.1, GSM 58.9, VG-LLM 38.4. 13개 하위 유형 모두 최고</td>
+</tr>
+<tr>
+<td>표 3·4</td>
+<td>절제 (a)–(f)</td>
+<td>(a) 전체, (b) 마스킹+원 융합, (c) 마스킹만, (d) 게이트 융합만, (e) 원 융합만, (f) 기하 없음</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>γ, β 분석(DSR-Bench)</td>
+<td>γ 0.8/0.6/0.4 = 66.1/65.9/65.0, β 0.7/0.5/0.3 = 64.5/66.1/64.9</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>비용(H200 한 장, DSR-Bench)</td>
+<td>시간 0.37/0.40/0.41 s, 크기 8.76/9.16/9.23 B, 메모리 18.04/18.81/18.95 GB</td>
+</tr>
+</tbody>
+</table>
+<p>표 1의 Avg.는 8개 과제의 단순 평균입니다. 표 2의 Avg.는 13개 유형 단순 평균이 아니라 문항 수로 가중한 값에 가깝습니다(<code>03</code> §1).</p>
+<h2>4. 주장별 근거 위치와 한계</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>한계 (상세는 <code>03</code>, <code>04</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>단순 융합에서 기하 토큰이 거의 쓰이지 않는다</td>
+<td>1절, 그림 1, 표 3·4 (e) 대 (f)</td>
+<td>끝 과제 점수 차 두 개뿐. 정적 +0.4, 동적 −1.2는 표본 오차 안</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>마스킹이 기하 의존을 높인다</td>
+<td>3.2절, 표 3·4 (a) 대 (d)</td>
+<td>(a)−(d) +1.0(정적)·+1.2(동적)로 노이즈 안. 의존도 직접 측정 없음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>게이트 융합이 원 융합보다 낫다</td>
+<td>3.3절, 표 3·4 (d) 대 (e)</td>
+<td>+0.7·+2.1. 동적에서만 경계 위</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>GeoSR가 정적 SOTA</td>
+<td>표 1</td>
+<td>+1.2(평균), 단일 실행. 과제별로는 7/8 우세, Holm 후 유의는 상대 방향 하나</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>GeoSR가 동적 SOTA, 모든 유형 1위</td>
+<td>표 2</td>
+<td>+7.2는 견고하지만 기하 없는 기준선 (f)가 이미 GSM을 5.1점 앞섬</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>오버헤드 무시 가능</td>
+<td>표 6</td>
+<td>기준 모델 크기 8.76 B가 공식 8.29 B와 다름</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>위치 하이퍼파라미터 γ=0.8, β=0.5가 최적</td>
+<td>표 5</td>
+<td>시험 집합 DSR-Bench에서 선택, 격차 ≤1.6점</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 논문이 하지 않은 것</h2>
+<ul>
+<li>기하 토큰을 0으로 바꾸거나 다른 영상의 것으로 섞어 넣은 추론 실험(사용 여부의 직접 검정).</li>
+<li>마스킹만 한 기하 없는 모델과의 비교를 통해 마스킹의 규제 효과와 기하 활용 효과를 분리하는 통제. (c)가 이에 해당하는지 설명이 모호합니다(<code>04</code> D8).</li>
+<li>동적에서 TopK 마스킹과 무작위 마스킹의 비교. 식 8–10의 설계는 표 4에 대응 절제가 없습니다.</li>
+<li>시드 반복, 표준편차, 신뢰구간. 모든 표가 단일 학습입니다.</li>
+<li>게이트 α의 분포, 기하 토큰에 대한 어텐션 비중 같은 활용 진단.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보: &quot;3D 기초 모델 특징을 VLM에 주입&quot;</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>무엇을 했나</th>
+<th>GeoSR와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>명시적 3D 입력</td>
+<td>3D-LLM, GPT4Scene, 깊이·점군 입력 계열</td>
+<td>센서·다단계 재구성에 의존</td>
+<td>서론에서 한계로 지적(노이즈, 확장성)</td>
+</tr>
+<tr>
+<td>암묵 기하 토큰</td>
+<td>Spatial-MLLM, VG-LLM, VLM-3R</td>
+<td>사전학습 시각 기하 모델(VGGT, CUT3R 등) 특징을 VLM 비전 토큰과 융합</td>
+<td>정적 기준선. 식 1(가산)이 VG-LLM, VSI-Bench 비교 대상</td>
+</tr>
+<tr>
+<td>동적(4D) 기하</td>
+<td>DSR Suite(GSM), LLaVA-4D</td>
+<td>영상의 동적 기하를 질문 관련 부분만 조회해 이어 붙임</td>
+<td>동적 기준선. 식 2–4(QFormer)가 GSM, DSR-Bench·DSR-Train 사용</td>
+</tr>
+<tr>
+<td>공간 지도 데이터</td>
+<td>SPAR-7M, SAT, SpatialVLM</td>
+<td>대규모 공간 QA로 미세조정</td>
+<td>정적 학습 자료(VG-LLM 분할)</td>
+</tr>
+<tr>
+<td><strong>GeoSR</strong></td>
+<td>이 논문</td>
+<td>단순 융합이 기하를 안 쓰게 만든다고 진단, 마스킹+게이트</td>
+<td>위 둘 위에 얹는 학습 장치</td>
+</tr>
+</tbody>
+</table>
+<p>기하 인코더는 정적 VGGT(<code>../vggt/</code>), 동적 π³입니다. 3D 기하 모델의 쓰임을 묻는 같은 질문(기하 특징이 쓸모 있는가)을 다른 쪽에서 던진 분석이 <code>../agentic_geometric_perception/</code>(기하 인식에서 에이전트가 모델을 도구로 쓰는 쪽)이고, 기하 모델 자체의 비교·검증은 <code>../vggt/</code>, <code>../relation_vggt/</code>, <code>../vg3r/</code>, <code>../depth_anything_3/</code>, <code>../dust3r/</code>에 있습니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>무작위 토큰 마스킹</td>
+<td>MAE (<code>../mae/</code>), VideoMAE</td>
+<td>여기서는 <em>입력 가리기로 지름길 억제</em>라는 반대 용도. MAE의 재구성 목적이 아님</td>
+</tr>
+<tr>
+<td>어텐션 기반 TopK 마스킹</td>
+<td>어텐션 점수로 토큰을 고르는 계열(토큰 가지치기·가리기). 논문은 출처를 따로 인용하지 않음</td>
+<td>동적 설계의 핵심이지만 대응 절제 없음</td>
+</tr>
+<tr>
+<td>게이트 융합</td>
+<td>시그모이드 게이트 <code>αV+(1−α)G</code>는 일반적 형태. 논문은 새 구조라 주장하지 않고 &quot;fine-grained&quot; 라우팅이라 부름</td>
+<td>코드의 <code>FeatureFusionModule</code>에 add/concat/cross_attention/gated/weighted가 모두 있음(<code>04</code> D2)</td>
+</tr>
+<tr>
+<td>QFormer 병목</td>
+<td>BLIP-2 (<code>../blip2/</code>), GSM</td>
+<td>병목 질의 32개</td>
+</tr>
+<tr>
+<td>지름길 억제 일반</td>
+<td>모달리티 드롭아웃·모달리티 불균형 문헌</td>
+<td>논문이 인용하지 않음. 모달리티 지배(한 입력이 다른 입력을 압도) 문제의 VLM 판으로 읽는 것이 자연스럽다</td>
+</tr>
+<tr>
+<td>백본·기하 모델</td>
+<td>Qwen2.5-VL-7B (<code>../qwen2_vl/</code> 세대의 후속), VGGT, π³</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이 저장소의 분석과의 관계</h2>
+<ul>
+<li><code>../cambrian1/</code>: 비전 중심 벤치마크와 인코더 비교. 같은 &quot;VLM이 시각 증거를 쓰는가&quot; 문제를 인코더 선택 쪽에서 다룹니다. GeoSR는 인코더를 하나 더 붙이고 그 사용을 강제하는 쪽입니다. Cambrian-1의 CV-Bench 분석(문항 구조만으로 맞히는 규칙 존재)은 DSR·VSI-Bench의 선택지 편향 점검이 필요하다는 선례입니다.</li>
+<li><code>../eyes_wide_shut/</code>: CLIP-blind 쌍으로 VLM의 시각 실패를 보임. &quot;이미지를 안 보고도 맞히는&quot; 지름길이라는 논점이 GeoSR의 &quot;외관 지름길&quot;과 같은 계열입니다. MMVP의 쌍 단위 채점과 달리 DSR·VSI는 문항 단위입니다.</li>
+<li><code>../agentic_geometric_perception/</code>, <code>../vg3r/</code>, <code>../relation_vggt/</code>: 기하 모델을 도구·표현으로 쓰는 다른 방법들. 비교 대상이 아니라 같은 기하 모델 군의 사용처입니다.</li>
+<li><code>../dead_salmons/</code>: &quot;통제 없는 개입 해석&quot;에 대한 경고. 기하 토큰 효과 주장에 섞기·0으로 바꾸기 통제가 필요하다는 이 문서의 논점(<code>03</code> §4)의 근거입니다.</li>
+<li>읽기 목록의 짝: 264번 <em>Generalization of MLLMs for Spatial Intelligence</em>(아직 분석 전)와 짝으로 묶여 있습니다.</li>
+</ul>
+<h2>4. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GeoSR 코드</td>
+<td>github.com/SuhZhang/GeoSR</td>
+<td>Apache-2.0</td>
+<td>70</td>
+<td>2026-08-06</td>
+<td>master는 안내·그림뿐, 코드는 <code>static</code>·<code>dynamic</code> 브랜치</td>
+</tr>
+<tr>
+<td>GeoSR 체크포인트</td>
+<td>huggingface.co/SuhZhang/GeoSR-Model</td>
+<td>Apache-2.0</td>
+<td></td>
+<td>2026-06-20</td>
+<td>37.0 GB(받지 않음). <code>GeoSR3D-Model</code>, <code>GeoSR4D-Model</code></td>
+</tr>
+<tr>
+<td>DSR Suite 자료·코드</td>
+<td>huggingface.co/datasets/TencentARC/DSR_Suite-Data, github.com/TencentARC/DSR_Suite</td>
+<td>Apache-2.0 / MIT</td>
+<td>83 / 499</td>
+<td>2026-01-08 / 2026-02-05</td>
+<td>벤치마크 parquet 190 KB(받음)</td>
+</tr>
+<tr>
+<td>VSI-Bench</td>
+<td>huggingface.co/datasets/nyu-visionx/VSI-Bench</td>
+<td>카드에 apache-2.0</td>
+<td></td>
+<td></td>
+<td>test.jsonl 1.6 MB(문항 수 세기용으로 받음). 영상 zip 약 5.7 GB는 받지 않음</td>
+</tr>
+<tr>
+<td>VG-LLM</td>
+<td>github.com/LaVi-Lab/VG-LLM</td>
+<td>라이선스 표시 없음(null)</td>
+<td>265</td>
+<td>2025-11-28</td>
+<td>정적 기준선·학습 분할</td>
+</tr>
+</tbody>
+</table>
+<p>공식 코드 clone 커밋: master <code>cac5017</code>, static <code>d245535</code>, dynamic <code>122e869</code>(2026-12-24, 얕은 clone, <code>repo/</code>).</p>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 표본 오차, 통제 점검</h1>
+<p>이 문서의 계산은 모두 논문 표의 인쇄값, 공개된 벤치마크 문항 수, 공개 체크포인트의 메타데이터(index.json, trainer_state.json)로 한 것입니다. 스크립트는 <code>analysis/recompute.py</code>(입력 <code>analysis/table2_data.py</code>), 결과는 <code>analysis/recompute_results.json</code>, 그림은 <code>analysis/plot_figures.py</code>입니다. 난수·모델 추론·시뮬레이션은 없습니다(memguard 피크 12 MB).</p>
+<p><strong>짝지은 비교의 한계.</strong> 모델별 문항 단위 예측이 공개되어 있지 않아 McNemar나 문항 단위 부트스트랩을 할 수 없습니다. 대신 두 모델의 문항별 정오 지시변수의 상관 ρ를 가정해 차이의 표준오차를 계산했습니다. 같은 백본·같은 자료로 학습한 변형끼리는 ρ가 0.7–0.9쯤일 수 있지만 이 값은 가정입니다. 표에는 ρ = 0, 0.5, 0.7, 0.9와 &quot;z = 1.96이 되는 임계 ρ*&quot;를 같이 적었습니다. 정적(VSI-Bench)의 평균은 8과제 단순 평균이라 과제별 분산을 합쳤고, 수치형 과제(MRA)의 분산은 p(1−p) 상한을 썼습니다(보수적).</p>
+<h2>1. 표 재계산</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 3·4의 (a)행 = 표 1·2의 GeoSR행</td>
+<td>일치(40개 수치)</td>
+</tr>
+<tr>
+<td>표 1 Avg. = 8과제 단순 평균</td>
+<td>GeoSR 51.86(인쇄 51.9), VG-LLM 50.64(50.7), 표 3 변형 여섯 개 모두 ±0.11 이내. <strong>(f)행은 49.69 대 인쇄 49.8로 0.11 어긋나 반올림 허용(0.10)을 0.01 넘습니다.</strong> 인용 행의 불일치: Qwen2.5-VL-7B 31.2 대 33.0, 72B 35.7 대 37.0, Spatial-MLLM 46.95 대 48.4</td>
+</tr>
+<tr>
+<td>표 2 Avg. = 13유형 단순 평균</td>
+<td>아님. GeoSR 단순 평균은 71.3, 인쇄 66.1</td>
+</tr>
+<tr>
+<td>표 2 Avg. = 공개 문항 수 가중 평균</td>
+<td>GeoSR 66.07(66.1)로 일치. 표 4 변형 여섯 개는 모두 ±0.03 이내. 게재 기준선 15개는 −0.22 ~ +0.20(반올림 허용 ±0.1을 넘는 것 8개: VG-LLM +0.20, GSM +0.15, Gemini-2.5-Flash −0.22 등)</td>
+</tr>
+<tr>
+<td>표 2 칸 값이 공개 문항 수로 만들어질 수 있는가(GRIM)</td>
+<td>208칸 중 129칸이 만들어지지 않음(GeoSR행도 13칸 중 5칸: Abs Dist 88.0, Abs Dir 84.4, Rel Spd Comp 48.9, Rel Dir Pred 39.8, Non-Temp 52.9)</td>
+</tr>
+</tbody>
+</table>
+<p>해석: 평균은 가중 방식으로 거의 재현되지만, 칸 값은 공개 parquet(1450문항)의 유형별 문항 수로는 만들어지지 않습니다. 가능한 원인은 (i) 논문이 쓴 문항 구성이 공개본과 다르다(논문 서술 1484문항, §7), (ii) 칸이 문항 단위 정확도가 아닌 다른 집계다, (iii) 다른 선택지 순서·반복 평가 평균입니다. 확정할 수 없습니다. 저자 변형 행이 가중 평균과 ±0.03 안에서 일치하고 게재 기준선은 최대 0.22 벗어난다는 점은 약한 단서일 뿐입니다(기준선 수치가 다른 논문에서 왔으므로).</p>
+<p>그림: <code>report/figures/own_table_check.png</code>.</p>
+<h2>2. &quot;기하 토큰이 쓰이지 않는다&quot;의 근거를 다시 보기</h2>
+<p>논문 근거는 표 3·4의 (e) 대 (f)입니다(그림 1과 같은 수치).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이(점)</th>
+<th>z (ρ 0 / 0.5 / 0.7 / 0.9)</th>
+<th>임계 ρ*</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정적: (e) 원 융합 − (f) 기하 없음</td>
+<td>+0.46</td>
+<td>0.42 / 0.60 / 0.77 / 1.33</td>
+<td>해당 없음(모든 ρ에서 비유의)</td>
+</tr>
+<tr>
+<td>동적: (f) 기하 없음 − (e) 원 융합</td>
+<td>+1.2</td>
+<td>0.67 / 0.95 / 1.22 / 2.12</td>
+<td>0.88</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정적에서 기하 주입의 이득은 +0.46점(95% 반폭 0.7–2.2점 안)이고, 동적에서 &quot;기하가 해롭다&quot;의 −1.2점은 문항 상관이 0.88을 넘어야 유의입니다. 같은 백본에서 상관이 0.88 이상일 수는 있지만 근거가 없습니다.</li>
+<li>유형별로 보면 동적 (e) 대 (f)는 13유형 중 8개가 음수, 4개가 양수, 유의 0개(Holm 후)입니다. 정적은 8과제 중 5 양수, 3 음수, Holm 후 유의 0개입니다(과제별 SE는 ρ=0.7 가정).</li>
+<li>따라서 이 근거가 보이는 것은 &quot;기하 주입의 평균 이득이 작다&quot;까지이고, &quot;기하가 해롭다&quot;는 노이즈와 구분되지 않습니다. 더 큰 문제는 이 비교가 기하 <em>사용</em>의 직접 증거가 아니라는 점입니다(§4).</li>
+<li>한 단서: 저자가 다시 돌린 단순 융합 기준선이 게재 기준선과 다릅니다. 정적 (e) 50.2 대 VG-LLM 게재 50.7(−0.5), 동적 (e) 62.8 대 GSM 게재 58.9(+3.9). 정적의 0.5점은 재현 변동의 한 추정치(95% 반폭 0.7–2.2점 안)이고, 동적의 3.9점은 레시피·평가판 차이로 설명되어야 합니다(§5).</li>
+</ul>
+<h2>3. 개선폭의 표본 오차 (그림 <code>own_noise_floor.png</code>)</h2>
+<h3>3.1 동적 DSR-Bench (n = 1450, 공개 parquet)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>z (ρ 0 / 0.5 / 0.7 / 0.9)</th>
+<th>유의 경계 차이(ρ 0.5 / 0.9)</th>
+<th>임계 ρ*</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 전체 − (f) 기하 없음</td>
+<td>+2.1</td>
+<td>1.19 / 1.68 / 2.17 / 3.75</td>
+<td>2.45 / 1.10</td>
+<td>0.63</td>
+</tr>
+<tr>
+<td>(a) 전체 − (e) 원 융합</td>
+<td>+3.3</td>
+<td>1.86 / 2.63 / 3.39 / 5.87</td>
+<td>2.46 / 1.10</td>
+<td>0.10</td>
+</tr>
+<tr>
+<td>(a) 전체 − (d) 게이트만(마스킹 효과)</td>
+<td>+1.2</td>
+<td>0.68 / 0.96 / 1.24 / 2.15</td>
+<td>2.45 / 1.09</td>
+<td>0.88</td>
+</tr>
+<tr>
+<td>(d) 게이트만 − (f) 기하 없음</td>
+<td>+0.9</td>
+<td>0.51 / 0.72 / 0.92 / 1.60</td>
+<td>2.46 / 1.10</td>
+<td>0.93</td>
+</tr>
+<tr>
+<td>(a) 전체 − GSM(게재)</td>
+<td>+7.2</td>
+<td>4.02 / 5.68 / 7.33 / 12.7</td>
+<td>2.49 / 1.12</td>
+<td>음수(모든 ρ에서 유의)</td>
+</tr>
+<tr>
+<td>(f) 기하 없음 − GSM(게재)</td>
+<td>+5.1</td>
+<td>2.83 / 3.99 / 5.16 / 8.92</td>
+<td>2.50 / 1.12</td>
+<td>음수</td>
+</tr>
+</tbody>
+</table>
+<p>n = 1484(논문 서술)로 다시 계산해도 z가 0.02 이하로만 바뀝니다. GSM과의 차이 7.2는 견고합니다(ρ 0이어도 z 4.0). 그러나 같은 모델군 안의 절제 차이(+0.9 ~ +3.3)는 대부분 ρ 0.6–0.9를 가정해야 경계를 넘습니다.</p>
+<h3>3.2 정적 VSI-Bench (n = 5130 문항, 288 장면)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>z (ρ 0 / 0.5 / 0.7 / 0.9)</th>
+<th>유의 경계 차이(ρ 0.5 / 0.9)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) − (f)</td>
+<td>+2.17</td>
+<td>1.98 / 2.80 / 3.61 / 6.25</td>
+<td>1.52 / 0.68</td>
+</tr>
+<tr>
+<td>(a) − (e)</td>
+<td>+1.71</td>
+<td>1.55 / 2.19 / 2.83 / 4.90</td>
+<td>1.53 / 0.69</td>
+</tr>
+<tr>
+<td>(a) − (d) 마스킹 효과</td>
+<td>+1.0</td>
+<td>0.90 / 1.28 / 1.65 / 2.86</td>
+<td>1.53 / 0.69</td>
+</tr>
+<tr>
+<td>(a) − VG-LLM(게재)</td>
+<td>+1.22</td>
+<td>1.11 / 1.57 / 2.03 / 3.51</td>
+<td>1.53 / 0.68</td>
+</tr>
+<tr>
+<td>(e) − VG-LLM(게재)</td>
+<td>−0.49</td>
+<td>−0.44 / −0.63 / −0.81 / −1.40</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>과제별(ρ=0.7, Holm): (a)−(f)는 8과제 중 5 양수·3 음수, Holm 후 유의는 상대 방향(+5.5, p_Holm 0.0001) 하나입니다. (a)−VG-LLM도 7/8 양수이지만 Holm 후 유의는 상대 방향(+3.7, p_Holm 0.02) 하나뿐입니다. 즉 정적 +1.2의 평균 우세는 ρ ≥ 0.7이면 경계, 그 우세의 대부분이 <strong>상대 방향 과제 하나</strong>에서 옵니다.</p>
+<h3>3.3 &quot;모든 유형에서 1위&quot; (표 2)</h3>
+<p>GeoSR는 표 2의 13개 유형 모두에서 GSM을 앞섭니다(+1.0 ~ +15.9). 다만 유형별 문항이 65–239개라 유형 단위 차이의 SE는 4–8점이어서 GSM과 가까운 유형(Abs Dist +1.0, Abs Ori +3.7)은 개별로는 구분되지 않고, 13개가 모두 같은 방향이라는 사실이 증거입니다.</p>
+<h2>4. 통제 조건 점검 (기하 토큰 섞기·0으로 바꾸기·무작위 토큰)</h2>
+<table>
+<thead>
+<tr>
+<th>통제</th>
+<th>논문에 있는가</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추론 때 기하 토큰을 0으로 바꾸기</td>
+<td>없음</td>
+<td>학습된 모델이 기하에 의존하는지의 직접 검정. 없으면 &quot;쓰이지 않는다/쓰인다&quot; 모두 끝 과제 점수 차이로만 추론</td>
+</tr>
+<tr>
+<td>다른 영상의 기하 토큰으로 섞기</td>
+<td>없음</td>
+<td>기하의 <em>내용</em>이 쓰이는지, 아니면 토큰 수·정규화·파라미터가 효과를 주는지 분리</td>
+</tr>
+<tr>
+<td>무작위(가우시안) 기하 토큰</td>
+<td>없음</td>
+<td>같은 파라미터 수의 위약</td>
+</tr>
+<tr>
+<td>마스킹만, 기하 없음</td>
+<td>모호: (c) &quot;Geo. Mask.만, 융합 없음&quot;</td>
+<td>(c)에서 기하가 모델에 어떻게 들어가는지 설명이 없음(<code>04</code> D8). 마스킹 자체의 규제 효과 분리가 안 됨</td>
+</tr>
+<tr>
+<td>동적에서 무작위 마스킹 대 TopK 마스킹</td>
+<td>없음</td>
+<td>식 8–10의 설계가 무작위 마스킹 대비 이득을 주는지 모름</td>
+</tr>
+<tr>
+<td>게이트 α의 분포·기하 어텐션 비중</td>
+<td>없음</td>
+<td>게이트가 실제로 기하 쪽으로 열렸는지의 진단</td>
+</tr>
+<tr>
+<td>시드 반복</td>
+<td>없음</td>
+<td>모든 표가 단일 학습(체크포인트 trainer_state에서도 시드 0 한 번)</td>
+</tr>
+</tbody>
+</table>
+<p><code>../dead_salmons/</code>의 관점으로 말하면, 이 논문은 &quot;기하 토큰이 쓰인다&quot;는 해석적 주장을 하면서 그 해석의 <em>널</em>(기하를 망가뜨려도 점수가 같다)을 시험하지 않았습니다. GeoSR의 이득 +2.1점이 기하 <em>내용</em> 때문인지, 게이트 융합 구조(+0.07–0.4 B 파라미터), 마스킹의 입력 드롭아웃 규제, 학습 레시피 중 무엇 때문인지는 이 표로는 분리되지 않습니다.</p>
+<h2>5. 기하 없는 미세조정이 이득 대부분을 설명하는가 (그림 <code>own_decomposition.png</code>)</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>동적 DSR-Bench</th>
+<th>정적 VSI-Bench</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-VL-7B (게재, 미세조정 전)</td>
+<td>23.5</td>
+<td>33.0</td>
+</tr>
+<tr>
+<td>(f) 기하 없는 미세조정</td>
+<td>64.0 (+40.5)</td>
+<td>49.8 (+16.8)</td>
+</tr>
+<tr>
+<td>(a) GeoSR</td>
+<td>66.1 (+2.1)</td>
+<td>51.9 (+2.1)</td>
+</tr>
+<tr>
+<td>전체 향상 중 GeoSR가 더한 몫</td>
+<td>4.9%</td>
+<td>11.1%</td>
+</tr>
+<tr>
+<td>이전 최고(게재)</td>
+<td>GSM 58.9</td>
+<td>VG-LLM 50.7</td>
+</tr>
+<tr>
+<td>(f) − 이전 최고</td>
+<td><strong>+5.1</strong></td>
+<td>−0.9</td>
+</tr>
+<tr>
+<td>(e) 저자 재구현 단순 융합 − 이전 최고</td>
+<td>+3.9</td>
+<td>−0.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>동적에서 <em>기하 없는</em> 미세조정 기준선이 이미 이전 최고(GSM)를 5.1점 앞섭니다(z 2.8–5.2, 위 3.1표). 표 2의 &quot;+7.2 향상&quot;의 약 70%는 기하 융합 방식이 아니라 학습 레시피·평가판(낮은 학습률 2e-7, DSR-Train 1 에폭 등)의 차이로 읽힙니다. GSM의 게재 수치가 같은 평가판·설정에서 나온 것인지 알 수 없습니다(§7).</li>
+<li>정적에서는 (f)가 VG-LLM(게재)보다 0.9 낮아 이야기가 다릅니다. 정적 +1.2의 상당 부분은 마스킹·게이트에서 오는 것으로 볼 수 있으나 노이즈 경계 근처입니다.</li>
+<li>따라서 &quot;GeoSR가 이전 방법보다 낫다&quot;는 견고하지만(&quot;무엇 때문에&quot; 낫다는 아닙니다), &quot;기하를 제대로 쓰게 만들어서 낫다&quot;는 기하 없는 기준선 대비 +2.1점(동적 ρ* 0.63, 정적은 ρ ≥ 0.5에서 유의)으로 한정됩니다.</li>
+</ul>
+<h2>6. 하이퍼파라미터를 시험 집합에서 골랐는가</h2>
+<p>표 5는 γ, β를 **DSR-Bench(보고 벤치마크 자체)**에서 고릅니다. 별도 검증 집합이 없습니다. 선택된 (0.8, 0.5)와 다른 값의 격차는 0.2–1.6점입니다. 문항 상관 0.9를 가정하면 격차 1.1(γ=0.4), 1.2(β=0.3), 1.6(β=0.7)이 z 약 2.0–2.9이고 ρ=0.7이면 1.1–1.7입니다. 즉 &quot;γ·β가 너무 작거나 크면 나쁘다&quot;는 방향은 어렴풋이 보이지만 선택된 66.1에는 5개 후보 중 최댓값을 고른 선택 편향이 들어 있습니다(크기는 ρ에 따라 대략 수 십분의 1점 ~ 1점). 정적은 γ·β 분석 자체가 없고 동적 값을 그대로 썼습니다(3.4절).</p>
+<h2>7. 벤치마크 구성</h2>
+<ul>
+<li><strong>DSR-Bench</strong>: 논문은 1484 QA, 575 영상(4.2절)이라 쓰지만 공개 <code>benchmark.parquet</code>(HF <code>TencentARC/DSR_Suite-Data</code>, 2026-01-08)은 <strong>1450 QA, 563 영상</strong>입니다(중복 없음). 데이터 카드는 1,484라고 쓰는데 파일은 1450입니다. 유형별: non_temp 239, rel_dir_pred 167, rel_spd_comp 140, abs_dir_pred 117, rel_dis 112, rel_spd 98, abs_spd_comp 93, rel_dir 88, abs_dis 85, abs_spd 84, abs_ori 82, rel_ori 80, abs_dir 65. 논문 표 2에는 유형별 문항 수가 없습니다. 학습 자료 <code>train_qa_pairs</code>는 55,182행(카드 문구 50,000, 논문은 DSR-Train).</li>
+<li>모든 문항이 4지선다형 객관식입니다(첫 문항 확인). 우연 수준은 약 25%이고 Qwen2.5-VL-7B 게재 23.5는 이와 같은 수준입니다. <code>analysis/dsr_choice_bias.py</code>로 텍스트만 점검했습니다. 정답 위치는 A 402, B 408, C 327, D 313으로 균등(362.5)에서 벗어나고(카이제곱 20.2, 자유도 3, p ≈ 1.5e-4) 항상 B를 고르는 규칙이 28.1%(25% 대비 z 약 2.8)입니다. 가장 긴 선택지 24.6%, 단계 수가 가장 많은 선택지 28.6%(동점은 앞 선택지), 다른 선택지와 가장 많이 겹치는 선택지 24.3%라 구조 규칙은 약합니다(<code>../cambrian1/</code>의 CV-Bench와 달리 큰 규칙은 없음). 우연 수준은 25%보다 약 3점 높게 보는 편이 안전합니다. 이 표본에서 계산한 값이며 모델이 이 단서를 쓴다는 증거는 아닙니다.</li>
+<li><strong>VSI-Bench</strong>(HF <code>test.jsonl</code>): 5130문항, 288 장면. 과제별: 객체 수 565, 절대 거리 834, 크기 953, 방 크기 288, 상대 거리 710, 상대 방향 968(쉬움 217·중간 378·어려움 373), 경로 계획 194, 등장 순서 618. 경로 계획(194)과 방 크기(288)가 작아 SE가 큽니다(과제 SE 약 2–3점).</li>
+<li>평가 설정: 정적 평가 프레임 32(<code>eval.sh</code>), 학습은 영상 최대 8프레임(<code>train.sh</code>). 기준선과 프레임 수를 맞췄는지는 논문에 없습니다.</li>
+</ul>
+<h2>8. 비용·학습량 산술</h2>
+<ul>
+<li><strong>파라미터(표 6)</strong>: 공개 동적 체크포인트의 <code>total_size</code>/2 = 9.2365 B(표 6의 GeoSR 9.23 B와 일치), 정적 체크포인트 9.2752 B(VGGT 포함). 그러나 표 6의 기준 모델(Qwen2.5-VL-7B) 8.76 B는 공식 8.29 B(HF index 기준)와 다릅니다. 공식 백본 대비 GeoSR 추가는 0.944 B(표 6 기준 0.47 B의 2배). 게이트 융합이 단순 융합 대비 더하는 파라미터는 닫힌 식으로 약 0.077 B(게이트 선형 25.7 M + 교차 어텐션 51.4 M + LayerNorm)로 표 6의 0.07 B와 일치합니다. 메모리 18.95 GB는 bf16 가중치 18.46 GB + 약 0.5 GB로 앞뒤가 맞습니다. 8.76 B가 어떤 구성의 값인지 확인하지 못했습니다.</li>
+<li><strong>학습량</strong>: 정적 4656걸음 × 배치 64 = 297,984표본 ≈ SPAR 234k + LLaVA-Hound 64k = 298k(저자 README의 파일명 기준)로 일치합니다. 즉 정적 학습은 SPAR-7M 전체가 아니라 VG-LLM 분할(234k)입니다. 동적 1718걸음 × 32 = 54,976 ≈ 55,182(DSR-Train 파일).</li>
+<li><strong>시간</strong>: trainer_state의 train_runtime이 정적 72,261 s(20.07 시간), 동적 68,908 s(19.14 시간). 논문은 정적 약 14시간, 동적 약 20시간입니다. 동적은 일치하고 정적은 약 6시간 어긋납니다(공개 스크립트는 GPU 8장을 기본으로 하고 논문은 4×H200이라 장치 조건이 다를 수 있음).</li>
+<li><strong>학습 설정</strong>: 정적 로그는 걸음 50에서 학습률 3.5714e-6 = 1e-5 × 50/140이라 워밍업이 140걸음(<code>warmup_ratio 0.03</code>)이고 논문의 150걸음과 다릅니다. 동적 로그는 걸음 10, 20, 30, 40, 50에서 1.17, 1.52, 1.72, 1.87, 1.98e-7로 선형 워밍업(걸음 10에서 약 0.4e-7)이 아닌 오목한 곡선이고 최대 2e-7은 일치합니다(원인 미확인, 그룹별 학습률 때문일 수 있음).</li>
+<li>학습 손실이 정적 평균 약 9, 동적 0.28로 규모가 다릅니다(손실 구현이 다름, 분석하지 않음).</li>
+</ul>
+<h2>9. 한계와 확인하지 못한 것</h2>
+<ul>
+<li>문항 단위 예측이 없어 짝 검정은 가정 ρ에 의존합니다. 저자에게 문항별 출력(또는 GeoSR3D·4D 체크포인트의 추론 결과)을 요청하면 정확한 McNemar가 가능합니다.</li>
+<li>논문의 (b), (c), (e)에 해당하는 모델은 공개되지 않았습니다. 공개 체크포인트는 (a) 두 개뿐입니다.</li>
+<li>위 z는 모두 인쇄값 기반 근사입니다. 인쇄값 반올림(±0.05)과 문항 수 불일치(§7)로 ±0.1점 정도의 오차가 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조와 주장 검증</h1>
+<p>대상: github.com/SuhZhang/GeoSR (Apache-2.0). master <code>cac5017</code>(안내·그림·project 페이지뿐), <code>static</code> 브랜치 <code>d245535</code>, <code>dynamic</code> 브랜치 <code>122e869</code>(모두 2026-08-06 커밋, 2026-12-24 얕게 clone해 <code>repo/</code>에 둠). <strong>정적으로만 읽었고 실행·설치·가중치 다운로드는 하지 않았습니다.</strong> 읽은 파일: 정적 <code>src/qwen_vl/model/modeling_qwen2_5_vl.py</code>(마스킹), <code>feature_fusion.py</code>(게이트), <code>train.sh</code>, <code>eval.sh</code>, <code>data_qwen.py</code>; 동적 <code>model/qwen-vl-finetune/qwenvl/train/qwen_vl_spatial.py</code>(Q-former, TopK 마스킹, 게이트), <code>train.sh</code>. 공개 체크포인트의 <code>config.json</code>, <code>trainer_state.json</code>, <code>model.safetensors.index.json</code>(소형 메타데이터만, 가중치는 받지 않음)도 대조했습니다.</p>
+<h2>1. 일치하는 부분 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>코드 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>마스킹 비율 0.8, 활성 확률 0.5가 기본값(<code>vision_mask_prob</code>, <code>vision_mask_apply_prob</code>), 두 체크포인트 config에도 같음</td>
+<td>정적·동적 <code>train.sh</code>, <code>config.json</code></td>
+</tr>
+<tr>
+<td>K2</td>
+<td>게이트 융합 <code>gate*V + (1-gate)*G</code>, 게이트는 <code>Linear(2H→H)</code>+시그모이드(토큰·채널별), V·G는 각각 LayerNorm을 먼저 통과</td>
+<td>정적 <code>feature_fusion.py</code> gated, 동적 <code>_gated_fusion</code></td>
+</tr>
+<tr>
+<td>K3</td>
+<td>비전 타워 동결(<code>tune_mm_vision False</code>), LLM 미세조정</td>
+<td>두 <code>train.sh</code></td>
+</tr>
+<tr>
+<td>K4</td>
+<td>동적 병목 질의 32개, 텍스트→질의→기하 순 두 번의 교차 어텐션(<code>q_former_1</code>, <code>q_former_2</code>), <code>[F, Z_G]</code> 이어 붙임</td>
+<td><code>qwen_vl_spatial.py</code></td>
+</tr>
+<tr>
+<td>K5</td>
+<td>추론에서 마스킹 꺼짐(<code>self.training</code> 조건)</td>
+<td>두 구현</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>정적 학습량 4656걸음×64 = 297,984 ≈ 234k+64k 분할</td>
+<td><code>trainer_state.json</code></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 다른 부분 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 7: 정확히 K = ⌈γ·N⌉개 위치를 균일 추출해 가림</td>
+<td>정적은 토큰마다 독립 Bernoulli(keep=0.2)이고 하나도 안 남으면 하나를 되살림(<code>_mask_vision_embeds</code>). 가려지는 개수는 평균 0.8N, 분산 있음</td>
+<td>평균은 같음. 해석상 경미</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>마스킹은 융합 방식과 독립된 구성 요소(표 3·4의 (b)(c)에서 원 융합·융합 없음과 조합)</td>
+<td>정적 마스킹은 <code>feature_fusion_method == &quot;gated&quot;</code>일 때만 켜짐(<code>_should_apply_gated_random_mask</code>)</td>
+<td><strong>(b), (c)는 공개 코드를 고치지 않고는 만들 수 없음.</strong> 절제의 일부는 재현 경로가 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 12·15: 게이트는 V와 G로 계산, 마스크된 <code>F̃_V</code>가 융합에 쓰임</td>
+<td>정적: 2D 토큰을 0으로 만든 뒤 LN → LN(0)은 bias이고 게이트는 가려진 V를 봄. 동적: LN 뒤 <strong>value만</strong> 마스크하고 게이트는 가려지기 전의 V로 계산</td>
+<td>동적에서 게이트가 &quot;가려졌음&quot;을 알 수 없어, 게이트가 기하 쪽으로 열리도록 학습되는 경로가 정적과 다름. 논문 서술로는 둘의 차이가 안 보임</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>식 11: 해상도가 다르면 2D 보간으로 정렬</td>
+<td>동적 <code>_align_3d_tokens_to_visual</code>은 보간하지 않고 길이가 다르면 <code>ValueError</code>. 코드 주석: &quot;VG-LLM style alignment, no interpolation&quot;</td>
+<td>식 11은 이 설정에서 사용되지 않음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>동적 마스킹은 TopK(식 10)</td>
+<td>영상 경로만 TopK. 이미지 입력 경로(<code>pixel_values</code>)는 무작위 Bernoulli 마스크(<code>_mask_vision_embeds</code>)</td>
+<td>DSR-Bench는 영상이라 영향 작음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>δ ~ Bernoulli(β)를 표본마다</td>
+<td>한 번의 forward 호출마다 한 번 추출. 동적은 <code>data_packing True</code>라 패킹된 시퀀스 하나가 단위일 수 있음(확인하지 못함)</td>
+<td>표본별 독립 가정과 다를 수 있음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>학습률 하나(정적 1e-5, 동적 2e-7), 정적 워밍업 150걸음</td>
+<td>정적 <code>warmup_ratio 0.03</code>(로그상 140걸음), <code>mm_projector_lr 1e-5</code>, <code>vision_tower_lr 1e-6</code>. 동적 LLM 2e-7, <code>mm_projector_lr 1e-6</code>, <code>tune_mm_mlp True</code>. GPU 8장 기본</td>
+<td>서술이 부분 학습률만 적음. 동적 로그의 워밍업 곡선도 선형이 아님(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>절제 (c): Geo. Mask.만 있고 융합 없음</td>
+<td>코드에 대응 설정이 없고, 마스킹만 있는 구성에서 기하가 어떻게 들어가는지 서술도 없음</td>
+<td>(c)가 &quot;기하 없는 마스킹&quot;인지 &quot;기하를 다른 경로로 받는 마스킹&quot;인지 알 수 없음. 동적 (c)의 58.1이 (f) 64.0보다 5.9점 낮은 이유도 설명이 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>평가 프레임 수 언급 없음</td>
+<td>정적 평가 <code>max_num_frames=32</code>, 학습 영상은 <code>video_max_frames 8</code>(정적)</td>
+<td>비교 기준선의 프레임 수와 맞췄는지 확인 불가</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>표 6 기준 모델 8.76 B</td>
+<td>공식 Qwen2.5-VL-7B 8.29 B, 공개 동적 체크포인트 9.2365 B(<code>03</code> §8)</td>
+<td>표 6 서술 확인 불가</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>정적 학습 자료 &quot;SPAR-7M과 LLaVA-Hound의 VG-LLM 분할&quot;</td>
+<td>파일명과 걸음 수가 234k + 64k(약 298k)와 맞음. SPAR-7M 전체가 아님</td>
+<td>서술의 &quot;SPAR-7M&quot;은 출처이고 실제는 약 3%의 부분 집합</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>정적 학습 약 14시간</td>
+<td>trainer_state 정적 72,261 s = 20.07 시간</td>
+<td>장치 조건 차이일 수 있음</td>
+</tr>
+</tbody>
+</table>
+<p>공개되지 않은 것: 문항별 예측·평가 로그, (b)(c)(d)(e)(f) 체크포인트, 시드를 바꾼 반복 실행, 절제 설정 스크립트. 공개 학습 스크립트의 시드는 0 하나(정적)입니다. 평가 코드(lmms-eval, VLMEvalKit 개조)는 포함되어 있습니다.</p>
+<h2>3. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>단순 융합에서 기하가 거의 쓰이지 않는다</td>
+<td><strong>약함</strong></td>
+<td>정적 +0.46, 동적 −1.2 모두 표본 오차 안. 기하 훼손 통제 없음(<code>03</code> §2, §4)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>동적에서는 기하 주입이 해롭다</td>
+<td><strong>구분 불가</strong></td>
+<td>−1.2는 문항 상관 0.88 이상에서만 z&gt;1.96</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>마스킹이 의존을 높인다</td>
+<td><strong>미검증</strong></td>
+<td>(a)−(d) +1.0/+1.2, 노이즈 경계. 마스킹만의 효과 분리와 직접 의존도 측정 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>정적 평균 51.9로 VG-LLM(50.7) 능가</td>
+<td><strong>방향 지지, 크기 약함</strong></td>
+<td>+1.2는 ρ≥0.7에서 경계, 7/8 과제 양수, Holm 후 유의는 상대 방향 하나</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>동적 평균 66.1로 GSM(58.9) 능가, 13유형 모두 1위</td>
+<td><strong>크기는 견고, 원인은 미분리</strong></td>
+<td>z 4–13. 기하 없는 (f) 64.0이 이미 GSM을 +5.1</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>오버헤드 무시 가능</td>
+<td><strong>부분 지지</strong></td>
+<td>시간 +0.01 s, 메모리 +0.14 GB는 일관. 기준 크기 8.76 B는 공식과 다름</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>γ=0.8, β=0.5가 균형점</td>
+<td><strong>시험 집합에서 선택</strong></td>
+<td>별도 검증 집합 없음, 격차 ≤1.6</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>표 1·2·3·4 수치의 내적 일관</td>
+<td><strong>대체로 일치</strong></td>
+<td>(a)행 일치, 평균 재계산 일치(<code>(f)</code> 정적 0.11 차이), 표 2 칸 격자는 공개 n과 불일치</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
