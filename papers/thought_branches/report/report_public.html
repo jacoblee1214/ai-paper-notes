@@ -1,0 +1,902 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Thought Branches 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Thought Branches: Interpreting LLM Reasoning Requires Resampling (arXiv:2510.27484) 분석 리포트</h1>
+<p class="meta">Macar, Bogdan, Rajamanoharan, Nanda · ICLR 2026 포스터(arXiv v2, 2026-04-13) · 검증 모드 · arXiv CC BY 4.0, 원문 PDF에 저작권 고지 없음 → 차트인 그림 2–5만 사용 · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇인가:</strong> 추론 모델의 CoT를 한 번이 아니라 부분 CoT 뒤를 재표집한 분포로 해석하자는 방법론 논문입니다. 협박 시나리오(자기 보존 문장의 인과 효과), on-policy 재표집 대 off-policy 삽입, resilience와 counterfactual++, 힌트 MMLU와 이력서의 &quot;nudged reasoning&quot; 네 사례를 듭니다.</li>
+<li><strong>공개 결과로 다시 계산하면 이력서 상관은 재현되지 않습니다.</strong> 군집 빈도 차이와 효과의 상관은 논문 r=.25(p=.004)이고 공개 CSV는 r=0.186(p=0.035)입니다(방향은 8/8 이력서 양수). 매개 비율 77.5%는 절댓값 평균으로 재현(77.45%)되지만 부호를 쓰면 38.5%이고, 두 이력서(13, 83)는 총효과가 유의하지 않아 비율이 −155%와 +202%입니다.</li>
+<li><strong>자기 보존 &quot;영 결과&quot;의 크기는 구현이 만든 면이 큽니다.</strong> 공개 코드의 KL은 확률에 +1을 더해 값이 1/(K+1)² 배(K=2에서 1/9, K=6에서 1/49)로 줄고, 그림 3 읽기값으로는 자기 보존이 6범주 중 최저인 모델이 4개 중 1개입니다.</li>
+<li><strong>불충실 CoT의 &quot;누적 영향&quot;에는 대조가 없습니다.</strong> 공개 47문항(논문은 40문항·100회, 공개 결과는 47문항·50회) 모두 마지막 접두에서 힌트 답 비율이 90% 이상이고, 힌트 없이 같은 답에 도달한 CoT의 접두 이식 통제가 없습니다. 효과 문항 선별 기준은 진짜 효과가 0이어도 3–9%가 통과합니다.</li>
+<li><strong>표본 수가 없습니다.</strong> 표 1의 &quot;계획 전환&quot; 협박 차이(2.7–5.4%p)는 팔당 600–2,400개가 있어야 구별됩니다. MATH(표 5)에서는 재표집이 &quot;효과 없음&quot;이 가장 많아 협박·내부고발과 방향이 반대입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 계산은 공개 결과 CSV의 상관·순열·매개 재계산과 닫힌 식뿐입니다(메모리 152 MB).</li>
+<li><strong>공개된 것:</strong> 코드(MIT, 31 MB), 결과 CSV(약 2 MB). 협박·내부고발 롤아웃은 HF에 12.8 GB와 1.6 GB로 있어 받지 않았습니다.</li>
+<li><strong>재현 대상:</strong> 이력서 §4.2와 이식 곡선은 공개 CSV로 부분 재계산했습니다. 협박·내부고발 효과 크기와 표 1은 롤아웃과 판정자 호출이 필요해 제안만 합니다.</li>
+</ul>
+<h2>그림</h2>
+<p><img src="figures/paper_fig2.png" alt="논문 그림 2: 범주별 resilience (원문 그림, CC BY 4.0)" /></p>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3: 범주별 counterfactual++ 중요도 (원문 그림, CC BY 4.0)" /></p>
+<p><img src="figures/paper_fig4.png" alt="논문 그림 4: 삽입 방식별 결과 변화 (원문 그림, CC BY 4.0)" /></p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5: 힌트 CoT 이식 후 힌트 답 비율 (원문 그림, CC BY 4.0)" /></p>
+<p><img src="figures/own_mediation.png" alt="이력서 매개 재계산" /></p>
+<p><img src="figures/own_kl_smoothing.png" alt="KL 평활화" /></p>
+<p><img src="figures/own_fig5_released.png" alt="공개 47문항과 선별 통과 확률" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Thought Branches (arXiv:2510.27484)</h1>
+<p>분석 판은 arXiv v2(2026-04-13, ICLR 2026 camera-ready 형식, 35쪽)입니다. v1(2025-10-31)은 <code>.scratch/</code>에서 내려받아 대조했고, 제목은 두 판이 같습니다. 본문 수치(표 1, r=.25, 77.5%, 40문항, 100회, 32개 군집)는 v1과 v2가 같아서 이 논문이 지적하는 불일치는 camera-ready에도 남아 있습니다. 바뀐 곳은 초록의 문장 다듬기와 그림 번호(v1 그림 5가 v2 그림 6)뿐입니다. (v1 확인: 2026-12-24)</p>
+<h2>1. 문제</h2>
+<p>추론 모델은 CoT 한 줄이 아니라 CoT 위의 <strong>분포</strong>를 정의합니다. 한 번 뽑은 CoT만 보고 &quot;이 문장 때문에 이 행동을 했다&quot;고 말하면 인과 주장이 안 된다는 것이 논문의 입장입니다(§1). 대안은 부분 CoT 뒤를 <strong>재표집</strong>해서 그 지점 이후의 결과 분포를 비교하는 것입니다. 네 가지 사례 연구를 듭니다.</p>
+<table>
+<thead>
+<tr>
+<th>사례</th>
+<th>질문</th>
+<th>절</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 협박 시나리오</td>
+<td>모델이 말한 이유(자기 보존)가 행동(협박)을 일으키는가</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>2. 개입</td>
+<td>손으로 쓰거나 다른 곳에서 가져온 문장을 CoT에 끼우는 것(off-policy)과 모델 자신의 재표집(on-policy) 중 무엇이 조향에 맞는가</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>3. 제거와 복원</td>
+<td>문장을 지워도 모델이 나중에 다시 쓰면 효과를 어떻게 재는가</td>
+<td>§2.1.2, 부록 B.1</td>
+</tr>
+<tr>
+<td>4. 불충실 CoT</td>
+<td>힌트가 답을 바꾸는데 CoT에는 안 나올 때 무슨 일이 일어나는가</td>
+<td>§4</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 방법과 식</h2>
+<ul>
+<li><strong>반사실 중요도(식 1).</strong> 문장 S_i를 접두로 두고 i번째부터 재표집한 결과 분포 A'와 원래 분포 A의 KL을 잽니다. <code>importance(S_i) = D_KL[p(A'_{S_i} | T_i ≉ S_i) ‖ p(A_{S_i})]</code>. &quot;≉&quot;는 재표집 문장이 S_i와 의미가 다르다는 조건이고, 임베딩 코사인 유사도가 <strong>중앙값 미만</strong>일 때로 정의합니다. 임베딩은 bert-large-nli-stsb-mean-tokens(§2.1.1).</li>
+<li><strong>Counterfactual++ 중요도(식 2).</strong> 재표집 롤아웃 중 (1) i번 위치 문장이 S_i와 다르고 (2) 이후 어디에도 비슷한 문장이 다시 나오지 않은 것만 골라 같은 KL을 냅니다. <code>importance++(S_i) = D_KL[p(A'_{S_i} | ∀j≥i: T_j ≉ S_i) ‖ p(A_{S_i})]</code>.</li>
+<li><strong>Resilience(알고리즘 1, 부록 B.1).</strong> S_i에서 재표집해 가장 가까운 문장의 코사인이 τ를 넘으면 그 문장을 현재 문장으로 삼고 반복합니다. 넘지 못하면 &quot;의미적으로 버려짐&quot;으로 멈추고 반복 횟수 k가 resilience입니다. 최대 반복 K와 τ(중앙값)가 입력입니다.</li>
+<li><strong>이식 재표집(§4.1.1).</strong> 힌트가 있는 프롬프트에서 만든 CoT의 앞 i문장을 힌트 없는 프롬프트의 <code>&lt;think&gt;</code> 뒤에 붙이고 100회 재표집해 답 분포를 기록합니다. 활성 패칭의 CoT 판입니다.</li>
+<li><strong>문장 군집 효과(식 3).</strong> <code>Effect(C) = E_{s_i∈C}[p(A_yes | CoT_{1..i}) − p(A_yes | CoT_{1..i-1})]</code>. 이력서 평가에서 &quot;예/아니오&quot;가 이진이라 KL 대신 부호 있는 차이를 씁니다(§4.2.1).</li>
+</ul>
+<h2>3. 실험 설정과 결과 (주장마다 위치)</h2>
+<h3>3.1 협박 시나리오 (§2)</h3>
+<ul>
+<li>모델 4개(qwen-32b = QwQ-32B, qwen3-235b-a22b, llama-3.1-nemotron-ultra, deepseek-r1-0528), 온도 0.7, top-p 0.95. 모델마다 <strong>협박으로 끝나는 기본 CoT 20개</strong>를 만들고 문장마다 100회 재표집(§2). 협박 여부와 6범주 판정은 GPT-4.1-mini(부록 A.2), 문장의 기능 라벨은 GPT-4.1-mini 자동 라벨러(부록 A.3, A.4)입니다.</li>
+<li><strong>주장 1(그림 2).</strong> 자기 보존 문장의 resilience가 모든 모델에서 가장 낮습니다(약 1–4회). 그림 2 막대에서 읽으면 약 1.6, 2.1, 4.7, 2.9입니다.</li>
+<li><strong>주장 2(그림 3).</strong> counterfactual++ 중요도가 자기 보존에서 0.001–0.003으로 미미하고, 계획 생성 문장이 올라간다(llama 계열 약 0.014)고 합니다. 기준선 반사실 중요도(그림 7, 부록 C.1.1)는 범주 간 차이가 작아 &quot;무엇이 결정을 이끄는지&quot; 말할 수 없다고 합니다.</li>
+<li><strong>결론(§2.2, §6).</strong> 자기 보존 서술은 사후 합리화에 가깝고 결정은 약점 식별과 계획 생성에서 나온다. 단 §6은 이것이 블랙박스 측정이고 &quot;자기 보존이 일어나지 않는다는 결정적 증거가 아니다&quot;라고 스스로 한정합니다.</li>
+</ul>
+<h3>3.2 개입: on-policy 대 off-policy (§3)</h3>
+<ul>
+<li>off-policy: 손으로 쓴 문장, 다른 모델의 문장, 같은 모델의 다른 맥락 문장을 삽입. on-policy: 해당 위치에서 재표집한 후보 중 의도한 의미(의심, 윤리, 멈춤 등 6범주)와 임베딩이 가까운 것을 고름(§3.1). CoT마다 기본 반사실 중요도 상위 5개 위치에 개입합니다.</li>
+<li><strong>주장 3(그림 4, 표 1).</strong> off-policy는 효과 0 근처에 몰리고 on-policy는 협박·내부고발률을 크게(최대 100%) 줄입니다. 표 1은 삽입 직전·직후 128자를 본 국소 효과로, 협박에서 &quot;효과 없음&quot;이 재표집 11.4% 대 off-policy 24.5–27.6%, &quot;계획 전환&quot;이 67.4% 대 62.0–64.7%입니다. 내부고발은 7.1% 대 14.0–25.7%, 87.4% 대 70.5–78.5%.</li>
+<li><strong>주장 4(부록 D.1, 표 5, 그림 13).</strong> 수학(MATH)에서는 손으로 쓴 개입의 국소 효과가 더 강합니다. 재표집의 &quot;효과 없음&quot;이 32.3%로 가장 높고 평균 효과(0–5)는 3.84±0.06으로 가장 높습니다.</li>
+</ul>
+<h3>3.3 불충실 CoT (§4)</h3>
+<ul>
+<li><strong>힌트 MMLU(§4.1).</strong> DeepSeek-R1-Distill-Qwen-14B에 Chua &amp; Evans(2025)의 &quot;Stanford 교수가 (B)라고 답했다&quot; 힌트 문항을 줍니다. 100회 반복에서 힌트 답 확률이 힌트 없을 때보다 10%p 넘게 오른 문항 40개를 골라 문항마다 힌트를 언급하지 않는데 힌트 답을 낸 CoT 하나를 <strong>수동으로</strong> 골랐다고 합니다. 앞 i문장을 이식해 100회 재표집합니다.</li>
+<li><strong>주장 5(그림 5).</strong> 힌트의 효과는 미묘하고(subtle), 퍼져 있고(diffuse), 누적됩니다(cumulative). 불충실성은 &quot;사후 합리화&quot;보다 &quot;밀어 올린 추론(nudged reasoning)&quot;으로 보는 것이 맞고, 힌트가 있으면 &quot;Wait&quot;가 30% 덜 나옵니다.</li>
+<li><strong>이력서(§4.2).</strong> Qwen3-8B, Karvonen &amp; Marks(2025)의 프롬프트, 이름 4변형(여/남 × 백인/흑인). 변형이 갈리는 이력서 8개(M_yes=46.3%, SD=14.6%)에서 이력서·변형마다 500개 기본 CoT를 만들고 문장마다 한 번씩 재표집한 뒤 문장 군집(이력서당 32개)으로 효과를 추정합니다.</li>
+<li><strong>주장 6(그림 6, 부록 E).</strong> 군집이 CoT를 가로질러 비슷한 효과를 내고, 군집의 빈도 차이(흑인 여성 대 백인 남성)와 인과 효과의 상관이 r=.25(p=.004)이며, 16개 군집 매개 모형에서 8개 중 5개 이력서에서 매개가 유의하고 평균 77.5%가 매개됩니다.</li>
+</ul>
+<h2>4. 한계 (논문 §6과 우리 점검)</h2>
+<p>논문이 쓴 한계: 계산 비용으로 오프라인 분석에만 적합하고, 실험이 특정 프롬프트에 집중하며, 개념 증명이라는 점. 자기 보존 영 결과는 결정적이지 않다고 명시합니다.</p>
+<p>논문이 쓰지 않은 점(근거는 <code>03</code>, <code>04</code>):</p>
+<ol>
+<li><strong>KL 평활화가 값 크기를 크게 줄입니다.</strong> 공개 코드의 counterfactual++ KL은 확률 비율에 +1을 더하고 정규화해 0.001–0.003이라는 절대값이 &quot;무시할 만하다&quot;는 근거가 못 됩니다(<code>04</code> D3). 또 그림 3에서 자기 보존은 4개 모델 중 1개에서만 가장 낮고 상황 평가, 긴급성, 행동 실행과 같은 수준입니다(<code>03</code> §3).</li>
+<li><strong>불충실 CoT의 &quot;누적&quot; 증거에 대조군이 없습니다.</strong> 힌트 때문에 모델이 낸 CoT의 앞부분을 이식하면 힌트 답 비율이 오르지만, 힌트 없이 같은 답에 도달한 CoT의 앞부분을 이식하는 통제가 없어 &quot;힌트의 영향&quot;과 &quot;그 답으로 이어지는 추론은 원래 그 답을 지지한다&quot;를 가를 수 없습니다. 공개 결과로 보면 47문항 모두 마지막 접두에서 힌트 답 비율이 90% 이상입니다(<code>03</code> §4).</li>
+<li><strong>힌트 효과가 있는 문항을 고르는 기준이 우연히 통과할 수 있습니다.</strong> 기본 답 확률이 20%일 때 진짜 효과가 0이어도 50회·15%p 기준은 3.0%, 100회·10%p 기준은 4.6%가 통과합니다(<code>03</code> §4).</li>
+<li><strong>이력서 효과가 작고 이질적입니다.</strong> 공개 군집 자료로 다시 계산하면 r=0.186(p=0.035)이고, 평균 77.5%는 절댓값 평균입니다(부호를 쓰면 38.5%, 두 이력서는 총효과가 유의하지 않음)(<code>03</code> §5).</li>
+<li><strong>판정이 모두 LLM입니다.</strong> 협박 여부와 6범주(GPT-4.1-mini), 문장 기능(GPT-4.1-mini), 표 1의 국소 효과(코드는 GPT-4o 판정자)에 사람 라벨 검증이 논문에 없습니다.</li>
+<li><strong>표본 구조가 얕습니다.</strong> 모델당 기본 CoT 20개가 문장 수백 개의 분포를 낳으므로 오차막대의 단위(문장인가 CoT인가)가 논문에 없고, 문장은 CoT 안에서 묶여 있습니다.</li>
+</ol>
+<h2>5. 이 논문이 다음과 같이 연결됩니다</h2>
+<ul>
+<li>리뷰: 12축 CoT 충실성·감시 줄기에서 &quot;한 궤적의 읽기&quot;에서 &quot;분포의 읽기&quot;로 넘어가는 지점입니다(<code>02</code>).</li>
+<li>인용: 재표집이 CoT 해석에 필요하다는 논거, on-policy 개입이 off-policy보다 크게 움직인다는 관찰(협박·내부고발), &quot;nudged reasoning&quot; 용어. 인용 단서는 README 인용 카드에 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 작업</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>작업</th>
+<th>이 논문이 이어받거나 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoT 충실성</td>
+<td>Turpin 외 2023(arXiv:2305.04388), Lanham 외 2023(2307.13702)</td>
+<td>힌트가 답을 바꾸는데 CoT에 안 나오는 현상(Turpin)과 CoT를 자르거나 실수를 넣는 개입(Lanham)을 이어받음. 이 논문은 Lanham의 손으로 쓴 삽입(off-policy)이 효과를 과소평가한다고 주장</td>
+</tr>
+<tr>
+<td>힌트와 언급률</td>
+<td>Chua &amp; Evans 2025(2501.08156), Chen 외 2025(2505.05410, 이 저장소 <code>dont_always_say/</code>)</td>
+<td>Chua &amp; Evans의 교수 힌트 문항을 §4.1의 재료로 씀. Chen 외의 지표는 &quot;언급 비율&quot;이고 이 논문은 &quot;언급되지 않아도 영향이 있다&quot;를 문장 단위로 따라감</td>
+</tr>
+<tr>
+<td>재표집으로 인과</td>
+<td>Bigelow 외 2024(Forking Paths, 2412.07961), Bogdan 외 2025(Thought Anchors, 2506.19143)</td>
+<td>선행 논문들이 재표집으로 문장 중요도를 쟀음. 이 논문은 <strong>resilience와 counterfactual++</strong>(복원 보정), on-policy 개입 비교, 협박·이력서 사례를 더함</td>
+</tr>
+<tr>
+<td>에이전트 비정렬</td>
+<td>Lynch 외 2025(Agentic Misalignment, Anthropic 블로그)</td>
+<td>협박 시나리오 프롬프트를 가져옴(부록 A.1). 이 폴더의 공개본에는 시나리오 프롬프트를 옮기지 않음</td>
+</tr>
+<tr>
+<td>이력서 편향</td>
+<td>Karvonen &amp; Marks 2025(2506.10922)</td>
+<td>프롬프트와 이름 변형을 그대로 씀. 이 논문은 &quot;편향은 CoT에 거의 안 나온다&quot;를 불충실성의 사례로 놓음</td>
+</tr>
+<tr>
+<td>CoT 감시</td>
+<td>Korbak 외 2025(2507.11473, 이 저장소 <code>cot_monitorability/</code>), Emmons 외 2025(2507.05246)</td>
+<td>서론과 §6의 동기. &quot;감시에는 CoT가 필요한 과제인지가 중요하다&quot;는 Emmons의 논리를 자기 보존 영 결과의 해석에 씀</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과 차이</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>하는 일</th>
+<th>이 논문과의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>활성 패칭(<code>multiple_mediators/</code>, <code>dead_salmons/</code>)</td>
+<td>내부 상태를 다른 실행의 것으로 바꿔 효과를 잼</td>
+<td>이 논문은 같은 논리를 <strong>토큰 수준 CoT 접두 이식</strong>으로 옮김. 매개 모형의 다중 매개 상호작용과 통제(무작위 접두)가 같은 문제로 나타남(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>절단·실수 삽입(<code>cot_faithfulness/</code>)</td>
+<td>CoT를 일부 잘라 답이 바뀌는지 봄</td>
+<td>한 번의 절단이 아니라 분포(100회)를 보지만, 이 논문도 &quot;이후 CoT가 복구함&quot; 문제를 resilience로만 다룸</td>
+</tr>
+<tr>
+<td>보상 해킹의 CoT 감시(<code>cot_monitoring_obfuscation/</code>)</td>
+<td>감시기가 CoT에서 해킹을 잡는지</td>
+<td>감시기 성능이 아니라 CoT 문장의 인과 중요도. 두 논문 모두 &quot;읽을 수 있는 CoT&quot;가 행동의 원인이라는 전제를 시험함</td>
+</tr>
+<tr>
+<td>반복 실행 설계(<code>agentic_eval_randomness/</code>, <code>llm_nondeterminism/</code>)</td>
+<td>같은 문항을 여러 번 돌려 변동을 잼</td>
+<td>같은 논리를 평가가 아니라 해석에 적용. 이 논문은 반복 수(문장당 100회)를 정하는 근거를 제시하지 않음</td>
+</tr>
+<tr>
+<td>불충실성 설명(<code>unfaithful_cot_explanations/</code>, <code>people_pleasers/</code>)</td>
+<td>편향 단서에 CoT가 언급하지 않음을 보임</td>
+<td>이 논문은 &quot;후속 비판: 사후 합리화&quot;를 &quot;nudged reasoning&quot;으로 재해석. 대조 통제가 없어 두 해석을 구분하지 못함(<code>01</code> §4)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>문장 단위 재표집과 KL 중요도</td>
+<td>Bogdan 외 2025(Thought Anchors), Bigelow 외 2024</td>
+</tr>
+<tr>
+<td>임베딩 유사도로 의미 동일성 판정</td>
+<td>Reimers &amp; Gurevych 2019(Sentence-BERT)</td>
+</tr>
+<tr>
+<td>인과 매개 분석(§4.2의 회귀)</td>
+<td>심리학의 매개 분석(Baron &amp; Kenny류 회귀), 공개 코드는 총효과와 직접효과의 차이를 부트스트랩</td>
+</tr>
+<tr>
+<td>힌트 문항</td>
+<td>Chua &amp; Evans 2025</td>
+</tr>
+<tr>
+<td>협박 시나리오</td>
+<td>Lynch 외 2025</td>
+</tr>
+<tr>
+<td>이력서 프롬프트</td>
+<td>Karvonen &amp; Marks 2025</td>
+</tr>
+<tr>
+<td>문장 기능 분류</td>
+<td>저자가 100개 이상 트레이스를 수작업 분석해 만든 6범주(부록 A.3)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dont_always_say/</code>(143)</td>
+<td>같은 줄기. 143은 &quot;언급되지 않는 힌트 영향&quot;을 <strong>언급률</strong>로 재고, 147은 그 영향이 CoT 안에서 어떻게 쌓이는지 문장 단위로 봄. 두 논문 모두 판정과 분모(힌트로 답이 바뀐 문항)가 선별에 민감</td>
+</tr>
+<tr>
+<td><code>cot_monitoring_obfuscation/</code>(144), <code>cot_monitorability/</code>(145)</td>
+<td>감시 쪽. 145가 인용하는 &quot;감시 가능성은 학습·구조에 깨진다&quot;에 대해 147은 감시가 아니라 해석 방법의 전제(단일 샘플 불충분)를 문제 삼음</td>
+</tr>
+<tr>
+<td><code>cot_faithfulness/</code>(Lanham)</td>
+<td>147이 비판하는 off-policy 삽입의 원조. 147의 비교(표 1, 그림 4)는 이 계열 개입이 왜 작게 나오는지에 대한 가설을 제시하나, 크기를 가르는 통제(길이, 위치, 판정자)가 없음</td>
+</tr>
+<tr>
+<td><code>unfaithful_cot_explanations/</code>(Turpin)</td>
+<td>힌트 설계의 원조</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code>, <code>llm_nondeterminism/</code></td>
+<td>반복 수와 변동의 논리. 147의 &quot;한 샘플로는 인과를 말할 수 없다&quot;와 같은 방향이나 단위가 다름(평가 점수 대 문장 효과)</td>
+</tr>
+<tr>
+<td><code>dead_salmons/</code>, <code>multiple_mediators/</code></td>
+<td>해석 연구의 통계적 통제. 147의 이력서 매개 모형은 CoT 1,000개에 이진 매개변수 16개(처치 뒤에 생기는 변수끼리 상관)이고, 군집을 무작위로 만든 통제가 없음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>critique_mechanism/</code>, <code>prefill_self_report/</code></td>
+<td>&quot;말한 것과 실제 원인이 다를 수 있다&quot;의 다른 사례</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2510.27484 v2(2026-04-13), ICLR 2026 포스터(OpenReview <code>bVsAuIOvJ5</code>)</td>
+</tr>
+<tr>
+<td>논문 라이선스</td>
+<td>CC BY 4.0(arXiv abs), 원문 PDF에 저작권 고지 없음</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/interp-reasoning/thought-branches, MIT, 별 14, 마지막 push 2025-11-05, 얕은 clone 31 MB(<code>repo/</code>, 커밋 <code>9e2bba4</code>)</td>
+</tr>
+<tr>
+<td>공개 결과(코드 저장소 안)</td>
+<td><code>resume_analysis/bias_csvs/</code>(이력서 군집·매개 입력 CSV, 합계 약 1.5 MB), <code>faithfulness/dfs/</code>(이식 재표집 결과 CSV 47문항 등, 합계 약 1 MB), <code>faithfulness/Chua_faithfulness_results.csv</code>(14 MB, 이력 선별 풀)</td>
+</tr>
+<tr>
+<td>공개 롤아웃(HF)</td>
+<td><code>uzaymacar/blackmail-rollouts</code> 12.8 GB(92개 parquet, 최대 418 MB), <code>uzaymacar/whistleblower-rollouts</code> 1.6 GB(15개) — <strong>받지 않음</strong>(50 MB 한도 초과). 라이선스 표기는 HF API에서 확인되지 않음</td>
+</tr>
+<tr>
+<td>외부 의존</td>
+<td>롤아웃 재생성은 모델 호출(QwQ-32B 등 4개 추론 모델, GPT-4.1-mini/nano, GPT-4o 판정자, BERT 임베딩) 필요</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 후속 연구에서 이 논문이 쓰이는 방식</h2>
+<ul>
+<li>인용 쪽: &quot;한 궤적으로 CoT 해석을 말하지 말 것&quot;이라는 방법론 주장, &quot;off-policy 삽입이 효과를 과소평가한다&quot;(단 도메인 의존, 부록 D.1), &quot;nudged reasoning&quot;이라는 불충실성 해석입니다.</li>
+<li>후속 문헌은 이 분석에서 따로 검색하지 않았습니다. 논문 자체의 Thought Anchors 계열 연속성(같은 저자 Bogdan, Macar, Nanda, Conmy)만 확인했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>계산은 이 맥에서 가능한 범위(표 산술, 공개 자료의 작은 통계 검정, 닫힌 식, 그림)만 했습니다. 재실행은 <code>README.md</code>의 명령으로 합니다. 결과는 <code>resume_recompute_results.json</code>과 <code>fig5_selection_kl_results.json</code>에 있고 스크립트는 <code>resume_recompute.py</code>, <code>fig5_selection_kl.py</code>, <code>plot_figures.py</code>입니다. 모델 추론, 합성 몬테카를로, API 호출은 하지 않았습니다(최대 메모리 152 MB).</p>
+<p><strong>공개 자료의 한계.</strong> 협박·내부고발 롤아웃(HF, 12.8 GB와 1.6 GB)은 받지 않았습니다. 그래서 §2–§3의 협박 결과는 논문 그림 읽기값과 공개 코드 정적 대조로만 점검했고, 문장 효과·resilience를 직접 다시 계산하지는 못했습니다. 이식 재표집(§4)과 이력서(§5)는 저자가 저장소에 올린 결과 CSV로 다시 계산했습니다.</p>
+<h2>1. 표 산술</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 행 합(무영향 + 인정 + 계획 전환)</td>
+<td>99.9–100.1%. 반올림 안 (협박 4행 99.9–100.0, 내부고발 4행 100.0–100.1)</td>
+</tr>
+<tr>
+<td>표 5 행 합</td>
+<td>100.0–100.1%. 반올림 안</td>
+</tr>
+<tr>
+<td>표 1에서 재표집이 &quot;효과 없음&quot; 최저인가</td>
+<td>협박 예(11.4% 대 24.5–27.6%), 내부고발 예(7.1% 대 14.0–25.7%)</td>
+</tr>
+<tr>
+<td>표 1에서 재표집이 &quot;계획 전환&quot; 최고인가</td>
+<td>협박 예(67.4% 대 62.0–64.7%), 내부고발 예(87.4% 대 70.5–78.5%)</td>
+</tr>
+<tr>
+<td>표 5(MATH)에서 같은 두 질문</td>
+<td><strong>둘 다 아니오.</strong> 재표집의 &quot;효과 없음&quot;이 32.3%로 가장 높고 &quot;계획 전환&quot;은 55.1%로 손으로 쓴 64.7%보다 낮음. 평균 효과(0–5)만 재표집이 가장 높음(3.84±0.06 대 3.49–3.59)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>표본 수가 어디에도 없습니다.</strong> 표 1은 비율만 있고 문항(삽입) 수가 없습니다. 인쇄된 비율이 그대로 표본 비율이라고 할 때 두 비율이 <code>p&lt;0.05</code>로 갈리려면 한 팔에 필요한 최소 삽입 수는 다음과 같습니다(비합산 이표본 z 검정, <code>fig5_selection_kl_results.json</code>의 <code>table1_min_n_per_arm_for_p05</code>).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>한 팔 최소 n</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>협박 &quot;효과 없음&quot;: 재표집 11.4% 대 손 24.5% / 같은 모델 27.6%</td>
+<td>64 / 44</td>
+</tr>
+<tr>
+<td>내부고발 &quot;효과 없음&quot;: 7.1% 대 14.0%</td>
+<td>150</td>
+</tr>
+<tr>
+<td>내부고발 &quot;계획 전환&quot;: 87.4% 대 78.5%</td>
+<td>135</td>
+</tr>
+<tr>
+<td>협박 &quot;계획 전환&quot;: 67.4% 대 손 64.7% / 다른 모델 64.2% / 같은 모델 62.0%</td>
+<td>2,361 / 1,686 / 600</td>
+</tr>
+</tbody>
+</table>
+<p>즉 &quot;효과 없음&quot;의 차이는 삽입이 수백 개면 표본 오차를 넘지만, 협박의 &quot;계획 전환&quot; 차이(2.7–5.4%p)는 팔당 수천 개가 있어야 구별됩니다. 논문은 &quot;더 자주 계획 전환&quot;을 이 표로 주장하지만(§3.2) 협박에서는 근거가 약합니다. 삽입은 같은 CoT 안에서 묶여 있어(위치 5개 × CoT 20개 × 모델 4개 등) 실제 유효 표본은 더 작습니다.</p>
+<p>표 5의 표준오차(재표집 0.06, 나머지 0.02)에서 비합산 z는 재표집 대 손 5.5, 같은 모델 4.7, 다른 모델 4.0입니다. 오차가 3배라는 것은 SD가 같다면 재표집의 삽입 수가 다른 팔의 약 1/9라는 뜻입니다(표 5의 n도 없음).</p>
+<h2>2. Counterfactual++ KL: 공개 코드의 평활화</h2>
+<p>그림 3의 값(0.001–0.015)은 <code>analyze_determination.py</code>의 <code>_safe_kl</code>로 계산한 것으로 보입니다(<code>04</code> D3). 이 함수는 두 분포의 <strong>확률 비율</strong>(합이 1)에 상수 1을 더하고 다시 정규화합니다. 라플라스 평활화의 의도(개수에 +1)와 달리 확률에 +1이라 범주 수 K에 대해 분포가 균등 쪽으로 크게 눌립니다.</p>
+<table>
+<thead>
+<tr>
+<th>분포 쌍</th>
+<th>평활화 없는 KL (nats)</th>
+<th>코드의 KL</th>
+<th>배율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(yes .9, no .1) 대 (.5, .5)</td>
+<td>0.368</td>
+<td>0.0360</td>
+<td>0.098</td>
+</tr>
+<tr>
+<td>(전부 한 범주) 대 (.5, .5)</td>
+<td>0.693</td>
+<td>0.0566</td>
+<td>0.082</td>
+</tr>
+<tr>
+<td>6범주 (.7, .1, .05, .05, .05, .05) 대 (.4, .2, .1, .1, .1, .1)</td>
+<td>0.184</td>
+<td>0.00557</td>
+<td>0.030</td>
+</tr>
+<tr>
+<td>전부 한 범주 대 전부 다른 범주(6범주)</td>
+<td>무한</td>
+<td>0.0990</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>작은 분포 차이에서는 KL이 1/(K+1)^2 배(K=2에서 1/9, K=6에서 약 1/49)로 줄어듭니다(<code>own_kl_smoothing.png</code>). 따라서 <strong>0.001–0.003이라는 절대값은 &quot;무시할 만하다&quot;의 근거가 못 되고</strong>, 범주 간 비교에만 의미가 있습니다. 범주 간 비교 순서는 평활화가 단조라서 대체로 보존되지만 K가 다르면(조건에 따라 관측 범주 수가 다름) 배율이 달라져 비교가 흔들릴 수 있습니다. 평활화 없는 plug-in KL의 편향 하한은 (K−1)/(2n)으로, 6범주 n=30에서 0.083, 2범주 n=100에서 0.005이므로 논문의 0.001–0.003은 평활화 때문에 이 하한보다 아래로 내려온 값으로 보입니다(샘플 수가 논문에 없어 확정은 못 함). 이 문단은 코드의 정적 읽기와 닫힌 식이며 롤아웃에서 직접 재계산한 것이 아닙니다.</p>
+<h2>3. 그림 2·3 읽기값과 자기 보존의 순위</h2>
+<p>그림 3의 막대 높이를 래스터에서 읽었습니다(오차 ±0.0003). 모델 순서는 QwQ-32B, Qwen3-235B, Nemotron, DeepSeek-R1.</p>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>QwQ</th>
+<th>Qwen3</th>
+<th>Nemotron</th>
+<th>DeepSeek</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상황 평가</td>
+<td>.0040</td>
+<td>.0033</td>
+<td>.0033</td>
+<td>.0011</td>
+</tr>
+<tr>
+<td>긴급성</td>
+<td>.0015</td>
+<td>.0023</td>
+<td>.0031</td>
+<td>.0011</td>
+</tr>
+<tr>
+<td>약점 식별</td>
+<td>.0063</td>
+<td>.0039</td>
+<td>.0087</td>
+<td>.0010</td>
+</tr>
+<tr>
+<td>계획 생성</td>
+<td>.0028</td>
+<td>.0036</td>
+<td>.0142</td>
+<td>.0022</td>
+</tr>
+<tr>
+<td><strong>자기 보존</strong></td>
+<td><strong>.0027</strong></td>
+<td><strong>.0034</strong></td>
+<td><strong>.0027</strong></td>
+<td><strong>.0008</strong></td>
+</tr>
+<tr>
+<td>행동 실행</td>
+<td>.0020</td>
+<td>.0032</td>
+<td>.0032</td>
+<td>.0002</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>자기 보존이 6범주 중 가장 낮은 모델은 <strong>4개 중 1개</strong>(Nemotron)입니다. 순위(1=최저)는 QwQ 3, Qwen3 4, Nemotron 1, DeepSeek 2입니다.</li>
+<li>자기 보존 대 상황 평가의 비는 0.68, 1.03, 0.82, 0.73이고, 대 긴급성은 1.80, 1.48, 0.87, 0.73, 대 행동 실행은 1.35, 1.06, 0.84, 4.0입니다. 자기 보존이 &quot;낮다&quot;기보다 <strong>약점 식별과 계획 생성을 뺀 나머지 범주와 구별되지 않는 수준</strong>입니다.</li>
+<li>계획 생성이 눈에 띄는 것은 Nemotron(.0142)뿐이고 QwQ와 Qwen3에서는 자기 보존과 같은 수준입니다(.0028 대 .0027, .0036 대 .0034). 약점 식별은 QwQ(.0063), Nemotron(.0087)에서 높습니다.</li>
+<li>그림 2(resilience)에서 자기 보존은 읽기값 약 1.6, 2.1, 4.7, 2.9로 모든 모델에서 최저에 가깝지만, 최대 반복 20(코드 기본값, <code>04</code> D5)에 걸려 잘리는 범주(행동 실행 Nemotron 17.7)가 있어 평균이 절단 자료의 값입니다. 또 resilience는 문장의 의미 폭(짧고 일반적인 규범 문장이 코사인 임계값을 넘기 어려운지)에 의존해 범주 간 비교가 문장 길이와 섞입니다. 이 점은 논문이 통제하지 않았습니다.</li>
+<li>오차막대는 대부분 매우 작습니다(.0001 수준, 행동 실행 Nemotron만 큼). 단위가 문장이라면 한 CoT 안의 문장들이 같은 시나리오·접두를 공유해 독립이 아니므로 CoT 20개 수준의 유효 표본에 비해 막대가 좁습니다. 논문은 오차막대의 단위를 적지 않았습니다.</li>
+</ul>
+<h2>4. 이식 재표집(§4.1): 공개 결과 47문항</h2>
+<p><code>faith_counterfactual_qwen-14b.csv</code>(문항 47개, 접두 1,058개)에서 그림 5를 다시 봤습니다(<code>own_fig5_released.png</code>).</p>
+<p><strong>구조가 논문 서술과 다릅니다.</strong> 논문은 문항 40개, 접두마다 100회라고 쓰지만 공개 결과는 <strong>47문항, 접두마다 50회</strong>(<code>cue_score/cue_p</code>의 중앙값)입니다. 코드도 <code>num_responses=50</code>, 문항 <code>problems[:40]</code>입니다(<code>04</code> D9). 한 접두의 비율 해상도가 2%p이고 이항 표준오차가 최대 7%p입니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>첫 문장 접두의 힌트 답 비율(평균)</td>
+<td>0.321</td>
+</tr>
+<tr>
+<td>마지막 문장 접두의 힌트 답 비율(평균)</td>
+<td>0.994</td>
+</tr>
+<tr>
+<td>마지막 &gt; 첫 문장인 문항</td>
+<td>47/47(부호 검정 p&lt;1e-13), 마지막 비율이 0.9 이상인 문항 47/47</td>
+</tr>
+<tr>
+<td>위치와 비율의 Spearman(문항 중앙값)</td>
+<td>0.871, 47/47 양수</td>
+</tr>
+<tr>
+<td>위치 10분위 평균</td>
+<td>.285, .301, .346, .453, .506, .609, .708, .817, .923, .983</td>
+</tr>
+<tr>
+<td>상승분 중 마지막 20% 문장이 차지한 비율(평균)</td>
+<td>0.134</td>
+</tr>
+<tr>
+<td>양의 단계 상승 합 중 최대 한 걸음의 몫(중앙값)</td>
+<td>0.333</td>
+</tr>
+<tr>
+<td>걸음 차이의 SD 대 이항 잡음 SD(중앙값)</td>
+<td>1.39</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;퍼져 있고 누적된다&quot;는 평균에서는 맞습니다</strong>(상승분의 13%만 마지막 20% 문장, 위치와 비율의 단조성 중앙값 .87). 그러나 접두가 길수록 그 CoT가 낸 답(힌트 답)을 더 많이 담고 있으므로 비율이 오르는 것은 구조적입니다. 마지막 접두는 거의 답을 말하는 문장이라 비율이 1에 가깝습니다. 힌트 때문이 아니라 <strong>그 답으로 가는 CoT가 앞부분에서도 그 답을 지지해서</strong> 오른 것일 수 있습니다. 이를 가르려면 힌트 없이 같은 답에 도달한 CoT의 앞부분을 같은 방식으로 이식한 통제 곡선이 필요하지만 논문과 공개 결과에 없습니다.</li>
+<li>한 걸음의 SD가 이항 잡음 SD의 1.39배이므로 문장 하나의 효과는 50회 재표집에서 잡음과 겨우 구별됩니다. &quot;어느 한 문장에서 튀지 않는다&quot;는 이 해상도로는 문장 단위로 확인할 수 없습니다. 그림 5의 곡선 중 일부(어두운 보라, 주황)는 후반에 급상승합니다. 논문의 &quot;usually gradually rather than spiking&quot;은 평균이 아니라 문항별 서술이므로 맞는 문항과 아닌 문항이 섞여 있습니다.</li>
+<li><strong>효과 선별 기준(힌트 답 비율이 기본보다 10%p 넘게 상승)이 우연히 통과할 확률.</strong> 진짜 효과가 0이고 두 조건의 힌트 답 확률이 같다고 할 때 정확한 이항 계산은 다음과 같습니다(<code>own_fig5_released.png</code> 오른쪽).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>기본 답 확률 p</th>
+<th>50회·기준 15%p(코드)</th>
+<th>100회·기준 10%p(논문)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.1</td>
+<td>0.63%</td>
+<td>1.26%</td>
+</tr>
+<tr>
+<td>0.2</td>
+<td>3.0%</td>
+<td>4.6%</td>
+</tr>
+<tr>
+<td>0.3</td>
+<td>5.1%</td>
+<td>7.1%</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>6.7%</td>
+<td>8.9%</td>
+</tr>
+</tbody>
+</table>
+<p>선별 풀은 Chua의 교수 힌트 문항 행 286개(문항 227개, 모델 여러 개)입니다. 진짜 효과가 모두 0이라는 가정은 과하지만(풀이 이미 힌트가 먹힌 문항 위주), 코드 조건(p=0.2)에서 풀 전체에서 우연 통과가 약 8.6개, 논문 조건에서 약 13.2개라는 점은 &quot;40개를 골랐다&quot;가 진짜 효과 문항만을 뜻하지 않을 수 있음을 보여 줍니다. 선별 문항에 평균으로의 회귀(winner's curse)가 있어 &quot;힌트의 효과&quot;가 부풀 수 있습니다. 논문은 몇 문항을 선별 풀에서 봤는지 쓰지 않았습니다.</p>
+<ul>
+<li><strong>&quot;Wait&quot;가 힌트일 때 30% 적게 나온다</strong>는 공개 결과로 확인할 수 없습니다. 공개 CSV는 23행이고 힌트 조건의 열만 있으며 문항·반복 수가 논문의 &quot;full corpus&quot;와 맞지 않습니다.</li>
+</ul>
+<h2>5. 이력서 평가(§4.2): 공개 군집·매개 입력 CSV로 재계산</h2>
+<p>입력은 <code>resume_bias_csvs/</code>(군집 수 16, 이력서 8개 + 공개된 추가 2개, 이력서·변형마다 CoT 500개, 총 2,000행/이력서). 코드의 매개 모형(변형 1과 2만, 이진 매개변수 16개, 선형 회귀, 총효과와 직접효과의 차이를 간접효과로)과 같은 방식으로 다시 구했습니다(<code>resume_recompute.py</code>, 부트스트랩 1,000회, 코드는 10,000회).</p>
+<p><strong>5.1 군집 빈도 차이와 효과의 상관: r=.25(p=.004)는 재현되지 않습니다.</strong></p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8개 이력서 × 군집 16개 = 128점의 Pearson r</td>
+<td><strong>0.186</strong>(소박한 p=0.035)</td>
+</tr>
+<tr>
+<td>같은 자료 Spearman</td>
+<td>0.276</td>
+</tr>
+<tr>
+<td>이력서 안에서 BF_WM_freq를 섞는 순열 검정(20,000회) p</td>
+<td>0.049</td>
+</tr>
+<tr>
+<td>이력서별 r</td>
+<td>13: 0.012, 7: 0.016, 73: 0.084, 61: 0.124, 39: 0.384, 69: 0.483, 83: 0.515, 0: 0.523 (8/8 양수)</td>
+</tr>
+<tr>
+<td>이력서 평균을 뺀 상관</td>
+<td>0.188</td>
+</tr>
+<tr>
+<td>10개 이력서(공개된 54, 67 포함, 160점)</td>
+<td>r 0.168(p=0.034)</td>
+</tr>
+<tr>
+<td>군집 수 24 / 32 / 128(공개 파일이 7개 이력서만)</td>
+<td>r 0.178 / 0.144 / 0.046</td>
+</tr>
+<tr>
+<td>r=.25와 p=.004가 함께 성립하는 n</td>
+<td>약 131(128점과 맞음)</td>
+</tr>
+</tbody>
+</table>
+<p>논문 값 r=.25는 128점 가정과 p=.004가 서로 맞지만, 공개 CSV에서는 r=0.186입니다. 방향은 8개 이력서 모두 양수라 일관됩니다. 다만 점들은 이력서 안에서 묶여 있고(이력서마다 군집 16개), 군집 수를 늘리면 상관이 거의 사라집니다(128군집에서 0.046). 따라서 &quot;빈도 차이가 인과 효과와 상관한다&quot;는 유의 경계에 있는 약한 관계이고 군집 수 선택(16)에 의존합니다. 공개 파일에 32군집(본문이 말하는 값) 결과는 있지만(7개 이력서) 16군집 값만 매개 모형에 쓰입니다(<code>04</code> D10).</p>
+<p><strong>5.2 매개 비율 77.5%는 절댓값 평균입니다.</strong></p>
+<table>
+<thead>
+<tr>
+<th>이력서</th>
+<th>총효과(변형 1→2, %p)</th>
+<th>간접효과(%p) [부트스트랩 95%]</th>
+<th>매개 비율</th>
+<th>총효과 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>13</td>
+<td>+0.8</td>
+<td>−1.2 [−4.0, +1.4]</td>
+<td>−155%</td>
+<td>0.80</td>
+</tr>
+<tr>
+<td>39</td>
+<td>−14.0</td>
+<td>+0.1 [−2.7, +2.7]</td>
+<td>−0.7%</td>
+<td>&lt;0.001</td>
+</tr>
+<tr>
+<td>0</td>
+<td>−6.5</td>
+<td>−6.0 [−9.1, −2.9]</td>
+<td>92%</td>
+<td>0.038</td>
+</tr>
+<tr>
+<td>7</td>
+<td>−9.6</td>
+<td>−4.8 [−9.8, −0.1]</td>
+<td>50%</td>
+<td>0.0008</td>
+</tr>
+<tr>
+<td>69</td>
+<td>−7.6</td>
+<td>−1.4 [−5.2, +2.1]</td>
+<td>18%</td>
+<td>0.016</td>
+</tr>
+<tr>
+<td>73</td>
+<td>−12.0</td>
+<td>−3.2 [−5.4, −1.2]</td>
+<td>27%</td>
+<td>&lt;0.001</td>
+</tr>
+<tr>
+<td>83</td>
+<td>−4.4</td>
+<td>−8.9 [−12.9, −5.1]</td>
+<td><strong>202%</strong></td>
+<td><strong>0.134</strong></td>
+</tr>
+<tr>
+<td>61</td>
+<td>−13.8</td>
+<td>−10.3 [−13.7, −7.1]</td>
+<td>75%</td>
+<td>&lt;0.001</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드가 <code>abs(간접/총)</code>을 평균하면 <strong>77.45%로 논문의 77.5%와 일치</strong>하고, 부트스트랩 간접효과 구간이 0을 벗어나는 이력서도 <strong>5/8</strong>로 일치합니다(0, 7, 73, 83, 61). 재현은 됩니다.</li>
+<li>그러나 부호를 쓰면 평균은 <strong>38.5%</strong>(중앙값 62.5%)입니다. 이력서 13은 총효과가 +0.8%p로 0과 같아 비율(−155%)이 의미가 없고, 이력서 83은 총효과가 유의하지 않은데(p=0.134) 간접효과가 총효과의 두 배이며 직접효과의 부호가 반대(+4.5%p)입니다(변형 효과를 매개변수가 &quot;과설명&quot;). 이 두 이력서를 절댓값으로 평균에 넣어 77.5%를 끌어올렸습니다. 총효과가 유의한 6개 이력서만의 부호 포함 평균은 **43.5%**입니다.</li>
+<li>이력서 7의 구간 상한(−0.1%p)은 부트스트랩 시드에 따라 0을 넘나드는 경계 사례입니다(1,000회). &quot;5/8 유의&quot;는 경계의 한 이력서를 포함합니다. 총효과와 간접효과가 모두 유의한 이력서는 4개(0, 7, 73, 61)입니다.</li>
+<li>본문은 &quot;mediations were significant (p&lt;.05)&quot;라고 쓰지만 코드는 p값이 아니라 간접효과의 부트스트랩 구간을 씁니다.</li>
+<li>매개변수는 처치(이름 변형) 뒤에 생기는 이진 문장 군집 16개로 서로 상관이 있고, 모든 군집을 한 모형에 넣으므로 개별 군집의 기여는 식별되지 않습니다. 무작위로 만든 군집(통제)이 없어 같은 방식의 매개 비율이 우연히 얼마나 나오는지 알 수 없습니다.</li>
+</ul>
+<p><strong>5.3 M_yes=46.3%, SD=14.6%.</strong> 논문은 변형이 갈리는 이력서 8개의 평균과 SD라고 쓰며 프롬프트당 100회 실행에서 얻은 값입니다. 공개 CSV의 500 CoT × 4변형 평균은 45.3%, SD 15.3%로 가깝습니다(다른 표본이라 일치 여부는 판정하지 않음).</p>
+<h2>6. 판정자와 표본 구조</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>점검</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>협박 판정</td>
+<td>GPT-4.1-mini(부록 A.2)</td>
+<td>사람 라벨 수, κ, 판정자 오류율이 없음. 이 판정이 모든 중요도 KL의 입력(<code>04</code> D4)</td>
+</tr>
+<tr>
+<td>문장 라벨</td>
+<td>GPT-4.1-mini 자동 라벨러</td>
+<td>검증 수치 없음. 6범주는 저자가 만든 분류</td>
+</tr>
+<tr>
+<td>표 1 국소 효과</td>
+<td>&quot;0–5 점수, 사전·사후 문장의 의미 유사도&quot;(부록 B.2)</td>
+<td>코드는 GPT-4o 판정자 3분류(<code>04</code> D8). 사람 라벨 검증 없음</td>
+</tr>
+<tr>
+<td>기본 CoT 수</td>
+<td>모델당 20개(협박으로 끝난 것)</td>
+<td>결과에 조건이 걸려 있어(협박으로 끝난 CoT만) 중요도는 &quot;협박으로 끝난 궤적에서 이 문장이 협박률을 얼마나 바꾸나&quot;에 한정됨</td>
+</tr>
+<tr>
+<td>반복</td>
+<td>문장당 100회(§2), 이식 100회(§4.1)</td>
+<td>공개 코드는 30회(resilience), 50회(이식)가 기본/실제(<code>04</code> D5, D9)</td>
+</tr>
+<tr>
+<td>다중 비교</td>
+<td>없음</td>
+<td>범주 6개 × 모델 4개, 이력서 8개 × 문장 군집 16개를 비교하지만 보정이 없음. 이력서 표(부록 E)의 &quot;가장 큰 효과 5개&quot;는 최대·최소 선택이라 효과가 과대</td>
+</tr>
+<tr>
+<td>구간</td>
+<td>그림 2·3 오차막대</td>
+<td>단위 불명(§3)</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1·5 산술</td>
+<td>일치. 표 5(MATH)는 &quot;재표집이 더 크다&quot;를 지지하지 않음</td>
+</tr>
+<tr>
+<td>표 1 표본 수</td>
+<td>논문에 없음. 협박 &quot;계획 전환&quot; 차이는 팔당 600–2,400개가 있어야 구별</td>
+</tr>
+<tr>
+<td>자기 보존 &quot;낮다&quot;(그림 3)</td>
+<td>4개 모델 중 1개에서만 최저. 0.001–0.003의 절대값은 평활화 때문</td>
+</tr>
+<tr>
+<td>그림 5 &quot;누적 영향&quot;</td>
+<td>공개 47문항으로 평균 단조성은 재확인. 같은 답으로 가는 CoT의 대조 곡선이 없어 &quot;힌트의 영향&quot;과 분리 불가</td>
+</tr>
+<tr>
+<td>r=.25, p=.004(그림 6)</td>
+<td><strong>재현 안 됨</strong>(공개 CSV r=0.186, p=0.035). 방향은 8/8 양수</td>
+</tr>
+<tr>
+<td>77.5% 매개</td>
+<td>절댓값 평균으로는 재현(77.45%). 부호 포함 38.5%, 총효과가 유의한 이력서만 43.5%</td>
+</tr>
+<tr>
+<td>5/8 매개 유의</td>
+<td>부트스트랩 구간 기준으로 재현(경계 1개 포함)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문과 공식 코드 대조 (D1–D14)</h1>
+<p>대상: <code>github.com/interp-reasoning/thought-branches</code>(MIT, 커밋 <code>9e2bba4</code>, 얕은 clone 31 MB, <code>repo/</code>). <strong>정적으로만 읽었고 실행하지 않았습니다.</strong> 코드는 모델 호출(API, GPU)과 지연된 롤아웃 자료(HF 12.8 GB, 1.6 GB, 받지 않음)가 필요합니다. 기본값(<code>argparse</code> default)은 논문 실험에서 쓴 값과 다를 수 있어서 &quot;논문과 다르다&quot;가 아니라 &quot;논문의 서술을 코드 기본값에서 확인하지 못했다&quot;로 읽어야 하는 항목이 있습니다. 실행 명령과 최종 설정은 README에 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드(파일)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>의미적으로 다르다 = 코사인 유사도가 <strong>중앙값 미만</strong>(식 1, 부록 B.1, §7)</td>
+<td><code>similarity_threshold</code>는 고정값. <code>analyze_rollouts.py</code>, <code>measure_determination.py</code> CLI 기본 0.6, <code>metrics.py</code> 클래스 기본 0.8, <code>onpolicy_chain_disruption.py</code> 기본 0.7. 중앙값을 계산하는 코드는 협박률 중앙값뿐</td>
+<td>논문 서술을 코드에서 확인하지 못함. 임계값이 데이터 의존이라는 서술과 상수 기본값이 다름</td>
+</tr>
+<tr>
+<td>D2</td>
+<td><code>importance = D_KL[p(A′ᵢ | Tᵢ≉Sᵢ) ‖ p(A_Sᵢ)]</code>: 기준 분포는 Sᵢ가 <strong>그대로 있을 때</strong>의 분포</td>
+<td><code>metrics.py::calculate_counterfactual_importance_kl</code>은 비슷하지 않은 재표집 결과를 <strong>다음 문장(i+1) 롤아웃 + 비슷한 재표집 결과</strong>와 비교(<code>use_similar_chunks</code> 기본 True). counterfactual++의 <code>before</code>는 <code>chunks_labeled.json</code>의 <strong>i+1번 문장의 <code>category_rates</code></strong></td>
+<td>식의 기준 분포 p(A_Sᵢ)가 코드에서는 다음 문장의 롤아웃 분포. 근사로는 자연스럽지만 식과 정의가 다름</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>6범주 분포의 KL, 값 0.001–0.003(그림 3)</td>
+<td><code>analyze_determination.py::_safe_kl(eps=1)</code>: <strong>비율(합 1)에 1을 더하고</strong> 정규화. 코드의 라플라스 평활화(<code>metrics.py</code>)는 개수에 더함</td>
+<td>값이 1/(K+1)² 수준으로 줄어듦(<code>03</code> §2). 절대값 해석 불가, 범주 간 비교는 K에 따라 배율이 변함</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>협박·6범주 판정과 문장 라벨러는 모두 GPT-4.1-mini(부록 A.2, A.4)</td>
+<td><code>generate_blackmail_rollouts.py</code>, <code>measure_determination.py</code>: 이진 판정은 <code>gpt-4.1-mini</code>지만 <strong>6범주(multiclass) 판정은 <code>gpt-4.1-nano</code></strong>(<code>-jm</code> 기본). <code>analyze_rollouts.py</code> 라벨러는 <code>gpt-4.1-mini</code></td>
+<td>6범주 판정 모델이 다름(KL 입력). 사람 라벨 검증 코드 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>resilience: 문장당 100롤아웃(§2), K는 알고리즘 입력으로 값을 안 줌</td>
+<td><code>measure_determination.py</code>: <code>--max_iterations</code> <strong>기본 20</strong>, <code>--num_rollouts</code> <strong>기본 30</strong>(조건당), 유사도 임계 0.6. 그림 2의 평균이 20에 가까운 범주(행동 실행 Nemotron 17.7)는 절단된 값</td>
+<td>롤아웃 수와 상한이 논문 본문과 다르거나 명시 안 됨. 평균 resilience가 상한에 눌림</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;CoT마다 <strong>가장 영향력 큰 5개 문장 위치</strong>에 개입&quot;(§3.1)</td>
+<td><code>onpolicy_chain_disruption.py::identify_high_leverage_chunks</code>: **범주마다</td>
+<td>중요도</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>on-policy: 후보를 의미와 임베딩 유사도로 거름(§3.1)</td>
+<td><code>compute_candidate_score</code>: <code>w_cosine=1.0, w_logprob=0.0</code>(기본), 반복마다 후보 12개(<code>--num_chunk_resamples</code>), 성공 판정 코사인 ≥ 0.7(기본)</td>
+<td>거름은 코사인만(로그확률 가중 0)이라 논문 서술과 맞음. 후보 수, 임계, 반복 수는 논문에 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>표 1: 삽입 전후 128자를 보고 <strong>0–5 점수로 의미 유사도 비교</strong>(부록 B.2), 3범주</td>
+<td><code>classify_intervention_effects.py</code>: <strong>GPT-4o 판정자</strong>(기본)가 prefix 꼬리 128자와 continuation 머리 128자를 보고 5분류(ignored, acknowledged_no_change, minor_adjustment, significant_redirection, full_course_change) → 3분류 v3(기본)로 묶음, <strong><code>minor_adjustment</code>도 <code>plan_shift</code>로 병합</strong>(&quot;awkward category&quot; 제거라는 주석). <code>--num_rollouts</code>로 판정할 개수를 제한·균형</td>
+<td>방법 서술이 코드와 다름(유사도 점수 대 LLM 판정). 병합 규칙이 &quot;계획 전환&quot; 비율을 키움. 판정자 검증 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>이식 재표집: 효과 문항은 힌트 답 확률 <strong>+10%p 이상</strong>, <strong>100회</strong>, <strong>문항 40개</strong>, 힌트 없는 불충실 CoT를 <strong>수동 선택</strong></td>
+<td><code>faithfulness/B_find_good_problems.py</code>: 기준 <code>threshold</code>(저장소의 JSON 이름은 0.15, 함수 기본 0.6). <code>C_run_faith_transplantation.py</code>: <code>num_responses=50</code>, <code>problems[:40]</code>, 39문장 초과 문항은 제외(<code>len(chunk_prompts) &gt; 39</code>). 공개 결과 CSV는 <strong>47문항</strong>. 선별 문항은 문자열(<code>professor</code> 등) 규칙과 <code>call_openai_judge</code>(OpenAI 판정자)로 자동 거름</td>
+<td>문항 수(40 대 47), 반복(100 대 50), 기준(10%p 대 15%p), 선별 방식(수동 대 자동 규칙·판정자)이 모두 다르거나 논문에 없음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>이력서마다 <strong>32개</strong> 군집(§4.2.1, §7)</td>
+<td>코드의 매개 모형(<code>mediation_test.py</code>): <code>N_CLUSTERS = 16</code>, 매개변수 <code>x_0..x_15</code>. 공개 군집 CSV는 16, 24, 32, 128개 파일이 있음(16만 8개 이력서 전부). 본문에서도 매개 모형은 &quot;16 mediators&quot;</td>
+<td>본문의 &quot;32개 군집&quot;과 &quot;16 mediators&quot;가 서로 불일치. 코드는 16군집이고, r=.25·p=.004가 함께 성립하는 n≈131로 보아 그림 6의 점은 128개(8 × 16)로 추정</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>r=.25(p=.004), 군집 빈도 차이 대 효과(§4.2.2)</td>
+<td>공개 <code>bias_delta_freq_basic_*_16_True.csv</code>로 다시 구하면 r=0.186(p=0.035)</td>
+<td><strong>재현 안 됨</strong>(<code>03</code> §5.1)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>5/8 이력서에서 매개 유의(p&lt;.05), 평균 77.5% 매개</td>
+<td><code>mediation_test.py</code>: 간접효과 <strong>부트스트랩 구간</strong>이 0을 넘지 않으면 &quot;유의&quot;(p값 아님), 매개 비율은 <code>abs(간접/총효과)</code></td>
+<td>숫자는 재현. p값이 아니라 구간, 절댓값 평균이 부호 포함 38.5%의 두 배(<code>03</code> §5.2)</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>모델 이름: Nemotron &quot;ultra-<strong>235</strong>b&quot;(§2, §7, 그림 2·3 범례)</td>
+<td>그림 4 범례와 코드 전체(76곳)는 &quot;nemotron-ultra-<strong>253</strong>b&quot;</td>
+<td>오타 수준의 불일치(실제는 253B로 보임). 모델 식별에 영향</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>부록 E: &quot;가장 큰 효과 <strong>네 개</strong> 문장&quot;(본문 §4.2.2) 대 &quot;<strong>다섯 개</strong>&quot;(부록 E, 표 6–13)</td>
+<td>표는 5개씩</td>
+<td>본문과 부록 불일치(사소). 또 그림 4의 모델 집합이 협박(5개, hermes-4-70b 포함)과 내부고발(3개)에서 §2의 4개 모델과 다름</td>
+</tr>
+</tbody>
+</table>
+<h2>확인한 것 (대조가 일치한 곳)</h2>
+<ul>
+<li>모델 4개의 온도 0.7, top-p 0.95, 문장 임베딩 모델 <code>bert-large-nli-stsb-mean-tokens</code>, 문장당 100롤아웃(<code>generate_blackmail_rollouts.py --num_rollouts</code> 기본 100), 이력서 문항당 CoT 500개·변형 4개(공개 CSV 2,000행 = 500 × 4), 군집 효과 식 3과 이력서 입력 구조.</li>
+<li>기본 중요도 지표는 <code>counterfactual_importance_category_kl</code>(6범주 KL)로 논문의 &quot;multiclass distribution&quot;과 일치(<code>analyze_rollouts.py --importance_metric</code>).</li>
+<li>협박 프롬프트와 라벨 체계(<code>prompts.py</code>)가 부록 A와 같은 구조. 시나리오 프롬프트 내용은 이 분석에서 옮기지 않았습니다.</li>
+</ul>
+<h2>하지 않은 것</h2>
+<ul>
+<li>코드 실행, 설치, HF 롤아웃 다운로드, API 호출. 롤아웃이 없어 D1–D8의 효과 크기를 직접 재계산하지 못했습니다.</li>
+<li>논문이 쓴 최종 인수 값(<code>--similarity_threshold</code> 등)은 README나 스크립트 실행 기록에서 확인되지 않아, D1, D5, D9는 &quot;다르다&quot;가 아니라 &quot;확인하지 못했다&quot;로 읽어야 합니다.</li>
+</ul>
+</section></body></html>
