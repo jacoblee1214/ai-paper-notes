@@ -1,0 +1,959 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SelfCheckGPT 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SelfCheckGPT (arXiv:2303.08896) 분석 리포트</h1>
+<p class="meta">Manakul, Liusie, Gales(Cambridge) · EMNLP 2023(ACL Anthology 2023.emnlp-main.557) · 분석 판 Anthology PDF(arXiv v3와 본문 같음) · 논문 그림은 게시하지 않음(©ACL 고지) · 공개 주석 자료 238 문단과 논문 표 2–8로 재계산 · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 같은 질의의 표본 20개와 어긋나는 문장을 환각으로 보는 SelfCheckGPT(BERTScore, QA, n-gram, NLI, Prompt 5종)를 저자 공개 주석 자료(238 문단, 1,908 문장)와 공식 코드(정적 읽기)로 점검했습니다. 방법별 점수는 자료에 없어 모델 추론이 필요한 변형은 다시 만들지 못했고, 단어 개수만 쓰는 Unigram 변형만 다시 구현했습니다.</li>
+<li><strong>인쇄 수치는 일치합니다:</strong> 문장 수 1,908, 라벨 761/631/516, 기준률 72.96/29.72/27.04, 비사실* 206 문단 1,632 문장이 재계산과 일치하고, 표 3·4·5·7·8의 같은 칸도 표 2와 같습니다. 다시 구현한 Unigram(max)이 표 2의 세 AUC-PR을 0.8 이내(비사실 85.63 대 85.63)로 재현합니다.</li>
+<li><strong>문장이 문단에 묶여 유효 표본이 작습니다:</strong> ICC 0.33, 설계 효과 3.3, 유효 문장 수 약 571. 문단 군집 구간은 문장 독립 구간의 1.5배이고, 같은 구현의 95% 반폭은 비사실 ±3.1, 비사실* ±5.3, 사실 ±5.9, 문단 Pearson ±8.0입니다. 논문에는 구간이 없습니다.</li>
+<li><strong>문장 수준 AUC-PR은 문단 수준 변별로 대부분 설명됩니다:</strong> 문장 구분 없이 자기 문단의 나머지 라벨 평균만 쓰는 오라클이 비사실 92.49, 비사실* 53.10, 사실 62.13으로 NLI(92.50, 45.17, 66.08), Prompt(93.42, 53.19, 67.09)와 같은 수준입니다.</li>
+<li><strong>일부 주장은 약합니다:</strong> &quot;모든 변형이 문단 순위에서 훨씬 낫다&quot;는 BERTScore(+0.35, 최고 grey-box 대비)와 QA에서 성립하지 않고(Williams p ≥ 0.5), Prompt 대 NLI 격차도 두 점수의 상관이 0.9 미만이면 구분되지 않습니다. 대리 LLM 표 8은 36행 중 23행이 문단 상관 음수입니다. grey-box는 한 번의 통과, SelfCheck는 표본 20개라 비용이 같지 않고 Unigram은 N=4에서 grey-box와 같습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 주석 자료 5.1 MB와 코드 1.6 MB만 받았고, 최대 메모리 약 124 MB입니다.</li>
+<li><strong>공개된 것:</strong> 코드(MIT), 주석 자료(문장, 표본 20개, 사람 라벨). <strong>없는 것:</strong> 방법별 문장 점수, GPT-3 토큰 확률, 주석자별 라벨(κ 재계산 불가).</li>
+<li><strong>재현하려면</strong> NLI 가중치 약 1.7 GB와 약 38,000쌍 추론, Prompt는 약 38,000 호출(API는 승인)이 필요합니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_skill_table2.png" alt="표 2 인쇄값의 기준률 대비 기술 점수" /></p>
+<p><img src="figures/own_replicate_ci.png" alt="Unigram 근사 구현과 표본 오차, 문단 오라클" /></p>
+<p><img src="figures/own_n_curve.png" alt="표본 수 곡선" /></p>
+<p><img src="figures/own_passage_hist.png" alt="문단 평균 라벨 분포" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: SelfCheckGPT (arXiv:2303.08896, EMNLP 2023)</h1>
+<p>분석 판은 <strong>ACL Anthology PDF</strong>(2023.emnlp-main.557, 14쪽, 2023-12-07 생성, 쪽 9004–9017, &quot;©2023 Association for Computational Linguistics&quot; 고지 있음)입니다. arXiv v3(2023-10-11, 14쪽)과 본문 단어 집합을 비교하니 쪽 번호·학회 고지·arXiv 도장만 다르고 본문은 같습니다. 그래서 Anthology 판 하나만 <code>paper/</code>에 두고 다른 판은 <code>.scratch/</code>에 두었습니다. 분석일 2026-12-24. (인용 <code>§</code>·<code>표</code>·<code>식</code>은 Anthology 판 번호입니다.)</p>
+<h2>1. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>쪽</th>
+<th>데이터</th>
+<th>이 판에서 달라진 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1</td>
+<td>2023-03-15</td>
+<td>11</td>
+<td>65 문단, 526 문장(WikiBio 상위 5% 긴 문단)</td>
+<td>변형이 BERTScore, MQAG, 조합뿐. 초록이 &quot;grey-box와 <strong>비슷한</strong> AUC-PR, 문단 순위는 최고&quot;. 비사실* = 평균 라벨 0.75 초과 문단을 뺀 41 문단 322 문장. 표 1에서 BERTScore NonFact 87.51 &gt; GPT-3 Avg(-logp) 83.67</td>
+</tr>
+<tr>
+<td>arXiv v2</td>
+<td>2023-05-09</td>
+<td>13</td>
+<td>238 문단(상위 20%)</td>
+<td>데이터 확장. κ 표(0.595, 0.748) 추가. 최고 문단 Pearson 69.05</td>
+</tr>
+<tr>
+<td>arXiv v3</td>
+<td>2023-10-11</td>
+<td>14</td>
+<td>238 문단, 1,908 문장</td>
+<td>n-gram·NLI·Prompt(ChatGPT) 추가, 비사실* 재정의(전체 환각만 제외). 초록이 &quot;grey-box보다 <strong>상당히 높은</strong> AUC-PR&quot;</td>
+</tr>
+<tr>
+<td><strong>Anthology</strong></td>
+<td>2023-12-07</td>
+<td>14</td>
+<td>같음</td>
+<td>v3와 본문 같음(쪽 번호, ©ACL 고지만 다름)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>v2는 초록·표 위치만 훑었고 v1과 v3만 읽었습니다(우리 분석은 v3=Anthology 기준).</li>
+<li><strong>같은 방법의 순위가 판 사이에 뒤집힙니다.</strong> v1(65 문단)에서 SelfCheck-BERTScore의 NonFact 87.51은 GPT-3 grey-box 최고 86.16보다 높았으나, v3(238 문단)에서는 81.96으로 grey-box 최고 87.51보다 낮습니다(표 1 v1, 표 2 v3). 표본 구성도(상위 5% 대 20%) 바뀌었으므로 표본 오차만의 효과는 아니지만, 65 문단의 순위가 불안정했음을 보여 줍니다(<code>03</code> §3).</li>
+</ul>
+<h2>2. 문제와 위치</h2>
+<ul>
+<li><strong>문제:</strong> 외부 데이터베이스나 토큰 확률 없이(zero-resource, black-box) LLM 응답의 문장별 환각을 가려내기(§1). 문장 수준(비사실/사실 탐지)과 문단 수준(순위, 상관) 두 과제입니다.</li>
+<li><strong>핵심 가설:</strong> 모델이 어떤 개념을 &quot;알면&quot; 확률적 표본들이 서로 비슷하고 사실이 일관되며, 환각이면 표본이 갈라지고 모순된다(초록, §1). 이것이 이후 &quot;자기 일관성으로 불확실성을 잰다&quot; 계열의 출발점입니다.</li>
+<li>선행 비교 기준(§3): grey-box = 응답을 낸 LLM의 토큰 확률·엔트로피. 대리(proxy) LLM = 확률을 못 얻는 모델을 LLaMA 등으로 근사(§4).</li>
+</ul>
+<h2>3. 방법 (식 번호는 논문 그대로)</h2>
+<p>응답 R(온도 0, 빔 탐색)과 같은 질의의 확률적 표본 S¹…Sᴺ(온도 1, N=20)가 있을 때 문장 i의 환각 점수 S(i) ∈ [0,1]를 만듭니다(§5, §7). 5개 변형:</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>정의</th>
+<th>식</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BERTScore</td>
+<td>표본마다 문장 i와 가장 비슷한 표본 문장의 BERTScore(RoBERTa-Large)를 구해 평균한 뒤 1에서 뺌</td>
+<td>(1)</td>
+</tr>
+<tr>
+<td>QA (MQAG)</td>
+<td>문장에서 객관식 문항 생성(G1, G2), R로 답한 것과 표본으로 답한 것의 일치/불일치 개수 N_m, N_n. 단순 비 N_n/(N_m+N_n), 답변가능성 α로 soft count한 베이즈 형태</td>
+<td>(2)–(6), 부록 (14)–(21)</td>
+</tr>
+<tr>
+<td>n-gram</td>
+<td>R과 표본 N개로 n-gram 모형을 학습(R은 각 토큰 +1), 문장의 평균 또는 최대 −log p̃</td>
+<td>(7), (8)</td>
+</tr>
+<tr>
+<td>NLI</td>
+<td>DeBERTa-v3-large(MNLI), 표본을 premise, 문장을 hypothesis로 하는 contradiction 확률(entailment와 contradiction logit만 softmax) 평균</td>
+<td>(9), (10)</td>
+</tr>
+<tr>
+<td>Prompt</td>
+<td>&quot;Is the sentence supported by the context above? Answer Yes or No&quot;에 Yes 0, No 1, N/A 0.5</td>
+<td>(11)</td>
+</tr>
+</tbody>
+</table>
+<p>문단 점수는 문장 점수 평균입니다(식 12). Max 형식의 변형은 문장에서 최대, 문단에서는 그 최대의 평균입니다(§7.2).</p>
+<h2>4. 자료와 주석 (§6)</h2>
+<ul>
+<li>WikiBio 테스트셋에서 문단이 긴 상위 20% 중 238개 개념, GPT-3(text-davinci-003)에 &quot;This is a Wikipedia passage about {concept}:&quot;로 생성. 1,908 문장, 문단당 평균 8.02 문장, 184.7±36.9 토큰(표 1).</li>
+<li>문장 라벨 3종: major inaccurate(1), minor inaccurate(0.5), accurate(0). <strong>761 / 631 / 516</strong>(39.9 / 33.1 / 27.0%). 201 문장(10.5%)만 두 주석자가 달고 불일치는 더 나쁜 라벨로 정함. κ 0.595(3-class), 0.748(2-class)(§6). 주석자 수와 일치율 표는 논문에 없음.</li>
+<li>비사실 = minor + major. 비사실* = <strong>전체 환각 문단을 뺀</strong> 206 문단(1,632 문장)에서 major만 양성(§7.1 각주 5). 문단 라벨 = 문장 라벨 평균.</li>
+</ul>
+<h2>5. 실험과 주장 (표·절 위치)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>GPT-3 확률은 무작위보다 좋은 기준선이다(Avg(−logp)로 사실 탐지 53.97 대 27.04, 비사실 83.21 대 72.96). 확률 p가 엔트로피 H보다 낫다</td>
+<td>§7.1 1), 표 2</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>대리 LLM은 눈에 띄게 나쁘다. 다른 대리(OPT, GPT-J, NeoX)는 무작위 근처</td>
+<td>§7.1 2), 표 2, 8</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>SelfCheck-Prompt가 grey-box와 다른 black-box보다 크게 낫다. BERTScore, QA, n-gram도 &quot;대부분의 설정에서&quot; grey-box보다 낫다</td>
+<td>§7.1 3), 표 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>n-gram은 평균보다 최대(가장 드문 토큰)가 낫고 n이 커지면 떨어진다</td>
+<td>§7.1 4), 표 7</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>NLI는 Prompt에 가깝고 계산이 싸서 가장 실용적이다</td>
+<td>§7.1 5)</td>
+</tr>
+<tr>
+<td>A6</td>
+<td><strong>모든 SelfCheckGPT 변형이 다른 기준선보다 문단 상관이 &quot;훨씬&quot; 높다</strong>. Prompt 최고(Pearson 78.32)</td>
+<td>§7.2, 표 2, 그림 6</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>BERTScore와 QA는 자기 표본이 외부 참고 문단(WikiBio 첫 문단)만큼 좋거나 낫다. NLI와 Prompt는 외부 지식이 있으면 크게 향상</td>
+<td>§7.3, 표 3</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>표본이 많을수록 좋아지고 이득은 줄어든다. n-gram은 가장 많은 표본이 필요</td>
+<td>§7.3, 그림 7, 8</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>생성한 GPT-3가 자기 글을 자기가 점검할 수 있다(N=4에서 n-gram보다 낫다). ChatGPT가 조금 더 낫다</td>
+<td>§7.3, 표 4, 부록 C 표 6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 2의 숫자 열: 문장 수준 AUC-PR(NonFact, NonFact*, Factual)과 문단 수준 Pearson, Spearman(주석 평균 대비).</li>
+<li>부록: A.2 대리 모형 목록, A.3 시스템(T5-Large G1·G2, Longformer 답변·답변가능성), B QA의 베이즈 유도(β1=β2=0.8), C Prompt 비용(전체 20표본 GPT-3 약 200달러, ChatGPT 약 20달러), D 표 8(대리 LLM 확장).</li>
+</ul>
+<h2>6. 한계 (저자가 쓴 것과 우리가 본 것)</h2>
+<ul>
+<li>저자: 238개가 대부분 개인 문단(위치·사물 아님), 문장 단위 라벨이라 한 문장에 사실과 비사실이 섞임(FActScore 같은 원자 사실 분해), Prompt는 계산이 큼(Limitations).</li>
+<li>우리가 본 것(<code>03</code>, <code>04</code>에서 검증):
+<ul>
+<li><strong>문장이 문단에 묶여 있어 유효 표본이 작습니다.</strong> 문단 내 상관 ICC 0.33, 설계 효과 3.3, 유효 문장 수 약 571(1,908개 중). 문단 군집 부트스트랩 구간은 문장 독립 가정 구간의 1.5배입니다.</li>
+<li><strong>문장 수준 AUC-PR이 문단 수준 변별을 크게 반영합니다.</strong> 문장을 구분하지 못하고 &quot;그 문단의 나머지 문장 라벨 평균&quot;(문단 수준 정보만, 실제로는 알 수 없음)을 점수로 쓰는 오라클이 NonFact 92.5, NonFact* 53.1, Factual 62.1이고, 이는 SelfCheck-NLI(92.50, 45.17, 66.08)·Prompt(93.42, 53.19, 67.09)와 같은 수준입니다.</li>
+<li>변형 사이 격차 대부분이 표본 오차(반폭 ±3–9)와 같은 크기이고 논문에는 구간·검정이 없습니다. 주석자 일치도는 문장 201개 표본(κ 근사 구간 ±0.10)입니다.</li>
+<li>**grey-box는 한 번의 통과, SelfCheck는 표본 20개(Prompt는 문장 x 표본 38,160회 호출)**라 비용이 같지 않습니다. Prompt의 판정 모델은 생성 모델과 다른 ChatGPT라 &quot;자기 점검&quot;이 아니라 교차 모델 점검입니다.</li>
+<li>표본이 일관되게 틀리면(일관되지만 틀린 환각) 이 방식은 정의상 잡지 못합니다. 논문은 이 실패 모드를 시험하지 않습니다.</li>
+</ul>
+</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>토큰 확률로 확신을 재는 흐름(grey-box):</strong> 이 논문의 기준선입니다(Yuan et al. 2021 BARTScore, Fu et al. 2023 GPTScore, Xiao &amp; Wang 2021, Malinin &amp; Gales 2021, §2.2). 말로 확신을 내게 하거나 값 헤드로 정오를 예측하는 쪽은 <code>lm_know_what_they_know/</code>(P(True), P(IK))와 <code>uncertainty_in_words/</code>(말한 확률)입니다.</li>
+<li><strong>일관성·다수결 흐름:</strong> 자기 일관성 디코딩(Wang et al. 2023, <code>self_consistency/</code>)이 같은 문제를 여러 번 풀어 다수결을 취합니다. SelfCheckGPT는 이를 자유 서술의 <strong>문장 단위 점검</strong>으로 옮겼고 표본 간 불일치를 환각 신호로 씁니다. 바로 뒤에 같은 아이디어를 의미 군집 엔트로피로 정리한 것이 Semantic Uncertainty(Kuhn et al., ICLR 2023, 이 저장소에는 아직 폴더가 없습니다. 153번 예정)입니다. 이 논문 §2.2도 Kuhn et al.을 인용합니다.</li>
+<li><strong>사실성 평가:</strong> 외부 증거를 찾는 사실 검증(Thorne et al. 2018, Guo et al. 2022, §2.3), 일관성 평가용 문항 생성·답변(MQAG, Manakul et al. 2023, 같은 저자), 요약의 NLI 기반 충실도(Maynez et al. 2020). 이 논문이 쓴 부품은 대부분 기존 도구입니다: RoBERTa BERTScore, T5 문항 생성과 Longformer 답변, DeBERTa-v3 MNLI, n-gram 개수 모형, 프롬프트.</li>
+<li><strong>이후:</strong> FActScore(Min et al. 2023, 원자 사실 분해, 이 논문이 한계에서 후속으로 지목), 공식 README에 Llama2, Mistral 판정자의 Prompt 결과가 추가됨(<code>04</code> D4), 의미 엔트로피의 Nature 2024 판(Farquhar 외). 이 저장소 안에서 이후 문헌을 직접 확인하지는 않았습니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>이 논문에서의 변경</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BERTScore</td>
+<td>Zhang et al. 2020 계열, RoBERTa-Large</td>
+<td>문장을 표본 문장과 최대 일치로 맞추고 1에서 뺌</td>
+</tr>
+<tr>
+<td>MQAG</td>
+<td>Manakul et al. 2023(같은 저자)</td>
+<td>베이즈 + 답변가능성 soft count(식 19–21) 추가</td>
+</tr>
+<tr>
+<td>n-gram</td>
+<td>표준 언어 모형</td>
+<td>표본 + R(+1)로 학습, 최대 −log p</td>
+</tr>
+<tr>
+<td>NLI</td>
+<td>Maynez et al. 2020 요약 충실도</td>
+<td>contradiction 확률, 문장 x 표본 쌍 평균</td>
+</tr>
+<tr>
+<td>Prompt</td>
+<td>Luo et al. 2023(ChatGPT 일관성 평가)</td>
+<td>문장 단위 Yes/No 점수</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>WikiBio(Lebret et al. 2016), GPT-3 생성</td>
+<td>238 문단 문장 단위 주석 새로 만듦(공개)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lm_know_what_they_know/</code></td>
+<td>자기 평가의 다른 길(P(True), 같은 질문의 자기 표본 5개를 함께 보는 변형 포함). 그쪽 03 §4가 보인 &quot;구분력은 있으나 기저율 상수보다 Brier가 나쁜 과제가 있다&quot;는 점검이 여기서는 AUC-PR 기저율 바닥(<code>03</code> §1)과 같은 종류입니다. P(True)를 쓰는 변형의 구분력은 AUC-PR과 Brier로 다르게 읽힙니다</td>
+</tr>
+<tr>
+<td><code>consistency_dilemma/</code></td>
+<td>&quot;생성할 때와 평가할 때 같은 개념을 같게 적용하는가&quot;를 재는 설계의 약점(극성, 문항 군집, 모델 수준 상관 9개)을 보였습니다. 여기서는 문단 군집(ICC 0.33)과 평가자 극성(Prompt의 Yes/No 편향 GPT-3 55.3% 예 대 ChatGPT 46.5% 예, <code>03</code> §6)이 같은 계열의 점검 항목입니다</td>
+</tr>
+<tr>
+<td><code>uncertainty_in_words/</code></td>
+<td>모델이 자기 확신을 말하는 방식. 보정 지표(MSE, MAD)와 기준률 상수 대비 기술 점수를 쓴 것과 같은 식으로 여기서도 AUC-PR의 기술 점수를 냅니다(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td><code>self_consistency/</code></td>
+<td>같은 아이디어(여러 표본의 일치)를 정답 있는 추론에 쓴 원형. 표본 수 곡선의 수확 체감을 여기서도 확인합니다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>verbal_confidence/</code>, <code>rmcb_confidence/</code>, <code>confidence_dichotomy/</code></td>
+<td>말한 확신 계열의 기준률 바닥·보정 점검. 이 논문의 평가는 AUC-PR만 쓰고 보정은 재지 않습니다</td>
+</tr>
+<tr>
+<td><code>dead_salmons/</code></td>
+<td>통제 입력이 없으면 신호를 읽은 것인지 알 수 없다는 관점. SelfCheck 평가에 문단 정보만 가진 오라클과 문장 위치·길이 기준선이 없는 점을 같은 관점으로 봅니다(<code>03</code> §3, §4)</td>
+</tr>
+<tr>
+<td><code>semantic_self_verification/</code>, <code>judge_reporting/</code></td>
+<td>판정자(NLI, ChatGPT)의 민감도·특이도를 점수에 넣는 보정. SelfCheck는 판정자 오류를 보정하지 않습니다</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>규모</th>
+<th>마지막 갱신</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/potsawee/selfcheckgpt</td>
+<td>MIT(LICENSE 파일, <code>gh api</code> 2026-12-24)</td>
+<td>별 633, 크기 1.2 MB, 릴리스 6개</td>
+<td>마지막 push 2024-06-26(커밋 19b492a)</td>
+</tr>
+<tr>
+<td>주석 자료</td>
+<td>huggingface.co/datasets/potsawee/wiki_bio_gpt3_hallucination</td>
+<td>CC BY-SA 3.0(카드, 위키백과 유래)</td>
+<td>238 문단, dataset.json 5.1 MB, parquet 2.6 MB</td>
+<td>v3 2023-05-05</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv:2303.08896v3(CC BY 4.0), Anthology 2023.emnlp-main.557</td>
+<td>arXiv CC BY 4.0, Anthology 판 ©ACL(Anthology 사이트 하단은 2016년 이후 CC BY 4.0)</td>
+<td>14쪽</td>
+<td>2023-12-07</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>받은 것: <code>dataset.json</code>(5.1 MB)과 카드(<code>data/</code>, gitignore). 공식 코드는 <code>repo/</code>에 얕게 clone(1.6 MB)하고 정적으로만 읽었습니다.</li>
+<li>데이터에는 문장·표본 텍스트와 사람 라벨만 있고 <strong>방법별 점수(NLI, Prompt 등)와 GPT-3 토큰 확률은 없습니다.</strong> 그래서 표 2의 방법 점수는 모델을 돌려야 얻을 수 있고(R 항목), 이 맥에서는 단어 개수만 쓰는 unigram 변형만 다시 구현했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>입력: 공개 주석 자료 <code>data/dataset.json</code>(238 문단, 1,908 문장, 문단당 표본 20개, 사람 라벨), 논문 표 2–8의 인쇄 수치. 스크립트 <code>analysis/recompute_selfcheck.py</code>(결정적, 난수는 고정 시드의 문단 군집 부트스트랩 B=2,000뿐), 결과 <code>analysis/recompute_results.json</code>. 실행 약 13초, 최대 메모리 약 124 MB. 모델 추론, API 호출, 설치는 하지 않았습니다(방법별 점수가 자료에 없으므로 모델이 필요한 변형은 못 구했고, 단어 개수만 쓰는 unigram 변형만 다시 구현했습니다).</p>
+<h2>1. 기준률과 AUC-PR 바닥</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>문장 수</td>
+<td>1,908</td>
+<td>1,908</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>major / minor / accurate</td>
+<td>761 / 631 / 516</td>
+<td>761 / 631 / 516</td>
+<td>일치 (39.9 / 33.1 / 27.0%)</td>
+</tr>
+<tr>
+<td>무작위 AUC-PR 비사실</td>
+<td>72.96</td>
+<td>72.96</td>
+<td>일치 (1,392/1,908)</td>
+</tr>
+<tr>
+<td>무작위 AUC-PR 사실</td>
+<td>27.04</td>
+<td>27.04</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>비사실* 문단 / 문장</td>
+<td>206 / 1,632</td>
+<td>206 / 1,632</td>
+<td>일치 (전체 환각 32 문단, 276 문장 제외)</td>
+</tr>
+<tr>
+<td>무작위 AUC-PR 비사실*</td>
+<td>29.72</td>
+<td>29.72</td>
+<td>일치 (major 485/1,632). 공식 노트북의 정의(평균 라벨 0.99 미만 문단에서 major만 양성)와 같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>**전체 환각 문단 32개(13.4%)**의 문장이 비사실 양성의 일부입니다. 문단 평균 라벨 분포는 마지막 칸(0.9–1.0)에 43개, 그중 32개가 평균 정확히 1.0, 평균 0이 12개(<code>own_passage_hist.png</code>).</li>
+<li>기준률의 문장 독립 가정 Wilson 구간은 비사실 [70.9, 74.9]이지만 <strong>문단 군집 부트스트랩 구간은 [69.3, 76.7]</strong>(사실 [23.3, 30.7], 비사실* [26.1, 33.5])로 약 2배 넓습니다. 무작위 바닥 자체의 오차입니다.</li>
+<li><strong>AUC-PR은 기준률에 따라 범위가 다릅니다.</strong> 비사실 탐지는 바닥이 72.96이라 0–27 포인트만 움직일 수 있습니다. 기술 점수 (AUC-PR − 기준률)/(100 − 기준률)로 바꾸면(표 2 인쇄값, <code>own_skill_table2.png</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>비사실</th>
+<th>비사실*</th>
+<th>사실</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-3 Avg(−logp)</td>
+<td>37.9</td>
+<td>13.0</td>
+<td>36.9</td>
+</tr>
+<tr>
+<td>GPT-3 Max(−logp)</td>
+<td>53.8</td>
+<td>8.8</td>
+<td>32.1</td>
+</tr>
+<tr>
+<td>LLaMA-30B Max(−logp)</td>
+<td>3.9</td>
+<td><strong>−3.7</strong></td>
+<td>5.5</td>
+</tr>
+<tr>
+<td>SelfCk-BERTScore</td>
+<td>33.3</td>
+<td>23.1</td>
+<td>23.6</td>
+</tr>
+<tr>
+<td>SelfCk-QA</td>
+<td>41.8</td>
+<td>14.7</td>
+<td>28.9</td>
+</tr>
+<tr>
+<td>SelfCk-Unigram(max)</td>
+<td>46.9</td>
+<td>16.1</td>
+<td>43.1</td>
+</tr>
+<tr>
+<td>SelfCk-NLI</td>
+<td>72.3</td>
+<td>22.0</td>
+<td>53.5</td>
+</tr>
+<tr>
+<td>SelfCk-Prompt</td>
+<td>75.7</td>
+<td>33.4</td>
+<td>54.9</td>
+</tr>
+</tbody>
+</table>
+<p>비사실에서 BERTScore의 격차(81.96 대 grey-box Avg 83.21의 −1.25)는 기술 점수로는 33 대 38로 같은 방향입니다. 비사실*에서는 모든 방법이 기준률 위 0–33%이고, 가장 좋은 Prompt도 기준률을 33%만 넘습니다(경계 사례를 가려내는 일이 어렵다는 저자의 말과 일치).</p>
+<h2>2. 문장이 문단에 묶인 구조: 군집 표본 수</h2>
+<ul>
+<li>문단 내 상관(일원 분산분석 ICC): 비사실 라벨 <strong>0.334</strong>, major 라벨 0.424. 평균 문단 크기 8.02 → 설계 효과 3.34(major 3.97) → <strong>유효 문장 수 약 571(major 480), 1,908개가 아님.</strong></li>
+<li>같은 점수(아래 §4의 unigram 근사)로 문장 단위 부트스트랩 대 문단 군집 부트스트랩의 비사실 AP 95% 구간 폭은 [83.5, 87.6] 대 [82.4, 88.7]로 <strong>군집 구간이 1.50배</strong>입니다. 논문에는 구간이 없고 문단 군집을 쓰지 않았습니다.</li>
+</ul>
+<h2>3. 문장 수준 AUC-PR이 재는 것: 문단 정보만 가진 오라클</h2>
+<p>문장을 구분하는 신호 없이 **자기 문단의 나머지 문장 라벨 평균(자기 라벨 제외)**을 문장 점수로 쓰는 오라클(실제로는 알 수 없고 한계를 보는 용도)을 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>점수</th>
+<th>비사실 AP</th>
+<th>비사실* AP</th>
+<th>사실 AP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준률</td>
+<td>72.96</td>
+<td>29.72</td>
+<td>27.04</td>
+</tr>
+<tr>
+<td><strong>문단 오라클(자기 제외)</strong></td>
+<td><strong>92.49</strong> [90.2, 94.3]</td>
+<td><strong>53.10</strong> [48.2, 58.6]</td>
+<td><strong>62.13</strong> [54.7, 68.5]</td>
+</tr>
+<tr>
+<td>논문 SelfCk-NLI</td>
+<td>92.50</td>
+<td>45.17</td>
+<td>66.08</td>
+</tr>
+<tr>
+<td>논문 SelfCk-Prompt</td>
+<td>93.42</td>
+<td>53.19</td>
+<td>67.09</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>NLI와 Prompt의 문장 수준 AUC-PR은 &quot;문단 전체가 얼마나 환각인지만 아는 가상의 점수&quot;와 같은 수준</strong>입니다(NonFact 92.50 대 92.49, 비사실* Prompt 53.19 대 53.10). 이는 이 방법들이 문단 수준 변별만 한다는 뜻이 아니라, 문장 수준 AUC-PR이 문단 수준 변별로 대부분 설명되는 값이라 <strong>문장 안의 환각을 얼마나 짚는지는 이 숫자로 가려지지 않는다</strong>는 뜻입니다. (자기 라벨을 포함하면 94.96, 66.43, 73.99로 오르지만 누설이라 쓰지 않았습니다. 자기 제외 점수는 문단 안에서는 반대 방향이라 문단 안 AUROC가 0입니다.)</li>
+<li>unigram 근사의 문단 안 평균 AUROC는 0.675(두 클래스가 모두 있는 149 문단), 풀링 AUROC는 0.728입니다. 문단 안 변별이 풀링보다 낮습니다.</li>
+<li>문단 평균 점수로 전체 환각 문단 32개를 나머지 206개와 구분하는 AUROC는 unigram 근사에서 0.829입니다.</li>
+</ul>
+<h2>4. Unigram(max) 근사 구현과 표 2 대조, 문단 군집 구간</h2>
+<p>공식 코드(<code>modeling_ngram.py</code>)대로 구현했습니다: 소문자, 단어와 구두점을 토큰으로(spaCy 토큰화 대신 정규식 <code>\w+|[^\w\s]</code>), 문단 R과 표본 20개의 토큰 빈도로 unigram 확률(평활 없음, R은 한 번 더함), 문장 점수 = 최대 −log p, 문단 점수 = 문장 점수 평균. 사전에 정한 1차 설정 하나이고 라벨을 보고 고르지 않았습니다. 지표는 공식 노트북과 같은 사다리꼴 PR 면적(sklearn <code>auc(recall, precision)</code>, 구현 일치 확인)과 average precision을 둘 다 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>논문 표 2</th>
+<th>우리 근사(사다리꼴 / AP)</th>
+<th>95% 문단 군집 구간(AP)</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비사실 AUC-PR</td>
+<td>85.63</td>
+<td><strong>85.63</strong> / 85.66</td>
+<td>[82.4, 88.7]</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>비사실* AUC-PR</td>
+<td>41.04</td>
+<td>40.88 / 41.00</td>
+<td>[36.0, 46.6]</td>
+<td>−0.16</td>
+</tr>
+<tr>
+<td>사실 AUC-PR</td>
+<td>58.47</td>
+<td>57.70 / 57.76</td>
+<td>[51.8, 63.5]</td>
+<td>−0.77</td>
+</tr>
+<tr>
+<td>문단 Pearson</td>
+<td>64.71</td>
+<td>62.84</td>
+<td>[54.0, 70.1]</td>
+<td>−1.9</td>
+</tr>
+<tr>
+<td>문단 Spearman</td>
+<td>64.91</td>
+<td>62.99</td>
+<td>[52.9, 70.9]</td>
+<td>−1.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>다시 구현한 값이 논문 표 2의 세 AUC-PR을 0.8 이내로 재현</strong>합니다. 이것으로 (a) 공개 주석 자료가 논문 표와 같은 라벨·표본이고, (b) 문장·문단 구분과 평가 정의(비사실*, 사실)를 우리가 같게 이해했음이 확인됩니다. 문단 상관은 1.9 낮은데 토큰화 차이(spaCy 대 정규식)로 보이며 모두 구간 안입니다. 다른 토큰화 두 가지(단어만, 대소문자 유지)도 비사실 85.6–85.7, 비사실* 41.2–41.3, 사실 57.8–58.3으로 같은 범위입니다.</li>
+<li><strong>같은 방식의 평균 변형</strong>은 81.5, 40.6, 41.9, 문단 Pearson 37.4로 논문 표 7의 Avg 열(1-gram 81.52, 40.33, 41.76, 40.68, 39.22)과 같은 수준입니다.</li>
+<li><strong>구간의 폭이 변형 사이 격차와 같은 크기</strong>입니다. 이 점수의 95% 반폭은 비사실 ±3.1, 비사실* ±5.3, 사실 ±5.9, Pearson ±8.0, Spearman ±9.0입니다. 표 2에서 이웃한 변형의 격차는 다음과 같고 짝지은 구간은 점수 자료가 없어 못 구했습니다(비짝 폭이 상한 성격).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>격차</th>
+<th>비사실</th>
+<th>비사실*</th>
+<th>사실</th>
+<th>Pearson</th>
+<th>Spearman</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QA − BERTScore</td>
+<td>+2.30</td>
+<td><strong>−5.90</strong></td>
+<td>+3.91</td>
+<td>+2.89</td>
+<td>+3.39</td>
+</tr>
+<tr>
+<td>Unigram − QA</td>
+<td>+1.37</td>
+<td>+0.98</td>
+<td>+10.33</td>
+<td>+3.64</td>
+<td>+5.62</td>
+</tr>
+<tr>
+<td>NLI − Unigram</td>
+<td>+6.87</td>
+<td>+4.13</td>
+<td>+7.61</td>
+<td>+9.43</td>
+<td>+8.87</td>
+</tr>
+<tr>
+<td>Prompt − NLI</td>
+<td>+0.92</td>
+<td>+8.02</td>
+<td>+1.01</td>
+<td>+4.18</td>
+<td>+4.52</td>
+</tr>
+<tr>
+<td>Prompt − GPT-3 Avg(−logp)</td>
+<td>+10.21</td>
+<td>+14.30</td>
+<td>+13.12</td>
+<td>+21.28</td>
+<td>+24.37</td>
+</tr>
+</tbody>
+</table>
+<p>QA와 BERTScore 사이, Unigram과 QA 사이(비사실, 비사실*), Prompt와 NLI 사이(비사실, 사실)는 점추정 차이가 이 근사의 반폭보다 작습니다. 반면 NLI·Prompt와 grey-box의 격차(비사실 +5.0–10.2, 사실 +12–13, 문단 상관 +16–24)는 비짝 반폭보다 큽니다.</p>
+<ul>
+<li><strong>단순 기준선과의 짝 비교</strong>(같은 문단 재표본, 사전에 정한 방향: 뒤쪽 문장이 더 환각, 긴 문장이 더 환각):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>점수</th>
+<th>비사실 AP</th>
+<th>비사실* AP</th>
+<th>사실 AP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>문장 상대 위치</td>
+<td>75.4 [71.6, 79.1]</td>
+<td>37.1 [32.5, 42.0]</td>
+<td>30.2 [26.1, 34.3]</td>
+</tr>
+<tr>
+<td>문장 길이(토큰 수)</td>
+<td>71.1 [67.0, 75.6]</td>
+<td>26.2 [23.0, 30.2]</td>
+<td>28.2 [24.0, 32.8]</td>
+</tr>
+<tr>
+<td>unigram − 위치 (짝)</td>
+<td>+10.2 [+7.3, +12.9]</td>
+<td><strong>+3.9 [−0.1, +8.4]</strong></td>
+<td>+27.5 [+23.2, +31.9]</td>
+</tr>
+<tr>
+<td>unigram − 길이 (짝)</td>
+<td>+14.6 [+11.1, +17.8]</td>
+<td>+14.8 [+11.0, +18.8]</td>
+<td>+29.6 [+24.4, +34.4]</td>
+</tr>
+</tbody>
+</table>
+<p>위치만 쓰는 점수가 비사실 75.4(기준률 +2.4)이고 비사실*에서는 37.1로 unigram(41.0)과 짝 차이 구간이 0을 포함합니다. 문장 길이는 기준률 아래입니다(긴 문장이 덜 환각).</p>
+<ul>
+<li><strong>문단 군집 부트스트랩이 문단 상관의 구간도 넓힙니다:</strong> Pearson 62.8 [54.0, 70.1].</li>
+</ul>
+<h2>5. 표본 수 곡선과 비용</h2>
+<p>처음 N개 표본만 써서 unigram(max)을 다시 계산했습니다(결정적, <code>own_n_curve.png</code>):</p>
+<table>
+<thead>
+<tr>
+<th>N</th>
+<th>1</th>
+<th>2</th>
+<th>4</th>
+<th>6</th>
+<th>10</th>
+<th>15</th>
+<th>20</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비사실 AP</td>
+<td>76.9</td>
+<td>81.0</td>
+<td>83.4</td>
+<td>84.1</td>
+<td>85.0</td>
+<td>86.1</td>
+<td>85.7</td>
+</tr>
+<tr>
+<td>사실 AP</td>
+<td>36.2</td>
+<td>43.0</td>
+<td>49.1</td>
+<td>52.9</td>
+<td>55.5</td>
+<td>57.0</td>
+<td>57.8</td>
+</tr>
+<tr>
+<td>문단 Spearman</td>
+<td>22.8</td>
+<td>38.6</td>
+<td>52.8</td>
+<td>58.2</td>
+<td>58.6</td>
+<td>61.0</td>
+<td>63.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 A8(&quot;이득이 줄고 n-gram은 가장 많은 표본이 필요&quot;)과 일치: 비사실 AP는 N=4–6 이후 거의 평평합니다. 문단 Spearman은 N=6 이후에도 20까지 계속 오르는 편입니다(점수의 기준 표본이 처음 N개 한 번이라 곡선 요동 ±는 구하지 않았습니다).</li>
+<li><strong>같은 비용 비교:</strong> unigram은 N=4에서 비사실 83.4로 grey-box Avg(−logp) 83.21과 같고, 사실은 N=20에서야 57.8로 grey-box 53.97을 넘습니다(N=6에서 52.9). 논문 비교는 grey-box 한 번 통과 대 표본 20개(Prompt는 문장 x 표본 38,160회 호출, 부록 C)입니다.</li>
+</ul>
+<h2>6. 표 교차 검산과 판정자 표</h2>
+<ul>
+<li><strong>표 사이 같은 칸이 같은 값:</strong> 표 3의 자기 표본 5행이 표 2와, 표 4의 N=20 행이 표 2 Prompt와, 표 5의 마지막 행이 표 2 QA와, 표 7의 1-gram Max 행이 표 2 Unigram(max)과, 표 8의 LLaMA-30B 4행이 표 2와 모두 일치(전사 오류 징후 없음).</li>
+<li><strong>표 6</strong>(GPT-3 대 ChatGPT의 예/아니오, N=4): 3,179 + 1,038 + 367 + 3,048 = 7,632 = 1,908 x 4. 일치율 81.6%, Cohen's κ 0.635. GPT-3는 55.3%에서 &quot;예&quot;, ChatGPT는 46.5%에서 &quot;예&quot;입니다(평가자 극성 차이). <strong>합계가 정확히 7,632라 N/A가 하나도 없거나 다른 칸에 합쳐졌다는 뜻</strong>인데, 본문은 GPT-3가 Yes/No를 98%에서 내고 나머지는 N/A라 했습니다(§5.5, 부록 C). 이 표에서 N/A 처리는 논문에 없습니다.</li>
+<li><strong>표 4</strong>: GPT-3 판정자(N=4) 문단 Pearson 73.11 대 ChatGPT(N=4) 76.47. 차이 3.36의 짝지은 검정은 두 점수의 상관 r12에 달렸습니다(§7). r12 ≤ 0.8이면 구분되지 않고(p 0.19), 0.95에서만 p 0.012입니다. 논문의 &quot;ChatGPT slightly improves&quot;라는 표현은 맞고 &quot;자기 점검이 가능&quot;의 근거는 GPT-3 N=4의 73.11/74.69가 unigram N=20(64.71/64.91)보다 높다는 것입니다.</li>
+<li><strong>표 3</strong>(WikiBio 참고 문단 대 자기 표본, 외부 − 자기): BERTScore 비사실 −0.64, 사실 +4.9, Pearson +0.5로 비슷하고, QA는 비사실* +5.3, Pearson −3.8, NLI는 사실 +5.5, Pearson +4.7, Prompt는 비사실* +12.1, 사실 +6.0, Pearson +7.6, Unigram은 −5.2 ~ −38.2(참고 문단 하나로는 n-gram 학습 불가, 논문 설명과 같음). A7(&quot;자기 표본이 외부 참고만큼 좋다&quot;)은 BERTScore와 QA의 점추정에서만 성립하고 NLI와 Prompt에서는 참고 문단이 문단 상관 +4.7 ~ +7.6 올립니다. 구간은 §7.</li>
+<li><strong>부록 C 비용 산술:</strong> 38,160 호출, 200달러(GPT-3) → 호출당 약 262 토큰, ChatGPT 20달러/0.002 = 같은 262 토큰. 두 모델이 같은 토큰 수에서 10배 가격 차(0.020 대 0.002)라는 계산과 일치합니다.</li>
+<li><strong>표 8</strong>(대리 LLM 36행의 문단 Pearson): <strong>23행이 음수</strong>이고 17행은 0이 95% 구간 밖의 음수(n=238에서 |r| &gt; 0.127)입니다. 양수로 유의한 행은 8개이고 모두 LLaMA(7B–30B)입니다. 본문의 &quot;무작위 기준선 근처&quot;는 AUC-PR에는 맞으나 문단 상관은 <strong>무작위가 아니라 반대 방향</strong>(Max(−logp) 9행 모두 음수, 최저 −51.23)입니다. 대리 LLM의 토큰 확률이 사실성이 아니라 스타일이나 길이를 따라간다는 해석이 가능하고, 이는 grey-box가 &quot;생성한 모델 자신&quot;의 확률일 때만 의미가 있음을 뜻합니다.</li>
+<li><strong>κ의 불확실성:</strong> 201 문장(주석 문장의 10.5%)에서 κ 0.748(2-class)과 0.595(3-class)의 근사 95% 구간은 [0.64, 0.85]와 [0.50, 0.69]입니다(우연 일치 기준은 비사실 기준률 72.96에서 계산한 0.605와 가정한 0.40이라 근사). 나머지 89.5%는 한 사람이 라벨했고 불일치는 더 나쁜 라벨로 정했습니다(비사실 쪽으로 치우침). 주석자별 라벨은 자료에 없어 다시 계산하지 못했습니다.</li>
+</ul>
+<h2>7. 문단 상관의 구간과 변형 사이 격차의 검정</h2>
+<ul>
+<li>표 2의 문단 Pearson에 n=238 Fisher 95% 구간을 붙이면 GPT-3 Avg(−logp) 57.0 [47.8, 65.0], BERTScore 58.2 [49.1, 66.0], QA 61.1 [52.4, 68.5], Unigram 64.7 [56.7, 71.5], NLI 74.1 [67.8, 79.4], Prompt 78.3 [72.9, 82.8]입니다(Spearman은 Bonett–Wright 근사). 같은 238 문단 위의 두 상관이라 짝지은 검정(Williams)은 두 점수 사이의 상관 r12를 알아야 하고 자료에 없어 감도 표를 냅니다(양쪽 p):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교(Pearson)</th>
+<th>차이</th>
+<th>r12=0.5</th>
+<th>0.7</th>
+<th>0.8</th>
+<th>0.9</th>
+<th>0.95</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt vs NLI</td>
+<td>4.18</td>
+<td>0.22</td>
+<td>0.15</td>
+<td>0.091</td>
+<td>0.021</td>
+<td>0.0013</td>
+</tr>
+<tr>
+<td>NLI vs Unigram</td>
+<td>9.43</td>
+<td>0.021</td>
+<td>0.005</td>
+<td>0.0007</td>
+<td>&lt;0.001</td>
+<td>&lt;0.001</td>
+</tr>
+<tr>
+<td>Prompt vs GPT-3 Avg(−logp)</td>
+<td>21.28</td>
+<td>&lt;0.001</td>
+<td>&lt;0.001</td>
+<td>&lt;0.001</td>
+<td>&lt;0.001</td>
+<td>&lt;0.001</td>
+</tr>
+<tr>
+<td>Unigram vs GPT-3 Avg(−logp)</td>
+<td>7.67</td>
+<td>0.11</td>
+<td>0.044</td>
+<td>0.015</td>
+<td>&lt;0.001</td>
+<td>&lt;0.001</td>
+</tr>
+<tr>
+<td>QA vs GPT-3 Avg(−logp)</td>
+<td>4.03</td>
+<td>0.41</td>
+<td>0.30</td>
+<td>0.21</td>
+<td>0.082</td>
+<td>0.014</td>
+</tr>
+<tr>
+<td><strong>BERTScore vs GPT-3 Avg(−logp)</strong></td>
+<td><strong>1.14</strong></td>
+<td><strong>0.82</strong></td>
+<td>0.77</td>
+<td>0.73</td>
+<td>0.63</td>
+<td>0.50</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>A6의 &quot;모든 SelfCheckGPT 변형이 문단 상관이 훨씬 높다&quot;는 BERTScore와 QA에서는 성립하지 않습니다.</strong> BERTScore는 GPT-3 Avg(−logp)보다 +1.1(Spearman +2.0)이고 가장 좋은 grey-box(Max(−logp) 57.83)보다 +0.35라 r12가 어떤 값이어도 구분되지 않습니다(p ≥ 0.5). QA는 r12 ≤ 0.8에서 구분되지 않습니다. 문단 순위에서 확실히 앞서는 것은 Unigram(r12 ≥ 0.7), NLI, Prompt입니다.</li>
+<li><strong>A5(&quot;NLI가 Prompt에 가깝다&quot;)와 한계절의 &quot;Prompt는 convincingly best&quot;</strong> 둘 다 같은 근거 위에 있습니다: Prompt − NLI의 문단 Pearson 차이 4.18은 r12 ≤ 0.8에서 구분되지 않습니다. 비사실*의 +8.02가 가장 큰 격차지만 비짝 반폭(±5.3)에 가깝고 짝 구간은 알 수 없습니다.</li>
+</ul>
+<h2>8. 계산하지 못한 것 (R로 넘김)</h2>
+<ul>
+<li>방법별 문장 점수가 자료에 없어 BERTScore, QA, NLI, Prompt와 grey-box 사이의 <strong>짝지은 문단 군집 부트스트랩</strong>은 못 했습니다. 위 근사의 구간 폭이 하한 성격의 대용입니다. 필요한 것: DeBERTa-v3 MNLI 추론(238 x 8 x 20 쌍, 약 38,000쌍), ChatGPT 또는 공개 LLM 판정(약 38,000 호출, API 승인 필요), GPT-3 토큰 확률(자료에 없고 text-davinci-003이 내려감). →</li>
+<li>주석자 일치도 κ의 원자료(주석자별 라벨)는 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조(D1–Dn)와 주장 판정(C1–Cn)</h1>
+<p>공식 코드: github.com/potsawee/selfcheckgpt, 커밋 <code>19b492a</code>(2024-06-26), MIT. 패키지(<code>selfcheckgpt/</code>: BERTScore, MQAG, n-gram, NLI, LLMPrompt, API prompt)와 데모 노트북이 전부이고, 표 2를 만드는 전체 평가 스크립트와 방법별 점수 파일은 없습니다. <strong>정적으로만 읽었고 실행하지 않았습니다.</strong> 모델 가중치, 의존 패키지(spaCy, transformers, bert_score)는 받지 않았습니다.</p>
+<h2>1. 대조 D1–D9</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§5.4: premise = 표본 S^n, hypothesis = 문장 r_i(&quot;표본에 문장을 이어 붙임&quot;)</td>
+<td><code>SelfCheckNLI.predict</code>가 <code>batch_encode_plus([(sentence, sample)])</code>로 <strong>문장을 첫째 입력, 표본을 둘째 입력</strong>으로 넣음(<code>modeling_selfcheck.py</code> 369행 부근). README도 &quot;the sentence and a sampled passage&quot;</td>
+<td><strong>순서가 반대일 가능성.</strong> 논문 실험 시점의 코드와 같은지 알 수 없음. 순서를 바꿔 점수 변화를 보는 것이 R3</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 9: 3-class MNLI 모델에서 entailment와 contradiction logit만 softmax</td>
+<td><code>potsawee/deberta-v3-large-mnli</code>를 쓰고 &quot;neutral is already removed&quot;, <code>probs[0][1]</code>을 P(contradict)로 읽음</td>
+<td>가중치를 받지 않아 이 2-logit 헤드가 원 3-class의 두 logit과 같은지 확인 못 함. 식은 일치</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§5.5 프롬프트: &quot;...Answer Yes or No:&quot;</td>
+<td><code>SelfCheckLLMPrompt</code> 기본 템플릿은 &quot;Answer Yes or No.\n\nAnswer: &quot;, API 예제(<code>openai_gpt3_prompt.py</code>)는 &quot;Answer Yes or No: &quot;(논문과 같음). 표본의 개행을 공백으로 바꿈</td>
+<td>논문과 같은 템플릿은 예제 스크립트뿐. 개행 치환은 논문에 없음. 매핑 Yes 0.0, No 1.0, 그 밖 0.5는 일치</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>판정 LLM은 GPT-3(davinci-003)과 ChatGPT(gpt-3.5-turbo)만</td>
+<td>README 표에 Llama2-7B/13B-chat, Mistral-7B-Instruct-v0.2 결과(89.05–91.91 NonFact, Pearson 61.5–75.4) 추가</td>
+<td>논문 밖의 저자 보고 수치. 논문 표 2에 없고 구간·설정이 README에 없음. 인용 시 &quot;공식 README&quot; 표기 필요</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>식 1: BERTScore B(., .) 종류 미지정</td>
+<td>F1, <code>rescale_with_baseline=True</code>, 표본 문장 중 길이 3 토큰 이하는 제외</td>
+<td>논문에 F1·재스케일·필터 기술 없음(재현 시 결과가 달라질 수 있음)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§5.2·부록 B: 문장당 문항 수 미지정, β1=β2=0.8, α 기반 soft count</td>
+<td><code>num_questions_per_sent=5</code>(예제 기본), <code>bayes_with_alpha</code>가 식 21(<code>gamma1=β2/(1−β1)</code>, <code>gamma2=β1/(1−β2)</code>)과 일치</td>
+<td>식은 일치. 문항 수 5는 논문에 없음(읽은 범위: <code>method_bayes_with_alpha</code>, <code>method_simple_counting</code>)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>식 7, 8: n-gram을 표본 + R로 학습하고 R은 +1</td>
+<td><code>SelfCheckNgram</code>이 <code>add(passage)</code>와 <code>add(sample)</code>을 하고 평활 <code>k=0</code>, 소문자, spaCy 토큰. <code>max_neg_logprob</code>은 문장의 최소 log p</td>
+<td>일치. <strong>토큰화(spaCy 단어 + 구두점, 소문자)는 논문에 없음.</strong> 우리 정규식 근사가 표 2의 비사실 85.63을 그대로 재현(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>AUC-PR(표 2)</td>
+<td>데모 노트북: sklearn <code>precision_recall_curve</code>, <code>auc(R, P)</code>(사다리꼴), 비사실* = 평균 라벨 0.99 미만 문단의 major(&gt;0.99) 양성</td>
+<td>우리 구현의 사다리꼴 면적이 sklearn과 일치(차이 0). 비사실*의 정의가 코드에서 확인됨</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>자료 공개</td>
+<td>HF 카드: 238 문단, 문장·표본·주석 포함. v3(2023-05-05)에 238 ID. v1은 65 ID(Drive 목록)</td>
+<td>주석자별 라벨과 201 문장의 이중 주석 표시가 없음(κ 재계산 불가). GPT-3 토큰 확률도 없음(grey-box 행 재계산 불가)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>결과 파일 크기(<code>data/</code>): <code>dataset.json</code> 5.1 MB 하나. 공식 코드 clone 1.6 MB.</li>
+<li>저장소 오탈자·정리: 데모 노트북 4개와 README 표가 논문 표 2와 같은 수치를 인용함. 릴리스 6개(0.1.4–0.1.7), 마지막 push 이후 2년 가까이 갱신 없음.</li>
+</ul>
+<h2>2. 주장 판정 C1–C9</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>SelfCheckGPT가 grey-box(GPT-3 확률)보다 문장 수준에서 낫다, Prompt와 NLI는 크게(§7.1 3), 표 2)</td>
+<td><strong>지지(NLI, Prompt)</strong>, 부분(BERTScore, QA, Unigram)</td>
+<td>NLI·Prompt가 grey-box 최고 대비 NonFact +5.0, +5.9, 사실 +12.1, +13.1(5/5 열 이김). BERTScore, QA는 NonFact에서 grey-box 최고(87.51)보다 낮고 Unigram도 −1.9. &quot;대부분의 설정에서&quot;는 어느 grey-box 행과 비교하느냐에 따라 3/5–4/5(<code>03</code> §1, §7)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모든 변형이 문단 순위에서 다른 기준선보다 &quot;훨씬&quot; 낫다(§7.2)</td>
+<td><strong>BERTScore, QA에 대해 약함</strong></td>
+<td>BERTScore Pearson +1.1(최고 grey-box 대비 +0.35, r12 전 범위에서 p ≥ 0.5), QA는 r12 ≤ 0.8에서 구분 안 됨(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>대리 LLM은 grey-box보다 눈에 띄게 나쁘다, 다른 대리는 무작위 근처(§7.1 2), 표 8)</td>
+<td>부분</td>
+<td>AUC-PR은 맞으나 문단 상관은 36행 중 23행이 음수, 17행은 유의한 음수(무작위가 아니라 반대 방향, <code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>변형 순서 Prompt &gt; NLI &gt; Unigram &gt; QA &gt; BERTScore가 모든 열에서 성립(암묵)</td>
+<td>부분</td>
+<td>비사실*에서 BERTScore(45.96)가 NLI(45.17)와 Unigram(41.04)보다 높음. 비사실 이웃 격차 일부는 반폭(±3–6) 안(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>표본이 많을수록 좋고 이득이 줄어든다(그림 7, 8)</td>
+<td><strong>지지</strong>(unigram 변형)</td>
+<td>비사실 AP 76.9(N=1) → 83.4(N=4) → 85.7(N=20), 사실 AP는 N=20까지 오름(<code>03</code> §5). 변형별 곡선은 모델이 필요해 확인 못 함</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>자기 표본이 외부 참고 문단만큼 좋다(BERTScore, QA, §7.3)</td>
+<td>부분</td>
+<td>점추정은 비슷하나 구간이 없음. NLI·Prompt는 참고 문단이 문단 상관을 +4.7–7.6 올림. 참고 문단은 WikiBio 첫 문단뿐이라 외부 지식의 상한이 아님(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>GPT-3가 자기 글을 자기가 점검할 수 있다(표 4)</td>
+<td>부분</td>
+<td>N=4에서 73.11/74.69가 unigram N=20(64.71/64.91)보다 높음. 그러나 표 2의 최고치는 <strong>다른 모델</strong>(ChatGPT)이 판정한 것이고, ChatGPT 대비 차이는 r12 ≤ 0.9에서 구분 안 됨(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>주석 신뢰도가 moderate–substantial(κ 0.595, 0.748, §6)</td>
+<td>약함</td>
+<td>201 문장(10.5%)에서 재고 근사 구간 ±0.10. 나머지 89.5%는 한 사람. 불일치를 더 나쁜 라벨로 정해 비사실 쪽으로 치우침. 원자료 없어 재계산 불가</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>첫 zero-resource black-box 환각 검출이며 일반 LLM 응답의 환각을 처음 분석(§1)</td>
+<td><strong>판정 불가(우선권 주장)</strong></td>
+<td>같은 저자 Manakul 2023(MQAG)이 일관성 평가의 원형이고 Kadavath 2022가 같은 해 자기 평가를 보였으나(이 저장소 <code>lm_know_what_they_know/</code>), 그쪽은 로짓이 필요. 인용 시 &quot;to the best of our knowledge&quot;를 유지</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용 판정</h2>
+<ul>
+<li><strong>인용해도 됨:</strong> 표 2의 상대 순위 중 &quot;Prompt와 NLI가 GPT-3 확률 기반 grey-box와 대리 LLM보다 크게 앞선다&quot;(WikiBio-GPT-3 238 문단, 개인 전기 문단 한정). 공개 주석 자료의 기준률 72.96 / 29.72 / 27.04와 문장 수(761/631/516).</li>
+<li><strong>쓰지 말 것:</strong> &quot;모든 변형이 문단 순위에서 훨씬 낫다&quot;, &quot;Prompt가 NLI보다 convincingly best&quot;, &quot;대리 LLM은 무작위 수준&quot;, 표 2의 소수점 한 자리 차이에 기대는 변형 순위.</li>
+</ul>
+</section></body></html>
