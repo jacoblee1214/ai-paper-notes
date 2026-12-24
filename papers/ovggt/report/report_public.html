@@ -1,0 +1,813 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OVGGT 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>OVGGT: O(1) Constant-Cost Streaming Visual Geometry Transformer (arXiv:2603.05959) 분석 리포트</h1>
+<p class="meta">Lu, Chen, Hsu, Jhong, Cheng, Chen(국립대만대, 국립대만과학기술대) · ECCV 2026 스포트라이트(eccv.ecva.net/virtual/2026/poster/3719, 확인 2026-12-24) · 분석 판 arXiv v3(2026-04-29, v1·v2와 표·본문 동일, 참고문헌만 다름) · 공식 코드 정적 대조(커밋 43304e4)와 표 재계산, 모델 추론 없음 · 분석일 2026-12-24 · 논문 그림 미사용(arXiv 비독점 라이선스)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> StreamVGGT의 KV 캐시를 학습 없이 고정 토큰 예산(기본 B = 200K, 24층 합계)에 묶는 추론 시 방법입니다. 현재 프레임 토큰의 FFN 잔차 크기와 과거 토큰의 키 다양성을 섞어 점수를 매기고(SSC), 첫 프레임 전체와 이력 앵커를 퇴출에서 보호합니다(DAP). 7-Scenes, NRGBD, ETH3D, Long3D, KITTI에서 StreamVGGT와 기존 퇴출 기준선 이상의 오차를 보고합니다.</li>
+<li><strong>&quot;O(1)&quot;은 GPU 쪽에서만 산술로 맞습니다:</strong> KV 캐시는 약 8프레임 뒤부터 상수 0.82 GB, 프레임당 전역 어텐션은 426 GMAC입니다(StreamVGGT는 프레임당 +102 MB, 200프레임 11.7 TMAC). 그러나 총 계산량과 호스트 결과 보관(코드 기본)은 길이에 선형이고 자세 오차는 길이에 ∝ L^0.6–0.9로 계속 늘어납니다(<code>03</code> §2, §6). 논문의 &quot;B = 200K가 약 10 GB&quot;는 산술 0.82 GB와 맞지 않고 10 GB는 전체 예약 VRAM입니다.</li>
+<li><strong>전체 캐시보다 낫다는 것은 표 수준에서 확인되지만 원인이 분리되지 않습니다:</strong> 7-Scenes 200프레임 Acc -37%, KITTI 100프레임 Abs Rel -23%. 같은 예산의 &quot;최근 창 + 첫 프레임&quot; 기준선이 없고 StreamVGGT의 학습 길이 불일치 가능성을 배제하지 못합니다(<code>03</code> §3.2).</li>
+<li><strong>정확도 이득은 칸마다 다릅니다:</strong> 표 1 36칸 중 Ours가 단독·공동 1위 30칸, 뒤지는 6칸은 모두 NRGBD 300·500프레임의 Comp·NC입니다. 야외 ETH3D에서 기본 예산 Acc는 StreamVGGT보다 4.5% 나쁘고 예산을 400K로 올려야 11% 좋아집니다. NRGBD는 예산이 클수록 단조롭게 나쁩니다(Acc +19%).</li>
+<li><strong>통계:</strong> 평가 시퀀스 수와 시퀀스별 결과가 없고, 하이퍼파라미터(B, α, β)를 평가 벤치마크에서 골랐습니다. 평활 α 효과는 0.001–0.002(인쇄 해상도), K_max 1–10 차이는 0.5%입니다(<code>03</code> §1, §5, §6).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>코드는 공개</strong>됐고 체크포인트는 StreamVGGT 것을 그대로 씁니다. 이 맥에서는 모델 추론, 가중치·데이터 다운로드, 설치, API를 하지 않았고 계산은 모두 1초 안팎입니다(최대 RSS 13 MB).</li>
+<li><strong>재현되지 않은 부분:</strong> 표 1–7, S1–S3의 모든 모델 수치, 그림 1, 6의 FPS·VRAM(그래프 읽기), 시퀀스별 분산. 공개 평가 스크립트는 7-Scenes(간격 2)만 활성이고 NRGBD와 길이 격자는 주석 처리돼 있습니다(<code>04</code> D8).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: OVGGT</h1>
+<p><em>OVGGT: O(1) Constant-Cost Streaming Visual Geometry Transformer</em> (Si-Yu Lu, Po-Ting Chen, Hui-Che Hsu, Sin-Ye Jhong, Wen-Huang Cheng, Yung-Yao Chen; 국립대만대, 국립대만과학기술대). arXiv:2603.05959, cs.CV. 분석일 2026-12-24.</p>
+<h2>0. 판본, 학회, 라이선스</h2>
+<ul>
+<li><strong>분석 판은 v3</strong>(2026-04-29, 15쪽 본문 + 부록)입니다. v1(2026-03-06)과 v2(2026-03-09)도 받아 텍스트를 비교했습니다. <strong>모든 표·수치·식·문장이 같고</strong> 참고문헌만 다릅니다. v2는 v1과 arXiv 도장 날짜 한 줄만 다릅니다. v3는 Evict3R 인용을 바꿨습니다(v1·v2 [9]는 arXiv:2507.14890인데 이 번호는 NiPS3 반강자성체 논문이고, v3 [17]은 Mahdi 외, arXiv:2509.17650 &quot;Evict3R: Training-Free Token Eviction for Memory-Bounded Streaming Visual Geometry Transformers&quot;로 맞습니다). 인용 번호가 줄줄이 밀렸을 뿐 본문 주장은 그대로입니다.</li>
+<li><strong>v3에도 남은 인용 오류:</strong> 베이스라인 StreamVGGT [45]를 &quot;Chuanxia Zheng and Andrea Vedaldi, arXiv:2507.11116&quot;로 적었는데 이 번호는 해파리 종 식별 논문입니다. 실제 StreamVGGT는 Zhuo, Zheng, Guo, Wu, Zhou, Lu의 &quot;Streaming 4D Visual Geometry Transformer&quot;, arXiv:2507.11539입니다(arXiv API로 확인, 2026-12-24). 이 논문을 인용할 때 StreamVGGT를 같이 인용한다면 번호를 바로잡아야 합니다.</li>
+<li><strong>학회: ECCV 2026 스포트라이트.</strong> 공식 가상 사이트 <code>https://eccv.ecva.net/virtual/2026/poster/3719</code>를 2026-12-24에 열어 확인했습니다. 제목이 같고 저자 6명이 arXiv와 같으며 &quot;Spotlight presentation: Spotlight Session: Geometry, Localization, Matching &amp; Motion&quot;, 포스터 2026-09-11 ExHall #183, 초록 끝에 <code>github.com/VAISR/OVGGT</code>가 적혀 있습니다. 프로시딩(Springer) 판은 아직 없어 arXiv 판으로 인용합니다.</li>
+<li><strong>라이선스:</strong> arXiv abs의 라이선스는 <code>nonexclusive-distrib/1.0</code>입니다(CC BY 아님). 그래서 <strong>논문 그림은 게시하지 않습니다</strong>. 원문 PDF는 34 MB라 gitignore합니다. 분석 판 PDF에 출판사·회사 저작권 고지는 없습니다.</li>
+<li>코드: <code>github.com/VAISR/OVGGT</code>(별 60, 마지막 push 2026-09-02, GitHub 라이선스 NOASSERTION, <code>LICENSE.txt</code>는 &quot;StreamVGGT is licensed under CC BY-NC-SA 4.0&quot;이라고 적음). 가중치는 StreamVGGT 체크포인트를 그대로 씁니다(학습 없음).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>VGGT류는 모든 프레임 사이에 전역 어텐션을 하므로 길이에 제곱으로 비용이 늘고 오프라인입니다(논문 §1: VGGT가 80 GB에서 약 300프레임). StreamVGGT는 전역 어텐션을 시간 인과로 바꾸고 이전 프레임의 K, V를 모두 보관해 프레임당 한 번만 처리하지만 <strong>KV 캐시가 선형으로 커집니다</strong>(식 2). 논문은 518x392(프레임당 M = 1,041 토큰)에서 100프레임이 약 10 GB, 프레임당 어텐션 비용이 O(M·|C_t|)로 늘어난다고 적습니다(§3.1). OVGGT의 목표는 캐시를 고정 예산 B로 묶어 프레임당 저장·계산을 길이와 무관하게 만드는 것입니다.</p>
+<h2>2. 방법 (학습 없이 StreamVGGT 추론에 끼워 넣음)</h2>
+<ol>
+<li><strong>Self-Selective Caching (SSC, §3.2).</strong> 각 전역 층에서 현재 프레임 토큰의 중요도를 <strong>FFN 잔차의 크기</strong> s_i^(l) = ||λ2 · FFN(LN(h_i))||2로 정합니다(식 3–5). FlashAttention은 어텐션 가중치를 내놓지 않기 때문에 이미 계산한 FFN 출력을 쓴다는 것이 핵심입니다(&quot;추가 비용 0&quot;).
+<ul>
+<li><strong>활성 평활화(식 6):</strong> 2D 점수 지도를 가우시안으로 평활(S̃ = α·(G∗S) + (1−α)·S, α = 0.5). 정성 근거 그림 4.</li>
+<li><strong>하이브리드 점수(식 7):</strong> 과거 토큰은 키의 코사인 다양성 d_i = 1 − cos(k_i, k̄)([43] InfiniteVGGT를 따름), 현재 토큰은 FFN 점수를 각각 min-max 정규화하고 β = 0.5로 섞습니다.</li>
+<li><strong>층별 예산:</strong> B = Σ_l B^(l)이고 층 예산은 키 다양성에 비례해 나눕니다([43]).</li>
+<li>보호 집합 P를 뺀 나머지에서 상위 B^(l) − |P|개를 남깁니다(식 8).</li>
+</ul>
+</li>
+<li><strong>Dynamic Anchor Protection (DAP, §3.3).</strong> (a) 첫 프레임의 모든 토큰 M개를 영구 보호(전역 초기 앵커, 좌표계 원점), (b) 이전 앵커의 3D 점을 현재 시점에 투영해 이미지 안에 들어오는 비율 ρ_t가 τ = 0.2 아래로 떨어지고 마지막 등록 뒤 100프레임 이상이면 새 앵커를 등록하고 점 신뢰도 상위 η = 5% 토큰만 보호, 최대 K_max = 3개를 FIFO로 유지. 보호 토큰 수는 |P| ≤ M + K_max·⌈η·N_p⌉(식 9).</li>
+<li><strong>기본 설정(§3 끝, §4):</strong> B = 200K 토큰, α = β = 0.5, τ = 0.2, η = 0.05, K_max = 3, 해상도 518x392, 단일 RTX 5090 32 GB. 카메라 헤드의 캐시도 같은 방식으로 묶습니다(부록 C).</li>
+<li><strong>&quot;O(1)&quot;의 정의(§3.1 끝, §4.3):</strong> &quot;프레임당 어텐션 비용 O(M·|C_t|)를 O(M·B)로 묶어 <strong>시퀀스 길이에 대해 상수</strong>&quot;. 결론은 &quot;constant memory and compute regardless of sequence length&quot;입니다. 이 문구의 범위는 <code>03</code> §2에서 다시 계산했습니다.</li>
+</ol>
+<h2>3. 실험과 결과 (표 번호는 v3)</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>핵심 수치(논문)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>7-Scenes(200/500/1000프레임), NRGBD(100/300/500프레임) 재구성, Acc·Comp·NC 평균·중앙값</td>
+<td>OVGGT가 대부분 칸에서 최고, StreamVGGT는 200프레임 넘으면 OOM</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>ETH3D(야외), Long3D(최대 10,000프레임) 전체 시퀀스</td>
+<td>Ours200과 Ours400(예산 400K) 둘 다 보고</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>Bonn, KITTI 영상 깊이(100/300/500프레임) Abs Rel, δ&lt;1.25</td>
+<td>KITTI에서 큰 차이</td>
+</tr>
+<tr>
+<td>표 4–7</td>
+<td>예산 B, 평활 α, 하이브리드 β, 앵커 ablation</td>
+<td>B = 200K, α = β = 0.5 선택</td>
+</tr>
+<tr>
+<td>그림 1, 6</td>
+<td>200프레임 FPS·VRAM, 길이별 FPS·VRAM</td>
+<td>OVGGT 14.20 FPS, 예약 10.1 GB(StreamVGGT 3.65 FPS, 30.7 GB)</td>
+</tr>
+<tr>
+<td>표 S1</td>
+<td>TUM-Dynamic, ScanNet ATE(100–1,000프레임)</td>
+<td>OVGGT가 대부분 최고</td>
+</tr>
+<tr>
+<td>표 S2, 그림 S1</td>
+<td>퇴출 기준 비교(어텐션 가중치, q·k, FFN 잔차), 랜덤 퇴출</td>
+<td>FFN 잔차가 q·k보다 좋고 어텐션 가중치와 비슷</td>
+</tr>
+<tr>
+<td>표 S3</td>
+<td>K_max</td>
+<td>3 선택</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문의 한계 서술</h2>
+<p>결론과 부록 E: 단일 패스 인과 파이프라인의 한계로 <strong>기하 오차가 단조 누적하고 되돌릴 수 없다</strong>. 그림 S2가 t = 100에서 500으로 갈 때 구조 경계의 어긋남이 늘어나는 실패 사례입니다. 해법으로 &quot;미니 배치 전역 추정 + 주기적 가벼운 전역 정제&quot;를 제안합니다.</p>
+<h2>5. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>검증은</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>학습 없이 메모리·계산을 고정 예산으로 묶는다(&quot;O(1)&quot;)</td>
+<td>§3.1, §4.3, 그림 6</td>
+<td><code>03</code> §2, <code>04</code> C1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>전체 캐시(StreamVGGT)가 정확도의 상한이 아니다</td>
+<td>§4.1, 부록 A, 그림 S1</td>
+<td><code>03</code> §3, <code>04</code> C2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>7-Scenes, NRGBD, ETH3D, Long3D에서 SOTA, 이득은 길이가 길수록 커진다</td>
+<td>§4.1, 표 1, 2</td>
+<td><code>03</code> §1, §3</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>영상 깊이에서 가장 낫다</td>
+<td>§4.2, 표 3</td>
+<td><code>03</code> §4</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>FFN 잔차가 기하 중요도의 좋은 대용이다</td>
+<td>§3.2, 부록 D, 표 S2</td>
+<td><code>03</code> §5, <code>04</code> C4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>평활화, 하이브리드, B = 200K가 최적이다</td>
+<td>§5, 표 4–6</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>DAP가 장거리 드리프트를 억제한다</td>
+<td>§5, 표 7, S1, S3</td>
+<td><code>03</code> §6, <code>04</code> C5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>자세 추정도 길이가 길수록 안정적이다</td>
+<td>부록 B, 표 S1</td>
+<td><code>03</code> §6</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: OVGGT</h1>
+<h2>1. 계보</h2>
+<pre><code>DUSt3R(쌍별 점 지도) → VGGT(전 프레임 전역 어텐션, 카메라·깊이·점 지도) ─┐
+                                                                    ├→ StreamVGGT(시간 인과 어텐션 + KV 캐시 전부 보관) → OVGGT(고정 예산 KV 캐시 + 앵커)
+CUT3R·TTT3R(재귀 상태), Point3R(포인터 메모리), Spann3R(공간 메모리)  ─┘          ↑ 같은 줄기: Evict3R(어텐션 지도 기반 퇴출), InfiniteVGGT(키 다양성 기반 고정 예산)
+LLM 쪽: StreamingLLM(싱크 + 최근 창), H2O·SnapKV류 점수 기반 KV 퇴출, AdaKV(층별 예산), Representation Shift(FFN 입출력 이동량으로 토큰 압축)
+</code></pre>
+<p>출처는 논문 §1, §2, §3.2와 참고문헌 [5], [10], [17], [43], [45]입니다. 논문이 &quot;OVGGT가 새로 하는 것&quot;으로 세우는 것은 (1) FFN 잔차 크기를 퇴출 점수로 쓰는 것(FlashAttention과 양립), (2) 점수 지도의 2D 평활, (3) 좌표계 앵커 보호(DAP)입니다.</p>
+<h2>2. 구성 요소별 출처 (논문 인용으로 확인한 범위)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시간 인과 전역 어텐션 + KV 캐시</td>
+<td>StreamVGGT [45]</td>
+<td>가중치를 그대로 씀. 이 논문의 모든 수치는 StreamVGGT 체크포인트 위</td>
+</tr>
+<tr>
+<td>FFN 잔차로 토큰 중요도</td>
+<td>Representation Shift [5] (Choi 외, ICCV 2025)로 보임(추정)</td>
+<td>논문 §3.2는 [5]를 토큰 압축의 &quot;출발점&quot;으로만 인용하고 점수를 거기서 가져왔다고 쓰지 않습니다. 공개 코드는 이 점수를 <code>repr_shift</code>라 부르고 docstring이 &quot;Representation Shift&quot;라고 적습니다. [5] 본문은 이 분석에서 읽지 않았습니다</td>
+</tr>
+<tr>
+<td>키 다양성 점수 d_i = 1 − cos(k_i, k̄), 층별 예산</td>
+<td>InfiniteVGGT [43]</td>
+<td>과거 토큰 점수와 층 예산을 그대로 가져옴(§3.2 &quot;Following [43]&quot;)</td>
+</tr>
+<tr>
+<td>어텐션 기반 퇴출 비교</td>
+<td>Evict3R [17]</td>
+<td>FlashAttention 비호환(어텐션 지도 실체화), 예산 맞춘 변형 Evict3R† 사용</td>
+</tr>
+<tr>
+<td>고정 예산 + 첫 토큰 보호</td>
+<td>StreamingLLM(싱크 + 최근 창)</td>
+<td><strong>논문은 인용하지 않음.</strong> 구조가 가장 가깝다(아래 §3)</td>
+</tr>
+<tr>
+<td>Long3D 데이터와 평가</td>
+<td>InfiniteVGGT [43]</td>
+<td>최대 10,000프레임 시퀀스</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이 저장소 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>대상</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../vggt/</code>(03 §2)</td>
+<td>전역 어텐션 MAC은 N = 20.6에서 선형층과 같아지고 메모리는 프레임당 194.7 MB로 직선이었습니다. OVGGT의 전제(전역 어텐션이 길이에 지배적, 프레임당 K·V 보관이 선형)와 같은 산술이고, 이 분석의 <code>cache_cost.py</code>는 StreamVGGT 쪽에서 교차점 19.7프레임을 따로 얻어 맞습니다(전역 어텐션 24개 층만 셈)</td>
+</tr>
+<tr>
+<td><code>../relation_vggt/</code></td>
+<td>VGGT 계열을 바꾸는 다른 방식(관계 분할). 같은 VGGT 가중치를 건드리지 않고 상위에 얹는 쪽이라 OVGGT처럼 &quot;추론 시 캐시만 바꾸는&quot; 접근과 구분됩니다. 벤치마크 크기·절제 노이즈 점검 방식을 따릅니다</td>
+</tr>
+<tr>
+<td><code>../streamingllm/</code></td>
+<td>고정 캐시 = 싱크 토큰 s개 + 최근 창. OVGGT의 DAP &quot;전역 초기 앵커 = 첫 프레임 전체 토큰 1,041개&quot;가 싱크 역할을 하고, 점수 기반 선택이 최근 창을 대신합니다. <strong>최근 창만(+ 첫 프레임) 쓰는 기준선은 OVGGT에 없고</strong>(<code>03</code> §3), 공개 코드에는 <code>window_protect_frames</code> 인자가 있으나 기본 0이며 결과가 보고되지 않았습니다</td>
+</tr>
+<tr>
+<td><code>../attention_sink_emerges/</code></td>
+<td>sink가 key bias처럼 작동하고 첫 토큰에 생김(softmax 정규화 탓). OVGGT에서 첫 프레임 보호가 효과가 큰 이유 후보지만 <strong>직접 시험한 것은 없고 가설</strong>입니다. FFN 잔차 크기가 sink 토큰을 높게 칠지는 알 수 없음</td>
+</tr>
+<tr>
+<td><code>../point4d/</code>(349)</td>
+<td>긴 영상 처리를 &quot;청크 + Sim(3) 정렬 + 점 재질의&quot;로 푸는 쪽. OVGGT는 같은 문제를 &quot;하나의 스트림 + 상수 캐시&quot;로 풂. 평가 시퀀스 수·구간이 논문에 없다는 점도 같음</td>
+</tr>
+<tr>
+<td><code>../lingbot_map/</code>(350)</td>
+<td>읽지 않음(진행 중)</td>
+</tr>
+<tr>
+<td><code>../depth_anything_3/</code>, <code>../dust3r/</code></td>
+<td>계보의 위쪽. DA3는 층 일부만 프레임 간 어텐션, DUSt3R는 쌍별</td>
+</tr>
+<tr>
+<td><code>synthesis/axis10_agents.md</code></td>
+<td>읽기만 함. 이 논문과 직접 닿지 않음(에이전트 축)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+<th>받음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 PDF v3</td>
+<td>arxiv.org/abs/2603.05959</td>
+<td>arXiv 비독점 배포</td>
+<td>-</td>
+<td>-</td>
+<td>33.9 MB</td>
+<td>받음(gitignore)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/VAISR/OVGGT</td>
+<td>NOASSERTION(LICENSE.txt: CC BY-NC-SA 4.0, StreamVGGT 상속 표기)</td>
+<td>60</td>
+<td>2026-09-02</td>
+<td>6.5 MB(<code>repo/</code> 23 MB: 얕은 clone, 예제 이미지와 <code>lib/gsplat_cuda.so</code> 12 MB 포함)</td>
+<td>clone 커밋 <code>43304e4</code>, 실행 안 함</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>vaisr.github.io/OVGGT</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>열지 않음</td>
+</tr>
+<tr>
+<td>StreamVGGT 체크포인트</td>
+<td>huggingface.co/lch01/StreamVGGT</td>
+<td>미확인</td>
+<td>-</td>
+<td>-</td>
+<td>수 GB(추정)</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>평가 데이터(7-Scenes, NRGBD, ETH3D, Long3D, Bonn, KITTI, TUM, ScanNet)</td>
+<td>각 사이트</td>
+<td>각자</td>
+<td>-</td>
+<td>-</td>
+<td>GB 단위</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>시퀀스별·장면별 결과</td>
+<td>없음</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>공개되지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 이 논문과 가장 가까운 비교 대상이 하는 일 (논문 §4 기준)</h2>
+<ul>
+<li><strong>Evict3R†</strong>: 같은 StreamVGGT 위에서 예산을 OVGGT와 맞춘 변형. 어텐션 지도를 만들어 FlashAttention을 못 씀.</li>
+<li><strong>InfiniteVGGT</strong>: 기본 예산이 커서 VRAM이 높음(그림 6: 예약 약 19 GB). 키 다양성만으로 점수.</li>
+<li><strong>StreamVGGT(전체 캐시)</strong>: 200프레임에서 OOM이라 긴 길이에는 기준이 없음.</li>
+<li><strong>TTT3R, CUT3R, Point3R, Spann3R</strong>: 재귀 상태·메모리 방식. 표 1에서 OVGGT에 지거나 크게 뒤짐. 부록 F에 &quot;원 구현은 전 프레임을 GPU에 올려서 순차 인코딩으로 고쳤다&quot;는 적응이 있음(공정성 점검 필요).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검: OVGGT</h1>
+<p>모델 추론, 가중치·데이터 다운로드, 코드 실행, 설치, API 호출은 하지 않았습니다. 표 값은 논문 v3 PDF에서 손으로 옮겼고(<code>verify_tables.py</code>), KV 캐시·MAC 산술은 <code>cache_cost.py</code>로 했습니다. 실행마다 <code>tools/memguard.sh 1024</code>로 감쌌고 최대 RSS는 13 MB였습니다. 그림 1, 6의 FPS·VRAM 값은 그래프에서 읽은 것이라 +-0.5 정도의 오차가 있습니다(그림 6 읽기라고 표시).</p>
+<h2>0. 요약</h2>
+<ol>
+<li><strong>&quot;O(1)&quot;은 &quot;프레임당 전역 어텐션 비용과 GPU KV 캐시가 약 8프레임 뒤부터 상수&quot;로 읽는 것이 맞습니다.</strong> 상수 값은 캐시 0.82 GB, 프레임당 어텐션 0.43 TMAC입니다. 전체 계산은 길이에 선형이고 CPU 쪽 결과 보관은 길이에 선형이며(코드 기본), 정확도(자세 오차 ATE)는 길이에 대해 L^0.6–0.9로 계속 늘어납니다(§2, §6).</li>
+<li><strong>논문 &quot;B = 200K가 약 10 GB를 차지한다&quot;는 산술과 맞지 않습니다.</strong> B는 24개 층 합계라 캐시는 0.82 GB이고 층당 평균 8,333토큰(8프레임)입니다. 10 GB는 전체 예약 VRAM입니다(§2.2).</li>
+<li><strong>&quot;전체 캐시가 정확도 상한이 아니다&quot;는 표 수준에서는 맞지만, 대조 설계가 약합니다.</strong> 최근 창 + 첫 프레임이라는 가장 단순한 기준선이 없습니다. 이득이 &quot;지능적 퇴출&quot;에서 오는지 &quot;학습 때 보지 못한 긴 문맥을 줄여서&quot; 오는지 구분되지 않습니다(§3).</li>
+<li><strong>정확도 이득은 방법·데이터셋마다 다릅니다.</strong> 표 1 36칸 중 Ours가 단독 또는 공동 1위인 칸이 30칸이고 6칸은 뒤집니다(모두 NRGBD 300·500프레임의 Comp와 NC). 야외 ETH3D에서 기본 예산(200K)은 Acc가 StreamVGGT보다 4.5% 나쁘고 예산을 400K로 올려야 11% 좋아집니다(§3.2). 같은 예산이 NRGBD에서는 클수록 나쁩니다(§5.1).</li>
+<li><strong>통계: 평가 시퀀스 수와 시퀀스별 결과가 없어 시퀀스 단위 검정은 불가능합니다.</strong> 하이퍼파라미터(B, α, β)를 평가 벤치마크 자체에서 골랐습니다(§1).</li>
+</ol>
+<h2>1. 표 재계산, 표본, 선택 편향</h2>
+<ul>
+<li>표 1은 36칸(6 설정 x Acc·Comp·NC x 평균·중앙값)입니다. Ours는 단독 1위 21칸, 공동 1위(인쇄 정밀도 기준 동률) 9칸, 뒤지는 칸 6칸입니다. 뒤지는 칸은 모두 NRGBD 300·500프레임입니다: Comp 평균 300프레임(0.015 대 Point3R 0.014), Comp 중앙값 500프레임(0.006 대 Point3R 0.004), NC 평균·중앙값(InfiniteVGGT가 +0.004–0.011 높음).</li>
+<li>칸 단위 승패(Ours 승 / 동률 / 패): 대 Evict3R† 31/3/2, 대 InfiniteVGGT 27/5/4, 대 StreamVGGT(OOM이 아닌 두 설정) 10/2/0, 대 TTT3R 34/2/0, 대 Point3R 34/0/2. 부호 검정 p는 1e-10–2e-3이지만 <strong>같은 장면을 길이·지표만 바꿔 다시 센 칸이라 독립이 아니어서 참고용</strong>입니다.</li>
+<li><strong>시퀀스 수가 논문 어디에도 없습니다.</strong> 7-Scenes, NRGBD, ETH3D, Long3D, Bonn, KITTI, TUM-Dynamic, ScanNet 모두 장면 수·시퀀스 수·질의가 적혀 있지 않습니다. 공식 평가 코드는 7-Scenes에서 <code>TestSplit.txt</code>의 시퀀스를 쓰고(분할 파일은 데이터와 함께 옴), NRGBD는 폴더 전체를 쓰며, 장면별 로그(<code>Idx: scene/seq, Acc, Comp ...</code>)는 만들지만 <strong>공개 결과 파일은 없습니다.</strong> 평균 하나만 있어서 시퀀스 단위 부트스트랩은 할 수 없습니다.</li>
+<li><strong>민감도(우리 추정):</strong> 짝지은 차이의 SD를 기준선 평균의 cv배라 가정하고 양측 5%로 구분되는 최소 시퀀스 수는 표와 같습니다(<code>verify_tables_results.json</code> sensitivity_n_sequences).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>상대 차이</th>
+<th>cv = 0.5</th>
+<th>1.0</th>
+<th>1.5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7-Scenes 200, Acc, 대 Evict3R†</td>
+<td>-35.1%</td>
+<td>8</td>
+<td>32</td>
+<td>71</td>
+</tr>
+<tr>
+<td>7-Scenes 1000, Acc, 대 InfiniteVGGT</td>
+<td>-36.1%</td>
+<td>8</td>
+<td>30</td>
+<td>67</td>
+</tr>
+<tr>
+<td>NRGBD 500, Acc, 대 InfiniteVGGT</td>
+<td>-22.9%</td>
+<td>19</td>
+<td>74</td>
+<td>166</td>
+</tr>
+<tr>
+<td>NRGBD 300, Acc, 대 Evict3R†</td>
+<td>-11.9%</td>
+<td>68</td>
+<td>272</td>
+<td>610</td>
+</tr>
+<tr>
+<td>NRGBD 100, Acc, 대 StreamVGGT</td>
+<td>-8.3%</td>
+<td>139</td>
+<td>554</td>
+<td>1,245</td>
+</tr>
+<tr>
+<td>ETH3D, Acc, Ours400 대 StreamVGGT</td>
+<td>-11.0%</td>
+<td>80</td>
+<td>319</td>
+<td>717</td>
+</tr>
+<tr>
+<td>ETH3D, Acc, Ours200 대 StreamVGGT</td>
+<td>+4.5%</td>
+<td>476</td>
+<td>1,904</td>
+<td>4,283</td>
+</tr>
+<tr>
+<td>Bonn 500, Abs Rel, 대 InfiniteVGGT</td>
+<td>-4.3%</td>
+<td>523</td>
+<td>2,092</td>
+<td>4,706</td>
+</tr>
+</tbody>
+</table>
+<p>7-Scenes의 큰 차이(-35%)는 장면이 수 개여도 구분될 수 있지만, NRGBD 300프레임의 -12%나 Bonn의 -4%는 장면이 수십 개 이상이어야 구분됩니다. 7-Scenes는 7개 장면(+ 장면당 여러 시퀀스)이고 NRGBD는 데이터셋이 작아 이 수에 못 미칠 가능성이 높습니다(장면 수는 추정, 논문에 없음).</p>
+<ul>
+<li><strong>시험 자료로 하이퍼파라미터를 골랐습니다.</strong> 표 4(예산 B), 표 5(α), 표 6(β)는 7-Scenes·NRGBD 300프레임에서 돌린 것이고, 표 1은 같은 데이터셋입니다. 표 1의 NRGBD 300프레임 Ours 행은 표 4의 200K 행과 6칸 전부 일치합니다(재계산 확인). ETH3D·Long3D는 &quot;복잡도에 맞게&quot; B = 400K를 추가로 보고합니다(§4.1). 기본값 하나로 표를 낸 것이 아니라 데이터셋별로 예산을 고른 결과입니다.</li>
+<li><strong>CD(Chamfer Distance)가 정의되지 않았습니다.</strong> 표 4–6, S2에 CD가 있지만 본문 지표 정의(Acc, Comp, NC)에 없습니다. (Acc + Comp)/2와 비교하면 7-Scenes 200K에서 0.032 대 0.023(1.39배), NRGBD 0.042 대 0.026(1.62배)이라 단순 평균이 아닙니다.</li>
+</ul>
+<h2>2. &quot;O(1)&quot;의 범위: KV 캐시와 FLOPs를 프레임 수의 함수로 다시 계산</h2>
+<p><img src="figures/own_kv_cache_vs_frames.png" alt="KV 캐시 크기를 프레임 수의 함수로" /></p>
+<p>가정(추정): K, V는 bf16, 헤드 합 폭 1024, 518x392(프레임당 M = 1,041 토큰 = 카메라 1 + 레지스터 4 + 패치 37x28), 전역 어텐션 24개 층. 출처는 논문 §3.1 식 2의 Mem = 2·L·T·M·N_h·d와 코드 기본값입니다.</p>
+<h3>2.1 StreamVGGT 쪽은 논문 수치와 맞습니다</h3>
+<ul>
+<li>프레임당 +102.3 MB(24층 x 1,041토큰 x 2 x 1,024 x 2 B). 100프레임 10.23 GB, 층당 104,100토큰으로 논문의 &quot;100프레임 약 10 GB, 층당 10^5 토큰 초과&quot;와 일치합니다.</li>
+<li>그림 6의 할당 VRAM(그림 6 읽기): StreamVGGT는 T = 10에서 약 8.0 GB. 모형 8.0 + 0.102 (T − 10)은 T = 200에서 27.4 GB로 OOM 표시(&gt;29.7 GB)보다 약 2 GB 낮고, 29.7 GB가 되는 지점은 T = 222로 &quot;200프레임 부근 OOM&quot;과 같은 자릿수입니다. 연결(cat) 임시 사본과 카메라 헤드 캐시 같은 항을 빼서 생긴 차이로 보입니다.</li>
+<li>1,000프레임은 102 GB, 10,000프레임은 1.0 TB. 선형 증가라 32 GB 카드에서는 약 240프레임이 한계입니다.</li>
+</ul>
+<h3>2.2 OVGGT의 상수 값은 0.82 GB이고 B는 층 합계입니다</h3>
+<table>
+<thead>
+<tr>
+<th>B(24층 합계 토큰)</th>
+<th>캐시 GB</th>
+<th>층당 평균 토큰</th>
+<th>층당 평균 프레임 환산</th>
+<th>캐시가 차는 프레임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100K</td>
+<td>0.41</td>
+<td>4,167</td>
+<td>4.0</td>
+<td>4.0</td>
+</tr>
+<tr>
+<td><strong>200K(기본)</strong></td>
+<td><strong>0.82</strong></td>
+<td><strong>8,333</strong></td>
+<td><strong>8.0</strong></td>
+<td><strong>8.0</strong></td>
+</tr>
+<tr>
+<td>400K</td>
+<td>1.64</td>
+<td>16,667</td>
+<td>16.0</td>
+<td>16.0</td>
+</tr>
+<tr>
+<td>500K</td>
+<td>2.05</td>
+<td>20,833</td>
+<td>20.0</td>
+<td>20.0</td>
+</tr>
+<tr>
+<td>1M</td>
+<td>4.10</td>
+<td>41,667</td>
+<td>40.0</td>
+<td>40.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>B가 층 합계라는 근거는 논문 §3.2(B = Σ B^(l))와 코드(<code>aggregator._calculate_dynamic_budgets</code>가 <code>total_budget</code>에 층별 softmax 비율을 곱함)입니다. 논문의 &quot;B = 400K가 기본 대비 약 1 GB 추가&quot;는 산술 +0.82 GB로 일치합니다. 반면 <strong>&quot;B = 200K는 약 10 GB를 차지한다&quot;(§3 구현 세부)는 산술 0.82 GB와 12배 어긋나고, 10 GB는 그림 6의 전체 예약 VRAM(약 10 GB)에 해당합니다.</strong> 그림 6에서 OVGGT의 할당 VRAM은 약 8.4 GB 상수이고, StreamVGGT T = 10의 8.0 GB에서 역산한 비캐시 항(가중치, 활성값, 헤드) 약 7.0 GB에 캐시 0.82 GB를 더하면 7.8 GB로 그림과 0.6 GB 안에서 맞습니다. 즉 <strong>&quot;상수 VRAM&quot;의 약 90%는 캐시가 아니라 모델 자체입니다.</strong></li>
+<li>기본 B = 200K는 <strong>층당 평균 8프레임 분량</strong>입니다. &quot;100프레임, 1,000프레임을 처리&quot;하는 동안 각 층의 문맥은 약 8프레임입니다. 캐시를 압축해 기하 성능을 지키는 것이 논문의 요지이므로 이것이 곧 압축비 12.5배(100프레임)–125배(1,000프레임)에 해당합니다.</li>
+<li><strong>앵커가 예산을 얼마나 차지하나:</strong> |P| ≤ M + K_max·⌈η·N_p⌉ = 1,041 + 3x52 = <strong>1,197토큰/층</strong>(공식 코드는 <code>int(1041x0.05) = 52</code>로 같은 값). 평균 층 예산 8,333의 **14.4%**이고, B = 100K에서는 28.7%입니다. 코드는 층 예산이 보호 토큰 수 이하이면 앵커만 남깁니다(<code>attention.eviction</code>). 층 비율이 0.6% 미만인 층이 있으면(균등은 4.17%) 그 층은 퇴출 선택 없이 앵커만 가집니다. 이 비율은 <code>last_scores</code>(실행 중 값)에 달려 있어 이 맥에서는 확인할 수 없습니다.</li>
+</ul>
+<h3>2.3 프레임당 어텐션 MAC은 상수가 되지만 전체 MAC은 고정 항 아래로 못 내려갑니다</h3>
+<p><img src="figures/own_step_macs.png" alt="프레임당 MAC" /></p>
+<ul>
+<li>프레임당 선형층 943 GMAC(72개 블록 x 12·d² x 1,041토큰: DINOv2-L 24 + 프레임 24 + 전역 24), 프레임·DINO 어텐션 107 GMAC, 고정 합 1,050 GMAC(DPT 헤드 제외).</li>
+<li>전역 어텐션은 캐시된 프레임 하나당 53.3 GMAC입니다. StreamVGGT는 T = 19.7프레임에서 전역 어텐션이 고정 항과 같아지고(<code>../vggt/</code>에서 336x518, DINO 포함 20.6), T = 200에서 10.7 TMAC으로 전체의 91%입니다.</li>
+<li>OVGGT(B = 200K)의 전역 어텐션은 코드가 <strong>퇴출 뒤의 K, V로 어텐션</strong>을 하므로(<code>attention.forward</code>: 연결 → 퇴출 → <code>scaled_dot_product_attention</code>) 문맥이 층당 8,333토큰(현재 프레임 토큰도 퇴출 대상)이고 426 GMAC입니다. 전체 1.48 TMAC이 <strong>T ≥ 8에서 상수</strong>입니다. T = 200에서 StreamVGGT 11.7 TMAC 대 1.48 TMAC으로 산술 속도비 7.9배, T = 1,000에서 약 37배, 1만에서 약 360배입니다.</li>
+<li><strong>측정 속도비는 산술의 절반입니다.</strong> 그림 1은 200프레임에서 14.20 FPS 대 3.65 FPS(3.9배). 두 점(StreamVGGT T = 10에서 약 18.3 FPS(그림 6 읽기), T = 200에서 3.65 FPS)으로 t = t0 + c·(전역 어텐션 MAC)을 적합하면 c = 2.0e-5 s/GMAC(유효 약 92 TFLOPs, RTX 5090의 bf16 어텐션으로 그럴듯함)이고 t0 = 43 ms입니다. 이 모형이 예측하는 OVGGT의 프레임 시간은 52 ms(19.1 FPS)인데 측정은 70–73 ms(13.7–14.2 FPS)입니다. <strong>프레임당 약 18–21 ms가 이 모형으로 설명되지 않는 추가 비용</strong>(퇴출 점수·top-k·gather·평활·앵커 투영 등)입니다. 논문의 &quot;FFN 점수는 추가 비용 0&quot;은 점수 계산만의 말이고 퇴출 연산 전체의 비용은 보고되지 않았습니다. T = 10 읽기 값을 17.5–19.0으로 바꿔도 예측 FPS는 18.2–19.9로 결론이 같습니다. 이 단락은 그래프 읽기에 기댄 추정입니다.</li>
+<li>그림 6의 OVGGT FPS도 완전한 상수가 아닙니다. T = 10 부근 약 16 FPS에서 T = 50 이후 약 14 FPS로 떨어지고 1,000프레임에서 약 13.7입니다(그림 6 읽기). 캐시가 차는 구간(약 8프레임)과 퇴출 연산이 시작되는 시점의 도약으로 보이며, 이후 상수입니다.</li>
+</ul>
+<h3>2.4 상수가 아닌 것</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>길이에 대해</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU KV 캐시(보호 포함)</td>
+<td>약 8프레임 뒤 상수 0.82 GB</td>
+<td>산술 §2.2</td>
+</tr>
+<tr>
+<td>프레임당 전역 어텐션</td>
+<td>약 8프레임 뒤 상수 426 GMAC</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td>카메라 헤드 캐시</td>
+<td>상수(<code>camera_budget</code> 384토큰, 앵커 최대 4개 x 4 반복 = 16토큰)</td>
+<td>코드 <code>ovggt.py</code>, 논문 부록 C. StreamVGGT는 프레임당 1토큰이 선형(10,000프레임 약 0.33 GB, 폭 2048·4층 가정)</td>
+</tr>
+<tr>
+<td>총 계산량</td>
+<td><strong>O(T)</strong>(프레임당 상수 x T)</td>
+<td>당연하지만 &quot;O(1)&quot; 표현의 범위 밖</td>
+</tr>
+<tr>
+<td>결과 보관(호스트 RAM)</td>
+<td><strong>O(T)</strong>: 코드 <code>inference(cache_results=True)</code>가 프레임마다 점 지도·신뢰도·깊이와 입력 사본을 CPU에 쌓음. fp32 가정 프레임당 7.3 MB, 1,000프레임 7.3 GB, <strong>10,000프레임 73 GB</strong></td>
+<td><code>ovggt.py</code> 351–357줄. <code>frame_writer</code>로 바꿀 수 있음. Long3D 평가 스크립트는 <code>model.inference(frames)</code>를 기본값으로 호출</td>
+</tr>
+<tr>
+<td>자세·점 지도 정확도</td>
+<td><strong>누적</strong>: ATE ∝ L^0.6(TUM), L^0.88(ScanNet)</td>
+<td>§6, 부록 E 자인</td>
+</tr>
+<tr>
+<td>앵커 등록·갱신</td>
+<td>프레임당 상수(투영 O(N_p)), 100프레임 간격</td>
+<td>논문 §3.3</td>
+</tr>
+<tr>
+<td>상수에 도달하기 전 구간</td>
+<td>처음 8프레임은 선형 증가</td>
+<td>산술</td>
+</tr>
+</tbody>
+</table>
+<p><strong>결론:</strong> &quot;O(1)&quot;은 &quot;프레임당 GPU 메모리·어텐션 FLOPs가 길이와 무관한 상한을 갖는다&quot;는 뜻이며, 이는 산술로 확인됩니다. 이 범위를 넘는 &quot;arbitrarily long videos within a constant envelope&quot;(초록)는 ① 호스트 메모리 ② 정확도 ③ 평가 파이프라인(Long3D 정합은 voxel 0.05 m, ICP 임계 1.0 m/0.2 m; 부록 G, 공식 <code>launch_long3d.py</code>)에 대해 성립하지 않습니다. 정확도 쪽은 §3, §6에서 다룹니다.</p>
+<h2>3. 상수 비용의 정확도 대가</h2>
+<h3>3.1 표 1, 3에서 대가는 음수입니다(전체 캐시보다 낫다)</h3>
+<ul>
+<li>전체 캐시와 비교할 수 있는 곳은 7-Scenes 200프레임과 NRGBD 100프레임, Bonn·KITTI 100프레임뿐입니다(그 이상은 StreamVGGT OOM). 7-Scenes 200프레임에서 Acc 평균 0.024 대 0.038(-37%), NRGBD 100프레임에서 0.022 대 0.024(-8.3%, 구분하려면 장면 수백 개 필요), KITTI 100프레임 Abs Rel 0.128 대 0.166(-23%), δ&lt;1.25가 0.839 대 0.740.</li>
+<li>논문은 이것을 &quot;중복 토큰이 어텐션을 흐린다&quot;로 해석합니다(§4.1, 부록 A). 그림 S1은 StreamVGGT의 오차가 25–200프레임에서 단조 증가한다고 보입니다(숫자는 그래프뿐).</li>
+</ul>
+<h3>3.2 이 이득이 &quot;퇴출을 잘해서&quot;인지는 설계가 가르지 못합니다</h3>
+<ol>
+<li><strong>가장 단순한 기준선이 없습니다.</strong> 층당 약 8프레임 문맥과 첫 프레임만 남기는 &quot;최근 창 + 첫 프레임&quot;(StreamingLLM의 싱크 + 창, <code>../streamingllm/</code>)을 같은 예산으로 비교하지 않았습니다. 있는 대조는 균일 랜덤 퇴출 하나(그림 S1)뿐이고 랜덤은 &quot;빠르게 발산&quot;합니다. 공개 코드는 <code>window_protect_frames</code> 인자를 가지고 있지만(최근 N프레임 토큰 보호) 기본 0이고 보고된 결과가 없습니다. 이 기준선이 OVGGT와 비슷하면 이득의 원인은 SSC의 점수가 아니라 &quot;문맥을 줄인 것&quot;입니다.</li>
+<li><strong>전체 캐시가 나쁜 이유를 학습 길이 불일치로 설명할 수도 있습니다(가설).</strong> StreamVGGT는 짧은 시퀀스로 학습됐을 가능성이 크고(이 분석에서는 확인하지 못함, <code>../vggt/</code> 학습 설정과 StreamVGGT 논문을 읽어야 함), 학습 때 못 본 긴 문맥에서 전체 캐시가 나빠진다면 <strong>문맥을 줄이는 모든 방법이 이득</strong>을 봅니다. KITTI에서 이미 100프레임 때 -23%(Abs Rel)가 나는 것도 이 방향과 맞지만 증거는 아닙니다.</li>
+<li><strong>예산별 효과가 데이터셋마다 반대입니다</strong>(§5.1): 7-Scenes에서는 100K → 200K에서 Acc가 2.3배 좋아지고 이후 평평, NRGBD에서는 100K가 가장 좋고 예산이 커질수록 Acc 평균 +19%(0.037 → 0.044), Comp 평균 +46%(0.013 → 0.019) 나빠집니다. 이는 &quot;전체 캐시가 상한이 아니다&quot;를 지지하지만 &quot;B = 200K가 가장 가성비 좋은 점&quot;(§3 구현 세부)은 7-Scenes에서만 성립합니다.</li>
+<li><strong>ETH3D에서 기본 예산은 전체 캐시보다 나쁩니다.</strong> Acc 평균 0.628 대 StreamVGGT 0.601(+4.5%), 중앙값 0.396 대 0.369(+7.3%). 예산을 400K로 올려야 0.535(-11.0%)가 됩니다. Comp는 반대로 200K가 더 좋습니다(평균 0.380, 400K 0.394). 본문은 &quot;ETH3D·Long3D에서는 400K를 추가로 보고&quot;한다고 하고 &quot;Ours400&quot;을 같은 줄에 놓아 1위로 읽히게 합니다. <strong>Acc가 가장 좋은 쪽은 Ours400이고 기본 설정(Ours200)이 아닙니다.</strong></li>
+<li><strong>Long3D(최대 10,000프레임)의 오차는 미터 단위입니다.</strong> 공식 평가 코드가 voxel 0.05 m, ICP 임계 1.0 m(거친)/0.2 m(미세)로 정합하며(<code>launch_long3d.py</code>), 표 2의 Acc 평균은 Ours 2.45, 비교 4.3–7.3입니다(단위 m로 해석, 논문 미명시). 즉 모든 방법이 ICP 임계 1.0 m보다 큰 오차를 갖고, 이 영역에서 순위는 정합 실패와 누적 드리프트에 지배됩니다. InfiniteVGGT는 평균은 Evict3R†보다 낫지만(4.344 대 4.928) 중앙값은 나쁘고(3.668 대 2.710) 장면 수가 적거나 꼬리가 두꺼운 신호입니다. NC는 InfiniteVGGT(0.517/0.525)가 Ours(0.507/0.509)보다 높습니다. Ours400은 Ours200보다 Comp 평균이 39% 나쁩니다(0.542 대 0.390).</li>
+</ol>
+<h3>3.3 &quot;길이가 길수록 이득이 커진다&quot;</h3>
+<ul>
+<li>Ours/가장 좋은 다른 방법의 Acc 평균 비는 7-Scenes에서 0.889(200) → 0.775(500) → 0.639(1000), NRGBD에서 0.917(100) → 0.881(300) → 0.771(500)로 단조 감소해 <strong>Acc 평균에서는 성립</strong>합니다. NC는 반대로 NRGBD 300·500프레임에서 InfiniteVGGT보다 낮고(-0.004, -0.005), 7-Scenes 500·1000프레임에서는 동률입니다. Comp는 칸마다 갈립니다(§1). 한 장면 집합을 길이만 바꿔 센 것이라 독립 추세가 아닙니다.</li>
+<li>Ours 자신의 Acc는 길이가 5배일 때 7-Scenes 1.62배, NRGBD 2.45배 나빠집니다(0.024 → 0.039, 0.022 → 0.054). 대가는 줄었지만 사라지지 않습니다.</li>
+</ul>
+<h2>4. 영상 깊이(표 3)</h2>
+<ul>
+<li><strong>Bonn:</strong> Ours는 InfiniteVGGT보다 Abs Rel이 1.8–4.3% 낮지만(0.055/0.071/0.067 대 0.056/0.073/0.070) <strong>δ&lt;1.25는 세 길이 모두 0.001 낮습니다</strong>(0.974/0.956/0.959 대 0.975/0.957/0.960). 인쇄 해상도(0.001) 한 칸이라 구분되지 않습니다. 논문 &quot;Bonn에서 다른 방법은 오차가 늘지만 OVGGT는 안정적&quot;은 Ours의 Abs Rel도 100 → 500프레임에서 22% 늘어(0.055 → 0.067) 수치와 어긋납니다.</li>
+<li><strong>KITTI:</strong> Abs Rel 0.128/0.133/0.135, InfiniteVGGT 0.165/0.249/0.257(-22%/-47%/-47%), δ 0.839/0.844/0.839 대 0.742/0.556/0.577. 크고 일관된 차이입니다(100 → 500프레임에서 Ours는 +5.5%). 단 KITTI에서 이미 100프레임에서 전체 캐시보다 -23%인 점은 §3.2의 두 설명(퇴출 점수 대 문맥 길이)을 구분하지 못합니다. 장면·프레임 수가 논문에 없습니다.</li>
+</ul>
+<h2>5. 절제</h2>
+<h3>5.1 예산 B(표 4)</h3>
+<p><img src="figures/own_budget_ablation.png" alt="예산 절제" /></p>
+<table>
+<thead>
+<tr>
+<th>B</th>
+<th>7-Scenes Acc(평균)</th>
+<th>NRGBD Acc(평균)</th>
+<th>NRGBD Comp(평균)</th>
+<th>NRGBD CD</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100K</td>
+<td>0.059</td>
+<td>0.037</td>
+<td>0.013</td>
+<td>0.041</td>
+</tr>
+<tr>
+<td>200K</td>
+<td>0.026</td>
+<td>0.037</td>
+<td>0.015</td>
+<td>0.042</td>
+</tr>
+<tr>
+<td>500K</td>
+<td>0.025</td>
+<td>0.038</td>
+<td>0.017</td>
+<td>0.043</td>
+</tr>
+<tr>
+<td>750K</td>
+<td>0.027</td>
+<td>0.041</td>
+<td>0.018</td>
+<td>0.046</td>
+</tr>
+<tr>
+<td>1M</td>
+<td>0.028</td>
+<td>0.044</td>
+<td>0.019</td>
+<td>0.048</td>
+</tr>
+</tbody>
+</table>
+<p>7-Scenes에서는 100K가 크게 나쁘고(층당 4프레임 분량이고 앵커가 층 예산의 28.7%) 200K 이상은 0.025–0.028로 평평합니다(인쇄 해상도 0.001, 200K → 1M +7.7%). NRGBD에서는 <strong>예산이 클수록 단조롭게 나쁩니다</strong>(Acc +19%, Comp +46%, CD +17%). 본문의 &quot;200K에서 안정, 이후 수익 체감&quot;과 &quot;표 4의 NRGBD 열의 최고가 100K&quot;는 서로 다른 이야기입니다. 예산이 클수록 전체 캐시와 같아지므로 NRGBD에서는 전체 캐시 쪽이 나쁘다는 §3.2의 설명과 일관되지만, 예산 100K(층당 4프레임)가 가장 좋다는 것은 <strong>문맥이 짧을수록 좋은 데이터셋</strong>이라는 뜻이어서 퇴출 점수의 가치가 작다는 신호이기도 합니다.</p>
+<h3>5.2 평활 α(표 5), 하이브리드 β(표 6), 퇴출 기준(표 S2)</h3>
+<ul>
+<li><strong>표 5(α):</strong> 7-Scenes Acc 평균은 평활 없음 0.027, α = 0.1/0.3/0.5/0.9에서 0.027/0.028/0.026/0.027, NRGBD는 0.039 대 0.038/0.037/0.037/0.039. 가장 큰 차이가 0.001–0.002(3.7%, 5.1%)로 <strong>인쇄 해상도 한 칸이고 단조 증가도 아닙니다.</strong> 본문의 &quot;α를 늘리면 정확도가 점진적으로 개선&quot;은 표에서 지지되지 않고 α = 0.9가 평활 없음과 같은 칸도 있습니다. 평활화의 근거는 정성 그림 4입니다.</li>
+<li><strong>표 6(β, 7-Scenes 300프레임 중앙값):</strong> Acc 0.021/0.013/0.009/0.010/0.012로 β = 0.1이 0.5의 2.3배 나쁩니다. 효과가 큽니다. 단 β도 평가 자료에서 골랐습니다.</li>
+<li><strong>표 S2(퇴출 점수, DAP 끔, 단일 실행):</strong> 100프레임에서 FFN 잔차가 Acc 0.023 대 어텐션 가중치 0.024(0.001 차이, 구분 안 됨), q·k 0.026. <strong>300프레임에서 FFN 잔차 Acc 0.026은 어텐션 가중치 0.023보다 13% 나쁘고</strong> q·k 0.032보다 19% 좋습니다. 본문은 &quot;견고하다&quot;, &quot;oracle급과 같거나 능가한다&quot;고 쓰지만 300프레임 Acc·NC에서는 지고 Comp·CD에서 비기거나 앞섭니다. 어텐션 가중치 점수는 FlashAttention과 호환되지 않으므로 실용 비교는 q·k와 FFN 잔차인데 여기서 FFN이 낫다는 점은 표가 지지합니다(시드 1개). <strong>FFN 점수의 이득이 q·k보다 일관된지, 평활과 하이브리드와 독립인지는 이 표로는 분리되지 않습니다</strong>(세 방법이 같은 하이브리드 틀을 공유).</li>
+</ul>
+<h2>6. 앵커(DAP)와 자세</h2>
+<ul>
+<li><strong>표 7(KITTI 500프레임, 앵커 없음 대비 상대 개선율, 기준 절대값 없음):</strong> P_init만 먼 범위 F1 +5.43%, F5 +4.19%, δ1.05 +4.22%, 전체(P_init + P_hist) +10.15%/+7.23%/+7.23%. 먼 범위에서 1.71–1.87배로 &quot;거의 두 배&quot;가 맞고 가까운 범위(+3.51/2.81/2.86 → +5.35/4.69/4.76)는 1.52–1.67배입니다. <strong>앵커 없음의 절대값과 시드·장면 수가 없고</strong> DAP 유무를 SSC와 분리한 설계(전체 캐시 + DAP, SSC + 앵커 없음)는 이 표 하나뿐입니다. 전체 캐시 + DAP는 없어서 앵커의 이득이 &quot;퇴출로 잃은 좌표 정보를 되찾은 것&quot;인지 &quot;앵커 자체가 유익한 것&quot;인지 구분되지 않습니다.</li>
+<li><strong>표 S3(K_max):</strong> RMSE 1.553/1.546/1.552/1.548, δ1.25 0.861–0.863로 <strong>K_max 1–10 사이 차이가 RMSE 0.5%, δ 0.002</strong>입니다. &quot;K_max = 3에서 일관된 향상&quot;은 구분되지 않습니다. 또 K_max = 0과의 비교가 표 S3에 없고(표 7과 척도가 달라 이어 붙일 수 없음) 1개만으로도 10개와 같습니다.</li>
+<li><strong>자세(표 S1):</strong> TUM-Dynamic에서 Ours는 모든 길이에서 최고이고 ATE 0.014 → 0.058(100 → 1,000프레임). ScanNet에서는 100프레임 동률(0.056), 300프레임 Evict3R†가 7.6% 낫고(0.184 대 0.198), 500·800·1,000프레임에서 낫습니다(500프레임은 0.284 대 0.285로 사실상 동률, 1,000프레임은 0.427 대 0.478, -10.7%). <strong>로그-로그 적합(5개 길이, R² ≥ 0.975)으로 ATE ∝ L^0.60(TUM), L^0.88(ScanNet)입니다</strong>(Evict3R† 0.70/0.92, InfiniteVGGT 0.57/0.95).</li>
+</ul>
+<p><img src="figures/own_error_growth.png" alt="길이에 따른 ATE" /></p>
+<p>즉 <strong>메모리는 상수이지만 자세 오차는 길이와 함께 계속 쌓입니다.</strong> 방법 사이의 격차(-10–12%)는 기울기 차이가 아니라 상수 배의 이동에 가깝습니다. 부록 E도 이를 인정합니다.</p>
+<h2>7. 측정 조건</h2>
+<ul>
+<li><strong>하드웨어와 설정:</strong> 단일 RTX 5090 32 GB, 518x392, 배치 1(스트리밍), 프레임당 1회. FPS와 VRAM은 그림 1, 6(평균인지 최댓값인지 본문에 없음). 가중치·활성값 포함 여부는 명시되지 않았고(§2.2 역산으로 약 7 GB가 모델 몫).</li>
+<li><strong>그림 1과 6의 불일치:</strong> Evict3R의 VRAM(예약)이 그림 1에서는 14.5 GB, 그림 6에서는 약 12.1 GB로 읽힙니다. InfiniteVGGT도 20.2 대 약 19 GB. OVGGT(10.1 대 약 10.0)와 StreamVGGT는 일치합니다. 측정 시점(피크 대 평균)이 다른 것으로 보이나 본문에 설명이 없습니다.</li>
+<li><strong>기준선 적응(부록 F):</strong> CUT3R·Point3R·Spann3R의 공식 구현을 순차 인코딩·청크 인코딩으로 고쳐 VRAM을 맞췄다고 적습니다(가중치와 추론 로직은 그대로). 이 변경이 속도·정확도에 중립인지는 확인할 수 없습니다.</li>
+<li><strong>재현:</strong> 공개 평가 스크립트는 7-Scenes(전체 영상, 간격 2)만 실행하고 NRGBD 블록은 주석 처리돼 있고 <code>max_frames</code>도 주석입니다. 표 1의 길이 격자(100–1,000프레임)와 NRGBD 결과를 내려면 스크립트를 고쳐야 합니다(<code>04</code> D8).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증: OVGGT</h1>
+<p>공식 코드 <code>github.com/VAISR/OVGGT</code> 커밋 <code>43304e42ba823fc1622799154fc07597b66a1389</code>(2026-09-02, 얕은 clone, <code>repo/</code>는 gitignore)를 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 체크포인트·데이터 다운로드를 하지 않았습니다. 주로 <code>src/ovggt/models/{ovggt,aggregator}.py</code>, <code>layers/{attention,block,importance_scorer}.py</code>, <code>utils/history_anchor.py</code>, <code>heads/camera_head.py</code>, <code>src/eval/mv_recon/{launch,launch_long3d,data}.py</code>를 읽었습니다.</p>
+<h2>1. 논문 ↔ 코드 (D1–D10)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§3.1: 캐시를 B로 묶으면 프레임당 비용 O(M·B)</td>
+<td><code>Attention.forward</code>: 과거 K, V와 현재 K, V를 <strong>연결한 뒤 퇴출하고, 퇴출된 결과로 어텐션을 계산</strong>(<code>eviction</code> → <code>scaled_dot_product_attention</code>). 그래서 현재 프레임 토큰도 퇴출 대상이고, 어텐션의 문맥은 층당 B^(l)(현재 프레임 몫 M을 더하지 않음)</td>
+<td>산술에서 층당 문맥을 8,333으로 둠(<code>03</code> §2.3). 현재 프레임이 자기 토큰 일부를 못 보는 설계인데 논문에 서술 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 5: 층 l의 현재 토큰 점수 s_i^(l) = ‖λ2·FFN(LN(h_i^(l)))‖2</td>
+<td>기본 경로(<code>intra_frame_keep_ratio=1.0</code>)는 <strong>이전 전역 층의 FFN 잔차 점수</strong>(<code>prev_importance</code>)를 현재 층 퇴출에 사용. 첫 전역 층은 점수가 없어 키 다양성만 사용. 같은 층 점수를 쓰는 경로(2단계 퇴출)는 <code>intra_frame_keep_ratio &lt; 1.0</code>일 때만 켜짐</td>
+<td>논문 서술(같은 층)과 기본 동작(한 층 전)이 다름. 둘 중 어느 쪽으로 표를 냈는지 논문에 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 6: 가우시안 평활, 커널 미명시</td>
+<td><code>SpatialImportanceScorer</code>: <strong>3x3 커널 [1,2,1;2,4,2;1,2,1]/16</strong>, α 기본 0.3(클래스 기본)이지만 <code>OVGGT.__init__</code>에서 <code>spatial_alpha=0.5</code>로 호출</td>
+<td>논문 α = 0.5와 일치, 커널은 코드에서 확정</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>B = Σ_l B^(l), 층 예산은 키 다양성에 비례([43])</td>
+<td><code>_calculate_dynamic_budgets</code>: <code>softmax((1 − last_scores)/0.5)</code>를 층 비율로 사용. <code>last_scores</code>는 초기 0(균등)이고 이전 프레임의 층별 평균 점수로 갱신</td>
+<td>온도 0.5는 논문에 없음. 층 비율 하한이 없어 층 예산이 보호 토큰 수(1,197) 아래로 갈 수 있음(<code>03</code> §2.2,</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>§3.3: 보호 |P| ≤ M + K_max·⌈η·N_p⌉ (η·N_p = 패치 토큰의 5%)</td>
+<td><code>HistoryAnchorManager.get_protected_token_count</code>: <code>tokens_per_frame + int(n_anchors · tokens_per_frame · keep_ratio)</code>. 앵커 하나의 토큰 수는 <code>int(1041·0.05) = 52</code>로 <strong>특수 토큰 5개(카메라 1 + 레지스터 4)를 포함</strong>하고 패치는 47개</td>
+<td>수치(1,197)는 같지만 앵커의 패치 수는 52가 아니라 47</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§3.3: 앵커 점수는 점 신뢰도 상위 η 퍼센타일, K_max FIFO</td>
+<td><code>_select_anchor_token_indices</code>: 점 신뢰도를 어댑티브 평균 풀링으로 패치 격자에 맞춰 상위 k를 고름. FIFO는 <code>is_fifo</code>로 카운트만 유지하고 주석에 &quot;오래된 앵커 토큰은 이미 퇴출됐을 수 있음&quot;이라 적음. <code>anchor_interval=250</code>(고정 간격 전략)은 기본 전략이 'coverage'라 쓰이지 않음</td>
+<td>&quot;FIFO로 가장 오래된 앵커를 후보로 되돌림&quot;은 위치가 아니라 개수만 관리</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>부록 C: 카메라 헤드도 같은 SSC + DAP로 묶음</td>
+<td><code>CameraHead(total_budget=384)</code>, 앵커 수 = (1 + 앵커 수) x 4 반복. 층 예산은 <code>_calculate_dynamic_budgets</code>로 분배</td>
+<td>카메라 캐시는 상수. 단 폭 2048 x 4층이라 StreamVGGT 쪽 선형 비용도 10,000프레임에서 0.33 GB(추정)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>표 1: 7-Scenes 200/500/1000프레임, NRGBD 100/300/500프레임. 간격 2, 간격 1</td>
+<td>공개 <code>eval/mv_recon/launch.py</code>: <strong>7-Scenes(전체 영상, <code>kf_every=2</code>)만 활성</strong>이고 NRGBD 블록과 <code>max_frames</code>는 주석 처리됨. <code>run.sh</code>는 <code>max_frames=300</code>을 넘기지만 <code>launch.py</code>에서 쓰이지 않음</td>
+<td>표 1의 길이 격자와 NRGBD 결과는 공개 스크립트 그대로 재현할 수 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>부록 G: 다단계 정합(다운샘플 → SOR → DBSCAN → RANSAC → 2단계 ICP)</td>
+<td><code>launch_long3d.py</code>: voxel 0.05 m(희소 장면은 0.2 m), ICP 임계 1.0/0.2 m, <code>max_points</code> 150,000, DBSCAN 반경 밀도 적응</td>
+<td>논문에 파라미터 없음. 표 2 Long3D의 평균 Acc 2.4–7.3(m로 해석)이 ICP 임계보다 크다는 점에서 정합 성공 여부가 방법 간 순위에 영향</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>&quot;추가 오버헤드 0, FlashAttention과 호환&quot;</td>
+<td>점수 <code>mlp_output.norm(dim=-1)</code>은 이미 계산한 텐서의 노름이라 비용 작음. 그러나 퇴출은 매 프레임 24개 층에서 <code>torch.cat</code>, 코사인 다양성(과거 토큰 전부 x 16헤드), <code>topk</code>, <code>gather</code>로 K, V를 새로 만듦. 결과는 CPU로 복사(<code>.cpu()</code>)하고 기본으로 쌓음(<code>cache_results=True</code>)</td>
+<td><code>03</code> §2.3의 18–21 ms 미설명 항 후보. 호스트 메모리 O(T)</td>
+</tr>
+</tbody>
+</table>
+<p>그 밖에 확인한 것: (a) 보호 창 인자 <code>window_protect_frames</code>(최근 N프레임 보호)와 <code>intra_frame_keep_ratio</code>(현재 프레임 선택적 저장)가 코드에는 있고 기본은 끔이며 논문에 없습니다. (b) 체크포인트는 StreamVGGT 것을 그대로 로드하고 학습 코드(<code>src/train.py</code>, <code>finetune.py</code>)는 상속된 파일입니다(OVGGT는 학습 없음). (c) <code>lib/gsplat_cuda.so</code>(12 MB 바이너리)가 저장소에 들어 있어 실행하지 않았습니다.</p>
+<h2>2. 주장 검증 (C1–C8)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>학습 없이 메모리·계산을 고정 예산으로 묶는다, &quot;O(1)&quot; (§3.1, §4.3, 그림 6)</td>
+<td><strong>범위 한정 일치</strong></td>
+<td>GPU KV 캐시와 프레임당 전역 어텐션은 약 8프레임 뒤 상수(산술 0.82 GB, 426 GMAC). 총 계산량, 호스트 결과 보관, 정확도는 상수가 아님(<code>03</code> §2.4). &quot;B = 200K = 약 10 GB&quot;는 산술 0.82 GB와 불일치(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>전체 캐시가 정확도 상한이 아니다 (§4.1, 부록 A)</td>
+<td><strong>표 수준 일치, 원인 미분리</strong></td>
+<td>7-Scenes 200프레임 -37%, KITTI 100프레임 -23%. 최근 창 + 첫 프레임 기준선 없음, 학습 길이 불일치 가능성(가설) 배제 못 함(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>SOTA, 이득은 길이가 길수록 커진다 (§4.1, 표 1, 2)</td>
+<td><strong>부분 일치</strong></td>
+<td>Acc 평균은 맞고(비 0.89 → 0.64) NC는 NRGBD에서 뒤집힘, Comp는 6칸 중 2칸이 Point3R에 짐. ETH3D에서 기본 예산 Ours200의 Acc는 모든 비교보다 나쁨(Ours400만 1위). 표본 수 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>영상 깊이에서 가장 낫다, 길이가 늘어도 안정적 (§4.2, 표 3)</td>
+<td><strong>KITTI만 확실</strong></td>
+<td>KITTI Abs Rel -22–47%(대 InfiniteVGGT). Bonn은 0.001–0.003 차이이고 δ는 InfiniteVGGT가 0.001 높으며 Ours Abs Rel도 100 → 500프레임에서 +22%</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>FFN 잔차가 기하 중요도의 좋은 대용이다 (§3.2, 부록 D, 표 S2)</td>
+<td><strong>q·k보다 낫다는 점만 지지</strong></td>
+<td>300프레임 Acc 0.026 대 q·k 0.032. 어텐션 가중치 기준보다는 300프레임 Acc 13% 나쁨. 시드 1개, 하이브리드 틀 공유. FFN 잔차 크기가 sink형 토큰(큰 활성)을 고르는지는 분석 없음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>평활화와 하이브리드와 B = 200K가 최적 (§5, 표 4–6)</td>
+<td><strong>β는 효과 큼, α는 인쇄 해상도 수준, B는 데이터셋 의존</strong></td>
+<td>표 5 α 효과 0.001–0.002, 표 4 NRGBD는 예산이 클수록 나쁨. 모두 평가 자료에서 선택</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>DAP가 장거리 드리프트를 억제한다 (§5, 표 7, S1, S3)</td>
+<td><strong>KITTI 상대 개선율 지지, 분리 부족</strong></td>
+<td>표 7 먼 범위 +10.15%(F1)이지만 기준 절대값 없음, K_max 1–10 차이 0.5%. 전체 캐시 + DAP 대조 없음. ATE는 TUM에서 -9–12%이지만 ScanNet 300프레임은 7.6% 짐</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>자세도 길이가 길수록 안정적이다 (부록 B)</td>
+<td><strong>기각</strong></td>
+<td>ATE가 ∝ L^0.6–0.9로 계속 증가(로그-로그 R² ≥ 0.975). 방법 간 격차(-10–12%)가 남을 뿐</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 분석에서 확인하지 못한 것</h2>
+<ul>
+<li>모델 출력 자체(정확도, 속도, VRAM): 추론을 하지 않음. 그림 1, 6의 값은 논문 그래프 읽기.</li>
+<li>StreamVGGT가 어떤 길이로 학습됐는지(C2의 가설): StreamVGGT 논문과 학습 코드를 읽지 않음.</li>
+<li>층 예산이 앵커 수 아래로 내려가는지(D4): 실행 중 <code>last_scores</code> 필요.</li>
+<li>평가 시퀀스 수와 분산: 논문·저장소에 없음.</li>
+</ul>
+</section></body></html>
