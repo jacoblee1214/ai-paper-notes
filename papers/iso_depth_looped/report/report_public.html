@@ -1,0 +1,1113 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Iso-Depth Looped LM 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>How Much Is One Recurrence Worth? Iso-Depth Scaling Laws for Looped LMs (arXiv:2604.21106) 분석 리포트</h1>
+<p class="meta">Schwethelm, Rückert, Kaissis (TUM, Imperial, MCML, HPI) · NeurIPS 2026 스포트라이트(공식 목록 neurips.cc/virtual/2026/poster/150418에서 제목·저자 확인 2026-12-24) · 분석 판 arXiv v4(2026-10-28, 27쪽) · 공식 코드 github.com/kschwethelm/looped-lm-scaling (MIT, 커밋 46d8cc8) · 분석일 2026-12-24 · arXiv CC BY 4.0 (논문 그림 중 차트인 그림 1·3·5만 게재, 나머지 그림은 우리가 그린 그래프)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>재적합.</strong> 저자가 실행별 손실을 공개하지 않아 그림 3의 벡터 마커에서 116점을 읽었고, 표 1(아키텍처별 α, β, E)을 세 자리로, 표 2(α, β, E, R² 0.9972)와 표 8(r별 잔차)을 재현했습니다. <strong>φ만 0.433 대 0.459</strong>이고 우리 블록 부트스트랩 95% [0.401, 0.495]는 논문 점추정을 포함합니다. 0 &lt; φ &lt; 1은 모든 재표집에서 재현됩니다(<code>03</code> §2–3).</li>
+<li><strong>φ는 정의에 민감합니다.</strong> 임베딩·unembedding 파라미터를 N에 넣으면 φ가 0.273입니다. 방법에 따라 0.43–0.47로 움직이므로 소수 둘째 자리 인용은 부적절합니다(<code>03</code> §3, §5).</li>
+<li><strong>꼴 비교.</strong> 거듭제곱 r^φ가 1모수 꼴(로그, 선형, 포화) 중 최선이고 자유 계수 g_r의 φ_r은 0.38, 0.48, 0.42로 단조가 아닙니다. 표본 안 잔차(RMSE 0.010)는 시드 SD의 3–10배라 꼴 오차가 지배합니다(<code>03</code> §4).</li>
+<li><strong>사례 연구.</strong> 표 3이 재현됩니다(0.361, 0.649). 논문에 없는 Δφ 구간: hyperconnections +0.220 [+0.106, +0.319], <strong>truncated BPTT −0.068 [−0.157, +0.036]은 0을 포함</strong>합니다(<code>03</code> §9).</li>
+<li><strong>외삽.</strong> 5개 예산으로 맞춰 가장 큰 예산을 예측하면 RMSE 0.016(편향 +0.012). s=34 47B 쌍은 간격 0.050 예측 대 0.061 관측이고 절대 손실은 0.06 높게 예측합니다. 적합 법칙은 간격이 계산량에 따라 서서히 줄어든다고 말합니다(<code>03</code> §6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 학습, 모델 추론, 합성 시뮬레이션, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 그림 벡터에서 읽은 점의 회귀, 부트스트랩, 산술 검산만 했고 최대 RSS 약 100 MB, 실행 하나 2분 이내입니다.</li>
+<li><strong>저자 재현은 공개 자료로 불가능합니다.</strong> 실행별 손실 표와 적합 코드가 저장소와 Zenodo에 없고, 학습에는 A100/H100 약 5,000 GPU-시간과 119 GB 사전 포장 데이터가 필요합니다(<code>04</code> D1).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: How Much Is One Recurrence Worth? Iso-Depth Scaling Laws for Looped Language Models</h1>
+<ul>
+<li>논문: Schwethelm, Rückert, Kaissis (TUM, Imperial, MCML, HPI), arXiv:2604.21106, <strong>v4</strong>(2026-10-28, NeurIPS 2026 카메라 레디 계열)을 분석했습니다. 학회 표기와 판본 차이는 README에 있습니다.</li>
+<li>쪽·절·식·표 번호는 모두 v4 PDF(<code>paper/paper.pdf</code>, 본문 10쪽 + 부록 17쪽 = 27쪽) 기준입니다.</li>
+<li>모드: 검증(수치를 믿고 인용하는 논문). 공개 점으로 법칙을 다시 맞춘 결과는 <code>03</code>에 있습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>반복(looped, depth-recurrent) 트랜스포머는 같은 블록을 r번 되풀이해 깊이를 늘립니다. 계산량(FLOPs)은 고유 블록 r개를 쓴 비반복 모델과 같지만 고유 파라미터는 적습니다(§1). 질문은 &quot;공유 파라미터를 r번 쓰면 고유 블록 r개의 용량을 얼마나 되찾는가&quot;입니다.</p>
+<p>기존 반복 모델 비교는 (a) 한 학습 예산에서 한 번 비교하거나(§2, 주 [12]), (b) 고유 파라미터 수를 고정하고 r을 키웁니다(주 [9], Parcae). (b)에서는 r이 커질수록 층 수, 토큰당 FLOPs, KV 캐시가 같이 늘어 추론 비용이 바뀝니다(부록 A, D, 표 6). 이 논문은 <strong>유효 깊이를 고정</strong>(iso-depth)해서 이 세 가지를 대체로 고정하고, 공유가 얼마나 손실을 올리는지만 잽니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 아키텍처 (§3.1, 그림 2, 부록 C)</h3>
+<ul>
+<li>prelude(2층) – 공유 반복 블록(16/r층, r번 반복) – coda(2층). 유효 깊이 ℓ_eff = ℓ_prelude + r·ℓ_recur + ℓ_coda = 20 고정. r=1은 20층 비반복 모델, r ∈ {2, 4, 8}은 반복 블록이 8, 4, 2층입니다.</li>
+<li>폭 d_model = 64s, 머리 차원 128. 반복마다 선형 입력 주입 u(t) = W_inject[e ‖ h(t)] (식 5, d×2d). 층 하나 n_b = 12d², 주입 n_i = 2d².</li>
+<li>N_once = (ℓ_prelude + ℓ_coda)n_b, N_rec = ℓ_recur n_b + n_i. 같은 폭의 비반복 모델 대비 고유 파라미터는 약 61%, 41%, 31%(r = 2, 4, 8, 각주 1: 146d², 98d², 74d² 대 240d²).</li>
+<li>토큰당 순전파 FLOPs F_fwd(r) = 2(N_once + r·N_rec) ≈ F_fwd(1) (식 1). 주입 층 때문에 r/120의 오버헤드(1.7%, 3.3%, 6.7%). 학습 FLOPs는 3F_fwd, 계산 예산 C에서 토큰 수 D ≈ C/(3F_fwd) (§3.1).</li>
+</ul>
+<h3>2.2 결합 스케일링 법칙 (§3.2, 식 3)</h3>
+<p>L(N_once, N_rec, D, r) = E + A (N_once + r^φ N_rec)^(−α) + B D^(−β).</p>
+<ul>
+<li>Chinchilla 식(식 2)의 N을 유효 파라미터 N_eff = N_once + r^φ N_rec로 바꿉니다. φ = 1이면 반복 한 번이 고유 블록 하나와 같고(r개 모델이 한 곡선에 겹침), φ = 0이면 반복이 용량을 주지 않습니다.</li>
+<li>적합: log-공간 Huber(δ = 1e-3) + L-BFGS-B, 500회 무작위 시작(식 4, 부록 G). 모수 박스는 a, b ∈ [−5, 35], α, β ∈ [0, 2.5], e ∈ [−3, 2], φ ∈ [−3, 3].</li>
+<li>이 식에서 φ는 &quot;같은 D에서 같은 손실을 내는 비반복 모델의 파라미터 수&quot;를 정의합니다. 같은 <strong>계산량</strong>의 비교가 아닙니다(§3.2). 그래서 &quot;410M 반복 모델이 580M 비반복 모델과 같은 성능이지만 학습 비용은 1B짜리&quot;(초록, 부록 G.5)라는 문장이 나옵니다.</li>
+</ul>
+<h3>2.3 실험 설계 (§4.1, 부록 E, F)</h3>
+<ul>
+<li>계산 예산 6개(4.64e17 – 2.15e19 FLOPs, 약 46배), 예산마다 폭 s 4–6개, 아키텍처 4개 = <strong>116회 학습</strong>(표 7). 같은 예산에서 모든 아키텍처가 같은 데이터 흐름을 봅니다(FineWeb-Edu 부분집합, Llama 2 토크나이저, 길이 2,049).</li>
+<li>옵티마이저: 행렬은 MuonH, 임베딩 등은 AdamW, 기준 학습률 0.014(HyperP·muP 전이). 학습률은 s=10에서 아키텍처별로 스윕했고 최적이 0.014 근처에서 일치(부록 E, 후회 ≤ 0.005 nats).</li>
+<li>시드는 실행당 하나입니다. 표 10에서만 가장 큰 예산(C=2.15e19)의 최적점 4개를 3시드로 다시 돌렸습니다(부록 I.2).</li>
+</ul>
+<h3>2.4 사례 연구 (§5, 부록 H)</h3>
+<ul>
+<li><strong>truncated BPTT</strong>: 마지막 r_bwd = ⌈r/2⌉ 반복에서만 기울기를 흘립니다(식 6). 학습 FLOPs 약 30% 절약, 같은 예산에서 토큰 1.315배(중앙값).</li>
+<li><strong>hyperconnections</strong>: 선형 주입을 K=2 병렬 레인 혼합으로 교체(식 7). 완전 BPTT.</li>
+<li>하위 4개 예산(4.64e17–4.64e18)에서만 r ∈ {2, 4, 8}을 다시 돌리고, r=1은 재사용하고, 기준선도 하위 4개 예산으로 다시 맞춥니다(표 3).</li>
+</ul>
+<p><img src="figures/paper_fig5.png" alt="paper_fig5.png" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0): truncated BPTT(왼쪽)와 hyperconnections(오른쪽)의 예산별 손실 곡선. 별은 계산 최적점.</p>
+<h2>3. 주요 결과와 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>결과</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아키텍처별 Chinchilla 적합 R² &gt; 0.997 (α 0.19–0.25, β 0.27–0.39)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>계산 최적 손실이 r=1 대비 r=2 [0.03, 0.06], r=4 [0.05, 0.08], r=8 [0.09, 0.12] nats 높음. 간격은 낮은 예산에서 크고 맨 위에서 평평(10¹⁹→2.15×10¹⁹에서 ≤ 0.006)</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>s=34, 47B 토큰(약 4×10²⁰ FLOPs)에서 r=4가 r=1보다 0.061 nats 나쁨. 단일 실행</td>
+<td>§4.2, 표 12</td>
+</tr>
+<tr>
+<td>결합 법칙 φ = 0.459, 95% 블록 부트스트랩 [0.41, 0.53], R² 0.9972. φ=0 R² 0.9858, φ=1 R² 0.9552</td>
+<td>표 2, §4.3</td>
+</tr>
+<tr>
+<td>φ 안정성: 낮은 절반 0.44, 높은 절반 0.49. 유효 깊이 18·20·24 합쳐 240회 φ = 0.468 [0.442, 0.494]</td>
+<td>§4.3, 부록 G.3, G.4</td>
+</tr>
+<tr>
+<td>truncated BPTT φ 0.453 → 0.380 (r=2 제외 0.373), hyperconnections 0.646</td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>하류 평가: 파라미터 지식 φ 0.58 [0.50, 0.70], 독해 0.71 [0.55, 0.85], 수학 문장제·추론 기본기는 &quot;too noisy&quot;</td>
+<td>표 10, 11</td>
+</tr>
+<tr>
+<td>추론 비용: iso-depth는 가중치 메모리 2.55 → 0.98 GB, 토큰당 FLOPs 5% 이내, KV 불변. iso-parameter r=8은 6.4배 FLOPs, 동시 시퀀스 105 → 16</td>
+<td>표 6, 부록 D</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">논문 그림 1(CC BY 4.0): 왼쪽 r별 FLOPs·고유 파라미터·유효 파라미터 비, 오른쪽 계산 최적 손실과 φ=0.46 적합.</p>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">논문 그림 3(CC BY 4.0): 예산별 손실 대 고유 파라미터 N. 점이 116개 실행이고 우리가 읽은 값의 출처. 별은 포물선 최솟값.</p>
+<h2>4. 논문이 스스로 적은 한계 (§6)</h2>
+<ul>
+<li>r_max = 16까지의 &quot;포화 전 국소 근사&quot;이고 구조적 천장은 식에 없습니다.</li>
+<li>어떤 r은 기준선을 앞서고 어떤 r은 뒤지면 단일 φ가 두 방향을 못 담습니다. φ는 기준선(r=1)에 의존하므로 기준선이 다른 φ는 비교할 수 없습니다.</li>
+<li>φ는 아키텍처, 옵티마이저, 학습 레시피의 결합 상태이고 &quot;반복 자체의 성질&quot;이 아닙니다. 두 사례 연구가 φ를 크게 움직입니다.</li>
+<li>수학 문장제와 추론 기본기는 φ를 잴 수 없었고 φ와 추론 성능의 관계는 열려 있습니다.</li>
+<li>hyperconnections를 r=1 기준선에는 적용하지 않았습니다(§5.2). r=1에도 같은 방식으로 넣으면 φ 보정이 바뀔 수 있다고 인정합니다.</li>
+</ul>
+<h2>5. 판본(v1 → v4)</h2>
+<ul>
+<li>v1(2026-04-22, 초록): &quot;각 반복이 손실을 예측 가능하게 올린다&quot;, 116회 학습, φ = 0.46, R² = 0.997, <strong>5축 하류 평가</strong>, 사례 연구 없음.</li>
+<li>v2(2026-04-27): 초록에서 5축 하류 평가 문장이 빠지고 두 프로브(truncated BPTT φ 0.38, hyperconnections 0.65)가 들어감.</li>
+<li>v3(2026-05-07): &quot;probe&quot;를 &quot;case study&quot;, &quot;measurement tool&quot;을 &quot;diagnostic tool&quot;로 바꾸고 &quot;훈련 측 이득&quot;과 분리한다는 서술.</li>
+<li>v4(2026-10-28, 분석 판): 초록은 v3와 거의 같고 코드 주소가 들어감. 하류 평가는 부록 I에 남아 있음(표 9–12). 제목은 네 판 모두 같습니다(arXiv abs의 citation_title 확인, 2026-12-24).</li>
+<li>v1–v3의 본문은 읽지 않았고 초록(arXiv abs의 citation_abstract)만 비교했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>반복 트랜스포머</td>
+<td>Universal Transformers(Dehghani 외 2019, 주 [1]), Looped transformers as programmable computers(Giannou 외 2023, 주 [2])</td>
+<td>가중치 공유로 깊이를 늘린다는 아이디어. 이 논문은 언어 모델링에서 공유의 <strong>용량 비용</strong>을 잽니다</td>
+</tr>
+<tr>
+<td>반복 언어 모델</td>
+<td>Huginn(Geiping 외 2025, 주 [3]), Ouro(Zhu 외 2025, 주 [4]), Mixture-of-Recursions(주 [5]), retrofitted recurrence(주 [7, 8])</td>
+<td>prelude–recur–coda 구조와 선형 주입을 Huginn에서 가져옴(부록 C.1). Huginn의 반복 수 표집, 무작위 상태 초기화, truncated BPTT는 쓰지 않음</td>
+</tr>
+<tr>
+<td>반복 모델의 스케일링 법칙</td>
+<td>Parcae(Prairie 외 2026, 주 [9], arXiv 2604.12946)</td>
+<td><strong>동시 연구.</strong> 고유 파라미터를 고정(iso-parameter)하고 반복 수를 계산 최적화. 이 논문은 iso-depth로 추론 비용을 고정(부록 A, D). 두 법칙은 다른 질문에 답한다고 논문이 정리</td>
+</tr>
+<tr>
+<td>스케일링 법칙</td>
+<td>Kaplan 외 2020(주 [13]), Chinchilla(Hoffmann 외 2022, 주 [10])</td>
+<td>식 2를 N_eff로 확장하고 적합 프로토콜(Huber, L-BFGS, 500 시작)을 Chinchilla에서 가져옴</td>
+</tr>
+<tr>
+<td>유효량으로 바꾸는 법칙</td>
+<td>Muennighoff 외(데이터 제약, 반복 에포크의 유효 데이터)</td>
+<td>같은 발상: 파라미터나 데이터를 &quot;유효량&quot;으로 바꿔 식에 넣음. 이 논문은 인용하지 않음(참고문헌 56개에 없음, 본문 grep)</td>
+</tr>
+<tr>
+<td>잔차 흐름 변형</td>
+<td>Hyper-connections(Zhu 외 2025, 주 [11]), Hyperloop Transformers(Zeitoun 외 2026, 주 [16], arXiv 2604.21254)</td>
+<td>사례 연구 2의 대상. [16]은 반복 경계 hyperconnections가 층 단위보다 낫다고 보고(§5.2)</td>
+</tr>
+<tr>
+<td>옵티마이저·전이</td>
+<td>MuonH(Wen 외 2026), HyperP(Ren 외 2026), muP(Yang 외 2021)</td>
+<td>학습률 0.014 전이. 이 논문의 모든 수치가 이 레시피 안에서의 값</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<ul>
+<li>결합 법칙의 틀: Chinchilla 식 2(Hoffmann 외 2022). r^φ 항과 N_once/N_rec 분할은 이 논문의 기여입니다.</li>
+<li>코드 기반: nanochat(Karpathy 2025)의 수정판입니다(MIT 라이선스, 아래 자료 표).</li>
+<li>하류 평가: CORE(DCLM, Li 외 2024)와 Saunshi 외(주 [12, 56])의 변수 할당 과제, 지속 손실을 쓰는 평가 방식은 Heineman 외(2025)의 &quot;Signal and Noise&quot;를 따름(부록 I.1).</li>
+<li>추론 비용 틀: Sardana 외(주 [35], ICML 2024)와 Roberts 외(주 [36])의 추론 인식 스케일링을 인용하지만 법칙에 넣지는 않음(부록 A).</li>
+<li>식별 한계의 출처: A, B가 iso-compute 설계에서 약하게 식별된다는 말은 Besiroglu 외(주 [33], Chinchilla 재현 시도)를 인용합니다. 이 저장소의 <code>chinchilla/</code>가 같은 논문의 점으로 작업한 폴더입니다.</li>
+</ul>
+<h2>3. 가까운 대안과의 차이</h2>
+<ul>
+<li><strong>Parcae(iso-parameter)</strong>: 반복 수를 샘플링하고 truncated BPTT를 쓰며 대각 주입을 씁니다(부록 A의 세 가지 차이). 그래서 φ를 Parcae의 데이터로 직접 재서 비교할 수 없습니다. 이 논문이 말하는 &quot;상호 보완&quot;은 설계가 달라 수치 비교를 못 한다는 뜻이기도 합니다.</li>
+<li><strong>per-architecture Chinchilla</strong>(표 1): 아키텍처마다 α, β를 따로 맞추면 20모수이고 서로 비교가 어렵습니다(iso-FLOPs 표집에서 α, β가 약하게 식별, 주 [33]). 결합 법칙은 6모수로 줄입니다(<code>03</code> §2에서 두 방식을 같은 점에서 비교).</li>
+<li><strong>다른 r 의존 꼴</strong>: 논문은 r^φ만 씁니다. 로그, 선형, 포화, 자유 계수 꼴과의 비교는 논문에 없고 <code>03</code> §4에서 했습니다.</li>
+</ul>
+<h2>4. 이 저장소·이웃 저장소와의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kaplan_scaling/</code>(96번)</td>
+<td>비임베딩 N 정의와 N, D, C 식의 원전. 이 논문은 비임베딩 N을 쓰고 임베딩·unembedding 파라미터를 법칙 밖에 둡니다(<code>03</code> §6에서 임베딩을 N_once에 넣으면 φ가 0.43 → 0.27)</td>
+</tr>
+<tr>
+<td><code>chinchilla/</code></td>
+<td>같은 식 2와 적합 프로토콜. 그쪽은 그림 4의 SVG에서 복원한 245점으로 접근 3을 재적합했고, 여기는 그림 3의 마커에서 116점을 읽어 같은 방법을 적용했습니다. 핵심 교훈(점 읽기 잡음, 최적화 설정, 부트스트랩 폭)이 그대로 적용됩니다</td>
+</tr>
+<tr>
+<td><code>data_constrained/</code></td>
+<td>반복 에포크를 &quot;감쇠하는 유효 데이터&quot;로 바꾸는 법칙(식 14). 이 논문의 r^φ는 같은 종류의 유효량 보정(반복 파라미터의 유효 배수)이고, 감쇠 대신 단일 거듭제곱입니다</td>
+</tr>
+<tr>
+<td><code>small_scale_proxies/</code></td>
+<td>작은 규모 결과가 큰 규모로 옮겨지는지의 점검 방법. 여기서는 s=34, 47B 토큰 한 쌍이 유일한 외삽 점입니다</td>
+</tr>
+<tr>
+<td><code>dclm/</code></td>
+<td>하류 평가 CORE 묶음의 출처</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv 2604.21106 v4, CC BY 4.0</td>
+<td>arXiv abs 2026-12-24</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2026 스포트라이트, 포스터 150418, OpenReview iBvm5lCnAJ</td>
+<td>공식 목록 JSON, 2026-12-24</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/kschwethelm/looped-lm-scaling, MIT, 별 14, 마지막 push 2026-10-30, 커밋 46d8cc8, 크기 656 KB</td>
+<td><code>gh api</code>, 얕은 clone 2026-12-24</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>kschwethelm.github.io/looped-lm-scaling</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>보관</td>
+<td>Zenodo 10.5281/zenodo.19916086 (소스 zip 601 KB, 결과 파일 없음)</td>
+<td>Zenodo API</td>
+</tr>
+<tr>
+<td>&quot;data&quot; 링크</td>
+<td>HF <code>KristianS7/prepacked-fineweb-edu-llama2-32K-T2048</code>, 라이선스 odc-by, <strong>학습 데이터</strong>이고 약 119 GB(2,066 파일). 받지 않음</td>
+<td>HF API</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td>실행별 손실 표, 스케일링 법칙 적합 코드, 부트스트랩 코드가 <strong>저장소에도 Zenodo에도 없음</strong></td>
+<td>저장소 전체 grep, <code>04</code> D1</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검증: 공개 점으로 법칙 다시 적합하기</h1>
+<p>이 맥에서 한 것은 산술과 식 검산, 그림의 벡터 도형에서 읽은 점의 회귀 재적합, 부트스트랩, 잭나이프뿐입니다. 모델 학습과 추론, 합성 자료 시뮬레이션은 하지 않았습니다. 모든 실행은 <code>tools/memguard.sh 1024</code>로 감쌌고(최대 RSS 100 MB), BLAS 스레드는 1개입니다. 스크립트는 <code>analysis/*.py</code>, 결과는 <code>analysis/*_results.json</code>입니다.</p>
+<h2>0. 자료: 실행별 손실은 공개되지 않았고, 그림 3의 마커에서 116점을 읽었습니다</h2>
+<ul>
+<li>저자 저장소, Zenodo, 프로젝트 페이지 어디에도 실행별 검증 손실 표나 적합 코드가 없습니다(<code>04</code> D1). 논문 본문에는 표 7(폭별 N과 r=1의 토큰 수), 표 10의 최적점 손실 4개, 표 12의 단일 실행이 있을 뿐입니다.</li>
+<li>arXiv 소스(<code>plots/isoflops.pdf</code>, 그림 3)는 벡터 PDF이고 116개 마커가 그대로 있습니다. <code>analysis/extract_points.py</code>가 축 눈금선(10⁷, 10⁸, 10⁹와 2.3, 3.0)으로 보정해 마커 중심을 (N, L)로 바꿉니다. 마커 색은 예산을, N은 표 7의 (s, r) 조합 중 가장 가까운 값을 가리킵니다.</li>
+<li><strong>읽은 점의 검증:</strong>
+<ul>
+<li>116개, 예산별 16·20·20·24·20·16개, r별 29개, (예산, 폭) 셀 29개가 표 7과 정확히 같은 칸입니다. N이 표 7 값에서 벗어난 최대치는 로그로 0.0029(마커 폭 수준)이고 모호한 점은 0개입니다.</li>
+<li>표 10의 최적점 손실(3시드 평균 2.311, 2.340, 2.362, 2.403)에 대해 읽은 점의 예산 6 최솟값은 2.3093, 2.3395, 2.3597, 2.4004입니다(차이 ≤ 0.002, 단일 실행 대 3시드 평균).</li>
+<li>그림 5(truncated BPTT, hyperconnections)에서 읽은 r=1 점 20개는 그림 3의 r=1 점과 최대 0.0001 nats 안에서 일치합니다(같은 실행 재사용, 논문 §5와 같음). hyperconnections는 83점으로 논문의 83회와 같습니다.</li>
+</ul>
+</li>
+<li>토큰 수 D는 논문이 주는 규칙(§3.1, 식 1과 부록 B 서술: 학습 FLOPs = 6N + 주의 행렬곱 12ℓ·d·T + unembedding 6dV, D = C/F)으로 다시 만들었습니다. r=1의 D는 표 7과 최대 2.7%(평균 +1.2%, 예산이 클수록 큼) 차이이고 표 7은 3자리 반올림입니다. 대안으로 r=1은 표 7의 공개 토큰 수를, r&gt;1은 표 7에 F(1)/F(r)를 곱해 쓴 변형(<code>t7</code>)도 같이 돌렸습니다. 표 5의 토큰 수(선형 955M, hyperconnections 973M)는 재구성이 954.9M, 973.1M로 맞습니다.</li>
+</ul>
+<p><strong>결론:</strong> 점은 저자의 실행별 값과 같은 정밀도(약 0.0005 nats)이지만, <strong>저자 데이터가 아니라 그림에서 읽은 값</strong>입니다. 아래 모든 &quot;재적합&quot;은 이 점과 위 D에 대한 결과입니다.</p>
+<h2>1. 산술·식 검산</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>우리</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 7의 N(s, r) 44칸</td>
+<td>N_once=(ℓp+ℓc)n_b, N_rec=ℓ_recur n_b+n_i, n_b=12d², n_i=2d²</td>
+<td>최대 차이 0.106 M(소수 첫째 자리 반올림 내)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>각주 1: 146, 98, 74 대 240 d²</td>
+<td>같음</td>
+<td>같음. 비 0.608, 0.408, 0.308</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>§3.1: s=10에서 N = 98.3, 59.8, 40.2, 30.3 M</td>
+<td>같음</td>
+<td>98.30, 59.80, 40.14, 30.31</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>주입 오버헤드 r/120</td>
+<td>1.7%, 3.3%, 6.7%</td>
+<td>6N만 세면 정확히 같음. 주의·unembedding까지 넣은 전체 FLOPs로는 s=34에서 1.4%, 2.7%, 5.5%</td>
+<td>일치(후자가 더 작음)</td>
+</tr>
+<tr>
+<td>부록 G.5: r=4에서 410M, 580M, 1B</td>
+<td>0.40배, 0.58배</td>
+<td>주입 층(n_i)을 빼면 0.40, 0.578. 넣으면 고유 408M, 유효 594M(φ=0.46)이고 학습 FLOPs 1.033배</td>
+<td><strong>580M은 주입 층을 뺀 값.</strong> 주입 포함 594M(φ=0.46), 우리 φ=0.433이면 588M. 차이 2.4%, 결론은 같음</td>
+</tr>
+<tr>
+<td>r^φ 증폭</td>
+<td>1.9배(r=4), 2.6배(r=8), r=4에서 완전 등가의 47%</td>
+<td>4^0.46=1.892, 8^0.46=2.603, 0.473</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 6(s=34, 4k 문맥) iso-depth</td>
+<td>GFLOPs/token 3.13, 3.16, 3.20, 3.28, KV 0.71 GB</td>
+<td>3.125, 3.163, 3.201, 3.277, 0.713</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 6 iso-parameter r=2, 4, 8</td>
+<td>5.55, 10.37, 20.00 GFLOPs, KV 1.28, 2.42, 4.71</td>
+<td>5.51, 10.29, 19.85, 1.283, 2.424, 4.706</td>
+<td>1% 이내(논문은 주입 층 10M 포함)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 법칙 재적합: 논문의 표 1, 2, 8과 대조</h2>
+<p><code>analysis/refit_joint.py</code>. 같은 목적(log 손실 Huber, δ = 1e-3)과 모수 박스, L-BFGS-B, 무작위 40회 시작(논문은 500회; 같은 최솟값이 반복해서 나왔습니다).</p>
+<p><strong>표 1 (아키텍처별 Chinchilla, 우리 대 논문):</strong></p>
+<table>
+<thead>
+<tr>
+<th>r</th>
+<th>α</th>
+<th>β</th>
+<th>E</th>
+<th>논문 α, β, E</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>0.251</td>
+<td>0.267</td>
+<td>1.564</td>
+<td>0.251, 0.267, 1.56</td>
+</tr>
+<tr>
+<td>2</td>
+<td>0.216</td>
+<td>0.365</td>
+<td>1.603</td>
+<td>0.216, 0.365, 1.60</td>
+</tr>
+<tr>
+<td>4</td>
+<td>0.191</td>
+<td>0.388</td>
+<td>1.557</td>
+<td>0.191, 0.388, 1.56</td>
+</tr>
+<tr>
+<td>8</td>
+<td>0.235</td>
+<td>0.362</td>
+<td>1.693</td>
+<td>0.235, 0.362, 1.69</td>
+</tr>
+</tbody>
+</table>
+<p>세 자리까지 일치합니다. 이것이 읽은 점과 D 재구성이 저자의 것과 같다는 가장 강한 증거입니다.</p>
+<p><strong>표 2와 8 (결합 법칙):</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>논문</th>
+<th>우리(D 재구성)</th>
+<th>우리(<code>t7</code> D)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>α, β, E</td>
+<td>0.199, 0.369, 1.57</td>
+<td>0.199, 0.370, 1.569</td>
+<td>0.200, 0.379, 1.573</td>
+</tr>
+<tr>
+<td><strong>φ</strong></td>
+<td><strong>0.459</strong></td>
+<td><strong>0.433</strong></td>
+<td><strong>0.438</strong></td>
+</tr>
+<tr>
+<td>R²</td>
+<td>0.9972</td>
+<td>0.9972</td>
+<td>0.9972</td>
+</tr>
+<tr>
+<td>풀이 RMSE</td>
+<td>0.010</td>
+<td>0.0102</td>
+<td>0.0103</td>
+</tr>
+<tr>
+<td>최대 |잔차|</td>
+<td>0.036</td>
+<td>0.0354</td>
+<td>0.0363</td>
+</tr>
+<tr>
+<td>r별 평균 잔차 (r=1, 2, 4, 8)</td>
+<td>−0.001, +0.004, −0.006, +0.001</td>
+<td>−0.0006, +0.0040, −0.0064, +0.0007</td>
+<td></td>
+</tr>
+<tr>
+<td>r별 RMSE</td>
+<td>0.009, 0.011, 0.011, 0.010</td>
+<td>0.0086, 0.0108, 0.0113, 0.0099</td>
+<td></td>
+</tr>
+<tr>
+<td>φ=0 고정 (α, β, E, R²)</td>
+<td>0.227, 0.390, 1.71, 0.9858</td>
+<td>0.221, 0.386, 1.69, 0.9857</td>
+<td></td>
+</tr>
+<tr>
+<td>φ=1 고정 (α, β, E, R²)</td>
+<td>0.218, 0.410, 1.66, 0.9552</td>
+<td>0.223, 0.397, 1.67, 0.9480</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>φ만 0.026(<code>t7</code>로는 0.021) 낮습니다.</strong> 나머지 모수, R², 잔차 구조(r별 평균과 최대치까지)가 같으므로 점은 같다고 봅니다. φ가 다른 이유는 확인하지 못했습니다(D의 세부, 최적화 종료 조건 후보). φ에 대한 Huber 목적함수는 0.433 근처에서 평평해서 φ=0.459에서의 목적함수는 최솟값보다 2.2%만 높습니다(§3).</li>
+<li>φ=1의 R²는 우리가 0.007 낮습니다(최적화 해의 차이이거나 R² 정의 차이). 결론(φ=1이 가장 나쁘다)은 같습니다.</li>
+<li>논문 표 2의 α, β가 표 1의 아키텍처별 값(0.19–0.25, 0.27–0.39) 사이에 들어가는 점도 재현됩니다.</li>
+</ul>
+<h2>3. φ의 구간</h2>
+<p><code>analysis/bootstrap_phi.py</code>(셀 블록 200회, 점 200회, 잭나이프)와 <code>refit_joint.py</code>(프로파일, 절반 분할).</p>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>φ 구간 또는 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문: 블록 부트스트랩 200회(셀 24개 재표집)</td>
+<td>0.459 [0.41, 0.53]</td>
+</tr>
+<tr>
+<td><strong>우리: 같은 셀 블록 부트스트랩 200회</strong></td>
+<td>점추정 0.433, <strong>[0.401, 0.495]</strong>, SD 0.023, 최소 0.381, 최대 0.522</td>
+</tr>
+<tr>
+<td>우리: 점 단위 부트스트랩 200회</td>
+<td>[0.405, 0.466], SD 0.014</td>
+</tr>
+<tr>
+<td>우리: 셀 잭나이프(24)</td>
+<td>0.427–0.440, SE 0.017</td>
+</tr>
+<tr>
+<td>우리: 예산 하나 제외(6회)</td>
+<td>0.423–0.439</td>
+</tr>
+<tr>
+<td>우리: r 하나 제외</td>
+<td>r=2 제외 0.429, r=4 제외 0.420, <strong>r=8 제외 0.483</strong></td>
+</tr>
+<tr>
+<td>우리: 낮은 절반(예산 ≤ 2.15e18, 56점)</td>
+<td>0.419 (논문 0.44)</td>
+</tr>
+<tr>
+<td>우리: 높은 절반(예산 ≥ 4.64e18, 60점)</td>
+<td>0.467 (논문 0.49)</td>
+</tr>
+<tr>
+<td>우리: 하위 4개 예산(80점)</td>
+<td>0.429 (논문 표 3 기준선 0.453)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>φ=0과 φ=1을 넘는 재표집은 0개입니다(논문과 같음). <strong>&quot;0.46이 중간값&quot;이라는 결론(0 &lt; φ &lt; 1)은 재현되고 강합니다.</strong></li>
+<li>점추정의 자리는 방법에 따라 0.43–0.47로 흔들립니다. φ를 소수 둘째 자리까지 인용하는 것은 정당화되지 않습니다. 구간 폭이 0.1 가까이 됩니다.</li>
+<li>절반 분할에서 φ가 높은 예산 쪽으로 0.419 → 0.467 올라갑니다. 논문 서술(&quot;규모에 따라 흐르지 않는다&quot;, 부록 G.3)은 두 값이 구간 안에 있다는 뜻일 뿐이고 추세가 없다는 검정은 아닙니다.</li>
+<li>r=8을 빼면 φ가 0.05 오릅니다. 세 r 중 r=8의 영향이 가장 큽니다.</li>
+<li>셀 블록 부트스트랩은 블록 24개로 하는 것이라 구간은 근사입니다. 점 단위(더 좁음)와 블록(더 넓음)의 차이는 설계 구조(예산 안에서 N과 D가 강하게 연동, §8)가 만듭니다. 논문이 블록을 택한 것은 보수적인 선택이고 맞다고 봅니다.</li>
+</ul>
+<p><img src="figures/own_phi_profile_bootstrap.png" alt="own_phi_profile_bootstrap.png" /></p>
+<p class="cap">왼쪽: φ를 고정했을 때 Huber 목적함수(우리 계산). 오른쪽: 셀 블록 부트스트랩 200회의 φ 분포와 논문 값.</p>
+<h2>4. 다른 함수 꼴과의 비교</h2>
+<p><code>refit_joint.py</code>. r의 효과를 N_once + g(r)·N_rec의 g(r)로 놓고 비교합니다. 모두 같은 Huber 목적함수와 α, β, A, B, E를 공유합니다. 표본 안 RMSE는 116점 전체입니다. 외삽은 예산 5개(≤ 1e19)로 맞춰 2.15e19의 29점을 예측한 RMSE, CV는 예산 하나씩 제외한 교차검증입니다. AIC는 가우스 오차 가정의 근사(Huber는 거의 L1이고 점은 독립이 아니므로 <strong>지표일 뿐</strong>)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>꼴 g(r)</th>
+<th>모수 수</th>
+<th>RMSE</th>
+<th>AIC</th>
+<th>외삽 RMSE(편향)</th>
+<th>CV RMSE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>r^φ (논문)</strong></td>
+<td>6</td>
+<td>0.0102</td>
+<td>−1051</td>
+<td>0.0156 (+0.012)</td>
+<td>0.0123</td>
+</tr>
+<tr>
+<td>1 + c·ln r</td>
+<td>6</td>
+<td>0.0114</td>
+<td>−1026</td>
+<td>0.0170 (+0.014)</td>
+<td>0.0137</td>
+</tr>
+<tr>
+<td>1 + c(r−1)</td>
+<td>6</td>
+<td>0.0117</td>
+<td>−1020</td>
+<td>0.0179 (+0.013)</td>
+<td>0.0138</td>
+</tr>
+<tr>
+<td>1 + g(1−1/r) (포화)</td>
+<td>6</td>
+<td>0.0161</td>
+<td>−945</td>
+<td>0.0191 (+0.017)</td>
+<td>0.0181</td>
+</tr>
+<tr>
+<td>g₂, g₄, g₈ 자유</td>
+<td>8</td>
+<td><strong>0.0095</strong></td>
+<td><strong>−1063</strong></td>
+<td><strong>0.0147</strong> (+0.011)</td>
+<td><strong>0.0122</strong></td>
+</tr>
+<tr>
+<td>φ=0</td>
+<td>5</td>
+<td>0.0230</td>
+<td>−865</td>
+<td>0.0351</td>
+<td></td>
+</tr>
+<tr>
+<td>φ=1</td>
+<td>5</td>
+<td>0.0439</td>
+<td>−715</td>
+<td>0.0427</td>
+<td></td>
+</tr>
+<tr>
+<td>아키텍처별 Chinchilla</td>
+<td>20</td>
+<td>0.0085</td>
+<td>−1065</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>거듭제곱 꼴이 1모수 꼴 중 가장 좋습니다</strong>(로그, 선형보다 AIC 25–32 낮고, 포화는 훨씬 나쁨). 반복 가치가 r에 대해 포화한다는 가설(포화 꼴)은 이 범위에서 지지되지 않습니다.</li>
+<li>자유 g_r이 표본 안에서 더 낫지만(AIC 12 낮음, CV는 거의 같음 0.0122 대 0.0123) 외삽 이득은 없습니다. 암시되는 φ_r = ln g_r/ln r은 <strong>r=2에서 0.38, r=4에서 0.48, r=8에서 0.42</strong>로 단조가 아닙니다. 단일 φ는 이 흔들림을 평균한 값이고, 흔들림이 잡음인지 구조인지는 점 수로 가를 수 없습니다. 결합 6모수가 20모수 아키텍처별 적합과 AIC 14 차이라는 점은 &quot;공유 법칙으로 줄여도 손실이 작다&quot;의 근거입니다.</li>
+<li>표본 안 RMSE 0.010은 <strong>시드 잡음(표 10의 표준편차 0.001–0.003)보다 3–10배 큽니다.</strong> 잔차의 주된 부분은 시드가 아니라 함수 꼴의 오차(체계적)입니다. 따라서 부트스트랩 구간은 &quot;점 재표집의 변동&quot;이고 &quot;꼴 오차를 포함한 불확실성&quot;이 아닙니다. 이 점이 위 φ 구간을 낙관적으로 만듭니다(log 꼴의 c=0.675와 선형 꼴의 c=0.199는 φ와 단위가 달라 직접 비교하지 않음).</li>
+</ul>
+<p><img src="figures/own_forms.png" alt="own_forms.png" /></p>
+<p class="cap">r에 대한 함수 꼴별 표본 안 RMSE와 외삽 RMSE(우리 계산).</p>
+<h2>5. φ 민감도: &quot;파라미터&quot;를 무엇으로 세는가</h2>
+<p><code>analysis/robust_variants.py</code>.</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>φ</th>
+<th>α</th>
+<th>β</th>
+<th>RMSE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기본(비임베딩 N, Huber)</td>
+<td>0.433</td>
+<td>0.199</td>
+<td>0.370</td>
+<td>0.0102</td>
+</tr>
+<tr>
+<td>임베딩·unembedding 2Vd를 N_once에 포함</td>
+<td><strong>0.273</strong></td>
+<td>0.357</td>
+<td>0.377</td>
+<td>0.0108</td>
+</tr>
+<tr>
+<td>폭 s ≤ 8 제외(96점)</td>
+<td>0.432</td>
+<td>0.208</td>
+<td>0.364</td>
+<td>0.0091</td>
+</tr>
+<tr>
+<td>폭 s ≤ 10 제외(80점)</td>
+<td>0.429</td>
+<td>0.253</td>
+<td>0.332</td>
+<td>0.0082</td>
+</tr>
+<tr>
+<td>가장 작은 예산 제외(100점)</td>
+<td>0.439</td>
+<td>0.223</td>
+<td>0.367</td>
+<td>0.0082</td>
+</tr>
+<tr>
+<td>제곱오차(log 손실)</td>
+<td>0.442</td>
+<td>0.201</td>
+<td>0.362</td>
+<td>0.0102</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>작은 폭과 작은 예산을 빼거나 손실 함수를 바꿔도 φ는 0.43–0.44에서 안 움직입니다(좋은 점).</li>
+<li><strong>파라미터 정의를 바꾸면 φ가 0.433 → 0.273으로 내려갑니다.</strong> 임베딩과 unembedding(2·32064·d)은 모든 r에서 같은 폭이면 같고, 작은 모델에서는 비임베딩 N보다 큽니다(s=6에서 24.6M 대 10.9–35.4M). 논문은 비임베딩 N만 법칙에 넣습니다(§3.1, 표 7). 이 정의가 φ의 값을 정합니다. RMSE는 약간 나빠져(0.0102 → 0.0108) 비임베딩 정의가 자료에 더 맞기는 하지만, &quot;반복 하나의 가치 = 고유 파라미터 0.46개&quot;는 <strong>비임베딩 N이라는 정의 아래서의 수치</strong>입니다. 이 수치를 다른 논문의 N 정의와 비교하면 안 됩니다(Kaplan 대 Chinchilla의 N 정의 차이와 같은 종류, <code>chinchilla/</code>, <code>kaplan_scaling/</code>).</li>
+</ul>
+<h2>6. 외삽 오차</h2>
+<ul>
+<li><strong>예산 외삽(5개 예산으로 적합 → 2.15e19 예측)</strong>: 결합 법칙의 RMSE 0.0156, <strong>편향 +0.012</strong>(예측이 관측보다 높음). 표본 안(0.0102)보다 1.5배, 시드 SD의 5–15배. r별 편향은 r=1 +0.014, r=2 +0.013, r=4 +0.019, r=8 +0.002로 r=4에서 가장 큽니다. φ=0이나 φ=1 고정은 0.035, 0.043이어서 φ를 자유로 놓은 이득은 외삽에서도 유지됩니다.</li>
+<li><strong>s=34, 47B 토큰 쌍(표 12)</strong>. 결합 법칙(전체 116점으로 적합)의 예측과 관측:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>예측</th>
+<th>관측</th>
+<th>오차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>r=1</td>
+<td>2.114</td>
+<td>2.047</td>
+<td>+0.067</td>
+</tr>
+<tr>
+<td>r=4</td>
+<td>2.165</td>
+<td>2.108</td>
+<td>+0.057</td>
+</tr>
+<tr>
+<td>r=4 − r=1 간격</td>
+<td>0.050</td>
+<td>0.061</td>
+<td>−0.011</td>
+</tr>
+</tbody>
+</table>
+<p>절대 손실은 0.06 nats 높게 예측하지만(토큰 수가 격자의 이 폭 최대치 2.5B의 19배, 격자 전체 최대 7.8B의 6배) <strong>간격은 0.011 안에서 맞습니다.</strong> 논문의 &quot;[0.05, 0.08] 안&quot;은 사실이지만 예측 간격 0.050은 그 구간의 아래 끝입니다. 실행 쌍이 하나이고 실행당 시드가 하나입니다(논문 부록 I.4가 인정).</p>
+<ul>
+<li><strong>적합 법칙의 계산 최적 간격(r=1 대비 nats)</strong>: r=4에서 4.64e17 → 0.090, 2.15e19 → 0.055, 1e21 → 0.034, 1e22 → 0.025(r=2: 0.046, 0.029, 0.018, 0.013. r=8: 0.130, 0.081, 0.050, 0.037). 법칙은 <strong>간격이 계산량이 늘며 서서히 줄어든다</strong>고 말합니다. 논문의 &quot;간격이 최대 예산에서 평평하고 s=34에서도 유지된다&quot;(§4.2)는 격자 구간에서만 확인된 서술이고, 법칙 외삽(1e21 이상)은 격자 밖의 가정에 의존합니다. 이 외삽은 논문이 하지 않은 것이며 우리도 검증하지 못했습니다.</li>
+<li>법칙이 말하는 계산 최적의 지수는 r에 상관없이 N* ∝ C^0.64, D* ∝ C^0.45–0.46입니다(α, β가 r에 공유되므로 구조적 결과). 논문의 그림 4는 아키텍처별 적합으로 N* 지수 0.57, 0.70, 0.76, 0.67(D* 0.53, 0.42, 0.37, 0.44)이라고 쓰는데 이 차이는 결합 법칙에는 없는 아키텍처별 α, β의 산물이고 약하게 식별되는 모수에서 나옵니다(주 [33]). 아키텍처 사이의 지수 차이를 결론으로 쓰려면 구간이 필요합니다(구간은 논문에 없고 우리도 내지 않았습니다).</li>
+</ul>
+<h2>7. 계산 최적 간격 재계산(그림 3 포물선)</h2>
+<p><code>analysis/checks.py</code>. (예산, r)마다 log N에 대한 2차 곡선(점 4–6개)의 최솟값을 L*로 두고 r=1과의 차이를 구합니다(24개 모두 꼭짓점이 점 범위 안).</p>
+<table>
+<thead>
+<tr>
+<th>r</th>
+<th>우리 간격 범위</th>
+<th>논문 §4.2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>0.030–0.061</td>
+<td>[0.03, 0.06]</td>
+</tr>
+<tr>
+<td>4</td>
+<td>0.051–0.083</td>
+<td>[0.05, 0.08]</td>
+</tr>
+<tr>
+<td>8</td>
+<td>0.093–0.125</td>
+<td>[0.09, 0.12]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>6개 예산 모두에서 r=1 &lt; 2 &lt; 4 &lt; 8의 순서(논문의 &quot;r에 대해 단조&quot;)가 성립합니다.</li>
+<li>맨 위 두 예산 사이 간격 변화: r=2 +0.0003, r=4 −0.0057, r=8 −0.0003(논문 &quot;≤ 0.006&quot;). 일치.</li>
+<li>2차 곡선은 점 4–6개와 3모수라서 곡선 정점의 오차가 작지 않습니다. 이 L*에는 구간을 붙이지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_frontier_gap.png" alt="own_frontier_gap.png" /></p>
+<p class="cap">r=1 대비 계산 최적 손실 간격(우리 계산). 점은 격자 예산, 점선은 적합 법칙의 외삽.</p>
+<h2>8. 식별성</h2>
+<ul>
+<li><strong>격자와 공선성:</strong> 같은 예산 안에서 log N_eff와 log D의 상관은 −0.83 ~ −0.89(예산 6개 모두)입니다(iso-compute 설계의 구조: D ≈ C/F(N)). 전체 116점에서 log D를 log N_eff와 log C로 설명하면 R² 0.92. 즉 α, β(와 φ)는 예산 사이의 변동과 r 사이의 변동으로만 식별됩니다. A, B가 약하게 식별된다는 논문의 서술(표 1, 2 설명, 주 [33])과 일치하고 논문이 A, B를 표에서 뺀 판단도 타당합니다. φ는 N_eff 안에서 r^φ로 들어가므로 α와의 상관이 부트스트랩에서 −0.09로 작았습니다.</li>
+<li><strong>시드:</strong> 실행당 시드 하나. 3시드는 표 10(예산 하나, 최적점 4개)뿐이고 공개 코드에는 시드 인자가 없습니다(<code>04</code> D3).</li>
+<li><strong>셀 수:</strong> 블록 24개. 구간(§3)의 가장자리가 이 수에 민감합니다.</li>
+<li><strong>설계의 교란:</strong> iso-depth에서 r이 커지면 공유 파라미터 비율 N_rec/N도 같이 변합니다(r=2, 4, 8에서 0.67, 0.51, 0.35, (ℓp, ℓc) = (2, 2)). r^φ와 &quot;공유 비율&quot;은 이 설계에서 분리되지 않습니다. 부록 G.4의 유효 깊이 18, 24(prelude·coda 1+1, 4+4)가 이를 일부 시험하는데(φ 0.468 [0.442, 0.494], 240회) 그 점들은 공개되지 않아 우리는 다시 계산하지 못했습니다.</li>
+</ul>
+<h2>9. 사례 연구의 Δφ</h2>
+<p><code>analysis/case_studies.py</code>. 그림 5(<code>isoflops_trunc_hc.pdf</code>)에서 truncated BPTT 81점, hyperconnections 83점(r=1은 기준선과 같음)을 읽고, 식 6과 코드의 <code>estimate_flops</code>로 D를 다시 만들었습니다(D_trunc/D_full 1.31–1.35, 논문의 중앙값 1.315와 일치. 표 5의 선형 955M, hyperconnections 973M 재현).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>논문 φ (α, β, E, R²)</th>
+<th>우리 φ (α, β, E, R²)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준선(하위 4개 예산)</td>
+<td>0.453 (0.266, 0.457, 1.85, 0.9959)</td>
+<td>0.429 (0.265, 0.456, 1.850, 0.9959)</td>
+</tr>
+<tr>
+<td>truncated BPTT</td>
+<td>0.380 (0.255, 0.484, 1.87, 0.9827)</td>
+<td>0.361 (0.256, 0.486, 1.868, 0.9829)</td>
+</tr>
+<tr>
+<td>truncated BPTT, r=2 제외</td>
+<td>0.373 (0.265, 0.492, 1.89, 0.9958)</td>
+<td>0.353 (0.265, 0.491, 1.887, 0.9959)</td>
+</tr>
+<tr>
+<td>hyperconnections</td>
+<td>0.646 (0.308, 0.464, 1.93, 0.9900)</td>
+<td>0.649 (0.308, 0.465, 1.931, 0.9901)</td>
+</tr>
+</tbody>
+</table>
+<p>표 3이 α, β, E, R²까지 재현됩니다. φ는 기준선과 truncated BPTT에서 0.02 낮고 hyperconnections에서 같습니다.</p>
+<p><strong>Δφ의 구간(논문에 없음).</strong> 셀 블록 부트스트랩 120회. r=1 셀은 세 적합이 공유하므로 같은 재표집을 쓰고 r ∈ {2, 4, 8} 셀은 각자 재표집합니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Δφ 점추정</th>
+<th>95% 구간</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>truncated BPTT − 기준선</td>
+<td>−0.068</td>
+<td><strong>[−0.157, +0.036]</strong> (재표집의 5%가 Δφ ≥ 0)</td>
+<td>−0.073</td>
+</tr>
+<tr>
+<td>hyperconnections − 기준선</td>
+<td>+0.220</td>
+<td><strong>[+0.106, +0.319]</strong></td>
+<td>+0.193</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>hyperconnections의 φ 상승(+0.2)은 구간이 0을 크게 벗어납니다.</strong> &quot;더 큰 용량&quot;이라는 방향은 이 자료에서 안정적입니다.</li>
+<li><strong>truncated BPTT의 φ 하락(−0.07)은 구간이 0을 포함합니다.</strong> 방향(음수)은 재표집의 95%에서 같지만 단측으로도 경계선이고 점 수(셀 12개)가 작습니다. &quot;φ를 0.38로 떨어뜨려 루프 메커니즘을 해친다&quot;(초록)는 점추정 서술이고 통계적 유의성은 논문이 보이지 않았습니다. r=2 제외 적합이 φ를 거의 안 바꾼다(0.380 → 0.373)는 §5.1의 점검은 우리도 확인합니다(0.361 → 0.353).</li>
+<li>&quot;루프 메커니즘이 잘 훈련되지 않는다&quot;는 <strong>해석</strong>(초기 반복이 정확한 학습 신호를 받지 못함)이고 직접 시험한 것은 없습니다. r=2에서 가장 큰 잔차가 나온다는 근거(그림 11)는 이 해석과 모순되지 않지만, 같은 잔차를 만드는 다른 설명(함수 꼴 오차 등)을 배제하는 시험은 없습니다.</li>
+<li>사례 연구 격자는 기준선과 다릅니다. 공식 스크립트에서 truncated BPTT는 큰 폭 한두 개를 더 돌리고 hyperconnections는 2.15e18에 s=18을 더 돌립니다(<code>04</code> D4). 기준선은 원래 격자로 다시 맞춘 값입니다.</li>
+<li>hyperconnections는 반복 경계에만 적용했고 r=1에는 적용하지 않았습니다(§5.2). r=1이 φ의 기준선(앵커)이므로 이 비교는 &quot;hyperconnections가 반복의 가치를 올린다&quot;와 &quot;hyperconnections가 r&gt;1 모델의 손실을 낮춘다&quot;를 구분하지 못합니다. 논문이 이 점을 인정합니다. 효과는 &quot;modest&quot;일 것이라는 주장은 인용([16])뿐이고 시험하지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_case_dphi.png" alt="own_case_dphi.png" /></p>
+<p class="cap">Δφ의 95% 구간(우리 계산, 셀 블록 부트스트랩 120회)과 논문 표 3의 값.</p>
+<h2>10. 하류 평가(표 10, 11, 12)</h2>
+<p><code>analysis/table10_check.py</code>. 표 10의 3시드 평균과 표준편차(n=3)로 r=1과의 차이를 Welch t로 검정했습니다(r=1 대비 세 비교, Holm 보정).</p>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>r=2 − r=1 (Holm p)</th>
+<th>r=4 − r=1</th>
+<th>r=8 − r=1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>검증 손실</td>
+<td>+0.029 (&lt; 0.001)</td>
+<td>+0.051 (&lt; 0.001)</td>
+<td>+0.092 (&lt; 0.001)</td>
+</tr>
+<tr>
+<td>파라미터 지식</td>
+<td>+0.067 (0.009)</td>
+<td>+0.101 (0.001)</td>
+<td>+0.193 (0.009)</td>
+</tr>
+<tr>
+<td>독해</td>
+<td>+0.010 (0.70)</td>
+<td>+0.003 (0.80)</td>
+<td><strong>+0.042 (0.074)</strong></td>
+</tr>
+<tr>
+<td>수학 문장제</td>
+<td>−0.018 (0.95)</td>
+<td>−0.014 (0.95)</td>
+<td>−0.040 (0.66)</td>
+</tr>
+<tr>
+<td>추론 기본기</td>
+<td>−0.038 (0.80)</td>
+<td>−0.023 (1.0)</td>
+<td>−0.005 (1.0)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;파라미터 지식과 독해의 차이는 시드 변동보다 크다&quot;(부록 I.2)는 <strong>파라미터 지식은 맞고, 독해는 r=8에서만 비보정 p=0.025(Holm 0.074)이며 r=2, 4는 r=1과 구별되지 않습니다.</strong> 독해 φ_axis 0.71 [0.55, 0.85](표 10)는 구간이 넓습니다. 표 11 하류 φ의 순서(truncated BPTT &lt; 기준선 &lt; hyperconnections)는 점추정 비교이고 구간이 없습니다.</li>
+<li>수학 문장제와 추론 기본기가 &quot;too noisy&quot;라는 논문의 판단은 우리 검정과 일치합니다(모든 쌍 p ≥ 0.22).</li>
+<li>문항 수는 표 9에 있습니다(SVAMP 300, TyDiQA 440 등). 하류 점수는 문항당 지속 손실의 평균이라 정확도의 이항 구간이 아닙니다. 문항 군집에 대한 구간은 낼 수 없습니다(문항별 값 비공개).</li>
+<li>표 12의 s=34 실행은 쌍 하나이고 시드 하나입니다(논문이 명시). 간격 +0.061, +0.081, +0.050, +0.028, −0.005에 오차 구간이 없습니다. 위 3시드 SD(검증 손실 0.001–0.003)를 이 규모에 그대로 쓸 근거도 없습니다.</li>
+</ul>
+<h2>11. iso-depth 설계가 계산량과 파라미터를 어떻게 맞췄나</h2>
+<ul>
+<li><strong>층 수(깊이):</strong> 모든 r에서 실행 층 수 20으로 고정(ℓp + r·ℓ_recur + ℓc = 2 + 16 + 2). 이 설계가 같은 폭에서 토큰당 FLOPs를 같게 합니다.</li>
+<li><strong>토큰당 학습 FLOPs:</strong> 6(N_once + r·N_rec) + 주의 행렬곱 + unembedding. 같은 폭에서 r=2, 4, 8의 총 FLOPs는 r=1보다 1.4%, 2.7%, 5.5%(s=34) 큽니다(주입 층). 같은 계산 예산 C에서는 토큰이 그만큼 줄어듭니다. 이 비율은 D의 r별 차이이고 법칙에 D로 들어갑니다.</li>
+<li><strong>고유 파라미터:</strong> r=1 대비 61%, 41%, 31%. 같은 폭이므로 임베딩 파라미터는 같습니다(그래서 §5의 임베딩 정의가 φ를 바꿉니다).</li>
+<li><strong>추론:</strong> 가중치 메모리는 줄고(2.55 → 0.98 GB), 토큰당 FLOPs와 KV 캐시는 같습니다(표 6, 우리 재계산 일치). 가중치 메모리 감소는 &quot;공유의 이득&quot;이므로 iso-depth 비교의 손실 간격은 <strong>같은 FLOPs와 KV에서 메모리를 줄이는 대가</strong>입니다. 가중치 메모리가 병목이 아닌 서비스에서는 이 대가로 얻는 것이 없다는 해석이 따라옵니다. 논문이 직접 이렇게 쓰지는 않으며 우리의 해석입니다.</li>
+<li><strong>같은 계산량 비교가 아님을 주의:</strong> φ는 &quot;같은 D에서 같은 손실을 내는 비반복 N_eff&quot;로 정의됩니다. 같은 학습 FLOPs의 비교는 별도로 N*(C)와 L*(C)(§7)로 합니다. 초록의 &quot;at matched training compute 손실이 올라간다&quot;는 후자이고, &quot;410M이 580M과 같다&quot;는 전자입니다.</li>
+</ul>
+<h2>12. 요약: 논문 주장의 검증 상태</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아키텍처별 Chinchilla 적합 계수</td>
+<td>표 1</td>
+<td>읽은 점으로 3자리 일치</td>
+</tr>
+<tr>
+<td>결합 법칙 φ = 0.459 [0.41, 0.53]</td>
+<td>표 2</td>
+<td><strong>우리 0.433 [0.40, 0.50].</strong> 논문 점추정은 우리 구간 안, 0.026 차이. 0&lt;φ&lt;1은 재현</td>
+</tr>
+<tr>
+<td>R² 0.9972, 잔차 구조</td>
+<td>표 2, 8</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>r에 대해 거듭제곱 꼴</td>
+<td>식 3</td>
+<td>1모수 꼴 중 최선, 자유 g_r이 표본 안에서 약간 더 낫고 φ_r이 0.38/0.48/0.42로 단조가 아님</td>
+</tr>
+<tr>
+<td>간격 [0.03–0.12]</td>
+<td>§4.2</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>큰 규모에서 간격 유지</td>
+<td>§4.2, 표 12</td>
+<td>쌍 하나, 결합 법칙은 0.050 예측(관측 0.061). 1e21 이상 외삽은 법칙이 줄어든다고 함</td>
+</tr>
+<tr>
+<td>410M ≈ 580M</td>
+<td>초록, G.5</td>
+<td>주입 층 제외 값. 포함 시 594M(φ=0.46)</td>
+</tr>
+<tr>
+<td>truncated BPTT가 φ를 0.38로</td>
+<td>표 3</td>
+<td>점추정 재현(0.36). Δφ −0.068 [−0.157, +0.036]은 0을 포함</td>
+</tr>
+<tr>
+<td>hyperconnections가 φ를 0.65로</td>
+<td>표 3</td>
+<td>재현(0.649). Δφ +0.220 [+0.106, +0.319]</td>
+</tr>
+<tr>
+<td>φ는 &quot;파라미터 정의에 의존하지 않는 반복의 가치&quot;</td>
+<td>초록</td>
+<td>임베딩을 N에 넣으면 0.273. 비임베딩 N 정의 의존</td>
+</tr>
+<tr>
+<td>하류에서 φ 순서 유지</td>
+<td>표 11</td>
+<td>구간 없음. 파라미터 지식은 시드 검정 통과, 독해는 r=8만 경계</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 정적 대조와 주장 검증</h1>
+<ul>
+<li>코드: <code>github.com/kschwethelm/looped-lm-scaling</code>(MIT, 별 14, 마지막 push 2026-10-30), 커밋 <code>46d8cc8fc71b4181e5171e8b42d8e5273e4f6c9a</code>(&quot;Update citation metadata for NeurIPS 2026 release&quot;), 656 KB. <code>repo/</code>(gitignore)에 <code>--depth 1</code>로 clone했고 <strong>읽기만 했습니다. 실행, 설치, 가중치와 데이터 다운로드는 하지 않았습니다.</strong></li>
+<li>파일 근거는 <code>scripts/base_train.py</code>, <code>nanochat/gpt.py</code>, <code>nanochat/dataloader.py</code>, <code>shells/scaling_laws/*.sh</code>, <code>tests/</code>입니다.</li>
+<li>코드의 내용은 저장소의 이 커밋 시점이고 논문 v4와 같은 시기입니다(2026-10-28, 10-30).</li>
+</ul>
+<h2>A. 논문 ↔ 코드 차이와 확인 불가 항목 (D1–D9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>116회 실행의 손실로 식 3을 적합하고 부트스트랩(§4.3, 부록 G)</td>
+<td><strong>저장소 전체에 적합·부트스트랩 코드가 없음.</strong> <code>huber</code>, <code>L-BFGS</code>, <code>bootstrap</code>, <code>scipy</code>, <code>curve_fit</code> 검색 결과 0건. Zenodo(소스 zip 601 KB)에도 결과 표 없음. &quot;data&quot; 링크는 학습 데이터(HF, odc-by, 약 119 GB, 받지 않음)</td>
+<td>핵심 수치(φ와 구간, 표 1–3, 8)를 저자 입력과 코드로 재현할 수 없습니다. 우리는 그림 3·5의 벡터 마커에서 점을 읽어 대신했습니다(<code>03</code> §0)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>r=1은 &quot;20층 비반복 모델&quot;, r&gt;1은 prelude 2 + 반복 블록 + coda 2</td>
+<td>r=1: <code>n_prelude=0, n_recur_block=20, n_coda=0, num_recur=1</code>, 주입 <code>passthrough</code>. 모든 층이 &quot;반복 블록&quot; 모듈이고 한 번만 실행됨</td>
+<td>구조는 등가이고 N_once = 20층(r=1)의 정의와도 같음. 코드의 <code>effective_params()</code>는 r=1에서 20층을 <code>recur_block</code>으로 분류하므로 이 함수를 법칙에 쓰면 정의가 논문과 달라짐</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>3시드 반복(표 10), &quot;실행당 시드 하나&quot;(그 외)</td>
+<td>시드 인자가 없음. 전역 시드는 <code>torch.manual_seed(42)</code>(<code>nanochat/common.py</code>) 고정, 데이터 로더에 섞기·난수 없음</td>
+<td>표 10의 3시드는 공개 스크립트로 시작할 수 없음(코드 수정 필요). 시드 사이 차이가 초기화인지 데이터 순서인지 코드에서 확인 불가</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§5: &quot;r ∈ {2, 4, 8}에 대해 하위 4개 예산에서 iso-FLOPs 격자를 다시 돌리고 r=1을 재사용&quot;</td>
+<td>사례 연구 스크립트의 폭 격자가 기준선과 다름. truncated BPTT: 1e18에 s=16, 2.15e18에 s=18, 4.64e18에 s=22, 1e19에 s=28, 2.15e19에 s=40을 추가(주석: 계산 최적이 더 넓어져 가두려고). hyperconnections: 2.15e18에 s=18 추가</td>
+<td>사례 연구는 기준선과 폭 범위가 다름(하위 4개 예산 안에서는 truncated BPTT가 r당 최대 23개 폭, 기준선 20개). 논문 그림 5에서 truncated BPTT 61점(r&gt;1)을 읽었는데 스크립트의 격자로는 최대 69회라 8회가 그림에 없음(실패, 제외, 미실행은 확인 불가). 표 3에 쓰인 실행 수는 논문에 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>부록 E.2: &quot;HyperP 학습률 규칙 η ∝ D^−0.32, 기준 학습률 0.014는 폭과 학습 지평에 불변&quot;</td>
+<td><code>base_train.py</code>가 <strong>기준 모델을 유형별로 만들어</strong>(r&gt;1은 2-4-2, r=4, 주입 있음 / r=1은 0-20-0) D_REF = 10 × 기준 모델의 스케일링 파라미터로 정함. 그래서 데이터 보정 η(T/T_ref)^−0.32의 T_ref가 r=1과 r&gt;1 모델 사이에서 다름</td>
+<td>모든 실행이 &quot;기준 LR 0.014&quot;라는 서술은 맞지만 <strong>유효 LR은 r=1과 r&gt;1에서 같은 규칙의 다른 T_ref로 결정됩니다.</strong> 논문 본문에 이 서술이 없음. 아키텍처 사이 LR 최적이 일치한다는 부록 E의 근거(s=10, 비율 10)는 이 보정을 거친 값</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>학습 FLOPs 6N + 주의 행렬곱 + unembedding, D = C/F</td>
+<td><code>estimate_flops()</code>: 행렬곱 6(prelude+coda+lm_head) + (2·fwd_only + 6·full)(recur + inject) + 주의 <code>12·n_layers·h·q·t</code>, 분리된 반복은 4배수. 목표 토큰 <code>round(C/(F·B))·B</code>, B = 262,144(256K)</td>
+<td><strong>식 6, 표 5와 일치</strong>(우리 재구성이 표 5의 955M, 973M을 재현). 토큰은 B의 배수라 반올림은 0.01% 이하이고, 표 7(r=1)과의 평균 +1.2%, 최대 2.7% 차이는 이것으로 설명되지 않음(원인 미확인)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>truncated BPTT는 r_bwd = ⌈r/2⌉</td>
+<td><code>scaling_laws_truncbptt.sh</code>: <code>BPTT_K</code> = 1, 2, 4(r=2, 4, 8)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>hyperconnections K=2, 완전 BPTT, FLOPs 6r(K²+2K)d</td>
+<td><code>hyperconnect</code> 모드는 <code>bptt_k &lt; num_recur</code>이면 오류를 냄(config 검증). FLOPs는 <code>(K²+2K)·n_embd</code>를 주입 모수처럼 (2·fwd+6·full)로 곱함</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>비임베딩 파라미터 N, 임베딩은 법칙 밖</td>
+<td><code>num_scaling_params()</code>가 wte, lm_head, prelude, recur, coda, inject, 스칼라를 따로 반환하고 <code>effective_params(exclude_embedding=True)</code>가 기본값. 주석이 Kaplan(임베딩 제외)과 Chinchilla(포함) 정의 차이를 적고 &quot;어느 조합이 가장 깨끗한 법칙을 주는지 실험하라&quot;고 씀</td>
+<td>저자도 정의 선택을 열린 문제로 보고 있음. <code>03</code> §5의 φ 0.433 → 0.273(임베딩 포함)이 이 선택의 크기를 보여 줌</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>시험: <code>tests/</code>에 어텐션 폴백, 배치 생성, 엔진, hyperconnect, MuonH, prepack, 토크나이저, 평가 필터가 있고 <strong>스케일링 법칙, FLOPs 계산, 파라미터 수 시험은 없습니다.</strong> 실행하지 않았습니다.</li>
+<li>평가: <code>scripts/base_eval.py</code>와 <code>dev/eval_bundles/saunshi/prepare_saunshi_bundle.py</code>가 네 축 하류 평가를 계산합니다(표 9–12의 근거 코드). 문항별 점수 파일은 없습니다.</li>
+<li>학습 환경: SLURM 제출 스크립트(<code>shells/_submit.sh</code>), <code>uv.lock</code>, 논문 부록 B는 A100/H100 약 5,000 GPU-시간. 이 저장소 규칙상 재현하지 않습니다.</li>
+</ul>
+<h2>B. 주장 검증 (C1–C9)</h2>
+<p>세부 수치는 <code>03</code>에 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거</th>
+<th>우리 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>반복 한 번의 가치 φ = 0.46 [0.41, 0.53]</td>
+<td>표 2</td>
+<td><strong>부분 재현.</strong> 0.433 [0.401, 0.495]. 0&lt;φ&lt;1은 강하게 재현. 소수 둘째 자리 인용은 부적절(방법에 따라 0.43–0.47)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>R² 0.9972, 잔차 RMSE 0.010</td>
+<td>표 2, 8</td>
+<td>일치(잔차의 r별 평균과 최대까지)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>반복 수 사이 간격 [0.03, 0.12], 단조</td>
+<td>§4.2</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>φ는 규모에 따라 흐르지 않는다(0.44, 0.49)</td>
+<td>부록 G.3</td>
+<td>절반 분할 0.419, 0.467. 같은 방향의 상승이 있고 흐르지 않는다는 검정은 아님</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>큰 규모(s=34, 47B)에서도 간격 유지 0.061</td>
+<td>§4.2, 표 12</td>
+<td>쌍 하나, 시드 하나. 결합 법칙은 0.050 예측. 격자 안에서 간격은 규모에 따라 서서히 줄고 이 점은 법칙이 아닌 단일 관측</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>truncated BPTT는 φ를 낮춘다(0.38)</td>
+<td>표 3, §5.1</td>
+<td>점추정 재현(0.361). Δφ −0.068, 95% [−0.157, +0.036]은 0을 포함. &quot;루프 메커니즘이 훈련되지 않는다&quot;는 직접 시험 없는 해석</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>hyperconnections는 φ를 올린다(0.65)</td>
+<td>표 3, §5.2</td>
+<td>재현(0.649). Δφ +0.220 [+0.106, +0.319]. 단 r=1 기준선에 적용하지 않아 앵커가 다름(논문이 인정)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>하류: 파라미터 지식과 독해의 차이는 시드 변동보다 크다, φ_axis 0.58, 0.71</td>
+<td>표 10, 부록 I.2</td>
+<td>파라미터 지식은 맞음. 독해는 r=8만 경계(비보정 p=0.025, Holm 0.074). φ_axis의 구간은 논문의 것을 읽었을 뿐 재계산 못 함</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>iso-depth가 추론 FLOPs와 KV를 고정한다</td>
+<td>표 6, 부록 D</td>
+<td>우리 재계산 일치(1% 이내)</td>
+</tr>
+</tbody>
+</table>
+<h2>C. 저자에게 물을 것 (R3 후보)</h2>
+<ol>
+<li>실행별 (예산, r, 폭, 토큰 수, 검증 손실) 표와 적합 스크립트 공개 가능 여부.</li>
+<li>φ 점추정이 0.459(우리 0.433)가 되는 설정(최적화 종료 조건, D의 정의).</li>
+<li>표 10 3시드의 시드 정의.</li>
+<li>사례 연구 표 3의 실행 수와 격자.</li>
+</ol>
+</section></body></html>
