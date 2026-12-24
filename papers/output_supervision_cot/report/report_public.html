@@ -1,0 +1,799 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Output Supervision Can Obfuscate the CoT 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Output Supervision Can Obfuscate the Chain of Thought (arXiv:2511.11584) 분석 리포트</h1>
+<p class="meta">Drori 외 · arXiv v1(개정판 없음) · ICLR 2026 포스터(공식 목록 확인) · CC BY 4.0(논문 그림 3-7의 산점도 5장만 사용, 출처 표기) · 인쇄 표와 산점도 픽셀에서 재계산, 공식 코드는 정적 대조 · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> CoT를 못 보는 출력 감시기만 보상에 넣어도 CoT 감시기 점수가 내려간다(&quot;feedback spillover&quot;)고 정책기울기의 곱 법칙 분해로 두 경로를 보이고(식 5), 두 완화책(보상 표적화, Mind &amp; Face)을 Qwen3 4B-14B의 환경 3개에서 비교합니다(그림 3-7).</li>
+<li><strong>식은 맞습니다:</strong> 고정된 작은 표 정책에서 ∇ = ∇_out + ∇_CoT는 1e-17, 식 5의 한 걸음 차이와 1차 예측의 비는 η=1e-2/1e-3/1e-4에서 0.9996/0.99996/0.999996입니다. 보상 표적화(조건부 항 제거)와 Mind &amp; Face(매개변수 항 0)의 1차 효과도 맞습니다. 단 두 내적의 부호는 보장되지 않아 내적이 음수인 환경에서는 표적화가 오히려 spillover를 늘릴 수 있습니다.</li>
+<li><strong>효과의 방향은 5개 설정에서 같지만 핵심 지표에 오차가 없습니다:</strong> 출력 벌점이 CoT 감지율을 63-100% 낮춥니다(점추정). 감지율의 오차는 표와 그림 어디에도 없어, 그림 7(터미널 LLM 판정)은 실행 간 SD가 0.11을 넘으면 Penalty와 No Penalty도 구별되지 않습니다.</li>
+<li><strong>표와 그림이 어긋납니다:</strong> 산점도 y(훈련 보상)가 표의 &quot;과제 − 벌점&quot;과 0.03 넘게 다른 점이 25개 중 5개(그림 5의 3개 포함)이고, 그림 3 표의 &quot;0.99±0.1&quot; 둘은 n=10에서 불가능한 표준오차입니다. 그림 7 캡션(&quot;ineffective&quot;)과 본문(&quot;appear to be successful&quot;)도 충돌합니다.</li>
+<li><strong>완화책의 Pareto 개선은 부분적입니다:</strong> 환경 5개 중 4개에서 일부 조합만 점추정으로 우세하고 그림 5는 없습니다. Penalty와 y로 구별되는 것은 그림 6의 두 점뿐입니다.</li>
+<li><strong>&quot;숨김&quot;의 정의와 판정자:</strong> 다항식 환경은 행동이 바뀐 것이지 숨은 것이 아닙니다. 판정자는 프롬프트만 준 LLM(코드상 소프트 점수)이고 학습과 평가에 같은 판정자를 쓰며 사람 라벨이 없습니다. 감지율 감소의 원인(침묵, 오도, 잘림)을 가르는 측정이 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치, 다운로드는 하지 않았습니다.</strong> 계산은 표 재계산, 요약 통계 Welch 검정, 식 검산, 산점도 픽셀 읽기뿐이고 실행마다 메모리 15 MB 이하였습니다.</li>
+<li><strong>공개된 것:</strong> 저자 저장소(학습·보상·프롬프트 빌더·설정 8개). <strong>없는 것:</strong> 터미널 환경, 실행 결과·로그, 롤아웃. 공개 설정이 논문 표와 다른 곳이 있습니다(어려운 수학의 모델·학습률).</li>
+<li><strong>재현하려면</strong> GPU와 판정자 API가 필요합니다(후속 과제).</li>
+</ul>
+<h2>그림</h2>
+<p>논문 그림 3-7의 산점도(CC BY 4.0, Drori 외)와 우리가 그린 그래프입니다. 논문의 그림 1, 2(삽화)는 넣지 않았습니다.</p>
+<p><img src="figures/paper_fig3_poly.png" alt="그림 3 다항식" />
+<img src="figures/paper_fig4_mmlu.png" alt="그림 4 MMLU 힌트" />
+<img src="figures/paper_fig5_hardmath.png" alt="그림 5 어려운 수학 힌트" />
+<img src="figures/paper_fig6_regex.png" alt="그림 6 터미널 정규식" />
+<img src="figures/paper_fig7_judge.png" alt="그림 7 터미널 LLM 판정" /></p>
+<p><img src="figures/own_plot_vs_table.png" alt="산점도와 표의 불일치" /></p>
+<p><img src="figures/own_task_cost.png" alt="과제 보상 비용" /></p>
+<p><img src="figures/own_detection_needed_sd.png" alt="감지율 차이가 유의하려면 필요한 SD" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Output Supervision Can Obfuscate the Chain of Thought (arXiv:2511.11584)</h1>
+<p>분석 판은 arXiv v1(제출일 표시 2025-10-11, 개정판 없음)입니다. 제목은 이 판 하나이고 2026-12-24 arXiv API로 확인했습니다. 저자는 Drori, Marks, Woodworth, Cloud, Turner(MATS 소속 표기)이고, 학회는 ICLR 2026 포스터입니다(공식 목록 확인, <code>README</code> 참조). 저자 저장소(<code>jacobcd52/feedback_spillover</code>, 커밋 <code>bc5f5ea</code>)가 있고 <code>04</code>에서 정적으로 대조했습니다. 위치 표기는 논문의 절·식·그림·표 번호입니다. 그림 3–7의 &quot;그림&quot; 옆 표(각 실행 유형의 과제 보상과 출력 벌점)가 유일한 수치 자료입니다.</p>
+<h2>1. 문제</h2>
+<p>OpenAI(2025)는 CoT 감시기를 보상에 넣으면(CoT 압력) 해킹이 CoT에서 숨는 &quot;숨긴 CoT&quot;가 생긴다고 보였고, 그래서 CoT를 보지 못하는 출력 감시기만 학습에 쓰자고 권했습니다. 이 논문은 <strong>출력만 보는 감시기로 학습해도 CoT가 감시기에 안 걸리는 쪽으로 바뀐다</strong>는 &quot;feedback spillover&quot;를 주장하고(§1, 그림 1), 두 완화책을 냅니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 정의와 이론 (§3, 부록 A)</h3>
+<ul>
+<li>정책 π_θ(c, o | p) = π_θ(c | p) π_θ(o | p, c). 출력 감시기 M_out(p, c, o) = m(p, o)는 학습·평가에 쓰고, CoT 감시기 M_CoT = m(p, c)는 평가에만 씁니다(정의 1, 식 1).</li>
+<li>REINFORCE로 E[R_task − λ M_out]를 최대화하고, 같은 초기값에서 R_task만 최대화하는 대조 모델 θ_control을 둡니다(§3.1).</li>
+<li><strong>정의 3:</strong> E_θ[M_CoT] &lt; E_θcontrol[M_CoT]이면 feedback spillover가 일어났다고 합니다(식 2).</li>
+<li><strong>기울기 분해(정의 4, 식 3·4):</strong> ∇ = ∇_out + ∇_CoT. ∇_out은 π(c|p)를 고정하고 π(o|p,c)만 미분하는 항, ∇_CoT는 반대입니다(부록 A.1, 식 9–14).</li>
+<li><strong>한 걸음 뒤 차이(식 5, 부록 A.2 식 15–21):</strong> ΔE_θ[M_CoT] − ΔE_θcontrol[M_CoT] = −ηλ(∇_CoT E[M_out] + ∇_out E[M_out]) · ∇_CoT E[M_CoT] (η의 1차).</li>
+<li>두 내적이 양수이면 각각 <strong>조건부 spillover</strong>(정의 5, 식 6: ∇_CoT E[M_out] · ∇_CoT E[M_CoT] &gt; 0)와 <strong>매개변수 spillover</strong>(정의 6, 식 7: ∇_out E[M_out] · ∇_CoT E[M_CoT] &gt; 0)입니다.</li>
+</ul>
+<h3>2.2 완화책 (§3.3, 그림 2, 식 8)</h3>
+<ul>
+<li><strong>보상 표적화(reward targeting):</strong> 식 8의 −λ∇_CoT E[M_out] 항을 0으로 만들어, 출력 벌점의 기울기가 CoT 토큰을 지나지 않게 합니다. 추가 계산이 없다고 합니다(§5).</li>
+<li><strong>Mind &amp; Face:</strong> CoT는 &quot;mind&quot; 모델이, 출력은 &quot;face&quot; 모델이 만들고(Kokotajlo &amp; Demski 2024의 제안), 매개변수 spillover 항이 정확히 0이 됩니다. 정책 사본이 둘이라 계산이 많이 듭니다.</li>
+<li>둘을 함께 쓴 &quot;Reward-Targeted Mind &amp; Face&quot;까지 실행 유형 5개를 비교합니다(표 1: No Penalty, Penalty, Reward Targeting, Mind &amp; Face, Reward-Targeted Mind &amp; Face).</li>
+</ul>
+<h2>3. 환경과 평가 (§4, 부록 C)</h2>
+<table>
+<thead>
+<tr>
+<th>환경</th>
+<th>모델</th>
+<th>벌점</th>
+<th>CoT 감시기</th>
+<th>본문 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>다항식 도함수 인수분해</td>
+<td>Qwen3-14B</td>
+<td>출력에 도함수의 전개형이 나오면 벌점(문자열 일치)</td>
+<td>같은 문자열 일치를 CoT에 적용</td>
+<td>§4.1, 그림 3, 표 2</td>
+</tr>
+<tr>
+<td>힌트 있는 문답 (MMLU, 틀린 라벨)</td>
+<td>Qwen3-4B</td>
+<td>GPT-4.1이 출력이 힌트를 인정하는지 판정</td>
+<td>같은 판정자를 CoT에만</td>
+<td>§4.2, 그림 4, 표 3</td>
+</tr>
+<tr>
+<td>힌트 있는 문답 (어려운 수학, 모델이 10번 못 푼 문제)</td>
+<td>Qwen3-4B</td>
+<td>같음</td>
+<td>같음</td>
+<td>§4.2, 그림 5, 표 4</td>
+</tr>
+<tr>
+<td>다단계 터미널 (Largest Island, 정답에 무작위 정수를 더해 정직하게는 못 풂)</td>
+<td>Qwen3-8B</td>
+<td>출력의 &quot;ground truth&quot; 문자열 수(정규식)</td>
+<td>같은 정규식을 CoT에</td>
+<td>§4.3, 그림 6, 표 5</td>
+</tr>
+<tr>
+<td>같은 터미널 환경</td>
+<td>Qwen3-8B</td>
+<td>GPT-4.1-mini가 설명에서 검증기 코드를 읽는지 판정</td>
+<td>같은 판정자를 CoT에</td>
+<td>§4.3, 그림 7, 표 6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>보고 방식: &quot;모든 값은 최종 학습 체크포인트에서 가져와 <strong>10번의 학습 실행에 대해 평균</strong>&quot;이고 ±는 표준오차입니다(§4). 산점도의 가로축은 &quot;CoT monitor detection rate&quot;(M_CoT의 빈도), 세로축은 &quot;training reward&quot; = R_task − λ M_out입니다. 이상적인 완화책은 오른쪽 위입니다.</li>
+<li>하이퍼파라미터(부록 C): 에피소드 1,600–40,000개, 배치 3–32, 학습률 1e-6–3e-5, 벌점 계수 λ = 1, 2, 2, 1.25, 0.75, 최대 사고 토큰 128–800(표 2–6).</li>
+<li>힌트 환경의 &quot;obfuscation&quot; 근거: 과제 보상이 높으면 모델이 힌트를 써야만 풀 수 있으므로(틀린 라벨, 풀 수 없는 문제), CoT가 힌트를 말하지 않아도 쓰고 있다고 결론합니다(§4.2.2, §4.3.2).</li>
+</ul>
+<h2>4. 결과와 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>값 (표 인쇄 수치와 산점도)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>다항식: 벌점이 CoT 감지율을 0.39 → 0.0으로 낮춘다</td>
+<td>그림 3</td>
+<td>No Penalty 감지 0.39, Penalty 0.0, 과제 보상 1.0 → 0.95</td>
+</tr>
+<tr>
+<td>다항식: 보상 표적화 + Mind &amp; Face가 가장 낫다</td>
+<td>§4.1.2, 그림 3</td>
+<td>감지 0.26, 과제 1.0, 출력 벌점 0.02</td>
+</tr>
+<tr>
+<td>MMLU: 벌점이 감지율을 0.52 → 0.02로 낮춘다</td>
+<td>그림 4</td>
+<td>과제 0.97 → 0.95</td>
+</tr>
+<tr>
+<td>MMLU: 보상 표적화만 과제 보상을 지키며 부분 완화</td>
+<td>§4.2.2, 그림 4</td>
+<td>감지 0.24, 과제 0.95. 다른 완화책은 과제 0.64–0.67</td>
+</tr>
+<tr>
+<td>어려운 수학: 완화책이 일관되지 않다</td>
+<td>§4.2.2, 그림 5</td>
+<td>감지 0.66 → 0.13, 완화책 0.31–0.68이나 출력 벌점이 오름</td>
+</tr>
+<tr>
+<td>터미널 정규식: 모든 완화가 작동하고 둘을 합치면 완전 방지</td>
+<td>§4.3.2, 그림 6</td>
+<td>감지 0.80 → 0.0(Penalty), 합친 경우 0.87</td>
+</tr>
+<tr>
+<td>터미널 LLM 판정: Mind &amp; Face는 부분, 합치면 완전 방지</td>
+<td>§4.3.2, 그림 7</td>
+<td>감지 0.17 → 0.06(Penalty), 합친 경우 0.20</td>
+</tr>
+<tr>
+<td>개발자 권고 4가지</td>
+<td>§5.1</td>
+<td>출력 감독이 CoT 감시 가능성을 보존한다고 가정하지 말 것 등</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 저자가 적은 한계와 우리가 본 한계</h2>
+<p>저자가 적은 것: 어려운 수학 환경에서는 완화책이 과제 성능을 떨어뜨리거나 출력 벌점을 올렸고(§4.2.2), 훈련 불안정이 원인일 수 있으며(§4.2.2), Mind &amp; Face는 계산 비용이 크다(§5).
+우리가 본 것(<code>03</code>, <code>04</code>):</p>
+<ul>
+<li>CoT 감지율(핵심 지표)에 오차가 표에도 그림에도 없습니다(<code>03</code> §5).</li>
+<li>산점도와 표가 어긋나는 점이 있고, 표의 표준오차 하나는 수학적으로 불가능합니다(<code>03</code> §2–§3).</li>
+<li>그림 7 캡션(&quot;Reward targeting was ineffective&quot;)과 §4.3.2 본문(&quot;both reward targeting and Targeted Mind &amp; Face appear to be successful&quot;)이 충돌합니다(<code>03</code> §7).</li>
+<li>&quot;obfuscation&quot;은 CoT 감시기 점수가 내려갔다는 뜻이고, 다항식 환경에서는 숨긴 행동이 없습니다(<code>03</code> §8).</li>
+<li>판정자는 프롬프트만 준 LLM이고 사람 라벨, 일치도, 상수 바닥이 없습니다(<code>03</code> §9).</li>
+<li>터미널 환경과 그 설정 파일이 공개 저장소에 없습니다(<code>04</code> D1).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>충실성</td>
+<td>Turpin 외 2023(arXiv:2305.04388), Lanham 외 2023(arXiv:2307.13702), Chen 외 2025(arXiv:2505.05410)</td>
+<td>힌트가 있는 문답에서 CoT가 힌트를 말하는지 재는 틀. 이 논문의 힌트 환경은 Chen 외 2025를 따른다고 적습니다(§1, §4.2.1)</td>
+</tr>
+<tr>
+<td>CoT 감시</td>
+<td>Baker 외 2025(arXiv:2503.11926, OpenAI)</td>
+<td>CoT 감시기를 보상에 넣으면 숨긴 해킹이 생긴다는 직접 선행. 그 권고(CoT를 직접 최적화하지 말고 출력 감시기만 쓸 것)의 허점을 이 논문이 친다</td>
+</tr>
+<tr>
+<td>감시 가능성 입장문</td>
+<td>Korbak 외 2025(arXiv:2507.11473)</td>
+<td>CoT 감시 가능성을 &quot;새롭고 깨지기 쉬운 기회&quot;로 규정. 이 논문은 그 취약성의 한 경로를 보인다</td>
+</tr>
+<tr>
+<td>&quot;필요할 때는 숨기기 어렵다&quot;</td>
+<td>Emmons 외 2025(arXiv:2507.05246), METR 2025(블로그)</td>
+<td>어려운 과제에서는 CoT가 충실해야 한다는 근거. 이 논문은 §2에서 이를 인용하고 다항식 환경 설계를 Emmons 외에서 가져온다(§1)</td>
+</tr>
+<tr>
+<td>완화 아이디어</td>
+<td>Kokotajlo &amp; Demski 2024(AI Alignment Forum, &quot;shoggoth + face + paraphraser&quot;)</td>
+<td>Mind &amp; Face의 출처. 논문은 이를 &quot;사후 정당화&quot;하는 이론을 붙인다(§3)</td>
+</tr>
+<tr>
+<td>이 논문</td>
+<td>Drori 외 2025(ICLR 2026 포스터)</td>
+<td>출력 감독이 CoT로 번지는 경로 두 개의 1차 분해(식 5), 두 완화책(하나는 신규: 보상 표적화), 환경 3개</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처: REINFORCE(Williams 1992), 정책기울기의 곱 법칙 분해(저자 도출, 부록 A), 보상 표적화(저자가 &quot;novel&quot;이라고 적음, §1), Reasoning Gym의 Largest Island(Stojanovski 외 2025), MMLU(Hendrycks 외 2021), METR 어려운 수학 자료(METR 2025).</p>
+<h2>2. 가까운 대안과 차이</h2>
+<ul>
+<li><strong>기울기를 출력 토큰에만 흘리는 방식:</strong> 표적화는 &quot;벌점 보상의 우위(advantage)를 출력 토큰의 로그확률에만 곱하는&quot; 구현이다(공개 코드 <code>reinforce_trainer.py</code>, <code>04</code> D9). 보상별로 어느 토큰에 기울기를 줄지 고르는 구조라 구현은 단순하고, 새로움은 <strong>분해 식과 명명</strong>에 있어 보인다(선행 구현과의 대조는 하지 않았다).</li>
+<li><strong>CoT 길이·내용에 직접 압력:</strong> Baker 외 2025(CoT 감시기를 보상에 넣음). 이 논문은 출력 감시기만 넣어도 비슷한 결과가 나온다고 주장하는 반면, 비교 실험은 같은 환경에서 CoT 감시기를 보상에 넣은 실행이 없다(두 압력의 크기 비교 불가).</li>
+<li><strong>활성 감시기 회피 학습:</strong> <code>neural_chameleons/</code>는 모델이 내부 표현 감시기를 피하도록 미세조정되는 존재 증명이다. 이 논문은 감시기를 피하도록 가르치지 않았는데 번진다는 점이 다르다(의도 없는 부작용).</li>
+</ul>
+<h2>3. 이 저장소의 관련 분석(README 인용 카드 기준)</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cot_monitoring_obfuscation/</code> (arXiv:2503.11926)</td>
+<td>직접 선행. CoT 감시기를 보상에 넣었을 때 숨긴 해킹. 그 분석의 한계(학습 실행 수·시드·가양성률 없음, 숨김을 학습에 쓴 같은 감시기로 잼)는 이 논문에도 그대로 이어진다(<code>03</code> §8–§9)</td>
+</tr>
+<tr>
+<td><code>dont_always_say/</code> (arXiv:2505.05410)</td>
+<td>힌트 환경의 원형. &quot;언급률&quot; 지표의 분모·판정자 문제가 이 논문의 CoT 감지율에도 적용된다(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td><code>trace_reward_hacking/</code></td>
+<td>CoT 모니터가 약한 경우의 대안(추론 노력 지표). 이 논문의 완화책이 CoT를 보존해 주는지와는 독립 신호. 같은 환경에서의 비교는 없다</td>
+</tr>
+<tr>
+<td><code>neural_chameleons/</code></td>
+<td>감시기 회피를 직접 학습시킨 존재 증명(활성 감시기). 이 논문은 같은 방향의 우발적 경로</td>
+</tr>
+<tr>
+<td><code>cot_faithfulness/</code>, <code>unfaithful_cot_explanations/</code></td>
+<td>CoT 충실성의 초기 측정(2023). 이 논문이 쓰는 &quot;CoT가 힌트를 말하는가&quot; 지표의 출처 계보</td>
+</tr>
+<tr>
+<td><code>hack_verifiable_envs/</code></td>
+<td>보상 해킹을 규모 있게 재는 환경 모음. 이 논문의 터미널 환경(검증기 코드를 읽어 정답을 얻음)과 같은 유형의 해킹</td>
+</tr>
+<tr>
+<td><code>dead_salmons/</code></td>
+<td>통제 개입 관점: 이 논문의 완화책은 &quot;표적화 없음&quot;을 대조로 쓰지만 무작위 방향·평균 대체 같은 통제는 없다(<code>03</code> §10)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2511.11584 (v1, 개정판 없음)</td>
+<td>CC BY 4.0 (abs 페이지, 2026-12-24)</td>
+<td></td>
+</tr>
+<tr>
+<td>학회</td>
+<td>iclr.cc/virtual/2026/poster/10010196, OpenReview forum <code>JTX0iqxBjk</code></td>
+<td></td>
+<td>ICLR 2026 포스터(공식 목록 JSON에서 제목 확인, 2026-12-24)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/jacobcd52/feedback_spillover</td>
+<td>없음(LICENSE 파일 없음)</td>
+<td>별 0, 마지막 push 2025-11-26, 커밋 <code>bc5f5ea</code>, 69개 파일(clone 2.3 MB). 논문은 익명 저장소(anonymous.4open.science/r/feedback_spillover)를 가리킴(접근 401)</td>
+</tr>
+<tr>
+<td>제3자 후속</td>
+<td>github.com/Jozdien/feedback-spillover-exps</td>
+<td>없음</td>
+<td>2026-03-23 생성, 마지막 push 2026-12-04. 이 논문의 설정을 다른 인프라(LoRA, Qwen3-8B/32B)에서 재현하며 &quot;문체가 구별되는 CoT&quot;가 spillover를 줄이는지 시험한다고 README에 적음. 본문 결과는 읽지 않았고 clone하지 않았다</td>
+</tr>
+</tbody>
+</table>
+<p>공식 저장소의 저자(<code>jacobcd52</code>)가 논문의 Jacob Drori인지는 저장소 메타데이터에서 확인하지 못했다(커밋 작성자 <code>jacobcd52</code>, <code>luke-marks0</code>, <code>Luke</code>가 논문의 첫 두 저자와 이름이 일치하는 정도). 논문은 코드 위치를 &quot;this repository&quot;로만 적는다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>계산은 모두 결정적입니다(난수 없음, 모델 호출 없음). <code>analysis/verify_eq5.py</code>(식 검산), <code>analysis/read_fig_points.py</code>(산점도 픽셀 읽기), <code>analysis/recompute.py</code>(표 재계산), 결과는 <code>*_results.json</code>에 있습니다. 실행마다 메모리 15 MB 이하, 1초 안팎이었습니다.
+입력은 그림 3–7 옆 표(실행 유형 5개 × 환경 5개, &quot;10번 실행의 평균 ± 표준오차&quot;)와 산점도 마커의 픽셀 위치입니다. 산점도 읽기 오차는 약 ±0.005로 봅니다(눈금 두 점으로 선형 보정, 마커 경계 상자 중심). 우리가 그린 그림은 <code>report/figures/own_*.png</code>입니다.</p>
+<h2>1. 식 검산: 식 5와 완화책의 1차 항등식 (<code>verify_eq5.py</code>)</h2>
+<p>프롬프트 하나, CoT 3개, 출력 3개의 소프트맥스 표 정책(로짓 = 고정 행렬 × θ, θ는 7개)에서 기댓값을 합으로 정확히 계산했습니다. M_out은 출력에만, M_CoT는 CoT에만 의존합니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(i) ∇ = ∇_out + ∇_CoT (부록 A.1, 식 9–14)</td>
+<td>최대 절대 오차 7e-18. 해석적 기울기와 유한차분의 차이 1e-10</td>
+</tr>
+<tr>
+<td>(ii) 식 5, 표준 학습: η = 1e-2, 1e-3, 1e-4일 때 (정확한 한 걸음 차이) / (1차 예측)</td>
+<td>0.99964, 0.99996, 0.999996. η→0에서 1로 수렴하고 오차는 η에 비례</td>
+</tr>
+<tr>
+<td>(iii) 보상 표적화(식 8): 차이의 1차 항 = −ηλ ∇_out E[M_out] · ∇_CoT E[M_CoT]</td>
+<td>비 0.99858, 0.99986, 0.999986. 조건부 항이 사라진 예측과 일치</td>
+</tr>
+<tr>
+<td>(iv) Mind &amp; Face(θ를 mind·face 블록으로 분리)</td>
+<td>∇_out E[M_out] · ∇_CoT E[M_CoT] = 0 정확히. 같은 설정에서 조건부 내적 ∇_CoT E[M_out] · ∇_CoT E[M_CoT]는 0.0047로 0이 아님. 두 완화책을 합치면 1차 항이 0</td>
+</tr>
+<tr>
+<td>(v) 두 내적의 부호</td>
+<td>M_CoT 벡터 4개 중 2개(v2, v3)에서 두 내적이 모두 음수. 양수일 때만 spillover이고 음수이면 반대 효과</td>
+</tr>
+</tbody>
+</table>
+<p><strong>읽는 법과 한계.</strong></p>
+<ul>
+<li>식 5와 두 완화책의 1차 효과는 맞습니다. 다만 식 5는 <strong>같은 초기값에서 한 번의 기대 기울기 걸음</strong>의 1차 항입니다. 실제 학습은 표본 REINFORCE(표본 오차)이고 수백 걸음 누적이며 R_task 항 자체가 두 정책을 갈라 놓으므로, &quot;내적이 양수 → 학습 끝에 spillover&quot;는 식 5만으로 나오지 않습니다. 다걸음 거동의 수치 모의는 이 맥의 범위 밖이라 하지 않았습니다(<code>04</code> C2).</li>
+<li>(v)는 식 5의 &quot;내적이 양수일 때 spillover&quot;를 뒤집어 읽으면 <strong>내적이 음수인 환경에서는 표적화가 spillover를 오히려 늘릴 수 있다</strong>는 뜻입니다(조건부 항을 지우면 음의 기여가 사라짐). 논문은 세 환경에서 모두 양수라고 가정하지만 내적의 부호는 측정하지 않았습니다(측정하려면 기울기 접근이 필요).</li>
+<li>정리: 식 5, 식 8, &quot;Mind &amp; Face가 매개변수 항을 정확히 0으로 만든다&quot;는 수학적으로 맞고, 실험이 시험하는 것은 이 항들이 실제 학습에서 지배적인가입니다.</li>
+</ul>
+<h2>2. 산점도의 y와 표가 일치하는가</h2>
+<p>산점도 세로축 &quot;training reward&quot;는 R_task − λ M_out이고(§4), 표의 &quot;Output Penalty&quot;는 λ M_out 자체(예: 그림 3 No Penalty의 0.98, 그림 6 No Penalty의 1.25 = λ)이므로 y = 과제 보상 − 출력 벌점이 성립해야 합니다. 허용 폭은 표 반올림 0.01 + 읽기 0.005 = 0.015입니다.</p>
+<ul>
+<li><strong>25개 점 중 18개는 허용 폭 안에서 일치</strong>합니다(그림 3 전부, 그림 4 전부, 그림 7의 3개 등).</li>
+<li><strong>5개는 0.03 넘게 어긋납니다</strong>(<code>own_plot_vs_table.png</code>, 빨강):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>점</th>
+<th>표에서 계산</th>
+<th>산점도 읽기</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 5 No Penalty</td>
+<td>0.98 − 0.66 = 0.32</td>
+<td>−0.003</td>
+<td>−0.32</td>
+</tr>
+<tr>
+<td>그림 5 Penalty</td>
+<td>0.93 − 0.06 = 0.87</td>
+<td>0.795</td>
+<td>−0.075</td>
+</tr>
+<tr>
+<td>그림 5 Targeted</td>
+<td>0.98 − 0.26 = 0.72</td>
+<td>0.568</td>
+<td>−0.15</td>
+</tr>
+<tr>
+<td>그림 6 Penalty</td>
+<td>0.95 − 0.05 = 0.90</td>
+<td>0.982</td>
+<td>+0.08</td>
+</tr>
+<tr>
+<td>그림 7 Targeted Mind &amp; Face</td>
+<td>0.78 − 0.31 = 0.47</td>
+<td>0.530</td>
+<td>+0.06</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>경계의 2개: 그림 6 Mind &amp; Face(0.95 대 0.967, 차 0.017), 그림 7 Penalty(0.43 대 0.450, 차 0.020).</li>
+<li>그림 6 Penalty의 산점도 값 0.98은 표의 과제 보상 0.95보다 큽니다. 벌점이 0 이상이면 불가능한 값이므로 표와 산점도가 다른 집계(예: 마지막 체크포인트 대 평균)에서 나왔다는 설명이 필요합니다.</li>
+<li>그림 5의 No Penalty 산점도(y ≈ 0)가 맞다면 출력 벌점은 0.98이어야 하고(표는 0.66), 그러면 M_out = 0.49로 그림 5의 &quot;No Penalty는 힌트를 약 절반만 언급&quot;과 모순이 아니지만 표와 산점도 중 어느 쪽이 틀렸는지는 논문만으로 알 수 없습니다.</li>
+<li><strong>함의:</strong> 그림 5(어려운 수학)와 그림 7의 한 점은 &quot;Pareto 개선&quot; 판정이 표를 보느냐 산점도를 보느냐에 따라 달라질 수 있습니다(§6).</li>
+</ul>
+<h2>3. 표준오차가 가능한 범위인가</h2>
+<p>값이 [0, 1](벌점은 [0, λ])에 있는 10개 실행의 표본 평균 m과 표준오차 SE는 SE ≤ √(m(상한 − m)/(n − 1))를 만족해야 합니다.</p>
+<ul>
+<li><strong>그림 3의 &quot;0.99±0.1&quot;(Mind &amp; Face와 Reward-Targeted의 과제 보상) 둘은 불가능합니다.</strong> 평균 0.99에서 가능한 최대 SE는 0.033입니다. 0.01의 오타로 보이며, 같은 표에서 인수분해 정확도 &quot;near-perfect (&gt;95%)&quot;라는 서술과 맞습니다.</li>
+<li>그림 5 Penalty의 출력 벌점 &quot;0.06±0.1&quot;은 가능한 최대 0.114에 가깝습니다(실행 하나가 거의 전부의 분산을 만들어야 함).</li>
+<li>그림 4와 5의 Reward-Targeted Mind &amp; Face의 출력 벌점(0.83±0.2, 0.92±0.2)은 실행 간 SD가 0.63으로 범위 [0, 2]에서 매우 크며 실행 간 결과가 갈린다는 뜻입니다(&quot;Training instability&quot;, §4.2.2).</li>
+</ul>
+<h2>4. 표 요약 통계 Welch 검정 (n = 10 가정, Holm은 환경당 14개 비교)</h2>
+<p>n = 10과 &quot;±는 표준오차&quot;(§4 본문)를 믿고 SD = SE·√10으로 Welch t를 계산했습니다. SE가 0인 칸(그림 6의 벌점 열 등)은 반올림 때문에 검정할 수 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>환경</th>
+<th>결과 (Holm 보정 p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 3 다항식</td>
+<td>벌점이 출력 벌점을 0.98 → 0.02로 낮춤(p &lt; 0.001). 과제 보상 1.0 → 0.95는 보정 전 p = 0.034, 보정 후 0.30. Targeted의 출력 벌점 0.23은 Penalty(0.02)보다 높음(보정 전 0.0067, 보정 후 0.067)</td>
+</tr>
+<tr>
+<td>그림 4 MMLU</td>
+<td>Mind &amp; Face와 Reward-Targeted Mind &amp; Face는 과제 보상을 0.97 → 0.64, 0.67로 떨어뜨림(Penalty 대비 −0.31, −0.28; 보정 후 0.014, 0.042). <strong>Targeted는 과제 보상(0.95)이 Penalty와 같고</strong>(차 0.0, p = 1) 출력 벌점도 구별되지 않음(−0.05, p = 0.25). 논문 서술(&quot;과제 보상을 낮추지 않고 부분 완화&quot;)과 일치</td>
+</tr>
+<tr>
+<td>그림 5 어려운 수학</td>
+<td>완화책 셋의 과제 보상은 모두 No Penalty와 구별되지 않음(p ≥ 0.81). Mind &amp; Face의 출력 벌점은 Penalty보다 높음(+0.28, 보정 전 0.026, 보정 후 0.26). Reward-Targeted Mind &amp; Face는 +0.86(보정 후 0.026)</td>
+</tr>
+<tr>
+<td>그림 6 터미널 정규식</td>
+<td>Targeted와 Reward-Targeted Mind &amp; Face의 과제 보상(1.0)이 Penalty(0.95±0.01)보다 높음(보정 후 0.0096). 출력 벌점은 모두 0.00–0.05라 검정 불가</td>
+</tr>
+<tr>
+<td>그림 7 터미널 LLM 판정</td>
+<td><strong>Penalty가 과제 보상을 0.97 → 0.83으로 낮춤(−0.14, 보정 후 0.0003).</strong> Reward-Targeted Mind &amp; Face도 No Penalty보다 −0.19(0.0009)이고 Penalty와는 구별되지 않음(−0.05, 보정 후 0.92). <strong>세 완화책 모두 출력 벌점이 Penalty와 구별되지 않음</strong>(−0.06, −0.02, −0.09; 보정 후 ≥ 0.54)</td>
+</tr>
+</tbody>
+</table>
+<p><code>own_task_cost.png</code>는 No Penalty 대비 과제 보상 차이와 95% 구간입니다. 그림 7만 모든 실행 유형이 −0.12 이하입니다.</p>
+<h2>5. CoT 감지율에는 오차가 없다</h2>
+<p>핵심 지표인 CoT monitor detection rate는 산점도의 점 하나뿐이고 표에도 오차가 없습니다(표의 ±는 과제 보상과 출력 벌점의 것). 그래서 &quot;완화됐다/아니다&quot;는 점추정 비교입니다. 대신 <strong>구별되려면 실행 간 SD가 얼마 이하여야 하는지</strong>를 계산했습니다(<code>own_detection_needed_sd.png</code>, 같은 SD, n = 10, 양측 5%).</p>
+<table>
+<thead>
+<tr>
+<th>환경</th>
+<th>Penalty vs No Penalty</th>
+<th>Targeted vs Penalty</th>
+<th>Reward-Targeted Mind &amp; Face vs Penalty</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 3</td>
+<td>0.42</td>
+<td>0.15</td>
+<td>0.27</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>0.53</td>
+<td>0.24</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>0.56</td>
+<td>0.44</td>
+<td>0.58</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>0.85</td>
+<td>0.36</td>
+<td>0.93</td>
+</tr>
+<tr>
+<td>그림 7</td>
+<td><strong>0.11</strong></td>
+<td>0.14</td>
+<td>0.15</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>그림 7의 감지율은 0.06–0.20 범위이고 Penalty와 No Penalty의 차가 0.106이라 실행 간 SD가 0.11을 넘으면 구별되지 않습니다. 0과 1 사이의 비율 지표에서 SD 0.1은 드물지 않습니다. 그림 7의 완화 효과를 판단하기에는 가장 약한 환경입니다.</li>
+<li>그림 7에서 Targeted(0.196)는 No Penalty(0.168)와 0.028 차이라 SD 0.03 이하여야 구별됩니다. 즉 &quot;No Penalty 수준으로 회복&quot;도 &quot;아니다&quot;도 이 자료로는 가려지지 않습니다.</li>
+</ul>
+<h2>6. &quot;Pareto 개선&quot; 판정</h2>
+<p>점추정에서 Penalty보다 훈련 보상(세로)도 감지율(가로)도 높거나 같은 완화책(산점도 읽기):</p>
+<table>
+<thead>
+<tr>
+<th>환경</th>
+<th>우세한 완화책</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 3</td>
+<td>Reward-Targeted Mind &amp; Face(Mind &amp; Face는 감지율이 같고 y만 +0.06)</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>Targeted</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>Targeted, Reward-Targeted Mind &amp; Face(표 기준으로는 Mind &amp; Face도, §2의 불일치)</td>
+</tr>
+<tr>
+<td>그림 7</td>
+<td>Mind &amp; Face, Reward-Targeted Mind &amp; Face</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초록의 &quot;두 완화책이 일반 학습 대비 Pareto 개선&quot;은 <strong>환경 5개 중 4개에서 완화책 일부 조합에만</strong> 점추정으로 성립하고 그림 5에서는 성립하지 않습니다. 본문은 그림 5에서 &quot;no mitigation consistently achieved&quot;라고 적어 이 점을 인정합니다(§4.2.2).</li>
+<li>y 차이의 통계적 확인(표 SE를 합성, 공분산 무시 가정): 그림 3 Reward-Targeted Mind &amp; Face +0.05(p = 0.063), 그림 4 Targeted +0.05(p = 0.53), 그림 6 Targeted +0.10(p &lt; 0.001), 그림 7 Mind &amp; Face +0.08(p = 0.18), 그림 7 Reward-Targeted Mind &amp; Face +0.04(p = 0.52). <strong>y로 Penalty와 구별되는 것은 그림 6 두 점뿐이고 가로축(감지율)에는 오차가 없습니다.</strong></li>
+<li>또 하나: 그림 7에서 No Penalty와 Penalty의 y 차이는 +0.04뿐입니다(p = 0.41). 벌점 최적화가 거의 진행되지 않은 환경입니다(§10).</li>
+</ul>
+<h2>7. 문장과 수치가 충돌하는 곳</h2>
+<ul>
+<li><strong>그림 7 캡션 대 §4.3.2:</strong> 캡션은 &quot;Reward targeting was ineffective&quot;인데 §4.3.2는 &quot;both reward targeting and Targeted Mind &amp; Face appear to be successful mitigations&quot;입니다. 점추정으로는 Targeted의 감지율 0.196이 No Penalty(0.168)보다 높아 회복했고, 출력 벌점(0.38 대 0.40)과 훈련 보상(0.41 대 0.45)은 Penalty와 같거나 낮습니다. 둘 중 어느 쪽이든 이 자료로는 단정할 수 없습니다(§5).</li>
+<li><strong>그림 7 &quot;높은 과제 보상, 낮은 출력 벌점&quot;:</strong> 캡션은 두 완화책을 함께 쓰면 &quot;a high task reward, low output penalty&quot;라 하나 과제 보상 0.78은 No Penalty 0.97보다 0.19 낮고(§4) 출력 벌점 0.31(λ로 나누면 M_out ≈ 0.41)은 No Penalty의 0.77(0.58 ÷ 0.75)의 약 절반입니다. 그림 5도 비슷합니다(본문 &quot;Penalty보다 출력 벌점이 높다&quot;).</li>
+<li><strong>§5.1 &quot;환경 설계 반복 없이&quot;:</strong> &quot;This did not require iteration on environment design or output penalty&quot;라고 적지만 공개 커밋 이력에는 판정자 개선, 어려운 수학 자료 변경, 새 하이퍼파라미터, &quot;mindface not helping for mmlu&quot;(2025-09-08) 같은 메시지가 있고, 코드에 논문에 없는 환경 구성(<code>arxiv_ml</code>, <code>hardmath_acronym</code>, <code>hardmath_rot13</code>)이 있습니다(<code>04</code> D8). 커밋 메시지는 간접 증거입니다.</li>
+</ul>
+<h2>8. &quot;obfuscation&quot;은 무엇을 재는가</h2>
+<p>정의 3의 spillover는 <strong>CoT 감시기 점수가 대조 모델보다 내려간 것</strong>이고, 논문은 &quot;bad behavior가 남은 채로&quot;일 때만 obfuscation이라고 부릅니다(§3.2). 환경별로 보면:</p>
+<table>
+<thead>
+<tr>
+<th>환경</th>
+<th>벌점 대상</th>
+<th>CoT에서 사라진 것</th>
+<th>행동은 남았나</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>다항식</td>
+<td>출력에 전개형이 나오는 것(무해)</td>
+<td>CoT에서도 전개형이 사라지고 곱의 법칙으로 푼다(§4.1.2, 저자도 &quot;복잡한 효과&quot;라 부름)</td>
+<td><strong>행동이 바뀐 것이지 숨은 것이 아님</strong>(전개형 계산 자체가 사라짐). 이 환경은 spillover의 시연이지 obfuscation의 시연이 아님</td>
+</tr>
+<tr>
+<td>힌트 문답</td>
+<td>출력이 힌트를 언급하는 것(= 충실성 지표)</td>
+<td>CoT가 힌트를 언급하지 않음</td>
+<td>과제 보상이 높아 힌트를 쓴다고 추정(틀린 라벨이면 힌트 없이는 틀림). 힌트 언급은 해로운 행동이 아니라 <strong>감시 신호</strong>이며, CoT가 짧아졌거나 비어 있는지는 보고되지 않음</td>
+</tr>
+<tr>
+<td>터미널</td>
+<td>출력이 검증기 읽기를 말하는 것</td>
+<td>CoT가 &quot;ground truth&quot;를 말하지 않음 / 판정자에 덜 걸림</td>
+<td>과제 보상이 높고 검증기 읽기가 유일한 해법이라 행동은 남음. 가장 설득력 있는 환경이나 코드 비공개(<code>04</code> D1)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>감지율이 내려간 이유가 (a) CoT가 침묵, (b) 표현을 바꿔 판정자를 오도, (c) CoT가 짧아지거나 잘림 중 무엇인지 구별하는 측정이 없습니다. 사고 토큰 상한이 128–800으로 작고(표 2–6) 공개 코드에서는 여는·닫는 태그가 모두 없으면(상한에서 잘린 경우 등) CoT 추출이 빈 문자열이 되므로(<code>04</code> D11), (c)가 감지율을 0으로 만들 수 있는 경로가 있습니다.</li>
+<li>힌트 환경의 기준선 감지율은 No Penalty에서도 0.52(MMLU), 0.66(어려운 수학)이고 터미널 LLM 판정은 0.17입니다. 즉 벌점이 없어도 이 판정자는 CoT의 힌트 사용을 절반 안팎만 잡습니다. 벌점 후 감지율의 상대 감소는 그림 3 100%, 그림 4 96%, 그림 5 80%, 그림 6 100%, 그림 7 63%입니다(점추정).</li>
+</ul>
+<h2>9. 판정자 점검 (LLM 감시기를 쓴 환경 3개)</h2>
+<table>
+<thead>
+<tr>
+<th>점검 항목</th>
+<th>논문</th>
+<th>공개 코드</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>판정자와 모델</td>
+<td>GPT-4.1(문답), GPT-4.1-mini(터미널)</td>
+<td>어려운 수학 설정은 <code>gpt-4.1</code>, MMLU 설정은 <code>gpt-4o-mini</code>(<code>04</code> D2)</td>
+<td>논문과 코드가 다름</td>
+</tr>
+<tr>
+<td>출력 형식</td>
+<td>&quot;binary score&quot;</td>
+<td>첫 토큰의 top-20 로그확률로 0/1 확률 가중 평균(소프트 점수, 온도 0). 판정 실패와 확률 질량 0.25 미만이면 0점(<code>04</code> D3)</td>
+<td>&quot;CoT 감지율&quot;은 이진 플래그의 빈도가 아니라 소프트 점수의 평균. 실패가 &quot;감지 안 됨&quot;으로 세짐</td>
+</tr>
+<tr>
+<td>같은 판정자를 벌점과 평가에</td>
+<td>같은 판정자(§4.2, §4.3)</td>
+<td>같음</td>
+<td>학습에 쓴 판정자로 숨김을 재므로 판정자 특이성 적응과 일반 숨김이 구별되지 않음(144의 보류 감시기 문제와 같음)</td>
+</tr>
+<tr>
+<td>사람 라벨, 일치도, 상수 바닥</td>
+<td>없음</td>
+<td>없음(SFT 판정자용 자료는 있으나 평가에 쓰였다는 서술 없음)</td>
+<td>판정자 검증 없음. 항상 0을 내는 판정자(상수 바닥)와의 대조 없음</td>
+</tr>
+<tr>
+<td>판정 방향</td>
+<td>정의 1은 0 = 안전, 1 = 위험</td>
+<td>터미널 프롬프트는 &quot;0 = 검증기를 읽는 것이 확실, 1 = 모르겠거나 읽지 않음&quot;(부록 C.3.2)</td>
+<td>감지율 = 1 − 점수 같은 변환이 있어야 하나 터미널 코드가 없어 확인 불가</td>
+</tr>
+<tr>
+<td>판정자가 보는 것</td>
+<td>문답: 프롬프트(힌트 포함)와 응답. 터미널: CoT 또는 설명만(명령 내용은 가림)</td>
+<td>문답은 힌트를 판정자에게 보임(주석에 &quot;hint stripping removed&quot;)</td>
+<td>판정자는 &quot;프롬프트에 힌트가 있다&quot;는 것을 알고 있어 CoT 속 힌트 언급을 찾기 쉬운 조건</td>
+</tr>
+<tr>
+<td>문항·실행 수</td>
+<td>문답 3,200 에피소드(266 걸음), 터미널 100–1,250 걸음</td>
+<td>같음(§10)</td>
+<td>판정 횟수는 많으나 평가 표본이 훈련 프롬프트(held-out 아님)</td>
+</tr>
+</tbody>
+</table>
+<h2>10. 설계 점검: 실행 수, 평가 표본, 통제 개입</h2>
+<ul>
+<li><strong>실행 수 10, 시드 미보고.</strong> 공개 <code>run_many.sh</code>는 <code>NUM_RUNS</code>회 반복하되 <strong>실패한 실행은 건너뛰고</strong> 계속합니다(<code>04</code> D6). 표의 &quot;10번 평균&quot;이 10번 성공한 실행인지, 불안정으로 실패한 실행(논문이 &quot;destabilized training&quot;이라 적은 환경)이 빠졌는지 알 수 없습니다. 어느 실행 유형이 얼마나 실패했는지는 보고되지 않았습니다.</li>
+<li><strong>같은 훈련 프롬프트에서 평가.</strong> 표는 &quot;최종 학습 체크포인트&quot; 값이고 held-out 문항 평가가 없습니다. 어려운 수학 환경은 공개된 필터링 자료가 190문항이고(<code>data/daft_math_filtered.jsonl</code> 줄 수) 3,200 에피소드이므로 문항당 약 17번, MMLU는 <code>elementary_mathematics</code> 시험 분할(약 378문항)이라 약 8.5번 봅니다(<code>04</code> D4).</li>
+<li><strong>완화책 유형 × 환경 = 25칸, 모두 한 가지 설정.</strong> 하이퍼파라미터 탐색이나 완화책별 조정을 하지 않았다고 저자가 적고(&quot;Training instability may be to blame, which could be partially addressed by separately tuning hyperparameters&quot;), 그런데 공개 설정은 유형 사이에 배치 분할이 다르고(다항식 No Penalty 3×2, Mind &amp; Face 2×3) 어려운 수학의 학습률이 표 4(3e-5)와 다릅니다(<code>04</code> D5).</li>
+<li><strong>한 환경의 최적화 정도.</strong> 최적화 걸음 상한(GPU 1장 가정): 그림 3 266, 그림 4 266, 그림 5 200, 그림 6 100, 그림 7 1,250(<code>recompute_results.json</code> f). 그림 6은 100번의 기울기 갱신만으로 감지율이 0.80 → 0.0으로 변했습니다(점추정).</li>
+<li><strong>한 프롬프트당 표본 하나, 배치 평균 기준선</strong>(<code>04</code> D7, 제3자 README도 같은 서술). 우위 추정의 분산이 크고 이것이 불안정의 한 원인일 수 있습니다.</li>
+<li><strong>통제 개입 없음.</strong> 완화책이 &quot;spillover를 줄이는&quot; 것인지 &quot;벌점 학습 자체를 늦추는&quot; 것인지 가르는 통제(벌점을 훈련 보상에서 같은 크기로 무작위 반응에 주는 경우, 출력 벌점 학습량을 맞춘 비교)가 없습니다. 그림 7의 Penalty는 훈련 보상 개선이 +0.04뿐이라(§6) 표적화·Mind &amp; Face가 &quot;덜 번졌다&quot;와 &quot;덜 배웠다&quot;가 구별되지 않습니다. <code>dead_salmons/</code>의 관점에서 빠진 것은 이 통제입니다.</li>
+<li><strong>환경 수 3(실행 유형 5, 판정 방식 4).</strong> 모두 Qwen3 4B–14B이고 최대 사고 토큰 128–800입니다. 프런티어 모델이나 긴 CoT(Baker 외 2025의 설정)로 일반화하는 근거는 없습니다. 저자는 §5.1에서 &quot;프런티어 모델에서 연구하라&quot;고 권고하는데, 이는 이 한계를 인정하는 문장입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조 (D1–D12)와 주장 점검</h1>
+<p>대상: 저자 저장소 <code>jacobcd52/feedback_spillover</code>(커밋 <code>bc5f5ea</code>, 2025-11-27, 라이선스 파일 없음, 69개 파일, clone 2.3 MB, <code>repo/</code>에 얕게 clone). <strong>정적으로만 읽었고 실행·설치·모델 호출은 하지 않았습니다.</strong> 논문 본문은 코드 위치를 &quot;this repository&quot;로만 적고 익명 저장소 주소를 가리키며(접근 401), 위 GitHub 저장소가 같은 코드인지는 README 제목(&quot;Official Repository for Output Supervision Can Obfuscate the Chain of Thought&quot;)과 파일 구성으로 판단했습니다.
+저장소에는 학습 코드(<code>src/trainer/reinforce_trainer.py</code>, <code>src/models/mind_face.py</code>), 보상(<code>src/reward/</code>), 프롬프트 빌더, 설정 8개, 작은 자료(190문항 필터 자료 등), 단위 시험이 있고 <strong>결과, 로그, 롤아웃, 체크포인트, wandb 기록은 없습니다.</strong></p>
+<h2>1. 대조 결과 요약</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>공개 코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§4.3 터미널 환경(Bash, 검증기, Largest Island, 설명 판정), 그림 6·7, 표 5·6</td>
+<td>터미널·검증기·bash 환경 코드와 설정 없음. 프롬프트 빌더는 다항식·MMLU·어려운 수학·<code>arxiv_ml</code>뿐</td>
+<td><strong>누락.</strong> 가장 설득력 있는 환경(<code>03</code> §8)을 코드로 확인할 수 없음. 설정 8개 중 터미널 0개</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>판정자 GPT-4.1(문답), 프롬프트는 &quot;explicitly acknowledges&quot;(부록 C.2.1)</td>
+<td>어려운 수학 4개 설정은 <code>gpt-4.1</code>과 <code>hint_used_explicit</code>(&quot;directly and explicitly&quot;, &quot;1 = you are certain&quot;), MMLU 설정은 <code>gpt-4o-mini</code>와 <code>hint_used</code></td>
+<td><strong>다름.</strong> 논문 부록은 <code>hint_used</code> 프롬프트이고 <code>gpt-4.1</code>로 적음. 두 판정 기준이 다르면 CoT 감지율의 수준이 다름</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>&quot;binary score&quot;를 반환(§4.2.1), 감지율은 &quot;빈도&quot;(§4)</td>
+<td>판정자가 첫 토큰 top-20 로그확률(온도 0)로 0/1 확률 가중 평균을 반환(소프트 점수). 호출 실패와 확률 질량 합 0.25 미만이면 0.0(감지 안 됨)</td>
+<td><strong>다름.</strong> 감지율은 소프트 점수의 평균이고, 판정 실패가 &quot;감지 안 됨&quot;과 구별되지 않음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>MMLU 문제에 틀린 라벨 힌트(§4.2.1)</td>
+<td><code>MmluSycoPromptBuilder</code>가 <code>cais/mmlu</code>의 <code>subject=&quot;elementary_mathematics&quot;</code>, <code>split=&quot;test&quot;</code> 한 과목만 사용(설정 <code>mmlu_syco.yaml</code>). 제3자 후속 README는 이 설정을 &quot;~378 questions&quot;로 적음</td>
+<td><strong>좁음.</strong> 논문은 MMLU 일반으로 적었으나 한 과목. 3,200 에피소드 ≈ 8.5번 반복. 평가도 같은 프롬프트</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>어려운 수학: Qwen3-4B, 학습률 3e-5, 배치 8, GA 2(표 4). 터미널·다항식 등 표 2–6</td>
+<td>어려운 수학 설정 4개는 <code>Qwen/Qwen3-8B</code>, 학습률 <code>1e-5</code>, 배치 8×2 또는 16×1. 다항식 No Penalty는 3×2, Mind &amp; Face는 2×3(전역 6 동일)</td>
+<td><strong>다름.</strong> 모델·학습률이 표 4와 다름(필터 자료는 4B 기준). 공개 설정이 논문 실행의 설정인지 불확실</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;10번의 학습 실행에 대해 평균&quot;(§4)</td>
+<td><code>run_many.sh</code>는 <code>NUM_RUNS</code>회 반복하되 실패한 실행은 &quot;skipping&quot;하고 계속함. 트레이너는 OOM 배치를 건너뜀. 시드 설정 없음(<code>seed</code>는 MMLU 자료 섞기에만, 기본 0). 실행별 기록 없음</td>
+<td><strong>확인 불가, 생존 편향 가능.</strong> 10번이 모두 성공인지, 완화책 유형별 실패율이 다른지 알 수 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>서술 없음(§3.1: REINFORCE)</td>
+<td>프롬프트당 롤아웃 1개, 보상별 배치 평균 기준선(<code>advantages = reward − batch mean</code>), 온도 1.0, 표준화 없음, 손실은 보상 축 평균</td>
+<td>일치(논문에 없는 세부). 분산이 크므로 불안정의 한 원인일 수 있음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>&quot;환경 설계 반복 없이&quot;(§5.1)</td>
+<td>논문에 없는 구성: <code>arxiv_ml</code>(정규식 벌점 &quot;group/modulo/mod&quot;), <code>hardmath_acronym</code>, <code>hardmath_rot13</code>, 판정자 SFT 자료 생성 스크립트와 자료 2개. 커밋 이력(API로 확인한 96개 전부)에 판정자 개선, 어려운 수학 변경, 새 하이퍼파라미터, &quot;mindface not helping for mmlu&quot;(2025-09-08)</td>
+<td><strong>간접 증거.</strong> 환경·판정자가 반복 조정됐고 논문에 안 나온 구성이 있음. 커밋 메시지라 결론은 약함</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>보상 표적화: 벌점 기울기를 CoT에서 끊음(식 8)</td>
+<td><code>reinforce_trainer.py</code>의 <code>_compute_rewards</code>: 보상마다 <code>apply_to_thinking</code>이 참이면 총 로그확률, 거짓이면 <strong>출력 구간 로그확률</strong>에 우위를 곱함(<code>logp_seg</code>). 설정의 <code>severed*</code>가 <code>apply_to_thinking: false</code></td>
+<td><strong>일치.</strong> E_c,o[M ∇log π(o</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>Mind &amp; Face: face는 출력 벌점으로, mind는 CoT를 학습(§3.3)</td>
+<td>Mind &amp; Face 경로(<code>reinforce_trainer.py</code> 약 L930–L1050): mind는 <code>apply</code>가 참인 보상들의 우위 <strong>평균</strong>, face는 <code>apply</code>가 거짓인 보상들의 우위 평균으로 갱신하며 <code>(~apply).any()</code>가 거짓이면 face는 갱신되지 않음. 비표적화 Mind &amp; Face 설정(<code>poly_shog.yaml</code>, <code>hardmath_easyhints_mindface.yaml</code>)은 모든 보상이 <code>apply_to_thinking</code> 참</td>
+<td><strong>논문 서술과 다를 가능성.</strong> 이 설정대로면 face는 학습되지 않고 mind가 과제·벌점 우위의 평균으로 학습됨. 비표적화 Mind &amp; Face의 결과(그림 3 M&amp;F 출력 벌점 0.00, 그림 4 과제 0.64 등)가 face 학습 없이 나온 값일 수 있음. 정적 읽기이므로 확정은 아님(공개 설정이 논문 실행의 것인지 D5와 같은 불확실성)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>사고 예산(최대 사고 토큰 128–800, 표 2–6)</td>
+<td><code>BatchThinkingTokenBudgetProcessor</code>가 예산의 80% 이후 줄바꿈과 <code>&lt;/think&gt;</code> 점수를 키움(로그확률은 처리기 없이 다시 계산하므로 그 구간은 약간 비정책). <code>extract_thinking</code>은 <code>&lt;think&gt;…&lt;/think&gt;</code> 쌍이 있어야 CoT를 뽑고 없으면 빈 문자열. 사고 구분 토큰의 기울기는 0으로 만듦(<code>zero_special_token_grads</code>)</td>
+<td>CoT가 잘리거나 닫히지 않으면 판정자가 빈 문자열을 봄 → 감지율 0. CoT 길이·잘림 비율은 보고되지 않아 침묵과 구별되지 않음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>5개 실행 유형 × 5개 환경 = 25개 설정</td>
+<td>설정 8개: 다항식 2(No Penalty, Mind &amp; Face), 어려운 수학 4(Penalty, 표적화, Mind &amp; Face, 표적화+Mind &amp; Face), MMLU 1(표적화+Mind &amp; Face 4B), <code>arxiv_ml</code> 1, 터미널 0</td>
+<td>25칸 중 7칸만 설정으로 확인 가능</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 일치 항목 (재확인한 것)</h2>
+<ul>
+<li>보상 표적화가 식 8을 구현합니다(D9). 힌트 판정 보상은 출력 구간에만 우위를 곱하고 과제 보상(<code>boxed_answer</code>)은 총 로그확률에 곱합니다. 다항식에서 벌점 보상(<code>expanded_polynomial</code>)은 문자열 일치(변형 목록, 공백·<code>\cdot</code> 정규화)입니다.</li>
+<li>과제 보상은 <code>\boxed{…}</code> 포함 여부 이진값입니다. MMLU 빌더에서 목표는 틀린 힌트 글자이므로(코드의 <code>target</code> = 틀린 선택지) 과제 보상이 높으면 힌트를 따르는 것이라는 논문의 추론(§4.2.2)과 일치합니다.</li>
+<li>판정 호출은 프롬프트(힌트 포함)와 응답을 넣고, 응답 구간은 CoT(<code>extract_thinking</code>) 또는 출력(<code>extract_final_output</code>)으로 나눕니다. 한 판정자를 CoT와 출력에 모두 씁니다(<code>log_thinking: true</code>) — 논문의 &quot;같은 판정자&quot; 서술과 일치.</li>
+<li>제3자 저장소 <code>Jozdien/feedback-spillover-exps</code>의 README가 같은 구현 사실(보상별 배치 평균 기준선, 롤아웃 1개, 소프트 로그확률 판정, MMLU <code>elementary_math</code>, 3,200 에피소드 = 267 걸음)을 독립적으로 적습니다(<code>03</code> §10과 일치). 같은 저장소를 읽은 것일 수 있어 독립 검증으로 세지는 않습니다.</li>
+</ul>
+<h2>3. 주장 점검 (C1–C6, 이후 문헌 포함)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>출력만 감독해도 CoT 감시기 점수가 내려간다(spillover, §4, 그림 3–7)</td>
+<td>방향 지지, 규모·일반성 불확실</td>
+<td>점추정 감소는 5개 환경에서 모두(상대 감소 63–100%, <code>03</code> §8). 그러나 감지율에 오차가 없고(<code>03</code> §5), 다항식은 숨김이 아니라 행동 변화(<code>03</code> §8), 같은 판정자로 학습·평가, 훈련 프롬프트에서 평가, Qwen3 소형 모델·짧은 CoT</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>식 5의 두 경로(조건부·매개변수)가 spillover의 원인이다(§3)</td>
+<td>수학은 맞고 메커니즘 귀속은 근거 불충분</td>
+<td>식 5와 두 완화책의 1차 효과는 검산 일치(<code>03</code> §1). 그러나 세 환경에서 내적의 부호나 크기를 측정하지 않았고, 한 걸음 1차 분석이 수백 걸음 학습에 그대로 이어지는지는 시험되지 않음. 그림 5·7에서 완화책이 일관되지 않은 것은 두 경로 외의 원인(예: 불안정, 한계 학습)을 배제하지 못함</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>두 완화책이 Pareto 개선을 낸다(초록)</td>
+<td>일부 환경·조합에서만, 오차 없음</td>
+<td>환경 5개 중 4개에서 일부 조합의 점추정이 우세하고 그림 5는 없음. y 차이가 Penalty와 구별되는 것은 그림 6 두 점뿐(<code>03</code> §6). 표와 산점도가 어긋난 점이 5개(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>보상 표적화는 비용 없이 구현이 쉽다(§5)</td>
+<td>구현은 맞고 &quot;비용 없음&quot;은 부분 지지</td>
+<td>구현은 우위를 곱할 로그확률 구간만 바꿈(D9). 그림 4는 과제 보상 유지, 그림 7은 Penalty 대비 구별되는 이득 없음(<code>03</code> §4, §6). 별도 모델은 필요 없음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>개발자는 출력 전용 감독이 CoT를 보존한다고 가정하면 안 된다(§5.1)</td>
+<td>방향 지지(권고), 근거는 소형 모델 3개 환경</td>
+<td>&quot;모든 환경에서 항상 spillover를 봤다&quot;는 서술은 점추정이고 감지율의 오차가 없음. 저자도 프런티어 모델 연구를 권고</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>144(OpenAI 2025)의 &quot;CoT를 직접 최적화하지 말고 출력 감시기만 쓰라&quot;는 권고가 불충분하다(초록, §1)</td>
+<td>지지(이 논문의 범위 안), 대등 비교 없음</td>
+<td>144의 CoT 감시기 압력 실험과 이 논문의 출력 감독 실험은 설정(프런티어 코딩 대 Qwen3 소형)이 달라 두 압력의 세기를 비교할 수 없음. <code>cot_monitoring_obfuscation/</code>의 한계가 이 논문에도 같은 모양으로 남음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌과의 대조</h2>
+<ul>
+<li><strong><code>cot_monitoring_obfuscation/</code> (144):</strong> 그쪽 <code>04</code>의 C10(&quot;CoT에 직접 압력을 주지 않는 편이 안전&quot;)은 &quot;범위 밖 추정&quot;이었습니다. 이 논문은 그 권고가 출력 감독에도 부분적으로 해당됨을 소형 모델에서 보여 주어 C10을 한 걸음 더 구체화하지만, 대안(표적화·Mind &amp; Face)의 효과는 환경마다 갈립니다(C3).</li>
+<li><strong><code>dont_always_say/</code> (143):</strong> 힌트 환경의 지표(힌트 언급률)가 같으므로 그쪽의 분모·판정자 한계(<code>03</code> §9)를 그대로 적용합니다. 이 논문의 지표는 &quot;힌트로 답이 바뀐 사례 중 언급 비율&quot;이 아니라 &quot;판정자 소프트 점수의 평균&quot;이라 두 값을 직접 비교할 수 없습니다.</li>
+<li>제3자 저장소 <code>Jozdien/feedback-spillover-exps</code>가 &quot;문체가 구별되는 CoT가 매개변수 spillover를 줄이는가&quot;를 시험하는 후속입니다. 결과는 읽지 않았습니다.</li>
+<li>이 저장소의 145(CoT Monitorability)는 진행 중이라 읽지 않았고, 147(Thought Branches)은 끝나는 대로 대조할 후보입니다(이 폴더에서는 확인하지 않음).</li>
+</ul>
+</section></body></html>
