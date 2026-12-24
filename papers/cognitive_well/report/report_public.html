@@ -1,0 +1,840 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Escaping the Cognitive Well 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Escaping the Cognitive Well (arXiv:2602.16793) 분석 리포트</h1>
+<p class="meta">Dang, Agarwal, Porto, Goyal, Fowl, Arora(Princeton 등) · NeurIPS 2026 구두 · 분석 판 arXiv v2(2026-06-12, 35쪽) · 공식 코드 MIT(커밋 83aab24) · 논문 그림 3장은 CC BY 4.0이라 사용(차트와 도식만, 문제·풀이 원문 제외) · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 공개 모델(Gemini, Opus, DeepSeek)로 IMO 증명 문제를 푸는 파이프라인입니다. 병렬 폭을 4로 줄이고, 멈춘 풀이에서 공백을 &quot;추측&quot;과 그 부정으로 뽑아 새 문맥에서 증명시켜 전역 기억에 넣습니다. 학습과 식은 없고 설계와 프롬프트가 기여입니다.</li>
+<li><strong>헤드라인은 30문항 한 번의 실행입니다.</strong> 점수가 모두 210점 중 정수 점수의 합(184, 192, 180, 140점)이라 단일 채점 실행입니다. 3.1 Pro 87.6%의 정확한 이항 95% 구간은 [69.3, 96.2]. Huang &amp; Yang(전문가 24%)보다 낫다는 것은 지지되고(p &lt; 0.0001), DeepThink 금(p = 0.13), DeepSeekMath-V2(p = 0.07), &quot;2위&quot;는 구별되지 않습니다.</li>
+<li><strong>비용 비교는 한쪽이 청구액, 한쪽이 상한 추정입니다.</strong> 표 10과 그림 2 산술은 일치(문항당 3.06, 15.56, 20.44달러, 결합 두 배). 경쟁 비용 1,920달러, 3,000달러는 최대 허용량 계산이고, 3.1 Pro 9.40달러의 내역은 없습니다. 공개 3 Flash 로그를 가정 단가로 다시 계산하면 문항당 3.39달러라 크기는 맞습니다.</li>
+<li><strong>Cognitive Well의 직접 증거는 약합니다.</strong> 부록 B.8의 &quot;고립 성공 30개 중 20개(67%)가 문맥에서 실패&quot;는 짝 McNemar p = 0.50이고 잡음만으로도 18.7개가 기대됩니다. 비교 상대의 직접 재현에서 거짓 통과는 15개 중 1개였습니다.</li>
+<li><strong>공개 결과가 논문 값과 맞지 않습니다.</strong> 저자의 3 Flash 공개 실행은 144/210 = 68.6%로, 논문의 3 Flash 평균 52.6(예측 구간 41.0–64.2) 밖입니다(z 3.3). 이 실행에서 내부 채점기 수락 22개 중 5개가 외부 채점 0–1점이었습니다. 결합(Judge) 에이전트와 3.1 Pro 설정은 코드에 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, API 호출, 설치, 몬테카를로는 하지 않았습니다.</strong> 표 재계산과 공개 결과(36 MB)의 점수·토큰 재계산만 했습니다(1초, 12 MB).</li>
+<li><strong>공개된 것:</strong> 파이프라인 코드, 프롬프트, 설정, ProofBench PB-Adv 문항별 점수와 로그(3 Flash 한 번). <strong>없는 것:</strong> 3.1 Pro, Opus, DeepSeek 실행, 전문가 채점, 결합 에이전트, 표 10의 3.1 Pro 비용, 10회 Flash 실행.</li>
+<li><strong>재현하려면</strong> Gemini API로 문항 30개 × 18–200호출(한 번에 가정 단가로 약 100달러)이 필요합니다.</li>
+</ul>
+<h2>논문 그림 (CC BY 4.0, 차트와 도식)</h2>
+<p><img src="figures/paper_fig1.png" alt="그림 1: PB-Adv 점수" /></p>
+<p><img src="figures/paper_fig2.png" alt="그림 2: 비용 대 성능" /></p>
+<p><img src="figures/paper_fig4.png" alt="그림 4: 파이프라인 도식" /></p>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_cost_ci.png" alt="비용 대 점수와 이항 구간" /></p>
+<p><img src="figures/own_flash_noise.png" alt="3 Flash 변동과 공개 실행" /></p>
+<p><img src="figures/own_release_run.png" alt="공개 실행의 문항별 비용과 내부 수락" /></p>
+<p><img src="figures/own_context_ablation.png" alt="문맥 오염 절제" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Escaping the Cognitive Well (arXiv:2602.16793 v2)</h1>
+<p>분석일 2026-12-24 · 분석 판 arXiv v2(2026-06-12, 35쪽) · NeurIPS 2026 구두 · 저자 Dang, Agarwal, Porto, Goyal, Fowl, Arora(Princeton 등) · 공식 코드 <code>princeton-pli/momus-imo-solver</code>(MIT, 커밋 <code>83aab24</code>). 모델 호출, 실행, 설치는 하지 않았고, 표 재계산과 저자 공개 결과 파일의 재계산만 했습니다(<code>03</code>).</p>
+<h2>1. 문제</h2>
+<p>공개 모델(Gemini 등)로 IMO 수준 증명 문제를 풀 때, 풀이자(solver)와 채점자(grader)를 번갈아 돌리는 &quot;풀이-채점-수정&quot; 파이프라인은 비용이 큽니다. 선행 파이프라인은 병렬 실행을 크게 늘려 해결합니다(Huang &amp; Yang 2025: 문제당 최대 100회 실행 × 약 20–30 라운드, 저자 추정 약 372 USD. DeepSeekMath-V2: 호출 64K회, 저자 추정 약 3000 USD, §1, 부록 C.3).</p>
+<p>저자는 병렬이 필요한 이유를 두 실패 모드로 설명합니다(§1.1).</p>
+<ul>
+<li><strong>Cognitive Plateau:</strong> 풀이자가 일부만 풀었고 채점자가 결함을 지적하지만 점수가 변하지 않는 상태.</li>
+<li><strong>Cognitive Well:</strong> 반복 수정이 &quot;채점자(풀이자와 같은 파라미터, 때로 같은 문맥)가 거의 맞다고 보는&quot; 틀린 풀이로 수렴하는 상태. 근거로 Luong 외(2025)가 보고한 &quot;Huang &amp; Yang 파이프라인이 30문항 중 28문항에서 내부 채점 7/7을 5회 받았으나 다수가 오답&quot;을 듭니다(저자 각주 3은 풀이자가 채점 프롬프트의 논리적 허점을 악용한 &quot;보상 해킹&quot;으로 해석).</li>
+<li>§1.2 &quot;Grader as compass&quot;의 오해: 이진(맞음/틀림) 검증은 쉬워도 채점 점수를 진행도 신호로 쓰는 것은 신뢰할 수 없다는 주장(가설, 실험 없음).</li>
+</ul>
+<h2>2. 방법 (§2, 부록 A 알고리즘 1–4)</h2>
+<p>세 가지 설계 원칙(§2.1)과 세 단계(§2.2).</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>좁은 병렬</td>
+<td>풀이자 K=4(기본)만 동시 실행. 이전 라운드 풀이·피드백·증명된 보조정리를 조건으로 다음 묶음 생성</td>
+<td>§2.1(1), 알고리즘 1</td>
+</tr>
+<tr>
+<td>추측 추출</td>
+<td>멈춘 풀이에서 &quot;하중을 받는&quot; 논리 공백을 자기완결 추측 C_j와 그 부정 ¬C_j로 쓰게 함</td>
+<td>§2.1(2), §2.2 Phase II</td>
+</tr>
+<tr>
+<td>문맥 분리</td>
+<td>추측을 부모 풀이 문맥에서 떼어 새 풀이자에게 문제로 줌. C_j와 ¬C_j 둘 다 같은 Phase I 절차로 증명 시도</td>
+<td>§2.1(3)</td>
+</tr>
+<tr>
+<td>Phase I</td>
+<td>K개 풀이를 만들고 별도 채점자 인스턴스가 &quot;guilty until proven innocent&quot; 틀로 채점. 서로 독립 채점 3회가 모두 7/7이면 수락</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>Phase II</td>
+<td>상위 풀이에서 추측 추출, 쌍(C,¬C) 증명, 하나만 증명되면 전역 기억 M_lemma에 넣음</td>
+<td>§2.2, 알고리즘 3</td>
+</tr>
+<tr>
+<td>Phase III</td>
+<td>풀이자 K−1개에 M_lemma를 주고 1개는 문맥 없는 새 풀이자로 다양성 유지</td>
+<td>§2.2, 알고리즘 1 24–25행</td>
+</tr>
+<tr>
+<td>후처리, 결합</td>
+<td>예산 소진 시 가정(추측)을 쓴 재작성 2회. 어려운 문제는 전 파이프라인을 2회 돌리고 Judge 페르소나로 결합</td>
+<td>§2.2, 알고리즘 4</td>
+</tr>
+<tr>
+<td>&quot;Momus&quot; 대화식 프롬프트</td>
+<td>페르소나들이 다회전 변증을 하게 하는 프롬프트. 저자는 성능 이득이 아니라 제어 편의성이 주 이득이라고 씀</td>
+<td>§2, §3.3, 부록 F</td>
+</tr>
+</tbody>
+</table>
+<p>중요한 점: <strong>논문에는 학습이 없고 식도 없습니다.</strong> 모든 기여는 파이프라인 설계와 프롬프트이고, 주장은 벤치마크 점수와 비용입니다.</p>
+<h2>3. 실험과 주장 C1–C10</h2>
+<p>평가는 IMO-ProofBench(Luong 외 2025)의 Advanced(PB-Adv, 30문항, 0–7점 증명 채점)가 중심입니다. 채점 방식은 두 가지입니다(§3).</p>
+<ul>
+<li><strong>ProofAutoGrader(자동 채점):</strong> 참조 풀이와 채점 지침을 주는 LLM 채점기. 공개 코드에서는 <code>gemini-2.5-pro-native</code>, 온도 0.1(<code>proof_autograder_config.yaml</code>).</li>
+<li><strong>전문가 채점:</strong> IMO 메달리스트 등이 참조 풀이와 지침을 보고 채점. 본문은 &quot;Gemini 2.5 Pro와 Gemini 3 Pro 각각 한 번의 전체 실행&quot;에만 했다고 쓰는데, 그림 1과 초록에는 3.1 Pro의 전문가 점수(87.6)가 있습니다(불일치, <code>03</code> §1.2).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>PB-Adv에서 Gemini 3.1 Pro 기반으로 87.6%(초록, 전문가 채점으로 읽힘), 자동 채점 91.4%, 문제당 약 9달러. 차선의 공개 접근 가능 저렴 파이프라인의 3배 이상</td>
+<td>초록, 그림 1, 2</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>전문가 채점에서 Aletheia(비공개)에 이은 2위. DeepThink IMO 금메달 모델과 DeepSeekMath-V2를 앞선다</td>
+<td>§3, 그림 1</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>같은 백본(Gemini 2.5 Pro)에서 Huang &amp; Yang의 두 배 이상(전문가 채점)이고 예산은 &quot;한 자릿수(order of magnitude) 아래&quot;(그림 2 값으로 단일 실행 기준 18배)</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>비용은 경쟁 방법의 한두 자릿수 아래. Pareto 최전선을 차지(3달러/문항부터)</td>
+<td>그림 2, 부록 C.2, C.3</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>다른 백본으로 일반화: Claude Opus 4.6 23.8 → 85.7, DeepSeek-V3.2 15.2 → 66.7</td>
+<td>§3.1, 표 4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>더 큰 벤치마크에서도 약한 백본(3 Flash)으로 모든 기준선보다 낫다: ProofBench 80.3, IMO-AnswerBench 91.3</td>
+<td>§3.2, 표 3</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>추측 추출과 문맥 분리가 이득의 원천이다: 토큰 일치 절제에서 추측 없음 34.3% 대 전체 55%(2.5 Pro)</td>
+<td>§3.5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Cognitive Well은 문맥 오염 때문이다: 추측을 부모 풀이 문맥과 함께 다시 증명하면 성공률이 41.1% → 34.2%(문맥 포함 시 이전 성공의 67%가 실패)</td>
+<td>부록 B.8</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>엄격한 채점자(Momus)는 거짓 양성률이 낮다(17.2% 대 ProofAutoGrader 31.7%). 독립 채점 성능(GraderBench)과 파이프라인 안의 유용성은 일치하지 않는다</td>
+<td>§3.4, 표 1, 2</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>파이프라인 안의 성능이 하이퍼파라미터(L, K)에 둔감하다. 10회 실행 95% 구간 [49.1, 56.1]은 Huang &amp; Yang 자동 채점 점수(44.3)를 넘는다</td>
+<td>부록 B.3, B.7, 표 8, 9</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (저자 서술, 부록 E)와 우리가 더한 것</h2>
+<p>저자 서술: 자동 채점기 의존(전문가 채점은 두 실행뿐), 문항 30개와 오염 우려, 지연 시간은 대규모 병렬보다 느림, 비용 때문에 백본과 프롬프트 탐색이 제한됨.</p>
+<p>우리가 더한 것(상세는 <code>03</code>, <code>04</code>):</p>
+<ul>
+<li>점수는 모두 <strong>단일 파이프라인 실행</strong>의 값이고(Flash 10회 외), 헤드라인 문항 수가 30개라 점 추정의 구간이 ±15–25%p입니다.</li>
+<li>헤드라인 비용(3.1 Pro 9.40달러, Opus 34달러, DeepSeek 1.13달러)은 부록 표 10에 내역이 없습니다(표 10은 2.5 Pro, 3.0 Pro, 3 Flash만).</li>
+<li>경쟁 방법의 비용은 <strong>측정값이 아니라 최대 허용량에서 계산한 추정</strong>입니다.</li>
+<li>공개 결과(3 Flash)의 단일 실행 점수가 논문의 3 Flash 평균과 맞지 않습니다(68.6 대 52.6).</li>
+<li>Cognitive Well이 실제로 일어난다는 직접 근거는 일화(그림 3, 표 6의 한 문항)와 한 절제(B.8)뿐이고, B.8의 67%는 잡음만으로도 기대되는 값입니다.</li>
+</ul>
+<h2>5. 판본</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>헤드라인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2026-02-18</td>
+<td>Gemini 3.0 Pro 67.1%, 문제당 약 31달러, &quot;차선 공개 파이프라인의 두 배 이상&quot;</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2026-06-12</td>
+<td>Gemini 3.1 Pro 87.6%, 약 9달러, &quot;3배 이상&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>v2에서 더해진 것: 3.1 Pro, Opus 4.6, DeepSeek-V3.2 백본(표 4), ProofBench와 IMO-AnswerBench(표 3), 통계적 유의성 절(B.3), 폭·깊이 스윕(B.7, 표 8, 9), 문맥 오염 절제(B.8), 토큰 일치 절제의 전체 PB-Adv 버전(§3.5 마지막 단락), 각주 2(DeepSeekMath-V2 비용). v1의 부록 표 번호와 그림 번호가 v2에서 밀렸습니다. v1의 3.0 Pro 67.1%는 v2 그림 1의 3.0 Pro 전문가 막대(약 67)와 일치합니다. 분석은 v2(최신판)를 따랐고 v1은 <code>.scratch/</code>에 두었습니다.</p>
+<h2>6. 주장의 근거 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>우리 판정(<code>03</code>/<code>04</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1, C2</td>
+<td>그림 1, 2</td>
+<td>점수는 정수 점수 합과 일치(210점 중 184, 192). 30문항이라 구간이 넓고 2위/3배 주장의 일부는 구별 불가</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>§3</td>
+<td>자동 채점 차이는 +5.5%p(단일), 표본 오차 안. 전문가 채점 차이는 크나 비교 상대(Huang &amp; Yang)의 전문가 점수는 다른 곳의 값</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>그림 2, 표 10</td>
+<td>표 10과 그림 2의 세 모델은 산술 일치. 나머지 모델은 내역 없음. 경쟁 비용은 상한 추정</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>표 4</td>
+<td>단일 실행, &quot;채점이 끝난 문항 수&quot; 열이 빠짐</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>표 3</td>
+<td>방향은 확실(z 2.6–4.4, 문항 수 표기에 따라)하나 기준선은 단일 호출이고 문항 수 표기가 145와 약 400으로 충돌</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>§3.5</td>
+<td>단일 실행끼리 +20.7%p, Flash 변동으로는 z≈3.0. 절제 대상이 한 백본</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>B.8</td>
+<td>McNemar p=0.50, 잡음 기대 18.7 대 관측 20</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>표 1, 2</td>
+<td>분모 없음. 파이프라인 안 성능 비교 데이터 없음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>B.3</td>
+<td>평균 구간은 맞으나 비교 상대의 분산 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 공개 자료</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표</th>
+<th>이 논문이 가져온 것 / 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>증명 벤치마크와 자동 채점</td>
+<td>IMO-Bench(Luong 외, EMNLP 2025): PB-Basic·PB-Adv, ProofAutoGrader, GraderBench</td>
+<td>평가 틀 전부(문제, 자동 채점기, 채점 지침, 전문가 점수와의 상관 r=0.93)를 그대로 씀</td>
+</tr>
+<tr>
+<td>풀이-채점-수정 파이프라인</td>
+<td>Huang &amp; Yang(2025, arXiv:2507.15855): 모델 무관 검증·정제로 IMO 2025 금메달 수준</td>
+<td>주 비교 상대. 풀이자와 검증자를 번갈아 돌리는 구조와 &quot;5회 연속 통과&quot; 종료 규칙을 이어받고 병렬 폭을 100 → 4로 줄임</td>
+</tr>
+<tr>
+<td>대규모 병렬과 전용 모델</td>
+<td>DeepSeekMath-V2(Shao 외 2025): 64×64 분석, 최대 16라운드, 자기 검증</td>
+<td>비용 비교 상대. 64개 병렬 채점을 &quot;Cognitive Well 완화책&quot;으로 재해석(추측, 근거 없음)</td>
+</tr>
+<tr>
+<td>풀이 개선 연산자</td>
+<td>Madaan 외(2025, arXiv:2510.01123): LLM을 개선 연산자로 쓰는 &quot;Parallel-Distill-Refine&quot;</td>
+<td>병렬 폭을 낮게 유지하는 설계의 영감(§2.1). 같은 연구실(Arora, Goyal)</td>
+</tr>
+<tr>
+<td>형식 증명</td>
+<td>Goedel-Prover, DeepSeek-Prover-V2</td>
+<td>범위 밖(자연어 증명만, §1.2 &quot;Related Area&quot;)</td>
+</tr>
+<tr>
+<td>작은 전용 모델</td>
+<td>QED-Nano(LM-Provers 2026, 블로그)</td>
+<td>ProofBench, IMO-AnswerBench의 기준선 출처(표 3)</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소별 출처는 다음과 같습니다.</p>
+<ul>
+<li>&quot;추측 추출 + 부정까지 증명&quot;: 가정을 명시한 증명과 보조정리 분해는 수학 자동 증명의 오래된 관행입니다. 이 논문의 새 점은 (a) LLM 풀이에서 공백을 추측으로 뽑고, (b) 부정 명제까지 새 문맥에서 증명시키며, (c) 증명된 쪽을 전역 기억에 넣는 조합입니다. 관련 선행(subgoal 분해)은 DeepSeek-Prover-V2가 형식 증명에서 합니다.</li>
+<li>&quot;문맥 분리&quot;: 검증자를 풀이자 문맥과 분리하라는 권고는 Huang &amp; Yang 파이프라인도 이미 같은 방향(검증자는 별도 호출)입니다. 이 논문의 주장은 <strong>추출된 하위 주장</strong>까지 부모 문맥에서 떼어야 한다는 점입니다.</li>
+<li>&quot;대화식 페르소나 프롬프트(Momus)&quot;: 다중 페르소나 토론 프롬프트는 일반 프롬프팅 문헌에 있습니다. 저자도 성능 이득은 작다고 명시(§3.3, 표 7).</li>
+</ul>
+<h2>2. 가까운 대안과의 관계</h2>
+<ul>
+<li><strong>Huang &amp; Yang</strong>: 같은 백본(Gemini 2.5 Pro)에서 자동 채점 44.3 대 우리 49.8(단일) / 55.2(결합). 차이가 크게 보이는 것은 전문가 점수(24 대 약 55)이지만 HY 쪽 전문가 점수는 Luong 외의 값입니다. 공개 코드에는 HY 에이전트가 함께 들어 있습니다(<code>huang_yang_agent.py</code>).</li>
+<li><strong>자기 일관성(다수결)</strong>: <code>../self_consistency/</code>는 표본 m개의 다수결이 정답이 단독 최빈일 때만 1로 수렴함을 보입니다. Momus는 다수결 대신 &quot;검증을 통과한 한 풀이&quot;를 고르므로 수락 규칙의 오수락률이 성능을 정합니다(<code>03</code> §6).</li>
+<li><strong>검증기로 고르는 방법</strong>: <code>../prm_verify_step/</code>, <code>../training_verifiers/</code>는 후보가 많을수록 검증기의 거짓 수락이 선택 한계를 정한다는 식을 줍니다. Cognitive Well은 같은 현상을 &quot;수정 루프 안에서 수락 규칙이 오염되는&quot; 형태로 본 것입니다.</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../ttc_scaling/</code></td>
+<td>추론 시 계산 배분(병렬 대 순차 수정). 이 논문은 &quot;병렬을 줄이고 순차 수정에 추측 단계를 넣는&quot; 쪽이고 계산 최적 배분 곡선은 제시하지 않음. 비용 회계 범위(검증기·채점 비용 포함 여부)가 비슷한 약점</td>
+</tr>
+<tr>
+<td><code>../self_consistency/</code></td>
+<td>다수결 기준선. 이 논문은 다수결을 비교 상대로 쓰지 않음(병렬 64 채점의 DeepSeekMath-V2는 언급)</td>
+</tr>
+<tr>
+<td><code>../deepseek_r1/</code></td>
+<td>규칙 검증 보상 RL. 이 논문은 학습이 없는 추론 파이프라인이고 모델 가중치는 그대로 씀. DeepSeekMath-V2의 자기 검증이 비교 상대</td>
+</tr>
+<tr>
+<td><code>../prm_verify_step/</code></td>
+<td>단계 단위 검증기와 best-of-N 정확식. Momus 채점기는 단계 라벨 없이 프롬프트만으로 FPR를 낮추는 설계</td>
+</tr>
+<tr>
+<td><code>../nemotron_cascade/</code></td>
+<td>같은 날 분석. 학습 쪽 대조: 도메인별 검증기를 쓰는 RL. 이 논문은 증명 채점기를 보상이 아니라 종료 규칙으로 씀</td>
+</tr>
+<tr>
+<td><code>../self_repair/</code>, <code>../cannot_self_correct/</code>, <code>../self_correction_amplify/</code></td>
+<td>자기 수정 루프. 외부 신호 없이 같은 모델이 고치면 개선이 없거나 악화한다는 결과의 증명 영역 사례</td>
+</tr>
+<tr>
+<td><code>../precise_uncoupled/</code></td>
+<td>비평 정밀도가 높아도 수정에 반영이 안 되는 다중 에이전트 수학 풀이. Cognitive Well은 반대 방향(채점이 너무 관대해서 수정이 멈춤)</td>
+</tr>
+<tr>
+<td><code>../verification_trap/</code>, <code>../training_verifiers/</code></td>
+<td>검증기가 만든 신호의 오수락이 선택을 망침. <code>03</code> §4의 내부 채점기 거짓 수락률 22.7%(5/22)와 같은 종류의 측정</td>
+</tr>
+<tr>
+<td><code>../trace_reward_hacking/</code>, <code>../reward_hacking_definition/</code>, <code>../hack_verifiable_envs/</code></td>
+<td>풀이자가 채점 프롬프트의 허점을 악용한다는 저자 각주 3을 &quot;보상 해킹&quot;으로 부르는 근거는 이 논문에 없음(관찰 한 건). 해킹 정의와는 연결 안 됨</td>
+</tr>
+<tr>
+<td><code>../eval_error_bars/</code>, <code>../little_power/</code>, <code>../statistical_precipice/</code></td>
+<td>30문항 벤치마크의 구간. <code>03</code> §1</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 공개 자료 (2026-12-24 <code>gh api</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>github.com/princeton-pli/momus-imo-solver</code></td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>MIT(LICENSE 파일. GitHub API는 NOASSERTION으로 표시)</td>
+</tr>
+<tr>
+<td>별, 생성, 마지막 push</td>
+<td>7, 2026-02-27, 2026-03-02</td>
+</tr>
+<tr>
+<td>크기</td>
+<td>git 7 MB, 작업 트리 45 MB(clone), 가장 큰 파일 <code>IMO2024_all_solutions.md</code> 238 KB, <code>proofbench.csv</code> 188 KB</td>
+</tr>
+<tr>
+<td>커밋</td>
+<td><code>83aab24</code> (단일 얕은 clone)</td>
+</tr>
+<tr>
+<td>코드</td>
+<td><code>imo_solver/</code>(에이전트: <code>momus_core_agent.py</code> 2,108줄 등), 설정 YAML 7개, 프롬프트 YAML 3개(Momus, Huang-Yang, ProofAutoGrader)</td>
+</tr>
+<tr>
+<td>결과</td>
+<td><code>release_results/proofbench_momus_final_001_030/</code>: PB-Adv 001–030 문항별 <code>solution.txt</code>, 로그, API 로그, 자동 채점 결과 JSON(36 MB, 모든 파일 50 MB 이하). 문항별 점수와 토큰 사용량을 재계산에 씀</td>
+</tr>
+<tr>
+<td>포함된 데이터</td>
+<td>IMO 2024 shortlist 문제·풀이 파일(<code>imo24SL/</code>), ProofBench CSV(IMO-Bench에서 옴). 문제·풀이 원문이라 이 분석의 공개본에는 옮기지 않음</td>
+</tr>
+<tr>
+<td>없는 것</td>
+<td>3.1 Pro, Opus, DeepSeek 실행 결과(표 4), 전문가 채점 결과, 표 10의 3.1 Pro 비용 내역, 10회 Flash 실행, 결합(Judge) 에이전트, GraderBench 실험 코드, 폭·깊이 스윕 결과</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>논문에 없음</td>
+</tr>
+</tbody>
+</table>
+<p>README는 재현 명령 한 줄(<code>imo-solve ... --agent momus</code>)과 결과 매니페스트를 제공합니다. 비용 계산용 토큰 사용량은 로그의 &quot;Token Usage&quot; 블록에 있습니다(<code>03</code> §5).</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>재계산은 <code>analysis/recompute.py</code>(논문 표·본문에서 옮긴 값과 <code>release_run_extract.json</code>), <code>analysis/extract_release.py</code>(저자 공개 결과의 점수·토큰 추출)가 합니다. 결과는 <code>analysis/recompute_results.json</code>입니다. 실행 1초 미만, 메모리 12 MB. 모델 호출, 합성 표집은 없고, 부트스트랩은 공개된 30개 문항 점수의 재표집 한 곳뿐입니다(시드 20261224, B=10,000).</p>
+<h2>0. 무엇을 몇 개로 쟀나 (브리프 초점)</h2>
+<table>
+<thead>
+<tr>
+<th>평가</th>
+<th>문항 수</th>
+<th>채점</th>
+<th>반복</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IMO-ProofBench Advanced(PB-Adv)</td>
+<td><strong>30</strong></td>
+<td>ProofAutoGrader(LLM 채점, 참조 풀이와 지침 제공, 공개 코드 기준 Gemini 2.5 Pro 온도 0.1) 대부분. 전문가(사람)는 일부 실행</td>
+<td>대부분 <strong>파이프라인 1회</strong>. 3 Flash만 10회(부록 B.3). 3.0 Pro, 2.5 Pro는 2회(표 10)</td>
+<td>그림 1, 2, 표 4, 8, 9</td>
+</tr>
+<tr>
+<td>PB-Basic</td>
+<td>30</td>
+<td>ProofAutoGrader</td>
+<td>4회(표 7, 단일 호출 비교)</td>
+<td>표 7, 그림 5</td>
+</tr>
+<tr>
+<td>ProofBench</td>
+<td><strong>145</strong>(본문 3.2) 또는 <strong>약 400</strong>(부록 B.1)로 충돌</td>
+<td>QED-Nano 기준선의 채점 방식을 따름(본문에 없음)</td>
+<td>1회</td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>IMO-AnswerBench</td>
+<td>400</td>
+<td>최종 답 일치</td>
+<td>1회</td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>GraderBench</td>
+<td>자료점 1,000(PB-Adv 30문항의 AI 풀이와 사람 점수)</td>
+<td>4범주 분류(0/1/6/7)</td>
+<td>—</td>
+<td>표 1, 2</td>
+</tr>
+<tr>
+<td>B.8 문맥 오염</td>
+<td>추측 73개(30문항에서)</td>
+<td>같은 증명기·채점기, 통과 기준 5/7</td>
+<td>1회</td>
+<td>부록 B.8</td>
+</tr>
+</tbody>
+</table>
+<p><strong>비용 계산 범위:</strong> 파이프라인의 API 토큰 비용(2026년 1월 단가)입니다(그림 2 캡션, 부록 C.2). 자동 채점 비용, 전문가 채점 비용, 개발·프롬프트 조정·실패 실행 비용, 하이퍼파라미터 스윕 비용(실행당 100달러 초과, B.7)은 들어 있지 않습니다. 경쟁 방법의 비용은 측정이 아니라 최대 허용량의 산술 추정입니다(§2.2).</p>
+<h2>1. 점수와 표본 오차</h2>
+<h3>1.1 점수는 210점 중 정수 점수의 합입니다</h3>
+<p>PB-Adv는 30문항 × 7점입니다. 보고된 점수가 210점 중 정수 점수로 환산되는지 확인했습니다(<code>scores_as_points_of_210</code>).</p>
+<ul>
+<li>초록 87.6% = 183.96점(184점), 그림 2의 91.4% = 191.94(192점), Opus 85.7% = 180점, DeepSeek 66.7% = 140점, 기반 호출 23.8% = 50점, 15.2% = 32점, 추측 없음 34.3% = 72점이 모두 정수와 일치합니다. 모든 헤드라인 점수가 <strong>정수 점수의 합이므로 단일 채점 실행의 값</strong>입니다.</li>
+<li>정수가 아닌 값: 3 Flash 단일 52.6(10회 평균), 3.0 Pro 단일 57.9, 2.5 Pro 단일 49.8(2회 평균), 토큰 일치 비교의 &quot;55%&quot;(반올림), 표 9의 K=2 59.6(= 125.16점, 정수 아님. 한 번 실행이라면 맞지 않음). 표 9의 59.6만은 한 실행으로 설명되지 않으니 평균인지 확인이 필요합니다.</li>
+</ul>
+<h3>1.2 헤드라인 숫자의 출처가 본문에서 닫히지 않습니다</h3>
+<ul>
+<li>초록의 **87.6%**는 본문 어디에도 다시 나오지 않습니다. 그림 1의 3.1 Pro 막대(자동 채점 91.4, 전문가 약 87.6)에서만 읽힙니다. 본문 §3은 전문가 채점이 &quot;Gemini 2.5 Pro와 Gemini 3 Pro의 전체 실행 한 번씩&quot;에만 있다고 쓰는데 그림 1에는 3.1 Pro의 전문가 막대가 있습니다.</li>
+<li>초록 비용 &quot;약 9달러&quot;는 그림 2의 <strong>9.40달러</strong>이고, 부록 표 10에는 3.1 Pro, Opus 4.6, DeepSeek-V3.2의 비용 내역이 없습니다(표 10은 2.5 Pro, 3.0 Pro, 3 Flash만). 그림 2에서 3.1 Pro 점이 &quot;단일&quot;인지 &quot;결합&quot;인지도 라벨에 없습니다(3.0 Pro와 2.5 Pro에는 &quot;Combined&quot; 점이 따로 있음).</li>
+<li>각주 2는 비교 대상을 &quot;300달러/문항 미만 중 차선은 Huang &amp; Yang(전문가 24%)&quot;로 쓰지만, 같은 논문의 그림 2는 Huang &amp; Yang를 371달러로 둡니다(본문은 &quot;300달러 초과&quot;라고도 씀).</li>
+<li>표 4는 캡션이 &quot;Graded (Ours)&quot; 열(채점이 끝난 문항 수)을 설명하지만 표에는 그 열이 없습니다. 85.7 = 180/210 또는 6/7, 66.7 = 140/210 또는 2/3이라 표본이 30문항 전체인지 알 수 없습니다.</li>
+<li>3.2는 ProofBench를 145문항, 부록 B.1은 약 400문항이라고 씁니다.</li>
+</ul>
+<h3>1.3 30문항에서의 정확한 이항 구간</h3>
+<p>점수를 문항 수로 환산해(k = 점수% × 30) Clopper–Pearson 95%를 냅니다. 문항 점수가 0–7이라 &quot;전부 맞음 또는 전부 틀림&quot; 가정입니다. 저자 공개 실행에서 30개 점수가 {0, 1, 2, 6, 7}에만 있어(7점 19개, 6점 1개, 0–2점 10개) 이 가정이 크게 어긋나지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>문항 수 k</th>
+<th>95% 구간(CP)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>우리 3.1 Pro 전문가 87.6%</td>
+<td>26</td>
+<td>[69.3, 96.2]</td>
+</tr>
+<tr>
+<td>우리 3.1 Pro 자동 91.4%</td>
+<td>27</td>
+<td>[73.5, 97.9]</td>
+</tr>
+<tr>
+<td>우리 Opus 4.6 85.7%</td>
+<td>26</td>
+<td>[69.3, 96.2]</td>
+</tr>
+<tr>
+<td>우리 3.0 Pro 전문가 약 67</td>
+<td>20</td>
+<td>[47.2, 82.7]</td>
+</tr>
+<tr>
+<td>DeepSeekMath-V2 61.9%</td>
+<td>19</td>
+<td>[43.9, 80.1]</td>
+</tr>
+<tr>
+<td>Deep Think IMO 금 65%</td>
+<td>20</td>
+<td>[47.2, 82.7]</td>
+</tr>
+<tr>
+<td>Huang &amp; Yang 전문가 24%</td>
+<td>7</td>
+<td>[9.9, 42.3]</td>
+</tr>
+<tr>
+<td>우리 2.5 Pro 전문가 약 55</td>
+<td>16</td>
+<td>[34.3, 71.7]</td>
+</tr>
+</tbody>
+</table>
+<p>비짝 Fisher 정확 검정(양측, 문항 수 환산 근사):</p>
+<ul>
+<li>3.1 Pro(26) 대 DeepSeekMath-V2(19): p = 0.072. 대 Deep Think 금(20): p = 0.125. 대 3.0 Pro(20): p = 0.125. 대 Aletheia(약 29): p = 0.35.</li>
+<li>3.1 Pro(26) 대 Huang &amp; Yang 전문가(7): p &lt; 0.0001. 2.5 Pro(16) 대 Huang &amp; Yang(7): p = 0.033.</li>
+</ul>
+<p>해석: <strong>&quot;Huang &amp; Yang보다 낫다&quot;는 지지됩니다</strong>(전문가 점수 기준, 3.65배). 그러나 <strong>&quot;DeepThink 금메달 모델과 DeepSeekMath-V2를 앞선다&quot;와 &quot;Aletheia에 이은 2위&quot;는 30문항 비짝 근사에서는 구별되지 않습니다.</strong> 같은 문항에 대한 짝 비교는 문항별 점수가 있어야 하는데 비교 상대의 문항별 점수는 이 논문에도 공개 자료에도 없습니다. 짝을 맞추면 구간이 줄 수 있으나 방향(차이가 작은 쪽이 불확실)은 같을 것입니다.</p>
+<h3>1.4 같은 백본(2.5 Pro)에서 Huang &amp; Yang와의 비교</h3>
+<p>자동 채점 기준 우리 49.8(단일) / 55.2(결합) 대 Huang &amp; Yang 44.3: 차이 +5.5 / +10.9%p. Flash 10회 실행의 SD(4.89%p, §1.5)를 빌려 단일 실행끼리의 차이 SD = 6.9%p로 보면 z = 0.79 / 1.58로 구별되지 않습니다(SD는 백본이 다른 값을 빌린 가정). &quot;두 배 이상&quot;이라는 표현은 <strong>전문가 채점</strong>(약 55 대 24)에서만 나오고, 이 24는 Luong 외(2025)가 보고한 값이라 우리 쪽 전문가 채점과 채점자·실행이 다릅니다. 이 논문은 그 점을 따로 논하지 않습니다.</p>
+<p>Table 5(저자가 직접 돌린 Huang &amp; Yang 한 번)의 점수를 다시 계산하면 7점 14문항 + 0점 1문항 + 미완료(DNF) 15문항 = 98/210 = **46.7%**이고 그림 2의 44.3%와 2.4%p 다릅니다(다른 실행에서 온 값으로 보이나 출처 표기 없음).</p>
+<h3>1.5 3 Flash 10회 실행과 스윕은 잡음 안입니다 (부록 B.3, B.7)</h3>
+<p>부록 B.3의 3 Flash 10회 실행 95% t 구간 [49.1, 56.1]에서 평균 52.6, 표준오차 1.55, 실행 SD 4.89%p, 단일 실행의 95% 예측 구간 [41.0, 64.2]를 거꾸로 계산했습니다. 이 SD는 증명 표집과 채점 표집의 합이고 문항 집합의 표집 오차는 없습니다.</p>
+<ul>
+<li>표 8(깊이 L=1, 3, 6: 52.4, 58.1, 47.6)과 표 9(폭 K=2, 4, 8: 59.6, 58.1, 60.5)의 z(평균 52.6 대비): −0.04, 1.12, −1.02 / 1.43, 1.12, 1.61. <strong>모두 예측 구간 안</strong>입니다. 깊이 L=3과 L=6의 10.5%p 차이도 단일 실행 두 개의 차이 SD(6.9)로 z = 1.5입니다. 저자의 해석(&quot;단조 추세가 없고 잡음이 큼, 설정에 둔감&quot;)은 맞고, &quot;L=3이 최선&quot;이나 &quot;L이 크면 나빠진다&quot; 같은 읽기는 지지되지 않습니다.</li>
+<li>L=3, K=4의 58.1은 같은 설정의 10회 평균(52.6)보다 5.5%p 높고(z = 1.1) 이 설정 하나가 표 8, 9에 중복 사용됩니다.</li>
+<li>구간의 하한 49.1이 Huang &amp; Yang 자동 채점 44.3을 넘는다는 주장은 산술상 맞으나, 비교 상대는 실행 횟수가 한두 번이라 자체 분산이 없고 백본도 다릅니다(3 Flash 대 2.5 Pro).</li>
+</ul>
+<h3>1.6 저자가 공개한 3 Flash 실행은 논문의 3 Flash 값과 맞지 않습니다</h3>
+<p><code>release_results/proofbench_momus_final_001_030</code>(설정 <code>momus_exp_gemini3_flash_depth3_config.yaml</code>, 모든 역할 gemini-3-flash, L=3, K=4)의 30문항 점수 합은 <strong>144/210 = 68.6%</strong>(저장소 README는 평균 4.8/7, 통과 20/30)입니다.</p>
+<ul>
+<li>논문의 3 Flash 단일 값 52.6(10회 평균)보다 15.97%p 높고 z = 3.26으로 <strong>단일 실행 95% 예측 구간 [41.0, 64.2]의 밖</strong>입니다. 같은 설정(L=3, K=4)의 표 8 단일 실행(58.1)보다는 10.5%p 높습니다(z = 2.1).</li>
+<li>문항 수준 부트스트랩 95%: [52.4, 83.8]. 통과(6점 이상) 20/30의 CP 구간 [47.2, 82.7].</li>
+<li>가능한 설명(확인 불가): 채점 표본 변동, 3.0 Flash 프리뷰 모델 버전 차이(API 로그에 <code>gemini-3-flash</code>와 <code>gemini-3-flash-preview</code> 둘 다 있음, 2,055건과 638건), 저장소 코드와 논문 실험 코드의 차이(<code>04</code> D3–D5), 문항을 세 날에 걸쳐 나눠 돌린 &quot;unified&quot; 패키지(메타데이터 시작 시각이 2026-02-27, -28, -03-01에 흩어져 있고 문항 18은 UNSOLVED로 기록됨). 어느 것이든 <strong>공개 결과가 논문 표의 어느 값에도 해당하지 않으므로, 논문 수치를 이 공개 결과로 재현할 수 있다고 인용하지 않습니다.</strong></li>
+</ul>
+<h2>2. 비용 회계</h2>
+<h3>2.1 표 10과 그림 2의 산술은 맞습니다</h3>
+<p>문항당 비용 = 총비용/30: 2.5 Pro 단일 평균 20.44(두 실행 20.25, 20.63), 결합 40.88(그림 2: 40.87), 3.0 Pro 단일 15.56, 결합 31.12, 3 Flash 단일 3.06, 결합 6.12. 결합 = 두 실행의 합, 그림 2의 값과 일치(<code>cost_vs_fig2</code>). &quot;Huang &amp; Yang 대비 약 90% 절감&quot;은 371달러 대비 31.12달러에서 91.6%, 40.87달러에서 89.0%로 일치합니다.</p>
+<p>그러나 <strong>같은 지불로 얻는 점수가 아닙니다.</strong> 3 Flash 점(52.6 @ 3.06)은 10회 평균이고, 결합 점은 두 실행의 비용을 모두 지불한 값입니다. 문항당 비용이 점수가 낮은 문항(4/7 이하로 끝나는 문항)에서 훨씬 큽니다(§3.4, 공개 실행: 비용 상위 8문항이 전체 비용의 56.7%).</p>
+<h3>2.2 경쟁 방법의 비용은 최대 허용량에서 계산한 추정입니다 (부록 C.3)</h3>
+<ul>
+<li>Huang &amp; Yang: 32,000 토큰 × 30라운드 × 2호출 × 100실행 × 10달러/백만 토큰 = <strong>1,920달러</strong>(최대 허용량). 본문의 372달러는 &quot;실제로 관찰한 더 낮은 비용을 100회 반복으로 외삽&quot;한 값입니다(그림 2의 371달러와 1달러 차이). 측정값이 아닙니다.</li>
+<li>DeepSeekMath-V2: 16 × 64 × 64 = 65,536호출 이상, 호출당 128K 토큰이면 8.39×10⁹ 토큰. 3,000달러는 가장 가까운 호스팅 모델(DeepSeek 3.2)의 단가로 환산한 것인데, 8×10⁹ 토큰에서 3,000달러면 암묵 단가는 0.375달러/백만 토큰입니다. <strong>상한 예산이 곧 실제 지출은 아닙니다.</strong> 저자도 &quot;최대 예산&quot;임을 쓰지만 초록과 그림 1, 2에서는 같은 막대 위에 놓입니다.</li>
+<li>우리 쪽 비용이 실제 청구액이고 경쟁 쪽이 상한 추정이므로 &quot;수 자릿수 저렴&quot;(초록)의 비교 비율은 편향이 있습니다. 같은 척도(우리도 허용 상한 기준: 3 Flash 3 라운드 × 폭 4 × 증명 단계…)로 쓰면 격차가 줄 것입니다.</li>
+</ul>
+<h3>2.3 공개 로그로 3 Flash 단일 실행의 비용을 다시 계산했습니다</h3>
+<p>공개 결과의 로그 &quot;Token Usage&quot; 블록을 합산했습니다(API 호출 2,693건 중 2,055건에 사용량 기록, 나머지는 사용량 없음).</p>
+<ul>
+<li>프롬프트 12.44M, 출력 4.37M, 사고 27.72M, 캐시 1.83M 토큰.</li>
+<li><strong>가정</strong>(논문과 저장소에 단가 없음, 확인하지 않음): 입력 0.50, 출력 3.00(사고 토큰 포함), 캐시 입력 0.05 달러/백만 토큰이면 <strong>약 101.6달러, 문항당 3.39달러</strong>. 논문 표 10의 3 Flash 단일 실행(93.60, 89.86달러)의 1.11배입니다. 사용량이 기록되지 않은 호출이 있으니 하한에 가깝고, 단가 가정에 따라 달라지지만 <strong>3 Flash 비용 약 3달러/문항이라는 주장은 공개 로그와 크기가 맞습니다.</strong></li>
+<li>문항별: 최소 0.40, 중앙값 2.24, 최대 9.27달러. 호출 25회 이하로 일찍 끝난 문항이 9개이고 상위 8문항이 비용의 56.7%. 통과(6점 이상) 한 문항당 5.08달러.</li>
+</ul>
+<h2>3. Cognitive Well의 증거</h2>
+<h3>3.1 Huang &amp; Yang 재실행 (부록 B.4, 표 5, 6)</h3>
+<ul>
+<li>표 5: 저자가 돌린 한 번의 실행에서 HY 파이프라인이 낸 풀이 15개 중 자동 채점 7점 14개, 0점 1개(PB-Adv-011), 완료 못한 문항 15개. **거짓 통과는 15개 중 1개(6.7%, Wilson [1.2, 29.8])**입니다. 이는 동기가 된 Luong 외의 보고(&quot;28/30 문항에서 5회 연속 7/7 후 다수가 오답&quot;)와 크게 다르고, 저자는 &quot;ProofAutoGrader는 Luong 외가 본 거짓 양성을 다 드러내지 못한다&quot;고 설명합니다. 즉 <strong>이 논문의 직접 재현에서는 HY에서 Cognitive Well이 1건</strong>이고, 광범위한 발생의 근거는 다른 논문의 숫자입니다.</li>
+<li>표 6: 그 한 풀이를 HY 검증기가 20회 독립 검증했을 때 전체 6/20 수락(Wilson [14.5, 51.9]), 자백 문장을 지운 버전 0/20([0, 16.1]). Fisher 정확 p = 0.020(양측)이지만 한 문항, 한 프롬프트의 반복이고 20회는 독립 표본이 아닙니다. 결론(&quot;채점 프롬프트의 지시 따르기 문제이며 보상 해킹&quot;)은 한 사례에서의 해석입니다.</li>
+</ul>
+<h3>3.2 문맥 오염 절제 (부록 B.8): &quot;67% 실패&quot;는 잡음 수준입니다</h3>
+<p>보고 값: 추측 73개, 고립 증명 성공 30/73(41.1%, Wilson [30.5, 52.6]), 부모 문맥을 준 경우 25/73(34.2%, [24.4, 45.7]), 고립 성공 30개 중 20개가 문맥에서 실패(67%).</p>
+<ul>
+<li>두 조건은 <strong>짝 자료</strong>입니다. 25 = 둘 다 성공 10 + 문맥에서만 성공 15(유도값: 30−20 = 10, 25−10 = 15)입니다. 즉 <strong>문맥을 주었을 때만 성공한 추측이 15개</strong>이고 고립에서만 성공한 것은 20개입니다.</li>
+<li>정확 McNemar(20 대 15): <strong>p = 0.50</strong>. 절대 차이 −6.8%p의 표본 오차 안입니다.</li>
+<li>문맥 효과가 없다고 해도 온도 1.0의 증명기·채점기는 재실행마다 결과가 바뀝니다. 두 조건의 합동 성공률 0.377을 쓰면 고립 성공 30개 중 문맥에서 실패하는 기대 수는 30 × 0.623 = <strong>18.7개</strong>이고, 20개 이상 실패할 확률은 0.39입니다. <strong>67%라는 숫자는 문맥 효과 없이도 기대되는 수준</strong>입니다.</li>
+<li>설계상 문제: 고립 조건이 &quot;배치 실행에서 기록된 결과&quot;라면 같은 조건의 재실행 대조가 없어 선택된(성공한) 사례의 평균 회귀가 섞입니다. 73개는 30문항에서 나온 군집이고 군집 보정이 없습니다. 길이를 맞춘 중립 문맥 대조는 저자가 &quot;하지 않음&quot;을 인정합니다. <strong>결론: 이 절제는 &quot;문맥 오염이 Cognitive Well의 원인&quot;을 지지하지 않습니다</strong>(반증도 아닙니다).</li>
+</ul>
+<h3>3.3 추측 제거 절제 (§3.5, 그림 3, 그림 6)</h3>
+<ul>
+<li>그림 3과 6은 문항 2개와 12개의 점수 궤적(원래 7/7이었던 문항들)입니다. 추측을 빼면 6개가 0점으로 끝났다는 서술은 방향 증거이지만 선택된(성공한) 문항에서의 관찰입니다.</li>
+<li>토큰 일치 절제(2.5 Pro, 전체 PB-Adv): 추측 없음 34.3%(72/210) 대 전체 약 55%. 차이 20.7%p, Flash 변동을 빌려 z = 3.0(p = 0.003). <strong>방향은 지지</strong>됩니다. 단서: 비교 상대의 55%가 단일 실행(49.8)인지 결합(55.2)인지 불명, 추측 없음 쪽은 문제당 최대 2.1M 토큰을 쓸 수 있게 하고(전체 파이프라인의 가장 어려운 문항 예산), 두 쪽 모두 한 번 실행, 한 백본입니다.</li>
+</ul>
+<h3>3.4 공개 실행에서 본 내부 채점기의 수락과 외부 채점 (우리 계산)</h3>
+<p>공개 로그에는 내부 채점 결과가 남아 있습니다(<code>extract_release.py</code>). 내부 수락을 두 가지로 정의했습니다.</p>
+<ul>
+<li><strong>엄격:</strong> 서로 독립 3회 채점이 모두 7/7(로그 &quot;Solution is perfect (all grades 7/7)&quot;)로 조기 종료한 문항 18개.</li>
+<li><strong>느슨:</strong> 위 18개 + 후처리 단계가 고른 풀이의 3회 채점 평균이 6 이상인 문항 4개(010: 7.0, 021: 6.67, 027: 7.0, 030: 6.0) = 22개.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>정의</th>
+<th>내부 수락</th>
+<th>외부(ProofAutoGrader) 6점 이상</th>
+<th>외부 0–1점(거짓 수락)</th>
+<th>거짓 수락 비율(Wilson)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>엄격</td>
+<td>18</td>
+<td>16</td>
+<td>2(문항 11, 24)</td>
+<td>11.1% [3.1, 32.8]</td>
+</tr>
+<tr>
+<td>느슨</td>
+<td>22</td>
+<td>17</td>
+<td>5(11, 24, 10, 21, 30)</td>
+<td>22.7% [10.1, 43.4]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>조기 수락(호출 25회 이하) 9문항은 외부 6점 이상이 9/9이고, 더 많은 호출(추측 단계 포함) 뒤에 수락한 엄격 수락 9문항 중 2개(011, 024)가 0–1점입니다. 어려운 문항일수록 수락이 더 의심스럽습니다(표본이 작아 구간은 넓음).</li>
+<li>평균 5.33점(수락 미달)인 문항 6, 23도 외부 0점입니다. 반대로 내부 미수락인 문항 003, 005, 012는 외부 7점입니다(채점기가 엄격하다는 저자 설명과 일치).</li>
+<li>해석: <strong>논문의 파이프라인이 Cognitive Well을 &quot;해소&quot;한다는 주장의 반대 증거는 아니지만, 공개된 3 Flash 실행에서 내부 수락의 9–23%가 외부 채점에서 0–1점</strong>이었습니다. 내부 채점기와 외부 채점기가 모두 Gemini 계열이고 외부 채점기도 오류가 있을 수 있어(전문가 채점 없음) 이 수치는 &quot;외부 채점기와의 불일치&quot;이지 정오가 아닙니다. 문항 24(내부 3회 7점, 외부 0점)와 010(후처리 후 7, 7, 7, 외부 0점)이 저자 서술의 전형에 해당합니다.</li>
+<li>비용은 풀이가 어려울수록 늘고 어려운 문항에서 실패가 몰립니다: 비용이 가장 큰 8문항 중 외부 6점 이상은 2개(5, 12)입니다(그림 <code>own_release_run.png</code>).</li>
+</ul>
+<h2>4. GraderBench (§3.4, 표 1, 2)</h2>
+<ul>
+<li>정확도 Wilson 95%(자료점 1,000 가정): Gemini 2.5 Pro 44.3 [41.2, 47.4], Momus 28.1 [25.4, 31.0], o3 54.0, Momus + 파이프라인 풀이 49.8 [46.7, 52.9], Deep Think IMO 금 50.2. 비짝 z: Momus + 풀이 대 Gemini 2.5 Pro = 2.46, 대 o3 = −1.88, 대 Deep Think 금 = −0.18. &quot;최고 채점기와 경쟁적&quot;은 구별 불가이고 1,000개는 30문항의 AI 풀이라 군집(문항당 약 33개)이 있어 실제 구간은 더 넓습니다.</li>
+<li><strong>표 2의 FPR와 FNR는 분모(사람 점수 ≤5와 ≥6의 개수)를 적지 않았습니다.</strong> 음성 500개로 가정하면 FPR의 Wilson은 Momus 17.2 [14.1, 20.8], ProofAutoGrader 31.7 [27.7, 35.8], Momus + 풀이 26.9 [23.1, 30.8]이고 Momus 대 ProofAutoGrader의 z = −5.3(음성 100개여도 −2.4)이라 방향은 견고합니다. FNR 26.1 대 6.2도 같습니다.</li>
+<li><strong>&quot;파이프라인 안에서 Momus가 ProofAutoGrader보다 낫다&quot;는 데이터가 없습니다.</strong> 본문은 &quot;Momus + 풀이가 GraderBench에서는 낫지만 파이프라인에서는 더 나쁘다&quot;고 쓰는데(§3.4), 이를 보인 실험 표가 없고 ProofAutoGrader를 종료 규칙으로 넣은 파이프라인 실행도 없습니다. 이 서술은 저자의 관찰로 인용해야 합니다.</li>
+<li>각주 7의 합친 범주 정확도: ProofAutoGrader 73.5, Momus + 풀이 72.0, Momus 53.7.</li>
+</ul>
+<h2>5. 다른 벤치마크, 백본, 프롬프트 비교</h2>
+<ul>
+<li><strong>표 3(3 Flash 파이프라인 대 단일 호출 기준선):</strong> IMO-AnswerBench 91.3 대 Gemini 3 Pro 83.2: 차이 8.1%p, 비짝 z = 3.4(n=400). ProofBench 80.3 대 66.7: 13.6%p, z = 2.6(n=145) 또는 4.4(n=400). <strong>방향은 분명</strong>합니다. 그러나 기준선은 단일 호출이고 이쪽은 다단계 파이프라인(AnswerBench 400문항에 약 1,000달러, 문항당 2.5달러)이라 <strong>계산량이 맞춰진 비교가 아닙니다.</strong> &quot;모든 기준선을 앞선다&quot;는 &quot;같은 비용의 기준선과 비교&quot;가 아닙니다. 기준선 수치는 QED-Nano 블로그에서 가져왔고 채점 조건이 같은지 본문에서 확인할 수 없습니다.</li>
+<li><strong>표 4(백본 일반화):</strong> Opus 4.6 23.8 → 85.7, DeepSeek-V3.2 15.2 → 66.7. 모두 단일 실행(정수 점수), 문항 30개 구간 ±15–25%p. 이득의 크기(+51 ~ +62%p)가 구간 폭보다 훨씬 커서 방향은 지지되나, &quot;Graded 열&quot; 누락으로 문항 수를 확정할 수 없습니다. 기반 호출 대비 파이프라인은 수십~수백 배의 호출을 씁니다(공개 로그: 3 Flash 문항당 18–200호출).</li>
+<li><strong>표 7(PB-Basic, 풀이자 프롬프트 비교, 30문항 × 4회):</strong> Momus 5.10 대 HY 4.92, 차이 0.18점(척도의 2.6%). 문항별 차이의 SD가 0.48점 이하여야 유의한데(30문항, t 임계 2.05), 0–7 척도에서 비현실적이므로 유의하지 않습니다. 저자의 결론(&quot;프롬프트가 아니라 채점·추측·문맥 분리가 이득의 원천&quot;)은 이 부분에서 일관되나, 각 요소의 개별 기여는 추측 제거 절제(§3.3)에만 있고 채점기 요소와 문맥 분리를 따로 뺀 절제는 없습니다.</li>
+</ul>
+<h2>6. 수락 규칙의 오수락과 선택 한계 (우리 해석)</h2>
+<p>이 논문의 종료 규칙은 &quot;독립 3회 채점이 모두 7/7이면 수락&quot;입니다. 수락 후 정답일 확률(정밀도)이 성능의 한계를 정합니다. 공개 실행에서 엄격 수락의 정밀도는 16/18 = 88.9%, 느슨 수락은 17/22 = 77.3%였습니다(§3.4). 이 값은 <code>../prm_verify_step/</code>, <code>../training_verifiers/</code>가 보인 &quot;큰 N에서는 AUC가 아니라 점수 최상단의 정밀도가 정한다&quot;와 같은 구조이고, 수락 문턱을 7/7로 높이는 것(엄격함)이 그림 3의 &quot;6/7이면 멈춤&quot; 실패를 막는 직접 수단입니다. 이 논문이 새로 제시하는 것은 문턱이 아니라 <strong>문턱을 넘은 뒤가 아니라 멈춘 풀이에서 하위 주장을 뽑아 새 문맥에서 검증하는 단계</strong>입니다.</p>
+<h2>7. 이 분석의 한계</h2>
+<ul>
+<li>전문가 채점과 3.1 Pro, Opus, DeepSeek의 문항별 결과가 공개돼 있지 않아, 헤드라인(C1–C3)의 구간은 문항 수 환산 근사(비짝)입니다.</li>
+<li>§3.4의 내부 수락 정의는 로그 문자열에서 뽑은 것이고 후처리 단계가 없는 문항(003, 005, 009, 012, 015, 018)은 &quot;반환된 원본 풀이&quot;의 3회 채점 점수가 로그에 일관되게 없어 느슨 정의에서 제외했습니다.</li>
+<li>토큰 단가는 가정입니다. 사용량이 기록되지 않은 호출이 있습니다.</li>
+<li>공개 결과의 단일 실행이 논문 실행과 같은 코드·모델 버전인지 확인하지 못했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조</h1>
+<p>대상: <code>princeton-pli/momus-imo-solver</code> 커밋 <code>83aab24</code>(2026-03-02, MIT), 논문 v2 알고리즘 1–4와 부록 C.1. 코드는 정적으로만 읽었고 실행, 설치, 모델 호출은 하지 않았습니다. 주 파일은 <code>imo_solver/agents/momus_core_agent.py</code>(2,108줄)와 설정 <code>config/momus_exp_gemini3_flash_depth3_config.yaml</code>, <code>momus_exp_gemini3_pro_depth3_config.yaml</code>, <code>momus_config.yaml</code>(2.5 Pro)입니다.</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td>Phase I 병렬 풀이자 K=4</td>
+<td><code>num_parallel_solvers: 4</code>(3.x 설정, 로그 &quot;Step 1 - Solver k/4&quot;)</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>수락: 독립 3회 채점이 모두 7/7</td>
+<td><code>success_threshold: 7</code>, <code>rule2_verification_count: 3</code>(코드 기본값은 2이지만 설정이 3), 로그 &quot;Independent Grade 3/3&quot;</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>외곽 반복 3회(L=3)</td>
+<td><code>max_outer_loops: 3</code>(depth3 설정)</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>후처리: 병렬 재작성 2회, τe=6</td>
+<td><code>num_rewriters: 2</code>, <code>target_grade: 6</code>, <code>conjecture_proven_threshold: 6</code>, <code>post_enhancement_trigger_count: 3</code></td>
+</tr>
+<tr>
+<td>M5</td>
+<td>상위 2개 풀이에서 추측 추출(알고리즘 1 17행)</td>
+<td><code>num_top_solutions: 2</code></td>
+</tr>
+<tr>
+<td>M6</td>
+<td>온도: 2.5 Pro 풀이 0.6, 검증 0.1 / 3.x 전 역할 1.0</td>
+<td>2.5 Pro 설정 0.6/0.1, 3.x 설정 모두 1.0</td>
+</tr>
+<tr>
+<td>M7</td>
+<td>증명되지 않은 보조 재료는 처음부터 증명해야 함(&quot;Source Hygiene&quot;)</td>
+<td>프롬프트 <code>momus_prompts.yaml</code> 20행</td>
+</tr>
+<tr>
+<td>M8</td>
+<td>예산 소진 시 &quot;찾은 최선&quot;을 반환</td>
+<td>로그 &quot;Returning original base pipeline solution&quot;</td>
+</tr>
+<tr>
+<td>M9</td>
+<td>C와 ¬C 모두 증명 시도, 하나만 통과하면 기억에</td>
+<td><code>_resolve_conflicts</code>(양쪽 모두 통과하면 둘 다 폐기하는 규칙을 더함, D1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 D1–D8</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>알고리즘 1·3: 추측 증명 임계 τ = 7(알고리즘 3의 <code>g ≥ τ ∧ g_neg &lt; τ</code>). 부록 B.8은 &quot;통과 기준 5/7이 파이프라인의 추측 검증 임계&quot;라고 따로 씀</td>
+<td><code>conjecture_grade_threshold: 5</code>. 양쪽 모두 5 이상이면 &quot;환각&quot;으로 둘 다 폐기, 한쪽만 5 이상이면 채택(<code>_resolve_conflicts</code>, 1320–1375행). 알고리즘 3의 &quot;모호(Ambiguous)&quot; 실패 기록 <code>C_fail</code>에 해당하는 장치는 없고 그냥 버림</td>
+<td>논문 안에서 τ가 7과 5로 엇갈립니다. 코드가 B.8과 일치(5). 알고리즘 1의 τ=7은 코드에서 후처리 임계(6)나 수락 임계(7)로만 나타남. 추측 증명 통과 기준이 낮아 오수락 위험이 늘 수 있으나(5/7은 &quot;중대한 결함이 없지는 않은&quot; 점수), 영향은 실험으로만 확인 가능</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>알고리즘 1 24–25행: Phase III는 풀이자 K−1개에 문맥을 주고 1개는 문맥 없이 총 K=4</td>
+<td><code>num_final_parallel_solvers: 5</code>(depth3 설정). <code>_final_parallel_solve</code>가 이 수를 씀</td>
+<td>최종 풀이 수가 4가 아니라 5(비용과 다양성이 약간 다름)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>알고리즘 4: 어려운 문제는 두 파이프라인을 병렬로 돌리고 Judge 페르소나로 결합(&quot;Combined&quot;). 그림 2, 1의 3.0 Pro 64.8, 2.5 Pro 55.2가 이 결과</td>
+<td>결합 에이전트 없음. <code>run_momus_parallel_batch.py</code>의 병렬은 <strong>문항 사이</strong> 병렬(workers)이고 한 문제를 두 번 돌려 합치지 않음. 코드의 &quot;pick_best&quot;는 정제용 이전 풀이 선택(<code>_momus_pick_best_previous_solution</code>)</td>
+<td>논문의 결합 점수(그림 1, 2)는 공개 코드로 재현되지 않습니다. 공개 결과도 단일 실행입니다</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>부록 C.1: 답 처리기(LazyPhrasing)에만 Gemini 2.5 Flash를 씀</td>
+<td>3.x 설정에서는 <code>answer_processor</code>, <code>quality_checker</code>, <code>conjecture_parser</code>, <code>parser</code>까지 모두 <code>gemini-3-flash</code>/<code>gemini-3-pro</code>(주석 &quot;ALL ROLES USE GEMINI-3-FLASH&quot;). 2.5 Pro 설정만 <code>gemini-2.5-flash-native</code></td>
+<td>3.x 실험은 보조 역할도 같은 모델입니다. 비용(공개 로그: answer_processor 호출 4–47회/문항)에 포함</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>부록 C.1: 추측 추출은 후보 증명에서 &quot;가장 하중을 받는 문장 k=3개&quot;</td>
+<td>프롬프트는 &quot;가능한 한 적은 추측&quot;, 비판 목록은 &quot;풀이당 2–3개 항목&quot;, 추측 수에 3개 상한이 없음. 공개 로그의 추출기 호출은 문항당 2–8회</td>
+<td>상한 k=3은 코드·프롬프트에서 찾지 못함</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>알고리즘 1: Phase I은 L0회의 초기 반복 후 검증 성공이면 반환</td>
+<td><code>max_solver_grader_rounds: 2</code>와 <code>min_grade_for_phase2: 5</code>(최고 점수가 5 미만이면 Phase II로 가지 않고 재시도, 149–150행)가 추가</td>
+<td>알고리즘 1에 없는 게이트</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>알고리즘에 없음</td>
+<td><code>_check_self_contained</code>(품질 검사기 LLM 호출)가 추측의 자기완결성을 걸러냄(1287행). 공개 로그에 <code>quality_checker</code> 호출 1–6회/문항</td>
+<td>논문 설명(§2.2, 알고리즘 3)에 이 필터가 없음</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>표 10의 3.1 Pro, Opus 4.6, DeepSeek 비용, 표 4의 해당 실행</td>
+<td>3.1 Pro, Opus, DeepSeek 설정·결과 없음. 설정은 2.5 Pro(<code>momus_config.yaml</code>, <code>momus_exp_gemini25pro_native_config.yaml</code>), 3 Pro, 3 Flash만</td>
+<td>헤드라인(3.1 Pro 87.6%/91.4%, 약 9달러)은 공개 코드·결과로 확인 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 결과 파일 대조</h2>
+<p><code>release_results/proofbench_momus_final_001_030</code>(3 Flash, depth3 설정)을 <code>extract_release.py</code>로 읽은 결과(<code>03</code> §1.6, §2.3, §3.4):</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>공개 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>3 Flash 단일 값 52.6(10회 평균, 그림 2), 같은 L=3, K=4 설정의 표 8 단일 실행 58.1</td>
+<td><strong>68.6%</strong>(144/210), 통과 20/30. 논문 값의 예측 구간(41.0–64.2) 밖(z = 3.26)</td>
+</tr>
+<tr>
+<td>R2</td>
+<td>3 Flash 단일 실행 비용 약 3.06달러/문항(총 89.86–93.60달러)</td>
+<td>로그 토큰에 가정 단가를 적용하면 약 101.6달러(3.39달러/문항). 크기 일치</td>
+</tr>
+<tr>
+<td>R3</td>
+<td>문제당 호출은 풀이·채점·추측의 단계 구조</td>
+<td>문항당 API 호출 18–200회, 일찍 수락된 문항은 약 20회, 후처리까지 가면 100–200회</td>
+</tr>
+<tr>
+<td>R4</td>
+<td>수락 규칙(3회 독립 7/7)이 틀린 풀이를 막는다</td>
+<td>엄격 수락 18개 중 2개(11, 24)가 외부 0–1점. 느슨 수락 22개 중 5개</td>
+</tr>
+</tbody>
+</table>
+<p>설정이 논문 실험과 같은지(특히 3 Flash의 모델 버전: 로그에 <code>gemini-3-flash</code> 2,055건과 <code>gemini-3-flash-preview</code> 638건)는 확인하지 못했습니다.</p>
+<h2>4. 재현에 필요한 것 (실행하지 않음)</h2>
+<ul>
+<li>설치(<code>pip install -e .</code>), Gemini API 키, 문항 30개 × 문항당 약 18–200호출. 3 Flash 한 번 실행은 가정 단가로 약 100달러, 소요 시간은 문항별 실행 시간의 합이 약 24.8시간입니다(공개 실행은 두 줄로 병렬이라 시작부터 끝까지 달력상 약 32시간, 중간 공백 포함). 승인과 API 호출이 필요한 R로 05에 둡니다.</li>
+<li>코드에 3.1 Pro, Opus, DeepSeek 설정이 없으므로 헤드라인 재현은 설정 작성이 먼저입니다.</li>
+</ul>
+</section></body></html>
