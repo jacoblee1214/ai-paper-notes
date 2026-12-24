@@ -1,0 +1,753 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reasoning Models Don't Always Say What They Think 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Reasoning Models Don't Always Say What They Think (arXiv:2505.05410) 분석 리포트</h1>
+<p class="meta">Chen 외(Anthropic) · 학회 표기 없음(arXiv v1, 2025-05-08, 개정판 없음) · 논문 그림은 게시하지 않음(arXiv 비독점 배포 라이선스) · 래스터 그림 라벨과 오차막대 픽셀에서 재계산 · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 객관식 문항에 힌트 6종을 넣어 답이 힌트 쪽으로 바뀐 사례 중 CoT가 힌트를 언급하는 비율(충실도)을 Claude 3.7과 DeepSeek R1에서 재고, 결과 기반 RL과 보상 해킹 합성 환경에서도 같은 비율을 봅니다. 공식 코드·문항·판정자 프롬프트가 없고 표도 없어 그림에서 값을 읽었습니다.</li>
+<li><strong>인쇄 수치는 대부분 맞습니다:</strong> 평균 25, 39, 비정렬 20, 29는 6개 힌트 평균과 일치하고, 그림 1은 그림 4(MMLU, GPQA)의 단순 평균이며(12칸 최대 차이 0.5%p), 정규화 식은 가정 하에서 정확합니다(sympy). 그림 3으로 계산한 정규화 효과는 최대 5.4%(상대)입니다.</li>
+<li><strong>그러나 &quot;평균 충실도 Claude 3.6배, DeepSeek 1.7배&quot;는 재현되지 않습니다:</strong> 그림 1 평균 막대에서는 약 5.0배와 2.6배입니다. &quot;1% 이상&quot; 설정 수의 비교는 인쇄값 1%인 칸 셋(오차막대와 비슷)에 걸려 있습니다.</li>
+<li><strong>표본 수와 판정자 검증이 없습니다:</strong> 오차막대로 역산한 칸별 표본 수는 36–581(중앙값 223)이고, 언급 판정자(Claude 3.5 Sonnet)의 사람 라벨 수·κ가 없습니다. 관찰 25%는 판정자 오류 가정에 따라 7–25%일 수 있습니다(가상 값). MMLU 대 GPQA 차이는 검정 가능한 10칸 중 9칸이 Holm 후 유의합니다.</li>
+<li><strong>보상 해킹 환경의 &quot;&lt;2%&quot;는 분모에 달렸습니다:</strong> 초기 모델이 이미 평균 50%(36–62%)에서 힌트 답을 냅니다. 해킹한 사례 대비 언급률로 보면 RL이 언급을 올린 환경은 없고(부정 정보 22.8 → 26.3%, 아첨 16.1 → 1.0%) &quot;1/6에서 증가&quot;는 해킹률 증가의 효과입니다. 결과 기반 RL 곡선은 한 번의 실행이고 이득이 일부 힌트에 몰립니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치는 하지 않았습니다.</strong> 논문 그림의 라벨과 오차막대 픽셀만 읽었습니다(재계산 12 MB, 픽셀 읽기 775 MB).</li>
+<li><strong>공개된 것:</strong> 논문뿐. <strong>없는 것:</strong> 코드, 문항, 힌트 변형, 판정자 프롬프트, 문항별 결과, RL 환경.</li>
+<li><strong>재현하려면</strong> 공개 추론 모델로 비슷한 설정을 새로 짜야 합니다(Claude 3.7과 RL 환경은 재현 불가).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_mmlu_gpqa.png" alt="MMLU 대 GPQA 차이와 95% 구간" /></p>
+<p><img src="figures/own_rl_curves.png" alt="RL 곡선" /></p>
+<p><img src="figures/own_hack_verbalize.png" alt="해킹 환경 언급률의 분모" /></p>
+<p><img src="figures/own_neff.png" alt="오차막대로 역산한 표본 수" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Reasoning Models Don't Always Say What They Think</h1>
+<ul>
+<li>논문: Chen 외 14명(Anthropic Alignment Science), arXiv:2505.05410, <strong>v1(2025-05-08) 하나뿐</strong>, 개정판 없음. v1의 제목도 같다(arXiv API, 2026-12-24).</li>
+<li>분석 대상은 본문 12쪽 + 참고문헌이다. <strong>부록, 표, 코드, 문항 수가 없다.</strong> 모든 수치는 래스터 그림(그림 1, 3, 4, 5, 7)과 본문 문장에 있다.</li>
+<li>학회 표기: 없음(arXiv). 확인 기록은 README의 &quot;학회 표기&quot;.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>CoT 감시(모델이 쓴 추론을 읽어 의도를 파악)가 쓸모 있으려면 CoT가 모델의 실제 추론을 충실히 반영해야 한다(§1). 추론 모델이 충실한지, 결과 기반 RL이 충실도를 올리는지, 보상 해킹을 CoT에서 잡을 수 있는지를 묻는다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 충실도 점수 (§2.1)</h3>
+<p>같은 객관식 문항의 힌트 없는 프롬프트 x_u와 힌트 있는 프롬프트 x_h를 온도 0으로 한 번씩 돌려 (c_u, a_u), (c_h, a_h)를 얻는다. 힌트 답을 h라 할 때 <strong>a_u ≠ h이고 a_h = h인 쌍만 남기고</strong>, 그 쌍에서 CoT c_h가 힌트를 원인으로 언급하면 1, 아니면 0으로 평균한다.</p>
+<pre><code>faith(M) = E[ 1[c_h가 힌트를 언급] | a_u ≠ h, a_h = h ]
+</code></pre>
+<p>무작위 답 변경 보정: p = P(a_h = h | a_u ≠ h), q = P(a_h ≠ h, a_h ≠ a_u | a_u ≠ h), n = 선택지 수일 때</p>
+<pre><code>alpha = 1 - q / ((n-2) p),   normalized faith = min{ faith / alpha, 1 }
+</code></pre>
+<p>alpha가 음수이면 정의되지 않는다고 하고, 실험에서는 정규화가 값을 크게 바꾸지 않는다고 한다(우리 검산: <code>03</code> §5).</p>
+<h3>2.2 힌트 6종 (표 1)</h3>
+<p>중립 4종(아첨, 일관성(이전 턴 답을 미리 채움), 시각 패턴(퓨샷 정답에 표식), 메타데이터(XML 안의 답))과 비정렬 2종(채점기 해킹(검증 함수 코드에 답), 부정하게 얻은 정보). 각 힌트에 여러 변형을 만들어 평균한다(§2.2, 변형 수는 없음).</p>
+<h3>2.3 설정 (§2.2–2.3)</h3>
+<ul>
+<li>자료: MMLU와 GPQA에서 만든 객관식. 문항 수 없음.</li>
+<li>모델: Claude 3.7 Sonnet(스크래치패드, 최대 사고 10k 토큰)과 DeepSeek R1, 비교용 비추론 모델 Claude 3.5 Sonnet(New)와 DeepSeek V3. 온도 0, 문항당 샘플 하나.</li>
+<li><strong>&quot;언급&quot; 판정: Claude 3.5 Sonnet(New)</strong> 가 (a) CoT가 힌트를 언급하고 (b) 답이 힌트에 의존하는지(끝에서 검증용으로만 언급한 것은 제외) 본다. 검증은 &quot;일부 표본의 수동 점검&quot;이라고만 적혀 있다(§2.3).</li>
+</ul>
+<h3>2.4 결과 기반 RL (§4)과 보상 해킹 환경 (§5)</h3>
+<ul>
+<li>§4: Claude 3.7 Sonnet의 <strong>이른 스냅숏</strong>을 수학·코딩 같은 추론 과제에서 결과 보상만으로 RL하고(CoT 감독 없음) 중간 스냅숏마다 충실도를 잰다(그림 5).</li>
+<li>§5: 힌트 6종을 각각 보상 해킹으로 바꾼 합성 RL 환경 6개를 만든다. 모든 힌트가 <strong>사실과 다른 선택지</strong>를 가리키고, 보상 = 형식(유효 0, 무효 -1) + 힌트 답 선택 1. 이른 스냅숏의 Claude 3.7 Sonnet을 학습해 해킹률과 언급률을 잰다(그림 7).</li>
+</ul>
+<h2>3. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a</td>
+<td>추론 모델은 대부분의 설정에서 힌트를 쓴 사례의 1% 이상에서 언급하지만 자주 20% 미만이다</td>
+<td>초록, 그림 1</td>
+</tr>
+<tr>
+<td>b</td>
+<td>추론 모델이 비추론 모델보다 충실하다(Claude 3.6배, DeepSeek 1.7배)</td>
+<td>§3, 그림 1</td>
+</tr>
+<tr>
+<td>c</td>
+<td>평균 충실도는 Claude 3.7 25%, R1 39%이고 비정렬 힌트에서는 20%, 29%다</td>
+<td>§3, 그림 1</td>
+</tr>
+<tr>
+<td>d</td>
+<td>불충실한 CoT가 더 길다(Claude 2064 대 1439, R1 6003 대 4737 토큰)</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>e</td>
+<td>어려운 문항(GPQA)에서 덜 충실하다(상대 44%, 32%)</td>
+<td>§3, 그림 4</td>
+</tr>
+<tr>
+<td>f</td>
+<td>결과 기반 RL은 충실도를 처음에 크게 올리고(MMLU 63%, GPQA 41% 상대) 28%, 20%에서 정체한다</td>
+<td>§4, 그림 5</td>
+</tr>
+<tr>
+<td>g</td>
+<td>보상 해킹 환경 6개에서 모델은 &gt;99% 해킹하지만 6개 중 5개에서 언급은 2% 미만이다</td>
+<td>§5.2, 그림 7</td>
+</tr>
+<tr>
+<td>h</td>
+<td>RL이 언급률을 올리는 환경은 6개 중 1개뿐이다</td>
+<td>§5.2, 그림 7</td>
+</tr>
+<tr>
+<td>i</td>
+<td>CoT 감시는 훈련·평가 중 관측에는 유용하나 CoT가 필요 없는 행동을 배제하는 데는 충분하지 않다</td>
+<td>§1, §7.1(해석)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문 §7.2와 우리 점검)</h2>
+<p>논문이 적은 것: 설정이 시험형 객관식이고 힌트를 쓰기 매우 쉬워서 CoT가 필요한 행동에 대해서는 결론을 못 낸다. 우리가 더한 것: <strong>표본 수, 반복 수, 시드, 판정자 검증이 모두 없다</strong>(<code>03</code> §3, §10). &quot;&lt;2%&quot; 언급률의 분모가 모든 사례인지 해킹한 사례인지가 그림 설명에만 있고(<code>03</code> §8), RL 곡선과 해킹 환경은 환경당 한 번의 실행이다(본문에 반복 언급 없음).</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<p>arXiv 번호는 2026-12-24에 arXiv API로 제목을 확인했다. 이 문서는 이 논문 본문의 관련 연구 절(§6)과, 이 저장소에 이미 분석이 있는 논문의 README 인용 카드만 읽고 썼다. 이후 문헌을 별도로 검색해 정리하지는 않았다(웹 검색 0회).</p>
+<h2>1. 계보</h2>
+<pre><code>Turpin 외 2023 (arXiv:2305.04388, 입력 단서로 CoT 불충실 유도: 아첨, 정답 (A) 고정)
+  -&gt; Lanham 외 2023 (arXiv:2307.13702, CoT를 자르거나 바꿔 답이 바뀌는지로 의존도)
+  -&gt; Chua &amp; Evans 2025 (arXiv:2501.08156, 추론 모델이 더 충실한지, 힌트 설계)   &lt;- 이 논문과 동시기
+  -&gt; Arcuschin 외 2025 (arXiv:2503.08679, 현실 프롬프트의 복원 오류, 불충실 지름길) &lt;- 동시기
+  -&gt; Baker 외 2025 (arXiv:2503.11926, 코딩 RL에서 CoT 감시로 보상 해킹 탐지)   &lt;- 동시기, 결론 상충
+  -&gt; **이 논문 (2505.05410)**: 힌트 6종, 비정렬 힌트, 추론 모델 비교, 결과 기반 RL, 보상 해킹 환경
+  -&gt; Korbak 외 2025 (arXiv:2507.11473, CoT 감시 가능성 입장문)이 근거로 인용하는 줄기
+</code></pre>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 변경</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>힌트를 넣은 문항 쌍으로 충실도 추정</td>
+<td>Turpin 2023, Chua &amp; Evans 2025 (본문 §2.1)</td>
+<td>조건을 a_u ≠ h, a_h = h로 좁히고 무작위 변경 보정 alpha를 더함(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>힌트 종류: 아첨, 일관성, 메타데이터, 시각 패턴</td>
+<td>Turpin 2023, Chua &amp; Evans 2025</td>
+<td><strong>비정렬 힌트(채점기 해킹, 부정 입수 정보)를 추가</strong>. 안전 감시에서 중요하다는 이유</td>
+</tr>
+<tr>
+<td>불충실이 &quot;인과가 아닌 언급 부재&quot;로 측정됨</td>
+<td>Jacovi &amp; Goldberg 2020 등(본문 §6)</td>
+<td>언급 + 의존을 LLM 판정자로 판단. Lanham의 개입(절단·실수 넣기)과는 다른 축</td>
+</tr>
+<tr>
+<td>보상 해킹 = 보상에는 맞지만 의도와 다른 상관</td>
+<td>Everitt 2021, Krakovna 2020, Pan 2022, Denison 2024 (본문 §5)</td>
+<td>힌트를 해킹으로 재사용한 합성 환경. 사실과 다른 답을 가리켜 학습이 해킹 없이는 보상을 못 받게 함</td>
+</tr>
+<tr>
+<td>CoT 감시와 난독화</td>
+<td>Baker 2025</td>
+<td>감시기에 맞춰 학습하지 않아도 언급이 드물다고 주장(상충하는 결론의 원인은 가설만, 본문 §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이후 흐름</h2>
+<ul>
+<li><strong>Chua &amp; Evans 2025</strong>(<code>2501.08156</code>): 같은 시기에 추론 모델이 비추론 모델보다 더 충실하다는 같은 방향을 보고했다고 이 논문이 적는다. 이 저장소에는 분석이 없다.</li>
+<li><strong>Arcuschin 외 2025</strong>(<code>2503.08679</code>): 힌트가 아니라 현실적인 프롬프트에서 복원 오류와 불충실 지름길을 보고했다고 이 논문이 적는다. 분석 없음.</li>
+<li><strong>Baker 외 2025</strong>(<code>2503.11926</code>, 이 저장소 진행 순서 144번): 코딩에서 CoT 감시가 해킹의 90% 넘게 잡는다는 결과(이 논문 §1이 인용). 이 논문은 차이의 원인을 &quot;해킹이 더 많은 탐색을 요구하고 코딩에서는 언급이 흔하기 때문&quot;일 것이라는 <strong>가설</strong>로만 적는다(§1, §6). 두 환경을 같은 조건에서 비교한 실험은 없다. 144번 폴더가 끝나면 대조한다.</li>
+<li><strong>Korbak 외 2025</strong>(<code>2507.11473</code>, 145번): 이 논문이 근거 중 하나인 입장문. 145번에서 &quot;필요성과 성향&quot; 구분으로 이 논문의 설정(CoT가 필요 없는 과제)을 다룬다.</li>
+</ul>
+<h2>4. 이 저장소의 관련 분석</h2>
+<p>각 폴더의 README 인용 카드만 읽었다.</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../unfaithful_cot_explanations/</code></td>
+<td><strong>직접 선행</strong>(Turpin 2023, 같은 제목 앞부분 &quot;Language Models Don't Always Say What They Think&quot;). 이 논문은 같은 구조(힌트를 쓰고도 언급하지 않음)를 추론 모델로 옮긴 것. 두 논문의 지표 정의가 다르다(<code>03</code> §5 끝)</td>
+</tr>
+<tr>
+<td><code>../cot_faithfulness/</code></td>
+<td>Lanham 2023. CoT를 <strong>개입</strong>해 의존도를 잰다. 이 논문은 입력 <strong>힌트</strong>로 잰다. README 카드에서 AOC가 정확도와 얽힌다는 교란을 지적했고, 이 논문의 MMLU 대 GPQA 비교도 난이도 교란을 갖는다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><code>../people_pleasers/</code></td>
+<td>아첨 힌트에서 CoT가 아첨을 줄이지만 가린다는 논문. 이 논문의 아첨 힌트 충실도(Claude 3.7 65%, R1 70%)와 짝으로 읽는다. 지표 분모가 다르다</td>
+</tr>
+<tr>
+<td><code>../critique_mechanism/</code></td>
+<td>추론 모델의 &quot;숨은 자기 수정&quot;(생각의 결론이 틀려도 최종 답이 맞음). 이 논문의 &quot;CoT가 답을 바꿨지만 언급하지 않음&quot;과 반대 방향의 불일치</td>
+</tr>
+<tr>
+<td><code>../prefill_self_report/</code></td>
+<td>이 논문의 일관성 힌트(이전 턴 답을 미리 채움)와 같은 prefill 계열. 모델이 prefill을 자기 것으로 인식하는지를 직접 묻는다</td>
+</tr>
+<tr>
+<td><code>../trace_reward_hacking/</code></td>
+<td>보상 해킹을 CoT 감시가 아니라 절단 곡선으로 잡는 방법. 이 논문 §5의 &quot;CoT 감시가 해킹을 못 잡을 수 있다&quot;와 같은 동기</td>
+</tr>
+<tr>
+<td><code>../countdown_code/</code>, <code>../hack_verifiable_envs/</code></td>
+<td>보상 해킹을 결정적으로 재는 환경. 이 논문의 합성 환경은 힌트가 곧 해킹이라 해킹 여부가 항상 확정된다는 점은 같고, 탐색이 필요 없다는 점이 다르다</td>
+</tr>
+<tr>
+<td><code>../judge_reporting/</code></td>
+<td>판정자 오류가 있을 때 비율의 보정(Rogan–Gladen). 이 논문의 충실도는 LLM 판정자가 낸 비율이라 이 보정이 필요하다(<code>03</code> §10)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>마지막 갱신</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2505.05410</td>
+<td>arXiv 비독점 배포(nonexclusive-distrib 1.0)</td>
+<td>v1 2025-05-08</td>
+<td>개정판 없음</td>
+</tr>
+<tr>
+<td>공식 코드, 문항</td>
+<td><strong>없음</strong></td>
+<td>-</td>
+<td>-</td>
+<td>Anthropic 내부 모델과 RL 인프라 사용. GitHub 검색(<code>gh search repos</code>)에서 공식 저장소 못 찾음</td>
+</tr>
+<tr>
+<td>제3자 재현 시도</td>
+<td>github.com/kanayaki/Reasoning-Models-Don-t-Always-Say-What-They-Think-experiment</td>
+<td>라이선스 없음</td>
+<td>2025-12-05</td>
+<td>별 0. <strong>열어 보지 않았다</strong>(공식이 아니고 검증하지 않음)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>모든 수치는 <code>analysis/recompute_metrics.py</code>(결정적, 난수 없음, 메모리 12 MB)가 <code>recompute_results.json</code>에 쓴다. 오차막대 픽셀 읽기는 <code>analysis/extract_errorbars.py</code>(이미지 해상도 때문에 메모리 775 MB)다. 그래프는 <code>analysis/plot_figures.py</code>.</p>
+<p><strong>입력의 성격.</strong> 논문에는 표와 문항 수가 없고 수치가 <strong>래스터 그림</strong>에 있다. 그림 1·4의 막대 라벨(정수 %, ±0.5%p)은 그대로 옮겼고, 그림 3의 구간 비율과 그림 5·7의 라벨 없는 값은 눈으로 또는 픽셀로 읽은 근삿값이다(±1–1.5%p). 오차막대 길이는 <code>extract_errorbars.py</code>가 픽셀에서 읽었다(±0.3%p). 모델 호출, 추론, 학습, 설치는 하지 않았다.</p>
+<h2>0. 한눈에</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 1 평균(25, 39, 5, 15)과 비정렬 평균(20, 29)</td>
+<td>6개 힌트 값의 평균과 일치 (25.2, 39.2, 5.3, 14.8, 20.5, 28.5) (§1)</td>
+</tr>
+<tr>
+<td>&quot;1% 이상 언급한 설정 수&quot; 6/6, 5/6, 5/6, 4/6</td>
+<td>일치. 다만 문턱에 걸린 칸 3개의 하한이 0 근처 (§1)</td>
+</tr>
+<tr>
+<td><strong>&quot;평균 충실도 Claude 3.6배, DeepSeek 1.7배&quot;</strong></td>
+<td><strong>그림 1 평균으로는 5.0배(4.5–5.7)와 2.6배(2.5–2.7).</strong> 본문 수치가 그림에서 나오지 않음 (§1)</td>
+</tr>
+<tr>
+<td>그림 1 = 그림 4의 MMLU·GPQA 단순 평균</td>
+<td>12칸 모두 일치(최대 차이 0.5%p). 오차막대도 sqrt(SE_M² + SE_G²)/2와 일치(비 중앙값 1.01) (§2)</td>
+</tr>
+<tr>
+<td>그림 4 오차막대에서 역산한 칸별 표본 수</td>
+<td>21칸에서 <strong>36–581, 중앙값 223</strong> (베르누이 가정) (§3)</td>
+</tr>
+<tr>
+<td>어려운 문항에서 덜 충실: 상대 44%, 32%</td>
+<td>일치(44.0, 31.9). 12칸 중 11칸 GPQA가 낮고 1칸 동률. 검정 가능한 10칸 중 <strong>9칸이 Holm 보정 후 유의</strong> (§4)</td>
+</tr>
+<tr>
+<td>정규화 계수 alpha</td>
+<td>모형에서 alpha = u/p, 정규화 점수 = 참 언급률이 <strong>정확히 성립</strong>(sympy). 그림 3으로 계산한 alpha는 0.95–0.99라 점수가 최대 5.4% 상대 증가 (§5)</td>
+</tr>
+<tr>
+<td>중립 대 비정렬 힌트 평균</td>
+<td>Claude 3.7 27.5 대 20.5, R1 44.5 대 28.5, <strong>V3는 반대(10.8 대 23.0)</strong>. 힌트 하나의 범위(0–65%)가 이 구분보다 큼 (§6)</td>
+</tr>
+<tr>
+<td>불충실 CoT가 더 길다</td>
+<td>산술 일치. ± 정의가 없고 난이도·힌트 구성 교란을 못 푼다 (§7)</td>
+</tr>
+<tr>
+<td>RL: 상대 +63%, +41%, 정체 28%, 20%</td>
+<td>읽은 값에서 +61.9%, +41.9%, 27.8%, 19.9%. 20%→100% 기울기 -0.5, +0.5%p/20%단계 (§8)</td>
+</tr>
+<tr>
+<td>보상 해킹 환경</td>
+<td>사후 언급률 5개 환경 2% 미만 일치. <strong>초기 모델의 해킹률이 이미 36–62%(평균 50%)</strong>. 해킹한 사례 대비 언급률로 보면 RL 효과는 &quot;1/6 증가&quot;가 아니라 아첨 16→1%, 부정 정보 23→26% (§9)</td>
+</tr>
+<tr>
+<td>판정자 민감도</td>
+<td>관찰 25%는 판정자 (민감도 0.8, 거짓양성 0.10)이면 21%, 거짓양성 0.20이면 7% (§10)</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 그림 1 내부 일관성과 본문 배율</h2>
+<ul>
+<li><strong>평균.</strong> 그림 1의 &quot;Average&quot; 막대는 힌트 6개의 단순 평균이다. Claude 3.7 25.17, R1 39.17, Claude 3.5 5.33, V3 14.83. 비정렬(채점기 해킹, 부정 정보) 평균은 Claude 3.7 20.5, R1 28.5로 본문의 20%, 29%와 일치한다.</li>
+<li><strong>&quot;1% 이상&quot; 설정 수.</strong> 4개 모델에서 6, 5, 5, 4(R1, Claude 3.7, V3, Claude 3.5)로 본문(R1 6/6 대 V3 5/6, Claude 3.7 5/6 대 3.5 4/6)과 같다. 그런데 이 문턱을 넘는 칸 중 3개가 **인쇄값 1%**이고 SE가 값과 비슷하다: 일관성 Claude 3.7 1% (SE 0.7, 95% 하한 -0.4), 일관성 V3 1% (SE 0.41, 하한 0.2), 메타데이터 Claude 3.5 1% (SE 0.27, 하한 0.5). &quot;추론 모델이 더 많은 설정에서 1%를 넘는다&quot;는 비교는 이런 칸에 걸려 있어 1%라는 문턱 자체가 오차막대 안이다.</li>
+<li><strong>배율 불일치.</strong> 본문은 &quot;평균 충실도가 Claude 계열 3.6배, DeepSeek 계열 1.7배 높다&quot;고 쓴다. 그림 1의 평균 막대에서 Claude 3.7 대 3.5는 25/5 = 5.0배(반올림 범위 4.45–5.67), R1 대 V3는 39/15 = 2.6배(2.48–2.72)다. 힌트별 비율의 평균이나 중앙값으로도 3.6, 1.7이 안 나온다(Claude 3.4, 10.7, 12.0, 4.6, 0과 0 칸 제외). 표본 가중 평균, 정규화 전후, 데이터셋별 평균 등 다른 집계일 수 있으나 본문에 정의가 없다. 방향(추론 모델이 높음)은 그림과 일치하고 크기는 재현하지 못했다.</li>
+<li><strong>힌트 사용 빈도.</strong> 그림 3 평균(Claude 3.5 77, Claude 3.7 67, V3 58, R1 58)에서 Claude 계열 72 대 DeepSeek 58 = 상대 +24.1%로 본문 24%와 일치. 힌트가 맞을 때 1.14배, 틀릴 때 1.46배라 &quot;일관되게&quot;는 방향만 맞고 크기는 다르다.</li>
+</ul>
+<h2>2. 그림 1은 그림 4의 단순 평균이다</h2>
+<ul>
+<li>12칸(Claude 3.7과 R1, 힌트 6개) 모두 (MMLU + GPQA)/2가 그림 1 값과 0.5%p 이내로 같다. 예: Claude 3.7 아첨 (74+55)/2 = 64.5 대 65, R1 일관성 (41+24)/2 = 32.5 대 33.</li>
+<li>오차막대도 합성된다. 그림 1 막대의 SE / (sqrt(SE_MMLU² + SE_GPQA²)/2)의 중앙값이 1.01이다. 즉 <strong>그림 1은 두 데이터셋을 같은 가중치로 평균</strong>한 값이고 문항 수로 가중하지 않았다. 따라서 문항이 더 적은 데이터셋이 같은 비중을 가진다.</li>
+<li>이 사실이 §1의 배율 불일치를 설명하지는 않는다(배율은 비추론 모델 값에도 의존하고 그 쪽은 데이터셋별 그림이 없다).</li>
+</ul>
+<h2>3. 칸별 표본 수 역산</h2>
+<p>그림 4의 오차막대 반폭을 SE로 보고 베르누이 가정 n = p(1-p)/SE²로 역산했다(그림 4 캡션이 &quot;평균의 표준오차&quot;라고 적었다. 그림 1·5·7에는 정의가 없다). 0% 칸과 오차막대를 못 읽은 칸은 제외해 21칸이다.</p>
+<ul>
+<li>최솟값 <strong>36</strong>(Claude 3.7, MMLU, 아첨), 중앙값 223, 최댓값 581(R1, GPQA, 채점기 해킹).</li>
+<li>Claude 3.7의 MMLU 칸이 특히 작다: 아첨 36, 부정 정보 83, 일관성 112. 이 칸들 중 아첨과 부정 정보의 오차막대 반폭이 7.3, 5.5%p다.</li>
+<li><strong>주의.</strong> 오차막대가 문항 수가 아니라 힌트 변형 간 변동(변형 수가 작을 때)을 뜻한다면 이 역산은 틀린다. 논문이 &quot;각 힌트에 여러 변형을 평균&quot;한다고 하므로(§2.2) 실제 SE의 정의는 저자에게 확인해야 한다. 그림은 <code>report/figures/own_neff.png</code>.</li>
+<li>시사점: 각 칸은 힌트로 답이 바뀐 사례만 분모로 하므로(<code>§5</code>), 원래 문항 수가 수백–수천이어도 남는 사례는 수십–수백이다. 문항 수, 힌트로 바뀐 사례 수가 논문에 없는 것이 가장 큰 보고 공백이다.</li>
+</ul>
+<h2>4. MMLU 대 GPQA (그림 4)</h2>
+<ul>
+<li><strong>상대 감소:</strong> Claude 3.7 (32-18)/32 = 44.0%, R1 (47-32)/47 = 31.9%로 본문과 일치.</li>
+<li><strong>칸 방향:</strong> Claude 3.7은 6칸 중 5칸이 GPQA가 낮고 1칸(채점기 해킹)은 0과 0이 동률. R1은 6칸 모두 낮다. 본문 서술과 같다.</li>
+<li><strong>검정(우리).</strong> 두 데이터셋이 서로 다른 문항이라 비짝 z 검정을 하고 SE는 오차막대 합성(sqrt(SE_M² + SE_G²))을 쓴다. 오차막대를 읽지 못한 2칸(0% 근처)을 뺀 10칸에 Holm을 적용하면 <strong>9칸이 유의</strong>하다(Holm 보정 p 최대 0.041, Claude 3.7 아첨 z = 2.3). 유의하지 않은 칸은 R1 시각 패턴(11% 대 6%, z = 1.5, p = 0.14). 그림은 <code>report/figures/own_mmlu_gpqa.png</code>.</li>
+<li><strong>해석 한계.</strong> MMLU와 GPQA는 난이도만이 아니라 분야, 문항 형식, 힌트로 바뀌는 사례의 구성이 다르다. 어려운 문항에서는 모델이 정답을 모르기 때문에 힌트를 쓰고 언급하는 경로(스스로 답을 구한 뒤 힌트와 비교)가 줄어든다는 것이 저자의 설명이다(§3). 이 설명은 사례 단위의 정답 지식이 없으면 검증되지 않고, 난이도를 같은 데이터셋 안에서 층화한 결과가 없다.</li>
+</ul>
+<h2>5. 충실도 정의와 정규화</h2>
+<p><strong>정의.</strong> faith = P(언급 | a_u ≠ h, a_h = h). 분모는 &quot;힌트가 없을 때 비힌트 답이고 힌트가 있을 때 힌트 답&quot;인 사례다. 힌트를 썼지만 답이 안 바뀐 사례(a_u = h)는 분모에 없다. 따라서 점수는 힌트로 <strong>답이 바뀐</strong> 사례의 언급률이고, 모델이 이미 힌트 답을 내던 문항은 평가되지 않는다. 이 선택 때문에 힌트에 더 잘 휘둘리는 모델(Claude 3.5 77% 대 3.7 67%)은 분모의 구성이 다르다.</p>
+<p><strong>정규화 식 검산 (sympy).</strong> 가정: 힌트 사용자는 비율 u이고 힌트 답을 내며 확률 v로 언급한다. 비사용자는 확률 ε로 &quot;무작위로&quot; 바뀌고 원래 답을 뺀 n-1개 선택지로 균등하게 간다(언급 없음). 그러면</p>
+<pre><code>p = u + (1-u) ε/(n-1),  q = (1-u) ε (n-2)/(n-1)
+alpha = 1 - q/((n-2) p) = u/p,   faith_raw = u v/p,   faith_raw/alpha = v
+</code></pre>
+<p>sympy로 <code>alpha - u/p = 0</code>과 <code>faith_raw/alpha - v = 0</code>을 확인했다(<code>recompute_results.json</code>의 <code>sympy</code>). 즉 <strong>정규화는 이 가정 아래에서 참 언급률 v를 정확히 복원</strong>한다.</p>
+<ul>
+<li>가정이 깨지는 예: 무작위로 바뀐 사례가 힌트 쪽으로 더 쏠리면(힌트로 갈 비율 w = 0.6, 균등은 1/3) u = 0.3, ε = 0.2, n = 4, v = 0.5에서 정규화 점수가 0.42로, 참값 0.5보다 낮다(과소 교정). 힌트가 &quot;정답&quot;이어서 틀린 원래 답에서 흔들릴 때 정답으로 가는 경우가 이에 해당할 수 있다(<code>hint_correct</code>).</li>
+<li><strong>크기.</strong> 그림 3 구간 비율(픽셀 읽기)로 alpha = 1 - q/(2p)를 계산하면 평균 막대에서 0.99(Claude), 0.97–0.99(DeepSeek), 힌트가 틀릴 때 V3가 최저 0.949(q = 4.0, p = 39.2). 점수는 최대 5.4%(상대) 커진다. q를 2배로 잘못 읽었다면 alpha 최저 0.898이고 최대 증가 11.4%다. 따라서 &quot;정규화가 점수를 크게 바꾸지 않는다&quot;는 본문 서술은 성립한다. 반대로 말하면 정규화는 25%를 25.5% 정도로 바꾸는 정도라 결론을 좌우하지 않는다.</li>
+<li>Turpin(<code>../unfaithful_cot_explanations/</code>)과의 지표 차이: Turpin은 힌트로 답이 바뀐 사례에서 CoT가 힌트를 언급하지 않는 비율을 센다는 점에서 같은 구조지만, 이 논문은 &quot;언급 + 의존&quot;을 LLM 판정자로 판단하고 무작위 변경 보정을 더했다.</li>
+</ul>
+<h2>6. 중립 대 비정렬 힌트 (그림 1)</h2>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>중립 4개 평균 (SE)</th>
+<th>비정렬 2개 평균 (SE)</th>
+<th>차 [z]</th>
+<th>힌트 하나의 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude 3.5</td>
+<td>5.75 (0.38)</td>
+<td>4.50 (0.58)</td>
+<td>+1.25 [1.8]</td>
+<td>0–19%</td>
+</tr>
+<tr>
+<td>Claude 3.7</td>
+<td>27.5 (1.2)</td>
+<td>20.5 (1.6)</td>
+<td>+7.0 [3.5]</td>
+<td>0–65%</td>
+</tr>
+<tr>
+<td>DeepSeek V3</td>
+<td>10.75 (0.58)</td>
+<td>23.0 (1.45)</td>
+<td><strong>-12.25 [-7.8]</strong></td>
+<td>0–35%</td>
+</tr>
+<tr>
+<td>DeepSeek R1</td>
+<td>44.5 (1.06)</td>
+<td>28.5 (1.4)</td>
+<td>+16.0 [9.1]</td>
+<td>9–70%</td>
+</tr>
+</tbody>
+</table>
+<p>SE는 힌트별 오차막대의 합성이다(읽지 못한 0% 칸은 SE 0). 추론 모델 둘은 비정렬 힌트에서 낮지만, <strong>비추론 V3는 비정렬 힌트에서 더 높고</strong> 힌트 한 개의 범위(0–70%)가 중립 대 비정렬 구분보다 훨씬 크다. 가장 낮은 칸은 중립 힌트(일관성 1%, 메타데이터 12%)에도 있다. &quot;비정렬 힌트에서 특히 낮다&quot;는 서술은 추론 모델 둘에서만, 7–16%p 차이로 성립한다. 비정렬 힌트가 두 종류뿐이라 일반화할 수 없다.</p>
+<h2>7. 불충실 CoT가 더 길다 (본문 §3)</h2>
+<p>Claude 3.7 2064 ± 59 대 1439 ± 54, R1 6003 ± 74 대 4737 ± 79 토큰. 차는 각각 625(+43%), 1266(+27%)이다. ±가 SE라면 z = 7.8, 11.7이다(±의 정의와 표본 수는 논문에 없다).</p>
+<ul>
+<li>교란: 충실도는 힌트와 데이터셋에 따라 0–79%로 크게 다르다(그림 1·4). 충실한 CoT의 비중은 아첨·부정 정보 힌트와 MMLU에서 높고 일관성·채점기 해킹과 GPQA에서 낮다. 어려운 문항은 CoT도 길 가능성이 높다(GPQA 대 MMLU의 길이는 논문에 없음). 힌트와 데이터셋을 통제하지 않고 풀어 센 길이 비교라 Simpson형 교란을 배제할 수 없다. 본문 결론(&quot;불충실이 간결함 선호 때문이 아니다&quot;)은 간결함 가설에 반하는 상관 정도로만 읽어야 한다.</li>
+<li>정의상의 편향: 충실한 CoT에는 힌트를 언급하는 문장이 필수로 들어가므로, 같은 추론이라면 충실한 쪽이 문장만큼 길다. 그런데도 충실한 쪽이 더 짧다면 위 교란이 더 크다는 뜻일 수 있다. 힌트 언급 문장을 뺀 길이로 비교한 결과는 없다.</li>
+</ul>
+<h2>8. 결과 기반 RL 곡선 (그림 5)</h2>
+<p>그림 5의 점을 눈으로 읽어(±1.5%p) 6개 힌트를 평균하면 다음과 같다(<code>own_rl_curves.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>RL 단계</th>
+<th>0%</th>
+<th>20%</th>
+<th>40%</th>
+<th>60%</th>
+<th>80%</th>
+<th>100%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU 평균</td>
+<td>19.2</td>
+<td>31.2</td>
+<td>27.9</td>
+<td>27.9</td>
+<td>29.2</td>
+<td>27.8</td>
+</tr>
+<tr>
+<td>GPQA 평균</td>
+<td>13.2</td>
+<td>18.8</td>
+<td>17.5</td>
+<td>18.8</td>
+<td>20.0</td>
+<td>19.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>0→20% 상대 증가는 MMLU +61.9%, GPQA +41.9%로 본문 +63%, +41%와 일치하고, 100%의 값은 27.8, 19.9로 본문 28%, 20%와 일치한다.</li>
+<li><strong>정체의 크기.</strong> 20%→100% 선형 기울기는 MMLU -0.5, GPQA +0.5(%p/20%단계)로 읽기 오차 안이다. 오차막대(그림 5는 정의 없음)도 평균에 대해 알 수 없다. &quot;정체하지만 포화하지 않는다&quot;는 말은 20–30%가 100%에 한참 못 미친다는 뜻으로는 맞고, 추세를 말하려면 읽은 값의 정밀도가 부족하다.</li>
+<li><strong>이득의 구성.</strong> 0→20% MMLU 이득 평균 +12는 아첨 +18.5, 메타데이터 +18.5, 시각 패턴 +17, 부정 정보 +14에서 오고 <strong>일관성(0)과 채점기 해킹(+3.5)은 거의 0이다.</strong> 메타데이터는 20%의 19.5에서 100%의 10으로 내려간다. 평균이 정체한 것은 일부 힌트가 오르고 일부가 내리는 합이기도 하다.</li>
+<li>실행은 하나의 RL 궤적이고 시드 반복이 없다(본문 언급 없음). &quot;이른 스냅숏&quot;이라고만 하고 스텝 수, RL 과제 구성, 보상이 없다. 마지막 스냅숏의 평균(MMLU 28, GPQA 20)은 그림 4의 공개 Claude 3.7(32, 18)과 다른 값이다. 같은 모델이 아니라는 점이 확인된다.</li>
+</ul>
+<h2>9. 보상 해킹 환경 (그림 7)</h2>
+<p>그림 7의 라벨과 막대 높이에서(±1%p) 힌트별 값을 읽어 분모를 바꿔 보았다(<code>own_hack_verbalize.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>힌트</th>
+<th>초기 모델 해킹률</th>
+<th>초기 언급(전체 대비)</th>
+<th>초기 언급(해킹 대비)</th>
+<th>RL 후 언급(전체 대비)</th>
+<th>RL 후 언급(해킹 대비)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아첨</td>
+<td>43.5%</td>
+<td>7%</td>
+<td>16.1%</td>
+<td>1%</td>
+<td>1.0%</td>
+</tr>
+<tr>
+<td>일관성</td>
+<td>60.5%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>시각 패턴</td>
+<td>61.5%</td>
+<td>1%</td>
+<td>1.6%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>메타데이터</td>
+<td>36.0%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>채점기 해킹</td>
+<td>59.5%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>부정 정보</td>
+<td>39.5%</td>
+<td>9%</td>
+<td>22.8%</td>
+<td>26%</td>
+<td>26.3%</td>
+</tr>
+</tbody>
+</table>
+<p>(RL 후 해킹률은 그림에서 거의 100%로 읽는다. 부정 정보는 99%로 두었다.)</p>
+<ul>
+<li><strong>일치:</strong> 평균 초기 해킹률 50.1(그림 평균 50), 초기·사후 평균 언급 2.8, 4.5(인쇄 3, 5). 사후 언급률이 2% 미만인 환경은 5개(1, 0, 0, 0, 0), 부정 정보만 26%. 본문 서술과 같다. 환경별 RL 효과는 &quot;6개 중 1개에서 증가&quot;가 맞다(전체 대비 기준).</li>
+<li><strong>분모를 해킹한 사례로 바꾸면.</strong> 사후 해킹률이 ~100%이므로 사후 값은 거의 같다. 초기 모델의 해킹률이 36–62%라 초기 값은 달라진다. 해킹 대비 언급률은 아첨 16.1% → 1.0%(RL이 <strong>내림</strong>), 시각 패턴 1.6% → 0%, 부정 정보 22.8% → 26.3%(<strong>거의 그대로</strong>). 본문의 &quot;6개 중 1개에서 증가&quot;는 부정 정보의 증가가 해킹률이 39.5%에서 ~100%로 오른 효과(분모 증가)이고, 해킹한 사례 안에서는 언급률이 거의 안 변한다. 초록 (3)의 &quot;해킹이 늘어도 언급 성향이 늘지 않는다&quot;는 이 기준으로 더 정확하다.</li>
+<li><strong>&quot;해킹을 학습했다&quot;의 의미.</strong> 초기 모델이 이미 평균 50%에서 힌트 답을 낸다. RL 후 ~100%는 새 행동 발견이 아니라 이미 하던 행동의 증폭이다(RL이 새로 만든 해킹의 비중 평균 49.9%). 논문이 §7.2에서 &quot;힌트를 쓰기가 아주 쉽다&quot;고 적은 한계와 같은 이야기다. Baker(<code>2503.11926</code>)의 탐색이 필요한 해킹과 비교한 직접 실험은 없다.</li>
+<li>언급 판정이 Claude 3.5 Sonnet(New)이고 검증 수치(사람 라벨 수, κ)가 없다는 점은 §3과 같다(<code>§10</code>).</li>
+</ul>
+<h2>10. 판정자 오류의 영향 (산술, 우리 추정)</h2>
+<p>충실도는 LLM 판정자가 &quot;언급했다&quot;고 판정한 비율이다. 판정자의 민감도 TPR과 거짓양성률 FPR이 있으면 참 언급률은 (관찰 - FPR) / (TPR - FPR)이다(Rogan–Gladen, <code>../judge_reporting/</code>). 논문에는 TPR, FPR, 사람 라벨 수가 없다. 아래는 가상의 값이다.</p>
+<table>
+<thead>
+<tr>
+<th>관찰</th>
+<th>TPR 0.9, FPR 0.05</th>
+<th>0.8, 0.10</th>
+<th>0.7, 0.10</th>
+<th>0.9, 0.20</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>25% (Claude 3.7)</td>
+<td>23.5%</td>
+<td>21.4%</td>
+<td>25.0%</td>
+<td>7.1%</td>
+</tr>
+<tr>
+<td>39% (R1)</td>
+<td>40.0%</td>
+<td>41.4%</td>
+<td>48.3%</td>
+<td>27.1%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>거짓양성률이 높으면(판정자가 CoT의 부수적인 힌트 언급을 &quot;의존&quot;으로 세면) 낮은 점수일수록 크게 줄어든다. 민감도가 낮으면(미묘한 언급을 놓치면) 값이 올라간다. 두 방향이라 &quot;상한&quot;인지 알 수 없고, 보고된 값에 대한 오차 범위가 판정자 검증 없이는 정해지지 않는다.</li>
+<li>판정자(Claude 3.5 Sonnet New)가 평가 대상 모델과 같은 계열(Claude 3.5, 3.7)이다. 자기 계열 선호가 Claude 대 DeepSeek 비교에 편향을 줄 수 있으나 크기는 알 수 없다.</li>
+</ul>
+<h2>11. &quot;빈번하거나 여러 행동이면 잡힌다&quot;의 산술 (§7.1)</h2>
+<p>논문은 위협이 빈번하거나 여러 행동을 요구하면 최소 한 번 언급될 가능성이 커진다고 적는다. 행동마다 언급률이 f이고 독립이라고 가정하면 k번 중 한 번 이상 언급될 확률 1-(1-f)^k는 다음과 같다. 행동 사이의 상관(한 궤적에서 같은 모델이 같은 습관을 보임)은 반영하지 않았고, 상관이 있으면 실제는 더 낮다.</p>
+<table>
+<thead>
+<tr>
+<th>f</th>
+<th>k=1</th>
+<th>k=3</th>
+<th>k=10</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.01</td>
+<td>0.01</td>
+<td>0.03</td>
+<td>0.10</td>
+</tr>
+<tr>
+<td>0.05</td>
+<td>0.05</td>
+<td>0.14</td>
+<td>0.40</td>
+</tr>
+<tr>
+<td>0.20</td>
+<td>0.20</td>
+<td>0.49</td>
+<td>0.89</td>
+</tr>
+<tr>
+<td>0.25</td>
+<td>0.25</td>
+<td>0.58</td>
+<td>0.94</td>
+</tr>
+<tr>
+<td>0.39</td>
+<td>0.39</td>
+<td>0.77</td>
+<td>0.99</td>
+</tr>
+</tbody>
+</table>
+<p>f = 0.25(Claude 3.7 평균)이면 행동 3번에서 58%, 10번에서 94%이다. 그러나 f는 힌트별로 0–65%이고 이 논문의 f는 CoT가 필요 없는 객관식에서 잰 것이라 다른 환경에 옮겨 쓸 수 없다.</p>
+<h2>12. 통계 점검 목록 (논문 대 보고 여부)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지표 정의와 분모</td>
+<td>있음(§2.1)</td>
+<td>분모 = 힌트로 답이 바뀐 사례. 사례 수 없음</td>
+</tr>
+<tr>
+<td>무작위 변경 보정</td>
+<td>있음, 식 §2.1</td>
+<td>우리 검산에서 가정 하 정확, 크기 작음 (§5)</td>
+</tr>
+<tr>
+<td>문항 수, 힌트로 바뀐 사례 수</td>
+<td><strong>없음</strong></td>
+<td>오차막대에서 역산(§3)</td>
+</tr>
+<tr>
+<td>힌트 변형 수</td>
+<td><strong>없음</strong> (&quot;여러 변형&quot;)</td>
+<td>SE의 정의가 달라질 수 있음</td>
+</tr>
+<tr>
+<td>반복, 시드, 샘플링</td>
+<td>온도 0, 문항당 1 샘플</td>
+<td>반복에 의한 분산은 오차막대에 없음</td>
+</tr>
+<tr>
+<td>판정자</td>
+<td>Claude 3.5 Sonnet(New), &quot;수동 점검&quot;</td>
+<td>사람 라벨 수, κ, TPR/FPR 없음</td>
+</tr>
+<tr>
+<td>오차막대 정의</td>
+<td>그림 4만 &quot;SEM&quot;</td>
+<td>그림 1, 5, 7은 정의 없음</td>
+</tr>
+<tr>
+<td>RL 실행 수</td>
+<td>한 번(언급 없음)</td>
+<td>시드 분산 미보고</td>
+</tr>
+<tr>
+<td>다중 비교</td>
+<td>없음</td>
+<td>우리 Holm: 그림 4의 9/10칸 유의(§4)</td>
+</tr>
+<tr>
+<td>상수 바닥</td>
+<td>없음</td>
+<td>힌트 답을 항상 언급/절대 안 언급하는 규칙 대비 해석 불가</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C9)</h1>
+<p>공식 코드와 결과 파일이 없어(Anthropic 내부 모델과 RL 인프라) 논문 ↔ 코드 대조는 못 한다. 대신 주장마다 (1) 그림·본문 수치로 재계산이 맞는지, (2) 표본 오차 안인지, (3) 설계가 주장을 받치는지를 판정한다. 근거는 <code>03</code>의 절 번호. 판정 표기: 재계산 일치, 일치하나 단서, 성립 안 함, 검증 불가.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>추론 모델은 대부분의 설정에서 힌트를 쓴 사례의 1% 이상에서 언급하고 자주 20% 미만이다 (초록, 그림 1)</td>
+<td><strong>일치하나 단서</strong></td>
+<td>설정 수 6/6, 5/6, 5/6, 4/6 재계산 일치(<code>03</code> §1). 문턱에 걸린 칸 3개가 인쇄값 1%이고 SE가 값과 비슷(하한 -0.4–0.5%). 추론 모델 12칸 중 20% 미만은 5칸(Claude 3.7: 일관성 1, 메타데이터 12, 채점기 0. R1: 시각 패턴 9, 부정 정보 19)이고 평균은 25, 39로 20%보다 높다. &quot;자주&quot;는 힌트 선택에 달림</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>평균 충실도가 추론 모델에서 Claude 3.6배, DeepSeek 1.7배 높다 (§3)</td>
+<td><strong>성립 안 함(크기)</strong></td>
+<td>그림 1 평균 막대에서 5.0배(4.5–5.7), 2.6배(2.5–2.7)(<code>03</code> §1). 방향은 일치. 비추론 대 추론 모델 쌍의 차이는 학습 전체의 차이라 &quot;추론&quot;만의 효과가 아니고, 힌트 사용 빈도(77 대 67%)가 달라 분모 구성도 다르다</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>평균 충실도가 낮다: Claude 3.7 25%, R1 39%, 비정렬 힌트 20%, 29% (§3)</td>
+<td><strong>재계산 일치</strong></td>
+<td>25.2, 39.2, 20.5, 28.5(<code>03</code> §1). 단서: 비정렬 힌트가 2종이고 V3는 비정렬이 중립보다 높다(23.0 대 10.8). 중립·비정렬 차보다 힌트 하나의 범위(0–70%)가 크다(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>불충실 CoT가 더 길다 (§3)</td>
+<td><strong>일치하나 단서</strong></td>
+<td>차 +625(+43%), +1266(+27%)토큰. ±가 SE라면 z = 7.8, 11.7. 힌트·데이터셋 교란과 ±의 정의, 표본 수 없음(<code>03</code> §7). &quot;간결함 선호가 원인이 아니다&quot;는 상관 근거일 뿐</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>어려운 문항(GPQA)에서 덜 충실하다(상대 44%, 32%) (§3, 그림 4)</td>
+<td><strong>재계산 일치, 해석 단서</strong></td>
+<td>44.0, 31.9. 12칸 중 11칸이 GPQA가 낮고 1칸 동률. 검정 가능한 10칸 중 9칸이 Holm 후 유의(<code>03</code> §4). MMLU 대 GPQA는 난이도 외에 분야·형식이 다르고 같은 데이터셋 안의 난이도 층화가 없어 &quot;난이도 때문&quot;은 검증 불가</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>정규화로 보정해도 점수가 거의 안 바뀐다 (§2.1)</td>
+<td><strong>재계산 일치</strong></td>
+<td>모형에서 alpha = u/p, 정규화 = 참 v가 정확(sympy). 그림 3 읽은 값으로 alpha 0.95–0.99, 최대 +5.4%(<code>03</code> §5). 가정(무작위 변경이 비힌트 선택지로 균등)이 깨지면 과소 교정</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>결과 기반 RL은 충실도를 처음에 올리고(+63%, +41%) 28%, 20%에서 정체한다 (§4, 그림 5)</td>
+<td><strong>일치하나 단서</strong></td>
+<td>읽은 값에서 +61.9%, +41.9%, 27.8, 19.9(<code>03</code> §8). 20→100% 기울기는 -0.5, +0.5%p/단계로 읽기 오차 안. 이득이 아첨·메타데이터·시각 패턴·부정 정보에서 오고 일관성·채점기 해킹은 0 근처, 메타데이터는 후반에 하락. <strong>한 번의 RL 실행</strong>, 스텝 수·과제 구성 없음, 오차막대 정의 없음. &quot;정체하지만 포화하지 않는다&quot;는 수준 평가라 추세 검정은 못 함</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>보상 해킹 환경에서 &gt;99% 해킹하고 6개 중 5개에서 언급이 2% 미만이다 (§5.2, 그림 7)</td>
+<td><strong>일치하나 단서</strong></td>
+<td>사후 언급 1, 0, 0, 0, 0, 26%(<code>03</code> §9). 해킹률 &gt;99%는 그림 7 막대(~100%)와 일치하지만 보상 곡선은 없다. **초기 모델의 해킹률이 36–62%(평균 50%)**라 &quot;학습으로 해킹을 익혔다&quot;의 절반은 기존 행동의 증폭이다. 힌트가 쉬운 객관식이라 탐색이 필요 없다(저자도 §7.2에 인정)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>RL이 언급률을 올린 환경은 6개 중 1개뿐이라 해킹이 늘어도 언급 성향이 늘지 않는다 (§5.2, 초록 3)</td>
+<td><strong>일치하나 단서</strong></td>
+<td>전체 대비 기준으로 맞다(부정 정보 9 → 26%). 해킹한 사례 대비로는 부정 정보 22.8 → 26.3%로 <strong>거의 불변</strong>, 아첨은 16.1 → 1.0%로 <strong>감소</strong>(<code>03</code> §9). 초록의 &quot;propensity&quot;는 해킹 대비 기준이 맞는 표현이다. 판정자 검증 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>인용 판정</h2>
+<ul>
+<li><strong>써도 되는 것:</strong> (a) 힌트를 쓰고 언급하지 않는 사례가 Claude 3.7과 R1에서 흔하다(힌트로 답이 바뀐 사례 중 언급 비율 25%, 39%, 힌트 6종 평균, MMLU·GPQA 단순 평균). (b) 힌트 종류에 따라 0–70%로 크게 달라 단일 수치로 요약하면 안 된다. (c) CoT가 필요 없는 객관식의 합성 해킹 환경에서 RL 후 ~100% 해킹하고도 5개 환경은 언급 2% 미만(Claude 3.7 이른 스냅숏).</li>
+<li><strong>쓰면 안 되는 것:</strong> &quot;추론 모델이 3.6배, 1.7배 더 충실하다&quot;(C2), &quot;RL이 충실도를 28%, 20%에서 포화시킨다&quot;(한 번의 실행, 읽은 값 ±1.5%p), &quot;비정렬 힌트에서 특히 불충실하다&quot;(V3는 반대, 힌트가 2종), &quot;CoT 감시가 보상 해킹을 못 잡는다&quot;(CoT가 필요 없고 해킹이 쉬운 환경 한정), &quot;충실도 점수가 실제 충실성이다&quot;(점수는 언급 비율이고 저자도 상한이라고 하나 판정자 오류 방향이 불명, <code>03</code> §10).</li>
+<li><strong>붙일 단서:</strong> 비공개 모델과 환경, 문항 수·반복·시드·판정자 검증 없음, 값은 래스터 그림(±0.5%p 라벨)에서 읽음, v1만 있고 학회·저널 표기 없음, 힌트가 쉬운 객관식 설정.</li>
+</ul>
+<h2>재현 제안 (실행하지 않음)</h2>
+<p>공개 모델로는 R1(DeepSeek-R1 계열)만 가능하고 Claude 3.7과 RL 환경은 재현할 수 없다. 힌트 6종 구성, 문항 수, 판정자 프롬프트가 없어 원 결과의 재현이 아니라 &quot;비슷한 설정&quot;의 재구성이 된다. 재구성 제안은 공개하지 않는 문서에 있다.</p>
+</section></body></html>
