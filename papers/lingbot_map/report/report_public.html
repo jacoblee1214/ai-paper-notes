@@ -1,0 +1,772 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LingBot-Map 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>LingBot-Map: Geometric Context Transformer for Streaming 3D Reconstruction (arXiv:2604.14141) 분석 리포트</h1>
+<p class="meta">Chen, Gao, Zhang 외 (Robbyant) · ECCV 2026 구두 · 분석 판 arXiv v3(2026-09-08, 기술 보고서 판) · arXiv CC BY 4.0(논문 그림은 도식인 그림 3만 게재) · 인쇄된 표 재계산, 판 사이 비교, 공식 코드 정적 대조 · 분석일 2026-12-24 · 모델 추론·설치·코드 실행 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>같은 모델 이름의 표 수치가 판마다 크게 달라졌습니다.</strong> v3에서 Oxford 희소 ATE 6.42 → 5.37, ETH3D ATE 0.22 → 0.43(나빠짐), ETH3D F1 98.98 → 86.80이고, 표 4 기준선의 AUC도 바뀌었으며(T&amp;T AUC@30 평균 -8.0, ATE는 그대로) Oxford 평가 장면이 13개에서 10개로 줄었는데 표 2의 기준선 값은 소수 둘째 자리까지 같습니다. 본문 인용은 v3 값과 판을 밝혀야 합니다(<code>03</code> §1).</li>
+<li><strong>&quot;12배 긴 시퀀스에서 ATE 5.37 → 5.60&quot;은 12배 긴 궤적이 아닙니다.</strong> 희소와 조밀은 같은 궤적의 첫 3,840프레임을 12프레임 간격 대 전부로 뽑은 것이고, 공개 벤치마크의 조밀 설정은 키프레임 간격 12라서 캐시가 320프레임으로 희소 설정과 같은 규모입니다. 논문 4.4절의 기본값 m=1과 다릅니다(<code>03</code> §5, <code>04</code> D1–D2).</li>
+<li><strong>&quot;10,000프레임 초과&quot;는 직접 모드의 능력이 아닙니다.</strong> 논문 자신이 직접 모드는 약 3,000프레임까지라고 쓰고, 코드는 3D RoPE 상한 1,024와 특수 토큰 풀 약 3,829프레임, 공개 메모리 스크립트는 합성 입력입니다(<code>04</code> D6).</li>
+<li><strong>기준선과의 큰 격차는 구조보다 데이터·학습 쪽일 가능성이 있습니다.</strong> 같은 학습의 전체 인과 어텐션이 ATE 6.60으로 GCA(5.98)와 0.62 차이인데 Oxford 인과 기준선은 28–33입니다. 공개된 1단계(오프라인) 체크포인트의 같은 표가 없어 가를 수 없습니다. 절제 이득(-5~-20%)은 프로토콜 변동(-16~-21%)과 같은 크기이고 오차 막대가 없습니다(<code>03</code> §3, §5).</li>
+<li><strong>산술은 대체로 맞습니다.</strong> 본문의 계산 18개 전부 일치, KV 캐시 산술도 표 8의 메모리와 모순 없음. 다만 프레임당 이미지 토큰은 &quot;약 500&quot;이 아니라 999입니다. 표 2에서 RPE-trans는 3위, 표 6의 7-Scenes Acc는 2위(동률)이고 시퀀스별 결과가 없어 부호 검정이 불가능합니다(T&amp;T 6장면은 전승해야 p&lt;0.05).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 설치, 체크포인트 다운로드, 공식 코드 실행은 하지 않았습니다.</strong> 재계산은 모두 CPU 수 초, memguard 피크 12 MB입니다.</li>
+<li><strong>공개된 것:</strong> 추론·평가 코드(Apache-2.0), 체크포인트 3개(각 4.6–4.8 GB), 벤치마크 설정. 공개되지 않은 것: 학습 코드, 내부 게임 데이터와 렌더링 시퀀스, 기준선 어댑터와 출력, 시퀀스별 결과.</li>
+<li>체크포인트 추론은 GPU가 필요하고 이 맥에서는 하지 않았습니다. 워크스테이션 과제로 남겼습니다.</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_version_shift.png" alt="판 사이 수치 변화" /></p>
+<p class="cap">왼쪽: LingBot-Map 행의 v2 대 v3 상대 변화. 오른쪽: 표 4 기준선 8개의 AUC@30 평균 변화.</p>
+<p><img src="figures/own_context_growth.png" alt="문맥 토큰과 KV 캐시" /></p>
+<p class="cap">프레임 수에 따른 프레임당 문맥 토큰과 KV 캐시 크기(24층, bf16, 가중치 제외). 패치 999개/프레임 기준, 논문 가정 M=500은 점선.</p>
+<p><img src="figures/own_oxford_drift.png" alt="Oxford 희소와 조밀" /></p>
+<p class="cap">왼쪽: 표 3의 희소 대 조밀 ATE. 오른쪽: 입력 프레임 수에 따라 KV 캐시에 들어가는 프레임 수(간격 1 대 공개 벤치마크의 자동 간격).</p>
+<p><img src="figures/own_ablation_vs_shift.png" alt="절제와 프로토콜 변동" /></p>
+<p class="cap">표 7·8의 ATE 상대 변화와 v2에서 v3로 바뀐 같은 모델 이름의 Oxford ATE 변화.</p>
+<h2>논문 그림 (CC BY 4.0, 도식)</h2>
+<p><img src="figures/paper_fig3_attention_masks.png" alt="그림 3 어텐션 마스크" /></p>
+<p class="cap">논문 그림 3: 전체, 인과, 슬라이딩 창, GCA의 어텐션 마스크(arXiv:2604.14141v3, CC BY 4.0).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: LingBot-Map (arXiv:2604.14141)</h1>
+<p>작성일 2026-12-24. 분석 판은 arXiv <strong>v3</strong>(2026-09-08, 30쪽, 최신)입니다. 표·절 번호는 v3 기준이고, v1·v2와 달라진 곳은 0절과 <code>03</code> §1에 따로 적었습니다. 코드·체크포인트는 공개되어 있고(<code>04</code>), 학습 코드와 학습 데이터는 공개되어 있지 않습니다.</p>
+<h2>0. 판본과 학회 판</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>제목</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2026-04-15</td>
+<td>Geometric Context Transformer for Streaming 3D Reconstruction</td>
+<td>초록 동일</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2026-04-16</td>
+<td>같음</td>
+<td>v1과 본문 차이는 ZipMap 언급 추가 정도. <strong>표 수치는 v1과 같음</strong>(<code>pdftotext</code> 비교)</td>
+</tr>
+<tr>
+<td>v3</td>
+<td>2026-09-08</td>
+<td><strong>LingBot-Map:</strong> Geometric Context Transformer for Streaming 3D Reconstruction</td>
+<td>본문·표 대폭 개정(아래)</td>
+</tr>
+<tr>
+<td>ECCV 2026 구두</td>
+<td>2026-09-12 발표</td>
+<td>Geometric Context Transformer for Streaming 3D Reconstruction</td>
+<td>저자 12명 중 3명(Wang, Rupprecht, Cao)이 arXiv v3에서는 감사 인사로만 나옴</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>공식 코드 README는 &quot;Conference Version Paper&quot;(<code>linzhuo.xyz/gct.pdf</code>)와 &quot;Technical Report Version&quot;(arXiv)를 따로 링크합니다. <strong>분석한 arXiv v3는 기술 보고서 판이고 ECCV 카메라레디 본문과 같은지 확인하지 못했습니다.</strong> 인용할 때 판을 밝혀야 합니다.</li>
+<li><strong>v2 → v3에서 같은 모델 이름의 수치가 바뀌었습니다</strong>(<code>03</code> §1): ETH3D F1 98.98 → 86.80, ETH3D ATE 0.22 → 0.43, Oxford 희소 ATE 6.42 → 5.37, 조밀 7.11 → 5.60. 표 4의 기준선 AUC도 바뀌었고(ATE는 그대로) Oxford 평가 장면(13 → 10개)과 ETH3D F1 임계값(0.1 → 0.25 m), 키프레임 선택(광학 흐름 기준 → 고정 간격)이 달라졌습니다(v3 5.1·4.4절 대 v2). 반면 절제 표(표 7)와 창 대 전체(표 8)는 v2와 <strong>숫자가 같습니다</strong>.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>스트리밍 영상에서 프레임이 들어오는 대로(미래 프레임 없이) 카메라 자세와 깊이를 내는 피드포워드 3D 재구성(3.1절). 기존 흐름은 셋입니다(서론). ① CUT3R류는 재귀 상태를 압축해 잊어버립니다. ② StreamVGGT·Stream3R는 인과 어텐션과 캐시를 쓰고 기록 전체를 들고 있어 메모리가 선형으로 큽니다. ③ VGGT-SLAM·MASt3R-SLAM은 학습 모델에 고전 SLAM 뒷단을 붙이는데 선택이 손으로 만든 규칙이고 최적화가 느립니다. 저자 주장: &quot;상태에 무엇을 남길지&quot;를 기하 사전지식으로 설계하고 끝에서 끝으로 학습한다.</p>
+<h2>2. 방법</h2>
+<p><strong>Geometric Context Attention(GCA, 3.2절).</strong> 프레임당 토큰은 이미지 토큰 M개와 문맥 토큰 6개(카메라 1, register 4, anchor 1)입니다. 세 종류의 문맥:</p>
+<table>
+<thead>
+<tr>
+<th>문맥</th>
+<th>정의</th>
+<th>보존 토큰</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Anchor</td>
+<td>첫 n프레임. 서로 <strong>전체 어텐션</strong>, 이후 모든 프레임이 고정 참조로 봄. 학습 때 정답 깊이·이동을 앵커 점군 평균 거리 s로 나눠 정규화</td>
+<td>n(M+6)</td>
+</tr>
+<tr>
+<td>포즈 참조 창</td>
+<td>최근 k프레임의 전체 토큰</td>
+<td>k(M+6)</td>
+</tr>
+<tr>
+<td>궤적 메모리</td>
+<td>창을 벗어난 프레임은 이미지 토큰을 버리고 6토큰만 보존, video RoPE로 시간 순서 부여</td>
+<td>6(T−n−k)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>복잡도(3.2절): 프레임당 문맥 (n+k)M + 6T. 인과 어텐션은 MT + 6T. n=3, k=16, T=10,000, M≈500이면 약 5×10⁶ 대 7×10⁴(<code>03</code> §5에서 재계산: 5.06×10⁶ 대 6.95×10⁴, 일치). 프레임당 증가율은 (M+6)/6 ≈ 84배(본문 &quot;약 70배&quot;, 결론 &quot;약 80배&quot;). <strong>그러나 518×378, 패치 14에서 M은 약 500이 아니라 999입니다</strong>(<code>03</code> §5, <code>04</code> D3).</li>
+<li>구조(3.3절): DINOv2-L 백본, 프레임 어텐션과 GCA 교대 24층(VGGT와 같은 골격), 카메라 헤드와 DPT 깊이 헤드. 자세는 카메라-월드(c2w)로 감독(VGGT는 월드-카메라).</li>
+<li>손실(식 1, 2): L = λ_depth L_depth + λ_abs L_abs + λ_rel L_rel. 상대 자세 손실은 창 안 모든 프레임 쌍의 측지 회전 오차와 ℓ1 이동 오차 평균(π³에서 가져옴). λ 값은 본문에 없습니다.</li>
+<li>학습(4절): 1단계는 오프라인 기본 모델(전역 어텐션, 2–24뷰, 160K 반복, 64 GPU 약 2주 21,500 GPU시간). 2단계는 GCA로 바꿔 24 → 320뷰까지 선형 커리큘럼(160K 반복, 64 GPU 약 1주), 창 크기 k는 학습 중 16–64에서 무작위, Ulysses 문맥 병렬(차원 16). 데이터 31개 항목(표 1)과 내부 게임 데이터, 부록 A의 Habitat 렌더링(약 2,800 시퀀스, 14.4 TB).</li>
+<li>추론(3.4, 4.4절): paged KV 캐시와 FlashInfer(518×378, 1,000프레임, 창 64에서 약 20 FPS 대 같은 구조 PyTorch 약 10.5 FPS). 입력이 학습 길이를 넘으면 m프레임마다 하나만 캐시에 남기는 고정 간격 키프레임. <strong>직접 출력 모드</strong>는 약 3,000프레임(학습 320의 약 10배)까지 안정이고 그 너머는 서서히 나빠진다고 씁니다. 수만 프레임은 <strong>VO 모드</strong>: 겹치는 창으로 나눠 창마다 상태를 리셋하고 겹친 구간을 Sim(3)로 정렬합니다(창 경계마다 오차 누적을 본문이 인정).</li>
+</ul>
+<h2>3. 실험</h2>
+<p>평가 설정(5절):</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>용도</th>
+<th>장면·시퀀스 수 (본문)</th>
+<th>코드로 확인한 수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Oxford Spires</td>
+<td>자세(표 2, 3)</td>
+<td>10 장면(장면 이름 나열), 희소 320프레임(12프레임 간격), 조밀 3,840프레임</td>
+<td>10(제외 4개: blenheim-palace-01/02/05, christ-church-01, 코드 주석: GT 점군이 GT 자세와 안 맞음)</td>
+</tr>
+<tr>
+<td>ETH3D</td>
+<td>자세(표 4), 재구성(표 6)</td>
+<td>수 없음. DA3 설정, 전체 프레임, F1 임계 0.25 m</td>
+<td>13 장면 중 DA3 필터로 meadow, terrace 제외 = <strong>11</strong>(README #Scenes 11). 본문 서술은 terrace를 포함하는 듯 읽힘</td>
+</tr>
+<tr>
+<td>7-Scenes</td>
+<td>자세, 재구성</td>
+<td>&quot;7 장면&quot;, 5프레임 간격</td>
+<td><strong>18 시퀀스</strong>(공식 벤치마크 README의 #Scenes, 코드는 test 분할 시퀀스를 각각 한 장면으로 평가)</td>
+</tr>
+<tr>
+<td>Tanks and Temples</td>
+<td>자세</td>
+<td>6 장면</td>
+<td>6(Courthouse 제외)</td>
+</tr>
+<tr>
+<td>NRGBD</td>
+<td>재구성</td>
+<td>수 없음, 5프레임 간격</td>
+<td>9(공식 벤치마크 README)</td>
+</tr>
+<tr>
+<td>Sintel</td>
+<td>자세(표 5)</td>
+<td>수 없음</td>
+<td>벤치마크 코드에 없음</td>
+</tr>
+<tr>
+<td>KITTI odometry</td>
+<td>자세(표 5)</td>
+<td>수 없음</td>
+<td>11(00–10), 504×280 축소 설정(README 표의 ATE 24.046, 논문 표 5는 24.12)</td>
+</tr>
+<tr>
+<td>TartanGround 검증</td>
+<td>절제(표 7, 8)</td>
+<td>수 없음. 320프레임(8프레임 간격)</td>
+<td>코드에 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>자세 지표:</strong> AUC@3/15/30(상대 자세 오차 각도 임계값 곡선 아래 면적), ATE(Sim(3) 정렬 후), RPE-trans, RPE-rot(5.2절). <strong>재구성 지표:</strong> Acc, Comp, F1(Umeyama 정렬 후 ICP, 임계 0.1; ETH3D F1 0.25 m, 7-Scenes·NRGBD 0.05).</li>
+<li><strong>표 2(Oxford 희소, 18개 방법):</strong> LingBot-Map AUC@15 63.22, AUC@30 76.46, ATE 5.37, RPE-rot 3.69로 1위. RPE-trans 0.93은 VIPE 0.43, MegaSAM 0.76, DroidSLAM 1.02에 이어 3위(본문 &quot;거의 모든 지표&quot;). 최강 오프라인 DA3은 AUC@15 49.84, ATE 12.87.</li>
+<li><strong>표 3(희소 대 조밀):</strong> LingBot-Map ATE 5.37 → 5.60(+0.23). CUT3R 18.16 → 32.47, TTT3R 19.35 → 25.05, Wint3R 21.10 → 32.90.</li>
+<li><strong>표 4(ETH3D, 7-Scenes, T&amp;T):</strong> 스트리밍 기준선 8개 대비 9개 열 모두 1위. 예: T&amp;T AUC@30 92.34 대 71.39, ATE 0.21 대 0.67.</li>
+<li><strong>표 5(Sintel, KITTI):</strong> ATE 0.10, 24.12(DROID-SLAM 0.20, 129.34; VGGT-Long 0.17, 31.89; TTT3R 0.22, 171.63). 비교 방법 4개뿐.</li>
+<li><strong>표 6(재구성):</strong> F1 ETH3D 86.80, 7-Scenes 82.38, NRGBD 65.10. 7-Scenes Acc는 0.03으로 Stream3R(0.02)에 밀림.</li>
+<li><strong>표 7(절제, TartanGround 검증):</strong> 상대 손실만(행 1)에서 앵커·문맥 토큰·video RoPE를 쌓아 ATE 8.59 → 5.98.</li>
+<li><strong>표 8:</strong> 창 64 대 전체 인과: ATE 5.98 대 6.60, FPS 20.29 대 11.87, 메모리 13.28 대 36.06 GB.</li>
+<li><strong>표 9:</strong> 추론 시 k, n 영향. k ≥ 48에서 포화, n에는 둔감. 기본 k=64, n=8, ATE 5.3, H800 20 FPS, RTX 4090 12 FPS.</li>
+</ul>
+<h2>4. 한계 (저자 서술, 7절)</h2>
+<p>루프 클로저 없음, 테스트 시점 최적화 없음, 직접 모드 범위를 넘는 긴 입력은 창 기반 VO 모드(리셋과 Sim(3) 정렬로 창마다 드리프트 추가). 동적 장면, 왜곡 카메라, LiDAR·IMU는 향후 과제.</p>
+<h2>5. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a</td>
+<td>안정적 추론이 약 20 FPS, 10,000프레임 초과 (초록)</td>
+<td>3.4절, 4.4절, 표 3, 표 8</td>
+<td>20 FPS는 1,000프레임·창 64 측정. 10,000프레임은 정확도 평가가 아니라 합성 입력 메모리 시험(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td>b</td>
+<td>스트리밍 기준선을 큰 폭으로 앞섬</td>
+<td>표 2, 4, 6</td>
+<td>표 안 재계산 일치. 판이 바뀌며 수치 변동(<code>03</code> §1), 시퀀스별 결과 비공개(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>c</td>
+<td>오프라인·최적화 기반보다도 앞섬 (Oxford)</td>
+<td>표 2</td>
+<td>오프라인 기준선은 Oxford 희소에서만. 데이터·학습량이 다름(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>d</td>
+<td>12배 긴 시퀀스에서 ATE 거의 불변 (5.37 → 5.60)</td>
+<td>표 3</td>
+<td>공개 벤치마크 설정은 조밀에서 키프레임 간격 12(캐시 320프레임). 논문 4.4절의 m=1과 다름(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>e</td>
+<td>세 문맥이 모두 기여</td>
+<td>표 7</td>
+<td>1회 학습, 오차 막대 없음, 이득이 평가 프로토콜 변동과 같은 크기(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>f</td>
+<td>창이 전체 인과보다 정확도도 좋음</td>
+<td>표 8</td>
+<td>ATE 차 0.62, 1회 측정. RPE-rot는 전체가 우세</td>
+</tr>
+<tr>
+<td>g</td>
+<td>프레임당 증가가 약 70–80배 줄어듦</td>
+<td>3.2절</td>
+<td>산술은 맞으나 M=500 가정이 518×378(M=999)과 다름</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 이 저장소와의 관계</h1>
+<p>작성일 2026-12-24. 계보와 기준선의 출처는 논문 참고문헌 목록(v3)이고, arXiv 번호는 논문에 적힌 것만 썼습니다. GitHub 정보는 <code>gh api</code>(2026-12-24), 체크포인트 크기는 Hugging Face API입니다. 웹 검색은 쓰지 않았습니다.</p>
+<h2>1. 계보 (이전)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점 지도, 쌍 회귀</td>
+<td>DUSt3R (arXiv:2312.14132)</td>
+<td>이 저장소 <code>../dust3r/</code>. 두 장씩 풀고 정렬하던 방식. 이 논문은 &quot;오프라인 전체 정규화가 스트리밍과 맞지 않는다&quot;며 앵커로 대체</td>
+</tr>
+<tr>
+<td>다중 뷰 피드포워드 트렁크</td>
+<td>VGGT (arXiv:2503.11651, CVPR 2025)</td>
+<td>이 저장소 <code>../vggt/</code>. 프레임·전역 어텐션 교대 24층, 카메라·DPT 헤드, register 4개를 그대로 가져와 전역 어텐션을 GCA 마스크로 교체. 1단계 가중치도 이 골격(공개 <code>lingbot-map-stage1.pt</code>는 VGGT 모델에 올릴 수 있다고 README에 있음)</td>
+</tr>
+<tr>
+<td>백본</td>
+<td>DINOv2-L (arXiv:2304.07193)</td>
+<td><code>../dinov2/</code></td>
+</tr>
+<tr>
+<td>상대 자세 손실</td>
+<td>π³ (arXiv:2507.13347)</td>
+<td>식 2의 창 안 모든 쌍 손실</td>
+</tr>
+<tr>
+<td>깊이 헤드, 불확실도 손실</td>
+<td>DPT, VGGT/DUSt3R의 우연 불확실도</td>
+<td>식 1의 L_depth</td>
+</tr>
+<tr>
+<td>비디오 RoPE</td>
+<td>Wan 비디오 모델 보고서(논문 [72])</td>
+<td>궤적 메모리 토큰의 시간 순서</td>
+</tr>
+<tr>
+<td>paged KV 캐시</td>
+<td>vLLM의 PagedAttention [28]</td>
+<td>이 저장소 <code>../pagedattention/</code>. FlashInfer 위에서 구현(3.4절)</td>
+</tr>
+<tr>
+<td>문맥 병렬</td>
+<td>Ulysses [22]</td>
+<td>320뷰 학습의 메모리 병목 대응</td>
+</tr>
+<tr>
+<td>평가 틀</td>
+<td>Depth Anything 3 (arXiv:2511.10647)</td>
+<td><code>../depth_anything_3/</code>. ETH3D 설정을 따름(5.1절), 오프라인 기준선</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안 (논문 본문에서)</h2>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>방법</th>
+<th>논문의 평가</th>
+<th>우리 메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>재귀 상태</td>
+<td>CUT3R, TTT3R(테스트 시점 학습으로 망각 완화)</td>
+<td>표 2–4, 6</td>
+<td>압축형. Oxford 조밀에서 ATE 32.47, 25.05</td>
+</tr>
+<tr>
+<td>인과 어텐션 + 캐시</td>
+<td>StreamVGGT (arXiv 번호는 논문에 없음, ICLR 2026), Stream3R(ICLR 2026), Wint3R(카메라 토큰 풀, ICLR 2026), InfiniteVGGT(arXiv:2601.02281)</td>
+<td>표 2–4, 6</td>
+<td>같은 VGGT 골격의 가장 가까운 경쟁자. Stream3R-w는 창 변형</td>
+</tr>
+<tr>
+<td>SLAM 결합</td>
+<td>VGGT-SLAM, MASt3R-SLAM, VGGT-Long(arXiv:2507.16443)</td>
+<td>표 5의 VGGT-Long만</td>
+<td>키프레임·포즈 그래프가 손 규칙. 두 방법은 표에 없음</td>
+</tr>
+<tr>
+<td>최적화</td>
+<td>DROID-SLAM, MegaSAM, ViPE(arXiv:2508.10934)</td>
+<td>표 2, 5</td>
+<td>ViPE는 Oxford 희소 ATE 10.52</td>
+</tr>
+<tr>
+<td>긴 시퀀스 오프라인</td>
+<td>LoGeR(arXiv:2603.03269), Scal3R, ZipMap</td>
+<td>관련 연구에서 언급만, <strong>표에 없음</strong></td>
+<td>가장 가까운 &quot;긴 시퀀스&quot; 경쟁자인데 비교 없음. 테스트 시점 학습을 쓰므로 설정이 다르다는 것이 저자 입장</td>
+</tr>
+<tr>
+<td>후속</td>
+<td>LingBot-Map 2.0(<code>Robbyant/lingbot-map-v2</code>), Map2SLAM(실시간 SLAM)</td>
+<td>README 소식란</td>
+<td>논문 이후 자료. 라이선스는 NOASSERTION/Apache-2.0</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 구성 요소별 출처 (새 것과 가져온 것)</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>새로움</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>앵커 + 창 + 궤적 메모리 세 문맥</td>
+<td>새 조합. 개별 요소는 앞선 것이 있음: 앵커/싱크는 <code>../streamingllm/</code>의 싱크 토큰과 같은 역할(초기 토큰을 영구 보존), 창은 슬라이딩 윈도, 6토큰 요약은 StreamVGGT류의 특수 토큰 캐싱과 유사. 이 저장소 관점에서는 &quot;싱크 + 윈도 + 압축 기록&quot;의 3D 버전</td>
+</tr>
+<tr>
+<td>6토큰 요약이 장기 드리프트를 줄임</td>
+<td>표 7의 추가 이득은 ATE 7.88 → 7.46(−5%), 1회 학습</td>
+</tr>
+<tr>
+<td>창 안 상대 자세 손실</td>
+<td>π³에서 옴</td>
+</tr>
+<tr>
+<td>점진적 뷰 커리큘럼 24 → 320</td>
+<td>학습 기법. 효과를 분리한 절제는 없음</td>
+</tr>
+<tr>
+<td>앵커 스케일 정규화</td>
+<td>학습 때 정답을 앵커 점군 평균 거리로 나눔</td>
+</tr>
+<tr>
+<td>Habitat 교차 방 렌더링 데이터</td>
+<td>부록 A. 효과를 분리한 절제 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소와의 관계</h2>
+<ul>
+<li><code>../vggt/</code>: 같은 골격의 오프라인 원형. VGGT 분석의 &quot;프레임 수가 늘면 메모리가 이차&quot;와 이 논문의 GCA가 직접 맞물립니다.</li>
+<li><code>../relation_vggt/</code>: VGGT 계열이지만 관계 분할 쪽이고 다룬 문제가 다릅니다.</li>
+<li><code>../streamingllm/</code>, <code>../attention_sink_emerges/</code>: 앵커 문맥이 싱크 토큰과 같은 이유로 필요한지(첫 프레임 고정이 스케일 기준을 줌)와 비교할 수 있는 LLM 쪽 개념.</li>
+<li><code>../pagedattention/</code>: paged KV 캐시를 3D 스트리밍에 옮긴 구현 근거.</li>
+<li><code>../depth_anything_3/</code>: 오프라인 최강 기준선(DA3)이자 평가 틀.</li>
+<li>이 저장소에 기존 스트리밍 3D 분석(CUT3R, StreamVGGT 등)은 없습니다.</li>
+</ul>
+<h2>5. GitHub와 자료 (2026-12-24, <code>gh api</code>·HF API)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/robbyant/lingbot-map</td>
+<td>Apache-2.0(LICENSE.txt 확인)</td>
+<td>19,724</td>
+<td>2026-12-10</td>
+<td>저장소 375 MB(예제 이미지가 대부분), 분석에 쓴 소스·벤치마크 22 MB</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>huggingface.co/robbyant/lingbot-map</td>
+<td>모델 카드 license 필드 없음(None)</td>
+<td>다운로드 39,310</td>
+<td>-</td>
+<td><code>lingbot-map.pt</code> 4.63 GB, <code>lingbot-map-long.pt</code> 4.63 GB, <code>lingbot-map-stage1.pt</code> 4.76 GB, <code>skyseg_batch.onnx</code> 176 MB (받지 않음)</td>
+</tr>
+<tr>
+<td>2.0 코드</td>
+<td>github.com/Robbyant/lingbot-map-v2</td>
+<td>NOASSERTION</td>
+<td>835</td>
+<td>2026-12-15</td>
+<td>39 MB</td>
+</tr>
+<tr>
+<td>Map2SLAM</td>
+<td>github.com/robbyant-research/Map2SLAM</td>
+<td>Apache-2.0</td>
+<td>76</td>
+<td>2026-12-04</td>
+<td>29 MB</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>공식 코드 커밋은 <code>238d9d7</code>입니다. <code>repo/</code>에 sparse checkout(소스·벤치마크·스크립트만, 예제 이미지와 논문 PDF 제외)으로 두었고 실행·설치는 하지 않았습니다.</li>
+<li>README는 <code>lingbot-map.pt</code>를 &quot;논문, 벤치마크, 오프라인 데모에 쓴 균형 체크포인트&quot;로 소개하고, <code>lingbot-map-long.pt</code>는 표에 설명이 없습니다(논문에도 없음).</li>
+<li>논문 PDF는 arXiv에서 받았고(17.8 MB, 25 MB 미만이라 커밋), 저장소의 <code>lingbot-map_paper.pdf</code>(17.8 MB)는 받지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>작성일 2026-12-24. 입력은 논문(v3, v2)에 인쇄된 표와 공식 코드·README의 설정 값뿐입니다. 스크립트는 <code>recompute.py</code>(결과 <code>recompute_results.json</code>), 그래프는 <code>plot_figures.py</code>입니다. 모두 CPU 수 초, memguard 피크 12 MB이고 난수는 없습니다. <strong>시퀀스별 결과와 기준선의 출력은 공개되어 있지 않아서 부트스트랩이나 짝지은 검정은 할 수 없습니다.</strong> 할 수 없는 것과 필요조건을 구분해 적었습니다.</p>
+<h2>1. 판 사이 수치 변화 (v2 → v3)</h2>
+<p>arXiv v1·v2는 표 수치가 같고(숫자 토큰 526개 전부 일치), v3에서 바뀌었습니다. 아래 v2 값은 v2 PDF에서 옮겼습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>v2</th>
+<th>v3</th>
+<th>변화</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Oxford 희소 ATE (표 2)</td>
+<td>6.42</td>
+<td>5.37</td>
+<td>−16.4%</td>
+</tr>
+<tr>
+<td>Oxford 희소 AUC@15</td>
+<td>61.64</td>
+<td>63.22</td>
+<td>+2.6%</td>
+</tr>
+<tr>
+<td>Oxford 조밀 ATE (표 3)</td>
+<td>7.11</td>
+<td>5.60</td>
+<td>−21.2%</td>
+</tr>
+<tr>
+<td>ETH3D ATE (표 4)</td>
+<td>0.22</td>
+<td>0.43</td>
+<td><strong>+95.5% (나빠짐)</strong></td>
+</tr>
+<tr>
+<td>ETH3D AUC@3</td>
+<td>27.79</td>
+<td>40.34</td>
+<td>+45%</td>
+</tr>
+<tr>
+<td>ETH3D F1 (표 6)</td>
+<td><strong>98.98</strong></td>
+<td>86.80</td>
+<td>−12.3%</td>
+</tr>
+<tr>
+<td>ETH3D Acc / Comp</td>
+<td>0.09 / 0.03</td>
+<td>0.17 / 0.08</td>
+<td>약 2–3배 나빠짐</td>
+</tr>
+<tr>
+<td>7-Scenes F1</td>
+<td>80.39</td>
+<td>82.38</td>
+<td>+2.5%</td>
+</tr>
+<tr>
+<td>NRGBD F1</td>
+<td>64.26</td>
+<td>65.10</td>
+<td>+1.3%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 2, 3, 6의 <strong>기준선 행은 v2와 v3에서 같습니다.</strong> 표 4의 기준선은 AUC만 바뀌었습니다: 기준선 8개의 AUC@30 평균이 ETH3D −1.9, 7-Scenes +1.5, T&amp;T −8.0이고 ATE는 최대 0.01만 변했습니다(<code>recompute_results.json</code>의 <code>v2_to_v3_table4_baseline_*</code>). 그래서 <strong>AUC의 계산·집계가 v3에서 달라졌다</strong>고 보입니다. 공식 벤치마크 README는 AUC를 macro(장면별 평균)와 micro(전 쌍 합산)로 둘 다 싣는데, ETH3D AUC@30이 macro 81.10 대 micro 87.97로 6.9점 차이이고 논문 값은 micro와 같습니다(표 4의 40.34/87.96). 어느 쪽을 기준선에 적용했는지는 논문에 없습니다.</li>
+<li>v3 본문이 설명하는 평가 변경: Oxford 장면 구성(v2는 &quot;13 scenes&quot;로 Blenheim Palace 01–02·05와 Christ Church 01을 포함, v3은 10개), ETH3D F1 임계값 0.1 → 0.25 m, 키프레임 선택(광학 흐름 문턱 → 고정 간격 m), Sintel·KITTI 표 추가. 코드 변경도 있었습니다(README: 2026-04-24 FlashInfer 캐시가 <code>--keyframe_interval &gt; 1</code>에서 비키프레임을 캐시하던 버그 수정, 2026-06-28 SDPA KV 캐시 버그 수정).</li>
+<li><strong>이상한 점.</strong> Oxford 장면이 13개에서 10개로 바뀌었는데 표 2·3의 <strong>기준선 값은 두 판에서 소수 둘째 자리까지 같습니다</strong>(CUT3R ATE 18.16 등 17개 방법 전부). 평균을 내는 장면 집합이 달라졌으면 값이 같기 어려우므로, 기준선이 새 장면 구성으로 다시 평가되었는지 확인할 수 없습니다(장면 구성 변경이 본문 서술만 바뀐 것일 수도 있음; 공식 코드의 <code>EXCLUDED_SCENES</code>는 4개를 뺍니다).</li>
+<li><strong>함의.</strong> 같은 모델 이름의 숫자가 판마다 ±10–100% 움직였습니다. 어느 변경이 평가 코드 정정이고 어느 것이 모델·추론 변경인지는 논문이 구분하지 않습니다. 이 논문의 표 수치는 <strong>판과 버전을 밝히고 v3 값만</strong> 인용해야 하며, ECCV 판은 따로 확인이 필요합니다.</li>
+<li>반면 <strong>절제 표 7과 표 8은 v2와 숫자가 같습니다.</strong> 메인 결과가 바뀌는 동안 절제는 그대로이므로 절제가 최종 모델의 추론 설정이 아니라 별도의 TartanGround 미세조정 실험임을 보여 줍니다(6.4절).</li>
+</ul>
+<h2>2. 표 재계산</h2>
+<ul>
+<li><strong>본문이 인용한 계산 18개</strong>(배수, 차이, 증가량)를 인쇄된 표에서 다시 계산해 모두 일치했습니다(반올림 허용 오차 안): 10.6배, 3.4배, 1.8배, +0.23, +20.95, 3.2배, 2배, F1 격차 9.52·3.57·8.14, 절제 +3.83·+2.12·−1.48·+3.09·2.4배, 표 8의 1.7배·2.7배. 표 3의 ΔATE 5개도 일치.</li>
+<li><strong>&quot;최고&quot; 주장.</strong> 표 2 &quot;거의 모든 지표&quot;: 18개 방법 중 AUC@15, AUC@30, ATE, RPE-rot는 1위이고 <strong>RPE-trans는 3위</strong>(VIPE 0.43, MegaSAM 0.76, DroidSLAM 1.02가 앞섬; LingBot-Map 0.93). 표 4: 9개 열 모두 1위. 최강 기준선 대비 비율은 AUC@3이 1.34–2.91배, AUC@30이 1.06–1.37배, ATE가 0.31–0.73배(7-Scenes ATE 0.08 대 0.11은 소수 둘째 자리 해상도로 구분 한계). 표 6: 9개 열 중 8개 1위, 7-Scenes Acc는 0.03으로 Stream3R(0.02)에 이은 2위이고 TTT3R·Wint3R와 동률.</li>
+<li><strong>표 3 대 표 8의 FPS.</strong> 표 3(Oxford 조밀, 3,840프레임)의 LingBot-Map FPS 20.29와 표 8(TartanGround 320프레임)의 창 64 FPS 20.29가 소수 둘째 자리까지 같습니다. 서로 다른 시퀀스에서 따로 잰 값이면 우연의 일치 확률이 낮아, 같은 측정을 재사용한 것으로 보입니다(측정 조건은 둘 다 H800 추정, 논문에 하드웨어 명시는 표 9 캡션뿐).</li>
+<li><strong>표 9.</strong> 비단조가 있습니다: k=32에서 n=8은 ATE 8.0으로 n=2의 7.9보다 나쁘고, n 효과는 k=64에서 5.5/5.4/5.3(범위 0.2). 기본값 n=8, k=64의 5.3은 표 2의 5.37과 일치합니다. 단 <strong>k와 n의 선택이 시험 자료(Oxford Spires)에서 이루어졌습니다</strong>(§3).</li>
+<li><strong>README 집계와 논문.</strong> 공식 벤치마크 README의 &quot;released checkpoint로 이 파이프라인이 만든 결과&quot;는 논문 값과 일치합니다(ETH3D F1 86.80, 7-Scenes 82.38, NRGBD 65.10, Oxford ATE 5.374, T&amp;T 0.210). 작은 차이: ETH3D ATE 0.439(논문 0.43: 0.44로 반올림해야 함), KITTI ATE 24.046(논문 표 5는 24.12, 0.07 차), ETH3D AUC@30 87.97(논문 87.96). 이 일치는 <strong>공개 체크포인트가 논문 수치를 만든다는 내부 일관성</strong>을 보여 줄 뿐 독립 재현은 아닙니다(실행하지 않음).</li>
+</ul>
+<h2>3. 기준선과 비교의 공정성</h2>
+<ol>
+<li><strong>데이터·계산량이 다릅니다.</strong> LingBot-Map은 31개 데이터 항목(내부 게임 데이터와 약 2,800 시퀀스·14.4 TB의 자체 렌더링 포함)으로 1단계 21,500 GPU시간 + 2단계 약 10,750 GPU시간을 썼습니다(산술: 64 GPU × 14일 × 24 = 21,504, 64 × 7 × 24 = 10,752). 기준선은 각자의 공개 체크포인트입니다. 모델 구조의 이득과 데이터·학습량의 이득이 분리되지 않습니다.</li>
+<li><strong>빠진 통제: 1단계 오프라인 모델.</strong> <code>lingbot-map-stage1.pt</code>(전역 어텐션, 같은 데이터)가 공개되어 있는데 논문은 이 모델을 표 2–6에 넣지 않았습니다. Oxford 희소에서 VGGT가 ATE 24.78, AUC@15 23.84인데 LingBot-Map은 5.37, 63.22입니다. 이 격차 중 GCA의 몫과 학습 데이터·커리큘럼의 몫을 가르려면 stage-1 모델의 같은 표 값이 필요합니다. 표 8이 주는 단서: <strong>전체 인과 어텐션</strong>(StreamVGGT·Stream3R와 같은 종류의 문맥)도 같은 학습에서 ATE 6.60으로 GCA(5.98)와 0.62 차이인데, Oxford의 인과형 기준선은 28–33입니다. 서로 다른 평가 자료라 단정할 수는 없지만, <strong>기준선과의 큰 격차의 대부분은 문맥 설계(GCA)보다 데이터·학습 쪽일 가능성이 큽니다</strong>(추정).</li>
+<li><strong>하이퍼파라미터가 시험 자료에서 정해졌습니다.</strong> 표 9의 k, n 탐색은 &quot;Oxford Spires&quot;에서 하고, 선택한 k=64, n=8의 결과가 표 2·3의 Oxford 값입니다. 별도의 검증 자료는 적혀 있지 않습니다. 영향은 작아 보입니다(k ≥ 48에서 5.5–6.0, n 범위 0.2). 키프레임 간격은 학습 길이(320)에 맞춰 설계되었고 체크포인트 선택 기준은 적혀 있지 않습니다.</li>
+<li><strong>학습 자료와 평가 자료의 겹침.</strong> 표 1의 데이터에 Oxford Spires, ETH3D, 7-Scenes, T&amp;T, NRGBD, Sintel, KITTI odometry는 없습니다. 그러나 KITTI-360, VirtualKITTI, Waymo는 학습에 있고 KITTI odometry는 같은 종류의 주행 영상입니다(장면 겹침은 확인 불가, 최종 모델의 장면 단위 누수는 보이지 않음). 앵커 학습 정규화 등은 훈련 자료에서만 쓰입니다.</li>
+<li><strong>기준선의 평가 조건.</strong> 스트리밍 기준선은 &quot;상태 리셋 없이&quot; 돌렸다고 적혀 있지만(6.1절) 입력 해상도·프레임 수·키프레임 설정은 적혀 있지 않습니다. 오프라인 기준선은 Oxford 희소 320프레임에서만 비교됩니다. 표 5(Sintel, KITTI)는 기준선이 3개뿐이고 DROID-SLAM의 내부 파라미터를 VGGT-SLAM 방식으로 만들었다고만 적혀 있습니다. LoGeR, Scal3R, ZipMap, VGGT-SLAM, MASt3R-SLAM은 어느 표에도 없습니다.</li>
+<li><strong>베이스라인 변형.</strong> Stream3R-w는 창 변형이며 Oxford에서 희소 33.03, 조밀 33.73이고 InfiniteVGGT도 30.49 → 31.75입니다. 이들은 희소에서 이미 크게 틀려 있어서 &quot;증가분이 작다&quot;가 잘 유지한다는 뜻이 아닙니다(표 3 해석 시 주의).</li>
+</ol>
+<h2>4. 통계: 시퀀스 수와 필요조건</h2>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>장면·시퀀스 수</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Oxford Spires</td>
+<td>10</td>
+<td>논문 5.1절, 공식 README</td>
+</tr>
+<tr>
+<td>ETH3D</td>
+<td>11</td>
+<td>공식 README (코드: 13 중 meadow, terrace 제외)</td>
+</tr>
+<tr>
+<td>7-Scenes</td>
+<td>18 시퀀스</td>
+<td>공식 README (논문은 &quot;7 장면&quot;)</td>
+</tr>
+<tr>
+<td>Tanks and Temples</td>
+<td>6</td>
+<td>논문, 코드</td>
+</tr>
+<tr>
+<td>NRGBD</td>
+<td>9</td>
+<td>공식 README</td>
+</tr>
+<tr>
+<td>KITTI</td>
+<td>11</td>
+<td>공식 README</td>
+</tr>
+<tr>
+<td>Sintel, TartanGround 검증</td>
+<td>미기재</td>
+<td>코드·README에 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>한 번 실행입니다.</strong> 모든 표는 단일 체크포인트·결정적 추론 1회이고 표준편차, 신뢰구간, 시퀀스별 값이 없습니다(체크리스트 7번 해당 없음이 아니라 &quot;미제공&quot;).</li>
+<li><strong>불가능한 것:</strong> 시퀀스 단위 부트스트랩, 짝지은 부호 검정, Holm 보정. 장면별 짝 결과가 없습니다. 평균 ATE는 큰 장면 한두 개가 좌우할 수 있고(미터 단위, Sim(3) 정렬 후), 평균 차이가 장면 다수에서의 우세인지 알 수 없습니다.</li>
+<li><strong>필요조건(<code>sign_test_requirements</code>).</strong> 양측 정확 부호 검정으로 p &lt; 0.05가 되려면 LingBot-Map이 이겨야 하는 장면 수: Oxford 10 중 9, ETH3D 11 중 10, 7-Scenes 18 중 14, T&amp;T <strong>6 중 6</strong>(전승, p = 0.031; 한 장면만 져도 p = 0.22), NRGBD 9 중 8, KITTI 11 중 10. 평균 격차가 큰 곳(Oxford ATE 5.37 대 18.16, T&amp;T 0.21 대 0.67)은 전승일 가능성이 높지만 <strong>확인할 수 없고</strong>, T&amp;T는 장면이 6개뿐이라 한 장면의 반전으로도 유의성이 사라지는 규모입니다. 7-Scenes ATE(0.08 대 0.11)는 보고 해상도(0.01 m)가 격차(0.03)의 3분의 1이라 구분력이 약합니다.</li>
+<li><strong>상대 차이와 절대 차이.</strong> ATE 비율이 큰 곳은 Oxford(0.30배), T&amp;T(0.31배), ETH3D(0.50배)이고 7-Scenes는 0.73배입니다. 절대값으로는 Oxford 12.8 m(DA3 대비)·13 m(CUT3R 대비), ETH3D 0.43 m, 7-Scenes 3 cm입니다. 재구성 F1은 ETH3D 86.80 대 77.28(+9.5점), 7-Scenes +3.6점, NRGBD +8.1점으로 7-Scenes가 가장 작고 저자도 &quot;모호하다&quot;고 인정합니다.</li>
+<li><strong>메트릭 사이의 일관성.</strong> ETH3D에서 v3의 ATE 0.43은 최강 기준선 Wint3R(0.86)의 절반이고 F1은 +9.5점입니다. v2의 &quot;4배 낮은 ATE, F1 98.98&quot;은 사라졌으므로 격차의 크기는 평가 설정에 민감합니다(§1).</li>
+</ul>
+<h2>5. 긴 시퀀스 누적 오차 주장 (3.2절, 표 3, 4.4절)</h2>
+<p><strong>(a) &quot;12배 긴 시퀀스에서 ATE 5.37 → 5.60&quot;은 12배 긴 궤적이 아닙니다.</strong> 공식 <code>preprocess/oxford.py</code>의 <code>max_frames</code> 기본값이 3,840이고 희소 설정은 같은 프레임을 12 간격으로 뽑아 320프레임을 만듭니다(<code>configs/datasets/oxford.yaml</code> stride 12, <code>oxford_long.yaml</code> stride 1). 즉 희소와 조밀은 <strong>같은 궤적의 처음 3,840프레임을 다른 밀도로 샘플링</strong>한 것입니다. 조밀은 프레임이 12배 많지만 이동 거리는 같으므로, 이 실험은 &quot;더 먼 거리의 드리프트&quot;가 아니라 &quot;같은 경로에서 더 많은 프레임&quot;을 시험합니다. 반면 기준선들은 프레임이 늘어나는 만큼 오차가 늘었습니다(CUT3R 18.16 → 32.47).</p>
+<p><strong>(b) 공개 벤치마크의 조밀 설정은 키프레임 간격 12를 씁니다.</strong> <code>benchmark/configs/methods/lingbot_map.yaml</code>의 <code>_keyframe_interval: auto</code>는 프레임이 320 이하면 1, 아니면 ⌈N/320⌉이고 N=3,840이면 12입니다(<code>auto_keyframe_interval</code>). 그러면 KV 캐시에 들어가는 프레임은 320개(앵커 8 포함)로 희소 설정과 같습니다. 논문 4.4절의 &quot;기본 설정은 간격 m=1&quot;과 다릅니다(<code>04</code> D1). 간격 12면 캐시 안의 문맥은 희소 설정과 같은 규모이므로 ATE가 거의 변하지 않는 것은 <strong>구조상 예상되는 결과</strong>이고, 간격 1에서도 되는지는 이 표가 말해 주지 않습니다. README도 &quot;RoPE를 320뷰로 학습해서 캐시에 320뷰 이상이 있으면 성능이 떨어진다&quot;고 직접 씁니다.</p>
+<p><strong>(c) 직접 모드의 유효 범위.</strong> 논문은 직접 모드가 약 3,000프레임까지 안정이라고 쓰는데(4.4절) 3,840프레임 평가는 이 범위를 넘고, 코드 산술로 FlashInfer 특수 토큰 풀 용량이 약 3,829프레임(<code>max_frame_num + 100 = 1,124</code>프레임 기준 풀 23페이지 × 999토큰 ÷ 6)이라 <strong>간격 1로는 3,840프레임이 풀을 넘는 것으로 읽힙니다</strong>(코드 읽기에서의 산술, 실행 확인 아님). 3D RoPE 최대 길이는 1,024입니다. 따라서 &quot;10,000프레임 이상&quot;은 직접 모드가 아니라 키프레임 간격을 늘렸거나(⌈10,000/320⌉ = 32) VO 모드(창마다 리셋과 Sim(3) 정렬)라는 뜻이며, VO는 논문이 스스로 창 경계마다 드리프트가 추가된다고 인정합니다. 표 5의 KITTI(24.12 m)와 Sintel도 직접 모드로 돌린 것인지 VO 모드인지 적혀 있지 않습니다.</p>
+<p><strong>(d) 10,000프레임 메모리 주장.</strong> 공개 <code>scripts/benchmark_gct_memory.py</code>는 합성 입력과 무작위 가중치로 64–10,000프레임의 최대 CUDA 메모리를 재는 스크립트입니다. 이는 아키텍처의 메모리 거동 시험이지 정확도 시험이 아닙니다. 아래 §6과 같이 간격 1에서도 KV 캐시는 10,000프레임에서 약 13 GB(<code>kv_cache_gb</code>)로 거의 상수입니다.</p>
+<p><strong>(e) 장기 드리프트에 대한 직접 증거는 표 7의 궤적 메모리 항목뿐입니다.</strong> 6토큰 문맥 토큰의 추가 이득은 ATE 7.88 → 7.46(−5.3%)이고 video RoPE까지 넣어야 5.98(−19.8%)입니다. 오차 막대가 없고 평가 프로토콜 변경만으로도 같은 모델의 Oxford ATE가 −16~−21% 움직였습니다(§1). 그림: <code>own_ablation_vs_shift.png</code>.</p>
+<h2>6. 계산량·메모리 산술 (3.2절, 표 8)</h2>
+<p>공개 코드 설정: 24 블록, 임베딩 1024(16 헤드 × 64), bf16, K와 V 모두 캐시 → 토큰당 24 × 2 × 1024 × 2 B = 98,304 B.</p>
+<ul>
+<li><strong>M(프레임당 이미지 토큰 수).</strong> 논문은 &quot;M ≈ 500&quot;이라고 쓰지만 518×378, 패치 14에서 37 × 27 = <strong>999</strong>입니다(코드 주석에도 &quot;256 / 999 / ...&quot;). 500은 해상도를 약 절반 면적으로 줄여야 나옵니다.</li>
+<li><strong>3.2절 예시.</strong> M=500, n=3, k=16, T=10,000이면 인과 5.06×10⁶, GCA 6.95×10⁴, 비 72.8: 논문 값(5×10⁶, 7×10⁴, &quot;약 70배&quot;)과 <strong>일치</strong>합니다. 프레임당 증가 비 (M+6)/6 = 84배(결론의 &quot;약 80배&quot;; v2 3.2절도 80배, v3에서 3.2절만 70배로 고침). M=999, n=8, k=64이면 인과 1.005×10⁷ 대 GCA 1.32×10⁵로 비 76배, 프레임당 증가율 비는 167배입니다. 즉 <strong>산술은 맞고 가정한 M이 실제의 절반</strong>이지만, 결론(상수에 가까운 문맥, 선형 증가는 6토큰/프레임)은 오히려 더 강해집니다.</li>
+<li><strong>KV 캐시 크기(가중치·활성값 제외).</strong> 간격 1, 창 64, 앵커 8: T=320에서 7.3 GB, 1,000에서 7.7, 3,840에서 9.3, 10,000에서 13.0 GB. 전체 인과는 320에서 31.6 GB, 1,000에서 98.8, 3,840에서 379, 10,000에서 988 GB.</li>
+<li><strong>표 8 검산.</strong> 인쇄값 36.06 GB(전체), 13.28 GB(창 64), 차이 22.78 GB. KV 캐시만의 차이는 24.36 GB(31.61 − 7.26)로 7% 이내(가중치 약 2.3 GB와 활성값은 양쪽에 공통이라 차이에서 상쇄). 합산도 36.06 − 31.61 ≈ 4.4 GB(가중치·활성값), 13.28 − 7.26 ≈ 6.0 GB로 같은 자릿수라 <strong>표 8의 메모리는 이 산술과 모순 없이 맞습니다</strong>(두 값이 다른 이유는 인과 쪽 활성값이 작거나 측정 시점 차이일 수 있음, 확인 불가).</li>
+<li><strong>속도 주장.</strong> 20 FPS(FlashInfer, 1,000프레임, 창 64, 518×378)와 10.5 FPS(PyTorch 연속 KV)의 하드웨어는 3.4절에 적혀 있지 않고 표 9 캡션에 H800 20 FPS, RTX 4090 12 FPS(k=64)가 있습니다. 해상도 518×378, 배치 1(스트리밍), bf16. 표 3의 속도 비교(CUT3R 29, TTT3R 29, LingBot-Map 20.29, Stream3R-w 13.66)는 <strong>LingBot-Map이 가장 빠르지 않습니다</strong>: 정확도는 최고이지만 CUT3R·TTT3R보다 느립니다(&quot;competitive&quot;라는 본문 표현이 맞음).</li>
+</ul>
+<h2>7. 우리가 하지 않은 것 (워크스테이션으로 넘김)</h2>
+<p>공개 체크포인트(4.6 GB)로 Oxford 희소·조밀을 간격 1과 12로 돌려 시퀀스별 ATE를 저장하는 것, stage-1 오프라인 모델의 같은 표, 간격·창·앵커 절제, 시퀀스 단위 부트스트랩, VO 모드 드리프트 곡선은 모델 추론이라 이 맥에서 하지 않았습니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조 (정적 읽기)</h1>
+<p>작성일 2026-12-24. 대상은 <code>robbyant/lingbot-map</code> 커밋 <code>238d9d7</code>(2026-12-10 push, <code>repo/</code>에 sparse checkout 22 MB)와 Hugging Face 체크포인트 목록입니다. <strong>실행·설치·체크포인트 다운로드는 하지 않았습니다.</strong> 코드는 추론과 평가 벤치마크이고 <strong>학습 코드(식 1–2의 손실, 커리큘럼, Ulysses 병렬)는 공개되어 있지 않습니다</strong>(<code>AdamW</code>, <code>geodesic</code>, <code>ulysses</code> 검색 결과 없음). 비교 기준 논문은 v3입니다.</p>
+<h2>1. 일치하는 것 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>코드 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>24블록, 임베딩 1024, 16헤드(헤드 차원 64), register 4개, 이미지 크기 518, 패치 14</td>
+<td><code>aggregator/base.py</code>, <code>models/gct_stream.py</code></td>
+</tr>
+<tr>
+<td>K2</td>
+<td>프레임당 특수 토큰 6개(카메라 1 + register 4 + 앵커 1)</td>
+<td><code>aggregator/stream.py</code> <code>num_special_tokens = 1 + num_register_tokens + 1</code>. 논문의 &quot;anchor token&quot;은 코드에서 <code>scale_token</code>(앵커/스트리밍 프레임별 값 2개)</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>궤적 메모리 = 창 밖 프레임의 6개 특수 토큰만 보존</td>
+<td><code>layers/flashinfer_cache.py</code> &quot;special pages (append-only)&quot; 두 흐름 캐시: 패치 페이지는 재활용, 특수 토큰 페이지는 누적</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>앵커 8프레임(<code>num_scale_frames: 8</code>), 창 64(<code>kv_cache_sliding_window: 64</code>), 3D RoPE 사용</td>
+<td><code>benchmark/configs/methods/lingbot_map.yaml</code></td>
+</tr>
+<tr>
+<td>K5</td>
+<td>paged KV 캐시, 페이지 크기 = 프레임당 패치 수(정확히 999), FlashInfer 백엔드, bf16</td>
+<td><code>flashinfer_cache.py</code></td>
+</tr>
+<tr>
+<td>K6</td>
+<td>포즈 인코딩 absT_quaR_FoV(절대 이동 + 쿼터니언 + FoV), 카메라-월드 방향</td>
+<td><code>utils/pose_enc.py</code></td>
+</tr>
+<tr>
+<td>K7</td>
+<td>평가: ATE는 evo로 Sim(3) 정렬 후, AUC 임계 3/5/15/30도, 재구성 ICP 임계 0.1</td>
+<td><code>benchmark/benchmark/evaluation/*.py</code>, <code>configs/*.yaml</code></td>
+</tr>
+<tr>
+<td>K8</td>
+<td>공식 README의 데이터셋 집계가 논문 표와 일치(ETH3D F1 86.80, 7-Scenes F1 82.38, NRGBD F1 65.10, Oxford ATE 5.374, T&amp;T ATE 0.210)</td>
+<td><code>benchmark/README.md</code></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D)</h2>
+<p><strong>D1. 키프레임 간격: 논문 m=1 대 공개 벤치마크 <code>auto</code>.</strong> 논문 4.4절은 &quot;기본 구성은 직접 모드, 창 k=64, 키프레임 간격 m=1&quot;이라 쓰지만 공개 평가 설정은 <code>_keyframe_interval: auto</code>(N ≤ 320이면 1, 아니면 ⌈N/320⌉)입니다. Oxford 조밀 3,840프레임은 간격 12, KITTI·긴 7-Scenes 등도 자동입니다. 비키프레임은 KV 캐시에 저장되지 않으므로(<code>_set_skip_append</code>) 캐시 안에는 최대 약 320프레임만 있습니다. 표 3의 &quot;5.37 → 5.60, 12배 긴 시퀀스&quot;는 이 설정에서의 값으로 읽어야 합니다(<code>03</code> §5).</p>
+<p><strong>D2. &quot;최근 k프레임 창&quot;이 간격 &gt; 1이면 &quot;최근 k개 캐시된 키프레임&quot;입니다.</strong> 비키프레임은 <code>cached_kv + current_kv</code>만 보고 버려집니다(<code>gct_stream.py</code> <code>_set_skip_append</code> 주석). 따라서 간격 12에서는 직전 비키프레임들이 문맥에 없고, 창 64는 최근 64개 키프레임(최대 768프레임에 걸침)입니다. 논문 3.2절의 &quot;최근 k프레임의 전체 이미지 토큰으로 조밀한 중첩을 확보&quot;는 간격 1에만 해당합니다.</p>
+<p><strong>D3. M=999 대 &quot;약 500&quot;.</strong> 518×378, 패치 14에서 프레임당 패치 37 × 27 = 999(<code>flashinfer_cache.py</code> 주석 &quot;256 / 999 / ...&quot;). 3.2절의 복잡도 예시는 M≈500을 가정합니다. 산술은 그 가정에서 맞지만 실제 설정이 아닙니다(<code>03</code> §6).</p>
+<p><strong>D4. 카메라 헤드가 인과 어텐션 트렁크와 자체 KV 캐시를 가집니다.</strong> <code>CameraCausalHead</code>는 4블록 트렁크, 4회 반복 정제, 앵커 8·창 64의 KV 캐시(<code>kv_cache_*</code> 인자)를 가집니다. 논문 3.3절은 &quot;카메라 헤드가 카메라 토큰으로 절대 자세를 예측&quot;이라고만 서술합니다. 자세의 시간 일관성에 이 헤드의 캐시가 얼마나 기여하는지는 절제가 없습니다.</p>
+<p><strong>D5. 앵커 수 n의 일관성.</strong> 3.2절 예시 n=3, 그림 3 n=2, 표 9의 기본 n=8, 코드 기본 <code>num_scale_frames=8</code>. 4.4절의 기본 구성 문단은 n을 적지 않습니다. 표 2·3의 값이 n=8로 얻은 것(표 9 n=8, k=64의 ATE 5.3 ≈ 표 2의 5.37)임을 독자가 추정해야 합니다.</p>
+<p><strong>D6. &quot;10,000프레임 초과&quot;는 직접 모드의 능력이 아닙니다.</strong> 초록·README는 &quot;10,000프레임 초과의 긴 시퀀스에서 안정적 추론&quot;이라 쓰지만, ① 논문 4.4절은 직접 모드가 약 3,000프레임까지 안정이라고 합니다. ② README는 &quot;&gt;3000 frames&quot;에서 <code>--mode windowed</code>(창마다 KV 캐시 리셋)를 권합니다. ③ 코드 상한: 3D RoPE 최대 <code>max_frame_num: 1024</code>, FlashInfer 특수 토큰 풀 용량 약 3,829프레임(<code>(max_frame_num + 100) × 6 ÷ 999</code> 올림 + 16페이지, 산술은 <code>recompute_results.json</code>의 <code>special_pool</code>). ④ 공개 <code>scripts/benchmark_gct_memory.py</code>는 합성 입력으로 10,000프레임까지의 메모리만 잽니다. 정확도가 10,000프레임에서 평가된 표는 논문에 없습니다.</p>
+<p><strong>D7. 체크포인트 이름과 후속.</strong> README는 <code>lingbot-map.pt</code>를 &quot;논문·벤치마크·오프라인 데모에 쓴 균형 체크포인트&quot;라 하고 <code>lingbot-map-stage1.pt</code>(오프라인 VGGT 호환)를 따로 둡니다. HF에는 설명 없는 <code>lingbot-map-long.pt</code>(4.63 GB)가 있고, 2026-11-27에 LingBot-Map 2.0과 Map2SLAM이 따로 공개되었습니다. 논문 수치는 <code>lingbot-map.pt</code>와 연결됩니다(K8).</p>
+<p><strong>D8. 학습 재현 불가.</strong> 학습 코드, 데이터 목록 중 내부 게임 데이터와 Habitat 렌더링 시퀀스(2,800개), 식 1의 λ 값, 커리큘럼 스케줄이 공개되지 않았습니다. 절제(표 7, 8)와 학습 비용 주장은 독립적으로 확인할 수 없습니다.</p>
+<p><strong>D9. 인쇄값과 README 집계의 작은 차이.</strong> ETH3D ATE: README 0.439, 논문 0.43(0.44로 반올림해야 함). KITTI ATE: 24.046 대 24.12. ETH3D AUC@30: 87.97 대 87.96. Sintel 평가 코드는 벤치마크에 없고 기준선 어댑터도 없습니다(<code>benchmark/methods/</code>에는 LingBot-Map용만). <strong>표의 기준선 수치는 공개 자료로 재생산할 수 없습니다.</strong></p>
+<p><strong>D10. 평가 장면 제외.</strong> Oxford는 4개(<code>blenheim-palace-01/02/05</code>, <code>christ-church-01</code>)를 &quot;GT 점군이 GT 자세와 정렬되지 않아&quot; 제외합니다. v2는 13장면이었고 v3은 10장면입니다. 제외 사유는 점군 정렬이라 자세 평가(ATE)에는 직접 해당하지 않을 수 있는데 같은 10장면으로 자세 평가도 합니다. 표 2·3의 기준선 값이 v2와 같은 것(<code>03</code> §1)과 함께, 기준선이 새 장면 집합으로 다시 평가되었는지 불분명합니다. ETH3D는 DA3 필터로 meadow, terrace를 제외하는데(코드 <code>DA3_FILTER_SCENES</code>), 논문 5.1절은 장면 구성에 &quot;terraces&quot;를 포함해 서술합니다.</p>
+<p><strong>D11. 버그 수정 이력이 수치 해석에 영향.</strong> README 소식란: 2026-04-24 FlashInfer 캐시가 <code>keyframe_interval &gt; 1</code>에서 비키프레임을 조용히 캐시하던 버그를 수정(&quot;320프레임 이상에서 자세·재구성이 좋아진다&quot;), 2026-06-28 SDPA KV 캐시 버그 수정, 2026-04-27 <code>--compile</code> 가속. v1·v2(2026-04)와 v3(2026-09) 사이의 수치 변화(<code>03</code> §1)가 이런 수정과 겹칠 수 있으나 논문은 원인을 밝히지 않습니다.</p>
+<h2>3. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>스트리밍 기준선 대비 모든 자세·재구성 표에서 1위(표 2 RPE-trans, 표 6 7-Scenes Acc 제외)</td>
+<td><strong>조건부 지지</strong></td>
+<td>표 안 재계산 일치(<code>03</code> §2). 판 간 수치 변동, 시퀀스별 값 없음, 기준선 재현 불가(D9)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>오프라인·최적화 기반보다 Oxford에서 정확</td>
+<td>부분 지지</td>
+<td>표 2는 희소 320프레임뿐이고 학습 데이터·계산량이 다름, stage-1 통제 없음(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>12배 긴 시퀀스에서도 ATE 거의 불변</td>
+<td><strong>범위 제한</strong></td>
+<td>같은 궤적을 더 촘촘히 뽑은 것(<code>03</code> §5a)이고 공개 설정은 간격 12(D1). 거리가 더 먼 시퀀스의 드리프트 증거는 아님</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>약 20 FPS, 상수에 가까운 메모리</td>
+<td>부분 지지</td>
+<td>20 FPS는 H800 1,000프레임·창 64. 표 3에서 CUT3R·TTT3R(29 FPS)보다 느림. KV 캐시 산술은 간격 1에서 10,000프레임 13 GB로 상수에 가까움(<code>03</code> §6). 정확도는 간격 1에서 미평가</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>10,000프레임 이상의 안정적 추론</td>
+<td><strong>미지지</strong></td>
+<td>D6. 직접 모드 약 3,000프레임, 그 위는 VO 모드(드리프트 인정). 정확도 평가 없음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>세 문맥과 상대 손실, video RoPE가 모두 기여</td>
+<td>방향만 지지</td>
+<td>표 7은 1회 학습, 오차 막대 없음, 이득(−5~−20%)이 판 간 프로토콜 변동(−16~−21%)과 같은 크기. TartanGround 검증 자료 크기 미기재</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>창 64가 전체 인과보다 정확도도 낫다</td>
+<td>약함</td>
+<td>ATE 5.98 대 6.60, RPE-rot는 전체가 좋음. 1회, 오차 막대 없음. FPS가 표 3과 소수점까지 같음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>복잡도 약 70–80배 감소</td>
+<td>산술 지지</td>
+<td>M=500 가정 하에서 일치. 실제 M=999에서는 비가 더 큼(D3)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>순수 피드포워드, 테스트 시점 최적화·루프 클로저 없음</td>
+<td>지지</td>
+<td>코드에 최적화 단계 없음. 단 VO 모드는 Sim(3) 정렬 후처리 사용</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 실행하지 않은 확인</h2>
+<p>체크포인트 다운로드(4.6 GB), 추론, 설치는 하지 않았습니다.</p>
+</section></body></html>
