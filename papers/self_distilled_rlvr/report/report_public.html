@@ -1,0 +1,693 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Self-Distilled RLVR 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Self-Distilled RLVR (arXiv:2604.03128) 분석 리포트</h1>
+<p class="meta">Yang 외 9명 (중국과학원 정보공정연구소, JD.COM) · NeurIPS 2026 스포트라이트(공식 목록 neurips.cc/virtual/2026/poster/152431에서 제목·저자 확인 2026-12-24) · 분석 판 arXiv v2(2026-04-08, 25쪽, v1과 본문 비교) · 공식 코드 github.com/iie-ycx/RLSD (커밋 aca313b, 학습 코드만) · 분석일 2026-12-24 · arXiv CC BY 4.0 (논문 그림 중 차트인 그림 1·3·5만 게재, 나머지 그림은 우리가 그린 그래프)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법.</strong> OPSD(정답을 본 같은 모델이 교사)의 목적이 θ와 무관한 상호정보량 하한을 가진다는 진단(정리 1)에서 출발해, 교사의 토큰 확률비 P_T/P_S를 검증기 이점의 <strong>부호는 유지하고 크기만</strong> 바꾸는 가중치로 쓰는 RLSD를 제안합니다(식 13–15, 알고리즘 1).</li>
+<li><strong>정리 1은 성립합니다</strong>(고정 예에서 오차 0). 그러나 <strong>명제 1(ii)의 &quot;대각항이 하한&quot; 서술은 성립하지 않습니다</strong>(대각항이 정확값의 0.67–1.92배). 분산이 상호정보량에 단조 증가한다는 문장도 반례가 있습니다(<code>03</code> §1–2).</li>
+<li>**표 2의 평균 이득 +2.32(GRPO 대비)는 단일 실행·비짝 가정에서 95% 구간 [0.41, 4.23]**이고 벤치마크별로는 MathVision(+3.91, Holm 0.011)만 유의합니다. 이득의 34%가 이 한 칸입니다(<code>03</code> §3).</li>
+<li><strong>그림 1b의 평균 막대는 세 벤치마크 평균</strong>이고 비교 대상 GRPO 2×스텝은 MMMU에서 RLSD보다 높습니다(67.4 대 67.2). &quot;GRPO 400스텝을 이긴다&quot;는 구별되지 않습니다(<code>03</code> §3.5).</li>
+<li><strong>λ를 0으로 줄이는 설계에서 이점 배율은 [0.9, 1.1]이고 뒤 70–75% 스텝에서 GRPO와 같습니다.</strong> 식 16은 알고리즘 1과 코드와 다른 형태이고, 공개 yaml에는 감쇠 설정이 없습니다(<code>03</code> §4, <code>04</code> D1–D2).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 학습, 모델 추론, 시뮬레이션, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 인쇄된 표와 고정 배열 식 검산만 했고 최대 RSS 약 14 MB, 수 초입니다.</li>
+<li><strong>재현이 어렵습니다.</strong> 평가 코드, 벤치마크별 결과, 체크포인트가 공개되어 있지 않고 학습에는 8×H200 노드 4개가 쓰였습니다. 공개 yaml만 쓰면 논문과 다른 설정이 됩니다(<code>04</code>).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Self-Distilled RLVR (arXiv:2604.03128)</h1>
+<p>분석 판은 <strong>arXiv v2</strong>(2026-04-08, 25쪽)입니다. v1(2026-04-03, 25쪽)과 비교했고 차이는 §6에 적었습니다. 학회는 NeurIPS 2026 스포트라이트(공식 목록 확인, 주소는 README). arXiv 댓글란은 &quot;Work in progress&quot;이고, 8절은 &quot;더 빨리 내려고 실험이 제한적&quot;이라고 직접 씁니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>RLVR(GRPO)은 궤적당 스칼라 하나(정답 여부)만 줍니다. 모든 토큰이 같은 이점 A를 받습니다(식 1, 2, §2).</li>
+<li>온폴리시 증류(OPD)는 큰 교사 모델의 토큰 분포를 조밀한 신호로 쓰지만 교사와 어휘를 공유해야 하고 비용이 큽니다(§1).</li>
+<li>온폴리시 자기 증류(OPSD)는 같은 모델이 교사 겸 학생이고, 교사만 특권 정보 r(참조 풀이 등)을 조건으로 봅니다(식 3–5). 논문은 OPSD가 &quot;초기에 오르다가 떨어지고&quot; 학생이 보이지 않는 &quot;참조 풀이&quot;를 인용하는 누출을 보인다고 주장합니다(그림 1a, 2, 3).</li>
+<li>질문: OPD는 되는데 OPSD는 왜 안 되는가, 그리고 자기 증류의 조밀한 신호를 어떻게 안전하게 쓰는가.</li>
+</ul>
+<h2>2. 진단: 정보 비대칭이 목적을 ill-posed로 만든다 (§3)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이상 목적</td>
+<td>학생이 r을 못 보므로 최적 학생은 교사의 주변분포 P̄_T = E_r[P_T(·|x,r,y&lt;t)]</td>
+<td>식 7, 8</td>
+</tr>
+<tr>
+<td>OPSD 목적</td>
+<td>E_r[KL(P_T(·|r) ‖ P_S)] (r마다 맞추기)</td>
+<td>식 9</td>
+</tr>
+<tr>
+<td>정리 1</td>
+<td>L_OPSD = L* + I(Y_t; R | X, Y&lt;t). 상호정보량 항은 θ와 무관한 하한</td>
+<td>식 10, 부록 A.1</td>
+</tr>
+<tr>
+<td>명제 1</td>
+<td>표본별 기울기 g(θ;r) = g*(θ) + δ(θ;r), E_r[δ]=0, E‖δ‖² = Σ_v Var_r[P_T(v|r)]·‖∇log P_S(v)‖²</td>
+<td>식 11, 12, 부록 A.2</td>
+</tr>
+<tr>
+<td>두 국면</td>
+<td>초기엔 ‖g*‖ ≫ ‖δ‖(빠른 상승), 후기엔 g*→0이고 δ가 지배(누출·하락)</td>
+<td>§3.2.2</td>
+</tr>
+<tr>
+<td>누출 대역폭</td>
+<td>교사 전체 분포 / 교사 top-1 / 학생 top-1 변형 모두 누출이 늘어남</td>
+<td>§3.2.2, 그림 3a, 부록 A.3</td>
+</tr>
+<tr>
+<td>불가능 삼각</td>
+<td>교사 동결(안정, 천장) / 온라인 교사(안정 깨짐) / 누출 없음을 동시에 못 가짐</td>
+<td>정리 3, 부록 A.4</td>
+</tr>
+</tbody>
+</table>
+<p>관찰 근거는 그림 3(누출 횟수, 검증 점수, KL)입니다. 누출 횟수의 정의(문자열 매칭인지 판정자인지), 표본 수, 시드는 쓰여 있지 않습니다.</p>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">논문 그림 3(CC BY 4.0): OPSD와 변형의 누출 횟수(a), 검증 점수(b), OPD와 OPSD의 온폴리시 KL(c). 한 번의 실행이며 누출 횟수의 정의는 논문에 없다.</p>
+<h2>3. 방법: RLSD (§4, 알고리즘 1)</h2>
+<ul>
+<li>교사를 생성 목표가 아니라 <strong>크기 평가자</strong>로 씁니다. 방향(부호)은 검증기 이점 A가, 크기는 증거비가 정합니다.</li>
+<li>식 13: Δ_t = sg(log P_T(y_t) − log P_S(y_t)). P_T는 (x, r, y&lt;t), P_S는 (x, y&lt;t)를 조건으로 하는 같은 모델의 토큰 확률.</li>
+<li>식 14: w_t = exp(sign(A)·Δ_t) = (P_T/P_S)^sign(A). A&gt;0이면 교사가 지지한 토큰에, A&lt;0이면 교사가 반대한 토큰에 큰 크레딧.</li>
+<li>식 15: Â_t = A·clip(w_t, 1−ε_w, 1+ε_w). 알고리즘 1 줄 17은 **Â_t = A·((1−λ)+λ·clip(w_t,…))**이고 λ를 학습 초반 0.5에서 선형으로 0까지 줄입니다(§4.1 끝, §5.1).</li>
+<li>식 16: L_RLSD = E[min(w_t A, clip(w_t,…)A)]. <strong>식 15·알고리즘 1과 다른 형태입니다</strong>(<code>03</code> §4).</li>
+<li>r은 정답 문자열뿐입니다(§5.1: &quot;RLSD requires only the final ground-truth answer&quot;). OPSD는 235B 교사의 검증된 추론 흔적을 씁니다.</li>
+<li>부록 A.5: 정리 4(가정 1 아래 w_t는 베이즈 갱신비 P(r|x,y≤t)/P(r|x,y&lt;t), 곱하면 P(r|x,y)/P(r|x)). 부록 A.6: 정리 5(부호 보존, 지지집합 고립, 크기 유계 → &quot;r이 갱신 방향에 들어갈 수학적 경로가 없다&quot;).</li>
+</ul>
+<h2>4. 실험 (§5)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기반 모델</td>
+<td>Qwen3-VL-8B-Instruct</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>학습 자료</td>
+<td>MMFineReason-123K: 1.8M 중 Qwen3-VL-4B-Thinking이 4번 모두 틀린 문제만</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>MMMU, MathVista, MathVision, ZeroBench, WeMath. 정확도(%)</td>
+<td>§5.1, 표 2</td>
+</tr>
+<tr>
+<td>기준선</td>
+<td>GRPO, OPSD, SDPO, GRPO+OPSD, Base</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>설정</td>
+<td>배치 256, 문항당 롤아웃 8, T=1.0, ε_low 0.2, ε_high 0.28, KL·엔트로피 항 없음, lr 1e-6(GRPO 계열), 1e-5(OPSD·SDPO), 응답 4096, 200스텝</td>
+<td>§5.1, 5.2.2</td>
+</tr>
+<tr>
+<td>RLSD 하이퍼</td>
+<td>λ 0.5 → 0 (50스텝), ε_w 0.2, 교사는 10스텝마다 학생과 동기화 후 동결</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>계산</td>
+<td>H200 8장 노드 4개</td>
+<td>§5.1</td>
+</tr>
+</tbody>
+</table>
+<h3>주요 결과</h3>
+<ul>
+<li><strong>표 2</strong>: RLSD 평균 56.18, GRPO 53.86, OPSD 52.49, SDPO 52.74, GRPO+OPSD 52.91, Base 51.49. 텍스트: Base 대비 +4.69, GRPO 대비 +2.32, GRPO+OPSD 대비 +3.27, MathVista +1.9, MathVision +3.91 (§5.2.1).</li>
+<li><strong>그림 1b</strong>: GRPO 200스텝, GRPO 400스텝(2×), RLSD 200스텝의 막대. &quot;RLSD 200스텝이 GRPO 400스텝을 이긴다&quot;는 주장의 근거(그림 1 캡션).</li>
+<li><strong>그림 5</strong>: 학습 보상(RLSD가 약간 위), 엔트로피(GRPO 0.42 → 0.25로 붕괴, RLSD는 ~0.42 유지), 클립 비율 3–6%.</li>
+<li><strong>그림 6</strong>: 사례 두 개의 토큰 크레딧 히트맵(정성).</li>
+<li>코드·모델 공개는 8절에 없고 GitHub 저장소가 별도(<code>02</code>).</li>
+</ul>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">논문 그림 1(CC BY 4.0): (a) 검증 점수 곡선, (b) 벤치마크별 막대. (b)의 Average 막대는 MMMU, MathVista, ZeroBench 세 벤치마크의 평균이다(`03` §3.5).</p>
+<p><img src="figures/paper_fig5.png" alt="paper_fig5.png" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0): 학습 보상(a), 엔트로피(b), 클립 비율(c).</p>
+<h2>5. 한계 (저자 서술, §8)</h2>
+<ul>
+<li>이 판은 멀티모달 추론만 검증. 텍스트 추론, 영상, Qwen 외 모델은 &quot;예비적으로 일관된 이득을 봤고 다음 판에 넣겠다&quot;고 쓰며 이번 판에는 결과가 없습니다.</li>
+</ul>
+<h2>6. v1과 v2의 차이 (본문 단어 비교)</h2>
+<ul>
+<li>표 2의 수치는 v1과 v2가 같습니다.</li>
+<li><strong>v1 §5.2.1은 &quot;두 최대 길이 설정에서 RLSD가 가장 높다(4K 56.18%, 2K 52.78%)&quot;고 썼으나 v2는 이 문장과 2K 값을 지웠습니다.</strong> v2에도 &quot;under the 4K setting&quot;이 남아 있습니다. 2K 표는 두 판 모두 없습니다.</li>
+<li>v2에서 GRPO+OPSD 기준선 설명이 늘었고(MIMO-v2-Flash의 MOPD에서 영감, 선형 보간, 교사 없이 자기 롤아웃을 증류 목표로 씀), &quot;GRPO+OPSD보다 3.27 높은 이유: 유계 보상과 비유계 KL의 척도 불일치&quot;라는 문단이 추가됐습니다.</li>
+<li>v2 §6.2에 동시 연구 TRRD [42]가 추가됐고 참고문헌이 늘었습니다([25], [28], [37], [41]).</li>
+<li>제목은 두 판 모두 &quot;Self-Distilled RLVR&quot;입니다.</li>
+</ul>
+<h2>7. 인용 위치 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OPSD 목적에 θ-독립 하한 I(Y;R)</td>
+<td>정리 1, 식 10, 부록 A.1 (<code>03</code> §1에서 수치 검산 일치)</td>
+</tr>
+<tr>
+<td>표본별 기울기 편차의 분산 식</td>
+<td>명제 1(ii), 부록 A.2 (<strong><code>03</code> §2: &quot;하한&quot; 서술은 성립하지 않음</strong>)</td>
+</tr>
+<tr>
+<td>RLSD 정의</td>
+<td>식 13–15, 알고리즘 1 (식 16은 다름)</td>
+</tr>
+<tr>
+<td>평균 56.18 대 53.86</td>
+<td>표 2 (<code>03</code> §3: 평균은 구간 [0.4, 4.2])</td>
+</tr>
+<tr>
+<td>GRPO 2× 대비 우위</td>
+<td>그림 1b (<code>03</code> §3.5: 막대는 3개 벤치마크 평균, MMMU는 GRPO 2×가 높음)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관계: Self-Distilled RLVR</h1>
+<h2>1. 계보</h2>
+<pre><code>GRPO (DeepSeekMath, 2402.03300)  ──  uniform 이점, 토큰 구분 없음
+   │                                    └ 토큰 크레딧: PRM/가치 함수, 엔트로피·불확실성 휴리스틱(논문 §6.1 [10, 11, 22–36])
+Hinton 증류 (1503.02531)  →  OPD/GKD (2306.13649)  →  OPSD / Self-Distilled Reasoner (2601.18734, ICML 2026)
+                                                          SDPO (논문 [8])
+OPSD의 누출·불안정 진단  →  RLSD (이 논문): 교사 신호를 방향이 아닌 크기에만 사용
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 사용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그룹 상대 이점, 클립 목적</td>
+<td>GRPO [1], PPO [9]</td>
+<td>식 1, 2를 그대로 쓰고 이점만 토큰 수준으로 바꿈</td>
+</tr>
+<tr>
+<td>교사=특권 정보를 본 같은 모델</td>
+<td>OPSD [7], SDPO [8]</td>
+<td>식 5. RLSD는 정답 문자열만 특권 정보로 사용(§5.1)</td>
+</tr>
+<tr>
+<td>증거비 P_T/P_S</td>
+<td>OPSD 기울기의 중요도 가중치(부록 A.5.6)</td>
+<td>stop-gradient 스칼라로 재사용</td>
+</tr>
+<tr>
+<td>가중치 클립 + 선형 보간</td>
+<td>PPO 클립의 비유(§4.1)</td>
+<td>ε_w=0.2, λ: 0.5 → 0</td>
+</tr>
+<tr>
+<td>보상 + KL 선형 결합의 척도 불일치</td>
+<td>MOPD(MIMO-v2-Flash [6]) 계열</td>
+<td>GRPO+OPSD 기준선과 TRRD [42](동시 연구) 대비</td>
+</tr>
+<tr>
+<td>토큰 크레딧(검증기만 쓰는 RLVR)</td>
+<td>엔트로피·핵심 토큰·주의 등 [10, 11, 31–36]</td>
+<td>&quot;내재 휴리스틱이 아니라 특권 조건 모델의 평가&quot;로 차별화(§6.1)</td>
+</tr>
+</tbody>
+</table>
+<h3>가까운 대안과 차이</h3>
+<ul>
+<li><strong>OPSD (Self-Distilled Reasoner, 2601.18734)</strong>: 교사 분포를 학생이 맞춤(식 6). 이 폴더 <code>reading_list.md</code>에서 190번이고 아직 분석하지 않았습니다. RLSD가 부수는 대상이자 기준선입니다.</li>
+<li><strong>SDPO</strong>: 환경 피드백이나 성공한 이전 롤아웃을 문맥으로 쓰는 자기 증류. RLSD 표 2에서 ZeroBench만 RLSD보다 높습니다(25.15 대 24.85).</li>
+<li><strong>같은 시기 후속(제목만 확인)</strong>: NeurIPS 2026 공식 목록에 &quot;Rebellious Student: Reversing Teacher Signals for Reasoning Exploration with Self-Distilled RLVR&quot;(포스터 150786, 저자 Kim 외, 코드 <code>beanie00/self-distillation-analysis</code>)가 있습니다. 이 저장소는 &quot;on-policy self-distillation and self-distilled RLVR&quot;을 확장한다고 소개되어 있습니다. 논문 본문은 읽지 않았고 제목·소개만 확인했습니다. RLSD의 신호를 뒤집어 쓰는 방향인지는 미확인.</li>
+<li><strong>TRRD [42]</strong>: 본문이 &quot;신뢰 영역 기준점을 건드리고 RLSD는 이점 크기를 바꾼다&quot;고 구분합니다. 읽지 않았습니다.</li>
+</ul>
+<h2>2. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../deepseek_r1/"><code>../deepseek_r1/</code></a></td>
+<td>GRPO와 규칙 보상 RLVR의 기준 문헌. RLSD의 기준선 GRPO가 여기서 옴. 그쪽에서 &quot;ε=10은 사실상 클립 없음&quot;, 단일 실행 문제를 지적했는데 RLSD 표 2도 같은 구조(단일 실행, 구간 없음)입니다.</td>
+</tr>
+<tr>
+<td><a href="../../kd_hinton/"><code>../kd_hinton/</code></a></td>
+<td>증류의 뿌리. <strong>T=1에서는 로짓 맞추기가 아님</strong>(상대 오차 0.97)과 &quot;학생이 교사를 모방한다&quot;에 의문이 있다는 단서가 OPSD 목적을 읽을 때 같이 필요합니다.</td>
+</tr>
+<tr>
+<td><a href="../../fission_grpo/"><code>../fission_grpo/</code></a></td>
+<td>같은 구조: 학습 시점에 &quot;정답을 본 모델&quot;이 만든 신호(진단 문장)를 GRPO에 넣음. 거기서는 정답 값이 입력에 새어 들어가는 문제(오류 시뮬레이터가 정답 호출을 봄)를 점검했고, RLSD의 교사도 정답을 봅니다. 두 논문 모두 문항 단위 결과 파일이 없고 단일 실행입니다.</td>
+</tr>
+<tr>
+<td><a href="../../reward_hacking_definition/"><code>../reward_hacking_definition/</code></a></td>
+<td>특권 정보 누출은 &quot;학습 신호가 대리 변수에 걸리는&quot; 현상의 한 예로 읽을 수 있습니다. RLSD 논문은 보상 해킹 논의가 없고(검색: &quot;hack&quot; 0건) 누출만 다룹니다.</td>
+</tr>
+<tr>
+<td><a href="../../countdown_code/"><code>../countdown_code/</code></a></td>
+<td>학습 중 모델이 평가 신호를 우회하는 실증 사례. RLSD가 정답을 본 교사를 쓰는 점과 대비.</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 자료 표 (확인일 2026-12-24)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·별</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2604.03128 (v2)</td>
+<td>CC BY 4.0 (abs 페이지)</td>
+<td>PDF 3.2 MB, 25쪽</td>
+<td>v2 2026-04-08</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/iie-ycx/RLSD (커밋 <code>aca313b</code>)</td>
+<td>GitHub 라이선스 필드 없음, <code>LICENSE</code> 파일 없음. README: &quot;EasyR1과 같은 라이선스&quot;(EasyR1은 Apache-2.0)</td>
+<td>934 KB, 별 85</td>
+<td>2026-05-19</td>
+</tr>
+<tr>
+<td>학습·검증 자료</td>
+<td>HF <code>iieycx/rlsd-train-MMFineReason-123K</code></td>
+<td>카드에 라이선스 없음</td>
+<td>12.2 GB(이미지 압축 포함, 받지 않음)</td>
+<td>2026-05-11</td>
+</tr>
+<tr>
+<td>기반 프레임워크</td>
+<td>EasyVideoR1(<code>cyuQ1n</code>), EasyR1(<code>hiyouga</code>)</td>
+<td>Apache-2.0</td>
+<td>별 153, 5,232</td>
+<td>2026-04-27, 2026-11-08</td>
+</tr>
+<tr>
+<td>확장 저장소(다른 논문)</td>
+<td><code>beanie00/self-distillation-analysis</code></td>
+<td>Apache-2.0</td>
+<td>34 MB, 별 82</td>
+<td>2026-10-13</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>공식 저장소에는 <strong>학습 스크립트와 설정만</strong> 있고 <strong>평가 코드, 벤치마크별 결과 파일, 체크포인트가 없습니다.</strong> 따라서 표 2는 외부에서 다시 계산할 문항별 자료가 없습니다(<code>04</code>).</li>
+<li>코드와 자료 크기는 50 MB 한도 안(코드 2.6 MB)이라 <code>repo/</code>에 얕게 받았고 자료 덤프(12 GB)는 받지 않았습니다.</li>
+</ul>
+<h2>4. 학회 표기</h2>
+<p>NeurIPS 2026 스포트라이트(공식 목록 JSON <code>neurips-2026-orals-posters.json</code>에서 제목·저자 일치, 결정 &quot;Accept (spotlight)&quot;, 포스터 152431, OpenReview <code>TAt6jrbMb8</code>, 2026-12-24 확인). 이 폴더는 arXiv v2를 분석했고 NeurIPS 카메라 레디 판(OpenReview)은 읽지 못했습니다. 본문에 &quot;forthcoming version&quot;이 언급되므로 학회 판에서 실험이 늘었을 수 있습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검증: 식 검산, 표 재계산, 통계 점검</h1>
+<p>입력은 논문 표 2와 그림 1b의 막대 숫자뿐입니다(문항별 결과 파일과 평가 코드가 공개되어 있지 않습니다, <code>02</code>·<code>04</code>). 모든 계산은 이 맥에서 결정적 산술로 했고(식은 고정된 작은 배열, 표는 인쇄값) 학습, 모델 추론, 시뮬레이션은 하지 않았습니다. 스크립트와 결과: <code>recompute.py</code>·<code>recompute_results.json</code>(표), <code>derivation_check.py</code>·<code>derivation_results.json</code>(식). 최대 메모리 약 14 MB.</p>
+<h2>1. 식 검산</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>검산 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정리 1 (식 10)</td>
+<td>L_OPSD = L* + I(Y;R)</td>
+<td>고정 예(r 3개, 어휘 4개)에서 0.30438 = 0.03119 + 0.27319, 오차 0. <strong>성립.</strong> 정의에서 바로 나오는 항등식(식 19–20의 증명도 맞음)</td>
+</tr>
+<tr>
+<td>학생 최적</td>
+<td>P_S* = P̄_T에서 잔여 손실 = I</td>
+<td>같은 예에서 I = 0.27319. <strong>성립</strong></td>
+</tr>
+<tr>
+<td>명제 1 (i)</td>
+<td>E_r[δ] = 0</td>
+<td>오차 5.6e-17. <strong>성립</strong></td>
+</tr>
+<tr>
+<td>명제 1 (ii)</td>
+<td>E‖δ‖² = Σ_v Var_r[P_T(v|r)]·‖∇log P_S(v)‖², &quot;대각 기여는 정확하고 전체의 하한&quot; (부록 A.2)</td>
+<td><strong>하한 주장은 성립하지 않음</strong>, <code>03</code> §2</td>
+</tr>
+<tr>
+<td>&quot;분산이 상호정보량에 따라 단조 증가&quot; (명제 1 뒤)</td>
+<td>MI가 클수록 분산이 크다</td>
+<td><strong>일반적으로 성립하지 않음.</strong> 반례: 큰 두 토큰 사이 작은 이동(Σ Var = 8.0e-4, MI = 8.0e-4)과 희귀 토큰 사이 이동(Σ Var = 4.9e-5, MI = 6.4e-3). MI가 8배 큰데 분산은 16배 작음</td>
+</tr>
+<tr>
+<td>정리 4 (식 34, 37)</td>
+<td>w_t = P(r|x,y≤t)/P(r|x,y&lt;t), 곱하면 P(r|x,y)/P(r|x)</td>
+<td>참 조건분포를 쓰는 고정 결합분포(r 2개, 토큰 2개)에서 최대 오차 2.2e-16. <strong>베이즈 항등식으로 성립.</strong> 단 가정 1(모델이 참 조건분포를 근사)이 핵심이고 검증되지 않음</td>
+</tr>
+<tr>
+<td>식 15, 식 16, 알고리즘 1</td>
+<td>같은 알고리즘의 표기</td>
+<td><strong>서로 다름</strong>, <code>03</code> §4</td>
+</tr>
+</tbody>
+</table>
+<p>식 14–15의 다른 성질: sign(Â_t) = sign(A)는 exp(·)&gt;0과 클립 하한 1−ε_w=0.8&gt;0에서 바로 나오므로 <strong>맞습니다</strong>(식 39). 다만 이것은 <strong>토큰별 이점의 부호</strong>이며 θ 공간의 갱신 방향이 아닙니다(<code>03</code> §5).</p>
+<h2>2. 명제 1(ii): &quot;하한&quot; 서술</h2>
+<ul>
+<li>소프트맥스 학생에서 로짓 z에 대한 기울기는 ∇_z log P_S(v) = e_v − p입니다. δ = −Σ_v [P_T(v|r) − P̄_T(v)](e_v − p)이고 Σ_v[…] = 0이므로 <strong>E‖δ‖² = Σ_v Var_r[P_T(v|r)] 정확히</strong>입니다(고정 예: 0.16860).</li>
+<li>논문 식의 대각항은 Σ_v Var·‖e_v − p‖²(예: 0.11814)이며 정확값과 <strong>교차항 0.05046</strong>만큼 다릅니다. 대각항은 정확값의 0.70배입니다.</li>
+<li>학생 분포와 교사 분산의 위치에 따라 대각항이 정확값의 <strong>0.67배에서 1.92배</strong>까지 움직입니다(12개 고정 사례, 표는 <code>derivation_results.json</code> 2_prop1_counterexamples). 따라서 &quot;하한&quot;도 &quot;상한&quot;도 아닙니다.</li>
+<li>정성적 결론(분산이 r에 대한 교사 분포의 흩어짐으로 결정되고 θ가 수렴해도 사라지지 않는다)은 영향받지 않습니다. 그러나 &quot;정확한 대각항 + 하한&quot;이라는 부록 문장은 인용하지 마세요.</li>
+<li>한계: 이 검산은 로짓 공간입니다. 논문은 θ에 대한 기울기라서 야코비안이 곱해지지만 항 구조 비교는 같습니다.</li>
+</ul>
+<h2>3. 표 2 재계산과 통계</h2>
+<h3>3.1 산술</h3>
+<ul>
+<li>평균 열 6개 모두 다섯 벤치마크 단순 평균과 일치(최대 오차 0.004, 반올림). 본문 수치 +4.69, +2.32, +3.27, +1.9, +3.91도 모두 표와 일치.</li>
+<li><strong>표의 굵은 글씨와 어긋나는 칸</strong>: ZeroBench에서 SDPO(25.15)가 RLSD(24.85)보다 높습니다(굵은 글씨는 SDPO). 본문은 이를 언급하지 않습니다.</li>
+</ul>
+<h3>3.2 문항 수와 격자(알갱이) 점검</h3>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>공개 문항 수</th>
+<th>표의 모든 칸이 k/N 격자인가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MathVista</td>
+<td>1,000 (testmini)</td>
+<td><strong>예</strong>(6칸 전부)</td>
+</tr>
+<tr>
+<td>MathVision</td>
+<td>3,040 (test)</td>
+<td><strong>예</strong></td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>900 (validation)</td>
+<td>5칸 예, <strong>OPSD 63.82는 아님</strong>(574/900 = 63.78, 575/900 = 63.89)</td>
+</tr>
+<tr>
+<td>ZeroBench</td>
+<td>334 하위 질문(또는 주 질문 100)</td>
+<td>GRPO 22.60, OPSD 21.06이 334에서 격자 밖(75/334 = 22.46, 76/334 = 22.75). 나머지 4칸은 격자</td>
+</tr>
+<tr>
+<td>WeMath</td>
+<td>1,740 (testmini)</td>
+<td><strong>6칸 모두 격자 밖</strong></td>
+</tr>
+</tbody>
+</table>
+<p>해석: 문항 수는 HF datasets-server(2026-12-24)에서 확인했고 ZeroBench 334는 직접 확인하지 못한 값입니다. 격자 밖의 칸은 표가 &quot;한 번 샘플링한 정답 개수/문항 수&quot;가 아니라는 뜻이며, 반복 샘플 평균이거나 다른 채점(WeMath의 4D 지표 등)일 수 있습니다. 논문과 공개 저장소에 평가 코드가 없어 <strong>avg@k의 k, 디코딩 설정, 채점 방식을 알 수 없습니다</strong>. 공개 yaml의 검증 설정은 T=0.7, top-p 0.8, top-k 20, presence 1.5, n=1이므로 같다면 단일 표본입니다.</p>
+<h3>3.3 RLSD 대 GRPO (비짝 검정, 가장 보수적인 구간)</h3>
+<p>문항별 짝이 없어 두 비율의 비짝 z 검정을 썼고 단일 실행 안의 문항 표본 오차만 고려했습니다(시드 변동, 디코딩 잡음은 구간을 더 넓힙니다). 짝지음이 있으면 구간이 좁아지므로 McNemar의 손익분기 불일치율도 적었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>N</th>
+<th>차이(%p)</th>
+<th>비짝 SE</th>
+<th>비짝 p</th>
+<th>Holm 보정 p</th>
+<th>McNemar에서 유의하려면 정오가 갈리는 문항이 N의 몇 % 미만이어야 하나</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMMU</td>
+<td>900</td>
+<td>+2.11</td>
+<td>2.23</td>
+<td>0.34</td>
+<td>1</td>
+<td>10.4%</td>
+</tr>
+<tr>
+<td>MathVista</td>
+<td>1,000</td>
+<td>+1.90</td>
+<td>1.88</td>
+<td>0.31</td>
+<td>1</td>
+<td>9.4%</td>
+</tr>
+<tr>
+<td>MathVision</td>
+<td>3,040</td>
+<td><strong>+3.91</strong></td>
+<td>1.28</td>
+<td><strong>0.0023</strong></td>
+<td><strong>0.011</strong></td>
+<td>해당 없음(항상 유의)</td>
+</tr>
+<tr>
+<td>ZeroBench</td>
+<td>334</td>
+<td>+2.25</td>
+<td>3.29</td>
+<td>0.49</td>
+<td>1</td>
+<td>4.4%</td>
+</tr>
+<tr>
+<td>WeMath</td>
+<td>1,740</td>
+<td>+1.43</td>
+<td>1.68</td>
+<td>0.39</td>
+<td>1</td>
+<td>9.3%</td>
+</tr>
+<tr>
+<td>5개 평균</td>
+<td></td>
+<td>+2.32</td>
+<td>0.98</td>
+<td>z 2.38</td>
+<td>95% 구간 <strong>[0.41, 4.23]</strong></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>다섯 중 MathVision만 보수적 구간에서 0을 벗어납니다.</strong> 평균 이득 +2.32의 <strong>34%가 MathVision 한 칸</strong>입니다(3.91/5 ÷ 2.32).</li>
+<li>같은 모델 계열의 두 체크포인트는 대개 문항의 10–25%에서 정오가 갈리므로(일반적 경험이고 이 논문 자료로는 확인할 수 없음) MMMU·MathVista·WeMath의 짝 검정 결과는 비짝 결과와 비슷할 가능성이 큽니다. 위 표의 마지막 열이 그 기준입니다.</li>
+<li>평균 구간 [0.41, 4.23]은 벤치마크 독립, 비짝, 한 번의 학습 실행을 가정한 값입니다. <strong>학습 시드 변동은 반영되지 않았습니다.</strong> 공개 yaml의 <code>seed: 1</code>은 데이터 순서용이고 논문은 시드 수를 쓰지 않습니다.</li>
+<li>ZeroBench를 주 질문 100개로 보면 RLSD−GRPO의 비짝 SE는 6.0%p입니다(p 0.71).</li>
+<li>디코딩 잡음(같은 체크포인트를 다시 샘플링했을 때 정오가 바뀌는 문항 비율 q를 가정): q=10%이면 한 칸 SE가 MMMU 0.53, MathVista 0.50, MathVision 0.29, ZeroBench 0.87, WeMath 0.38%p. 가정값이라 참고용입니다.</li>
+</ul>
+<p><img src="figures/own_rlsd_vs_grpo.png" alt="own_rlsd_vs_grpo.png" /></p>
+<p class="cap">표 2의 RLSD − GRPO 차이와 비짝 95% 구간(우리 계산, 문항 수는 공개 벤치마크 크기 가정).</p>
+<h3>3.4 다른 기준선과의 비교 (같은 방식)</h3>
+<ul>
+<li>5개 평균 차이의 비짝 95% 구간: RLSD−GRPO+OPSD +3.27 [1.36, 5.18], RLSD−SDPO +3.44 [1.51, 5.37], RLSD−OPSD +3.69 [1.78, 5.60], RLSD−Base +4.69 [2.79, 6.59]. 모두 0을 벗어납니다. 벤치마크별로는 MathVision이 모든 비교에서 Holm 뒤에도 유의하고(p 0.0001–0.011), WeMath는 SDPO 대비(p 0.0022)만 유의하며 나머지 칸은 대부분 유의하지 않습니다. 그러나 이 비교는 <strong>학습률(OPSD·SDPO는 1e-5, 나머지 1e-6)과 특권 정보의 종류(OPSD는 235B 교사의 풀이, SDPO는 이전 성공 롤아웃, RLSD는 정답만)가 다릅니다.</strong> 모델 크기가 같아도 &quot;같은 조건에서 방법만 바꾼&quot; 비교가 아닙니다.</li>
+<li>GRPO−Base +2.37, RLSD−GRPO +2.32: <strong>RLSD의 GRPO 대비 이득은 GRPO의 Base 대비 이득과 비슷한 크기</strong>입니다.</li>
+<li>평가 체크포인트: 논문은 &quot;200스텝 결과&quot;라고 쓰고 선택 기준을 쓰지 않습니다. 공개 설정에는 5스텝마다 검증(val_freq: 5)이 있어 검증과 시험이 겹치는지는 확인할 수 없습니다.</li>
+</ul>
+<h3>3.5 그림 1b와 표 2, &quot;GRPO 400스텝을 이긴다&quot;</h3>
+<p>그림 1b 막대 위 숫자(우리가 눈으로 읽음)를 표 2와 대조했습니다.</p>
+<ul>
+<li>MMMU, MathVista, ZeroBench의 기준선·OPSD·GRPO·RLSD 값은 표 2를 반올림한 값과 일치합니다.</li>
+<li><strong>그림 1b의 &quot;Average&quot; 막대는 5개 평균이 아니라 세 벤치마크(MMMU, MathVista, ZeroBench)의 평균입니다.</strong> 예: Base 52.0 = (62.4+73.8+19.8)/3, RLSD 56.7 = (67.2+78.1+24.9)/3. 표 2의 5개 평균은 51.49와 56.18입니다. 캡션과 축은 이 차이를 밝히지 않습니다. MathVision, WeMath는 그림에 없습니다.</li>
+<li><strong>GRPO(2× steps)(400스텝)</strong>: MMMU 67.4, MathVista 76.7, ZeroBench 22.3, 3개 평균 55.5. RLSD(200스텝)와의 차이: MMMU <strong>−0.2</strong>(GRPO 2×가 높음), MathVista +1.4, ZeroBench +2.6, 3개 평균 +1.2. 비짝 p는 0.93, 0.45, 0.43입니다. <strong>&quot;RLSD 200스텝이 GRPO 400스텝을 앞선다&quot;는 평균 막대의 +1.2%p 외에는 구별되지 않으며 MMMU에서는 오히려 낮습니다.</strong> 두 벤치마크(MathVision, WeMath)는 GRPO 2×가 보고되지 않았습니다.</li>
+<li>GRPO가 200 → 400스텝에서 MMMU +2.3, MathVista +0.5, ZeroBench −0.3: 400스텝의 이득이 벤치마크마다 다릅니다.</li>
+</ul>
+<h2>4. 식 15, 식 16, 알고리즘 1과 λ 일정</h2>
+<ul>
+<li><strong>식 16은 식 15와 다릅니다.</strong> 식 16은 PPO 형태 min(w_t A, clip(w_t) A)입니다. A&gt;0에서 w&lt;0.8이면 w·A가 선택되어 <strong>클립되지 않고</strong>(w=0.1이면 0.1A), A&lt;0에서 w&gt;1.2이면 w·A(음수)가 선택되어 <strong>클립되지 않습니다</strong>(w=5이면 −5A). 식 15, 알고리즘 1 줄 17, 공개 코드는 항상 클립합니다(<code>own_eq15_eq16.png</code>).</li>
+<li>알고리즘 1과 공개 코드는 **Â_t = A·((1−λ)+λ·clip(w_t, 1−ε_w, 1+ε_w))**를 만들어 표준 PPO 손실에 이점으로 넣습니다. 즉 식 16처럼 w_t를 중요도비 옆에 두지 않습니다. 논문 본문에서 이 두 형태가 같은 알고리즘이라는 설명은 없습니다.</li>
+<li><strong>유효 가중 범위</strong>: ε_w=0.2, λ ≤ 0.5이므로 이점 배율은 항상 <strong>[0.9, 1.1]</strong> 안이고 λ가 선형으로 줄어 <strong>50스텝(논문) 또는 60스텝(공개 스크립트) 뒤에는 정확히 1</strong>입니다. 200스텝 중 75%(논문) 또는 70%(스크립트)에서 RLSD의 이점은 GRPO와 같습니다. 배율 반폭의 스텝 합은 2.55(논문), 3.05(스크립트)로, λ=0.5를 200스텝 내내 유지하는 경우(반폭 0.1 × 200 = 20)의 약 13%입니다.</li>
+<li>이 설계는 부록 A.6.3(b)가 스스로 &quot;후기에는 GRPO로 넘어간다&quot;고 적는 것과 일관됩니다. 그러므로 <strong>200스텝 지점의 이득(+2.32)이 &quot;후기에도 계속 켜진 토큰 크레딧&quot;의 효과가 아니라, 초기 50–60스텝의 최대 ±10% 재가중이 남긴 효과이거나 단일 실행의 잡음</strong>입니다. 그림 5b에서 엔트로피가 RLSD는 0.42 부근을 유지하고 GRPO는 0.25로 떨어지는 격차가 λ=0인 100–200스텝에도 이어지는 점은, 이 ±10%만으로 설명하기 어렵습니다. 가능한 설명은 (i) 초기 구간의 작은 차이가 되먹임으로 증폭, (ii) 그림의 실행에서 λ가 실제로 감쇠하지 않음, (iii) 논문에 없는 다른 차이(예: 서로 다른 학습 진입점). <strong>공개 <code>rlsd_config.yaml</code>에는 감쇠 설정이 없어 기본값 0(감쇠 없음, λ=0.5 유지)입니다</strong>(<code>04</code> D2). 논문은 어느 쪽이 그림 5의 실행인지 밝히지 않았고 λ 감쇠의 절제 실험도 없습니다. 이 불일치는 저자 문의와 절제 실험으로만 가릴 수 있습니다.</li>
+<li>클립 비율(그림 5c)은 λ=0 구간에서도 w의 분포를 재는 지표라 λ 감쇠와 무관하게 3–6%로 나옵니다. &quot;클립이 작동 중&quot;이라는 서술(§5.2.2)은 λ&gt;0일 때만 이점에 영향을 줍니다.</li>
+</ul>
+<p><img src="figures/own_lambda_schedule.png" alt="own_lambda_schedule.png" /></p>
+<p class="cap">λ 감쇠가 만드는 이점 배율의 범위(우리 계산).</p>
+<p><img src="figures/own_eq15_eq16.png" alt="own_eq15_eq16.png" /></p>
+<p class="cap">식 15, 식 16, 알고리즘 1의 토큰 이점 크기(우리 계산).</p>
+<h2>5. 부호 보존과 &quot;방향 격리&quot; (정리 5)</h2>
+<ul>
+<li>부호 보존(식 39): 맞습니다.</li>
+<li>정리 5(i)의 &quot;r이 갱신 방향에 들어갈 경로가 없다&quot;는 <strong>부호 수준에서만</strong> 성립합니다. 갱신 벡터 Σ_t Â_t ∇log π(y_t)는 w_t(r에 의존)가 곱해진 합이므로 <strong>같은 표본과 같은 A에서도 r에 따라 달라집니다.</strong> 한 토큰 소프트맥스 예(어휘 4, 정답 토큰 0, π=(0.4, 0.3, 0.2, 0.1))에서 교사가 r에 따라 정답 토큰을 올리는 경우와 오답 토큰 1을 올리는 경우의 기대 갱신 벡터 코사인이 0.993이고 성분 차이가 최대 0.157입니다. 방향이 완전히 같지 않습니다.</li>
+<li>같은 예에서 RLSD의 기대 갱신은 GRPO와 코사인 0.9997(교사가 정답을 올림, λ=1), 0.9937(교사가 오답을 올림, λ=1), 0.9987(같은 경우 λ=0.5)입니다. 즉 <strong>크기 ±20%(λ=1) 또는 ±10%(λ=0.5) 범위의 재가중은 방향을 거의 바꾸지 않습니다.</strong> 이것이 RLSD가 안전한 이유이면서 효과가 작을 수 있는 이유입니다. 논문의 &quot;누출 없음&quot; 서술은 이 이점을 설명하지만 &quot;RLSD가 효과가 있다&quot;의 근거는 아닙니다.</li>
+<li>정리 5(ii) &quot;지지집합 고립&quot;은 온폴리시 표본이라는 정의에서 자명합니다. 그러나 <strong>학생이 &quot;참조 풀이에 따르면&quot;과 같은 문구를 생성하면 P_T(r을 본)가 P_S보다 높아 w_t&gt;1이 되고, 정답(A&gt;0)인 궤적에서 그 토큰이 더 강화</strong>됩니다(최대 +10–20%). 이 경로를 막는 장치는 없습니다. 논문은 RLSD로 학습한 모델의 누출 횟수를 측정하지 않습니다(그림 3a는 OPSD 계열만, 표 1의 RLSD &quot;누출 위험 N/A&quot;는 측정이 아니라 이론적 주장).</li>
+</ul>
+<h2>6. 계산량과 공정성</h2>
+<ul>
+<li>논문 주장: 교사 로짓은 응답당 순전파 한 번이라 &quot;롤아웃이 지배하므로 무시할 만하다&quot;(§1, §4.2).</li>
+<li>갱신 단계(활성화 체크포인팅 순전파 2N + 재계산 2N + 역전파 4N = 8N 토큰당 FLOPs 가정)에 교사 순전파 2N이 더해져 <strong>갱신 단계가 +25%</strong>(체크포인팅 없으면 +33%)입니다. 교사 입력은 정답 문자열이 앞에 붙어 학생 입력보다 깁니다. 롤아웃은 변함없으므로 전체 시간 증가는 롤아웃 비중에 달렸는데 논문은 시간·토큰·GPU 시간을 보고하지 않습니다.</li>
+<li>그림 1b의 GRPO 2×는 <strong>학습 스텝 수</strong>를 맞춘 비교입니다(롤아웃 수 2배). RLSD는 같은 200스텝에서 롤아웃은 같고 갱신 FLOPs만 더 씁니다. 따라서 스텝 기준으로는 GRPO 2×가 RLSD보다 훨씬 많은 총 계산을 썼습니다. 계산량을 맞춘 비교는 GRPO 1.25–1.4×스텝 정도가 필요하며 그 값은 없습니다.</li>
+<li>기준선 설정: GRPO 계열 3종 lr 1e-6, OPSD·SDPO 1e-5(원 구현을 따름). 응답 길이 4096, 같은 8롤아웃. GRPO+OPSD의 &quot;조정된 가중치&quot;는 값과 탐색 범위가 없습니다. RLSD의 λ, ε_w, 동기화 주기 튜닝 여부도 없습니다.</li>
+</ul>
+<h2>7. 보상 해킹·붕괴에 대한 논의</h2>
+<ul>
+<li>논문은 보상 해킹을 논의하지 않습니다(&quot;hack&quot; 0건). 다루는 실패는 **특권 정보 누출(OPSD)**과 **엔트로피 붕괴(GRPO)**입니다.</li>
+<li>RLSD 쪽의 위험은 점검되지 않았습니다: (i) 위 §5의 누출 문구 강화 경로, (ii) 교사가 정답을 보므로 최종 답 토큰에서 |Δ_t|가 클 것으로 예상되고(추정, 측정 없음) 그 토큰들의 가중치가 클립 한계에 붙는 구조일 수 있는데 토큰 위치별 분포가 보고되지 않음(그림 5c는 전체 비율 3–6%만), (iii) 공개 설정에 <code>rlsd_negative_only</code> 항목의 설명이 &quot;정답 응답의 추론 토큰을 덜 강화해서 생기는 <strong>응답 길이 붕괴</strong>를 피한다&quot;고 적혀 있으나 논문은 길이 붕괴를 말하지 않음(<code>04</code> D5). 길이·엔트로피 외의 학습 안정성 지표(평균 응답 길이, 포맷 위반)는 보고되지 않았습니다.</li>
+</ul>
+<h2>8. 요약 수치</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>답</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 산술이 맞나</td>
+<td>예(평균 열과 본문 5개 차이 모두 일치)</td>
+</tr>
+<tr>
+<td>GRPO 대비 이득이 표본 오차 위인가</td>
+<td>5개 평균은 단일 실행·비짝 가정에서 [0.4, 4.2], MathVision만 개별로 유의(Holm 0.011). 시드 변동 미반영</td>
+</tr>
+<tr>
+<td>&quot;GRPO 2× 스텝을 이긴다&quot;</td>
+<td>3개 벤치마크 평균 +1.2%p, MMMU는 −0.2. 구별 불가</td>
+</tr>
+<tr>
+<td>정리 1</td>
+<td>성립</td>
+</tr>
+<tr>
+<td>명제 1(ii)의 &quot;하한&quot;</td>
+<td>성립하지 않음(대각항이 0.67–1.92배)</td>
+</tr>
+<tr>
+<td>식 15 = 식 16</td>
+<td>아님. 코드는 식 15 + λ 보간</td>
+</tr>
+<tr>
+<td>후기 RLSD = GRPO</td>
+<td>논문 설정(λ→0, 50스텝)에서는 정의상 그렇다. 그럼에도 그림 5b의 엔트로피 격차가 후기까지 이어짐</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조: 논문 대 공식 저장소</h1>
+<p>대상: <code>github.com/iie-ycx/RLSD</code> 커밋 <code>aca313b978de4fb3a509ddf1831bf61fe597a2eb</code>(2026-05-19, 2.6 MB, <code>repo/</code>에 얕게 clone). <strong>정적으로만 읽었고 실행·설치는 하지 않았습니다.</strong> 라이선스: GitHub 필드 없음, <code>LICENSE</code> 파일 없음, README가 &quot;EasyR1과 같은 라이선스&quot;(Apache-2.0)라고만 씀. 핵심 파일: <code>verl/workers/actor/dp_opsd_actor.py</code>(<code>_build_stgca_advantages</code>, <code>update_policy_grpo_opsd</code>), <code>verl/trainer/opsd_trainer.py</code>(<code>RaySimpleGRPOOPSDTrainer</code>), <code>verl/trainer/opsd_config.py</code>, <code>examples/visual_rl/*</code>.</p>
+<p>코드의 옛 이름은 <code>stgca_*</code>이고 <code>rlsd_*</code>는 별칭입니다(<code>opsd_config.py</code> 296–310행).</p>
+<h2>공식 자료에 없는 것</h2>
+<ul>
+<li><strong>평가 코드와 벤치마크별 결과 파일이 없습니다.</strong> README의 성능 표는 논문 표 2를 그대로 옮긴 것입니다. 표 2는 외부에서 문항 단위로 다시 계산할 수 없습니다.</li>
+<li>체크포인트 없음. HF 자료 <code>iieycx/rlsd-train-MMFineReason-123K</code>는 학습·검증용이고 12.2 GB(받지 않음)입니다. 파일 목록: <code>MMFineReason_data_with_conclusion.json</code>, <code>MMFineReason_images.zip</code>, <code>val_data_image.zip</code>, <code>vl_math_val_mini_data.json</code>.</li>
+</ul>
+<h2>일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>증거 가중치</td>
+<td>w_t = exp(sign(A)·(log P_T − log P_S)) (식 14)</td>
+<td><code>weights = exp(sign_adv * delta)</code>, <code>delta = (teacher_lp − student_lp).detach()</code></td>
+</tr>
+<tr>
+<td>클립과 보간</td>
+<td>Â = A·((1−λ)+λ·clip(w, 1−ε_w, 1+ε_w)) (알고리즘 1 줄 17)</td>
+<td><code>reweight = (1−lam) + lam·clamp(weights, 1−clip_range, 1+clip_range)</code>, <code>advantages * reweight.detach()</code></td>
+</tr>
+<tr>
+<td>이점</td>
+<td>그룹 상대 이점(식 1)</td>
+<td><code>algorithm.adv_estimator=grpo</code> 강제(<code>RaySimpleGRPOOPSDTrainer</code>)</td>
+</tr>
+<tr>
+<td>정답만 특권 정보</td>
+<td>§5.1</td>
+<td>스크립트가 <code>data.trajectory_key=answer</code>를 지정, 교사 템플릿에 정답 문자열을 &quot;reference solution&quot;으로 제시</td>
+</tr>
+<tr>
+<td>그 외 하이퍼</td>
+<td>lr 1e-6, 배치 256, 롤아웃 8, ε 0.2/0.28, KL·엔트로피 항 없음</td>
+<td><code>rlsd_train.sh</code>, <code>rlsd_config.yaml</code> (대부분 일치)</td>
+</tr>
+</tbody>
+</table>
+<h2>차이 D1–D10</h2>
+<p><strong>D1. 식 16은 코드에 없습니다.</strong> 코드는 식 15(+λ 보간)로 이점을 만들고 표준 PPO/GRPO 손실(<code>compute_policy_loss</code>)에 넣습니다. 식 16의 min(w_t A, clip(w_t)A) 형태는 어디에도 구현되지 않았습니다(<code>03</code> §4).</p>
+<p><strong>D2. λ 감쇠: 논문 50스텝, 스크립트 60스텝, yaml에는 없음.</strong> 논문 §5.1은 &quot;λ를 0.5에서 처음 50스텝 동안 0으로 선형 감쇠&quot;입니다. <code>rlsd_train.sh</code>는 <code>rlsd_lambda_decay_steps=60</code>을 CLI로 주입합니다. <code>rlsd_config.yaml</code>의 <code>opsd:</code> 절에는 감쇠 항목이 없고 기본값 <code>rlsd_lambda_decay_steps: 0</code>은 &quot;감쇠 없음&quot;(λ=0.5 유지)입니다. 스크립트 없이 yaml만 쓰면 감쇠하지 않는 RLSD가 됩니다. 어느 쪽이 그림 5의 실행인지 논문에 없습니다(<code>03</code> §4).</p>
+<p><strong>D3. 교사 동기화 주기: 논문 10스텝, 스크립트 20스텝, yaml 기본 0(영구 동결).</strong> <code>rlsd_teacher_sync_interval</code> 기본값이 0이고 yaml은 <code>freeze_teacher_model: true</code>이므로 스크립트 없이는 교사가 초기 체크포인트에 고정됩니다.</p>
+<ul>
+<li>영향: 코드의 Δ_t = log P_T^{동결 교사}(y_t | x, r) − log P_S^{현재 학생}(y_t | x)입니다. 논문 식 13은 &quot;같은 모델이라 Δ_t가 r의 기여만 분리한다&quot;고 하는데, 동기화 직후가 아니면 <strong>학생의 최근 학습 이동(drift)이 Δ_t에 섞입니다.</strong> 논문 A.4의 &quot;공유 파라미터&quot; 논의와 이 구현은 다릅니다.</li>
+</ul>
+<p><strong>D4. 교사 맥락의 기본값은 정답이 아니라 235B 교사의 풀이 흔적.</strong> <code>rlsd_config.yaml</code>의 <code>trajectory_key: qwen3vl_235b_thinking_response</code>와 <code>_get_self_distill_hints</code>(&quot;trajectory가 있으면 그것, 없을 때만 정답&quot;)에 따라 yaml만 쓰면 교사가 <strong>큰 모델의 풀이 전체</strong>를 봅니다. 스크립트만 <code>data.trajectory_key=answer</code>로 덮어씁니다. 논문이 강조하는 &quot;정답만 필요&quot;는 스크립트 경로에서만 성립합니다. 같은 데이터 필드가 OPSD 기준선에서는 풀이 흔적으로 쓰입니다.</p>
+<p><strong>D5. 논문에 없는 옵션과 그 이유 서술.</strong> 코드에는 기본값 꺼짐으로 <code>rlsd_thought_only</code>(추론 구간 토큰에만 재가중), <code>rlsd_negative_only</code>(오답 궤적에만 재가중), <code>rlsd_lambda_warmup_steps</code>가 있습니다. <code>opsd_config.py</code>의 설명은 <code>negative_only</code>가 &quot;<strong>정답 응답의 추론 토큰을 덜 강화해서 생기는 응답 길이 붕괴를 피한다</strong>&quot;이고, warmup은 &quot;RLSD 전에 순수 GRPO로 형식을 먼저 배우게 한다&quot;입니다. 논문은 길이 붕괴와 형식 학습 문제를 보고하지 않으며 어떤 설정이 표 2의 값을 냈는지 쓰지 않습니다. 이 옵션들을 탐색한 과정이 있었다면 표 2의 RLSD 설정이 사후 선택일 수 있습니다(확인 불가, 가정이 아니라 가능성).</p>
+<p><strong>D6. 롤아웃 수.</strong> 논문 8. <code>rlsd_config.yaml</code> 4, <code>grpo_baseline_config.yaml</code> 8, 스크립트는 둘 다 8(<code>ROLLOUT_N</code> 기본). 스크립트 경로에서는 일치.</p>
+<p><strong>D7. 프롬프트·응답 길이.</strong> 논문 §5.1은 prompt 4096, response 4096, 컨텍스트 8192. 스크립트는 response를 4096으로 지정하지만 <code>max_prompt_length</code>는 yaml의 <strong>16384</strong>(두 설정 모두 동일)이고 교사 입력 상한은 <code>opsd.max_trajectory_length=12000</code>입니다. 논문과 숫자가 다릅니다. 학습에서 프롬프트 잘림이 있었는지는 알 수 없습니다.</p>
+<p><strong>D8. 기준선과 RLSD의 진입점이 다릅니다.</strong> GRPO 기준선은 <code>verl.trainer.main</code>, RLSD는 <code>verl.trainer.opsd_main</code>(<code>RaySimpleGRPOOPSDTrainer</code>)입니다. yaml 비교에서 RLSD 쪽 <code>online_filtering</code>, <code>filter_*</code> 항목이 없고 GRPO 쪽에는 <code>online_filtering: false</code>가 있어 값이 같게 취급될 가능성이 높지만, 두 트레이너가 동일한 이점·손실·배치 구성을 쓰는지는 정적 읽기로 확인하지 못했습니다(트레이너 5,369줄 중 이 경로만 읽음).</p>
+<p><strong>D9. 검증 설정.</strong> 공개 yaml은 매 5스텝 검증(<code>val_freq: 5</code>)과 샘플링(T 0.7, top-p 0.8, top-k 20, presence 1.5, n=1)입니다. 표 2의 벤치마크 평가가 같은 설정인지는 평가 코드가 없어 확인할 수 없습니다(<code>03</code> §3.2의 격자 밖 칸).</p>
+<p><strong>D10. 정리 5의 가정 vs 구현.</strong> &quot;교사와 학생이 같은 모델&quot;(식 5)이지만 D3의 동결 교사 때문에 P_T는 과거 스냅샷입니다. 정리 5(iii)의 &quot;PS→PT면 w→1&quot;이 구현에서는 교사 갱신 시점에만 맞습니다.</p>
+<h2>계산량 관련 (코드로 확인)</h2>
+<ul>
+<li>교사 순전파는 갱신 단계에서 <strong>미니배치마다 <code>torch.no_grad()</code>로 한 번 더</strong> 돕니다(<code>update_policy_grpo_opsd</code>). 롤아웃 단계의 생성은 늘지 않습니다. 동결 교사는 actor와 별도 <code>teacher_module</code>로 보관되고(동기화 시 파라미터를 복사, <code>_sync_teacher_from_actor</code>) 가중치 사본이 하나 더 필요합니다. 논문의 &quot;추가 모델 없음&quot;은 외부 교사가 없다는 뜻이며 사본 하나는 듭니다(적재 위치와 오프로드는 확인하지 않음).</li>
+<li>응답당 교사 맥락 구성 비용(토큰화, 이미지 처리)도 따로 듭니다.</li>
+</ul>
+<h2>인용 쓰임</h2>
+<ul>
+<li>&quot;RLSD는 알고리즘 1과 코드가 일치한다&quot;: 식 13–15와 알고리즘 1 줄 17은 일치, <strong>식 16과 λ 일정·교사 동기화·교사 맥락은 일치하지 않는다</strong>.</li>
+<li>코드는 학습만 재현 가능하게 하고 표 2의 수치는 재현 불가(평가 코드·결과 파일·체크포인트 없음).</li>
+</ul>
+</section></body></html>
