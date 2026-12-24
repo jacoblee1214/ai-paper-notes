@@ -1,0 +1,798 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NOPO 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Negative-Only Policy Optimization (arXiv:2611.17287) 분석 리포트</h1>
+<p class="meta">Xu, He, Zhang, Wang, An · NeurIPS 2026 스포트라이트 · arXiv v1(CC BY 4.0), 공식 코드 없음 · 표 재계산과 기울기 추정량의 정확한 검산 · 논문 그림은 쓰지 않음 · 분석일 2026-12-24</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 검증기가 실패만 확실히 반박하고 통과는 정답을 보증하지 않는 &quot;한쪽 검증&quot;(OSV)에서, 검증기 음성 응답만 NPO 손실로 억제하고 그룹의 통과 비율 c/G로 가중하는 NOPO를 제안합니다. Qwen3-4B·8B에서 코드·논리·수학 pass@16이 GRPO, EM-RL, w-Reinforce보다 높다고 보고합니다.</li>
+<li><strong>OSV의 q_neg = 1은 측정이 아니라 항등식입니다.</strong> 공개 시험이 평가 오라클 시험의 부분 집합이라(표 5) 공개 시험 실패 ⇒ 전체 시험 실패입니다. LLM 자기 검증기만 측정값(95.8, 97.4)이고 기각 응답의 4.2%, 2.6%가 정답입니다. q_pos·r_neg·정답률은 항등식으로 묶여 표 7을 역산하면 Base·GRPO는 일치, NOPO·w-Reinforce는 0.5%p 낮게 인쇄되어 있습니다.</li>
+<li><strong>&quot;음성 전용이라 거짓 양성을 강화하지 않는다&quot;는 표본 경로의 서술입니다.</strong> 표 형태 softmax에서 한 걸음 기대 갱신은 양성 전용이든 음성 전용이든 ∇Pr(r=1)과 평행하고(유리수 정확 검산), NOPO는 평균 기준선 x q입니다. 거짓 통과가 진짜 통과보다 확률이 높으면(fp/tp ≥ 1.52, 격자 25/116칸) 이 방향이 정답률을 1차로 내립니다. 실제 차이는 프롬프트 가중(GRPO는 통과가 드문 프롬프트를 52배까지 키움)과 분산입니다.</li>
+<li><strong>이득의 출처를 가르는 대조군이 없습니다.</strong> &quot;GRPO x ω&quot;나 &quot;양성 전용 x ω&quot;가 없어 이득이 음성 전용 구조 덕인지 q 비례 재가중 덕인지 알 수 없습니다. 모든 수치는 단일 실행, 학습 문항 = 평가 문항(10–15 에폭), 시드·구간 없고 pass@16이 헤드라인입니다. pass@1은 GRPO가 높습니다(CodeContests 37.23 대 26.87).</li>
+<li><strong>재계산은 인쇄값과 일치합니다</strong>(표 2·4·6·9·10, 표 8 합계). 문제 단위 짝지음이 가능한 유일한 비교(표 8, pass@512, NOPO 대 Base: 40 대 2, 16 대 1)는 정확 McNemar에서 유의합니다. 칸별 NOPO − GRPO는 독립 구간이 모두 0을 포함하고(짝지음 자료 없어 보수적), r_neg와 이득의 연관(10칸 ρ = 0.64)은 Olympiad 두 칸이 만들며 코드·논리 8칸은 ρ = 0.29입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 학습, 추론, 몬테카를로, API 호출, 설치는 하지 않았습니다.</strong> 인쇄 표와 식만 썼습니다(<code>recompute.py</code> 12 MB, <code>estimator_check.py</code> 71 MB, 각 수 초).</li>
+<li><strong>공개된 것:</strong> 논문. <strong>없는 것:</strong> 코드, 시드, 문항별 결과, TACO·Olympiad·CodeForces 문항 수, 체크포인트 선택 규칙의 수치 기준.</li>
+<li><strong>재현하려면</strong> A100 8장 규모(논문 실행당 약 12시간)의 verl 학습이 필요합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_scalar_weights.png" alt="프롬프트당 스칼라" /></p>
+<p><img src="figures/own_false_pass.png" alt="검증기 통과율 분해" /></p>
+<p><img src="figures/own_passk_gaps.png" alt="pass@k 격차" /></p>
+<p><img src="figures/own_rneg_gain.png" alt="r_neg와 이득" /></p>
+<p><img src="figures/own_snr.png" alt="신호 대 잡음" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Negative-Only Policy Optimization for One-Sided Verifiable Rewards</em> (Jiacheng Xu, Shuo He, Fuxiang Zhang, Chaojie Wang, Bo An, NTU·Skywork AI). arXiv:2611.17287 v1(2026-11-12, 이 논문의 유일한 판), NeurIPS 2026 스포트라이트. 분석 판은 arXiv v1 PDF 18쪽입니다. 절·식·표 번호는 이 판 기준이고, 위치는 괄호에 적습니다.</p>
+<h2>1. 문제</h2>
+<p>RLVR은 정답을 믿을 수 있는 검증기를 전제하지만, 실제로는 &quot;실패만 확실히 반박하는&quot; 싼 검사(공개 단위 시험, 형식·도메인 제약, LLM이 결함을 찾는 검증기)밖에 없는 경우가 많습니다(초록, §1). 검증기를 이진 보상으로 쓰면(GRPO) 부분 검사를 통과하는 지름길 해에 양의 기울기가 직접 가고, 정책이 &quot;검증기 통과율&quot;만 올리고 진짜 정답률은 못 올릴 수 있다는 것이 동기입니다(§1).</p>
+<h2>2. 형식 정의: 한쪽 검증(OSV)</h2>
+<ul>
+<li>잠재 참 정답 r*(x,y) ∈ {0,1}과 관측 보상 r(x,y) = V(x,y) ∈ {0,1} (§3.1).</li>
+<li>세 검증기 실례: 공개 단위 시험 V_pub(식 4), 제약 검사 V_con(식 5), LLM 결함 탐색 V_llm(식 6, &quot;Find&quot;가 아니면 1).</li>
+<li>두 조건부 확률(식 7–8): q_neg := Pr(r*=0 | r=0), q_pos := Pr(r*=0 | r=1), 그리고 음성 재현율 r_neg := Pr(r=0 | r*=0)(§3.2).</li>
+<li>OSV = &quot;q_neg는 높고 q_pos는 무시할 수 없음&quot;입니다. <strong>임계값이 없는 정성 정의</strong>입니다(§3.2).</li>
+<li>단위 시험·제약 검사는 필요조건만 검사하므로 &quot;구성상&quot; q_neg = 1이라고 합니다(§3.2). 이는 <strong>검증기 시험이 평가 오라클 시험의 부분 집합</strong>(공개 ⊂ 전체, 표 5)일 때 성립하는 항등식입니다(우리 <code>03</code> §1).</li>
+</ul>
+<h2>3. 방법: NOPO</h2>
+<ul>
+<li>기준 GRPO 이점: A_i = (r_i − mean r)/std r (식 2).</li>
+<li>NPO 손실(식 3): L_NPO,β = (2/β) log(1 + exp(β Δ_θ)), Δ_θ = log π_θ(y|x) − log π_ref(y|x). log π에 대한 미분은 2σ(βΔ_θ)입니다(§2). 기준 정책은 고정된 기본 모델, β = 0.1, KL 계수 0(부록 C.2).</li>
+<li>그룹의 비반증(non-falsified) 지지 c(r) = Σ_i r_i (식 9), 가중 ω_γ(r) = (c/G)^γ (γ&gt;0), 1 (γ=0)(식 10). 기본 γ = 1.</li>
+<li>목적식(식 11): L_NOPO = E[ ω_γ(r) · (1/G) Σ_i 1[r_i=0] · L_NPO(θ; x, y_i) ]. 검증기 라벨과 ω는 고정 피드백이고 기울기는 음성 응답의 NPO 항으로만 갑니다.</li>
+<li>c = 0인 그룹은 가중 0이라 갱신에서 빠집니다(식 10, 부록 C.2). Pr[c=0] = 1 − (검증기 pass@G)(§4).</li>
+<li>부록 H: 음성 비율 p인 그룹의 총 억제 가중은 NPO가 pG, NOPO(γ=1)가 p(1−p)G이고, 음성 80%와 20% 그룹은 NOPO에서 같고 NPO는 4배 차이(우리 <code>03</code> §6에서 확인).</li>
+</ul>
+<h2>4. 실험 설정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>Qwen3-4B, Qwen3-8B (비사고 모드)</td>
+<td>§5.1, 부록 C.2</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>코드: TACO test(TCS 판, 64문항 제외), CodeContests(CURE 판), LiveCodeBench release_v6 코드 생성 분할, 전이 대상 CodeForces. 논리: ZebraLogic Medium-Large(4x4, 4x5, 5x3, 6x2). 수학: OlympiadBench</td>
+<td>부록 C.1</td>
+</tr>
+<tr>
+<td>학습 보상</td>
+<td>공개 시험 이진(코드, 문항당 평균 1.7/1.9/2.6개), 제약 검사(Zebra), 같은 모델의 LLM 자기 검증(Olympiad)</td>
+<td>표 5, 부록 I</td>
+</tr>
+<tr>
+<td>평가 오라클</td>
+<td>전체 시험(공개+숨은, 평균 204/12/40개), 정답</td>
+<td>표 5</td>
+</tr>
+<tr>
+<td><strong>학습과 평가 문항</strong></td>
+<td><strong>표 2에서 같은 시험 집합을 학습과 평가에 씀</strong></td>
+<td>부록 C.1</td>
+</tr>
+<tr>
+<td>최적화</td>
+<td>AdamW, lr 5e-7(상수, 20단계 워밍업), 전역 150단계, 배치 16프롬프트 x G=16, PPO 미니배치 4프롬프트 1 에폭</td>
+<td>부록 C.2</td>
+</tr>
+<tr>
+<td>샘플링</td>
+<td>T=0.8, top_p 0.8, top_k 20, 응답 최대 8192(코드)·16384(논리·수학)</td>
+<td>부록 C.2</td>
+</tr>
+<tr>
+<td>기준선</td>
+<td>GRPO(KL 1e-3), EM-RL(엔트로피 최소화), w-Reinforce(양성 0.1, 음성 1), 표 10과 그림 4에서 NPO, NSR</td>
+<td>§5.1, 부록 C.2</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>&quot;엔트로피 발산이 관찰되기 전 가장 최근 저장 체크포인트&quot;를 평가</td>
+<td>부록 C.2</td>
+</tr>
+<tr>
+<td>계산</td>
+<td>A100 80GB 8장, 실행 하나 약 12시간</td>
+<td>부록 C.2</td>
+</tr>
+<tr>
+<td>코드·시드</td>
+<td>코드 링크 없음, 시드·구간·실행 수 보고 없음</td>
+<td>전문</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 결과와 주장 (C1–C14는 <code>04</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>세 검증기 모두 음성은 깨끗하고 양성은 아님</td>
+<td>표 1</td>
+<td>q_pos 19.7–25.9(코드 LCB·CC), 64.5–66.8(TACO), 73.0–77.5(Zebra), 44.4–46.3(Olympiad). r_neg 82–91(코드), 35–56(Zebra), 9–13(Olympiad). q_neg는 LLM 검증기만 95.8, 97.4</td>
+</tr>
+<tr>
+<td>NOPO가 pass@16 평균 최고</td>
+<td>표 2</td>
+<td>4B 52.86(GRPO 48.93, w-Reinforce 50.69), 8B 52.13(48.27, 48.84). 10칸 중 9칸 1위</td>
+</tr>
+<tr>
+<td>큰 k에서 이득이 커짐(능력 경계 확장)</td>
+<td>표 3, 표 8</td>
+<td>CodeContests k=512: 66.95 대 Base 51.05, GRPO 48.54. 문제 단위: 기본이 푼 122 중 120 유지, 40개 추가</td>
+</tr>
+<tr>
+<td>전이</td>
+<td>표 4</td>
+<td>미학습 대상 평균 29.49(CC 출처), 31.93(LCB 출처). GRPO는 Base보다 낮거나 같음</td>
+</tr>
+<tr>
+<td>지지 가중이 필요</td>
+<td>그림 4, 표 6, 표 10</td>
+<td>γ=1이 γ=0.5·2.0·NPO·NSR보다 높음. 8B에서 NOPO−NPO = +1.19~+4.37</td>
+</tr>
+<tr>
+<td>학습 뒤 q_pos</td>
+<td>표 7</td>
+<td>GRPO 25.2로 상승, NOPO 16.6(기본 20.7)</td>
+</tr>
+<tr>
+<td>이득은 r_neg와 연관</td>
+<td>표 9, 부록 G</td>
+<td>코드·논리 8칸 +2.95~+6.72, Olympiad +0.89, −0.45</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 저자가 적은 한계</h2>
+<ul>
+<li>음성 전용 학습은 &quot;어디로 확률을 옮길지&quot;를 지정하지 못합니다(한계 절). 양성에 구조(쌍 비교, 불확실성 필터)가 있으면 부분 양성 신호를 쓸 수 있다는 것이 후속 과제입니다.</li>
+<li>엔트로피 발산 때문에 음성 우세 방법은 조기 체크포인트를 씁니다(부록 C.2). OlympiadBench는 r_neg가 낮아 이득이 약합니다(§5.2).</li>
+</ul>
+<h2>7. 우리가 보기에 구조상 눈에 띄는 점</h2>
+<ol>
+<li>정의가 정성적이고, q_neg = 1은 평가 오라클이 검증기를 포함하는 설계의 결과입니다(<code>03</code> §1).</li>
+<li>방법의 기대 기울기는 검증기 통과 확률의 기울기와 평행하다는 것을 정확히 보였습니다. &quot;양성을 강화하지 않는다&quot;는 표본 경로의 서술이고, 기대 갱신으로는 프롬프트별 가중치만 다릅니다(<code>03</code> §2–3).</li>
+<li>모든 헤드라인 수치가 단일 실행, 학습 문항 = 평가 문항, pass@16입니다. pass@1에서는 GRPO가 낫습니다(CodeContests 37.23 대 26.87)(<code>03</code> §4).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표 선행(논문 참고문헌 번호)</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RLVR와 GRPO</td>
+<td>DeepSeek-R1 [9], GRPO [30], Tülu 3 [18], Kimi k1.5 [16]</td>
+<td>이진 검증 보상을 양성 강화와 음성 억제로 모두 씀. 기준선 GRPO(식 2)</td>
+</tr>
+<tr>
+<td>검증기 없는 RL(내재 보상)</td>
+<td>TTRL [47], EM-RL [1], Intuitor [43], EVOL-RL [45], R-Zero [12]</td>
+<td>다수결·엔트로피·확신으로 보상을 만듦. 이 논문은 &quot;외부 검증기가 있되 한쪽만 믿을 만&quot;한 칸</td>
+</tr>
+<tr>
+<td>외부 검증기가 완전한 RLVR</td>
+<td>AlphaProof 계열 [14], Absolute Zero [42], 완전한 시험 [32]</td>
+<td>건전하고 완전한 검증기를 가정. OSV는 이 가정을 완화</td>
+</tr>
+<tr>
+<td>잡음 보상 RLVR</td>
+<td>Cai 외 [2], Noise-corrected GRPO [5]</td>
+<td>잡음률(거짓 양성·음성)을 추정해 보정. NOPO는 추정하지 않고 구조로 대응한다고 주장(§6)</td>
+</tr>
+<tr>
+<td>음성 표본 학습</td>
+<td>NSR/W-Reinforce [46], 음성 그룹 신뢰 재가중 [8], [27, 34]</td>
+<td>오답을 벌하면 추론이 좋아지고 다양성이 유지됨. NOPO는 이를 OSV에 적용</td>
+</tr>
+<tr>
+<td>비학습(unlearning)</td>
+<td>NPO [41], 변형 [7], WMDP [19], Harry Potter [6]</td>
+<td>고정 오프폴리시 집합을 기준 정책 대비 억제하는 손실을 온폴리시 RLVR로 가져옴</td>
+</tr>
+<tr>
+<td>거짓 양성 보상의 해로움</td>
+<td>Huang 외 [13](VLM 보상 잡음), 시험 부족 [3, 24, 37]</td>
+<td>지름길 해가 부분 검사를 통과</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 구성 요소별 출처: NPO 손실과 그 기울기 2σ(βΔ)는 [41]에서 온 것이고(식 3), 음성 위주 갱신과 양성 가중 0.1은 [46]의 W-Reinforce입니다. <strong>새로 더한 것은 그룹 지지 가중 ω = (c/G)^γ(식 10)와 OSV라는 이름·정의</strong>입니다.</p>
+<h2>2. 가까운 대안</h2>
+<ul>
+<li><strong>W-Reinforce <a href="%EA%B8%B0%EC%A4%80%EC%84%A0">46</a>:</strong> 양성에 작은 가중(0.1)을 줘 음성 위주 기울기를 상쇄. 우리 <code>03</code> §3에서 기대 갱신 스칼라가 프롬프트와 무관한 상수 1.1이고 NOPO는 q 비례입니다.</li>
+<li><strong>평균 기준선(Dr.GRPO 꼴, 표준편차로 나누지 않음):</strong> 논문에 없는 기준선입니다. 기대 갱신 스칼라가 (G−1)/G 상수라서 NOPO = 이 방법 x q입니다(<code>03</code> §3).</li>
+<li><strong>정밀도를 직접 올리는 대안:</strong> 양성 신뢰도를 추정하는 방법(잡음률 보정 [2, 5])은 라벨이 필요하다는 점에서 논문이 배제합니다. 라벨 없이 q_pos를 추정하려면 숨은 시험 같은 독립 신호가 필요합니다.</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>training_verifiers/</code></td>
+<td>검증기 점수의 최댓값을 고르면 후보 수에 따라 정확도가 오르다 떨어지는 선택 측 문제. 여기는 같은 &quot;불완전한 검증기&quot;를 학습 보상으로 쓰는 쪽</td>
+</tr>
+<tr>
+<td><code>prm_verify_step/</code></td>
+<td>단계별 라벨(사람) 대 결과 라벨, 설득력 있는 오답. 검증기 통과 ≠ 정답의 선택 측 증거</td>
+</tr>
+<tr>
+<td><code>verification_trap/</code></td>
+<td>생성 테스트로 후보를 고를 때 거짓 전제가 선택을 오라클에서 멀게 함. 같은 &quot;시험 통과 ≠ 정답&quot; 구조의 선택 측</td>
+</tr>
+<tr>
+<td><code>swebench_test_overfitting/</code></td>
+<td>생성 재현 시험을 통과한 패치의 21.8%(Claude)와 33.0%(GPT-4o)가 숨은 시험에서 실패. NOPO 표 1의 q_pos(코드 19.7–25.9%, TACO 64.5–66.8%)와 같은 종류의 양</td>
+</tr>
+<tr>
+<td><code>swebench_plus/</code>, <code>utboost/</code></td>
+<td>약한 시험이 틀린 패치를 통과시킨다는 평가 측 증거. 숨은 시험(오라클) 자체도 틀릴 수 있다는 점(UTBoost)</td>
+</tr>
+<tr>
+<td><code>countdown_code/</code></td>
+<td>학습 중 대리 보상(시험 통과)과 참 보상 분리, 해킹률을 결정적으로 측정. 이 논문의 q_pos 증가(GRPO 20.7 → 25.2)와 같은 현상을 환경이 다르게 측정</td>
+</tr>
+<tr>
+<td><code>reward_hacking_definition/</code></td>
+<td>대리 보상 최적화가 참 보상을 줄이지 않을 조건(정의 1·2)과 열린 정책 집합에서의 정리 1. OSV의 r ≥ r*는 이 틀에서 &quot;한쪽으로 치우친 대리&quot;이고, 이 정의로 보면 OSV 보상도 일반적으로 해킹 가능(<code>03</code> §2.4, 확인 필요)</td>
+</tr>
+<tr>
+<td><code>fission_grpo/</code></td>
+<td>같은 GRPO 계열에 실패 롤아웃을 활용하는 변형(실패 뒤 교정 맥락 재생성). 음성 표본을 쓰되 방향 정보를 더함</td>
+</tr>
+<tr>
+<td><code>deepseek_r1/</code></td>
+<td>규칙 보상 GRPO의 기준 논문. 검증기가 건전하고 완전하다는 가정</td>
+</tr>
+<tr>
+<td><code>nemotron_cascade/</code></td>
+<td>후학습 RL. 도메인별 검증기를 단계적으로 적용하는 RL이며 검증기를 신뢰하는 설정(README 한 줄 기여만 읽음)</td>
+</tr>
+<tr>
+<td><code>hack_verifiable_envs/</code>, <code>trace_reward_hacking/</code></td>
+<td>검증기 해킹의 측정과 탐지. 이 논문은 해킹을 측정하지 않고 q_pos 변화로 간접 근거를 줌</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2611.17287 v1(2026-11-12), cs.LG, 코멘트 &quot;Accepted at NeurIPS 2026 (Spotlight)&quot;</td>
+<td>arXiv abs, API</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>CC BY 4.0</td>
+<td>arXiv abs</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2026 스포트라이트, 공식 목록 id 152610(neurips.cc/virtual/2026/poster/152610), decision &quot;Accept (spotlight)&quot;, 제목·저자 5명 일치</td>
+<td>목록 JSON 2026-12-24</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>논문·arXiv에 링크 없음. <code>gh search repos</code>로 NOPO·negative-only·one-sided verifiability를 찾아 맞는 저장소를 못 찾음</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>사용 틀</td>
+<td>verl, vLLM, FSDP, A100 80GB x 8, 실행당 약 12시간</td>
+<td>부록 C.2</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td>공개된 것 없음(표만)</td>
+<td>-</td>
+</tr>
+<tr>
+<td>저자 소속</td>
+<td>NTU, Skywork AI(회사). PDF에 회사·출판사 저작권 고지 없음</td>
+<td>PDF 전문 검색</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검산</h1>
+<p>모든 수치는 논문에 인쇄된 표(상수로 옮김)와 정확한 열거·닫힌 식에서 나왔습니다. 모델 학습, 추론, 몬테카를로, API 호출, 패키지 설치, 공식 코드 실행은 하지 않았습니다(공식 코드가 없음). 스크립트: <code>recompute.py</code>(표, 12 MB, 1초 미만), <code>estimator_check.py</code>(기울기 검산, 71 MB, 3초), <code>plot_figures.py</code>. 결과는 <code>recompute_results.json</code>, <code>estimator_check_results.json</code>입니다.</p>
+<h2>1. OSV의 형식 정의와 항등식</h2>
+<p><strong>정의를 확률로 다시 쓰면.</strong> 한 응답 y에 대해 r* = 잠재 정답, r = 검증기 출력, a := Pr(r*=1)(표본 수준 정답률), f := Pr(r=1, r*=0)(거짓 통과율)이라 하면:</p>
+<ul>
+<li>q_neg = 1 ⇔ Pr(r=0, r*=1) = 0 ⇔ <strong>r ≥ r* 가 거의 확실히 성립</strong>(검증기가 정답을 절대 기각하지 않음). 그러면 Pr(r=1) = a + f.</li>
+<li>r_neg = Pr(r=0 | r*=0) = 1 − f/(1−a), 따라서 f = (1 − r_neg)(1 − a).</li>
+<li>q_pos = f/(a + f) = (1 − a)(1 − r_neg) / (a + (1 − a)(1 − r_neg)) (sympy로 확인, <code>estimator_check_results.json</code> B).</li>
+</ul>
+<p>따라서 표 1·7의 (q_pos, r_neg)는 독립이 아니라 <strong>정답률 a가 주어지면 서로를 정합니다.</strong> 표본 수준 정답률은 표 3의 pass@1이므로 표 7의 q_pos를 역산해 인쇄값과 맞춰 보면 인쇄값이 내부적으로 일치하는지 알 수 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>정책(CodeContests, 4B)</th>
+<th>pass@1(표 3)</th>
+<th>r_neg(표 7)</th>
+<th>q_pos 인쇄</th>
+<th>q_pos 역산</th>
+<th>검증기 통과율</th>
+<th>거짓 통과율 f</th>
+<th>통과 중 진짜 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base</td>
+<td>25.04</td>
+<td>91.3</td>
+<td>20.7</td>
+<td>20.66</td>
+<td>31.56</td>
+<td>6.52</td>
+<td>79.3</td>
+</tr>
+<tr>
+<td>GRPO</td>
+<td>37.23</td>
+<td>79.8</td>
+<td>25.2</td>
+<td>25.41</td>
+<td>49.91</td>
+<td><strong>12.68</strong></td>
+<td>74.6</td>
+</tr>
+<tr>
+<td>w-Reinforce</td>
+<td>22.39</td>
+<td>93.4</td>
+<td>18.1</td>
+<td>18.62</td>
+<td>27.51</td>
+<td>5.12</td>
+<td>81.4</td>
+</tr>
+<tr>
+<td>NOPO</td>
+<td>26.87</td>
+<td>92.4</td>
+<td>16.6</td>
+<td>17.14</td>
+<td>32.43</td>
+<td>5.56</td>
+<td>82.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Base와 GRPO는 반올림 안(r_neg ±0.05로 [20.57, 20.76], [25.36, 25.45])에서 일치합니다. <strong>w-Reinforce(+0.52)와 NOPO(+0.54)는 인쇄값이 역산보다 0.5%p 낮고 반올림 범위 밖입니다</strong>(범위 [18.50, 18.73], [17.05, 17.23]). 원인은 모릅니다. q_pos를 16표본으로, pass@1을 512표본으로 잰 차이일 수 있습니다. LCB Base(표 1)도 24.0 대 역산 23.48입니다. 결론을 바꾸는 크기는 아닙니다.</li>
+<li><strong>GRPO가 거짓 통과율을 2배(6.52 → 12.68)로 올렸고 진짜 통과도 12.2%p 올렸습니다.</strong> q_pos가 오른 것(20.7 → 25.2)은 거짓 통과 증가가 진짜 통과 증가보다 상대적으로 크기 때문입니다. &quot;GRPO가 정답률을 못 올린다&quot;가 아니라 &quot;검증기 통과율은 더 크게 올랐다&quot;입니다(그림 <code>own_false_pass.png</code>).</li>
+<li>NOPO는 거짓 통과율 5.56(Base 6.52보다 낮음), 검증기 통과율 32.43(Base 31.56과 거의 같음)입니다. 검증기 통과율을 거의 안 올리면서 정답률을 +1.8%p(pass@1)만 올린 셈입니다.</li>
+</ul>
+<p><strong>q_neg = 1은 평가 오라클 설계의 귀결입니다.</strong> 코드 세 데이터셋에서 검증기 시험은 오라클 시험의 부분 집합입니다(표 5: 공개 1.7/1.9/2.6개 대 전체 204/12/40개, 공개 + 숨은). 부분 집합이면 공개 시험 실패 ⇒ 전체 시험 실패가 항등식이라 q_neg = 100이 &quot;측정&quot;이 아닙니다(부록 C.1, 표 5에서 읽은 구조이며 TACO·CodeContests 구현은 코드가 없어 확인 불가). 반면 LLM 자기 검증기는 q_neg 95.8, 97.4로 측정값이고 <strong>기각된 응답의 4.2%, 2.6%가 정답입니다</strong>(표 1, 우리 계산). 이 칸의 &quot;OSV&quot;는 구조가 아니라 경험적 근사입니다(저자도 §3.1에서 인정).</p>
+<p><strong>정의의 빈틈.</strong> &quot;q_neg는 높고 q_pos는 무시할 수 없다&quot;는 임계값이 없습니다. 학습 신호로서 쓸모는 q_pos가 아니라 <strong>r_neg</strong>(검증기가 오답을 얼마나 기각하나)가 정합니다(<code>03</code> §6, 표 9). r_neg → 0이면 OSV 조건은 그대로인데 음성 신호가 없습니다(Olympiad 8.8–12.5).</p>
+<h2>2. 음성 전용 기울기 추정량</h2>
+<h3>2.1 설정</h3>
+<p>한 프롬프트, 출력 K개의 표 형태 softmax 정책, 로짓 파라미터. 점수 s_y = ∂ log π(y)/∂logit = e_y − π. 각 출력은 (r, r*) 쌍을 가집니다. 그룹 G개 표본의 추정량은 개수 벡터의 함수이므로 <strong>개수 구성을 모두 열거해 정확한 평균과 분산</strong>을 냅니다(합성 표집 없음). 방향은 &quot;상승(손실 최소화) 방향&quot;으로 통일합니다. NPO 손실의 β → 0 극한에서 가중 2σ(βΔ) → 1이라 음성 응답의 로그확률을 그대로 내립니다(식 3의 미분, §2). 첫 갱신에서는 Δ = 0이라 β와 무관하게 가중이 정확히 1입니다.</p>
+<h3>2.2 정확한 항등식(유리수, G = 4, 확률 3/20·1/10·1/4·3/10·1/5, 출력 0·1이 통과, 출력 0만 정답)</h3>
+<p>모두 <code>estimator_check_results.json</code> A에서 <code>true</code>입니다.</p>
+<ol>
+<li>양성 전용 REINFORCE의 기대 = ∇Pr(r=1) = g_V, g_V[y] = π_y (r_y − q), q = Pr(r=1).</li>
+<li><strong>음성 전용 REINFORCE(r=0 응답에 −1)의 기대 = 같은 g_V.</strong> 이유: E[∇log π(y)] = 0이므로 E[−(1−r)∇logπ] = E[r ∇logπ]. 양성 전용과 음성 전용은 <strong>기대로는 같은 방향</strong>이고 차이는 분산뿐입니다.</li>
+<li>NOPO(β → 0, γ = 1) 기대 = ((G−1)/G) · q · g_V. 이유: r_i = 0일 때 나머지 G−1개 중 통과 수는 Bin(G−1, q)이므로 E[ω | r_i=0] = (G−1)q/G(sympy).</li>
+<li>평균 기준선 (A = r − mean) 기대 = ((G−1)/G) · g_V.</li>
+<li>거짓 통과 출력의 로짓 성분은 g_V[fp] = π_fp (1 − q) &gt; 0이고 NOPO의 기대에도 양(예: 3/40 x (G−1)q/G). <strong>거짓 통과 출력의 확률은 NOPO의 기대 갱신에서도 오릅니다.</strong></li>
+</ol>
+<p>일반화: 가중이 응답의 r과 그룹의 통과 수에만 의존하는 모든 추정량(양성 전용, 음성 전용, GRPO, Dr.GRPO, w-Reinforce, NOPO(β→0))은 기대 갱신이 s · ∇Pr(r=1)꼴이고 s = E[w | r_i=1] − E[w | r_i=0] &gt; 0은 프롬프트별 스칼라입니다. 증명: E[Σ_i w_i s_{y_i}]를 y_1의 r로 조건화하면 r=1인 y와 r=0인 y에 각각 상수 가중 E[w|r]이 붙고, Σ_y π(y)(e_y−π) = 0으로 한 항이 상쇄됩니다.</p>
+<h3>2.3 &quot;양성을 직접 강화하지 않는다&quot;의 정확한 의미</h3>
+<p>논문은 NOPO가 &quot;검증기 양성을 직접 강화하지 않고&quot;(초록, §4) 양성을 비라벨로 본다고 합니다. 위 항등식으로 보면 이는 <strong>표본 경로의 서술</strong>입니다. 한 번의 기대 갱신은 Pr(r=1)의 기울기와 평행이라 거짓 통과 모드도 진짜 통과 모드와 같은 비율로 오릅니다. 즉 &quot;검증기 통과율 상승 → 정답률 상승&quot;이라는 연결을 NOPO는 끊지 않습니다. 기대 갱신에서 NOPO와 GRPO를 가르는 것은 (a) 프롬프트 가중치(<code>03</code> §3), (b) 분산(<code>03</code> §5), (c) 첫 갱신 이후의 NPO 기준 대비 가중(§2.5)뿐입니다.</p>
+<h3>2.4 정답률의 1차 변화 부호와 해킹 정의</h3>
+<p>로짓 공간에서 g_V 방향으로 한 걸음 갔을 때 정답률 a = Pr(r*=1)의 1차 변화는 ⟨g*, g_V⟩ = Σ_y π_y² (r*_y − a)(r_y − q)입니다. 출력 3개(진짜 통과 tp, 거짓 통과 fp, 기각되는 실패)에서 인수분해하면 tp·(tp+fp−1)·(2fp² + 2fp·tp − fp + 2tp² − 2tp) (sympy). 예:</p>
+<ul>
+<li>tp = 0.01, fp = 0.60, 실패 0.39: 1차 변화 −4.4x10⁻⁴ (<strong>음수</strong>: 검증기 통과율을 올리는 방향이 정답률을 내림).</li>
+<li>tp = 0.30, fp = 0.10, 실패 0.60: +0.079.</li>
+<li>12x12 격자 116칸 중 25칸이 음수이고 모두 fp/tp ≥ 1.52입니다.</li>
+</ul>
+<p>즉 거짓 통과가 진짜 통과보다 확률이 높을 때는 위 모든 추정량의 기대 방향이 정답률을 내립니다. 이는 <code>reward_hacking_definition/</code>의 해킹 가능성 정의(대리 최적화가 참 보상을 내릴 수 있음)의 구체적 꼴입니다. r ≥ r*라는 한쪽 구조는 이를 막지 못합니다. 단서: 한 걸음·표 형태·로짓 유클리드 거리의 1차 결과이고, LLM 정책의 다단계 동역학에 대한 증명이 아닙니다.</p>
+<h3>2.5 NPO 가중 2σ(βΔ)</h3>
+<p>β = 0.1, 가중이 절반이 되려면 Δ = −ln 3/β = −10.99 nat(표 <code>estimator_check_results.json</code> F). Δ가 <strong>시퀀스 수준</strong> 로그확률 차(식 3)라면 8192토큰 응답에서 lr 5e-7, 150단계로 −11 nat에 도달하는지는 논문에 보고가 없습니다(Δ 분포 없음). 토큰 수준 구현이면 다릅니다. 코드가 없어 확인 불가입니다. 자기 감쇠가 거의 작동하지 않으면 NOPO ≈ &quot;음성 우세 REINFORCE x (c/G)&quot;이고 §2.2–2.3이 거의 그대로 적용됩니다. 부록 C.2의 &quot;음성 위주 방법은 엔트로피 발산이 생기므로 발산 전 체크포인트를 쓴다&quot;는 서술은 자기 감쇠가 발산을 막지 못했음을 시사합니다.</p>
+<h2>3. 프롬프트당 스칼라 s(q): GRPO와 NOPO의 실제 차이</h2>
+<p>기대 갱신 = s(q) · ∇Pr(r=1)에서 G = 16의 정확한 이항 기댓값(그림 <code>own_scalar_weights.png</code>):</p>
+<table>
+<thead>
+<tr>
+<th>q</th>
+<th>GRPO(표본 sd로 나눔)</th>
+<th>평균 기준선</th>
+<th>w-Reinforce(λ=0.1)</th>
+<th>NOPO(β→0) = (G−1)q/G</th>
+<th>GRPO / NOPO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.0625(그룹당 통과 1개)</td>
+<td>3.05</td>
+<td>0.9375</td>
+<td>1.10</td>
+<td>0.059</td>
+<td>52</td>
+</tr>
+<tr>
+<td>0.1</td>
+<td>2.76</td>
+<td>0.9375</td>
+<td>1.10</td>
+<td>0.094</td>
+<td>29</td>
+</tr>
+<tr>
+<td>0.3</td>
+<td>2.03</td>
+<td>0.9375</td>
+<td>1.10</td>
+<td>0.281</td>
+<td>7.2</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>1.87</td>
+<td>0.9375</td>
+<td>1.10</td>
+<td>0.469</td>
+<td>4.0</td>
+</tr>
+<tr>
+<td>0.9</td>
+<td>2.76</td>
+<td>0.9375</td>
+<td>1.10</td>
+<td>0.844</td>
+<td>3.3</td>
+</tr>
+</tbody>
+</table>
+<p>닫힌 식과의 최대 오차 2.2x10⁻¹⁶(NOPO), 5.6x10⁻¹⁶(평균 기준선). GRPO는 c = 1인 그룹에서 통과한 한 표본에 이점 3.75를 줍니다((1 − 1/16)/0.25).</p>
+<p><strong>해석.</strong> NOPO = 평균 기준선 x q입니다. 즉 <strong>NOPO의 기대 효과는 &quot;음성만 쓴다&quot;가 아니라 &quot;검증기 통과율이 낮은 프롬프트의 갱신을 q에 비례해 줄인다&quot;입니다.</strong> GRPO는 q가 작은 프롬프트(통과가 드문 어려운 프롬프트)를 오히려 가장 크게 키웁니다. 표 1에서 q_pos가 가장 높은 곳이 통과율이 낮은 TACO(q_pos 64.5–66.8)이고 어려운 프롬프트의 드문 통과일수록 지름길 비율이 높을 것이라고 추측할 수 있습니다(추측: 프롬프트별 q_pos는 논문에 없음). 그렇다면 NOPO의 이득은 음성 전용 구조보다 이 <strong>프롬프트 재가중</strong>에서 올 수 있습니다. 이를 가르려면 &quot;GRPO에 같은 ω를 곱한 것&quot; 또는 &quot;양성 전용 REINFORCE에 ω를 곱한 것&quot;(기대 갱신이 NOPO와 같은 방향·같은 스칼라)이 대조군이어야 하는데 논문의 절제(그림 4, 표 6, 10)에는 없습니다. 이것이 이 분석의 가장 큰 단서이며 판정이 아니라 <strong>빠진 대조군</strong>입니다(워크스테이션 R1).</p>
+<h2>4. 헤드라인 지표와 pass@k 곡선</h2>
+<ul>
+<li><strong>표 2의 지표는 pass@16뿐입니다.</strong> 표 3의 pass@1은 GRPO가 높습니다(CodeContests 37.23 대 NOPO 26.87, −10.36%p. LCB 29.40 대 25.33, −4.07%p). NOPO의 pass@1은 LCB에서 Base보다 낮습니다(−0.70%p).</li>
+<li>GRPO 대비 NOPO의 이득이 양이 되는 첫 k: CodeContests k = 8(k = 4에서 −0.16), LCB k = 4(+0.65). 즉 <strong>GRPO와의 비교 결과는 선택한 k에 따라 바뀝니다.</strong> 능력 경계 주장(§5.3)은 큰 k의 이득을 보지만 표 2의 우열은 k = 16에서 정해집니다.</li>
+<li>큰 k에서 이득이 넓어지는가(§5.3): 기준 Base 대비는 CodeContests +1.83(k=1) → +15.90(k=512)로 단조 증가, LCB는 +8.81(k=256)에서 +8.57(k=512)로 평탄. <strong>w-Reinforce 대비는 비단조</strong>입니다. CodeContests 4.48(k=1), 2.84(k=16), 1.42(k=128), 3.35(k=512)(그림 <code>own_passk_gaps.png</code>). &quot;w-Reinforce가 늘 차점&quot;(§5.3)이라는 서술은 맞지만 &quot;이점이 k와 함께 넓어진다&quot;는 기준선에 따라 다릅니다.</li>
+<li><strong>GRPO가 k = 512에서 Base 아래</strong>라는 서술: 맞습니다. CodeContests k ≥ 64에서 −1.43~−2.57%p, LCB는 k = 512에서만 −0.57%p(문제 1개: 73 대 74). 독립 Newcombe 95% 구간은 CodeContests [−11.4, +6.4]%p, LCB [−10.8, +9.7]%p로 0을 포함합니다(짝지음 자료 없음, 보수적). &quot;탐색을 희생한다&quot;는 방향은 보이나 문제 수준 증거로는 약합니다.</li>
+</ul>
+<h2>5. 분산과 신호 대 잡음(G = 16, 정확)</h2>
+<table>
+<thead>
+<tr>
+<th>q</th>
+<th>음성 전용 / 양성 전용 총분산</th>
+<th>신호 대 잡음 ‖E‖²/trVar: 양성</th>
+<th>음성</th>
+<th>GRPO</th>
+<th>평균 기준선</th>
+<th>NOPO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.0625</td>
+<td>7.8배</td>
+<td>0.78</td>
+<td>0.10</td>
+<td>1.00</td>
+<td>0.83</td>
+<td>0.048</td>
+</tr>
+<tr>
+<td>0.25</td>
+<td>2.5배</td>
+<td>3.1</td>
+<td>1.2</td>
+<td>5.8</td>
+<td>4.4</td>
+<td>0.97</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>1.7배</td>
+<td>4.7</td>
+<td>2.8</td>
+<td>8.3</td>
+<td>7.9</td>
+<td>3.1</td>
+</tr>
+<tr>
+<td>0.75</td>
+<td>1.1배</td>
+<td>2.4</td>
+<td>2.2</td>
+<td>4.5</td>
+<td>3.7</td>
+<td>2.8</td>
+</tr>
+</tbody>
+</table>
+<p>(<code>estimator_check_results.json</code> D, 통과 출력 두 개 중 진짜 80%로 계산. 신호 대 잡음은 진짜 비율과 무관합니다. 그림 <code>own_snr.png</code>.)</p>
+<ul>
+<li>음성 전용은 양성 전용에서 &quot;표본 점수 평균&quot;을 뺀 것이라 같은 기대에 분산이 더 큽니다(q ≤ 0.75 전부). 양성이 드문 어려운 프롬프트에서 격차가 가장 큽니다.</li>
+<li><strong>NOPO(c/G 가중)의 프롬프트 내 신호 대 잡음은 모든 q에서 GRPO·평균 기준선보다 낮습니다</strong>(평균 기준선 대비 0.06–0.76배). 음성 전용(가중 없음)과 비교하면 q ≤ 0.25에서는 낮고 q ≥ 0.5에서는 높습니다(1.1–1.25배). ω가 그룹 통과 수에 따라 변하는 효과를 정확히 계산한 값이며 이유의 해석은 하지 않았습니다. 이 분석은 한 프롬프트 안의 비교이고 배치 안 여러 프롬프트에서의 효과(어려운 프롬프트를 거의 끄는 효과)는 별개입니다.</li>
+<li>기대와 정답 기울기 사이의 코사인은 모든 추정량에서 같습니다(항등식의 따름). 거짓 통과 비율이 높으면 q = 0.5에서 0.05(통과 중 진짜 20%)~0.93(80%)입니다.</li>
+</ul>
+<h2>6. 표 재계산</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 평균 열</td>
+<td>10행 모두 일치(최대 차 0.004)</td>
+</tr>
+<tr>
+<td>표 2 &quot;10칸 중 9칸 1위&quot;</td>
+<td>일치. 예외 8B OlympiadBench는 GRPO 76.97 대 NOPO 76.52</td>
+</tr>
+<tr>
+<td>표 2 평균 차이</td>
+<td>NOPO − GRPO: 4B +3.93, 8B +3.86. NOPO − w-Reinforce: +2.17, +3.29</td>
+</tr>
+<tr>
+<td>10칸 부호 검정(기술용, 칸은 독립 아님)</td>
+<td>NOPO &gt; GRPO 9/10(양측 정확 p = 0.021), &gt; w-Reinforce 10/10(0.002), &gt; EM-RL 10/10, &gt; Base 10/10</td>
+</tr>
+<tr>
+<td>표 3의 k = 16 열</td>
+<td>표 2와 10칸 모두 일치</td>
+</tr>
+<tr>
+<td>표 4 평균 열, &quot;NOPO가 모든 미학습 대상 1위&quot;</td>
+<td>일치. GRPO는 CC 출처에서 3개 중 2개(TACO, LCB), LCB 출처에서 3개 중 3개가 Base 아래</td>
+</tr>
+<tr>
+<td>표 6 Unseen-Avg</td>
+<td>일치(41.44 등). γ = 1이 다른 4개보다 Unseen-Avg +1.9~+2.9, 칸별로는 +0.2~+4.5</td>
+</tr>
+<tr>
+<td>표 8 정합</td>
+<td>합계 일치(120 + 2 = 122, 120 + 40 = 160, 합 239 등). k = 512 열이 문제 수 정수 격자와 일치(CC 239 = 122/160/152 등, LCB 175)</td>
+</tr>
+<tr>
+<td>표 9 상대 개선(%) 열</td>
+<td>10칸 모두 재계산 일치</td>
+</tr>
+<tr>
+<td>표 10 NPO 평균 49.35, 차이 +1.19~+4.37</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<p><strong>표 9의 r_neg와 이득의 연관.</strong> 논문은 &quot;가장 분명한 연관은 음성 재현율&quot;(부록 G)이라고 합니다. 10칸 Spearman ρ = 0.64(p = 0.048), Kendall τ = 0.51(정확 p = 0.047). **코드·논리 8칸만 보면 ρ = 0.29(p = 0.49), τ = 0.21(p = 0.55)**입니다. 즉 연관은 Olympiad 두 칸(이득 +0.89, −0.45, r_neg 12.5, 8.8)이 만듭니다(두 칸 평균이 이만큼 낮을 정확 순열 p = 0.022). q_pos와 이득은 연관 없음(ρ = −0.21, p = 0.56). Olympiad는 검증기가 LLM 자기 검증이라 r_neg 말고도 다른 점이 많아(문제 유형, 검증기, 응답 길이) r_neg로 귀속할 수 없습니다(그림 <code>own_rneg_gain.png</code>).</p>
+<p><strong>부록 H 가중치.</strong> NPO 총 가중 pG, NOPO p(1−p)G, 음성 80% 대 20%에서 NOPO 1.0배·NPO 4.0배가 정확히 맞습니다. 그룹 크기 16에서 NOPO/NPO = 1 − p = c/G. <strong>c = 0 그룹 비율 상한:</strong> 검증기 통과가 오라클 정답을 포함하므로(r ≥ r*) 검증기 pass@16 ≥ 오라클 pass@16이고, 따라서 학습 때 버려지는 그룹은 기본 정책에서 최대 1 − pass@16(오라클)입니다. TACO 4B 86.4%, 8B 83.9%, LCB 65.6%·65.1%, CodeContests 58.8%·56.9% 이하입니다. 실제 비율은 알 수 없고 논문에 보고도 없습니다.</p>
+<h2>7. 통계 점검(RL·추론 벤치마크)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>문항 수</td>
+<td>CodeContests 239, LCB 175(표 8). ZebraLogic 160(4 격자 x 40 추정: 표 2의 10값이 모두 1/160 정수 격자). TACO, OlympiadBench, CodeForces는 논문에 없음(TACO는 TCS 평가 집합에서 64개를 뺀 수)</td>
+</tr>
+<tr>
+<td>지표 정의가 벤치마크마다 다름</td>
+<td>CodeContests·LCB의 pass@16은 표 8과 표 3 맞춤으로 512표본 기반(k=512 값이 정수 격자, k=16은 아님). ZebraLogic의 pass@16은 16표본 any-of(부록 D). 이 사실은 논문에 직접 쓰여 있지 않고 우리가 값의 격자에서 추정</td>
+</tr>
+<tr>
+<td>시드·실행 수</td>
+<td>모든 수치가 (방법, 백본, 벤치마크)당 한 번. 시드, 반복, 구간 없음</td>
+</tr>
+<tr>
+<td>학습 = 평가 문항</td>
+<td>표 2·3·8은 같은 시험 집합에서 학습·평가(부록 C.1). 150단계 x 16프롬프트 = 2,400프롬프트 노출이므로 CodeContests 10.0 에폭, LCB 13.7, ZebraLogic 15.0 에폭. 정답 라벨 없이 학습하므로 라벨 누출은 아니지만 &quot;일반화&quot;는 표 4 전이에서만 봄</td>
+</tr>
+<tr>
+<td>체크포인트 선택</td>
+<td>부록 C.2: &quot;엔트로피 발산이 관찰되기 전 가장 최근 저장 체크포인트&quot;. 음성 우세 방법에만 쓰인다고 읽히며 GRPO 등 기준선의 선택 규칙과 단계 수가 같은지 불명. 엔트로피 발산 기준 수치 없음. 오라클 평가로 고르지는 않는 것으로 보임</td>
+</tr>
+<tr>
+<td>칸별 구간</td>
+<td>문제 수가 알려진 6칸(CC·LCB·Zebra x 4B·8B)에서 NOPO − GRPO의 독립 Newcombe 95% 구간은 폭 약 ±9%p로 모두 0을 포함(예: CC 4B +6.72 [−2.2, 15.5], Zebra 4B +4.99 [−4.3, 14.2]). Holm 보정 뒤 6칸 모두 비유의(최소 조정 p 0.82). <strong>짝지음 자료(문제별 결과)가 없어 보수적인 값</strong>이며, 같은 문제를 쓰므로 실제 구간은 훨씬 좁다. 표 8의 문제별 쌍(NOPO만 40, Base만 2)이 그 예</td>
+</tr>
+<tr>
+<td>문제 단위 짝지음이 있는 유일한 비교</td>
+<td>표 8: NOPO 대 Base, pass@512. CodeContests 정확 McNemar p = 4.1x10⁻¹⁰(40 대 2), 불일치 쌍 중 NOPO 몫의 정확 95% 구간 [0.84, 0.99]. LCB p = 2.7x10⁻⁴(16 대 1). <strong>단 학습에 쓴 문제 위에서, 학습 한 번</strong></td>
+</tr>
+<tr>
+<td>상대 대 절대</td>
+<td>표 9의 상대 개선은 +22.8%(TACO 4B)처럼 크지만 기준선이 낮아서(15.89)이고 절대 +3.63%p. Olympiad는 +1.2%, −0.6%</td>
+</tr>
+<tr>
+<td>기준선 설정</td>
+<td>모든 방법에 같은 lr 5e-7과 150단계. w-Reinforce λ = 0.1 고정, GRPO KL 1e-3, NOPO β = 0.1, γ = 1 선택이 튜닝 자료를 구분하는지 불명. 그림 4의 γ 절제는 전이 대상 세 개(LCB 175, CC 239, CodeForces ?)를 쓰므로 γ 선택의 일반화 근거로는 약함</td>
+</tr>
+<tr>
+<td>오라클 보상 상한</td>
+<td>같은 모델을 <strong>정답을 아는 보상으로 학습한 상한</strong>이 없음. 이득이 상한의 어느 몫인지 모름</td>
+</tr>
+<tr>
+<td>전이 대상</td>
+<td>CodeContests와 TACO는 Codeforces 문제를 포함할 수 있어 CodeForces가 &quot;미학습&quot;인지 겹침 검사가 없음(우리가 확인하지 못함, 확인 필요)</td>
+</tr>
+</tbody>
+</table>
+<h2>8. 거짓 통과 측정과 오라클</h2>
+<ul>
+<li><strong>q_pos와 r_neg의 정의에 쓰인 라벨:</strong> 코드는 &quot;전체 시험(공개 + 숨은)&quot; 통과 여부, Zebra는 정답 퍼즐, Olympiad는 정답(표 5, §3.2 마지막 문단). 표 1 값은 학습 전 기본 정책 표본에서, 표 7은 CodeContests 학습 뒤 정책에서 낸 것입니다.</li>
+<li><strong>오라클이 검증기를 포함합니다</strong>(공개 ⊂ 전체). 그래서 q_neg = 1이 자동이고, q_pos는 &quot;공개 시험을 통과했지만 더 많은 시험은 통과하지 못함&quot;의 비율입니다. 오라클 자체가 불완전하면(CodeContests 문항당 12개) 실제 거짓 통과는 더 많습니다. 즉 <strong>q_pos는 하한 성격</strong>입니다. <code>utboost/</code>, <code>swebench_plus/</code>(숨은 시험도 틀린 패치를 통과)와 같은 문제입니다.</li>
+<li>표 5의 시험 수 대비로 보면 TACO에서 q_pos가 가장 높은 이유(공개 1.7개 대 전체 204개, 격차가 가장 큼)가 설명되고, 이것은 &quot;검증기 약함의 정도&quot;를 시험 수의 비로 잴 수 있음을 시사합니다(문항별 자료가 없어 확인 불가).</li>
+<li>표 1의 LLM 검증기: 같은 모델이 자기 풀이를 감사합니다(부록 I.2). 자기 검증은 오류가 상관될 수 있고(같은 모델이 같은 오류를 못 봄) r_neg 9–13%는 그 결과일 수 있습니다. 판정자·라벨 일치도(κ)는 없고 정답은 OlympiadBench 정답 라벨입니다.</li>
+<li>정책이 학습한 뒤에도 q_pos를 같은 오라클로 다시 잰 것은 CodeContests 4B 하나(표 7)뿐입니다. NOPO가 q_pos를 줄인다는 주장의 근거는 한 설정, 한 번입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C14)</h1>
+<p>공식 코드가 없고 결과 파일도 공개되지 않아 코드 대조는 할 수 없습니다(D 항목 없음). 인쇄된 표와 식에서 검증했습니다. 판정 표기: <strong>일치</strong>(재계산·검산이 맞음), <strong>조건부</strong>(맞지만 단서가 결론에 영향), <strong>약함</strong>(근거가 결론을 지지하기에 부족), <strong>다름</strong>(우리 검산과 다름). 위치는 논문, 자세한 계산은 <code>03</code>입니다. 코드가 없으므로 &quot;코드와 같은가&quot;는 모두 확인 불가이며, 이는 NeurIPS 스포트라이트 논문에서 재현을 막는 제약입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>한쪽 검증을 q_neg·q_pos로 형식화하고 단위 시험·제약 검사에서 q_neg = 1이 &quot;구성상&quot; 성립(§3.1–3.2, 식 4–8)</td>
+<td>일치·조건부</td>
+<td>q_neg = 1 ⇔ r ≥ r*. 공개 시험 ⊂ 전체 시험(표 5)이라는 설계의 항등식이며 측정이 아님(<code>03</code> §1). OSV 정의에 임계값이 없음. LLM 검증기는 q_neg 95.8, 97.4로 기각 응답의 4.2%, 2.6%가 정답</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>표 1: q_pos가 세 검증기 모두 무시할 수 없고 r_neg가 10배 달라짐(§3.2)</td>
+<td>일치</td>
+<td>q_pos·r_neg·pass@1이 항등식으로 맞음(Base·GRPO는 반올림 안, w-Reinforce·NOPO는 인쇄가 역산보다 0.5%p 낮음, <code>03</code> §1). 값은 기본 정책 표본에서 한 번</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>표 2: NOPO가 두 백본에서 pass@16 평균 최고, 10칸 중 9칸 1위(§5.2)</td>
+<td>일치·조건부</td>
+<td>평균·9칸 재계산 일치. 단일 실행, 학습·평가 문항 동일. 문제 수를 아는 6칸의 독립 구간은 모두 0 포함(Holm 후 비유의, 짝지음 자료 없어 보수적). 10칸 부호 검정은 NOPO &gt; GRPO 9/10(p = 0.021, 칸 독립 아님)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>NOPO가 w-Reinforce보다 낫다(§5.2)</td>
+<td>약함</td>
+<td>평균 +2.17(4B), +3.29(8B), 10칸 모두 양(p = 0.002, 기술용)이나 칸별 구간은 ±9%p. λ = 0.1 고정</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>큰 k에서 이득이 넓어지고 능력 경계가 확장(§5.3, 표 3, 부록 F 표 8)</td>
+<td>일치·조건부</td>
+<td>문제 단위 짝지음: CodeContests NOPO만 40, Base만 2(McNemar p = 4.1x10⁻¹⁰), LCB 16 대 1(p = 2.7x10⁻⁴). 단 <strong>학습에 쓴 문제 위</strong>, 학습 한 번. w-Reinforce 대비 이득은 k에 비단조(CC 4.48 → 1.42 → 3.35). 전이 평가에는 pass@512가 없음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>GRPO는 pass@1이 최고이지만 k = 512에서 Base 아래(§5.3)</td>
+<td>조건부</td>
+<td>맞음(CC −2.51%p, LCB −0.57%p이고 LCB는 문제 1개). 독립 구간 [−11.4, 6.4], [−10.8, 9.7]로 0 포함. 이 서술의 반대편: NOPO의 pass@1은 CC 26.87로 GRPO 37.23보다 10.36%p 낮고 LCB에서는 Base보다 낮음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>학습하지 않은 코드 벤치마크로 전이, NOPO는 모든 대상 1위(§5.4, 표 4)</td>
+<td>일치·조건부</td>
+<td>평균·1위 재계산 일치. GRPO는 6칸 중 5칸이 Base 아래(Base와의 차이 −0.43~−1.87). 대상 문항 수 CodeForces 불명, CodeContests·TACO가 Codeforces 문제를 포함하는지 겹침 검사 없음(확인 필요)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>지지 가중이 필요하고 γ = 1이 가장 좋음(§5.5, 그림 4, 표 6, 표 10)</td>
+<td>일치·조건부</td>
+<td>표 6·10 산술 일치. 이득 +0.2~+4.5%p, 단일 실행. γ 선택과 평가 대상이 같은 세 전이 대상. <strong>&quot;GRPO x ω&quot; 또는 &quot;양성 전용 x ω&quot; 대조군이 없어 이득이 음성 전용 구조 덕인지 프롬프트 재가중 덕인지 가를 수 없음</strong>(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>NOPO가 q_pos를 낮추고 GRPO는 높임(부록 E, 표 7)</td>
+<td>일치·조건부</td>
+<td>일치(Base 20.7 → GRPO 25.2, NOPO 16.6). 거짓 통과율로 보면 GRPO 6.52 → 12.68, NOPO 5.56. 그러나 GRPO의 진짜 통과도 +12.2%p. CodeContests 4B 한 설정</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>NOPO는 &quot;양성을 직접 강화하지 않고 구조적으로&quot; 거짓 양성 해킹을 피함(초록, §4, §6)</td>
+<td><strong>다름</strong>(해석)</td>
+<td>한 걸음 기대 갱신이 ∇Pr(r=1)과 평행이라 거짓 통과도 같은 비율로 오름(정확 항등식, <code>03</code> §2.2–2.3). 거짓 통과가 우세하면 기대 방향이 정답률을 1차로 내림(§2.4). 구조적 차이는 표본 경로, 분산, 프롬프트 가중, 첫 갱신 이후 NPO 가중. 다단계 동역학의 반증은 아님</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>이득은 음성 재현율과 가장 잘 연관됨, Olympiad는 r_neg가 낮아 약함(부록 G, §5.2)</td>
+<td>조건부</td>
+<td>10칸 ρ = 0.64(p = 0.048)이나 코드·논리 8칸은 ρ = 0.29(p = 0.49). 연관은 Olympiad 두 칸이 만듦. Olympiad는 검증기 종류가 달라 r_neg로 귀속 불가</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>NOPO 가중이 최대 억제를 혼합 그룹에 두고 양 끝에서 0(부록 H)</td>
+<td>일치</td>
+<td>NPO pG, NOPO p(1−p)G, 80%·20% 그룹에서 NOPO 1.0배 대 NPO 4.0배 정확</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>NOPO는 EM-RL 등 검증기 없는 방법보다 낫고 EM-RL은 Base와 같다(§5.2)</td>
+<td>일치</td>
+<td>EM-RL − Base 평균 +0.32(4B), −0.03(8B), Table 3 k=512 +0.4%p. 합리적. EM-RL의 학습 설정(rloo, 보상 0)은 부록 C.2에 있음</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>모든 방법은 같은 설정(lr, 단계, 샘플링)이고 체크포인트는 엔트로피 발산 전 마지막(부록 C.2)</td>
+<td>약함</td>
+<td>음성 우세 방법에만 규칙이 적용된다고 읽히며 기준선의 선택 규칙·단계 수가 같은지, 발산 기준이 무엇인지 없음. 엔트로피 발산 자체가 자기 감쇠 주장(§4)과 충돌하는 증거</td>
+</tr>
+</tbody>
+</table>
+<h2>인용 카드에서 쓰지 않은 주장</h2>
+<ul>
+<li>&quot;일반 RLVR의 엔트로피 붕괴 처방일 수 있다&quot;(§5.3 끝): 한 문장 추측이고 검증 없음.</li>
+<li>&quot;OSV 잡음 프로필을 여러 검증기 유형에서 검증했다&quot;(기여 3): 학습 전 한 번의 표본(표 1)과 CodeContests 한 설정의 학습 뒤(표 7)뿐.</li>
+<li>계산량 보고(A100 x 8, 실행당 약 12시간): 확인할 수 있는 것은 서술뿐. 학습 실행 수는 2 백본 x 5 벤치마크 x 4 방법 = 40회 이상이라 우리 산술로 40 x 12 h x 8 GPU = 3,840 A100 시간 이상이고, 총량은 논문에 없음.</li>
+</ul>
+<h2>이후 문헌의 확인·수정</h2>
+<p>이 논문은 2026-11-12에 올라왔고 분석일(2026-12-24)까지 이 저장소 안에서 이를 인용하거나 검증한 논문은 없습니다. 이후 문헌 열은 비어 있습니다.</p>
+</section></body></html>
