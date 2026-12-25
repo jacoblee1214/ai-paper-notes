@@ -1,0 +1,1067 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Janus 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Janus (arXiv:2410.13848) 분석 리포트</h1>
+<p class="meta">Wu, Chen, Wu, Ma, Liu, Pan, Liu, Xie, Yu, Ruan, Luo(DeepSeek-AI, 홍콩대, 베이징대) · CVPR 2025 포스터(cvpr.thecvf.com/virtual/2025/poster/35230, 확인 2026-12-25) · 분석 판 arXiv v1(2024-10-17, 유일한 판) · 인쇄된 표 재계산, 통계 점검, 공식 코드 정적 대조(모델 추론 없음) · 분석일 2026-12-25</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> 이해(SigLIP)와 생성(VQ 토크나이저)의 시각 입력 인코더를 나누고 하나의 자기회귀 Transformer(1.3B)로 처리하면, 한 인코더를 공유하는 통합 모델보다 이해 손실이 작고 GenEval·FID에서 경쟁한다고 주장합니다.</li>
+<li><strong>분리의 이득은 지지되지만 크기가 벤치마크마다 다릅니다.</strong> &quot;통합 학습으로 잃는 이해 성능&quot;이 공유 인코더에서 분리 인코더로 가면 MMBench 9.4 → 1.2점, SEED 5.9 → 1.1점으로 줄고(이중 차이 8.2, 4.8점, z 5.7, 5.9, Holm 후 &lt; 1e-4) POPE는 2.6점, MMMU는 2.6점이지만 MMMU(n = 900)는 구분되지 않습니다. 단 절제 A–C의 학습량이 논문에 없고 단일 실행입니다.</li>
+<li><strong>D 대 B의 격차를 &quot;분리&quot;로만 귀속할 수 없습니다.</strong> 분리 모델은 사전학습된 SigLIP(0.3B)을 쓰고 공유 모델 B의 토크나이저는 이를 ImageNet 40 에폭 + 5천만 장으로 증류해 새로 학습한 것이며, 논문도 B의 인코더가 더 크다고 인정합니다. 가장 깨끗한 증거는 B 대 C(공유)와 D 대 E(분리) 두 쌍입니다. B의 COCO-FID(7.11)는 D(8.53)보다 낮습니다.</li>
+<li><strong>&quot;LLaVA-v1.5 7B를 넘는다&quot;는 8개 열 중 4승 4패입니다.</strong> POPE(+1.1, z 2.2), MMBench, SEED만 구분되고 <strong>MM-Vet +3.2는 구분되지 않으며</strong>(n = 218, z 0.8) MME-P·VQAv2·GQA·MMMU는 열세입니다. Janus 쪽 평가 코드는 MM-Vet에만 &quot;단계별로 생각하라&quot; 시스템 프롬프트를 붙입니다.</li>
+<li><strong>GenEval 0.61의 우위는 위치(0.46)와 색 속성(0.42)이 만듭니다</strong>(SDXL 0.15, 0.23). 보수적 z는 SDXL 2.3, Show-o 3.4이지만 개수는 Show-o보다 낮습니다(0.30 대 0.49, z −2.5).</li>
+<li><strong>본문 오류와 비교 대상 문제:</strong> &quot;Show-o 대비 GQA 30% 향상&quot;은 +21.4%(30.4%는 VQAv2). Janus-Pro 보고서의 Show-o-512 행과 비교하면 GQA 차이는 +1.1점(구분 안 됨)입니다. 표 2의 &quot;1.3B&quot;는 LLM 비임베딩 크기이고 이해 인코더 0.3B를 포함한 전체는 약 1.9–2.1B입니다.</li>
+<li><strong>공개 코드는 추론뿐입니다.</strong> 학습, FID·GenEval 평가, 절제 A–F(의미 토크나이저)가 없어 분리의 근거(표 5)와 생성 지표는 코드로 확인되지 않습니다. 저장소 README는 논문 3일 뒤에 CFG를 망가뜨린 토크나이저 설정 버그를 고쳤다고 적습니다.</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>표 3의 Overall(12행 최대 차 0.007), 파라미터(config로 계산), 학습 예산(샘플 수, 에폭, MFU 하한 약 12%), 본문 비율 41%는 인쇄값과 일치했고, GQA 30%는 불일치했습니다.</li>
+<li>모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. 재계산은 1초 이내입니다(최대 RSS 12 MB).</li>
+<li>논문이 문항 수와 분할을 적지 않아 모든 z는 공개 표준 분할 크기를 가정한 비짝지음 z입니다(보수적, 학습 실행 간 변동 제외).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Janus: Decoupling Visual Encoding for Unified Multimodal Understanding and Generation</em> (Wu, Chen, Wu, Ma, Liu, Pan, Liu, Xie, Yu, Ruan, Luo; DeepSeek-AI, 홍콩대, 베이징대). arXiv:2410.13848.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>분석 판:</strong> arXiv v1(2024-10-17). abs 페이지(<code>arxiv.org/abs/2410.13848</code>)와 arXiv API(2026-12-25)에서 <strong>판이 v1 하나뿐</strong>임을 확인했습니다. 제목은 v1과 같습니다.</li>
+<li><strong>학회:</strong> CVPR 2025 포스터. 공식 페이지 <code>cvpr.thecvf.com/virtual/2025/poster/35230</code>에서 제목과 저자(Chengyue Wu … Ping Luo)를 확인했고, CVF Open Access(<code>openaccess.thecvf.com/content/CVPR2025/html/Wu_Janus_..._CVPR_2025_paper.html</code>)에서 쪽수 12966–12977을 확인했습니다(2026-12-25, curl).</li>
+<li><strong>arXiv v1과 CVF 판의 차이:</strong> CVF 판(12쪽)의 PDF를 받아 숫자 토큰을 대조했습니다. 표 2~5의 값, 본문의 41%·30%, 하이퍼파라미터는 그대로이고 <strong>이해 비교 표(표 2)에 행이 하나 늘었습니다</strong>: <code>SEED-X††</code> 17B, POPE 84.2, MME-P 1435.7, MMB 75.4, SEED 64.2, GQA 47.9, MMMU 35.6. 이 행은 Janus(1.3B)보다 MMB(+6.0), MME-P(+97.7), SEED(+0.5), MMMU(+5.1)에서 높습니다(<code>03</code> §5). Ping Luo의 소속에 4번째 기관(HKU Shanghai Intelligent Computing Research Center)이 더해졌습니다. 이 분석의 표와 본문 인용은 v1 기준이고, CVF 판은 본문을 다시 읽지 않고 숫자 대조만 했습니다. CVF 파일 머리말은 &quot;워터마크를 빼면 채택본과 같고 최종 판은 IEEE Xplore에 있다&quot;고 적습니다.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<ul>
+<li><strong>문제:</strong> 이해(이미지를 보고 텍스트 답)와 생성(텍스트로 이미지)을 한 자기회귀 Transformer로 하는 통합 모델은 대개 이미지 인코더를 하나만 씁니다(Chameleon의 VQ 토크나이저 [77], Show-o [86], VILA-U [85]). 이해는 높은 수준의 의미 표현을, 생성은 국소 세부와 전역 일관성을 담는 저차원 표현을 요구하므로 한 인코더가 양쪽을 맡으면 &quot;충돌과 맞바꿈&quot;이 생기고, 특히 이해 성능이 손해라는 것이 논문의 가설입니다(§1).</li>
+<li><strong>주장:</strong> 시각 인코딩을 두 경로로 <strong>분리</strong>하고(이해: SigLIP, 생성: VQ 토크나이저) 하나의 Transformer로 처리하면 충돌이 줄고(§1, §4.5), 1.3B 규모에서 기존 통합 모델을 넘고 일부 이해 전용 모델과 비슷하거나 앞선다(§4.4). 인코더를 독립적으로 고를 수 있어 확장이 쉽다(§3.5). &quot;분리의 중요성을 처음 강조했다&quot;(§1)도 주장입니다.</li>
+</ul>
+<h2>2. 방법</h2>
+<p><img src="figures/paper_fig2.png" alt="그림 2 Janus 구조(Wu 외, arXiv:2410.13848, CC BY 4.0)" /></p>
+<p>그림 2는 논문 원본입니다(CC BY 4.0). 이해와 생성이 입력 인코더(Und. Encoder, Gen. Encoder)만 다르고 같은 자기회귀 Transformer를 거칩니다.</p>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이해 경로</td>
+<td>SigLIP-Large-Patch16-384로 이미지 특징을 뽑아 2-D 격자를 1-D로 펴고, <strong>2층 MLP 이해 어댑터</strong>로 LLM 입력 공간에 사상</td>
+<td>§3.1, §4.1</td>
+</tr>
+<tr>
+<td>생성 경로</td>
+<td>LlamaGen의 VQ 토크나이저 [73]로 이미지를 이산 ID로 바꾸고(코드북 16,384, 16배 다운샘플), ID마다 코드북 임베딩을 <strong>2층 MLP 생성 어댑터</strong>로 사상</td>
+<td>§3.1, §4.1</td>
+</tr>
+<tr>
+<td>LLM</td>
+<td>DeepSeek-LLM 1.3B(최대 4,096 토큰). 텍스트 예측은 내장 헤드, 이미지 예측은 <strong>무작위 초기화한 헤드</strong></td>
+<td>§3.1, §4.1</td>
+</tr>
+<tr>
+<td>마스크</td>
+<td>특별한 어텐션 마스크 없이 전체 인과(<code>entire model adheres to an autoregressive framework without the need for specially designed attention masks</code>)</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>식 (1) `L = -Σ log P_θ(x_i</td>
+<td>x_&lt;i)`. 이해(텍스트)는 텍스트 토큰에만, 생성은 이미지 토큰에만 손실. 작업별 가중 없음</td>
+</tr>
+<tr>
+<td>추론</td>
+<td>텍스트는 일반 표집, 이미지는 CFG <code>l_g = l_u + s(l_c - l_u)</code>, 기본 s = 5. 학습 때 텍스트 조건을 10% 확률로 pad로 교체(각주 2)</td>
+<td>§3.4</td>
+</tr>
+<tr>
+<td>해상도</td>
+<td>모두 384×384. 이해 데이터는 긴 변을 맞추고 짧은 변을 회색(127)으로 패딩, 생성 데이터는 짧은 변을 맞추고 긴 변을 자름</td>
+<td>§4.1</td>
+</tr>
+</tbody>
+</table>
+<p><strong>3단계 학습(그림 3, 표 1):</strong></p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>학습되는 것</th>
+<th>단계 수 / 배치</th>
+<th>데이터 비율(이해:텍스트:생성)</th>
+<th>데이터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I 어댑터·이미지 헤드</td>
+<td>어댑터 둘과 이미지 헤드 (인코더·LLM 고정)</td>
+<td>10,000 / 256</td>
+<td>1:0:1</td>
+<td>ShareGPT4V 125만, ImageNet-1k 약 120만</td>
+</tr>
+<tr>
+<td>II 통합 사전학습</td>
+<td>LLM 포함 전부(인코더 둘은 고정)</td>
+<td>180,000 / 512</td>
+<td>2:3:5</td>
+<td>텍스트, 교차 이미지-텍스트, 캡션, 표·차트, 생성 데이터(자체 2M 포함). 첫 120K 스텝은 ImageNet만</td>
+</tr>
+<tr>
+<td>III 지도 미세조정</td>
+<td><strong>생성 인코더를 뺀 전부</strong>(이해 인코더 SigLIP도 풀림)</td>
+<td>24,000 / 256</td>
+<td>7:3:10</td>
+<td>텍스트 대화, 이해 지시 데이터, 생성 데이터(자체 4M 포함)</td>
+</tr>
+</tbody>
+</table>
+<p>학습은 16노드 × A100 40GB 8장에서 7일(§4.1). 옵티마이저는 AdamW(β = 0.9, 0.95), 학습률 1e-3, 1e-4, 2e-5(표 1).</p>
+<h2>3. 실험과 표</h2>
+<ul>
+<li><strong>표 2 이해:</strong> POPE, MME-P, MMBench, SEED, VQAv2(test), GQA, MMMU, MM-Vet. Janus(1.3B)는 POPE 87.0, MME-P 1338.0, MMB 69.4, SEED 63.7, VQAv2 77.3, GQA 59.1, MMMU 30.5, MM-Vet 34.3. 같은 규모의 통합 모델 중 최고(§4.4)이고 LLaVA-v1.5 7B보다 POPE, MMB, SEED, MM-Vet에서 높다고 씁니다.</li>
+<li><strong>표 3 생성(GenEval):</strong> Overall 0.61(Show-o 0.53, SDXL 0.55, DALL-E 2 0.52). 위치 0.46, 색 속성 0.42가 눈에 띄고 개수는 0.30입니다.</li>
+<li><strong>표 4 생성(FID):</strong> COCO-30K 8.53, MJHQ-30K 10.10. Show-o 9.24, 15.18, LWM 12.68, 17.77보다 낮습니다.</li>
+<li><strong>표 5 절제(분리의 근거):</strong> 아래 6개 설정. 모두 한 번 실행한 값입니다(시드·구간 없음).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>실험</th>
+<th>시각 인코더</th>
+<th>학습 과제</th>
+<th>POPE</th>
+<th>MMB</th>
+<th>SEED</th>
+<th>MMMU</th>
+<th>COCO-FID</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>VQ 토크나이저(공유)</td>
+<td>이해 + 생성</td>
+<td>60.1</td>
+<td>35.0</td>
+<td>34.9</td>
+<td>24.7</td>
+<td>8.72</td>
+</tr>
+<tr>
+<td>B</td>
+<td>의미 토크나이저(공유)</td>
+<td>이해 + 생성</td>
+<td>82.4</td>
+<td>52.7</td>
+<td>54.9</td>
+<td>26.6</td>
+<td>7.11</td>
+</tr>
+<tr>
+<td>C</td>
+<td>의미 토크나이저(공유)</td>
+<td>이해만</td>
+<td>83.9</td>
+<td>62.1</td>
+<td>60.8</td>
+<td>27.5</td>
+<td>-</td>
+</tr>
+<tr>
+<td>D (Janus)</td>
+<td>SigLIP + VQ(분리)</td>
+<td>이해 + 생성</td>
+<td>87.0</td>
+<td>69.4</td>
+<td>63.7</td>
+<td>30.5</td>
+<td>8.53</td>
+</tr>
+<tr>
+<td>E</td>
+<td>SigLIP</td>
+<td>이해만</td>
+<td>85.9</td>
+<td>70.6</td>
+<td>64.8</td>
+<td>28.8</td>
+<td>-</td>
+</tr>
+<tr>
+<td>F</td>
+<td>VQ 토크나이저</td>
+<td>생성만</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>8.92</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A는 Chameleon식 기준선, B는 &quot;VQ가 의미가 약해서 불리했을 수 있다&quot;에 대한 더 강한 기준선입니다. 부록 A의 의미 토크나이저는 LlamaGen 구조 위에 12층 ViT 의미 디코더를 더하고 SigLIP-L을 교사로(코사인 유사도, 가중 0.25) ImageNet 40 에폭 + 자체 생성 데이터 5천만 장 1 에폭으로 처음부터 학습한 것이며, <strong>절제에서만 쓰입니다</strong>(각주 3).</li>
+<li>논문의 해석: (1) A는 생성은 괜찮지만 이해에서 크게 뒤진다. (2) B는 이해가 오르지만 D에 한참 못 미치고, 생성은 B가 D보다 낫다(이유 가설: 토큰이 의미적으로 일관적이다, 인코더 파라미터가 더 많다). (3) C가 B보다 이해가 크게 좋으므로 B의 인코더가 이해와 생성 사이에서 맞바꿈을 했다. (4) D(통합)는 E(이해만), F(생성만)와 &quot;비슷&quot;하므로 Janus는 이해를 거의 해치지 않고 생성 능력을 넣는다. D와 E는 이해 부분의 학습 단계가 같고, D와 F는 생성 부분의 학습 단계가 같다(§4.5).</li>
+<li><strong>정성 결과:</strong> 그림 4(생성 비교), 그림 5(밈 이해), 부록 B(다국어 프롬프트, 그림 8)는 사례입니다.</li>
+</ul>
+<h2>4. 한계와 저자가 적은 것</h2>
+<ul>
+<li>저자가 적은 한계는 없습니다(결론은 확장 가능성만 서술). 후속 Janus-Pro(arXiv:2501.17811, 저장소에 사본이 있음)가 Janus의 한계를 적습니다: 학습 데이터가 적고 모델이 작아 &quot;짧은 프롬프트 생성이 최적이 아니고 텍스트-이미지 품질이 불안정&quot;하며, Stage II의 생성 스텝 66.67%를 ImageNet에 쓴 것이 &quot;최적이 아니고 계산 비효율&quot;이었다고 합니다(Pro §2.2, §2.3, <code>04</code> C8).</li>
+<li>논문이 적지 않은 것: 시드와 반복, 평가 설정(MMBench·SEED 분할, 생성 평가의 온도·top-k·샘플 수), 절제 A–F의 학습 단계 수와 데이터 구성, 이해 인코더(SigLIP)의 크기(약 3억 파라미터)를 반영한 파라미터 수.</li>
+</ul>
+<h2>5. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>이 분석에서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>분리가 이해 성능 충돌을 줄인다</td>
+<td>§4.5 표 5, 그림</td>
+<td><code>03</code> §6, <code>04</code> C1</td>
+</tr>
+<tr>
+<td>같은 규모 통합 모델 중 이해 최고</td>
+<td>§4.4 표 2</td>
+<td><code>03</code> §4, <code>04</code> C2</td>
+</tr>
+<tr>
+<td>LLaVA-v1.5 7B 등 큰 이해 전용 모델을 일부 넘는다</td>
+<td>§1, §4.4</td>
+<td><code>03</code> §4.1, <code>04</code> C3</td>
+</tr>
+<tr>
+<td>GenEval 0.61로 SDXL·DALL-E 2를 넘고 통합 모델 최고</td>
+<td>§4.4 표 3</td>
+<td><code>03</code> §3, <code>04</code> C4</td>
+</tr>
+<tr>
+<td>COCO FID 8.53, 생성 전용과 경쟁</td>
+<td>§4.4 표 4</td>
+<td><code>03</code> §7, <code>04</code> C5</td>
+</tr>
+<tr>
+<td>통합 학습이 이해·생성을 거의 해치지 않는다</td>
+<td>§4.5 (D 대 E, F)</td>
+<td><code>03</code> §6.3, <code>04</code> C6</td>
+</tr>
+<tr>
+<td>통합 모델 대비 이해 향상 &quot;41%, 30%&quot;</td>
+<td>§4.4</td>
+<td><code>03</code> §2, <code>04</code> C7</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구, 자료 표</h1>
+<h2>1. 계보: 이 논문이 이어받은 것과 바꾼 것</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문 번호)</th>
+<th>Janus에서 달라진 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이해 모델의 구조(비전 인코더 + 어댑터 + LLM)</td>
+<td>LLaVA [51, 50]</td>
+<td>어댑터가 2층 MLP이고 인코더는 SigLIP-L/16-384 [92]. 구조 자체는 LLaVA 계열 그대로</td>
+</tr>
+<tr>
+<td>이산 토큰 통합 모델</td>
+<td>Chameleon [77](VQ 토크나이저 하나로 이해·생성), LWM [52], Show-o [86], VILA-U [85]</td>
+<td><strong>이해와 생성의 입력 인코더를 분리.</strong> 출력은 전체 자기회귀 이산 토큰이라 Chameleon과 같은 계열</td>
+</tr>
+<tr>
+<td>외부 확산 모델을 붙이는 방식</td>
+<td>Emu [75], NExT-GPT [84], SEED-X [29], DreamLLM [21]</td>
+<td>논문은 &quot;LLM이 직접 이미지를 만들지 못하므로 진정한 통합이 아니다&quot;라고 구분(§1)</td>
+</tr>
+<tr>
+<td>이미지 토크나이저</td>
+<td>LlamaGen [73]의 VQ-16(코드북 16,384, 임베딩 차원 8, 16배 다운샘플)</td>
+<td>그대로 사용. 생성 품질의 상한이 이 토크나이저의 재구성에 묶임(논문 §3.5가 MoVQGAN 등 교체를 확장으로 제시)</td>
+</tr>
+<tr>
+<td>생성 학습 커리큘럼</td>
+<td>PixArt-α [9]: ImageNet으로 픽셀 의존성, 이후 일반 T2I</td>
+<td>Stage II 첫 120K 스텝을 ImageNet만(생성 스텝의 66.7%). 후속 Janus-Pro가 이것이 비효율이라 고침</td>
+</tr>
+<tr>
+<td>추론 시 CFG</td>
+<td>[8, 26, 73] (이 저장소 <code>../classifier_free_guidance/</code>)</td>
+<td>이산 토큰 로짓에 <code>l_u + s(l_c - l_u)</code>, s = 5. 확산의 ε 외삽이 아니라 로짓 외삽</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>ShareGPT4V [10], ImageNet-1k [18], DeepSeek-VL [55]의 표·차트, 자체 생성 데이터 2M·4M(비공개)</td>
+<td>생성 데이터가 비공개라 재현 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과의 관계</h2>
+<ul>
+<li><strong>같은 방향의 이산 토큰 통합 모델:</strong> Chameleon은 입력도 같은 VQ 토큰이라 이해가 약하다는 것이 Janus의 출발점입니다. 이 저장소에서 Chameleon(157)은 아직 분석 중이라 비교는 157이 끝난 뒤 보강합니다.</li>
+<li><strong>연속 패치 통합 모델 Transfusion</strong> (<code>../transfusion/</code>): 생성에 확산 손실을 쓰고 이미지 블록 안은 양방향이며 한 인코더(패치 임베딩)를 이해·생성이 공유합니다. Janus-Pro의 GenEval 표는 Transfusion 0.63을 Janus 0.61 옆에 둡니다(Pro Table 4). 두 모델은 인코더 분리 여부, 손실(이산 CE 대 확산), 마스크(전체 인과 대 이미지 안 양방향)가 모두 다르므로 GenEval 값 하나로 &quot;분리 대 공유&quot;를 말할 수 없습니다.</li>
+<li><strong>후속:</strong> JanusFlow(arXiv:2411.07975, 생성에 rectified flow, 저장소 README가 안내)와 Janus-Pro(arXiv:2501.17811, 1B·7B로 확대, 학습 단계·데이터 조정)는 인코더 분리를 유지합니다(JanusFlow는 저장소 코드의 <code>vision_und_enc_model</code>·<code>vision_gen_enc_model</code>, Janus-Pro는 보고서 §2.1). Janus-Pro는 Janus의 한계를 직접 적습니다(<code>04</code> C8).</li>
+<li><strong>인코더 분리의 다른 형태:</strong> 이 저장소의 <code>../perception_encoder/</code>는 한 인코더의 층마다 최적 과제가 다르다는 것을 보이고, <code>../prismatic_vlms/</code>·<code>../cambrian1/</code>은 여러 인코더를 합치는 설계(이해 쪽 인코더 선택)를 비교합니다. Janus의 분리는 &quot;과제(이해 대 생성)별 인코더&quot;이고 이 분석들의 합치기는 &quot;과제 하나를 위한 여러 인코더&quot;라 방향이 다릅니다.</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../transfusion/</code></td>
+<td>위 비교. 이해·생성 통합의 다른 쪽(연속, 확산 손실). 같은 표본 오차 점검 틀(단일 실행, 평가 설정 변화 크기)을 이번에도 적용</td>
+</tr>
+<tr>
+<td><code>../siglip/</code></td>
+<td>Janus의 이해 인코더. SigLIP-L/16-384는 시그모이드 손실로 사전학습된 대형 인코더라 B의 증류 토크나이저(ImageNet 40 에폭 + 5천만 장)와 사전학습 규모가 다름(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><code>../clip/</code></td>
+<td>인코더가 의미를 담는 이유(언어 감독). 절제 A(VQ)가 이해에서 거의 우연 수준인 이유와 이어짐</td>
+</tr>
+<tr>
+<td><code>../llava/</code>, <code>../prismatic_vlms/</code>, <code>../cambrian1/</code>, <code>../paligemma/</code>, <code>../qwen2_vl/</code></td>
+<td>이해 쪽 구조·평가 설정의 기준. 표 2의 LLaVA-v1.5 7B 수치는 <code>../llava/</code> 계열의 보고값</td>
+</tr>
+<tr>
+<td><code>../perception_encoder/</code></td>
+<td>&quot;한 인코더의 특징이 과제마다 다른 층에서 최적&quot;이라는 결과. Janus가 분리의 근거로 드는 &quot;이해와 생성이 다른 표현을 요구한다&quot;의 인코더 쪽 증거</td>
+</tr>
+<tr>
+<td><code>../classifier_free_guidance/</code></td>
+<td>추론의 CFG. 이산 로짓 버전에서 s = 5가 어떻게 정해졌는지는 논문에 없음</td>
+</tr>
+<tr>
+<td><code>../eyes_wide_shut/</code></td>
+<td>시각 인코더의 결함이 이해 오류로 이어진다는 틀. A의 이해 성능이 우연 수준에 가까운 것(MMMU 24.7)을 읽을 때 참고(인과는 이 논문에서 검증되지 않음)</td>
+</tr>
+<tr>
+<td><code>../sd3_rectified_flow/</code>, <code>../ddpm/</code></td>
+<td>JanusFlow 쪽(생성 손실을 확산류로 바꾼 것)과 대조</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값 (2026-12-25, <code>gh api</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>deepseek-ai/Janus</code></td>
+</tr>
+<tr>
+<td>코드 라이선스</td>
+<td>MIT(<code>LICENSE-CODE</code>)</td>
+</tr>
+<tr>
+<td>모델 라이선스</td>
+<td>DeepSeek License Agreement 1.0(<code>LICENSE-MODEL</code>)</td>
+</tr>
+<tr>
+<td>별 / 마지막 push</td>
+<td>17,771 / 2025-02-01</td>
+</tr>
+<tr>
+<td>받은 커밋</td>
+<td><code>1daa72fa409002d40931bd7b36a9280362469ead</code> (2025-02-01), 얕은 clone 16 MB</td>
+</tr>
+<tr>
+<td>코드 범위</td>
+<td>이해·생성 <strong>추론</strong>(<code>inference.py</code>, <code>generation_inference.py</code>, <code>janus/models/</code>)과 JanusFlow 코드. <strong>학습·평가·절제 코드는 없음</strong></td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>HF <code>deepseek-ai/Janus-1.3B</code>(받지 않음. 설정 <code>config.json</code> 2 KB만 읽음)</td>
+</tr>
+<tr>
+<td>이해 평가 코드</td>
+<td>VLMEvalKit PR #541(<code>Add Janus-1.3B</code>, 2024-10-23 병합). 저장소 README가 &quot;논문의 이해 결과를 재현하는 평가 코드&quot;라고 안내</td>
+</tr>
+<tr>
+<td>후속 보고서</td>
+<td><code>janus_pro_tech_report.pdf</code>(저장소에 포함, 2.8 MB, arXiv:2501.17811)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>논문 PDF(v1)에 인쇄된 값과 공식 코드 설정, GenEval 공개 프롬프트 메타데이터만 썼습니다. 모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. <code>analysis/recompute.py</code>(표준 라이브러리만, 1초 이내, memguard 최대 RSS 12 MB)가 <code>recompute_results.json</code>을 만들고 <code>plot_figures.py</code>가 그림 3장을 그립니다. 표 값은 PDF에서 손으로 옮겼습니다. <strong>벤치마크 문항 수는 논문에 적혀 있지 않아 공개 표준 분할 크기를 가정했고</strong>(아래 &quot;n 가정&quot;) 이 숫자는 기억 기준이라 확인이 필요합니다. 모든 z는 두 모델이 서로 다른 문항에서 맞혔다고 보는 비짝지음(보수적)이고, 학습 실행 간 변동은 포함하지 않으므로 하한입니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>가정한 n</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POPE</td>
+<td>9,000</td>
+<td>3 설정 × 3,000</td>
+</tr>
+<tr>
+<td>MMBench</td>
+<td>4,329</td>
+<td>DEV-EN 가정. 분할이 논문에 없음. 3,000이면 SE 1.21, 6,666이면 0.81(표 아래 §6.2)</td>
+</tr>
+<tr>
+<td>SEED-Bench</td>
+<td>14,233</td>
+<td>이미지 문항</td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>900</td>
+<td>validation</td>
+</tr>
+<tr>
+<td>GQA</td>
+<td>12,578</td>
+<td>testdev-balanced</td>
+</tr>
+<tr>
+<td>VQAv2</td>
+<td>107,394</td>
+<td>test-dev 가정(논문은 &quot;test&quot;)</td>
+</tr>
+<tr>
+<td>MM-Vet</td>
+<td>218</td>
+<td>문항 점수 SD 0.40 가정, GPT-4 판정 잡음 제외</td>
+</tr>
+<tr>
+<td>GenEval</td>
+<td>553 프롬프트</td>
+<td><strong>공개 <code>evaluation_metadata.jsonl</code>의 tag별 개수를 직접 셈</strong>: 단일 80, 두 물체 99, 개수 80, 색 94, 위치 100, 색 속성 100</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 식·산술 검산</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지 토큰 수</td>
+<td>384×384, 16배 다운샘플</td>
+<td>(384/16)² = <strong>576</strong>(이해 SigLIP 패치도 576, 생성 VQ도 576). 코드 <code>image_token_num_per_image = 576</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>CFG 식(§3.4)</td>
+<td><code>l_g = l_u + s(l_c − l_u)</code>, s = 5</td>
+<td>코드 <code>generation_inference.py</code>: <code>logit_uncond + cfg_weight * (logit_cond − logit_uncond)</code>, <code>cfg_weight = 5</code>, 온도 1</td>
+<td>일치(<code>04</code>)</td>
+</tr>
+<tr>
+<td>LLM 파라미터(&quot;1.3B&quot;)</td>
+<td>Table 2의 <code># LLM Params</code> 1.3B</td>
+<td>HF <code>config.json</code>(폭 2048, 24층, 16헤드 MHA, FFN 5632, 어휘 102,400)에서: 비임베딩 <strong>1.233 B</strong>, 임베딩 0.210 B → 입출력 임베딩을 묶으면 <strong>1.443 B</strong>, 안 묶으면(LlamaForCausalLM 기본) <strong>1.653 B</strong></td>
+<td>&quot;1.3B&quot;는 비임베딩 크기에 가까움. Janus-Pro 보고서는 같은 LLM을 &quot;1.5B&quot;로 표기(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td>전체 파라미터</td>
+<td>논문은 LLM만 표기</td>
+<td>SigLIP-L/16-384 몸통 <strong>0.304 B</strong>, 이해 어댑터 6.3 M, 생성 어댑터 4.2 M, 생성 헤드 37.8 M, 생성 임베딩 0.13 M → VQ(LlamaGen 문헌값 약 72 M, 계산하지 않음)를 빼고 <strong>1.80 B(묶음) – 2.00 B(안 묶음)</strong>, VQ까지 더하면 약 1.9–2.1 B</td>
+<td>&quot;같은 크기(1.3B) 통합 모델과 비교&quot;는 LLM 크기만 맞춘 것. 이해 인코더 0.3 B가 따로 있음</td>
+</tr>
+<tr>
+<td>이해 어댑터</td>
+<td>2층 MLP</td>
+<td><code>config.json</code>: <code>mlp_gelu</code>, depth 2, 1024 → 2048 → 2048</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>생성 어댑터</td>
+<td>2층 MLP, 코드북 임베딩 입력</td>
+<td>입력 차원 <strong>8</strong>(코드북 임베딩 차원), 8 → 2048 → 2048</td>
+<td>일치. 임베딩 표는 VQ 코드북과 별도 모듈(<code>04</code> D1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 본문 비율 주장(§4.4)</h2>
+<p>논문: &quot;Show-o 대비 MME 41%(949 → 1338), GQA 30%(48.7 → 59.1) 향상.&quot;</p>
+<ul>
+<li>MME-P: 1338.0 / 948.4 − 1 = <strong>+41.1%</strong> 일치.</li>
+<li><strong>GQA: 59.1 / 48.7 − 1 = +21.4%</strong>(절대 +10.4점)로 30%가 아닙니다. 30.4%는 <strong>VQAv2</strong>(59.3 → 77.3)의 상대 향상입니다. 수치는 GQA로 쓰고 퍼센트는 VQAv2 것을 쓴 표기 오류로 보입니다(CVF 판 본문도 같은 문장). 인용할 때는 &quot;GQA +10.4점(+21%)&quot;로 씁니다.</li>
+<li>비교 대상은 <strong>Show-o 256 px 한 행</strong>입니다. Janus-Pro 보고서의 같은 표는 Show-o-512 행(POPE 80.0, MME 1097.2, GQA 58.0, MMMU 26.7)도 싣습니다. 512 px 행과 비교하면 MME는 +21.9%, <strong>GQA는 +1.1점</strong>(z 1.8, 구분 안 됨)입니다. &quot;이전 통합 모델 대비 큰 폭&quot;은 어느 Show-o 행을 쓰는지에 크게 의존합니다. Show-o-512가 Janus 제출 시점의 판에 있었는지는 확인하지 못했습니다(Janus-Pro 보고서의 표만 확인).</li>
+</ul>
+<h2>3. 생성 평가: GenEval 표 3</h2>
+<p><strong>표 3의 Overall 재계산:</strong> 12개 행 모두 6개 하위 항목의 단순 평균이 인쇄된 Overall과 <strong>0.007 이내</strong>로 일치합니다(Janus 0.6117 대 인쇄 0.61, SDXL 0.5567 대 0.55 등). 평균 방식(하위 항목 6개의 단순 평균)과 일치합니다.</p>
+<p><strong>표본 오차:</strong> GenEval은 553 프롬프트이고 항목별 80–100개입니다(위 표). 프롬프트마다 이미지 몇 장을 만드는지 논문이 적지 않아 두 극단을 계산했습니다(<code>recompute_results.json</code>의 <code>geneval_cluster_z</code>): 프롬프트를 독립 베르누이로 보는 상한 SE(전체 점수 약 0.024)와 프롬프트당 이미지 4장이 모두 독립이라는 하한(0.012).</p>
+<table>
+<thead>
+<tr>
+<th>비교(Overall)</th>
+<th>차이</th>
+<th>z (프롬프트 단위, 보수적)</th>
+<th>z (이미지 단위)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Janus 0.61 − Show-o 0.53</td>
+<td>+0.083</td>
+<td>3.4</td>
+<td>6.7</td>
+</tr>
+<tr>
+<td>Janus − SDXL 0.55</td>
+<td>+0.055</td>
+<td><strong>2.3</strong></td>
+<td>4.5</td>
+</tr>
+<tr>
+<td>Janus − DALL-E 2 0.52</td>
+<td>+0.087</td>
+<td>3.5</td>
+<td>7.0</td>
+</tr>
+<tr>
+<td>Janus − Emu3-Gen 0.54</td>
+<td>+0.075</td>
+<td>3.1</td>
+<td>6.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;SDXL을 넘는다&quot;(§1)는 보수적 가정에서도 z 2.3으로 구분되지만 여유가 크지는 않습니다. 프롬프트 점수가 0과 1 사이 연속값이면 실제 SE는 두 극단 사이입니다.</li>
+<li><strong>하위 항목별(프롬프트 단위):</strong> 위치 0.46은 Show-o(0.11)보다 +0.35(z 6.0), SDXL(0.15)보다 +0.31(z 5.1)로 확실합니다. 색 속성 0.42는 Show-o보다 +0.14(z 2.1), SDXL보다 +0.19(z 2.9). 반대로 <strong>개수 0.30은 Show-o 0.49보다 −0.19(z −2.5)</strong>, SDXL 0.39보다 −0.09(z −1.2, 구분 안 됨)입니다. 두 물체는 SDXL(0.74)보다 낮지만 구분되지 않습니다(−0.06, z −0.9). 즉 <strong>Overall 0.61의 우위는 위치와 색 속성 두 항목이 만든 것</strong>이고(그림 <code>own_geneval_cat.png</code>) 개수는 약합니다.</li>
+<li>GenEval의 Overall은 하위 항목의 단순 평균이라, 위치·색 속성 점수가 낮은 대부분의 확산 모델(위치 0.07–0.17)과 비교하면 이 두 항목에서 큰 격차가 전체 순위를 좌우합니다. 위치 항목은 Janus의 이해 인코더(SigLIP)가 아니라 <strong>생성 경로의 입력이 VQ 토큰</strong>이라는 점과 어떻게 연결되는지 이 논문은 설명하지 않습니다(분리의 효과인지, 자기회귀 이산 토큰이 위치를 잘 다루는지 구분 안 됨).</li>
+</ul>
+<p><img src="figures/own_geneval_cat.png" alt="GenEval 하위 항목" /></p>
+<h2>4. 이해 평가: 표 2</h2>
+<h3>4.1 LLaVA-v1.5 7B와의 비교(§1, §4.4의 &quot;더 큰 모델을 넘는다&quot;)</h3>
+<p>논문 서술: Janus가 LLaVA-v1.5(7B)를 POPE, MMBench, SEED-Bench, MM-Vet에서 앞선다. 표 2에서 두 모델이 모두 값을 가진 8개 열을 보면 <strong>4승 4패</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>Janus</th>
+<th>LLaVA-v1.5 7B</th>
+<th>차이</th>
+<th>SE</th>
+<th>z</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POPE</td>
+<td>87.0</td>
+<td>85.9</td>
+<td>+1.1</td>
+<td>0.51</td>
+<td>2.2</td>
+<td>구분되나 약함(쌍 검정이면 더 강해질 수 있음)</td>
+</tr>
+<tr>
+<td>MMBench</td>
+<td>69.4</td>
+<td>64.3</td>
+<td>+5.1</td>
+<td>1.01</td>
+<td>5.0</td>
+<td>구분(n 3,000–6,666에서 z 4.2–6.3)</td>
+</tr>
+<tr>
+<td>SEED</td>
+<td>63.7</td>
+<td>58.6</td>
+<td>+5.1</td>
+<td>0.58</td>
+<td>8.8</td>
+<td>구분</td>
+</tr>
+<tr>
+<td><strong>MM-Vet</strong></td>
+<td>34.3</td>
+<td>31.1</td>
+<td>+3.2</td>
+<td>3.83</td>
+<td><strong>0.8</strong></td>
+<td><strong>구분 안 됨</strong>(SD 0.30–0.45 가정에서도 z 0.7–1.1)</td>
+</tr>
+<tr>
+<td>MME-P</td>
+<td>1338.0</td>
+<td>1510.7</td>
+<td>−172.7</td>
+<td></td>
+<td></td>
+<td>낮음(방향만)</td>
+</tr>
+<tr>
+<td>VQAv2</td>
+<td>77.3</td>
+<td>78.5</td>
+<td>−1.2</td>
+<td>0.18</td>
+<td>−6.7</td>
+<td>낮음</td>
+</tr>
+<tr>
+<td>GQA</td>
+<td>59.1</td>
+<td>62.0</td>
+<td>−2.9</td>
+<td>0.62</td>
+<td>−4.7</td>
+<td>낮음</td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>30.5</td>
+<td>35.4</td>
+<td>−4.9</td>
+<td>2.22</td>
+<td>−2.2</td>
+<td>낮음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문이 &quot;outperforms&quot;로 든 네 열 중 <strong>MM-Vet은 n = 218과 GPT-4 판정 때문에 3.2점 차이가 구분되지 않습니다.</strong> 판정자 잡음은 이 SE에 넣지 않았으니 실제로는 더 불확실합니다.</li>
+<li>서술하지 않은 열에서는 LLaVA-v1.5 7B가 4개 모두 높습니다(MME-P, VQAv2, GQA, MMMU). 장점은 &quot;POPE(약), MMBench, SEED&quot;에서 확인되고, 7B를 폭넓게 넘는다고는 말할 수 없습니다.</li>
+<li><strong>평가 설정이 같은지 확인되지 않습니다.</strong> 비교 대상의 값은 다른 논문에서 가져온 보고값이고, Janus 쪽 평가 코드(VLMEvalKit PR #541)는 그리디 디코딩(최대 512 토큰), POPE 프롬프트를 바꾸고 <strong>MM-Vet에는 &quot;단계별로 생각해서 답하라&quot;는 시스템 프롬프트</strong>를 붙입니다(<code>04</code> D7). LLaVA-v1.5의 보고값이 같은 프롬프트 설정인지 알 수 없고, MM-Vet 우위는 이 프롬프트 차이와 섞입니다.</li>
+<li>CVF 판은 표 2에 <strong>SEED-X†† 17B</strong>(POPE 84.2, MME-P 1435.7, MMB 75.4, SEED 64.2, GQA 47.9, MMMU 35.6)를 추가했고 이 행은 Janus보다 MMB +6.0, MME-P +97.7, MMMU +5.1이 높습니다. &quot;통합 모델 중 같은 규모 최고&quot;라는 서술은 이 행이 17B라 모순이 아니지만 &quot;일부 더 큰 통합 모델은 앞선다&quot;를 같이 써야 합니다.</li>
+</ul>
+<p><img src="figures/own_vs_llava.png" alt="Janus − LLaVA-v1.5 7B" /></p>
+<h3>4.2 같은 규모의 통합 모델과의 비교</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>Show-o 256</th>
+<th>차이</th>
+<th>z</th>
+<th>Show-o 512(Pro 표)</th>
+<th>차이</th>
+<th>z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POPE</td>
+<td>73.8</td>
+<td>+13.2</td>
+<td>22.6</td>
+<td>80.0</td>
+<td>+7.0</td>
+<td>12.7</td>
+</tr>
+<tr>
+<td>GQA</td>
+<td>48.7</td>
+<td>+10.4</td>
+<td>16.6</td>
+<td>58.0</td>
+<td><strong>+1.1</strong></td>
+<td>1.8</td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>25.1</td>
+<td>+5.4</td>
+<td>2.6</td>
+<td>26.7</td>
+<td>+3.8</td>
+<td>1.8</td>
+</tr>
+<tr>
+<td>MME-P</td>
+<td>948.4</td>
+<td>+389.6</td>
+<td></td>
+<td>1097.2</td>
+<td>+240.8</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>해상도가 다른 Show-o 행과 비교하면 일부 열의 우위가 사라집니다(GQA). Janus는 384 px입니다.</li>
+<li>비교 대상의 LLM 크기와 총 파라미터를 같은지는 §1처럼 LLM 기준 &quot;1.3B&quot;일 뿐입니다. Janus는 이해 인코더(SigLIP 0.3 B)를 따로 갖고, 이 인코더가 Show-o에는 없습니다(Show-o가 이해에 쓰는 비전 모듈의 크기는 이 분석에서 확인하지 않음).</li>
+</ul>
+<h3>4.3 표 2와 후속 보고서의 같은 행 대조</h3>
+<p>Janus-Pro 보고서 표 3의 같은 모델 행과 열을 비교했습니다(<code>recompute_results.json</code>의 <code>table2_vs_pro_table3_differences</code>). Janus 행은 8개 열이 모두 같습니다. 다른 점: Emu3-Chat의 MME-P(논문 <code>-</code>, Pro 1244)와 MM-Vet(논문 <code>-</code>, Pro 37.2), Janus의 LLM 크기 표기(1.3B 대 1.5B), Show-o가 두 행인 것. 값 자체의 충돌은 없습니다.</p>
+<h2>5. 표 4: FID</h2>
+<ul>
+<li>인쇄된 순위: Janus 8.53은 Show-o 9.24, SDv1.5 9.62, GigaGAN 9.09, LWM 12.68보다 낮고(좋고) <strong>PixArt-α 7.32, Imagen 7.27, RAPHAEL 6.61보다 높습니다</strong>(나쁨). 본문의 &quot;생성 전용과 경쟁&quot;은 이 표에서 &quot;중상위&quot;로 읽힙니다. 서론의 &quot;DALL-E 2와 SDXL을 넘는다&quot;(§1)는 GenEval 기준이고, SDXL은 <strong>표 4에 COCO FID가 없습니다</strong>.</li>
+<li>MJHQ-30K: Janus 10.10은 Show-o 15.18보다 −5.08이지만 VILA-U(384) 7.69보다 +2.41(나쁨)입니다(7B 모델).</li>
+<li>FID 값에는 시드·구간이 없고 평가 절차(샘플링 온도, top-k, CFG, 참조 통계, 리사이즈)가 논문에 없습니다. 0.7 차이(Show-o 대비 −0.71)가 표집 변동 안인지 판단할 수 없습니다.</li>
+</ul>
+<h2>6. 표 5 절제: &quot;분리하는 편이 낫다&quot;의 근거</h2>
+<h3>6.1 통제 점검</h3>
+<ul>
+<li><strong>같은 학습량인가:</strong> 논문이 확인해 주는 것은 하나뿐입니다: &quot;D와 E는 이해 부분의 학습 단계가 같고 D와 F는 생성 부분의 학습 단계가 같다&quot;(§4.5). <strong>A, B, C의 학습 단계 수, 데이터 비율, 학습 대상 파라미터는 적혀 있지 않습니다.</strong> 특히 (i) B는 의미 토크나이저가 이해·생성 입력을 겸하므로 통합 학습에서 이해 데이터를 같은 단계 수로 보았는지, (ii) 분리 모델 D의 SFT는 SigLIP을 푼다(<code>01</code> §2)는데 A·B·C에서 공유 인코더가 SFT에서 풀렸는지 알 수 없습니다.</li>
+<li><strong>D는 본 모델 그 자체입니다.</strong> D의 5개 값(87.0, 69.4, 63.7, 30.5, 8.53)이 표 2·4와 같으므로 D는 7일 학습한 본 실험입니다. A–C, E, F가 같은 규모(같은 7일·같은 데이터)였는지는 적혀 있지 않습니다.</li>
+<li><strong>비교 요인이 섞여 있습니다.</strong> D와 B의 차이는 &quot;분리&quot;만이 아니라 (a) 인코더 사전학습 규모(SigLIP-L은 대형 웹 이미지-텍스트 사전학습, B의 토크나이저는 SigLIP을 ImageNet 40 에폭 + 5천만 장으로 증류한 것), (b) 파라미터(논문 스스로 B의 인코더가 더 크다고 인정), (c) 이해 인코더가 연속 특징이고 B는 이산화를 거친 뒤의 디코더 특징이라는 점이 함께 바뀝니다. 그래서 <strong>D 대 B는 분리의 효과를 격리하지 못합니다.</strong> 가장 깨끗한 증거는 <strong>인코더를 고정한 채 생성 과제를 넣고 빼는 두 쌍</strong>, 즉 B 대 C(공유)와 D 대 E(분리)입니다.</li>
+<li><strong>시드·반복이 없고 한 번 실행입니다.</strong></li>
+</ul>
+<h3>6.2 쌍별 차이(비짝지음, n 가정)</h3>
+<table>
+<thead>
+<tr>
+<th>쌍</th>
+<th>POPE</th>
+<th>MMB</th>
+<th>SEED</th>
+<th>MMMU</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A → B (VQ → 의미 토크나이저)</td>
+<td>+22.3 (z 34)</td>
+<td>+17.7 (z 17)</td>
+<td>+20.0 (z 35)</td>
+<td>+1.9 (z 0.9)</td>
+</tr>
+<tr>
+<td>B → D (공유 → 분리, 통합 학습)</td>
+<td>+4.6 (z 8.6)</td>
+<td>+16.7 (z 16)</td>
+<td>+8.8 (z 15)</td>
+<td>+3.9 (z 1.8)</td>
+</tr>
+<tr>
+<td>B → C (공유 인코더에서 생성을 뺌)</td>
+<td>+1.5 (z 2.7)</td>
+<td><strong>+9.4</strong> (z 8.9)</td>
+<td><strong>+5.9</strong> (z 10)</td>
+<td>+0.9 (z 0.4)</td>
+</tr>
+<tr>
+<td>D → E (분리 인코더에서 생성을 뺌)</td>
+<td>−1.1 (z −2.2)</td>
+<td><strong>+1.2</strong> (z 1.2)</td>
+<td><strong>+1.1</strong> (z 1.9)</td>
+<td>−1.7 (z −0.8)</td>
+</tr>
+</tbody>
+</table>
+<p>(표는 &quot;뒤 − 앞&quot;이고 SE는 <code>recompute_results.json</code>의 <code>table5_pairwise</code>에 있습니다.) A와 B의 이해가 크게 낮은 것은 A가 MMMU 24.7, MMB 35.0, SEED 34.9, POPE 60.1로 우연 수준에 가깝다는 뜻이라 A는 약한 기준선입니다.</p>
+<h3>6.3 이중 차이: 통합 학습으로 잃는 이해 성능이 분리에서 줄었는가</h3>
+<p>&quot;통합 학습으로 잃는 이해 성능&quot;을 <code>(이해 전용 − 통합)</code>으로 두고 공유(C − B)와 분리(E − D)를 비교합니다(그림 <code>own_ablation_gap.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>공유 인코더 격차 (C − B)</th>
+<th>분리 인코더 격차 (E − D)</th>
+<th>이중 차이</th>
+<th>SE</th>
+<th>z</th>
+<th>Holm p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POPE</td>
+<td>+1.5</td>
+<td>−1.1</td>
+<td>2.6</td>
+<td>0.76</td>
+<td>3.4</td>
+<td>0.001</td>
+</tr>
+<tr>
+<td>MMBench</td>
+<td>+9.4</td>
+<td>+1.2</td>
+<td><strong>8.2</strong></td>
+<td>1.45</td>
+<td>5.7</td>
+<td>&lt; 1e-4</td>
+</tr>
+<tr>
+<td>SEED</td>
+<td>+5.9</td>
+<td>+1.1</td>
+<td><strong>4.8</strong></td>
+<td>0.81</td>
+<td>5.9</td>
+<td>&lt; 1e-4</td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>+0.9</td>
+<td>−1.7</td>
+<td>2.6</td>
+<td>3.00</td>
+<td><strong>0.9</strong></td>
+<td>0.39</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_ablation_gap.png" alt="이중 차이" /></p>
+<ul>
+<li><strong>MMBench와 SEED에서는 분리가 통합 학습의 이해 손실을 줄인다는 방향이 일관되고 구분됩니다</strong>(8.2, 4.8점, 4개 벤치마크 Holm 보정 뒤에도). 논문의 핵심 주장 중 이 부분은 지지됩니다. 단 단일 실행이고 학습 단계가 같은지 확인되지 않았습니다(§6.1). 만약 B가 C보다 이해 데이터를 적게 본 것이라면 격차의 일부는 &quot;충돌&quot;이 아니라 &quot;이해 데이터 양의 차이&quot;입니다.</li>
+<li><strong>MMMU(n = 900)에서는 구분되지 않습니다.</strong> POPE의 이중 차이는 2.6점으로 작고, 분리 인코더에서는 통합 학습이 오히려 POPE를 높입니다(D가 E보다 +1.1). &quot;분리가 충돌을 없앤다&quot;는 표현은 MMBench·SEED에서 남은 −1.2, −1.1점을 설명하지 못합니다.</li>
+</ul>
+<h3>6.4 &quot;통합 학습이 이해를 거의 해치지 않는다&quot;(D 대 E)</h3>
+<p>차이의 90% 구간과 ±2점 동등 한계(TOST): POPE D−E = +1.1 [0.26, 1.94] 안, <strong>MMB −1.2 [−2.82, 0.42] 밖, SEED −1.1 [−2.03, −0.17] 간신히 밖, MMMU +1.7 [−1.84, 5.24] 밖.</strong> 즉 ±2점 안에서 동등하다는 것은 POPE에서만 확인되고, MMB와 SEED는 &quot;0과 구분되지 않지만(MMB) 동등도 입증되지 않았다&quot;입니다. 짝지음 검정이면 SE가 줄 수 있습니다(불일치 비율 10–30%면 MMB의 차이 SE 0.48–0.83점). 어느 쪽이든 논문 서술 &quot;comparable&quot;은 문항 수준 결과 없이는 입증도 반박도 안 됩니다. 생성 쪽은 D 8.53 대 F 8.92(FID −0.39)로 통합이 오히려 낮지만 FID 표집 변동과 평가 절차를 알 수 없어 판단하지 않습니다.</p>
+<h3>6.5 생성: B의 FID가 더 낮다</h3>
+<p>COCO-FID는 A 8.72, B 7.11, D 8.53, F 8.92. <strong>B(공유 + 의미 토크나이저)가 D(분리)보다 FID가 1.4 낮고</strong>, 논문은 두 가설(의미적으로 일관된 토큰, 더 큰 인코더)을 제시할 뿐 검증하지 않습니다. 즉 이 절제에서 공유 인코더는 생성에서 D를 이깁니다. &quot;분리로 이해 손실이 줄었다&quot;와 함께 &quot;공유 대비 생성 손실이 있었다&quot;를 쓰는 것이 정확합니다(FID 구간이 없어 크기는 불확실).</p>
+<h2>7. 학습 예산 산술(표 1, §4.1–4.2)</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>샘플 수(스텝 × 배치)</th>
+<th>이해</th>
+<th>텍스트</th>
+<th>생성</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I</td>
+<td>2.56 M</td>
+<td>1.28 M</td>
+<td>0</td>
+<td>1.28 M</td>
+</tr>
+<tr>
+<td>II</td>
+<td>92.16 M</td>
+<td>18.43 M</td>
+<td>27.65 M</td>
+<td>46.08 M</td>
+</tr>
+<tr>
+<td>III</td>
+<td>6.14 M</td>
+<td>2.15 M</td>
+<td>0.92 M</td>
+<td>3.07 M</td>
+</tr>
+<tr>
+<td>합</td>
+<td>100.9 M</td>
+<td>21.86 M</td>
+<td>28.57 M</td>
+<td>50.43 M</td>
+</tr>
+</tbody>
+</table>
+<p>(비율 1:0:1, 2:3:5, 7:3:10을 샘플 수에 그대로 적용.)</p>
+<ul>
+<li><strong>일관성:</strong> I단계의 이해 128만과 생성 128만은 각각 ShareGPT4V 125만, ImageNet 약 120만의 <strong>약 1 에폭</strong>입니다(1.02, 1.07). II단계 첫 120K 스텝의 생성 샘플은 3,072만으로 ImageNet을 <strong>약 25.6 에폭</strong> 도는 양이고, 120K/180K = 66.7%는 Janus-Pro 보고서가 말하는 &quot;생성 스텝의 66.67%&quot;와 일치합니다.</li>
+<li><strong>개방 도메인 생성 샘플:</strong> II단계 나머지 60K 스텝에서 1,536만, III단계 307만, 합 <strong>약 1,843만</strong>입니다. ImageNet(약 3,200만 샘플 이상)이 생성 샘플의 다수라는 뜻이며 Janus-Pro가 이를 비효율이라 고쳤습니다.</li>
+<li><strong>계산 하한:</strong> A100 128장 × 7일 = 21,504 GPU-시간, 이론 피크(bf16 312 TFLOPs) 합 2.4e22 FLOP. II단계가 모든 시퀀스를 4,096 토큰으로 채웠다고 가장 높게 잡아도 <code>6 × 1.233e9 × 3.77e11</code> = 2.8e21 FLOP이라 <strong>MFU 하한 약 12%</strong>. 시퀀스가 짧을수록 실제 토큰이 줄어 MFU는 더 낮아지고, 이해 이미지 576 토큰과 SigLIP 순전파·역전파가 더해집니다. 7일이라는 서술과 모순되지 않는 범위입니다.</li>
+<li>이 표는 §6.1의 통제 점검을 대체하지 못합니다: 절제 A–C, E, F의 학습량은 논문에 없습니다.</li>
+</ul>
+<h2>8. 종합</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>분리가 통합 학습의 이해 손실을 줄인다(표 5, MMB·SEED)</td>
+<td>지지(방향·크기), 단 같은 학습량 미확인·단일 실행</td>
+</tr>
+<tr>
+<td>D 대 B의 격차 전체가 &quot;분리&quot;의 효과다</td>
+<td>근거 약함: 인코더 사전학습·크기가 함께 바뀜</td>
+</tr>
+<tr>
+<td>통합 학습이 이해·생성을 거의 해치지 않는다(D 대 E·F)</td>
+<td>일부(POPE)만 동등 검정을 통과, 나머지는 입증 안 됨</td>
+</tr>
+<tr>
+<td>LLaVA-v1.5 7B를 일부 넘는다</td>
+<td>POPE(약), MMB, SEED는 지지, MM-Vet은 구분 안 됨, 4개 열은 열세</td>
+</tr>
+<tr>
+<td>GenEval에서 SDXL·DALL-E 2를 넘는다</td>
+<td>지지(보수적 z 2.3, 3.5). 우위는 위치·색 속성에 집중, 개수는 열세</td>
+</tr>
+<tr>
+<td>&quot;Show-o 대비 GQA 30% 향상&quot;</td>
+<td>오류(+21.4%). 30%는 VQAv2. Show-o-512와는 GQA +1.1점</td>
+</tr>
+<tr>
+<td>COCO FID 8.53이 생성 전용 모델과 경쟁</td>
+<td>표 4 안에서 중상위. PixArt-α·Imagen·RAPHAEL은 더 낮음. 구간·절차 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>deepseek-ai/Janus</code>(코드 MIT, 커밋 <code>1daa72f</code>, 2025-02-01, 얕은 clone 16 MB)를 <code>repo/</code>에 받아 <strong>정적으로만</strong> 읽었습니다(실행, import, 설치, 가중치 다운로드 안 함). HF 모델의 <code>config.json</code>(2 KB)과 VLMEvalKit PR #541의 <code>janus.py</code>(<code>gh api</code>로 읽음)도 대조에 썼습니다. 파일 위치는 저장소 기준 경로입니다.</p>
+<h2>1. 공개된 것과 없는 것</h2>
+<table>
+<thead>
+<tr>
+<th>논문 요소</th>
+<th>코드 위치</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델 구조(이해 인코더·어댑터, 생성 어댑터·헤드, VQ, LLM)</td>
+<td><code>janus/models/modeling_vlm.py</code>, <code>projector.py</code>, <code>siglip_vit.py</code>, <code>vq_model.py</code></td>
+<td>있음(설정은 HF <code>config.json</code>)</td>
+</tr>
+<tr>
+<td>이해 추론, 이미지 생성 추론(CFG)</td>
+<td><code>inference.py</code>, <code>generation_inference.py</code></td>
+<td>있음</td>
+</tr>
+<tr>
+<td>이해 벤치마크 평가</td>
+<td>VLMEvalKit PR #541</td>
+<td>있음(저장소 밖, 2024-10-23 병합)</td>
+</tr>
+<tr>
+<td><strong>학습 코드</strong>(3단계, 데이터 혼합, 시퀀스 패킹, 10% 조건 드롭)</td>
+<td></td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td><strong>생성 평가</strong>(COCO-30K·MJHQ-30K FID, GenEval 파이프라인)</td>
+<td></td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td><strong>절제 A–F</strong>(의미 토크나이저 포함)</td>
+<td></td>
+<td><strong>없음.</strong> 의미 토크나이저의 구조·가중치·학습 코드가 모두 없음</td>
+</tr>
+<tr>
+<td>데이터(자체 생성 데이터 2M·4M 등)</td>
+<td></td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 ↔ 코드 차이 (D1–D8)</h2>
+<p><strong>D1. 생성 임베딩은 VQ 코드북과 별도 모듈입니다.</strong> 논문 §3.1은 &quot;ID마다 <strong>코드북 임베딩</strong>을 생성 어댑터로 사상&quot;한다고 쓰는데, 코드는 <code>self.gen_embed = nn.Embedding(image_token_size = 16384, n_embed = 8)</code>를 따로 두고 <code>prepare_gen_img_embeds</code>가 <code>gen_aligner(gen_embed(ids))</code>를 계산합니다(<code>modeling_vlm.py</code>). 이 임베딩이 VQ 코드북에서 초기화되어 고정되는지, 학습되는지는 가중치와 학습 코드가 없어 확인할 수 없습니다. 차원 8은 VQ의 코드북 임베딩 차원과 같습니다(<code>vq_model.py</code>: <code>codebook_embed_dim = 8</code>).</p>
+<p><strong>D2. 생성 헤드는 2층 구조입니다.</strong> 논문은 &quot;무작위 초기화한 예측 헤드&quot;라고만 씁니다. 코드의 <code>vision_head</code>는 <code>Linear(2048 → 2048)</code>, GELU, <code>Linear(2048 → 16384)</code>입니다(약 37.8 M 파라미터, <code>03</code> §1).</p>
+<p><strong>D3. 어텐션 마스크.</strong> 논문 §3.1의 &quot;특별히 설계한 마스크 없음&quot;과 일치합니다. 생성은 <code>language_model.model(inputs_embeds, use_cache=True)</code>로 표준 인과 어텐션을 한 토큰씩 돌립니다. 이해는 패딩 마스크만 씁니다(<code>processing_vlm.py</code>의 <code>attention_mask</code>, 왼쪽 패딩).</p>
+<p><strong>D4. CFG 구현.</strong> 논문 식 <code>l_g = l_u + s(l_c − l_u)</code>, s = 5와 코드(<code>logit_uncond + cfg_weight * (logit_cond − logit_uncond)</code>, <code>cfg_weight = 5</code>)가 일치합니다. 무조건 가지는 프롬프트의 첫 토큰과 마지막 토큰(이미지 시작 태그)을 남기고 나머지를 pad로 바꿉니다(<code>tokens[i, 1:-1] = pad_id</code>). 한 프롬프트에 16장(<code>parallel_size = 16</code>)을 동시에 뽑고 온도 1이며 top-k·top-p가 없습니다. <strong>FID·GenEval을 이 설정으로 쟀는지는 코드로 알 수 없습니다</strong>(평가 코드 없음). 논문도 샘플링 온도·top-k·이미지 수를 쓰지 않습니다.</p>
+<p><strong>D5. 이미지 크기와 토큰 수.</strong> 생성은 576 토큰(24×24), 디코딩 <code>shape = [B, 8, 24, 24]</code>, <code>num_image_tokens = 576</code>로 논문 §4.1(384 px, 16배)과 일치합니다. 이해 이미지 전처리는 긴 변을 384에 맞추고 짧은 변을 <code>(127, 127, 127)</code>로 채웁니다(<code>image_processing_vlm.py</code>, <code>image_mean</code>이 없을 때의 기본 배경색, SigLIP 평균 0.5 × 255 = 127). §4.1의 서술과 일치합니다.</p>
+<p><strong>D6. LLM 크기 표기.</strong> <code>config.json</code>: 폭 2048, 24층, 16헤드, KV 헤드 16, FFN 5632, 어휘 102,400, <code>max_position_embeddings</code> 16,384(논문 본문은 &quot;최대 4,096 토큰&quot;). 이 설정으로 계산한 파라미터는 비임베딩 1.233 B, 임베딩 0.210 B(묶으면 총 1.443 B, 안 묶으면 1.653 B)라 논문 표의 &quot;1.3B&quot;와 Janus-Pro 보고서의 &quot;1.5B&quot;는 서로 다른 세기(비임베딩 대 묶은 총합)로 보입니다(<code>03</code> §1).</p>
+<p><strong>D7. 이해 평가 설정(VLMEvalKit PR #541의 <code>janus.py</code>).</strong> 그리디 디코딩(<code>do_sample = False</code>, <code>max_new_tokens = 512</code>), bf16. POPE는 기존 프롬프트의 &quot; Please answer yes or no.&quot;를 지우고 &quot;Answer the question using a single word or phrase.&quot;를 붙이며 MMBench류 객관식은 &quot;Answer with the option's letter from the given choices directly.&quot;를 붙입니다. <strong>MM-Vet에는 시스템 프롬프트 &quot;You are a helpful assistant. Please answer truthfully and write out your thinking step by step to be sure you get the right answer.&quot;를 설정하고 다른 벤치마크는 빈 시스템 프롬프트</strong>입니다. 저장소 README는 이것이 &quot;논문의 이해 결과를 재현하는 평가 코드&quot;라고 합니다. 그러나 논문 자신은 이 설정을 서술하지 않고, 비교 대상(LLaVA-v1.5 등)의 보고값이 같은 프롬프트인지 확인되지 않습니다(<code>03</code> §4.1).</p>
+<p><strong>D8. 공개 범위 밖의 것과 배포 이슈.</strong> (1) 학습·생성 평가·절제 코드가 없어 논문 핵심 주장 중 <strong>분리의 근거(표 5)와 생성 지표(표 3, 4)는 코드로 확인할 수 없습니다.</strong> (2) 저장소 README의 2024-10-20 소식: &quot;<code>tokenizer_config.json</code>의 버그로 이전 판은 CFG가 제대로 동작하지 않아 생성 품질이 상대적으로 나빴다&quot;며 HF 모델의 토크나이저 설정을 고쳤습니다. 논문(2024-10-17)보다 3일 뒤이고, 논문의 생성 수치가 버그가 있는 설정에서 나온 것인지는 알 수 없습니다. 공개 가중치로 생성 품질을 평가하는 사람은 수정된 판인지 확인해야 합니다. (3) 모델 가중치 라이선스는 코드(MIT)와 다른 DeepSeek 모델 라이선스(<code>LICENSE-MODEL</code>)입니다.</p>
+<h2>3. 주장 검증 (C1–C8)</h2>
+<p>판정 기호: <strong>지지</strong>, <strong>조건부</strong>(범위를 좁혀야 성립), <strong>약함</strong>(이 자료로는 판단 불가), <strong>반대</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>시각 인코딩의 분리가 통합 학습의 이해 성능 충돌을 줄인다(§4.5, 표 5)</td>
+<td><strong>조건부 지지</strong></td>
+<td>공유(C−B)와 분리(E−D)의 이해 손실 차: MMBench 8.2점, SEED 4.8점(z 5.7, 5.9, Holm 후 &lt; 1e-4), POPE 2.6점(z 3.4), MMMU 2.6점(z 0.9, 구분 안 됨)(<code>03</code> §6.3). 단 <strong>A–C의 학습량이 논문에 없고</strong> 시드 1회. D 대 B의 큰 격차는 인코더 사전학습·크기 차이와 섞여 &quot;분리&quot;로 귀속되지 않음(<code>03</code> §6.1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>같은 규모 통합 모델 중 이해 최고(§4.4, 표 2)</td>
+<td><strong>조건부</strong></td>
+<td>Show-o 256 px 한 행 대비는 크게 앞서나 Show-o-512(Pro 표)와는 GQA +1.1점(z 1.8)(<code>03</code> §4.2). CVF 판의 SEED-X 17B 행은 MMB 등에서 앞섬. LLM 크기만 맞춘 비교(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>LLaVA-v1.5 7B 등 큰 이해 전용 모델을 넘는다(§1, §4.4)</td>
+<td><strong>조건부</strong></td>
+<td>8열 중 4승 4패. POPE(+1.1, z 2.2), MMB, SEED만 구분되고 <strong>MM-Vet +3.2는 구분 안 됨</strong>(z 0.8), MME-P·VQAv2·GQA·MMMU는 열세. 평가 설정(MM-Vet 단계별 사고 프롬프트)이 다를 수 있음(<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>GenEval 0.61로 Show-o, SDXL, DALL-E 2를 넘음(§4.4, 표 3)</td>
+<td><strong>지지(범위 한정)</strong></td>
+<td>Overall 재계산 일치(최대 차 0.007). 보수적 z: SDXL 2.3, Show-o 3.4, DALL-E 2 3.5. 우위는 위치(+0.31–0.35)와 색 속성이 만들고 개수는 Show-o보다 낮음(−0.19, z −2.5)(<code>03</code> §3). 생성 샘플링 설정 미공개</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>COCO FID 8.53, 생성 전용 모델과 경쟁(§4.4, 표 4)</td>
+<td><strong>약함</strong></td>
+<td>표 안 순위는 중상위(PixArt-α 7.32, Imagen 7.27, RAPHAEL 6.61보다 나쁨). 시드·구간·평가 절차가 없고 SDXL의 FID가 표에 없음. 서론의 &quot;DALL-E 2와 SDXL을 넘는다&quot;는 GenEval 기준(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>통합 학습이 이해·생성을 거의 해치지 않는다(§4.5, D 대 E, F)</td>
+<td><strong>약함</strong></td>
+<td>±2점 동등 검정은 POPE만 통과(MMB −1.2 [−2.8, 0.4], SEED −1.1, MMMU 구간 넓음). 생성은 FID 8.53 대 8.92로 방향은 좋으나 구간 없음(<code>03</code> §6.4)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>&quot;Show-o 대비 MME 41%, GQA 30% 향상&quot;(§4.4)</td>
+<td><strong>오류</strong></td>
+<td>MME-P +41.1% 일치, <strong>GQA는 +21.4%</strong>(+10.4점). 30.4%는 VQAv2(59.3 → 77.3). 해상도가 다른 Show-o 행과의 비교(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>(이후 문헌) 인코더 분리는 규모를 키워도 유지되고, 원 Janus는 데이터·크기·학습 전략의 한계가 있었다</td>
+<td><strong>후속이 인정</strong></td>
+<td>Janus-Pro 보고서(저장소 PDF 정독, 논문 §2.2–2.4): 짧은 프롬프트 생성 최적 아님, 생성 품질 불안정, Stage II의 ImageNet 66.67%는 &quot;최적이 아니고 비효율&quot;이라 Stage I로 옮김, 합성 미학 데이터 7,200만 추가, 7B로 확대하면 MMB 79.2, GenEval 0.80. <strong>그러나 Janus-Pro는 분리를 다시 절제하지 않고(통제 비교 없음) 결과 개선을 이 방식의 확장성 근거로 씁니다.</strong> 원 주장의 인과(분리가 이득의 원인)는 Pro에서도 새로 검증되지 않음</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
