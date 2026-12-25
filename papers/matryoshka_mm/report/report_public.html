@@ -1,0 +1,712 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Matryoshka Multimodal Models 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Matryoshka Multimodal Models (arXiv:2405.17430) 분석 리포트</h1>
+<p class="meta">Cai, Yang, Gao, Lee (위스콘신 매디슨, Microsoft Research) · ICLR 2025 포스터(ICLR 공식 목록 id 29460, 확인 2026-12-25) · 분석 판 arXiv v2(16쪽) · 인쇄된 표 재계산과 공식 코드 정적 대조(모델 추론 없음) · 분석일 2026-12-25</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> CLIP 시각 토큰을 평균 풀링해 {576, 144, 36, 9, 1}개의 중첩 집합을 만들고 모든 스케일의 손실을 평균해 LLaVA-1.5·NeXT를 1 에폭 이어 학습하면 한 가중치로 추론 때 시각 토큰 수를 고를 수 있다고 보고합니다. 새 파라미터는 없습니다.</li>
+<li><strong>곡선은 단조가 아니지만 독립 학습한 단일 스케일(SS) 모델도 같습니다:</strong> 인접 쌍 위반이 M3 5/32, SS 7/32(표 1 1/20, 영상 6/24)이고 모두 독립 z &lt; 1.96입니다. 평탄 구간(자연 이미지·객관식은 144–576)과 급락 구간(TextVQA, ChartQA, DocVQA는 144 아래)으로 읽는 것이 맞습니다(<code>03</code> §2).</li>
+<li><strong>같은 토큰 수 SS와는 대부분 구별되지 않습니다:</strong> 40칸 중 37칸이 구별되지 않고, 유의한 것은 ChartQA@36 +4.8과 @9 +4.2, 반례 DocVQA@576 −2.8(z −3.3, DocVQA는 5칸 모두 낮음)입니다. 시드가 없고 SS의 설정이 기재되지 않았으며, 두 모델의 벤치마크별 차이의 표준편차가 1.5점입니다(<code>03</code> §3).</li>
+<li><strong>&quot;약 9토큰이면 충분&quot;은 범위를 줄여야 합니다:</strong> LLaVA-1.5-M3의 총 9토큰은 GQA −3.9, POPE −4.0, SEED −5.2(z 6–9)입니다. NeXT의 9는 격자당이라 이미지당 27–45토큰입니다. 오라클은 라벨 기반 합집합이고 서론의 &quot;평균 8.9토큰, 8%p&quot;는 표 2의 6개 조합으로 재현되지 않습니다(<code>03</code> §4, §5).</li>
+<li><strong>효율:</strong> FLOPs는 2NT와 일치하고 LLM FLOPs는 20배 줄지만 이론 사전 채우기 시간은 3.3배뿐이며, 약 140토큰(V100) 아래에서는 가중치 읽기가 바닥입니다. 비전 인코더 비용은 줄지 않습니다(전체 10.5배). 학습은 스케일마다 전체 순전파를 5번 하므로 SS 5개의 합과 같은 계산량입니다(<code>03</code> §8).</li>
+<li><strong>코드:</strong> 풀링은 CLIP이 아니라 MLP 연결기 출력에 적용되고, 공개 코드의 <code>CLIPVisionTower.forward</code>가 <code>@torch.no_grad()</code>라 CLIP이 실제로 학습되었는지 확인되지 않으며, NeXT 학습과 샘플링 변형 코드는 공개되지 않았습니다(<code>04</code> D1, D2, D4, D5).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>문항별 결과, SS 체크포인트, 시드가 공개되지 않아 짝 검정과 시드 분산은 계산할 수 없습니다. 체크포인트 두 개(각 14.13 GB)는 받지 않았고 작은 설정 파일만 읽었습니다.</li>
+<li>모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. 재계산은 0.1초 미만, 최대 RSS 13 MB입니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 표 2의 SS 기준선, 표 4·6의 샘플링 변형, 표 3의 GPT-3.5 판정(별칭 <code>gpt-3.5-turbo</code>), MMBench의 GPT 선택지 추출, CLIP 학습 여부.</li>
+</ul>
+<h2>논문 그림 (CC BY 4.0, Cai et al., arXiv:2405.17430)</h2>
+<p class="cap">그림 2: MMBench 성능 대 시각 토큰 수(저자 차트). 오라클(빨강)과 LLaVA-1.5 단일 스케일(초록 x)이 같이 그려져 있고 단일 스케일 값은 표에 없습니다.</p>
+<p><img src="figures/paper_fig2.png" alt="그림 2" /></p>
+<p class="cap">그림 5: 순차 샘플링(왼쪽)과 공간 샘플링(오른쪽)의 24×24 격자 위 선택 위치(저자 도식).</p>
+<p><img src="figures/paper_fig5.png" alt="그림 5" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Matryoshka Multimodal Models (arXiv:2405.17430)</h1>
+<p>Mu Cai, Jianwei Yang, Jianfeng Gao, Yong Jae Lee(위스콘신 매디슨 대학, Microsoft Research). ICLR 2025 포스터. 분석한 판은 arXiv v2(2024-07-29, 본문 9쪽 + 부록 포함 16쪽)입니다. 아래 &quot;§&quot; 번호와 표·식 번호는 v2의 것입니다.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>v1(2024-05-27) → v2(2024-07-29):</strong> 줄 단위 비교(<code>pdftotext</code> 결과를 공백 정규화해 diff)에서 <strong>표 값이 바뀐 곳은 없습니다.</strong> 바뀐 것은 (1) §2 Related Work에 동시 연구 Matryoshka Query Transformer(arXiv:2405.19315, Hu 외)와의 차이 문단 추가(&quot;그들은 변환 층으로 시각 토큰을 순서 있는 목록으로 재구성하고, 우리는 평균 풀링으로 공간 구조를 보존한다&quot;), (2) 표 1 캡션의 &quot;video understanding&quot;을 &quot;image understanding&quot;으로 정정, (3) 인용 번호 이동입니다. 따라서 v1을 인용한 문장도 수치는 v2와 같습니다.</li>
+<li><strong>학회:</strong> ICLR 2025 포스터. ICLR 공식 목록 <code>iclr.cc/static/virtual/data/iclr-2025-orals-posters.json</code>(2026-12-25 내려받아 제목으로 검색, 확인 뒤 지움)에서 제목 &quot;Matryoshka Multimodal Models&quot;, 저자 4명, id 29460, decision &quot;Accept (Poster)&quot;, Poster Session 3(2025-04-24), OpenReview forum <code>Uhj5OxAz7I</code>를 확인했습니다. arXiv v1과 v2의 제목은 같습니다.</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지의 라이선스 아이콘은 CC BY 4.0(<code>creativecommons.org/licenses/by/4.0/</code>, 2026-12-25 확인)입니다. v2 PDF에 회사 저작권 고지는 없습니다(<code>pdftotext</code>에서 &quot;copyright&quot;, &quot;©&quot; 검색 0건).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>LLaVA 계열은 이미지를 고정 개수(LLaVA-1.5는 CLIP ViT-L/14-336의 24×24 = 576개, LLaVA-NeXT는 격자마다 576개)의 시각 토큰으로 바꿔 LLM 앞에 붙입니다. 고해상도·영상에서는 토큰이 수천 개가 되어 학습과 추론이 비싸고(§1), 기존 토큰 가지치기·병합(ToMe, FastV, PruMerge)은 이미지당 한 가지 길이만 내놓아 &quot;정보 밀도와 효율의 맞바꿈&quot;을 추론 시점에 고를 수 없다는 것이 문제 설정입니다(§1).</p>
+<h2>2. 방법</h2>
+<ul>
+<li><strong>중첩 집합(§1, §3).</strong> CLIP 격자 H×W = 24×24 토큰에서 2×2 평균 풀링(보폭 2)을 반복해 12×12(144), 6×6(36), 3×3(9)을 만들고, 마지막에 3×3 풀링으로 1토큰을 만듭니다. 크기 집합은 S ∈ {1, 9, 36, 144, 576}(§4.1). 굵은 집합은 세밀한 집합의 풀링이므로 &quot;X_Si ⊂ X_Si+1&quot;(§1, §3)이라고 쓰지만 실제로는 부분집합이 아니라 **세밀한 토큰의 선형 함수(평균)**입니다. 평균 풀링의 합성은 직접 풀링과 같으므로(24 = 2·2·2·3, <code>03</code> §7) 풀링 순서는 결과에 영향이 없습니다.</li>
+<li><strong>새 학습 파라미터 없음(§3).</strong> &quot;새로 학습할 파라미터를 도입하지 않는다. CLIP 시각 인코더를 최적화해 중첩 표현을 직접 학습하고, 뒤의 LLM이 적응하도록 학습한다.&quot;</li>
+<li><strong>목적 함수(식 3.1, 3.2).</strong> 한 이미지에 대해 스케일 S_i마다 자기회귀 손실을 구해 평균합니다: min_θ (1/M) Σ_i −log P(X_a | X_Si, X_q). θ는 CLIP 인코더와 LLM(과 연결기)의 모든 파라미터입니다.</li>
+<li><strong>학습 설정(§4.1).</strong> LLaVA-1.5와 LLaVA-NeXT의 지시 데이터를 그대로 쓰고, <strong>LLM 가중치를 사전학습된 LLaVA-1.5/NeXT에서 초기화</strong>합니다(&quot;경험적으로 더 낫다&quot;). LLM 학습률 2e-5(1.5), 1e-5(NeXT), 시각 인코더 2e-5, 1 에폭, 8×H100. 모델 이름은 LLaVA-1.5-M3, LLaVA-NeXT-M3(둘 다 Vicuna 7B).</li>
+<li><strong>추론(§1, 그림 3).</strong> 사용자가 &quot;granularity controller&quot;로 스케일을 정합니다. 샘플별 선택기는 <strong>없습니다</strong>(§5의 한계: 오라클과 실제 사이의 간격을 메우는 토큰 수 예측기가 없음).</li>
+</ul>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>LLaVA-1.5-M3 7B, 스케일 5개, 5개 벤치마크(MMBench, GQA, POPE, VizWiz, SEED)</td>
+<td>576: 65.9/61.9/87.4/54.9/60.6(LLaVA-1.5-7B 64.8/62.0/85.9/54.4/60.5). 9토큰: 63.1/58.0/83.4/51.9/55.4. 1토큰: 59.5/52.6/78.4/49.4/50.1</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>LLaVA-NeXT-M3 대 SS(스케일마다 따로 학습), 8개 벤치마크, 오라클</td>
+<td>격자당 토큰 576→1에서 TextVQA 63.1→38.9, DocVQA 72.6→31.6, MMBench 68.0→63.0. 오라클 토큰 6.1–64.1, 오라클 성능은 576보다 3.6–16.4점 높음</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>LLaVA-NeXT-M3 영상 제로샷(IG-VLM, 6프레임 격자 한 장), 토큰 합 2880→5</td>
+<td>MSVD 78.2→73.5, EgoSchema 36.8→36.2(최고 38.8은 45토큰)</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>M3 대 추론 시점 휴리스틱(평균 풀링, 공간·순차 샘플링), MMBench</td>
+<td>9토큰: M3 67.35, 평균 풀링 45.45, 공간 45.45, 순차 31.96</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>학습은 2×2 격자, 평가는 3×3 격자(격자당 144)</td>
+<td>DocVQA 66.48→70.59</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>학습 때 샘플링 방식(평균 풀링, 순차, 공간)</td>
+<td>평균 풀링이 TextVQA, MMBench, AI2D에서 최고</td>
+</tr>
+<tr>
+<td>표 7</td>
+<td>LLM을 학습할 때와 동결(CLIP만 학습)할 때</td>
+<td>동결하면 크게 하락(DocVQA 1토큰 31.6→17.4)</td>
+</tr>
+<tr>
+<td>표 8</td>
+<td>LLaVA에서 LLM 초기화 여부, 모든 스케일 손실 평균 대 스케일 무작위 1개</td>
+<td>둘 다 있는 쪽이 가장 높음</td>
+</tr>
+<tr>
+<td>표 9(부록 B)</td>
+<td>V100 롤라인 이론 FLOPs·사전 채우기 시간·메모리</td>
+<td>576→1토큰: FLOPs 8.0→0.4 TB, 시간 58.1→17.6 ms</td>
+</tr>
+<tr>
+<td>그림 2</td>
+<td>MMBench 성능 대 토큰 수(M3, LLaVA-1.5 추론 시 풀링, LLaVA-1.5 단일 스케일, 오라클)</td>
+<td>오라클 약 72점(그림에서 읽음)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장과 근거 위치 (검증은 <code>03</code>, <code>04</code>)</h2>
+<ol>
+<li><strong>C1(§1, §4.2, 표 1).</strong> LLaVA-1.5-M3는 전체 토큰에서 LLaVA-1.5의 성능을 유지한다.</li>
+<li><strong>C2(§4.2, 표 2).</strong> M3는 SS(스케일마다 따로 학습)보다 &quot;적어도 같고&quot;(at least as good), TextVQA·ChartQA·MMBench에서는 더 낫다.</li>
+<li><strong>C3(초록, §1, §4.2).</strong> COCO 계열 벤치마크는 약 9토큰이면 576토큰과 비슷한 정확도를 낸다. 문서·OCR 과제는 144–576토큰이 필요하다.</li>
+<li><strong>C4(§1, §4.2, §4.4, 표 2, 그림 2).</strong> 오라클(샘플마다 정답을 맞히는 가장 적은 토큰 수)은 6–64토큰으로 576보다 &quot;적어도 10%&quot; 높다. 서론은 &quot;여섯 벤치마크에서 평균 8.9토큰으로 8%p 높다&quot;고 쓴다. 따라서 큰 개선 여지가 있다.</li>
+<li><strong>C5(§4.3, 표 3).</strong> 영상에서는 전체 토큰이 최선이 아니며(6개 중 4개에서 720 또는 180토큰이 더 높음), 격자당 9토큰(총 45)이면 전체와 1% 미만 차이다.</li>
+<li><strong>C6(§4.4, 표 4).</strong> M3는 추론 시점 휴리스틱보다 훨씬 강하다.</li>
+<li><strong>C7(§4.4, 표 5).</strong> 학습은 2×2, 평가는 3×3(격자당 144)이면 문서 과제가 오르고 자연 이미지는 유지되며, 1440토큰으로 기본 NeXT 2880토큰과 비슷하다.</li>
+<li><strong>C8(§4.5, 표 6–8).</strong> 평균 풀링 &gt; 순차·공간 샘플링, LLM도 학습해야 하며, LLaVA 초기화와 모든 스케일 손실 평균이 모두 도움이 된다.</li>
+<li><strong>C9(§B, 표 9).</strong> M3는 FLOPs와 메모리를 줄여 사전 채우기를 빠르게 한다.</li>
+</ol>
+<h2>5. 한계 (논문이 쓴 것과 우리가 본 것)</h2>
+<ul>
+<li><strong>논문이 쓴 것(§5):</strong> 오라클과 실제 성능의 간격을 메울 시각 토큰 예측기가 없다. 다른 영역(텍스트 LLM, 밀집 시각 과제)으로 확장 가능하다고만 제안한다.</li>
+<li><strong>논문이 쓰지 않은 것(우리 검증, 자세한 내용은 <code>03</code>):</strong> 시드와 반복이 없음(모든 칸이 단일 실행), 학습 비용 보고 없음(코드는 스케일마다 전체 순전파를 5번 실행), SS의 CLIP 동결 여부와 초기화·에폭 일치 여부 미기재, &quot;9토큰&quot; 수치가 NeXT에서는 격자당 값(총 27–45), 오라클이 정답 라벨을 쓰는 선택, 표 9가 측정이 아니라 롤라인 이론값이며 비전 인코더 비용이 빠져 있음.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보 (시각 토큰 수를 어떻게 줄이거나 고르나)</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>토큰 수를 정하는 때</th>
+<th>한 이미지에서</th>
+<th>이 논문의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>고정 길이</td>
+<td>LLaVA, LLaVA-1.5(576), LLaVA-NeXT(격자당 576)</td>
+<td>학습 설계</td>
+<td>한 가지</td>
+<td>기준선(표 1, 표 2의 SS)</td>
+</tr>
+<tr>
+<td>학습형 압축 연결기</td>
+<td>Q-Former(BLIP-2, InstructBLIP 32), 리샘플러(Flamingo, Qwen-VL 256), Honeybee C-/D-Abstractor</td>
+<td>학습 설계(연결기 질의 수)</td>
+<td>한 가지</td>
+<td>표 1의 비교 대상(Qwen-VL, InstructBLIP)</td>
+</tr>
+<tr>
+<td>학습 없는 가지치기·병합</td>
+<td>ToMe(Bolya 외, ICLR 2023), FastV(arXiv:2403.06764), LLaVA-PruMerge(arXiv:2403.15388, 이 논문 공저자 Mu Cai가 공저)</td>
+<td>추론</td>
+<td>한 가지(이미지마다 다른 값)</td>
+<td>관련 연구(§2)로만 언급, <strong>직접 비교 없음</strong></td>
+</tr>
+<tr>
+<td><strong>중첩 학습</strong></td>
+<td><strong>M3(이 논문), 동시 연구 MQT(Matryoshka Query Transformer, arXiv:2405.19315)</strong></td>
+<td><strong>추론</strong>(사용자 또는 오라클이 선택)</td>
+<td><strong>여러 길이를 한 가중치에서</strong></td>
+<td>제안</td>
+</tr>
+<tr>
+<td>차원 중첩(원형)</td>
+<td>Matryoshka Representation Learning(Kusupati 외, NeurIPS 2022), 2D Matryoshka 문장 임베딩(arXiv:2402.14776)</td>
+<td>추론</td>
+<td>특징 차원의 앞부분</td>
+<td>영감(§1, §2). 이 논문은 <strong>토큰 길이 축</strong>으로 옮김</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>M3와 MRL의 차이:</strong> MRL은 한 벡터의 앞쪽 d개 차원이 각각 쓸모 있게 만들며, 손실을 차원 집합별로 평균합니다. M3의 목적식 3.2는 같은 구조(스케일별 손실의 평균)를 토큰 길이에 적용한 것이고, 중첩은 평균 풀링으로 <strong>구조적으로 보장</strong>됩니다(학습으로 얻는 것이 아님). 새 파라미터 없음.</li>
+<li><strong>MQT와의 차이(v2 §2):</strong> 논문 §2의 서술로는 MQT가 변환 층으로 시각 토큰을 순서 있는 목록으로 재구성해 앞부분 길이를 고르는 방식입니다(우리는 MQT 논문을 읽지 않았음). M3는 풀링이라 공간 구조가 유지됩니다. 두 방식의 직접 비교는 이 논문에 없습니다(MQT는 동시 연구로 인용만).</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델·데이터·학습 레시피</td>
+<td>LLaVA-1.5(Liu 외 2024, 665K 지시 데이터), LLaVA-NeXT(760K, anyres 격자 최대 5개 부분 이미지)</td>
+<td>논문 §4.1과 공개 체크포인트의 <code>trainer_state.json</code>(5,197스텝 × 128 = 665,216샘플, NeXT 5,936스텝 × 128 = 759,808샘플)이 일치(<code>04</code>)</td>
+</tr>
+<tr>
+<td>평균 풀링으로 토큰 수 줄이기</td>
+<td>표준 연산(ViT·LLaVA 계열에서 이미 흔함). 이 논문의 신규성은 <strong>스케일 5개를 한 번의 학습에서 모두 손실에 넣는 것</strong></td>
+<td>표 6은 순차·공간 샘플링보다 평균 풀링이 낫다고 보고</td>
+</tr>
+<tr>
+<td>목적식</td>
+<td>MRL의 다중 스케일 평균 손실</td>
+<td>가중치는 균등(1/M)</td>
+</tr>
+<tr>
+<td>영상 평가</td>
+<td>IG-VLM(arXiv:2403.18406): 6프레임을 한 장의 격자로 이어 붙여 이미지 VLM에 넣음</td>
+<td>공개 코드에 IG-VLM 복사본이 들어 있음. 개방형 질문 점수는 GPT-3.5 판정(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td>이미지 평가</td>
+<td>LLaVA-1.5 평가 스크립트(1.5), <code>lmms-eval</code>(NeXT)</td>
+<td>MMBench는 GPT-3.5 선택지 추출(<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>효율 분석</td>
+<td>LLM-Viewer 롤라인(Yuan 외, arXiv:2402.16363)</td>
+<td>측정이 아니라 이론값</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>이 논문과 대조할 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llava/</code></td>
+<td>선형 투영 연결기와 지시 튜닝의 원형. M3의 기반 모델·데이터</td>
+<td>M3는 LLaVA-1.5의 <strong>구조와 데이터를 바꾸지 않는</strong> 추가 학습(1 에폭)입니다. 그래서 표 1의 LLaVA-1.5-7B 대비 +0.1–+1.5는 &quot;추가 1 에폭 + CLIP 해동 + 5스케일 평균&quot;의 합이고, 이를 분리하는 통제(LLaVA-1.5를 한 스케일로 1 에폭 더 학습)는 표 1에 없습니다</td>
+</tr>
+<tr>
+<td><code>honeybee/</code>(156, 끝남)</td>
+<td>연결기 쪽에서 토큰 수를 정하는 방식(C-Abstractor, 질의 수 M). 이 논문 이전의 &quot;토큰 수 유연성&quot; 답</td>
+<td>Honeybee는 <strong>학습 때 M을 고정</strong>하고 연결기가 압축합니다. M3는 추론 때 M을 바꿉니다. Honeybee 03 §8의 사전학습 단계 시간(s/step = 1.17 + 0.00745·M)은 이 논문 표 9의 &quot;무릎&quot; 구조(고정 비용 + 토큰당 비용)와 같은 모양입니다. 둘 다 <strong>단계 시간 또는 이론 시간이고 추론 지연이 아님</strong>이 공통 한계입니다</td>
+</tr>
+<tr>
+<td><code>prismatic_vlms/</code></td>
+<td>VLM 설계 축의 통제 실험. <strong>시각 백본 미동결이 크게 나쁨</strong>(평균 z −1.15, 20/23 하락)</td>
+<td>M3는 CLIP을 해동해 학습합니다(<code>unfreeze_mm_vision_tower: true</code>, 시각 인코더 학습률 2e-5, <code>04</code> D2). Prismatic의 결과는 연결기 정렬부터 VLM을 학습하는 설정의 것이고 M3는 이미 지시 튜닝된 모델을 이어 학습하므로 직접 충돌은 아니지만, M3의 SS 기준선이 CLIP을 해동했는지 논문에 없습니다(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>cambrian1/</code></td>
+<td>36토큰 압축 비교, 연결기 설계(SVA)와 평가 선택의 영향</td>
+<td>토큰 수 36 근방의 성능이 연결기 설계에 크게 의존한다는 보고와 대조. M3의 36토큰은 학습 없는 풀링이라 파라미터 0</td>
+</tr>
+<tr>
+<td><code>clip/</code>, <code>siglip/</code>, <code>perception_encoder/</code></td>
+<td>인코더 본체와 층별 특징</td>
+<td>M3는 CLIP의 <strong>끝에서 두 번째 층 출력</strong>(<code>mm_vision_select_layer: -2</code>)을 풀링합니다. 풀링되는 것은 CLIP 특징이 아니라 <strong>2층 MLP 연결기를 지난 4096차원 토큰</strong>입니다(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td><code>blip2/</code>, <code>qwen2_vl/</code></td>
+<td>질의 기반 압축(Q-Former)과 동적 해상도(토큰 수가 입력 해상도에 비례)</td>
+<td>M3의 &quot;토큰 수 선택&quot;은 <strong>입력 해상도와 독립</strong>입니다. Qwen2-VL은 해상도로 토큰 수를 바꾸고 M3는 해상도는 그대로, 풀링으로 바꿉니다. 둘을 합치는 것은 논문에 없음</td>
+</tr>
+<tr>
+<td><code>lvlm_attention_sinks/</code>, <code>streamingllm/</code></td>
+<td>시각 토큰 가지치기 근거(어텐션이 일부 토큰에 몰림)</td>
+<td>M3와 달리 가지치기 방법은 추론 때 &quot;중요한 토큰 선택&quot;입니다. 이 논문은 풀링(전부 평균)을 택하고 가지치기와 비교하지 않았습니다</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code>, <code>quantifying_variance/</code>, <code>little_power/</code></td>
+<td>벤치마크 표본 오차, 시드 분산, 검정력</td>
+<td><code>03</code>에서 같은 방식(독립 이항 상한과 짝지음 최선 하한)을 씁니다</td>
+</tr>
+<tr>
+<td>이후 분석 예정: 165 LearnPruner</td>
+<td>학습형 토큰 가지치기(ICLR 2026)</td>
+<td>165 분석이 끝난 뒤 M3와 대비하는 표를 따로 만듭니다</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표 (2026-12-25 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>프로젝트 페이지</td>
+<td><code>https://matryoshka-mm.github.io/</code></td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><code>github.com/mu-cai/matryoshka-mm</code>, 코드 Apache-2.0(GitHub API <code>apache-2.0</code>), 별 127, 생성 2024-05-27, 마지막 push 2025-01-22, 최신 커밋 <code>ec30cd37f54934789501c6bf78ddc59e950b8d9a</code>, 저장소 크기 약 27 MB(얕은 clone 50 MB, <code>repo/</code>)</td>
+</tr>
+<tr>
+<td>코드 기반</td>
+<td>LLaVA 저장소(<code>llava/</code>), 평가에 <code>lmms-eval/</code>과 <code>IG-VLM/</code> 복사본 포함</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td><code>mucai/llava-v1.5-7b-m3</code>(14.13 GB), <code>mucai/llava-next-vicuna-7b-m3</code>(14.13 GB). 태그는 apache-2.0이나 README가 베이스 LLM(Vicuna/LLaMA-2) 라이선스 준수를 요구. <strong>받지 않았고</strong> 작은 파일(<code>config.json</code>, <code>trainer_state.json</code>)만 <code>data/</code>에 받음</td>
+</tr>
+<tr>
+<td>OpenReview</td>
+<td><code>openreview.net/forum?id=Uhj5OxAz7I</code></td>
+</tr>
+<tr>
+<td>공식 판본</td>
+<td>ICLR 2025 포스터(id 29460). README의 BibTeX는 <code>@article</code>로 쓰고 저널을 &quot;Proceedings of the International Conference on Learning Representation&quot;이라 적음 → README 인용 카드는 <code>@inproceedings</code>로 새로 씀</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 곡선의 단조성, 같은 토큰 수 단독 학습과의 비교, 표본 오차, 효율 산술</h1>
+<p>모델 추론, 학습, 몬테카를로, 패키지 설치, LLM·VLM API 호출은 하지 않았습니다. 재계산은 <code>analysis/recompute.py</code>(순수 파이썬, 0.1초 미만, 최대 메모리 13 MB)이고 결과는 <code>recompute_results.json</code>입니다. 공개 체크포인트 저장소의 작은 파일(<code>config.json</code>, <code>trainer_state.json</code>)은 <code>analysis/trainer_state.py</code>로 읽었습니다(<code>04</code>). 표 값은 논문 v2 PDF에서 손으로 옮겼습니다.</p>
+<p><strong>표본 오차를 구하는 방식.</strong> 문항별 예측이 공개되지 않아 짝 검정(McNemar)이 불가능합니다. 이 저장소의 <code>honeybee/</code> 분석과 같은 두 극단을 둡니다.</p>
+<ul>
+<li><strong>독립 이항 상한(z_unp)</strong>: 두 모델이 다른 문항 집합을 푼 것처럼 SE = √(p₁q₁/n + p₂q₂/n). 같은 문항을 푸는 실제 상황보다 SE가 큽니다(보수적). <strong>이 z가 1.96 미만이면 차이를 &quot;구별되지 않음&quot;이라 부릅니다.</strong></li>
+<li><strong>짝지음 최선 하한(z_best)</strong>: 두 모델이 갈리는 문항이 순증가분뿐이라는 가정(SE = √(d(1−d)/n)). 이 z조차 1.96 미만이면 어떤 짝 구성에서도 유의하지 않습니다. z_best는 대부분 크므로 &quot;있을 수 있음&quot;의 상한일 뿐 증거로 쓰지 않습니다.</li>
+<li><strong>어느 쪽에도 학습 시드 변동은 들어 있지 않습니다.</strong> 모든 칸이 단일 학습 실행입니다(논문에 시드·반복 언급 없음, 체크포인트 <code>trainer_state.json</code>에도 시드 키 없음). 실제 불확실성은 더 큽니다.</li>
+<li>TextVQA(VQA 점수), DocVQA(ANLS), ChartQA(relaxed accuracy), MMMU는 0–1 점수를 이항처럼 다룬 근사입니다.</li>
+</ul>
+<p><strong>문항 수.</strong></p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>n</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMBench(dev)</td>
+<td><strong>1,164</strong></td>
+<td>표 2·4·6·7·5의 MMBench 36개 서로 다른 값(소수 둘째 자리)이 모두 k/1164로 표현됨. 4,377(행 수)은 불가(<code>recompute.py</code> S6). 공개 코드의 lmms-eval MMBench는 GPT-3.5로 선택지를 추출해 overall_acc를 냄(<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>AI2D</td>
+<td>3,088</td>
+<td>인쇄값 37개가 k/3088로 표현되고 1000–6000 범위에서 3,088만 해당(유일)</td>
+</tr>
+<tr>
+<td>ChartQA</td>
+<td>2,500</td>
+<td>모든 값이 0.04 간격(2,500의 배수)</td>
+</tr>
+<tr>
+<td>ScienceQA</td>
+<td><strong>4,241</strong></td>
+<td>2,017(IMG)은 불가, 4,241만 해당(<code>scienceqa_full</code>). 표 2의 &quot;ScienceQA&quot;는 이미지 없는 문항 포함 전체 test(이 저장소 <code>llava/</code> 분석의 4,241문항과 일치)</td>
+</tr>
+<tr>
+<td>MMMU(val)</td>
+<td>900</td>
+<td>값 20개가 k/900(소수 한 자리)로 표현됨(구별력 약함: 모순 없음 수준)</td>
+</tr>
+<tr>
+<td>TextVQA val</td>
+<td>5,000</td>
+<td>공개 통계(lmms-eval <code>textvqa_val</code>)</td>
+</tr>
+<tr>
+<td>DocVQA val</td>
+<td>5,349</td>
+<td>공개 통계(lmms-eval <code>docvqa_val</code>). 확신 보통</td>
+</tr>
+<tr>
+<td>POPE</td>
+<td>9,000</td>
+<td>공개 통계(3개 분할 × 3,000)</td>
+</tr>
+<tr>
+<td>GQA</td>
+<td>12,578</td>
+<td>testdev-balanced 공개 통계</td>
+</tr>
+<tr>
+<td>VizWiz</td>
+<td>8,000</td>
+<td>test(서버 평가) 공개 통계. 확신 보통</td>
+</tr>
+<tr>
+<td>SEED-Bench 이미지</td>
+<td>14,233</td>
+<td><code>honeybee/</code> 분석에서 아홉 차원 가중 평균으로 검증한 값. LLaVA 평가 스크립트가 쓰는 부분집합과 같은지는 미확인</td>
+</tr>
+<tr>
+<td>MSVD / MSRVTT / ActivityNet-QA</td>
+<td>13,157 / 72,821 / 8,000</td>
+<td>공개 통계. GPT-3.5 판정이라 판정 잡음이 추가됨</td>
+</tr>
+<tr>
+<td>NExT-QA(val) / IntentQA(test) / EgoSchema</td>
+<td>4,996 / 2,134 / 500</td>
+<td>공개 통계. <strong>IntentQA와 EgoSchema의 n은 확신 낮음</strong>(EgoSchema는 500 공개 부분집합 가정, 전체는 5,031로 알려짐). 아래 영상 결론은 둘에서 n에 의존하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 표 사이 중복 값과 본문 숫자의 산술</h2>
+<ul>
+<li><strong>일치:</strong> 표 2의 M3 열은 표 4의 M3 열, 표 6의 &quot;avg&quot;, 표 7의 &quot;w/ LLM&quot;, 표 8의 마지막 열(init ✓, 평균 ✓), 표 5의 2×2/144와 2×2/576 행과 <strong>모두 일치</strong>합니다(<code>recompute.py</code> S1: 6개 점검 모두 참). 표 4의 576 행은 세 휴리스틱이 모두 67.18로 같습니다(같은 방법이라 당연).</li>
+<li><strong>표 4의 기준선 67.18 대 표 2의 SS 576 MMBench 66.58:</strong> 둘 다 &quot;스케일 576의 LLaVA-NeXT&quot;인데 0.60점 다릅니다(n = 1,164에서 z 약 0.3, 구별 불가). 표 4는 &quot;M3 이전의 LLaVA-NeXT를 추론 때 풀링&quot;이고 표 2의 SS는 &quot;576으로 1 에폭 더 학습&quot;이라 서로 다른 모델일 가능성이 큽니다. 논문에 설명이 없습니다.</li>
+<li><strong>표 4의 동일한 값:</strong> 9토큰에서 평균 풀링과 공간 샘플링이 모두 <strong>45.45</strong>입니다. 두 방법은 3×3 평균과 3×3 점 샘플링이라 서로 다른 입력인데 n = 1,164에서 정답 수가 같다는 뜻(529문항, 45.447%)입니다. 두 방법의 정답 수 차이의 폭을 수십 문항으로 보면 정확히 같을 확률은 1% 안팎이라 <strong>복사 오류일 가능성을 배제할 수 없습니다.</strong> 문항별 결과가 없어 확인할 수 없고, 결론(휴리스틱은 크게 떨어짐)은 바뀌지 않습니다.</li>
+<li><strong>표 5의 동일한 값:</strong> 3×3 격자 행이 2×2 행과 MMBench(69.50), POPE(87.67)에서 <strong>소수 둘째 자리까지 같고</strong>, ScienceQA(72.32→72.22), AI2D(68.07→67.75)는 다릅니다. 이 두 벤치마크의 이미지가 격자 설정과 무관하게 같은 부분 이미지를 고른다면(NeXT의 anyres는 이미지 크기에 따라 격자를 고름) 설명되지만 확인은 못 했습니다.</li>
+<li><strong>표 5의 개선폭 산술:</strong> 3×3(144) − 2×2(144) = TextVQA +2.12, ChartQA +1.80, DocVQA +4.11로 본문 §4.4의 &quot;2.12, 1.80, 4.11&quot;과 <strong>일치</strong>합니다. 독립 z는 2.2, <strong>1.3</strong>, 4.6입니다(ChartQA는 구별 불가).</li>
+<li><strong>토큰 수 산술:</strong> 영상 &quot;2880 = 5 × 576, 720 = 5 × 144, 180 = 5 × 36, 45 = 5 × 9, 5 = 5 × 1&quot;, 표 5의 &quot;5 × 144 = 720, 10 × 144 = 1440, 5 × 576 = 2880&quot; 모두 일치. 서론의 &quot;2880프레임에 1토큰 또는 5프레임에 576토큰&quot;도 2,880 대 2,880. &quot;1440토큰이 2880토큰과 비슷&quot;은 토큰이 정확히 절반(0.5)이라는 뜻입니다.</li>
+<li><strong>오라클 개선폭 문구(§4.4 &quot;at least 10% better&quot;):</strong> 576 대비 오라클 이득은 TextVQA +7.38, AI2D +9.65, ChartQA +11.80, DocVQA +9.12, MMBench +6.39, POPE +7.09, ScienceQA +3.61, MMMU +16.44점입니다. <strong>8개 중 6개가 10점 미만</strong>이고, 상대 증가율로 봐도 MMBench 9.4%, POPE 8.1%, ScienceQA 5.0%는 10% 미만입니다. &quot;적어도 10%&quot;는 점수로도 상대값으로도 모든 벤치마크에서 성립하지 않습니다.</li>
+</ul>
+<h2>2. 토큰 수별 곡선은 단조인가 (159번 초점 1)</h2>
+<p>인접한 토큰 수 쌍(세밀 → 굵게)에서 굵은 쪽이 더 높으면 &quot;위반&quot;으로 셉니다.</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>쌍 수</th>
+<th>위반 수</th>
+<th>위반 중 독립 z &gt; 1.96</th>
+<th>최대 위반 폭</th>
+<th>비단조 벤치마크</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1(LLaVA-1.5-M3, 5개 × 4쌍)</td>
+<td>20</td>
+<td>1</td>
+<td>0</td>
+<td>0.5점</td>
+<td>MMBench(144 &gt; 576)</td>
+</tr>
+<tr>
+<td>표 2 M3(8 × 4)</td>
+<td>32</td>
+<td>5</td>
+<td>0</td>
+<td>2.1점(MMMU)</td>
+<td>AI2D, MMBench, POPE, MMMU</td>
+</tr>
+<tr>
+<td>표 2 <strong>SS</strong>(스케일마다 따로 학습, 8 × 4)</td>
+<td>32</td>
+<td><strong>7</strong></td>
+<td>0</td>
+<td>2.1점(MMMU)</td>
+<td>AI2D, MMBench, POPE, ScienceQA, MMMU</td>
+</tr>
+<tr>
+<td>표 3 영상(6 × 4)</td>
+<td>24</td>
+<td>6</td>
+<td>0</td>
+<td>1.2점(EgoSchema)</td>
+<td>MSVD, ActivityNet, IntentQA, EgoSchema</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>결론 1: 비단조는 있지만 독립 학습한 SS 곡선에도 같은 정도로 있습니다.</strong> M3에서 정점이 576이 아닌 144(AI2D 68.07, MMBench 69.50, POPE 87.67)나 36(MMMU 36.8)에 있고, SS에서도 정점이 36(AI2D 65.90), 144(MMBench 67.78, POPE 87.66), 9(ScienceQA 72.37, MMMU 36.8)에 있습니다. SS는 스케일마다 <strong>서로 독립인 모델</strong>이므로 이 비단조는 M3의 결합 학습 때문이 아니라 정확도가 평탄한 구간의 측정 잡음(과 단일 실행의 학습 변동)입니다. 위반 19건(1 + 5 + 7 + 6) 모두 독립 z가 1.96 아래입니다(최대 1.58, 표 3 MSVD).</li>
+<li><strong>결론 2: &quot;평탄한 구간&quot;을 구별하려면 토큰 수 간 차이가 크게 나는 구간만 보면 됩니다.</strong> 576 → 144는 TextVQA −0.5(구별 불가), AI2D +1.4(위반), ChartQA −1.9, DocVQA −6.1(유의), MMBench +1.5(위반)입니다. 즉 <strong>자연 이미지·객관식(AI2D, MMBench, POPE, ScienceQA, MMMU)은 144–576에서 평탄</strong>하고 <strong>문서·OCR·차트(TextVQA, ChartQA, DocVQA)는 144 아래에서 단조롭게 급락</strong>합니다(36 → 9 → 1에서 모두 유의). 이것이 C3의 &quot;벤치마크가 필요로 하는 입도&quot; 분석에 대응하는 확인된 부분입니다.</li>
+<li><strong>MMBench 144 대 576(+1.54, n = 1,164):</strong> z_unp 0.80(n = 4,377로 잘못 가정하면 1.55). 논문의 &quot;정점이 144&quot;를 효과로 읽으면 안 됩니다.</li>
+<li><strong>정보 없는 곡선:</strong> 표 1의 MMBench와 표 2의 MMMU(n = 900), ScienceQA는 95% 구간이 ±2–3점이라 곡선 모양을 판단할 수 없습니다(<code>own_curves.png</code>).</li>
+<li><strong>영상(표 3):</strong> &quot;6개 중 4개에서 720 또는 180토큰이 전체보다 높다&quot;는 산술상 맞습니다(MSVD, ActivityNet, IntentQA, EgoSchema, MSRVTT는 동점 64.5). 그러나 차이가 +0.8, +1.1, +0.8, +0.4–0.8점이고 모두 독립 z 1.6 이하이며, <strong>전체 토큰 M3 대 LLaVA-NeXT-7B가 같은 설정인데도 −1.5(IntentQA)–+1.0(EgoSchema)점 갈립니다.</strong> 그러므로 &quot;전체 토큰이 주의를 흩뜨린다&quot;(§4.3의 가설)는 표 3으로 지지되지 않고 평탄 구간의 잡음과 구별되지 않습니다.</li>
+</ul>
+<p><img src="figures/own_curves.png" alt="표 2 토큰 수별 정확도(M3 대 SS, 95% 구간)" /></p>
+<h2>3. 같은 토큰 수의 단독 학습(SS)과의 비교 (159번 초점 2)</h2>
+<p>표 2의 40칸(8개 벤치마크 × 5개 토큰 수)에서 M3 − SS를 구했습니다.</p>
+<ul>
+<li><strong>M3가 낮은 칸 13개</strong>(TextVQA@576 −1.40, ChartQA@576 −0.32, DocVQA 5칸 모두, MMMU@576·144·9·1, ScienceQA@9·1), <strong>높은 칸 27개.</strong> 부호 검정 P(낮은 칸 ≤ 13) = 0.019지만 칸이 벤치마크마다 상관되어 있어 이 P는 과장입니다.</li>
+<li><strong>독립 z로 구별되는 칸은 3개뿐입니다:</strong> DocVQA@576 <strong>−2.79(z −3.29, M3가 낮음)</strong>, ChartQA@36 +4.84(z 3.43), ChartQA@9 +4.24(z 3.06). 나머지 37칸은 구별되지 않습니다(<code>own_m3_minus_ss.png</code>).</li>
+<li><strong>벤치마크별 5개 토큰 수 평균:</strong> ChartQA +2.52, MMBench +1.65, AI2D +1.63, POPE +0.37, TextVQA +0.23, ScienceQA −0.21, MMMU −0.42, <strong>DocVQA −1.42.</strong></li>
+<li><strong>논문 문구와의 대조.</strong> (a) &quot;M3는 SS보다 적어도 같다(at least as good)&quot;는 <strong>DocVQA에서 5개 토큰 수 모두 낮아(−2.79, −1.21, −0.95, −0.69, −1.48) 반례</strong>이고 576에서는 유의합니다. (b) &quot;TextVQA, ChartQA, MMBench에서 더 낫다&quot;: ChartQA는 36·9에서 확실하나 576에서 −0.32이고, <strong>TextVQA는 576 −1.40, 144 +0.45, 36 +0.56, 9 +1.02, 1 +0.53으로 평균 +0.23(모두 구별 불가)</strong>, MMBench는 5칸 모두 +1.4–+2.1이지만 n = 1,164라 칸마다 z_unp 0.7–1.05로 구별되지 않습니다. 즉 방향은 일관되나 개별로는 증거가 약합니다.</li>
+<li><strong>평균 효과.</strong> 8개 벤치마크 평균 차이는 576에서 −0.15, 144 +0.61, 36 +1.10, 9 +0.85, 1 +0.30점입니다. 벤치마크가 독립이라는 가정으로 합성한 SE는 0.48–0.49이고 z_unp는 −0.31, 1.26, <strong>2.25(36토큰)</strong>, 1.72, 0.61입니다. 36토큰 한 곳만 유의에 걸쳐 8×5 = 40칸에서 하나를 고른 것이므로 다중 비교를 하면 사라집니다.</li>
+<li><strong>잡음 척도.</strong> 576에서의 M3 − SS 차이의 표준편차는 1.48점, 전체 40칸의 표준편차는 1.50점입니다. 같은 토큰 수·같은 구조의 두 모델이 벤치마크마다 평균 약 1.5점씩 갈린다는 뜻이며, 이는 단일 실행 학습 변동을 포함한 값이므로 <strong>1.5점 안쪽의 차이는 시드 효과와 구별할 수 없습니다.</strong></li>
+<li><strong>무엇이 같은지 논문에 없습니다.</strong> 표 2의 SS가 (i) LLaVA-NeXT 체크포인트에서 이어 학습했는지, (ii) CLIP을 M3처럼 해동했는지(M3는 <code>unfreeze_mm_vision_tower: true</code>, 학습률 2e-5), (iii) 같은 학습률·같은 760K 샘플·같은 1 에폭인지 쓰여 있지 않습니다. §4.1은 &quot;SS는 특정 스케일로 1 에폭 학습&quot;이라고만 합니다. 이 중 하나라도 다르면 M3 대 SS의 +1점대 차이는 스케일 결합 효과와 분리되지 않습니다.</li>
+<li><strong>학습 비용 비교(아래 §8):</strong> M3의 한 번 학습은 LLM 토큰 수로 <strong>5개 SS를 각각 학습한 합과 같습니다.</strong> 따라서 &quot;M3 한 모델 대 SS 한 모델&quot;의 비교는 훈련 계산량을 M3가 더 많이 쓰고, &quot;M3 한 번 대 SS 다섯 번&quot;은 같습니다. 논문은 어느 쪽인지 밝히지 않습니다.</li>
+</ul>
+<p><img src="figures/own_m3_minus_ss.png" alt="표 2 M3 − SS 차이와 95% 구간" /></p>
+<h2>4. &quot;약 9토큰이면 576토큰과 비슷한 정확도&quot; (C3, 초록)</h2>
+<ul>
+<li><strong>LLaVA-1.5-M3(표 1, 총 9토큰)에서는 성립하지 않습니다.</strong> 9 대 576의 차이는 MMBench −2.8(독립 z 1.4, n = 1,164 가정), **GQA −3.9(z 6.3), POPE −4.0(z 7.6), VizWiz −3.0(z 3.8), SEED −5.2(z 8.9)**입니다. 초록의 &quot;COCO 계열 벤치마크&quot;에 속하는 POPE·GQA가 4점 가까이 떨어집니다. (MMBench n을 LLaVA-1.5 평가 스크립트의 행 수 4,377로 두면 z 2.7.)</li>
+<li><strong>LLaVA-NeXT-M3(표 2)에서는 &quot;격자당 9토큰&quot;입니다.</strong> 공개 체크포인트의 <code>config.json</code>에서 <code>image_grid_pinpoints</code>는 5개 해상도이고 기본 이미지를 더한 부분 이미지 수가 3, 3, 5, 4, 4개입니다(<code>trainer_state.py</code>). 따라서 <strong>&quot;격자당 9&quot;는 이미지당 총 27–45토큰</strong>(+ 줄바꿈 토큰)이고, &quot;격자당 576&quot;은 1,728–2,880토큰입니다. 표 3 영상의 &quot;45 = 5 × 9&quot;가 5개 부분 이미지인 경우입니다. 초록의 &quot;약 9토큰&quot;은 격자당 값을 총량처럼 읽히게 합니다.</li>
+<li><strong>격자당 9토큰 대 576의 차이(표 2):</strong> AI2D +0.06, MMBench −0.61, ScienceQA −0.61, MMMU +1.20(모두 구별 불가), <strong>POPE −1.03(z 2.03, 경계)</strong>, <strong>TextVQA −11.2, ChartQA −17.0, DocVQA −29.1(모두 z 11 이상)</strong>. &quot;COCO 계열&quot;이 아닌 AI2D, MMBench, ScienceQA, MMMU가 9토큰에서 평탄이고, POPE와 문서 계열은 떨어집니다.</li>
+<li><strong>영상(표 3, 총 45 대 2880):</strong> MSVD −2.4(z 4.6), MSRVTT −1.5(z 6.0), NextQA −3.6(z 3.7)은 <strong>유의한 하락</strong>이고, ActivityNet −0.7, IntentQA −0.1, EgoSchema +2.0은 구별 불가입니다. 본문 &quot;ActivityNet, IntentQA, EgoSchema는 1% 미만 차이&quot;는 맞지만 EgoSchema는 오히려 +2.0이고(n 확신 낮음, z 0.65), <strong>영상 6개 중 3개는 45토큰에서 유의하게 떨어집니다.</strong></li>
+<li>정리: C3는 &quot;격자당 9토큰이 AI2D·MMBench·ScienceQA·MMMU에서 구별되지 않는다&quot;로 줄여 인용해야 하고, &quot;COCO 계열&quot;, &quot;~9 토큰&quot;은 인용하지 않습니다.</li>
+</ul>
+<h2>5. 오라클 (C4)</h2>
+<p>오라클은 &quot;샘플마다 정답을 맞히는 스케일 중 토큰 수가 가장 적은 것&quot;(§4.2)을 고릅니다.</p>
+<ul>
+<li><strong>정답 라벨을 쓰는 선택이므로 배포 가능한 상한이 아닙니다.</strong> 맞힌 스케일이 있는지는 정답을 알아야 압니다. 논문도 §5에서 토큰 수 예측기가 없다고 인정합니다.</li>
+<li><strong>오라클 성능은 5개 예측의 합집합입니다.</strong> 스케일별 정확도로부터의 하한(단일 최대 스케일)과 오라클의 차이는 TextVQA +7.4, AI2D +8.3, ChartQA +11.8, DocVQA +9.1, MMBench +4.9, POPE +6.6, ScienceQA +3.6, MMMU +13.6점입니다. 합집합은 정보가 아니라 <strong>예측의 변동(같은 문항을 다른 입력으로 보면 답이 바뀜)을 이용한 것</strong>이기도 합니다. 선택지가 k개인 객관식에서 서로 독립인 무작위 추측 5번의 합집합은 k = 2에서 96.9%, k = 4에서 76.3%입니다. MMBench 오라클 74.35%와 AI2D 76.36%(둘 다 대부분 4지선다)가 4지 우연 합집합 76.3%에 근접하는데, 실제 예측은 서로 상관되어 이 수치가 상한 계산에 가깝다는 뜻은 아니지만 <strong>&quot;입도가 모자라서 틀렸다&quot;와 &quot;다시 보면 맞힌다&quot;를 이 오라클은 구분하지 못합니다.</strong> 같은 576 입력에 대한 다른 섭동(이미지 크기·자르기)의 오라클 대조가 없습니다.</li>
+<li><strong>오라클 토큰 수의 정합.</strong> 오라클 토큰 수 T는 맞힌 문항만 센 값이라는 조건에서 스케일별 정확도로 구한 가능 범위 안에 8개 벤치마크 모두 들어갑니다(예: MMBench 범위 [1.65, 30.75], 보고 8.90). 그러나 <strong>풀지 못한 문항(MMBench 25.7%, TextVQA 29.5%, MMMU 49.6%)을 576토큰으로 세면 평균 토큰이 +148, +170, +285가 되어 보고값(8.9, 31.4, 22.9)을 넘습니다.</strong> 즉 보고된 오라클 토큰 수는 풀지 못한 문항을 최소 비용(약 1토큰)으로 세거나 제외한 값이라는 뜻이며, 논문에 이 처리가 없습니다. 실제 배포에서 못 맞히는 문항은 어떤 스케일을 고르든 못 맞히므로 비용을 센다면 선택한 스케일의 토큰이 듭니다.</li>
+<li><strong>서론 문장 &quot;여섯 벤치마크에서 평균 8.9토큰으로 8%p 높다&quot;:</strong> 표 2의 8개 중 어떤 6개를 골라도 오라클 평균 토큰은 <strong>14.7 이상</strong>입니다(가장 적은 6개: 6.08, 7.43, 8.90, 11.54, 22.85, 31.39의 평균). <strong>8.9는 MMBench 한 칸의 값</strong>입니다. 8개 평균은 24.26토큰, 576 대비 평균 이득은 +8.94점입니다. 서론의 두 숫자는 표 2에서 한 벤치마크 집합으로 재현되지 않습니다.</li>
+<li>그림 2의 오라클(LLaVA-1.5, MMBench 약 72점, 약 9토큰)은 표에 값이 없어 그림에서만 읽을 수 있습니다.</li>
+</ul>
+<h2>6. 절제 표(4–8)</h2>
+<ul>
+<li><strong>표 7(LLM 동결):</strong> 동결하면 모든 칸에서 하락, TextVQA −2.0–−19.2(z 2.0–21.6), MMBench −4.3–−11.2(z 2.2–5.5), AI2D −2.8–−4.7(z 2.3–3.9), DocVQA −3.5–−15.2(z 3.9–17.4). 토큰이 적을수록 하락이 큽니다. <strong>이 표는 &quot;LLM 학습&quot; 효과이지 &quot;CLIP 해동&quot; 효과가 아닙니다</strong>(CLIP은 두 열 모두 학습). CLIP을 동결한 M3는 시험하지 않았습니다.</li>
+<li><strong>표 6(풀링 방식):</strong> 평균 풀링 − (순차·공간 중 높은 쪽)은 TextVQA +2.7–+9.0(z 2.8–9.5), MMBench +3.4–+5.0(z 1.7–2.6, 144·36·9에서 유의, 36은 1.98로 경계), AI2D +1.1–+3.1(z 0.9–2.6, 144·36·9에서 유의). 평균 풀링이 낫다는 방향이 세 벤치마크 모두에서 일관됩니다. 단 <strong>순차·공간 샘플링 학습 코드는 공개 저장소에 없습니다</strong>(<code>04</code> D5).</li>
+<li><strong>표 8(초기화, 손실 평균):</strong>
+<ul>
+<li>LLaVA 초기화(평균 손실 고정): TextVQA +2.1–+3.4(z 2.2–3.4), AI2D +0.7–+2.3(z 0.6–1.9, 144에서만 경계).</li>
+<li><strong>모든 스케일 손실 평균 대 스케일 1개 무작위(초기화 고정): TextVQA +0.9(576), +1.6(144), +2.8(36), +4.9(9), +5.2(1)점(z 0.9–5.5)로 토큰이 적을수록 커짐, AI2D +1.4–+2.5(z 1.1–2.1).</strong> 이 비교는 <strong>계산량이 다릅니다</strong>: 평균 방식은 샘플마다 5번의 순전파·역전파(<code>04</code> D3)이고 무작위 방식은 1번입니다. &quot;모든 스케일을 동시에 학습하는 것이 중첩 행동을 만든다&quot;(§4.5)는 설명과 &quot;단순히 스케일당 업데이트가 5배 많다&quot;를 구분하는 통제(무작위 방식을 5 에폭, 또는 평균 방식을 1/5 에폭)가 없습니다.</li>
+</ul>
+</li>
+<li><strong>표 4(휴리스틱과의 비교):</strong> M3는 9토큰에서 가장 좋은 휴리스틱(평균 풀링·공간 45.45)보다 +21.9, 1토큰에서 가장 좋은 휴리스틱(공간 26.29)보다 +36.7점 높습니다. 그러나 비교 대상은 M3 이전 모델의 추론 시 풀링(학습하지 않음)이라 학습 효과와 M3 효과를 구분하지 못합니다. <strong>같은 스케일의 SS와의 차이는 +1.4–+2.1점</strong>(MMBench, z 0.7–1.05로 구별 불가)입니다. &quot;M3가 휴리스틱보다 훨씬 강하다&quot;는 맞지만 그 대부분은 &quot;해당 스케일로 학습했다&quot;는 사실입니다.</li>
+</ul>
+<h2>7. 토큰 수 선택의 범위와 풀링 항등식</h2>
+<ul>
+<li>풀링 연쇄 24 → 12 → 6 → 3 → 1의 블록 크기는 2, 2, 2, 3이고 곱이 24라 한 번에 24×24 평균과 같습니다. 공개 코드는 <strong>직접 풀링</strong>(<code>pool_size = int(sqrt(576 / scale))</code>)이라 논문의 연쇄와 값이 같습니다(<code>04</code> D1).</li>
+<li><strong>선택 가능한 스케일은 576/k²이 정수인 값뿐입니다:</strong> 576, 144, <strong>64</strong>, 36, <strong>16</strong>, 9, <strong>4</strong>, 1. 학습한 것은 5개이고 64, 16, 4는 학습하지 않은 중간 스케일이며, 576/s가 완전제곱이 아닌 값(예: 100)을 주면 <code>int()</code>가 내림해 다른 개수(144)를 조용히 만듭니다. 논문은 &quot;유연하게 조절&quot;이라 쓰지만 시험한 것은 5개 점뿐입니다.</li>
+</ul>
+<h2>8. 효율 산술 (C9, 표 9)</h2>
+<ul>
+<li><strong>FLOPs:</strong> 2·N·T(N = 6.738 B, T = 시각 토큰 + 텍스트 30)는 8.17, 2.34, 0.89, 0.53, 0.42 TFLOP이고 표는 8.0, 2.2, 0.9, 0.5, 0.4 TB입니다(비율 0.94–1.01). <strong>FLOPs 산술은 일치</strong>합니다. 가중치 메모리 13.48 GB(fp16)를 총 메모리에서 빼면 8.1(576), 1.5, 0.3, 0.1, 0.02 GB가 활성값·KV 캐시입니다. 표 9의 &quot;Total Memory&quot; 13.5는 1토큰에서 가중치만입니다.</li>
+<li><strong>시간은 FLOPs를 따르지 않습니다:</strong> 576 → 1토큰에서 FLOPs는 <strong>20배</strong> 줄지만 사전 채우기 시간은 58.1 → 17.6 ms로 <strong>3.3배</strong>, 144토큰에서 이미 2.98배, 36토큰에서 3.23배, 9와 1토큰은 17.7, 17.6 ms로 같습니다. V100 가중치 읽기 시간은 13.48 GB / 900 GB/s = <strong>15.0 ms</strong>로 표의 바닥값(17.6)과 근접합니다. 롤라인의 <strong>무릎</strong>(계산 시간 = 가중치 읽기 시간)은 T* = 피크 FLOPS / 대역폭 = V100 <strong>139토큰</strong>(시각 약 109), A100-80G 153, H100 SXM 295토큰입니다(공칭 사양 125 T, 312 T, 989 T FLOPS와 900, 2,039, 3,350 GB/s에서 계산). <strong>무릎 아래로 토큰을 줄여도 한 배치 사전 채우기 지연은 거의 줄지 않습니다.</strong></li>
+<li><strong>미해결:</strong> 576 행은 8.0 TB / 58.1 ms = <strong>138 TFLOPS</strong>를 암시하는데 이는 V100 텐서코어 공칭 피크(125 T)를 넘습니다(직접 계산한 롤라인은 65.3 ms). 롤라인 도구의 하드웨어 설정을 확인하지 못했으므로 이 칸이 맞는지 판단하지 못합니다(144토큰 행은 113 TFLOPS로 한계 안).</li>
+<li><strong>비전 인코더는 줄지 않습니다.</strong> M3의 풀링은 CLIP 이후에 일어나므로 CLIP ViT-L/14-336(0.38 TFLOP 근사)과 MLP 연결기(0.02 TFLOP)는 모든 스케일에서 그대로입니다. 이를 더하면 576 → 1토큰의 전체 FLOPs 비는 8.57 / 0.82 = <strong>10.5배</strong>(LLM만 20배). 표 9는 LLM prefill만 다룹니다.</li>
+<li><strong>측정이 아닙니다.</strong> 표 9는 &quot;이론 성능(roofline)&quot;이라고 캡션에 쓰여 있고(V100, 배치 1, 텍스트 30토큰 가정), 실제 지연·처리량·GPU 메모리 측정은 없습니다.</li>
+<li><strong>학습 비용.</strong> 공개 코드는 스케일마다 <code>forward_single_matryoshka</code>로 전체 순전파(CLIP 포함)를 한 번씩 실행해 손실을 1/5로 평균합니다(<code>04</code> D3). 샘플당 LLM 입력 토큰은 시각 합 766(= 1+9+36+144+576)에 텍스트 5회분입니다. 텍스트 길이 t = 50, 150, 300, 500일 때 SS 576 한 번에 비해 <strong>1.6, 2.1, 2.6, 3.0배</strong>이고 5개 SS를 모두 학습한 합과 같습니다. 시각 토큰만 보면 576 대비 1.33배입니다. 공개 체크포인트의 <code>trainer_state.json</code> 기준 LLaVA-1.5-M3는 665,216샘플을 <strong>94,382초(26.2시간)</strong>, LLaVA-NeXT-M3는 759,808샘플을 **16,292초(4.5시간)**에 학습했습니다(초당 샘플 7.05 대 46.6, 논문은 두 모델 모두 &quot;8×H100&quot;이라 쓰고 NeXT가 토큰이 더 많은 설정인데 6.6배 빠르므로 서술과 맞는지 판단할 수 없음, <code>04</code>).</li>
+</ul>
+<p><img src="figures/own_prefill.png" alt="표 9 사전 채우기 시간과 롤라인" /></p>
+<h2>9. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1 전체 토큰 성능 유지(표 1)</td>
+<td><strong>확인(정직하게 &quot;구별되지 않음&quot;)</strong></td>
+<td>576에서 LLaVA-1.5-7B 대비 +1.1, −0.1, +1.5, +0.5, +0.1. POPE +1.5만 z 3.0(기준선 값의 평가 파이프라인이 같은지 미확인)</td>
+</tr>
+<tr>
+<td>토큰 수별 곡선(표 1, 2)</td>
+<td><strong>단조 아님, 그러나 SS도 같음</strong></td>
+<td>위반 19건 모두 z &lt; 1.96, SS에도 7건. 평탄 구간(144–576)과 급락 구간(문서 계열)으로 해석</td>
+</tr>
+<tr>
+<td>C2 M3 ≥ SS</td>
+<td><strong>부분 반례</strong></td>
+<td>DocVQA 5칸 모두 낮음(576에서 −2.79, z 3.29), 유의 양성은 ChartQA 2칸. 시드 없음, SS 설정(CLIP 해동, 초기화) 미기재</td>
+</tr>
+<tr>
+<td>C3 약 9토큰이면 충분</td>
+<td><strong>범위 축소 필요</strong></td>
+<td>LLaVA-1.5 9토큰에서 GQA −3.9, POPE −4.0, SEED −5.2(z 6–9). NeXT의 9는 격자당(총 27–45)</td>
+</tr>
+<tr>
+<td>C4 오라클</td>
+<td><strong>방향 확인, 문구 불일치</strong></td>
+<td>&quot;10%&quot;는 8개 중 모든 곳에서 성립 않음, 서론의 8.9토큰·8%p는 표 2의 6개 벤치마크 집합으로 재현 불가, 오라클은 라벨 기반 합집합</td>
+</tr>
+<tr>
+<td>C5 영상</td>
+<td><strong>약함</strong></td>
+<td>모든 차이 z &lt; 1.6, 45토큰은 6개 중 3개에서 유의 하락</td>
+</tr>
+<tr>
+<td>C6 휴리스틱 대비</td>
+<td><strong>참이지만 비교가 약함</strong></td>
+<td>대부분이 &quot;해당 스케일로 학습&quot;의 효과, 같은 스케일 SS와의 차이 +1.4–2.1</td>
+</tr>
+<tr>
+<td>C7 3×3 격자</td>
+<td><strong>부분 확인</strong></td>
+<td>TextVQA +2.1(z 2.2), DocVQA +4.1(z 4.6), ChartQA +1.8(z 1.3). 기본 2880토큰과 비슷하다는 문구는 DocVQA −2.0(z 2.3)에서 약하게 어긋남</td>
+</tr>
+<tr>
+<td>C8 절제</td>
+<td><strong>방향 확인, 계산량 혼동</strong></td>
+<td>풀링·LLM 학습·초기화는 방향 일관. 평균 손실의 이득은 5배 업데이트와 분리 안 됨</td>
+</tr>
+<tr>
+<td>C9 효율</td>
+<td><strong>FLOPs 산술 일치, 시간은 이론, 무릎 아래 이득 없음</strong></td>
+<td>LLM만 20배(전체 10.5배), 시간 3.3배, 무릎 139토큰(V100)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조 (D1–D12)와 공개 체크포인트 설정 대조</h1>
+<p>공식 코드 <code>mu-cai/matryoshka-mm</code>(Apache-2.0, 커밋 <code>ec30cd37f54934789501c6bf78ddc59e950b8d9a</code>, 2025-01-22)를 <code>repo/</code>에 얕게 받아 <strong>정적으로만</strong> 읽었습니다(실행, 설치 없음). 체크포인트는 받지 않았고 Hugging Face 저장소의 작은 파일(<code>config.json</code>, <code>trainer_state.json</code>, <code>model.safetensors.index.json</code>, 각 2 KB–0.7 MB)만 <code>data/</code>에 받았습니다(크기 확인 뒤). 대조 스크립트는 <code>analysis/trainer_state.py</code>, 결과는 <code>trainer_state_results.json</code>입니다.</p>
+<h2>일치하는 항목</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드·체크포인트</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스케일 집합</td>
+<td>S ∈ {1, 9, 36, 144, 576}(§4.1)</td>
+<td><code>finetune.sh</code>: <code>--matryoshka_vis_token_scale &quot;1,9,36,144,576&quot;</code>, 체크포인트 config도 <code>[576, 144, 36, 9, 1]</code></td>
+<td>예</td>
+</tr>
+<tr>
+<td>풀링</td>
+<td>2×2 평균 풀링 반복, 마지막 3×3(§3)</td>
+<td><code>F.avg_pool2d(kernel=stride=int(sqrt(576/scale)))</code>(직접 풀링). 24 = 2·2·2·3이라 연쇄와 값이 같음(<code>03</code> §7)</td>
+<td>예(D1 참고)</td>
+</tr>
+<tr>
+<td>목적식 3.2</td>
+<td>스케일별 손실의 평균</td>
+<td><code>loss += loss_item / len(matryoshka_vis_token_scale)</code>(<code>llava_llama.py</code> 155–175행)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>새 파라미터 없음</td>
+<td>§3</td>
+<td>풀링은 <code>F.avg_pool2d</code>, 추가 모듈 없음</td>
+<td>예</td>
+</tr>
+<tr>
+<td>기반 모델과 초기화</td>
+<td>LLaVA-1.5·NeXT에서 LLM 초기화(§4.1)</td>
+<td><code>finetune.sh</code>: <code>--model_name_or_path liuhaotian/llava-v1.5-7b</code>, 체크포인트 <code>_name_or_path</code>가 <code>liuhaotian/llava-v1.5-7b</code>, <code>liuhaotian/llava-v1.6-vicuna-7b</code></td>
+<td>예</td>
+</tr>
+<tr>
+<td>학습률</td>
+<td>LLM 2e-5(1.5), 1e-5(NeXT), 시각 인코더 2e-5(§4.1)</td>
+<td><code>finetune.sh</code> 2e-5와 <code>--mm_vision_tower_lr 2e-5</code>. <code>trainer_state</code>의 워밍업 정점 학습률이 1.5는 2e-5(156스텝), NeXT는 1e-5(179스텝)로 3% 워밍업과 일치</td>
+<td>예</td>
+</tr>
+<tr>
+<td>데이터 규모</td>
+<td>지시 데이터 그대로(§4.1)</td>
+<td>5,197스텝 × 128 = 665,216샘플(1.5, 처리량×시간으로 665,302), 5,936스텝 × 128 = 759,808샘플(NeXT, 759,795). 에폭 1</td>
+<td>예</td>
+</tr>
+<tr>
+<td>배치</td>
+<td>README: 전역 배치 128</td>
+<td><code>finetune.sh</code> 장치당 4 × 누적 4 × 8 GPU = 128. NeXT는 <code>trainer_state</code>의 장치당 2</td>
+<td>예</td>
+</tr>
+<tr>
+<td>연결기·층</td>
+<td>LLaVA와 같음</td>
+<td>2층 GELU MLP(<code>mlp2x_gelu</code>), CLIP ViT-L/14-336의 끝에서 두 번째 층(<code>-2</code>), CLS 제외(<code>patch</code>)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>영상 평가</td>
+<td>IG-VLM 6프레임 격자 한 장(§4.3)</td>
+<td><code>IG-VLM/</code>가 LLaVA에 <code>matryoshka_vis_token_scale</code>만 추가해 쓰고 <code>do_sample=False</code></td>
+<td>예</td>
+</tr>
+<tr>
+<td>추론 시 스케일 지정</td>
+<td>§1</td>
+<td><code>generate(..., matryoshka_vis_token_scale=...)</code>, 평가 스크립트 <code>--matryoshka_vis_token_scale</code></td>
+<td>예</td>
+</tr>
+</tbody>
+</table>
+<h2>차이와 유의점</h2>
+<p><strong>D1. 풀링은 CLIP 특징이 아니라 MLP 연결기 출력에 적용됩니다.</strong> 논문 §3은 &quot;CLIP 격자 24×24 토큰에 풀링을 적용한다&quot;고 쓰고 그림 3도 CLIP 인코더 → 토큰 → LLM으로 그리지만, 코드의 <code>encode_images</code>는 <code>vision_tower → mm_projector</code>이고 <code>matryoshka_vis_token_process</code>는 <strong>연결기를 지난 4096차원 토큰</strong>에 풀링합니다(<code>llava_arch.py</code> 147–158행, 호출은 173–174행, 220–221행). 영향: (1) 풀링과 2층 MLP(비선형)는 순서를 바꿀 수 없으므로 &quot;CLIP 토큰의 평균&quot;이 아니라 &quot;MLP 출력의 평균&quot;입니다. (2) MLP 연결기(약 21 M 파라미터)는 매번 576토큰 모두에 실행되어 연결기 FLOPs(약 0.02 TFLOP)는 스케일과 무관합니다. 효율 표 9에는 연결기와 CLIP이 들어 있지 않습니다. 논문의 요지(새 파라미터 없음, 중첩)는 바뀌지 않습니다.</p>
+<p><strong>D2. 공개 코드에서 CLIP에는 기울기가 흐르지 않습니다(정적 판독, 가장 중요한 차이).</strong> 학습 스크립트는 <code>--unfreeze_mm_vision_tower True --mm_vision_tower_lr 2e-5</code>이고 <code>train.py</code> 955–957행이 <code>vision_tower.requires_grad_(True)</code>를 합니다. 그러나 <code>llava/model/multimodal_encoder/clip_encoder.py</code>의 <code>CLIPVisionTower.forward</code>(46행)와 <code>CLIPVisionTowerS2.forward</code>(134–135행)는 <strong><code>@torch.no_grad()</code>로 장식</strong>되어 있습니다. 이 장식이 있으면 출력이 기울기 그래프에서 끊겨 CLIP 파라미터는 <code>requires_grad = True</code>여도 기울기를 받지 않습니다(AdamW는 기울기 없는 파라미터를 건너뛰거나, ZeRO-3에서 0 기울기와 <code>weight_decay 0</code>이면 값이 변하지 않음). 그러면 (a) §4.1과 §3의 &quot;CLIP 시각 인코더를 최적화해 중첩 표현을 학습한다&quot;, (b) 표 7의 &quot;LLM 동결(CLIP만 학습)&quot; 열은 <strong>이 코드만으로는 재현되지 않고</strong>, 실제 학습은 연결기와 LLM만 학습했을 수 있습니다. 반론: 체크포인트 <code>config.json</code>에 <code>unfreeze_mm_vision_tower: true</code>가 있고 <code>model.safetensors.index.json</code>에 CLIP 가중치 391개 텐서가 들어 있으며(shard 3), 저자의 내부 학습 코드가 공개 코드와 같은 파일이라는 보장이 없습니다. 이 판단은 가중치를 받아 OpenAI CLIP-L/14-336과 대조하면 확정됩니다(가중치 다운로드는 저장소 규칙상 먼저 승인이 필요해 하지 않았습니다. CLIP 텐서만 범위 요청으로 받으면 약 0.6 GB). <strong>확정 전에는 &quot;CLIP이 학습되었다&quot;를 인용에 쓰지 않습니다.</strong> 서론의 &quot;다른 학습 설정은 LLaVA와 같다&quot;도 LLaVA-1.5가 CLIP을 동결한다는 점(이 저장소 <code>llava/</code> 분석)과 이 스크립트의 해동 플래그가 어긋납니다.</p>
+<p><strong>D3. 학습은 스케일마다 전체 순전파를 5번 실행합니다(§4.1에 비용 서술 없음).</strong> <code>LlavaLlamaForCausalLM.forward</code>는 <code>self.training</code>이고 스케일 목록이 있으면 스케일마다 <code>forward_single_matryoshka</code>를 호출하고, 각 호출이 <code>prepare_inputs_labels_for_multimodal</code>을 다시 불러 <strong>CLIP과 연결기를 매번 다시 실행</strong>합니다. 손실은 1/5로 나눠 더하고, <code>logits</code>는 5개를 시퀀스 차원으로 이어 붙입니다. 즉 한 스텝의 계산량은 SS 576의 약 1.6–3배(텍스트 길이 50–500 가정)이고 5개 SS 학습의 합과 같습니다(<code>03</code> §8). 이득은 저장·배포(한 세트의 가중치)에 있고 학습 계산량에는 없습니다. 비전 인코더 결과는 스케일과 무관한데 5번 재계산하는 중복도 있습니다(CLIP은 LLM보다 훨씬 작아 영향은 작음).</p>
+<p><strong>D4. LLaVA-NeXT-M3의 학습 스크립트가 공개되어 있지 않습니다.</strong> <code>scripts/v1_5/</code>에는 LLaVA-1.5-M3 학습만 있고 README의 릴리스 메모도 &quot;llava-1.5-m3 학습, llava-1.5-m3와 llava-next-m3 평가 코드&quot;만 말합니다. 표 2–8(모두 NeXT)의 학습은 저장소 스크립트로 재현되지 않고, 설정은 체크포인트 <code>config.json</code>과 <code>trainer_state.json</code>(anyres, 5개 격자 해상도, 장치당 배치 2, 5,936스텝, 정점 학습률 1e-5)에서만 복원됩니다. <strong>SS 기준선(표 2)의 설정은 어디에도 없습니다</strong>(체크포인트도 코드도 공개되지 않음).</p>
+<p><strong>D5. 표 4·6의 샘플링 변형 코드가 공개되어 있지 않습니다.</strong> 체크포인트 <code>config.json</code>에는 <code>matryoshka_vis_token_sample: &quot;avg_pooling&quot;</code>이 있으나 공개 코드에서 이 키를 읽는 곳이 <strong>0곳</strong>입니다. 순차·공간 샘플링(표 4, 6)을 만드는 코드도 없어 표 4·6은 재현되지 않습니다(그림 5는 논문에만 있음).</p>
+<p><strong>D6. 영상 개방형 질문의 GPT-3.5 판정은 비고정 별칭을 씁니다.</strong> <code>IG-VLM/evaluation/gpt3_evaluation_utils.py</code>는 <code>model=&quot;gpt-3.5-turbo&quot;</code>(날짜 없는 별칭), <code>temperature</code> 지정 없음(기본 1.0), 시드 없음이고 문항별 응답을 파일로 캐시합니다. MSVD·MSRVTT·ActivityNet(표 3의 세 열)은 판정 모델의 변동과 별칭이 가리키는 모델의 변경에 노출됩니다. 논문은 판정 모델 버전과 반복을 쓰지 않습니다. 재현에는 API 호출이 필요해 하지 않았습니다.</p>
+<p><strong>D7. MMBench(표 1, 2, 4–7)도 GPT로 선택지를 추출합니다.</strong> NeXT 평가용 <code>lmms-eval</code>의 <code>mmbench_en_dev</code>는 <code>gpt_eval_score</code>를 쓰며 <code>mmbench_evals.py</code>가 OpenAI API로 모델 답에서 선택지를 뽑습니다(기본 <code>gpt-3.5-turbo-0613</code>). 이 모델명은 이후 지원이 끝났을 수 있습니다. API 키가 없으면 평가가 실행되지 않으므로 재평가는 API 승인 사항입니다. 인쇄값에서 복원한 MMBench n이 1,164(순환 평가 변형을 묶은 문항 수)이므로 이 판정은 문항 단위입니다(<code>03</code> 서두).</p>
+<p><strong>D8. 스케일 지정은 <code>generate</code>에서만 작동하고, 학습 모드에서만 다중 스케일이 켜집니다.</strong> <code>forward</code>의 평가 모드 분기에는 스케일 인자가 없어 <code>model.eval()</code> 상태에서 <code>forward</code>를 호출하면(예: 퍼플렉시티·손실 평가) 풀링 없이 576토큰이 쓰입니다. <code>generate</code>는 스케일 인자가 <code>None</code>이면 풀링하지 않으므로 <strong>플래그를 빠뜨리면 조용히 576토큰으로 평가</strong>됩니다(표의 576 열은 풀링 없는 경로와 같은 경로). 스케일 열을 만드는 평가 스크립트를 쓸 때 플래그 누락을 점검할 것.</p>
+<p><strong>D9. 스케일 값의 검증이 없습니다.</strong> <code>pool_size = int(np.sqrt(H_W / scale))</code>이므로 576/scale이 완전제곱이 아니면(예: 100) 내림으로 다른 토큰 수(144)가 조용히 만들어지고, 576/k²이 정수인 값(64, 16, 4)은 학습하지 않은 중간 스케일입니다(<code>03</code> §7). NeXT 경로(<code>spatial_unpad</code>)에서는 풀링이 모든 부분 이미지(기본 + 격자)에 같은 스케일로 적용된 뒤 <strong>줄바꿈 토큰이 행마다 붙으므로</strong> 이미지당 총 토큰은 스케일 × (부분 이미지 3–5개) + 줄바꿈입니다. 논문의 &quot;격자당&quot;은 줄바꿈 토큰을 세지 않습니다.</p>
+<p><strong>D10. <code>finetune.sh</code>의 표기 오류.</strong> 모델은 7B(<code>liuhaotian/llava-v1.5-7b</code>)인데 <code>--output_dir ./checkpoints/llava-v1.5-13b-m3</code>입니다(이름만 틀림). 시드는 지정하지 않아 <code>Trainer</code> 기본값을 따르고 모든 실행이 같은 시드라 <strong>시드 분산을 측정할 수 없습니다</strong>(<code>trainer_state.json</code>에도 시드 키 없음).</p>
+<p><strong>D11. README의 BibTeX.</strong> <code>@article</code>, 저널 필드가 &quot;Proceedings of the International Conference on Learning Representation&quot;, 연도 2025. 공식 판본은 ICLR 2025 포스터이므로 인용 카드는 <code>@inproceedings</code>로 새로 썼습니다.</p>
+<p><strong>D12. 공개 체크포인트의 학습 시간이 논문의 &quot;8×H100&quot; 서술과 맞는지 판단할 수 없습니다.</strong> <code>trainer_state.json</code> 기준 LLaVA-1.5-M3는 94,382초(26.2시간, 초당 7.05샘플), LLaVA-NeXT-M3는 16,292초(4.5시간, 초당 46.6샘플)입니다. NeXT-M3는 격자 3–5개와 스케일 5개 때문에 샘플당 시각 토큰이 최소 수 배인데 <strong>초당 샘플이 6.6배 높습니다.</strong> 두 학습의 GPU 수가 다르거나 배치 설정이 다르다고 볼 수 있으나 논문은 둘 다 &quot;8 NVIDIA H100&quot;이라 씁니다. 또 NeXT의 <code>train_loss</code> 요약값 0.0428은 스텝별 기록 평균 0.5533과 크게 어긋나(1.5는 0.6054로 일치) 이 요약값은 신뢰하지 않습니다. 이 두 가지는 결론에 영향이 없지만 인용 시 &quot;8×H100&quot;을 그대로 옮기지 않습니다.</p>
+<h2>체크포인트 기록으로 본 학습 곡선</h2>
+<ul>
+<li><code>trainer_state.json</code>의 스텝별 손실은 <strong>스케일 5개 평균</strong>이라 스케일별 손실은 없습니다. 1.5는 처음 100스텝 평균 0.723, 마지막 500스텝 평균 0.615(표준편차 0.090), NeXT는 0.720, 0.580(0.079)입니다. NaN과 0 이하 값은 0개, 200스텝 이후 최대 손실은 0.793(1.5), 0.750(NeXT)로 발산은 없습니다.</li>
+<li>스케일별 손실이 없으므로 &quot;굵은 스케일이 학습을 방해하는지&quot;(경쟁)는 이 기록으로 볼 수 없습니다.</li>
+</ul>
+<h2>재현에 필요한 것 (모두 이 맥에서는 하지 않음)</h2>
+<ul>
+<li>GPU 8장(7B 전체 미세조정, <code>finetune.sh</code>)과 665K 지시 데이터·이미지(수십 GB), NeXT 760K 데이터. SS 5개와 시드 3개까지 하면 학습 15회 이상입니다.</li>
+<li>평가는 MMBench에 OpenAI API(D7), 영상 세 벤치마크에 GPT-3.5(D6)가 필요합니다(승인이 필요).</li>
+</ul>
+</section></body></html>
