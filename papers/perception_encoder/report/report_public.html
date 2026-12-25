@@ -1,0 +1,862 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Perception Encoder 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Perception Encoder (arXiv:2504.13181) 분석 리포트</h1>
+<p class="meta">Bolya, Huang, Sun, Cho, Madotto 외(Meta FAIR) · NeurIPS 2025 구두(neurips.cc/virtual/2025/oral/118806, 확인 2026-12-25) · 분석 판 arXiv v2(2025-04-28) · 인쇄된 표·그림 값 재계산과 공식 코드 정적 대조(모델 추론 없음) · 분석일 2026-12-25</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> 대조 학습(CLIP류)을 다듬은 비전 인코더 PEcore의 가장 좋은 특징이 출력이 아니라 <strong>중간 층</strong>에 있고(과제별 최적 층이 다름), 이를 마지막 층으로 올리는 언어 정렬(PElang)과 공간 정렬(PEspatial)을 제안합니다.</li>
+<li><strong>&quot;마지막 층이 최적이 아니다&quot;는 큰 효과로 지지됩니다:</strong> PEcore G의 DAVIS 추적은 최적 56.8, 마지막 42.8(−14.0), ADE20k 41.5 대 38.6, NYU RMSE 0.249 대 0.309입니다. 효과 크기는 모델마다 크게 다릅니다(AIMv2 −25.4, CLIP-L −2.3, DINOv2-g 0.0).</li>
+<li><strong>층 선택은 모두 평가 집합에서 이뤄졌고 시드·구간이 없습니다.</strong> 그림 8·표 13의 <code>Best</code>, 표 9의 출력 층(후보 3개), 표 10 기준선의 층(후보 12개, 선택된 층 미인쇄), NYU 에폭 선택이 같은 벤치마크입니다. 큰 차이는 영향이 없지만 1점 안팎은 판단할 수 없습니다.</li>
+<li><strong>&quot;AIMv2·DINOv2에 필적한다&quot;는 과제 선택에 의존합니다:</strong> 시각 Q&amp;A −2.2, grounding −1.9, 추적 −1.7, 검출 +0.3 AP(동률), 그림 8에 없는 ADE20k 분할은 DINOv2-g보다 7.2점 낮습니다(표 13).</li>
+<li><strong>정렬은 끌어올림 이상입니다:</strong> PEspatial G의 ADE20k 49.3, DAVIS 61.5는 PEcore G의 최적 층(41.5, 56.8)을 넘고(SAM 2.1 교사), PElang의 OCR 우위는 정렬 데이터의 문서 구성과 겹칩니다. 정렬 데이터에 없는 grounding이 오른 것이 &quot;끌어올림&quot;의 깨끗한 증거입니다.</li>
+<li><strong>공개 코드에는 층 스윕과 공간 정렬 학습 코드가 없습니다.</strong> 체크포인트, PLM 학습 구성, 검출 구성, 제로샷 평가만 있고, 층 번호 규약(논문 1-기반 대 코드 0-기반)과 정규화(<code>ln_post</code> 미적용 기본값)를 확인해야 합니다(<code>04</code> D3, D4).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>층별 스윕, 공간 정렬, 표 9·10 하네스는 공개 자료로 재현할 수 없습니다. 표 값 재계산과 산술 검산은 모두 일치했습니다(표 5·9·10·26의 평균 열, 파라미터 1.89B, 정렬 FLOPs 0.2–3.9%).</li>
+<li>모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. 재계산은 1초 이내입니다(최대 RSS 13 MB).</li>
+<li>논문이 표본 수를 적지 않아 표 10의 통계는 공개 표준 분할 크기를 가정한 비짝지음 z입니다(보수적).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Perception Encoder (arXiv:2504.13181)</h1>
+<p><em>Perception Encoder: The best visual embeddings are not at the output of the network</em> (Bolya, Huang, Sun, Cho, Madotto 외 공동 1저자 5명, Meta FAIR 등). 분석 판은 arXiv <strong>v2</strong>(2025-04-28, 최신, 44쪽: 본문 21쪽, 참고문헌·부록 포함)입니다. 분석일 2026-12-25.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>학회: NeurIPS 2025 구두.</strong> 공식 페이지에서 제목이 같은 포스터(<code>neurips.cc/virtual/2025/poster/118805</code>)와 구두(<code>neurips.cc/virtual/2025/oral/118806</code>) 두 주소가 모두 열리고 <code>&lt;title&gt;</code>이 &quot;NeurIPS Poster/Oral Perception Encoder: The best visual embeddings are not at the output of the network&quot;임을 확인했습니다(2026-12-25, curl). 심사 후 최종본(카메라레디)은 받아 보지 못했으므로 arXiv v2와의 차이는 확인하지 못했습니다.</li>
+<li><strong>v1 → v2 (2025-04-17 → 04-28):</strong> 저자 코멘트는 &quot;참고문헌 갱신, 오타 수정, COCO 새 SOTA 66.0 val mAP 추가&quot;입니다. 두 판의 텍스트를 직접 비교해 확인한 것: 초록에 수치(86.6, 76.9, 94.6, 80.9, 82.7, 66.0)가 추가되었고, <strong>표 15의 PEspatial G COCO box AP가 65.5(v1)에서 66.0(v2)으로 바뀌었으며</strong>(표 25의 TTA 없음 64.9 → 65.2, 최종 65.5 → 66.0) v2 표 15에는 EVA02-L + CoDETR 65.9 행이 들어갔습니다(v1은 MAE-H 61.3 행). 즉 &quot;새 SOTA&quot;의 여유는 v2 기준 <strong>+0.1 box AP</strong>입니다. 층별 분석(그림 8–13), 표 9, 표 10, 표 13의 값은 v1과 v2에서 같은 수치가 모두 나옵니다(예: 89.8, 62.1, 77.5, 70.6, 43.2, 58.5, 61.5, 49.3).</li>
+<li>분량이 큰 논문이라 이 분석은 **층별 탐침(§3), 언어 정렬(§4), 공간 정렬(§5)**에 초점을 둡니다. 코어 인코더(§2)는 요약만 합니다.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>대조 학습(CLIP류) 인코더는 분류·검색에는 좋지만, 캡션 학습(AIMv2)이나 공간 자기지도(DINOv2) 인코더가 더 낫다는 통념이 있습니다. 저자들의 주장 네 가지(§1, 초록):</p>
+<ol>
+<li>잘 다듬은 <strong>대조 학습만</strong>으로 이미지·영상 제로샷 분류·검색에서 SOTA인 PEcore를 만들 수 있다(§2, 표 5·6).</li>
+<li>PEcore의 <strong>중간 층</strong>에는 OCR·VQA·grounding·검출·깊이·추적에 맞는 특징이 있어 AIMv2나 DINOv2에 필적하지만, <strong>마지막 층에서는 사라진다</strong>(§3, 그림 8).</li>
+<li>이 특징을 마지막 층으로 끌어올리는 <strong>언어 정렬</strong>(PElang, §4)과 <strong>공간 정렬</strong>(PEspatial, §5)을 제안한다.</li>
+<li>따라서 하나의 단순한 대조 사전학습이 여러 과제를 푼다(결론).</li>
+</ol>
+<h2>2. 방법</h2>
+<h3>2.1 PEcore (§2, 부록 B.1)</h3>
+<ul>
+<li><strong>이미지 사전학습 절제</strong>(그림 2, 표 26): ViT-L/14 기준 OpenCLIP 기준선에서 (2) 점진적 해상도, (3) 배치 32K→64K, (4) LAMB와 높은 학습률, (5) 336 해상도, (6) 2D RoPE, (7) 어텐션 풀링, (8) 데이터 증강, (9) 마스크 정규화(MaskFeat를 정규화 손실로)를 누적합니다. 학습 FLOPs는 약 1 ZFLOP으로 고정합니다.</li>
+<li><strong>비디오 데이터 엔진</strong>(그림 5, 표 1·2): PLM 영상 캡셔너 + Llama 3.2 프레임 캡션 + 메타데이터를 Llama 3.3 70B로 요약해 22M 영상의 정렬된 캡션을 만들고, 프레임 8장의 임베딩을 평균해 대조 학습으로 짧게 미세조정합니다. 사람이 고친 PVD 120K를 공개합니다(표 3).</li>
+<li><strong>G 규모</strong>: 비전 1.88B(폭 1536, 50층, MLP 8960, 16헤드), 5.4B쌍에서 86B 샘플(표 17·18). B·L은 G에서 증류.</li>
+</ul>
+<h3>2.2 층별 탐침 (§3, 그림 8–12, 부록 B.3.3)</h3>
+<ul>
+<li>각 인코더를 <strong>고정</strong>하고 층마다 특징을 뽑아 과제별 헤드만 학습합니다: ImageNet은 무작위 초기화 교차 어텐션 블록(어텐션 탐침), 언어는 PLM 고정 인코더 평가(투영기 + 디코더 LLM 학습), 검출은 ViTDet Mask R-CNN(FPN과 R-CNN 헤드만, 15 에폭), 깊이는 DPT 헤드(NYU, 20 에폭 중 <strong>검증 손실 최저</strong>), 추적은 DAVIS 제로샷 특징 대응(마지막 7 프레임).</li>
+<li>각 과제에서 모든 층을 훑어 <strong>과제별 최대 층</strong>을 표시하고 과제별 최소-최대로 정규화해 그립니다(그림 8). 층별 수치표는 없습니다.</li>
+<li>현상을 분석하려고 그림 2의 L/14 체크포인트에 같은 분석을 반복합니다(그림 9, 10). 진짜 사전학습 개선이 최적 층 COCO AP를 약 10점 올리지만 마지막 층은 정체한다고 해석하고, 마지막 층들은 전역 CLIP 토큰을 만드는 &quot;디코더&quot;라고 설명합니다(§3 Analysis).</li>
+</ul>
+<h3>2.3 언어 정렬 → PElang (§4.1, 표 9)</h3>
+<ul>
+<li>PEcore G에 투영기(2층 MLP)를 달아 Llama 3.2 3B와 붙이고, 1M 샘플로 투영기만 warmup한 뒤 70M 샘플(자연 이미지, 문서·차트·도식, 영상)로 <strong>전체</strong>를 next-token 손실로 미세조정합니다. 그 뒤 인코더만 떼어 PElang이라 부릅니다.</li>
+<li>20M 부분집합 절제(표 9): LLM 3B, 2층 MLP, <strong>인코더 출력 층 47</strong>(41, 47, 50 중), LayerScale과 DropPath 정규화, LLM unfrozen. 최종은 PEcore G의 층 47에 투영기를 붙이고 <strong>마지막 3층을 버린</strong> 1.7B 인코더입니다.</li>
+</ul>
+<h3>2.4 공간 정렬 → PEspatial (§5, 식 2–3, 부록 B.3.1)</h3>
+<ul>
+<li>분석(§5.1, 그림 14): 추적 최적 층 32 바로 뒤인 33층부터 배경 토큰이 &quot;전역 토큰&quot;이 되어 모든 토큰이 이를 참조합니다. 그래서 33층 이상은 전역 정보의 디코더이고 제로샷 추적에는 불리합니다.</li>
+<li>학습: 두 교사를 동시에 씁니다. (i) <strong>자기 증류</strong> <code>L_core</code>(식 2): 학생의 마지막 층과 고정 교사 PEcore G의 층 41 특징 사이의 코사인(MaskFeat 75% 마스킹, DropPath 0.4, LayerScale 0.1). (ii) <strong>SAM 2.1 마스크 로짓</strong> <code>L_loc</code>(식 3): 32×32 점 격자로 SAM 2.1-L에 질의해 H×W×1024 마스크 로짓 텐서를 특징 지도로 삼고, 토큰 쌍 코사인 유사도 행렬을 MSE로 맞춥니다(온도 20, 부록 표 22). <code>L_spatial = L_core + L_loc</code>. 24K 스텝, 300M 샘플, 배치 12,288, 해상도 448(표 21).</li>
+</ul>
+<h2>3. 실험 결과와 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PEcore G 제로샷 ImageNet 강건성 평균 86.6, K400 76.9</td>
+<td>초록, 표 5·6</td>
+<td>5.4B 데이터, 86B 샘플</td>
+</tr>
+<tr>
+<td>사전학습 개선이 최적 층 COCO box AP를 약 10점 올림</td>
+<td>§3, 그림 9</td>
+<td>28.6 → 38.2(+9.6), 마지막 층은 26.0 → 32.7(+6.7)</td>
+</tr>
+<tr>
+<td>PEcore 층 50개 중 중간 층이 과제별 최적</td>
+<td>그림 8</td>
+<td>OCR 62.1(L38), VQA 75.3(L47), grounding 68.7(L38), 검출 43.2(L39), 깊이 RMSE 0.25(L39), 추적 56.8(L32), ImageNet 89.8(L50)</td>
+</tr>
+<tr>
+<td>언어 정렬 최적 층 47</td>
+<td>표 9</td>
+<td>평균 78.1(L47) 대 76.9(L41), 75.9(L50)</td>
+</tr>
+<tr>
+<td>PElang이 모든 인코더를 큰 폭으로 넘음</td>
+<td>표 10, 11</td>
+<td>1024 토큰에서 OCR 평균 72.4, VQA 78.1, 캡션 120.1, 영상 58.0(Llama 3.1 8B)</td>
+</tr>
+<tr>
+<td>정렬 뒤 마지막 층이 최적</td>
+<td>그림 13, 16, 표 13</td>
+<td>PEspatial G 추적 61.5, ADE20k 49.3(둘 다 마지막 층 = 최적 층 50/50, 49/50)</td>
+</tr>
+<tr>
+<td>PEspatial G가 COCO 66.0 box AP로 SOTA</td>
+<td>표 15, 부록 B.3.5</td>
+<td>DETA, Objects365 사전 미세조정, TTA 포함. 직전 EVA02-L(CoDETR) 65.9와 +0.1, TTA 없이는 65.2</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (저자가 적은 것과 우리가 읽은 것)</h2>
+<ul>
+<li>저자: 최적 층 정렬의 &quot;정답&quot;은 과제마다 다르며(깊이·검출은 약 40층, 추적은 약 30층), 영상 Q&amp;A 층별 결과는 LLM이 영상을 보지 않고 학습해 잡음이 있다고 적습니다(§3 Scalability).</li>
+<li>저자: 영상 데이터 엔진 효과는 이미지 ImageNet val에서 일찍 포화합니다(표 27).</li>
+<li>이 분석에서 본 것(<code>03</code>, <code>04</code>): 층 선택이 평가 집합에서 이뤄지고 시드·구간이 없다는 점, &quot;필적한다&quot;가 과제 선택에 의존한다는 점, 정렬이 최적 층을 단순히 끌어올리는 것 이상이라는 점(ADE20k, OCR), 정렬 학습 코드가 공개되지 않은 점.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구, 자료 표</h1>
+<h2>1. 계보: 이 논문이 이어받은 것과 바꾼 것</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문 §6·본문 인용 번호)</th>
+<th>PE에서 달라진 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>대조 학습 이미지-텍스트 인코더</td>
+<td>CLIP [106], OpenCLIP [51], MetaCLIP 데이터 큐레이션 [152], SigLIP [160]</td>
+<td>모델 구조는 ViT + 어텐션 풀링(SigLIP식, 클래스 토큰 유무는 규모별로 다름, 표 17). 손실은 CLIP 대조 손실 그대로</td>
+</tr>
+<tr>
+<td>사전학습 레시피</td>
+<td>점진적 해상도 [70, 71, 79], LAMB [156], 2D RoPE [127], MaskFeat [147]</td>
+<td>각각은 기존 기법이고 <strong>누적 조합과 ZFLOP 고정 비교</strong>(그림 2)가 기여. 단계별 한 번 실행</td>
+</tr>
+<tr>
+<td>층에 따라 최적이 다르다는 관찰</td>
+<td>colorization [162, 166], iGPT [15], AIMv1 [30], Toto [107], REPA [159], CLIPer [128], guillotine regularization [8]</td>
+<td>새로운 점은 <strong>순수 CLIP 인코더에서</strong>, 그리고 <strong>여러 과제에서 동시에</strong> 관찰했다는 것과 사전학습 레시피가 최적 층 성능을 좌우한다는 절제(그림 9)</td>
+</tr>
+<tr>
+<td>전역 토큰</td>
+<td>Vision Transformers Need Registers [23]</td>
+<td>전역 토큰이 33층부터 나타나는 위치를 추적 최적 층과 연결(그림 14). register를 쓰지 않음(표 17: G는 class token ✗)</td>
+</tr>
+<tr>
+<td>언어 정렬</td>
+<td>중간학습(midtraining): LLaVA-OneVision [66], InternVL [18, 19], Qwen-VL [3, 144]</td>
+<td>같은 형태이나 목적이 &quot;최고의 MLLM&quot;이 아니라 &quot;일반적인 인코더&quot;. 인코더 층을 <strong>잘라서</strong>(47/50) 투영기에 연결</td>
+</tr>
+<tr>
+<td>공간 정렬</td>
+<td>자기 증류(MaskFeat [147], DINOv2의 EMA 교사 [98]), RADIO [110, 45]의 다중 교사</td>
+<td>EMA 대신 <strong>고정 교사 = 자기 자신의 층 41</strong>, 그리고 SAM 2.1 <strong>마스크 로짓의 쌍 유사도</strong>를 교사 특징으로 사용(새 점)</td>
+</tr>
+<tr>
+<td>비디오 데이터 엔진</td>
+<td>이미지 데이터 엔진 [58, 64, 96, 111, 151]</td>
+<td>PLM 캡셔너 + 프레임 캡션 + 메타데이터를 LLM으로 요약</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과의 관계</h2>
+<ul>
+<li><strong>SigLIP2 [138]</strong>: 대조 + 캡션 + 자기지도를 섞어 학습합니다. PE는 단일 대조 손실로 가고 정렬을 사후 단계로 분리합니다. 표 13에서 SigLIP2는 DAVIS 최적 51.4, 마지막 45.3(차 6.1)으로 PE(14.0)보다 마지막 층 손실이 작습니다.</li>
+<li><strong>AIMv2 [37]</strong>: 캡션 자기회귀 사전학습. 그림 8에서 VQA 최적(77.5)이 PE(75.3)보다 높고, 추적은 마지막 층이 29.3으로 최적(54.7)에서 25.4 떨어집니다(표 13).</li>
+<li><strong>DINOv2 [98]</strong>: 공간 자기지도. 마지막 층이 최적이거나 거의 같습니다(DAVIS 차 0.0, ADE 0.3). PEspatial G는 이 값을 DAVIS +3.0, ADE +0.5(마지막 층 기준)로 넘습니다.</li>
+<li><strong>Web-SSL [31]</strong>(Fan 외 2025): &quot;CLIP은 하류 과제에서 확장되지 않는다&quot;는 반대 증거로 인용됩니다(§3). PE는 최적 층에서 확장되고 마지막 층은 정체한다고 반박합니다(그림 11).</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../clip/</code></td>
+<td>대조 손실 자체(식 검산, 온도 상한 100). PE 표 18의 <code>max logit scale 100</code>은 이 분석의 &quot;배율 상한&quot; 논의와 같은 값</td>
+</tr>
+<tr>
+<td><code>../siglip/</code></td>
+<td>시그모이드 손실 계열. PE는 어텐션 풀링 구조만 가져오고 소프트맥스 손실을 씀</td>
+</tr>
+<tr>
+<td><code>../dinov2/</code></td>
+<td>공간 비교 기준선. 그쪽 분석은 DINOv2의 ImageNet 선형 +0.3%p가 표본 오차 경계라고 적었고, 단일 실행 절제의 0.5 이하를 구분할 수 없다고 봄. 같은 기준을 PE 표 26·그림 9에 적용</td>
+</tr>
+<tr>
+<td><code>../vit_registers/</code></td>
+<td>전역 토큰(고노름 토큰)의 정의가 임계값에 의존함을 확인함. PE §5.1의 &quot;33층부터 전역 토큰&quot;도 시각적 관찰이고 정량 정의가 없음(<code>04</code> C5)</td>
+</tr>
+<tr>
+<td><code>../massive_activations/</code></td>
+<td>중간층에서 massive activation이 나타나는 층 구조. 층 선택(어느 층에서 특징을 뽑나)과 잔차 흐름 크기가 층마다 크게 다르다는 점이 맞닿음. PE의 <code>forward_features(norm=False)</code>가 정규화 없이 잔차 흐름을 꺼내는 점(<code>04</code> D4)과 관련</td>
+</tr>
+<tr>
+<td><code>../cambrian1/</code>, <code>../prismatic_vlms/</code></td>
+<td>인코더 비교 평가(고정/미세조정, 인코더 종류)의 선행 틀. PE 표 10도 같은 구조(인코더 교체 + 투영기 + LLM 학습)</td>
+</tr>
+<tr>
+<td><code>../llava/</code>, <code>../blip2/</code>, <code>../paligemma/</code>, <code>../qwen2_vl/</code></td>
+<td>비전 인코더를 LLM에 붙이는 방법들. PE는 마지막 층이 아니라 잘라낸 층(47/50)을 쓰는 점이 다름</td>
+</tr>
+<tr>
+<td><code>../eyes_wide_shut/</code></td>
+<td>CLIP 시각 특징의 결함. PE 층별 분석이 &quot;CLIP 계열의 정보가 마지막 층에서 사라진다&quot;는 관점을 층 수준으로 확장</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표 (확인일 2026-12-25)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별 / 활동</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td><code>github.com/facebookresearch/perception_models</code></td>
+<td>Apache-2.0(<code>LICENSE.PE</code>). <code>apps/plm</code>의 PLM 가중치는 FAIR Noncommercial Research License(<code>LICENSE.PLM</code>)</td>
+<td>별 2,440, 마지막 push 2026-04-13, 생성 2025-04-16</td>
+<td>clone 48 MB, 커밋 <code>3e352cc</code>(2025-12-18). 실행하지 않음</td>
+</tr>
+<tr>
+<td>PE 체크포인트</td>
+<td>HF <code>facebook/PE-Core-G14-448</code>, <code>PE-Lang-G14-448</code>, <code>PE-Spatial-G14-448</code></td>
+<td>Apache-2.0(HF 태그)</td>
+<td>다운로드 약 2e4 / 6e2 / 1.1e4</td>
+<td>받지 않음. 파일 크기는 R에서 확인</td>
+</tr>
+<tr>
+<td>PE Video Dataset</td>
+<td>HF <code>facebook/PE-Video</code>, <code>ai.meta.com/datasets/pe-video/</code></td>
+<td>CC BY-NC 4.0(HF 태그)</td>
+<td></td>
+<td>영상 데이터라 받지 않음</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv 2504.13181</td>
+<td>arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0/</code>)</td>
+<td></td>
+<td>그림 게시 불가(README 참조)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2025 구두</td>
+<td></td>
+<td></td>
+<td><code>neurips.cc/virtual/2025/poster/118805</code>, <code>/oral/118806</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>논문 PDF(v2)에 인쇄된 값만 썼습니다. 모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. <code>analysis/recompute.py</code>(표준 라이브러리만, 1초 이내, memguard 최대 RSS 13 MB)가 <code>recompute_results.json</code>을 만들고 <code>plot_figures.py</code>가 그림 3장을 그립니다. 그림 8·9의 값은 그림에 적힌 레이블을 손으로 옮겼고 표 10은 <code>paper.txt</code>에서 읽었습니다. 아래 &quot;n 가정&quot;이 붙은 곳은 논문이 문항 수를 적지 않아 공개 표준 분할 크기를 쓴 것이고, 이 숫자는 기억 기준이라 확인이 필요합니다.</p>
+<h2>1. 식·산술 검산</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비전 G 파라미터(표 4·17)</td>
+<td>1.88B</td>
+<td>층당 36.99 M(어텐션 4d²+편향, MLP 2·1536·8960) x 50 + 위치·conv·어텐션 풀링 = <strong>1.891 B</strong></td>
+<td>일치(0.6%)</td>
+</tr>
+<tr>
+<td>PElang G(§4.1, 마지막 3층 버림)</td>
+<td>1.7B</td>
+<td>47층 + 위치·conv = <strong>1.741 B</strong></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>버린 3층의 연산 비중</td>
+<td>해당 없음</td>
+<td>3/50 = 6%</td>
+<td>정렬 때 추론 비용 약간 감소</td>
+</tr>
+<tr>
+<td>토큰 수(표 10 머리글)</td>
+<td>256 / 576 / 1,024 토큰</td>
+<td>224/14 = 16², 336/14 = 24², 448/14 = 32² = 256, 576, 1,024</td>
+<td>일치. 영상 8프레임 448은 8,192 토큰</td>
+</tr>
+<tr>
+<td>표 9 <code>Avg.</code></td>
+<td>76.5, 78.1, 78.4, 77.2, 75.9, 76.9, 79.9, 80.1</td>
+<td>네 범주(OCR, 캡션 CIDEr, VQA, 영상)의 단순 평균 76.45, 78.08, 78.35, 77.20, 75.88, 76.90, 79.88, 80.08</td>
+<td>일치(최대 0.05). 단 CIDEr(0–150 척도)이 정확도(0–100)와 섞인 평균이라 캡션이 가중됨</td>
+</tr>
+<tr>
+<td>표 10 <code>Avg.</code> 열 4개(OCR, VQA, 캡션, 영상)</td>
+<td>인쇄값</td>
+<td>18행 모두 하위 항목의 평균과 비교, 최대 차이 <strong>0.07</strong></td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<p>표 9의 <code>Avg.</code>는 범주별 행 간 표준편차가 OCR 4.1, 캡션 1.9, 영상 1.0, VQA 0.6이라 평균 순위가 OCR 열이 큰 차이를 내는 행(L50: OCR 56.6)에 좌우됩니다.</p>
+<h2>2. 표 재계산</h2>
+<h3>2.1 표 26(사전학습 절제)과 §2.1 본문 증분</h3>
+<ul>
+<li>표 26의 <code>Avg Class.</code>(Fig. 2의 robustness 평균)는 나머지 6개 열 평균과 9행 모두 0.05 이내로 일치합니다.</li>
+<li>본문이 적은 증분은 모두 표와 일치합니다: 배치 +0.6(val)/+1.1(평균), LAMB +0.4/+0.7, 해상도 +0.5/+1.4, RoPE +0.3/+0.9, 어텐션 풀링 +0.3/+0.9, 증강의 ObjectNet <strong>+2.4</strong>(78.4 → 80.8).</li>
+<li><strong>본문이 적지 않은 증분:</strong> 2단계(점진 해상도)는 평균이 <strong>−0.2</strong>(75.3 → 75.1, ObjectNet −1.3), 8단계(증강)는 ImageNet val <strong>+0.1</strong>, 9단계(마스크 정규화)는 평균 <strong>+0.1</strong>, val +0.2입니다. ImageNet val 5만 장의 비짝지음 표준오차(차이 기준)는 약 <strong>0.25%p</strong>라 8·9단계의 val 증분은 구분되지 않습니다(같은 이미지를 평가하는 짝지음 검정은 더 좁을 것입니다).</li>
+<li>각 단계는 한 번 학습하고 한 번 평가한 값이고 시드·구간이 없습니다.</li>
+</ul>
+<h3>2.2 그림 9(ViT-L/14 누적 절제, 고정 인코더 COCO box AP)</h3>
+<p><img src="figures/own_fig9_layers.png" alt="그림 9 재구성" /></p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>마지막 층</th>
+<th>최적 층</th>
+<th>최적 − 마지막</th>
+<th>최적 층 번호(24층 중)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 기준선</td>
+<td>26.0</td>
+<td>28.6</td>
+<td>2.6</td>
+<td>14</td>
+</tr>
+<tr>
+<td>2 점진 해상도</td>
+<td>32.3</td>
+<td>34.4</td>
+<td>2.1</td>
+<td>16</td>
+</tr>
+<tr>
+<td>3 배치</td>
+<td>30.7</td>
+<td>34.2</td>
+<td>3.5</td>
+<td>16</td>
+</tr>
+<tr>
+<td>4 LAMB</td>
+<td>30.0</td>
+<td>33.2</td>
+<td>3.2</td>
+<td>16</td>
+</tr>
+<tr>
+<td>5 해상도</td>
+<td>32.3</td>
+<td>35.7</td>
+<td>3.4</td>
+<td>16</td>
+</tr>
+<tr>
+<td>6 RoPE</td>
+<td>33.2</td>
+<td>37.0</td>
+<td>3.8</td>
+<td>16</td>
+</tr>
+<tr>
+<td>7 어텐션 풀링</td>
+<td>31.7</td>
+<td>37.1</td>
+<td>5.4</td>
+<td>18</td>
+</tr>
+<tr>
+<td>8 증강</td>
+<td>31.9</td>
+<td>38.0</td>
+<td>6.1</td>
+<td>18</td>
+</tr>
+<tr>
+<td>9 마스크 정규화</td>
+<td>32.7</td>
+<td>38.2</td>
+<td>5.5</td>
+<td>18</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;최적 층이 <strong>거의 10 mAP</strong> 올랐다&quot;는 28.6 → 38.2 = <strong>+9.6</strong>으로 맞습니다. &quot;마지막 층은 (2)단계 이후 정체&quot;도 32.3 → 32.7(+0.4)로 맞습니다.</li>
+<li>3·4단계의 하락(34.4 → 34.2 → 33.2)을 저자는 &quot;개선이 아니다&quot;로 해석합니다. 단일 실행이라 0.5 AP 안쪽(3단계 −0.2, 7단계 +0.1, 9단계 +0.2)은 구분되지 않고, 4단계 −1.0도 구간이 없어 판단할 수 없습니다.</li>
+<li>최적 층 번호는 14/24 → 16/24(2단계) → 18/24(7단계)로 두 번만 바뀝니다(상대 깊이 0.58 → 0.75). 저자는 점진 해상도와 어텐션 풀링이 최적 층을 깊게 옮긴다고 읽습니다.</li>
+</ul>
+<h3>2.3 표 9(20M 부분집합 언어 정렬)</h3>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>OCR</th>
+<th>캡션 CIDEr</th>
+<th>VQA</th>
+<th>영상</th>
+<th>Avg.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L41</td>
+<td>65.5</td>
+<td>112.8</td>
+<td>75.4</td>
+<td>53.9</td>
+<td>76.9</td>
+</tr>
+<tr>
+<td><strong>L47</strong></td>
+<td><strong>65.9</strong></td>
+<td>115.7</td>
+<td><strong>76.6</strong></td>
+<td>54.1</td>
+<td><strong>78.1</strong></td>
+</tr>
+<tr>
+<td>L50(마지막)</td>
+<td>56.6</td>
+<td>116.7</td>
+<td>76.5</td>
+<td>53.7</td>
+<td>75.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>L47 − L41 = +0.4(OCR), +2.9(캡션), +1.2(VQA), +0.2(영상). L47 − L50 = <strong>+9.3(OCR)</strong>, −1.0(캡션), +0.1, +0.4.</li>
+<li><strong>층 후보가 3개(41, 47, 50)뿐입니다.</strong> 표 9의 층 선택 기준은 표 10에 다시 쓰이는 같은 벤치마크들입니다(아래 §3). 마지막 층(L50)이 OCR에서 9.3점 나쁜 것만 확실한 큰 차이이고, L47 대 L41의 +0.4(OCR), +0.2(영상)는 단일 실행이라 구분되지 않습니다.</li>
+</ul>
+<h3>2.4 표 5(코어 제로샷 분류, 이 논문의 첫 주장)</h3>
+<ul>
+<li>표 5의 <code>Avg Class.</code>는 8행 모두 6개 열(ImageNet val, v2, ObjectNet, Adversarial, Renditions, Sketch)의 평균과 0.1 이내로 일치합니다(SigLIP2-L/16만 인쇄 83.3, 재계산 83.40).</li>
+<li>평균 격차는 SigLIP2 대비 B +0.1, L +0.6(해상도 336 대 384), G +0.4입니다. ImageNet val의 G 격차 +0.4는 비짝지음 SE 0.23%p의 약 1.7배라 단독으로는 구분이 약하고, 강점은 ObjectNet(+0.2)이 아니라 ImageNet-A(92.6 대 90.5, +2.1)에 있습니다. Sketch는 B에서 66.1 대 68.9로 SigLIP2가 앞섭니다. 초록의 &quot;SigLIP2를 넘는다&quot;는 평균 +0.4이고 열마다 다릅니다.</li>
+</ul>
+<h2>3. 최적 층 선택이 시험 자료로 이뤄졌는가</h2>
+<p>논문 어디에서도 &quot;층을 고르는 자료&quot;와 &quot;보고하는 자료&quot;를 나눈 흔적이 없습니다. 근거 위치별로 정리하면:</p>
+<table>
+<thead>
+<tr>
+<th>선택</th>
+<th>위치</th>
+<th>선택 자료</th>
+<th>보고 자료</th>
+<th>후보 수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 8의 과제별 최적 층(Best 레이블)</td>
+<td>§3, 그림 8</td>
+<td>각 평가 벤치마크</td>
+<td>같은 벤치마크</td>
+<td>PE 50, DINOv2 40, AIMv2 24</td>
+</tr>
+<tr>
+<td>표 13의 <code>Best</code>, <code>Idx</code></td>
+<td>§5.3, 표 13</td>
+<td>DAVIS, ADE20k, NYU</td>
+<td>같은 벤치마크</td>
+<td>모델 층 수 전체(24–50)</td>
+</tr>
+<tr>
+<td>NYU 깊이 에폭</td>
+<td>B.3.3</td>
+<td>20 에폭 중 <strong>검증 손실 최저</strong></td>
+<td>NYU(같은 집합)</td>
+<td>20</td>
+</tr>
+<tr>
+<td>PElang 출력 층 47</td>
+<td>§4.1, 표 9</td>
+<td>OCR·캡션·VQA·영상 벤치마크 평균</td>
+<td>표 10과 같은 벤치마크</td>
+<td>3(41, 47, 50)</td>
+</tr>
+<tr>
+<td>기준선 인코더의 층</td>
+<td>§4.2, B.2</td>
+<td>4범주 평균(같은 벤치마크)</td>
+<td>표 10, 11</td>
+<td>12(마지막부터 −1, −2, −4, ..., −20, −40)</td>
+</tr>
+<tr>
+<td>층 41(공간 정렬의 교사 층)</td>
+<td>B.3.1</td>
+<td>&quot;그림 8을 보면 40 근처면 된다&quot;(저자: 41은 &quot;fairly arbitrarily&quot;)</td>
+<td>표 13, 14</td>
+<td>사실상 1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 10의 기준선마다 <strong>어느 층이 뽑혔는지 인쇄하지 않아</strong> 독자가 점검할 수 없습니다. 후보 격자가 거칠어(마지막 3층 → 2층 간격) 기준선의 최적에 못 미칠 수 있는 점, 그리고 PE처럼 층 수가 많은 모델이 같은 격자에서 상대적으로 많은 후보를 얻는 점이 비대칭입니다.</li>
+<li><strong>선택 편향의 크기.</strong> 독립이고 표준오차가 같다고 두면 K개 층의 최댓값 기대값은 표준정규 순서통계량의 수치 적분으로 <strong>K = 12: 1.63, 24: 1.95, 40: 2.16, 50: 2.25 표준오차</strong>입니다(상한. 인접 층은 상관이 높아 실제는 더 작습니다). 그래서 층을 전부 훑는 PE(50)가 AIMv2(24)보다 같은 과제에서 최대 <strong>0.30 SE</strong>, DINOv2(40)보다 <strong>0.09 SE</strong> 더 부풀 수 있습니다. 논문은 탐침 점수의 SE를 적지 않으므로 이 상한을 점수 단위로 환산할 수 없습니다. 환산할 수 있는 쪽은 아래 반대 방향입니다.</li>
+<li><strong>큰 차이는 선택 편향의 영향이 아닙니다.</strong> 표 13에서 PEcore G의 DAVIS 최적 56.8 대 마지막 42.8(차 14.0), ADE20k 41.5 대 38.6(2.9), NYU RMSE 0.249 대 0.309(0.060)는 모두 SE의 수 배입니다. 마지막 층이 나쁘다는 결론은 선택 편향으로 설명되지 않습니다.</li>
+<li><strong>작은 차이는 판단할 수 없습니다.</strong> 다음 절.</li>
+</ul>
+<h2>4. 그림 8의 &quot;필적한다&quot; 주장의 크기</h2>
+<p>그림 8에서 읽은 과제별 최적 층 값(그림 레이블)과 같은 표의 값입니다. 두 값의 차이가 5% 유의수준으로 구분되려면(비짝지음) 개별 탐침 점수의 SE가 &quot;필요 SE&quot;보다 작아야 합니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제(높을수록 좋음, 깊이는 낮을수록 좋음)</th>
+<th>AIMv2</th>
+<th>DINOv2</th>
+<th><strong>PEcore G</strong></th>
+<th>PE − AIMv2</th>
+<th>PE − DINOv2</th>
+<th>필요 SE(대 DINOv2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ImageNet 어텐션 탐침</td>
+<td>89.5</td>
+<td>86.9</td>
+<td>89.8 (L50)</td>
+<td>+0.3</td>
+<td>+2.9</td>
+<td>1.05</td>
+</tr>
+<tr>
+<td>OCR Q&amp;A 평균</td>
+<td>61.4</td>
+<td>38.9</td>
+<td>62.1 (L38)</td>
+<td>+0.7</td>
+<td>+23.2</td>
+<td>8.4</td>
+</tr>
+<tr>
+<td>시각 Q&amp;A 평균</td>
+<td>77.5</td>
+<td>63.7</td>
+<td>75.3 (L47)</td>
+<td><strong>−2.2</strong></td>
+<td>+11.6</td>
+<td>4.2</td>
+</tr>
+<tr>
+<td>grounding RefCOCO/g/+</td>
+<td>67.9</td>
+<td>70.6</td>
+<td>68.7 (L38)</td>
+<td>+0.8</td>
+<td><strong>−1.9</strong></td>
+<td>0.69</td>
+</tr>
+<tr>
+<td>COCO box AP</td>
+<td>39.1</td>
+<td>42.9</td>
+<td>43.2 (L39)</td>
+<td>+4.1</td>
+<td><strong>+0.3</strong></td>
+<td>0.11</td>
+</tr>
+<tr>
+<td>NYU 깊이 RMSE(낮을수록)</td>
+<td>0.31</td>
+<td>0.28</td>
+<td>0.25 (L39)</td>
+<td>0.06 좋음</td>
+<td>0.03 좋음</td>
+<td>0.011</td>
+</tr>
+<tr>
+<td>DAVIS 추적 J&amp;F</td>
+<td>54.7</td>
+<td>58.5</td>
+<td>56.8 (L32)</td>
+<td>+2.1</td>
+<td><strong>−1.7</strong></td>
+<td>0.61</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초록·§3의 &quot;AIMv2에 <strong>필적하는</strong> 언어 특징, DINOv2에 필적하는 공간 특징&quot;은 위 표에서 (i) 시각 Q&amp;A는 AIMv2보다 2.2점 낮고, (ii) grounding과 추적은 DINOv2보다 낮으며, (iii) 검출은 +0.3 AP(필요 SE 0.11 AP 이하여야 구분)라 <strong>동률</strong>입니다. 반례가 아니라 &quot;과제에 따라 같거나 약간 낮거나 앞선다&quot;입니다.</li>
+<li><strong>ADE20k는 그림 8에 없습니다.</strong> 표 13에서 같은 PEcore G의 ADE20k 선형 분할은 최적 층 41.5로 <strong>DINOv2-g 48.7보다 7.2점 낮고</strong> AIMv2-3B 41.6과 같습니다. 즉 &quot;중간 층이 DINOv2의 공간 성능에 필적한다&quot;는 검출·깊이에 한정되고 분할에는 해당하지 않습니다. 그림 8의 세 공간 과제 선택(검출, 깊이, 추적)이 이 결론에 영향을 줍니다.</li>
+<li>DAVIS는 평가 영상이 30개(DAVIS 2017 val, n 가정)라 한 영상 단위의 분산이 커서 ±1.7점은 구분하기 어렵습니다.</li>
+</ul>
+<p><img src="figures/own_best_vs_last.png" alt="표 13 최적 층과 마지막 층의 차이" /></p>
+<h2>5. 정렬 튜닝: 끌어올림인가, 새 정보인가</h2>
+<ul>
+<li><strong>마지막 층이 최적이 된다는 주장은 지지됩니다.</strong> PEspatial G의 마지막 층 − 최적 층은 DAVIS 0.0, ADE 0.4(최적 층 번호 50/50, 49/50)이고, PEcore G의 14.0과 2.9에서 사라집니다(표 13, 그림 16). 깊이는 0.275(마지막)와 0.262(최적, L46)로 최적과 마지막 차이가 0.013으로 줄지만 <strong>PEcore G의 최적 0.249보다 나쁩니다</strong>(마지막 기준 0.026, 10%).</li>
+<li><strong>그러나 정렬은 단순한 끌어올림이 아닙니다.</strong> PEspatial G의 ADE20k 49.3은 PEcore G의 <strong>최적 층 41.5를 7.8점 넘고</strong>, DAVIS 61.5는 PEcore G의 최적 56.8을 4.7점 넘습니다. SAM 2.1 마스크 로짓이라는 <strong>새 교사</strong>에서 온 정보입니다(저자도 &quot;SAM만으로는 추적만 좋아지고 나머지는 떨어지며 둘을 합쳐야 한다&quot;고 적습니다, §5.2, 그림 16). 반대로 깊이는 최적보다 나빠져 깊이 정보 일부는 새 정렬에서 손실입니다.</li>
+<li><strong>언어 쪽도 같습니다.</strong> 표 10(1,024 토큰)에서 PElang G − PEcore G(기준선 층 탐색 포함)는 OCR 평균 +11.6(72.4 대 60.8), VQA +4.8, 캡션 +7.6, grounding +4.7, 영상 +6.0이고 비짝지음 z는 10개 벤치마크 모두 구분됩니다(z 3.2–31). 정렬 데이터에 문서·차트가 포함돼서(저자도 &quot;OCR Q&amp;A 같은 mix에 있던 도메인은 PEcore 최적 층보다도 크게 올랐다&quot;, §4.1 Effects) &quot;최적 층이 이미 갖고 있던 것을 끌어올림&quot;만이 아닙니다. 반면 정렬 데이터에 <strong>없는</strong> grounding이 올라간 것(그림 13)이 &quot;끌어올림&quot; 가설을 지지하는 증거로, 이쪽이 더 깨끗한 근거입니다. 정렬 데이터에 grounding이 없다는 것은 저자 서술이며 우리가 데이터를 확인한 것은 아닙니다.</li>
+<li><strong>정렬 단계는 단일 실행입니다.</strong> 표 9, 그림 13, 그림 16 모두 시드·구간이 없습니다.</li>
+</ul>
+<h3>5.1 표 14·15(끝단 미세조정과 시스템 수준 검출)</h3>
+<ul>
+<li>표 14에서 PEspatial G − PEcore G: LVIS box +2.3, COCO box +0.8. PEspatial G − DINOv2-g: LVIS +2.7, COCO +0.6. PEspatial G − SigLIP2-g: LVIS +1.3, COCO +0.7. 모델마다 학습 에폭이 다릅니다(표 24: PEcore G 75 에폭, PEspatial G 36 에폭, DINOv2-g 36, SigLIP2-g 75, DINOv2-L 100). 한 번 실행이라 COCO의 +0.6–0.8은 시드 분산 없이는 구분되지 않습니다.</li>
+<li>표 15의 66.0 box AP는 v2에서 EVA02-L(CoDETR) 65.9에 <strong>+0.1</strong>이고 TTA(다중 스케일 포함)를 쓰며 TTA 없이는 65.2입니다(표 25). 비교 대상 행의 TTA 여부는 인쇄되지 않았습니다. &quot;새 SOTA&quot;는 이 표본 크기·한 번 실행에서는 동률입니다.</li>
+</ul>
+<h2>6. 표 10 비교의 통계(PElang G 대 가장 강한 기준선)</h2>
+<p>n 가정: ChartQA 2,500, DocVQA 5,349, InfoVQA 2,801, AI2D 3,088, TextVQA 5,000, OK-VQA 5,046, POPE 9,000, VQAv2 214,354, VideoMME 2,700, MVBench 4,000. STAR, TGIF-QA, EgoSchema, PerceptionTest와 CIDEr 항목은 문항 수가 확실하지 않거나 이항 모형이 아니라 제외했습니다. DocVQA·InfoVQA는 ANLS, ChartQA는 관대한 정확도라 이항 근사가 거칠고, VQAv2는 논문이 어느 부분집합을 썼는지 모르니 z가 과대일 수 있습니다. <strong>비짝지음 z는 같은 문항을 평가하는 짝지음 검정보다 보수적</strong>이라(차이를 과소평가) &quot;구분 안 됨&quot;이 실제보다 많이 나올 수 있습니다.</p>
+<p><img src="figures/own_table10_z.png" alt="표 10의 z" /></p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>구분되는 벤치마크</th>
+<th>구분되지 않는 벤치마크</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PElang G(448, 1,024 토큰) 대 SigLIP2-so(512)</td>
+<td>ChartQA +8.4, DocVQA +15.1, InfoVQA +9.3, AI2D +3.7, POPE +1.1, MVBench +2.4 (6/10)</td>
+<td>TextVQA +0.4, OK-VQA −0.6, VQAv2 0.0, VideoMME +1.8 (4/10)</td>
+</tr>
+<tr>
+<td>PElang G(336, 576) 대 SigLIP2-so(384)</td>
+<td>ChartQA +7.8, DocVQA +15.3, InfoVQA +5.9, AI2D +3.0, VideoMME +3.2, MVBench +3.4, VQAv2 <strong>−0.3</strong>(z −2.5) (7/10)</td>
+<td>TextVQA −1.3, OK-VQA −1.2, POPE +0.4</td>
+</tr>
+<tr>
+<td>PElang G 대 AIMv2-3B(1,024)</td>
+<td>8/10</td>
+<td>OK-VQA +1.4, MVBench +0.7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>PElang G의 우위는 <strong>OCR·차트·문서 계열(ChartQA, DocVQA, InfoVQA)에 집중</strong>되어 있습니다. 일반 VQA 계열(TextVQA, OK-VQA, VQAv2)은 SigLIP2와 구분되지 않거나 576 토큰에서는 SigLIP2가 앞섭니다. 이 우위가 정렬 데이터에 문서가 포함된 것과 겹칩니다.</li>
+<li>표 10의 <strong>인코더 사전학습 데이터와 정렬 데이터가 통제되지 않았습니다.</strong> 하네스(새 2층 MLP + 2.6M 시각 QA 학습, §4.2)는 모든 인코더에 같지만, PElang은 하네스에 들어가기 전에 이미 70M 샘플의 LLM 결합 정렬(저자는 &quot;사전학습보다 한 자릿수 적은 샘플&quot;)을 거쳤습니다. SigLIP2·AIMv2·InternViT는 자체 사전학습에서 디코더와 함께 학습되지만 데이터와 양이 다릅니다. 즉 이 표는 &quot;같은 계산량의 인코더 사전학습 방법 비교&quot;가 아니라 &quot;정렬 단계를 거친 인코더 대 그렇지 않은 인코더 비교&quot;입니다.</li>
+<li>표 12(시스템 수준)는 LLM, 데이터, 타일 수가 다른 모델끼리의 비교라 인코더 효과로 해석할 수 없습니다(저자는 test 분할을 쓴다고 적음).</li>
+</ul>
+<h2>7. 정렬 비용 산술</h2>
+<p>정렬이 &quot;사전학습 대비 작다&quot;는 주장(§4.1 Effects &quot;한 자릿수 적은 샘플&quot;)을 산술로 점검했습니다. 가정: 학습 FLOPs = 순전파 x 3, 텍스트 타워 0.47B x 72토큰, 정렬은 이미지 1장 1,024 토큰 + 텍스트 256 토큰에 Llama 3.2 3B(3.2B 근사), 영상·타일 제외. 사전학습의 해상도 일정은 G에 대해 공개되지 않아(표 18은 98→448) 모든 샘플이 98 px일 때와 448 px일 때를 상하한으로 뒀습니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사전학습 86B 샘플(G)</td>
+<td>64 ZFLOP(전부 98 px) ~ 1,078 ZFLOP(전부 448 px)</td>
+</tr>
+<tr>
+<td>언어 정렬 70M 샘플</td>
+<td>약 2.5 ZFLOP</td>
+</tr>
+<tr>
+<td>비율</td>
+<td><strong>0.23% ~ 3.9%</strong></td>
+</tr>
+<tr>
+<td>샘플 수 비율</td>
+<td>70M / 86B = 0.08%</td>
+</tr>
+<tr>
+<td>공간 정렬 300M 샘플(표 21)</td>
+<td>샘플 비율 0.35%</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;한 자릿수(10배) 적다&quot;는 보수적이고 실제로는 100배 이상 적습니다. 위 가정(특히 LLM과 인코더를 둘 다 학습하는 계산)이 틀려도 결론은 바뀌지 않습니다. 해상도 일정이 비공개이므로 범위로만 읽어야 합니다.</p>
+<h2>8. 남은 것 (이 맥에서 하지 않음)</h2>
+<ul>
+<li>탐침 점수 SE를 얻는 부트스트랩, 층별 점수의 인접 상관, 층 선택을 별도 분할에서 하는 재평가는 모델 추론이 필요해 후속 재현 후보(워크스테이션)로 남깁니다.</li>
+<li>표 10의 문항별 결과가 공개되지 않아 짝지음 검정(McNemar)은 못 했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>facebookresearch/perception_models</code>(Apache-2.0, 커밋 <code>3e352cc</code>, 2025-12-18, clone 48 MB)를 <code>repo/</code>에 얕게 받아 <strong>정적으로만</strong> 읽었습니다(실행, import, 설치, 체크포인트 다운로드 안 함). 파일 위치는 모두 저장소 기준 경로입니다.</p>
+<h2>1. 공개된 것과 없는 것</h2>
+<table>
+<thead>
+<tr>
+<th>논문 요소</th>
+<th>코드 위치</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PEcore/Lang/Spatial 모델 정의와 설정</td>
+<td><code>core/vision_encoder/pe.py</code>, <code>config.py</code></td>
+<td>있음</td>
+</tr>
+<tr>
+<td>제로샷 분류·검색 평가(CLIP Benchmark 확장)</td>
+<td><code>apps/pe/clip_benchmark/</code>, <code>apps/pe/docs/evaluation.md</code></td>
+<td>있음</td>
+</tr>
+<tr>
+<td>PLM 학습(투영기 warmup + 전체 미세조정)</td>
+<td><code>apps/plm/</code> (<code>train.py</code>, <code>configs/stage_1–3/</code>)</td>
+<td>있음(데이터 혼합은 &quot;논문 표 A1 참고&quot;로만 안내)</td>
+</tr>
+<tr>
+<td>검출·분할 끝단 미세조정(ViTDet, DETA)</td>
+<td><code>apps/detection/</code></td>
+<td>있음(표 14, 15 설정)</td>
+</tr>
+<tr>
+<td><strong>층별 프로빙 스윕</strong>(그림 8–13, 표 13)</td>
+<td></td>
+<td><strong>없음</strong> (<code>forward_features(layer_idx=)</code>로 한 층을 꺼내는 인터페이스만 있음)</td>
+</tr>
+<tr>
+<td><strong>공간 정렬 학습</strong>(식 2, 식 3, SAM 2.1 마스크 로짓, MaskFeat)</td>
+<td></td>
+<td><strong>없음</strong>(<code>mask_logit</code>, MaskFeat 해당 구현을 찾지 못함. 학습 루프도 없음)</td>
+</tr>
+<tr>
+<td><strong>언어 정렬의 표 9·표 10 하네스</strong>(20M 절제, 2.6M SFT 12.5K 스텝)</td>
+<td></td>
+<td><strong>없음</strong>(PLM 학습 구성은 표 10 하네스와 다름)</td>
+</tr>
+<tr>
+<td>층별 탐침 헤드(어텐션 탐침, DPT, Mask R-CNN FPN, DAVIS 라벨 전파)</td>
+<td><code>apps/detection</code>에 Mask R-CNN 구성만</td>
+<td>대부분 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 ↔ 코드 차이 (D1–D8)</h2>
+<p><strong>D1. 층 스윕 코드 없음.</strong> 그림 8·9·11–13, 표 13의 결과를 재현할 스크립트가 없습니다. <code>README.md</code>와 <code>apps/pe/README.md</code>는 <code>model.forward_features(image, strip_cls_token=True)  # pass layer_idx=&lt;idx&gt; to get a specific layer's output</code>만 안내합니다. 이 분석의 핵심 주장(층 선택)은 <strong>논문 표와 그림만이 출처</strong>입니다.</p>
+<p><strong>D2. 공간 정렬 학습 코드 없음.</strong> 식 2(<code>L_core</code>), 식 3(<code>L_loc</code>), 온도 20, 24K 스텝(표 21–23)은 논문에만 있고 코드에는 없습니다. 공개된 것은 체크포인트(<code>PE-Spatial-G14-448</code>)와 검출 구성뿐입니다. README는 증류한 작은 PE-Spatial(T/S/B/L)을 &quot;쌍 코사인 유사도와 직접 증류의 혼합&quot;으로 학습했고 &quot;자세한 내용은 곧 공개&quot;라고 적는데, 이 작은 모델들은 <strong>논문에 없습니다</strong>(ADE 27.6–48.1, DAVIS 55.0–60.6 값은 README에만 있음).</p>
+<p><strong>D3. 층 번호 규약.</strong> 논문은 1부터 세고(&quot;layer 47&quot;, &quot;layer 41 (it is layer 40 when written with indexing from 0)&quot;, B.3.1), 코드의 <code>layer_idx</code>는 0부터 세며 음수를 허용합니다(<code>stop_idx = (layers + layer_idx) % layers</code>, <code>core/vision_encoder/pe.py</code>). <code>truncate(layer_idx)</code>는 <code>layers = ((layers + layer_idx) % layers) + 1</code>로 그 층까지 남깁니다. 논문의 &quot;층 47&quot;을 <code>forward_features(layer_idx=47)</code>로 부르면 <strong>48번째 층</strong>을 꺼냅니다(0-기반이므로 46이 47번째). B.2의 &quot;마지막부터 −1, −2, −4, ...&quot;는 파이썬 음수 인덱스와 같은 방식이라 −4가 47번째 층(50층 모델에서)입니다.</p>
+<p><strong>D4. 층 특징에 정규화를 거치는가.</strong> 코드의 <code>forward_features</code>는 <code>norm: bool = False</code>가 기본이라 <code>ln_post</code> 없이 <strong>잔차 흐름 원본</strong>을 줍니다. 반면 <code>forward</code>는 <code>norm=True</code>로 호출해 마지막 층에 <code>ln_post</code>를 붙입니다. PE-Lang·PE-Spatial 구성은 <code>pool_type=&quot;none&quot;</code>, <code>use_ln_post=False</code>, <code>output_dim=None</code>이고(<code>config.py</code>), PLM 구성도 <code>use_ln_post: false</code>입니다. 논문은 탐침한 중간 층 특징에 LN을 적용했는지, PElang이 <code>ln_post</code>를 버렸는지 적지 않습니다. 층 특징을 다른 용도(로봇 정책 입력 등)로 쓸 때 정규화 여부가 달라지면 결과가 달라질 수 있어 <strong>인용·재현 시 명시가 필요</strong>합니다.</p>
+<p><strong>D5. 언어 정렬의 정규화 값.</strong> 논문 §4.1은 LayerScale과 DropPath를 썼다고만 적고 값을 쓰지 않습니다. PLM 구성은 <code>ls_init_value: 0.1</code>, <code>drop_path: 0.1</code>(stage 2·3, 인코더·LLM 모두 unfrozen)이고 stage 1(투영기 warmup)은 인코더 고정이라 둘 다 없습니다. 반면 공간 정렬은 DropPath 0.4, LayerScale 0.1입니다(표 21). 값 자체는 코드에서 확인되지만 이 구성이 표 9의 20M 절제에 쓰인 것인지는 알 수 없습니다.</p>
+<p><strong>D6. PE-Lang의 층 수.</strong> G: 47층(코드 <code>PE-Lang-G14-448</code>, <code>layers=47</code>)으로 논문 &quot;마지막 3층 버림&quot;과 <strong>일치</strong>합니다. L: <code>layers=23</code>(24층에서 1층 버림)이며 논문 본문은 G만 설명하고 L은 &quot;[21]을 보라&quot;고 합니다. PLM stage 1은 <code>PE-Core-G14-448</code>(또는 L의 336→448 보간) 체크포인트를 <code>layers: 47</code>로 잘라 쓰고 stage 2·3에서 인코더를 푸는 구조라 논문 서술과 맞습니다. PLM 8B는 stage 2 35,000 스텝(최대 16 타일), stage 3 21,000 스텝(36 타일)입니다.</p>
+<p><strong>D7. 모델 설정 일치.</strong> <code>PE-Core-G14-448</code>은 폭 1536, 50층, 16헤드, <code>mlp_ratio = 8960/1536</code>, 출력 1280이고 텍스트 24층 폭 1280, 20헤드로 표 4·17과 <strong>일치</strong>합니다(<code>use_cls_token</code>은 G에서 꺼짐, 표 17의 Class Token ✗). 파라미터 산술(<code>03</code> §1)도 맞습니다. PE-Spatial-L/B/S/T는 &quot;LayerScale 없음&quot;이라고 주석이 있어 G(LayerScale 0.1)와 다릅니다.</p>
+<p><strong>D8. README의 수치는 논문 표와 같습니다.</strong> PE-Lang G: DocVQA 84.4, InfoVQA 48.3, TextVQA 75.2, MVBench 52.4, PerceptionTest 56.0, EgoSchema 62.0, PE-Lang L: 81.9, 46.4, 73.0, 52.3, 54.7, 59.8은 표 10(1,024 토큰, Llama 3.1 8B)의 해당 열과 일치합니다. PE-Spatial G: ADE20k 49.3, DAVIS 61.5, LVIS 54.2/49.3, COCO 66.0은 표 13–15와 일치합니다. 다만 이 값은 <strong>저자 자체 보고를 다시 옮긴 것</strong>이라 독립 재현이 아닙니다.</p>
+<p><strong>라이선스(코드와 가중치).</strong> 코드는 Apache-2.0(<code>LICENSE.PE</code>), PE 체크포인트(HF)는 Apache-2.0 태그입니다. <code>apps/plm</code>의 PLM 가중치와 코드는 FAIR Noncommercial Research License(<code>LICENSE.PLM</code>)이고 PE Video Dataset은 CC BY-NC 4.0(HF 태그)입니다.</p>
+<h2>3. 주장 검증 (C1–C11)</h2>
+<p>판정 기호: <strong>지지</strong>(우리 재계산·대조가 일치하고 근거가 충분), <strong>조건부</strong>(범위를 좁혀야 성립), <strong>약함</strong>(이 자료로는 판단 불가), <strong>반대</strong>(자료가 반대).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>대조 학습 인코더의 최적 층이 마지막이 아니고 마지막 층 성능이 크게 떨어진다(§3, 그림 8, 표 13)</td>
+<td><strong>지지</strong></td>
+<td>PEcore G: DAVIS −14.0, ADE −2.9, NYU RMSE +0.060(마지막 − 최적). SE의 수 배라 선택 편향(<code>03</code> §3)으로 설명되지 않음. 단 현상 크기는 모델마다 다름(CLIP-L: 2.3/1.1, DINOv2-g: 0.0/0.3)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>PEcore 중간 층이 AIMv2(언어), DINOv2(공간)에 필적(§3, 초록·결론)</td>
+<td><strong>조건부</strong></td>
+<td>시각 Q&amp;A는 AIMv2에 −2.2, grounding·추적은 DINOv2에 −1.9, −1.7, 검출은 +0.3 AP(동률). <strong>ADE20k는 DINOv2-g보다 −7.2</strong>(41.5 대 48.7, 표 13). &quot;과제에 따라 같거나 낮다&quot;로 인용</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>사전학습 레시피가 최적 층 성능을 약 10 mAP 올리고 마지막 층은 정체(§3, 그림 9)</td>
+<td><strong>지지(단일 실행)</strong></td>
+<td>+9.6, +0.4로 재계산 일치. 단계별 한 번 실행·구간 없음. 3·4단계 하락과 7단계 이후 증분은 판단 불가</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>순수 CLIP이 하류 과제에서 <strong>확장된다</strong>(그림 11–12, &quot;[31]의 반대&quot;)</td>
+<td><strong>약함</strong></td>
+<td>점 4개(S/B/L/G)이고 G는 일정이 달라 &quot;estimate&quot;라고 저자가 적음. 마지막 층은 정체(저자도 인정). 인용 시 &quot;최적 층 기준, 4점, G는 다른 일정&quot;</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>33층부터 전역 토큰이 나타나 추적 최적 층(32)을 설명(§5.1, 그림 14)</td>
+<td><strong>약함</strong></td>
+<td>어텐션 지도의 시각 관찰이고 정량 정의가 없음. vit_registers 분석에서 같은 현상의 정의가 노름 임계값에 의존함을 확인. 한 모델·한 이미지 예시</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>정렬 튜닝 뒤 마지막 층이 최적이 된다(그림 13, 16, 표 13)</td>
+<td><strong>지지(단일 실행)</strong></td>
+<td>PEspatial G 마지막 − 최적: DAVIS 0.0, ADE 0.4. 단 깊이는 최적도 PEcore 최적보다 나쁨(0.262 대 0.249)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>정렬은 PEcore 최적 층의 특징을 끌어올리는 것이다(§4, §5)</td>
+<td><strong>조건부</strong></td>
+<td>grounding(정렬 데이터에 없음)이 오른 것은 지지. 그러나 OCR은 PEcore 최적(62.1)을 넘어 72.4(정렬 데이터에 문서 포함), ADE20k는 41.5 → 49.3(SAM 교사). &quot;끌어올림 + 새 정렬 데이터·교사의 정보&quot;로 인용</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>PElang이 모든 인코더를 큰 폭으로 넘는다(표 10, 11)</td>
+<td><strong>조건부</strong></td>
+<td>OCR·차트·문서에서는 SigLIP2 대비 ChartQA +8.4, DocVQA +15.1, InfoVQA +9.3(구분됨). 일반 VQA(TextVQA, OK-VQA, VQAv2)와 VideoMME는 구분되지 않음(<code>03</code> §6). 인코더 사전·정렬 데이터 비통제</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>PEspatial G가 COCO box AP 66.0으로 SOTA(표 15)</td>
+<td><strong>약함</strong></td>
+<td>EVA02-L(CoDETR) 65.9에 +0.1, TTA 포함(TTA 없이 65.2), v1은 65.5였음. 단일 실행</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>정렬은 사전학습보다 한 자릿수 적은 샘플/FLOPs로 된다(§4.1)</td>
+<td><strong>지지</strong></td>
+<td>샘플 0.08%(70M/86B), FLOPs 0.2–3.9%(가정 하, <code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>층은 평가 집합과 분리된 자료에서 선택되었다(암묵)</td>
+<td><strong>반대</strong></td>
+<td>그림 8, 표 13, 표 9, 표 10, NYU 에폭 모두 평가 집합에서 최대값을 고름(<code>03</code> §3). 별도 검증 분할이나 보류 자료 없음</td>
+</tr>
+</tbody>
+</table>
+<p>코어 인코더(§2)의 나머지 표(표 6–8 영상·강화 학습 결과, 표 27의 영상 데이터 스케일링)는 이 분석의 범위 밖이라 점검하지 않았습니다. 표 5의 평균 열은 재계산이 일치합니다(<code>03</code> §2.4).</p>
+<h2>4. 인용할 때의 단서 요약</h2>
+<ol>
+<li>&quot;중간 층이 더 좋다&quot;는 큰 효과(수 점)는 믿어도 되지만, &quot;AIMv2·DINOv2에 필적한다&quot;는 과제 선택에 의존합니다(분할 제외, 시각 Q&amp;A·grounding·추적은 약간 낮음).</li>
+<li>모든 층 선택(그림 8, 표 9, 표 10의 기준선, 표 13)이 평가 집합에서 이뤄졌고 시드·구간이 없습니다. 1점 안팎의 차이는 인용하지 마세요.</li>
+<li>정렬 튜닝 효과에는 새 데이터·새 교사의 기여가 섞여 있습니다.</li>
+<li>층별 스윕 코드와 공간 정렬 코드가 없어 독립 재현이 불가능합니다. 체크포인트로 <code>forward_features(layer_idx=)</code>를 부를 수 있으나 층 번호 규약(D3)과 정규화(D4)를 확인해야 합니다.</li>
+</ol>
+</section></body></html>
