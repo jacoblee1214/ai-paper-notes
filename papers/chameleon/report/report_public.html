@@ -1,0 +1,901 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chameleon 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Chameleon (arXiv:2405.09818) 분석 리포트</h1>
+<p class="meta">Chameleon Team(FAIR at Meta) · 학회 표기 없음 (arXiv, ICLR·ICML·NeurIPS 2024–2026 공식 목록 확인 2026-12-25) · 분석 판 arXiv v2(2025-03-21) · 논문 라이선스 CC BY 4.0 · 인쇄된 표와 그림 벡터에서 읽은 곡선의 재계산, 공식 추론 코드·평가 프롬프트 정적 대조(모델 추론 없음) · 분석일 2026-12-25</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>안정화 요소별 필요성은 그림 5·6에서 확인되지 않습니다.</strong> 최종 레시피로 7B 약 643k, 34B 약 600k 단계를 발산 없이 학습한 것(그림 6a)만 직접 보입니다. QK-norm 없는 7B 곡선은 약 120k 단계 이후 손실이 0.005에서 0.024로 서서히 벌어질 뿐이고, 드롭아웃 유무에서는 드롭아웃 쪽 손실이 0.03 높습니다. 발산은 34B 노름 재배치 없는 곡선(약 5.3k 단계) 하나뿐이고 z-loss의 절제는 없습니다 (<code>03</code> §1).</li>
+<li><strong>본문 60.4%(Gemini-Pro 대비)는 표 11 전체 58.8%가 아니라 혼합 입력 부분집합 441개의 값입니다.</strong> 표 11–14의 모든 행은 재계산과 일치하고 양 판 동일합니다 (<code>03</code> §3.1).</li>
+<li><strong>GPT-4V+ 대비 51.6%는 &quot;대등&quot;입니다.</strong> 구간 [49.1, 54.1], 승 375 대 패 342(p=0.23). 이미지가 입력에 있는 441개에서는 47.3%이고 GPT-4V 계열의 혼합 대 텍스트만 차이는 −7점입니다 (<code>03</code> §3.2).</li>
+<li><strong>평가자 일치는 낮습니다.</strong> 과제 충족의 전원 일치 43.6%, 상대 평가 28.6–35.4%, Fleiss κ 추정 0.14–0.31. 평가자 인원수는 논문에 없습니다 (<code>03</code> §3.4).</li>
+<li><strong>표 6의 &quot;Llama-2 70B 대비 5/8&quot;은 맞지만 Holm 후 유의한 우위는 둘뿐</strong>이고 HellaSwag는 유의하게 낮으며, 학습 토큰이 4.6배 많은 비교입니다 (<code>03</code> §5).</li>
+<li><strong>공개 저장소:</strong> 평가 프롬프트는 논문과 정확히 일치(1,048/441/607), 응답·평가자 데이터와 학습 코드는 없습니다. 코드의 입력 이미지는 중앙 자르기이고 논문 SFT는 패딩입니다 (<code>04</code> D1, D7, D8, D9).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>학습과 평가는 공개 자료로 재현할 수 없습니다(학습 코드, 응답, 평가자 데이터 비공개, 9.2T 토큰과 A100 4.28M GPU 시간 규모).</li>
+<li>이 분석은 인쇄된 표와 그림에서 읽은 값의 재계산이고 모델 추론, 학습, 시뮬레이션, API 호출, 설치, 가중치 다운로드는 없습니다. 최대 RSS 14 MB입니다.</li>
+<li>텍스트 벤치마크 분할 크기와 Fleiss κ의 주변 분포는 가정입니다(문서에 표시).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Chameleon (arXiv:2405.09818)</h1>
+<p><em>Chameleon: Mixed-Modal Early-Fusion Foundation Models</em> (Chameleon Team, FAIR at Meta; 저자 목록은 기여 절에 분야별로 나열, 마지막 프로젝트 리드 Gargi Ghosh, Luke Zettlemoyer). 분석 판은 arXiv <strong>v2</strong>(2025-03-21, 최신, 총 27쪽, 본문 18쪽, 나머지는 참고문헌·부록)입니다. 분석일 2026-12-25.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>학회 표기 없음 (arXiv).</strong> 2026-12-25에 ICLR 2024·2025·2026, ICML 2024·2025·2026, NeurIPS 2024·2025·2026의 공식 목록 JSON(<code>&lt;학회&gt;/static/virtual/data/&lt;학회&gt;-&lt;연도&gt;-orals-posters.json</code>)을 받아 제목이 Chameleon으로 시작하는 항목과 &quot;mixed-modal&quot;, &quot;early-fusion&quot; 키워드 항목을 찾았으나 이 논문은 없었습니다(같은 이름의 무관한 논문만 있음: ICLR 2024 &quot;Chameleon: Increasing Label-Only Membership Leakage…&quot;, ICML 2025 &quot;Chameleon: A Flexible Data-mixing Framework…&quot;). Crossref 제목 검색에도 없습니다. 확인 뒤 JSON은 지웠습니다. 저자 표기는 &quot;Chameleon Team&quot; 단일입니다.</li>
+<li><strong>v1 → v2 (2024-05-16 → 2025-03-21):</strong> 두 판 텍스트를 정규화해 비교했을 때 차이는 오탈자 수정(mixed-model → mixed-modal), Swin v2 인용 추가(Liu et al. 2022), &quot;비슷한 안정화 시도가 Lu et al. 2023(Unified-IO 2)에서 동시에 발견됐다&quot;는 문장과 참고문헌 두 건뿐입니다. <strong>수치는 그대로입니다</strong>(본문 60.4%, 표 6, 표 11–14 포함). 따라서 아래 모순은 v1부터 있던 것입니다.</li>
+<li>공식 코드는 추론 코드와 평가 프롬프트뿐입니다(<code>facebookresearch/chameleon</code>, 커밋 <code>dbbe47f</code>, 2024-07-29, Chameleon Research License). 학습 코드는 없습니다(<code>04</code>).</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>기존 멀티모달 모델은 모달리티마다 인코더·디코더를 따로 둡니다(late fusion). 저자들은 이미지를 이산 토큰으로 바꿔 <strong>텍스트와 같은 어휘의 한 Transformer</strong>를 처음부터 섞어 학습하는 early fusion이 이미지와 텍스트가 임의 순서로 섞인 문서를 이해하고 생성하게 한다고 주장합니다. 주장 다섯 가지(§1, 초록):</p>
+<ol>
+<li>이 방식은 <strong>최적화 안정성과 스케일링</strong>이 어려운데, QK-norm, 노름 재배치(34B), 드롭아웃(7B), z-loss로 안정적으로 학습했다(§2.3). 34B를 Llama-2의 5배 토큰으로 학습했다.</li>
+<li>텍스트 벤치마크에서 Llama-2를 넘고 Mixtral 8x7B·Gemini-Pro와 경쟁한다(§5.1).</li>
+<li>이미지 캡션·VQA에서 Flamingo, IDEFICS, Llava-1.5를 넘는 SOTA다(§5.2).</li>
+<li><strong>혼합 모달 장문 생성</strong>의 사람 평가(1,048 프롬프트)에서 Gemini-Pro(+이미지) 60.4%, GPT-4V(+이미지) 51.6%로 선호된다(§1, §4).</li>
+<li>안전 튜닝으로 안전 응답 99.7%(34B)다(§4.4).</li>
+</ol>
+<h2>2. 방법</h2>
+<h3>2.1 토큰화 (§2.1)</h3>
+<ul>
+<li><strong>이미지:</strong> Make-A-Scene(Gafni et al. 2022) 기반으로 새로 학습한 VQ 토크나이저. 512×512 이미지를 <strong>1,024 토큰</strong>(코드북 8,192)으로 바꿉니다. 라이선스 이미지만 쓰고 얼굴 포함 이미지를 2배 가중. <strong>글자가 많은 이미지의 복원이 약해 OCR 성능의 상한</strong>이라고 저자가 한계로 적습니다.</li>
+<li><strong>텍스트:</strong> BPE 어휘 65,536(이미지 코드북 8,192 포함). 이미지는 BOI/EOI 같은 특수 토큰으로 감쌉니다(코드에서 <code>&lt;racm3:break&gt;</code>, <code>&lt;eoss&gt;</code>, <code>04</code> D6).</li>
+</ul>
+<h3>2.2 사전학습 (§2.2–2.3, 표 1·2)</h3>
+<ul>
+<li>구조는 Llama-2(RMSNorm, SwiGLU, RoPE)이고 컨텍스트 4k. 7B는 MHA, 34B는 GQA(표 1).</li>
+<li><strong>데이터(1단계, 학습의 80%):</strong> 텍스트 2.9T 토큰(Llama-2 + CodeLlama 사전학습 데이터), 텍스트-이미지쌍 1.4B쌍 = 1.5T 토큰, 텍스트·이미지 교차 문서 400B 토큰. 텍스트-이미지쌍은 50%에서 이미지를 텍스트 앞에 둡니다(캡셔닝). <strong>2단계(마지막 20%):</strong> 1단계 데이터 비중을 50%로 낮추고 고품질 데이터와 지시 튜닝 세트의 필터링된 부분집합을 섞습니다.</li>
+<li>학습: AdamW(β1 0.9, β2 0.95, ε 1e-5), 4,000 단계 워밍업 후 지수 감쇠, 최대 학습률 1e-4(표 1), 가중치 감쇠 0.1, 그래디언트 클리핑 1.0. 배치 2^23(약 8M) 토큰(7B), 3×2^22(약 12M) 토큰(34B). <strong>2.1 에폭, 총 9.2T 토큰.</strong> A100 80GB로 7B 856,481 GPU 시간(1,024 GPU), 34B 4,282,407 GPU 시간(3,072 GPU)(표 2).</li>
+<li><strong>안정화(§2.3, 이 논문의 기술적 중심):</strong> (i) 표준 Llama 구조가 학습 중반 이후 느린 노름 증가로 발산했다고 하며, 원인을 &quot;모든 가중치를 모달리티끼리 공유하므로 엔트로피가 다른 모달리티가 softmax의 이동 불변성 <code>softmax(z)=softmax(z+c)</code>를 이용해 서로 경쟁하며 노름을 키운다&quot;고 설명합니다. (ii) <strong>QK-Norm</strong>(질의·키에 layer norm, Dehghani 외 2023). (iii) 7B는 <strong>드롭아웃</strong>(어텐션·FFN 뒤 0.1)도 필요했고, (iv) 34B는 드롭아웃과 안 맞아 <strong>Swin 식 노름 재배치</strong>(<code>h = x + attn_norm(attn(x))</code>, <code>out = h + ffn_norm(ff(h))</code>)를 썼습니다. (v) 마지막 softmax에는 <strong>z-loss</strong> <code>10^-5 · log² Z</code>를 손실에 더합니다(Chowdhery 외 2022, Wortsman 외 2023). 근거는 그림 5·6의 곡선입니다(<code>03</code> §1).</li>
+</ul>
+<h3>2.3 정렬(SFT) (§3, 표 3)</h3>
+<ul>
+<li>데이터: 텍스트(Llama-2 SFT) 1.6M, 코드 14.1K, 시각 대화 15.6K, 이미지 생성 64.3K(미적 점수 6 이상 중 512×512에 가까운 상위 64K), 교차 생성 16.9K, 안전 95.3K. 총 약 1.10B 토큰, 이미지 약 113K장입니다(<code>03</code> §2).</li>
+<li>학습률 1e-5 코사인, 배치 128, 시퀀스 4096, 답변 토큰에만 손실, 드롭아웃 0.05, 사전학습과 같은 z-loss. <strong>모달리티 균형</strong>이 중요하다고 하나 절제는 없습니다. 프롬프트의 이미지는 테두리 패딩으로 크기를 맞추고 답변의 이미지는 중앙 자르기(<code>04</code> D7).</li>
+</ul>
+<h3>2.4 평가 (§4–5)</h3>
+<ul>
+<li><strong>혼합 모달 사람 평가(§4):</strong> 외부 업체가 모은 프롬프트 1,048개(혼합 입력 441, 텍스트만 607, 12개 범주). 기준선은 GPT-4V, Gemini Pro와 이 둘에 DALL-E 3 이미지를 붙인 GPT-4V+, Gemini+. 절대 평가(질문별 3명)와 상대 평가(응답 순서 무작위, 3명 다수결).</li>
+<li>벤치마크(§5): 텍스트(표 6, 사전학습 모델), 이미지→텍스트(표 7). <strong>이미지 생성의 정량 평가(FID, CLIP 점수, GenEval)는 없습니다.</strong></li>
+</ul>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>이 분석에서 본 곳</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>안정화 기법의 필요</td>
+<td>§2.3, 그림 5·6</td>
+<td><code>03</code> §1</td>
+</tr>
+<tr>
+<td>토큰·GPU 시간</td>
+<td>표 1·2, §2.3</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>사람 평가 승률·충족률</td>
+<td>§1, §4.2, 그림 9, 표 11–14</td>
+<td><code>03</code> §3</td>
+</tr>
+<tr>
+<td>평가자 일치</td>
+<td>§4.3, 그림 10, 표 4, 각주 3·4</td>
+<td><code>03</code> §3.4</td>
+</tr>
+<tr>
+<td>안전</td>
+<td>§4.4, 표 5</td>
+<td><code>03</code> §4</td>
+</tr>
+<tr>
+<td>텍스트·이미지→텍스트 벤치마크</td>
+<td>§5, 표 6·7</td>
+<td><code>03</code> §5</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5: 출력 노름과 QK-norm·드롭아웃 절제 곡선" /></p>
+<p class="cap">그림: 논문 그림 5(안정화 곡선). © 저자(Chameleon Team), CC BY 4.0, 출처 arXiv:2405.09818. 곡선은 `03` §1에서 PDF 벡터로 읽었음.</p>
+<p><img src="figures/paper_fig6.png" alt="논문 그림 6: 7B·34B 학습 곡선, 이미지 생성 없는 7B, 34B 노름 재배치" /></p>
+<p class="cap">그림: 논문 그림 6. © 저자(Chameleon Team), CC BY 4.0, 출처 arXiv:2405.09818.</p>
+<h2>4. 저자가 인정한 한계와 논문에 없는 것</h2>
+<ul>
+<li>인정: 토크나이저의 OCR 약점(§2.1), 평가 프롬프트가 크라우드소싱이라 실제 사용자 분포가 아님, OCR·인포그래픽 과제 제외, 기준선이 네이티브 혼합 모달 모델이 아님(§4.5).</li>
+<li><strong>논문에 없는 것:</strong> 이미지 생성 정량 지표, 시드·반복 실행, 안정화 요소별 절제의 완전한 격자(요소 하나씩 끄는 실험이 7B에서만 부분적으로 있음), 데이터 오염 점검, 평가자 인원수와 개인별 일치도, 이미지 샘플링 설정(classifier-free guidance 등. 공개 추론 코드에는 있음, <code>04</code> D5), 평가용 응답·판정 원자료.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구, 자료 표</h1>
+<h2>1. 계보: 이 논문이 이어받은 것과 바꾼 것</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문 §2·§6 인용)</th>
+<th>Chameleon에서 달라진 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지를 이산 토큰으로 바꿔 자기회귀로 생성</td>
+<td>DALL-E(Ramesh 외 2021), BEiT(Bao 외 2021), CM3(Aghajanyan 외 2022), CM3Leon(Yu 외 2023)</td>
+<td>같은 계열의 규모 확장(7B, 34B, 9.2T 토큰)과 텍스트 중심 벤치마크까지 경쟁(§6). 이전 모델들의 규모는 논문이 적지 않아 비교하지 않았습니다</td>
+</tr>
+<tr>
+<td>VQ 이미지 토크나이저</td>
+<td>Make-A-Scene(Gafni 외 2022)</td>
+<td>새로 학습(라이선스 이미지만), 512→1024 토큰, 코드북 8,192, 얼굴 2배 가중(§2.1)</td>
+</tr>
+<tr>
+<td>혼합 모달 스케일링 법칙</td>
+<td>Aghajanyan 외 2023(arXiv:2301.03728)</td>
+<td>법칙을 적용하지 않고 두 크기(7B, 34B)만 학습. 모달리티 간 &quot;경쟁&quot;을 안정성 문제로 해석</td>
+</tr>
+<tr>
+<td>Llama-2 구조</td>
+<td>Touvron 외 2023</td>
+<td>구조는 그대로, 안정화만 수정(QK-norm, 노름 재배치, z-loss, 드롭아웃)</td>
+</tr>
+<tr>
+<td>QK-norm, 출력 logit 표류, z-loss</td>
+<td>Dehghani 외 2023(ViT-22B), Wortsman 외 2023 <code>small_scale_proxies</code>, Chowdhery 외 2022(PaLM)</td>
+<td><strong>새 기법이 아니라 이 조합을 혼합 모달 설정에 적용</strong>한 것. 논문 §2.3은 이를 &quot;novel modifications&quot;라 부르지만 QK-norm과 z-loss는 위 선행 연구의 것</td>
+</tr>
+<tr>
+<td>노름 재배치(post-norm 계열)</td>
+<td>Swin Transformer(Liu 외 2021), Swin v2(2022)</td>
+<td>v2에서 Swin v2 인용 추가. 34B에서만 사용</td>
+</tr>
+<tr>
+<td>늦은 융합(late fusion)</td>
+<td>Flamingo(Alayrac 외 2022), LLaVA, IDEFICS</td>
+<td>대조군(§5.2 표 7). Chameleon은 별도 비전 인코더·디코더가 없다</td>
+</tr>
+<tr>
+<td>이해 데이터와 정렬</td>
+<td>LIMA(Zhou 외 2023), Llama-2-Chat 안전 데이터, Rainbow Teaming</td>
+<td>소량 고품질 SFT</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과의 관계</h2>
+<ul>
+<li><strong>Gemini(Gemini 외 2023)</strong>: 논문이 &quot;가장 비슷하다&quot;고 하는 모델입니다. 둘 다 이산 early fusion이지만 Gemini는 별도 이미지 디코더를 쓴다고 서술합니다(§6). 이 서술은 공개 기술 보고서에 근거한 것이어서 이번에 확인하지 않았습니다.</li>
+<li><strong>Transfusion(2408.11039, Meta, <code>../transfusion/</code>)</strong>: 같은 그룹이 이산 토큰 대신 <strong>연속 VAE 잠재 패치 + diffusion 손실</strong>로 한 Transformer에서 이미지를 만듭니다. 그쪽 분석은 같은 FLOPs에서 Transfusion이 FID에서 훨씬 낫다고 보고하되 대조군은 <strong>Meta가 공개한 Chameleon이 아니라 자체 재구현</strong>(같은 VAE에 양자화 층만 바꿈)이라는 점, 동등 FLOP에서 이미지 수가 4배 다르다는 점, 25점이 5개 모델 군집이라 구간이 넓다는 점을 적었습니다. 따라서 &quot;이산 토큰이 연속 패치보다 스케일링이 나쁘다&quot;는 근거는 <strong>Chameleon 논문이 아니라 Transfusion 쪽에 있고</strong>, Chameleon 논문 자체에는 이미지 생성의 정량 지표가 없습니다(<code>03</code> §1.5).</li>
+<li><strong>Emu3(2409.18869)</strong> 등 이후 이산 토큰 통합 모델과 Janus(158번, 이해용·생성용 인코딩 분리)는 <code>reading_list.md</code> 7축 목록에 있습니다. 이 분석에서는 읽지 않았고 비교하지 않았습니다.</li>
+<li><strong>공개 가중치</strong>: 논문 발표 뒤 Meta가 7B와 30B 가중치(Chameleon Research License, 비상업)를 공개했습니다(저장소 <code>chameleon/download_data.py</code>가 <code>7B,30B</code> 선택지를 둠). 논문의 &quot;34B&quot;와 저장소의 &quot;30B&quot;가 같은 모델인지는 설정 파일이 승인 뒤 다운로드라 확인하지 못했습니다(<code>04</code> D4).</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../small_scale_proxies/</code></td>
+<td>QK-norm과 z-loss의 출처 분석. 그쪽은 <code>log²Z</code> z-loss의 기울기 식(<code>(p−onehot)+2c·logZ·p</code>)과 &quot;qk-layernorm이 attention logit을 γ_qγ_k√d_h 이하로 묶는다&quot;는 식을 검산했고, 4.8B 발산을 최대 logit 추세로 예측한 한 건을 확인했습니다. Chameleon §2.3의 안정화 기법 둘은 이 논문에서 온 것이라 <strong>기법 자체의 효과는 그쪽이 더 직접적인 근거</strong>이고, Chameleon은 혼합 모달에서의 사용 사례입니다</td>
+</tr>
+<tr>
+<td><code>../transfusion/</code></td>
+<td>위 2절. 같은 Meta 그룹의 연속 대안과 동등 FLOP 비교의 한계</td>
+</tr>
+<tr>
+<td><code>../massive_activations/</code></td>
+<td>출력 노름·내부 활성의 크기 성장. Chameleon의 &quot;출력 노름이 발산을 예측한다&quot;(그림 5a)와 같은 계열의 관찰이나 정의와 측정이 다릅니다(마지막 층 출력 노름 대 특정 차원의 극단값)</td>
+</tr>
+<tr>
+<td><code>../eval_error_bars/</code></td>
+<td>평가 표준오차(CLT, 군집, 짝지은 차이). 이 분석의 <code>03</code> §3·§5의 구간 계산이 같은 기준을 따릅니다</td>
+</tr>
+<tr>
+<td><code>../llava/</code>, <code>../blip2/</code>, <code>../cambrian1/</code>, <code>../qwen2_vl/</code>, <code>../paligemma/</code></td>
+<td>late fusion 계열 VLM의 기준. Chameleon은 이들과 달리 이해 벤치마크(표 7)가 3개뿐이고 MMBench·MMMU 같은 최근 표준 벤치마크가 없습니다</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 논문 이후 확인·수정된 것(이 분석이 직접 확인한 범위만)</h2>
+<ul>
+<li>사람 평가 프롬프트 1,048개는 공식 저장소에 공개되어 있고 <strong>논문과 수·범주 분포가 정확히 일치</strong>합니다(<code>03</code> §6).</li>
+<li>모델 응답, 평가자 응답, 원 점수는 공개되지 않아 표 11–14와 그림 9·10은 재집계할 수 없습니다.</li>
+<li>안정화 요소별(특히 z-loss) 절제는 논문에도 저장소에도 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>이 문서의 계산은 모두 <code>analysis/*.py</code>로 다시 돌릴 수 있고 결과는 <code>*_results.json</code>에 있습니다. 논문 PDF의 인쇄된 표 값과 <strong>벡터 그림에서 읽은 곡선</strong>, 공식 저장소의 평가 프롬프트 파일만 썼습니다. 모델 추론, 학습, 몬테카를로 시뮬레이션, 가중치·이미지 다운로드, API 호출, 설치는 하지 않았습니다(실행마다 <code>tools/memguard.sh 1024</code>, 최대 RSS 14 MB, BLAS 스레드 1, 모두 1초 안쪽).</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>하는 일</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>figure_extract.py</code></td>
+<td>그림 5·6의 곡선 6패널을 PDF 벡터에서 읽음</td>
+<td><code>figure_curves.json</code></td>
+</tr>
+<tr>
+<td><code>stability_curves.py</code></td>
+<td>곡선으로 안정화 주장 점검(§1)</td>
+<td><code>stability_results.json</code></td>
+</tr>
+<tr>
+<td><code>figure10_extract.py</code></td>
+<td>그림 10(질문별 일치)과 그림 9a 막대 읽기</td>
+<td><code>figure10_results.json</code></td>
+</tr>
+<tr>
+<td><code>eval_check.py</code></td>
+<td>표 4·5·6·7·9–14, 산술(§2–§5)</td>
+<td><code>eval_results.json</code></td>
+</tr>
+<tr>
+<td><code>prompts_check.py</code></td>
+<td>공개 평가 프롬프트 1,048개 재집계(§6)</td>
+<td><code>prompts_results.json</code></td>
+</tr>
+<tr>
+<td><code>plot_figures.py</code></td>
+<td>자체 그래프 4장</td>
+<td><code>report/figures/own_*.png</code></td>
+</tr>
+</tbody>
+</table>
+<h2>0. 한눈에</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>안정화 그림(5·6)이 보여 주는 것</td>
+<td>QK-norm 없는 7B 곡선은 약 120k 단계 이후 손실이 <strong>서서히 벌어지는 정도</strong>(차이 0.005 → 0.024, 스파이크 한 번)이고 <strong>손실이 치솟는 발산은 곡선 안에 없으며</strong>, 드롭아웃 유무는 오히려 드롭아웃 쪽 손실이 0.03 높습니다. 발산이 그려진 것은 34B 노름 재배치 없는 곡선(약 5.3k 단계) 하나뿐이고 z-loss의 절제는 어디에도 없습니다</td>
+</tr>
+<tr>
+<td>2</td>
+<td>본문 60.4%(Gemini-Pro 대비)</td>
+<td>표 11 전체는 **58.8%**입니다. 60.4%는 혼합 모달 프롬프트 441개 부분집합의 값입니다(양 판 모두)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>GPT-4V+ 대비 51.6%</td>
+<td>95% 구간 [49.1, 54.1]에 50이 들어 <strong>&quot;대등&quot;이지 &quot;우위&quot;가 아닙니다</strong>. 혼합 입력 부분집합은 47.3%(구간 [43.3, 51.2])로 점추정이 50 아래</td>
+</tr>
+<tr>
+<td>4</td>
+<td>평가자 일치</td>
+<td>세 명이 모두 같은 응답은 승·무·패 28.6–35.4%, 과제 충족 43.6%. Fleiss κ 추정 0.14–0.31. 평가자 수는 보고되지 않음</td>
+</tr>
+<tr>
+<td>5</td>
+<td>표 6의 &quot;Llama-2 70B를 8개 중 5개 앞선다&quot;</td>
+<td>5/8은 맞지만 Holm 보정 뒤 유의한 우위는 SIQA와 ARC-E 두 개이고 HellaSwag는 유의하게 낮습니다. 학습 토큰이 약 4.6배 많은 비교입니다</td>
+</tr>
+<tr>
+<td>6</td>
+<td>산술(토큰, GPU 시간, 어휘, 이미지 토큰)</td>
+<td>9.2T 토큰, 600k 단계의 비중(55%, 80%), GPU 시간으로부터의 MFU 39–40%가 모두 맞음. 1단계 데이터 합 4.8T와 표 1의 4.4T는 안 맞음</td>
+</tr>
+<tr>
+<td>7</td>
+<td>평가 프롬프트 파일</td>
+<td>1,048 / 441 / 607과 12개 범주 수가 표 11–14의 N과 <strong>정확히 일치</strong></td>
+</tr>
+</tbody>
+</table>
+<h2>1. 안정화 근거: 그림 5·6의 곡선</h2>
+<h3>1.1 방법</h3>
+<p>그림 5(6쪽)와 6(7쪽)의 곡선은 벡터 선분입니다. 눈금 글자의 좌표로 보정해 6패널의 곡선(곡선당 66–835점)을 읽었습니다(<code>figure_extract.py</code>). 판독 오차는 눈금 글자 중심의 오차(약 0.5pt)이고 x로 수백 단계, y로 0.002–0.05입니다. 범례 표식의 색으로 곡선을 구분했고, 5a의 범례는 세 칸(&quot;w/ QK-norm and dropout&quot;, &quot;w/o dropout&quot;, &quot;w/o QK-norm or dropout&quot;)이라 가운데를 &quot;QK-norm 있음, 드롭아웃 없음&quot;으로 읽었습니다. <strong>모든 곡선은 학습 1회입니다.</strong> 부트스트랩 구간은 한 곡선 안의 시간 변동만 반영하고 실행 간(시드) 변동은 반영하지 못합니다.</p>
+<h3>1.2 그림 5a: 출력 노름 (<code>stability_results.json</code> S1)</h3>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>5k</th>
+<th>10k</th>
+<th>20k</th>
+<th>25k</th>
+<th>30k</th>
+<th>노름 10을 넘은 단계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QK-norm + 드롭아웃</td>
+<td>2.7</td>
+<td>4.5</td>
+<td>4.7</td>
+<td>4.7</td>
+<td>4.7</td>
+<td>없음(약 4.7에서 평탄)</td>
+</tr>
+<tr>
+<td>QK-norm, 드롭아웃 없음</td>
+<td>3.3</td>
+<td>6.9</td>
+<td>12.6</td>
+<td>22.2</td>
+<td>36.8(축 상한에서 잘림)</td>
+<td>약 15.4k</td>
+</tr>
+<tr>
+<td>QK-norm 없음, 드롭아웃 없음</td>
+<td>3.4</td>
+<td>10.6</td>
+<td>25.4</td>
+<td>30.9</td>
+<td>36.8(잘림)</td>
+<td>약 9.6k</td>
+</tr>
+</tbody>
+</table>
+<p>노름이 끝없이 커지는 것은 안정화 없이 분명히 보입니다. 다만 두 가지가 비어 있습니다. (1) 이 패널은 <strong>노름만</strong> 보여 주고 같은 실행의 손실이 언제 발산했는지는 없습니다. (2) 아래 1.3·1.4의 같은 설정(QK-norm 있음·드롭아웃 없음, 또는 QK-norm 없음)의 <strong>손실 곡선은 노름이 폭발한 단계(약 16–27k)를 훨씬 지나서도 발산하지 않습니다</strong>(5c의 드롭아웃 없는 곡선은 72k 단계까지, 5b의 QK-norm 없는 곡선은 약 166k 단계까지). 5a가 5b·5c와 같은 실행인지, 모델 크기가 무엇인지(캡션은 &quot;Chameleon models&quot;) 논문에 없습니다. 그래서 &quot;출력 노름 증가가 미래의 손실 발산을 강하게 예측한다&quot;(§2.3)는 <strong>세 곡선의 노름만으로는 예측력을 확인할 수 없습니다</strong>. 예측이라면 노름이 어느 단계에 신호를 내고 손실이 얼마 뒤 발산했는지, 안 발산한 경우의 오경보는 얼마인지가 있어야 합니다. 본문은 발산이 학습의 20–30% 지점에서도 나타난다고 하는데, 그 지점의 곡선은 어디에도 없습니다.</p>
+<h3>1.3 그림 5b: QK-norm 유무 (7B, S2)</h3>
+<ul>
+<li>두 곡선의 손실 차이(QK-norm 없음 − 있음)는 25k–165k 단계 전체 평균 <strong>0.010</strong>, 10k 단계 블록 부트스트랩 95% 구간 [0.0065, 0.0139](블록 14개)입니다. 구간별로는 25k–100k 0.005, 100k–120k 0.007, <strong>120k–145k 0.016, 145k–165k 0.024</strong>로, 약 120k 단계부터 QK-norm 없는 쪽 손실이 서서히 높아집니다. 곡선의 단계 간 잡음 표준편차는 0.006–0.007입니다.</li>
+<li>QK-norm 없음 곡선에는 약 152k 단계에서 스파이크가 한 번 있습니다(3.43에서 3.49로 +0.06). 곡선은 약 166k 단계에서 끝납니다.</li>
+<li>논문은 &quot;QK-norm이 없는 쪽이 한 에폭의 약 20% 뒤에 발산한다&quot;고 합니다. 한 에폭은 4.4T/2^23 = 약 524k 단계이므로 20%는 약 105k 단계입니다. <strong>그림에서 105k–166k 구간의 손실은 치솟지 않고</strong>, 약 120k 단계부터 벌어지는 0.016–0.024의 차이(최종 손실 약 3.4의 0.5–0.7%)와 스파이크 하나가 전부입니다. 논문의 &quot;발산&quot;이 이 느린 벌어짐을 가리키는 것이면 시점(약 20–25% 에폭)은 맞지만, 손실 발산이라 부르기에는 크기가 작고 단일 실행이라 잡음 구분이 어렵습니다(차이가 잡음 표준편차의 3–4배).</li>
+</ul>
+<h3>1.4 그림 5c: 드롭아웃 유무 (7B, S3)</h3>
+<ul>
+<li>논문: &quot;7B를 안정화하려면 QK-norm 외에 드롭아웃이 필요했다&quot;(그림 5c). 곡선: <strong>드롭아웃 없는 쪽이 72k 단계까지 발산 없이 손실이 더 낮습니다</strong>(드롭아웃 − 없음 = +0.032, 구간 [0.030, 0.036], 10k–60k 단계에서 0.02–0.03, 72k 근처에서 같아짐). 그림에서 드롭아웃이 &quot;필요&quot;하다는 근거는 읽히지 않습니다. 발산이 더 뒤에서 일어났다면 곡선 밖입니다.</li>
+<li>이 &quot;드롭아웃 있음&quot; 실행은 표 1의 최종 7B 레시피(QK-norm, 드롭아웃 0.1, z-loss)와 같은 것으로 보이나 논문이 5c 실행의 z-loss 여부를 적지 않습니다. 그림 6a의 7b 곡선은 약 643k 단계까지 발산 없이 내려갑니다(3.13 → 3.00). 즉 <strong>최종 레시피가 안정적이라는 것</strong>은 한 번의 실행으로 보이지만, <strong>각 요소가 필요하다는 것</strong>은 이 그림들에서 보이지 않습니다.</li>
+</ul>
+<h3>1.5 그림 6a·6b: 7B/34B와 이미지 생성 없는 7B (S4)</h3>
+<ul>
+<li>6a: 7B와 34B의 최종 레시피 곡선(각 1회). 34B가 7B보다 같은 단계에서 약 0.17–0.27 낮은 손실을 보이고(100k 단계 3.09 대 2.90, 600k 단계 3.00 대 2.73) 둘 다 발산하지 않습니다. 34B가 8B 이상·1T 토큰 이후에 불안정해진다고 했으므로 600k 단계(34B 7.5T 토큰, 학습의 약 80%)까지 안정은 의미 있는 증거입니다.</li>
+<li>6b: 이미지 생성을 끈 7B가 약 242k 단계까지 발산하지 않음(&quot;softmax 이동 불변성 → 모달리티 경쟁&quot; 설명의 근거). 손실 척도가 0.92–1.16으로 6a·5b의 2.7–3.7과 다릅니다(텍스트만의 손실인지 논문에 설명 없음). <strong>짝지은 비교가 아닙니다.</strong> &quot;이미지 생성 있음, QK-norm 없음&quot;이 발산하고 &quot;이미지 생성 없음, QK-norm 없음&quot;이 안 하는 쌍이 있어야 모달리티 경쟁이 원인이라는 해석이 서는데, 논문에는 그 쌍이 없습니다. 또 Wortsman 외(2023, <code>../small_scale_proxies/</code>)는 같은 노름·logit 성장이 <strong>단일 모달 Transformer에서도</strong> 생긴다고 보였으므로, 멀티모달이 원인이라는 해석은 가설입니다.</li>
+</ul>
+<h3>1.6 그림 6c: 34B 노름 재배치 유무 (S5)</h3>
+<ul>
+<li>곡선 두 개 모두 <strong>드롭아웃이 있는</strong> 34B 실행(캡션 &quot;dropout does not fix divergences, both with and without norm-reordering&quot;)입니다. 재배치 없는 곡선에서 약 2.6k, 3.7k 단계 등에 손실 스파이크(약 4.3, 4.5–4.9)가 있고 <strong>약 5.3k 단계에서 축(6.0)을 넘는 스파이크</strong>로 끝납니다. 재배치 있는 곡선은 스파이크 없이 약 9.6k 단계까지 이어집니다.</li>
+<li>5.3k 단계는 34B에서 12.6M 토큰 × 5.3k = <strong>약 67B 토큰</strong>으로 9.2T 토큰의 약 0.7%입니다. 본문은 &quot;8B 초과, 1T 토큰 초과에서 불안정이 흔히 매우 늦게 나타난다&quot;고 하는데 이 그림의 발산은 초기입니다. 즉 이 그림은 <strong>늦은 발산</strong>이 아니라 초기 발산에 대한 근거입니다.</li>
+<li>재배치 없는 곡선이 3k–5k 단계에서 손실이 <strong>더 낮습니다</strong>: 재배치 있음 − 없음 = 0.14(3k), 0.25(4k), 0.31(5k). 본문은 &quot;발산 전까지 퍼플렉서티 차이가 없었다&quot;(§2.3)고 하는데 그림에서는 재배치 쪽 손실이 3k–5k에서 0.14–0.31 높습니다. 학습 초기의 수렴 속도 차이일 수 있으나 본문의 &quot;차이 없음&quot;과 맞지 않습니다.</li>
+<li>최종 34B 레시피(재배치, 드롭아웃 없음, QK-norm, z-loss)가 안정적이라는 근거는 <strong>6a의 한 곡선</strong>입니다. 요소 하나씩을 끈 34B 실행은 6c의 한 쌍(둘 다 드롭아웃 포함)뿐입니다.</li>
+</ul>
+<h3>1.7 무엇이 절제됐고 무엇이 안 됐나</h3>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>논문 주장</th>
+<th>그림에 있는 직접 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QK-norm</td>
+<td>7B·34B 모두 필수</td>
+<td>7B 한 쌍(5b): 약 120k 단계 이후 손실이 0.016–0.024 높아짐, 치솟는 발산은 없음. 5a는 노름만</td>
+</tr>
+<tr>
+<td>드롭아웃</td>
+<td>7B에 필요, 34B에는 불필요(재배치와 안 맞음)</td>
+<td>7B 한 쌍(5c): 드롭아웃이 손실을 0.03 높임, 발산 없음. 34B 드롭아웃 유무는 6c·6a 사이의 비교</td>
+</tr>
+<tr>
+<td>노름 재배치</td>
+<td>34B에 필요</td>
+<td>34B 한 쌍(6c, 둘 다 드롭아웃): 재배치 없음이 약 5.3k 단계에서 발산</td>
+</tr>
+<tr>
+<td>z-loss <code>1e-5·log²Z</code></td>
+<td>7B에 필요(드롭아웃과 함께), 34B에는 이것만 필요</td>
+<td><strong>없음.</strong> 본문은 &quot;(Figure 6c)&quot;를 인용하지만 6c는 z-loss 유무를 보이지 않음</td>
+</tr>
+<tr>
+<td>이미지 생성 제거</td>
+<td>발산하지 않음</td>
+<td>7B 한 곡선(6b), 비짝지음</td>
+</tr>
+</tbody>
+</table>
+<p>(z-loss의 식은 인쇄본의 렌더링에서 <code>10^-5 log² Z</code>임을 확인했습니다. 텍스트 추출은 &quot;log2 Z&quot;로 나옵니다.)</p>
+<h3>1.8 결론</h3>
+<ul>
+<li>인용 가능: <strong>최종 레시피(QK-norm + 노름 재배치 + z-loss, 7B는 드롭아웃)로 7B 약 643k 단계와 34B 약 600k 단계를 발산 없이 학습했다</strong>(그림 6a, 각 1회). 노름 재배치가 없는 34B는 이른 단계에서 발산했다(그림 6c, 한 쌍).</li>
+<li>인용하면 안 되는 것: &quot;QK-norm이 7B의 손실 발산을 막는다&quot;(5b에서 보이는 것은 약 120k 단계 이후 0.02 안팎의 느린 벌어짐뿐), &quot;드롭아웃이 7B에 필요하다&quot;(5c 곡선과 반대), &quot;z-loss가 필요하다&quot;(근거 그림 없음), &quot;출력 노름이 발산을 예측한다&quot;(5a는 예측력 평가가 아님).</li>
+<li>위 내용은 <strong>그림에서 읽은 것</strong>이고 논문이 그림에 없는 다른 실험을 했을 수 있습니다. 그러나 논문이 보여 주는 것은 이것입니다. 요소별 필요성을 확인하려면 R1(워크스테이션)이 필요합니다.</li>
+</ul>
+<h2>2. 산술 검산 (<code>eval_check.py</code> A)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>에폭 × 토큰</td>
+<td>2.1 × 4.4T = 9.24T (논문 9.2T)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>600k 단계 비중</td>
+<td>7B 54.7%(논문 55%), 34B 82.1%(논문 80%)</td>
+<td>일치(34B는 2점 차)</td>
+</tr>
+<tr>
+<td>사전학습 총 단계</td>
+<td>7B 약 1.10M, 34B 약 0.73M (9.2T ÷ 배치)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>GPU 시간 → MFU</td>
+<td>6ND = 7B 3.86e23, 34B 1.88e24 FLOPs. A100 bf16 최고 312 TFLOPs로 나누면 <strong>7B 40.2%, 34B 39.0%</strong></td>
+<td>현실적(이미지 토큰·어텐션 항을 6ND에 안 넣음)</td>
+</tr>
+<tr>
+<td>GPU 시간 비</td>
+<td>34B/7B = 5.00, 파라미터 비 4.86</td>
+<td>일관</td>
+</tr>
+<tr>
+<td>실제 일수</td>
+<td>7B 34.9일(1,024 GPU), 34B 58.1일(3,072 GPU)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>1단계 데이터 합</td>
+<td>2.9T + 1.5T + 0.4T = <strong>4.8T</strong>, 표 1의 토큰 4.4T</td>
+<td><strong>불일치(0.4T, 9%)</strong>. 설명 없음. 2단계에서 1단계 데이터 비중을 50%로 낮추는 것과 관련 있을 수 있음</td>
+</tr>
+<tr>
+<td>Llama-2 대비 토큰</td>
+<td>본 토큰 9.2T / 2.0T = 4.6배(&quot;5배&quot;라는 본문 서술과 근사). 고유 토큰으로는 4.4T/2.0T = 2.2배</td>
+<td>&quot;5배&quot;는 반복 에폭을 포함한 본 토큰 기준</td>
+</tr>
+<tr>
+<td>텍스트 토큰</td>
+<td>텍스트 2.9T × 2.1 에폭 ≈ <strong>6.1T</strong>(Llama-2의 약 3배) + 코드</td>
+<td>§5.1 Llama-2 대비 우위의 교란(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>텍스트-이미지쌍</td>
+<td>1.5T / 1.4B쌍 = 쌍당 1,071 토큰 = 이미지 1,024 + 글 약 47</td>
+<td>일관</td>
+</tr>
+<tr>
+<td>이미지 토큰</td>
+<td>코드북 8,192 = 13비트, 이미지당 13,312비트. 원본 512×512×3×8비트 대비 <strong>약 473배 압축</strong></td>
+<td>OCR 한계(§2.1)의 이유</td>
+</tr>
+<tr>
+<td>SFT(표 3)</td>
+<td>총 1.10B 토큰, 이미지 약 113K장, 사전학습 토큰의 0.012%</td>
+<td>소량</td>
+</tr>
+<tr>
+<td>SFT 샘플당 토큰</td>
+<td>이미지 생성 1,058(이미지 1,024 + 글 34), 시각 대화 1,244, 교차 2,118, 안전 405</td>
+<td>일관(이미지 생성 샘플의 97%가 이미지 토큰)</td>
+</tr>
+<tr>
+<td>파라미터 추정</td>
+<td><strong>가정</strong>: Llama-2 7B 차원 + 어휘 65,536 → 7.01B, CodeLlama-34B 차원(dim 8192, 48층, KV 1/8, FFN 22,016) + 어휘 65,536 → 34.29B</td>
+<td>7B, 34B와 일치. 차원은 논문에 없어 가정</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 혼합 모달 사람 평가 (표 4, 9–14, 그림 9·10, 각주 3·4)</h2>
+<h3>3.1 표의 내적 일관 (<code>eval_check.py</code> H1, H3)</h3>
+<ul>
+<li>표 11–14의 <strong>모든 행</strong>에서 (승 + 0.5·무)/N이 인쇄된 승률과 일치합니다(불일치 0행). 12개 범주 합과 혼합+텍스트 합이 전체와 일치합니다(N = 1,048).</li>
+<li><strong>본문의 60.4%</strong>(§1, §4.2)는 표 11 &quot;Overall&quot; = 435승/362무/251패 → **58.8%**와 다르고, 표 11 &quot;Mixed-modal Prompts&quot; 194/145/102 → **60.4%**와 같습니다. §4.2의 같은 문단이 승·무·패를 41.5/34.5/24.0(전체)으로 쓰므로 이 승·무·패에서는 (41.5 + 0.5×34.5) = 58.75%가 나옵니다. 다른 세 기준선(51.6, 69.1, 61.7)은 전체 표 값과 일치합니다. 즉 <strong>60.4%는 표 오기가 아니라 본문의 부분집합 값이 전체 값 자리에 들어간 것</strong>입니다(양 판 동일).</li>
+<li><strong>과제 충족률:</strong> 본문 55.2%(Chameleon), 37.6, 44.7, 17.6, 23.1은 표 9를 범주 크기(<code>prompts_check</code>의 N)로 가중평균한 값(55.15, 37.59, 44.66, 17.56, 23.11)과 일치합니다. 그러나 <strong>그림 9a의 막대</strong>는 56.2, 37.6, 44.3, 18.6, 23.8이고 표 10(모달리티별)을 가중하면 56.7, 37.6, 44.6, 18.9, 23.9입니다. Chameleon이 <strong>55.2 / 56.2 / 56.7</strong>로 세 곳에서 다릅니다(최대 1.5점, 표본 오차 약 1.5점 안). 다수결 동률 처리 등 집계 규칙이 다른 두 집합으로 보이고, 순위는 바뀌지 않습니다.</li>
+</ul>
+<p><img src="figures/paper_fig9.png" alt="논문 그림 9: 과제 충족률과 쌍별 승·무·패" /></p>
+<p class="cap">그림: 논문 그림 9. © 저자(Chameleon Team), CC BY 4.0, 출처 arXiv:2405.09818. 9a의 막대 높이를 `figure10_extract.py`로 읽어 본문·표 9·표 10과 대조했음.</p>
+<h3>3.2 승률과 구간 (H2, <code>own_winrate.png</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th>전체(N=1,048)</th>
+<th>95% 구간</th>
+<th>승 대 패(부호 검정, 무 제외)</th>
+<th>혼합 모달 입력(441)</th>
+<th>텍스트만(607)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemini+</td>
+<td>58.8</td>
+<td>[56.4, 61.1]</td>
+<td>435 대 251, p &lt; 1e-4</td>
+<td>60.4 [56.7, 64.1]</td>
+<td>57.6 [54.5, 60.7]</td>
+</tr>
+<tr>
+<td>GPT-4V+</td>
+<td><strong>51.6</strong></td>
+<td><strong>[49.1, 54.1]</strong></td>
+<td>375 대 342, <strong>p = 0.23</strong></td>
+<td><strong>47.3 [43.3, 51.2]</strong></td>
+<td>54.7 [51.5, 57.8]</td>
+</tr>
+<tr>
+<td>Gemini</td>
+<td>69.1</td>
+<td>[66.9, 71.4]</td>
+<td>561 대 160, p &lt; 1e-4</td>
+<td>68.4 [64.7, 71.9]</td>
+<td>69.7 [66.8, 72.5]</td>
+</tr>
+<tr>
+<td>GPT-4V</td>
+<td>61.7</td>
+<td>[59.3, 64.1]</td>
+<td>482 대 237, p &lt; 1e-4</td>
+<td>57.5 [53.6, 61.5]</td>
+<td>64.7 [61.7, 67.7]</td>
+</tr>
+</tbody>
+</table>
+<p>구간은 승·무·패 다항 부트스트랩(프롬프트 단위)입니다. 평가자 노이즈, 평가자 개인 편향, 프롬프트 선정의 편향은 반영하지 못하므로 실제 불확실성은 더 큽니다.</p>
+<ul>
+<li><strong>GPT-4V+에 대한 &quot;우위&quot;는 확인되지 않습니다.</strong> 51.6%의 구간이 50을 포함하고 Holm 보정 뒤 p = 0.23입니다. 초록의 &quot;matches or exceeds ... Gemini Pro and GPT-4V&quot;에서 GPT-4V(+이미지)에는 &quot;matches&quot;까지입니다. Gemini+(58.8%)와 두 텍스트만 기준선에는 우위가 견고합니다.</li>
+<li><strong>입력에 이미지가 있는 프롬프트(441개)에서는 GPT-4V+의 점추정이 앞섭니다</strong>(Chameleon 47.3%). GPT-4V 계열에서 혼합 대 텍스트만의 승률 차이는 −7.4점(SE 2.6, Holm 후 p = 0.015, GPT-4V+)과 −7.3점(p = 0.015, GPT-4V)이고, Gemini 계열은 +2.9, −1.3으로 구별되지 않습니다(<code>eval_results.json</code> H2). 이 구성 효과를 범주별 승률이 같다는 가정으로 보정해도(<code>03</code> §6) 차이는 남습니다(구성만으로 생기는 차이를 빼면 GPT-4V+ −9.1점, GPT-4V −6.5점). 논문은 &quot;모달리티에 따라 크게 다르지 않다&quot;(§4.2.1)고 서술했는데 승률로는 GPT-4V 계열에서 7점 차이입니다.</li>
+<li><strong>범주별 승률은 표본이 작아 해석하기 어렵습니다</strong>(범주 크기 22–195). GPT-4V+ 대비 Story는 41개 중 0승 15무 26패(승률 18.3%)로 Chameleon의 가장 큰 약점이고 모두 텍스트만 입력입니다(<code>03</code> §6).</li>
+</ul>
+<h3>3.3 과제 충족률 (H3, 표 9·10, 그림 9a)</h3>
+<ul>
+<li>전체 충족률의 Wilson 95% 구간(N=1,048, 본문 값): Chameleon [52.1, 58.1], Gemini+ [34.7, 40.6], GPT-4V+ [41.7, 47.7]. Chameleon − GPT-4V+ = 10.5점, 독립 근사 95% 구간 [6.2, 14.8]이므로 <strong>순위는 견고</strong>합니다(짝지은 정보가 없어 독립 근사, 짝지으면 더 좁음).</li>
+<li>단, 텍스트만 응답하는 Gemini(17.6%), GPT-4V(23.1%)는 모든 프롬프트가 이미지를 기대한다는 평가 설계상 &quot;부분 충족&quot;이 되기 쉽다고 저자가 직접 적습니다(§4.2.1). 기준선 +이미지(GPT-4V+, Gemini+)가 공정한 비교에 가깝습니다.</li>
+<li><strong>범주별 Chameleon 대 GPT-4V+ 충족률:</strong> 12개 중 Holm 보정 뒤(α=0.05) 유의한 것은 <strong>Advice(69.2 대 43.9)와 Identification(55.7 대 35.1) 두 개</strong>입니다. Story는 31.7 대 53.7로 반대 방향입니다(보정 전 p=0.044, 보정 후 0.39). 본문이 &quot;잘하는 범주&quot;로 든 Brainstorming(57.9), Comparison(60.4), Hypothetical(55.9)의 충족률은 전체 평균(55.2)과 같은 수준이고 가장 높은 것은 Advice(69.2)입니다. &quot;개선이 필요한 범주&quot;로 든 Identification은 충족률 55.7로 평균 수준이고 약점은 불충족률 11.3%(평균 5.7%)와 GPT-4V+ 대비 승률 45.4%에 있습니다. Reasoning은 불충족 36.4%이지만 n=22입니다. 즉 본문의 강약 범주 서술은 어느 지표를 쓰느냐에 따라 달라지고 범주별 표본이 작아 확정되지 않습니다.</li>
+</ul>
+<h3>3.4 평가자 일치 (H4, <code>own_agreement.png</code>)</h3>
+<ul>
+<li><strong>절대 평가(그림 10 막대에서 환산):</strong> 세 명이 같은 답을 낸 비율이 객관적 질문(이미지 포함 여부 96.0%, 언어 품질 97.0%, 불쾌한 내용 99.7%)에서는 높고 **핵심 지표인 과제 충족은 43.6%**입니다(두 명 일치 53.3%, 불일치 3.1%). 정확성 69.4%, 관련성 73.5%.</li>
+<li><strong>상대 평가(표 4):</strong> 세 명 일치 28.6–35.4%, 두 명 일치 55.2–59.3%, <strong>불일치 9.3–13.1%(논문은 이를 무승부로 계산)</strong>. 평가자가 선택지(앞, 뒤, 같음)를 무작위로 고르는 경우 세 명 일치 11%, 두 명 일치 67%, 불일치 22%입니다. 관측은 무작위보다 낫지만 세 명 일치가 3분의 1 안팎입니다.</li>
+<li><strong>κ:</strong> 평가자별 원 응답이 없어 Fleiss κ를 추정했습니다(주변 분포는 최종 승·무·패 비율, 또는 불일치를 무에서 빼 3등분한 값). <strong>Gemini+ 0.24–0.25, GPT-4V+ 0.30–0.31, Gemini 0.14–0.16, GPT-4V 0.17–0.19</strong>(약한 일치에서 보통). 저자가 보고한 Krippendorff α는 과제 충족 0.338 [0.319, 0.356], Gemini+ 비교 0.337 [0.293, 0.378], GPT-4V+ 비교 0.396 [0.353, 0.435](부트스트랩 1,000회, 각주 3·4)로 같은 규모입니다. 저자는 이를 &quot;여러 경우에 Chameleon이 비슷한 성능이라 상대 평가가 어렵다&quot;고 해석합니다(§4.3).</li>
+<li><strong>평가자 수(전체 인원), 평가자 배정(프롬프트당 무작위 3명인지 고정 패널인지), 개인별 일치도, 판정 시간, 응답 순서 무작위의 편향 점검은 논문에 없습니다.</strong> 과제 충족과 상대 선호의 α가 0.3–0.4이므로 개별 프롬프트 판정은 노이즈가 크고, 1,048개를 모으면 평균은 안정되지만 평가자 편향(예: 이미지가 있는 응답 선호)은 평균으로 사라지지 않습니다.</li>
+</ul>
+<p><img src="figures/paper_fig10.png" alt="논문 그림 10: 질문별 평가자 일치" /></p>
+<p class="cap">그림: 논문 그림 10. © 저자(Chameleon Team), CC BY 4.0, 출처 arXiv:2405.09818. 막대 길이를 비율로 환산해 `own_agreement.png`에 다시 그렸음.</p>
+<h3>3.5 평가 설계에서 볼 점</h3>
+<ul>
+<li><strong>기준선이 이미지를 만드는 방식</strong>: GPT-4V·Gemini는 &quot;이미지가 필요하면 캡션을 쓰고 <code>&lt;caption&gt;</code> 태그로 감싸라&quot;는 문장을 프롬프트 끝에 붙여 받은 뒤 DALL-E 3 이미지로 대체합니다. 즉 기준선은 두 모델의 조합이고 캡션-이미지 정합은 별도 모델 몫입니다. 반대로 Chameleon의 이미지는 한 모델의 1,024 토큰입니다. 비교는 &quot;통합 모델 대 조립한 파이프라인&quot;이며 모델 간 순수 비교가 아닙니다.</li>
+<li><strong>평가 대상 응답의 설정</strong>: Chameleon의 샘플링 설정(온도, top-p, 반복 페널티, 이미지 CFG)이 논문에 없습니다. 공개 코드의 기본값은 텍스트 온도 0.7, top-p 0.9, 반복 페널티 1.2, 이미지 CFG(텍스트 3.0, 이미지 1.2)이고 <code>04</code> D5에서 다룹니다. 기준선 API 설정(온도 등)도 논문에 없습니다.</li>
+<li><strong>판정 대상이 응답 한 번</strong>: 프롬프트당 응답 1개씩이라 모델 샘플링 분산이 승률 구간에 들어가지 않습니다.</li>
+<li><strong>프롬프트 출처</strong>: 외부 업체가 모은 1,048개이고 Chameleon 개발과 독립적이지만, 최종 집합은 &quot;세 평가자가 이미지가 필요한 요청으로 판단한&quot; 프롬프트만 남긴 것이라 이미지를 필요로 하는 요청에 치우칩니다(저자가 §4.5에서 한계로 적음).</li>
+<li><strong>누락 지표</strong>: 절대 평가에서 이미지 품질·관련성을 물었고 일치는 그림 10에 있으나(이미지 품질 일치 80%, 관련성 82%), <strong>그 질문들의 결과(점수)는 어디에도 보고되지 않았습니다.</strong> 그래서 &quot;비논리적이지 않은 이미지 생성&quot;(초록의 non-trivial)에 대한 정량 근거는 사람 평가의 충족률뿐입니다.</li>
+</ul>
+<h2>4. 안전 평가 (표 5, H5)</h2>
+<ul>
+<li>크라우드소싱 20,000 프롬프트: 7B 불안전 78건(0.39%, Wilson 95% [0.31, 0.49]), 34B 19건(0.095%, [0.061, 0.148])로 <strong>7B 대 34B 차이는 매우 유의</strong>(Fisher p ~ 1e-9). 표 5의 99.2%·0.4%·0.4%, 99.7%·0.1%·0.2%와 일치합니다.</li>
+<li>레드팀 445 상호작용: 불안전 7건(1.57%, [0.76, 3.21]), 불확실 20건(4.49%, [2.93, 6.84]). 본문은 34B를 &quot;30B&quot;라고도 씁니다(§4.4).</li>
+<li>라벨은 외부 업체 평가자 판정이고 <strong>안전 평가의 평가자 일치도는 보고되지 않았습니다.</strong> 기준선(GPT-4V, Gemini)과의 비교도 없어 &quot;99.7%가 안전&quot;이 높은 값인지 알 수 없습니다.</li>
+</ul>
+<h2>5. 벤치마크 (표 6·7, <code>own_bench.png</code>)</h2>
+<p><strong>가정</strong>: 논문은 텍스트 벤치마크의 분할을 적지 않고 Touvron 외(2023)의 절차를 따른다고만 씁니다. 통상 평가 분할 크기(PIQA 1,838, SIQA 1,954, HellaSwag 10,042, WinoGrande 1,267, ARC-E 2,376, ARC-C 1,172, OBQA 500, BoolQ 3,270, GSM8K 1,319, MATH 5,000, MMLU 14,042)를 가정했고 <strong>미검증</strong>입니다. 같은 문항을 공유하는 모델 쌍이라 독립 비교(비짝지음 z)는 보수적입니다. Llama-2·Mistral 값은 &quot;보고된 출처에서 가져왔다&quot;(§5.1)고 하므로 평가 설정이 같다는 보장이 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>앞선 과제</th>
+<th>Holm 후 유의하게 앞섬</th>
+<th>Holm 후 유의하게 뒤짐</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chameleon-34B 대 Llama-2 70B (11과제)</td>
+<td>7</td>
+<td><strong>3 (SIQA +12.6, ARC-E +3.9, MATH +9.0)</strong></td>
+<td>2 (HellaSwag −2.6, MMLU −3.1)</td>
+</tr>
+<tr>
+<td>상식·독해 8과제만 (논문 &quot;5/8&quot;, 보정은 위 11과제 기준)</td>
+<td><strong>5 (맞음)</strong></td>
+<td>SIQA, ARC-E</td>
+<td>HellaSwag</td>
+</tr>
+<tr>
+<td>Chameleon-34B 대 Mixtral 8x7B (조건을 맞춘 8과제)</td>
+<td>3</td>
+<td>0</td>
+<td>3 (HellaSwag −1.7, MATH −3.7, MMLU −4.8)</td>
+</tr>
+<tr>
+<td>Chameleon-34B 대 Llama-2 34B</td>
+<td>9</td>
+<td>5 (SIQA, ARC-E, GSM8K, MATH, MMLU)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Chameleon-7B 대 Llama-2 7B</td>
+<td>9</td>
+<td>5 (SIQA, BoolQ, GSM8K, MATH, MMLU)</td>
+<td>1 (HellaSwag)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>**&quot;Chameleon이 모든 면에서 Llama-2를 앞선다&quot;(§5.1)**는 틀립니다: 7B와 34B 모두 HellaSwag와 OBQA에서 같은 크기 Llama-2보다 낮습니다(34B에서 HellaSwag −0.6은 구별되지 않고 OBQA −4.2는 n=500이라 구별되지 않음). 7B에서는 HellaSwag(−3.0)가 유의하게 낮습니다.</li>
+<li><strong>Mixtral 대등성</strong>: 표 6은 GSM8K·MATH에서 Chameleon-34B의 maj@1(61.4, 22.5)과 Mixtral의 maj@8(74.4)·maj@4(28.4)를 같은 행에 놓습니다. 조건을 맞춘 값(maj@32: 77.0 대 75.1, 차이 +1.9, 구별되지 않음 / maj@4: 24.7 대 28.4, 유의하게 낮음)으로 비교하면 &quot;대등&quot;은 <strong>상식 추론에서만</strong> 성립하고 MATH와 MMLU에서는 낮습니다. 논문의 &quot;approaching&quot; 서술이 이에 가깝습니다. 단 maj@32의 Mixtral 75.1은 저자가 자기 프레임워크로 평가한 값(∗)입니다.</li>
+<li><strong>교란(토큰 수와 데이터)</strong>: Chameleon-34B는 9.2T 토큰(텍스트 약 6.1T 반복 포함 + 이미지·교차 데이터, 코드 포함)을 봤고 Llama-2는 2.0T입니다(<code>03</code> §2). 저자가 우위의 원인으로 &quot;두 에폭, 더 많은 계산, 코드 데이터, 마지막 20%의 고품질 데이터&quot;를 직접 듭니다(§5.1). 따라서 표 6은 <strong>early fusion 구조의 효과가 아니라 학습 레시피 전체</strong>의 결과이며, 텍스트 능력이 &quot;이미지 학습 때문에 안 떨어졌다&quot;는 증거로는 쓸 수 있어도 이미지 토큰이 텍스트에 도움이 되었다는 증거는 아닙니다.</li>
+<li><strong>SIQA</strong>: Llama-2 7B/34B/70B의 SIQA가 48.3/50.9/50.7로 크기에 따라 거의 변하지 않고 Chameleon은 57.0/63.3입니다. 그 차이(+12.6)가 평가 설정(프롬프트, 점수 방식)의 차이를 포함할 수 있습니다(Mistral·Mixtral은 SIQA 값이 없음).</li>
+<li><strong>표 7(캡션·VQA)</strong>: 비교가 샷 수(Chameleon 2-shot 대 Flamingo·IDEFICS 32-shot), 미세조정 여부(SFT, MultiTask 대 Flamingo-FT, IDEFICS-Instruct)와 프롬프트가 달라 같은 조건이 아닙니다. Chameleon-34B-MultiTask의 COCO 139.1은 Flamingo-80B-FT 138.1과 1.0점 차이이고, CIDEr의 이미지 단위 SD를 50–110으로 가정하면 COCO 5,000장의 95% 반폭이 2.0–4.3점이라 <strong>구별되지 않습니다</strong>(SD는 가정). Flickr30k에서 SFT 82.3 대 Gemini Pro 82.2∗는 0.1점이라 구별되지 않습니다. VQAv2 test-dev는 문항이 많아(약 107k) 표준오차가 0.14점이지만 샷 수와 프롬프트가 다릅니다. GPT-4V의 COCO 78.5처럼 캡션 길이·스타일에 민감한 CIDEr가 API 프롬프트 최선값(저자가 여러 프롬프트를 써 최고를 보고)이라는 점도 비교의 공정성을 낮춥니다. SFT 모델은 평가 과제의 학습 세트로 미세조정된 것입니다.</li>
+</ul>
+<h2>6. 공개된 평가 프롬프트 (<code>prompts_check.py</code>, <code>repo/data/prompts_for_human_evaluations.jsonl</code>)</h2>
+<ul>
+<li>공식 저장소의 파일은 <strong>1,048줄이고 이미지 URL이 있는 것이 441개, 없는 것이 607개</strong>로 논문과 같습니다. 범주별 개수도 표 11–14의 N(Advice 107, Article 32, Brainstorming 195, Comparison 101, Explanation 151, How-to 131, Hypothetical 59, Identification 97, Other 55, Reasoning 22, Report 57, Story 41)과 <strong>모두 일치</strong>합니다. <code>&lt;img&gt;</code> 표식 수와 URL 수가 모든 줄에서 같고 id와 프롬프트는 중복이 없습니다. 이미지 697장(프롬프트당 1–2장), URL은 모두 다르며 도메인은 upload.wikimedia.org 100장이 가장 많습니다. 프롬프트 길이 중앙값은 34단어입니다.</li>
+<li>구성 효과: <strong>혼합 모달 프롬프트에는 범주 편중이 있습니다.</strong> Identification 97개 중 94개, Reasoning 22개 중 18개가 혼합이고 Story 41개는 전부 텍스트만, Hypothetical은 19%만 혼합입니다. 혼합 모달 부분집합의 기대 승률을 범주별 승률이 같다고 가정하고 구하면 Gemini+ 59.5, GPT-4V+ 52.6(관측 60.4, 47.3)입니다. 구성만으로 생기는 혼합−텍스트 차이는 −1.1–+1.7점이고 관측 차이는 GPT-4V+ −7.4, GPT-4V −7.3점이므로 <strong>구성으로 설명되지 않는 −6.5(GPT-4V)–−9.1(GPT-4V+)점</strong>이 남습니다(범주 안에서 두 모달리티의 승률이 같다는 가정, 표본 오차 미반영).</li>
+<li>응답, 평가자 응답, 원 점수는 공개되지 않았습니다. 그래서 표 11–14, 그림 9·10은 재집계하지 못하고 위의 점검은 인쇄된 집계에 대한 것입니다.</li>
+</ul>
+<h2>7. 한계와 재실행</h2>
+<ul>
+<li>곡선 값은 그림에서 읽은 것이라 논문의 원 로그가 아닙니다. 인쇄된 곡선이 평활화됐는지 논문에 설명이 없습니다(잡음 크기로 보아 원 손실에 가깝습니다).</li>
+<li>Fleiss κ와 벤치마크 분할 크기는 가정이 들어 있고 그 가정을 문서에 표시했습니다.</li>
+<li>재실행: 저장소 루트에서 <code>OMP_NUM_THREADS=1 python3 -I chameleon/analysis/&lt;스크립트&gt;.py</code>. 그림 읽기에는 PyMuPDF, 구간·검정에는 numpy·scipy, 그래프에는 matplotlib. <code>prompts_check.py</code>는 <code>repo/</code>에 공식 저장소가 있어야 합니다(비상업 연구 라이선스라 게시본에 넣지 않음).</li>
+</ul>
+<p><img src="figures/own_winrate.png" alt="자체 그래프: 승률" /></p>
+<p class="cap">그래프: 우리가 그린 쌍별 승률과 다항 부트스트랩 95% 구간. 빨간 ×는 본문의 60.4%입니다.</p>
+<p><img src="figures/own_curve_gaps.png" alt="자체 그래프: 곡선 차이" /></p>
+<p class="cap">그래프: 우리가 그린 그림 5b·5c·6c 곡선의 손실 차이(PDF 벡터에서 읽은 값, 학습 1회씩).</p>
+<p><img src="figures/own_bench.png" alt="자체 그래프: 벤치마크" /></p>
+<p class="cap">그래프: 우리가 그린 표 6의 차이와 비짝지음 95% 구간(분할 크기 가정).</p>
+<p><img src="figures/own_agreement.png" alt="자체 그래프: 일치" /></p>
+<p class="cap">그래프: 우리가 그린 평가자 일치(그림 10 환산, 표 4).</p>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조와 주장 검증</h1>
+<p>공식 저장소 <code>facebookresearch/chameleon</code>(커밋 <code>dbbe47fdbc7a</code>, 2024-07-29, 얕은 clone 약 1.1 MB, <code>repo/</code>에 있고 gitignore)을 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치·토크나이저 다운로드는 하지 않았습니다. 저장소 내용은 <strong>추론 코드</strong>(<code>chameleon/inference/</code>), 입출력 뷰어, 평가 프롬프트(<code>data/</code>)이고 <strong>학습 코드와 가중치는 없습니다</strong>(가중치는 승인 뒤 별도 다운로드). 라이선스는 Chameleon Research License(비상업 연구 목적, GitHub의 SPDX 판정은 NOASSERTION)입니다.</p>
+<h2>1. 논문 ↔ 코드 차이 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정과 영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§2.3 학습 레시피: 드롭아웃 0.1(7B), z-loss <code>1e-5 log²Z</code>, AdamW(0.9, 0.95, ε 1e-5), 워밍업 4,000, 학습률 1e-4, 클리핑 1.0</td>
+<td><code>dropout</code>, <code>z_loss</code>, <code>adamw</code>, <code>warmup</code>을 <code>repo/chameleon/</code> 전체에서 검색하면 CUDA 그래프 워밍업(<code>cudagraph.py</code>)과 VQGAN 토크나이저의 <code>Dropout</code>(<code>vqgan.py</code>)뿐이고 <strong>Transformer의 드롭아웃, z-loss, 옵티마이저, 학습률 스케줄은 없음</strong></td>
+<td><strong>검증 불가.</strong> 안정화 요소 중 QK-norm과 노름 재배치만 모델 정의에 있고 드롭아웃과 z-loss는 학습 쪽이라 코드가 없음. 논문 §2.3의 핵심 요소 둘이 코드로 확인되지 않음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>QK-Norm = &quot;질의·키 벡터에 layer norm&quot;(§2.3)</td>
+<td><code>Attention.__init__</code>: <code>qk_normalization</code>이면 <code>q_normalization</code>, <code>k_normalization</code>을 각각 <code>LayerNorm(head_dim)</code> 하나씩 만들고, 헤드로 reshape한 뒤 <strong>헤드 간 공유 파라미터</strong>로 q와 k에 적용하며 <strong>RoPE 적용 전</strong>입니다(<code>transformer.py</code> 약 117–130행)</td>
+<td>논문과 일치. 헤드 간 파라미터 공유와 RoPE 앞의 순서는 논문에 서술이 없음(LayerNorm이라 평균 제거와 편향 포함)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>34B: <code>h = x + attn_norm(attn(x))</code>, <code>out = h + ffn_norm(ff(h))</code>(Llama-2식과 대조, §2.3)</td>
+<td><code>Block.forward</code>: <code>swin_norm</code>이면 정확히 이 식, 아니면 Llama-2식. <code>ModelArgs.swin_norm</code> <strong>기본값 False</strong></td>
+<td>식은 일치. 어느 체크포인트가 <code>swin_norm</code>을 켜는지는 가중치 쪽 설정(<code>params.json</code>)이 정하며 승인이 필요한 파일이라 <strong>확인하지 못함</strong></td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 1·표 5: 큰 모델은 <strong>34B</strong>(§4.4는 &quot;30B&quot;로도 씀)</td>
+<td>README, <code>download_data.py</code>, 뷰어 옵션 모두 <strong>30B</strong>(<code>--model-size 30b</code>, &quot;7B,30B&quot;)</td>
+<td><strong>이름 불일치.</strong> 같은 모델인지는 설정 파일이 없어 못 정함. 차원을 Llama-2 7B와 CodeLlama-34B의 공개 값으로 가정하면 7.01B, 34.29B(어휘 65,536 포함, <code>03</code> §2)라 &quot;34B&quot;는 산술상 맞고 &quot;30B&quot;는 반올림 이름일 수 있음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>이미지 생성의 샘플링 설정(온도, top-p, classifier-free guidance)은 <strong>어디에도 없음</strong></td>
+<td><code>Options</code>: 텍스트 온도 0.7, top-p 0.9, 반복 페널티 1.2, 이미지 온도 0.7, top-p 0.9, <strong>CFG 텍스트 3.0·이미지 1.2</strong>(<code>InBatchInstructCFGLogitsProcessor</code>, 입력 3벌 복제), <code>img</code> 기본값 <strong>False</strong>(이미지 생성 꺼짐)</td>
+<td><strong>논문에 없는 설정이 결과를 좌우.</strong> 사람 평가의 이미지 품질·충족률은 이런 설정에 의존하는데 논문은 평가 때의 값을 적지 않음. 공개 체크포인트가 이미지 생성 출력을 지원하는지는 가중치 접근이 막혀 확인하지 못함(코드는 지원 경로가 있음)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>이미지 1,024 토큰, 어휘 65,536(이미지 8,192 포함), 컨텍스트 4k</td>
+<td><code>ImageDecoder</code>는 BOI 뒤 <strong>1,024</strong> 토큰만 생성(<code>max_prompt_len + 1024</code>), 텍스트 디코더는 <code>max_seq_len − 1026</code>(BOI + 1,024 + EOI)부터 BOI를 막음, <code>max_seq_len = 4096</code>. 이미지 토큰은 어휘 이름의 <code>IMGIMG</code> 접두로 식별</td>
+<td>일치(1,024, 4,096, 1,026). 코드북 8,192와 어휘 65,536은 어휘 파일이 다운로드라 <strong>확인하지 못함</strong></td>
+</tr>
+<tr>
+<td>D7</td>
+<td>SFT: &quot;프롬프트의 이미지는 <strong>테두리 패딩</strong>으로 크기를 맞추고 답변의 이미지는 중앙 자르기&quot;(§3.2). 사전학습은 &quot;리사이즈 후 중앙 자르기&quot;(§2.2)</td>
+<td><code>ImageTokenizer._vqgan_input_from</code>: 짧은 변을 512로 리사이즈한 뒤 <strong>중앙 자르기</strong>(투명 배경은 흰색 합성), 입력과 출력에 구분 없음</td>
+<td><strong>불일치.</strong> 코드의 입력 이미지는 가장자리가 잘리고, SFT가 학습한 &quot;패딩된 프롬프트 이미지&quot; 분포와 다름. 사람 평가의 혼합 모달 입력(441개)에 이 전처리가 쓰였는지는 논문에 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>§4.1: 프롬프트 1,048개, 혼합 441, 텍스트만 607, 12개 범주</td>
+<td><code>data/prompts_for_human_evaluations.jsonl</code> 1,048줄, 이미지 URL 있는 것 441, 없는 것 607, 범주별 개수가 표 11–14의 N과 일치(<code>03</code> §6)</td>
+<td><strong>일치.</strong> 프롬프트는 재현 가능</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 11–14, 그림 9·10의 사람 평가 결과</td>
+<td>모델 응답, 기준선 응답, 평가자 응답, 판정 결과 <strong>없음</strong></td>
+<td><strong>재집계 불가.</strong> 공개된 것은 입력 프롬프트뿐</td>
+</tr>
+</tbody>
+</table>
+<p>저장소 안에 학습, 평가 자동화, 안전 데이터, 벤치마크 평가 코드(표 6·7)는 없습니다. &quot;내부 평가 플랫폼&quot;(§5.1)을 썼다고 하며 공개되지 않았습니다.</p>
+<h2>2. 주장 검증 (C)</h2>
+<p>판정: <strong>확인</strong>(인쇄값이 재계산·그림 판독과 일치하고 근거가 충분), <strong>조건부</strong>(맞지만 조건·한계를 붙여야 함), <strong>약함</strong>(근거가 부족하거나 반대 방향), <strong>불가</strong>(검증 수단 없음).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>최종 레시피(QK-norm, 노름 재배치(34B), 드롭아웃(7B), z-loss)로 7B·34B를 발산 없이 학습</td>
+<td>§2.3, 그림 6a</td>
+<td><strong>확인(한 실행씩)</strong></td>
+<td>7b 약 643k 단계, 34b 약 600k 단계 모두 발산 없음(<code>03</code> §1.5). 시드 없음</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>QK-norm이 7B 안정화에 필수</td>
+<td>§2.3, 그림 5b</td>
+<td><strong>조건부(약함)</strong></td>
+<td>7B 한 쌍에서 QK-norm 없는 쪽 손실이 약 120k 단계부터 0.016–0.024 서서히 높아짐(25k–100k는 0.005). 손실이 치솟는 발산은 곡선(약 166k 단계까지)에 없음(<code>03</code> §1.3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>7B는 QK-norm 외에 드롭아웃이 필요</td>
+<td>§2.3, 그림 5c</td>
+<td><strong>약함(반대 방향)</strong></td>
+<td>드롭아웃이 손실을 0.03 높이고 72k 단계까지 발산이 없는 쪽이 드롭아웃 없는 곡선(<code>03</code> §1.4)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>34B는 노름 재배치가 필요하고 드롭아웃은 소용없다</td>
+<td>§2.3, 그림 6c</td>
+<td><strong>조건부</strong></td>
+<td>한 쌍(둘 다 드롭아웃): 재배치 없는 쪽이 약 5.3k 단계(약 67B 토큰)에서 발산, 있는 쪽은 안 함. 그러나 이른 발산이고 3k–5k에서 재배치 쪽 손실이 0.14–0.31 높음. &quot;드롭아웃은 소용없다&quot;는 6c에 드롭아웃 없는 쪽이 없어 직접 근거 아님(6a의 드롭아웃 없는 최종 레시피가 안정이라는 간접 근거)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>z-loss가 필요(7B는 드롭아웃과 함께, 34B는 이것만)</td>
+<td>§2.3</td>
+<td><strong>불가</strong></td>
+<td>어떤 그림도 z-loss 유무를 보이지 않음. 본문의 &quot;(Figure 6c)&quot; 인용은 해당 없음(<code>03</code> §1.7). 코드에도 학습 부분이 없음(D1)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>출력 노름 증가는 미래 발산의 강한 예측 지표</td>
+<td>§2.3, 그림 5a</td>
+<td><strong>약함</strong></td>
+<td>노름만 있는 세 곡선. 같은 설정의 손실은 노름 폭발 단계 이후에도 발산하지 않음(<code>03</code> §1.2). 예측 지연, 오경보 평가 없음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>이미지 생성이 모달리티 경쟁으로 발산을 만든다(생성 없는 7B는 발산하지 않음)</td>
+<td>§2.3, 그림 6b</td>
+<td><strong>약함(가설)</strong></td>
+<td>비짝지음, 손실 척도가 다름. 단일 모달에서도 logit 성장이 보고됨(<code>../small_scale_proxies/</code>)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>34B를 Llama-2의 5배 토큰으로 학습(9.2T)</td>
+<td>§1, §2.3, 표 1</td>
+<td><strong>조건부</strong></td>
+<td>9.2T ÷ 2.0T = 4.6배(본 토큰, 에폭 반복 포함). 고유 토큰은 2.2배. 1단계 데이터 합 4.8T와 표 1의 4.4T가 0.4T 어긋남(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Chameleon이 텍스트 벤치마크에서 Llama-2를 모든 면에서 앞서고 Mixtral·Gemini-Pro와 경쟁</td>
+<td>§5.1, 표 6</td>
+<td><strong>조건부</strong></td>
+<td>70B 대비 상식 8과제 중 5개 앞섬(맞음)이나 Holm 후 유의한 것은 SIQA·ARC-E, HellaSwag는 유의하게 낮음. 같은 크기에서도 HellaSwag·OBQA는 낮음(&quot;모든 면에서&quot;는 틀림). Mixtral 대비 상식은 대등, MATH·MMLU는 유의하게 낮음. 학습 토큰이 4.6배이고 평가 설정은 출처가 다름(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>캡션 SOTA, VQA에서 더 큰 모델과 같거나 나음</td>
+<td>§5.2, 표 7</td>
+<td><strong>조건부</strong></td>
+<td>샷 수(2 대 32), 미세조정, 프롬프트가 다른 비교. COCO 139.1 대 138.1(+1.0)과 Flickr 82.3 대 82.2는 표본 오차 안일 가능성(SD 가정). SFT 모델은 과제 학습 세트를 씀. MMBench·MMMU 등 현재 표준 벤치마크 없음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>혼합 모달 사람 평가에서 Gemini-Pro 60.4%, GPT-4V 51.6% 선호</td>
+<td>§1, §4.2</td>
+<td><strong>조건부</strong></td>
+<td>Gemini+는 표 11 전체 58.8%(60.4%는 혼합 입력 부분집합), GPT-4V+는 51.6%이나 구간 [49.1, 54.1]이 50을 포함해 &quot;대등&quot;이며 혼합 입력 부분집합은 47.3%. 텍스트만 기준선(Gemini, GPT-4V)에는 69.1%, 61.7%로 견고(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>과제 충족률이 Chameleon 55.2%로 GPT-4V+ 44.7%, Gemini+ 37.6%보다 높다</td>
+<td>§4.2.1, 그림 9a, 표 9</td>
+<td><strong>확인(순위)</strong></td>
+<td>표 9 가중평균과 본문이 일치(55.15), 그림 9a 56.2, 표 10 가중 56.7로 서로 1.5점 안에서 다름. Chameleon − GPT-4V+ 독립 근사 구간 [6.2, 14.8]. 범주별로는 Advice와 Identification만 Holm 후 유의</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>평가자 일치가 충분(객관 질문은 거의 일치, 상대 평가는 3분의 1 전원 일치)</td>
+<td>§4.3, 그림 10, 표 4</td>
+<td><strong>조건부</strong></td>
+<td>과제 충족 전원 일치 43.6%, 상대 평가 28.6–35.4%. Fleiss κ 추정 0.14–0.31, 저자 α 0.34–0.40. 평가자 수·개인 일치도 없음</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>안전 응답 99.7%(34B), 0.1% 불안전</td>
+<td>§4.4, 표 5</td>
+<td><strong>조건부</strong></td>
+<td>78건·19건·7/445건이 표와 일치, 7B 대 34B 차이 유의. 라벨은 외부 평가자 단일 판정, 일치도와 기준선 비교 없음</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>이미지 생성이 &quot;non-trivial&quot;하다</td>
+<td>초록, §1</td>
+<td><strong>약함(정량 없음)</strong></td>
+<td>FID·CLIP 점수·GenEval 같은 지표가 없고 이미지 품질·관련성 평가 결과도 보고되지 않음(<code>03</code> §3.5). 정성 예시와 과제 충족률이 근거</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>모달리티 균형 SFT가 중요(불균형이면 한 모달리티를 억제하거나 과잉 생성)</td>
+<td>§3.2</td>
+<td><strong>불가</strong></td>
+<td>절제 없음</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>토크나이저가 OCR의 상한</td>
+<td>§2.1</td>
+<td><strong>조건부(저자 인정)</strong></td>
+<td>13비트 × 1,024 토큰으로 약 473배 압축(<code>03</code> §2)은 글자 복원에 불리한 산술. OCR 성능 수치는 없음</td>
+</tr>
+<tr>
+<td>C18</td>
+<td>평가 프롬프트가 다양하고 자연스럽다</td>
+<td>§4.1</td>
+<td><strong>확인(수·분포)</strong></td>
+<td>공개 파일이 1,048/441/607과 범주 수를 재현(D8). 다만 혼합 입력의 범주 편중(Identification 94/97, Story 0/41)이 있음(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 정리</h2>
+<ul>
+<li><strong>인용해도 되는 것:</strong> C1(최종 레시피로 안정 학습), C4(노름 재배치 없는 34B 초기 발산, 한 쌍), C12(충족률 순위), C18(프롬프트 수·분포).</li>
+<li><strong>조건을 붙여 인용:</strong> C8, C9, C10, C11, C13, C14, C17.</li>
+<li><strong>인용하지 말 것:</strong> C2, C3, C5, C6, C7(안정화 요소별 필요성과 노름 예측), C15, C16.</li>
+<li>학습과 평가 응답은 공개되지 않았으므로 논문의 어떤 학습·평가 수치도 공개 자료로 재현할 수 없고, 인쇄된 표와 그림에 대한 내적 점검과 위 대조가 전부입니다.</li>
+</ul>
+</section></body></html>
