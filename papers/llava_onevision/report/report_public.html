@@ -1,0 +1,825 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LLaVA-OneVision 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>LLaVA-OneVision (arXiv:2408.03326) 분석 리포트</h1>
+<p class="meta">LLaVA-OneVision: Easy Visual Task Transfer · arXiv v3 (2024-10-26) · TMLR 2025 · 공식 코드: LLaVA-VL/LLaVA-NeXT(Apache-2.0) · 분석일 2026-12-25 · 논문 라이선스 arXiv CC BY-NC-ND 4.0 (논문 그림은 공개본에 넣지 않음)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>논문 안에 단계 절제가 없습니다.</strong> 단계 효과를 읽을 수 있는 유일한 비교는 단일 이미지 단계(SI)와 OneVision 단계(OV)의 짝이고, 학습량이 다르며 크기당 한 번의 실행입니다. 단일 이미지 정확도 9개에서 OV-SI는 7B +0.9, 72B 0.0으로 대체로 표본 오차 안이고 영상 9개는 7B·72B 모두 9/9 향상입니다 (<code>03</code> §3).</li>
+<li><strong>시각 토큰 상한은 코드에서 논문 수치와 다릅니다.</strong> 식 (2)의 단일 이미지 최대 7,290에 비해 코드 규칙(패딩 제거, 격자 전체 보간, 행 newline, 기준 이미지 비보간)의 스캔 최대는 8,765이고, 영상은 196N+1(32프레임 6,273), 다중 이미지 12장은 8,760입니다 (<code>03</code> §1, <code>04</code> D1·D4).</li>
+<li><strong>0.5B에서는 인코더가 총 계산량의 7할 이상입니다.</strong> 최대 토큰이 같아도 인코더 비용은 crop 수에 비례해 단일 이미지가 다중 이미지의 3.1배입니다 (<code>03</code> §2.2).</li>
+<li><strong>표 정합 문제가 있습니다.</strong> 표 2와 표 3·5가 78칸 중 4칸 불일치(LongVideoBench 72B 63.2 대 61.3 포함), SeedBench GPT-4V·GPT-4o 칸이 MMVet 복사로 보이고, 그림 5의 단일 이미지 범례 합 426K는 본문 800K와 다르며, 6.3절 PerceptionTest 문장(0.5점)은 표(+7.9)와 맞지 않습니다 (<code>03</code> §4, §6).</li>
+<li><strong>학습과 평가의 영상 프레임 표집이 다르고(1 fps 대 32프레임 균등) 평가 설정(판정자, CoT 프롬프트)이 논문에 적혀 있지 않습니다.</strong> 오염 점검 언급은 0건이고 표 2의 † 6개 벤치마크는 학습 분할이 데이터에 있습니다 (<code>03</code> §1.2, §5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습·평가 재현은 이 맥에서 하지 않았습니다.</strong> GPU 규모이고 가중치 다운로드가 필요합니다.</li>
+<li><strong>토큰 수, 파라미터, 계산량, 표 재계산, 통계 산술은 끝냈습니다</strong> (표준 라이브러리, 수 초).</li>
+<li>공식 코드는 정적으로만 읽었고 실행하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: LLaVA-OneVision (arXiv:2408.03326)</h1>
+<p>분석 판은 arXiv v3(2024-10-26, 최신)입니다. 분석일은 2026-12-25입니다. 본문 인용 위치는 <code>paper/paper.txt</code>의 절·표·그림 번호로 적습니다.</p>
+<h2>0. 판본 차이</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2024-08-06</td>
+<td>학습 단계를 Stage 1, 2, 3으로 부름(&quot;Stages 2 and 3, AnyRes ... 5 times and 10 times&quot;). 표 5와 표 2에 LongVideoBench 열이 없음</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2024-09-14</td>
+<td>단계 이름을 Stage 1, 1.5, 2로 바꿈. LongVideoBench 열 추가. 표 3·5의 다른 수치는 v1과 같음(v1↔v3 전체 텍스트 diff로 확인)</td>
+</tr>
+<tr>
+<td>v3</td>
+<td>2024-10-26</td>
+<td>저자 한 명(Peiyuan Zhang) 추가 외에 v2와 본문 차이 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>6.3절의 PerceptionTest 문장(&quot;0.5B에서 7B로 키워도 0.5점 향상&quot;)은 v1부터 v3까지 그대로입니다. 표 5와 맞지 않습니다(<code>03</code> §4).</li>
+<li>학회 판은 TMLR 2025입니다(<code>README.md</code> 학회 절). 이 분석은 arXiv v3 PDF로 했고 TMLR 판 PDF와의 대조는 하지 않았습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>오픈 LMM은 단일 이미지, 여러 이미지, 영상 중 하나에만 맞춰 만들어지는 경우가 많고, 영상 모델은 이미지 성능을 희생한다는 것이 출발점입니다(§2). 목표는 한 모델이 세 시나리오 모두에서 오픈 모델 최고 성능을 내고, 시나리오 사이 전이(이미지에서 영상으로)가 일어나게 하는 것입니다(§1 기여 두 가지).</p>
+<h2>2. 방법</h2>
+<p><strong>구조(§3.1, 그림 1).</strong> Qwen-2 LLM + SigLIP(so400m, 384px) 인코더 + 2층 MLP 연결기입니다. 식 (1)은 LLaVA와 같은 자기회귀 조건부 확률이고, 시각 신호 X_v는 시나리오에 따라 이미지 crop, 이미지, 프레임입니다.</p>
+<p><strong>시각 표현(§3.2, 식 (2), 그림 2·3, 부록 C.1).</strong></p>
+<ul>
+<li>AnyRes: a×b crop과 기준 이미지 한 장으로 L=(a×b+1)T 토큰. L&gt;τ면 crop당 토큰을 T_new=τ/(a×b+1)로 쌍선형 보간해 줄입니다(식 (2)).</li>
+<li>시나리오별 상한(그림 3): 단일 이미지 (1+9)×729=7,290, 여러 이미지 12×729=8,748, 영상 32×196=6,272. 세 값이 비슷하도록 설계했다고 씁니다.</li>
+<li>영상은 프레임마다 2×2 쌍선형 보간으로 196토큰(부록 C.1). 여러 이미지는 384 정사각에 0 패딩하고 인코더 뒤에 패딩 토큰을 지운다고 씁니다.</li>
+</ul>
+<p><strong>데이터(§4, 그림 4·5, 표 16·17).</strong></p>
+<ul>
+<li>4.1 고품질 지식 데이터: 재캡션 3.5M, 문서·OCR 1.1M, 중국어 92K, 언어 143K. 99.8%가 합성이라고 씁니다.</li>
+<li>4.2 단일 이미지 3.2M(5개 범주), OneVision 1.6M = 다중 이미지 560K + 영상 350K + 단일 이미지 800K.</li>
+</ul>
+<p><strong>학습(§5, 표 1).</strong> 4단계 곡선 학습: Stage-1 정렬(558K, 연결기만), Stage-1.5 고품질 지식(4M), Stage-2 단일 이미지(3.2M), Stage-2 OneVision(1.6M). 인코더 학습률은 LLM의 1/5(2e-6 대 1e-5), 모든 단계 1 에폭, 배치 0.5B는 512, 7B·72B는 256.</p>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>3개 크기 대 GPT-4V·GPT-4o, 단일·다중·영상 31개 벤치마크</td>
+<td>† 표시는 학습 분할이 데이터에 포함</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>단일 이미지 상세, SI와 OV 모두</td>
+<td>기준선 값은 &quot;원 논문 우선&quot;</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>다중 이미지·다중 시점 18개 열</td>
+<td>도메인 안(학습 분할 포함)과 밖</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>영상 11개 열</td>
+<td>모두 0-shot</td>
+</tr>
+<tr>
+<td>표 6–15</td>
+<td>창발 능력 사례(정성)</td>
+<td>사진·모델 출력 원문</td>
+</tr>
+</tbody>
+</table>
+<p>평가 설정은 6절 첫 문단과 부록 D.3에 있습니다. LMMs-Eval, 그리디 디코딩, 0-shot, &quot;기본 pre_prompt와 post_prompt&quot;. 벤치마크별 판정자와 프롬프트는 적지 않았습니다.</p>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>상태(우리 검증, <code>03</code>·<code>04</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>세 시나리오에서 오픈 모델 최고</td>
+<td>초록, 표 2–5</td>
+<td>기준선은 대부분 다른 보고서 값</td>
+</tr>
+<tr>
+<td>72B가 GPT-4V와 GPT-4o 사이</td>
+<td>§6</td>
+<td>비교 가능한 13칸 중 7칸만 사이(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>이미지에서 영상으로 전이</td>
+<td>초록, §7</td>
+<td>SI→OV 차이는 모든 영상 벤치마크에서 양이지만 영상 데이터를 더한 효과와 분리 불가(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>최대 시각 토큰이 시나리오마다 비슷</td>
+<td>그림 3, 부록 C.1</td>
+<td>코드 규칙으로는 8,765/8,760/6,273(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>단계(1.5, 2)별 기여</td>
+<td>§5</td>
+<td>논문 안에 단계 절제 없음. 외부 블로그([64])로 넘김(<code>03</code> §3)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계와 모호한 점</h2>
+<ol>
+<li>단계 절제 표가 없습니다. 증거는 SI 대 OV 한 쌍뿐이고 학습량이 다릅니다.</li>
+<li>개발 방식을 &quot;yolo run&quot;으로 부르며 개별 요소를 위험 제거(de-risk)하지 않았다고 직접 밝힙니다(§1).</li>
+<li>오염 점검 언급이 없습니다. 본문·부록에서 contamination, decontamination 검색 결과가 0건입니다. 표 2의 † 6개 벤치마크는 학습 분할이 데이터에 있습니다.</li>
+<li>시드, 분산, 반복 실행이 없습니다. 모든 수치는 모델 크기당 한 번의 학습입니다.</li>
+<li>식 (2)와 부록 C.1(AnyResMax-9)은 서로 다른 규칙입니다. 공식 코드는 후자입니다(<code>04</code> D1).</li>
+<li>부록 D.2는 AI2D 시험 데이터에 문제가 있을 수 있다고 쓰는데(각주 2) 어떤 문제인지 본문에는 없습니다.</li>
+<li>표 5의 열 머리 순서가 PDF 텍스트에서 흩어져 있어, 열 대응은 표 2와의 값 일치로 복원했습니다(<code>03</code> §4).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 이 논문이 서 있는 자리</h2>
+<p>LLaVA-OneVision은 새 구조가 아니라 2024년 1–6월 LLaVA-NeXT 블로그 시리즈([82, 169, 65, 64, 68])의 통합판입니다(§1, 부록 A, 그림 6). 구조는 LLaVA(<code>llava/</code>)의 &quot;인코더 → MLP → LLM&quot;을 그대로 두고, 해상도(AnyRes), 데이터(고품질 지식 + 지시 3.2M + OneVision 1.6M), 단계 학습을 키운 것이 기여입니다. 기여의 상당 부분이 블로그에 있어 논문 안에서는 단계별 절제를 찾을 수 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인코더-연결기-LLM 틀, 2층 MLP</td>
+<td>LLaVA(<code>llava/</code>), LLaVA-1.5 [81]</td>
+<td>선형에서 MLP로 바꾼 것은 1.5</td>
+</tr>
+<tr>
+<td>AnyRes</td>
+<td>LLaVA-NeXT [82] (2024-01)</td>
+<td>OneVision은 anyres_max_9와 6×6 격자까지 확장</td>
+</tr>
+<tr>
+<td>영상 전이</td>
+<td>LLaVA-NeXT-Video [169]</td>
+<td>이미지만 학습해도 영상이 된다는 관찰</td>
+</tr>
+<tr>
+<td>다중 이미지, 다중 시점</td>
+<td>LLaVA-NeXT-Interleave [68], M4-Instruct</td>
+<td>560K와 평가 벤치마크</td>
+</tr>
+<tr>
+<td>인코더</td>
+<td>SigLIP (<code>siglip/</code>)</td>
+<td>마지막 층을 지우고 끝에서 두 번째 층 특징 사용(<code>04</code> D3)</td>
+</tr>
+<tr>
+<td>LLM</td>
+<td>Qwen2 0.5B, 7B, 72B</td>
+<td></td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>Cauldron/Idefics2 [63], Cambrian-1(<code>cambrian1/</code>), Vision-FLAN, UReader, MAVIS, Magpie</td>
+<td>본문이 직접 적음(§4.2, 부록 E.1)</td>
+</tr>
+<tr>
+<td>정렬 후 고품질 지식 단계</td>
+<td>블로그 [64]</td>
+<td>단계 1.5의 기여는 이 논문에 절제 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>방식</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2-VL(<code>qwen2_vl/</code>)</td>
+<td>동적 해상도, 2×2 병합, 영상은 시간 2프레임 묶음</td>
+<td>같은 해상도(384²)에서 이미지 196토큰, 영상 프레임당 98토큰(<code>03</code> §1.4). LLaVA-OV는 프레임당 196. Qwen2-VL은 이 논문의 표 3 기준선에 없음</td>
+</tr>
+<tr>
+<td>Cambrian-1(<code>cambrian1/</code>)</td>
+<td>인코더 수집, 연결기</td>
+<td>표 3 기준선. 데이터 수집 철학이 비슷(품질 우선)</td>
+</tr>
+<tr>
+<td>Prismatic VLMs(<code>prismatic_vlms/</code>)</td>
+<td>설계 공간 탐색</td>
+<td>같은 질문(단일 단계 학습의 충분성)에 대한 절제가 이쪽에 있음</td>
+</tr>
+<tr>
+<td>InternVL-2, IXC-2.5, VILA</td>
+<td>표 3·5 기준선</td>
+<td>평가 설정이 같은지 알 수 없음</td>
+</tr>
+<tr>
+<td>Molmo and PixMo</td>
+<td>데이터까지 공개</td>
+<td>오픈 데이터 방침이 비교 대상(이 저장소 분석은 별도 진행)</td>
+</tr>
+<tr>
+<td>LLaVA-Video-178K 등 후속</td>
+<td>영상 데이터 확대</td>
+<td>공식 저장소 <code>scripts/video/train</code>이 OV 체크포인트에서 이어 학습</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><code>llava/</code>(시각 지시 튜닝 원전): 연결기·두 단계 학습의 기원. 이 논문의 Stage-1은 LLaVA의 정렬 단계입니다.</li>
+<li><code>qwen2_vl/</code>: 가변 해상도의 다른 해법. 토큰 수 비교는 <code>03</code> §1.4.</li>
+<li><code>cambrian1/</code>, <code>prismatic_vlms/</code>: 정렬 단계 필요성, 인코더 선택의 절제.</li>
+<li><code>siglip/</code>: 인코더 출처.</li>
+<li><code>paligemma/</code>: 같은 시기의 SigLIP 기반 VLM.</li>
+<li>종합 문서 <code>synthesis/</code>는 axis10_agents.md만 있어 이 논문과 직접 닿는 부분이 없습니다.</li>
+</ul>
+<h2>4. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드 LLaVA-NeXT</td>
+<td>github.com/LLaVA-VL/LLaVA-NeXT</td>
+<td>Apache-2.0</td>
+<td>4,734</td>
+<td>2026-06-15</td>
+<td>커밋 <code>bce12e4</code>. sparse checkout(llava, docs, scripts/train, scripts/video) 10 MB</td>
+</tr>
+<tr>
+<td>평가 도구 lmms-eval</td>
+<td>github.com/EvolvingLMMs-Lab/lmms-eval</td>
+<td>NOASSERTION(별도 고지)</td>
+<td>4,539</td>
+<td>2026-12-16</td>
+<td>커밋 <code>b328f2b</code>. 과제 설정 yaml만 읽음</td>
+</tr>
+<tr>
+<td>공개 데이터</td>
+<td>hf.co/datasets/lmms-lab/LLaVA-OneVision-Data</td>
+<td>확인 안 함</td>
+<td></td>
+<td></td>
+<td>구성 89개, 단일 이미지 3,938,627행</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>hf.co/lmms-lab/llava-onevision-qwen2-{0.5b,7b,72b}-ov</td>
+<td>config.json만</td>
+<td></td>
+<td></td>
+<td>가중치 미수령</td>
+</tr>
+<tr>
+<td>프로젝트</td>
+<td>llava-vl.github.io/blog/llava-onevision</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 통계 점검</h1>
+<p>계산은 모두 이 맥에서 표준 라이브러리만으로 했고(실행당 11–12 MB, memguard 1024), 모델 추론·학습·가중치 다운로드·API 호출은 하지 않았습니다. 공식 코드는 정적으로만 읽고 규칙을 다시 썼습니다. 스크립트와 결과: <code>token_arith.py</code>→<code>token_results.json</code>, <code>data_arith.py</code>→<code>data_results.json</code>, <code>bench_stats.py</code>→<code>bench_results.json</code>, <code>plot_figures.py</code>.</p>
+<h2>1. 토큰 수 산술 (<code>token_arith.py</code>)</h2>
+<h3>1.1 AnyRes 단일 이미지: 식 (2)와 코드 규칙은 다르다</h3>
+<ul>
+<li>논문 식 (2)(§3.2)는 crop당 토큰을 τ/(a×b+1)로 줄입니다. 기준 이미지 한 장을 격자와 같은 비율로 줄입니다. 그림 3은 최대 (1+9)×729=7,290.</li>
+<li>공식 코드(<code>anyres_max_9</code>, <code>spatial_unpad</code>)는 (i) 격자 특징에서 패딩 영역을 먼저 지우고(<code>unpad_image</code>), (ii) 격자 면적이 9×27²을 1.1² 이상 넘을 때만 격자 전체를 종횡비를 유지한 채 쌍선형 보간하고, (iii) 행마다 <code>image_newline</code> 토큰 1개를 더하고, (iv) 기준 이미지 729토큰은 줄이지 않습니다. 그래서 총 토큰 = 729 + h'×(w'+1)입니다.</li>
+<li>결과(코드 규칙, 격자 선택은 <code>select_best_resolution</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>입력 크기</th>
+<th>격자</th>
+<th>ViT가 보는 crop(기준 포함)</th>
+<th>LLM 토큰(코드)</th>
+<th>식 (2) 글자 그대로</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>384×384</td>
+<td>1×1</td>
+<td>2</td>
+<td>1,485</td>
+<td>1,458</td>
+</tr>
+<tr>
+<td>640×480</td>
+<td>2×2</td>
+<td>5</td>
+<td>2,929</td>
+<td>3,645</td>
+</tr>
+<tr>
+<td>1024×768</td>
+<td>3×2</td>
+<td>7</td>
+<td>4,725</td>
+<td>5,103</td>
+</tr>
+<tr>
+<td>1920×1080</td>
+<td>5×3</td>
+<td>16</td>
+<td>7,269</td>
+<td>7,290</td>
+</tr>
+<tr>
+<td>2304×2304</td>
+<td>6×6</td>
+<td>37</td>
+<td>7,371</td>
+<td>7,290</td>
+</tr>
+<tr>
+<td>4032×3024</td>
+<td>6×5</td>
+<td>31</td>
+<td>7,309</td>
+<td>7,290</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>64–6,000 픽셀 범위(종횡비 30 이하) 9,382개 크기를 훑으면 코드 규칙의 최대는 <strong>8,765</strong>(1101×1345, 격자 3×4, 면적이 보간 임계 1.1 이하라 보간 없음)이고 7,290을 넘는 크기가 35.8%입니다(균일 격자 스캔이라 실제 데이터 비율이 아님). 보간 없는 경계의 이론 격자 토큰은 1.21×6,561≈7,938입니다. 그림 3의 7,290은 최대가 아니라 대표값에 가깝습니다.</li>
+<li>인코더 쪽 비용은 LLM 토큰이 아니라 crop 수에 비례합니다. 6×6은 37 crop×729=26,973 패치 토큰이 인코더를 지난 뒤 LLM에는 약 7.4K만 갑니다.</li>
+</ul>
+<h3>1.2 영상: 프레임 수와 토큰 수</h3>
+<ul>
+<li>프레임당 27×27=729를 <code>get_2dPool</code>(쌍선형, 크기 ceil(27/2)=14)로 14×14=196. 영상 전체에 <code>image_newline</code> 1개(<code>one_token</code> 기본값)가 붙어 N프레임 = 196N+1.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>프레임</th>
+<th>8</th>
+<th>16</th>
+<th>32</th>
+<th>64</th>
+<th>128</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>196/프레임</td>
+<td>1,569</td>
+<td>3,137</td>
+<td>6,273</td>
+<td>12,545</td>
+<td>25,089</td>
+</tr>
+<tr>
+<td>729/프레임(풀링 없음)</td>
+<td>5,833</td>
+<td>11,665</td>
+<td>23,329</td>
+<td>46,657</td>
+<td>93,313</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>문맥 32,768에서 텍스트 1,024를 남기면 풀링 시 최대 161프레임, 풀링 없이는 43프레임입니다. 논문의 32프레임 상한(6,272)은 문맥 한계가 아니라 &quot;이미지·다중 이미지 상한과 비슷하게&quot; 맞춘 값입니다(§3.2, 부록 C.1).</li>
+<li>그림 3의 6,272에서 코드의 6,273과 1 차이는 newline 토큰입니다.</li>
+<li><strong>학습 때 프레임 수와 평가 때 프레임 수가 다릅니다.</strong> 학습 코드(<code>process_video_with_decord</code>)는 1 fps로 뽑고 32를 넘을 때만 32로 균등 표집합니다(<code>force_sample</code> 기본값 거짓). 평가 도구(lmms-eval <code>llava_onevision</code>)는 길이와 무관하게 전체 영상에서 정확히 <code>max_frames_num=32</code>(기본)를 균등 표집합니다. 그래서 긴 영상(32초 초과)은 학습과 평가 모두 32프레임 균등 표집이라 같지만, 짧은 영상은 학습에서 1초 간격 프레임 수(예: 10초 영상 10프레임)이고 평가에서는 32프레임입니다(프레임 수와 간격이 다름). 이 간극이 점수에 미치는 영향은 논문에 없습니다.</li>
+</ul>
+<h3>1.3 다중 이미지와 균형 주장</h3>
+<ul>
+<li>코드는 다중 이미지를 <code>pad</code>(평균색으로 정사각 패딩)해 384×384 한 장씩 넣고 패딩 토큰을 지우지 않습니다(단일 이미지 경로, newline 1개 추가). 그래서 12장 = 12×730=8,760. 부록 C.1의 &quot;패딩을 지운다&quot;는 서술과 코드가 다릅니다(<code>04</code> D4).</li>
+<li>최대 토큰의 균형(그림 3): 논문 7,290/8,748/6,272(최대÷최소 1.39), 코드 8,765/8,760/6,273(1.40). 단일 이미지 쪽이 올라 단일·다중은 거의 같고 영상이 28% 적은 점은 어느 쪽이든 같습니다.</li>
+</ul>
+<h3>1.4 같은 해상도의 Qwen2-VL과 비교</h3>
+<ul>
+<li>384×384에서 Qwen2-VL(28px 격자 병합)은 이미지 14×14=196토큰이고 영상은 시간 2프레임을 한 토큰으로 묶어 프레임당 98토큰입니다(<code>qwen2_vl</code> 분석의 규칙 재사용). LLaVA-OV는 이미지 1,485(기준+격자 2뷰)·영상 프레임당 196입니다. 토큰 수가 곧 성능은 아니지만 같은 프레임 수에서 영상 문맥 길이가 Qwen2-VL의 2배입니다.</li>
+</ul>
+<p><img src="figures/own_token_counts.png" alt="own_token_counts.png" /></p>
+<p class="cap">그래프: 우리가 그린 영상 프레임 수 대 토큰 수(왼쪽), 단일 이미지 해상도별 토큰 수(오른쪽, 코드 규칙 대 식 (2)).</p>
+<h2>2. 파라미터와 계산량</h2>
+<h3>2.1 표 1 파라미터 검산</h3>
+<p>LLM은 Hugging Face config.json(Qwen2-0.5B/7B/72B-Instruct)에서 센 값이고 7B는 7,615,616,512, 72B는 72,706,203,648로 공개 규모(7.6B, 72.7B)와 같습니다. 인코더는 코드가 마지막 층을 지우므로 26층 397,747,744개(27층이면 412,987,248, 원 SigLIP head 포함 약 428M). 연결기는 2층 MLP 1152→d→d입니다.</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>연결기(식)</th>
+<th>표 1의 연결기</th>
+<th>합계(식)</th>
+<th>표 1의 합계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.5B</td>
+<td>1.84M</td>
+<td>1.8M 일치</td>
+<td>0.894B</td>
+<td><strong>0.8B</strong>(0.9B가 맞음)</td>
+</tr>
+<tr>
+<td>7B</td>
+<td>16.98M</td>
+<td><strong>20.0M</strong>(차 3.0M)</td>
+<td>8.030B</td>
+<td>8.0B 일치</td>
+</tr>
+<tr>
+<td>72B</td>
+<td>76.56M</td>
+<td><strong>72.0M</strong>(차 4.6M)</td>
+<td>73.18B</td>
+<td>73.2B 일치</td>
+</tr>
+</tbody>
+</table>
+<p>표 1의 7B·72B 연결기 값은 식과 맞지 않고, 합계는 연결기 값에 거의 영향받지 않아(0.04–0.1%) 맞습니다. 0.5B 합계는 0.8B가 아니라 0.89B입니다. 이 표의 값은 오탈자 수준이며 결론에는 영향이 없습니다.</p>
+<h3>2.2 시나리오별 prefill 계산량 (TFLOPs, 식: 행렬곱 2·N·T + 인과 어텐션 2·L·d·T², 인코더는 양방향)</h3>
+<table>
+<thead>
+<tr>
+<th>시나리오</th>
+<th>crop</th>
+<th>LLM 토큰</th>
+<th>인코더</th>
+<th>LLM 0.5B</th>
+<th>LLM 7B</th>
+<th>LLM 72B</th>
+<th>인코더 비중(0.5B/7B/72B)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단일 이미지 최대(스캔)</td>
+<td>37</td>
+<td>8,765</td>
+<td>23.7</td>
+<td>9.6</td>
+<td>129.8</td>
+<td>1,331.5</td>
+<td>71% / 16% / 2%</td>
+</tr>
+<tr>
+<td>다중 이미지 12장</td>
+<td>12</td>
+<td>8,760</td>
+<td>7.7</td>
+<td>9.6</td>
+<td>129.7</td>
+<td>1,330.7</td>
+<td>45% / 6% / 0.6%</td>
+</tr>
+<tr>
+<td>영상 32프레임</td>
+<td>32</td>
+<td>6,273</td>
+<td>20.5</td>
+<td>6.2</td>
+<td>89.8</td>
+<td>932.5</td>
+<td>77% / 19% / 2%</td>
+</tr>
+<tr>
+<td>영상 64프레임</td>
+<td>64</td>
+<td>12,545</td>
+<td>41.0</td>
+<td>15.7</td>
+<td>195.3</td>
+<td>1,967.9</td>
+<td>72% / 17% / 2%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>0.5B에서는 SigLIP이 총 계산량의 7할 이상입니다.</strong> &quot;엣지용 0.5B&quot;의 지연은 토큰 수보다 인코더 crop 수가 좌우합니다. 최대 토큰이 비슷해도(8,765, 8,760) 인코더 비용은 단일 이미지가 다중 이미지의 3.1배입니다.</li>
+<li>식은 근사(층 파라미터 전부를 행렬곱으로 계산, 활성화·정규화 등 제외)이고 실측이 아닙니다.</li>
+</ul>
+<h2>3. 단계 기여: 논문이 가진 증거</h2>
+<h3>3.1 논문 안에는 단계 절제가 없다</h3>
+<p>본문과 부록에 단계 절제 표는 없습니다. 단계 1.5의 기여를 보이는 표는 논문 안에 없고(블로그 [64]로 넘김), 단계 구분은 &quot;절제 연구용으로 나눴다&quot;(§5 첫 문장)는 설명뿐입니다. 논문에서 단계 효과를 읽을 수 있는 유일한 비교는 SI(단일 이미지 단계 끝 체크포인트)와 OV(OneVision 단계 끝) 행을 짝지은 표 3·4·5입니다. 이 비교는 (a) OV가 데이터 1.6M(그중 800K는 단일 이미지 재사용)을 더 본 모델이라 학습량이 다르고 (b) 크기당 한 번의 실행이며 (c) 영상·다중 이미지 데이터를 넣은 효과와 &quot;이미지에서 영상으로 전이&quot;를 분리할 수 없습니다. 단계 1.5의 유무, 단계 1의 필요성, OneVision에서 영상만 또는 다중 이미지만 넣었을 때의 효과는 이 논문으로 알 수 없습니다.</p>
+<h3>3.2 SI→OV 차이 (<code>bench_stats.py</code>)</h3>
+<p>단일 이미지 정확도 벤치마크 9개(AI2D, MathVerse, MathVista, MMBench, MMMU, MMStar, SeedBench, ScienceQA, RealWorldQA)에서 OV−SI를 문항 수 n의 독립 표준오차와 쌍 비교 최소 검출 효과(MDE, d=0.2)로 봅니다(n은 HF datasets-server <code>size</code> API, MathVerse 788은 가정).</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>평균 차이</th>
+<th>양/음</th>
+<th>MDE 밖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.5B</td>
+<td>+1.87</td>
+<td>8/1</td>
+<td>3개: MMBench +8.3, AI2D +2.9, SeedBench +2.1</td>
+</tr>
+<tr>
+<td>7B</td>
+<td>+0.93</td>
+<td>5/4</td>
+<td>1개: MathVista +7.1</td>
+</tr>
+<tr>
+<td>72B</td>
+<td>0.00</td>
+<td>5/4</td>
+<td>0개</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>OneVision 단계가 단일 이미지 점수를 올린다는 증거는 7B와 72B에서 없습니다</strong>(대체로 표본 오차 안). 이는 &quot;단일 이미지 능력을 유지하면서 영상을 얻었다&quot;는 주장에는 부합하고, &quot;OV가 단일 이미지도 향상시킨다&quot;는 주장에는 근거가 약합니다.</li>
+<li>MathVista의 7B +7.1은 0.5B +0.2, 72B +1.0과 이질적입니다(7B−72B 차이의 독립 z=2.0, 7B−0.5B z=2.3). 같은 단계 추가의 효과가 크기 사이에 일관되지 않으므로 단계 효과보다 실행 간 변동이나 평가 설정(GPT-3.5로 답을 뽑음, §5)에 의존한 값일 가능성이 있습니다. MMBench 0.5B +8.3(z=7.8)은 0.5B만의 큰 값이고 7B·72B는 −0.9, −0.7입니다.</li>
+<li>영상 정확도 벤치마크 9개(VideoChatGPT, VideoDC 제외): 0.5B는 8/9가 양(평균 +1.2, EgoSchema만 −6.3), 7B는 9/9 양(평균 +5.5), 72B는 9/9 양(평균 +4.0). NExT-QA 7B는 61.6→79.4(+17.8)이고 학습 분할이 OneVision 영상 데이터(표 17, 9.5K)에 있어 분포 안 평가입니다. 영상 벤치마크 문항 수는 대부분 확인하지 못해(MLVU만 2,174 확인) 표본 오차는 계산하지 못했습니다. 7B에서 가장 작은 정확도 향상은 ActivityNetQA +1.5로 본문 6.3절의 서술(단일 프레임 질문이 많다)과 방향이 같습니다.</li>
+</ul>
+<p><img src="figures/own_si_vs_ov.png" alt="own_si_vs_ov.png" /></p>
+<p class="cap">그래프: 우리가 그린 OV-SI 차이와 독립 2 SE. 단일 실행, 문항 수 일부 가정.</p>
+<h2>4. 표 정합</h2>
+<ul>
+<li><strong>표 2 대 표 3·5(78칸)</strong>: 4칸 불일치: ImageDC 7B 88.2(표 2) 대 88.9(표 3), VideoChatGPT 7B 3.49 대 3.51, LongVideoBench 7B 56.3 대 56.4, LongVideoBench <strong>72B 63.2 대 61.3</strong>(차 1.9). LongVideoBench는 v2에서 추가된 열입니다.</li>
+<li><strong>SeedBench(image)의 GPT-4V·GPT-4o 값(49.9, 76.2)이 MMVet 행(49.9, 76.2)과 소수 첫째 자리까지 같습니다</strong>(표 2, 표 3). 같은 7B OV는 75.4이고 GPT-4V의 영상 SeedBench는 60.5입니다. 복사 오류로 보이고, 그대로 두면 72B가 &quot;GPT-4V·GPT-4o 사이&quot;인 칸 수에 영향을 줍니다.</li>
+<li><strong>72B가 GPT-4V와 GPT-4o 사이라는 주장(§6)</strong>: 둘 다 값이 있는 13칸 중 사이 7(AI2D, ChartQA, DocVQA, MathVerse, MMVet, LongVideoBench, VideoMME), 둘 다 위 3(MathVista, SeedBench*, MLVU), 둘 다 아래 2(Vibe-Eval, LLaVA-Wilder), GPT-4V와 같음 1(MMMU). 대화·실세계 쪽(Vibe-Eval 50.7 대 57.9/63.1, LLaVA-Wilder 72.0 대 81.0/85.9)이 아래입니다. 논문도 &quot;visual chat은 격차가 크다&quot;고 인정합니다(§6). GPT-4V·GPT-4o 값은 대부분 다른 보고서에서 가져온 값이라 평가 설정이 같다는 보장이 없습니다(§6 첫 문단: &quot;primarily report results from original papers&quot;).</li>
+<li><strong>ScienceQA의 역전</strong>: 7B 96.0, 72B 90.3(SI도 96.6 대 91.3). n=2,017에서 독립 z=−7.2로 표본 오차가 아닙니다. 학습 분할이 데이터에 있는 † 칸에서 큰 모델이 더 낮은 이유는 논문에 설명이 없습니다.</li>
+<li><strong>6.3절 PerceptionTest 문장 불일치</strong>: &quot;0.5B→7B 향상이 0.5점이고 다른 데이터셋은 최소 5점&quot;이라 쓰지만 표 5의 PerceptionTest는 49.2→57.1(+7.9)이고 SI 기준으로도 +6.3입니다. 어떤 열도 0.5점 향상이 아닙니다(v1부터 같은 문장).</li>
+<li>표 5의 열 이름이 PDF 텍스트에서 순서가 흩어져 있어, 열 대응(ActNet, EgoSchema, MLVU, MVBench, NExT-QA, PerceptionTest, SeedBench, VideoChatGPT, VideoDC, VideoMME, LongVideoBench)은 표 2와의 값 일치(78칸 중 74칸)로 복원했습니다.</li>
+</ul>
+<h2>5. 평가 설정 점검 (lmms-eval 과제 yaml, 커밋 <code>b328f2b</code>, 2026-12-16 시점)</h2>
+<p>주의: 논문(2024-08~10) 시점의 lmms-eval과 이 시점 HEAD가 같다는 보장은 없습니다. 아래는 &quot;현재 기본 설정이 이렇다&quot;입니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>현재 기본 설정</th>
+<th>논문 대비 점검</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMVet</td>
+<td><code>pre_prompt</code>가 &quot;First please perform reasoning, and think step by step…&quot;, GPT 판정(gpt_eval_score), 온도 0.2 표기</td>
+<td>CoT 프롬프트와 판정자 버전이 논문에 없음. 기준선 GPT-4V 49.9(표 3)는 다른 설정일 가능성</td>
+</tr>
+<tr>
+<td>MMBench en-dev</td>
+<td>gpt_eval_score</td>
+<td>보조 채점 GPT 버전 미기재</td>
+</tr>
+<tr>
+<td>MathVista testmini</td>
+<td>3개 과제 묶음(cot, solution, format), <code>gpt-3.5-turbo</code>로 답 추출</td>
+<td>논문이 어느 과제 값을 썼는지 불명</td>
+</tr>
+<tr>
+<td>ActivityNetQA, VideoChatGPT</td>
+<td>GPT 판정(gpt_eval_score, 정확도)</td>
+<td>판정자 버전 미기재</td>
+</tr>
+<tr>
+<td>Vibe-Eval</td>
+<td>Reka 판정, hard/normal/all</td>
+<td>표의 값이 all인지 불명</td>
+</tr>
+<tr>
+<td>Mantis</td>
+<td><code>do_sample: True</code>, 온도 0.2</td>
+<td>논문의 &quot;모두 그리디&quot;와 다름(현재 설정 기준)</td>
+</tr>
+<tr>
+<td>DocVQA, InfoVQA</td>
+<td>ANLS</td>
+<td>정확도가 아님</td>
+</tr>
+<tr>
+<td>ChartQA</td>
+<td>relaxed accuracy</td>
+<td></td>
+</tr>
+<tr>
+<td>영상 전반</td>
+<td><code>max_frames_num=32</code> 균등 표집, <code>mm_spatial_pool_stride=2</code>(config 값 None을 덮어씀)</td>
+<td>학습의 1 fps와 다름(§1.2)</td>
+</tr>
+<tr>
+<td>공통</td>
+<td>논문은 부록 D.3에서 과제 이름만 나열</td>
+<td>프롬프트·판정자 버전은 yaml을 따로 봐야 함</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 2·3의 기준선 대부분은 원 논문 값을 그대로 옮긴 것이라 점수 사이 차이가 설정 차이 때문인지 모델 차이 때문인지 분리할 수 없습니다.</li>
+<li><strong>오염</strong>: 표 2에서 † 표시된 6개(AI2D, ChartQA, DocVQA, InfoVQA, ScienceQA, Text-rich VQA)는 학습 분할이 데이터에 있습니다. 시험 분할과의 중복 제거에 대한 서술은 논문 전문에서 contamination·decontamination 검색 0건입니다. 영상(NExT-QA, ActivityNet, Charades 등)과 다중 이미지(NLVR2, ScanQA, ALFRED, nuScenes)도 학습 분할이 데이터에 들어 &quot;도메인 안&quot;으로 표시됩니다(§6.2).</li>
+</ul>
+<h2>6. 데이터 산술 (<code>data_arith.py</code>)</h2>
+<ul>
+<li><strong>표 16</strong>: 5개 범주 합이 표 머리말과 0.2% 안에서 일치(1,137,626 / 647,138 / 631,575 / 280,991 / 449,995). 총 3,147,325로 본문 &quot;3.2M&quot;보다 1.6% 적고 원그래프 비율(36.1, 20.6, 20.1, 8.9, 14.3%)과 맞습니다. 표 머리말의 &quot;Pure Language (450K) (14.3%, <strong>647K</strong>)&quot;의 647K는 Doc 범주 값의 복사입니다.</li>
+<li><strong>그림 5 대 본문</strong>: 범례 합은 단일 이미지 425.8K, 다중 이미지 560.4K, 영상 337.3K로 합 1,323.5K이고 원그래프 비율(31.2/43.0/25.9)과 서로 맞습니다. 본문 §4.2와 표 1은 800K/560K/350K, 총 1.6M입니다. <strong>다중 이미지와 영상은 맞지만 단일 이미지가 800K 대 426K, 총량이 1.6M 대 1.32M입니다.</strong> 원그래프 비율에서 역산한 총량도 약 1.30M이므로 범례가 잘린 것이 아니라 본문 수치가 다르다는 쪽에 가깝습니다(범례 일부가 빠졌을 가능성은 배제 못 함).</li>
+<li><strong>공개 학습 설정</strong>: <code>single_image.yaml</code>의 <code>first:p%</code>와 파일 이름 수로 추정한 표본 수는 3,240,228로 논문 3.2M과 일치합니다. <code>onevision.yaml</code>은 알려진 파일만으로 2,019,826(단일 이미지 1,453,741, 다중 이미지 311,085, 영상 255,000)이고 이름에 수가 없는 4개(mantis-instruct 다중 이미지 등)는 빠졌습니다. 논문 1.6M(800K/560K/350K)과 맞지 않습니다. 이 yaml이 논문 실험의 yaml과 같은지는 확인할 수 없습니다(<code>04</code> D6).</li>
+<li><strong>단계 1.5</strong>: §4.1의 합 4.84M(3.5M+1.1M+92K+143K)과 표 1의 4M이 다릅니다. 두 수치의 정의(중복 제거, 필터)가 논문에 없습니다.</li>
+<li><strong>스텝 수(표 1)</strong>: 배치 256, 패킹 없음 가정으로 단계 1.5 15,625스텝, 단일 이미지 12,500, OneVision 6,250. OneVision은 단계 2 스텝의 33%입니다. 단계 1은 558K/512=1,090스텝.</li>
+<li>공개 데이터 <code>LLaVA-OneVision-Data</code>는 단일 이미지 89개 구성, 3,938,627행으로 논문 3.2M보다 23% 큽니다(풀 전체이고 yaml이 일부만 씁니다).</li>
+</ul>
+<p><img src="figures/own_data_counts.png" alt="own_data_counts.png" /></p>
+<p class="cap">그래프: 우리가 그린 OneVision 단계 데이터 수량(본문, 그림 5 범례 합, 공개 yaml 추정).</p>
+<h2>7. 한계</h2>
+<ul>
+<li>모델 추론·학습을 하지 않아 모든 수치는 논문 표와 공개 설정의 재계산입니다. 벤치마크 문항별 출력이 공개되지 않아 SI와 OV의 쌍 비교는 하지 못하고 독립 오차와 MDE(d 가정)로 근사했습니다.</li>
+<li>영상·다중 이미지 벤치마크 문항 수는 대부분 확인하지 못했습니다(HF 일부 데이터셋이 이름 변경·비공개).</li>
+<li>lmms-eval 설정은 논문 시점이 아니라 2026-12-16 HEAD입니다.</li>
+<li>FLOPs는 근사식이고 측정이 아닙니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조 (차이 D1–D9)와 주장 판정 (C1–C7)</h1>
+<p>대상: 공식 저장소 <code>LLaVA-VL/LLaVA-NeXT</code>(Apache-2.0) 커밋 <code>bce12e479bc4dfee2b9c50c88137b01ff51bd483</code>(sparse checkout: <code>llava/</code>, <code>docs/</code>, <code>scripts/train</code>, <code>scripts/video</code>, 10 MB)와 평가 도구 <code>EvolvingLMMs-Lab/lmms-eval</code> 커밋 <code>b328f2b</code>(과제 yaml과 <code>models/simple/llava_onevision.py</code>만). <strong>정적으로 읽기만 했고 실행·설치·가중치 받기는 하지 않았습니다.</strong> 토큰 수는 코드 규칙을 표준 라이브러리로 다시 쓴 것입니다(<code>token_arith.py</code>).</p>
+<h2>1. 차이 목록</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 (2): L=(a×b+1)T가 τ를 넘으면 crop당 토큰을 τ/(a×b+1)로 보간. 최대 7,290(그림 3)</td>
+<td><code>llava_arch.py</code> <code>anyres_max_9</code>+<code>spatial_unpad</code>: 패딩 영역을 먼저 지우고(<code>unpad_image</code>), 격자 면적이 9×27²의 1.1² 배를 넘을 때만 격자 전체를 보간, 행마다 <code>image_newline</code> 1개 추가, 기준 이미지 729는 줄이지 않음. 스캔 최대 8,765</td>
+<td>중간. 최대 토큰이 논문 수치보다 20% 큼(<code>03</code> §1.1). 논문은 <code>image_newline</code>을 언급하지 않음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.2: &quot;최소 crop 수가 필요한 구성을 고른다&quot;</td>
+<td><code>select_best_resolution</code>: 실효 해상도(축소 후 면적과 원본 면적의 작은 쪽)가 최대인 격자, 동률이면 낭비 면적 최소</td>
+<td>작음. 많은 경우 같은 결과이나 규칙이 다름(최소 crop 수가 목표가 아님)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§3.1: &quot;마지막 Transformer 층 앞뒤 격자 특징을 실험에서 고려&quot;</td>
+<td><code>SigLipVisionTower.load_model</code>이 27층 중 마지막 층을 지우고(<code>del ...layers[-1:]</code>) head를 <code>Identity</code>로 바꿈. 사용 특징은 <code>hidden_states[-1]</code>(26층 출력). 설정 <code>mm_vision_select_layer=-2</code></td>
+<td>작음. 최종 선택(끝에서 두 번째 층)이 논문에 적혀 있지 않음. 인코더 학습 가능 파라미터는 26층 397.7M(<code>03</code> §2.1)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>부록 C.1: 다중 이미지는 384 정사각에 0 패딩 후 &quot;인코더 뒤에 패딩 토큰을 지운다&quot;</td>
+<td><code>train.py</code> <code>process_image(f, &quot;pad&quot;)</code>: <code>expand2square</code>(평균색 패딩, 정규화 후 0). 이미지당 단일 이미지 경로로 729토큰+<code>image_newline</code> 1개, 패딩 토큰 제거 코드 없음</td>
+<td>중간. 12장 = 8,760토큰(논문 8,748, 근접). 패딩을 지운다는 서술은 코드와 다름</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>그림 2: 기준 이미지를 &quot;resize&quot;</td>
+<td><code>process_anyres_image</code>: 기준 이미지를 <code>image.resize((384,384))</code>로 종횡비 무시 변형(코드 주석 &quot;FIXME: this seems to be a bug that it resizes instead of pad&quot;)</td>
+<td>작음. 논문에 종횡비 처리가 적혀 있지 않음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 1·그림 5: OneVision 1.6M, 단일 이미지 3.2M</td>
+<td><code>scripts/train/single_image.yaml</code> 추정 3,240,228(일치). <code>onevision.yaml</code>은 알려진 파일만 2.02M(단일 1.45M, 다중 311K, 영상 255K) + 이름에 수 없는 4개. 학습 스크립트가 쓰는 yaml 이름(<code>next_ov_stage_july21.yaml</code>)은 저장소에 없음. README가 일부 데이터 6개 &quot;미공개&quot;를 명시</td>
+<td>중간. 공개 OneVision 설정으로 1.6M 혼합을 재구성할 수 없음(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§5·표 1: 배치 0.5B 512, 7B·72B 256</td>
+<td><code>finetune_si.sh</code>/<code>finetune_ov.sh</code>: 장치당 배치 1, 누적 2, 전역 배치는 <code>NUM_GPUS</code>에 따름(256이려면 128장). 사전학습 스크립트는 장치당 16(512이려면 32장). 두 스크립트가 <code>PREV_STAGE_CHECKPOINT</code>를 내부 경로 자리로 둠</td>
+<td>작음. 논문 값과 모순은 아니나 스크립트만으로 확인 불가</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 C.1: 영상은 프레임당 196, &quot;최대 32프레임&quot;</td>
+<td>학습(<code>utils.py</code>): 1 fps로 뽑고 32 초과 때만 32로 균등 표집, <code>force_sample</code> 기본값 거짓. 프레임 디렉터리 형식 <code>shareVideoGPTV</code>는 <code>force_sample</code>이 거짓이면 <strong>10프레임 고정</strong>(코드 주석 &quot;Hard CODE&quot;). 공개 <code>finetune_ov.sh</code>는 <code>force_sample</code>을 주지 않음(영상 전용 스크립트 <code>scripts/video/train/*ov_to_video*</code>는 <code>--force_sample True</code>). 평가(lmms-eval): 전체 영상에서 32프레임 균등</td>
+<td>중간. 학습 영상 255K(ShareGPT4Video)가 프레임 디렉터리 형식이면 10프레임으로 학습됐을 수 있음. OV 데이터의 경로 형식은 확인 못 함(R 후보)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 1: 학습률, 에폭 1, 단계별 학습 모듈</td>
+<td>학습률(1e-5, 2e-6, 1e-3), 에폭 1, <code>mm_tunable_parts</code>(1단계 <code>mm_mlp_adapter</code>, 이후 인코더+연결기+LLM)는 일치. 코드에만 있는 값: cosine, warmup 0.03, <code>model_max_length</code> 8192(1단계)와 32768, <code>bf16</code></td>
+<td>없음(일치). 논문에 없는 설정이 있다는 점만 기록</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 코드와 일치한 것</h2>
+<ul>
+<li>연결기: <code>mlp2x_gelu</code>, 인코더 <code>google/siglip-so400m-patch14-384</code>, 템플릿 <code>qwen_1_5</code>(ChatML)(§3.1, 부록 C.2).</li>
+<li>영상 프레임 풀링: 쌍선형, 27→14(<code>get_2dPool</code>), 196토큰/프레임. 주의: 현재 코드의 영상 경로는 <code>get_2dPool(image_feat)</code>를 기본 stride 2로 직접 호출합니다. 공개 HF config의 <code>mm_spatial_pool_stride</code>는 None이고 lmms-eval이 2로 덮어씁니다.</li>
+<li>학습 단계 사이 동결 구성, <code>image_aspect_ratio=anyres_max_9</code>, 격자 후보 (1×1)…(6×6)(36개, 공개 config의 <code>image_grid_pinpoints</code>와 일치).</li>
+<li><code>&lt;image&gt;</code> 토큰의 입력 인덱스 −200(부록 C.2): <code>llava/constants.py</code>의 <code>IMAGE_TOKEN_INDEX = -200</code>.</li>
+</ul>
+<h2>3. 주장 판정 (C1–C7)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>세 시나리오 모두 오픈 모델 최고(초록, 표 2–5)</td>
+<td>부분 확인</td>
+<td>표 내부는 78칸 중 4칸 불일치(<code>03</code> §4). 기준선 대부분이 원 논문 값이라 설정 동일성 불명.</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>72B가 GPT-4V와 GPT-4o 사이(§6)</td>
+<td>약함</td>
+<td>13칸 중 7칸. 대화·실세계 벤치마크는 둘 다 아래(<code>03</code> §4). SeedBench GPT 칸이 MMVet 복사로 보임</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>이미지에서 영상으로 전이(초록, §7)</td>
+<td>분리 불가</td>
+<td>SI→OV가 영상 9개 중 7B·72B 모두 9/9 향상이나 영상 데이터를 더한 효과와 구분 못 함. NExT-QA는 분포 안(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>최대 토큰 수가 시나리오마다 비슷(그림 3)</td>
+<td>수정</td>
+<td>코드 규칙으로는 단일 8,765·다중 8,760·영상 6,273. 단일≈다중이고 영상이 28% 적음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>OneVision 단계가 단일 이미지 능력을 유지(§6.2, 표 3)</td>
+<td>확인(유지)</td>
+<td>7B·72B에서 SI→OV 평균 +0.9, 0.0으로 표본 오차 안. &quot;향상&quot;이라는 해석은 근거 약함</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>고품질 지식 학습(단계 1.5)이 이득(§4.1·§5)</td>
+<td>검증 불가</td>
+<td>논문 안에 절제 없음. 블로그 [64]로 위임</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>0.5B→7B 향상이 PerceptionTest에서 0.5점(§6.3)</td>
+<td>반박</td>
+<td>표 5는 +7.9(OV), +6.3(SI). 문장이 표와 맞지 않음(v1부터)</td>
+</tr>
+</tbody>
+</table>
+<p>이후 문헌: 이 분석은 후속 논문 본문을 읽지 않았고 이 저장소의 분석 폴더만 참조했습니다. <code>qwen2_vl/</code>은 같은 계열 벤치마크에서의 비교용 수치를 갖고 있습니다. 후속 직접 비교(LLaVA-Video, LLaVA-OneVision-1.5 등)는 검토하지 않았습니다.</p>
+</section></body></html>
