@@ -1,0 +1,1008 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SpatioLM 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SpatioLM (arXiv:2608.01899) 분석 리포트</h1>
+<p class="meta">Jing Wu, Jianhua Wu 외(Xiaomi EV, Tongji University) · ICML 2026 구두(ICML 공식 목록 id 71166, 확인 2026-12-26) · 분석 판 arXiv v1(2026-08-03) · 인쇄된 표 재계산, 동등성·표본 오차 검정, 공식 코드 정적 대조(모델 추론 없음) · 분석일 2026-12-26</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> 프리즈한 VLM의 LLM 층 사이(6곳)에 ViT 중간 층 토큰을 읽는 측면 블록(교번 어텐션)을 영 초기화 투영으로 끼우고 교사(DA3)의 토큰·깊이·광선으로 증류합니다. 추론 때 3D 입력이나 외부 인코더가 없고, SenseNovaSI-8B 기반 VSI-Bench 71.6(기반 68.7), DA-2K 83.8(71.8)을 보고합니다.</li>
+<li><strong>&quot;일반 능력 유지&quot;는 동등성으로 입증되지 않았습니다:</strong> 6열 평균 −3~−4%는 VideoMMMU 한 열(+20점)이 가린 값이고(5열 평균은 InternVL 변형 −12%), 동등성 검정(TOST)이 논문 스스로의 한계(약 2점)를 통과하지 못합니다. InternVL 변형의 MVBench −12.7, VideoMME −7.5는 표본 오차 밖입니다. 비교 기준선은 다른 기반의 Spatial-MLLM이고 모듈을 끈 점수가 없습니다(<code>03</code> §2).</li>
+<li><strong>공간 벤치마크 개선은 크기와 출처가 갈립니다:</strong> VSI-Bench +2.8(SenseNovaSI)은 z 2.7이나 Holm 후 과제 단위로는 유의 없음, 경로 계획 −0.6. 깊이(MD-S, MD-M) 평균 +31의 약 78%는 주행 한 데이터셋(Waymo, KITTI)이고 InternVL 변형은 이 도메인을 따라가지 못합니다. DA-2K +12.0(z 9.2)이 가장 깨끗합니다(<code>03</code> §3, §6).</li>
+<li><strong>절제와 비교의 해석이 약합니다:</strong> 모듈만 더한 행은 +0.4이고 이득은 증류 감독에서 옵니다(+1.7). LoRA 비교의 &quot;비슷한 예산&quot;은 SV 약 341M 대 LoRA 약 40M로 8.5배 차이입니다. LIBERO는 연속 행동 +1.0(z 1.6)로 구분되지 않습니다(<code>03</code> §4, §5, §7).</li>
+<li><strong>공식 코드와 논문 차이:</strong> Frame Attention 마스크 블록 크기에 프레임당 토큰 수가 아니라 프레임 수가 들어가고(D1), ViT 층은 논문 16, 설정 18(D2), 블록은 LLM 디코더 층 두 개로 56.9M(InternVL 변형 71.3M)이며 논문 &quot;50M&quot;과 다릅니다(D3). 표 15 상대 방향은 표 2와 모순입니다(D10). 정적 확인이고 실행하지 않았습니다(<code>04</code>).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>문항별 결과·시드·일반 능력 평가 설정이 없어 짝 검정은 못 했고 문항 상관 ρ(0, 0.5, 0.8)를 가정해 보였습니다. 문항 수는 공개 벤치마크 크기를 가정했습니다.</li>
+<li>모델 추론, 학습, 시뮬레이션, API 호출, 설치, 가중치·이미지 데이터 다운로드는 하지 않았습니다. 재계산은 1초 미만, 최대 RSS 11 MB입니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 표 14의 체크포인트·평가 설정, 600에폭 학습, OFT 체크포인트(공개 안 됨), 표 15 상대 방향, 표 14의 MVBench 60.5(표 16 평균은 59.33).</li>
+</ul>
+<h2>우리가 그린 그림</h2>
+<p class="cap">표 14 일반 능력: 기반 대비 변화와 90% 구간(연한 선은 문항 상관 0, 진한 선은 0.5). 초록 띠는 논문 "4% 이내"를 점으로 환산한 한계.</p>
+<p><img src="figures/own_general.png" alt="일반 능력" /></p>
+<p class="cap">표 10 깊이 벤치마크: 기반 모델 대비 증가량을 데이터셋별로 분해(파랑 학습에 없음, 빨강 학습에 있음, 주황 주행 도메인).</p>
+<p><img src="figures/own_domain.png" alt="도메인 분해" /></p>
+<p class="cap">VSI-Bench 과제별 개선(95% 구간, 문항 상관 0)과 절제 한 단계의 변화.</p>
+<p><img src="figures/own_vsi.png" alt="VSI-Bench" /></p>
+</section>
+<section class="chapter"><h1>01. SpatioLM 논문 분석 (arXiv:2608.01899)</h1>
+<p><em>SpatioLM: Towards General Physical Spatial Intelligence in Vision-Language Models</em> (Jing Wu*, Jianhua Wu*, Jiayi Guan, Jiahong Chen, Jinghui Lu, Hangjun Ye, Bingzhao Gao, Long Chen. Xiaomi EV, Tongji University). 분석 판은 arXiv v1(2026-08-03, 유일한 판, 27쪽·그림 13·표 16)입니다. <strong>학회: ICML 2026 구두</strong>(ICML 공식 목록 JSON에서 제목으로 확인, 구두 id 71166(<code>/virtual/2026/oral/71166</code>), 같은 제목의 포스터 항목 65576도 있음, <code>Accept (spotlight)</code>+<code>Oral</code>, 확인 2026-12-26). 논문 PDF 첫 쪽은 &quot;Proceedings of the 43rd ICML, PMLR 306, 2026&quot;을 적습니다. 분석일 2026-12-26.</p>
+<h2>1. 문제와 주장</h2>
+<p>VLM은 상식 추론은 잘하지만 3D 계량 추론과 공간 이해가 약합니다(§1). 기존 해법은 (a) 깊이·점구름·카메라를 입력으로 넣거나(그림 2a), (b) 공간 인코더를 덧붙이는데(그림 2b), 복잡도가 늘고 3D 데이터로 미세조정하면 일반 능력이 떨어진다고 봅니다(초록, §1). 주장은 세 가지입니다.</p>
+<ol>
+<li><strong>3D 입력·외부 공간 인코더 없이</strong> 프리즈한 VLM에 부가 모듈(SV-Module)을 끼워 공간 지각·이해를 올린다(§3, 표 1–3).</li>
+<li>모듈이 <strong>&quot;비침습&quot;이라 일반 능력 저하가 작다</strong>(§4.3, 그림 6, 표 14).</li>
+<li>같은 구조를 VLA로 옮겨 LIBERO에서 경쟁력 있다(§4.4, 표 4). 초록의 VSI-Bench 71.6은 &quot;70을 넘은 첫 모델&quot;입니다.</li>
+</ol>
+<h2>2. 방법 (식 번호는 논문 그대로)</h2>
+<ul>
+<li><strong>입력·출력(식 1–3):</strong> X = (X^v, X^t). 학습 때만 밀집 기하 출력 Y^g = (D̄, R̄)(깊이, 카메라 광선 지도, 의사 라벨)를 더 예측하고, 확률은 P(Y^t, Y^g | X)=P(Y^g | X)·∏P(y_i | y_&lt;i, Y^g, X)로 씁니다.</li>
+<li><strong>프리즈 백본:</strong> 비전 인코더와 LLM 전체를 얼립니다. 학습 가능한 것은 SV-Module과 투영층뿐입니다(§3.2, §3.3 끝).</li>
+<li><strong>시각 조건(식 4):</strong> H_0^v = E_v(X^v). &quot;24층 ViT의 16번째 층&quot;의 중간 토큰 H_0^v'을 SV 블록의 첫 입력으로 씁니다(근거로 Bolya et al. 2026, 곧 Perception Encoder를 인용).</li>
+<li><strong>기하 토큰 추출(식 5):</strong> H_i^g = M_sv(H^v_{j−1} + P_z(H^g_{i−1})), 여기서 H^v_{j−1}은 (j−1)번째 LM 블록 출력 중 비전 토큰, P_z는 <strong>영 초기화 투영</strong>. SV 블록 i와 LM 블록 j는 j = k + i·s로 일대일입니다.</li>
+<li><strong>주입(식 6):</strong> Ĥ_j^m[I^v] = H_j^m[I^v] + P_z(H_i^g). 이후는 얼린 LM 블록이 처리합니다.</li>
+<li><strong>SV 블록:</strong> VGGT식 Alternating-Attention. 블록 하나가 Frame Attention(프레임 안)과 Global Attention(프레임 사이)을 한 번씩 합니다. 기본 K=6블록, &quot;블록당 50M 파라미터&quot;, 학습 파라미터 약 0.3B.</li>
+<li><strong>Dual DPT Head(식 9):</strong> Depth Anything V3의 두 갈래 DPT 헤드로 깊이 D̂와 광선 지도 R̂를 예측. 평가 때는 뗍니다.</li>
+<li><strong>손실(식 7–10):</strong> L = αL_L + βL_d + γL_g, (α,β,γ)=(0.6,0.2,0.2). L_d는 학생·교사(DA3) 비전 토큰의 Gram 행렬 차이의 프로베니우스 노름(식 8, VTS), L_g = L_de + λL_ray(식 9, DGS, λ 값 미기재).</li>
+<li><strong>추론:</strong> 사전 채우기에서 SV 모듈을 한 번 돌리고 이후는 일반 KV 캐시 디코딩이라 &quot;추가 추론 오버헤드가 없다&quot;고 씁니다(§3.4 평가 설정).</li>
+<li><strong>학습 설정(§4.1):</strong> H200 64장, AdamW(β=0.9/0.95, 가중치 감쇠 0.1), 코사인, 웜업 0.1. <strong>공간 지각 600에폭, 공간 이해 2에폭.</strong> 학습률·배치 크기·프레임 수·λ는 본문에 없습니다.</li>
+<li><strong>데이터(부록 B.1):</strong> 지각 = 7개 3D 데이터셋 20,900 장면 샘플(ARKitScenes 8,900, Hypersim 2,000, MVS-Synth 1,000, ScanNet 2,000, ScanNet++ 1,000, Virtual KITTI 2 1,000, Waymo 5,000, 표 9), 이해 = VSI-590K + ScanQA + SQA3D 약 643K.</li>
+<li><strong>기반 모델 두 개:</strong> SpatioLM-InternVL3.5-8B(Qwen3-8B LLM), SpatioLM-SenseNovaSI-8B(SenseNova-SI 1.1, InternVL3 8B, Qwen2.5-7B LLM). 이미 공간 데이터로 미세조정된 SenseNovaSI를 기반으로 쓴 변형이 헤드라인 수치입니다.</li>
+</ul>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>깊이 4종 개선</td>
+<td>표 1, 10, 11, 13</td>
+<td>MD-S 52.6→83.5, MD-M 37.7→69.0, DA-2K 71.8→83.8, DR 17.5→41.8 (SenseNovaSI-8B 기준)</td>
+</tr>
+<tr>
+<td>VSI-Bench 71.6</td>
+<td>표 2</td>
+<td>SenseNovaSI 68.7 → 71.6, InternVL3.5 56.1 → 65.0</td>
+</tr>
+<tr>
+<td>ScanQA/SQA3D</td>
+<td>표 3</td>
+<td>CIDEr 70.0→101.8, ER1 50.1→58.6</td>
+</tr>
+<tr>
+<td>일반 능력 유지</td>
+<td>그림 6, 표 14, 표 16</td>
+<td>6열 평균 52.8→50.5(−4%), 49.8→48.1(−3%), Spatial-MLLM 49.8→27.9(−44%)</td>
+</tr>
+<tr>
+<td>LIBERO</td>
+<td>표 4</td>
+<td>VLA0 79.2→91.0, OFT 95.3→96.3</td>
+</tr>
+<tr>
+<td>절제</td>
+<td>표 5</td>
+<td>SV 없음 68.7 → SV만 69.1 → +VTS 69.6 / +DGS 70.8 → 둘 다 71.6 (VSI-Bench)</td>
+</tr>
+<tr>
+<td>손실 가중치·블록 수·어텐션·LoRA</td>
+<td>표 6–8, 12</td>
+<td>VSI-Bench 범위 0.5점, 4→6블록 71.3→71.6, 교번 어텐션 +1.2, LoRA 69.8 대 71.6</td>
+</tr>
+<tr>
+<td>실패 분석</td>
+<td>표 15</td>
+<td>경로계획 실패 95% 겹침, 상대 방향 53.3%</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 저자가 인정한 한계 (§5)</h2>
+<p>(1) 의사 라벨(DA3) 의존: 라벨 잡음이 상한. (2) <strong>운동·동역학 trade-off:</strong> MVBench의 움직임 방향·속성·개수 과제가 떨어짐(그림 6, 표 16). (3) 안전이 중요한 배치에 신뢰할 수 없음.</p>
+<h2>5. 공식 코드·자료</h2>
+<p><code>xiaomi-research/spatio-lm</code>(Apache-2.0, 커밋 <code>9cdbee0</code>, 2026-08-06, 별 57). 모델 구현, 3D 증류 학습기, 데이터 로더, 평가 과제가 있습니다. 체크포인트 5개가 HF에 있습니다(Understanding×2, Perception×2, Action-VLA0 2B). 벤치마크 데이터와 600에폭 학습 스크립트는 저장소에 없고, 일반 능력(VideoMME·MVBench·MMMU·VideoMMMU) 평가는 <code>slm_eval</code>에 과제가 없어(lmms-eval 기본 과제를 쓴 것으로 보이나) 프레임 수·자막 설정을 문서로 확인할 수 없습니다. 대조는 <code>04</code>에 있습니다.</p>
+<h2>6. 판본과 학회</h2>
+<ul>
+<li>arXiv 제목은 &quot;…in Vision-Language Models&quot;, 판은 v1 하나. OpenReview(forum CHavqrN1X9)는 저장소 README가 가리킵니다. 학회 표기는 &quot;ICML 2026 구두&quot;이고 <code>venue_note</code>는 &quot;ICML 2026 공식 목록(icml.cc 가상 사이트 JSON)에서 제목으로 확인, 구두 id 71166&quot;입니다.</li>
+<li>라이선스: arXiv abs 페이지의 라이선스는 <strong>CC BY-NC-SA 4.0</strong>입니다(확인 2026-12-26). CC BY가 아니므로 공개본에 논문 그림을 넣지 않습니다. 논문 PDF에 회사 저작권 고지는 없고 &quot;Copyright 2026 by the author(s)&quot;입니다.</li>
+</ul>
+<h2>7. 논문에서 불명확한 곳</h2>
+<ol>
+<li><strong>한 모델인가 둘인가.</strong> §3.2는 &quot;하나의 통합 모델이 지각과 이해를 한다&quot;고 쓰지만, 학습은 지각 600에폭과 이해 2에폭으로 나뉘고 공개 체크포인트는 Understanding과 Perception이 따로입니다. 표 5는 한 행에 MD-S, DA-2K, VSI-Bench를 함께 적습니다.</li>
+<li>일반 능력 평가(그림 6, 표 14)가 <strong>어느 체크포인트</strong>(지각용, 이해용)인지, 평가 프레임 수와 해상도, VideoMME의 자막 사용 여부.</li>
+<li>λ(식 9), 학습률, 배치 크기, 학습 프레임 수, 블록당 &quot;50M&quot;의 구성.</li>
+<li>베이스라인 SenseNovaSI-8B와 InternVL3.5-8B에는 SpatioLM과 <strong>같은 데이터·같은 학습량의 단순 미세조정 기준선이 없습니다</strong>(LoRA는 이해 과제 한 번뿐).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 한 장 계보</h2>
+<p>VLM의 공간 약점 진단(SpatialVLM, 2024; 진단 논문들 Qi 2025, Chen 2025a)에서 시작해 해법이 세 갈래로 갈립니다(논문 §2, 부록 A).</p>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>방식</th>
+<th>SpatioLM의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 3D 입력</td>
+<td>OmniEVA, 3DRS, RoboRefer, MM-Spatial, GS-Reasoner, SSR</td>
+<td>깊이·점구름·카메라를 센서나 추정기에서 받아 넣음</td>
+<td>추론 때 3D 입력 없음. 단 <strong>학습 때는 DA3 교사의 토큰·깊이·광선을 의사 라벨로 씀</strong></td>
+</tr>
+<tr>
+<td>(b) 외부 공간 인코더</td>
+<td>SpatialLLM, VLM-3R, VG-LLM, Spatial-MLLM, GeoSR(<code>geometry_matter/</code>)</td>
+<td>VGGT·π³ 같은 3D 기초 모델을 추론 때도 돌려 기하 토큰을 융합</td>
+<td>추론 때 인코더 없음. 대신 LLM 층에 끼운 <strong>측면 모듈이 VLM 자신의 토큰에서 기하를 읽음</strong></td>
+</tr>
+<tr>
+<td>(c) 도구·에이전트</td>
+<td>ViperGPT, VADAR, 검증기 RL</td>
+<td>VLM이 외부 도구를 호출</td>
+<td>해당 없음(저자는 상보적이라 적음)</td>
+</tr>
+<tr>
+<td>(d) 공간 데이터 미세조정</td>
+<td>SenseNova-SI, Cambrian-S(VSI-590K), VST, DepthLM</td>
+<td>데이터·형식으로 해결</td>
+<td><strong>기반 모델이 이미 (d)</strong>(SenseNovaSI). SpatioLM은 그 위에 (a)식 증류를 얹은 것</td>
+</tr>
+</tbody>
+</table>
+<p>핵심은 SpatioLM이 &quot;3D 모델 없이&quot;가 아니라 &quot;3D 모델을 학습 때만 교사로 쓰는 증류&quot;라는 점입니다(저자도 한계 (1)에서 인정). 이것이 (b)와의 실제 차이입니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>측면 모듈 + 영 초기화 투영</td>
+<td>ControlNet(Zhang 2023)식 측면 튜닝과 영 합성곱</td>
+<td>논문은 &quot;ControlNet 영감&quot;이라고만 씀. 영 초기화 덕에 초기에는 원래 VLM과 같다</td>
+</tr>
+<tr>
+<td>교번 어텐션(프레임/전역)</td>
+<td>VGGT(<code>vggt/</code>)</td>
+<td>코드는 두 어텐션을 Qwen 디코더 층(어텐션+MLP) 두 개로 구현</td>
+</tr>
+<tr>
+<td>두 갈래 DPT 헤드, 교사, 깊이·광선 손실</td>
+<td>Depth Anything 3(<code>depth_anything_3/</code>)</td>
+<td>교사는 코드 기준 DA3-Large</td>
+</tr>
+<tr>
+<td>ViT 중간 층을 쓴다</td>
+<td>DeepStack(Meng 2024), Perception Encoder(<code>perception_encoder/</code>)</td>
+<td>논문은 &quot;16/24층&quot;을 PE에서 가져옴. PE의 최적 층 효과는 인코더마다 크게 다름(AIMv2 −25.4, DINOv2-g 0.0). InternViT-300M에 이전된다는 층 절제는 없고 <strong>코드는 18층</strong></td>
+</tr>
+<tr>
+<td>깊이를 질문 답으로</td>
+<td>DepthLM(Cai 2025c)</td>
+<td>표식을 이미지에 그리고 &quot;거리는 몇 m&quot;</td>
+</tr>
+<tr>
+<td>토큰 Gram 증류</td>
+<td>표현 증류 일반, 3DRS(MLLMs need 3D-aware representation supervision)</td>
+<td>식은 논문이 프로베니우스, 코드는 코사인 L1(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td>VLA 이식</td>
+<td>VLA-0(이산 행동 토큰), OpenVLA-OFT(연속 회귀)</td>
+<td>공식 체크포인트는 VLA-0만 공개</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과의 차이</h2>
+<ul>
+<li><strong>GeoSR</strong>(<code>geometry_matter/</code>, ECCV 2026 구두): VGGT·π³ 기하 토큰을 Qwen2.5-VL에 게이트 융합. 추론 때 3D 인코더가 돌고, 마스킹으로 기하 사용을 유도합니다. 그 분석의 핵심 발견은 &quot;개선 중 기하 <em>내용</em>의 몫이 작고 레시피가 컸다&quot;입니다. <strong>SpatioLM에도 같은 질문이 그대로 남습니다</strong>: 증류 손실(VTS, DGS)을 빼고 같은 데이터로 SV 모듈만 학습한 행은 +0.4점(표 5)이고, 큰 몫은 DGS(+1.7)입니다. 그러나 &quot;SV 모듈 없이 같은 데이터로 미세조정한 기준선&quot;은 없습니다(<code>03</code> §4).</li>
+<li><strong>VG3R</strong>(<code>vg3r/</code>): 영상 생성 모델로 3D 복원. SpatioLM과 직접 비교 대상이 아니라 &quot;기하 사전지식을 어디서 가져오나&quot;(교사 증류 대 생성 모델 가중치)의 대비입니다.</li>
+<li><strong>VLM-3R, VG-LLM, Spatial-MLLM</strong>: 외부 3D 인코더를 추론 때 씁니다. 일반 능력 비교(그림 6)의 기준선은 Spatial-MLLM(Qwen2.5-VL-3B 기반 4B, 전체 미세조정)이고 <strong>기반 모델도 크기도 학습 방식도 달라</strong> &quot;비침습 대 침습&quot;의 통제 비교가 아닙니다(<code>03</code> §2).</li>
+<li><strong>Cambrian-S / VSI-590K</strong>: 같은 VSI-590K를 학습 데이터로 씁니다. Cambrian-S-7B 67.5, SenseNovaSI-8B 68.7(재평가)이 71.6 직전 기준선입니다. 절대값은 학습 데이터와 프레임 수가 달라 비교 불가입니다.</li>
+<li><strong>일반 능력 유지의 대안으로 논문이 든 것은 LoRA 하나입니다.</strong> 그 비교(표 12)는 파라미터 예산이 맞지 않고(<code>03</code> §5), 일반 능력은 LoRA에서 측정하지 않았습니다.</li>
+</ul>
+<h2>4. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry_matter/</code></td>
+<td>같은 문제의 (b) 접근. &quot;기하 토큰이 쓰이나&quot; 통제 부재와 단일 학습 문제가 공통</td>
+</tr>
+<tr>
+<td><code>vg3r/</code></td>
+<td>기하 사전지식의 다른 공급원</td>
+</tr>
+<tr>
+<td><code>vggt/</code>, <code>depth_anything_3/</code>, <code>depth_anything_v2/</code></td>
+<td>교번 어텐션, 교사와 DPT 헤드, DA-2K 벤치마크의 출처</td>
+</tr>
+<tr>
+<td><code>perception_encoder/</code></td>
+<td>&quot;중간 층이 더 공간적&quot;의 근거. 효과 크기가 모델 의존이라는 단서(그 README 인용 카드)</td>
+</tr>
+<tr>
+<td><code>qwen3_vl/</code></td>
+<td>DeepStack(ViT 여러 층을 LLM 초기 층에 주입)과 SV 모듈이 모두 &quot;비전 중간 특징을 LLM 층에 더함&quot;. 차이는 SV가 LLM 은닉 상태를 읽고(측면 경로) 영 초기화 투영으로 더하며 백본을 얼린다는 점</td>
+</tr>
+<tr>
+<td><code>cambrian1/</code>, <code>agentic_geometric_perception/</code></td>
+<td>공간 능력을 데이터·도구로 얻는 다른 길</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push(확인 2026-12-26)</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>xiaomi-research/spatio-lm</code></td>
+<td>Apache-2.0</td>
+<td>57</td>
+<td>2026-08-06</td>
+<td>공식 코드, 커밋 <code>9cdbee0</code>, 6.9 MB</td>
+</tr>
+<tr>
+<td>HF <code>xiaomi-research/SpatioLM-*</code> 5종</td>
+<td>Apache-2.0(모델 카드)</td>
+<td>-</td>
+<td>-</td>
+<td>가중치 약 16 GB/8B 모델. 받지 않음. 학습 데이터 일부는 비상업 조건(논문 감사의 글)</td>
+</tr>
+<tr>
+<td><code>ByteDance-Seed/Depth-Anything-3</code></td>
+<td>Apache-2.0</td>
+<td>6,862</td>
+<td>2026-07-27</td>
+<td>교사</td>
+</tr>
+<tr>
+<td><code>OpenSenseNova/SenseNova-SI</code></td>
+<td>Apache-2.0</td>
+<td>319</td>
+<td>2026-05-14</td>
+<td>기반 모델</td>
+</tr>
+<tr>
+<td><code>facebookresearch/vggt</code></td>
+<td>NOASSERTION</td>
+<td>14,834</td>
+<td>2026-05-19</td>
+<td>교번 어텐션</td>
+</tr>
+<tr>
+<td><code>modelscope/ms-swift</code></td>
+<td>Apache-2.0</td>
+<td>16,368</td>
+<td>2026-12-25</td>
+<td>학습 프레임워크</td>
+</tr>
+<tr>
+<td><code>cambrian-mllm/cambrian-s</code></td>
+<td>Apache-2.0</td>
+<td>578</td>
+<td>2026-04-03</td>
+<td>VSI-590K</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산, 통계 점검, 산술 검산</h1>
+<p>모든 값은 논문 v1에 인쇄된 표에서 손으로 옮겼고(<code>analysis/recompute.py</code>, 결과 <code>recompute_results.json</code>) 모델 추론, 학습, 시뮬레이션은 하지 않았습니다. 최대 RSS 11 MB, 실행 1초 미만. <strong>문항별 결과가 없으므로</strong> 모든 검정은 문항 수 N을 가정한 이항 근사이고, 두 모델의 문항별 정오 상관 ρ를 모르므로 ρ = 0(보수적), 0.5, 0.8을 모두 보입니다. [0,1] 점수의 분산은 p(1−p) 이하라 이항 SE는 MRA 같은 연속 점수에도 상한입니다.</p>
+<p>문항 수 가정: VideoMME 2,700(900 영상×3), MVBench 4,000(표 16의 0.5점 단위로 하위 과제당 200 확인), MMMU val 900, VideoMMMU 유형별 300(1/3점 단위로 확인: 35.7=107/300, 7.33=22/300), VSI-Bench 5,130(HF 데이터셋 통계로 과제별 N 확인: 개수 565, 절대거리 834, 물체크기 953, 방크기 288, 상대거리 710, 상대방향 968, 경로 194, 출현순서 618), DA-2K 2,000쌍, LIBERO suite당 500시행, SQA3D test 3,610.</p>
+<h2>1. 표 내부 정합</h2>
+<ul>
+<li>평균은 모두 일치합니다: VSI-Bench 8과제 평균(5개 모델, ±0.05), 표 10의 MD-S·MD-M 3개 데이터셋 평균(8칸), 표 13 DR 5개 평균(3칸), 표 4 LIBERO 4개 suite 평균(4칸), 표 14의 6열 평균(6칸, &quot;Avg.&quot;는 6열 단순 평균). 코드: <code>recompute.py</code> §1.</li>
+<li><strong>불일치 1: 표 14 대 표 16의 MVBench.</strong> 표 16의 20개 하위 과제 평균은 InternVL 기반 73.15(표 14의 73.2와 일치), **SpatioLM-InternVL 59.33(표 14는 60.5, 1.17점 차)**입니다. SenseNovaSI 쪽은 65.55/60.65로 표 14(65.6/60.7)와 일치합니다. 4,000문항 중 약 47문항 차이로 결론을 바꾸지는 않지만 어느 쪽이 맞는지 알 수 없습니다.</li>
+<li><strong>불일치 2: 그림 6의 &quot;+12% VideoMMMU&quot;.</strong> 표 14의 InternVL 기반 VideoMMMU 세 열 평균은 40.7 → 44.2(+8.7%)입니다. 그림 6의 다른 퍼센트(VideoMME −12, MVBench −17, MMMU −8)는 표 14에서 재현됩니다(−11.5, −17.3, −8.0). 이 한 값만 재현되지 않습니다.</li>
+<li>DA-2K 표 11의 &quot;Avg.&quot;는 8개 시나리오의 단순 평균이 아닙니다(SenseNovaSI-8B 단순 평균 73.4 대 인쇄 71.8). 시나리오별 문항 수 가중으로 보이며 가중치는 적혀 있지 않습니다.</li>
+</ul>
+<h2>2. &quot;일반 능력 유지&quot;의 동등성 근거 (168 초점)</h2>
+<p><strong>논문의 주장:</strong> &quot;일반 능력 저하가 기준선보다 훨씬 작다&quot;, &quot;전체 성능이 기반 모델과 대등(on par)&quot;, 평균 하락 4% 이내(부록 C.3), &quot;치명적 망각을 효과적으로 완화&quot;(§4.3).</p>
+<p><strong>검정이 하는 일:</strong> &quot;차이가 0이라는 가설을 기각하지 못함&quot;은 동등의 증거가 아닙니다. 동등은 동등 한계 δ를 먼저 정하고 TOST(90% 구간이 (−δ, δ) 안인가)로 봅니다. 논문은 δ를 정하지 않았으므로 두 가지를 봅니다. (i) 논문이 스스로 쓴 &quot;4% 이내&quot;를 6열 평균에 대해 점으로 환산한 한계(InternVL 2.11, SenseNovaSI 1.99점), (ii) 통과하는 최소 한계 δ*(= |차이| + 1.645·SE).</p>
+<h3>2.1 열별 (표 14, 검정 가정은 위와 같음)</h3>
+<p>InternVL3.5-8B → SpatioLM:</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>N</th>
+<th>기반</th>
+<th>SpatioLM</th>
+<th>차이(상대)</th>
+<th>SE(ρ=0)</th>
+<th>z (ρ=0 / 0.5)</th>
+<th>δ* (ρ=0 / 0.5)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VideoMME</td>
+<td>2700</td>
+<td>65.2</td>
+<td>57.7</td>
+<td>−7.5 (−11.5%)</td>
+<td>1.32</td>
+<td>−5.7 / −8.0</td>
+<td>9.7 / 9.0</td>
+</tr>
+<tr>
+<td>MVBench</td>
+<td>4000</td>
+<td>73.2</td>
+<td>60.5</td>
+<td><strong>−12.7 (−17.3%)</strong></td>
+<td>1.04</td>
+<td>−12.2 / −17.2</td>
+<td>14.4 / 13.9</td>
+</tr>
+<tr>
+<td>MMMU val</td>
+<td>900</td>
+<td>56.3</td>
+<td>51.8</td>
+<td>−4.5 (−8.0%)</td>
+<td>2.35</td>
+<td>−1.9 / −2.7</td>
+<td>8.4 / 7.2</td>
+</tr>
+<tr>
+<td>VideoMMMU 지각</td>
+<td>300</td>
+<td>35.7</td>
+<td>35.0</td>
+<td>−0.7</td>
+<td>3.90</td>
+<td>−0.2 / −0.3</td>
+<td>7.1 / 5.2</td>
+</tr>
+<tr>
+<td>VideoMMMU 이해</td>
+<td>300</td>
+<td>50.7</td>
+<td>42.0</td>
+<td>−8.7 (−17.2%)</td>
+<td>4.06</td>
+<td>−2.1 / −3.0</td>
+<td>15.4 / 13.4</td>
+</tr>
+<tr>
+<td>VideoMMMU 적응</td>
+<td>300</td>
+<td>35.7</td>
+<td>55.7</td>
+<td><strong>+20.0 (+56%)</strong></td>
+<td>3.98</td>
+<td>+5.0 / +7.1</td>
+<td>26.6 / 24.6</td>
+</tr>
+<tr>
+<td>6열 평균</td>
+<td>-</td>
+<td>52.8</td>
+<td>50.45</td>
+<td>−2.35 (−4.5%)</td>
+<td>1.25</td>
+<td>-</td>
+<td>4.4 / 3.8</td>
+</tr>
+</tbody>
+</table>
+<p>SenseNovaSI-8B → SpatioLM:</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>N</th>
+<th>기반</th>
+<th>SpatioLM</th>
+<th>차이(상대)</th>
+<th>SE(ρ=0)</th>
+<th>z (ρ=0 / 0.5)</th>
+<th>δ* (ρ=0 / 0.5)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VideoMME</td>
+<td>2700</td>
+<td>62.5</td>
+<td>60.7</td>
+<td>−1.8 (−2.9%)</td>
+<td>1.32</td>
+<td>−1.4 / −1.9</td>
+<td>4.0 / 3.3</td>
+</tr>
+<tr>
+<td>MVBench</td>
+<td>4000</td>
+<td>65.6</td>
+<td>60.7</td>
+<td><strong>−4.9 (−7.5%)</strong></td>
+<td>1.08</td>
+<td>−4.6 / −6.4</td>
+<td>6.7 / 6.2</td>
+</tr>
+<tr>
+<td>MMMU val</td>
+<td>900</td>
+<td>50.6</td>
+<td>50.1</td>
+<td>−0.5</td>
+<td>2.36</td>
+<td>−0.2 / −0.3</td>
+<td>4.4 / 3.2</td>
+</tr>
+<tr>
+<td>VideoMMMU 지각</td>
+<td>300</td>
+<td>53.0</td>
+<td>51.7</td>
+<td>−1.3</td>
+<td>4.08</td>
+<td>−0.3 / −0.5</td>
+<td>8.0 / 6.0</td>
+</tr>
+<tr>
+<td>VideoMMMU 이해</td>
+<td>300</td>
+<td>36.3</td>
+<td>33.7</td>
+<td>−2.6</td>
+<td>3.89</td>
+<td>−0.7 / −0.9</td>
+<td>9.0 / 7.1</td>
+</tr>
+<tr>
+<td>VideoMMMU 적응</td>
+<td>300</td>
+<td>30.7</td>
+<td>31.7</td>
+<td>+1.0</td>
+<td>3.78</td>
+<td>+0.3 / +0.4</td>
+<td>7.2 / 5.4</td>
+</tr>
+<tr>
+<td>6열 평균</td>
+<td>-</td>
+<td>49.78</td>
+<td>48.10</td>
+<td>−1.68 (−3.4%)</td>
+<td>1.23</td>
+<td>-</td>
+<td>3.7 / 3.1</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 읽기</h3>
+<ol>
+<li><strong>동등은 성립하지 않습니다(논문이 쓴 한계로도, 어떤 합리적 ρ로도).</strong> 6열 평균의 TOST: InternVL은 점추정 −2.35가 이미 한계 2.11 밖이고, SenseNovaSI는 한계 1.99를 통과하려면 문항 상관이 ρ ≥ 약 0.975여야 합니다(ρ=0.8에서도 δ* 2.6). 같은 가족의 모델이라 ρ가 높더라도 0.9 이상이라고 믿을 근거는 없습니다. <strong>동등을 말하려면 &quot;±3.7점(ρ=0) 또는 ±3.1점(ρ=0.5) 안&quot;까지 한계를 넓혀야 합니다.</strong></li>
+<li><strong>평균이 열별 하락을 가립니다.</strong> 평균 −4%는 VideoMMMU 적응 열의 +20.0점(InternVL, 300문항, 기반 값 35.7이 지각 열과 같은 값)이 −12.7(MVBench), −8.7, −7.5와 상쇄된 결과입니다. 이 열을 빼면 5열 평균은 <strong>−6.8점(−12.1%)</strong>(InternVL), −2.2점(−4.1%)(SenseNovaSI)입니다. 이 +20점 자체가 300문항 한 번 측정(SE 약 4점)이고 이상치로 의심됩니다. 이 열의 다른 값은 30–32점대입니다(기반 30.7, 30.3, SpatioLM-SenseNovaSI 31.7).</li>
+<li><strong>InternVL 변형의 MVBench −12.7, VideoMME −7.5는 어떤 ρ에서도 표본 오차 밖입니다</strong>(z −5.7 ~ −17). &quot;대등&quot;이 아닙니다. SenseNovaSI 변형은 MVBench −4.9만 표본 오차 밖(z −4.6, ρ=0)이고 나머지는 구간이 넓어 <em>차이가 있다고도 없다고도</em> 말할 수 없습니다(δ* 3–9점).</li>
+<li><strong>한 모델만이 &quot;작은 저하&quot;입니다.</strong> 헤드라인 SenseNovaSI 변형(−3%)과 달리 InternVL 변형은 평균 −4.5%이고 5열 −12%입니다. 본문은 두 변형의 평균 &quot;−3%, −4%&quot;를 함께 적습니다.</li>
+<li><strong>비교 대상 Spatial-MLLM은 통제 비교가 아닙니다.</strong> Spatial-MLLM은 Qwen2.5-VL-3B 기반 4B 모델이고, 표 14의 값(VideoMMMU 지각 10.0, 이해 7.33)은 형식 붕괴(출력이 채점 형식에 안 맞음)에 가까워 보입니다. 기반 모델도 학습 방식도 다른 모델의 −44%를 SpatioLM의 &quot;침습이 아닌&quot; 설계 덕으로 돌릴 수 없습니다. <strong>같은 데이터로 단순 미세조정(전체, LoRA)한 기준선의 일반 능력은 없습니다.</strong> LoRA 행(표 12)은 공간 과제만 보고합니다.</li>
+<li><strong>MVBench 하락 설명이 표 16과 어긋납니다.</strong> 저자는 하락이 &quot;움직임 관련 소수 과제에 집중되고 장면 수준 추론은 보존&quot;이라고 설명합니다(§5 한계 (2), 부록 C.4). 표 16으로 범주 평균을 내면(각 200문항 과제, 독립 근사):</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>범주(과제 수)</th>
+<th>InternVL 평균 변화 (z)</th>
+<th>SenseNovaSI 평균 변화 (z)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>움직임 동역학(3)</td>
+<td>−26.7 (−10.8)</td>
+<td>−13.0 (−4.9)</td>
+</tr>
+<tr>
+<td>행동 의미(5)</td>
+<td>−18.1 (−8.5)</td>
+<td>−6.5 (−2.9)</td>
+</tr>
+<tr>
+<td>물체/상태(5)</td>
+<td><strong>−17.0 (−8.7)</strong></td>
+<td>−2.8 (−1.4)</td>
+</tr>
+<tr>
+<td>장면 추론(7)</td>
+<td>−3.0 (−1.6)</td>
+<td>−1.8 (−1.0)</td>
+</tr>
+</tbody>
+</table>
+<p>InternVL에서는 정적 과제를 모은 &quot;물체/상태&quot;(물체 존재 −18.0, 상태 변화 −19.5 등)가 행동 의미와 같은 크기로 떨어집니다. 14개 과제가 −9 이하이고 오른 과제는 2개뿐입니다. &quot;기하 감독이 정적 구조를 강조해 시간 단서와 경쟁한다&quot;는 설명은 정적 과제 하락을 설명하지 못합니다. SenseNovaSI에서는 설명이 대체로 맞습니다. <strong>동역학 과제가 가장 약한 연결은 사실이지만, 하락 범위가 &quot;소수&quot;라는 서술은 InternVL에서 틀립니다.</strong>
+7. <strong>&quot;비침습&quot;의 의미가 평가와 어긋납니다.</strong> 백본이 얼고 투영이 영 초기화이므로 <strong>주입 항(식 6)을 빼면 기반 모델과 정확히 같은 출력</strong>이 됩니다(구조상 성질, 실행은 안 함. 공식 코드에 끄는 스위치는 보이지 않으므로 직접 만들어야 합니다). 저자는 &quot;추론 때 활성화·비활성화 가능&quot;이라고 서론에 씁니다. 그렇다면 일반 능력 보존은 <em>공간 질문에서만 켜는</em> 라우팅으로 구조적으로 해결됩니다. 그런데 표 14는 <strong>항상 켠 상태</strong>의 일반 과제 점수이고, 켜고 끄는 방식의 평가나 라우팅은 보고하지 않았습니다. 따라서 표 14의 하락은 &quot;플러그인이라서 잃지 않는다&quot;가 아니라 &quot;켜 둔 채 잃는 만큼&quot;의 측정입니다.</p>
+<p><strong>판정:</strong> &quot;일반 능력이 동등하다&quot;는 지지되지 않습니다. 지지되는 것은 &quot;SenseNovaSI 변형에서 평균 약 −1.7점(상대 −3.4%), MVBench −4.9점, 나머지 열은 표본 오차에 가려 구분 안 됨&quot;과 &quot;InternVL 변형에서 MVBench −12.7, VideoMME −7.5&quot;입니다. 동등성 주장을 쓰려면 한계를 먼저 정하고 문항별 결과로 짝 TOST를 해야 합니다.</p>
+<h2>3. 공간 벤치마크 개선의 표본 오차 (168 초점)</h2>
+<h3>3.1 VSI-Bench (표 2)</h3>
+<p>평균 개선(8과제 단순 평균, 과제별 N은 위, SE는 이항 상한, 합성 SE = √ΣSE²/8):</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>평균 차이</th>
+<th>SE (ρ=0 / 0.5 / 0.8)</th>
+<th>z (ρ=0 / 0.5 / 0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SenseNovaSI-8B → SpatioLM</td>
+<td>+2.83</td>
+<td>1.04 / 0.74 / 0.47</td>
+<td>2.7 / 3.8 / 6.1</td>
+</tr>
+<tr>
+<td>InternVL3.5-8B → SpatioLM</td>
+<td>+8.97</td>
+<td>1.09 / 0.77 / 0.49</td>
+<td>8.2 / 11.6 / 18.4</td>
+</tr>
+<tr>
+<td>Cambrian-S-7B → SpatioLM(Sense)</td>
+<td>+4.08</td>
+<td>1.04 / 0.73 / 0.47</td>
+<td>3.9 / 5.6 / 8.7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>헤드라인 +2.8(68.7→71.6)은 ρ=0에서도 z 2.7로 표본 오차 위이지만 크기가 작습니다.</strong> 과제별(ρ=0)로는 개수 +6.2(z 2.6)와 출현 순서 +5.2(z 2.6)만 유의하고 나머지는 구간이 0을 포함합니다(절대거리 +2.5, 물체 크기 +2.4, 방 크기 +4.0, 상대 거리 +1.2, 상대 방향 +1.7). <strong>경로 계획은 −0.6(47.9 대 48.5)입니다.</strong> Holm 보정(8과제) 후에는 어느 과제도 유의하지 않습니다.</li>
+<li>InternVL 변형의 +9.0은 큽니다(상대 거리 +17.7, 상대 방향 +21.0은 ρ=0에서도 z 7 이상). 그러나 이 변형은 공간 데이터로 미세조정된 적 없는 기반 모델에서 출발했고, <strong>같은 데이터(VSI-590K, ScanQA, SQA3D)로 SV 모듈 없이 미세조정한 기준선이 없어</strong> 개선이 SV 모듈에서 오는지 단순히 공간 데이터를 봤기 때문인지 구분되지 않습니다.</li>
+<li>&quot;70을 넘은 첫 모델&quot;의 71.6은 Cambrian-S 67.5 대비 +4.1(z 3.9)이지만 학습 데이터·프레임 수·재평가 여부(SenseNovaSI는 <em>재평가</em>, Cambrian-S는 저자 보고)가 다른 비교입니다. 평가 프레임 수는 논문에 없고 공식 평가 코드의 기본값은 48입니다(<code>VIDEO_SEGMENTS</code>).</li>
+</ul>
+<h3>3.2 ScanQA·SQA3D·DA-2K</h3>
+<ul>
+<li>SQA3D test(N 3,610)의 ER1 SE는 단일 0.82점, 차이 1.16점. SenseNovaSI 50.1 → 58.6(+8.5)은 유의하지만 <strong>기준선이 이 과제 형식으로 학습되지 않았습니다</strong>: ScanQA에서 SenseNovaSI의 BLEU-4가 0.00, VST-7B의 BLEU-1이 8.43이라 답 형식이 맞지 않는 출력입니다(표 3). SpatioLM은 ScanQA·SQA3D 학습 분할로 학습했고(부록 B.1) 형식 맞춤이 점수에 섞입니다.</li>
+<li>DA-2K(2,000쌍): 71.8 → 83.8(+12.0), SE 1.3, z 9.2. InternVL 변형 60.3 → 81.7(+21.4, z 15.4). <strong>DA-2K는 학습 데이터에 없는 공개 벤치마크라 이 논문에서 가장 깨끗한 지각 증거입니다.</strong> (교사 DA3의 DA-2K 정확도는 논문에 없어 83.8이 교사 대비 어디인지는 모릅니다.)</li>
+</ul>
+<h2>4. 절제 표의 잡음 대역</h2>
+<p>VSI-Bench 평균의 SE는 한 모델 약 1.05점, 두 모델의 차이는 ρ=0에서 약 1.5점입니다(과제별 N이 작은 경로 194, 방 크기 288이 지배).</p>
+<table>
+<thead>
+<tr>
+<th>비교(VSI-Bench 평균)</th>
+<th>차이</th>
+<th>z (ρ=0 / 0.5 / 0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SV 없음 → SV 모듈만 (표 5)</td>
+<td>+0.4</td>
+<td>0.4 / 0.5 / 0.9</td>
+</tr>
+<tr>
+<td>SV만 → +VTS</td>
+<td>+0.5</td>
+<td>0.5 / 0.7 / 1.1</td>
+</tr>
+<tr>
+<td>SV만 → +DGS</td>
+<td>+1.7</td>
+<td>1.6 / 2.3 / 3.6</td>
+</tr>
+<tr>
+<td>+DGS → +VTS+DGS</td>
+<td>+0.8</td>
+<td>0.8 / 1.1 / 1.7</td>
+</tr>
+<tr>
+<td>SV 없음 → 전체</td>
+<td>+2.9</td>
+<td>2.8 / 3.9 / 6.2</td>
+</tr>
+<tr>
+<td>LoRA → SpatioLM (표 12)</td>
+<td>+1.8</td>
+<td>1.7 / 2.5 / 3.9</td>
+</tr>
+<tr>
+<td>자기 어텐션 → 교번 (표 7)</td>
+<td>+1.2</td>
+<td>1.2 / 1.6 / 2.6</td>
+</tr>
+<tr>
+<td>SV 4 → 6 / 6 → 8 / 6 → 12 (표 8)</td>
+<td>+0.3 / +0.1 / −0.1</td>
+<td>모두 0.3 이하</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>측면 모듈 구조 자체의 기여는 구분되지 않습니다.</strong> 표 5에서 모듈만 더한 행은 +0.4점이고 이득의 대부분은 증류 감독(VTS, DGS)에서 옵니다. 본문은 &quot;SV 모듈이 VSI-Bench에서도 일관된 개선&quot;이라 쓰지만 +0.4는 표본 오차 안입니다(깊이 과제 MD-S +22.1, DA-2K +12.2는 큽니다). 이는 <code>geometry_matter/</code>의 질문(&quot;기하 <em>구조</em>인가 레시피인가&quot;)이 그대로 남는다는 뜻입니다.</li>
+<li><strong>하이퍼파라미터 &quot;민감하지 않음&quot;(표 6)과 블록 수(표 8)는 증거로 약합니다.</strong> VSI-Bench 범위 0.5점은 잡음 안이라 <em>둔감하다</em>는 말은 맞지만 <em>기본값이 좋다</em>는 말은 못 합니다. 블록 4개와 6개의 +0.3도 같습니다. 6블록 선택은 MD-S(76.5 → 83.5)와 DA-2K 근거입니다.</li>
+<li>모든 절제가 <strong>단일 학습</strong>(시드 반복 없음)이고 SQA3D 교번 어텐션 +1.8은 z 1.6(ρ=0)입니다.</li>
+<li><strong>하이퍼파라미터를 보고 벤치마크에서 골랐는지</strong>: 손실 가중치는 &quot;경험적으로 선택&quot;(§4.5)이라 했으나 표 6이 보고 벤치마크 위에서 훑은 것이라 선택·보고가 같은 집합입니다.</li>
+</ul>
+<h2>5. 파라미터·연산 산술</h2>
+<h3>5.1 SV 블록 크기</h3>
+<p>공식 설정(<code>SpatioLM-*</code> HF config, <code>vision3r_*</code>: 중간 크기 1024, 헤드 16, head_dim 32)으로 블록 하나를 세면(어텐션 q·k·v·o, MLP 3개 행렬, 정규화, 영 투영 두 개):</p>
+<table>
+<thead>
+<tr>
+<th>기반</th>
+<th>층 하나</th>
+<th>영 투영 2개</th>
+<th><strong>블록</strong></th>
+<th>6블록</th>
+<th>영 투영 비중</th>
+<th>논문 &quot;50M&quot; 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SenseNovaSI-8B(Qwen2.5-7B, h=3584)</td>
+<td>15.6M</td>
+<td>25.7M</td>
+<td><strong>56.9M</strong></td>
+<td>341M</td>
+<td>45%</td>
+<td>×1.14</td>
+</tr>
+<tr>
+<td>InternVL3.5-8B(Qwen3-8B, h=4096)</td>
+<td>18.9M</td>
+<td>33.6M</td>
+<td><strong>71.3M</strong></td>
+<td>428M</td>
+<td>47%</td>
+<td>×1.43</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;블록당 50M, 약 0.3B&quot;는 SenseNovaSI 변형에는 대략 맞고(+14%) <strong>InternVL 변형에는 맞지 않습니다</strong>(428M은 LLM 파라미터의 5.2%). 영 투영 두 개(은닉 크기² ×2)가 블록의 45–47%입니다. 논문은 블록을 어텐션만 있는 것처럼 서술하지만 코드의 블록은 LLM 디코더 층 두 개(어텐션+MLP)이고(<code>04</code> D3) DPT 헤드·<code>condition_proj</code>는 별도입니다.</p>
+<h3>5.2 &quot;추가 추론 오버헤드 없음&quot;</h3>
+<p>SV 모듈은 사전 채우기에서 비전 토큰에만 한 번 돕니다. 선형 층 연산은 2·6·(블록 파라미터)·(비전 토큰 수), 전역 어텐션 N² 항을 더해 보면:</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>비전 토큰</th>
+<th>LLM 사전 채우기</th>
+<th>SV 추가</th>
+<th>증가율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>12타일(448², 타일당 256토큰)</td>
+<td>3,072</td>
+<td>48.3 TFLOPs</td>
+<td>2.2</td>
+<td>4.6%</td>
+</tr>
+<tr>
+<td>48프레임(공식 평가 기본값)</td>
+<td>12,288</td>
+<td>188.8 TFLOPs</td>
+<td>10.3</td>
+<td>5.4%</td>
+</tr>
+</tbody>
+</table>
+<p>KV 캐시는 늘지 않습니다. 따라서 &quot;디코딩에서 추가 비용 없음&quot;은 맞고 <strong>사전 채우기는 약 5% 늘어납니다</strong>(0이 아님). 지연의 실측은 논문에 없습니다.</p>
+<h3>5.3 LoRA 비교의 &quot;비슷한 파라미터 예산&quot;</h3>
+<p>표 12는 LoRA(rank 16, α 64)가 &quot;SV 모듈과 비슷한 파라미터 예산&quot;이라고 합니다. Qwen2.5-7B 형태(h=3584, kv 512, 중간 18,944, 28층)에서 rank 16 LoRA는 <strong>모든 선형 층 40.4M, 어텐션만 10.1M</strong>입니다. SV 모듈 341M은 8.5배(어텐션만이면 34배)입니다. &quot;비슷한 예산&quot;이 되려면 rank를 약 130으로 올려야 합니다. 그리고 LoRA에 증류 손실(VTS, DGS)이 있었는지가 적혀 있지 않아, +1.8(VSI-Bench), +4.6(ScanQA CIDEr), +2.9(SQA3D)이 &quot;측면 경로 설계&quot; 때문인지 &quot;파라미터 8.5배와 보조 감독&quot; 때문인지 구분되지 않습니다.</p>
+<h2>6. 깊이 벤치마크: 도메인 분해와 기준선</h2>
+<p>표 10의 데이터셋별 증가량(δ&lt;1.25, 점)을 학습 데이터(표 9) 기준으로 나누면:</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>학습에 없음(SUN RGB-D, NYU, NRGBD)</th>
+<th>학습에 있음 / 가까움</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SenseNovaSI MD-S(평균 +30.9)</td>
+<td>+11.3, +8.6</td>
+<td><strong>Waymo +72.8(4.67 → 77.5)</strong></td>
+</tr>
+<tr>
+<td>SenseNovaSI MD-M(평균 +31.3)</td>
+<td>NRGBD +7.2</td>
+<td>ScanNet +12.8, <strong>KITTI +73.8(1.40 → 75.2, vKITTI2·Waymo 같은 주행 도메인)</strong></td>
+</tr>
+<tr>
+<td>InternVL MD-S(평균 +9.8)</td>
+<td>+17.2, +10.8</td>
+<td>Waymo +1.5</td>
+</tr>
+<tr>
+<td>InternVL MD-M(평균 +3.7)</td>
+<td>NRGBD +3.4</td>
+<td>ScanNet +8.5, KITTI −0.8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>SenseNovaSI의 평균 +31은 약 78%가 주행 한 데이터셋</strong>(Waymo 또는 KITTI)에서 옵니다. 기반 모델이 이 도메인에서 δ 1.4–4.7%로 거의 무너져 있다가(큰 깊이 범위, 형식 불일치로 보임) 주행 데이터로 학습한 결과입니다. 학습에 없는 실내 데이터의 증가는 +7 ~ +11입니다.</li>
+<li><strong>같은 방법이 InternVL 변형에서는 주행 도메인을 학습하지 못합니다</strong>(Waymo 8.5 → 10.0, KITTI 6.2 → 5.4). 학습 레시피가 같은데 두 기반에서 결과가 갈리므로 &quot;기반 모델에 무관한 일반 모듈&quot;이라는 서술(초록의 plug-and-play)은 이 벤치마크에서 지지되지 않습니다. 600에폭(지각)이 두 변형에 같이 적용됐는지도 불명입니다.</li>
+<li>MD-S, MD-M, DR 벤치마크는 <strong>저자가 만들었고 학습 과제와 같은 질문 템플릿</strong>입니다(&quot;Measure the distance for marked point…&quot;). DR의 속도·시간 과제(SpatioLM 78.2, 71.7 대 기반 7.17, 11.17)는 질문 형식 학습의 효과가 크고, 같은 DR의 <strong>교차 시점 거리는 오히려 하락</strong>(32.6 → 16.8), 카메라 자세 30.8 → 28.2입니다(표 13).</li>
+<li><strong>기준선 값이 비정상적으로 낮습니다.</strong> DepthLM(Pixtral-12B)의 MD-S SUN RGB-D 8.60, Cambrian-S 3.09 등은 기반 SenseNovaSI 77.2보다 훨씬 낮습니다. 저자도 Cambrian-S를 &quot;과제 granularity 불일치&quot;라 설명하고 DepthLM은 카메라 내부 파라미터 정규화가 필요한데 평가는 내부 파라미터 없이 했습니다. <strong>이 기준선들은 SpatioLM 우위의 증거가 못 되고</strong>, 정보가 있는 비교는 같은 가족의 기반 모델(SenseNovaSI-8B, InternVL3.5-8B)뿐입니다.</li>
+</ul>
+<h2>7. LIBERO (표 4, 500시행/suite)</h2>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>평균 차이</th>
+<th>SE</th>
+<th>z</th>
+<th>suite별</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VLA-0: SenseNovaSI → SpatioLM</td>
+<td>+11.9 (79.2 → 91.0)</td>
+<td>1.06</td>
+<td>11.2</td>
+<td>Spatial +1.8, Object +13.2, Goal +13.4, Long +19.2</td>
+</tr>
+<tr>
+<td>OFT: SenseNovaSI → SpatioLM</td>
+<td><strong>+1.0 (95.3 → 96.3)</strong></td>
+<td>0.63</td>
+<td><strong>1.6</strong></td>
+<td>+1.2, +0.4, +1.4, +1.0(모두 z 1.3 이하)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>연속 행동(OFT)의 +1.0은 표본 오차 안입니다.</strong> 논문 본문은 &quot;경쟁력 있음&quot;으로 쓰며 이는 맞지만 &quot;SpatioLM이 개선&quot;은 이산 행동에서만 지지됩니다.</li>
+<li><strong>이산 행동 +11.9의 해석 주의:</strong> 공식 저장소의 VLA 학습 예시(<code>train_libero_vla0.sh</code>)는 LIBERO 데이터에 <strong>VSI-590K 공간 QA를 함께</strong> 학습하고 3D 증류 손실을 켭니다. 기반 SenseNovaSI-VLA0가 LIBERO만으로 학습됐다면 공간 데이터·보조 손실·행동 학습이 섞인 비교입니다. 논문은 두 레시피가 &quot;같다&quot;고만 씁니다(예시 스크립트가 최종 레시피인지는 불명).</li>
+<li>실행 간 시드, 초기 상태 쌍 짝짓기, 시행의 독립 가정(같은 50개 초기 상태 반복)이 점검되지 않았습니다. LIBERO 시행은 모델 간에 같은 초기 상태를 공유하므로 짝 검정이면 SE가 더 줄어듭니다.</li>
+</ul>
+<h2>8. 표 15의 정합</h2>
+<ul>
+<li>경로 계획: 실패 101(SpatioLM), 100(기반), 공유 96. N 194에서 정확도 47.9, 48.5로 표 2와 일치합니다. 불일치 쌍은 5 대 4, McNemar 정확 검정 p = 1.0 → <strong>경로 계획에서 개선이 없습니다</strong>(저자 서술과 일치).</li>
+<li><strong>상대 방향은 표 2와 맞지 않습니다.</strong> 표 15의 실패 120(SpatioLM), 166(기반)은 N 968이면 정확도 87.6, 82.9인데 표 2는 74.4, 72.7입니다. 표 2의 정확도에서 거꾸로 N을 구하면 469와 608로 서로도 다릅니다. 표 15의 상대 방향이 부분 집합(난이도별 easy/medium/hard 217/378/373)인지 다른 기준선인지 알 수 없습니다. 인쇄값 그대로 McNemar(불일치 56 대 102)는 p = 0.0003이므로 &quot;상대 방향 개선&quot;의 근거로는 쓸 수 있으나, <strong>표 2와의 불일치를 풀기 전에는 인용하지 않습니다</strong>(<code>04</code> D10).</li>
+</ul>
+<h2>9. 이 맥에서 하지 않은 것 / 확인할 것</h2>
+<p>문항별 정오(공개 체크포인트 추론, 워크스테이션)가 있으면 §2의 ρ 가정을 실측으로 바꾸고 짝 TOST와 McNemar, Holm을 다시 합니다. 표 14가 어느 체크포인트인지 저자에게 묻는 것이 먼저입니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조(D1–D12)와 주장 검증(C1–C10)</h1>
+<p>대상: <code>xiaomi-research/spatio-lm</code> 커밋 <code>9cdbee0</code>(2026-08-06, Apache-2.0, 6.9 MB, <code>repo/</code>에 얕은 clone), HF 설정 파일 5개(<code>config.json</code>만, 가중치 미수령). <strong>정적으로 읽었고 아무것도 실행하지 않았습니다.</strong> 논문 v1과 맞추어 봅니다. 신뢰도 표시: 확인(코드나 설정에서 직접), 추정(읽기에서 유도).</p>
+<h2>1. 코드가 하는 일 (구조 요약)</h2>
+<ul>
+<li><code>models/internvl/modeling_internvl3r_chat.py</code>: InternVL 채팅 모델에 SV 모듈 입력을 추가. <code>extract_feature</code>가 ViT 은닉 상태 <code>hidden_states[select_layer]</code>를 픽셀 셔플하고 <code>condition_proj</code>를 거쳐 <code>vision_embeds</code>로 넘깁니다(L121–149).</li>
+<li><code>models/modules/qwen{2,3}.py</code>: LM의 <code>Qwen*V3RModel</code>이 <code>layer_ids</code>(공식 설정 [4,8,12,16,20,24])의 층 앞에서 SV 블록을 돌리고(<code>past_key_values</code>가 비었을 때만, 곧 사전 채우기에서만) 층 뒤에서 <code>hidden_states[visual_pos_masks] += out_zero_proj(...)</code>로 더합니다.</li>
+<li><code>losses/</code>, <code>swift/trainers.py</code>: LM + 토큰 증류 + 깊이 + 광선 손실. <code>cli/sft.py</code>가 MS-SWIFT 위에 <code>sft3d</code>를 얹습니다.</li>
+<li><code>slm_eval/</code>: LMMs-Eval 확장. 과제: vsibench, scanqa, sqa3d, da2k, spatiolm_depth(MD-S/MD-M/DR), blink, cvbench, mmsi-bench, mindcube, viewspatialbench, sitebench, embspatialbench.</li>
+</ul>
+<h2>2. 차이 D1–D12</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·설정</th>
+<th>영향</th>
+<th>신뢰도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>Frame Attention은 <strong>프레임 안</strong>의 토큰끼리(그림 3의 블록 대각 패턴)</td>
+<td><code>prepare_pos_attn_mask(frame_nums, …)</code>가 <code>make_vision_attn_mask(token_num, frame_nums, attn_type=&quot;frame&quot;)</code>을 부릅니다(qwen2.py L184–190, qwen3.py L186–192). 그 함수의 두 번째 인자 <code>frm_len</code>은 docstring이 **&quot;단일 프레임의 토큰 수&quot;*<em>인데 넘기는 값은 <code>frame_num = vit_batch_size // B</code>, 곧 <strong>프레임·타일 수</strong>입니다(modeling_internvl3r_chat.py <code>frame_num = vit_batch_size // B</code>, qwen</em>.py의 <code>last_cond.view(batch, frame_num, -1, hidden)</code>와 assert 메시지도 &quot;프레임 수&quot;). 결과 마스크는 크기 <code>frame_num</code>의 블록을 대각으로 놓아, 프레임당 256토큰이라면 같은 프레임의 256토큰이 아니라 <strong>연속한 <code>frame_num</code>개(예 12)</strong> 토큰끼리만 봅니다. <code>analysis/mask_check.py</code>로 같은 규칙을 옮겨 확인: 프레임 3×토큰 4이면 같은 프레임 쌍 20개가 빠지고 다른 프레임 쌍 8개가 추가됨. 두 마스크가 같은 경우는 프레임 수 = 프레임당 토큰 수일 때뿐</td>
+<td>공개 체크포인트가 이 코드로 학습됐다면 <strong>논문이 서술한 &quot;프레임 내 어텐션&quot;이 아니라 국소 윈도 어텐션</strong>이 학습됐습니다. 결과 수치는 바뀌지 않지만 &quot;교번 어텐션이 프레임 내·프레임 간 기하를 분리한다&quot;는 서술과 표 7(+1.2)의 해석은 지지되지 않습니다. 코드 정리 중 생긴 오류일 수도 있습니다</td>
+<td>확인(정적), 의도 여부는 모름</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>24층 ViT의 <strong>16번째 층</strong>(§3.2, PE 인용)</td>
+<td>공식 HF 설정 5개 모두 <code>select_layer: 18</code>, 코드는 <code>vit_outs.hidden_states[select_layer]</code>(은닉 상태 0번은 임베딩이라 18은 18번째 블록 출력)</td>
+<td>층 선택의 근거와 설정이 다름. 층 절제는 논문에 없음</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>SV 블록은 프레임 어텐션과 전역 어텐션 각 한 번, &quot;블록당 50M, 총 약 0.3B&quot;</td>
+<td>블록 = 영 투영 2개 + <strong>LLM 디코더 층 2개</strong>(<code>Qwen*DecoderLayer</code>, 어텐션 + MLP, 중간 크기 1024, 16헤드, head_dim 32). 파라미터 56.9M(SenseNovaSI, 합 341M), 71.3M(InternVL3.5, 합 428M)(<code>03</code> §5.1). 어텐션은 <code>_attn_implementation=&quot;eager&quot;</code>로 고정(주석 FIXME: sdpa에 문제)</td>
+<td>&quot;50M&quot;은 SenseNovaSI에 대략, InternVL에는 ×1.43. 영 투영이 블록의 45–47%</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>토큰 증류 손실 식 8: ‖H_s H_sᵀ − H_t H_tᵀ‖_F</td>
+<td><code>matrix_similarity</code>: 행을 L2 정규화한 뒤 코사인 Gram 행렬 S, T의 <strong>비대각 원소 L1 평균</strong>(<code>F.l1_loss(S[mask], T[mask])</code>)</td>
+<td>다른 손실(스케일 불변, L1). 식은 정규화·평균 방식을 숨김</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>L_g = L_de + λ·L_ray, γ = 0.2, λ 미기재</td>
+<td>가중치 LM 0.6, 토큰 0.2, 깊이 <strong>0.1</strong>, 광선 <strong>0.1</strong>(λ=1로 환원). 깊이·광선 손실은 <strong>교사 신뢰도 가중 회귀 + 신뢰도 손실</strong>(γ=1, α=0.2)이고 깊이에는 <strong>기울기 손실</strong>이 더해짐. DPT 헤드 학습률 ×10(<code>dpt_lr_scale</code>), 교사 입력 0.5배 축소(<code>teacher3d_input_downsample</code>)</td>
+<td>논문 식에 없는 구성요소 3개(신뢰도 가중, 기울기 손실, DPT 학습률 ×10, 입력 축소)</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>교사는 &quot;Depth Anything V3&quot;</td>
+<td>예시는 <code>DA3-Large</code>. 학습기는 <code>AutoModelForDepthEstimation</code>로 읽는 <strong>저자가 변환한 HF 레이아웃</strong>이 필요하고 공개 DA3 레이아웃은 그대로 안 됨(README 주의)</td>
+<td>학습 재현에 변환 체크포인트가 필요. 교사 크기는 논문에 없음</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>지각 600에폭, 이해 2에폭, H200 64장</td>
+<td>저장소 학습 예시는 1–2에폭, 8장 기준(<code>--num_train_epochs 1/2</code>). 600에폭 설정도 데이터 파이프라인(20,900 장면 샘플, 표 9)도 없음. 예시 스크립트는 <strong>구 이름 <code>cvlm3d</code></strong> 를 부르고 <code>cvlm3d/swift/register.py</code>는 존재하지 않아 그대로는 실행되지 않음(pyproject 패키지명도 <code>controlvlm3d</code>)</td>
+<td>학습 재현 불가. 예시는 정리가 덜 됨</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>VLA: 2B 두 변형(VLA-0 이산, OFT 연속)</td>
+<td>HF에는 <strong>Action-VLA0 2B만</strong> 공개(OFT 없음). 학습 예시는 LIBERO 데이터와 <strong>VSI-590K를 함께</strong> 학습하고 InternVL3.5-1B 초기값을 씀(논문은 SenseNovaSI-2B)</td>
+<td>표 4의 SpatioLM-OFT 96.3은 검증 불가. 이산 행동 개선(+11.9)이 공간 QA 동시 학습과 섞일 수 있음</td>
+<td>확인(공개 범위), 레시피는 추정</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>&quot;하나의 통합 모델이 지각과 이해를 수행&quot;(§3.2)</td>
+<td>체크포인트가 <strong>Understanding과 Perception으로 분리</strong>. 모델 카드도 용도를 나눔</td>
+<td>표 1(깊이)과 표 2(VSI-Bench)의 &quot;SpatioLM-SenseNovaSI-8B&quot;가 서로 다른 모델일 수 있음</td>
+<td>확인(공개 범위), 표 안 모델 대응은 추정</td>
+</tr>
+<tr>
+<td><strong>D10</strong></td>
+<td>표 15 상대 방향: 실패 120(SpatioLM)·166(기반)</td>
+<td>코드·설정으로 확인 불가. VSI-Bench 상대 방향은 968문항이므로 정확도 74.4, 72.7(표 2)과 모순(<code>03</code> §8)</td>
+<td>표 15의 상대 방향 줄을 인용하지 말 것</td>
+<td>문서 내부 불일치</td>
+</tr>
+<tr>
+<td><strong>D11</strong></td>
+<td>일반 능력 평가(VideoMME, MVBench, MMMU, VideoMMMU)</td>
+<td><code>slm_eval</code>에 해당 과제가 없음. 평가 프레임 수의 기본값은 <code>VIDEO_SEGMENTS</code>=48(학습 예시는 12)</td>
+<td>평가 설정(프레임, 자막, 프롬프트)을 문서로 알 수 없음</td>
+<td>확인</td>
+</tr>
+<tr>
+<td><strong>D12</strong></td>
+<td>&quot;추론 때 추가 오버헤드 없음&quot;</td>
+<td>SV 블록은 eager 어텐션으로 고정됨. 비전 토큰 N=12,288(48프레임)이면 전역 어텐션 가중치 텐서가 층당 16헤드×N²×2바이트 ≈ <strong>4.8 GB</strong>(bf16, 산술 추정, 실행 안 함). 사전 채우기 연산은 약 +5%(<code>03</code> §5.2)</td>
+<td>긴 영상 평가의 메모리가 &quot;무시할 수준&quot;인지는 미확인</td>
+<td>추정(산술)</td>
+</tr>
+</tbody>
+</table>
+<p>일치하는 부분: 얼린 백본과 학습 대상 정규식(<code>language_model.*vision_3r.*</code>, <code>dpt_head</code>, <code>condition_proj</code>), 영 초기화 투영 두 개, 사전 채우기에서만 SV 실행(<code>past_key_values</code> 조건), 손실 기본 가중치 0.6/0.2, 증류 교사 사용, DPT 헤드 평가 때 제거, 설정의 6블록·4층 간격(k=4, s=4).</p>
+<h2>3. 주장 검증 C1–C10</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>3D 입력·외부 공간 인코더 없이 공간 지각·이해 개선(초록, 표 1–3)</td>
+<td>추론 때는 사실. 학습은 DA3 교사의 토큰·깊이·광선에 의존(저자 한계 (1)). 깊이 개선은 한 기반(SenseNovaSI)에서 크고 InternVL에서는 주행 도메인이 안 따라옴(<code>03</code> §6)</td>
+<td>조건부</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>VSI-Bench 71.6, &quot;70을 넘은 첫 모델&quot;(표 2)</td>
+<td>평균 8과제 일치. 기반 대비 +2.83은 z 2.7(ρ=0), Holm 후 과제 단위로는 유의 없음. 기준선 일부는 재평가, 일부는 보고값(<code>03</code> §3.1)</td>
+<td>인용 가능(단서 필요)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>일반 능력 유지(그림 6, 표 14, §4.3)</td>
+<td>동등 미성립: 6열 평균 TOST가 논문 한계(약 2점)를 통과 못함, InternVL MVBench −12.7, VideoMME −7.5, 하락이 &quot;소수 과제&quot;라는 서술은 InternVL에서 틀림. 비교 기준선은 다른 기반·다른 크기(<code>03</code> §2)</td>
+<td><strong>인용 불가</strong></td>
+</tr>
+<tr>
+<td>C4</td>
+<td>SV 모듈이 VSI-Bench에서도 일관된 개선(표 5)</td>
+<td>모듈만 +0.4(z 0.4). 이득은 증류 감독에서(<code>03</code> §4)</td>
+<td>불가(깊이 과제에는 가능)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>교번 어텐션이 자기 어텐션보다 낫다(표 7)</td>
+<td>+1.2, z 1.2–2.6(ρ에 의존), 단일 학습. 코드의 &quot;프레임 어텐션&quot;은 국소 윈도(D1)</td>
+<td>불가</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>LoRA보다 낫다(표 12)</td>
+<td>파라미터 예산이 8.5배 다르고 보조 감독 유무 불명(<code>03</code> §5.3)</td>
+<td>불가</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>깊이 벤치마크 최고 성능(표 1)</td>
+<td>기반 대비 증가는 사실이지만 SenseNovaSI 평균의 약 78%가 주행 한 데이터셋. 기준선(DepthLM, Cambrian-S)은 형식 불일치로 비정상적으로 낮음. DA-2K(공개, 학습에 없음) +12.0은 가장 깨끗함(<code>03</code> §3.2, §6)</td>
+<td>DA-2K만 인용 가능</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>LIBERO에서 경쟁력(표 4)</td>
+<td>OFT +1.0은 z 1.6로 구분 안 됨. 이산 행동 +11.9는 학습 데이터가 섞였을 수 있음. OFT 체크포인트 미공개(D8)</td>
+<td>조건부</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>추론 때 추가 오버헤드 없음(§3.4)</td>
+<td>디코딩 비용·KV는 같음. 사전 채우기 약 +5%, eager 어텐션 메모리 미확인(D12)</td>
+<td>조건부</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>손실 가중치·블록 수에 둔감(표 6, 8)</td>
+<td>잡음 대역 안이라 둔감하다는 말은 맞고 기본값이 좋다는 증거는 아님(<code>03</code> §4)</td>
+<td>인용 가능(표현 주의)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 미해결 질문 (저자에게)</h2>
+<ol>
+<li>표 14의 체크포인트(Understanding인가 Perception인가)와 평가 설정(프레임, 자막)은? 모듈을 끈 상태의 점수는?</li>
+<li>D1의 <code>frame_nums</code> 인자가 의도인가? 공개 체크포인트는 이 마스크로 학습됐는가?</li>
+<li><code>select_layer</code> 18과 논문의 16, 블록 구성 &quot;50M&quot;의 출처는?</li>
+<li>표 15 상대 방향의 문항 수와 기준 모델은? 표 14의 MVBench 60.5와 표 16의 평균 59.33은?</li>
+<li>VLA 학습에 VSI-590K 동시 학습이 들어갔는가? OFT 체크포인트 공개 계획은?</li>
+</ol>
+</section></body></html>
