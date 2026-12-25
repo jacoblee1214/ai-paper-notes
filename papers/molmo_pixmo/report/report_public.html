@@ -1,0 +1,1103 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Molmo and PixMo 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Molmo and PixMo (arXiv:2409.17146) 분석 리포트</h1>
+<p class="meta">Molmo and PixMo: Open Weights and Open Data for State-of-the-Art Vision-Language Models · arXiv v2 (2024-12-05) · CVPR 2025 포스터 · 공식 코드: allenai/molmo (Apache-2.0, 커밋 793fa38) · 분석일 2026-12-26 · 논문 라이선스 arXiv 비독점 배포 (논문 그림은 넣지 않음)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>사람 선호 Elo에 구간·일치도가 없고 평가 규모 수치가 서로 맞지 않습니다.</strong> 27개 모델이면 351쌍인데 &quot;325k 평가, 쌍당 약 450&quot;이면 쌍당 926 대 450으로 2배 어긋납니다(평가 2개씩이면 맞음). 평가가 독립이라는 하한으로 Elo 차의 표준오차는 약 2.4–4.5점이어서 Molmo-72B(1077)와 GPT-4o(1079)는 구별되지 않고, Gemini 1.5 Pro(1074)와도 구별되지 않습니다. 독립 Chatbot Arena에서는 같은 모델 10개의 Spearman이 0.69이고 Molmo-72B의 GPT-4o 격차가 −2에서 −98로 벌어집니다 (<code>03</code> §1).</li>
+<li><strong>&quot;학술 평균 1위&quot;는 저자가 만든 PixMo-Count를 넣을 때만 성립합니다.</strong> 뺀 10개 평균에서는 Qwen2-VL-72B가 81.80으로 1위, Molmo-72B 80.77입니다. 11개 열 중 Molmo-72B가 단독 최고인 열은 4개입니다 (<code>03</code> §2.2).</li>
+<li><strong>그림 9의 상관 0.82는 재현되지만(PDF에서 점 22개를 읽어 0.821) 가장 낮은 점(단일 crop) 하나를 빼면 0.39(구간 −0.05–0.70)로 떨어집니다.</strong> 소거 표의 11-avg 잡음은 문항 표집만으로 MDE 약 0.53점이고 시드 변동은 측정되지 않았습니다 (<code>03</code> §4).</li>
+<li><strong>PixMo 수집 방식의 품질 증거가 약합니다.</strong> 음성 수령증 감사율, 주석자 간 일치도, 잔여 오류율이 없고, 공개 PixMo-Count를 열어 보니 테스트의 52%가 people이고 15장(2.8%)이 훈련과 이미지 바이트가 같습니다. 공개 PixMo-Points-Eval은 436개로 논문 493과 다르고 72%가 단일 대상입니다. 포인팅 표(표 11)에는 기준선이 없습니다 (<code>03</code> §5).</li>
+<li><strong>공식 코드가 논문과 어긋나는 곳이 있고, 사람 평가와 cap F1 코드는 없습니다.</strong> 점 정렬은 x 우선(논문 글은 위→아래 우선처럼 읽힘), 학습 혼합 규칙은 Clocks를 뺄 때만 표 7의 Docs 표집률을 재현합니다 (<code>04</code> D1, D4).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습·평가·추론 재현은 이 맥에서 하지 않았습니다.</strong> GPU 규모이고 가중치(7B-D 약 32 GB)를 받아야 합니다.</li>
+<li><strong>표 재계산, 해석적 표준오차, PDF 그림 9의 점 읽기, 공개 주석(PixMo-Count, PixMo-Points-Eval, 합 8 MB) 점검, 학습 혼합 산술은 끝냈습니다</strong> (CPU, 수 초).</li>
+<li>공식 코드는 정적으로만 읽었고 실행하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Molmo and PixMo (arXiv:2409.17146)</h1>
+<p><em>Molmo and PixMo: Open Weights and Open Data for State-of-the-Art Vision-Language Models</em> (Matt Deitke, Christopher Clark 외 48명, Allen Institute for AI, University of Washington). 분석 판은 **arXiv v2 (2024-12-05, 최신, 30쪽)**입니다. 쪽·표·그림 번호는 이 판 기준입니다.</p>
+<h2>0. 판본과 학회</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>내용</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v1 (2024-09-25)</td>
+<td>8쪽. 제목 끝이 &quot;Multimodal Models&quot;. 새 카운팅 벤치마크 이름이 &quot;Flickr Count&quot;. 포인트 설명(point explanations) &quot;79k 질문-답 쌍, 이미지 29k장&quot;. 그림 4에 &quot;27개 모델, 325k 쌍 비교, Chatbot Arena보다 3배 많은 표&quot;라는 문장. 학습·절제·평가 부록 없음</td>
+<td>v1 PDF를 받아 대조(2026-12-26)</td>
+</tr>
+<tr>
+<td>arXiv v2 (2024-12-05)</td>
+<td>30쪽. 제목 끝이 &quot;Vision-Language Models&quot;. 카운팅 벤치마크가 &quot;PixMo-Count&quot;. 절제(표 2–5), 부록(A–H), Chatbot Arena 대조(표 9), 시계·포인팅·고해상도·텍스트 전용 평가(표 10–13)가 추가됨. 포인트 설명은 &quot;79k 주석, 이미지 14k장&quot;(§3). arXiv 코멘트 &quot;Updated with ablations and more technical details&quot;</td>
+<td>arXiv API(2026-12-26)</td>
+</tr>
+<tr>
+<td>CVPR 2025 (CVF Open Access)</td>
+<td>14쪽(pp. 91–104). 본문만 있고 부록(표 6–15, 그림 6–22)이 없음. 본문에는 &quot;see the Appendix&quot;가 그대로 남아 있음. 저자 50명(arXiv와 같음). 표 1의 GPT-4V, Molmo-72B, Qwen2-VL-72B, MolmoE-1B 행(11개 벤치마크 + 평균 + Elo + 순위)이 v2와 글자 그대로 같음</td>
+<td><code>openaccess.thecvf.com/content/CVPR2025/papers/Deitke_Molmo_and_PixMo_..._CVPR_2025_paper.pdf</code> 14쪽을 받아 대조(2026-12-26)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>학회: CVPR 2025 포스터.</strong> <code>cvpr.thecvf.com/virtual/2025/poster/33073</code>의 제목이 논문 제목과 같고 &quot;CVPR Poster&quot;로 표시됩니다. CVF 판의 서지(citation_firstpage 91, lastpage 104)와 저자 50명이 일치합니다(2026-12-26 확인). arXiv에는 학회 표기가 없습니다.</li>
+<li>v1 → v2에서 <strong>표 1 값은 바뀌지 않았습니다</strong>(v1 표 1의 Molmo-72B 행 96.3/87.3/…/85.2/81.2가 v2와 같음). 바뀐 것은 이름(Flickr Count → PixMo-Count)과 설명 분량입니다.</li>
+<li>분석은 v2(arXiv 최신)로 했습니다. CVF 판은 본문이 같고 부록만 없으므로, 부록 값(표 6–15, 포인팅 평가, 사람 평가 범주)은 CVF 판에서 확인할 수 없고 arXiv v2에서만 확인됩니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>최고 VLM(GPT-4o, Gemini 1.5, Claude 3.5)은 비공개이고, 공개 VLM은 (a) 가중치만 공개하거나 (b) 데이터를 공개해도 GPT-4V 같은 상용 VLM이 만든 합성 데이터에 의존해, 사실상 상용 VLM의 증류라고 논문은 봅니다(§1, 초록). 그래서 &quot;VLM을 처음부터 만드는 방법&quot;에 대한 지식이 없다는 것이 문제 설정입니다. 해법은 <strong>외부 VLM 없이</strong> 모은 데이터 PixMo와, 그 위에서 평범한 구조로 학습한 Molmo 가족입니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 구조 (§2, 그림 2, 그림 3, 부록 A)</h3>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전처리</td>
+<td>이미지를 ViT 입력(336 px) 크기의 정사각 crop 격자로 나눔(최대 12 crop) + 저해상도 전체 이미지 1장. crop이 <strong>겹치도록</strong>(margin 4 패치 = 56 px) 해서 경계 패치도 이웃 문맥을 봄. 겹친 부분은 커넥터·LLM에 넘기지 않음</td>
+<td>§2, A.1, 그림 3·5</td>
+</tr>
+<tr>
+<td>비전 인코더</td>
+<td>OpenAI CLIP ViT-L/14 336 px(기본). 층 23개. <strong>끝에서 3번째와 10번째 층</strong> 특징을 이어 붙임</td>
+<td>§2, 표 6, 표 15a</td>
+</tr>
+<tr>
+<td>커넥터</td>
+<td>2×2 패치 창을 <strong>평균 패치를 질의로 하는 멀티헤드 어텐션</strong>으로 풀링 → MLP</td>
+<td>§2, 표 2f</td>
+</tr>
+<tr>
+<td>LLM</td>
+<td>OLMo-7B-1024, OLMoE-1B-7B, Qwen2 7B, Qwen2 72B</td>
+<td>§2, 표 6</td>
+</tr>
+<tr>
+<td>시각 토큰 배열</td>
+<td>저해상도 → 고해상도 crop 순, 행 끝 토큰. crop당 24×24 패치를 2×2로 풀링해 12×12 = 144 토큰, 최대 13 crop(저해상도 1 + 고해상도 12)이면 1,872 토큰에 특수 토큰이 더해짐(최대 시퀀스 길이 2,304)</td>
+<td>§2, 그림 5</td>
+</tr>
+<tr>
+<td>dropout</td>
+<td>LLM 잔차 dropout 0.1. 사전학습에서는 <strong>캡션 텍스트 토큰에만</strong> 적용</td>
+<td>§2, 표 2c</td>
+</tr>
+<tr>
+<td>다중 주석 이미지</td>
+<td>한 이미지의 주석 여러 개를 한 시퀀스에 넣고 주석끼리 보지 못하게 마스킹 → 이미지 인코딩 2/3 절감, 학습 시간 절반 이하</td>
+<td>§2</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 데이터 PixMo (§3, 그림 1, 4, 부록 B·F)</h3>
+<ul>
+<li><strong>PixMo-Cap</strong>: 약 70개 주제의 웹 이미지, 주석자가 60–90초 <strong>음성으로</strong> 설명(질문 7개) → 음성 인식 전사 → 언어 전용 LLM이 정리(요약·문체 정리). 712k 이미지, 전사·캡션 1.3M, 평균 196단어(COCO 11, Localized Narratives 37). 초기에는 이미지당 3명, 나중에는 1명(90초 이상). 음성 녹음은 VLM을 쓰지 않았다는 &quot;수령증&quot;(§1).</li>
+<li><strong>PixMo-AskModelAnything</strong>: 주석자가 이미지에 질문을 쓰고, OCR 모델과 PixMo-Cap으로 학습한 모델의 출력을 받은 언어 전용 LLM이 답하면 주석자가 수락·거절·수정 요청. 162k 질문-답, 73k 이미지.</li>
+<li><strong>PixMo-Points</strong>: 주석자가 이미지에서 무언가를 가리키고 이름을 붙인 뒤 모든 인스턴스에 점을 찍음. &quot;없음&quot; 데이터 포함. 2.3M 질문-점 쌍, 223k 이미지(부록 F는 229k 이미지, 표현 1.98M, 표현당 점 5.5개, 이미지당 47.7점, &quot;대상 없음&quot; 359k). 점 설명(pointing as explanation) 79k, 14k 이미지.</li>
+<li>합성 4종(VLM 없이): PixMo-CapQA(언어 전용 LLM이 캡션에서 214k QA), PixMo-Docs(LLM이 코드를 짜고 렌더링한 255k 이미지, 2.3M QA; 코드 생성은 Claude 3.5 Sonnet, QA 생성은 GPT-4o-mini, 부록 F), PixMo-Clocks(826k), PixMo-Count(탐지기 Detic으로 만든 36k 훈련, 540장씩 사람이 확인한 검증·테스트).</li>
+</ul>
+<h3>2.3 학습 (§4, 부록 A.2, B)</h3>
+<ul>
+<li><strong>사전학습</strong>: PixMo-Cap으로 캡션 또는 전사 생성, 길이 힌트(전사·캡션 글자 수 + N(0, 25²), 15로 나눠 버림, 90%에 붙임). 4 에폭, AdamW, 커넥터 lr 2e-4(워밍업 200), ViT 6e-6, LM 2e-5(워밍업 2000). <strong>커넥터만 따로 학습하는 단계 없음</strong>.</li>
+<li><strong>미세조정</strong>: PixMo + 학술 데이터. 표집률은 크기의 제곱근에 비례하고 큰 합성 데이터는 수동 감량, 포인팅은 증량(그림 4, 표 7). 학술 데이터에는 스타일 태그(&quot;vqa2:&quot;) 사용. 포인팅은 0–100 정규화 좌표를 평문으로 출력하고 점은 위에서 아래로, 왼쪽에서 오른쪽으로 정렬·번호 매김, 세기는 &quot;점 찍기 → 개수&quot; 순서의 사고 사슬(§4).</li>
+<li>GPU 시간(H100): 7B-D 사전학습 550 + 미세조정 1.4k, 72B 4.2k + 8.3k(표 8).</li>
+</ul>
+<h3>2.4 평가 (§5, 부록 C)</h3>
+<ul>
+<li>학술 벤치마크 10개 + PixMo-Count(테스트 540). 평가는 Molmo에 대해 36 crop(카운팅은 12 crop).</li>
+<li><strong>사람 선호 Elo</strong>: 15k 이미지-질문, 약 870명의 평가자, <strong>325k 평가, 모델 쌍당 약 450</strong>. 5지선다(동점 둘 다 좋음, 동점 둘 다 나쁨, A 낫다, B 낫다, 모르겠다), &quot;모르겠다&quot;는 제외. Chatbot Arena 방식의 Bradley-Terry Elo. 평가자에게는 출력 텍스트만 보임(점은 안 보임).</li>
+<li>소거 연구용으로 2차 평가(표 5): 500문항 고정(범주당 50개)을 모든 모델 쌍에 사용.</li>
+<li>독립 평가: Chatbot Arena 영어 시각 순위(표 9), 시계 읽기(표 10), 포인팅(493개, 표 11), AndroidControl(88.7% / 69.0%).</li>
+</ul>
+<h2>3. 실험 결과 (논문이 주장하는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>Molmo-72B가 11개 벤치마크 평균 81.2로 1위, Elo 1077로 2위(GPT-4o 1079)</td>
+<td>표 1, §5</td>
+</tr>
+<tr>
+<td>R2</td>
+<td>MolmoE-1B는 GPT-4V에 근접(평균 68.6 대 71.1, Elo 1032 대 1041)</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>R3</td>
+<td>카운팅(CountBenchQA, PixMo-Count)에서 모든 모델 선두. 추론(MMMU, MathVista)은 뒤처짐</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>R4</td>
+<td>사람 주석 PixMo-Cap으로 학습한 것이 GPT-4o로 같은 이미지에 캡션을 단 것과 비슷(표 3b: 11-avg 76.9 대 77.5, 표 5: Elo 1014 대 1018)</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>R5</td>
+<td>겹치는 crop, 길이 힌트, 어텐션 풀링, 텍스트 한정 dropout이 각각 도움</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>R6</td>
+<td>카운팅은 &quot;점 먼저, 개수 나중&quot;이 최선, 점은 위에서 아래로 정렬, 평문 좌표가 특수 토큰보다 좋음</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>R7</td>
+<td>cap F1(캡션 정밀도·재현율)은 11-avg와 상관 0.82(22개 소거 실험)</td>
+<td>부록 E.1, 그림 9</td>
+</tr>
+<tr>
+<td>R8</td>
+<td>포인팅 평가에서 Molmo의 포인팅이 &quot;우월&quot;</td>
+<td>부록 D, 표 11</td>
+</tr>
+<tr>
+<td>R9</td>
+<td>시계 읽기에서 모든 VLM을 압도(Molmo 64–68% 대 기타 최고 9.1%)</td>
+<td>표 10</td>
+</tr>
+<tr>
+<td>R10</td>
+<td>독립 Chatbot Arena에서는 오픈 모델 중 최고지만 상용 여럿보다 낮음(Molmo-72B 1115)</td>
+<td>표 9</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문이 인정한 것과 우리가 본 것)</h2>
+<p>논문이 인정: 추론 데이터 부족으로 MMMU·MathVista에서 뒤처짐(§5), 포인팅·카운팅이 학습·테스트 crop 수가 다르면 무너짐(부록 D, 표 11·12), NLP 벤치마크가 LLM 대비 하락(표 13), 40개 초과 카운트 데이터는 학습에서 제외(부록 B.2), MetaCLIP을 뒤늦게 알아 기본 인코더로 못 씀(부록 E.1), 닫힌 텍스트 전용 LLM을 데이터 생성에 사용(부록 H).</p>
+<p>우리가 본 것(<code>03</code>, <code>04</code>에 근거):</p>
+<ol>
+<li>사람 평가에 구간·일치도·시드가 없고, 평가 규모 수치가 서로 맞지 않습니다(<code>03</code> §1).</li>
+<li>평균 순위 1위는 자기 분포 벤치마크(PixMo-Count)를 빼면 뒤집힙니다(<code>03</code> §2).</li>
+<li>그림 9의 r = 0.82는 점 하나(단일 crop)에 크게 의존합니다(<code>03</code> §4).</li>
+<li>포인팅 평가(표 11)에는 기준선이 없고 공개된 평가 세트 크기(436)가 논문(493)과 다릅니다(<code>03</code> §5, <code>04</code> D6).</li>
+<li>공개 훈련 스크립트의 혼합이 표 7과 어긋나는 곳이 있습니다(<code>04</code> D4).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구: Molmo and PixMo</h1>
+<h2>1. 계보 (7축: 멀티모달 표현·결합의 &quot;오픈 VLM 보고서&quot; 무리)</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>논문</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>연결기</td>
+<td>LLaVA (arXiv:2304.08485, <code>llava/</code>)</td>
+<td>&quot;고정 CLIP + 선형 투영 + GPT-4가 만든 데이터&quot; 계열의 출발. Molmo는 같은 큰 틀(인코더 + 커넥터 + LLM)을 쓰되 <strong>커넥터 단독 학습 단계를 없애고</strong>, 데이터를 외부 VLM 없이 새로 모음. 논문 §1은 LLaVA를 &quot;가중치·데이터 전부 공개지만 지금은 크게 뒤처짐&quot;으로 분류</td>
+</tr>
+<tr>
+<td>설계 공간</td>
+<td>Prismatic VLMs (<code>prismatic_vlms/</code>), Cambrian-1 (<code>cambrian1/</code>)</td>
+<td>인코더·커넥터·데이터 비교 연구. Cambrian-1은 표 1의 &quot;가중치+데이터 공개(증류†)&quot; 행. Molmo의 표 2a(인코더 비교: CLIP·SigLIP·MetaCLIP 비슷, DINOv2 약간 낮음)는 Cambrian-1의 &quot;시각 중심 인코더&quot; 결과와 비교할 만함</td>
+</tr>
+<tr>
+<td>해상도</td>
+<td>Qwen2-VL (<code>qwen2_vl/</code>), LLaVA-OneVision (<code>llava_onevision/</code>)</td>
+<td>Molmo는 가변 해상도가 아니라 <strong>고정 크기 crop 격자 + 겹침</strong>. 같은 문제(고해상도·OCR)를 다른 방식으로 품. 표 1에서 Qwen2-VL이 OCR 쪽에서 Molmo를 앞섬</td>
+</tr>
+<tr>
+<td>데이터 공개 VLM 보고서</td>
+<td>LLaVA-OneVision, Cambrian-1, xGen-MM (표 1)</td>
+<td>데이터를 공개하되 <strong>VLM으로 만든 합성 데이터에 의존</strong>(논문 표기 †). Molmo의 차별점은 &quot;의존 없음&quot;이지만 닫힌 <strong>언어 전용</strong> LLM(Claude 3.5 Sonnet, GPT-4o-mini)은 합성에 씀(부록 F, H)</td>
+</tr>
+<tr>
+<td>후속</td>
+<td>MolmoMotion (<code>molmomotion/</code>, arXiv:2606.18558)</td>
+<td>Molmo 계열(Molmo2-4B) 위에 3D 점 궤적 예측을 얹은 연구. 이 논문의 점 출력 형식(평문 좌표)과 PixMo-Points의 후손</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처 (논문 인용 번호 기준)</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ViT-L/14 336 CLIP, 대안으로 SigLIP, MetaCLIP, DINOv2</td>
+<td>CLIP [96], SigLIP [130], MetaCLIP [118], DINOv2 (<code>clip/</code>, <code>siglip/</code>, <code>dinov2/</code>)</td>
+</tr>
+<tr>
+<td>다중 crop</td>
+<td>[19, 30, 70, 85, 124]를 따름(LLaVA-NeXT류 AnyRes 계열). <strong>겹침 crop은 새로움</strong>이라고 논문이 주장</td>
+</tr>
+<tr>
+<td>두 층 특징 이어 붙이기</td>
+<td>LLaVA의 끝에서 두 번째 층(<code>llava/</code>)의 변형(여러 층). 표 15a에서 단일 층보다 +0.3–0.6</td>
+</tr>
+<tr>
+<td>어텐션 풀링</td>
+<td>Perceiver·resampler 계열(<code>blip2/</code>, <code>honeybee/</code> 156번은 국소성 보존 풀링). Molmo는 2×2 창의 평균을 질의로 쓰는 단순한 형태</td>
+</tr>
+<tr>
+<td>다중 주석 마스킹</td>
+<td>시퀀스 패킹과 같은 생각(주석 간 어텐션 마스크가 핵심). 이미지 인코딩 2/3 절감</td>
+</tr>
+<tr>
+<td>길이 조건 캡션</td>
+<td>제어 토큰류. 사전학습 과제로서 효과는 표 2e에 한 번</td>
+</tr>
+<tr>
+<td>점 출력, 사고 사슬 카운팅</td>
+<td>포인팅 VLM [61, 92, 94, 97, 117, 127, 132], 점 그라운딩 데이터는 RefCOCO류 [126], gRefCOCO [66]와 비교(부록 F: PixMo-Points 1.98M 표현 대 gRefCOCO 278k, RefCOCO 86k)</td>
+</tr>
+<tr>
+<td>음성 캡션</td>
+<td>Localized Narratives [93]가 음성 설명(+마우스 궤적)을 이미 썼음(일반 지식, 이번 세션에서 원문 확인 안 함). 논문은 11/37단어와 비교(196단어)하지만 <strong>Localized Narratives가 이미 음성 기반이라는 점은 새로움 주장에서 짚어야 함</strong>(논문은 &quot;modality switching trick&quot;이라고만 서술)</td>
+</tr>
+<tr>
+<td>사람 선호 Elo</td>
+<td>Chatbot Arena [21] 방식(Bradley-Terry). 이 저장소의 <code>leaderboard_illusion/</code>이 그 아레나의 선택 편향·변형 시험 문제를 검증함</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>비교</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>증류형 오픈 VLM (ShareGPT4V 계열)</td>
+<td>Molmo는 표 3b에서 ShareGPT4V+o 158k 이미지(36.3 / 74.9)보다 PixMo-Cap 178k(51.6 / 76.3)가 낫다고 보이지만 cap F1의 기준이 PixMo 전사라서 <strong>자기 도메인 평가</strong>(부록 E.1이 그림 9에서 이를 제외). 공정한 비교는 11-avg 74.9 대 76.3(차이 1.4)뿐</td>
+</tr>
+<tr>
+<td>프록시 VLM이 캡션을 다는 방식</td>
+<td>표 3b에서 GPT-4o 캡션이 11-avg 77.5로 PixMo-Cap 76.9보다 +0.6. 같은 이미지 집합이라 이미지 다양성 효과를 분리하지만, GPT-4o 캡션이 사람 캡션과 <strong>동등 이상</strong>이라는 점이 &quot;사람 데이터가 필수&quot;라는 논지를 약하게 함. 논문도 &quot;GPT-4o captions perform well&quot;이라고 인정</td>
+</tr>
+<tr>
+<td>학술 데이터만</td>
+<td>표 3c: 72.5 대 76.9. 차이의 대부분은 PixMo-Docs와 카운팅</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llava/</code></td>
+<td>이 논문이 &quot;초기 오픈 VLM&quot;으로 인용·비교하는 출발점</td>
+</tr>
+<tr>
+<td><code>cambrian1/</code></td>
+<td>표 1의 오픈 데이터 기준선(8B, 34B). 같은 &quot;오픈 VLM 설계 공간&quot; 질문</td>
+</tr>
+<tr>
+<td><code>qwen2_vl/</code>, <code>qwen25_vl/</code></td>
+<td>표 1의 최강 가중치-공개 기준선(Qwen2-VL-72B). 학술 평균에서 Molmo-72B와 거의 같고 OCR·MMMU·MathVista에서 앞섬. 좌표 표현이 다름: Qwen2.5-VL은 입력 픽셀 기준 <strong>절대 좌표</strong>, Molmo는 <strong>0–100 정규화</strong> 좌표 평문</td>
+</tr>
+<tr>
+<td><code>llava_onevision/</code></td>
+<td>표 1의 오픈 데이터 기준선(7B, 72B), 같은 시기. Molmo가 평균 +4.6(72B 비교)이라고 보이지만 평가 설정이 다름</td>
+</tr>
+<tr>
+<td><code>molmomotion/</code></td>
+<td>Molmo 후속 가족. 점을 시간 축으로 확장</td>
+</tr>
+<tr>
+<td><code>leaderboard_illusion/</code></td>
+<td>Chatbot Arena 점수의 구조적 편향. 이 논문의 표 9 독립 평가 해석에 참고</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code>, <code>little_power/</code></td>
+<td>사람 평가·벤치마크 비교에서 구간·MDE 계산의 방법 근거</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>규모</th>
+<th>마지막 갱신</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/allenai/molmo</td>
+<td>Apache-2.0</td>
+<td>별 951, 포크 98, 열린 이슈 36, 저장소 약 4 MB</td>
+<td>마지막 push 2024-12-12 (분석 커밋 <code>793fa38</code>)</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>HF <code>allenai/Molmo-72B-0924</code>, <code>Molmo-7B-D-0924</code>, <code>Molmo-7B-O-0924</code>, <code>MolmoE-1B-0924</code></td>
+<td>apache-2.0</td>
+<td>7B-D 약 32 GB(받지 않음)</td>
+<td></td>
+</tr>
+<tr>
+<td>PixMo-Cap / AskModelAnything / CapQA</td>
+<td>HF <code>allenai/pixmo-cap</code> 등</td>
+<td>odc-by</td>
+<td>주석(이미지는 URL)</td>
+<td></td>
+</tr>
+<tr>
+<td>PixMo-Points / Points-Eval / Count / Clocks / Docs</td>
+<td>HF <code>allenai/pixmo-points</code> 등</td>
+<td>odc-by</td>
+<td>points 198 MB, count 5.1 MB + 2x59 KB, points-eval 3.2 MB(받음)</td>
+<td></td>
+</tr>
+<tr>
+<td>프로젝트</td>
+<td>molmo.allenai.org</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>이번 분석에서 받은 것: PixMo-Count 훈련·검증·테스트 주석(5.2 MB)과 PixMo-Points-Eval 테스트 주석(3.2 MB)뿐입니다(<code>data/</code>, gitignore). ODC-BY는 출처 표시 조건입니다. 가중치(약 32 GB)와 PixMo-Points 전체(198 MB, 파일당 50 MB 초과), PixMo-Cap(1.1 GB), 이미지는 받지 않았습니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검: Molmo and PixMo</h1>
+<p>스크립트: <code>elo_stats.py</code>(§1–3), <code>bench_stats.py</code>(§2, §4), <code>fig9_extract.py</code>(§4.2), <code>data_arith.py</code>(§5, §6), <code>mixture_check.py</code>(§6.3). 결과는 같은 이름의 <code>*_results.json</code>. 모든 실행은 CPU에서 수 초, 최대 RSS 12 MB(memguard 1024 MB 한도). 표 값은 <code>tables.py</code>에 논문에서 옮겼습니다.</p>
+<p><strong>먼저 알아둘 것.</strong> 논문은 (1) 학술 벤치마크의 문항 수, (2) 사람 평가의 구간·평가자 일치도·시드·반복, (3) 소거 실험의 시드를 거의 적지 않았습니다. 그래서 아래 구간은 논문이 적은 평가 규모(평가자 약 870, 평가 325k, 쌍당 약 450)나 일반적으로 알려진 문항 수를 가정해 만든 <strong>하한</strong>이고, 가정은 표시했습니다. 벤치마크 문항 수(AI2D 3,088, ChartQA 2,500, VQA v2 testdev 약 107k, DocVQA 5,188, InfoQA 3,288, TextVQA 5,000, RealWorldQA 765, MMMU 900, MathVista 1,000, CountBenchQA 491)는 이번 세션에서 조회하지 않은 가정이고, PixMo-Count 540은 공개 데이터에서, 포인팅 평가 493은 논문에서 가져왔습니다.</p>
+<h2>1. 사람 선호 Elo: 평가자 수, 비교 수, 구간</h2>
+<h3>1.1 논문이 적은 것과 빠진 것</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문 값(위치)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>프롬프트</td>
+<td>15k 이미지-질문(§5), 10개 범주 약 1,500개씩(부록 C)</td>
+<td>범주 합 14,851개(약 15k)로 대체로 맞음. 같은 일꾼이 질문을 씀</td>
+</tr>
+<tr>
+<td>평가자</td>
+<td>약 870명(§5)</td>
+<td>있음. 일치도(κ)·평가자별 분포·자격 검사는 <strong>없음</strong></td>
+</tr>
+<tr>
+<td>평가 수</td>
+<td>325k 이상, <strong>쌍당 약 450</strong>(§5)</td>
+<td>아래 1.2의 산술과 안 맞음</td>
+</tr>
+<tr>
+<td>모델 수</td>
+<td>27(표 1)</td>
+<td>351쌍</td>
+</tr>
+<tr>
+<td>구간</td>
+<td>Elo 점수에 신뢰구간 <strong>없음</strong>(표 1, 표 5). 독립 평가 표 9에는 있음(±9–28)</td>
+<td>공개 평가의 비교는 점추정뿐</td>
+</tr>
+<tr>
+<td>위치 무작위화</td>
+<td>서술 없음</td>
+<td>모델 A/B 위치 편향 점검 없음</td>
+</tr>
+<tr>
+<td>길이·형식 통제</td>
+<td>서술 없음</td>
+<td>Arena 스타일 통제가 없어 긴 답 선호가 섞일 수 있음</td>
+</tr>
+<tr>
+<td>반복·시드</td>
+<td>없음</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h3>1.2 규모 산술 (<code>elo_results.json: scale</code>)</h3>
+<ul>
+<li>모델 27 → 쌍 351. 쌍당 450이면 <strong>157,950</strong>, 총 325k이면 쌍당 <strong>926</strong>. 둘이 2배 가까이 어긋납니다. 가장 자연스러운 해석은 &quot;쌍당 약 450 <strong>대결</strong>(match)에 평가 2개씩&quot;(351 × 450 × 2 = 315,900 ≈ &quot;325k 이상&quot;)입니다. v1은 &quot;약 450 matches per model pair&quot;와 &quot;325k pairwise comparisons&quot;로 서로 다르게 적었고, v2는 둘 다 &quot;ratings&quot;로 적었습니다. 이 해석이면 독립 단위는 대결(쌍당 450)이고 평가 2개는 같은 프롬프트에 묶입니다.</li>
+<li>평가자당 평균 평가 373.6개, 프롬프트당 21.7개, 모델당 평가 약 1.2만–2.4만 개.</li>
+</ul>
+<h3>1.3 Elo 차이의 해석적 표준오차 (하한)</h3>
+<p>완전그래프 Bradley-Terry에서 쌍당 n판이면 두 모델의 평점 차 분산은 2 / (p(1−p) · n · N), N = 27입니다. 이진 승패의 보수적 분산 p(1−p) = 0.25를 쓰고 Elo 환산(173.7)을 곱하면:</p>
+<table>
+<thead>
+<tr>
+<th>가정</th>
+<th>Elo 차 표준오차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>쌍당 450 판, 동점 무시</td>
+<td><strong>4.5</strong></td>
+</tr>
+<tr>
+<td>쌍당 450 판, 동점 40%(동점이 정보를 줄임)</td>
+<td>3.5</td>
+</tr>
+<tr>
+<td>쌍당 925 판(평가 2개를 독립으로 셈), 동점 40%</td>
+<td>2.4</td>
+</tr>
+</tbody>
+</table>
+<p>평가 독립 가정의 하한이므로 실제는 이보다 큽니다(질문 효과, 평가자 효과, 위치 효과가 안 들어감). 표 1의 가까운 Elo를 이 오차로 보면:</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>Elo 차</th>
+<th>z(보수적 SE 4.5)</th>
+<th>z(낙관적 SE 2.4)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Molmo-72B 대 GPT-4o</td>
+<td>−2</td>
+<td>−0.45</td>
+<td>−0.83</td>
+</tr>
+<tr>
+<td>Molmo-72B 대 Gemini 1.5 Pro</td>
+<td>+3</td>
+<td>+0.67</td>
+<td>+1.25</td>
+</tr>
+<tr>
+<td>Molmo-72B 대 Claude-3.5 Sonnet</td>
+<td>+8</td>
+<td>+1.79</td>
+<td>+3.32</td>
+</tr>
+<tr>
+<td>Molmo-72B 대 Gemini 1.5 Flash</td>
+<td>+23</td>
+<td>+5.16</td>
+<td>+9.55</td>
+</tr>
+<tr>
+<td>Molmo-72B 대 Llama-3.2V-90B</td>
+<td>+14</td>
+<td>+3.14</td>
+<td>+5.81</td>
+</tr>
+<tr>
+<td>Molmo-72B 대 GPT-4V</td>
+<td>+36</td>
+<td>+8.08</td>
+<td>+14.95</td>
+</tr>
+</tbody>
+</table>
+<p><strong>판정.</strong> 초록의 &quot;Claude 3.5 Sonnet과 Gemini 1.5 Pro·Flash를 앞선다&quot;는 Flash는 확실하고, Sonnet은 보수적 하한에서 경계(z 1.8), Gemini 1.5 Pro(+3)는 구별되지 않습니다. &quot;GPT-4o 다음 2위&quot;도 GPT-4o와의 차 2점이 오차 안이라 <strong>공동 1위 수준</strong>입니다. 점추정 순위(표 1의 &quot;Elo rank&quot;)는 상위 4개(1079, 1077, 1074, 1069)가 10점 폭 안에 있어 순위로는 의미가 약합니다. 같은 Elo(1051, 953)에 다른 순위가 매겨진 행이 2개 있는 것은 반올림 때문이며 오류는 아닙니다.</p>
+<h3>1.4 독립 평가(표 9, Chatbot Arena)와의 대조</h3>
+<p>표 1과 표 9에서 모델·버전이 분명히 같은 10개(GPT-4o-0513, Claude-3.5 Sonnet 0620, Claude-3 Opus, Molmo-72B, Molmo-7B-D, Qwen2-VL-72B, Qwen2-VL-7B, Llama-3.2V-90B, Llama-3.2V-11B, Pixtral-12B)로 비교했습니다(Gemini는 표 1의 버전이 불명확해 뺌).</p>
+<ul>
+<li>Spearman <strong>0.69</strong>(p = 0.026), Kendall 0.54. Molmo 둘을 빼고 8개로 보면 0.60입니다(<code>arena_cross.spearman_without_molmo</code>). 10개라 순위 상관의 구간이 매우 넓습니다.</li>
+<li><strong>Molmo-72B의 격차가 두 평가에서 크게 다릅니다</strong>(Molmo-72B 점수 − 상대): GPT-4o −2 대 −98, Claude-3.5 Sonnet +8 대 −72, Claude-3 Opus +106 대 +42, Qwen2-VL-72B +40 대 +2, Pixtral-12B +61 대 +30. Arena에서는 상위 목록에서 13개 모델이 Molmo-72B보다 위입니다(표 9, 목록 일부).</li>
+<li>논문 부록 D 스스로 &quot;질문 유형 차이일 것&quot;이라고 설명합니다(&quot;many counting and image-description questions which are particular strengths of Molmo&quot;). 평가 질문을 <strong>PixMo 주석에 쓴 같은 일꾼 집단이 작성</strong>했다는 점(부록 C)과 함께 보면, 자체 Elo는 PixMo 분포에 맞춘 평가일 수 있습니다. 이 인과는 이번 분석으로 분리되지 않았습니다.</li>
+<li>학술 평균 대 Elo(표 1, 27개)의 Spearman은 0.86이고, Molmo 4개를 뺀 23개로 맞춘 직선보다 Molmo의 Elo가 <strong>14.1–22.1 높습니다</strong>(<code>elo_vs_avg.fit_non_molmo</code>). 학술 평균이 같은 다른 모델보다 사람 선호가 높다는 것은 PixMo 데이터의 장점일 수도, 평가 질문이 맞춰진 효과일 수도 있습니다.</li>
+</ul>
+<p><code>report/figures/own_elo_vs_avg_arena.png</code>에 두 그림을 그렸습니다.</p>
+<p><img src="figures/own_elo_vs_avg_arena.png" alt="own_elo_vs_avg_arena.png" /></p>
+<p class="cap">그래프: 우리가 그림. 왼쪽 학술 평균 대 자체 Elo(점선은 Molmo 제외 23개 직선), 오른쪽 자체 Elo 대 Chatbot Arena(같은 모델 10개).</p>
+<h2>2. 표 1: 정합과 평균의 구성</h2>
+<h3>2.1 정합</h3>
+<ul>
+<li>27행의 &quot;Average&quot;를 11개 열의 평균으로 다시 계산했을 때 차이는 최대 0.05(Molmo-7B-O 74.65가 74.6으로 인쇄, 반올림)이고 모두 일치합니다(<code>table1_avg_check</code>).</li>
+<li>11-avg의 구성은 &quot;10개 공개 벤치마크 + PixMo-Count&quot;입니다. <strong>PixMo-Count는 이 논문이 만든 벤치마크이고 같은 수집 파이프라인의 훈련 분할로 학습합니다</strong>(표 7의 Count 6.2%).</li>
+</ul>
+<h3>2.2 &quot;가장 높은 학술 평균&quot;은 PixMo-Count에 달려 있음</h3>
+<table>
+<thead>
+<tr>
+<th>순위 기준</th>
+<th>1위</th>
+<th>2위</th>
+<th>3위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인쇄된 11-avg</td>
+<td>Molmo-72B 81.2</td>
+<td>Qwen2-VL-72B 79.4</td>
+<td>GPT-4o 78.5</td>
+</tr>
+<tr>
+<td>PixMo-Count 제외 10개 평균</td>
+<td><strong>Qwen2-VL-72B 81.80</strong></td>
+<td>Molmo-72B 80.77</td>
+<td>GPT-4o 80.42</td>
+</tr>
+<tr>
+<td>카운팅 두 열 모두 제외 9개 평균</td>
+<td><strong>Qwen2-VL-72B 81.96</strong></td>
+<td>InternVL2-76B 79.83</td>
+<td>Molmo-72B 79.61 (GPT-4o 79.59)</td>
+</tr>
+</tbody>
+</table>
+<p>Molmo-72B가 11개 열 중 단독 최고인 것은 4개(AI2D, VQA v2, CountBenchQA, PixMo-Count)뿐이고, Qwen2-VL-72B가 7개(ChartQA, DocVQA, InfoQA, TextVQA, RealWorldQA, MMMU, MathVista)에서 Molmo-72B보다 높습니다. 초록·§5의 &quot;highest academic benchmark score&quot;는 <strong>PixMo-Count를 평균에 넣을 때만</strong> 성립합니다.</p>
+<h3>2.3 열별 표본 오차 (가정한 문항 수, 독립 z, Holm)</h3>
+<p>Molmo-72B 대 GPT-4o(<code>bench_results.json: molmo72b_vs</code>): Holm 보정 후 Molmo가 앞서는 것 5개(AI2D, VQA v2, InfoQA, TextVQA, PixMo-Count), 뒤지는 것 1개(MMMU −15.0). ChartQA(+1.6), DocVQA(+0.7), RealWorldQA(−0.2), CountBenchQA(+3.3), MathVista(−5.2)는 구별되지 않습니다.
+Molmo-72B 대 Qwen2-VL-72B: 앞 4(AI2D, VQA v2, CountBenchQA, PixMo-Count), 뒤 5(DocVQA, InfoQA, TextVQA, MMMU, MathVista).</p>
+<table>
+<thead>
+<tr>
+<th>논문 문장</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;RealWorldQA에서 모든 모델과 같거나 앞섬&quot;(§5)</td>
+<td>Molmo-72B 75.2. GPT-4o 75.4, <strong>Qwen2-VL-72B 77.8</strong>. 표본 오차(±3.1, N = 765) 안이라 &quot;같다&quot;로 읽어야 하며 명목상으로는 Qwen2-VL이 높음</td>
+</tr>
+<tr>
+<td>&quot;VQA v2.0 최고&quot;(§5)</td>
+<td>86.5 대 InternVL2-76B 85.6. 문항 수가 커서 z 6이지만 Molmo는 VQA v2 훈련 분할로 학습했고 상용 모델은 영점 설정이라 비교 조건이 다름</td>
+</tr>
+<tr>
+<td>&quot;카운팅에서 모든 모델 선두&quot;(§5)</td>
+<td>PixMo-Count는 +20.9점 격차로 확실(z 8.1). CountBenchQA 91.2 대 Claude-3.5 Sonnet 89.7은 +1.5로 <strong>구별되지 않음</strong>(z 0.8, N = 491)</td>
+</tr>
+</tbody>
+</table>
+<p>주의: 비교 대상 모델의 값은 저자 발표값, OpenVLM 리더보드, 자체 계산이 섞여 있고(§5) 프롬프트·평가 설정이 같지 않습니다. 논문도 &quot;성능이 평가 세부사항에 따라 10%까지 달라질 수 있다&quot;고 적습니다(§5). z는 설정이 같다는 가정 아래의 표본 오차일 뿐입니다.</p>
+<h2>3. 표 5와 그림 8: 소거 모델의 사람 평가</h2>
+<h3>3.1 정합</h3>
+<p>표 5의 승률(동점 제외)이 그림 8의 이김/짐 열에서 계산한 값과 9행 모두 1점 안에서 일치합니다(Claude 64.6 대 65, GPT-4o 캡션 55.1 대 55 등). 동점을 반 승으로 센 점수에서 Elo 차를 계산하면 표 5의 Elo 차와 같은 방향이고 대체로 가깝습니다(academic only −117.9 대 −117, Claude +41 대 +33, no PixMo-Cap −29.6 대 −24, 반면 no academic −10.8 대 −1). Elo는 모든 쌍을 함께 맞춘 값이라 같지는 않습니다.</p>
+<h3>3.2 구간 (표본 수 가정)</h3>
+<p>2차 평가는 500문항 고정입니다(부록 C). 쌍당 평가 수는 적히지 않았으므로 N = 500, 1000을 가정해 동점 제외 승률의 Wilson 95% 구간을 냈습니다(<code>own_table5_ci.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>모델(Molmo-7B-D 기본 대비)</th>
+<th>승률(동점 제외)</th>
+<th>동점 비율</th>
+<th>N = 500 구간</th>
+<th>50%를 뺌?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude-3.5 Sonnet</td>
+<td>64.6</td>
+<td>59.6%</td>
+<td>57.5–70.6</td>
+<td>예</td>
+</tr>
+<tr>
+<td>PixMo-Cap + GPT-4o 캡션</td>
+<td>55.1</td>
+<td>69.9%</td>
+<td>47.3–63.1</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>제거: CapQA</td>
+<td>50.4</td>
+<td>74.6%</td>
+<td>41.8–58.9</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>제거: 학술 데이터 전부</td>
+<td>42.2</td>
+<td>80.2%</td>
+<td>32.8–51.8</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>GPT-4V</td>
+<td>47.5</td>
+<td>56.2%</td>
+<td>41.0–54.1</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>DINOv2 인코더</td>
+<td>44.9</td>
+<td>69.5%</td>
+<td>37.1–52.7</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>제거: AskModelAnything</td>
+<td>39.7</td>
+<td>72.2%</td>
+<td>32.1–48.2</td>
+<td>예(경계)</td>
+</tr>
+<tr>
+<td>제거: PixMo-Cap</td>
+<td>35.2</td>
+<td>71.2%</td>
+<td>27.4–42.8</td>
+<td>예</td>
+</tr>
+<tr>
+<td>학술 데이터만</td>
+<td>17.0</td>
+<td>50.5%</td>
+<td>12.8–22.1</td>
+<td>예</td>
+</tr>
+</tbody>
+</table>
+<p><strong>판정.</strong> &quot;PixMo 데이터, 특히 Cap과 AMA가 사용자 선호에 중요&quot;(§6)는 Cap 제거(35%)와 학술만(17%)에서 지지되고 AMA 제거(40%)는 경계입니다. &quot;GPT-4o 캡션도 잘 나온다&quot;(55%)와 &quot;DINOv2도 경쟁력 있다&quot;(45%)는 50%와 구별되지 않아 **&quot;동등&quot;을 말하는 증거가 아니라 &quot;차이를 못 봄&quot;**입니다. 동점이 50–80%라서 판정이 갈린 쌍은 소수이고, 그림 8의 &quot;둘 다 나쁨&quot; 동점이 14–27%(Claude 14.1%, no academic 26.6%)라 평가 질문의 상당수가 변별력이 없습니다. 비교 상대와 같은 질문 500개를 모두 쓰므로 질문 효과는 짝지어져 있지만 평가자 효과는 풀려 있습니다.</p>
+<p><img src="figures/own_table5_ci.png" alt="own_table5_ci.png" /></p>
+<p class="cap">그래프: 우리가 그림. 표 5 승률(동점 제외)의 Wilson 95% 구간. 쌍당 표본 수는 논문에 없어 500, 1000을 가정.</p>
+<h2>4. 절제 표의 잡음과 그림 9</h2>
+<h3>4.1 11-avg의 잡음 (<code>avg11_noise</code>)</h3>
+<p>소거 표의 11-avg는 &quot;가능하면 검증 세트&quot;의 11개 벤치마크 평균입니다(§6). 가정한 검증 세트 크기로 한 모델의 11-avg 표준오차를 구하면 약 <strong>0.35점</strong>이고, 두 모델이 같은 문항에 답하고 정답 상관이 0.7이라는 가정 아래 95% 최소 검출 차이는 <strong>0.53점</strong>(상관 0이면 0.96점, 0.85이면 0.37점)입니다. 이는 문항 표집 오차만이고 <strong>학습 시드 변동은 논문에 없어 포함되지 않았습니다</strong>(소거는 모두 단일 실행).</p>
+<p>표 2·3·15의 11-avg 차이 29개 중 18개가 MDE(0.53) 밖입니다. 안쪽인 것: MetaCLIP(+0.3), SigLIP(+0.2), 미세조정 dropout만(−0.3), 원 전사만(−0.5), 정리된 전사만(−0.4), LAION 단계(0.0), 3번째 마지막 층만(−0.3), 학습 crop 36(+0.3), AMA 제거(−0.1), CapQA 제거(+0.1), Clocks 제거(0.0). 따라서 &quot;세 인코더가 비슷하다&quot;(표 2a)는 지지되고, <strong>dropout·길이 힌트·풀링 같은 설계 선택 몇 개는 크기가 0.3–0.8점이라 단일 실행으로는 단정하기 어렵습니다</strong>: 길이 힌트(−0.7)와 stacking 대비 어텐션 풀링(−0.8)은 정답 상관 가정에 따라 MDE 안팎이 갈리고(0.53 대 0.96), 겹침 crop(−1.2)과 단일 crop(−14.1)은 어느 가정에서도 MDE 밖입니다.</p>
+<p>본문 내부 정합: 부록 E.1은 &quot;학술 데이터만 72.2% 대 전체 76.8%&quot;라고 쓰지만 표 3c는 72.5 대 76.9입니다(차이 0.3, 0.1, 같은 실험의 다른 반올림이나 갱신 누락으로 보임).</p>
+<p>PixMo-Cap 규모(표 3a): 11-avg는 74.9(0) → 75.5 → 76.3 → 76.2 → 76.9, 로그2 규모당 +0.41점(r = 0.92). 178k → 356k의 −0.1은 MDE 안의 잡음이라 비단조는 해석하지 않습니다. cap F1은 규모당 +1.45점(r = 0.99)으로 훨씬 매끈합니다.</p>
+<h3>4.2 그림 9(cap F1 대 11-avg, r = 0.82): 논문 PDF에서 점을 읽어 다시 계산</h3>
+<p>PDF 그림 9의 벡터 도형에서 파란 원 22개를 읽어(눈금 글자 위치로 좌표 보정) 상관을 다시 구했습니다(<code>fig9_extract.py</code>). 보정 확인: 알려진 두 점이 맞음(기본 설정 (54.1, 76.9), 단일 crop (46.7, 62.8)과 읽은 값 (54.1, 76.99), (46.7, 62.69)가 0.1 안).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>22개 Pearson</td>
+<td><strong>0.821</strong>(논문 0.82와 일치), Fisher 95% 구간 0.61–0.92, 부트스트랩 구간 0.20–0.97</td>
+</tr>
+<tr>
+<td>Spearman</td>
+<td>0.584</td>
+</tr>
+<tr>
+<td>가장 낮은 점(단일 crop: cap F1 46.7, 11-avg 62.7) 제외 21개</td>
+<td>Pearson <strong>0.389</strong>(구간 −0.05–0.70), Spearman 0.521</td>
+</tr>
+<tr>
+<td>낮은 점 3개 제외 19개</td>
+<td>Pearson 0.585</td>
+</tr>
+<tr>
+<td>하나씩 빼기 범위</td>
+<td>0.389–0.905</td>
+</tr>
+<tr>
+<td>회귀 기울기</td>
+<td>전체 1.48, 최저점 제외 0.47 (cap F1 1점당 11-avg)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>판정.</strong> 수치는 재현됩니다. 그러나 22점 중 11-avg가 75 아래인 3점(단일 crop, 학습·평가 crop 4/4, 12/12 평가)이 상관을 끌고 가고, 그것을 빼면 r이 0.39로 떨어져 신뢰구간이 0을 포함합니다. 논문이 이미 &quot;인과는 확립하지 않았다&quot;고 단서를 달지만, **&quot;캡션 지표를 최적화하는 것이 폭넓은 하류 과제의 좋은 대리&quot;**라는 사용(모델 설계 결정의 대부분을 cap F1로 내렸다고 서술, 부록 E.1)은 대부분의 결정이 일어나는 구간(11-avg 약 75–77, 19점)에서는 r = 0.59(Fisher 구간 약 0.18–0.82)로 약해진다는 점에서 근거가 약합니다. cap F1 자체가 GPT-4o 판정이고 기준이 PixMo 전사라서 PixMo 데이터와 같은 도메인 평가인 점(부록 C)도 감안해야 합니다.</p>
+<p><img src="figures/own_fig9_recompute.png" alt="own_fig9_recompute.png" /></p>
+<p class="cap">그래프: 우리가 그림. 논문 그림 9의 점 22개를 PDF 벡터에서 읽어 다시 그린 것.</p>
+<h3>4.3 카운팅 소거(표 4), 포인팅(표 11), 고해상도(표 12)</h3>
+<p>표 4(CountBenchQA 491, PixMo-Count 검증 540, 독립 z):</p>
+<table>
+<thead>
+<tr>
+<th>비교(기본: 점 → 개수)</th>
+<th>CBQA 차</th>
+<th>z</th>
+<th>PCQA 차</th>
+<th>z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개수만</td>
+<td>−1.5</td>
+<td>−0.74</td>
+<td>−6.1</td>
+<td>−2.69</td>
+</tr>
+<tr>
+<td>개수 → 점</td>
+<td>−7.9</td>
+<td>−3.53</td>
+<td>−8.7</td>
+<td>−3.74</td>
+</tr>
+<tr>
+<td>점 + 정규식</td>
+<td>−1.0</td>
+<td>−0.50</td>
+<td>−0.9</td>
+<td>−0.42</td>
+</tr>
+<tr>
+<td>점 순서 끔</td>
+<td>−4.0</td>
+<td>−1.89</td>
+<td>−12.2</td>
+<td>−5.09</td>
+</tr>
+<tr>
+<td>점 위치 무작위</td>
+<td>−3.5</td>
+<td>−1.67</td>
+<td>−10.0</td>
+<td>−4.25</td>
+</tr>
+<tr>
+<td>위치·개수 무작위</td>
+<td>−13.1</td>
+<td>−5.53</td>
+<td>−10.6</td>
+<td>−4.48</td>
+</tr>
+<tr>
+<td>특수 점 토큰</td>
+<td>−3.6</td>
+<td>−1.71</td>
+<td>−5.4</td>
+<td>−2.40</td>
+</tr>
+</tbody>
+</table>
+<p>PixMo-Count 열은 한 행(점 + 정규식)을 뺀 6개가 MDE(4.1점) 밖이지만 CountBenchQA(MDE 3.9점)는 &quot;개수만&quot;, &quot;점 + 정규식&quot;, &quot;점 순서 끔&quot;, &quot;위치 무작위&quot;, &quot;특수 토큰&quot;이 구별되지 않습니다. 즉 &quot;점 순서&quot;와 &quot;평문 좌표&quot;의 이득은 <strong>자기 벤치마크(PixMo-Count)에서만</strong> 확실하고 외부 CountBenchQA에서는 같은 방향이지만 불확실합니다(−4.0, −3.6, z −1.9, −1.7). 같은 문항 짝지음이 있으면 더 좁아질 수 있어 이 판정은 보수적입니다. 표 4c의 &quot;추론 계산량 통제&quot;(위치 무작위 −3.5 / −10.0)는 &quot;점이 정확한 위치여야 한다&quot;를 지지합니다.</p>
+<p>표 11(포인팅, N = 493): MolmoE-1B 72.2, Molmo-7B-O 75.1, 7B-D 74.3, 72B 75.2. 7B-D 대 72B는 z −0.33, MolmoE-1B 대 72B는 z −1.07로 <strong>크기에 따른 차이가 없습니다</strong>. 12 crop 학습·36 crop 테스트(58.1)는 74.3과 z 5.5로 확실히 나쁩니다. 표의 F1은 &quot;평균 정밀도·재현율의 조화평균&quot;보다 0.4–0.7 낮아서(7B-D 74.3 대 74.8) 문항별 F1의 평균으로 보이며 정의가 적혀 있지 않습니다. <strong>표 11에는 다른 VLM이 한 행도 없어</strong> &quot;Molmo의 우월한 포인팅&quot;(부록 D)은 이 표만으로는 근거가 없습니다(상대 비교는 본문 서술뿐).</p>
+<p>표 12(고해상도): 12 → 36 crop 추가 미세조정(3,000 스텝)으로 카운팅이 36 crop에서 복원(PixMo-Count 87.4)하고 11-avg 77.2. 단일 실행.</p>
+<h2>5. PixMo 수집 방식의 품질 검증</h2>
+<h3>5.1 논문이 품질을 보인 방법과 빠진 것</h3>
+<table>
+<thead>
+<tr>
+<th>데이터</th>
+<th>논문의 증거</th>
+<th>빠진 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PixMo-Cap</td>
+<td>(a) 규모 증가에 따른 cap F1·11-avg 상승(표 3a), (b) GPT-4o 캡션과 동등(표 3b, 5), (c) ShareGPT4V보다 낫다(표 3a·3b), (d) &quot;음성 수령증&quot;이 VLM 미사용을 증명(§1)</td>
+<td>수령증을 실제로 감사한 비율·결과 없음(이미지의 몇 %를 들어봤는지, 복붙 적발 수), 주석자 수·자격, <strong>주석자 간 일치도 없음</strong>(초기에는 이미지당 3명이 있었으므로 계산 가능했음), 전사의 사실 오류율(사람 정답 검수) 없음, LLM 재작성의 환각률 없음. cap F1의 기준(전사)이 학습 데이터와 같은 분포라 자기 평가</td>
+</tr>
+<tr>
+<td>PixMo-AskModelAnything</td>
+<td>사람이 답을 수락·수정 요청(§3), 표 3c·5에서 제거 시 Elo −19</td>
+<td>수락률·수정 횟수·잔여 오류율 없음. 답을 만드는 LLM에 <strong>OCR 모델과 PixMo-Cap으로 학습한 모델</strong>이 입력으로 들어가 순환 의존(외부 VLM은 아님)</td>
+</tr>
+<tr>
+<td>PixMo-Points</td>
+<td>이미지당 점 수와 &quot;없음&quot; 비율 통계(부록 F), 수집 속도 이점</td>
+<td>점의 정확도, 누락률(모든 인스턴스를 찍었는지), 주석자 간 일치 없음. 훈련용 점은 <strong>사람 검증이 없고</strong> 평가용만 검증(부록 D)</td>
+</tr>
+<tr>
+<td>PixMo-Count</td>
+<td>검증·테스트 540씩 사람 검증</td>
+<td>훈련 분할은 탐지기(Detic) 출력(사람 검증 없음)</td>
+</tr>
+</tbody>
+</table>
+<h3>5.2 공개 PixMo-Count를 직접 열어 본 결과 (<code>data_arith.py: pixmo_count_release</code>)</h3>
+<ul>
+<li>검증·테스트는 논문대로 <strong>개수 2–10이 각 60개씩 540장</strong>(9 × 60)으로 정확히 균형입니다. 점 좌표는 들어 있지 않고 개수와 클래스 이름만 있습니다.</li>
+<li><strong>클래스가 편중됩니다.</strong> <code>people</code>이 검증 52.2%(282장), 테스트 52.0%(281장), 훈련 66.3%이고, 상위 2개 클래스(people + airplanes)가 테스트의 65.7%입니다. 클래스는 검증 54개, 테스트 60개. 논문은 CountBenchQA보다 &quot;더 다양하고 어렵다&quot;고 주장하지만(§3), 테스트 절반이 사람 세기입니다. PixMo-Count 점수(85.2)는 &quot;군중 세기&quot; 능력이 큰 몫을 차지할 수 있습니다.</li>
+<li><strong>테스트 이미지 중 15장(2.8%)의 바이트(sha256)가 훈련 분할에도 있습니다</strong>(URL은 다름). 15장 모두 같은 클래스 이름이고 14장은 개수도 같습니다. 검증은 0장 겹침, 검증-테스트 0장. 훈련 분할에는 같은 이미지가 중복된 행이 505개(1.4%). 15장이 모두 누출 덕에 맞았다고 가정한 정확도 부풀림의 상한은 85.2% 기준 약 <strong>0.4점</strong>이라 결론을 뒤집지 않지만, 논문은 이 점검을 적지 않았고 공식 <code>download</code> 코드(<code>PixMoCount.download</code>)에는 해시 기반 제외가 없습니다.</li>
+<li>훈련 분할은 &quot;개수 0–10&quot;(§3)이라고 했지만 공개본에는 <strong>개수 &gt; 10인 행이 1,026개</strong>(최대 255)가 있습니다. 개수 0–4는 각 5,000개로 상한이 걸려 있고 개수 5 이상은 줄어듭니다(10개 343개).</li>
+</ul>
+<h3>5.3 공개 PixMo-Points-Eval (<code>pixmo_points_eval_release</code>)</h3>
+<ul>
+<li>공개본은 <strong>436항목</strong>(이미지 431장, 클래스 413종)이고 논문은 <strong>493</strong>(부록 D)입니다. 차이 57(−11.6%)의 이유(필터링, 이미지 URL 소실, 공개 때 추가 정리)는 논문에 없습니다. 논문 표 11 값을 공개본으로 다시 재면 다른 숫자가 나올 수 있습니다.</li>
+<li>구성: &quot;대상 없음&quot; 44(10.1%), <strong>점 1개 312(71.6%)</strong>, 2개 39, 3개 17, 4개 이상 24(5.5%), 최대 15. 평균 점 1.38개. 즉 이 포인팅 평가의 대부분은 <strong>단일 대상 지칭</strong>이고 PixMo-Points의 특징인 &quot;이미지당 47.7점 다수 인스턴스&quot;(부록 F)는 평가에 거의 반영되지 않습니다. 정밀도·재현율 약 75%는 &quot;정확한 점 하나를 마스크 안에 찍는&quot; 능력입니다.</li>
+<li>평가 대상은 학습 PixMo-Points와 같은 수집 분포에서 사람이 거른 것이라 분포 이동 평가가 아닙니다(공식 코드는 평가 이미지를 URL로만 훈련에서 제외: <code>hold_out_pointing_eval</code>, <code>04</code> D7).</li>
+</ul>
+<p><code>report/figures/own_pixmo_composition.png</code>.</p>
+<p><img src="figures/own_pixmo_composition.png" alt="own_pixmo_composition.png" /></p>
+<p class="cap">그래프: 우리가 그림. 공개 PixMo-Count의 people 비중(왼쪽), 공개 PixMo-Points-Eval의 항목당 정답 점 수(오른쪽).</p>
+<h2>6. 데이터·학습 산술</h2>
+<h3>6.1 표 7과 부록 F의 수량 (<code>data_arith.py</code>)</h3>
+<ul>
+<li>표 7 표집률: 주석 38.2(인쇄 38.1), 합성 31.6, 학술 30.3, 합 100.1. 정합(반올림).</li>
+<li>표 8 GPU 시간: 곱(GPU × 시간)이 인쇄 GPU 시간과 맞음(7B-D 사전 550, 미세 1,434 대 1.4k 등, 72B 4,262 대 4.2k, 8,294 대 8.3k).</li>
+<li>PixMo-Cap: 이미지 712k, 전사 1.3M → 이미지당 1.83개. &quot;초기 3명, 이후 1명&quot;이면 <strong>약 29만 4천 장(41%)이 3명 전사</strong>, 나머지가 1명(산술). 전사당 최소 60초면 음성 최소 2.2만 시간. 캡션 토큰 224.7/건(표 7: 160M/712k).</li>
+<li>PixMo-Points: 표현 1.98M + 대상 없음 359k = 2.339M ≈ &quot;2.3M 질문-점 쌍&quot;(§3). 표현/이미지 8.65(인쇄 8.7), 점/이미지 47.8(인쇄 47.7). <strong>이미지 수가 문서마다 다름</strong>: §3 223k, 부록 F 229k, 표 7 220k. PointQA는 본문 79k, 표 7 76k. 공개본 행 수는 2,376,222(공개본이 논문 표현 + 대상 없음 합보다 37,222 큼).</li>
+<li>공개본 대 논문: PixMo-Cap 717,042행(논문 712k 이미지), AMA 161,737(162k), <strong>CapQA 271,714행(논문 214k, 1.27배)</strong>, Count 36,916/540/540, Clocks 825,869(826k), Points-Eval 436(493).</li>
+</ul>
+<h3>6.2 &quot;제곱근 규칙&quot;</h3>
+<p>본문은 &quot;데이터셋 크기의 제곱근에 비례&quot;라고 하지만(§4) 수동 감량 3개(PlotQA, FigureQA, DVQA)를 뺀 학술 13개에서 log 표집률 대 log 크기 기울기는 주석 수 기준 0.29 ± 0.05, 이미지 수 기준 0.35 ± 0.07로 0.5보다 낮습니다. 쌍으로 보면 VQA v2 대 DocVQA의 표집률 비 1.48, 제곱근 이미지 수 비 2.88입니다. 규칙은 근사이고 표 7은 수동 조정이 더 들어갔습니다.</p>
+<h3>6.3 공식 학습 스크립트의 혼합(<code>mixture_check.py</code>, <code>04</code> D4)</h3>
+<p>공식 <code>launch_scripts/train_multitask_model.py</code>의 혼합은 세 묶음(demo 0.15, aux 0.50, pointing 0.35)에서 묶음 안 sqrt(크기)로 나눕니다. 표 7의 합은 같은 세 묶음과 맞습니다(AMA + Cap + CapQA + PointQA = 15.1, Points + Count = 35.0, 학술 + Docs + Clocks = 50.0). 그런데 aux 묶음에서 Docs 네 종의 표 7 표집률(5.2, 3.3, 4.0, 1.9)은 <strong>Clocks를 뺀 코드 규칙에서만</strong> 정확히 나옵니다(5.21, 3.26, 4.00, 1.90, 최대 차 0.04). Clocks를 코드 주석 속 크기 250,000으로 넣으면 Docs가 4.53, 2.83, 3.48, 1.65로 내려가 최대 0.67 어긋나고 Clocks는 6.53%(표 7은 5.3%)가 됩니다. 크기는 표 7의 이미지 수로 대신한 근사입니다. 공개된 훈련 스크립트가 논문 모델의 정확한 혼합이 아니거나 표 7이 다른 규칙으로 계산되었다는 뜻이고, 어느 쪽인지는 이번 분석으로 가릴 수 없습니다.</p>
+<h2>7. 주장 판정 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>초록·§5: Molmo-72B가 학술 평균 최고, Elo 2위</td>
+<td>평균은 인쇄값과 일치. <strong>PixMo-Count를 빼면 Qwen2-VL-72B가 1위</strong>. Elo 2위는 GPT-4o와 2점 차(오차 안)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>초록: Claude 3.5 Sonnet, Gemini 1.5 Pro·Flash를 앞섬</td>
+<td>학술 평균은 앞섬(81.2 대 76.7, 78.3, 75.1). 사람 선호는 Flash만 확실, Sonnet 경계, Pro 구별 안 됨. 독립 Arena에서는 Sonnet에 −72, 상위 13개 모델 아래(§1.4)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>§5: 카운팅에서 모든 모델 선두</td>
+<td>PixMo-Count(자기 벤치마크, people 52%)에서 확실. CountBenchQA 91.2 대 89.7은 구별 안 됨</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>§6: PixMo-Cap은 GPT-4o 캡션과 동등</td>
+<td>11-avg는 −0.6(MDE 근처), Elo +4(구별 안 됨). &quot;동등&quot;은 증거 부재, 방향은 GPT-4o 쪽이 같거나 나음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>§6: 사람 데이터(Cap, AMA)가 사용자 선호에 중요</td>
+<td>지지(Cap 제거 35%, AMA 제거 40%, N 가정). 학술만 17%</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>부록 E.1: cap F1과 11-avg의 상관 0.82</td>
+<td>수치는 재현(0.821). 최저점 하나를 빼면 0.39(구간 −0.05–0.70)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>§6, 표 4: 점 순서·평문 좌표·점 먼저 개수 나중이 낫다</td>
+<td>PixMo-Count에서 확실, CountBenchQA에서는 방향만 같고 불확실</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>부록 D, 표 11: 포인팅이 우월</td>
+<td>표에 기준선 없음. 모델 크기 차이 없음(z −0.3, −1.1). 공개 평가 세트는 436(논문 493), 72%가 단일 대상</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>표 10: 시계 읽기에서 모든 VLM 압도</td>
+<td>표 인쇄값은 64–68% 대 최고 9.1%. 평가 시계 사진은 합성 학습 분포와 크게 다르다고 논문이 적음(실사 일반화 근거). 다만 다른 VLM이 시계 데이터를 학습했는지 알 수 없고(비공개), 전문 단일 모델 78.9%에는 못 미침. 72B가 7B보다 낮은 점을 논문이 인정. 문항 수 없음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>§3: PixMo는 외부 VLM 없이 수집</td>
+<td>데이터 수집은 맞음. 단 닫힌 <strong>언어 전용</strong> LLM 사용(Claude 3.5 Sonnet 코드 생성, GPT-4o-mini QA, 캡션 정리 LLM, GPT-4o cap F1 판정). 논문이 부록 H에서 인정</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>§5·표 1: 평가가 공정</td>
+<td>기준선 값은 출처가 섞이고(논문 저자 값, 리더보드, 자체) 설정 불명. 36 crop(카운팅 12)는 Molmo만의 선택. 오염 점검 서술 <strong>없음</strong>(PixMo-Count 테스트 2.8% 누출 발견, §5.2)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>표 7·그림 4: 학습 혼합</td>
+<td>공개 스크립트의 규칙과 Docs 표집률이 Clocks를 뺄 때만 맞음(§6.3)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조: Molmo and PixMo</h1>
+<p>대상: 공식 저장소 <code>github.com/allenai/molmo</code>, 커밋 <code>793fa387edfd6fd0f5b21eb8e0a7620a1f3799e1</code>(2024-12-12), Apache-2.0, 약 4 MB, <code>repo/</code>에 얕게 clone(gitignore). <strong>정적으로만 읽었고 실행하지 않았습니다.</strong> 가중치·이미지·PixMo 전체 데이터는 받지 않았습니다. 비교 대상 논문은 arXiv v2입니다. 코드에는 사람 평가(Elo)·cap F1 평가 코드가 <strong>없습니다</strong>(<code>grep -ril &quot;bradley\|arena\|atomic&quot;</code> 결과 없음). 그래서 이 논문의 가장 큰 두 평가(사람 선호 Elo, cap F1)는 코드로 대조할 수 없고 <code>03</code>의 산술 점검만 가능합니다.</p>
+<h2>1. 대조표</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정과 영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§4: 점은 &quot;top-down, left-to-right&quot; 순서로 정렬·번호 매김</td>
+<td><code>olmo/data/data_formatter.py: points_to_text</code>가 <code>points.sort(key=lambda x: x[0]*10000 + x[1])</code>. <strong>x가 먼저, y가 나중</strong>(왼쪽에서 오른쪽, 같은 x에서 위에서 아래)</td>
+<td>글의 순서(위→아래가 먼저처럼 읽힘)와 코드가 다름. 코드는 열 단위 정렬. 표 4b의 &quot;정렬 대 무정렬&quot; 비교의 근거는 되지만 <strong>&quot;어떤 정렬이 좋은가&quot;는 코드가 말하는 정렬로 재현해야 함</strong>. 점 하나를 인용할 때 &quot;x 오름차순, 동률은 y 오름차순&quot;이라고 써야 정확</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>부록 B.2: 다중 점 형식 예 <code>&lt;points x1= y1= x2= y1= ... alt=&gt;</code></td>
+<td>같은 함수가 <code>x1 y1 x2 y2 ...</code>로 생성</td>
+<td>논문 예의 두 번째 <code>y1</code>은 <code>y2</code>의 오타. 좌표는 0–100, 소수 한 자리(<code>round(x, 1)</code>, <code>:0.1f</code>)로 논문과 일치</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>부록 B.2·§4: 점 개수는 마지막 점의 번호. &quot;대상 없음&quot;은 학습에 포함</td>
+<td><code>format_points</code>: 점이 없으면 <code>&quot;There are none.&quot;</code>, 개수 질문은 <code>&quot;Counting the &lt;points ...&gt; shows a total of N.&quot;</code></td>
+<td>일치. 평가 쪽은 D10</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 7: 표집률(주석 38.1 / 합성 31.6 / 학술 30.3). 본문은 &quot;크기의 제곱근에 비례, 아주 큰 합성은 수동 감량, 포인팅 증량&quot;</td>
+<td><code>launch_scripts/train_multitask_model.py</code>의 혼합 <code>3.2-synthetic</code>: 세 묶음(demo 0.15, aux 0.50, pointing 0.35), 묶음 안에서 <code>sqrt(len(dataset))</code>(<code>olmo/data/__init__.py:150-181</code>), 튜플 <code>(이름, N)</code>은 크기 대체(<code>(&quot;pixmo_cap&quot;, 50000)</code>, <code>dv_qa 10000</code>, <code>figure_qa 10000</code>, <code>plot_qa 20000</code>). <strong>Clocks 줄이 주석 처리</strong>(<code># (&quot;clocks&quot;, 250000)</code>)</td>
+<td>묶음 합은 표 7과 같은 세 묶음과 맞음(15.1 / 35.0 / 50.0). 그러나 aux의 Docs 네 종 표집률(5.2, 3.3, 4.0, 1.9)은 <strong>Clocks를 뺀 코드 규칙에서만</strong> 재현됨(5.21, 3.26, 4.00, 1.90). Clocks(250k)를 넣으면 4.53, 2.83, 3.48, 1.65. <code>03</code> §6.3. 공개 스크립트가 논문 모델의 혼합이 아닐 가능성. PixMo-Cap은 코드에서 크기 50,000으로 가중해 표집률이 약 3.3%(표 7: 3.2%)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>PixMo-Points 한 데이터가 점 찍기와 세기 양쪽</td>
+<td><code>pixmo_datasets.py: PixMoPoints.__init__</code>가 <code>mode = &quot;pointing&quot; if counting else &quot;point_count&quot;</code>(<strong>인자 이름과 반대</strong>). 데이터셋 이름 <code>pixmo_points</code>(counting=False)는 <code>point_count</code> 스타일, <code>pixmo_points_counting</code>(counting=True)은 <code>pointing</code> 스타일</td>
+<td>이름이 뒤바뀐 것으로 보임. 학습 혼합이 네 이름(<code>pixmo_points</code>, <code>…_high_freq</code>, <code>…_counting</code>, <code>…_high_freq_counting</code>)을 모두 넣어 순효과는 없음. 한 이름만 쓰는 재현 코드는 스타일이 반대로 나옴</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>부록 D: 포인팅 평가 <strong>493</strong>개</td>
+<td><code>PixMoPointsEval.download</code>가 내려받지 못한 이미지를 조용히 버림(<code>ds.filter(lambda x: x in url_to_filename ...)</code>). 공개 HF <code>pixmo-points-eval</code>은 <strong>436행</strong></td>
+<td>논문 493과 공개 436이 다르고(−57), 직접 만든 평가도 이미지 소실만큼 더 줄어듦. 표 11 값은 공개 평가 세트로 재현되지 않을 수 있음. <code>03</code> §5.3</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>부록 D: 평가 세트는 PixMo-Points의 사람 검증 부분집합</td>
+<td><code>PixMoPoints.download(hold_out_pointing_eval=True)</code>가 <strong>URL이 같은 이미지만</strong> 훈련에서 뺌</td>
+<td>같은 이미지가 다른 URL로 들어 있으면 못 거름. PixMo-Count는 테스트 15장(2.8%)이 훈련과 바이트가 같고(sha256) <code>PixMoCount.download</code>에 해시 제외가 없음(<code>03</code> §5.2). PixMo-Points 전체(198 MB)는 받지 않아 같은 점검은 못 함(R 후보)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>표 15a, §2: 끝에서 3번째, 10번째 층</td>
+<td><code>launch_scripts/train_captioner.py</code>: CLIP은 <code>[-2, -9]</code>(CLIP은 23층으로 마지막 층을 버려 24층 기준 3번째·10번째), <strong>그 밖 인코더는 <code>[-3, -9]</code></strong>(SigLIP 27층, MetaCLIP·DINOv2 24층: 3번째와 9번째)</td>
+<td>CLIP은 논문과 일치. 표 2a(인코더 비교)의 SigLIP·MetaCLIP·DINOv2는 층이 한 층 달라 인코더 효과와 층 선택이 섞임(작은 차이)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>부록 B.2: 카운트 40 초과 데이터는 학습 제외</td>
+<td><code>olmo/data</code>에서 40 한계 필터를 <strong>찾지 못함</strong>(<code>grep</code> 0건). 시퀀스 길이 2,304 절단만 있음</td>
+<td>필터가 데이터 구성 단계(공개 안 된 스크립트)에 있었을 수 있음. 공개 PixMo-Count 훈련 분할에는 개수 &gt; 10이 1,026행, 최대 255가 있어 &quot;개수 0–10&quot;(§3)과도 다름(<code>03</code> §5.2)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>부록 D: 포인팅 정밀도·재현율(JV 할당 + 마스크), 대상 없음은 정답이면 1</td>
+<td><code>olmo/eval/evaluators.py: PointingEval</code>: <code>linear_sum_assignment</code>(JV 계열), <code>is_point_in_region</code>, 정밀도 = 마스크 안 점 / 예측 수, 재현율 = 맞은 마스크 / 마스크 수. <strong>F1은 문항별 F1의 평균</strong>. 대상이 없을 때 예측 점이 파싱되지 않으면 1(문자열 내용은 보지 않음). 형식 불일치(<code>is_valid_format</code>)는 0</td>
+<td>논문 서술과 일치. 표 11의 F1이 평균 P·R의 조화평균보다 0.4–0.7 낮은 이유(문항별 평균)가 코드로 설명됨. 대상 없음의 채점이 느슨함(&quot;This isn't in the image.&quot;가 아니어도 점만 없으면 정답)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>표 2c, §4: 사전학습에서 LLM 잔차 dropout을 캡션 텍스트 토큰에만</td>
+<td><code>train_captioner.py</code>: <code>residual_dropout=0.0, response_residual_dropout=0.1</code>(응답 토큰 한정). 미세조정 스크립트 쪽 <code>utils.py</code>는 <code>residual_dropout=0.1</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>§4: 길이 힌트(전사·캡션 글자 수 + 잡음, 15로 나눔, 90%)</td>
+<td><code>data_formatter.py: get_system_prompt</code>(<code>style_and_length</code>): <code>n = len(messages[-1]) + int(rng.normal(scale=25))</code>, <code>n//15</code>, 10%는 힌트 없음</td>
+<td>일치. 힌트 값은 0–100으로 잘리지 않음. 추론 기본값 65(<code>default_inference_len</code>)는 표 2e의 &quot;ablation은 65로 평가&quot;와 일치</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>§2, A.1: 겹침 4 패치(56 px), 최대 12 crop, 어텐션 풀링</td>
+<td><code>config.py</code>: <code>overlap_margins=(4,4)</code>, <code>max_crops=12</code>, <code>image_pooling_2d=attention</code>(<code>attention-meanq</code> 별칭 지원), 풀링 2×2</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>§4: 사전학습 4 에폭, 캡션 + 임의 전사</td>
+<td><code>train_captioner.py</code>: 기본 데이터 <code>pixmo_cap_with_transcripts</code>(= <code>transcript_and_caption</code>, 전사는 <code>rng.randint</code>로 하나 선택), <code>duration = 4 * n / global_batch_size</code>, 시드 6198·95818 고정</td>
+<td>일치. 시드는 하나뿐이라 시드 변동은 코드로도 측정되지 않음</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>표 1: MathVista 등 평가 방식 불명</td>
+<td><code>olmo/eval/vqa.py</code>, <code>math_vista_utils.py</code>: MathVista 답 추출에 <strong>OpenAI <code>gpt-4-0613</code> API</strong>(실패 시 빠른 규칙 추출). <code>OPENAI_API_KEY</code> 필요</td>
+<td>논문 §5는 이 판정자를 적지 않음. 같은 벤치마크의 다른 모델 값(저자 발표값, 리더보드)은 추출 방법이 다를 수 있음</td>
+</tr>
+<tr>
+<td>D16</td>
+<td>§5: 36 crop으로 평가(카운팅은 12)</td>
+<td><code>launch_scripts/eval_downstream.py</code>의 <code>--high_res</code> 플래그(36 crop, 시퀀스 길이 4,096, 54–57행)와 <code>config.py</code>의 <code>max_crops_override</code></td>
+<td>옵션은 있음. 표 1의 36 crop은 평가 때 지정하는 값이며 학습 값(12)과 다름</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문에 있고 코드에 없는 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사람 선호 평가(Elo, Bradley-Terry), 평가 질문 15k, 5지선다 판정</td>
+<td>코드·데이터 없음. 평가 질문과 응답 로그 비공개로 보임</td>
+</tr>
+<tr>
+<td>cap F1(GPT-4o가 원자 문장 열거·매칭)</td>
+<td>평가 코드 없음. 소거의 핵심 지표를 재현할 수 없음</td>
+</tr>
+<tr>
+<td>PixMo-Docs 생성 파이프라인(Claude 3.5 Sonnet 코드 생성, 페르소나)</td>
+<td>데이터만 공개(<code>pixmo-docs</code>), 생성 코드는 이 저장소에 없음</td>
+</tr>
+<tr>
+<td>PixMo-CapQA 생성 프롬프트</td>
+<td>없음. 공개 행 수가 논문(214k)보다 1.27배 많음(271,714)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 재현 상태 요약</h2>
+<ul>
+<li>구조·형식·사전학습 설정(D1–D3, D8, D11–D14)은 코드와 논문이 대체로 일치합니다.</li>
+<li>어긋남 중 점수에 닿는 것은 D4(혼합 규칙)와 D6·D7(포인팅 평가 크기, 누출 점검)입니다.</li>
+<li>코드에 없는 두 평가(Elo, cap F1) 때문에 논문의 사람 선호 주장과 소거 지표는 외부에서 재현할 수 없고, 이 분석의 판정은 산술과 구간뿐입니다.</li>
+</ul>
+</section></body></html>
