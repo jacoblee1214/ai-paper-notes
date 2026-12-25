@@ -1,0 +1,857 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hallucination Begins Where Saliency Drops 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Hallucination Begins Where Saliency Drops (arXiv:2601.20279) 분석 리포트</h1>
+<p class="meta">Zhang, Zhu 외 · ICLR 2026 구두 · 분석 판 arXiv v1(2026-01-28) · CC BY-NC-SA 4.0(논문 그림은 쓰지 않고 우리 그래프만 사용) · 논문 인쇄 표 재계산과 공식 코드 정적 읽기 · 분석일 2026-12-26</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 출력 토큰의 saliency(attention ⊙ 기울기)가 이전 출력 토큰에 대해 낮아지는 곳에서 환각이 시작된다고 보고, 낮은 saliency 후보를 거부하는 SGRS와 최근 출력 토큰으로의 attention을 키우는 LocoRE로 CHAIR, POPE, MME를 개선했다고 주장합니다.</li>
+<li><strong>탐지 근거가 약하고 정합하지 않습니다:</strong> 표 4(평균 ± 표준편차)와 그림 8(b)(구간별 환각률)뿐이고 표본 수·환각 비율·주석 절차·일치도·AUROC·구간·상수 바닥 비교가 없습니다. 표 4를 정규 근사하면 AUROC 0.95–0.97이지만 같은 근사에서 환각 토큰이 saliency 0.9 이상일 확률은 1e-8 이하인데 그림 8(b)는 그 구간 환각률을 18–28%로 적습니다.</li>
+<li><strong>표 산술이 어긋납니다:</strong> 표 2 델타 117칸 중 7칸 불일치, InternVL-13B의 SGRS+LocoRE 행은 CHAIR가 개선되지 않았는데 +3.4, +2.7로 인쇄, 표 1과 표 2에서 같은 방법 값 8칸 다름, 표 1 MME 합계 4행 불일치.</li>
+<li><strong>표본 오차:</strong> CHAIR 이미지 수와 POPE 문항 수가 없고 CHAIR_S 값 19.3, 23.5가 n=500 격자에 없습니다. 가정에 따라 CHAIR_S 개선 13개 중 5–10개가 Holm 뒤에도 구분되지 않고, SGRS 위의 LocoRE 추가 이득은 z 0.4–0.6입니다.</li>
+<li><strong>공개 코드가 표를 재현하지 않습니다:</strong> LocoRE와 평가·라벨 코드 없음. SGRS의 saliency는 인과 구조상 0이 되는 것으로 읽힘(정적 논증, 미실행). 분석 시각화는 층 0의 기울기를 모든 층에 곱함. 지연 주장은 코드 경로의 연산량 하한과 모순.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 추론, 학습, 설치, 공식 코드 실행은 하지 않았습니다.</strong> 논문 인쇄 표와 식만으로 재계산했습니다(1초 미만, 메모리 11 MB). 공식 코드는 sparse checkout(2.9 MB)으로 정적으로 읽었습니다.</li>
+<li><strong>공개된 것:</strong> 논문, 공식 코드(LICENSE 없음), 시각화 스크립트. <strong>없는 것:</strong> LocoRE 구현, 평가 스크립트, 토큰 라벨, 결과 파일, 시드 반복.</li>
+<li><strong>재현하려면</strong> LLaVA-1.5-7B 가중치, COCO 이미지, CHAIR 평가 코드와 GPU 추론이 필요합니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_chair_ci.png" alt="CHAIR_S 개선과 95% 구간" /></p>
+<p><img src="figures/own_table4_density.png" alt="표 4로 그린 분포" /></p>
+<p><img src="figures/own_row_l2_bound.png" alt="행 L2 정규화 saliency 평균의 상한" /></p>
+<p><img src="figures/own_latency_floor.png" alt="SGRS 지연 하한" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Hallucination Begins Where Saliency Drops</em> (Xiaofeng Zhang, Yuanchao Zhu 외 9명; 상하이교통대, 알리바바 그룹, 모나시 대학, 베이징대). arXiv:2601.20279 v1(2026-01-28, 유일한 판), <strong>ICLR 2026 구두</strong>(분석일 2026-12-26 확인, 아래 §0). 분석 판은 arXiv PDF(18쪽, 부록 B는 &quot;rebuttal&quot; 추가 실험)입니다.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li>arXiv 판은 v1 하나입니다. arXiv API의 초록과 PDF 첫 쪽의 초록 문장이 다릅니다(API 쪽은 &quot;preserving fluency and task performance&quot;와 &quot;SGRS/LocoRE&quot;의 서술이 더 길고, PDF 쪽은 &quot;LVLMs-Saliency … an gradient-aware&quot; 문장). 둘 다 같은 v1 식별자라서 어느 쪽이 최종인지 확인하지 못했습니다. 이 분석은 PDF 본문을 따릅니다.</li>
+<li>학회: ICLR 2026 공식 가상 사이트 <code>iclr.cc/virtual/2026/oral/10007035</code>에서 제목이 &quot;ICLR Oral Hallucination Begins Where Saliency Drops&quot;로 나오고 저자 목록이 일치합니다(2026-12-26 확인). PDF 머리말은 &quot;Published as a conference paper at ICLR 2026&quot;, arXiv 댓글은 &quot;Accepted in ICLR 2026&quot;, 공식 코드 README는 &quot;[ICLR 2026 Oral]&quot;입니다. OpenReview(포럼 <code>sjnErRHXf3</code>)는 익명 접근이 막혀 리뷰와 최종 판은 보지 못했습니다.</li>
+<li>부록 B가 &quot;More experiments in rebuttal&quot;이라, 본문의 핵심 증거(표 4, 그림 8, 표 5)가 리뷰 단계에서 추가된 것입니다. 이 증거가 인쇄 판에서 처음 정량화한 부분이므로 03에서 가장 자세히 봅니다.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>LVLM의 환각을 attention 패턴으로 탐지하려던 선행 연구(OPERA, DOPRA, PAI, EAH, TAME, FarSight 등)는 순전파 attention만 쓴다고 보고, attention에 입력 기울기를 곱한 <strong>saliency</strong>(Label Words, Wang 외 2023의 정보 흐름 방식)로 토큰별 &quot;시각·문맥 근거 강도&quot;를 재겠다고 합니다(절 1, 2.1).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>환각 토큰을 생성할 때 이전 출력 토큰들이 다음 토큰 예측에 주는 saliency가 낮다(&quot;Pattern 1&quot;)</td>
+<td>그림 1·2·5, 절 1, 부록 B.1 표 4·그림 8</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>사용자 프롬프트 saliency는 정확도에 크게 영향 주지 않는다(500샘플 분석, 수치 없음)</td>
+<td>절 1</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>SGRS: 후보 토큰의 saliency가 문맥 적응 문턱보다 낮으면 거부하고 다시 뽑는다</td>
+<td>절 3.1, 알고리즘 1</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>LocoRE: 현재 쿼리에서 최근 ws개 출력 토큰으로 가는 attention을 (1+β)배로 키운다</td>
+<td>절 3.1.1, 식 8–10, 알고리즘 2</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>두 방법으로 CHAIR, POPE, MME 등에서 여러 LVLM의 환각이 줄고 일반 성능은 유지·향상된다</td>
+<td>표 1·2·3</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>환각은 saliency 감소에서 인과적으로 일어난다(&quot;직접적 인과 연결&quot;)</td>
+<td>절 1 기여 1, 부록 B.1 표 5</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>SGRS는 토큰당 30–40%, LocoRE는 2% 미만의 지연</td>
+<td>부록 A.0.1, 그림 6</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 방법</h2>
+<h3>2.1 LVLMs-Saliency (식 1–5)</h3>
+<ul>
+<li>식 1–3: 층 l, 헤드 h의 attention 행렬 A(l,h)와 목표 토큰의 교차 엔트로피 L, 기울기 ∇A = ∂L/∂A.</li>
+<li>식 4: S(l,h) = tril(A ⊙ ∇A). 식 5: 헤드 평균 뒤 ℓ2 정규화(어느 축으로 정규화하는지 적지 않음). 부록 식 11은 헤드 합.</li>
+<li>의미: &quot;이전 출력 토큰 j가 위치 P의 토큰 예측에 주는 영향&quot;. 환각 토큰을 정의할 때는 그 토큰을 정답 라벨로 둔 손실의 기울기를 씁니다(공식 코드의 분석용 스크립트는 사람이 고른 단어 <code>word</code>로 첫 생성 토큰의 교차 엔트로피를 역전파).</li>
+<li>논문의 식 4에는 절댓값이 없지만 공개 코드는 <code>abs(attn × grad)</code>를 씁니다(04 D3).</li>
+</ul>
+<h3>2.2 SGRS (식 6–7, 알고리즘 1)</h3>
+<ul>
+<li>위치 P에서 top-K 후보를 뽑고(코드 기본 K=5), 후보 c마다 S(c) = 목표 층 집합과 이전 출력 위치 J = {SysL+ImgL ≤ j &lt; P}에 대한 S̄ 평균(식 6). LLaVA-1.5는 SysL=35, ImgL=576.</li>
+<li>문턱 τ(P) = α · (최근 W개 출력 토큰 saliency 평균)(식 7). S(c) ≥ τ이면 수락, 아니면 후보를 제거하고 최대 R번 다시 뽑고, 전부 거부되면 saliency가 가장 큰 후보(알고리즘 1의 fallback).</li>
+<li>하이퍼파라미터: α=0.6, W=5(코드), R=3(코드), 목표 층 &quot;middle-to-deep&quot;(본문) 대 <code>[6,7,8]</code>(코드 기본, 32층 중 7–9번째).</li>
+<li><strong>비용:</strong> 후보 하나마다 전체 시퀀스 전방과 attention 기울기 역전파가 필요합니다(코드는 <code>use_cache=False</code>).</li>
+</ul>
+<h3>2.3 LocoRE (식 8–10, 알고리즘 2)</h3>
+<ul>
+<li>쿼리 P+1에서 키 j ∈ J_P에 대한 attention 가중치에 γ_j = 1 + β·1[(P−j) ≤ ws]를 곱합니다. 곱한 뒤 재정규화는 적지 않았습니다(식 9–10은 softmax 이후의 곱셈으로 읽힘, 행 합이 1을 넘음).</li>
+<li>하이퍼파라미터: β=0.15(LLaVA-1.5), 0.20(Qwen2-VL), ws는 본문에 값이 없음. 본문은 &quot;α=0.6, β=1.2를 권장&quot;이라고도 적습니다(절 4.5, 표 3의 β=1.0은 POPE F1 60.3으로 붕괴).</li>
+<li>학습·파라미터 변경 없음. 지연은 2% 미만이라고 주장.</li>
+</ul>
+<h2>3. 실험 설정과 결과</h2>
+<ul>
+<li>모델: LLaVA-1.5-7B/13B, Qwen2-VL-7B, Qwen2.5-VL-7B/32B, InternVL-7B/13B(절 4.1). 본문 4.4는 &quot;Qwen2-VL-7B/13B/32B&quot;라고 적지만 표 2에는 Qwen2.5-VL이 있습니다.</li>
+<li>벤치마크: LLaVA-Bench-in-the-wild, MM-Vet, MME, VizWiz, ScienceQA, POPE, CHAIR(절 4.1). <strong>문항 수, CHAIR 이미지 수, 디코딩(탐욕·빔), 시드, 판정자·API, 하드웨어는 본문 어디에도 없습니다.</strong></li>
+<li>표 1(LLaVA-1.5-7B): 19개 환각 완화 방법과 비교. LocoRE는 POPE F1 86.9/Acc 87.3, CHAIR_S 38.4/CHAIR_I 11.2, MME 656.66. SGRS+LocoRE는 87.0/87.5, 35.6/8.2, 668.33. 본문은 &quot;POPE에서 SOTA, CHAIR에서 EAH 다음&quot;이라 적습니다.</li>
+<li>표 2: 7개 모델 x 방법 x 9개 지표. 일부 모델은 +LocoRE와 +SGRS+LocoRE, Qwen2.5-VL-32B는 +LocoRE만.</li>
+<li>표 3: α, β 격자(LLaVA와 Qwen2-VL, CHAIR·POPE). 본문 수치: LLaVA CHAIR 28.3%, Qwen2-VL 22.8% 감소. α=0.9이면 CHAIR_S 35.6 → 30.0, 지연 30.8 → 41.2 ms/token.</li>
+<li>부록 B.1: ~12,000 토큰에서 &quot;사람 주석&quot; 라벨, 표 4(평균 ± 표준편차: LLaVA 0.472/0.193 정답/환각), 그림 8(b)(10구간별 환각률 68–76% → 18–28%), 표 5(saliency에 r배를 곱하는 개입, r=0.2에서 CHAIR_S 56.0).</li>
+<li>부록 B.2: 환각인데 saliency가 높은 실패 사례(그림 9). 저자도 &quot;높은 신뢰로 틀리는 경우&quot;를 한계로 인정.</li>
+</ul>
+<h2>4. 주장별 근거 위치와 재검토 요약</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>근거</th>
+<th>우리가 본 것 (03, 04)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>표 4, 그림 8</td>
+<td>표본 수·환각 비율·라벨 절차·AUROC가 없음. 표 4의 평균·표준편차를 정규 근사하면 AUROC ≈ 0.95–0.97이지만 그림 8(b)와 정합하지 않음. 상수 바닥(기준률, 위치만 쓰는 지표, 토큰 확률)과의 비교 없음. 정규화에 따른 길이 의존 (03 §6–8)</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>표 1–3, 알고리즘 1</td>
+<td>SGRS 단독(α=0.6, β=0)이 CHAIR_S 36.5 대 SGRS+LocoRE 35.6으로 구분되지 않음. 공개 코드의 saliency 행 인덱스가 인과 구조상 0이 되는 것으로 읽힘(04 D1, 미실행)</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>표 1–3</td>
+<td><strong>공개 저장소에 LocoRE 구현이 없음</strong>(04 D2). 수치는 표 인쇄값뿐</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>표 1·2</td>
+<td>표 2의 델타 117칸 중 7칸이 산술 불일치, 표 1과 표 2의 같은 방법 값이 8칸 다름, 7개 비교는 구간이 0을 포함(03 §1–4)</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>표 5</td>
+<td>기준선과 같은 방식의 통제(무작위 토큰에 같은 배율)가 없음. 개입 대상 선택이 &quot;saliency &gt; 0.45인 정답 토큰&quot;이라 회귀 효과 가능 (03 §9)</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>그림 6, 부록 A</td>
+<td>공개 코드 경로의 연산량 하한이 보고 지연의 1.7배(A100 이론 하한) (03 §10)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계(저자가 적은 것과 우리가 더한 것)</h2>
+<ul>
+<li>저자: 환각 토큰이 높은 saliency를 가지는 실패 사례(그림 9), 과도한 거부로 다양성·유창성 저하 위험, SGRS는 실시간에 부적합.</li>
+<li>저자가 적지 않은 것: 라벨 절차, 표본 수, 구간, 시드, 공개 코드와 논문의 불일치, 길이에 따른 saliency 눈금 변화, saliency와 토큰 확률의 분리, 두 방법의 개별 기여의 표본 오차.</li>
+<li>환각 정의: 객체 환각(CHAIR, POPE) 중심. 속성·관계 환각, 장문 서술, 영상은 다루지 않음.</li>
+</ul>
+<h2>6. 읽은 위치 목록</h2>
+<ul>
+<li>식 1–5: 절 2.1. 식 6–7: 절 3.1. 식 8–10: 절 3.1.1. 알고리즘 1·2: 쪽 6. 표 1: 쪽 7. 표 2: 쪽 7. 표 3·그림 4: 쪽 9. 그림 6·부록 A.0.1: 쪽 14. 표 4·5, 그림 8·9·10: 쪽 16–18.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 자료</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>이 논문이 가져온 것</th>
+<th>이 논문이 더한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정보 흐름 saliency</td>
+<td>Label Words Are Anchors (Wang 외, arXiv:2305.14160)</td>
+<td>attention ⊙ 기울기로 토큰 간 정보 흐름을 재는 방식(절 1, 부록 A.2)</td>
+<td>자기회귀 생성 단계의 출력 토큰 사이로 옮김</td>
+</tr>
+<tr>
+<td>객체 환각 지표</td>
+<td>CHAIR (Rohrbach 외, arXiv:1809.02156), POPE (Li 외, arXiv:2305.10355)</td>
+<td>평가 지표</td>
+<td>토큰 수준 &quot;사람 주석&quot; 라벨(부록 B.1)</td>
+</tr>
+<tr>
+<td>attention sink</td>
+<td>StreamingLLM (arXiv:2309.17453, <code>streamingllm/</code>), Massive Activations (arXiv:2402.17762, <code>massive_activations/</code>)</td>
+<td>sink가 정보 흐름을 바꾼다는 배경(부록 A.2)</td>
+<td>시각 sink가 아니라 출력 토큰 사이의 saliency에 집중</td>
+</tr>
+<tr>
+<td>sink와 환각</td>
+<td>OPERA (CVPR 2024), DOPRA, PAI, EAH (arXiv:2411.09968, 같은 저자 그룹), TAME, FarSight, VisAttnSink(Vissink)</td>
+<td>&quot;sink 토큰에 대한 과잉 의존이 환각을 부른다&quot;는 관점. 표 1·2의 비교 대상</td>
+<td>같은 시각 sink 대신 이전 출력 토큰의 saliency 저하를 원인으로 지목</td>
+</tr>
+<tr>
+<td>디코딩 기반 완화</td>
+<td>DoLa, VCD, HALC, ICD, RITUAL, AGLA, SID, ONLY, MemVR</td>
+<td>표 1 비교</td>
+<td>SGRS는 후보 재샘플링, LocoRE는 attention 재가중</td>
+</tr>
+<tr>
+<td>후보 재샘플링</td>
+<td>Generate, but Verify (arXiv:2504.13169, REVERSE), HALC</td>
+<td>&quot;생성 중 검증으로 후보를 거른다&quot;는 발상</td>
+<td>검증 기준이 saliency</td>
+</tr>
+<tr>
+<td>LVLM 환각 탐지</td>
+<td>이 저장소의 <code>selfcheckgpt/</code>(문장 일관성), <code>semantic_uncertainty/</code>(의미 엔트로피), <code>lm_know_what_they_know/</code></td>
+<td>해당 없음(이 논문은 인용하지 않음)</td>
+<td>해당 없음. 탐지 지표의 상수 바닥 비교가 이 문헌의 표준 점검이라는 점이 03에서 쓰임</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>이 논문은 EAH(Zhang 외 2024a)와 저자 그룹이 겹칩니다</strong>(Xiaofeng Zhang, Chaochen Gu, Chen Shen, Xiaosong Yuan). EAH, DOPRA, 이 논문은 같은 그룹이 LLaVA-1.5·Qwen2-VL 위에 attention 개입을 쌓은 계열이고, 표 1에서는 EAH 36.4(EMNLP 2025)가 가장 가까운 자기 인용 기준선입니다.</li>
+<li>이 논문은 <code>lvlm_attention_sinks/</code>(2604)와 <code>eyes_wide_shut/</code>(2401)를 인용하지 않습니다(두 번째는 발표 시기상 가능했으나 환각 지표가 아닌 시각 패턴 실패).</li>
+<li>선행 환각 탐지 연구가 쓰는 점검(AUROC, 기준률, 자료 분할)을 이 논문은 쓰지 않습니다. 아래 §2에서 가까운 분석과 접점을 정리합니다.</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>접점</th>
+<th>읽는 법</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lvlm_attention_sinks/</code></td>
+<td>같은 문제(LVLM에서 attention이 몰리는 곳의 의미)를 시각 sink 쪽에서 본 논문. 개입 효과의 상수 대조, 시험 벤치마크로 고른 층 등 같은 종류의 통제 부재를 지적했음</td>
+<td>이 논문의 표 2 개선과 α·β 선택도 같은 점검 대상. 이 논문은 층(코드 <code>[6,7,8]</code>)·α·β를 어느 자료로 골랐는지 적지 않음</td>
+</tr>
+<tr>
+<td><code>eyes_wide_shut/</code></td>
+<td>MLLM의 실패를 이미지 쌍으로 분리(MMVP). 점수 격자(k/150쌍)와 선택 효과를 감사</td>
+<td>여기서도 점수 격자(CHAIR_S가 k/n인지)를 확인해 n을 역추정함(03 §3)</td>
+</tr>
+<tr>
+<td><code>selfcheckgpt/</code></td>
+<td>환각 탐지 점수를 문단 단위 사람 주석에서 AUC-PR과 기준률로 점검, 문단 군집 구간, 문단 정보만 쓰는 오라클</td>
+<td>이 논문의 표 4·그림 8은 (구간 비율은 있으나) 기준률, AUROC, 군집, 오라클이 없음. 토큰이 이미지·문장에 묶여 있으므로 유효 표본은 12,000보다 작을 것</td>
+</tr>
+<tr>
+<td><code>semantic_uncertainty/</code></td>
+<td>불확실성 점수를 AUROC로 평가하고 길이 정규화 엔트로피 같은 단순 기준선과 비교</td>
+<td>saliency 점수에도 토큰 확률·엔트로피 같은 단순 기준선이 필요</td>
+</tr>
+<tr>
+<td><code>massive_activations/</code>, <code>streamingllm/</code>, <code>attention_sink_emerges/</code></td>
+<td>sink의 출현과 해석</td>
+<td>이 논문의 saliency는 attention 가중치를 쓰므로 sink 토큰 하나가 정규화 분모를 지배할 수 있음(03 §8 참고)</td>
+</tr>
+<tr>
+<td><code>llava/</code>, <code>prismatic_vlms/</code>, <code>cambrian1/</code></td>
+<td>이 논문의 기준 모델(LLaVA-1.5)과 일반 평가</td>
+<td>표 2의 LLaVA-1.5 기준선 값이 원 논문 값과 같은지(03 §1 일부)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 공식 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td>github.com/zhangbaijin/LVLMs-Saliency, 기본 브랜치 <code>master</code>, 커밋 <code>05c0d0d</code>(2026-02-12 &quot;Add files via upload&quot;, 이력 1건), 별 70, 포크 2, 생성 2025-03-21, 마지막 push 2026-02-12</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td><strong>LICENSE 파일 없음.</strong> GitHub API의 license는 null이고 README 배지만 &quot;MIT&quot;. README 인용문 베이스는 &quot;The Fourteenth International Conference on Learning Representations, 2026&quot;, OpenReview <code>sjnErRHXf3</code></td>
+</tr>
+<tr>
+<td>저장소 크기</td>
+<td>약 154 MB(GitHub API). 대부분 <code>Qwen2.5-VL-main/</code>(예제 이미지)와 <code>data/aokvqa/validation/data-00000-of-00001.arrow</code> 60.8 MB(파일당 50 MB 초과라 받지 않음), <code>observation/</code>의 이미지 약 40장. sparse checkout으로 최상위 <code>*.py</code>, <code>*.md</code>, <code>*.pt</code>, <code>.gitignore</code>만 받음(2.9 MB)</td>
+</tr>
+<tr>
+<td>코드 구성</td>
+<td><code>demo_step1_llava.py</code>, <code>demo_step2_llava.py</code>, <code>Qwen-step1.py</code>, <code>Qwen-step2.py</code>(saliency 시각화 분석), <code>do_reject_sample.py</code>(SGRS 생성), <code>hallu_index.py</code>(사람이 준 단어의 위치 찾기), <code>modeling_llama.py</code>, <code>modeling_qwen2_vl.py</code>(attention 후크), <code>enum.py</code>, <code>Attention-Qwen.py</code></td>
+</tr>
+<tr>
+<td><strong>없는 것</strong></td>
+<td>LocoRE(식 8–10) 구현, CHAIR·POPE·MME·MM-Vet·VizWiz·ScienceQA 평가 스크립트, 표 4·그림 8·표 5를 만든 토큰 라벨과 집계 코드, 설정 파일, 결과 파일, 환경·의존성 목록</td>
+</tr>
+<tr>
+<td>코드 의존</td>
+<td>저장소 밖의 <code>/root/autodl-tmp/ClearSight/LLaVA</code>(절대 경로, <code>sys.path.append</code>), 같은 그룹의 다른 코드</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>없음. README는 세 장의 그림 링크만 가짐</td>
+</tr>
+<tr>
+<td>공개 결과</td>
+<td>없음. <code>499775_hall.pt</code>, <code>Qwen.pt</code>(수 KB)는 한 이미지의 토큰 id</td>
+</tr>
+<tr>
+<td>평가 자료</td>
+<td>이 분석에서 받지 않음. POPE(COCO val2014 500장, 질문 9,000개)와 CHAIR(COCO val2014 이미지 수는 논문에 없음)는 선행 논문의 표준 구성으로 알려져 있으나 이 논문이 쓴 구성은 확인되지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 통계 점검</h1>
+<p>입력은 논문에 인쇄된 표와 본문 수치뿐입니다(결과 파일, 문항별 로그, 토큰 라벨 모두 공개되지 않음). 계산은 <code>analysis/recompute.py</code>(numpy, 1초 미만, 메모리 11 MB)가 하고 결과는 <code>analysis/recompute_results.json</code>에 있습니다. 모델 호출, 추론, 학습, 코드 실행은 하지 않았습니다. 가정이 들어간 숫자는 가정을 같이 적습니다.</p>
+<h2>1. 표 2와 표 1의 산술</h2>
+<ul>
+<li><strong>표 2 델타 117칸</strong>(LocoRE와 SGRS+LocoRE 행, 9개 지표, 7개 모델) 중 <strong>7칸이 기준선과 방법 값의 차와 맞지 않습니다.</strong> CHAIR는 낮을수록 좋으므로 감소량으로 계산했습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델·방법</th>
+<th>지표</th>
+<th>기준선 → 값</th>
+<th>인쇄 델타</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaVA-1.5-13B SGRS+LocoRE</td>
+<td>SQA</td>
+<td>71.6 → 75.5</td>
+<td>+3.4</td>
+<td>+3.9</td>
+</tr>
+<tr>
+<td>InternVL-7B SGRS+LocoRE</td>
+<td>MM-Vet</td>
+<td>31.2 → 35.0</td>
+<td>+5.0</td>
+<td>+3.8</td>
+</tr>
+<tr>
+<td>InternVL-7B SGRS+LocoRE</td>
+<td>CHAIR_I</td>
+<td>12.4 → 7.5</td>
+<td>+3.9</td>
+<td>+4.9</td>
+</tr>
+<tr>
+<td><strong>InternVL-13B SGRS+LocoRE</strong></td>
+<td><strong>CHAIR_S</strong></td>
+<td>45.4 → 45.2</td>
+<td><strong>+3.4</strong></td>
+<td><strong>+0.2</strong></td>
+</tr>
+<tr>
+<td><strong>InternVL-13B SGRS+LocoRE</strong></td>
+<td><strong>CHAIR_I</strong></td>
+<td>12.7 → 14.0</td>
+<td><strong>+2.7(개선)</strong></td>
+<td><strong>-1.3(악화)</strong></td>
+</tr>
+<tr>
+<td>Qwen2.5-VL-7B SGRS+LocoRE</td>
+<td>POPE-R</td>
+<td>80.4 → 81.5</td>
+<td>+0.5</td>
+<td>+1.1</td>
+</tr>
+<tr>
+<td>Qwen2.5-VL-32B LocoRE</td>
+<td>LLaVAW</td>
+<td>81.2 → 82.7</td>
+<td>+0.5</td>
+<td>+1.5</td>
+</tr>
+</tbody>
+</table>
+<p>InternVL-13B의 두 칸은 오타로 보기 어렵습니다. 값(45.2, 14.0)이 기준선보다 나쁜데 델타는 큰 개선이어서, 값이 틀렸거나 델타가 다른 실행에서 왔다는 뜻입니다. 이 한 행(SGRS+LocoRE, InternVL-13B)은 표 2에서 CHAIR가 개선되지 않은 유일한 곳이고 04 C5에서 다룹니다.</p>
+<ul>
+<li><strong>표 1의 MME 합계</strong>(Exist+Count+Pos+Color = Total) 18행 중 4행이 합계와 다릅니다: DoLa 581.40 대 594.10, CCA-LLaVA 619.66 대 641.66, Vissink 631.66 대 631.33, MemVR 648.93 대 648.30. 논문 자신의 두 행(LocoRE 656.66, SGRS+LocoRE 668.33)은 맞습니다. 다른 논문에서 가져온 기준선 값의 출처가 섞였다는 뜻입니다.</li>
+<li><strong>표 1과 표 2에서 같은 방법의 같은 칸이 8곳 다릅니다</strong>(LLaVA-1.5-7B):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>지표</th>
+<th>표 1</th>
+<th>표 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VCD</td>
+<td>CHAIR_S / CHAIR_I</td>
+<td>51.0 / 14.9</td>
+<td>46.8 / 13.2</td>
+</tr>
+<tr>
+<td>OPERA</td>
+<td>CHAIR_S / CHAIR_I</td>
+<td>47.0 / 14.6</td>
+<td>45.2 / 12.7</td>
+</tr>
+<tr>
+<td>SID</td>
+<td>CHAIR_I</td>
+<td>12.2</td>
+<td>14.0</td>
+</tr>
+<tr>
+<td>Vissink</td>
+<td>POPE F1 / Acc</td>
+<td>86.0 / 86.5</td>
+<td>84.9 / 85.8</td>
+</tr>
+<tr>
+<td>LocoRE</td>
+<td>CHAIR_I</td>
+<td><strong>11.2</strong></td>
+<td><strong>10.2</strong>(표 3도 10.2)</td>
+</tr>
+</tbody>
+</table>
+<p>논문 자신의 방법인 LocoRE의 CHAIR_I가 표 1(11.2)과 표 2·표 3(10.2)에서 다릅니다. 표 2의 델타 +3.7은 13.9-10.2에서 나온 값이라 10.2가 맞고 표 1의 11.2가 오타일 가능성이 큽니다.</p>
+<ul>
+<li><strong>표 1과 표 2의 기준선이 다릅니다.</strong> 표 1의 &quot;Beam Search&quot;는 CHAIR_S 51.0, 표 2의 LLaVA-1.5-7B는 48.0이고 델타는 48.0 기준입니다. 본문의 &quot;CHAIR 28.3% 감소&quot;는 어느 쪽과도 맞지 않습니다: (48.0-35.6)/48.0 = 25.8%, (51.0-35.6)/51.0 = 30.2%(CHAIR_I는 (13.9-8.2)/13.9 = 41.0%). Qwen2-VL의 22.8%는 (25.0-19.3)/25.0 = 22.8%로 맞습니다.</li>
+<li><strong>본문 권장값이 표와 모순입니다.</strong> 절 4.5는 &quot;α=0.6, β=1.2를 권장&quot;하지만 표 3은 β=1.0에서 POPE F1이 87.0에서 60.3으로 붕괴합니다. 같은 절의 다른 문장은 β=0.15입니다. 지연 30.8 → 41.2 ms/token은 +33.8%로 &quot;33%&quot;와 맞습니다.</li>
+<li><strong>LLaVA-1.5 기준선의 출처.</strong> 표 2의 LLaVA-1.5-7B와 13B는 LLaVA-Bench 값이 같은 72.5입니다. 이 저장소의 <code>llava/</code> 분석이 인용하는 LLaVA-1.5 값 가운데 13B의 MM-Vet 36.1은 일치하지만 7B는 30.5 대 31.1로 다르므로(재측정으로 보임), 기준선은 저자가 다시 돌린 값으로 읽고 원 논문 값과 같다고 인용하지 않습니다. 평가 하네스와 디코딩 설정이 적혀 있지 않아 같은 설정인지 확인되지 않습니다.</li>
+<li>표 1의 LocoRE와 SGRS+LocoRE 행은 CHAIR 평균 길이(98.2)와 Recall(75.4)이 소수 첫째 자리까지 같고 MME Count(158.33), Color(175.00)도 같은데 CHAIR_S와 CHAIR_I는 크게 다릅니다(38.4/11.2 대 35.6/8.2). SGRS가 환각 토큰을 다른 토큰으로 바꾸면서 길이와 재현율을 그대로 둘 수는 있으나, 두 행의 지표가 일부 복사된 것일 가능성을 배제하지 못합니다(낮은 확신, 원자료 없이는 구분 불가).</li>
+</ul>
+<h2>2. 이 표가 가정하는 표본 수</h2>
+<p>논문은 CHAIR 이미지 수, POPE 문항 수, MME 구성을 적지 않습니다. 아래 계산은 가정을 명시합니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>가정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CHAIR</td>
+<td>500장(선행 논문 OPERA 프로토콜) 또는 1,000장. 한 문장(캡션)이 1 표본, CHAIR_S = k/n</td>
+<td>03 §3의 격자 검사</td>
+</tr>
+<tr>
+<td>POPE</td>
+<td>COCO 500장 x 6질문 x 3분할 = 9,000문항, 정확도 Acc 열</td>
+<td>표준 구성. 이 논문의 Table 2는 &quot;POPE-R / F1 / A&quot;로 R과 A가 무엇인지 적지 않음</td>
+</tr>
+<tr>
+<td>MME</td>
+<td>하위과제 4개, 각 30장 x 2질문 = 60문항</td>
+<td>MME 공식 구성(확인 필요)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. CHAIR_S 값의 격자로 n 역추정</h2>
+<p>CHAIR_S가 k/n이면 n=500일 때 모든 값이 0.2의 배수여야 합니다. 논문 자신의 값 중 <strong>19.3, 23.5(Qwen2-VL)</strong> 이 0.2의 배수가 아니고, 표 1의 다른 논문 값도 <strong>46.3(DOPRA), 41.3(TAME), 35.3(Reverse-VLM)</strong> 이 아닙니다. 따라서 (a) CHAIR 이미지 수가 500이 아니거나(1,000이면 0.1 배수로 모두 가능), (b) 평균·재스케일된 값이 섞였거나, (c) 다른 논문에서 가져온 값이 섞였습니다. 이 점은 아래 구간 계산이 n=500과 n=1000 두 경우를 모두 보이는 이유입니다. 논문이 n을 적지 않으므로 어느 쪽인지 결정할 수 없습니다.</p>
+<h2>4. 개선의 표본 오차 (표 2의 13개 비교)</h2>
+<p>항목 수준 상관 ρ를 모르므로 독립(ρ=0, 가장 보수적)과 짝지음(ρ=0.5) 두 경우를 봅니다. ρ=0.5는 같은 이미지에 기준선과 개선 방법이 비슷하게 반응한다는 가정이며, 실제 값은 문항별 결과 없이는 모릅니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표, 가정</th>
+<th>13개 중 p&lt;0.05</th>
+<th>Holm 보정 후 유의</th>
+<th>Holm 후에도 구분 안 되는 비교</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CHAIR_S, n=500, ρ=0</td>
+<td>7</td>
+<td><strong>3</strong></td>
+<td>10개</td>
+</tr>
+<tr>
+<td>CHAIR_S, n=500, ρ=0.5</td>
+<td>8</td>
+<td>7</td>
+<td>6개</td>
+</tr>
+<tr>
+<td>CHAIR_S, n=1000, ρ=0</td>
+<td>8</td>
+<td>7</td>
+<td>6개</td>
+</tr>
+<tr>
+<td>CHAIR_S, n=1000, ρ=0.5</td>
+<td>9</td>
+<td>8</td>
+<td>5개</td>
+</tr>
+<tr>
+<td>POPE-A, n=9000, ρ=0</td>
+<td>7</td>
+<td>5</td>
+<td>8개</td>
+</tr>
+<tr>
+<td>POPE-A, n=9000, ρ=0.5</td>
+<td>7</td>
+<td>7</td>
+<td>6개</td>
+</tr>
+<tr>
+<td>POPE-A, n=3000(분할 하나), ρ=0</td>
+<td>3</td>
+<td>2</td>
+<td>11개</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>어떤 가정에서도 유의한 것</strong>: CHAIR_S는 LLaVA-1.5-7B의 +LocoRE와 +SGRS+LocoRE(-9.6, -12.4%p), InternVL-7B의 +SGRS+LocoRE(-12.2%p). POPE-A는 LLaVA-1.5-7B의 두 행(+3.3, +3.5)만 분할 하나(3,000) 가정에서도 유의합니다.</li>
+<li><strong>어떤 가정에서도 구분되지 않는 것</strong>(CHAIR_S): LLaVA-1.5-13B +LocoRE(-3.4), Qwen2-VL-7B +LocoRE(-1.5), Qwen2.5-VL-32B +LocoRE(-1.8), InternVL-13B +LocoRE(-1.8)와 +SGRS+LocoRE(-0.2). 표 2의 &quot;큰 모델일수록 이득이 작다&quot;는 경향은 구간 폭 안에 있습니다.</li>
+<li>최소 검출 차이(검정력 80%, 양측 0.05, ρ=0.5): CHAIR_S p=0.40에서 n=500이면 6.1%p, n=1000이면 4.3%p. POPE Acc p=0.85에서 n=9000이면 1.05%p, 분할 하나(3,000)이면 1.8%p. 표 2의 POPE 델타 대부분(0.2–1.9)은 이 한계 근처나 아래입니다.</li>
+<li><strong>시드·반복이 없고 디코딩 설정이 적혀 있지 않습니다.</strong> SGRS는 top-K에서 다항 표집(<code>torch.multinomial</code>)을 쓰는 코드라 시드에 따라 결과가 달라지는데, 논문은 한 번의 값만 보고합니다(표 1–3).</li>
+<li><strong>MME(표 1)</strong>: SGRS+LocoRE 668.33 대 빔 565.34는 +103입니다. 하위과제 60문항을 가정한 근사 표준오차는 약 29(독립 가정, 점수 ≈ 200 x 정답률이라 acc+의 분산은 더 큼)입니다. 이득의 방향은 표본 오차 위이지만(z 약 3.5) 세부 순위(MemVR 648.30 대 LocoRE 656.66의 8점 차)는 구분되지 않습니다.</li>
+</ul>
+<h2>5. SGRS와 LocoRE의 개별 기여 (표 3)</h2>
+<p>LLaVA-1.5-7B의 CHAIR_S: 기준선 48.0, LocoRE만 38.4, <strong>SGRS만(α=0.6, β=0) 36.5</strong>, 둘 다 35.6. POPE F1: SGRS만 86.9, 둘 다 87.0.</p>
+<ul>
+<li>SGRS만 대 둘 다: 0.9%p 차이, z = 0.42(n=500, ρ=0.5)/0.59(n=1000). <strong>LocoRE를 SGRS 위에 더하는 이득은 구분되지 않습니다.</strong> POPE F1의 차는 0.1입니다.</li>
+<li>LocoRE만 대 둘 다: 2.8%p, z = 1.30/1.83. 경계선입니다.</li>
+<li>본문의 &quot;SGRS 단독이 개선의 대부분이고 LocoRE가 더 얹는다(POPE F1 85.4 → 86.9)&quot;에서 86.9는 SGRS 단독 값(86.9)과 LocoRE 단독 값(86.9)이 같습니다. LocoRE가 SGRS 위에 얹는 POPE F1은 +0.1입니다.</li>
+<li>저자의 틀(&quot;SGRS는 문지기, LocoRE는 안정화, 서로 보완&quot;)은 이 표로 확인되지 않습니다. 반면 SGRS 단독 36.5가 가장 큰 기여이므로, 04 D1(SGRS 구현의 saliency 항이 0일 가능성)이 맞다면 표 3의 SGRS 효과가 saliency 때문이라는 해석이 약해집니다(코드 미실행이라 가설).</li>
+</ul>
+<h2>6. 탐지 근거: 표 4와 그림 8(b) (핵심 점검)</h2>
+<p>논문이 &quot;saliency가 환각 신호&quot;라는 주장(P1)을 지지하는 정량 증거는 부록 B.1의 두 가지뿐입니다.</p>
+<table>
+<thead>
+<tr>
+<th>있는 것</th>
+<th>없는 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>토큰 약 12,000개, 세 모델(LLaVA, Qwen2-VL, InternVL-7B), 라벨은 &quot;human annotation&quot;</td>
+<td>환각 토큰 수·비율, 주석자 수, 지침, 일치도(κ), 라벨이 CHAIR·POPE의 어느 출력에서 나왔는지</td>
+</tr>
+<tr>
+<td>평균 ± 표준편차(표 4), 10구간별 환각률(그림 8(b))</td>
+<td><strong>AUROC, AUPRC, 구간, 통계 검정(표 4가 &quot;statistically significant&quot;라고만 씀)</strong></td>
+</tr>
+<tr>
+<td></td>
+<td><strong>상수 바닥과의 비교</strong>(기준률 대비 AUPRC, 위치만 쓰는 지표, 토큰 확률·엔트로피, 길이)</td>
+</tr>
+<tr>
+<td></td>
+<td>이미지·문장 단위 군집 보정(토큰이 같은 캡션에 묶임)</td>
+</tr>
+</tbody>
+</table>
+<h3>6.1 표 4의 평균·표준편차가 함의하는 변별력</h3>
+<p>정규 근사를 놓고 정답 토큰 평균 μc ± σc, 환각 토큰 μh ± σh에서 AUROC = Φ((μc-μh)/√(σc²+σh²))를 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>Cohen d</th>
+<th>정규 가정 AUROC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaVA-1.5-7B (0.472±0.136 / 0.193±0.087)</td>
+<td>2.44</td>
+<td>0.958</td>
+</tr>
+<tr>
+<td>Qwen2-VL-7B (0.664±0.158 / 0.355±0.103)</td>
+<td>2.32</td>
+<td>0.949</td>
+</tr>
+<tr>
+<td>InternVL-7B (0.508±0.124 / 0.224±0.095)</td>
+<td>2.57</td>
+<td>0.965</td>
+</tr>
+</tbody>
+</table>
+<p>토큰 수준 환각 탐지에서 AUROC 0.95 이상은 단순 지표(토큰 확률, 엔트로피)가 보통 내는 값으로 알려진 범위(대개 0.7–0.9대, 이 저장소의 분석에서 확인한 값은 아님)보다 높아 보여, 그대로 믿기보다 <strong>라벨 절차와 표본 구성을 먼저 확인할 값</strong>입니다. 표본 수와 환각 비율이 공개되지 않아 구간도 낼 수 없습니다. 상수 바닥은 AUROC 0.5이지만 환각이 드문 자연 분포에서는 AUPRC의 바닥이 기준률(수 %)이라 AUROC만으로는 쓸모를 판단할 수 없습니다.</p>
+<h3>6.2 표 4와 그림 8(b)의 정합</h3>
+<ul>
+<li>그림 8(b)는 saliency [0.9, 1.0] 구간에서도 환각률이 18–28%라고 적습니다. 그런데 표 4의 평균·표준편차를 정규로 두면 환각 토큰이 0.9 이상일 확률은 LLaVA 2e-16, Qwen2-VL 6e-8, InternVL 6e-13입니다(<code>own_table4_density.png</code>). 반면 정답 토큰은 LLaVA 0.08%, Qwen2-VL 6.8%가 이 구간에 있습니다. 환각 토큰의 상당수가 이 구간에 있어야 환각률 18–28%가 되므로, <strong>두 표현은 정규 근사와 함께 성립하지 않습니다.</strong> 분포가 매우 두꺼운 꼬리이거나 두 그림이 다른 양(예: 표 4는 직전 토큰 하나, 그림 8은 다른 집계)이거나 구간이 정규화 방식이 달라야 합니다.</li>
+<li>구간별 환각률은 기준률(π)을 모르면 해석할 수 없습니다. 구간별 환각률 p_b = π f_h/(π f_h + (1-π) f_c)이므로 최하위 구간(72%)과 최상위 구간(23%)에서 환각/정답 밀도비는 π=0.1일 때 각각 23, 2.7입니다. 즉 π=0.1이면 환각 토큰의 밀도가 <strong>최상위 구간에서 정답 토큰의 2.7배</strong>여야 합니다. 구간 환각률이 모든 구간에서 18% 이상이므로 표본의 환각 비율도 18% 이상입니다. 자연 분포의 토큰 환각 비율(CHAIR_I 약 14%는 언급된 객체 중 비율이고 토큰 전체에서는 훨씬 낮음)보다 높아 표본이 환각 쪽으로 균형 조정되었다고 보이지만 논문에 서술이 없습니다. 균형 표본이면 AUROC는 그대로 읽히지만 정밀도·재현율은 자연 분포와 다릅니다.</li>
+<li><strong>POPE 출력은 정의상 직전 출력 토큰이 없습니다.</strong> 표 4의 saliency는 &quot;직전 출력 토큰에서 현재 토큰으로&quot;인데 POPE의 답은 첫 토큰(Yes/No)이라 직전 출력 토큰이 없습니다. 12,000 토큰에 POPE가 포함되었다고 적으므로(부록 B.1) 이 칸이 어떻게 계산되었는지(프롬프트의 마지막 토큰? 다른 정의?)는 설명이 없습니다. 공식 코드에서도 이전 출력이 없으면 saliency를 1.0으로 둡니다(<code>layer_sal = 1.0</code>, 04 D1).</li>
+<li><strong>환각 라벨의 출처가 사례 수준에서도 불분명합니다.</strong> 공식 분석 스크립트(<code>demo_step1_llava.py</code>)의 <code>word</code>는 사람이 손으로 지정하는 단어이고, 저장소의 관찰 이미지는 COCO 14장입니다. 12,000 토큰 라벨을 만든 파이프라인은 공개되지 않았습니다.</li>
+</ul>
+<h2>7. 상수 바닥과 단순 기준선 (제안, 이 맥에서 못 함)</h2>
+<p>아래는 후속 재현 제안으로 넘기는 점검입니다. 자료 없이는 계산하지 못했습니다.</p>
+<ol>
+<li><strong>위치 기준선:</strong> 환각 토큰이 캡션 뒤쪽에 몰리면 출력 위치만으로 AUROC가 0.5를 넘습니다(CHAIR에서 환각은 보통 후반부에 많음). saliency가 위치와 같은 정보를 담는지는 §8과 같이 위치를 통제한 부분 AUROC로 확인해야 합니다.</li>
+<li><strong>토큰 확률·엔트로피:</strong> 손실이 −log p(token)이라 saliency의 기울기가 토큰 확률의 함수입니다. 선행 연구에서 토큰 수준 환각 탐지의 기준선인 확률·엔트로피를 이기는지 봐야 합니다(<code>semantic_uncertainty/</code>가 길이 정규화 엔트로피를 이 역할로 썼음).</li>
+<li><strong>라벨 셔플·기준률 AUPRC 바닥.</strong></li>
+</ol>
+<h2>8. saliency 눈금의 길이 의존 (식 5–6)</h2>
+<p>식 5는 행 방향 ℓ2 정규화이고(코드는 마지막 차원, <code>torch.norm(dim=-1)</code>), 식 6은 J 위치의 평균입니다. 한 행을 ℓ2 정규화하면 코시-슈바르츠로 J 위치 평균은 1/√|J| 이하입니다.</p>
+<p>| |J| | 1 | 2 | 5 | 10 | 25 | 50 | 100 |
+|---|---|---|---|---|---|---|---|
+| 평균의 상한 | 1.000 | 0.707 | 0.447 | 0.316 | 0.200 | 0.141 | 0.100 |</p>
+<ul>
+<li>표 4의 정답 토큰 평균 0.472, 0.664, 0.508은 |J|=1(직전 토큰 하나)일 때만 가능한 값입니다. 식 6의 S(c)(J 전체 평균)는 출력이 길어질수록 같은 눈금에서 상한이 줄어들어, &quot;saliency가 거리에 따라 감쇠한다&quot;(그림 2)와 &quot;후반 토큰의 saliency가 낮다&quot;는 부분적으로 정규화 때문일 수 있습니다. 환각이 후반에 많다는 위치 효과와 겹쳐 분리되지 않습니다.</li>
+<li>SGRS의 문턱 τ가 &quot;최근 W개 수락 토큰의 saliency 평균&quot;이라 눈금 감소는 상쇄되지만, J의 크기가 후보마다 같으므로 효과는 상대 비교에만 쓰입니다. 코드는 J 시작을 <code>SysL+ImgL</code>로 두어 <strong>프롬프트의 텍스트(질문과 &quot;ASSISTANT:&quot;) 토큰도 J에 들어갑니다</strong>(논문은 &quot;출력 토큰&quot;이라 부름). 같은 이유로 LocoRE의 γ_j 창도 첫 생성 토큰에서는 프롬프트 끝 토큰들에 걸립니다. POPE 같은 한 토큰 답에서 LocoRE의 효과는 &quot;출력 일관성&quot;이 아니라 프롬프트 말미 attention 증폭입니다(코드가 없어 확인 불가).</li>
+<li>sink 한 토큰이 행의 ℓ2 노름을 지배하면 다른 위치의 정규화 값이 0에 가까워집니다(<code>massive_activations/</code>, <code>attention_sink_emerges/</code>의 배경). 논문은 saliency에서 sink 토큰을 제외하는지 적지 않았습니다.</li>
+</ul>
+<h2>9. 개입 실험 (표 5)</h2>
+<p>LLaVA-1.5-7B에서 &quot;saliency &gt; 0.45인 정답 토큰&quot;을 골라 생성 뒤 그 saliency에 r(1.0–0.2)을 곱하자 CHAIR_S가 35.6 → 37.9, 42.1, 47.8, 56.0, POPE F1이 87.0 → 83.0으로 단조롭게 나빠집니다.</p>
+<ul>
+<li>출발점이 SGRS+LocoRE 설정(35.6/87.0/87.5)입니다. 개입 r=0.4에서 CHAIR_S 47.8은 개입 없는 기준선 48.0과 같고, r=0.2에서 56.0은 기준선보다 8.0%p 나쁩니다. 즉 &quot;saliency를 줄이면 이득이 사라진다&quot;는 읽기와 &quot;개입 자체가 모델을 망가뜨린다&quot;가 구분되지 않습니다.</li>
+<li><strong>통제가 없습니다.</strong> 무작위로 고른 같은 수의 토큰, 낮은 saliency 토큰, 시각 토큰에 같은 배율을 곱한 대조가 없어 &quot;saliency 저하의 인과 효과&quot;라는 주장(P6)은 표 5로 지지되지 않습니다. &quot;saliency 출력을 곱한다&quot;는 연산이 모델의 어느 텐서를 바꾸는지(attention? 기울기? 계산 뒤 값?)도 적혀 있지 않습니다. 개입 대상을 &quot;saliency &gt; 0.45&quot;로 선택해 평균으로의 회귀가 섞일 수 있습니다.</li>
+<li>r=1.0 행은 표 3의 SGRS+LocoRE 행과 같아 같은 실험 틀에서 나온 값입니다. 단일 실행입니다.</li>
+</ul>
+<h2>10. 지연 산술 (식·계산량 검산)</h2>
+<p>공개 코드의 SGRS(<code>do_reject_sample.py</code>)는 후보 c마다 <code>use_cache=False</code>로 전체 시퀀스를 다시 전방 계산하고 목표 층의 attention에 대한 손실의 기울기를 구합니다.</p>
+<ul>
+<li>LLaVA-1.5-7B(LLaMA 비임베딩 6.5e9 파라미터), 시퀀스 T = 시스템 35 + 이미지 576 + 프롬프트 약 60 + 이미 생성한 출력 약 80 = 751(가정). 전방 2·N·T ≈ 9.8 TFLOP.</li>
+<li>목표 층 8(0 기준) 이후 24층으로만 역전파하고 활성값 기울기만 구하면 약 0.72배 = 7.0 TFLOP. <strong>후보 하나당 약 16.8 TFLOP</strong>.</li>
+<li>A100(fp16 밀집 312 TFLOP/s)에서 이론 하한은 후보 하나에 54 ms(이용률 100%), 현실적인 50%에서 108 ms입니다. H100(989 TFLOP/s)에서 17 ms(100%), 34 ms(50%)입니다. 논문이 보고한 SGRS 토큰당 지연(α=0.6에서 30.8 ms, α=0.9에서 41.2 ms)은 후보 하나만 평가한다는 가정에서도 <strong>A100에서는 불가능하고 H100에서 이용률 약 55%를 요구</strong>합니다(545 TFLOP/s가 필요). 후보를 최대 3번 다시 뽑고 모두 거부되면 나머지 후보까지 계산하는 코드에서 평균 후보 수는 1을 넘습니다.</li>
+<li>따라서 부록 A의 &quot;SGRS +30–40% 지연&quot;은 공개 코드 경로를 측정한 값이 아닐 가능성이 큽니다. 측정 하드웨어·배치·구현은 논문에 없습니다(<code>own_latency_floor.png</code>). 이 산술은 하한이고 가정(T, 역전파 범위, fp16 밀집 최고치)이 있어 &quot;코드 경로에서 측정했다면 불가능&quot;이라는 조건부 서술로만 씁니다.</li>
+</ul>
+<h2>11. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 델타 산술</td>
+<td>117칸 중 7칸 불일치(InternVL-13B의 두 칸은 부호가 반대)</td>
+</tr>
+<tr>
+<td>표 1 MME 합계</td>
+<td>18행 중 4행 불일치</td>
+</tr>
+<tr>
+<td>표 1 대 표 2</td>
+<td>같은 방법 8칸이 다름(LocoRE의 CHAIR_I 11.2 대 10.2 포함)</td>
+</tr>
+<tr>
+<td>CHAIR n</td>
+<td>19.3, 23.5 때문에 n=500 불가. n=1000 가정이면 모두 가능</td>
+</tr>
+<tr>
+<td>CHAIR_S 개선 유의성</td>
+<td>13개 중 5–10개가 구간 안(가정에 따라)</td>
+</tr>
+<tr>
+<td>POPE 개선</td>
+<td>n=9000에서 7/13 유의, 분할 하나(3,000)이면 3/13</td>
+</tr>
+<tr>
+<td>SGRS 위 LocoRE</td>
+<td>구분 불가(z 0.4–0.6)</td>
+</tr>
+<tr>
+<td>탐지 근거</td>
+<td>AUROC·구간·기준선 없음. 표 4와 그림 8(b)는 정규 근사에서 정합하지 않음</td>
+</tr>
+<tr>
+<td>환각 라벨</td>
+<td>사람 주석이라 적었으나 절차·수·일치도 없음</td>
+</tr>
+<tr>
+<td>지연</td>
+<td>공개 코드 경로면 보고 값과 모순(하한 산술)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>zhangbaijin/LVLMs-Saliency</code>(커밋 <code>05c0d0d</code>, 2026-02-12, 이력 1건)를 <strong>정적으로만</strong> 읽었습니다(<code>repo/</code>에 sparse checkout, 최상위 <code>*.py</code>·<code>*.md</code>·<code>*.pt</code> 2.9 MB). 실행, 설치, 모델 호출은 하지 않았습니다. 아래 D1·D5의 &quot;0이 된다&quot;는 인과 구조에서 나온 논증이고 실행으로 확인한 것이 아니므로, 작은 무작위 초기화 모델로 확인하도록 후속 재현으로 제안합니다.</p>
+<h2>1. 논문 대 코드 차이 D1–D10</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>SGRS: 후보 c의 saliency S(c)가 문턱 τ보다 낮으면 거부(식 6–7, 알고리즘 1 5–10행)</td>
+<td><code>do_reject_sample.py</code>의 <code>compute_candidate_saliency</code>는 후보를 시퀀스 끝에 붙여(길이 T) 전체를 전방 계산한 뒤 **손실을 <code>logits[:, -2, :]</code>(후보를 예측하는 위치 T-2)에서 만들고, saliency는 후보 자신의 행 <code>q_idx = T-1</code>**에서 읽는다</td>
+<td>인과 마스크 때문에 위치 T-2의 로짓은 attention 행 T-1에 의존하지 않으므로 <strong>행 T-1에 대한 손실의 기울기는 정확히 0</strong>으로 읽힌다. 그러면 모든 후보의 S(c)=0, τ=α·0=0이고 <code>sal &gt;= tau</code>가 항상 참이라 <strong>첫 번째로 뽑은 후보가 항상 수락</strong>된다. 코드대로면 SGRS는 top-5에서 확률 비례로 표집하는 것(<code>torch.multinomial</code>)이 된다. 정적 논증이고 미실행이다. 맞다면 표 3의 &quot;SGRS 단독 -11.5%p CHAIR_S&quot;는 saliency 때문이 아니다(후속 재현 제안)</td>
+</tr>
+<tr>
+<td>D1b</td>
+<td>이전 출력이 없으면 해당 층 saliency를 정의하지 않음(언급 없음)</td>
+<td><code>J_start &gt;= J_end_excl</code>이면 <code>layer_sal = 1.0</code></td>
+<td>첫 생성 토큰(POPE의 Yes/No 답 등)은 saliency가 상수 1.0이라 SGRS가 아무것도 거르지 않는다. 문턱도 0.0(<code>len(accepted_sals)==0</code>)이다</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>LocoRE: 식 8–10, 알고리즘 2. 표 1·2·3의 대부분이 이 방법</td>
+<td><strong>구현이 저장소에 없다</strong>(<code>locore</code>, <code>gamma</code>, <code>beta</code>, <code>window</code> 검색 결과 없음). <code>modeling_llama.py</code>·<code>modeling_qwen2_vl.py</code>는 <code>AttentionAdapter</code>(attention에 상수 1 텐서를 곱해 기울기를 받는 후크)만 둔다</td>
+<td>표 1·2의 LocoRE 수치(CHAIR_S 38.4 등)와 헤드라인 주장은 저장소로 확인할 수 없다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 4: S = tril(A ⊙ ∇A), 식 5: 헤드 평균 뒤 ℓ2 정규화</td>
+<td><code>abs(attn * grad)</code>, 행 방향(<code>dim=-1</code>) ℓ2 정규화(SGRS). 분석 스크립트는 헤드 평균 뒤 min-max 정규화와 <code>log_normalize</code>까지 씀</td>
+<td>부호를 버리면 기울기 방향 정보가 사라진다(양·음의 기여가 상쇄되는 것이 아니라 모두 &quot;중요&quot;로 셈). 논문의 식은 같은 양이 아니다</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>시각화 그림 1·2·5(층 평균 saliency 맵)</td>
+<td><code>demo_step1_llava.py</code>, <code>Qwen-step2.py</code> 등은 층 l을 도는 루프 안에서 <strong><code>model.model.layers[0].self_attn.attention_dapter.params.grad[0,h]</code>를 매번 쓴다</strong>(층 인덱스 l이 아니라 0)</td>
+<td>층 l의 attention에 <strong>층 0의 기울기</strong>를 곱한 맵이 된다(정적 읽기). 층 평균 그림의 해석(층별 정보 흐름)이 코드에서는 성립하지 않는다</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>분석: 환각 토큰의 정답 라벨로 손실을 만듦</td>
+<td><code>max_new_tokens=1</code>, 손으로 지정한 <code>word</code>와 저장된 접두사(<code>*_hall.pt</code>)로 한 토큰의 교차 엔트로피를 역전파. 관찰 이미지는 COCO 14장(<code>observation/</code>)</td>
+<td>12,000 토큰의 라벨과 집계(표 4, 그림 8)를 만든 코드가 없다</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>목표 층 &quot;middle-to-deep&quot;(절 3.1)</td>
+<td>기본 <code>--sgrs_target_layers [6,7,8]</code>(32층 중 7–9번째, 앞쪽 3분의 1)</td>
+<td>논문의 서술과 기본값이 다르다. 어느 자료로 골랐는지 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>J = 이전 <strong>출력</strong> 토큰(식 6, 알고리즘 2)</td>
+<td><code>J_start = sys_token_len + img_token_len</code>이라 <strong>프롬프트 질문 텍스트와 &quot;ASSISTANT:&quot;가 J에 포함</strong></td>
+<td>첫 몇 토큰에서는 J가 거의 프롬프트다. LocoRE의 창도 같은 정의라면 프롬프트 말미에 걸린다(코드 없음)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>하이퍼파라미터 K, R, ws, W</td>
+<td>코드 기본 K=5, R=3, W=5, α=0.6. ws는 코드에 없음. 본문은 β=0.15(LLaVA)/0.20(Qwen)과 &quot;β=1.2 권장&quot;을 함께 적음</td>
+<td>논문 본문에서 K, R, ws, W 값을 알 수 없다</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>디코딩: 표 1의 기준선 &quot;Beam Search&quot; 대 표 2의 LLaVA 기준선(48.0)</td>
+<td>SGRS는 top-K 다항 표집, 시드 고정 없음, <code>--temperature</code>는 &quot;SGRS에서 미사용&quot;. 기준선 스크립트 없음</td>
+<td>SGRS는 확률적이다. 기준선(빔 또는 탐욕)과 표집을 구분하지 않으면 개선이 표집 설정과 섞인다. 반복·시드 분산이 보고되지 않음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>평가: CHAIR, POPE, MME, MM-Vet, VizWiz, SQA, LLaVA-Bench</td>
+<td><strong>평가 스크립트, 결과 파일, 설정, 의존성 목록이 없다.</strong> 경로가 <code>/root/autodl-tmp/ClearSight/LLaVA</code>로 하드코딩됨. LICENSE 파일 없음(README 배지만 MIT)</td>
+<td>표 1–3은 공개물로 재현되지 않는다. 라이선스가 명시되지 않아 게시본에 코드를 넣지 않는다</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 검증 C1–C8</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>환각 토큰은 이전 출력 토큰 saliency가 낮다(표 4, 그림 8)</td>
+<td>평균·표준편차는 큰 분리(d 2.3–2.6, 정규 AUROC 0.95–0.97)를 보이나 표본 수·환각 비율·라벨 절차·구간·기준선 없음. 표 4와 그림 8(b)가 정규 근사에서 정합하지 않음(03 §6). 정규화·위치와 겹침(03 §8)</td>
+<td><strong>미확인</strong>(방향은 일관, 크기는 근거 부족)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>saliency가 attention보다 환각 구분에 낫다(그림 1)</td>
+<td>정성적 한 사례. attention 대 saliency의 정량 비교 없음</td>
+<td><strong>미확인</strong></td>
+</tr>
+<tr>
+<td>C3</td>
+<td>SGRS가 환각을 줄인다(표 3, 알고리즘 1)</td>
+<td>SGRS 단독 CHAIR_S 36.5 대 48.0(z 약 3.7, n=500 독립). 그러나 공개 코드의 saliency 항이 0으로 읽혀 메커니즘 귀속 불가(D1), 표집 효과와 분리 안 됨(D9)</td>
+<td><strong>부분</strong>(표 값은 표본 오차 위, 메커니즘은 미확인)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>LocoRE가 일반 LVLM에서 환각을 줄이고 일반 성능을 유지(표 1·2)</td>
+<td>코드 없음(D2). LLaVA-7B, InternVL-7B에서는 구간 위, 13B·Qwen2-VL·Qwen2.5-32B에서는 구분 불가(03 §4)</td>
+<td><strong>부분</strong>(모델별로 다름, 재현 불가)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>SGRS+LocoRE가 모든 모델에서 개선(표 2)</td>
+<td><strong>InternVL-13B는 CHAIR_S 45.4 → 45.2(+0.2), CHAIR_I 12.7 → 14.0(악화)인데 델타는 +3.4, +2.7로 인쇄</strong>(03 §1). 표 2 델타 117칸 중 7칸 불일치</td>
+<td><strong>반박</strong>(해당 행)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>두 방법이 서로 보완한다(절 1, 4.5)</td>
+<td>SGRS 위 LocoRE의 추가 이득은 z 0.4–0.6, POPE F1 +0.1(03 §5)</td>
+<td><strong>미확인</strong></td>
+</tr>
+<tr>
+<td>C7</td>
+<td>saliency 저하가 환각을 <strong>인과적으로</strong> 일으킨다(표 5)</td>
+<td>통제 없는 단일 실행, 개입 연산 미정의, 출발점이 완화 설정(03 §9)</td>
+<td><strong>미확인</strong>(방향은 일관)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>SGRS +30–40%, LocoRE +2% 지연(부록 A.0.1, 그림 6)</td>
+<td>공개 코드 경로의 연산량 하한이 A100에서 보고 지연의 1.7배, H100에서 이용률 55% 필요(03 §10). LocoRE의 2%는 구현이 없어 확인 불가</td>
+<td><strong>미확인</strong>(코드 경로라면 모순)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용할 때 쓰이는 판정</h2>
+<ul>
+<li>쓸 수 있는 것: 표에 인쇄된 값 자체(단, 표 2의 7칸과 표 1·표 2 불일치는 제외하고 인용 시 출처 표시), 저자가 적은 한계(그림 9의 고 saliency 환각).</li>
+<li>쓰면 안 되는 것: &quot;saliency는 환각의 신뢰할 만한 탐지기다&quot;(AUROC·기준선 없음), &quot;인과적으로 입증됐다&quot;(표 5), &quot;SGRS는 saliency 기반 거름이다&quot;(D1이 맞다면), &quot;LocoRE는 2% 지연으로 재현 가능&quot;(코드 없음).</li>
+</ul>
+</section></body></html>
