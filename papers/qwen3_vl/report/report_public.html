@@ -1,0 +1,2041 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen3-VL 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Qwen3-VL Technical Report (arXiv:2511.21631) 분석 리포트</h1>
+<p class="meta">Qwen3-VL Technical Report · Qwen Team · arXiv v2 (2025-11-27) · 기술 보고서(학회 표기 없음) · 공식 코드: QwenLM/Qwen3-VL(Apache-2.0) · 분석일 2026-12-25 · 논문 라이선스 arXiv 비독점 배포(논문 그림은 공개본에 넣지 않음)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>Qwen2.5-VL 대비 바뀐 요소 16개 중 보고서 안에서 효과를 따로 잰 것은 3개뿐입니다</strong>(DeepStack 표 12, ViT 표 11, 영상 needle 그림 3). 인터리브 MRoPE, 텍스트 타임스탬프, 제곱근 손실, 256K 단계, 학습 데이터 개편에는 절제가 없습니다 (<code>01</code> §3).</li>
+<li><strong>DeepStack 절제는 평균 +1.27(시험 표본 오차만으로 z=2.9)이지만 개별 벤치마크는 DocVQA 하나만 z&gt;2이고, 단일 실행이며 병합기 증가를 통제하지 않았습니다.</strong> 8B에서 추가 파라미터 1.4%, 시각 토큰당 FLOPs 1.7%입니다 (<code>03</code> §2.4, §4.1).</li>
+<li><strong>영상 평가 토큰 예산이 Qwen2.5-VL 보고서의 9.1배(224K 대 24,576), 프레임 2.67배이고 공식 평가 스크립트의 설정은 논문보다 11.9배 적습니다.</strong> &quot;8B가 Qwen2.5-VL-72B와 영상에서 경쟁&quot;은 7개 중 4개 우위, 3개 열세이고 Video-MME는 열세입니다 (<code>03</code> §2.2, §4.5, <code>04</code> D5).</li>
+<li><strong>같은 해상도에서 토큰이 0.766배입니다(패치 16, 토큰당 32 px). 창 어텐션이 사라져 4,096토큰 이상에서 ViT FLOPs가 Qwen2.5-VL의 1.8–3.4배이고, 2B에서는 ViT가 프리필의 주역입니다.</strong> 파라미터는 Hub 총합과 여덟 모델 모두 정확히 일치합니다 (<code>03</code> §2.1, §2.3, §3).</li>
+<li><strong>텍스트 향상 서술은 기준선에 달렸습니다.</strong> 235B는 갱신된 2507 텍스트 모델 대비 5/17, 3/22칸만 높고, &quot;1위&quot; 13개 중 표본 오차 밖은 2개이며, 본문 수치 4칸이 표와 다릅니다 (<code>03</code> §4.3, §4.6, §4.8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습·평가 재현은 이 맥에서 하지 않았습니다.</strong> GPU 규모이고 가중치 다운로드와 설치가 필요합니다.</li>
+<li><strong>토큰, 파라미터, 계산량, 위치 규칙, 표 재계산, 통계 산술은 끝냈습니다</strong> (numpy, scipy, 수 초).</li>
+<li>공식 코드와 transformers 구현은 정적으로만 읽었고 실행하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Qwen3-VL Technical Report (arXiv:2511.21631)</h1>
+<p>분석 판은 <strong>arXiv v2</strong> (2025-11-27, 최신, PDF 머리글 날짜 2025-12-01, 42쪽)입니다. 분석일 2026-12-25. 장·표·그림 번호는 v2 기준입니다.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>v1(2025-11-26)과 v2(2025-11-27)는 본문이 같습니다.</strong> <code>pdftotext</code> 결과를 공백 정규화해 비교하면 차이는 머리글 날짜(11월 27일 대 12월 1일), arXiv 스탬프, 기여자 명단(v1은 Daijun Yu가 기여자 명단에, v2는 Jianke Zhang이 기여자 명단에, Daijun Yu가 감사 명단에) 세 가지뿐입니다.</li>
+<li><strong>학회 표기 없음 (기술 보고서)</strong>: arXiv API 항목에 <code>journal_ref</code>, DOI가 없고 comment는 &quot;42 pages&quot;뿐입니다. 공식 목록에서 제목을 찾아 보았습니다. ICLR 2026 목록(5,691편)과 ICML 2026 목록(6,797편)에는 &quot;qwen&quot;이 든 제목이 없습니다(2026-12-25, <code>iclr.cc/static/virtual/data/iclr-2026-orals-posters.json</code>, <code>icml.cc/static/virtual/data/icml-2026-orals-posters.json</code>, 확인 뒤 삭제). CVPR 2026의 CVF 목록(<code>openaccess.thecvf.com/CVPR2026?day=all</code>)은 403이라 확인하지 못했습니다.</li>
+<li>공식 저장소는 <code>QwenLM/Qwen3-VL</code>(Apache-2.0)이고 모델 가중치도 Hub에서 모두 Apache-2.0입니다(<code>02</code> §3).</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>Qwen2.5-VL(<code>arXiv:2502.13923</code>) 다음 세대의 오픈 VLM 보고서입니다. 주장은 다섯 갈래입니다.</p>
+<ol>
+<li>크기·구조: 밀집 2B/4B/8B/32B와 MoE 30B-A3B/235B-A22B, 모두 Qwen3 LLM 위(§2). 본문 &quot;three dense variants (2B/4B/8B/32B)&quot;는 네 개를 나열한 오기입니다(§2 첫 줄, 서론은 &quot;four dense&quot;).</li>
+<li>구조 개선 세 가지: interleaved MRoPE(§2.1), DeepStack(§2.2), 텍스트 타임스탬프(§2.3).</li>
+<li>학습: 사전학습 4단계(S0–S3, 문맥 8K→32K→256K)와 후학습 3단계(SFT, 강-약 증류, RL), 제곱근 정규화 토큰 손실(서론과 초록에만 나옴)(§3.1, §4).</li>
+<li>능력: 텍스트 유지·향상, 256K 문맥, 멀티모달 추론, 2D/3D grounding, 임베디드·공간, GUI 에이전트, &quot;이미지로 생각하기&quot;(§4.5, §5).</li>
+<li>절제는 세 개뿐입니다: ViT(표 11), DeepStack(표 12), 영상 needle-in-a-haystack(그림 3)(§5.12).</li>
+</ol>
+<h2>2. 방법 (본문에 있는 것과 없는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>본문 서술 (절)</th>
+<th>본문에 없는 값 (Hub config와 코드에서 확인, <code>04</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ViT</td>
+<td>SigLIP-2 구조를 동적 해상도로 이어서 학습, 2D-RoPE와 절대 위치 임베딩 보간(CoMP 방식), 기본 SO-400M, 2B·4B는 Large(300M)(§2)</td>
+<td>패치 16, 층 27·폭 1152(SO-400M), 24·1024(Large), 위치 임베딩 48×48 격자, 창 어텐션 없음(구간은 이미지·프레임 하나)</td>
+</tr>
+<tr>
+<td>연결기</td>
+<td>2×2 병합 2층 MLP(§2)</td>
+<td>병합 뒤 한 토큰 = 32×32 픽셀(Qwen2.5-VL은 28×28), 이미지 최대 16,384토큰</td>
+</tr>
+<tr>
+<td>interleaved MRoPE</td>
+<td>t, h, w를 저·고주파 대역에 고르게 배정(§2.1)</td>
+<td>쌍 구성 [24,20,20], 인터리브 규칙, θ가 1e6에서 5e6으로 상승</td>
+</tr>
+<tr>
+<td>DeepStack</td>
+<td>세 수준의 ViT 특징을 별도 병합기로 투영해 LLM 첫 세 층의 은닉 상태에 더함(§2.2)</td>
+<td>ViT 층 번호 <a href="%5B5,11,17%5D">8,16,24</a>, 병합기 LayerNorm 위치, 층 출력 뒤에 덧셈</td>
+</tr>
+<tr>
+<td>영상 타임스탬프</td>
+<td>시간 패치마다 <code>&lt;3.0 seconds&gt;</code> 텍스트를 앞에 붙임, 학습에서는 초와 HMS 두 형식(§2.3)</td>
+<td>코드는 초 형식 소수 한 자리만 만들고, 두 프레임 묶음마다 하나, 시각 토큰의 t 위치는 묶음 안에서 상수</td>
+</tr>
+<tr>
+<td>학습 손실</td>
+<td>샘플당 손실을 토큰당 손실의 제곱근 정규화로 바꿈(서론)</td>
+<td>식·절·절제 없음</td>
+</tr>
+<tr>
+<td>좌표</td>
+<td>[0,1000] 정규화(§3.2.4)</td>
+<td>모델 코드에는 없음(데이터·프롬프트 수준)</td>
+</tr>
+</tbody>
+</table>
+<h3>2.1 학습 단계 (표 1)</h3>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>학습 대상</th>
+<th>토큰</th>
+<th>길이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S0 정렬</td>
+<td>병합기만</td>
+<td>67B</td>
+<td>8,192</td>
+</tr>
+<tr>
+<td>S1 멀티모달</td>
+<td>전체</td>
+<td>~1T</td>
+<td>8,192</td>
+</tr>
+<tr>
+<td>S2 장문맥</td>
+<td>전체</td>
+<td>~1T</td>
+<td>32,768</td>
+</tr>
+<tr>
+<td>S3 초장문맥</td>
+<td>전체</td>
+<td>100B</td>
+<td>262,144</td>
+</tr>
+</tbody>
+</table>
+<p>후학습: SFT 약 120만 건(텍스트 1/3, 이미지·영상 2/3, 32K 한 에폭 후 256K 한 에폭)(§4.2.1), Long-CoT 콜드 스타트(규모 미기재, VL 대 텍스트 약 1:1)(§4.2.2), 강-약 증류(비정책, 정책)(§4.3), 추론 RL(약 3만 쿼리, 쿼리당 16응답, 통과율 90% 초과 제거, 알고리즘 SAPO)(§4.4.1)과 일반 RL(§4.4.2), 이미지로 생각하기(콜드 스타트 1만 건 → 증류 12만 건)(§4.5).</p>
+<h2>3. Qwen2.5-VL 대비 무엇이 바뀌었나</h2>
+<p><strong>Qwen2.5-VL 쪽 값은 Qwen2.5-VL 보고서 원문(arXiv:2502.13923)과 Hub config로 확인했습니다. 이 저장소의 진행 중인 <code>qwen25_vl/</code> 분석은 읽지 않았습니다.</strong> &quot;절제&quot; 열이 핵심입니다. 바뀐 요소 15개 가운데 <strong>보고서 안에서 효과를 따로 잰 것은 3개</strong>(ViT 교체 일부, DeepStack, 영상 긴 문맥의 needle 시험)뿐입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>요소</th>
+<th>Qwen2.5-VL</th>
+<th>Qwen3-VL</th>
+<th>보고서 안의 절제</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>LLM</td>
+<td>Qwen2.5 (3B/7B/72B)</td>
+<td>Qwen3 (2B/4B/8B/32B, MoE 30B-A3B·235B-A22B)</td>
+<td>없음</td>
+<td>본문 §2. 후학습 방식도 같이 바뀌어 효과 분리 불가</td>
+</tr>
+<tr>
+<td>2</td>
+<td>ViT 구조</td>
+<td>자체 설계 32층 1280, SwiGLU·RMSNorm, 창 어텐션(112 px, 전체 어텐션 4층), 처음부터 학습(보고서 §2.1.1)</td>
+<td>SigLIP-2 구조(27층 1152, LayerNorm·GELU, 전체 어텐션) 이어 학습</td>
+<td><strong>표 11</strong> (SigLIP-2 대 Qwen3-ViT, 1.7B LLM)</td>
+<td>표 11의 비교는 &quot;구조&quot;가 아니라 &quot;SigLIP-2 원본 대 Qwen이 이어서 학습한 것&quot;. 창 어텐션 제거는 본문에 언급이 없음(<code>03</code> §2.3)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>패치와 토큰 수</td>
+<td>패치 14, 토큰당 28 px, 이미지 최대 약 16,384토큰(12.8 MP)</td>
+<td>패치 16, 토큰당 32 px, 최대 16,384토큰(16.8 MP)</td>
+<td>없음</td>
+<td>같은 해상도에서 토큰이 0.766배(<code>03</code> §2.1)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>위치 인코딩(LLM)</td>
+<td>MRoPE 청크 [16,24,24], θ=1e6</td>
+<td>인터리브 [24,20,20], θ=5e6</td>
+<td><strong>없음</strong></td>
+<td>본문은 &quot;긴 영상에서 저하&quot;를 선행 연구(Huang 외 2025)에 위임. θ 변경은 본문에 없음</td>
+</tr>
+<tr>
+<td>5</td>
+<td>영상 시간</td>
+<td>시간 번호를 절대 시간에 정렬(2 ID/초)</td>
+<td>텍스트 타임스탬프 <code>&lt;t seconds&gt;</code> + t 번호 상수</td>
+<td><strong>없음</strong></td>
+<td>§5.9가 &quot;정렬 방식 변화&quot;가 이득의 요인이라고 서술하나 절제 없음</td>
+</tr>
+<tr>
+<td>6</td>
+<td>시각-언어 융합</td>
+<td>연결기 출력만 입력 토큰으로</td>
+<td>DeepStack: ViT 3개 층 특징을 LLM 첫 3개 층에 더함</td>
+<td><strong>표 12</strong></td>
+<td>내부 15B-A2B LLM, 200B 토큰, 사후학습 없음</td>
+</tr>
+<tr>
+<td>7</td>
+<td>좌표</td>
+<td>절대 픽셀 좌표</td>
+<td>[0,1000] 정규화</td>
+<td>없음</td>
+<td>본문 §3.2.4</td>
+</tr>
+<tr>
+<td>8</td>
+<td>학습 토큰</td>
+<td>4.1T (1.5T+2T+0.6T)</td>
+<td>약 2.17T (67B+1T+1T+100B)</td>
+<td>없음</td>
+<td>0.53배. 단 데이터 구성이 바뀜(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>9</td>
+<td>학습 단계</td>
+<td>ViT 먼저 → 전체 → 장문맥 32K</td>
+<td>병합기 정렬 → 전체 → 32K → 256K</td>
+<td>없음</td>
+<td>문맥 8배 확장. S3 100B 토큰이 전부</td>
+</tr>
+<tr>
+<td>10</td>
+<td>학습 손실</td>
+<td>(보고 없음)</td>
+<td>제곱근 정규화 토큰당 손실</td>
+<td><strong>없음</strong></td>
+<td>초록의 &quot;boosts multimodal performance without compromising text&quot;의 근거 없음</td>
+</tr>
+<tr>
+<td>11</td>
+<td>SFT</td>
+<td>약 200만 건(텍스트 50%)</td>
+<td>약 120만 건(텍스트 1/3)</td>
+<td>없음</td>
+<td>멀티모달 건수는 100만 → 80만으로 감소</td>
+</tr>
+<tr>
+<td>12</td>
+<td>후학습</td>
+<td>SFT + DPO</td>
+<td>SFT(32K→256K) + 강-약 증류 + 추론 RL + 일반 RL, Thinking·Instruct 분기</td>
+<td>없음</td>
+<td>두 모드의 차이는 표 2–4에 같이 있음(<code>03</code> §4.6)</td>
+</tr>
+<tr>
+<td>13</td>
+<td>RL 알고리즘</td>
+<td>(DPO)</td>
+<td>SAPO</td>
+<td>없음</td>
+<td>&quot;일관된 개선&quot;을 서술(§4.4.1)하나 수치 없음</td>
+</tr>
+<tr>
+<td>14</td>
+<td>도구 사용</td>
+<td>에이전트 데이터</td>
+<td>이미지로 생각하기: 2.5-VL-32B로 만든 콜드 스타트 1만 → 증류 12만, 도구 호출 보상</td>
+<td>없음(표 2–4의 &quot;+&quot; 칸만)</td>
+<td>도구 없음 짝 없음(<code>03</code> §4.4)</td>
+</tr>
+<tr>
+<td>15</td>
+<td>언어 수</td>
+<td>OCR 10개 비중영 언어</td>
+<td>39개</td>
+<td>그림 2(32개 언어만 표시)</td>
+<td>자체 시험 세트, 문항 수 없음</td>
+</tr>
+<tr>
+<td>16</td>
+<td>라이선스</td>
+<td>72B는 Hub 표기 'other'(Qwen 라이선스), 7B는 Apache-2.0, 3B는 라이선스 태그 없음(미확인)</td>
+<td>전 모델 Apache-2.0</td>
+<td>-</td>
+<td>Hub(<code>02</code> §3)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>읽는 법.</strong> 구조 세 가지(4, 5, 6)는 초록이 &quot;key upgrades&quot;라고 내세우는 것인데 절제가 있는 것은 DeepStack 하나입니다. 인터리브 MRoPE와 타임스탬프는 영상 벤치마크 향상의 원인으로 서술되지만(§5.9) Qwen2.5-VL과 Qwen3-VL 사이에는 LLM, 데이터, 학습 단계, 영상 평가 설정(프레임 768 → 2,048, 토큰 24,576 → 224K)이 모두 달라서 원인을 가를 수 없습니다(<code>03</code> §4.5).</p>
+<h2>4. 실험 위치와 주장 표</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>근거의 종류</th>
+<th>우리 검증 (<code>03</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>235B가 다수 벤치마크에서 최고</td>
+<td>표 2, §5.1–5.10</td>
+<td>점수 비교. 기준선 칸 309개 중 25개(8%)만 보고서 인용(∗), 나머지는 저자가 평가</td>
+<td>13개 1위 주장 중 문항 수 가정으로 짝 없는 2 SE 밖은 2개(§4.3)</td>
+</tr>
+<tr>
+<td>중간 크기가 Gemini-2.5-Flash, GPT-5-mini를 일관되게 앞섬</td>
+<td>표 3, §5.2</td>
+<td>점수 비교</td>
+<td>본문 수치 두 칸이 표와 다름(§4.8)</td>
+</tr>
+<tr>
+<td>8B가 Qwen2.5-VL-72B와 영상에서 경쟁</td>
+<td>§5.9</td>
+<td><strong>표에 Qwen2.5-VL 열이 없음</strong></td>
+<td>보고서 간 교차 비교: 7개 중 4개 우위, 토큰 9.1배(§4.5)</td>
+</tr>
+<tr>
+<td>텍스트가 대응 텍스트 모델을 다수 벤치마크에서 넘음</td>
+<td>§2, 표 5–10</td>
+<td>새 Qwen3 텍스트 모델(2507) 대비</td>
+<td>235B는 5/17, 3/22(§4.6)</td>
+</tr>
+<tr>
+<td>256K 문맥, 1M까지 99.5%</td>
+<td>그림 3, §5.12.3</td>
+<td>영상 needle-in-a-haystack</td>
+<td>문항 수·판정 방식 없음(§4.7)</td>
+</tr>
+<tr>
+<td>DeepStack이 세밀한 시각 이해를 높임</td>
+<td>표 12, §5.12.2</td>
+<td>단일 실행, 내부 LLM</td>
+<td>평균 +1.27, 개별 벤치마크는 대부분 구간 안(§4.1)</td>
+</tr>
+<tr>
+<td>Qwen3-ViT이 SigLIP-2를 앞섬</td>
+<td>표 11, §5.12.1</td>
+<td>단일 실행</td>
+<td>자체 평가 OmniBench가 차이의 큰 몫(§4.2)</td>
+</tr>
+<tr>
+<td>도구가 모델 크기보다 더 큰 이득</td>
+<td>§5.6, 표 2–4</td>
+<td>모드·도구가 섞인 비교</td>
+<td>이득 6.3–13.1점, 본문 &quot;약 5점&quot;과 안 맞음(§4.4)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (보고서가 말하는 것과 우리가 본 것)</h2>
+<ul>
+<li><strong>보고서가 말하는 한계:</strong> 결론의 &quot;future work&quot;(상호작용 지각, 도구 증강 추론, 실시간 제어, 이해-생성 통합) 외에 한계 절이 없습니다.</li>
+<li><strong>재현 정보:</strong> 모델 크기별 학습률, 배치, 옵티마이저, 학습 GPU 시간, 데이터 혼합 비율, 평가 프롬프트 외 설정(판정 모델 이름 일부 제외)이 없습니다. 학습 인프라는 Megatron-LM 기반 TP·PP·CP·EP·ZeRO-1과 &quot;최대 10,000 GPU&quot;뿐입니다(§4.6).</li>
+<li><strong>오염:</strong> 사전학습·후학습 데이터에서 평가 벤치마크를 제거했다는 서술과 점검이 본문에 없습니다(문맥상 &quot;contamination&quot;은 참고문헌 제목에만 나옴). 학습 데이터는 합성·재캡션·재채점 모델로 Qwen2.5-VL을 광범위하게 씁니다(§3.2, §4.2).</li>
+<li><strong>자기 평가:</strong> OmniBench(자체 포괄 평가), 다국어 OCR 시험(그림 2), 필요하면 Qwen이 만든 판정자(Qwen2.5-VL-72B, Qwen3-32B)를 RL 보상과 평가에 같이 씁니다(§4.4.2, §4.5, §5.9).</li>
+<li><strong>기준선 설정:</strong> 영상 평가에서 Gemini 512프레임, GPT-5 256프레임, Claude 100프레임(자신은 2,048)이고 &quot;공정성을 보장할 수 없다&quot;고 본문이 인정합니다(§5.9).</li>
+</ul>
+<h2>6. 쓰임 (리뷰, 적용, 인용)</h2>
+<ul>
+<li>리뷰: 7축의 오픈 VLM 보고서 무리, Qwen 계열 위치·시각 결합 설계의 변화 표(<code>03</code> §1, §2).</li>
+<li>적용: VLA 백본(Qwen3-VL-2B/4B/8B)의 토큰 예산·위치 번호·DeepStack 규칙.</li>
+<li>인용: 구조 서술(DeepStack, 인터리브 MRoPE, 타임스탬프 정의), 학습 단계·토큰 수, 표 12·11의 절제 결과(단서 필수), 코드로 확인한 파라미터와 토큰 규칙(README 인용 카드).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 이 논문이 서 있는 자리</h2>
+<p>Qwen3-VL은 &quot;비전 인코더 → 병합기 → LLM&quot;이라는 Qwen-VL의 틀(Qwen-VL arXiv:2308.12966, Qwen2-VL arXiv:2409.12191, Qwen2.5-VL arXiv:2502.13923)을 유지하면서 (1) 인코더를 SigLIP-2로 되돌리고 (2) 시각 정보를 LLM 앞 층에도 더하는 DeepStack을 넣고 (3) 위치 번호를 텍스트 타임스탬프와 인터리브 채널로 바꿨습니다. <strong>새 부품의 대부분은 외부 연구의 이름을 붙여 가져온 것</strong>이고(아래 표), 논문이 직접 입증하는 새 사실은 절제 표 두 개(DeepStack, ViT)뿐입니다(<code>01</code> §3).</p>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>변화</th>
+<th>출처</th>
+<th>어디에 쓰이나</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen-VL (2023)</td>
+<td>고정 해상도 ViT + 어텐션 풀링 연결기 + 박스 토큰</td>
+<td>arXiv:2308.12966</td>
+<td>Qwen 계열의 틀</td>
+</tr>
+<tr>
+<td>Qwen2-VL (2024)</td>
+<td>가변 해상도(naive dynamic resolution), 2×2 병합, <strong>M-RoPE(시간·높이·너비 채널 분할)</strong>, 이미지·영상 통합</td>
+<td>arXiv:2409.12191 (<code>../qwen2_vl/</code>)</td>
+<td>위치 번호와 토큰 수의 출발점</td>
+</tr>
+<tr>
+<td>Qwen2.5-VL (2025)</td>
+<td>창 어텐션 ViT를 처음부터 학습, 절대 시간 정렬 MRoPE(2 ID/초), 절대 픽셀 좌표, 사전학습 4.1T 토큰</td>
+<td>arXiv:2502.13923</td>
+<td>Qwen3-VL이 되돌리거나 바꾼 대상(<code>01</code> §3)</td>
+</tr>
+<tr>
+<td><strong>Qwen3-VL (2025-11)</strong></td>
+<td>SigLIP-2 이어 학습, DeepStack, 인터리브 MRoPE, 텍스트 타임스탬프, [0,1000] 좌표, 256K 문맥, Thinking·Instruct, MoE</td>
+<td>arXiv:2511.21631</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처 (논문 인용)</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLM</td>
+<td>Qwen3 (Yang 외 2025a, <code>Qwen3 Technical Report</code>)</td>
+<td>텍스트 데이터·증류 방식도 Qwen3에서 가져옴(§4.3 &quot;as described in Qwen3&quot;)</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>SigLIP 2 (Tschannen 외 2025, arXiv:2502.14786). 가변 해상도는 CoMP (Chen 외 2025, arXiv:2503.18931) 방식</td>
+<td>이 저장소에는 SigLIP 1(<code>../siglip/</code>)의 분석이 있고 SigLIP 2의 분석은 없습니다</td>
+</tr>
+<tr>
+<td>DeepStack</td>
+<td>Meng 외, NeurIPS 2024, arXiv:2406.04334</td>
+<td>원래는 다중 스케일 시각 입력의 토큰을 LLM 앞 층에 쌓는 방식이고, Qwen3-VL은 ViT 중간 층 특징으로 바꿈(§2.2). 비슷한 발상: Cambrian-1의 SVA(여러 인코더·층을 LLM 층에 직접 집계, <code>../cambrian1/</code>)</td>
+</tr>
+<tr>
+<td>인터리브 MRoPE</td>
+<td>Huang 외 2025 &quot;Revisiting Multimodal Positional Encoding in Vision-Language Models&quot; (arXiv:2510.23095)</td>
+<td><strong>저자 7인 중 5인(Jie Huang, Xuejing Liu, Sibo Song, Junyang Lin, Shuai Bai)이 이 보고서의 핵심 기여자 명단과 겹침</strong>(같은 팀). &quot;선행 연구가 보였다&quot;는 서술(§2.1)은 같은 팀의 직전 연구입니다</td>
+</tr>
+<tr>
+<td>텍스트 타임스탬프</td>
+<td>Chen 외 2024b, TimeMarker (arXiv:2411.18211)</td>
+<td></td>
+</tr>
+<tr>
+<td>제곱근 정규화 손실</td>
+<td>인용 없음</td>
+<td>서론에만 등장</td>
+</tr>
+<tr>
+<td>추론 RL 알고리즘 SAPO</td>
+<td>Gao 외 2025, &quot;Soft Adaptive Policy Optimization&quot; (arXiv:2511.20347)</td>
+<td>같은 시기 Qwen 팀의 논문(저자 Chang Gao 외, 보고서 핵심 기여자 포함). 이 분석에서 읽지 않음</td>
+</tr>
+<tr>
+<td>이미지로 생각하기</td>
+<td>Wu 외 2025a (MMSearch-R1), Jin 외 2025, Zheng 외 2025, Lai 외 2025</td>
+<td>콜드 스타트를 Qwen2.5-VL-32B로 만들어 증류(§4.5)</td>
+</tr>
+<tr>
+<td>점 grounding 데이터</td>
+<td>PixMo (Deitke 외 2024, arXiv:2409.17146)</td>
+<td>포인팅·카운팅 주석을 쓴다고 명시(§3.2.4). 이 저장소의 Molmo 분석은 진행 순서 164번</td>
+</tr>
+<tr>
+<td>3D grounding</td>
+<td>Omni3D (Brazil 외 2023)로 가상 카메라 좌표 통일</td>
+<td></td>
+</tr>
+<tr>
+<td>학습 인프라</td>
+<td>Megatron-LM(TP·PP·CP·EP·ZeRO-1), vLLM·SGLang</td>
+<td>Alibaba Cloud PAI-Lingjun, 최대 10,000 GPU(§4.6)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>자기 모델 의존이 큽니다.</strong> 데이터 재캡션·재채점·문서 파싱(Qwen2.5-VL-32B, 7B, 72B), 필터링의 보상 모델(Qwen2.5-VL 계열), RL 판정자(Qwen2.5-VL-72B, Qwen3-32B), 이미지로 생각하기의 콜드 스타트(Qwen2.5-VL-32B)가 모두 같은 계열 모델입니다(§3.2, §4.2, §4.5). 이전 세대의 편향이 데이터를 통해 다음 세대로 전달될 수 있고, 평가 벤치마크와의 겹침을 점검했다는 서술이 없습니다(<code>01</code> §5).</li>
+</ul>
+<h2>3. 가까운 대안과 같은 시기의 공개 VLM 보고서</h2>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>시각 인코더·결합</th>
+<th>위치·시간</th>
+<th>데이터·학습 공개</th>
+<th>이 저장소</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Qwen3-VL</strong></td>
+<td>SigLIP-2 이어 학습, 병합기 + DeepStack</td>
+<td>인터리브 MRoPE + 텍스트 타임스탬프</td>
+<td>가중치 Apache-2.0, 데이터·학습 코드 비공개</td>
+<td>이 분석</td>
+</tr>
+<tr>
+<td>Qwen2.5-VL</td>
+<td>자체 ViT(창 어텐션) + 병합기</td>
+<td>절대 시간 MRoPE</td>
+<td>가중치(7B Apache, 72B Qwen 라이선스), 학습 코드 비공개</td>
+<td>진행 순서 161번(진행 중이라 읽지 않음)</td>
+</tr>
+<tr>
+<td>LLaVA-OneVision</td>
+<td>SigLIP + 2층 MLP, AnyRes</td>
+<td>1D RoPE</td>
+<td>가중치·데이터·학습 코드 공개</td>
+<td><code>../llava_onevision/</code></td>
+</tr>
+<tr>
+<td>Qwen2-VL</td>
+<td>ViT 675M + 병합기</td>
+<td>M-RoPE(청크)</td>
+<td>가중치 공개, 학습 비공개</td>
+<td><code>../qwen2_vl/</code></td>
+</tr>
+<tr>
+<td>Cambrian-1</td>
+<td>여러 인코더 + SVA</td>
+<td>1D</td>
+<td>가중치·데이터·코드 공개</td>
+<td><code>../cambrian1/</code></td>
+</tr>
+<tr>
+<td>PaliGemma</td>
+<td>SigLIP + Gemma, 접두 어텐션</td>
+<td>1D</td>
+<td>가중치 공개</td>
+<td><code>../paligemma/</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 저장소의 다른 분석과 이어서 읽을 것: (1) <code>../perception_encoder/</code>(155): 대조 학습 인코더의 가장 좋은 특징이 중간 층에 있다는 결과로, DeepStack이 ViT 중간 층 세 개를 쓰는 선택(D3)의 근거와 같은 방향입니다. 다만 PE는 과제별 최적 층을 층별 탐침으로 찾았고 Qwen3-VL은 층 번호 선택의 근거를 쓰지 않았습니다. (2) <code>../qwen2_vl/</code>: M-RoPE 채널 분할의 출발점. 이 분석의 <code>03</code> §1은 그 분석의 §1.8(너비 채널이 거의 돌지 않음)을 인터리브로 이어 확인한 것입니다. (3) <code>../llava_onevision/</code>(160): 같은 기술 보고서 형식에서 &quot;절제를 블로그·다른 보고서에 위임&quot;하는 패턴과 평가 설정 미기재가 반복됩니다. (4) <code>../matryoshka_mm/</code>(159), <code>../honeybee/</code>(156): 시각 토큰 수를 줄이는 연결기. Qwen3-VL의 토큰 예산은 해상도·프레임 제한으로 조절하고 연결기는 고정입니다. (5) <code>../little_power/</code>, <code>../eval_error_bars/</code>: 문항 수와 표준오차를 쓰는 방법(<code>03</code> §0).</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>규모·시점</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2511.21631 v2</td>
+<td>arXiv 비독점 배포(nonexclusive-distrib/1.0), CC BY 아님</td>
+<td>42쪽, 4.4 MB</td>
+<td>논문 그림 게시 불가</td>
+</tr>
+<tr>
+<td>공식 저장소</td>
+<td><code>github.com/QwenLM/Qwen3-VL</code></td>
+<td>Apache-2.0</td>
+<td>별 20,368, 마지막 push 2026-01-30, 138 MB(전체 크기 메타), 이 분석은 파일 약 20개(약 0.3 MB)만</td>
+<td>추론 쿡북, 평가 스크립트 5종, 미세조정 도구, <code>qwen-vl-utils</code></td>
+</tr>
+<tr>
+<td>모델</td>
+<td><code>huggingface.co/Qwen/Qwen3-VL-{2B,4B,8B,32B}-Instruct/Thinking</code>, <code>-30B-A3B-</code>, <code>-235B-A22B-</code></td>
+<td>Apache-2.0 (여섯 모델 Instruct 확인)</td>
+<td>총 파라미터 2.13B–235.67B(<code>03</code> §3)</td>
+<td>가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>(공개 없음)</td>
+<td>-</td>
+<td>사전학습 약 2.17T 토큰, SFT 약 120만 건</td>
+<td>구성 서술만</td>
+</tr>
+<tr>
+<td>평가 코드</td>
+<td><code>evaluation/{MathVision,ODinW-13,RealWorldQA,VideoMME,mmmu}</code></td>
+<td>Apache-2.0</td>
+<td>벤치마크당 약 9–10파일</td>
+<td>설정이 논문과 다름(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td>모델 구현</td>
+<td>transformers <code>models/qwen3_vl</code>, <code>qwen3_vl_moe</code></td>
+<td>Apache-2.0</td>
+<td><code>modeling_qwen3_vl.py</code> 64 KB</td>
+<td><code>04</code> §0</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 통계</h1>
+<p>모든 수치는 <code>analysis/arith.py</code>(구조·토큰·파라미터·계산량), <code>parse_tables.py</code>(표 파싱), <code>bench_stats.py</code>(표 재계산·통계), <code>plot_figures.py</code>의 결과(<code>arith_results.json</code>, <code>tables_parsed.json</code>, <code>bench_results.json</code>)입니다. 모두 표준 라이브러리, numpy, scipy이고 실행마다 <code>tools/memguard.sh 1024</code>로 감쌌습니다(최대 13 MB). 모델 추론·학습은 하지 않았습니다.</p>
+<h2>0. 방법과 한계</h2>
+<ul>
+<li><strong>기술 보고서이므로 모든 수치를 검증할 수 없습니다.</strong> 핵심 주장을 골라 (1) 표 내부 정합, (2) 토큰·파라미터·계산량 산술, (3) 같은 벤치마크의 Qwen2.5-VL 보고서 값과의 대조, (4) 절제 표의 표본 오차를 봤습니다.</li>
+<li><strong>문항 수는 가정입니다.</strong> <code>bench_stats.py</code>의 <code>N_ASSUMED</code>는 공개 벤치마크의 일반적으로 알려진 크기를 기억에 의존해 적었고 이 분석에서 데이터셋을 받아 확인하지 않았습니다(R3). 보고서에는 문항 수가 없습니다.</li>
+<li><strong>짝 없는 두 비율 비교입니다.</strong> 문항별 응답이 없어서 두 모델이 같은 문항에서 상관된 오류를 내는 효과를 못 씁니다. 짝을 지으면 표준오차가 줄어드니(상관 ρ=0.5면 √0.5배) 아래 z는 &quot;표본 오차만으로 설명되는가&quot;를 보수적으로 보는 값입니다. <strong>학습 시드 분산은 어느 쪽에도 없습니다.</strong> 모든 절제가 단일 실행이기 때문입니다.</li>
+<li>다른 보고서(Qwen2.5-VL)의 값은 그 보고서 원문(arXiv:2502.13923 표 3·5·8·9)에서 옮겼습니다. 두 보고서의 평가 설정이 같다는 보장이 없습니다.</li>
+</ul>
+<h2>1. 위치 인코딩: 축별 주파수 배정 (식 검산)</h2>
+<p>LLM의 헤드 차원은 128이라 회전쌍이 64개입니다. 쌍 i의 각속도는 ω_i = θ^(−2i/128)입니다. 축(t, h, w)별로 어느 쌍을 받는지는 Qwen2.5-VL(청크)은 Hub config의 <code>mrope_section [16,24,24]</code>, Qwen3-VL(인터리브)은 transformers의 <code>recomposition_frequencies</code>(h는 1, 4, …, 58, w는 2, 5, …, 59, t는 나머지 0, 3, …, 57과 60–63)입니다(<code>04</code> D2). 이 규칙을 다시 구현해 세 축의 쌍이 겹치지 않고 합이 64임을 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>축</th>
+<th>쌍 수</th>
+<th>ω 범위</th>
+<th>최대 파장 (위치 단위)</th>
+<th>파장 &gt; 1,024</th>
+<th>&gt; 8,192</th>
+<th>&gt; 65,536</th>
+<th>&gt; 262,144</th>
+<th>log10 ω 평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-VL (청크, θ=1e6)</td>
+<td>t</td>
+<td>16</td>
+<td>3.9e-2 – 1</td>
+<td><strong>160</strong></td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>−0.70</td>
+</tr>
+<tr>
+<td></td>
+<td>h</td>
+<td>24</td>
+<td>2.2e-4 – 3.2e-2</td>
+<td>2.9e4</td>
+<td>16</td>
+<td>6</td>
+<td>0</td>
+<td>0</td>
+<td>−2.58</td>
+</tr>
+<tr>
+<td></td>
+<td>w</td>
+<td>24</td>
+<td>1.2e-6 – 1.8e-4</td>
+<td>5.1e6</td>
+<td>24</td>
+<td>24</td>
+<td>21</td>
+<td>14</td>
+<td>−4.83</td>
+</tr>
+<tr>
+<td>Qwen3-VL (인터리브, θ=5e6)</td>
+<td>t</td>
+<td>24</td>
+<td>2.6e-7 – 1</td>
+<td>2.5e7</td>
+<td>16</td>
+<td>14</td>
+<td>11</td>
+<td>9</td>
+<td>−3.56</td>
+</tr>
+<tr>
+<td></td>
+<td>h</td>
+<td>20</td>
+<td>8.5e-7 – 0.79</td>
+<td>7.4e6</td>
+<td>13</td>
+<td>10</td>
+<td>7</td>
+<td>5</td>
+<td>−3.09</td>
+</tr>
+<tr>
+<td></td>
+<td>w</td>
+<td>20</td>
+<td>6.7e-7 – 0.62</td>
+<td>9.4e6</td>
+<td>13</td>
+<td>10</td>
+<td>7</td>
+<td>5</td>
+<td>−3.19</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문 서술 확인.</strong> 청크 배치에서 t는 가장 빠른 16쌍만 받고 가장 느린 쌍의 파장이 160 위치입니다. Qwen2.5-VL은 시간 번호를 2 ID/초로 둡니다(<code>tokens_per_second=2</code>, config). 그러면 160 ID는 80초이고, 가장 느린 t 쌍이 단조롭게 구분하는 범위(1/4 주기)는 40 ID, 약 20초입니다. 1시간 영상의 시간 번호는 7,200까지 갑니다. 즉 &quot;t 축이 저주파 대역을 못 받는다&quot;는 §2.1의 서술(불균형 스펙트럼)은 산술로 성립합니다. 한편 너비 축 w는 가장 느린 24쌍을 받아 14쌍이 파장 262,144 이상, 즉 이미지 안에서는 거의 안 돕니다(Qwen2-VL 분석에서도 같은 관찰, <code>qwen2_vl/</code> <code>03</code> §1.8). 이것이 영상 성능을 떨어뜨리는지는 이 산술로 알 수 없고, 본문은 선행 연구(Huang 외 2025)에 위임합니다.</li>
+<li><strong>인터리브는 &quot;정확히 균등&quot;하지 않습니다.</strong> 축별 log10 ω 평균이 청크에서는 −0.70, −2.58, −4.83으로 4.13 decade 벌어지는데 인터리브에서는 −3.56, −3.09, −3.19로 0.47 decade입니다. 약 9배 균등해졌지만 t가 쌍을 4개 더(24 대 20) 받고 그 4개가 모두 가장 느린 끝(60–63)이라 t 쪽이 저주파로 조금 치우칩니다. 논문의 &quot;uniformly distributes&quot;는 근사입니다.</li>
+<li><strong>θ가 같이 바뀌었습니다.</strong> 1e6에서 5e6으로 올라 가장 느린 쌍의 파장이 6.3배 길어집니다(Hub config). 본문에는 θ 변경이 없고 인터리브 효과와 분리되지 않습니다.</li>
+<li><strong>영상에서 t 번호가 시간을 뜻하지 않게 됐습니다.</strong> Qwen3-VL의 <code>get_rope_index</code>는 영상을 프레임 묶음(t=1)마다 나누고, 한 묶음 안의 시각 토큰은 t 번호가 모두 시작 위치와 같고 h, w는 시작 + 격자 번호입니다. 묶음 뒤 시작 위치는 시작 + max(격자 높이, 격자 너비)이고 타임스탬프·<code>&lt;vision_start&gt;</code>·<code>&lt;vision_end&gt;</code>가 텍스트 토큰이라 번호를 1씩 올립니다(<code>04</code> D4). 그러므로 &quot;t 축이 시간 정보를 나른다&quot;기보다 <strong>세 축 모두 텍스트와 같은 달리는 위치를 쓰고 시간은 타임스탬프 텍스트가 나릅니다</strong>. 인터리브가 영상 시간 모델링을 개선한다는 §2.1의 서술과 이 설계의 관계는 절제가 없어 확인할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_rope_spectrum.png" alt="own_rope_spectrum.png" /></p>
+<p class="cap">그래프: 우리가 그린 축별 회전쌍 배정(왼쪽 Qwen2.5-VL 청크, 오른쪽 Qwen3-VL 인터리브). 0번이 가장 빠른 회전.</p>
+<h2>2. 토큰·계산량 산술</h2>
+<h3>2.1 이미지 토큰 수 (<code>image</code> 결과)</h3>
+<p><code>smart_resize</code> 규칙(<code>04</code> D1)을 다시 구현했습니다. Qwen3-VL은 패치 16, 병합 2로 토큰당 32×32 픽셀(최소 4토큰, 최대 16,384토큰 = 16,777,216 픽셀, Hub <code>preprocessor_config.json</code>)이고 Qwen2.5-VL은 패치 14로 토큰당 28×28(최대 12,845,056 픽셀 = 16,384토큰)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>원본 H×W</th>
+<th>Qwen3-VL 토큰</th>
+<th>(리사이즈)</th>
+<th>Qwen2.5-VL 토큰</th>
+<th>(리사이즈)</th>
+<th>비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>224×224</td>
+<td>49</td>
+<td>224×224</td>
+<td>64</td>
+<td>224×224</td>
+<td>0.766</td>
+</tr>
+<tr>
+<td>448×448</td>
+<td>196</td>
+<td>448×448</td>
+<td>256</td>
+<td>448×448</td>
+<td>0.766</td>
+</tr>
+<tr>
+<td>480×640</td>
+<td>300</td>
+<td>480×640</td>
+<td>391</td>
+<td>476×644</td>
+<td>0.767</td>
+</tr>
+<tr>
+<td>720×1280</td>
+<td>880</td>
+<td>704×1280</td>
+<td>1,196</td>
+<td>728×1288</td>
+<td>0.736</td>
+</tr>
+<tr>
+<td>1080×1920</td>
+<td>2,040</td>
+<td>1088×1920</td>
+<td>2,691</td>
+<td>1092×1932</td>
+<td>0.758</td>
+</tr>
+<tr>
+<td>2160×3840</td>
+<td>8,160</td>
+<td>2176×3840</td>
+<td>10,549</td>
+<td>2156×3836</td>
+<td>0.774</td>
+</tr>
+<tr>
+<td>3024×4032</td>
+<td>11,844</td>
+<td>3008×4032</td>
+<td>15,552</td>
+<td>3024×4032</td>
+<td>0.762</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>같은 해상도에서 Qwen3-VL이 약 0.766배(= (28/32)²) 토큰을 씁니다. <strong>VLA 백본을 바꿀 때 같은 이미지가 시각 토큰 24% 줄어 들어가므로 정책의 시각 토큰 수·지연이 같다고 가정하면 안 됩니다.</strong> 224×224는 49토큰으로 Qwen2.5-VL의 64가 아닙니다.</li>
+<li>두 모델 모두 기본 상한이 16,384토큰이고 Qwen3-VL이 최대 픽셀이 31% 큽니다(16.8 MP 대 12.8 MP).</li>
+<li>본문에는 패치 크기와 토큰 규칙이 없습니다. 이 표는 config·코드에서 나온 값입니다.</li>
+</ul>
+<h3>2.2 영상 토큰과 위치 번호 폭 (<code>video_q3_rules</code>, <code>position_id_extent</code>)</h3>
+<p>본문 §5.9의 평가 설정은 &quot;프레임 2,048 상한, 비디오 토큰 합 224K 이하, 프레임당 토큰 최대 640(VideoMMMU·MMVU는 768), 2 fps(Charades-STA는 4 fps)&quot;입니다. 공식 <code>qwen-vl-utils</code>의 <code>fetch_video</code>는 프레임당 최대 픽셀을 min(프레임당 토큰 상한 × 32², 총 픽셀 / 프레임 수 × 2)로 두고 총 픽셀을 <code>MODEL_SEQ_LEN × 32² × 0.9</code>로 둡니다. 두 프레임이 한 묶음이라 <strong>묶음당 토큰 = 프레임당 상한 / 프레임 수 × 2</strong>입니다. 이 규칙을 1920×1080 원본으로 다시 구현했습니다(타임스탬프 토큰 제외).</p>
+<table>
+<thead>
+<tr>
+<th>영상 길이</th>
+<th>Qwen3-VL 논문 설정 (2,048프레임, 224K): 프레임, 유효 fps, 묶음당 토큰, 총</th>
+<th>Qwen2.5-VL 보고서 설정(768프레임, 24,576): 프레임, 묶음당 토큰 상한</th>
+<th>qwen-vl-utils 기본(768프레임, <code>MODEL_SEQ_LEN</code>=128000): 묶음당, 총</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5분</td>
+<td>600, 2.0, 594, 178,200</td>
+<td>600, 81.9</td>
+<td>364, 109,200</td>
+</tr>
+<tr>
+<td>15분</td>
+<td>1,800, 2.0, 231, 207,900</td>
+<td>768, 64</td>
+<td>276, 105,984</td>
+</tr>
+<tr>
+<td>30분</td>
+<td>2,048, 1.14, 209, 214,016</td>
+<td>768, 64</td>
+<td>276, 105,984</td>
+</tr>
+<tr>
+<td>60분</td>
+<td>2,048, 0.57, 209, 214,016</td>
+<td>768, 64</td>
+<td>276, 105,984</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>영상 평가의 토큰 예산이 Qwen2.5-VL 보고서의 9.1배(224,000 / 24,576)이고 프레임은 2.67배(2,048 / 768)입니다.</strong> 긴 영상에서 묶음당 토큰 상한이 64(8×8 격자, 224×224 픽셀)에서 약 209–219(11×19 격자, 352×608)로 3.3배입니다. 두 보고서의 영상 벤치마크 값을 직접 비교할 때(§4.5) 이 차이가 들어갑니다.</li>
+<li>프레임당 640토큰 상한이 걸리는 영상은 프레임 수가 700개 이하(2 fps에서 5.8분 이하)일 때뿐입니다(224K / 350묶음 = 640). 그보다 긴 영상은 총 224K 상한이 실제 제약이라 &quot;프레임당 최대 640&quot; 문장은 짧은 영상에만 해당합니다.</li>
+<li><strong>공식 라이브러리 기본값은 논문 평가의 절반 수준입니다.</strong> <code>MODEL_SEQ_LEN</code> 기본 128,000에서 총 영상 토큰은 약 115,200 이하이고 프레임은 768 상한입니다(<code>FPS_MAX_FRAMES=768</code>). 논문 설정을 쓰려면 사용자가 환경 변수와 프레임 상한을 올려야 합니다(<code>04</code> D5). transformers의 영상 처리기 기본도 <code>max_frames=768</code>, <code>fps=2</code>입니다.</li>
+<li><strong>needle-in-a-haystack(그림 3)의 토큰/프레임.</strong> 그림 3의 눈금(15분 128k, 30분 256k, 60분 512k, 90분 768k, 120분 1024k)과 1 FPS에서 프레임당 토큰은 일정하게 145.6(k=1024) 또는 142.2(k=1000)입니다. 두 프레임 묶음당 약 291토큰으로 평가 설정의 약 209보다 큽니다(그림 3 설정은 해상도를 &quot;일정한 토큰 예산&quot;에 맞췄다고만 서술).</li>
+<li><strong>위치 번호 폭은 토큰 수보다 훨씬 작습니다.</strong> <code>get_rope_index</code> 규칙에서 한 묶음이 올리는 번호 = 타임스탬프 토큰 수 + 2(<code>&lt;vision_start&gt;</code>, <code>&lt;vision_end&gt;</code>) + max(격자 높이, 격자 너비)입니다. 평가 설정(30–120분)의 11×19 격자에서 타임스탬프를 4–8토큰으로 가정하면(토크나이저로 세지 않음) 묶음당 번호 25–29, 토큰 215–219로 <strong>압축비 7.6–8.6배, 총 번호 폭 약 2.6–3.0만</strong>입니다. needle 2시간(7,200프레임 = 3,600묶음, 묶음당 291토큰)에서는 번호 폭이 약 8.3–9.7만, 총 토큰 104.9만으로 압축비 10.8–12.7배입니다. 둘 다 학습 최대 길이 262,144보다 작습니다. 그림 3의 &quot;1M까지 YaRN 위치 확장&quot;에서 위치 번호는 영상만의 입력에서는 학습 범위 안이라, 확장이 실제로 필요했는지(어텐션 척도 조정 효과만인지)는 이 산술로 알 수 없고 절제가 없습니다.</li>
+</ul>
+<p><img src="figures/own_video_budget.png" alt="own_video_budget.png" /></p>
+<p class="cap">그래프: 우리가 그린 영상 길이별 토큰 예산(왼쪽: 프레임 묶음당 토큰 상한, 오른쪽: 총 토큰 상한). Qwen3-VL은 qwen-vl-utils 규칙을 논문 설정(프레임 2,048, 총 224K, 프레임당 640)으로 재구현, Qwen2.5-VL은 보고서 상한만.</p>
+<h3>2.3 ViT 계산량: 창 어텐션이 사라졌습니다 (<code>vit_flops_by_tokens</code>)</h3>
+<p><code>04</code> D7에서 확인한 구조(Qwen3-VL ViT: 이미지·프레임 하나를 구간으로 하는 전체 어텐션, 창 없음, Hub config에 창 관련 키 없음) 대 Qwen2.5-VL ViT(창 112 px = 8×8 패치, 전체 어텐션 4개 층)로 ViT 순전파 FLOPs를 셌습니다(곱셈-덧셈 = 2 FLOPs, 선형 층 + 어텐션의 QKᵀ·AV, 정규화·RoPE·softmax 제외). LLM 입력 시각 토큰 T개는 패치 4T개입니다. 선형 부분은 Qwen3 27층 1152(GELU MLP), Qwen2.5 32층 1280(SwiGLU)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>시각 토큰 T</th>
+<th>Qwen3 ViT FLOPs</th>
+<th>Qwen2.5 ViT FLOPs</th>
+<th>비</th>
+<th>어텐션 비중 (Qwen3 / Qwen2.5)</th>
+<th>ViT / LLM 프리필 FLOPs: 2B, 8B, 32B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>256</td>
+<td>0.97 TFLOPs</td>
+<td>1.32</td>
+<td>0.74</td>
+<td>13% / 2%</td>
+<td>0.99, 0.27, 0.06</td>
+</tr>
+<tr>
+<td>1,024</td>
+<td>5.45</td>
+<td>5.54</td>
+<td>0.98</td>
+<td>38% / 7%</td>
+<td>1.37, 0.38, 0.08</td>
+</tr>
+<tr>
+<td>4,096</td>
+<td>46.9</td>
+<td>26.3</td>
+<td>1.78</td>
+<td>71% / 21%</td>
+<td>2.69, 0.76, 0.17</td>
+</tr>
+<tr>
+<td>16,384</td>
+<td>588</td>
+<td>171</td>
+<td><strong>3.44</strong></td>
+<td>91% / 52%</td>
+<td>6.00, 1.92, 0.45</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>ViT 본체 파라미터는 Qwen3 415.9M(SO-400M)과 306.2M(Large) 대 Qwen2.5 632.0M이라 선형 비용은 낮아졌지만, <strong>전체 어텐션으로 바꾸면 토큰이 많을 때 어텐션이 지배합니다.</strong> 4,096토큰 이상에서 Qwen3 ViT는 Qwen2.5 ViT보다 비쌉니다(1.8배, 16,384토큰에서 3.4배). 본문은 &quot;dynamic, native-resolution&quot; 입력과 최대 해상도 처리를 강조하지만 이 비용 변화를 서술하지 않습니다.</li>
+<li><strong>2B·4B에서는 ViT가 프리필 계산의 주역입니다.</strong> 시각 토큰 1,024개에서 2B는 ViT가 LLM 프리필의 1.37배입니다(LLM 프리필 = 2 × 비임베딩 활성 파라미터 × T + 인과 어텐션 항). 로봇 VLA에서 2B 백본을 고르는 근거를 &quot;작은 LLM이라 빠르다&quot;로만 잡으면 지연의 큰 부분이 ViT인 것을 놓칩니다.</li>
+<li>한계: 실제 커널(FlashAttention, 가변 길이 패킹)과 메모리 대역폭이 반영되지 않았고 Qwen2.5 ViT 창 층의 패딩·재배열 비용은 뺐습니다. 지연이 아니라 산술 FLOPs입니다.</li>
+</ul>
+<h3>2.4 DeepStack 비용 (<code>deepstack_overhead</code>)</h3>
+<p>DeepStack은 병합기를 3개 더하고(ViT 선택 층 3개마다 하나), LLM 첫 3개 층의 출력 은닉 상태에서 시각 토큰 위치에 더합니다(<code>04</code> D3). 추가 문맥 길이는 0입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>병합기 하나</th>
+<th>추가 파라미터(3개)</th>
+<th>전체 대비</th>
+<th>시각 토큰당 추가 FLOPs / LLM 토큰당 FLOPs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2B</td>
+<td>25.2M</td>
+<td>75.5M</td>
+<td>3.55%</td>
+<td>5.4%</td>
+</tr>
+<tr>
+<td>8B</td>
+<td>40.1M</td>
+<td>120.4M</td>
+<td>1.37%</td>
+<td>1.7%</td>
+</tr>
+<tr>
+<td>32B</td>
+<td>44.8M</td>
+<td>134.5M</td>
+<td>0.40%</td>
+<td>0.4%</td>
+</tr>
+<tr>
+<td>30B-A3B (활성 LLM 기준)</td>
+<td>30.7M</td>
+<td>92.1M</td>
+<td>0.30%</td>
+<td>3.4%</td>
+</tr>
+<tr>
+<td>235B-A22B (활성 LLM 기준)</td>
+<td>40.1M</td>
+<td>120.4M</td>
+<td>0.05%</td>
+<td>0.6%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;lightweight&quot;와 &quot;추가 문맥 없음&quot;은 산술로 맞습니다. 다만 2B에서는 시각 토큰당 FLOPs가 5.4% 늘고 파라미터가 3.5% 늘어 가볍다고만 하기는 어렵습니다. <strong>표 12의 DeepStack 절제는 내부 15B-A2B LLM이라 이 비용이 얼마인지 알 수 없습니다.</strong> 효과가 &quot;융합 방식&quot; 때문인지 &quot;병합기 파라미터와 계산이 늘어서&quot;인지 가르는 통제(같은 추가 파라미터를 다른 방식으로 쓰는 기준선)가 없습니다.</li>
+</ul>
+<h2>3. 파라미터 (<code>params</code>)</h2>
+<p>Hub <code>config.json</code>과 transformers 모델 코드에서 파라미터를 세어 HF API의 <code>safetensors.total</code>과 비교했습니다(<strong>여덟 모델 모두 차이 0</strong>).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>ViT 본체</th>
+<th>병합기 합(주 1 + DeepStack 3)</th>
+<th>LLM(총)</th>
+<th>LLM 활성</th>
+<th>전체(우리)</th>
+<th>전체(Hub)</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3-VL-2B</td>
+<td>306.2M</td>
+<td>100.7M</td>
+<td>1.721B</td>
+<td>1.721B</td>
+<td>2,127,532,032</td>
+<td>2,127,532,032</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen3-VL-4B</td>
+<td>306.2M</td>
+<td>109.1M</td>
+<td>4.022B</td>
+<td>4.022B</td>
+<td>4,437,815,808</td>
+<td>4,437,815,808</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen3-VL-8B</td>
+<td>415.9M</td>
+<td>160.5M</td>
+<td>8.191B</td>
+<td>8.191B</td>
+<td>8,767,123,696</td>
+<td>8,767,123,696</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen3-VL-32B</td>
+<td>415.9M</td>
+<td>179.4M</td>
+<td>32.762B</td>
+<td>32.762B</td>
+<td>33,357,390,064</td>
+<td>33,357,390,064</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen3-VL-30B-A3B</td>
+<td>415.9M</td>
+<td>122.7M</td>
+<td>30.532B</td>
+<td>3.353B</td>
+<td>31,070,754,032</td>
+<td>31,070,754,032</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen3-VL-235B-A22B</td>
+<td>415.9M</td>
+<td>160.5M</td>
+<td>235.094B</td>
+<td>22.191B</td>
+<td>235,670,022,896</td>
+<td>235,670,022,896</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen2.5-VL-7B (대조)</td>
+<td>632.0M</td>
+<td>44.6M</td>
+<td>7.616B</td>
+<td>7.616B</td>
+<td>8,292,166,656</td>
+<td>8,292,166,656</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen2.5-VL-72B (대조)</td>
+<td>636.4M</td>
+<td>68.2M</td>
+<td>72.706B</td>
+<td>72.706B</td>
+<td>73,410,777,344</td>
+<td>73,410,777,344</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이름 확인: &quot;A3B&quot;와 &quot;A22B&quot;는 <strong>LLM 활성 파라미터</strong>입니다(3.35B, 22.19B). 시각 경로(ViT + 병합기)를 더하면 약 3.89B, 22.77B입니다. 본문 §2의 &quot;235B total, 22B activated&quot;는 LLM 기준으로 맞습니다. 2B와 4B는 임베딩이 입력·출력 공유(<code>tie_word_embeddings: true</code>)라 <code>lm_head</code>가 따로 없습니다. &quot;SigLIP2-Large (300M)&quot;는 우리 계산 306.2M(본체)과 맞습니다.</li>
+<li>본문에는 모델별 파라미터 분해(ViT, 병합기, LLM)가 없어서 이 표가 처음 구성한 값입니다.</li>
+<li>ViT 본체가 Qwen2.5-VL의 632.0M에서 415.9M으로 34% 줄었습니다(SwiGLU 32층 → GELU 27층). 계산량 변화는 §2.3입니다.</li>
+</ul>
+<h2>4. 벤치마크 통계</h2>
+<h3>4.1 표 12: DeepStack 절제 (내부 15B-A2B LLM, 200B 토큰, 사후학습 없음, 검증 분할)</h3>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>기준선</th>
+<th>DeepStack</th>
+<th>차이</th>
+<th>문항 수(가정)</th>
+<th>짝 없는 SE</th>
+<th>z</th>
+<th>z (ρ=0.5 가정)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AI2D</td>
+<td>81.8</td>
+<td>83.2</td>
+<td>+1.4</td>
+<td>3,088</td>
+<td>0.98</td>
+<td>1.45</td>
+<td>2.05</td>
+</tr>
+<tr>
+<td>OCRBench</td>
+<td>81.0</td>
+<td>83.6</td>
+<td>+2.6</td>
+<td>1,000</td>
+<td>1.71</td>
+<td>1.52</td>
+<td>2.16</td>
+</tr>
+<tr>
+<td>TextVQA</td>
+<td>80.6</td>
+<td>80.5</td>
+<td>−0.1</td>
+<td>5,000</td>
+<td>0.77</td>
+<td>−0.13</td>
+<td>−0.18</td>
+</tr>
+<tr>
+<td>InfoVQA</td>
+<td>71.9</td>
+<td>74.2</td>
+<td>+2.3</td>
+<td>2,801</td>
+<td>1.19</td>
+<td>1.94</td>
+<td>2.74</td>
+</tr>
+<tr>
+<td>ChartQA</td>
+<td>81.5</td>
+<td>83.3</td>
+<td>+1.8</td>
+<td>2,500</td>
+<td>1.08</td>
+<td>1.67</td>
+<td>2.36</td>
+</tr>
+<tr>
+<td>DocVQA</td>
+<td>89.5</td>
+<td>91.1</td>
+<td>+1.6</td>
+<td>5,349</td>
+<td>0.57</td>
+<td>2.80</td>
+<td>3.96</td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>52.9</td>
+<td>54.1</td>
+<td>+1.2</td>
+<td>900</td>
+<td>2.35</td>
+<td>0.51</td>
+<td>0.72</td>
+</tr>
+<tr>
+<td>MMStar</td>
+<td>55.5</td>
+<td>57.7</td>
+<td>+2.2</td>
+<td>1,500</td>
+<td>1.80</td>
+<td>1.22</td>
+<td>1.72</td>
+</tr>
+<tr>
+<td>RealWorldQA</td>
+<td>67.7</td>
+<td>68.1</td>
+<td>+0.4</td>
+<td>765</td>
+<td>2.38</td>
+<td>0.17</td>
+<td>0.24</td>
+</tr>
+<tr>
+<td>MMBench-EN</td>
+<td>81.0</td>
+<td>81.2</td>
+<td>+0.2</td>
+<td>4,300</td>
+<td>0.82</td>
+<td>0.24</td>
+<td>0.33</td>
+</tr>
+<tr>
+<td>MMBench-CN</td>
+<td>78.1</td>
+<td>78.5</td>
+<td>+0.4</td>
+<td>4,300</td>
+<td>0.84</td>
+<td>0.45</td>
+<td>0.64</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>평균(AVG) 재계산:</strong> 기준선 74.68(보고 74.7), DeepStack 75.95(보고 76.0)로 표와 일치합니다. 평균 차이 +1.27.</li>
+<li><strong>11개 중 10개가 올랐고</strong>(TextVQA만 −0.1) 부호 검정의 한쪽 p = 0.0059이지만 벤치마크는 서로 독립이 아니라서 형식적입니다. 문항이 서로 다른 벤치마크들의 문항 수준 표본 오차를 독립으로 두면 평균 차이의 SE는 0.44, z = 2.9입니다. <strong>평균 향상은 시험 표본 오차만으로는 설명되기 어렵습니다.</strong> 다만 <strong>개별 벤치마크는 짝 없는 z가 2를 넘는 것이 DocVQA 하나뿐</strong>이고(ρ=0.5에서는 5개), MMMU, MMStar, RealWorldQA, MMBench는 구간 안입니다.</li>
+<li>이득은 문서·OCR·차트 쪽(AI2D, OCRBench, InfoVQA, ChartQA, DocVQA: +1.4–2.6)에 모여 있고 일반 VQA·추론 쪽은 약합니다. 본문 §5.12.2의 &quot;InfoVQA와 DocVQA 같은 세밀한 시각 이해에서 이득&quot;과 부합하지만, 같은 OCR 계열인 TextVQA에서는 이득이 없습니다(−0.1).</li>
+<li>통제되지 않은 것: (1) 시드 분산(단일 실행), (2) 병합기 파라미터·계산 증가(§2.4), (3) DeepStack을 넣을 층 수·층 번호의 선택(<code>04</code> D3), (4) 사전학습만 평가해 후학습 뒤에도 남는지, (5) Qwen3-VL 최종 모델(SO-400M ViT, 다른 LLM)과 같은 효과인지.</li>
+</ul>
+<p><img src="figures/own_deepstack_delta.png" alt="own_deepstack_delta.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 12의 벤치마크별 차이와 짝 없는 ±2 SE(문항 수 일부 가정, 단일 실행).</p>
+<h3>4.2 표 11: ViT 절제 (SigLIP-2 대 Qwen3-ViT)</h3>
+<table>
+<thead>
+<tr>
+<th>구분</th>
+<th>벤치마크</th>
+<th>SigLIP-2</th>
+<th>Qwen3-ViT</th>
+<th>차이</th>
+<th>z(짝 없음, 문항 수 가정)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLIP 영점</td>
+<td>ImageNet-1K</td>
+<td>84.2</td>
+<td>84.6</td>
+<td>+0.4</td>
+<td>1.74</td>
+</tr>
+<tr>
+<td></td>
+<td>ImageNet-V2</td>
+<td>78.6</td>
+<td>78.8</td>
+<td>+0.2</td>
+<td>0.35</td>
+</tr>
+<tr>
+<td></td>
+<td>ImageNet-A</td>
+<td>87.0</td>
+<td>87.1</td>
+<td>+0.1</td>
+<td>0.18</td>
+</tr>
+<tr>
+<td></td>
+<td>ImageNet-R</td>
+<td>96.1</td>
+<td>95.7</td>
+<td>−0.4</td>
+<td>−2.47</td>
+</tr>
+<tr>
+<td></td>
+<td>ImageNet-S</td>
+<td>76.2</td>
+<td>74.5</td>
+<td>−1.7</td>
+<td>−6.29</td>
+</tr>
+<tr>
+<td></td>
+<td>ObjectNet</td>
+<td>79.9</td>
+<td>81.0</td>
+<td>+1.1</td>
+<td>4.39</td>
+</tr>
+<tr>
+<td></td>
+<td>OmniBench (자체)</td>
+<td>36.9</td>
+<td>45.5</td>
+<td><strong>+8.6</strong></td>
+<td>-</td>
+</tr>
+<tr>
+<td>VLM (1.7B LLM, 1.5T 토큰)</td>
+<td>OCRBench</td>
+<td>77.2</td>
+<td>78.7</td>
+<td>+1.5</td>
+<td>0.81</td>
+</tr>
+<tr>
+<td></td>
+<td>AI2D</td>
+<td>74.1</td>
+<td>76.2</td>
+<td>+2.1</td>
+<td>1.91</td>
+</tr>
+<tr>
+<td></td>
+<td>RealWorldQA</td>
+<td>58.7</td>
+<td>66.1</td>
+<td><strong>+7.4</strong></td>
+<td>3.00</td>
+</tr>
+<tr>
+<td></td>
+<td>InfoVQA</td>
+<td>65.3</td>
+<td>67.0</td>
+<td>+1.7</td>
+<td>1.34</td>
+</tr>
+<tr>
+<td></td>
+<td>OmniBench (자체)</td>
+<td>50.1</td>
+<td>53.0</td>
+<td>+2.9</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본문 &quot;competitive on standard benchmarks while substantial gains on OmniBench&quot;는 표와 맞습니다. 표준 ImageNet 계열은 4개 상승·2개 하락(R −0.4, Sketch −1.7)이고 하락 둘은 표본 오차 밖입니다(ImageNet은 문항이 많아 작은 차이도 구분됨).</li>
+<li><strong>큰 이득은 자체 평가 OmniBench</strong>(CLIP +8.6, VLM +2.9)입니다. 이 벤치마크는 저자 내부 평가라 &quot;세계 지식 통합&quot;을 재는 설계가 Qwen3-ViT 학습 데이터와 얼마나 겹치는지 알 수 없습니다. 외부 벤치마크에서 표본 오차 밖의 이득은 RealWorldQA +7.4(z=3.0)뿐입니다(AI2D +2.1은 경계).</li>
+<li><strong>무엇을 비교한 것인지:</strong> 두 ViT의 학습량·데이터·해상도 처리가 같다고 서술되지 않았습니다. Qwen3-ViT은 SigLIP-2에서 이어 학습하므로 &quot;구조&quot; 비교가 아니라 &quot;원본 SigLIP-2 대 Qwen이 추가 학습한 판&quot;입니다. 같은 1.5T 토큰, 같은 1.7B LLM이라는 것만 통제됩니다. 단일 실행입니다.</li>
+<li>1.5T 토큰으로 학습한 1.7B LLM 절제는 최종 모델의 사전학습 총량(약 2.17T)에 가깝습니다.</li>
+</ul>
+<h3>4.3 &quot;1위&quot; 주장의 여유 (235B, 표 2)</h3>
+<p>문항 수 가정으로 짝 없는 z를 구했습니다(<code>sota_margins</code>). MIA-Bench는 항목당 점수 분산을 몰라 계산하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>Qwen3-VL</th>
+<th>비교 대상 (값)</th>
+<th>차이</th>
+<th>문항 수(가정)</th>
+<th>z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MathVista_mini (Thinking)</td>
+<td>85.8</td>
+<td>Gemini-2.5-Pro thinking ∗ (82.7)</td>
+<td>+3.1</td>
+<td>1,000</td>
+<td>1.90</td>
+</tr>
+<tr>
+<td>MathVision (Thinking)</td>
+<td>74.6</td>
+<td>Gemini thinking ∗ (73.3)</td>
+<td>+1.3</td>
+<td>3,040</td>
+<td>1.15</td>
+</tr>
+<tr>
+<td>MathVerse_mini (Thinking)</td>
+<td>85.0</td>
+<td>GPT-5 high (84.1)</td>
+<td>+0.9</td>
+<td>3,940</td>
+<td>1.11</td>
+</tr>
+<tr>
+<td>LogicVista (Thinking)</td>
+<td>72.2</td>
+<td>Gemini thinking (72.0)</td>
+<td>+0.2</td>
+<td>448</td>
+<td>0.07</td>
+</tr>
+<tr>
+<td>VisuLogic (Thinking)</td>
+<td>34.4</td>
+<td>Gemini thinking (31.6)</td>
+<td>+2.8</td>
+<td>1,000</td>
+<td>1.33</td>
+</tr>
+<tr>
+<td>MMStar (Thinking)</td>
+<td>78.7</td>
+<td>Gemini thinking ∗ (77.5)</td>
+<td>+1.2</td>
+<td>1,500</td>
+<td>0.79</td>
+</tr>
+<tr>
+<td>HallusionBench (Thinking)</td>
+<td>66.7</td>
+<td>GPT-5 high (65.7)</td>
+<td>+1.0</td>
+<td>951</td>
+<td>0.46</td>
+</tr>
+<tr>
+<td>MMLongBench-Doc (Instruct)</td>
+<td>57.0</td>
+<td>Gemini thinking (55.6)</td>
+<td>+1.4</td>
+<td>1,091</td>
+<td>0.66</td>
+</tr>
+<tr>
+<td>MuirBench (Thinking)</td>
+<td>80.1</td>
+<td>GPT-5 high (77.5)</td>
+<td>+2.6</td>
+<td>2,600</td>
+<td><strong>2.29</strong></td>
+</tr>
+<tr>
+<td>CountBench (Thinking)</td>
+<td>93.7</td>
+<td>Claude thinking (93.1)</td>
+<td>+0.6</td>
+<td>491</td>
+<td>0.38</td>
+</tr>
+<tr>
+<td>RealWorldQA (Instruct)</td>
+<td>79.2</td>
+<td>GPT-5 minimal (77.3)</td>
+<td>+1.9</td>
+<td>765</td>
+<td>0.90</td>
+</tr>
+<tr>
+<td>OCRBench (Instruct)</td>
+<td>92.0</td>
+<td>Gemini thinking (86.6)</td>
+<td>+5.4</td>
+<td>1,000</td>
+<td><strong>3.92</strong></td>
+</tr>
+<tr>
+<td>Video-MME (Instruct)</td>
+<td>79.2</td>
+<td>GPT-5 minimal (77.3)</td>
+<td>+1.9</td>
+<td>2,700</td>
+<td>1.69</td>
+</tr>
+<tr>
+<td>ZeroBench (Thinking)</td>
+<td>4</td>
+<td>Gemini thinking (3)</td>
+<td>+1 (100문항)</td>
+<td>100</td>
+<td>Fisher p = 1.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>13개 z 계산 항목 중 2 SE 밖은 MuirBench와 OCRBench 둘뿐입니다.</strong> 나머지는 &quot;점 추정으로 1위&quot;이지 표본 오차 위의 우위가 아닙니다. ZeroBench는 100문항에 정수 점수(4, 3, 2, 1)라 한두 문항 차이이고 Fisher 정확 검정 p = 1.0입니다. 본문의 &quot;state-of-the-art&quot;를 점 추정 순위로 읽어야 합니다.</li>
+<li>MIA-Bench의 &quot;전체 최고&quot;(92.7)는 GPT-5 minimal 92.6, high 92.4, Gemini 92.3 대비 0.1–0.4점 차이입니다(400문항 가정).</li>
+<li>비교 대상의 값 가운데 ∗는 기술 보고서 인용이고, <strong>표 2의 기준선 칸 309개 중 보고서 인용(∗)은 25개(8%)이고 92%는 저자가 직접 평가한 값</strong>입니다. 프롬프트는 부록 B에 있으나 샘플링 설정은 Qwen 자신 모델만 있습니다(§5.11).</li>
+<li>오염 점검 언급이 없습니다.</li>
+</ul>
+<h3>4.4 도구 이득 (§5.6)</h3>
+<p>본문: &quot;도구를 더해 얻는 절대 이득이 V*에서 일관되게 약 5점이고 모델 크기를 늘린 이득보다 크다.&quot; 표 2–4에는 도구 없는 Instruct 값이 없고 <strong>Thinking(도구 없음)과 Instruct+(도구 있음)만</strong> 있습니다. 두 값을 짝지으면(모드와 도구가 섞임):</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>V* (Thinking 도구 없음 → Instruct 도구)</th>
+<th>HRBench4K</th>
+<th>HRBench8K</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>235B-A22B</td>
+<td>85.9 → 93.7 (+7.8)</td>
+<td>84.3 → 85.4 (+1.1)</td>
+<td>76.6 → 82.4 (+5.8)</td>
+</tr>
+<tr>
+<td>32B</td>
+<td>84.8 → 91.1 (+6.3)</td>
+<td>82.1 → 84.6 (+2.5)</td>
+<td>74.8 → 81.6 (+6.8)</td>
+</tr>
+<tr>
+<td>30B-A3B</td>
+<td>81.2 → 89.5 (+8.3)</td>
+<td>77.8 → 82.5 (+4.7)</td>
+<td>71.3 → 79.3 (+8.0)</td>
+</tr>
+<tr>
+<td>8B</td>
+<td>77.5 → 90.1 (+12.6)</td>
+<td>72.4 → 82.3 (+9.9)</td>
+<td>68.1 → 78.0 (+9.9)</td>
+</tr>
+<tr>
+<td>4B</td>
+<td>74.9 → 88.0 (+13.1)</td>
+<td>73.5 → 81.3 (+7.8)</td>
+<td>67.1 → 74.4 (+7.3)</td>
+</tr>
+<tr>
+<td>2B</td>
+<td>69.1 → 75.9 (+6.8)</td>
+<td>69.4 → 72.6 (+3.2)</td>
+<td>62.6 → 68.9 (+6.3)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>V* 이득은 6.3–13.1점(평균 9.2)이라 본문의 &quot;약 5점&quot;과 맞지 않습니다. 짝이 같은 모드가 아니어서 어느 쪽이 맞는지는 알 수 없습니다.</li>
+<li>본문의 &quot;HRBench 85.3, 82.3&quot;은 표의 85.4, 82.4와 다릅니다(§4.8). 그리고 &quot;도구를 쓴 Qwen이 세 벤치마크 모두 SOTA&quot;는 HRBench4K에서 Gemini-2.5-Pro(도구 없음) 87.3, HRBench8K에서 85.4가 도구 쓴 Qwen 85.4, 82.4보다 높습니다. <strong>도구 있음 대 없음의 비교</strong>입니다.</li>
+<li>V*는 191장 규모(가정)라 90% 부근 점수의 SE가 약 2.2점입니다. 한 모델의 한 번 실행에서 4–5점은 2 SE 안팎입니다.</li>
+</ul>
+<h3>4.5 Qwen2.5-VL과의 교차 비교 (보고서가 다름)</h3>
+<p>Qwen3-VL 보고서의 표에는 <strong>Qwen2.5-VL 열이 없습니다.</strong> 본문의 두 서술을 Qwen2.5-VL 보고서의 72B Instruct 값(표 3·5·8·9)으로 확인했습니다.</p>
+<ul>
+<li>&quot;중간 크기(32B)가 추론에서 Qwen2.5-VL-72B를 넘는다&quot;(§5.2): MMMU 76.0(Instruct)/78.1(Thinking) 대 70.2, MMMU-Pro 65.3/68.1 대 51.1, MathVista 83.8/85.9 대 74.8, MathVision 63.4/70.2 대 38.1, MathVerse 76.8/82.6 대 57.6. <strong>5개 모두 32B Instruct가 앞섭니다.</strong> 8B Instruct도 5개 중 4개(MMMU 69.6 대 70.2만 뒤)입니다. 방향은 맞지만 평가 프롬프트, 데이터(추론 데이터 6천만 건 + 장문 CoT 1,200만 건), 후학습이 모두 다릅니다.</li>
+<li>&quot;8B가 72B와 영상에서 경쟁한다&quot;(§5.9, 같은 문장에서 &quot;인터리브 MRoPE, 텍스트 타임스탬프 삽입, 시간 밀집 영상 캡션 확대의 결합&quot;이 원인이라고 서술): 일곱 영상 벤치마크에서 8B Instruct는 **4개 우위(VideoMMMU 65.3 대 60.2, LVBench 58.0 대 47.3, MLVU 78.1 대 74.6, Charades-STA 56.0 대 50.9), 3개 열세(Video-MME 71.4 대 73.3, MMVU 58.7 대 62.9, MVBench 68.7 대 70.4)**이고 Thinking도 같은 분할입니다. 가장 널리 쓰는 Video-MME에서는 열세입니다. <strong>영상 평가 토큰이 9.1배, 프레임이 2.67배</strong>(§2.2)이고 VideoMMMU는 Qwen3-VL이 모델 판정자를 썼습니다. 그래서 &quot;경쟁&quot;을 구조 변화(MRoPE, 타임스탬프)의 효과로 읽을 수 없습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>Qwen2.5-VL-72B</th>
+<th>Qwen3-VL-32B Instr.</th>
+<th>32B Think.</th>
+<th>8B Instr.</th>
+<th>8B Think.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Video-MME (w/o sub)</td>
+<td>73.3</td>
+<td>76.6</td>
+<td>77.3</td>
+<td>71.4</td>
+<td>71.8</td>
+</tr>
+<tr>
+<td>VideoMMMU</td>
+<td>60.2</td>
+<td>71.9</td>
+<td>79.0</td>
+<td>65.3</td>
+<td>72.8</td>
+</tr>
+<tr>
+<td>MMVU</td>
+<td>62.9</td>
+<td>66.8</td>
+<td>67.9</td>
+<td>58.7</td>
+<td>62.0</td>
+</tr>
+<tr>
+<td>MVBench</td>
+<td>70.4</td>
+<td>72.8</td>
+<td>73.2</td>
+<td>68.7</td>
+<td>69.0</td>
+</tr>
+<tr>
+<td>LVBench</td>
+<td>47.3</td>
+<td>63.8</td>
+<td>62.6</td>
+<td>58.0</td>
+<td>55.8</td>
+</tr>
+<tr>
+<td>MLVU (M-Avg)</td>
+<td>74.6</td>
+<td>82.1</td>
+<td>82.3</td>
+<td>78.1</td>
+<td>75.1</td>
+</tr>
+<tr>
+<td>Charades-STA (mIoU)</td>
+<td>50.9</td>
+<td>61.2</td>
+<td>62.8</td>
+<td>56.0</td>
+<td>59.9</td>
+</tr>
+<tr>
+<td>ScreenSpot-Pro</td>
+<td>43.6</td>
+<td>57.9</td>
+<td>57.1</td>
+<td>54.6</td>
+<td>46.6</td>
+</tr>
+<tr>
+<td>AndroidWorld</td>
+<td>35.0</td>
+<td>57.3</td>
+<td>63.7</td>
+<td>47.6</td>
+<td>50.0</td>
+</tr>
+<tr>
+<td>OSWorld</td>
+<td>8.83</td>
+<td>32.6</td>
+<td>41.0</td>
+<td>33.9</td>
+<td>33.9</td>
+</tr>
+</tbody>
+</table>
+<h3>4.6 텍스트 능력 유지와 Thinking 대 Instruct</h3>
+<p>본문: &quot;235B가 대응 텍스트 모델을 대부분의 언어 벤치마크에서 넘는다&quot;(§2), &quot;32B와 30B-A3B Instruct가 Qwen3-32B, Qwen3-30B-A3B 대비 모든 벤치마크에서 크게 향상&quot;(§5.11, 표 7). 표 5–10을 파싱해 센 결과(VL &gt; 기준선 칸 수):</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>VL이 높은 칸</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>235B Instruct 대 Qwen3-235B-Instruct-2507 (표 5)</td>
+<td>5 / 17</td>
+<td>높은 것: AIME-25, HMMT-25, WritingBench, LiveCodeBench, INCLUDE</td>
+</tr>
+<tr>
+<td>235B Thinking 대 Qwen3-235B-Thinking-2507 (표 6)</td>
+<td>3 / 22</td>
+<td>높은 것: LiveBench, IFEval, TAU2-Airline</td>
+</tr>
+<tr>
+<td>32B Instruct 대 Qwen3-32B (표 7)</td>
+<td>17 / 17</td>
+<td>본문과 일치</td>
+</tr>
+<tr>
+<td>30B-A3B Instruct 대 Qwen3-30B-A3B (표 7)</td>
+<td>16 / 17</td>
+<td><strong>MultiIF 66.1 대 70.8로 낮음</strong>, &quot;모든 벤치마크&quot; 문장과 불일치</td>
+</tr>
+<tr>
+<td>30B-A3B Instruct 대 Qwen3-30B-A3B-2507 (표 7)</td>
+<td>5 / 17</td>
+<td>&quot;비슷하거나 더 좋다&quot;의 점 추정은 AIME-25, HMMT-25 등 5칸</td>
+</tr>
+<tr>
+<td>30B-A3B Thinking 대 Qwen3-30B-A3B (표 8)</td>
+<td>18 / 22</td>
+<td></td>
+</tr>
+<tr>
+<td>30B-A3B Thinking 대 -2507 (표 8)</td>
+<td>6 / 22</td>
+<td></td>
+</tr>
+<tr>
+<td>2B / 4B / 8B Instruct 대 Qwen3-1.7B / 4B / 8B (표 9)</td>
+<td>15 / 17, 17 / 17, 16 / 17</td>
+<td></td>
+</tr>
+<tr>
+<td>4B Instruct 대 Qwen3-4B-Instruct-2507 (표 9)</td>
+<td>3 / 17</td>
+<td></td>
+</tr>
+<tr>
+<td>4B Thinking 대 Qwen3-4B-Thinking-2507 (표 10)</td>
+<td>5 / 17</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;VL이 텍스트를 넘는다&quot;는 비교 기준선에 달렸습니다.</strong> 오래된 Qwen3(원판) 대비로는 거의 전부 향상이지만(17/17, 16/17, 18/22), 같은 시기의 2507 갱신판 대비로는 235B 5/17과 3/22, 30B-A3B 5/17과 6/22, 4B 3/17과 5/17로 대체로 낮습니다. <strong>VL 모델의 텍스트 향상에서 어느 정도가 시각 학습이고 어느 정도가 갱신된 후학습·증류 레시피인지 이 표로 가를 수 없습니다.</strong> §2의 &quot;일부 경우에서 넘는다&quot;(초록, several cases)는 맞고 &quot;대부분 벤치마크에서&quot;(§2 첫 단락)는 235B에서 맞지 않습니다.</li>
+<li><strong>Thinking 대 Instruct(STEM 14개 이하):</strong> Thinking이 높은 칸이 235B 13/14, 30B-A3B 13/14, 32B 13/14, 2B 11/13, 4B 11/13, 8B 12/13이고 평균 차이는 +3.7(32B)–+8.8(2B)점입니다. 초록의 &quot;Thinking이 멀티모달 추론을 크게 높인다&quot;는 STEM·퍼즐 벤치마크에서 일관되게 성립합니다(예외: VLMsAreBlind 235B 79.5 대 80.4). 비STEM(문서·일반 VQA·영상)에서는 이득이 없고 Instruct가 높은 칸도 많습니다(예: 235B OCRBench 875 대 920).</li>
+</ul>
+<h3>4.7 영상 needle-in-a-haystack (그림 3, §5.12.3)</h3>
+<ul>
+<li>설정: 235B Instruct, 1 FPS, 해상도를 조절해 토큰 예산을 일정하게, 30분(256K) 이하에서 100%, YaRN 위치 확장으로 2시간(약 1M토큰)까지 평균 99.5%.</li>
+<li>그림의 칸: 길이 15개(5–30분 6개, 40–120분 9개)와 깊이 6개(0–100%)로 90칸이고 외삽 구간(40–120분)이 54칸입니다. <strong>칸당 시행 수와 판정 방식이 본문에 없습니다.</strong> 99.5%가 54칸 평균이라면 부족분 0.5점은 한 칸이 0/1이면 0.27칸이라 칸 값이 시행 평균이라는 뜻이고, 그림에서 90–110분의 몇 칸이 약간 옅은 것과 부합합니다.</li>
+<li>이 시험은 &quot;의미적으로 두드러진 needle 프레임&quot;을 끼워 넣어 찾는 합성 검색이라 실제 긴 영상 QA(LVBench 63.6/67.7, MLVU 83.8/84.3)보다 쉽습니다. 같은 모델의 두 실제 벤치마크에서 점수가 60–85%인 것과 대비하면 needle 100%는 &quot;기억 용량&quot;의 상한 시험으로만 읽어야 합니다. 비교용 기준선(Qwen2.5-VL, 다른 모델)이 그림에 없고, 1M 구간이 YaRN으로 확장한 위치 길이가 실제로 필요한지는 §2.2의 산술로 불확실합니다(영상만이면 번호 폭이 약 9만).</li>
+</ul>
+<h3>4.8 본문과 표의 일치 (<code>claims_vs_tables</code>)</h3>
+<p>본문의 수치 30칸을 표에서 다시 읽어 <strong>26칸 일치, 4칸 불일치</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>본문</th>
+<th>표</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>§5.1 32B-Thinking MMBench-CN</td>
+<td>89.5</td>
+<td>89.4 (표 3)</td>
+</tr>
+<tr>
+<td>§5.1 32B-Thinking RealWorldQA</td>
+<td>79.4 (그리고 &quot;Instruct가 Thinking보다 높다: 79.0&quot;)</td>
+<td><strong>78.4</strong> (표 3). 79.4라면 Instruct 79.0이 더 낮아 문장이 모순</td>
+</tr>
+<tr>
+<td>§5.6 HRBench-4k (도구)</td>
+<td>85.3</td>
+<td>85.4 (표 2)</td>
+</tr>
+<tr>
+<td>§5.6 HRBench-8k (도구)</td>
+<td>82.3</td>
+<td>82.4 (표 2)</td>
+</tr>
+</tbody>
+</table>
+<p>수치는 맞지만 주장의 틀이 맞지 않는 곳:</p>
+<ul>
+<li>§5.8 &quot;ERQA 52.5, VSI-Bench 60.0의 top-tier&quot;: 표 2에서 ERQA는 GPT-5 high 65.7∗, Gemini 55.3이 위이고, VSI-Bench는 Instruct 62.7이 Thinking 60.0보다 높습니다.</li>
+<li>§5.10 &quot;Qwen3-VL 32B가 OSWorld 41, AndroidWorld 63.7로 현재 파운데이션 VLM을 넘는다&quot;: 표 2에는 Claude Opus 4.1 non-thinking OSWorld 44.4가 있습니다.</li>
+<li>§2 서론 &quot;three dense variants (2B/4B/8B/32B)&quot;는 네 개 나열(오기).</li>
+</ul>
+<h3>4.9 다국어 OCR (그림 2)</h3>
+<p>본문: 자체 시험 세트에서 39개 언어 중 32개가 70%를 넘는다. 그림 2에는 <strong>막대가 32개뿐이고 모두 70% 이상</strong>(가장 낮은 막대 약 71%)입니다. 나머지 7개 언어의 이름과 점수는 그림·본문에 없어서 &quot;32/39&quot;라는 주장의 분모를 확인할 수 없고 선택적 표시입니다. 시험 문항 수가 없고 언어별 문항 수도 모릅니다. 39 = 기존 10 + 추가 29로 산술은 맞습니다(§3.2.3).</p>
+<h2>5. 학습 규모 산술 (<code>pretrain_tokens</code>, <code>sft</code>, <code>doc_counts</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>Qwen2.5-VL</th>
+<th>Qwen3-VL</th>
+<th>비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사전학습 토큰</td>
+<td>1.5T + 2T + 0.6T = 4.1T</td>
+<td>67B + ~1T + ~1T + 100B ≈ 2.17T</td>
+<td>0.53</td>
+</tr>
+<tr>
+<td>최대 학습 문맥</td>
+<td>32,768</td>
+<td>262,144</td>
+<td>8배</td>
+</tr>
+<tr>
+<td>문맥 확장 단계 토큰</td>
+<td>0.6T (32K)</td>
+<td>100B (256K, 최대 길이 시퀀스 약 38만 개)</td>
+<td></td>
+</tr>
+<tr>
+<td>SFT 건수</td>
+<td>약 200만 (텍스트 50%)</td>
+<td>약 120만 (텍스트 1/3)</td>
+<td>멀티모달 100만 → 80만</td>
+</tr>
+<tr>
+<td>RL</td>
+<td>(DPO)</td>
+<td>추론 RL 약 3만 쿼리 × 16응답</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>사전학습 토큰은 절반인데 문맥은 8배이고, 256K 단계는 100B 토큰(총 학습의 4.6%)입니다. 본문 설명(S3 &quot;data composed of text-only and VL data with strong emphasis on long-video and long-document&quot;)으로는 256K 길이 시퀀스가 몇 개인지 알 수 없습니다. <strong>긴 문맥 능력의 근거는 그림 3(합성 needle)과 영상·문서 벤치마크 몇 개뿐입니다.</strong></li>
+<li>문서에 쓰인 수량의 산술: PDF 300만 = 10유형 × 30만 ✓, 다국어 10 + 29 = 39 ✓, 합성 STEM 지각 데이터 100만(점 grounding) + 200만(VQA) + 600만(캡션)은 본문이 합계를 쓰지 않음(900만).</li>
+<li>Qwen3 LLM은 보통 36T 토큰 규모로 사전학습된 LLM에서 초기화하므로(Qwen3 보고서, 이 분석에서 확인하지 않음) VL 학습 2.17T는 LLM 총 학습의 일부입니다.</li>
+</ul>
+<h2>6. 주장 판정 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>구조는 Qwen2.5-VL의 3모듈을 따르고 병합기는 2×2 → 1토큰 (§2)</td>
+<td>일치. 단 토큰당 픽셀이 28²에서 32²로 바뀜</td>
+<td>§2.1, <code>04</code> D1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>DeepStack은 추가 문맥 없이 ViT 세 수준을 LLM 첫 3개 층에 주입 (§2.2)</td>
+<td>일치(코드). 추가 비용 파라미터 1.4%(8B), FLOPs 1.7%</td>
+<td>§2.4, <code>04</code> D3</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>DeepStack이 전반적 성능 향상을 준다 (표 12)</td>
+<td>평균 +1.27(z=2.9, 시험 표본 오차만), 개별은 DocVQA만 z&gt;2. 단일 실행, 병합기 증가 미통제</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>인터리브 MRoPE가 장영상 이해를 개선 (§2.1, §5.9)</td>
+<td>산술로 스펙트럼 균등화는 성립(4.1 → 0.47 decade). 영상 성능 효과는 <strong>절제 없음</strong>, θ 변경 동시</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>텍스트 타임스탬프가 절대 시간 정렬보다 낫다 (§2.3)</td>
+<td>정의는 코드와 일치(두 프레임 묶음, 초 형식). 효과는 <strong>절제 없음</strong></td>
+<td><code>04</code> D4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Qwen3-ViT이 SigLIP-2보다 낫다 (표 11)</td>
+<td>자체 평가 OmniBench 중심, 외부 벤치마크는 RealWorldQA만 z&gt;2. 비교 대상이 &quot;원본 SigLIP-2&quot;</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>8B가 72B(Qwen2.5-VL)와 영상에서 경쟁 (§5.9)</td>
+<td>7개 중 4개 우위·3개 열세. 평가 토큰 9.1배, VideoMMMU 판정자</td>
+<td>§4.5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>235B가 대응 텍스트 모델을 대부분 벤치마크에서 넘음 (§2)</td>
+<td><strong>불일치</strong>: 2507 갱신판 대비 5/17(Instruct), 3/22(Thinking)</td>
+<td>§4.6</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>많은 벤치마크에서 SOTA (표 2, §5)</td>
+<td>13개 z 계산 중 2 SE 밖은 2개(MuirBench, OCRBench). 기준선 92%는 자체 평가, 오염 언급 없음</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>도구가 크기보다 큰 이득, V*에서 약 5점 (§5.6)</td>
+<td>표 값은 6.3–13.1점(평균 9.2), 비교가 모드와 도구가 섞임</td>
+<td>§4.4</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>256K 문맥, 2시간·1M에서 99.5% (그림 3)</td>
+<td>합성 needle만, 시행 수·기준선 없음, 영상만이면 번호 폭 약 9만</td>
+<td>§4.7, §2.2</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>모든 모델 Apache-2.0 공개 (결론)</td>
+<td>일치(Hub 태그, 여섯 모델 확인). 이 분석은 가중치를 받지 않음</td>
+<td><code>02</code> §3</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 이 분석의 한계</h2>
+<ul>
+<li>문항 수 가정과 짝 없는 검정(§0). 시드 분산은 데이터가 없어 다루지 못했습니다.</li>
+<li>계산량은 FLOPs 산술이며 실측 지연이 아닙니다. Qwen2.5-VL의 ViT 창 어텐션 재배열 비용 등은 뺐습니다.</li>
+<li>영상 토큰 규칙은 <code>qwen-vl-utils</code>(2026-01-30 기준 저장소 기본 브랜치, 파일 21 KB)를 정적으로 읽고 논문의 설정에 맞춘 재구현입니다. 논문이 쓴 정확한 파이프라인과 같다는 보장은 없습니다. 타임스탬프 토큰 수는 4–8로 가정했습니다.</li>
+<li>모델 코드는 transformers main(2026-12-24 커밋 <code>f49b28c</code>)이고 2025-11 릴리스와 다를 수 있습니다(<code>04</code> §0). 모델 가중치로 확인하지 않았습니다.</li>
+<li>Qwen2.5-VL 값은 Qwen2.5-VL 보고서 원문에서 옮겼고 <code>qwen25_vl/</code>(161)은 읽지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조</h1>
+<p>모두 <strong>정적으로 읽기만 했습니다.</strong> 코드 실행, 설치, 가중치 다운로드를 하지 않았습니다. 읽은 파일은 <code>repo/</code>(gitignore, 합계 약 0.3 MB)에 있습니다.</p>
+<h2>0. 대상과 범위</h2>
+<table>
+<thead>
+<tr>
+<th>대상</th>
+<th>판</th>
+<th>읽은 파일 (크기)</th>
+<th>라이선스</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>QwenLM/Qwen3-VL</code></td>
+<td><code>main</code> <code>96588727e44c78b25ba03ea03b8e12f7e64fd0da</code> (마지막 push 2026-01-30, 별 20,368)</td>
+<td><code>qwen-vl-utils/src/qwen_vl_utils/vision_process.py</code>(21 KB), <code>qwen-vl-finetune/qwenvl/data/rope2d.py</code>(25 KB), <code>data_processor.py</code>(26 KB), <code>train/train_qwen.py</code>(7 KB), <code>train/trainer.py</code>(19 KB), <code>train/argument.py</code>, <code>scripts/sft_7b.sh</code>, <code>evaluation/VideoMME/</code>의 <code>infer_*.sh</code>·<code>dataset_utils.py</code>·<code>run_videomme.py</code>·<code>eval_utils.py</code>·README</td>
+<td>Apache-2.0</td>
+</tr>
+<tr>
+<td><code>huggingface/transformers</code> <code>main</code></td>
+<td><code>f49b28caecaa62d8ada68f639d06aad8b2aea7b6</code> (2026-12-24)</td>
+<td><code>models/qwen3_vl/</code> <code>modeling</code>(64 KB), <code>processing</code>, <code>video_processing</code>, <code>configuration</code>, <code>vision_utils.py</code></td>
+<td>Apache-2.0</td>
+</tr>
+<tr>
+<td>Hub 설정</td>
+<td>2026-12-25 조회</td>
+<td>Qwen3-VL 2B/4B/8B/32B/30B-A3B/235B-A22B 및 Qwen2.5-VL 7B/72B <code>config.json</code>, <code>preprocessor_config.json</code> 등</td>
+<td>가중치 Apache-2.0(Qwen3-VL 여섯 모델 확인, Qwen2.5-VL-72B는 'other')</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>읽지 않은 것: <code>qwen3_vl_moe</code> 모델 파일(MoE 파라미터는 config 공식으로 세어 Hub 총합과 일치 확인), <code>cookbooks/</code>, <code>docker/</code>, <code>eval_utils.py</code> 중 판정자 부분 이외, 다른 벤치마크 평가 디렉터리(MMMU, MathVision, RealWorldQA, ODinW-13).</li>
+<li><strong>transformers main은 릴리스(2025-11) 이후 리팩터링되었습니다.</strong> <code>get_rope_index</code>의 독스트링이 &quot;Qwen3.5&quot;를 언급하고 <code>mm_token_type_ids</code> 인자를 받는 등 Qwen3-VL 릴리스와 같다고 보장되지 않습니다. 그래서 위치 번호 규칙은 공식 저장소의 학습용 <code>rope2d.py::get_rope_index_3</code>와 대조했고 둘이 같은 규칙입니다(D4).</li>
+<li><strong>논문이 서술하는 사전학습·후학습 코드는 공개되어 있지 않습니다.</strong> 공개된 <code>qwen-vl-finetune</code>은 사용자 데이터로 SFT하는 도구입니다(D6). 그래서 S0–S3, 제곱근 손실, RL(SAPO), DeepStack 절제는 코드로 검증할 수 없습니다.</li>
+</ul>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드·config</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3모듈 구조</td>
+<td>ViT + MLP 병합기 + LLM (§2)</td>
+<td><code>Qwen3VLModel</code>: <code>visual</code>(ViT + 병합기 4개), <code>language_model</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>병합기</td>
+<td>2층 MLP, 2×2 → 1토큰 (§2)</td>
+<td><code>Qwen3VLVisionPatchMerger</code>: LayerNorm → <code>linear_fc1</code>(4h→4h) → GELU → <code>linear_fc2</code>(4h→out)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>ViT 크기</td>
+<td>SO-400M 기본, 2B·4B는 Large 300M (§2)</td>
+<td>8B/32B/30B-A3B/235B: 27층 1152, 2B/4B: 24층 1024. 본체 415.9M, 306.2M(<code>03</code> §3)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>ViT 위치</td>
+<td>2D-RoPE + 절대 위치 임베딩 보간 (§2)</td>
+<td><code>pos_embed</code> 2304 = 48² 학습 격자를 쌍선형(align_corners) 보간해 더하고 2D rotary 적용</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>DeepStack</td>
+<td>세 수준 ViT 특징, 별도 병합기, LLM 첫 3개 층 은닉 상태에 더함 (§2.2)</td>
+<td><code>deepstack_visual_indexes</code> 3개 + <code>deepstack_merger_list</code> 3개, 디코더 층 0, 1, 2의 출력 뒤 시각 토큰 위치(<code>visual_pos_masks</code>)에 덧셈</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>타임스탬프</td>
+<td>시간 패치마다 <code>&lt;3.0 seconds&gt;</code> (§2.3)</td>
+<td><code>replace_video_token</code>: 묶음마다 <code>f&quot;&lt;{t:.1f} seconds&gt;&quot;</code> + <code>&lt;vision_start&gt;</code> + 시각 토큰 + <code>&lt;vision_end&gt;</code></td>
+<td>일치(<code>.1f</code>)</td>
+</tr>
+<tr>
+<td>규모 이름</td>
+<td>235B 총 22B 활성 (§2)</td>
+<td>LLM 활성 22.19B(config 공식), Hub 총 235.67B</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>파라미터 총합</td>
+<td>(본문에 없음)</td>
+<td>여덟 모델 모두 Hub와 차이 0(<code>03</code> §3)</td>
+<td>우리 계산 확인</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>전 모델 Apache-2.0 (결론)</td>
+<td>Hub 태그 여섯 모델</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이와 논문에 없는 값 (D1–D12)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>내용</th>
+<th>논문</th>
+<th>코드·config</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>패치·토큰 규칙</td>
+<td>서술 없음</td>
+<td>패치 16, 병합 2 → 토큰당 32×32 픽셀(Qwen2.5-VL 28×28). <code>smart_resize</code>: 32 배수로 반올림, 최대 16,384토큰(<code>IMAGE_MAX_TOKEN_NUM</code>), 최소 4. Hub <code>preprocessor_config.json</code> longest_edge 16,777,216</td>
+<td>같은 이미지가 Qwen2.5-VL보다 0.766배 토큰(<code>03</code> §2.1). <code>qwen-vl-utils.fetch_video</code>의 <code>image_patch_size</code> 기본값이 14라 Qwen3-VL에서는 호출자가 16을 넘겨야 함(<code>run_videomme.py</code>는 처리기의 <code>patch_size</code>를 넘김)</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>인터리브 MRoPE</td>
+<td>&quot;t, h, w를 저·고주파에 고르게&quot; (§2.1)</td>
+<td><code>mrope_section [24,20,20]</code>, <code>mrope_interleaved: true</code>, <strong>θ=5,000,000</strong>(Qwen2.5-VL 1e6). 코드: h는 쌍 1, 4, …, 58, w는 2, 5, …, 59, t는 나머지(0, 3, …, 57과 60–63)</td>
+<td>정확한 균등이 아니고 t가 4쌍 더 받고 모두 저주파 끝. θ 변경은 본문에 없고 인터리브 효과와 혼재(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>DeepStack 세부</td>
+<td>&quot;세 수준&quot;, &quot;dedicated mergers&quot;</td>
+<td>층 번호: 27층 ViT는 [8,16,24], 24층 ViT는 [5,11,17]. DeepStack 병합기는 병합 뒤 4h 차원에 LayerNorm(<code>use_postshuffle_norm=True</code>), 주 병합기는 h 차원에 LayerNorm. LLM 층 출력 <strong>뒤</strong>에 더함, 덧셈 대상은 시각 토큰 위치뿐</td>
+<td>파라미터 120M(8B), 시각 토큰당 FLOPs +1.7%(<code>03</code> §2.4). 층 번호 선택에 대한 절제 없음</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>영상 위치·타임스탬프</td>
+<td>시간 번호가 아니라 텍스트 타임스탬프를 쓴다 (§2.3)</td>
+<td>영상 격자를 프레임 묶음(t=1)마다 쪼개고 <code>t_index</code>는 항상 0(+시작 위치). 묶음 뒤 시작 위치 = 시작 + max(격자 높이, 너비). 타임스탬프는 두 프레임 묶음의 시간 평균. 처리기는 <strong>초 형식만</strong> 만듦(논문은 학습에서 초와 HMS 두 형식을 만든다고 서술). 공식 학습용 <code>rope2d.py::get_rope_index_3</code>와 transformers main이 같은 규칙</td>
+<td>영상 시각 토큰의 세 축 번호가 모두 텍스트와 같은 달리는 위치. 번호 폭이 토큰 수의 1/8–1/12(<code>03</code> §2.2). HMS 형식 생성 코드는 공개되지 않음. 참고: 같은 파일의 Qwen2.5-VL용 <code>get_rope_index_25</code>는 독스트링이 <code>tokens_per_second</code>=25를 쓰지만 코드는 <code>second_per_grid_t * 2</code>(=2 ID/초)</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>영상 평가 설정</td>
+<td>프레임 2,048 상한, 영상 토큰 224K 이하, 프레임당 640(VideoMMMU·MMVU 768), 2 fps(Charades 4 fps) (§5.9)</td>
+<td><strong>공식 평가 스크립트 <code>evaluation/VideoMME/infer_*.sh</code>: <code>--fps 2 --max-frames 512 --total-pixels 19267584 --max-pixels 401408 --min-pixels 3584</code></strong>(= 24,576×28², 512×28²: Qwen2.5-VL 시절 상한). 32 px 단위로는 총 18,816토큰, 프레임 묶음당 최대 392. <code>qwen-vl-utils</code> 기본은 <code>MODEL_SEQ_LEN</code>=128,000(총 약 115,200토큰), <code>FPS_MAX_FRAMES</code>=768. transformers 영상 처리기 기본 <code>max_frames</code>=768</td>
+<td>공식 스크립트 설정에서 4.3분 이상 영상은 묶음당 66토큰(192×352 px), 총 약 1.7만 토큰으로 논문 설정(묶음당 약 209, 총 약 21만)의 <strong>11.9배 적음</strong>(<code>03</code> §2.2). 이 스크립트로 논문의 Video-MME 값(79.2, 71.4 등)이 재현된다고 보장되지 않음</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>학습 코드</td>
+<td>제곱근 정규화 토큰 손실(서론), 4단계 사전학습, SAPO RL</td>
+<td>공개 <code>qwen-vl-finetune</code>: 손실 재정의 없음(HF Trainer 기본, <code>IGNORE_INDEX=-100</code>), 기본 모델이 Qwen2.5-VL-3B, 픽셀 기본값이 28 단위(<code>max_pixels=28*28*576</code>), <code>video_max_frames</code> 기본 8, 예시 스크립트 <code>lr=2e-7</code>·<code>num_train_epochs=0.5</code>. <code>data_flatten</code>, <code>tune_mm_vision/mlp/llm</code> 선택만 있음</td>
+<td>사전학습·손실·RL은 코드로 검증 불가. 공개 도구는 다운스트림 SFT용(<code>qwen3vl</code>, <code>qwen2.5vl</code>, <code>qwen2vl</code>을 <code>model_type</code>으로 분기)</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>ViT 구조 변화</td>
+<td>&quot;SigLIP-2 구조를 이어 학습&quot;</td>
+<td>LayerNorm + GELU MLP(<code>gelu_pytorch_tanh</code>), 어텐션은 이미지·프레임 하나가 구간(<code>cu_seqlens</code>), <strong>창 어텐션 없음</strong>, config에 창 키 없음. Qwen2.5-VL은 창 112 px + 전체 4층, RMSNorm·SwiGLU, 32층 1280</td>
+<td>4,096토큰 이상에서 ViT FLOPs가 Qwen2.5-VL보다 큼(<code>03</code> §2.3). 이 변화는 본문에 언급 없음</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>좌표 체계</td>
+<td>[0,1000] 정규화 (§3.2.4)</td>
+<td>모델·처리기 코드에 없음(데이터·프롬프트 수준)</td>
+<td>코드로 확인 불가. 쿡북(<code>spatial_understanding.ipynb</code>)은 읽지 않음</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>모델 이름과 크기</td>
+<td>&quot;three dense variants (2B/4B/8B/32B)&quot;</td>
+<td>네 개(2B, 4B, 8B, 32B) 설정 존재. 2B와 4B는 입력·출력 임베딩 공유</td>
+<td>본문 오기</td>
+</tr>
+<tr>
+<td><strong>D10</strong></td>
+<td>문서·주석 불일치(코드 안)</td>
+<td>-</td>
+<td>Qwen2.5-VL용 <code>get_rope_index_25</code> 독스트링이 <code>tokens_per_second</code>=25, 코드는 ×2</td>
+<td>정보. Qwen2.5-VL 시간 번호 간격을 인용할 때 코드 값(2 ID/초)을 씀</td>
+</tr>
+<tr>
+<td><strong>D11</strong></td>
+<td>영상 처리기 기본</td>
+<td>-</td>
+<td>transformers <code>Qwen3VLVideoProcessor</code>의 <code>cap_pixels_per_frame</code>은 기본 미설정(프레임당 픽셀 상한을 켜지 않음, 경고 후 v5.22에서 기본 True로 바뀔 예정이라고 주석). 켜지 않으면 프레임 수가 적은 영상이 <code>longest_edge</code> 전체를 써서 토큰이 많아짐</td>
+<td>같은 영상이 <code>qwen-vl-utils</code> 경로와 transformers 경로에서 다른 토큰 수를 낼 수 있음. 로봇 파이프라인에서 경로를 고정해야 함</td>
+</tr>
+<tr>
+<td><strong>D12</strong></td>
+<td>이미지 입력 한도</td>
+<td>(서술 없음)</td>
+<td>이미지 최대 16,384토큰(16.8 MP), 영상 프레임당 최소 128 최대 768토큰(<code>VIDEO_MIN/MAX_TOKEN_NUM</code>)</td>
+<td>논문 평가의 프레임당 640(768)과 기본값 768이 다름. D5와 같이 읽을 것</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 대조가 할 수 없는 것</h2>
+<ul>
+<li><strong>가중치로 확인하지 않았습니다.</strong> 코드가 구조를 정의하지만 학습된 가중치가 실제로 위 규칙(DeepStack 층 번호, 병합기 정규화 등)에 맞는지는 가중치를 받아야 압니다(R).</li>
+<li><strong>논문 수치의 재현 여부를 모릅니다.</strong> 공식 평가 스크립트의 설정(D5)이 논문의 영상 설정과 다르다는 사실만 확인했습니다. 논문 표의 값을 낸 설정이 어느 쪽인지는 논문이 설명하지 않습니다.</li>
+<li>평가 디렉터리의 Video-MME 판정에는 규칙 기반 추출이 실패할 때 판정 모델(<code>gpt-3.5-turbo-0125</code>, DashScope API)을 쓰는 경로가 있습니다(<code>eval_instruct.sh</code>, <code>eval_utils.py</code>). 논문 본문은 Video-MME의 판정 방식을 쓰지 않았습니다(VideoMMMU만 모델 판정자라고 서술).</li>
+</ul>
+</section></body></html>
