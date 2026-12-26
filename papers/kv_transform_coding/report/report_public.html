@@ -1,0 +1,1009 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KVTC 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>KV Cache Transform Coding for Compact Storage in LLM Inference (arXiv:2511.01815) 분석 리포트</h1>
+<p class="meta">Staniszewski, Łańcucki (NVIDIA, 바르샤바 대학) · ICLR 2026 포스터 · 분석 판 arXiv v2 · CC BY 4.0 · 인쇄된 표 재계산(공식 코드와 문항별 결과 없음) · 분석일 2026-12-26 · 모델 호출·시뮬레이션·학습·설치·코드 실행·다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> 대화 턴 사이에 저장하는 KV 캐시를 모델당 한 번 보정한 PCA(층·헤드 전체를 이어 붙임), DP 성분별 비트 할당, DEFLATE로 압축합니다. 싱크 4토큰과 최근 128토큰은 압축하지 않습니다. 식 5(직교정규 열에서 Frobenius 오차 불변)와 절단 투영의 멱등성은 검산으로 확인했습니다.</li>
+<li><strong>&quot;20배에서 1점 이내&quot;는 점추정으로 맞습니다(15셀 중 14, 예외 +1.2는 vanilla 위). 통계적 동등성은 일부만 입증됩니다:</strong> SE가 있는 12셀 중 TOST(1점 한계)는 비짝 4개, 쌍 상관 0.8 가정 8개이고 GSM8K 3셀은 불가입니다. 40배 이상은 모델 의존(Minitron kvtc32x LITM -12.9점), 확장 평가 CWE는 Minitron -7.1점(z=-3.55)입니다.</li>
+<li><strong>20배는 창·싱크를 뺀 값입니다:</strong> 부록 B.15 식으로 명목 20배는 8K 문맥에서 15.4배, 2K에서 9.1배, 32K에서 18.6배입니다. 표 19의 &quot;창 포함&quot; 범위와 이 식은 12개 행에서 모순이 없습니다. 창 1 대 128이 LITM -31.1점, 싱크 압축은 Llama 8B 64배에서 GSM8K 57.2 → 1.6입니다.</li>
+<li><strong>보정 집합 변동이 보고된 표준오차보다 큽니다:</strong> 표 10의 보정 집합 5개 표준편차가 NeMo LITM에서 kvtc16x 0.3(SE의 3배), 32x 2.0(20배), 64x 3.6(36배). QASPER 64배는 보정 길이에 따라 32.9 대 38.0. 표 8의 상관 0.95는 CR 군이 만든 것(분산의 97%가 군 사이)입니다.</li>
+<li><strong>추론 모델은 8배까지 안전합니다:</strong> AIME는 노이즈 안이지만 LiveCodeBench가 kvtc16x에서 -3.1, -5.1점(상대 -19%, -14%). 70B MATH-500은 20배 -3.0점이고 비짝 z=1.1, 짝 비교 ρ=0.8이면 z=2.4. 표 4 표준오차는 n=500 이항 오차와 일치합니다.</li>
+<li><strong>지연은 재계산과만 비교했습니다:</strong> TTFT 8.15, 8.56배는 맞고 투영은 H100 정점의 약 70% 연산량 모델과 맞지만 표 5의 합계가 항목 합과 5–22 ms 어긋납니다. 압축 없이 호스트로 올리는 경우(PCIe5 가정 195 ms, 손익분기 약 40 GB/s)와 비교가 없고, vLLM+LMCache의 이득은 12명 이상(용량 병목)에서만 나오며 10명 이하는 kvtc가 같거나 느립니다. PCA 기저는 모델에 따라 매개변수의 2.4–8.7%(Llama 8B 1.31 GB)입니다.</li>
+<li><strong>재현:</strong> 공식 저장소가 없습니다(논문에 주소 없음, <code>NVIDIA/kvpress</code>에도 없음). 평가 도구와 프롬프트 전문은 공개되어 설정 재현은 쉽지만 DP 코드와 PCA 기저가 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 호출, 시뮬레이션, 학습, 설치, 공식 코드 실행, 데이터·가중치 다운로드는 하지 않았습니다.</strong> 재계산은 모두 CPU 한 스레드 수 초, 최대 메모리 약 13 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC BY 4.0). 공식 저장소는 없습니다. 제3자 구현 <code>OnlyTerp/kvtc</code>(MIT)는 논문과 다른 설정이라 근거로 쓰지 않았습니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_diff.png" alt="kvtc16x 대 vanilla" /></p>
+<p class="cap">표 2 kvtc16x와 vanilla의 점수 차(15셀). 회색은 비짝 95% 구간, 파랑은 쌍 상관 0.8을 가정한 구간, 음영은 ±1점. 빨간 점(QASPER)은 표준오차가 없습니다.</p>
+<p><img src="figures/own_eff_cr.png" alt="실효 압축률" /></p>
+<p class="cap">부록 B.15 식으로 센 창 128, 싱크 4를 포함한 실효 압축률.</p>
+<p><img src="figures/own_calib.png" alt="보정" /></p>
+<p class="cap">표 8(보정 토큰 수 x CR 군)과 표 10(보정 집합 5개의 표준편차 대 표 19 표준오차).</p>
+<p><img src="figures/own_latency.png" alt="지연" /></p>
+<p class="cap">표 5(재계산, kvtc, 가정 대역폭의 원본 전송)와 표 22(kvtc/vanilla 비).</p>
+<p><img src="figures/paper_fig1.png" alt="논문 그림 1" /></p>
+<p class="cap">논문 그림 1(CC BY 4.0). kvtc 파이프라인.</p>
+<p><img src="figures/paper_fig2.png" alt="논문 그림 2" /></p>
+<p class="cap">논문 그림 2(CC BY 4.0). Llama 3.1 8B에서 압축률에 PCA, 양자화, DEFLATE가 기여한 몫(log2).</p>
+<p><img src="figures/paper_fig4.png" alt="논문 그림 4" /></p>
+<p class="cap">논문 그림 4(CC BY 4.0). Llama 3.1 8B 64배에서 싱크 토큰(a)과 최근 창(b)을 압축했을 때의 점수.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: KVTC (arXiv:2511.01815v2)</h1>
+<p>분석 대상은 arXiv <strong>v2</strong>(2026-03-11, 48쪽, ICLR 2026 채택본)입니다. v1(2025-11-03, 45쪽)과 제목은 같습니다(arXiv API로 <code>v1</code>, <code>v2</code> 조회, 2026-12-26). 인용 위치는 본문 절(§), 부록 절(B.x, A.x), 표, 식, 그림 번호입니다. 절 번호는 v2 기준입니다.</p>
+<h2>0. 판본 차이 (v1 → v2)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1</th>
+<th>v2</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>초록의 평가 목록</td>
+<td>AIME25, LiveCodeBench, GSM8K, MMLU, Qasper, RULER, MATH-500</td>
+<td>위에 <strong>LongBench</strong>가 더해짐</td>
+<td>두 판 초록 비교</td>
+</tr>
+<tr>
+<td>부록 B.11(프롬프트별 PCA 대 일회 PCA, 표 18)</td>
+<td>없음</td>
+<td>추가</td>
+<td>v1 부록 목록에 없음</td>
+</tr>
+<tr>
+<td>부록 B.13(LongBench·RULER 추가 과제, 표 20)</td>
+<td>없음</td>
+<td>추가</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>부록 B.15(창 포함 압축률 식)</td>
+<td>없음</td>
+<td>추가</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>부록 B.16(vLLM + LMCache, 표 22)</td>
+<td>없음</td>
+<td>추가</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>표 2(Llama 3.1 8B, MN-Minitron 8B, Mistral NeMo 12B x 5 과제)</td>
+<td>수치</td>
+<td><strong>수치 동일</strong></td>
+<td>두 판 표 2 대조</td>
+</tr>
+<tr>
+<td>표 3, 4, 5(추론 모델, 70B, 지연)</td>
+<td>수치</td>
+<td><strong>수치 동일</strong></td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 분석의 핵심 표(2–5)는 두 판이 같고, <strong>v2에서 늘어난 부분은 표 18, 20, 22와 식 B.15</strong>입니다. 심사 과정에서 추가된 자료로 보이며(추정), 아래 검증은 v2 전체를 대상으로 합니다.</li>
+<li>학회: <strong>ICLR 2026 포스터</strong>. 공식 목록(<code>iclr.cc/static/virtual/data/iclr-2026-orals-posters.json</code>, 2026-12-26 확인)에 제목 일치, <code>decision: Accept (Poster)</code>, 주소 <code>iclr.cc/virtual/2026/poster/10008708</code>. 저자 소속은 NVIDIA와 바르샤바 대학(Konrad Staniszewski)입니다.</li>
+<li>라이선스: arXiv abs 페이지에서 <strong>CC BY 4.0</strong>(<code>creativecommons.org/licenses/by/4.0/</code>, 2026-12-26). PDF에는 © 고지가 없습니다(pdftotext 검색).</li>
+<li><strong>공식 코드는 없습니다</strong>(§1, 논문 어디에도 저장소 주소가 없음. <code>gh api</code>로 <code>NVIDIA/kvpress</code>(1,289 star, 2026-12-07 push)의 press 목록에 kvtc가 없음을 확인). 제3자 구현 <code>OnlyTerp/kvtc</code>(MIT, 28 star, 2026-04-17 마지막 push)는 있으나 논문 수치와 다른 설정이라 근거로 쓰지 않았습니다(<code>02</code> §5).</li>
+</ul>
+<h2>1. 한 문단 요약</h2>
+<p>LLM 서비스에서는 대화 턴 사이에 KV 캐시를 재사용하려고 오래 보관하는데, 이 캐시가 GPU 메모리를 차지하고 내려 두면 전송 비용이, 버리면 재계산 비용이 듭니다(§1). KVTC(Staniszewski·Łańcucki)는 <strong>JPEG류 변환 부호화</strong>를 KV 캐시에 적용합니다. 보정용 데이터(약 16만 토큰)로 모든 층·헤드의 키(또는 값)를 이어 붙인 벡터의 PCA 기저 V를 <strong>모델마다 한 번</strong> 구해 두고(식 2, 3), 압축 때는 RoPE를 되돌린 키와 값을 V에 투영해 얻은 계수를 <strong>동적계획법(DP)이 정한 성분별 비트 폭</strong>으로 양자화하고(식 4, 5, 부록 B.17), 마지막에 DEFLATE(nvCOMP)로 무손실 압축합니다(§3.3). 가장 오래된 4토큰(싱크)과 가장 최근 128토큰(창)은 압축하지 않습니다(§2). 모델 가중치는 바꾸지 않습니다. 보고한 결과는 Llama 3.1 8B, MN-Minitron 8B, Mistral NeMo 12B에서 압축률(CR) 약 20배(kvtc16x, 창 제외)까지 정확도가 vanilla에서 1점 안(표 2), 추론 모델 R1-Qwen 2.5 1.5B·7B(표 3)와 Llama 3.3 70B(표 4)에서도 유지, 복원 시 첫 토큰까지 시간(TTFT)이 재계산 대비 최대 8배 빠름(표 5)입니다.</p>
+<h2>2. 문제와 가정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>설정</td>
+<td>채팅·코드 수정처럼 앞 턴의 KV를 재사용하는 서빙. 턴 사이에 캐시를 <strong>저장·전송용으로</strong> 압축하고, 디코딩 때는 복원한 (손실이 있는) 캐시로 어텐션을 계산</td>
+<td>§1, §3</td>
+</tr>
+<tr>
+<td>압축 시점</td>
+<td>prefill 직후 또는 디코딩 직후. &quot;디코딩 중 모델은 복원된 KV 위에서 동작, 압축은 저장·전송에만 쓴다&quot;</td>
+<td>§3 Compression</td>
+</tr>
+<tr>
+<td>압축 제외</td>
+<td>앞 s=4 토큰(싱크)과 뒤 w=128 토큰(창). 압축률은 <strong>압축 대상 토큰에서만 셈</strong></td>
+<td>§2, §4 Methods(CR 정의), 부록 B.15</td>
+</tr>
+<tr>
+<td>평가 방식</td>
+<td>턴 시뮬레이션: 압축·복원을 c=16토큰마다 실행해 창이 112–128토큰</td>
+<td>§4 Methods</td>
+</tr>
+<tr>
+<td>가정</td>
+<td>KV 텐서는 강한 저차원 구조가 있고(그림 3, 부록 B.2), 헤드·층 사이에 직교 변환으로 정렬되는 공통 부분공간이 있다(식 1)</td>
+<td>§2</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 방법</h2>
+<ol>
+<li><strong>정렬 동기</strong> (식 1): 두 헤드의 캐시 K_i, K_j 사이에서 <code>R* = argmin_R ||K_i − K_j R||_F, R^T R = I</code>(Procrustes)를 풀어 코사인 유사도가 정렬 전 0.2 아래에서 정렬 뒤 키는 크게, 값은 중간 정도 오른다고 보입니다(그림 3, Llama 3.1 8B, Qasper 입력, 정렬 행렬은 RedPajama v2 20개 샘플로 구함). 이로부터 층·헤드를 이어 붙여 하나의 PCA를 하는 설계를 정당화합니다.</li>
+<li><strong>보정과 PCA</strong> (식 2, 3, §3.1): 보정 분포에서 n개 토큰 위치를 뽑아(싱크 제외) 층 l, 헤드 h의 키를 <strong>RoPE를 되돌려</strong> 이어 붙여 <code>C ∈ R^{n×p}, p = l·h·d_head</code>를 만들고 <code>C − µ = UΣV^T</code>. 확장성을 위해 randomized SVD(Halko 외, 8회 반복, 부록 B.1)를 GPU에서 목표 차원 r(&lt;p) 로 돌립니다. 압축은 <code>D = (X−µ)V</code>, 복원은 <code>X ≈ DV^T + µ</code>. 키와 값은 따로 합니다.</li>
+<li><strong>양자화</strong> (식 4, 5, §3.2): 총 비트 예산 아래서 <code>||DV^T − D_q V^T||_F^2</code>를 줄이는 성분별 비트 폭 q_i를 고릅니다. V의 열이 직교정규라 오차를 변환 영역에서 직접 최소화할 수 있습니다(식 5). 연속한 PCA 좌표를 그룹으로 묶어 그룹마다 16비트 이동·배율을 두고(Microscaling 방식), DP가 그룹 크기(1, 16, 64, 256, 1024)와 비트 폭을 함께 고릅니다. 예산에는 그룹 인자 비용을 포함합니다.</li>
+<li><strong>DP 알고리즘</strong> (부록 B.17): <code>best_error[i, budget]</code>와 되돌림 표 4개를 채우는 O(성분 수 x 비트 예산 x 배치) 알고리즘. 의사코드의 양자화 형식은 <code>{None(0비트), int2, int4, fp8}</code>입니다. 최적성 증명은 &quot;i와 예산에 대한 단순 귀납&quot;의 스케치입니다.</li>
+<li><strong>엔트로피 부호화</strong> (§3.3, 부록 B.8): 양자화 값을 바이트로 묶어 DEFLATE(nvCOMP, GPU)로 압축. 무손실이며 이득은 내용에 따라 다릅니다.</li>
+<li><strong>보정 비용과 저장</strong> (부록 B.1, B.5, B.14): PCA 16만 토큰(Qwen은 20만)과 차원 상한 10K(Qwen은 8K), H100 한 장에서 PCA 86초, DP 약 4–7분(표 8). PCA 기저는 모델마다 한 벌이고 모든 CR이 공유하며 CR마다 DP만 다시 돌립니다. 기저 행렬 크기는 표 21(모델 매개변수의 2.4–8.7%).</li>
+</ol>
+<h2>4. 실험 설정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>Llama 3.1 8B, MN-Minitron 8B, Mistral NeMo 12B(기본·GQA), R1-Qwen 2.5 1.5B·7B, Llama 3.3 70B Instruct</td>
+<td>§4, 표 1</td>
+</tr>
+<tr>
+<td>과제</td>
+<td>GSM8K(8-shot CoT, 최대 1,024토큰), MMLU(4-shot CoT 생성, 최대 256), QASPER(2-shot F1), LITM(키-값 검색, 100키), RULER-VT(8K, 1-shot), AIME24·25(8회 평균, 최대 30K토큰), LiveCodeBench(2024-08~2025-01, 16K), MATH-500(70B, 5,120토큰), NIAH, LongBench 5개와 RULER 5개(부록 B.13)</td>
+<td>부록 A.1</td>
+</tr>
+<tr>
+<td>기준선</td>
+<td>GEAR 2비트, KIVI 2비트, FP8(E4M3), H2O, TOVA, xKV, DMS(추론 모델에서, 다른 논문의 수치를 인용)</td>
+<td>§4 Methods, 부록 A.2</td>
+</tr>
+<tr>
+<td>하드웨어</td>
+<td>H100 80GB 8장 노드, 배치 크기 1(Qwen·vLLM 제외), 지연은 단일 H100, HF Transformers 구현</td>
+<td>부록 A.3, 표 5</td>
+</tr>
+<tr>
+<td>표본 수·시드</td>
+<td>8–12B 결과는 <strong>시드 1개, 탐욕 디코딩</strong>, 표준오차는 LM Evaluation Harness의 bootstrap(QASPER는 없음). AIME는 8회, 표 10만 보정 집합 5개</td>
+<td>부록 B.12, 표 10</td>
+</tr>
+<tr>
+<td>공정성 장치</td>
+<td>모든 방법이 prefill은 풀 정밀도로, 압축은 어텐션 계산 뒤에만 적용. H2O·TOVA는 최대 출력 길이까지 센 예산(최대 8배). xKV는 prefill 토큰만 압축하고 CR은 prefill 기준으로만 보고</td>
+<td>§4 Methods, 부록 A.2</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 핵심 결과와 위치</h2>
+<table>
+<thead>
+<tr>
+<th>결과</th>
+<th>수치</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8–12B 모델에서 kvtc16x(CR 17–22, 창 제외)가 5개 과제 모두 vanilla에서 1점 안(굵은 글씨)</td>
+<td>표 2의 15셀</td>
+<td>§4.1, 표 2</td>
+</tr>
+<tr>
+<td>kvtc64x(CR 51–95): Llama 8B는 LITM 90.2(−9.2), Minitron은 LITM 59.5(−40.3), NeMo는 LITM 95.3</td>
+<td></td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>DEFLATE가 양자화 위에 평균 약 1.23배</td>
+<td>1.17–1.33배(표 14)</td>
+<td>§4.1, 부록 B.8</td>
+</tr>
+<tr>
+<td>추론 모델: kvtc8x는 LCB −0.3, −0.2점, AIME는 노이즈 범위. kvtc16x는 LCB −3.1(1.5B), −5.1(7B)</td>
+<td></td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>70B 파이프라인 병렬: MATH-500 75.6 → 72.6(20배, −3.0), NIAH·LITM 100</td>
+<td></td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>지연: BS=8, 8K에서 복원 합계 267 ms, TTFT 380 ms 대 재계산 3,098 ms(약 8배)</td>
+<td></td>
+<td>표 5</td>
+</tr>
+<tr>
+<td>호스트 메모리가 모자라는 12명 이상에서 vLLM+LMCache 지연이 155.7 s → 27.9 s</td>
+<td></td>
+<td>부록 B.16, 표 22</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 절제(ablation)가 말하는 것</h2>
+<ul>
+<li><strong>싱크 4토큰을 압축하면 무너집니다</strong>: Llama 8B 64배에서 GSM8K 57.2 → 1.6, MMLU 60.7 → 9.9, LITM 90.2 → 0.0(표 6, 그림 4a).</li>
+<li><strong>최근 창이 클수록 좋습니다</strong>: 64배에서 창 1/16/64/128일 때 GSM8K 41.2/53.0/55.8/56.8(Llama 8B, 표 13).</li>
+<li><strong>층을 많이 묶을수록 좋습니다</strong>(DP 양자화를 끄고 32배 차원 축소, 표 16): GSM8K 1층 2.5, 4층 33.3, 32층 52.0(16배 설정). 키가 값보다 묶음 이득이 큼(표 17).</li>
+<li><strong>DP 양자화는 PCA 성분 자르기보다 낫습니다</strong>(표 15). 단 비교 대상이 &quot;DP 비트 할당&quot;이 아니라 &quot;양자화 없이 성분만 자르기&quot;라 <strong>DP 할당과 균일 비트 할당의 비교는 아닙니다</strong>(<code>04</code> C9).</li>
+<li><strong>키와 값을 따로 조정</strong>하면 키를 덜 줄이는 편이 검색에 좋고 값을 덜 줄이는 편이 수학·지식에 좋습니다(표 7).</li>
+<li><strong>보정 데이터</strong>: 4만 토큰이면 64배에서 이미 경쟁적이고(표 8), 보정과 평가의 분포가 다르면(코드로 보정) GSM8K가 2–13점 떨어집니다(표 12, <code>03</code> §9).</li>
+</ul>
+<h2>7. 한계 (논문이 인정한 것과 우리가 본 것)</h2>
+<ul>
+<li>논문이 인정한 것(§5): 대화는 벤치마크로 <strong>시뮬레이션</strong>한 것이고, 70B 이하 dense 모델만 다뤘으며, 보정은 20만 토큰에서 멈췄고, 재구성 오차는 정확도의 <strong>대용 지표</strong>이고, 구현은 커널 융합이 안 된 단순 구현입니다.</li>
+<li>우리가 본 것: ① 공식 코드와 문항별 결과가 없어 표를 재현할 수 없고 짝 검정이 불가능합니다. ② <strong>압축률 20배는 창·싱크를 뺀 값</strong>이라 8K 문맥에서는 실효 약 15배입니다(<code>03</code> §4). ③ 지연 비교 대상이 재계산뿐이고 압축 없이 호스트로 내리는 경우와의 비교가 없습니다(<code>03</code> §6). ④ 보정 집합을 5개 바꾸면 LITM이 64배에서 ±3.6점 흔들리는데 표 2는 보정 집합 하나입니다(<code>03</code> §9). ⑤ 추론 모델의 LCB가 16배에서 3–5점 떨어집니다(<code>04</code> C4).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보: 이 논문이 어디에 서는가</h2>
+<p>KV 캐시 압축은 **무엇을 줄이는가(토큰·채널·비트·저장 형식)**와 **언제 쓰는가(디코딩 중 실시간, 턴 사이 저장)**로 나뉩니다. KVTC는 두 번째 축에서 &quot;턴 사이 저장·전송&quot;이라는 칸에 들어가고, 첫 번째 축에서는 &quot;채널 상관을 PCA로 제거한 뒤 비트를 배분하고 엔트로피 부호화&quot;라는, 양자화와 저랭크 방법의 합성에 서 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>대표 방법(논문 인용 번호가 아니라 이름)</th>
+<th>줄이는 대상</th>
+<th>실시간 디코딩 가속</th>
+<th>KVTC와의 차이</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>토큰 축출</td>
+<td>H2O, TOVA, StreamingLLM, DMS(학습형)</td>
+<td>토큰 수</td>
+<td>있음(어텐션 대상이 줄어듦)</td>
+<td>KVTC는 토큰을 버리지 않고 모두 보존해 압축 후 복원. 구조를 바꾸지 않아 축출과 합칠 수 있다고 서술</td>
+<td>§6, §5</td>
+</tr>
+<tr>
+<td>저비트 양자화</td>
+<td>KIVI(키 채널별·값 토큰별 2비트), GEAR(양자화 + 저랭크 보정), KVQuant, FP8</td>
+<td>비트</td>
+<td>있음(KIVI 등)</td>
+<td>KVTC는 PCA 영역에서 양자화하고 DP로 성분별 비트 폭을 고름. KIVI의 균일 양자화 방식을 PCA 영역에서 씀</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>저랭크·SVD</td>
+<td>xKV(층 묶음 SVD), SVDq, ShadowKV, LoRC, Eigen Attention</td>
+<td>채널 차원</td>
+<td>일부(Eigen Attention은 어텐션도 저랭크에서)</td>
+<td><strong>SVD를 프롬프트마다 하지 않고 보정 데이터로 한 번</strong>. 층을 넘어 이어 붙이고(층 32개까지) 엔트로피 부호화를 더함</td>
+<td>§3.1, §6, 부록 B.11</td>
+</tr>
+<tr>
+<td>풀링·병합</td>
+<td>DMM·DMC(동적 병합), 청크 기반(Quest, Landmark, NSA)</td>
+<td>토큰 수</td>
+<td>있음</td>
+<td>직교 방향이라 조합 가능하다고 서술(미시험)</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>층 간 공유</td>
+<td>Cross-layer attention, MLA(잠재 어텐션)</td>
+<td>구조</td>
+<td>있음</td>
+<td>학습 필요. KVTC는 가중치를 건드리지 않음. MLA 잠재 상태에 KVTC를 쓰는 것은 향후 과제</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>저장·전송용 압축</td>
+<td>CacheGen(전송용, 최대 8.6배), Cartridges류 코퍼스 학습 캐시</td>
+<td>비트</td>
+<td>없음</td>
+<td>KVTC는 보정 한 번으로 모델마다 쓰고 더 높은 CR을 주장</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>서버 캐시 관리</td>
+<td>PagedAttention, LMCache, 접두사 공유</td>
+<td>배치·위치</td>
+<td>없음</td>
+<td>KVTC는 이들 위에서 용량을 늘리는 구성요소</td>
+<td>§6, 부록 B.16</td>
+</tr>
+<tr>
+<td><strong>변환 부호화(고전)</strong></td>
+<td>JPEG(DCT), H.264 계열, 활성화 변환 부호화</td>
+<td>신호</td>
+<td>-</td>
+<td>KVTC가 가져온 틀: 변환(PCA) → 양자화(비트 할당) → 엔트로피 부호화</td>
+<td>§3, §6</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처(논문이 인용한 것)</th>
+<th>KVTC에서의 쓰임</th>
+<th>새로운가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>직교 정렬(Procrustes)</td>
+<td>Gower &amp; Dijksterhuis(2004)</td>
+<td>헤드 간 공통 부분공간 동기(식 1)</td>
+<td>동기 분석이고 알고리즘에는 안 쓰임</td>
+</tr>
+<tr>
+<td>사전 RoPE 키 저랭크</td>
+<td>ShadowKV(Sun 외 2025) 등</td>
+<td>키를 RoPE 되돌린 상태로 PCA</td>
+<td>아이디어는 선행</td>
+</tr>
+<tr>
+<td>층을 넘는 SVD</td>
+<td>xKV(Chang 외 2025)</td>
+<td>층을 이어 붙임</td>
+<td>xKV는 프롬프트별 SVD·prefill용</td>
+</tr>
+<tr>
+<td>균일 양자화와 그룹별 이동·배율</td>
+<td>KIVI, Microscaling(Rouhani 외 2023)</td>
+<td>그룹 크기 {1,16,64,256,1024}, 16비트 이동·배율</td>
+<td>선행</td>
+</tr>
+<tr>
+<td>랜덤화 SVD</td>
+<td>Halko 외(2011)</td>
+<td>큰 보정 행렬의 PCA</td>
+<td>선행</td>
+</tr>
+<tr>
+<td>DP 비트 할당</td>
+<td>고전 비트 할당(역 물채움)의 이산판</td>
+<td>성분별 비트·그룹</td>
+<td><strong>조합이 새롭다</strong>고 서술(§6). 논문은 고전 reverse water-filling과의 관계를 쓰지 않음</td>
+</tr>
+<tr>
+<td>슬라이딩 창·싱크 보존</td>
+<td>StreamingLLM(싱크), KIVI(잔차 창)</td>
+<td>압축 제외 s=4, w=128</td>
+<td>선행. 절제로 필요성을 보임(그림 4, 표 6, 13)</td>
+</tr>
+<tr>
+<td>DEFLATE(nvCOMP)</td>
+<td>Wu(2017), NVIDIA nvCOMP</td>
+<td>무손실 마무리, 평균 약 1.23배</td>
+<td>선행</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>새로운 것으로 보이는 기여</strong>는 ① 층·헤드를 모두 이어 붙인 <strong>모델당 한 번의 PCA</strong>를 저장·전송용으로 쓰는 설계, ② 압축 예산을 성분별 비트와 그룹 크기까지 DP로 푸는 것, ③ 이를 한 파이프라인으로 묶어 8–70B 모델과 추론·긴 문맥 과제에서 평가한 것입니다.</li>
+<li><strong>그대로 가져온 것</strong>은 PCA, 양자화 형식, 엔트로피 부호화, 창·싱크 보존입니다. 따라서 이 논문의 성과는 &quot;개별 부품의 발명&quot;보다 <strong>조합과 평가</strong>에 있고, 어느 부품이 이득의 주인인지는 절제에서 완전히 갈리지 않습니다(<code>04</code> C9).</li>
+</ul>
+<h2>3. 가까운 대안과의 위치 (논문 표 2, 14, 15, 20, 22와 부록 A.2 기준)</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>CR(표 2, 창 제외)</th>
+<th>비교 조건</th>
+<th>평가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FP8</td>
+<td>2</td>
+<td>정확도 거의 무손실</td>
+<td>KVTC 비교에서 가장 작은 CR 기준선</td>
+</tr>
+<tr>
+<td>KIVI 2비트</td>
+<td>5</td>
+<td>그룹 32, 잔차 창 128</td>
+<td>LITM에서 크게 열세(Llama 88.8 대 kvtc16x 99.3), GSM8K·MMLU·VT는 단일 실행 SE 안(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>GEAR 2비트</td>
+<td>5</td>
+<td>KIVI + 저랭크 보정</td>
+<td>KIVI보다 낫고 kvtc16x와 LITM에서만 차이</td>
+</tr>
+<tr>
+<td>xKV</td>
+<td>1–5(prefill만)</td>
+<td>층 4–5개 묶음, 키 8배·값 5⅓배 계획</td>
+<td>QASPER에서 크게 열세(35.6 대 40.4, SE 없음). 비교가 prefill 토큰만이라 한쪽에 유리하게 설정됐다고 논문이 인정</td>
+</tr>
+<tr>
+<td>H2O, TOVA</td>
+<td>8</td>
+<td>보존율 1/8</td>
+<td>MMLU 44–49로 큰 열세. <strong>저장·재사용이 아니라 디코딩 중 축출용 설계</strong>를 같은 지표에 놓은 비교(<code>04</code> C3)</td>
+</tr>
+<tr>
+<td>DMS</td>
+<td>8</td>
+<td>추론 모델 표 3</td>
+<td>다른 논문 수치 인용. 같은 평가 코드·시드가 아님</td>
+</tr>
+<tr>
+<td>비교표에 <strong>없는</strong> 것</td>
+<td>CacheGen, KVQuant, ShadowKV, SVDq, Eigen Attention, KVzip류</td>
+<td>-</td>
+<td>가장 가까운 선행(CacheGen=저장·전송 압축, KVQuant=사전 RoPE 양자화)이 표 2에 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>resque_kv/</code> (ReSQue, 영상 KV 압축)</td>
+<td>같은 6축 &quot;KV 캐시 압축&quot;. ReSQue는 <strong>토큰 선택(어텐션 보존)</strong>, KVTC는 **값 압축(재구성 오차 최소)**이라 직교. 둘 다 <strong>대용 지표(어텐션 KL, Frobenius 오차)와 정확도의 상관</strong>을 &quot;점 수가 적은 상관&quot;으로 보이는 점이 같음(<code>resque_kv/analysis/03</code>, KVTC <code>03</code> §8)</td>
+</tr>
+<tr>
+<td><code>streamingllm/</code></td>
+<td>KVTC의 &quot;싱크 4토큰은 압축하지 않는다&quot;의 근거. 우리 분석에서 싱크 1개로 대부분 충분했고 효과는 모델에 따라 다름. KVTC 표 6은 싱크를 압축하면 Llama 8B 64배에서 GSM8K 1.6점으로 붕괴</td>
+</tr>
+<tr>
+<td><code>attention_sink_emerges/</code>, <code>massive_activations/</code></td>
+<td>싱크 토큰이 <strong>큰 노름·극단값 활성화</strong>를 갖는다는 문헌. KVTC가 보인 &quot;초기 토큰의 PCA 재구성 오차가 크다&quot;(그림 6 가운데)와 같은 방향의 설명이지만 KVTC는 원인을 검증하지 않음(<code>04</code> C11)</td>
+</tr>
+<tr>
+<td><code>pagedattention/</code></td>
+<td>서빙 기본 층. 우리 분석에서 KV 바이트 단위는 GiB 표기를 점검했고, KVTC 본문에도 KiB/kB가 섞여 있음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td><code>gqa/</code></td>
+<td>평가 모델이 모두 GQA(KV 헤드 8개, Qwen R1은 2·4개). <strong>GQA로 KV가 이미 H/G배 작아진 위에서</strong> 압축률이 나옴. MHA 모델에서 같은 CR이 나오는지는 미시험(<code>04</code> C12)</td>
+</tr>
+<tr>
+<td><code>awq/</code>, <code>gptq/</code></td>
+<td>가중치 양자화. KVTC는 가중치를 바꾸지 않고 <strong>캐시만</strong> 변환. 보정 데이터로 모델별 한 번 학습한다는 운영 방식은 AWQ·GPTQ와 닮음</td>
+</tr>
+<tr>
+<td><code>fastv/</code></td>
+<td>시각 토큰 가지치기. 같은 &quot;KV·토큰 축소&quot; 축이지만 prefill 계산 감소용(KVTC는 저장 감소용)</td>
+</tr>
+<tr>
+<td><code>h2o_kv/</code> (이 저장소에서 아직 분석 전)</td>
+<td>H2O가 KVTC의 비교 기준선. 분석이 끝나면 KVTC 표 2의 H2O 열 해석에 그 분석의 주장 검증을 연결</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 코드·자료 표 (2026-12-26 <code>gh api</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 저장소</td>
+<td><strong>없음</strong>. 논문 본문·초록 어디에도 주소가 없고, NVIDIA 조직 코드 검색에서 관련 구현이 나오지 않고 <code>NVIDIA/kvpress</code>의 press 목록(<code>kvpress/presses/</code>)에 kvtc가 없음</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>NVIDIA/kvpress</code></td>
+<td>KV 압축 프레스 모음. 같은 NVIDIA의 DMS(<code>dms_press.py</code>)는 있음. KVTC는 없음</td>
+<td>Apache-2.0</td>
+<td>1,289</td>
+<td>2026-12-07</td>
+</tr>
+<tr>
+<td><code>OnlyTerp/kvtc</code> (제3자)</td>
+<td>&quot;NVIDIA KVTC의 첫 오픈소스 구현&quot;이라 자칭. README의 압축은 6–9배, &quot;K1V3, K2V4&quot; 같은 고정 비트 구성, 보정 약 10개 텍스트, 층별 예산. 논문의 DP·그룹 양자화·16만 토큰 보정과 같은 설정이라고 확인할 수 없음</td>
+<td>MIT</td>
+<td>28</td>
+<td>2026-04-17</td>
+</tr>
+<tr>
+<td><code>AAH20/apex-contextfabric</code></td>
+<td>KVTC를 &quot;32배&quot;로 쓴다는 제3자 저장소(검증하지 않음)</td>
+<td>Apache-2.0</td>
+<td>1</td>
+<td>2026-10-10</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>제3자 구현은 읽지도 실행하지도 않았습니다(README 확인만). <strong>논문 수치의 재현 근거로 쓸 수 없습니다.</strong></li>
+<li>가중치·데이터는 저장소에 없고, 평가는 공개 도구(LM Evaluation Harness, RULER, LiveCodeBench, Math-Verify)로 했다고 서술했습니다(부록 A.1). 프롬프트 전문은 부록 A.1에 실려 있어 설정 재현에는 도움이 됩니다.</li>
+</ul>
+<h2>6. 이후 문헌에서 이 논문의 위치 (이 분석에서 열어본 범위)</h2>
+<ul>
+<li>공개된 후속 비교 연구는 이 분석에서 따로 검색하지 않았습니다(웹 검색 0회 사용, <code>gh api</code>와 arXiv API로만 확인). 그래서 &quot;이후 문헌이 이 논문의 주장을 확인·반박했다&quot;고 쓰지 않습니다. <code>04</code>의 판정은 <strong>논문 자체의 표와 부록</strong>에 대한 것입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 표본 오차, 식 검산, 바이트·FLOPs·지연 세기</h1>
+<p>모든 계산은 <code>analysis/kvtc_recompute.py</code>(numpy, scipy, sympy; 난수는 식 항등식 확인용 고정 시드 하나뿐)이고 결과는 <code>kvtc_recompute_results.json</code>입니다. 입력은 논문 표(2, 3, 4, 5, 6, 8, 10, 12, 14, 19, 20, 21, 22)를 옮겨 적은 값입니다. <strong>모델 호출, 시뮬레이션, 학습, 설치, 코드 실행, 데이터·가중치 다운로드는 하지 않았습니다.</strong> CPU 한 스레드, 최대 메모리 13 MB(memguard 측정). 공식 코드와 문항별 결과가 없어 <strong>짝 검정은 할 수 없고</strong>, 논문이 인쇄한 표준오차와 &quot;쌍 상관 ρ&quot; 시나리오로만 계산했습니다.</p>
+<h2>1. KV 바이트와 단위 (표 1, §2)</h2>
+<ul>
+<li>식 <code>4·l·h·d_head·t</code> 바이트(§2)로 표 1의 6개 크기(28, 56, 128, 320, 160 MiB/1K 토큰)가 <strong>모두 일치</strong>합니다(Llama 8B 131,072 B/토큰 = 128 KiB). MN-Minitron은 NeMo와 같은 KV 크기(160 MiB)라는 서술도 맞습니다.</li>
+<li>§2의 예 &quot;1,000줄 x 토큰 10개 = 10K 토큰, Llama 3.3 70B, 8비트 KV ≈ 1.6 GiB&quot;는 1.526 GiB로 반올림 범위 안입니다.</li>
+<li><strong>단위 혼용</strong>: §4.1은 &quot;KV 캐시가 29 KiB/토큰(1.5B), 131 KiB/토큰(Llama 8B), 9배 압축 시 3.2 KiB/토큰&quot;이라고 쓰는데 이는 십진 kB(28.67 kB, 131.07 kB, 3.19 kB)이고 이진 KiB로는 28.0, 128.0, 3.11입니다. 표 1은 이진(MiB)이라 한 논문 안에서 두 단위가 섞였습니다. 결론에는 영향이 없습니다(<code>pagedattention/</code>에서도 같은 종류의 GB/GiB 혼용을 확인).</li>
+</ul>
+<h2>2. 식 검산 (식 1–5, §2, 부록 B.17)</h2>
+<ul>
+<li><strong>식 5 (Frobenius 불변)</strong>: <code>||(D−D_q)V^T||_F = ||D−D_q||_F</code>는 V의 열이 직교정규(<code>V^T V = I_r</code>)이면 성립하고 정방일 필요가 없습니다. 고정 시드의 50x8 배열과 12x8 직교 열 V로 두 변이 3.3496654344로 일치(차 1.3e-15). 그래서 <strong>오차를 변환 영역에서 직접 최소화하는 DP가 정당합니다</strong>(논문 §3.2의 논증이 맞음).</li>
+<li><strong>절단 투영의 멱등성</strong>: <code>P = VV^T</code>가 <code>P² = P</code>(최대 오차 2.2e-16). 절단 PCA 복원 <code>DV^T</code>를 다시 투영하면 같은 값이라, <strong>턴 시뮬레이션이 압축·복원을 16토큰마다 되풀이해도 투영 단계는 오차를 누적하지 않습니다.</strong> 양자화 단계는 그룹 이동·배율을 재계산하므로 멱등인지 논문에서 확인할 수 없습니다(그룹 최솟값·최댓값이 격자점이면 멱등이지만 DP가 fp8도 고르므로 일반적으로 보장되지 않음).</li>
+<li><strong>§2의 &quot;k개 방향이 A를 설명하면 [A, AR]도 k개로 설명&quot;</strong>: <code>rank([A, AR]) = rank(A)</code>는 선형대수 항등식입니다(rank 4 배열에서 4와 4). <strong>정확한 선형 관계일 때만 성립</strong>하고, 그림 3은 정렬 뒤에도 코사인 유사도가 1이 아니며 값은 &quot;중간&quot;뿐이라 근사입니다. 즉 이 논증은 층·헤드를 이어 붙인 PCA의 <strong>동기</strong>이고 보장이 아닙니다. 효과의 증거는 층 수를 늘릴수록 좋아지는 절제(표 16)입니다(<code>04</code> C8).</li>
+<li><strong>&quot;Gram 유일성&quot;(§2 둘째 동기)</strong>: <code>K_j = K_i R</code>(R 직교)이면 <code>K_iK_i^T = K_jK_j^T</code>가 성립(최대 오차 5.3e-15)하고, 역(Gram이 같으면 직교 변환 관계)도 고전 정리입니다. 다만 어텐션 패턴이 같다는 가정은 <strong>키=질의, RoPE 없음</strong>이라는 단순 설정에서만 쓰였다고 논문이 밝혔고 실제 모델(RoPE, 키≠질의)에는 적용되지 않습니다.</li>
+<li><strong>reverse water-filling</strong>: 고해상도 근사에서 성분별 비트는 <code>½log₂(σ_i²/D)</code>이고 라그랑주 정상성(sympy)은 모든 성분의 왜곡 D_i가 같을 때입니다. 분산이 그 값보다 작은 성분은 0비트(버림). 논문의 &quot;DP가 뒤쪽 성분에 0비트를 준다&quot;(그림 6 오른쪽)와 일치하는 고전 결과인데 <strong>논문은 이 관계를 쓰지 않습니다</strong>(<code>02</code> §2). 변환 부호화 이득(산술평균/기하평균)은 형식 예시로 평탄 0 dB, 지수 -1 거듭제곱 스펙트럼(64성분) 2.6 dB, -2 거듭제곱 11.9 dB입니다(KV의 실제 스펙트럼은 논문이 표로 주지 않음).</li>
+<li><strong>DP 의사코드(B.17)</strong>: 형식이 <code>{0비트, int2, int4, fp8}</code>뿐인데 §3.2는 &quot;q_i는 0 이상 정수 비트 폭&quot;이라 씁니다. 구현이 1·3비트를 허용하는지는 코드가 없어 확인할 수 없습니다. 복잡도 <code>O(성분 수 x 비트 예산 x 배치)</code>는 의사코드에서 읽은 대로이고, 양자화 시뮬레이션을 예산 반복 밖으로 미리 계산했다고 가정해야 8분 안에 끝납니다(표 8의 DP 3.9–7.2분은 그 가정과 맞지만 구현을 볼 수 없음).</li>
+</ul>
+<h2>3. 표 2와 표 20: 표본 오차와 &quot;1점 이내&quot; (§4.1, 부록 B.12, B.13)</h2>
+<p><strong>표본 수 확인.</strong> 표 19의 GSM8K 표준오차 1.3–1.4는 n=1,319에서 <code>√(0.568·0.432/1319)=1.364</code>와 일치하고, MMLU 0.4는 n=14,042(MMLU 시험 문항 수)에서 0.41과 맞습니다. 표 4의 MATH-500 오차 1.92, 1.98, 1.95, 1.98, 1.99는 n=500의 이항 오차 1.921, 1.981, 1.952, 1.981, 1.995와 소수 둘째 자리까지 일치합니다(<code>kvtc_recompute_results.json</code> S10). <strong>표준오차는 정상적으로 계산된 값</strong>입니다. QASPER는 표준오차가 없습니다.</p>
+<p><strong>kvtc16x(CR 17–22) 대 vanilla, 15셀(3 모델 x 5 과제).</strong></p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>과제</th>
+<th>vanilla</th>
+<th>kvtc16x</th>
+<th>차</th>
+<th>비짝 z</th>
+<th>동등성에 필요한 최소 한계 δ(비짝)</th>
+<th>δ(ρ=0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Llama 8B</td>
+<td>GSM8K</td>
+<td>56.8</td>
+<td>56.9</td>
+<td>+0.1</td>
+<td>0.05</td>
+<td>3.36</td>
+<td>1.56</td>
+</tr>
+<tr>
+<td></td>
+<td>MMLU</td>
+<td>60.5</td>
+<td>60.1</td>
+<td>-0.4</td>
+<td>-0.71</td>
+<td>1.33</td>
+<td>0.82</td>
+</tr>
+<tr>
+<td></td>
+<td>QASPER</td>
+<td>40.4</td>
+<td>40.7</td>
+<td>+0.3</td>
+<td>(SE 없음)</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td></td>
+<td>LITM</td>
+<td>99.4</td>
+<td>99.3</td>
+<td>-0.1</td>
+<td>-0.71</td>
+<td>0.33</td>
+<td>0.20</td>
+</tr>
+<tr>
+<td></td>
+<td>VT</td>
+<td>99.8</td>
+<td>99.1</td>
+<td>-0.7</td>
+<td>-1.94</td>
+<td>1.29</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>Minitron 8B</td>
+<td>GSM8K</td>
+<td>59.1</td>
+<td>60.3</td>
+<td><strong>+1.2</strong></td>
+<td>0.63</td>
+<td>4.34</td>
+<td>2.61</td>
+</tr>
+<tr>
+<td></td>
+<td>MMLU</td>
+<td>64.3</td>
+<td>64.1</td>
+<td>-0.2</td>
+<td>-0.35</td>
+<td>1.13</td>
+<td>0.62</td>
+</tr>
+<tr>
+<td></td>
+<td>QASPER</td>
+<td>38.2</td>
+<td>38.6</td>
+<td>+0.4</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td></td>
+<td>LITM</td>
+<td>99.8</td>
+<td>99.3</td>
+<td>-0.5</td>
+<td>-4.47</td>
+<td>0.68</td>
+<td>0.61</td>
+</tr>
+<tr>
+<td></td>
+<td>VT</td>
+<td>99.4</td>
+<td>98.8</td>
+<td>-0.6</td>
+<td>-1.41</td>
+<td>1.30</td>
+<td>0.91</td>
+</tr>
+<tr>
+<td>NeMo 12B</td>
+<td>GSM8K</td>
+<td>61.9</td>
+<td>62.0</td>
+<td>+0.1</td>
+<td>0.05</td>
+<td>3.12</td>
+<td>1.45</td>
+</tr>
+<tr>
+<td></td>
+<td>MMLU</td>
+<td>64.5</td>
+<td>64.4</td>
+<td>-0.1</td>
+<td>-0.18</td>
+<td>1.03</td>
+<td>0.52</td>
+</tr>
+<tr>
+<td></td>
+<td>QASPER</td>
+<td>38.4</td>
+<td>37.6</td>
+<td>-0.8</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td></td>
+<td>LITM</td>
+<td>99.5</td>
+<td>99.8</td>
+<td>+0.3</td>
+<td>2.68</td>
+<td>0.48</td>
+<td>0.41</td>
+</tr>
+<tr>
+<td></td>
+<td>VT</td>
+<td>99.8</td>
+<td>99.5</td>
+<td>-0.3</td>
+<td>-1.06</td>
+<td>0.77</td>
+<td>0.51</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>점추정은 14/15가 vanilla의 1점 이내</strong>입니다(예외는 Minitron GSM8K +1.2로 vanilla <strong>위</strong>). 논문 서술 &quot;kvtc16x는 vanilla에서 1점 안&quot;은 점추정으로는 맞습니다.</li>
+<li><strong>통계적 동등성(TOST 5%, 한계 1점)은 SE가 있는 12셀 중 비짝으로 4개, 쌍 상관 0.8을 가정하면 8개</strong>에서만 보일 수 있습니다. GSM8K 3셀은 어느 경우에도 보일 수 없습니다(n=1,319에서 한 모델의 1점 동등성을 보이려면 쌍 상관 ρ가 |d|=0.1일 때 0.92 이상이어야 함). 즉 &quot;1점 이내&quot;는 <strong>점추정이 1점 안에 있다</strong>는 뜻이지 <strong>차이가 1점 안임이 입증</strong>된 것은 아닙니다. GSM8K(1점 = 13문항)는 한 문항 단위 잡음이 큽니다.</li>
+<li><strong>kvtc가 vanilla를 넘는 셀</strong>(Minitron GSM8K +1.2, NeMo MMLU 8x +0.1 등)은 표준오차 안이라 &quot;개선&quot;이 아닙니다. 논문도 &quot;일부 경우 vanilla를 넘는다&quot;고 쓰되(§4.1) 부록 B.6(표 11)에서 보정 길이 분포의 영향을 따로 봅니다.</li>
+</ul>
+<p><strong>CR별 최대 하락(표 2, vanilla 대비 점).</strong></p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>kvtc8x</th>
+<th>kvtc16x</th>
+<th>kvtc32x</th>
+<th>kvtc64x (1점 초과 하락한 과제 수)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Llama 8B</td>
+<td>-0.7</td>
+<td>-0.7</td>
+<td>-1.0</td>
+<td>-9.2 (3)</td>
+</tr>
+<tr>
+<td>Minitron 8B</td>
+<td>-0.6</td>
+<td>-0.6</td>
+<td><strong>-12.9</strong> (2)</td>
+<td><strong>-40.3</strong> (4)</td>
+</tr>
+<tr>
+<td>NeMo 12B</td>
+<td>-0.8</td>
+<td>-0.8</td>
+<td>-0.9</td>
+<td>-4.2 (3)</td>
+</tr>
+</tbody>
+</table>
+<p>초록의 &quot;<strong>40배 이상은 특정 용도</strong>&quot;는 Llama·NeMo에서 kvtc32x(CR 31–46)까지는 맞고, **Minitron은 LITM이 99.8 → 86.9(-12.9)**로 무너집니다. kvtc64x에서는 세 모델 모두 LITM이 내려갑니다(표 2). &quot;20배는 거의 무손실, 40배 이상은 모델과 과제 의존&quot;이 정확한 서술입니다(<code>04</code> C1, C2).</p>
+<p><strong>기준선과의 직접 비교(kvtc16x 대 5배의 KIVI·GEAR, SE가 있는 셀).</strong> LITM은 큰 차이입니다(Llama 대 KIVI +10.5, z=25.5, 대 GEAR +2.4, z=10.7. NeMo 대 KIVI +7.9, z=26.0, 대 GEAR +2.9, z=14.1). 그 밖에는 <strong>GSM8K Llama +4.1(z=2.07)만 비짝 5%를 넘고</strong> NeMo GSM8K +2.3(z=1.2), MMLU +0.5/+0.1, VT +0.2/+1.2(NeMo 대 KIVI z=2.68)는 노이즈와 구분이 약합니다. 즉 <strong>kvtc가 2비트 양자화보다 확실히 낫다는 증거는 LITM(키-값 검색)에 집중</strong>되어 있고, 그 비교는 CR 4배 차이(20배 대 5배)를 안고 있습니다. 같은 CR에서 비교(KIVI 4비트, KVQuant 등)는 없습니다.</p>
+<p><strong>표 20(LongBench 5 + RULER 5, 부록 B.13).</strong> AVG가 인쇄값과 일치합니다(Llama 59.88 vs 인쇄 59.9, kvtc16x 59.23 vs 59.2, Minitron 58.08/57.34 vs 58.1/57.3, NeMo 52.81/52.21 vs 52.8/52.2). kvtc16x의 평균 하락은 0.6–0.7점으로 작지만 <strong>CWE(공통 단어 추출)가 가장 취약</strong>합니다(Llama -2.3, NeMo -2.3, <strong>Minitron -7.1, z=-3.55</strong>). FWE Llama -3.1(z=-1.68). 5배 GEAR는 CWE에서 vanilla에 더 가깝습니다(Llama 94.0 대 94.7). 평균은 &quot;≈20배에서 비슷하다&quot;를 지지하지만 <strong>집계·세기 유형 과제는 20배에서 손실이 보입니다</strong>(<code>04</code> C1).</p>
+<h2>4. 압축률 계산: 창·싱크 포함 실효 CR (§4, 부록 B.15)</h2>
+<ul>
+<li>논문의 CR은 &quot;<strong>압축한 토큰에서만</strong>&quot; 셉니다(§4 Methods). 창 w=128, 싱크 s=4(FP8로 둠)를 넣으면 부록 B.15의 식 <code>ctx/((ctx−w−s)/cr + w + s/2)</code>입니다.</li>
+<li>명목 20배의 실효 CR(식으로 센 값): 1K 5.9배, 2K 9.1배, 4K 12.5배, <strong>8K 15.4배</strong>, 16K 17.4배, 32K 18.6배, 128K 19.6배. 명목의 50%에 이르려면 문맥 2.5K, 75%는 7.4K, 90%는 22K가 필요합니다. 명목 75배(kvtc64x 평균)는 8K에서 34.5배, 2K에서 13.2배입니다.</li>
+<li><strong>표 19의 &quot;창 포함 CR&quot; 범위와 B.15 식이 모순되지 않습니다.</strong> 표 19의 (창 제외, 창 포함) 범위에서 식으로 거꾸로 푼 암시 문맥 길이는 하한 쪽 405–739토큰(GSM8K·QASPER 프롬프트), 상한 쪽 5.8K–13.1K토큰(8K 과제)입니다. 정수 반올림 때문에 폭이 넓지만 서로 다른 12개 행이 한 문맥 범위에 모입니다(<code>kvtc_recompute_results.json</code> S4).</li>
+<li>표 2의 과제 대부분은 문맥이 1–8K라 <strong>창 포함 CR은 kvtc16x에서 3–17배</strong>입니다(표 19). &quot;20배에서 정확도 유지&quot;의 20배는 긴 문맥(≥32K)에서나 실효로 가깝습니다. 추론 모델(30K 생성)과 70B(NIAH 100K)가 그런 설정입니다.</li>
+<li><strong>DEFLATE 몫</strong>: 표 14의 비율은 GSM8K 1.17, QASPER 1.22, LITM 1.23, VT 1.33배, 평균 1.238배로 본문 &quot;약 1.23배&quot;와 일치합니다. VT가 큰 것은 RULER 채움 문장이 반복적이라는 논문의 가설(B.8)과 부합합니다. <strong>DEFLATE 몫은 과제 내용에 의존하므로 CR 20배의 약 20%는 내용 의존적 이득</strong>입니다(kvtc16x의 DP 목표 16배가 사후 17–22배가 되는 이유).</li>
+<li><strong>xKV의 명목 CR</strong>: Llama 8B 층 4개(4,096차원), 키 rank 512(8배), 값 rank 768(5.33배)이면 K+V 결합 명목 6.4배입니다(NeMo도 6.4배). 표 2의 xKV CR &quot;1–5&quot;는 prefill 토큰만 압축하고 디코딩 토큰은 그대로인 것을 반영하며 프롬프트별 SVD 기저 저장 포함 여부는 알 수 없습니다. 이 열은 CR 해석이 다른 방법과 달라 <strong>단순 비교가 어렵습니다</strong>.</li>
+</ul>
+<h2>5. 추론 모델과 70B (표 3, 표 4)</h2>
+<p><strong>표 3 (8회 평균, 같은 문항이므로 실행 간 잡음만 SE에 반영).</strong></p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>설정</th>
+<th>AIME24 차(z)</th>
+<th>AIME25 차(z)</th>
+<th>LCB 차</th>
+<th>LCB z(n=200/300/500, 문항 수는 논문에 없음)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1 1.5B</td>
+<td>kvtc8x</td>
+<td>-0.8 (-0.3)</td>
+<td>+2.5 (1.43)</td>
+<td>-0.3</td>
+<td>-0.08/-0.10/-0.13</td>
+</tr>
+<tr>
+<td></td>
+<td>kvtc16x</td>
+<td>+1.7 (0.58)</td>
+<td>+0.8 (0.38)</td>
+<td><strong>-3.1 (-18.9%)</strong></td>
+<td>-0.87/-1.07/-1.38</td>
+</tr>
+<tr>
+<td>R1 7B</td>
+<td>kvtc8x</td>
+<td>+1.6 (0.74)</td>
+<td>0.0</td>
+<td>-0.2</td>
+<td>-0.04/-0.05/-0.07</td>
+</tr>
+<tr>
+<td></td>
+<td>kvtc16x</td>
+<td>0.0</td>
+<td>-2.5 (-1.01)</td>
+<td><strong>-5.1 (-13.9%)</strong></td>
+<td>-1.08/-1.32/-1.70</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>AIME는 두 CR 모두 노이즈 안입니다(|z|≤1.43). **LCB는 kvtc16x에서 -3.1, -5.1점(상대 -19%, -14%)**이고 문항 수가 없어 비짝 z를 n별로 보이면 어느 n에서도 5% 유의는 아니지만 두 모델 모두 부호가 같고 kvtc8x(-0.3, -0.2)보다 훨씬 큽니다. 초록의 &quot;up to 20× … maintaining reasoning accuracy&quot;는 <strong>AIME에는 맞고 코딩(LCB)에는 근거가 약합니다</strong>. 추론 모델의 실효 CR은 창 제외 9–11배(kvtc8x), 18–21배(kvtc16x)입니다.</li>
+<li><strong>DMS 비교</strong>: kvtc8x(CR 9–11) 대 DMS 8배 LCB는 1.5B에서 16.1 대 16.1(동률), 7B에서 36.5 대 33.4(+3.1)입니다. DMS는 다른 논문(Łańcucki 외 2025)의 수치이고 AIME25는 N/A, 시드·평가 코드가 같은지 알 수 없습니다.</li>
+</ul>
+<p><strong>표 4 (Llama 3.3 70B, n=500, 파이프라인 병렬).</strong></p>
+<ul>
+<li>표 4의 하락은 8x -2.4, 10x -1.2, 16x -2.4, 20x -3.0으로 <strong>단조롭지 않습니다</strong>(8x가 10x보다 더 떨어짐). 점이 하나씩이라 노이즈와 구분이 안 됩니다.</li>
+<li>논문은 &quot;-3.0점이 1.5 x stderr 이내&quot;라고 하는데(§4.1), 이는 비짝 SE로는 맞습니다(SE_d 2.76, z=1.09). <strong>같은 500문항을 푼 짝 비교라면</strong> 쌍 상관 ρ=0.7이면 z=2.0, 0.8이면 2.4, 0.9면 3.4가 되어 <strong>20배에서 3점 하락은 실재할 수 있습니다</strong>(1.2점 하락은 ρ=0.9에서도 z=1.4). 짝 결과가 없어 판정은 불가입니다. NIAH와 LITM은 100으로 무손실이고 이 70B는 <strong>GQA(KV 헤드 8), 80층</strong>입니다.</li>
+</ul>
+<h2>6. 지연 (표 5, §4.1)</h2>
+<ul>
+<li><strong>합계 불일치</strong>: 표 5의 항목 합과 인쇄된 합계가 다릅니다. 압축 BS=8·8K: 153+67+137=<strong>357</strong>(인쇄 379, +22 ms), 복원 156+37+64=<strong>257</strong>(인쇄 267, +10), BS=2·16K 압축 78+39+66=<strong>183</strong>(194, +11), 복원 75+27+36=<strong>138</strong>(143, +5). 합계가 항목 합보다 5–22 ms 큽니다. 항목에 없는 오버헤드(커널 실행, 복사)일 가능성이 있지만 설명은 없습니다. 비율에는 영향이 작습니다.</li>
+<li><strong>TTFT 비</strong>: 3,098/380 = 8.15배, 1,780/208 = 8.56배로 &quot;최대 8배&quot;가 맞습니다(복원 합계 대비는 11.6배, 12.5배). TTFT가 복원 합계 267보다 113 ms 큰 것은 새 질문 토큰의 순전파 등이 아닐까 추정하지만 표에 분해가 없습니다.</li>
+<li><strong>Project 단계는 연산량 모델과 맞습니다</strong>: NeMo 12B에서 <code>4·p·r</code> FLOPs/토큰(K, V 각각 p=40,960 특징에서 r=10K 열로 투영, 곱셈-덧셈 2 FLOPs)이고 65,536토큰(BS=8·8K)이면 107.4 TFLOP, <strong>H100 bf16 dense 정점 989 TFLOP/s(공개 사양, 가정)에서 최소 108.6 ms</strong>입니다. 측정 복원 Project는 156 ms이므로 <strong>정점의 약 70%</strong>(BS=2·16K: 54.3 ms 최소 대 75 ms, 72%), 그리고 BS=8·8K와 BS=2·16K의 Project 시간비 2.08은 토큰 수 비 2.0과 거의 같습니다. 즉 <strong>Project는 계산에 묶여 있고 효율이 꽤 높은 구현</strong>이며(r이 상한 10K로 가정), DP가 뒤쪽 성분을 0비트로 정해 r을 줄이면 같은 구현에서 시간이 더 줄 여지가 있습니다.</li>
+<li><strong>Project 비용은 재계산의 약 5%</strong>(156/3,098)이고 모델 순전파의 7.1%(NeMo, <code>03</code> §7)와 같은 구조입니다. 즉 복원은 &quot;prefill 계산의 약 5–9%를 다시 쓰는&quot; 일입니다.</li>
+<li><strong>빠진 비교: 압축 없이 호스트·디스크로 내려 두는 경우.</strong> 논문은 재계산과만 비교합니다. BS=8·8K NeMo 12B의 KV는 bf16 <strong>10.0 GiB</strong>(식 <code>4·l·h·d·t</code>)입니다. 이것을 호스트에서 올리는 시간은 PCIe5 실효 55 GB/s를 가정하면 <strong>195 ms</strong>, PCIe4 25 GB/s면 429 ms입니다(가정, 논문 수치 아님). kvtc 복원 합계 267 ms, TTFT 380 ms와 비교하면 <strong>PCIe5급 대역폭에서는 압축 없이 올리는 편이 더 빠릅니다</strong>(손익분기 대역폭 약 40 GB/s). kvtc가 이기는 곳은 대역폭이 낮은 계층(네트워크, 디스크)이거나 <strong>용량이 병목인</strong> 경우입니다(압축 20배면 같은 호스트 메모리에 20배의 대화가 들어감, <code>03</code> §10). 20배 압축본 전송은 약 10 ms(PCIe5)라 전송 병목은 사라지지만 복원 계산이 267 ms로 남습니다.</li>
+<li>압축 쪽도 BS=8·8K에서 357–379 ms입니다. 턴이 끝날 때마다 GPU에서 쓰면 <strong>디코딩 슬롯을 그만큼 점유</strong>합니다(논문은 &quot;같은 GPU에서 압축·복원이 지연을 키울 수 있다&quot;고 B.16에서 인정).</li>
+</ul>
+<h2>7. PCA 행렬 저장과 투영 비용 (표 21, 부록 B.14)</h2>
+<ul>
+<li>표 21의 &quot;Key/Value PCA 매개변수&quot;는 <strong>K 또는 V 한쪽</strong>입니다(Llama 8B <code>32,768 x 10,000 = 327.7M</code>, 인쇄 328M). 마지막 열 &quot;Total PCA Param / Model Params&quot;는 <strong>K와 V를 합한</strong> 값입니다: Llama 8B 2·327.7M/7.5B = 8.74%(인쇄 8.7%), Qwen 1.5B 6.85%(6.8%), Qwen 7B 3.23%(3.2%), 70B 2.36%(2.4%), NeMo 7.06%(7.1%). <strong>5개 행이 모두 K+V 해석과 일치</strong>하고 K만으로는 절반(4.4%, 1.2% 등)이라 맞지 않습니다. 표 헤더만 읽으면 &quot;328M이 총량&quot;으로 오해하기 쉽습니다.</li>
+<li><strong>저장량</strong>: 16비트이므로 K+V 합계가 Llama 8B 1.31 GB, NeMo 1.64 GB, 70B 3.28 GB입니다. 압축률 20배가 토큰당 아끼는 바이트(Llama 8B 131,072 B x 0.95)로 이 행렬을 상쇄하려면 <strong>약 1.05만 토큰</strong>이 캐시에 있어야 합니다(모델마다 한 벌이라 서비스 규모에서는 무시할 만하지만, <strong>GPU에 상주해야 하는 1.3–3.3 GB</strong>는 작은 GPU에서 가중치의 약 7–9%를 더 쓰는 것입니다. &quot;relatively small&quot;의 평가는 환경에 의존).</li>
+<li><strong>투영 FLOPs/토큰</strong>: Llama 8B 1.31 GFLOP(순전파 15 GFLOP의 8.74%), NeMo 1.64 GFLOP(7.06%), 70B 3.28 GFLOP(2.36%). 매개변수 비율과 같은 값입니다(행렬곱이 토큰당 한 번이므로). DP가 r을 줄이면 비례해 작아집니다(상한).</li>
+</ul>
+<h2>8. 보정 토큰 수와 &quot;재구성 오차 ↔ 정확도&quot; 상관 (표 8, 부록 B.5)</h2>
+<ul>
+<li>표 8의 평균(AVG)은 5개 과제 평균으로 12행 모두 인쇄값과 0.04 이내 일치합니다. 하단 <strong>피어슨 상관 5개(0.959, 0.953, -0.948, -0.939, -0.992)가 소수 셋째 자리까지 재현</strong>됩니다(12개 점).</li>
+<li>그러나 <strong>12개 점은 3개 CR(32, 64, 256) x 4개 보정 크기</strong>의 격자이고 AVG 분산의 <strong>96.96%가 CR 군 사이</strong>입니다. CR 군 평균을 빼면 상관이 키 오차 -0.561(자유도 8, p=0.092), PPL -0.898(p&lt;0.001)로 내려갑니다. 즉 &quot;재구성 오차가 정확도를 예측한다&quot;는 풀링 상관 0.95는 대부분 <strong>CR이 정한 것</strong>이고, 같은 CR 안에서 보정 크기가 정확도를 얼마나 설명하는지는 점이 4개(군 안 상관 -0.89~-0.98, 정확 p 0.02–0.11)로는 약합니다. 논문이 §5에서 &quot;재구성 오차는 대용 지표이고 예측력은 과제에 따라 다를 수 있다&quot;고 한 한정은 적절합니다(<code>04</code> C7).</li>
+<li>&quot;보정 데이터가 늘면 256배에서 확실히 이득&quot;은 LITM이 20K/40K/80K/160K에서 <strong>10.4, 9.2, 13.6, 34.2</strong>로 160K 한 점에서만 뛰고(단일 실행) AVG는 42.3, 42.4, 46.6, 51.0입니다. 반면 32배와 64배의 AVG는 거의 평평(71.6→72.6, 68.6→70.8)해서 <strong>보정 4만 토큰이면 64배에서 이미 경쟁적</strong>이라는 서술은 맞습니다.</li>
+</ul>
+<h2>9. 보정 집합 변동과 분포 이동 (표 10, 11, 12, 부록 B.6)</h2>
+<ul>
+<li><strong>표 10(보정 집합 5개, NeMo 12B)의 표준편차를 표 19의 LM Harness 표준오차와 비교</strong>하면(같은 과제) kvtc16x는 GSM8K 0.9(SE 1.3의 0.69배), MMLU 0.3(0.75배)로 작지만 LITM은 0.3(<strong>3배</strong>), kvtc32x LITM 2.0(<strong>20배</strong>), kvtc64x LITM <strong>3.6(36배)</strong>, VT 0.4(2배)입니다. <strong>보정 집합 선택에서 오는 변동이 고CR의 검색 과제에서 보고된 표준오차의 수십 배</strong>입니다. 표 2는 보정 집합 하나의 결과이므로 64배 LITM 95.3의 실제 불확실성은 ±3.6점 정도입니다(5개 표준편차).</li>
+<li><strong>&quot;vanilla를 넘는다&quot;</strong>: kvtc16x GSM8K 평균이 63.5(5개 집합 평균)로 vanilla 61.9보다 +1.6(문항 21개)이고 평균의 표준오차 0.40으로 t=4.0이지만, <strong>같은 문항 1,319개 위에서 보정만 바꾼 것</strong>이라 새 문항으로 일반화할 근거가 아닙니다. 이 이득은 &quot;압축이 정확도를 높인다&quot;가 아니라 &quot;압축 잡음이 탐욕 디코딩 경로를 바꾸고 이 문항 집합에서 우연히 유리했다&quot;로 읽는 편이 안전합니다(<code>04</code> C1).</li>
+<li><strong>QASPER와 보정 길이</strong>: 1–8K로 보정한 5개 평균은 kvtc16x 37.2, kvtc32x 36.1, kvtc64x <strong>32.9</strong>인데, 1–32K로 보정한 표 2는 37.6, 37.5, <strong>38.0</strong>입니다(표 11). 64배에서 **5.1점 차이(보정 표준편차의 7.3배)**이고 vanilla 38.4와 비교하면 짧은 보정은 -5.5점, 긴 보정은 -0.4점입니다. QASPER는 문맥이 길어 <strong>보정 길이 분포가 평가 길이와 맞아야</strong> 합니다. 표 2의 &quot;QASPER 38.0&quot;은 이 좋은 쪽 설정이고, 논문은 보정 길이 분포를 평가 길이를 보고 골랐는지 밝히지 않았습니다(<code>04</code> C7).</li>
+<li><strong>도메인 이동(표 12, NeMo, GSM8K, 5개 혼합 평균 대비)</strong>: 코드로만 보정하면 kvtc16x에서 Python -4.1, C -8.5, Assembly -4.6, kvtc32x에서 -4.1, <strong>-12.9</strong>, -7.9, kvtc64x에서 -6.8, -8.7, -2.2점입니다. 논문은 &quot;도메인이 크게 달라도 검색 능력은 유지&quot;라고 쓰는데(LITM·VT는 맞음), <strong>수학 과제는 2–13점 떨어집니다.</strong> &quot;보정이 안정적&quot;이라는 서술은 FineWeb+OpenR1 혼합의 같은 분포 안에서만 성립합니다.</li>
+</ul>
+<h2>10. vLLM + LMCache (부록 B.16, 표 22)</h2>
+<ul>
+<li><strong>kvtc 대 vanilla 비</strong>(표 22): 클라이언트 10명까지 지연 1.00–1.13배, <strong>TTFT 1.00–1.42배</strong>(4명 1.42, 6명 1.35, 8명 1.25, 10명 1.32)로 kvtc가 같거나 느립니다. 12명부터 vanilla는 지연 155.7 s·TTFT 136.6 s로 급증하고 kvtc는 27.9 s·5.6 s라 <strong>지연 0.18배, TTFT 0.04배</strong>입니다.</li>
+<li><strong>급증 지점의 산술</strong>: Llama 3.3 70B의 KV는 토큰당 327,680 B이고 64K 토큰 클라이언트 1명은 **19.5 GiB(bf16)**입니다. 호스트 메모리 2 x 128 GiB = 256 GiB는 bf16 KV를 13.1명, FP8로 저장하면 26.2명 분입니다. 관찰된 급증(10명 → 12명)은 <strong>bf16 KV 저장 가정과 맞고</strong>(FP8 저장이면 약 26명에서 급증했어야 함), 논문은 저장 정밀도를 적지 않았습니다(추정). kvtc 16배는 같은 메모리에 이론상 약 210명 분이 들어갑니다.</li>
+<li>즉 이 실험의 이득은 <strong>&quot;호스트 메모리를 넘어 재계산이 일어나는 구간에서 압축이 그 재계산을 없앤다&quot;는 용량 효과</strong>이고, 부하에 맞춰 설계한 시나리오입니다(지연 없는 연속 요청, 64K 공유가 아닌 각자 64K, 논문이 &quot;더 현실적 시나리오는 대화 사이에 쉼이 있다&quot;고 인정). 압축 없이도 <strong>FP8 KV 저장</strong>이면 급증 지점이 약 2배 늦어지는데 이 기준선은 B.16에 없습니다. 압축된 캐시를 GPU HBM에 두는 구성은 시험하지 않았습니다(논문이 &quot;구현이 복잡&quot;하다고 밝힘).</li>
+</ul>
+<h2>11. 창·싱크·비트 예산 (표 6, 13, 부록 B.15, B.17)</h2>
+<ul>
+<li><strong>싱크 4토큰</strong>: Llama 8B 64배에서 싱크를 압축하면 GSM8K -55.6, MMLU -50.8, QASPER -10.2, LITM -90.2, VT -34.1점입니다(표 6). 극단적 크기라 <strong>PCA 기저가 &quot;큰 노름의 몇 토큰&quot;을 설명하는 데 쓰이고 나머지 토큰의 표현을 희생</strong>한다는 해석과 맞지만(<code>massive_activations/</code>, <code>attention_sink_emerges/</code>) 논문은 원인을 검증하지 않았습니다. 싱크를 FP8으로 남기는 비용은 B.15에 반영(압축 대상 외).</li>
+<li><strong>창 크기</strong>: 64배, Llama 8B에서 창 1 대 128의 차가 GSM8K -15.6, MMLU -6.7, QASPER -3.9, LITM -31.1, VT -12.1점입니다(표 13). <strong>이 창의 효과가 이득의 상당 부분</strong>이고 창 128은 8K 문맥에서 1.6%에 불과해도(<code>03</code> §4의 실효 CR 15.4배) 정확도에 결정적입니다.</li>
+<li><strong>비트 예산(식)</strong>: 원소당 비트는 16/CR이므로 kvtc8x 2비트, 16x 1비트, 32x 0.5비트, 64x 0.25비트입니다. 모두 int2라면 Llama 8B(p=32,768)에서 보존 가능한 성분 수는 8x 32,768(전부), 16x 16,384, 32x 8,192, <strong>64x 4,096</strong>(p의 12.5%)로, 상한 10K 절단과 DP의 0비트 성분이 필요함을 보입니다. 그룹 이동·배율(그룹당 32비트)을 포함하면 더 줄어듭니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드 없음)</h1>
+<p>공식 코드가 없어(<code>01</code> §0, <code>02</code> §5) 논문 대 코드 대조(D)는 하지 못했고, <strong>인쇄된 표와 식</strong>으로 주장 C1–C14를 검증했습니다. 재계산은 <code>03</code>, 스크립트는 <code>kvtc_recompute.py</code>입니다. 판정 기호: <strong>지지 / 부분 지지 / 근거 부족 / 검증 불가</strong>. 이후 문헌의 확인·반박은 이 분석에서 찾지 않았으므로(<code>02</code> §6) 판정은 논문 자체의 표와 부록에 대한 것입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>KVTC는 <strong>최대 약 20배 압축에서 추론·긴 문맥 정확도를 유지</strong>한다 (초록, §4.1, 표 2, 3, 4, 20)</td>
+<td><strong>부분 지지</strong></td>
+<td>표 2의 kvtc16x(CR 17–22)는 15셀 중 14개가 vanilla의 1점 이내(예외 Minitron GSM8K +1.2는 vanilla 위)이고 표 20의 10과제 AVG 하락은 0.6–0.7점(<code>03</code> §3). 단서: ① 1점 이내는 <strong>점추정</strong>이고 SE가 있는 12셀 중 통계적 동등성(TOST 5%, 한계 1점)은 비짝 4개, 쌍 상관 0.8 가정 8개에서만 입증되며 GSM8K 3셀은 불가. ② 표 20의 CWE가 Minitron -7.1(z=-3.55), 다른 두 모델 -2.3, FWE Llama -3.1로 <strong>집계형 과제는 20배에서 손실</strong>. ③ 20배는 창·싱크를 뺀 값이라 8K 문맥 실효는 약 15배(<code>03</code> §4). ④ 추론 모델 LCB 하락(C4). ⑤ 시드 1개, 탐욕 디코딩, 보정 집합 1개</td>
+</tr>
+<tr>
+<td>C2</td>
+<td><strong>40배 이상은 특정 용도</strong>에서 가능 (초록, §1, 표 2)</td>
+<td><strong>부분 지지</strong></td>
+<td>kvtc32x(CR 31–46)는 Llama·NeMo에서 최대 하락 -1.0, -0.9로 맞지만 <strong>Minitron LITM 99.8 → 86.9(-12.9)</strong>. kvtc64x는 세 모델 LITM이 -9.2, <strong>-40.3</strong>, -4.2로 떨어짐(<code>03</code> §3). &quot;특정 용도&quot;가 무엇인지(어떤 과제·모델)는 논문이 정의하지 않음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>토큰 축출·양자화·SVD 기반 <strong>추론 시점 기준선보다 일관되게 낫고 CR도 높다</strong> (초록, §4.1, 표 2)</td>
+<td><strong>부분 지지</strong></td>
+<td>LITM에서는 KIVI·GEAR 대비 큼(z 10–26). 그 밖 SE가 있는 셀은 대부분 노이즈와 구분 약함(GSM8K Llama +4.1, z=2.07만 5% 초과, <code>03</code> §3). 단서: ① <strong>CR 비교가 같은 CR이 아님</strong>(kvtc16x 20배 대 KIVI·GEAR 5배, FP8 2배) ② H2O·TOVA는 디코딩 중 축출용으로 설계된 방법을 저장·재사용 용도 지표에 놓음(MMLU 44–49) ③ xKV는 prefill만 압축하는 설정으로 CR이 1–5로 다른 정의 ④ 가장 가까운 선행(CacheGen, KVQuant, ShadowKV, SVDq)과 같은 CR 대 비교가 없음 ⑤ DMS 수치는 다른 논문에서 인용</td>
+</tr>
+<tr>
+<td>C4</td>
+<td><strong>추론 모델</strong>(R1-Qwen 1.5B·7B)에서 kvtc는 DMS와 경쟁적이고 정확도를 유지 (§4.1, 표 3)</td>
+<td><strong>부분 지지</strong></td>
+<td>AIME 24·25는 두 CR 모두 노이즈 안(</td>
+</tr>
+<tr>
+<td>C5</td>
+<td><strong>70B 파이프라인 병렬</strong>에서 MATH-500 하락이 표준오차 1.5배 이내 (§4.1, 표 4)</td>
+<td><strong>산술 지지, 해석은 부분</strong></td>
+<td>표준오차 1.92–1.99가 n=500 이항 오차와 일치. 하락 8x -2.4, 10x -1.2, 16x -2.4, 20x -3.0은 비단조. 비짝 z=1.1이지만 <strong>짝 비교(같은 500문항)에서 ρ=0.8이면 z=2.4</strong>(<code>03</code> §5)라 20배의 -3점은 실재할 수 있음. 70B 결과는 MATH-500 한 과제의 단일 실행이고, NIAH·LITM 100은 천장 효과로 변별력이 없음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>재계산 대비 <strong>TTFT 최대 8배</strong>, 복원 지연이 작다 (§4.1, 표 5)</td>
+<td><strong>산술 지지, 비교 대상 불완전</strong></td>
+<td>3,098/380 = 8.15, 1,780/208 = 8.56배. Project 156 ms는 H100 bf16 정점의 약 70% 연산량 모델과 맞음(<code>03</code> §6). 단서: ① <strong>항목 합과 인쇄 합계가 5–22 ms 어긋남</strong>(357 vs 379 등) ② <strong>압축 없이 호스트로 내려 두는 경우와 비교가 없음</strong>: BS=8·8K의 KV 10 GiB를 PCIe5 55 GB/s로 올리면 약 195 ms로 kvtc 복원(267 ms 합계, 380 ms TTFT)보다 빠르고 손익분기 대역폭은 약 40 GB/s(가정값) ③ 압축은 357–379 ms로 GPU를 점유 ④ HF 단순 구현, 한 GPU, 한 모델(NeMo 12B)의 두 설정</td>
+</tr>
+<tr>
+<td>C7</td>
+<td><strong>보정이 가볍고 안정적이며 도메인 일반화</strong>: 모델당 한 번, 16만 토큰, 10분 이내, 보정 집합에 둔감 (§3, 부록 B.1, B.5, B.6)</td>
+<td><strong>부분 지지</strong></td>
+<td>시간(PCA 86초, DP 3.9–7.2분)은 표 8에 있음. 단서: ① 표 10: 보정 집합 5개의 표준편차가 LITM에서 보고 SE의 **3배(16x), 20배(32x), 36배(64x)**이고 표 2는 보정 집합 하나(<code>03</code> §9). ② QASPER 64배는 1–8K 보정 32.9 대 1–32K 보정 38.0(5.1점, 표준편차의 7.3배): 보정 길이가 평가 길이와 맞아야 함. ③ <strong>코드로 보정하면 GSM8K가 2–13점 하락</strong>(표 12). ④ 재구성 오차-정확도 상관 0.95는 CR 군이 만든 것(<code>03</code> §8, 군 안 점 4개). 안정성은 &quot;같은 혼합 분포, 16–32배&quot;에서 지지</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>키·값 헤드가 <strong>정렬 가능한 공통 부분공간</strong>이고 <strong>층·헤드를 이어 붙인 PCA가 이득</strong>이다 (§2, 식 1, 그림 3, 표 16, 17)</td>
+<td><strong>부분 지지</strong></td>
+<td>층 수에 따른 단조 개선은 표 16에서 분명(kvtc16x -DPQ GSM8K 1층 2.5 → 32층 52.0, LITM 0.0 → 69.2). 식 1의 논증(<code>rank([A,AR]) = rank(A)</code>)은 항등식이지만 <strong>정확한 관계에서만</strong> 성립하고 그림 3의 정렬은 근사(키 크게, 값 중간). Gram 유일성은 키=질의·RoPE 없음의 단순화(<code>03</code> §2). <strong>효과의 증거는 절제이고 정렬 이론이 아님</strong>. 그림 3의 코사인은 점 통계 없이 히트맵이며 모델 하나</td>
+</tr>
+<tr>
+<td>C9</td>
+<td><strong>각 구성 요소(PCA, DP 양자화, DEFLATE)가 기여</strong>한다 (§3, 그림 2, 표 14, 15)</td>
+<td><strong>부분 지지</strong></td>
+<td>그림 2는 압축률을 구성 요소별로 분해(로그 비)하지만 <strong>정확도 기여는 아님</strong>. 표 15의 &quot;-DPQ&quot;는 <strong>양자화 없이 성분 자르기</strong>와의 비교라 DP 비트 할당 대 <strong>균일 비트 할당</strong>(예: 상위 r개 성분을 고정 4비트)의 비교는 없음. PCA 없이 DP 양자화만 하는 변형도 없음(그래서 KIVI 대 KVTC 차이에서 PCA와 DP와 창 처리가 섞임). DEFLATE는 표 14로 확인(C10). 가장 큰 기여가 PCA(그림 2에서 읽은 PCA 몫은 8x에서 log₂ 약 1.7, 64x에서 약 3.7)인지 DP인지는 정확도로 분리되지 않음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>DEFLATE가 양자화 위에 <strong>평균 약 1.23배</strong> (§4.1, 표 14)</td>
+<td><strong>지지</strong></td>
+<td>표 14에서 1.17, 1.22, 1.23, 1.33배(평균 1.238). 과제 내용 의존(RULER VT는 반복 채움 문장 때문에 큼, 논문 가설). GDeflate가 같은 효과(차 ≤0.1), zstd는 VT에서 1.43배</td>
+</tr>
+<tr>
+<td>C11</td>
+<td><strong>싱크 4토큰과 창 128토큰은 압축하지 않아야 한다</strong> (§2, 그림 4, 표 6, 13)</td>
+<td><strong>지지(원인은 미검증)</strong></td>
+<td>Llama 8B 64배에서 싱크를 압축하면 GSM8K 57.2 → 1.6, LITM 90.2 → 0.0, 창 1 대 128이 LITM -31.1(<code>03</code> §11). 효과 크기가 SE를 크게 넘음. 단서: 싱크가 <strong>왜</strong> 압축에 약한지(큰 노름의 토큰이 PCA 기저를 지배?)는 검증하지 않았고 <code>massive_activations/</code>, <code>attention_sink_emerges/</code>의 설명과 같은 방향일 뿐. 붕괴는 Llama 8B 64배에서만 극단적이고 Minitron·NeMo 64배에서는 LITM -4.4, -10.5점, GSM8K·MMLU는 거의 차이가 없음(표 6)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td><strong>재사용 캐시 서빙에서 용량·지연 이득</strong>이 있다 (§1, 부록 B.16, 표 22)</td>
+<td><strong>부분 지지</strong></td>
+<td>12명 이상에서 지연 0.18배, TTFT 0.04배. 그러나 <strong>10명 이하에서는 지연 +0–13%, TTFT +0–42%로 kvtc가 같거나 느림</strong>(<code>03</code> §10). 급증 지점이 bf16 KV 호스트 저장 용량(약 13명)과 맞아 <strong>용량 효과</strong>이고, 압축 없는 <strong>FP8 KV 저장</strong>(급증 지점 약 2배)과의 비교는 없음. 모든 모델이 GQA(KV 헤드 2–8)라 <strong>GQA 없는 MHA 모델에서 CR</strong>은 미시험</td>
+</tr>
+<tr>
+<td>C13</td>
+<td><strong>PCA 기저 저장이 모델 매개변수에 비해 작다</strong>(Llama 70B 2.4%) (§3, 부록 B.14)</td>
+<td><strong>지지, 모델 의존</strong></td>
+<td>표 21의 5개 비율이 <strong>K+V 합계로</strong> 모두 일치(<code>03</code> §7). 70B 2.4%지만 **Llama 8B 8.7%, NeMo 7.1%, Qwen 1.5B 6.8%**로 소형 모델에서는 작지 않음(1.3–1.6 GB를 GPU에 상주). 투영 FLOPs도 같은 비율(Llama 8B 순전파의 8.7%)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>모든 결과가 <strong>재현 가능</strong>하다 (재현성 절, 부록 A)</td>
+<td><strong>검증 불가</strong></td>
+<td>평가 도구(LM Evaluation Harness, RULER, LiveCodeBench)와 프롬프트 전문(A.1)은 있어 설정 재현은 쉽지만 <strong>KVTC 구현·DP 코드·보정된 PCA 기저가 공개되지 않음</strong>. 제3자 구현은 논문 설정과 다름(<code>02</code> §5). 표 2는 시드 1개, 문항별 결과 없음(짝 검정 불가). B.17 의사코드와 §3.2의 양자화 형식 불일치(<code>03</code> §2)</td>
+</tr>
+</tbody>
+</table>
+<h2>보조 점검 (판정 표 밖)</h2>
+<ul>
+<li><strong>kvtc가 vanilla를 넘는 셀</strong>은 보정 집합 5개 평균에서도 GSM8K +1.6(t=4.0)로 보이지만 같은 1,319문항 위의 변동이라 일반화 근거가 아닙니다(<code>03</code> §9). 논문의 해석(&quot;DMS에서도 비슷한 관찰&quot;, 부록 B.6)은 설명이 아니라 관찰입니다.</li>
+<li><strong>복원 시 턴 시뮬레이션의 의미</strong>: c=16토큰마다 압축·복원하며 평가하는 것은 &quot;저장 뒤 복원된 캐시로 이어 쓰는&quot; 서빙의 <strong>손실 누적을 점검</strong>하지만 실제 멀티턴(사용자 질문이 사이에 끼는 것)이 아닙니다. 투영 단계는 멱등이라 누적하지 않습니다(<code>03</code> §2).</li>
+<li><strong>정확도와 다른 지표</strong>: 논문은 Frobenius 오차를 대용으로 쓰며(§5) 어텐션 점수나 출력 분포의 KL 같은 더 직접적인 지표는 싣지 않았습니다.</li>
+</ul>
+</section></body></html>
