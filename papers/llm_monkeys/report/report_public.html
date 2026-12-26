@@ -1,0 +1,975 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Large Language Monkeys 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Large Language Monkeys (arXiv:2407.21787) 분석 리포트</h1>
+<p class="meta">Brown, Juravsky, Ehrlich, Clark, Le, Ré, Mirhoseini · 학회 표기 없음(arXiv) · 분석 판 arXiv v3(2024-12-30) · arXiv 라이선스 CC BY 4.0(차트만 게시) · 인쇄 수치 재계산과 닫힌 식 검산, 공식 코드 정적 대조 · 분석일 2026-12-26 · 모델 추론·학습·API 호출·설치·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>coverage가 표본 수와 함께 오른다는 관찰은 인쇄된 수치와 일관합니다.</strong> 98.44% = 126/128, 41.41% = 53/128, SWE-bench Lite 56% = 168/300, flaky 제외 54.14% = 144/266 등 인쇄된 값이 문항 수 분모의 정수로 복원됩니다. 표본 파일(22개, 333 MB–1.27 GB)은 50 MB 한도를 넘어 받지 않았으므로 문항별 곡선 재적합은 하지 못했습니다.</li>
+<li><strong>식 3은 곡선 적합이고 예측 시험이 없습니다.</strong> 인쇄된 (a, b)로 끝점을 계산하면 Gemma-2B CodeContests는 7.1% 대신 9.5%(+2.4%p), 다른 세 설정은 0.3–1.9%p 어긋납니다. 지수 b는 모델 크기가 아니라 문항별 성공 확률이 0 근처에 쌓인 정도입니다. 베타 분포로 정확히 계산하면 1−coverage ≈ C·k^(−α)이고 b = −α이며(상대 오차 k=100에서 0.3%), 미해결 비율을 절반으로 줄이는 표본 배수는 MATH에서 5배, CodeContests에서 545배입니다.</li>
+<li><strong>SWE-bench Lite의 56%는 정답 테스트를 보는 선택기의 상한입니다.</strong> 단일 시도 SOTA 43%와 선택 권한이 다르고, 저자는 flaky(34/300)와 거짓 음성(35/122)만 재고 거짓 양성은 재지 않았습니다. &quot;하나라도 통과&quot;는 작은 거짓 양성률을 키웁니다(틀린 표본의 통과 확률 0.5%면 250표본에서 71%, 독립 가정 산술). 표 1의 &quot;DeepSeek 5표본이 더 싸다&quot;도 오라클 pass@5 대 단일 시도 비교입니다.</li>
+<li><strong>선택 방법의 정체(그림 7)는 크기가 커서 성립합니다.</strong> MATH 8B-Instruct coverage 98.4% 대 선택 41.4%. 곡선 끝의 +0.9%p는 128문항에서 약 1.2문항이고 그림의 표준편차는 문항 수 불확실성이 아니라 부분집합 변동입니다.</li>
+<li><strong>공식 코드는 표본 생성과 정답 판정만 담습니다.</strong> pass@k, 적합, 다수결, 보상 모델, SWE-bench Lite 코드는 없고, MATH 생성은 <code>limit</code>을 무시하며(D1), few-shot 4개(논문 5), GSM8K few-shot 기본 2(논문 5), top_p 0.95(논문 nucleus 미사용) 등 기본값이 논문 설정과 다릅니다. 표 1의 GPT-4o(24.00)와 그림 2·9의 24.67이 다릅니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드, LLM API 호출은 하지 않았습니다.</strong> 계산은 CPU 한 스레드 1초 안팎, 실측 최대 메모리 11 MB(재계산)입니다.</li>
+<li><strong>공개된 것:</strong> 코드(Apache-2.0), 표본 데이터 22개 JSON 18.5 GB(MIT). SWE-bench Lite 표본은 공개 위치를 찾지 못했습니다. 재현에는 대용량 다운로드(수학·코딩 곡선) 또는 모델 추론·도커(SWE-bench)가 필요합니다.</li>
+</ul>
+<h2>그래프와 논문 그림</h2>
+<p><img src="figures/paper_fig2.png" alt="논문 그림 2" /></p>
+<p class="cap">논문 그림 2(Brown 외 2024, CC BY 4.0). 다섯 과제의 coverage(pass@k) 곡선. 점선은 GPT-4o 단일 시도, SWE-bench Lite의 43%는 단일 시도 SOTA.</p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0). coverage와 거듭제곱 적합 exp(a·k^b). 오차는 로그 간격 100점의 평균과 표준편차.</p>
+<p><img src="figures/paper_fig7.png" alt="논문 그림 7" /></p>
+<p class="cap">논문 그림 7(CC BY 4.0). 다수결과 보상 모델 선택은 coverage(파랑)에 못 미칩니다. 폭은 표본 부분집합 100개의 표준편차.</p>
+<p><img src="figures/own_fit_points.png" alt="식 3 인쇄 끝점 검산" /></p>
+<p class="cap">왼쪽: 인쇄된 (a, b)로 그린 식 3. 오른쪽: 인쇄된 coverage 점과의 차이.</p>
+<p><img src="figures/own_b_cost.png" alt="지수 b와 비용" /></p>
+<p class="cap">미해결 비율을 절반(10분의 1)으로 줄이는 데 필요한 표본 배수 2^(1/|b|)(10^(1/|b|)).</p>
+<p><img src="figures/own_fp_amplify.png" alt="검증기 오탐의 증폭" /></p>
+<p class="cap">정답 표본이 없는 문항에서 틀린 표본 하나가 통과할 확률 f가 k개 중 하나라도 통과할 확률로 커지는 정도(독립 가정의 산술 예시, 데이터 아님).</p>
+<p><img src="figures/own_retry_gain.png" alt="재시도 이득" /></p>
+<p class="cap">한 시도의 성공 확률 p에 대한 재시도 이득 pass@k − p. 천장(p=1)과 불가(p=0)에서 0.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Large Language Monkeys (arXiv:2407.21787)</h1>
+<p>분석 판은 arXiv v3(2024-12-30, 27쪽)입니다. 이 문서의 절·표·그림·식 번호는 모두 v3 기준입니다. 학회 표기는 없습니다(§6).</p>
+<h2>1. 문제</h2>
+<p>모델에게 문제마다 한 번만 시도하게 하는 관행에 맞서, <strong>추론 계산을 &quot;독립 표본 수&quot;로 늘리는 축</strong>을 체계적으로 잽니다(§1, 그림 1). 성패는 두 성질로 갈립니다.</p>
+<ul>
+<li><strong>coverage:</strong> 표본 중 하나라도 맞는 문항의 비율. 코딩에서는 pass@k와 같고, 수학 문장제(GSM8K, MATH)에서는 &quot;정답을 아는 오라클 검증기&quot;로 센 값입니다(§2).</li>
+<li><strong>precision:</strong> 표본 더미에서 맞는 것을 가려낼 수 있는가. 증명 검사기, 단위 테스트가 있으면 자동이고, 없으면 다수결이나 보상 모델이 필요합니다(§1, §4).</li>
+</ul>
+<p>핵심 문장은 &quot;coverage는 표본 수와 함께 계속 오르지만, 검증기가 약하면 그 이득을 못 쓴다&quot;입니다(초록, §4).</p>
+<h2>2. 방법</h2>
+<p>모든 표본은 같은 프롬프트·같은 하이퍼파라미터로 <strong>독립</strong>으로 뽑습니다(§5 &quot;Improving Repeated Sampling&quot; 첫 문단). 방법이라기보다 측정 틀입니다.</p>
+<ul>
+<li><strong>식 1(pass@k 불편 추정):</strong> N개 표본 중 문항 i의 정답 수 C_i로 <code>pass@k = (1/문항 수) Σ [1 − C(N−C_i, k)/C(N, k)]</code>(Chen 외 2021). 수치 안정형 구현을 쓴다고 합니다(§2).</li>
+<li><strong>식 2, 3(거듭제곱 적합):</strong> <code>log c ≈ a·k^b</code>, 즉 <code>c ≈ exp(a·k^b)</code>. 0–10,000 사이 로그 간격 40점(중복 제거)에 SciPy <code>curve_fit</code>을 적합합니다(부록 C.1).</li>
+<li><strong>FLOPs 식(§2.3):</strong> <code>FLOPsPerToken(ctx) ≈ 2(P + 2·L·d·ctx)</code>, 총 FLOPs는 프롬프트 합과 디코딩 합에 완성 수를 곱합니다.</li>
+<li><strong>선택 방법(§4.1, 부록 D):</strong> 다수결, 보상 모델(ArmoRM-Llama3-8B) best-of-N, 보상 가중 다수결. 크기 k마다 표본 100개 부분집합의 평균과 표준편차를 그립니다.</li>
+</ul>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>문항</th>
+<th>모델</th>
+<th>표본</th>
+<th>설정(부록 A, B)</th>
+<th>검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K</td>
+<td>무작위 128</td>
+<td>Llama-3-8B/70B-Instruct</td>
+<td>10,000</td>
+<td>온도 0.6, 최대 512토큰, 5-shot(문항마다 무작위)</td>
+<td>정답 문자열 일치 또는 <code>is_equiv</code></td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>무작위 128</td>
+<td>Llama-3 8B/70B/8B-Instruct, Gemma 2B/7B, Pythia 70M–12B</td>
+<td>10,000</td>
+<td>온도 0.6, 최대 512, Minerva 5-shot(고정)</td>
+<td>위와 같음</td>
+</tr>
+<tr>
+<td>MiniF2F-MATH</td>
+<td>130</td>
+<td>Llama-3-8B/70B-Instruct</td>
+<td>10,000</td>
+<td>온도 0.5, 최대 200토큰</td>
+<td>Lean4 증명 검사기</td>
+</tr>
+<tr>
+<td>CodeContests</td>
+<td>140(그림 태그 없음)</td>
+<td>Llama-3 8B/70B/8B-Instruct, Gemma 2B/7B</td>
+<td>10,000</td>
+<td>온도 0.6, top-p 0.95, 최대 1024, 2-shot</td>
+<td>공개·비공개·생성 테스트 전부 통과</td>
+</tr>
+<tr>
+<td>SWE-bench Lite</td>
+<td>300</td>
+<td>DeepSeek-Coder-V2-Instruct + Moatless Tools(커밋 <code>a1017b7</code>)</td>
+<td>250(한 표본 = 전체 다회전 궤적)</td>
+<td>온도 1.6(50문항으로 1.0·1.4·1.6·1.8 중 선택)</td>
+<td>저장소 단위 테스트, flaky 34문항은 11회 다수결</td>
+</tr>
+</tbody>
+</table>
+<p>주요 결과(표·그림 번호는 v3):</p>
+<ul>
+<li><strong>그림 2:</strong> 다섯 과제에서 coverage가 k와 함께 오릅니다. SWE-bench Lite는 15.9%(k=1)에서 56%(k=250)로, 단일 시도 SOTA 43%(CodeStory Aide)를 넘습니다. 약한 모델이 k가 커지면 GPT-4o의 단일 시도 선을 넘습니다.</li>
+<li><strong>그림 3:</strong> 모델 크기 70M–70B, 계열 Llama·Gemma·Pythia, 기반·지시 모델에서 같은 경향입니다. 예외는 Pythia의 CodeContests(전부 0).</li>
+<li><strong>그림 4(FLOPs):</strong> MiniF2F·GSM8K·MATH는 같은 FLOPs에서 8B가 70B보다 높고, CodeContests는 70B가 거의 항상 높습니다.</li>
+<li><strong>표 1(비용):</strong> DeepSeek 5표본 29.62%·10.8달러, GPT-4o 1표본 24.00%·39달러(3.6배), Claude 3.5 Sonnet 1표본 26.70%·51달러(4.7배).</li>
+<li><strong>그림 5, 10(식 3):</strong> 오차 평균 ±표준편차 0.002–0.03. MiniF2F의 Llama-3-8B-Instruct는 잘 안 맞는다고 인정합니다.</li>
+<li><strong>그림 6:</strong> 같은 계열의 곡선을 가로로 평행이동하면 겹칩니다(기울기가 같고 가로 위치만 다름).</li>
+<li><strong>그림 7, 8, 표 2:</strong> 다수결·보상 모델은 약 100표본에서 정체하고 coverage만 95%를 넘깁니다. MATH 8B-Instruct는 coverage 82.9%(k=100) → 98.44%(k=10,000)인데 선택 방법의 최대 상승은 40.50% → 41.41%(§1). GSM8K 정답 CoT 105개를 사람이 채점해 90% 넘게 충실했다고 합니다.</li>
+<li><strong>§4.2, 부록 B:</strong> SWE-bench Lite의 flaky 테스트가 11.3%(34/300문항). CodeContests는 정답 해가 있는 122문항 중 35문항에서 &quot;정답&quot; 해가 테스트에 실패.</li>
+</ul>
+<h2>4. 한계(저자 서술과 우리가 본 것)</h2>
+<p>저자 서술(§5): 독립 표본만 다룸, 표본 다양성 수단이 온도뿐, 다회전·이전 시도 학습이 없음, 검증기(특히 비정형 과제), 시스템 처리량.</p>
+<p>우리가 본 것(근거는 03·04):</p>
+<ol>
+<li><strong>SWE-bench Lite의 56%는 &quot;선택을 못 해도 하나는 맞는&quot; 상한이다.</strong> 검증기가 평가용 테스트와 같아서, 배포 환경에서 쓸 수 있는 해결률이 아니라 coverage입니다(<code>03</code> §6, <code>04</code> C5).</li>
+<li><strong>coverage만 보면 문항 수가 128, 140, 300이다.</strong> 98.44%는 126/128이고 Wilson 95% [94.5, 99.6]입니다. 표본 수를 늘려도 문항 수가 늘지 않아 이 구간은 줄지 않습니다(<code>03</code> §4).</li>
+<li><strong>식 3은 같은 곡선 안에서 예측 검증이 없다.</strong> 전체 곡선에 맞춘 적합이라 작은 k로 맞춰 큰 k를 맞히는 시험이 없고, 인쇄된 (a, b)로 끝점을 계산하면 1–2.4%p 어긋납니다(<code>03</code> §3).</li>
+<li><strong>&quot;네 자릿수&quot;는 SWE-bench Lite에서 약 2.4 자릿수(250표본)다.</strong></li>
+<li><strong>공개 표본 파일이 300 MB–1.3 GB(22개)라 이 맥에서 문항별 재계산을 하지 못했다.</strong> 이 문서의 재계산은 인쇄된 수치와 닫힌 식에 한정됩니다.</li>
+</ol>
+<h2>5. 주장과 근거 위치(검증은 04)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>coverage가 표본 수와 함께 4자릿수에 걸쳐 오른다</td>
+<td>초록, 그림 2, 3</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>log(coverage)가 k의 거듭제곱 꼴이라 추론 스케일링 법칙이 있다</td>
+<td>§3.1, 식 3, 그림 5, 10</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>같은 계열 모델의 곡선은 가로 위치만 다르다</td>
+<td>§3.2, 그림 6</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>자동 검증기가 있으면 coverage 증가가 곧 성능 증가다</td>
+<td>초록, §2</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>SWE-bench Lite 15.9% → 56%, 단일 시도 SOTA 43%를 넘는다</td>
+<td>초록, §1, 그림 2</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>약한 모델 + 많은 표본이 강한 모델 1표본보다 싸고 높다</td>
+<td>§2.3, 그림 4, 표 1</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>모델 크기별 FLOPs 최적은 과제에 따라 다르다</td>
+<td>그림 4</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>다수결·보상 모델은 ~100표본에서 정체하고 coverage와의 격차가 벌어진다</td>
+<td>§4.1, 그림 7</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>GSM8K 정답 표본 CoT의 90% 넘게가 충실해 검증 신호가 있다</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>SWE-bench Lite의 11.3%에 flaky 테스트가 있고 결과는 제거해도 비슷하다</td>
+<td>§4.2.1, 그림 9, 표 3</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>CodeContests에서 정답 해가 테스트에 실패하는 문항이 35/122</td>
+<td>§4.2.2</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 판본 차이</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2024-07-31</td>
+<td>모델 이름이 &quot;DeepSeek-V2-Coder-Instruct&quot;. 표 1이 시도당 0.008달러, 총 12달러, GPT-4o 3.25배. 초록에 비용 주장(&quot;5표본이 더 싸고 더 많이 푼다&quot;)과 &quot;GSM8K·MATH coverage 95% 초과&quot;가 들어 있음. flaky 34문항 목록, 266문항 부분집합(그림 9), 11회 다수결은 v1에도 있음</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2024-09-16</td>
+<td>모델 이름 정정(DeepSeek-Coder-V2-Instruct), 표 1을 0.0072달러, 10.8달러, 3.6배로 수정(5×300×0.0072 = 10.8로 재계산 일치). 부록 B의 flaky 절은 v1과 같음</td>
+</tr>
+<tr>
+<td>v3</td>
+<td>2024-12-30</td>
+<td>초록을 다시 씀(비용 문장 삭제, &quot;single-attempt&quot;를 &quot;single-sample&quot;로 바꿈, 선택 방법 정체를 명시), 코드·데이터 링크 추가, 본문 구성 정리</td>
+</tr>
+</tbody>
+</table>
+<p>v1 → v2의 표 1 수정은 02의 PDF 대조로 확인했습니다. 학회 판은 없어서 학회 판과의 대조는 없습니다.</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관계: Large Language Monkeys (arXiv:2407.21787)</h1>
+<h2>1. 계보</h2>
+<ol>
+<li><strong>pass@k와 불편 추정:</strong> Chen 외 2021(Codex, arXiv:2107.03374)이 pass@k 정의와 식 1을 냈습니다. 이 논문은 정의와 추정량을 그대로 가져와 GSM8K·MATH에서는 &quot;정답 오라클&quot;을 검증기로 둡니다(§2).</li>
+<li><strong>많이 뽑아 고르기:</strong> AlphaCode(Li 외 2022)는 문제당 100만 표본까지 성능이 오르는 코딩 사례(§1). 자기 일관성(Wang 외 2023, <code>../self_consistency/</code>)은 다수결로 고르기. 검증기 학습은 Cobbe 외 2021(<code>../training_verifiers/</code>), 단계별 검증은 Lightman 외 2023(<code>../prm_verify_step/</code>).</li>
+<li><strong>스케일링 법칙 틀:</strong> GPT-4 보고서의 평균 로그 통과율 거듭제곱 법칙을 coverage에 옮긴 것이 식 2·3입니다(§3.1).</li>
+<li><strong>이 논문(2024-07-31):</strong> 표본 수를 추론 계산의 축으로 세우고 coverage 대 precision으로 나눕니다.</li>
+<li><strong>같은 달의 병행 연구:</strong> Snell 외 2024(<code>../ttc_scaling/</code>, arXiv:2408.03314, 난이도별 배분), Wu 외 2024(arXiv:2408.00724, 추론 스케일링 법칙, 같은 FLOPs에서 작은 모델 + 탐색이 낫다).</li>
+<li><strong>이후:</strong> s1(<code>../s1_budget_forcing/</code>, 순차 연장), 같은 그룹의 CodeMonkeys, 거듭제곱 형태의 설명(아래 §2).</li>
+</ol>
+<h2>2. 가까운 대안과 이후 문헌</h2>
+<p>arXiv API로 초록을 확인한 것만 적습니다(2026-12-26).</p>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>관계</th>
+<th>이 논문에 대해 바꾸는 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>How Do Large Language Monkeys Get Their Power (Laws)?</strong> (arXiv:2502.17578, Schaeffer 외; ICML 2025 구두. 공식 목록에서 같은 제목 확인)</td>
+<td>이 논문의 거듭제곱 적합을 다시 설명</td>
+<td>문항 하나에서는 실패율이 k에 지수로 준다(우리 <code>03</code> §5의 (1−p)^k). 집계에서 거듭제곱이 나오는 것은 문항별 성공 확률 분포가 0 근처에 무겁게 쌓였기 때문이라고 하고, 이 관점으로 거듭제곱 지수 예측이 상대 오차 1/10, 곧 계산량 2–4자릿수 절약이라고 합니다(초록). 우리 베타 분포 정확 계산(<code>03</code> §5)과 같은 구조</td>
+</tr>
+<tr>
+<td><strong>CodeMonkeys</strong> (arXiv:2501.14723, Ehrlich 외)</td>
+<td>같은 그룹의 SWE-bench 후속</td>
+<td>후보를 많이 만들고 <strong>모델이 만든 테스트로 투표 + 선택 전용 궤적</strong>으로 고릅니다. SWE-bench Verified 57.4%(약 2300달러), 기존 제출 앙상블 선택 66.2%(초록). 선택이 따로 풀어야 할 문제라는 것을 같은 그룹이 인정한 셈</td>
+</tr>
+<tr>
+<td><strong>Inference Scaling Laws</strong> (arXiv:2408.00724, Wu 외)</td>
+<td>같은 FLOPs에서 모델 크기 대 추론 전략</td>
+<td>이 논문의 §2.3과 같은 방향. 탐색 알고리즘까지 비교</td>
+</tr>
+<tr>
+<td><strong>s1</strong> (arXiv:2501.19393)</td>
+<td>병렬 대신 순차 연장</td>
+<td>우리 <code>../s1_budget_forcing/</code> 05는 s1의 곡선이 절단 쪽에서 온다고 봄. 두 논문의 곡선은 단위(표본 수 대 사고 토큰)가 달라 직접 비교가 안 됨</td>
+</tr>
+<tr>
+<td><strong>Verification Trap</strong> (arXiv:2610.05170)</td>
+<td>생성기와 검증기가 같은 거짓 전제를 공유</td>
+<td>이 논문의 §5가 말한 &quot;모델이 자기 출력을 평가&quot;가 공유 오류에 취약함(<code>../verification_trap/</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>공식 학회 목록의 같은 제목 검색에서 이 논문은 나오지 않았습니다(<code>README</code> 학회 절).</p>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pass@k 불편 추정, 수치 안정형</td>
+<td>Chen 외 2021</td>
+<td>사용만</td>
+</tr>
+<tr>
+<td>데이터셋</td>
+<td>GSM8K(Cobbe 외 2021), MATH(Hendrycks 외 2021), MiniF2F(Zheng 외 2021), CodeContests(Li 외 2022), SWE-bench Lite(Jimenez 외 2024)</td>
+<td>사용. 128문항 무작위 부분집합은 자체 선택</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>Llama-3, Gemma, Pythia, DeepSeek-Coder-V2</td>
+<td>사용</td>
+</tr>
+<tr>
+<td>에이전트 틀</td>
+<td>Moatless Tools(Örwall 2024, 커밋 <code>a1017b7</code>)</td>
+<td>사용. 수정 없음(부록 B.1)</td>
+</tr>
+<tr>
+<td>보상 모델</td>
+<td>ArmoRM-Llama3-8B(Wang 외 2024)</td>
+<td>사용</td>
+</tr>
+<tr>
+<td>거듭제곱 함수형</td>
+<td>GPT-4 보고서(평균 로그 통과율)</td>
+<td>k에 옮김. 새로움</td>
+</tr>
+<tr>
+<td>같은 계열 곡선 평행이동(그림 6)</td>
+<td>이 논문</td>
+<td>새로움</td>
+</tr>
+<tr>
+<td>선택 방법의 coverage 대비 격차(그림 7)</td>
+<td>이 논문</td>
+<td>새로움</td>
+</tr>
+<tr>
+<td>flaky 테스트·CodeContests 거짓 음성 정량(§4.2)</td>
+<td>이 논문</td>
+<td>새로움. 단 거짓 양성은 재지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소·이웃 저장소와의 관계</h2>
+<ul>
+<li><code>../self_consistency/</code>: 다수결 정체가 &quot;정답이 최빈이 아니라서&quot;라는 정확식 해석을 이미 적었습니다. 이 논문의 그림 7이 그 해석의 큰 표본 사례입니다.</li>
+<li><code>../training_verifiers/</code>, <code>../prm_verify_step/</code>: 검증기가 N과 함께 오르는지에 대한 반례(PRM은 N=1860까지 오름)를 가진 쪽. 이 논문은 결과 보상 모델 하나(ArmoRM)만 시험했습니다.</li>
+<li><code>../ttc_scaling/</code>, <code>../s1_budget_forcing/</code>, <code>../ttc_can_hurt/</code>: 5축의 병렬·순차·후보 증가 편향.</li>
+<li>SWE-bench 검증기의 한계: <code>../swe_bench/</code>, <code>../swebench_solved_issues/</code>(통과 패치 7.8%가 개발자 테스트 전체에서 실패), <code>../utboost/</code>(약한 테스트), <code>../swebench_test_overfitting/</code>(생성 테스트 과적합), <code>../swebench_plus/</code>, <code>../agentless/</code>.</li>
+<li>평가 통계: <code>../sampling_not_curiosity/</code>(표집 통제), <code>../computer_use_precipice/</code>(pass@k·pass^k의 표본 오차), <code>../agentic_eval_randomness/</code>, <code>../statistical_precipice/</code>.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2407.21787 (v1 2024-07-31, v2 2024-09-16, v3 2024-12-30)</td>
+<td>CC BY 4.0(abs 페이지)</td>
+<td>PDF 1.0 MB</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/ScalingIntelligence/large_language_monkeys, 커밋 <code>ed2bdb0</code></td>
+<td>Apache-2.0(저장소 LICENSE 파일. GitHub API의 license 필드는 NOASSERTION)</td>
+<td>별 132, 포크 26, 열린 이슈 3, 마지막 push 2024-09-25, 코드 약 1,900줄</td>
+</tr>
+<tr>
+<td>표본 데이터</td>
+<td>huggingface.co/datasets/ScalingIntelligence/monkey_business</td>
+<td>MIT(카드)</td>
+<td>JSON 22개, 합 18.5 GB, 파일당 333 MB–1.27 GB. <strong>50 MB 한도를 모두 넘어 받지 않음</strong></td>
+</tr>
+<tr>
+<td>SWE-bench Lite 표본</td>
+<td>공개 위치를 찾지 못함</td>
+<td></td>
+<td>코드 저장소는 GSM8K·MATH·CodeContests·MiniF2F만 지원하고 SWE-bench Lite 생성·평가 코드는 없음</td>
+</tr>
+</tbody>
+</table>
+<p>데이터 파일 목록(크기, MB): GSM8K 70B 333, GSM8K 8B-Inst 367, MATH 70B-Inst 656, MATH 8B-Inst 687, MATH 8B 785, MATH Gemma-2B 768, Gemma-7B 696, Pythia 70M 1062, 160M 1270, 410M 858, 1B 888, 1.4B 852, 2.8B 824, 6.9B 915, 12B 804, CodeContests 8B-Inst 681, 70B-Inst 755, 8B 1081, Gemma-2B 1203, Gemma-7B 1119, MiniF2F 8B-Inst 949, 70B-Inst 907.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정: Large Language Monkeys (arXiv:2407.21787 v3)</h1>
+<p><strong>범위.</strong> 저자가 공개한 표본 파일(HF <code>monkey_business</code>, 22개, 333 MB–1.27 GB)은 50 MB 한도를 넘어 받지 않았고, SWE-bench Lite 표본은 공개 위치를 찾지 못했습니다(<code>02</code> §5). 그래서 아래는 (a) <strong>논문에 인쇄된 수치의 정수·산술 복원</strong>, (b) <strong>닫힌 식과 정확 계산</strong>(이항 합, 베타 함수, 난수 없음)입니다. 문항별 coverage 곡선을 직접 다시 적합하는 일은 하지 못했고 05의 R로 넘깁니다. 스크립트는 <code>analysis/recompute.py</code>(numpy·scipy, CPU 한 스레드, 실측 최대 메모리 11 MB), 결과는 <code>analysis/recompute_results.json</code>, 그래프는 <code>analysis/plot_figures.py</code>입니다.</p>
+<h2>1. 인쇄된 수치의 정합</h2>
+<h3>1.1 정수 복원(문항 수 분모)</h3>
+<table>
+<thead>
+<tr>
+<th>인쇄 값</th>
+<th>분모</th>
+<th>복원</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MATH 8B-Instruct coverage@10,000 98.44%</td>
+<td>128</td>
+<td>126/128</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>선택 방법의 최고 41.41%</td>
+<td>128</td>
+<td>53/128</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>선택 방법의 시작 40.50%, coverage@100 82.9%</td>
+<td>128</td>
+<td>51.8, 106.1문항</td>
+<td>정수가 아님: 100개 부분집합 평균이라 분수(§4)</td>
+</tr>
+<tr>
+<td>CodeContests Gemma-2B pass@10k 7.1%</td>
+<td>140</td>
+<td>10/140 = 7.14%</td>
+<td>일치(10문항)</td>
+</tr>
+<tr>
+<td>SWE-Lite 56.00, 43.00, 26.67, 24.67%</td>
+<td>300</td>
+<td>168, 129, 80, 74</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>SWE-Lite flaky 제외(그림 9) 54.14, 41.35, 24.81, 23.31%</td>
+<td>266</td>
+<td>144, 110, 66, 62</td>
+<td>일치. 266 = 300 − 34(표 3)</td>
+</tr>
+<tr>
+<td>표 1 GPT-4o 24.00%</td>
+<td>300</td>
+<td>72</td>
+<td>일치하지만 <strong>그림 2·9의 GPT-4o 24.67%(74/300)와 다름</strong></td>
+</tr>
+<tr>
+<td>표 1 Claude 26.70%</td>
+<td>300</td>
+<td>80.1</td>
+<td>그림 9의 26.67%(80/300)의 반올림</td>
+</tr>
+<tr>
+<td>표 1 DeepSeek pass@5 29.62%, pass@1 15.9%</td>
+<td>300</td>
+<td>88.9, 47.7</td>
+<td>기대 pass@k라 분수</td>
+</tr>
+</tbody>
+</table>
+<p><strong>관찰 1.</strong> 표 1의 GPT-4o(24.00)와 그림 2·9의 GPT-4o(24.67)는 같은 &quot;Moatless + GPT-4o 단일 시도&quot;인데 2문항 차이입니다. 어느 쪽이 flaky 처리 차이인지는 본문에 없습니다(경미).</p>
+<h3>1.2 표 1의 비용 산술</h3>
+<p>시도당 비용 × 시도 수 × 300문항 = 인쇄된 총비용(DeepSeek 0.0072×5×300 = 10.8, GPT-4o 0.13×300 = 39, Claude 0.17×300 = 51), 상대 비용 3.61배·4.72배(인쇄 3.6, 4.7)로 모두 일치합니다. v1은 0.008, 12달러, 3.25배였고 v2에서 고쳐졌습니다(<code>01</code> §6).</p>
+<p><strong>해결 1건당 달러</strong>(우리 계산): DeepSeek 0.122, GPT-4o 0.542, Claude 0.637. 단 DeepSeek의 29.62%는 <strong>오라클 선택의 pass@5</strong>이고 GPT-4o·Claude는 단일 시도입니다. 즉 이 표는 &quot;검증기로 5개 중 정답을 알아본다&quot;는 가정 아래의 비용이고 검증기 비용(테스트 실행, 선택 모델)은 포함되지 않습니다(§6.3).</p>
+<h3>1.3 표 2(사람이 채점한 GSM8K CoT)</h3>
+<p>문항 합 5+10+29+84 = 128, 채점 CoT 105개 = 올바름 96 + 틀림 6 + 정답 라벨 오류 3. 행 합이 모두 맞습니다. &quot;90% 넘게 충실&quot;은 96/105 = 91.4%(Wilson [84.5, 95.4])로 성립합니다. 단서: (i) 한 문항당 CoT 3개를 채점해 독립이 아니고, (ii) 어려운 문항(pass@1 0–10%) 행은 5문항 15 CoT 중 정답 라벨 오류 3개를 빼면 11/12(91.7%, [64.6, 98.5])로 구간이 넓으며, (iii) 채점자 수와 일치도가 없습니다. 이 표는 &quot;검증 신호가 있다&quot;는 정성 근거이고 검증기 성능의 추정이 아닙니다.</p>
+<h2>2. 식 1(pass@k 불편 추정)</h2>
+<ul>
+<li>수치 안정형(<code>1 − Π (1 − k/i)</code>)과 조합형이 모든 시험 (N, C, k)에서 최대 4.4e-16 차이로 같습니다.</li>
+<li>문항 하나의 성공률 p, N번 표집에서 정확한 이항 합으로 기댓값을 구하면 식 1의 기댓값은 참값 1−(1−p)^k와 6자리까지 같고, 단순 대입 추정 1−(1−C/N)^k는 <strong>낮게 편향</strong>합니다(N=100, p=0.01, k=100: 참값 0.634, 식 1 0.634, 대입 0.471, 편향 −0.163).</li>
+<li><strong>k = N이면 식 1은 &quot;C&gt;0이면 1&quot;입니다.</strong> 그래서 논문의 pass@10,000(N=10,000) 끝점에는 분산 감소가 없고, 정답이 0.01% 확률인 문항은 이 점에서 우연으로 갈립니다. 곡선의 오른쪽 끝은 가장 잡음이 큰 점입니다.</li>
+</ul>
+<h2>3. 식 3의 적합: 인쇄된 (a, b)로 끝점을 계산</h2>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>k</th>
+<th>인쇄된 coverage</th>
+<th>식 3 예측</th>
+<th>차이(%p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemma-2B CodeContests (−8.54, −0.14)</td>
+<td>1</td>
+<td>0.02%</td>
+<td>0.02%</td>
+<td>0</td>
+</tr>
+<tr>
+<td>같은</td>
+<td>10,000</td>
+<td>7.1%</td>
+<td>9.52%</td>
+<td><strong>+2.4</strong></td>
+</tr>
+<tr>
+<td>Pythia-160M MATH (−6.43, −0.27)</td>
+<td>1 / 10,000</td>
+<td>0.27% / 57%</td>
+<td>0.16% / 58.6%</td>
+<td>−0.1 / +1.6</td>
+</tr>
+<tr>
+<td>Llama-3-8B-Instruct MATH (−1.33, −0.43)</td>
+<td>100 / 10,000</td>
+<td>82.9% / 98.44%</td>
+<td>83.2% / 97.5%</td>
+<td>+0.3 / −0.9</td>
+</tr>
+<tr>
+<td>DeepSeek-Coder-V2 SWE-Lite (−1.74, −0.21)</td>
+<td>1 / 250</td>
+<td>15.9% / 56%</td>
+<td>17.6% / 57.9%</td>
+<td>+1.7 / +1.9</td>
+</tr>
+</tbody>
+</table>
+<p>식 3은 k=1에서 exp(a)로 고정되고, a, b의 반올림(±0.005)이 만드는 범위는 k=10⁴에서 ±1%p입니다(Gemma-2B는 8.5–10.6%). 그림 5의 &quot;Error 0.002–0.03&quot;은 40개 로그 간격 점의 평균이라 위처럼 끝점의 1–2.4%p 오차를 평균으로 가립니다. <strong>한계:</strong> (i) 곡선 전체에 맞춘 적합이라 작은 k의 점으로 큰 k를 맞히는 시험이 없어 &quot;스케일링 법칙(예측)&quot;이라기보다 &quot;곡선 적합&quot;입니다. (ii) MiniF2F는 저자도 안 맞는다고 합니다. (iii) b가 −0.08이면 &quot;법칙&quot;으로 외삽하는 일이 사실상 무의미합니다(§5).</p>
+<h2>4. 문항 수와 표본 오차</h2>
+<table>
+<thead>
+<tr>
+<th>수치</th>
+<th>Wilson 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MATH coverage@10k 126/128</td>
+<td>[94.5, 99.6]</td>
+</tr>
+<tr>
+<td>MATH 선택 방법 최고 53/128</td>
+<td>[33.3, 50.1]</td>
+</tr>
+<tr>
+<td>GSM8K 70B coverage 127/128(라벨 오류 1문항)</td>
+<td>[95.7, 99.9]</td>
+</tr>
+<tr>
+<td>CodeContests Gemma-2B pass@10k 10/140</td>
+<td>[3.9, 12.7]</td>
+</tr>
+<tr>
+<td>CodeContests &quot;정답&quot; 해가 테스트 실패 35/122</td>
+<td>[21.4, 37.3]</td>
+</tr>
+<tr>
+<td>SWE-Lite flaky 34/300</td>
+<td>[8.2, 15.4]</td>
+</tr>
+<tr>
+<td>SWE-Lite pass@250 168/300</td>
+<td>[50.3, 61.5]</td>
+</tr>
+<tr>
+<td>SWE-Lite 단일 SOTA 129/300</td>
+<td>[37.5, 48.7]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;40.50% → 41.41%&quot;(§1)는 128문항 중 약 1.2문항 차이</strong>입니다. 선택 방법이 &quot;plateau&quot;라는 서술은 이 규모에서는 맞지만, 곡선 끝의 +0.9%p 자체는 오차 안입니다. 반대로 coverage와의 격차(82.9 → 98.44 대 40.5 → 41.4)는 수십 %p라 문항 수 오차와 무관하게 큽니다.</li>
+<li><strong>그림 7의 &quot;표준편차&quot;는 표본 부분집합의 변동</strong>(크기 k의 부분집합 100개)이고 문항 128개를 뽑은 불확실성이 아닙니다. k가 N=10,000에 가까우면 부분집합이 거의 겹쳐 폭이 0으로 수렴하므로 곡선 끝에서 폭이 좁은 것은 정밀하다는 뜻이 아닙니다.</li>
+<li>문항 128개는 같은 데이터에서 coverage가 98%에 가까워질 때 바닥(최악 1–2문항)이 결과를 정합니다. 마지막 몇 문항이 라벨 오류(GSM8K 1042번)일 수 있다는 점은 저자가 직접 발견해 적었습니다(부록 E, 70B가 1문항 못 푸는 이유).</li>
+</ul>
+<h2>5. 지수 b가 말하는 것: 이질성과 비용</h2>
+<p><strong>유도(정확 계산).</strong> 문항별 한 시도의 성공 확률 p가 Beta(α, β)를 따르면 <code>1 − coverage(k) = E[(1−p)^k] = B(α, β+k)/B(α, β)</code>이고 k가 크면 <code>≈ [Γ(α+β)/Γ(β)]·k^(−α)</code>입니다. 감마 함수로 정확히 계산하면 α=0.43이고 k=100에서 상대 오차 0.3%, k=10⁴에서 0.0%(β=1), α=0.11에서도 k=100에서 0.06%입니다(β=1; β=3이면 k=100에서 1.2%, 0.3%). 따라서 <strong>−log c ≈ 1−c ≈ C·k^(−α)</strong>, 곧 식 3의 b = −α, a = −C가 나옵니다. 문항 하나에서는 실패율이 (1−p)^k로 <strong>지수적으로</strong> 줄지만, p가 0 근처에 무겁게 쌓이면 집계는 거듭제곱입니다. 이는 이후 문헌(arXiv:2502.17578, <code>02</code> §2)의 설명과 같은 구조이고, 우리는 이를 닫힌 식으로 다시 확인했습니다.</p>
+<p><strong>의미.</strong> b는 모델 크기가 아니라 <strong>가장 어려운 문항들의 성공 확률 질량이 0 근처에 얼마나 있는지</strong>입니다. 미해결 비율을 절반으로 줄이는 데 필요한 표본 배수는 2^(1/|b|)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>b</th>
+<th>절반</th>
+<th>10분의 1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K 8B-Instruct</td>
+<td>−0.87</td>
+<td>2.2배</td>
+<td>14배</td>
+</tr>
+<tr>
+<td>MATH 8B-Instruct</td>
+<td>−0.43</td>
+<td>5.0배</td>
+<td>212배</td>
+</tr>
+<tr>
+<td>MATH 70B-Instruct</td>
+<td>−0.46</td>
+<td>4.5배</td>
+<td>149배</td>
+</tr>
+<tr>
+<td>Pythia-12B MATH</td>
+<td>−0.35</td>
+<td>7.2배</td>
+<td>720배</td>
+</tr>
+<tr>
+<td>Pythia-70M MATH</td>
+<td>−0.18</td>
+<td>47배</td>
+<td>3.6×10⁵배</td>
+</tr>
+<tr>
+<td>CodeContests 8B/70B-Instruct</td>
+<td>−0.11</td>
+<td>545배</td>
+<td>1.2×10⁹배</td>
+</tr>
+<tr>
+<td>MiniF2F 8B-Instruct</td>
+<td>−0.08</td>
+<td>5,800배</td>
+<td>3×10¹²배</td>
+</tr>
+</tbody>
+</table>
+<p>(1−c≈−log c는 c가 1에 가까울 때의 근사입니다. CodeContests처럼 coverage가 0.1–0.3인 구간에서는 −log c ≠ 1−c라 이 표는 &quot;방향과 자릿수&quot;로만 읽습니다.)</p>
+<p><strong>그림 6의 &quot;같은 기울기&quot;는 같은 계열 안에서 대략 맞지만 일정하지 않습니다.</strong> 인쇄된 b는 Pythia MATH에서 −0.18(70M)에서 −0.35(12B), 그림 10의 160M–6.9B는 −0.27에서 −0.34로, 계열 안에서도 2배 가까이 변합니다. 이를 이질성으로 읽으면 &quot;모델이 크면 어려운 문항의 p 분포가 달라진다&quot;는 뜻입니다.</p>
+<h2>6. SWE-bench Lite: &quot;테스트 통과 = 정답&quot;은 어디까지인가</h2>
+<h3>6.1 56%가 무엇의 비율인가</h3>
+<p>저자의 정의(§2)에서 coverage는 &quot;표본 중 하나라도 평가 테스트를 통과하는 문항&quot;이고, 평가 테스트는 §2가 &quot;저장소의 단위 테스트 모음&quot;이라고만 적었고, SWE-bench 채점 하네스의 구조(이슈 해결을 판정하는 테스트는 에이전트에게 주어지지 않음, Jimenez 외 2024)로 읽으면 <strong>데이터셋이 정답 판정용으로 가진 테스트</strong>입니다. 논문은 배포 환경에서 선택에 무엇을 쓸지 정하지 않았습니다(우리 해석). 250개 표본 중 어느 것이 통과하는지는 정답 테스트를 가진 쪽(채점자)만 압니다. 따라서</p>
+<ul>
+<li><strong>56%(168/300, [50.3, 61.5])는 &quot;정답 오라클을 가진 선택기&quot;의 해결률이고, 테스트를 보지 못하는 시스템이 실제로 제출할 수 있는 해결률이 아닙니다.</strong> 저자는 §2에서 coverage가 &quot;일반적으로 성공률의 상한&quot;이라고 쓰지만, 초록과 §1은 이 값을 **단일 시도 SOTA(43%)**와 직접 비교해 &quot;13% 넘는다&quot;고 씁니다. 저자 서술상 43%의 시스템은 단일 시도로 하나를 제출했습니다. 비교 양쪽의 선택 권한이 다릅니다.</li>
+<li>같은 그룹의 후속 CodeMonkeys(<code>02</code> §2)는 모델이 만든 테스트와 선택 전용 궤적으로 고르는 방법을 따로 개발했습니다. 선택이 coverage와 별개의 문제라는 뜻입니다.</li>
+</ul>
+<h3>6.2 검증기가 틀릴 때의 증폭</h3>
+<p>저자가 잰 것은 <strong>거짓 음성</strong>(flaky 11.3%, CodeContests의 정답 해가 실패 35/122 = 28.7%)이고 <strong>거짓 양성(틀린 패치가 통과)은 SWE-bench Lite에서 재지 않았습니다</strong>(§4.2는 APPS의 거짓 양성을 언급만 함). 그런데 &quot;하나라도 통과&quot;의 구조는 거짓 양성을 키웁니다. 정답 표본이 하나도 없는 문항에서 틀린 표본 하나가 통과할 확률이 f이고 표본이 독립이면 하나라도 통과할 확률은 1−(1−f)^k입니다.</p>
+<table>
+<thead>
+<tr>
+<th>f</th>
+<th>k=1</th>
+<th>k=5</th>
+<th>k=50</th>
+<th>k=250</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.05%</td>
+<td>0.05%</td>
+<td>0.25%</td>
+<td>2.5%</td>
+<td>11.8%</td>
+</tr>
+<tr>
+<td>0.1%</td>
+<td>0.1%</td>
+<td>0.5%</td>
+<td>4.9%</td>
+<td>22.1%</td>
+</tr>
+<tr>
+<td>0.5%</td>
+<td>0.5%</td>
+<td>2.5%</td>
+<td>22.2%</td>
+<td>71.4%</td>
+</tr>
+<tr>
+<td>1%</td>
+<td>1%</td>
+<td>4.9%</td>
+<td>39.5%</td>
+<td>91.9%</td>
+</tr>
+<tr>
+<td>5%</td>
+<td>5%</td>
+<td>22.6%</td>
+<td>92.3%</td>
+<td>100%</td>
+</tr>
+</tbody>
+</table>
+<p>이것은 산술 예시이고 데이터가 아닙니다(독립 가정이며 약한 테스트에서는 같은 문항의 틀린 패치끼리 상관이 클 수 있어 실제는 달라집니다). 그래도 &quot;k를 키울수록 검증기의 작은 거짓 양성률이 coverage를 부풀린다&quot;는 방향은 분명합니다. 이 저장소의 다른 분석이 크기를 줍니다. 단일 시도 에이전트의 &quot;해결&quot; 패치 중 7.8%(68/877)가 개발자 테스트 전체에서 정답 패치와 달리 실패합니다(<code>../swebench_solved_issues/</code>, SWE-bench Verified 세 도구). Lite의 약한 테스트는 <code>../utboost/</code>에서 다룹니다. 이 값들은 <strong>단일 시도의 통과 패치에 대한</strong> 비율이라 250표본 coverage의 거짓 양성률로 바로 옮기지 못합니다(§7 한계).</p>
+<p>저자가 쓴 flaky 처리(문제의 테스트 11회 실행 다수결)도 같은 방향을 보입니다. 한 번 실행의 통과 확률 q가 0.3이면 11회 다수결 통과 확률은 7.8%이고, 틀린 표본 250개가 독립이면 하나라도 통과할 확률이 사실상 1입니다(산술, 독립 가정). 다수결이 단일 표본의 잡음은 줄여도 &quot;하나라도&quot;에서는 꼬리가 다시 커집니다. 그림 9의 제거 결과(54.14%/266문항)가 56%와 비슷한 것은 flaky 문항의 영향이 작다는 증거이고, 체계적 약한 테스트의 영향은 이 비교로 확인되지 않습니다.</p>
+<h3>6.3 비용 표(표 1)와 선택 비용</h3>
+<p>표 1의 &quot;DeepSeek 5표본 = 29.62%, 비용 1배&quot;는 <strong>오라클 pass@5</strong>이고 선택 비용을 포함하지 않습니다. 선택을 모델·테스트로 하면 그 비용과 그 선택의 오류가 더해져야 같은 비교가 됩니다. 저자도 비용 비교는 FLOPs·API 가격에 한정했습니다(§2.3, §5).</p>
+<h2>7. FLOPs 식(§2.3)과 8B 대 70B</h2>
+<p>식을 그대로 구현해(8B: 8.03B, 32층, 4096; 70B: 70.6B, 80층, 8192; 프롬프트 800·디코딩 300 또는 1500·512, <strong>모두 우리 가정</strong>) 1 표본 FLOPs를 계산하면 70B/8B = 8.7배입니다. 같은 FLOPs에서 8B가 k표본, 70B가 k/8.7표본이라고 하고 인쇄된 (a, b)를 식 3에 넣으면</p>
+<ul>
+<li>MATH: k₈=100에서 8B 83.2%, 70B 78.3%(k₇₀≈11), k₈=1,000에서 93.4%, 91.9%. 8B가 앞섭니다.</li>
+<li>CodeContests: k₈=100에서 8B 9.7%, 70B 14.6%. 70B가 앞섭니다.</li>
+</ul>
+<p>그림 4의 서술(&quot;MATH에서 8B가 항상 높고 CodeContests에서 70B가 거의 항상 높다&quot;)과 방향이 같습니다. 단 이 계산은 식 3이 끝점에서 1–2%p 어긋나는 한계(§3) 안의 것이고, 70B가 1표본 미만으로 떨어지는 낮은 예산 구간은 정의되지 않습니다. 식 자체의 한계: 어텐션 비용 항은 GQA·KV 캐시 공유를 반영하지 않으므로 논문도 &quot;FLOPs는 거친 지표&quot;라고 말합니다(§2.3).</p>
+<h2>8. 논문 속 산술과 서술 점검</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;coverage 300배&quot;(§1, Gemma-2B CodeContests 0.02% → 7.1%)</td>
+<td>355배. 분자는 140문항 중 10문항, 분모 0.02%는 문항 0.03개 분량이라 비율이 불안정(0.02%의 반올림 구간 0.015–0.025%이면 280–473배)</td>
+</tr>
+<tr>
+<td>&quot;4자릿수&quot;(초록)</td>
+<td>GSM8K·MATH·MiniF2F·CodeContests는 10⁴까지. SWE-bench Lite는 250표본(2.4자릿수)</td>
+</tr>
+<tr>
+<td>&quot;SOTA를 13% 앞선다&quot;(§1)</td>
+<td>56 − 43 = 13%p. 독립 근사 z=3.2(SE 4.05%p)지만 비교 양쪽의 선택 권한이 다름(§6.1)</td>
+</tr>
+<tr>
+<td>flaky &quot;11.3%&quot;</td>
+<td>34/300 = 11.33% 일치</td>
+</tr>
+<tr>
+<td>표 1 총비용과 상대 비용</td>
+<td>일치(§1.2)</td>
+</tr>
+<tr>
+<td>표 2 합계</td>
+<td>일치(§1.3)</td>
+</tr>
+<tr>
+<td>그림 9 분수</td>
+<td>266·300 분모로 모두 정수 복원(§1.1)</td>
+</tr>
+<tr>
+<td>GPT-4o 24.00(표 1) 대 24.67(그림 2)</td>
+<td>불일치(§1.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>9. 다시 뽑아서 생기는 이득의 닫힌 식</h2>
+<p>시나리오(문항) i의 한 시도 성공 확률이 p_i이면 k번 독립 시도의 기대 coverage는 mean(1−(1−p_i)^k)이고, 한 번만 시도할 때 대비 <strong>재시도 이득</strong>은 mean(1−(1−p_i)^k) − mean(p_i)입니다(정확 계산, 난수 없음).</p>
+<table>
+<thead>
+<tr>
+<th>설정(p 값 4개)</th>
+<th>pass@1</th>
+<th>pass@2</th>
+<th>pass@3</th>
+<th>pass@5</th>
+<th>이득(k=3)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모두 0.9</td>
+<td>0.900</td>
+<td>0.990</td>
+<td>0.999</td>
+<td>1.000</td>
+<td>+0.099</td>
+</tr>
+<tr>
+<td>(0.1, 0.5, 0.9, 0.99)</td>
+<td>0.623</td>
+<td>0.733</td>
+<td>0.786</td>
+<td>0.845</td>
+<td>+0.164</td>
+</tr>
+<tr>
+<td>(0, 0, 0.5, 1.0)</td>
+<td>0.375</td>
+<td>0.438</td>
+<td>0.469</td>
+<td>0.492</td>
+<td>+0.094</td>
+</tr>
+<tr>
+<td>모두 1.0(천장)</td>
+<td>1.000</td>
+<td>1.000</td>
+<td>1.000</td>
+<td>1.000</td>
+<td>0</td>
+</tr>
+<tr>
+<td>모두 0.05</td>
+<td>0.050</td>
+<td>0.098</td>
+<td>0.143</td>
+<td>0.226</td>
+<td>+0.093</td>
+</tr>
+</tbody>
+</table>
+<p>재시도 이득은 천장(p=1)과 불가능(p=0)에서 0이고 중간 p에서 큽니다(<code>own_retry_gain.png</code>). 같은 호출 수를 쓰는 &quot;정보 팔&quot;의 효과는 이 값과 비교해야 해석됩니다. 문항 수가 적을 때 이 평균의 불확실성은 §4처럼 문항 수에 묶입니다.</p>
+<h2>10. 요약 판정</h2>
+<ol>
+<li><strong>coverage가 표본 수와 함께 계속 오른다는 관찰은 인쇄된 수치와 일관합니다.</strong> 정수 복원이 맞고 끝점도 식 3과 1–2.4%p 안에서 맞습니다. 직접 재계산은 하지 못했습니다.</li>
+<li><strong>식 3은 &quot;곡선 적합&quot;이고 예측력은 시험되지 않았습니다.</strong> 지수 b는 이질성(문항별 성공 확률의 0 근처 질량)이고 이후 문헌과 우리의 정확 계산이 같은 설명을 줍니다.</li>
+<li><strong>SWE-bench Lite의 56%는 정답 테스트를 보는 선택기의 상한입니다.</strong> 단일 시도 43%와의 비교는 선택 권한이 다르고, 거짓 양성은 재지 않았고, &quot;하나라도&quot; 구조가 작은 거짓 양성률을 키웁니다.</li>
+<li><strong>선택 방법의 정체(그림 7)는 크기가 매우 커서 문항 수 오차와 무관하게 성립합니다.</strong> 곡선 끝의 +0.9%p나 표준편차 폭은 128문항에서 오차 안이거나 부분집합 변동입니다.</li>
+<li><strong>한계:</strong> 문항별 표본 파일로 곡선·구간을 다시 적합하지 못했고(22개 모두 50 MB 초과), SWE-bench Lite 표본·평가 로그는 공개 위치를 찾지 못했습니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드, 주장 검증: Large Language Monkeys (arXiv:2407.21787 v3)</h1>
+<p>공식 코드 <code>ScalingIntelligence/large_language_monkeys</code>(커밋 <code>ed2bdb0</code>, Apache-2.0)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(실행·설치·가중치 다운로드 없음). 이 저장소가 제공하는 것은 <strong>표본 생성(vLLM 서버 호출)과 정답 판정</strong> 두 단계뿐입니다. 코드 약 1,900줄.</p>
+<h2>1. 논문 대 코드 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>부록 A.3: MATH는 무작위 128문항</td>
+<td><code>generate/MATH.py</code>는 시드로 섞은 뒤 <code>limit·offset·stride</code>로 자른 목록 <code>shuffled_limit</code>을 만들지만 <strong>쓰지 않고</strong>, <code>pool.imap_unordered(go_func, test_dataset)</code>(전체 테스트 5,000문항)을 돈다. 순차 경로도 <code>test_dataset</code> 전체. GSM8K 스크립트는 자른 목록을 쓴다</td>
+<td><strong>차이.</strong> MATH에서 <code>limit=128</code>을 줘도 128문항으로 줄지 않고, 논문의 128문항 목록은 저장소에 없다(저장된 YAML 중 일부를 골랐을 가능성이 있으나 확인할 수 없음)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>A.3: MATH는 Minerva(Lewkowycz 외 2022)의 고정 <strong>5-shot</strong></td>
+<td><code>prompts.py</code>의 <code>MATH_COT_PROMPT</code>에 예시 <strong>4개</strong>(&quot;Problem:&quot; 4회, &quot;Final Answer&quot; 4회). 문항별 무작위 few-shot 추출 코드는 있으나 프롬프트에 쓰이지 않음</td>
+<td><strong>차이(4 대 5).</strong> 글의 &quot;5&quot;는 오기이거나 다른 프롬프트를 쓴 것</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>A.4: GSM8K는 학습셋에서 문항별 무작위 <strong>5-shot</strong></td>
+<td><code>GenerateScriptConfig.num_few_shot</code> 기본값 2. <code>commands.md</code>에 이 값을 바꾸는 인자가 없음</td>
+<td><strong>기본값이 다름</strong>(2 대 5). 논문 설정을 쓰려면 사용자가 <code>num_few_shot=5</code>를 줘야 함</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>A.3, A.4: MATH·GSM8K는 온도 0.6, <strong>nucleus 미사용</strong>; A.1: MiniF2F 온도 0.5, nucleus 미사용</td>
+<td>기본값 <code>temperature=0.6</code>, <code>top_p=0.95</code>. 생성 스크립트 셋 모두 <code>top_p</code>를 서버에 넘김. <code>commands.md</code>의 예에도 덮어쓰는 인자 없음</td>
+<td><strong>기본값이 다름</strong>(top_p 0.95, MiniF2F 온도 0.6). 코드만으로는 논문의 nucleus 미사용을 설명하지 못함</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>A.3, A.4: 최대 512토큰, A.1: 200토큰, A.2: 1024토큰</td>
+<td>기본값 <code>max_tokens=1024</code>. 덮어쓰기 없음</td>
+<td>CodeContests만 일치. 수학·증명은 사용자가 줘야 함</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>A.2: CodeContests 온도 0.6, top-p 0.95, 2-shot(학습셋에서 문항별 무작위), 최대 1024</td>
+<td>기본값과 일치. 테스트셋에서 <code>&lt;image&gt;</code>·<code>[Image]</code> 태그가 있는 문항 제외</td>
+<td><strong>일치.</strong> 논문의 140문항과 같은 필터</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>A.3, A.4: 채점은 LM-Eval의 minerva_math 함수, 정답은 문자열 일치 또는 <code>is_equiv</code></td>
+<td><code>evaluate/math_datasets.py</code>가 <code>lm_eval.tasks.minerva_math.utils</code>의 <code>normalize_final_answer</code>, <code>is_equiv</code>를 쓰고 GSM8K는 <code>#### </code> 정규식(쉼표·$·끝 점 제거)</td>
+<td><strong>일치</strong></td>
+</tr>
+<tr>
+<td>D8</td>
+<td>A.2: CodeContests 채점에 공개·비공개·생성 테스트의 연결</td>
+<td>평가 서버 클라이언트가 문항의 <code>test_cases</code> 입력·출력 쌍을 실행. 시간 제한은 문항 제한 + <strong>10초 여유</strong></td>
+<td>정합. 10초 여유는 논문에 없음(작은 차이)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>A.1: MiniF2F는 lean-dojo 1.1.2, Lean 4.3.0-rc2, 실험 130문항, 이름을 <code>theorem_i</code>로 치환</td>
+<td><code>generate/minif2f.py</code>가 130문항을 단언(<code>assert len == 130</code>)하고 이름을 <code>theorem6</code>으로 바꿔 5-shot 프롬프트에 붙임. <code>evaluate</code>는 별도 lean-dojo 저장소 포크(<code>rah4927/lean-dojo-mew</code>)를 가리킴</td>
+<td>정합(틀 수준). 10초 전술 시간 제한은 이번에 확인하지 못함</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>식 1(pass@k), 식 3(적합), 그림 5–7, 표 1, 2(다수결, 보상 모델, FLOPs, CoT 채점)</td>
+<td>저장소에 <strong>없음.</strong> pass@k 추정, <code>curve_fit</code>, 다수결, ArmoRM 사용, FLOPs 계산, 사람 채점 도구 모두 없음</td>
+<td><strong>재현 불가 범위.</strong> 저장소는 표본 생성·정답 판정까지</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>§2.1, 부록 B: SWE-bench Lite(DeepSeek-Coder-V2 + Moatless, 250표본)</td>
+<td>저장소는 4개 데이터셋만 지원(README). <strong>SWE-bench Lite 코드·결과 모두 없음</strong></td>
+<td><strong>재현 불가.</strong> 가장 눈에 띄는 헤드라인(56%)의 표본·판정 로그가 공개되지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>README의 &quot;Output Format&quot;은 정답 목록 키를 <code>is_correct</code>라 적는데 <code>math_datasets.py</code>가 쓰는 키는 <code>is_corrects</code>입니다(문서 불일치, 경미).</p>
+<h2>2. 주장 검증 (C)</h2>
+<p>판정: <strong>재계산 일치</strong>(인쇄 수치·식으로 맞음), <strong>부분 지지</strong>, <strong>재현 불가</strong>(자료 없음), <strong>한계 있음</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정과 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>coverage가 표본 수와 함께 네 자릿수에 걸쳐 오른다(초록, 그림 2·3)</td>
+<td><strong>부분 지지.</strong> 인쇄된 수치는 정수 복원이 맞고(<code>03</code> §1.1) 방향이 일관됩니다. 직접 재계산 불가(22개 파일 모두 50 MB 초과). &quot;네 자릿수&quot;는 SWE-bench Lite에서 약 2.4자릿수(<code>03</code> §8). Pythia의 CodeContests는 0으로 저자도 예외로 적음</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>식 3이 coverage 곡선을 잘 모델한다(§3.1, 그림 5·10)</td>
+<td><strong>한계 있음.</strong> 끝점이 1–2.4%p 어긋남, 예측(외삽) 시험 없음(<code>03</code> §3). b의 의미는 이질성으로 설명됨(<code>03</code> §5, arXiv:2502.17578)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>같은 계열 모델 곡선은 같은 기울기, 다른 가로 위치(§3.2, 그림 6)</td>
+<td><strong>부분 지지.</strong> 인쇄된 b가 계열 안에서 Pythia 0.18–0.35로 2배 변함(<code>03</code> §5). 평행이동 후 겹침은 시각 판정이라 정량 검정이 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>자동 검증기가 있으면 coverage 증가가 곧 성능 증가(초록, §2)</td>
+<td><strong>조건부.</strong> 검증기가 완벽할 때만. 저자도 §4.2에서 flaky(11.3%), 거짓 음성(35/122)을 보임. 거짓 양성은 SWE-bench Lite에서 재지 않음(<code>03</code> §6.2)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>SWE-bench Lite를 15.9% → 56%로 올려 단일 시도 SOTA 43%를 넘는다(초록, §1, 그림 2)</td>
+<td><strong>재현 불가, 해석 한계.</strong> 168/300이 인쇄 수치와 정수로 일치(<code>03</code> §1.1)하지만 56%는 정답 오라클을 가진 선택기의 상한이고 비교 대상 43%는 선택 권한이 다름(<code>03</code> §6.1). 표본·로그 미공개(D11)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>약한 모델 + 많은 표본이 강한 모델 1표본보다 싸고 더 많이 푼다(§2.3, 표 1)</td>
+<td><strong>조건부.</strong> 산술은 맞음(10.8, 39, 51달러; <code>03</code> §1.2). 비교는 오라클 pass@5 대 단일 시도이고 선택 비용이 빠짐. GPT-4o 값이 표 1(24.00)과 그림 2(24.67)에서 다름</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>MATH·GSM8K·MiniF2F에서는 같은 FLOPs에 8B가 더 높고 CodeContests에서는 70B(그림 4)</td>
+<td><strong>재계산 일치(방향).</strong> 인쇄된 (a, b)와 FLOPs 식으로 같은 방향(<code>03</code> §7). 구조값과 길이는 우리 가정</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>다수결·보상 모델은 약 100표본에서 정체하고 coverage와 격차가 벌어진다(§4.1, 그림 7)</td>
+<td><strong>부분 지지.</strong> 격차의 크기(MATH 98.4 대 41.4)는 문항 수 오차와 무관하게 큼. 곡선 끝의 +0.9%p와 표준편차 폭은 128문항에서 오차 안이거나 부분집합 변동(<code>03</code> §4). 보상 모델 하나(ArmoRM)만 시험해 &quot;일반 보상 모델&quot;로 일반화하지 못함. PRM은 N과 함께 오른다는 반례가 있음(<code>../prm_verify_step/</code>)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>정답 표본 CoT의 90% 넘게가 충실하다(표 2)</td>
+<td><strong>재계산 일치</strong>(96/105 = 91.4%, [84.5, 95.4]). 문항 군집·채점자 정보 없음(<code>03</code> §1.3)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>SWE-bench Lite의 11.3%에 flaky 테스트(§4.2.1, 표 3)</td>
+<td><strong>재계산 일치</strong>(34/300). 제거한 266문항에서도 같은 추세라는 그림 9의 수치는 모두 정수로 복원(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>CodeContests 122문항 중 35문항에서 정답 해가 테스트 실패(§4.2.2)</td>
+<td><strong>인쇄 수치 일치</strong>(28.7%, Wilson [21.4, 37.3]). 재현 불가(해당 판정 스크립트·목록 미공개)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>표 1·v1 대비 v3 수치 수정(DeepSeek 0.0072달러 등)</td>
+<td><strong>재계산 일치</strong>(0.0072×5×300 = 10.8). v1의 0.008×5×300 = 12와 맞고 v2에서 고쳐졌음(<code>01</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 정리</h2>
+<ul>
+<li>코드는 생성·정답 판정 단계만 담고 있어 <strong>논문의 핵심 분석(식 1·3, 그림 5–7, 표 1·2)과 SWE-bench Lite 결과는 이 저장소로 재현할 수 없습니다.</strong> 표본 데이터(HF 22개 파일, 18.5 GB)가 있어 수학·코딩 쪽 coverage·선택 곡선은 워크스테이션에서 다시 그릴 수 있습니다(05의 R).</li>
+<li>설정 서술과 코드 기본값이 여러 곳에서 다릅니다(D2–D5). 논문의 부록 A 설정이 실제 실행에 쓰인 값이라는 증거는 저장소에 없고, 코드 기본값이 논문 설정이라는 증거도 없습니다. 가장 간단한 해석은 &quot;논문 실험은 인자를 덮어써서 돌렸고 그 명령 기록이 <code>commands.md</code>에 없다&quot;입니다(추측).</li>
+</ul>
+</section></body></html>
