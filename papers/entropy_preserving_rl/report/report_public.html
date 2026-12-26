@@ -1,0 +1,742 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entropy-Preserving RL 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Entropy-Preserving Reinforcement Learning (arXiv:2603.11682) 분석 리포트</h1>
+<p class="meta">Petrenko 외 · ICLR 2026 포스터 · arXiv v1(2026-03-12, 라이선스 arXiv 비독점 배포: 논문 그림은 쓰지 않음) · 표 재계산, 식 검산, PDF 벡터 곡선 읽기 · 분석일 2026-12-26</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> 정책경사가 엔트로피를 줄이는 이유를 이점과 로그확률의 공분산 꼴로 분석하고, bf16 출력 캐스트 같은 구현 요인이 엔트로피 동역학을 바꾼다고 보이며, 엔트로피 표적을 쫓는 제어기를 가진 REPO(이점 보정)와 ADAPO(비대칭 클립 폭 조정)를 제안합니다. Qwen3-8B·32B, AppWorld와 AIME(4K 토큰 예산)에서 평가합니다.</li>
+<li><strong>표는 내부 일치, 그림 6과는 불일치:</strong> 표 1–4의 ΔH(절대, 상대)에서 역산한 초기 엔트로피는 표마다 모든 행에서 일치하고 그림 4·5와 맞지만, 그림 6(8B AIME)의 초기 엔트로피 0.29–0.31은 표 3 역산값 0.142–0.146의 약 2배입니다.</li>
+<li><strong>&quot;보존&quot;이 아니라 증가인 칸이 많습니다:</strong> ADAPO ΔH는 32B AppWorld +102%, AIME +93%(8B), +198%(32B), REPO-R은 +91%, +117%. AppWorld 8B에서만 −2%, −9%입니다.</li>
+<li><strong>점수 개선은 시드 3개로 검출되지 않습니다:</strong> 16칸 중 점추정이 높은 칸 12개, 원 p &lt; 0.05는 1칸, Holm 보정 후 0칸. AIME는 30문제(한 모델 SE 9.1%p)이고 체크포인트를 시험 점수로 고릅니다. 헤드라인 TC 71%는 시드 최고값이며 평균은 0.61 ± 0.06입니다.</li>
+<li><strong>이론은 식은 맞고 함의가 약합니다:</strong> 정리 1, 따름정리 2, 명제 3, A.7은 정확히 일치합니다. 정리 2는 PPO 클립이 강제하지 않는 가정이 필요하고 경계가 느슨하며, 정리 3의 옌센 편향은 클립 중앙 문턱을 옮기지 않습니다(실제 효과는 낮은 확률 토큰의 격자 반올림). 누적 엔트로피와 점수의 상관은 대부분 학습 시계입니다(반복 통제 후 −0.01–0.49).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 학습, 추론, 몬테카를로, API 호출, 설치, 가중치·데이터 다운로드, 코드 실행은 하지 않았습니다.</strong> 표 재계산과 식 검산, 그림 벡터에서 읽은 곡선 점(12–20 MB, 각 수 초)만 썼습니다.</li>
+<li><strong>공개된 것:</strong> 논문뿐입니다. 공식 코드와 학습 로그를 찾지 못했습니다. 환경(AppWorld)과 모델(Qwen3), 데이터(NuminaMath-1.5)는 공개되어 있으나 받지 않았습니다.</li>
+<li><strong>재현하려면</strong> H100 노드 3개 규모(논문 설정)이고, 소형 모델로 시드 5–10개의 비교를 하는 것이 현실적입니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_entropy_vs_table_h0.png" alt="엔트로피 곡선과 표 H0" /></p>
+<p><img src="figures/own_cumulative_entropy_clock.png" alt="누적 엔트로피와 시계" /></p>
+<p><img src="figures/own_seed_forest.png" alt="시드 3개의 차이와 95% 구간" /></p>
+<p><img src="figures/own_bf16_lattice.png" alt="bf16 격자 효과" /></p>
+<p><img src="figures/own_test_set_se.png" alt="시험 세트 표본 오차" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Entropy-Preserving Reinforcement Learning (arXiv:2603.11682)</h1>
+<p>분석 판: arXiv v1(2026-03-12, 30쪽, 이 논문의 유일한 판). 표지에 &quot;Published as a conference paper at ICLR 2026&quot;이 인쇄되어 있습니다. 저자는 Petrenko*, Lipkin*(MIT, 애플 인턴 중 작업), Chen, Wijmans, Cusumano-Towner, Giryes, Krähenbühl이고 소속은 Apple(MIT 1명)입니다. 분석일 2026-12-26. 쪽·절·식 번호는 모두 이 PDF 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>온라인 정책경사 RL(GRPO 등)은 엔트로피가 줄어(entropy collapse) pass@1은 오르고 pass@k는 떨어진다고 알려져 있습니다(§1).</li>
+<li>이 논문은 &quot;엔트로피를 학습 내내 감시하고 제어해야 한다&quot;고 주장합니다(초록, §1). 세 부분입니다.
+<ol>
+<li>정책경사 목적함수가 엔트로피 변화에 주는 기여의 이론 분석(§3).</li>
+<li>엔트로피 동역학을 바꾸는 구현 요인: bf16 반올림, FP16 학습(§4).</li>
+<li>명시적 제어: REPO(이점 함수 수정)와 ADAPO(적응형 비대칭 클립)(§5).</li>
+</ol>
+</li>
+<li>보조 주장: 누적 엔트로피(학습 경로)가 최종 엔트로피보다 성능과 더 잘 맞고(그림 1), 엔트로피를 지킨 정책이 다른 환경에서 이어 학습할 때 더 잘 배운다(그림 7).</li>
+</ul>
+<h2>2. 방법과 식</h2>
+<h3>2.1 엔트로피 변화 이론 (§3, 부록 A)</h3>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정리 1</td>
+<td>상태 s에서 정책경사 한 걸음(θ̂ = θ + α∇J)의 기대 엔트로피 변화 ΔH ≈ −α E_{a,a'}[A(s,a) L(s,a') u(s,a)ᵀu(s,a')]. L은 평균 중심 로그확률, u는 점수 벡터</td>
+<td>§3, 부록 A.2</td>
+</tr>
+<tr>
+<td>따름정리 1</td>
+<td>u(a)ᵀu(a') = 0 (a ≠ a')을 가정하고 ‖u‖²를 상수로 보면 ΔH ∝ −E[A·L·π(a)]</td>
+<td>§3, A.3</td>
+</tr>
+<tr>
+<td>따름정리 2</td>
+<td>표 형태 softmax에서 ΔH ≈ −α E[π(a)(log π(a) − 평균)(R(a) − R̄)]</td>
+<td>A.4, 명제 1</td>
+</tr>
+<tr>
+<td>정리 2</td>
+<td>클립 PPO: (1−ε_low)·H_old ≤ H_new ≤ (1+ε_high)·H_old</td>
+<td>§3, A.5, 명제 2</td>
+</tr>
+<tr>
+<td>GSPO 문단</td>
+<td>시퀀스 단위 클립은 같은 꼴의 경계지만 길이</td>
+<td>τ</td>
+</tr>
+<tr>
+<td>정리 3</td>
+<td>bf16 반올림에서 관측 비율의 기댓값 E[r_obs</td>
+<td>r_true] &gt; r_true (옌센, 오차를 독립 균등 분포로 가정). 편향 ≈ 1 + (ulp_new² + ulp_old²)/24</td>
+</tr>
+<tr>
+<td>명제 3</td>
+<td>A_REPO = A − β_s·L이면 ΔH_REPO = ΔH + β_s α ‖E[L u]‖²</td>
+<td>§5.1, A.6</td>
+</tr>
+<tr>
+<td>A.7</td>
+<td>REPO-D는 J + β·H(명시적 엔트로피 보너스)와 정확히 같은 기울기이며, 표집 토큰의 로그확률만 쓰므로 로짓 전체를 메모리에 올릴 필요가 없다</td>
+<td>A.7</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 구현 요인 (§4, 부록 B)</h3>
+<ul>
+<li>4.1: HF Accelerate + FSDP2가 모델 출력을 학습 dtype(bf16)으로 캐스트해, 중요도 비율이 exp(bf16(log π) − bf16(log π_old))로 계산됩니다. 그림 2a는 ε_high 클립이 더 자주, ε_low 클립이 덜 자주 걸린다고 보고합니다. 부록 B.1은 클립 결과가 바뀌는 토큰이 전체의 0.1% 미만이라고 적습니다.</li>
+<li>4.2: FP16 학습(Qi 외 2025)이 학습-추론(vLLM) 불일치를 줄입니다(그림 2b). 그림 3과 그림 8은 FP16 + 반올림 수정 시 DAPO의 엔트로피가 붕괴에서 급증으로 바뀐다고 보입니다.</li>
+<li>B.4: softmax 역전파에서 p가 1 − 2⁻²³보다 크면 1 − p가 0으로 반올림되어 고확신 토큰의 기울기가 틀립니다. 저자들은 30–40% 토큰이 해당한다고 적고 64비트 재계산으로 고칩니다(효과는 &quot;훨씬 덜 두드러짐&quot;).</li>
+</ul>
+<h3>2.3 REPO와 ADAPO (§5)</h3>
+<ul>
+<li>REPO-D: β_s ∝ −ΔH(공분산 상쇄). REPO-R: β = ζ|A| 로 이점을 배율 조정, 즉 A&gt;0이면 A(1 − ζ logπ), A&lt;0이면 A(1 + ζ logπ). 실제 구현은 중심화 L 대신 원시 log π를 씁니다(부록 D.2).</li>
+<li>적응형 제어기: 첫 반복의 엔트로피 H_init을 표적으로, H &lt; H_init이면 ζ ← 2ζ, H &gt; H_init이면 ζ ← ζ/2, |ζ| &lt; ζ_min이면 부호 반전, 크기 제한(REPO-D [10⁻³, 10], REPO-R [10⁻⁴, 0.05]).</li>
+<li>ADAPO: ε_low = 0.2 고정, ε_high 초기 0.28, H &lt; H_init이면 ×1.05(상한 0.32), H &gt; H_init이면 ×0.95(하한 0.2).</li>
+</ul>
+<h2>3. 실험 (§6, 부록 C)</h2>
+<ul>
+<li>모델: Qwen3-8B, Qwen3-32B. 환경: AppWorld(학습 90문제, 시험 TN 168과 TC 417, 최대 30턴 학습/50턴 평가, 단위 시험 비율 보상), 수학(NuminaMath-1.5의 AMC/AIME 563문제로 학습, AIME 2024·2025 각 30문제로 평가, <strong>토큰 예산 4,096으로 제한</strong>).</li>
+<li>알고리즘: RLOO(엄격한 온폴리시), GRPO, LOOP, DAPO, GSPO, REPO-R(GRPO 위), ADAPO(DAPO 위), &quot;GRPO + H 보너스&quot;. 비-RLOO는 2 에폭, 미니배치 128(AppWorld) 또는 256(AIME) 궤적.</li>
+<li>인프라: H100 노드 3개, vLLM 서버 2개, LoRA(r = 16, α = 32), AdamW 상수 학습률 5×10⁻⁵, 기울기 절단 0.1.</li>
+<li>표 1–4(부록 C.3): 행마다 독립 3회 학습, 평균 ± 표준편차, &quot;Best&quot;(시드 중 최고), 최고 체크포인트의 ΔH(절대, 상대). AppWorld는 dev 분할의 검증 점수가 가장 높은 체크포인트, <strong>AIME는 시험 점수(2024와 2025 평균)가 가장 높은 체크포인트</strong>를 고릅니다(C.3).</li>
+<li>표 5, 그림 10(부록 E): Qwen2.5-32B에서는 LOOP/GRPO가 급격히 붕괴하지 않고 RLOO가 붕괴합니다. 저자들은 기본 모델 특성이 알고리즘 못지않게 중요하다고 결론합니다.</li>
+<li>주요 주장
+<ol>
+<li>엔트로피 보존 방법(REPO-R, ADAPO)이 기준선(GRPO, DAPO)보다 낫고 엔트로피가 안정적(§6.1, 그림 4–6).</li>
+<li>누적 엔트로피가 시험 정확도와 양의 상관, 최종 엔트로피보다 &quot;더 정보가 많은&quot; 척도(그림 1, §6.2). AppWorld에서 더 강하고 AIME에서 약하다고 스스로 적음.</li>
+<li>순차 학습(AIME → AppWorld, AppWorld → AIME)에서 GRPO는 붕괴로 탐색 능력을 잃고 DAPO, 특히 REPO가 유지(그림 7, §6.3).</li>
+<li>수치 수정(FP16 + 반올림 수정)만으로 AppWorld 최고 기록: <strong>RLOO, Qwen3-32B, TN 79%, TC 71%</strong>(§6.4, 표 2의 &quot;Best&quot; 열). 저자들은 GPT-4.1 기반 에이전트 시스템의 기존 리더보드 기록을 넘었다고 적습니다.</li>
+</ol>
+</li>
+</ul>
+<h2>4. 한계 (논문이 적은 것과 읽으며 확인한 것)</h2>
+<ul>
+<li>저자 서술: AIME에서는 기본 모델이 이미 AIME에 과적합되어 있고 최고 성능이 학습 초반에 나옵니다(부록 C.3). 이론 한계: 비-온폴리시 효과는 &quot;암묵적&quot; 경로를 가정합니다(§3 요약).</li>
+<li>확인한 것(03·04 참조): 정리 1의 일차 근사와 한 걸음 가정, 정리 2의 신뢰구역 가정, 정리 3에서 클립 비대칭으로 넘어가는 논리, 3시드, AIME의 시험 기반 체크포인트 선택, 그림 6의 초기 엔트로피와 표 3·4의 불일치, 누적 엔트로피 상관의 시계 혼입.</li>
+<li>공식 코드·결과 파일: 논문에 코드 주소가 없고 GitHub 저장소 검색에서도 찾지 못했습니다(2026-12-26, <code>gh search repos</code>). 그래서 04는 코드 대조가 아닌 주장 검증입니다.</li>
+<li>라이선스: arXiv 비독점 배포 라이선스(README 참조). 논문 그림은 공개본에 쓰지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 계보</h2>
+<ol>
+<li><strong>엔트로피 붕괴의 관찰과 이유.</strong> RLVR가 기본 정책을 &quot;예리하게&quot; 만들어 pass@1을 올리고 pass@k를 해친다(Yue 외 2025, arXiv:2504.13837; Dang 외 2025). 이 저장소의 <code>../deepseek_r1/</code>, 이웃 분석 <code>../self_distilled_rlvr/</code>가 같은 문제의 다른 면입니다.</li>
+<li><strong>공분산 형태의 이론.</strong> Cui 외(2025, arXiv:2505.22617, &quot;The Entropy Mechanism of RL for Reasoning LMs&quot;)가 표 형태 softmax에서 엔트로피 변화가 이점과 로그확률의 공분산에 비례함을 보임. 이 논문의 따름정리 2는 같은 식입니다(논문이 &quot;Cui 외 2025, Corollary 2&quot;를 직접 인용). 03의 검산이 이 식의 정확성을 확인합니다. Wang 외(2026, arXiv:2602.03392)도 같은 계열입니다.</li>
+<li><strong>휴리스틱 처방.</strong> DAPO(Yu 외 2025, arXiv:2503.14476)의 Clip-Higher(<code>../dapo/</code>), GSPO(Zheng 외 2025, arXiv:2507.18071)의 시퀀스 단위 클립, BAPO(Xi 외 2025, arXiv:2510.18927)의 적응형 비대칭 클립. 논문 5.2절은 BAPO가 &quot;독립적으로 제안된 동시기 연구&quot;라고 적습니다. 즉 ADAPO의 기여는 &quot;적응형 비대칭 클립&quot;이라는 아이디어가 아니라 엔트로피 표적과 구체적 규칙이며, BAPO와의 직접 비교는 없습니다.</li>
+<li><strong>구현 수준 수치 문제.</strong> Qi 외(2025, arXiv:2510.26788)의 FP16이 학습-추론 불일치를 줄임. 이 논문은 FP16과 반올림 수정을 DAPO 엔트로피 동역학에 연결합니다.</li>
+<li><strong>기준선 계보.</strong> RLOO(Kool 외 2019, Ahmadian 외 2024) → LOOP(Chen 외 2025a, arXiv:2502.01600, 같은 연구진의 에이전트 RL) → GRPO(Shao 외 2024), 표준편차 정규화의 편향은 Liu 외(2025b, arXiv:2503.20783)가 지적(<code>../dr_grpo/</code>).</li>
+</ol>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>엔트로피-공분산 식</td>
+<td>Cui 외 2025</td>
+<td>정리 1의 일반 정책 형태(점수 벡터 내적), 명시적 REPO</td>
+</tr>
+<tr>
+<td>비대칭 클립</td>
+<td>DAPO</td>
+<td>정리 2로 &quot;암묵적 엔트로피 보존&quot; 해석</td>
+</tr>
+<tr>
+<td>시퀀스 단위 클립</td>
+<td>GSPO</td>
+<td>길이 의존 경계 해석(±600 토큰 기준)</td>
+</tr>
+<tr>
+<td>엔트로피 보너스</td>
+<td>SAC 등 최대 엔트로피 RL</td>
+<td>REPO-D가 REINFORCE 형태로 같은 기울기(A.7)</td>
+</tr>
+<tr>
+<td>로그확률 기반 이점 보정</td>
+<td>He 외 2025(희귀 해답 보상) 등</td>
+<td>REPO-R</td>
+</tr>
+<tr>
+<td>로짓을 올리지 않는 로그확률 계산</td>
+<td>CCE(Wijmans 외 2025)</td>
+<td>같은 연구진의 도구, 메모리 이점의 근거</td>
+</tr>
+<tr>
+<td>수치 정밀도</td>
+<td>Qi 외 2025, FSDP2 동작</td>
+<td>bf16 클립 편향 분석</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과의 관계</h2>
+<ul>
+<li><strong>엔트로피 보너스</strong> 대조군(&quot;GRPO + H&quot;)은 표 1·2에만 있고 AIME에는 없습니다. REPO-R과의 차이는 표 1에서 TN +1, TC −1%p, 표 2에서 TN +2, TC +5%p이고 시드 표준편차(0.01–0.06) 안쪽입니다(03 §2).</li>
+<li><strong>BAPO</strong>(균형 클립)는 비교 대상이 아닙니다.</li>
+<li><strong>pass@k 직접 최적화</strong>(Chen 외 2025b)는 서론에서 언급만 합니다. 이 논문은 pass@k를 측정하지 않고 pass@1(AIME)과 단일 시행 성공률(AppWorld)만 봅니다. &quot;다양성 보존 → 탐색&quot;이 아니라 &quot;엔트로피 값 보존 → 점수&quot;만 검증합니다.</li>
+</ul>
+<h2>4. 이 저장소·이웃 저장소 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../dapo/</code></td>
+<td>Clip-Higher의 출처. 이 논문은 ADAPO로 ε_high를 적응시킴. <code>../dapo/</code>의 곡선 최고값 선택 편향 점검과 같은 틀(03 §2·§4)을 여기서 체크포인트 선택에 적용</td>
+</tr>
+<tr>
+<td><code>../dr_grpo/</code></td>
+<td>GRPO의 표준편차·길이 정규화 편향. 이 논문의 GRPO 기준선은 정규화 있음, LOOP/RLOO는 없음</td>
+</tr>
+<tr>
+<td><code>../negative_only_po/</code></td>
+<td>음성 표본 중심 학습. 엔트로피 관점에서 음성 이점이 엔트로피를 올리는 경로와 같은 현상을 다른 언어로 서술</td>
+</tr>
+<tr>
+<td><code>../self_distilled_rlvr/</code></td>
+<td>자기 증류 RLVR, 엔트로피 변화의 이웃</td>
+</tr>
+<tr>
+<td><code>../deepseek_r1/</code></td>
+<td>GRPO 원형, RLVR의 예리화</td>
+</tr>
+<tr>
+<td><code>../statistical_precipice/</code></td>
+<td>시드 수와 구간 추정 방법(이 논문의 3시드 평가 해석에 쓰임)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2603.11682</td>
+<td>비독점 배포 라이선스, v1만</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>iclr.cc/virtual/2026/poster/10010707, openreview.net/forum?id=E8MR8jgEeZ</td>
+<td>ICLR 2026 포스터(공식 목록 JSON 2026-12-26)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>찾지 못함</td>
+<td><code>gh search repos</code>로 제목·약어 검색 결과 없음</td>
+</tr>
+<tr>
+<td>평가 환경</td>
+<td>AppWorld(Trivedi 외 2024, ACL 2024 long), NuminaMath-1.5, Qwen3</td>
+<td>모두 이 분석에서 받지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검증: 표 재계산, 통계, 식 검산, 곡선 점검</h1>
+<p>모든 계산은 <code>analysis/recompute.py</code>(결과 <code>recompute_results.json</code>, 1초, 12 MB)와 <code>analysis/digitize_figures.py</code>(PDF 벡터 읽기, <code>digitize_results.json</code>)입니다. 난수를 쓰지 않았고 모델 학습·추론은 하지 않았습니다. 표의 값은 부록 C.3 표 1–4의 인쇄값을 상수로 옮긴 것입니다.</p>
+<h2>1. 표 1–4의 내부 정합: ΔH에서 초기 엔트로피 역산</h2>
+<p>같은 표의 모든 행은 같은 초기 정책에서 시작하므로 ΔH(절대) ÷ ΔH(상대)가 같은 H0를 줘야 합니다. 반올림(±0.005, ±0.5%p)을 반영한 구간의 교집합입니다.</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>H0 구간</th>
+<th>행 전부 일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 (8B AppWorld)</td>
+<td>0.14–0.15</td>
+<td>예</td>
+</tr>
+<tr>
+<td>2 (32B AppWorld)</td>
+<td>0.508–0.513</td>
+<td>예</td>
+</tr>
+<tr>
+<td>3 (8B AIME)</td>
+<td>0.142–0.146</td>
+<td>예</td>
+</tr>
+<tr>
+<td>4 (32B AIME)</td>
+<td>0.144–0.146</td>
+<td>예</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>판정: 산술 일치.</strong> 인쇄된 ΔH 열은 내부적으로 모순이 없습니다. 이 확인으로 열의 자릿수 오타는 없다고 봐도 됩니다.</li>
+<li><strong>그림과의 대조(§5):</strong> 그림 4의 초기 엔트로피 0.126–0.139는 구간 0.14–0.15와 약간 낮고, 그림 5의 0.482–0.509는 0.508–0.513과 맞지만, <strong>그림 6의 0.289–0.306은 표 3 구간의 약 2.0배</strong>입니다.</li>
+</ul>
+<h2>2. 통계: 3시드, 시험 세트 크기, 선택</h2>
+<h3>2.1 시험 세트 표본 오차</h3>
+<p>한 모델의 정확도에 대한 이항 표준오차(그림 <code>own_test_set_se.png</code>): TN 168문제는 점수 0.5에서 3.9%p(1문제 0.6%p), TC 417문제는 점수 0.3에서 2.2%p(1문제 0.24%p), AIME 30문제는 점수 0.45에서 9.1%p(1문제 3.3%p). AIME의 소수 둘째 자리 점수(0.47 등)는 문제당 여러 번 표집한 평균이어야 하는데 <strong>표집 횟수가 적혀 있지 않습니다</strong>(부록 C.1은 채점 방법만 적음). 시험 세트 표집 오차는 같은 시험을 보는 알고리즘 사이에서 공유되는 부분이 커서 쌍 비교는 이보다 유리합니다. 그래도 문제 수준 결과가 없어 쌍 검정은 할 수 없습니다.</p>
+<h3>2.2 3시드 평균 ± 표준편차로 한 짝 비교</h3>
+<p>주장 &quot;REPO-R과 ADAPO는 각자의 기준선(GRPO, DAPO)보다 높다&quot;(§6.1)를 표 1–4의 16개 칸(AppWorld 표 1·2는 TN·TC, AIME 표 3·4는 2024·2025, 각 표에서 ADAPO 대 DAPO와 REPO-R 대 GRPO)에서 확인했습니다. 시드 3개, 평균 ± 표준편차만 있어 Welch t(표준편차를 표본 sd로 가정, 모집단 sd로 가정해도 결론 동일)로 봅니다(그림 <code>own_seed_forest.png</code>).</p>
+<ul>
+<li>점수 차이가 양수인 칸 12/16. 양수가 아닌 4칸은 모두 AIME입니다(8B에서 2024가 0%p 두 칸, 32B의 REPO-R 대 GRPO 2024 −2%p, 2025 −1%p).</li>
+<li>원 p &lt; 0.05인 칸은 <strong>1개</strong>(8B AppWorld TN, REPO-R 대 GRPO, +3%p, p = 0.021). Holm 보정(16개) 후 <strong>0개</strong>(그 칸의 보정 p = 0.34).</li>
+<li>32B AppWorld의 ADAPO 대 DAPO는 TN +5%p(p = 0.15), TC +6%p(p = 0.053).</li>
+<li><strong>판정:</strong> 방향은 일관되게 양(AppWorld 8개 칸 전부 양)이지만, n = 3에서는 어느 칸도 다중 비교 보정 후 검출되지 않습니다. &quot;더 높다&quot;는 점추정 서술이고, 유의한 개선으로 인용하려면 시드를 늘려야 합니다.</li>
+<li>AIME 4K 설정에서는 알고리즘 사이 차이가 0–3%p(1문제 이하)로 표집 오차(9%p) 안입니다. 논문도 &quot;결과가 모든 알고리즘에서 매우 가깝다&quot;고 적습니다(부록 C.3).</li>
+</ul>
+<h3>2.3 &quot;Best&quot; 열과 SOTA 헤드라인</h3>
+<ul>
+<li>표 1–4의 &quot;Best&quot;는 &quot;시험 분할에서 모든 시드 중 최고&quot;(부록 C.3)입니다. 체크포인트가 고정된 3시드의 최댓값이라면 평균 + sd·√(4/3)(표본 sd) 또는 sd·√2(모집단 sd)보다 클 수 없습니다. 54개 칸 중 <strong>1칸이 이 상한을 넘습니다</strong>: 표 1 RLOO TN 0.53 ± 0.05, Best 0.64(상한 0.60 또는 0.61). 이 칸의 &quot;Best&quot;는 시드별 선택 체크포인트가 아닌 다른 점(시드 × 체크포인트 최고)에서 온 값일 가능성이 있습니다.</li>
+<li>헤드라인 &quot;AppWorld <strong>79% TN / 71% TC</strong>&quot;(초록, §6.4)는 표 2 RLOO의 Best 열입니다. 평균은 TN 0.77 ± 0.02, <strong>TC 0.61 ± 0.06</strong>이라 TC 71%는 3시드 중 최고 값이고 평균보다 10%p 높습니다(TC 한 모델의 이항 SE 2.2%p). 리더보드 기록(GPT-4.1 기반 시스템)과 단일 시행 최고 대 최고로 비교한 것이며 평균 기준 비교가 아닙니다.</li>
+<li>AIME는 체크포인트를 시험 점수(2024와 2025 평균)로 고릅니다(부록 C.3). 시험 점수 기반 선택은 최댓값의 상향 편향을 만듭니다. 별도 검증 분할이 없다고 저자도 적습니다. 모든 알고리즘에 같은 선택 규칙을 쓰므로 순위 비교는 대칭이지만 절대 수치는 낙관적이고, AIME 점수 차이는 §2.2에 따라 검출되지 않습니다.</li>
+</ul>
+<h2>3. 엔트로피 변화 식 검산 (정리 1, 따름정리 1·2, 명제 3, A.7)</h2>
+<p>고정된 작은 배열(어휘 6, 고정 시드로 만든 로짓·보상)에서 결정적으로 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 형태 softmax: g·h(g = E[A u], h = −E[L u]) 대 정리 1의 이중 기댓값</td>
+<td>둘 다 −0.0051711 (일치)</td>
+</tr>
+<tr>
+<td>따름정리 2의 −Σ π(a)² A L (= −E[π A L])</td>
+<td>−0.0051711 (일치, 인쇄된 식은 정확)</td>
+</tr>
+<tr>
+<td>유한 걸음 ΔH/α (α = 0.1, 0.01, 10⁻⁴, 10⁻⁶)</td>
+<td>−0.00539, −0.00519, −0.0051713, −0.0051711 → g·h로 수렴</td>
+</tr>
+<tr>
+<td>선형 로짓 정책(비표 형태, 특징 4차원): 정리 1 이중 기댓값, g·h, 유한 차분</td>
+<td>0.019893 / 0.019893 / 0.019893 (일치)</td>
+</tr>
+<tr>
+<td>명제 3: ΔH_REPO 대 ΔH + β α ‖E[L u]‖² (β = 0.7)</td>
+<td>0.025461 대 0.025461 (정확 일치)</td>
+</tr>
+<tr>
+<td>A.7: g_REPO − (g + β h)의 최대 절대 오차</td>
+<td>2.8×10⁻¹⁷ (REPO-D = 엔트로피 보너스)</td>
+</tr>
+<tr>
+<td>REPO-D 표적 β* = −g·h/‖h‖² 에서 일차 ΔH</td>
+<td>−3×10⁻¹⁸ (정확히 상쇄)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>판정:</strong> 정리 1, 따름정리 2, 명제 3, A.7은 식이 맞습니다(일차 근사의 범위 안에서).</li>
+<li><strong>따름정리 1의 가정은 표 형태에서 성립하지 않습니다.</strong> 점수 벡터 내적 u(a)ᵀu(a')의 비대각 항이 최대 0.35이고 ‖u‖²가 0.54–1.22로 변합니다. 따름정리 1은 근사이며 정확한 표 형태 식은 π(a)² 가중의 따름정리 2입니다(두 식은 &quot;∝&quot;로 연결되지만 가정이 다름). 일반 신경망 정책에서는 비대각 항이 크게 남을 수 있습니다. 이 논문의 이후 해석(&quot;고확률 행동 + 양의 이점 → 엔트로피 감소&quot;)은 따름정리 2 형태에서만 엄밀합니다.</li>
+<li><strong>정리 1은 한 걸음, 일차 근사, 정확한 기댓값 기울기</strong>입니다. 실제 학습(미니배치 표집 기울기, Adam, 2 에폭, 클립, LoRA)에서는 어느 것도 성립하지 않습니다. LoRA 파라미터 공간의 점수 벡터 내적이 정리 1의 u입니다. AdamW는 기울기 방향을 요소별로 재조정하므로 g·h 부호 논증이 직접 옮겨지지 않습니다(<code>h</code>와 <code>g</code>의 내적이 ΔH가 되려면 θ의 갱신이 α·g여야 함). 이 가정 점검은 부재하며(R3) 이론은 방향성 설명이지 예측이 아닙니다.</li>
+</ul>
+<h2>4. 클립 경계(정리 2)</h2>
+<ul>
+<li>명제 2의 증명(H(π) = −E_π log φ − KL ≤ …)은 맞습니다. 하한은 같은 명제를 π_old, π_new에 바꿔 적용한 것으로 맞습니다.</li>
+<li><strong>조건이 PPO 클립으로 강제되지 않습니다.</strong> 정리는 모든 행동 a에서 π_new/π_old ≤ 1 + ε를 가정합니다. PPO 클립은 표집된 토큰에서, 그것도 이점의 부호에 따라 한쪽에서만 기울기를 끊습니다(A &gt; 0, r &gt; 1 + ε 또는 A &lt; 0, r &lt; 1 − ε). A &lt; 0 토큰의 r &gt; 1 + ε 쪽은 기울기가 계속 흐르고, 어휘 전체의 비표집 행동은 클립되지 않으며 공유 파라미터를 통해 비율이 구역을 벗어납니다. 따라서 정리 2는 &quot;비율이 구역 안에 있으면&quot;이라는 조건부 진술이며 PPO가 엔트로피 변화를 막는 증명이 아닙니다.</li>
+<li><strong>경계가 느슨합니다.</strong> (1 − 0.2)^n으로 엔트로피가 90% 떨어지는 데 n = 10.3회 갱신, 64% 떨어지는(표 1의 GRPO −64%) 데 4.6회면 충분합니다. 경계는 100회 이상 지속되는 붕괴와 전혀 모순되지 않으므로 &quot;PPO가 붕괴를 막을 수 있다&quot;는 서술의 근거가 되지 못합니다. ε_high = 0.28이면 한 갱신에 28%, 2.8회에 두 배까지 허용합니다(DAPO가 32B에서 +298–519%).</li>
+<li><strong>DAPO &quot;암묵적 엔트로피 보존&quot;은 정리가 아니라 논증입니다.</strong> 비대칭 경계는 증가를 더 허용할 뿐 증가를 일으키지 않습니다. 증가의 방향성은 &quot;확률적으로 순증가&quot;한다는 서술(§3)이며 증명이 없습니다. 실험(그림 4–6)이 이를 지지하지만 같은 DAPO가 그림 5에서 엔트로피 3.3까지(초기의 6.6배) 폭주합니다.</li>
+<li><strong>GSPO 600 토큰:</strong> ln(1.28)/ln(1.0004) = 617, ln(0.8)/ln(1 − 0.0003) = 744. 인쇄된 &quot;≈ 600&quot;은 상한 쪽 값과 맞습니다(하한 쪽은 744). 다만 비교 대상이 다릅니다. GSPO의 경계 (1 + ε)^{|τ|}는 시퀀스 확률비에 대한 것이고, DAPO의 1 + ε은 토큰 확률비에 대한 것이므로, 같은 척도로 맞추면 DAPO의 시퀀스 확률비 경계는 1.28^{|τ|}입니다. &quot;|τ| &lt; 600에서 GSPO가 더 촘촘&quot;은 서로 다른 양을 비교한 값입니다. 또 GSPO의 시퀀스 평균 클립은 개별 토큰이 크게 움직여도 기하평균만 작으면 통과시킵니다.</li>
+</ul>
+<h2>5. 곡선 점검 (PDF 벡터 읽기, 그림 4–6)</h2>
+<p>그림 4–6의 곡선(색 = 알고리즘, 범례 확인)을 축 눈금 글자로 보정해 읽었습니다(보정 눈금 x 4개, y 3–4개). 읽은 값은 인쇄된 점이 아니며 오차가 ±0.003(엔트로피) 정도입니다. 그림은 시드 평균 곡선이고 표 1–4는 시드별 최고 체크포인트의 평균이므로 정확한 값 일치는 기대하지 않습니다.</p>
+<h3>5.1 초기 엔트로피 (그림 <code>own_entropy_vs_table_h0.png</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>그림</th>
+<th>읽은 초기 H</th>
+<th>표에서 역산한 H0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4 (8B AppWorld)</td>
+<td>0.126–0.139</td>
+<td>0.14–0.15 (표 1)</td>
+</tr>
+<tr>
+<td>5 (32B AppWorld)</td>
+<td>0.482–0.509</td>
+<td>0.508–0.513 (표 2)</td>
+</tr>
+<tr>
+<td>6 (8B AIME)</td>
+<td><strong>0.289–0.306</strong></td>
+<td><strong>0.142–0.146 (표 3)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>그림 6의 초기 엔트로피가 표 3 ΔH 열에서 역산한 값의 2배입니다. 가능한 설명: 표 3·4의 ΔH가 그림 6과 다른 엔트로피 척도(예: 토큰 평균이 아닌 응답 평균 정규화, 예산 4K에서 잘린 응답 처리)를 쓴 것, 또는 그림 6의 축이 다른 정규화. 논문에는 적혀 있지 않아 <strong>미해결 불일치</strong>이며 R5에서 저자에게 묻습니다. AppWorld의 두 표는 그림과 맞으므로 AIME 칸만 문제입니다.</li>
+<li>이 불일치 때문에 AIME의 상대 ΔH(예: ADAPO +93%, REPO-R +91%)는 그림 6 곡선에서는 재현되지 않습니다.</li>
+</ul>
+<h3>5.2 &quot;최고 체크포인트&quot;의 엔트로피 변화</h3>
+<p>평균 곡선에서 점수(두 시험 평균)가 가장 높은 반복의 ΔH(상대 %)와 표의 값입니다. 시드별 최고 체크포인트 평균과 평균 곡선의 최고점은 다른 양이라 경향만 비교합니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>알고리즘</th>
+<th>곡선에서 읽은 값</th>
+<th>표</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B AppWorld</td>
+<td>GRPO</td>
+<td>−60</td>
+<td>−64</td>
+</tr>
+<tr>
+<td></td>
+<td>DAPO</td>
+<td>+56</td>
+<td>+40</td>
+</tr>
+<tr>
+<td></td>
+<td>ADAPO</td>
+<td>−0.1</td>
+<td>−2</td>
+</tr>
+<tr>
+<td></td>
+<td>REPO-R</td>
+<td>+3</td>
+<td>−9</td>
+</tr>
+<tr>
+<td>32B AppWorld</td>
+<td>GRPO</td>
+<td>−60</td>
+<td>−57</td>
+</tr>
+<tr>
+<td></td>
+<td>DAPO(최고 반복 46)</td>
+<td>+43</td>
+<td>+298</td>
+</tr>
+<tr>
+<td></td>
+<td>ADAPO</td>
+<td>+60</td>
+<td>+102</td>
+</tr>
+<tr>
+<td></td>
+<td>RLOO</td>
+<td>−54</td>
+<td>−36</td>
+</tr>
+<tr>
+<td>8B AIME</td>
+<td>GRPO</td>
+<td>−76</td>
+<td>−47</td>
+</tr>
+<tr>
+<td></td>
+<td>REPO-R</td>
+<td>+8</td>
+<td>+91</td>
+</tr>
+<tr>
+<td></td>
+<td>ADAPO</td>
+<td>−5</td>
+<td>+93</td>
+</tr>
+<tr>
+<td></td>
+<td>DAPO</td>
+<td>+31</td>
+<td>+158</td>
+</tr>
+</tbody>
+</table>
+<p>AppWorld 8B와 GRPO, REPO-R은 맞고, 32B DAPO 같은 폭주 곡선과 AIME 전체는 크게 다릅니다(§5.1의 척도 문제와 같은 방향).</p>
+<h3>5.3 &quot;엔트로피를 보존한다&quot;의 의미</h3>
+<ul>
+<li>표에서 REPO-R과 ADAPO의 ΔH는 AppWorld 8B에서 −9%, −2%(보존)이지만 **32B AppWorld ADAPO +102%, AIME ADAPO +93%(8B), +198%(32B), REPO-R +91%, +117%**입니다. 제어기의 표적은 H_init인데 결과는 보존이 아니라 큰 증가입니다. ADAPO는 ε_high를 0.2–0.32 안에서만 움직이고(0.28 → 0.2까지 6.6회, 0.32까지 2.7회 갱신) ε_high = 0.2는 대칭 클립이라 DAPO의 증가분을 지우는 정도에 한계가 있습니다. 즉 이 방법의 실제 성질은 &quot;엔트로피 보존&quot;이라기보다 &quot;DAPO 폭주의 완화&quot;입니다(그림 5: DAPO 3.3, ADAPO 최대 1.44, 이후 0.48로 복귀).</li>
+<li>그림 5·6에서 REPO-R의 엔트로피는 진동합니다(8B AIME 0.27–0.37, 32B AppWorld 0.34–1.07). 이진(bang-bang) 제어(ζ를 매 반복 ×2 또는 ÷2, 9회로 [10⁻⁴, 0.05] 전 범위)의 한계 진동입니다.</li>
+</ul>
+<h2>6. 누적 엔트로피 상관과 시계 혼입 (그림 1, §6.2)</h2>
+<p>주장: &quot;시험 정확도는 최종 엔트로피보다 경로(누적 엔트로피)와 더 잘 맞는다.&quot;</p>
+<ul>
+<li>누적 엔트로피 C_k = Σ_{j≤k} H_j는 체크포인트 번호 k에 대해 단조 증가이고, 학습 점수도 k에 대해 대체로 증가합니다. 그래서 점수와 C_k의 상관은 엔트로피가 일정해도 큽니다(시계 혼입).</li>
+<li>그림 4–6의 평균 곡선(알고리즘 5개 × 반복 점)에서 계산한 스피어먼 상관(그림 <code>own_cumulative_entropy_clock.png</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>점수–누적 엔트로피</th>
+<th>점수–반복 번호</th>
+<th>누적 엔트로피(반복 통제 후)</th>
+<th>현재 엔트로피(반복 통제 후)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B AppWorld TN</td>
+<td>0.94</td>
+<td>0.93</td>
+<td>0.49</td>
+<td>0.20</td>
+</tr>
+<tr>
+<td>8B AppWorld TC</td>
+<td>0.92</td>
+<td>0.91</td>
+<td>0.39</td>
+<td>0.19</td>
+</tr>
+<tr>
+<td>32B AppWorld TN</td>
+<td>0.62</td>
+<td>0.64</td>
+<td>0.12</td>
+<td>0.05</td>
+</tr>
+<tr>
+<td>32B AppWorld TC</td>
+<td>0.64</td>
+<td>0.71</td>
+<td>−0.01</td>
+<td>−0.01</td>
+</tr>
+<tr>
+<td>8B AIME 2024</td>
+<td>0.71</td>
+<td>0.74</td>
+<td>0.03</td>
+<td>−0.34</td>
+</tr>
+<tr>
+<td>8B AIME 2025</td>
+<td>0.72</td>
+<td>0.68</td>
+<td>0.33</td>
+<td>0.12</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>점수–누적 엔트로피 상관과 점수–반복 번호 상관의 차이는 6칸에서 −0.07–+0.04로 같은 크기이고(0.62–0.94 대 0.64–0.93), 반복 번호를 통제한 뒤 남는 누적 엔트로피의 몫은 −0.01–0.49입니다. 한 반복에서 알고리즘 5개를 비교하면(반복 80% 지점) 누적 엔트로피와의 순위 상관은 0.0–0.7이고 n = 5라 순위 상관 하나의 표본 오차가 매우 큽니다.</li>
+<li>그림 1 아래 줄의 점(체크포인트별, 칸당 807, 1,219, 1,624개를 읽음): 스피어먼 0.78(32B AppWorld), 0.91(8B AppWorld), <strong>0.39(AIME 8B)</strong>, 시드별 최고 체크포인트(강조 점 21, 27, 27개)만 보면 0.61, 0.82, 0.26. 논문도 &quot;AIME에서 더 약하다&quot;고 적습니다.</li>
+<li><strong>판정:</strong> 그림 1의 높은 상관의 상당 부분은 학습 시간과 점수가 같이 오른 것으로 설명되며, 같은 시점에서 알고리즘을 가르는 정보(경로 대 최종)는 이 자료로 입증되지 않습니다. 이 분석은 평균 곡선 기반이며 그림 1의 개별 점은 알고리즘·시드 식별이 없어 시점 통제를 할 수 없었습니다(식별 정보가 필요하면 저자 문의, R5). &quot;경로가 중요하다&quot;는 방향은 그림 4–5에서 GRPO(엔트로피가 일찍 붕괴, 점수 낮음)가 다른 알고리즘보다 낮다는 사실과 맞지만, 이는 알고리즘 효과와 엔트로피 효과를 분리하지 못합니다.</li>
+</ul>
+<h2>7. bf16 클립 편향(정리 3, 그림 2a)</h2>
+<h3>7.1 옌센 식</h3>
+<p>지터를 독립 균등 오차로 놓은 논문의 모형에서 E[exp(−δ)] = (sinh(u/2)/(u/2))²이고 편향은 u²/12에 가깝습니다. 논문 식 9와 일치합니다(u = 2⁻⁵: 8.14×10⁻⁵ 대 8.14×10⁻⁵, 2⁻⁴: 3.26×10⁻⁴ 대 3.26×10⁻⁴, 2⁻³: 1.303×10⁻³ 대 1.302×10⁻³).</p>
+<h3>7.2 그러나 이것이 클립 비대칭을 설명하지 않습니다</h3>
+<ul>
+<li>이 모형에서 log r_obs = log r_true − δ이고 δ가 0 주변에서 대칭이므로, <strong>참 비율이 문턱(1.28 또는 0.8)과 같을 때 관측이 문턱을 넘을 확률은 정확히 0.5</strong>입니다. 클립 판정의 중앙 문턱은 이동하지 않고, 이동하는 것은 선형 평균뿐입니다(최대 1.3×10⁻³, 문턱 0.28과 0.2 대비 0.5% 미만). 정리 3은 참이지만 &quot;ε_low &gt; ε_high와 같은 효과&quot;(§4.1)를 함의하지 않습니다.</li>
+<li>실제 반올림은 독립 오차가 아닙니다. 새·옛 로그확률이 가까울수록 같은 눈금에 있어 bf16(x + d) − bf16(x)는 눈금 간격의 정수배입니다. 이 결정적 격자 효과를 구간별로 열거했습니다(|log π_old|를 구간 안에서 균등하게 놓고 참 로그비 d를 −0.4–0.4에서 훑어 관측이 문턱을 넘을 확률이 0.5인 d를 찾음. 난수 없음. 구간 안 균등 위상은 가정이며 실제 토큰 분포로 가중하지 않음. 그림 <code>own_bf16_lattice.png</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>|log π_old| 구간</th>
+<th>bf16 눈금 간격</th>
+<th>실효 ε_high (명목 0.28)</th>
+<th>실효 ε_low (명목 0.20)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.25–2</td>
+<td>≤ 2⁻⁷</td>
+<td>0.280</td>
+<td>0.200</td>
+</tr>
+<tr>
+<td>2–4</td>
+<td>2⁻⁶</td>
+<td>0.275</td>
+<td>0.203</td>
+</tr>
+<tr>
+<td>4–8</td>
+<td>2⁻⁵</td>
+<td>0.265</td>
+<td>0.209</td>
+</tr>
+<tr>
+<td>8–16</td>
+<td>2⁻⁴</td>
+<td>0.245</td>
+<td>0.197</td>
+</tr>
+<tr>
+<td>16–32</td>
+<td>2⁻³</td>
+<td>0.206</td>
+<td>0.171</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>판정:</strong> 효과는 실재하지만 옌센 때문이 아니라 격자 반올림 때문이고, 확률이 낮은 토큰(|log π| ≥ 2, 곧 π &lt; 0.14)에서만 생기며 ε_high 쪽이 눈에 띄게 줄어듭니다(|log π| 4–16에서 ε_high 0.28 → 0.265–0.245, ε_low는 거의 그대로). 방향은 논문 그림 2a(ε_high 도달 증가, ε_low 도달 감소)와 부합하고, 부록 B.1의 &quot;바뀌는 토큰이 0.1% 미만&quot;과 같은 규모일 수 있으나 우리는 토큰 분포가 없어 분율은 모릅니다. 정리 3의 증명 논리(독립 오차, 옌센)는 이 현상의 원인이 아니라는 점이 이 검증의 결론입니다. 원인 규명(실제 토큰 분포로 가중한 클립 분율)은 R2입니다.</li>
+<li>클립 판정이 바뀌는 토큰이 0.1% 미만인데 엔트로피 동역학이 질적으로 바뀐다(그림 3)는 서술은 인과 근거가 부족합니다. 같은 실험에서 FP16 전환이 동시에 일어나 두 효과를 분리한 대조(반올림 수정만)는 그림 3·8의 4가지 조합 곡선(bf16, fp16, 수정 + bf16, 수정 + fp16)에 있고 시드 평균 3개입니다. 수치로 읽지 않았습니다.</li>
+</ul>
+<h2>8. REPO-R 구현 세부</h2>
+<ul>
+<li>부록 D.2의 구현은 중심화 L 대신 원시 log π를 씁니다. 원시 log π = L − H(H는 상태 엔트로피, 비중심화 평균 −H)이므로 A &gt; 0은 (1 + ζH)(…) 배, A &lt; 0은 (1 − ζH)(…) 배의 추가 척도가 붙습니다. ζ ≤ 0.05, H = 0.15–1.5에서 0.1–7.5%이며 양의 이점을 키우고 음의 이점을 줄이는 방향(예: ζ = 0.05, H = 1.5에서 ×1.075, ×0.925)입니다. &quot;효과가 무시할 만하다&quot;는 서술은 H가 작은 AppWorld 8B, AIME에서는 맞고 H가 큰 32B(0.5–3)에서는 몇 %p 편향이 됩니다.</li>
+<li>이점 클램프(A &gt; 0이면 ≥ 0, A &lt; 0이면 ≤ 0)는 부호 반전을 막습니다. ζ &lt; 0일 때 log π &lt; −1/|ζ|(ζ = −0.05면 log π &lt; −20)에서 양의 이점이 0이 됩니다.</li>
+<li>제어기: 표적 H_init은 첫 반복 경험의 엔트로피입니다. 그림 6에서 REPO-R의 엔트로피는 표적(0.30) 부근에서 진동하지만 ADAPO도 그렇습니다(0.27–0.30). 표 3의 +91%, +93%와는 §5.1의 척도 문제 때문에 직접 맞추지 못합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드가 없어 논문 대 코드 대조 대신 주장 검증 C1–C12)</h1>
+<p>판정 표기: 일치(재계산·검산이 맞음), 약함(통계적으로 지지 부족), 조건부(가정 아래서만), 불일치(우리 계산·그림 읽기가 다름), 미검증(자료 없음).</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거(03 절)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>정책경사의 기대 엔트로피 변화는 이점과 중심 로그확률의 곱(점수 벡터 내적 가중)이다(정리 1, §3)</td>
+<td>일치(일차 근사, 한 걸음, 정확한 기댓값 기울기 가정)</td>
+<td>§3: 표 형태·선형 로짓에서 g·h, 이중 기댓값, 유한 차분 일치</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>표 형태 softmax에서 ΔH ∝ −E[π A L](따름정리 2, 명제 1)</td>
+<td>일치(정확). 따름정리 1의 가정은 표 형태에서 틀림</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>PPO 클립이 엔트로피 변화를 (1 ∓ ε)로 묶는다(정리 2)</td>
+<td>조건부: 증명은 맞지만 가정(모든 행동의 비율이 구역 안)을 PPO 클립이 강제하지 않음. 경계가 느슨해 붕괴와 모순되지 않음</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>DAPO·GSPO의 클립이 엔트로피를 암묵적으로 보존한다(§3)</td>
+<td>약함: 논증이고 증명 없음. DAPO가 32B에서 폭주(최대 3.3)하는 곡선이 있음. GSPO 600 토큰 기준은 서로 다른 양의 비교</td>
+<td>§4, §5</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>bf16 반올림이 관측 비율에 상향 편향을 주고 이는 ε_low &gt; ε_high 비대칭 클립과 같다(정리 3, §4.1)</td>
+<td>편향 식은 일치. 클립 비대칭으로의 함의는 불일치: 옌센 편향은 문턱 중앙을 옮기지 않고, 실제 효과는 격자 반올림이며</td>
+<td>log π</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>FP16 + 반올림 수정이 DAPO의 엔트로피를 붕괴에서 증가로 바꾼다(그림 3, 8)</td>
+<td>미검증(곡선 수치를 읽지 않음). 두 수정이 동시에 바뀐 조합이 있어 4조합 곡선이 필요</td>
+<td>§7.2</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>REPO-D = 엔트로피 보너스(A.7), 명제 3(ΔH_REPO)</td>
+<td>일치(정확, 오차 10⁻¹⁷). &quot;분산 감소 제어변수&quot; 서술은 미검증</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>REPO-R, ADAPO가 기준선(GRPO, DAPO)보다 점수가 높고 엔트로피가 안정적이다(§6.1, 그림 4–6, 표 1–4)</td>
+<td>약함: 16칸 중 12칸에서 점추정이 높지만 Holm 보정 후 유의 0개, AIME 차이는 1문제 이하. &quot;안정적&quot;은 AppWorld 8B에서만 맞고 32B, AIME에서는 ΔH +91–198%</td>
+<td>§2.2, §5.3</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>엔트로피 보존이 AIME 점수보다 AppWorld에서 더 중요하다(§6.2)</td>
+<td>미검증(인과 아님): 두 환경은 모델 상태, 예산(4K), 시험 크기가 다름. 저자 가설(Qwen3가 AIME에 과적합)은 검증 불가</td>
+<td>§2.1</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>누적 엔트로피가 시험 정확도와 양의 상관, 최종 엔트로피보다 정보량이 많다(그림 1, §6.2)</td>
+<td>약함: 상관의 대부분이 반복 번호(시계)의 상관과 같은 크기. 반복 통제 후 −0.01–0.49</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>RLOO(FP16 + 수정)가 AppWorld에서 79% TN / 71% TC로 SOTA(초록, §6.4)</td>
+<td>조건부: 표 2의 Best 열(3시드 최고)이고 평균은 0.77 ± 0.02, 0.61 ± 0.06. TC 71%는 평균보다 10%p 위</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>엔트로피를 지킨 정책이 순차 학습에서 더 잘 배운다(그림 7, §6.3)</td>
+<td>미검증(곡선 미읽음, 3시드 평균). GRPO 대 REPO/DAPO의 방향은 그림에서 보임</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2>이후 문헌과 후속</h2>
+<ul>
+<li>Cui 외(2025, arXiv:2505.22617)의 선행 결과와 같은 식을 유도했다는 점은 논문이 인용으로 밝힙니다. 새로운 부분은 일반 정책 형태(정리 1), 구현 수준 분석(§4), 두 제어기입니다.</li>
+<li>Xi 외(2025, arXiv:2510.18927, BAPO)는 적응형 비대칭 클립을 동시기에 제안했습니다(논문 5.2절이 인정). 직접 비교는 없습니다.</li>
+<li>이 분석 시점(2026-12)에서 REPO/ADAPO를 독립적으로 재현·반박한 문헌을 확인하지 못했습니다(웹 검색을 쓰지 않았고 arXiv API로 메타데이터만 확인). 인용 시 &quot;독립 재현 없음&quot;으로 적습니다.</li>
+</ul>
+<h2>점검하지 못한 것</h2>
+<ul>
+<li>공식 코드와 학습 로그가 없어 시드별 곡선, 제어기 ζ와 ε_high의 시간 궤적, 클립 분율을 볼 수 없었습니다.</li>
+<li>그림 2a, 3, 7, 8, 10의 곡선은 읽지 않았습니다(우선순위를 그림 4–6, 1에 둠).</li>
+<li>학회 판과 arXiv v1의 차이는 확인하지 못했습니다(OpenReview PDF를 받지 않음).</li>
+</ul>
+</section></body></html>
