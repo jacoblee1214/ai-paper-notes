@@ -1,0 +1,908 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Self-Distilled Reasoner 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Self-Distilled Reasoner (OPSD, arXiv:2601.18734) 분석 리포트</h1>
+<p class="meta">Zhao, Xie, Liu, Huang, Pang, Chen, Grover · ICML 2026 포스터 · 분석 판 arXiv v4 (v1–v3과 비교) · CC BY 4.0 · 표 재계산, 그림 점 판독, 식 검산, 공식 코드 정적 대조 · 분석일 2026-12-26 · 학습·모델 추론·설치·코드 실행·가중치와 데이터 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> 한 모델이 교사(문제 + 정답 풀이를 문맥으로 받음)와 학생(문제만)을 겸하고, 학생이 직접 표집한 1,024 토큰 궤적 위에서 토큰별 분포 발산(순방향 KL, 전체 어휘)을 줄이는 <strong>OPSD</strong>. 교사는 초기 정책에 고정, 점별 KL 클리핑으로 안정화합니다.</li>
+<li><strong>표 2는 1.7B에서만 격차가 잡음 밖입니다.</strong> 평균 이득 OPSD(step 100) − Base = +5.4(디코딩 잡음만 본 z 4.3), 4B +0.2, 8B +1.6. 4B·8B에서 OPSD − GRPO는 −1.3, −0.6(step 100) 또는 +0.9, +0.8(peak)로 모두 |z| &lt; 1.1이라 <strong>구분되지 않습니다</strong>. &quot;peak&quot; 행은 벤치마크마다 따로 고른 체크포인트라 실재하지 않는 평균이며 실제 최고 체크포인트보다 0.5–0.9점 높습니다. 모든 칸이 단일 학습 실행, 30문항입니다.</li>
+<li><strong>그림 3의 토큰 효율은 측정값이 아니라 명목 계산과 일치합니다.</strong> 가로축은 OPSD 스텝 x 32 x 1024, GRPO 스텝 x 32 x 8 x 1024와 0.1% 이내입니다. 따라서 그림의 비율은 8배이고 본문의 &quot;1024 대 8 x 16k&quot;(125배)는 상한 비입니다. 교사 순전파(참조 풀이가 든 문맥)는 어느 쪽에도 안 들어 있고, 넣으면 문항당 계산 대리량 비는 가정에 따라 2배–87배로 퍼집니다.</li>
+<li><strong>점별 클리핑은 &quot;크기 제한&quot;이 아니라 큰 항목의 기울기 소거입니다.</strong> 남는 기울기는 교사가 학생보다 낮게 보는 어휘 항목의 부분 교차엔트로피뿐이고(고정 배열 검산, 오차 0), 공식 코드의 τ는 0.05–1e-7로 설정마다 달라 방법의 정체가 달라지지만 논문에는 τ 값이 없습니다.</li>
+<li><strong>판본과 재평가가 이득의 크기를 흔듭니다.</strong> v1(큰 모델일수록 이득, 1.7B +1.6)이 v3·v4(1.7B +6.3)로 뒤집혔고 변경이 겹쳐 분리되지 않습니다. 제3자(OP²SD 저장소) 재평가는 1.7B에서 AIME24 이득을 +5.6으로 재현했지만 AIME25는 +3.0(논문 +7.2), HMMT25는 +2.2(논문 +6.1)였고, 교사 문맥을 <strong>다른 문항의 풀이</strong>로 바꿔도 이득이 유지된다고 보고했습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드는 하지 않았습니다.</strong> 계산은 모두 CPU 한 스레드 수 초, 최대 메모리 약 15 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC BY 4.0), 코드(README는 Apache-2.0, LICENSE 파일 없음), 학습 데이터(HF, 약 280 MB). 재현은 1.7B 기준 4 x H100에서 학습 약 15분, 체크포인트당 평가 30–50분(저장소 README)입니다.</li>
+</ul>
+<h2>그래프와 논문 그림</h2>
+<p><img src="figures/paper_fig1.png" alt="OPSD 개요" /></p>
+<p class="cap">논문 그림 1(CC BY 4.0). 한 모델에 두 문맥을 주어 교사와 학생을 만들고 학생의 온정책 궤적 위에서 토큰별 발산을 줄입니다.</p>
+<p><img src="figures/own_table2_noise.png" alt="표 2 평균과 잡음" /></p>
+<p class="cap">표 2 평균 열과 디코딩 잡음 95% 구간(OP²SD 재평가의 표준오차에서 환산). 점선은 표 5에서 계산한 실제 체크포인트 최고 평균.</p>
+<p><img src="figures/paper_fig3.png" alt="그림 3" /></p>
+<p class="cap">논문 그림 3(CC BY 4.0). 1.7B에서 OPSD 대 GRPO.</p>
+<p><img src="figures/own_token_axis.png" alt="가로축 산술과 비용 대리량" /></p>
+<p class="cap">왼쪽: 그림 3 가로축에서 읽은 값과 명목 계산. 오른쪽: 교사 순전파를 넣은 문항당 계산 대리량 비(교사 문맥의 참조 풀이 길이 S는 논문 미보고).</p>
+<p><img src="figures/paper_fig4.png" alt="그림 4" /></p>
+<p class="cap">논문 그림 4(CC BY 4.0). 점별 클리핑 유무(AIME24, 1.7B, 단일 실행).</p>
+<p><img src="figures/paper_fig5.png" alt="그림 5" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0). 학생 생성 길이 1024 대 4096.</p>
+<p><img src="figures/own_clip_length_diff.png" alt="그림 4, 5의 차이" /></p>
+<p class="cap">PDF 벡터에서 읽은 점의 차이와 디코딩 잡음 95% 구간(회색 띠).</p>
+<p><img src="figures/own_op2sd_gain.png" alt="제3자 재평가" /></p>
+<p class="cap">같은 레시피의 다른 학습 실행에서 이득 크기(Qwen3-1.7B 사고 모드).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Self-Distilled Reasoner (arXiv:2601.18734)</h1>
+<p>분석 판: arXiv v4(2026-11-20, 16쪽). 저자는 Zhao(UCLA, Meta 인턴 중 작업), Xie(HKU), Liu, Huang, Pang, Chen(Meta Superintelligence Labs), Grover(UCLA)입니다. 표지에 &quot;Proceedings of the 43rd ICML, PMLR 306, 2026&quot;이 인쇄되어 있습니다. 쪽·절·식·표 번호는 모두 이 PDF(v4) 기준입니다. 분석일 2026-12-26. 판 사이의 차이는 §5에 있습니다. <strong>판이 달라지면서 결론이 바뀌었으므로</strong> 인용할 때 판을 반드시 적어야 합니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>후학습 방법 셋의 약점(§1): RLVR(GRPO 등)은 문항당 여러 표본이 필요하고 보상이 희소하며 한 그룹이 전부 정답·전부 오답이면 기울기가 0입니다. SFT는 분포 불일치(노출 편향)가 있습니다. 증류는 밀집 신호를 주지만 보통 별도의 더 큰 교사가 필요합니다.</li>
+<li>질문(§1): &quot;한 모델이 자기 자신의 교사가 될 수 있는가&quot;. 가설은 <strong>정답 풀이를 읽고 합리화하는 일이 처음부터 푸는 일보다 쉽다</strong>(평가가 생성보다 쉽다는 Sun 외 2024, Naor 1996 인용)입니다.</li>
+<li>주장(초록, §6): 수학 추론 세 벤치마크에서 SFT보다 낫고 GRPO와 같거나 높으며, GRPO보다 토큰 효율이 좋다.</li>
+</ul>
+<h2>2. 방법</h2>
+<p>한 모델 p_θ에 문맥만 다르게 줘서 교사와 학생을 만듭니다(§3.2).</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정의</td>
+<td>교사 p_T(·|x, y*) = p_θ(·|x, y*), 학생 p_S(·|x) = p_θ(·|x). y*는 정답 풀이(특권 정보). 교사는 토큰을 생성하지 않고 <strong>학생 궤적을 한 번의 순전파로 채점</strong>만 함(그림 2 설명)</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>식 1, 6, 8</td>
+<td>L(θ) = E_{(x,y*)} E_{ŷ~p_S} (1/|ŷ|) Σ_n D(p_T(·|x,y*,ŷ_&lt;n) ‖ p_S(·|x,ŷ_&lt;n)). 기울기는 학생 로짓으로만 흐름</td>
+<td>§1, §3.2</td>
+</tr>
+<tr>
+<td>식 7</td>
+<td>JSD_β = β KL(p_T‖m) + (1−β) KL(p_S‖m), m = β p_T + (1−β) p_S</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>점별 클리핑</td>
+<td>ℓ_{n,v} = p_T(v) f(p_S(v)/p_T(v))를 어휘 항목마다 min(ℓ, τ)로 자른 뒤 합산: D_clip = (1/|ŷ|) Σ_n Σ_v min(ℓ_{n,v}, τ). 근거는 &quot;문체 토큰이 수학 토큰보다 KL이 크다&quot;(표 6)</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>식 9</td>
+<td>대안: 표집 토큰 목적. A_n = log p_T(ŷ_n) − log p_S(ŷ_n)를 상수로 보고 −E[(1/|ŷ|) Σ A_n log p_S(ŷ_n)]</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>알고리즘 1</td>
+<td>문항 하나당 응답 1개 표집, 문항별 평균 후 배치 평균</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>부록 D</td>
+<td>식 9는 토큰 보상 r_n = log p_T − log p_S를 쓰는 밀집 보상 정책경사. STaR는 시퀀스 수준 이진 보상 정책경사</td>
+<td>부록 D</td>
+</tr>
+</tbody>
+</table>
+<p>실험에서 고르는 것들(§3–4, 부록 B):</p>
+<ul>
+<li>교사는 <strong>초기 정책에 고정</strong>(학습 중인 정책이 아님). LoRA 어댑터로 구현(§4.1).</li>
+<li>학생 생성은 사고 모드 끔(TM-off), 교사 프롬프트는 사고 모드 켬(TM-on)(표 6이 근거). 학생 생성 길이 1024 토큰, 문항당 1 응답, 온도 1.1(표 7). 평가는 사고 모드 켬, 최대 38,912 토큰, 온도 1.0, 문항당 12표본(표 9).</li>
+<li>목적: 전체 어휘 로짓 증류, 순방향 KL(표 3). 클리핑 τ는 <strong>논문에 값이 없음</strong>(부록 B: &quot;τ는 튜닝하지 않았다&quot;). 공식 코드의 값은 04 D2에 있음.</li>
+<li>데이터: OpenThoughts의 수학 부분집합에서 최대 3만 문항(풀이 포함). 학습 100 스텝, 유효 배치 32 → 문항 3,200개를 한 번씩 봄(표 7).</li>
+<li>모델: Qwen3 1.7B, 4B, 8B(&quot;instruct-tuned versions&quot;라고 쓰였으나 저자 답변은 Qwen/Qwen3-{1.7B,4B,8B}, 04 D9). LoRA r=64, α=128, 학습률 5e-6(표 7).</li>
+<li>기준선: SFT(같은 데이터, 같은 샘플 수), GRPO(문항당 8 롤아웃, 최대 길이 16,000, 온도 1.2, 500 스텝, KL 계수 0)(§4.1, 표 7, 8).</li>
+</ul>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>세 규모 x 세 벤치마크(AIME24, AIME25, HMMT25) Avg@12. 행: Base, SFT, GRPO(peak, 500 스텝 안), OPSD(step 100), OPSD(peak, 100 스텝 안)</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>그림 3</td>
+<td>Qwen3-1.7B에서 OPSD 대 GRPO. 스텝별 정확도, 평균 정확도 대 <strong>생성 토큰</strong>, GRPO의 &quot;보상 표준편차 0&quot; 비율</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>발산 목적: 순방향 KL, 역방향 KL, JSD(β=0.5). AIME25, 1.7B, step 50·100</td>
+<td>§4.3.1</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>학생·교사 사고 모드 네 조합별, 범주(문체, 수학, 기타)별 토큰당 평균 KL. 10문항 평균</td>
+<td>§4.3.2, 부록 B</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>점별 클리핑 유무. AIME24, 1.7B</td>
+<td>§4.3.3</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>학생 생성 길이 1024 대 4096. AIME24·AIME25, 1.7B</td>
+<td>§4.3.4</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>전체 어휘 대 표집 토큰 목적. 4B, 생성 2048, <strong>pass@8</strong>, AIME25·HMMT25</td>
+<td>§4.3.5</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>OPSD 25스텝 간격 전체 결과(부록 B)</td>
+<td>부록 B</td>
+</tr>
+</tbody>
+</table>
+<p>본문 서술의 핵심 주장:</p>
+<ul>
+<li>&quot;OPSD는 모든 설정에서 GRPO와 같거나 이긴다&quot;(§4.2). 표 2는 OPSD(peak)와 GRPO(peak)를 비교한 것입니다.</li>
+<li>&quot;문항당 롤아웃 1개, 1024 토큰이면 되는데 GRPO는 롤아웃 8개 x 16k 토큰이 필요하다&quot;(§4.2). 그림 3의 가로축은 생성 토큰 수입니다.</li>
+<li>&quot;GRPO는 보상 다양성 붕괴로 정체한다. 100 스텝 안에 배치의 절반 이상이 보상 표준편차 0이다&quot;(그림 3 설명).</li>
+<li>&quot;점별 클리핑이 학습을 안정시킨다&quot;(그림 4), &quot;순방향 KL이 가장 좋다&quot;(표 3), &quot;TM-off 학생 / TM-on 교사 조합이 수학 토큰에서 KL이 가장 크다&quot;(표 6), &quot;전체 어휘 목적이 표집 토큰 목적보다 낫다&quot;(표 4).</li>
+</ul>
+<h2>4. 한계(저자가 적은 것과 안 적은 것)</h2>
+<p>저자가 적은 것(부록 A): 8B까지만 실험, 정답 검증 신호를 쓰지 않음, 문제가 모델의 이해 한계를 넘으면 교사가 의미 있는 감독을 못 함(커리큘럼 필요). 부록 B: &quot;100 스텝을 넘기면 성능 붕괴가 날 수 있다&quot;.</p>
+<p>적지 않았고 이 분석(03, 04)에서 확인한 것:</p>
+<ul>
+<li>모든 칸이 <strong>단일 학습 실행</strong>이고 벤치마크는 30문항입니다. 표 2의 격차 대부분이 디코딩 잡음 구간 안입니다(03 §3).</li>
+<li>표 2의 &quot;peak&quot;는 <strong>칸별(벤치마크별)로 테스트 점수를 보고 고른 체크포인트</strong>이고, 그 행의 평균은 실제로 존재하는 어떤 체크포인트의 평균도 아닙니다(03 §2).</li>
+<li>그림 3의 가로축은 측정 길이가 아니라 <strong>명목 토큰</strong>(스텝 x 문항 x 롤아웃 x 1024)과 0.1% 이내로 일치합니다. GRPO도 완성당 1024로 센 값입니다(03 §4).</li>
+<li>토큰 효율 계산에 교사 순전파(참조 풀이가 든 긴 문맥)가 들어 있지 않습니다(03 §4).</li>
+<li>SFT 기준선은 프롬프트까지 포함한 전체 시퀀스 손실로 학습했습니다(저자 확인, 04 D8).</li>
+<li>학습 중 학생 생성이 사고 모드 끔·1024 토큰인데 평가는 사고 모드 켬·38k 토큰입니다. 이 형식 이동이 이득을 설명하는지는 검증되지 않았습니다.</li>
+</ul>
+<h2>5. 판본별 차이(분석에 중요)</h2>
+<p>arXiv 판 이력(abs 페이지 2026-12-26 확인): v1 2026-01-26, v2 2026-03-05, v3 2026-03-20, v4 2026-11-20. v1, v2, v3 PDF를 받아 표 2와 설정 문장을 v4와 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>평가</th>
+<th>벤치마크</th>
+<th>목적·학습 설정</th>
+<th>결론 문장</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1 (13쪽)</td>
+<td>average@16, 온도 1.2, 38k</td>
+<td>AIME24, AIME25, HMMT25, AMO-Bench</td>
+<td>JSD β=0.5, 학습률 1e-5, 워밍업·코사인</td>
+<td>&quot;1.7B에서는 GRPO 대비 이득이 제한적이고 4B, 8B로 갈수록 커진다&quot;(모델 능력이 커야 한다는 가설과 일치)</td>
+</tr>
+<tr>
+<td>v2 (15쪽)</td>
+<td>average@16, 온도 1.0</td>
+<td>같음</td>
+<td>체크포인트를 100스텝마다 1500스텝까지 평가해 최고값</td>
+<td>&quot;OPSD는 GRPO와 맞먹지만 유의하게 이기지는 못하고, 학습 효율이 우월하다&quot;</td>
+</tr>
+<tr>
+<td>v3 (15쪽)</td>
+<td>Avg@12, 온도 1.0</td>
+<td>AMO-Bench 삭제, 세 벤치마크</td>
+<td>순방향 KL, 점별 클리핑 추가, 실험 재수행(저장소 README 2026-03-18: 챗 템플릿·zero2 버그 수정 후 재실행)</td>
+<td>이득이 1.7B에서 가장 크고, 4B·8B는 작음(수치는 v4와 같음)</td>
+</tr>
+<tr>
+<td>v4 (16쪽)</td>
+<td>같음</td>
+<td>같음</td>
+<td>표 2에 <strong>OPSD(step 100) 행 추가</strong>, 부록 표 5(25스텝 간격 전체) 추가</td>
+<td>v3와 같은 표 수치. &quot;OPSD는 체크포인트를 20스텝마다 평가&quot;(v3)가 &quot;25스텝마다&quot;(v4)로 바뀜</td>
+</tr>
+</tbody>
+</table>
+<p>v1과 v4의 표 2를 같은 기준(평균 열, 기준 대비 OPSD, GRPO 이득)으로 비교하면 모델 규모에 따른 패턴이 뒤집힙니다(03 §8: v1 1.7B OPSD +1.6, GRPO +1.7; v4 1.7B OPSD +6.3, GRPO +0.6). 모델·데이터·알고리즘 골격은 같고 템플릿 버그 수정, 목적(β=0.5 → 순방향 KL), 클리핑 추가, 학습률(1e-5 → 5e-6), 평가 설정이 함께 바뀌어 <strong>어느 변경이 이득을 만들었는지는 분리되지 않았습니다</strong>. 이 분석은 v4를 따릅니다.</p>
+<h2>6. 주장과 근거 위치 (인용 카드의 재료)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OPSD가 SFT보다 낫다</td>
+<td>표 2</td>
+<td>SFT는 전체 시퀀스 손실, 사고 모드 평가와 형식 불일치(D8)</td>
+</tr>
+<tr>
+<td>OPSD ≥ GRPO</td>
+<td>표 2</td>
+<td>peak 대 peak, 1.7B만 격차가 잡음 밖(03 §3)</td>
+</tr>
+<tr>
+<td>토큰 효율</td>
+<td>그림 3, §4.2 본문</td>
+<td>가로축 명목값, 교사 비용 미포함(03 §4)</td>
+</tr>
+<tr>
+<td>점별 클리핑이 안정화</td>
+<td>그림 4, 표 6</td>
+<td>단일 실행, AIME24 한 벤치마크(03 §7)</td>
+</tr>
+<tr>
+<td>순방향 KL이 최선</td>
+<td>표 3</td>
+<td>AIME25 30문항, 단일 실행(03 §6)</td>
+</tr>
+<tr>
+<td>문체 토큰의 KL이 수학 토큰보다 큼</td>
+<td>표 6</td>
+<td>범주별 평균, 10문항, 범주 빈도 없음(03 §6)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 계보</h2>
+<ol>
+<li><strong>지식 증류와 온정책 증류.</strong> Hinton 외(2015)의 소프트 라벨 증류 → 시퀀스 수준 증류(Kim &amp; Rush 2016) → 학생 자신의 표본 위에서 교사 분포를 맞추는 GKD(Agarwal 외 2024, ICLR; 일반화 JSD, 온정책 비율 λ), 교사-학생 번갈아 표집 SKD(Xu 외 2024a), MiniLLM(Gu 외 2024, 역방향 KL), 그리고 Thinking Machines의 &quot;On-policy distillation&quot; 블로그(Lu &amp; Lab 2025, 표집 토큰 역방향 KL을 보상으로 쓰는 정책경사). 이 논문의 식 6은 GKD의 목적과 같고 구현은 TRL의 GOLD 트레이너 위에 있습니다(공식 README). OPSD의 새 부분은 <strong>교사를 별도 모델이 아니라 같은 모델에 정답 풀이를 문맥으로 준 것</strong>입니다.</li>
+<li><strong>자기 증류, 문맥 증류.</strong> Snell 외(2022) &quot;Learning by distilling context&quot;는 같은 모델에 특권 문맥을 준 교사로 문맥 없는 학생을 SFT(오프폴리시, 이산 토큰). Qi 외(2025) &quot;In-context editing&quot;은 온폴리시 소프트 증류를 지식 편집에서 함. STaR(Zelikman 외 2022), ReST(Gulcehre 외 2023)는 정답으로 필터한 자기 생성 풀이에 SFT(하드 증류). 논문 §5가 이 계열과의 차이를 &quot;온정책, 소프트, 추론 과제&quot;로 적습니다.</li>
+<li><strong>동시기 연구.</strong> SDPO(Hübotter 외 2026, arXiv:2601.20802: 환경 피드백을 특권 정보로), SDFT(Shenfeld 외 2026, arXiv:2601.19897: 연속 학습). 논문이 인용만 했고 이 분석은 두 논문 본문을 읽지 않았습니다.</li>
+<li><strong>후속 비판·변형.</strong> (a) <code>../self_distilled_rlvr/</code>(arXiv:2604.03128, <strong>이름만 비슷한 다른 논문</strong>): OPSD의 목적이 교사만 특권 정보를 보기 때문에 θ와 무관한 상호정보량 항을 가져 ill-posed라고 주장하고, 교사 신호를 이점의 크기에만 쓰는 RLSD를 제안. 이 분석의 04 C6이 연결됩니다. (b) OP²SD(MBZUAI-reasoninglab/OP2SD 저장소): 교사의 특권 정보를 <strong>같은 문항의 정답 풀이가 아니라 다른 문항의 풀이</strong>로 바꿔도 OPSD와 같은 정확도 이득이 난다고 보고(저장소 README, 04 C3).</li>
+<li><strong>RLVR 기준선 계보.</strong> GRPO(Shao 외 2024) → DeepSeek-R1(<code>../deepseek_r1/</code>) → DAPO(<code>../dapo/</code>) → Dr. GRPO(<code>../dr_grpo/</code>), 엔트로피 붕괴(<code>../entropy_preserving_rl/</code>). 이 논문의 GRPO 기준선은 TRL의 <code>loss_type grpo</code>, <code>scale_rewards group</code>, KL 0(공식 스크립트)이며 DAPO식 클립 상향, 동적 표집, 토큰 단위 손실을 쓰지 않았습니다(04 D6).</li>
+</ol>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>온정책 표집 + 교사 분포 매칭</td>
+<td>GKD(Agarwal 외 2024), Lu &amp; Lab(2025)</td>
+<td>교사를 같은 모델로 대체</td>
+</tr>
+<tr>
+<td>일반화 JSD(β)</td>
+<td>GKD</td>
+<td>순방향 KL을 최종 선택, β 규약은 04 D1</td>
+</tr>
+<tr>
+<td>특권 정보를 문맥으로 주는 같은 모델 교사</td>
+<td>문맥 증류(Snell 외 2022), SDPO·SDFT(동시기)</td>
+<td>추론 과제 + 온정책</td>
+</tr>
+<tr>
+<td>정답 풀이를 이용한 감독</td>
+<td>SFT, STaR</td>
+<td>토큰 수준 소프트 신호</td>
+</tr>
+<tr>
+<td>교사 고정(초기 정책)</td>
+<td>일반적 자기 훈련의 안정화 관행</td>
+<td>LoRA 어댑터 비활성화로 구현(04 D4)</td>
+</tr>
+<tr>
+<td>점별 KL 클리핑</td>
+<td>이 논문</td>
+<td>τ 값 비공개(코드에만), 기울기 소거 효과(04 D2)</td>
+</tr>
+<tr>
+<td>평가 지표 Avg@k, 벤치마크</td>
+<td>Qwen3 보고서 설정</td>
+<td>12표본, 사고 모드</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과의 관계</h2>
+<ul>
+<li><strong>GRPO/RLVR:</strong> 이 논문의 대조군. 신호가 이진 정답 보상인 반면 OPSD는 정답을 문맥으로 쓰고 <strong>정답 검증을 하지 않습니다</strong>(부록 A). 즉 OPSD의 학습 신호에는 &quot;학생의 최종 답이 맞았는가&quot;가 들어가지 않고, 교사가 정답 풀이를 본 분포로 학생을 끌어당길 뿐입니다.</li>
+<li><strong>SFT:</strong> 같은 정답 풀이를 직접 모방. 이 논문의 SFT는 프롬프트까지 손실에 넣었고 풀이가 간결해 사고 모드 평가에서 길이가 짧아짐(저자 설명).</li>
+<li><strong>외부 교사 온정책 증류(GKD, MiniLLM, Qwen3 보고서의 강-약 증류):</strong> 교사가 더 큰 모델이라 지식이 늘어남. OPSD는 <strong>모델에 없던 지식이 들어오지 않으므로</strong> 이득은 &quot;이미 가진 능력의 끌어냄·형식 정렬&quot;에 가깝다는 해석이 가능합니다(이 분석의 가설이며 OP²SD 결과가 이를 거들지만 직접 검증은 아님, 04 C3).</li>
+<li><strong>DAgger류 모방(Ross 외 2011):</strong> 논문이 비유로 인용. 교사가 항상 같은 정책이 아니라 특권 정보가 있다는 점에서 로봇의 teacher-student(특권 정보 교사)와 구조가 같습니다.</li>
+</ul>
+<h2>4. 이 저장소·이웃 저장소 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../self_distilled_rlvr/</code></td>
+<td>이름만 비슷한 다른 논문. OPSD를 비판 대상으로 삼고 RLSD를 제안. 이 분석의 단일 실행·체크포인트 선택 점검과 같은 틀</td>
+</tr>
+<tr>
+<td><code>../dapo/</code>, <code>../dr_grpo/</code></td>
+<td>GRPO 기준선의 변종. 이 논문은 DAPO·Dr. GRPO의 보정이 없는 GRPO와 비교함</td>
+</tr>
+<tr>
+<td><code>../entropy_preserving_rl/</code></td>
+<td>GRPO의 엔트로피 붕괴. 이 논문은 &quot;보상 다양성 붕괴&quot;를 그림 3 우측으로 보임(단위 불명, 03 §5)</td>
+</tr>
+<tr>
+<td><code>../negative_only_po/</code></td>
+<td>음성 표본 중심 RLVR. 정답 검증 신호의 쓰임 비교</td>
+</tr>
+<tr>
+<td><code>../deepseek_r1/</code></td>
+<td>R1 계열 증류 서술(강한 교사로 작은 모델 증류)과 구분됨</td>
+</tr>
+<tr>
+<td><code>../kd_hinton/</code></td>
+<td>소프트 라벨 증류의 원형. 식 6의 D가 이 계열</td>
+</tr>
+<tr>
+<td><code>../dmd/</code>, <code>../progressive_distillation/</code></td>
+<td>확산 모델 증류. 역방향 KL 구조(DMD) 대 순방향 KL(이 논문의 선택)의 대비를 볼 수 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/siyan-zhao/OPSD. 스타 749, 마지막 push 2026-12-15(2026-12-26 <code>gh api</code>), HEAD 79613d8(clone 372 KB, 실행 안 함)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>README에 Apache-2.0이라고 적혀 있으나 저장소 트리에 LICENSE 파일이 없고 GitHub가 라이선스를 인식하지 못함(이슈 #36 &quot;License Unclear&quot;, 종료됨)</td>
+</tr>
+<tr>
+<td>구성</td>
+<td><code>opsd_trainer.py</code>(TRL GOLD 기반), <code>data_collator.py</code>, <code>opsd_train.py</code>, <code>sft_train.py</code>, <code>grpo_train.py</code>, <code>eval/evaluate_math.py</code>, 모델별 <code>scripts/</code></td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>HF <code>siyanzhao/Openthoughts_math_30k_opsd</code>(29,434행, parquet 2개 약 280 MB, 받지 않음). 열에 problem, solution, generated_token_count, correct 등</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>Qwen3-1.7B/4B/8B(저자 답변, 이슈 #28). 가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>ICML 2026 포스터(채택 &quot;Accept (regular)&quot;), PMLR v306 zhao26be, 쪽 162433, OpenReview Jpxfof0EaS</td>
+</tr>
+<tr>
+<td>블로그</td>
+<td>siyan-zhao.github.io/blog/2026/opsd/ (저장소 README가 가리킴, 읽지 않음)</td>
+</tr>
+<tr>
+<td>제3자 재평가</td>
+<td>MBZUAI-reasoninglab/OP2SD(README의 4 디코딩 시드 결과 표를 읽음, 04 C3)</td>
+</tr>
+<tr>
+<td>이슈</td>
+<td>최근 30개를 읽음. #17: 4B 스크립트로 학습한 step 100 결과 73.06%를 논문의 76.4(peak)와 비교해 재현 문의(논문의 같은 칸 step 100 값은 73.6, 04 D10). 그 밖에 학습 세부(#25, #33), 사고 모드(#10, #16, #18, #19, #34), 패딩(#30, #37), GRPO peak 선택(#26), SFT 손실(#32), 포인트별 클리핑(#24)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>모든 계산은 <code>analysis/recompute.py</code>(결과 <code>recompute_results.json</code>)와 <code>digitize_figures.py</code>(결과 <code>digitize_results.json</code>)가 합니다. 표의 인쇄값은 <code>recompute.py</code> 안의 상수이고, 그림 3–5의 점은 PDF 벡터 마커의 중심을 눈금 글자로 보정해 읽은 값입니다(인쇄 수치가 아님). 학습, 모델 추론, 합성 자료 시뮬레이션, 몬테카를로는 하지 않았고 기댓값은 수치 적분 또는 고정 배열의 닫힌 식입니다. 최대 메모리 12 MB, 각 수 초.</p>
+<h2>1. 표 2 · 표 5 정합</h2>
+<ul>
+<li><strong>평균 열:</strong> 표 2의 15개 행(5방법 x 3규모) 평균 열은 세 벤치마크 평균을 0.1로 반올림한 값과 모두 일치합니다(불일치 0).</li>
+<li><strong>표 5와 표 2:</strong> OPSD(step 100) 행은 표 5의 step 100과, OPSD(peak) 행은 표 5의 칸별 최댓값(25–100 스텝)과 9칸 모두 일치합니다. 표 3의 순방향 KL(step 50 43.9, step 100 41.1)과 표 5의 1.7B AIME25도 같고, 그림 3의 OPSD 곡선 15점도 표 5와 같습니다.</li>
+<li><strong>1/360 격자:</strong> 문항 30 x 표본 12 = 360이므로 Avg@12는 k/360(0.2778점 간격) 값이어야 합니다. 표 2·5의 90개 칸 중 77개가 격자 위에 있고(무작위 값이 0.1 반올림 후 격자와 맞을 확률은 약 36%) <strong>13개가 격자에서 0.1–0.2점 벗어납니다</strong>(표 5의 기준 열 2칸은 표 2와 같은 값의 중복): SFT 행 8칸(8B AIME24 72.3 등), 4B Base AIME24 74.9, 1.7B Base AIME24 51.5, 1.7B GRPO HMMT25 23.7 등. 일부 실행의 분모가 360이 아니었을 가능성(결측 표본 제외, 표본 수 차이)이 있으나 원인은 모릅니다. 영향은 0.2점 이하라 결론에는 쓰지 않고 기록만 합니다(저자 문의 항목).</li>
+<li>표 5의 4B HMMT25는 Base, step 25, step 50이 모두 42.2로 같습니다(42.22 = 152/360에 해당). 가능한 일이지만 눈에 띕니다.</li>
+</ul>
+<h2>2. &quot;peak&quot; 행과 체크포인트 선택</h2>
+<p>표 2의 OPSD(peak)는 <strong>벤치마크마다 따로 최댓값 체크포인트를 고른 값</strong>입니다. 그래서 그 행의 평균은 실존하는 체크포인트의 평균이 아닙니다.</p>
+<table>
+<thead>
+<tr>
+<th>규모</th>
+<th>OPSD(step 100) 평균</th>
+<th>OPSD(peak) 평균</th>
+<th>표 5에서 실제 체크포인트 최고 평균</th>
+<th>peak 행이 더하는 값</th>
+<th>peak 체크포인트(AIME24, AIME25, HMMT25)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.7B</td>
+<td>42.5</td>
+<td>43.4</td>
+<td>42.5 (step 100)</td>
+<td>+0.9</td>
+<td>100, 50, 100</td>
+</tr>
+<tr>
+<td>4B</td>
+<td>61.4</td>
+<td>63.6</td>
+<td>62.8 (step 75)</td>
+<td>+0.8</td>
+<td>25, 50, 75</td>
+</tr>
+<tr>
+<td>8B</td>
+<td>63.4</td>
+<td>64.8</td>
+<td>64.3 (step 75)</td>
+<td>+0.5</td>
+<td>100, 75, 75</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>참 변화가 없고 디코딩 잡음(§3)만 있다고 할 때, 칸별 최댓값 선택이 더하는 기대 상승은 체크포인트 4개면 표준편차의 1.03배(약 +1.6점), GRPO가 7–8개를 봤다고 가정하면 1.42배(약 +2.2점)입니다(표준정규 k개 최댓값의 기댓값을 수치 적분). 표 2는 OPSD는 4개 체크포인트, GRPO는 500스텝 안의 여러 체크포인트에서 최댓값을 골랐다고 적습니다. 저자 답변(저장소 이슈 #26)에 따르면 GRPO는 50, 75, 100 등을 평가해 &quot;작은 모델은 초기 스텝을 주로 보고&quot;했습니다. <strong>두 행의 선택 폭이 다르고 둘 다 테스트 점수로 고름</strong>.</li>
+<li>4B에서 OPSD의 step 100 평균은 61.4로 기준 모델 61.2와 사실상 같고(+0.2), AIME24는 73.6으로 기준(74.9)보다 낮습니다. &quot;기준 대비 이득&quot;은 peak 행에서만 +2.4입니다.</li>
+<li>v4가 step 100 행을 추가한 것은 이 문제에 대한 개선입니다(v3까지는 peak 행뿐).</li>
+<li><strong>그림 3의 GRPO 곡선은 표 2의 GRPO(peak)보다 높습니다(1.7B).</strong> 그림 3(GRPO, 25–100스텝)의 최댓값은 AIME24 52.2, AIME25 38.3, HMMT25 25.8(평균 38.8)인데 표 2의 GRPO(peak)는 51.1, 38.3, 23.7(평균 37.7)로 AIME24는 1.1, HMMT25는 2.1 낮습니다. 표 2가 &quot;500스텝 안의 peak&quot;라면 그림 3의 100스텝 안 값보다 낮을 수 없으므로, 두 곳이 서로 다른 실행이거나 표의 &quot;peak&quot; 정의가 다릅니다. 그림 3 값을 쓰면 1.7B의 OPSD(step 100) − GRPO는 +4.8이 아니라 +3.7입니다(여전히 잡음보다 큼).</li>
+</ul>
+<h2>3. 잡음 기준과 표 2 격차</h2>
+<p><strong>디코딩 잡음.</strong> 문항 30개, 12표본 평균의 표준오차는 문항별 정답률 p에 따라 √(Σ p(1−p)/12)/30이고 상한(p=0.5)은 2.6점입니다. 제3자 재평가(OP²SD 저장소, 4 디코딩 시드 x 12 = 48표본)가 보고한 표준오차는 0.63–0.94(평균 0.77)이므로 12표본 평균으로 환산하면 약 1.5점입니다. 이 값으로: 칸 하나의 차이 SE ≈ 2.2점, 세 벤치마크 평균의 SE ≈ 0.9점, 평균 차이의 SE ≈ 1.25점. <strong>이것은 디코딩 잡음만이고 학습 실행 간 분산(시드)은 포함하지 않습니다</strong>(논문의 모든 학습은 단일 실행).</p>
+<p>표 2의 격차와 z(평균 차이 / 1.25, 칸 차이 / 2.2):</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>1.7B 평균 차 (z)</th>
+<th>4B</th>
+<th>8B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OPSD(step 100) − Base</td>
+<td>+5.4 (4.3)</td>
+<td>+0.2 (0.2)</td>
+<td>+1.6 (1.3)</td>
+</tr>
+<tr>
+<td>OPSD(peak) − Base</td>
+<td>+6.3 (5.0)</td>
+<td>+2.4 (1.9)</td>
+<td>+3.0 (2.4)</td>
+</tr>
+<tr>
+<td>GRPO(peak) − Base</td>
+<td>+0.6 (0.5)</td>
+<td>+1.5 (1.2)</td>
+<td>+2.2 (1.8)</td>
+</tr>
+<tr>
+<td>OPSD(step 100) − GRPO(peak)</td>
+<td>+4.8 (3.8)</td>
+<td>−1.3 (−1.0)</td>
+<td>−0.6 (−0.5)</td>
+</tr>
+<tr>
+<td>OPSD(peak) − GRPO(peak)</td>
+<td>+5.7 (4.6)</td>
+<td>+0.9 (0.7)</td>
+<td>+0.8 (0.6)</td>
+</tr>
+<tr>
+<td>SFT − Base</td>
+<td>−1.3 (−1.0)</td>
+<td>−2.6 (−2.1)</td>
+<td>−2.0 (−1.6)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>1.7B만 격차가 잡음을 분명히 넘습니다</strong>(칸별 z 2.0–3.3, 평균 z 4–5). 4B와 8B에서 &quot;OPSD가 GRPO와 같거나 높다&quot;는 점추정이 같은 쪽이거나 (step 100 기준) 오히려 낮고 OPSD와 GRPO의 평균 차이는 모두 |z| &lt; 1.1입니다. &quot;같다&quot;는 말은 <strong>구분 못 한다</strong>는 뜻이지 &quot;이긴다&quot;가 아닙니다.</li>
+<li>4B·8B에서 OPSD(peak) − Base의 z는 1.9, 2.4로 선택 편향(§2의 +1.6점 안팎)을 빼면 0.6–1.1로 줄어듭니다.</li>
+<li>표 5의 체크포인트 간 표준편차(같은 학습 실행의 25, 50, 75, 100 스텝, 칸별 평균)는 1.7B 1.95, 4B 1.61, 8B 1.08점으로 위 디코딩 SE 1.5와 같은 크기입니다. 4B에서 step 25가 76.4(AIME24)였다가 50에서 72.5로 떨어지는 등의 등락은 학습 신호가 아니라 잡음일 수 있습니다.</li>
+<li>SFT가 기준보다 낮은 것은 4B AIME24(−4.7, z 2.2)와 AIME25(−4.1, z 1.9)에서만 약하게 지지됩니다.</li>
+</ul>
+<h2>4. 토큰 효율(그림 3, §4.2)</h2>
+<h3>4.1 그림 3 가로축 산술</h3>
+<p>그림 3의 &quot;Average&quot; 칸 가로축(생성 토큰, 10⁶)에서 읽은 점:</p>
+<ul>
+<li>OPSD: 0.820, 1.639, 2.458, 3.278. 25스텝 x 32 문항 x 1024 토큰 = 0.8192, … 3.2768과 <strong>최대 상대 오차 0.1%</strong>.</li>
+<li>GRPO: 6.558, 13.116, 19.674, 26.232. 스텝 x 32 x <strong>8 x 1024</strong> = 6.5536, 13.1072, 19.6608, 26.2144와 <strong>최대 상대 오차 0.07%</strong>.</li>
+</ul>
+<p>해석:</p>
+<ol>
+<li>두 곡선의 가로축이 모두 <strong>명목 토큰</strong>(스텝 x 문항 x 롤아웃 수 x 1024)과 일치합니다. OPSD 길이 1024는 상한이고 롤아웃이 EOS로 일찍 끝나면 실측은 더 짧아야 하는데, 읽은 값이 상한과 0.1%로 일치합니다. 실측이 상한에 이렇게 정확히 닿으려면 모든 응답이 정확히 1024 토큰에서 잘려야 합니다.</li>
+<li>GRPO도 1024로 셌습니다. 본문과 표 7은 GRPO 최대 길이를 16,000으로 적는데, 16,000 상한 명목이면 100스텝에 4억 개(그림의 가로축 최댓값 26 x 10⁶의 약 16배), 실측이면 평균 길이가 8,197 토큰(32 완성/스텝 가정) 또는 1,024.7 토큰(256 완성/스텝 가정)이어야 합니다. 후자는 상한 1024와 너무 정확히 같아 &quot;명목&quot; 쪽이 자연스럽고, 전자는 2^13에 0.05%로 일치하는 우연이어야 합니다.</li>
+<li>결론: **그림 3의 비율은 8배(=롤아웃 수)**이고, 본문의 &quot;1024 대 8 x 16k&quot;(상한 비 125배)와는 다른 양입니다. 실측 길이가 GRPO에서 1024보다 길다면 GRPO 비용이 과소평가된 것이라 주장의 방향(OPSD가 싸다)은 유지될 수 있지만 <strong>측정된 효율 비교는 아닙니다</strong>.</li>
+<li>&quot;같은 유효 배치 크기&quot;(캡션)의 의미: 표 7은 둘 다 32. 공개 GRPO 스크립트(4B, 에폭 2)는 GPU 8 x 배치 1 x 누적 4 = 32 <strong>완성</strong>이고 <code>num_generations 8</code>이면 TRL에서 문항 4개 x 8입니다. 그림 3이 이 설정이라면 GRPO는 100스텝에 문항 400개, OPSD는 3,200개를 봅니다. 그림 3의 가로축 산술은 GRPO가 256 완성/스텝(문항 32개 x 8)과도 맞습니다. 둘 중 어느 것인지는 논문과 공개 자료로 결정되지 않습니다(저자 문의 항목).</li>
+</ol>
+<h3>4.2 교사 순전파를 넣은 비용 대리량</h3>
+<p>OPSD 한 스텝에는 생성 토큰 수에 안 잡히는 계산이 있습니다: (a) 학생 학습(순전파+역전파+재계산), (b) <strong>교사 순전파: 문제 + 참조 풀이 + 전환 문구 + 학생 응답</strong> 전체. 단위를 &quot;토큰 하나의 순전파 = 1&quot;로 두고(역전파 2, 활성 재계산 1이면 학습 토큰 = 4) 문항당 대리량을 계산했습니다(프롬프트 P=150, 학생 생성 G=1024; 디코딩의 메모리 병목, 어텐션의 문맥 길이 항, LoRA 항은 무시).</p>
+<ul>
+<li>OPSD 한 문항: G + 4(P+G) + (P+S+G). S는 교사 문맥의 참조 풀이 길이이며 <strong>논문이 보고하지 않습니다</strong>. 공개 데이터는 <code>solution</code> 열(간결한 풀이로 보임, SFT가 짧아지는 이유로 저자가 든 것)과 <code>generated_token_count</code> 열을 갖습니다. 받아서 분포를 확인하지는 않았습니다(후속 확인 항목).</li>
+<li>GRPO 한 문항: 8 x [g + 4(P+g)] (g = 완성 평균 길이, 이전 정책 로그확률 재계산 등은 생략해 GRPO에 유리하게 잡음).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>S (참조 풀이 토큰)</th>
+<th>OPSD 문항당</th>
+<th>GRPO/OPSD, g=1024</th>
+<th>g=4,000</th>
+<th>g=8,000</th>
+<th>g=16,000</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>500</td>
+<td>7,394</td>
+<td>6.2</td>
+<td>22.3</td>
+<td>43.9</td>
+<td>87.2</td>
+</tr>
+<tr>
+<td>2,000</td>
+<td>8,894</td>
+<td>5.1</td>
+<td>18.5</td>
+<td>36.5</td>
+<td>72.5</td>
+</tr>
+<tr>
+<td>8,000</td>
+<td>14,894</td>
+<td>3.1</td>
+<td>11.1</td>
+<td>21.8</td>
+<td>43.3</td>
+</tr>
+<tr>
+<td>16,000</td>
+<td>22,894</td>
+<td>2.0</td>
+<td>7.2</td>
+<td>14.2</td>
+<td>28.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>교사 비용을 넣으면 g=1024로 센 그림 3의 8배보다 비용 비가 줄어듭니다(2–6배). 실측 길이가 길수록 커집니다. 따라서 &quot;OPSD가 계산을 덜 쓴다&quot;는 방향은 어느 가정에서도 유지되지만 <strong>크기는 S와 g에 따라 2배에서 80배 이상으로 퍼집니다</strong>.</li>
+<li>같은 스텝에서 소비 문항 수가 다를 수 있다는 점(§4.1 4)은 이 대리량에 반영하지 않았습니다. 문항당 비교와 스텝당 비교 중 무엇이 정당한지는 설정 확인 전까지 열려 있습니다.</li>
+<li>학습 중 OPSD가 사용한 시간(저장소 README: 1.7B 4 x H100에서 약 15분, 평가는 체크포인트당 30–50분)은 문항당 계산이 아니라 시간 기준 보고이며 GRPO 시간은 보고되지 않았습니다.</li>
+</ul>
+<h2>5. GRPO &quot;보상 표준편차 0 비율&quot;(그림 3 우측)</h2>
+<ul>
+<li>읽은 10개 점(스텝 10, 20, …, 100): 0.65, 0.55, 0.90, 0.60, 0.70, 0.65, 0.65, 0.95, 0.65, 0.70. 평균 0.70.</li>
+<li><strong>단위가 정의되지 않았습니다.</strong> y축은 &quot;Fraction of Batches&quot;이고 값이 모두 0.05의 배수라 점마다 20개(또는 20의 배수) 단위로 만든 비율입니다. 한 배치에 문항 4개 또는 32개가 들어 있다면 &quot;배치의 보상 표준편차 0&quot;은 문항별 그룹의 표준편차 0보다 훨씬 드물어야 하므로, 이 수치는 문항 그룹 단위일 가능성이 큽니다. 단위가 20이면 점 하나의 표준오차는 약 0.10이고, 10점 전체(200단위, 독립 가정)의 Wilson 95% 구간은 [0.63, 0.76]입니다.</li>
+<li>그림이 보이는 것은 &quot;GRPO 문항 그룹의 약 70%가 전부 정답이거나 전부 오답&quot;입니다. 전부 오답이 많다면 최대 길이 16,000에서 잘린 응답의 보상 처리(04 D6)가 원인일 수 있으나 논문에는 전부 정답과 전부 오답의 구분이 없습니다.</li>
+<li>이 수치는 &quot;GRPO의 엔트로피 붕괴/보상 다양성 붕괴&quot;를 직접 보이지 않습니다(엔트로피 곡선 없음). 같은 곡선에서 GRPO 정확도가 정체하는 것은 보이지만 원인 귀속은 서술일 뿐입니다.</li>
+</ul>
+<h2>6. 목적 비교(§4.3.1, §4.3.5, 표 3, 4, 6)와 식 7 검산</h2>
+<p><strong>식 7의 극한.</strong> 고정 배열(어휘 8) 한 쌍에서 JSD_β = β KL(p_T‖m) + (1−β) KL(p_S‖m)는 β=0과 β=1에서 정확히 0이고, β=10⁻⁶에서 JSD_β/β = 0.714861, KL(p_T‖p_S) = 0.714862, (1−β)=10⁻⁶에서 JSD_β/(1−β) = 0.643259, KL(p_S‖p_T) = 0.643260입니다. 즉 <strong>식 7을 문자 그대로 β=0, 1에 놓으면 손실이 0</strong>이고, 순방향·역방향 KL은 β→0, 1의 정규화된 극한입니다. 공식 코드는 β=0이면 순방향 KL(p_T‖p_S), β=1이면 역방향 KL(p_S‖p_T)를 직접 계산합니다(04 D1).</p>
+<p><strong>표 3(순방향 KL, 역방향 KL, JSD β=0.5).</strong> AIME25 30문항, 칸당 단일 실행입니다. 순방향 KL은 기준 대비 step 50에서 +7.2, step 100에서 +4.4(step 50에서 100으로 −2.8), 역방향 KL은 +0.8, −1.7, JSD는 +0.2, +2.3입니다. 순방향 − 역방향(step 100) = 6.1(z 2.8), 순방향 − JSD = 2.1(z 1.0)이므로 <strong>순방향이 역방향보다 낫다는 지지는 있고 JSD와의 차는 구분되지 않습니다</strong>. &quot;역방향 KL, JSD는 제한적이거나 음의 이득&quot;은 한 벤치마크 한 모델입니다.</p>
+<p><strong>표 4(전체 어휘 대 표집 토큰).</strong> pass@8, 4B, 생성 2048. 격차 AIME25 2.0, HMMT25 2.7점은 문항 0.6, 0.8개 분량입니다. 문항별 pass@8 분산의 상한(0.25)으로 SE ≤ 9.1점이고 격차 z는 0.2 이하(비짝)입니다. 문항별 자료가 없어 짝 검정은 못 합니다. 이 표는 <strong>다른 지표(pass@8), 다른 길이(2048), 다른 모델</strong>이라 주 결과(Avg@12, 1024)와도 직접 비교되지 않습니다. 결론 &quot;전체 어휘가 낫다&quot;는 점추정 방향일 뿐입니다.</p>
+<p><strong>표 6(범주별 토큰당 평균 KL).</strong> 선택된 조합(학생 TM-off, 교사 TM-on)의 문체/수학 KL 비는 1.7B 6.1, 4B 9.2, 8B 13.2(저장소 README의 &quot;6–15배&quot;와 맞음). 그러나: (a) 값은 범주별 <strong>토큰당 평균</strong>이고 범주 빈도가 없어 &quot;문체 토큰이 학습 신호를 지배한다&quot;는 손실 기여 비중은 계산할 수 없습니다. (b) 같은 행에서 &quot;Other&quot;가 수학의 1.8, 2.9, 4.2배라 수학 토큰이 가장 큰 KL을 갖는 범주도 아닙니다. (c) 10문항 평균이고 범주는 부록 C의 단어 목록(예: &quot;or&quot;, &quot;so&quot;, &quot;can&quot;, &quot;just&quot;가 문체)으로 나눈 것이라 분류가 거칩니다. (d) &quot;수학 토큰에서 KL이 가장 큰 조합을 택한다&quot;는 기준 자체가 &quot;그 조합이 좋은 학습 신호를 준다&quot;의 근거가 되는지 직접 검증되지 않았습니다. 이 기준으로 고른 조합이 최종 성능에서도 최선인지는 비교 실험이 없습니다(조합별 정확도 표가 없음).</p>
+<h2>7. 점별 클리핑(§3.2, 그림 4)과 생성 길이(그림 5)</h2>
+<h3>7.1 클리핑의 기울기 효과(식 검산)</h3>
+<p>점별 손실 ℓ_v = p_T(v) log(p_T(v)/p_S(v))를 min(ℓ_v, τ)로 자르면, 미분은 ℓ_v ≤ τ인 어휘 항목에서만 통과합니다(PyTorch <code>clamp(max=τ)</code>의 문서화된 역전파 규칙이며 이 분석은 torch를 실행하지 않았습니다). 고정 배열 8항목에서 학생 로짓에 대한 해석적 기울기를 유한 차분과 비교하고(오차 ≤ 1e-10), 남은 항목 집합 S에 대한 <strong>부분 교차엔트로피</strong> −Σ_{v∈S} p_T(v) log p_S(v)의 기울기와 정확히 같음을 확인했습니다(오차 0):</p>
+<table>
+<thead>
+<tr>
+<th>τ</th>
+<th>남는 항목</th>
+<th>손실값 (자르지 않은 KL 0.7149)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>큼</td>
+<td>8/8</td>
+<td>0.7149</td>
+</tr>
+<tr>
+<td>0.05</td>
+<td>6/8</td>
+<td>−0.0902</td>
+</tr>
+<tr>
+<td>0.01</td>
+<td>4/8</td>
+<td>−0.1848</td>
+</tr>
+<tr>
+<td>1e-7</td>
+<td>4/8</td>
+<td>−0.2248</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>ℓ_v &gt; 0은 p_T &gt; p_S인 항목, 즉 <strong>교사가 학생보다 더 높게 보는 토큰</strong>입니다. 작은 τ에서는 바로 그 항목들의 기울기가 사라지고(τ=0.01, 1e-7에서 남는 4개는 모두 p_T ≤ p_S), 남는 신호는 교사가 학생보다 낮게 보는 항목의 교차엔트로피뿐입니다. 이것은 &quot;이상치 크기를 낮춤&quot;이 아니라 <strong>큰 항목의 기울기를 0으로 만드는 것</strong>(저자 답변, 이슈 #24: &quot;교사가 학생보다 선호하는 어휘 항목을 자른다. 첫 토큰에서 학생이 'but', 'wait'를 쓰려 하고 교사는 'so'를 쓰려는 경우&quot;)과 같은 설명이고, 공식 README도 &quot;클리핑 시 손실이 음수가 될 수 있다&quot;고 적습니다.</li>
+<li>공식 코드의 τ는 스크립트에서 0.05(1.7B), 0.06(8B 사고 모드), 비사고 모드 README에서 1e-6, 1e-7입니다(논문에는 없음, 04 D2). τ가 1e-7이면 사실상 위 마지막 줄의 상태입니다. 논문이 &quot;클리핑은 안정화한다&quot;고만 말하는 방법이 설정에 따라 서로 다른 목적이 됩니다.</li>
+<li>이 분석은 이 목적이 좋은지 나쁜지를 판정하지 않습니다. 확인된 것은 (a) 논문 식과 코드가 같은 연산이라는 점, (b) 그 효과가 크기 제한이 아니라 기울기 소거이며 τ에 매우 민감하다는 점입니다.</li>
+</ul>
+<h3>7.2 그림 4(클리핑 유무)</h3>
+<p>읽은 값(AIME24, 1.7B, step 0, 25, 50, 75, 100): 클리핑 없음 51.5, 52.6, 50.3, 51.4, 49.2, 있음 51.5, 51.4, 52.8, 54.4, 57.2. 차이(있음 − 없음) 0, −1.2, +2.5, +3.0, +8.0. step 100의 차 8.0은 디코딩 SE 기준 z 3.7이고, 초반(25, 50)은 잡음 안입니다. 단일 실행, 한 벤치마크, 한 모델이며 &quot;붕괴를 완화&quot;는 마지막 한 점(step 100)의 차이에 크게 의존합니다. 클리핑 없는 곡선은 step 100에 기준(51.5)보다 −2.3으로 내려간 것으로 읽히지만 잡음 폭입니다.</p>
+<h3>7.3 그림 5(생성 길이 1024 대 4096)</h3>
+<p>AIME24(1.7B): 4096 − 1024 = +1.9, +5.8, +1.4, −1.6(step 25, 50, 75, 100). AIME25: −3.3, −4.5, +2.2, +0.6. 본문은 &quot;길이를 늘려도 일관된 개선이 없다&quot;입니다. AIME24에서는 4096이 3개 체크포인트에서 높고 step 50에서 최대 +5.8(z 2.7)이며, 이를 &quot;개선 없음&quot;으로 요약하기는 어렵습니다. 1024가 주 설정인 이유는 성능이 아니라 효율(저자 서술)로 읽는 편이 정확합니다. 4096 곡선의 AIME24 최고(58.6)는 표 2의 OPSD(peak) 57.2보다 높습니다.</p>
+<h2>8. 판본과 제3자 재평가</h2>
+<h3>8.1 v1 대 v4</h3>
+<p>표 2의 같은 기준(OPSD, GRPO의 기준 모델 대비 평균 이득, 단 v1은 AMO-Bench 포함 4벤치마크 평균, v4는 3벤치마크 평균):</p>
+<table>
+<thead>
+<tr>
+<th>규모</th>
+<th>v1 OPSD</th>
+<th>v1 GRPO</th>
+<th>v4 OPSD(peak)</th>
+<th>v4 GRPO(peak)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B</td>
+<td>+2.2</td>
+<td>+1.3</td>
+<td>+3.0</td>
+<td>+2.2</td>
+</tr>
+<tr>
+<td>4B</td>
+<td>+2.3</td>
+<td>+1.3</td>
+<td>+2.4</td>
+<td>+1.5</td>
+</tr>
+<tr>
+<td>1.7B</td>
+<td>+1.6</td>
+<td>+1.7</td>
+<td>+6.3</td>
+<td>+0.6</td>
+</tr>
+</tbody>
+</table>
+<p>v1은 &quot;큰 모델일수록 이득이 큼&quot;이고 v4는 &quot;작은 모델에서 이득이 가장 큼&quot;입니다. 변경 항목(챗 템플릿 버그 수정, 순방향 KL, 클리핑, 학습률 1e-5 → 5e-6, 평가 설정)이 겹쳐 있어 어느 것이 원인인지 분리되지 않습니다. 8B와 4B에서 v1과 v4의 OPSD 이득은 비슷하고(2.2–3.0), 바뀐 것은 사실상 1.7B입니다.</p>
+<h3>8.2 제3자 재평가(OP²SD 저장소 README, Qwen3-1.7B 사고 모드, 디코딩 시드 4개 평균, 학습은 각 1회)</h3>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>OP²SD의 Base → OPSD</th>
+<th>이득</th>
+<th>논문 표 5의 같은 스텝 이득</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AIME24 (step 100)</td>
+<td>49.86 → 55.42</td>
+<td>+5.56</td>
+<td>+5.7</td>
+</tr>
+<tr>
+<td>AIME25 (step 50)</td>
+<td>37.36 → 40.35</td>
+<td>+2.99</td>
+<td>+7.2</td>
+</tr>
+<tr>
+<td>HMMT25 (step 100)</td>
+<td>23.61 → 25.76</td>
+<td>+2.15</td>
+<td>+6.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>같은 레시피를 다시 학습·평가했을 때 AIME24의 이득은 거의 같지만(차 0.1) AIME25와 HMMT25의 이득은 절반 이하입니다(차 4.2, 4.0점, 이득 차이의 SE는 두 평가의 디코딩 SE를 합쳐 약 2.4이므로 1.6–1.7배). 두 학습 실행은 시드, 소프트웨어 버전, 하드웨어가 다를 수 있습니다. <strong>방향(이득 &gt; 0)은 재현되고 크기는 재현되지 않았습니다.</strong> 이는 학습 실행 간 분산이 디코딩 잡음보다 크다는 증거로 읽을 수 있고, §3의 z가 디코딩 잡음만 쓴다는 점에서 보수적이 아님을 뜻합니다.</li>
+<li>이 표는 제3자 README의 수치이며 이 분석이 재현한 것이 아닙니다(논문 판본, 소프트웨어 버전은 해당 저장소 기준).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조와 주장 검증</h1>
+<p>공식 코드: github.com/siyan-zhao/OPSD, 커밋 79613d8(&quot;Update README to include license and attribution&quot;), 2026-12-26에 <code>--depth 1</code>로 <code>repo/</code>(372 KB)에 clone해 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치·데이터 다운로드는 하지 않았습니다. README의 갱신 기록: 2026-03-03 최초 공개, <strong>2026-03-18 갱신</strong>(챗 템플릿 버그와 zero2 버그를 고쳐 실험을 다시 돌렸고 점별 클리핑 추가). 이 갱신이 논문 v3(2026-03-20)에 대응합니다. 읽은 파일: <code>opsd_trainer.py</code>(손실, 교사 문맥), <code>data_collator.py</code>, <code>opsd_train.py</code>, <code>grpo_train.py</code>, <code>sft_train.py</code>, <code>eval/evaluate_math.py</code>, <code>scripts/*.sh</code>, README. 이슈는 최근 30개 중 관련 8개의 본문과 답변을 읽었습니다.</p>
+<h2>1. 일치하는 것</h2>
+<ul>
+<li><strong>교사·학생 구성(§3.2, 그림 2):</strong> 같은 모델이고 교사 문맥에만 정답 풀이가 들어가며 <code>reason_first</code> 기본값이 False라 교사가 토큰을 생성하지 않고 학생 궤적을 순전파로 채점합니다(<code>opsd_train.py</code> 인자 정의, <code>compute_loss</code>). 학생은 <code>student_thinking=False</code>, 교사는 <code>teacher_thinking=True</code>가 기본입니다(수집기 기본값). 논문의 TM-off 학생 / TM-on 교사 설정과 같습니다.</li>
+<li><strong>고정 교사(§4.1):</strong> <code>fixed_teacher</code>는 LoRA 어댑터를 <code>disable_adapter()</code>로 끄고 교사 순전파를 합니다(= 초기 정책). PEFT 필수(코드가 검사).</li>
+<li><strong>그래디언트는 학생으로만:</strong> 교사 순전파는 <code>torch.no_grad()</code> 안에 있습니다.</li>
+<li><strong>전체 어휘 로짓 목적(식 6, 8):</strong> <code>generalized_jsd_loss</code>가 전체 어휘에서 계산하고(<code>top_k_loss=0</code>이면), 표집 토큰 정책경사 변형(식 9, <code>--use_tinker_loss</code>)도 있으며 이득을 <code>.detach()</code>합니다(식 9의 &quot;이점을 상수로&quot; 서술과 일치).</li>
+<li><strong>점별 클리핑(§3.2):</strong> <code>jsd.clamp(max=token_clip)</code>을 어휘 항목별로 적용한 뒤 합산합니다. 논문의 min(ℓ_{n,v}, τ)와 같은 연산.</li>
+<li><strong>하이퍼파라미터(표 7):</strong> 학습률 5e-6, LoRA r=64, α=128, 대상 모듈 7개, 최대 완성 길이 1024, 온도 1.1, 문항당 1 응답(<code>scripts/run_opsd_*.sh</code>). 유효 배치 32 = GPU 8 x 배치 2 x 누적 2(8B 스크립트), 4 x 4 x 2(1.7B 스크립트).</li>
+<li><strong>평가 설정(표 9):</strong> 온도 1.0, 최대 38,912 토큰, 12표본, 사고 모드, top-k 비활성(<code>eval/evaluate_math.py</code> 기본값, <code>val_n 12</code>). top-p는 사고 모드에서 자동 0.95(코드 653행), 표 9의 0.95와 일치. 채점은 <code>math_verify</code>.</li>
+</ul>
+<h2>2. 차이와 모호한 점 (D1–D12)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>중요도·메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 7 JSD_β. β=0일 때의 의미는 적지 않음. 표 3은 &quot;순방향 KL&quot;이라 부름</td>
+<td>β=0이면 <code>F.kl_div(student_logp, teacher_logp, log_target=True)</code> = KL(p_T‖p_S), β=1이면 KL(p_S‖p_T), 그 사이는 식 7</td>
+<td>식 7을 문자 그대로 β=0, 1에 놓으면 0(03 §6). 코드는 극한 형태를 직접 씀. 문서화 문제이고 동작은 의도와 같음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>클리핑 τ의 값은 <strong>논문 어디에도 없음</strong>(&quot;τ는 튜닝하지 않았다&quot;). 효과는 &quot;안정화&quot;</td>
+<td>기본 0.05, 스크립트 1.7B 0.05, 8B 사고 0.06, README 비사고 8B 1e-7, 4B 1e-6, 1.7B 1e-6</td>
+<td><strong>중요.</strong> clamp는 큰 항목의 기울기를 0으로 만듦(03 §7.1). τ=1e-7이면 교사가 더 높게 보는 항목의 기울기가 모두 사라짐. 저자 답변(이슈 #24)과 README는 &quot;손실이 음수가 될 수 있다&quot;고 적음. 논문 §3.2의 서술(&quot;논의에서 지배적인 문체 토큰을 억제&quot;)보다 τ에 더 민감한 연산</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>알고리즘 1: 문항별 (1/|ŷ|) 평균 후 배치 평균</td>
+<td><code>jsd.sum() / mask.sum()</code>: 배치 안 <strong>토큰 가중</strong> 평균</td>
+<td>응답 길이가 거의 같으면(상한 1024에 걸리면) 같음. 짧은 응답이 많으면 긴 응답에 가중이 더 감(Dr. GRPO가 짚은 정규화 편향과 같은 종류). 영향 크기는 응답 길이 분포를 보아야 앎</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>교사 프롬프트: &quot;참조 풀이 ... 이를 이해한 뒤 자신의 방식으로 풀어라&quot;(그림 2)</td>
+<td>수집기의 <code>transition_prompt</code>는 더 길고 &quot;베끼지 말고, 자기 말로 같은 답을 유도, 되돌아가도 좋다&quot;까지 지시. 프롬프트 전문이 논문 본문에 없음</td>
+<td>프롬프트가 신호를 좌우할 수 있음(후속 확인 항목). <code>reason_first=True</code>일 때 교사가 먼저 생성하는 변형이 있고 논문은 기본값만 서술</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 7: 온도 1.1. 표집의 top-p, top-k, 손실의 온도는 기술 없음</td>
+<td>스크립트: <code>top_p 0.95</code>, <code>top_k 20</code>. 손실은 <strong>학생·교사 로짓을 모두 온도 1.1로 나눈 분포</strong>에서 전체 어휘 계산</td>
+<td>표집은 잘린 분포(top-k 20, top-p 0.95)에서, 손실은 온도 1.1의 전체 분포에서 하므로 &quot;온정책&quot;이 엄밀하지 않고, 맞추는 목표가 T=1.1 분포. 평가는 T=1.0</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>GRPO 기준선: 문항당 8 롤아웃, 최대 길이 16,000, 온도 1.2, 500 스텝, β=0, 유효 배치 32</td>
+<td><code>scripts/run_grpo.sh</code>(Qwen3-4B, 에폭 2)는 GPU 8 x 배치 1 x 누적 4 = 32 <strong>완성</strong>, <code>num_generations 8</code>, <code>num_iterations 2</code>, TRL 기본 클립 0.2, <code>loss_type grpo</code>, <code>scale_rewards group</code>. 보상은 <code>\boxed{}</code> 추출 후 math_verify. 최대 길이 16,000에서 잘리면 boxed가 없어 보상 0. 프롬프트는 챗 템플릿 기본(Qwen3은 사고 모드 켬). 데이터는 같은 3만 문항의 99.3%(<code>train_test_split(test_size=0.007)</code>)</td>
+<td><strong>중요.</strong> (i) 유효 배치 32가 완성인지 문항인지: 이 스크립트라면 문항 4개 x 8이라 같은 스텝에서 OPSD(32문항)보다 적은 문항을 봄(03 §4.1). 그림 3의 설정이 이 스크립트와 같은지 불명. (ii) 16k에서 잘린 사고 응답의 보상 0이 &quot;보상 표준편차 0&quot; 비율을 키울 수 있음(근거는 코드 구조뿐, 측정 아님). (iii) DAPO식 보정(클립 상향, 동적 표집, 토큰 단위 손실)이 없는 기본 GRPO. (iv) GRPO는 사고 모드 학습, OPSD 학생은 비사고 1024 학습이라 형식이 다름</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>표 9: top-p 0.95, top-k −1</td>
+<td>코드는 사고 모드에서 top-p 자동 0.95, top-k −1. README의 평가 설정 문장은 &quot;top-p=none&quot;이라 적음</td>
+<td>코드와 표 9 일치, README만 불일치(경미). 벤치마크 출처: AIME24 <code>HuggingFaceH4/aime_2024</code>, AIME25 <code>yentinglin/aime_2025</code>, HMMT25 <code>MathArena/hmmt_feb_2025</code>(로드 코드). 문항 수는 실행해야 앎(전부 30으로 알려짐)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>SFT 기준선(표 8): 같은 데이터, 같은 샘플 수</td>
+<td><code>sft_train.py</code>는 <code>solution</code>을 assistant 내용으로 넣어 학습. 저자 답변(이슈 #32): <strong>프롬프트 토큰을 포함한 전체 시퀀스 손실</strong>로 학습, &quot;표 2의 점수는 이 동작으로 얻은 것&quot;</td>
+<td>응답만 손실에 넣는 일반 SFT와 다름. 저자는 간결한 풀이와 Qwen3 사고 모드의 불일치가 하락의 원인이라고 설명. SFT가 약한 기준선일 가능성</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§4.1: &quot;instruct-tuned versions&quot;의 Qwen3</td>
+<td>저자 답변(이슈 #28): 모델은 Qwen/Qwen3-1.7B, 4B, 8B. 평가 스크립트의 기본 모델 경로는 <code>Qwen3-4B-Instruct-2507</code>(다른 모델)</td>
+<td>&quot;Instruct&quot;라는 표현이 사고 모드를 갖는 Qwen3 하이브리드 모델과 혼동되기 쉬움. 표의 &quot;Base (Instruct)&quot;는 후학습된 하이브리드 모델</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>표 2는 단일 실행</td>
+<td>README: &quot;단일 시드 결과, 다중 시드 평가가 더 신뢰할 만하다&quot;(자인) 및 독립 4 디코딩 시드 평가로 OP²SD를 가리킴. 이슈 #17: 4B 스크립트로 학습한 사용자가 step 100에서 73.06%를 얻어 논문의 76.4(peak)와 비교하고 재현 문의. 논문의 같은 칸 step 100 값은 73.6</td>
+<td>이슈의 73.06은 step 100이므로 논문의 73.6과 0.5점 차이로 <strong>잡음 안</strong>. 문의가 비교한 76.4는 peak 값. 이 사례가 &quot;peak 열을 기준 점수로 읽는&quot; 오해의 예</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>부록 B: &quot;100 스텝을 넘기면 붕괴할 수 있다&quot;</td>
+<td>README 비사고 모드(학습·평가 모두 사고 끔, 다른 설정): 8B AIME24는 step 50 49.7 → 75: 45.3 → 100: 38.3(기준 26.4)로 하락, 4B는 150스텝까지 상승(23.1 → 32.8), 1.7B는 이득이 거의 없음</td>
+<td>체크포인트에 매우 민감하고 규모별로 양상이 다름. 논문 본문은 사고 모드만 보고하며 비사고 결과는 논문에 없음</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>코드 라이선스</td>
+<td>README는 Apache-2.0이라고 적고 저장소에 LICENSE 파일이 없음(이슈 #36, 종료)</td>
+<td>이 분석은 코드를 공개본에 넣지 않으므로 영향 없음. 인용·재사용 시 확인 필요</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장 검증 (C1–C8)</h2>
+<p>증거 수준은 (가) 이 분석이 재계산·정적 대조로 확인, (나) 공개된 제3자 자료, (다) 확인 못 함입니다.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>식 6의 구성(온정책 + 교사 분포 + 학생으로만 기울기)이 코드와 같다</td>
+<td>지지 (가)</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>OPSD가 1.7B에서 Base와 GRPO를 이긴다</td>
+<td>지지 (가): 격자 안 z 4–5(디코딩 잡음만), 단 단일 실행, <strong>다른 학습 실행(OP²SD)에서 이득이 AIME25·HMMT25에서 절반 이하</strong>(03 §8.2)</td>
+<td>03 §3, §8</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>정답 풀이(같은 문항)가 신호의 핵심이다(&quot;특권 정보를 합리화&quot;)</td>
+<td><strong>약함 (나)</strong>: OP²SD 저장소는 교사 문맥의 풀이를 <strong>다른 문항의 풀이</strong>로 바꿔도 정확도 이득이 같거나 더 크다고 보고(9개 조합 중 8개에서 OP²SD 점추정이 높음, 4 디코딩 시드, 단일 학습, 체크포인트 불일치 포함). 같은 문항 풀이가 필요하다는 가설과 맞지 않음. 단 1.7B는 사고 모드, 4B·8B는 비사고 모드 평가이고 학습은 조합마다 1회. 저장소 README만 읽었고 해당 논문 본문은 확인하지 못함</td>
+<td>OP²SD README</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>4B, 8B에서도 GRPO와 같거나 이긴다</td>
+<td>약함 (가): 점추정은 peak 대 peak에서 +0.8~0.9이나 z &lt; 1이고 step 100 기준으로는 −0.6~−1.3. &quot;구분되지 않음&quot;</td>
+<td>03 §2, §3</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>토큰 효율이 GRPO보다 좋다</td>
+<td>방향은 지지, 크기는 측정되지 않음 (가): 그림 3 가로축은 명목 토큰(8배), 본문의 125배는 상한 비, 교사 순전파 비용은 보고 안 됨, 문항 수/스텝이 다를 수 있음</td>
+<td>03 §4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>OPSD 목적이 ill-posed라 정보 누출이 난다(후속 비판, <code>../self_distilled_rlvr/</code>)</td>
+<td>이 분석은 판정하지 않음. 그 분석은 정리 1의 식은 성립하나 서술의 일부는 성립하지 않는다고 적음. OPSD 코드의 고정 교사와 점별 클리핑은 정보 누출의 영향을 줄이는 구현 선택일 수 있으나 검증하지 않음</td>
+<td><code>../self_distilled_rlvr/</code> 인용 카드</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>순방향 KL이 가장 좋고, 점별 클리핑이 붕괴를 막는다</td>
+<td>부분 지지 (가): 순방향 − 역방향 z 2.8, − JSD z 1.0, 클리핑은 step 100 한 점이 결정. 클리핑의 효과는 크기 제한이 아니라 큰 항목의 기울기 소거이며 τ(논문에 없음)에 민감(D2)</td>
+<td>03 §6–7</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>이득이 모델이 능력이 있어야 나타난다</td>
+<td>판본에 따라 반대: v1은 큰 모델에서 더 큼, v4는 1.7B에서 가장 큼. 4B step 100은 이득 0. <strong>일관된 주장이 아님</strong></td>
+<td>03 §8.1</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌·상황에서 확인하지 못한 것</h2>
+<ul>
+<li>OP²SD의 논문 본문, SDPO(arXiv:2601.20802), SDFT(arXiv:2601.19897), 저자 블로그는 읽지 않았습니다(웹 검색 0회, 저장소·API만 사용).</li>
+<li>GRPO 기준선의 체크포인트별 곡선과 그림 3 설정의 정확한 스크립트는 공개 자료에 없습니다(저자가 클러스터를 옮겨 접근할 수 없다고 이슈 #17에서 답함).</li>
+<li>학습 데이터의 <code>solution</code> 길이 분포(교사 문맥 S)는 데이터(약 280 MB)를 받지 않아 확인하지 못했습니다.</li>
+</ul>
+</section></body></html>
