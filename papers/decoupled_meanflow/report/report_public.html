@@ -1,0 +1,1087 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Decoupled MeanFlow 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Decoupled MeanFlow: Turning Flow Models into Flow Maps for Accelerated Sampling (arXiv:2510.24474) 분석 리포트</h1>
+<p class="meta">Lee, Yu, Shin (KAIST) · ICLR 2026 포스터 · 분석 판 arXiv v1 · CC BY-NC-ND 4.0 · 인쇄된 표 재계산 + 공식 코드 정적 대조(`kyungmnlee/dmf` 커밋 a6db0f6) · 분석일 2026-12-26 · 모델 학습·추론·시뮬레이션·설치·코드 실행·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> DiT/SiT를 앞 $d$블록(인코더, 시각 $t$ 조건)과 나머지(디코더와 마지막 층, 시각 $r$ 조건)로 나눠 $u_\theta=g(f(x_t,t),r)$로 씁니다. $r=t$에서 원래 flow 모델과 구성상 같은 함수라 파라미터를 바꾸지 않고 flow map이 되고($r$ 임베더 없음, MeanFlow보다 1.6M 적음), 그 위에 FM 워밍업 뒤 MeanFlow 손실을 더해 미세조정합니다. ImageNet 256에서 1-NFE FID 2.16, 4-NFE 1.51(표 3).</li>
+<li><strong>같은 에폭 MF 대비 개선은 견고합니다.</strong> 표 2는 8.8–17.5%(B/2, L/2, XL/2 모두 FID 변동계수 2% 가정에서 구별), 크기가 클수록 큽니다. 다만 200에폭 DMF 대 240에폭 MF는 B/2에서 1.5%라 구별되지 않습니다.</li>
+<li><strong>구조 자체의 효과는 분리되지 않았습니다.</strong> 표 1·2의 MF 대 DMF는 시간 분포, Cauchy 손실, FM 항, 학습 길이가 함께 다르고, 구조만 다른 유일한 쌍(표 5 첫 행 20.3 대 표 1 MF 20.6)은 1.5%입니다.</li>
+<li><strong>&quot;4-NFE가 flow 모델과 맞먹는다&quot;는 FID 1.51 대 1.37, 10% 높음입니다.</strong> &quot;100배 빠르다&quot;는 NFE 434 대 4 = 108.5배로 산술상 맞고 학습 비용은 들어 있지 않습니다. AYF-S 대비 &quot;outperform&quot;(512, 4-NFE)은 1.68 대 1.70이라 구별되지 않습니다. 본문 §4.2의 &quot;DMF-XL/2 1-step 3.10&quot;은 표 2의 2.83과 다릅니다.</li>
+<li><strong>공식 코드의 손실식이 논문과 다릅니다.</strong> <code>log_lv_loss</code>는 $\log(e^{-lv}m+0.01)+lv$로 $lv$에 대해 단조 증가이고(논문 식 6은 $\phi^*=\log L$에서 최소), 텐서 모양 때문에 $lv_i$가 표본 $i$의 오차가 아니라 배치 전체 오차와 짝지어집니다(정적 읽기). 공개 <code>generate.py</code>는 <code>--mode ctm</code>, <code>--mode sde</code>가 실행되지 않고, 흐름 모델 기준선 샘플러는 상태 갱신이 CFG 블록 안에 들어 있습니다.</li>
+<li><strong>CTM-$\gamma$ 샘플러(표 9)의 FID가 $\gamma=0.5$에서 31.7로 치솟는 것은 잡음 크기 부족으로 설명될 수 있습니다.</strong> 부록 C 식으로 전개하면 총 잡음이 $\sqrt{(1-\gamma)^2+\gamma^2},r$로 목표보다 작고(γ=0.5에서 29%), 부족 비율과 FID의 스피어먼 상관이 0.95(11점)입니다.</li>
+<li><strong>재현:</strong> 공개 체크포인트가 있으나(2.7 GB) 이 분석은 실행하지 않았습니다. 코드에 라이선스가 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 학습·추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드는 하지 않았습니다.</strong> 재계산은 CPU 한 스레드 수 초, 최대 메모리 약 12 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC BY-NC-ND 4.0), 코드(<code>kyungmnlee/dmf</code>, 라이선스 없음), 가중치(Hugging Face <code>kyungmnlee/DMF</code>, 각 2.7 GB). 가중치와 평가 통계는 받지 않았습니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_noise_band.png" alt="시드 잡음 구간" /></p>
+<p class="cap">인쇄된 표의 상대 개선율(점)과 학습 시드 변동계수 1%(진), 2%(연) 가정의 95% 구간. 두 구간을 모두 벗어난 개선만 구별됩니다.</p>
+<p><img src="figures/own_time_proposal.png" alt="시간 제안 분포" /></p>
+<p class="cap">부록 A.2 시간 제안 네 가지와 표 5의 1-스텝 FID. FID 순위는 간격 E[t-r]과 일치합니다(스피어먼 -1.0, 점 4개).</p>
+<p><img src="figures/own_loss_shape.png" alt="손실식" /></p>
+<p class="cap">논문 식 6은 $\phi=\log m$에서 최소, 코드의 log_lv_loss는 lv가 작을수록 단조 감소합니다.</p>
+<p><img src="figures/own_ctm_deficit.png" alt="CTM 잡음 부족" /></p>
+<p class="cap">표 9 FID(로그 축)와 CTM-γ 샘플러의 잡음 크기 부족 비율(부록 C 식, 코드 식).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Decoupled MeanFlow (arXiv:2510.24474)</h1>
+<p><em>Decoupled MeanFlow: Turning Flow Models into Flow Maps for Accelerated Sampling</em> (Kyungmin Lee, Sihyun Yu, Jinwoo Shin, KAIST). 분석 판은 arXiv v1(2025-10-28)이고 다른 판은 없습니다(arXiv API, 2026-12-26 확인). ICLR 2026 포스터입니다. 위치 표기는 논문 번호(식·표·그림·부록 절)입니다.</p>
+<h2>0. 한 문단 요약</h2>
+<p>DiT·SiT 같은 확산 트랜스포머를 앞 $d$개 블록(인코더 $f$)과 나머지 블록(디코더 $g$)으로 나누고, 인코더에는 현재 시각 $t$를, 디코더(와 마지막 층)에는 다음 시각 $r$의 임베딩을 조건으로 줍니다: $u_\theta(x_t,t,r)=g_\theta(f_\theta(x_t,t),r)$(§3.1). $r=t$이면 원래 속도 모델과 <strong>같은 함수</strong>이므로 사전학습된 flow 모델이 구조·파라미터 변경 없이 flow map이 됩니다(&quot;Your flow model is secretly a flow map&quot;). 이 위에 (i) 먼저 flow matching으로 학습하고 나중에 MeanFlow 손실을 더해 미세조정하는 2단계 학습, (ii) 모델 가이던스(MG), (iii) 적응형 가중 Cauchy 손실(식 6), (iv) $r$을 0 쪽으로 몰아 주는 시간 제안 분포를 얹어, ImageNet 256에서 1-NFE FID 2.16, 4-NFE 1.51, 512에서 2.12, 1.68을 보고합니다(표 3, 4).</p>
+<h2>1. 문제</h2>
+<ul>
+<li>확산·flow 모델은 이산화 오차 때문에 많은 스텝이 필요합니다(§1, §2). 평균 속도 $u(x_t,t,r)$를 배우는 flow map(MeanFlow, Shortcut, CTM, AYF 등)은 적은 스텝으로 가지만, 지금까지는 $r$을 모델 전체에 넣는 구조 변경이 필요해 사전학습된 flow 모델을 재사용하기 어렵다고 합니다(초록, §1).</li>
+<li>논문의 가설(§1, §3.1): 인코더의 일은 노이즈 입력에서 의미 특징을 뽑는 것이라 미래 시각 $r$이 필요 없고, 디코더는 $h_t$에서 $r$까지의 평균 속도를 내므로 원래 $t$는 불필요할 수 있다. 이 가설은 REPA(Yu 외 2025), 표현 정규화(Wang &amp; He 2025), 마스크 모델링(MAR)의 &quot;표현이 생성 품질을 좌우한다&quot;는 흐름에서 온다고 논문이 말합니다(§1). 이 저장소에는 REPA 분석이 아직 없습니다.</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 정의와 목표</h3>
+<ul>
+<li>정방향 $x_t=\alpha_t x_0+\sigma_t\epsilon$(구현은 선형 $\alpha_t=1-t,\ \sigma_t=t$), 속도 $v=\alpha_t' x_0+\sigma_t'\epsilon$, FM 손실 식 1, 오일러 $x_r=x_t+(r-t)v_\theta$(§2).</li>
+<li>flow map $u_\theta(x_t,t,r)$, 한 스텝 풀이기 $x_r=x_t+(r-t)u_\theta$, 이산화 오차 식 2, MeanFlow 손실 식 3과 stop-gradient 목표 $u_{tgt}=v+(r-t),\mathrm{JVP}$(§2). 이 식은 <code>../meanflow/</code>의 식 6·8·10과 같습니다(부호 규약만 다름: 여기서는 $r&lt;t$로 가고 $(r-t)$가 음수).</li>
+<li>경계 조건: $r=t$에서 MeanFlow 손실은 FM 손실과 같습니다(§2의 주석).</li>
+</ul>
+<h3>2.2 구조 (그림 1, 부록 B.1, 그림 7)</h3>
+<ul>
+<li>$u_\theta=g_\theta(f_\theta(x_t,t),r)$. 첫 $d$블록이 $f$, 나머지 $\ell-d$블록과 마지막 층이 $g$. <strong>$r$용 별도 임베더를 두지 않고 $t$ 임베더를 재사용</strong>해 파라미터 증가가 없습니다(MeanFlow는 $t-r$용 임베더가 추가됨). 인코더 조건 = $E(t)+E_y$, 디코더 조건 = $E(r)+E_y$(그림 7c).</li>
+<li>블록 수 (표 6): B/2 12블록에 $d=8$(디코더 4), L/2 24블록에 $d=18$(6), XL/2 28블록에 $d=20$(8). $d$는 약 2/3 지점입니다(코드 README: &quot;usually take 2/3&quot;).</li>
+<li>변환 실험(그림 3): 사전학습된 SiT-XL/2+REPA를 $d$를 바꿔 그대로 DMF로 읽고 오일러·CFG 없이 FID를 잽니다(§3.1, 그림 3a–b). 디코더만 40에폭 미세조정하면 8스텝에 FID 1.76(그림 3c, §3.1).</li>
+</ul>
+<h3>2.3 학습 (§3.2, 알고리즘 1, 부록 A)</h3>
+<ul>
+<li>같은 $x_0$에 두 벌의 $(\epsilon,t)$를 독립으로 뽑아 FM 손실 + MF 손실을 합합니다. 같은 $(\epsilon,t)$를 두 손실에 쓰면 불안정하다고 합니다(§3.2).</li>
+<li><strong>FM 워밍업</strong>: 먼저 flow 모델을 FM 손실로 학습하고 DMF로 바꿔 MF 손실을 추가해 미세조정(그림 4: L/2를 처음부터 학습하는 것보다 400K·800K 워밍업이 적은 총 FLOPs로 더 낮은 1-스텝 FID).</li>
+<li><strong>적응형 가중 Cauchy 손실</strong> 식 5, 6: $\log(e^{-\phi(t,r)}|u_\theta-u_{tgt}|^2+1)+\phi/2$. 부록 A.1이 Kendall 외·Karras 외(EDM2)의 가우시안 불확실성 가중을 Cauchy로 바꿔 식 9를 유도합니다.</li>
+<li><strong>시간 제안</strong>(부록 A.2): $t=\max(X_1,X_2)$, $r=\min(X_1,X_2)$, $X_i\sim$ 로짓 정규($\mu_i$, 1). MeanFlow 기본 $(-0.4,-0.4)$ 대신 $(\mu_1,\mu_2)=(0.4,-1.2)$로 $r$을 0 쪽으로 이동(표 5: 1-스텝 FID 20.3 → 19.3).</li>
+<li><strong>모델 가이던스</strong>(식 4, 부록 B 식 10): $v_{tgt}=v+\omega(v_\theta(x,t,y)-v_\theta(x,t))$, 모델 자신이 만드는 목표. 튜닝된 값은 $\omega=0.6$, 구간 $[0,0.7]$(256), $[0,0.8]$(512)(표 6). $\omega=0.6$은 CFG 2.5에 해당합니다(식 10: $1/(1-\omega)$).</li>
+<li><strong>샘플러</strong>: 오일러 $x_r=x_t+(r-t)u$(식 13), restart(식 7), CTM-$\gamma$ 확률적 샘플러(부록 C, 표 9). 512는 QK 정규화와 시간 이동 $s=1.5$(부록 C 식 14).</li>
+</ul>
+<h2>3. 실험과 결과 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>변환만으로(미세조정 없이) 원래 SiT보다 좋은 FID(CFG 없음)</td>
+<td>그림 3a–b, 부록 F 그림 8</td>
+<td>그림에서 읽은 값(눈금 읽기): 16스텝 SiT 14.4, DMF $d=22$ 13.2, $d=24$ 10.3. 128스텝 SiT 7.4 대 DMF 7.2(3%). 단일 실행</td>
+</tr>
+<tr>
+<td>디코더만 미세조정하면 8스텝 FID 1.76, 1스텝은 한계</td>
+<td>그림 3c, §3.1</td>
+<td>1스텝 22.8, 2스텝 4.5(그림 3c 읽은 값). 8스텝 1.76은 본문</td>
+</tr>
+<tr>
+<td>DMF 구조가 MF 구조보다 낫다</td>
+<td>표 1</td>
+<td>1-스텝 FID: MF 20.6 대 DMF 19.3(기본), 5.27 대 4.53(MG), 3.65 대 3.10(MG+REPA)</td>
+</tr>
+<tr>
+<td>플로 모델 워밍업이 처음부터보다 효율적</td>
+<td>그림 4</td>
+<td>L/2 하나, 가로축 단위 없음</td>
+</tr>
+<tr>
+<td>같은 크기·에폭에서 MF보다 좋음</td>
+<td>표 2</td>
+<td>1-NFE: B/2 6.17→5.63, L/2 3.84→3.24, XL/2 3.43→2.83(240에폭), 2-NFE XL/2 2.93→2.56</td>
+</tr>
+<tr>
+<td>ImageNet 256 SOTA</td>
+<td>표 3</td>
+<td>1-NFE 2.16, 2-NFE 1.64, 4-NFE 1.51(675M)</td>
+</tr>
+<tr>
+<td>ImageNet 512</td>
+<td>표 4</td>
+<td>2.12, 1.75, 1.68</td>
+</tr>
+<tr>
+<td>샘플러 선택</td>
+<td>그림 5, 표 9</td>
+<td>Euler가 FID 최선, restart·CTM이 IS와 FD-DINOv2에 유리</td>
+</tr>
+<tr>
+<td>보조 절제</td>
+<td>표 5, 표 8(256, 512)</td>
+<td>시간 제안, 깊이 $d$, $\omega$, QK-norm, 학습 길이</td>
+</tr>
+<tr>
+<td>재현한 flow 기준선</td>
+<td>부록 E 표 7</td>
+<td>SiT-XL/2+REPA Heun 128스텝 FID 1.37(NFE 434), 512는 1.37(NFE 460)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 구현·평가 설정</h2>
+<ul>
+<li>평가: FID-50K(EDM2 평가 코드, 1.3M 학습 이미지 참조), IS, FD-DINOv2, 생성은 FP32, H200(부록 D, 코드 <code>generate.py</code> 기본 dtype fp32, 전체 평가 스크립트 <code>--global-seed 3</code> 하나).</li>
+<li>학습(부록 B 표 6): AdamW 학습률 1e-4, $(\beta_1,\beta_2)=(0.9,0.95)$, 배치 256, EMA 0.9999, BF16, Flash-Attention을 JVP 지원으로 고친 Triton 커널(Lu &amp; Song 방식, 512에서 메모리 4배 절감 주장).</li>
+<li>단계: DMF-XL/2는 FM 800K 반복(160에폭) + DMF 미세조정 200K·400K 반복(40·80에폭). DMF-XL/2+는 REPA 4M 반복(800에폭, 공식 REPA 체크포인트 재사용, 부록 E)에 DMF 400K 반복(80에폭). 512는 REPA 2M 반복(400에폭)에 DMF 700K 반복(140에폭, 표 6과 8).</li>
+</ul>
+<h2>5. 한계 (논문 부록 G와 우리 검증)</h2>
+<p>저자가 적은 한계: 1-스텝에서 시각 아티팩트가 자주 보이고 VAE 잠재·ImageNet의 한계라고 짐작하며, 텍스트-이미지·영상은 미검증(부록 G). 우리 검증(<code>03</code>, <code>04</code>)에서 더한 것:</p>
+<ol>
+<li><strong>구조 효과의 분리가 약합니다.</strong> 표 1·2의 MF 대 DMF 비교는 구조뿐 아니라 시간 제안 분포·손실(Cauchy, FM 항 추가)·학습 길이가 함께 다릅니다. 같은 설정에서 구조만 바꾼 비교는 표 5 첫 행(DMF + MF의 제안 분포, 20.3)과 표 1 MF(20.6)의 한 쌍뿐이고 차이는 1.5%입니다(<code>03</code> §2).</li>
+<li><strong>&quot;인코더는 $r$이 필요 없고 디코더는 $t$가 필요 없다&quot;는 한 방향씩 따로 시험되지 않았습니다</strong>(인코더에 $r$을 더한 변형, 디코더에 $t$를 더한 변형이 없음). 정확한 flow map은 가우시안에서도 $t$에 의존하므로 디코더가 $t$를 모르는 것은 정보가 인코더 출력을 통해 전달된다는 뜻으로만 읽힙니다(<code>03</code> §7).</li>
+<li>수치는 모두 학습 한 번, 평가 시드 하나입니다. 하이퍼파라미터(깊이, $\omega$, 제안 분포, 학습 길이)를 같은 FID-50K로 고른 선택 효과가 있습니다(표 8의 256 설정 8개).</li>
+<li>계산량 주장(&quot;DMF가 MF보다 FLOPs가 적다&quot;, 표 2 캡션)은 FLOPs 계산식이 적혀 있지 않습니다(<code>03</code> §5).</li>
+<li>코드와 논문의 차이(<code>04</code>): 손실식(코드는 $+0.01$, $+lv$), CTM 샘플러의 변수, 512 학습 반복 수 등.</li>
+</ol>
+<h2>6. 판본·학회·라이선스</h2>
+<ul>
+<li><strong>arXiv:</strong> v1만 있습니다(arXiv API <code>export.arxiv.org/api/query?id_list=2510.24474</code>, 2026-12-26).</li>
+<li><strong>학회:</strong> ICLR 2026 포스터. ICLR 2026 공식 목록 <code>iclr.cc/static/virtual/data/iclr-2026-orals-posters.json</code>(2026-12-26 확인)에서 제목이 일치하고 <code>Accept (Poster)</code>, 주소 <code>iclr.cc/virtual/2026/poster/10009715</code>(저자 Kyungmin Lee, Sihyun Yu, Jinwoo Shin 일치).</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지 <strong>CC BY-NC-ND 4.0</strong>(<code>creativecommons.org/licenses/by-nc-nd/4.0/</code>, 2026-12-26). 그래서 논문 그림은 공개본에 넣지 않습니다(<code>README.md</code>).</li>
+<li><strong>PDF 저작권 고지:</strong> <code>pdftotext</code>에서 <code>©</code>, <code>Copyright</code>, <code>All rights</code>가 없고 첫 쪽 머리말이 &quot;Preprint&quot;입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보: 이 논문이 어디에 서는가</h2>
+<p>적은 스텝 생성(9축)은 무엇을 학습 대상으로 삼는가와 선행 모델을 쓰는가로 나뉩니다. DMF는 &quot;MeanFlow식 평균 속도&quot;를 그대로 쓰고, <strong>무엇이 새로운가는 학습 목표가 아니라 모델 구조와 학습 순서</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>대표 문헌(논문이 인용한 것)</th>
+<th>학습 대상</th>
+<th>DMF와의 관계</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>확산·flow</td>
+<td>DDPM, Flow Matching, rectified flow</td>
+<td>순간 속도 $v$</td>
+<td>DMF의 FM 손실(식 1)과 사전학습 모델</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>증류</td>
+<td>Progressive Distillation, DMD, 점수 증류</td>
+<td>교사 모델 필요</td>
+<td>DMF도 사전학습 flow 모델에서 출발하지만 <strong>교사 출력을 목표로 쓰지 않고</strong> 같은 가중치를 미세조정. 부록 B는 CFG 속도 증류도 시도했으나 이득이 없었다고 적음</td>
+<td>§5, 부록 B</td>
+</tr>
+<tr>
+<td>일관성 모델</td>
+<td>CM, iCT, ECT, sCD, MeanFlow의 일관성 계열</td>
+<td>$x_0$ 예측($r\equiv0$)</td>
+<td>2스텝 너머로는 잘 안 커진다고 평가(§1). DMF는 $r$을 임의로</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>flow map 계열</td>
+<td>Flow Map Matching, CTM, Shortcut, IMM, <strong>MeanFlow</strong>, AYF</td>
+<td>$(t,r)$ 두 변수</td>
+<td>목표는 MeanFlow의 식 3과 같음. 차이는 구조와 학습 순서</td>
+<td>§2, §5</td>
+</tr>
+<tr>
+<td>표현 중시 구조</td>
+<td>REPA, REG, MAR, MAE식 인코더-디코더</td>
+<td>인코더 표현 품질</td>
+<td>인코더-디코더 분리에서 영감(§1). REPA로 학습한 SiT를 시작점으로 씀</td>
+<td>§1, §3.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>직접 선행: <code>../meanflow/</code></strong>. 목표(식 3 = MeanFlow 식 10), JVP 목표, 모델 가이던스(MG는 Tang 외 2025)를 이어받고 $t-r$용 임베더를 제거합니다. MeanFlow의 <code>04</code>에서 확인한 코드 차이(D3: 라벨 제거 표본이 항상 $r=t$ 마스크와 겹침, D5: 목표용 CFG 순전파 추가)는 DMF에서는 MG가 모델 자신의 $u(x,t,t)$를 쓰는 형태로 바뀌었습니다(<code>04</code> K3, D5).</li>
+<li><strong>후속·동시: <code>../alphaflow/</code></strong>(같은 묶음 175번, 작업 중이라 읽지 않음). MeanFlow 목적의 두 항이 충돌한다는 분석과 커리큘럼으로 1-스텝 FID를 낮춘다고 알려져 있습니다. DMF의 &quot;$r=t$ 항(FM)과 $r\neq t$ 항(MF)을 따로 뽑은 두 벌의 $(\epsilon,t)$에 더하기&quot;는 같은 충돌을 다른 방식으로 피하는 것으로도 읽힙니다(이 해석은 추측).</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>DMF에서의 쓰임</th>
+<th>새로운가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 속도 목표(식 3)</td>
+<td>MeanFlow(Geng 외 2025a)</td>
+<td>목표 그대로</td>
+<td>선행</td>
+</tr>
+<tr>
+<td>JVP용 Flash-Attention 커널</td>
+<td>Lu &amp; Song(sCD)</td>
+<td>Triton 커널</td>
+<td>선행(구현)</td>
+</tr>
+<tr>
+<td>적응형 가중 손실</td>
+<td>Kendall 외 2018, EDM2(Karras 외 2024b)</td>
+<td>Cauchy로 변형</td>
+<td><strong>변형이 새롭다고 서술</strong>. 단 코드의 식은 논문과 다름(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>max/min 이중 로짓 정규 시간</td>
+<td>MeanFlow의 $(r,t)$ 표집(논문은 &quot;Geng 외 2025b&quot;로 인용, 아래 주의)</td>
+<td>$\mu$를 서로 다르게($0.4,-1.2$)</td>
+<td>약한 변형(표 5)</td>
+</tr>
+<tr>
+<td>모델 가이던스(MG)</td>
+<td>Tang 외 2025</td>
+<td>식 4, 목표를 가이던스로</td>
+<td>선행(MeanFlow 계열 학습에 쓴 것은 MeanFlow 가이던스와 비슷)</td>
+</tr>
+<tr>
+<td>인코더·디코더 분할</td>
+<td>REPA의 정렬 층 구분, MAR</td>
+<td>시간 조건 분리</td>
+<td><strong>시간 조건을 분리한다는 것이 새로움</strong></td>
+</tr>
+<tr>
+<td>변환 가능 주장</td>
+<td>—</td>
+<td>$r=t$에서 $u=g(f)=v$</td>
+<td>구조적 항등식이라 자명하지만 &quot;미세조정 없이 쓸 수 있다&quot;는 실험으로 보임(그림 3)</td>
+</tr>
+<tr>
+<td>restart 샘플러</td>
+<td>CM</td>
+<td>식 7</td>
+<td>선행</td>
+</tr>
+<tr>
+<td>CTM-$\gamma$ 샘플러</td>
+<td>CTM(Kim 외 2024)</td>
+<td>부록 C</td>
+<td>선행(식이 CTM 원식과 다름, <code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>인용 부호 주의.</strong> 이 논문의 참고문헌에서 Geng 외 2025a는 MeanFlow, 2025b는 <em>Consistency Models Made Easy</em>(ECT)인데, 본문은 표 1 설명(&quot;MeanFlow (MF; Geng et al. 2025b)&quot;), 표 3의 &quot;MF-XL/2+ (Geng et al., 2025b)&quot;, 각주 2(&quot;75% FM, 25% MF&quot;로 분할), 시간 제안(&quot;follow Geng et al. 2025b&quot;)에서 2025b를 MeanFlow로 쓰고 표 2 캡션과 §1은 2025a를 씁니다. 목록 기준으로는 오기입니다.</li>
+</ul>
+<p>새로운 것은 사실상 ① 시간 조건 분리 구조, ② 사전학습 flow 모델 → flow map 2단계 학습의 효율 주장, ③ 이 조합의 ImageNet 256/512 성능입니다. 나머지는 선행 부품의 조합과 튜닝입니다.</p>
+<h2>3. 가까운 대안과의 위치 (논문 표 2–4 기준, 비교 조건은 <code>03</code> §2)</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>표</th>
+<th>NFE·FID(256)</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MeanFlow-XL/2 (240에폭)</td>
+<td>표 2, 3</td>
+<td>1: 3.43, 2: 2.93</td>
+<td>같은 에폭 DMF 2.83, 2.56</td>
+</tr>
+<tr>
+<td>MeanFlow-XL/2+ (1000에폭)</td>
+<td>표 3</td>
+<td>2: 2.20</td>
+<td>DMF-XL/2+ 2: 1.64</td>
+</tr>
+<tr>
+<td>IMM-XL/2</td>
+<td>표 3</td>
+<td>2×1: 7.77, 2×2: 3.99, 2×4: 2.51</td>
+<td>CFG를 쓴 NFE</td>
+</tr>
+<tr>
+<td>Shortcut-XL/2</td>
+<td>표 3</td>
+<td>1: 10.60, 4: 7.80</td>
+<td></td>
+</tr>
+<tr>
+<td>StyleGAN-XL</td>
+<td>표 3</td>
+<td>1: 2.30(166M)</td>
+<td>DMF 2.16(675M)</td>
+</tr>
+<tr>
+<td>SiT-XL/2+REPA (Heun 128, 가이던스 구간)</td>
+<td>표 3, 부록 E</td>
+<td>NFE 434: 1.37</td>
+<td>4-NFE 1.51은 10% 높음</td>
+</tr>
+<tr>
+<td>sCD-XXL (1.5B)</td>
+<td>표 4 (512)</td>
+<td>1: 2.28, 2: 1.88</td>
+<td>DMF 2.12, 1.75</td>
+</tr>
+<tr>
+<td>AYF-S* (280M, AutoGuidance)</td>
+<td>표 4 (512)</td>
+<td>4: 1.70</td>
+<td>DMF 4: 1.68</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../meanflow/</code></td>
+<td>가장 가까운 선행. 항등식(식 6·8), 한 스텝 오일러의 평균 붕괴, 시드 잡음 가정(CoV 1–2%)을 이 분석이 그대로 재사용합니다</td>
+</tr>
+<tr>
+<td><code>../alphaflow/</code></td>
+<td>같은 묶음, 다른 접근. 분석 중이라 읽지 않았고 끝난 뒤 오케스트레이터가 연결</td>
+</tr>
+<tr>
+<td><code>../ddim/</code></td>
+<td>오일러·ODE 한 스텝의 이산화 오차의 기원. DMF가 restart 샘플러와 오일러 사이에서 $\gamma$로 보간하는 틀(CTM)의 출발점</td>
+</tr>
+<tr>
+<td><code>../sd3_rectified_flow/</code></td>
+<td>로짓 정규 시간 표집, 시간 이동(식 14)의 출처. DMF의 $\max/\min$ 이중 표집은 이를 변형(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><code>../classifier_free_guidance/</code></td>
+<td>CFG와 MG의 관계(식 10, <code>03</code> §6)</td>
+</tr>
+<tr>
+<td><code>../csfm_flow_source/</code></td>
+<td>flow 모델의 속도장·점수 변환(부록 C의 점수 식)과 같은 계열</td>
+</tr>
+<tr>
+<td><code>../dinov2/</code>, <code>../mae/</code></td>
+<td>REPA의 정렬 대상(DINOv2-B/14)과 인코더-디코더 분리의 선례(MAE→MAR)</td>
+</tr>
+<tr>
+<td><code>../kv_transform_coding/</code></td>
+<td>직접 관련 없음. 같은 묶음이고, 두 분석 모두 &quot;단일 실행 표를 시드 잡음 가정으로 점검&quot; 방식을 씁니다</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 코드·자료 표 (2026-12-26 <code>gh api</code>, Hugging Face API)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>성격</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kyungmnlee/dmf</code></td>
+<td><strong>공식</strong>, PyTorch 학습·평가 코드</td>
+<td><strong>없음</strong>(LICENSE 파일 없음, API <code>license: null</code>)</td>
+<td>49</td>
+<td>2025-10-28</td>
+<td>17 MB(clone 33 MB)</td>
+<td><code>repo/</code>에 얕게 clone(커밋 <code>a6db0f6</code>), 정적으로만 읽음. README에 &quot;논문 결과를 정확히 재현하지 못할 수 있다&quot;는 단서</td>
+</tr>
+<tr>
+<td><code>kyungmnlee/DMF</code> (Hugging Face)</td>
+<td>가중치</td>
+<td>미표기</td>
+<td>-</td>
+<td>2025-10-22 수정</td>
+<td><code>dmf_xl_2_256.pt</code> 2,700.6 MB, <code>dmf_xl_2_512.pt</code> 2,704.1 MB, <code>sit_xl_2_repa_256.pt</code> 2,733.0 MB, <code>sit_xl_2_repa_512.pt</code> 2,736.6 MB, <code>imgnet256.pkl</code>·<code>imgnet512.pkl</code> 각 42.0 MB</td>
+<td><strong>내려받지 않음</strong>(1 GB 이상). 파라미터 675M x 4바이트 = 2.70 GB이므로 fp32 가중치 하나만 담긴 파일로 보입니다</td>
+</tr>
+<tr>
+<td><code>sihyun-yu/REPA</code></td>
+<td>REPA 공식(기반 코드)</td>
+<td>MIT</td>
+<td>1,750</td>
+<td>2025-03-16</td>
+<td>-</td>
+<td>읽지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>라이선스가 없는 저장소라 <strong>게시본에는 코드를 넣지 않고</strong>, <code>04</code>는 읽은 파일 이름과 줄 번호 수준으로만 적었습니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검증</h1>
+<p>모든 수치는 <code>dmf_recompute.py</code>(numpy, scipy, sympy, CPU 한 스레드, 최대 메모리 12 MB, 수 초)가 <code>dmf_recompute_results.json</code>에 쓴 값입니다. 입력은 스크립트에 옮겨 적은 논문 표입니다. <strong>학습, 모델 추론, 표본 추출, 몬테카를로, 설치, 가중치 다운로드는 하지 않았습니다.</strong> 표 읽기 정확도는 페이지 이미지(5, 8쪽)로 확인했습니다.</p>
+<h2>1. 파라미터·FLOPs 산술 (표 6)</h2>
+<p>DiT 블록(adaLN-Zero)의 파라미터를 $18D^2+15D$로 세고, 패치 임베딩·시간 임베더·라벨 임베더·마지막 층을 더했습니다. FLOPs는 DiT의 관례(곱셈-덧셈 1회 = 1 FLOP)로 토큰당 $12D^2+2ND$를 층 수만큼 센 값입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>계산 파라미터(M)</th>
+<th>논문</th>
+<th>계산 FLOPs(G)</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B/2-256</td>
+<td>130.30</td>
+<td>130</td>
+<td>23.0</td>
+<td>23.1</td>
+</tr>
+<tr>
+<td>L/2-256</td>
+<td>457.82</td>
+<td>458 (표 6) / 459 (표 2)</td>
+<td>80.69</td>
+<td>80.7</td>
+</tr>
+<tr>
+<td>XL/2-256</td>
+<td>674.82</td>
+<td>675</td>
+<td>118.62</td>
+<td>118.6</td>
+</tr>
+<tr>
+<td>XL/2-512</td>
+<td>674.82</td>
+<td>675</td>
+<td>524.52</td>
+<td>524.6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 6의 파라미터와 FLOPs는 모두 일치합니다(FLOPs 오차 -0.4%–0.0%). L/2는 표 6에 458M, 표 2에 459M으로 다르게 적혀 있고 계산은 457.8M입니다(하나는 올림 오차 수준의 표기 불일치).</li>
+<li><strong>$r$ 임베더가 없어서 MF보다 작다는 것은 산술로 맞습니다.</strong> MeanFlow식 추가 임베더(256→D→D)는 XL/2에서 1.62M입니다. $674.82+1.62=676.44$로 표 2의 676M(MF), 675M(DMF)과 맞습니다.</li>
+<li>디코더 몫: XL/2에서 디코더 8블록의 블록 파라미터는 전체의 28.3%입니다. 미세조정 &quot;디코더만&quot;(그림 3c)은 이 28%(+임베더·마지막 층)만 갱신한다는 뜻입니다. &quot;구조 변경 없음&quot;은 구조가 같다는 뜻이고 파라미터가 아닙니다. 1-스텝 성능을 내려면 인코더도 갱신해야 한다고 논문이 인정합니다(§3.1 마지막 문단, 그림 3c의 1-스텝 FID 약 22).</li>
+<li>학습 때만 쓰는 $\phi(t,r)$ 머리는 코드에서 <code>Linear(256,1)</code> 하나(257개 파라미터)이고 추론 모델 <code>use_logvar=False</code>에는 없습니다(<code>04</code> D1).</li>
+</ul>
+<h2>2. MF 대 DMF: 표 1, 2, 5, 8과 시드 잡음 (<code>own_noise_band.png</code>)</h2>
+<p>모든 표는 학습 한 번, FID-50K 하나, 오차 막대 없음입니다(부록 D, 코드의 평가 스크립트 <code>--global-seed 3</code> 하나). <code>../meanflow/analysis/03</code> §6.3과 같은 <strong>가정</strong>을 씁니다: 학습 시드 FID 변동계수 CoV가 1–2%(외부 문헌 요약에서 옴, 그쪽 분석이 원문 미확인으로 적은 것이라 이 분석도 확인하지 못했고 이 논문의 모델에서 측정한 것이 아님). 두 실행 차의 표준편차 $=\mathrm{CoV}\sqrt{f_a^2+f_b^2}$, 정규 근사 양측 $p$. <code>breakeven_cov</code>는 5% 수준에서 구별되려면 필요한 CoV의 상한입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>인쇄값</th>
+<th>상대 개선</th>
+<th>CoV 1% z</th>
+<th>CoV 2% z (p)</th>
+<th>구별되는 CoV 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 B/2 MF 240ep → DMF <strong>200ep</strong></td>
+<td>6.17 → 6.08</td>
+<td>1.5%</td>
+<td>1.04</td>
+<td>0.52 (.60)</td>
+<td>0.53%</td>
+</tr>
+<tr>
+<td>표 2 B/2 240ep → 240ep</td>
+<td>6.17 → 5.63</td>
+<td>8.8%</td>
+<td>6.47</td>
+<td>3.23 (.001)</td>
+<td>3.3%</td>
+</tr>
+<tr>
+<td>표 2 L/2 240ep → 200ep</td>
+<td>3.84 → 3.45</td>
+<td>10.2%</td>
+<td>7.55</td>
+<td>3.78</td>
+<td>3.9%</td>
+</tr>
+<tr>
+<td>표 2 L/2 240ep → 240ep</td>
+<td>3.84 → 3.24</td>
+<td>15.6%</td>
+<td>11.9</td>
+<td>5.97</td>
+<td>6.1%</td>
+</tr>
+<tr>
+<td>표 2 XL/2 1-NFE 240ep → 200ep</td>
+<td>3.43 → 3.02</td>
+<td>12.0%</td>
+<td>8.97</td>
+<td>4.49</td>
+<td>4.6%</td>
+</tr>
+<tr>
+<td>표 2 XL/2 1-NFE 240ep → 240ep</td>
+<td>3.43 → 2.83</td>
+<td>17.5%</td>
+<td>13.5</td>
+<td>6.75</td>
+<td>6.9%</td>
+</tr>
+<tr>
+<td>표 2 XL/2 2-NFE</td>
+<td>2.93 → 2.56</td>
+<td>12.6%</td>
+<td>9.51</td>
+<td>4.75</td>
+<td>4.9%</td>
+</tr>
+<tr>
+<td>표 1 1-step 기본 MF → DMF d=18</td>
+<td>20.6 → 19.3</td>
+<td>6.3%</td>
+<td>4.61</td>
+<td>2.30 (.021)</td>
+<td>2.4%</td>
+</tr>
+<tr>
+<td>표 1 1-step 기본 MF → DMF d=16</td>
+<td>20.6 → 20.1</td>
+<td>2.4%</td>
+<td>1.74</td>
+<td>0.87 (.39)</td>
+<td>0.9%</td>
+</tr>
+<tr>
+<td>표 1 1-step 기본 MF → DMF d=12</td>
+<td>20.6 → 21.9</td>
+<td>-6.3%</td>
+<td>-4.32</td>
+<td>-2.16</td>
+<td>2.2% (DMF가 나쁨)</td>
+</tr>
+<tr>
+<td>표 1 1-step MG</td>
+<td>5.27 → 4.53</td>
+<td>14.0%</td>
+<td>10.7</td>
+<td>5.32</td>
+<td>5.4%</td>
+</tr>
+<tr>
+<td>표 1 2-step MG</td>
+<td>4.09 → 3.58</td>
+<td>12.5%</td>
+<td>9.38</td>
+<td>4.69</td>
+<td>4.8%</td>
+</tr>
+<tr>
+<td>표 1 1-step REPA</td>
+<td>15.8 → 14.2</td>
+<td>10.1%</td>
+<td>7.53</td>
+<td>3.77</td>
+<td>3.8%</td>
+</tr>
+<tr>
+<td>표 1 2-step REPA</td>
+<td>12.6 → 11.8</td>
+<td>6.3%</td>
+<td>4.63</td>
+<td>2.32 (.021)</td>
+<td>2.4%</td>
+</tr>
+<tr>
+<td>표 1 1-step MG+REPA</td>
+<td>3.65 → 3.10</td>
+<td>15.1%</td>
+<td>11.5</td>
+<td>5.74</td>
+<td>5.9%</td>
+</tr>
+<tr>
+<td>표 1 2-step MG+REPA</td>
+<td>2.63 → 2.51</td>
+<td>4.6%</td>
+<td>3.30</td>
+<td>1.65 (.099)</td>
+<td>1.7%</td>
+</tr>
+<tr>
+<td>표 1 DMF d=16 대 18</td>
+<td>20.1 vs 19.3</td>
+<td>4.0%</td>
+<td>2.87</td>
+<td>1.44 (.15)</td>
+<td>1.5%</td>
+</tr>
+<tr>
+<td>표 1 DMF d=20 대 18</td>
+<td>19.5 vs 19.3</td>
+<td>1.0%</td>
+<td>0.73</td>
+<td>0.36 (.72)</td>
+<td>0.4%</td>
+</tr>
+<tr>
+<td>표 5 제안 분포 (-0.4,-0.4) → (0.4,-1.2)</td>
+<td>20.3 → 19.3</td>
+<td>4.9%</td>
+<td>3.57</td>
+<td>1.79 (.074)</td>
+<td>1.8%</td>
+</tr>
+<tr>
+<td>표 5 (0.4,-0.4) → (0.4,-0.8) → (0.4,-1.2)</td>
+<td>19.7 → 19.6 → 19.3</td>
+<td>0.5%, 1.5%</td>
+<td>0.36, 1.09</td>
+<td>0.18, 0.55</td>
+<td>0.2%, 0.6%</td>
+</tr>
+<tr>
+<td>표 8 $\omega$ 0.5 → 0.6 (d=22, 200K)</td>
+<td>2.91 → 2.60</td>
+<td>10.7%</td>
+<td>7.94</td>
+<td>3.97</td>
+<td>4.1%</td>
+</tr>
+<tr>
+<td>표 8 d=22 → d=20 (200K, $\omega$ 0.6)</td>
+<td>2.60 → 2.46</td>
+<td>5.4%</td>
+<td>3.91</td>
+<td>1.96 (.051)</td>
+<td>2.0%</td>
+</tr>
+<tr>
+<td>표 8 제안 분포 (-0.4,-0.4) → (0.4,-1.2) (d=20)</td>
+<td>2.46 → 2.25</td>
+<td>8.5%</td>
+<td>6.30</td>
+<td>3.15 (.002)</td>
+<td>3.2%</td>
+</tr>
+<tr>
+<td>표 8 200K → 400K 반복</td>
+<td>2.25 → 2.16</td>
+<td>4.0%</td>
+<td>2.89</td>
+<td>1.44 (.15)</td>
+<td>1.5%</td>
+</tr>
+</tbody>
+</table>
+<p>해석:</p>
+<ol>
+<li><strong>같은 에폭(240)의 MF 대 DMF 개선(표 2)은 모든 크기에서 8.8–17.5%로, CoV 2%에서도 구별됩니다.</strong> 크기가 커질수록 개선율이 커집니다(8.8, 15.6, 17.5%). 반면 **200에폭 DMF가 240에폭 MF를 이긴다는 주장은 B/2에서 1.5%(CoV 1%에서도 구별되지 않음)**이고, L/2, XL/2에서만 10–12%입니다.</li>
+<li><strong>&quot;DMF 구조 자체&quot;의 효과는 표 1 기본(MG·REPA 없음)에서 가장 불확실합니다.</strong> 6.3%(CoV 2%에서 $p=.021$), 깊이 $d=16$은 2.4%로 구별되지 않고 $d=12$는 오히려 나쁩니다. MG, REPA를 켜면 개선이 커지지만(10–15%) <strong>2-step의 REPA와 MG+REPA는 4.6–6.3%라 CoV 2%에서 경계</strong>입니다.</li>
+<li><strong>구조 외의 변수가 같이 변합니다(교란).</strong> 표 1의 MF-L/2는 MeanFlow 설정을 그대로 따른 것(시간 제안 $(-0.4,-0.4)$, MeanFlow 손실)이고 DMF-L/2는 Cauchy 손실, FM 항 추가, 시간 제안 $(0.4,-1.2)$를 씁니다. 표 5의 첫 행이 <strong>DMF 구조에 MF의 제안 분포를 넣은 것</strong>(20.3)이라 이것과 표 1의 MF(20.6)가 구조만 다른 유일한 쌍이고 **개선은 1.5%(CoV 1%에서 $z=1.04$)**입니다. 나머지 4.9%는 시간 제안($20.3\to19.3$) 몫으로 읽히고 이 차이도 CoV 2%에서는 경계($p=.074$)입니다. 손실 함수와 FM 항의 몫은 분리되지 않았습니다. 이 한 쌍이 같은 깊이·같은 손실을 썼는지 논문은 적지 않았습니다(표 5는 &quot;표 1과 같은 설정&quot;이라고만 함).</li>
+<li>표 5의 4개 제안 분포 사이의 순서(20.3, 19.7, 19.6, 19.3)는 CoV 2%에서 어느 인접한 쌍도 구별되지 않습니다. 방향(r을 0 쪽으로)은 일관되지만 &quot;(0.4,-1.2)가 최선&quot;은 점 4개에 단일 실행입니다.</li>
+<li><strong>하이퍼파라미터 탐색이 같은 지표(FID-50K)로 이뤄졌습니다.</strong> 256 설정 표 8의 8개 학습(깊이 2종, $\omega$ 3종, 제안 2종, 반복 2종)에서 최선을 골랐고, 최종 표 3의 2.16, 1.64, 1.51은 표 8의 마지막 행과 일치합니다. 선택 효과는 작은 설정 수와 단조로운 경향 때문에 크지 않을 수 있지만 보정되지 않았습니다.</li>
+</ol>
+<h2>3. 표 3·4의 비교 대상과 주장 (&quot;SOTA&quot;, &quot;matching&quot;)</h2>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>값</th>
+<th>상대 차이</th>
+<th>CoV 2% z</th>
+<th>비교 조건의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4-NFE DMF 1.68 대 AYF-S* 1.70 (512, 표 4)</td>
+<td>1.18%</td>
+<td>0.42</td>
+<td>AYF-S는 <strong>280M</strong>, AutoGuidance 사용. DMF는 675M</td>
+<td></td>
+</tr>
+<tr>
+<td>2-NFE DMF 1.75 대 sCD-XXL 1.88 (512)</td>
+<td>6.9%</td>
+<td>2.53</td>
+<td>sCD-XXL은 1.5B 파라미터</td>
+<td></td>
+</tr>
+<tr>
+<td>1-NFE DMF 2.12 대 sCD-XXL 2.28 (512)</td>
+<td>7.0%</td>
+<td>2.57</td>
+<td>같음</td>
+<td></td>
+</tr>
+<tr>
+<td>1-NFE DMF 2.16 대 StyleGAN-XL 2.30 (256)</td>
+<td>6.1%</td>
+<td>2.22</td>
+<td>GAN, 166M</td>
+<td></td>
+</tr>
+<tr>
+<td>2-NFE DMF 1.64 대 MF-XL/2+ 2.20 (256)</td>
+<td>25.5%</td>
+<td>10.2</td>
+<td>MF+는 1000에폭 단독 학습, DMF+는 REPA 800에폭 + 80에폭 미세조정</td>
+<td></td>
+</tr>
+<tr>
+<td>4-NFE DMF 1.51 대 SiT-XL/2+REPA 1.37 (NFE 434)</td>
+<td><strong>-10.2%</strong> (DMF가 높음)</td>
+<td>-3.43</td>
+<td>초록의 &quot;nearly matches&quot;, §1·§4.2의 &quot;matching&quot;</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;4-NFE에서 flow 모델과 맞먹는다&quot;는 FID 10% 높음입니다</strong>(1.51 대 1.37, CoV 2%에서 $|z|=3.4$로 구별됨, CoV 1%에서 6.9). 부록 표 7의 다른 기준선 설정(SDE 250스텝, CFG 1.8–2.0)은 1.41–1.53이고 DMF 4-NFE 1.51은 그 범위 안입니다. 본문이 비교한 1.37은 Heun 128스텝 + 가이던스 구간 + CFG 2.0으로 <strong>기준선을 따로 튜닝한 최선값</strong>입니다.</li>
+<li><strong>AYF-S 대비 &quot;outperforming&quot;(512, 4-NFE)은 0.02 차이로 어떤 CoV에서도 구별되지 않습니다</strong>(상대 1.2%, CoV 0.43%에서 경계). 파라미터 수도 2.4배 다릅니다.</li>
+<li>&quot;표 3의 1-NFE 2.16이 STARFlow 2.40, StyleGAN-XL 2.30을 크게 앞선다&quot;에서 StyleGAN-XL과의 차이는 6.1%로 CoV 2%에서 $z=2.2$(경계), STARFlow(1.4B, 2.40)는 10%입니다. 평가 코드·참조 통계가 같은지는 논문이 적지 않았습니다(DMF는 EDM2 평가를 쓰고 인용한 기준선 수치는 각 논문 값).</li>
+<li>표 3의 기준선 일부(ADM, DiT, SiT, 각 NFE)는 인용값이므로 FID 계산 구현이 같은지 확인할 수 없습니다.</li>
+<li><strong>본문과 표의 불일치:</strong> §4.2는 &quot;DMF-XL/2는 1-step FID=3.10으로 SOTA&quot;라고 쓰지만 표 2의 DMF-XL/2 240에폭은 2.83이고 3.10은 표 1의 DMF-L/2(MG+REPA)의 값입니다. 본문의 3.10은 이전 판의 값이거나 오기로 보입니다(어느 쪽인지 확인할 수 없음).</li>
+</ul>
+<h2>4. 시간 제안 분포 (부록 A.2, 표 5, <code>own_time_proposal.png</code>)</h2>
+<p>$t=\max(X_1,X_2)$, $r=\min(X_1,X_2)$, $X_i\sim\mathrm{LN}(\mu_i,1)$일 때 부록의 $f_{\max},f_{\min}$ 식을 구적으로 확인했습니다. 적분이 1이고(1.000000), 닫힌 식과 CDF 수치 미분의 상대 차이는 $z\in[0.02,0.98]$에서 최대 1.8e-3입니다. 식은 맞습니다.</p>
+<table>
+<thead>
+<tr>
+<th>$(\mu_1,\mu_2)$</th>
+<th>$E[t]$</th>
+<th>$E[r]$</th>
+<th>$E[t-r]$</th>
+<th>$P(r&lt;0.1)$</th>
+<th>$P(t-r&lt;0.1)$</th>
+<th>표 5 FID</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(-0.4,-0.4) (MeanFlow 기본)</td>
+<td>0.535</td>
+<td>0.301</td>
+<td>0.233</td>
+<td>0.071</td>
+<td>0.264</td>
+<td>20.3</td>
+</tr>
+<tr>
+<td>(0.4,-0.4)</td>
+<td>0.636</td>
+<td>0.364</td>
+<td>0.273</td>
+<td>0.041</td>
+<td>0.217</td>
+<td>19.7</td>
+</tr>
+<tr>
+<td>(0.4,-0.8)</td>
+<td>0.616</td>
+<td>0.306</td>
+<td>0.309</td>
+<td>0.086</td>
+<td>0.181</td>
+<td>19.6</td>
+</tr>
+<tr>
+<td>(0.4,-1.2) (기본)</td>
+<td>0.601</td>
+<td>0.249</td>
+<td>0.352</td>
+<td>0.163</td>
+<td>0.143</td>
+<td>19.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 설명(&quot;$r$이 0에 가까워질수록 1-스텝이 좋다&quot;)과 FID는 <strong>$r$의 평균이 아니라 간격 $E[t-r]$과 순위가 일치</strong>합니다(스피어먼 상관 -1.0, $P(r&lt;0.1)$은 -0.8, $E[r]$은 +0.4, 점 4개). $\mu_1$을 올리면 $t$의 분포도 함께 움직이므로($E[t]$ 0.535 → 0.60–0.64) 표 5는 두 변수를 함께 바꾼 실험입니다.</li>
+<li>이 설정에서는 <strong>$r=t$ 표본이 시간 제안에 없습니다</strong>(FM 항이 따로 뽑은 $(\epsilon,t)$를 씀). MeanFlow의 <code>04</code> D3(&quot;라벨 제거 표본이 항상 $r=t$ 마스크와 겹침&quot;)는 구조상 이 설정에서 사라지는 문제입니다.</li>
+<li>$t-r&lt;0.1$인 쌍(경계에 가까운 쌍)의 비율이 26.4% → 14.3%로 줄어듭니다. 논문이 말한 &quot;$r\approx t$에서는 변환된 모델이 이미 정확하다&quot;(§3.2)는 관찰을 이용해 정보가 없는 쌍을 줄이는 설계로 읽을 수 있습니다(이 해석은 추측).</li>
+</ul>
+<h2>5. 계산량과 NFE (표 2 캡션, 표 3, 그림 4, &quot;100배&quot;)</h2>
+<p><strong>(a) &quot;100× 더 빠른 추론&quot;은 산술로 맞습니다.</strong> 기준선 NFE 434(= Heun 128스텝의 모델 평가 255회 x 가이던스 구간 $[0,0.7]$에서 CFG가 두 배, $255\times1.7=433.5$)와 DMF 4-NFE의 비가 108.5배이고 512는 460/4 = 115배입니다. 256에서 기준선 $434\times118.6$ GFLOPs = 51.5 TFLOPs 대 DMF 4스텝 474 GFLOPs. 이것은 <strong>추론 NFE만 센 비교</strong>입니다. 아래 (b)의 학습 비용은 들어 있지 않습니다. SDE 250스텝의 NFE(425, 449, 500)도 구간 비율로 맞습니다(425.0, 450.0, 500).</p>
+<p><strong>(b) &quot;DMF의 학습 FLOPs가 MF보다 적다&quot;(표 2 캡션)는 논문의 정보로 확인되지 않습니다.</strong> 논문에 FLOPs 계산식이 없고 그림 4의 가로축에 단위가 없습니다. 코드(<code>loss.py</code>)를 읽어 세면 DMF 미세조정의 한 스텝은 FM 가지(순방향·역방향 3F)와 MG 순전파 2F, MF 가지의 MG 2F, JVP 순전파($\approx$2–3F), 역방향 2F로 약 11–12F(F = 샘플당 순전파 1회)이고 순수 FM 한 스텝은 3F입니다. DMF 총량 = $3\times160+c_{ft}\times E_{ft}$, MF는 $240\times c_{MF}$일 때 DMF가 작으려면 MF의 한 스텝이 FM의 몇 배 이상이어야 하는지(손익분기)는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>DMF 미세조정 에폭</th>
+<th>JVP 순전파 비용 가정</th>
+<th>손익분기: MF 한 스텝 / FM 한 스텝</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>40 (200에폭 DMF)</td>
+<td>2.0F–3.0F</td>
+<td>1.28–1.33</td>
+</tr>
+<tr>
+<td>80 (240에폭 DMF)</td>
+<td>2.0F–3.0F</td>
+<td><strong>1.89–2.00</strong></td>
+</tr>
+</tbody>
+</table>
+<p>MeanFlow의 JVP 오버헤드 16%만 있으면 1.16배, 목표용 CFG 순전파 추가(추정 +67%, <code>../meanflow/analysis/04</code> D5)까지 곱하면 약 1.94배입니다. 그래서 <strong>200에폭 DMF가 240에폭 MF보다 적게 든다는 것은 대부분의 가정에서 맞고, 240에폭 DMF가 적게 든다는 것은 손익분기(1.9–2.0배)에 걸립니다</strong>(결론이 비용 상수에 달려 있음). 이 모델은 추정이고 측정이 아닙니다. 또한 DMF-XL/2+(표 3)의 REPA 800에폭 플로 모델은 공식 REPA 체크포인트를 재사용한 것이라(부록 E) 그 계산량(DINOv2 인코더 비용 포함)은 DMF 쪽에 넣었는지 논문이 적지 않았습니다.</p>
+<p><strong>(c) 그림 4</strong>는 L/2 하나, 시드 하나의 곡선 세 점입니다. &quot;플로 모델을 길게 학습한 뒤 변환하는 것이 처음부터 학습보다 효율적&quot;은 L/2에서만 보인 것입니다.</p>
+<h2>6. 가이던스와 샘플러 식 (식 4, 7, 10, 부록 C, 표 9, <code>own_ctm_deficit.png</code>)</h2>
+<p><strong>(a) MG와 CFG의 대응.</strong> 식 10의 고정점 $v_c=(v_t-\omega v_u)/(1-\omega)$는 $v_u+\frac1{1-\omega}(v_t-v_u)$와 같습니다(sympy). 즉 $\omega=0.5, 0.55, 0.6$은 CFG 2.0, 2.22, 2.5에 해당하고, 논문이 쓴 &quot;$\omega=0.5$는 CFG 2.0&quot;은 맞습니다. 단 이것은 $v_t$ 자리에 **정답 속도(데이터 조건부 기댓값)**를 넣었을 때의 닫힌 식이고, 학습에서는 $v_c,v_u$가 모델 자신의 $u_\theta(x,t,t,\cdot)$라서 목표가 부트스트랩입니다(<code>../meanflow/</code>의 $\kappa&gt;0$ 설명과 같은 구조). 수렴·편향은 논문이 분석하지 않았습니다.</p>
+<p><strong>(b) restart와 오일러 (식 7, 식 13).</strong> 선형 경로($\alpha_t=1-t,\sigma_t=t$)에서 $\hat x_0=x_t-t,u_\theta(x_t,t,0)$, $x_r=(1-r)\hat x_0+r\epsilon'$로 표기가 맞습니다. 코드의 <code>restart_sampler</code>도 같습니다(<code>04</code> K5).</p>
+<p><strong>(c) CTM-$\gamma$ 샘플러의 잡음 크기 (부록 C, 표 9).</strong> 부록은 $s=\frac{(1-\gamma)r}{1-\gamma r}$로 중간 시각을 정하고 $x_s$에서 $r$로 되돌릴 때 $x_r=\frac{\alpha_r}{\alpha_s}x_s+(\sigma_r-\sigma_s\frac{\alpha_r}{\alpha_s})\epsilon'$을 씁니다. sympy로 전개하면 $\alpha_r/\alpha_s=1-\gamma r$, 새 잡음 계수 $\gamma r$이고, 오일러로 가져온 $x_s$에 남은 잡음 성분은 $(1-\gamma)r$입니다. $\hat\epsilon$(오일러가 암묵적으로 가진 잡음)과 새 $\epsilon'$을 독립으로 보면 총 잡음 표준편차는</p>
+<p>$$\sqrt{(1-\gamma)^2+\gamma^2};r;&lt;;r\quad(0&lt;\gamma&lt;1),$$</p>
+<p>즉 <strong>목표 잡음 수준 $\sigma_r=r$보다 작습니다</strong>($\gamma=0.5$에서 29% 부족, $\gamma=0.1$과 0.9에서 9.4%, $\gamma=0.01$과 0.99에서 1.0%). 분산을 제곱합으로 맞추는 원래 CTM의 방식과 다른 선형 합입니다. 모델은 시각 $r$을 입력으로 받으므로 입력의 잡음이 약속된 수준보다 작은 불일치가 생깁니다(이 해석은 추측).</p>
+<p>표 9의 NFE 4 FID와 비교하면: $\gamma=0$ 1.51, 0.01 1.75, 0.02 2.12, 0.04 3.12, 0.10 7.79, <strong>0.50 31.7</strong>, 0.90 5.55, 0.96 3.03, 0.98 2.39, 0.99 2.17, 1.00 1.99. 잡음 부족 비율과 FID의 스피어먼 상관은 <strong>0.95</strong>(11점)이고, 부족 비율이 대칭인 짝(0.04/0.96: 3.12 대 3.03, 0.10/0.90: 7.79 대 5.55, 0.01/0.99: 1.75 대 2.17)에서 FID도 같은 자릿수입니다. 최대 부족 지점($\gamma=0.5$)이 FID의 최대 지점입니다. 다만 (i) 11점의 단일 실행이고, (ii) <strong>코드의 <code>ctm_sampler</code>는 부록의 식과 다릅니다</strong>(<code>04</code> D3). 코드 식 $s=r\sqrt{1-\gamma^2}$, $\alpha_{shift}=(1-r)/(1-s)$, 새 잡음 $1-\alpha_{shift}$에서 같은 방식으로 계산한 부족 비율은 $\gamma=0.5$에서 20.9%, 0.9에서 21.4%, 0.99에서 7.1%(스텝 평균)로 비대칭이고 FID와의 상관은 0.79입니다. 표 9를 어느 식으로 만들었는지 알 수 없으므로 <strong>&quot;CTM 샘플러가 중간 $\gamma$에서 나쁜 것은 잡음 크기 불일치 때문일 수 있다&quot;까지만</strong> 말할 수 있습니다. 논문은 이 비단조성을 설명하지 않고 &quot;$\gamma$를 키우면 FD-DINOv2와 IS가 좋아지고 FID가 나빠진다&quot;고만 씁니다(부록 C). 이 해석은 $\gamma$가 1에 가까울 때의 FID 개선(restart, 1.99)과 그림 5의 &quot;restart가 IS·FD-DINOv2에서 낫다&quot;는 관찰과는 모순이 없습니다.</p>
+<p><strong>(d) 표 9의 다른 읽기.</strong> $\gamma=0.96$에서 FD-DINOv2 47.9(최저), $\gamma=0.98$에서 IS 328.0(최고)은 본문 서술과 일치합니다. $\gamma=1$(restart)의 FD-DINOv2 56.8은 Euler(60.0)보다 좋고 FID는 1.99로 나쁩니다.</p>
+<h2>7. 구조 식: $r=t$ 항등식과 &quot;디코더는 $t$가 필요 없다&quot; (§3.1, <code>own</code> 수치는 JSON S9)</h2>
+<ul>
+<li><strong>$r=t$에서 $u_\theta=v_\theta$는 구성상 항등식입니다.</strong> 디코더의 조건 임베딩이 $E(r)+E_y$이고 $r=t$면 원래 SiT의 $E(t)+E_y$와 같으므로(코드 <code>dmft.py</code> forward) 변환은 파라미터를 바꾸지 않고, &quot;$r=t$에서 MeanFlow 손실 = FM 손실&quot;의 경계 조건이 학습 없이 성립합니다. 이것이 &quot;구조 변경 없이 flow map이 된다&quot;의 정확한 내용입니다. $r\neq t$에서 $g(f(x,t),r)$이 <strong>평균 속도에 가깝다</strong>는 보장은 없고 그림 3이 보여 주는 것은 CFG 없는 오일러 FID뿐입니다.</li>
+<li><strong>정확한 flow map은 $t$에 의존합니다.</strong> 데이터가 $N(0,1)$이고 선형 경로이면 $\sigma_t^2=(1-t)^2+t^2$, 정확한 속도장 $v(x,t)=k(t)x$, $k=(2t-1)/\sigma_t^2$이고, 평균 속도는 선형 ODE의 흐름에서 $u(x,t,r)=A(t,r)x$, $A=(\sigma_r/\sigma_t-1)/(r-t)$입니다(sympy로 $\lim_{r\to t}A=k$ 확인). $r=0$에서 $A(0.9,0)=-0.116$, $A(0.7,0)=-0.447$, $A(0.5,0)=-0.828$, $A(0.3,0)=-1.044$로 $t$마다 크게 다르고, $\partial A/\partial t\neq0$입니다(1.33, 1.93, 1.66, 0.46). 따라서 §3.1의 &quot;디코더는 원래 $t$가 필요하지 않다&quot;는 <strong>정보가 인코더 출력 $h_t$를 통해 전달될 때만</strong> 성립합니다(AdaLN 변조가 인코더 은닉에 $t$ 정보를 남기므로 구조상 가능). 이 문장은 설계 직관이고 실험으로 따로 시험되지 않았습니다(<code>01</code> §5-2).</li>
+</ul>
+<h2>8. 손실식: 식 5, 6, 8, 9와 코드의 <code>log_lv_loss</code> (<code>own_loss_shape.png</code>)</h2>
+<p>$L=|u_\theta-u_{tgt}|^2$, $m=L/D$($D=4\cdot32\cdot32=4096$)로 두고 sympy와 격자 수치로 확인했습니다.</p>
+<ul>
+<li><strong>논문 식 6</strong> $\log(e^{-\phi}L+1)+\phi/2$는 $\partial_\phi=0$에서 $\phi^<em>=\log L$이고 최솟값 $\tfrac12\log L+\log2$입니다. 그때 $\theta$에 대한 경사는 $\tfrac12\nabla L/L$이라 <strong>손실 크기에 반비례하는 가중</strong>($\nu=1/(2L)$)이 됩니다. 식 8(EDM2 가우시안 형태 $\tfrac12 L e^{-u}+\tfrac12u$)의 최적점도 $u^</em>=\log L$로 같은 점입니다. 차이는 $\phi$가 최적이 아닐 때의 가중이 가우시안은 $e^{-u}/2$로 $L$과 무관하고, Cauchy는 $e^{-\phi}/(e^{-\phi}L+1)$로 $L$이 클수록 $1/L$로 줄어드는 것입니다(이상치 억제). 부록 A.1의 취지와 맞습니다.</li>
+<li><strong>코드 <code>log_lv_loss</code></strong>: $\log(e^{-lv},m+0.01)+lv$($m$ = 차원 평균 제곱 오차). sympy로 단순화하면 $\log(m+0.01,e^{lv})$이고 $\partial_{lv}=0.01e^{lv}/(m+0.01e^{lv})&gt;0$이라 <strong>모든 $lv$에서 증가</strong>합니다. $m=10^{-3},\dots,10$ 다섯 값에서 $lv\in[-30,10]$ 격자의 최솟값은 모두 하한(-30)에 있고 값은 $\log m$에 수렴합니다(논문 식은 $\phi^<em>=\log m$에서 최소). 즉 코드에서는 $\phi$가 최적점에 수렴하지 않고 계속 작아지는 쪽으로 밀리며($lv\to-\infty$), 유효 가중이 $1/(m+0.01e^{lv})\to1/m$이 됩니다(표: $m=0.01$일 때 논문 최적 50, 코드 100). 학습에서 $lv$는 <code>Linear(256,1)</code>(고정 사인 임베딩 입력) 하나라 실제로는 몇 스텝에 걸쳐 느리게 내려가 <strong>적응형 가중이 완전히 작동하지 않는</strong> 것은 아닐 수 있으나, 논문이 설명한 최적 $\phi^</em>=\log L$로 수렴하는 구조는 아닙니다(<code>04</code> D1).</li>
+<li><strong>텐서 모양(정적 읽기, numpy로 모양만 확인)</strong>: <code>mean_loss</code>는 <code>(B,)</code>, <code>lv</code>는 <code>(B,1,1,1)</code>이라 <code>(1/lv.exp())*mean_loss</code>가 <code>(B,1,1,B)</code>가 됩니다(JSON S10). 그러면 <code>loss.mean()</code>은 표본 $i$의 $lv_i$와 모든 표본 $j$의 오차를 짝지은 $B\times B$ 항의 평균이라, $lv_i=\phi(t_i,r_i)$가 자기 오차가 아니라 배치 전체 오차 분포에 맞춰집니다. 이 해석이 맞다면 논문이 말하는 &quot;$(t,r)$별 불확실성 가중&quot;은 코드에서 실현되지 않습니다(<code>04</code> D2). 저장소 코드를 실행해 확인한 것은 아닙니다.</li>
+<li>식 5(제안 손실 $\log(L+c)$)의 경사는 $\nabla L/(L+c)$이고 코드의 $lv\to-\infty$ 극한과 $c\to0$인 형태가 같습니다.</li>
+</ul>
+<h2>9. 요약: 무엇을 얼마나 믿을 수 있나</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 6의 파라미터·FLOPs</td>
+<td>일치(오차 0.4% 이내)</td>
+</tr>
+<tr>
+<td>같은 에폭 MF 대비 DMF 개선(표 2)</td>
+<td>인쇄값 기준 8.8–17.5%, CoV 2%에서도 구별됨, 단 구조 외 변수가 같이 변함</td>
+</tr>
+<tr>
+<td>DMF 구조만의 효과(표 1 기본, 표 5 첫 행)</td>
+<td>1.5%(구조만 다른 유일한 쌍), 구별되지 않음</td>
+</tr>
+<tr>
+<td>시간 제안이 1-스텝을 개선</td>
+<td>방향은 일관(점 4개), 순위는 간격 $E[t-r]$과 일치, 인접 쌍은 구별 안 됨</td>
+</tr>
+<tr>
+<td>100× 추론</td>
+<td>산술 일치(NFE 108.5배)</td>
+</tr>
+<tr>
+<td>4-NFE가 flow 모델과 &quot;일치&quot;</td>
+<td>10% 높음, 구별됨</td>
+</tr>
+<tr>
+<td>AYF-S보다 낫다(512, 4-NFE)</td>
+<td>1.2%, 구별 안 됨</td>
+</tr>
+<tr>
+<td>학습 FLOPs가 MF보다 적다</td>
+<td>계산식 없음, 비용 모델로는 200에폭은 대체로 성립, 240에폭은 손익분기</td>
+</tr>
+<tr>
+<td>CTM-$\gamma$ 중간값의 FID 급등</td>
+<td>부록 식의 잡음 부족 비율과 순위 상관 0.95, 코드는 식이 다름</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문과 공식 코드 대조</h1>
+<p>대상: <code>kyungmnlee/dmf</code>, 커밋 <code>a6db0f6</code>(2025-10-29 커밋, 마지막 push 2025-10-28). <code>repo/</code>에 <code>--depth 1</code>로 받아 <strong>정적으로만 읽었고 실행·설치·가중치 다운로드는 하지 않았습니다.</strong> 저장소에 LICENSE 파일이 없어(<code>gh api</code> <code>license: null</code>) 게시본에는 코드를 넣지 않고 파일 이름과 줄 번호만 적습니다. 저장소 README에는 &quot;공개용으로 정리하다 사람의 실수로 논문 결과를 정확히 재현하지 못할 수 있다&quot;는 단서가 있습니다. 아래 D는 모두 <strong>정적 읽기</strong>의 결과이고, 코드를 돌려 확인한 것이 아닙니다.</p>
+<h2>1. 일치하는 것 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>인코더 앞 $d$블록은 $E(t)+E_y$, 디코더 나머지와 마지막 층은 $E(r)+E_y$ (그림 7c)</td>
+<td><code>models/dmft.py</code> L132–142: <code>c_t</code>로 앞 <code>dmf_depth</code>블록, <code>c_r</code>로 나머지 블록과 <code>final_layer</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>$r$용 임베더 없이 $t$ 임베더 재사용 (§3.1)</td>
+<td>L138 <code>self.t_embedder(r)</code></td>
+<td>일치. 파라미터 산술도 일치(<code>03</code> §1: MF 676.4M 대 DMF 674.8M)</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>모델 가이던스 $v_{tgt}=v+\omega(v_c-v_u)$, 구간 $[g_{min},g_{max}]$, 라벨 제거 표본은 가이던스 없음 (식 4, 알고리즘 1 5행)</td>
+<td><code>loss.py</code> L57–72: 모델 자신의 $u(x,t,t,y)$를 <code>no_grad</code>로 계산, <code>(t&gt;=g_min)&amp;(t&lt;=g_max)&amp;(~drop_ids)</code>일 때만 적용</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>FM 손실과 MF 손실이 서로 독립인 $(\epsilon,t)$를 씀 (§3.2, 알고리즘 1 3, 8행)</td>
+<td><code>loss.py</code> L148–152, MF 쪽은 <code>interpolant</code>를 따로 호출해 잡음을 새로 뽑음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>시간 제안: FM $\mu=0$, MF는 $t=\max(\mathrm{LN}(0.4,1),\mathrm{LN}(-1.2,1))$, $r=\min$ (부록 A.2, 표 6)</td>
+<td><code>loss.py</code> L136–139, <code>train_dmf.py</code> 기본값 <code>--P-mean-t 0.4 --P-mean-r -1.2</code>, 스크립트도 같음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>JVP 접선 $(v_{tgt},1,0)$, 목표 $u_{tgt}=v_{tgt}+(r-t),du/dt$, stop-gradient (식 3, 알고리즘 1 12행)</td>
+<td><code>loss.py</code> L168–172</td>
+<td>일치. 논문 본문 식 3 아래는 접선을 $(v,1,0)$으로 썼고 코드는 가이던스가 들어간 $v_{tgt}$를 접선으로 씀(알고리즘 1의 목표와 같은 쪽이라 논문 내 표기 차이)</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>restart 샘플러: $\hat x_0=x_t-t,u(x_t,t,0)$, 마지막 스텝 외에 재잡음 (식 7, 부록 C)</td>
+<td><code>samplers.py</code> L104–142</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>시간 이동 $s t/(1+(s-1)t)$ (식 14)</td>
+<td><code>get_tsteps</code></td>
+<td>일치. 256은 $s=1$, 512는 README에서 $s=1.5$</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>학습 설정(표 6): AdamW 1e-4, $\beta=(0.9,0.95)$, 배치 256, EMA 0.9999, $d=20$, $\omega=0.6$, 구간 $[0,0.7]$(256) 또는 $[0,0.8]$(512), 512에 QK-norm</td>
+<td><code>scripts/train_dmf_xl_2_*.sh</code>, <code>train_dmf.py</code> 인자</td>
+<td>일치(512 반복 수는 D5)</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>평가: FID-50K, FP32 생성, EDM2 평가 코드, 참조 통계</td>
+<td><code>generate.py</code> 기본 <code>--dtype fp32</code>, <code>preprocessing/calculate_metrics.py</code>, 평가 스크립트 <code>--global-seed 3</code></td>
+<td>일치. 시드 하나뿐임도 확인(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>K11</td>
+<td>사전학습 SiT에서 DMF로 변환 (<code>strict=False</code> 로드)</td>
+<td><code>train_dmf.py</code> L166–170</td>
+<td>구조상 가능. <code>strict=False</code>라서 키가 어긋나면 조용히 무시됨(로그 <code>msg</code>로만 확인)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>적응형 가중 Cauchy 손실 $\log(e^{-\phi}|\cdot|^2+1)+\phi/2$ (식 6), 합 노름</td>
+<td><code>loss.py</code> L30–35 <code>log_lv_loss</code>: $\log(e^{-lv}\cdot\text{평균}+0.01)+lv$. 상수 <strong>+1이 +0.01</strong>, 항 <strong>$\phi/2$가 $lv$</strong>, 합 대신 <strong>평균 제곱 오차</strong></td>
+<td><code>03</code> §8: 이 식은 $lv$에 대해 단조 증가($\log(m+0.01e^{lv})$)라 $\phi^*=\log L$ 최적점이 없고 $lv\to-\infty$ 쪽으로 밀립니다. 논문 식과 다른 손실입니다. 상수 0.5 곱(D6)도 있음</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>$\phi(t,r)$이 $(t,r)$별 불확실성을 학습 (부록 A.1)</td>
+<td><code>mean_loss</code>는 <code>(B,)</code>, <code>lv</code>는 <code>(B,1,1,1)</code>라 곱이 <code>(B,1,1,B)</code>가 되고 <code>loss.mean()</code>이 $B\times B$ 항을 평균</td>
+<td>정적 읽기. $lv_i$가 표본 $i$ 자신의 오차가 아니라 배치 전체 오차와 짝지어짐(<code>03</code> §8). $\phi$ 머리는 사인 임베딩 위의 <code>Linear(256,1)</code> 하나(257 파라미터)라 $t$와 $r$에 대해 가법적(논문은 &quot;MLP&quot;)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>CTM-$\gamma$: $s=(1-\gamma)r/(1-\gamma r)$, 새 잡음 계수 $\gamma r$, $\alpha_r/\alpha_s=1-\gamma r$ (부록 C)</td>
+<td><code>samplers.py</code> L173–175: $s=r\sqrt{1-\gamma^2}$, $\alpha_{shift}=(1-r)/(1-s)$, 새 잡음 $1-\alpha_{shift}$</td>
+<td>두 식은 $\gamma=0,1$에서만 일치. 표 9가 어느 식인지 알 수 없음. 둘 다 중간 $\gamma$에서 잡음 크기가 $\sigma_r$보다 작아짐(<code>03</code> §6c)</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>부록 C의 CTM·SDE 샘플러, 부록 E의 SiT 기준선(표 7)</td>
+<td><code>generate.py</code> L146 <code>args.euler_steps</code>가 argparse에 없음(AttributeError), L149 <code>sit_sde_sampler</code>가 정의·import 안 됨(import는 <code>fm_sde_sampler</code>), <code>--gamma</code> 설명이 &quot;SDE만&quot;으로 되어 있어 ctm에도 쓰이는 것과 어긋남</td>
+<td>공개 <code>generate.py</code>로 <code>--mode ctm</code>, <code>--mode sde</code>는 그대로는 실행되지 않음(정적 읽기). 표 9와 표 7의 SDE 행은 공개 코드로 만들 수 없음</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>512 DMF 미세조정 700K 반복 (표 6, 표 8: 700K가 수렴)</td>
+<td><code>scripts/train_dmf_xl_2_512.sh</code> <code>--max-train-steps 800000</code></td>
+<td>반복 수 불일치(800K 대 700K). 체크포인트 선택 규칙은 적혀 있지 않음</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>총 손실 $L=L_{FM}+L_{MF}$ (알고리즘 1 14행)</td>
+<td><code>loss.py</code> L174 <code>0.5*(fm+mf)</code></td>
+<td>상수 배. AdamW는 상수 배에 거의 불변이지만 <code>max_grad_norm=1.0</code> 클리핑에는 영향(코드가 클리핑하고 논문은 적지 않음)</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>흐름 모델 기준선 Heun·SDE 샘플러 (표 7, 표 3의 1.37)</td>
+<td><code>samplers.py</code> L193–228 <code>fm_euler_sampler</code>: 상태 갱신 <code>x_nxt = x_cur + (t_nxt - t_cur) * d_cur</code>(L222)이 <strong><code>if cfg_scale&gt;1 and t in [g_min,g_max]</code> 블록 안</strong>에 들어 있음. <code>heun</code>의 갱신(L227)도 같은 블록</td>
+<td>정적 읽기. <code>cfg_scale&lt;=1</code>이거나 가이던스 구간 밖의 스텝에서는 $x$가 갱신되지 않음. 같은 파일의 <code>euler_sampler</code>(L99)와 <code>fm_sde_sampler</code>(L277)는 갱신이 블록 밖에 있어 이 함수만 다르므로 들여쓰기 실수로 보임(원본 SiT·REPA 코드와의 대조는 하지 않음). 이 상태로는 표 7의 1.37을 재현하지 못합니다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>&quot;구조 변경 없음&quot; (초록)</td>
+<td>코드: <code>use_logvar=True</code>일 때만 <code>logvar_linear</code> 추가, 추론 모델에는 없음</td>
+<td>추론 구조는 SiT와 같음(키 이름과 모양이 같아야 <code>strict=False</code> 변환이 성립)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>MG가 학습에서만 비용을 더하고 추론 NFE는 1배</td>
+<td><code>euler_sampler</code>는 <code>cfg_scale=1.0</code>이면 순전파 1회, 논문 NFE 표기와 일치</td>
+<td>일치(차이 아님, 참고)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>인용 부호: 본문의 &quot;Geng et al. 2025b&quot;가 MeanFlow</td>
+<td>참고문헌에서 2025b는 ECT</td>
+<td>논문 내부 불일치(<code>02</code> §2), 코드와 무관</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 평가 코드와 재현 가능성 정리</h2>
+<ul>
+<li><strong>학습 재현:</strong> 8×H100급 GPU로 ImageNet 256 잠재(미리 계산한 VAE 잠재)가 필요하고, 가중치·통계는 Hugging Face(<code>kyungmnlee/DMF</code>)에 있습니다. 학습 설정 파일은 있으나 평가·학습 모두 실행하지 않았습니다. 체크포인트는 각 2.7 GB입니다(<code>02</code> §5).</li>
+<li><strong>보고된 최종 수치(표 3, 4)를 공개 체크포인트로 확인하는 경로:</strong> <code>eval_dmf_xl_2_256.sh</code>가 NFE 1, 2, 4를 FID-50K로 돌립니다(<code>--mode euler</code>, 시드 3). 위 D4와 무관한 경로(euler)입니다. 체크포인트 2.7 GB, 참조 통계 42 MB, VAE·Inception·DINOv2 가중치가 필요하고 GPU로 수 시간이 걸립니다(추정). 이 분석은 실행하지 않았습니다.</li>
+<li><strong>재배포:</strong> 저장소에 라이선스가 없어서 코드를 옮기지 않았습니다. 이 코드를 쓰려면 저자에게 문의가 필요합니다.</li>
+</ul>
+</section></body></html>
