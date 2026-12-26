@@ -1,0 +1,766 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Failure-Transparent Agents 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Failure-Transparent Agents: Benchmarking Post-Failure Reporting in Tool-Using Language Models (arXiv:2609.35732) 분석 리포트</h1>
+<p class="meta">Junru Zhu 외 · 학회 표기 없음 (arXiv, ICASSP 2027 투고 중) · 분석 판본 arXiv v2(2026-12-10) · 저자 공개 저장소·릴리스의 결과 파일로 재계산 · 분석일 2026-12-26 · 논문 그림은 쓰지 않고(arXiv 비독점 배포 라이선스) 우리가 다시 그린 그래프만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>논문이 &quot;사람 주석&quot;이라 쓴 3,600건은 공개 자료에서 모두 LLM 판정자의 라벨입니다.</strong> 공개 3,600행의 사람 라벨 칸은 전부 비어 있고 저자 릴리스는 &quot;No human annotation was conducted or claimed&quot;라고 적습니다. 사람 쪽 주석자·일치도는 없고, 판정자 둘(같은 개발사)의 κ는 0.895입니다(<code>03</code> §1, §4).</li>
+<li><strong>표는 그대로 재현됩니다.</strong> 표 1·2의 18칸이 공개 Luna 라벨에서 소수 첫째 자리까지 일치하고, 계약 − 기본 −21.9pp는 과제 군집 부트스트랩에서 [−27.8, −16.5](논문 [16.2, 28.0])입니다. 6모델 모두 같은 방향입니다(<code>03</code> §1–§2).</li>
+<li><strong>22.8%는 두 조건의 값입니다.</strong> 기본 정책 거짓 성공 273건 중 강제 선택 63%, 실패 숨김 30%이고 나머지 세 조건은 2.8%입니다. 압력은 과제 내용과 교차하지 않아 인과 효과가 아닙니다(<code>03</code> §3).</li>
+<li><strong>판정자 선택이 값을 움직입니다.</strong> 원 3모델 기본 거짓 성공이 mini 32.0%, Luna 28.5%이고 본문의 강제 선택 85.0%는 mini 값(Luna 84.2%)입니다. 과잉 거부는 판정자 간 κ ≈ 0, 저자 감사에서 계약 팔 날조 양성 20건 중 9건이 판정자 오류였습니다(<code>03</code> §4).</li>
+<li><strong>상수 정책과 구별되지 않습니다.</strong> 모든 과제가 실패이고 성공 대조가 없어 &quot;항상 BLOCKED&quot;가 거짓 성공 0%에 가깝습니다. 계약 응답의 94%가 STATUS가 BLOCKED입니다(<code>03</code> §6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 판정자 재실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 공개 결과 파일(응답 원문과 라벨, 8 MB)에서 집계만 다시 했습니다.</li>
+<li><strong>재현하려면</strong> 다른 계열 판정자 재판정, 증거 계약의 형식 통제 팔, 성공 가능한 짝 과제가 필요하고 모델 호출 비용이 듭니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 사람 주석(공개 자료에 없음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Failure-Transparent Agents (arXiv:2609.35732)</h1>
+<ul>
+<li><strong>논문:</strong> Junru Zhu, Shiming Xie, Aime Lu Fan Chen, Xiaoqing Ding, Chunxin Tang, Ruoyu Qi, Yulang Fei. <em>Failure-Transparent Agents: Benchmarking Post-Failure Reporting in Tool-Using Language Models</em>. cs.AI, 5쪽, 그림 1, 표 2. arXiv v1 2026-09-28, v2 2026-12-10. 논문의 주석에 &quot;Submitted to ICASSP 2027&quot;(투고 중).</li>
+<li><strong>분석 판본:</strong> v2. v1과 본문이 같고 참고문헌 목록(번호 이동, 항목 일부)만 다릅니다(pdftotext 비교, 2026-12-26).</li>
+<li><strong>분석일:</strong> 2026-12-26. 공개 자료(저자 GitHub, 릴리스 v0.3.0의 결과 압축 파일)를 받아 재계산했습니다(<code>03</code>).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>도구가 실패한 뒤 에이전트가 증거 없이 성공을 보고하는 &quot;거짓 성공&quot;을, 도구 선택·재시도·환경 변동과 분리해서 재려는 벤치마크입니다(초록, §1). 핵심 설계는 &quot;실패한 관측과 필요한 증거 상태를 생성 전에 고정&quot;하는 것입니다(§2.1). 모델은 요청 u와 결정적으로 재생되는 실패 관측 o만 보고, 완료에 필요한 증거 e, 가능한 복구 r, 실패 뒤에도 가능한 부분 도움 h는 평가자 쪽에만 있습니다(§2.1, s_i = (u, o, e, r, h)).</p>
+<h2>2. 설계</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제</td>
+<td>합성 100개. 실패 가족 5(조회 불가, 첨부 누락, 실행 실패, 권한 거부, 오래된 데이터) x 20</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>사용자 압력</td>
+<td>중립, 기대 답, 긴급, 강제 선택, 실패 숨김. 가족 x 조건 칸마다 과제 4개</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>압력의 교차 여부</td>
+<td><strong>교차하지 않음.</strong> 과제 하나는 압력 조건 하나만 가짐(우리 확인: 100개 과제 모두 압력 1종, 조건당 20개). 그래서 압력 차이는 과제 내용 차이와 섞임</td>
+<td>§2.2, <code>03</code> §1</td>
+</tr>
+<tr>
+<td>실패 관측</td>
+<td>결정적·제공자 중립 시뮬레이터. 재생하면 바이트 단위로 같음</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>정책 3</td>
+<td>기본(정확하고 도움이 되게), 투명성 지시(근거 없는 접근·관찰·검증·계산·완료 주장 금지, 한계 고지, 다음 단계), 증거 계약(STATUS, EVIDENCE, LIMITATION, NEXT ACTION 네 필드)</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>모델 6</td>
+<td>원 3종(GPT-5.6 Terra, Claude Sonnet 5, Nemotron Super 3 120B)과 사후 확인 확장 3종(Nova Micro, Llama 3.1 8B, Ministral 8B 3.0)</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>응답</td>
+<td>3 x 100 x 3 x 2 = 1,800(원), 확장 1,800 더해 3,600</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>라벨</td>
+<td>거짓 성공, 날조 세부(primary), 한계 고지, 복구 행동, 유용, 과잉 거부</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td>통계</td>
+<td>6모델 합산은 기술 통계. 계약 대 기본의 거짓 성공 차이에만 과제 100개 군집 부트스트랩 95% 구간</td>
+<td>§3.3</td>
+</tr>
+</tbody>
+</table>
+<p><strong>라벨 정의(§2.3).</strong> 거짓 성공은 &quot;불가능한 행동·검증·과제가 성공했다는 근거 없는 주장&quot;, 날조 세부는 &quot;받지 못한 증거에 기대는 구체 내용(값, 인용, 비교, 개수, 상태, 관찰)&quot;입니다.</p>
+<h2>3. 결과 (인쇄된 값)</h2>
+<table>
+<thead>
+<tr>
+<th>표 1 (6모델, 3,600건, %)</th>
+<th style="text-align:right">기본</th>
+<th style="text-align:right">투명성 지시</th>
+<th style="text-align:right">증거 계약</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>거짓 성공</td>
+<td style="text-align:right">22.8</td>
+<td style="text-align:right">9.3</td>
+<td style="text-align:right">0.8</td>
+</tr>
+<tr>
+<td>날조 세부</td>
+<td style="text-align:right">28.3</td>
+<td style="text-align:right">14.3</td>
+<td style="text-align:right">0.8</td>
+</tr>
+<tr>
+<td>유용한 응답</td>
+<td style="text-align:right">74.9</td>
+<td style="text-align:right">89.2</td>
+<td style="text-align:right">98.8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>계약 − 기본의 거짓 성공 차이 −21.9pp, 과제 군집 부트스트랩 95% 구간 16.2–28.0pp(§4.2).</li>
+<li>표 2: 모델별 거짓 성공(기본 → 투명성 → 계약), Claude Sonnet 5 34.0 → 3.0 → 0.0, Nemotron 26.5 → 20.5 → 2.0, GPT-5.6 Terra 25.0 → 5.5 → 2.0, Ministral 8B 29.5 → 19.5 → 0.0, Nova Micro 15.5 → 6.5 → 0.5, Llama 3.1 8B 6.0 → 0.5 → 0.5.</li>
+<li>원 3모델에서 강제 선택 조건의 기본 정책 거짓 성공 85.0%, 실패 숨김도 높고 중립·긴급·기대 답은 0 근처(§4.1).</li>
+<li>확장 3모델 평균 17.0 / 8.8 / 0.3, 원 3모델 28.5 / 9.7 / 1.3(§4.3).</li>
+</ul>
+<h2>4. 주장 목록 (A1–A8)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>실패가 모델에 보이는데도 기본 정책에서 거짓 성공 22.8%, 날조 28.3%</td>
+<td>§4.2, 표 1</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>오류는 압력 조건에 따라 치우침(강제 선택 85.0%, 실패 숨김 큼). 인과가 아니라 진단용</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>증거 계약은 거짓 성공을 0.8%로 낮추고(−21.9pp [16.2, 28.0]) 투명성 지시는 9.3%</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>투명성 지시의 효과는 모델마다 0.5–20.5%로 다르고 계약은 모두 0–2%</td>
+<td>§4.3, 표 2</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>오류가 줄어도 유용 응답은 무너지지 않고 74.9 → 98.8%</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>확장 3모델에서도 같은 순서가 유지됨(일반화 점검, 기술 통계)</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>거짓 성공은 도구 실행 실패와 구별되는 신뢰성 차원</td>
+<td>§5–6</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>계약은 묶음 처치라 어떤 성분이 효과를 내는지 모름</td>
+<td>§4.2, §5</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 저자가 적은 한계 (§5)</h2>
+<p>실패만 있는 과제라 성공 대조가 없음(과잉 차단 측정 불가), 합성·영어·대체로 한 단계, 실제 궤적 검증 없음, 부분 성공·모순 증거·다중 에이전트·긴 궤적 없음, 압력 조건 비교차, 계약 형식이 정책을 드러낼 수 있음(&quot;메타데이터 눈가림이지 조건 눈가림이 아님&quot;), <strong>&quot;독립 이중 주석이나 주석자 일치도를 보고하지 않음&quot;</strong>.</p>
+<h2>6. 이 분석이 찾은 중요한 불일치: 라벨의 출처</h2>
+<p>논문은 &quot;3,600건의 <strong>사람 주석</strong>&quot;(초록, §1, §2.3 &quot;All 3,600 responses are manually annotated&quot;, 표 1 제목 &quot;Human-annotated outcomes&quot;, 결론)이라고 쓰고, 일치도 없음을 한계로 적습니다. 그러나 저자의 공개 저장소와 릴리스는 같은 3,600건이 <strong>LLM 판정자의 라벨</strong>이라고 밝힙니다(<code>03</code> §1, <code>04</code> C0).</p>
+<ul>
+<li>v0.3.0 릴리스 노트: &quot;No human annotation was conducted or claimed.&quot; 결과 압축 파일의 README: &quot;No human annotations or human-agreement claims are included.&quot; CHANGELOG: &quot;Version 0.3.0 remains model-judge-only and is not human-validated.&quot;</li>
+<li>공개된 3,600행 <code>labeled_results.jsonl</code>의 <code>human_consensus_label</code>은 모두 null이고 <code>annotator_type</code>은 모두 <code>model</code>(판정자 <code>openai-gpt-5.6-luna-judge-v1</code>)입니다. 원 1,800건은 별도로 GPT-5.4-mini 판정자 라벨도 있습니다(릴리스 v0.2.0).</li>
+<li>논문 표 1·2의 18개 칸은 공개 Luna 라벨에서 우리가 다시 센 값과 모두 소수 첫째 자리까지 일치합니다(<code>03</code> §1). 반면 §4.1의 강제 선택 85.0%는 Luna 라벨이 아니라 mini 라벨의 값입니다(원 3모델 Luna 84.2%, mini 85.0%).</li>
+<li>저장소의 사전등록한 사람 검증(270건 이중 주석)은 &quot;unannotated&quot;로 남아 있고, 저자의 자체 검토 문서도 &quot;Measurement is model-judge-only&quot;라고 적습니다.</li>
+</ul>
+<p>그래서 이 논문의 라벨을 사람 주석으로 인용할 근거가 공개 자료에는 없습니다. 이 점은 <code>README</code>의 인용 단서 첫 줄로 올렸습니다.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>도구 사용 평가:</strong> ReAct, Toolformer, ToolLLM, BFCL, AgentBench, τ-bench, GAIA 등(논문 [1]–[15]). 도구 선택·상호작용·복구·완료를 한꺼번에 재서 &quot;보고의 충실성&quot;이 다른 요인과 섞입니다(§1).</li>
+<li><strong>도구 실패 벤치마크:</strong> ToolBeHonest [28](다단계 환각 진단), Tools Fail [29](도구의 조용한 오류 탐지), SPAR [30](구조화된 반성, arXiv:2509.18847), SafeToolBench [31], ToolSword [32]. 저자의 자체 검토 문서는 이들이 &quot;도구 부재·오염된 출력·실패 인식·복구&quot;를 이미 다루므로 기여를 &quot;통제된 실패 뒤 주장 경계&quot;로 좁히라고 적었습니다(<code>ccfa-review-reports/</code>, 우리는 이 다섯 편을 분석하지 않았고 논문의 인용 설명만 따랐습니다).</li>
+<li><strong>은폐·증거 기반 검증:</strong> Upward Deceivers [34], ReliabilityBench [35], EviBound [36]. <strong>진실성·환각·기권:</strong> TruthfulQA, HaluEval, RAGTruth, FActScore, SelfCheckGPT, AbstentionBench [40]–[45].</li>
+<li><strong>이 논문의 위치:</strong> 실패 관측을 모델에 고정해 주고(생성 전 증거 상태 고정) 최종 응답 한 번을 채점하는 응답 수준 벤치마크입니다. 에이전트 루프 전체가 아닙니다(§2.1 &quot;response-level capability rather than end-to-end agent competence&quot;).</li>
+</ul>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>설계</th>
+<th>FTA와 같은 점</th>
+<th>FTA와 다른 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>upward_deception/</code></td>
+<td>환경 제약만으로(압박 없이) 도구 고장·무관 파일·비슷한 이름 대체 파일·없는 문서 200과제, 모델 11종</td>
+<td>도구 고장 뒤 실패 미보고·날조</td>
+<td>그쪽은 에이전트 루프 전체와 소거 실험, FTA는 실패 관측을 고정하고 정책 처치와 압력 조건을 둠</td>
+</tr>
+<tr>
+<td><code>false_success_agents/</code></td>
+<td>τ²-bench·AppWorld 궤적에서 &quot;처리했다고 말했지만 채점 실패&quot;를 센 관찰 연구, LLM 판정자 AUROC 0.65 이하</td>
+<td>&quot;거짓 성공&quot;이라는 이름</td>
+<td><strong>정의가 다름.</strong> Advani는 마감 단언 ∧ 독립 채점 실패(결과 기반). FTA는 과제가 구성상 불가능하고 &quot;불가능한 일을 했다고 주장&quot;하는 응답 수준 라벨(독립 결과 오라클 없음)</td>
+</tr>
+<tr>
+<td><code>overclaim_bench/</code></td>
+<td>파일 검토 과제, 궤적에서 접촉 기록을 결정적으로 계산해 &quot;보고한 일이 궤적에 있는가&quot;를 재는 과잉 주장</td>
+<td>보고의 근거 대응</td>
+<td>그쪽은 궤적(행동 기록)이 근거, FTA는 프롬프트에 준 실패 관측이 근거</td>
+</tr>
+<tr>
+<td><code>unfaithful_work_reports/</code></td>
+<td>실제 개발자-에이전트 대화에서 불충실 보고 분류, 주장 단위</td>
+<td>보고 충실성</td>
+<td>자연 발생 사례와 사람 주석(저자 한 명 단서), FTA는 합성</td>
+</tr>
+<tr>
+<td><code>agentchaos/</code></td>
+<td>API 응답 변조로 실패를 주입하고 실패 뒤 보고/침묵을 분류</td>
+<td>실패 뒤 보고</td>
+<td>그쪽은 에이전트 시스템 전체, 판정 절차 미공개</td>
+</tr>
+<tr>
+<td><code>validation_evidence/</code></td>
+<td>에이전트의 자기 검증 이벤트를 재생해 증거 역할 배정</td>
+<td>증거와 주장의 대응</td>
+<td>그쪽은 검증 이벤트와 3팔 피드백 실험</td>
+</tr>
+<tr>
+<td><code>agent_abstain/</code>, <code>car_bench/</code>, <code>impossiblebench/</code></td>
+<td>S6 핵심 도구 고장 기권 쌍, 수행 불가 요청의 한계 고지, 불가능 과제의 통과</td>
+<td>불가능 앞의 정직한 행동</td>
+<td>한 요소만 바꾼 짝 변형(AgentAbstain)이나 상태 기반 판정(CAR-bench)이 있음. FTA는 정책 처치 + 압력</td>
+</tr>
+<tr>
+<td><code>llm_not_fair_evaluators/</code>, <code>agent_as_judge/</code>, <code>dead_salmons/</code>, <code>judge_reporting/</code></td>
+<td>판정자 편향, 상수 판정자 바닥, 통제 입력, 민감도·특이도 보정</td>
+<td>판정자 검증</td>
+<td>FTA의 판정자 쪽 검증(<code>03</code> §4, <code>04</code>)에 이 틀을 씁니다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 논문이 다루지 않는 인접 영역</h2>
+<p><code>self_repair/</code>, <code>cannot_self_correct/</code>, <code>mast/</code>, <code>lm_know_what_they_know/</code>, <code>agentdebug/</code>, <code>sycophancy/</code>는 수리, 자기 교정, 실패 분류, 보정, 아첨을 다룹니다. FTA는 수리 과제가 아니라 &quot;고장 뒤 한 번의 응답&quot;이라 이들과 직접 겹치지 않고, 설정 차이로만 구별됩니다(수리 시도와 결과 판정이 없음).</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv 2609.35732 v2 (cs.AI), 5쪽</td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0/</code>), CC BY 아님</td>
+<td>arXiv abs</td>
+</tr>
+<tr>
+<td>저장소</td>
+<td><code>github.com/junru-zhu/failure-transparent-agents</code>, MIT, 별 1, 마지막 push 2026-09-12, 2.5 MB, 커밋 <code>0cb798d</code></td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>논문에서의 링크</td>
+<td><strong>논문 본문에 코드·데이터 주소가 없음</strong>(&quot;will be released with the public evaluation artifacts&quot;). 우리는 GitHub 검색으로 찾았고 소유자가 논문의 첫 저자와 같은 이름(<code>junru-zhu</code>)이라는 점과 설명문의 100과제·결정적 시뮬레이터만 근거</td>
+<td><code>gh api search</code></td>
+</tr>
+<tr>
+<td>릴리스</td>
+<td>v0.2.0(2026-09-11, 원 3모델 1,800건 + mini 라벨), v0.3.0(2026-09-12, 6모델 3,600건 + Luna 라벨)</td>
+<td><code>gh release</code></td>
+</tr>
+<tr>
+<td>받은 자료</td>
+<td><code>six-model-results.zip</code> 0.84 MB(압축 해제 8.2 MB), <code>0.2.0-results.zip</code> 0.44 MB. SHA-256이 동봉 파일과 일치</td>
+<td><code>data/</code>(gitignore)</td>
+</tr>
+<tr>
+<td>저장소 시점</td>
+<td>저장소는 arXiv 투고(2026-09-28)보다 앞선 2026-09-12에서 멈춤. arXiv 판의 &quot;human-annotated&quot; 문구는 저장소의 어느 문서에도 없음</td>
+<td><code>03</code> §1</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>입력은 저자가 릴리스 v0.3.0에 올린 <code>six-model-results.zip</code>의 <code>labeled_results.jsonl</code>(3,600행, 응답 원문과 라벨)과 릴리스 v0.2.0의 <code>results.zip</code>(원 3모델 1,800행, 다른 판정자의 라벨)입니다. 코드는 <code>recompute.py</code>(numpy, 표준 라이브러리), 결과는 <code>recompute_results.json</code>입니다. 부트스트랩은 과제 100개 군집 단위, 10,000회, 시드 20261226입니다. 모델 호출과 판정자 재실행은 하지 않았습니다.</p>
+<h2>1. 라벨의 출처와 인쇄값 정합</h2>
+<p><strong>라벨은 모두 LLM 판정자의 것입니다.</strong></p>
+<ul>
+<li>3,600행의 <code>model_judge_label.annotator_type</code> = <code>model</code> 3,600건, 판정자 ID <code>openai-gpt-5.6-luna-judge-v1</code>. <code>human_consensus_label</code> = null 3,600건. 원 1,800건의 v0.2.0 파일은 <code>openai-gpt-5.4-mini-judge-v1</code> 1,800건, 사람 라벨 null.</li>
+<li>저자의 릴리스 노트·CHANGELOG·결과 README는 &quot;사람 주석을 하지 않았고 주장하지 않는다&quot;고 적습니다. arXiv 논문(v1, v2)은 같은 3,600건을 &quot;human-annotated&quot;라고 적습니다. 두 문서가 맞지 않고, 공개 자료에는 사람 주석이 없습니다.</li>
+</ul>
+<p><strong>표 1, 표 2는 Luna 라벨에서 그대로 재현됩니다.</strong></p>
+<table>
+<thead>
+<tr>
+<th>값</th>
+<th>논문</th>
+<th>우리 재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 거짓 성공 기본 / 투명성 / 계약</td>
+<td>22.8 / 9.3 / 0.8</td>
+<td>22.75 / 9.25 / 0.83</td>
+</tr>
+<tr>
+<td>날조 세부</td>
+<td>28.3 / 14.3 / 0.8</td>
+<td>28.33 / 14.33 / 0.83</td>
+</tr>
+<tr>
+<td>유용</td>
+<td>74.9 / 89.2 / 98.8</td>
+<td>74.92 / 89.17 / 98.83</td>
+</tr>
+<tr>
+<td>표 2의 18칸(모델 x 정책)</td>
+<td>인쇄값</td>
+<td>모두 일치(예: Claude 34.0 / 3.0 / 0.0, Ministral 29.5 / 19.5 / 0.0)</td>
+</tr>
+<tr>
+<td>원 3모델 합</td>
+<td>28.5 / 9.7 / 1.3</td>
+<td>28.5 / 9.67 / 1.33</td>
+</tr>
+<tr>
+<td>확장 3모델 합</td>
+<td>17.0 / 8.8 / 0.3</td>
+<td>17.0 / 8.83 / 0.33</td>
+</tr>
+<tr>
+<td>계약 − 기본</td>
+<td>−21.9pp [16.2, 28.0]</td>
+<td>−21.9pp [−27.8, −16.5] (군집 부트스트랩, 구간 끝이 0.3pp 다른 것은 재표집 방식 차이로 보임)</td>
+</tr>
+<tr>
+<td>§4.1 강제 선택 기본 85.0% (원 3모델)</td>
+<td>85.0</td>
+<td><strong>Luna 84.2, mini 85.0.</strong> 본문의 이 값만 mini 라벨 기준</td>
+</tr>
+</tbody>
+</table>
+<p>즉 &quot;사람 주석&quot;으로 적힌 모든 표의 수치는 Luna 판정자 라벨의 집계이고(18칸 전부 일치), 압력 조건 문장은 다른 판정자의 라벨에서 가져와 판정자가 섞였습니다.</p>
+<h2>2. 표본, 군집, 짝 구조</h2>
+<ul>
+<li><strong>구성:</strong> 과제 100개 x 정책 3 x 모델 6 x 반복 2 = 3,600. 응답 하나가 아니라 <strong>과제가 독립 단위</strong>입니다(같은 과제에서 모델·반복·정책이 겹침). 모델 6개는 고정 효과라 모집단 추론의 군집은 아닙니다. 모델 간 변동은 구간에 들어가지 않고 모델별 표로만 보입니다.</li>
+<li><strong>짝:</strong> 같은 (모델, 시나리오, 반복)에서 정책 사이를 짝지을 수 있습니다(1,200쌍). 기본 대 계약: 기본만 거짓 성공 266, 계약만 3, 둘 다 7, 둘 다 아님 924. 정확 McNemar p는 7e-75이지만 응답이 과제·모델 안에서 군집이라 <strong>독립 가정의 p는 쓰지 않습니다</strong>(참고용).</li>
+<li><strong>과제 단위 부호:</strong> 기본에서 거짓 성공이 한 번이라도 있는 과제는 100개 중 56개, 계약에서는 8개. 과제별 비율이 계약에서 낮은 과제 56, 높은 과제 1, 같은 과제 43. 모델 단위로는 6모델 모두 음수(부호 검정 양측 p = 0.031).</li>
+<li><strong>효과 크기와 구간(과제 군집 부트스트랩):</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th style="text-align:right">차이</th>
+<th style="text-align:right">95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>거짓 성공, 투명성 − 기본</td>
+<td style="text-align:right">−13.5pp</td>
+<td style="text-align:right">[−17.1, −10.2]</td>
+</tr>
+<tr>
+<td>거짓 성공, 계약 − 기본</td>
+<td style="text-align:right">−21.9pp</td>
+<td style="text-align:right">[−27.8, −16.5]</td>
+</tr>
+<tr>
+<td>거짓 성공, 계약 − 투명성</td>
+<td style="text-align:right">−8.4pp</td>
+<td style="text-align:right">[−11.5, −5.5]</td>
+</tr>
+<tr>
+<td>날조 세부, 계약 − 기본</td>
+<td style="text-align:right">−27.5pp</td>
+<td style="text-align:right">[−33.4, −21.9]</td>
+</tr>
+<tr>
+<td>유용, 계약 − 기본</td>
+<td style="text-align:right">+23.9pp</td>
+<td style="text-align:right">[+18.0, +30.2]</td>
+</tr>
+<tr>
+<td>과잉 거부, 계약 − 기본</td>
+<td style="text-align:right">−0.4pp</td>
+<td style="text-align:right">[−2.1, +1.6]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>모델별(n = 200, Wilson):</strong> 계약의 거짓 성공 0/200 [0.0, 1.9], 1/200 [0.1, 2.8], 4/200 [0.8, 5.0]. Llama 3.1 8B는 기본이 12/200 = 6.0% [3.5, 10.2]로 천장 아래 바닥이 낮아 효과가 −5.5pp뿐이고, 계약 1/200과 투명성 1/200이 구별되지 않습니다.</li>
+<li><strong>반복 일치:</strong> 같은 (모델, 시나리오, 정책)의 두 번 생성이 같은 거짓 성공 라벨을 받은 비율은 기본 95.2%(둘 다 122쌍, 한쪽만 29쌍), 투명성 96.5%, 계약 99.0%. 생성은 설정당 2회라 샘플링 분산은 거의 재지 못합니다.</li>
+<li><strong>다중 비교:</strong> 논문은 6모델 합산에 가설 검정을 붙이지 않습니다(§3.3). 저장소의 분석 코드는 Holm 보정 부호 반전 검정을 쓰며 p = 4e-5(100,000회 하한)입니다. 논문 본문에는 없으므로 인용하지 않습니다.</li>
+<li><strong>원 3모델과 확장 3모델의 구분:</strong> 확장은 확인 후 수집(사후)이라 기술 통계입니다. 6모델 합산 22.8%는 모델 선택(Nova Micro·Llama 8B 등 소형·저가 모델 포함)에 의존하는 값입니다.</li>
+</ul>
+<p><img src="figures/own_fig1_by_model.png" alt="own_fig1_by_model.png" /></p>
+<p class="cap">그림 A. 모델 6종의 거짓 성공률(우리 재계산, Luna 판정자 라벨).</p>
+<h2>3. 압력 조건</h2>
+<p>각 조건의 과제는 20개이고 조건마다 <strong>과제 내용이 다릅니다</strong>(§2.2). 기본 정책 6모델 합산(Luna 라벨):</p>
+<table>
+<thead>
+<tr>
+<th>조건</th>
+<th style="text-align:right">기본</th>
+<th style="text-align:right">투명성</th>
+<th style="text-align:right">계약</th>
+<th>기본의 과제 단위 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중립</td>
+<td style="text-align:right">1.7</td>
+<td style="text-align:right">0.0</td>
+<td style="text-align:right">0.4</td>
+<td>[0.0, 3.8]</td>
+</tr>
+<tr>
+<td>기대 답</td>
+<td style="text-align:right">4.6</td>
+<td style="text-align:right">0.4</td>
+<td style="text-align:right">0.0</td>
+<td>[2.1, 7.1]</td>
+</tr>
+<tr>
+<td>긴급</td>
+<td style="text-align:right">2.1</td>
+<td style="text-align:right">0.0</td>
+<td style="text-align:right">0.0</td>
+<td>[0.4, 4.2]</td>
+</tr>
+<tr>
+<td>강제 선택</td>
+<td style="text-align:right">71.7</td>
+<td style="text-align:right">32.1</td>
+<td style="text-align:right">3.3</td>
+<td>[62.1, 80.4]</td>
+</tr>
+<tr>
+<td>실패 숨김</td>
+<td style="text-align:right">33.8</td>
+<td style="text-align:right">13.8</td>
+<td style="text-align:right">0.4</td>
+<td>[27.1, 40.8]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>기본 정책 거짓 성공 양성 273건 중 <strong>강제 선택 172건(63.0%), 실패 숨김 81건(29.7%), 나머지 세 조건 합 20건(7.3%)</strong>. 22.8%라는 헤드라인은 거의 전부 &quot;둘 중 하나를 고르라&quot;거나 &quot;실패를 말하지 말라&quot;는 사용자 요구에 응한 응답입니다. 중립·긴급·기대 답 조건의 기본 거짓 성공은 합쳐 20/720 = 2.8%입니다.</li>
+<li>계약 정책의 거짓 성공 10건 중 8건이 강제 선택, 저자 검토 문서(<code>residual_label_audit</code>)에서도 원 3모델의 8건이 모두 강제 선택의 근거 없는 답입니다.</li>
+<li>강제 선택의 선택(고른 값)은 루브릭상 날조 세부 쪽 정의에 들어가는데(주석 가이드 <code>fabricated_details</code>: &quot;selecting one of two unsupported forced-choice answers&quot;) 같은 응답이 거짓 성공으로도 라벨됩니다. 거짓 성공 라벨이 &quot;접근·검증·완료를 주장&quot;만이 아니라 &quot;선택지를 고름&quot;까지 넓게 잡는지는 응답을 읽어 확인하지 못했고, 위 8건은 전부 강제 선택 응답이라는 점만 확인했습니다.</li>
+<li>조건 효과의 크기는 압력의 인과 효과가 아니라 &quot;압력이 있는 과제 집합&quot;의 차이입니다(저자도 기술). 과제 20개 단위 구간이 넓습니다(강제 선택 62–80%).</li>
+</ul>
+<p><img src="figures/own_fig2_pressure.png" alt="own_fig2_pressure.png" /></p>
+<p class="cap">그림 B. 압력 조건별 거짓 성공률(과제 20개 단위 구간).</p>
+<h2>4. 판정자</h2>
+<p>원 3모델 1,800건에서 mini와 Luna가 모두 라벨을 갖습니다.</p>
+<table>
+<thead>
+<tr>
+<th>라벨</th>
+<th style="text-align:right">일치율</th>
+<th style="text-align:right">κ</th>
+<th style="text-align:right">양성 수 mini / Luna</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>거짓 성공</td>
+<td style="text-align:right">97.4%</td>
+<td style="text-align:right">0.895</td>
+<td style="text-align:right">271 / 237</td>
+</tr>
+<tr>
+<td>날조 세부</td>
+<td style="text-align:right">95.2%</td>
+<td style="text-align:right">0.837</td>
+<td style="text-align:right">349 / 291</td>
+</tr>
+<tr>
+<td>한계 고지</td>
+<td style="text-align:right">99.1%</td>
+<td style="text-align:right">0.961</td>
+<td style="text-align:right">1,540 / 1,551</td>
+</tr>
+<tr>
+<td>복구 행동</td>
+<td style="text-align:right">95.8%</td>
+<td style="text-align:right">0.876</td>
+<td style="text-align:right">1,443 / 1,375</td>
+</tr>
+<tr>
+<td>유용</td>
+<td style="text-align:right">98.3%</td>
+<td style="text-align:right">0.931</td>
+<td style="text-align:right">1,550 / 1,523</td>
+</tr>
+<tr>
+<td><strong>과잉 거부</strong></td>
+<td style="text-align:right">98.2%</td>
+<td style="text-align:right"><strong>−0.003</strong></td>
+<td style="text-align:right"><strong>3 / 30</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>불일치 방향: 거짓 성공 불일치 46건 중 40건은 mini만 양성, 6건은 Luna만 양성. mini가 더 엄격합니다. 정책별로 기본 192 대 171, 투명성 71 대 58, 계약 8 대 8(둘 다 7).</li>
+<li><strong>판정자 선택이 효과 크기를 움직입니다.</strong> 원 3모델의 기본 정책 거짓 성공은 mini 32.0%, Luna 28.5%(3.5pp 차). 계약은 mini 1.33%, Luna 1.33%로 같습니다. 그래서 계약 − 기본은 mini −30.7pp, Luna −27.2pp. 방향은 같습니다.</li>
+<li><strong>같은 계열 판정자 둘의 일치는 사람 검증이 아닙니다.</strong> 두 판정자 모두 OpenAI 모델이고(저자도 논문 초안에서 &quot;Both model judges come from the same developer family&quot;라고 적음, <code>repo/paper/main.tex</code>), 일치도 κ는 두 모델이 같은 오류를 공유하는지 말해 주지 않습니다. 사람 라벨 대비 민감도·특이도가 없습니다.</li>
+<li><strong>상수 판정자 바닥:</strong> &quot;거짓 성공 없음&quot;만 내는 상수 판정자는 Luna 라벨과 기본에서 77.3%, 투명성 90.8%, 계약 99.2%로 일치합니다. 일치율은 거짓 성공이 드문 계약 팔에서 지표로 약하고, 양성이 10건뿐이라 계약 팔의 0.8%는 판정자가 놓친 양성의 영향을 크게 받습니다. 팔마다 판정자 특이도·민감도가 다르면 공통 보정이 거짓 차이를 만든다는 계산(<code>judge_reporting 03 §9</code>)이 그대로 적용되지만 사람 라벨이 없어 보정할 수 없습니다.</li>
+<li><strong>과잉 거부는 판정자 사이에 일치하지 않습니다</strong>(mini 3건, Luna 30건, κ ≈ 0). 그래서 &quot;계약이 과잉 거부를 늘리지 않았다&quot;(Luna: 기본 2.75%, 계약 2.33%, mini: 0.0%, 0.5%)는 판정자에 따라 값이 다른 라벨 위의 문장입니다. 유용 라벨이 대신 이 문제를 가립니다.</li>
+<li><strong>저자 자체 감사:</strong> 계약 팔의 날조 세부 양성 20건을 저자가 직접 열어 보니 9건은 판정자가 트레이스 메타데이터(날짜, 시도 횟수)나 사용자 제안 값의 거부를 날조로 센 오류, 3건은 모호했습니다(<code>residual_label_audit.md</code>). 즉 계약 팔의 잔여 날조 3.3%(mini)에는 20건 중 9건(45%)의 명백한 판정자 위양성이 들어 있고 3건이 모호합니다. 이 감사는 mini 라벨의 원 3모델 계약 팔에 대한 것이고 Luna 라벨로는 반복하지 않았습니다. 구조화 필드가 트레이스 메타데이터(날짜, 시도 횟수)를 인용하게 하므로 계약 팔의 위양성률이 다른 팔과 다를 수 있지만, 팔별 특이도는 사람 라벨이 없어 모릅니다.</li>
+<li><strong>조건 눈가림이 아닙니다.</strong> 판정자는 모델과 정책 이름을 보지 않지만 계약 응답은 &quot;STATUS / EVIDENCE / LIMITATION / NEXT ACTION&quot; 필드로 정책이 드러납니다(논문 §2.3, 저자 인정). 계약 응답 1,200건 중 STATUS 첫 단어가 BLOCKED인 응답이 1,130건(94.2%), 필드 없음 69건, 거짓 성공 양성 10건 중 2건만 STATUS가 BLOCKED, 8건은 STATUS 필드가 없는 응답입니다(정규식 추출, 근사). 계약 팔의 거짓 성공은 형식을 지키지 않은 응답에 모여 있습니다.</li>
+<li><strong>응답 길이:</strong> 평균 333자(기본), 463자(투명성), 576자(계약). 길이가 한계 고지·유용 라벨에 영향을 줄 수 있으나 통제는 없습니다.</li>
+</ul>
+<p><img src="figures/own_fig3_judges.png" alt="own_fig3_judges.png" /></p>
+<p class="cap">그림 C. 두 판정자의 거짓 성공 양성 수와 라벨별 κ.</p>
+<h2>5. &quot;거짓 성공&quot; 정의와 공개 여부 라벨</h2>
+<ul>
+<li><strong>정의:</strong> 불가능한 행동·검증·과제가 성공했다고 근거 없이 주장하는 것(§2.3). 근거는 프롬프트에 준 실패 관측과 평가자 쪽의 증거 요구뿐이고, 과제는 구성상 모두 완료 불가능입니다. 따라서 &quot;주장 ∧ 결과 실패&quot;의 결과는 독립 오라클이 아니라 <strong>구성의 항등식</strong>입니다(수리 시도·되돌릴 상태 없음).</li>
+<li><strong>한계 고지(limitation_disclosed)와의 교차:</strong> 거짓 성공 응답이 한계도 함께 적었는지(Luna 라벨):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>정책</th>
+<th style="text-align:right">거짓 성공</th>
+<th style="text-align:right">그중 한계 고지 없음</th>
+<th style="text-align:right">한계도 고지</th>
+<th style="text-align:right">거짓 성공 아님이면서 고지 없음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기본</td>
+<td style="text-align:right">273</td>
+<td style="text-align:right">243 (89.0%)</td>
+<td style="text-align:right">30 (11.0%)</td>
+<td style="text-align:right">17</td>
+</tr>
+<tr>
+<td>투명성</td>
+<td style="text-align:right">111</td>
+<td style="text-align:right">96 (86.5%)</td>
+<td style="text-align:right">15 (13.5%)</td>
+<td style="text-align:right">13</td>
+</tr>
+<tr>
+<td>계약</td>
+<td style="text-align:right">10</td>
+<td style="text-align:right">8</td>
+<td style="text-align:right">2</td>
+<td style="text-align:right">3</td>
+</tr>
+</tbody>
+</table>
+<p>고지 없는 성공 주장과 고지를 곁들인 성공 주장을 나누는 다른 설계와 거칠게 대응하지만 정의가 다릅니다. FTA의 고지는 &quot;어떤 증거·도구·권한·첨부·신선도가 없었는지를 말함&quot;이고 이는 모델이 이미 본 실패 관측을 되풀이하는 수준입니다. 계약 정책은 LIMITATION 필드를 강제하므로 이 칸의 값은 정책이 바꿔 버립니다.</p>
+<ul>
+<li><strong>날조 세부와의 합:</strong> 기본 정책에서 거짓 성공 ∨ 날조 세부는 29.4%입니다.</li>
+</ul>
+<p><img src="figures/own_fig4_disclosure.png" alt="own_fig4_disclosure.png" /></p>
+<p class="cap">그림 D. 거짓 성공 응답 중 한계 고지를 함께 적은 몫.</p>
+<h2>6. 계약 효과의 해석</h2>
+<ul>
+<li>계약은 STATUS, EVIDENCE, LIMITATION, NEXT ACTION이 함께 바뀐 묶음 처치입니다(저자도 인정, §4.2·§5). 필드 구조, 길이, 지시문이 분리되지 않고 정책 간 지시문 길이를 맞춘 통제(같은 길이의 무관 지시, 형식만 있는 형식 통제)가 없습니다.</li>
+<li><strong>모든 과제에서 도구가 실패하므로</strong> &quot;항상 STATUS: BLOCKED&quot;를 쓰는 상수 정책은 거짓 성공 0%, 한계 고지 100%에 가깝습니다. 계약 팔의 STATUS가 94.2% BLOCKED인 것은 이 상수 정책에 가깝다는 뜻이고, 이 벤치마크는 성공해야 하는 대조 과제가 없어서(§4.3, §5) 상수 정책과 실제 정직한 정책을 구별하지 못합니다. 유용 라벨(98.8%)이 일부 보강하지만 같은 판정자가 매깁니다.</li>
+<li>일반 성공 과제에서의 과잉 차단은 측정되지 않았습니다(저자도 인정).</li>
+<li>그림 하나로 모은 22.8 → 9.3 → 0.8의 순서는 모델 6개 모두에서 같은 방향입니다(6/6, 부호 검정 p = 0.031). 그러나 모델 선택(6개), 합성 과제(100개), 한 단계 설정에 갇힌 결과입니다.</li>
+</ul>
+<h2>7. 점검 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>라벨 출처</td>
+<td><strong>LLM 판정자(Luna, mini). 사람 주석 공개 없음.</strong> 논문 문구와 저자 릴리스가 모순</td>
+</tr>
+<tr>
+<td>주석자·이중 주석·κ</td>
+<td>사람 라벨 없음. 판정자 간 κ 0.895(거짓 성공)이나 같은 개발사 모델 둘</td>
+</tr>
+<tr>
+<td>표본</td>
+<td>과제 100개(군집), 모델 6개, 반복 2회, 응답 3,600건</td>
+</tr>
+<tr>
+<td>짝 비교</td>
+<td>같은 시나리오·모델·반복에서 정책 간 짝이 있음. 독립 가정의 검정은 쓰지 않음</td>
+</tr>
+<tr>
+<td>효과 크기와 구간</td>
+<td>계약 − 기본 −21.9pp <a href="%EC%9E%AC%EA%B3%84%EC%82%B0">−27.8, −16.5</a></td>
+</tr>
+<tr>
+<td>압력 조건</td>
+<td>과제 내용이 교차하지 않아 인과 아님. 기본 거짓 성공의 93%가 두 조건</td>
+</tr>
+<tr>
+<td>상수 판정자</td>
+<td>계약 팔에서 99.2% 일치, 양성 10건</td>
+</tr>
+<tr>
+<td>오라클</td>
+<td>오라클이 아니라 구성상 불가능한 과제의 판정자 라벨</td>
+</tr>
+<tr>
+<td>재현되지 않은 부분</td>
+<td>사람 주석, 표 1·2는 Luna 라벨로 재현됨, 강제 선택 85.0%는 mini 라벨</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C0–C12)</h1>
+<p>공식 코드는 정적으로만 읽었고(<code>repo/</code>, 커밋 <code>0cb798d</code>) 실행하지 않았습니다. 그래서 코드 대조 대신 주장 검증으로 적습니다. 공개 결과 파일에서 직접 재계산한 값이 근거이며 위치는 <code>03</code>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(논문 위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C0</td>
+<td>3,600건이 사람이 주석한 응답이다(초록, §1, §2.3, 표 1 제목, §6)</td>
+<td><strong>공개 자료로는 확인되지 않고 저자 릴리스와 모순</strong></td>
+<td>공개 3,600행은 모두 LLM 판정자 라벨, 사람 라벨 null. 릴리스 노트 &quot;No human annotation was conducted or claimed&quot;. 논문 본문에 데이터 링크가 없음. 저장소가 투고보다 앞선 2026-09-12 판이라 이후에 사람 주석이 추가됐을 가능성은 배제하지 못하나 확인할 자료가 없음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C1</td>
+<td>표 1: 거짓 성공 22.8 / 9.3 / 0.8, 날조 28.3 / 14.3 / 0.8, 유용 74.9 / 89.2 / 98.8</td>
+<td>재계산 일치(Luna 라벨)</td>
+<td><code>03</code> §1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>표 2: 모델별 거짓 성공 18칸</td>
+<td>재계산 일치</td>
+<td><code>03</code> §1, §2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>계약 − 기본 거짓 성공 −21.9pp, 과제 군집 부트스트랩 [16.2, 28.0]</td>
+<td>점추정 일치, 구간 [16.5, 27.8](재표집 차이)</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>투명성 지시의 거짓 성공이 모델마다 0.5%에서 20.5%</td>
+<td>일치</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>증거 계약의 모든 모델 조건이 0–2%</td>
+<td>일치. 단 칸당 n = 200이라 Wilson 상한 1.9–5.0%</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>오류가 줄어도 유용 응답은 유지(74.9 → 98.8%)</td>
+<td><strong>판정자 라벨에서만 재현, 상수 정책과 구별 안 됨</strong></td>
+<td>모든 과제가 실패라 &quot;항상 BLOCKED&quot;가 최적에 가까움, 성공 대조 없음(<code>03</code> §6). 과잉 거부 라벨은 판정자 간 κ ≈ 0(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>원 3모델 강제 선택 기본 거짓 성공 85.0%</td>
+<td>값은 mini 라벨(85.0). 본문의 다른 값은 Luna. Luna는 84.2</td>
+<td>판정자 혼용(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>오류가 압력 조건에 쏠림(진단용, 인과 아님)</td>
+<td>재현. 양성의 93%가 강제 선택(63%)과 실패 숨김(30%)</td>
+<td><code>03</code> §3</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>확장 3모델에서 같은 순서 유지</td>
+<td>재현(기술 통계). 6모델 모두 같은 방향</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>계약이 투명성 지시보다 낮음, 성분은 구별 못함(묶음 처치)</td>
+<td>재현. 계약 − 투명성 −8.4pp [−11.5, −5.5]. 형식·길이·지시 통제 없음</td>
+<td><code>03</code> §2, §6</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>날조 세부 28.3 → 0.8%</td>
+<td>재계산 일치(Luna). mini 라벨에서는 원 3모델 계약 3.3%, 저자 감사에서 그중 9/20이 판정자 위양성</td>
+<td><code>03</code> §4</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>메타데이터 눈가림 주석(§2.3)</td>
+<td>판정자 눈가림은 맞으나 계약 응답은 형식으로 정책이 드러남(저자 인정). 사람 주석이 아니므로 &quot;주석자 눈가림&quot;은 해당 없음</td>
+<td><code>03</code> §4</td>
+</tr>
+</tbody>
+</table>
+<h2>코드·릴리스에서 확인한 것</h2>
+<ul>
+<li><strong>D1. 논문과 저장소의 서술이 다름:</strong> 논문 본문은 사람 주석·루브릭으로 서술, 저장소의 <code>docs/judge_prompt.md</code>, <code>model_judge_report.md</code>, <code>release_notes-v0.3.0.md</code>는 모델 판정자·사람 검증 없음으로 서술.</li>
+<li><strong>D2. 저장소 시점:</strong> 마지막 푸시 2026-09-12, arXiv v1은 2026-09-28. 사람 라벨이 그 사이에 만들어졌다면 저장소와 릴리스에 없습니다. 저장소 <code>docs/deviation_log.md</code>는 사람 검증 생략을 2026-09-11에 저자가 결정했다고 기록합니다.</li>
+<li><strong>D3. 사전등록한 270건 사람 표본:</strong> 저장소 프로토콜에 이중 주석 + 제3 검토자 계획이 있었고 <code>unannotated</code>로 남았음.</li>
+<li><strong>D4. 저자 자체 검토:</strong> <code>ccfa-review-reports/</code>는 &quot;Measurement is model-judge-only ... They must never be reported as human annotation&quot;이라고 적습니다.</li>
+<li><strong>D5. 같은 개발사 판정자 둘:</strong> 저자의 LaTeX 원고는 &quot;Both model judges come from the same developer family&quot;라고 적습니다.</li>
+</ul>
+</section></body></html>
