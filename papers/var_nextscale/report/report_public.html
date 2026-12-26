@@ -1,0 +1,1188 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VAR 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Visual Autoregressive Modeling: Scalable Image Generation via Next-Scale Prediction (arXiv:2404.02905) 분석 리포트</h1>
+<p class="meta">Tian, Jiang, Yuan, Peng, Wang (베이징대, ByteDance) · NeurIPS 2024 구두, 최우수 논문상 · 분석 판 arXiv v2 · CC0 1.0 · 그림 5, 6 벡터 재적합 + 산술 + 공식 코드 정적 대조(`FoundationVision/var` 커밋 78b9539) · 분석일 2026-12-26 · 모델 학습·추론·시뮬레이션·설치·코드 실행·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> 이미지를 해상도 1,2,3,4,5,6,8,10,13,16의 토큰 지도 10개(680 토큰)로 바꾸고, 트랜스포머가 다음 해상도의 토큰 지도 전체를 블록 인과 마스크 아래 병렬로 예측합니다(식 6). ImageNet 256 FID 1.92(거부 표집 1.73), IS 323.</li>
+<li><strong>스케일링 법칙은 재현되지만 곡선이 휘어 있습니다.</strong> 그림 5의 점 12개를 PDF 벡터에서 읽어 재적합하면 $\alpha_{\rm last}=-0.2263$ [−0.233, −0.219]로 인쇄값 −0.23과 맞고 상관은 범례와 네 자리까지 같습니다. 이차항 $p=0.007$, 국소 기울기 13% 완만, 오류율 &quot;법칙&quot;은 7% 변화, $N$ 범위 2 decade.</li>
+<li><strong>계산량 법칙(그림 6):</strong> 프런티어는 4.2 decade(본문 &quot;6 자릿수&quot;), 인쇄식에서 최대 8–11% 벗어나고 본문 식 13–16의 last/avg 라벨이 범례와 바뀌어 있습니다. 학습 계산량 $C$의 정의가 없습니다.</li>
+<li><strong>&quot;20배 빠름&quot;은 지연 시간 이득입니다.</strong> 순차 단계 256 → 10(25.6배)이고 선형 계산량은 KV 캐시 AR의 2.66배입니다. DiT-XL/2 대비 MAC 31.5배, 논문 시간 45배. 학습 계산량은 VAR-d24 ≈ DiT-XL/2(1.06배), VAR-d30은 2.0배.</li>
+<li><strong>FID:</strong> VAR-d24 이상이 DiT-XL/2보다 낫다는 것은 변동계수 3%(d24), 6%(d30)에서도 구별되나 d20은 더 나쁩니다. 헤드라인 1.73은 정의 없는 거부 표집이고 검증 데이터 FID 1.78보다 낮습니다. v1은 1.80이었고 공개 README의 체크포인트 FID는 v1 값입니다.</li>
+<li><strong>코드:</strong> CFG 가이던스를 스케일 인덱스에 비례해 키움, 입력은 누적 복원의 면적 축소, <strong>토크나이저 학습 코드 없음</strong>, 검증 손실에 무조건 클래스 10% 혼합(정적 읽기).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 학습·추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드는 하지 않았습니다.</strong> 재계산은 CPU 한 스레드 수 초, 최대 메모리 약 13 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC0 1.0), 코드(MIT), 가중치(Hugging Face, d30 8.0 GB 등, 받지 않음). 토크나이저 학습 코드와 평가 스크립트, 거부 표집은 공개되지 않았습니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_scaling_N.png" alt="N 스케일링" /></p>
+<p class="cap">그림 5에서 읽은 12점과 인쇄식(왼쪽), 거듭제곱 적합의 잔차(오른쪽).</p>
+<p><img src="figures/own_frontier_C.png" alt="프런티어" /></p>
+<p class="cap">그림 6의 파레토 프런티어와 인쇄식, 삽도는 식/프런티어 −1.</p>
+<p><img src="figures/own_complexity.png" alt="복잡도" /></p>
+<p class="cap">해상도별 어텐션 쌍 수(AR 대 VAR, KV 캐시 유무)와 토큰 수·순차 단계 비.</p>
+<p><img src="figures/own_time_flops.png" alt="시간 대 MAC" /></p>
+<p class="cap">표 1의 상대 시간과 직접 센 순전파 MAC.</p>
+<h2>논문 차트 (arXiv CC0 1.0, 사진·생성 이미지 없음)</h2>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3" /></p>
+<p class="cap">논문 그림 3. FID 대 추론 시간(배치 1) 산점도. 하드웨어는 논문에 없습니다.</p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5" /></p>
+<p class="cap">논문 그림 5. 파라미터 수 N에 대한 손실·오류율 스케일링.</p>
+<p><img src="figures/paper_fig6.png" alt="논문 그림 6" /></p>
+<p class="cap">논문 그림 6. 학습 계산량 C에 대한 파레토 프런티어와 적합선.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: VAR (arXiv:2404.02905)</h1>
+<p><em>Visual Autoregressive Modeling: Scalable Image Generation via Next-Scale Prediction</em> (Keyu Tian, Yi Jiang, Zehuan Yuan, Bingyue Peng, Liwei Wang; 베이징대, ByteDance). 분석 판은 <strong>arXiv v2</strong>(2024-06-10, 19쪽, 머리말 &quot;Preprint. Under review&quot;)입니다. v1(2024-04-03, 18쪽)과 차이는 §6에 적었습니다. NeurIPS 2024 구두 발표이고 최우수 논문상을 받았습니다(§6). 위치 표기는 v2의 절·식·표·그림 번호입니다.</p>
+<h2>0. 한 문단 요약</h2>
+<p>이미지를 다중 스케일 잔차 VQ-VAE로 해상도가 다른 토큰 지도 $r_1,\dots,r_K$ (한 변이 $1,2,3,4,5,6,8,10,13,16$, 합 680 토큰)로 바꾸고, GPT-2식 디코더 트랜스포머가 <strong>다음 토큰이 아니라 다음 해상도의 토큰 지도 전체</strong>를 한 번에 예측하게 합니다(식 6, 그림 4). 같은 스케일의 토큰은 병렬로 뽑고 스케일 사이는 블록 단위 인과 마스크로 막습니다. ImageNet 256에서 VAR-d30(2.0B)은 FID 1.92(거부 표집 &quot;-re&quot;를 쓰면 1.73), IS 323(350), 10스텝이고, 논문은 DiT-XL/2(FID 2.27, 250스텝)보다 품질·속도·데이터 효율·확장성에서 낫다고 주장합니다(표 1, §5.1). 12개 모델(18.5M–2.0B)의 시험 손실과 토큰 오류율이 모델 크기 $N$과 최적 학습 계산량 $C_{\min}$의 거듭제곱을 따른다는 &quot;스케일링 법칙&quot;(피어슨 상관 −0.998, 그림 5, 6)과 인페인팅·아웃페인팅·편집의 제로샷 일반화(그림 8)도 보고합니다. 모든 수치는 단일 학습·단일 평가 한 번이고 오차 구간이 없습니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>래스터 순서 자기회귀(AR) 이미지 모델(VQGAN, ViT-VQGAN, RQ-Transformer 등)은 확산 모델보다 뒤처지고(그림 3) 느립니다(§1).</li>
+<li>논문이 꼽는 래스터 AR의 문제(§3.1 끝): (1) <strong>수학적 전제 위반</strong>: VQ-VAE 인코더가 만든 토큰들은 서로 양방향으로 상관되어 있는데 단방향 분해를 가정함(부록 A에서 VQGAN 인코더 마지막 attention 지도로 확인, 이미지 4장), (2) 양방향 추론이 필요한 제로샷 과제가 안 됨(아래 부분이 주어졌을 때 위를 예측), (3) 평탄화가 공간 지역성을 깸, (4) 비효율: $n\times n$ 잠재에서 $O(n^2)$ 자기회귀 스텝, $O(n^6)$ 계산. (본문 §3.1은 &quot;이슈 3의 증명이 부록 B&quot;라고 쓰지만 부록 B는 이슈 4의 복잡도 증명입니다. 번호 오기로 읽힙니다.)</li>
+<li>출발 가정(§1): 사람은 이미지를 전역 구조에서 지역 세부로 본다. 그래서 거친 해상도에서 세밀한 해상도로 가는 것을 이미지의 &quot;순서&quot;로 삼습니다.</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 정의 (§3.1, §3.2)</h3>
+<ul>
+<li>식 1: 다음 토큰 분해 $p(x_1,\dots,x_T)=\prod_t p(x_t\mid x_{&lt;t})$. 식 2–5: 양자화 오토인코더 $f=E(\mathrm{im})$, $q=Q(f)$(최근접 코드, 식 3), $\hat f=\mathrm{lookup}(Z,q)$, 손실 $L=|\mathrm{im}-\hat{\mathrm{im}}|_2+|f-\hat f|_2+\lambda_P L_P+\lambda_G L_G$(식 5, 지각 손실과 판별자 손실 포함).</li>
+<li><strong>식 6: $p(r_1,\dots,r_K)=\prod_{k=1}^K p(r_k\mid r_1,\dots,r_{k-1})$</strong>, $r_k\in[V]^{h_k\times w_k}$ (한 스텝에 $h_kw_k$개 토큰의 분포를 병렬로 냄). 학습은 블록 단위 인과 마스크로 각 $r_k$가 $r_{\le k}$만 보게 하고 추론은 KV 캐시를 씁니다.</li>
+<li><strong>다중 스케일 양자화 (알고리즘 1, 2)</strong>: $f=E(\mathrm{im})$에서 $k=1..K$마다 $r_k=Q(\mathrm{interpolate}(f,h_k,w_k))$, $z_k=\mathrm{lookup}(Z,r_k)$를 최대 해상도로 올려 $f\leftarrow f-\phi_k(z_k)$. 복원은 $\hat f=\sum_k\phi_k(\mathrm{interp}(z_k))$. 코드북은 모든 스케일이 공유($V=4096$), $\phi_k$는 업샘플 손실 보정용 합성곱($K$개, 0.03M 추가 파라미터, §4).</li>
+<li>이 &quot;잔차&quot; 설계가 독립 보간보다 낫다고 하지만(§3.2) 비교 수치는 없습니다.</li>
+</ul>
+<h3>2.2 구조와 학습 (§4)</h3>
+<ul>
+<li>트랜스포머: GPT-2식 디코더 + AdaLN(클래스 임베딩이 시작 토큰이자 AdaLN 조건), 어텐션 전에 질의·키를 단위 벡터로 정규화, RoPE·SwiGLU·RMSNorm 없음. 너비 $w=64d$, 헤드 수 $h=d$, 드롭률 $0.1,d/24$(식 7). 파라미터 $N(d)=18dw^2=73728,d^3$(식 8, 각주 3: 512에서는 AdaLN 하나를 공유해 $49152,d^3$).</li>
+<li>학습: AdamW($\beta=(0.9,0.95)$, 감쇠 0.05), 기본 학습률 $10^{-4}$/배치 256, 배치 768–1024, 200–350 에폭(모델 크기에 따라). 토크나이저는 VQGAN 구조에 OpenImages로 학습, 다운샘플 16, 코드북 4096(§4, §5.1).</li>
+<li>평가 대상: 깊이 16, 20, 24, 30(256), 36(512, AdaLN 공유 &quot;-s&quot;)(§5.1).</li>
+</ul>
+<h3>2.3 논문이 적지 않은 것 (코드에서만 알 수 있는 것은 <code>04</code>)</h3>
+<p>스케일 해상도 목록(1,2,3,4,5,6,8,10,13,16)과 합 680, 평가 프로토콜(표본 수·참조 통계·시드), 측정 하드웨어와 배치, CFG의 형태(코드는 스케일 인덱스에 비례해 키움), 거부 표집(&quot;-re&quot;)의 정의, 학습 계산량 $C$의 정의, 토크나이저의 학습 코드(<code>04</code> D5).</p>
+<h2>3. 이 논문의 이론적 주장 (부록 B)</h2>
+<ul>
+<li><strong>보조정리 B.1</strong>: 래스터 AR의 시간 복잡도 $\sum_{i=1}^{n^2}i^2=\tfrac16n^2(n^2+1)(2n^2+1)=O(n^6)$(식 17).</li>
+<li><strong>보조정리 B.2</strong>: 해상도 $n_k=a^{k-1}$($a&gt;1$)일 때 VAR는 $\sum_{k=1}^{\log_a n+1}\big(\tfrac{a^{2k}-1}{a^2-1}\big)^2=O(n^4)$(식 18–22), 반복 횟수는 $O(\log n)$.</li>
+<li>두 식의 대수는 맞습니다(<code>03</code> §2). 비교 대상은 <strong>KV 캐시 없는 AR</strong>이고 VAR의 실제 일정은 기하수열이 아닙니다(<code>03</code> §2).</li>
+</ul>
+<h2>4. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>한계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>ImageNet 256 조건부 생성: GAN, 확산, 마스크, AR, VAR의 FID, IS, 정밀도, 재현율, 파라미터, 스텝, 시간</td>
+<td>표본 수·시드·참조 통계 불명, 시간 열에 다른 논문의 값이 섞임, &quot;-re&quot; 정의 없음</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>ImageNet 512: VAR-d36-s FID 2.63, DiT-XL/2 3.04, 시간 81 대 1</td>
+<td>같음, VAR는 AdaLN 공유</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>절제: AR→VAR 18.65→5.22, AdaLN, top-k, CFG, 어텐션 정규화, 스케일업</td>
+<td>기준선 18.65는 MaskGIT 논문에서 인용한 값, 한 번 학습, 한 번 평가</td>
+</tr>
+<tr>
+<td>그림 3</td>
+<td>FID 대 추론 시간(배치 1) 산점도</td>
+<td>하드웨어 불명</td>
+</tr>
+<tr>
+<td>그림 5, 6</td>
+<td>시험 손실·토큰 오류율의 $N$, $C_{\min}$ 거듭제곱 적합</td>
+<td>점 12개(그림 5), 프런티어(그림 6), 식의 형태와 $L_\infty$ 처리가 불분명</td>
+</tr>
+<tr>
+<td>그림 7, 8</td>
+<td>스케일에 따른 샘플, 제로샷 과제의 정성 결과</td>
+<td>정성</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계</h2>
+<p>논문이 적은 한계(§8): 토크나이저를 고정해 두었고(개선 여지), 텍스트 조건 생성과 비디오는 하지 않았고 &quot;진행 중&quot;입니다. 이 분석이 본 한계는 <code>03</code>, <code>04</code>에 있고 요점은 다음과 같습니다.</p>
+<ol>
+<li><strong>FID의 정의가 불완전합니다.</strong> 평가 프로토콜, 오차 구간, 거부 표집이 없습니다. 헤드라인 FID 1.73은 &quot;-re&quot;이고 <strong>검증 데이터 FID 1.78보다 낮습니다</strong>(그림 3은 1.78을 &quot;하한&quot;이라고 부름).</li>
+<li><strong>&quot;20배/45배 빠르다&quot;는 FLOPs가 아니라 순차 단계 수와 지연 시간의 이득입니다.</strong> 같은 크기의 KV 캐시 AR 대비 VAR의 선형 계산량은 2.66배입니다(<code>03</code> §2, §3).</li>
+<li><strong>스케일링 법칙의 지수는 재현되지만</strong>(α = −0.226 대 인쇄 −0.23) <strong>곡선이 직선이 아니고</strong>(마지막 스케일 손실에서 이차항 $p=0.007$) 토큰 오류율의 &quot;법칙&quot;은 7% 변화에 대한 것입니다. 본문 식 13–16은 라벨이 바뀌어 있고 &quot;6 자릿수&quot;는 4.2 자릿수입니다(<code>03</code> §5, §6).</li>
+<li>학습 계산량으로는 VAR-d30이 DiT-XL/2의 약 2배입니다(&quot;350 대 1400 에폭&quot;은 에폭 수 비교, <code>03</code> §4).</li>
+</ol>
+<h2>6. 판본, 학회, 라이선스</h2>
+<ul>
+<li><strong>arXiv API(2026-12-26 확인)</strong>: v2(2024-06-10)가 최신이고 제목은 같습니다. 분석 판은 v2입니다.</li>
+<li><strong>v1과 v2의 차이</strong> (v1 PDF를 받아 비교): 헤드라인이 **FID 1.80, IS 356.4(v1) → 1.73, 350.2(v2)**로 바뀌었습니다. 표 1의 VAR 행도 전부 바뀌었습니다: d16 3.60→3.30, d20 2.95→2.57, d24 2.33→2.09, d30 1.97→1.92, d30-re 1.80→1.73. v2는 표 3에 &quot;어텐션 정규화&quot; 행(3.30)을 추가했고 배치 크기를 &quot;512–1024&quot;에서 &quot;768–1024&quot;로 고쳤고 MaskGIT-re 행(4.02)을 표 1에서 뺐습니다. <strong>표 3의 마지막 행 Δ=−16.85는 v1의 1.80(18.65−1.80=16.85)에서 온 값이고 v2의 1.73에서는 −16.92입니다</strong>(<code>03</code> §8). 공개 저장소 README의 FID(3.55, 2.95, 2.33, 1.97, 1.80)는 <strong>v1 값과 같습니다</strong>(<code>04</code> D2).</li>
+<li><strong>학회</strong>: NeurIPS 2024 <strong>구두</strong>. 공식 목록(<code>neurips.cc/static/virtual/data/neurips-2024-orals-posters.json</code>, 2026-12-26 확인)에 같은 제목이 <code>Accept (oral)</code>로 있고 구두 페이지는 <code>neurips.cc/virtual/2024/oral/97960</code>입니다. 최우수 논문상은 NeurIPS 블로그 &quot;Announcing the NeurIPS 2024 Best Paper Awards&quot;(<code>blog.neurips.cc/2024/12/10/announcing-the-neurips-2024-best-paper-awards/</code>, 2026-12-26 확인)에 이 논문 제목이 있습니다. 학회 판 DOI는 Crossref에서 <code>10.52202/079017-2694</code>, <em>Advances in Neural Information Processing Systems 37</em>, 쪽 84839–84865입니다. 학회 판본 PDF는 받지 않았고 분석은 arXiv v2입니다.</li>
+<li><strong>라이선스</strong>: arXiv abs 페이지의 라이선스는 <strong>CC0 1.0</strong>(<code>creativecommons.org/publicdomain/zero/1.0/</code>, 2026-12-26 확인)입니다. PDF에서 <code>©</code>, <code>Copyright</code>, <code>All rights</code>, <code>licen</code>을 찾지 못했고 머리말은 &quot;Preprint. Under review.&quot;입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보: 이 논문이 어디에 서는가</h2>
+<p>이미지 생성(9축)에서 자기회귀(AR) 계열은 <strong>이미지를 어떤 단위·순서로 쪼개 예측하는가</strong>로 갈립니다. VAR는 토크나이저(VQ 계열)는 거의 그대로 두고 <strong>순서(다음 토큰 → 다음 해상도)</strong> 만 바꿉니다.</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>대표 문헌(논문이 인용한 것)</th>
+<th>예측 단위</th>
+<th>VAR와의 관계</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>픽셀 AR</td>
+<td>PixelCNN, iGPT</td>
+<td>픽셀, 래스터</td>
+<td>순서 문제의 출발점</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>VQ 토큰 + 래스터 AR</td>
+<td>VQ-VAE, VQGAN, ViT-VQGAN</td>
+<td>토큰, 래스터</td>
+<td><strong>직접 기준선</strong>. VAR는 VQGAN과 같은 구조·OpenImages 토크나이저</td>
+<td>§2.2, §5.1</td>
+</tr>
+<tr>
+<td>잔차·다중 스케일 양자화</td>
+<td>VQ-VAE-2(계층), RQ-Transformer(깊이 방향 잔차 코드)</td>
+<td>토큰</td>
+<td>잔차 양자화는 RQ-Transformer에서 옴(§3.2 &quot;akin to [50]&quot;). RQ는 위치당 코드 스택, VAR는 해상도 스택</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>병렬 디코딩</td>
+<td>MaskGIT, MUSE, MagViT-2</td>
+<td>마스크 토큰</td>
+<td>적은 스텝(8)이라는 점은 같고 순서가 반복 마스크 해제</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>확산</td>
+<td>ADM, LDM, DiT, Large-DiT</td>
+<td>잡음 제거</td>
+<td>비교 대상. VAR는 DiT-XL/2 대비 주장</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>다중 해상도 선행</td>
+<td>Parallel multiscale AR(Reed 2017), Cascaded Diffusion, ProGAN, FPN</td>
+<td>해상도</td>
+<td>&quot;거칠게→세밀하게&quot;의 직관 출처</td>
+<td>§1, §2.2</td>
+</tr>
+<tr>
+<td><strong>VAR</strong></td>
+<td>이 논문</td>
+<td><strong>해상도별 토큰 지도 전체</strong></td>
+<td>스케일 내 병렬, 스케일 간 인과</td>
+<td>§3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>새로운 것은 (1) 다음 스케일 예측이라는 분해(식 6)와 블록 인과 마스크, (2) 이를 위한 공유 코드북 잔차 다중 스케일 양자화(알고리즘 1, 2)입니다. 트랜스포머(GPT-2 + AdaLN)와 토크나이저 구조는 기존 것입니다. 스케일링 법칙 분석 방식은 Kaplan, Henighan, Hoffmann에서 옵니다(§5.2).</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>새로운가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>다음 스케일 분해, 블록 인과 마스크</td>
+<td>이 논문</td>
+<td>새로움</td>
+</tr>
+<tr>
+<td>잔차 다중 스케일 양자화</td>
+<td>RQ-Transformer의 잔차 양자화 + VQ-VAE-2의 다중 해상도</td>
+<td>조합</td>
+</tr>
+<tr>
+<td>AdaLN(클래스 조건)</td>
+<td>StyleGAN, DiT</td>
+<td>기존</td>
+</tr>
+<tr>
+<td>CFG</td>
+<td>Ho &amp; Salimans(<code>../classifier_free_guidance/</code>)</td>
+<td>기존. 스케일별로 키우는 일정은 코드에서만(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>top-k 샘플링, 거부 표집</td>
+<td>VQGAN, ViT-VQGAN, RQ-Transformer의 &quot;-re&quot;</td>
+<td>기존, 정의 불명</td>
+</tr>
+<tr>
+<td>스케일링 법칙 분석</td>
+<td><code>../kaplan_scaling/</code>, <code>../chinchilla/</code>, Henighan 외 2020</td>
+<td>이미지 토큰에 적용</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌이 확인·수정한 것 (초록 수준만 확인, arXiv API 2026-12-26)</h2>
+<p>본문은 읽지 않았고 초록의 주장만 옮깁니다.</p>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>초록이 말하는 것</th>
+<th>VAR 주장과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LlamaGen (2406.06525)</td>
+<td>평범한 다음 토큰 예측 Llama식 모델과 더 좋은 토크나이저(rFID 0.94)로 FID 2.18, 111M–3.1B</td>
+<td>&quot;다음 스케일이어야 AR가 확산을 넘는다&quot;는 해석을 약화. 토크나이저가 큰 변수</td>
+</tr>
+<tr>
+<td>MAR (2406.11838)</td>
+<td>연속 토큰 + 토큰별 확산 손실로 벡터 양자화 제거</td>
+<td>VQ 없이도 AR가 된다. VAR의 이산 코드북 전제와 다른 길</td>
+</tr>
+<tr>
+<td>FlowAR (2412.15205)</td>
+<td>스케일을 2배씩 단순화하고 flow matching을 결합, 임의의 VAE 사용</td>
+<td>VAR의 복잡한 일정과 전용 토크나이저가 필수가 아님</td>
+</tr>
+<tr>
+<td>M-VAR (2411.10433)</td>
+<td>스케일 내 양방향 + 스케일 간 Mamba로 분해. M-VAR-d32 FID 1.78, VAR보다 0.19 낮다고 비교</td>
+<td>비교 기준 VAR는 1.97, 즉 v1·README 값</td>
+</tr>
+<tr>
+<td>FlexVAR (2502.20313)</td>
+<td>잔차 예측 없이 정답 예측. 1.0B가 VAR 대응 모델을 앞섬</td>
+<td>잔차 설계가 필수가 아님</td>
+</tr>
+<tr>
+<td>Infinity (2412.04431)</td>
+<td>비트 단위 토큰, 무한 어휘 토크나이저로 VAR보다 확장성이 좋다고 주장</td>
+<td>이산 4096 어휘가 한계</td>
+</tr>
+<tr>
+<td>HART (2410.10812)</td>
+<td>이산 토큰 + 연속 잔차 토큰의 혼합 토크나이저</td>
+<td>토크나이저 재구성 품질이 병목</td>
+</tr>
+<tr>
+<td>CCA (2410.09347), GFT (2501.15420)</td>
+<td>CFG 없이도 같은 품질, 샘플링 비용 절반</td>
+<td>VAR의 CFG(배치 두 배) 비용을 줄이는 방향</td>
+</tr>
+<tr>
+<td>Distilled Decoding (2412.17153)</td>
+<td>사전학습 AR를 1–2스텝으로</td>
+<td>적은 스텝 생성 축과 연결</td>
+</tr>
+<tr>
+<td>CARP (2412.06782)</td>
+<td>행동 시퀀스에 다음 스케일 예측을 적용하는 로봇 시각운동 정책</td>
+<td>로봇 적용의 직접 선례</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소 다른 분석과의 관계</h2>
+<ul>
+<li><code>../kaplan_scaling/</code>, <code>../chinchilla/</code>: 같은 방식(PDF 벡터 점 읽기, 거듭제곱 재적합). VAR의 $N$은 2 decade뿐이고 $C$ 정의가 없어 두 문서의 지수와 직접 비교하지 않습니다.</li>
+<li><code>../classifier_free_guidance/</code>: 식 $(1+w)\epsilon_c-w\epsilon_u$는 VAR 코드의 $(1+t)\ell_c-t\ell_u$와 같은 형태이고 VAR는 $t$를 스케일에 따라 키웁니다.</li>
+<li><code>../chameleon/</code>, <code>../transfusion/</code>, <code>../janus/</code>: 같은 이산 토큰 AR의 통합 모델 계열. Chameleon은 VQ 1,024 토큰 래스터, Transfusion은 연속 이미지 확산, Janus는 이해용·생성용 분리. VAR의 다중 스케일 토큰은 이 계열의 이미지 토큰 후보입니다.</li>
+<li><code>../ddpm/</code>: DDPM을 &quot;하강하는 해상도가 아니라 잡음 수준&quot;의 AR 해석으로 본 절과 대비됩니다.</li>
+<li>같은 묶음의 MAR(181), VQ-VAE(185)는 아직 없어 링크하지 않았습니다.</li>
+</ul>
+<h2>5. 코드·자료 표 (2026-12-26 <code>gh api</code>, Hugging Face API)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td><code>github.com/FoundationVision/VAR</code>, <strong>MIT</strong>, 별 8,782, 포크 569, 열린 이슈 63, 마지막 push 2025-11-10, 클론 1.7 MB, 커밋 <code>78b9539</code></td>
+</tr>
+<tr>
+<td>가중치</td>
+<td><code>huggingface.co/FoundationVision/var</code>(라이선스 태그 MIT): <code>vae_ch160v4096z32.pth</code> 436 MB, <code>var_d16</code> 1.2 GB, <code>d20</code> 2.4 GB, <code>d24</code> 4.1 GB, <code>d30</code> 8.0 GB, <code>d36</code> 9.4 GB. <strong>받지 않았음</strong></td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>ImageNet-1k(학습·평가), OpenImages(토크나이저 학습, 논문). FID 참조 통계(OpenAI guided-diffusion <code>VIRTUAL_imagenet256_labeled.npz</code>)는 받지 않음</td>
+</tr>
+<tr>
+<td>평가 스크립트</td>
+<td>없음(README &quot;나중에 제공&quot;)</td>
+</tr>
+<tr>
+<td>토크나이저 학습 코드</td>
+<td>없음(<code>04</code> D5)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검증</h1>
+<p>모든 수치는 <code>var_recompute.py</code>(numpy, scipy, pymupdf, CPU 한 스레드, 최대 메모리 13 MB, 수 초)가 <code>var_recompute_results.json</code>과 <code>var_points.csv</code>에 쓴 값입니다. 입력은 (a) 원문 PDF 그림 5, 6의 <strong>벡터 도형에서 읽은 점</strong>과 (b) 스크립트에 옮겨 적은 표 1, 3입니다. <strong>모델 학습·추론, 표본 추출, 몬테카를로, 설치, 가중치 다운로드, 공식 코드 실행은 하지 않았습니다.</strong> 부트스트랩은 읽은 12점을 다시 뽑는 것이고 시드를 고정했습니다.</p>
+<h2>0. 그림에서 점을 읽은 방법과 정확도</h2>
+<p>그림 5, 6은 PDF 벡터라 점(원 48개)과 선(꺾은선)의 좌표를 그대로 읽을 수 있습니다(<code>../kaplan_scaling/</code>과 같은 방식).</p>
+<ul>
+<li><strong>y축</strong>: 눈금선 5개의 위치와 눈금 라벨(그림에서 읽어 스크립트에 옮김)로 $\ln y$가 위치에 선형인 직선을 최소제곱으로 구했고, 눈금 라벨 반올림 때문에 눈금 값 재현 오차가 최대 0.3%(그림 5a, 5b), 0.03% 이하(오류율)입니다.</li>
+<li><strong>x축(그림 5)</strong>: 점 12개의 x 위치가 깊이 $d\in{6,8,10,12,14,16,18,20,22,24,26,30}$의 $N=73728,d^3+c$와 잔차 0.2 pt(1 decade당 27 pt)로 맞습니다. 즉 점이 놓인 모델 크기를 알 수 있어서 x는 코드로 센 파라미터 수를 씁니다(§1).</li>
+<li><strong>검증 1</strong>: 그림 5에서 읽은 $d=30$ 점(손실 0.742, 0.721, 오류율 0.896, 0.932)과 그림 6 프런티어의 끝점(0.740, 0.721, 0.896, 0.932)이 <strong>0.2% 안에서 일치</strong>합니다(서로 독립인 두 그림, <code>fig5_vs_fig6_endpoints</code>).</li>
+<li><strong>검증 2</strong>: 읽은 점으로 구한 피어슨 상관 $-0.9993$, $-0.9995$, $-0.9978$, $-0.9989$가 그림 5 범례의 값과 <strong>네 자리까지 같습니다</strong>.</li>
+<li><strong>검증 3</strong>: 그림 6의 빨간 점선의 기울기를 선 끝점에서 구하면 $-0.134$, $-0.158$, $-0.0067$, $-0.0112$로 범례의 $-0.13$, $-0.16$, $-0.0067$, $-0.011$과 반올림 범위 안에서 맞습니다.</li>
+</ul>
+<h2>1. 파라미터 산술 (식 8, 표 1)</h2>
+<p><code>models/var.py</code>와 <code>basic_var.py</code>의 층 구조에서 파라미터를 직접 셌습니다(VQVAE 제외). 블록당 $18w^2+14w$(qkv $3w^2$, proj $w^2$, FFN $8w^2$, AdaLN $6w^2$)에 머리($4096w$), 위치 임베딩(680 토큰 $\times w$), 클래스 임베딩($1001w$) 등을 더했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>깊이</th>
+<th>식 8: $73728d^3$</th>
+<th>코드로 센 값</th>
+<th>논문 표기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6</td>
+<td>15.93M</td>
+<td><strong>18.49M</strong></td>
+<td>18.5M (§5.2)</td>
+</tr>
+<tr>
+<td>16</td>
+<td>301.99M</td>
+<td>310.28M</td>
+<td>310M (표 1, 3)</td>
+</tr>
+<tr>
+<td>20</td>
+<td>589.82M</td>
+<td>600.92M</td>
+<td>600M</td>
+</tr>
+<tr>
+<td>24</td>
+<td>1,019.2M</td>
+<td>1,033.4M</td>
+<td>1.0B</td>
+</tr>
+<tr>
+<td>30</td>
+<td>1,990.7M</td>
+<td>2,010.0M</td>
+<td>2.0B</td>
+</tr>
+<tr>
+<td>36(512, AdaLN 공유)</td>
+<td>2,293.2M (각주 3의 $49152d^3$)</td>
+<td>2,353.9M</td>
+<td>README 2.3B</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 표기는 <strong>코드로 센 값과 맞고 식 8과는 작은 모델에서 어긋납니다</strong>(d=6에서 14% 적음). 즉 식 8은 근사이고 스케일링 법칙의 $N$은 임베딩과 머리를 포함한 총 파라미터입니다. 지수가 이 선택에 약간 의존합니다: 마지막 스케일 손실의 $\alpha$는 코드 값 $N$에서 $-0.2263$, 식 8의 $N$에서 $-0.2206$입니다(§5). Kaplan 외는 임베딩을 뺀 $N$을 권하는데 여기서는 뺄 수 없어 여러 종류의 $N$에서 값이 다릅니다.</li>
+<li>표 3의 207M → 310M은 AdaLN의 $6w^2\times16$ 블록 = 100.7M이고 $207+100.7=307.7\approx310$으로 맞습니다.</li>
+<li>토크나이저의 $\phi$ 합성곱($32\to32$, 3×3, 9,248 파라미터): 공개 코드는 4개를 공유해 36,992(0.037M), 스케일마다 따로 두면 10개 92,480(0.092M)입니다. 논문 §4의 &quot;$K$개 합성곱, 0.03M 추가&quot;는 4개 공유(0.037M)와만 맞습니다(<code>04</code> D6).</li>
+</ul>
+<h2>2. 토큰 수와 복잡도 (부록 B, §5.1 &quot;Efficiency comparison&quot;)</h2>
+<p>공개 코드의 기본 일정 $(1,2,3,4,5,6,8,10,13,16)$을 씁니다(논문 본문에는 일정이 없음).</p>
+<table>
+<thead>
+<tr>
+<th>해상도(잠재)</th>
+<th>단계 수</th>
+<th>VAR 토큰</th>
+<th>래스터 토큰</th>
+<th>비</th>
+<th>순차 단계 비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>256 (16×16)</td>
+<td>10</td>
+<td><strong>680</strong></td>
+<td>256</td>
+<td>2.66</td>
+<td>25.6</td>
+</tr>
+<tr>
+<td>512 (32×32)</td>
+<td>10</td>
+<td>2,240</td>
+<td>1,024</td>
+<td>2.19</td>
+<td>102</td>
+</tr>
+<tr>
+<td>1024 (64×64)</td>
+<td>14</td>
+<td>9,451</td>
+<td>4,096</td>
+<td>2.31</td>
+<td>293</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>그림 4의 예시 $L=1^2+2^2+3^2=14$, 식 17 $\sum i^2=\tfrac16n^2(n^2+1)(2n^2+1)$, 식 18 $\sum n_i^2=(a^{2k}-1)/(a^2-1)$는 맞고, <strong>식 21(식 20의 닫힌 형태)은 네 조합 $(a,n)$에서 식 20과 상대오차 $10^{-15}$로 일치</strong>합니다(예: $a=2,n=16$에서 123,973). 즉 대수는 옳습니다.</li>
+<li>단, <strong>정리의 전제가 실제 모델과 다릅니다.</strong> 식 18–21은 $n_k=a^{k-1}$(기하수열)을 가정하지만 실제 일정의 인접 비는 $2,\ 1.5,\ 1.33,\ 1.25,\ 1.2,\ 1.33,\ 1.25,\ 1.3,\ 1.23$입니다($a=16^{1/9}=1.36$이라면 균일해야 함). 256에서 단계 수는 10이고 1024에서도 14로 느리게 늘지만 $O(\log n)$이라는 점근 주장의 &quot;로그&quot;는 상수가 큰 영역입니다.</li>
+<li>어텐션 쌍 수($i$번째 토큰이 앞 $i$개를 보는 횟수의 합; 이미지 한 장):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>해상도</th>
+<th>AR, 캐시 없음(식 17)</th>
+<th>VAR, 캐시 없음(식 19형)</th>
+<th>AR, KV 캐시</th>
+<th>VAR, KV 캐시</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>256</td>
+<td>5.63M</td>
+<td>0.74M</td>
+<td><strong>0.033M</strong></td>
+<td>0.286M</td>
+</tr>
+<tr>
+<td>512</td>
+<td>358M</td>
+<td>7.0M</td>
+<td>0.52M</td>
+<td>3.27M</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>22.9G</td>
+<td>132M</td>
+<td>8.4M</td>
+<td>57.0M</td>
+</tr>
+</tbody>
+</table>
+<p>논문의 $O(n^6)$ 대 $O(n^4)$는 <strong>캐시 없는 AR</strong>과의 비교입니다(256에서 7.6배, 512에서 51배). <strong>KV 캐시를 쓰는 AR의 어텐션도 $O(n^4)$이고 VAR보다 쌉니다</strong>(256에서 8.7배 적음). 또 같은 파라미터 $N$의 캐시 AR 대비 VAR의 토큰당 선형 층 계산량은 <strong>토큰 수 비 680/256 = 2.66배</strong>입니다. VAR의 이득은 FLOPs가 아니라 **순차 단계 수 256 → 10(25.6배)**에서 오고, 이것이 지연 시간 이득입니다. &quot;20× faster inference&quot; 같은 말은 지연 시간 주장으로 읽어야 합니다(<code>own_complexity.png</code>).</p>
+<h2>3. 속도 주장: FLOPs로 다시 세기 (표 1, 2의 &quot;Time&quot;)</h2>
+<p>순전파 곱셈-덧셈(MAC) 수를 직접 셌습니다(DiT 논문의 &quot;FLOPs&quot; 관례와 같은 단위). VAR: 층마다 선형 $12w^2$/토큰, KV 캐시를 쓰는 어텐션 $2w\sum_k n_k^2,c_k$($c_k$는 접두 길이), 머리. DiT-XL/2: 토큰 256, $D=1152$, 28층.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>순전파 MAC</th>
+<th>샘플 한 장</th>
+<th>시간(표 1, 상대)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DiT-XL/2 (250스텝)</td>
+<td>118.4 G</td>
+<td><strong>29.6 T</strong></td>
+<td>45</td>
+</tr>
+<tr>
+<td>VAR-d16</td>
+<td>149 G</td>
+<td>0.149 T</td>
+<td>0.4</td>
+</tr>
+<tr>
+<td>VAR-d20</td>
+<td>286 G</td>
+<td>0.286 T</td>
+<td>0.5</td>
+</tr>
+<tr>
+<td>VAR-d24</td>
+<td>487 G</td>
+<td>0.487 T</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td>VAR-d30</td>
+<td>941 G (선형 902, 어텐션 33, 머리 5)</td>
+<td><strong>0.941 T</strong></td>
+<td>1</td>
+</tr>
+<tr>
+<td>DiT-XL/2 512 (250스텝)</td>
+<td>524.3 G</td>
+<td>131 T</td>
+<td>81 (표 2)</td>
+</tr>
+<tr>
+<td>VAR-d36-s 512</td>
+<td>5,701 G</td>
+<td>5.70 T</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>DiT-XL/2 대 VAR-d30의 MAC 비는 <strong>31.5배</strong>(256), 512에서 <strong>23.0배</strong>이고 논문의 시간 비는 <strong>45배</strong>, <strong>81배</strong>입니다. CFG는 둘 다 배치를 두 배로 하므로 비에 영향이 없습니다. 즉 FLOPs로는 설명되지 않는 1.4–3.5배가 하드웨어 이용률 차이(큰 배치로 한 번에 처리하는 VAR 대 250번 순차인 DiT)입니다.</li>
+<li><strong>DiT는 FLOPs에 비례합니다</strong>: DiT-L/2 대 XL/2의 MAC 비 0.680, 시간 비 0.689(31/45). <strong>작은 VAR는 비례하지 않습니다</strong>: d16 대 d30의 MAC 비 0.159, 시간 비 0.4. 작은 모델은 지연 시간이 지배합니다(<code>own_time_flops.png</code>). 그래서 &quot;VAR-d16이 DiT보다 112배 빠르다&quot; 같은 읽기는 하드웨어 의존이 큽니다.</li>
+<li>시간 열은 <strong>다른 논문에서 가져온 값과 이 논문의 측정이 섞여 있습니다</strong>: 열 머리는 &quot;VAR 대비 상대 시간&quot;인데 MaskGIT 0.5와 VQGAN 19는 [17]에서 옮긴 값(†)이고, <strong>같은 0.5가 표 2(512)에도 있습니다</strong>(VAR 기준이 d30에서 d36-s로 바뀌었는데 값이 같음). 그림 3은 &quot;배치 크기 1&quot;이라 하지만 하드웨어는 논문 어디에도 없습니다(<code>pdftotext</code>로 GPU·A100·hardware 검색 0건).</li>
+<li>본문 &quot;DiT-XL/2 requires 45×&quot;는 표 1(45)과 맞고 표 3의 &quot;inference speed is still 45 times faster&quot;(§7)는 다른 비교(표 3 CFG 행의 상대 비용 0.022 → 1/0.022 = 45.5, 기준선 AR 대비)입니다. 같은 숫자 45가 두 다른 양에 쓰였습니다.</li>
+</ul>
+<h2>4. 학습 계산량과 &quot;데이터 효율&quot; (§5.1, §5.2)</h2>
+<ul>
+<li>토큰 수: ImageNet 1.28M장 × 680 = <strong>870M 토큰/에폭</strong>이고 논문은 &quot;870B image tokens&quot;라고 씁니다(§5.2). 350에폭이면 304.6B로 논문의 &quot;305 billion tokens&quot;와 맞으므로 <strong>870B는 870M의 오기</strong>입니다.</li>
+<li>&quot;VAR는 350에폭, DiT-XL/2는 1400에폭&quot;(§5.1 3번)은 에폭 수 비교입니다. 학습 MAC을 (순전파×3) × 샘플 수로 세면(토크나이저/VAE 인코딩 제외, 공개 README의 에폭: d16 200, d20 250, d24 350, d30 350):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>에폭</th>
+<th>학습 MAC</th>
+<th>DiT-XL/2 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DiT-XL/2</td>
+<td>1400</td>
+<td>$6.4\times10^{20}$</td>
+<td>1</td>
+</tr>
+<tr>
+<td>VAR-d16</td>
+<td>200</td>
+<td>$1.2\times10^{20}$</td>
+<td>0.19</td>
+</tr>
+<tr>
+<td>VAR-d20</td>
+<td>250</td>
+<td>$2.8\times10^{20}$</td>
+<td>0.44</td>
+</tr>
+<tr>
+<td>VAR-d24</td>
+<td>350</td>
+<td>$6.7\times10^{20}$</td>
+<td><strong>1.06</strong></td>
+</tr>
+<tr>
+<td>VAR-d30</td>
+<td>350</td>
+<td>$1.29\times10^{21}$</td>
+<td><strong>2.03</strong></td>
+</tr>
+</tbody>
+</table>
+<p>VAR-d24는 DiT-XL/2와 학습 계산량이 같고(FID 2.09 대 2.27), <strong>FID 1.92의 VAR-d30은 계산량이 DiT-XL/2의 약 2배</strong>입니다. &quot;데이터 효율&quot;은 에폭 기준에서만 성립합니다. 같은 계산량으로는 VAR-d24와 DiT-XL/2가 비교 대상이고 이때 FID 차이는 0.18(8%)입니다(§7).</p>
+<ul>
+<li><strong>학습 계산량 $C$의 정의가 논문에 없습니다.</strong> 그림 6 프런티어의 x 끝은 $4.2\times10^5$ PFlops인데 $d=30$ 전체 학습의 $6NT=6\times2.01\mathrm{B}\times305\mathrm{B}=3.67\times10^{6}$ PFlop로 8.8배 큽니다($2NT$로 해도 2.9배). 그림의 &quot;PFlops&quot;가 FLOP/s인지 누적 연산인지, 어떤 계수를 곱했는지 알 수 없어 $C_{\min}$ 식의 계수 $\beta$는 다른 연구와 비교할 수 없습니다.</li>
+</ul>
+<h2>5. 스케일링 법칙 1: 파라미터 수 $N$ (그림 5, 식 11, 12)</h2>
+<p>읽은 12점(<code>var_points.csv</code>)을 $\ln y=\alpha\ln N+\text{const}$로 최소제곱 적합했습니다. $N$은 코드로 센 값(총 파라미터, $N=0.0185$–$2.01$B, <strong>2.04 decade</strong>)입니다. 부트스트랩은 12점을 중복 허용으로 4,000번 다시 뽑은 $\alpha$의 95% 구간입니다.</p>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>재적합 $\alpha$ [95% 구간]</th>
+<th>논문 $\alpha$</th>
+<th>재적합 $r$</th>
+<th>범례 $r$</th>
+<th>점과 인쇄식의 최대 오차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$L_{\rm last}$ (마지막 스케일 손실)</td>
+<td><strong>−0.2263</strong> [−0.2330, −0.2185]</td>
+<td>−0.23</td>
+<td>−0.9993</td>
+<td>−0.9993</td>
+<td>2.4%</td>
+</tr>
+<tr>
+<td>$L_{\rm all}$ (전체 평균)</td>
+<td>−0.1977 [−0.2045, −0.1950]</td>
+<td>−0.20</td>
+<td>−0.9995</td>
+<td>−0.9995</td>
+<td>2.1%</td>
+</tr>
+<tr>
+<td>$\mathrm{Err}_{\rm last}$</td>
+<td>−0.0163 [−0.0172, −0.0152]</td>
+<td>−0.016</td>
+<td>−0.9978</td>
+<td>−0.9978</td>
+<td>0.34%</td>
+</tr>
+<tr>
+<td>$\mathrm{Err}_{\rm all}$</td>
+<td>−0.0099 [−0.0103, −0.0095]</td>
+<td>−0.010</td>
+<td>−0.9989</td>
+<td>−0.9989</td>
+<td>0.15%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>판정: 인쇄된 거듭제곱 식은 재현됩니다</strong>(지수는 구간 안, 계수 $\beta$도 1.98 대 2.0, 484 대 490). 다만 다음이 확인됩니다.</p>
+<ol>
+<li><strong>곡선이 직선이 아닙니다.</strong> 로그-로그 직선에서 이차항을 더하면 마지막 스케일 손실은 $p=0.0068$, 오류율은 $p=3\times10^{-5}$(last), $0.020$(all)로 유의하고, 전체 평균 손실만 $p=0.21$입니다. 마지막 스케일 손실의 국소 기울기는 작은 네 점에서 $-0.237$, 큰 네 점에서 $-0.206$으로 <strong>13% 완만해집니다</strong>. 잔차는 양, 음, 양의 체계적 패턴입니다(<code>own_scaling_N.png</code>). 논문 §5.2의 &quot;선형 관계에서 벗어남을 관찰하지 못했다&quot;는 점 12개의 $r$ 수준에서는 맞지만 형태는 휘어 있습니다.</li>
+<li><strong>작은 모델 6점으로 큰 모델 6점을 예측하면 마지막 스케일 손실은 0.7–4.1% 낮게(낙관적으로) 맞춥니다</strong>(깊이 18에서 −0.8%, 깊이 30에서 −4.1%). 전체 평균 손실은 +1.0–+2.6%로 반대 방향입니다. 인쇄식으로 외삽하면 7B에서 $L_{\rm last}=0.545$, 재적합식으로는 0.552, 20B에서 0.428, 0.435로 서로 1.5% 안에서 같지만 곡률이 크면 이 외삽은 낙관적입니다.</li>
+<li><strong>$L_\infty$를 허용한 3모수형</strong> $L=L_\infty+(N_0/N)^\alpha$는 마지막 스케일 손실에서 $L_\infty=0.21\pm0.06$, $\alpha=0.276$이고 순수 거듭제곱보다 SSE가 0.0043 → 0.0018로 줄어 $F$ 검정 $p=0.0069$입니다(점 12개, 자유도 9). 논문은 §5.2에서 &quot;$L$은 환원 가능 손실을 $L_\infty$로 정규화한 것&quot;이라 쓰지만 <strong>그림의 점은 원시 교차엔트로피</strong>이고(예: $L_{\rm last}=2.17\to0.74$), $L_\infty$가 얼마인지는 쓰지 않았습니다. 전체 평균 손실은 $L_\infty=-0.19\pm0.11$(음수, $p=0.059$)이라 식별되지 않습니다.</li>
+<li><strong>토큰 오류율의 &quot;법칙&quot;은 거의 상수에 가까운 값에 대한 것입니다.</strong> $\mathrm{Err}$는 0.968에서 0.896으로 7.4%만 변하고(last), 순수 거듭제곱과 $a+b\ln N$ 형태의 상대 RMS 오차가 0.15% 대 0.17%로 <strong>구별되지 않습니다</strong>. 캡션의 &quot;지수가 0에 가까워 매끄럽게 줄어든다&quot;는 해석은 오류율이 [0.9, 1]에 갇혀 있다는 사실의 다른 표현입니다. 반면 손실은 거듭제곱이 $a+b\ln N$보다 낫습니다(상대 RMS 1.2% 대 6.5%).</li>
+<li><strong>피어슨 $r=-0.998$의 증거력은 약합니다.</strong> 매끄럽고 단조인 곡선을 로그-로그에서 2 decade에 걸쳐 점 12개로 보면 $r$은 거의 항상 $-0.99$ 이상이 됩니다. 위 §5-1처럼 $r=-0.9993$이면서 이차항이 유의합니다. $r$은 직선성의 증거가 아니라 단조성의 증거입니다.</li>
+<li><strong>범위</strong>: $N$이 2 decade(18M–2.0B)입니다. Kaplan 외의 언어 모델 법칙은 6 decade, Chinchilla는 모수 적합이었습니다(<code>../kaplan_scaling/</code>, <code>../chinchilla/</code>). 지수 $\alpha_N\approx0.23$을 언어 모델의 $0.076$과 비교하는 것은 의미가 없습니다(이미지 토큰 4,096-클래스 교차엔트로피, 임베딩 포함 $N$, 손실 정의가 다름).</li>
+</ol>
+<h2>6. 스케일링 법칙 2: 계산량 $C_{\min}$ (그림 6, 식 13–16)</h2>
+<p>그림 6의 <strong>검은 파레토 프런티어</strong>(꺾은선, 106–129개 꼭짓점)를 읽어 $\log C$에서 균등한 100점으로 다시 표집해 적합했습니다(꼭짓점 밀도의 편중 제거).</p>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>프런티어 적합 $\alpha$</th>
+<th>꼭짓점 전체 적합</th>
+<th>앞 20% 제외</th>
+<th>인쇄 $\alpha$</th>
+<th>인쇄식과 프런티어의 최대 편차</th>
+<th>곡률(이차 계수)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>손실, 전체 스케일</td>
+<td>−0.1378</td>
+<td>−0.1353</td>
+<td>−0.1339</td>
+<td>−0.13</td>
+<td>8.2%</td>
+<td>+0.0026</td>
+</tr>
+<tr>
+<td>손실, 마지막 스케일</td>
+<td>−0.1639</td>
+<td>−0.1605</td>
+<td>−0.1553</td>
+<td>−0.16</td>
+<td>11.2%</td>
+<td>+0.0053</td>
+</tr>
+<tr>
+<td>오류율, 전체</td>
+<td>−0.0069</td>
+<td>−0.0067</td>
+<td>−0.0068</td>
+<td>−0.0067</td>
+<td>0.4%</td>
+<td>+0.0001</td>
+</tr>
+<tr>
+<td>오류율, 마지막</td>
+<td>−0.0116</td>
+<td>−0.0114</td>
+<td>−0.0114</td>
+<td>−0.011</td>
+<td>0.8%</td>
+<td>+0.0003</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li><strong>본문 식 13–16의 &quot;last&quot;와 &quot;avg&quot; 라벨이 그림 6 범례와 서로 바뀌어 있습니다.</strong> 본문은 $L_{\rm last}=(2.2\cdot10^{-5}C_{\min})^{-0.13}$, $L_{\rm avg}=(1.5\cdot10^{-5}C_{\min})^{-0.16}$이지만 그림 범례는 &quot;전체 스케일&quot;이 $2.2\times10^{-5}$, $-0.13$이고 &quot;마지막 스케일&quot;이 $1.5\times10^{-5}$, $-0.16$입니다. 읽은 프런티어의 값으로 판정하면(마지막 스케일 손실의 끝값 0.740이 전체 평균의 0.721보다 크고 곡선도 더 가팔라 $\alpha=-0.164$) <strong>그림 범례가 맞고 본문 식 13–16의 라벨이 틀립니다</strong>. 오류율 식 15, 16도 같습니다(v1도 같은 오기).</li>
+<li><strong>&quot;6 자릿수(orders of magnitude)에 걸쳐 성립&quot;(§5.2)은 프런티어와 적합선이 걸친 범위로는 4.2 decade</strong>입니다($2.7\times10^1$–$4.2\times10^5$ PFlops, 적합선은 $1.6\times10^1$–$6.8\times10^5$로 4.6 decade).</li>
+<li>읽은 프런티어의 $\alpha$는 인쇄값과 가깝지만 <strong>값의 편차는 큽니다</strong>. 인쇄식을 프런티어에 대어 보면(식/프런티어 −1) 전체 스케일 손실은 작은 $C$(27 PFlops)에서 −8.2%, $C\approx3.8\times10^3$에서 +4.3%, 끝에서 +3.5%이고, 마지막 스케일 손실은 $C\approx2\times10^2$에서 −6.6%, $C\approx4.6\times10^3$에서 <strong>+10.3%</strong>, 끝에서 +0.5%입니다(<code>own_frontier_C.png</code>의 삽도). 프런티어를 자기 직선과 비교하면 양 끝이 위, 가운데가 아래인 볼록한 모양이고(이차 계수 양) 큰 $C$로 외삽한 직선은 프런티어보다 낮은(낙관적인) 값을 줄 가능성이 있습니다. 오류율 쪽 편차는 0.8% 이하입니다.</li>
+<li>프런티어는 서로 다른 모델 크기의 학습 곡선의 하한 포락선이고 점들은 독립이 아닙니다. 상관 $r$이 $-0.993$ 이상이지만(범례 $-0.995$–$-0.998$과 일치) 자유도는 모델 12개입니다.</li>
+<li>계산량의 정의 문제는 §4에 적었습니다.</li>
+</ol>
+<h2>7. FID 점검 (표 1, 표 2, 그림 3)</h2>
+<p>논문과 공개 자료에는 <strong>FID 50K의 표본 수, 참조 통계, 평가 시드, 오차 구간이 없습니다</strong>(README는 OpenAI guided-diffusion 평가기와 <code>VIRTUAL_imagenet256_labeled.npz</code>, 클래스당 50장을 안내). 평가 시드 변동은 <code>../meanflow/</code>, <code>../decoupled_meanflow/</code>와 같은 <strong>가정</strong>을 씁니다: FID의 변동계수 1–2%(외부 요약에서 온 값이고 이 모델에서 측정한 것이 아님). 두 값 차의 표준편차 $=\mathrm{CoV}\sqrt{f_a^2+f_b^2}$, 정규 근사.</p>
+<table>
+<thead>
+<tr>
+<th>비교(표 1)</th>
+<th>FID</th>
+<th>개선</th>
+<th>CoV 1% $z$</th>
+<th>CoV 2% $z$ ($p$)</th>
+<th>구별되는 CoV 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VAR-d30 대 DiT-XL/2</td>
+<td>1.92 대 2.27</td>
+<td>15.4%</td>
+<td>11.8</td>
+<td>5.9 (&lt;.001)</td>
+<td>6.0%</td>
+</tr>
+<tr>
+<td>VAR-d30 대 L-DiT-3B</td>
+<td>1.92 대 2.10</td>
+<td>8.6%</td>
+<td>6.3</td>
+<td>3.2 (.002)</td>
+<td>3.2%</td>
+</tr>
+<tr>
+<td>VAR-d30 대 L-DiT-7B</td>
+<td>1.92 대 2.28</td>
+<td>15.8%</td>
+<td>12.1</td>
+<td>6.0 (&lt;.001)</td>
+<td>6.2%</td>
+</tr>
+<tr>
+<td><strong>VAR-d24 대 DiT-XL/2</strong> (학습 계산량 같음)</td>
+<td>2.09 대 2.27</td>
+<td>7.9%</td>
+<td>5.8</td>
+<td>2.9 (.004)</td>
+<td>3.0%</td>
+</tr>
+<tr>
+<td>VAR-d24 대 L-DiT-3B</td>
+<td>2.09 대 2.10</td>
+<td>0.5%</td>
+<td>0.34</td>
+<td>0.17 (.87)</td>
+<td>0.17%</td>
+</tr>
+<tr>
+<td>VAR-d20 대 DiT-XL/2</td>
+<td>2.57 대 2.27</td>
+<td>−13.2%</td>
+<td>−8.7</td>
+<td>−4.4</td>
+<td>DiT가 낫다</td>
+</tr>
+<tr>
+<td>VAR-d30 대 VAR-d24</td>
+<td>1.92 대 2.09</td>
+<td>8.1%</td>
+<td>6.0</td>
+<td>3.0 (.003)</td>
+<td>3.1%</td>
+</tr>
+<tr>
+<td>VAR-d30-re 대 VAR-d30 (거부 표집)</td>
+<td>1.73 대 1.92</td>
+<td>9.9%</td>
+<td>7.4</td>
+<td>3.7</td>
+<td>3.8%</td>
+</tr>
+<tr>
+<td>VAR-d30-re 대 검증 데이터</td>
+<td>1.73 대 1.78</td>
+<td>2.8%</td>
+<td>2.0</td>
+<td>1.0 (.31)</td>
+<td>1.0%</td>
+</tr>
+<tr>
+<td>DiT-XL/2 대 L-DiT-7B</td>
+<td>2.27 대 2.28</td>
+<td>0.4%</td>
+<td>0.31</td>
+<td>0.16</td>
+<td>0.16%</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li><strong>VAR가 DiT-XL/2를 이긴다는 말은 FID에서 시드 잡음 위에서 견고합니다</strong>(d30은 CoV 6%에서도, d24는 3%에서도 구별). 그러나 <strong>d20(600M)은 DiT-XL/2(675M)보다 나쁩니다</strong>(2.57 대 2.27). &quot;VAR가 DiT를 모든 면에서 앞선다&quot;는 d24 이상에서만 성립합니다.</li>
+<li><strong>&quot;DiT는 675M 이후 이득이 없거나 음(−)&quot;</strong>(§5.1 4번)은 L-DiT-3B 2.10, 7B 2.28(DiT-XL/2 2.27)로 표 1에서는 맞습니다. 그러나 L-DiT 3B, 7B의 학습 설정과 에폭은 논문에 없고 Large-DiT 저장소의 값을 인용한 것이며([3]) 같은 평가 코드·참조 통계인지 확인되지 않습니다. 이를 VAR의 스케일링과 같은 조건의 비교로 읽을 근거가 없습니다.</li>
+<li><strong>VAR-d30-re 1.73은 검증 데이터의 FID 1.78보다 낮습니다.</strong> 그림 3 캡션은 1.78을 &quot;참조 하한(lower bound)&quot;이라고 부르는데 헤드라인 수치가 그 아래입니다. 거부 표집이 어떤 기준(분류기 신뢰도 등)으로 몇 장을 버리는지 논문에 없고(캡션의 한 문장뿐) 공개 코드에도 없습니다(<code>04</code> D3). 거부 표집은 FID를 낮추는 쪽으로 분포를 바꾸므로 &quot;-re&quot; 행은 같은 표의 비-re 행과 다른 종류의 모델입니다. 그래서 표 1의 비교는 비-re 값(1.92)으로 읽어야 하고, 같은 방식의 기준선이 있는 것(VQGAN-re, RQTran.-re)만 서로 비교할 수 있습니다. v1에는 MaskGIT-re(4.02, IS 355.6)도 있었는데 v2에서 빠졌습니다.</li>
+<li><strong>CFG의 &quot;비율 2.0&quot;과 DiT의 &quot;1.5&quot;는 같은 척도가 아닙니다.</strong> 공개 코드는 스케일 인덱스 $k=0..9$에 따라 $t=\mathrm{cfg}\cdot k/9$, 로짓 $=(1+t),\ell_c-t,\ell_u$로 <strong>가이던스를 선형으로 키웁니다</strong>(첫 스케일은 가이던스 0). 표준 가중치 $w=1+t$로 쓰면 cfg=2.0에서 $w=1.0\to3.0$(평균 2.0), cfg=1.5에서 $w=1.0\to2.5$(평균 1.75)입니다. DiT의 &quot;cfg scale 1.5&quot;는 모든 스텝에서 $w=1.5$입니다. 논문 본문(표 3)은 &quot;CFG 2.0&quot;이라고만 쓰고 일정은 없습니다.</li>
+<li>표 2(512): VAR-d36-s 2.63 대 DiT-XL/2 3.04(13.5% 개선, CoV 2% $z=5.1$)입니다. 같은 가정에서 구별되지만 AdaLN 공유 모델(2.3B)이고 DiT-XL/2(675M)는 512에서 3.04로 256의 2.27보다 나쁩니다. 파라미터가 3.4배 다릅니다.</li>
+<li><strong>README의 FID는 v1 값입니다.</strong> 공개 체크포인트의 README FID(d16 3.55, d20 2.95, d24 2.33, d30 1.97, d30-re 1.80)는 v1 표 1(3.60, 2.95, 2.33, 1.97, 1.80)과 같고(d16만 3.60 대 3.55) v2 표 1(3.30, 2.57, 2.09, 1.92, 1.73)과 <strong>0.05–0.38(2.6–14.8%) 다릅니다</strong>. 이 차이는 평가 시드 잡음 가정(1–2%)을 넘는 것이 d16, d20, d24에서 있고(7.6%, 14.8%, 11.5%), v2의 FID가 어떤 체크포인트·샘플링 설정에서 나왔는지는 공개 자료로 알 수 없습니다. README의 평가 설정은 cfg=1.5, top_k=900, top_p=0.96이고 논문 표 3은 CFG 2.0, top-k 600입니다.</li>
+<li><strong>헤드라인 1.73은 표 3의 마지막 행(top-k 600, CFG 2.0, 어텐션 정규화)에도 적혀 있는데 같은 설정에서 표 1의 비-re d30은 1.92입니다.</strong> 표 3은 &quot;-re&quot;를 쓴다고 적지 않습니다. 즉 표 3의 마지막 행이 거부 표집을 포함하는지가 분명하지 않습니다.</li>
+</ol>
+<h2>8. 표 3 절제의 산술</h2>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>설정</th>
+<th>FID</th>
+<th>인쇄 Δ</th>
+<th>재계산 Δ=FID−18.65</th>
+<th>상대 비용</th>
+<th>속도 이득</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>AR(VQGAN, 227M)</td>
+<td>18.65</td>
+<td>0</td>
+<td>0</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>AR→VAR (207M)</td>
+<td>5.22</td>
+<td>−13.43</td>
+<td>−13.43</td>
+<td>0.013</td>
+<td>77×</td>
+</tr>
+<tr>
+<td>3</td>
+<td>AdaLN (310M)</td>
+<td>4.95</td>
+<td>−13.70</td>
+<td>−13.70</td>
+<td>0.016</td>
+<td>62×</td>
+</tr>
+<tr>
+<td>4</td>
+<td>top-k 600</td>
+<td>4.64</td>
+<td>−14.01</td>
+<td>−14.01</td>
+<td>0.016</td>
+<td>62×</td>
+</tr>
+<tr>
+<td>5</td>
+<td>CFG 2.0</td>
+<td>3.60</td>
+<td>−15.05</td>
+<td>−15.05</td>
+<td>0.022</td>
+<td>45×</td>
+</tr>
+<tr>
+<td>5(번호 중복)</td>
+<td>어텐션 정규화</td>
+<td>3.30</td>
+<td>−15.35</td>
+<td>−15.35</td>
+<td>0.022</td>
+<td>45×</td>
+</tr>
+<tr>
+<td>6</td>
+<td>2.0B로 확대(d30)</td>
+<td>1.73</td>
+<td><strong>−16.85</strong></td>
+<td><strong>−16.92</strong></td>
+<td>0.052</td>
+<td>19×</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>마지막 행의 Δ는 <strong>v1의 1.80에서 온 값</strong>(18.65−1.80=16.85)이고 v2에서 FID를 1.73으로 고치면서 Δ와 본문 &quot;16.85 better&quot;(§7)를 고치지 않았습니다. 사소한 오기지만 v2의 표가 v1에서 부분 갱신된 증거입니다. 표의 행 번호 &quot;5&quot;가 두 번 있습니다.</li>
+<li>행 1의 18.65는 MaskGIT 논문에서 인용한 값(†)이고 <strong>행 2부터의 VAR는 이 논문이 학습한 것이라 학습 설정이 같은 비교인지 확인할 수 없습니다</strong>. 상대 비용은 표 1의 시간과 서로 일관됩니다: 행 1의 &quot;비용 1&quot;을 표 1의 VQGAN 19로 읽으면 행 5의 0.022×19=0.42는 VAR-d16의 0.4와, 행 6의 0.052×19=0.99는 VAR-d30의 1과 같습니다. 즉 두 표의 &quot;시간&quot;은 같은 단위이고 기준선 한 점이 MaskGIT 논문의 값입니다.</li>
+<li>이 절제는 <strong>한 번 학습, 한 번 평가</strong>이고 변경이 누적(additive)이라 각 구성 요소의 단독 효과가 아니라 경로 의존적 한계 이득입니다. 순서를 바꾼 절제는 없습니다. 가장 큰 개선(−13.43)은 AR→VAR 전체 전환이고 이 비교의 기준선 값 자체가 직접 재학습한 것이 아니라는 점이 가장 큰 단서입니다.</li>
+</ul>
+<h2>9. 손실 스케일링은 FID를 얼마나 설명하나 (4점)</h2>
+<p>표 1의 FID(d16, 20, 24, 30: 3.30, 2.57, 2.09, 1.92)와 그림 5에서 읽은 같은 크기의 마지막 스케일 손실(1.102, 0.951, 0.854, 0.742)을 맞대 보면 $\ln\mathrm{FID}$ 대 $\ln L$의 기울기 1.41, $r=0.977$입니다(점 4개). 단계별 FID 비는 0.78, 0.81, <strong>0.92</strong>이고 손실 비는 0.86, 0.90, 0.87입니다. 즉 d24→d30에서 손실은 계속 13% 줄지만 FID는 8%만 줄어 <strong>FID가 손실 법칙을 따라 같은 속도로 개선되지는 않습니다</strong>(점 4개, CFG·top-k가 FID에만 적용되는 교란이 있어 참고용). &quot;손실이 법칙을 따르므로 더 키우면 FID가 계속 오른다&quot;는 외삽은 지지되지 않습니다.</p>
+<h2>10. 요약 표</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 17–22, 그림 4 예시</td>
+<td>맞음. 전제(기하 일정)는 실제 일정과 다름. 비교 대상은 캐시 없는 AR</td>
+</tr>
+<tr>
+<td>파라미터 수</td>
+<td>코드로 센 값이 논문 표기와 일치. 식 8은 소형에서 14% 낮음</td>
+</tr>
+<tr>
+<td>단계 수·FLOPs</td>
+<td>순차 단계 25.6배 감소, 선형 계산량은 캐시 AR 대비 2.66배. DiT 대비 MAC 31배(시간 45배)</td>
+</tr>
+<tr>
+<td>그림 5 재적합</td>
+<td>α −0.226 [−0.233, −0.219], r −0.9993. 인쇄식 재현. 곡률 유의, 오류율은 7% 변화</td>
+</tr>
+<tr>
+<td>그림 6 재적합</td>
+<td>α −0.138/−0.164. 4.2 decade, 본문 식 13–16의 라벨 교환, 인쇄식과 최대 8–11% 편차</td>
+</tr>
+<tr>
+<td>FID 1.73</td>
+<td>거부 표집, 검증 FID 1.78 아래, 평가 프로토콜 없음</td>
+</tr>
+<tr>
+<td>학습 계산량</td>
+<td>VAR-d30은 DiT-XL/2의 2.0배. 870B는 870M의 오기. $C$ 정의 없음</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>산술 일치 한 곳 제외(−16.85 대 −16.92, v1 잔재)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조</h1>
+<p>대상: <code>FoundationVision/var</code>(MIT, 커밋 <code>78b9539</code>, 2025-11-10, 저장소 <code>repo/</code>는 gitignore). <strong>정적 읽기만 했고 설치·실행·가중치 다운로드는 하지 않았습니다.</strong> 코드는 학습·추론(<code>models/</code>, <code>trainer.py</code>, <code>train.py</code>)이고 평가 스크립트는 없습니다(README: &quot;We'll provide the sampling script later&quot;). 파일 이름과 줄 번호만 적습니다. 파라미터 수는 코드 구조에서 세어 <code>03</code> §1에 있습니다.</p>
+<h2>일치하는 것 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>블록 단위 인과 마스크: $r_k$는 $r_{\le k}$만 봄(§3.2)</td>
+<td><code>models/var.py</code> 111: <code>torch.where(d &gt;= dT, 0., -inf)</code>, 학습에서만 사용, 추론은 KV 캐시</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>입력 $([s], r_1,\dots,r_{K-1})$로 $(r_1,\dots,r_K)$ 예측(그림 4)</td>
+<td><code>VAR.forward</code>: <code>cat(sos, word_embed(x_wo_first_l))</code>, 손실은 $L=680$ 토큰 전부</td>
+<td>입력의 정의는 D4</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>모든 스케일이 코드북을 공유, $V=4096$(§3.2, §4)</td>
+<td><code>VectorQuantizer2.embedding</code> 하나</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>잔차 양자화(알고리즘 1): 매 스케일 잔차에서 가장 가까운 코드를 고르고 업샘플한 것을 뺌</td>
+<td><code>quant.py</code> 150–165 <code>f_to_idxBl_or_fhat</code>: <code>f_rest.sub_(h)</code></td>
+<td>일치. 보간 방식은 D6</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>$w=64d$, $h=d$, $dr=0.1,d/24$(식 7)</td>
+<td><code>models/__init__.py</code> 19–21</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>클래스 임베딩이 시작 토큰이자 AdaLN 조건(§4)</td>
+<td><code>var.py</code> 61, 151, 202(<code>class_emb</code>), <code>basic_var.py</code> <code>AdaLNSelfAttn</code></td>
+<td>일치. 무조건 클래스(CFG)는 인덱스 1000</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>질의·키 단위 벡터 정규화(§4, 표 3 &quot;Attn. Norm.&quot;)</td>
+<td><code>basic_var.py</code> 100–106, <code>anorm=True</code>가 기본(<code>arg_util.py</code> 64)</td>
+<td>일치. 학습되는 온도는 D7</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>KV 캐시, CFG는 배치를 두 배로(표 1 #Step 10)</td>
+<td><code>autoregressive_infer_cfg</code>: <code>2*B</code>, <code>kv_caching(True)</code></td>
+<td>일치. 가이던스 일정은 D1</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>AdamW $\beta=(0.9,0.95)$, 감쇠 0.05, 기본 학습률 $10^{-4}$/배치 256</td>
+<td><code>train.py</code> 옵티마이저, <code>arg_util.py</code> 41–44(<code>tblr=1e-4</code>, <code>twd=0.05</code>, <code>tlr=tblr*bs/256</code>)</td>
+<td>일치(예외는 D8)</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>토큰당 교차엔트로피, &quot;standard&quot;</td>
+<td><code>trainer.py</code> 41, 112–120: 가중 $1/L$이 <strong>토큰마다</strong>(스케일마다가 아님)</td>
+<td>일치. 마지막 스케일 256/680 = 37.6%, 마지막 3개 스케일 77.2%가 손실 가중</td>
+</tr>
+<tr>
+<td>K11</td>
+<td>시험 손실 $L$, 오류율 $\mathrm{Err}$를 마지막 스케일과 전체에서 따로 냄(§5.2)</td>
+<td><code>trainer.py</code> 63–84: <code>L_mean</code>(전체 680 토큰의 평균 교차엔트로피), <code>L_tail</code>(마지막 256), <code>acc_mean</code>, <code>acc_tail</code></td>
+<td>일치. &quot;all scale&quot;은 <strong>스케일 평균이 아니라 토큰 평균</strong>임이 코드에서 확정됨</td>
+</tr>
+</tbody>
+</table>
+<h2>차이 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드(정적 읽기)</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>표 3: &quot;CFG ratio 2.0&quot;, §7</td>
+<td><code>var.py</code> 161, 172–173: 스케일 인덱스 <code>si</code>에 따라 <code>t = cfg * si/9</code>, 로짓 <code>(1+t)*cond - t*uncond</code>. 첫 스케일의 가이던스는 0이고 마지막이 $\mathrm{cfg}$</td>
+<td>논문에 가이던스 <strong>일정</strong>이 없음. 표준 가중치로 cfg=2.0은 $w=1\to3$(평균 2.0), DiT의 1.5는 $w=1.5$ 고정(<code>03</code> §7). 같은 숫자를 다른 방법과 맞대 비교하면 안 됨</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>표 1의 FID 3.30, 2.57, 2.09, 1.92, 1.73(v2)</td>
+<td>README: 3.55, 2.95, 2.33, 1.97, 1.80(<strong>v1 값</strong>). README 평가 안내는 <code>cfg=1.5, top_p=0.96, top_k=900</code>, 논문 표 3은 CFG 2.0, top-k 600</td>
+<td>공개 체크포인트로 v2 수치가 나오는지 알 수 없음. d16–d24에서 README 대 v2가 7.6–14.8% 달라 시드 잡음 가정(1–2%)을 넘음(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>&quot;-re&quot;는 거부 표집(표 1 캡션 한 문장)</td>
+<td>거부 표집 코드 없음. <code>reject</code> 검색 0건, README 모델 표의 <code>VAR-d30-re</code> 한 줄만 있음</td>
+<td>헤드라인 1.73(v1 1.80)의 재현에 필요한 절차가 공개 자료에 없음</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>그림 4, §3.2: 다음 스케일 입력은 이전 토큰 지도 $r_k$의 &quot;단어 임베딩과 업보간&quot;</td>
+<td><code>quant.py</code> 180–183(학습), 187–192(추론): 입력은 <strong>지금까지의 누적 복원 $\hat f_k$</strong>(앞 스케일 전부의 업샘플 합, $\phi$ 통과 뒤)를 <strong>다음 해상도로 면적 평균 축소</strong>한 것</td>
+<td>입력이 $r_{\le k}$의 함수라 인과 전제는 유지. 그러나 &quot;$r_k$ 자체를 입력&quot;이 아니라 누적 합이고 $\phi$를 거친 값이라 논문 서술대로 구현하면 다른 모델</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>기여 4: &quot;VQ 토크나이저와 AR 모델의 학습 파이프라인을 포함한 전체 오픈소스&quot;(§1)</td>
+<td><code>train.py</code> 93–98: 토크나이저는 사전학습 체크포인트 <code>vae_ch160v4096z32.pth</code>를 받아 쓰고 <strong>토크나이저 학습 스크립트가 없음</strong>. <code>lpips</code>, <code>discriminator</code>, <code>perceptual</code>, <code>hinge</code> 검색 결과 0건. <code>VectorQuantizer2.forward</code>의 주석 &quot;only used in VAE training&quot;만 있음</td>
+<td>식 5의 복합 손실(지각·판별자 손실 가중치 $\lambda_P,\lambda_G$)을 확인할 수 없음. GitHub 이슈 #28, #114, #123, #133이 이를 묻고 열려 있음(2026-12-26 <code>gh api</code> 검색 확인). 토크나이저 학습 데이터 변형도 이슈 #145가 묻고 닫혀 있음</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>§3.2: &quot;$K$개의 추가 합성곱 ${\phi_k}$, 추가 파라미터 0.03M&quot;(§4), 알고리즘의 보간은 &quot;interpolate&quot;</td>
+<td><code>quant.py</code> 18–31, 196–206: $\phi$는 <strong>4개를 10개 스케일이 공유</strong>(<code>share_quant_resi=4</code>, 가장 가까운 눈금으로 선택), $\phi(x)=0.5,\mathrm{conv}(x)+0.5,x$(<code>quant_resi=0.5</code> 혼합). 축소는 <code>area</code>, 확대는 <code>bicubic</code></td>
+<td>$\phi$ 4개 = 36,992(0.037M), 10개면 92,480. 논문의 &quot;$K$개&quot;와 0.03M은 공유 설정에서만 맞음. 혼합 계수와 보간 방식은 논문에 없음</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>§4: &quot;질의·키를 단위 벡터로 정규화&quot;</td>
+<td><code>basic_var.py</code> 66–71, 100–106: 정규화 뒤 <strong>헤드마다 학습되는 온도</strong> <code>scale_mul_1H11</code>(초기값 4.0의 로그, 100에서 클램프)을 질의에 곱함</td>
+<td>논문에 학습 온도가 없음. 효과는 미측정</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>§4: &quot;모든 모델이 비슷한 설정, 학습률 $10^{-4}$/256, 배치 768–1024&quot;</td>
+<td>README 학습 명령: d16, d20은 <code>tblr</code> 기본값(1e-4), <strong>d24, d30, d36-s는 <code>tblr=8e-5</code></strong>. <code>alng</code>(AdaLN 감마 초기화) 1e-3, 1e-3, 1e-4, 1e-5, 5e-6, 최종 학습률 비 <code>wpe</code> 0.1, 0.1, 0.01, 0.01, 0.01, 최종 감쇠 <code>twde</code> 0.08(d30, d36-s만)</td>
+<td>크기별로 하이퍼파라미터가 다름. 스케일링 법칙은 &quot;같은 설정&quot; 가정인데 설정이 크기와 함께 바뀜. 효과는 미측정</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>식 5: $L=|\mathrm{im}-\hat{\mathrm{im}}|_2+|f-\hat f|_2+\dots$</td>
+<td><code>quant.py</code> 95: 스케일마다 **누적 $\hat f$**를 $f$와 비교하는 두 항 <code>beta*mse(f_hat.data, f) + mse(f_hat, f_no_grad)</code>($\beta=0.25$, commitment와 codebook 손실), $K$로 평균</td>
+<td>논문 식에 commitment 항과 스케일별 누적 감독이 없음</td>
+</tr>
+<tr>
+<td><strong>D10</strong></td>
+<td>§5.2: &quot;시험 손실을 ImageNet 검증 50,000장에서&quot;</td>
+<td><code>var.py</code> 201: <code>torch.where(torch.rand(B) &lt; cond_drop_rate, num_classes, label_B)</code>가 <strong><code>self.training</code> 검사 없이</strong> 실행됨. <code>trainer.py</code> <code>eval_ep</code>는 <code>eval()</code> 모드에서 <code>self.var_wo_ddp(label_B, x)</code>를 부르므로 <strong>검증 손실에도 약 10%의 샘플이 무조건 클래스</strong>로 들어감</td>
+<td>그림 5, 6의 손실·오류율은 조건부 90% + 무조건 10% 혼합이고 표본마다 무작위. 지수에는 거의 영향이 없지만 절대값은 순수 조건부 손실이 아님. 정적 읽기이고 실행해 확인하지 않음</td>
+</tr>
+<tr>
+<td><strong>D11</strong></td>
+<td>(침묵) 데이터 증강</td>
+<td><code>utils/data.py</code>: 짧은 변을 1.125배로 LANCZOS 리사이즈 후 무작위 크롭, <strong>좌우 반전 없음</strong>(<code>hflip=False</code>), 검증은 중앙 크롭</td>
+<td>논문에 없는 설정</td>
+</tr>
+</tbody>
+</table>
+<h2>논문 주장별 판정</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>다음 스케일 예측이 래스터 AR의 FID를 18.65 → 5.22로 낮춘다</td>
+<td>표 3, §7</td>
+<td>산술 일치. 기준선은 인용값이라 같은 설정 비교인지 불명</td>
+<td><code>03</code> §8</td>
+</tr>
+<tr>
+<td>VAR-d30이 FID 1.73으로 DiT-XL/2(2.27)를 앞선다</td>
+<td>표 1, 초록</td>
+<td>비-re 1.92로 읽어야 함. 시드 잡음 가정에서도 구별. &quot;-re&quot;는 정의 없음, 검증 FID 1.78 아래</td>
+<td><code>03</code> §7, D3</td>
+</tr>
+<tr>
+<td>같은 계산량에서 DiT보다 낫다</td>
+<td>§5.1</td>
+<td>학습 계산량 기준 VAR-d24 ≈ DiT-XL/2(1.06배), FID 2.09 대 2.27(CoV 3%에서 구별). 에폭 기준 &quot;4배 효율&quot;은 d30에서 계산량 2배</td>
+<td><code>03</code> §4</td>
+</tr>
+<tr>
+<td>20배 빠른 추론</td>
+<td>초록, §5.1</td>
+<td>순차 단계 25.6배 감소가 원인. 선형 계산량은 캐시 AR의 2.66배. DiT 대비는 MAC 31배, 시간 45배</td>
+<td><code>03</code> §2, §3</td>
+</tr>
+<tr>
+<td>거듭제곱 법칙, 피어슨 −0.998</td>
+<td>§5.2, 그림 5, 6</td>
+<td>지수 재현(−0.226 [−0.233, −0.219]). 곡률 유의, 오류율은 7% 변화, 식 13–16 라벨 교환, &quot;6 자릿수&quot;는 4.2</td>
+<td><code>03</code> §5, §6</td>
+</tr>
+<tr>
+<td>제로샷 인페인팅·편집</td>
+<td>§6, 그림 8</td>
+<td>정성 결과만. 평가 지표 없음. 코드 노트북(<code>demo_zero_shot_edit.ipynb</code>)은 있으나 실행하지 않음</td>
+<td>—</td>
+</tr>
+<tr>
+<td>토큰 순서의 수학적 전제를 만족한다</td>
+<td>§3.2</td>
+<td>수학적으로 $r_k$가 $r_{&lt;k}$의 함수가 되도록 설계했으나, 인코더의 입력 이미지 전체를 본 <strong>양자화는 병렬이고 비인과</strong>라 &quot;전제 만족&quot;은 분해에 대한 것이고 토큰화는 여전히 양방향 정보를 담음(스케일 $k$의 토큰은 전체 이미지의 저해상도 요약)</td>
+<td>이론적 해석, 검증 없음</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
