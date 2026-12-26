@@ -1,0 +1,1197 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>s1 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>s1: Simple test-time scaling (arXiv:2501.19393) 분석 리포트</h1>
+<p class="meta">Muennighoff 외 · EMNLP 2025 본회의(ACL Anthology 2025.emnlp-main.1025) · 분석 판 arXiv v3 · arXiv 라이선스 nonexclusive-distrib(그림 게시 불가) · 공개 문항별 결과 재계산, 공식 코드 정적 대조 · 분석일 2026-12-26 · 모델 추론·학습·API 호출·설치·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>곡선의 기울기는 &quot;일찍 끊는&quot; 쪽이 만들고, Wait 외삽은 AIME24 30문항 중 2문항입니다.</strong> 사고 상한을 500, 1k, 2k, 4k, 8k로 걸면 정답이 0, 4, 9, 13, 15/30으로 단조(상한은 정답을 잃기만 함)이고 이 구간이 그림 1·4의 우상향입니다. 상한 없음 위에 Wait를 0–8번 덧붙인 9개 실행에서 문항 28개는 한 번도 바뀌지 않고(15 항상 정답, 13 항상 오답), 바뀌는 문항은 두 개입니다. &quot;50 → 57%&quot;는 17/30 대 15/30이고, 8개 설정 중 최고를 고른 이득이 귀무에서 나올 확률이 순열 검정으로 0.25입니다.</li>
+<li><strong>Wait는 답을 자주 바꾸지만 오답을 거의 고치지 않습니다.</strong> 설정마다 7–10문항의 최종 답이 바뀌는데 오답에서 다른 오답이 6–9개, 오답에서 정답이 0–2개이고, 정답을 깬 경우는 120쌍 중 0건입니다. 같은 s1에서 MATH500은 Wait 횟수가 늘수록 떨어지고(93.0 → 91.8, 스피어만 −0.82), s1.1은 AIME24가 문항별로도 변하지 않습니다.</li>
+<li><strong>표 1의 s1-32B 행(56.7 / 93.0 / 59.6)은 Wait 1x, 2x, 4x의 열별 최댓값입니다.</strong> 단일 설정은 4x의 56.7 / 92.2 / 58.6입니다. &quot;o1-preview를 최대 27% 앞선다&quot;의 27%는 AIME24의 상대 증가율(56.7 대 44.6)이고 기준선은 평균 보고값, 17/30 대 13/30의 정확 검정은 p = 0.44입니다. MATH500(n=500)의 +7.5%p는 성립합니다.</li>
+<li><strong>데이터 절제의 &quot;유의&quot;는 소수의 불일치 문항에 기대는 부트스트랩입니다.</strong> 논문의 구간은 공개 문항별 파일로 재현되지만(AIME24 1K-random은 4 대 0 문항, 정확 p = 0.125) 12개 비교의 Holm 보정 뒤 유의한 것이 없고, 초록의 &quot;약 −30%&quot;는 표와 맞지 않습니다(−17.8%p, 상대 −35.5%).</li>
+<li><strong>저장소가 말해 주는 것:</strong> 채점이 gpt-4o-mini를 쓰고(MATH500·GPQA, 온도 0.5), 마지막 300문항의 도메인이 AIME·GPQA 분포로 뽑히며(알고리즘 1과 다름), s1K 선택 코드에 시드가 없고, 표 5의 AIME 2025 열은 공개 15문항 파일과 다른 평가입니다. 표 3의 Scaling 값은 표 12·13에서 재현되지 않습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드, LLM API 호출은 하지 않았습니다.</strong> 계산은 모두 CPU 한 스레드 1초 안팎, 실측 최대 메모리 348 MB입니다.</li>
+<li><strong>공개된 것:</strong> 코드(Apache-2.0), 모델 가중치와 s1K 데이터, 문항별 평가 결과 410파일 2.8 GB(이 중 AIME24 75개 실행, AIME25 6개, 표 2의 MATH500·GPQA 12개를 읽음). 재현에는 32B 추론 GPU와 gpt-4o-mini 호출이 필요합니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_curves.png" alt="곡선과 Wait 횟수별 변화" /></p>
+<p class="cap">왼쪽: AIME24 정확도(30문항, Wilson 95%) 대 평균 사고 길이(문자 수 대리량). 파랑은 상한을 걸어 끊은 점, 빨강은 Wait 0–8번. 오른쪽: Wait 횟수별 세 벤치마크의 변화(단일 실행).</p>
+<p><img src="figures/own_wait_heatmap.png" alt="문항별 정오 히트맵" /></p>
+<p class="cap">Wait 0–8번 아홉 실행의 AIME24 문항별 정오. 빨간 테두리 두 문항만 바뀝니다.</p>
+<p><img src="figures/own_max_null.png" alt="최댓값 선택의 순열 귀무" /></p>
+<p class="cap">같은 문항의 아홉 실행이 교환 가능하다는 귀무 아래에서 "Wait 8개 설정 중 최고 − 기준"의 분포(20,000회 순열). 관측 +6.7%p의 p = 0.25.</p>
+<p><img src="figures/own_table2_tests.png" alt="데이터 절제 표 2" /></p>
+<p class="cap">s1K 대비 차이(점), 논문 표 2의 95% 구간(파랑 막대), 정확 McNemar p와 12개 비교 Holm 보정 p.</p>
+<p><img src="figures/own_rejection.png" alt="거부 표집" /></p>
+<p class="cap">거부 표집(그림 6)의 두 AIME24 판. nofigures는 12 → 7/30으로 단조이고 figures는 단조가 아닙니다.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: s1: Simple test-time scaling (arXiv:2501.19393)</h1>
+<p>분석 판: arXiv v3(2025-03-01, 46쪽, 본문 9쪽). 저자는 Muennighoff, Yang, Shi, Li(이상 공동 1저자), Fei-Fei Li, Hajishirzi, Zettlemoyer, Liang, Candès, Hashimoto(Stanford, UW, AI2, Contextual AI)입니다. 쪽·절·식·표 번호는 모두 v3 PDF 기준입니다. 학회 판(EMNLP 2025 본회의, ACL Anthology 2025.emnlp-main.1025, 47쪽)과의 차이는 §6에 있습니다. 분석일 2026-12-26.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>질문(§1): &quot;테스트 시 계산 확장과 강한 추론 성능을 <strong>함께</strong> 얻는 가장 단순한 방법은 무엇인가&quot;. o1이 보인 테스트 시 계산 확장을 공개 방법으로 재현한 시도가 많았지만 &quot;명확한 테스트 시 확장 거동을 공개적으로 재현한 것은 없다&quot;고 씁니다(§1).</li>
+<li>주장(초록, §1, §4): (a) 1,000문항 SFT(s1K)와 (b) 디코딩 개입 <strong>budget forcing</strong>만으로 Qwen2.5-32B-Instruct가 o1-preview를 MATH500·AIME24에서 &quot;최대 27%&quot; 앞서고, 사고 시간을 늘리면 AIME24가 50%에서 57%로 오른다.</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>s1K 구성</td>
+<td>16개 출처에서 59,029문항 수집(표 7) → Gemini 2.0 Flash Thinking(API)으로 추론 흔적과 답을 생성 → 8-그램 제염 → 품질·난이도·다양성 세 단계로 1,000문항</td>
+<td>§2.1-2.2, 부록 C</td>
+</tr>
+<tr>
+<td>품질</td>
+<td>API 오류 제거(59,029 → 54,116), 형식 문제 문자열 제거(→ 51,581), 믿을 만한 출처 384문항은 바로 채택</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>난이도</td>
+<td>Qwen2.5-7B-Instruct와 32B-Instruct 둘 다 못 푼 문항만 남김(→ 24,496, Claude 3.5 Sonnet이 채점). 추론 흔적 길이를 난이도 대리량으로 씀</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>다양성</td>
+<td>Claude 3.5 Sonnet이 MSC 분류로 도메인 지정. 도메인을 무작위로 고른 뒤 길이 순위가 높을수록 확률이 큰 분포(2^-순위)로 문항 하나를 뽑기를 1,000개까지 반복(알고리즘 1)</td>
+<td>§2.2, 부록 C.4</td>
+</tr>
+<tr>
+<td>정답 여부</td>
+<td>Gemini 풀이의 53.6%만 정답(Claude 3.7 채점), 일부러 오답 흔적도 허용</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>학습</td>
+<td>Qwen2.5-32B-Instruct 전체 SFT, 5 에폭, 배치 16, 315 스텝, lr 1e-5, bf16, 질문에는 손실 없음, 16 x H100에서 26분</td>
+<td>§4.1, 부록 D</td>
+</tr>
+<tr>
+<td>budget forcing</td>
+<td>최대: 사고 토큰이 한도에 닿으면 &quot;생각 끝&quot; 구분자(와 &quot;Final Answer:&quot;)를 덧붙여 답하게 함. 최소: 생각 끝 구분자를 억제하고 &quot;Wait&quot;를 덧붙여 더 생각하게 함. 횟수는 2x, 4x, 6x</td>
+<td>§3.1, 그림 3</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>Control(식 1) = 실행 점 중 [a_min, a_max] 안에 드는 비율, Scaling(식 2) = 조각 선형 곡선의 평균 기울기(점 쌍 평균), Performance(식 3) = 곡선 최댓값</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>대조 방법</td>
+<td>토큰 조건부(프롬프트에 한도 명시), 단계 조건부(≈100 토큰/단계), 클래스 조건부(짧게/길게 두 프롬프트), 거부 표집(한도 안에 들 때까지 표집)</td>
+<td>§3.1, 부록 E</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 1, 4(a)</td>
+<td>s1-32B + budget forcing의 AIME24, MATH500, GPQA Diamond 곡선. AIME24 오른쪽 끝점 f(7320) = 57%</td>
+<td>§3.2, §4.2</td>
+</tr>
+<tr>
+<td>그림 4(b)</td>
+<td>Qwen2.5-32B-Instruct(기본 모델)의 64표본 온도 1 다수결(2–64표본) 대 s1-32B의 순차 확장</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>s1-32B 대 o1-preview(AIME24 44.6, MATH500 85.5, GPQA 73.3), o1, QwQ, r1, Sky-T1, Bespoke 등. 열별 결과 출처가 다름</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>데이터 절제: 1K-random, 1K-diverse, 1K-longest, 59K-full 대 s1K. 짝지은 부트스트랩 95% 구간(10,000회)</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>방법별 Control, Scaling, Performance, 실행 수</td>
+<td>A</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>&quot;Wait&quot; 대 다른 문자열(없음, Alternatively, Hmm), 2x</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>거부 표집의 역스케일링(AIME24)</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>그림 7</td>
+<td>병렬 보강(다수결, REBASE)과 순차 확장</td>
+<td>§6.2</td>
+</tr>
+<tr>
+<td>표 5(부록 A)</td>
+<td>s1.1(같은 1K 문항, DeepSeek r1 흔적)과 o3-mini, LIMO, AIME 2025 추가</td>
+<td>부록 A</td>
+</tr>
+<tr>
+<td>표 8, 12-14</td>
+<td>학습 시퀀스 길이 절제, 토큰·단계·클래스 조건부 제어</td>
+<td>부록 D.1, E.1</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 평가 설정: 온도 0(탐욕), 정확도 = pass@1, lm-evaluation-harness를 고친 코드, vLLM, 완전 정밀도(§4.1, 부록 B). AIME24는 30문항, MATH500은 500문항, GPQA Diamond는 198문항.</p>
+<h2>4. 한계(저자 서술과 우리가 본 것)</h2>
+<ul>
+<li>저자(§6.2): budget forcing은 결국 평평해지고(그림 4) 컨텍스트 창에 막히며(512단계 프롬프트에서 12/30문항이 창을 넘음), 반복 루프에 빠질 수 있다. 부록 B: 같은 시드·탐욕에서도 vLLM의 배치 크기, 이어 쓰기, 텐서 병렬 때문에 점수가 바뀐다.</li>
+<li>학회 판에만 있는 &quot;Limitations&quot;(§6 이후): Wait 외삽은 항상 통하지 않고(s1.1에서 이득이 작음), Qwen 계열만 실험했으며, 창의 글쓰기 같은 추상 과제에는 적용이 불명확하다.</li>
+<li>우리 검증(03, 04): AIME24 30문항에서 Wait 외삽의 이득은 2문항이다. 헤드라인 수치 일부는 칸별 최댓값이고, 표 1의 비교 대상은 다른 설정의 값이며, 데이터 절제의 &quot;유의&quot;는 소수의 불일치 문항에 기대는 부트스트랩 구간이다.</li>
+</ul>
+<h2>5. 주장과 근거 위치(검증은 04)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>1,000문항 SFT만으로 o1-preview급</td>
+<td>초록, 표 1, 그림 2</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>s1-32B는 가장 표본 효율적인 공개 데이터 추론 모델</td>
+<td>§4.2, 그림 2</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>budget forcing은 완전한 제어, 양의 기울기, 가장 좋은 AIME24</td>
+<td>§5.2, 표 3</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>외삽: AIME24 50 → 57%</td>
+<td>초록, §4.2, 그림 4(a), 표 4·5</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>난이도·다양성·품질을 함께 써야 하고 단독은 약 -30%(AIME24)</td>
+<td>§1, §5.1, 표 2</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>59K 전체는 1K보다 크게 낫지 않음</td>
+<td>§5.1, 표 2</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>순차 확장이 병렬(다수결)보다 효과적</td>
+<td>§3.1, §4.2, 그림 4</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>&quot;Wait&quot;가 가장 좋은 문자열</td>
+<td>§5.2, 표 4</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>거부 표집은 역스케일링</td>
+<td>§5.2, 그림 6, 부록 E.2</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>제어 방법: 토큰·단계 조건부는 제어가 약함, 클래스 조건부는 가능</td>
+<td>부록 E.1, 표 12-14</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 판본 차이</h2>
+<ul>
+<li>arXiv: v1(2025-01-31), v2(2025-02, 인용·문장 수정), v3(2025-03-01, §A s1.1 추가와 s1K 정답 개수 문장 추가; 부록 F). 이 분석은 v3입니다. v1, v2 PDF는 받지 않았고 부록 F의 설명만 확인했습니다.</li>
+<li>ACL Anthology 판(EMNLP 2025, 47쪽, 확인 2026-12-26): 표 1의 s1 행, 표 2의 1K-random·diverse·longest·59K 행, 표 3의 Control/Scaling/Performance 값이 arXiv v3과 같음을 확인했고(나머지 표는 대조하지 않음) 본문은 다시 썼고, 부록 순서가 바뀌어(A s1.1, B 예시, C 결정성, D s1K 세부, E 라이선스, F 학습, G 테스트 시 확장 세부) 표 번호도 달라졌습니다(arXiv 표 4 → Anthology 표 11). 새 내용: &quot;Limitations&quot; 절(위), &quot;s1K 답의 약 절반이 오답이지만 SFT는 정답이 아니라 추론 패턴을 배우는 단계라고 본다&quot;는 문장, 그리고 후속 연구(Yong 외 2025 등) 인용. Anthology 페이지의 초록은 &quot;s1-32B&quot;가 &quot;s1&quot;로 적혀 있습니다. 헤드라인 숫자(50 → 57%, 표 3의 Control/Scaling/Performance)는 그대로입니다.</li>
+<li>학회 판은 ©ACL 표기(PDF 1쪽 &quot;©2025 Association for Computational Linguistics&quot;)가 있어 그림을 쓰지 않습니다. 인용은 두 판의 번호가 다르므로 판을 밝힙니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관계: s1 (arXiv:2501.19393)</h1>
+<p>이 문서의 &quot;이후 문헌&quot; 항목은 arXiv 초록과 해당 PDF에서 직접 읽은 문장까지만 근거로 씁니다. 본문을 읽지 않은 것은 &quot;초록 수준&quot;이라고 적습니다.</p>
+<h2>1. 계보</h2>
+<ol>
+<li><strong>테스트 시 계산을 늘리면 성능이 오른다는 생각</strong>: 병렬(다수결, best-of-N)과 순차(수정)로 나눈 틀은 Snell 외 2024(<code>../ttc_scaling/</code>, arXiv:2408.03314)와 Brown 외 2024 Large Language Monkeys(arXiv:2407.21787)에서 옵니다. s1은 이 틀을 그대로 받아(§3.1) 순차만 다룹니다.</li>
+<li><strong>o1과 R1</strong>: OpenAI o1(2024)이 &quot;추론 길이를 늘리면 성능이 오른다&quot;는 곡선을 보였지만 방법을 숨겼고(§1), DeepSeek-R1(<code>../deepseek_r1/</code>, arXiv:2501.12948)이 RL + 80만 건 증류로 재현했습니다. s1은 &quot;SFT 1,000문항과 디코딩 개입&quot;이라는 극단적으로 작은 재현을 내세웁니다.</li>
+<li><strong>적은 데이터 정렬</strong>: LIMA(Zhou 외 2023, arXiv:2305.11206)의 &quot;1,000개로 충분하다&quot;는 가설을 추론으로 옮긴 것이 s1의 논거(§6.1)이고, 같은 시기 LIMO(Ye 외 2025, arXiv:2502.03387, 817문항)가 같은 방향입니다. s1의 v3 표 5가 LIMO를 비교에 넣었습니다.</li>
+<li><strong>증류 데이터</strong>: s1K의 추론 흔적은 Gemini 2.0 Flash Thinking에서, s1K-1.1은 DeepSeek r1에서 얻었습니다(§2, 부록 A). 같은 시기의 Sky-T1(17K, QwQ 증류), Bespoke-Stratos(17K, r1 증류)와 같은 &quot;추론 모델 증류&quot; 계열입니다.</li>
+<li><strong>디코딩 개입으로 길이 제어</strong>: 길이를 프롬프트로 지시(토큰·단계·클래스 조건부)하거나 길이 제어 RL(L1, 본문 인용)과 대비되는 &quot;토큰 위에서 직접 끊고 잇기&quot;입니다. &quot;Wait&quot;를 덧붙이는 아이디어 자체는 o1/R1 흔적의 &quot;Wait&quot; 같은 자기 점검 어휘를 흉내 낸 것입니다(논문 §1의 설명은 없고 우리 해석).</li>
+</ol>
+<h2>2. 가까운 대안과 이후 문헌</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>관계</th>
+<th>근거 수준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Does Thinking More always Help? (arXiv:2506.04210)</td>
+<td>&quot;Wait&quot;로 생각을 늘리는 방식을 여러 모델·벤치마크에서 실험해 <strong>처음엔 오르다가 내려가는 비단조</strong>를 보고, 단순 확률 모형으로 &quot;더 생각하면 출력 분산이 커져 개선처럼 보이는 착시&quot;라고 설명하고 병렬 사고를 제안합니다. s1을 인용하며 같은 절차(끝 구분자 억제 + Wait)를 씁니다.</td>
+<td>초록과 PDF §1-2의 그림 2 설명을 읽음. R1-Distill 1.5B/7B/8B 대상이라 s1-32B와 다른 모델</td>
+</tr>
+<tr>
+<td>A Sober Look at Progress in Language Model Reasoning (arXiv:2504.07086, COLM 2025)</td>
+<td>AIME24 같은 소규모 벤치마크가 시드·디코딩 설정에 민감하다는 표준화 재평가. 시드 20개에서 AIME24 pass@1이 최대 15%p 흔들린다고 서술하고, 표 4에서 s1.1-32B를 10시드로 61.3 ± 6.9(첫 열, AIME24로 추정)로 보고합니다.</td>
+<td>초록과 PDF 본문을 읽음. 열 머리글은 읽지 못해 값의 크기(Qwen-Instruct 15.7)로 열을 추정. s1 자체는 표에 없음</td>
+</tr>
+<tr>
+<td>Inverse Scaling in Test-Time Compute (arXiv:2507.14417)</td>
+<td>추론 길이를 늘리면 오히려 성능이 떨어지는 과제 모음. 길게 추론할 때의 다섯 실패 양식을 제시.</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Can 1B LLM Surpass 405B LLM? (arXiv:2502.06703)</td>
+<td>정책 모델·PRM·문제 난이도에 따라 최적 TTS 전략이 다르다는 병렬·탐색 중심 분석.</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Wait, Wait, Wait... Why Do Reasoning Models Loop? (arXiv:2512.12895, ICML 2026 스포트라이트, reading_list 5축)</td>
+<td>낮은 온도·탐욕 디코딩에서 추론 모델이 반복 루프에 빠지는 원인(학습 오차)과 증류 학생이 교사보다 더 반복한다는 보고. s1이 §4.2에서 말한 &quot;Wait를 너무 많이 억제하면 반복 루프&quot;와 같은 현상 계열이고, s1(탐욕 평가)의 설정과 맞닿음.</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>LIMO: Less is More for Reasoning (arXiv:2502.03387)</td>
+<td>817문항 SFT로 AIME24 63.3%, MATH500 95.6%(arXiv v3 초록). s1 v3 표 5는 같은 모델을 AIME24 56.3, MATH500 94.8, GPQA 66.7로 적어 <strong>초록의 값과 다름</strong>(평가 설정이 다름)</td>
+<td>초록만</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>순차 대 병렬 분류</td>
+<td>Snell 외 2024, Brown 외 2024 (본문 인용)</td>
+</tr>
+<tr>
+<td>정렬에 1,000개면 충분</td>
+<td>LIMA (Zhou 외 2023)</td>
+</tr>
+<tr>
+<td>문항 출처</td>
+<td>NuminaMATH, OlympicArena, OmniMath, AGIEval, MATH, AIME 1983-2021, USACO, GPQA(비 Diamond) 등 16개 + 새 두 개(s1-prob 182, s1-teasers 23) (표 7)</td>
+</tr>
+<tr>
+<td>난이도 = 작은 모델이 못 푸는 것</td>
+<td>자체(Qwen2.5-7B/32B-Instruct 필터)</td>
+</tr>
+<tr>
+<td>다양성 분류</td>
+<td>MSC(AMS) + Claude 3.5 Sonnet 분류</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>lm-evaluation-harness를 고친 것(커밋 4cec66e), vLLM</td>
+</tr>
+<tr>
+<td>REBASE(그림 7)</td>
+<td>Wu 외 2024 (Inference Scaling Laws)</td>
+</tr>
+<tr>
+<td>평가 데이터</td>
+<td>AIME24(30), MATH500(Lightman 외 2023의 PRM800K 분할), GPQA Diamond(198)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소·이웃 저장소와의 관계</h2>
+<ul>
+<li><code>../ttc_scaling/</code>(Snell 외 2024): 검증기·수정 중심, 문항 100개 구간. s1은 순차 연장만 보고 비교 대상이 SFT된 모델의 사고 길이입니다. s1은 비용을 사고 토큰으로만 세고(증류 데이터 생성 비용, REBASE 보상 모델의 순전파는 빠짐, 그림 7 캡션), Snell 외의 FLOPs 대응식 같은 회계가 없습니다.</li>
+<li><code>../self_consistency/</code>: 병렬 다수결의 원전. s1의 그림 4(b)가 다수결을 기본 모델에 대해서만 그려 &quot;순차가 병렬보다 낫다&quot;를 말하는데, 모델이 다르다는 점이 약점입니다(04 C6).</li>
+<li><code>../deepseek_r1/</code>: s1의 상대 기준(표 1)이자 증류 데이터원(s1.1). R1 표들의 소규모 벤치마크 문제와 같은 종류의 통계 점검(AIME24 30문항)이 이 분석 03에 있습니다.</li>
+<li><code>../cognitive_well/</code>(arXiv:2602.16793): 같은 모델 채점기가 틀린 풀이를 수락해 수정이 멈추는 현상. s1의 &quot;Wait&quot;가 강제하는 자기 점검과 관련해 읽을 수 있습니다(수정이 실제로 오류를 고치는지).</li>
+<li><code>../ttc_can_hurt/</code>(arXiv:2603.15377): 후보가 많을수록 오답 선택 편향이 커진다는 분석. s1의 &quot;최고 지점 선택&quot;(표 1 열별 최댓값, 8개 Wait 설정 중 최고)과 같은 종류의 선택 편향을 03 §2.2에서 순열 검정으로 봅니다.</li>
+<li><code>../emergence_mirage/</code>: 지표 선택이 만드는 착시. 지표·축 선택이 곡선 모양을 만든다는 같은 시각으로, 03 §2에서 상한 곡선과 연장 곡선을 나눠 봤습니다.</li>
+<li><code>../statistical_precipice/</code>, <code>../sampling_not_curiosity/</code>, <code>../computer_use_precipice/</code>: 소규모 벤치마크 통계와 표집 통제 팔. s1의 AIME24 30문항 점검이 같은 계열입니다.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기, 갱신</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td>github.com/simplescaling/s1 (커밋 77272c6, 2025-06-25)</td>
+<td>Apache-2.0</td>
+<td>별 6,670, 포크 752, 열린 이슈 77, clone 41 MB(lm-evaluation-harness와 rebase 포함)</td>
+</tr>
+<tr>
+<td>모델 s1-32B</td>
+<td>huggingface.co/simplescaling/s1-32B</td>
+<td>Apache-2.0</td>
+<td>저장소 합계 약 131 GB(여러 정밀도 파일), 다운로드 594, 갱신 2025-02-26</td>
+</tr>
+<tr>
+<td>모델 s1.1-32B</td>
+<td>huggingface.co/simplescaling/s1.1-32B</td>
+<td>Apache-2.0</td>
+<td>약 131 GB, 갱신 2025-02-27</td>
+</tr>
+<tr>
+<td>데이터 s1K</td>
+<td>huggingface.co/datasets/simplescaling/s1K</td>
+<td>Apache-2.0</td>
+<td>약 10 MB, 갱신 2025-02-11</td>
+</tr>
+<tr>
+<td>데이터 s1K-1.1</td>
+<td>huggingface.co/datasets/simplescaling/s1K-1.1</td>
+<td>MIT</td>
+<td>약 20 MB, 갱신 2025-02-27</td>
+</tr>
+<tr>
+<td>59K 전체</td>
+<td>huggingface.co/datasets/simplescaling/data_ablation_full59K</td>
+<td>Apache-2.0</td>
+<td>5.8 GB, 21파일</td>
+</tr>
+<tr>
+<td>평가 결과</td>
+<td>huggingface.co/datasets/simplescaling/results</td>
+<td>Apache-2.0</td>
+<td>410파일 2.8 GB. 이 분석은 AIME24 문항별 파일 75개와 AIME 2025 파일 6개(합계 약 118 MB, <code>data/</code>에 받음)와 표 2의 MATH500·GPQA 파일 12개(받아서 문항별 0/1만 남기고 삭제)를 읽음. 58 MB 한 파일(온도 1 다수결 64표본)은 50 MB 한도 초과로 받지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>모델 가중치와 59K 데이터는 받지 않았습니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정: s1 (arXiv:2501.19393 v3)</h1>
+<p><strong>모델 추론, 학습, 합성 자료 시뮬레이션, API 호출, 가중치 다운로드는 하지 않았습니다.</strong> 저자가 공개한 문항별 결과(<code>huggingface.co/datasets/simplescaling/results</code>, Apache-2.0)와 논문 표의 숫자만 썼습니다. 코드는 <code>analysis/recompute.py</code>(결과 <code>recompute_results.json</code>)와 <code>analysis/fetch_perq.py</code>, 그림은 <code>analysis/plot_figures.py</code>입니다. 실행은 모두 CPU 한 스레드 1초 안팎이고 실측 최대 메모리는 recompute 348 MB, plot 211 MB입니다(<code>/usr/bin/time -l</code>). 입력 파일은 AIME24 <code>aime24_nofigures</code> 문항별 75개 실행과 AIME 2025 6개 실행(<code>data/results/</code>, gitignore), 표 2의 MATH500·GPQA 12개 파일(문항별 0/1만 <code>analysis/ablation_perq.json</code>에 남김)입니다. 75개 실행의 문항 해시(<code>doc_hash</code>)가 모두 같고, 저장된 <code>exact_match</code> 표시를 <code>extracted_answers</code>와 정답의 정수 일치로 다시 계산한 결과 불일치가 0건입니다.</p>
+<p>표본: AIME24 30문항, MATH500 500문항, GPQA Diamond 198문항. 30문항에서 정확도 한 칸은 3.33%p(1문항)입니다. 모든 점은 온도 0 단일 실행입니다(거부 표집과 다수결만 온도 1). 정확도의 Wilson 95% 구간: 15/30 = [33.2, 66.8], 16/30 = [36.1, 69.8], 17/30 = [39.2, 72.6]. 즉 논문 표의 50.0, 53.3, 56.7은 서로 구간이 대부분 겹칩니다.</p>
+<h2>1. 표 정합과 헤드라인 산술</h2>
+<h3>1.1 표 1의 s1-32B 행은 열별 최댓값입니다</h3>
+<p>표 1 s1-32B = 56.7 / 93.0 / 59.6 (AIME24 / MATH500 / GPQA). 표 5와 공개 결과 파일의 단일 설정 값은 아래와 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>AIME24</th>
+<th>MATH500</th>
+<th>GPQA</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wait 없음(표 1 &quot;s1 w/o BF&quot;)</td>
+<td>50.0</td>
+<td>92.6</td>
+<td>56.6</td>
+<td><code>nottc</code>, 표 1과 일치</td>
+</tr>
+<tr>
+<td>사고 상한 32k(표 2·4 &quot;s1K&quot;, &quot;No extrapolation&quot;)</td>
+<td>50.0</td>
+<td>93.0</td>
+<td><strong>57.1</strong></td>
+<td><code>forcing32k</code>; 표 2·4는 GPQA 57.6(1문항 차이)</td>
+</tr>
+<tr>
+<td>Wait 1x</td>
+<td>53.3</td>
+<td>92.8</td>
+<td>59.6</td>
+<td>표 5, 결과 파일 모두 일치</td>
+</tr>
+<tr>
+<td>Wait 2x</td>
+<td>53.3</td>
+<td>93.0</td>
+<td>59.6</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Wait 4x</td>
+<td><strong>56.7</strong></td>
+<td>92.2</td>
+<td>58.6</td>
+<td>일치</td>
+</tr>
+<tr>
+<td><strong>표 1의 s1-32B</strong></td>
+<td>56.7</td>
+<td>93.0</td>
+<td>59.6</td>
+<td>= Wait 1x, 2x, 4x의 <strong>열별 최댓값</strong></td>
+</tr>
+</tbody>
+</table>
+<p>AIME24는 4x, MATH500은 2x, GPQA는 1x·2x에서 가져온 값이므로 &quot;s1-32B&quot;라는 한 설정의 점수가 아닙니다. 단일 설정(4x)의 값은 56.7 / 92.2 / 58.6이고, 열별 선택이 MATH500에 +0.8, GPQA에 +1.0을 얹습니다(<code>table1_mixing_gain_over_best_single_setting</code>). 선택은 세 평가 집합 자체에서 이뤄졌습니다(분할 없음).</p>
+<h3>1.2 &quot;o1-preview를 최대 27% 앞선다&quot;</h3>
+<ul>
+<li>27%는 <strong>상대 증가율</strong>입니다: AIME24 56.7 / 44.6 − 1 = 27.1% (절대 +12.1%p). MATH500은 93.0 / 85.5 − 1 = 8.8%(+7.5%p). 이것은 초록의 &quot;up to 27%&quot;의 의미입니다.</li>
+<li>AIME24의 56.7(17/30)은 최대 선택값이고 Wait 없는 같은 모델은 50.0입니다(상대 +12.1%, +5.4%p). o1-preview 44.6은 정수/30이 아니므로(13.4/30) 여러 표본의 평균인 보고값이고(표 1 캡션: 각 보고서의 값), 한쪽은 탐욕 단일 실행입니다. 17/30 대 13/30의 정확 양측 검정 p = 0.44. 기준선 쪽 불확실성도 있으므로 구분이 안 됩니다.</li>
+<li>MATH500(n=500)의 차이 +7.5%p는 s1-32B 쪽 Wilson 구간 [90.4, 94.9] 밖입니다. 이 주장은 표본 크기로는 버팁니다(기준선 수치의 설정은 확인 못 함).</li>
+<li>GPQA Diamond에서는 s1-32B 59.6이 o1-preview 73.3보다 13.7%p 낮습니다. 표 1에 있으나 초록은 MATH와 AIME24만 말합니다.</li>
+</ul>
+<h3>1.3 표 1과 표 5의 기준선 값이 서로 다릅니다</h3>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>표 1 AIME24</th>
+<th>표 5 AIME24</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>r1-distill-32B</td>
+<td>72.6</td>
+<td>58.3</td>
+<td>14.3</td>
+</tr>
+<tr>
+<td>QwQ-32B</td>
+<td>50.0</td>
+<td>46.7</td>
+<td>3.3</td>
+</tr>
+</tbody>
+</table>
+<p>같은 논문의 표 1과 표 5에서 같은 모델의 AIME24가 다르고, 표 5는 캡션대로 &quot;다른 보고서(Ye 외 2025 등)&quot;의 값입니다. 평가 설정이 맞춰지지 않았다는 직접 증거입니다. 표 5는 r1의 MATH500을 &quot;07.3&quot;으로 적었습니다(97.3의 오기). LIMO도 arXiv 초록은 AIME24 63.3, MATH500 95.6이지만 표 5는 56.3, 94.8입니다(02).</p>
+<h3>1.4 표 8 대 표 14의 평균 사고 토큰</h3>
+<p>표 8 Model B(시퀀스 길이 32768)의 AIME24 평균 사고 토큰 6,984, 표 14의 기본 설정(추가 프롬프트 없음)의 6,109는 같은 s1-32B의 같은 벤치마크로 보이는데 14% 다릅니다(MATH500 3,268 대 3,298, GPQA 3,568 대 3,510은 거의 같음). 토크나이저가 없어 우리는 가릴 수 없습니다.</p>
+<h2>2. 곡선: 점 수, 단조성, 상한 쪽과 외삽 쪽</h2>
+<p>토크나이저를 받지 않았으므로 가로축은 사고 구간의 문자 수를 토큰으로 환산한 <strong>대리량</strong>입니다. 표 12–14의 평균 사고 토큰 13개와 같은 실행의 평균 문자 수로 잰 문자/토큰 비는 2.28–3.00(중앙 2.65)이고, 이 비로 환산한 Wait 4x의 평균 사고 길이 7,269(범위 6,421–8,376)는 논문 그림 1의 오른쪽 끝점 f(7320)과 맞습니다(<code>chars_per_token_calibration</code>).</p>
+<h3>2.1 상한(조기 종료) 곡선: 단조이고 확실합니다</h3>
+<table>
+<thead>
+<tr>
+<th>사고 상한</th>
+<th>500</th>
+<th>1k</th>
+<th>2k</th>
+<th>4k</th>
+<th>8k</th>
+<th>16k</th>
+<th>32k</th>
+<th>상한 없음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정답 문항(/30)</td>
+<td>0</td>
+<td>4</td>
+<td>9</td>
+<td>13</td>
+<td>15</td>
+<td>15</td>
+<td>15</td>
+<td>15</td>
+</tr>
+<tr>
+<td>평균 사고 길이(대리량, 토큰)</td>
+<td>543</td>
+<td>1,009</td>
+<td>1,897</td>
+<td>3,622</td>
+<td>4,834</td>
+<td>5,255</td>
+<td>5,972</td>
+<td>약 6,100</td>
+</tr>
+<tr>
+<td>상한 없음 대비 McNemar(정확 양측)</td>
+<td>p = 0.0001</td>
+<td>0.001</td>
+<td>0.031</td>
+<td>0.50</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>문항 수준에서 상한은 정답을 <strong>잃기만</strong> 합니다(고친 문항 0, 깨뜨린 문항 15, 11, 6, 2, 0...). 상한이 8k 이상이면 결과가 상한 없음과 문항별로 같습니다. 이 구간이 그림 1·4의 곡선 기울기를 만듭니다(0 → 50%).</li>
+<li>상한 없음(nottc), 32k, auto, 16k 네 실행은 문항별 정오가 같습니다(텍스트는 다름, 부록 B의 비결정성과 맞음. 정오는 바뀌지 않았음). 같은 설정을 다시 돌린 두 쌍(alternatively, step128)은 텍스트까지 같습니다.</li>
+<li>&quot;Control 100%&quot;는 상한이 하드 잘라내기라서 <strong>구성상 보장</strong>입니다(상한 1k의 평균이 1,009 토큰). 측정된 성질이 아닙니다(§6).</li>
+</ul>
+<h3>2.2 Wait 곡선(외삽): 30문항 중 2문항입니다</h3>
+<table>
+<thead>
+<tr>
+<th>Wait 횟수</th>
+<th>0</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+<th>7</th>
+<th>8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AIME24 정답(/30)</td>
+<td>15</td>
+<td>16</td>
+<td>16</td>
+<td>16</td>
+<td>17</td>
+<td>16</td>
+<td>17</td>
+<td>16</td>
+<td>15</td>
+</tr>
+<tr>
+<td>평균 사고 길이(대리량)</td>
+<td>6,081</td>
+<td>6,576</td>
+<td>6,898</td>
+<td>7,096</td>
+<td>7,269</td>
+<td>8,532</td>
+<td>8,645</td>
+<td>8,786</td>
+<td>8,902</td>
+</tr>
+<tr>
+<td>0 대비 McNemar p</td>
+<td></td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>0.5</td>
+<td>1</td>
+<td>0.5</td>
+<td>1</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>9개 실행에서 문항 28개는 한 번도 바뀌지 않습니다.</strong> 15문항은 항상 정답, 13문항은 항상 오답이고, 바뀌는 것은 두 문항뿐입니다(결과 파일의 doc_id 26, 28, 데이터셋 <code>doc.id</code> 86, 88; 각각 &quot;Alice가 집합 A를 고르고 Bob이 ... 집합 B를 나열&quot;(답 55)과 &quot;토러스 T와 구 S&quot;(답 127)). 26번은 9개 중 5개에서, 28번은 4개에서 정답입니다. &quot;50 → 57%&quot;는 이 두 문항이 4x에서 둘 다 정답으로 나온 결과입니다(17/30 대 15/30). Wait가 정답을 오답으로 바꾼 경우는 8개 설정 x 15문항 = 120쌍 중 0건입니다.</li>
+<li>Wait가 최종 답을 바꾸는 문항은 설정마다 7–10개이지만, 그중 <strong>오답에서 다른 오답</strong>이 6–9개이고 오답에서 정답은 0–2개입니다. 논문의 &quot;double-check해 틀린 추론을 자주 고친다&quot;(초록)는 &quot;자주&quot;가 아니라 이 두 문항입니다.</li>
+<li><strong>순열 검정:</strong> 귀무 = 같은 문항의 9개 실행이 교환 가능(Wait 횟수가 결과를 바꾸지 않음). 행마다 독립 순열 20,000회로, &quot;Wait 8개 설정 중 최고 − 기준&quot;이 관측한 +6.7%p 이상일 확률 p = 0.25, 8개 평균 +3.75%p는 p = 0.25, 횟수에 대한 회귀 기울기(0.11%p/회)는 p = 0.40. &quot;최고 설정을 고른&quot; 이득은 귀무에서 4번에 1번 나옵니다(<code>own_max_null.png</code>).</li>
+<li>길이로는 4x까지 평균 사고 +1,190 토큰(+20%)만 늘어납니다. 상한 곡선이 지난 길이 범위(0.5k → 6k, 약 12배)와 비교하면 &quot;외삽&quot; 구간의 폭이 좁습니다. 5x부터 길이가 8.5k로 뛰는 것은 문항 몇 개가 매우 길어졌기 때문으로 보이지만 문항별 길이는 확인하지 않았습니다.</li>
+<li><strong>AIME24 판 선택:</strong> 결과 파일에는 <code>aime24_figures</code>와 <code>aime24_nofigures</code>가 모두 있고 논문·README는 후자를 씁니다. 같은 실행에서 후자가 평균 3.3%p 높고(33개 실행, 범위 −3.3 ~ +6.7) 기준 실행은 46.7(figures) 대 50.0(nofigures)입니다. figures 판으로 보면 Wait 곡선은 46.7, 46.7, 50.0, 46.7, 50.0, 50.0, 50.0, 50.0, 46.7로 최대 이득이 +3.3%p(1문항)입니다. 어느 판이든 결론은 같지만 헤드라인 +6.7%p는 판 선택으로도 커집니다.</li>
+<li><strong>세 벤치마크:</strong> MATH500은 Wait 횟수가 늘수록 <strong>떨어집니다</strong>(상한 없음 93.0 → 8x 91.8, 7x 91.6, 횟수와 스피어만 −0.82, 범위 91.6–93.0). GPQA는 1x·2x에서 57.1 → 59.6(+5문항)으로 오르고 이후 내려갑니다(스피어만 −0.05). 논문이 외삽의 증거로 내세우는 것은 AIME24뿐이고(초록), MATH500·GPQA의 외삽 쪽 값은 표 5의 세 열에만 있습니다.</li>
+</ul>
+<h3>2.3 같은 현상의 외부 관찰(초록·본문 수준)</h3>
+<p>Wait로 사고를 늘리면 처음에는 오르다 내려가는 비단조가 R1-Distill 1.5B/7B/8B에서도 관찰된다고 보고됩니다(arXiv:2506.04210, 02). s1-32B의 MATH500 하락 경향과 같은 방향입니다.</p>
+<h2>3. 문자열 비교(표 4)와 표 5의 Wait 설정</h2>
+<table>
+<thead>
+<tr>
+<th>2x, 문자열</th>
+<th>AIME24</th>
+<th>MATH500</th>
+<th>GPQA</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>없음</td>
+<td>15/30</td>
+<td>90.2</td>
+<td>55.1</td>
+</tr>
+<tr>
+<td>&quot;Alternatively&quot;</td>
+<td>15/30</td>
+<td>92.2</td>
+<td>59.6</td>
+</tr>
+<tr>
+<td>&quot;Hmm&quot;</td>
+<td>15/30</td>
+<td>93.0</td>
+<td>59.6</td>
+</tr>
+<tr>
+<td>&quot;Wait&quot;</td>
+<td><strong>16/30</strong></td>
+<td>93.0</td>
+<td>59.6</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;Wait가 가장 좋다&quot;(§5.2)의 AIME24 근거는 <strong>1문항</strong>(16 대 15)이고 McNemar p = 1.0입니다. MATH500·GPQA에서는 &quot;Hmm&quot;과 &quot;Wait&quot;가 같습니다. 1x에서 시험한 문자열 12종(Wait 포함, 공개 결과 파일에만 있고 논문 표에는 없음)도 AIME24 정답은 대부분 15/30이고 &quot;Wait&quot; 하나만 16/30입니다. &quot;Let me do it better.&quot;와 &quot;Let's restart from scratch and do it better.&quot;는 14/30(1문항 악화)입니다(<code>strings_1x</code>). 문자열 간 차이는 1문항입니다.</p>
+<h2>4. 데이터 절제(표 2)</h2>
+<p>AIME24는 공개 결과 파일의 문항별 값, MATH500·GPQA는 받아서 0/1만 남긴 값으로 s1K(<code>forcing32k</code>) 대비 짝지은 비교를 다시 계산했습니다. 정확도는 논문 표 2와 일치합니다(GPQA 1K-diverse 54.5 대 54.6은 반올림 차).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>AIME24 차이 (n=30)</th>
+<th>논문 95% 구간</th>
+<th>우리 부트스트랩 구간</th>
+<th>불일치 문항(개선/악화)</th>
+<th>정확 McNemar p</th>
+<th>Holm 12개</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1K-random</td>
+<td>−13.3</td>
+<td>[−26.7, −3.3]</td>
+<td>[−26.7, −3.3]</td>
+<td>0 / 4</td>
+<td>0.125</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>1K-diverse</td>
+<td>−23.3</td>
+<td>[−40.0, −10.0]</td>
+<td>[−40.0, −10.0]</td>
+<td>0 / 7</td>
+<td><strong>0.016</strong></td>
+<td>0.19</td>
+</tr>
+<tr>
+<td>1K-longest</td>
+<td>−16.7</td>
+<td>[−36.7, 0.0]</td>
+<td>[−36.7, +3.3]</td>
+<td>2 / 7</td>
+<td>0.18</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>59K-full</td>
+<td>+3.3</td>
+<td>[−13.3, 20.0]</td>
+<td>[−13.3, 20.0]</td>
+<td>4 / 3</td>
+<td>1.0</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>MATH500 차이</th>
+<th>논문 구간</th>
+<th>불일치(개선/악화)</th>
+<th>정확 McNemar p</th>
+<th>GPQA 차이</th>
+<th>불일치</th>
+<th>p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1K-random</td>
+<td>−2.4</td>
+<td>[−4.8, 0.0]</td>
+<td>13 / 25</td>
+<td>0.073</td>
+<td>−5.1</td>
+<td>24 / 34</td>
+<td>0.24</td>
+</tr>
+<tr>
+<td>1K-diverse</td>
+<td>−1.8</td>
+<td>[−4.0, 0.2]</td>
+<td>11 / 20</td>
+<td>0.15</td>
+<td>−2.5</td>
+<td>27 / 32</td>
+<td>0.60</td>
+</tr>
+<tr>
+<td>1K-longest</td>
+<td>−2.6</td>
+<td>[−5.0, −0.2]</td>
+<td>12 / 25</td>
+<td><strong>0.047</strong></td>
+<td>+2.5</td>
+<td>31 / 26</td>
+<td>0.60</td>
+</tr>
+<tr>
+<td>59K-full</td>
+<td>−0.2</td>
+<td>[−2.6, 2.2]</td>
+<td>20 / 21</td>
+<td>1.0</td>
+<td>+1.0</td>
+<td>30 / 28</td>
+<td>0.90</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문의 구간은 이 문항별 자료와 거의 재현됩니다</strong>(우리 부트스트랩 시드 0; 1K-longest AIME 상한만 +3.3 대 0.0으로 시드 의존). 표 2는 이 공개 파일에서 나왔다고 봅니다.</li>
+<li>그러나 <strong>&quot;유의하게 나쁘다&quot;는 판정은 약한 방법에 의존합니다.</strong> AIME24 1K-random은 4문항이 나빠지고 개선 0이라 정확 검정 p = 0.125이지만 백분위 부트스트랩 구간은 0을 빼고 [−26.7, −3.3]입니다(불일치가 적을 때 부트스트랩 구간이 좁게 나옴). 12개 비교 Holm 보정 뒤에는 어느 비교도 0.05 아래가 아닙니다(최소 0.19). 비보정으로 0.05 아래인 것은 AIME24 1K-diverse(7 대 0)와 MATH500 1K-longest(25 대 12)뿐입니다.</li>
+<li>§1의 &quot;AIME24에서 평균 약 −30%&quot;는 표 2와 맞지 않습니다. 세 단독 변형의 절대 차이 평균은 −17.8%p이고 상대 차이 평균은 −35.5%입니다(−26.6, −46.6, −33.4). 어느 쪽도 −30은 아닙니다.</li>
+<li>세 단독 변형(random, diverse, longest)끼리는 AIME24에서 구분되지 않습니다(불일치 5–8개, p 0.38–1.0). &quot;세 기준을 모두 써야 한다&quot;는 s1K 대 세 변형의 결과로만 말할 수 있고, 어느 기준이 중요한지는 말할 수 없습니다.</li>
+<li>59K-full(59배 많은 데이터)은 MATH500에서 −0.2 [−2.6, 2.2]로 s1K와 구분되지 않아 &quot;크게 낫지 않다&quot;가 성립하지만, AIME24 구간이 [−13.3, +20.0]이라 이 벤치마크로는 어느 쪽도 배제하지 못합니다.</li>
+<li>한계: s1K 문항 선택 단계 자체는 시드 고정이 없어(04 D5) 다시 뽑으면 다른 1,000문항이 나오고, 비교는 선택 한 번의 결과입니다.</li>
+</ul>
+<h2>5. 거부 표집(그림 6)</h2>
+<p>한도 3.5k, 4k, 5k, 6k, 8k, 16k의 AIME24(nofigures) 정답은 12, 11, 10, 9, 8, 7/30으로 <strong>정확히 1문항씩 내려가는 단조</strong>이고 스피어만 −1입니다. 그러나:</p>
+<ul>
+<li>같은 실행의 <code>aime24_figures</code> 판은 16, 11, 13, 13, 12, 12/30로 단조가 아니고 스피어만 −0.31입니다.</li>
+<li>3.5k 대 16k를 비짝 정확 검정하면 12/30 대 7/30의 p = 0.27(figures 판 16 대 12는 0.44). 한도에 대한 회귀 기울기 −1.16%p/1k(부트스트랩 95% [−2.62, +0.47])이 0을 포함합니다.</li>
+<li>이 실행들은 온도 1이고 같은 시드(<code>random_seed 0</code>)에 중첩된 수락 영역이라 서로 독립이 아닙니다. 위 검정은 독립을 가정한 근사입니다. 특정 방향의 완전한 순서는 독립 가정에서(동률을 무시하면) 1/720의 우연이고, 이 중첩 구조 때문에 가능성이 커집니다(검증하지 않음).</li>
+<li>그림 6의 캡션은 평균 시도 횟수 6개 값(655, 97, 8, 3, 2, 1)을 한도 5개(3500, 4000, 5000, 8000, 16000)에 대응시켜 적었습니다. 실행 파일에는 6k도 있습니다.</li>
+</ul>
+<p>결론: 역스케일링의 방향은 두 판에서 모두 음의 기울기이지만 30문항, 한 벤치마크라 구분되지 않고, 논문의 설명(&quot;짧은 생성이 처음부터 맞는 길에 있다&quot;)은 문항 단위 확인 없이 가설입니다(§5.2 본문이 &quot;hypothesize&quot;라고 씀).</p>
+<h2>6. 제어 방법 표 12–14와 지표</h2>
+<ul>
+<li>표 12–14의 AIME24 정확도 23개(토큰·단계 조건부의 무개입·강제, 짧게·길게, 기본)를 공개 파일에서 다시 읽으면 <strong>모두 일치</strong>합니다(<code>tables12_14_vs_files</code>). 같은 설정의 두 실행(promptstep128)도 문항별로 같습니다.</li>
+<li><strong>Control</strong>(식 1)은 실행 점 평균이 한도 안에 드는 비율입니다. 문항별 초과율이 아니라 <strong>평균</strong>이라서 평균이 한도 아래이면 일부 문항이 넘어도 통과입니다. 상한 강제의 &quot;100%&quot;는 §2.1대로 구성상 보장입니다. 클래스 조건부 CCC &quot;50%&quot;는 2개 점의 순서가 기대와 같은지(1/2)이고 다른 행의 정의(점 5개)와 다릅니다.</li>
+<li><strong>Scaling</strong>(식 2) 재계산: 표 12·13의 5개 점으로 점 쌍 평균 기울기(1,000 토큰당 %p)를 구하면 TCC −4.8, TCC + BF 6.7, SCC 0.6, SCC + BF 2.5이고 논문 표 3은 −24, 13, 3, 6입니다. 비는 5.1, 1.9, 4.7, 2.4로 일정하지 않아 <strong>단위 환산 하나로 설명되지 않습니다</strong>. 표 3의 Scaling 값은 이 표 12·13에서 재현되지 않습니다. 방법 간 순위(BF &gt; ... &gt; RS)는 부호로 보면 유지됩니다(TCC와 RS가 음).</li>
+<li>TCC 무개입의 5개 점은 평균 사고 토큰이 7,108–8,263으로 한도(1k–16k)와 무관해 기울기 −24는 잡음의 기울기입니다.</li>
+<li>&quot;Performance&quot;는 곡선의 <strong>최댓값</strong>(식 3)이라 §1.1의 선택 편향을 정의에 담고 있습니다.</li>
+</ul>
+<h2>7. 순차 대 병렬(그림 4): 구성상 비교가 아닙니다</h2>
+<p>그림 4(b)의 다수결은 <strong>기본 모델</strong>(Qwen2.5-32B-Instruct, 온도 1, 64표본)이고 4(a)의 순차 확장은 <strong>s1K로 SFT한 s1-32B</strong>입니다. 두 곡선의 차이에는 SFT 효과가 섞여 있어 &quot;순차가 병렬보다 효과적&quot;이라는 결론(§3.1, §4.2)을 직접 지지하지 않습니다. 같은 s1-32B에 다수결을 적용한 비교는 그림 7(REBASE와 다수결, 구형 단계 조건부 모델)에 있고, 거기서는 REBASE가 순차보다 낫다고 씁니다(§6.2). 공개 결과 파일에 s1-32B의 온도 1 64표본 실행(<code>forcingautoagg64temp1</code>, 58.5 MB로 50 MB 한도 초과)이 있어 직접 비교가 가능하지만 받지 않았습니다.</p>
+<h2>8. s1.1(부록 A)</h2>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>AIME24</th>
+<th>MATH500</th>
+<th>GPQA</th>
+<th>AIME 2025 공개 파일(15문항)</th>
+<th>표 5의 AIME 2025</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>s1.1 Wait 없음</td>
+<td>17/30</td>
+<td>94.4</td>
+<td>60.6</td>
+<td>8/15 = 53.3</td>
+<td>50.0</td>
+</tr>
+<tr>
+<td>s1.1 Wait 1x</td>
+<td>17/30</td>
+<td>95.4</td>
+<td>62.6</td>
+<td>9/15 = 60.0</td>
+<td>50.0</td>
+</tr>
+<tr>
+<td>s1.1 Wait 2x</td>
+<td>17/30</td>
+<td>95.4</td>
+<td>63.6</td>
+<td>9/15 = 60.0</td>
+<td>50.0</td>
+</tr>
+<tr>
+<td>s1.1 Wait 3x-6x</td>
+<td>17/30</td>
+<td>95.2-95.4</td>
+<td>62.6-63.6</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>s1 Wait 없음(참고)</td>
+<td>15/30</td>
+<td>92.6</td>
+<td>56.6</td>
+<td>4/15 = 26.7</td>
+<td>26.7</td>
+</tr>
+<tr>
+<td>s1 Wait 1x(참고)</td>
+<td>16/30</td>
+<td>92.8</td>
+<td>59.6</td>
+<td>4/15 = 26.7</td>
+<td>30.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>s1.1의 AIME24는 Wait 0–6x에서 <strong>문항별로도 똑같습니다</strong>(고친 문항 0, 깨뜨린 문항 0). 외삽이 AIME24에서 작동한 것은 s1(Gemini 흔적)에서만이고, 학회 판 Limitations도 s1.1의 이득이 작다고 씁니다.</li>
+<li><strong>AIME 2025 열은 표 5와 공개 파일이 다른 평가입니다.</strong> 공개 결과 파일의 <code>aime25_nofigures</code>는 <strong>15문항</strong>(4/15, 8/15, 9/15)입니다. 표 5의 s1 값 30.0과 36.7은 15문항으로는 만들 수 없는 값(1문항 = 6.7%p)이라 30문항 평가입니다. 공개 파일의 s1.1(53.3, 60.0, 60.0)은 표 5(50.0, 50.0, 50.0)와도 다르고, s1의 1x는 공개 파일에서 4/15로 Wait 없음과 같은데(고친 0, 깨뜨린 0) 표 5는 26.7 → 30.0입니다. 표 5의 AIME 2025가 어느 평가에서 왔는지 저장소로는 알 수 없습니다. 공개 15문항 위의 s1.1 이득(+1문항, p = 1.0)도 구분되지 않습니다.</li>
+<li>s1.1의 흔적은 r1에서 와서 정답률 63.0%(s1K는 53.6%)이고 길이도 길어, &quot;정답이 아니라 추론 패턴을 배운다&quot;는 학회 판 문장과 같은 방향으로만 읽을 수 없습니다(변수가 둘: 정답률과 길이, 04 C12).</li>
+</ul>
+<h2>9. 논문 속 산술</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 6 도메인 수</td>
+<td>총계 행 &quot;51&quot;, §2.2 본문 &quot;50 domains&quot;</td>
+<td>나열 23행 + &quot;Remaining 27 domains&quot; = 50</td>
+<td>총계 행 51은 오기로 보임</td>
+</tr>
+<tr>
+<td>표 6 문항 합</td>
+<td>1000</td>
+<td>758 + 242 = 1000</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 6 토큰 합</td>
+<td>4.7M</td>
+<td>3,710.4K + 982.2K = 4,692.6K</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 7 출처 수, 문항 합</td>
+<td>16개, 59,029</td>
+<td>16개, 59,029</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 7 평균 사고 길이</td>
+<td>3.6K</td>
+<td>가중 평균 3.58K</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>필터</td>
+<td>59,029 → 54,116 → 51,581 → 24,496</td>
+<td>제거 4,913, 2,535, 27,085</td>
+<td>난이도 단계가 제거의 78%</td>
+</tr>
+<tr>
+<td>학습 스텝</td>
+<td>315</td>
+<td>ceil(1000/16) x 5 = 315</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>웜업</td>
+<td>5%, 16 스텝, 감쇠 299</td>
+<td>15.75 → 16, 315 − 16 = 299</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>학습 비용</td>
+<td>16 x H100 26분 ≈ 7 GPU-시간</td>
+<td>6.93</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>59K 비용</td>
+<td>394 GPU-시간</td>
+<td>394 / 7 = 56배(문항 수 59배, 토큰 약 45배)</td>
+<td>문항·토큰 비 사이</td>
+</tr>
+<tr>
+<td>저장소 <code>sft.sh</code> 기록</td>
+<td></td>
+<td><code>train_runtime</code> 5,268.8초(87.8분), GPU 수 미기재</td>
+<td>26분과 다르며 GPU 수에 따라 설명될 수 있음(확인 불가)</td>
+</tr>
+</tbody>
+</table>
+<h2>10. 요약 판정</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>우리 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상한 곡선(0 → 50%)이 AIME24·MATH500·GPQA에서 단조</td>
+<td>재현됨(문항 수준에서도 정답을 잃기만 함). 이것이 &quot;테스트 시 확장&quot; 곡선의 대부분</td>
+</tr>
+<tr>
+<td>Wait 외삽 50 → 57%</td>
+<td><strong>2문항</strong>(p = 0.25 순열, 최고 선택 효과 포함). MATH500은 하락, GPQA는 +5문항 후 하락, s1.1은 AIME24 무변화</td>
+</tr>
+<tr>
+<td>표 1 s1-32B 행</td>
+<td>열별 최댓값, 선택은 평가 집합에서</td>
+</tr>
+<tr>
+<td>27%</td>
+<td>상대 증가율, 비교 대상은 다른 설정</td>
+</tr>
+<tr>
+<td>데이터 절제 &quot;단독은 약 −30%&quot;</td>
+<td>−17.8%p(상대 −35.5%)이고 12개 보정 후 유의한 것 없음</td>
+</tr>
+<tr>
+<td>Wait가 최고 문자열</td>
+<td>AIME24 1문항, 구분 안 됨</td>
+</tr>
+<tr>
+<td>거부 표집 역스케일링</td>
+<td>한 판에서만 단조, 구분 안 됨</td>
+</tr>
+<tr>
+<td>순차가 병렬보다 낫다</td>
+<td>모델이 달라 직접 근거 아님</td>
+</tr>
+<tr>
+<td>표 3 Scaling 값</td>
+<td>표 12·13에서 재현되지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드, 주장 검증: s1 (arXiv:2501.19393 v3)</h1>
+<p>공식 코드 <code>github.com/simplescaling/s1</code>(Apache-2.0, 커밋 <code>77272c6</code>, 2025-06-25)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(실행·설치 없음). 읽은 것: <code>train/sft.sh</code>, <code>train/sft.py</code>, <code>eval/commands.sh</code>, <code>eval/compute_sample_stats.py</code>, <code>eval/lm-evaluation-harness/lm_eval/models/vllm_causallms.py</code>(budget forcing 구현), <code>.../tasks/aime/utils.py</code>, <code>.../tasks/openai_math/utils.py</code>, <code>.../tasks/gpqa/openai/utils.py</code>, <code>data/collect_data.py</code>, <code>data/add_aime.py</code>, <code>data/filter.ipynb</code>, <code>data/decontaminate_util.py</code>, README. 결과 파일은 03에서 씁니다.</p>
+<h2>1. 논문 대 코드 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§4.1은 채점 방법을 적지 않음(본문에 gpt-4o 언급 없음). 정확도 = 탐욕 pass@1</td>
+<td>AIME24: 정답이 정수이면 문자열을 정수로 바꿔 <strong>일치 비교</strong>(결정적). 정수가 아니거나 MATH500·GPQA: 답을 [정답 + 앞서 추출된 다른 답들] 목록 중 &quot;몇 번째와 같은가&quot;를 <strong>gpt-4o-mini가 판정</strong>(<code>ChatCompletionSampler</code>, 온도 0.5, <code>PROCESSOR=gpt-4o-mini</code> 환경변수). MATH500은 이 변수가 없으면 <code>ValueError</code>(<code>openai_math/utils.py:259</code>)</td>
+<td>MATH500·GPQA 점수는 외부 LLM과 표집(온도 0.5)에 의존하고 재채점에는 API가 필요. AIME24는 영향 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.1: &quot;최대 한도에서 끝 구분자(+ Final Answer:)를 덧붙이고, 최소는 끝 구분자를 억제하고 Wait를 덧붙인다&quot;</td>
+<td>생각 끝은 `&lt;</td>
+<td>im_start</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>표 3과 그림 6의 &quot;거부 표집&quot;은 BF와 같은 표에서 비교</td>
+<td>거부 표집은 <code>temperature=1</code>, 나머지 BF·제어 실행은 탐욕(온도 0)</td>
+<td>표 3에서 RS의 Scaling −35와 BF의 15는 서로 다른 디코딩 분포의 값</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§4.1: AIME의 그림은 Asymptote로 모델에 제공</td>
+<td>결과 파일에 <code>aime24_figures</code>와 <code>aime24_nofigures</code>가 둘 다 있고 README는 &quot;항상 <code>nofigures</code>를 고른다(그림이 중요할 때만 그림을 담은 자체 데이터셋 <code>simplescaling/aime24_nofigures</code>)&quot;고 적음. 논문은 어느 판인지 안 적음</td>
+<td>03 §2.2: 같은 실행에서 <code>nofigures</code>가 평균 3.3%p 높음. 자체 편집 데이터셋의 문항 내용은 받지 않아 확인 못 함</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>알고리즘 1: 도메인을 <strong>무작위</strong>로 고르고 길이 가중(2^-순위)으로 문항을 뽑아 1,000개까지 반복</td>
+<td><code>filter.ipynb</code>: (a) 정답인 GPQA·AIME 문항과 <code>openaimath</code> 중 Gemini 사고 길이 5,600 초과를 <strong>먼저 전부 채택</strong>(논문이 말한 384문항에 해당하는 것으로 보임), (b) 선택 수가 <strong>700 미만이면 도메인 균등</strong>, <strong>700 이상이면 AIME·GPQA 문항의 도메인 분포</strong>(GPQA 합이 AIME 합의 0.5배가 되도록 재가중)로 도메인을 뽑음, (c) 길이 가중은 2^-순위 그대로, (d) <strong>난수 시드가 없음</strong>(<code>np.random</code> 호출, 노트북에 seed 없음)</td>
+<td>마지막 300문항은 평가 벤치마크의 도메인 분포에 맞춰 뽑힘(논문 알고리즘에 없음). 노트북을 다시 돌리면 다른 1,000문항. 공개 s1K 데이터가 산출물</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§2.1, 부록 C.5: 8-그램으로 MATH500, GPQA Diamond, AIME24에 대해 제염</td>
+<td><code>collect_data.py</code>: <code>ngram_size=8</code>, 제염 대상은 <code>AI-MO/aimo-validation-aime</code>(AIME 검증 문항), GPQA Diamond, <code>openaimath</code> <strong>test 전체</strong>, LiveCodeBench. 논문보다 넓음(MATH test 5,000개). 단 <code>add_aime.py</code>는 <code>qq8933/AIME_1983_2024</code>에서 <strong>연도 ≤ 2022</strong>를 s1K 저장소에 덧붙이는데, 논문은 &quot;AIME 1983-2021, 2022-2023은 개발용이라 제외&quot;</td>
+<td>제염 자체는 문서보다 엄격. AIME 2022 포함 여부가 논문·제염 설정과 어긋나 보이나 이 스크립트가 최종 1,000문항 선택 전인지 후인지 데이터 없이는 확인 불가</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>부록 D: 5 에폭, 배치 16, lr 1e-5, 웜업 5%, 코사인→0, AdamW(0.9, 0.95), wd 1e-4, bf16, 질문에 손실 없음</td>
+<td><code>sft.sh</code>: 같은 값(<code>min_lr=0</code>, 마이크로 배치 1 x GPU 16개, <code>block_size=32768</code>). <code>sft.py</code>: <code>DataCollatorForCompletionOnlyLM</code>으로 응답(`&lt;</td>
+<td>im_start</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 B: 최종 평가는 완전 정밀도</td>
+<td><code>commands.sh</code>의 모든 s1 평가가 <code>dtype=float32</code>, <code>tensor_parallel_size=8</code>, 토크나이저 <code>Qwen/Qwen2.5-32B-Instruct</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 3·그림의 계산</td>
+<td>지표(Control, Scaling)를 계산하는 코드가 저장소에 없음(README: 그림과 일부 표는 colab 링크이고 <code>visuals/visuals.ipynb</code>는 저장소에 없음). <code>compute_sample_stats.py</code>는 평균 토큰·초과율만 계산</td>
+<td>03 §6의 표 3 Scaling 불일치를 코드로 확인할 수 없음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>부록 D: 16 x H100에서 26분</td>
+<td><code>sft.sh</code> 주석에 기록된 참조 실행: <code>train_runtime</code> 5,268.8초(87.8분), <code>train_samples_per_second</code> 0.949, GPU 수 기재 없음</td>
+<td>GPU 수가 다른 참조 실행일 수 있음(확인 불가). 비용 주장의 실측 근거가 저장소에 없음</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>그림 6, 표 3의 <code>forcing1k</code> 등</td>
+<td>결과 데이터셋의 <code>forcing1k</code>는 <code>max_tokens_thinking=1000</code>, <code>forcing500</code>은 500, 논문 그림 1의 가로 눈금은 512, 2048...</td>
+<td>저장소 이름과 그림 눈금이 달라 대응은 평균 길이로만 가능</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>표 5: AIME 2025 열(s1 26.7 → 30.0 → 33.3 → 36.7, s1.1 50.0)</td>
+<td>공개 <code>aime25_nofigures</code> 태스크는 15문항(<code>simplescaling/aime25_nofigures</code>, 결과 파일에서 n = 15). 표 5의 30.0, 36.7은 15문항으로는 나올 수 없는 값</td>
+<td>표 5의 AIME 2025 열이 어느 평가에서 왔는지 저장소로 확인 불가</td>
+</tr>
+</tbody>
+</table>
+<p>README의 Known Issues: 온도 1의 budget forcing에서 vLLM이 어휘 밖 토큰 id를 내는 오류(<code>ValueError: Token id ... is out of vocabulary</code>)를 적었습니다. 온도 1 다수결·거부 표집 실행에 해당합니다.</p>
+<h2>2. 주장 검증 (C)</h2>
+<p>증거 수준: 가 = 공개 문항별 결과 재계산, 나 = 코드 정적 확인, 다 = 논문 표 산술, 라 = 이후 문헌의 초록·PDF 문장(본문 전체 미확인).</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정과 근거</th>
+<th>수준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>s1-32B가 MATH500(+8.8%), AIME24(+27%)에서 o1-preview를 앞선다(초록, 표 1)</td>
+<td><strong>MATH500은 성립</strong>: 93.0 대 85.5, n = 500의 Wilson [90.4, 94.9]. <strong>AIME24는 구분 안 됨</strong>: 56.7은 열별·설정별 최댓값(03 §1.1), 대조 44.6은 평균 보고값, 17/30 대 13/30 p = 0.44. GPQA는 −13.7%p(03 §1.2)</td>
+<td>가·다</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>budget forcing은 &quot;완전한 제어, 양의 기울기&quot;(§5.2, 표 3)</td>
+<td>상한 곡선이 문항 수준에서 단조(정답을 잃기만 함, 03 §2.1)라는 점은 <strong>재현됨</strong>. &quot;완전한 제어&quot;는 하드 잘라내기의 구성상 결과이고 Scaling 값(15)은 표 12·13에서 재현되지 않음(03 §6)</td>
+<td>가</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Wait 외삽으로 AIME24 50 → 57%(초록, §4.2)</td>
+<td><strong>2문항(17/30 대 15/30)</strong>. 순열 검정 p = 0.25(최고 선택 포함). 정답을 깨뜨린 경우는 120쌍 중 0. 같은 s1에서 MATH500은 하락(스피어만 −0.82), GPQA는 +5문항 후 하락, s1.1은 AIME24 무변화(03 §2.2, §8). 일부 증거로만 인용</td>
+<td>가</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>난이도·다양성·품질을 <strong>함께</strong> 써야 하고 단독은 AIME24에서 약 −30%(§1, §5.1, 표 2)</td>
+<td>구간은 재현되나(우리 부트스트랩 일치) <strong>12개 비교 Holm 보정 뒤 유의한 것 없음</strong>(AIME24 diverse 보정 전 p = 0.016, MATH500 longest 0.047). &quot;−30%&quot;는 표와 맞지 않음(−17.8%p, 상대 −35.5%). 세 단독 변형끼리는 구분 안 됨(03 §4)</td>
+<td>가</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>59K 전체는 s1K보다 크게 낫지 않다(§5.1)</td>
+<td>MATH500 −0.2 [−2.6, 2.2]로 성립, GPQA +1.0 [−6.6, 8.6], AIME24 +3.3 [−13.3, 20.0]은 구간이 넓어 <strong>어느 쪽도 배제 못 함</strong></td>
+<td>가</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>순차 확장이 병렬(다수결)보다 효과적(§3.1, §4.2, 그림 4)</td>
+<td>비교 대상이 <strong>다른 모델</strong>(기본 Qwen 대 SFT된 s1-32B)이라 직접 근거 아님. 같은 모델 비교인 그림 7은 REBASE가 순차보다 낫다고 씀. 온도 1 s1-32B 64표본 파일이 있으나 받지 않음(03 §7)</td>
+<td>가(구조)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>&quot;Wait&quot;가 가장 좋은 문자열(§5.2, 표 4)</td>
+<td>AIME24 근거는 1문항(16 대 15, p = 1.0). 12개 문자열 중 Wait 외에는 15 또는 14/30(03 §3)</td>
+<td>가</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>거부 표집은 역스케일링(§5.2, 그림 6)</td>
+<td><code>nofigures</code> 판은 12 → 7/30으로 정확히 단조 하강이나 <code>figures</code> 판은 단조 아님. 3.5k 대 16k p = 0.27, 기울기 구간 [−2.6, +0.5]. 실행들이 같은 시드로 중첩(03 §5)</td>
+<td>가</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>s1-32B는 &quot;가장 표본 효율적인 공개 데이터 추론 모델&quot;(§4.2, 그림 2)</td>
+<td>v3 **표 5의 LIMO(817문항)**가 MATH500 94.8, GPQA 66.7로 s1-32B(1K, 93.0 / 59.6)보다 높고 AIME24는 56.3 대 56.7(1문항 미만 차이)이라 같은 논문 안에서 이 문장은 성립하지 않음. 표 1에는 LIMO가 없어 표 1만으로는 성립</td>
+<td>다</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>제어 방법 비교 표 3, 12–14</td>
+<td>표 12–14의 AIME24 값 23개는 공개 파일과 모두 일치(재현됨). 표 3의 Scaling 값(−24, 13, 3, 6)은 같은 표 12·13에서 재현되지 않음(비 5.1, 1.9, 4.7, 2.4)</td>
+<td>가·다</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>평가 비결정성: 같은 시드·탐욕에서도 점수가 바뀜(부록 B)</td>
+<td>부분 확인: 상한이 없거나 매우 큰 4개 실행(상한 없음, auto, 32k, 16k)은 텍스트가 다르지만 AIME24 문항별 정오는 같음(03 §2.1). 즉 AIME24 점수의 비결정성은 이 4개에서는 나타나지 않음. 다른 벤치마크, 다른 배치 설정은 보지 않음</td>
+<td>가</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>&quot;s1K의 답 절반이 오답인데도 결과가 좋다. SFT는 추론 패턴을 배우는 단계다&quot;(학회 판 §4.2)</td>
+<td>근거가 약함: s1.1은 정답률 63.0%의 r1 흔적으로 AIME24 56.7 대 s1 50.0(Wait 없음), AIME 2025 50.0 대 26.7(표 5)이라 정답률·흔적 길이·교사 모델이 동시에 바뀜. 정답만 바꾼 대조는 없음</td>
+<td>다</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>평가 문항이 학습 데이터에 없다(8-그램 제염, 부록 C.5)</td>
+<td>코드는 8-그램, 대상은 논문보다 넓음(D6). 8-그램은 <strong>의역·번역을 걸러내지 못하고</strong>, 59K 학습 풀에 GPQA(비 Diamond, 348문항)와 MATH 약 12K, AIME 1983–2021(또는 2022)이 들어 있고 s1K는 정답인 GPQA·AIME를 모두 채택해 같은 분포의 기출을 봄. 이 분석은 문항 겹침을 직접 검사하지 않음</td>
+<td>나</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>s1.1은 Wait 이득이 작다(학회 판 Limitations)</td>
+<td>AIME24 무변화는 확인됨(문항별 동일). MATH500 +1.0, GPQA +3.0은 있음. 공개 결과의 AIME 2025는 15문항 평가(s1.1: 8, 9, 9/15)이고 표 5(50.0, 50.0, 50.0; s1의 30.0, 36.7은 15문항으로 불가능한 값)와 다른 평가라 표 5의 해당 열은 확인 못 함(03 §8)</td>
+<td>가</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 정리</h2>
+<ul>
+<li>코드 대조에서 <strong>논문이 적지 않은 것</strong>: 채점이 gpt-4o-mini를 쓰는 것(D1), 마지막 300문항의 도메인 분포가 벤치마크 쪽이라는 것(D5), AIME 변형 선택(D4), 선택 코드의 시드 부재(D5). 일치한 것: 학습 설정과 손실 마스킹, 평가 정밀도, 8-그램 제염(D6–D8).</li>
+<li>이 저장소가 가진 가장 강한 증거는 문항별 결과 파일입니다. 저자가 공개한 덕분에 논문 표의 거의 모든 AIME24 칸이 재현되고(표 2, 4, 5, 12–14), 그 위에서 헤드라인이 2문항, 열별 최댓값, 표본 오차 안이라는 것을 보일 수 있었습니다.</li>
+</ul>
+</section></body></html>
