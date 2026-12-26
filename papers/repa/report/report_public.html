@@ -1,0 +1,623 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>REPA 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>REPA, Representation Alignment for Generation (arXiv:2410.06940) 분석 리포트</h1>
+<p class="meta">Yu, Kwak, Jang, Jeong, Huang, Shin, Xie · ICLR 2025 구두 · 분석 판 arXiv v4 · CC BY 4.0 · 공식 코드 정적 대조와 표 재계산 · 분석일 2026-12-26 · 학습·모델 추론·설치·코드 실행·다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> 확산 변환기(DiT, SiT)의 앞쪽 8번째 층 은닉 상태를 3층 MLP로 사영해, <strong>깨끗한 이미지</strong>의 DINOv2 패치 특징에 코사인 유사도로 맞추는 보조 손실(식 8, 9, $\lambda=0.5$)을 더합니다. 추론은 그대로입니다.</li>
+<li><strong>&quot;17.5배&quot;의 정의:</strong> 기준선 SiT-XL/2의 7M 반복 FID 8.3(cfg 없음) 대 REPA 400K의 7.9, 7000/400. 같은 FID에 이르는 반복 수 비를 보간하면 기준선 목표가 400K 값(17.2)이면 3.4배, 7M 값(8.3)이면 19.4배입니다. 기준선 곡선이 평탄해져서 끝점을 쓰면 커집니다. cfg를 쓰면 7배(표 4 에폭).</li>
+<li><strong>빠진 비용:</strong> 코드는 교사(DINOv2)를 매 스텝 순전파합니다. 학습 한 스텝 계산량이 SiT-XL/2 + DINOv2-B에서 +6.5%, SiT-B/2에서 +33.5%. 보정하면 17.5배 → 약 16.4배.</li>
+<li><strong>통계:</strong> 모든 표가 단일 실행이고 FID 표본 오차가 없습니다. FID 상대 표준편차 1–3% 가정에서 DINOv2 크기(B/L/g), 정렬 층 6 대 8, 목적(NT-Xent 대 cos)의 차이는 구별되지 않습니다. 표적 인코더 정확도와 FID는 대체로 단조(Spearman −0.70, n=9)이나 DINOv2 안에서는 B가 L보다 낫습니다.</li>
+<li><strong>내부 불일치와 선택 편향:</strong> SiT-L/2 400K가 표 3은 9.7, 표 8은 10.0. FID 1.42의 재현율이 표 4는 0.65, 표 10은 0.64. 1.42는 7개 가이던스 설정 중 최솟값이고 1.44, 1.45와 사실상 동률입니다. 기준선은 SiT 논문 값을 옮긴 것이며 같은 파이프라인 재실행이 없습니다.</li>
+<li><strong>코드:</strong> 공식 코드는 cos 유사도만 구현(NT-Xent 없음), 사영 은닉 2048, 매 스텝 잠재를 posterior에서 새로 표집, FID 계산 코드는 없음(D1–D11).</li>
+<li><strong>이후 문헌(초록 수준):</strong> HASTE는 REPA가 후반에 정체·악화한다고, iREPA는 표적의 전역 정확도가 아니라 공간 구조가 설명 변수라고 주장합니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드는 하지 않았습니다.</strong> 계산은 모두 CPU 한 스레드 수 초, 최대 메모리 약 80 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC BY 4.0), 코드(MIT, 학습·샘플링·전처리), 4M 체크포인트. 논문 수치 재현은 8×H100급에서 400K 반복 약 20시간(5.4 step/s)입니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_speedup.png" alt="속도 향상" /></p>
+<p class="cap">왼쪽: 표 8·3의 REPA 곡선과 SiT 논문의 기준선 점(로그-로그). 오른쪽: 기준선 목표 FID별로 REPA가 같은 FID에 이르는 반복 수 비(보간).</p>
+<p><img src="figures/own_overhead.png" alt="교사 오버헤드" /></p>
+<p class="cap">학습 한 스텝당 교사 순전파 / 학생 순전파+역전파(MACs 산술, 토큰 256).</p>
+<p><img src="figures/own_noise.png" alt="잡음 가정" /></p>
+<p class="cap">표 2·5의 절제 차이를 FID 상대 표준편차 1%, 3% 가정에서 본 z 값(점선 z=2).</p>
+<p><img src="figures/paper_fig2.png" alt="논문 그림 2" /></p>
+<p class="cap">논문 그림 2(CC BY 4.0). 사전학습 SiT-XL/2의 선형 탐침 정확도와 DINOv2-g와의 CKNNA 정렬.</p>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3" /></p>
+<p class="cap">논문 그림 3(CC BY 4.0). REPA 후 의미 격차, 정렬, 정확도·FID 진행.</p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0). 표적 인코더별, 모델 크기별 FID.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: REPA, Representation Alignment for Generation (arXiv:2410.06940)</h1>
+<p>Yu, Kwak, Jang, Jeong, Huang, Shin, Xie (KAIST, 고려대, Scaled Foundations, NYU), ICLR 2025 구두. 분석 판은 arXiv v4(2025-06-18, 43쪽)이고 쪽·절·식·표 번호는 v4 기준입니다. v1–v3의 제목은 모두 같습니다(abs 페이지 제목 확인, 2026-12-26). 판 사이 수치 차이는 이전 판 본문을 내려받아 대조하지 않았습니다.</p>
+<h2>1. 문제</h2>
+<p>latent diffusion/flow 변환기(DiT, SiT)는 학습이 느립니다(SiT-XL/2가 7M 반복, 약 1400 에폭). 저자들은 병목이 &quot;좋은 내부 표현 $\mathbf h$를 확산 목적만으로 배우는 것&quot;이라고 가정합니다(§1, §3.1). 근거로 세 관찰을 듭니다(§3.2).</p>
+<ol>
+<li>사전학습 SiT-XL/2(7M)의 선형 탐침 정확도는 약 52%(층 20)로 DINOv2-g(약 83%)보다 한참 낮습니다(그림 2a).</li>
+<li>CKNNA(Huh 외 2024) 정렬은 MAE보다 높지만 MoCov3·DINO보다 낮습니다(그림 2b).</li>
+<li>정렬은 모델이 크고 오래 학습할수록 늘지만 느립니다(그림 2c).</li>
+</ol>
+<h2>2. 방법</h2>
+<ul>
+<li>배경은 stochastic interpolant $x_t=\alpha_t x_<em>+\sigma_t\epsilon$(식 1), 속도 $v=\dot\alpha_t E[x_</em>|x_t]+\dot\sigma_t E[\epsilon|x_t]$(식 3), 속도 손실(식 4), 점수–속도 관계(식 7). 실험은 $\alpha_t=1-t,\ \sigma_t=t$(§2).</li>
+<li><strong>REPA 손실(식 8):</strong> $\mathcal L_{\rm REPA}=-\mathbb E\big[\frac1N\sum_n \mathrm{sim}(y_<em>^{[n]},h_\phi(h_t)^{[n]})\big]$. $y_</em>=f(x_*)\in\mathbb R^{N\times D}$는 <strong>깨끗한 이미지</strong>를 사전학습 인코더 $f$에 넣은 패치 특징, $h_t=f_\theta(z_t)$는 <strong>잡음 입력</strong>에 대한 변환기의 앞쪽 층 출력, $h_\phi$는 3층 MLP.</li>
+<li><strong>전체 목적(식 9):</strong> $\mathcal L=\mathcal L_{\rm velocity}+\lambda\mathcal L_{\rm REPA}$, $\lambda=0.5$(표 5, 표 7).</li>
+<li>기본값: 정렬 층 8(SiT-B는 4), 유사도 cos(표 2 이후 &quot;cos. sim.&quot;), 인코더 DINOv2-B, 배치 256, AdamW 1e-4(표 7), 샘플러 Euler-Maruyama 250 NFE(§4.1).</li>
+<li>정렬은 학습 때만 쓰고 추론에는 인코더도 MLP도 없습니다(부록 B).</li>
+</ul>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>SiT-L/2 400K, cfg 없음, 표적 인코더·정렬 층·목적 절제</td>
+<td>기준선 FID 18.8 → 9.7–12.5. 인코더가 강할수록 FID↓(MAE-L 12.5, DINOv2-B 9.7). 층 6–8이 최선</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>DiT·SiT 대 +REPA, cfg 없음</td>
+<td>SiT-XL/2 400K 17.2 → 7.9. 7M 기준선 8.3은 REPA 400K 7.9가 이미 넘음(<strong>17.5배</strong>). DiT-XL/2 7M 9.6 = REPA 850K 9.6</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>ImageNet 256 시스템 비교, cfg</td>
+<td>SiT-XL/2 +REPA 800 에폭 w=1.35 FID 1.80, 가이던스 구간 추가 시 <strong>1.42</strong></td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>λ 절제 (SiT-XL/2 400K)</td>
+<td>0.25: 8.6, 0.5: 7.9, 0.75·1.0: 7.8</td>
+</tr>
+<tr>
+<td>표 8–10</td>
+<td>부록 상세 지표, w·구간 탐색</td>
+<td>표 8 크기별 반복 곡선, 표 10 구간 탐색 7개 설정</td>
+</tr>
+<tr>
+<td>표 11</td>
+<td>ImageNet 512</td>
+<td>SiT-XL/2 +REPA 80 에폭 cfg 1.35에서 FID 2.44가 기준선 600 에폭 2.62보다 낮음</td>
+</tr>
+<tr>
+<td>표 12</td>
+<td>MS-COCO 텍스트→이미지(MMDiT 150K)</td>
+<td>FID 5.30 → 4.14(SDE), 6.05 → 4.73(ODE)</td>
+</tr>
+<tr>
+<td>그림 3, 7, 8</td>
+<td>REPA 후 선형 탐침·CKNNA</td>
+<td>층 8에서 CKNNA 약 0.53(MoCov3-L 약 0.25 초과)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>REPA는 SiT-XL/2 학습을 17.5배 이상 빠르게 한다(7M 대 400K)</td>
+<td>초록, 그림 1, 표 3</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>최종 FID 1.80(cfg 1.35), 가이던스 구간 포함 1.42</td>
+<td>표 4, 표 9, 표 10</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>더 강한 표적 인코더(선형 탐침 정확도↑)일수록 생성이 좋다</td>
+<td>표 2, 그림 5a</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>정렬은 앞쪽 8층만으로 충분하고 오히려 더 낫다</td>
+<td>표 2 깊이 절제, §4.2</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>모델이 클수록 REPA 이득이 커진다</td>
+<td>그림 5b, 표 8</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>REPA는 선형 탐침 정확도와 CKNNA를 모두 올린다(의미 격차 축소)</td>
+<td>그림 3, 7</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>이득은 ImageNet 누수 때문이 아니다</td>
+<td>부록 C.3 표 6(CLIP·SigLIP는 ImageNet 미포함)</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>λ에 둔감하다</td>
+<td>표 5</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>512 해상도, 텍스트→이미지에서도 이득</td>
+<td>부록 J, K</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문이 쓴 것과 이 분석이 본 것)</h2>
+<ul>
+<li>논문이 쓴 것(부록 M): 정렬 깊이 이유의 이론 부재, 비이미지 자료·픽셀 확산 미검증, 시간에 따라 변하는 가중치 미탐색.</li>
+<li>이 분석이 본 것(상세는 03·04): 17.5배는 <strong>기준선이 평탄해진 끝점(7M)</strong> 대 REPA 400K의 비율이고, 같은 방식으로 다른 목표 FID를 잡으면 2.0–3.4배(03 §1). cfg를 쓰면 7배(표 4 에폭). 교사(DINOv2) 순전파 비용이 반복 수 비교에서 빠져 있음(03 §2). 기준선은 SiT 논문 표 1을 옮긴 값이며 REPA 파이프라인(증강 없음, fp16, 기울기 클리핑)으로 다시 돌린 통제 실험이 없음. 모든 표가 단일 실행이고 FID 표본 오차·시드가 없음. 표 3과 표 8의 SiT-L/2 400K 값(9.7 대 10.0), 표 4와 표 10의 재현율(0.65 대 0.64) 불일치. 표 10에서 1.42를 고른 7개 설정 탐색의 선택 편향.</li>
+</ul>
+<h2>6. 판본·학회·라이선스</h2>
+<ul>
+<li>arXiv v1(2024-10-09) … v4(2025-06-18). 분석 판 v4는 쪽 머리말이 &quot;Published as a conference paper at ICLR 2025&quot;입니다.</li>
+<li>학회: ICLR 2025 구두. iclr.cc 공식 목록 JSON(<code>iclr-2025-orals-posters.json</code>)에서 제목 일치, <code>Accept (Oral)</code>, 구두 주소 iclr.cc/virtual/2025/oral/31896(포스터 쪽 30467도 같은 논문), 저자 7명 일치(2026-12-26 확인).</li>
+<li>라이선스: arXiv abs 페이지 CC BY 4.0. PDF 텍스트에 ©·Copyright·All rights 없음(소속에 Scaled Foundations 회사가 있으나 저작권 고지 없음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>표현 학습과 확산의 접점:</strong> denoising score matching 대 denoising autoencoder(Vincent 2011), 확산 모델의 은닉 표현이 판별적이라는 관찰(Mukhopadhyay 2021, Xiang 2023 DDAE, Chen 2024c DAE, Li 2023a), 확산 모델을 표현 학습기로 증류(RepFusion, DreamTeacher)(§5, 부록 I).</li>
+<li><strong>외부 사전학습 표현으로 확산을 돕기:</strong> Würstchen(의미 지도를 먼저 생성), RCG(1차원 잠재를 먼저 생성) 같은 <strong>두 단계 생성</strong>은 추론에도 두 번째 모델이 필요합니다. REPA는 학습 때만 쓰는 정규화라 추론 비용이 같다는 점이 다릅니다(§5).</li>
+<li><strong>보조 자기지도 과제:</strong> MaskDiT(MAE식 마스크 복원), SD-DiT(판별 자기지도 손실)(부록 I). REPA는 외부 고정 인코더의 특징을 직접 맞춥니다.</li>
+<li><strong>GAN의 사전학습 특징 판별자:</strong> Projected GAN 등(부록 I). 특징 공간을 학습 신호로 쓴다는 점에서 같은 계열입니다.</li>
+<li><strong>구성 요소 출처:</strong> 학습 틀은 DiT(Peebles &amp; Xie 2023)와 SiT(Ma 외 2024a), 정렬 측정은 CKNNA(Huh 외 2024, Platonic representation), 대조 손실 NT-Xent는 SimCLR, 가이던스 구간은 Kynkäänniemi 외 2024, 평가는 ADM 평가 모음(부록 E).</li>
+</ul>
+<h2>2. 이후 문헌 (arXiv API로 제목·초록 확인, 2026-12-26)</h2>
+<table>
+<thead>
+<tr>
+<th>arXiv</th>
+<th>제목</th>
+<th>REPA와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2501.01423</td>
+<td>Reconstruction vs. Generation (VA-VAE, LightningDiT)</td>
+<td>정렬을 확산이 아닌 <strong>토크나이저 학습</strong>에 적용. DiT 21배 수렴 가속 주장(초록)</td>
+</tr>
+<tr>
+<td>2504.10483</td>
+<td>REPA-E</td>
+<td>VAE를 REPA 손실로 확산과 <strong>끝-대-끝</strong> 학습. REPA 대비 17배, 기준선 대비 45배 가속 주장(초록)</td>
+</tr>
+<tr>
+<td>2505.16792</td>
+<td>REPA Works Until It Doesn't (HASTE)</td>
+<td>REPA가 초기 에폭에는 가속하나 <strong>이후 정체·악화</strong>한다고 주장하고 단계적 종료 제안. 기준선 FID에 50 에폭, REPA 최적에 500 에폭, 28배 단계 감소 주장(초록)</td>
+</tr>
+<tr>
+<td>2512.10794</td>
+<td>What matters for Representation Alignment (iREPA)</td>
+<td>표적의 <strong>전역 정확도가 아니라 공간 구조</strong>가 생성을 좌우한다고 27개 인코더로 주장, MLP 대신 합성곱 사영. REPA의 &quot;강한 인코더일수록 좋다&quot;(A3)를 수정</td>
+</tr>
+<tr>
+<td>2510.11690</td>
+<td>Diffusion Transformers with Representation Autoencoders (RAE)</td>
+<td>VAE 자체를 DINO·SigLIP·MAE 표현 인코더 + 학습 디코더로 교체, 정렬 손실 없이 수렴 가속 주장</td>
+</tr>
+<tr>
+<td>2507.01467</td>
+<td>REG</td>
+<td>추론에도 클래스 토큰을 함께 생성(정렬이 추론에 없다는 한계를 겨냥)</td>
+</tr>
+<tr>
+<td>2506.09027</td>
+<td>Dispersive Loss</td>
+<td>외부 사전학습·추가 파라미터 없이 흩뜨리는 정규화. REPA의 외부 의존을 제거하려는 대안</td>
+</tr>
+<tr>
+<td>2503.08253</td>
+<td>SARA</td>
+<td>패치 정렬에 자기상관·적대적 분포 정렬을 더함(구조·전역 보완)</td>
+</tr>
+<tr>
+<td>2504.05741</td>
+<td>DDT</td>
+<td>인코더·디코더 분리 변환기(REPA와 함께 쓰는 설정이 있음, 초록은 SOTA만 언급)</td>
+</tr>
+<tr>
+<td>2503.18414, 2505.23656</td>
+<td>U-REPA, VideoREPA</td>
+<td>U-Net, 영상으로 확장</td>
+</tr>
+</tbody>
+</table>
+<p>위 요약은 초록 수준입니다. 본문 수치는 확인하지 않았습니다(04에서 C 판정은 &quot;초록 수준&quot;으로 표시).</p>
+<h2>3. 이 저장소·이웃 저장소와의 관계</h2>
+<ul>
+<li><code>dinov2/</code>: REPA의 표적 인코더. DINOv2의 패치 특징 품질과 증류 인코더(ViT-B/L은 ViT-g에서 증류)가 표 2의 &quot;크기 차이가 작다&quot;를 설명합니다(논문의 가설, 본문 §4.2).</li>
+<li><code>mae/</code>: 표 2에서 가장 약한 표적(MAE-L, FID 12.5). 복원형 사전학습은 &quot;정보를 버리지 않는다&quot;는 논문의 논지와 맞습니다.</li>
+<li><code>clip/</code>, <code>siglip/</code>: 표 2의 CLIP-L 11.0, SigLIP-L 10.2. 언어 지도 인코더도 ImageNet 없이 도움이 됨(표 6).</li>
+<li><code>vit/</code>: 정렬 대상이 ViT 패치 토큰이라 패치 격자 일치(SiT 16×16, DINOv2 224/14 = 16×16)가 전제.</li>
+<li><code>ddpm/</code>, <code>classifier_free_guidance/</code>, <code>sd3_rectified_flow/</code>, <code>score_sde/</code>: 식 1–7의 배경, cfg·가이던스 구간(표 4, 10), SiT 계열 목적 함수.</li>
+<li><code>meanflow/</code>, <code>alphaflow/</code>, <code>decoupled_meanflow/</code>, <code>semidiscrete_fm/</code>: 적은 스텝·쌍 선택 쪽 개선. REPA는 <strong>학습 효율</strong>이라는 다른 축이며 결합 가능성은 iREPA가 MeanFlow 변형에서 시험했다고 초록이 적습니다.</li>
+<li><code>transfusion/</code>, <code>chameleon/</code>, <code>janus/</code>: 이해 표현과 생성을 한 모델에서 맞추는 쪽의 이웃.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/sihyun-yu/REPA</td>
+<td>MIT</td>
+<td>1,750</td>
+<td>2025-03-16</td>
+<td>분석 커밋 67f7145(2025-01-23), <code>repo/</code>에 얕은 clone(7.7 MB, gitignore)</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>sihyun.me/REPA</td>
+<td>확인 안 함</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2410.06940</td>
+<td>CC BY 4.0</td>
+<td></td>
+<td>v4 2025-06-18</td>
+<td></td>
+</tr>
+<tr>
+<td>4M 체크포인트</td>
+<td>코드 <code>utils.download_model</code>이 받는 <code>last.pt</code></td>
+<td>확인 안 함</td>
+<td></td>
+<td></td>
+<td>가중치라 받지 않음</td>
+</tr>
+<tr>
+<td>표적 인코더</td>
+<td><code>torch.hub</code> facebookresearch/dinov2 등</td>
+<td>확인 안 함</td>
+<td></td>
+<td></td>
+<td>받지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>모든 수치는 <code>repa_tables.py</code>가 논문 인쇄 표(v4)와 SiT·DiT 논문 표에서 계산해 <code>tables_results.json</code>에 남깁니다. CPU 한 스레드, 수 초, 최대 메모리 78 MB. 학습·추론·시뮬레이션은 없습니다. FID 잡음은 가정이라고 표시합니다.</p>
+<h2>1. &quot;17.5배&quot;는 무엇의 비율인가 (S1)</h2>
+<ul>
+<li>정의: 기준선 SiT-XL/2의 7M 반복 FID 8.3(cfg 없음) 대 REPA의 400K FID 7.9. $7000/400=17.5$(초록, 그림 1, 표 3). REPA 값이 기준선보다 낮으므로 &quot;400K 안에 7M 성능을 낸다&quot;는 문장은 맞습니다.</li>
+<li><strong>같은 FID에 이르는 반복 수</strong>를 로그-로그 보간으로 구하면(표 8의 REPA 곡선):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>기준선 목표</th>
+<th>REPA가 도달하는 반복 수</th>
+<th>비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SiT-B/2 400K, FID 33.0</td>
+<td>약 203K</td>
+<td>2.0배</td>
+</tr>
+<tr>
+<td>SiT-L/2 400K, FID 18.8</td>
+<td>약 137K</td>
+<td>2.9배</td>
+</tr>
+<tr>
+<td>SiT-XL/2 400K, FID 17.2</td>
+<td>약 116K</td>
+<td>3.4배</td>
+</tr>
+<tr>
+<td>SiT-XL/2 7M, FID 8.3</td>
+<td>약 362K</td>
+<td>19.4배</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>해석: 기준선 곡선이 400K–7M에서 17.2 → 8.3으로 <strong>평탄해져</strong> 기준선 끝점(7M)을 분모에 두면 비가 커집니다. 같은 모델의 400K 값끼리는 3.4배입니다. 표 3의 명목 비는 SiT-XL 400K(17.2) 대 REPA 150K(13.6)로 2.7배, DiT-XL/2는 7M(9.6) 대 REPA 850K(9.6)로 8.2배.</li>
+<li>REPA의 1M(6.4), 4M(5.9)은 기준선 7M(8.3)보다 낮아 <strong>기준선이 도달하지 못하는 FID</strong>라 비를 정의할 수 없습니다. 기준선 곡선은 두 점(400K, 7M)뿐이라 중간 보간도 못 합니다(SiT 논문 그림 곡선은 표로 주어지지 않음).</li>
+<li><strong>cfg를 쓰면</strong> 표 4 기준 SiT-XL/2 +REPA 200 에폭(1M 반복) FID 1.96이 기준선 1400 에폭(7M) 2.06보다 낮아 <strong>7배</strong>이고, 800 에폭 1.80은 1.75배입니다. 즉 &quot;17.5배&quot;는 cfg 없는 FID에 한정됩니다.</li>
+<li>판정: 인용 가능하나 &quot;SiT-XL/2의 7M 반복 FID(cfg 없음)를 400K에 맞춘 반복 수 비&quot;로 정의를 붙여야 합니다. 재계산 일치: 7000/400=17.5, 표 8 값과 표 3 값 일치(SiT-XL 400K 7.9, 4M 5.9).</li>
+</ul>
+<h2>2. 반복 수 비교에서 빠진 계산 (S3)</h2>
+<p>식(MACs, 토큰 256, 블록당 $12d^2+2Nd$ 토큰당, 학습 = 순전파의 3배): SiT-XL/2 순전파 118.4 GMACs. DiT 논문 표의 118.64 Gflops와 일치(검산).</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>교사 순전파 / 학생 학습(순+역)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SiT-XL/2 + DINOv2-B</td>
+<td>+6.5% (23.1 / 355.2 GMACs)</td>
+</tr>
+<tr>
+<td>SiT-L/2 + DINOv2-B</td>
+<td>+9.5%</td>
+</tr>
+<tr>
+<td>SiT-L/2 + DINOv2-L (표 7의 설정)</td>
+<td>+33.4%</td>
+</tr>
+<tr>
+<td>SiT-B/2 + DINOv2-B</td>
+<td>+33.5%</td>
+</tr>
+<tr>
+<td>SiT-XL/2 + DINOv2-g (근사)</td>
+<td>+84%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드는 교사 특징을 <strong>사전계산하지 않고</strong> 매 스텝 DINOv2를 순전파합니다(<code>train.py</code> <code>torch.no_grad()</code> 블록, 04 D4). 논문 부록 D도 &quot;사전계산하면 더 빨라질 수 있다&quot;고 적었습니다.</li>
+<li>사영 MLP(은닉 2048, 코드 값)는 XL에서 8.1M 파라미터로 SiT의 1.2%, B에서는 5.7%.</li>
+<li>보정: XL 17.5배 → <strong>약 16.4배</strong>(1.065로 나눔). B는 반복 수 2.0배 → 1.5배, L(DINOv2-L 교사)은 2.9배 → 2.2배. 교사 사전학습 비용(DINOv2 LVD-142M)은 어느 쪽에도 넣지 않았습니다(이미 있는 모델을 쓰는 설정).</li>
+<li>처리량: 부록 D의 5.4 step/s(H100 8장, 배치 256)로 400K 약 20.6시간, 4M 약 8.6일. 기준선 7M은 처리량이 FLOPs에 비례한다는 가정에서 약 14일(338시간). 기준선 처리량은 논문에 없습니다.</li>
+<li>샘플링: NFE 250은 cfg 없음 기준입니다. 공식 샘플러는 cfg 구간에서 배치를 두 배로 늘리므로 순전파 수는 cfg 전 구간 500, 구간 [0,0.7] 422(250 중 172번이 가이던스 구간). 표 4에서 기준선과 비교할 때 이 차이는 표시되지 않습니다.</li>
+</ul>
+<h2>3. 에폭 환산 (S2)</h2>
+<p>ImageNet-1k 학습 1,281,167장, 배치 256: 400K = 79.9 에폭, 1M = 199.8, 4M = 799.3, 7M = 1398.7. 표 4의 80/200/800/1400 에폭 표기와 일치. 표 11의 512 실험 80 에폭도 같은 환산.</p>
+<h2>4. 절제 차이는 잡음 안인가 (S5, 가정)</h2>
+<p>논문에는 시드·표본 오차가 없습니다. FID-50K의 상대 표준편차를 1%와 3%로 가정(학습 시드까지 포함한 3%는 보수적)하고 차이를 $z=(a-b)/(cv\sqrt{a^2+b^2})$로 봅니다. FID 10 부근에서 $|z|=2$를 넘는 최소 차이는 1% 가정 0.28, 3% 가정 0.85.</p>
+<ul>
+<li><strong>인코더(표 2, DINOv2-L 대비):</strong> MAE-L(+2.5), DINO-B(+1.9), MoCov3-L(+1.9), I-JEPA-H(+1.6), CLIP-L(+1.0)는 3% 가정에서도 $z\ge2.2$로 구별됩니다. SigLIP-L(+0.2)은 구별 안 됨($z$=1.4 / 0.5). DINOv2-B(−0.3)는 1%에서만 $z=-2.2$, 3%에서 −0.7.</li>
+<li><strong>DINOv2 크기(B 9.7, L 10.0, g 9.8):</strong> 3% 가정에서 구별 안 됩니다. 논문이 &quot;차이가 작다&quot;고 한 서술과 맞고 크기 순위(B가 최선)는 근거가 아닙니다.</li>
+<li><strong>정렬 층(표 2, 8 대비):</strong> 12(+1.2), 14, 16은 3%에서도 구별되고, 6(+0.3)과 10(+0.5)은 1% 가정에서만 구별되며 3% 가정에서는 구별 안 됩니다. &quot;6 또는 8이 최선&quot;은 6과 8의 구별 근거가 없고 &quot;깊을수록 나쁘다&quot;는 12층 이상에서만 지지됩니다.</li>
+<li><strong>목적(NT-Xent 10.0 대 cos 9.9):</strong> $z=-0.7$/−0.2. 구별 안 됨(논문도 &quot;격차가 줄어든다&quot;고 서술).</li>
+<li><strong>λ(표 5, 0.5 대비):</strong> 0.25(+0.7)는 3%에서 $z=2.0$ 경계, 0.75·1.0(−0.1)은 구별 안 됨. &quot;0.5 이후 포화&quot;는 맞습니다.</li>
+<li>17개 쌍 중 $|z|\ge2$: 1% 가정 12개, 3% 가정 9개.</li>
+</ul>
+<h2>5. 표적 인코더 정확도 대 FID (S8)</h2>
+<p>표 2의 9개 인코더 행: 선형 탐침 정확도와 FID의 Spearman −0.70, Pearson −0.84, 정확도 1점당 FID −0.22. 행을 재표집한 95% 구간이 [−0.98, +0.13]으로 0을 포함합니다(n=9). DINOv2 세 행을 빼면 n=6에서 −0.90. DINOv2-B는 정확도 65.7로 L(68.1)보다 낮은데 FID는 더 낮습니다(9.7 대 10.0). &quot;더 강한 인코더 = 더 좋은 생성&quot;(A3)은 <strong>대체로 단조이나 DINOv2 계열 안에서는 성립하지 않고</strong>, 이후 연구(iREPA)가 정확도가 아니라 공간 구조가 설명 변수라고 주장합니다(02 §2). 정확도는 정렬된 SiT 특징의 선형 탐침이지 인코더 자체의 정확도가 아니라는 점도 주의(표 2 설명).</p>
+<h2>6. 가이던스 구간 탐색의 선택 편향 (S6)</h2>
+<p>표 10은 REPA 4M 체크포인트에 7개 설정(구간 5개 + w 1.9, 1.8)을 시험해 FID 2.23, 1.78, 1.48, 1.44, 1.56, 1.45, 1.42를 보고합니다. 최솟값 1.42가 표 4의 1.42입니다. 같은 50K 표본·같은 평가로 고르면 최솟값은 편향됩니다: 독립 정규 잡음 7개의 최댓값 기댓값 1.352(수치 적분)에 FID 표준편차를 곱해 1% 가정 0.020, 2% 가정 0.039만큼 낙관적입니다. 1.42와 2위 1.44의 차이는 1% 가정에서 약 1.0σ, 2%에서 0.5σ. 1.42, 1.44, 1.45가 사실상 동률이라 &quot;1.42&quot;보다 &quot;약 1.4–1.5&quot;가 안전합니다. 또 기준선 2.06(SiT-XL/2, w=1.5, 구간 없음)과 비교할 때 REPA만 구간을 쓰는 표 4의 비교는 같은 조건이 아닙니다(MDTv2·DiffiT는 별표로 구간을 표기). 구간 없이 w=1.35의 1.80 대 2.06이 같은 조건 비교입니다(차이 0.26, 약 13%, 1% 가정에서 $z\approx$ 9).</p>
+<h2>7. 표 사이 불일치 (S7)</h2>
+<ol>
+<li>SiT-L/2 +REPA 400K FID: 표 3 <strong>9.7</strong>, 표 8 <strong>10.0</strong>(표 2 DINOv2-L·NT-Xent 행도 10.0). 9.7은 표 2의 DINOv2-B 행과 같습니다. 표 7은 SiT-L에 DINOv2-L·NT-Xent·700K를, 표 8 설명은 모든 SiT에 DINOv2-B·cos를 적어 설정 기록이 서로 어긋납니다.</li>
+<li>FID 1.42 행: 표 4 재현율 0.65, 표 10 0.64(IS 305.7, sFID 4.70은 같음).</li>
+<li>표 4의 SiT-XL/2 +REPA 200 에폭 FID 1.96은 부록 표에 같은 설정이 없습니다.</li>
+<li>기준선 값(33.0, 18.8, 17.2, 8.3, 19.5, 9.6, 23.3)은 SiT 논문 표 1을 그대로 옮긴 것이고(SiT 표 8 SDE는 17.19, 8.26) 새로 평가한 값이 아닙니다. SiT·DiT 학습은 가로 뒤집기를 쓰고 기울기 클리핑이 없었던 반면(DiT 논문 부록) REPA 학습은 증강이 없고 fp16과 기울기 클리핑 1.0(코드)을 씁니다. 논문은 증강이 &quot;큰 차이를 만들지 않는다&quot;고 적지만 통제 실험은 없습니다.</li>
+<li>sFID는 개선이 작거나 반대입니다(표 8 XL 4M 5.73 대 기준선 6.32는 개선, SiT-L/2 5.20 대 5.29는 거의 같음, 표 2 5.09–5.61 대 5.29). FID·IS 중심 주장입니다.</li>
+</ol>
+<h2>8. 계산하지 않은 것</h2>
+<ul>
+<li>FID의 실제 표준편차(시드)는 알 수 없어 가정으로만 다뤘습니다. 학습 재실행은 워크스테이션 과제(워크스테이션 과제).</li>
+<li>그림 5, 7, 8의 점은 읽지 않았습니다(표 8과 표 2·5가 같은 점의 값).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>sihyun-yu/REPA</code>(MIT, 커밋 67f7145, 2025-01-23)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(7.7 MB, 실행·설치 없음). 읽은 파일: <code>train.py</code>, <code>loss.py</code>, <code>models/sit.py</code>, <code>samplers.py</code>, <code>generate.py</code>, <code>utils.py</code>, <code>dataset.py</code>, <code>preprocessing/</code>, <code>README.md</code>.</p>
+<h2>1. 일치하는 것 (K)</h2>
+<ul>
+<li>K1 손실: <code>loss.py</code>가 $v$-예측 $|v_\theta-(\dot\alpha x+\dot\sigma\epsilon)|^2$(식 4)와 패치별 음의 코사인 유사도의 패치·배치 평균(식 8)을 계산하고 <code>train.py</code>가 <code>loss_mean + proj_coeff * proj_loss</code>(식 9)로 합칩니다. 기본 <code>proj_coeff</code>는 README 예에서 0.5.</li>
+<li>K2 정렬 층: <code>models/sit.py</code>의 <code>(i+1)==encoder_depth</code> 블록 출력에 사영기를 붙입니다. <code>encoder_depth=8</code>이 &quot;깊이 8&quot;과 일치.</li>
+<li>K3 사영기: <code>nn.Linear → SiLU → Linear → SiLU → Linear</code>, 3층(논문 부록 D와 일치).</li>
+<li>K4 표적: 깨끗한 이미지를 DINOv2에 넣은 <code>x_norm_patchtokens</code>(깨끗한 특징 $y_*$), 학생 입력은 잡음 잠재(식 8 설명과 일치). 교사는 <code>no_grad</code>.</li>
+<li>K5 보간: 선형 $\alpha_t=1-t$, $\sigma_t=t$, 균등 시간 표집, 속도 예측(표 7과 일치).</li>
+<li>K6 샘플러: Euler-Maruyama, $w_t=\sigma_t$, 250 단계, 시간 격자 1 → 0.04 후 마지막 한 걸음은 잡음 없이 0으로(부록 D &quot;마지막 단계 0.04&quot;와 일치). 가이던스는 $t\in[\text{low},\text{high}]$에서만 적용(표 10의 구간 [0, 0.7]에 해당).</li>
+<li>K7 하이퍼파라미터: AdamW lr 1e-4, 가중치 감쇠 0, (0.9, 0.999), 배치 256, fp16, 기울기 클리핑 1.0, 라벨 드롭 0.1(기본).</li>
+<li>K8 <code>README.md</code>의 평가 예(<code>--cfg-scale=1.8 --guidance-high=0.7</code>)가 표 10의 FID 1.42 설정(w=1.8, [0, 0.7])과 일치.</li>
+</ul>
+<h2>2. 차이와 미기재 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>유사도로 NT-Xent 또는 cos(표 2, 7)</td>
+<td><code>loss.py</code>에 <strong>cos만</strong> 있음. NT-Xent 구현 없음</td>
+<td>표 2의 NT-Xent 행과 표 7 SiT-L(NT-Xent) 설정은 공개 코드로 재현 불가</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>사영 MLP 은닉 크기 미기재</td>
+<td><code>projector_dim=2048</code></td>
+<td>파라미터 8.1M(XL), 03 §2 계산에 사용</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>입력 $z=E(x)$</td>
+<td><code>sample_posterior</code>가 VAE의 평균과 표준편차로 <strong>매 스텝 잠재를 새로 표집</strong>(<code>mean + std*randn</code>)</td>
+<td>사실상 잠재 수준 증강. 논문은 &quot;증강 없음&quot;이라고만 적음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>&quot;사전계산하면 더 빨라진다&quot;(부록 D)</td>
+<td>교사 특징을 <strong>매 스텝 순전파</strong>(사전계산 없음)</td>
+<td>처리량 5.4 step/s는 교사 순전파 포함 값. 03 §2의 오버헤드 근거</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>DINOv2 입력 해상도 미기재(512 실험만 448)</td>
+<td>256 이미지를 224로 bicubic 축소, 위치 임베딩을 16×16으로 재표집</td>
+<td>학생 16×16 패치와 격자 일치. 인코더 해상도 선택의 영향은 시험 안 됨</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>VAE 디코더 <code>sd-vae-ft-ema</code>(부록 D)</td>
+<td>학습 미리보기 <code>ft-mse</code>, 인코딩 <code>ft-mse</code>, <code>generate.py</code> 기본 <code>ema</code></td>
+<td>두 변형의 인코더가 같은지는 이 분석에서 확인하지 않음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>EMA 사용 여부 미기재</td>
+<td>EMA decay 0.9999 고정, 평가·샘플링에 EMA 가중치</td>
+<td>기준선과 같은 EMA인지 논문에 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>라벨 드롭</td>
+<td><code>--legacy</code> 옵션: 초기 실험에서 드롭이 <strong>두 번</strong> 적용됐다는 주석(기본 꺼짐)</td>
+<td>논문 표가 어느 설정인지 알 수 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>FID 평가</td>
+<td>샘플 PNG와 npz만 생성, <strong>FID 계산 코드 없음</strong>(ADM 평가 모음으로 위임)</td>
+<td>평가 참조 통계는 외부. FID는 재현 가능하나 이 저장소만으로 닫히지 않음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>증강 없음(부록 D)</td>
+<td>데이터셋은 중앙 자르기 후 인코딩된 잠재와 원본 이미지, 뒤집기 없음</td>
+<td>기준선(SiT/DiT)은 뒤집기 사용, 03 §7</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>4M 체크포인트 공개</td>
+<td><code>utils.download_model('last.pt')</code></td>
+<td>가중치라 받지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>17.5배 가속(A1)</td>
+<td><strong>정의 한정 필요</strong></td>
+<td>7000/400 일치. 같은 FID 반복 수 비는 목표에 따라 2.0–19.4배, cfg 7배, 교사 포함 16.4배(03 §1–2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>FID 1.80(cfg 1.35), 1.42(구간)</td>
+<td><strong>재계산·내부 일치, 단 선택 편향</strong></td>
+<td>표 9 1.80 = 표 4. 표 10 7개 설정 최솟값(03 §6), 재현율 불일치(03 §7)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>강한 표적일수록 생성이 좋다(A3)</td>
+<td><strong>대체로 지지, DINOv2 안에서는 아님</strong></td>
+<td>Spearman −0.70(구간이 0 포함), B가 L보다 낫다(03 §5). iREPA(초록)는 공간 구조가 설명 변수라 주장</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>앞 8층 정렬이 충분하고 더 낫다(A4)</td>
+<td><strong>12층 이상이 나쁘다는 것만 지지</strong></td>
+<td>6, 8, 10 사이는 3% 가정에서 구별 불가, 1% 가정에서도 6 대 8은 $z$≈2.1 경계(03 §4). HASTE(초록)는 정렬을 <strong>일찍 끄는 것</strong>이 이후 성능에 낫다고 주장(층이 아닌 시간 축 한계)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>REPA는 계속 이득이다(암묵)</td>
+<td><strong>반박 가능성</strong></td>
+<td>HASTE(초록): REPA는 초기에 가속하나 이후 정체·악화. 이 논문은 4M까지만 보고(7M 기준선과 같은 길이 비교 없음)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>모델이 클수록 이득이 크다(A5)</td>
+<td><strong>지지(세 점)</strong></td>
+<td>반복 수 비 2.0→2.9→3.4배(B, L, XL, 03 §1). 단 B만 교사 오버헤드가 33%라 보정 후 1.5→2.2→3.2배</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>의미 격차·정렬 개선(A6)</td>
+<td><strong>지지(그림 판독)</strong></td>
+<td>그림 3b: 층 8 CKNNA 약 0.53 대 SiT 약 0.01(그림 읽기, 근사)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>이득은 ImageNet 누수가 아니다(A7)</td>
+<td><strong>부분 지지</strong></td>
+<td>CLIP-L 11.0, SigLIP-L 10.2도 기준선 18.8보다 낮음(표 6). 그러나 이들도 인터넷 규모 자료에서 학습, &quot;외부 정보 투입&quot; 자체는 통제하지 않음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>λ에 둔감(A8)</td>
+<td><strong>지지</strong></td>
+<td>표 5, 0.5 이후 차이가 잡음 안</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>추론 비용 증가 없음(암묵)</td>
+<td><strong>지지</strong></td>
+<td>코드와 논문 모두 정렬은 학습 전용. 추론은 SiT와 같음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>512·T2I에서도 이득(A9)</td>
+<td><strong>지지, 단일 실행</strong></td>
+<td>표 11(80 에폭 2.44 대 기준선 600 에폭 2.62), 표 12(MS-COCO 5.30 → 4.14). 표본 오차 없음</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>VAE까지 정렬하면 더 빠르다</td>
+<td><strong>이후 문헌이 확장</strong></td>
+<td>VA-VAE(21배), REPA-E(REPA 대비 17배)(초록 수준)</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
