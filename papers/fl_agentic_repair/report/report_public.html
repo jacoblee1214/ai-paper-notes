@@ -1,0 +1,462 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>From Finding to Fixing 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>From Finding to Fixing: How Useful is Fault Localization for Agentic Program Repair? (arXiv:2610.25826) 분석 리포트</h1>
+<p class="meta">Xinyu Shi, Zhou Yang, An Ran Chen (University of Alberta) · 학회 표기 없음 (arXiv) · 분석 판본 arXiv v1(2026-10-19) · 코드·궤적 미공개(논문에 링크 없음) · 분석일 2026-12-26 · 논문 그림은 쓰지 않고(arXiv 비독점 배포 라이선스) 우리가 다시 그린 그래프만 게재</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>틀린 위치나 틀린 원인 설명을 일부러 준 팔은 없습니다.</strong> 팔은 No-FL, 실제 FL 6종의 출력, 정답 패치에서 만든 금 안내(금 파일, 금 심볼, 원인 설명)뿐입니다(§3.2, §4.1, §4.3, 표 2). 틀린 안내는 실제 FL이 놓친 경우를 사후 구간(RR=0)으로 나눠서만 나옵니다(<code>03</code> §3).</li>
+<li><strong>인쇄된 산술은 모두 재현됩니다.</strong> 그림 1의 18개 이득/손실, McNemar p(0.036, 0.006), Holm(0.607, 0.107), 궤적 16,248 = 6,000 + 10,248, 표 4–6의 비율이 맞습니다. Holm 뒤 유의한 설정은 없습니다(<code>03</code> §1–§2).</li>
+<li><strong>&quot;18개 중 17개 하락&quot;은 증거 17개가 아닙니다.</strong> 같은 No-FL 기준선을 세 방법이 공유해 독립 기준선은 6개이고, 설정마다 한 번 실행했으며 기준선 재실행 바닥이 없습니다. 군집으로 보면 6/6 음수(p = 0.031)이고 설정 하나의 검출 한계는 약 3~5pp입니다(<code>03</code> §2).</li>
+<li><strong>가장 단단한 새 결과는 miss 구간입니다.</strong> FL 출력이 정답 엔티티를 놓친 버그에서 같은 버그 짝 비교가 18셀 중 16셀, 군집 6/6에서 음수이고 합산 -4.3pp(n = 3,266), 맞힌 구간(Top-1)은 -0.3pp입니다. 전체 순손실의 69%가 miss 구간입니다. 사후 구간이고 조작이 아니며 쉬운 버그 교란(Top-1의 No-FL 성공률이 평균 14.0pp 높음)이 있습니다(<code>03</code> §3).</li>
+<li><strong>금 안내의 이득은 보수적 구간에서 대부분 0을 포함하고, 원인 설명은 누설 점검이 없습니다.</strong> 금 파일·금 심볼 +0.8~+4.6pp는 모두 0 포함, 금 심볼 + 원인은 Verified +6.6, LR-issue +13.0, Multimodal +8.8이 0을 뺍니다. 원인 설명은 정답 패치를 본 같은 모델이 썼습니다(<code>03</code> §6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 호출, 에이전트 실행, 공식 코드 실행, 설치는 하지 않았습니다.</strong> 코드·궤적이 공개되지 않아 인쇄된 값에서 정수 성공 수를 복원해 재계산했습니다.</li>
+<li><strong>재현하려면</strong> 세 모델 API, Docker 환경(SWE-bench, Defects4J), mini-swe-agent, FL 6종의 재현 코드와 수천 번의 에이전트 실행이 필요합니다. 비용 한도 $3 x 16,248 궤적 규모입니다.</li>
+<li><strong>재현되지 않는 부분:</strong> 궤적별 결과, 구간별 이득/손실 분할, LR-issue와 원인 설명 자료.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: From Finding to Fixing (arXiv:2610.25826)</h1>
+<p>분석 판본은 arXiv v1(2026-10-19, 21쪽, cs.SE)입니다. 저자는 Xinyu Shi, Zhou Yang, An Ran Chen(University of Alberta). arXiv API에서 다른 판은 확인되지 않았습니다(2026-12-26). 논문에는 공식 코드·궤적·데이터 링크가 없습니다(<code>paper.txt</code>에서 &quot;GitHub&quot;, &quot;Zenodo&quot;, &quot;artifact&quot;, &quot;data availability&quot; 모두 없음, 참고문헌의 벤치마크 저장소만 있음).</p>
+<h2>1. 문제</h2>
+<p>결함 위치 추정(fault localization, FL)은 지금까지 &quot;정답 위치를 얼마나 높은 순위에 놓는가&quot;(Top-N)로 평가되었습니다. 이 논문은 에이전트가 저장소를 스스로 탐색하는 수리(agentic repair)에서 FL의 출력을 안내로 주었을 때 수리가 나아지는지, 에이전트의 과정이 어떻게 바뀌는지, 언제 가치가 있는지를 묻습니다(§1, RQ1–RQ3).</p>
+<h2>2. 방법과 실험 설계</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>벤치마크</td>
+<td>SWE-bench Verified 500문항, Defects4J v3.0.1 854개 버그</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>FL 방법 6종</td>
+<td>SWE: LocAgent, CoSIL, OrcaLoca. D4J: AutoFL, SoapFL, FlexFL. 각 모델로 직접 재현해 돌림</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>수리 모델 3종</td>
+<td>GPT-5.6 Luna(medium), DeepSeek-v4 Flash(high), Gemini 3.1 Flash Lite(medium)</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>수리 틀</td>
+<td>mini-swe-agent 2.4.6(Bash만 사용), 비용 한도 $3, 최대 250단계</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>팔</td>
+<td>No-FL(기준선 하나를 방법 셋이 공유)과 FL 방법별 With-FL. FL 출력 전체 목록을 &quot;의심 위치&quot;로 프롬프트에 붙임</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>성공 판정</td>
+<td>각 벤치마크 공식 평가기의 테스트 통과(pass@1, 한 번 실행)</td>
+<td>§4.1.1</td>
+</tr>
+<tr>
+<td>궤적 수</td>
+<td>16,248 = (3 모델 x 4 팔 x 500) + (3 x 4 x 854) = 6,000 + 10,248</td>
+<td>§4.1, 우리 재계산 <code>T7</code></td>
+</tr>
+<tr>
+<td>RQ3</td>
+<td>GPT-5.6 Luna 하나로 4개 맥락 x 5개 안내(No-FL, 금 파일, 금 심볼, 버그 원인 설명, 금 심볼 + 원인): Verified, 위치 단서를 지운 LR-issue 500개, Multimodal 480, Pro 버그 부분집합 221</td>
+<td>§4.3, 표 2, 표 5</td>
+</tr>
+<tr>
+<td>통계</td>
+<td>설정마다 정확 McNemar(양측), 18개 p에 Holm</td>
+<td>§4.1.1</td>
+</tr>
+<tr>
+<td>수동 분석</td>
+<td>궤적 160건(No-FL 40, 올바른 FL 40, 부분 FL 40, 틀린 FL 40). 주석자 수·일치도 미기재</td>
+<td>§4.2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>팔에 일부러 틀린 안내는 없습니다.</strong> 가장 먼저 답할 질문의 답입니다. 팔은 No-FL, 실제 FL 6종의 출력, 그리고 RQ3의 금 안내(정답 위치, 정답 심볼, 정답 패치에서 만든 원인 설명)뿐입니다. 금 안내는 정의상 모두 맞습니다. 틀린 위치나 틀린 원인 설명을 만들어 준 팔, 무작위 위치 팔, 섞은(shuffled) 팔은 없습니다. 틀린 안내는 실제 FL이 틀렸을 때 <strong>자연 발생</strong>한 것을 사후에 구간으로 나눠서만 나옵니다(§4.1.2의 RR=0, recall=0, precision=0 구간, §4.2.3의 &quot;완전히 오도된 FL&quot;). 그리고 원인 설명은 틀린 것이 하나도 없습니다.</p>
+<h2>3. 결과 (RQ별)</h2>
+<ul>
+<li><strong>RQ1.1(§4.1.1, 그림 1).</strong> 18개 With-FL 설정에서 pass@1 변화는 -4.45~+0.40pp이고 17개가 음수입니다. 보정 전 p&lt;0.05는 둘(DeepSeek+LocAgent 0.036, Gemini+SoapFL 0.006)이고 Holm 뒤 0.607, 0.107입니다. 결론은 &quot;일관되게 도움이 되지 않는다&quot;입니다.</li>
+<li><strong>RQ1.2(§4.1.2, 그림 2).</strong> 버그를 RR, 재현율, 정밀도 구간으로 나눠 구간 안에서 짝 비교합니다. 상위 구간(Top-1, 완전 재현)에서 변화는 작고 방향이 섞이며, 하위 구간(miss, later hit)에서 더 크게 떨어집니다. 또 No-FL 성공률은 상위 구간이 더 높습니다(쉬운 버그가 찾기도 쉬움).</li>
+<li><strong>RQ2(§4.2, 표 3, 4).</strong> FL은 첫 점검과 첫 편집 위치를 바꾸고(첫 점검 채택 +0.8~+27.9pp), 금 파일 도달 단계를 0.11~2.04단계 당깁니다. 완전히 틀린 FL에서도 처음엔 따라가지만(고정 34.5~100%) 이후 금 파일에 닿는 비율(복구)이 34.8~95.9%입니다. 수리 단계 토큰은 18개 중 16개에서 줄지만, FL 비용을 합친 총 토큰은 13개에서 늘어납니다(최대 +129.8%).</li>
+<li><strong>RQ3(§4.3, 표 5, 6).</strong> 금 파일·금 심볼은 pass@1을 +0.8~+4.6pp 올리고 토큰을 11.3~39.2% 줄입니다. 원인 설명은 더 올리고(Verified +4.4, 금 심볼 + 원인 +6.6, LR-issue +13.0), Pro 버그 부분집합에서는 달라지지 않습니다. 위치 단서를 지운 LR-issue에서 안내의 이득이 큽니다. 참조 패치 기준 FL 정답은 수리 위치를 다 담지 못합니다(0 메서드 과제 8.2%/3.2%, 삽입만 있는 패치 20.0%/28.8%, 성공 패치끼리 수정 줄이 다른 비율 39.3%/44.7%).</li>
+</ul>
+<h2>4. 논문의 주장 A1–A10 (검증은 <code>03</code>, <code>04</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>6개 FL 방법은 수리 성공을 일관되게 높이지 않는다(18개 중 17개 하락, -4.45~+0.40pp)</td>
+<td>§4.1.1, 그림 1</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>국소화 정확도가 높다고 이득이 일관되게 커지지 않는다</td>
+<td>§4.1.2, 그림 2</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>좋은 국소화를 받는 버그는 안내 없이도 쉬운 버그다</td>
+<td>§4.1.2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>FL은 초기 탐색을 이끌고 금 파일 도달을 앞당긴다</td>
+<td>§4.2.1, 표 3</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>완전히 틀린 FL에도 에이전트가 자주 회복한다</td>
+<td>§4.2.3, 표 3</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>정확한 위치는 수리 토큰을 최대 39.2% 줄이나, 현 FL 방법은 총 토큰을 대개 늘린다</td>
+<td>§4.2.4, 표 4, 표 5</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>위치 단서가 적을수록 FL의 잠재 가치가 크다</td>
+<td>§4.3.1</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>버그 원인 설명은 위치에 더해 수리 성공을 높인다</td>
+<td>§4.3.2, 표 5</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>단일 참조 패치 기준 FL 정답은 성공 수리가 쓰는 위치를 다 담지 못한다</td>
+<td>§4.3.3, 표 6</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>수동 분석: 틀린 FL 40건 중 추천 구현에 머문 23건 통과 9건, 옮긴 17건 통과 13건</td>
+<td>§4.2.3</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 논문이 인정한 한계 (§6)</h2>
+<p>각 설정을 한 번만 실행했고(LLM 무작위성), 수동 분석은 160건이며 주관 판단이 섞일 수 있고, 모델 설명과 도구 행동으로 해석했으며, LR-issue 재작성이 위치 단서 밖의 정보를 바꿨을 수 있고, FL을 수리 전에 한 번만 주는 설정이며, 두 벤치마크는 학습 자료와 겹칠 수 있다고 적었습니다.</p>
+<h2>6. 판본과 자료 공개</h2>
+<p>v1 하나입니다. 공식 코드·궤적·평가 로그 링크가 논문과 arXiv 초록 페이지에 없고 <code>gh search repos</code>로 제목·핵심어 검색에서도 저장소가 나오지 않았습니다(2026-12-26). 그래서 재계산은 인쇄된 표와 그림 수치에서만 했습니다.</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구와의 관계</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>FL 평가의 전통:</strong> Tarantula 계열 스펙트럼 기반(Jones와 Harrold 2005), IR 기반, 학습 기반 FL은 정답 위치의 순위로 평가했습니다. LLM 기반 FL(AutoFL, SoapFL, FlexFL, LLM4FL, LocAgent, CoSIL, OrcaLoca)도 같습니다(§2.1, 표 1).</li>
+<li><strong>고정 파이프라인에서의 FL 하류 평가:</strong> Agentless(Xia 외 2024)는 국소화, 수리, 검증을 분리합니다. RGFL, Townsend 외, Sepidband 외는 국소화를 바꿔 고정 파이프라인에서 수리를 봅니다(§2.2). 이 논문의 차별점은 FL 출력을 <strong>에이전트가 탐색 중에 쓰는</strong> 안내로 두고 6개 방법 x 3개 모델을 한 틀(mini-swe-agent)에서 비교한 것입니다.</li>
+<li><strong>에이전트에게 국소화·진단을 주는 연구:</strong> SHERLOC(2606.24820)은 위치와 5필드 진단 소견을 SWE-agent·OpenHands에 주입합니다. 이 논문은 SHERLOC을 인용하지만 직접 비교하지 않습니다(표 1에서 평가 대상 FL 6종에 SHERLOC은 없음).</li>
+<li><strong>자기 수정의 &quot;찾기 대 고치기&quot;:</strong> Tyen 외(LLMs cannot find reasoning errors, but can correct them given the error location)의 구도, 곧 위치를 알려 주면 고치기가 는다는 구도의 코드 수리판입니다.</li>
+</ul>
+<h2>2. 가까운 대안과의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>안내의 출처·정오</th>
+<th>이 논문과 다른 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SHERLOC</td>
+<td>자기 FL(위치 + 진단), Shuffled(무관 진단) 통제</td>
+<td>진단 품질 통제가 있고 수리 모델 5종 10셀. 이 논문은 위치 안내만이고 틀린 팔이 없음</td>
+</tr>
+<tr>
+<td>Agentless</td>
+<td>FL이 파이프라인 안의 고정 단계</td>
+<td>에이전트가 안내를 무시·검증할 수 있는지가 이 논문의 질문</td>
+</tr>
+<tr>
+<td>PROBE(debugging_debuggers)</td>
+<td>실패 뒤 진단, 같은 첫 실패 257건</td>
+<td>이 논문은 첫 시도 전 안내. 진단 정오는 둘 다 조작하지 않음</td>
+</tr>
+<tr>
+<td>XYEval</td>
+<td>사용자의 확신 있는 틀린 제안(조작)</td>
+<td>조작된 틀린 안내. 이 논문은 자연 발생한 틀린 위치뿐</td>
+</tr>
+<tr>
+<td>Fu 외 MIRAGE(blind_following)</td>
+<td>맞음/틀림/없음 세 팔, 시작 전 안내</td>
+<td>이 논문에는 틀림 팔이 없음</td>
+</tr>
+<tr>
+<td>Loc2Repair(2606.30963)</td>
+<td>파일 수준 힌트, GitHub 이슈</td>
+<td>이 논문은 메서드 수준과 테스트 기반을 더 다룸</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석</h2>
+<ul>
+<li><code>sherloc/</code>: 위치 + 진단 소견 주입, 틀리게 만든(Shuffled) 통제. 이 논문의 &quot;위치만 주면 이득이 작다&quot;와 방향이 같고 SHERLOC의 &quot;진단을 더하면 이득이 있다&quot;는 이 논문 RQ3의 &quot;원인 설명을 더하면 이득이 크다&quot;와 같은 방향입니다. 단 SHERLOC의 진단은 자기 생성, 이 논문의 원인 설명은 정답 패치에서 만든 오라클입니다.</li>
+<li><code>self_repair/</code>: 이득이 피드백 품질에 달려 있다는 결과와 이 논문의 &quot;FL 정확도와 이득이 일관되지 않음&quot;이 부딪히는 듯 보이나, 이 논문은 정확도를 조작하지 않았습니다.</li>
+<li><code>error_location_correction/</code>: 오라클 위치를 주면 수정이 좋아지고 무작위 위치는 해로움. 이 논문의 금 안내 결과(표 5)와 같은 방향이지만 증가폭이 작고(LR-issue에서 +4pp) 이 논문에는 무작위·틀린 위치 팔이 없어 표 6 대비는 없습니다.</li>
+<li><code>debugging_debuggers/</code>: 실패 뒤 진단 주입(PROBE). 진단 정오 미조작이라는 점이 같습니다.</li>
+<li><code>buck_stops/</code>: 귀인된 단계만 반성. 맞는 귀인 하나뿐.</li>
+<li><code>agentless/</code>, <code>swe_agent/</code>: 이 논문이 쓰는 수리 틀(mini-swe-agent)의 선조와 고정 파이프라인 대안.</li>
+<li>에이전트 평가 통계의 기준: 단일 실행, 군집 구조, 짝 검정 한계는 <code>swebench_test_overfitting/</code>, <code>utboost/</code>의 숨은 테스트 오라클 논의와 함께 읽습니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 PDF</td>
+<td>arXiv v1, 0.7 MB, <code>paper/paper.pdf</code></td>
+</tr>
+<tr>
+<td>코드·궤적·결과</td>
+<td>없음(논문에 링크 없음, GitHub 검색 0건, 2026-12-26)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>arXiv 비독점 배포 라이선스(CC BY 아님)</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>GPT-5.6 Luna(OpenAI API), DeepSeek-v4 Flash(MIT 가중치와 API), Gemini 3.1 Flash Lite(Google API)</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>SWE-bench Verified, Defects4J v3.0.1, SWE-bench Multimodal, SWE-bench Pro 버그 부분집합. LR-issue와 버그 원인 설명은 저자가 생성했고 공개 여부 불명</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>입력은 논문 그림 1, 2, 표 3–6에 인쇄된 값입니다(<code>recompute.py</code>, 결과는 <code>recompute_results.json</code>, 수 초, 메모리 13 MB). 궤적·버그별 결과가 공개되지 않아 인쇄된 이득/손실 수, 구간별 성공률과 n에서 정수 성공 수를 복원했습니다. 모델 호출이나 에이전트 실행은 없습니다.</p>
+<h2>1. 인쇄된 값의 정합 (모두 일치)</h2>
+<ul>
+<li>그림 1의 18개 설정 모두에서 (이득 - 손실)/N이 인쇄된 Δpass@1과 ±0.1pp 안에서 일치하고, No-FL 성공 수 + 순변화가 With-FL 성공률과 정수로 맞습니다(<code>T1</code>). Δ 범위는 -4.45~+0.40pp, 음수 17개로 논문 본문과 같습니다.</li>
+<li>정확 McNemar를 이득/손실에서 다시 계산하면 DeepSeek+LocAgent p = 0.0357, Gemini+SoapFL p = 0.0059, Holm(18) 뒤 0.607, 0.107로 논문(0.036, 0.006, 0.607, 0.107)과 일치합니다. 나머지 16개는 보정 전에도 p ≥ 0.085입니다(<code>T1_summary</code>).</li>
+<li>그림 2의 54칸(18 설정 x RR 3구간)에서 성공률 -&gt; 정수 성공 수 복원이 모두 인쇄된 비율(±0.06)과 Δ(±0.11)에 맞고, 구간 n의 합은 SWE 모두 500, D4J 15개 설정은 854이며 AutoFL 세 설정만 852입니다(2건은 FL 출력이 없었거나 구간 밖일 수 있으나 논문에 설명 없음). 구간별 순변화의 합이 그림 1의 순변화와 맞습니다(AutoFL의 두 설정에서 1건 차이, 반올림).</li>
+<li>궤적 수: 3 x 4 x 500 = 6,000, 3 x 4 x 854 = 10,248, 합 16,248이 맞습니다. <strong>구성은 (버그 x 팔 x 모델) 한 번씩이며 반복이 없습니다</strong>(§6 한계). 설정 수 24 + 20 = 44도 표 2와 맞습니다. RQ3의 궤적은 16,248에 들어 있지 않습니다(추정 8,505).</li>
+<li>표 3의 비율(고정 a/N, 복구 r/a), 표 4의 증감률(18개 x 2, 수리 -&gt; 총), 표 5의 성공률 -&gt; 정수 성공 수, 표 5 본문의 차이(+1.6, +2.4, +4.8, -0.9, +3.8, +8.4, +6.9, +6.0, +2.2), 표 6의 비율과 부분 합(41 = 19 + 18 + 4, 27 = 16 + 9 + 2)이 모두 맞습니다. 표 5의 Multimodal 금 파일은 인쇄 +1.3pp, 정수 복원 +1.2(반올림 쪽의 차이)입니다.</li>
+</ul>
+<h2>2. 주장 1: &quot;FL은 일관되게 도움이 되지 않는다&quot;의 통계적 무게</h2>
+<ul>
+<li><strong>유의한 하락은 하나도 없습니다.</strong> Holm 뒤 18개 모두 비유의입니다. 논문도 이렇게 적었습니다. 따라서 &quot;FL이 해롭다&quot;가 아니라 &quot;이득이 보이지 않는다&quot;입니다.</li>
+<li><strong>검정력이 약합니다.</strong> 설정 하나의 이득+손실 불일치는 7.8~22.7%(SWE 7.8~17.0%, D4J 13.0~22.7%)입니다. 이 불일치율에서 80% 검정력으로 잡을 수 있는 최소 효과는 약 3~5pp(<code>T8</code>)이고, 인쇄된 Δ는 -0.6~-4.4pp라 설정 하나로는 대부분 검출 한계 아래입니다. 18개를 합쳐 보는 것이 논문의 논거인데 아래의 군집 구조 때문에 독립 18개가 아닙니다.</li>
+<li><strong>군집 구조.</strong> 같은 No-FL 기준선(모델 x 벤치마크마다 한 번 실행)을 FL 방법 셋이 공유합니다. 독립 기준선은 6개입니다. 기준선 한 번이 우연히 높았다면 그 군집의 Δ 셋이 함께 음수로 기운 채 나옵니다. 부호 검정을 18개로 하면 17/18에서 p = 1.4e-4이지만, 군집 6개로 하면 평균이 모두 음수라 6/6, p = 0.031뿐입니다(<code>T1_sign_tests</code>). 즉 &quot;17/18&quot;을 증거 17개로 읽으면 안 됩니다. 군집 평균 Δ는 SWE에서 Luna -1.67, DeepSeek -2.33, Gemini -0.33pp, D4J에서 -0.90, -1.56, -2.89pp입니다.</li>
+<li><strong>기준선 잡음의 크기가 측정되지 않았습니다.</strong> No-FL을 두 번 돌려 본 팔이 없어 &quot;FL이 없어도 두 번 돌리면 이만큼 뒤집힌다&quot;는 바닥을 모릅니다. 대칭 무작위 뒤집힘 비율이 6%이면 N=500에서 순변화의 SD가 1.1pp, N=854에서 0.84pp입니다(가정값, <code>T1_baseline_noise_sensitivity</code>). 논문이 &quot;모든 설정에 이득과 손실이 둘 다 있다. 작은 순변화가 FL의 영향이 작다는 뜻이 아니다&quot;(§4.1.1)고 쓴 문장은, 이 바닥이 없으면 이득/손실 수를 FL의 영향으로 읽을 근거가 없습니다. 이득+손실 7.8~22.7%는 FL의 효과일 수도, 표집 잡음일 수도 있습니다.</li>
+<li>결론: 방향(대체로 0 또는 약한 하락)은 모든 군집에서 같고 선행 보고(SHERLOC이 평균 이득을 보고하되 모든 설정에서는 아님)와 모순되지 않으나, 크기와 &quot;17/18&quot;의 무게는 약합니다.</li>
+</ul>
+<p><img src="figures/own_fig1_deltas.png" alt="own_fig1_deltas.png" /></p>
+<p class="cap">그림 A. 18개 설정의 짝 변화와 95% 구간(우리 재계산).</p>
+<h2>3. 주장 2·3: 국소화 정확도와 이득의 관계, 쉬운 버그 교란</h2>
+<ul>
+<li><strong>구간별 짝 변화는 pre-treatment 공변량으로 나눈 것이라 해석이 깔끔합니다.</strong> FL은 수리 실행과 독립으로 돌아간 출력이므로 &quot;FL이 이 버그를 못 맞혔다&quot;는 수리 결과에 영향받지 않는 버그(와 방법) 속성입니다. 구간 안의 짝 비교(같은 버그, 같은 모델)는 그 부분집단에서의 처치 효과 추정입니다. 다만 부분집단이 무작위가 아니라서 miss 구간은 FL이 못 찾는 유형의 버그입니다.</li>
+<li><strong>합산(점추정만, 검정 아님).</strong> 18개 설정의 miss(RR=0) 구간을 합치면 n = 3,266버그-설정에서 순변화 -140건(-4.29pp), Top-1 구간은 n = 7,673에서 -23건(-0.30pp), later-hit은 n = 1,241에서 -39건(-3.14pp)입니다(<code>T2_pooled</code>). <strong>전체 순손실 -202건 중 69%가 miss 구간에서 나옵니다</strong>(miss가 차지하는 비중은 26.8%). miss 구간은 18셀 중 16셀에서 음수, 군집 6개 모두 음수(-1.3~-7.7pp)이고 Top-1 구간은 7셀 음수, 9셀 양수(군집 평균 -2.4~+1.2)입니다.</li>
+<li><strong>이 대비는 기준선 잡음에 강합니다.</strong> 군집 안에서 같은 No-FL 기준선을 miss와 Top-1이 공유하므로, 기준선이 운 좋게 높았다면 두 구간이 함께 내려갑니다. miss - Top-1의 차이(군집 6개 모두 miss가 더 낮음)는 그 공통 잡음을 상쇄합니다. 반면 18셀 합산은 같은 버그가 반복되므로 신뢰구간을 붙이지 않습니다. 개별 셀 p는 구간 안의 이득/손실 분할이 없어 범위로만 말할 수 있습니다(<code>T2_fig2_rr</code>의 <code>p_mcnemar_best_case</code>, <code>worst_case</code>). 가장 큰 셀(Luna+OrcaLoca, SWE miss, n = 106, 순 -13)도 불일치가 크면 유의하지 않을 수 있습니다.</li>
+<li><strong>쉬운 버그 교란은 확인됩니다.</strong> 18개 모두에서 Top-1 구간의 No-FL 성공률이 miss 구간보다 높습니다(차이 2.5~24.5pp, 평균 14.0pp). 논문 주장과 일치합니다. 해석은 두 가지가 겹칩니다. (a) 쉬운 버그라 안내 없이 이미 풀려 FL이 더할 여지가 없다(천장). (b) miss 구간은 잘못된 위치가 에이전트를 끌어 손해를 본다. 위의 합산에서 miss 구간이 No-FL 성공률 58.2%인데 순변화 -4.3pp, Top-1 구간이 74.5%인데 -0.3pp라, 기저 성공률 차이만으로는 손실 크기 차이를 설명하기 어렵습니다(천장은 오히려 Top-1 구간에서 더 손실을 키울 수 있는 쪽). 그러나 구간 간 버그 유형 차이는 통제되지 않았습니다.</li>
+<li><strong>&quot;국소화 정확도가 높아도 이득이 크지 않다&quot;의 크기.</strong> 18개 설정에서 Top-1 비율과 전체 Δ의 스피어만 상관은 0.126(p = 0.62, n = 18, 모델·벤치마크 미통제, 탐색용)입니다(<code>T2_accuracy_vs_gain</code>). 18점 상관은 FL 정확도를 조작한 것이 아니라서 이 상관의 부재는 &quot;정확도가 이득과 무관하다&quot;를 지지하지 못합니다. 이 논문에서 정확도는 방법·모델·벤치마크에 묶여 있어 조작 변수가 아닙니다.</li>
+</ul>
+<p><img src="figures/own_fig2_miss_vs_top1.png" alt="own_fig2_miss_vs_top1.png" /></p>
+<p class="cap">그림 B. FL이 놓친 구간(RR=0)과 맞힌 구간(RR=1)의 짝 변화.</p>
+<h2>4. 주장 5: 틀린 FL에 대한 회복 (표 3)</h2>
+<ul>
+<li>복구는 &quot;고정된 뒤 이후 단계에서 금 파일을 열거나 수정&quot;으로 정의됩니다(§4.2.3). <strong>수리 성공이 아닙니다.</strong> 같은 표적에서 No-FL이 금 파일에 닿았는지(기준선)도 보고되지 않아 복구율의 의미를 읽을 기준이 없습니다. 모델·벤치마크별 합산 복구율은 SWE Luna 76.7%, DeepSeek 92.7%, Gemini 56.5%, D4J Luna 88.4%, DeepSeek 93.2%, <strong>Gemini 42.1%</strong> (Wilson 95% [37.7, 46.7])입니다(<code>T3_pooled_by_cluster</code>). Gemini D4J는 같은 설정의 전체 No-FL 도달률 88.6%보다 낮은 값이라, 틀린 안내가 도달을 오히려 낮출 수 있다는 방향이지만 표적 집합이 다르므로 직접 비교는 아닙니다.</li>
+<li>완전히 틀린 FL의 표적 수가 SWE에서 작습니다(DeepSeek+LocAgent 7건, 복구 4/7).</li>
+<li><strong>수동 분석(§4.2.3).</strong> 틀린 FL 40건 중 추천 구현에 남은 23건은 통과 9건(39.1% [22.2, 59.2]), 옮긴 17건은 통과 13건(76.5% [52.7, 90.4])이고 Fisher 정확 검정 p = 0.027, 오즈비 0.20입니다(<code>T3_manual_wrongFL</code>). 그러나 &quot;옮겼는가&quot;는 결과 쪽(사후) 변수라 처치가 아니고, 쉬운 버그일수록 옮기기 쉬울 수 있어 인과가 아닙니다. 주석자 수와 일치도는 적히지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_fig4_recovery.png" alt="own_fig4_recovery.png" /></p>
+<p class="cap">그림 C. 완전히 틀린 FL에 고정된 뒤 금 파일에 닿은 비율.</p>
+<h2>5. 주장 6: 토큰 (표 4)</h2>
+<ul>
+<li>18개 증감률이 표의 K·M 값에서 재계산됩니다(오차 0.6% 이내). 수리 단계 토큰 감소 16/18, 총 토큰 증가 13/18이 맞습니다.</li>
+<li>암묵적 FL 비용 = 총 - 수리. SWE Luna는 FL 비용(60K, 141K, 189K)이 수리 단계 절감(15.4K, 0.6K, 9.1K)의 3.9배(LocAgent), 230배(CoSIL, 절감 0.6K에 비용 141K), 21배(OrcaLoca)입니다(<code>T4_tokens</code>).</li>
+<li>단서: 토큰 수이고 달러·지연이 아닙니다. 입력·출력·캐시 토큰 단가가 다르고, FL 방법이 같은 모델을 썼는지(§3.2는 &quot;각 LLM으로 돌렸다&quot;) 외의 세부(재시도, 도구 호출 비용)는 적혀 있지 않습니다. 결과 표 4는 평균이라 분포가 없습니다. DeepSeek D4J AutoFL은 수리 토큰도 +9.8%로 늘었습니다.</li>
+</ul>
+<h2>6. 주장 7·8: 금 안내와 위치 단서 (표 5)</h2>
+<ul>
+<li>정수 복원 뒤 각 안내의 No-FL 대비 이득에 <strong>독립 가정의 보수적 95% 구간</strong>을 붙였습니다(짝 상관이 양이면 실제 구간은 더 좁습니다. 불일치 수를 모르므로 최소 SE도 <code>se_min_pp</code>로 적었습니다)(<code>T5_gold_guidance</code>).
+<ul>
+<li>Verified: 금 파일 +0.8 [-4.7, 6.3], 금 심볼 +2.8 [-2.6, 8.2], 원인 +4.4 [-0.9, 9.7], 금 심볼 + 원인 +6.6 [1.4, 11.8]. 구간이 0을 빼는 것은 마지막 하나뿐입니다.</li>
+<li>LR-issue: +4.0, +4.6은 구간이 0을 포함하고, 원인 +7.0 [1.4, 12.6]과 금 심볼 + 원인 +13.0 [7.7, 18.3]은 0을 뺍니다.</li>
+<li>Multimodal: 원인 +6.7 [0.6, 12.7], 금 심볼 + 원인 +8.8 [2.6, 14.9]. Pro(N = 221): 모두 0을 포함합니다.</li>
+</ul>
+</li>
+<li><strong>&quot;금 위치만으로는 이득이 작다&quot;는 보수적 구간에서 확정되지 않습니다.</strong> 금 파일과 금 심볼의 이득(0.8~4.6pp)은 독립 가정 구간에서 모두 0을 포함합니다(짝 상관이 높으면 일부는 유의할 수 있고 불일치 수가 있으면 판정 가능). 이득이 &quot;모두 작다&quot;는 방향은 맞지만 &quot;0이 아니다&quot;는 증명되지 않습니다.</li>
+<li><strong>&quot;위치 단서가 적을수록 FL이 더 유용하다&quot;(RQ3.1)의 차이의 차이.</strong> 금 파일 이득이 Verified +0.8에서 LR-issue +4.0으로 +3.2pp, 금 심볼 +1.8, 원인 +2.6, 금 심볼 + 원인 +6.4pp 커집니다. 독립 가정 SE가 3.8~4.0pp라 구간이 모두 0을 포함합니다(금 심볼 + 원인 [-1.1, 13.9], z = 1.68). 같은 버그에서 두 이슈판(원본, LR)을 짝지은 불일치 수가 없어 짝 상관이 클 때 유의해질 수 있으나 인쇄된 표로는 확정되지 않습니다. 따라서 &quot;기대하는 방향이고 크기가 작지 않다&quot; 수준이며 검정된 주장이 아닙니다.</li>
+<li><strong>원인 설명 대 금 심볼:</strong> +1.6 <a href="Verified">-3.6, 6.8</a>, +2.4 <a href="LR">-3.0, 7.8</a>, +4.8 <a href="Multimodal">-1.3, 10.9</a>, -0.9 <a href="Pro">-10.2, 8.4</a>. 논문 본문이 &quot;원인이 금 심볼보다 낫다&quot;고 적은 비교는 보수적 구간에서 모두 0을 포함합니다.</li>
+<li><strong>교란과 누설 가능성(논문이 검증하지 않음):</strong>
+<ol>
+<li>버그 원인 설명은 정답 패치를 본 mini-swe-agent(GPT-5.6 Luna)가 썼고 프롬프트는 &quot;위치와 수정 지시 없이 원인만&quot;이라고 요구했으나(§4.3.1), 설명이 수정 내용을 암시하는지 점검한 흔적이 없습니다. 같은 모델이 수리 에이전트라 문체가 수리 모델에 친숙할 수 있습니다.</li>
+<li>LR-issue는 같은 모델이 정답 패치를 보고 위치 단서를 지운 것이며, 사람 검토가 없고 &quot;동작과 요구를 보존했는지&quot;는 §6 한계로만 인정되어 있습니다. No-FL 성공률이 73.4% -&gt; 68.4%(-5.0pp)로 내려간 것은 정보가 줄었음을 보여 주지만, 정보가 틀려졌는지는 아닙니다.</li>
+<li>안내 종류가 정보량(심볼 + 원인이 가장 많은 정보)과 함께 바뀌므로 &quot;위치&quot;와 &quot;원인&quot;의 기여가 정보량과 분리되지 않았습니다. 길이가 같은 무관 안내(통제)가 없습니다.</li>
+<li>사전 노출: SWE-bench Verified와 D4J는 학습 자료에 있을 수 있고(§6), 금 안내가 기억 호출을 돕는 것과 정당한 단서 효과가 구분되지 않습니다.</li>
+</ol>
+</li>
+</ul>
+<p><img src="figures/own_fig3_gold_guidance.png" alt="own_fig3_gold_guidance.png" /></p>
+<p class="cap">그림 D. 금 안내의 이득과 보수적 95% 구간.</p>
+<h2>7. 주장 9: 참조 패치의 한계 (표 6)</h2>
+<ul>
+<li>비율은 모두 인쇄값과 맞고 Wilson 구간은 좁습니다(예: SWE 수정 줄이 다름 39.3% [36.4, 42.2]).</li>
+<li><strong>다만 &quot;성공 패치끼리 수정 줄이 다르다&quot;(39.3%, 44.7%)는 표집 잡음과 구분되지 않습니다.</strong> 비교 대상은 같은 모델의 서로 다른 팔(No-FL과 FL 방법)에서 나온 성공 패치 쌍이고, 각 팔은 한 번씩만 돌렸습니다. 같은 설정을 두 번 돌려도 줄 단위로 다른 패치가 나오는 비율(기준선)이 없습니다. 그래서 &quot;유효한 대체 위치의 존재&quot;와 &quot;무작위 변이&quot;가 구분되지 않고, 파일 수준(9.9~11.6%)이 줄 수준보다 훨씬 낮은 점이 오히려 파일 선택은 대체로 안정적임을 시사합니다.</li>
+<li>0 메서드 과제 8.2%/3.2%와 삽입만 있는 패치 20.0%/28.8%는 참조 패치에서 결정적으로 센 값이라 신뢰할 수 있습니다. 이 둘이 &quot;메서드·줄 수준 FL 정답이 모든 수리를 표현하지 못한다&quot;의 근거입니다.</li>
+</ul>
+<h2>8. 성공 판정과 오라클</h2>
+<ul>
+<li>성공은 공식 평가기의 테스트 통과입니다. SWE-bench Verified는 숨은 FAIL_TO_PASS와 PASS_TO_PASS 테스트, Defects4J는 개발자 테스트입니다(§4.1.1). <strong>에이전트의 성공 선언은 기록되거나 분석되지 않았습니다.</strong> 에이전트가 종료한 방식(제출)과 평가 결과의 불일치도 보고되지 않았습니다.</li>
+<li>숨은 테스트 오라클은 거짓 통과·거짓 실패가 있을 수 있습니다(<code>swebench_test_overfitting/</code> 생성 테스트 통과 패치의 21.8%가 숨은 테스트 실패, <code>utboost/</code>). 이 논문의 모든 팔이 같은 오라클을 쓰므로 팔 사이 차이는 같은 방향으로 편향되지만, 약한 테스트는 &quot;FL이 해롭지 않다&quot;를 부풀릴 수 있습니다(FL이 일으킨 회귀를 못 잡음). Defects4J의 테스트 통과는 과적합 패치(plausible but incorrect)를 정답으로 셀 수 있습니다. 논문은 이를 다루지 않았습니다.</li>
+<li><strong>회귀:</strong> pass@1의 이득/손실은 &quot;수리 성공 여부&quot;의 변화이고 &quot;고친 뒤 새로 깨진 것&quot;은 구분되지 않습니다. PASS_TO_PASS 실패가 따로 보고되지 않았습니다.</li>
+</ul>
+<h2>9. 판정자와 주석</h2>
+<ul>
+<li>LLM 판정자는 없습니다(도구 행동의 규칙 기반 계수: 금 파일 도달, 고정, 복구). 수동 분석 160건은 주석자 수, 이중 주석, κ, 불일치 해소가 모두 적혀 있지 않습니다(§4.2, §6).</li>
+<li>이 논문의 계수 규칙(고정 = 첫 프로덕션 소스 점검이 FL 추천 파일을 포함, 복구 = 이후 단계의 금 파일 열람·수정)은 &quot;FL 추천 파일을 포함&quot;이 파일 수준이라 SWE에서 메서드 수준 오도(같은 파일 다른 함수)는 &quot;오도 아님&quot;으로 셉니다. 표 3 &quot;완전히 오도&quot;의 N(7~206)은 그림 2의 RR=0 n(15~384)보다 작아 정의가 다릅니다(파일 겹침 대 엔티티 겹침).</li>
+</ul>
+<h2>10. 한 줄 정리</h2>
+<p>인쇄된 모든 산술은 재현됩니다. 그러나 (1) 18개 설정의 &quot;일관성&quot;은 독립 기준선 6개와 반복 없는 한 번 실행 위에 있고 기준선 잡음 바닥이 없습니다. (2) 가장 믿을 만한 새 결과는 <strong>FL이 틀린 구간(miss)에서 같은 버그의 짝 비교가 일관되게 음수</strong>(16/18 셀, 6/6 군집, 합산 -4.3pp)이고 맞는 구간은 0 근처(-0.3pp)라는 점입니다. (3) 금 안내의 이득과 &quot;위치 단서가 적을수록 유용하다&quot;는 보수적 구간에서 확정되지 않았고, 원인 설명의 누설 점검이 없습니다.</p>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C12)</h1>
+<p>공식 코드·궤적이 없어 코드 대조 대신 주장 검증을 했습니다. 판정: <strong>재현</strong>(인쇄된 수치를 재계산해 일치), <strong>방향만 지지</strong>(재계산은 맞으나 통계·설계가 주장 강도를 받치지 못함), <strong>근거 약함</strong>, <strong>미검증</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>18개 With-FL 설정에서 Δpass@1 = -4.45~+0.40pp, 음수 17개 (§4.1.1, 그림 1)</td>
+<td>이득/손실에서 재계산 일치(<code>03</code> §1).</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>보정 전 p&lt;0.05는 둘, Holm 뒤 비유의 (§4.1.1)</td>
+<td>p = 0.0357, 0.0059, Holm 0.607, 0.107 일치</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>FL 방법은 수리 성공을 일관되게 높이지 않는다 (요약, §4.1)</td>
+<td>방향은 6개 군집 모두 평균 음수이나, 독립 기준선 6개, 단일 실행, 기준선 잡음 바닥 부재, 설정당 검정력 최소 3~5pp. 유의한 하락 없음</td>
+<td>방향만 지지 (이득이 없다까지)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>높은 국소화 정확도가 일관되게 큰 이득으로 이어지지 않는다 (§4.1.2, 그림 2)</td>
+<td>구간 합산: Top-1 -0.3pp, miss -4.3pp, 전체 순손실의 69%가 miss 구간. 정확도는 조작 변수가 아니고 상관(0.126, n=18)은 탐색용</td>
+<td>방향만 지지 (조작 없음)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>좋은 국소화를 받는 버그는 안내 없이도 쉽다 (§4.1.2)</td>
+<td>18개 모두 Top-1의 No-FL 성공률 &gt; miss, 평균 +14.0pp</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>FL이 첫 점검 채택을 높이고 금 파일 도달을 앞당긴다 (§4.2, 표 3)</td>
+<td>표 3의 값만 있고 원자료 없음. 18개 모두 도달 단계 감소는 인쇄값으로 확인, 짝이 아닌 평균 비교임을 논문이 명시</td>
+<td>인쇄값 재현, 짝 분석 미검증</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>에이전트는 완전히 틀린 FL에서도 자주 회복한다 (§4.2.3, 표 3)</td>
+<td>복구는 금 파일 열람·수정이지 수리 성공이 아님. 기준선(No-FL 도달) 없음. Gemini D4J는 42.1% [37.7, 46.7]</td>
+<td>방향만 지지 (정의가 약함)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>수동 분석: 틀린 FL에서 옮긴 17건 통과 13, 남은 23건 통과 9 (§4.2.3)</td>
+<td>Fisher p = 0.027이나 사후 구분, 주석자 정보 없음</td>
+<td>근거 약함</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>수리 토큰은 16/18에서 줄고 총 토큰은 13/18에서 늘어난다 (§4.2.4, 표 4)</td>
+<td>18개 증감률 재계산 일치. 토큰이지 비용이 아님</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>정확한 위치는 수리 토큰을 최대 39.2% 줄인다 (표 5)</td>
+<td>LR-issue 금 심볼 186.9K -&gt; 113.7K(-39.2%) 재계산 일치. 분산·검정 없음</td>
+<td>재현 (분산 미보고)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>위치 단서가 적을수록 FL의 이득이 크다 (§4.3.1)</td>
+<td>금 파일 +0.8 -&gt; +4.0 등. 차이의 차이가 독립 가정에서 모두 0 포함(금 심볼 + 원인 +6.4 [-1.1, 13.9])</td>
+<td>방향만 지지</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>버그 원인 설명은 위치에 더해 수리 성공을 높인다 (§4.3.2)</td>
+<td>원인 단독 +4.4~+7.0, 금 심볼 + 원인 +6.6~+13.0(Verified, LR, Multimodal 구간이 0 제외). Pro에서는 효과 없음. 설명 누설 점검 없음, 정답 패치에서 같은 모델이 생성</td>
+<td>방향만 지지 (누설 가능성)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>단일 참조 패치 정답은 성공 수리 위치를 다 담지 못한다 (§4.3.3, 표 6)</td>
+<td>결정적 비율(0 메서드 8.2/3.2%, 삽입만 20.0/28.8%)은 재현. 성공 패치 줄 차이 39.3/44.7%는 표집 잡음과 구분 불가</td>
+<td>재현 (일부 잡음과 미구분)</td>
+</tr>
+</tbody>
+</table>
+<h2>논문이 하지 않은 것 (인용 시 주의)</h2>
+<ul>
+<li>틀린 위치, 무작위 위치, 섞은 위치, 틀린 원인 설명의 <strong>조작 팔이 없다.</strong></li>
+<li>반복 실행이 없다(각 설정 1회). 기준선 재실행, 시드 분산이 없다.</li>
+<li>에이전트의 성공 선언, 회귀(P2P 실패), 공개·보고 여부를 재지 않았다.</li>
+<li>코드·궤적 미공개라 독립 재계산이 불가능하다.</li>
+</ul>
+</section></body></html>
