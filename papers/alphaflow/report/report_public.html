@@ -1,0 +1,835 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AlphaFlow 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>AlphaFlow: Understanding and Improving MeanFlow Models (arXiv:2510.20771) 분석 리포트</h1>
+<p class="meta">Zhang, Siarohin, Menapace, Vasilkovsky, Tulyakov, Qu, Skorokhodov (Snap Inc., 미시간 대학) · ICLR 2026 포스터 · 분석 판 arXiv v1 · CC BY 4.0 · 공식 PyTorch 코드 정적 대조와 인쇄된 표 재계산 · 분석일 2026-12-26 · 학습·모델 추론·설치·코드 실행·다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> MeanFlow 손실을 궤적 flow matching 항 $L_{TFM}$과 궤적 일관성 항 $L_{TCc}$로 분해하고(식 6), 일관성 스텝 비율 $\alpha$ 하나로 TFM($\alpha=1$), Shortcut($\tfrac12$), MeanFlow($\alpha\to0$)를 한 손실 $L_\alpha$(식 8)에 넣어 $\alpha$를 1에서 0으로 줄입니다. ImageNet 256, DiT-B/2·XL/2.</li>
+<li><strong>식은 맞고 서술이 일부를 생략합니다:</strong> 분해는 제곱 전개(sympy 잔차 0)이고, 정리 1은 $\alpha\to0$에서 기울기가 일치하는 극한입니다. 이산 CT 항목은 가중 $1/(t\Delta t)$와 $\alpha=\Delta t/t$를 생략한 서술이고 정의 1의 $z_s$ 부호는 오탈자입니다.</li>
+<li><strong>기울기 코사인 −0.4 ~ −0.9는 충돌의 증거로 약합니다:</strong> 정류점에서 두 항의 기울기는 정확히 반대이고(cos = −1), 닫힌 식 가우시안 장에서 순간 속도와 최적해 사이의 대부분의 상태가 cos ≤ −0.96입니다. 기준선이 필요합니다.</li>
+<li><strong>1-NFE 개선은 견고, 2-NFE 개선은 구별되지 않습니다:</strong> XL/2 1-NFE FID 3.47 → 2.95(15.0%)는 가정한 실행간 SD 0.03–0.09에서 z = 12 ~ 4, 2-NFE 2.46 → 2.34는 z = 2.8 ~ 0.9, XL/2+ 2-NFE 2.15는 재현 MeanFlow-XL/2+ 2.16과 같습니다. 학습은 모두 한 번이고 시드·구간이 없습니다.</li>
+<li><strong>이득의 대부분이 FM 사전학습 효과와 구별되지 않습니다:</strong> B/2 비CFG에서 즉시 전환(200K까지 $L_{TFM}$ 후 MeanFlow) 41.4가 상수 $\alpha=0$ 44.4 → 최고 40.0 이득의 68%를 냅니다. $\gamma=25$, $\eta=0.005$에서 $\alpha$가 $(\eta,1-\eta)$에 있는 구간은 $[k_s,k_e]$의 42%뿐입니다.</li>
+<li><strong>비교의 비대칭과 표 불일치:</strong> FACM &quot;240 에폭 기준 70%&quot;는 120×2 행과의 비교(240×2 행과는 55%), MeanFlow-XL/2+ 3.06은 데이터 분포 라벨이고 α-Flow는 균등 라벨, 2-NFE 중간 시각은 α-Flow만 조율, 그림 4의 본문 숫자가 모델 사이에서 바뀐 것으로 보임, 표 2b 50% 행에 25% 행과 같은 값 세 개.</li>
+<li><strong>JVP는 피해지지 않았습니다:</strong> 모든 학습 설정이 마지막에 $\alpha=0$ JVP 단계로 끝나고(XL/2는 마지막 26%), 고정 $\alpha=0.005$ 이산 학습은 MeanFlow에 FID 2.3 못 미칩니다(표 5d). 공식 코드는 핵심 식이 논문과 같습니다(K1–K10). 차이: 적응 가중의 $c$가 원소 평균 제곱 오차에 걸리고 이산 표본에 $\alpha^{-1}$가 없음, 이산 목표 클램프 ±4, Algorithm 3의 $(1-t_m)$ 누락, B/2 CFG $\kappa$ 설정 불일치.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 체크포인트·데이터 다운로드는 하지 않았습니다.</strong> 계산은 모두 CPU 한 스레드 수 초, 최대 메모리 13 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC BY 4.0), 공식 코드(Snap Inc. 비상업 라이선스), 체크포인트(B/2 860 MB, XL/2 3.04 GB, HF 라이선스 <code>other</code>). 재현에는 GPU와 약 10 GB 다운로드가 필요합니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_cos.png" alt="기울기 코사인" /></p>
+<p class="cap">닫힌 식 가우시안 장(구적, 표본 없음)에서 TFM 항과 TCc 항 평균 기울기의 코사인. 왼쪽: $u^*$에서 순간 속도 $v$ 쪽으로 블렌드, 오른쪽: $u^*$의 배율.</p>
+<p><img src="figures/own_distinguish.png" alt="구별 가능성" /></p>
+<p class="cap">논문 표의 개선폭이 z=2가 되는 실행당 변동계수. 회색 띠는 가정한 변동계수 1–3%.</p>
+<p><img src="figures/own_schedule.png" alt="스케줄" /></p>
+<p class="cap">$\gamma=25$, $\eta=0.005$에서 $\alpha$가 $(\eta,1-\eta)$에 있는 실효 전환 구간(음영)과 공식 config의 XL/2, B/2 CFG 스케줄.</p>
+<p><img src="figures/own_balanced.png" alt="균형 클래스" /></p>
+<p class="cap">표 6 재계산. α-Flow-XL/2의 MeanFlow-XL/2 대비 상대 개선을 무작위 클래스와 균형 클래스로 비교.</p>
+<p><img src="figures/paper_fig2.png" alt="논문 그림 2" /></p>
+<p class="cap">논문 그림 2(CC BY 4.0). 기울기 코사인(a), $L_{TFM}$(b), $L_{TCc}$(c), DiT-B/2 400K 스텝.</p>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3" /></p>
+<p class="cap">논문 그림 3(CC BY 4.0). 학습 궤적 비교 도식.</p>
+<p><img src="figures/paper_fig4.png" alt="논문 그림 4" /></p>
+<p class="cap">논문 그림 4(CC BY 4.0). ODE 대 일관성 샘플링의 2-NFE FID.</p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0). 일관성 스텝 비율 α 일정.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: AlphaFlow (arXiv:2510.20771)</h1>
+<p><em>AlphaFlow: Understanding and Improving MeanFlow Models</em> (Huijie Zhang, Aliaksandr Siarohin, Willi Menapace, Michael Vasilkovsky, Sergey Tulyakov, Qing Qu, Ivan Skorokhodov; Snap Inc., 미시간 대학). ICLR 2026 포스터. 분석 판은 arXiv v1(2025-10-23)이고 다른 판은 없습니다(arXiv API, 2026-12-26 확인). 쪽·절·표 번호는 이 판 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>MeanFlow(<code>meanflow/</code>)는 평균 속도 $u_\theta(z_t,r,t)$를 학습해 1-NFE 생성을 하지만 &quot;왜 잘 되는지&quot;가 정리되지 않았고, 논문이 보기에 학습의 75%(경계 사례 $r=t$ 표본의 비율)가 본래 관심 대상이 아닌 flow matching에 쓰입니다(§1). 질문은 두 가지입니다. (i) MeanFlow 목적은 어떤 항으로 이루어져 서로 어떻게 상호작용하는가. (ii) 그 이해로 경계 사례 의존을 줄이고 수렴을 빠르게 할 수 있는가.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>분해</td>
+<td>$L_{MF}=\underbrace{\mathbb E|u_\theta-v_t|^2}<em>{L</em>{TFM}}+\underbrace{\mathbb E,2(t-r),u_\theta^\top \tfrac{du_{\theta^-}}{dt}}<em>{L</em>{TCc}}+C$</td>
+<td>식 6, 부록 D.1 식 9–11</td>
+</tr>
+<tr>
+<td>두 항의 성질</td>
+<td>$L_{TCc}$는 경계 조건이 없는 $(t-r)$ 가중 연속 일관성 손실, $L_{TFM}$이 암묵적 경계 조건. $L_{FM'}$은 $L_{TFM}$을 $r=t$ 조각에 제한한 것</td>
+<td>식 7, §3.1</td>
+</tr>
+<tr>
+<td>경험 분석</td>
+<td>DiT-B/2(CFG 없음), 400K 스텝. $\cos(\nabla L_{TFM},\nabla L_{TCc})&lt;-0.4$(95% 이상의 학습 구간), $\cos(\nabla L_{FM'},\nabla L_{TCc})$는 더 높음. 75% $L_{FM'}$는 $L_{TFM}$을 크게 낮추고 $L_{TCc}$는 오히려 낮아지기도 함</td>
+<td>그림 2, §3.2, 그림 6</td>
+</tr>
+<tr>
+<td>α-Flow 손실</td>
+<td>$L_\alpha=\mathbb E,\alpha^{-1}|u_\theta(z_t,r,t)-(\alpha\tilde v_{s,t}+(1-\alpha)u_{\theta^-}(z_s,r,s))|^2$, $s=\alpha r+(1-\alpha)t$</td>
+<td>식 8, 정의 1</td>
+</tr>
+<tr>
+<td>통합 정리</td>
+<td>$\alpha=1$: $L_{TFM}$. $\alpha=\tfrac12$, $\tilde v=u_{\theta^-}(z_t,s,t)$: $L_{SC}=\tfrac12L_\alpha$. $\alpha\to0$: $\nabla L_{MF}=\nabla L_\alpha$. $z_0$ 매개화·$r\equiv0$이면 이산·연속 CT</td>
+<td>정리 1, 부록 D.2</td>
+</tr>
+<tr>
+<td>커리큘럼</td>
+<td>시그모이드 $\alpha(k)$: α=1(궤적 FM 사전학습) → 전환 → α→0(MeanFlow 미세조정). $\gamma=25$, 클램프 $\eta=5\times10^{-3}$</td>
+<td>알고리즘 1·2, §4.2</td>
+</tr>
+<tr>
+<td>설계 선택</td>
+<td>$\tilde v=v_t$이고 $u_{\theta^-}$에 EMA 없음, 적응 가중 $\omega=\alpha/(|\Delta|^2+c)$, $c=10^{-3}$, CFG는 MeanFlow식 $\tilde v=w v+\kappa u(\cdot</td>
+<td>c)+(1-w-\kappa)u(\cdot</td>
+</tr>
+<tr>
+<td>샘플링</td>
+<td>2-NFE는 ODE 샘플링(B/2)과 일관성 샘플링(XL/2, $z\leftarrow z-t_n f(z,0,t_n)+t_m\epsilon$)</td>
+<td>알고리즘 3, 그림 4</td>
+</tr>
+</tbody>
+</table>
+<p>설정: ImageNet-1K 256×256, SD-VAE 잠재, DiT-B/2(131M)와 DiT-XL/2(676M), 배치 256(미세조정 1024), 학습 400K·1.2M 스텝(= 80·240 에폭, 부록 표 3), FID와 FDD(DINOv2 특징의 Fréchet 거리), 50,000 샘플.</p>
+<h2>3. 실험 결과 (인쇄값)</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>처음부터 학습한 few-step 모델 비교(ImageNet 256)</td>
+<td>1-NFE FID: α-Flow-XL/2 2.95(MeanFlow-XL/2 재현 3.47), XL/2+ 2.58. 2-NFE FID: 2.34(2.46), XL/2+ 2.15. B/2: 5.40(6.04), 2-NFE 5.01(5.17). FACM 비교는 에폭 기준(표 아래 주석)</td>
+</tr>
+<tr>
+<td>표 2a</td>
+<td>α 일정 절제(B/2 비CFG, $r=t$ 25% 고정)</td>
+<td>상수 α=0: 44.4. Sigmoid150K→250K 41.3. Sigmoid0K→400K 40.0. Sigmoid200K→200K(즉시 전환) 41.4</td>
+</tr>
+<tr>
+<td>표 2b</td>
+<td>경계 비율 $%r=t$</td>
+<td>MeanFlow 최적 75%(43.1), α-Flow 최적 25%(40.0, FDD는 50%에서 781.0)</td>
+</tr>
+<tr>
+<td>표 4 (부록 G.1)</td>
+<td>MeanFlow-XL/2 미세조정 배치 크기</td>
+<td>512에서 FID 3.05, 1024에서 3.06(→ MeanFlow-XL/2+)</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>α-Flow 설계 공간(200K FM + 200K 미세조정)</td>
+<td>(a) $\tilde v=v_t$·비EMA만 수렴(59.2), (b) 가중 49.7, (c) α=5e-3에서 46.2, (d) 합쳐도 MeanFlow 43.3에 2.3 못 미침</td>
+</tr>
+<tr>
+<td>표 6 (부록 I)</td>
+<td>균형 클래스 대 무작위 클래스 FID</td>
+<td>균형은 FID만 4–9% 낮추고 FDD·FCD는 거의 그대로</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>MeanFlow 손실은 $L_{TFM}+L_{TCc}$로 분해된다</td>
+<td>식 6, D.1 (대수)</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>두 항의 기울기는 학습 중 강한 음의 상관이다</td>
+<td>그림 2a, 그림 6 (B/2 비CFG, 한 학습 곡선)</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>$L_{FM'}$는 $L_{TFM}$의 대리 손실이고 $L_{TCc}$와의 충돌이 더 작다</td>
+<td>그림 2a–c</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>α-Flow가 TFM·Shortcut·MeanFlow·이산/연속 CT를 통합한다</td>
+<td>정리 1, D.2</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>커리큘럼(α: 1→0)이 같은 에폭에서 MeanFlow보다 낫다</td>
+<td>표 1, 표 2a, 그림 4</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>α-Flow는 경계 사례 감독 비율을 줄여도 된다</td>
+<td>표 2b</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>XL/2+가 vanilla DiT 백본 처음부터 학습 모델 중 새 최고(1-NFE 2.58, 2-NFE 2.15)</td>
+<td>초록, 표 1</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>도출한 가중 $\alpha/(|\Delta|^2+c)$가 MeanFlow 가중보다 낫다</td>
+<td>부록 G.2, 표 5b</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>일관성 샘플링이 큰 모델에서 ODE 샘플링보다 낫다</td>
+<td>그림 4, 본문 §5.2</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문이 쓴 것과 이 분석이 본 것)</h2>
+<ul>
+<li>논문 부록 B: 이산 α-Flow(JVP 불필요)만으로는 부족하고 연속 목적($\alpha\to0$)이 여전히 중요합니다(편향–분산 절충 추정). 그래서 &quot;JVP를 피한다&quot;는 부수 이점은 실현되지 않았고 표 1의 모든 모델은 마지막 구간에서 JVP를 씁니다(<code>03</code> §8, <code>04</code> D1).</li>
+<li>부록 C 실패 목록: 항별 가중을 따로 튜닝한 분해 학습, LoRA 미세조정, 분리 예측 헤드, 표현 정렬(REPA) 결합, EMA 일정 변경은 이득이 없었습니다.</li>
+<li>이 분석이 본 것: 학습 실행이 모두 한 번이고 시드·구간이 없음(표 1–6), 그림 2의 코사인은 한 모델·한 곡선, 표 간 불일치 몇 건(<code>03</code> §5), 본문 §5.2와 부록 C가 일관성 샘플링에 대해 서로 다른 말을 함(본문은 개선, 부록은 &quot;기대한 개선이 없고 최적 중간 시각은 ≈0.5&quot;), 학습 FLOPs·시간 실측 없음.</li>
+</ul>
+<h2>6. 판본·학회·라이선스</h2>
+<ul>
+<li>arXiv v1(2025-10-23)만 있습니다. 제목은 같습니다.</li>
+<li>학회: ICLR 2026 포스터. 공식 목록 JSON(iclr.cc/static/virtual/data/iclr-2026-orals-posters.json)에서 제목이 일치하고 <code>Accept (Poster)</code>, 주소 iclr.cc/virtual/2026/poster/10008684 (2026-12-26 확인).</li>
+<li>라이선스: arXiv abs 페이지 CC BY 4.0. 공식 코드는 <code>snap-research/alphaflow</code>(Snap Inc. Non-Commercial License, GitHub 표시는 NOASSERTION).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보: 이 논문이 어디에 서는가</h2>
+<p>적은 스텝 생성은 <strong>무엇을 학습 대상으로 삼는가</strong>(순간 속도, 변위=flow map, 평균 속도)와 <strong>일관성을 어디서 얻는가</strong>(교사 증류, 학습 중 자기 일관성, 정답 장에서 유도한 항등식)로 나뉩니다. α-Flow는 평균 속도 계열(MeanFlow, <code>meanflow/</code>)의 목적 함수를 분해하고 <strong>한 매개변수 α로 같은 가족 안에 Shortcut, MeanFlow, 이산·연속 일관성 훈련을 모두 넣은</strong> 것이 기여입니다.</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>대표</th>
+<th>대상</th>
+<th>일관성의 출처</th>
+<th>α-Flow와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>순간 속도</td>
+<td>Flow Matching, rectified flow(<code>sd3_rectified_flow/</code>)</td>
+<td>$v(z,t)$</td>
+<td>없음(다스텝 적분)</td>
+<td>$\alpha=1$이면 $L_{TFM}$(r 입력이 붙은 flow matching, 식 7)</td>
+</tr>
+<tr>
+<td>증류</td>
+<td>Progressive Distillation, DMD, ADD</td>
+<td>학생</td>
+<td>교사</td>
+<td>비교 대상 아님(처음부터 학습 계열과 다름)</td>
+</tr>
+<tr>
+<td>일관성 모델</td>
+<td>CM, iCT, ECT, sCT(식 2, 3)</td>
+<td>$f(z_t,t)\to x$</td>
+<td>학습 중 인접 시각</td>
+<td>정리 1: $r\equiv0$, $z_0$ 매개화에서 이산 CT는 $L_{\alpha=\Delta t/t}$(가중 $1/(t\Delta t)$), 연속 CT는 $\alpha\to0$</td>
+</tr>
+<tr>
+<td>두 시간 변수</td>
+<td>CTM, Shortcut(식 4), IMM</td>
+<td>$u(z,r,t)$</td>
+<td>학습 중 자기 일관성</td>
+<td>Shortcut은 $\alpha=\tfrac12$이고 $\tilde v=u_{\theta^-}(z_t,s,t)$</td>
+</tr>
+<tr>
+<td>평균 속도</td>
+<td><strong>MeanFlow</strong>(식 5)</td>
+<td>$u(z,r,t)$</td>
+<td>정답 장의 항등식 $u=v-(t-r)\frac{du}{dt}$ (JVP)</td>
+<td>$\alpha\to0$ 극한(기울기 수준)</td>
+</tr>
+<tr>
+<td>혼합</td>
+<td>Consistency-FM, FACM, SplitMeanFlow, TiM</td>
+<td></td>
+<td>속도 일관성, 구간 분할 등</td>
+<td>표 1에서 FACM과 직접 비교</td>
+</tr>
+<tr>
+<td><strong>α-Flow</strong></td>
+<td>이 논문</td>
+<td>$u(z,r,t)$</td>
+<td>$\alpha$ 커리큘럼으로 TFM → MeanFlow</td>
+<td>분해와 가족 정의</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>구성 요소별 출처:</strong> 분해 식 6은 MeanFlow 식 5를 전개한 대수입니다(새 항등식이 아니라 관점의 전환). 이산 일관성 목표는 CT/Shortcut에서 왔습니다. 커리큘럼의 &quot;FM 사전학습 후 일관성 학습&quot;은 일관성 모델에서 확산 모델 초기화를 쓰는 관행(논문이 ECT, Geng 외 2025b를 인용, §4.2)과 같은 구조라고 논문이 인정합니다. 적응 가중은 MeanFlow 가중의 α 변형입니다. 새로운 것은 (i) $L_\alpha$로 한 가족으로 묶은 것, (ii) 커리큘럼을 MeanFlow에 적용해 경계 비율을 낮춘 것, (iii) 기울기 코사인 진단입니다.</li>
+<li><strong>같은 문제를 다룬 이후 연구(원문 미확인, 제목만):</strong> reading_list가 가리키는 <code>Decoupled MeanFlow</code>(176)는 학습된 flow 모델을 구조 변경 없이 flow map으로 바꾸는 접근이라, α-Flow의 &quot;FM 사전학습 → MeanFlow&quot; 커리큘럼의 사후 변환 버전으로 볼 수 있습니다. 이 분석 시점에 <code>decoupled_meanflow/</code>는 아직 완성되지 않아 읽지 않았습니다. ICLR 2026 목록에는 MeanFlow 계열 논문이 여럿 있습니다(CMT, RMFlow, Mean Flow Policy ...; 제목만 확인).</li>
+</ul>
+<h2>2. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>meanflow/</code></td>
+<td>이 논문의 직접 선행. 식 6·8의 해석적 검산, 한 스텝 오일러가 평균 한 점이 되는 점, 목표 반복이 수축이 아닌 점, 시드 잡음 점검표. 이 분석의 <code>03</code> §1·§3이 같은 방법(닫힌 식 가우시안 장)으로 α-Flow의 분해와 기울기 코사인을 점검</td>
+</tr>
+<tr>
+<td><code>sd3_rectified_flow/</code></td>
+<td>로짓 정규 시간 표집(α-Flow의 $(r,t)$ 표집이 같은 로짓 정규(−0.4, 1.0)를 씀), flow matching의 기본 틀</td>
+</tr>
+<tr>
+<td><code>csfm_flow_source/</code></td>
+<td>같은 묶음의 flow 계열 검증. 표본 오차 점검 방식(시드 1개 가정 SD로 z 계산)을 공유</td>
+</tr>
+<tr>
+<td><code>ddim/</code>, <code>ddpm/</code>, <code>classifier_free_guidance/</code></td>
+<td>CFG를 목표에 넣는 방식(식 $\tilde v=wv+\kappa u_c+(1-w-\kappa)u_\varnothing$)의 출처 맥락</td>
+</tr>
+<tr>
+<td><code>dinov2/</code></td>
+<td>FDD(DINOv2 특징의 Fréchet 거리)의 특징 추출기</td>
+</tr>
+</tbody>
+</table>
+<h2>3. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값 (2026-12-26 <code>gh api</code> 확인)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>snap-research/alphaflow</code> (PyTorch)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td><code>LICENSE.txt</code>는 &quot;Snap Inc. Non-Commercial License&quot;(연구 목적 비상업, 재배포 시 라이선스 전문 유지). GitHub 표시는 NOASSERTION</td>
+</tr>
+<tr>
+<td>별 / 생성 / 마지막 push</td>
+<td>136 / 2025-10-22 / 2025-10-24</td>
+</tr>
+<tr>
+<td>분석한 커밋</td>
+<td><code>b0fef77d8bf16ac4257080c55542b3f6205a8d82</code> (2025-10-24), 클론 2.2 MB, 정적 읽기만</td>
+</tr>
+<tr>
+<td>체크포인트 (HF <code>snap-research/alphaflow</code>, 라이선스 <code>other</code>)</td>
+<td>B/2 계열 860.0 MB씩 4개(비CFG 2, CFG 2), XL/2 계열 3,041.9 MB씩 3개, SD-VAE <code>sd_vae_ft_ema.pt</code> 669.5 MB. 받지 않음</td>
+</tr>
+<tr>
+<td>평가</td>
+<td><code>scripts/generate.py</code>(시드 0–49,999, 시드별 <code>RandomState(s).choice(1000)</code> 클래스 → 무작위 클래스 방식), <code>scripts/evaluate.py</code>(FID, FDD, FCD)</td>
+</tr>
+<tr>
+<td>논문 README 표</td>
+<td>B/2 두 줄은 비CFG 절제 모델의 값(43.1/40.2)이고 &quot;B/2-cfg&quot; 줄과 링크가 뒤섞여 있음(<code>04</code> D8)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 식 검산, 표 재계산, 통계 점검</h1>
+<p>계산은 모두 CPU 한 스레드, 실행마다 수 초, 최대 메모리 13 MB입니다(메모리 1 GB 상한 감시 아래 실행). 학습, 시뮬레이션, 모델 추론, 설치, 공식 코드 실행, 다운로드는 하지 않았습니다. 스크립트와 결과: <code>derivation_check.py → derivation_results.json</code>(sympy), <code>gradient_cos_check.py → gradient_cos_results.json</code>(닫힌 식 장의 구적), <code>paper_tables.py → tables_results.json</code>(표 재계산), <code>plot_figures.py</code>(그래프 4장).</p>
+<h2>1. 분해 식 6 (부록 D.1 식 9–11)</h2>
+<ul>
+<li>sympy로 3성분 벡터에서 $|u-v+\tau D|^2-(|u-v|^2+2\tau u!\cdot!D+C)$를 전개하면 <strong>0</strong>입니다($\tau=t-r$, $C=-2\tau v!\cdot!D+\tau^2|D|^2$). $u$에 대한 기울기(D는 stop-gradient)도 양변이 <strong>정확히 같습니다</strong>(<code>S1_identity_residual</code>, <code>S1_gradient_residual</code>). 식 6은 대수적으로 맞습니다.</li>
+<li>이 분해는 <strong>새 항등식이 아니라 제곱을 전개한 것</strong>입니다. 따라서 &quot;$L_{TFM}$과 $L_{TCc}$&quot;의 구분은 정의의 선택이고, 어느 항이 어느 쪽에 속하는지는 $v_t$를 어디서 떼느냐에 달려 있습니다(<code>04</code> C1).</li>
+<li>정류점($u=v-\tau D$)에서는 $a=u-v=-\tau D=-b$이므로 두 항의 기울기($2J^\top a$, $2J^\top b$)가 <strong>같은 $J$에 대해 정확히 반대 방향</strong>입니다(<code>S1_at_stationary_a_plus_b</code> = 0). 아래 §3에서 이것이 그림 2a의 해석에 미치는 영향을 봅니다.</li>
+</ul>
+<h2>2. 정리 1 (부록 D.2)</h2>
+<p><code>derivation_check.py</code>의 sympy 결과입니다. 테일러 전개 $u_{\theta^-}(z_s,r,s)=u-\alpha\tau D+\tfrac12\alpha^2\tau^2H$ ($D=\frac{du}{dt}$, $s=t-\alpha\tau$, $z_s=z_t-\alpha\tau v$)를 썼습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$\alpha=1$ → $L_{TFM}$</td>
+<td>목표 $-,v_t$ = 0. 맞음</td>
+</tr>
+<tr>
+<td>$\alpha=\tfrac12$, Shortcut</td>
+<td>가중 $\alpha^{-1}=2$이므로 $L_{SC}=\tfrac12L_\alpha$. 논문 서술과 같음</td>
+</tr>
+<tr>
+<td>$\alpha\to0$ 값</td>
+<td>$L_\alpha=\alpha,|u-v+\tau D|^2+O(\alpha^2)$, 즉 $L_\alpha/\alpha\to L_{MF}$ (부록 G.2의 &quot;$\lim L_\alpha=\alpha L_{MF}$&quot;와 일치)</td>
+</tr>
+<tr>
+<td>$\alpha\to0$ 기울기</td>
+<td>$\frac{2}{\alpha}\cdot(u-\text{target})\to 2(u-v+\tau D)$ = $\nabla_u L_{MF}$ (sympy가 극한을 정확히 확인). 1차 보정은 $-\alpha[,2\tau D+\tau^2H,]$ 꼴이라 <strong>정리의 등식은 극한에서만</strong> 성립</td>
+</tr>
+<tr>
+<td>이산 CT(식 14), $r=0$, $z_0$ 매개화, $\alpha=\Delta t/t$</td>
+<td>잔차가 정확히 $(f^-<em>s-f_t)/t$ → $L</em>\alpha=|f-f^-|^2/(t\Delta t)$. <strong>정확한 등식</strong>(근사 아님). 단, 정리 1의 본문 &quot;$L_{CTd}=L_{\alpha=\delta}$&quot;는 가중 $1/(t\Delta t)$와 $\alpha=\Delta t/t$를 생략한 서술이고 증명(D.2)에는 둘 다 있음</td>
+</tr>
+<tr>
+<td>연속 CT</td>
+<td>$\nabla L_{CTc}$는 $L_{MF}$ 기울기에 가중 $1/t$를 붙인 것(D.2 식 16). 정리 본문에는 가중이 없음</td>
+</tr>
+<tr>
+<td><strong>정의 1의 부호</strong></td>
+<td>$z_s=z_t+(t-s)\tilde v$는 직선 경로 위의 점이 아님(잔차 $2(t-s)(\epsilon-x)$). 알고리즘 1의 $z_s=z_t-(t-s)v$가 맞음(<code>S3_*</code>). 오탈자</td>
+</tr>
+</tbody>
+</table>
+<p>결론: 통합 정리의 세 항목과 CT 항목은 <strong>올바르고</strong>, 서술이 가중과 $\alpha$ 값을 생략한 곳이 있습니다. 정리의 실제 내용은 &quot;MeanFlow는 $\alpha\to0$ 극한의 기울기 일치&quot;이고 값이 같다는 뜻이 아닙니다.</p>
+<h2>3. 그림 2a &quot;기울기가 강한 음의 상관&quot;이 무엇을 말하는가</h2>
+<p>논문은 $\cos(\nabla L_{TFM},\nabla L_{TCc})&lt;-0.4$를 &quot;최적화 충돌, 느린 수렴&quot;의 증거로 씁니다(§3.2, A2). 이것을 닫힌 식 장에서 점검했습니다(<code>gradient_cos_check.py</code>).</p>
+<p><strong>설정.</strong> 1차원 가우시안 자료 $x\sim N(0.7,0.4^2)$, $z_t=(1-t)x+t\epsilon$. 주변 속도 $v(z,t)$, 정확한 평균 속도 $u^<em>(z,r,t)$(흐름 사상은 닫힌 식), $D=v,\partial_zu+\partial_tu$가 모두 닫힌 식입니다(항등식 $u^</em>=v-\tau D$의 격자 잔차 2.2e-16). 표 형태(비매개) 모델의 점별 기울기는 TFM이 $a=u_\theta-v$, TCc가 $b=\tau D(u_\theta)$에 비례하고(같은 $J$), $\cos=\langle a,b\rangle_p/(|a|_p|b|_p)$입니다. 측도 $p$는 $r&lt;t$의 로짓정규(−0.4, 1.0) 최댓값·최솟값 쌍과 $z\mid t$의 가우시안이고, 격자 160×160과 Gauss–Hermite 40점으로 <strong>구적</strong>했습니다(무작위 표본 없음).</p>
+<table>
+<thead>
+<tr>
+<th>모델 $u_\theta$</th>
+<th>cos</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$u^*$ (MeanFlow 최적)</td>
+<td>−1.0000</td>
+<td>$a=-b$ 정확히</td>
+</tr>
+<tr>
+<td>$(1-\lambda)u^*+\lambda v$, $\lambda=0.1,0.5,0.9,0.99$</td>
+<td>−0.9995, −0.9886, −0.9687, −0.9636</td>
+<td>순간 속도(FM 해)로 갈수록 $|a|$는 0으로 가지만 방향은 반대</td>
+</tr>
+<tr>
+<td>$\mu u^*$, $\mu=0.5, 0.8, 0.9, 1.1, 1.25, 1.5$</td>
+<td>−0.69, −0.85, −0.94, −0.85, −0.33, +0.08</td>
+<td>최적에서 멀어질수록 약해지고 부호가 바뀜</td>
+</tr>
+</tbody>
+</table>
+<p><strong>읽는 법.</strong></p>
+<ol>
+<li>이 장난감에서 <strong>평균 기울기의 코사인은 거의 모든 중간 상태에서 −0.96 이하</strong>입니다. 두 항의 기울기가 반대를 향하는 것은 구조적입니다: TFM은 $u$를 $v$ 쪽으로(잔차 $a=u-v$), TCc는 $u$를 $-\tau D$ 방향으로 밉니다. 그리고 $u^<em>-v=-\tau D$이므로 **$v$와 $u^</em>$ 사이의 어느 $u$에서도 두 잔차는 거의 반평행**입니다. 그림 2a의 −0.4 ~ −0.9는 이 예상과 같은 부호이고, 값이 −1보다 높은 것은 미니배치 기울기의 잡음(조건부 분산 $\mathrm{Var}(v_t|z_t)$가 TFM 기울기에 더해짐)과 네트워크 매개화($J$가 다름) 때문일 수 있습니다.</li>
+<li>따라서 <strong>&quot;강한 음의 상관&quot;은 MeanFlow 목적의 분해가 만드는 거의 항등적인 성질</strong>이고, 그 자체로 &quot;최적화가 충돌해 수렴이 느리다&quot;를 보이지 않습니다. 충돌의 증거가 되려면 (i) 다른 분해(같은 합을 다르게 쪼갠 것)나 (ii) 학습 초기 상태에서의 기준 코사인, (iii) 충돌을 줄이는 개입으로 수렴 속도가 바뀌는 인과 실험이 필요합니다. 논문은 (iii)을 커리큘럼 결과(표 2a)로 대신하는데, 이 결과에는 다른 설명이 있습니다(§9).</li>
+<li>$\cos(\nabla L_{FM'},\nabla L_{TCc})$가 더 높다(A3)는 것은 두 기울기가 <strong>서로 다른 표본</strong>($r=t$ 대 $r&lt;t$)에서 나오고 $r=t$에서 $\tau=0$이라 TCc 기여가 0이기 때문에 생기는 성질일 수 있습니다(그림 2a의 보라 곡선은 ±0.8 사이를 크게 진동). 같은 배치에서 계산했어도 $r$ 입력 사이의 일반화를 통해서만 상호작용합니다.</li>
+<li>한계: 1차원 가우시안과 표 형태 모델의 평균 기울기라서 실제 DiT의 $J$, 배치 잡음, CFG 목표는 들어 있지 않습니다. 그림 2의 곡선은 B/2 비CFG 한 모델이고 $\cos$ 값은 1000회 반복의 평균이며 띠는 5–95% 분위수입니다(표준오차가 아님, 부록 E).</li>
+</ol>
+<p>그림: <code>report/figures/own_cos.png</code>.</p>
+<h2>4. 적응 가중 (부록 G.2)</h2>
+<ul>
+<li>유도: $L_\alpha\to\alpha L_{MF}$이므로 $L_{MF}\approx L_\alpha/\alpha$, 가중 $\omega=1/(L_\alpha/\alpha+c)$. 정확히는 $=\alpha/(L_\alpha+\alpha c)$인데 논문은 이를 $\alpha/(|\Delta|^2+c)$로 씁니다. $c\to\alpha c$로 바꾼 것이라 $L_\alpha\gg c$일 때만 같습니다. 비율 $(L+\alpha c)/(L+c)$는 $L=10^{-3}$, $\alpha=0.005$에서 0.50, $L=10^{-2}$에서 0.91입니다(<code>S4_exact_vs_paper_weight</code>).</li>
+<li>정의가 모호합니다. $L_\alpha$를 식 8의 $\alpha^{-1}|\cdot|^2$로 읽으면 $\alpha/(L_\alpha+c)=\alpha^2/(|\cdot|^2+\alpha c)$이고, $|\Delta|^2$를 잔차 제곱으로 읽으면 $\alpha/(|\Delta|^2+c)$입니다. 공식 코드는 후자(원소 평균 제곱 오차, $\alpha^{-1}$ 없음)입니다(<code>04</code> D2, D3).</li>
+<li>코드의 크기 영역(정적 추정): 이산 표본의 $|\Delta|^2\approx\alpha^2R^2$ ($R^2$: MeanFlow 잔차의 원소 평균 제곱, 로그 없어 가정값 0.01–1)이면 $\alpha\le0.03$에서는 $R^2\le1$일 때 항상, $\alpha=0.1$에서는 $R^2&lt;0.1$일 때 $\alpha^2R^2&lt;c=10^{-3}$이 되어 <strong>적응 가중이 거의 $\alpha/c$ 상수로 고정</strong>될 수 있습니다(<code>S4_code_regime</code>). Adam이 전체 크기를 정규화하므로 영향은 단계별 상대 가중에 있습니다. 표 5b(52.2 → 49.7)가 이 가중 선택의 효과를 보이지만 단일 실행이고, 유도의 설명과 코드의 동작이 같은지는 확인되지 않았습니다.</li>
+</ul>
+<h2>5. 표 재계산과 불일치</h2>
+<h3>5.1 표 1의 상대 개선율 (<code>S1_table1_relative</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>재계산</th>
+<th>논문 서술</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>XL/2 1-NFE FID, MeanFlow 대비</td>
+<td>15.0% (3.47 → 2.95)</td>
+<td>15%</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>XL/2 1-NFE FDD</td>
+<td>11.4%</td>
+<td>12%</td>
+<td>올림(11%가 맞음)</td>
+</tr>
+<tr>
+<td>XL/2 FID, FACM-XL/2 대비</td>
+<td><strong>69.1%는 120×2 행(9.54), 같은 240 에폭 행(240×2, 6.59)은 55.2%</strong></td>
+<td>&quot;240 에폭 기준 70%&quot;</td>
+<td>표의 120 에폭 행과 비교한 수치</td>
+</tr>
+<tr>
+<td>XL/2 FDD, FACM 대비</td>
+<td>59.9%(120×2), <strong>49.8%(240×2)</strong></td>
+<td>60%</td>
+<td>같은 이유</td>
+</tr>
+<tr>
+<td>XL/2 2-NFE FID</td>
+<td>4.9% (2.46 → 2.34), FDD 2.8%</td>
+<td>(서술 없음)</td>
+<td>작음</td>
+</tr>
+<tr>
+<td>XL/2+ 에폭</td>
+<td>$(240+60)/(800+250\times2)=23.1%$</td>
+<td>23%</td>
+<td>일치. FACM 에폭이 $\times2$ 비용이면 16.7%</td>
+</tr>
+<tr>
+<td>B/2 1-NFE FID / 2-NFE FID / 2-NFE FDD</td>
+<td>10.6% / 3.1% / 0.13%</td>
+<td>(서술 없음)</td>
+<td>2-NFE FDD는 차이 없음</td>
+</tr>
+</tbody>
+</table>
+<h3>5.2 표 사이 불일치 (<code>S2_inconsistencies</code>)</h3>
+<ol>
+<li><strong>표 1 대 표 6, α-Flow-XL/2 2-NFE FID:</strong> 2.34(표 1, 그림 1, README) 대 2.32(표 6, 같은 &quot;무작위 클래스&quot; 행). 0.02 차이입니다.</li>
+<li><strong>표 2b의 50% 행:</strong> 상수 일정 행이 <code>43.9 / 844.1 / 42.1 / 836.3</code>로 25% 행(<code>44.4 / 844.1 / 42.1 / 836.3</code>)과 <strong>세 값(FDD 1-NFE, FID·FDD 2-NFE)이 같습니다.</strong> 복사 오류일 가능성이 있고, 본문은 이 행을 쓰지 않습니다.</li>
+<li><strong>표 5c 대 5d:</strong> α=0.005의 FID가 46.2(5c)와 45.6(5d)로 다릅니다. 5d &quot;MeanFlow&quot; 43.3과 표 2a 상수 α=0 행 44.4도 다릅니다(5d는 200K FM 사전학습 뒤 200K 미세조정이라 설정이 다름, 설정 차이로 설명 가능).</li>
+<li><strong>그림 4 대 본문(§5.2):</strong> 본문은 일관성 샘플링의 최고 FID를 &quot;α-Flow-XL/2 2.09(중간 시각 0.4), XL/2+ 2.28(0.45)&quot;라고 쓰지만 그림 4에서 더 낮은 곡선은 XL/2+(약 2.1)이고 XL/2는 약 2.3입니다. <strong>두 모델의 값이 바뀐 것으로 보입니다</strong>(그림 판독, 근사).</li>
+<li><strong>본문 §5.2 대 부록 C:</strong> 본문은 &quot;일관성 샘플링이 XL 모델에서 낫다&quot;고 하는데 부록 C는 &quot;일관성 샘플링이 기대한 개선을 주지 않았고 최적 중간 시각이 일관되게 ≈0.5(= MeanFlow 기본값)&quot;라고 씁니다.</li>
+<li><strong>MeanFlow-XL/2+ 비교(부록 표 4 대 표 1):</strong> MeanFlow-XL/2+ (3.06, 2.16)는 <strong>ImageNet 라벨 분포로 뽑은 라벨</strong>이고 α-Flow-XL/2+ (2.58, 2.15)는 <strong>균등 무작위 라벨</strong>입니다(부록 G.1 본문이 &quot;라벨 분포 샘플링이 보통 FID를 낮춘다&quot;고 밝힘). MeanFlow 쪽이 유리한 프로토콜이므로 1-NFE 이득은 과소평가되었을 수 있고, 2-NFE 차이 0.01은 무의미합니다.</li>
+<li><strong>표 3의 열 정렬:</strong> 텍스트 추출에서 $k_s,k_e$ 열이 어긋나 읽히지만 공식 config와 대조하면 B/2 CFG(0→1.2M), XL/2(600K→1M)로 맞습니다(<code>04</code> K5).</li>
+</ol>
+<h2>6. 시드·구간이 없는 표의 구별 가능성 (<code>S3</code>, <code>S4</code>)</h2>
+<p><strong>논문에는 학습 시드 반복도 FID 신뢰구간도 없습니다</strong>(표 1–6 모두 단일 실행, 50,000 샘플 한 번). 모든 표본에 같은 시드 0–49,999와 클래스 추첨이 쓰이므로(<code>04</code> K6) 클래스 추첨 잡음은 모델 사이에서 같은 값을 공유해 짝지어집니다(상대 비교에는 유리, 절대 FID 크기에는 그대로).</p>
+<ul>
+<li><strong>경험적 규모:</strong> 표 4는 같은 모델을 배치 크기만 바꿔 미세조정한 5개 실행입니다. 1-NFE FID 표준편차 0.096(평균 3.13, 범위 0.24), 2-NFE 0.079(평균 2.19)입니다. 시드 반복이 아니라 설정 변화(그리고 추세)가 섞여 있어 정확한 시드 SD는 아니지만 &quot;같은 평가에서 학습 실행 사이의 크기&quot;를 가늠하는 값으로 씁니다.</li>
+<li><strong>가정:</strong> 실행당 SD를 XL 0.03–0.09, B/2 0.05–0.15, FID ≈ 40 영역에서 변동계수 1–3%로 둡니다(외부 지식 기반 가정). $z=\Delta/(\sqrt2,\mathrm{SD})$.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차</th>
+<th>$z$ (낮은/중간/높은 SD 가정)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>XL/2 1-NFE, 3.47 → 2.95</td>
+<td>0.52</td>
+<td>12.3 / 6.1 / 4.1</td>
+<td><strong>견고</strong></td>
+</tr>
+<tr>
+<td>XL/2+ 1-NFE, 3.06 → 2.58</td>
+<td>0.48</td>
+<td>11.3 / 5.7 / 3.8</td>
+<td>견고(프로토콜 차이는 MeanFlow에 유리, §5.2-6)</td>
+</tr>
+<tr>
+<td>B/2 1-NFE, 6.04 → 5.40</td>
+<td>0.64</td>
+<td>9.1 / 4.5 / 3.0</td>
+<td>견고</td>
+</tr>
+<tr>
+<td>XL/2 2-NFE, 2.46 → 2.34</td>
+<td>0.12</td>
+<td>2.8 / 1.4 / 0.9</td>
+<td><strong>가정 의존, 중간 SD에서 구별 안 됨</strong></td>
+</tr>
+<tr>
+<td>B/2 2-NFE, 5.17 → 5.01</td>
+<td>0.16</td>
+<td>2.3 / 1.1 / 0.8</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td>XL/2+ 2-NFE, 2.16 → 2.15</td>
+<td>0.01</td>
+<td>0.2 / 0.1 / 0.1</td>
+<td><strong>차이 없음</strong></td>
+</tr>
+<tr>
+<td>표 2a: Sigmoid150K→250K 대 상수, 44.4 → 41.3</td>
+<td>3.1</td>
+<td>5.5 / 2.7 / 1.8</td>
+<td>대체로 견고</td>
+</tr>
+<tr>
+<td>표 2a: Sigmoid0K→400K 대 즉시 전환, 41.4 → 40.0</td>
+<td>1.4</td>
+<td>2.5 / 1.2 / 0.8</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td>표 2a: Sigmoid150K→250K 대 즉시 전환, 41.4 → 41.3</td>
+<td>0.1</td>
+<td>0.2 / 0.1 / 0.1</td>
+<td><strong>차이 없음</strong></td>
+</tr>
+<tr>
+<td>표 5c: α=5e-3 대 2e-3, 46.2 vs 50.3</td>
+<td>4.1</td>
+<td>7.3 / 3.6 / 2.4</td>
+<td>견고</td>
+</tr>
+<tr>
+<td>표 5b: 도출 가중 대 MeanFlow 가중, 52.2 → 49.7</td>
+<td>2.5</td>
+<td>3.5 / 1.8 / 1.2</td>
+<td>가정 의존</td>
+</tr>
+</tbody>
+</table>
+<p>그림: <code>report/figures/own_distinguish.png</code>(z=2가 되는 변동계수). 요약: <strong>1-NFE 개선(약 15%)은 시드 잡음 위에 있고, 2-NFE 개선과 전환 일정의 세부는 구별되지 않습니다.</strong></p>
+<h2>7. 균형 클래스 FID와 평가 방식 (부록 I, 표 6)</h2>
+<ul>
+<li>균형 표본은 FID를 <strong>4–9% 낮추고</strong>(1-NFE 4.0–5.4%, 2-NFE 6.9–9.3%) FDD는 0.8–2.4%, FCD는 0.4–2.1%만 낮춥니다. 논문의 &quot;최대 10%&quot; 서술과 같습니다.</li>
+<li>α-Flow-XL/2의 MeanFlow 대비 개선(재계산): 1-NFE FID 15.0%(무작위) 대 15.6%(균형), 1-NFE FDD 11.4% 대 11.2%, 1-NFE FCD 7.4% 대 7.2%, <strong>2-NFE FID 5.7% 대 4.4%</strong>, 2-NFE FDD 2.8% 대 2.7%, <strong>2-NFE FCD −0.8% 대 −0.4%</strong>(α-Flow가 약간 나쁨). 1-NFE 이득은 지표와 방식에 걸쳐 유지되고 2-NFE 이득은 FID에서만 보이며 FCD에서는 없습니다(그림 <code>own_balanced.png</code>).</li>
+<li>논문 표 1은 FACM과의 비교에서 **균형 클래스 FID†**를 따로 쓰므로(FACM 2.07 ↔ α-Flow 1.95), 같은 방식끼리 비교한 것입니다.</li>
+<li><strong>중간 시각 선택:</strong> 2-NFE 중간 시각은 모델마다 정했습니다(XL/2 0.55, XL/2+ 0.5, MeanFlow 0.5; 부록 표 3, <code>04</code> K6). 본문에 따르면 MeanFlow의 ODE 샘플링 최고 FID는 0.35에서 2.39(그림 4)인데 표 1은 기본 0.5의 2.46을 씁니다. α-Flow 쪽은 FID와 FDD를 함께 보고 고른 시각입니다. <strong>기준선이 같은 방식으로 조율되지 않았고, 선택이 같은 50,000 샘플 평가 위에서 이루어졌습니다.</strong> 조율된 MeanFlow(2.39)로 비교하면 XL/2의 2-NFE 이득이 0.12에서 약 0.05–0.11 수준(그림 판독)으로 줄어 노이즈 안입니다.</li>
+</ul>
+<h2>8. 계산량</h2>
+<h3>8.1 파라미터와 FLOPs (부록 표 3)</h3>
+<p>DiT 블록 파라미터 $18d^2$(주의 $4d^2$ + MLP $8d^2$ + adaLN $6d^2$)에 시간·라벨 임베딩(MeanFlow는 $r$ 임베딩 하나 추가)과 최종층을 더해 계산하면 B/2 131.1M(논문 131M), XL/2 676.4M(676M)입니다. 토큰 256개, 블록당 $12Nd^2+2N^2d$ MAC으로 B/2 23.0G(논문 23.1), XL/2 118.4G(논문 119.0)입니다. 표의 FLOPs 열은 곱셈-누산 수와 같은 규모입니다(DiT 관례). 두 값 모두 0.5% 안에서 일치하고 <code>meanflow/</code>에서 본 표 4식 오타는 이 표에 없습니다.</p>
+<h3>8.2 에폭 산술</h3>
+<p>1.2M 스텝 × 배치 256 = 307M 표본 = 239.8 에폭(논문 240), XL/2+ 미세조정 75K × 1024 = 76.8M = 59.9 에폭(60), B/2 비CFG 400K × 256 = 79.9 에폭(80). 일치합니다.</p>
+<h3>8.3 학습 비용 모델 (가정, 측정 아님)</h3>
+<p>공식 코드 정적 읽기에서 비용 규칙을 뽑았습니다(전방 $F$, 역전파 $2F$, JVP 2–3$F$는 $r&lt;t$ 표본에만, CFG 목표 전방 2회는 배치 전체, 이산 전환 구간은 $u(z_s,r,s)$ 전방 1회 추가).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>표본당 비용($F$ 단위)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$r=t$ 또는 $\alpha=1$ (CFG XL)</td>
+<td>5</td>
+</tr>
+<tr>
+<td>$0&lt;\alpha&lt;1$, $r&lt;t$</td>
+<td>6</td>
+</tr>
+<tr>
+<td>$\alpha=0$ (MeanFlow), $r&lt;t$</td>
+<td>5 + JVP = 7–8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>XL/2 CFG, 경계 비율 0.5, 스케줄 600K→1M: 평균 비용이 MeanFlow 6.0–6.5, α-Flow 5.33–5.46으로 <strong>α-Flow가 11–16% 쌉니다</strong>. B/2 비CFG(MeanFlow 75%, α-Flow 50%)는 3.50–3.75 대 3.49–3.64로 <strong>거의 같습니다</strong>(0–3%).</li>
+<li>논문 §1의 &quot;MeanFlow 계산의 75% 이상이 경계 사례 감독&quot;은 <strong>표본 비율</strong>입니다. 위 비용 규칙으로 계산 비중은 B/2 비CFG(75%)에서 60–64%, XL CFG(50%)에서 38–42%입니다.</li>
+<li>결론: 같은 에폭 비교는 α-Flow에 불리하거나 중립입니다(XL). 다만 <strong>실제 시간·메모리는 측정되어 있지 않습니다</strong>(JVP의 메모리와 속도는 구현에 달림). 비용 이득 주장(&quot;경계 비율을 낮춰 효율적&quot;)은 논문에 수치가 없고 이 모델의 가정에 의존합니다.</li>
+</ul>
+<h3>8.4 JVP 의존과 실효 스케줄</h3>
+<ul>
+<li>알고리즘 2와 공식 코드 <code>get_ratio</code>는 $10^{-15}$ 안에서 같은 α를 줍니다. 그런데 $\gamma=25$, $\eta=0.005$에서 α가 $(\eta,1-\eta)$에 있는 구간은 $[k_s,k_e]$ 길이의 <strong>약 42%뿐</strong>입니다($|{\rm progress}|&lt;\ln(199)/25=0.212$). 표 2a의 &quot;Sigmoid150K→250K&quot;는 실제로 178K까지 α=1, 222K부터 α=0입니다. XL/2(600K→1M, 총 1.2M)는 715K까지 α=1(59.6%), 885K부터 α=0(<strong>마지막 26%가 JVP가 필요한 순수 MeanFlow</strong>), 전환 구간은 14%입니다. 그림: <code>own_schedule.png</code>.</li>
+<li>표 5d: 고정 α=0.005의 이산 α-Flow(JVP 없음)는 FID 45.6으로 MeanFlow 43.3에 <strong>2.3 못 미칩니다</strong>(200K FM + 200K 미세조정, 단일 실행). 따라서 headline 결과는 &quot;연속 MeanFlow 단계가 필요&quot;한 커리큘럼이고, JVP를 완전히 피하는 학습은 이 논문에서 입증되지 않았습니다(논문 부록 B도 같은 말).</li>
+</ul>
+<h2>9. 이득의 출처: FM 사전학습인가 매끄러운 전환인가</h2>
+<p>표 2a(B/2 비CFG, 단일 실행, 1-NFE FID)에서 총 이득은 상수 α=0 44.4 → 40.0(Sigmoid0K→400K)입니다. <strong>즉시 전환 Sigmoid200K→200K(200K까지 $L_{TFM}$, 이후 MeanFlow)가 41.4로 이미 이득의 68%</strong>(1-NFE FID)를 냅니다(<code>S8_hard_switch_share_of_gain</code>; 2-NFE FID 66%, FDD 85%, 74%). 부드러운 전환(150K→250K, 41.3)은 즉시 전환과 구별되지 않고, 0→400K만 1.4 더 낮습니다($z$ = 2.5/1.2/0.8, §6). 본문의 &quot;길고 부드러운 전환이 낫다&quot;는 **한 점(0→400K)**이 떠받치고 있고 그 점은 실효 전환 폭이 170K 스텝으로 가장 넓지만 FM 사전학습이 가장 짧은 설정이기도 합니다(실효 α=1 구간 115K). FDD는 794.4(즉시) → 818.8(150→250) → 785.4(0→400)로 비단조입니다.</p>
+<p>해석: 이 이득의 대부분은 &quot;$r$-독립 최소해를 가진 $L_{TFM}$(= flow matching)으로 먼저 학습한 뒤 MeanFlow로 넘어간다&quot;는 <strong>FM 초기화 효과</strong>와 맞습니다. 일관성 모델에서 확산 모델 초기화가 도움이 된다는 기존 관찰(논문도 인용)과 같은 종류라서, α-Flow의 고유한 기여(매끄러운 α 경로)와 분리해 보려면 같은 총 스텝에서 {즉시 전환, 부드러운 전환}을 시드 3개 이상으로 반복해야 합니다.</p>
+<p>또한 표 2b: α-Flow는 경계 비율 25%에서 FID 최선(40.0)이고 MeanFlow는 75%에서 최선(43.1)이라 &quot;경계 감독 의존이 줄었다&quot;는 해석(A6)이 가능하지만, 두 방법의 최적 비율을 각각 찾은 것이고 FM 사전학습이 이미 $r=t$ 정보를 모델에 준 뒤라는 설명과 구별되지 않습니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조와 주장 검증</h1>
+<p>공식 PyTorch 코드 <code>snap-research/alphaflow</code>(커밋 <code>b0fef77</code>, 2025-10-24)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(2.2 MB, 실행·설치·체크포인트 다운로드 없음). 읽은 파일: <code>src/training/loss.py</code>의 <code>RecFlowLoss</code>·<code>AlphaFlowLoss</code>, <code>src/inference.py</code>(샘플러), <code>src/training/networks.py</code>(전처리), <code>scripts/generate.py</code>, <code>scripts/evaluate.sh</code>, <code>configs/loss/alphaflow.yaml</code>, <code>infra/experiments/experiments-alphaflow.yaml</code>. 모델 코드(<code>dit.py</code>)와 평가 지표 코드(<code>src/metrics/</code>)는 대조하지 않았습니다. 이 코드는 MeanFlow의 공식 JAX 코드가 아니라 <strong>저자들이 같은 코드 경로에 $\alpha=0$ 설정으로 구현한 MeanFlow</strong>이므로 표 1의 기준선 비교는 같은 코드·같은 평가 파이프라인 안에서 이루어진 것입니다(통제에는 유리, 공식 MeanFlow 수치와의 동일성은 별개).</p>
+<h2>A. 논문과 코드가 같은 것 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>식 8 목표 $\alpha v+(1-\alpha)u_{\theta^-}(z_s,r,s)$, $s=t-\alpha(t-r)$</td>
+<td><code>_compute_mean_velocity_d</code>: <code>x_t − dt·v</code>에서 $u$ 전방, <code>(dt·v + (t−dt−t_next)·u_next)/(t−t_next)</code></td>
+<td>일치. 정리하면 정확히 $\alpha v+(1-\alpha)u_{next}$</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>$z_s=z_t-(t-s)v$ (알고리즘 1, 정의 1의 부호는 오탈자)</td>
+<td><code>x_t_minus_dt = x_t − dt * velocity_cfg</code></td>
+<td>일치 (<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>$\alpha=0$: 식 11 목표 $v-(t-r),\mathrm{JVP}$, 접선 $(v,0,1)$</td>
+<td><code>_compute_mean_velocity_c</code>: <code>jvp(net, (x_t, t_next, t), (v_cfg, 0, 1))</code>, <code>u_tgt = v − (t−t_next)·dudt</code></td>
+<td>일치. JVP는 $r&lt;t$ 표본에만 계산, $r=t$는 목표가 $v$</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>목표는 stop-gradient, $u_{\theta^-}$에 EMA 없음</td>
+<td>목표 함수 둘 다 <code>@torch.no_grad()</code>, 현재 <code>net</code> 사용</td>
+<td>일치 (§4.2, 표 5a)</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>알고리즘 2 스케줄, $\gamma=25$, $\eta=5\times10^{-3}$, 표 3의 $k_s,k_e$</td>
+<td><code>get_ratio</code>의 <code>sigmoid</code>, config: B/2 비CFG 0→400K, B/2 CFG 0→1.2M, XL/2 600K→1M</td>
+<td>일치. 알고리즘 2와 <code>get_ratio</code>는 $2\times10^{-15}$ 안에서 같은 값(<code>03</code> §8.4)</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>평가: 50,000 샘플, 무작위 클래스, 2-NFE 설정</td>
+<td><code>generate.py</code>: 시드 0–49,999, 시드별 <code>RandomState(s).choice(1000)</code>. <code>evaluate.sh</code>: XL/2는 <code>custom_t_steps=[1,0.55,0]</code> + 일관성 샘플링, XL/2+는 일관성 샘플링 기본(0.5), B/2는 ODE</td>
+<td>일치(표 3의 중간 시각과 같음). 모든 모델이 같은 시드와 클래스 추첨</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>일관성 샘플링 $\hat x=z_t-t,u(z_t,0,t)$</td>
+<td><code>x_denoised = x_cur − t_cur·velocity</code> ($\sigma_{next}=0$)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>$(r,t)$ 표집: 로짓정규(−0.4, 1.0) 두 뽑기의 (max, min), 일부는 $r=t$</td>
+<td><code>sample_timesteps_mf</code>(<code>minmax</code>), <code>time_sampling_fm</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>CFG 목표 $wv+\kappa u_c+(1-w-\kappa)u_\varnothing$, XL/2 $w=0.2$, $\kappa=0.92$, 구간 [0,0.75]</td>
+<td><code>_compute_velocity_cfg</code>, XL config</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>샘플링 CFG 없음(목표에 포함, 1-NFE 유지)</td>
+<td><code>cfg.scale: 1.0</code>이 기본, README 명령은 설정하지 않음</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>B. 논문과 다른 것 (D)</h2>
+<p><strong>D1. 모든 학습 설정이 $\alpha=0$ JVP 단계로 끝납니다.</strong> <code>alphaflow-sigmoid-*</code> 세 설정 모두 <code>end_value: 0</code>이고 클램프 0.005 아래에서 $\alpha=0$입니다. 이산 전용(JVP 없음) 학습 설정은 config에 없습니다. 논문 부록 B의 한계 서술과 일치하며, &quot;JVP 불필요&quot; 이점이 실현되지 않는 증거입니다(<code>03</code> §8.4).</p>
+<p><strong>D2. 적응 가중의 $|\Delta|^2$는 원소 평균 제곱 오차입니다.</strong> <code>loss_unscaled = ((pred − target)**2).flatten(1).mean(1)</code>이고 SD-VAE 잠재는 4×32×32 = 4,096 원소라서 $c=10^{-3}$은 합 노름 기준으로 4,096배 작은 값에 해당합니다. 논문은 $|\Delta|_2^2$(합 노름)로 읽히는 표기를 씁니다. 같은 $c$ 값이 코드와 논문에서 다른 효과를 줍니다.</p>
+<p><strong>D3. 이산 표본의 손실에는 $\alpha^{-1}$가 없고 가중이 $\alpha/(\ell+c)$입니다.</strong> 코드: <code>weight_d = alpha / (loss_unscaled.detach() + 1e-3)</code>, 손실 = <code>weight × loss_unscaled</code>($\alpha^{-1}$ 인자 없음), 연속·$r=t$ 표본은 <code>1/(loss+1e-3)</code>. 정의 1의 $\alpha^{-1}$와 부록 G.2의 $\alpha/(|\Delta|^2+c)$를 합치면 $\alpha^{-1}\cdot\alpha=1$이 아니라 코드는 $\alpha$만 곱합니다. $|\Delta|^2\approx\alpha^2R^2$이면 $c$가 지배할 수 있습니다(<code>03</code> §4). 논문 서술이 이 결합을 명시하지 않습니다.</p>
+<p><strong>D4. 이산 목표를 $[-4,4]$로 자릅니다.</strong> <code>clamp_utgt: 4.0</code>이 <code>_compute_mean_velocity_d</code>의 목표에만 적용됩니다(연속 경로에는 없음). 논문에 없습니다. $v=\epsilon-x$의 원소가 4를 넘을 확률은 작지만 0이 아니고 CFG 목표($\omega=0.2$, $\kappa=0.92$는 ${}1-\omega-\kappa&lt;0$ 계수를 갖는 외삽)에서는 더 커질 수 있습니다.</p>
+<p><strong>D5. Algorithm 3의 일관성 샘플링 식이 코드와 다릅니다.</strong> 논문 의사코드는 <code>z = z − t_n·fn(...)</code> 다음 <code>z = z + t_m·randn</code>인데, 코드는 <code>x_next = (1 − t_next)·x_denoised + t_next·randn</code>입니다. 코드가 직선 경로 $z_{t_m}=(1-t_m)\hat x+t_m\epsilon$에 맞는 쪽입니다. 의사코드는 $(1-t_m)$ 인자를 빠뜨렸고 논문 §4.2·본문 서술은 영향이 없습니다.</p>
+<p><strong>D6. B/2 CFG 설정의 $\kappa$가 표 3과 다릅니다.</strong> 표 3은 B/2의 $w=1.0$, $\kappa=1.0$, 구간 [0,1.0]이고 config <code>alphaflow-latentspace-B-2-cfg-training</code>은 <code>omega: 1.0, kappa: 0.5</code>입니다. XL/2(0.2, 0.92, [0,0.75])는 일치합니다. B/2 체크포인트가 어느 설정으로 학습됐는지는 코드만으로 모릅니다.</p>
+<p><strong>D7. 경계 비율 설정이 기준선과 α-Flow에서 다릅니다.</strong> config: MeanFlow B/2 CFG $r=t$ 50%, XL/2 50%, 비CFG B/2 75%. α-Flow: B/2 CFG 25%, XL/2 50%, 비CFG B/2 50%(README 체크포인트 40.2) 또는 25%(표 2a의 40.0). 표 2b가 비CFG에서 비율 스윕을 보이지만 <strong>CFG B/2의 MeanFlow 기준선(6.04)이 25%에서도 시험되었는지는 없습니다.</strong> 또한 이 비율은 확률적 마스크가 아니라 <code>int(batch_size × ratio)</code> 개수로 정해지고 앞쪽 인덱스가 $r=t$ 표본입니다(<code>torch.cat([t_fm, t_mf])</code>). 자료 배치와 독립이라 편향은 없고 배치마다 비율이 정확히 고정됩니다.</p>
+<p><strong>D8. 레이블 드롭이 CFG 구간에 묶여 있습니다.</strong> <code>drop_mask = cfg_mask_idx &amp; label_drop_mask_idx</code>: 라벨 제거는 $t\in(t_{min},t_{max})$인 표본에서만 일어납니다. XL/2는 $t\ge0.75$의 표본에서 무조건 라벨이 학습되지 않습니다. 목표 계산이 $t&lt;0.75$에서만 무조건 예측을 쓰므로 영향은 없어 보이지만 논문에 없습니다. 또한 라벨 제거가 $r=t$ 마스크와 독립이라 공식 MeanFlow 코드의 D3 문제(<code>meanflow/</code> 04 D3: 제거된 표본이 항상 $r=t$)는 이 구현에는 없습니다.</p>
+<p><strong>D9. 코드 README의 B/2 표가 섞여 있습니다.</strong> &quot;MeanFlow-B/2&quot; 43.1/819.2/38.5/787.6과 &quot;α-Flow-B/2&quot; 40.2/781.0/37.1/775.0은 비CFG 절제 모델(표 2b의 75%·50% 행)의 값이고, &quot;MeanFlow-B/2-cfg&quot; 행의 링크가 <code>alphaflow-B-2-cfg.pt</code>로 α-Flow의 체크포인트를 가리킵니다(올바른 파일은 <code>meanflow-B-2-cfg.pt</code>). 평가 스크립트 <code>evaluate.sh</code>의 파일 이름은 맞습니다.</p>
+<p><strong>D10. 기본 설정의 <code>sigma_noise</code>가 2.0입니다.</strong> <code>configs/sampling/recflow.yaml</code>의 기본값이 2.0이고 논문 설정(1.0)은 실험 yaml과 README 명령에서 덮어씁니다. 기본값으로 돌리면 다른 모델이 됩니다.</p>
+<p><strong>D11. 이 저장소는 학습·평가 로그나 결과 파일을 공개하지 않았습니다.</strong> 그림 2의 코사인 측정을 낸 코드는 없습니다(<code>compute_decomposed_loss</code> 인자가 <code>forward</code>에 있으나 본문에서 쓰이지 않음, <code>trajectory_FM</code>/<code>trajectory_consistency</code> 진단값은 계산하지만 그래디언트 코사인은 없음). 진단식 <code>loss_tcc = 2(v−target)·u_pred</code>는 $\alpha=0$ 목표($v-\tau D$)에서만 식 6의 $L_{TCc}$와 같은 뜻입니다. 그림 2는 따라서 코드로 재현할 수 없습니다.</p>
+<h2>C. 주장 검증 (C1–C11)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>결과</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>MeanFlow 손실은 $L_{TFM}+L_{TCc}$로 분해된다</td>
+<td><strong>지지(대수)</strong>. 단 제곱 전개이고 분해는 선택임</td>
+<td><code>03</code> §1: sympy 잔차 0</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>두 기울기의 강한 음의 상관이 최적화 충돌·느린 수렴을 보인다</td>
+<td><strong>증거로는 약함</strong></td>
+<td>닫힌 식 장에서 정류점에서 정확히 −1, 중간 상태 대부분 ≤ −0.96. 구조적 성질 (<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>$L_{FM'}$이 $L_{TFM}$의 대리이고 $L_{TCc}$와 덜 충돌한다</td>
+<td><strong>약함</strong>. $r=t$ 표본은 $\tau=0$이라 TCc에 기여 없음, 다른 표본의 기울기 비교</td>
+<td><code>03</code> §3-3</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>$L_\alpha$가 TFM, Shortcut, MeanFlow, 이산·연속 CT를 통합한다</td>
+<td><strong>지지</strong>. 등식은 극한/가중 조건에서 정확, 서술이 가중·α 값을 생략, 정의 1 부호 오탈자</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>α-Flow가 같은 에폭에서 MeanFlow보다 1-NFE FID가 낫다</td>
+<td><strong>지지</strong>(15%, 단일 실행이나 규모가 큼, $z$ ≥ 4). 2-NFE(4.9%, XL/2+는 0.01)는 <strong>구별 안 됨</strong></td>
+<td><code>03</code> §5·§6</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>매끄러운 α 전환이 이득의 원천이다</td>
+<td><strong>분리되지 않음</strong>. 즉시 전환(FM 사전학습 후 MeanFlow)이 이득의 66–85%</td>
+<td><code>03</code> §9</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>경계 사례 의존을 줄여 더 효율적이다</td>
+<td><strong>수치 없음</strong>. 비용 모델로 XL/2 11–16% 저렴, B/2 0–3%(가정)</td>
+<td><code>03</code> §8.3</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>XL/2+가 vanilla DiT 처음부터 학습 모델의 새 최고(1-NFE 2.58, 2-NFE 2.15)</td>
+<td><strong>1-NFE는 지지, 2-NFE는 약함</strong>. 2.15는 MeanFlow-XL/2+ 재현 2.16, 원 MeanFlow 2.20과 구별 안 됨. FACM은 같은 에폭 행(240×2)과 비교하면 이득이 55%(논문 70%)</td>
+<td><code>03</code> §5.1, §6</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>도출한 가중 $\alpha/(|\Delta|^2+c)$가 더 낫다</td>
+<td><strong>정의 모호, 단일 실행</strong>. 정확한 유도는 $\alpha/(L+\alpha c)$</td>
+<td><code>03</code> §4, 표 5b</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>큰 모델에서 일관성 샘플링이 ODE 샘플링보다 낫다</td>
+<td><strong>내부 모순</strong>. 본문 대 부록 C, 본문 숫자와 그림 4가 바뀐 것으로 보임, 기준선은 조율 안 됨</td>
+<td><code>03</code> §5.2-4·5, §7</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>이산 목적으로 JVP 없이 학습할 수 있다</td>
+<td><strong>입증 안 됨</strong>. 고정 α=0.005 FID 45.6 대 MeanFlow 43.3, 모든 학습 설정이 α=0 단계로 끝남</td>
+<td><code>03</code> §8.4, D1</td>
+</tr>
+</tbody>
+</table>
+<h2>D. 코드로 확인하지 못한 것</h2>
+<ul>
+<li>평가 지표 코드(FID·FDD 구현, 참조 통계)와 모델 구조 코드는 대조하지 않았습니다. 표 1의 FID가 이 코드로 재현되는지는 체크포인트(B/2 860 MB, XL/2 3.04 GB)와 8 GPU 실행이 필요해 확인하지 못했습니다.</li>
+<li>그림 2의 코사인 진단은 공개 코드에 없습니다(D11).</li>
+</ul>
+</section></body></html>
