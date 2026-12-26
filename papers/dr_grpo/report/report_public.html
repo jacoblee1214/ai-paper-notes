@@ -1,0 +1,871 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dr. GRPO 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Dr. GRPO, Understanding R1-Zero-Like Training (arXiv:2503.20783) 분석 리포트</h1>
+<p class="meta">Liu, Chen, Li, Qi, Pang, Du, Lee, Lin · COLM 2025 · 분석 판 arXiv v2 · CC BY 4.0 · 공식 코드 정적 대조, 편향 식 검산, 표 재계산, 그림 곡선 판독 · 분석일 2026-12-26 · 학습·모델 추론·설치·코드 실행·다운로드(가중치) 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방법:</strong> GRPO의 응답 길이 나눔($1/|o_i|$)과 그룹 std 나눔을 제거하고 손실 분모를 상수(최대 길이 3,000)로 두는 <strong>Dr. GRPO</strong>. 기반 모델 쪽 진단(템플릿, Qwen의 무템플릿 성능, 기반 모델의 &quot;aha&quot;)과 최소 레시피(AIME24 43.3)를 함께 냅니다.</li>
+<li><strong>식 검산(일치):</strong> Dr. GRPO의 기대 기울기는 참 정책 기울기의 $(G-1)/G$ 배(응답 4개 예, $G=2,4$에서 분수로 정확히 일치), RLOO와 동치(기호 잔차 0). 길이 나눔만 있으면 기대 갱신이 참 기울기에서 돌아서고(코사인 0.897) 오답 평균 길이가 늘어나는 쪽(+360 토큰/정답률 1점)으로, Dr.에서는 줄어드는 쪽(−125)입니다. std 나눔은 이진 보상에서 질문 안 방향을 바꾸지 않고 질문 간 가중만 바꾸며 $G=8$에서 최대 약 1.5배입니다. 길이 편향이 훨씬 큽니다.</li>
+<li><strong>통계 점검(약한 곳):</strong> 그림 5(핵심)는 <strong>단일 실행</strong>이고 3시드는 다른 데이터(부록 C, 그림 9)뿐입니다. 그림 9를 판독하면 길이 −28%는 지지(점별 6/8, Holm 후 3/8)되나 &quot;정확도 유의 향상&quot;은 <strong>점별 2/8, Holm 0/8</strong>이고 평균 차 1.1점은 필요한 2.4점 아래입니다. &quot;성능 유지&quot;는 지지, 우위는 아닙니다.</li>
+<li><strong>표 점검:</strong> 31행 중 29행의 평균이 일치하고, Qwen2.5-Math-7B 무템플릿 AIME &quot;0.2&quot;는 평균이 맞으려면 20.0이어야 합니다(오기). 평균 51.4 대 SimpleRL 46.6의 차 4.8점은 비짝 95% [−1.1, +10.8]이고 그 69%가 AIME24 한 칸(30문항, 13 대 8문항)에서 옵니다. 4-shot 열은 AMC가 83문항이 아니라 40문항 꼴이라 출처가 다른 값입니다.</li>
+<li><strong>코드:</strong> 손실 집계·이점은 논문과 일치(K1–K7). 그러나 학습 보상 채점기(1.5B·3B는 <code>fast</code>)와 평가 채점기가 다르고, <strong>최대 길이에서 잘린 응답의 보상을 0으로 강제</strong>하며, R1 템플릿은 <code>&lt;/think&gt; &lt;answer&gt;</code> 문자열을 요구해 표 1의 R1 템플릿 0.0이 능력 소실이 아니라 형식 위반일 수 있습니다(D1–D8). 그림 5·8·9를 낳는 스크립트와 3K 혼합 질문은 저장소에 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치 다운로드는 하지 않았습니다.</strong> 계산은 모두 CPU 한 스레드 수 초, 최대 메모리 약 107 MB입니다.</li>
+<li><strong>공개된 것:</strong> 논문(CC BY 4.0), 코드(MIT, 학습 스크립트·채점기·평가·질문 데이터, 손실은 별도 프레임워크 oat), 모델 가중치(README). 논문 수치 재현은 7B 최소 레시피가 8×A100 27시간, 그림 5 계열은 8×A100 약 1일입니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_bias.png" alt="편향 식 검산" /></p>
+<p class="cap">(a) 응답 4개 예(G=4, 정확 열거)에서 정답률 1점 상승당 오답 평균 길이 변화. (b) 기대 기울기와 참 기울기의 코사인. (c) std 나눔이 만드는 질문별 가중(이진 보상).</p>
+<p><img src="figures/own_seeds.png" alt="시드와 단일 실행" /></p>
+<p class="cap">그림 9를 PDF 벡터에서 재작도(3개 시드 평균±표준편차)하고, 그림 5(단일 실행)의 정확도 차이를 시드 표준편차 대와 비교했습니다.</p>
+<p><img src="figures/own_table.png" alt="머리 비교" /></p>
+<p class="cap">AIME24(30문항)의 Wilson 구간과 Oat-Zero-7B 대 기준선의 5벤치 평균 차(비짝 95% 구간).</p>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3" /></p>
+<p class="cap">논문 그림 3(CC BY 4.0). 기반 모델의 질문 응답 비율, pass@8, 자기 반성 질문 수.</p>
+<p><img src="figures/paper_fig4.png" alt="논문 그림 4" /></p>
+<p class="cap">논문 그림 4(CC BY 4.0). GRPO의 두 편향 도식.</p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5" /></p>
+<p class="cap">논문 그림 5(CC BY 4.0). Dr. GRPO 대 GRPO의 학습 동역학과 평가(단일 실행).</p>
+<p><img src="figures/paper_fig6.png" alt="논문 그림 6" /></p>
+<p class="cap">논문 그림 6(CC BY 4.0). 템플릿 x 질문 묶음별 평균 정확도.</p>
+<p><img src="figures/paper_fig9.png" alt="논문 그림 9" /></p>
+<p class="cap">논문 그림 9(CC BY 4.0). 3개 시드 평균과 표준편차(부록 C).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Understanding R1-Zero-Like Training: A Critical Perspective (Dr. GRPO)</h1>
+<p>Liu, Chen, Li, Qi(공동 핵심 기여자), Pang, Du, Lee, Lin (Sea AI Lab, 싱가포르 국립대, 싱가포르 경영대). arXiv:2503.20783. 분석 판은 <strong>v2(2025-10-06, 20쪽, 카메라레디)</strong> 이고 v1(2025-03-26)과 본문 단어 단위로 비교했습니다(§6). 학회는 COLM 2025(OpenReview 공식 항목 확인, README 참고). 라이선스 CC BY 4.0.</p>
+<h2>1. 문제</h2>
+<p>DeepSeek-R1-Zero(<code>deepseek_r1/</code>)는 SFT 없이 기반 모델에 규칙 검증 보상 RL만 적용해 긴 추론이 나타난다고 보고했습니다(응답 길이 증가, &quot;aha moment&quot;). 오픈 재현(TinyZero, SimpleRL-Zero, Open-Reasoner-Zero 등)은 대부분 <strong>Qwen2.5 기반 모델</strong>과 GRPO·PPO 계열로 이 현상을 보였습니다. 이 논문은 R1-Zero식 학습을 두 부품, 곧 <strong>기반 모델(§2)</strong> 과 <strong>RL 알고리즘(§3)</strong> 으로 나눠 묻습니다.</p>
+<ol>
+<li>기반 모델에 R1-Zero가 보인 성질(질문에 답하는 능력, 자기 반성)이 RL 전에 이미 있는가.</li>
+<li>GRPO가 응답 길이 증가를 부풀리는 최적화 편향을 갖는가, 그 편향을 어떻게 없애는가.</li>
+</ol>
+<h2>2. 방법: 식과 정의</h2>
+<p>토큰 단위 MDP에서 상태 $s_t=[q; o_{&lt;t}]$, 행동 $o_t$, 결과 보상만 쓰는 $R(q,o)\in{0,1}$(§3.2), KL 항은 $\beta=0$으로 둡니다(식 1, §3).</p>
+<ul>
+<li><strong>PPO 목적(식 2):</strong> $\sum_{t=1}^{|o|}\min!\big(\rho_t\hat A_t,\ \mathrm{clip}(\rho_t,1-\epsilon,1+\epsilon)\hat A_t\big)$, $\rho_t=\pi_\theta(o_t|q,o_{&lt;t})/\pi_{\theta_{old}}(o_t|q,o_{&lt;t})$. <strong>응답 안 토큰 합</strong>이고 정규화 상수가 없습니다.</li>
+<li><strong>GRPO 목적(식 3):</strong> $\frac1G\sum_{i=1}^G\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\min(\rho_{i,t}\hat A_{i,t},\mathrm{clip}(\rho_{i,t})\hat A_{i,t})$, $\hat A_{i,t}=\dfrac{R_i-\mathrm{mean}(R)}{\mathrm{std}(R)}$.</li>
+<li><strong>편향 두 가지(§3.1, 그림 4):</strong> 응답 단위 길이 편향(1/$|o_i|$)과 질문 단위 난이도 편향(1/std). 길이 편향은 $\hat A&gt;0$이면 짧은 응답에, $\hat A&lt;0$이면 긴 응답에 덜 벌을 줍니다.</li>
+<li><strong>Dr. GRPO(§3.2, 목록 1, 부록 A):</strong> 1/$|o_i|$와 std 나눔을 제거하고, <code>masked_mean</code>의 분모를 <strong>상수 MAX_TOKENS</strong>(학습 3,000)로 바꿉니다. 이점은 $\tilde A_i=R_i-\mathrm{mean}(R)$이고 부록 A는 이것이 REINFORCE leave-one-out(RLOO)의 $\frac{G}{G-1}$ 배임을 보입니다.</li>
+<li><strong>오픈소스 PPO 구현 점검(표 2, 목록 1):</strong> trl, OpenRLHF, verl, SimpleRL-Zero, Open-Reasoner-Zero가 응답 단위 또는 배치 단위로 길이 정규화를 하고(<code>loss_variant1</code>, <code>variant2</code>), 표 2의 &quot;Unbiased?&quot; 열은 다섯 모두 ✗입니다(원문 쪽 이미지 확인).</li>
+<li><strong>기반 모델 진단(§2):</strong> MATH 훈련 질문 500개에 8 샘플 x 온도 10종(40,000 응답), 질문 응답 비율(GPT-4o-mini 판정), pass@8, 자기 반성(키워드 15개 + GPT-4o-mini 교차 판정, 부록 D).</li>
+<li><strong>실험 설정(§3.2, 부록 G):</strong> Oat 프레임워크, AdamW lr 1e-6 상수, $\beta_1,\beta_2=(0.9,0.95)$, 기울기 노름 클리핑 1.0, 클립 0.2, 응답 8개/질문, 온도 1.0, 최대 3,000 토큰, 8×A100.</li>
+</ul>
+<h2>3. 실험과 결과</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>Qwen2.5-Math 1.5B·7B 템플릿별 5벤치 평균(그리디, 3,000 토큰)</td>
+<td>7B 무템플릿 38.2 대 4-shot 23.8, R1 템플릿 0.0, Qwen 템플릿 26.5</td>
+</tr>
+<tr>
+<td>그림 3</td>
+<td>질문 응답 비율, pass@8, 자기 반성 질문 수</td>
+<td>DeepSeek-V3-Base 무템플릿 응답률 0.1, R1 템플릿 1.0</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>Qwen2.5-1.5B, R1 템플릿, MATH 훈련: Dr. GRPO 대 GRPO</td>
+<td>단일 실행. 평균 벤치 22.8 대 23.1, 마지막 오답 길이 ≈ 960 대 1,980 토큰</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>오픈소스 PPO 구현 5종이 모두 길이 편향</td>
+<td>표시 ✗ x 5</td>
+</tr>
+<tr>
+<td>그림 6, 표 3</td>
+<td>템플릿 3종 x 질문 묶음 4종(ORZ 57k, MATH 12k, GSM 8k, ASDiv 2k), Qwen2.5-Math-1.5B</td>
+<td>300 스텝 뒤 대부분 약 35–40%</td>
+</tr>
+<tr>
+<td>그림 7</td>
+<td>Llama-3.2-3B(+FineMath, +NuminaQA 연속 사전학습) RL, Dr. GRPO 대 GRPO</td>
+<td>길이 이중 증가가 GRPO에서만</td>
+</tr>
+<tr>
+<td>표 4, 그림 2</td>
+<td>최소 레시피 Oat-Zero-7B(Qwen2.5-Math-7B, MATH 레벨 3–5, Qwen 템플릿, Dr. GRPO)</td>
+<td>AIME24 43.3, 평균 51.4, 27시간(8×A100)</td>
+</tr>
+<tr>
+<td>그림 8, 9 (부록 C, v2)</td>
+<td>편향 항 절제, 3개 시드</td>
+<td>그림 9: 정확도 평균 곡선, 길이 약 780 대 1,080</td>
+</tr>
+<tr>
+<td>그림 14, 15, 표 5 (부록 F)</td>
+<td>DeepSeek-V3-Base 대 R1-Zero 응답 분석</td>
+<td>R1-Zero 길이 약 8배, 반성 유무와 정확도 차이 0 근처</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장 A1–A9와 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>템플릿이 있어야 대부분 기반 모델이 질문에 답하고, 모든 기반 모델이 RL 전에 이미 수학 풀이 능력을 갖는다(pass@8 높음)</td>
+<td>§2.1, 그림 3</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>Qwen2.5(-Math)는 템플릿 없이 가장 잘 하고(4-shot 대비 평균 약 60% 상승), 질문·답 이어붙인 글로 사전학습했을 것이다</td>
+<td>§2.2, 표 1</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>&quot;Aha moment&quot;는 DeepSeek-V3-Base를 포함한 기반 모델에 이미 나타나고, 자기 반성이 더 높은 정확도와 상관하지 않는다</td>
+<td>§2.3, 그림 3 오른쪽, 그림 12, 15, 부록 D–F</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>GRPO는 길이 편향과 난이도(std) 편향을 낳는다</td>
+<td>§3.1, 식 3, 그림 4</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>오픈소스 PPO 구현은 모두 응답 길이로 손실을 정규화해 식 2와 어긋난다</td>
+<td>§3.1, 표 2, 목록 1</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>Dr. GRPO는 편향을 없애 토큰 효율을 높이고 추론 성능은 유지한다(오답 응답 길이가 크게 줄어듦)</td>
+<td>§3.2, 그림 5, 8, 9, 부록 A·C</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>템플릿은 초기 정책을 정하고, 질문 묶음 범위와 상호작용한다. 템플릿이 모델과 어긋나면 RL이 재구성하기 전에 능력을 망가뜨린다</td>
+<td>§3.3, 그림 6</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>수학 도메인 연속 사전학습이 RL 천장을 올린다. 길이 증가는 GRPO 편향일 수 있다</td>
+<td>§3.4, 그림 7, 표 4</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>최소 레시피로 7B 기반에서 AIME24 43.3%, 새로운 최고 수준, 27시간</td>
+<td>§1, 그림 2, 표 4</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계</h2>
+<ul>
+<li><strong>보상과 형식:</strong> 정답 한 가지 규칙 보상이며, R1 템플릿 평가는 정해진 태그 형식을 요구합니다(<code>04</code> D3). 템플릿이 &quot;능력을 망가뜨린다&quot;는 해석은 형식 요구와 섞입니다.</li>
+<li><strong>규모와 도메인:</strong> 1.5B·3B·7B 수학, 최대 3,000 토큰. 긴 문맥(수만 토큰) RL에서 길이 편향이 같은 크기인지는 다루지 않습니다.</li>
+<li><strong>통계:</strong> 핵심 그림 5는 단일 실행이고 3시드는 다른 데이터(3K 혼합)의 부록 그림 9뿐입니다. 벤치마크 표는 그리디 한 번이고 AIME24는 30문항입니다(<code>03</code> §4–5).</li>
+<li><strong>인과:</strong> &quot;Qwen이 질문·답 이어붙인 글로 사전학습했다&quot;는 가설이고 검증하지 않았습니다(§2.2). 이후 Spurious Rewards 계열이 관련 증거를 더했습니다(<code>02</code> §2).</li>
+<li><strong>정의:</strong> &quot;토큰 효율&quot;의 정의가 없습니다. 그림 5는 정확도가 같고 출력이 짧다는 비교입니다.</li>
+</ul>
+<h2>6. 판본: v1(2025-03-26) 대 v2(2025-10-06)</h2>
+<ul>
+<li>본문(§1–4), 표 1·4, 그림 2–7의 수치는 같습니다. 두 판 모두 표 1·4의 Qwen2.5-Math-7B 무템플릿 AIME24가 &quot;0.2&quot;입니다(<code>03</code> §4).</li>
+<li><strong>v2에서 추가:</strong> 부록 C &quot;Extended Empirical Results&quot;(그림 8 편향 항 절제, 그림 9의 시드 3개와 &quot;statistically significant&quot; 서술), 쪽 머리글 &quot;Published as a conference paper at COLM 2025&quot;, 표 2의 코드 링크. v1에는 시드 반복이나 유의성 서술이 없습니다.</li>
+<li>v2 그림 13 근처에 제출용 문구 &quot;Reduce for colm submission&quot;이 남아 있습니다(조판 잔여물).</li>
+<li>분석 판의 재다운로드: <code>curl -L -o paper/paper.pdf https://arxiv.org/pdf/2503.20783</code> (v2, 1.6 MB).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>정책 기울기와 기준선:</strong> REINFORCE의 기준선은 행동과 무관하면 불편입니다(부록 A의 $\mathbb E[\nabla\log\pi,B]=0$). leave-one-out 기준선(Kool 외 2019, &quot;Buy 4 REINFORCE samples&quot;)과 RLOO(Ahmadian 외 2024, arXiv:2402.14740)가 직접 선행입니다. 이 논문의 Dr. GRPO는 <strong>RLOO의 $\frac{G}{G-1}$ 배</strong>라는 것이 부록 A의 한 줄 증명입니다(<code>03</code> §1에서 기호로 검산).</li>
+<li><strong>PPO와 GRPO:</strong> PPO(Schulman 외 2017)의 토큰 합 목적(식 2)에서, GRPO(Shao 외 2024, DeepSeekMath)가 가치 모델을 그룹 평균으로 바꾸면서 <strong>응답 길이 나눔과 std 나눔</strong>을 넣었습니다(식 3). 이 논문은 그 두 나눔이 PPO 목적에서 나온 것이 아님을 짚습니다.</li>
+<li><strong>R1-Zero와 재현:</strong> DeepSeek-R1-Zero(Guo 외 2025, <code>deepseek_r1/</code>), TinyZero(Pan 외), SimpleRL-Zero(Zeng 외), Open-Reasoner-Zero(Hu 외), 같은 저자들의 선행 블로그 &quot;There May Not Be Aha Moment in R1-Zero-like Training&quot;(Liu 외 2025b, 이 논문 §2.3이 DeepSeek-V3-Base로 확장). Demystifying Long CoT(Yeo 외 2025, arXiv:2502.03373)가 기반 모델의 반성 키워드 존재를 먼저 지적했습니다.</li>
+<li><strong>구성 요소 출처:</strong> 평가 벤치마크 AIME24·AMC(NuminaMath), MATH500(Hendrycks 외), Minerva(Lewkowycz 외), OlympiadBench(He 외). 검증기 Math-Verify(HuggingFace), 프레임워크 Oat(Liu 외 2025a), 연속 사전학습 데이터 FineMath(Allal 외, SmolLM2), NuminaMath-1.5.</li>
+</ul>
+<h2>2. 이후 문헌 (arXiv API로 제목·초록 확인, 2026-12-26)</h2>
+<p>초록 수준 확인이고 본문 표는 읽지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>arXiv</th>
+<th>제목</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2503.14476</td>
+<td>DAPO</td>
+<td>같은 달(2025-03-18) 공개된 GRPO 변형 레시피. 이 저장소 186번에서 따로 분석 중(손실 정규화 방식의 차이는 그쪽에서 확인). 두 논문은 길이 정규화를 서로 다르게 다룹니다</td>
+</tr>
+<tr>
+<td>2507.18071</td>
+<td>Group Sequence Policy Optimization (GSPO)</td>
+<td>토큰 단위 중요도 비율 대신 시퀀스 우도 비율과 시퀀스 단위 클리핑(초록). GRPO의 토큰·시퀀스 단위 처리 문제를 다른 방향에서 다룸</td>
+</tr>
+<tr>
+<td>2508.08221</td>
+<td>Part I: Tricks or Traps? A Deep Dive into RL for LLM Reasoning</td>
+<td>RL 기법을 표준 지침 없이 쓰는 문제를 체계적으로 비교(초록 앞부분만 확인)</td>
+</tr>
+<tr>
+<td>2506.10947</td>
+<td>Spurious Rewards: Rethinking Training Signals in RLVR</td>
+<td>무작위 보상으로도 Qwen2.5-Math-7B의 MATH-500이 21.4%p 오른다고 보고(초록). A2의 &quot;Qwen 사전학습 편향&quot; 가설과 같은 방향의 증거</td>
+</tr>
+<tr>
+<td>2504.13837</td>
+<td>Does RL Really Incentivize Reasoning Capacity Beyond the Base Model?</td>
+<td>RLVR의 이득이 기반 모델의 pass@k 범위 안일 수 있다는 분석(초록). A1의 &quot;RL 전에 이미 능력이 있다&quot;와 같은 방향</td>
+</tr>
+<tr>
+<td>2503.01307</td>
+<td>Cognitive Behaviors that Enable Self-Improving Reasoners</td>
+<td>같은 3B에서 Qwen이 Llama보다 RL 이득이 큰 이유를 기반 모델의 인지 행동(검증, 되돌림 등)으로 설명(초록). A3·A8과 이웃</td>
+</tr>
+<tr>
+<td>2503.18892</td>
+<td>SimpleRL-Zoo</td>
+<td>다양한 기반 모델에서 zero RL 조사(초록). A8(Llama RL)과 같은 질문</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push(2026-12-26 확인)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 코드 <code>sail-sg/understand-r1-zero</code></td>
+<td>github.com/sail-sg/understand-r1-zero (커밋 dfca49d, 2025-08-27)</td>
+<td>MIT</td>
+<td>1,296</td>
+<td>2025-08-27</td>
+</tr>
+<tr>
+<td>학습 프레임워크 <code>sail-sg/oat</code></td>
+<td>github.com/sail-sg/oat (손실 코드가 여기 있음. 이 분석은 main 8697066, 2026-01-29를 정적으로 읽음)</td>
+<td>Apache-2.0</td>
+<td>682</td>
+<td>2026-01-29</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>Hugging Face <code>sail/Qwen2.5-Math-7B-Oat-Zero</code> 등(저장소 README의 목록. 받지 않음)</td>
+<td>확인하지 않음</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv:2503.20783v2, OpenReview COLM 2025 (id 5PAF7PAY2Y)</td>
+<td>CC BY 4.0</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드 저장소는 15 MB(API 기준), clone 56 MB(평가·학습 질문 데이터셋 40 MB 포함). 학습 손실은 이 저장소가 아니라 <code>oat-llm</code>(핀 0.1.3.post1)에 있고, 분석에는 main의 <code>oat/algorithms/ppo.py</code>와 <code>oat/utils/ops.py</code>를 읽었습니다(핀 버전과 같은지는 확인하지 않음, <code>04</code> §1).</li>
+<li>README에 &quot;ICML 2025 AI for Math 워크숍 Best Paper Honorable Mention&quot;(2025-07-18)이 적혀 있습니다(저장소 자체 서술, 워크숍 공식 페이지는 확인하지 않음). 같은 제목의 AI4Math@ICML25 포스터가 OpenReview에 따로 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 분석: 편향 식 검산, 표 재계산, 곡선 판독</h1>
+<p>모든 계산은 CPU 한 스레드, 수 초, 최대 메모리 107 MB(memguard 1024 한도)입니다. 모델 추론, 학습, 시뮬레이션(몬테카를로), 다운로드는 하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bias_derivation.py</code></td>
+<td><code>bias_results.json</code></td>
+<td>§1–2: 편향 식 유도 검산(기호 + 표본 조합 전체 열거)</td>
+</tr>
+<tr>
+<td><code>dr_grpo_tables.py</code></td>
+<td><code>tables_results.json</code></td>
+<td>§4–5: 표 1·4 재계산, Wilson·Fisher, 그림 5·8·9 곡선 판독</td>
+</tr>
+<tr>
+<td><code>data_overlap.py</code></td>
+<td><code>overlap_results.json</code></td>
+<td>§6: 학습 질문과 평가 문항의 겹침(공식 저장소 데이터, <code>repo/</code> 필요)</td>
+</tr>
+<tr>
+<td><code>plot_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>그래프 세 장</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 편향 식 유도 검산 (식 3, 목록 1, 부록 A)</h2>
+<p><strong>설정.</strong> 한 질문에서 정책은 K개 &quot;응답&quot;(전체 시퀀스) 위의 softmax이고 응답 $k$는 보상 $R_k$, 길이 $L_k$를 갖는다고 둡니다. 토큰별 정책 기울기의 합은 시퀀스 로그확률의 기울기($\sum_t\nabla\log\pi_t=\nabla\log\pi(o)$)이므로, <strong>응답 $i$가 기울기에 기여하는 크기는 (그 응답에 곱해진 스칼라 가중) x $s_i=\nabla\log\pi(o_i)$</strong> 입니다. 가정: 온폴리시(비율 = 1), 클리핑 없음, 그룹 $G$개 독립 표집. 공식 스크립트는 롤아웃 1,024응답을 128응답씩 8번 갱신하므로(<code>train_batch_size</code> 128, 롤아웃 128질문 x 8, oat 인자 정의에서 추정) 둘째 갱신부터는 비율 ≠ 1이고 클리핑이 걸릴 수 있어, 아래 식은 첫 갱신의 근사입니다.</p>
+<table>
+<thead>
+<tr>
+<th>추정량</th>
+<th>응답 $i$의 스칼라 가중 (기울기 $\frac1G\sum_i w_i s_i$)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dr. GRPO</td>
+<td>$w_i=(R_i-\bar R)/L_{\max}$ (공식 코드: 응답 합을 <code>constant_normalizer=generate_max_length</code>=3,000으로 나눔)</td>
+</tr>
+<tr>
+<td>GRPO</td>
+<td>$w_i=\dfrac{R_i-\bar R}{\mathrm{std}(R)}\cdot\dfrac1{</td>
+</tr>
+<tr>
+<td>길이 나눔만</td>
+<td>$w_i=(R_i-\bar R)/</td>
+</tr>
+<tr>
+<td>std 나눔만</td>
+<td>$w_i=(R_i-\bar R)/\mathrm{std}(R)$</td>
+</tr>
+<tr>
+<td>그룹 토큰 평균</td>
+<td>$\sum_i (R_i-\bar R)s_i\big/\sum_j</td>
+</tr>
+</tbody>
+</table>
+<p><strong>1.1 leave-one-out 동치(부록 A).</strong> sympy로 $\frac{G}{G-1}(R_i-\bar R)-\big(R_i-\frac1{G-1}\sum_{j\ne i}R_j\big)$를 기호로 정리하면 <strong>0</strong>입니다(<code>loo_identity_residual = 0</code>). 즉 Dr. GRPO의 이점은 RLOO의 $\frac{G-1}{G}$ 배입니다.</p>
+<p><strong>1.2 Dr. GRPO의 기대 기울기는 참 기울기의 $(G-1)/G$ 배.</strong> 손으로 쓰면 $\mathbb E[A_is_i]=\mathbb E[R_is_i]-\frac1G\sum_j\mathbb E[R_js_i]=\nabla J-\frac1G\nabla J$ (j≠i 항은 $\mathbb E[s_i]=0$이라 사라짐). 응답 4개(정답 짧음 200, 정답 김 800, 오답 짧음 200, 오답 김 1000, 확률 1/5, 1/10, 3/10, 2/5)에서 $G=2,4$로 <strong>표본 조합 전체를 분수(Fraction)로 열거해 정확히 일치</strong>함을 확인했습니다(<code>dr_unbiased_check</code>: 둘 다 True). 길이 $L_k$에 무관합니다.</p>
+<p><strong>1.3 편향의 방향(응답 4개 예, $G=4$ 정확 열거, 기대값).</strong> 참 기울기 $\nabla J=(0.14,\ 0.07,\ -0.09,\ -0.12)$.</p>
+<table>
+<thead>
+<tr>
+<th>추정량</th>
+<th>참 기울기와의 코사인</th>
+<th>정답률 +1점당 오답 평균 길이 변화(토큰)</th>
+<th>$G=8$ (같은 두 열)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dr. GRPO</td>
+<td>1.0000</td>
+<td><strong>−125</strong></td>
+<td>1.0000, −125</td>
+</tr>
+<tr>
+<td>길이 나눔 제거(std만)</td>
+<td>1.0000</td>
+<td>−125</td>
+<td></td>
+</tr>
+<tr>
+<td>std 나눔 제거(길이만)</td>
+<td>0.8972</td>
+<td><strong>+360</strong></td>
+<td></td>
+</tr>
+<tr>
+<td>GRPO (ddof=1)</td>
+<td>0.8972</td>
+<td><strong>+360</strong></td>
+<td>0.8972, +360</td>
+</tr>
+<tr>
+<td>그룹 토큰 평균</td>
+<td>0.9838</td>
+<td>+76</td>
+<td>0.9968, −38</td>
+</tr>
+</tbody>
+</table>
+<p>해석(이 장난감 설정에 한정):</p>
+<ul>
+<li>길이 나눔이 기대 갱신을 참 기울기에서 돌려세웁니다(코사인 0.897). 정답률은 같은 방향으로 오르지만 <strong>오답의 평균 길이는 Dr. GRPO에서 줄고 GRPO에서 늘어납니다.</strong> 논문의 &quot;GRPO는 더 긴 오답으로 기운다&quot;(§3.1)와 부호가 일치합니다.</li>
+<li>std 나눔은 <strong>이진 보상에서 질문 안의 방향을 바꾸지 않습니다</strong>(코사인 1.0000). 가중이 보상 값과 그룹 성공 수에만 의존하기 때문입니다. 질문 간 가중만 바꿉니다(§1.4).</li>
+<li>위 표의 수치는 이 확률·길이 선택에 의존합니다. 부호와 &quot;길이 나눔이 주범&quot;이라는 구조가 결론이고 크기(+360, −125)는 아닙니다.</li>
+<li><strong>그룹 토큰 평균(논문 표 2에서 ✗로 분류한 batch 단위 정규화의 극단적 소배치 꼴)은 거의 편향이 없습니다.</strong> 그룹의 모든 응답이 같은 분모 $\sum_j|o_j|$를 공유하므로 응답 사이 상대 가중에 길이가 들어가지 않고, 남는 것은 분모가 표본에 의존하는 비율 추정량의 $O(1/G)$ 잔여 편향뿐입니다($G=4$에서 코사인 0.984, $G=8$에서 0.997로 커짐, 오답 길이 방향이 $G=4$는 +, $G=8$은 −로 뒤집힘). 논문은 목록 1의 variant1·variant2를 같은 &quot;길이 편향&quot;으로 묶습니다. 응답 단위 평균(variant1, trl·OpenRLHF의 per-response 꼴)과 배치 단위 평균(variant2)은 <strong>크기가 다르다</strong>는 것이 우리 계산입니다. 실제 배치는 수백 응답이라 분모가 사실상 상수여서 잔여 편향은 더 작습니다(이 부분은 크기 순서만 확인, 실제 구현의 minibatch 구성은 읽지 않음).</li>
+</ul>
+<p><strong>1.4 질문 난이도(std 나눔) 편향의 크기.</strong> 질문의 성공 확률이 $p$인 이진 보상, 응답 길이 동일이면 GRPO 대 Dr. GRPO 기대 기울기 비가 $p$에 따라 달라집니다(<code>difficulty_weight_ratio</code>).</p>
+<table>
+<thead>
+<tr>
+<th>$G$</th>
+<th>$p=0.5$</th>
+<th>$p=0.1$</th>
+<th>$p=0.02$</th>
+<th>$p=0.02$ 대 $p=0.5$</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>1.41</td>
+<td>1.41</td>
+<td>1.41</td>
+<td>1.00 (효과 없음)</td>
+</tr>
+<tr>
+<td>8 (논문 설정)</td>
+<td>1.98</td>
+<td>2.49</td>
+<td>2.75</td>
+<td>1.39</td>
+</tr>
+<tr>
+<td>16</td>
+<td>2.00</td>
+<td>2.94</td>
+<td>3.72</td>
+<td>1.86</td>
+</tr>
+</tbody>
+</table>
+<p>그룹 하나 안에서 std 가중($1/\sigma_k$)의 최대 비는 $k=1$ 대 $k=G/2$ 성공일 때 $G/(2\sqrt{G-1})$입니다($G=8$에서 <strong>1.51</strong>, $G=16$에서 2.07, $G=64$에서 4.03). 반면 <strong>길이 가중은 $1/|o_i|$로 응답 길이가 100–3,000 토큰이면 30배</strong>까지 벌어집니다. 그래서 난이도 편향은 실재하지만 $G=8$에서는 최대 약 1.5배 수준이고, 길이 편향이 훨씬 큽니다. 논문 그림 8의 훈련 길이(§5)도 이 순서와 맞습니다.</p>
+<p><strong>1.5 Adam과 상수 정규화.</strong> 학습은 AdamW(lr 1e-6, $\beta_2=0.95$, eps 기본값)와 기울기 노름 클리핑 1.0입니다. 기울기 전체에 상수를 곱해도 Adam 갱신은 거의 변하지 않으므로(eps 제외) <strong>&quot;3,000으로 나눈다&quot;는 상수 선택 자체는 무해</strong>하고, 의미 있는 것은 응답 사이 상대 가중입니다(§1.3). 다만 클리핑은 스케일에 민감합니다: GRPO의 $1/\mathrm{std}$와 $1/|o|$는 기울기 노름을 키워 클리핑이 더 자주 걸릴 수 있고, 이것이 두 방법 차이에 섞여 있는지는 로그(기울기 노름 시계열) 없이는 알 수 없습니다. 논문은 이를 보고하지 않습니다.</p>
+<h2>2. 길이 가중 산술</h2>
+<ul>
+<li>GRPO의 토큰당 가중은 $\hat A_i/|o_i|$입니다. 같은 이점의 정답 응답이 200 토큰이면 800 토큰 응답보다 토큰당 <strong>4배</strong>의 가중을 받습니다(§3.1 문장 그대로).</li>
+<li>공식 코드는 <strong>최대 길이(3,000)에 닿아 끝나지 못한 응답의 보상을 0으로 강제</strong>합니다(<code>train_zero_math.py</code> 250–252행, <code>no_eos</code> -&gt; <code>reward = 0</code>, <code>ignore_no_eos</code> 기본값 False라 손실에서 빠지지 않음). 이런 응답은 음의 이점을 받고 길이가 3,000이므로, GRPO에서는 토큰당 가중이 $1/3000$으로, 300 토큰 오답($1/300$)의 <strong>10분의 1</strong>입니다. 가장 긴 (대개 반복·잘림) 응답이 가장 약하게 벌받는 구조입니다. Dr. GRPO에서는 토큰당 가중이 같습니다.</li>
+<li>그림 5의 마지막 평가 오답 평균 길이는 GRPO 약 1,980 토큰으로 상한 3,000의 66%입니다. 잘린 응답 비율은 논문이 보고하지 않아 오답 길이 증가에서 잘림이 차지하는 몫은 알 수 없습니다.</li>
+</ul>
+<h2>3. 계산량 산술</h2>
+<ul>
+<li>학습 비용: 27시간 x 8 A100 = 216 A100-시간(논문 §1).</li>
+<li>설정(공식 스크립트): 스텝당 질문 128개 x 8 응답 = 1,024 응답, 그림 6의 300 스텝이면 응답 307,200개, <strong>질문 표집 38,400회</strong>. 질문 묶음별 훈련 에폭 수는 스크립트 기준 추정으로 ORZ-57k 0.68, MATH-12k 3.2, GSM-8K(8,792문항) 4.4, ASDiv-2K(1,788문항) <strong>21.5</strong>, 최소 레시피의 MATH 레벨 3–5(8,523문항) 4.5입니다. &quot;작은 묶음이 범위가 좁아 낮은 천장&quot;(§3.3)이라는 해석에는 작은 묶음을 20회 넘게 되풀이하는 효과가 섞입니다(스텝 정의는 스크립트 설정 기준 추정).</li>
+<li>그림 5의 &quot;토큰 효율&quot;: 150 스텝에서 훈련 응답 평균 길이가 Dr. GRPO 528, GRPO 1,087(판독)이라 <strong>스텝당 생성 토큰이 약 2.06배</strong>입니다. 정확도가 같으므로 같은 정확도에 드는 롤아웃 비용이 약 절반이라는 뜻이지만, 이것은 단일 실행입니다(§5).</li>
+</ul>
+<h2>4. 표 1·4 재계산</h2>
+<p><strong>4.1 평균 열.</strong> 표 1(8행)과 표 4(23행)의 &quot;Avg.&quot;를 다섯 벤치마크 단순 평균으로 재계산하면 <strong>31행 중 29행이 반올림 범위(최대 |차| 0.06) 안에서 일치</strong>합니다. 어긋나는 두 행은 같은 값입니다.</p>
+<ul>
+<li><strong>표 1과 표 4의 Qwen2.5-Math-7B 무템플릿 행:</strong> 5개 값의 평균은 34.2인데 보고된 평균은 38.2(차 4.00). AIME24를 풀어 구하면 $5\times38.2-(45.8+69.0+21.3+34.7)=20.2$이고 허용 오차 ±0.25 안에서 <strong>20.0(= 6/30)이어야 평균이 맞습니다.</strong> 표의 &quot;0.2&quot;는 &quot;20.0&quot;의 오기로 판단합니다. 그리디 한 번이면 정확도는 $k/30$ 꼴이어야 하는데 0.2%는 그렇지 않다는 점도 같은 결론입니다. v1·v2 표 모두, 그림 2 막대도 0.2로 그려져 있습니다. 38.2 평균 자체는 20.0으로 맞습니다. 영향: 그림 2·표 4에서 이 기반 모델의 AIME 막대와 AIME 개선폭 서술(&quot;0.2 → 43.3&quot;)이 사실과 다릅니다(AIME 20.0 → 43.3).</li>
+</ul>
+<p><strong>4.2 칸이 $k/n$인가.</strong> 문항 수는 공식 저장소 데이터에서 직접 셉니다: AIME24 30, AMC 83, MATH500 500, Minerva 272, OlympiadBench 675(총 1,560). 그리디 한 번이면 모든 칸이 $k/n$이어야 합니다. 어긋나는 칸: 4-shot 행의 AMC 20.0, 22.5(= 8/40, 9/40, <strong>40문항 AMC 집합이나 다른 출처 값과 일치</strong>, 83문항이 아님), R1-Distill 행들(AIME 2.5, Minerva 16.3, MATH500 60.1 등, <strong>표본 추출 평균으로 보임</strong>), 위 0.2. 다른 칸은 모두 일치합니다. 즉 비교 열 가운데 4-shot과 R1-Distill 행은 <strong>다른 평가 조건에서 온 값</strong>일 가능성이 있으며 논문이 출처를 적지 않았습니다.</p>
+<p><strong>4.3 Wilson 구간.</strong> 한 문항이 AIME24의 3.33점입니다. 13/30 = 43.3% [27.4, 60.8], 8/30 = 26.7% [14.2, 44.4], 5/30 = 16.7% [7.3, 33.6], 4/30 = 13.3% [5.3, 29.7].</p>
+<p><strong>4.4 머리 비교(Oat-Zero-7B 대 기준선, 비짝).</strong> 짝지은 문항별 결과가 공개되지 않아 McNemar는 못 하고 비짝 Fisher와 5벤치 평균 차(델타법 표준오차)를 씁니다. 짝지음은 보통 검정력을 높이므로 아래는 보수적입니다.</p>
+<table>
+<thead>
+<tr>
+<th>상대</th>
+<th>평균 차(점)</th>
+<th>비짝 95% 구간</th>
+<th>z</th>
+<th>AIME24 Fisher p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SimpleRL-Zero-7B</td>
+<td>+4.8</td>
+<td>[−1.1, +10.8]</td>
+<td>1.59</td>
+<td>0.28</td>
+</tr>
+<tr>
+<td>PRIME-Zero-7B</td>
+<td>+3.4</td>
+<td>[−2.3, +9.2]</td>
+<td>1.17</td>
+<td>0.047</td>
+</tr>
+<tr>
+<td>Open-Reasoner-Zero-7B @3k</td>
+<td>+8.4</td>
+<td>[+2.8, +14.1]</td>
+<td>2.91</td>
+<td>0.020</td>
+</tr>
+<tr>
+<td>R1-Distill-Qwen-7B @8k</td>
+<td>−3.3</td>
+<td>[−9.4, +2.7]</td>
+<td>−1.07</td>
+<td>0.60</td>
+</tr>
+<tr>
+<td>Qwen2.5-Math-7B-Instruct</td>
+<td>+6.3</td>
+<td>[+0.5, +12.0]</td>
+<td>2.14</td>
+<td>0.047</td>
+</tr>
+<tr>
+<td>기반 Qwen2.5-Math-7B(무템플릿, AIME 20.0으로 교정)</td>
+<td><strong>+13.3</strong></td>
+<td>[+7.4, +19.1]</td>
+<td>4.46</td>
+<td>0.095</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;최소 레시피가 새 최고(51.4)&quot;라는 서술은 같은 3k 예산의 zero-RL 7B 행 가운데서 평균 최고이지만, SimpleRL-Zero·PRIME-Zero와의 차(3.4–4.8점)는 표본 오차 안</strong>입니다(AMC는 PRIME-Zero와 62.7로 같음). 8k 예산의 R1-Distill-7B는 54.7로 더 높습니다(표 4).</li>
+<li><strong>평균 차 4.8점의 69%가 AIME24 한 칸</strong>에서 옵니다(43.3 대 26.7은 13 대 8문항, 5문항 차 = 16.7점 x 비중 0.2 = 3.3점). 문항으로 가중한 1,560문항 풀링 정확도는 52.8% 대 51.0%로 차이가 1.8점입니다. 평균이 30문항 벤치마크에 20% 비중을 주는 것이 헤드라인을 부풀립니다.</li>
+<li><strong>RL이 더한 몫:</strong> 같은 모델의 최선 템플릿(무템플릿) 기준 +13.2점(7B), 1.5B는 33.1 → 42.1로 +9.0점. 논문이 쓰는 비교 기준에 따라 이득 서술이 달라집니다(Qwen 템플릿 기준 +24.9). 표 1의 &quot;약 60% 개선&quot;은 <strong>4-shot 대비 상대 +60.5%</strong>(7B), 1.5B는 +68.0%, Qwen 템플릿 대비는 +44.2%, 절대로는 +14.4점입니다. 4-shot 열은 위 4.2대로 출처가 다른 열입니다.</li>
+<li>예산 조건: 모든 기준선을 3,000 토큰으로 제한했고(부록 B), 더 긴 문맥으로 학습한 두 모델만 8k를 따로 보고합니다. 3k 예산에서는 긴 추론 모델이 불리합니다. R1-Distill-7B는 3k 평균 28.5, 8k 54.7.</li>
+</ul>
+<p><strong>4.5 템플릿 0.0의 해석(표 1, §3.3).</strong> 공식 평가 스크립트에서 R1 템플릿은 <code>answer_tag_reward_fn</code>으로 채점되고, 응답에 문자열 <code>&lt;/think&gt; &lt;answer&gt;</code>(공백 하나)와 <code>&lt;/answer&gt;</code>가 <strong>그대로</strong> 있어야 형식으로 인정합니다(<code>math_grader.py</code>). Qwen2.5-Math-7B의 R1 템플릿 점수는 다섯 벤치마크가 모두 0.0(OlympiadBench 0.1)인데, 이는 능력 소실보다 <strong>형식 위반</strong>일 수 있습니다. 스크립트는 <code>formatted</code> 비율을 출력하지만 논문은 보고하지 않습니다. §3.3의 &quot;템플릿이 RL이 재구성하기 전에 능력을 망가뜨린다&quot;는 해석은 <strong>형식 요구와 교락</strong>돼 있습니다(<code>04</code> D3). 표 1이 이 스크립트로 만들어졌다고 논문이 명시하지는 않으므로 가능성으로 적습니다. 확인에는 모델 추론이 필요해 이 맥에서 하지 않았습니다.</p>
+<h2>5. 곡선 판독: 그림 5·8·9 (PDF 벡터 좌표, 눈금 보정)</h2>
+<p>판독 오차는 선 두께 수준(정확도 약 0.1점, 길이 약 5 토큰 이하)입니다. 그림 9의 밴드 반폭을 &quot;표준편차&quot;로 읽었고(캡션: &quot;standard deviation&quot;), 시드 3개로 점별 Welch t 검정을 했습니다.</p>
+<p><strong>5.1 그림 9(3개 시드, 훈련 데이터는 부록 C의 3K 혼합).</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>정확도(%)</th>
+<th>출력 길이(토큰)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스텝 256 GRPO / Dr. GRPO</td>
+<td>22.0 / 23.2 (차 +1.1)</td>
+<td>1,079 / 775 (차 −304, <strong>−28%</strong>)</td>
+</tr>
+<tr>
+<td>스텝 ≥ 96 여섯 점의 평균 차</td>
+<td>+1.1</td>
+<td>−276</td>
+</tr>
+<tr>
+<td>점별 Welch p &lt; 0.05 (8점)</td>
+<td><strong>2/8</strong>, Holm 보정 후 <strong>0/8</strong></td>
+<td>6/8, Holm 후 3/8</td>
+</tr>
+<tr>
+<td>시드 표준편차 중앙값</td>
+<td>1.06점</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>$n=3$, 자유도 약 4에서 $t_{0.975}=2.78$이므로 <strong>유의하려면 평균 차가 표준편차의 약 2.3배</strong>(≈2.4점) 이상이어야 합니다. 관측 차(1.1점)는 이 아래입니다.</li>
+<li>그래서 부록 C의 &quot;Dr. GRPO consistently demonstrates statistically significant improvements, both in token efficiency and final accuracy&quot;에서 <strong>token efficiency(길이)는 지지되고 final accuracy는 지지되지 않습니다</strong>(그림 9 자체의 밴드가 겹침). 검정 방법은 논문에 없습니다.</li>
+</ul>
+<p><strong>5.2 그림 5(단일 실행, MATH 훈련).</strong></p>
+<ul>
+<li>평균 벤치 정확도 차(Dr. − GRPO)가 평가 9점에서 −2.2 ~ +2.3점으로 <strong>부호가 뒤바뀌고</strong>, 마지막 점은 22.8 대 23.1(−0.2). 그림 9의 시드 표준편차(1.06점) 안입니다. &quot;성능 유지&quot;는 지지, 우위는 아닙니다.</li>
+<li>길이: 훈련 응답 평균 528 대 1,087(×2.06), 평가 오답 959 대 1,981, 평가 정답 431 대 445(같음). 길이 차는 <strong>오답에 집중</strong>됩니다(논문 서술과 일치).</li>
+<li>같은 방법의 길이 비가 설정에 따라 크게 다릅니다: 그림 5는 2.06배, 그림 9는 1.39배.</li>
+</ul>
+<p><strong>5.3 그림 8(단일 실행 절제, 3K 혼합, 마지막 5점 평균).</strong></p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>평균 정확도</th>
+<th>훈련 길이</th>
+<th>훈련 보상</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dr. GRPO</td>
+<td>23.1</td>
+<td>573</td>
+<td>0.539</td>
+</tr>
+<tr>
+<td>GRPO 길이 나눔 제거</td>
+<td>23.7</td>
+<td>544</td>
+<td>0.546</td>
+</tr>
+<tr>
+<td>GRPO std 나눔 제거</td>
+<td>22.5</td>
+<td>672</td>
+<td>0.560</td>
+</tr>
+<tr>
+<td>GRPO</td>
+<td>21.5</td>
+<td>693</td>
+<td>0.531</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>길이는 <strong>길이 나눔을 제거한 두 변형(573, 544)이 짧고</strong> std 나눔 제거만 한 변형(672)은 GRPO(693)와 3% 차이입니다. §1.4의 크기 순서(길이 &gt; std)와 맞고 논문의 결론과 같습니다.</li>
+<li>정확도 차이 최대 2.2점은 시드 표준편차(1.06)의 2배이고 실행이 하나라 <strong>절제 변형 사이 정확도 순위는 구별되지 않습니다.</strong> &quot;모든 절제 변형이 GRPO를 능가한다&quot;(부록 C)는 문장은 곡선이 거의 겹치는 이 그림에서 약합니다.</li>
+</ul>
+<h2>6. 학습 질문과 평가 문항의 겹침</h2>
+<p>공식 저장소 <code>datasets/</code>의 문항을 소문자·기호 제거로 정규화해 완전 일치만 셉니다(근접 중복은 점검하지 않음).</p>
+<table>
+<thead>
+<tr>
+<th>학습 묶음(문항 수)</th>
+<th>AIME24</th>
+<th>AMC</th>
+<th>MATH500</th>
+<th>Minerva</th>
+<th>OlympiadBench</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ASDiv-2K (1,788)</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>GSM-8K (8,792)</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>MATH-12K (12,000)</td>
+<td>0</td>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+<td>2</td>
+</tr>
+<tr>
+<td>MATH 레벨 3–5 (8,523, <strong>최소 레시피</strong>)</td>
+<td>0</td>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+<td>2</td>
+</tr>
+<tr>
+<td>ORZ-57K (56,878, 정규화 후 고유 52,993)</td>
+<td>0</td>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+<td>14</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>겹침은 극소(최대 OlympiadBench 14/675 = 2.1%, ORZ 묶음)이고 최소 레시피 묶음은 3문항입니다. 논문은 오염 점검을 서술하지 않습니다.</li>
+<li>GSM-8K 묶음이 8,792문항인 것은 공개 GSM8K 훈련 7,473 + 테스트 1,319와 합이 같은 값입니다(합계 일치만 확인, 출처는 확인하지 않음). 평가 5종에는 GSM8K가 없어 겹침은 0입니다.</li>
+<li>ORZ-57K는 학습 묶음 안에서 중복 문항이 약 3.9천 개입니다(고유 52,993).</li>
+</ul>
+<h2>7. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 3, 부록 A 유도</td>
+<td>일치(LOO 동치 기호 0, Dr. 기대 = $(G-1)/G$ x 참 기울기 정확)</td>
+</tr>
+<tr>
+<td>길이 편향 방향</td>
+<td>일치(오답 평균 길이 방향이 GRPO +, Dr. −). 크기는 설정 의존</td>
+</tr>
+<tr>
+<td>std 편향 크기</td>
+<td>실재하나 $G=8$에서 최대 약 1.5배. 길이 편향보다 훨씬 작음</td>
+</tr>
+<tr>
+<td>표 2의 batch 단위 정규화를 같은 편향으로 묶음</td>
+<td>과장 가능성(응답 단위 대 배치 단위는 크기가 다름, §1.3)</td>
+</tr>
+<tr>
+<td>표 1·4 평균</td>
+<td>31행 중 29행 일치, 7B 무템플릿 AIME &quot;0.2&quot;는 20.0의 오기</td>
+</tr>
+<tr>
+<td>&quot;새 최고 43.3 / 51.4&quot;</td>
+<td>AIME 한 칸 의존, 같은 3k 예산 zero-RL 행과의 평균 차는 표본 오차 안(SimpleRL, PRIME)</td>
+</tr>
+<tr>
+<td>&quot;통계적으로 유의한 정확도 향상&quot;</td>
+<td>지지 안 됨(그림 9 점별 0/8 Holm). 길이 감소는 지지</td>
+</tr>
+<tr>
+<td>템플릿이 능력을 파괴</td>
+<td>형식 요구와 교락(<code>04</code> D3)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>sail-sg/understand-r1-zero</code>(MIT, 커밋 <code>dfca49d</code>, 2025-08-27)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(56 MB, 그중 평가·학습 질문 데이터 40 MB. 실행·설치 없음). 읽은 파일: <code>train_zero_math.py</code>, <code>evaluate_model.py</code>, <code>understand_r1_zero/math_grader.py</code>, <code>examples/*.sh</code>, <code>analysis/*.py</code>, <code>README.md</code>, <code>datasets/</code>.</p>
+<p>학습 손실(<code>masked_sum</code>, 정책 손실, 기울기 클리핑)은 이 저장소가 아니라 프레임워크 <code>oat-llm</code>(README가 0.1.3.post1로 핀)에 있어서 <code>sail-sg/oat</code> main(커밋 <code>8697066</code>, 2026-01-29)의 <code>oat/algorithms/ppo.py</code>, <code>oat/utils/ops.py</code>, <code>oat/args.py</code>를 <code>gh api</code>로 읽었습니다. 핀 버전 0.1.3.post1에는 git 태그가 없어, 가까운 태그 <code>v0.1.3.post2</code>와 <code>v0.1.4</code>의 <code>ppo.py</code>에서 같은 집계 코드(<code>masked_aggregator</code>, 응답 단위 적용)가 같은 줄 구조로 있음을 확인했습니다. 핀 버전 자체의 소스는 읽지 못했습니다.</p>
+<h2>1. 일치하는 것 (K)</h2>
+<ul>
+<li>K1 <strong>Dr. GRPO 손실 집계:</strong> <code>train_zero_math.py</code> 286–291행이 <code>critic_type == &quot;drgrpo&quot;</code>일 때 <code>masked_sum(constant_normalizer=args.generate_max_length)</code>를, 아니면 <code>masked_mean</code>을 씁니다. oat <code>ppo.py</code> 568–569행이 이를 응답 단위(<code>axis=1</code>)로 적용하고 배치 평균을 취합니다. 논문 목록 1의 <code>sum(axis=-1) / MAX_TOKENS</code>(Dr.)와 <code>sum / mask.sum</code>(GRPO, 식 3)과 일치. 학습 설정의 <code>generate_max_length</code>는 3,000입니다.</li>
+<li>K2 <strong>이점:</strong> <code>compute_monte_carlo_advantages</code>(294–308행)가 보상 − 그룹 평균(Dr. GRPO), <code>critic_type == &quot;grpo&quot;</code>일 때만 <code>/(std + 1e-8)</code>을 더합니다. std는 <code>torch.std</code>(ddof=1). 논문 식 3의 std 정의와 맞습니다(논문은 ddof를 적지 않음).</li>
+<li>K3 <strong>PPO 클립:</strong> oat가 $\min(\rho A,\ \mathrm{clip}(\rho,1\pm\epsilon)A)$를 씁니다(<code>ppo.py</code> 531–536행). $\epsilon=0.2$는 스크립트 기본, KL 계수 0(<code>--beta 0</code>).</li>
+<li>K4 <strong>보상:</strong> 정답 1, 아니면 0이고 형식 보상은 없습니다(<code>math_grader.py</code> 주석 &quot;no format reward to avoid hacking&quot;). 논문 §3.2의 $R(q,o)$와 일치(단 D2, D3).</li>
+<li>K5 <strong>평가:</strong> <code>eval_temperature 0</code>(그리디), 최대 3,000 토큰, 5벤치마크(AIME24 30, AMC 83, MATH500 500, Minerva 272, OlympiadBench 675문항, 저장소 데이터에서 직접 셈).</li>
+<li>K6 <strong>하이퍼파라미터:</strong> lr 1e-6 상수, 응답 8개/질문, 온도 1.0, top-p 1.0, 클립 0.2, 기울기 노름 1.0(<code>oat/args.py</code> <code>max_norm</code>), 롤아웃 128질문, 부록 표 6과 같습니다. AdamW의 $\beta$ 값은 스크립트에 없고 oat 기본이며 확인하지 않았습니다.</li>
+<li>K7 <strong>자기 반성 분석:</strong> <code>analysis/keyword_count.py</code>, <code>sr_detection.py</code>, <code>answering_ability.py</code>가 부록 D의 키워드 + GPT-4o-mini 판정을 구현합니다(API 키 자리표시, 실행하지 않음).</li>
+</ul>
+<h2>2. 어긋나거나 논문에 없는 것 (D)</h2>
+<ul>
+<li><strong>D1 검증기:</strong> 논문 §3.2는 &quot;Math-Verify&quot;로 보상을 구현했다고 적지만, 코드의 <code>verifier_version</code> 기본값은 <code>&quot;fast&quot;</code>(mathd + sympy 문자열 채점, Math-Verify 없음)이고 <code>--verifier_version math_verify</code>를 주는 스크립트는 <code>qwen2.5-math-7b.sh</code> 하나입니다(1.5B·3B 스크립트는 기본 fast). 평가 스크립트는 <code>fast=False</code>(Math-Verify까지 더해 재현율 확대). 따라서 <strong>1.5B·3B 실험은 학습 보상 채점과 평가 채점이 다릅니다.</strong> 크기와 방향은 모릅니다.</li>
+<li><strong>D2 잘린 응답 보상:</strong> <code>train_zero_math.py</code> 250–252행이 최대 길이에서 끝나지 못한 응답(<code>finish_reason == &quot;length&quot;</code>)의 보상을 <strong>0으로 덮어씁니다.</strong> 논문에 없습니다. <code>ignore_no_eos</code> 기본값이 False라 이 응답은 손실에 남습니다. GRPO에서는 가장 긴 응답의 토큰당 가중이 가장 작아(<code>03</code> §2) 이 처리가 길이 편향의 증폭 경로가 됩니다. 길이 편향 서술에는 맞는 방향이나, 그림 5의 오답 길이 증가가 얼마나 &quot;잘림&quot;인지는 알 수 없습니다.</li>
+<li><strong>D3 R1 템플릿 형식 강제:</strong> <code>answer_tag_reward_fn</code>은 <code>&lt;/think&gt; &lt;answer&gt;</code>와 <code>&lt;/answer&gt;</code>가 문자열로 있어야 1을 줄 수 있고(<code>math_grader.py</code>), 없으면 <code>formatted: False</code>, 보상 0입니다. 평가 스크립트도 같은 채점기입니다. 논문의 $R$은 &quot;정답을 포함하면 1&quot;로만 서술합니다. 표 1의 R1 템플릿 0.0과 §3.3 &quot;템플릿이 능력을 파괴&quot;의 해석에 영향(<code>03</code> §4.5).</li>
+<li><strong>D4 논문 그림을 낳는 설정이 저장소에 없음:</strong> 그림 5·8·9(Qwen2.5-1.5B, R1 템플릿, MATH 훈련 또는 부록 C의 3K 혼합: ASDiv, MATH, AIME 2023 이전)에 대응하는 스크립트가 <code>examples/</code>에 없습니다(있는 것: <code>qwen2.5-math-1.5b.sh</code>, <code>qwen2.5-math-7b.sh</code>, <code>qwen2.5-7b.sh</code>(Big-Math), <code>llama3.2-3b-numinaqa.sh</code>). 3K 혼합 질문 파일도 <code>datasets/</code>에 없습니다. <strong>그림 9의 시드 3개 비교를 저장소만으로는 되풀이할 수 없습니다.</strong></li>
+<li><strong>D5 학습 스텝·체크포인트 선택이 없음:</strong> 스크립트는 <code>--num_prompt_epoch 20</code>으로 길게 설정하고 스텝 상한이 없으며, 논문 부록 G와 본문 어디에도 Oat-Zero-7B 체크포인트를 몇 스텝에서 골랐는지, 선택 기준(최고 점수 대 마지막 점)이 없습니다. &quot;27시간&quot;과 표 4 수치의 연결이 열려 있습니다.</li>
+<li><strong>D6 오염 점검 없음:</strong> 코드·논문 모두 학습 질문과 평가 문항의 겹침 점검이 없습니다. 우리가 정확 일치로 세면 극소(<code>03</code> §6).</li>
+<li><strong>D7 학습 묶음 이름과 크기:</strong> &quot;GSM-8K 8k&quot; 등은 실제 8,792문항, &quot;ASDiv 2k&quot;는 1,788, &quot;ORZ 57k&quot;는 56,878(고유 약 52,993). 어림 표기 수준이고 논문 표 3에 정확한 수가 없습니다.</li>
+<li><strong>D8 갱신 구조:</strong> 한 롤아웃(128질문 x 8 응답 = 1,024)을 <code>train_batch_size</code> 128응답 단위로 쪼개 갱신(oat 정의에서 추정)합니다. 식 3은 한 갱신당 온폴리시 형태이지만 실제로는 롤아웃당 약 8번 갱신이라 비율 ≠ 1 구간이 있습니다. 논문 §3은 이를 설명하지 않습니다.</li>
+</ul>
+<h2>3. 주장 검증 (C)</h2>
+<p>판정 표시: 지지 / 부분 지지 / 한정 필요 / 미지지 / 미확인.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(논문 위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>기반 모델은 RL 전에 이미 수학 풀이 능력을 갖는다(§2.1, A1)</td>
+<td>지지</td>
+<td>그림 3 pass@8(그림 판독 근사)이 Qwen 계열 0.5–0.86, DeepSeek-V3-Base 0.74–0.81이지만 Llama-3.1-8B 0.23–0.37, DeepSeek-Math-7B 0.10–0.29라 &quot;모든 모델이 충분&quot;은 아님. 질문은 MATH <strong>훈련</strong> 500개라 사전학습 노출 가능성은 점검하지 않음. 이후 문헌(2504.13837 초록)과 방향 일치</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>무템플릿 Qwen2.5-Math가 4-shot보다 평균 약 60% 높다(§2.2, 표 1)</td>
+<td>부분 지지</td>
+<td>상대 +60.5%(7B), +68.0%(1.5B), 절대 +14.4점. 단 4-shot 열은 출처·AMC 문항 수가 다른 값(<code>03</code> §4.2), 7B 무템플릿 AIME 칸 &quot;0.2&quot;는 20.0의 오기(<code>03</code> §4.1)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Qwen2.5는 질문·답을 이어붙인 글로 사전학습했을 것이다(§2.2)</td>
+<td>미확인</td>
+<td>가설. 논문이 검증하지 않고 연속 사전학습 모사(NuminaQA, §3.4)로 간접 시험. 이후 문헌(2506.10947 초록)이 Qwen의 이상 반응을 다른 각도로 보고</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>&quot;Aha moment&quot;가 DeepSeek-V3-Base를 포함한 거의 모든 기반 모델에 이미 있다(§2.3, 그림 3 오른쪽)</td>
+<td><strong>한정 필요</strong></td>
+<td>그림 판독(근사)으로 질문 500개 중 자기 반성 질문 수가 Qwen 계열 17–55개, <strong>DeepSeek-V3-Base 0–8개</strong>, Llama-3.1-8B 0, DeepSeek-Math-7B 0–2개. 수는 키워드와 LLM 판정의 교차 검증으로 센 값이고, V3-Base 사례 그림은 두 개(그림 13)입니다. &quot;거의 모든&quot;은 과장, 정확히는 &quot;Qwen에서 많고 V3-Base에서도 드물게 관찰&quot;</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>자기 반성이 높은 정확도와 연결되지 않는다(R1-Zero, 부록 F, 그림 15)</td>
+<td>부분 지지</td>
+<td>질문 안에서 반성 있음·없음 응답의 정확도 차를 비교해 난이도를 통제했으나, 응답 단위 선택 편향(반성이 나오는 응답의 길이·경로)은 남음. 평균·중앙값이 그림에만 있음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>GRPO는 길이·난이도 편향을 낳는다(식 3, 그림 4)</td>
+<td>지지</td>
+<td><code>03</code> §1: 길이 나눔이 기대 갱신을 참 기울기에서 돌려세움(코사인 0.897), std 나눔은 질문 간 가중을 최대 약 1.5배($G=8$)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>오픈소스 PPO 구현 5종 모두 길이 정규화(표 2, 목록 1)</td>
+<td>미확인</td>
+<td>링크한 코드는 읽지 않음. 응답 단위와 배치 단위의 크기 차(<code>03</code> §1.3)를 구분하지 않은 점은 지적</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Dr. GRPO는 길이를 줄이고 성능을 유지한다(§3.2, 그림 5·9)</td>
+<td>지지</td>
+<td>그림 5 훈련 길이 ×2.06 차, 그림 9 길이 −28%($n=3$, 점별 6/8), 정확도 차는 시드 표준편차 안(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Dr. GRPO는 정확도를 <strong>유의하게</strong> 높인다(부록 C, 그림 9 서술)</td>
+<td><strong>미지지</strong></td>
+<td>점별 Welch 2/8, Holm 0/8, 평균 차 1.1점 &lt; 필요 2.4점. 검정 방법이 논문에 없음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>길이 증가의 상당 부분이 길이 편향 탓이다(§3.1·3.2)</td>
+<td>부분 지지</td>
+<td>그림 8이 길이 나눔 제거만으로 길이가 줄어듦을 보임(단일 실행). 잘림(D2) 교락, R1-Zero 자체 길이 곡선에 대해서는 증명하지 않음(&quot;may also be attributed&quot;)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>R1 템플릿이 Qwen2.5-Math 능력을 RL 전에 파괴한다(§3.3, 표 1)</td>
+<td><strong>한정 필요</strong></td>
+<td>형식 강제(D3)와 교락. 템플릿 간 최종 약 40% 수렴은 그림 6에서 질문 묶음이 충분히 넓을 때</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>작고 OOD인 질문 묶음(GSM-8K)이 Qwen 템플릿에서 가장 좋다(§3.3)</td>
+<td>한정 필요</td>
+<td>그림 6 중간 패널은 네 곡선이 35–40%로 겹치고 마지막 점에서만 GSM이 위. 단일 실행, 에폭 수가 다름(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>수학 연속 사전학습이 RL 천장을 올린다(§3.4, 표 4)</td>
+<td>지지</td>
+<td>Llama-3.2-3B 3.3 → 6.8, FineMath 6.0 → 14.8, NuminaQA 0.14 → 20.7. 단 3B 한 계열, 연속 사전학습 비용 미포함(같은 계산량 비교 아님), AIME 칸은 1–2문항</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>최소 레시피로 AIME24 43.3%, 새 최고(초록, 그림 2)</td>
+<td>한정 필요</td>
+<td>13/30, [27.4, 60.8]. 평균 51.4는 같은 3k 예산 zero-RL 행과 표본 오차 안(<code>03</code> §4.4). 8k의 R1-Distill-7B 54.7이 더 높음. 체크포인트 선택 규칙 없음(D5)</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>27시간(8×A100)</td>
+<td>미확인</td>
+<td>스텝 수·선택 체크포인트 불명(D5), 시간만으로 비교 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌이 확인·수정한 것 (초록 수준)</h2>
+<ul>
+<li>A2·A8 방향(Qwen의 사전학습 특성): Spurious Rewards(2506.10947)가 무작위 보상으로도 Qwen2.5-Math의 점수가 오른다고 보고해 &quot;RL이 새 능력을 만든다&quot;는 읽기에 같은 방향의 제동을 겁니다.</li>
+<li>A1 방향(기반 모델의 기존 능력): 2504.13837이 RLVR 이득을 기반 모델 pass@k 범위와 비교.</li>
+<li>A4·A6(손실 정규화): DAPO(2503.14476, 이 저장소 186번)와 GSPO(2507.18071)는 같은 문제를 서로 다른 해법(토큰 단위 손실, 시퀀스 단위 비율)으로 다룹니다. 이 논문의 Dr. GRPO와의 직접 비교는 이 분석에서 하지 않았습니다.</li>
+</ul>
+</section></body></html>
