@@ -1,0 +1,1196 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EAGLE-3 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>EAGLE-3 (arXiv:2503.01840) 분석 리포트</h1>
+<p class="meta">Li, Wei, Zhang, Zhang(북경대, Microsoft Research, Waterloo 대학, Vector Institute) · NeurIPS 2025 포스터(neurips.cc/virtual/2025/poster/119930, 확인 2026-12-26) · 분석 판 arXiv v3(2025-04-23) · 인쇄된 표·그림 값 재계산과 공식 코드 정적 대조(모델 추론 없음) · 분석일 2026-12-26</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 보였나:</strong> 투기적 디코딩 EAGLE의 특징 예측 손실을 없애고 훈련 중 자기 출력으로 학습(training-time test)하며 저·중·고층 특징을 융합한 초안 모델 EAGLE-3. 표 1에서 EAGLE-2 대비 평균 약 1.33배, 최대 6.47배(HumanEval, Vicuna 13B, T=0)입니다.</li>
+<li><strong>&quot;EAGLE-2 대비 약 1.4배&quot;는 데이터가 8배 다른 비교입니다.</strong> 그림 1(L31 8B, MT-bench)의 EAGLE-2 시작점 3.17 / 4.05가 표 1의 EAGLE-2(3.16 / 4.05)와 같고 EAGLE-3(4.40 / 6.13)은 규모 8과 같습니다. 같은 데이터면 1배에서 1.17배, 8배에서 1.33배입니다(헤드라인 1.39배의 로그 몫: 구조 47.5%, 데이터 51.5%).</li>
+<li><strong>&quot;스케일링 법칙&quot;은 점 4개입니다.</strong> 데이터 2배당 속도 증분이 +0.28, +0.25, +0.16으로 줄고 1 → 8배에서 +18.6%입니다. 로그선형, 거듭제곱, 포화형을 구분할 수 없어 16배 외삽이 4.54–4.70, 64배가 4.74–5.27로 갈립니다(&quot;비례&quot;는 지지되지 않음).</li>
+<li><strong>표 1에 인쇄 불일치가 있습니다.</strong> 평균 열 2행, 그리고 DSL 8B EAGLE-2 CNN/DM T=0의 속도 3.53 &gt; τ 3.33(같은 칸에서 EAGLE-3 3.52). &quot;모든 칸에서 최고&quot;는 39/40칸, &quot;20–40%&quot;는 칸 40개 중 24개입니다.</li>
+<li><strong>4–6배는 HF 기준선 값입니다.</strong> 같은 모델·데이터에서 SGLang(H100, 배치 1)은 2.36배(표 4), 배치 24–64에서 1.3–1.4배(표 3)입니다. 표 5의 본문 서술은 표와 다르고 GPU도 캡션(A100)과 본문(RTX 3090)이 모순입니다.</li>
+<li><strong>코드에는 논문에 없는 구성이 있습니다.</strong> 초안 어휘 128,256 → 32,000과 자기 LM head(학습 파라미터의 31%), 시뮬레이션 7단계와 0.8^i 가중, 특징 층 2/L÷2/L−3, T&gt;0 수락 <code>p/1</code>. 응답 재생성 코드는 공개되지 않았습니다(<code>04</code> D1–D8).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>표 1–5와 그림 1·4·7은 인쇄값 재계산으로 확인했고(평균 열 22/24행 일치), 재측정(속도, τ, 학습)은 GPU가 필요해 하지 않았습니다. 평가 문항 파일은 공개되어 있으나 가중치와 학습 데이터 재생성 코드는 받지 않았습니다.</li>
+<li>모델 추론, 학습, 시뮬레이션, API 호출, 설치는 하지 않았습니다. 재계산은 1초 이내입니다(최대 RSS 13 MB).</li>
+<li>래스터 그림 값은 렌더에서 읽은 것으로 ±0.01입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: EAGLE-3 (arXiv:2503.01840)</h1>
+<p><em>EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test</em> (Yuhui Li, Fangyun Wei, Chao Zhang, Hongyang Zhang; 북경대, Microsoft Research, Waterloo 대학, Vector Institute). 분석 판은 arXiv <strong>v3</strong>(2025-04-23, 최신, 12쪽)입니다. 분석일 2026-12-26.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>학회: NeurIPS 2025 포스터.</strong> <code>neurips.cc/virtual/2025/poster/119930</code>의 <code>&lt;title&gt;</code>이 &quot;NeurIPS Poster EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test&quot;임을 확인했습니다(2026-12-26, curl). 공식 저장소 README에도 &quot;2025.9.18: EAGLE-3 is accepted to NeurIPS'25&quot;가 있습니다. 카메라레디와 arXiv v3의 차이는 확인하지 못했습니다.</li>
+<li><strong>v1 → v2 → v3 (2025-03-03 → … → 04-23).</strong> 세 판의 텍스트를 직접 비교했습니다. <strong>표 1, 2와 그림 1, 2의 값은 세 판이 같습니다.</strong> 바뀐 것은 처리량 부분입니다.
+<ul>
+<li><strong>v1:</strong> 처리량 실험은 vLLM 표 하나(표 3, 배치 2–56)이고, 서론의 기여 목록에 &quot;large-batch 추론에서 vLLM 구현을 넘는다, 배치 56까지&quot;라고 씁니다. v1 본문에는 &quot;이 실험의 프레임워크는 이 논문의 다른 부분, 추측 샘플링의 일반 설정과 달라서 다른 실험 결과와 비교가 의미 없다&quot;는 문장이 있었습니다.</li>
+<li><strong>v2:</strong> SGLang 실험(H100, 표 3: 배치 2–64, 표 4: 배치 1 토큰/초)을 추가하고 vLLM 표는 표 5가 되었습니다. 초록에 &quot;SGLang에서 배치 64에 1.38배&quot;가 추가되고 서론은 &quot;배치 64에 40%&quot;로 바뀌었으며 &quot;비교가 의미 없다&quot; 문장은 빠졌습니다. EAGLE-3의 초안 트리 깊이를 6에서 8로 늘렸다는 부록 문장도 이때 들어갔습니다.</li>
+<li><strong>v3:</strong> 표 4의 열 제목 &quot;Latency&quot;가 &quot;Throughput at batch size = 1&quot;로 바뀌었습니다(단위가 토큰/초라 맞는 수정).</li>
+</ul>
+</li>
+<li>표 5의 하드웨어가 <strong>캡션은 A100, 본문은 RTX 3090</strong>으로 서로 다릅니다(v2, v3 모두). v1에는 하드웨어 표기가 없었습니다.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>EAGLE(특징 수준 자기회귀 초안)은 학습 데이터를 늘려도 이득이 작았습니다(초록). 저자들은 원인을 <strong>특징 예측 손실 <code>l_fea</code>가 초안 모델에 거는 제약</strong>으로 봅니다(§1, 그림 3). 주장 네 가지:</p>
+<ol>
+<li>특징 예측을 없애고 토큰을 직접 예측하게 하되, 학습 중에 초안 모델이 자기 출력을 입력으로 다시 쓰는 단계를 흉내 낸다(<strong>training-time test</strong>, §1, §3.2).</li>
+<li>목표 모델의 최상위 층 특징 대신 <strong>저·중·고층 특징을 이어 붙여 FC로 줄인 특징</strong>을 쓴다(§3.1).</li>
+<li>그러면 초안 학습 데이터를 늘릴수록 속도 향상이 오르는 <strong>스케일링 곡선</strong>이 나타난다(그림 1, §1 두 번째 기여: &quot;proportional increase&quot;).</li>
+<li>결과: 배치 1에서 EAGLE-2 대비 약 1.4배, 최대 6.5배(표 1), SGLang 배치 64에서 1.38배(표 3).</li>
+</ol>
+<h2>2. 방법</h2>
+<h3>2.1 추론 (§3.1, 그림 5)</h3>
+<ul>
+<li>접두 &quot;How can&quot;, 목표 모델이 다음 토큰 &quot;I&quot;를 냈다고 합니다. 목표 모델 순전파에서 저·중·고층 특징 <code>l, m, h</code>(각 k차원, k는 목표 모델의 은닉 크기)를 기록해 이어 붙이고(3k) **FC 층으로 k차원 <code>g</code>**로 줄입니다.</li>
+<li>초안 모델 입력 = <code>g</code>와 표집된 토큰의 임베딩 <code>e</code>를 이어 붙인 것 → FC로 k차원 → <strong>디코더 층 하나</strong> → 출력 <code>a</code> → 목표 모델의 LM head로 초안 토큰 표집.</li>
+<li>다음 단계에는 목표 모델이 아직 확인하지 못한 토큰의 <code>g</code>가 없으므로 <strong>초안 모델의 직전 출력 <code>a</code>를 <code>g</code> 대신</strong> 씁니다. EAGLE-2의 문맥 의존 동적 초안 트리를 그대로 씁니다(트리 깊이는 EAGLE-2의 6에서 8로, 노드 수는 같음, 부록 A).</li>
+</ul>
+<h3>2.2 학습 (§3.2, 그림 3, 6)</h3>
+<ul>
+<li>입력이 (a) 목표 모델의 특징 <code>g_1..g_t</code>이거나 (b) 초안 모델의 자기 출력 <code>a_{t+1}, …</code>일 수 있으므로 <strong>학습 중에도 테스트 단계를 수행</strong>합니다. 한 번 생성한 <code>a</code>를 다시 입력에 넣어 학습을 이어 갑니다.</li>
+<li>어텐션 마스크(그림 6): 원 훈련 데이터 키에 대한 마스크는 하삼각, 시뮬레이션 단계의 키는 <strong>대각선만</strong> 보며(자기 예측 위치), 이 부분은 행렬곱 대신 벡터 내적으로 계산해 낭비를 줄입니다.</li>
+<li>손실: 논문 본문은 <code>l_token</code>(토큰 예측)만 남기고 <code>l_fea</code>를 없앴다고 쓰며 시뮬레이션 단계 수, 단계별 가중, 초안 어휘 크기는 쓰지 않습니다(<code>04</code> D1–D3).</li>
+<li>하이퍼파라미터(§4 Implementation): AdamW(β=(0.9, 0.95)), 기울기 클리핑 0.5, 학습률 5e-5. 학습 데이터 ShareGPT(약 68K)와 UltraChat-200K(약 464K), <strong>응답은 고정 데이터가 아니라 목표 모델이 생성</strong>합니다. 추론 모델(DeepSeek-R1-Distill-LLaMA 8B)은 OpenThoughts-114k-math를 더합니다.</li>
+</ul>
+<h3>2.3 HASS와의 관계 (§3.2 끝)</h3>
+<p>HASS도 학습 중 다단계를 흉내 내지만 <strong>특징 예측 손실을 유지</strong>하고 입력이 최상위 층 특징이어야 한다고 구분합니다. EAGLE-3의 동기는 &quot;불필요한 제약 제거&quot;라고 합니다.</p>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>최대 6.5배, 약 3.0–6.5배, EAGLE-2 대비 20–40% 향상</td>
+<td>초록, §4.1, 표 1</td>
+<td>V13B HumanEval 6.47배(T=0). 40칸 EAGLE-3 최소 2.99배</td>
+</tr>
+<tr>
+<td>모든 과제·모델에서 EAGLE-3가 최고</td>
+<td>§4.1</td>
+<td>표 1 40칸 중 1칸(DSL 8B CNN/DM T=0: 3.52 대 3.53)을 빼고 성립(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>데이터 규모 1, 2, 4, 8배에서 속도 향상 증가</td>
+<td>그림 1</td>
+<td>L31 8B MT-bench: EAGLE-3 3.71 → 4.40, EAGLE-2 3.17 → 3.30(그림에서 읽은 값)</td>
+</tr>
+<tr>
+<td>특징 제약 제거 + 다층 융합이 둘 다 이득</td>
+<td>표 2</td>
+<td>MT-bench 3.16 → 3.82 → 4.40, GSM8K 3.39 → 3.77 → 4.48</td>
+</tr>
+<tr>
+<td>EAGLE-3의 수락률은 자기 입력이 늘어도 유지</td>
+<td>그림 7, §4.1</td>
+<td>0-α 0.80 … 7-α 0.80 대 EAGLE 0.71 → 0.53</td>
+</tr>
+<tr>
+<td>큰 배치에서도 이득</td>
+<td>표 3(SGLang, H100), 표 5(vLLM)</td>
+<td>배치 64에서 1.38배(EAGLE 0.99배), vLLM은 배치 56에서 1.01배</td>
+</tr>
+<tr>
+<td>배치 1 처리량(SGLang)</td>
+<td>표 4</td>
+<td>158.34 → 244.10(EAGLE-2) → 373.25(EAGLE-3) 토큰/초</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (저자가 적은 것과 우리가 읽은 것)</h2>
+<ul>
+<li><strong>저자:</strong> 405B와 671B 모델은 GPU 제약으로 시험하지 못했습니다(§4 Models). &quot;더 큰 데이터가 속도 향상을 더 올릴 것이다&quot;를 기대로 적습니다(§1).</li>
+<li><strong>하드웨어, 배치, 구현을 표 1에서 밝히지 않습니다.</strong> GPU 종류, 정밀도, 배치 크기, 최대 생성 길이, 기준선 구현은 부록 A의 &quot;HuggingFace transformers + PyTorch + 선할당 KV 캐시&quot;뿐입니다. 표 3–5는 배치와 하드웨어가 있으나 (프레임워크 팀이 측정, 단일 값) 구간이 없습니다(<code>03</code> §7).</li>
+<li><strong>과제당 프롬프트가 적습니다.</strong> 공개 평가 파일 기준 과제마다 80개(CNN/DM 79개)이고 표 1의 한 칸은 이 중 한 번 측정한 값입니다. 시드·구간·실행 간 분산 보고가 없습니다(<code>03</code> §2.4).</li>
+<li><strong>EAGLE-3 대 EAGLE-2 비교에 학습 데이터가 8배 다르게 들어 있습니다</strong>(그림 1의 EAGLE-2 시작점 3.17/4.05가 표 1의 3.16/4.05와 같음). 구조의 몫은 데이터를 맞추면 1.17배로 줄어듭니다(<code>03</code> §3).</li>
+<li><strong>가장 가까운 경쟁자 HASS는 그림 2에만 있습니다</strong>(L31 8B MT-bench 3.6배, 표 1에는 없음, <code>03</code> §2.5).</li>
+<li><strong>재현:</strong> 학습 구성 요소(손실, 초안 어휘, 층 번호, 단계 수)의 일부가 논문에 없고 코드에만 있습니다(<code>04</code> D1–D6).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 계보, 관련 분석 (EAGLE-3, arXiv:2503.01840)</h1>
+<h2>1. 계보</h2>
+<pre><code>Blockwise decoding(2018) → Speculative sampling(Leviathan 2023, Chen 2023)
+   → 초안 모델 대신 목표 모델의 특징을 재사용: Medusa(헤드), Hydra, EAGLE(특징 수준 자기회귀, ICML 2024)
+   → EAGLE-2(문맥 의존 동적 트리, EMNLP 2024)
+   → HASS(훈련 중 다단계 모사, 2024-08), FR-Spec(주파수 순위 초안 어휘, 2025-02)
+   → EAGLE-3(특징 손실 제거 + 학습 중 테스트 + 다층 융합, 2025-03, NeurIPS 2025)
+   → 이후: SpecForge(훈련 틀, 2026-03), P-EAGLE(병렬 초안, 2026-02), SpecVocab, ConFu, FastEagle 등
+</code></pre>
+<ul>
+<li>논문 §2.2는 &quot;EAGLE이 DeepSeek-V3의 multi-token prediction 사전학습에 영감을 줬고, 이것이 다시 EAGLE-3의 새 구조에 영감을 줬다&quot;고 적습니다. 이 순환 영향은 저자 서술이고 우리는 검증하지 못했습니다.</li>
+<li>이 저장소의 정리: <code>../speculative_decoding/</code>(Leviathan 외, 분포 보존의 증명과 α, γ, c 식)이 이 계보의 뿌리이고, <code>../specdec_illusion/</code>은 EAGLE-3를 포함한 변형을 vLLM에서 배치 1–128로 잰 측정 논문입니다. EAGLE-3의 성능 주장은 이 둘 사이에서 읽어야 합니다(<code>03</code> §8).</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>새로움</th>
+<th>출처와 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>초안 = 디코더 층 1개 + 임베딩 연결 입력</td>
+<td>아님</td>
+<td>EAGLE(Li 2024c). EAGLE-3 코드에서 어텐션 q/k/v의 입력이 <code>2·hidden</code>(임베딩과 은닉 연결)</td>
+</tr>
+<tr>
+<td>문맥 의존 동적 초안 트리, 재순위</td>
+<td>아님</td>
+<td>EAGLE-2(arXiv:2406.16858). §2.2, 부록 A</td>
+</tr>
+<tr>
+<td>학습 중 자기 출력을 입력으로 쓰는 다단계 학습</td>
+<td><strong>HASS와 동시기·유사</strong></td>
+<td>HASS(arXiv:2408.15766)는 &quot;훈련과 디코딩의 문맥 불일치&quot;를 같은 방향으로 다룸(초록). EAGLE-3은 §3.2 끝에서 차이를 서술(특징 손실 유지 여부, 입력 제약). 가까운 일반 아이디어는 scheduled sampling·노출 편향 완화(우리 유추, 논문은 인용하지 않음)</td>
+</tr>
+<tr>
+<td>특징 예측 손실 <code>l_fea</code> 제거</td>
+<td>새로움(저자 주장)</td>
+<td>그림 3, 4. 제거의 순수 효과는 표 2의 &quot;+ remove fea con&quot;이지만 데이터 규모가 불명확(<code>03</code> §5.4)</td>
+</tr>
+<tr>
+<td>저·중·고층 특징을 연결해 FC로 융합</td>
+<td>새로움(저자 주장)</td>
+<td>어느 층인지 논문에 없고 코드는 층 2, L/2, L−3(<code>04</code> D4). 선행 다층 융합 연구는 논문이 인용하지 않음</td>
+</tr>
+<tr>
+<td>초안 어휘 축소(Llama 3 계열 128,256 → 32,000, 빈도 순)</td>
+<td>논문에 없음</td>
+<td>코드(<code>04</code> D1). 같은 취지의 선행: FR-Spec(arXiv:2502.14856, 초록: 단일 층 초안은 Llama-3-8B 같은 대형 어휘 LLM에서 효율 이득이 줄어든다). 논문은 인용하지 않음</td>
+</tr>
+<tr>
+<td>데이터 규모 스케일링</td>
+<td>관찰</td>
+<td>그림 1. 점 4개(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>학습 데이터를 목표 모델이 다시 생성</td>
+<td>아님</td>
+<td>Medusa 계열의 자기 증류 관행. §4 Implementation</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>무엇이 다른가</th>
+<th>이 논문과의 비교</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>HASS</strong></td>
+<td>훈련 중 다단계 모사, 특징 손실 유지</td>
+<td>그림 2에서만(L31 8B MT-bench 3.6배 대 EAGLE-3 4.4배, EAGLE-2 3.2배). 표 1에는 없음(<code>03</code> §2.5)</td>
+</tr>
+<tr>
+<td><strong>Medusa, Hydra</strong></td>
+<td>목표 모델 위의 다중 디코딩 헤드</td>
+<td>표 1(V13B, T=0): Medusa 2.12배, Hydra 2.80배. T=1은 완화된 수락이라 제외</td>
+</tr>
+<tr>
+<td><strong>FR-Spec</strong></td>
+<td>초안 LM head의 어휘를 빈도로 줄임</td>
+<td>비교 없음. EAGLE-3의 32K 어휘와 같은 계열이지만 논문은 어휘 축소 자체를 서술하지 않음</td>
+</tr>
+<tr>
+<td><strong>레이어 스킵·조기 종료</strong>(Layer Skip, Kangaroo, Draft &amp; Verify)</td>
+<td>목표 모델 일부를 초안으로</td>
+<td>관련 연구에서만 언급(§5)</td>
+</tr>
+<tr>
+<td><strong>Lookahead, PLD(n-gram)</strong></td>
+<td>초안 모델 없음</td>
+<td>표 1(V13B): 1.62배, 1.74배</td>
+</tr>
+<tr>
+<td><strong>MTP(DeepSeek-V3)</strong></td>
+<td>사전학습 단계에서 다음 여러 토큰 예측</td>
+<td>§2.2에서 영감 관계만 언급</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌(초록 수준으로만 읽음, 본문은 읽지 않음)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>관계</th>
+<th>초록이 말하는 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpecForge (arXiv:2603.18567)</td>
+<td>EAGLE-3 훈련을 프레임워크로 구현</td>
+<td>EAGLE-3 훈련 최대 9.9배 가속, SpecBundle 공개, &quot;훈련 레시피의 체계적 연구&quot;, SGLang에서 최대 4.48배</td>
+</tr>
+<tr>
+<td>P-EAGLE (arXiv:2602.01469)</td>
+<td>병렬 초안</td>
+<td>vLLM에서 자기회귀 EAGLE-3 대비 1.10–1.36배</td>
+</tr>
+<tr>
+<td>SpecVocab (arXiv:2602.13836)</td>
+<td>어휘 축소 대안</td>
+<td>축소 어휘는 목표 토큰이 어휘 밖이면 효과가 떨어진다고 서술, EAGLE-3 대비 처리량 최대 +8.1%</td>
+</tr>
+<tr>
+<td>FastEagle (arXiv:2509.20416)</td>
+<td>비자기회귀 초안</td>
+<td>같은 5과제와 같은 계열 모델(Vicuna-13B, LLaMA-Instruct 3.x, DeepSeek-R1-Distill-LLaMA)에서 EAGLE-3보다 빠르다고 주장</td>
+</tr>
+<tr>
+<td>Hidden State Mixing (arXiv:2611.34092)</td>
+<td>TTT의 대안</td>
+<td>TTT가 추가 메모리와 특수 마스크를 요구하며 4단계 Qwen3-8B 비교에서 HSM이 피크 학습 메모리 48% 낮다고 주장</td>
+</tr>
+<tr>
+<td>ConFu (arXiv:2603.08899)</td>
+<td>오류 누적</td>
+<td>EAGLE 계열의 초안이 오류 누적으로 표류한다고 서술</td>
+</tr>
+<tr>
+<td>NarrowSpec (arXiv:2611.23835)</td>
+<td>초안 폭</td>
+<td>초안 은닉 폭을 1/2–1/4로 줄여도 수락이 대체로 유지(EAGLE-3 포함), SGLang bs=1에서 1.06–1.44배</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>위 표는 arXiv API의 초록으로 만들었고 본문 수치는 확인하지 않았습니다. 인용할 때는 본문을 읽어야 합니다.</li>
+<li><strong>같은 이름 주의:</strong> 이 저장소의 <code>../eagle2/</code>는 NVIDIA의 시각-언어 모델 Eagle 2(arXiv:2501.14818)이며 이 논문의 EAGLE-2(동적 트리 투기적 디코딩)와 무관합니다.</li>
+</ul>
+<h2>5. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>읽을 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../speculative_decoding/</code></td>
+<td>분포 보존 증명, α = 1 − TV, 식 (1), 병렬 검증 비용 가정. EAGLE-3의 &quot;strict speculative sampling&quot;이 무엇인지는 <code>04</code> D7</td>
+</tr>
+<tr>
+<td><code>../specdec_illusion/</code></td>
+<td>vLLM H100, EAGLE-3 배치 1–128 평균 1.80 → 1.22배, 70B EAGLE bs=128 1.006–1.063배. EAGLE-3 논문의 배치 결과(표 3, 5)와 비교(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td><code>../twentytwo_tts_latency/</code></td>
+<td>지연 주장의 정의(어느 시점부터 어느 시점까지)를 따지는 같은 방식. 이 논문은 &quot;latency speedup&quot;과 &quot;throughput&quot; 용어를 섞어 쓰므로 비교 참고</td>
+</tr>
+<tr>
+<td><code>../llm_nondeterminism/</code></td>
+<td>&quot;손실 없음&quot;이 비트 동일이 아님. fp16 배치·트리 검증에서 출력이 갈릴 수 있다는 단서(<code>04</code> C3)</td>
+</tr>
+<tr>
+<td><code>../flashattention/</code>, <code>../pagedattention/</code></td>
+<td>서빙 프레임워크의 기준선이 얼마나 최적화됐는지 읽을 때 참고</td>
+</tr>
+</tbody>
+</table>
+<h2>6. GitHub·자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td><code>SafeAILab/EAGLE</code>(EAGLE-1, 2, 3 구현을 한 저장소에)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>LICENSE는 Apache 2.0 고지의 13줄 머리말(전문 없음, GitHub 판별 NOASSERTION), README 배지는 Apache-2.0</td>
+</tr>
+<tr>
+<td>별 / 포크 / 열린 이슈</td>
+<td>2,598 / 300 / 105 (2026-12-26, <code>gh api</code>)</td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2026-02-20, 커밋 <code>cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b</code></td>
+</tr>
+<tr>
+<td>받은 범위</td>
+<td>얕은 sparse clone 1.6 MB(코드 <code>eagle/</code> 일부와 평가 문항 파일 5개). GIF·데모 이미지(최대 20 MB)와 모델 가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>공식 EAGLE-3 가중치</td>
+<td>README 표에 <code>yuhuili/EAGLE3-LLaMA3.1-Instruct-8B</code> 등. 비공식 가중치는 &quot;Official: No&quot;로 표시하고 &quot;공식 가중치만 비교하라&quot;고 적음</td>
+</tr>
+<tr>
+<td>훈련 권장</td>
+<td>README 2025-07-23: 상자 밖 훈련은 SpecForge를 권장(sgl-project/SpecForge, 별 1,342)</td>
+</tr>
+<tr>
+<td>평가 문항</td>
+<td><code>eagle/data/{mt_bench, humaneval, gsm8k, alpaca, sum}/question.jsonl</code> 각 80개(sum 79개)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검 (EAGLE-3, arXiv:2503.01840v3)</h1>
+<p>모든 수치는 <code>analysis/recompute.py</code>가 <code>recompute_results.json</code>에 씁니다(표준 라이브러리, 1초, 메모리 13 MB). 표 1은 <code>paper/paper.txt</code>의 인쇄값을 읽고, 표 2–5와 본문 수치는 손으로 옮겼습니다. <strong>그림 1, 4, 7의 점은 래스터 그림이라 400 dpi로 렌더해 눈금선으로 보정하고 마커 색의 중앙값으로 읽은 값입니다(±0.01)</strong>. 모델 추론, 학습, 시뮬레이션은 하지 않았습니다. 부트스트랩은 인쇄된 표의 칸을 다시 뽑은 것뿐입니다.</p>
+<h2>1. 표 1의 평균 열</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>24행 × (속도 향상, τ) 평균 열을 과제 5칸 평균으로 재계산</td>
+<td>τ 24행 모두 일치. 속도 향상은 22행 일치(±0.01), <strong>2행 불일치</strong></td>
+</tr>
+<tr>
+<td>불일치 1</td>
+<td>L33 70B EAGLE-3, T=0: 칸 평균 4.16(4.11, 4.79, 4.34, 4.30, 3.27), 인쇄 4.12</td>
+</tr>
+<tr>
+<td>불일치 2</td>
+<td>L31 8B EAGLE-3, T=1: 칸 평균 3.48(3.07, 4.13, 3.32, 3.90, 2.99), 인쇄 3.45</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>영향은 작습니다(EAGLE-2 대비 비율 1.446 → 1.46). 어느 쪽이 맞는지(칸 값인지 평균 열인지)는 인쇄값만으로 알 수 없습니다.</li>
+<li>프롬프트 수 가중 평균(CNN/DM 79개)으로 바꿔도 4.164로 같아서 가중 방식으로는 설명되지 않습니다.</li>
+</ul>
+<h2>2. 표 1: EAGLE-3 대 EAGLE-2와 &quot;모든 칸에서 최고&quot;</h2>
+<h3>2.1 속도 향상과 τ의 관계: 주기 비용 c = τ / 속도 향상</h3>
+<p>한 주기가 목표 모델 순방향 1회와 초안 단계로 이뤄지므로 속도 향상 ≈ τ / c이고 c는 1보다 큰 것이 보통입니다(c는 &quot;주기 1회 시간 ÷ 기준선 토큰 1개 시간&quot;). 평균 열로 계산하면:</p>
+<table>
+<thead>
+<tr>
+<th>(T, 모델)</th>
+<th>속도 향상 비율 E3/E2</th>
+<th>τ 비율 E3/E2</th>
+<th>c (EAGLE-2)</th>
+<th>c (EAGLE-3)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0, V13B</td>
+<td>1.306</td>
+<td>1.371</td>
+<td>1.145</td>
+<td>1.201</td>
+</tr>
+<tr>
+<td>0, L31 8B</td>
+<td>1.375</td>
+<td>1.516</td>
+<td>1.272</td>
+<td>1.403</td>
+</tr>
+<tr>
+<td>0, L33 70B</td>
+<td>1.446</td>
+<td>1.556</td>
+<td>1.326</td>
+<td>1.427</td>
+</tr>
+<tr>
+<td>0, DSL 8B</td>
+<td>1.276</td>
+<td>1.490</td>
+<td>1.202</td>
+<td>1.404</td>
+</tr>
+<tr>
+<td>1, V13B</td>
+<td>1.237</td>
+<td>1.286</td>
+<td>1.173</td>
+<td>1.219</td>
+</tr>
+<tr>
+<td>1, L31 8B</td>
+<td>1.232</td>
+<td>1.359</td>
+<td>1.293</td>
+<td>1.426</td>
+</tr>
+<tr>
+<td>1, L33 70B</td>
+<td>1.491</td>
+<td>1.599</td>
+<td>1.336</td>
+<td>1.433</td>
+</tr>
+<tr>
+<td>1, DSL 8B</td>
+<td>1.271</td>
+<td>1.381</td>
+<td>1.278</td>
+<td>1.389</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>EAGLE-3의 주기가 EAGLE-2보다 4–17% 비쌉니다</strong>(초안 트리 깊이 8 대 6, 부록 A). 그래서 τ가 늘어난 만큼 속도 향상이 늘지 않습니다(L31 8B T=0: τ +51.6%, 속도 +37.5%). &quot;τ를 속도로 읽지 말 것&quot;을 인용 단서로 씁니다.</li>
+<li><strong>한 칸이 불가능합니다.</strong> DSL 8B EAGLE-2, T=0, CNN/DM: 속도 향상 3.53 &gt; τ 3.33이라 c = 0.943(&lt; 1). 같은 줄의 다른 네 과제는 c = 1.25–1.30입니다. 평균 열(3.26, 3.92)은 이 칸 값을 포함해 일치하므로 인쇄 오류가 아니라 원 자료의 문제입니다. c = 1.278을 쓰면 τ 3.33에 맞는 속도는 2.61, 속도 3.53에 맞는 τ는 4.51입니다.</li>
+</ul>
+<h3>2.2 EAGLE-3 / EAGLE-2 속도 향상 비율(40칸)</h3>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>칸 비율 최소 / 평균 / 최대</td>
+<td>0.997 / 1.334 / 1.655</td>
+</tr>
+<tr>
+<td>평균 열 비율 8개 범위, 평균</td>
+<td>1.232–1.491, 1.329 (T=0 1.351, T=1 1.308)</td>
+</tr>
+<tr>
+<td>τ 비율 칸 범위, 평균</td>
+<td>1.227–1.771, 1.445</td>
+</tr>
+<tr>
+<td>평균 비율 95% 구간(군집 부트스트랩, 8개 (T, 모델) 묶음)</td>
+<td>[1.275, 1.397]</td>
+</tr>
+<tr>
+<td>평균 비율 95% 구간(칸 부트스트랩 40칸)</td>
+<td>[1.295, 1.374]</td>
+</tr>
+<tr>
+<td>묶음 안 과제 간 표준편차</td>
+<td>0.06–0.19</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;EAGLE-2 대비 20–40% 향상&quot;(§4.1)은 <strong>평균 열 8개 중 6개</strong>에서 맞습니다(L33 70B 두 개가 1.446, 1.491). <strong>칸 40개 중 16개가 이 범위 밖</strong>입니다(1.20 미만 5개, 1.40 초과 11개, 최대 1.655는 L33 70B T=1 GSM8K).</li>
+<li>초록의 &quot;about 1.4x&quot;는 평균(1.33, 구간 1.28–1.40)의 위쪽입니다. T=0 L31 8B(1.375)와 L33 70B(1.446)에 가깝고, 같은 L31 8B도 T=1에서는 1.232입니다.</li>
+<li>위 구간은 <strong>인쇄된 칸이 교환 가능하다고 본 것</strong>이고 칸 하나가 한 번 측정한 값이라는 점(실행 간 분산 미보고)은 들어 있지 않습니다.</li>
+</ul>
+<p><img src="figures/own_gain_cells.png" alt="표 1 40칸의 EAGLE-3 / EAGLE-2 속도 향상 비율(우리가 그림)" /></p>
+<h3>2.3 &quot;모든 과제와 모델에서 EAGLE-3가 속도 향상과 τ가 최고&quot;(§4.1)</h3>
+<ul>
+<li>τ는 40칸 모두 EAGLE-3가 높습니다(비율 최소 1.227).</li>
+<li><strong>속도 향상은 39칸입니다.</strong> DSL 8B, T=0, CNN/DM에서 EAGLE-2 3.53 대 EAGLE-3 3.52입니다(표에서 EAGLE-3 3.52가 굵게 표시). 이 칸은 위 2.1의 불가능 칸과 같은 칸입니다. 칸 비율 0.997이라 &quot;모든 칸&quot;이 아니라 &quot;한 칸을 뺀 모든 칸(그 칸은 동률)&quot;이 정확합니다.</li>
+</ul>
+<h3>2.4 표본 수, 반복</h3>
+<ul>
+<li>공개 평가 파일(<code>eagle/data/*/question.jsonl</code>, 저장소 평가 스크립트의 기본 입력)은 MT-bench, HumanEval, GSM8K, Alpaca가 각 80개, 요약(CNN/DM)이 79개입니다(합 399). MT-bench는 질문당 2턴입니다. <strong>전체 벤치마크가 아닙니다</strong>(HumanEval 164, GSM8K 시험 1,319). 논문 본문은 이 파일을 쓴다고 적지 않으므로 &quot;저장소 기본값이며 논문의 표가 이 파일로 나왔는지는 확인하지 못함&quot;.</li>
+<li>칸마다 한 번 측정(T=1은 한 시드)이고 시드, 반복, 구간이 없습니다. 프롬프트별 수치가 공개되지 않아 칸 단위 부트스트랩은 할 수 없습니다. 위의 &quot;묶음 안 과제 간 표준편차 0.06–0.19&quot;는 반복 측정 오차가 아니라 과제에 따른 체계적 차이입니다.</li>
+<li>40칸 중 EAGLE-3가 이긴 칸 수 39(동률 1)는 방향의 일관성을 보이지만, 비율의 크기를 정하는 데에는 쓸 수 없습니다.</li>
+</ul>
+<h3>2.5 그림 2와 표 1, HASS</h3>
+<ul>
+<li>그림 2의 막대는 표 1과 반올림 안에서 일치합니다(SpS 1.9/1.93, Medusa 2.1/2.07, EAGLE 3.1/3.07, EAGLE-3 5.6/5.58, L31 8B 3.2/3.16과 4.4/4.40, L33 70B 2.8/2.83과 4.1/4.11, DSL GSM8K 3.4/3.40과 5.0/5.01). <strong>예외: Vicuna 13B EAGLE-2가 그림 2에서 4.1배, 표 1(MT-bench, T=0)에서 4.26배</strong>입니다. 원인은 논문에 없습니다.</li>
+<li><strong>HASS(가장 가까운 경쟁자)는 §4 Comparison에 비교 대상으로 적혀 있지만 표 1에 없고 그림 2의 L31 8B 막대 하나(3.6배)에만 있습니다.</strong> 그 값에서 EAGLE-3(4.4)는 HASS의 1.22배이고 HASS는 같은 줄의 EAGLE-2(3.2)의 1.125배입니다. HASS를 어떤 데이터 규모와 어떤 설정으로 돌렸는지 논문에 없습니다.</li>
+</ul>
+<h2>3. 데이터 교락: &quot;EAGLE-2 대비 1.4배&quot;에서 데이터의 몫</h2>
+<p>그림 1은 L31 8B, MT-bench, T=0에서 데이터 규모 1, 2, 4, 8(ShareGPT 대비)마다 EAGLE-2와 EAGLE-3 모두를 보입니다. 읽은 값(속도 향상 / τ):</p>
+<table>
+<thead>
+<tr>
+<th>규모</th>
+<th>EAGLE-3</th>
+<th>EAGLE-2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>3.71 / 5.21</td>
+<td>3.17 / 4.05</td>
+</tr>
+<tr>
+<td>2</td>
+<td>3.99 / 5.59</td>
+<td>3.27 / 4.15</td>
+</tr>
+<tr>
+<td>4</td>
+<td>4.24 / 5.91</td>
+<td>3.29 / 4.17</td>
+</tr>
+<tr>
+<td>8</td>
+<td>4.40 / 6.13</td>
+<td>3.30 / 4.19</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 1의 EAGLE-2 값(3.16 / 4.05)은 그림 1의 규모 1(3.17 / 4.05)과 같고, 표 1의 EAGLE-3 값(4.40 / 6.13)은 규모 8과 같습니다.</strong> 즉 표 1의 비교는(그림 1과의 일치에서 추정) ShareGPT만으로 학습한 EAGLE-2 대 약 8배 데이터(ShareGPT 68K + UltraChat 464K = 532K, 7.8배)로 학습한 EAGLE-3입니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>L31 8B, MT-bench, T=0</th>
+<th>속도 향상 비율</th>
+<th>τ 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1(EAGLE-3 8배 대 EAGLE-2 1배)</td>
+<td>1.39</td>
+<td>1.51</td>
+</tr>
+<tr>
+<td>같은 데이터 1배</td>
+<td><strong>1.17</strong></td>
+<td>1.29</td>
+</tr>
+<tr>
+<td>같은 데이터 8배</td>
+<td>1.33</td>
+<td>1.46</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>로그 비율로 나누면 헤드라인 1.39배의 <strong>47.5%가 구조, 51.5%가 EAGLE-3의 데이터 증가 이득</strong>(3.71 → 4.40)입니다. 논문은 이 비교를 §1 기여에서 &quot;trained with approximately 8x more data than EAGLE&quot;라고 적기는 하지만, 초록과 §4.1의 &quot;1.4x over EAGLE-2&quot;에는 데이터 조건을 붙이지 않습니다.</li>
+<li>데이터를 맞춘 8배 비교(1.33)는 EAGLE-2가 8배 데이터로 학습해도 3.30까지만 오른다는 사실(+4.1%)에 의존합니다. 이것이 논문의 핵심 주장(&quot;EAGLE은 데이터를 늘려도 이득이 작다&quot;)이므로 이 비교는 주장의 증거이기도 합니다. 그러나 <strong>헤드라인 비율을 구조의 효과로만 읽으면 안 됩니다.</strong></li>
+<li>다른 세 모델(V13B, L33 70B, DSL 8B)에는 같은 데이터 비교가 없습니다. L31 8B는 부록 A가 EAGLE를 ShareGPT로 학습했다고 적고(EAGLE-2는 같은 가중치에 동적 트리를 쓴다는 공식 README의 주석), 이것이 &quot;표 1의 EAGLE-2 = 규모 1&quot;이라는 읽기와 맞습니다. V13B, L33 70B, DSL 8B의 EAGLE-2 학습 데이터는 논문에 없습니다. 트리 깊이(EAGLE-3 8, EAGLE-2 6)와 노드 수도 별도 절제가 없습니다.</li>
+<li>그림 1의 표 1과의 일치는 래스터에서 읽은 값입니다(차이 0.01 이하).</li>
+</ul>
+<p><img src="figures/own_confound.png" alt="헤드라인 1.39배의 몫(우리가 그림)" /></p>
+<h2>4. 스케일링 &quot;법칙&quot;(그림 1)의 점 수와 적합</h2>
+<p>점 4개(1, 2, 4, 8배), 목표 모델 1개(L31 8B), 평가 1개(MT-bench), 단일 실행, 구간 없음입니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+<th>배당(2배) 증분</th>
+<th>로그선형 적합(R²)</th>
+<th>앞 3점 적합이 8배를 예측</th>
+<th>관측 8배</th>
+<th>1 → 8배</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EAGLE-3 속도</td>
+<td>3.71 3.99 4.24 4.40</td>
+<td>+0.28 +0.25 +0.16</td>
+<td>0.986 (기울기 +0.232/배)</td>
+<td>4.51</td>
+<td>4.40</td>
+<td>+18.6%</td>
+</tr>
+<tr>
+<td>EAGLE-3 τ</td>
+<td>5.21 5.59 5.91 6.13</td>
+<td>+0.38 +0.32 +0.22</td>
+<td>0.987 (+0.308/배)</td>
+<td>6.27</td>
+<td>6.13</td>
+<td>+17.7%</td>
+</tr>
+<tr>
+<td>EAGLE-2 속도</td>
+<td>3.17 3.27 3.29 3.30</td>
+<td>+0.10 +0.02 +0.01</td>
+<td>0.787</td>
+<td>3.36</td>
+<td>3.30</td>
+<td>+4.1%</td>
+</tr>
+<tr>
+<td>EAGLE-2 τ</td>
+<td>4.05 4.15 4.17 4.19</td>
+<td>+0.10 +0.02 +0.02</td>
+<td>0.835</td>
+<td>4.24</td>
+<td>4.19</td>
+<td>+3.5%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;proportional increase&quot;(§1)는 지지되지 않습니다.</strong> 데이터가 8배(2배 세 번)일 때 속도는 +18.6%이고 2배당 증분이 +0.28, +0.25, +0.16으로 <strong>줄어듭니다</strong>. 로그선형으로는 R² 0.986이지만 앞 3점으로 맞춘 직선이 4번째 점을 0.11 높게 예측합니다(읽기 오차 0.01의 11배).</li>
+<li>세 모형(로그선형, 거듭제곱, 포화형 y = y∞ − A·s^−k)을 구분할 수 없습니다. 포화형(모수 3개, 자유도 1)은 SSR 0.00028로 로그선형 0.00378의 1/13이고 상한이 속도 5.03, τ 6.93입니다. <strong>16배·64배 외삽이 모형에 따라 속도 4.54–4.70(16배), 4.74–5.27(64배)로 갈립니다</strong>(로그선형 4.67, 5.13; 거듭제곱 4.70, 5.27; 포화 4.54, 4.74).</li>
+<li>따라서 &quot;스케일링 법칙&quot;은 &quot;1–8배 구간에서 2배당 +0.16–0.28 속도 향상의 관측&quot;이라고 쓰고, 외삽은 인용하지 않습니다. 논문의 &quot;더 큰 데이터가 더 올릴 것이다&quot;는 기대일 뿐 측정이 아닙니다.</li>
+<li><strong>데이터 규모는 데이터 분포와 학습량과 섞여 있습니다.</strong> 규모 8은 UltraChat을 더한 것이라 분포가 다르고, 2배·4배가 무엇인지(부분집합인지) 논문에 없습니다. 에폭을 고정했다면 데이터가 늘수록 훈련 스텝도 늘어(<code>04</code> D6의 공개 설정은 40 에폭) 학습 계산량 축이기도 합니다. 평가는 MT-bench(대화)뿐이라 학습 분포와 가까운 쪽입니다.</li>
+</ul>
+<p><img src="figures/own_scaling.png" alt="그림 1 재구성과 적합(우리가 그림)" /></p>
+<h2>5. 수락률(그림 4, 7)과 절제(표 2)</h2>
+<h3>5.1 그림 4(래스터에서 읽은 값)</h3>
+<table>
+<thead>
+<tr>
+<th>규모</th>
+<th>0-α EAGLE</th>
+<th>0-α 특징 손실 뺀 EAGLE</th>
+<th>0-α EAGLE-3</th>
+<th>1-α EAGLE</th>
+<th>1-α 특징 손실 뺀 EAGLE</th>
+<th>1-α EAGLE-3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>0.756</td>
+<td>0.751</td>
+<td>0.723</td>
+<td>0.667</td>
+<td>0.224</td>
+<td>0.697</td>
+</tr>
+<tr>
+<td>2</td>
+<td>0.778</td>
+<td>0.784</td>
+<td>0.758</td>
+<td>0.682</td>
+<td>0.203</td>
+<td>0.736</td>
+</tr>
+<tr>
+<td>4</td>
+<td>0.781</td>
+<td>0.799</td>
+<td>0.783</td>
+<td>0.686</td>
+<td>0.260</td>
+<td>0.760</td>
+</tr>
+<tr>
+<td>8</td>
+<td>0.784</td>
+<td>0.813</td>
+<td>0.801</td>
+<td>0.689</td>
+<td>0.313</td>
+<td>0.778</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>EAGLE-3의 0-α는 모든 규모에서 &quot;특징 손실만 뺀 EAGLE&quot;보다 낮습니다</strong>(차이 −0.028, −0.026, −0.016, −0.012). 규모 1에서는 원래 EAGLE(0.756)보다도 낮고(0.723) 규모 4부터 넘습니다(+0.002, +0.017). 즉 <strong>첫 위치 수락에서는 TTT·다층 융합이 순이득이 아닙니다.</strong> 이득은 둘째 위치(1-α)에서 옵니다(0.697–0.778 대 0.224–0.313). 논문이 &quot;feature 제약 제거 후 0-α가 크게 오른다&quot;고 서술한 것(§1)은 특징 손실만 뺀 곡선의 이야기이고, EAGLE-3 곡선은 그 곡선 아래입니다.</li>
+<li>이 그림은 TTT와 다층 융합을 따로 떼어 보여 주지 않습니다(EAGLE-3 곡선에는 둘이 모두 들어 있음).</li>
+<li>좌측 패널의 y축은 0.72–0.81로 잘려 있어 차이가 시각적으로 커 보입니다(최대 0.09).</li>
+<li>EAGLE-3의 0-α와 1-α는 규모 1 → 8에서 +0.078, +0.081 오르고 원 EAGLE은 +0.028, +0.022입니다.</li>
+</ul>
+<p><img src="figures/own_alpha.png" alt="그림 4, 7 재구성(우리가 그림)" /></p>
+<h3>5.2 그림 7과 그림 4의 EAGLE이 다릅니다</h3>
+<p>그림 7의 EAGLE은 0-α 0.71, 1-α 0.64이고 7-α에서 0.53까지 떨어집니다. 그림 4의 EAGLE은 어느 규모에서도 0-α 0.756–0.784, 1-α 0.667–0.689라 <strong>그림 7의 EAGLE은 그림 4의 EAGLE과 같은 모델이 아닙니다</strong>(데이터 규모나 설정이 다름, 논문에 설명 없음). EAGLE-3 곡선은 두 그림에서 일치합니다(0-α 0.801). 따라서 그림 7의 &quot;EAGLE 수락률이 크게 떨어진다&quot;는 서술은 어떤 EAGLE인지 불명한 대조군에 대한 것입니다. 단, 그림 4의 &quot;특징 손실 뺀 EAGLE&quot;이 1-α 0.2–0.3으로 무너지는 것은 같은 현상의 극단입니다.</p>
+<h3>5.3 수락률에서 τ를 거꾸로 맞추기</h3>
+<p>그림 7의 α_n을 위치별 조건부 수락률로 보고(논문 정의: 이전 토큰이 모두 수락된 조건) 체인 τ = 1 + Σ_k Π_{j&lt;k} α_j를 계산하면 EAGLE 2.78, EAGLE-3 4.20이고 비율은 1.514입니다. 표 1(L31 8B, MT-bench, T=0)의 τ 비율 6.13/4.05 = 1.514와 같은 크기입니다(우연일 수 있음: 그림 7의 EAGLE은 EAGLE-2도 아니고 그림 4의 EAGLE과도 다름, 5.2). 트리 τ(6.13)는 체인 τ의 1.46배입니다.</p>
+<h3>5.4 표 2 절제</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>속도 향상 단계 1</th>
+<th>단계 2</th>
+<th>로그 몫 1 / 2</th>
+<th>τ 단계 1 / 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MT-bench</td>
+<td>3.16 → 3.82 (×1.209)</td>
+<td>→ 4.40 (×1.152)</td>
+<td>57% / 43%</td>
+<td>×1.326 / ×1.142</td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>3.39 → 3.77 (×1.112)</td>
+<td>→ 4.48 (×1.188)</td>
+<td>38% / 62%</td>
+<td>×1.231 / ×1.193</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 1의 EAGLE-2와 EAGLE-3 값(MT-bench, GSM8K 각 4칸)이 표 2의 첫 줄과 마지막 줄과 일치합니다.</li>
+<li><strong>중간 줄(+ remove fea con)의 데이터 규모가 적혀 있지 않습니다.</strong> 이 줄이 규모 1이라면 3.82가 그림 1의 EAGLE-3 완전체 규모 1(3.71)보다 커서 &quot;융합을 넣으면 오히려 나빠진다&quot;가 되므로, 8배 데이터였을 가능성이 큽니다(추정). 그러면 첫 단계(+20.9%)에는 특징 제약 제거와 TTT뿐 아니라 8배 데이터가 같이 들어 있고, 단계의 몫은 순서에 의존하는 분해입니다.</li>
+<li>&quot;+ remove fea con&quot;에는 TTT가 들어 있다고 읽어야 합니다(TTT 없이 특징 손실만 빼면 그림 4의 1-α 0.2–0.3이라 속도가 EAGLE-2보다 낮을 것). 논문은 이를 명시하지 않습니다.</li>
+<li>절제는 두 데이터셋(MT-bench, GSM8K)에 한 번씩이고 구간이 없습니다.</li>
+</ul>
+<h2>6. 초안 모델 크기와 주기 비용 산술</h2>
+<p>공개 <code>config.json</code>(L31 8B용)과 <code>cnets.py</code>의 층 정의로 초안 모델의 학습 파라미터를 셌습니다(<code>04</code> D1, D5).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FC(3h → h)</td>
+<td>50,331,648</td>
+</tr>
+<tr>
+<td>어텐션 q·k·v(입력 2h, GQA 8 KV 헤드)와 o</td>
+<td>67,108,864</td>
+</tr>
+<tr>
+<td>MLP(3 × 4096 × 14336)</td>
+<td>176,160,768</td>
+</tr>
+<tr>
+<td>정규화</td>
+<td>16,384</td>
+</tr>
+<tr>
+<td>LM head(4096 × <strong>32,000</strong>)</td>
+<td>131,072,000</td>
+</tr>
+<tr>
+<td><strong>학습되는 합계</strong></td>
+<td><strong>424,689,664 (0.425B)</strong></td>
+</tr>
+<tr>
+<td>목표의 얼린 임베딩 사본(128,256 × 4096), 학습 안 함</td>
+<td>525,336,576</td>
+</tr>
+<tr>
+<td>목표 모델 L31 8B</td>
+<td>8,030,261,248</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초안 모델은 목표의 **5.29%**이고 fp16 단계당 0.849 GB(목표 16.06 GB)입니다. LM head가 32K 어휘라 128K 어휘를 쓸 때(5억 2,500만 개)보다 3억 9,400만 개 적습니다(1/4).</li>
+<li><strong>메모리 대역폭 한계 어림</strong>(주기 = 검증 1회 + 초안 8단계, 단계 비용 = 파라미터 비): L31 8B 1 + 8 × 0.0529 = 1.423, 측정 c(표 1 T=0 평균) 1.403으로 <strong>우연히 맞습니다.</strong> 같은 어림을 다른 목표로 하면 V13B(초안 638M, 목표 13.0B): 예측 1.392, 측정 1.201. L33 70B(초안 1,403M, 목표 70.5B): 예측 1.159, 측정 1.427. <strong>모형은 모델 간 비용을 설명하지 못하므로 인용하지 않습니다</strong>(검증 트리 60토큰의 연산, 커널 호출, 70B의 다중 GPU 통신 등이 빠짐). 초안 구조는 EAGLE-2와 같지 않아서 EAGLE-2에 같은 어림을 적용한 값(1.58 예측, 1.27 측정)도 맞지 않습니다.</li>
+<li>V13B와 L33 70B의 초안 크기는 같은 구조(어텐션 입력 2h, FC 3h → h, V13B는 어휘 축소 없음, 70B는 32K)를 가정한 계산입니다.</li>
+</ul>
+<h2>7. 처리량 표 3, 4, 5</h2>
+<h3>7.1 표 3: SGLang, H100, L31 8B, MT-bench, 체인 길이 3(트리 없음), SGLang 팀이 측정</h3>
+<table>
+<thead>
+<tr>
+<th>배치</th>
+<th>2</th>
+<th>4</th>
+<th>8</th>
+<th>16</th>
+<th>24</th>
+<th>32</th>
+<th>48</th>
+<th>56</th>
+<th>64</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EAGLE</td>
+<td>1.40</td>
+<td>1.38</td>
+<td>1.23</td>
+<td>1.02</td>
+<td>0.93</td>
+<td>0.94</td>
+<td>0.88</td>
+<td>0.99</td>
+<td>0.99</td>
+</tr>
+<tr>
+<td>EAGLE-3</td>
+<td>1.81</td>
+<td>1.82</td>
+<td>1.62</td>
+<td>1.48</td>
+<td>1.39</td>
+<td>1.32</td>
+<td>1.38</td>
+<td>1.34</td>
+<td>1.38</td>
+</tr>
+<tr>
+<td>비율</td>
+<td>1.29</td>
+<td>1.32</td>
+<td>1.32</td>
+<td>1.45</td>
+<td>1.50</td>
+<td>1.40</td>
+<td>1.57</td>
+<td>1.35</td>
+<td>1.39</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>서론의 &quot;40%&quot;(1.38배)와 §4.3의 &quot;38%&quot;는 같은 칸입니다. EAGLE은 배치 24에서 처음 1배 미만(0.93)이고 §4.3 서술(&quot;배치 24에서 처리량 감소&quot;)과 맞지만 56, 64에서 0.99로 되돌아옵니다.</li>
+<li><strong>배치 32–64의 EAGLE-3 값(1.32, 1.38, 1.34, 1.38)은 단일 측정의 변동 안</strong>으로 보입니다(+0.06, −0.04 식으로 오르내림). &quot;배치 64의 1.38&quot;과 &quot;배치 32의 1.32&quot;를 구분할 수 없습니다.</li>
+<li>체인 길이 3이면 τ ≤ 4이므로 이 설정의 τ는 표 1(6.13)과 같을 수 없습니다. 표 3의 &quot;EAGLE&quot;이 EAGLE-1인지 EAGLE-2인지 적혀 있지 않습니다.</li>
+</ul>
+<p><img src="figures/own_throughput.png" alt="표 3, 5 처리량(우리가 그림)" /></p>
+<h3>7.2 표 5: vLLM, 체인 길이 2</h3>
+<table>
+<thead>
+<tr>
+<th>배치</th>
+<th>2</th>
+<th>4</th>
+<th>8</th>
+<th>16</th>
+<th>24</th>
+<th>32</th>
+<th>48</th>
+<th>56</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EAGLE</td>
+<td>1.30</td>
+<td>1.25</td>
+<td>1.21</td>
+<td>1.10</td>
+<td>1.03</td>
+<td>0.93</td>
+<td>0.82</td>
+<td>0.71</td>
+</tr>
+<tr>
+<td>EAGLE-3</td>
+<td>1.75</td>
+<td>1.68</td>
+<td>1.58</td>
+<td>1.49</td>
+<td>1.42</td>
+<td>1.36</td>
+<td>1.21</td>
+<td>1.01</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문은 &quot;EAGLE는 배치 24에서, EAGLE-3은 56에서 최대 처리량 향상&quot;이라 쓰지만 표의 최대는 배치 2(1.30, 1.75)입니다.</strong> 본문이 맞는 해석은 &quot;1배 이상을 유지하는 마지막 배치&quot;(EAGLE 24, EAGLE-3 56)뿐입니다(v1 이래의 문장).</li>
+<li>표 5의 하드웨어가 <strong>캡션 A100, 본문 RTX 3090</strong>으로 서로 다릅니다. 같은 모델·데이터에서 표 3(H100)은 배치 16에 EAGLE-3 1.48, 표 5는 1.49로 거의 같습니다(프레임워크와 체인 길이가 다름).</li>
+</ul>
+<h3>7.3 표 4: SGLang, 배치 1, 토큰/초</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>토큰/초</th>
+<th>기준선 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SGLang(추측 없음)</td>
+<td>158.34</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>+ EAGLE-2</td>
+<td>244.10</td>
+<td>1.542</td>
+</tr>
+<tr>
+<td>+ EAGLE-3</td>
+<td>373.25</td>
+<td>2.357</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>같은 모델·같은 데이터(L31 8B, MT-bench)에서 표 1은 4.40배(EAGLE-2 3.16배), 표 4는 2.36배(EAGLE-2 1.54배)입니다.</strong> 표 1의 기준선은 HuggingFace transformers + 선할당 KV 캐시(부록 A), 표 4의 기준선은 프로덕션 엔진이라 기준선이 다릅니다. EAGLE-3 / EAGLE-2는 1.39(표 1) 대 1.53(표 4)입니다.</li>
+<li>H100 사양(HBM3 3.35 TB/s로 가정)과 목표 가중치 8.03B × 2 B = 16.06 GB로 어림하면 기준선의 이론 상한은 약 209 토큰/초이고 SGLang 기준선(158.34)은 그 76%입니다. 기준선이 이미 대역폭 한계 가까이라는 뜻입니다(PCIe판 H100 2.0 TB/s라면 상한이 125 토큰/초라 측정 158이 넘으므로 SXM판이어야 함). 표 1 기준선의 대역폭 대비 효율은 하드웨어가 적혀 있지 않아 계산하지 못합니다.</li>
+<li>EAGLE-3의 373.25 토큰/초는 단일 토큰 상한(209)의 1.79배라 한 번의 가중치 읽기에서 평균 1.79 토큰 이상이 나와야 합니다(τ ≥ 1.79, 표 1의 τ 6.13과 모순 없음).</li>
+</ul>
+<h2>8. 다른 논문의 측정과 교차 확인</h2>
+<p><code>../specdec_illusion/</code>가 분석한 논문(Liu 외, UC Berkeley)은 vLLM v0.10.1.1, H100, Llama3.1-8B, 체인 k = 3에서 EAGLE-3를 측정했습니다. 그 분석(<code>03</code> §1, §2)의 값: EAGLE-3 평균 속도 향상은 배치 1에서 1.80, 배치 128에서 1.22이고 GSM8K bs = 1은 1.749배입니다.</p>
+<ul>
+<li>EAGLE-3 논문의 vLLM 표 5(bs = 2, 체인 2, MT-bench) 1.75배와 SGLang 표 3(bs = 2, 체인 3) 1.81배가 <strong>다른 연구진의 측정 1.749배(bs = 1, GSM8K)와 같은 크기</strong>입니다. 반면 표 1의 4.4–6.5배는 HF 기준선에 트리 초안을 쓴 값이라, <strong>프로덕션 엔진의 배치 1–2 값(1.8–2.4배)과 직접 비교하면 안 됩니다.</strong></li>
+<li>배치가 커질 때 줄어드는 방향(표 3, 5)은 <code>specdec_illusion</code>의 39개 계열 결과(모두 줄어듦)와 같습니다. 배치 56–64에서 EAGLE-3가 1.0–1.4배 남는 것은 체인 길이가 2–3으로 짧은 설정이라는 단서가 붙습니다.</li>
+</ul>
+<h2>9. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 평균 열 재계산</td>
+<td>속도 22행 일치, 2행 불일치(4.12 대 4.16, 3.45 대 3.48), τ 전부 일치</td>
+</tr>
+<tr>
+<td>표 1의 불가능 칸</td>
+<td>DSL 8B EAGLE-2 T=0 CNN/DM: 속도 3.53 &gt; τ 3.33</td>
+</tr>
+<tr>
+<td>&quot;모든 칸에서 EAGLE-3 최고&quot;</td>
+<td>39칸. 1칸은 3.52 대 3.53</td>
+</tr>
+<tr>
+<td>&quot;20–40% 향상&quot;</td>
+<td>평균 열 8개 중 6개, 칸 40개 중 24개. 평균 1.33(구간 1.28–1.40)</td>
+</tr>
+<tr>
+<td>헤드라인 1.39배(L31 8B MT-bench)의 구조 몫</td>
+<td>같은 데이터 1배 1.17배, 8배 1.33배. 로그 몫 47.5%가 구조</td>
+</tr>
+<tr>
+<td>스케일링</td>
+<td>점 4개, 증분 0.28 → 0.25 → 0.16(감소), 모형 3개 구분 불가, 외삽 불인용</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>중간 줄의 데이터 규모 미기재, TTT 포함 여부 미명시</td>
+</tr>
+<tr>
+<td>그림 4, 7</td>
+<td>EAGLE-3의 0-α는 &quot;특징 손실 뺀 EAGLE&quot;보다 모든 규모에서 낮음. 그림 7의 EAGLE은 그림 4의 EAGLE과 다름</td>
+</tr>
+<tr>
+<td>처리량</td>
+<td>표 5 본문과 표가 다름, 캡션과 본문의 GPU가 다름, 배치 32–64는 변동 안</td>
+</tr>
+<tr>
+<td>기준선</td>
+<td>HF 4.40배 대 SGLang 2.36배(같은 모델·데이터)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증 (EAGLE-3, arXiv:2503.01840v3)</h1>
+<p>공식 코드 <code>SafeAILab/EAGLE</code>(커밋 <code>cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b</code>, 2026-02-20, 코드 Apache 2.0 고지, <code>repo/</code>에 얕은 sparse clone 1.6 MB)를 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치·데이터 다운로드는 하지 않았습니다. 읽은 파일: <code>eagle/traineagle3/{cnets.py, main.py, config.json, ds_config.json, modeling_llama_kv.py}</code>, <code>eagle/model/{cnets.py, ea_model.py, utils.py}</code>, <code>eagle/evaluation/{gen_ea_answer_llama3chat.py, speed.py}</code>, 평가 문항 <code>eagle/data/*/question.jsonl</code>.</p>
+<h2>1. 일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>초안 모델의 핵심은 디코더 층 1개(§3.2)</td>
+<td><code>config.json</code> <code>num_hidden_layers: 1</code>, <code>Model.midlayer = LlamaDecoderLayeremb</code></td>
+</tr>
+<tr>
+<td>저·중·고층 특징을 이어 붙여 FC로 줄임(§3.1)</td>
+<td><code>self.fc = nn.Linear(hidden*3, hidden, bias=False)</code> (<code>traineagle3/cnets.py</code>)</td>
+</tr>
+<tr>
+<td>학습 중 자기 출력 <code>a</code>를 다음 단계 입력의 특징 자리에 넣음(§3.1, 3.2)</td>
+<td><code>hidden_states = hidden_states_out</code>로 다음 반복에 되먹임, <code>input_ids</code>는 한 칸씩 밀어서 다음 토큰의 임베딩 사용</td>
+</tr>
+<tr>
+<td>시뮬레이션 단계 키는 대각선 위치만 보고 벡터 내적으로 계산(§3.2, 그림 6)</td>
+<td><code>LlamaAttention.forward</code>의 <code>cache_hidden</code>: 첫 키 블록은 행렬곱, 이후 단계 키는 <code>(qi * kiq).sum(-1)</code></td>
+</tr>
+<tr>
+<td>임베딩은 목표 모델 것을 얼려서 씀</td>
+<td><code>embed_tokens</code>를 목표 가중치로 초기화하고 <code>requires_grad = False</code></td>
+</tr>
+<tr>
+<td>AdamW β = (0.9, 0.95), 클리핑 0.5, 학습률 5e-5(§4)</td>
+<td><code>ds_config.json</code> betas, <code>gradient_clipping: 0.5</code>, <code>warmup_max_lr: 5e-5</code></td>
+</tr>
+<tr>
+<td>초안 트리는 EAGLE-2의 문맥 의존 방식</td>
+<td><code>topK_genrate</code>에서 누적 점수로 상위 <code>top_k</code>를 재순위(<code>eagle/model/cnets.py</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 코드의 차이 D1–D8</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>초안 토큰은 &quot;LM head에 <code>a</code>를 넣어&quot; 표집(§3.1). 어휘 크기 언급 없음. §2.2는 EAGLE이 <strong>목표 모델의 LM head</strong>를 쓴다고 서술</td>
+<td>초안 모델이 <strong>자기 LM head</strong>(4096 × <strong>32,000</strong>, 학습됨)를 갖고, Llama 3 계열(어휘 128,256)에서는 훈련 데이터에서 <strong>빈도 상위 32,000개 토큰</strong>만 초안 어휘로 씀(<code>scandata</code>: <code>used_tokens</code>, <code>d2t</code>, <code>t2d</code>; <code>config.json</code> <code>draft_vocab_size: 32000</code>; 추론 <code>topK_genrate</code>에서 <code>topk_index + d2t[topk_index]</code>로 복원). Vicuna(어휘 32,000)는 축소 없음</td>
+<td>학습 파라미터의 31%(131M / 425M)가 이 head이고 목표 head 대비 1/4 크기. 어휘 밖 토큰은 초안으로 나올 수 없어 수락률의 상한을 정함. 논문이 서술하지 않아 <strong>&quot;EAGLE-3 = 다층 융합 + TTT&quot;에 더해 어휘 축소가 성능과 속도에 들어 있음</strong>(<code>03</code> §6). 이 구성요소의 절제는 없음. 선행·후속: FR-Spec, SpecVocab(<code>02</code> §2, §4)</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>&quot;토큰 예측 손실 <code>l_token</code>&quot;만 남김(§1, 그림 3)</td>
+<td>손실 = 목표 모델의 <strong>소프트맥스(어휘 32K로 제한)를 정답으로 한 교차엔트로피</strong>(<code>target_p * out_logp</code>), 목표의 argmax가 초안 어휘 밖인 위치는 손실에서 제외(<code>position_mask</code>)</td>
+<td>하드 라벨이 아니라 목표 분포 증류. 어휘 밖 목표 토큰 위치를 학습에서 뺌</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>시뮬레이션 단계 수와 단계별 가중을 쓰지 않음(그림 6은 3단계)</td>
+<td><code>self.length = 7</code>, 손실 가중 <code>0.8 ** i</code>(<code>main.py</code>)</td>
+<td>공개 설정은 7단계. 논문의 단계 수가 이와 같은지 확인 못 함</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>&quot;저·중·고층&quot;(§3.1)만</td>
+<td>목표 모델의 <code>idx == 2</code>, <code>idx == L//2</code>, <code>idx == L−3</code>인 층에 <strong>들어가는</strong> 은닉 상태, 즉 <strong>2, L//2, L−3번째 층을 지난 뒤</strong>(L31 8B는 2, 16, 29번째 층 뒤), <strong>최종 정규화 전</strong>(<code>modeling_llama_kv.py</code> 1138–1140행 부근). 최상위 층(30–32)은 쓰지 않음</td>
+<td>어느 층인지 논문에 없어 재현에 필수. &quot;high&quot;가 최상위 층이 아님</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>특징 <code>g</code>와 임베딩 <code>e</code>를 이어 붙인 뒤 <strong>FC로 k차원</strong>으로 줄이고 디코더 층에 넣음(§3.1, 그림 5)</td>
+<td><code>fc</code>는 **3층 특징(3h → h)**에만 있고, 임베딩과 은닉을 이어 붙인 <strong>2h 벡터를 그대로 어텐션 q/k/v(입력 2h)에 넣음</strong>(<code>LlamaDecoderLayeremb</code>). 잔차는 은닉(h) 쪽만</td>
+<td>별도의 2h → h FC가 없고, 어텐션 q/k/v의 입력이 2h라서 어텐션이 67M 파라미터를 가짐(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>에폭, 스텝, 시간, GPU 수 보고 없음. 학습 데이터는 &quot;목표 모델이 응답을 생성&quot;</td>
+<td>공개 설정: <code>num_epochs: 40</code>, <code>max_len: 2048</code>, 마이크로 배치 1 × 누적 2, <code>warmup_num_steps: 12000</code>, <code>total_num_steps: 800000</code>, 기본 프로세스 4개. <strong>훈련·검증 파일 경로가 저자 개인 경로</strong>(<code>/home/lyh/…</code>)이고 <strong>응답 재생성 코드는 이 커밋에 없음</strong>(README 목차에는 &quot;Generate Train Data&quot;가 있으나 본문 절이 없음)</td>
+<td>그림 1(데이터 규모) 실험을 이 저장소만으로 재구성할 수 없음. 학습 비용을 인용할 수 없음</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>§2.1과 §4 Metrics: 수락 확률 <code>min(1, p / p̂)</code>, &quot;strict speculative sampling acceptance conditions&quot;</td>
+<td>T &gt; 0에서 <code>evaluate_posterior</code>: 후보 토큰 <code>x</code>를 <code>acp = px / qx</code>, **<code>qx = 1.0</code>**으로 수락하고 거절하면 <code>x</code>를 0으로 하고 재정규화해 다음 후보로 진행(<code>utils.py</code> 375–412). T = 0은 argmax 일치</td>
+<td>초안 분포를 쓰지 않고 <strong>점질량 제안으로 취급</strong>(초안이 top-k를 결정적으로 고르므로). 이 규칙은 순차 다중 후보 거절 표집으로 목표 분포를 보존하지만(우리 정적 독해, 실행 확인 없음) <strong>논문의 식 서술과 다르고 T = 1의 τ에 영향</strong>을 줍니다</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>속도 향상 &quot;vanilla 대비&quot;, 측정 방식 서술 없음(부록 A는 구현만)</td>
+<td><code>speed.py</code>: <strong>질문별 (토큰/시간)의 평균의 비율</strong>, 기준선 토큰 수는 <strong>답변 텍스트를 다시 토큰화</strong>한 값. 이 스크립트는 <code>llama-2-chat-70b</code> 파일명이 고정된 잔재라 표 1의 계산 그대로인지 확인 못 함. 평가 스크립트 기본값: <code>max_new_token 1024</code>, <code>depth 5</code>, <code>total_token 60</code>, <code>top_k 10</code>(논문은 트리 깊이 8, 노드 수는 EAGLE-2와 같음), <code>total_token = -1</code>이면 <strong>실행 기기에서 시간 측정으로 자동 선택</strong>, 워밍업 3회</td>
+<td>속도 향상은 하드웨어에 맞춘 트리 크기 선택에 의존. 질문 평균의 비율은 시간 합의 비율과 다를 수 있음(<code>../specdec_illusion/</code>의 같은 문제). 이 저장소의 평가 파일은 과제당 80문항(<code>03</code> §2.4)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장 검증 C1–C12</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>우리 검증</th>
+<th>증거 수준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>최대 6.5배 속도 향상(초록, 표 1)</td>
+<td>6.47배 = V13B HumanEval T=0 한 칸. 40칸 EAGLE-3 중 최대, 최소 2.99배. HF transformers 기준선, 80 프롬프트, 단일 실행</td>
+<td>인쇄값 재계산 일치, 재현 안 함</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>EAGLE-2 대비 20–40% 향상(§4.1), 약 1.4배(초록)</td>
+<td>평균 열 8개 중 6개 맞음, 칸 40개 중 24개. 전체 평균 1.33(구간 1.28–1.40). 헤드라인은 데이터 8배 대 1배 비교(<code>03</code> §2.2, §3)</td>
+<td><strong>부분적으로 맞음.</strong> 같은 데이터로는 1.17배(L31 8B MT-bench)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>모든 과제·모델에서 속도와 τ가 최고(§4.1)</td>
+<td>속도 39/40칸, 1칸은 3.52 대 3.53. 그 칸은 EAGLE-2 속도 3.53 &gt; τ 3.33으로 자체 모순(<code>03</code> §2.1, §2.3)</td>
+<td>한 칸을 뺀 모든 칸</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>데이터 규모에 비례해 속도가 오르는 스케일링 법칙(§1, 그림 1)</td>
+<td>점 4개, 증분 0.28 → 0.25 → 0.16으로 감소, 세 모형 구분 불가, 외삽 갈림(<code>03</code> §4)</td>
+<td><strong>&quot;비례&quot;는 지지 안 됨.</strong> 1–8배에서 +18.6% 관측</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>특징 손실을 빼고 데이터를 늘리면 0-α가 크게 오른다(§1, 그림 4)</td>
+<td>맞는 것은 &quot;특징 손실만 뺀 EAGLE&quot; 곡선(0.751 → 0.813). EAGLE-3 곡선은 모든 규모에서 그 곡선보다 낮음(−0.012 – −0.028)(<code>03</code> §5.1)</td>
+<td>부분적으로 맞음. EAGLE-3의 이득은 1-α에서</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>TTT 덕에 자기 입력이 늘어도 수락률이 유지된다(그림 7)</td>
+<td>EAGLE-3 0.78–0.81로 평평(읽은 값). 대조군 EAGLE이 그림 4의 EAGLE과 다름(<code>03</code> §5.2)</td>
+<td>방향은 지지. 대조군 불명</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>다층 융합이 속도와 τ를 올린다(표 2)</td>
+<td>MT-bench ×1.152, GSM8K ×1.188. 중간 줄의 데이터 규모 미기재, 한 번 실행(<code>03</code> §5.4)</td>
+<td>한 번 실행의 절제</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>무손실(§4 Metrics, &quot;strict acceptance&quot;)</td>
+<td>검증이 목표 모델이라 분포 보존은 알고리즘 수준에서 성립(우리 독해: D7). 논문은 <strong>생성 품질을 평가하지 않음</strong>. fp16·트리 검증의 수치 비결정성은 다루지 않음(<code>../llm_nondeterminism/</code>, <code>../speculative_decoding/</code> 04 C3)</td>
+<td>알고리즘 수준. 비트 동일은 아님</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>SGLang 배치 64에서 1.38배(초록, 표 3)</td>
+<td>표 3 산술 일치(38%, 서론 40%). SGLang 팀이 측정, 체인 길이 3, 단일 측정, 배치 32–64는 변동 안(<code>03</code> §7.1)</td>
+<td>SGLang 팀이 측정(논문 서술). 방향은 <code>specdec_illusion</code>과 일치</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>vLLM에서 EAGLE는 배치 24에서, EAGLE-3은 56에서 최대 향상(§4.4)</td>
+<td><strong>표와 다름</strong>: 최대는 배치 2. 맞는 해석은 &quot;1배 이상 유지하는 마지막 배치&quot;(<code>03</code> §7.2)</td>
+<td>본문 문장 정정 필요</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>표 5의 하드웨어</td>
+<td>캡션 A100, 본문 RTX 3090. 어느 쪽인지 알 수 없음</td>
+<td>논문 내부 불일치</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>4–6배 가속이 실제 서빙 가속(표 1, 그림 2)</td>
+<td>같은 모델·데이터에서 표 4(SGLang, H100, bs 1)는 2.36배(표 1 4.40배). 기준선이 HF transformers라 과대(<code>03</code> §7.3, §8)</td>
+<td><strong>기준선을 밝히고 인용</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>후속 문헌이 확인·수정한 것(초록 수준): SpecForge(arXiv:2603.18567)는 EAGLE-3 훈련을 프레임워크로 재구현하고 SGLang에서 최대 4.48배를 보고, Hidden State Mixing(arXiv:2611.34092)은 TTT가 추가 메모리와 특수 마스크를 요구한다고 하며 대안으로 4단계 Qwen3-8B 비교에서 피크 학습 메모리 48% 감소를 주장, SpecVocab(arXiv:2602.13836)은 축소 어휘가 어휘 밖 목표 토큰에서 효과가 떨어진다고 서술(D1의 한계에 해당). 이 저장소의 <code>specdec_illusion</code>은 vLLM에서 EAGLE-3의 배치별 속도 향상 감소를 측정. 본문을 읽은 것이 아니라 인용할 때 본문 확인이 필요합니다.</li>
+</ul>
+</section></body></html>
