@@ -1,0 +1,813 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DAPO 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>DAPO (arXiv:2503.14476) 분석 리포트</h1>
+<p class="meta">Yu 외 · NeurIPS 2025 포스터 · arXiv v2(2025-05-20, 라이선스 arXiv 비독점 배포: 논문 그림은 쓰지 않음) · 표·곡선 재계산, 식 유도, 공개 코드 정적 대조 · 분석일 2026-12-26</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>무엇을 했나:</strong> GRPO에 Clip-Higher(ε_high = 0.28), Dynamic Sampling(정답이 전부 같은 그룹 제거), 토큰 단위 손실, 길이 벌점(Overlong Reward Shaping)을 더한 공개 RL 레시피입니다. Qwen2.5-32B에서 AIME 2024 avg@32 50점을 보고하고 코드(verl)와 데이터를 공개했습니다.</li>
+<li><strong>표 1의 값은 학습 곡선의 최고값입니다.</strong> 그림 5a의 두 곡선 최고값 30.2, 35.8이 표 1의 30, 36과 맞고, 그림 6 baseline 최고 42.1이 42, 그림 1의 마지막이자 최고인 점 49.6이 50입니다. 점당 잡음에서 계산한 최고값의 기대 상향 편향은 3.6–4.7%p로 표 1의 증분 +1, +2, +3보다 크거나 같습니다. 그림 1의 마지막 10점 평균은 46.5이고 DeepSeek-R1-Zero-Qwen-32B의 47.0은 설정이 다른 값입니다.</li>
+<li><strong>기법별 기여는 구현 판에 따라 뒤바뀝니다.</strong> 표 1은 Dynamic Sampling +8, 토큰 단위 손실 +1인데 공식 verl 레시피의 재현 표(52, 50, 44)에서는 +2, +6입니다. 그림 6에서 Dynamic Sampling의 최고점은 +1.7%p이고 이득은 속도(단계 기준 2.8배, 표집량 보정 1.65–1.93배 이하)입니다. 그림 2a의 Clip-Higher 이득(+13.7%p)은 표 1의 +2와 다른 설정입니다.</li>
+<li><strong>논문과 공개 코드가 다릅니다.</strong> 공식 README는 최고 실행이 Overlong Filtering 없이 돌았다고 밝히고, 스크립트에는 논문에 없는 이중 클립(c = 10), 가중치 감쇠 0.1, 기울기 절단 1.0, 학습 top-p 1.0, 생성 횟수 상한이 있으며, 손실은 식 8의 그룹 정규화가 아니라 미니배치 token-mean입니다.</li>
+<li><strong>토큰 단위 손실의 식 검산:</strong> 표본 단위에서 이점의 부호 있는 총 가중은 정확히 0, 토큰 단위에서는 √(k(G−k))(L_c − L_w)/(k L_c + (G−k) L_w)(sympy 일치)입니다. 오답이 길면 순 가중이 음수가 됩니다. AIME 2024는 30문항이라 1%p가 0.3문항이고, 학습 중 검증과 보고에 같은 세트를 쓰며 탈오염 서술이 없습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 학습, 추론, 몬테카를로, API 호출, 설치, 가중치·데이터 다운로드, 공식 코드 실행은 하지 않았습니다.</strong> 표 재계산과 식 검산, 그림 벡터에서 읽은 곡선 점(11–13 MB, 각 1초)만 썼습니다.</li>
+<li><strong>공개된 것:</strong> 평가 스크립트와 AIME 2024 parquet(논문 저장소), 학습 스크립트와 트레이너(verl recipe, Apache-2.0), 학습 데이터·가중치(HF, 이 분석에서 받지 않음), W&amp;B 학습 기록.</li>
+<li><strong>재현하려면</strong> 32B 규모는 16 × 8 H800급이고(공개 스크립트의 NNODES = 16), 소형 기본 모델로 기법별 요인 절제를 하는 것이 현실적입니다(후속 과제).</li>
+</ul>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_fig1_headline.png" alt="그림 1 헤드라인" /></p>
+<p><img src="figures/own_peak_vs_last10.png" alt="최고값 대 마지막 10점 평균" /></p>
+<p><img src="figures/own_table1_vs_repro.png" alt="표 1 대 verl 재현" /></p>
+<p><img src="figures/own_token_vs_sample.png" alt="토큰 단위 대 표본 단위" /></p>
+<p><img src="figures/own_dynamic_sampling.png" alt="Dynamic Sampling" /></p>
+<p><img src="figures/own_aime_detectable.png" alt="30문항 검출 한계" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>DAPO: An Open-Source LLM Reinforcement Learning System at Scale</em> (Yu 외, ByteDance Seed·칭화대 AIR·SIA-Lab·홍콩대, arXiv:2503.14476). 분석 판은 **arXiv v2(2025-05-20, 16쪽)**입니다. v1은 2025-03-18입니다. 학회는 NeurIPS 2025 포스터입니다(<code>README.md</code>의 학회 절).</p>
+<h2>1. 문제</h2>
+<p>DeepSeek-R1, OpenAI o1은 대규모 RL로 긴 추론을 끌어냈지만 학습 세부가 공개되지 않아 재현이 안 됩니다(§1). 저자들의 출발점은 &quot;Qwen2.5-32B 기본 모델에 단순 GRPO를 돌리면 AIME 2024가 30점에 그친다(DeepSeek의 RL은 47점)&quot;이고, 원인을 엔트로피 붕괴, 보상 잡음, 학습 불안정으로 짚습니다(§1). 이 격차를 메우는 네 기법과 학습 코드(verl 위), 데이터(DAPO-Math-17K)를 공개해 AIME 2024 avg@32 50점을 얻었다고 보고합니다(초록, 그림 1).</p>
+<h2>2. 방법 (식 번호는 논문 그대로)</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기반</td>
+<td>GRPO(식 4–6)에서 KL 항을 뺌(§2.3). 보상은 규칙 기반 정답 일치 R = +1 / −1(식 7)</td>
+<td>§2.2–2.4</td>
+</tr>
+<tr>
+<td>목적함수</td>
+<td>식 8: 토큰 단위 정규화 1/Σ|o_i| × 이중 합, 클립 범위 (ε_low, ε_high), 제약 0 &lt; |{정답 o_i}| &lt; G</td>
+<td>§3, 식 8–12</td>
+</tr>
+<tr>
+<td><strong>Clip-Higher</strong></td>
+<td>상한만 ε_high = 0.28로 키움(하한 ε_low = 0.2). 낮은 확률의 &quot;탐색&quot; 토큰이 더 오를 여지를 줌. 엔트로피 붕괴 방지가 목적</td>
+<td>§3.1, 식 10, 그림 2·3a</td>
+</tr>
+<tr>
+<td><strong>Dynamic Sampling</strong></td>
+<td>그룹의 정답이 전부 맞거나 전부 틀린(이점 0) 프롬프트를 걸러내고 배치를 채울 때까지 더 표집</td>
+<td>§3.2, 식 11, 그림 3b·6, 알고리즘 1</td>
+</tr>
+<tr>
+<td><strong>Token-level Loss</strong></td>
+<td>표본 단위 평균(식 5의 1/|o_i|) 대신 토큰 전체로 평균(식 8·12)</td>
+<td>§3.3, 식 12, 그림 4</td>
+</tr>
+<tr>
+<td><strong>Overlong Reward Shaping</strong></td>
+<td>잘린 응답의 일괄 벌점이 잡음이라 하여 (a) Overlong Filtering(잘린 표본의 손실 마스킹, 그림 5) 후 (b) Soft Overlong Punishment(식 13: 길이가 16,384를 넘으면 선형으로 0 → −1)</td>
+<td>§3.4, 식 13</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>웹과 대회 사이트에서 모은 수학 문제 17K, 답을 정수로 바꿈(LLM에게 문제를 고쳐 정답이 정수가 되게 지시). DAPO-Math-17K</td>
+<td>§3.5</td>
+</tr>
+</tbody>
+</table>
+<p>설정(§4.1): AdamW, 학습률 1×10⁻⁶ 고정, 20 롤아웃 단계 선형 워밍업, 프롬프트 배치 512, 프롬프트당 16 응답, 미니배치 512(롤아웃 단계당 16회 갱신), 최대 길이 16,384 + 캐시 4,096 = 20,480, ε_low = 0.2, ε_high = 0.28. 평가는 AIME 2024를 32번 반복한 avg@32, 온도 1.0, top-p 0.7.</p>
+<h2>3. 실험과 주장</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Qwen2.5-32B 기본 모델이 AIME 2024 약 0%에서 50%(avg@32)가 되어, DeepSeek-R1-Zero-Qwen-32B(47)를 **학습 단계 50%**로 넘음</td>
+<td>초록, §4.2, 그림 1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>네 기법이 각각 점수를 올림: naive GRPO 30 → +Overlong Filtering 36 → +Clip-Higher 38 → +Soft Overlong Punishment 41 → +Token-level Loss 42 → +Dynamic Sampling 50</td>
+<td>§4.2, 표 1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Clip-Higher는 엔트로피를 유지하고 정확도를 올림</td>
+<td>§3.1, 그림 2</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Dynamic Sampling은 표집량이 늘어도 &quot;더 적은 단계로 같은 성능&quot;에 도달해 전체 시간이 크게 늘지 않음</td>
+<td>§3.2, §4.2, 그림 6</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Token-level Loss는 점수 이득은 작지만 엔트로피·길이 증가를 건강하게 함</td>
+<td>§3.3, §4.2, 그림 4</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Overlong Filtering이 학습을 안정화하고 성능을 올림</td>
+<td>§3.4, 그림 5</td>
+</tr>
+<tr>
+<td>7</td>
+<td>학습 중 반성·되돌아가기 같은 새 추론 패턴이 나타남</td>
+<td>§4.4, 표 2 (사례 하나)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>학습 보상과 검증 정확도의 상관이 작아 학습 세트에 과적합</td>
+<td>§4.3</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계와 논문이 말하지 않은 것</h2>
+<ul>
+<li><strong>시드, 반복, 구간이 없습니다.</strong> 모든 곡선과 표 1이 단일 실행입니다. AIME 2024는 30문항입니다.</li>
+<li><strong>표 1의 단계가 어느 체크포인트의 값인지 적혀 있지 않습니다.</strong> 곡선에서 읽으면 표 1의 30과 36은 그림 5a 곡선의 <strong>최고값</strong>과 일치합니다(<code>03</code> §3).</li>
+<li><strong>표 1은 누적 절제이고 순서에 의존합니다.</strong> 단독 절제(기법 하나만 빼기)가 아닙니다. 마지막에 Dynamic Sampling을 넣는 순서라 이 기법에 8점이 몰립니다.</li>
+<li><strong>최종 모델의 구성이 표 1의 중간 행과 다릅니다.</strong> 공개 레시피 README는 &quot;논문 대부분의 실험, 가장 좋은 것 포함, Overlong Filtering 없이 실행했다. Soft Overlong Punishment와 겹친다&quot;고 적습니다(<code>04</code> D1).</li>
+<li>AIME 2024는 학습 중 검증 세트(공개 스크립트 <code>val_files</code> = aime-2024, 5단계마다 평가)이자 보고 세트입니다. 학습 데이터에서 AIME 2024 문항을 제외했다는 서술(탈오염)이 없습니다. v1은 데이터 출처로 AoPS 사이트를 적었고(v2는 &quot;웹&quot;으로 바뀜), AoPS는 AIME 문제 해설이 올라오는 곳입니다.</li>
+<li>비교 기준선 DeepSeek-R1-Zero-Qwen-32B의 47점은 DeepSeek 논문의 값이며 평가 설정이 다릅니다(<code>03</code> §6).</li>
+<li>문제를 LLM으로 고쳐 쓴 정수 답 변환(§3.5)의 정확성(고친 문제의 정답이 맞는지) 점검은 보고되지 않았습니다.</li>
+<li>한 가지 모델(Qwen2.5-32B), 수학 한 분야에서만 검증했습니다. &quot;다른 과제로 쉽게 옮겨진다&quot;(§4.1)는 검증 없는 서술입니다.</li>
+</ul>
+<h2>5. v1과 v2의 차이 (본문 diff로 확인, 우리가 전문 비교)</h2>
+<p>표 1과 그림의 수치는 같고 서술이 바뀌었습니다.</p>
+<ul>
+<li>그림 3a의 설명이 &quot;최대 클립 확률(Maximum clipped probabilities)&quot;에서 &quot;평균 상향 클립 확률(Mean up-clipped probability)&quot;로 바뀌었고, 본문 &quot;클립된 토큰의 최대 확률이 약 0.2 미만&quot;이 &quot;평균 확률이 0.2 미만&quot;으로 바뀜(§3.1). 그림 3의 v1 캡션이 그림 4의 캡션을 잘못 가져다 쓴 것이 v2에서 고쳐짐.</li>
+<li>§3.1 설명이 정교해짐: &quot;A_{i,t} &gt; 0일 때&quot;라는 조건과 &quot;상한 = π_old·(1+ε)&quot;가 추가됨.</li>
+<li>§3.2에 &quot;제로 이점은 배치 그래디언트의 크기를 줄이고 잡음 민감도를 높인다&quot;와 &quot;배치당 표집 비용은 동적&quot;이라는 문장이 추가됨.</li>
+<li>그림 1 캡션에 &quot;x축은 그래디언트 갱신 단계&quot;가 추가됨(v1에는 단위가 없었음).</li>
+<li>§3.5의 데이터 출처에서 &quot;AoPS 웹사이트&quot;가 &quot;웹&quot;으로 바뀜. 기여자 목록과 연락처 갱신.</li>
+<li>제목은 두 판 모두 같습니다.</li>
+</ul>
+<h2>6. 이 논문의 위치</h2>
+<ul>
+<li><strong>4축 후학습 RL의 &quot;레시피 공개&quot; 칸</strong>입니다. 알고리즘 하나를 새로 낸 논문이라기보다, GRPO의 구현 선택(클립, 필터, 손실 정규화, 길이 처리)을 모은 보고입니다.</li>
+<li>가장 가치 있는 점: 학습 곡선과 지표(엔트로피, 길이, 평균 확률, 정답 1 비율)를 같이 보여 후속 분석(엔트로피 붕괴, 길이 편향)의 출발점이 되었다는 것입니다. 가장 약한 점: 기법별 기여의 정량 귀속(표 1)입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보와 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>출처(논문 참고문헌 번호 또는 코드 주석)</th>
+<th>이 논문이 한 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>클립 대리 목적</td>
+<td>PPO [21]</td>
+<td>클립 범위를 상한·하한으로 분리(ε_high)</td>
+</tr>
+<tr>
+<td>그룹 상대 이점, 비판자 없음</td>
+<td>GRPO [38] (DeepSeekMath)</td>
+<td>기준선으로 채택하고 KL 항 제거(§2.3)</td>
+</tr>
+<tr>
+<td>규칙 기반 검증 보상</td>
+<td>DeepSeek-R1 [2], 정리 증명·코드·수학 선행 [30–37]</td>
+<td>정답 일치 ±1(식 7). 정수 답으로 변환해 파서 오류를 줄임(§3.5)</td>
+</tr>
+<tr>
+<td>이중 클립</td>
+<td>Ye 외, arXiv:1912.09729 (verl <code>core_algos</code>의 주석)</td>
+<td><strong>논문에 없고 공개 스크립트에 <code>clip_ratio_c=10.0</code>으로 켜져 있음</strong>(<code>04</code> D2)</td>
+</tr>
+<tr>
+<td>길이 정규화(표본 평균 대 토큰 평균)</td>
+<td>GRPO 식 5의 1/|o_i|</td>
+<td>토큰 단위로 바꿈(식 12). 같은 시기 Dr. GRPO가 같은 항을 편향으로 분석함(arXiv:2503.20783, 이 저장소 187번)</td>
+</tr>
+<tr>
+<td>필터링</td>
+<td>그룹 정답이 모두 같은 프롬프트 제거(식 11)</td>
+<td>&quot;Dynamic Sampling&quot;이라 이름 붙이고 배치를 다시 채움. 같은 아이디어를 선행 문헌이 어떻게 썼는지는 논문에 인용이 없음</td>
+</tr>
+<tr>
+<td>길이 벌점</td>
+<td>길이 초과 벌점은 R1 등에서 비공개</td>
+<td>Soft Overlong Punishment(식 13)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>새로 더한 것</strong>으로 주장하는 것은 위 네 기법의 조합과 공개 구현입니다. 우리 판단으로 개별 기법 중 새로운 것은 Clip-Higher(분리된 ε)와 Overlong Reward Shaping이고, Token-level Loss와 Dynamic Sampling은 구현 선택에 이름을 붙인 성격이 큽니다(선행 문헌 전수 조사는 하지 않음).</p>
+<h2>2. 가까운 대안 (이후 문헌, 초록 수준으로 확인)</h2>
+<p>arXiv API로 제목과 초록을 확인한 것만 적습니다(2026-12-26).</p>
+<ul>
+<li><strong>Dr. GRPO</strong>(arXiv:2503.20783): GRPO의 최적화 편향이 응답 길이, 특히 오답의 길이를 인위적으로 키운다고 분석하고 편향 없는 변형을 제안. DAPO의 토큰 단위 손실과 같은 항을 다른 방향에서 고침(<code>03</code> §5).</li>
+<li><strong>The Entropy Mechanism of RL for Reasoning LMs</strong>(arXiv:2505.22617): 엔트로피 변화가 행동 확률과 로짓 변화의 공분산으로 결정된다고 유도하고, 공분산이 큰 토큰의 갱신을 제한해 엔트로피를 관리. DAPO는 같은 현상(엔트로피 붕괴)에 클립 범위로 대응.</li>
+<li><strong>Skywork-OR1</strong>(arXiv:2505.22312): 엔트로피 붕괴를 별도로 조사하고 &quot;조기 붕괴를 막는 것이 시험 성능에 중요&quot;하다고 보고.</li>
+<li><strong>Spurious Rewards</strong>(arXiv:2506.10947): GRPO의 클립 항에 &quot;클리핑 편향&quot;이 있어 무작위 보상으로도 Qwen2.5-Math의 성능이 오르고, 이 효과는 모델에 크게 의존한다고 보고. 클립 범위를 만지는 Clip-Higher와 Qwen 계열 한 모델에서만 검증했다는 점(§4)을 함께 읽어야 할 근거.</li>
+<li><strong>Group Sequence Policy Optimization (GSPO)</strong>(arXiv:2507.18071): 토큰 단위 중요도 비율 대신 시퀀스 우도 비율로 클리핑·최적화.</li>
+<li><strong>MiniMax-M1의 CISPO</strong>(arXiv:2506.13585): 토큰 갱신이 아니라 중요도 가중치를 클립.</li>
+<li><strong>Beyond the 80/20 Rule</strong>(arXiv:2506.01939): 엔트로피가 높은 소수 토큰(분기점)이 RLVR을 좌우하고 그 토큰에만 그래디언트를 줘도 성능이 유지됨.</li>
+<li><strong>ProRL</strong>(arXiv:2505.24864): KL 제어와 참조 정책 재설정으로 장기 RL이 기본 모델이 못 푸는 문제까지 푼다고 보고(DAPO는 KL 항을 뺌).</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>deepseek_r1/</code></td>
+<td>비교 기준선(DeepSeek-R1-Zero-Qwen-32B 47.0, 표 16)의 출처. 그쪽 분석은 이 기준선이 학습률 2e-6, KL 0.001, 최대 길이 32,768, 단일 실행으로 튜닝되지 않았음을 적었습니다. DAPO의 &quot;50% 단계&quot; 비교는 이 약한 기준선 대비입니다(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><code>nemotron_cascade/</code></td>
+<td>다단계 RL 후학습의 단계별 절제. 같은 문제(단계마다 한 번의 실행, 구간 없음, 체크포인트 선택 기준 없음)가 반복됨</td>
+</tr>
+<tr>
+<td><code>negative_only_po/</code></td>
+<td>GRPO를 기준선으로 쓰는 RLVR 논문. 이점 정규화(표준편차로 나눔)와 프롬프트 가중의 효과를 기대 갱신 식으로 분해한 것이 이 논문의 표준편차 정규화와 같은 구조에 닿음</td>
+</tr>
+<tr>
+<td><code>self_distilled_rlvr/</code></td>
+<td>다른 RLVR 레시피. 같은 4축</td>
+</tr>
+<tr>
+<td><code>statistical_precipice/</code>, <code>eval_error_bars/</code>, <code>signal_and_noise/</code>, <code>quantifying_variance/</code></td>
+<td>30문항 벤치마크와 단일 실행의 불확실성을 보는 틀. <code>03</code> §2–3의 표본 오차 분해가 여기에 기댐</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub·자료 표 (2026-12-26 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 저장소</td>
+<td>github.com/BytedTsinghua-SIA/DAPO</td>
+<td>GitHub API에 없음(<code>eval/math_dapo.py</code> 머리에 Apache-2.0 고지)</td>
+<td>별 약 1,970, 마지막 push 2025-05-11, 3.3 MB. 학습 코드는 없고 평가 스크립트, AIME 2024 parquet(30문항 × 32 = 960행), README</td>
+</tr>
+<tr>
+<td>학습 코드</td>
+<td>github.com/verl-project/verl-recipe <code>dapo/</code></td>
+<td>Apache-2.0</td>
+<td>실행 스크립트 <code>run_dapo_qwen2.5_32b.sh</code>와 트레이너. 재현 커밋은 <code>REQUIRED_VERL.txt</code>의 4f80e46 (verl). 분석에 쓴 recipe 경로 커밋 550c887(2026-12-17)</td>
+</tr>
+<tr>
+<td>프레임워크</td>
+<td>github.com/verl-project/verl</td>
+<td>Apache-2.0</td>
+<td>별 약 24,700, <code>core_algos.py</code>의 손실 집계·클립 코드를 읽음. 논문 당시와 달라진 현재 코드</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>HF <code>BytedTsinghua-SIA/DAPO-Math-17k</code>, <code>AIME-2024</code></td>
+<td>확인 안 함</td>
+<td>받지 않음(크기만 확인 대상)</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>HF <code>BytedTsinghua-SIA/DAPO-Qwen-32B</code></td>
+<td>확인 안 함</td>
+<td>받지 않음(32B 모델)</td>
+</tr>
+<tr>
+<td>학습 기록</td>
+<td>W&amp;B <code>verl-org/DAPO Reproduction on verl</code></td>
+<td>해당 없음</td>
+<td>공개 곡선이 있으나 이 분석에서 열지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검증: 표·곡선 재계산, 식 유도, 표본 오차</h1>
+<p>사용한 도구: <code>recompute.py</code>(numpy, scipy, sympy, 12 MB, 1초), <code>digitize_figures.py</code>(pymupdf, 11 MB), <code>plot_figures.py</code>. 모델 학습·추론·몬테카를로·API 호출·설치는 하지 않았습니다. 곡선 값은 원문 PDF의 벡터 선분에서 읽은 것(축 눈금 글자로 보정)이고 곡선 점 수는 그림 1 68, 그림 2a 37·29, 그림 5a 66·54, 그림 6 36·113입니다. 점당 평가 간격은 약 80단계입니다. 읽은 값 보정 점검: 그림 5a 두 곡선의 최고값이 표 1의 30, 36과 맞고, 그림 6 baseline 최고 42.07이 표 1의 42와 맞습니다(§3).</p>
+<h2>1. 표 1 산술</h2>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>값</th>
+<th>증분</th>
+<th>총 이득(20%p) 중 몫</th>
+<th>문항 환산(30문항)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>naive GRPO</td>
+<td>30</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>+ Overlong Filtering</td>
+<td>36</td>
+<td>+6</td>
+<td>30%</td>
+<td>1.8문항</td>
+</tr>
+<tr>
+<td>+ Clip-Higher</td>
+<td>38</td>
+<td>+2</td>
+<td>10%</td>
+<td>0.6문항</td>
+</tr>
+<tr>
+<td>+ Soft Overlong Punishment</td>
+<td>41</td>
+<td>+3</td>
+<td>15%</td>
+<td>0.9문항</td>
+</tr>
+<tr>
+<td>+ Token-level Loss</td>
+<td>42</td>
+<td>+1</td>
+<td>5%</td>
+<td>0.3문항</td>
+</tr>
+<tr>
+<td>+ Dynamic Sampling (DAPO)</td>
+<td>50</td>
+<td>+8</td>
+<td>40%</td>
+<td>2.4문항</td>
+</tr>
+</tbody>
+</table>
+<p>합계 20%p는 일치합니다. <strong>1%p는 0.3문항</strong>입니다(30문항 × 32회 평균이라 가능한 값은 1/960 단위지만 문항 수준의 정보는 30개뿐). 증분 6개 중 3개가 1문항 미만입니다.</p>
+<h2>2. AIME 2024 표본 오차 분해</h2>
+<p>avg@32는 문항 30개 × 문항당 32번 표집의 평균입니다. 문항 i의 정답 확률을 p_i, 평균을 μ, p_i의 문항 간 표준편차를 s라 합니다.</p>
+<ul>
+<li><strong>표집 잡음</strong>(고정된 30문항에 대해 32번 표집한 것의 흔들림): Var = E[p(1−p)]/(32·30), E[p(1−p)] = μ(1−μ) − s². 상한(s = 0, μ = 0.5)은 SE = 1.61%p. s = 0.3–0.45이면 0.7–1.3%p (<code>recompute_results.json</code> se_decomposition).</li>
+<li><strong>문항 군집 잡음</strong>(이 30문항이 &quot;다른 시험&quot;을 대표하는가): SE = s/√30. s = 0.2, 0.3, 0.4, 0.45에서 3.7, 5.5, 7.3, 8.2%p. 50% = 15/30의 Wilson 95% 구간은 [33.2, 66.8], 47%(14.1/30)는 약 [30.2, 63.9]입니다.</li>
+<li><strong>같은 30문항의 두 모델 비교</strong>(표 1의 행 사이)는 문항이 짝지어져서 군집 잡음이 대부분 상쇄됩니다. 남는 것은 문항별 정답 확률 차이의 표준편차 s_d에 달려 있고 논문이 공개하지 않았습니다. 양측 5% 검출 한계는 1.96·s_d/√30: s_d = 0.05, 0.1, 0.15, 0.2, 0.3에서 1.8, 3.6, 5.4, 7.2, 10.7%p(<code>own_aime_detectable.png</code>). <strong>이 한계는 서로 다른 학습 실행 사이의 무작위성을 넣지 않은 것</strong>이라 실제 한계는 이보다 큽니다.</li>
+</ul>
+<p>결론: 표 1의 +1, +2, +3은 s_d ≥ 0.1이면 30문항 쌍 비교로 검출되지 않고, +8도 s_d ≥ 0.22이면 검출되지 않습니다. 단 문항 수준 자료가 없어 어느 쪽인지 판정할 수 없습니다(통계적으로 미결정).</p>
+<h2>3. 곡선 읽기: 표 1은 체크포인트의 최고값입니다</h2>
+<h3>3.1 표 1의 값 = 곡선의 최고값</h3>
+<p>그림 5a(Overlong Filtering 유무)의 곡선 최고값: 없음 30.2(단계 4,480), 있음 35.8(단계 3,120). <strong>표 1의 30과 36과 일치합니다.</strong> 그림 6의 DS 없는 곡선 최고값 42.07(단계 6,080)이 표 1의 42와 맞고, 그림 1의 마지막 점 49.57(단계 5,280)이 표 1의 50과 맞습니다. 그림으로 확인되는 네 행(30, 36, 42, 50)이 곡선 최고값으로 읽힙니다(38, 41행에 대응하는 그림은 없고, 그림 6의 baseline이 표 1 5행과 같은 설정인지는 논문이 적지 않음). 같은 곡선의 마지막 10점 평균은 5a에서 23.9와 25.7입니다.</p>
+<table>
+<thead>
+<tr>
+<th>곡선</th>
+<th>최고값</th>
+<th>마지막 10점 평균</th>
+<th>마지막 점</th>
+<th>점 수</th>
+<th>점당 잡음 σ̂</th>
+<th>최고값의 기대 상향 편향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 5a, naive GRPO</td>
+<td>30.2</td>
+<td>23.9</td>
+<td>20.2</td>
+<td>66</td>
+<td>1.96</td>
+<td>+4.6</td>
+</tr>
+<tr>
+<td>그림 5a, +Overlong Filtering</td>
+<td>35.8</td>
+<td>25.7</td>
+<td>28.7</td>
+<td>54</td>
+<td>1.59</td>
+<td>+3.6</td>
+</tr>
+<tr>
+<td>그림 2a, Clip-Higher 없음</td>
+<td>26.9</td>
+<td>22.3</td>
+<td>24.8</td>
+<td>29</td>
+<td>1.84</td>
+<td>+3.7</td>
+</tr>
+<tr>
+<td>그림 2a, Clip-Higher 있음</td>
+<td>40.6</td>
+<td>37.1</td>
+<td>37.5</td>
+<td>37</td>
+<td>1.88</td>
+<td>+4.0</td>
+</tr>
+<tr>
+<td>그림 6, DS 없음</td>
+<td>42.1</td>
+<td>35.6</td>
+<td>34.0</td>
+<td>113</td>
+<td>1.44</td>
+<td>+3.7</td>
+</tr>
+<tr>
+<td>그림 6, DS 있음</td>
+<td>43.7</td>
+<td>39.8</td>
+<td>36.7</td>
+<td>36</td>
+<td>2.20</td>
+<td>+4.7</td>
+</tr>
+<tr>
+<td>그림 1, DAPO</td>
+<td>49.6</td>
+<td>46.5</td>
+<td>49.6</td>
+<td>68</td>
+<td>1.53</td>
+<td>+3.6</td>
+</tr>
+</tbody>
+</table>
+<p>σ̂는 인접 점 차이의 평균 절대값/1.128(독립 정규 잡음 가정)이라 추세 변화를 잡음으로 세는 상한에 가까운 값입니다. &quot;기대 상향 편향&quot;은 정규 잡음 n개의 최댓값의 기댓값(수치 적분) × σ̂로 곡선에 추세가 없다고 가정한 때 최고값이 평균 수준보다 높게 나오는 크기이고, 최고값 자체의 표준편차는 0.6–1.1%p입니다. 표 1의 증분 +1, +2, +3은 최고값 선택 하나가 만드는 상향 편향(3.6–4.7%p)과 같거나 작습니다. 곡선이 실제로 오르고 있을 때의 최고값은 마지막 근처에서 나오므로 편향이 이보다 작을 수 있습니다(그림 5a의 w/o 곡선은 4,480에서 최고가 나온 뒤 내려옴).</p>
+<h3>3.2 그림 1의 헤드라인 50</h3>
+<ul>
+<li>마지막 점 49.57(단계 5,280)이 곡선 전체의 최고값입니다. 직전 10점(단계 4,500–5,200)의 평균은 45.96, 표준편차 1.78이라 마지막 점은 평균보다 <strong>+3.6%p(2σ)</strong> 높은 점입니다.</li>
+<li>마지막 10점 평균은 <strong>46.5</strong>(DeepSeek-R1-Zero-Qwen-32B의 47.0보다 0.5%p 낮음), 마지막 10점의 선형 추세는 1,000단계당 +4.3%p이고 마지막 단계에서의 추세선 값은 48.0입니다. 곡선은 아직 오르는 중이라 &quot;50&quot;이 과장이라고 단정하지 못하고, &quot;46.5–50 사이, 단일 실행&quot;이 맞습니다.</li>
+<li>같은 그림의 pass@32 최고 80.0, cons@32 최고 60.0입니다.</li>
+<li>1%p = 0.3문항이므로 47.0 대 49.6의 차이는 0.8문항입니다.</li>
+</ul>
+<h3>3.3 그림 2a의 Clip-Higher 이득은 표 1과 다른 크기입니다</h3>
+<p>그림 2a: Clip-Higher 있는 곡선 최고 40.6, 없는 곡선 26.9로 <strong>차이 13.7%p</strong>. 표 1에서 Clip-Higher는 +2(36 → 38)입니다. 그림 2a의 &quot;없음&quot; 곡선(26.9)이 표 1의 naive GRPO(30)와 그림 5a의 naive GRPO 곡선(30.2)보다도 낮아, 그림 2는 표 1 및 그림 5와 <strong>다른 실행 또는 다른 기준 설정</strong>입니다(논문은 그림 2의 기준 설정을 적지 않음). 두 값이 모두 맞으려면 Clip-Higher의 효과가 다른 기법(Overlong Filtering 등)이 먼저 있을 때 작아지는 상호작용이 있거나, 실행 간 차이가 큽니다. 어느 쪽인지 논문 자료로는 가를 수 없습니다.</p>
+<h3>3.4 그림 6의 Dynamic Sampling: 단계는 줄고 최고점은 같습니다</h3>
+<ul>
+<li>최고점: DS 있음 43.7(단계 2,320), 없음 42.1(단계 6,080), <strong>차이 +1.7%p</strong>(최고값 표준편차 각각 약 1.1, 0.6). 표 1의 DS +8(42 → 50)과 크기가 다릅니다. 42는 그림 6 &quot;DS 없음&quot;의 최고값이지만 50은 그림 6이 아니라 그림 1의 마지막 점입니다.</li>
+<li>41.6(없음 최고 − 0.5)에 처음 도달하는 단계: DS 있음 2,160, 없음 6,080. <strong>단계 기준 2.8배.</strong> 그림 3b의 정답률 1 비율(<code>own_dynamic_sampling.png</code>)에서 단계당 표집량의 하한은 0–1k 1.13배, 1–2k 1.46배, 2–4k 1.71배, 4–6k 2.00배, 6k 이후 2.27배입니다(정답률 0 프롬프트는 세지 않아 하한). 표집량으로 환산하면 이 속도 이득은 <strong>1.65–1.93배 이하</strong>입니다(2.81 / 1.71, 2.81 / 1.46).</li>
+<li>DS 있음 곡선은 2,880단계에서 끝나고 마지막 점 36.7(최고 43.7)입니다. 같은 단계 수까지의 DS 없음 곡선보다 높지만 이후를 알 수 없습니다.</li>
+<li>그림 6의 DS 있음 곡선은 단계 2,320에서 43.7입니다. 최종 DAPO(그림 1)는 같은 단계에서 38.3입니다. <strong>그림 6의 DS 있음 실행이 최종 DAPO 실행과 같은 설정이 아닙니다</strong>(&quot;a baseline setting&quot;이라고만 적음).</li>
+</ul>
+<h2>4. 공개 재현 표(verl 레시피 README)와 표 1</h2>
+<p>verl 레시피 README는 재현 실행 세 개(2025-03, 04 기록, 논문 v1 직후)를 적습니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>논문 표 1</th>
+<th>verl 재현</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DAPO 전체</td>
+<td>50</td>
+<td>52</td>
+<td>+2</td>
+</tr>
+<tr>
+<td>DAPO − Dynamic Sampling(토큰 단위 손실은 있음)</td>
+<td>42</td>
+<td>50</td>
+<td><strong>+8</strong></td>
+</tr>
+<tr>
+<td>DAPO − Token-level Loss − Dynamic Sampling</td>
+<td>41 (+SOP 행)</td>
+<td>44</td>
+<td>+3</td>
+</tr>
+</tbody>
+</table>
+<p>이 값으로 두 기법의 증분을 다시 보면 Dynamic Sampling은 논문 +8, 재현 +2, Token-level Loss는 논문 +1, 재현 +6입니다(<code>own_table1_vs_repro.png</code>). 구성이 같다고 단정할 수 없는 단서가 있습니다. 재현은 Overlong Filtering을 구현하지 않았고(README FAQ), 판·하드웨어(H800, H20)가 다르며, 점수의 정의(최고값인지)가 적혀 있지 않습니다. 그래도 <strong>기법별 몫(표 1의 40%가 DS)은 구현 판이 바뀌면 크게 달라지는 값</strong>입니다.</p>
+<h2>5. 토큰 단위 손실 대 표본 단위 손실의 가중 (식 유도, sympy 검산)</h2>
+<p>한 프롬프트의 그룹 G개, 정답 k개(길이 L_c), 오답 G−k개(길이 L_w), p = k/G, 이진 보상의 표준화 이점 A_c = (1−p)/s, A_w = −p/s, s = √(p(1−p)).</p>
+<ul>
+<li><strong>표본 단위(식 5)</strong>: 토큰 가중 w = 1/(G·|o_i|), 표본 i의 총 가중 = 1/G. 부호 있는 총 가중 Σ_i A_i/G = <strong>0</strong>(sympy, 이점이 평균 0이므로 길이와 무관).</li>
+<li><strong>토큰 단위(식 8의 그룹 정규화)</strong>: 토큰 가중 w = 1/Σ_j|o_j|(모든 토큰이 같음), 표본 i의 총 가중 = |o_i|/Σ|o_j|. 부호 있는 총 가중 = Σ_i |o_i| A_i/Σ|o_j| = √(k(G−k))·(L_c − L_w)/(k·L_c + (G−k)·L_w) (sympy와 닫힌 식 일치, <code>identity_ok: true</code>). 표준편차를 n−1로 나누는 verl의 <code>torch.std</code>에서는 이 값에 √((G−1)/G)가 곱해집니다.</li>
+</ul>
+<p>수치 예(G = 16, k = 4, L_c = 8,000, L_w = 14,000): 표본 단위에서 긴 쪽 토큰의 가중이 짧은 쪽의 0.571배, 토큰 단위에서 1배. 표본 하나의 총 가중은 표본 단위 0.0625(모두 같음), 토큰 단위에서 정답 0.040, 오답 0.070. 순 가중은 −0.208(오답이 길 때 음수, 정답이 길면 양수, 길이가 같으면 0)(<code>own_token_vs_sample.png</code>).</p>
+<p>해석: 표본 단위에서는 긴 오답이 토큰당 덜 벌받아, 길고 반복되는 오답이 억제되지 않는다는 논문 §3.3의 설명이 식으로 맞습니다. 토큰 단위로 바꾸면 길이에 비례해 표본의 총 가중이 커지므로 긴 오답이 더 크게 억제되지만, 그 대가로 <strong>이점의 순 가중이 0이 아니게 되어(오답이 길수록 음) 그룹 전체가 &quot;더 짧게&quot; 또는 &quot;더 길게&quot; 쪽으로 미는 순 압력</strong>이 생깁니다. 이 길이 교락이 같은 시기의 Dr. GRPO가 분석한 편향과 같은 항입니다(이 저장소 187번이 끝나면 교차 참조).</p>
+<p><strong>식 8의 정규화 범위.</strong> 식 8은 기댓값 E_{(q,a)} 안에서 1/Σ_i|o_i|(그룹마다)로 나눕니다. 이 해석에서는 모든 프롬프트가 같은 총 가중(1/B)을 가집니다. 공개 레시피의 <code>loss_agg_mode=token-mean</code>은 미니배치(32 프롬프트 × 16 응답) 전체 토큰 수로 나눕니다. 이 경우 프롬프트 q의 총 가중 ∝ 그 그룹의 총 토큰 수 T_q입니다(예: T_1 = 100k, T_2 = 200k 토큰이면 1/3 대 2/3, 그룹 정규화는 1/2 대 1/2). 긴 응답을 내는 어려운 프롬프트가 더 크게 반영됩니다. <strong>식과 코드가 다릅니다</strong>(<code>04</code> D3). 논문 시점의 verl 집계 코드를 열어 보지 못했고(현재 <code>core_algos.py</code>는 전역 배치 토큰 수로 나누도록 다시 쓰임), 현재 코드가 논문 시점과 같은지는 확인하지 못했습니다.</p>
+<h2>6. 헤드라인의 비교 기준선: 47과 &quot;50% 단계&quot;</h2>
+<ul>
+<li>47.0은 DeepSeek-R1 논문 표 16의 Qwen2.5-32B-Zero(v1 이름 DeepSeek-R1-Zero-Qwen-32B)로, pass@1은 64개 샘플 평균, 온도 0.6, top-p 0.95, 최대 길이 32,768, 학습률 2e-6, KL 0.001, 단일 실행입니다(<code>deepseek_r1/analysis/01</code>의 평가 설정, <code>03</code> §4의 기준선 서술). DAPO는 avg@32, 온도 1.0, top-p 0.7, 최대 길이 20,480입니다. <strong>평가 설정이 다릅니다.</strong></li>
+<li>&quot;학습 단계 50%&quot;: DAPO의 그림 1 x축은 그래디언트 갱신 단계(v2 캡션, 롤아웃 단계당 16회)로 5,280 단계 = 롤아웃 약 330단계이고 R1 논문의 &quot;1만 단계 이상&quot;은 단위가 정의되지 않았습니다. 단계당 비용(응답 수, Dynamic Sampling의 추가 표집, 최대 길이)도 다릅니다. 토큰·표본 수 기준의 비교가 아닙니다.</li>
+<li>기준선은 튜닝되지 않은 단일 실행이고 격차 3%p는 0.9문항입니다.</li>
+</ul>
+<h2>7. Dynamic Sampling 산술</h2>
+<ul>
+<li>그룹이 G = 16이고 프롬프트의 샘플 정답률이 p면 전부 정답일 확률은 p¹⁶: p = 0.8, 0.9, 0.95, 0.97, 0.99에서 0.028, 0.185, 0.440, 0.614, 0.851. 전부 오답일 확률은 (1−p)¹⁶이라 p = 0.2, 0.1, 0.05에서 0.028, 0.185, 0.440으로 대칭입니다. 그림 3b에서 정답률 1 프롬프트의 비율은 학습 초반 11%에서 6,000 단계 이후 56%까지 올라 필터가 후반에 프롬프트의 절반 이상을 버립니다.</li>
+<li>공개 스크립트는 <code>gen_prompt_bsz = 1536</code>(= 3 × 512)로 한 번에 생성하고, 유지 비율이 1/3 미만이면 한 라운드에 배치가 안 차서 추가 라운드를 돕니다(<code>max_num_gen_batches = 10</code>으로 상한). 논문은 이 상한을 적지 않았습니다.</li>
+<li><strong>크기 효과</strong>: <code>token-mean</code>에서 이점이 0인 그룹을 걸러내면 같은 토큰 가중이 1/κ배(κ = 유지 비율)로 커집니다. 그러나 AdamW는 그래디언트의 상수배에 거의 불변이라(같은 열에 2.27을 곱해 40단계 갱신 최대 차이 5.9×10⁻⁹, <code>adam_scale_invariance</code>) 크기 효과로 DS의 이득을 설명하기 어렵습니다. 남는 경로는 갱신마다 쓸모 있는 프롬프트 수(유효 배치)입니다. 후반의 유지 비율이 약 0.44 이하(그림 3b에서 계산한 상한)라면, DS 없는 갱신은 512개 중 약 225개 이하의 프롬프트만 신호를 가집니다(그림 3b가 DS 있는 실행의 곡선일 가능성은 논문이 구분하지 않음). 그래서 DS에 맞는 대조군은 &quot;DS 없음, 프롬프트 배치 약 2.3배&quot;(같은 유효 표본)이고 논문에 없습니다.</li>
+<li><strong>오버롱 벌점과 필터의 상호작용</strong>: 필터 기준이 정답 여부(acc)라서 전부 정답인 그룹은 응답 길이가 달라도 제거됩니다. 길이 벌점(식 13)은 정답이 섞인 그룹에서만 그래디언트로 남습니다. 후반에 프롬프트의 절반 이상이 제거되면 벌점의 작용 범위도 그만큼 줍니다(코드 읽기, 효과는 측정 안 됨).</li>
+</ul>
+<h2>8. 다른 산술</h2>
+<ul>
+<li><strong>Clip-Higher 상한</strong>: p_old = 0.01에서 상한 확률 0.012(ε = 0.2) 대 0.0128(ε = 0.28)로 절대 증가 0.0008, 상대 여유는 1.28/1.2 = 1.067배입니다. p_old = 0.9의 상한 1.08(ε = 0.2), 1.152(ε = 0.28)는 1을 넘어 확률로는 제약이 아닙니다. 논문 본문이 든 &quot;0.9가 1.08까지&quot;는 이 의미입니다. 제약이 없어지는 임계 p_old는 1/1.2 = 0.833(ε = 0.2)에서 1/1.28 = 0.781(ε = 0.28)로 내려갑니다. 그림 3a의 상향 클립된 토큰의 평균 확률은 곡선에서 0.10–0.15 근처로 본문 &quot;0.2 미만&quot;과 맞습니다. 클립 폭 전체는 0.4에서 0.48로 늘어납니다.</li>
+<li><strong>식 13</strong>: 구간 [16,384, 20,480]에서 선형으로 0 → −1, 경계에서 연속입니다. 본문 §4.1의 &quot;예상 최대 16,384 + 캐시 4,096 = 20,480&quot;이므로 식의 L_max는 20,480, L_max − L_cache = 16,384입니다(식 표기만으로는 L_max가 16,384로 읽힐 수 있음). 길이 18,432의 정답은 보상 1 − 0.5 = 0.5, 오답은 −1.5, 잘려서 답이 없는 응답은 −1 − 1 = −2(정답 보상에 더해짐)입니다. 공개 코드의 <code>min(−exceed/buf·factor, 0)</code>와 같습니다.</li>
+<li><strong>미니배치 산술</strong>: 프롬프트 512 × 16 = 8,192 응답, 미니배치 32 프롬프트 = 512 응답이라 롤아웃 단계당 16회 갱신(논문 §4.1 &quot;16 gradient updates&quot;와 일치). DAPO-Math-17K 17K 프롬프트를 512로 나누면 한 에폭이 약 33 롤아웃 단계이므로 5,280 갱신 단계(≈ 330 롤아웃 단계)는 약 10 에폭 이상입니다(필터로 버린 프롬프트를 세면 더 크고, 데이터 반복 여부는 논문이 적지 않아 근사).</li>
+</ul>
+<h2>9. 오염, 선택, 같은 세트 문제</h2>
+<ul>
+<li>AIME 2024는 학습 중 검증 세트이자 보고 세트입니다(공개 스크립트 <code>val_files = aime-2024</code>, <code>test_freq = 5</code>, <code>val_kwargs.n = 1</code>; avg@32는 이 30문항을 32번 반복한 960행 parquet으로 만든 값). 최고 체크포인트를 같은 세트에서 고르면 위 §3의 상향 편향이 보고 수치에 들어갑니다. 논문은 선택 규칙을 적지 않았습니다.</li>
+<li>학습 데이터에서 AIME 2024 문항을 제거했다는 서술과 기본 모델(Qwen2.5-32B)의 오염 점검이 없습니다(전문 검색: contamin, decontam, overlap 없음). v1의 데이터 출처 서술에 AoPS 사이트가 있었고 v2에서 빠졌습니다.</li>
+<li>§4.3: &quot;학습 세트의 최종 보상은 검증 정확도와 거의 상관이 없다&quot;는 저자 자신의 서술이 있어, 학습 곡선이 아니라 검증 곡선(같은 세트)으로 기법을 고른 구조입니다.</li>
+</ul>
+<h2>10. 통계 점검 (브리프 공통 항목)</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>avg@k, pass@k의 정의, k, 온도, top-p, 시드</td>
+<td>avg@32(문항 30개 × 32회, 960행 확인), 온도 1.0, top-p 0.7, 최대 20,480, 학습 시드 수 1(미기재). pass@32는 32개 중 하나라도 정답(추정량 불필요), cons@32는 다수결</td>
+</tr>
+<tr>
+<td>같은 계산량·같은 데이터 비교</td>
+<td>아님: 표 1은 누적, 기법마다 표집량(DS)과 길이 상한(OF)이 다르고 실행의 단계 수가 다름(그림 5a 4,320 대 5,280, 그림 6 2,880 대 9,040)</td>
+</tr>
+<tr>
+<td>곡선 최고값 대 마지막 점</td>
+<td>최고값 보고(§3.1). 선택 규칙 미기재</td>
+</tr>
+<tr>
+<td>기준선 수치의 출처</td>
+<td>47.0은 R1 논문의 값으로 평가 설정이 다름(§6)</td>
+</tr>
+<tr>
+<td>절제 표의 한 번 실행</td>
+<td>예. 표 1과 그림 모두 단일 실행</td>
+</tr>
+<tr>
+<td>오염</td>
+<td>서술 없음(§9)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p><strong>읽은 코드(정적, 실행 없음).</strong></p>
+<ul>
+<li><code>BytedTsinghua-SIA/DAPO</code> 커밋 33fe317(2025-05-11): README, <code>eval/eval_aime24.py</code>, <code>eval/math_dapo.py</code>, <code>eval/aime-2024.parquet</code>. 학습 코드는 이 저장소에 없음.</li>
+<li><code>verl-project/verl-recipe</code> <code>dapo/</code>(경로 최종 커밋 550c887, 2026-12-17): <code>run_dapo_qwen2.5_32b.sh</code>, <code>run_dapo_early_qwen2.5_32b.sh</code>, <code>dapo_ray_trainer.py</code>, <code>README.md</code>, <code>REQUIRED_VERL.txt</code>(논문 재현 커밋 verl 4f80e46).</li>
+<li><code>verl-project/verl</code> main의 <code>core_algos.py</code>(<code>agg_loss</code>, <code>compute_policy_loss_vanilla</code>, <code>compute_grpo_outcome_advantage</code>)와 DAPO 보상 관리자. <strong>현재 main 코드</strong>이고 논문 시점(2025-03)의 코드와 같다고 확인하지 못했습니다.</li>
+</ul>
+<h2>1. 논문 대 코드 (D1–D11)</h2>
+<p>판정: <strong>일치</strong>, <strong>다름</strong>(논문 서술과 코드가 다름), <strong>미기재</strong>(코드에 있으나 논문에 없음), <strong>확인 불가</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·README</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Overlong Filtering</td>
+<td>방법으로 소개(§3.4)하고 표 1의 2행, 그림 5가 근거</td>
+<td>recipe README FAQ: &quot;논문의 대부분의 실험, 가장 성능이 좋은 것 포함은 Overlong Filtering 없이 실행했다. Overlong Reward Shaping과 겹치기 때문이다. 그래서 구현하지 않았다&quot;</td>
+<td><strong>다름</strong>: 표 1은 OF → … → SOP 누적인데 최고 실행은 OF가 없음. 표 1 마지막 행의 구성이 불분명</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>이중 클립</td>
+<td>없음(식 8은 min/clip만)</td>
+<td>스크립트 <code>clip_ratio_c=10.0</code>(verl 기본 3.0): A &lt; 0일 때 손실을 −A·c에서 자름</td>
+<td><strong>미기재</strong>: 효과는 비율이 10을 넘는 드문 토큰에만 작용, 논문 서술에 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>손실 정규화 범위</td>
+<td>식 8: 그룹마다 1/Σ_i|o_i|, 프롬프트 평균</td>
+<td><code>loss_agg_mode=token-mean</code>: 미니배치(32 프롬프트 × 16) 전체 토큰 수로 나눔(현재 코드는 전역 배치 토큰 수). 프롬프트 가중 ∝ 그 그룹의 토큰 수</td>
+<td><strong>다름</strong>(식 읽기에 따라). 논문 시점의 집계 코드는 확인 못함(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>최적화 세부</td>
+<td>AdamW, 학습률 1e-6 고정, 20 롤아웃 단계 워밍업</td>
+<td><code>lr=1e-6</code>, <code>lr_warmup_steps=10</code>, <code>weight_decay=0.1</code>, <code>grad_clip=1.0</code>, <code>entropy_coeff=0</code></td>
+<td>학습률 일치. 워밍업은 숫자가 다르고 단위(롤아웃 단계 대 옵티마이저 단계)가 불명. 가중치 감쇠 0.1, 기울기 절단 1.0은 <strong>미기재</strong></td>
+</tr>
+<tr>
+<td>D5</td>
+<td>샘플링</td>
+<td>평가만: 온도 1.0, top-p 0.7(§4.1)</td>
+<td>학습 롤아웃 <code>temperature=1.0, top_p=1.0, top_k=-1</code>, 검증 <code>top_p=0.7</code></td>
+<td>평가 일치. 학습 top-p 1.0은 <strong>미기재</strong>. 학습(1.0)과 평가(0.7)의 샘플링 분포가 다름</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Dynamic Sampling</td>
+<td>식 11: 정답이 전부 같은 프롬프트를 거르고 채울 때까지 표집</td>
+<td><code>filter_groups.metric=acc</code>, 표준편차 &gt; 0인 그룹 유지, <code>gen_prompt_bsz=1536</code>(3 × 512), <code>max_num_gen_batches=10</code>, 한도를 넘으면 <code>ValueError</code>, 채워진 뒤 <code>batch[:traj_bsz]</code>로 <strong>초과 그룹을 버림</strong></td>
+<td>알고리즘 일치. 표집 상한과 초과분 폐기는 <strong>미기재</strong></td>
+</tr>
+<tr>
+<td>D7</td>
+<td>보상 함수</td>
+<td>식 7: 정답 동치이면 +1, 아니면 −1</td>
+<td>응답의 <strong>마지막 300자</strong>에서 정규식 <code>Answer:\s*([^\n]+)</code>의 마지막 일치를 뽑아 단위·LaTeX를 정규화한 뒤 문자열 비교</td>
+<td><strong>일치(구현은 정확 문자열 일치)</strong>. &quot;동치(is_equivalent)&quot;는 기호 동치가 아니라 정규화된 문자열 일치. 마지막 300자에 <code>Answer:</code>가 없으면 틀림 처리</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>식 13</td>
+<td>0 / 선형 / −1</td>
+<td><code>min(−exceed/buf·factor, 0)</code>, <code>expected_len = 20480 − 4096 = 16384</code>, 보상에 더함</td>
+<td><strong>일치</strong>(<code>03</code> §8). 길이 상한 20,480을 넘는 응답이 없어 마지막 구간 −1과 같음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>배치</td>
+<td>프롬프트 512, 응답 16, 미니배치 512, 갱신 16회</td>
+<td><code>train_prompt_bsz=512</code>, <code>n=16</code>, <code>ppo_mini_batch_size=32</code>(프롬프트 단위 = 응답 512)</td>
+<td><strong>일치</strong></td>
+</tr>
+<tr>
+<td>D10</td>
+<td>평가</td>
+<td>AIME를 32번 반복한 avg@32</td>
+<td><code>eval_aime24.py</code>: 960행 parquet(30문항 × 32, 확인)에서 행마다 1샘플(<code>n=1</code>), <code>acc/mean@32</code> = 960행의 평균. 학습 중 평가 <code>test_freq=5</code>, <code>val_kwargs.n=1</code></td>
+<td><strong>일치.</strong> 평가 5 롤아웃 단계 = 80 갱신 단계는 곡선의 점 간격(디지타이즈 중앙값 79–80)과 맞음. 그림 1의 x축이 갱신 단계라는 v2 캡션을 지지</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>KL, 엔트로피</td>
+<td>KL 제거(§2.3)</td>
+<td><code>use_kl_loss=False</code>, <code>use_kl_in_reward=False</code>, <code>entropy_coeff=0</code></td>
+<td><strong>일치</strong></td>
+</tr>
+</tbody>
+</table>
+<p>추가 관찰:</p>
+<ul>
+<li><strong>README의 초기 버전</strong>(<code>run_dapo_early</code>, 토큰 단위 손실·Dynamic Sampling 없음, <code>seq-mean-token-mean</code>)이 AIME 44로 기록되어 있고, 표 1의 같은 구성 행(+SOP)은 41입니다(<code>03</code> §4).</li>
+<li><strong>이점 계산</strong>: <code>torch.std</code>(n−1)와 ε = 1e-6, 그룹 평균을 뺌. 이점이 보상(정답 ±1에 길이 벌점을 더한 값)에서 계산되므로 벌점이 이점 크기를 바꿉니다(필터가 정답으로 걸러 낸 뒤의 혼합 그룹에서만).</li>
+<li><strong>평가와 학습이 같은 판정 함수</strong>(<code>compute_score</code>)를 씁니다. 판정기의 오판(거짓 양성·거짓 음성)률은 보고되지 않았습니다(정수 답 변환으로 파서 오류를 줄였다는 서술만).</li>
+<li>논문이 말하는 &quot;학습 코드 공개&quot;는 별도 저장소(verl recipe)로 충족되고, 논문 저장소 자체는 평가 스크립트와 README뿐입니다.</li>
+</ul>
+<h2>2. 주장 검증 (C1–C9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Qwen2.5-32B가 AIME 2024 avg@32 50점에 도달, DeepSeek-R1-Zero-Qwen-32B(47) 대비 학습 단계 50%(초록, §4.2, 그림 1)</td>
+<td><strong>약함</strong></td>
+<td>곡선의 마지막이자 최고 점 49.6, 마지막 10점 평균 46.5, 추세선 값 48.0. 47.0은 다른 평가 설정(온도 0.6, top-p 0.95, 64샘플, 최대 32,768)이고 격차 3%p는 0.9문항. 단계 단위와 단계당 비용이 다름(<code>03</code> §3.2, §6)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>네 기법 각각이 몇 점씩 올림(표 1)</td>
+<td><strong>산술 일치·귀속 약함</strong></td>
+<td>합 20%p 일치. 값은 곡선 최고값이고 단일 실행, 누적 순서 의존. 공개 재현에서 DS와 토큰 단위 손실의 몫이 뒤바뀜(+8, +1 대 +2, +6)(<code>03</code> §1, §3, §4)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Clip-Higher가 엔트로피를 지키고 정확도를 올림(§3.1, 그림 2)</td>
+<td><strong>조건부</strong></td>
+<td>정확도 곡선은 읽음: 최고 40.6 대 26.9(+13.7%p)이나 표 1에서는 +2. 그림 2의 기준이 표 1·그림 5와 다름. 엔트로피 곡선은 숫자로 읽지 않음. Clip-Higher의 상한 여유는 1.067배 증가(p_old 0.01에서 절대 0.0008)(<code>03</code> §3.3, §8)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Dynamic Sampling이 더 적은 단계로 같은 성능, 전체 시간은 크게 늘지 않음(§3.2, 그림 6)</td>
+<td><strong>조건부 지지</strong></td>
+<td>같은 수준(41.6)에 도달하는 단계 2,160 대 6,080(2.8배). 표집량 보정(정답률 1 비율에서 계산한 하한 1.46–1.71배)으로 1.65–1.93배 이하. 최고점은 +1.7%p로 표 1의 +8과 다름. 시간(벽시계) 측정은 논문에 없음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>토큰 단위 손실은 점수 이득은 작아도 엔트로피·길이 증가를 건강하게 함(§3.3, 그림 4)</td>
+<td><strong>부분 확인</strong></td>
+<td>가중 차이는 식으로 일치(<code>03</code> §5). 점수 +1%p는 30문항 쌍 비교로 검출 불가. 그림 4의 길이·엔트로피 곡선은 읽지 않음. &quot;건강한&quot; 길이 증가의 기준이 없음. 단일 실행</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Overlong Filtering이 학습을 안정화하고 성능을 올림(§3.4, 그림 5)</td>
+<td><strong>조건부</strong></td>
+<td>그림 5b의 엔트로피 폭주(naive 곡선은 단계 약 3,700 이후 상승)는 그림에서 육안 확인, 단일 실행. 최고값 차 5.6%p이나 마지막 10점 평균 차는 1.8%p. 곡선 길이가 4,320 대 5,280으로 다름. <strong>최고 실행은 OF 없이 돌렸다는 공식 README와 충돌</strong>(D1)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>학습 중 반성·되돌아가기 같은 새 추론 패턴이 생김(§4.4, 표 2)</td>
+<td><strong>약함</strong></td>
+<td>사례 문장 하나(표 2). 빈도·시점의 측정이 없고 표 2의 문제·응답 일부는 생략(&quot;…&quot;)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>학습 보상은 검증 정확도와 거의 상관이 없어 과적합(§4.3)</td>
+<td><strong>서술만</strong></td>
+<td>수치 없음. 이 서술은 검증 세트(AIME 2024)가 선택에도 쓰였음을 시사(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>알고리즘·학습 코드·데이터 전부 공개(초록)</td>
+<td><strong>조건부 일치</strong></td>
+<td>논문 저장소에는 평가 스크립트뿐이고 학습 코드는 verl recipe(Apache-2.0), 데이터·가중치는 HF. 논문에 없는 설정(D2, D4, D5, D6)과 논문에 있으나 구현되지 않은 것(D1)이 있어 &quot;논문 그대로의 재현&quot;은 불가. README는 재현 52%·50%·44%를 기록</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌의 확인·수정·반박 (초록 수준, 본문 미정독)</h2>
+<p>arXiv API로 제목·초록을 확인한 것만 적었습니다. 판정은 초록의 서술로 한 것이고 실험 대조는 하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>이후 문헌</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C3 엔트로피 붕괴가 RL 확장의 걸림돌이고 클립 범위로 완화</td>
+<td>Cui 외 arXiv:2505.22617(엔트로피 메커니즘: 엔트로피 변화 = 행동 확률과 로짓 변화의 공분산, 공분산이 큰 토큰의 갱신을 제한), Skywork-OR1 arXiv:2505.22312(조기 엔트로피 붕괴를 막는 것이 중요)</td>
+<td><strong>확인(현상)</strong>. 기제는 다른 분석(공분산)으로 설명</td>
+</tr>
+<tr>
+<td>C5 길이 정규화가 길이 편향을 만듦</td>
+<td>Dr. GRPO arXiv:2503.20783(GRPO의 최적화 편향이 응답 길이, 특히 오답의 길이를 키움)</td>
+<td><strong>같은 항을 다른 방향에서 확인</strong>. DAPO는 토큰 단위로, Dr. GRPO는 편향 없는 변형으로 대응(<code>03</code> §5의 순 가중 항)</td>
+</tr>
+<tr>
+<td>C3 클립 항</td>
+<td>Spurious Rewards arXiv:2506.10947(GRPO 클립 항의 편향이 무작위 보상으로도 Qwen2.5-Math를 올림, 효과가 모델 의존)</td>
+<td><strong>한계를 시사</strong>: 클립 범위 조정의 효과가 Qwen 한 모델에서만 검증됨(논문 §4)을 보충</td>
+</tr>
+<tr>
+<td>토큰 단위 중요도 비율의 대안</td>
+<td>GSPO arXiv:2507.18071(시퀀스 우도 비율로 클리핑), MiniMax-M1 CISPO arXiv:2506.13585(중요도 가중치를 클립)</td>
+<td><strong>대안 등장</strong>: DAPO의 토큰 단위 클립이 유일한 처방이 아님</td>
+</tr>
+<tr>
+<td>엔트로피가 높은 소수 토큰이 핵심</td>
+<td>Beyond the 80/20 Rule arXiv:2506.01939</td>
+<td><strong>정교화</strong>: 엔트로피 유지의 대상을 분기 토큰으로 좁힘</td>
+</tr>
+<tr>
+<td>KL 제거(§2.3)</td>
+<td>ProRL arXiv:2505.24864(KL 제어와 참조 정책 재설정으로 장기 RL)</td>
+<td><strong>반대 선택</strong>: KL을 유지하는 장기 RL도 성과를 보고</td>
+</tr>
+<tr>
+<td>C2 기법별 기여</td>
+<td>이후 문헌이 DAPO 절제를 같은 조건으로 재측정한 것을 이 분석에서 찾지 못함(검색하지 않음)</td>
+<td>빈칸</td>
+</tr>
+</tbody>
+</table>
+<p>저장소 안의 187번(Dr. GRPO), 188번(엔트로피 보존 RL)이 끝나면 이 표에 교차 참조를 추가합니다.</p>
+</section></body></html>
