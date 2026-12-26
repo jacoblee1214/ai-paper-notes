@@ -1,0 +1,936 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tree of Thoughts 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Tree of Thoughts (arXiv:2305.10601) 분석 리포트</h1>
+<p class="meta">Yao 외 · NeurIPS 2023 구두(neurips.cc 공식 목록 확인) · 분석 판 arXiv v2 = proceedings 본문 · arXiv 라이선스 CC BY 4.0(논문 그림 3장 게시, 도식·차트만) · 공개 실행 로그 10개 재계산, 공식 코드 정적 대조 · 분석일 2026-12-26 · 모델 추론·학습·API 호출·설치·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 2의 ToT 74%는 공개 로그로 재현되지 않습니다.</strong> 저자 저장소의 Game of 24 ToT 로그는 논문 뒤에 다시 돌린 것이고(저장소 README, 원 실험은 노트북), 5개 후보 중 정답이 있는 게임이 69개, LM 값 1순위가 정답인 게임이 62개, 5개 평균 정답률이 23.8%입니다. IO 7.3, CoT 4.0, CoT-SC 9, IO·CoT 100개 중 최선 33·49는 로그와 정확히 일치합니다. 69와 74의 차이는 100게임에서 구분되지 않지만(구간 [59.4, 77.2] 대 [64.6, 81.6]) 원 실험은 공개되지 않았습니다.</li>
+<li><strong>표 2에는 정답 확인이 들어간 열과 아닌 열이 섞여 있습니다.</strong> ToT의 &quot;휴리스틱 선택&quot;(저자 답변: 유효한 식, 네 숫자 사용, 우변 24)은 곧 정답 판정이라 69·74는 정답 확인형이고, LM 값만으로는 62입니다. 같은 정답 확인 조건에서 ToT 69 대 CoT 100개 중 최선 49는 짝지은 정확 검정 p = 0.003(31 대 11)이고, LM 선택 62 대 49는 p = 0.060입니다. 값 동률이 47게임에서 생성 순서로 풀립니다.</li>
+<li><strong>&quot;같은 노드 수&quot; 비교는 같은 비용이 아닙니다.</strong> ToT는 게임당 0.745달러(생성 5,479 + 프롬프트 13,879 토큰)로 CoT 100표본(0.470달러)의 1.58배, CoT 약 158표본에 해당합니다. 그 외삽 coverage는 모형에 따라 49–64%(보정 약 55%)라 같은 비용에서의 우위는 직접 측정하지 않고서는 단정하지 못합니다. 표 7의 ToT 프롬프트 토큰 1.4k는 로그로 13.9k이며 0.74달러와 맞는 값은 후자입니다. 값 캐시가 게임 사이에 공유되어 평균 비용이 첫 게임 1.40달러에서 후반 0.59달러로 내려갑니다.</li>
+<li><strong>재현되는 것:</strong> CoT 표본 중 첫 단계 후 24에 닿을 수 없는 비율 63.0%(그림 3b의 &quot;약 60%&quot;), 크로스워드 표 3의 글자·단어·게임 열 전부(ToT 78/60/20, +best 82.4/67.5/35, -prune 65.4/41.5/5), ToT 상태 평가기가 숫자 3·2개 상태에서 AUC 0.994·1.000. 그러나 최종 식 판정에서 sure 3회인 후보 111개 중 25개(22.5%)가 오답입니다.</li>
+<li><strong>Creative Writing:</strong> IO 6.19, CoT 6.93은 로그로 일치하지만 ToT 7.56은 로그에 점수가 없어 검증되지 않습니다. 생성·투표·점수가 모두 GPT-4이고 사람 비교(41 대 21, 38 동률)는 저자 일부가 판정했으며 부호검정 p = 0.015입니다. 쉬운 과제의 이득(GSM8K +4, StrategyQA +1)은 100문항에서 구분되지 않습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치 다운로드, LLM API 호출은 하지 않았습니다.</strong> 계산은 모두 CPU 한 스레드 수 초, 실측 최대 메모리 95 MB입니다.</li>
+<li><strong>공개된 것:</strong> 코드·프롬프트·실행 로그(MIT). 재현에는 GPT-4 API가 필요하고 2023-05의 모델이라 지금 같은 모델을 쓸 수 없습니다.</li>
+</ul>
+<h2>논문 그림 (CC BY 4.0, 도식·차트만, 가공 없이 잘라 냄)</h2>
+<p><img src="figures/paper_fig1.png" alt="논문 그림 1" /></p>
+<p class="cap">논문 그림 1(Yao 외 2023, CC BY 4.0). 접근 비교: IO, CoT, CoT-SC, ToT.</p>
+<p><img src="figures/paper_fig3.png" alt="논문 그림 3" /></p>
+<p class="cap">논문 그림 3(Yao 외 2023, CC BY 4.0). Game of 24: (a) 방문 노드 대 성공률, (b) 단계별 실패. 우리 재계산은 (b)의 CoT 값을 재현합니다.</p>
+<p><img src="figures/paper_fig5.png" alt="논문 그림 5" /></p>
+<p class="cap">논문 그림 5(Yao 외 2023, CC BY 4.0). Creative Writing: (a) GPT-4 일관성 점수, (b) 사람 비교.</p>
+<h2>우리가 그린 그래프</h2>
+<p><img src="figures/own_game24_table2.png" alt="Game of 24 표 2" /></p>
+<p class="cap">Game of 24의 공개 로그 재계산(Wilson 95%). 회색은 정답 확인이 없는 행, 주황은 정답 확인이 들어간 행, 초록은 LM 값 1순위. 마름모는 로그와 다른 논문 인쇄값(74).</p>
+<p><img src="figures/own_cost_curve.png" alt="같은 비용 비교" /></p>
+<p class="cap">게임당 비용 대 성공률. CoT는 100표본에서 편향 없는 pass@k, 주황 띠는 같은 비용(약 158표본)으로 외삽한 범위 49–64%.</p>
+<p><img src="figures/own_cost_table7.png" alt="표 7 비용 점검" /></p>
+<p class="cap">표 7 대 공개 로그(합계 ÷ 100). ToT 프롬프트 토큰만 10배 다릅니다.</p>
+<p><img src="figures/own_failstep_eval.png" alt="실패 단계와 평가기" /></p>
+<p class="cap">왼쪽: CoT 표본이 처음 24에 닿을 수 없게 되는 단계(정확한 풀이기). 오른쪽: ToT 평가값의 AUC.</p>
+<p><img src="figures/own_crosswords.png" alt="크로스워드" /></p>
+<p class="cap">표 3의 단어 열 재계산과 20게임의 해결 비율 구간.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Tree of Thoughts: Deliberate Problem Solving with Large Language Models (arXiv:2305.10601)</h1>
+<p>분석 판: arXiv v2(2023-12-03, 14쪽, NeurIPS 2023 카메라 레디 각주 포함)입니다. 저자는 Shunyu Yao, Dian Yu, Jeffrey Zhao, Izhak Shafran, Thomas L. Griffiths, Yuan Cao, Karthik Narasimhan(Princeton, Google DeepMind)입니다. 쪽·절·식·표 번호는 모두 이 PDF 기준입니다. NeurIPS 2023 proceedings PDF(14쪽)를 받아 단어 단위로 대조했고(단어 8,440 대 8,435), 차이는 arXiv 워터마크 한 줄뿐이었습니다(분석일 2026-12-26). v1(2023-05-17)은 받지 않았습니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>질문(§1): 언어 모델의 추론은 토큰을 왼쪽에서 오른쪽으로 하나씩 고르는 과정이라, 탐색·선행 계획·되돌아가기가 필요한 과제에서 약하다. &quot;System 1&quot;에 &quot;System 2&quot;식 계획을 얹을 수 있는가.</li>
+<li>주장(초록, §1, §4): 생각(thought) 단위의 트리를 두고, 생각 생성·상태 평가·탐색(BFS/DFS)을 모두 언어 모델이 맡게 하면, GPT-4가 못 푸는 세 과제(Game of 24, Creative Writing, 5x5 미니 크로스워드)에서 크게 좋아진다. 초록은 Game of 24에서 CoT 4% 대 ToT 74%를 내세웁니다.</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상태</td>
+<td>노드 s = [x, z_1..i](입력과 지금까지의 생각)</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>생각 분해</td>
+<td>과제 성질에 따라 단어 몇 개(크로스워드), 식 한 줄(Game of 24), 글쓰기 계획 한 단락(Creative Writing)</td>
+<td>§3 (1), 표 1</td>
+</tr>
+<tr>
+<td>생각 생성기 G(p_θ, s, k)</td>
+<td>(a) CoT 프롬프트에서 i.i.d. 표본 k개(생각 공간이 풍부할 때) (b) &quot;propose prompt&quot;로 한 맥락에서 순서대로 k개 제안(제약이 클 때, 중복 방지)</td>
+<td>§3 (2)</td>
+</tr>
+<tr>
+<td>상태 평가기 V(p_θ, S)</td>
+<td>(a) 상태별 독립 평가(스칼라 1–10 또는 sure/likely/impossible) (b) 상태들을 한꺼번에 비교해 투표. 둘 다 여러 번 표집해 합산</td>
+<td>§3 (3)</td>
+</tr>
+<tr>
+<td>탐색</td>
+<td>BFS(알고리즘 1, 단계마다 상위 b개 유지, T ≤ 3, b ≤ 5), DFS(알고리즘 2, 임계 v_th 아래는 가지치기 후 부모로 되돌아감)</td>
+<td>§3 (4), 알고리즘 1·2</td>
+</tr>
+<tr>
+<td>장점 주장</td>
+<td>일반성(IO, CoT, CoT-SC, 자기 수정이 특수한 경우), 모듈성, 적응성, 학습 불필요</td>
+<td>§3 끝</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>식은 하나도 없고 의사 코드 두 개와 정의가 전부입니다. 계산량·비용은 부록 B.3의 표로만 다룹니다.</li>
+<li>휴리스틱을 &quot;프로그램으로 짜거나(Deep Blue) 학습하는(AlphaGo) 대신 언어 모델이 숙고로 평가한다&quot;는 점이 새롭다고 주장합니다(§3 (3)).</li>
+</ul>
+<h2>3. 실험</h2>
+<p>공통 설정: Chat Completion 모드 GPT-4, 샘플링 온도 0.7(별도 언급이 없을 때), 실험은 2023-05-05~16(§4 각주 1).</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>설정</th>
+<th>주요 결과</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Game of 24</td>
+<td>4nums.com 1,362게임을 사람이 푸는 시간 순으로 정렬해 901–1,000번 100게임. 성공 = 입력 숫자를 각각 한 번씩 써서 24가 되는 유효한 식. IO(5-shot), CoT(5-shot, 중간식 3개)는 게임당 100회 표집해 평균, CoT-SC는 100 표본 다수결, IO+Refine는 정답 피드백을 받는 최대 10회 수정. ToT는 3단계 BFS, 단계마다 b=5 유지, 값은 후보마다 3번 표집</td>
+<td>IO 7.3, CoT 4.0, CoT-SC(k=100) 9.0, ToT b=1 45, <strong>ToT b=5 74</strong>, IO+Refine 27, IO 100개 중 최선 33, CoT 100개 중 최선 49</td>
+<td>§4.1, 표 2, 그림 2·3</td>
+</tr>
+<tr>
+<td>Creative Writing</td>
+<td>randomwordgenerator.com의 문장 4개 x 100 입력. 일관성을 GPT-4 1–10점(5번 표집 평균)과 저자 일부의 사람 쌍 비교로 평가. IO·CoT는 영샷, 입력당 10표본. ToT는 깊이 2(계획 5개 → 투표 5번 → 글 5개 → 투표 5번), b=1</td>
+<td>GPT-4 점수 IO 6.19, CoT 6.93, <strong>ToT 7.56</strong>, IO+Refine 7.67, ToT+Refine 7.91. 사람: ToT &gt; CoT 41쌍, CoT &gt; ToT 21쌍, 비슷함 38쌍</td>
+<td>§4.2, 그림 4·5</td>
+</tr>
+<tr>
+<td>5x5 미니 크로스워드</td>
+<td>GooBix 156게임 중 1, 6, ..., 96번째 20게임으로 테스트, 프롬프트용 5개</td>
+<td>글자/단어/게임 성공(%): IO 38.7/14/0, CoT 40.6/15.6/1, <strong>ToT 78/60/20</strong>(20게임 중 4), +best state 82.4/67.5/35, -prune 65.4/41.5/5, -backtrack 54.6/20/5</td>
+<td>§4.3, 표 3, 그림 6</td>
+</tr>
+<tr>
+<td>추가</td>
+<td>GSM8K·StrategyQA 100문항 영샷 ToT. GPT-3.5. 비용</td>
+<td>GSM8K IO 51, CoT 86, ToT 90. StrategyQA 73, 82, 83. GPT-3.5 Game of 24 6, 3, 19. Creative 4.47, 5.16, 6.62. 생성 GPT-4 + 평가 GPT-3.5 64%, 반대 31%</td>
+<td>부록 B.1–B.2, 표 4–6</td>
+</tr>
+<tr>
+<td>비용</td>
+<td>Game of 24: ToT 생성 5.5k 토큰, 비용 0.74달러/게임, CoT 100개는 6.7k 토큰, 0.47달러. Creative: ToT 약 5배. 전체 실험 약 106달러</td>
+<td>부록 B.3, 표 7·8</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장과 근거 위치 (A1–A10)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>Game of 24에서 ToT가 CoT 4%를 74%로 올린다</td>
+<td>초록, 표 2</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>b=1의 ToT(45%)가 이미 IO·CoT·CoT-SC를 능가한다</td>
+<td>§4.1, 표 2</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>같은 노드 수에서 ToT가 IO·CoT의 최선-k보다 성공률이 높다</td>
+<td>그림 3(a)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>CoT 표본의 약 60%가 첫 단계(처음 세 단어, 예 &quot;4 + 9&quot;)를 쓴 뒤 이미 24에 닿을 수 없다</td>
+<td>§4.1 오류 분석, 그림 3(b)</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>Creative Writing에서 ToT가 GPT-4 점수와 사람 판단 모두에서 CoT보다 일관성이 높다</td>
+<td>§4.2, 그림 5</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>크로스워드에서 ToT가 단어 수준 성공을 16% 미만에서 60%로 올리고 가지치기와 되돌아가기가 모두 필요하다</td>
+<td>§4.3, 표 3</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>쉬운 과제(GSM8K, StrategyQA)에서는 ToT 이득이 작다</td>
+<td>부록 B.1, 표 4</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>Game of 24의 병목은 생각 생성이고 평가가 아니다</td>
+<td>부록 B.2, 표 5</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>ToT는 CoT보다 5–100배 생성 토큰을 쓰지만 성능 대비 가치가 있다</td>
+<td>부록 B.3, 표 7·8</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>학습 없이 사전 학습 모델만으로 되고 모듈식이다</td>
+<td>§3 끝</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문이 스스로 적은 것과 우리가 본 것)</h2>
+<p>논문이 적은 것(§6): 많은 과제에서 숙고형 탐색이 필요하지 않을 수 있고, 이번에는 GPT-4가 어려워하는 단순 과제만 다뤘으며, 비용이 더 든다.</p>
+<p>우리가 본 것(근거는 <code>03</code>, <code>04</code>):</p>
+<ul>
+<li><strong>표 2의 ToT 74%는 공개 로그로 재현되지 않습니다.</strong> 저자 저장소의 로그(<code>gpt-4_0.7_propose1_value3_greedy5_start900_end1000.json</code>)는 논문 뒤에 다시 돌린 것이며 5개 후보 중 정답이 있는 게임이 69개, LM 값 1순위가 정답인 게임이 62개입니다(<code>03</code> §1, <code>04</code> D1).</li>
+<li>표 2에는 정답 확인(오라클)이 들어간 열(IO·CoT 100개 중 최선, IO+Refine)과 들어가지 않은 열이 섞여 있고, ToT의 최종 선택이 어느 쪽인지 본문에 쓰여 있지 않습니다(<code>03</code> §1.2).</li>
+<li>비용 표의 ToT 프롬프트 토큰 1.4k는 로그 합계로 13.9k이며 0.74달러와 이 값이 맞습니다(<code>03</code> §4).</li>
+<li>크로스워드는 20게임이라 4/20 해결의 95% 구간이 [8.1, 41.6]입니다(<code>03</code> §5).</li>
+<li>평가 모델(GPT-4 2023-05판)은 더 이상 접근할 수 없고, ToT의 이득이 더 강한 모델에서 유지되는지는 이 논문에서 알 수 없습니다.</li>
+</ul>
+<h2>6. 판본</h2>
+<ul>
+<li>arXiv v1(2023-05-17) → v2(2023-12-03). v2는 NeurIPS 2023 카메라 레디 각주를 달고 있고 proceedings PDF와 본문이 같습니다.</li>
+<li>이 분석은 v2 기준입니다. v1과의 차이는 받지 않아 확인하지 못했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관계: Tree of Thoughts (arXiv:2305.10601)</h1>
+<p>이 문서의 &quot;이후 문헌&quot; 항목은 arXiv API로 확인한 제목·번호와 초록에서 읽은 문장까지만 근거로 씁니다(2026-12-26). 본문을 읽지 않은 것은 &quot;초록 수준&quot;이라고 적습니다.</p>
+<h2>1. 계보</h2>
+<ol>
+<li><strong>CoT와 자기 일관성</strong>: CoT(Wei 외 2022, arXiv:2201.11903)가 &quot;중간 생각을 쓰게 한다&quot;를, 자기 일관성(Wang 외 2022, arXiv:2203.11171, <code>../self_consistency/</code>)이 &quot;여러 사슬을 뽑아 답으로 다수결&quot;을 만들었습니다. ToT는 둘을 깊이·너비가 제한된 트리의 특수한 경우로 놓습니다(§3 끝, 그림 1). 다수결은 &quot;출력 공간이 제한될 때만&quot; 쓸 수 있다고 직접 한계를 짚습니다(§2). 이 점이 Game of 24의 CoT-SC가 9%로 낮게 나오는 이유이고, 비교 기준으로서 한계가 있습니다(<code>03</code> §1.2).</li>
+<li><strong>고전 탐색</strong>: Newell·Shaw·Simon의 문제 풀이 탐색과 휴리스틱 탐색(A*, MCTS)을 직접 계승한다고 밝힙니다(§1, §3, §5). 평가 휴리스틱이 &quot;프로그램(Deep Blue)이나 학습(AlphaGo)이 아니라 언어 모델의 숙고&quot;라는 점이 새롭다고 주장합니다(§3).</li>
+<li><strong>자기 평가·반성 계열</strong>: Reflexion(Shinn 외, arXiv:2303.11366), Self-Refine(Madaan 외), Self-Debug 등이 &quot;LM이 자기 출력을 평가해 되먹임&quot;하는 앞선 흐름이고, ToT는 그 평가를 탐색의 가지치기·선택에 쓰는 쪽입니다(§5).</li>
+<li><strong>동시대 작업</strong>: RAP(Hao 외, arXiv:2305.14992, &quot;Reasoning with Language Model is Planning with World Model&quot;)는 같은 시기에 LM을 세계 모델로 쓰는 MCTS를 제안하며 ToT가 스스로 &quot;동시 작업&quot;으로 인용합니다(§5). Long의 &quot;Large Language Model Guided Tree-of-Thought&quot;(arXiv:2305.08291, 2023-05-15)는 이름이 거의 같은 동시 작업으로 프롬프터·체커·메모리·컨트롤러 모듈을 붙인 다회 대화 방식입니다(초록 수준).</li>
+<li><strong>구성 요소별 출처</strong>: 생성기의 propose prompt는 한 맥락에서 후보를 열거하는 방식(Game of 24 한 번 예시), 평가기의 vote는 단계별 자기 일관성에 가깝다고 설명합니다(§3). 신경 논리 A*esque 디코딩(Lu 외 2021), 자기 평가 유도 디코딩(Xie 외 2023)이 가장 가까운 디코딩 쪽 선행으로 인용됩니다(§5).</li>
+</ol>
+<h2>2. 가까운 대안과 이후 문헌</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>관계</th>
+<th>근거 수준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Graph of Thoughts (arXiv:2308.09687)</td>
+<td>생각을 임의의 그래프로 확장해 합치기·되먹임을 허용. 초록에서 정렬 과제 품질을 ToT보다 62% 높이고 비용을 31% 넘게 줄였다고 주장</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Algorithm of Thoughts (arXiv:2308.10379)</td>
+<td>알고리즘 예시를 맥락에 넣어 한두 번의 질의로 탐색을 흉내 내 ToT류 다중 질의의 비용을 줄이려는 방식(초록이 질의 수·비용 증가를 ToT류의 문제로 짚음)</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Language Agent Tree Search (arXiv:2310.04406)</td>
+<td>MCTS, LM 가치 함수, 자기 반성에 환경의 외부 피드백을 더한 에이전트 틀. 프로그래밍·상호작용 QA 등에서 평가</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Everything of Thoughts (arXiv:2311.04254)</td>
+<td>RL로 사전 학습한 정책과 MCTS로 외부 지식을 생각에 넣음. ToT의 &quot;성능·효율·유연성 중 둘만&quot; 한계를 지적</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Stream of Search (arXiv:2404.03683)</td>
+<td>탐색 과정을 문자열로 펴서 LM을 학습시켜 Countdown(Game of 24와 같은 계열의 숫자 게임)에서 탐색 정확도를 높임. ToT의 &quot;프롬프트만으로&quot; 방식과 달리 학습으로 탐색을 내재화</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>LLMs Can't Plan, But Can Help Planning in LLM-Modulo Frameworks (arXiv:2402.01817, <code>../llm_modulo/</code>)</td>
+<td>LM을 생성기로 두고 외부 검증기와 반복하는 틀. ToT의 &quot;LM 자기 평가&quot;와 대비되는 &quot;독립 검증기&quot; 쪽(주장 검증 분석 완료)</td>
+<td>이 저장소 분석</td>
+</tr>
+<tr>
+<td>Large Language Monkeys (arXiv:2407.21787)</td>
+<td>반복 표집의 coverage가 표본 수와 함께 오르고 검증기가 있어야 쓸 수 있다는 결과. ToT의 &quot;정답 확인이 들어간 100개 중 최선&quot; 비교의 이론적 위치를 정함(232번, 이 묶음에서 별도 분석)</td>
+<td>초록 수준(제목·번호 확인)</td>
+</tr>
+<tr>
+<td>Scaling LLM Test-Time Compute Optimally... (arXiv:2408.03314, <code>../ttc_scaling/</code>)</td>
+<td>병렬(검증기 탐색)과 순차(수정)의 테스트 시 계산 배분을 같은 FLOPs로 비교한 틀. ToT와 달리 <strong>같은 계산량 비교</strong>를 방법론으로 삼음</td>
+<td>이 저장소 분석</td>
+</tr>
+<tr>
+<td>추론 모델(o1, R1)</td>
+<td>탐색을 프롬프트 바깥의 트리가 아니라 긴 사고 사슬 안에서 하도록 학습으로 내재화</td>
+<td>이 저장소의 <code>../deepseek_r1/</code>, <code>../s1_budget_forcing/</code>(순차 연장)과 연결. 이 문서에서 별도 문헌을 읽지는 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소 안의 이웃</h2>
+<ul>
+<li><code>../self_consistency/</code>: CoT-SC. ToT가 비교 기준으로 쓰는 병렬 표집이며, 그쪽 분석이 다항분포로 다수결 정확도를 구합니다. ToT의 CoT-SC(k=100) 9%는 자유 형식 식 문자열의 다수결이라 이 구조에서 이득이 작은 경우입니다(<code>03</code> §1.2).</li>
+<li><code>../ttc_scaling/</code>: 같은 FLOPs로 병렬·순차 계산을 배분하는 틀. ToT의 &quot;노드 수&quot; 가로축(그림 3a)과 달리 비용을 맞춥니다.</li>
+<li><code>../ttc_can_hurt/</code>: 잡음 있는 점수기로 후보 n개 중 상위 b개를 남기는 빔 탐색의 과대평가 편향. ToT의 BFS 단계 선택(상위 b=5)의 평가기 잡음과 같은 구조이고, ToT의 평가기가 Game of 24에서는 거의 잡음이 없다는 우리 점검(<code>03</code> §3)은 그 편향이 작은 조건입니다.</li>
+<li><code>../llm_modulo/</code>: LM 자기 평가 대 외부 검증기.</li>
+<li><code>../s1_budget_forcing/</code>: 순차 연장 곡선(5축). ToT는 &quot;트리 탐색으로 계산을 쓰는&quot; 쪽이고 s1은 &quot;한 사슬을 길게 쓰는&quot; 쪽입니다.</li>
+<li>230번 CoT(<code>Chain-of-Thought Prompting Elicits Reasoning...</code>)와 232번 Large Language Monkeys는 같은 묶음에서 따로 분석합니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>이 분석에서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드·프롬프트·로그</td>
+<td>github.com/princeton-nlp/tree-of-thought-llm (커밋 <code>8050e67</code>)</td>
+<td>MIT(Shunyu Yao, 2023)</td>
+<td>6,104</td>
+<td>2025-01-16</td>
+<td><code>repo/</code> 얕은 clone(정적으로만 읽음, 22 MB), 로그 10개 14 MB를 <code>data/logs/</code>에 받음</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2305.10601</td>
+<td><strong>CC BY 4.0</strong>(abs 페이지 2026-12-26 확인)</td>
+<td></td>
+<td></td>
+<td><code>paper/paper.pdf</code></td>
+</tr>
+<tr>
+<td>NeurIPS 2023 proceedings</td>
+<td>proceedings.neurips.cc/paper_files/paper/2023/hash/271db9922b8d1f4dd7aaef84ed5ac703-Abstract-Conference.html</td>
+<td></td>
+<td></td>
+<td></td>
+<td>본문 대조</td>
+</tr>
+<tr>
+<td>공식 목록</td>
+<td>neurips.cc/virtual/2023/oral/73874 (세션 &quot;Oral 4C COT/reasoning&quot;)</td>
+<td></td>
+<td></td>
+<td></td>
+<td>구두 확인</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저장소는 논문 뒤인 2025-01에 gpt-4o 백엔드 병합(PR #70)이 있었고, 열린 이슈에는 <code>--method_select sample</code>의 NaN 충돌(#82), 재시도 무한 루프(#83) 등이 있습니다(<code>gh api</code>, 2026-12-26). 논문 로그와 직접 관련된 이슈는 #22(트라젝터리와 논문 수치 불일치)와 #53(Game of 24의 74% 대 69%)이며 둘 다 닫혔고 저자가 답했습니다(<code>04</code> D1).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 비교 기준, 비용, 표본 오차 (Tree of Thoughts)</h1>
+<p>모든 수치는 <code>analysis/recompute.py</code>가 만들어 <code>recompute_results.json</code>에 저장합니다. 입력은 저자가 공개한 실행 로그(<code>data/logs/</code>, 공식 저장소 커밋 <code>8050e67</code>, 10개 파일 14 MB)와 논문 표의 인쇄값뿐입니다. <strong>모델 추론, API 호출, 몬테카를로 시뮬레이션, 학습은 하지 않았습니다.</strong> 부트스트랩은 공개 로그의 게임·과제를 다시 뽑는 작은 통계 검정입니다. 실측 최대 메모리 95 MB, 실행 수 초. 신뢰구간은 모두 Wilson 95%(비율)이고, 같은 100게임에서 나온 짝 비교는 정확 McNemar(양측 이항)입니다.</p>
+<h2>0. 로그가 무엇을 담고 있나</h2>
+<table>
+<thead>
+<tr>
+<th>로그</th>
+<th>내용</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>game24/…naive_standard_sample_100…</code></td>
+<td>IO, 게임당 100표본, 표본마다 정오(<code>accs</code>)</td>
+<td>형식이 다른 로그(<code>infos</code> 대신 <code>accs</code>)</td>
+</tr>
+<tr>
+<td><code>game24/…naive_cot_sample_100…</code></td>
+<td>CoT, 게임당 100표본, 표본마다 <code>infos[i].r</code></td>
+<td>누적 토큰 카운터가 32번째 게임(idx 932)에서 0으로 돌아감(실행 재시작)</td>
+</tr>
+<tr>
+<td><code>game24/…propose1_value3_greedy5…</code></td>
+<td>ToT b=5. 게임마다 단계별 후보(<code>new_ys</code>)와 값(<code>values</code>), 최종 후보 5개(<code>ys</code>, 값 높은 순)와 정오</td>
+<td><strong>저자 README: 이 파일은 논문 뒤에 다시 돌린 것(원 실험은 공개하지 않은 노트북)</strong></td>
+</tr>
+<tr>
+<td><code>text/</code> 3개</td>
+<td>Creative Writing. IO·CoT는 입력당 10표본과 GPT-4 점수 5개, ToT는 글만 있고 점수 없음</td>
+<td>ToT 파일의 <code>accs</code>는 전부 [0] 자리표시자</td>
+</tr>
+<tr>
+<td><code>crosswords/</code> 4개</td>
+<td>IO·CoT 표본(글자·단어·게임 점수), DFS 탐색 기록(가지치기 있음·없음, 게임당 최대 100스텝)</td>
+<td>되돌아가기 제거(-backtrack) 로그는 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>1. Game of 24: 표 2를 공개 로그로 다시 세기</h2>
+<h3>1.1 IO, CoT, CoT-SC, 정답 확인형 열은 정확히 재현됩니다</h3>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>논문 표 2</th>
+<th>공개 로그 재계산</th>
+<th>95% 구간(로그 값)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IO</td>
+<td>7.3</td>
+<td>7.34</td>
+<td>[3.4, 13.7] (표 인쇄값 기준)</td>
+</tr>
+<tr>
+<td>CoT</td>
+<td>4.0</td>
+<td>4.03</td>
+<td>[1.6, 9.8]</td>
+</tr>
+<tr>
+<td>CoT-SC(k=100)</td>
+<td>9.0</td>
+<td>9 (최종 줄 문자열 다수결), 8(공백 정규화)</td>
+<td>[4.8, 16.2]</td>
+</tr>
+<tr>
+<td>IO 100개 중 최선</td>
+<td>33</td>
+<td>33</td>
+<td>[24.6, 42.7]</td>
+</tr>
+<tr>
+<td>CoT 100개 중 최선</td>
+<td>49</td>
+<td>49</td>
+<td>[39.4, 58.7]</td>
+</tr>
+</tbody>
+</table>
+<p>IO·CoT 평균은 100게임 x 100표본의 평균입니다(표본 수가 10,000이어도 <strong>게임은 100개</strong>라, 게임 사이 변동 기준의 구간은 위 Wilson보다 넓을 수 있습니다). CoT의 게임별 성공 확률 p_i는 51게임이 0, 평균 0.0403, 최댓값 0.52입니다.</p>
+<h3>1.2 ToT 행은 재현되지 않습니다: 74가 아니라 69(오라클)와 62(LM 선택)</h3>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+<th>95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 표 2 ToT b=5</td>
+<td><strong>74</strong></td>
+<td>[64.6, 81.6]</td>
+</tr>
+<tr>
+<td>공개 로그, 최종 후보 5개 중 <strong>정답이 하나라도 있는 게임</strong>(<code>cnt_any</code>)</td>
+<td><strong>69</strong></td>
+<td>[59.4, 77.2]</td>
+</tr>
+<tr>
+<td>공개 로그, 최종 5개 중 <strong>LM 값 1순위</strong>가 정답인 게임</td>
+<td><strong>62</strong></td>
+<td>[52.2, 70.9]</td>
+</tr>
+<tr>
+<td>공개 로그, 최종 5개의 평균 정답률(<code>cnt_avg</code>)</td>
+<td>23.8</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저장소 README가 이를 직접 밝힙니다: 이 로그는 &quot;논문 뒤에 재현한 것이고(원 실험은 노트북), 무작위성 때문에 74%가 아니라 69%가 나왔다&quot;. 이슈 #53(2023-10-30)에서 한 사용자가 같은 수치(5개 평균 24%, 하나라도 성공 69%)를 계산해 물었고, 저자는 &quot;게임 24에서는 마지막에 간단한 휴리스틱(유효한 식, 네 숫자 모두 사용, 우변 24)으로 5개 중 하나를 고르므로 성공률은 69이고 24가 아니다. 실행 사이 변동이 있다&quot;고 답했습니다(<code>gh api</code>, 2026-12-26).</li>
+<li><strong>&quot;휴리스틱으로 고른다&quot;의 내용이 곧 정답 판정</strong>입니다. 유효한 식이고 숫자를 모두 한 번씩 쓰고 우변이 24이면, 그것이 Game of 24의 성공 정의 자체입니다. 그러므로 69(와 논문 74)는 &quot;5개 후보 중 정답 확인으로 고른&quot; 값이고, 정답 확인이 없는 LM 선택은 62입니다. 이 문제에서는 정답 확인이 코드 한 줄이라 쓸 수 있는 장치이긴 하지만, <strong>비교 열의 어느 것이 정답 확인형인지 표 2가 구분하지 않습니다.</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>정답 확인이 선택에 들어가는가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IO, CoT, CoT-SC</td>
+<td>아니오(평균, 다수결)</td>
+</tr>
+<tr>
+<td>IO 100개 중 최선, CoT 100개 중 최선, IO+Refine</td>
+<td><strong>예</strong>(IO+Refine은 정답 피드백으로 최대 10회 수정)</td>
+</tr>
+<tr>
+<td>ToT(74/69)</td>
+<td><strong>예</strong>(5개 후보 중 정답 판정으로 선택). LM 값만으로는 62</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>LM 1순위의 62는 동률 풀이에 기댑니다.</strong> 최종 단계에서 최고 값이 동률인 게임이 47개이고(후보 수 2~40) 이때 생성 순서가 앞선 것을 고릅니다(<code>sorted(..., key=values)</code>의 안정 정렬). 마지막 단계 후보 중 값 60(sure 3회)인 최종 5개는 111개이고 그중 정답 86, 오답 25(정밀도 77.5%, 최종 5개의 정답 119개 중 재현율 72%)입니다. 1순위가 틀렸는데 5개 중에 정답이 있는 게임은 7개입니다.</li>
+<li><strong>짝지은 비교(같은 100게임, 정확 McNemar):</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>앞만 정답</th>
+<th>뒤만 정답</th>
+<th>p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToT 5개 중 정답 있음(69) 대 CoT 100개 중 최선(49)</td>
+<td>31</td>
+<td>11</td>
+<td><strong>0.0029</strong></td>
+</tr>
+<tr>
+<td>ToT LM 1순위(62) 대 CoT 100개 중 최선(49)</td>
+<td>27</td>
+<td>14</td>
+<td>0.060</td>
+</tr>
+<tr>
+<td>ToT LM 1순위(62) 대 IO 100개 중 최선(33)</td>
+<td>36</td>
+<td>7</td>
+<td>9.0e-6</td>
+</tr>
+</tbody>
+</table>
+<p>같은 정답 확인 장치를 쓴 비교(69 대 49)에서는 ToT가 분명히 앞섭니다. 정답 확인 없는 ToT(62)가 정답 확인을 쓰는 CoT 100개 중 최선(49)과 같다는 가설은 0.05 경계에서 기각되지 않습니다. 또 CoT가 한 번도 못 푼 51게임 중 ToT 1순위가 27개를 풉니다(탐색이 CoT 표집이 닿지 않는 게임에 닿는다는 근거).</p>
+<ul>
+<li><strong>인용 구간:</strong> 논문의 74를 인용할 때는 &quot;원 실험의 값이고 공개 로그는 69(정답 확인형)·62(LM 선택)&quot;라고 함께 적는 것이 안전합니다. 95% 구간만 보면 74 [64.6, 81.6]와 69 [59.4, 77.2]는 겹치므로 69와 74의 차이 자체는 100게임으로 구분되지 않습니다. 문제는 값의 차이보다 <strong>원 실험이 공개되지 않아 재계산할 수 없다</strong>는 데 있습니다.</li>
+</ul>
+<h3>1.3 비교 기준: &quot;같은 노드 수&quot;는 같은 비용이 아닙니다</h3>
+<ul>
+<li>그림 3(a)는 가로축이 &quot;게임당 방문한 트리 노드&quot;이고 IO·CoT의 최선-k는 &quot;k 노드를 방문하는 밴딧&quot;으로 놓았습니다. 그러나 ToT의 노드 하나는 후보 제안 1회와 가치 평가 3회에 해당해 <strong>비용 단위가 다릅니다.</strong> 공개 로그의 ToT는 게임당 후보를 평균 84.1개 만들고(단계별 9.5, 31.8, 20.5, 22.4) 프롬프트가 13.9k 토큰입니다.</li>
+<li>같은 비용으로 맞추려면 CoT 표본 하나의 비용이 필요합니다. 로그 합계로 CoT 100표본은 게임당 0.470달러(6,749 생성 + 2,185 프롬프트 토큰)이므로 표본당 0.0047달러입니다. ToT 평균 0.745달러는 <strong>CoT 약 158표본</strong>과 같습니다(<code>k = 0.745 / 0.0047</code>). 값 캐시가 비어 있는 처음 10게임의 평균 1.26달러로 맞추면 약 267표본입니다(<code>§4</code>).</li>
+<li>CoT의 정답 확인형 pass@k는 편향 없는 추정량으로 k=1, 5, 10, 20, 50, 100에서 4.0, 14.3, 21.5, 29.5, 40.7, 49.0입니다(Chen 외 방식, n=100). k=158로 외삽하면 값이 얼마일지는 모형에 따라 다릅니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>외삽 방식</th>
+<th>k=100 재현</th>
+<th>k=158 값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>하한: 단조성(100개 값 그대로)</td>
+<td>49.0</td>
+<td>49.0 이상</td>
+</tr>
+<tr>
+<td>플러그인(문항별 p̂_i를 그대로 지수화)</td>
+<td>43.5로 <strong>실측보다 낮음</strong>(Jensen 편향)</td>
+<td>46.3</td>
+</tr>
+<tr>
+<td>영과잉 베타 분포 최대우도 적합</td>
+<td>58.1로 <strong>실측보다 높음</strong></td>
+<td>63.7(부트스트랩 [48.3, 69.1])</td>
+</tr>
+<tr>
+<td>적합의 100→158 증분만 실측에 더함</td>
+<td>49.0(정의상)</td>
+<td>약 54.6</td>
+</tr>
+</tbody>
+</table>
+<p>그래서 같은 비용의 CoT 정답 확인형 coverage는 <strong>49–64% 사이</strong>이고 보정하면 약 55%입니다. ToT 5개 중 정답 있음(69, 논문 74)이 이 범위를 넘는 것으로 보이지만, 외삽의 불확실성이 크고 ToT 값 자체의 원 실험 재현성도 없으므로 &quot;같은 비용에서도 ToT가 앞선다&quot;를 단정하지 않습니다. 직접 확인하려면 같은 비용에서 CoT를 더 뽑아야 하며 API 호출이라 R로 제안합니다.</p>
+<ul>
+<li><strong>CoT-SC가 약한 비교 기준인 이유:</strong> 다수결은 &quot;자유 형식 식 문자열&quot;의 최빈값입니다. 최빈 답은 게임당 평균 18.05번(100개 중) 반복되지만 표본 정답률이 4.0%라 최빈 답은 대체로 같은 오답의 반복이고, 최빈 답이 정답인 게임은 9개뿐입니다. 반면 Game of 24는 후보 식을 코드로 1초에 검증할 수 있어, &quot;CoT 100표본 + 검증&quot;(49)이 현실적 기준선입니다. 논문은 이 열을 &quot;best of 100&quot;이라 적고 오라클 설정이라고 부르지만(§4.1) 본문 비교(&quot;ToT가 best of 100 CoT보다 좋다&quot;, 부록 B.3)는 비용 비교와 함께 읽어야 합니다.</li>
+</ul>
+<h3>1.4 b=1 대 b=5, 단일 열의 구간</h3>
+<ul>
+<li>b=1 45%와 CoT 100개 중 최선 49%는 비식별입니다(Fisher p = 0.67, 인쇄값 기준 비짝). 논문은 b=1이 &quot;이미&quot; IO·CoT·CoT-SC보다 낫다고 쓰는데, 그 셋은 정답 확인이 없는 열이므로 다른 종류의 비교입니다.</li>
+<li>b=1 대 b=5(45 대 74): Fisher p = 4.8e-5(비짝).</li>
+<li>74 대 CoT 100개 중 최선 49(비짝 p = 4.5e-4)는 비짝이라서 짝지은 비교(위)보다 약합니다. 이는 원 실험이 공개되지 않아 인쇄값으로만 계산했습니다.</li>
+</ul>
+<h3>1.5 오류 분석과 상태 평가기 점검</h3>
+<ul>
+<li><strong>&quot;CoT 표본의 약 60%가 첫 단계 후 실패&quot;(그림 3b, A4)는 재현됩니다.</strong> 정확한 24 풀이기(분수 산술, 모든 4개 숫자 조합이 풀이 가능함을 확인: 100게임 중 100개)로, CoT 표본 10,000개의 앞 세 줄을 검사해 처음으로 &quot;24에 닿을 수 없는&quot; 상태(또는 산술이 틀린 줄)가 된 단계를 셌습니다. 결과: 1단계 63.0%, 2단계 31.7%, 3단계 0.5%, 끝까지 도달 가능 4.8%. 그림 3b의 눈대중(약 0.62, 0.32, 거의 0, 0.04+0.01)과 맞습니다.</li>
+<li><strong>ToT의 상태 평가기는 숫자 3·2개 상태에서 정확합니다.</strong> 1단계 후 후보 3,141개(도달 가능 6.1%)에서 평가값의 AUC 0.994, 2단계 후 2,029개(8.6%)에서 AUC 1.000. 값이 &quot;impossible만&quot;인데 실제로는 도달 가능한 경우 1건, 값이 sure 이상인데 도달 불가한 경우 1건입니다. 그러므로 B.2의 &quot;병목은 생성&quot;(생성 GPT-4 + 평가 GPT-3.5가 64%, 반대가 31%, 두 조건 Fisher p = 4.9e-6, 로그는 없고 인쇄값)과 일치합니다. 이 평가는 어려운 부분(최종 식 검증, 값 60의 정밀도 77.5%)보다 쉬운 부분(남은 숫자가 적은 상태)에서의 정확도임을 함께 적어야 합니다.</li>
+<li>사람 난이도: 테스트 100게임의 사람 풀이율(<code>24.csv</code>의 Solved rate)은 평균 85.9%(75.2–94.5)입니다. &quot;상대적으로 어려운 하위 집합&quot;이라는 설명은 사람 풀이 시간 순위이고 풀이율은 여전히 높습니다. ToT 1순위 성공과 사람 풀이율의 스피어만 상관은 0.11(p = 0.29), CoT 게임별 성공 확률과는 −0.02(p = 0.85)로 사람 난이도와 거의 무관합니다.</li>
+<li>채점 코드는 식의 숫자 다중집합이 입력과 같고 sympy로 24인지만 봅니다. 정답으로 센 식 중 거듭제곱·계승·나머지 연산자를 쓴 것은 ToT·CoT 로그 모두 0건이라 인플레이션은 없습니다.</li>
+</ul>
+<h2>2. Creative Writing: 평가가 같은 모델 안에서 닫혀 있습니다</h2>
+<ul>
+<li><strong>IO·CoT 재현:</strong> 100과제, 과제당 10표본, 표본당 GPT-4 점수 5개. 평균 IO 6.19(논문 6.19), CoT 6.93(논문 6.93). 점수 5개 사이의 표준편차는 IO 0.66, CoT 0.60(논문은 &quot;약 0.56&quot;이라 쓰고 어느 방법인지 밝히지 않음). CoT − IO = +0.73점, 과제 단위 부트스트랩 95% [0.56, 0.91], 과제 100개 중 CoT가 높은 것 79개, IO가 높은 것 21개.</li>
+<li><strong>ToT 7.56은 재계산할 수 없습니다.</strong> 공개 ToT 로그에는 점수가 없고 <code>accs</code>가 모두 [0]인 자리표시자입니다(키: <code>accs, idx, steps, usage_so_far, ys</code>). 즉 ToT의 GPT-4 점수 분포와 그림 5(a)의 상자그림은 공개 자료로 검증되지 않습니다.</li>
+<li><strong>사람 비교(그림 5b)</strong>: ToT &gt; CoT 41쌍, CoT &gt; ToT 21쌍, 비슷함 38쌍. 같은지 다른지 가른 62쌍에서 정확 부호검정 p = 0.015, ToT 선호 비율 66% [53.7, 76.7]. 판정자는 &quot;저자 일부&quot;이고 쌍의 순서는 무작위로 뒤집었다고 쓰지만(§4.2), 방법을 가린 판정자 수·일치도는 없고 원 판정 데이터도 공개되지 않았습니다.</li>
+<li><strong>구조적 순환:</strong> ToT의 투표(계획 선택, 글 선택)와 최종 점수 모두 GPT-4이고, 생성도 GPT-4입니다. 선택이 점수 판정자의 선호에 맞춰지므로 점수 상승의 일부는 &quot;점수 판정자에게 맞춘 선택&quot;일 수 있습니다. 사람 비교가 이를 보완하지만 위의 한계가 있습니다. 같은 비용 기준선, 곧 &quot;CoT 5표본을 GPT-4 투표로 고르기&quot;가 없습니다. ToT는 과제당 약 4.0k 생성 토큰 + 2.9k 프롬프트 토큰(로그 합계, 0.327달러/과제)이고 이는 CoT 표본 약 4.4개의 생성량입니다.</li>
+<li>온도: 저장소 스크립트는 Creative Writing을 온도 <strong>1.0</strong>으로 돌립니다(<code>scripts/text/bfs.sh</code>, 로그 파일명의 <code>gpt-4_1.0</code>). 논문은 &quot;별도 언급이 없으면 0.7&quot;이라고 썼고 1.0은 어디에도 쓰지 않았습니다(<code>04</code> D6).</li>
+</ul>
+<h2>3. 5x5 미니 크로스워드: 표 3 재현, 20게임</h2>
+<ul>
+<li><strong>IO, CoT</strong>: 로그에서 글자/단어/게임 38.7/14.0/0(200표본 중 0), 40.6/15.6/1.0(200표본 중 2). 논문 표 3과 같습니다.</li>
+<li><strong>ToT</strong>: DFS 로그(게임당 최대 100스텝, 가지치기 있음)에서 &quot;가장 깊이 탐색한 상태(같으면 먼저 탐색한 것)&quot;를 최종 출력으로 하면 글자 78.0, 단어 60.0, 해결 4/20으로 표 3의 78/60/20과 같습니다. 정답 확인으로 단어 점수가 가장 높은 상태를 고르면 82.4/67.5/7게임(35%)으로 &quot;+best state&quot;와 같습니다. 가지치기 없음은 65.4/41.5/1게임(5%)으로 &quot;-prune&quot;과 같습니다. 가지치기 있는 탐색이 한 번이라도 푼 게임은 7개, 없는 탐색은 4개로, 논문 본문의 &quot;4/20을 풀지만 휴리스틱 출력은 1개&quot;와 맞습니다(로그: 한 번이라도 푼 4, 가장 깊은 상태로 낸 것 1).</li>
+<li>되돌아가기 제거(-backtrack: 54.6/20/5)의 로그는 없어 검증하지 않았습니다.</li>
+<li><strong>표본 오차:</strong> 게임 20개라서 ToT의 4/20(20%) 구간은 [8.1, 41.6], 오라클 7/20(35%)은 [18.1, 56.7]입니다. 단어 수준 60%는 게임당 단어 5개의 평균이라 훨씬 안정적이지만 &quot;게임 해결&quot;로 말할 수는 없습니다. ToT는 결정적 DFS 1회 실행이고 IO·CoT는 게임당 10표본이라 두 비교의 분산 구조가 다릅니다. 비용은 로그에 없고 논문도 &quot;100달러 안쪽&quot;이라고만 씁니다(부록 B.3).</li>
+</ul>
+<h2>4. 비용 표의 산술 (표 7, 표 8)</h2>
+<ul>
+<li>가격식(GPT-4 8k 2023-05: 생성 0.06, 프롬프트 0.03달러/1k)을 표의 인쇄값에 적용하면:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>표의 토큰(생성/프롬프트)</th>
+<th>가격식 결과</th>
+<th>표의 비용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IO 100개</td>
+<td>1.8k / 1.0k</td>
+<td>0.138</td>
+<td>0.13</td>
+</tr>
+<tr>
+<td>CoT 100개</td>
+<td>6.7k / 2.2k</td>
+<td>0.468</td>
+<td>0.47</td>
+</tr>
+<tr>
+<td><strong>ToT</strong></td>
+<td>5.5k / <strong>1.4k</strong></td>
+<td><strong>0.372</strong></td>
+<td><strong>0.74</strong></td>
+</tr>
+<tr>
+<td>Creative IO / CoT / ToT</td>
+<td>0.9k/0.4k, 0.9k/0.4k, 4k/2.9k</td>
+<td>0.066, 0.066, 0.327</td>
+<td>0.06, 0.07, 0.32</td>
+</tr>
+</tbody>
+</table>
+<p>ToT 행만 맞지 않습니다. 0.74달러에 맞는 프롬프트는 약 13.7k 토큰이고, 공개 로그의 합계는 5,479 생성 + <strong>13,879</strong> 프롬프트 토큰(게임당)에 <strong>0.745달러</strong>입니다. 즉 표 7의 &quot;1.4k&quot;는 13.9k를 가리키는 오타로 보이며 비용 0.74는 로그와 일치합니다. 이 표만 읽으면 ToT가 CoT 100개보다 프롬프트도 적고 생성도 적은데 비용이 높은 모순이 됩니다.</p>
+<ul>
+<li>로그 합계로 다시 센 값: IO 1,800/1,000 토큰·0.138달러, CoT(카운터 재시작 구간을 더함) 6,749/2,185·0.470달러, ToT 5,479/13,879·0.745달러. 표 7과 모두 일치합니다(ToT 프롬프트만 위 오타).</li>
+<li><strong>ToT의 평균 비용은 게임 순서에 따라 달라집니다.</strong> 값 캐시(<code>task.value_cache</code>)가 한 번의 실행 안에서 게임 사이에 공유되어, 같은 숫자 상태를 다시 평가하지 않습니다. 증분 비용은 첫 게임 1.40달러, 1–10번째 게임 평균 1.26달러, 11–50번째 0.81달러, 51–100번째 0.59달러입니다. 평균 0.745달러는 &quot;캐시가 데워진 뒤&quot;의 값이 섞인 것이라 새 서비스에서 게임 하나만 푸는 비용(약 1.3달러)은 2배 가깝습니다. 표 7은 이를 말하지 않습니다.</li>
+<li>Creative Writing의 표 8 캡션은 &quot;Cost analysis on Game of 24&quot;라고 적혀 있으나 내용은 Creative Writing입니다(오타). 로그의 ToT는 과제당 3,999 생성 + 2,903 프롬프트 토큰, 0.327달러로 표와 맞습니다. IO·CoT 로그 합계(과제당 8.8k, 9.5k 생성)는 10표본과 GPT-4 점수 호출을 모두 포함하므로 표 8의 1표본 값(0.9k, 0.9k)과 직접 비교하려면 10으로 나눠야 합니다(0.88k, 0.95k로 일치).</li>
+<li>총 실험 비용 0.74 x 100 + 0.32 x 100 = 106달러는 산술이 맞습니다.</li>
+</ul>
+<h2>5. 부록 표의 표본 오차 (인쇄값 기준, 원자료 없음)</h2>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>값</th>
+<th>검정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K 100문항: IO 51, CoT 86, ToT 90</td>
+<td>CoT [77.9, 91.5], ToT [82.6, 94.5]</td>
+<td>ToT − CoT = +4, Fisher p = 0.51</td>
+</tr>
+<tr>
+<td>StrategyQA 100문항: 73, 82, 83</td>
+<td></td>
+<td>+1, p = 1.0</td>
+</tr>
+<tr>
+<td>GPT-3.5 Game of 24: IO 6, CoT 3, ToT 19</td>
+<td>ToT [12.5, 27.8]</td>
+<td>ToT − CoT = +16, p = 4.3e-4</td>
+</tr>
+<tr>
+<td>생성/평가 교체: GPT-4/3.5 64 대 GPT-3.5/4 31</td>
+<td></td>
+<td>p = 4.9e-6</td>
+</tr>
+<tr>
+<td>GPT-3.5/3.5 19 대 GPT-3.5 생성·GPT-4 평가 31</td>
+<td></td>
+<td>p = 0.072(평가를 GPT-4로 바꿔도 구분되지 않음)</td>
+</tr>
+<tr>
+<td>GPT-4/GPT-4 74 대 GPT-4/GPT-3.5 64</td>
+<td></td>
+<td>p = 0.17</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>쉬운 과제에서 &quot;ToT가 CoT보다 조금 낫다&quot;(GSM8K +4, StrategyQA +1)는 100문항으로는 구분되지 않습니다. 논문도 &quot;slightly&quot;라고 씁니다. 따라서 A7은 인용해도 되지만 &quot;개선&quot;이 아니라 &quot;구분되지 않음&quot;으로 읽어야 합니다.</li>
+<li>A8(병목은 생성)은 생성 모델을 바꾼 쪽의 차이(64 대 31)는 분명하지만 평가 모델을 바꾼 쪽은 구분되지 않아(31 대 19, p = 0.072) 평가가 덜 중요하다는 방향은 일관되나 &quot;평가는 무관&quot;까지는 말할 수 없습니다. 이 칸은 모두 한 번 실행입니다.</li>
+</ul>
+<h2>6. 정리: 인용해도 되는 정도</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>재계산 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IO·CoT·CoT-SC·best-of-100 열(표 2)</td>
+<td>로그와 정확히 일치</td>
+</tr>
+<tr>
+<td>ToT 74%</td>
+<td>로그에서 재현되지 않음(69 정답 확인형, 62 LM 선택). 원 실험 비공개</td>
+</tr>
+<tr>
+<td>ToT가 정답 확인이 있는 CoT 100개 중 최선보다 낫다</td>
+<td>같은 정답 확인 조건(69 대 49)에서 p = 0.003. LM 선택(62)이면 p = 0.06</td>
+</tr>
+<tr>
+<td>같은 비용 기준</td>
+<td>ToT 0.745달러 = CoT 약 158표본. CoT 정답 확인형 외삽 49–64%(보정 55%)</td>
+</tr>
+<tr>
+<td>표 7 비용</td>
+<td>프롬프트 토큰 1.4k는 13.9k의 오타로 보임. 캐시로 평균 비용이 낮아짐</td>
+</tr>
+<tr>
+<td>크로스워드(표 3)</td>
+<td>로그와 정확히 일치. 게임 해결은 20게임이라 4/20 [8.1, 41.6]</td>
+</tr>
+<tr>
+<td>Creative Writing</td>
+<td>IO·CoT 점수 일치. ToT 점수와 사람 판정 원자료 없음. 평가자·생성자·투표자가 같은 모델</td>
+</tr>
+<tr>
+<td>쉬운 과제</td>
+<td>ToT − CoT는 100문항으로 구분되지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드·로그 검증 (D1–D13)과 주장 검증 (C1–C12)</h1>
+<p>공식 저장소 <code>princeton-nlp/tree-of-thought-llm</code>(MIT, 커밋 <code>8050e67</code>, 2025-01-16)을 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었고 실행하지 않았습니다. 로그 10개(14 MB)는 <code>data/logs/</code>에서 재계산했습니다(<code>03</code>). 문서 안의 파일 이름은 저장소 안의 경로입니다.</p>
+<h2>1. 논문 대 코드 차이 (D1–D13)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드·로그</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 2: ToT(b=5) 74%</td>
+<td>README: Game of 24 ToT 로그는 &quot;논문 뒤에 다시 돌린 것(원 실험은 노트북)&quot;이고 69%. 이슈 #53·#22에서 같은 지적, 저자는 &quot;실행 사이 변동&quot;으로 답함. 우리 재계산: 5개 중 정답 있음 69, LM 1순위 62, 평균 23.8</td>
+<td><strong>큼</strong>: 가장 중요한 표 값이 공개 자료로 재현되지 않음(<code>03</code> §1.2)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>본문에 최종 선택 규칙이 없음</td>
+<td><code>run.py</code>는 최종 5개 후보를 모두 채점해 <code>cnt_avg</code>(평균)와 <code>cnt_any</code>(하나라도)를 출력할 뿐 선택 함수가 없음. 저자 답변은 &quot;유효한 식, 숫자 모두 사용, 우변 24인 것을 고르는 휴리스틱&quot;</td>
+<td>정답 판정과 같은 규칙이라 69는 정답 확인형 선택. LM 값 선택은 62</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>값 평가 &quot;sure/likely/impossible&quot;를 3번 표집해 합산(§4.1)</td>
+<td><code>value_map = {'impossible': 0.001, 'likely': 1, 'sure': 20}  # TODO: ad hoc</code>(<code>tasks/game24.py</code>). 후보 점수는 이 가중합</td>
+<td>본문에 없는 임의 가중. 최종 후보 값이 동률이면 생성 순서(안정 정렬)로 결정(47게임)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>비용 표 7: ToT 프롬프트 1.4k 토큰</td>
+<td>로그 합계 13.9k 토큰/게임(0.745달러). 표의 다른 값은 모두 일치</td>
+<td>표 오타로 보임(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>비용 0.74달러/게임</td>
+<td><code>task.value_cache</code>가 한 실행 안에서 게임 사이에 공유됨(<code>methods/bfs.py</code> <code>get_value</code>). 증분 비용 1.26(1–10번째), 0.81, 0.59달러(51–100번째)</td>
+<td>평균은 캐시로 낮아진 값. 새 환경 비용은 약 1.3달러</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;별도 언급이 없으면 온도 0.7&quot;(§4)</td>
+<td>Creative Writing 스크립트와 로그는 온도 1.0(<code>scripts/text/bfs.sh</code>, <code>…_1.0_…</code> 파일명)</td>
+<td>본문에 1.0이 없음. IO·CoT도 같은 1.0</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Creative ToT의 GPT-4 점수 7.56(그림 5a)</td>
+<td><code>logs/text/…generate_sample_select_greedy…</code>에는 점수가 없고 <code>accs</code>가 모두 [0]</td>
+<td>ToT 점수 분포는 검증 불가</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>크로스워드 DFS(§4.3)</td>
+<td><code>run.py</code>에는 DFS가 없고 노트북(<code>scripts/crosswords/search_crosswords-dfs.ipynb</code>)에만 있음. 상태당 자식 수 상한 <code>max_per_state=3</code>을 둠. 가지치기는 <code>count['impossible'] &lt; 1</code>일 때만 하위 탐색</td>
+<td><code>max_per_state=3</code>은 본문에 없음(확인한 범위에서). 로그의 상태 수가 상한 100스텝으로 잘림</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>최종 출력 = &quot;가장 깊이 탐색한 상태(같으면 먼저 탐색한 것)&quot;(§4.3)</td>
+<td>로그에서 그 규칙으로 계산하면 78.0/60.0/4게임으로 표 3과 일치</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>성공 = 유효한 식이고 24, 숫자를 각각 한 번(§4.1)</td>
+<td><code>test_output</code>: 식의 숫자 다중집합 비교 + <code>sympy.simplify(expr) == 24</code>. 연산자 종류는 검사하지 않음</td>
+<td>정답으로 센 식에서 <code>**</code>, <code>^</code>, <code>!</code>, <code>%</code>, <code>//</code>는 0건이라 영향 없음</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>후보 생성 &quot;propose prompt 한 번&quot;</td>
+<td>값 평가에서 중복 후보는 값 0을 주고 건너뜀(<code>get_values</code>의 <code>local_value_cache</code>), 마지막 단계 후보 중 줄 수 4이고 'answer'가 없으면 0</td>
+<td>본문에 없는 세부</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>IO·CoT 100표본</td>
+<td><code>models.py</code>는 <code>n</code>을 20개씩 나눠 요청(프롬프트 토큰은 요청마다 계산). IO 로그는 <code>accs</code>, CoT 로그는 <code>infos</code>로 형식이 다름. CoT 로그는 카운터가 idx 932에서 0으로 돌아감(재시작)</td>
+<td>비용 합계는 구간 합산 필요. 정오 결과는 영향 없음</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>모델 &quot;GPT-4 Chat Completion&quot;(§4 각주: 2023-05-05~16)</td>
+<td>스냅샷을 고정하지 않은 <code>gpt-4</code>. 2025년에 <code>gpt-4o</code> 백엔드가 추가됨(PR #70). <code>max_tokens=1000</code></td>
+<td>같은 코드를 지금 돌려도 같은 모델이 아님. 재현 R은 모델 의존</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>일치하는 것: 데이터 인덱스(900–1000, 4nums 순위 901–1000), IO·CoT 평균과 100개 중 최선, 크로스워드 표 3의 글자·단어·게임 열, ToT 입력 분해(3단계 식 + 최종 답), BFS 폭 b=5, 값 표집 3회, 상태 평가를 ToT 마지막 단계에서 별도 프롬프트로 하는 구조.</li>
+<li>코드가 말해 주는 것: BFS는 <code>new_ys</code> 전체를 평가한 뒤 값이 높은 순서로 상위 b개를 고르는 단순 구현이고(<code>solve</code>), 최종 출력은 마지막 단계의 상위 5개입니다. 평가용 프롬프트 모두 공개되어 있습니다(<code>src/tot/prompts/</code>).</li>
+</ul>
+<h2>2. 주장 검증 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>결과</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Game of 24에서 ToT 74%, CoT 4%(초록, 표 2)</td>
+<td>CoT 4.03 ✓. ToT는 <strong>재현 안 됨</strong>(69/62)</td>
+<td><code>03</code> §1.1–1.2, D1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>ToT b=1(45%)이 이미 IO·CoT·CoT-SC를 능가(§4.1)</td>
+<td>인쇄값으로만 확인. 비교 열이 정답 확인이 없는 열이라 정답 확인형 CoT 100개(49)와는 구분되지 않음(Fisher p = 0.67)</td>
+<td><code>03</code> §1.4</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>같은 노드 수에서 ToT가 IO·CoT 최선-k보다 높다(그림 3a)</td>
+<td>노드 단위가 비용 단위와 다름. 같은 비용(CoT 약 158표본)에서는 49–64%(보정 55%) 대 ToT 69(논문 74)로 외삽이 불확실해 단정 안 함</td>
+<td><code>03</code> §1.3</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>CoT 표본의 약 60%가 첫 단계 후 실패(§4.1, 그림 3b)</td>
+<td><strong>일치</strong>: 63.0%(정확한 풀이기)</td>
+<td><code>03</code> §1.5</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>ToT가 100개 중 최선 CoT(49)보다 낫다(부록 B.3)</td>
+<td>같은 정답 확인 조건에서 69 대 49 p = 0.003. LM 선택 62면 p = 0.06</td>
+<td><code>03</code> §1.2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Creative Writing GPT-4 점수 IO 6.19 &lt; CoT 6.93 &lt; ToT 7.56(§4.2)</td>
+<td>IO·CoT <strong>일치</strong>. ToT는 로그에 점수 없음</td>
+<td><code>03</code> §2, D7</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>사람은 ToT &gt; CoT 41, CoT &gt; ToT 21(그림 5b)</td>
+<td>원자료 없음. 인쇄값으로 부호검정 p = 0.015. 판정자는 저자 일부</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>크로스워드 ToT 78/60/20, +best 82.4/67.5/35, -prune 65.4/41.5/5(표 3)</td>
+<td><strong>모두 일치</strong>(IO·CoT 포함). -backtrack은 로그 없음. 20게임이라 4/20 [8.1, 41.6]</td>
+<td><code>03</code> §3</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>쉬운 과제에서는 이득이 작다(표 4)</td>
+<td>일치하는 방향이지만 GSM8K +4(p = 0.51), StrategyQA +1(p = 1.0)로 구분되지 않음</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>Game of 24의 병목은 생성이지 평가가 아니다(B.2)</td>
+<td>생성 교체 64 대 31(p = 4.9e-6)은 분명. 평가 교체는 31 대 19(p = 0.072). 로그의 평가기는 숫자 3·2개 상태에서 AUC 0.994/1.000</td>
+<td><code>03</code> §1.5, §5</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>ToT 비용 5.5k 생성 토큰, 0.74달러, CoT 100개(6.7k)와 비슷(표 7)</td>
+<td>생성 토큰·비용은 로그와 일치. 프롬프트 1.4k는 13.9k. 비용은 캐시로 낮아진 평균</td>
+<td><code>03</code> §4, D4, D5</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>학습 없이 사전 학습 모델만으로 가능, IO·CoT·CoT-SC·자기 수정이 ToT의 특수한 경우(§3)</td>
+<td>개념적 주장이라 검증 대상 아님. 코드에서 IO·CoT는 별도 경로(<code>naive_solve</code>)이고 BFS의 특수한 경우로 구현되어 있지 않음(정적으로 확인)</td>
+<td><code>repo/src/tot/methods/bfs.py</code></td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌이 확인·수정한 것 (초록 수준)</h2>
+<ul>
+<li>탐색 방식의 <strong>질의 수·비용 부담</strong>이 후속 연구의 동기였습니다: Algorithm of Thoughts(arXiv:2308.10379)는 초록에서 다중 질의 방식이 질의 수·비용을 늘린다고 짚고 한두 번의 질의로 탐색을 흉내 내자고 하며, Graph of Thoughts(arXiv:2308.09687)는 정렬 과제에서 ToT보다 비용을 31% 넘게 줄였다고 주장합니다(초록 수준).</li>
+<li>탐색을 <strong>학습으로 내재화</strong>하는 쪽: Stream of Search(arXiv:2404.03683)는 Countdown에서 탐색 과정을 문자열로 보여 주며 학습시키고, 이후 추론 모델 계열이 긴 사고 사슬 안에서 비슷한 일을 합니다(이 저장소 <code>../deepseek_r1/</code>, <code>../s1_budget_forcing/</code>).</li>
+<li><strong>LM 자기 평가 대 독립 검증기</strong>: <code>../llm_modulo/</code>가 LM 자기 평가를 건전성 보증으로 쓰지 못하는 이유를 따로 다룹니다. ToT의 Game of 24 평가기가 정확한 것은 숫자 상태가 작고 검증이 쉬운 과제 구조 덕이고, Creative Writing처럼 정답이 없는 과제에서는 선택 기준이 점수 판정자와 같은 모델입니다(<code>03</code> §2).</li>
+</ul>
+</section></body></html>
