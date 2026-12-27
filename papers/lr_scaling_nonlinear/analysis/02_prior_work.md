@@ -51,7 +51,7 @@
 |---|---|---|---|
 | 논문 | arxiv.org/abs/2606.29158 (v2, 2026-12-16) | CC BY 4.0 | v1은 2026-06-28 |
 | 코드 | github.com/ZaiwenYang/LRTransfer, 커밋 `1a84d345` | MIT | 별 1, 마지막 push 2026-11-07, 134 KB. nanoGPT 기반 학습 코드(`train.py`, `optim/adamh.py`, `models/`), 분석 스크립트 없음 |
-| 데이터 | huggingface.co/datasets/neurips2026lrtransfer/LR-Transfer-Trajectory | CC BY 4.0 | 142개 파일 3.8 GB. `adamw_wsd`(57개, 36 MB)만 받아 재계산에 사용. 큰 파일(`*_ws`, 파일당 33–56 MB)은 받지 않음 |
+| 데이터 | huggingface.co/datasets/neurips2026lrtransfer/LR-Transfer-Trajectory | CC BY 4.0 | 142개 파일 3.8 GB. `adamw_wsd`(57개, 36 MB)만 받아 재계산에 사용. 큰 파일(`*_ws`, 파일당 33–56 MB)은 64M `adamw_ws` 10개(451 MB)만 2026-12-28에 받음(`03` §6.1), 나머지는 받지 않음 |
 | 학회 | neurips.cc/virtual/2026/poster/155689 | | NeurIPS 2026 스포트라이트 |
 
 - 코드 저장소에는 학습·감쇠 분기·수집(`collect.py`) 스크립트가 있고 최적점 추정(3차 적합, 부트스트랩), 곡률, 외삽(R²_OOD, ECR) 스크립트는 없습니다. 정적으로만 읽었고 실행하지 않았습니다.

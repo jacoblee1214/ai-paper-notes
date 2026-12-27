@@ -47,7 +47,7 @@
 | CA-MLLM 공식 코드 | github.com/Vegetebird/CA-MLLM | MIT(GitHub 판정). 단 `LICENCE` 문구가 다른 프로젝트(Martinez 외 2016)의 MIT 저작권 줄임 | 31 | 2026-03-17 | 커밋 `b59a219add30b268f9e9850580330233315363b1`, clone 6.4 MB. 정적으로만 읽음. 공개 본문에 코드를 넣지 않음 |
 | 공식 코드가 번들한 UniDepth | github.com/lpiccinelli-eth/UniDepth | GitHub 판정 NOASSERTION | 1,303 | 2025-05-18 | 라이선스 확인 필요(이 폴더에서 확인하지 않음) |
 | VGGT | github.com/facebookresearch/vggt | NOASSERTION(원 체크포인트 CC BY-NC 4.0) | 14,845 | 2026-05-19 | `vggt/` 분석 참조 |
-| 주석·체크포인트 | huggingface.co/Vegetebird/CA-MLLM | 확인하지 않음 | | | 학습·평가 주석 파일과 모델. 받지 않음 |
+| 주석·체크포인트 | huggingface.co/Vegetebird/CA-MLLM | 확인하지 않음 | | | 학습·평가 주석 파일과 모델. 3D 검출 평가 주석 8개(61 MB)만 받아 집계함(`04` §5), 나머지 받지 않음 |
 | 논문 | arxiv.org/abs/2603.06704 | CC BY-SA 4.0 | | | v1 |
 
 공식 코드는 평가 코드(`src/lmms_eval/tasks/scannet_resize/utils.py`), 증강(`src/qwen_vl/data/utils.py`), 카메라 임베딩(`src/qwen_vl/model/camera_utils.py`, `modeling_qwen2_5_vl.py`)을 포함합니다. 학습 데이터 주석과 체크포인트는 HF에 있고 저장소에는 없습니다. `04`에 논문과 코드의 대조 D1–D12를 적었습니다.

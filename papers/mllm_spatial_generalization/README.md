@@ -1,6 +1,6 @@
 # On the Generalization Capacities of MLLMs for Spatial Intelligence (arXiv:2603.06704) 분석 노트
 
-Zhang, Li 외(ICLR 2026 구두)를 검증 모드로 분석한 노트입니다. 논문의 식과 표를 다시 계산하고 공식 코드(Vegetebird/CA-MLLM, 커밋 b59a219)를 정적으로 대조했습니다. **모델 학습, 추론, 가중치·데이터 다운로드, 설치는 하지 않았습니다.** 논문은 CC BY-SA 4.0이라 차트인 논문 그림 3, 6을 출처와 함께 넣었고(장면 이미지가 든 그림은 넣지 않음) 나머지 그림은 직접 그렸습니다. 원문 PDF와 공식 코드는 넣지 않았습니다(arxiv.org/abs/2603.06704).
+Zhang, Li 외(ICLR 2026 구두)를 검증 모드로 분석한 노트입니다. 논문의 식과 표를 다시 계산하고 공식 코드(Vegetebird/CA-MLLM, 커밋 b59a219)를 정적으로 대조했습니다. **모델 학습, 추론, 가중치 다운로드, 설치는 하지 않았습니다.** 공개 평가 주석 JSON 8개(61 MB)만 받아 집계했습니다. 논문은 CC BY-SA 4.0이라 차트인 논문 그림 3, 6을 출처와 함께 넣었고(장면 이미지가 든 그림은 넣지 않음) 나머지 그림은 직접 그렸습니다. 원문 PDF와 공식 코드는 넣지 않았습니다(arxiv.org/abs/2603.06704).
 
 ## 검증 결과 (요약)
 
@@ -19,6 +19,7 @@ Zhang, Li 외(ICLR 2026 구두)를 검증 모드로 분석한 노트입니다. �
 | `analysis/03_analysis.md` | 핀홀 산술, 표 재계산, 표본 오차 민감도 |
 | `analysis/04_code_verification.md` | 논문 대 코드 D1-D12, 주장 검증 C1-C14 |
 | `analysis/mllm_spatial_checks.py`, `mllm_spatial_checks_results.json` | 검산 스크립트와 결과 |
+| `analysis/r1r2_annotation_check.py`, `r3_cate31_bound.py` (결과 JSON 포함) | 공개 평가 주석 집계와 cate31 점수 영향 상한 |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 논문 그림 3, 6과 직접 그린 그래프 |
 

@@ -1,6 +1,6 @@
 # DINOv3 (arXiv:2508.10104) 분석 노트
 
-Siméoni, Vo, Seitzer, Baldassarre, Oquab 외(JMLR 논문, NeurIPS 2026 저널 트랙 포스터)를 검증 모드로 분석한 노트입니다. 표·식 재계산, 공식 코드(`facebookresearch/dinov3`)의 정적 대조, 통계 점검을 했습니다. **모델 추론, 학습, 가중치·데이터 다운로드, 설치는 하지 않았습니다.** 논문은 arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 직접 다시 그린 차트만 넣었습니다. 원문 PDF와 공식 코드도 넣지 않았습니다(arxiv.org/abs/2508.10104).
+Siméoni, Vo, Seitzer, Baldassarre, Oquab 외(TMLR 2026 논문, Featured 인증, NeurIPS 2026 저널 트랙 포스터)를 검증 모드로 분석한 노트입니다. 표·식 재계산, 공식 코드(`facebookresearch/dinov3`)의 정적 대조, 통계 점검을 했습니다. **모델 추론, 학습, 가중치 다운로드, 설치는 하지 않았습니다.** 표 원문 대조용 arXiv HTML과 ReaL 라벨 파일만 받아 읽었습니다. 논문은 arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 직접 다시 그린 차트만 넣었습니다. 원문 PDF와 공식 코드도 넣지 않았습니다(arxiv.org/abs/2508.10104).
 
 ## 검증 결과 (요약)
 

@@ -11,7 +11,7 @@ summary: "CA-MLLM은 RGB 전용 공간 MLLM이 카메라 내재 행렬을 무시
 
 # 카메라를 바꾸면 공간 MLLM의 3D 위치는 깊이만 틀어집니다
 
-*On the Generalization Capacities of MLLMs for Spatial Intelligence*(Zhang, Li 외, DAMO Academy Alibaba 등, ICLR 2026 구두)는 영상만 보고 3D 위치를 내는 MLLM이 카메라 내재 행렬을 쓰지 않아서, 학습 카메라가 아닌 곳에서 일반화하지 못한다고 주장합니다. 공식 코드를 정적으로 읽고 논문의 식과 표를 다시 계산했습니다. 모델 학습, 추론, 가중치·데이터 다운로드, 설치는 하지 않았습니다. 논문이 CC BY-SA 4.0이라 차트인 그림 6을 출처와 함께 넣었고 나머지 그림은 직접 그렸습니다(그림 6의 수치는 데이터 라벨에서 읽은 값입니다).
+*On the Generalization Capacities of MLLMs for Spatial Intelligence*(Zhang, Li 외, DAMO Academy Alibaba 등, ICLR 2026 구두)는 영상만 보고 3D 위치를 내는 MLLM이 카메라 내재 행렬을 쓰지 않아서, 학습 카메라가 아닌 곳에서 일반화하지 못한다고 주장합니다. 공식 코드를 정적으로 읽고 논문의 식과 표를 다시 계산했습니다. 모델 학습, 추론, 가중치 다운로드, 설치는 하지 않았습니다(공개 평가 주석 JSON 8개만 받아 집계했습니다). 논문이 CC BY-SA 4.0이라 차트인 그림 6을 출처와 함께 넣었고 나머지 그림은 직접 그렸습니다(그림 6의 수치는 데이터 라벨에서 읽은 값입니다).
 
 ## 논문이 주장하는 것
 

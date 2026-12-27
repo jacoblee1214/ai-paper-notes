@@ -1,6 +1,6 @@
 # 04. 코드 대조와 주장 검증
 
-공식 코드 `facebookresearch/dinov3` 커밋 `6876159a11b4df116f30f667f8c9888617df0751`(2026-07-15)을 `repo/`에 `--depth 1`로 clone해 **정적으로만** 읽었습니다(실행, 설치, 가중치 다운로드 없음). 대조한 파일: `dinov3/loss/gram_loss.py`, `dinov3/train/ssl_meta_arch.py`, `dinov3/train/train.py`, `dinov3/configs/ssl_default_config.yaml`, `dinov3/configs/train/dinov3_vit7b16_{pretrain,gram_anchor,high_res_adapt}.yaml`, `dinov3/hub/backbones.py`, `dinov3/models/vision_transformer.py`, `dinov3/layers/ffn_layers.py`.
+공식 코드 `facebookresearch/dinov3` 커밋 `6876159a11b4df116f30f667f8c9888617df0751`(2026-07-15)을 `repo/`에 `--depth 1`로 clone해 **정적으로만** 읽었습니다(실행, 설치, 가중치 다운로드 없음. 2026-12-28에 설정 스케줄 함수를 numpy로 옮겨 펼쳐 본 결과는 §2 끝). 대조한 파일: `dinov3/loss/gram_loss.py`, `dinov3/train/ssl_meta_arch.py`, `dinov3/train/train.py`, `dinov3/configs/ssl_default_config.yaml`, `dinov3/configs/train/dinov3_vit7b16_{pretrain,gram_anchor,high_res_adapt}.yaml`, `dinov3/hub/backbones.py`, `dinov3/models/vision_transformer.py`, `dinov3/layers/ffn_layers.py`.
 
 ## 1. 일치하는 항목
 
@@ -34,6 +34,8 @@
 | D9 | 식 3의 `w_D`, `w_DK` 값 없음 | `reweight_dino_local_loss: true`, 지역 DINO 손실 가중이 1에서 0.5로(Gram 단계), 고해상도 단계 0.5 | 식 3의 `w_D`가 이 값인지 확인하지 않았으나 DINO 항이 정련 단계에서 줄어드는 것으로 읽힙니다 |
 | D10 | 7B는 register 4, 모든 크기에 같은 구조처럼 서술 | S, B, L은 MLP FFN(비율 4), S+와 H+는 SwiGLU(비율 6), 7B만 `qkv_bias: false` | 표 14의 크기 간 비교는 FFN 종류가 섞인 계열입니다. 논문은 S+, H+를 "custom"이라고만 부릅니다 |
 | D11 | LVD-1689M 큐레이션 파이프라인 | 저장소에 k-means·큐레이션 코드가 없음(`kmeans`, `curation` 검색 결과 없음) | 데이터 구성(§3.1, 표 1)은 코드로 검증할 수 없습니다 |
+
+**스케줄 함수를 펼친 결과(R 실행으로 확인, 2026-12-28, `r5_schedules.py`, 공식 코드는 실행하지 않고 `linear_warmup_cosine_decay`를 numpy로 옮김).** D3: Gram 가중은 스텝 0–1,000,000에서 정확히 0이고 1,000,001에서 4.9e-6, 1,000,250에서 0.293, 1,000,500에서 1.002, 1,000,999에서 2.0이 되며 이후 1.2M(마지막 스텝 1,199,999)까지 상수 2.0입니다(2.0인 스텝 199,003개). 지역 DINO 손실 가중도 같은 1,000스텝 동안 1에서 0.5로 내려와 1,200,000까지 0.5입니다. Gram 교사는 학습 코드 조건(`(it+1) ≥ 1,010,000`이고 10,000의 배수, 최대 3번)대로 1,010,000, 1,020,000, 1,030,000에서 갱신됩니다. 즉 Gram 가중이 2.0에 이른 뒤 약 9,000스텝은 처음 교사가 쓰입니다. D5: 고해상도 적응 학습률은 선형이 아니라 코사인 모양으로 10,000스텝 동안 0에서 1.25e-5로 오릅니다(스텝 1,000에서 최종값의 2.4%, 5,000에서 50.0%, 9,979부터 1.25e-5와 같음). 이후 20,000스텝은 상수이고 전체는 30,000스텝이며, Gram 가중 1.5와 지역 DINO 가중 0.5는 30,000스텝 내내 상수입니다. 학습률 값은 배치 크기에 따른 스케일링(`scaling_rule`) 전의 설정값입니다.
 
 ## 3. 주장 검증 C1–C8
 

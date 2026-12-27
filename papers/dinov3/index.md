@@ -1,8 +1,8 @@
 ---
 title: "DINOv3의 밀집 특징 향상 대부분은 Gram 단계에서 옵니다: 식·표 재계산과 코드 대조"
 date: 2026-12-27
-venue: "NeurIPS 2026 저널 트랙 포스터 (JMLR 논문)"
-venue_note: "NeurIPS 공식 목록(neurips.cc/static/virtual/data/neurips-2026-orals-posters.json, 2026-12-27 확인)에서 제목 DINOv3, Poster, 출처 journal-track/NeurIPS_2026-Posters_JMLR.xlsx, neurips.cc/virtual/2026/poster/156661, OpenReview 2NlGyqNjns를 확인했습니다. JMLR 최종본의 권·호는 확인하지 못했습니다."
+venue: "TMLR 2026 (Featured), NeurIPS 2026 저널 트랙 포스터"
+venue_note: "TMLR 공식 논문 목록(jmlr.org/tmlr/papers/, 2026-12-28 확인)에 May 2026, Featured 인증, OpenReview 2NlGyqNjns로 올라 있습니다. NeurIPS 공식 목록(neurips-2026-orals-posters.json, 2026-12-27 확인)에서 Poster, neurips.cc/virtual/2026/poster/156661을 확인했습니다. 목록 출처 파일 이름에 JMLR이 들어 있지만 jmlr.org JMLR 목록에는 없습니다."
 tags: [자기지도 학습, 비전 파운데이션 모델, 밀집 특징, 증류, 검증 모드]
 paper: "DINOv3 (arXiv:2508.10104)"
 code: "https://github.com/facebookresearch/dinov3"
@@ -11,7 +11,7 @@ summary: "DINOv3는 6.7B ViT를 상수 일정으로 학습하면서 생기는 �
 
 # DINOv3의 밀집 특징 향상 대부분은 Gram 단계에서 옵니다
 
-*DINOv3*(Siméoni, Vo, Seitzer, Baldassarre, Oquab 외, Meta AI Research)는 DINOv2 알고리즘을 6.7B 매개변수 ViT와 17억 장 정제 데이터로 키우고, 동결 백본으로 분할·깊이·추적·대응점에서 강한 결과를 냅니다. **표·식 재계산, 공식 코드 정적 대조, 통계 점검**으로 검증했습니다. 모델 추론, 학습, 가중치·데이터 다운로드, 설치는 하지 않았습니다. 논문은 arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 직접 다시 그린 차트만 넣었습니다.
+*DINOv3*(Siméoni, Vo, Seitzer, Baldassarre, Oquab 외, Meta AI Research)는 DINOv2 알고리즘을 6.7B 매개변수 ViT와 17억 장 정제 데이터로 키우고, 동결 백본으로 분할·깊이·추적·대응점에서 강한 결과를 냅니다. **표·식 재계산, 공식 코드 정적 대조, 통계 점검**으로 검증했습니다. 모델 추론, 학습, 가중치 다운로드, 설치는 하지 않았습니다(표 원문 대조용 arXiv HTML과 ReaL 라벨 파일만 받아 읽었습니다). 논문은 arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 직접 다시 그린 차트만 넣었습니다.
 
 ## 논문이 주장하는 것
 
