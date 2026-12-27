@@ -1,0 +1,1113 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NSA 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Native Sparse Attention (arXiv:2502.11089) 분석 리포트</h1>
+<p class="meta">Yuan 외 DeepSeek-AI·북경대 · ACL 2025 본회의 long paper, Best Paper(ACL Anthology와 ACL 2025 공식 수상 페이지, 2026-12-27) · 분석 판 arXiv v2(2025-02-27) · 논문은 arXiv 비독점 배포 라이선스 · 공식 코드 없음(제3자 구현 fla-org를 정적으로 읽음) · 설정값 산술, 표 재계산, 작은 텐서 검산(추론·학습·시뮬레이션·가중치 다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 4의 접근량 산술은 정확히 맞고, 11.6배는 측정이 아니라 상한입니다.</strong> 모든 칸이 s/16 + 1536과 같고(8k 2048 ... 64k 5632) 65536/5632 = 11.64입니다. 그러나 디코딩 지연 실측이 논문에 없고, attention 비중이 70–80%이면 종단 가속은 2.8–3.7배로 한정됩니다. 70–80%는 배치 3 이상(가중치 6 GB 가정)에서만 성립하고 배치 1이면 46%입니다.</li>
+<li><strong>학습 속도 9.0배·6.0배는 그림에서 그대로 읽히고 순전파는 연산량 상한의 99%입니다.</strong> 읽은 배수 9.05, 6.01이고 쌍 수 비율 상한은 9.17입니다. 역전파는 상한의 46–66%입니다. 기준선이 하드웨어 한계의 약 28%(배치 1 가정)인 Triton FlashAttention-2이고 배치·층 수가 미공개입니다.</li>
+<li><strong>NSA는 KV 캐시를 줄이지 않습니다.</strong> 세 가지가 독립된 K, V를 가져 64k에서 캐시가 Full의 1.07배(5.39 GB)입니다. 줄어드는 것은 읽는 양입니다.</li>
+<li><strong>성능 비교는 한 번 실행이고 우월은 약합니다.</strong> 표 1은 9칸 중 7칸이 NSA가 높고 평균 +0.013이나 95% 구간이 [-0.002, +0.027]이며(표준 평가셋 크기 가정) Holm 뒤 유의한 칸은 BBH·DROP뿐입니다. LongBench 평균 +0.032는 구간 [+0.003, +0.060]이고 부분집합 10/21만 보입니다. AIME는 문항 30개에서 z = 0.65–1.06으로 유의하지 않습니다.</li>
+<li><strong>세부가 어긋납니다.</strong> 사전학습 토큰 수가 서론 260B, 본문 270B이고, 27B 설정으로 센 활성 파라미터는 attention 포함 4.4B(논문 3B), 식 9의 인덱스는 식 7·12와 3칸 어긋납니다. 제3자 구현은 독립 K, V와 학습 압축 MLP를 구현하지 않았습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 측정은 이 맥에서 재현하지 않았습니다.</strong> 학습, 벤치마크, Triton 커널 속도는 GPU와 대규모 학습이 필요합니다.</li>
+<li><strong>한 것:</strong> 표 4·표 1–3 재계산, 그림 1·4·6·7의 벡터에서 값 읽기, KV 캐시·attention 비중·Amdahl 산술, 파라미터 산술, 길이 256의 작은 텐서 결정적 검산(CPU 1초 미만, 메모리 약 20 MB).</li>
+<li><strong>공식 코드는 없습니다.</strong> 제3자 구현(fla-org, MIT)을 정적으로 읽어 선택 로직(식 8, 10, 11)과 윈도의 일치, 독립 K, V·압축 MLP·고정 블록의 차이를 확인했습니다.</li>
+</ul>
+<p><img src="figures/own_decode_access.png" alt="표 4 재계산" /></p>
+<p><img src="figures/own_speedup_bound.png" alt="그림 6 읽은 배수 대 연산량 상한" /></p>
+<p><img src="figures/own_attn_share.png" alt="디코딩 attention 비중과 Amdahl 상한" /></p>
+<p><img src="figures/own_stats.png" alt="표 1·2 차이와 95% 구간" /></p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Native Sparse Attention (arXiv:2502.11089)</h1>
+<p>분석 판은 <strong>arXiv v2</strong>(2025-02-27, 25쪽)입니다. v1은 2025-02-16입니다. 학회 판은 <strong>ACL 2025 본회의 long paper</strong>(ACL Anthology <code>2025.acl-long.1126</code>, 23078–23097쪽, 20쪽, DOI 10.18653/v1/2025.acl-long.1126)이고 Anthology와 ACL 2025 공식 수상 페이지에 <strong>Best Paper</strong>로 올라 있습니다(2026-12-27 확인, <code>03</code>·README의 학회 절). 이 분석의 쪽·표·식·그림 번호는 모두 arXiv v2 기준이고, Anthology 판의 번호가 다르면 &quot;Anthology 표 N&quot;으로 적습니다.</p>
+<h2>0. arXiv v2와 Anthology 판의 차이</h2>
+<p>두 PDF를 모두 받아 절·표 수치를 대조했습니다. 본문 수치(표 1–4, 그림 1의 배수, 하이퍼파라미터)는 같습니다. 달라진 것은 구성과 문장입니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>arXiv v2</th>
+<th>Anthology (카메라 레디)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>절 구성</td>
+<td>1 서론, 2 Rethinking, 3 방법, 4 실험, 5 효율, 6 토론, 7 관련 연구, 8 결론</td>
+<td>1 서론, 2 방법, 3 실험, 4 효율, 5 결론, Limitations, 부록 A–G. 관련 연구(A), Rethinking(B), 백본 세부(C), 손실 곡선(D), 대안 선택 전략(E), 시각화(F)가 부록으로 이동하고 G는 모델 출력 예시로 보임(arXiv v2에도 부록 A에 AIME 풀이 예시가 있음)</td>
+</tr>
+<tr>
+<td>Limitations</td>
+<td>없음</td>
+<td>있음: 한 층 안의 희소성만 다루고 층 간 희소성은 미탐색, Triton 구현은 CUDA 커널보다 추상화 부담이 있어 최적화 여지가 있음</td>
+</tr>
+<tr>
+<td>그림 번호</td>
+<td>그림 4 손실, 5 NIAH, 6 커널 속도, 7 3B 손실, 8 attention 지도</td>
+<td>그림 4 NIAH, 5 커널 속도, 6 손실, 7 3B 손실, 8 attention 지도</td>
+</tr>
+<tr>
+<td>손실 곡선 서술</td>
+<td>&quot;NSA achieving lower loss values&quot;</td>
+<td>&quot;marginally lower loss values&quot; (부록 D, 그림 6)</td>
+</tr>
+<tr>
+<td>결론 서술</td>
+<td>&quot;all accompanied by measurable reductions in computational latency and achieving significant speedup&quot;</td>
+<td>&quot;…measurable reductions in computational latency&quot; (&quot;significant speedup&quot; 삭제, &quot;hardware-aware&quot;로 바뀜)</td>
+</tr>
+<tr>
+<td>추론 진단 서술</td>
+<td>§4.3의 NSA-R 설명에 &quot;(2) 하드웨어 정렬 설계가 추론 깊이를 유지한다&quot; 문장이 있음</td>
+<td>이 문장이 삭제됨 (첫 번째 이유만 남음)</td>
+</tr>
+<tr>
+<td>사전학습 토큰 수</td>
+<td>서론 260B, §4.1 270B</td>
+<td>서론 260B, §3.1 270B (<strong>그대로 불일치</strong>)</td>
+</tr>
+<tr>
+<td>소속·저자</td>
+<td>소속 번호가 DeepSeek 1, PKU 2</td>
+<td>PKU가 1, DeepSeek가 2이고 교신 저자 표시가 있음. 같은 저자가 Anthology 페이지에는 &quot;Yuxing Wei&quot;, PDF 표지에는 &quot;Y. X. Wei&quot;로 적힘</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0</code>)</td>
+<td>Anthology 사이트 전체에 CC BY 4.0 표시, PDF에 ©2025 ACL</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>판단: 학회 판은 &quot;significant speedup&quot;과 &quot;하드웨어 정렬이 추론 깊이를 유지한다&quot;는 서술을 줄이고 손실 차이를 &quot;marginally&quot;로 낮췄습니다. 수치는 바뀌지 않았으므로 <strong>인용할 때는 arXiv v2의 수치와 Anthology의 쪽수를 함께 쓸 수 있으나, 서술 인용은 Anthology 문장을 따르는 편이 안전합니다.</strong></li>
+<li>확인 범위: 두 판의 표 1–4와 §3.1(Anthology)·§4.1(arXiv)의 수치가 같은 것은 본문 텍스트 대조입니다. 그림 속 숫자는 arXiv v2 그림의 벡터 값만 읽었습니다(<code>03</code> §9).</li>
+</ul>
+<h2>1. 문제</h2>
+<ul>
+<li><strong>추론의 환상</strong>(§2.1): 희소 attention이 이론 연산량을 줄여도 실제 지연이 줄지 않는 이유 둘. 단계 제한 희소성(H2O는 디코딩만, MInference는 prefill만 빠름), GQA·MQA 비호환(Quest처럼 head마다 따로 KV를 고르면 같은 그룹이 읽는 KV는 합집합이라 접근량이 줄지 않음).</li>
+<li><strong>학습 가능한 희소성의 신화</strong>(§2.2): 사후 적용은 사전학습 경로에서 벗어나 성능이 떨어지고(상위 20% 점수가 전체의 70%만 덮음, Chen et al. 2024b 인용), ClusterKV·MagicPIG의 이산 연산은 기울기가 끊기며, 토큰 단위 선택(HashAttention)은 비연속 접근이라 FlashAttention식 블록 계산이 안 됩니다.</li>
+<li><strong>목표</strong>: 학습 때부터 희소하면서(native) 블록 단위·GQA 공유로 prefill, 디코딩, 학습 세 단계를 모두 빠르게 하는 attention입니다.</li>
+</ul>
+<h2>2. 방법 (§3)</h2>
+<ul>
+<li><strong>일반형</strong>(식 3–6): 질의 q_t마다 키·값을 더 작은 집합 K̃_t, Ṽ_t로 바꾸고, 세 가지 방식의 출력을 gate로 합칩니다. <code>o*_t = Σ_{c∈{cmp,slc,win}} g_t^c · Attn(q_t, K̃_t^c, Ṽ_t^c)</code> (식 5), g ∈ [0,1]은 입력 특징에 MLP와 sigmoid를 적용한 값입니다. 읽는 토큰 총수 N_t ≪ t (식 6).</li>
+<li><strong>압축</strong>(§3.3.1, 식 7): 길이 l 블록을 stride d(d &lt; l)로 훑으며 학습 MLP φ(블록 안 위치 인코딩 포함)로 키 하나로 압축합니다. 압축 키 수는 ⌊(t−l)/d⌋+1.</li>
+<li><strong>선택</strong>(§3.3.2): 압축 attention 점수를 재사용해 선택 블록 중요도를 얻습니다.
+<ul>
+<li>식 8: p_cmp = Softmax(q_tᵀ K̃_cmp). 식 9: l' ≠ l일 때 겹치는 압축 블록 점수를 합산해 p_slc를 구합니다. 식 10: GQA 그룹 안 head의 점수를 합해(p_slc = Σ_h p_slc^(h)) 그룹 전체가 같은 블록을 읽게 합니다. 식 11–12: 점수 상위 n개 블록의 토큰을 이어 붙입니다.</li>
+<li>설정: l = 32, d = 16, l' = 64, n = 16(초기 블록 1개와 지역 블록 2개를 고정으로 포함), w = 512(§4.1).</li>
+</ul>
+</li>
+<li><strong>슬라이딩 윈도</strong>(§3.3.3): 최근 w개 토큰을 별도 가지로 둡니다. 지역 패턴이 빨리 학습돼 압축·선택 가지를 가로채는 것(shortcut)을 막으려고, <strong>세 가지가 독립된 K, V를 가집니다.</strong></li>
+<li><strong>커널</strong>(§3.4, 그림 3): GQA 그룹의 모든 head 질의를 SRAM에 올리고(그룹 중심 로딩), 선택된 연속 KV 블록을 순서대로 읽습니다(공유 KV 인출). 질의·출력 루프는 Triton grid에 둡니다. 압축·윈도 attention은 FlashAttention-2 커널을 그대로 씁니다.</li>
+<li><strong>논문이 적지 않은 세부</strong>: 압축 MLP φ의 구조, gate MLP의 크기, 선택 가지의 K, V가 압축 가지의 K, V와 같은 투영인지(독립이라고만 적음), 압축 MLP 연산량, 학습 데이터, 학습률·옵티마이저, 효율 실험의 배치 크기와 층 수, 효율 측정의 정밀도, FlashAttention-2 Triton 커널의 판. 공식 코드는 공개되지 않았습니다(<code>gh api repos/deepseek-ai/NSA</code>가 404. 제3자 구현은 <code>02</code> 자료 표).</li>
+</ul>
+<h2>3. 실험과 주장 (표·그림 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>설정</th>
+<th>논문의 결론</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>§4.1</td>
+<td>사전학습</td>
+<td>27B(활성 3B) GQA+DeepSeekMoE, 30층, 은닉 2560, 64 head, 4 그룹, d_q = d_k = 192, d_v = 128, 72 라우팅 + 2 공유 전문가, top-6, 270B 토큰(8k 길이) 뒤 32k YaRN 계속 학습과 SFT</td>
+<td>Full Attention과 NSA 모두 &quot;수렴까지&quot; 학습(그림 4)</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>27B 사전학습 손실</td>
+<td>NSA와 Full 한 쌍</td>
+<td>NSA가 계속 더 낮음</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>일반 벤치마크 9종</td>
+<td>MMLU, MMLU-Pro, CMMLU, BBH, GSM8K, MATH, DROP, MBPP, HumanEval</td>
+<td>평균 0.456 대 0.443, 9칸 중 7칸에서 NSA가 높음</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>LongBench 10개 부분집합</td>
+<td>희소 방법 모두 질의당 2560 토큰(앞 128 + 지역 512 포함), H2O·InfLLM·Quest·Exact-Top은 Full 모델에 학습 없이 적용</td>
+<td>NSA 평균 0.469가 Full 0.437, Exact-Top 0.423보다 높음</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>64k 바늘 찾기</td>
+<td>10 길이 × 10 깊이</td>
+<td>모든 칸 정확도 1.0</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>AIME 24, DeepSeek-R1 증류 SFT(32k 길이 수학 추론 10B 토큰)</td>
+<td>온도 0.7, top-p 0.95, 문항당 16개 샘플, 생성 한도 8k와 16k</td>
+<td>8k에서 0.121 대 0.046, 16k에서 0.146 대 0.092</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>학습 속도</td>
+<td>8×A100, Triton, FlashAttention-2 Triton 대비, 8k–64k</td>
+<td>64k에서 순전파 9.0배, 역전파 6.0배</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>디코딩 메모리 접근량(토큰 환산)</td>
+<td>8k–64k</td>
+<td>NSA 2048, 2560, 3584, 5632 토큰, &quot;기대 가속&quot; 4, 6.4, 9.1, 11.6배</td>
+</tr>
+<tr>
+<td>그림 1</td>
+<td>요약</td>
+<td>점수 3종, 속도 3종</td>
+<td>디코딩 11.6배, 순전파 9.0배, 역전파 6.0배</td>
+</tr>
+<tr>
+<td>그림 7</td>
+<td>3B 손실</td>
+<td>Full, 보조 손실 학습 선택, 휴리스틱 선택(Quest식), NSA</td>
+<td>NSA가 가장 낮음 (§6.1)</td>
+</tr>
+<tr>
+<td>그림 8</td>
+<td>27B Full 모델의 attention 지도</td>
+<td>한 예</td>
+<td>블록 군집 분포 (§6.2)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문 자신의 서술과 읽다가 보이는 빈칸)</h2>
+<ul>
+<li><strong>논문 자신</strong>: Anthology 판 Limitations가 층 간 희소성 미탐색과 Triton 구현의 추상화 부담을 적습니다. arXiv v2에는 한계 절이 없습니다.</li>
+<li><strong>빈칸</strong>(<code>03</code>·<code>04</code>에서 확인한 것):
+<ul>
+<li>디코딩 11.6배는 <strong>실측 지연이 아니라 표 4의 기대값</strong>입니다. 디코딩 지연 측정 표나 그림이 논문에 없습니다.</li>
+<li>학습·추론 효율 실험의 배치 크기, 층 수, 정밀도, 측정 횟수가 없습니다. 분산이나 반복 횟수도 없습니다.</li>
+<li>표 1·2·3은 한 번 실행한 결과입니다. 시드, 신뢰구간, 문항별 결과가 없고 평가 표본 수와 분할도 적혀 있지 않습니다.</li>
+<li>LongBench는 21개 데이터셋 중 10개만 보이고 &quot;모든 모델에서 점수가 낮은 부분집합을 제외했다&quot;고만 적혀 있습니다.</li>
+<li>27B 설정으로 센 활성 파라미터가 4.4B 안팎이라 &quot;활성 3B&quot;와 맞지 않습니다(<code>03</code> §5).</li>
+<li>NIAH는 NSA 결과 한 장이고 Full Attention 결과는 없습니다.</li>
+<li>사전학습 토큰 수가 서론(260B)과 본문(270B)에서 다릅니다.</li>
+<li>공식 코드가 없어 &quot;하드웨어 정렬 커널&quot;은 독립 확인이 불가능합니다.</li>
+<li>KV 캐시 메모리는 줄지 않습니다(접근량만 감소, <code>03</code> §2).</li>
+</ul>
+</li>
+</ul>
+<h2>5. 주장 위치 색인</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>압축·선택·윈도 세 가지를 gate로 합침</td>
+<td>§3.2 식 5, §3.3</td>
+</tr>
+<tr>
+<td>GQA 그룹 안 head가 같은 블록을 고름</td>
+<td>§3.3.2 식 10, §3.4</td>
+</tr>
+<tr>
+<td>학습 때부터 희소(native)</td>
+<td>§1, §2.3, §3</td>
+</tr>
+<tr>
+<td>27B(활성 3B), 270B 토큰</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>일반 벤치마크에서 Full과 같거나 낫다(9칸 중 7칸)</td>
+<td>§4.3, 표 1</td>
+</tr>
+<tr>
+<td>LongBench 평균 0.469</td>
+<td>§4.3, 표 2</td>
+</tr>
+<tr>
+<td>64k 바늘 찾기 완벽</td>
+<td>§4.3, 그림 5</td>
+</tr>
+<tr>
+<td>AIME 24에서 NSA-R이 높음</td>
+<td>§4.3, 표 3</td>
+</tr>
+<tr>
+<td>64k에서 순전파 9.0배, 역전파 6.0배</td>
+<td>§5.1, 그림 6</td>
+</tr>
+<tr>
+<td>64k에서 디코딩 11.6배</td>
+<td>§5.2, 표 4, 그림 1</td>
+</tr>
+<tr>
+<td>보조 손실·휴리스틱 선택보다 NSA의 선택이 낫다</td>
+<td>§6.1, 그림 7</td>
+</tr>
+<tr>
+<td>디코딩 지연의 70–80%가 attention</td>
+<td>§1 (&quot;Theoretical estimates&quot;)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료 (Native Sparse Attention)</h1>
+<p>이 문서의 &quot;읽은 범위&quot;는 각 줄에 적었습니다. 이후 문헌은 대부분 <strong>arXiv 초록이나 공식 README까지만</strong> 읽었습니다(<code>04</code>에서 판정에 쓰는 범위도 같습니다). 웹 검색은 0회이고, arXiv API·abs 페이지(curl), ACL Anthology·ACL 2025 공식 페이지(curl), <code>gh api</code>로 확인했습니다.</p>
+<h2>1. 계보</h2>
+<ul>
+<li>고정 패턴 희소 attention: Longformer(지역 윈도 + 전역 토큰), BigBird 계열 → StreamingLLM(싱크 + 지역 윈도, <code>streamingllm/</code>), MoA, DuoAttention (논문 §7.1에서 분류).</li>
+<li>KV 축출: FastGen, H2O(<code>h2o_kv/</code>), SnapKV, BUZZ, SepLLM, HeadKV (§7.2). 추론 전용이고 주로 디코딩 쪽입니다.</li>
+<li>질의 인식 선택: Quest(블록 min-max 점수), InfLLM(대표 키로 청크 점수), SeerAttention(학습한 블록 게이트), MInference(prefill 동적 희소), HashAttention, ClusterKV, MagicPIG, TokenSelect (§7.3).</li>
+<li>효율 커널: FlashAttention(<code>flashattention/</code>의 블록 희소판 Alg. 5와 같은 계열), FlashAttention-2(NSA의 기준선과 압축·윈도 가지의 구현).</li>
+<li>KV 공유: MQA, GQA(<code>gqa/</code>). NSA의 설계 제약(&quot;그룹 안 head가 같은 KV 블록을 읽어야 한다&quot;)이 여기서 나옵니다(식 10).</li>
+<li><strong>NSA</strong>(2025-02-16): 위 선택 방식을 학습 가능한 구조(압축 + 선택 + 윈도, gate 합산)로 묶고, GQA 그룹 중심 Triton 커널을 붙여 prefill·학습·디코딩에 모두 적용합니다.</li>
+<li>이후: DeepSeek Sparse Attention(DSA, DeepSeek-V3.2-Exp의 README, 읽은 범위는 README 소개 문단), 학습 가능한 블록 희소 attention MoBA(2502.13189, NSA와 이틀 차이로 공개된 동시기 연구, 초록 수준) 등. DSA가 NSA와 같은 구조인지는 읽지 않았습니다. README는 DSA를 &quot;fine-grained sparse attention&quot;으로 소개하고 NSA를 언급하지 않았습니다(내가 읽은 문단 기준).</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>NSA의 변경</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>블록 단위 KV 선택</td>
+<td>Quest, InfLLM, SeerAttention</td>
+<td>점수를 별도 보조 모델·휴리스틱이 아니라 압축 attention의 softmax 점수로 얻음(식 8). 그림 7에서 보조 손실·휴리스틱과 비교</td>
+</tr>
+<tr>
+<td>슬라이딩 윈도 + 앞쪽 토큰</td>
+<td>StreamingLLM, Longformer, MoA</td>
+<td>윈도를 별도 가지로 독립 K, V와 함께 둠(§3.3.3)</td>
+</tr>
+<tr>
+<td>압축 토큰</td>
+<td>대표 키 요약(InfLLM), 풀링 계열</td>
+<td>학습 MLP φ와 블록 안 위치 인코딩으로 압축, stride d &lt; l로 겹침(식 7)</td>
+</tr>
+<tr>
+<td>GQA 그룹 공유 선택</td>
+<td>GQA, Quest의 비호환 지적</td>
+<td>그룹 안 head 점수를 합산해 같은 블록을 읽게 함(식 10)</td>
+</tr>
+<tr>
+<td>블록 연속 접근과 타일링</td>
+<td>FlashAttention의 블록 설계</td>
+<td>질의를 시간 방향 블록이 아니라 GQA 그룹 단위로 묶어 SRAM에 올림(§3.4)</td>
+</tr>
+<tr>
+<td>gate 합산</td>
+<td>MoE·gating 일반</td>
+<td>sigmoid gate로 세 가지 출력을 가중 합산(식 5)</td>
+</tr>
+<tr>
+<td>백본</td>
+<td>GQA + DeepSeekMoE(2401.06066), DeepSeek-V2</td>
+<td>27B(활성 3B) 설정, 첫 층만 밀집 MLP(§4.1)</td>
+</tr>
+<tr>
+<td>길이 확장</td>
+<td>YaRN</td>
+<td>8k 사전학습 뒤 32k YaRN 계속 학습(§4.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이후 문헌 (초록·README 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>관계</th>
+<th>읽은 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MoBA (arXiv:2502.13189, 2025-02-18)</td>
+<td>블록 단위로 선택하는 학습 가능한 희소 attention. NSA와 같은 주 동안 공개됨</td>
+<td>abs 페이지의 제목·날짜만 확인. 라이선스는 CC BY-NC-ND 4.0으로 표시</td>
+</tr>
+<tr>
+<td>DeepSeek-V3.2-Exp의 DeepSeek Sparse Attention</td>
+<td>DeepSeek 쪽 후속 희소 attention(제품 모델에 적용). 커널은 FlashMLA·DeepGEMM에 공개</td>
+<td>GitHub README(MIT)의 소개 문단. NSA와의 구조 관계는 읽지 않음</td>
+</tr>
+<tr>
+<td>Quest, InfLLM, H2O, MInference, SeerAttention</td>
+<td>표 2·그림 7의 비교 대상이거나 선택 방식의 원형</td>
+<td>NSA 논문 내 서술만</td>
+</tr>
+<tr>
+<td>CompactAttention (2605.16839, 이 저장소 reading_list 라인 906)</td>
+<td>청크 prefill용 블록 합집합 KV 선택. NSA의 &quot;그룹 안 합집합&quot; 문제와 같은 계열의 후속</td>
+<td>목록의 초록 요약만</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 분석이 확인하지 못한 것: NSA를 독립적으로 재현·평가한 후속 연구의 본문(재현 학습에서 Full 대비 이득이 유지되는지, 소규모 모델에서 압축 MLP 대신 평균 풀링을 써도 되는지). 후속 본문 정독이 필요합니다.</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><code>h2o_kv/</code>: 같은 문제의 학습 없는 해법(누적 점수 기반 축출). NSA 표 2의 기준선(H2O)이 이 논문의 H2O이고, 그쪽 결과(점수 정의와 예산)와 NSA 저자의 H2O 설정이 같은지는 확인하지 못했습니다.</li>
+<li><code>streamingllm/</code>: 싱크 + 윈도의 원전. NSA 표 2의 예산 2560에 앞 128 + 지역 512가 포함된다는 서술(§4.3)이 이 방식의 계승입니다.</li>
+<li><code>gqa/</code>: NSA가 GQA 4그룹 위에서만 동작하는 이유(그룹 공유 KV)의 바탕. <code>gqa/</code>의 KV 캐시 산술과 같은 방식으로 <code>03</code> §2가 세었습니다.</li>
+<li><code>flashattention/</code>: 블록 희소 attention(Alg. 5)이 HBM 접근을 희소 비율 s배로 줄인다는 이론이 이 논문의 &quot;접근량 상한&quot; 논증의 기반입니다. 이 논문의 압축·윈도 가지는 FlashAttention-2 커널을 그대로 씁니다. <code>flashattention4/</code>(Blackwell)은 이 논문(A100)과 하드웨어가 달라 직접 비교하지 않았습니다.</li>
+<li><code>pagedattention/</code>: 서빙 쪽 KV 관리. NSA는 KV를 줄이지 않으므로(<code>03</code> §2) 캐시 메모리 문제는 그대로이고, 접근량만 줄입니다.</li>
+<li><code>gated_attention/</code>: 같은 gate 개념이 쓰이지만 위치와 목적이 다릅니다(그쪽은 SDPA 출력 뒤 head별 sigmoid, NSA는 세 가지 출력의 가중 합).</li>
+<li>203(DeepSeek-V2 MLA, <code>deepseek_v2_mla/</code>, 같은 묶음, 아직 만들어지지 않음): KV 캐시 메모리를 압축하는 반대 방향(저랭크). MLA는 캐시 크기를, NSA는 접근량을 줄이므로 이론상 결합 가능하지만 논문은 결합을 다루지 않습니다.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>규모·시점</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 arXiv:2502.11089</td>
+<td><strong>arXiv 비독점 배포 라이선스</strong>(abs 페이지 확인, 2026-12-27)</td>
+<td>v1 2025-02-16, v2 2025-02-27, 25쪽</td>
+<td>CC BY가 아니므로 그림 게시 불가(README)</td>
+</tr>
+<tr>
+<td>ACL Anthology <code>2025.acl-long.1126</code></td>
+<td>Anthology 사이트가 2016년 이후 자료에 CC BY 4.0 표시. PDF에 &quot;©2025 Association for Computational Linguistics&quot;</td>
+<td>20쪽, 23078–23097</td>
+<td>그림 게시 판단은 README(출판사 저작권 고지가 PDF에 있음)</td>
+</tr>
+<tr>
+<td>ACL 2025 공식 수상 페이지</td>
+<td></td>
+<td>Best Paper 4편 중 하나</td>
+<td><code>2025.aclweb.org/program/awards/</code></td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><strong>없음</strong></td>
+<td><code>gh api repos/deepseek-ai/NSA</code> 404</td>
+<td>논문 본문에 코드 주소 없음</td>
+</tr>
+<tr>
+<td>fla-org/native-sparse-attention (제3자, 공식 아님)</td>
+<td>MIT</td>
+<td>별 1,036, 마지막 push 2026-02-05, 저장소 99 KB, 최종 커밋 <code>bd67af5</code>(2025-03-19)</td>
+<td>Triton 커널과 PyTorch 참조 구현. <code>04</code>가 정적으로 읽음. <code>repo/fla_nsa/</code>(gitignore)</td>
+</tr>
+<tr>
+<td>XunhaoLai/native-sparse-attention-triton (제3자)</td>
+<td>Apache-2.0</td>
+<td>별 287, 마지막 push 2025-05-23</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>lucidrains/native-sparse-attention-pytorch (제3자)</td>
+<td>MIT</td>
+<td>별 815, 마지막 push 2025-08-15, 저장소 36 MB</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>tilde-research/nsa-release (제3자)</td>
+<td>라이선스 표시 없음</td>
+<td>별 136, 마지막 push 2025-06-24</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>deepseek-ai/DeepSeek-V3.2-Exp (DSA 공개)</td>
+<td>MIT</td>
+<td>별 1,688, 마지막 push 2025-11-18</td>
+<td>README 소개 문단만 읽음</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 이 저장소에 MoE·희소 attention 원전 폴더가 없음</h2>
+<ul>
+<li>DeepSeekMoE(2401.06066), DeepSeek-V2(2405.04434, 같은 묶음의 203이 다룰 예정), Quest, InfLLM, SeerAttention, MInference, Longformer 폴더가 없습니다. NSA 분석은 이들을 비교 대상으로만 다루고 설정은 NSA 논문의 서술에만 의존합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 검산과 표 재계산 (Native Sparse Attention)</h1>
+<p>재계산은 <code>analysis/nsa_checks.py</code>(numpy·scipy, CPU 1초 미만, 메모리 약 19 MB, <code>tools/memguard.sh 1024</code>)이고 결과는 <code>analysis/nsa_checks_results.json</code>입니다. 입력(설정값, 표 수치, 평가셋 크기)은 <code>analysis/inputs.json</code>, 논문 그림에서 읽은 값은 <code>analysis/fig_reads.json</code>, 작은 텐서 검산은 <code>analysis/nsa_toy_check.py</code>입니다. 학습, 모델 추론, 합성 시뮬레이션, 가중치 다운로드는 하지 않았습니다. 표·식 번호는 arXiv v2 기준입니다.</p>
+<h2>1. 표 4: 디코딩 메모리 접근량과 기대 가속 배수</h2>
+<p>디코딩 한 스텝이 읽는 토큰 수는 압축 (s−l)/d 개, 선택 n·l' 개, 윈도 w 개입니다(§5.2). l = 32, d = 16, l' = 64, n = 16, w = 512.</p>
+<table>
+<thead>
+<tr>
+<th>문맥 s</th>
+<th>논문 표 4의 NSA</th>
+<th>s/d + n·l' + w</th>
+<th>식 7을 그대로(⌊(s−l)/d⌋+1 + n·l' + w)</th>
+<th>기대 가속 s/N (논문)</th>
+<th>기대 가속 (재계산)</th>
+<th>읽는 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8,192</td>
+<td>2,048</td>
+<td>2,048</td>
+<td>2,047</td>
+<td>4×</td>
+<td>4.000</td>
+<td>25.0%</td>
+</tr>
+<tr>
+<td>16,384</td>
+<td>2,560</td>
+<td>2,560</td>
+<td>2,559</td>
+<td>6.4×</td>
+<td>6.400</td>
+<td>15.6%</td>
+</tr>
+<tr>
+<td>32,768</td>
+<td>3,584</td>
+<td>3,584</td>
+<td>3,583</td>
+<td>9.1×</td>
+<td>9.143</td>
+<td>10.9%</td>
+</tr>
+<tr>
+<td>65,536</td>
+<td>5,632</td>
+<td>5,632</td>
+<td>5,631</td>
+<td>11.6×</td>
+<td>11.636</td>
+<td>8.6%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>판정: 표 4의 모든 칸이 s/16 + 1,536과 정확히 같습니다</strong>(차이 0 토큰). 식 7을 그대로 세면 1토큰씩 작지만 배수는 소수 셋째 자리까지 같습니다. 그래서 &quot;디코딩 11.6배&quot;의 산술은 맞습니다.</li>
+<li><strong>그러나 11.6배는 측정값이 아니라 산술 상한(기대값)입니다.</strong> §5.2는 &quot;표 4에서 보듯 지연이 크게 줄어 64k에서 최대 11.6배&quot;라고 쓰지만 표 4는 &quot;Expected Speedup&quot; 행뿐이고, 디코딩 지연을 잰 표나 그림은 논문 어디에도 없습니다. 그림 1 오른쪽 &quot;Decode 11.6×&quot;도 이 값입니다. 학습·prefill의 배수(9.0×, 6.0×)는 그림 6의 측정값(§3)인 것과 다릅니다. 표 4의 가정은 &quot;디코딩은 메모리 접근량에 비례한다&quot;(표 설명)이므로 실제 커널의 지연은 이 값 이하입니다(블록 gather, 커널 시동, 최대 선택 오버헤드는 반영되지 않음).</li>
+<li>읽는 토큰의 구성(64k): 압축 4,096(73%), 선택 1,024(18%), 윈도 512(9%). 선택 1,024 중 3블록(192토큰)은 고정(초기 1 + 지역 2)이라 <strong>학습된 선택은 13블록 832토큰</strong>이고, 접근량의 대부분(73%)은 압축 토큰 읽기입니다. 문맥이 길수록 압축 읽기 s/d가 접근량을 지배하므로 접근량은 문맥에 선형으로 계속 늘어납니다(상수가 1/16일 뿐). 극한 배수는 d = 16이 정하는 16배입니다.</li>
+<li>질의 위치 평균(§4.3의 &quot;32k 입력에서 NSA가 평균 2560토큰&quot;): 위치마다 세어 평균하면 2,538.6토큰으로 서술과 같은 수준입니다(1024 + 1024 + 512 = 2560의 앞쪽 가장자리 효과).</li>
+<li><strong>예산 비교의 단서</strong>: 표 2의 기준선 예산 2560토큰은 실제 토큰 2560개이지만 NSA의 2560에는 압축 토큰(학습 MLP로 만든 요약) 1,024개가 들어 있어 단위가 같지 않습니다.</li>
+</ul>
+<h2>2. KV 캐시 크기와 디코딩에서 attention 비중</h2>
+<p>설정(§4.1): 30층, GQA 4그룹, d_k = 192, d_v = 128, bf16 가정.</p>
+<ul>
+<li>토큰·층당 KV = 4 × (192 + 128) × 2 B = <strong>2,560 B</strong>. 전체 층 76.8 KB/토큰. Full Attention의 64k 캐시는 <strong>5.03 GB</strong>(시퀀스 하나, 10⁹ B 단위).</li>
+<li><strong>NSA의 캐시는 줄지 않고 약간 늘어납니다.</strong> 세 가지가 독립된 K, V를 가지므로(§3.3.3) 선택 가지가 전체 s개, 압축 가지가 s/d개(식 7), 윈도 가지가 w개를 저장합니다. 비율은 8k에서 1.125배, 32k에서 1.078배, **64k에서 1.070배(5.39 GB)**입니다. 압축 K, V를 새로 만드는 비용과 독립 투영의 파라미터는 계산하지 않았습니다(논문이 투영 구조를 적지 않음). NSA는 <strong>접근량을 줄이는 방법</strong>이지 KV 메모리(수용 가능한 배치·문맥)를 줄이는 방법이 아닙니다. 캐시 크기를 줄이는 H2O류(<code>h2o_kv/</code>)·MLA와 구분해서 인용해야 합니다.</li>
+<li>디코딩 한 스텝의 읽기량을 KV(배치 B, 64k)와 가중치로 나눈 attention 비중(메모리 대역 기준, 가중치 W는 활성 3B × 2 B = 6 GB를 하한, 전문가가 모두 읽히는 27B × 2 B = 54 GB를 상한으로 둠):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>배치 B</th>
+<th>KV 읽기 (GB)</th>
+<th>attention 비중, W = 6 GB</th>
+<th>attention 비중, W = 54 GB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>5.0</td>
+<td>46%</td>
+<td>9%</td>
+</tr>
+<tr>
+<td>4</td>
+<td>20.1</td>
+<td>77%</td>
+<td>27%</td>
+</tr>
+<tr>
+<td>8</td>
+<td>40.3</td>
+<td>87%</td>
+<td>43%</td>
+</tr>
+<tr>
+<td>16</td>
+<td>80.5</td>
+<td>93%</td>
+<td>60%</td>
+</tr>
+<tr>
+<td>32</td>
+<td>161.1</td>
+<td>96%</td>
+<td>75%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>서론의 &quot;64k 디코딩에서 attention이 지연의 70–80%&quot;(§1, &quot;Theoretical estimates&quot;)는 <strong>배치와 가중치 읽기량에 따라 성립한다</strong>: 70%를 넘으려면 B ≥ 2.8(W = 6 GB) 또는 B ≥ 25(W = 54 GB)가 필요합니다. 배치 1이면 46%입니다. 논문은 배치와 가정을 적지 않았습니다(확인 불가).</li>
+<li><strong>종단 가속은 11.6배가 아닙니다(Amdahl).</strong> attention 접근만 11.64배로 줄고 나머지는 그대로라면 종단 디코딩 가속은 attention 비중 50%에서 1.84배, 70%에서 2.78배, 80%에서 3.72배, 90%에서 5.64배입니다. 인용할 때 &quot;attention 연산&quot;의 배수라고 한정해야 합니다.</li>
+<li>A100 80GB(HBM 2.039 TB/s, 사양값. 논문은 A100 8장이라고만 적음)에서 B = 1, 64k의 Full Attention KV 읽기는 약 2.5 ms/스텝(30층 합)입니다.</li>
+</ul>
+<h2>3. 그림 6: 학습 속도 배수 대 연산량 상한</h2>
+<p>그림 6은 쌓은 막대(범례: 파랑 FlashAttention-2, 주황 희소 선택 attention 커널, 초록 압축·윈도 attention)이고, 벡터 그래픽에서 높이를 읽었습니다(<code>read_figures.py</code>, 오차 앞쪽 패널 약 1.5 ms, 뒤쪽 약 4 ms).</p>
+<table>
+<thead>
+<tr>
+<th>길이</th>
+<th>FA2 순전파 ms</th>
+<th>NSA 순전파 ms</th>
+<th>읽은 배수</th>
+<th>논문 표기</th>
+<th>연산(쌍 수) 비율 상한</th>
+<th>읽은 배수 / 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8k</td>
+<td>16.3</td>
+<td>7.8</td>
+<td>2.09</td>
+<td>2.1×</td>
+<td>2.39</td>
+<td>0.87</td>
+</tr>
+<tr>
+<td>16k</td>
+<td>63.8</td>
+<td>16.9</td>
+<td>3.78</td>
+<td>3.8×</td>
+<td>4.08</td>
+<td>0.93</td>
+</tr>
+<tr>
+<td>32k</td>
+<td>249.5</td>
+<td>39.3</td>
+<td>6.35</td>
+<td>6.3×</td>
+<td>6.45</td>
+<td>0.98</td>
+</tr>
+<tr>
+<td>64k</td>
+<td>997.9</td>
+<td>110.3</td>
+<td>9.05</td>
+<td>9.0×</td>
+<td>9.17</td>
+<td>0.99</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>길이</th>
+<th>FA2 역전파 ms</th>
+<th>NSA 역전파 ms</th>
+<th>읽은 배수</th>
+<th>논문 표기</th>
+<th>쌍 수 비율</th>
+<th>읽은 배수 / 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8k</td>
+<td>42.5</td>
+<td>38.5</td>
+<td>1.10</td>
+<td>1.1×</td>
+<td>2.39</td>
+<td>0.46</td>
+</tr>
+<tr>
+<td>16k</td>
+<td>165.7</td>
+<td>84.0</td>
+<td>1.97</td>
+<td>2.0×</td>
+<td>4.08</td>
+<td>0.48</td>
+</tr>
+<tr>
+<td>32k</td>
+<td>647.9</td>
+<td>188.5</td>
+<td>3.44</td>
+<td>3.4×</td>
+<td>6.45</td>
+<td>0.53</td>
+</tr>
+<tr>
+<td>64k</td>
+<td>2,591.8</td>
+<td>431.4</td>
+<td>6.01</td>
+<td>6.0×</td>
+<td>9.17</td>
+<td>0.66</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>읽은 배수는 논문 표기와 일치합니다</strong>(최대 차 0.05). 그림 1의 막대에서 읽은 배수도 11.6, 9.0, 6.0입니다.</li>
+<li>쌍 수 = 질의마다 읽는 키 개수의 합(전체 causal: s(s+1)/2, NSA: 압축 ⌊(t−l)/d⌋+1 + min(t, n·l') + min(t, w)을 t = 1..s로 합산). 같은 head 수·차원이면 FLOPs 비율과 같습니다. 압축 MLP, 상위 n 선택, gate, 투영은 세지 않았습니다.</li>
+<li>**순전파 배수는 연산량 상한의 99%(64k)**입니다. 즉 NSA 커널이 FlashAttention-2 Triton 커널과 거의 같은 FLOP 처리율로 돌고 압축 MLP·선택 오버헤드가 거의 없다는 뜻이고, 이것은 가능하긴 하나 눈에 띄게 좋은 결과입니다. 단일 층·head 64개·배치 1로 가정하면 FA2의 처리율은 약 88 TFLOPs/s(A100 BF16 312 TFLOPs의 28%)이고 NSA는 87 TFLOPs/s입니다. <strong>기준선이 하드웨어 한계의 28% 수준</strong>이므로 더 빠른 기준선(CUDA FlashAttention-2·3)을 쓰면 배수는 줄 수 있습니다(§5.1은 &quot;같은 백엔드로 공정하게&quot; Triton끼리 비교했다고 적음). 배치 크기를 모르므로 이 활용률은 가정에 의존하고, 시간이 배치 B 한 층분이면 B ≤ 3이어야 합니다.</li>
+<li><strong>역전파</strong>는 쌍 수 비율의 46–66%만 얻습니다(길수록 효율이 오릅니다). 원인은 논문이 설명하지 않습니다(선택 가지의 역전파에서 dK, dV의 비연속 누적일 가능성은 추측입니다).</li>
+<li>시간 척도: FA2 순전파는 8k→64k에서 61배(쌍 수 64배)이고 NSA는 14배(쌍 수 16.7배)입니다. 압축 가지는 여전히 s²/(2d) 성장이라 64k에서 쌍 수의 57%가 압축 가지입니다. 막대에서 읽은 NSA 시간 110 ms의 57%(63 ms)가 압축·윈도 부분이고 희소 선택 커널은 43%(47 ms)입니다(압축·윈도는 쌍 수 71%를 차지하나 시간은 57%). 문맥을 더 늘리면 압축 가지가 병목이 됩니다.</li>
+</ul>
+<h2>4. 표 재계산과 통계</h2>
+<p><strong>전제</strong>: 표 1·2·3의 문항별 결과가 없어 짝지음 검정(McNemar)을 할 수 없습니다. 점수가 [0,1] 값이면 분산이 p(1−p) 이하이므로(Bhatia–Davis) 평균의 표준오차를 이 상한으로 두고, 두 모델이 같은 문항에 대해 맞히는 상관이 있을 때를 ρ = 0.5로 한 번 더 봅니다(SE × √(1−ρ)). <strong>평가셋 크기는 논문에 없어</strong> 공개 표준 크기를 썼습니다(MMLU 14,042, MMLU-Pro 12,032, CMMLU 11,582, BBH 6,511, GSM8K 1,319, MATH 5,000, DROP 9,536, MBPP 500, HumanEval 164. 이 분할을 썼는지 확인하지 못함). DROP은 F1이라 분산 상한이 보수적입니다.</p>
+<h3>4.1 표 1 (일반 벤치마크, 한 번 실행)</h3>
+<ul>
+<li>평균 재계산: Full 0.4431, NSA 0.4558(논문 0.443, 0.456과 일치). 차이 +0.0127. <strong>NSA가 9칸 중 7칸에서 높음</strong>(서술 &quot;7 out of 9&quot;는 맞음. 낮은 칸은 MMLU −0.002, MBPP −0.016). 부호 검정 p = 0.18.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>차이(NSA−Full)</th>
+<th>n</th>
+<th>z (ρ=0)</th>
+<th>Holm p (ρ=0)</th>
+<th>z (ρ=0.5)</th>
+<th>Holm p (ρ=0.5)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU</td>
+<td>−0.002</td>
+<td>14,042</td>
+<td>−0.34</td>
+<td>1.00</td>
+<td>−0.48</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>MMLU-Pro</td>
+<td>+0.007</td>
+<td>12,032</td>
+<td>1.21</td>
+<td>1.00</td>
+<td>1.71</td>
+<td>0.44</td>
+</tr>
+<tr>
+<td>CMMLU</td>
+<td>+0.011</td>
+<td>11,582</td>
+<td>1.70</td>
+<td>0.56</td>
+<td>2.40</td>
+<td>0.098</td>
+</tr>
+<tr>
+<td>BBH</td>
+<td>+0.024</td>
+<td>6,511</td>
+<td>2.74</td>
+<td><strong>0.049</strong></td>
+<td>3.87</td>
+<td><strong>0.001</strong></td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>+0.034</td>
+<td>1,319</td>
+<td>1.75</td>
+<td>0.56</td>
+<td>2.47</td>
+<td>0.094</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>+0.001</td>
+<td>5,000</td>
+<td>0.11</td>
+<td>1.00</td>
+<td>0.16</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>DROP</td>
+<td>+0.042</td>
+<td>9,536</td>
+<td>5.81</td>
+<td><strong>&lt;0.001</strong></td>
+<td>8.22</td>
+<td><strong>&lt;0.001</strong></td>
+</tr>
+<tr>
+<td>MBPP</td>
+<td>−0.016</td>
+<td>500</td>
+<td>−0.51</td>
+<td>1.00</td>
+<td>−0.72</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>+0.013</td>
+<td>164</td>
+<td>0.25</td>
+<td>1.00</td>
+<td>0.35</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>평균 차이의 SE는 0.0074(ρ=0), z = 1.71, 95% 구간 [−0.002, +0.027]. ρ=0.5이면 SE 0.0052, z = 2.42, 구간 [+0.002, +0.023]. <strong>&quot;Full과 같거나 낫다&quot;(비열등, 마진 −0.01)는 지지됩니다</strong>(z = 3.07, p = 0.001). <strong>&quot;더 낫다&quot;는 약합니다</strong>: Holm 보정 뒤 유의한 칸은 BBH(경계)와 DROP이고, 두 칸 모두 단일 실행입니다.</li>
+<li>논문이 강조한 &quot;추론 관련 향상(DROP +0.042, GSM8K +0.034)&quot;: DROP은 유의, GSM8K는 Holm 뒤 유의하지 않음(p = 0.56, ρ=0.5에서 0.094). &quot;희소 사전학습이 잡음을 걸러낸다&quot;는 해석(§4.3)은 이 표로 검정되지 않는 설명입니다.</li>
+<li><strong>표 1에는 시드, 신뢰구간이 없습니다.</strong> 같은 규모의 시드 분산을 보고한 다른 논문과 비교하지 않았습니다.</li>
+</ul>
+<h3>4.2 표 2 (LongBench 10개 부분집합, 한 번 실행)</h3>
+<ul>
+<li>평균 재계산이 논문과 일치합니다: H2O 0.3034, InfLLM 0.3832, Quest 0.3916, Exact-Top 0.4234, Full 0.4370, NSA 0.4687(논문 0.303, 0.383, 0.392, 0.423, 0.437, 0.469).</li>
+<li>문항 수는 LongBench 표준(MFQA-en 150, LCC 500, 나머지 200). 평균 차이: <strong>NSA − Full = +0.0317, SE 0.0146, z = 2.17, 95% 구간 [+0.003, +0.060]</strong>(ρ=0.5이면 SE 0.0103, z = 3.07, [+0.012, +0.052]). NSA − Exact-Top = +0.0453(z = 3.11, [+0.017, +0.074]).</li>
+<li>부분집합별로는 <strong>Holm 보정 후(ρ=0) 유의한 칸이 없습니다</strong>(최소 LCC p = 0.060, PassR-en 0.23, HPQ 0.59). ρ=0.5이면 PassR-en(0.017)과 LCC(0.001)가 유의합니다.</li>
+<li>NSA가 Full보다 높은 칸은 10개 중 7개(HPQ +0.087, PassR-en +0.075, LCC +0.069, 2Wiki +0.051, Dur +0.047, Qasper +0.023, MFQA-zh +0.001), 낮은 칸은 GovRpt −0.017, PassR-zh −0.010, MFQA-en −0.009입니다. <strong>이득이 다중 홉 QA·코드·영어 검색에 몰려 있고</strong> 요약(GovRpt)과 중국어 검색은 같거나 낮습니다.</li>
+<li><strong>부분집합 선택</strong>: LongBench는 21개 데이터셋인데 10개만 보이고 &quot;모든 모델에서 점수가 낮은 부분집합을 제외했다&quot;고만 적혀 있습니다(§4.3). 어느 것을 뺐는지 없고, 제외 기준이 점수에 의존합니다.</li>
+<li>기준선 해석: Exact-Top(Full 모델의 전체 attention 점수로 질의당 상위 2560을 고르는 상한)이 Full보다 −0.014 낮습니다. 학습 없이 희소화하면 Full 모델에서도 손해이고, NSA가 Full보다 +0.032 높다는 것은 <strong>희소 구조로 학습한 다른 모델</strong>의 결과입니다(Full과 NSA가 같은 데이터·같은 계속 학습을 받았는지, 평가 프롬프트가 같은지는 논문이 적은 범위(§4.1)까지만 확인). 한 규모(27B), 한 번 실행입니다.</li>
+</ul>
+<h3>4.3 표 3 (AIME 24, SFT 뒤)</h3>
+<ul>
+<li>값은 모두 k/480과 일치합니다(Full-R 22/480 = 0.0458, 44/480 = 0.0917, NSA-R 58/480 = 0.1208, 70/480 = 0.1458). 문항 30개 × 샘플 16개 구조가 맞습니다.</li>
+<li>표본은 480개가 아니라 <strong>문항 30개</strong>(샘플은 같은 문항 안에서 상관)입니다. 문항 수준 SE 상한으로 보면 8k: 차이 +0.075, z = 1.06(p = 0.29), ρ=0.5에서 z = 1.44. 16k: +0.054, z = 0.65(p = 0.52), ρ=0.5에서 0.91. <strong>어느 쪽도 유의하지 않습니다.</strong> 샘플 480개가 독립이라고 잘못 취급하면 z = 4.24, 2.59가 나오므로 과대입니다.</li>
+<li>정확도 자체가 낮습니다(Full-R 4.6–9.2%, NSA-R 12.1–14.6%, 생성 한도 8k·16k에서 잘림 포함). 그림 1의 &quot;Reasoning&quot; 막대는 이 표의 <strong>16k 열 하나</strong>(0.092 대 0.146)입니다(막대에서 읽음).</li>
+</ul>
+<h3>4.4 그림 5: 64k 바늘 찾기</h3>
+<ul>
+<li>10개 길이 × 10개 깊이의 100칸이 <strong>모두 1.0</strong>입니다(래스터 이미지를 눈으로 확인). 칸당 시행 수가 없고 100번의 독립 시행이라면 정확도 Wilson 95% 하한이 96.3%입니다. 합성 단일 바늘 과제이고, <strong>같은 모델의 Full Attention 결과가 그림에 없습니다</strong>(NSA 한 장). 64k 안에서 Full Attention도 완벽했을 가능성은 이 그림으로 배제되지 않습니다.</li>
+</ul>
+<h3>4.5 손실 곡선 (그림 4, 7)</h3>
+<ul>
+<li>그림 4(27B, 한 쌍): 읽은 값으로 NSA가 Full보다 <strong>스텝 5k에서 −0.022, 58k에서 −0.014</strong> 낮습니다(곡선 절대값 오차 약 0.03, 차이는 같은 보정이라 상쇄). 한 번 실행이고 학습 토큰 수는 서론 260B, 본문 270B로 어긋납니다. Anthology 판은 &quot;marginally lower&quot;로 표현을 낮췄습니다. 희소 attention 모델의 학습 손실이 밀집 모델보다 낮다는 것은 흔치 않은 결과이므로 기준선 학습 조건(학습률, 배치, 커널 정밀도)이 같은지 독립 확인이 필요합니다.</li>
+<li>그림 7(3B, 스텝 29k 근처): Full 2.390, <strong>NSA 2.373(−0.017)</strong>, 보조 손실 학습 선택 2.396(+0.006), 휴리스틱 선택 2.402(+0.012). NSA와 대안의 차이(0.023–0.029)는 크지만, 대안과 Full의 차이(0.006, 0.012)는 시드 분산을 모르는 채로는 판단할 수 없습니다. 모두 한 번 실행입니다.</li>
+</ul>
+<h2>5. 27B·3B 파라미터 산술</h2>
+<p>§4.1의 설정으로 attention 파라미터를 세면 층당 Q 31.46M + K 1.97M + V 1.31M + O 20.97M = <strong>55.71M, 30층 1.671B</strong>입니다(gate MLP와 압축 MLP, 독립 K, V의 추가 투영은 미공개라 제외).</p>
+<ul>
+<li>전문가 폭 I(논문에 없음)를 총 27B에서 역산합니다. 29개 MoE 층 × (72 + 2)개 전문가 × 3 × 2560 × I + 1.671B = 27B(임베딩, 첫 층 밀집 MLP, 라우터는 0으로 둠)에서 <strong>I = 1,536.8 ≈ 1,536</strong>입니다. 딱 떨어지는 값이라 설정이 총 27B와 맞는다는 증거로 보지만(26.99B), I는 논문이 적지 않은 값이므로 <strong>이 분석의 추정</strong>입니다.</li>
+<li>이 I에서 층마다 활성 전문가 6 + 2 = 8개를 쓰면 <strong>활성 전문가 파라미터가 2.74B, attention을 더하면 4.41B</strong>(임베딩 제외)입니다. 활성이 3B이려면(attention 포함) I ≈ 746이어야 하고 그러면 총 파라미터는 약 14B입니다. 즉 <strong>총 27B와 활성 3B는 attention을 활성에 세면 서로 맞지 않습니다.</strong> &quot;활성 3B&quot;가 전문가 파라미터만 센 값(2.74B)에 가깝다고 해석하면 맞습니다(총 27B/활성 3B = 9배, 전문가 74/8 = 9.25배와 비슷). 활성 파라미터를 DeepSeek-V2 방식으로 어떻게 세는지 이 논문은 적지 않았습니다. 인용할 때 &quot;활성 약 3B(논문 표기)&quot;라고 쓰고 attention 포함 시 4.4B 안팎임을 단서로 붙입니다.</li>
+</ul>
+<h2>6. 식 9의 인덱스 규약 (확인 필요)</h2>
+<p>l ≠ l'일 때 선택 블록 점수 p_slc[j] = Σ_{m=0}^{l'/d−1} Σ_{n=0}^{l/d−1} p_cmp[(l'/d)·j − m − n] (식 9)입니다. 식 7(압축 블록 i가 토큰 id+1..id+l)과 식 12(선택 블록 j가 토큰 jl'+1..(j+1)l')로 정의를 그대로 따라 겹침을 세면(<code>nsa_checks.py</code>, l = 32, d = 16, l' = 64) 선택 블록 j와 겹치는 압축 블록은 i = 4j−1..4j+3이고 겹친 토큰 수/16의 가중치는 (1, 2, 2, 2, 1)입니다.</p>
+<ul>
+<li><strong>가중치 패턴 (1, 2, 2, 2, 1)은 식 9의 m + n 중복 횟수와 같지만 인덱스가 3칸 어긋납니다</strong>(식 9는 i = 4j−4..4j). 예: j = 0이면 식 9는 p_cmp[0] 하나(음수 인덱스 4개)이고 정의대로면 압축 블록 0–3이 겹칩니다.</li>
+<li>해석: 식 9의 인덱스를 &quot;블록의 끝 위치&quot; 등 다른 규약으로 읽으면 맞을 수 있고, 논문이 규약을 적지 않았습니다. 공개 구현(fla-org)은 l = l' = d인 식 9 불필요한 경우만 구현하므로(<code>04</code> D2) 구현으로 판정할 수 없습니다. 이 불일치는 <strong>표기 문제일 수 있고 판정은 보류</strong>합니다. 선택 블록의 인과성(미래 키가 점수에 들어가는지)에 영향이 있을 수 있어 인용·재구현 때 확인할 항목입니다.</li>
+</ul>
+<h2>7. 작은 텐서 결정적 검산 (<code>nsa_toy_check.py</code>)</h2>
+<p>길이 256, 차원 16, 질의 head 8, KV 그룹 2, l = l' = d = 16, n = 4, w = 32, 시드 0, numpy. 압축은 <strong>평균 풀링</strong>(공개 구현 방식, 논문의 MLP 아님). 학습·추론 없음.</p>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1 선택 가지를 gather로 계산한 값 = 같은 블록을 마스크로 연 밀집 attention</td>
+<td>최대 절대 오차 3.3e-16</td>
+</tr>
+<tr>
+<td>T2 선택 블록 수 n ≥ 블록 수이면 선택 가지 = 전체 causal attention</td>
+<td>최대 절대 오차 0</td>
+</tr>
+<tr>
+<td>T3 미래 토큰(K, V)을 바꿔도 위치 t = 100의 출력이 변하지 않음(세 가지 모두)</td>
+<td>변화 0. 대조로 과거 토큰(40번)을 바꾸면 0.167 변함</td>
+</tr>
+<tr>
+<td>T4 그룹 안 head 점수 합(식 10)이면 그룹이 읽는 블록은 4개. head별로 따로 고르면 합집합이 평균 2.1배(최대 2.75배)</td>
+<td>head가 독립인 무작위 입력이라 크기는 학습 모델에 해당하지 않음. 방향만 확인</td>
+</tr>
+<tr>
+<td>T5 t = 255에서 질의가 읽는 토큰 수</td>
+<td>압축 16 + 선택 64 + 윈도 32 = 112</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>의미: 선택 가지가 정의한 희소 패턴과 gather 구현이 같다는 것, 인과성이 지켜진다는 것, 식 10의 그룹 합산이 GQA 접근량 문제(§2.1)를 줄이는 방식이라는 것의 구조적 확인입니다. NSA의 성능이나 학습 가능성은 이 검산으로 확인되지 않습니다.</li>
+</ul>
+<h2>8. 하지 않은 것</h2>
+<ul>
+<li>사전학습·SFT·벤치마크 평가, Triton 커널 실행, 디코딩 지연 측정(GPU 필요).</li>
+<li>문항별 결과가 없어 McNemar·짝지음 부트스트랩은 하지 못했습니다. 저자가 공개한 결과 파일은 없습니다.</li>
+<li>평가 표본 수를 논문에서 확인하지 못했고 표준 크기로 대체했습니다(§4의 전제).</li>
+<li>스케일링 곡선 재적합은 해당 없음(한 규모).</li>
+</ul>
+<h2>9. 그림을 읽은 방법과 한계</h2>
+<ul>
+<li>그림 1, 4, 6, 7은 PDF 벡터에서 읽었습니다. 막대는 격자선 좌표로, 곡선은 눈금 글자 중심으로 환산했습니다(읽기 오차: 그림 6 앞쪽 약 1.5 ms, 뒤쪽 약 4 ms, 손실 곡선 절대값 약 0.03, 두 곡선의 차이는 상쇄). 그림 1의 점수 막대는 표 1, 2, 3 값과 0.001 안에서 같았습니다.</li>
+<li>그림 5는 래스터 이미지라 눈으로 확인했습니다(100칸 모두 같은 색).</li>
+<li>그림 6은 쌓은 막대의 높이로 NSA 합계를 구했습니다. 논문 표기 배수(2.1, 3.8, 6.3, 9.0, 1.1, 2.0, 3.4, 6.0)와 최대 0.05 차이이므로 읽기는 신뢰할 수 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증 (Native Sparse Attention)</h1>
+<h2>1. 대조 범위</h2>
+<ul>
+<li><strong>공식 코드는 공개되지 않았습니다.</strong> 논문 본문에 저장소 주소가 없고 <code>gh api repos/deepseek-ai/NSA</code>가 404입니다(2026-12-27). 따라서 &quot;하드웨어 정렬 커널&quot;과 학습 코드는 <strong>독립 확인이 불가능</strong>합니다.</li>
+<li>코드 대조는 <strong>공식이 아닌 제3자 구현</strong> <code>fla-org/native-sparse-attention</code>(MIT, Songlin Yang·Yu Zhang 저작, 별 1,036, 최종 커밋 <code>bd67af5</code>, 2025-03-19, <code>repo/fla_nsa/</code>)의 <code>ops/naive.py</code>(PyTorch 참조), <code>ops/parallel.py</code>(Triton 커널, 1,434줄), <code>modeling_nsa.py</code>, <code>configuration_nsa.py</code>를 <strong>정적으로 읽은 결과</strong>입니다. 실행하지 않았고 설치하지 않았습니다. 이 구현이 논문과 같다는 것은 &quot;논문 저자의 코드와 같다&quot;가 아닙니다. 코드가 논문과 다른 곳은 구현자의 선택이거나 논문이 적지 않은 세부를 채운 것으로 봐야 합니다.</li>
+<li>읽지 않은 것: <code>XunhaoLai/native-sparse-attention-triton</code>, <code>lucidrains/native-sparse-attention-pytorch</code>, <code>tilde-research/nsa-release</code>, 학습 스크립트(<code>train.py</code>)와 벤치마크.</li>
+</ul>
+<h2>2. 논문 ↔ 제3자 구현 대조 (D1–D9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>fla-org 구현</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td><strong>세 가지가 독립된 K, V를 가짐</strong>(§3.3.3, shortcut 방지)</td>
+<td><code>NativeSparseAttention</code>에 <code>k_proj</code>, <code>v_proj</code>가 하나뿐이고 압축·선택·윈도가 같은 k, v를 씀</td>
+<td><strong>다름.</strong> 논문의 독립 K, V 구성은 구현되지 않음. 따라서 논문의 NSA와 이 구현은 같은 모델이 아니고, KV 캐시도 논문 서술(<code>03</code> §2의 1.07배)보다 작음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>압축은 <strong>학습 MLP φ + 블록 안 위치 인코딩</strong>, 겹침 stride d &lt; l, l = 32, d = 16(식 7)</td>
+<td><code>compression()</code>은 <strong>평균 풀링</strong>(<code>mean_pooling</code>), 겹침 없음, 블록 크기 하나(기본 64)를 압축·선택에 공유(l = l' = d)</td>
+<td><strong>다름.</strong> 식 9(l ≠ l')는 구현되지 않아 <code>03</code> §6의 인덱스 의문을 구현으로 판정할 수 없음. 학습 가능한 압축의 이득은 이 구현으로는 재현 대상이 아님</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>선택 점수는 압축 attention의 softmax(식 8), GQA 그룹 합산(식 10), 상위 n 블록(식 11)</td>
+<td><code>naive_nsa_compression</code>이 <code>attn_cmp.softmax</code> 뒤 <code>view(B,H,G,T,C).sum(2)</code>로 그룹 합산, <code>topk(S)</code>. Triton 커널은 lse로 정규화한 p를 합산</td>
+<td><strong>일치</strong>(식 8, 10, 11)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>n = 16 중 <strong>초기 블록 1 + 지역 블록 2를 고정</strong>(§4.1)</td>
+<td>현재(지역) 블록의 점수를 1.0으로 두어 선택에 넣음(커널 <code>i_t // BS == o_c</code>). <strong>초기 블록 강제는 내가 읽은 범위에서 보이지 않음</strong>. <code>block_counts</code> 기본 16, <code>window_size</code> 기본 512</td>
+<td><strong>부분 일치.</strong> 지역 1블록만 고정이고 초기 블록·두 번째 지역 블록은 점수 경쟁(초기 블록은 대개 점수가 높겠지만 코드는 강제하지 않음). 논문 설정(1 + 2 고정)의 재현 아님</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>gate는 입력에서 <strong>MLP + sigmoid</strong>(§3.2)</td>
+<td><code>g_proj = Linear(hidden, 3·num_heads)</code> 뒤 <code>sigmoid</code>, 압축·선택·윈도 순서로 분리(은닉층 없음)</td>
+<td><strong>부분 일치.</strong> 층이 하나뿐인 선형 gate. 논문의 MLP 크기는 미공개</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>윈도 가지는 w = 512 최근 토큰</td>
+<td><code>flash_attn_func(..., causal=True, window_size=(w−1, 0))</code></td>
+<td><strong>일치</strong>(윈도 w토큰)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>d_q = d_k = 192, d_v = 128, GQA 4그룹 × 16 head</td>
+<td>커널은 K, V 차원을 따로 받음(<code>K ≤ 256</code>, K를 2의 거듭제곱으로 올림: 192 → 256). 설정 클래스는 <code>head_dim</code> 하나. 커널이 <code>q.shape[2] % (kv_heads × 16) == 0</code>을 요구</td>
+<td><strong>부분 일치.</strong> 그룹 크기 16 요구는 논문 설정(64/4 = 16)과 같고 §3.4의 &quot;그룹 안 head를 SRAM에 올림&quot;과 맞음. d_k = 192 패딩이 효율에 미치는 영향은 <code>03</code> §3의 &quot;FA2 Triton 28%&quot;와 관련 있을 수 있으나 확인하지 못함</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>압축 키는 위치 정보를 가진 학습 표현</td>
+<td>평균 풀링은 RoPE를 적용한 k에 대해 계산(<code>rotary</code> 뒤 <code>parallel_nsa</code>)</td>
+<td><strong>구현 선택.</strong> 평균 풀링된 RoPE 키는 블록 중간 위치로 회전한 것의 평균이라 위치 정보가 약해짐. 논문의 &quot;블록 안 위치 인코딩&quot;과 다름</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>디코딩은 압축 (s−l)/d + n·l' + w 토큰만 읽음(§5.2)</td>
+<td>저장소의 커널은 순전파·역전파(학습·prefill) 중심이고, 디코딩 전용 경로(압축 캐시의 증분 갱신, 질의 1개 커널)는 내가 읽은 범위에서 확인하지 못함</td>
+<td><strong>확인 불가.</strong> 이 구현으로는 논문의 디코딩 접근량 주장을 검증할 수 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>결론: 제3자 구현은 <strong>선택 로직(식 8, 10, 11)과 윈도, GQA 그룹 공유</strong>를 논문과 같게 구현하고, <strong>독립 K, V, 학습 MLP 압축, 고정 초기·지역 블록</strong>은 다르게(또는 단순하게) 구현했습니다. 따라서 이 구현의 결과로 논문 표 1·2의 수치를 판단할 수 없고, 논문 구조의 단순화 변형이 어느 정도 성능을 내는지는 확인되지 않았습니다.</li>
+<li><code>tests/test_nsa*.py</code>가 naive 구현과 커널의 일치를 점검하는 형태입니다(읽은 범위: 파일 존재, 실행하지 않음).</li>
+</ul>
+<h2>3. 주장 검증 (C1–C15)</h2>
+<p>판정은 <strong>확인</strong>(우리 재계산·대조로 맞음), <strong>부분</strong>, <strong>약함</strong>(증거가 단일 실행·표본 오차 안), <strong>수정</strong>(서술을 고쳐야 함), <strong>확인 불가</strong>입니다. 위치는 arXiv v2 기준입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>일반 벤치마크에서 Full과 같거나 낫다(9칸 중 7칸, 평균 0.456 대 0.443, 표 1, §4.3)</td>
+<td><strong>부분</strong></td>
+<td>평균 재계산 일치, 7칸 맞음. 동등 이상(비열등, 마진 0.01)은 지지(p = 0.001), &quot;더 낫다&quot;는 약함: 평균 차 +0.013의 95% 구간 [−0.002, +0.027](표준 크기 가정), Holm 뒤 유의한 칸은 BBH·DROP. 단일 실행(<code>03</code> §4.1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>LongBench 평균 0.469가 Full 0.437, Exact-Top 0.423보다 높다(표 2, §4.3)</td>
+<td><strong>부분</strong></td>
+<td>평균 재계산 일치. 차 +0.032의 95% 구간 <a href="%CF%81=0">+0.003, +0.060</a>. 부분집합별은 Holm 뒤 유의한 칸 없음. 21개 중 10개 부분집합만 보임, 단일 실행. 예산 2560의 단위가 다름(압축 토큰 포함, <code>03</code> §1, §4.2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>64k 바늘 찾기에서 모든 위치 정확도 1.0(그림 5, §4.3)</td>
+<td><strong>확인</strong>(단서)</td>
+<td>10 × 10칸 모두 1.0을 눈으로 확인. 단일 바늘·합성 과제·칸별 시행 수 미상, Full Attention 결과 없음(<code>03</code> §4.4)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>NSA-R이 AIME 24에서 Full-R보다 높다(표 3, §4.3)</td>
+<td><strong>약함</strong></td>
+<td>값은 k/480과 일치하나 문항 30개 수준에서 8k z = 1.06, 16k z = 0.65. 정확도 5–15%대, 생성 한도 8k·16k 잘림(<code>03</code> §4.3)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>64k에서 순전파 9.0배, 역전파 6.0배(그림 6, §5.1)</td>
+<td><strong>확인</strong>(조건 단서)</td>
+<td>막대에서 읽은 배수 9.05, 6.01. 순전파는 쌍 수 상한 9.17의 99%. 배치·층 수·정밀도·반복 수 미공개, 기준선이 Triton FA2(하드웨어 한계의 약 28% 가정), 공식 코드 없어 독립 측정 불가(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>64k 디코딩 11.6배(그림 1, 표 4, §5.2)</td>
+<td><strong>수정</strong>(인용 시 한정)</td>
+<td>산술은 정확히 맞음(65536/5632 = 11.636). 그러나 <strong>실측 지연이 아닌 접근량 비율</strong>(상한)이고, 종단 디코딩 속도가 아님(Amdahl: attention 비중 70–80%면 2.8–3.7배, <code>03</code> §1, §2). 논문에 디코딩 지연 측정 없음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>표 4의 접근량(2048, 2560, 3584, 5632)</td>
+<td><strong>확인</strong></td>
+<td>모든 칸이 s/16 + 1536과 일치(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>64k 디코딩에서 attention이 지연의 70–80%(§1)</td>
+<td><strong>확인 불가</strong>(조건부)</td>
+<td>배치 1이면 46%, B ≥ 3(가중치 6 GB 가정) 또는 B ≥ 25(54 GB)이면 70% 이상. 논문은 가정을 적지 않음(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>사후 희소화보다 native 학습이 낫다(표 2의 H2O·InfLLM·Quest·Exact-Top 대비, §4.3)</td>
+<td><strong>부분</strong></td>
+<td>방향은 일관(NSA가 네 기준선보다 +0.046~+0.166). 그러나 기준선은 <strong>학습 없이 Full 모델에 적용</strong>한 것이라 &quot;희소 구조로 학습&quot;과 &quot;다른 모델&quot;이 섞여 있고, 학습 때 희소화한 기준선(예: 같은 예산의 학습된 윈도·Quest 학습판)은 없음. 한 번 실행</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>학습 가능한 압축 기반 선택이 보조 손실·휴리스틱 선택보다 낫다(그림 7, §6.1)</td>
+<td><strong>약함</strong></td>
+<td>3B 한 번 실행, 스텝 29k에서 NSA 2.373 대 2.396, 2.402. 대안과 Full의 차(0.006, 0.012)는 시드 분산을 모르면 판정 불가(<code>03</code> §4.5)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>NSA의 사전학습 손실이 Full보다 낮다(그림 4, §4.1)</td>
+<td><strong>확인</strong>(단서)</td>
+<td>읽은 값 −0.014~−0.022. 한 번 실행, 학습 토큰 수(260B/270B) 불일치, Anthology는 &quot;marginally&quot;로 낮춤. &quot;잡음 attention을 걸러서&quot;라는 해석은 증거 없음(<code>03</code> §4.5)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>GQA·MQA와 호환되는 희소 선택(식 10, §2.1, §3.3.2)</td>
+<td><strong>확인</strong>(구조)</td>
+<td>그룹 합산이 같은 블록을 읽게 함(<code>03</code> §7 T4, 구현 D3 일치). 성능·속도 이득은 별개</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>27B 총, 3B 활성(§4.1)</td>
+<td><strong>부분</strong></td>
+<td>총 27B는 전문가 폭 1,536으로 맞음(추정). attention 포함 활성은 4.4B 안팎으로 3B와 맞지 않음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>하드웨어 정렬 커널이 Tensor Core·메모리 접근에서 효율적이다(§3.4)</td>
+<td><strong>확인 불가</strong>(공식 코드 없음)</td>
+<td>제3자 구현은 논문 구조를 단순화(D1, D2, D4)해 배수 검증에 쓸 수 없음</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>&quot;Full Attention 성능을 유지하며 학습·prefill·디코딩 모두 가속&quot;(결론)</td>
+<td><strong>부분</strong></td>
+<td>학습·prefill(그림 6)은 측정, 디코딩은 산술 상한만. 일반 벤치마크 동등 이상은 지지, 우월은 약함</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문 내부 불일치 (E1–E5)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>사전학습 토큰 수가 서론 <strong>260B</strong>, §4.1 <strong>270B</strong>(Anthology 판도 서론 260B, §3.1 270B)</td>
+<td>§1, §4.1</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>그림 1의 &quot;Decode 11.6×&quot;는 표 4의 기대값이고 그림 6의 &quot;Forward 9.0×, Backward 6.0×&quot;는 측정값인데 한 그림에 같은 형식으로 놓임</td>
+<td>그림 1, 표 4, 그림 6</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>식 9의 인덱스가 식 7, 12의 정의와 3칸 어긋남(규약 미기재, 판정 보류)</td>
+<td>식 9, <code>03</code> §6</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>&quot;활성 3B&quot;가 attention을 포함하면 4.4B 안팎</td>
+<td>§4.1, <code>03</code> §5</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>Anthology 판은 &quot;significant speedup&quot; 문구와 NSA-R 설명의 두 번째 이유를 삭제하고 손실 차이를 &quot;marginally&quot;로 낮춤(arXiv v2와 학회 판의 서술 차이)</td>
+<td><code>01</code> §0</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 증거 수준 요약 (인용할 때)</h2>
+<ul>
+<li><strong>근거가 강한 것</strong>: 표 4의 접근량 산술(정확히 재계산됨), 학습 속도 배수가 연산량 비율에 가까움(그림 6 읽은 값), 선택 로직의 구조(식 8, 10, 11)와 GQA 호환성(토이·제3자 구현으로 구조 확인).</li>
+<li><strong>근거가 중간인 것</strong>: 일반 벤치마크 비열등(표 1, 단일 실행·표준 크기 가정), LongBench 평균 우세(표 2, 평균 수준에서만 유의, 부분집합 10/21).</li>
+<li><strong>근거가 약한 것</strong>: AIME 향상(표 3, 문항 30개), 보조 손실·휴리스틱 선택 대비 우위(그림 7, 3B 단일 실행), 손실 곡선의 우위 해석.</li>
+<li><strong>독립 확인이 없는 것</strong>: 디코딩 지연(측정 없음), 하드웨어 정렬 커널 효율(공식 코드 없음), 논문 구조(독립 K, V, 학습 압축 MLP)의 효과(제3자 구현은 단순화).</li>
+</ul>
+</section></body></html>
