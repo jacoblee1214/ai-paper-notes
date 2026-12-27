@@ -1,0 +1,855 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MeanFlow 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>MeanFlow (arXiv:2505.13447) 분석 리포트</h1>
+<p class="meta">Mean Flows for One-step Generative Modeling · arXiv:2505.13447 v1 (2025-05-19, 최신) · NeurIPS 2025 구두 (nips.cc/virtual/2025/oral/115488, reading_list 14절 기록) · 공식 코드 있음 (GitHub Gsunshine/meanflow, JAX, MIT) · 분석일 2026-11-28 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>MeanFlow 항등식(식 6)과 JVP 형태(식 8)는 해석적 가우시안 혼합에서 정확합니다.</strong> 적분 오차 안에서 잔차가 RK4 4차 수렴을 따르고(N=128에서 최대 3.5e-6), DOP853 유한차분과 5.5e-7, 자동미분 야코비안과 2.7e-15가 일치합니다. 접선 (v,0,1)만 목표가 정확하고 나머지 셋은 상대 오차 51–113%입니다 (<code>03</code> §1).</li>
+<li><strong>v로 한 스텝 오일러는 데이터 평균 한 점을 냅니다.</strong> t=1에서 v(ε,1)=ε−E[x]이므로 출력 표준편차가 1e-16입니다. 정확한 u로는 다스텝 ODE와 같고, 오일러 한 스텝의 sliced W2는 모드 간격 R=0에서 6으로 가며 0.49에서 4.28로 커집니다 (<code>03</code> §2).</li>
+<li><strong>정확한 u는 목표의 고정점이지만 목표 반복은 수축이 아닙니다.</strong> 섭동 e에 대해 목표 오차는 정확히 −(t−r)De이고, 점별 수축비는 ω≳3에서 1을 넘어 ω에 비례해 커집니다. 안정성은 반경사 이차형식으로 설명되며 조건은 1−(t−r)∂ₜlog w&gt;0입니다. 논문 기본 표집기의 위반 확률은 7.5e-6입니다(이 저장소의 자체 유도, 함수 공간 가정) (<code>03</code> §3).</li>
+<li><strong>CFG 식은 맞고 표기 하나가 느슨합니다.</strong> 식 15·19·21은 확인되고, 각주 3과 식 14의 E_c는 사후 가중 p(c|z_t)여야 성립합니다 (<code>03</code> §5).</li>
+<li><strong>논문 표에 오탈자가 있습니다.</strong> 본문 SiT FID 2.15와 표 2의 2.06, 표 4의 M/2 파라미터 497.8M(계산 308.0M, 표 2는 308M), L/2 FLOPs 119.0G(계산 80.5G) (<code>03</code> §6).</li>
+<li><strong>절제 표는 시드 없는 단일 실행입니다.</strong> 학습 시드 FID 변동계수를 외부 문헌의 1–2%로 가정하면, r≠t 0%의 실패, 잘못된 접선, CFG 켜기, p=0의 불리함은 견고하고, 시간 조건 임베딩 순위, lognorm 매개변수 순위, κ 0.5–0.95 사이 순위는 구별되지 않습니다 (<code>03</code> §6.3).</li>
+<li><strong>코드는 핵심 식이 논문과 같습니다.</strong> 다만 라벨 제거 표본이 항상 r=t로 겹치고(D3), 공유 설정이 논문의 절제 기본값이 아니며(D6), CFG 목표가 학습 스텝당 순전파를 더하고(D5, 추정 +67%), 2-NFE 일정이 없습니다(D9) (<code>04</code>).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 논문 수치 재현은 불가능합니다.</strong> XL/2 3.43은 1.2M iter, 676M, TPU 규모이고 설정 파일도 없습니다. 공식 저장소의 설정은 B/4 하나입니다.</li>
+<li><strong>해석적 검산은 CPU로 끝냈습니다.</strong> 학습, 설치, 다운로드, 공식 코드 실행은 하지 않았습니다.</li>
+<li><strong>공식 B/4 체크포인트 평가는 조건부로 가능합니다.</strong> JAX 설치와 체크포인트, FID 통계, VAE 다운로드 승인이 필요하고 크기는 미확인입니다 (<code>04</code> §3).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Mean Flows for One-step Generative Modeling (arXiv:2505.13447)</h1>
+<p>Geng, Deng, Bai, Kolter, He (CMU, MIT). arXiv v1(2025-05-19, 최신판이며 다른 판 없음, 댓글 &quot;Tech report&quot;). 학회는 NeurIPS 2025 구두(<code>reading_list.md</code> 14절의 nips.cc/virtual/2025/oral/115488 기록). 공식 코드는 JAX 구현이 있습니다(<code>04</code> 참고). 인용 위치는 v1 PDF의 식·표 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>Flow Matching과 diffusion은 반복 샘플링이 필요하고, 한 스텝 방법(consistency 계열)은 &quot;네트워크 출력의 일관성&quot;이라는 성질을 학습 제약으로 얹어서 이산화 커리큘럼 같은 장치가 필요합니다(§1). 저자들은 네트워크의 성질이 아니라 <strong>정답 장(ground-truth field) 자체</strong>에서 학습 목표를 이끌어 내려고 합니다. 한 스텝 생성이 어려운 이유는 주변 속도장 <code>v(z_t,t)</code>가 직선 조건부 경로에서도 휘어진 궤적을 만들기 때문이라고 설명합니다(§3, 그림 2).</p>
+<h2>2. 방법</h2>
+<h3>2.1 평균 속도와 MeanFlow 항등식 (§4.1)</h3>
+<ul>
+<li>평균 속도: <code>u(z_t,r,t)\triangleq \frac{1}{t-r}\int_r^t v(z_\tau,\tau)\,d\tau</code> (식 3). 경계 <code>r\to t</code>에서 <code>u=v</code>, 일관성 <code>(t-r)u(z_t,r,t)=(s-r)u(z_s,r,s)+(t-s)u(z_t,s,t)</code>.</li>
+<li>양변에 <code>(t-r)</code>을 곱한 식 4를 <code>t</code>로 미분하면(곱 규칙과 미적분학의 기본 정리, <code>r</code>은 <code>t</code>와 독립) 식 5, 정리하면 <strong>MeanFlow 항등식</strong> (식 6): <code>u=v-(t-r)\frac{d}{dt}u</code>. 부록 B.3이 식 6 ⇒ 식 4(충분성)를 보입니다. <code>S=(t-r)u</code>로 두면 <code>S|_{t=r}=0</code>이 자동으로 성립해 적분 상수가 상쇄됩니다.</li>
+<li>전미분은 <code>\frac{d}{dt}u=v\,\partial_z u+\partial_r u\cdot 0+\partial_t u</code> (식 7, 8). 즉 <code>[v,0,1]</code> 방향의 <strong>JVP</strong>입니다(<code>torch.func.jvp</code>, <code>jax.jvp</code>).</li>
+</ul>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">그림: 논문 그림 3 (평균 속도 장의 도식). © 저자, CC BY 4.0, 출처 arXiv:2505.13447.</p>
+<h3>2.2 학습 (§4.1, 알고리즘 1)</h3>
+<ul>
+<li>손실 <code>L=\mathbb{E}\|u_\theta(z_t,r,t)-\mathrm{sg}(u_{tgt})\|^2</code> (식 9), <code>u_{tgt}=v-(t-r)(v\,\partial_z u_\theta+\partial_t u_\theta)</code> (식 10). 실제로는 주변 속도 <code>v</code> 대신 표본 조건부 속도 <code>v_t=\epsilon-x</code>를 씁니다(식 11). stop-gradient로 JVP를 상수 취급해 이중 역전파를 피합니다.</li>
+<li><code>r=t</code>이면 두 번째 항이 사라져 Flow Matching과 같아집니다. 부록 B.4: JVP 오버헤드는 B/4 JAX, v4-8 TPU에서 0.045 → 0.052 s/iter(약 16%).</li>
+</ul>
+<h3>2.3 샘플링 (식 12, 알고리즘 2)</h3>
+<p><code>z_r=z_t-(t-r)u(z_t,r,t)</code>. 한 스텝이면 <code>z_0=z_1-u(z_1,0,1)</code>, <code>z_1=\epsilon</code>.</p>
+<h3>2.4 CFG (§4.2, 식 13–19, 부록 B.1 식 20–21)</h3>
+<ul>
+<li>안내 장 <code>v^{cfg}(z_t,t|c)=\omega v(z_t,t|c)+(1-\omega)v(z_t,t)</code> (식 13). 이 장의 평균 속도 <code>u^{cfg}</code>가 식 15(항등식)를 만족. 식 16: <code>v^{cfg}(z_t,t|c)=\omega v(z_t,t|c)+(1-\omega)u^{cfg}(z_t,t,t)</code>.</li>
+<li>학습 목표는 식 10에서 <code>v_t</code>를 <code>\tilde v_t=\omega v_t+(1-\omega)u^{cfg}_\theta(z_t,t,t)</code>로 바꾼 것(식 17–19, 접선도 <code>\tilde v_t</code>). 클래스 조건은 10% 확률로 버립니다. 샘플링 때는 안내가 이미 <code>u^{cfg}_\theta</code>에 들어 있으므로 <strong>1 NFE</strong>입니다.</li>
+<li>부록 B.1: 목표에 클래스 조건 출력도 섞는 <code>\kappa</code> 항(식 20, 21). 유효 안내 세기 <code>\omega'=\omega/(1-\kappa)</code>.</li>
+</ul>
+<h3>2.5 설계 결정 (§4.3)</h3>
+<ul>
+<li>손실 지표: 적응 가중 <code>w=1/(\|\Delta\|^2+c)^p</code>, <code>p=1-\gamma</code> (식 22). <code>p=0</code>이 제곱 L2, <code>p=0.5</code>는 Pseudo-Huber와 비슷.</li>
+<li><code>(r,t)</code> 표집: 두 값을 독립으로 뽑아 큰 쪽을 <code>t</code>, 작은 쪽을 <code>r</code>로 하고 일정 비율은 <code>r=t</code>로 설정. 균일 또는 로짓 정규. 기본은 lognorm(−0.4, 1.0), <code>r\ne t</code> 비율 25%(표 4).</li>
+<li>시간 조건: <code>(t,t-r)</code> 위치 임베딩이 기본(표 1c).</li>
+</ul>
+<h2>3. 실험 설정</h2>
+<p>ImageNet 256×256, VAE 잠재 32×32×4, DiT 구조(adaLN-Zero, 표 4). 절제는 ViT-B/4, 80 에폭(400K iter), 1-NFE FID-50K. 본 실험은 B/2, M/2, L/2, XL/2를 240 에폭, XL/2+는 1000 에폭(CFG 구간 [0.3, 0.8] 등 다른 설정). 배치 256, Adam(0.9, 0.95), lr 1e-4 상수, EMA 0.9999. CIFAR-10은 U-Net ~55M, 800K iter, 사전조건자 없음.</p>
+<h2>4. 실험 결과 (논문 표 위치)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1-NFE FID 3.43 (XL/2)</td>
+<td>표 2 좌, 그림 1·4</td>
+<td>676M, 240 에폭. Shortcut-XL/2 10.60, iCT-XL/2 34.24</td>
+</tr>
+<tr>
+<td>2-NFE FID 2.93(XL/2), 2.20(XL/2+)</td>
+<td>표 2 좌</td>
+<td>2.20은 1000 에폭과 다른 설정. 본문은 DiT 2.27, SiT 2.15와 &quot;비슷&quot;하다고 씀</td>
+</tr>
+<tr>
+<td>크기 확장</td>
+<td>그림 4, 표 2</td>
+<td>B/2 6.17, M/2 5.01, L/2 3.84, XL/2 3.43 (1-NFE, 240 에폭)</td>
+</tr>
+<tr>
+<td><code>r\ne t</code> 비율</td>
+<td>표 1a</td>
+<td>0% 328.91, 25% 61.06, 50% 63.14, 100% 67.32</td>
+</tr>
+<tr>
+<td>JVP 접선</td>
+<td>표 1b</td>
+<td>(v,0,1) 61.06, (v,0,0) 268.06, (v,1,0) 329.22, (v,1,1) 137.96</td>
+</tr>
+<tr>
+<td>시간 조건</td>
+<td>표 1c</td>
+<td>(t,r) 61.75, (t,t−r) 61.06, (t,r,t−r) 63.98, t−r만 63.13</td>
+</tr>
+<tr>
+<td>시간 표집기</td>
+<td>표 1d</td>
+<td>균일 65.90, lognorm(−0.4,1.0) 61.06 등</td>
+</tr>
+<tr>
+<td>손실 p</td>
+<td>표 1e</td>
+<td>0: 79.75, 0.5: 63.98, 1.0: 61.06, 1.5: 66.57, 2.0: 69.19</td>
+</tr>
+<tr>
+<td>CFG ω</td>
+<td>표 1f</td>
+<td>1.0: 61.06, 1.5: 33.33, 2.0: 20.15, 3.0: 15.53, 5.0: 20.75</td>
+</tr>
+<tr>
+<td>κ 혼합</td>
+<td>표 5</td>
+<td>κ=0: 20.15, 0.5: 19.15, 0.8: 19.10, 0.9: 18.63, 0.95: 19.17</td>
+</tr>
+<tr>
+<td>CIFAR-10 1-NFE</td>
+<td>표 3</td>
+<td>MeanFlow 2.92 (iCT 2.83, ECT 3.60, sCT 2.97, IMM 3.20)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계와 주의 (논문이 쓴 것, 읽다가 눈에 띈 것)</h2>
+<ul>
+<li>논문이 직접 쓴 한계는 없고, 결론 절은 물리 시뮬레이션과의 연결만 언급합니다(§6).</li>
+<li>모든 표가 학습 한 번의 결과이고 시드·신뢰구간이 없습니다(<code>03</code> §5).</li>
+<li>본문 §5.2는 SiT FID를 2.15라 쓰는데 표 2 오른쪽은 SiT-XL/2 2.06입니다. 표 4의 M/2 파라미터 497.8M과 L/2 FLOPs 119.0 G는 구조에서 계산한 값과 다릅니다(<code>03</code> §6.2).</li>
+<li>2-NFE 2.20(XL/2+)은 1000 에폭, 다른 CFG 구간으로 학습한 모델이고, 같은 240 에폭 XL/2는 2.93입니다.</li>
+<li>1-NFE 모델 한 번의 평가가 FID-50K이고, 사용한 FID 구현과 비교 대상 표의 구현이 같은지는 논문이 말하지 않습니다.</li>
+<li>안정성 주장(&quot;더 견고하고 안정적인 학습&quot;, §1)에는 학습 곡선이나 시드 비교가 없습니다.</li>
+<li>판: v1 하나. 이후 개선 논문(<code>02</code>)이 있습니다.
+<img src="figures/paper_fig4.png" alt="paper_fig4.png" /></li>
+</ul>
+<p class="cap">그림: 논문 그림 4 (크기별 1-NFE FID). © 저자, CC BY 4.0, 출처 arXiv:2505.13447. 점 4개, 각 한 번의 실행(`03` §6.4).</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 계보 (논문이 스스로 쓰는 위치, §2와 §4.1 &quot;Relation to Prior Work&quot;)</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표 문헌 (논문 번호)</th>
+<th>MeanFlow와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>diffusion, score, probability-flow ODE</td>
+<td>DDPM [19], score SDE [45], EDM [22]</td>
+<td>속도장 <code>v</code>가 정의되는 바탕. 반복 샘플링</td>
+</tr>
+<tr>
+<td>Flow Matching, rectified flow, stochastic interpolant</td>
+<td>[28], [30], [1, 2]</td>
+<td>식 1–2, 선형 경로 <code>z_t=(1-t)x+t\epsilon</code>, 조건부 속도 <code>\epsilon-x</code>. <code>r=t</code>이면 MeanFlow = Flow Matching</td>
+</tr>
+<tr>
+<td>증류 기반 적은 스텝</td>
+<td>[39, 14, 41], score 증류 [32, 50, 53]</td>
+<td>선행 모델이 필요. MeanFlow는 &quot;from scratch&quot;</td>
+</tr>
+<tr>
+<td>Consistency 계열</td>
+<td>CM [46], iCT [43], ECT [15], sCT [31], 일관성 흐름 매칭 [49]</td>
+<td>경로를 데이터 쪽에 고정(<code>r\equiv0</code>), 시간 변수 하나. 네트워크 출력 성질을 제약. MeanFlow는 이 위에서 <code>(r,t)</code> 두 변수로 일반화한 장을 학습</td>
+</tr>
+<tr>
+<td>두 시간 변수 모델</td>
+<td>Flow Map Matching [3], Consistency Trajectory Models [23], Shortcut [13], IMM [52]</td>
+<td>Flow map은 변위(displacement), MeanFlow는 변위/시간 간격. Shortcut과 IMM은 별도 자기 일관성 제약을 추가</td>
+</tr>
+<tr>
+<td>구성 요소 출처</td>
+<td>로짓 정규 시간 표집 [11, SD3], DiT 구조 [34], 적응 손실 가중 [15], CFG [18], VAE 잠재 [37]</td>
+<td>대부분 기존 부품</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 차이(논문 주장): 항등식(식 6)은 <code>v</code>와 <code>u</code> 두 <strong>장 사이</strong>의 관계이고 네트워크와 무관하다. 그래서 목표가 네트워크에 독립이라고 말합니다. 우리의 검산(<code>03</code> §1)은 이 항등식과 JVP 형태가 맞음을 해석적 장에서 확인했습니다.</p>
+<h2>2. 이후 연구 (원문 미확인, 검색 결과와 공식 README의 제목 수준)</h2>
+<ul>
+<li><strong>AlphaFlow</strong> (arXiv:2510.20771, ICLR 2026 포스터, iclr.cc와 proceedings.iclr.cc 검색 결과 확인): MeanFlow 목적을 궤적 flow matching과 궤적 일관성으로 나누고 두 항의 그래디언트가 음의 상관이라고 분석, 둘을 잇는 커리큘럼을 제안. 검색 결과의 초록은 XL/2+에서 1-step 2.58, 2-step 2.15를 보고한다고 함. 이 분석에서 본문을 읽지 않음. MeanFlow의 &quot;커리큘럼이 필요 없다&quot;는 주장에 대한 직접적인 후속 반론 후보입니다.</li>
+<li><strong>Decoupled MeanFlow</strong> (arXiv:2510.24474, <code>reading_list.md</code>에 ICLR 2026 △): 학습된 flow 모델을 flow map으로 바꿔 1–2 스텝 생성.</li>
+<li><strong>iMF</strong>(improved MeanFlow, arXiv:2512.02012)와 <strong>pMF</strong>(pixel MeanFlow, arXiv:2601.22158): 공식 저장소 README의 갱신 로그에서만 확인(원문 미확인).</li>
+<li><strong>On Variance Reduction in Learning Mean Flows</strong> (arXiv:2605.09235): 검색 결과 제목만 확인(원문 미확인).</li>
+<li><strong>The FID Lottery</strong> (arXiv:2606.20536): SiT ImageNet 256 수백 개를 학습 시드·샘플링 시드로 나눠 FID를 무작위 변수로 본 연구. 검색 결과 요약에서 학습 시드 변화가 샘플링 시드 변화의 약 3.2배 크고 FID 변동계수가 약 1–2%라고 함(원문 미확인, <code>03</code> §5에서 가정으로만 사용).</li>
+</ul>
+<h2>3. 이 저장소와 이웃 저장소의 관련 분석</h2>
+<ul>
+<li><code>../sd3_rectified_flow/</code>: 로짓 정규 시간 표집과 rectified flow. MeanFlow의 <code>(r,t)</code> 표집이 이 표집기를 빌려 쓰며(<code>03</code> §4), 이 분석에서 <code>r=t</code> 표본의 <code>t</code> 분포가 &quot;두 번 뽑은 값의 최대&quot;가 되는 효과를 계산했습니다.</li>
+<li><code>../ddpm/</code>, <code>../score_sde/</code>, <code>../ddim/</code>, <code>../classifier_free_guidance/</code>: 속도장·확률 흐름 ODE·CFG의 출처.</li>
+<li><code>../transfusion/</code>: 같은 축(생성)의 이웃. Transfusion은 diffusion 손실로 이미지를 생성하므로, 샘플링 스텝 수가 병목일 때 MeanFlow가 대안이 되는지는 비교한 적이 없습니다.</li>
+</ul>
+<h2>4. GitHub와 자료 표 (<code>gh api</code>, 2026-11-28 조회)</h2>
+<table>
+<thead>
+<tr>
+<th>저장소</th>
+<th>성격</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Gsunshine/meanflow</code></td>
+<td><strong>공식</strong>, JAX, TPU에서 작성·검증</td>
+<td>MIT</td>
+<td>628</td>
+<td>2026-03-13</td>
+<td>2.5 MB</td>
+<td><code>repo/</code>에 얕게 clone (커밋 <code>d70cb55</code>), 정적으로만 읽음. 가중치는 README의 B/4 체크포인트(Google Drive)만</td>
+</tr>
+<tr>
+<td><code>Gsunshine/py-meanflow</code></td>
+<td>공식 저자의 PyTorch, CIFAR-10</td>
+<td>NOASSERTION</td>
+<td>370</td>
+<td>2025-07-30</td>
+<td>2.8 MB</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td><code>haidog-yaqub/MeanFlow</code></td>
+<td>비공식 PyTorch, iMF 포함</td>
+<td>MIT</td>
+<td>1,221</td>
+<td>2026-10-28</td>
+<td>23.8 MB</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td><code>zhuyu-cs/MeanFlow</code></td>
+<td>비공식 PyTorch, ImageNet·CIFAR-10</td>
+<td>MIT</td>
+<td>522</td>
+<td>2026-04-20</td>
+<td>31.5 MB</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td><code>Lyy-iiis/imeanflow</code>, <code>Lyy-iiis/pMF</code></td>
+<td>iMF, pMF의 JAX·PyTorch</td>
+<td>README 링크만</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>조회하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>공식 저장소 README의 &quot;expected FID 11.4&quot;는 제공된 MF-B/4 체크포인트의 평가 값입니다. 논문에는 해당 수치가 없고, 이 체크포인트를 어떤 설정으로 학습했는지도 적혀 있지 않습니다(저장소의 <code>run_b4.yml</code>은 240 에폭, 기본 ω=1.0, κ=0.5로 유효 안내 2.0이지만, 체크포인트가 이 설정인지는 확인할 수 없음).</p>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>이 문서의 모든 수치는 <code>analysis/*.py</code>가 만든 <code>*_results.json</code>의 값입니다. <strong>모델 학습, 가중치·데이터 받기, 공식 코드 실행, API 호출은 하지 않았습니다.</strong> 속도장은 가우시안 혼합의 닫힌 식이고, 네트워크 자리에는 고정한 무작위 함수나 정확한 해를 넣었습니다(CPU, float64, 메모리 상한 4 GB로 감시하고 가장 큰 실행의 최대 사용량은 1.1 GB).</p>
+<h2>0. 설정</h2>
+<ul>
+<li>데이터 <code>x\sim\sum_k\pi_k\mathcal N(m_k,s^2I)</code>, 사전 분포 <code>\epsilon\sim\mathcal N(0,I)</code>, 경로 <code>z_t=(1-t)x+t\epsilon</code> (논문 기본 <code>a_t=1-t</code>, <code>b_t=t</code>).</li>
+<li>성분 <code>k</code>에서 <code>z_t\sim\mathcal N((1-t)m_k,\sigma_t^2I)</code>, <code>\sigma_t^2=(1-t)^2s^2+t^2</code>. 사후 평균으로 성분별 속도 <code>v_k(z,t)=\frac{t-(1-t)s^2}{\sigma_t^2}(z-(1-t)m_k)-m_k</code>, 혼합 <code>v=\sum_k w_k(z,t)v_k</code> (<code>w_k\propto\pi_k\mathcal N(z;(1-t)m_k,\sigma_t^2I)</code>). 클래스 조건 <code>v(z,t|c)=v_c</code> (<code>mf_exact.py</code>).</li>
+<li>정확한 평균 속도: (a) 단일 가우시안은 유량 맵이 닫힌 식 <code>z_r=(1-r)m+\frac{\sigma_r}{\sigma_t}(z_t-(1-t)m)</code>. 이것으로 적분기를 검증: RK4(64 스텝) 최대 오차 1.2e-9, DOP853(rtol=atol=1e-13) 3.3e-13. (b) 혼합은 DOP853으로 <code>z_t\to z_r</code>를 적분해 <code>u=(z_t-z_r)/(t-r)</code>. (c) <code>torch.func.jvp</code>를 쓰려고 <code>u</code>를 RK4 스텝 평균으로 쓴 미분 가능한 구현: <code>u=\frac1N\sum_j\varphi_j</code> (<code>\varphi_j</code>는 스텝 <code>j</code>의 RK4 가중 속도). <code>r=t</code>에서도 0/0 없이 <code>v</code>가 됩니다.</li>
+<li>기본 혼합은 <code>d=2</code>, 성분 3개를 반지름 3의 정삼각형에 놓고 <code>s=0.5</code> (<code>identity_check.py</code> 등의 <code>gm</code>). 시드는 스크립트마다 고정(0, 1, 3, 5).</li>
+</ul>
+<h2>1. 식 유도 검산 (<code>identity_check.py</code>, <code>identity_results.json</code>)</h2>
+<h3>1.1 식 4 → 식 6</h3>
+<p>식 4 <code>(t-r)u=\int_r^tv(z_\tau,\tau)d\tau</code>를 <code>z_t</code>가 흐름을 따라 움직이는 방향으로 <code>t</code>에서 미분합니다. 좌변은 곱 규칙으로 <code>u+(t-r)\frac{d}{dt}u</code>, 우변은 적분 상한에 대한 기본 정리로 <code>v(z_t,t)</code>입니다. 여기서 <code>z_\tau</code>는 <code>(z_t,t)</code>를 지나는 같은 궤적 위의 점이라 상한이 움직일 때 적분 경로도 같은 궤적입니다. 정리하면 식 6, <code>\frac{d}{dt}u=\frac{v-u}{t-r}</code>.</p>
+<p><strong>수치.</strong> <code>u</code>를 RK4 <code>N</code> 스텝으로 계산해 JVP(접선 <code>(v,0,1)</code>)를 하고 <code>\frac{v-u}{t-r}</code>와 비교했습니다(표본 128개). 최대 잔차는 RK4의 4차 수렴을 그대로 따릅니다(그림 <code>own_identity.png</code> 왼쪽):</p>
+<table>
+<thead>
+<tr>
+<th><code>(r,t)</code></th>
+<th>N=8</th>
+<th>N=32</th>
+<th>N=128</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(0.0, 1.0)</td>
+<td>2.0e-1</td>
+<td>6.5e-4</td>
+<td>3.5e-6</td>
+</tr>
+<tr>
+<td>(0.2, 0.7)</td>
+<td>3.9e-2</td>
+<td>3.5e-4</td>
+<td>1.6e-6</td>
+</tr>
+<tr>
+<td>(0.5, 0.9)</td>
+<td>4.9e-3</td>
+<td>2.5e-5</td>
+<td>1.0e-7</td>
+</tr>
+<tr>
+<td>(0.1, 0.3)</td>
+<td>4.1e-5</td>
+<td>1.8e-7</td>
+<td>6.9e-10</td>
+</tr>
+</tbody>
+</table>
+<p>잔차는 적분기 오차의 크기이고 항등식이 틀렸다는 신호가 아닙니다. 적분기와 무관한 독립 확인으로, DOP853 궤적 위에서 <code>u(z_{t\pm\delta},r,t\pm\delta)</code>의 중심 유한차분(<code>\delta=10^{-4}</code>)을 식 6의 우변과 비교하면 최대 차이가 5.5e-7 (<code>r=0.2</code>, <code>t=0.7</code>), 1.4e-6 (<code>r=0.1</code>, <code>t=0.5</code>)입니다(표본 24개, 유한차분 오차 <code>O(\delta^2)</code>와 같은 규모). 대조로 <code>|\frac{d}{dt}u|</code>의 전형적 크기는 2.3과 1.1입니다.</p>
+<h3>1.2 식 7, 8: 전미분은 접선 <code>(v,0,1)</code>의 JVP</h3>
+<p><code>u</code>가 <code>(z,r,t)</code>의 함수이고 <code>z_t</code>는 <code>\dot z=v</code>, <code>r</code>은 <code>t</code>와 독립이므로 <code>\frac{d}{dt}u=\partial_zu\,v+\partial_ru\cdot0+\partial_tu\cdot1</code>. 이것은 야코비안 <code>[\partial_zu,\partial_ru,\partial_tu]</code>과 접선 <code>[v,0,1]</code>의 곱입니다. <code>torch.func.jvp</code>의 결과와 자동미분 야코비안으로 직접 전개한 <code>\partial_zu\,v+\partial_tu</code>의 최대 차이는 2.7e-15입니다(표본 16개).</p>
+<h3>1.3 <code>r=t</code> 경계와 반군(일관성)</h3>
+<ul>
+<li><code>r=t</code>: <code>|u-v|</code> 최대 8.9e-16 (표본 64개). 이때 목표 <code>u_{tgt}=v-(t-r)(\cdot)=v</code>라서 Flow Matching과 같습니다(식 11 아래 서술과 일치).</li>
+<li>반군: <code>r=0.1</code>, <code>s=0.45</code>, <code>t=0.9</code>에서 <code>(t-r)u(z_t,r,t)</code>와 <code>(s-r)u(z_s,r,s)+(t-s)u(z_t,s,t)</code> (<code>z_s</code>는 같은 궤적의 점)의 최대 차이 1.6e-13 (크기 1.2). 논문의 &quot;적분의 가법성&quot; 설명과 일치합니다.</li>
+</ul>
+<h3>1.4 <code>r</code> 방향 항등식 (논문에 없는 추가 관계)</h3>
+<p><code>(t-r)u=\int_r^tv</code>를 <code>r</code>로 미분하면 <code>-u+(t-r)\partial_ru=-v(z_r,r)</code>, 즉 <code>\partial_ru=\frac{u-v(z_r,r)}{t-r}</code> (<code>z_t</code> 고정, <code>z_r=z_t-(t-r)u</code>). 접선 <code>(0,1,0)</code>의 JVP와 비교한 최대 차이 4.4e-6 (RK4 N=128, 크기 0.97). 이것은 표 1b에서 접선 <code>r</code>-성분을 1로 두는 변형이 왜 틀린 목표를 주는지의 해석적 원인입니다. 정확한 목표는 <code>\partial_ru</code> 항이 없는 <code>(v,0,1)</code>뿐입니다.</p>
+<h3>1.5 표 1b의 접선 변형 (해석적 대응)</h3>
+<p>정확한 <code>u</code>를 네트워크 자리에 두고 <code>u_{tgt}=v-(t-r)\mathrm{JVP}</code>를 네 접선으로 계산한 뒤 <code>u</code>와의 RMS 오차를 쟀습니다 (<code>(r,t)=(0.1,0.9)</code>, 표본 512개, <code>\mathrm{rms}(u)=1.55</code>):</p>
+<table>
+<thead>
+<tr>
+<th>접선</th>
+<th>목표 RMS 오차</th>
+<th>표 1b FID</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>(v,0,1)</code></td>
+<td>4.2e-6 (RK4 오차)</td>
+<td>61.06</td>
+</tr>
+<tr>
+<td><code>(v,0,0)</code></td>
+<td>1.76</td>
+<td>268.06</td>
+</tr>
+<tr>
+<td><code>(v,1,0)</code></td>
+<td>1.31</td>
+<td>329.22</td>
+</tr>
+<tr>
+<td><code>(v,1,1)</code></td>
+<td>0.79</td>
+<td>137.96</td>
+</tr>
+</tbody>
+</table>
+<p><strong>맞는 것:</strong> 올바른 접선만 목표가 정확하다. <strong>맞지 않는 것:</strong> 잘못된 세 접선 사이의 FID 순서(329 &gt; 268 &gt; 138)는 이 목표 오차 크기(1.31 &lt; 1.76, 0.79)로 설명되지 않습니다. 이 해석적 오차는 학습 거동을 예측하는 값이 아닙니다.</p>
+<p><img src="figures/own_identity.png" alt="own_identity.png" /></p>
+<p class="cap">그래프: 우리가 그린 항등식 잔차의 RK4 스텝 수 수렴(왼쪽)과 접선 변형별 목표 오차(오른쪽).</p>
+<h2>2. 한 스텝 샘플링: 정확한 <code>u</code> 대 <code>v</code>로 오일러 (<code>onestep_check.py</code>)</h2>
+<p>세팅: 평균 간격 <code>R\in\{0,1,2,3,4,6\}</code>의 성분 3개(반지름 <code>R</code> 정삼각형), <code>s=0.5</code>, <code>\epsilon</code> 2000개(시드 1). 기준 해 <code>x_{ref}</code>는 DOP853으로 <code>t=1\to0</code> 적분.</p>
+<ul>
+<li><strong>정확한 <code>u</code>로 <code>z_0=z_1-u(z_1,0,1)</code>은 다스텝 ODE 해와 같습니다.</strong> <code>u</code>를 <code>(z_1-z_0)/1</code>로 정의하면 동어반복이라 DOP 버전은 오차 0입니다. 비자명한 확인은 RK4(<code>N=64</code>)로 <code>u</code>를 계산한 경우로, 최대 오차 <code>R\le1</code>에서 1e-8 아래, <code>R=3</code>에서 5.7e-5, <code>R=6</code>에서 4.0e-4입니다. 즉 한 스텝은 <strong>정확한 <code>u</code>를 알 때만</strong> 정확하고, 어려움은 <code>u(z_1,0,1)</code> (잡음→데이터 전체 사상)을 배우는 쪽으로 옮겨 갑니다.</li>
+<li><strong><code>v</code>로 한 스텝 오일러는 데이터 평균 한 점을 냅니다.</strong> <code>t=1</code>에서 <code>z_1=\epsilon</code>은 <code>x</code>와 독립이므로 <code>v(\epsilon,1)=\epsilon-\mathbb E[x]</code>, 따라서 <code>z_0=\mathbb E[x]</code>로 모든 표본이 같은 점입니다. 출력 표준편차 8e-17–2e-16, 데이터 평균과의 최대 차이 9e-16으로 확인(6개 <code>R</code> 모두).</li>
+<li><strong>스텝 수와 휘어짐.</strong> sliced Wasserstein-2 (투영 200개, 대 정확 ODE 해, 표본 2000개, 같은 크기의 데이터 두 표본 사이 기준선은 <code>R\le1</code>에서 0.03, <code>R\ge2</code>에서 0.08–0.44):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th><code>R</code></th>
+<th>오일러 1</th>
+<th>2</th>
+<th>8</th>
+<th>64</th>
+<th>점별 RMS 오차(1스텝)</th>
+<th>직진도 <code>S</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>0.49</td>
+<td>0.30</td>
+<td>0.084</td>
+<td>0.011</td>
+<td>0.70</td>
+<td>0.41</td>
+</tr>
+<tr>
+<td>1</td>
+<td>0.87</td>
+<td>0.41</td>
+<td>0.110</td>
+<td>0.014</td>
+<td>1.23</td>
+<td>0.75</td>
+</tr>
+<tr>
+<td>2</td>
+<td>1.51</td>
+<td>0.57</td>
+<td>0.143</td>
+<td>0.019</td>
+<td>2.13</td>
+<td>1.39</td>
+</tr>
+<tr>
+<td>3</td>
+<td>2.18</td>
+<td>0.75</td>
+<td>0.179</td>
+<td>0.023</td>
+<td>3.09</td>
+<td>2.14</td>
+</tr>
+<tr>
+<td>4</td>
+<td>2.88</td>
+<td>0.93</td>
+<td>0.213</td>
+<td>0.027</td>
+<td>4.07</td>
+<td>2.93</td>
+</tr>
+<tr>
+<td>6</td>
+<td>4.28</td>
+<td>1.26</td>
+<td>0.282</td>
+<td>0.035</td>
+<td>6.05</td>
+<td>4.50</td>
+</tr>
+</tbody>
+</table>
+<p>한 스텝 오차는 모드 간격에 거의 비례해 커지고(점별 RMS가 <code>R=6</code>에서 6.05), 스텝 8–64에서는 모두 0.3 아래입니다(<code>own_onestep.png</code>). 직진도 지표는 rectified flow의 <code>S=\mathbb E_t\|v(z_t,t)-(\epsilon-x_{end})\|^2</code>입니다. 첫 시도로 쓴 &quot;현 길이 대 경로 길이&quot;는 <code>\epsilon</code>이 원점 근처에서 시작해 <code>R=6</code>에서도 0.98이라 휘어짐을 못 잡아서 버렸습니다(<code>onestep_results.json</code>에는 남아 있음). <code>t=1</code> 항 하나가 곧 한 스텝 오일러 오차의 제곱이므로 <code>S</code>와 한 스텝 오차는 구조적으로 묶여 있습니다.</p>
+<h2>3. 학습 목표의 고정점과 안정성 (<code>target_fixedpoint.py</code>)</h2>
+<p><img src="figures/own_onestep.png" alt="own_onestep.png" /></p>
+<p class="cap">그래프: 우리가 그린 한 스텝 오일러 오차 대 모드 간격. 정확한 u 한 스텝은 ODE와 같음.</p>
+<h3>3.1 정확한 <code>u</code>는 고정점 (사실)</h3>
+<p>식 10에 정확한 <code>u</code>를 넣으면 목표가 <code>u</code> 자체입니다: RMS 차이 2.2e-7 (RK4 N=128 오차, <code>\mathrm{rms}(u)=1.56</code>, 표본 512개, <code>(r,t)=(0.1,0.9)</code>). 식 6 ⇒ 식 10의 직접 결과입니다.</p>
+<h3>3.2 표본 조건부 목표(식 11)의 기댓값 = 주변 목표(식 10)</h3>
+<p>목표는 <code>v_t</code>에 대해 <strong>아핀</strong>이므로 <code>z_t</code>를 조건으로 한 기댓값은 <code>v</code>로 바뀝니다. 해석적 혼합에서 사후 분포 <code>p(x,\epsilon|z_t)</code>를 표집해(성분 책임도 → 가우시안 사후 → <code>\epsilon=(z_t-(1-t)x)/t</code>) 확인: <code>z</code> 6개 × 사후 표본 20,000개(시드 3), 고정한 무작위 섭동을 넣은 <code>u_\theta</code>. <code>\mathbb E[v_t|z]</code>와 <code>v</code>의 최대 차이 0.028, 조건부 목표 평균과 주변 목표의 최대 차이 0.025, 몬테카를로 표준오차 대비 최대 1.94배. 표본 조건부 목표의 한 표본 표준편차는 약 0.94로 크므로 식 11은 같은 기댓값에 잡음이 큰 회귀입니다.</p>
+<h3>3.3 섭동에 대한 반응: 정확히 선형이고, 수축이 아닙니다</h3>
+<p><code>u_\theta=u+e</code>이면 <code>u_{tgt}[u_\theta]-u=-(t-r)\,De</code>, <code>D=v\cdot\nabla_z+\partial_t</code> (목표가 <code>u_\theta</code>에 아핀이므로 정확). 확인: <code>e=\delta g</code>(고정 무작위 tanh 함수), <code>\delta\in\{0.01,0.1,1\}</code>에서 목표 오차/<code>e</code> 비율이 모두 0.5875로 같고 식과의 차이는 3.5e-6(RK4 오차)입니다. 이 한 점에서는 목표가 <code>u</code> 쪽으로 움직입니다(비율 &lt; 1).</p>
+<p>그러나 이것은 일반적으로 성립하지 않습니다. <code>A=-(t-r)D</code>로 쓰면 목표 갱신은 <code>e\mapsto Ae</code>이고, <code>A</code>는 미분 연산자입니다. 훈련 분포(<code>z_t\sim p_t</code>, <code>(r,t)</code> 표집기)에서 점별 수축비 <code>\rho=\|(t-r)De\|/\|e\|</code> (RMS)를 주파수 <code>\omega</code>의 파동 <code>e=\sin(\omega(t-r))</code>로 쟀습니다(표본 200,000개, <code>own_target.png</code> 왼쪽):</p>
+<table>
+<thead>
+<tr>
+<th><code>\omega</code></th>
+<th>0.5</th>
+<th>1</th>
+<th>2</th>
+<th>4</th>
+<th>8</th>
+<th>16</th>
+<th>32</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>\rho</code>, lognorm(−0.4,1.0)</td>
+<td>0.98</td>
+<td>0.93</td>
+<td>0.75</td>
+<td>0.93</td>
+<td>2.3</td>
+<td>4.7</td>
+<td>9.2</td>
+</tr>
+<tr>
+<td><code>\rho</code>, 균일</td>
+<td>0.97</td>
+<td>0.87</td>
+<td>0.62</td>
+<td>1.74</td>
+<td>3.3</td>
+<td>6.5</td>
+<td>13.1</td>
+</tr>
+<tr>
+<td><code>\rho</code>, 같은 파동을 <code>z</code> 방향으로</td>
+<td>0.32</td>
+<td>0.36</td>
+<td>0.80</td>
+<td>1.62</td>
+<td>3.3</td>
+<td>6.5</td>
+<td>13.1</td>
+</tr>
+</tbody>
+</table>
+<p>(<code>z</code> 방향은 <code>e=\sin(\omega z_1)</code>, 표 아래 행은 lognorm 기준.) 즉 &quot;목표를 정확한 투영으로 반복해서 <code>u</code>로 수렴&quot;은 수축 사상이 아니고, <code>\omega\gtrsim3</code>의 오차는 한 번에 <code>\omega</code>배로 커집니다. 따라서 학습이 안정하다면 이유는 반복의 수축이 아니라 아래의 반경사 구조입니다.</p>
+<h3>3.4 반경사(semi-gradient) 안정성: 이 저장소의 자체 유도 (논문에 없음)</h3>
+<p>손실 <code>\|u_\theta-\mathrm{sg}(T[u_\theta])\|^2</code>의 갱신 방향은 <code>-J^\top(u_\theta-T[u_\theta])=-J^\top Be</code>, <code>B=I-A=I+(t-r)D</code>입니다(TD 학습과 같은 형태). 함수 공간에서 <code>\langle e,Be\rangle_\mu</code>를 <code>\mu=w(t|r)\,p_t(z)\,dz\,dt</code> (<code>t\in(r,1]</code>)로 계산하면, <code>p_t</code>가 흐름이 실어 나르는 밀도라서 연속 방정식 <code>\partial_tp_t+\nabla\cdot(p_tv)=0</code>으로 <code>z</code>-성분이 소거되어</p>
+<pre><code>\langle e,Be\rangle_\mu=\tfrac12\iint e^2\,[\,w-(t-r)\,\partial_tw\,]\,p_t\,dz\,dt+\tfrac12(1-r)\,w(1|r)\!\int e^2p_1\,dz.
+</code></pre>
+<p>경계항은 항상 <code>\ge0</code>이므로 <strong>충분 조건은 모든 <code>(r,t)</code>에서 <code>1-(t-r)\,\partial_t\log w(t|r)&gt;0</code></strong> 입니다. 균일 표집이면 <code>w</code>가 상수라 좌변이 1로 항상 성립합니다.</p>
+<ul>
+<li><strong>논문 표집기에서의 계산</strong> (한 쌍을 독립 로짓 정규 두 번으로 뽑아 최댓값을 <code>t</code>, 최솟값을 <code>r</code>로 둔 쌍 400,000개): 조건이 깨지는 쌍의 비율은 lognorm(−0.4,1.0) 7.5e-6, (−0.2,1.0) 2.3e-5, (−0.4,1.2) 2.5e-6, (−2,2) 0, 균일 0. 최소 계수는 −0.14(기본값), 즉 이차형식이 음이 되는 영역이 확률 질량으로 거의 없습니다. 이 조건은 충분 조건이고 함수 공간에서 오차를 한 점에 몰 수 있다는 최악 가정입니다.</li>
+<li><strong>무작위 특징 계의 행렬 확인.</strong> 특징 48개(무작위 tanh, 출력 2차원에 번갈아 배정), 표본 60,000개, 3시드. <code>M_{ij}=\mathbb E\langle f_i,f_j+(t-r)Df_j\rangle</code>, <code>G_{ij}=\mathbb E\langle f_i,f_j\rangle</code>로 <code>G^{-1}M</code>의 고윳값: 실수부 최솟값이 0.72–0.95, 최댓값 약 2.0, 대칭부(일반화) 최소 고윳값 0.46–0.82로 모두 양입니다. 기본 표집기(25%)는 최소 실수부 0.85–0.94, 대칭부 0.77–0.81이고, <code>r\ne t</code> 100%에서는 대칭부 최소가 0.46–0.53으로 내려가며 <code>r=t</code> 표본이 <code>B=I</code> 성분을 채워 주는 효과로 해석됩니다. 이중 역전파(전체 그래디언트)의 행렬은 구성상 반양정입니다.</li>
+<li><strong>한계.</strong> (i) 함수 공간·무한 용량의 선형화 분석이다. 실제 네트워크의 SGD, Adam, 비선형성은 포함하지 않는다. (ii) 코드의 적응 가중(<code>1/(\|\Delta\|^2+c)^p</code>, <code>04</code> D2)은 <code>e</code>에 의존해 위 유도에 항이 더 붙는다. (iii) 안정성 주장은 이론적 이유 후보이며 논문의 &quot;안정적 학습&quot; 주장은 곡선·시드로 검증하지 못했다. 실제 확인은 학습이 필요하며 이번에는 하지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_target.png" alt="own_target.png" /></p>
+<p class="cap">그래프: 우리가 그린 목표 연산자의 주파수 반응. 왼쪽은 점별 수축비, 오른쪽은 반경사 이차형식.</p>
+<h2>4. <code>(r,t)</code> 표집 분포 (<code>target_fixedpoint.py</code>, <code>code_check.py</code>)</h2>
+<ul>
+<li>논문과 코드는 로짓 정규에서 <strong>두 값</strong>을 뽑아 큰 쪽을 <code>t</code>, 작은 쪽을 <code>r</code>로 하고 일부 표본에서 <code>r=t</code>로 덮습니다(§4.3, 표 1d). 그래서 <code>r=t</code> 표본(Flow Matching 부분)의 <code>t</code>도 <strong>두 번 뽑은 값의 최댓값</strong>입니다. lognorm(−0.4,1.0)에서 <code>r=t</code> 표본의 평균 <code>t</code>는 0.535, 단일 뽑기는 0.418입니다(표본 400,000개). 즉 기본 설정의 Flow Matching 부분은 SD3식 단일 로짓 정규보다 잡음 쪽(<code>t</code> 큰 쪽)에 치우쳐 학습됩니다. 균일의 경우 2/3 대 1/2. 논문은 이 효과를 명시하지 않습니다.</li>
+<li><code>r\ne t</code> 쌍의 평균 <code>t</code>는 0.535(최댓값과 동일 분포)입니다. CIFAR 설정 lognorm(−2,2)에서는 0.35 대 0.22.</li>
+<li>표 1a에서 <code>r\ne t</code> 25%가 최적이고 0%가 328.91로 실패하는 현상은, <code>r=t</code> 표본만으로는 <code>B=I</code> 성분만 있어 <code>u(\cdot,0,1)</code> 같은 큰 간격을 연결하는 목표가 없다는 점과 일치합니다. <code>r\ne t</code> 100%에서 대칭부 최소 고윳값이 내려가는 것(§3.4)은 25%가 &quot;안정성 쪽&quot;에서도 유리하다는 약한 방향 증거이지만 FID와의 관계는 학습 없이 확인할 수 없습니다.</li>
+</ul>
+<h2>5. CFG (<code>cfg_check.py</code>, <code>cfg_results.json</code>)</h2>
+<p>클래스 = 혼합 성분(3개, 반지름 1.5, <code>s=0.6</code>으로 일부러 겹침).</p>
+<ul>
+<li><strong>식 13과 각주 3.</strong> <code>\mathbb E_c[v^{cfg}(z,t|c)]=v(z,t)</code>는 <code>c\sim p(c|z_t)</code>(사후 확률 가중)일 때 성립합니다(최대 오차 1.3e-15, <code>\omega=1.5</code>). 사전 확률 가중이면 3.3(<code>\omega=1.5</code>), 6.6(<code>\omega=3</code>)만큼 다릅니다. 논문 식 14는 <code>\mathbb E_c</code>를 사후 가중이라고 밝히지 않으므로 표기 문제입니다. 학습의 영향은 없습니다(무조건부 장은 정의상 주변화).</li>
+<li><strong>식 19의 목표 기댓값.</strong> <code>u_\theta(z,t,t)=v</code> 정확이면 <code>\mathbb E[\tilde v_t|z,c]=v^{cfg}(z,t|c)</code>. 사후 표본 20,000개(시드 5, <code>z</code> 6개)로 최대 차이 0.022(<code>\omega=1.5</code>), 0.043(<code>\omega=3</code>). 두 값은 같은 몬테카를로 오차 하나(약 <code>2\sigma</code>)에 <code>\omega</code>를 곱한 것입니다. 편향의 증거는 없습니다.</li>
+<li><strong>식 15.</strong> 안내 장 <code>v^{cfg}(\cdot|c)</code>의 평균 속도가 항등식을 만족합니다(RK4 N=128, <code>\omega=1,2,4</code>에서 3e-12, 7e-9, 4e-8). 따라서 안내 한 번으로 <code>u^{cfg}</code>를 직접 배우면 1-NFE에서 안내가 들어간다는 주장은 해석적으로 맞습니다.</li>
+<li><strong>식 20, 21 (<code>\kappa</code>).</strong> 고정점 <code>(1-\kappa)v^{cfg}=\omega v_c+(1-\omega-\kappa)v</code>로 풀면 <code>\omega'=\omega/(1-\kappa)</code>의 표준 CFG와 일치(최대 오차 1.8e-15, <code>\omega'\in\{2,2.5\}</code>, <code>\kappa\in\{0,0.5,0.9\}</code>). 단, <code>\kappa&gt;0</code>이면 목표에 네트워크 자신의 클래스 조건 출력이 들어가 자기 부트스트랩이 됩니다. 이 영향은 해석적으로 다루지 못했고 표 5(κ=0.9에서 18.63, κ=0에서 20.15)가 유일한 근거입니다.</li>
+<li><strong>안내 세기가 표본에 주는 효과</strong> (클래스 0, 정확한 ODE, 4000개). 1.0에서 가장 가까운 성분이 클래스 0인 비율 0.971(데이터 0.9725), 1.5에서 0.9998, 2 이상에서 1.000. 축당 표준편차 0.600(데이터 0.602) → 0.506, 0.464, 0.422, 0.384 (<code>\omega</code>=1.5, 2, 3, 5). 클래스 평균까지의 거리는 0.752 → 0.678, 0.722, 0.917, 1.304로 <code>\omega\ge2</code>에서 오히려 커집니다(다른 클래스에서 밀려나 과도하게 이동). 표 1f의 FID가 <code>\omega=3</code>에서 최저이고 5.0에서 다시 오르는 것과 정성적으로 같은 모양입니다(토이이고 FID와의 정량 연관은 없음). 안내를 <code>t\le0.75</code>에만 적용하면 <code>\omega=5</code>의 거리가 1.30에서 0.81로 줄어듭니다. 표 4가 큰 모델에서 안내 구간을 [0,0.75], [0.3,0.8]로 제한한 것과 방향이 맞습니다.</li>
+</ul>
+<h2>6. 표 재계산과 통계 (<code>paper_tables.py</code>, <code>tables_results.json</code>)</h2>
+<h3>6.1 표 2의 상대 개선율과 본문 수치</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>상대 개선</th>
+<th>논문 서술</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1-NFE 3.43 대 Shortcut-XL/2 10.60</td>
+<td>67.6%</td>
+<td>&quot;거의 70%&quot; 일치</td>
+</tr>
+<tr>
+<td>1-NFE 3.43 대 IMM 7.77</td>
+<td>55.9%</td>
+<td>&quot;50% 이상&quot; 일치. 단 IMM 7.77은 1×2=2 NFE</td>
+</tr>
+<tr>
+<td>2-NFE 2.93 대 IMM 7.77 (같은 NFE)</td>
+<td>62.3%</td>
+<td>본문에 없음</td>
+</tr>
+<tr>
+<td>1-NFE 3.43 대 iCT-XL/2 34.24</td>
+<td>90.0%</td>
+<td></td>
+</tr>
+<tr>
+<td>2-NFE 2.20(XL/2+) 대 2.93(XL/2)</td>
+<td>24.9%</td>
+<td>1000 에폭, 다른 CFG 구간, 다른 설정</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문 SiT FID와 표가 다릅니다.</strong> §5.2는 SiT를 2.15라 쓰고 표 2는 SiT-XL/2를 2.06으로 둡니다. MF-XL/2+의 2.20과의 차이는 +0.05(본문)와 +0.14(표). 표를 따르면 2.20은 SiT-XL/2보다 약간 나쁩니다(&quot;비슷&quot;이 맞고 &quot;더 낫다&quot;가 아님).</li>
+<li>에폭과 반복 수: 80 에폭 = 400,365 iter(논문 400K 일치), 240 에폭 = 1.20M, 1000 에폭 = 5.00M iter. 참고로 DiT-XL/2가 7M iter(배치 256)이면 약 1,399 에폭인데, 표 2의 DiT·SiT 학습량은 이 논문이 쓰지 않았고 7M iter는 DiT 원 논문 기준 기억이라 미확인입니다. 확인되면 XL/2+(1000 에폭)와 학습량이 같지 않다는 단서가 붙습니다.</li>
+<li>JVP 오버헤드: 0.052/0.045 − 1 = 15.6% (부록 B.4의 16% 일치). B/4 한 구성, TPU v4-8에서만 측정되었고 큰 모델·CFG 설정은 측정하지 않았습니다. 코드를 읽으면 <code>\kappa&gt;0</code>일 때 학습 한 스텝마다 안내 목표를 위해 순전파가 2번(무조건부, 조건부) 더 돕니다(<code>04</code> D5). 순전파 1, 역전파 2 단위로 보면 기본 스텝 3단위에 +2단위, 즉 <strong>+67% 추정</strong>이고 이는 측정이 아니라 코드 읽기와 단위 가정에서 나온 값입니다. 논문의 16%는 이 비용을 포함하지 않는 B/4 Flow Matching 대비 수치입니다.</li>
+</ul>
+<h3>6.2 파라미터 수와 FLOPs (DiT 구조의 모듈 구성에서 직접 계산, <code>04</code> 코드 기준)</h3>
+<p>블록 하나는 qkv+proj 4<code>d^2</code>+4<code>d</code>, MLP 8<code>d^2</code>+5<code>d</code>, adaLN 6<code>d^2</code>+6<code>d</code>, 시간·시간 간격 임베더 각 <code>256d+d+d^2+d</code>, 클래스 임베더 <code>1001d</code>, 패치 임베더, 최종층. FLOPs는 순전파 곱셈-덧셈 수(GMACs, DiT의 &quot;Gflops&quot; 관례와 같음)로 <code>\text{depth}\cdot(12d^2T+2T^2d)</code> + 패치·최종층.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>계산 파라미터(M)</th>
+<th>표 4</th>
+<th>표 2</th>
+<th>계산 GMACs</th>
+<th>표 4 FLOPs(G)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B/4</td>
+<td>131.2</td>
+<td>131</td>
+<td>-</td>
+<td>5.52</td>
+<td>5.6</td>
+</tr>
+<tr>
+<td>B/2</td>
+<td>131.1</td>
+<td>131</td>
+<td>131</td>
+<td>22.96</td>
+<td>23.1</td>
+</tr>
+<tr>
+<td>M/2</td>
+<td><strong>308.0</strong></td>
+<td><strong>497.8</strong></td>
+<td>308</td>
+<td>53.70</td>
+<td>54.0</td>
+</tr>
+<tr>
+<td>L/2</td>
+<td>459.1</td>
+<td>459</td>
+<td>459</td>
+<td><strong>80.54</strong></td>
+<td><strong>119.0</strong></td>
+</tr>
+<tr>
+<td>XL/2</td>
+<td>676.4</td>
+<td>676</td>
+<td>676</td>
+<td>118.39</td>
+<td>119.0</td>
+</tr>
+</tbody>
+</table>
+<p>두 표 값이 구조 계산과 다릅니다. 표 4의 M/2 파라미터 497.8M은 표 2의 308M과 본문 계산(308.0M)과 어긋나는 오타로 보이고, 표 4의 L/2 FLOPs 119.0G는 XL/2와 같은 값이며 계산은 80.5G입니다(DiT 원 논문의 L/2도 약 80.7 GFLOPs로 기억하나 미확인). 둘 다 표의 서술 오류이고 결과 수치에는 영향이 없다고 봅니다. 나머지는 1.5% 이내로 일치합니다.</p>
+<p>추론 비용: SiT-XL/2의 250×2 NFE 대비 MeanFlow XL/2 1-NFE는 500배 적은 순전파(같은 118.4 GMACs 구조이므로 NFE 비), 2-NFE는 250배.</p>
+<h3>6.3 절제 표(1a–1f, 5)와 시드 잡음 (<code>own_noise.png</code>)</h3>
+<p>모든 표가 학습 한 번, 시드·오차 막대 없음입니다. 외부 근거로 <strong>The FID Lottery</strong>(arXiv:2606.20536)의 검색 결과 요약을 썼습니다. SiT ImageNet 256 수백 개 모델에서 학습 시드를 바꾼 FID의 변동계수(CoV)가 크기와 무관하게 약 1–2%이고, 학습 시드 변동이 샘플링 시드 변동의 약 3.2배라는 내용입니다(원문 미확인, 이 요약이 틀렸을 수 있음). 이 값을 MeanFlow의 <strong>가정</strong>으로 가져옵니다(모델이 다르고 B/4 80 에폭 FID≈60 영역에는 측정이 없음).</p>
+<p>방법: 각 표에서 최저 FID 항목을 기준으로 다른 항목과 비교, 두 실행 차의 표준편차 <code>=\mathrm{CoV}\sqrt{f_i^2+f_b^2}</code>, 정규 근사 양측 <code>p</code>, 표마다 Holm 보정. CoV 1%와 2% 두 시나리오입니다.</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>항목</th>
+<th>최저 대비 상대 차</th>
+<th>CoV 2%에서 구별(Holm p)</th>
+<th>CoV 1%에서 구별</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1a</td>
+<td>0% 대 25%</td>
+<td>+439%</td>
+<td>예</td>
+<td>예</td>
+</tr>
+<tr>
+<td>1a</td>
+<td>50% 대 25%</td>
+<td>+3.4%</td>
+<td>아니오 (.24)</td>
+<td>예 (.018)</td>
+</tr>
+<tr>
+<td>1a</td>
+<td>100% 대 25%</td>
+<td>+10.3%</td>
+<td>예 (.001)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>1b</td>
+<td>잘못된 접선 3개</td>
+<td>+126% – +439%</td>
+<td>예</td>
+<td>예</td>
+</tr>
+<tr>
+<td>1c</td>
+<td>(t,r), (t,r,t−r), t−r만 대 (t,t−r)</td>
+<td>+1.1%, +4.8%, +3.4%</td>
+<td>아니오 (.69, .30, .48)</td>
+<td>(t,r)만 아니오</td>
+</tr>
+<tr>
+<td>1d</td>
+<td>균일 대 (−0.4,1.0)</td>
+<td>+7.9%</td>
+<td>경계 (.028)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>1d</td>
+<td>(−0.2,1.0), (−0.2,1.2), (−0.4,1.2)</td>
+<td>+4.5%, +6.0%, +1.2%</td>
+<td>아니오</td>
+<td>(−0.4,1.2)만 아니오</td>
+</tr>
+<tr>
+<td>1e</td>
+<td>p=0</td>
+<td>+30.6%</td>
+<td>예</td>
+<td>예</td>
+</tr>
+<tr>
+<td>1e</td>
+<td>p=0.5, 1.5, 2.0 (최저는 p=1.0)</td>
+<td>+4.8%, +9.0%, +13.3%</td>
+<td>p=0.5 아니오(.099), 나머지 예</td>
+<td>예</td>
+</tr>
+<tr>
+<td>1f</td>
+<td>ω=1.0, 1.5, 2.0, 5.0 (최저 ω=3.0)</td>
+<td>+29.7% – +293%</td>
+<td>예</td>
+<td>예</td>
+</tr>
+<tr>
+<td>5</td>
+<td>κ=0.0 대 κ=0.9 (최저)</td>
+<td>+8.2%</td>
+<td>경계 (.022)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>5</td>
+<td>κ=0.5, 0.8, 0.95 대 κ=0.9</td>
+<td>+2.8%, +2.5%, +2.9%</td>
+<td>아니오 (.94)</td>
+<td>아니오 (.13)</td>
+</tr>
+</tbody>
+</table>
+<p>해석: 강건한 결론은 (i) <code>r\ne t</code> 비율 0%는 실패, (ii) JVP 접선 <code>(v,0,1)</code> 필수, (iii) CFG를 켜면 크게 좋아짐, (iv) <code>p=0</code>(제곱 L2)은 나쁨입니다. <strong>구별되지 않는 것</strong>은 시간 조건 임베딩의 순위(표 1c), lognorm 매개변수 사이의 순위(1d), <code>p=0.5</code> 대 <code>p=1.0</code>, 비율 25% 대 50%, 그리고 <code>\kappa\in\{0.5,0.8,0.9,0.95\}</code> 사이의 순위(표 5)입니다. 논문이 &quot;<code>(t,t-r)</code>이 최적&quot;, &quot;<code>\kappa=0.9</code>가 더 좋다&quot;고 쓴 곳은 이 가정 아래서는 근거가 약합니다. 구별 가능 여부를 가르는 CoV 경계(표의 <code>breakeven_cov_p05</code>)는 예컨대 1c (t,r)에서 0.4%, 1a 50%에서 1.2%, 1d 균일에서 2.7%, 표 5 κ=0에서 2.8%입니다.</p>
+<h3>6.4 크기 확장 (그림 4, 표 2)</h3>
+<p>점 4개(B/2, M/2, L/2, XL/2; 131, 308, 459, 676M)와 1-NFE FID 6.17, 5.01, 3.84, 3.43(240 에폭, 각 한 번). 로그-로그 기울기 −0.37 (한 점씩 빼면 −0.36 – −0.48), 파라미터 5.2배에서 FID 0.556배. 점이 4개이고 오차 막대가 없어서 거듭제곱 법칙이라고 부를 근거는 없고 &quot;단조 감소&quot;가 전부입니다. 표 4에서 CFG 설정이 크기마다 다릅니다: B/2·M/2는 유효 안내 2.0, 구간 [0,1.0], L/2는 2.5, [0,0.8], XL/2는 2.5, [0,0.75]. 즉 크기 효과와 CFG 구간 효과가 섞여 있습니다.</p>
+<p><img src="figures/own_noise.png" alt="own_noise.png" /></p>
+<p class="cap">그래프: 우리가 그린 절제 표 차이 대 가정한 학습 시드 잡음(CoV 1–2%).</p>
+<h3>6.5 FID 추정기의 표본 잡음 토이 (평가 잡음만, 학습 시드 잡음 아님)</h3>
+<p>2048차원 Inception 특징 대신 <code>d=256</code> 가우시안(공분산 <code>\propto1/k</code>)에서, 평균만 어긋난 분포의 FID를 표본 50,000개로 12번 다시 추정(시드 0): 목표 FID 3.4에서 평균 3.49, 표준편차 0.072(CoV 2.1%), 20에서 0.19(0.9%), 61에서 0.27(0.45%). 토이이며 실제 Inception 특징의 의존 구조를 반영하지 않아서 &quot;표본 50,000개의 FID 잡음이 낮은 FID에서 CoV가 커질 수 있다&quot;는 방향 확인으로만 씁니다. 표 2의 3.43 대 3.84(L/2, +12%) 같은 큰 차이는 이 잡음을 크게 넘지만 2.20 대 2.06 같은 0.1 단위 차이는 구현·표본 차이 안에 들 수 있습니다.</p>
+<h2>7. 재실행</h2>
+<pre><code class="language-bash">cd analysis
+python3 identity_check.py       # 항등식·JVP·반군·접선 변형 (약 1분)
+python3 onestep_check.py        # 한 스텝 대 오일러 (약 1분)
+python3 target_fixedpoint.py    # 고정점·섭동·표집기·반경사 행렬 (약 2분, 최대 1.1 GB)
+python3 cfg_check.py            # CFG (약 1분)
+python3 paper_tables.py         # 표 재계산, 절제 vs 잡음, FID 토이 (약 1분)
+python3 code_check.py           # 공식 코드 마스크 논리를 numpy로 옮겨 확인
+python3 plot_figures.py         # 그래프 네 장
+</code></pre>
+<p><code>torch</code>, <code>numpy</code>, <code>scipy</code>, <code>matplotlib</code>이 필요하고 모두 CPU입니다. 이번 실행의 메모리 최대치는 <code>identity_check</code> 342 MB, <code>onestep_check</code> 391 MB, <code>target_fixedpoint</code> 1,139 MB, <code>cfg_check</code> 353 MB, <code>paper_tables</code> 425 MB입니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조</h1>
+<p>대상: <code>Gsunshine/meanflow</code> (JAX, 저자 공식, MIT, <code>repo/</code>에 <code>--depth 1</code> clone, 커밋 <code>d70cb55d298ee03c53bf6da67bec281082e4e2d9</code>, 2026-03-13). <strong>정적으로만 읽었고 실행·설치·체크포인트 다운로드는 하지 않았습니다.</strong> 핵심 파일: <code>meanflow.py</code> (258줄), <code>train.py</code>, <code>models/models_dit.py</code>, <code>configs/default.py</code>, <code>configs/run_b4.yml</code>. README는 &quot;written and tested on TPUs&quot;라고 하고, PyTorch 공식 포트 <code>Gsunshine/py-meanflow</code>(CIFAR-10)는 읽지 않았습니다(<code>02</code> §4). 공식 저장소가 제공하는 설정은 MF-B/4 하나뿐입니다.</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>식 11 목표 <code>v_t-(t-r)\,\mathrm{JVP}</code>, 접선 <code>[v,0,1]</code></td>
+<td><code>meanflow.py</code> <code>forward</code>: <code>jax.jvp(u_fn, (z_t, t, r), (v_g, 1, 0))</code>, <code>u_tgt = v_g - clip(t-r,0,1) * du_dt</code></td>
+<td>일치. 인자 순서가 <code>(z,t,r)</code>로 논문의 <code>(z,r,t)</code>와 다르지만 접선 <code>(v_g,1,0)</code>이 같은 의미(아래 D7)</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>stop-gradient (식 9)</td>
+<td><code>u_tgt = jax.lax.stop_gradient(u_tgt)</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>경로 <code>z_t=(1-t)x+t\epsilon</code>, <code>v=\epsilon-x</code></td>
+<td><code>z_t = (1 - t) * x + t * e</code>, <code>v = e - x</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>샘플링 식 12, 1-NFE <code>z_0=z_1-u(z_1,0,1)</code></td>
+<td><code>solver_step</code>: <code>z_t - (t - r) * u</code>, <code>_default_schedule</code>이 <code>[1.0, 0.0]</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>식 19 (<code>\kappa=0</code>): <code>\tilde v=\omega v_t+(1-\omega)u_\theta(z_t,t,t)</code></td>
+<td><code>guidance_fn</code>, <code>kappa == 0</code>: <code>v_uncond + omega*(v_t - v_uncond)</code>, <code>v_uncond = v_fn(z,t,null)</code> (<code>h=0</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>식 21 (<code>\kappa&gt;0</code>)</td>
+<td><code>v_g = omega*v_t + (1-omega-kappa)*v_uncond + kappa*v_cond</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>표 4 &quot;CFG triggered if t in [a,b]&quot;</td>
+<td><code>t_start</code>, <code>t_end</code> 안에서만 <code>\omega</code>, <code>\kappa</code> 적용, 밖은 <code>\omega=1</code>, <code>\kappa=0</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>표 집기: 두 값 독립 추출 후 큰 쪽 <code>t</code>, 작은 쪽 <code>r</code></td>
+<td><code>sample_tr</code>: <code>jnp.maximum</code>, <code>jnp.minimum</code>, 로짓 정규 <code>sigmoid(N*P_std+P_mean)</code>, 기본 <code>-0.4</code>, <code>1.0</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>최적화(표 4): Adam(0.9,0.95), lr 1e-4 상수, wd 0, 배치 256, EMA 0.9999</td>
+<td><code>optax.adamw(lr, weight_decay=0, b2=0.95)</code>, <code>run_b4.yml</code> lr 0.0001, 배치 256, <code>ema_val</code> 0.9999 상수, 평가·FID는 EMA 파라미터</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>시간 조건 <code>(t,t-r)</code>, 각각 위치 임베딩 후 MLP, 합 (부록 A)</td>
+<td><code>DiT.__call__</code>: <code>t_embedder(t)</code>, <code>h_embedder(h)</code>, <code>y_embedder(y)</code>를 더해 adaLN 조건 <code>c = t + h + y</code>, <code>u_fn(z,t,r)</code>가 <code>net(z, t, t-r)</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K11</td>
+<td>구조 DiT (표 4: B/4 12층·768, M/2 16층·1024, L/2 24층·1024, XL/2 28층·1152)</td>
+<td><code>DiT_B_4</code> 등 12/768, 16/1024, 24/1024, 28/1152</td>
+<td>일치. 파라미터·FLOPs 산술은 <code>03</code> §6.2</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 다른 점, 논문에 없는 점 (D)</h2>
+<p><strong>D1. <code>r=t</code> 표본이 &quot;배치 앞 75%&quot;로 고정됩니다.</strong> <code>zero_mask = arange(bz) &lt; int(bz*0.75)</code>로 앞쪽 인덱스의 <code>r</code>을 <code>t</code>로 덮습니다(독립 베르누이가 아님). 표본이 독립 동분포로 섞여 들어오면 분포상 같고 DistributedSampler로 섞습니다. 변수 이름은 <code>data_proportion</code>(=r=t 비율)이라 값 0.75는 &quot;r≠t 25%&quot;를 뜻합니다. ImageNet 설정에서는 논문(표 4)과 일치, CIFAR-10(논문 부록: 비율 75% = <code>r\ne t</code>)을 재현하려면 값을 0.25로 바꿔야 합니다. 영향 없음, 혼동 주의.</p>
+<p><strong>D2. 적응 가중의 상수와 합산 방식.</strong> 코드는 <code>loss = sum_{pixels}(u - u_tgt)^2</code>, <code>adp_wt = (loss + norm_eps)^norm_p</code>, <code>loss / sg(adp_wt)</code>, 기본 <code>norm_eps=0.01</code>, <code>norm_p=1.0</code>. 논문 식 22와 형태는 같고(<code>\|\Delta\|^2</code>는 픽셀 전체 합) <code>p=1</code>은 표 4와 일치하지만, 상수 <code>c</code>는 논문이 &quot;e.g., <code>10^{-3}</code>&quot;로만 쓰고 표 4에 값이 없는데 코드는 0.01입니다. 큰 <code>\|\Delta\|^2</code>(차원 4096의 합)에서는 영향이 작지만 목표가 잘 맞은 구간(오차가 0.01 아래)에서는 가중이 <code>1/c</code> 쪽으로 포화합니다. <code>p</code>에 대한 민감도는 표 1e만 있고 <code>c</code>에 대한 것은 없습니다.</p>
+<p><strong>D3. 클래스 조건을 버린 표본은 항상 <code>r=t</code>입니다 (논문에 없음).</strong> <code>sample_tr</code>의 <code>r=t</code> 마스크와 <code>cond_drop</code>의 라벨 제거 마스크가 둘 다 배치 앞쪽 인덱스(<code>arange(bz) &lt; k</code>)를 씁니다. 제거 개수 <code>num_drop</code>(이항, 평균 25.6)은 <code>r=t</code> 구간 192보다 거의 항상 작아서(<code>P[\mathrm{num\_drop}&gt;192]=8.6\times10^{-136}</code>), 제거된 표본은 모두 <code>r=t</code>입니다. 20,000배치를 시뮬레이션해(<code>code_check.py</code>, 시드 0) 제거 표본 중 <code>r\ne t</code>는 <strong>0개</strong>, 클래스 조건 표본의 <code>r\ne t</code> 비율은 27.8%(논문 서술 25%, 이론값 64/230.4=27.8%)였습니다. 귀결: (i) 무조건부(null 클래스) 평균 속도 <code>u(z,r,t|\varnothing)</code>, <code>r\ne t</code>는 직접 학습되지 않고, (ii) 식 16·19는 <code>u(z_t,t,t|\varnothing)</code>(<code>r=t</code>)만 쓰고 샘플링은 클래스 조건 모델만 쓰므로 논문의 파이프라인에는 영향이 없어 보입니다. 다만 논문은 &quot;10% 확률로 버림&quot;이라고만 쓰므로 독립 가정과 다르다는 점은 기록할 가치가 있습니다.</p>
+<p><strong>D4. 버려진 표본의 목표는 <code>\omega=1</code> 목표입니다 (논문에 서술 없음).</strong> <code>cond_drop</code>이 버려진 표본에서 <code>v_g = v_t</code>로 되돌립니다. 무조건부 장은 <code>\mathbb E_{c|z}[v^{cfg}(z,t|c)]=v(z,t)</code>라서(<code>03</code> §5) 이론과 일관되지만 식 17–19에는 없는 분기입니다.</p>
+<p><strong>D5. CFG 목표 계산이 학습 스텝마다 순전파를 더합니다.</strong> <code>guidance_fn</code>은 <code>kappa == 0</code>이면 무조건부 순전파 1번, <code>kappa &gt; 0</code>이면 무조건부와 조건부 2번을 현재(EMA가 아닌) 파라미터로 돌립니다. 이 호출은 JVP와 별개입니다. 논문 부록 B.4의 오버헤드 16%(B/4 Flow Matching 대비)에는 이 비용이 없습니다. 순전파 1 : 역전파 2 단위로 보면 <code>\kappa&gt;0</code> 학습은 기본 스텝 대비 약 +67%(+2 단위/3 단위) 더 들 것으로 추정합니다. 측정한 값이 아니며 큰 모델·시퀀스에서 달라질 수 있습니다.</p>
+<p><strong>D6. 공유된 설정이 논문의 절제 기본값과 다릅니다.</strong> <code>default.py</code>의 방법 기본값은 <code>\omega=1.0</code>, <code>\kappa=0.5</code>(유효 안내 <code>\omega'=2.0</code>)로 CFG가 이미 켜져 있고, <code>run_b4.yml</code>은 <code>num_epochs: 240</code>입니다. 논문 표 1의 B/4 기본값은 CFG 없음(FID 61.06, 80 에폭)이므로 같은 모델 이름의 설정이 아닙니다. 표 4의 XL/2(<code>\omega=0.2</code>, <code>\kappa=1-\omega/\omega'=0.92</code>, 구간 [0,0.75])나 B/2(<code>\omega=1.0</code>, <code>\kappa=0.5</code>) 같은 다른 크기의 설정 파일은 없어서 큰 모델 결과는 저장소만으로 재현 설정을 알 수 없습니다. README의 MF-B/4 체크포인트 평가 FID 11.4는 논문에 없는 수치이고 학습 설정이 기록되어 있지 않습니다.</p>
+<p><strong>D7. JVP 인자 순서와 접선.</strong> 코드는 <code>(z,t,r)</code> 순서이고 접선이 <code>(v_g,1,0)</code>, 논문은 <code>(z,r,t)</code>에 <code>(v,0,1)</code>입니다. 같은 JVP지만, 네트워크가 <code>(t, h=t-r)</code>을 받으므로 <code>h</code>의 접선은 <code>1-0=1</code>입니다. 표 1b의 변형 이름(예: &quot;(v,1,0)&quot;)은 논문의 <code>(r,t)</code> 순서 기준이므로, 코드 인자 순서에 그대로 옮기면 다른 변형을 시험하게 됩니다.</p>
+<p><strong>D8. 시간 입력 스케일과 잠재 처리의 세부.</strong> 시간 임베딩이 <code>[0,1]</code>의 <code>t</code>와 <code>h</code>를 그대로 sin/cos에 넣습니다(DiT 원형처럼 1000배 하지 않음, <code>max_period=10000</code>). 논문은 &quot;positional embedding&quot;이라고만 씁니다. 잠재는 캐시한 VAE 사후 분포(평균, 표준편차)에서 <strong>매 스텝 표집</strong>하고 0.18215를 곱합니다(<code>vae_util.py</code>). 논문은 &quot;VAE 토크나이저가 32×32×4를 낸다&quot;고만 씁니다. <code>input_pipeline.py</code>는 <code>use_flip=True</code>로 잠재 데이터셋을 만들지만 <code>LatentDataset.__getitem__</code>은 이 플래그를 쓰지 않아 뒤집기 증강은 실제로는 적용되지 않는 것으로 읽힙니다(논문은 ImageNet 증강을 쓰지 않았다고 하지 않음).</p>
+<p><strong>D9. 2-NFE 샘플링의 중간 시각이 기본 설정에 없습니다.</strong> 기본 일정은 <code>[1.0, 0.0]</code> 하나이고 <code>sampling_timesteps</code>를 따로 주어야 합니다. 논문 표 2의 2-NFE(2.93, 2.20)가 어떤 중간 시각을 썼는지는 논문에도 코드에도 없습니다.</p>
+<p><strong>D10. FID 구현.</strong> <code>utils/jax_fid</code>의 JAX Inception 구현과 ADM 참조 통계(README: &quot;followed the ADM repo&quot;)를 씁니다. 평가 표본의 라벨은 균등 난수(<code>randint</code>)입니다. 이 구현의 수치가 비교 대상 표(DiT, SiT, ADM 등 TF·PyTorch 구현)와 같은 척도인지는 이 분석에서 확인하지 못했습니다(구현 사이 차이의 크기는 미측정).</p>
+<p><strong>D11. EMA 초기화.</strong> <code>ema_params = update_ema(copy, params, 0)</code>으로 초기 EMA를 파라미터와 같게 두고 상수 0.9999로 갱신합니다(웜업 없음). 표 4의 EMA 0.9999와 일치하지만 초기 구간에서 EMA는 초기화 값에 오래 끌립니다. 논문에는 평가가 EMA인지 쓰여 있지 않습니다(코드는 EMA).</p>
+<h2>3. 결론</h2>
+<ul>
+<li>핵심 식(JVP 목표, stop-gradient, 샘플링, CFG의 두 목표)은 코드와 논문이 일치합니다(K1–K11).</li>
+<li>논문에 없는 구현 선택은 D3(라벨 제거와 <code>r=t</code> 마스크의 겹침), D5(학습 비용), D6(설정 기본값), D9(2-NFE 일정)가 해석상 가장 큽니다.</li>
+<li>논문 수치는 이 저장소의 설정 하나(B/4)로만 재현을 시도할 수 있고, XL/2 3.43은 설정 파일이 없습니다. 실행해 보지 않았으므로 코드가 논문 수치를 낸다는 것은 확인되지 않았습니다.</li>
+</ul>
+</section></body></html>

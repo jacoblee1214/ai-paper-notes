@@ -82,7 +82,7 @@ Pythia-14M/70M/160M과 GPT-2(최종 체크포인트, fp32, CPU)에 Pile 문서 2
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: When Attention Sink Emerges in Language Models: An Empirical View](analysis/01_paper_analysis.md)
 - [02. 선행 연구, 계보, 관련 분석](analysis/02_prior_work.md)
 - [03. 식 검산, 표 재계산, 시드 변동 점검, CPU·MPS 토이](analysis/03_analysis.md)

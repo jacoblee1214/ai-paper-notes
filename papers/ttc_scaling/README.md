@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 다섯 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 다섯 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험 설정, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 관련 분석, 자료 표 |
 | `analysis/03_analysis.md` | FLOPs 대응식, 14배 비교, 4배 지점, 구간별 빔, PRM 집계, 수정 모델, 오라클 대 예측 |

@@ -1,0 +1,835 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tyen 2024 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>LLM은 오류를 못 찾지만 위치를 주면 고친다 (arXiv:2311.08516) 분석 리포트</h1>
+<p class="meta">LLMs cannot find reasoning errors, but can correct them given the error location (Tyen et al.) · arXiv:2311.08516 v3 (2024-06-04) · ACL 2024 Findings (Anthology 2024.findings-acl.826, 공식 BibTeX 확인) · 분석일 2026-11-22 · 검증 모드 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>오류 찾기는 낮습니다.</strong> 과제 평균 정확도는 GPT-4 direct step 52.87%가 최고이고, 오류 없음을 항상 답하는 자명한 기준선은 약 16%입니다 (<code>01</code> §3, <code>03</code> §2).</li>
+<li><strong>위치를 주면 오답 추적의 수정이 오릅니다.</strong> 5/5 과제에서 Wilson 95% 구간이 0을 넘고, 오라클 위치가 무작위 위치보다 낫습니다 (Fisher p ≤ 0.022). 무작위 기준선은 시드 없이 한 번 뽑은 값입니다 (<code>03</code> §4).</li>
+<li><strong>재계산은 대부분 맞습니다.</strong> 표 2 전부, 표 4 &quot;Overall&quot; 10/11셀, 표 5 기준선 78.11이 일치합니다. 모델 예측이 공개되지 않아 셀 값은 재계산하지 못했습니다 (<code>03</code> §1–3).</li>
+<li><strong>불일치 4건과 모호함 1건을 찾았습니다.</strong> 표 4 PaLM direct trace Overall, 표 6 논리 추론 −11.43의 분모, 표 7 단어 정렬 차이 오기, 표 7 Dyck의 서로 다른 표본, 부록 C와 표 8의 스텝 수 (<code>03</code> §7).</li>
+<li><strong>분류기 개선은 강도가 약합니다.</strong> 단어 정렬과 섞인 물건 추적에서만 강하고, 산술은 p = 0.29입니다 (<code>03</code> §5).</li>
+<li><strong>&quot;찾기가 주된 병목&quot;은 저자의 가설입니다.</strong> 자기 수정 전체 루프로는 검증되지 않았습니다 (<code>04</code> C5).</li>
+</ol>
+<h2>검증 방식</h2>
+<ul>
+<li>공개 원자료(<code>WHGTyen/BIG-Bench-Mistake</code>, Apache-2.0)를 받아 표 2의 구성, 표 4 평균, 표 5 기준선, 표 6 분모와 값, 표 7 차이를 재계산했습니다.</li>
+<li>모델 예측과 백트래킹·분류기 코드는 공개되지 않아 재실행하지 않았습니다.</li>
+<li>Dyck 자동 주석 스크립트는 정적으로 읽었습니다 (<code>04</code> §1).</li>
+</ul>
+</section>
+<section class="chapter"><h1>LLMs cannot find reasoning errors, but can correct them given the error location — 논문 분석</h1>
+<ul>
+<li>저자: Gladys Tyen (University of Cambridge, 연구 중 Google Research 인턴), Hassan Mansoor, Victor Cărbune, Peter Chen, Tony Mak (Google Research)</li>
+<li>arXiv: 2311.08516, 분석 판은 <strong>v3 (2024-06-04)</strong> 입니다. arXiv API가 최신 판으로 v3를 줍니다. v1(2023-11-14)과 v2와의 차이는 확인하지 않았습니다.</li>
+<li>학회: ACL 2024 Findings (Anthology ID 2024.findings-acl.826, pp. 13894–13908). 공식 BibTeX로 확인했습니다 (<code>04</code>와 README 참조).</li>
+<li>원문: <code>paper/paper.pdf</code> (6쪽 본문 + 참고문헌 + 부록, 15쪽), 텍스트는 <code>paper/paper.txt</code> (pdftotext -layout)</li>
+<li>한 줄 요약: 체인-오브-생각(CoT) 추론 단계에서 <strong>첫 번째 논리 오류의 위치를 찾는 능력</strong>은 낮지만, 위치를 알려 주면 <strong>수정 능력</strong>은 충분하다는 주장입니다. 자기 수정이 실패하는 원인을 &quot;고치는 능력&quot;이 아니라 &quot;찾는 능력&quot;으로 돌립니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<ul>
+<li>자기 수정(self-correction)은 스타일과 품질에는 효과가 있지만, 추론 과제에서는 정답을 오답으로 바꾸는 경우가 많습니다(Huang et al., 2023, 2310.01798, §1). 논문은 이 실패를 두 능력으로 나눕니다: (a) 오류 위치 찾기(mistake finding), (b) 알려진 오류를 고치기(output correction). 두 능력을 따로 시험하는 것이 기여입니다(§1, 두 번째 단락).</li>
+<li>부산물로 CoT 추적 데이터셋 <strong>BIG-Bench Mistake</strong>(2,186개 추적, PaLM 2 Unicorn 생성, 첫 논리 오류 위치 주석)를 공개합니다(§2).</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 데이터셋 구성 (§2, §2.1, 표 2)</h3>
+<ul>
+<li>5개 과제: 단어 정렬, 섞인 물건 추적, 논리 추론, 다단 산술, Dyck 언어(BIG-Bench 과제, §2).</li>
+<li>생성: PaLM 2 Unicorn, 3-shot CoT, temperature 0, 한 줄 단위 생성(§2, 부록 A.1). 각 단계는 &quot;Thought N:&quot;으로 표시합니다(부록 A.1).</li>
+<li>주석: 4개 과제는 사람 주석(각 추적 최소 3명, 다수결), Dyck는 규칙 기반 자동 주석(§2.1.1–2.1.2). 사람 주석자 간 일치도는 Krippendorff α 0.979–0.998(표 3).</li>
+<li>표본: 과제당 300개(정답 45, 오답 255)를 골랐고, Dyck는 전체 986개(§2.1, 표 2).</li>
+<li>라벨: &quot;첫 번째 오류 단계 번호&quot; 또는 &quot;오류 없음&quot;(각주 3). 추적은 <strong>답이 맞아도 중간 단계에 오류가 있을 수 있습니다</strong>. 그래서 <code>correct_ans</code>(최종 답)와 <code>correct_mis</code>(오류 없음)를 구분합니다(§2.1).</li>
+</ul>
+<h3>2.2 오류 찾기 (§3)</h3>
+<ul>
+<li>세 가지 프롬프트 방식(모두 3-shot, 부록 A.2): 추적 전체에 대한 한 번의 판단(direct trace), 단계마다 Yes/No(direct step), 단계마다 추론 후 판단(CoT step).</li>
+<li>모델: GPT-4-Turbo, GPT-4, GPT-3.5-Turbo, Gemini Pro, PaLM 2 Unicorn.</li>
+<li>정확도: 모델이 <strong>위치를 정확히 맞히거나 오류 없음을 맞혀야</strong> 정답입니다(§3).</li>
+</ul>
+<h3>2.3 오류 위치 제공 후 수정 (§4)</h3>
+<ul>
+<li>백트래킹 절차(§4, 그림 2): (a) 초기 추적 생성 (temperature 0), (b) 오류 위치 결정 (여기서는 정답 라벨), (c) 오류 단계를 temperature 1로 다시 생성, 같은 단계가 나오면 최대 8번 재생성, (d) 이후 단계는 temperature 0으로 다시 생성.</li>
+<li>비교 기준: 위치를 무작위로 고른 백트래킹(random location)(§4.1).</li>
+</ul>
+<h3>2.4 분류기로 위치 얻기 (§5)</h3>
+<ul>
+<li>PaLM 2 Otter(Unicorn보다 훨씬 작음)를 4개 과제로 미세조정하고 나머지 1개 과제에서 평가하는 교차 과제 설정(§5.2, 부록 C). 학습률 1e-5, 배치 32, 최대 20k 스텝, 검증 최고 체크포인트 선택(부록 C, 표 8).</li>
+<li>정확도가 몇 %일 때 백트래킹이 효과가 있는지 모의 실험(§5.1, 그림 3).</li>
+</ul>
+<h2>3. 실험 결과 (논문이 보고한 값)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>위치</th>
+<th>보고 값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>데이터셋 크기</td>
+<td>표 2</td>
+<td>2,186 추적 (과제별 300, Dyck 986)</td>
+</tr>
+<tr>
+<td>오류 찾기, 전체 정확도</td>
+<td>표 4 &quot;Overall&quot;</td>
+<td>GPT-4 direct step 52.87 (최고), GPT-4-Turbo direct step 48.33, PaLM 2 Unicorn direct trace 17.09</td>
+</tr>
+<tr>
+<td>정답 추적의 F1 기준선</td>
+<td>표 5</td>
+<td>모두 오류 있음으로 예측하면 가중 F1 78</td>
+</tr>
+<tr>
+<td>오류 위치 제공 후 변화 (정답 추적)</td>
+<td>표 6</td>
+<td>단어 정렬 −11.11, 추적 −6.67, 논리 −11.43, 산술 −0.00, Dyck −6.82 (accuracy_ans 포인트)</td>
+</tr>
+<tr>
+<td>오류 위치 제공 후 변화 (오답 추적)</td>
+<td>표 6</td>
+<td>단어 정렬 +23.53, 추적 +43.92, 논리 +36.86, 산술 +18.04, Dyck +18.06</td>
+</tr>
+<tr>
+<td>무작위 위치 (오답 추적)</td>
+<td>표 6</td>
+<td>단어 정렬 +11.76, 추적 +20.39, 논리 +21.57, 산술 +10.59, Dyck +5.16</td>
+</tr>
+<tr>
+<td>분류기 (Otter) vs 3-shot (Unicorn)</td>
+<td>표 7</td>
+<td>단어 +11.66, 추적 +19.67, 논리 −0.67, 산술 +4.00, Dyck +22.59 (포인트)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장과 근거 위치</h2>
+<ol>
+<li>&quot;LLM은 추론 오류를 잘 찾지 못한다&quot;: 표 4 (전체 정확도 17–53%), §3.1. 근거는 과제별 정확도와 PaLM 2 Unicorn의 낮은 값입니다.</li>
+<li>&quot;오류 위치를 알려 주면 수정이 좋아진다&quot;: 표 6 (오답 추적 변화 양수), §4.2. 무작위 위치 대비 우위가 있다고 주장합니다.</li>
+<li>&quot;찾기가 병목이다&quot;: §3.1과 §4.2. 위치를 알면 수정이 되므로 병목은 찾기라고 봅니다.</li>
+<li>&quot;작은 분류기로 찾기를 일부 개선할 수 있다&quot;: 표 7, §5.2. 4/5 과제에서 개선이 보고되었습니다.</li>
+<li>&quot;분류기는 백트래킹 효과의 기준(60–70%)에 아직 못 미친다&quot;: §5.1, 그림 3.</li>
+</ol>
+<h2>5. 저자가 적은 한계</h2>
+<ul>
+<li>과제가 인위적이고 현실적이지 않습니다(Limitations).</li>
+<li>백트래킹은 BIG-Bench 전체가 아니라 샘플링된 부분 집합에서만 평가했습니다(Limitations).</li>
+<li>분류기 결과는 &quot;개념 증명&quot;이라고 적었고, 더 많은 데이터와 더 정교한 방법이 필요하다고 씁니다(§5.2, §7).</li>
+<li>주석 가이드라인 외 체계적 편향(예: 주석자가 본 답 정보)은 논의하지 않았습니다. 이 점은 <code>03</code>에서 확인합니다.</li>
+</ul>
+<h2>6. 이 논문의 위치</h2>
+<ul>
+<li>자기 수정 계열: Pan et al. (2023) 서베이의 &quot;피드백 출처&quot;와 &quot;수정 시점&quot; 축에서, 이 논문은 <strong>사후 수정(post-hoc)과 프롬프트만 쓰는</strong> 방식에 가깝습니다(§6.2).</li>
+<li>실패를 두 능력으로 나눈 점이 핵심입니다. Huang et al. (2023)이 &quot;외부 피드백 없이는 못 고친다&quot;고 한 결과를, 찾기 쪽 병목으로 재해석합니다(§3.2 끝).</li>
+<li>다음 <code>02</code>에서 계보와 대안을 정리합니다.</li>
+</ul>
+<h2>7. 재현성 메모</h2>
+<ul>
+<li>데이터, 생성 프롬프트, 주석 프롬프트, 주석 가이드라인은 공개 저장소(<code>WHGTyen/BIG-Bench-Mistake</code>, Apache-2.0)에 있습니다. 모델 예측 결과는 공개되지 않았습니다(03에서 확인).</li>
+<li>백트래킹 코드와 분류기 학습 코드는 공개 저장소의 파일 목록에 없습니다(<code>repo/</code> 미clone, 확인은 GitHub 트리 API로 함).</li>
+<li>사용 모델 PaLM 2 Unicorn, GPT-4, Gemini Pro는 접근이 제한되어 재현할 수 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02 선행 연구와 계보</h1>
+<h2>1. 계보 한눈에</h2>
+<table>
+<thead>
+<tr>
+<th>연도</th>
+<th>연구</th>
+<th>이 논문과의 관계</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2022</td>
+<td>Chain-of-Thought (Wei et al.)</td>
+<td>CoT 추적을 만드는 프롬프트 기법. 데이터셋의 생성 방식</td>
+<td>논문 §2 인용</td>
+</tr>
+<tr>
+<td>2022</td>
+<td>ReAct (Yao et al.)</td>
+<td>단계별 한 줄 생성과 &quot;Thought N&quot; 표기법을 빌려 옴</td>
+<td>논문 §2, 부록 A.1</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Self-Refine (Madaan et al., 2303.17651)</td>
+<td>자기 피드백으로 반복 수정. 스타일·품질에서는 효과</td>
+<td>논문 §1, §6.2 인용</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Reflexion (Shinn et al.), RCI (Kim et al.)</td>
+<td>정답 여부를 외부 신호로 써서 수정을 멈춤. 이 논문은 이것이 <strong>오라클 정답 정보</strong>라고 해석</td>
+<td>논문 §1, §3.3</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Large Language Models Cannot Self-Correct Reasoning Yet (Huang et al., 2310.01798)</td>
+<td>추론에서 자기 수정이 실패한다는 직접 선행 연구. 이 논문은 이를 <strong>찾기 실패</strong>로 설명</td>
+<td>논문 §1, §3.1</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Let's Verify Step by Step (PRM800K, Lightman et al., 2305.20050)</td>
+<td>단계별 오류 주석 데이터셋. 수학 올림피아드 한정</td>
+<td>논문 §6.1</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Pan et al. 서베이</td>
+<td>자기 수정 분류 축(피드백 출처, 수정 시점)</td>
+<td>논문 §6.2</td>
+</tr>
+<tr>
+<td>2024</td>
+<td>이 논문 (Tyen et al.)</td>
+<td>찾기와 수정을 분리해 측정. 5개 과제 데이터셋 공개</td>
+<td>—</td>
+</tr>
+<tr>
+<td>2024</td>
+<td>Self-Debug (Chen et al., ICLR 2024)</td>
+<td>코드 실행 오류로 수정. 외부 피드백이 있는 경우</td>
+<td>논문 §6.2 인용</td>
+</tr>
+<tr>
+<td>2024</td>
+<td>SelfCheck (Miao et al., ICLR 2024)</td>
+<td>자기 검사로 단계 확인. 이 논문의 CoT step 방식과 비교 가능</td>
+<td>논문 §6.2 인용</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 논문의 대안 중 가장 가까운 것: <strong>PRM800K 계열(단계별 오류 주석과 보상 모델)</strong>. 이 논문은 &quot;수학이 아닌 과제에도 같은 종류의 주석이 가능하다&quot;고 주장합니다(§6.1).</li>
+<li>이 논문의 후속 연구는 이 저장소 안에서 아직 분석하지 않았습니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제 5개</td>
+<td>BIG-Bench (Srivastava et al., 2023), BIG-Bench Hard CoT 프롬프트 (Suzgun et al., 2022)</td>
+<td>과제 정의와 프롬프트의 출발점. 일부 프롬프트를 고침(부록 A.1 1–4)</td>
+</tr>
+<tr>
+<td>생성 모델</td>
+<td>PaLM 2 (Anil et al., 2023)</td>
+<td>추적 생성과 분류기 기반 모델</td>
+</tr>
+<tr>
+<td>주석 일치도</td>
+<td>Krippendorff α (Hayes and Krippendorff, 2007)</td>
+<td>표 3</td>
+</tr>
+<tr>
+<td>백트래킹</td>
+<td>저자 고안 (Reflexion·RCI와 같은 &quot;되돌아가 재생성&quot; 발상)</td>
+<td>§4</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 공식 저장소와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인 방법</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>github.com/WHGTyen/BIG-Bench-Mistake</code></td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>Apache-2.0</td>
+<td><code>gh api</code> (<code>license.spdx_id</code>)</td>
+</tr>
+<tr>
+<td>별</td>
+<td>90 (2026-11-22 조회)</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2024-08-10</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>저장소 크기</td>
+<td>약 1.3 MB (GitHub 보고)</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>데이터 파일</td>
+<td>5개 <code>.jsonl</code> (합계 약 3.2 MB)</td>
+<td>raw 다운로드, <code>data/</code>에 보관</td>
+</tr>
+<tr>
+<td>프롬프트</td>
+<td><code>mistake_finding_prompts/</code>, <code>generation_prompts/</code></td>
+<td>파일 목록 확인</td>
+</tr>
+<tr>
+<td>주석 가이드라인</td>
+<td><code>annotation_guidelines/</code> (과제별 PDF, UI 이미지)</td>
+<td>파일 목록 확인</td>
+</tr>
+<tr>
+<td>백트래킹·분류기 코드</td>
+<td>저장소에 없음</td>
+<td>파일 목록 확인</td>
+</tr>
+<tr>
+<td>모델 예측 결과</td>
+<td>저장소에 없음 (<code>results.png</code>는 표 4 이미지)</td>
+<td>파일 목록 확인</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 저장소 안의 관련 분석</h2>
+<h2>5. 이 논문이 기존 주장을 어떻게 바꾸는가</h2>
+<ul>
+<li>Huang et al. (2023): &quot;LLM은 추론에서 자기 수정을 못 한다&quot;. 이 논문은 같은 결과를 두고 <strong>고치는 능력은 있고 찾는 능력이 없다</strong>고 나눕니다. 그래서 외부 피드백 없는 수정이 실패하는 원인을 다르게 말합니다.</li>
+<li>Reflexion, RCI: 정답 신호로 수정을 멈추는 방법의 이득이 &quot;오라클 정보&quot; 때문이라고 해석합니다(§3.3). 이 해석은 같은 오라클 정보를 백트래킹에 쓴 §4의 결과로 뒷받침됩니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03 재계산과 검정</h1>
+<p>재현 스크립트: <code>analysis/recompute_tables.py</code> (수 초, 표준 라이브러리 + scipy). 결과: <code>analysis/recompute_results.json</code>. 입력: <code>data/*.jsonl</code> (공개 저장소에서 받은 원자료, 2026-11-22). 그래프: <code>analysis/plot_figures.py</code>.</p>
+<p><strong>중요한 한계:</strong> 공개 자료에는 <strong>모델 예측값이 없습니다</strong>. 따라서 표 4의 개별 셀과 표 5의 F1은 재계산할 수 없습니다. 재계산한 것은 (a) 데이터 구성(표 2), (b) 표 4의 전체 정확도 산술, (c) 표 5 기준선 산술, (d) 표 6의 분모와 값, (e) 표 7의 차이, (f) 이 값들에 대한 검정입니다.</p>
+<h2>1. 표 2: 데이터 구성 (일치)</h2>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>전체</th>
+<th>정답 추적</th>
+<th>오답 추적</th>
+<th>오류 있음 (correct_mis 아님)</th>
+<th>정답 추적 중 오류 있음</th>
+<th>오답 추적 중 오류 있음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단어 정렬</td>
+<td>300</td>
+<td>45</td>
+<td>255</td>
+<td>266</td>
+<td>15</td>
+<td>251</td>
+</tr>
+<tr>
+<td>섞인 물건 추적</td>
+<td>300</td>
+<td>45</td>
+<td>255</td>
+<td>260</td>
+<td>12</td>
+<td>248</td>
+</tr>
+<tr>
+<td>논리 추론</td>
+<td>300</td>
+<td>45</td>
+<td>255</td>
+<td>294</td>
+<td>39</td>
+<td>255</td>
+</tr>
+<tr>
+<td>다단 산술</td>
+<td>300</td>
+<td>45</td>
+<td>255</td>
+<td>238</td>
+<td>1</td>
+<td>237</td>
+</tr>
+<tr>
+<td>Dyck</td>
+<td>986</td>
+<td>482</td>
+<td>504</td>
+<td>650</td>
+<td>147</td>
+<td>503</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 표 2의 값(정답 45, 오답 255, 오류 있음 266/260/294/238/650, Dyck 전체 986)과 <strong>모두 일치합니다.</strong></li>
+<li>Dyck의 표 4·6은 표본 88(정답) + 504(오답) = 592를 씁니다(표 2 주석). 표본 목록은 공개되지 않아서 88개의 선택은 확인하지 못했습니다.</li>
+<li>다단 산술에서는 정답 추적 중 오류가 있는 것이 <strong>1개뿐</strong>입니다. 그래서 표 6의 산술 &quot;정답 추적 변화 −0.00&quot;은 거의 정보가 없습니다.</li>
+</ul>
+<h2>2. 표 4 &quot;Overall&quot;: 단순 평균인가</h2>
+<ul>
+<li>각 모델·방식의 &quot;Overall&quot;은 <strong>과제 다섯 개의 정확도를 단순 평균한 값</strong>과 일치합니다(표 4 전체 열 기준 10/11셀 일치).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델 · 방식</th>
+<th>과제 평균 (계산)</th>
+<th>보고된 Overall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4-Turbo · direct trace</td>
+<td>30.13</td>
+<td>30.13</td>
+</tr>
+<tr>
+<td>GPT-4-Turbo · direct step</td>
+<td>48.33</td>
+<td>48.33</td>
+</tr>
+<tr>
+<td>GPT-4 · direct trace</td>
+<td>39.80</td>
+<td>39.80</td>
+</tr>
+<tr>
+<td>GPT-4 · direct step</td>
+<td>52.87</td>
+<td>52.87</td>
+</tr>
+<tr>
+<td>GPT-4 · CoT step</td>
+<td>43.40</td>
+<td>43.40</td>
+</tr>
+<tr>
+<td>GPT-3.5-Turbo · direct trace</td>
+<td>10.44</td>
+<td>10.44</td>
+</tr>
+<tr>
+<td>GPT-3.5-Turbo · direct step</td>
+<td>14.78</td>
+<td>14.78</td>
+</tr>
+<tr>
+<td>GPT-3.5-Turbo · CoT step</td>
+<td>14.31</td>
+<td>14.31</td>
+</tr>
+<tr>
+<td>PaLM 2 Unicorn · direct step</td>
+<td>23.67</td>
+<td>23.67</td>
+</tr>
+<tr>
+<td>PaLM 2 Unicorn · CoT step</td>
+<td>24.65</td>
+<td>24.65</td>
+</tr>
+<tr>
+<td><strong>PaLM 2 Unicorn · direct trace</strong></td>
+<td><strong>13.86</strong></td>
+<td><strong>17.09 (불일치)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>불일치 1:</strong> PaLM 2 Unicorn의 direct trace Overall은 17.09로 적혔지만, 같은 행의 과제 값(11.67, 18.00, 6.67, 22.00, 10.98)의 평균은 13.86입니다. 다른 행은 모두 맞으므로 <strong>오기일 가능성이 큽니다.</strong> 다만 확인하려면 저자의 결과 파일이 필요합니다.</li>
+<li>함의: &quot;Overall&quot;은 추적 단위 정확도가 아니라 <strong>과제 단위 평균</strong>입니다. Dyck만 표본(592)이라서 추적 단위로 합치면 값이 조금 달라집니다. 예: GPT-4 direct step을 추적 단위로 합치면 약 51.5입니다(계산: (0.4433·300 + 0.6533·300 + 0.6767·300 + 0.4267·300 + 0.4433·592)/1792).</li>
+<li>기준선 검산: 오류 없음을 항상 &quot;없음&quot;으로 답하면 정확도는 과제별 오류 없는 추적 비율입니다(단어 11.3%, 추적 13.3%, 논리 2.0%, 산술 20.7%, Dyck 34.1%, 전체 평균 약 16%). GPT-4 direct step 52.9보다 낮으므로, 모델이 이 자명한 답보다는 나은 것입니다. 다만 이 비교는 Dyck에 전체 986개를 썼을 때의 값입니다.</li>
+</ul>
+<h2>3. 표 5 기준선 (산술 일치)</h2>
+<ul>
+<li>정답 여부 라벨에서 &quot;모두 오답으로 예측&quot;의 가중 F1은 <strong>78.11</strong>입니다(4개 과제 합산, 각 300개). 보고된 78과 일치합니다.</li>
+<li>주의: 이 기준선은 &quot;오류 있음&quot; 라벨을 추정 기준으로 씁니다. 실제 F1은 모델 예측이 없어 재계산하지 못했습니다.</li>
+</ul>
+<h2>4. 표 6: 분모와 값</h2>
+<p>핵심: 표 6의 &quot;정답 추적 변화&quot;는 분모가 정답 추적 45개(Dyck는 88개)이고, &quot;오답 추적 변화&quot;는 255개(Dyck 504개)입니다. 아래는 보고된 백분율을 정수 개수로 되돌린 결과입니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>오라클, 정답 (−)</th>
+<th>오라클, 오답 (+)</th>
+<th>무작위, 정답 (−)</th>
+<th>무작위, 오답 (+)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단어 정렬</td>
+<td>−5/45 ✓</td>
+<td>60/255 ✓</td>
+<td>−7/45 ✓</td>
+<td>30/255 ✓</td>
+</tr>
+<tr>
+<td>섞인 물건 추적</td>
+<td>−3/45 ✓</td>
+<td>112/255 ✓</td>
+<td>−3/45 ✓</td>
+<td>52/255 ✓</td>
+</tr>
+<tr>
+<td>논리 추론</td>
+<td><strong>−11.43: 45의 정수 분수 없음 ✗</strong></td>
+<td>94/255 ✓</td>
+<td>−6/45 ✓</td>
+<td>55/255 ✓</td>
+</tr>
+<tr>
+<td>다단 산술</td>
+<td>0/45 ✓</td>
+<td>46/255 ✓</td>
+<td>−4/45 ✓</td>
+<td>27/255 ✓</td>
+</tr>
+<tr>
+<td>Dyck</td>
+<td>−6/88 ✓</td>
+<td>91/504 ✓</td>
+<td>−14/88 ✓</td>
+<td>26/504 ✓</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>불일치 2:</strong> 논리 추론 오라클의 정답 추적 변화 −11.43은 분모 45로는 정수 개수가 되지 않습니다(45 × 0.1143 = 5.14). 분모 35(4/35 = 11.43)이면 맞지만, 정답 추적 중 오류가 있는 개수는 39입니다(39로도 맞지 않습니다). 어떤 분모인지 논문에 적히지 않았습니다.</li>
+<li>확인된 것: 산술 &quot;정답 추적 −0.00&quot;은 정답 추적 중 오류가 있는 것이 1개뿐이어서, 변화량이 <strong>0이 아니라 측정이 불가능한 값</strong>입니다.</li>
+</ul>
+<p><img src="figures/own_delta_ci.png" alt="own_delta_ci.png" /></p>
+<p class="cap">그래프: 표 6 값에서 우리가 그린 그림 (오답 추적 정답 전환 비율, Wilson 95% 구간). 논문 그림은 싣지 않았습니다.</p>
+<h3>4.1 오답 추적의 이득에 대한 신뢰구간과 검정</h3>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>오라클 k/255</th>
+<th>95% Wilson</th>
+<th>무작위 k/255</th>
+<th>95% Wilson</th>
+<th>Fisher p (오라클 vs 무작위)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단어 정렬</td>
+<td>60</td>
+<td>18.7–29.1</td>
+<td>30</td>
+<td>8.4–16.3</td>
+<td>0.0007</td>
+</tr>
+<tr>
+<td>섞인 물건 추적</td>
+<td>112</td>
+<td>38.0–50.1</td>
+<td>52</td>
+<td>15.9–25.8</td>
+<td>&lt; 0.0001</td>
+</tr>
+<tr>
+<td>논리 추론</td>
+<td>94</td>
+<td>31.2–42.9</td>
+<td>55</td>
+<td>17.0–27.0</td>
+<td>0.0002</td>
+</tr>
+<tr>
+<td>다단 산술</td>
+<td>46</td>
+<td>13.8–23.2</td>
+<td>27</td>
+<td>7.4–15.0</td>
+<td>0.022</td>
+</tr>
+<tr>
+<td>Dyck (504)</td>
+<td>91</td>
+<td>14.9–21.7</td>
+<td>26</td>
+<td>3.5–7.5</td>
+<td>&lt; 0.0001</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>무작위 위치는 <strong>시드 없이 한 번 뽑은 결과</strong>입니다. 반복 실행이 없어 무작위 기준선의 분산을 모릅니다. 그래서 p값은 &quot;한 번의 무작위 실행과 비교&quot;한 값으로만 읽습니다.</li>
+<li>오라클 쪽은 과제 5개 모두에서 무작위 쪽보다 높습니다. 논문의 &quot;오라클이 무작위보다 크다&quot;는 주장은 이 자료로 <strong>뒷받침됩니다.</strong></li>
+<li>같은 시드(temperature 0)를 쓰는 초기 생성은 결정적이지만, 재생성은 temperature 1입니다(§4 (c)). 재생성 단계의 분산은 보고되지 않았습니다.</li>
+</ul>
+<h3>4.2 정답 추적의 손실</h3>
+<ul>
+<li>손실은 과제별로 0–6건입니다(추정 합계 약 19건, 정답 추적 268개 중). 이득은 오답 추적에서 403건(1,524개 중)입니다. 따라서 논문의 &quot;이득이 손실보다 크다&quot;는 방향은 맞습니다.</li>
+<li>다만 정답 추적 손실 중 논리 추론 값은 정수 분수로 맞지 않아서(§4 불일치 2), 합계는 근사값입니다.</li>
+</ul>
+<h2>5. 표 7: 분류기 vs 3-shot</h2>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>분류기 (Otter)</th>
+<th>3-shot (Unicorn, direct trace)</th>
+<th>차이, 보고</th>
+<th>차이, 재계산</th>
+<th>Fisher p (n=300, Dyck는 아래 참고)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단어 정렬</td>
+<td>22.33</td>
+<td>11.67</td>
+<td>+11.66</td>
+<td><strong>+10.66 (불일치 3)</strong></td>
+<td>0.0007</td>
+</tr>
+<tr>
+<td>섞인 물건 추적</td>
+<td>37.67</td>
+<td>18.00</td>
+<td>+19.67</td>
+<td>+19.67</td>
+<td>&lt; 0.0001</td>
+</tr>
+<tr>
+<td>논리 추론</td>
+<td>6.00</td>
+<td>6.67</td>
+<td>−0.67</td>
+<td>−0.67</td>
+<td>0.87</td>
+</tr>
+<tr>
+<td>다단 산술</td>
+<td>26.00</td>
+<td>22.00</td>
+<td>+4.00</td>
+<td>+4.00</td>
+<td>0.29</td>
+</tr>
+<tr>
+<td>Dyck</td>
+<td>33.57</td>
+<td>10.98</td>
+<td>+22.59</td>
+<td>+22.59</td>
+<td>&lt; 0.0001</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>불일치 3:</strong> 단어 정렬 차이는 22.33 − 11.67 = 10.66인데 11.66이라고 적혔습니다. 오타일 가능성이 큽니다.</li>
+<li><strong>불일치 4 (Dyck 분모 혼합):</strong> 33.57%는 331/986에 맞고(592로는 맞지 않음), 10.98%는 65/592에 맞습니다(986으로는 맞지 않음). 즉 <strong>분류기는 전체 986개, 기준선은 표본 592개</strong>에서 평가된 것으로 보입니다. 두 값을 같은 표본에서 비교한 것이 아닙니다.</li>
+<li>검정 함의: 표 7은 쌍체가 아닌 두 비율의 차이입니다. 분류기는 학습 시드가 하나이고, 평가 단위도 명확하지 않아서(단계인지 추적인지) <strong>지표로만 씁니다</strong>. 유의한 개선은 단어 정렬과 섞인 물건 추적에서만 확인되고, 산술(+4.00, p = 0.29)은 우연과 구별되지 않습니다. 논문이 &quot;4/5 과제에서 개선&quot;이라고 쓴 것은 방향만 맞고 강도는 약합니다.</li>
+<li>분류기 정확도는 5.1의 백트래킹 임계값(60–70%)보다 모두 낮습니다. 이 점은 논문이 인정합니다.</li>
+</ul>
+<h2>6. 부록 C와 표 8의 학습 스텝</h2>
+<ul>
+<li>본문(§5.2, 부록 C)은 &quot;20k 스텝 학습 후 검증 최고 체크포인트 선택&quot;이라고 쓰고, 표 8은 과제별 <strong>6,800–10,000</strong>을 적습니다. 최대 20k 스텝 중 최고 체크포인트가 6.8k–10k 사이에 있었다는 뜻이면 모순이 아닙니다. 그러나 이 점은 명시되지 않았습니다(<strong>모호함 5</strong>).</li>
+</ul>
+<h2>7. 발견 요약</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>종류</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>불일치 1</td>
+<td>표 4, PaLM 2 Unicorn direct trace Overall: 보고 17.09 vs 과제 평균 13.86</td>
+<td>오기 가능성</td>
+</tr>
+<tr>
+<td>불일치 2</td>
+<td>표 6, 논리 추론 정답 추적 오라클 −11.43: 45의 정수 분수 없음</td>
+<td>분모 불명확</td>
+</tr>
+<tr>
+<td>불일치 3</td>
+<td>표 7, 단어 정렬 차이 11.66 vs 10.66</td>
+<td>오타 가능성</td>
+</tr>
+<tr>
+<td>불일치 4</td>
+<td>표 7, Dyck 두 값이 서로 다른 표본(986, 592)</td>
+<td>비교 설계</td>
+</tr>
+<tr>
+<td>모호함 5</td>
+<td>부록 C 20k 스텝 vs 표 8 6.8k–10k 스텝</td>
+<td>설명 부족</td>
+</tr>
+<tr>
+<td>확인됨</td>
+<td>표 2 전부, 표 4 Overall 10/11, 표 5 기준선 78.11, 표 6 19/20 분수, 표 6 오라클 &gt; 무작위 5/5</td>
+<td>재계산 일치</td>
+</tr>
+</tbody>
+</table>
+<h2>8. 검산하지 않은 것</h2>
+<ul>
+<li>모델 예측 자체(표 4 셀, 표 5 F1, 표 6의 개별 전이 행렬): 공개 자료에 없습니다.</li>
+<li>주석 일치도(표 3): 개별 주석 라벨이 공개되지 않아 Krippendorff α를 재계산하지 못했습니다. 공개 자료에 주석 원자료가 있는지는 확인하지 않았습니다.</li>
+<li>백트래킹 절차 자체: 코드가 공개되지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04 주장 검증</h1>
+<p>이 논문에는 공식 <strong>백트래킹·분류기 코드가 공개되어 있지 않습니다</strong>. 그래서 코드 대조 대신 주장별 검증을 합니다. 공개된 것은 데이터, 생성·주석 프롬프트, 그리고 Dyck 자동 주석 스크립트(<code>annotate_dyck_languages.py</code>, 539줄)입니다. 원자료 기반 재계산은 <code>03</code>에 있습니다.</p>
+<h2>1. Dyck 자동 주석 스크립트 정적 읽기</h2>
+<ul>
+<li>입력 질문에 대해 <strong>규칙으로 정답 추적을 만들고</strong>, 모델 추적과 단계별로 비교합니다. 첫 불일치 단계를 <code>mistake_index</code>로 씁니다(<code>get_mismatched_step</code>, 줄 298 이후).</li>
+<li>형식 차이는 <code>has_same_format</code>과 <code>is_combined_steps_match</code>로 흡수합니다(줄 235–295). 하나의 단계가 두 단계로 합쳐진 경우도 다룹니다.</li>
+<li>확인된 문제: 줄 338 주변 주석은 <strong>추적이 기준보다 짧거나 길면 불일치로 판정</strong>합니다. 기준과 다른 형식이지만 논리적으로 맞는 단계도 오류로 찍힐 수 있습니다. 이 가능성을 정량화하지는 않았습니다.</li>
+<li>함의: Dyck 라벨은 &quot;논리 오류&quot;보다는 **&quot;규칙 추적과 다른 첫 단계&quot;**에 가깝습니다. 논문 §2.1.2는 &quot;패턴 매칭으로 형식을 확인했다&quot;고만 씁니다.</li>
+</ul>
+<h2>2. 주장별 판정</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장 (논문 위치)</th>
+<th>근거</th>
+<th>판정</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>LLM은 추론 오류 위치를 잘 찾지 못한다 (§3, 표 4)</td>
+<td>표 4 Overall, 표 2 구성</td>
+<td><strong>지지</strong> (단서 있음)</td>
+<td>최고 52.87%, 과제 평균. 오류 없는 추적을 항상 &quot;없음&quot;으로 답하는 자명한 기준선은 약 16%(§03 §2). 그래서 &quot;찾지 못함&quot;은 자명한 답보다는 낫지만 정확도가 낮다는 뜻입니다. 모델 예측이 없어 셀은 재계산하지 못했습니다.</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>프롬프팅 방식에 따라 정답 판정 F1이 낮다 (§3.3, 표 5)</td>
+<td>표 5 기준선 78.11</td>
+<td><strong>부분</strong></td>
+<td>기준선 산술은 맞습니다. 모델 F1은 재계산 불가입니다. 그 &quot;F1이 낮다&quot;는 말은 기준선 78과 비교해 <strong>판정 가능</strong>하지만, 저자도 동일 모델 자기 평가 문제를 인정합니다(표 4 각주 6).</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>오류 위치를 주면 수정 후 정답률이 오른다 (§4.2, 표 6)</td>
+<td>표 6 오답 추적 Δ, 원자료 분모 255</td>
+<td><strong>지지</strong></td>
+<td>5/5 과제에서 양수. 이득은 403건(1,524개 오답 추적 중). 95% 구간은 과제마다 넓습니다(§03 §4.1).</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>같은 조건의 무작위 위치보다 오라클 위치가 더 낫다 (§4.2)</td>
+<td>표 6 무작위 열</td>
+<td><strong>지지</strong> (단서 있음)</td>
+<td>5/5에서 오라클 &gt; 무작위, Fisher p ≤ 0.022. 다만 무작위 기준선은 <strong>시드 없이 한 번 뽑은 값</strong>이라 분산을 모릅니다.</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>자기 수정의 주된 병목은 오류 찾기다 (§4.2, §7)</td>
+<td>C3, C4와 가설 문구</td>
+<td><strong>부분</strong></td>
+<td>위치를 주면 수정이 되므로 &quot;수정 능력은 충분하다&quot;는 말은 뒷받침됩니다. 하지만 **&quot;찾기가 주된 원인&quot;**은 같은 모델의 전체 자기 수정 루프를 측정하지 않아서 직접 검증되지 않았습니다. 논문도 &quot;가설(hypothesise)&quot;이라고 씁니다.</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>작은 분류기가 교차 과제에서 찾기를 개선한다 (§5.2, 표 7)</td>
+<td>표 7 차이와 Fisher 검정</td>
+<td><strong>부분</strong></td>
+<td>단어 정렬(p = 0.0007)과 섞인 물건 추적(p &lt; 0.0001)에서만 강하게 지지됩니다. 산술(+4.00, p = 0.29)은 우연과 구별되지 않습니다. 논리는 낮아졌습니다. Dyck는 두 값의 분모가 다릅니다(§03 §5). 분류기 학습은 시드 하나입니다.</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>분류기 정확도는 백트래킹 효과의 임계값(60–70%)에 못 미친다 (§5.1, 그림 3)</td>
+<td>표 7 값(6–38%)</td>
+<td><strong>지지</strong> (저자 자체 모의 실험 기준)</td>
+<td>모의 실험 자체는 재계산하지 않았습니다. 표 7 값은 모두 60% 아래입니다.</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>주석자 간 일치도가 높다 (§2.1.1, 표 3)</td>
+<td>Krippendorff α 0.979–0.998</td>
+<td><strong>재계산 불가</strong></td>
+<td>개별 주석 라벨이 공개되지 않았습니다.</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>BIG-Bench Mistake는 2,186개 추적을 가진다 (§2)</td>
+<td>원자료 줄 수</td>
+<td><strong>지지</strong></td>
+<td>300×4 + 986 = 2,186, 과제별 개수 일치 (표 2).</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>데이터셋은 공개되어 있다 (§2, 각주 1)</td>
+<td>GitHub 저장소, Apache-2.0</td>
+<td><strong>지지</strong></td>
+<td>저장소 2024-08-10 마지막 push. 원자료 받아 확인 완료.</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 발견된 불일치 (재계산에서)</h2>
+<p><code>03</code> §7의 표와 같습니다. 여기서는 논문 주장에 미치는 영향만 적습니다.</p>
+<ul>
+<li>불일치 1 (표 4 PaLM direct trace Overall, 17.09 vs 13.86): 주장 C1의 &quot;PaLM 2 Unicorn이 낮다&quot;는 방향에는 영향이 없습니다.</li>
+<li>불일치 2 (표 6 논리 추론 오라클 정답 추적 −11.43): 정답 추적 손실을 세는 항목이라 C3의 방향에는 영향이 없지만, 분모가 불명확합니다.</li>
+<li>불일치 3 (표 7 단어 정렬 11.66 vs 10.66): C6의 방향에는 영향이 없고 강도만 0.01 바뀝니다.</li>
+<li>불일치 4 (표 7 Dyck 두 표본): C6의 Dyck 결과(+22.59)가 같은 표본 비교가 아닙니다. 가장 큰 개선 중 하나이므로 <strong>C6를 인용할 때 이 점을 반드시 붙여야 합니다.</strong></li>
+</ul>
+<h2>4. 주장 간 연결의 약한 고리</h2>
+<ul>
+<li>오류 위치 정보(오라클)는 <strong>오류가 있는 추적에만</strong> 주어집니다. 오류 없는 추적은 그대로 두고 Δ에 0으로 들어갑니다. 따라서 &quot;수정 능력&quot;의 측정은 &quot;오류가 있는 추적을 얼마나 고치는가&quot;로 좁혀집니다.</li>
+<li>수정의 성공 기준은 <strong>최종 답의 정답 여부</strong>입니다. 수정된 중간 단계가 논리적으로 맞는지는 보지 않았습니다. &quot;수정 능력이 robust하다&quot;(§4)는 말은 답 기준에서만 성립합니다.</li>
+<li>정답 추적에서 손실이 나는 것은 중간 오류가 있는데 답이 맞은 추적이 <strong>수정 과정에서 답을 바꾸는 경우</strong>입니다. 이 손실을 &quot;중간 오류 수정이 실패&quot;로 볼지, &quot;맞은 답이 흔들림&quot;으로 볼지는 논문이 나누지 않았습니다.</li>
+<li>과제가 인위적이고, 백트래킹은 샘플 300개 규모에서만 평가했습니다(Limitations). 일반화 근거로는 약합니다.</li>
+</ul>
+<h2>5. 인용 전 확인할 것</h2>
+<ol>
+<li>표 4 셀 값을 인용할 때는 <strong>과제별 값과 &quot;Overall은 과제 평균&quot;이라는 점</strong>을 함께 적습니다.</li>
+<li>표 6을 인용할 때는 분모(45/255, Dyck 88/504)와 &quot;무작위 기준선은 한 번의 실행&quot;을 함께 적습니다.</li>
+<li>표 7을 인용할 때는 Dyck 두 값의 표본 차이를 함께 적습니다.</li>
+<li>원문 PDF와 arXiv v3로 대조했습니다. v1, v2와의 차이는 확인하지 않았습니다.</li>
+</ol>
+</section></body></html>

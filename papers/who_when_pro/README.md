@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 파이프라인, 데이터셋, 사람 검토, 실험, 주장과 근거 대응 |
 | `analysis/02_prior_work.md` | 계보, 구성 요소 출처, 자료 표 |
 | `analysis/03_analysis.md` | 구성 대조, 내부 일관성, 단순 기준선, 표 4·5 재계산과 검정 |

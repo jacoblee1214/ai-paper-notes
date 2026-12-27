@@ -12,7 +12,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 주장 C1–C9, 한계 |
 | `analysis/02_prior_work.md` | 출처, v1·v3·Nature 판 차이, 이후 문헌(초록 수준) |
 | `analysis/03_analysis.md` | 정확식 검산, 그림 4·10·11 재계산과 검정 |

@@ -65,7 +65,7 @@ Hiera 설정에서 트렁크와 FPN 목의 파라미터를 닫힌 식으로 세�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: SAM 2: Segment Anything in Images and Videos (arXiv:2408.00714)](analysis/01_paper_analysis.md)
 - [02. 계보, 후속 문헌, 이 저장소와의 관계](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검증](analysis/03_analysis.md)

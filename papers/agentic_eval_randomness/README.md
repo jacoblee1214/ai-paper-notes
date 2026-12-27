@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 결과, 주장과 근거 대응, 한계 |
 | `analysis/02_prior_work.md` | 계보(비결정성, Error Bars, Precipice), 발표 이후 연구, 자료 표 |
 | `analysis/03_analysis.md` | 표 1·3 재계산, pass@k, 문항 분산 분해, 표 2 검산, 문항 표본 오차, 온도 효과 검정 |

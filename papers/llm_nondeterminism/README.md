@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 주장과 근거 위치, 판 사이의 차이 |
 | `analysis/02_prior_work.md` | 계보, 이후 연구, 저장소 정보 |
 | `analysis/03_analysis.md` | 식 검산, 표 2·3 재계산, 과분산 검정, 정규성 재검정, 배치 불변성 토이 |

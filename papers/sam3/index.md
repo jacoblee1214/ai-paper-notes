@@ -71,7 +71,7 @@ LICENSE는 Meta의 "SAM License"로 역공학 금지, 군사·핵·무기 관련
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: SAM 3: Segment Anything with Concepts (arXiv:2511.16719)](analysis/01_paper_analysis.md)
 - [02. 선행 연구, 대안, 구성 요소 출처](analysis/02_prior_work.md)
 - [03. 분석: 지표 검산, 벤치마크 규모, 데이터 엔진 산술, 결과 표 점검](analysis/03_analysis.md)

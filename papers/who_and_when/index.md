@@ -70,7 +70,7 @@ summary: "다중 에이전트 실패 로그에서 어느 에이전트가 어느 
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Which Agent Causes Task Failures and When? (Who&When)](analysis/01_paper_analysis.md)
 - [02. 계보와 관계: Who&When](analysis/02_prior_work.md)
 - [03. 재계산과 검정: Who&When](analysis/03_analysis.md)

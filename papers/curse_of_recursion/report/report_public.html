@@ -1,0 +1,823 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Curse of Recursion 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>The Curse of Recursion (arXiv:2305.17493) 분석 리포트</h1>
+<p class="meta">The Curse of Recursion: Training on Generated Data Makes Models Forget · arXiv:2305.17493 v3 (2024-04-14) · Nature 판 "AI models collapse when trained on recursively generated data" (Nature 631:755-759, 2024, DOI 10.1038/s41586-024-07566-y, Crossref 확인) · 공개 코드 Zenodo 10.5281/zenodo.10866595 (정적 대조만) · 분석일 2026-12-04 · arXiv 판 라이선스 CC BY-NC-SA 4.0, Nature 판 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>식 4(위험의 평균)는 선행 차수에서 맞고 v1 식은 틀렸습니다.</strong> 정확식 E[R] = σ²[Σ1/M_i + 2(1 − Πc(M_i))]에서 v3 식 4/정확값은 0.997~1.04(M=30, N=100은 1.11), v1 식 4는 N≥5에서 0.70~0.73입니다. 세대가 M을 넘으면 위험의 선형 발산은 전부 평균의 임의 보행이고 σ 소멸은 기댓값에 기여하지 않습니다 (<code>03</code> §1.1).</li>
+<li><strong>식 5(위험의 분산)는 정확한 분산과 맞지 않습니다.</strong> 정확값 2.5N²σ⁴/M², 식 5는 N=1에서 0.60배, 큰 N에서 0.5~0.8배입니다 (<code>03</code> §1.2).</li>
+<li><strong>붕괴의 시간 척도는 약 1.4 M세대입니다.</strong> σ_n 중앙값이 절반이 되는 세대는 1.386(M−1), 이산 재표본 사슬의 기대 흡수 시간은 1.2~1.33 M입니다(정확한 선형대수). 흡수 확률 = 초기 빈도 q는 1e-14 안에서 일치 (<code>03</code> §1.4, §1.5).</li>
+<li><strong>OPT-125m 퍼플렉시티는 1세대에서 한 번 오르고 이후 평평하거나 내려갑니다.</strong> 그림 10 점 재계산: 원본 0% 33.8 → 60.7(1세대) → 52.3(9세대), 세대 2–9 기울기 −0.23/세대(p=0.0015). 원본 10%는 33.8 → 40.8 → 37.0(+9%). 누적적 붕괴의 증거가 아닙니다. 오차 막대는 모든 곳에서 1.4로 시드 간 SD가 아닙니다 (<code>03</code> §3).</li>
+<li><strong>LLM 실험은 &quot;꼬리 소실&quot;을 직접 재지 않았습니다.</strong> 그림 11에서 늘어난 것은 생성 문장의 퍼플렉시티 상위 꼬리(질량 &gt; 50이 0.1% → 2.7%)이고 중앙값도 3.7 → 6~8로 올랐습니다 (<code>03</code> §4, §5).</li>
+<li><strong>공개 코드로는 재현할 수 없고 논문과 어긋날 수 있는 곳이 있습니다.</strong> <code>plt_model.py</code> 누락, 기본 repetition_penalty 3.0, 그림 4–6의 <code>np.std</code>(ddof=0), 보존 10%가 이전 세대 파일에서 뽑힘, VAE는 배치마다 새 표본 (<code>04</code> D1–D5).</li>
+</ol>
+<h2>검증 범위</h2>
+<ul>
+<li><strong>한 일:</strong> 닫힌 식과 정확한 선형대수 검산, PDF 벡터 그림 판독(그림 4, 10, 11), 통계 검정(실행 5개), 코드 정적 대조, arXiv v1·v3와 Nature 판 비교.</li>
+<li><strong>하지 않은 일:</strong> 몬테카를로 재표본 시뮬레이션, 모델 학습·추론, 가중치·데이터셋 다운로드, API 호출, 코드 실행. 재현 제안은</li>
+</ul>
+</section>
+<section class="chapter"><h1>01 논문 분석: The Curse of Recursion / AI models collapse when trained on recursively generated data</h1>
+<p>분석한 판은 arXiv v3(2024-04-14, <code>paper/paper.pdf</code>)입니다. 비교한 판은 v1(2023-05-27, 제목 &quot;Model Dementia&quot;, 저장소에는 넣지 않음)과 Nature 631:755-759(2024-07-24, <code>paper/nature.pdf</code>, 보충 <code>paper/nature_supp.pdf</code>)입니다. 쪽·절·식 번호는 따로 적지 않으면 arXiv v3 기준입니다. Nature 판은 &quot;N:&quot;으로 구분합니다.</p>
+<h2>1. 문제</h2>
+<p>모델이 만든 글이 웹에 퍼지면 다음 세대 LLM은 앞 세대의 출력으로 학습하게 됩니다(§1). &quot;GPT-{n}의 n이 커지면 무슨 일이 생기는가&quot;를 묻고, 앞 세대 데이터가 다음 세대 학습 집합을 오염시켜 **분포의 꼬리(확률이 낮은 사건)가 먼저 사라지고(early collapse), 끝에는 분산이 매우 작은 점 추정으로 수렴한다(late collapse)**는 현상을 &quot;model collapse&quot;라 이름 붙입니다(정의 3.1, §3). 1판에서는 &quot;model dementia&quot;였고 질병명을 가볍게 쓴다는 지적으로 바꿨습니다(각주 1).</p>
+<h2>2. 방법: 세대 학습 과정(§4 첫 단락)</h2>
+<ul>
+<li>세대 i의 데이터 D_i는 크기 M_i인 i.i.d. 표본이고 분포는 p_i입니다. 적합 F_θ: p_i → p_θ^{i+1}, 그 뒤 p_{i+1} = α_i p_θ^{i+1} + β_i p_i + γ_i p_0 에서 재표본합니다. α는 새 모델 출력, β는 직전 세대 데이터, γ는 원본 데이터의 비율입니다. **수학 모델은 α_i = γ_i = 0(v3 본문 표기, 직전 세대 데이터만 쓰는 것으로 읽히지만 α=0이면 새 모델 출력이 없어 모순이다. N:는 β=γ=0으로 고쳐 씀)**이고 수치 실험은 &quot;더 현실적인 값&quot;을 쓴다고만 적습니다.</li>
+<li>두 가지 오류원: 통계적 근사 오류(표본이 유한, 주 원인)와 함수 근사 오류(부 원인)(§3.1). Nature 판은 함수 오류를 expressivity와 approximation 둘로 나눠 <strong>세 가지</strong>로 씁니다(N: Fig. 1 앞).</li>
+<li>§4.1 이산 분포(함수 오류 없음): 확률 q ≤ 1/M인 상태는 기대 표본 수가 1보다 작아 사라지고, 사슬은 흡수 상태(델타 함수)로 확률 1로 수렴하며 상태 i에 흡수될 확률은 처음 분포에서 i가 뽑힐 확률 q입니다. 증명은 부록 A.1(흡수 마르코프 연쇄).</li>
+<li>§4.2 1차원 가우시안: 비편향 평균·분산 추정(식 1), 다음 세대 N(μ_{i+1}, σ_{i+1}²)에서 재표본(식 2), 세대 n의 표본이 만들어지는 식(식 3). 분산 Var(X^n) = σ²(1 + 1/M_0 + … + 1/M_{n−1} + O(2)) → 크기가 같으면 σ²(1 + n/M). W2 위험 R^{n+1}<em>{W2} = ‖μ</em>{n+1} − μ‖² + ‖σ_{n+1} − σ‖²의 평균(식 4)과 분산(식 5).</li>
+<li>§4.3 잡음이 있는 근사 모델: μ_{i+1} = 표본 평균 + ε_{i+1} (식 6), 가정 1–3(식 7–9), Gelbrich 하한 W2² ≥ ‖μ_κ − μ_ν‖² 로 E R ≥ Tr Σ (1/M_0 + … + 1/M_n) + Σ E‖ε_i‖² (식 15). 가정 3을 상수 K로 바꾼 대안은 부록 A.2(식 18–25).</li>
+<li>Nature 판은 여기에 <strong>정리 3.1(가우시안 모델 붕괴)</strong>: 비편향 추정으로 재귀 적합하면 E[W2²] → ∞ 이고 Σ_n → 0 a.s.를 명시하고(N: 본문), 증명과 RKHS 밀도 추정 모델은 보충(§3.1.3, §3.2)에 둡니다.</li>
+</ul>
+<h2>3. 실험(§5)</h2>
+<table>
+<thead>
+<tr>
+<th>실험</th>
+<th>설정</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1D 가우시안 재귀(표본 크기 100~1e7)</td>
+<td>μ=0, σ=1, 세대 ~1000</td>
+<td>그림 4(매번 새 표본), 5(풀에서 고정 표본), 6(누적해 전부 사용), 12</td>
+</tr>
+<tr>
+<td>GMM(두 가우시안)</td>
+<td>세대 0~2000, 표본 1000</td>
+<td>그림 7, 13</td>
+</tr>
+<tr>
+<td>VAE(MNIST)</td>
+<td>세대 5·10·20의 재구성과 잠재 분포</td>
+<td>그림 8, 9</td>
+</tr>
+<tr>
+<td>OPT-125m 미세조정, wikitext2</td>
+<td>블록 64토큰, 5-빔 탐색으로 다음 64토큰 생성, 5실행</td>
+<td>그림 10, 11, 14, 15</td>
+</tr>
+</tbody>
+</table>
+<p>OPT 설정 둘: (a) 원본 데이터 보존 0%, 5에폭, (b) 매 세대 원본에서 무작위 10% 보존, 10에폭(§5.2). 원 모델은 wikitext2에서 평균 퍼플렉시티 34(영점 115)이고 세대 학습은 &quot;원 과제 검증 셋에서 가장 좋은 모델&quot;에서 시작합니다. 반복 억제(repetition penalty 2.0)로 반복 탓을 배제하는 실험은 그림 14입니다.</p>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>03의 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>이산 분포에서 꼬리가 사라지고 델타 함수로 수렴, 흡수 확률은 q</td>
+<td>§4.1, 부록 A.1</td>
+<td>정확한 선형대수로 일치(03 §1.5)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Var(X^n) = σ²(1 + n/M)</td>
+<td>§4.2</td>
+<td>정확히 성립(03 §1.3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>E[R_W2] = (3/2)σ² Σ 1/M_i + O(2)</td>
+<td>식 4</td>
+<td>선행 항 맞음, v1 식은 틀림, 큰 n에서는 어긋남(03 §1.1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Var[R_W2]의 식</td>
+<td>식 5</td>
+<td><strong>일치하지 않음</strong>(정확값의 60~80%, 03 §1.2)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>일반 잡음 모델에서 E R의 하한이 n에 선형으로 발산</td>
+<td>식 15, 정리 3.1</td>
+<td>하한식 자체는 가정 3 아래 성립, 발산은 평균 이동 덕분(03 §1.4)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>GMM·VAE에서도 붕괴</td>
+<td>그림 7–9</td>
+<td>시뮬레이션이라 이 맥에서는 안 함(워크스테이션에서 재현 제안)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>미세조정 OPT-125m의 퍼플렉시티가 세대마다 나빠진다(0%: +20~28, 10%: 경미)</td>
+<td>그림 10, §5.2</td>
+<td>그림 점 재계산: <strong>1세대에서 한 번 뛰고 이후 오히려 내려감</strong>(03 §3)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>생성 데이터에서 긴 꼬리가 생기고 원 모델이 선호하는 문장이 늘어난다</td>
+<td>그림 11</td>
+<td>상위 꼬리는 늘고 중앙값도 오름(03 §4)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>반복 탓이 아니다</td>
+<td>그림 14</td>
+<td>논문 수치만(그림 14 미재계산)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 논문과 우리가 본 한계</h2>
+<p>논문이 인정하는 것: 이론은 세대 수가 무한대인 극한이고 실험은 유한 세대라 완전한 붕괴가 일어나는 시점은 문제마다 다릅니다(N: 본문). 1B급 이상 모델의 처음부터 학습은 하지 않았습니다(§5.2 각주 4).</p>
+<p>우리가 본 한계:</p>
+<ol>
+<li><strong>교체 설정(replacement)에만 기댑니다.</strong> 수학 모델은 직전 세대 데이터만 쓰고, 누적하는 설정은 1D 가우시안 수치 실험(그림 5, 6)에서만 &quot;완화되지만 변화는 불가피&quot;라고 적었습니다. 이후 문헌은 누적하면 붕괴를 피한다고 보고합니다(02 §3, 초록 수준).</li>
+<li><strong>LLM 실험은 미세조정이고 세대 9까지입니다.</strong> &quot;꼬리가 사라진다&quot;는 LLM 실험에서 직접 측정된 것이 아니라 GMM·VAE·이론의 결과입니다(03 §5).</li>
+<li><strong>오차 막대의 의미.</strong> 그림 10의 &quot;μ ± σ&quot;는 값이 모든 실행·세대·설정에서 1.38~1.43으로 거의 같아 시드 간 SD가 아니라 평가 한 번 안의 산포로 보입니다(03 §3). 5실행의 세대 0('Real')은 같은 체크포인트(SD 0.003)입니다.</li>
+<li><strong>그림 4–6의 공개 코드는 np.std(ddof=0)</strong> 로 sigma를 적합합니다. 본문 식 1은 비편향 추정이라고 씁니다(04 D3).</li>
+<li>학회판(Nature)과 arXiv 판은 본문이 많이 다릅니다. 인용할 때 어느 판의 어느 식인지 밝혀야 합니다(README의 판 비교).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02 계보, 이후 문헌, 자료 표</h1>
+<p>표기: &quot;초록 수준&quot;은 arXiv API로 받은 초록(2026-12-04)만 읽고 쓴 것입니다. 본문을 확인하지 않았습니다.</p>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>논문 안의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모드 붕괴(GAN) 비유</td>
+<td>GAN 문헌(각주 1)</td>
+<td>§1 각주 1</td>
+</tr>
+<tr>
+<td>파국적 망각, 과제 없는 연속 학습</td>
+<td>Kirkpatrick 외 2017, Aljundi 외 2019</td>
+<td>§2.1</td>
+</tr>
+<tr>
+<td>데이터 중독</td>
+<td>Biggio 외 2012, Carlini 외 2023</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>분산 감마 분포, 분산 추정의 카이제곱 분해</td>
+<td>Cochran 1934, Fischer 외 2023</td>
+<td>식 3</td>
+</tr>
+<tr>
+<td>가우시안이 W2의 보편 하한</td>
+<td>Gelbrich 1990</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>흡수 마르코프 연쇄</td>
+<td>교과서(Yashinski 강의 노트 따름)</td>
+<td>부록 A.1</td>
+</tr>
+<tr>
+<td>정리 3.1의 Σ_n → 0 a.s. 증명</td>
+<td>Alemohammad 외, &quot;Self-Consuming Generative Models Go MAD&quot;(arXiv:2307.01850, ICLR 2024)</td>
+<td>자기소비(autophagous) 루프 세 계열을 최신 이미지 생성 모델로 분석(초록 앞부분만 확인). 보충 §3.1.3의 &quot;Σ_n → 0 a.s.&quot; 증명이 이 문헌을 따른다고 적혀 있음</td>
+</tr>
+<tr>
+<td>합성 데이터 재학습의 반복 퍼플렉시티 평가</td>
+<td>OPT-125m(Zhang 외 2022), wikitext2(Merity 외 2017)</td>
+<td>§5.2</td>
+</tr>
+</tbody>
+</table>
+<p>이산 분포의 재표본-재적합 사슬은 <strong>집단유전학의 Wright-Fisher 부동(drift) 모형과 같은 사슬</strong>입니다(크기 M인 집단이 매 세대 자기 빈도로 복원추출). 흡수 확률 = 초기 빈도와 흡수까지 O(M) 세대는 그 모형의 고전 결과이고, 03 §1.5에서 정확히 계산해 확인했습니다. 논문은 이 연결을 언급하지 않습니다.</p>
+<h2>2. 판 사이의 차이 (v1 → v3 → Nature)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1 (2023-05)</th>
+<th>v3 (2024-04)</th>
+<th>Nature (2024-07, 2025-03 정정)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>제목·이름</td>
+<td>Model Dementia</td>
+<td>The Curse of Recursion / Model Collapse</td>
+<td>AI models collapse when trained on recursively generated data</td>
+</tr>
+<tr>
+<td>식 4</td>
+<td>σ²(1/M_0 + … + 3/(2M_n))</td>
+<td>(3/2)σ²(1/M_0 + … + 1/M_n) (&quot;Fixed typos in eqn 4,5&quot;)</td>
+<td>본문에서 빠지고 보충 §3.1.1</td>
+</tr>
+<tr>
+<td>오류원</td>
+<td>2</td>
+<td>2</td>
+<td>3 (expressivity, approximation 분리)</td>
+</tr>
+<tr>
+<td>이론의 대표 서술</td>
+<td>식 4–15</td>
+<td>식 4–15</td>
+<td><strong>정리 3.1</strong>(Σ_n → 0 a.s., E W2² → ∞), 다차원 가우시안, 증명은 보충</td>
+</tr>
+<tr>
+<td>GMM, VAE</td>
+<td>본문</td>
+<td>본문(그림 7–9)</td>
+<td>보충으로 이동, 본문은 LLM 중심</td>
+</tr>
+<tr>
+<td>RKHS 밀도 추정</td>
+<td>없음</td>
+<td>없음</td>
+<td>보충 §3.2</td>
+</tr>
+<tr>
+<td>LLM 실험</td>
+<td>같음(OPT-125m, wikitext2, 그림 10, 11)</td>
+<td>같음</td>
+<td>같음(그림 1b, c), &quot;다른 무작위 시드 5실행&quot;을 명시</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>없음</td>
+<td>없음</td>
+<td>Zenodo 10.5281/zenodo.10866595</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>arXiv</td>
+<td>arXiv CC BY-NC-SA 4.0</td>
+<td>CC BY 4.0</td>
+</tr>
+</tbody>
+</table>
+<p>v1 대 v3 비교는 <code>pdftotext</code>로 식 4, 5와 제목·명칭만 대조했습니다. v2는 따로 받지 않았습니다. Nature 판 정정(Author Correction, DOI 10.1038/s41586-025-08905-3, 2025-03-21)의 내용은 확인하지 못했습니다(Crossref에 초록 없음).</p>
+<h2>3. 이후 문헌 (모두 초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>관계</th>
+<th>이 논문 설정과의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gerstgrasser 외, &quot;Is Model Collapse Inevitable? Breaking the Curse of Recursion by Accumulating Real and Synthetic Data&quot;(arXiv:2404.01413)</td>
+<td><strong>반론에 가까움.</strong> 교체하면 붕괴 쪽으로 가지만 원본과 앞 세대 합성 데이터를 누적하면 붕괴를 피한다고 보고. 사전학습, 확산 모델(분자), VAE</td>
+<td>이 논문의 §4는 교체 설정. 누적은 1D 가우시안 그림 5·6 수치 실험뿐</td>
+</tr>
+<tr>
+<td>Dohmatob, Feng, Kempe 외, &quot;A Tale of Tails: Model Collapse as a Change of Scaling Laws&quot;(arXiv:2402.07043, ICML 2024)</td>
+<td>붕괴를 스케일링 법칙의 변화(스케일링 손실, 세대에 따라 이동하는 스케일링, 기술의 un-learning, 인간+합성 혼합의 grokking)로 이론화, 산술·Llama2 텍스트 실험</td>
+<td>꼬리 소실을 법칙의 형태로 정량화</td>
+</tr>
+<tr>
+<td>Dohmatob 외, &quot;Strong Model Collapse&quot;(arXiv:2410.04840, ICLR 2025)</td>
+<td>합성 데이터가 1%만 섞여도 붕괴가 생길 수 있고 데이터를 늘려도 못 고친다는 이론. 모델이 크면 악화시킬 수도 완화할 수도</td>
+<td>이 논문의 &quot;원본 10% 보존이면 경미&quot; 서술과 긴장 관계. 회귀 설정이라 직접 비교는 불가</td>
+</tr>
+<tr>
+<td>Alemohammad 외, &quot;Self-Consuming Generative Models Go MAD&quot;(arXiv:2307.01850, ICLR 2024)</td>
+<td>고정 데이터, 신선한 실데이터, 신선한 합성 데이터를 섞는 세 가지 자기소비 루프를 분석. 신선한 실데이터가 없으면 품질·다양성이 깎인다. 이 논문의 정리 3.1 증명이 이 논문에서 가져옴</td>
+<td>이미지 생성 모델</td>
+</tr>
+<tr>
+<td>Bertrand 외, &quot;On the Stability of Iterative Retraining of Generative Models on their own Data&quot;(arXiv:2310.00429, ICLR 2024)</td>
+<td>초기 모델이 충분히 좋고 깨끗한 데이터 비율이 충분히 크면 반복 학습이 안정하다는 증명</td>
+<td>이 논문은 비율 γ 아래 안정성을 이론화하지 않음</td>
+</tr>
+<tr>
+<td>Seddik 외, &quot;How Bad is Training on Synthetic Data?&quot;(arXiv:2404.05090)</td>
+<td>이 논문의 붕괴 정의를 받아 통계 분석</td>
+<td>(초록 첫 부분만 확인)</td>
+</tr>
+<tr>
+<td>Feng 외, &quot;Beyond Model Collapse: Scaling Up with Synthesized Data Requires Verification&quot;(arXiv:2406.07515)</td>
+<td>검증을 거친 합성 데이터는 붕괴를 막는다는 쪽</td>
+<td>검증기라는 개입</td>
+</tr>
+<tr>
+<td><strong>274번</strong> Escaping Model Collapse via Synthetic Data Verification(arXiv:2510.16657, ICLR 2026 포스터)</td>
+<td>합성 데이터 재학습에 검증기로 정보를 넣으면 붕괴를 피하고 개선으로 돌릴 수 있다는 이론과 실험(초록). 기본 개입이 &quot;검증기&quot;</td>
+<td>이 논문의 γ(원본 비율)를 &quot;정보를 넣는 검증&quot;으로 대체</td>
+</tr>
+</tbody>
+</table>
+<p><strong>이 논문의 설정이 결론을 얼마나 좌우하나.</strong> 정리하면 붕괴의 속도와 존재가 (1) 교체 대 누적, (2) 원본 비율 γ, (3) 세대당 표본 크기 M, (4) 분산 추정량(비편향 대 MLE)에 의해 갈립니다. 이 논문은 (1)을 교체로, (2)를 0%와 10%로, (3)을 고정으로 두고 (4)는 본문 식과 코드가 다릅니다(04 D3). 03 §6에서 이 네 가지를 정확식으로 정리했습니다. 이후 문헌이 &quot;붕괴는 불가피하지 않다&quot;고 하는 것은 이 논문이 틀렸다는 뜻이 아니라 (1)(2)를 바꾼 조건의 결과이고, &quot;합성 데이터 1%도 위험하다&quot;(Strong Model Collapse)는 (2)의 효과를 회귀 설정에서 더 세게 말하는 것입니다. 두 입장 모두 초록만 확인했으므로 인용 전에 본문 정리 조건을 읽어야 합니다.</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>크기, 날짜</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv v3 PDF</td>
+<td>arxiv.org/abs/2305.17493</td>
+<td>CC BY-NC-SA 4.0</td>
+<td>2.3 MB, 2024-04-14</td>
+<td><code>paper/paper.pdf</code></td>
+</tr>
+<tr>
+<td>Nature 판 PDF</td>
+<td>doi.org/10.1038/s41586-024-07566-y</td>
+<td>CC BY 4.0 (Crossref, PDF 쪽 759)</td>
+<td>1.1 MB, 2024-07-24</td>
+<td><code>paper/nature.pdf</code></td>
+</tr>
+<tr>
+<td>Nature 보충 PDF</td>
+<td>static-content.springer.com … MOESM1</td>
+<td>논문과 같은 CC BY 4.0으로 보임</td>
+<td>1.9 MB</td>
+<td><code>paper/nature_supp.pdf</code></td>
+</tr>
+<tr>
+<td>코드(Zenodo 10.5281/zenodo.10866595)</td>
+<td>zenodo.org/records/10866595</td>
+<td>CC BY 4.0 (Zenodo 메타데이터)</td>
+<td>zip 1.3 MB</td>
+<td><code>repo/</code>에 풂, 실행 안 함</td>
+</tr>
+<tr>
+<td>코드(GitHub)</td>
+<td>github.com/Zakahler/curse_recurse</td>
+<td>GitHub에 라이선스 표시 없음</td>
+<td>별 0, 마지막 push 2024-03-24</td>
+<td>Zenodo와 같은 내용으로 보임</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03 분석: 식 검산, 그림 값 재계산, 통계 검정</h1>
+<p>모든 계산은 이 맥에서 <code>tools/memguard.sh 1024</code>로 감싸 돌렸고(BLAS 스레드 1) 몬테카를로 재표본 시뮬레이션은 하지 않았습니다. 닫힌 식, 정확한 선형대수, PDF 벡터 그림에서 읽은 값만 썼습니다. 스크립트와 결과 파일은 같은 폴더(<code>theory_check.py</code>, <code>extract_fig10.py</code>, <code>extract_fig11.py</code>, <code>recompute_figs.py</code>, <code>*_results.json</code>)에 있습니다. 쪽·식 번호는 arXiv v3 기준입니다.</p>
+<h2>1. 이론 식 검산 (<code>theory_check.py</code>)</h2>
+<p><strong>설정.</strong> 1차원 가우시안 N(μ, σ²)에서 세대 i가 크기 M_i인 표본으로 비편향 평균·분산을 적합합니다(식 1). Cochran 정리로 σ_{i+1}²/σ_i² = s_{i+1}², s² ~ χ²_{M_i−1}/(M_i−1), 그리고 μ_{i+1} − μ_i = σ_i Z_i/√M_i 이고 s와 Z는 독립입니다. 따라서 모든 적률이 s의 적률 E[s^k] = (2/(M−1))^{k/2} Γ((M−1+k)/2)/Γ((M−1)/2) 의 곱으로 닫힙니다(mpmath 60자리).</p>
+<h3>1.1 식 4(위험의 평균): 선행 항은 맞고 v1은 틀렸고, 큰 n에서는 어긋난다</h3>
+<p>정확식(E s² = 1, E s = c(M)): <strong>E[R^{n+1}<em>{W2}] = σ² [ Σ</em>{i=0}^{n} 1/M_i + 2(1 − Π_{i=0}^{n} c(M_i)) ]</strong>. 첫 항이 평균 μ의 임의 보행이고, 둘째 항이 표준편차 σ의 어긋남입니다. c(M) ≈ 1 − 1/(4M) 이므로 둘째 항 ≈ (1/2)Σ1/M_i, 합치면 (3/2)Σ1/M_i로 <strong>v3의 식 4와 선행 차수가 일치</strong>합니다.</p>
+<table>
+<thead>
+<tr>
+<th>M</th>
+<th>N(적합 횟수)</th>
+<th>정확값</th>
+<th>v3 식 4 / 정확값</th>
+<th>v1 식 4 / 정확값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100</td>
+<td>1</td>
+<td>0.01504</td>
+<td>0.997</td>
+<td>0.997</td>
+</tr>
+<tr>
+<td>100</td>
+<td>5</td>
+<td>0.0751</td>
+<td>0.999</td>
+<td><strong>0.732</strong></td>
+</tr>
+<tr>
+<td>100</td>
+<td>10</td>
+<td>0.1499</td>
+<td>1.001</td>
+<td><strong>0.701</strong></td>
+</tr>
+<tr>
+<td>100</td>
+<td>100</td>
+<td>1.446</td>
+<td>1.037</td>
+<td>0.695</td>
+</tr>
+<tr>
+<td>30</td>
+<td>100</td>
+<td>4.489</td>
+<td>1.114</td>
+<td>0.746</td>
+</tr>
+<tr>
+<td>1000</td>
+<td>100</td>
+<td>0.1494</td>
+<td>1.004</td>
+<td>0.673</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>v1의 식 4는 마지막 항에만 3/2를 붙인 것으로 N ≥ 2에서 정확값의 약 70%입니다. v3의 정정(&quot;Fixed typos in eqn 4,5&quot;)이 맞습니다(그림 1).</li>
+<li><strong>N이 M에 가까워지면 식 4가 어긋납니다.</strong> 정확식에서 σ 부분 2(1 − c^N)는 2로 포화하는데 식 4는 (1/2)N/M으로 계속 자랍니다. M=100, N=10,000일 때 정확값은 102.0 = 평균 부분 100 + σ 부분 2.0 입니다. 즉 <strong>세대가 M을 넘으면 위험의 선형 발산은 전부 평균의 임의 보행에서 오고, σ가 0으로 가는 붕괴는 위험의 기댓값에 거의 기여하지 않습니다</strong>(그림 2 왼쪽). &quot;붕괴&quot;를 W2 위험의 기댓값으로 재면 σ 소멸이 아니라 평균 표류를 재는 셈입니다.</li>
+</ul>
+<h3>1.2 식 5(위험의 분산): 일치하지 않는다</h3>
+<p>정확한 분산도 같은 적률로 닫힙니다(A = (Σ a_i Z_i)², a_i² = σ_i²/M_i 의 조건부 이차 형식, B = (σ_{n+1} − σ)², E[A²], E[AB], E[B²]). 큰 M에서 정확한 분산은 <strong>2.5 N²σ⁴/M²</strong> 입니다(M=1e5, N=1~100에서 2.5000~2.5042). 분해하면 A가 2N², B가 N²/2, 둘은 선행 차수에서 상관이 없습니다.</p>
+<p>식 5는 (1/2)σ⁴(3Σ1/M_i² + 4Σ_{i≠j}1/(M_iM_j)) 이고 같은 M에서 (2N² − N/2)σ⁴/M² 입니다. 식 5 / 정확값은 <strong>N=1에서 0.60(M에 상관없이), N=2~10에서 0.5~0.8(M=30은 0.49까지), M=1000에서 0.68~0.77</strong>입니다(그림 1 오른쪽). N=1에서는 평균 항 하나만으로도 Var((μ_1 − μ)²) = 2σ⁴/M²가 이미 식 5의 1.5σ⁴/M²를 넘으므로 식 5가 성립할 수 없습니다. 식 4의 기댓값 서술에는 영향이 없지만 식 5를 분산 구간 근거로 쓰면 안 됩니다.</p>
+<p><img src="figures/own_fig1_eq_check.png" alt="own_fig1_eq_check.png" /></p>
+<p class="cap">그래프: 우리가 그린 식 4, 5 대 정확값의 비율.</p>
+<h3>1.3 Var(X^n)</h3>
+<p>정확히 σ²(1 + Σ_{i&lt;n}1/M_i) 입니다. E[σ_n²] = σ²(비편향)이고 Var(μ_n) = σ²Σ1/M_i 이기 때문입니다. 논문의 &quot;O(2)까지&quot;가 필요 없고 정확합니다(C2 확인).</p>
+<h3>1.4 식 15와 정리 3.1: &quot;E W2² → ∞&quot;와 &quot;Σ_n → 0 a.s.&quot;는 동시에 성립하지만 서로 다른 것을 말한다</h3>
+<p>σ_n² 은 비편향 추정 아래 <strong>음이 아닌 마팅게일</strong>(E σ_n² = σ² 고정)이면서 거의 확실히 0으로 갑니다. log σ_n² 은 평균 E log s² = ψ((M−1)/2) + ln(2/(M−1)) ≈ −1/(M−1) 인 임의 보행이라 중앙값 σ_n은 exp(n·E log s²/2)로 줄고 <strong>절반이 되는 세대 수는 ln 4 /(1/(M−1)) ≈ 1.386 (M−1)</strong> 입니다.</p>
+<table>
+<thead>
+<tr>
+<th>M</th>
+<th>σ_n 중앙값(n=10, 100, 1000)</th>
+<th>중앙값 σ가 1/2이 되는 세대</th>
+<th>같은 M에서 MLE(1/M) 분산이면 E σ_n²가 1/2이 되는 세대</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100</td>
+<td>0.951, 0.602, 0.0063</td>
+<td>137</td>
+<td>69.0</td>
+</tr>
+<tr>
+<td>1000</td>
+<td>0.995, 0.951, 0.606</td>
+<td>1384</td>
+<td>692.8</td>
+</tr>
+<tr>
+<td>10,000</td>
+<td>1.000, 0.995, 0.951</td>
+<td>13,861</td>
+<td>6931</td>
+</tr>
+</tbody>
+</table>
+<p>즉 <strong>붕괴의 시간 척도는 M에 비례</strong>합니다(약 1.4 M세대). 기댓값은 드문 큰 σ_n 경로가 떠받치기 때문에 σ_n의 중앙값과 기댓값이 완전히 다른 이야기를 합니다. 식 15의 하한(평균 이동만으로 선형 발산)은 가정 3 아래 증명이 맞게 읽히고, 위 정확식과 같은 방향입니다.</p>
+<p><img src="figures/own_fig2_gaussian_exact.png" alt="own_fig2_gaussian_exact.png" /></p>
+<p class="cap">그래프: 우리가 그린 정확식의 평균 부분·σ 부분과 σ_n 중앙값.</p>
+<h3>1.5 이산 분포: 흡수 확률 q, 기대 흡수 시간 ≈ 1.2~1.33 M</h3>
+<p>범주 3개 q = (0.6, 0.3, 0.1), 크기 M ∈ {10, 20, 30}에서 다항 재표본 사슬의 전이행렬(66, 231, 496 상태)로 흡수 확률과 기대 흡수 시간을 풀었습니다(시뮬레이션 아님).</p>
+<table>
+<thead>
+<tr>
+<th>M</th>
+<th>흡수 범주 분포</th>
+<th>기대 흡수 세대</th>
+<th>1회 재표본 뒤 q=0.1 범주 소실 확률</th>
+<th>e^{−Mq}</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td>(0.6, 0.3, 0.1) (오차 1e-14)</td>
+<td>11.9 (1.19 M)</td>
+<td>0.506</td>
+<td>0.368</td>
+</tr>
+<tr>
+<td>20</td>
+<td>같음</td>
+<td>25.9 (1.30 M)</td>
+<td>0.262</td>
+<td>0.135</td>
+</tr>
+<tr>
+<td>30</td>
+<td>같음</td>
+<td>40.0 (1.33 M)</td>
+<td>0.135</td>
+<td>0.050</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;상태 i에 흡수될 확률 = 처음 표본에서 뽑힐 확률 q&quot;(§4.1)와 &quot;언젠가 정보를 잃을 확률 1 − q&quot;는 <strong>정확히 맞습니다.</strong> 단 논문 문장은 &quot;한 세대에서 표본이 없을 확률이 1 − q&quot;로 읽혀 오해하기 쉽습니다. 한 세대의 소실 확률은 (1 − q)^M ≈ e^{−Mq}이고 위 표처럼 유한 M에서는 e^{−Mq}보다 큽니다(개수의 변동). &quot;q ≤ 1/M이면 기대 개수 &lt; 1&quot;은 맞습니다.</li>
+<li>기대 흡수 시간은 M에 선형(이산 모델의 &quot;late collapse&quot;는 O(M) 세대).</li>
+</ul>
+<h2>2. 그림 4의 단일 실행 곡선 대 이론 분위수</h2>
+<p>그림 4(b)는 |σ̂_n − 1|(공개 노트북 셀 12가 <code>np.abs(σ̂ − truesigma)</code>를 그림)입니다. PDF 벡터에서 M = 100 … 1e7의 곡선을 읽어 세대 10, 100, 1000의 σ̂를 이론의 log σ_n 정규 근사(정확 평균·분산)와 비교했습니다(σ&lt;1 가정).</p>
+<ul>
+<li>17개 점의 z는 −1.81~+0.01, 평균 −0.63이고 세대 1000만 보면 7곡선 평균 z = −0.62(곡선 7개가 독립). 17점 중 16점이 이론 5~95% 안이고, 한 점(M=100, n=1000, z=−1.81, 이론 누적확률 0.035; 이론 중앙값 0.0063, 읽은 값 1.1e-4)만 5% 아래입니다. 곡선 7개 중 1개가 이 정도 벗어나는 것은 이상하지 않습니다.</li>
+<li>같은 점을 <strong>MLE 분산(ddof=0, 매 세대 log((M−1)/M) 추가 편향)</strong> 가정으로 다시 보면 세대 1000의 평균 z = −0.01로 더 가깝습니다(곡선 7개 표준오차 약 0.38이라 두 가정은 통계적으로 구분되지 않음). 공개 코드가 <code>np.std</code>(ddof=0)를 쓰는 것과 맞는 방향이지만(04 D3), 이 그림에서 비편향/MLE를 가를 증거는 아닙니다.</li>
+<li>읽는 방법: 벡터 곡선 꼭짓점의 x는 눈금 간격 50.12 pt/decade, y는 눈금 1.0~0.0으로 보정했고 정확도는 ±0.001 안팎입니다.</li>
+</ul>
+<h2>3. 그림 10: OPT-125m 세대별 퍼플렉시티 (<code>extract_fig10.py</code>, <code>recompute_figs.py</code>)</h2>
+<p>그림 10의 선 꼭짓점 10개(Real, 1~9) × 5실행 × 패널 2개를 PDF 벡터에서 읽었습니다(눈금 보정 잔차 0.001). 표는 5실행 평균입니다.</p>
+<table>
+<thead>
+<tr>
+<th>세대</th>
+<th>0(Real)</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+<th>7</th>
+<th>8</th>
+<th>9</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 원본 0%, 5에폭</td>
+<td>33.83</td>
+<td><strong>60.73</strong></td>
+<td>53.95</td>
+<td>53.62</td>
+<td>53.79</td>
+<td>53.30</td>
+<td>52.97</td>
+<td>52.85</td>
+<td>52.76</td>
+<td>52.25</td>
+</tr>
+<tr>
+<td>(b) 원본 10%, 10에폭</td>
+<td>33.83</td>
+<td>40.83</td>
+<td>38.95</td>
+<td>38.01</td>
+<td>37.49</td>
+<td>36.99</td>
+<td>37.00</td>
+<td>36.88</td>
+<td>37.02</td>
+<td>36.96</td>
+</tr>
+</tbody>
+</table>
+<p>(그림 3). 실행 간 SD(자유도 n−1): (a) 0.4~0.9, (b) 세대 1~4에서 0.9~1.9, 세대 5 이후 0.05~0.3.</p>
+<p><strong>발견 1. 퍼플렉시티는 1세대에서 한 번 오르고 이후 내려간다.</strong></p>
+<ul>
+<li>(a): Real → 1세대 +26.9, 이후 세대 2~9에서 실행 5개 모두 기울기가 음수(−0.13~−0.29/세대, 평균 −0.23, t=−7.7, p=0.0015). 세대 1 대 9의 쌍체 차 +8.5(p=1e-5). 9세대는 Real보다 +18.4(+54%)로 여전히 나쁩니다(p=1e-7).</li>
+<li>(b): 1세대 +7.0, 9세대 +3.1(+9.3%, p=2e-6). 세대 5~9의 기울기는 평균 −0.004(p=0.93)로 <strong>평평</strong>하고 세대 2~9는 −0.25(p=0.13).</li>
+<li>논문 문장 &quot;no data: 20에서 28 퍼플렉시티 점 손실&quot;의 하한 20은 세대 2~9 최소가 +17.9이므로 약간 높고 상한 28(+27.6)은 1세대입니다. &quot;10%: 경미한 열화&quot;는 +3~+8(최대 +8.2, 1세대)로 맞습니다.</li>
+<li>세대 단계별 변화(1→2, … 8→9) 8개 중 (a)에서 Holm 보정 후 유의한 것은 1→2(−6.8, p_holm=2e-4)뿐, (b)에서 유의한 것은 없습니다(1→2 p_holm=0.064).</li>
+<li>해석: <strong>이 지표에서는 &quot;세대가 거듭될수록 나빠진다&quot;가 아니라 &quot;합성 데이터로 처음 학습하면 한 번 나빠지고 이후 비슷하거나 약간 회복&quot;</strong> 입니다. 그림 10만으로는 누적적 붕괴의 증거가 되지 못합니다. 세대 9까지만 본 것이므로 그 뒤는 말할 수 없습니다.</li>
+</ul>
+<p><strong>발견 2. 오차 막대는 시드 간 산포가 아니다.</strong> 띠의 반폭이 5실행·10세대·2패널에서 모두 1.38~1.43입니다(5실행 세대 간 SD는 0.05~1.9). 같은 테스트 셋에 대한 평가 한 번 안의 산포(배치별 퍼플렉시티 등)로 보이지만 논문은 정의를 적지 않았습니다. &quot;시드 5개 간 변동&quot;은 5개 선 자체에서 봐야 합니다. 또한 <strong>세대 0('Real')은 5실행이 같은 체크포인트</strong>(33.83, SD 0.003)입니다(§5.2 &quot;원 과제 검증 셋에서 가장 좋은 모델&quot;을 기반으로 사용). 5실행은 세대 1부터 갈립니다.</p>
+<p><strong>발견 3. (a)와 (b)의 비교는 교란됩니다.</strong> (b)−(a)는 세대 1에서 −19.9, 세대 9에서 −15.3인데 두 설정은 에폭 수(5 대 10)와 원본 비율(0 대 10%)이 함께 다릅니다. &quot;원본 10%가 막아 준다&quot;를 이 비교로 말할 수 없습니다. 또한 공개 코드는 보존 비율을 이전 세대 데이터 파일에서 뽑습니다(04 D4).</p>
+<p><img src="figures/own_fig3_fig10_reread.png" alt="own_fig3_fig10_reread.png" /></p>
+<p class="cap">그래프: 우리가 그린, 논문 그림 10의 벡터에서 읽은 실행별 퍼플렉시티.</p>
+<h2>4. 그림 11: 생성 문장의 퍼플렉시티 히스토그램 (<code>extract_fig11.py</code>)</h2>
+<p>막대 약 1,000~1,700개를 PDF 벡터에서 읽었습니다(선형 등간격 구간을 로그 축에 그린 density 정규화, 막대 높이 합으로 정규화해 질량으로 환산). x는 그림이 자른 범위(최대 약 125 또는 169)까지입니다. 어느 실행의 히스토그램인지는 논문에 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>(a) 원본 0%</th>
+<th>Gen 0</th>
+<th>Gen 1</th>
+<th>Gen 2</th>
+<th>Gen 3</th>
+<th>Gen 5</th>
+<th>Gen 9</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중앙값</td>
+<td>3.7</td>
+<td>5.0</td>
+<td>7.8</td>
+<td>7.7</td>
+<td>6.5</td>
+<td>6.2</td>
+</tr>
+<tr>
+<td>10% 분위수</td>
+<td>2.41</td>
+<td>2.08</td>
+<td>2.08</td>
+<td>2.00</td>
+<td>1.84</td>
+<td>1.88</td>
+</tr>
+<tr>
+<td>90% 분위수</td>
+<td>7.1</td>
+<td>21.7</td>
+<td>32.0</td>
+<td>32.4</td>
+<td>31.3</td>
+<td>32.6</td>
+</tr>
+<tr>
+<td>99% 분위수</td>
+<td>22</td>
+<td>48</td>
+<td>62</td>
+<td>62</td>
+<td>61</td>
+<td>63</td>
+</tr>
+<tr>
+<td>질량(퍼플렉시티 &gt; 50)</td>
+<td>0.1%</td>
+<td>0.8%</td>
+<td>2.5%</td>
+<td>2.4%</td>
+<td>2.3%</td>
+<td>2.7%</td>
+</tr>
+</tbody>
+</table>
+<p>(b)도 같은 모양입니다(Gen 0 &gt; 50: 0.8%, Gen 3: 2.7%, Gen 9: 2.4%; 중앙값 4.0 → 7.9(3) → 4.5(9); 그림 4).</p>
+<ul>
+<li>논문의 서술(&quot;세대가 지나면 원 모델이 더 높은 확률로 내놓을 문장이 늘고, 동시에 훨씬 긴 꼬리가 생긴다&quot;)에서 <strong>긴 꼬리는 재현됩니다</strong>: 90·99% 분위수가 각각 약 4.5배, 2.8배, 질량 &gt; 50은 약 25배. 하위 10% 분위수가 2.4 → 1.9로 내려가 낮은 쪽도 조금 더 쌓입니다. 그러나 <strong>중앙값은 오히려 올라갑니다</strong>(3.7 → 6~8). 즉 &quot;원 모델이 선호하는 문장이 늘어난다&quot;는 맨 아래 끝에서만 보이고 몸통은 퍼플렉시티가 높은 쪽으로 이동합니다.</li>
+<li>변화는 세대 1~2에서 끝나고 세대 2~9는 평탄합니다(90% 분위수 32.0 → 32.6). 그림 10과 같은 모양입니다.</li>
+<li>Gen 0은 실데이터가 아니라 원 모델이 5-빔 탐색으로 만든 출력입니다(퍼플렉시티 중앙값 3.7). 실데이터의 퍼플렉시티 분포와는 비교가 없습니다.</li>
+</ul>
+<p><img src="figures/own_fig4_fig11_quantiles.png" alt="own_fig4_fig11_quantiles.png" /></p>
+<p class="cap">그래프: 우리가 그린, 논문 그림 11의 벡터에서 읽은 생성 문장 퍼플렉시티 분위수.</p>
+<h2>5. &quot;꼬리가 사라진다&quot;는 어떤 측정에 기대는가</h2>
+<table>
+<thead>
+<tr>
+<th>영역</th>
+<th>측정</th>
+<th>&quot;꼬리 소실&quot;을 직접 보였나</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이산 이론(§4.1)</td>
+<td>상태의 소실, 델타 함수 흡수</td>
+<td>예(증명, 03 §1.5로 확인). 시간 척도 약 1.3 M 세대</td>
+</tr>
+<tr>
+<td>가우시안 이론</td>
+<td>σ_n → 0 a.s., 위험 발산</td>
+<td>예(σ_n 중앙값 1.4M 세대에 절반). 위험 기댓값은 평균 표류가 지배</td>
+</tr>
+<tr>
+<td>GMM(그림 7)</td>
+<td>원 두 가우시안 → 점 추정</td>
+<td>예(시각적, 세대 2000까지). 03에서 재계산하지 않음</td>
+</tr>
+<tr>
+<td>VAE(그림 8, 9)</td>
+<td>원 인코더가 본 잠재 분포의 꼬리 소실</td>
+<td>예(시각적). 공개 노트북은 세대당 새 표본을 계속 뽑는 설정(04 D5)</td>
+</tr>
+<tr>
+<td>LLM(그림 10, 11)</td>
+<td>실데이터 test 퍼플렉시티, <strong>생성 문장 퍼플렉시티 분포</strong></td>
+<td><strong>아니오, 간접.</strong> 실데이터 분포에서 드문 사건의 확률이 줄었는지는 측정하지 않았습니다. 측정한 것은 (i) 실 test 퍼플렉시티 상승(1세대에서 +54%), (ii) 생성 문장이 원 모델 기준 퍼플렉시티가 높은 쪽으로 꼬리가 길어지는 것</td>
+</tr>
+</tbody>
+</table>
+<p>LLM에서 직접 보인 것은 &quot;분포가 달라진다 + 원 모델이 보기에 부자연스러운 문장이 늘어난다&quot;이고, 이 논문의 정의 3.1이 말하는 &quot;원 분포의 꼬리가 사라진다&quot;의 증거는 이론과 GMM·VAE에서 옵니다. 이 차이를 인용 때 밝혀야 합니다.</p>
+<h2>6. 설정이 결론을 좌우하는 정도</h2>
+<table>
+<thead>
+<tr>
+<th>요인</th>
+<th>이 논문의 선택</th>
+<th>정확식·정량이 말하는 것</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>분산 추정량</td>
+<td>본문 식 1은 비편향, 공개 코드(그림 4–6)는 ddof=0</td>
+<td>비편향이면 E σ_n² 일정, MLE이면 ((M−1)/M)^n로 기대에서도 감소(M=100에서 69세대에 절반). 중앙값 σ_n의 하락은 두 경우 모두(1.4M대 약 0.7M세대)</td>
+<td>§1.4</td>
+</tr>
+<tr>
+<td>세대당 표본 M</td>
+<td>고정</td>
+<td>붕괴 시간 ∝ M. M이 세대마다 늘면 Σ1/M_i가 수렴해 위험이 유한(논문의 &quot;초선형 증가&quot; 조건)</td>
+<td>§1.1, 식 4</td>
+</tr>
+<tr>
+<td>교체 대 누적</td>
+<td>이론은 교체</td>
+<td>이론 모델에 누적은 없음. 그림 5·6은 수치로 &quot;완화&quot;</td>
+<td>02 §3</td>
+</tr>
+<tr>
+<td>원본 비율 γ</td>
+<td>0% 또는 10%(코드는 이전 세대에서 뽑음)</td>
+<td>수학 모델은 γ=0만 다룸</td>
+<td>04 D4</td>
+</tr>
+<tr>
+<td>세대 수</td>
+<td>9</td>
+<td>1세대 뒤 평탄. 이론 시간 척도는 약 M세대(수천~수만)라 실험은 초기 영역</td>
+<td>§3, §1.5</td>
+</tr>
+<tr>
+<td>생성 방법</td>
+<td>5-빔 탐색</td>
+<td>샘플링이 아니라 최빈값 쪽 출력이라 분산이 줄도록 편향</td>
+<td>04 D2</td>
+</tr>
+</tbody>
+</table>
+<p>5-빔 탐색 생성은 분포를 그대로 표본하지 않고 높은 확률 쪽으로 치우친 출력을 만드는 설정이라, &quot;통계적 근사 오류&quot;만이 아니라 <strong>디코딩이 분포를 좁히는 효과</strong>를 함께 담고 있습니다(그림 11에서 Gen 0의 퍼플렉시티 중앙값이 3.7인 것이 그 흔적). 이 논문의 LLM 결과는 &quot;순수 재표본 붕괴&quot;가 아니라 &quot;빔 탐색 디코딩 포함 루프&quot;의 결과로 읽어야 합니다. 표본 기반 디코딩과의 비교는 하지 않았습니다(워크스테이션 재현 제안 대상).</p>
+</section>
+<section class="chapter"><h1>04 논문 대 공개 코드 대조 (D1–D7)</h1>
+<p>자료: Zenodo 10.5281/zenodo.10866595 (v0.1, 2024-03, <code>Zakahler/curse_recurse</code> zip 1.3 MB, CC BY 4.0). 같은 내용이 GitHub <code>Zakahler/curse_recurse</code>에 있습니다(별 0, 마지막 push 2024-03-24, GitHub에는 라이선스 표시 없음). 파일: <code>main.py</code>(332줄), <code>dataset.py</code>(155줄), <code>runme_base.py</code>(53줄), <code>Normals_GMM_experiments.ipynb</code>, <code>VAE_experiments.ipynb</code>, README. <strong>정적으로만 읽었고 실행하지 않았습니다.</strong> README가 스스로 &quot;codebase가 아니라 하드웨어·slurm 설정을 잘라낸 뼈대&quot;라고 밝힙니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Nature 판 &quot;Code for all experiments is publicly available&quot; (N: Code availability)</td>
+<td><code>main.py</code>가 <code>from plt_model import Wrapper</code>를 쓰는데 <strong><code>plt_model.py</code>가 없습니다.</strong> <code>runme_base.py</code>의 slurm 템플릿·폴더 경로가 빈 문자열이고, 평가(<code>--eval_only</code>) 명령만 만들며 학습·세대 생성 순서(<code>--generate</code>, <code>--load-generate</code>)를 엮는 러너가 없습니다.</td>
+<td>손실 정의, 세대 연결 방식, 시드 5개를 어떻게 돌렸는지를 코드로 확인할 수 없음. 재현하려면 직접 짜야 함</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§5.2: &quot;5-way beam search&quot;, 반복 억제는 그림 14의 별도 실험(repetition penalty 2.0)이며 §5.2는 &quot;반복을 배제하려고&quot; 추가 실험이라고 설명</td>
+<td>생성 부분(<code>main.py</code>, <code>--generate</code>)이 <code>model.generate(input_ids, num_beams=5, max_new_tokens=64, min_new_tokens=64, repetition_penalty=3.0)</code> 로 <strong>penalty 3.0이 기본값처럼 박혀 있음</strong>. 생성 결과는 <code>outputs[:, 64:]</code>(프롬프트 길이 64 가정)</td>
+<td>본문 주 실험이 penalty 없이 돌았는지 확인할 수 없음. 이 코드의 값은 3.0이고 논문 어디에도 3.0은 없음. 그림 14(2.0)와도 다름. 결과 해석에서 &quot;반복 탓 배제&quot;의 비교 기준이 불분명</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 1: 비편향 분산 추정(&quot;MLE를 쓰면 편향 추정이 된다&quot;고 명시). 그림 4–6은 단일 실행</td>
+<td>1D 가우시안 노트북이 <code>hatsigma = np.std(a)</code>(<strong>ddof=0, MLE</strong>), <code>sigma = hatsigma</code>로 재귀. 그림 4는 `</td>
+<td>σ − σ̂</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§5.2: &quot;매 세대 원본 데이터에서 무작위 10%를 보존&quot;</td>
+<td><code>--generate_percentage</code>(기본 0.0, 도움말 &quot;How much to mix from the trained model&quot;)로 <code>limit = len(train_dataset) × p / batch_size</code>까지의 <strong>배치는 그대로 두고</strong>(shuffle=True라 무작위 배치) 나머지 배치를 새로 생성. 입력은 <code>--load-generate</code>로 읽은 <strong>이전 세대 데이터셋 파일</strong>. 러너가 없어 어떤 파일이 들어갔는지 모름</td>
+<td>이전 세대 파일을 그대로 넘기면 &quot;보존분&quot;이 원본이 아니라 이전 세대 데이터(원본 10% + 생성 90%)에서 뽑혀 원본 비율이 세대마다 곱으로 줄 수 있음(10% → 1% …). 논문 서술(원본에서 10%)이 코드 어딘가에서 보장되는지 코드만으로는 알 수 없음. 03 §3의 (b)가 평평해지는 것이 이 때문인지도 알 수 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>§5.1 VAE: 세대 5·10·20의 재구성(그림 9), 그림 8은 세대 0~9의 잠재 분포. &quot;이 과정은 통계적 근사 오류가 주 원인&quot;(§3.1)</td>
+<td>노트북 <code>train_vae_gen</code>이 <strong>매 배치마다 새 <code>torch.randn</code> 잠재로 직전 VAE의 디코더 출력을 만들어 학습</strong>(<code>sample_vae=True</code>), 세대마다 VAE를 새로 초기화, <code>for gen_number in range(5)</code>(5세대). 20 latent 차원, 30에폭, 배치 256, lr 1e-3</td>
+<td>세대당 사실상 무한한 새 표본을 쓰므로 <strong>VAE 붕괴는 유한 표본(통계 오류)이 아니라 함수 근사 오류(부 원인)로 일어난 것</strong>. 이 노트북으로 본 세대는 5개이고 그림 8·9의 10·20세대 결과의 코드는 없음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§5.1 GMM: &quot;두 개의 인공 가우시안을 가르는 GMM&quot;</td>
+<td>노트북이 <code>make_blobs(centers=[[0,0]], cluster_std=1)</code>의 <strong>한 덩어리</strong>를 2성분 GMM으로 적합(<code>tol=1e-5, max_iter=2000</code>), <code>evolutions=2050</code>, 표본 N=1000, 그림은 {0,50,100,150,200,350,2000}에서</td>
+<td>단일 가우시안을 2성분으로 맞추는 설정으로 읽힘(내 읽기, 그림 7은 재생성 안 함). 논문 설명과 다름 가능성. 시뮬레이션이라 이 맥에서 재현하지 않음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§5.2: 시드 5실행, 학습률·최적화기·배치는 미기재</td>
+<td>기본값 <code>adamw</code>, lr 2e-5(러너 평가 명령은 1e-5), 에폭 5, 배치 128, <code>-seed</code> 기본 0, <code>runme_base.py</code>가 <code>r{j}{i}</code>(5×5) 이름 25개를 만듦. 블록 64토큰(<code>preprocess_datasets(block_size=64)</code>), wikitext2 train을 이어 붙여 64토큰씩 자름</td>
+<td>학습 하이퍼파라미터는 논문이 안 적었고 코드에서 기본값만 알 수 있음. 5×5가 5실행×5체크포인트인지 알 수 없음. <code>--evalgen_only</code>가 생성 데이터셋을 테스트로 써서 원 모델로 평가하는 것은 그림 11의 측정과 같은 구조(맞음)</td>
+</tr>
+</tbody>
+</table>
+<p>정리: <strong>코드가 논문의 수치를 재현하기에 충분하지 않고</strong>(D1), 논문 서술과 어긋날 수 있는 지점이 네 곳(D2 penalty, D3 분산 추정량, D4 보존 비율의 출처, D5 VAE의 신규 표본)입니다. 그 어느 것도 정성적 결론(합성 데이터로 거듭 학습하면 분포가 변한다)을 뒤집지는 않지만 &quot;통계적 오류가 주 원인&quot;(D5), &quot;원본 10% 보존&quot;(D4), &quot;반복 탓이 아니다&quot;(D2)의 근거로 인용할 때는 코드로 뒷받침되지 않는다는 단서가 필요합니다.</p>
+</section></body></html>

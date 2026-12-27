@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 직접 그린 그래프 세 장) |
+| `report/report_public.html` | 통합 리포트 (게시용, 직접 그린 그래프 세 장) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험 설정과 표 2, 주장 목록, 한계 |
 | `analysis/02_prior_work.md` | 계보와 가까운 대안, 이 저장소의 관련 분석, 자료 표 |
 | `analysis/03_analysis.md` | 비용 재계산, 토큰·단가 분해, 손익분기, 민감도, 표본 수·구간·동등성, 누출·교란, 적용률 토이 |

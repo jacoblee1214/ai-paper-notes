@@ -11,7 +11,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 설계, 결과, 탐지기, 한계 |
 | `analysis/02_prior_work.md` | 계보와 가까운 연구, 이 저장소의 다른 분석과의 관계, 자료 표 |
 | `analysis/03_analysis.md` | 문항 수 역산, 구간, 짝지은 시나리오 검정, 선택 효과, 비용, 방향 비대칭, 탐지기, 파레토 |

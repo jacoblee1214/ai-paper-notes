@@ -77,7 +77,7 @@ summary: "코딩 테스트에 무작위 캡 값을 넣어 정직한 풀이의 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Do Coding Agents Deceive Us? Detecting and Preventing Cheating via Capped Evaluation with Randomized Tests](analysis/01_paper_analysis.md)
 - [02. 계보, 대안, 구성 요소, 관련 분석](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검증](analysis/03_analysis.md)

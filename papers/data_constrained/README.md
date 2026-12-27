@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 방법(식 번호), 주장 C1-C9와 근거 위치, 한계 |
 | `analysis/02_prior_work.md` | 출처, 계보, 이후 문헌(초록 수준 표시), 자료 정보 |
 | `analysis/03_analysis.md` | 식 유도 검산, R* 재적합과 부트스트랩, 4에폭·16에폭 검증, 하위 과제 표 재검정 |

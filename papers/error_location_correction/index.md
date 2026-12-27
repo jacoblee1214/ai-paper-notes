@@ -45,7 +45,7 @@ Tyen et al. (ACL 2024 Findings)은 자기 수정이 추론에서 실패하는 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [LLMs cannot find reasoning errors, but can correct them given the error location — 논문 분석](analysis/01_paper_analysis.md)
 - [02 선행 연구와 계보](analysis/02_prior_work.md)
 - [03 재계산과 검정](analysis/03_analysis.md)

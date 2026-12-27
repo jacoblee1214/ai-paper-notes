@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 3·4와 우리가 그린 그래프 네 장) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 3·4와 우리가 그린 그래프 네 장) |
 | `analysis/01_paper_analysis.md` | 문제, 방법(식 번호), 실험(표 번호), 한계 |
 | `analysis/02_prior_work.md` | 계보, 이후 연구, GitHub 표 |
 | `analysis/03_analysis.md` | 식 유도 검산, 한 스텝 비교, 목표 연산자, (r,t) 표집, CFG, 표 재계산과 시드 잡음 가정 |

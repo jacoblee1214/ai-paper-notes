@@ -67,7 +67,7 @@ summary: "NVIDIA의 AgentBaton은 긴 에이전트 과제 하나 안에서 강�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: AgentBaton (arXiv:2610.35959)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 분석: 표본 수, 통계, 비용 식, 방향 비대칭, 탐지기](analysis/03_analysis.md)

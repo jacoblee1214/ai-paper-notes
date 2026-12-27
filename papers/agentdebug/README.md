@@ -12,7 +12,7 @@ Zhu et al. (ICML 2026 워크숍 포스터)을 공개 표와 그림 값으로 재
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 실험, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 이 저장소의 관련 분석과의 관계, 발표 이후 연구, 자료 표 |
 | `analysis/03_analysis.md` | 재계산과 검정 |

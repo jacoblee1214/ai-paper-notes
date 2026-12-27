@@ -4,7 +4,7 @@ Gu et al.의 *When Attention Sink Emerges in Language Models: An Empirical View*
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 지표, 결과 위치, 한계 |
 | `analysis/02_prior_work.md` | 계보(StreamingLLM에서 Gated Attention까지), 자료 표 |
 | `analysis/03_analysis.md` | 지표 식 검산, 표 재계산, 시드 변동 대용 척도, 토이, 공개 가중치 재측정 |

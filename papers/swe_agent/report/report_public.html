@@ -1,0 +1,1000 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SWE-agent 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SWE-agent (arXiv:2405.15793) 분석 리포트</h1>
+<p class="meta">SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering · arXiv:2405.15793 v3 (2024-11-11) · NeurIPS 2024 포스터 (OpenReview 확인) · 공식 코드 있음 (GitHub SWE-agent/SWE-agent, MIT, v0.3.0 대조) · 분석일 2026-11-23 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>GPT-4 Turbo 수치는 공개 결과 파일과 정확히 일치합니다.</strong> 전체 286/2,294(12.47%), Lite 54/300(18.00%) (<code>03</code> §1, §6).</li>
+<li><strong>Claude 3 Opus 수치는 일치하지 않습니다.</strong> Lite는 논문 표 1이 13.00%인데 표 6·7·13과 공개 파일은 35개(11.67%)입니다. 전체는 공개 파일이 중복을 포함해 213~241로 흩어집니다 (<code>03</code> §6).</li>
+<li><strong>&quot;셸 대비 +10.7%p&quot;는 조건이 맞지 않는 비교입니다.</strong> 같은 조건에서는 +7.0%p(데모 있음) 또는 +9.0%p(없음)입니다 (<code>03</code> §2).</li>
+<li><strong>어블레이션은 큰 차이만 잡음 위에 있습니다.</strong> 편집 도구 제거(-7.7%p), 반복 검색(-6.0), 파일 전체 보기(-5.3)는 유의하고, linting(-3.0, p ≈ 0.13)은 단일 실행으로는 구분되지 않습니다 (<code>03</code> §3).</li>
+<li><strong>평균은 안정적이지만 문항은 불안정합니다.</strong> 6회 평균 17.94%±0.49지만 pass@k로 복원하면 약 78문항은 실행마다 갈립니다 (<code>03</code> §5).</li>
+<li><strong>코드는 논문과 대체로 같으나 상수가 다릅니다.</strong> 검색 제한 50 대 100, 예산 $4 대 기본 $3, top-p 0.95 (<code>04</code> D1–D3). 어블레이션 두 칸은 공개 코드로 재구성되지 않습니다 (D7).</li>
+</ol>
+<h2>인용과 적용의 단서</h2>
+<ul>
+<li>2024년 초 모델 기준입니다. 저자 후속 mini-swe-agent는 &quot;도구 대부분이 필요 없다&quot;고 말합니다 (<code>02</code> §3).</li>
+<li>해결 = 숨은 테스트 통과이며 정답 수정 여부가 아닙니다 (<code>02</code> §4).</li>
+<li>재현(코드 실행)은 하지 않았습니다. 공개 표와 공개 결과 파일 재계산, 정적 코드 읽기만 했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: SWE-agent (arXiv:2405.15793v3)</h1>
+<p>SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering. Yang, Jimenez, Wettig, Lieret, Yao, Narasimhan, Press (Princeton). NeurIPS 2024 포스터. 분석 판본은 arXiv v3(2024-11-11, 본문 10쪽과 부록 108쪽).</p>
+<h2>1. 문제와 주장</h2>
+<p>언어 모델 에이전트는 사람용 도구(리눅스 셸, Python 인터프리터)를 그대로 쓰는 것이 보통이다. 저자들은 사람에게 IDE가 필요하듯 LM 에이전트도 <strong>자기에게 맞춘 인터페이스</strong>가 필요하다고 보고, 에이전트와 컴퓨터 사이의 추상 계층을 **에이전트-컴퓨터 인터페이스(ACI)**라 부른다(§1, §2). ACI는 사용할 명령의 집합과 환경 피드백의 형식, 그리고 기록(history)을 어떻게 다시 프롬프트로 묶는지까지 포함한다(§2).</p>
+<p>핵심 주장은 둘이다(§1).</p>
+<ol>
+<li>모델 가중치를 바꾸지 않고 ACI 설계만으로 SWE-bench 성능이 크게 오른다.</li>
+<li>그 결과물인 SWE-agent는 GPT-4 Turbo로 SWE-bench 전체 2,294문항 중 12.47%(286개), Lite 300문항 중 18.00%(54개)를 푼다. 이전 최고였던 비대화형 RAG는 3.8%였다.</li>
+</ol>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">그림: 논문 그림 1 (ACI 개념도). © 저자, CC BY 4.0, 출처 arXiv:2405.15793 (v3).</p>
+<h2>2. 방법</h2>
+<h3>2.1 설계 원칙 네 가지 (§2)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>원칙</th>
+<th>논문이 드는 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>행동은 단순하고 이해하기 쉬워야 한다(옵션이 적고 설명이 짧게)</td>
+<td>§3 명령 목록, 표 4</td>
+</tr>
+<tr>
+<td>2</td>
+<td>행동은 간결하고 효율적이어야 한다(중요한 동작은 한 번에)</td>
+<td>편집·검색 비교(그림 5, 6, 표 3)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>환경 피드백은 정보가 있되 간결해야 한다</td>
+<td>편집 뒤 파일 뷰어 자동 갱신, 표 3</td>
+</tr>
+<tr>
+<td>4</td>
+<td>가드레일이 오류 전파를 막고 회복을 앞당긴다</td>
+<td>linting 어블레이션(표 3)</td>
+</tr>
+</tbody>
+</table>
+<p>원칙은 (1) 개발 분할에서 에이전트 행동을 손으로 관찰해 문제를 찾고, (2) 격자 탐색으로 설정을 고르는 두 방식으로 얻었다(§2, §4). 즉 원칙은 가설 정리이고 사전 등록된 검정이 아니다.</p>
+<h3>2.2 구성 요소 (§3, 표 4, 부록 A.1)</h3>
+<ul>
+<li><strong>검색·탐색:</strong> <code>find_file</code>, <code>search_file</code>, <code>search_dir</code>. 결과는 요약해서 보여 주고 &quot;너무 많으면&quot;(논문은 50개) 결과를 내지 않고 쿼리를 좁히라고 안내한다.</li>
+<li><strong>파일 뷰어:</strong> <code>open</code>, <code>goto</code>, <code>scroll_up/down</code>. 한 번에 최대 100줄, 파일 경로·전체 줄 수·위아래 생략 줄 수·줄 번호를 붙인다.</li>
+<li><strong>편집기:</strong> <code>edit &lt;n&gt;:&lt;m&gt;</code> + 대체 텍스트 + <code>end_of_edit</code>. 줄 범위를 한 번에 바꾸고, 편집 뒤 뷰어가 자동으로 갱신된다. <strong>linter가 편집에 들어 있어</strong> 문법 오류가 생기면 편집을 버리고 &quot;편집 전후&quot;를 보여 준다. <code>create</code>와 <code>submit</code>도 있다.</li>
+<li><strong>컨텍스트 관리:</strong> 형식 오류 메시지는 첫 번째 것만 남기고, 출력이 없으면 &quot;Your command ran successfully and did not produce any output&quot;를 넣고, 최근 5개 관찰 이전은 한 줄로 접는다.</li>
+<li>매 단계 ReAct 방식(thought + command)이다. 셸 위에 얹혀 있어 일반 리눅스 명령도 쓸 수 있다.</li>
+</ul>
+<h3>2.3 설정 (§4, 부록 A.3, B.1)</h3>
+<p>모델은 GPT-4 Turbo(gpt-4-1106-preview)와 Claude 3 Opus(claude-3-opus-20240229). 인스턴스당 비용 상한 $4(초과하면 지금까지의 편집을 자동 제출). 창 크기·기록 처리·temperature를 개발 분할 37개 인스턴스(모델·설정당 5회 표본)에서 훑어 temperature 0.0, 창 100줄, 최근 5개 관찰을 골랐다(표 5). 기준선은 BM25 RAG(SWE-bench 원 논문)와 Shell-only(InterCode식 셸 상호작용).</p>
+<h2>3. 실험과 결과</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>해결률(%)과 평균 비용</td>
+<td>SWE-agent GPT-4: 전체 12.47($1.59), Lite 18.00($1.67). Opus: 전체 10.46, Lite 13.00. RAG: 전체 1.31/3.79, Lite 2.67/4.33. Shell-only GPT-4 Lite: 11.00(데모 없음 7.33)</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>HumanEvalFix pass@1(%)</td>
+<td>Python 87.7, JS 89.7, Java 87.9 (본문은 &quot;88.3%&quot;)</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>Lite 어블레이션(%)</td>
+<td>기준 18.0. edit만 15.0, 편집 없음 10.3, 반복 검색 12.0, 검색 없음 15.7, 창 30줄 14.3, 파일 전체 12.7, 전체 기록 15.0, 데모 없음 16.3</td>
+</tr>
+<tr>
+<td>그림 4, 표 10</td>
+<td>Lite GPT-4 6회 실행</td>
+<td>17.33, 18.00, 18.00, 18.67, 17.33, 18.33(평균 17.94±0.49), pass@6 32.67</td>
+</tr>
+<tr>
+<td>5.2절, 부록 B.3</td>
+<td>행동 분석</td>
+<td>재현·위치 찾기로 시작, 이후 edit-실행 반복. 실패한 편집이 한 번 이상인 궤적 1,185개(51.7%). 편집 성공 확률 90.5% → 한 번 실패 뒤 57.2%</td>
+</tr>
+<tr>
+<td>그림 8, 표 9</td>
+<td>미해결 Lite 인스턴스(n=248)의 실패 유형(GPT-4o가 자동 분류)</td>
+<td>잘못된 구현 39.9, 너무 특수한 구현 12.1, 편집 회복 실패 23.4, 편집 위치 못 찾음 12.9 등. 사람 라벨 15개와 87% 일치</td>
+</tr>
+<tr>
+<td>표 13, 15</td>
+<td>종료 방식</td>
+<td>해결된 인스턴스의 93.0%는 예산 소진 전에 제출. &quot;성공은 빠르고 실패는 느리다&quot;</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig8.png" alt="paper_fig8.png" /></p>
+<p class="cap">그림: 논문 그림 8 (미해결 Lite 인스턴스의 실패 유형, GPT-4o 자동 분류). © 저자, CC BY 4.0, 출처 arXiv:2405.15793 (v3). 해석은 `03` §8.</p>
+<h2>4. 한계</h2>
+<p>논문이 인정한 것(부록 E.3): 도구가 적다(정적 분석·웹 탐색 없음), ACI 개발이 수작업이다, 프로그래밍 과제만 다뤘다.</p>
+<p>우리가 보태는 것(근거는 03, 04):</p>
+<ul>
+<li>어블레이션 각 칸은 <strong>단일 실행</strong>이고, 변형별 분산이 없다. 3%p 차이는 표 10의 실행 간 변동으로는 구분이 어렵다(<code>03</code> §3).</li>
+<li>Shell-only 대비 &quot;+10.7%p&quot;는 서로 맞지 않는 조건(SWE-agent는 데모 있음, Shell-only는 데모 없음)을 비교한 값이다(<code>03</code> §2).</li>
+<li>Claude 3 Opus 수치는 논문 안에서 서로 다르고(Lite 13.00 대 11.67), 공개 결과 파일과도 다르다(<code>03</code> §6).</li>
+<li>평가는 SWE-bench의 숨은 테스트 통과 여부 하나다. 통과가 곧 올바른 수정이 아님을 이후 연구가 보였다(<code>02</code> §3).</li>
+<li>개발 분할로 설계했으므로 ACI 원칙은 SWE-bench 한 과제군에서 얻은 것이다. 다른 모델에 대한 이식성은 Claude 3 Opus 한 개로만 확인했다(표 1, 성능은 더 낮음).</li>
+<li>이 논문의 모델(2024년 초)과 이후 모델에서 ACI의 영향이 같다는 근거는 없다. 저자들 스스로 후속 mini-swe-agent에서 &quot;도구 대부분이 필요 없다&quot;고 말한다(<code>02</code> §3, <code>04</code> §5).</li>
+</ul>
+<h2>5. 판본 차이</h2>
+<ul>
+<li>v1(2024-05-06): 초록에 HumanEvalFix가 없고 &quot;SWE-bench 12.5%&quot;만 있다. 표 1의 모든 수치(12.47, 10.46, 18.00, 13.00)는 v1과 v3이 같다.</li>
+<li>v2 이후: HumanEvalFix(표 2), 실패 유형 분석(그림 8), 6회 실행과 pass@k(표 10), 학회 서식이 추가된다.</li>
+<li>v3(2024-11-11)이 NeurIPS 2024 최종본이다(OpenReview <code>Camera_Ready_Revision</code>).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구: SWE-agent</h1>
+<h2>1. 계보 (이 논문이 기대는 것)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>SWE-agent에서의 역할</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>thought + action 반복</td>
+<td>ReAct (Yao et al., arXiv:2210.03629, ICLR 2023)</td>
+<td>매 단계 생각과 명령을 내는 에이전트 루프(§3)</td>
+</tr>
+<tr>
+<td>셸 상호작용 환경, Docker</td>
+<td>InterCode (Yang et al. 2023, 논문 참고문헌 [59])</td>
+<td>환경 구현의 기반이자 Shell-only 기준선(부록 A.2, §4)</td>
+</tr>
+<tr>
+<td>과제와 숨은 테스트</td>
+<td>SWE-bench (Jimenez et al., arXiv:2310.06770, ICLR 2024)</td>
+<td>평가 데이터와 판정 방식. 17번으로 분석 예정이라 링크만 둔다: <code>swe_bench/</code>(예정)</td>
+</tr>
+<tr>
+<td>비대화형 기준선</td>
+<td>SWE-bench의 BM25 RAG</td>
+<td>표 1의 비교 대상(전체 1.31/3.79%, Lite 2.67/4.33%)</td>
+</tr>
+<tr>
+<td>실행 피드백으로 코드 수정</td>
+<td>Self-Debug 등 실행 기반 수정 계열(논문 [39])</td>
+<td>서론에서 &quot;코드 생성에 실행 피드백이 효과적&quot;이라는 출발점</td>
+</tr>
+<tr>
+<td>linter 가드레일</td>
+<td>사람용 IDE의 구문 검사</td>
+<td>편집 도구에 flake8 일부 규칙을 넣음(<code>04</code> §2)</td>
+</tr>
+</tbody>
+</table>
+<p>저자들이 내세우는 새로움은 구성 요소가 아니라 **&quot;인터페이스 자체를 설계 대상으로 삼고 어블레이션한다&quot;**는 틀(ACI)이다(§1). 저자가 쓴 표현은 &quot;SWE-agent is the first work to explore language agents for end-to-end SE&quot;(§6.2)이다. 같은 시기에 이슈 해결을 다룬 AutoCodeRover(2024-04-08)가 있으므로 &quot;첫 번째&quot;는 조심해서 인용한다.</p>
+<h2>2. 같은 시기와 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>arXiv</th>
+<th>아이디어</th>
+<th>SWE-agent와의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AutoCodeRover</td>
+<td>2404.05427</td>
+<td>AST 기반 코드 검색 API와 스펙트럼 기반 결함 위치</td>
+<td>도구를 프로그램 구조에 맞춰 설계. 모델이 셸을 직접 쓰지 않음</td>
+</tr>
+<tr>
+<td>Agentless</td>
+<td>2407.01489</td>
+<td>위치 찾기 → 수정 → 패치 검증의 3단계, 에이전트 없음</td>
+<td>초록 기준 Lite 32.00%(96개)에 $0.70. &quot;복잡한 에이전트가 정말 필요한가&quot;를 묻는다</td>
+</tr>
+<tr>
+<td>OpenHands (OpenDevin)</td>
+<td>2407.16741</td>
+<td>에이전트 개발 플랫폼, 샌드박스, 다중 에이전트</td>
+<td>범용 플랫폼. SWE-bench는 평가 대상 중 하나</td>
+</tr>
+<tr>
+<td>Aider 등 상용 도구</td>
+<td>(논문 아님)</td>
+<td>편집 형식(diff, 줄 범위)을 설계</td>
+<td>편집 인터페이스 설계라는 같은 문제의식</td>
+</tr>
+</tbody>
+</table>
+<p>Agentless의 Lite 32.00%는 그 논문의 초록 값이고, 이 분석에서 재계산하지 않았다. SWE-agent의 GPT-4 Turbo Lite 18.00%(2024-04)와 비교할 때 모델과 시기가 다르다.</p>
+<h2>3. 이후 (SWE-agent 자신과 주변)</h2>
+<ul>
+<li><strong>SWE-agent 1.0 (2025-02-13, v1.0.0).</strong> 저장소가 크게 바뀌었다. 설정이 <code>config/</code>의 yaml과 <code>tools/</code>의 도구 묶음(<code>windowed</code>, <code>windowed_edit_linting</code>, <code>search</code>, <code>submit</code>, <code>review_on_submit_m</code>, <code>filemap</code> 등)으로 나뉘고, 논문 시점의 구성은 <code>config/sweagent_0_7/</code>로 남아 있다(2026-11-23 GitHub API 확인). 논문 시점 코드는 v0.3.0(커밋 <code>43b8de5</code>, 2024-05-01)으로 대조했다.</li>
+<li><strong>mini-swe-agent.</strong> 같은 팀의 후속이다. 저장소 README는 &quot;SWE-agent의 도구 중심 설계는 2024년에 중요했지만, LM이 강해지면서 상당 부분이 필요 없다&quot;고 쓴다. <code>mini</code>는 <strong>bash 외 도구가 없고</strong>, 기록이 선형이며, 행동마다 독립된 <code>subprocess.run</code>으로 실행한다. 현재 README는 SWE-bench Verified에서 74% 넘는 점수를 주장하고, SWE-agent 저장소 README는 &quot;mini-swe-agent가 SWE-agent를 대체했고 성능이 맞먹으면서 훨씬 단순하다&quot;고 쓴다(둘 다 저자 측 주장이며 이 분석에서 재현하지 않았다). SWE-bench 공식 사이트에는 mini-swe-agent로 여러 LM을 비교하는 &quot;Bash Only&quot; 리더보드가 있다(웹 검색으로 확인). 이것은 <strong>원 논문의 핵심 주장(ACI가 성능을 크게 좌우한다)의 적용 범위가 모델이 강해지면 좁아진다</strong>는 저자 측 증거이지만, 같은 모델에서 도구 유무를 맞춘 어블레이션은 확인하지 못했다.</li>
+<li><strong>SWE-bench 평가의 신뢰성.</strong> 해결로 판정된 패치의 상당수가 숨은 테스트가 약해서 통과한 것이라는 후속 연구가 있다(§4의 <code>swebench_solved_issues</code>).</li>
+<li><strong>반복 실행 변동.</strong> 에이전트 평가를 한 번만 돌리면 변동이 크다는 후속 연구가 있다(§4의 <code>agentic_eval_randomness</code>).</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../swebench_solved_issues/</code>(5번)</td>
+<td>해결로 판정된 패치의 7.8%가 개발자 테스트 전체에서 실패하고 29.6%가 정답과 다르게 동작한다(표 1, 2, Verified의 세 도구 877개). SWE-agent GPT-4(2024-04, 전체·Lite)는 그 표본에 없다. 같은 비율을 그대로 옮기면 안 되지만, <strong>SWE-agent의 12.47%와 18.00%도 &quot;숨은 테스트 통과율&quot;이지 &quot;정답 수정률&quot;이 아니다.</strong> Verified는 문항을 걸러 낸 집합이라 전체·Lite에서는 약한 테스트의 비중이 다를 수 있고 방향도 알 수 없다. 이 분석은 SWE-agent의 패치를 다시 검사하지 않았다</td>
+</tr>
+<tr>
+<td><code>../impossiblebench/</code>(4번)</td>
+<td>테스트와 명세가 모순일 때의 편법 성향. SWE-agent는 테스트 파일 편집을 막는 장치가 없다(차단 목록은 vim, git 등 <code>04</code> D8). SWE-bench 판정은 채점 때 테스트 파일을 정답 테스트 패치로 덮어쓰므로 테스트 수정은 통과로 이어지지 않는다(SWE-bench 원 논문 설계, 17번에서 확인 예정). 이 분석은 그 사실을 SWE-agent 코드에서 확인하지 않았다</td>
+</tr>
+<tr>
+<td><code>../self_repair/</code>(1번)</td>
+<td>자기 수리의 병목은 피드백 품질이라는 결과. SWE-agent의 linting 편집 가드는 &quot;결정적이고 신뢰할 수 있는 진단&quot;이 수리를 돕는 같은 방향의 사례이나, 표 3의 효과는 단일 실행이라 3%p 차이가 약하다(<code>03</code> §3). 편집 회복 실패가 미해결의 23.4%(그림 8)라는 점은 회복 단계가 병목임을 보인다</td>
+</tr>
+<tr>
+<td><code>../agentic_eval_randomness/</code>(10번)</td>
+<td>같은 설정 반복 실행의 변동. 표 10의 6회 실행(±0.49%p)과 비교할 가치가 있다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>../llm_nondeterminism/</code>(11번)</td>
+<td>temperature 0에서도 출력이 달라진다. SWE-agent는 temperature 0.0으로 돌렸는데 표 10의 6회 실행이 서로 다르다(문항별로 갈림)</td>
+</tr>
+<tr>
+<td><code>../cannot_self_correct/</code>(6번), <code>../self_correction_survey/</code>(7번)</td>
+<td>SWE-agent는 외부 신호(실행 결과, linter)로 고치는 구조이고 내재적 자기 수정과 다르다. 다만 에이전트가 만든 재현 스크립트가 &quot;검증&quot;이 되므로 재현 스크립트가 틀리면 거짓 확신이 가능하다(논문은 이를 측정하지 않았다)</td>
+</tr>
+<tr>
+<td><code>../mast/</code>(8번), <code>../who_and_when/</code>(9번)</td>
+<td>실패 유형 분류의 비교 대상. SWE-agent의 그림 8 분류(9범주)는 GPT-4o가 자동 분류하고 사람 라벨 15개로 검증했다(87%, 13/15, 구간 62–96%). 주석자 간 일치도는 없다</td>
+</tr>
+<tr>
+<td><code>../self_debug/</code>(15번)</td>
+<td>같은 계열(실행 피드백 수정). 작업 중이라 링크만 둔다</td>
+</tr>
+<tr>
+<td><code>swe_bench/</code>(17번, 예정)</td>
+<td>원 벤치마크. 분석 후 연결</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE-agent</td>
+<td>github.com/SWE-agent/SWE-agent</td>
+<td>MIT</td>
+<td>20,856</td>
+<td>2026-11-16</td>
+<td>72 MB</td>
+<td>v0.3.0(<code>43b8de5</code>)을 <code>repo/</code>에 얕게 clone(4.2 MB), 실행 안 함</td>
+</tr>
+<tr>
+<td>mini-swe-agent</td>
+<td>github.com/SWE-agent/mini-swe-agent</td>
+<td>MIT</td>
+<td>9,988</td>
+<td>2026-11-16</td>
+<td>20 MB</td>
+<td>README만 읽음</td>
+</tr>
+<tr>
+<td>SWE-bench</td>
+<td>github.com/SWE-bench/SWE-bench</td>
+<td>MIT</td>
+<td>6,235</td>
+<td>2026-09-18</td>
+<td></td>
+<td>17번에서 분석</td>
+</tr>
+<tr>
+<td>SWE-bench/experiments</td>
+<td>github.com/SWE-bench/experiments</td>
+<td>(확인 안 함)</td>
+<td></td>
+<td>2026-09-03</td>
+<td>348 MB(전체)</td>
+<td>문항별 결과(<code>evaluation/{lite,test}/20240402_sweagent_*/results/</code>)만 <code>gh api</code>로 받음(0.7 MB)</td>
+</tr>
+<tr>
+<td>Agentless</td>
+<td>github.com/OpenAutoCoder/Agentless</td>
+<td>MIT</td>
+<td>2,138</td>
+<td>2024-12-22</td>
+<td></td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>AutoCodeRover</td>
+<td>github.com/AutoCodeRoverSG/auto-code-rover</td>
+<td>NOASSERTION</td>
+<td>3,104</td>
+<td>2026-11-01</td>
+<td></td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>OpenHands</td>
+<td>github.com/OpenHands/OpenHands</td>
+<td>MIT</td>
+<td>94,118</td>
+<td>2026-11-23</td>
+<td></td>
+<td>읽지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>(별과 push 날짜는 2026-11-23 <code>gh api</code>. 논문 라이선스는 arXiv abs 페이지 기준 CC BY 4.0. OpenReview 기록: 포럼 <code>mXpq6ut8J3</code>, NeurIPS 2024 포스터.)</p>
+<h2>6. 리뷰에서의 위치</h2>
+<p>10축(에이전트)의 &quot;도구 설계·하네스&quot; 갈래다. &quot;에이전트 성능이 모델만이 아니라 인터페이스에도 달려 있다&quot;는 근거로 쓰이며, 쓸 때는 (a) 2024년 초 모델 기준, (b) 어블레이션이 단일 실행, (c) 저자 후속의 &quot;도구 대부분이 불필요&quot; 수정을 함께 적는다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>모든 수치는 <code>analysis/recompute_tables.py</code>가 계산해 <code>analysis/recompute_results.json</code>에 저장한다. 입력은 논문 표의 숫자와, SWE-bench/experiments 저장소의 공개 결과 파일 <code>evaluation/{lite,test}/20240402_sweagent_{gpt4,claude3opus}/results/</code>(문항별 해결 목록, 4세트 합쳐 0.7 MB)이다. 패치 실행, Docker, LLM 호출은 하지 않았다. 구간은 모두 Wilson 95%다.</p>
+<h2>0. 먼저 알아둘 점: 무엇이 문항별로 공개되어 있나</h2>
+<ul>
+<li><strong>있음:</strong> 본 실행 4개(Lite와 전체, GPT-4 Turbo와 Claude 3 Opus)의 해결 인스턴스 목록. 그래서 모델 간 짝지은 검정과 논문 표와의 대조가 된다.</li>
+<li><strong>없음:</strong> 표 3 어블레이션 변형들, 표 10의 6회 실행, Shell-only와 RAG의 문항별 결과. 이 비교들은 주변 합(해결 수, 표본 수)만으로 가능한 McNemar 범위를 계산하고, 표 10의 pass@k로 실행 간 불일치를 추정해 보완했다.</li>
+<li>궤적(trajectory)은 S3에 있다는 안내만 확인했고 내려받지 않았다(<code>04</code> §6).</li>
+</ul>
+<h2>1. 표 1: k/n 정합과 구간 (모두 정수 k/n으로 맞음)</h2>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>보고값</th>
+<th>k/n</th>
+<th>95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE-agent GPT-4 Turbo, 전체</td>
+<td>12.47</td>
+<td>286/2294</td>
+<td>11.18–13.88</td>
+</tr>
+<tr>
+<td>SWE-agent Claude 3 Opus, 전체</td>
+<td>10.46</td>
+<td>240/2294</td>
+<td>9.28–11.78</td>
+</tr>
+<tr>
+<td>RAG GPT-4 / Opus, 전체</td>
+<td>1.31 / 3.79</td>
+<td>30 / 87</td>
+<td>0.92–1.86 / 3.08–4.65</td>
+</tr>
+<tr>
+<td>SWE-agent GPT-4 Turbo, Lite</td>
+<td>18.00</td>
+<td>54/300</td>
+<td>14.07–22.74</td>
+</tr>
+<tr>
+<td>SWE-agent Claude 3 Opus, Lite</td>
+<td>13.00</td>
+<td>39/300</td>
+<td>9.66–17.28</td>
+</tr>
+<tr>
+<td>Shell-only GPT-4 Turbo, Lite (데모 있음 / 없음)</td>
+<td>11.00 / 7.33</td>
+<td>33 / 22</td>
+<td>7.94–15.05 / 4.89–10.85</td>
+</tr>
+<tr>
+<td>RAG GPT-4 / Opus, Lite</td>
+<td>2.67 / 4.33</td>
+<td>8 / 13</td>
+<td>1.36–5.17 / 2.55–7.27</td>
+</tr>
+</tbody>
+</table>
+<p>전체 2,294문항에서의 구간은 약 ±1.4%p, Lite 300문항에서는 약 ±4%p이다. SWE-agent 대 RAG의 차이(Lite 54 대 8, 전체 286 대 30/87)는 구간이 겹치지 않아 표본 오차로 설명되지 않는다. 모델 간(GPT-4 대 Opus)과 Lite의 설정 간 비교는 아래에서 따로 본다.</p>
+<h2>2. 본문 주장의 산술</h2>
+<table>
+<thead>
+<tr>
+<th>주장(위치)</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shell-only 대비 &quot;64% 상대 증가&quot;(§5)</td>
+<td>18.00/11.00 − 1 = 63.6% (둘 다 데모 있음)</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>RAG 대비 &quot;6.7배&quot;(§5)</td>
+<td>18.00/2.67 = 6.74</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>RAG 대비 비용 &quot;8–13배&quot;(§5)</td>
+<td>1.67/0.13 = 12.8, 2.18/0.25 = 8.7</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>서론의 &quot;기본 셸 에이전트보다 10.7%p 더 푼다&quot;</td>
+<td>18.00 − 7.33 = 10.67</td>
+<td><strong>조건이 맞지 않는 비교.</strong> 18.00은 데모를 쓴 SWE-agent, 7.33은 데모를 쓰지 않은 Shell-only. 같은 조건끼리는 데모 있음 18.00 − 11.00 = <strong>7.0%p</strong>, 데모 없음 16.3(표 3) − 7.33 = <strong>9.0%p</strong></td>
+</tr>
+</tbody>
+</table>
+<p>짝지은 검정은 문항별 결과가 없어 불가능하다. 주변 합만으로의 McNemar 범위: 데모 있음끼리(54 대 33)는 최소 불일치일 때 p ≈ 1e-6, <strong>최대 불일치일 때 p = 0.031</strong>. 데모 없음끼리(49 대 22)는 p ≤ 0.0018. 즉 &quot;SWE-agent가 Shell-only보다 낫다&quot;는 결론은 어느 경우에도 유지되지만(최악도 p = 0.03), 크기는 7%p로 읽어야 한다.</p>
+<h2>3. 표 3 어블레이션: 차이가 표본 오차를 넘는가</h2>
+<p>표 3의 각 칸은 <strong>한 번의 실행</strong>이고 변형끼리 같은 300문항을 쓴다. 기준(18.0% = 54/300)은 표 1의 본 실행과 같은 실행이며, 6회 평균 17.94%와 거의 같다(기준 칸이 유리하게 고른 값은 아니다).</p>
+<p>비짝지은 Wilson 구간은 변형마다 ±4%p라 모두 서로 겹친다. 같은 문항을 쓴 짝지은 비교이므로 이 구간으로 판단하면 안 되고, 두 가지로 따져 본다.</p>
+<p>(A) <strong>주변 합만으로 가능한 McNemar의 범위.</strong> 불일치 쌍이 가장 적은 경우(차이만큼만 한 방향)와 가장 많은 경우.
+(B) <strong>같은 설정의 두 실행 사이 불일치를 잡음으로 둔 근사.</strong> 표 10(§5)에서 두 실행 사이 불일치 문항 수의 기대값은 약 35.7쌍이므로, 변형이 효과가 없을 때 해결 수 차이의 표준편차는 약 √35.7 ≈ 6.0문항(2.0%p)이다. 이 값으로 정규 근사 z와 p를 낸다.</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>해결</th>
+<th>기준 대비</th>
+<th>(A) McNemar p 범위</th>
+<th>(B) z</th>
+<th>(B) p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>편집 도구 없음</td>
+<td>31</td>
+<td>−23문항(−7.7%p)</td>
+<td>2e-7 – 0.017</td>
+<td>3.85</td>
+<td>&lt;0.001</td>
+</tr>
+<tr>
+<td>반복(iterative) 검색</td>
+<td>36</td>
+<td>−18(−6.0%p)</td>
+<td>8e-6 – 0.073</td>
+<td>3.01</td>
+<td>0.003</td>
+</tr>
+<tr>
+<td>파일 전체 보기</td>
+<td>38</td>
+<td>−16(−5.3%p)</td>
+<td>3e-5 – 0.117</td>
+<td>2.68</td>
+<td>0.007</td>
+</tr>
+<tr>
+<td>창 30줄</td>
+<td>43</td>
+<td>−11(−3.7%p)</td>
+<td>0.001 – 0.31</td>
+<td>1.84</td>
+<td>0.066</td>
+</tr>
+<tr>
+<td><strong>linting 없음</strong>(edit만)</td>
+<td>45</td>
+<td>−9(−3.0%p)</td>
+<td>0.004 – 0.42</td>
+<td>1.51</td>
+<td><strong>0.13</strong></td>
+</tr>
+<tr>
+<td>전체 기록(접지 않음)</td>
+<td>45</td>
+<td>−9(−3.0%p)</td>
+<td>0.004 – 0.42</td>
+<td>1.51</td>
+<td>0.13</td>
+</tr>
+<tr>
+<td>검색 도구 없음</td>
+<td>47</td>
+<td>−7(−2.3%p)</td>
+<td>0.016 – 0.55</td>
+<td>1.17</td>
+<td>0.24</td>
+</tr>
+<tr>
+<td>데모 없음</td>
+<td>49</td>
+<td>−5(−1.7%p)</td>
+<td>0.06 – 0.69</td>
+<td>0.84</td>
+<td>0.40</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_ablation.png" alt="표 3 어블레이션: 기준 대비 감소와 p" /></p>
+<p>읽는 법:</p>
+<ul>
+<li><strong>편집 도구 없음, 반복 검색, 파일 전체 보기</strong>의 하락(5%p 이상)은 (B)에서도 유의하다. &quot;큰 인터페이스 차이는 성능을 가른다&quot;는 주장은 표 3으로 지지된다.</li>
+<li><strong>linting 가드레일의 효과(3.0%p)는 (B)에서 유의하지 않다</strong>(p ≈ 0.13). 원칙 4(&quot;가드레일이 회복을 앞당긴다&quot;)의 직접 근거로 쓰이는 칸인데, 이 단일 실행 비교만으로는 잡음과 구분되지 않는다. 방향은 일관적이고(편집 후 실패 회복이 어렵다는 §5.2 분석과 같은 방향) 효과가 없다고 말할 수도 없다. 그러나 표 3 하나가 증거는 아니다.</li>
+<li>(B)는 표 10의 관측 SD(0.54%p)를 쓰면 더 낙관적이 된다. 그 경우 두 실행 차이의 SD는 약 2.3문항이라 데모 없음(5문항)만 z = 2.2로 겨우 걸리고 나머지는 모두 z &gt; 3이다. 두 가정의 차이가 큰 이유가 §5에 있다. 어느 쪽이 맞는지는 표 10의 실행 수(6)가 적어 단정할 수 없다.</li>
+<li>이 비교는 <strong>같은 300문항</strong>에서의 비교다. 문항을 바꿔도 같은 차이가 나는지(문항 표집 오차)는 이 자료로 볼 수 없다. 짝지은 설계라 문항 표집 오차가 줄어들긴 하나 Lite는 django(114)와 sympy(77)가 63%를 차지한다(표 6).</li>
+<li>단계별 최적화의 문제: 이 설정들은 개발 분할의 질적 관찰과 격자 탐색으로 골랐고(§2, §4), 기준이 선택된 설정이므로 기준에서 벗어나면 대체로 떨어지는 것이 예상된다(승자의 저주). 그래서 하락 크기를 &quot;각 요소의 독립 기여&quot;로 읽으면 안 된다.</li>
+</ul>
+<h2>4. HumanEvalFix (표 2)</h2>
+<ul>
+<li>값이 164의 정수 비율이 아니다: Python 87.7(가장 가까운 144/164 = 87.80), JS 89.7(147/164 = 89.63), Java 87.9(144/164 = 87.80). 오차는 0.07–0.11%p로 작지만 정수 k/164로 설명되지 않는다. 모두 정수 분모로 맞추려면 n이 389–398쯤이어야 하는데 이는 164의 배수가 아니다. 여러 번 실행의 평균인지 다른 계산인지 논문이 적지 않았다.</li>
+<li>본문 5절은 &quot;88.3% pass@1&quot;이라 쓰고, 표 2는 Python 87.7, 세 언어 평균은 88.43이다. 초록은 87.7%다. 인용할 때는 표 2의 언어별 값을 쓴다.</li>
+<li>구간(n = 164, 정수화해서): 약 82–92%, 84–93%, 82–92%. 비교 모델(WaveCoder 57.9 등)은 Yu et al.의 보고값을 그대로 가져온 것이라 프롬프트·설정이 같다는 보장이 없다(표 2 캡션 &quot;scores as reported&quot;).</li>
+</ul>
+<h2>5. 실행 간 변동과 pass@k (표 10)</h2>
+<p>6회 실행(Lite, GPT-4): 52, 54, 54, 56, 52, 55문항(17.33–18.67%). 평균 17.94, 보고된 &quot;±0.49&quot;는 <strong>모집단 SD</strong>(표본 SD는 0.54)다.</p>
+<p>표 10의 pass@1–6을 문항별 해결 횟수의 분포로 풀면(7개 연립방정식, 반올림 민감도 확인) 다음과 같다.</p>
+<table>
+<thead>
+<tr>
+<th>6회 중 해결 횟수</th>
+<th>0</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>문항 수</td>
+<td>202</td>
+<td>24</td>
+<td>14</td>
+<td>20</td>
+<td>6</td>
+<td>13</td>
+<td>20</td>
+</tr>
+</tbody>
+</table>
+<p>(각 칸은 pass@k의 소수 둘째 자리 반올림에 약 ±2–3문항 흔들린다. 4회 칸이 3–9로 가장 크다.)</p>
+<ul>
+<li>한 번이라도 푼 문항은 98개(pass@6 32.67%)인데, 6번 모두 푼 것은 약 20개뿐이고 <strong>약 78개는 실행마다 갈린다.</strong> 평균 해결률은 안정적(±0.5%p)이지만 문항별 결과는 불안정하다. 이것은 논문 본문도 인정한다(&quot;per-instance resolution can change considerably&quot;).</li>
+<li>두 실행 사이의 불일치 문항 수 기대값은 약 36쌍이다. §3(B)의 잡음 크기가 여기서 온다.</li>
+<li><strong>관측 SD와 일관되지 않는다.</strong> 위 분포에서 문항별 독립 흔들림을 가정하면 한 실행의 해결률 SD는 약 1.41%p여야 하는데 관측은 0.54%p다. 관측 분산이 그 정도로 작을 확률은 p = 0.018(χ², df 5)이다. 가능한 설명은 실행 간 문항 결과가 음의 상관(예: 예산·시간 제한으로 한 실행이 느리면 다른 쪽이 유리)이거나, 6회가 독립이 아니거나(같은 도커 상태 등), 표 10의 값을 다른 식으로 계산한 경우다. 이 분석으로 원인을 가릴 수 없다.</li>
+<li>이 변동은 <code>agentic_eval_randomness</code>가 Verified에서 본 단일 실행 pass@1의 2.2–6.0%p 범위보다 훨씬 작다(다른 벤치마크·모델·스캐폴드라 직접 비교는 아니다).</li>
+<li>실행 설정은 temperature 0.0(부록 B.1)인데도 문항 결과가 갈린다. <code>llm_nondeterminism</code>의 결과와 같은 방향이다.</li>
+</ul>
+<p><img src="figures/own_runs.png" alt="6회 실행에서의 문항별 해결 횟수" /></p>
+<h2>6. 공개 결과 파일과 논문 표의 대조</h2>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>논문 표 1</th>
+<th>공개 results.json(중복 제거)</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lite GPT-4 Turbo</td>
+<td>18.00 (54)</td>
+<td>54</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>전체 GPT-4 Turbo</td>
+<td>12.47 (286)</td>
+<td>286</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Lite Claude 3 Opus</td>
+<td><strong>13.00 (39)</strong></td>
+<td><strong>35 (11.67%)</strong></td>
+<td><strong>불일치</strong></td>
+</tr>
+<tr>
+<td>전체 Claude 3 Opus</td>
+<td>10.46 (≈240)</td>
+<td>213 (9.29%)</td>
+<td><strong>불일치</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Lite Opus: 논문 안에서도 서로 다르다.</strong> 표 1은 13.00%(39개)인데 표 6(저장소별), 표 7(연도별), 표 13(종료 방식)을 합치면 모두 35개(11.67%)다. 공개 파일도 35다. 표 1의 13.00은 v1부터 v3까지 그대로다. 35 쪽이 내적으로 4곳과 일치하므로 13.00이 오류일 가능성이 높다(이유는 확인할 수 없다).</li>
+<li><strong>전체 Opus: 공개 파일이 중복을 포함한다.</strong> <code>results.json</code>의 <code>resolved</code>에 241개 항목이 있는데 중복을 빼면 213개다(7개 인스턴스가 최대 5번 등장, 합 28개 초과분). 논문 표 13은 해결 241개(206 + 35)로 중복을 센 값과 같고, 표 1은 10.46%(240개)이며, 같은 저장소의 <code>resolved_by_time.json</code>은 213, <code>resolved_by_repo.json</code>은 241을 합친다. 종료 방식별 파일(<code>end_condition_resolved.json</code>)은 157 + 35 = 192다. <strong>전체 Opus의 해결 수는 공개 파일만으로 확정할 수 없다</strong>(213, 192, 240, 241). 궤적과 평가 로그(S3)를 열어야 판정된다. 표 1의 10.46은 213의 구간(8.16–10.54)의 위쪽 끝에 걸린다.</li>
+<li>GPT-4 Turbo는 모든 항목이 논문과 정확히 일치한다(해결 286, 종료 방식 266 + 20 등). 문항 목록도 중복이 없다.</li>
+<li>공개 파일에는 2,294문항 중 모델마다 2,266개만 나온다(두 모델의 합집합 2,268, 교집합 2,264). 나머지 약 26–28개는 어느 목록에도 없어 해결이 아닌 것으로 센 것으로 보인다(표 13의 궤적 수도 GPT-4 2,268, Opus 2,004로 2,294보다 적다). 분모가 2,294인지 실제 실행된 수인지 논문이 밝히지 않는다. 12.47%는 286/2294이고 286/2268 = 12.61%다.</li>
+</ul>
+<p><img src="figures/own_public_vs_paper.png" alt="논문 표 1과 공개 결과 파일" /></p>
+<h3>6.1 모델 간 짝지은 비교 (문항별 결과 이용)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>A만</th>
+<th>B만</th>
+<th>둘 다</th>
+<th>둘 다 아님</th>
+<th>McNemar p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lite: GPT-4(54) 대 Opus(35)</td>
+<td>29</td>
+<td>10</td>
+<td>25</td>
+<td>236</td>
+<td>0.0034</td>
+</tr>
+<tr>
+<td>전체: GPT-4(286) 대 Opus(213, 중복 제거)</td>
+<td>147</td>
+<td>74</td>
+<td>139</td>
+<td>1,934</td>
+<td>1.0e-6</td>
+</tr>
+</tbody>
+</table>
+<p>GPT-4 Turbo가 Opus보다 낫다는 것은 두 분할 모두 유의하다. 논문 표 1의 Opus 수치(Lite 39, 전체 240)를 그대로 쓰면 주변 합만으로의 최대 불일치 p는 Lite 0.146, 전체 0.0496이라, <strong>Lite에서는 논문 수치로 &quot;GPT-4가 Opus보다 낫다&quot;를 보이지 못한다.</strong> 공개 파일의 35개를 쓰면 유의하다. 어느 쪽이든 두 모델의 해결 집합은 겹침이 작다(Jaccard 0.39): 서로 다른 문항을 푼다.</p>
+<h3>6.2 같은 모델의 두 실행 (Lite 실행 대 전체 실행의 Lite 문항)</h3>
+<ul>
+<li><strong>GPT-4:</strong> 두 결과가 완전히 같다(54 = 54, 불일치 0). Lite 결과는 전체 실행에서 Lite 문항만 뽑은 것이지 별도 실행이 아니다.</li>
+<li><strong>Opus:</strong> 별개 실행이다. Lite 실행 35개, 전체 실행의 Lite 문항 36개로 해결 수는 비슷하지만 겹치는 것은 24개이고 불일치가 23쌍(11 대 12)이다(Jaccard 0.51). 해결 수가 같아도 <strong>무엇을 푸는지가 실행마다 크게 바뀐다</strong>는 §5와 같은 현상이다.</li>
+</ul>
+<h2>7. 표 13과 5.2절 수치</h2>
+<ul>
+<li>해결된 인스턴스의 93.0%가 예산 소진 전에 제출됐다는 본문 수치는 재계산 일치(266/286). 전체 제출 비율 &quot;69.0%&quot;는 1,589/2,294 = 69.3% 또는 1,589/2,268 = 70.1%이고 69.0과 정확히는 맞지 않는다(작은 차이).</li>
+<li><strong>&quot;제출한 실행의 14.3%가 해결&quot;은 표 13으로 재현되지 않는다.</strong> 266/1,589 = 16.7%다(전체 GPT-4). 같은 문장의 &quot;예산 소진 3.1%&quot;는 20/630 = 3.2%로 거의 맞는다. 14.3%의 출처는 알 수 없다.</li>
+<li>&quot;예산을 늘려도 성능이 크게 오르지 않을 것&quot;이라는 추측: 소진한 678개 실행(전체의 29.9%)의 해결률은 2.9%(20개, 1.9–4.5%)다. 그러나 소진은 이미 막힌 문항에서 생기는 선택 효과라서 인과 증거가 아니다. 예산을 바꾼 대조 실행은 없다. 분포로만 읽는다.</li>
+<li>편집 실패: 1,185/2,294 = 51.66%(49.6–53.7%)로 일치. &quot;편집 성공 확률 90.5%에서 한 번 실패 뒤 57.2%&quot;는 궤적이 없어 재계산하지 않았다.</li>
+<li><strong>파일 F1 59.05%(부록 B.9)</strong> 는 공개 <code>file_f1.json</code>에서 <strong>Lite GPT-4</strong>(302개 항목)로 재현된다. 전체 GPT-4는 50.94%, Lite Opus는 46.89%다. 본문은 분할을 적지 않았다. 비교 대상 BM25(45.47%)도 분할이 불분명하다. F1 0인 문항이 Lite GPT-4에서 39.4%다.</li>
+</ul>
+<h2>8. 실패 유형 분석 (그림 8, 표 9)</h2>
+<ul>
+<li>비율을 n = 248로 환산하면 99, 30, 58, 32, 5, 6, 12, 6으로 정수가 되고 합이 248이다. 그런데 표 1 기준 Lite 미해결은 300 − 54 = 246개다. 2개 차이의 원인은 논문에 없다(공개 Lite GPT-4 목록에 중복 2개가 있는 것과 관련될 수 있다).</li>
+<li>GPT-4o 자동 분류와 사람 라벨의 일치 &quot;87%&quot;는 15개 중 13개다. 95% 구간은 62–96%다. 범주가 9개이고 비중이 크지 않은 범주는 검증이 사실상 없다. 그림 8의 비율은 자동 라벨에 의존하는 대략적 값으로 읽는다.</li>
+<li>범주 정의(&quot;잘못된 구현&quot;과 &quot;너무 특수한 구현&quot;)는 모델의 판단에 달렸고, 판정은 정답 패치를 보고 이루어졌다(§B.4). SWE-bench의 숨은 테스트가 약하면 &quot;너무 특수한 구현&quot;이 실제로는 옳은 수정일 수 있다.</li>
+</ul>
+<h2>9. 하이퍼파라미터 탐색 (표 5)</h2>
+<p>개발 분할 37개 인스턴스, 설정당 5회 표본의 평균이다. 1문항은 2.7%p이고, 최상위 설정(15.1%)과 2위(14.1%)의 차이 1.0%p는 0.4문항이다. 한 번의 실행 15%의 구간은 7.7–31.1%(n = 37)다. 8개 설정 중 최대를 고른 것이므로 최댓값은 낙관적이다. 선택된 temperature 0.0, 창 100줄, 최근 5개 관찰이 다른 설정보다 낫다는 증거는 약하다. 다만 창 200줄 쪽이 일관되게 낮다(9.2–10.8 대 14.1–15.1, GPT-4)는 경향이 있고, 표 3(Lite)의 30줄과 전체 파일 하락과 같은 방향이다.</p>
+<h2>10. 설정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>gpt-4-1106-preview, claude-3-opus-20240229</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>temperature / 창 / 기록</td>
+<td>0.0 / 100줄 / 최근 5개 관찰</td>
+<td>부록 B.1</td>
+</tr>
+<tr>
+<td>인스턴스당 비용 상한</td>
+<td>$4 (초과 시 편집을 자동 제출)</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>반복</td>
+<td>본 실행 1회, Lite GPT-4만 6회(표 10)</td>
+<td>§5, 부록 B.5</td>
+</tr>
+<tr>
+<td>평균 비용(표 1)</td>
+<td>GPT-4 $1.59(전체)·$1.67(Lite), Opus $2.59·$2.18</td>
+<td>표 1 (정의가 모호함: §4는 &quot;해결된 인스턴스 평균&quot;이라 쓰는데 RAG 행은 전체로 보임)</td>
+</tr>
+<tr>
+<td>분모</td>
+<td>전체 2,294, Lite 300</td>
+<td>§4</td>
+</tr>
+</tbody>
+</table>
+<h2>11. 인용 가능성 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWE-agent GPT-4 Turbo가 전체의 12.47%, Lite의 18.00%를 푼다(표 1)</td>
+<td>공개 결과 파일과 정확히 일치. 구간 11.2–13.9, 14.1–22.7</td>
+<td>인용 가능</td>
+</tr>
+<tr>
+<td>같은 모델로 RAG(1.31, 2.67)보다 크게 높다</td>
+<td>구간이 겹치지 않음</td>
+<td>인용 가능</td>
+</tr>
+<tr>
+<td>ACI가 Shell-only 대비 +10.7%p</td>
+<td>조건이 다름. 같은 조건은 +7.0 또는 +9.0%p</td>
+<td>숫자 수정 필요</td>
+</tr>
+<tr>
+<td>큰 인터페이스 변경(편집 도구, 검색 방식, 뷰어 크기)은 성능을 가른다(표 3)</td>
+<td>5%p 이상 하락은 잡음 추정을 넘음</td>
+<td>인용 가능(단일 실행 단서)</td>
+</tr>
+<tr>
+<td>linting 가드레일이 성능을 3%p 높인다(표 3)</td>
+<td>잡음과 구분되지 않음(p ≈ 0.13), 방향만 일관</td>
+<td>약함</td>
+</tr>
+<tr>
+<td>Claude 3 Opus Lite 13.00%</td>
+<td>표 6·7·13과 공개 파일은 35개(11.67%)</td>
+<td>11.67%(35/300)로 인용</td>
+</tr>
+<tr>
+<td>Claude 3 Opus 전체 10.46%</td>
+<td>공개 파일은 213, 192, 241 등 서로 다름</td>
+<td>약함, 궤적 확인 전까지 &quot;약 9–10.5%&quot;로</td>
+</tr>
+<tr>
+<td>평균 변동이 작다(±0.49%p, 표 10)</td>
+<td>모집단 SD이고 pass@k로 본 독립 가정과 불일치(p = 0.018)</td>
+<td>조건부</td>
+</tr>
+<tr>
+<td>HumanEvalFix 87.7–89.7%</td>
+<td>164의 정수 비율이 아님, 본문 88.3과 다름</td>
+<td>표 2 값을 쓰고 불일치 표기</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문과 공식 코드 대조 (정적 읽기)</h1>
+<p>대상: <code>SWE-agent/SWE-agent</code> 태그 <strong>v0.3.0</strong>, 커밋 <code>43b8de5a634136bc47564c2d07b3e24670451103</code>(2024-05-01, 논문 v1 제출 5일 전). <code>repo/</code>에 얕게 clone했다(4.2 MB). 실행, 설치, Docker, API 호출은 하지 않았다. 논문이 어느 태그로 돌렸는지는 어디에도 적혀 있지 않다. 이 태그를 고른 이유는 릴리스 날짜(2024-05-02)가 논문 제출 직전이기 때문이며, v0.4.0(2024-05-09) 이후와의 차이는 보지 않았다. 따라서 아래 &quot;차이&quot;는 이 태그에서의 차이이고 논문 실험 시점의 코드와 같다는 보장은 없다.</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>창 100줄, 줄 번호 접두, 위아래 생략 줄 수 표시(§3)</td>
+<td><code>WINDOW: 100</code>, <code>_print</code>가 <code>[File: path (N lines total)]</code>, <code>(k more lines above/below)</code>, <code>grep -n $</code>로 줄 번호</td>
+<td><code>config/default.yaml</code>, <code>config/commands/defaults.sh</code></td>
+</tr>
+<tr>
+<td>K2</td>
+<td><code>edit n:m</code>이 줄 범위를 한 번에 교체하고 뷰어가 자동 갱신(§3)</td>
+<td><code>edit()</code>가 줄 범위 교체 후 <code>_print</code></td>
+<td><code>config/commands/edit_linting.sh</code></td>
+</tr>
+<tr>
+<td>K3</td>
+<td>편집에 linter 포함, 오류면 편집 폐기하고 &quot;편집 전후&quot;를 보여 줌(§3, 그림 6)</td>
+<td>flake8로 검사 후 오류면 백업에서 복구하고 &quot;would have looked&quot;, &quot;original code before your edit&quot;를 출력</td>
+<td>같은 파일</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>출력이 없으면 전용 메시지(§3)</td>
+<td><code>next_step_no_output_template</code>: &quot;Your command ran successfully and did not produce any output.&quot;</td>
+<td><code>config/default.yaml</code></td>
+</tr>
+<tr>
+<td>K5</td>
+<td>최근 5개 관찰 이전은 한 줄로 접음(§3)</td>
+<td><code>Last5Observations</code>: 첫 관찰과 마지막 5개를 남기고 나머지를 &quot;Old output omitted (N lines)&quot;로</td>
+<td><code>sweagent/agent/history_processors.py</code></td>
+</tr>
+<tr>
+<td>K6</td>
+<td>명령 목록(표 4): open, goto, scroll_up/down, search_file, search_dir, find_file, edit, create, submit</td>
+<td>모두 존재</td>
+<td><code>config/commands/*.sh</code></td>
+</tr>
+<tr>
+<td>K7</td>
+<td>데모 1개 사용, 데모 없음 어블레이션(표 1, 3)</td>
+<td><code>demonstrations:</code> 한 개(marshmallow-1867, SWE-bench Lite 12개 저장소에 없음)</td>
+<td><code>config/default.yaml</code></td>
+</tr>
+<tr>
+<td>K8</td>
+<td>매 단계 thought + command(ReAct)</td>
+<td><code>ThoughtActionParser</code>, 시스템 프롬프트가 &quot;discussion과 command 한 개씩&quot; 요구</td>
+<td><code>config/default.yaml</code></td>
+</tr>
+<tr>
+<td>K9</td>
+<td>모델 GPT-4 Turbo = gpt-4-1106-preview, Claude 3 Opus = claude-3-opus-20240229</td>
+<td><code>SHORTCUTS</code>의 <code>gpt4</code>와 <code>claude-opus</code>가 같은 이름으로 매핑, Claude 응답 상한 4,096 토큰</td>
+<td><code>sweagent/agent/models.py</code></td>
+</tr>
+<tr>
+<td>K10</td>
+<td><code>submit</code>이 편집 전체를 패치로 만듦</td>
+<td><code>git add -A; git diff --cached &gt; model.patch</code></td>
+<td><code>defaults.sh</code></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D1–D9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드(v0.3.0)</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>검색은 결과가 <strong>50개</strong>를 넘으면 결과를 내지 않고 더 구체적인 쿼리를 제안(§3)</td>
+<td><code>search_dir</code>는 일치 <strong>파일 수 100 초과</strong>, <code>search_file</code>은 일치 <strong>줄 수 100 초과</strong>일 때 &quot;Please narrow your search&quot;(<code>search.sh</code>). 50이라는 숫자는 코드에 없음</td>
+<td>논문 서술이 코드와 다른 상수. 어블레이션의 &quot;요약 검색&quot;이 어느 쪽인지 코드에서 가릴 수 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>인스턴스당 예산 $4(§4)</td>
+<td>코드 기본값 <code>per_instance_cost_limit=3.0</code>(<code>run.py</code>), <code>scripts/run.sh</code>도 3.00, README 예시 2.00. 반면 README의 평가 로그 예시 폴더명에는 <code>c-4.00</code>이 있음</td>
+<td>$4는 사용자가 지정한 값으로 보이며 코드 기본값이 아님. 재현하려면 4.00을 명시해야 함</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>temperature 0.0, top-p는 언급 없음(부록 B.1)</td>
+<td><code>run.py</code> 기본값 temperature 0.0, <strong>top_p 0.95</strong>. <code>scripts/run_and_eval.sh</code>는 temperature 0.2. <code>models.py</code> 데이터클래스 기본은 1.0, 1.0</td>
+<td>논문에 top-p가 없다. 6회 실행 변동(표 10)의 설정에 top-p 0.95가 들어간다고 가정해야 함</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>형식에 어긋난 출력은 오류 메시지를 보내고 <strong>올바른 출력이 나올 때까지</strong> 반복, 지난 오류 메시지는 첫 번째만 남김(§3)</td>
+<td><code>check_format_and_requery</code>는 형식 실패와 차단 명령이 합쳐 <strong>3회</strong>(<code>while ... &lt;= 2</code>) 넘으면 <code>exit_format</code>으로 종료. 재시도 메시지는 <code>temp_history</code>에만 쓰이고 영구 기록에 남지 않음(첫 번째도 안 남음)</td>
+<td>논문 서술과 다름. 표 13의 early exit가 전체에서 1건뿐인 것과는 일관됨</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 4: <code>scroll_down</code>은 &quot;moves the window <strong>up</strong> 100 lines&quot;, <code>scroll_up</code>은 &quot;down&quot;</td>
+<td>코드 설명은 &quot;moves the window down {WINDOW} lines&quot;, 실제 이동은 <code>WINDOW - OVERLAP</code> = 98줄(<code>OVERLAP: 2</code>)</td>
+<td>표 4의 방향 표기는 오타이고 이동량은 98줄. 모델에게 보이는 설명은 코드 쪽</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>linter는 &quot;select errors&quot;를 보여 줌(§3), 종류는 미기재</td>
+<td><code>flake8 --select=F821,F822,F831,E111,E112,E113,E999,E902</code>(미정의 이름 등 일부), <strong><code>.py</code> 파일에만</strong> 적용</td>
+<td>문법·들여쓰기·미정의 이름만 잡고 의미 오류는 못 잡음. 다른 언어에서는 가드레일이 없음. HumanEvalFix의 JS·Java 결과(표 2)에는 linter가 작동하지 않았을 가능성이 크다(설정이 같다고 부록 B.7이 말함)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>표 3의 변형(반복 검색, 편집 도구 없음, linting 없음 등)</td>
+<td>이 태그의 <code>config/commands/</code>에는 <code>defaults.sh</code>, <code>edit_linting.sh</code>, <code>search.sh</code>와 &quot;cursors&quot; 변형뿐이다. 반복(iterative) 검색과 linting 없는 edit 명령 파일은 없다. 창 크기, 전체 기록, 데모 없음은 설정 변경으로, 편집·검색 도구 제거는 <code>command_files</code>에서 파일을 빼는 것으로 가능해 보인다(실행하지 않음)</td>
+<td>어블레이션 8칸 중 2칸(반복 검색, linting 없음)은 공개 코드만으로 재구성되지 않는다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>(언급 없음)</td>
+<td>차단 명령 목록: <code>vim vi emacs nano nohup git</code>, 단독으로는 <code>python python3 ipython bash sh exit</code>. 차단되면 &quot;Interactive operation ... is not supported&quot;</td>
+<td><code>git</code>이 막혀 있어 에이전트가 git 기록에서 정답 힌트를 찾을 수 없다. 논문에 적히지 않은 설계 요소이고 결과에 영향을 줄 수 있음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>(언급 없음)</td>
+<td><code>run.py</code>에 <code>&quot;FAIL_endTO_PASS&quot;</code>라는 오타 키(338행) → 이 조건은 항상 거짓이라 <code>tests</code>가 비어 있음. 기본 프롬프트는 <code>{files}</code>, <code>{test_files}</code>, <code>{tests}</code>를 쓰지 않음</td>
+<td>실행에 영향이 없다(정답 패치나 테스트 목록은 에이전트에 전달되지 않음). 다만 환경의 <code>record</code>에는 정답 패치가 들어 있어(<code>setup_args</code>) 템플릿을 바꾸면 새어 들어갈 수 있는 구조</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 환경 관련 보조 확인</h2>
+<ul>
+<li><code>reset(apply_test_patch=False)</code>: 정답 테스트 패치를 에이전트 환경에 미리 적용하는 &quot;oracle setting&quot; 옵션이 있고, 기본은 꺼짐이다. 켜면 <code>submit</code>이 <code>git apply -R</code>로 되돌린다. 논문 실험이 꺼진 상태였다는 것은 코드만으로 확인할 수 없고(설정 인자를 이 태그에서 못 찾았다) 논문 서술상 꺼진 것으로 보인다.</li>
+<li>환경 구성 시 <code>pip install flake8</code>을 컨테이너 안에서 실행한다(재현에는 네트워크 필요).</li>
+<li>환경에서 상태를 유지하는 셸 세션(<code>CURRENT_FILE</code>, <code>CURRENT_LINE</code> 변수)을 쓴다. 후속 mini-swe-agent는 이 상태 유지를 일부러 버렸다(<code>02</code> §3).</li>
+</ul>
+<h2>4. main(1.x)과의 차이 (짧게)</h2>
+<p>현재 main은 논문 구현과 구조가 다르다. 확인한 것은 <code>gh api</code>로 본 목록과 설정 일부뿐이다.</p>
+<ul>
+<li>도구가 <code>tools/</code> 아래 묶음(<code>windowed</code>, <code>windowed_edit_linting</code>, <code>windowed_edit_replace</code>, <code>windowed_edit_rewrite</code>, <code>search</code>, <code>submit</code>, <code>review_on_submit_m</code>, <code>filemap</code>, <code>forfeit</code>, <code>web_browser</code>, <code>image_tools</code> 등)으로 나뉘고 함수 호출(function_calling) 형식을 쓴다.</li>
+<li><code>config/sweagent_0_7/</code>에 0.7 시점 구성(<code>07.yaml</code>, <code>07_fcalling.yaml</code> 등)이 남아 있다.</li>
+<li><code>search_dir</code>의 파일 수 제한 100은 그대로다(<code>tools/search/bin/search_dir</code>).</li>
+<li>README는 개발이 mini-swe-agent로 옮겨 갔고 mini-swe-agent가 &quot;SWE-agent를 대체했으며 성능이 맞먹는다&quot;고 쓴다. 논문의 재현에는 v0.x 태그를 써야 하고, main에서 같은 숫자가 나온다고 가정하면 안 된다.</li>
+</ul>
+<h2>5. 후속 코드가 말해 주는 것</h2>
+<p>mini-swe-agent(같은 팀)의 README는 &quot;도구 중심 설계는 2024년에 중요했지만 LM이 강해지며 상당 부분이 필요 없다&quot;고 쓴다. 이는 저자 측 의견이며, 같은 모델에서 도구 유무를 맞춘 어블레이션을 이 분석에서 찾지 못했다. 논문의 ACI 원칙이 &quot;모델이 약할 때 크다&quot;는 조건부 주장으로 읽혀야 함을 시사한다.</p>
+<h2>6. 재현 제안 (실행 안 함, 사용자 승인 필요)</h2>
+<table>
+<thead>
+<tr>
+<th>제안</th>
+<th>필요한 것</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공개 궤적(S3, <code>trajs</code>)과 평가 로그로 Opus 전체 실행의 해결 수 확정(213 대 241 등)</td>
+<td>다운로드(크기 미확인). 이 분석에서는 안 받음. 크기를 먼저 확인할 것</td>
+<td>CPU로 가능한 읽기 작업. 우리 03 §6의 불일치를 푼다</td>
+</tr>
+<tr>
+<td>Lite GPT-4 궤적에서 편집 실패 직후 회복률(90.5 대 57.2%) 재계산</td>
+<td>궤적 파일</td>
+<td>CPU 가능</td>
+</tr>
+<tr>
+<td>v0.3.0 설정으로 소수 인스턴스 실행해 비용·형식 오류 확인</td>
+<td>Docker, SWE-bench 인스턴스 이미지(인스턴스당 수 GB), LLM API</td>
+<td>API 승인 필요, GPU 불필요하지만 비용 발생</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

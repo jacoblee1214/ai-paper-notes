@@ -42,7 +42,7 @@ summary: "코드 생성 모델이 자기 코드를 고치는 self-repair는 같�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 분석과 재계산](analysis/03_analysis.md)

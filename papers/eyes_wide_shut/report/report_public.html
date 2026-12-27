@@ -1,0 +1,1004 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eyes Wide Shut 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Eyes Wide Shut? (arXiv:2401.06209) 분석 리포트</h1>
+<p class="meta">Eyes Wide Shut? Exploring the Visual Shortcomings of Multimodal LLMs · arXiv:2401.06209 v2 (2024-04-25) · CVPR 2024 구두 (cvpr.thecvf.com/virtual/2024/oral/32016, CVF Open Access 확인) · 공식 코드·데이터 있음 (GitHub tsb0601/MMVP, HF MMVP/MMVP) · 분석일 2026-11-26 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>쌍 단위 &quot;우연 수준 25%&quot;는 이미지를 보지 않는 응답의 상한입니다.</strong> 150쌍 전부 첫 질문 정답 (a), 둘째 (b)라서 이미지를 안 보는 결정적 응답은 0점입니다 (<code>03</code> §1).</li>
+<li><strong>150쌍이라 10%p 아래 차이는 구별되지 않습니다.</strong> GPT-4V 38.7 [31.2, 46.7], Gemini 40.7 [33.1, 48.7], 짝지은 MDE 10–16%p (<code>03</code> §2).</li>
+<li><strong>선별은 CLIP ViT-L/14에 불리하고 DINOv2에 유리한 구조입니다.</strong> 토이에서 이득 부풀림은 약 4%p, DINOv2 특이적 순환은 확인되지 않음 (<code>03</code> §3).</li>
+<li><strong>패턴별 상관은 n=9입니다.</strong> LLaVA-1.5 0.87, Gemini 0.72, GPT-4 0.31은 재현, InstructBLIP은 그림에서 0.61(표 5 0.71). CLIP이 아닌 모델도 높음 (<code>03</code> §4).</li>
+<li><strong>MoF의 교환 관계 중 확실한 것은 DINOv2 비율 0.875 이상에서 지시 따르기가 크게 무너지는 것</strong>입니다. MMVP 이득은 0.75–0.875에서만 유의하고 정점은 표본 변동, LLaVA-1.5 I-MoF +3.3은 5쌍입니다 (<code>03</code> §6).</li>
+<li><strong>표 1의 첫 행(OpenAI 224)은 우리 재측정과 쌍 단위로 다릅니다.</strong> HF 변환 CLIP ViT-L/14로 평균 20.0(27쌍) 대 표 1 19.3(26쌍), 패턴 8개가 ±1–2쌍 다르고, 결정 여유 &lt; 0.05인 쌍이 27개지만 fp32 장치·재실행 간 뒤집힘은 0, fp16 MPS에서 1쌍입니다 (<code>03</code> §8).</li>
+<li><strong>공개물의 한계:</strong> A-MoF·선별·패턴 라벨 코드 없음, 판정자(GPT-4)와 디코딩이 논문에 없음, 이미지는 전부 224², 정답 오류 의심 2쌍 (<code>03</code> §7, <code>04</code>).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>MoF 학습과 13B 추론은 이 맥에서 불가능합니다.</strong> 데이터 구조·표·그림 재계산은 완료했습니다.</li>
+<li><strong>MMVP-VLM에 CLIP ViT-L/14 평가는 완료했습니다</strong>(캐시된 HF 변환 가중치, CPU·MPS, <code>03</code> §8). SigLIP과 PaliGemma-3B로 MMVP 문항별 결과(가중치 약 6 GB)는 승인 후 가능합니다 (<code>04</code> §4).</li>
+<li>설치, API 호출, 가중치 다운로드, 공식 스크립트 실행은 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01 논문 분석: Eyes Wide Shut? (arXiv:2401.06209)</h1>
+<p><em>Eyes Wide Shut? Exploring the Visual Shortcomings of Multimodal LLMs</em> (Shengbang Tong, Zhuang Liu, Yuexiang Zhai, Yi Ma, Yann LeCun, Saining Xie; NYU, FAIR Meta, UC Berkeley). CVPR 2024 구두 발표. 분석 판은 <strong>arXiv v2</strong>(2024-04-25, 최신)이고 v1(2024-01-11)과의 차이는 §6에 있습니다. 쪽·절·표 번호는 모두 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>멀티모달 LLM(MLLM)은 LLM의 추론 덕에 발전했지만 시각 부분은 대개 인스턴스 수준의 대조 학습 모델(CLIP) 하나에 기댑니다. 논문은 GPT-4V 같은 최신 MLLM도 방향, 수 세기, 유무 같은 초보적인 시각 질문에서 체계적으로 실패하는 것(그림 1)이 시각 표현 때문이라고 가설을 세우고 세 가지를 묻습니다 (§1).</p>
+<ol>
+<li>실패를 체계적으로 찾아내는 방법이 있는가.</li>
+<li>실패는 어떤 시각 패턴으로 묶이고, CLIP 계열은 규모를 키우면 풀리는가.</li>
+<li>CLIP에 시각 전용 자기지도 특징(DINOv2)을 섞으면 회복되는가.</li>
+</ol>
+<h2>2. 방법</h2>
+<h3>2.1 CLIP-blind 쌍 찾기 (§2.1, 그림 2 왼쪽)</h3>
+<ul>
+<li>코퍼스는 ImageNet-1k와 LAION-Aesthetics입니다. 각 쌍에서 <strong>CLIP ViT-L-14 임베딩의 코사인 유사도 &gt; 0.95</strong>이고 <strong>DINOv2 ViT-L-14 임베딩의 코사인 유사도 &lt; 0.6</strong>인 쌍을 돌려줍니다. 논거는 &quot;시각적으로 분명히 다른 두 이미지를 CLIP이 비슷하게 인코딩하면 둘 중 하나는 모호하게 인코딩된 것&quot;입니다. 시각 차이의 기준 모델은 언어 감독이 없는 DINOv2입니다.</li>
+<li>코퍼스 크기, 후보 쌍 수, 사람이 걸러낸 비율은 논문에 없습니다. 쌍을 찾는 코드는 공개되지 않았습니다(<code>04</code> D12).</li>
+</ul>
+<h3>2.2 MMVP 벤치마크 (§2.2, 그림 2 가운데·오른쪽, 그림 3)</h3>
+<ul>
+<li>사람이 CLIP-blind 쌍마다 두 이미지의 시각 차이를 찾아 질문과 두 보기(a/b)를 직접 만듭니다. <strong>150쌍, 300문항</strong>. 질문은 일부러 쉽고 모호하지 않게 씁니다.</li>
+<li><strong>채점은 쌍 단위</strong>: 한 쌍의 두 질문을 모두 맞혀야 1점입니다(그림 2 오른쪽). 각 질문은 독립으로(대화 이력 없이) 묻습니다 (§2.3).</li>
+</ul>
+<p><img src="figures/paper_fig4.png" alt="paper_fig4.png" /></p>
+<p class="cap">그림: 논문 그림 4 (MMVP 점수 막대 차트). © 저자, CC BY 4.0, 출처 arXiv:2401.06209 (v2). 구간은 아래 그림과 `03` §2.</p>
+<h3>2.3 시각 패턴과 MMVP-VLM (§3.1–3.2, 그림 5, 표 1)</h3>
+<ul>
+<li>질문과 보기를 GPT-4에 주고 &quot;임베딩 모델이 어려워하는 일반 패턴&quot;을 만들게 해 <strong>9개 패턴</strong>(방향, 존재, 상태, 수, 위치·관계, 색, 구조·물리 특성, 글자, 시점)을 얻습니다. 프롬프트가 본문에 있습니다.</li>
+<li><strong>MMVP-VLM</strong>: MMVP 질문을 단순한 문장으로 바꿔 패턴당 <strong>15쌍</strong>(2텍스트 × 2이미지)으로 맞춥니다(필요하면 문항을 추가). 총 135쌍. CLIP 계열이 한 텍스트에 두 이미지 중 맞는 것을 고르고, 두 텍스트 모두 맞아야 1점입니다. 10개 모델(OpenAI·SigLIP·DFN·MetaCLIP·EVA, 해상도 변형 포함)을 평가합니다(표 1).</li>
+</ul>
+<h3>2.4 패턴별 상관 (§3.3, 그림 6, 표 5, 부록 C)</h3>
+<p>CLIP의 패턴별 점수와 MLLM의 패턴별 점수를 패턴 9개 위에서 피어슨 상관으로 비교합니다(LLaVA-1.5 0.87, InstructBLIP 0.71, Bard 0.79, Gemini 0.72, GPT-4 0.31). 그림 6의 &quot;CLIP&quot;이 어느 모델인지, MLLM 패턴별 점수가 MMVP의 어느 문항 묶음인지는 논문에 적혀 있지 않습니다.</p>
+<h3>2.5 Mixture-of-Features (§4, 그림 7, 표 2·3, 부록 E)</h3>
+<ul>
+<li>LLaVA(Vicuna-13B) 틀에서 CLIP-ViT-L-14와 DINOv2-ViT-L-14를 쓰고 LLaVA와 같은 학습 설정입니다(부록 A, 표 4).</li>
+<li><strong>Additive-MoF (A-MoF, §4.2)</strong>: 어댑터 앞에서 CLIP 특징과 DINOv2 특징을 α : (1−α)로 선형 합합니다. DINOv2 비율 {0, 0.25, 0.5, 0.625, 0.75, 0.875, 1.0}(표 2).</li>
+<li><strong>Interleaved-MoF (I-MoF, §4.3)</strong>: 두 인코더의 출력을 각자의 어댑터에 통과시킨 뒤 <strong>원래 공간 순서를 유지한 채 토큰을 교대로 섞어</strong> LLM에 넣습니다(토큰 수 2배). LLaVA와 LLaVA-1.5 설정에서 평가하고(표 3), MAE·MoCo v3 변형(표 6), 해상도 336과 보조 벤치마크 6개(표 7)를 부록 E에서 더합니다.</li>
+<li>지시 따르기는 &quot;LLaVA benchmark&quot;, 환각은 POPE로 잽니다.</li>
+</ul>
+<h2>3. 실험과 주장 (근거 위치)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>사람은 95.7%인데 GPT-4V 38.7, Gemini 40.7, 나머지 MLLM은 &quot;무작위 추측 수준(25%)&quot;보다 낮다</td>
+<td>§2.3, 그림 4</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>보기 순서를 바꾸거나 표기를 (1)(2)로 바꿔도 GPT-4V는 40.3, 37.3%로 같다 → 언어 환각이 아니라 시각 한계</td>
+<td>부록 B.3</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>CLIP 계열 10개 모델은 9개 패턴 중 7개를 규모(데이터·모델·해상도)로 해결하지 못한다. 규모가 돕는 것은 색과 상태뿐</td>
+<td>§1, §3.2, 표 1</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>ImageNet-1k 제로샷 정확도는 MMVP-VLM 성능의 확정 지표가 아니다</td>
+<td>부록 C, 그림 9</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>CLIP의 패턴별 약점과 MLLM의 패턴별 약점이 상관이 높다(LLaVA-1.5·InstructBLIP &gt; 0.7) → CLIP이 병목</td>
+<td>§3.3, 그림 6, 표 5</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>DINOv2 비율을 올리면 MMVP 점수는 오르고(5.5 → 18.7) 지시 따르기는 내린다(81.8 → 68.5)</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>I-MoF는 지시 따르기를 유지하면서 MMVP를 올린다(LLaVA +10.7, LLaVA-1.5 +3.3)</td>
+<td>§4.3, 표 3</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>해상도·토큰 수만 키우는 것은 시각 근거를 올리지 못하고 섞는 것이 올린다. MAE·MoCo v3도 비슷한 이득</td>
+<td>§4.3, 표 3·6</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문이 쓴 것과 우리가 본 것)</h2>
+<p>논문이 쓴 한계는 사실상 없고 §6은 &quot;새 평가 지표가 필요하다&quot;는 제안으로 끝납니다. 우리가 <code>03</code>·<code>04</code>에서 확인한 것은 다음입니다.</p>
+<ul>
+<li><strong>쌍 단위 채점의 &quot;우연 수준 25%&quot;는 이미지를 보지 않는 응답의 상한</strong>입니다. 이 파일에서는 이미지를 보지 않는 결정적 응답이 0점입니다(<code>03</code> §1).</li>
+<li>150쌍이라 모델 간 점수 차이의 짝지은 최소 검출 차이(MDE)가 10–16%p입니다. 표 3의 LLaVA-1.5 +3.3(5쌍)은 표본 오차 안입니다(<code>03</code> §2, §6).</li>
+<li>선별 기준에 쓰인 두 모델(CLIP ViT-L-14, DINOv2 ViT-L-14)이 평가 대상 모델과 겹칩니다(<code>03</code> §3).</li>
+<li>사람 점수 95.7%는 4명의 질문 단위 평균으로 읽히는데 모델 점수는 쌍 단위입니다(<code>03</code> §7).</li>
+<li>패턴별 MLLM 점수의 문항 묶음과 그림 6의 &quot;CLIP&quot;이 비공개라 그림 6은 정확히 재현할 수 없습니다. 표 5의 InstructBLIP 상관은 그림에서 읽은 값으로 0.61입니다(<code>03</code> §4).</li>
+<li>공개 저장소의 평가 스크립트로 표 1을 재현하지 못했다는 이슈가 열려 있고, MoF 모델의 MMVP 재현도 보고되었습니다(<code>04</code>, 우리가 실행하지 않은 외부 보고).</li>
+</ul>
+<h2>5. 재현에 필요한 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MoF 학습</td>
+<td>LLaVA 학습 설정(표 4). 8 × A100(부록 A). 이 맥(24 GB)에서는 불가</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>13B 모델 추론 + 선택적 GPT-4 판정(API). MMVP 자체는 300장 224² 이미지, CPU로 읽을 수 있음</td>
+</tr>
+<tr>
+<td>공개</td>
+<td>코드(<code>tsb0601/MMVP</code>), 데이터(HF <code>MMVP/MMVP</code>, <code>MMVP/MMVP_VLM</code>), MoF 가중치(HF <code>MMVP/MoF_Models</code>). A-MoF 코드와 패턴 라벨, 선별 코드는 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>6. v1과 v2의 차이 (원문 두 판을 단어 단위로 비교)</h2>
+<ul>
+<li>소속 표기가 정리됨(v2는 1 NYU, 2 FAIR Meta(Zhuang Liu), 3 UC Berkeley(Yuexiang Zhai, Yi Ma)).</li>
+<li><strong>표 3</strong>: v1의 마지막 행(LLaVA1.5 + I-MoF, 224²)에는 LLaVA 벤치마크와 POPE 열 값이 없었고 v2에서 82.7, 86.3으로 채워짐.</li>
+<li><strong>§4.3 서술</strong>: &quot;interleaving of MoF that leads to improved performance&quot;를 &quot;...between vision-only SSL models and VLM models...&quot;로 다듬고, 부록 E.1(MAE, MoCo v3) 참조 문장을 추가.</li>
+<li><strong>부록 E</strong>: v1은 부록 E 한 절(표 6: 보조 벤치마크 8열). v2는 E.1(표 6: <strong>MAE·MoCo v3를 I-MoF에 쓴 MMVP·POPE</strong>, 새 결과)과 E.2(표 7: v1의 표 6과 같은 내용)로 나눔. v1의 표 6(보조 벤치마크)이 v2에서는 표 7이 됨.</li>
+<li>감사의 글에 지원 기관(Intel, Google TRC, Google Cloud, Amazon Research Award, hyperbolic labs), &quot;모든 실험은 NYU에서 수행&quot;이 추가되고, 참고문헌 목록 일부가 재배열됨.</li>
+<li>MMVP 점수(그림 4, 표 1·2)와 본문 결론은 두 판이 같습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02 계보와 관계: Eyes Wide Shut? (arXiv:2401.06209)</h1>
+<p>이 문서의 arXiv 번호와 제목은 arXiv API로 대조했습니다(2026-11-26). 후속 연구의 내용은 이 저장소의 완료된 분석(읽기만)과, <code>cambrian1/</code> 원문 PDF의 MMVP 언급을 읽은 것입니다. 웹 검색은 쓰지 않았습니다.</p>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>논문</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLIP의 구성성·바인딩 한계</td>
+<td>Winoground(2204.03162, CVPR 2022), &quot;When and why VLMs behave like bags-of-words&quot;(ARO, 2210.01936, ICLR 2023), SugarCrepe(2306.14610, NeurIPS 2023)</td>
+<td>논문 §5가 인용. 이 연구들은 <strong>텍스트 쪽</strong>(바인딩, 어순)의 실패를 다루고, 이 논문은 <strong>이미지 쪽</strong>(같은 임베딩인 다른 이미지)의 실패를 다룹니다. 둘 다 CLIP이 하나의 벡터로 장면을 압축해서 생기는 한계라는 같은 뿌리입니다. 새 벤치마크 대부분이 사람이 만든 정답에 기대는 점도 같습니다</td>
+</tr>
+<tr>
+<td>같은 저자의 실패 자동 발굴</td>
+<td>Mass-Producing Failures of Multimodal Systems with Language Models(2306.12105, NeurIPS 2023, Tong·Jones·Steinhardt)</td>
+<td>논문 [57]. &quot;임베딩 공간의 잘못된 일치(erroneous agreement)로 실패를 대량으로 찾는다&quot;는 발상의 원형. 텍스트 임베딩에서 이미지 임베딩으로 옮긴 것이 CLIP-blind 쌍</td>
+</tr>
+<tr>
+<td>평가 방법의 선행</td>
+<td>ConvNet vs Transformer, Supervised vs CLIP: Beyond ImageNet Accuracy(2311.09215), POPE(2305.10355), HallusionBench(2310.14566)</td>
+<td>논문 [61], [27], [28]. ImageNet 정확도 너머의 평가가 필요하다는 주장(§6)</td>
+</tr>
+<tr>
+<td>비전 인코더의 대안</td>
+<td>DINOv2(2304.07193, <code>dinov2/</code> 예정), SLIP, MAE, MoCo v3(논문 [39][18][17])</td>
+<td>MoF의 재료. DINOv2는 선별 기준(§2.1)과 MoF(§4)에 모두 쓰임</td>
+</tr>
+<tr>
+<td>MLLM 기준선</td>
+<td>LLaVA, LLaVA-1.5(2310.03744), InstructBLIP(2305.06500), BLIP-2(<code>blip2/</code> 예정)</td>
+<td>평가 대상이자 MoF의 틀(§4.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 같은 시기의 &quot;두 인코더 결합&quot; (겹치거나 먼저 나온 것)</h2>
+<p>논문은 CLIP과 DINOv2 특징을 섞는 다른 연구를 인용하지 않습니다(GitHub 이슈 #18은 COMM(arXiv:2310.08825)이 2023-10에 이미 같은 결합을 제안했다고 지적, 우리는 COMM 원문을 읽지 않았고 외부 보고입니다).</p>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>결합 위치</th>
+<th>결과</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Eyes Wide Shut</strong> I-MoF</td>
+<td>토큰 <strong>교대 배치</strong>(어댑터 뒤, 시퀀스 길이 2배)</td>
+<td>224²에서 MMVP +3.3(LLaVA-1.5), 표본 오차 안(<code>03</code> §6)</td>
+<td>이 논문 §4.3</td>
+</tr>
+<tr>
+<td><strong>Prismatic VLMs</strong></td>
+<td>패치 특징을 <strong>채널 방향으로 이어 붙임</strong>(패치 수 그대로, 투영기 입력만 2배)</td>
+<td>DINOv2+SigLIP은 유의하게 좋아지고 DINOv2+CLIP은 아님(p=0.37)</td>
+<td><code>prismatic_vlms/</code> 그림 7</td>
+</tr>
+<tr>
+<td><strong>Cambrian-1</strong> SVA</td>
+<td>학습 가능한 질의가 여러 인코더 특징에 교차 주의</td>
+<td>CV-Bench 등 시각 중심 벤치마크</td>
+<td><code>cambrian1/</code></td>
+</tr>
+<tr>
+<td>Eagle(2408.15998), SPHINX(2311.07575), DeepSeek-VL(2403.05525)</td>
+<td>인코더 혼합</td>
+<td>이 문서에서 읽지 않음</td>
+<td>링크 대상 아님</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 대조: <strong>Prismatic은 DINOv2+CLIP 융합이 이득 없다고 보고</strong>(<code>prismatic_vlms/</code> 03의 검정에서 p=0.37)한 반면 이 논문은 같은 두 인코더(CLIP ViT-L + DINOv2 ViT-L)로 MMVP에서 이득을 봅니다. 두 연구는 벤치마크가 다르므로 모순이 아닙니다. Prismatic의 벤치마크는 VQA류 평균이고 이 논문은 CLIP-blind 쌍으로 만든 시험입니다. <strong>DINOv2는 선별 때 이미 쓰였으므로 이 논문의 이득은 DINOv2에 유리한 시험에서의 이득</strong>이기도 합니다(<code>03</code> §3). 두 논문을 함께 읽을 때 이 구분이 중요합니다.</p>
+<h2>3. 이 논문을 쓴 후속 연구와 평가 연구</h2>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>MMVP 사용</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PaliGemma(2407.07726)</td>
+<td>MMVP 47.3(448px), 45.3(224px)이 GPT-4V 38.7·Gemini 40.7보다 높다고 &quot;SOTA by a large margin&quot;</td>
+<td><code>paligemma/</code> 03 §3.4: Gemini 대비 Fisher p=0.30. 이 문서 <code>03</code> §2에서 150쌍 구간으로 다시 확인</td>
+</tr>
+<tr>
+<td>Cambrian-1(2406.16860)</td>
+<td>MMVP를 &quot;시각 중심&quot; 평가 범주에 포함. 본문에 &quot;MMVP는 시각을 끈 성능이 무작위보다 눈에 띄게 낮다&quot;는 서술이 있고 CV-Bench를 새로 만들며 MMVP(300문항)보다 8.8배 크다고 함</td>
+<td><code>cambrian1/</code> 03 §1.3도 MMVP의 이미지 없음 0점을 쌍 지표의 필연으로 봅니다(이 분석 03 §1과 같은 결론)</td>
+</tr>
+<tr>
+<td>Qwen2-VL, Prismatic, Transfusion</td>
+<td>원문에 MMVP·Eyes Wide Shut 언급 없음</td>
+<td>각 폴더 <code>paper.txt</code> 검색</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;시각을 끈 성능이 무작위보다 낮다&quot;는 Cambrian-1의 관찰은 <code>03</code> §1의 구조 분석(이미지를 보지 않는 응답은 쌍 단위에서 0점, 상한 25%)과 같은 현상입니다.</p>
+<h2>4. 이 저장소의 평가·통계 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>little_power/</code></td>
+<td>짝지은 비교의 MDE ≈ 2.80·√(불일치율/n). <code>03</code> §2, §6에서 150쌍 MMVP에 그대로 적용</td>
+</tr>
+<tr>
+<td><code>eval_error_bars/</code></td>
+<td>군집 표준오차와 짝지은 차이. MMVP의 한 쌍(두 질문)은 군집이고, 쌍 단위 채점이 군집 처리를 대신함</td>
+</tr>
+<tr>
+<td><code>construct_validity/</code></td>
+<td>&quot;이 시험이 재려는 구인을 재는가&quot;. MMVP는 <strong>CLIP ViT-L 임베딩이 구별하지 못하는 쌍</strong>이라는 선별 때문에 &quot;일반 시각 능력&quot;이 아니라 &quot;특정 인코더의 맹점&quot;을 재는 시험에 가깝고, 사람 정답이 쉬운 것(95.7%)은 반증이 아니라 선별이 사람에게 불리하지 않았다는 확인(<code>03</code> §3, §7)</td>
+</tr>
+<tr>
+<td><code>llm_as_judge/</code></td>
+<td>공식 채점 스크립트가 GPT-4를 판정자로 씀(<code>gpt-4-0314</code>, 온도 0.2, 예/아니오). 위치·장황함 편향 완화(순서 교환, 참조 답)가 없고 판정 일치율 검증도 없음(<code>04</code> D2)</td>
+</tr>
+<tr>
+<td><code>paligemma/</code></td>
+<td>MMVP 점수의 출처 중 하나</td>
+</tr>
+<tr>
+<td><code>prismatic_vlms/</code></td>
+<td>융합 방식(이어 붙이기)이 다름. 위 §2</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 로봇 쪽 VLA와의 관계</h2>
+<p>OpenVLA의 백본(Prismatic, DINOv2+SigLIP)은 이 논문의 MoF와 같은 계열의 선택입니다. OpenVLA 부록의 &quot;DINOv2 추가&quot; 절제(+5.0%p)도 재계산하면 표본 오차 안이라 이 논문의 I-MoF 이득(<code>03</code> §6.4)과 증거 수준이 같습니다. 이 저장소가 아닌 로봇 분석 쪽에 겹치는 논문은 없습니다.</p>
+<h2>6. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드 <code>tsb0601/MMVP</code></td>
+<td>별 364, 포크 12, 마지막 push 2024-01-27, 커밋 <code>7635005</code>, 이슈 30건(열린 것 다수), <strong>루트 LICENSE 파일 없음</strong>(README는 MIT라 쓰지만 GitHub 감지 없음, 하위 <code>LLaVA/LICENSE</code>는 Apache-2.0), 크기 약 1.4 MB(clone 3.6 MB)</td>
+</tr>
+<tr>
+<td>데이터 <code>MMVP/MMVP</code></td>
+<td>라이선스 MIT(카드), 300장 224² 이미지 + <code>Questions.csv</code>(300행), 약 3.6 MB, 마지막 수정 2024-06-01</td>
+</tr>
+<tr>
+<td>데이터 <code>MMVP/MMVP_VLM</code></td>
+<td>MIT(카드), 270장 224² 이미지 + <code>Questions.csv</code>(270행), 마지막 수정 2024-01-10</td>
+</tr>
+<tr>
+<td>모델 <code>MMVP/MoF_Models</code></td>
+<td>I-MoF LLaVA-1.5 13B 가중치(README). 받지 않음</td>
+</tr>
+<tr>
+<td>프로젝트</td>
+<td>tsb0601.github.io/mmvp_blog</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>CVPR 2024 구두. CVF Open Access 페이지, DOI 10.1109/CVPR52733.2024.00914</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03 검증: 표 재계산, 통계, 토이 (arXiv:2401.06209)</h1>
+<p>모든 수치는 <code>analysis/*.py</code>(numpy·scipy·PyMuPDF·PIL, CPU 수 초)가 만들고 결과는 <code>*_results.json</code>에 있습니다. 입력은 논문 표(<code>paper_tables.py</code>), PDF 벡터에서 읽은 그림 6(<code>figure_extract.py</code>, 눈금선 보정, 마커와 막대의 차이 ≤ 0.1), 공개 데이터(<code>data/</code>, HF <code>MMVP/MMVP</code>, <code>MMVP/MMVP_VLM</code>, 2026-11-26 내려받음, gitignore)입니다. 설치와 API 호출은 하지 않았고, 모델 실행은 §8(CLIP ViT-L/14 한 개, 승인됨)에서만 했습니다.</p>
+<p><strong>표본의 단위.</strong> MMVP는 150쌍(300문항)이고 점수는 쌍 단위입니다. 모든 구간은 쌍을 독립 시행으로 보는 Wilson 95%입니다. 모델 간 비교는 같은 문항에서 하므로 짝지은 검정이 맞지만 문항별 결과가 공개되지 않아, 불일치율 ψ를 가정한 정확 이항 검정과 MDE ≈ 2.80·√(ψ/n)(<code>little_power/</code>)로 근사합니다.</p>
+<h2>0. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>검증</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>쌍 단위 &quot;우연 수준 25%&quot;</td>
+<td>25%는 <strong>이미지를 보지 않는 모든 응답의 상한</strong>입니다. 이 파일은 홀수 행 정답이 150쌍 전부 (a), 짝수 행이 (b)라서 이미지를 보지 않는 결정적 응답은 정확히 <strong>0%</strong>(§1). &quot;25% 아래&quot;는 환각의 증거가 아니라 이미지 둔감의 정상 결과</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>150쌍 구간·MDE</td>
+<td>GPT-4V 38.7 [31.2, 46.7], Gemini 40.7 [33.1, 48.7]. 짝지은 MDE 10–16%p. Gemini 대 GPT-4V p=0.81(§2). 두 모델은 25%보다 유의하게 높음(p&lt;3e-4). &quot;25% 미만&quot;이 유의한 것은 mini-GPT4와 LLaVA뿐(7개 검정 보정 시)</td>
+</tr>
+<tr>
+<td>V3</td>
+<td>선별 효과</td>
+<td>선별은 CLIP ViT-L/14와 DINOv2 ViT-L/14 두 모델로 했고 둘 다 평가에 들어갑니다. 토이에서 구조적 이득은 약 4%p(시드 SD 4) 수준이고 DINOv2만의 이득은 0.4 ± 0.7(SE)로 확인되지 않음(§3)</td>
+</tr>
+<tr>
+<td>V4</td>
+<td>패턴별 상관</td>
+<td>LLaVA-1.5 0.87 [0.49, 0.97], Gemini 0.72, GPT-4 0.31은 표 5와 일치. **InstructBLIP은 그림에서 0.61 [-0.10, 0.91]**로 표 5의 0.71과 다름. n=9라 구간이 넓고 CLIP이 아닌 모델도 같은 수준(§4)</td>
+</tr>
+<tr>
+<td>V5</td>
+<td>MoF 교환</td>
+<td>지시 따르기 하락은 7점 단조(정확 p=0.0004), 마지막 두 점(-12.5, -13.3)은 표본 오차 가정 대부분에서 밖. MMVP 이득은 DINOv2 비율 ≥ 0.625에서만 ψ ≤ 0.2에서 유의. 0.75의 정점은 표본 변동(§6)</td>
+</tr>
+<tr>
+<td>V6</td>
+<td>표 1 재계산</td>
+<td>평균 10행 전부 일치, 점수는 15쌍 격자에 모두 맞음. 해상도·규모 비교는 대부분 1–6쌍 차이(§5)</td>
+</tr>
+<tr>
+<td>V7</td>
+<td>데이터 감사</td>
+<td>전 300+270장이 <strong>224×224</strong>, 2쌍(99/100, 279/280)의 정답이 뒤바뀐 것으로 보임(§7)</td>
+</tr>
+<tr>
+<td>V8</td>
+<td>CLIP 재측정(R1)</td>
+<td>HF 변환 CLIP ViT-L/14로 MMVP-VLM 평균 <strong>20.0</strong>(27/135쌍, Wilson [14.1, 27.5]) 대 표 1 19.3(26쌍). 패턴 8개가 ±1–2쌍 다름. 결정 여유 &lt; 0.05인 쌍 27개지만 fp32 장치·재실행 간 뒤집힘 0, fp16 MPS에서 1쌍(§8)</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 채점과 우연 수준 (<code>chance_toy.py</code>, <code>chance_results.json</code>)</h2>
+<h3>1.1 파일 구조 (C1)</h3>
+<p><code>Questions.csv</code> 300행에서 연속 두 행이 한 쌍입니다. 150쌍 모두 질문·보기가 같고 <strong>정답이 다릅니다</strong>. 더 강한 구조가 있습니다. **150쌍 전부에서 홀수 번째 행의 정답이 (a), 짝수 번째 행이 (b)**입니다. 보기는 모두 2개이고 Yes/No 질문이 122문항(61쌍)입니다. 이 구조는 논문에 없습니다.</p>
+<h3>1.2 이미지를 보지 않는 응답의 쌍 점수 (C2, C3)</h3>
+<ul>
+<li>항상 (a), 항상 (b), 항상 Yes, 항상 No 같은 <strong>결정적 응답은 쌍 점수 0%</strong>(문항 단위로는 정확히 50%).</li>
+<li>이미지와 무관하게 질문마다 독립으로 P((a)) = p로 답하는 응답자의 쌍 점수는 p(1−p)이고 p = 0.5에서만 25%입니다. 몬테카를로(20만 번, 150쌍)가 일치합니다: p=0.5 → 평균 25.00, SD 3.53; p=0.2 → 16.0; p=0.063 → 5.9(<code>chance_results.json</code> C3). 즉 <strong>25%는 이미지를 보지 않는 모든 응답의 상한</strong>입니다.</li>
+<li>두 질문에 같은 답을 내는 경향(이미지가 거의 같아서 둘을 구별 못 하는 모델)이 상관 ρ로 표현되면 쌍 점수는 p_a(1−p_a)(1−ρ)입니다. ρ=0.5에서 12.5%, ρ=0.8에서 5.0%, ρ=1에서 0%(C4).</li>
+<li>이미지를 보고 비율 d의 쌍을 맞히고 나머지는 이미지를 보지 않는다면 점수 = d + (1−d)·p(1−p) ≤ d + (1−d)/4이므로 <strong>d ≥ (점수−25)/75</strong>. GPT-4V 38.7 → d ≥ 18.3%, Gemini 40.7 → ≥ 20.9%, PaliGemma 47.3 → ≥ 29.7%, 사람 95.7 → ≥ 94.3%(C3b). 가정은 &quot;맞히지 못한 쌍은 이미지 정보가 없다&quot;는 단순 모형입니다.</li>
+</ul>
+<h3>1.3 논문의 &quot;우연 수준 이하&quot; 주장 점검</h3>
+<p>논문은 &quot;GPT-4V와 Gemini 외 모델은 무작위 추측 수준(25%) 아래&quot;라고 쓰고 그림 4에 &quot;Random Guess 25.0&quot;을 막대로 그립니다(§2.3, 그림 4). 확인 결과:</p>
+<ul>
+<li><strong>25%는 독립 무작위 추측(질문마다 동전 던지기)의 기대값</strong>입니다. 쌍 단위 구조에서 이미지에 둔감한 모델은 이보다 낮은 값이 정상이고(§1.2), 상한이 25%이므로 &quot;무작위보다 나쁘다&quot;를 &quot;이미지를 적극적으로 오해한다&quot;로 읽을 근거가 없습니다. LLaVA 6.0은 P((a))가 0.06인 이미지 무관 응답과 같습니다(C3).</li>
+<li>25%와 정확 이항 검정: Gemini 40.7 p=2.7e-5, GPT-4V 38.7 p=2.1e-4(둘 다 <strong>25% 초과</strong>), LLaVA-1.5 24.7 p=1.0(우연과 같음), Bard 19.0 p=0.07, Bing 17.3 p=0.03, InstructBLIP 16.7 p=0.02, mini-GPT4 12.7 p=3e-4, LLaVA 6.0 p=2e-9(<code>stats_results.json</code> S2). 150쌍에서 우연 수준 SD는 3.54%p입니다. 7개 모델을 한꺼번에 검정하면(보정 기준 0.007) &quot;25% 미만&quot;이 유의한 것은 mini-GPT4와 LLaVA뿐이고 Bing(0.03)·InstructBLIP(0.02)은 단독 기준에서만, Bard(0.07)와 LLaVA-1.5(1.0)는 구분되지 않습니다.</li>
+<li>의미가 있는 비교는 &quot;25%보다 낮다&quot;가 아니라 &quot;<strong>25%보다 높은 모델이 둘뿐이다</strong>&quot;입니다.</li>
+</ul>
+<h3>1.4 채점 코드와의 대조</h3>
+<p><code>gpt_grader.py</code>는 GPT-4(<code>gpt-4-0314</code>, 온도 0.2)에게 질문·정답 글자·모델 응답을 주고 예/아니오를 받습니다. 연속 두 줄이 모두 &quot;yes&quot;일 때만 쌍 1점이고 판정 불명(&quot;Could not determine yes or no.&quot;)은 오답입니다. 논문은 판정자를 쓴다는 말도 하지 않습니다(§2.3, 부록 B.1). 닫힌 모델은 웹 UI·ChatGPT로 질의했으므로 이 스크립트가 쓰였는지 알 수 없습니다(<code>04</code> D1, D2).</p>
+<h3>1.5 MMVP-VLM의 우연 수준 (C5)</h3>
+<p>15쌍, 두 텍스트가 각자 두 이미지 중 하나를 고르는 쌍 채점이므로 독립 무작위는 25%이고 <strong>한 패턴 15쌍의 우연 SD는 11.2%p</strong>입니다. 두 텍스트에 같은 이미지를 고르는 인코더(임베딩이 거의 같음)는 0%입니다. 정답은 질문 번호 홀짝(<code>qid % 2 == 1</code> → 첫 이미지, 코드 L76–77)으로 정해지므로 CSV의 쌍 순서가 정답입니다.</p>
+<h2>2. 150쌍의 표본 크기 (<code>stats_check.py</code> S1–S2)</h2>
+<p><img src="figures/own_fig4_ci.png" alt="own_fig4_ci.png" /></p>
+<p class="cap">그래프: 우리가 그린 그림 4의 Wilson 95% 구간(150쌍)과 25% 선.</p>
+<h3>2.1 점수의 격자와 구간</h3>
+<p>그림 4의 모델 점수는 대부분 k/150 격자에 맞습니다(Gemini 61, GPT-4V 58, LLaVA-1.5 37, Bing 26, InstructBLIP 25, mini-GPT4 19, LLaVA 9). <strong>격자에 안 맞는 값</strong>: Bard 19.0(k/150은 18.7 또는 19.3, 28.5쌍), 표 2의 5.5, 7.9, 15.0, 16.5, 13.4(8.25, 11.85, 22.5, 24.75, 20.1쌍), 표 3의 LLaVA 224² 5.5, 부록 B.3의 40.3(60.45쌍). 반올림 오차로는 설명되지 않고, 여러 번 실행한 평균이거나 부분 점수일 수 있으나 논문에 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>쌍</th>
+<th>점수</th>
+<th>Wilson 95%</th>
+<th>25% 대비 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemini</td>
+<td>61</td>
+<td>40.7</td>
+<td>[33.1, 48.7]</td>
+<td>2.7e-5</td>
+</tr>
+<tr>
+<td>GPT-4V</td>
+<td>58</td>
+<td>38.7</td>
+<td>[31.2, 46.7]</td>
+<td>2.1e-4</td>
+</tr>
+<tr>
+<td>LLaVA-1.5</td>
+<td>37</td>
+<td>24.7</td>
+<td>[18.5, 32.1]</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>Bard</td>
+<td>28(19.0은 격자 밖)</td>
+<td>19.0</td>
+<td>[13.2, 25.7]</td>
+<td>0.07</td>
+</tr>
+<tr>
+<td>Bing Chat</td>
+<td>26</td>
+<td>17.3</td>
+<td>[12.1, 24.2]</td>
+<td>0.03</td>
+</tr>
+<tr>
+<td>InstructBLIP</td>
+<td>25</td>
+<td>16.7</td>
+<td>[11.6, 23.4]</td>
+<td>0.02</td>
+</tr>
+<tr>
+<td>mini-GPT4</td>
+<td>19</td>
+<td>12.7</td>
+<td>[8.3, 18.9]</td>
+<td>3e-4</td>
+</tr>
+<tr>
+<td>LLaVA</td>
+<td>9</td>
+<td>6.0</td>
+<td>[3.2, 11.0]</td>
+<td>2e-9</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 모델 간 차이 (비짝지은 Fisher, 보수적)</h3>
+<p>Gemini − GPT-4V = 2.0 (p=0.81). GPT-4V − LLaVA-1.5 = 14.0 (p=0.013), Gemini − LLaVA-1.5 = 16.0 (p=0.0045), GPT-4V − Bard = 19.7 (p=2e-4). LLaVA-1.5 − InstructBLIP = 8.0 (p=0.12), InstructBLIP − mini-GPT4 = 4.0 (p=0.41), Bing − InstructBLIP = 0.6 (p=1.0). 즉 닫힌 두 모델과 나머지의 격차는 구분되고 <strong>서열 대부분(Gemini/GPT-4V, 아래쪽 5개 모델 사이)은 구분되지 않습니다.</strong> PaliGemma(<code>paligemma/</code>) 448px 47.3은 Gemini와 +6.7(p=0.30), GPT-4V와 +8.7(p=0.16)이고 224px 45.3도 마찬가지입니다. <code>paligemma/</code> 03 §3.4의 결론(&quot;SOTA by a large margin&quot;은 근거 약함)과 일치합니다.</p>
+<h3>2.3 최소 검출 차이</h3>
+<p>짝지은 MDE(α=0.05, 검정력 80%): ψ=0.1 → 7.2%p, 0.2 → 10.2%p, 0.3 → 12.5%p, 0.5 → 16.2%p. 비짝지은은 p≈0.4에서 15.8%p. 해석: <strong>150쌍에서 10%p 아래의 모델·방법 차이는 판별되지 않습니다.</strong> 부록 B.3의 보기 순서 절제(+1.6, 2쌍)와 표기 절제(−1.4, 2쌍)는 &quot;차이 없음&quot;이라고도 &quot;차이 있음&quot;이라고도 말할 수 없고(MDE 10.2), 논문이 이를 &quot;언어 환각이 아니라 시각 한계&quot; 증거로 쓰는 것은 같은 보기 순서 구조(§1.1)에서도 점수가 같다는 것만 확인해 줄 뿐입니다.</p>
+<h2>3. CLIP-blind 선별과 선택 효과</h2>
+<h3>3.1 선별 절차 (§2.1)</h3>
+<p>후보 쌍 → CLIP ViT-L-14 코사인 &gt; 0.95 AND DINOv2 ViT-L-14 코사인 &lt; 0.6 → 사람이 시각 차이를 찾아 질문 작성 → 150쌍. 코퍼스 크기, 통과 쌍 수, 탈락 비율은 논문에 없고 선별 코드도 없습니다(GitHub 이슈 #10에 저자가 &quot;CLIP 이미지 인코더 출력의 코사인&quot;이라 답한 기록, 최종 층·CLS 여부는 미확인). 이슈는 외부 보고라 우리가 확인하지 않았습니다.</p>
+<h3>3.2 구조적으로 보장되는 것</h3>
+<ol>
+<li><strong>CLIP ViT-L-14에 대한 적대적 선택</strong>: 모든 쌍은 CLIP 코사인 0.95 이상이므로 이 인코더의 전역 임베딩은 두 이미지를 거의 구별하지 못합니다. 이 인코더를 쓰는 LLaVA(224)·LLaVA-1.5(336)가 낮은 것은 부분적으로 선별의 결과입니다. 이 선별에 쓰이지 않은 인코더(SigLIP, DFN 등, 표 1 37.8–39.3%)가 OpenAI ViT-L보다 높은 것도 같은 구조에서 예상됩니다.</li>
+<li><strong>DINOv2에 대한 우호적 선택</strong>: 모든 쌍은 DINOv2 ViT-L-14 코사인 0.6 미만이라 DINOv2 전역 임베딩이 두 이미지를 구별합니다. DINOv2를 섞은 모델이 이 쌍들에서 좋아지는 것은 부분적으로 &quot;시험이 DINOv2가 구별하는 쌍을 골랐다&quot;는 것과 구별되지 않습니다.</li>
+<li><strong>완화 증거</strong>: 선별에 쓰이지 않은 MAE(+2.6)와 MoCo v3(+2.0)도 비슷한 이득입니다(표 6). 그러나 세 변형(26.7, 27.3, 28.0)의 차이는 ≤ 2쌍이라 구분되지 않고, 각각의 기준선 대비 이득(+3, +4, +5쌍)도 단독으로 유의하지 않습니다(§6.3). <strong>이득이 DINOv2 특이적인지 SSL 일반인지 판별할 수 없습니다.</strong></li>
+<li><strong>교란</strong>: 표 3·6·7의 LLaVA-1.5 대 I-MoF 비교는 해상도(336 대 224)와 시각 토큰 수(576 대 512)가 달라 인코더 추가 효과만이 아닙니다(§6.3).</li>
+</ol>
+<h3>3.3 토이 (<code>selection_toy.py</code>, <code>selection_results.json</code>)</h3>
+<p>의미 s와 세부 d를 가진 합성 이미지, 인코더 A(의미 위주, CLIP 비슷), B(세부 위주, DINO 비슷), C(둘을 같은 비중으로 섞은 제3 인코더)를 만들고 A는 비슷(코사인 상위 30%)·B는 다른(하위 30%) 쌍을 고른 뒤 두 이미지의 속성(d의 한 좌표 부호) 차이를 선형 읽기로 맞히게 했습니다. 40시드 평균(선별 쌍 약 263개):</p>
+<ul>
+<li>선별 없는 쌍: A 64.7, B 82.7, C 77.5, A+B 83.3, A+C 78.7.</li>
+<li>A≈, B≠ 선별 쌍: A 63.8, B 86.7, C 80.8, A+B 86.8, A+C 81.4. A는 소폭 낮아지고 B·C는 오릅니다.</li>
+<li>&quot;A에 더하는 인코더의 이득&quot;은 선별 없는 쌍에서 A+B 18.6, A+C 14.0, 선별 쌍에서 A+B 23.0, A+C 17.6이라 <strong>A에 불리한 선별만으로도 무엇이든 세부를 담은 인코더를 더하는 이득이 약 4%p(3.6–4.4) 부풀어 오릅니다.</strong></li>
+<li>같은 B를 더할 때 &quot;B로 선별&quot;한 경우와 &quot;C로 선별&quot;한 경우의 이득 차이는 0.4%p(시드 SD 4.3, SE 0.7)로 <strong>선별에 쓴 인코더에 특이적인 순환 이득은 이 토이에서 확인되지 않았습니다</strong>. C 쪽은 2.2(SE 0.7)입니다.</li>
+<li>토이는 방향을 보는 것이지 크기를 맞추는 것이 아닙니다(선형 읽기, 가우시안 특징). 실제 MoF는 LLM 위의 학습이라 다릅니다.</li>
+</ul>
+<p>결론: 선별은 MMVP 점수를 <strong>CLIP ViT-L-14 모델에 불리하게, 세부를 담은 다른 특징에는 유리하게</strong> 기울이는 구조이고, 이 크기(토이 약 4%p)는 150쌍 MDE(10–16%p)보다 작아서 표본이 이를 가립니다. MMVP는 &quot;MLLM의 일반 시각 능력&quot;이 아니라 &quot;이 인코더 쌍의 불일치 위에서 만든 시험&quot;으로 읽는 것이 안전합니다(<code>construct_validity/</code>).</p>
+<h2>4. 패턴별 상관 (<code>figure_extract.py</code>, <code>stats_check.py</code> S4)</h2>
+<p><img src="figures/own_corr.png" alt="own_corr.png" /></p>
+<p class="cap">그래프: 그림 6에서 읽은 값으로 그린 CLIP 대 MLLM 패턴별 점수(점 9개)와 상관.</p>
+<h3>4.1 그림 6에서 읽은 값</h3>
+<p>그림 6은 벡터 막대 그래프라 값을 읽을 수 있습니다(마커와 막대 차 ≤ 0.1). 패턴 순서는 CLIP 막대가 큰 순(색 46.7, 상태 33.3, 구조 22.2, 시점 22.2, 존재 20.0, 수 15.6, 위치 11.1, 글자 8.9, 방향 6.7)이고 아이콘이 벡터라 글자가 없어 표 1과 대응시켰습니다.</p>
+<ul>
+<li><strong>&quot;CLIP&quot;의 정의 복원:</strong> 표 1의 <strong>OpenAI ViT-L-14 224, OpenAI ViT-L-14 336, EVA01 ViT-g-14</strong> 세 행의 패턴별 평균이 그림 6의 CLIP 막대와 0.02 안에서 일치합니다(10행 평균은 20.0 어긋남). 논문은 이를 쓰지 않았습니다. 이 셋은 각각 LLaVA(224), LLaVA-1.5(336), InstructBLIP(EVA-CLIP)이 쓰는 인코더로 보입니다(우리의 해석).</li>
+</ul>
+<h3>4.2 상관 재계산 (n = 패턴 9개)</h3>
+<table>
+<thead>
+<tr>
+<th>MLLM</th>
+<th>재계산 r</th>
+<th>95% 구간(Fisher z)</th>
+<th>순열 p(정확)</th>
+<th>스피어만</th>
+<th>표 5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaVA-1.5</td>
+<td><strong>0.87</strong></td>
+<td>[0.49, 0.97]</td>
+<td>0.004</td>
+<td>0.71</td>
+<td>0.87 (일치)</td>
+</tr>
+<tr>
+<td>InstructBLIP</td>
+<td><strong>0.61</strong></td>
+<td>[−0.10, 0.91]</td>
+<td>0.083</td>
+<td>0.73</td>
+<td>0.71 (<strong>불일치</strong>)</td>
+</tr>
+<tr>
+<td>Gemini</td>
+<td>0.72</td>
+<td>[0.11, 0.94]</td>
+<td>0.028</td>
+<td>0.54</td>
+<td>0.72 (일치)</td>
+</tr>
+<tr>
+<td>GPT-4</td>
+<td>0.31</td>
+<td>[−0.45, 0.81]</td>
+<td>0.42</td>
+<td>0.14</td>
+<td>0.31 (일치)</td>
+</tr>
+<tr>
+<td>Bard</td>
+<td>(그림에 없음)</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>0.79</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>InstructBLIP은 그림에서 읽은 값으로 0.61이고 표 5는 0.71입니다. 표 5와 맞는 CLIP 조합이 여럿 있어(우리가 탐색하면 0.71이 나오는 3행 조합이 있음) 정의가 다를 수 있으나, 논문 쪽 정보로는 판별 불가입니다. 본문 &quot;LLaVA 1.5와 InstructBLIP 모두 0.7 초과&quot;는 그림 값으로는 InstructBLIP이 성립하지 않습니다.</li>
+<li>패턴 하나씩 빼면(leave-one-out) r의 범위는 LLaVA-1.5 [0.65, 0.92], InstructBLIP [0.52, 0.75], Gemini [0.42, 0.88], GPT-4 [−0.11, 0.67]. 글자·방향(모든 모델이 낮은 두 패턴)을 빼면 InstructBLIP 0.38, LLaVA-1.5 0.80, Gemini 0.84, GPT-4 0.54로 두 낮은 패턴이 상관을 부풀린 정도는 모델마다 다릅니다.</li>
+<li>점 9개라 구간 하한이 0보다 큰 것은 LLaVA-1.5와 Gemini뿐입니다. 논문의 &quot;strong correlation&quot;은 LLaVA-1.5에서만 구간 하한이 약 0.5입니다.</li>
+</ul>
+<h3>4.3 이것이 &quot;CLIP이 병목&quot;을 뒷받침하는가</h3>
+<ul>
+<li><strong>CLIP 기반이 아닌 모델의 상관도 높습니다.</strong> Gemini 0.72, Bard 0.79(표 5)는 CLIP이 아닌(또는 알려지지 않은) 인코더를 쓰는 모델이고 InstructBLIP(0.61)과 비슷합니다. 이 상관은 CLIP이 병목이어서가 아니라 <strong>패턴의 공통 난이도</strong>(모든 모델이 방향·글자를 어려워함)로도 설명됩니다. MLLM끼리의 상관도 높습니다: Gemini–GPT-4 0.82, LLaVA-1.5–Gemini 0.71(S4_mllm_vs_mllm_r).</li>
+<li><strong>선별과 얽힘:</strong> 쌍이 OpenAI ViT-L-14에 대해 선별되었으므로 이 인코더의 패턴별 점수는 선별 때문에 낮습니다. 표 1의 한 행과의 상관을 보면 LLaVA-1.5는 OpenAI 224(선별에 쓰인 인코더)와 <strong>0.88</strong>, 실제로 쓰는 336 인코더와는 <strong>0.32</strong>, InstructBLIP은 EVA01(선별과 독립)과 0.43입니다(S4_single_clip_row_r, 점 9개라 모두 구간이 넓고 사후 탐색입니다). 인코더 내재 약점이 MLLM으로 전달되기보다 선별 기준이 만든 난이도가 공유되었을 가능성을 배제할 수 없습니다.</li>
+<li><strong>칸 크기:</strong> 패턴별 MLLM 점수는 MMVP 문항을 GPT-4로 나눈 묶음이고(라벨 미공개) 그림 값이 하나의 쌍 수 n의 k/n으로 설명되는 패턴은 6개(가능한 최소 n: 색 13, 상태 15, 수 11, 위치 23, 글자 4, 방향 12)이고 3개(구조, 시점, 존재)는 어떤 n ≤ 40으로도 설명되지 않습니다. 한 칸의 Wilson 구간이 ±20%p를 넘습니다. 매핑 파일은 GitHub 이슈 #3에서 공개를 약속했다가(외부 보고) 이번 clone에는 없습니다(<code>04</code> D11).</li>
+</ul>
+<h2>5. 표 1(MMVP-VLM) 재계산 (<code>stats_check.py</code> S3)</h2>
+<ul>
+<li>10행의 &quot;Average&quot;가 9개 패턴 평균과 일치하고(최대 차 0.06), 모든 칸이 15쌍 격자(6.67 단위)에 맞습니다. 평균은 135쌍 위의 값(예: OpenAI 224 = 26쌍, SigLIP 224 = 51쌍)이고 Wilson 95%는 OpenAI 224 [13.5, 26.7], SigLIP 224 [30.0, 46.2], DFN 224 [31.4, 47.7], EVA02 [25.9, 41.6]입니다. 한 칸(15쌍)은 5쌍(33.3%)이 [15.2, 58.3]입니다.</li>
+<li><strong>해상도:</strong> OpenAI 224→336 +0.7(1쌍, p=1.0), SigLIP 224→384 −0.7(−1쌍), DFN 224→378 −4.4(−6쌍, p=0.53). &quot;해상도를 올려도 개선 미미&quot;는 맞으나 차이가 모두 표본 오차 안이라 &quot;무효&quot;로도 읽힙니다. <strong>배포된 이미지가 224×224</strong>(<code>image_stats.py</code>, §7)라서 336·384로 올려도 정보가 늘지 않습니다. 해상도 변형은 평가에 애초에 정보를 주지 못합니다.</li>
+<li><strong>규모:</strong> MetaCLIP L→H +1.5(2쌍), EVA01→EVA02 +10.4(+14쌍, p=0.078), OpenAI→SigLIP +18.5(+25쌍, p=0.001). 규모보다 학습 방식·데이터의 영향이 커 보이고 두 요인이 섞여 있습니다.</li>
+<li><strong>&quot;7 of 9 패턴을 규모로 풀지 못한다&quot;(§1):</strong> 기준이 적혀 있지 않습니다. 패턴별 최고 점수는 상태 73.3(DFN), 색 66.7, 시점 53.3(SigLIP 384), 구조 46.7, 수 40.0, 위치 33.3, 방향·존재·글자 26.7입니다. 50%를 기준으로 하면 세 패턴(상태, 색, 시점)이 풀려 6/9가 미해결이고, &quot;25%보다 유의&quot;(단일 모델 p&lt;0.05)로 하면 상태, 색, 시점(p=0.017)이 풀려 같은 6/9입니다. 모델 10개 중 최댓값 기준이면 시점(p_max=0.16)은 유의하지 않아 7/9가 됩니다. <strong>7/9는 기준에 따라 맞기도 틀리기도 합니다.</strong> 또 논문은 본문에서 규모가 도운 것을 색과 상태 둘로 적습니다(§3.2).</li>
+<li><strong>ImageNet-1k 제로샷(부록 C, 그림 9):</strong> 10행 전체의 상관은 r=0.92 [0.70, 0.98], 스피어만 0.90입니다(행들은 해상도 변형 때문에 독립이 아니라서 구간은 근사). 80 이상 6행은 r=0.68 (p=0.13), 80 미만 4행은 r=0.99입니다. 논문의 &quot;정확도가 80 넘으면 경향이 안 이어진다&quot;는 6점짜리 부분에서의 약한 상관이라 확정 증거가 아니고, <strong>전체로는 ImageNet 정확도가 MMVP-VLM 평균의 대부분(r²=0.85)을 설명</strong>합니다. 논문은 &quot;확정적 지표가 아니다&quot;라 했고 우리 재계산과 반대가 아니지만 &quot;유용하지 않다&quot;는 뜻으로 읽으면 안 됩니다.</li>
+</ul>
+<h2>6. MoF의 교환 관계 (<code>stats_check.py</code> S5)</h2>
+<p><img src="figures/own_mof.png" alt="own_mof.png" /></p>
+<p class="cap">그래프: 표 2의 DINOv2 비율에 따른 MMVP(150쌍 구간)와 LLaVA 벤치마크(구간 없음, 단일 실행).</p>
+<h3>6.1 표 2(가산 MoF): 산술</h3>
+<p>괄호 증분이 모두 맞습니다(MMVP +2.4, +6.5, +9.5, +13.2, +11.0, +7.9; LLaVA −2.4, −3.2, −5.4, −6.0, −12.5, −13.3). 비율 0의 기준(5.5, 81.8)은 표 3의 LLaVA 224² 행과 같습니다.</p>
+<h3>6.2 시각 근거(MMVP) 이득은 표본 오차 밖인가</h3>
+<p>기준 5.5 대비 각 비율의 짝지은 정확 검정(순증가 쌍 = 증분 × 150, 불일치율 ψ 가정):</p>
+<table>
+<thead>
+<tr>
+<th>DINOv2 비율</th>
+<th>MMVP</th>
+<th>증분(쌍)</th>
+<th>p(최선 경우)</th>
+<th>p(ψ=0.2)</th>
+<th>p(ψ=0.3)</th>
+<th>p(ψ=0.5)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.25</td>
+<td>7.9</td>
+<td>+2.4 (4)</td>
+<td>0.13</td>
+<td>0.58</td>
+<td>0.66</td>
+<td>0.73</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>12.0</td>
+<td>+6.5 (10)</td>
+<td>0.002</td>
+<td>0.10</td>
+<td>0.18</td>
+<td>0.30</td>
+</tr>
+<tr>
+<td>0.625</td>
+<td>15.0</td>
+<td>+9.5 (14)</td>
+<td>1e-4</td>
+<td>0.016</td>
+<td>0.054</td>
+<td>0.14</td>
+</tr>
+<tr>
+<td>0.75</td>
+<td>18.7</td>
+<td>+13.2 (20)</td>
+<td>&lt;1e-4</td>
+<td>3e-4</td>
+<td>0.0045</td>
+<td>0.029</td>
+</tr>
+<tr>
+<td>0.875</td>
+<td>16.5</td>
+<td>+11.0 (16)</td>
+<td>&lt;1e-4</td>
+<td>0.005</td>
+<td>0.026</td>
+<td>0.085</td>
+</tr>
+<tr>
+<td>1.0</td>
+<td>13.4</td>
+<td>+7.9 (12)</td>
+<td>5e-4</td>
+<td>0.043</td>
+<td>0.10</td>
+<td>0.21</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>0.75와 0.875에서만 ψ ≤ 0.3에서 유의</strong>하고(0.625는 0.054, 1.0은 0.10) 0.25, 0.5는 표본 오차 안입니다. 최선 경우(불일치가 순증가뿐)에서도 0.25는 유의하지 않습니다.</li>
+<li><strong>&quot;DINOv2 0.75에서 정점&quot;은 표본 변동입니다.</strong> 0.75 대 0.875는 −2.2(p=0.77), 0.75 대 1.0은 −5.3(p=0.30), 0.625 대 0.75는 +3.7(p=0.46). 비율과 MMVP의 스피어만 0.75(p=0.052). 논문의 &quot;0.75를 넘으면 이득이 줄어든다&quot;(§4.2)는 단일 실행 7점에서 확인되지 않습니다.</li>
+<li>각 값은 단일 학습 실행이고 시드 반복이 없습니다. 값이 격자에 안 맞는 칸이 5개(§2.1)라 위 p는 반올림한 쌍 수로 계산한 근사입니다.</li>
+</ul>
+<h3>6.3 지시 따르기(LLaVA 벤치마크) 하락은 표본 오차 밖인가</h3>
+<ul>
+<li>7점 위에서 단조 감소(스피어만 −1.0)이고 무작위 순서에서 단조일 확률은 2/7! = 0.0004. 비율과 하락의 방향은 일관됩니다.</li>
+<li>크기: −2.4, −3.2는 작습니다. LLaVA 벤치마크는 통상 90문항 GPT-4 상대 점수라 이항이 아니고(<strong>논문에 크기·판정 설정이 없음, 통상값은 미확인</strong>), 문항별 SD s와 두 모델 문항별 상관 ρ를 가정해 짝지은 MDE를 구하면 s=15, ρ=0.6 → 4.0; s=25, ρ=0.6 → 6.6; s=35, ρ=0.3 → 12.2. 따라서 <strong>−2.4, −3.2는 어느 가정에서도 단독으로 구분되지 않고, −5.4~−6.0은 가정에 따라 경계이며, −12.5, −13.3은 대부분의 가정에서 표본 오차 밖</strong>입니다.</li>
+<li>교환 관계(MMVP와 LLaVA 벤치마크의 비율에 따른 상관 −0.64)는 방향이 일관되지만, 각 점이 모두 단일 실행이고 MMVP 쪽이 비단조(정점)라서 &quot;교환 곡선&quot;을 그리는 데는 부족합니다. <strong>확실한 것은 비율 0.875 이상에서 지시 따르기가 크게 무너진다는 것</strong>입니다.</li>
+</ul>
+<h3>6.4 표 3·6·7 (교차 MoF)</h3>
+<ul>
+<li>표 3의 &quot;(+10.7)&quot;은 <strong>LLaVA 336² 행(6.0)과의 차이</strong>입니다. 같은 표 바로 위의 224² 기준선(5.5)과는 +11.2이고 같은 해상도 기준선이 아닙니다. LLaVA-1.5의 &quot;(+3.3)&quot;은 336² 기준선(24.7)과의 차이이며 224² CLIP 단독 LLaVA-1.5 기준선은 어느 표에도 없습니다. 즉 I-MoF의 이득에 <strong>해상도 224 대 336과 토큰 512 대 576이 섞여</strong> 있습니다.</li>
+<li>짝지은 정확 검정: LLaVA → +I-MoF +11.2(p ψ=0.3: 0.016, 0.5: 0.064; 불일치율이 작으면 유의), +10.7(0.026). <strong>LLaVA-1.5 +3.3(5쌍)은 p=0.55(ψ=0.3)로 구분되지 않고 최선 경우에도 0.06</strong>입니다. 336 해상도 I-MoF +6.6는 ψ=0.1일 때만 유의(0.02)합니다. 224→336 +3.3(p=0.55)은 구분되지 않습니다.</li>
+<li>표 6: MoCo v3 +2.0(3쌍), MAE +2.6(4쌍), DINOv2 +3.3(5쌍) 모두 최선 경우에도 p ≥ 0.06이고 서로의 차이(DINOv2 대 MAE 1쌍)는 p=1.0. 세 SSL 모델이 같다고도 다르다고도 말할 수 없습니다.</li>
+<li><strong>&quot;LLaVA-1.5와 비슷한 성능을 유지&quot;(§4.3) 점검(표 7):</strong> 224² I-MoF는 MMBench −6.1, TextVQA −6.0, VQAv2 −2.7을 잃습니다. 평가 세트 크기(통상값, 논문에 없고 미확인: MMBench dev 4,377, TextVQA val 5,000, VQAv2 test-dev 107,394)로 SE를 어림하면 이 차이는 SE의 약 9–22배입니다. 336² I-MoF는 MMBench −2.3, TextVQA −2.6, VQAv2 −0.7, POPE +0.8입니다. <strong>일반 VQA 벤치마크에서 비용이 있고 &quot;비슷하다&quot;는 표현은 224²에서 성립하지 않습니다.</strong></li>
+</ul>
+<h2>7. 데이터 감사와 사람 성능 (<code>image_stats.py</code>, 공개 CSV)</h2>
+<ul>
+<li><strong>이미지:</strong> MMVP 300장과 MMVP-VLM 270장이 <strong>전부 224×224</strong>입니다(PIL, <code>image_results.json</code>). 정사각형이라 공식 평가 스크립트의 중앙 자르기(<code>image_processor.preprocess</code>)는 자르지 않습니다. 해상도 336·384 모델은 확대된 224 이미지를 봅니다. 그림 1에 GPT-4V가 &quot;image is small and low resolution&quot;이라 답한 예가 있고 PaliGemma는 448px 입력에서 MMVP 47.3입니다. 해상도가 점수에 미치는 영향은 이 이미지로는 시험되지 않습니다.</li>
+<li><strong>정답 오류 의심 2쌍:</strong> GitHub 이슈 #30·#14(열림, 외부 보고)가 99/100과 279/280의 정답을 의심합니다. 우리가 이미지를 직접 본 결과 <strong>99(짧은 상아)가 (a) 길다, 100(긴 상아)이 (b) 짧다로, 279(벤치에 앉은 노인)가 (a) 서 있다, 280(업은 노인)이 (b) 앉아 있다로</strong> 정답이 서로 바뀐 것으로 보입니다(사람 한 명의 육안 확인, 저자 확인 없음). 사실이면 150쌍 중 2쌍이 틀려 **정직한 완벽한 모델의 상한이 98.7%**입니다. 사람 점수와 MoF 점수의 크기(1쌍 = 0.67%p)에 비해 작습니다.</li>
+<li><strong>사람 성능 95.7%(§2.3, 그림 4, 부록 B.4):</strong> 자원자 4명이 300문항을 풀고 &quot;질문의 평균&quot;입니다. 4 × 300 = 1,200 답에서 1,148.4개는 정수가 아니라 사람별 점수의 평균입니다. 모델 점수는 쌍 단위인데 같은 문단에 쌍 단위 정의가 함께 적혀 있어 사람 점수가 어느 단위인지 불분명합니다. 질문 단위 95.7%이면 독립 가정의 쌍 단위는 약 91.6%, 쌍 단위 95.7%이면 질문 단위는 약 97.8% 이상입니다. 4명이라 사람 간 변동은 추정할 수 없고 질문별 &quot;이 질문은 좋지 않다&quot; 표시(그림 8) 결과는 보고되지 않았습니다. 두 단위의 차이(약 4%p)는 150쌍 MDE보다 작아 &quot;사람 대 모델&quot;의 결론은 바뀌지 않습니다.</li>
+</ul>
+<h2>8. MMVP-VLM에 CLIP ViT-L/14를 직접 돌린 결과 (<code>mmvp_vlm_clip.py</code>, <code>mmvp_vlm_clip_results.json</code>, <code>plot_mmvp_vlm_clip.py</code>)</h2>
+<p><strong>설정.</strong> 가중치는 로컬 캐시의 <code>openai/clip-vit-large-patch14</code>(OpenAI 가중치의 HF 변환, 224 px, fp32 safetensors)이고, 데이터는 HF <code>MMVP/MMVP_VLM</code>(135쌍, 라이선스 카드 MIT, 이미지 전부 224×224)입니다. 채점 규칙은 공식 <code>evaluate_vlm.py</code>(<code>04</code> D7)와 같게 구현했습니다. 문장 앞에 <code>a photo of </code>를 붙이고, 문장마다 이미지 두 장에 대한 softmax(텍스트→이미지)에서 이미지1 확률이 0.5를 <strong>초과</strong>하면 이미지1을 고르며, 홀수 qid의 정답은 이미지1, 짝수는 이미지2이고, <strong>두 문장이 모두 맞아야</strong> 쌍 정답이며, 패턴은 15쌍 정확도, 9패턴 평균입니다. 구성은 fp32 CPU, fp32 MPS, fp16 MPS, 같은 구성의 재실행 2회(fp32 CPU, fp16 MPS), 그리고 OpenAI <code>clip</code> 방식으로 직접 구현한 전처리(PIL 쌍삼차 리사이즈·중앙 자르기·정규화)를 쓴 fp32 CPU입니다. bf16·fp16 CPU는 이 맥에서 10분 넘게 끝나지 않아 뺐습니다. SigLIP은 승인된 가중치가 아니라 하지 않았습니다.</p>
+<p><strong>결과 (단위: 15쌍 정확도 %, 괄호는 정답 쌍 수).</strong></p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>방향</th>
+<th>존재</th>
+<th>상태</th>
+<th>수</th>
+<th>위치</th>
+<th>색</th>
+<th>구조</th>
+<th>글자</th>
+<th>시점</th>
+<th>평균</th>
+<th>전체 Wilson 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 (OpenAI 224)</td>
+<td>13.3 (2)</td>
+<td>13.3 (2)</td>
+<td>20.0 (3)</td>
+<td>20.0 (3)</td>
+<td>13.3 (2)</td>
+<td>53.3 (8)</td>
+<td>20.0 (3)</td>
+<td>6.7 (1)</td>
+<td>13.3 (2)</td>
+<td>19.3 (26)</td>
+<td>[13.5, 26.7]</td>
+</tr>
+<tr>
+<td>우리 fp32 CPU = fp32 MPS = 재실행 = OpenAI식 전처리</td>
+<td>26.7 (4)</td>
+<td>13.3 (2)</td>
+<td>26.7 (4)</td>
+<td>6.7 (1)</td>
+<td>6.7 (1)</td>
+<td>40.0 (6)</td>
+<td>26.7 (4)</td>
+<td>13.3 (2)</td>
+<td>20.0 (3)</td>
+<td><strong>20.0 (27)</strong></td>
+<td>[14.1, 27.5]</td>
+</tr>
+<tr>
+<td>우리 fp16 MPS (재실행 포함 동일)</td>
+<td>26.7</td>
+<td>13.3</td>
+<td>26.7</td>
+<td>6.7</td>
+<td>6.7</td>
+<td>40.0</td>
+<td>26.7</td>
+<td>13.3</td>
+<td>26.7 (4)</td>
+<td>20.7 (28)</td>
+<td>[14.8, 28.3]</td>
+</tr>
+</tbody>
+</table>
+<p>패턴 하나(n=15)의 Wilson 95%는 정답 1쌍 [1, 30], 2쌍 [4, 38], 3쌍 [7, 45], 4쌍 [11, 52], 6쌍 [20, 64]입니다. <strong>표 1의 모든 패턴 값이 우리 구간 안에 들어가고 우리 값도 표 1 구간 안에 들어갑니다</strong>(구간이 넓어 구별되지 않음). 그러나 쌍 수로 보면 패턴 8개가 다르고(방향 +2, 상태 +1, 수 −2, 위치 −1, 색 −2, 구조 +1, 글자 +1, 시점 +1, 존재 0) 절대 차의 합이 11쌍, 순차이가 +1쌍(27 대 26)입니다. 이슈 #5(외부 보고, <code>04</code> D8)가 적은 위치 6.7과 구조 26.7은 우리와 같고 방향(이슈 6.7, 우리 26.7)과 평균(이슈 18.5, 우리 20.0)은 다릅니다. 이슈의 나머지 패턴 값은 우리 기록에 없어 더 비교하지 못합니다.</p>
+<p><strong>0.5 근처 쌍(fp32 CPU).</strong> 쌍의 결정 여유를 두 문장 중 작은 쪽의 |p−0.5|로 정의하면 쌍 수는 |p−0.5| &lt; 0.01에서 6, 0.02에서 15, 0.05에서 27, 0.075에서 39입니다(최소 여유 0.0013, 중앙값 0.146). 여유 &lt; 0.05인 27쌍 중 정답은 9쌍(33%)입니다. 즉 &quot;CLIP-blind 쌍은 결정이 0.5 근처에서 갈린다&quot;는 전제는 이 데이터에서 맞습니다(쌍의 20%가 0.05 안). 다만 이는 CLIP이 두 이미지에 비슷한 점수를 준다는 것 외에 선별과의 인과를 보이지 않습니다.</p>
+<p><strong>뒤집힘.</strong> fp32 CPU, fp32 MPS, 재실행, OpenAI식 전처리는 쌍·문장 결정이 모두 같고(MPS와의 확률 최대 차 3.6e-5, 같은 장치 재실행은 0) 최소 여유 1.3e-3보다 두 자릿수 작아서 뒤집힐 수 없습니다. 이 이미지는 모두 224×224라 <code>Resize(224)</code>가 항등이어서, 전처리 구현(HF 대 OpenAI식)이 같은 결과를 내는 것은 당연합니다. <strong>fp16 MPS에서는 확률이 최대 0.074(중앙값 0.002) 달라지고, 쌍 1개(시점 쌍 127, qid 255/256)가 오답에서 정답으로 뒤집힙니다</strong>(한 문장의 이미지1 확률 0.5015 → 정확히 0.5000, 동점은 <code>&gt;</code> 규칙상 이미지2가 되어 정답). 그 결과 시점 20.0 → 26.7, 평균 +0.74. 쌍 하나는 패턴 점수 6.7%p, 평균 0.74%p입니다.</p>
+<p><strong>가설 판정.</strong> (1) &quot;0.5 근처 쌍이 많다&quot;는 <strong>지지됨</strong>. (2) &quot;정밀도·장치 차이로 예측이 바뀐다&quot;는 <strong>fp16에서만, 1쌍 크기로 지지됨</strong>. 공식 스크립트는 <code>device='cpu'</code> 기본값이라 fp32 CPU로 도는 것으로 읽히고(코드를 실행해 확인하지 않음), 그 경로의 장치 간 수치 차는 여유보다 훨씬 작아 3쌍(방향 6.7 대 20.0 등) 차이를 낼 수 없습니다. (3) 표 1과 우리 결과의 차이 11쌍이나 이슈 #5의 &quot;실행마다 패턴이 달라진다&quot;는 보고는 우리 측정에서 재현되지 않았습니다(결정적). 남는 후보는 우리가 시험하지 못한 것들입니다: OpenAI <code>clip</code> 패키지 대 HF 변환 가중치·토크나이저, 사용자가 CUDA에서 fp16으로 돌렸을 가능성(<code>clip.load</code>는 CUDA에서 fp16 가중치를 쓴다고 기억함, 미확인), 데이터·코드 판본 차이.</p>
+<p><strong>한계.</strong> <code>clip</code> 패키지를 설치하지 않아 공식 경로와 비트 단위로 대조하지 못했고(전처리·토크나이저는 정적 비교와 직접 구현으로만 확인: HF <code>preprocessor_config.json</code>은 쌍삼차 리사이즈 224, 중앙 자르기 224, 평균 [0.4815, 0.4578, 0.4082], 표준편차 [0.2686, 0.2613, 0.2758]로 OpenAI <code>clip</code>의 전처리로 기억하는 값과 같지만 기억에 의존한 대조이고, 토크나이저는 HF <code>CLIPTokenizer</code>를 썼다), 로컬 가중치 파일이 fp32 1.7 GB라 OpenAI 원본 <code>.pt</code>(fp16 저장, 약 0.9 GB로 기억함)와 값이 같은지 대조하지 못했으며, CUDA는 없습니다. 구성 6개 중 fp16이 하나라 &quot;정밀도 민감도&quot;는 단일 사례입니다. 쌍 수 135의 Wilson 구간은 ±6.7%p로 1쌍 차이를 구별하지 못합니다.</p>
+<p><img src="figures/own_clip_margin.png" alt="own_clip_margin.png" /></p>
+<p class="cap">그래프: 쌍별 결정 여유 min |p-0.5|의 분포(fp32 CPU, 로그 눈금)와 패턴별 점수(표 1 대 우리 fp32·fp16).</p>
+<h2>9. 이 장의 한계</h2>
+<ul>
+<li>그림 6은 값을 PDF 벡터에서 읽은 것이고 패턴 라벨이 없어 MMVP 문항으로 재계산하지 못했습니다.</li>
+<li>표 2·3·6·7의 모든 p는 문항별 결과 없이 ψ를 가정한 근사입니다. LLaVA 벤치마크와 보조 벤치마크의 크기·SD는 통상값이거나 가정입니다.</li>
+<li>토이(§3.3)는 선별 구조의 방향만 봅니다.</li>
+<li>모델 재학습은 하지 않았고, 모델 실행은 §8의 CLIP ViT-L/14 한 개뿐입니다. §1–7의 수치는 논문·공개 CSV에서 계산한 것입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04 논문 ↔ 공식 코드·데이터 대조 (D1–D14)</h1>
+<p>대상은 <code>tsb0601/MMVP</code> 커밋 <code>763500597e65c3446f09047837ceda76f4e264bf</code>(2024-01-27, <code>repo/</code>에 얕게 clone, 작업 트리 3.6 MB)와 HF 데이터 <code>MMVP/MMVP</code>(sha <code>37eafec…</code>, 2024-06-01 수정), <code>MMVP/MMVP_VLM</code>(sha <code>211372d…</code>, 2024-01-10 수정)입니다. <strong>공식 코드는 정적으로만 읽었고 실행하지 않았습니다</strong>(공식 스크립트는 OpenAI <code>clip</code> 패키지가 필요). 단 D8은 HF 변환 가중치(<code>openai/clip-vit-large-patch14</code>)로 같은 채점 규칙을 직접 구현해 측정했습니다(<code>mmvp_vlm_clip.py</code>, <code>03</code> §8, 2026-11-27). 줄 번호는 이 커밋 기준입니다. GitHub 이슈는 우리가 확인하지 않은 <strong>외부 보고</strong>로 표시합니다(이슈 번호와 날짜).</p>
+<h2>1. 구성</h2>
+<table>
+<thead>
+<tr>
+<th>경로</th>
+<th>내용</th>
+<th>논문과의 대응</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scripts/evaluate_mllm.py</code></td>
+<td>LLaVA 계열 MMVP 추론(jsonl 출력)</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td><code>scripts/gpt_grader.py</code></td>
+<td>GPT-4 판정으로 쌍 점수</td>
+<td>논문에 언급 없음</td>
+</tr>
+<tr>
+<td><code>scripts/evaluate_vlm.py</code></td>
+<td>OpenAI CLIP으로 MMVP-VLM</td>
+<td>표 1(첫 행만)</td>
+</tr>
+<tr>
+<td><code>LLaVA/</code></td>
+<td>LLaVA 포크: I-MoF 모델·학습(<code>llava_arch.py</code>, <code>dino_encoder.py</code>, <code>train.py</code>)</td>
+<td>§4.3, 표 3</td>
+</tr>
+<tr>
+<td><code>LLaVA/finetune.sh</code>, <code>pretrain.sh</code></td>
+<td>MoF 학습 스크립트(경로는 자리표시자)</td>
+<td>부록 A</td>
+</tr>
+<tr>
+<td>없음</td>
+<td>A-MoF, CLIP-blind 쌍 선별, 패턴 라벨 매핑, 그림 6 계산, 표 1의 나머지 9개 모델</td>
+<td>표 2, §2.1, 그림 6, 표 1</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 대조 결과</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>채점 규칙</td>
+<td>쌍의 두 문항을 모두 맞혀야 1점(그림 2)</td>
+<td><code>gpt_grader.py</code> L51–70: 연속 두 줄이 모두 &quot;yes&quot;면 쌍 1점, <code>num_total</code>은 쌍마다 증가. 현재 판은 이슈 #1(2024-01-18)이 지적한 총계 오류를 고친 것으로 보임</td>
+<td>일치. 단, 쌍 짝짓기가 줄 순서(<code>index</code> 카운터)에 의존해 <code>question_id</code>를 검사하지 않음(D5)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>판정자</td>
+<td><strong>언급 없음.</strong> 논문은 &quot;정답 여부&quot;만 씀(§2.3). 닫힌 모델은 웹 UI·ChatGPT 질의(부록 B.1)</td>
+<td><code>gpt_grader.py</code>: <code>gpt-4-0314</code>, 온도 0.2(<code>TODO: figure out which temperature is best</code>, L31), 시스템 프롬프트 &quot;yes or no&quot;, 정답 글자와 응답 전체를 판정자에게 줌(L56), 정확히 yes/no가 아니면 &quot;Could not determine&quot;(오답). 예외 시 무한 재시도(L22–38). README는 &quot;수동 확인 또는 GPT-4&quot;</td>
+<td><strong>논문에 없는 설계 선택.</strong> 판정자 일치율 검증 없음, <code>gpt-4-0314</code>는 재현 시점에 퇴역했을 가능성(미확인). 닫힌 모델 점수가 이 스크립트로 나왔는지 알 수 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>디코딩</td>
+<td>언급 없음</td>
+<td><code>evaluate_mllm.py</code> L86–95: <code>do_sample=True</code>, <code>temperature=0.2</code>, <code>top_p=None</code>, <code>num_beams=1</code>, <code>max_new_tokens=1024</code>. 문항당 1번 샘플링</td>
+<td><strong>차이(미서술).</strong> 150쌍 점수에 샘플링 잡음이 얹힘. 시드 고정 없음, 반복 평균 없음. 표 2의 격자 밖 값(5.5, 7.9, 15.0, 16.5, 13.4)이 반복 평균일 가능성은 있으나 근거 없음(<code>03</code> §2.1)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>프롬프트</td>
+<td>질문과 보기를 그대로 묻는다고만</td>
+<td>L59: <code>Question + &quot; &quot; + Options</code>(한 줄). LLaVA-1.5의 학습 형식(&quot;A. B. Answer with the option's letter…&quot;)과 다르다고 이슈 #8(2024-02-26, 외부 보고)이 지적: 올바른 프롬프트에서 LLaVA-1.5-7B가 문항 단위 60.0%, 쌍 단위 22.67%(우리가 확인하지 않음)</td>
+<td><strong>주의.</strong> 프롬프트 형식에 따라 응답 길이가 달라지고 판정자 의존이 커짐. 쌍 단위 22.67%는 표 3의 24.7과 가까워 점수 자체는 안정적으로 보임</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>순서 의존</td>
+<td>쌍 단위</td>
+<td><code>evaluate_mllm.py</code> L56·L73은 CSV 행 순서로 이미지 번호를 <code>index+1</code>로 정하고, <code>gpt_grader.py</code> L52–69는 파일의 연속 두 줄을 쌍으로 취급. 줄이 빠지거나 재시작하면 쌍이 어긋남. <code>--num-chunks</code>, <code>--chunk-idx</code>, <code>--question-file</code>은 정의만 되고 쓰이지 않음(L125–129)</td>
+<td>취약. 재현 불변식(<code>question_id</code>가 2k−1, 2k)을 검사하지 않음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td><strong>MMVP 데이터 구조</strong></td>
+<td>150쌍, 300문항, 보기 2개</td>
+<td>CSV 300행, 쌍 150개, 보기 2개 전부 ✓. 그러나 <strong>150쌍 모두 홀수 행 정답 (a), 짝수 행 (b)</strong>, 질문·보기는 쌍 안에서 동일, Yes/No가 122문항(61쌍)</td>
+<td>논문 서술과 일치하되 <strong>구조가 이미지를 보지 않는 결정적 응답을 0점으로 만드는 것</strong>을 논문이 말하지 않음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td><strong>MMVP-VLM</strong></td>
+<td>9패턴 × 15쌍(§3.2), 10개 모델(표 1)</td>
+<td>CSV 270행 = 135쌍 ✓, 패턴 순서 Orientation, Presence, State, Quantity, Spatial, Color, Structural Character, Text, Camera Perspective ✓(코드의 <code>categories[num_pairs // 15]</code>가 이 순서에 의존). <strong>코드는 <code>models = ['ViT-L/14']</code>(OpenAI) 하나만 평가</strong>(L105). 문장 앞에 <code>'a photo of '</code>를 붙임(L52–53, 논문에 없음). 두 텍스트에 대해 <code>logits_per_text.softmax(dim=-1)</code>이 0.5를 넘는 이미지를 고름(L67–74), 점수는 텍스트→이미지 방향 하나. 패턴 이름이 논문과 다름(&quot;Spatial&quot;, &quot;Camera Perspective&quot;)</td>
+<td>부분 일치. 표 1의 나머지 9개 모델(SigLIP, DFN, MetaCLIP, EVA)을 돌리는 코드는 없음. 이슈 #20·#4(외부 보고)가 재현 질문을 올림</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>표 1 재현성</td>
+<td>OpenAI ViT-L-14 224 행: 13.3, 13.3, 20.0, 20.0, 13.3, 53.3, 20.0, 6.7, 13.3 (평균 19.3)</td>
+<td>이슈 #5(2024-02-04, 외부 보고)에서 여러 사용자가 <strong>공식 스크립트 그대로 표 1의 첫 행을 재현하지 못함</strong>(예: 평균 18.5로 방향 6.7, 위치 6.7, 구조 26.7이 다름). 같은 명령을 반복해도 일부 패턴이 달라진다는 보고(2024-03-22)와 항상 낮게 나온다는 보고가 함께 있음</td>
+<td><strong>외부 보고, 우리가 확인하지 않음.</strong> 한 칸 = 1쌍 차이라 3칸 차이는 3쌍이다. CLIP-blind 쌍은 두 이미지 임베딩이 거의 같아 softmax가 0.5 근처에서 갈릴 수 있고, 그 경우 정밀도·장치에 따른 수치 차이로 예측이 바뀔 수 있다는 가설. <strong>측정함(2026-11-27, <code>03</code> §8):</strong> HF 변환 CLIP ViT-L/14로 같은 채점 규칙을 쓴 우리 결과는 평균 <strong>20.0</strong>(27/135쌍, fp32 CPU·MPS 동일)이고 패턴별로 방향 26.7, 존재 13.3, 상태 26.7, 수 6.7, 위치 6.7, 색 40.0, 구조 26.7, 글자 13.3, 시점 20.0입니다. 표 1(19.3, 26쌍)과 패턴 8개가 ±1–2쌍씩 다르고(절대 차 합 11쌍, 순차이 +1쌍), 이슈 #5가 적은 위치 6.7, 구조 26.7은 우리와 같지만 방향(이슈 6.7, 우리 26.7)과 평균(18.5, 20.0)은 다릅니다. 두 문장 중 한쪽이라도 |p−0.5| &lt; 0.01인 쌍은 6, 0.02는 15, 0.05는 27쌍이지만, <strong>fp32에서는 CPU·MPS·재실행 사이에 뒤집힌 쌍이 0</strong>이고(최대 확률 차 3.6e-5 &lt; 최소 여유 1.3e-3) fp16 MPS에서만 1쌍(시점, 0.5015→0.5000) 뒤집혔습니다. 가설의 전제(0.5 근처 쌍이 많다)는 맞지만 장치·정밀도 차이만으로 표 1과의 차이(11쌍)를 설명하지는 못합니다</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>I-MoF 구현</td>
+<td>어댑터 뒤에서 CLIP·DINOv2 토큰을 <strong>공간 순서를 유지해 교대로 배치</strong>(§4.3, 그림 7)</td>
+<td><code>llava_arch.py</code> L232–235: <code>merged_features[0::2] = clip</code>, <code>[1::2] = dino</code>, 토큰 수 2배. 두 어댑터 <code>mm_projector</code>, <code>dino_mm_projector</code>가 따로 있고 <code>builder.py</code>가 MLP 투영기로 만듦. 1단계에서 둘 다 학습(<code>train.py</code> L909–914)</td>
+<td><strong>일치.</strong> 다음 세부는 논문에 없음: DINOv2는 <code>x_prenorm</code>의 패치 토큰(CLS 제외, 마지막 정규화 전)을 쓰고 CLIP은 <code>select_layer=-2</code>(<code>dino_encoder.py</code> L36–44, <code>clip_encoder.py</code> L30–38). DINOv2에도 <strong>CLIP 전처리 이미지 텐서</strong>(CLIP 평균·분산)를 그대로 넣음(<code>llava_arch.py</code> L176–177, 둘 다 같은 <code>images</code>)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>해상도·토큰</td>
+<td>224²·512토큰(표 3 본행), 336²·1152토큰(표 7)</td>
+<td><code>finetune.sh</code>는 <code>openai/clip-vit-large-patch14-336</code>을 지정하므로 **저장소 스크립트가 만드는 모델은 1152토큰 행(표 7)**입니다. 224² 모델(표 3·6의 본행)용 스크립트는 없음. <code>dino_encoder.py</code> L80–87은 <code>hidden_size</code>를 1024, <code>num_patches</code>를 256으로 하드코딩(이슈 #19, 외부 보고: 224 전제)</td>
+<td>표 3·6의 224² 행은 공개 코드로 만들 수 없고 HF <code>MoF_Models</code>(받지 않음)로만 확인 가능. 해상도·토큰 교란(<code>03</code> §6.4)과 이어짐</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>A-MoF 코드</td>
+<td>§4.2, 표 2: α : (1−α) 선형 합</td>
+<td><strong>저장소에 없음.</strong> <code>alpha</code>, <code>ratio</code>, <code>additive</code> 검색 결과 없음. 이슈 #23(2024-07-26, 외부 보고)이 구현 세부(L2 정규화 여부 등)를 물음. 그림 6의 패턴 매핑도 이슈 #3(외부 보고)에서 공개 약속 후 이번 clone에 없음</td>
+<td><strong>차이(코드 부재).</strong> 표 2와 그림 6은 공개물로 재현할 수 없음</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>CLIP-blind 쌍 선별</td>
+<td>§2.1 임계값 0.95, 0.6</td>
+<td><strong>선별 코드·후보 목록·통과 비율 없음.</strong> 이슈 #10(외부 보고): 저자 답변은 &quot;CLIP 이미지 인코더 출력의 코사인&quot;이고 DINO 쪽은 답 없음</td>
+<td>차이(코드 부재). 선별 절차는 논문 서술만 근거</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>LLaVA 포크의 일반성</td>
+<td>표 3·6·7의 기준선 LLaVA(-1.5)</td>
+<td><code>llava_llama.py</code> L76: <code>forward</code>가 <strong>항상</strong> <code>prepare_inputs_labels_for_multimodal_withdino</code>를 호출. 일반 LLaVA(CLIP만) 체크포인트를 이 포크로 돌리면 DINOv2 경로가 필요. 이슈 #8의 사용자는 원래 호출로 되돌려야 했다고 씀. <code>builder.py</code> L148은 DINOv2를 <code>'cuda'</code>로 하드코딩. 미사용 분기에 <code>cur_image_features</code> 미정의(<code>mm_use_im_start_end=True</code>일 때만 도달, 기본값 False)</td>
+<td>기준선은 원 LLaVA 저장소가 필요하고 이 포크는 MoF용. 이슈 #27(2024-12-05, 외부 보고): MoF 13B를 같은 스크립트로 평가한 결과 약 21%(논문 28.0)로 재현 못함, 문항 환경 의존 가능</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>의존성</td>
+<td>-</td>
+<td><code>torch.hub.load('facebookresearch/dinov2','dinov2_vitl14')</code>가 <strong>버전 고정 없이</strong> 내려받음(<code>dino_encoder.py</code> L30). <code>CLIPVisionModel</code>도 DINOv2 타워 안에서 다시 불러 dtype·device 용도로만 씀(L28, 이슈 #24). <code>requirements.txt</code>에 <code>clip</code>(OpenAI) 필요, <code>openai==0.28.0</code>(구 API)</td>
+<td>장기 재현성 문제</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>라이선스</td>
+<td>README는 MIT, &quot;LICENSE 참고&quot;</td>
+<td><strong>루트에 LICENSE 파일이 없음.</strong> GitHub 라이선스 감지 null, <code>LLaVA/LICENSE</code>는 Apache-2.0. HF 데이터 카드는 MIT</td>
+<td>불일치. 데이터 이미지는 ImageNet-1k·LAION-Aesthetics 출처라 재배포 권리가 MIT 표기만으로 보장되지 않음(미확인)</td>
+</tr>
+<tr>
+<td>D16</td>
+<td><strong>정답 오류 의심 2쌍</strong></td>
+<td>-</td>
+<td>HF CSV 기준 99/100, 279/280. 이슈 #30·#14(열림, 외부 보고)가 지적하고, 우리가 <code>data/mmvp/images/</code>를 직접 보니 정답이 서로 바뀐 것으로 보임(<code>03</code> §7). 저장소·데이터에 수정 흔적 없음(CSV 수정일 2024-06-01 이후 같은 내용)</td>
+<td>데이터 오류 가능성. 저자 확인 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 정리</h2>
+<ul>
+<li><strong>우리가 확인한 것:</strong> 데이터 구조(D6), 이미지 크기(224²), 채점 코드의 쌍 규칙(D1), I-MoF 구현의 토큰 교대 배치(D9), 코드에 있는 것과 없는 것(A-MoF, 선별, 패턴 매핑, 표 1의 9개 모델: D7, D11, D12).</li>
+<li><strong>외부 보고로만 있는 것(확인 안 함):</strong> 표 1 첫 행 재현 실패(D8), LLaVA-1.5 프롬프트 민감도(D4), MoF 재현 실패(D13).</li>
+<li>논문의 어떤 핵심 수치도 이 대조로 반박되지는 않았습니다. 다만 <strong>채점의 사람·판정자 단계와 디코딩이 논문에 없고(D2, D3), 표 2와 그림 6을 공개물로 재현할 수 없으며(D11), 표 1과 MoF 모델의 외부 재현 보고가 엇갈립니다(D8, D13).</strong> 인용할 때는 점수의 불확실성(<code>03</code> §2)과 함께 이 단서를 붙입니다.</li>
+</ul>
+<h2>4. 구현 가능성 (이 맥: Apple M4 Pro, 약 24 GiB, MPS, CUDA 없음)</h2>
+<table>
+<thead>
+<tr>
+<th>작업</th>
+<th>판정</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>데이터 구조·이미지 점검, 표·그림 재계산</td>
+<td><strong>완료</strong></td>
+<td><code>analysis/</code>의 스크립트</td>
+</tr>
+<tr>
+<td>MMVP-VLM에 OpenAI CLIP ViT-L/14 평가</td>
+<td>가능(승인 필요)</td>
+<td>가중치 약 0.9 GB 다운로드가 필요하므로 &quot;1 GB 미만 가중치 다운로드는 제안으로 보고&quot; 규칙에 따라 승인 후. 135쌍을 CPU로 수 분. D8 이슈(수치 민감성)를 직접 확인할 수 있음. <strong>2026-11-27에 CLIP ViT-L/14(HF 변환, 승인된 가중치)로 CPU·MPS 측정 완료</strong>(<code>03</code> §8). SigLIP(약 3.5 GB)은 승인되지 않아 하지 않음</td>
+</tr>
+<tr>
+<td>MMVP를 13B MLLM에 돌리기</td>
+<td>불가에 가까움</td>
+<td>13B fp16 약 26 GB로 24 GB를 넘고 4비트도 CUDA 중심 코드. 7B(MoF 아님)는 가중치 약 14 GB와 MPS 포팅이 필요해 별도 제안</td>
+</tr>
+<tr>
+<td>MoF 학습</td>
+<td><strong>불가</strong></td>
+<td>8 × A100, LLaVA 사전학습·지시 튜닝 데이터 수십 GB</td>
+</tr>
+<tr>
+<td>GPT-4 판정</td>
+<td>승인 필요</td>
+<td>LLM API 호출(비용·외부 전송)</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

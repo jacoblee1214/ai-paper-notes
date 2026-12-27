@@ -38,7 +38,7 @@ Yang 등(NeurIPS 2026 메인 트랙)은 gpt-oss-120b로 Omni-MATH-2 4,181문제�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Precise but Uncoupled (arXiv:2607.15388)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검정](analysis/03_analysis.md)

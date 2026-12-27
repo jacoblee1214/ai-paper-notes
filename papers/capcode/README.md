@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법(CapCode, CapReward), 실험, 주장과 근거, 논문이 말하지 않는 것 |
 | `analysis/02_prior_work.md` | 계보, ImpossibleBench와의 설계 비교, 구성 요소의 출처, 자료 표 |
 | `analysis/03_analysis.md` | 정확 검정의 크기·검정력, 표 6·7 재구성, 순위 보존 비용, CapReward 수학, 표 재계산, 데이터 감사 |

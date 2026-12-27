@@ -66,7 +66,7 @@ DSPy에 Optuna를 붙여 정확도와 프롬프트의 시연 토큰 수를 함�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: AI Agents That Matter (arXiv:2407.01502)](analysis/01_paper_analysis.md)
 - [02 계보와 관련 연구](analysis/02_prior_work.md)
 - [03 재계산과 통계 검정](analysis/03_analysis.md)

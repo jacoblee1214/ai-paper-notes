@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 세 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 세 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 주장과 근거, 논문이 적지 않은 것 |
 | `analysis/02_prior_work.md` | 계보, 관련 벤치마크와의 설계 비교, 자료 표 |
 | `analysis/03_analysis.md` | 표와 그림의 정합, 구간·순위 검정, 형제 비교, 사슬 길이, 복잡도 문턱, 환경 강화, 악용 판정의 타당성 |

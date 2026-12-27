@@ -1,0 +1,1652 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OLMo 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>OLMo (arXiv:2402.00838) 분석 리포트</h1>
+<p class="meta">OLMo: Accelerating the Science of Language Models · arXiv:2402.00838 v4 (2024-06-07) · ACL 2024 Long Papers, Best Theme Paper Award (ACL Anthology 2024.acl-long.841, 2026-12-04 확인) · 공식 코드 allenai/OLMo (Apache-2.0, HEAD 090253dac6688f2532509daa7aa2eb5fae50e956, 정적 대조만) · 분석일 2026-12-04 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>구성에서 다시 센 파라미터 수가 HF 메타데이터와 정확히 같습니다</strong>(7B 6,888,095,744, 1B 1,176,764,416). 에너지·탄소 표 6의 8행과 표 3의 평균 11행도 모두 재계산과 일치합니다. 69.78 tCO2eq은 A100 실행 한 줄(104 MWh x 1.1 x 0.610)의 값이고 LUMI 실행은 강도 0으로 가정한 것입니다 (<code>03</code> §1–§3).</li>
+<li><strong>&quot;7B 비교 모델과 비슷하거나 낫다&quot;는 구별 가능한 범위로 줄여야 합니다.</strong> 평균은 Pythia(+6.3)·RPJ-INCITE(+2.6)보다 높고 LLaMA·MPT와는 구별되지 않으며 Falcon·Llama 2에는 -1.1~-1.2(경계, 문항 표본 오차 0.6)입니다. arc_e와 boolq(Llama 2에 -6.8)는 유의하게 낮고 평균 순위는 7개 중 5위입니다 (<code>03</code> §4.1).</li>
+<li><strong>비교 모델 점수가 판마다 바뀌었고 이유가 없습니다.</strong> v1 → v2에서 Llama 2의 arc_e가 57.7 → 69.5, boolq가 73.5 → 80.2로 바뀌어 OLMo-7B(69.3, 전 판 동일)의 평균 순위가 2위에서 5위가 됐습니다. v1 본문의 &quot;9개 중 8개에서 3위 안&quot;은 v1 표로 6개였습니다 (<code>03</code> §5).</li>
+<li><strong>보조 6과제(표 7)로 &quot;합산 기준 앞선다&quot;는 근거가 없습니다.</strong> 평균 차의 |z|는 최대 1.3이고 mrpc(68.4)와 wnli(56.3)는 다수 클래스 비율(68.38, 56.34)과 소수점까지 같습니다 (<code>03</code> §4.3).</li>
+<li><strong>논문 표와 공개 설정이 어긋납니다.</strong> 표 1의 1B &quot;2T&quot;는 설정·카드·Dolma 논문 3곳에서 3.1T이고, 1B는 코사인 스케줄이며(본문은 선형), 7B 설정에는 논문에 없는 초기 1000 스텝 클리핑 10배와 임베딩 감쇠 제외가 있고, 2.46T 실행 설정은 저장소에 없습니다 (<code>04</code> D1–D13).</li>
+<li><strong>어닐링 이득은 평균 +0.28점입니다</strong>(그림 1의 점 판독, 6/8 과제 상승, arc_e -2.5). Paloma는 11개 출처 중 4곳 공동 1위, 3곳 5위로 출처에 따라 순위가 갈리고, 오염 제거는 OLMo만 했습니다 (<code>03</code> §6, §7).</li>
+</ol>
+<h2>검증 범위</h2>
+<ul>
+<li><strong>한 일:</strong> 파라미터·FLOPs·에너지 산술, 표 3·7·6 재계산, 문항 표본 오차 검정(두 가지 분할 시나리오), arXiv 4개 판 비교, PDF 벡터 그림 1·2·4의 점 판독, Dolma 논문·HF 카드와 구성표 대조, 공식 설정 정적 대조(D1–D13).</li>
+<li><strong>하지 않은 일:</strong> 모델 학습·추론, 데이터셋·가중치 다운로드, API 호출, 코드 실행, W&amp;B 내보내기(로그인 필요). 재현 제안은</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: OLMo (arXiv:2402.00838)</h1>
+<p><em>OLMo: Accelerating the Science of Language Models</em> (Groeneveld, Beltagy, Walsh 외 40여 명. Allen Institute for AI, UW, Yale, NYU, CMU). 분석 판은 arXiv v4(2024-06-07, ACL 게재본, 본문 9쪽 + 부록 21쪽 PDF). <strong>ACL 2024 Long Papers, Best Theme Paper Award.</strong> 위치 표기는 v4의 절·표·그림 번호입니다. 판마다 표 번호가 다릅니다(v1의 표 6이 v4의 표 3). 판 간 차이는 03 §4에 있습니다.</p>
+<h2>1. 문제와 기여</h2>
+<p><strong>문제.</strong> 가장 강한 언어 모델은 데이터·구조·학습 세부가 공개되지 않아, 모델의 편향·위험·데이터와 능력의 관계를 과학적으로 연구하기 어렵습니다. 가중치만 내는 개방(Mixtral, LLaMA 계열)이나 부분 개방(Falcon, MPT)은 학습 재현이 안 됩니다(§1).</p>
+<p><strong>기여(§1, §5).</strong></p>
+<ol>
+<li><strong>OLMo-7B, OLMo-7B-Twin-2T, OLMo-1B</strong>: 디코더 전용 Transformer. 가중치와 500개 이상의 중간 체크포인트(1,000 스텝 간격), W&amp;B 학습 로그를 Apache-2.0으로 공개(§5).</li>
+<li><strong>Dolma</strong>(별도 논문, arXiv:2402.00159): 학습 데이터 전체와 데이터 제작·분석 도구. 7B의 학습 순서와 배치 구성을 재구성할 수 있는 도구(§3.3, §5).</li>
+<li><strong>평가 틀</strong>: 다운스트림 8과제(Catwalk, 영점 순위 분류, §2.4, §4.1)와 Paloma 퍼플렉시티(bits per byte, §4.2). 학습 중 1,000 스텝마다 도는 &quot;in-loop&quot; 평가로 설계 결정을 내림(§2.4).</li>
+<li><strong>적응 모델</strong>: Tulu 2 데이터로 SFT와 DPO를 거친 OLMo+SFT, OLMo+SFT+DPO(§2.3, §4.3, 부록 D·E).</li>
+<li><strong>두 하드웨어 계열 검증</strong>: LUMI(AMD MI250X)와 MosaicML(NVIDIA A100)에서 같은 코드로 학습(§3.4), 에너지·탄소 추정(부록 B, 표 6).</li>
+</ol>
+<p>이 논문의 주장 무게는 **&quot;성능이 최고&quot;가 아니라 &quot;재현·분석 가능한 공개의 폭&quot;**입니다. 성능 주장은 &quot;경쟁력 있다&quot;(§4.1)에 그치고, 이 분석의 검증 대상(수치 표)도 대부분 그 주변 주장입니다.</p>
+<h2>2. 모델과 학습 설정</h2>
+<h3>2.1 구조(§2.1, 표 1, 표 5)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>7B</th>
+<th>1B</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>층 수 L, 폭 D, 헤드 H</td>
+<td>32, 4096(표 1에는 &quot;4086&quot;으로 오기), 32</td>
+<td>16, 2048, 16</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>활성화</td>
+<td>SwiGLU, 은닉 11,008(입력 폭 22,016)</td>
+<td>SwiGLU</td>
+<td>§2.1 3번, 각주 2</td>
+</tr>
+<tr>
+<td>정규화</td>
+<td>비모수 LayerNorm(이득·편향 없음)</td>
+<td>같음</td>
+<td>§2.1 2번</td>
+</tr>
+<tr>
+<td>위치</td>
+<td>RoPE</td>
+<td>RoPE</td>
+<td>§2.1 4번</td>
+</tr>
+<tr>
+<td>편향</td>
+<td>없음</td>
+<td>없음</td>
+<td>§2.1 1번</td>
+</tr>
+<tr>
+<td>어휘</td>
+<td>50,280(임베딩 행렬은 50,304)</td>
+<td>같음</td>
+<td>§2.1 5번</td>
+</tr>
+<tr>
+<td>가중치 공유</td>
+<td>안 함</td>
+<td>함</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>어텐션</td>
+<td>full(MHA), 순차 블록</td>
+<td>같음</td>
+<td>표 5</td>
+</tr>
+<tr>
+<td>시퀀스 길이</td>
+<td>2048</td>
+<td>2048</td>
+<td>§3.1, 표 5</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 학습(§3, 표 1, 표 5)</h3>
+<ul>
+<li><strong>옵티마이저</strong>: AdamW, β = (0.9, 0.95), ε = 1e-5, 가중치 감쇠 0.1(표 5). 최대 학습률 7B 3.0e-4, 1B 4.0e-4(표 1).</li>
+<li><strong>스케줄</strong>: 선형 웜업 후 선형 감쇠로 최대의 1/10까지(§3.2, 표 5 최소 3.0e-5). 웜업은 본문이 &quot;모든 크기 5000 스텝(약 21B 토큰)&quot;이라 쓰고 표 1은 1B가 2000 스텝입니다. 기울기 클리핑은 웜업 이후 전역 ℓ2 노름 1.0(§3.2).</li>
+<li><strong>배치</strong>: 전역 약 4M 토큰(2048 인스턴스 × 2048 토큰)(§3.1). 표 5는 7B를 2160 인스턴스로 적음.</li>
+<li><strong>정밀도</strong>: 가중치와 옵티마이저 상태 FP32 보관, 순전파·역전파 bfloat16(FSDP 혼합 정밀도), 소프트맥스 등은 FP32, 기울기 리듀스 FP32(§3.1, 표 5).</li>
+<li><strong>데이터</strong>: Dolma 2T 토큰 표본(§3.3). 문서를 EOS로 이어 붙여 2048 토큰 단위로 자르고 모든 실행에서 같은 순서로 섞음. 7B는 2.46T 토큰까지(표 1), 즉 두 번째 에폭을 조금 시작함(§3.3, 반복의 영향은 Muennighoff 외 2023을 인용해 &quot;무시할 만함&quot;).</li>
+<li><strong>어닐링</strong>: 2.46T 지점에서 1000 스텝 동안 학습률을 0까지 선형 감쇠한 체크포인트를 평가에 사용(§4). 어닐링 이득은 그림 1에서만 보임.</li>
+<li><strong>하드웨어</strong>: LUMI 최대 256노드(노드당 MI250X 4개), MosaicML 27노드(노드당 A100-40GB 8개)(§3.4). &quot;2T 토큰에서 평가 성능이 거의 같았다&quot;고 서술(§3.4)하지만 표나 그림은 없음.</li>
+</ul>
+<h3>2.3 데이터: Dolma(§2.2, 표 2)</h3>
+<table>
+<thead>
+<tr>
+<th>출처</th>
+<th>UTF-8 GB</th>
+<th>문서(백만)</th>
+<th>GPT-NeoX 토큰(십억)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Common Crawl</td>
+<td>9,812</td>
+<td>3,734</td>
+<td>2,180</td>
+</tr>
+<tr>
+<td>GitHub</td>
+<td>1,043</td>
+<td>210</td>
+<td>342</td>
+</tr>
+<tr>
+<td>Reddit</td>
+<td>339</td>
+<td>377</td>
+<td>80</td>
+</tr>
+<tr>
+<td>Semantic Scholar</td>
+<td>268</td>
+<td>38.8</td>
+<td>57</td>
+</tr>
+<tr>
+<td>Project Gutenberg</td>
+<td>20.4</td>
+<td>0.056</td>
+<td>5.2</td>
+</tr>
+<tr>
+<td>Wikipedia</td>
+<td>16.2</td>
+<td>6.2</td>
+<td>3.7</td>
+</tr>
+<tr>
+<td>합계(표 기재)</td>
+<td>11,519</td>
+<td>4,367</td>
+<td>2,668</td>
+</tr>
+</tbody>
+</table>
+<p>파이프라인은 언어 필터 → 품질 필터 → 내용 필터 → 중복 제거 → 출처 혼합 → 토큰화(§2.2). 자세한 내용과 절제 실험은 Dolma 논문에 있다고 위임합니다.</p>
+<h2>3. 평가 설계(§2.4, §4)</h2>
+<ul>
+<li><strong>다운스트림 8과제(표 3)</strong>: arc_challenge, arc_easy, boolq, hellaswag, openbookqa, piqa, sciq, winogrande. 영점, 순위 분류. 정규화는 과제마다 따로 골랐음(arc·openbookqa 무조건부 정규화, hellaswag·piqa·winogrande 토큰당, boolq·sciq 정규화 없음)(§4.1). 비교 모델: StableLM 1.6B, Pythia 1B, TinyLlama 1.1B(1B급)과 Falcon-7B, LLaMA 7B, Llama 2 7B, MPT-7B, Pythia 6.9B, RPJ-INCITE-7B(7B급).</li>
+<li><strong>보조 과제 6개(표 7, 부록 C)</strong>: headqa_en, logiqa, mrpc, qnli, wic, wnli. &quot;학습 중 안정성이 낮아 신호가 제한적&quot;이라고 스스로 밝힘(그림 4).</li>
+<li><strong>Paloma(그림 2, 그림 3)</strong>: 18개 출처 중 공개·비극단·코드 제외 11개 출처의 합산과 출처별 bits per byte. 토크나이저가 다른 모델끼리의 비교를 위해 byte 단위로 정규화. <strong>OLMo-7B만 Paloma로 명시적 오염 제거</strong>(Paloma 평가 문단이 새어 들어간 학습 문서 제거)(§4.2).</li>
+<li><strong>적응 평가(표 4, 표 8)</strong>: MMLU 0-shot, AlpacaEval, ToxiGen, TruthfulQA(+ 표 8의 GSM8k, BBH, TydiQA, Codex-Eval).</li>
+</ul>
+<h2>4. 주요 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장</th>
+<th>위치</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>데이터·코드·체크포인트·로그까지 공개한 &quot;진짜 개방&quot; 모델</td>
+<td>§1, §5</td>
+<td>공개 범위 확인은 04</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>OLMo-7B는 비슷한 크기 공개 모델과 합산 기준 경쟁력 있음</td>
+<td>§4.1, 표 3</td>
+<td>03 §3, §4</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>OLMo-1B는 동급(TinyLlama 등)과 견줄 만함</td>
+<td>표 3</td>
+<td>03 §3</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>마지막 1000 스텝의 학습률 0 감쇠가 대부분의 과제를 올림</td>
+<td>§4.1, 그림 1</td>
+<td>03 §6</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>Paloma 합산에서 경쟁력 있는 적합, C4처럼 웹 중심 출처에서 가장 좋음</td>
+<td>§4.2, 그림 2</td>
+<td>03 §7</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>Wikipedia·S2ORC 같은 큐레이션 출처에서는 표본 효율이 낮음</td>
+<td>§4.2</td>
+<td>03 §7</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>보조 6과제에서 OLMo-7B가 합산 기준 다른 모델을 앞섬</td>
+<td>표 7, 부록 C</td>
+<td>03 §4.3</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>지시 튜닝과 DPO로 MMLU(28.3 → 47.3, 46.2)·TruthfulQA·ToxiGen이 크게 개선</td>
+<td>표 4, 표 8</td>
+<td>03 §9</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>7B 사전학습 에너지 239 MWh, 탄소 69.78 tCO2eq(하한)</td>
+<td>부록 B, 표 6</td>
+<td>03 §2</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>LUMI(AMD)와 A100에서 2T 토큰 시점 성능이 거의 같음</td>
+<td>§3.4</td>
+<td>근거 표 없음(04)</td>
+</tr>
+<tr>
+<td>P11</td>
+<td>모든 중간 체크포인트·학습 순서·배치 구성을 공개해 재구성 가능</td>
+<td>§3.3, §5</td>
+<td>04</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계(논문이 인정한 것, 부록 Limitations)</h2>
+<ul>
+<li>영어 전용 데이터, 독성·개인정보·저작권 텍스트 완전 제거 불가.</li>
+<li>발산·실패한 학습 실행의 기록을 쓰지 않음(분량 제한).</li>
+<li>적응 모델은 Llama용으로 설계된 Tulu 혼합을 그대로 써서 OLMo에 최적화되지 않음.</li>
+<li>평가 벤치마크는 사용자 상호작용을 대표하지 않고 매우 잡음이 큼(&quot;한 줌의 소금과 함께 읽을 것&quot;).</li>
+</ul>
+<p><strong>이 분석이 추가로 본 한계</strong>: 시드 반복이 없고 문항 수·분할이 표에 없음(03 §4), 비교 모델의 점수가 판마다 달라졌고 평가 프로토콜 설명이 없음(03 §5), 표와 본문, 표와 공개 설정 사이의 불일치(04 D, E).</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관계: OLMo (arXiv:2402.00838)</h1>
+<h2>1. 구성 요소의 출처(논문 §2.1, 표 5)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>어디서 왔나</th>
+<th>OLMo의 선택</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>편향 제거</td>
+<td>LLaMA, PaLM</td>
+<td>모든 편향 제거</td>
+<td>안정성 이유(§2.1)</td>
+</tr>
+<tr>
+<td>비모수 LayerNorm</td>
+<td>Ba 외 2016(LayerNorm)</td>
+<td>이득·편향 없는 LayerNorm</td>
+<td>&quot;가장 안전하고 가장 빠름&quot;이라 서술하지만 비교 실험 표는 없음(RMSNorm, 모수 LN과 비교한 값 없음)</td>
+</tr>
+<tr>
+<td>SwiGLU</td>
+<td>Shazeer 2020, PaLM, LLaMA</td>
+<td>은닉 ≈ 8/3 D를 128 배수로 올림(11,008)</td>
+<td>표 5</td>
+</tr>
+<tr>
+<td>RoPE</td>
+<td>Su 외 2021(RoFormer), 이 저장소 <code>roformer/</code></td>
+<td>절대 위치 대체</td>
+<td></td>
+</tr>
+<tr>
+<td>어휘</td>
+<td>GPT-NeoX-20B BPE</td>
+<td>PII 마스킹 토큰을 더해 50,280, 임베딩은 50,304로 패딩</td>
+<td></td>
+</tr>
+<tr>
+<td>옵티마이저</td>
+<td>AdamW(Loshchilov, Hutter)</td>
+<td>β2 0.95, ε 1e-5, 감쇠 0.1</td>
+<td><code>adamw/</code> 분석과 같은 계열</td>
+</tr>
+<tr>
+<td>분산 학습</td>
+<td>ZeRO(Rajbhandari), PyTorch FSDP</td>
+<td>샤딩, bf16 혼합 정밀도</td>
+<td>MosaicML Composer 코드베이스 출발(감사 문구)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>Catwalk(AI2), Paloma(AI2)</td>
+<td>8과제 영점 순위 분류, bits per byte</td>
+<td>같은 팀의 도구</td>
+</tr>
+<tr>
+<td>적응</td>
+<td>Tulu 2(Ivison 외 2023), DPO(Rafailov), UltraFeedback</td>
+<td>SFT 3 에폭, DPO 3 에폭</td>
+<td>부록 D</td>
+</tr>
+<tr>
+<td>반복 데이터</td>
+<td>Muennighoff 외 2023</td>
+<td>2T 표본을 약 1.2 에폭</td>
+<td>이 저장소 <code>data_constrained/</code>(90번)와 연결</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Table 5가 보여 주는 OLMo-7B만의 조합</strong>: LLaMA 2-7B와 같은 폭·층·헤드·SwiGLU이지만 GQA 대신 full attention, RMSNorm 대신 비모수 LN, 코사인 대신 선형 감쇠, 시퀀스 2048(LLaMA 2는 4096)입니다.</p>
+<h2>2. 가까운 대안(공개도 기준)</h2>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>공개한 것</th>
+<th>OLMo가 더한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaMA 1·2</td>
+<td>가중치, 보고서(데이터 구성만)</td>
+<td>데이터 전체, 학습 코드, 중간 체크포인트</td>
+</tr>
+<tr>
+<td>Falcon</td>
+<td>가중치, 데이터 일부(RefinedWeb 부분)</td>
+<td>전체 데이터, 학습 코드</td>
+</tr>
+<tr>
+<td>MPT</td>
+<td>가중치, 데이터 분포(데이터 아님)</td>
+<td>데이터 자체</td>
+</tr>
+<tr>
+<td>Pythia(EleutherAI)</td>
+<td>가중치, 데이터(Pile), 154개 체크포인트, 코드</td>
+<td>더 큰 토큰 수(2.46T 대 0.3T), 오염 제거된 평가</td>
+</tr>
+<tr>
+<td>BLOOM</td>
+<td>가중치, 데이터(ROOTS 일부), 코드</td>
+<td>다국어 대신 영어 단일 언어, 더 큰 토큰 수</td>
+</tr>
+<tr>
+<td>RPJ-INCITE</td>
+<td>가중치, 데이터(RedPajama)</td>
+<td>같은 토큰 수 대 2.5배</td>
+</tr>
+<tr>
+<td>LLM360(Amber, CrystalCoder)</td>
+<td>가중치, 데이터, 체크포인트, 로그</td>
+<td>논문이 가장 가까운 동시기 시도로 인정(§1)</td>
+</tr>
+</tbody>
+</table>
+<p>핵심은 &quot;성능 우위&quot;가 아니라 <strong>공개 항목의 합집합</strong>(데이터 + 코드 + 체크포인트 + 로그 + 평가 도구 + 학습 순서)입니다. 이 폭은 모델 카드가 MOF(Model Openness Framework) 1등급으로 표시하고 있습니다(HF 카드 배지, 직접 검증하지 않음).</p>
+<h2>3. 이 저장소와 이웃 저장소의 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>대상</th>
+<th>위치</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FineWeb (91번)</td>
+<td><code>fineweb/</code></td>
+<td>350B 토큰 비교에서 <strong>Dolma 1.6</strong>을 기준 데이터로 씀. 공개 평가 CSV의 최종 집계에서 FineWeb 49.00 대 Dolma 1.6 48.16(SE 각 0.52, 차이 z 약 1.1, 단일 실행). 즉 FineWeb이 Dolma 대비 +0.8은 문항 표본 오차 안</td>
+</tr>
+<tr>
+<td>DCLM (92번)</td>
+<td><code>dclm/</code></td>
+<td>7B-1x에서 기존 데이터 CORE: C4 34.2, <strong>Dolma 35.0</strong>, RPJ 35.3, RefinedWeb 36.9(표 2). 1B-1x와 7B-1x 사이에서 약한 데이터 4종의 순위가 바뀌고, Dolma는 1B에서 4종 중 최고 → 7B에서 3위. DCLM 표 8의 비교 대상에는 <strong>OLMo-1.7</strong>(2.1T 토큰, CORE 47.0, MMLU 54.0)이 있고 DCLM-Baseline 7B는 MMLU 64%. 이 논문의 OLMo-7B(2.46T, MMLU 28.3 기본 모델)와는 다른 모델</td>
+</tr>
+<tr>
+<td>Data-Constrained Scaling (90번)</td>
+<td><code>data_constrained/</code></td>
+<td>OLMo-7B의 1.23 에폭 반복(2T → 2.46T)은 해당 논문이 &quot;최대 4 에폭은 신규 데이터와 거의 같다&quot;고 한 영역 안. OLMo 논문이 그것을 인용해 &quot;무시할 만하다&quot;고 함(§3.3)</td>
+</tr>
+<tr>
+<td>Curse of Recursion (93번)</td>
+<td><code>curse_of_recursion/</code></td>
+<td>OLMo는 합성 데이터를 사전학습에 넣지 않았다고 주장하지 않고 침묵. Dolma의 웹 부분은 2023-03까지 크롤링이라 LLM 생성 문서의 혼입은 상대적으로 적은 시기(추측, 검증 안 함)</td>
+</tr>
+</tbody>
+</table>
+<h3>3.1 Dolma 분석(데이터 논문, arXiv:2402.00159 v1, 본문 64쪽)</h3>
+<p>이 저장소에 Dolma 폴더는 없어, 이번 분석에서 Dolma 논문과 HF 데이터 카드로 OLMo 논문의 데이터 수치를 맞춰 보았습니다(03 §8).</p>
+<ul>
+<li><strong>구성표 일치</strong>: OLMo 표 2의 GB와 문서 수는 Dolma 표 1(&quot;v1.6 용으로 준비한 원고&quot;)과 완전히 같고, 토큰은 Llama 토크나이저(3,059B) 대신 GPT-NeoX 토크나이저(2,668B)로 바뀐 것입니다. 비는 1.147(출처별 1.11–1.23).</li>
+<li><strong>불일치 둘</strong>: (a) 합계 GB 11,519는 행의 합 11,498.6보다 20.4 큽니다(= Project Gutenberg 크기. Dolma 표 1에도 같은 어긋남). (b) OLMo §4.2의 &quot;Common Crawl 88.8%, 비-CC 11.2%&quot;는 표 2에서 재계산되지 않습니다(GPT-NeoX 토큰 기준 CC 81.7%, 바이트 85.2%, 문서 85.5%). HF 파일 목록으로 센 학습 표본(<code>v1_5-sample</code>)의 CC+C4 파일 비중은 89.3%라 88.8%는 표 2가 아닌 학습 표본의 혼합비로 보입니다.</li>
+<li><strong>&quot;Common Crawl 9,812 GB&quot;는 CC 9,022 + C4 790</strong>입니다(HF 카드 v1.6 표). 표의 &quot;Common Crawl&quot; 행이 C4를 포함합니다.</li>
+<li><strong>버전 문제</strong>: OLMo-7B의 설정 파일 데이터 경로는 <code>olmo-mix/v1_5-sample</code>(443개 파일)이고 HF 카드는 이 표본을 &quot;약 1.9T 토큰&quot;이라 적습니다. 반면 표 2는 v1.6의 통계입니다. 학습 데이터가 v1.5 표본이므로 표 2가 정확히 학습 데이터를 서술하는지는 확인되지 않습니다(04 D13).</li>
+<li><strong>Dolma 논문의 OLMo-1B 결과(표 2)</strong>: 평균 60.3(OLMo 논문 표 3은 60.4, 8개 값 평균 60.36). 같은 값이며 1B는 739,328 스텝(약 3.1T 토큰)으로 학습(Dolma 부록 D.4). OLMo 논문 표 1의 &quot;1B 2T&quot;와 다릅니다(04 D3).</li>
+<li><strong>Dolma의 Paloma 결과</strong>: 1.2B 모델을 150B 토큰으로 각 데이터에서 학습했을 때 Pile, Dolma, RedPajama는 다양한 도메인에 비슷하게 잘 맞고 단일 출처 C4·mC4·RefinedWeb은 평균 퍼플렉시티가 나쁘다고 보고(Dolma §9.2, 그림 5, 읽기만 함). <strong>OLMo 논문의 &quot;Paloma 비교&quot;와 다른 실험입니다.</strong></li>
+</ul>
+<h3>3.2 FineWeb·DCLM이 Dolma를 이긴다는 것의 의미(연결)</h3>
+<ul>
+<li>FineWeb(91번): 350B 토큰, 1.8B 모델에서 Dolma 1.6과의 차이 +0.83(차이 SE 1.13, <code>fineweb/analysis/03</code> V6), 단일 실행.</li>
+<li>DCLM(92번): 7B-1x에서 Dolma 35.0 대 RefinedWeb 36.9(표 2), 단 CORE는 기준선 수정 전(v1) 값(<code>dclm/analysis/03</code> §3).</li>
+<li><strong>이 분석이 보탠 것</strong>: Dolma는 이 두 논문에서 &quot;중간 정도의 공개 데이터&quot;로 놓이고, OLMo-7B의 다운스트림 점수(8과제 평균 69.3, Llama 2 7B 70.5)는 학습 토큰 수가 더 많은(2.46T 대 2T) 상태에서의 결과입니다. 세 평가 묶음(OLMo의 8과제, DCLM의 CORE 22과제, FineWeb의 ablation 과제)은 과제 구성이 달라 OLMo-7B를 DCLM·FineWeb 표에 직접 올리지 못합니다. DCLM 표 8의 OLMo-1.7은 이 논문의 OLMo-7B보다 뒤 버전 모델입니다.</li>
+</ul>
+<h2>4. 이후 문헌(관계만, 초록 수준은 그렇게 표시)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OLMo 2(227번, arXiv:2501.00656, COLM 2025는 reading_list 표기이며 공식 목록 미확인)</td>
+<td>7B·13B를 최대 5T 토큰까지, RMSNorm·QK-norm·재배치 정규화·새 초기화 등 안정화, 후반 고품질 데이터 투입(Dolmino Mix), Tulu 3 후처리. OLMo와의 차이: 정규화 방식과 학습 안정화</td>
+<td><strong>초록 수준</strong>, 앞으로 따로 분석</td>
+</tr>
+<tr>
+<td>OLMo 1.7(HF <code>OLMo-1.7-7B</code>, 2024-04)</td>
+<td>데이터 Dolma 1.7, MMLU 52%(논문 결론의 &quot;24점 향상&quot;)</td>
+<td>모델 카드와 논문 §6 각주</td>
+</tr>
+<tr>
+<td>Pythia(Biderman 외 2023)</td>
+<td>가장 가까운 선행(체크포인트 공개). 오염 제거·토큰 수 규모에서 OLMo가 앞섬</td>
+<td>논문 인용</td>
+</tr>
+<tr>
+<td>Dolma 업데이트(v1.7)</td>
+<td>퍼지 중복 제거, 새 출처</td>
+<td>HF 카드</td>
+</tr>
+<tr>
+<td>이 묶음의 보충 논문</td>
+<td>270(학습률 감쇠·커리큘럼), 271(A Bitter Lesson for Data Filtering), 272(멀티모달 혼합 법칙), 273(Smooth Scaling Laws Hide Stepwise Token Learning), 274(합성 데이터 검증), Data Mixing Laws, Observational Scaling Laws, Nemotron-CC</td>
+<td><strong>초록 수준 관계만</strong>: 270은 OLMo의 마지막 1000 스텝 어닐링(그림 1)과 같은 주제</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표(2026-12-04, <code>gh api</code>와 HF API)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>allenai/OLMo</code>(훈련 코드)</td>
+<td>Apache-2.0</td>
+<td>6,765</td>
+<td>2025-11-24</td>
+<td>HEAD <code>090253dac6688f2532509daa7aa2eb5fae50e956</code>. 논문 시점 설정은 <code>configs/official-0724/OLMo-7B.yaml</code>, <code>OLMo-1B.yaml</code></td>
+</tr>
+<tr>
+<td><code>allenai/dolma</code>(데이터 도구)</td>
+<td>Apache-2.0</td>
+<td>1,570</td>
+<td>2026-08-24</td>
+<td>데이터셋 자체는 ODC-BY(2024-04 변경, HF 카드)</td>
+</tr>
+<tr>
+<td><code>allenai/catwalk</code>(평가)</td>
+<td>Apache-2.0</td>
+<td>155</td>
+<td>2024-05-18</td>
+<td>이 논문의 표 3 평가 도구. 이 맥에서 읽기만 안 함</td>
+</tr>
+<tr>
+<td><code>allenai/olmo-eval</code></td>
+<td>Apache-2.0</td>
+<td>80</td>
+<td>2026-12-04</td>
+<td>후속 평가 도구</td>
+</tr>
+<tr>
+<td><code>allenai/OLMo-core</code></td>
+<td>Apache-2.0</td>
+<td>1,849</td>
+<td>2026-12-03</td>
+<td>후속 학습 코드</td>
+</tr>
+<tr>
+<td><code>allenai/open-instruct</code></td>
+<td>Apache-2.0</td>
+<td>3,959</td>
+<td>2026-12-04</td>
+<td>적응 학습</td>
+</tr>
+<tr>
+<td>HF <code>allenai/OLMo-7B</code>, <code>OLMo-1B</code>, <code>OLMo-7B-Twin-2T</code></td>
+<td>Apache-2.0</td>
+<td></td>
+<td>2024-01-09 생성</td>
+<td>safetensors 6,888,095,744, 1,176,764,416, 6,888,095,744 파라미터(메타데이터)</td>
+</tr>
+<tr>
+<td>HF <code>allenai/dolma</code></td>
+<td>ODC-BY</td>
+<td>1,059 좋아요</td>
+<td>2024-04-17</td>
+<td>v1, v1.5, v1.5-sample, v1.6, v1.6-sample, v1.7</td>
+</tr>
+<tr>
+<td>W&amp;B 학습 로그</td>
+<td></td>
+<td></td>
+<td></td>
+<td>모델 카드 링크 <code>wandb.ai/ai2-llm/OLMo-7B/reports/...</code>. 로그인 없이 내보내기 불가라 받지 못함(04)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검증: OLMo (arXiv:2402.00838)</h1>
+<p>이 맥에서 하는 가벼운 계산판입니다. 모든 재계산은 <code>analysis/run_checks.py</code>(결과 <code>results.json</code>)와 <code>analysis/extract_fig_points.py</code>(PDF 벡터 그림 1·2·4에서 점 읽기, <code>fig_points.json</code>)에 있고, 저장소 루트에서 <code>OMP_NUM_THREADS=1 tools/memguard.sh 1024 python3 -I olmo/analysis/run_checks.py</code>로 수 초에 돕니다(메모리 최대 13 MB). <strong>모델 학습·추론, 데이터셋·가중치 다운로드, API 호출은 하지 않았습니다.</strong> 받은 것은 논문 PDF 4개 판, HF 모델 카드·config.json·revisions.txt(각 수 KB), HF datasets-server 메타데이터(분할 크기·라벨 빈도), 공식 코드 clone(<code>repo/</code>)입니다.</p>
+<h2>요약</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>검증</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>파라미터 수</td>
+<td>구성에서 다시 센 7B 6,888,095,744, 1B 1,176,764,416이 HF 메타데이터와 <strong>정확히 일치</strong>. &quot;1B&quot;는 실제 1.18B</td>
+</tr>
+<tr>
+<td>V1</td>
+<td>계산량(6ND)</td>
+<td>7B 2.46T 토큰 1.02e23 FLOPs, Twin 2T 8.27e22. 1B는 표 1의 2T가 아니라 설정·카드상 3.1T라면 2.19e22(+55%)</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>에너지·탄소(표 6)</td>
+<td>8행 모두 반올림 안에서 일치. 69.78 tCO2eq은 A100 실행 104 MWh x 1.1 x 0.610. 239 MWh는 PUE 적용 전 합</td>
+</tr>
+<tr>
+<td>V3</td>
+<td>표 3 평균</td>
+<td>11행 모두 최대 오차 0.04. OLMo-7B 평균 순위는 7B 7개 중 5위</td>
+</tr>
+<tr>
+<td>V4</td>
+<td>문항 표본 오차 검정</td>
+<td>&quot;비슷하거나 낫다&quot;는 Pythia·RPJ에는 낫고, LLaMA·MPT와 구별 불가, Falcon·Llama 2에는 평균 -1.1~-1.2(경계). arc_e와 boolq는 유의하게 낮음</td>
+</tr>
+<tr>
+<td>V4</td>
+<td>보조 6과제(표 7)</td>
+<td>&quot;합산 기준 앞선다&quot;는 근거 없음(평균 차의</td>
+</tr>
+<tr>
+<td>V5</td>
+<td>판 간 차이</td>
+<td>v1 → v4에서 OLMo-7B 행은 그대로이고 Llama 2·LLaMA 행이 올라 OLMo-7B 평균 순위가 2위 → 5위. v1 본문의 &quot;9개 중 8개에서 3위 안&quot;은 v1 표로 6개</td>
+</tr>
+<tr>
+<td>V6</td>
+<td>학습 곡선(그림 1·4)</td>
+<td>그림 1 마지막 점이 표 3과 0.16 +-0.10점 안에서 일치. 어닐링 이득은 8과제 평균 +0.28이고 2과제는 하락</td>
+</tr>
+<tr>
+<td>V7</td>
+<td>Paloma(그림 2)</td>
+<td>11개 출처 중 OLMo-7B는 4곳 공동 1위, 3곳 5위. 출처별 순위 일치도 Kendall W 0.51</td>
+</tr>
+<tr>
+<td>V8</td>
+<td>Dolma 구성표</td>
+<td>총합 GB 20.4 어긋남, &quot;CC 88.8%&quot;는 표 2에서 재계산 안 됨(81.7–85.5%), 표는 v1.6 통계</td>
+</tr>
+<tr>
+<td>V9</td>
+<td>적응 평가</td>
+<td>MMLU 기본 28.3은 무작위(25)보다 8.7 SE 위. SFT와 SFT+DPO의 MMLU 차 1.1점은 z 1.85</td>
+</tr>
+<tr>
+<td>V10</td>
+<td>설정 대조</td>
+<td>04 D1–D13</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 파라미터 수와 계산량 (V1)</h2>
+<p>층 하나의 파라미터는 어텐션 <code>att_proj</code>(D→3D)와 <code>attn_out</code>(D→D)으로 4D², MLP는 <code>ff_proj</code>(D→mlp_hidden)와 <code>ff_out</code>(mlp_hidden/2 → D)로 3·D·(mlp_hidden/2)이고 편향과 LN 파라미터는 없습니다(<code>repo/olmo/model.py</code>, 설정의 <code>include_bias: false</code>, <code>layer_norm_with_affine: false</code>).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>7B</th>
+<th>1B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D, L, mlp_hidden(입력 폭)</td>
+<td>4096, 32, 22016(→ 11008)</td>
+<td>2048, 16, 16384(→ 8192, <code>mlp_ratio: 8</code>)</td>
+</tr>
+<tr>
+<td>한 층</td>
+<td>202,375,168</td>
+<td>67,108,864</td>
+</tr>
+<tr>
+<td>비임베딩 합</td>
+<td>6,476,005,376</td>
+<td>1,073,741,824</td>
+</tr>
+<tr>
+<td>임베딩(50,304 x D)</td>
+<td>206,045,184(입출력 분리라 x2)</td>
+<td>103,022,592(가중치 공유라 x1)</td>
+</tr>
+<tr>
+<td><strong>합계</strong></td>
+<td><strong>6,888,095,744</strong></td>
+<td><strong>1,176,764,416</strong></td>
+</tr>
+<tr>
+<td>HF safetensors 메타데이터</td>
+<td>6,888,095,744(일치)</td>
+<td>1,176,764,416(일치)</td>
+</tr>
+</tbody>
+</table>
+<p>1B의 MLP 확장 비율은 4(8192/2048)라 7B의 8/3 규칙과 다릅니다. 논문 표 5는 7B만 비교합니다.</p>
+<p><strong>토큰 수와 배치.</strong> 리비전 이름 <code>step556000-tokens2460B</code>는 스텝당 4,424,460 토큰(= 2160 인스턴스 x 2048)입니다. Twin(<code>step443000-tokens1858B</code>)과 1B(<code>step738020-tokens3095B</code>)는 스텝당 4.194M 토큰(= 2048 x 2048)입니다. 즉 표 5의 &quot;배치 2160&quot;은 LUMI 7B 주 실행에만 맞고, 저장소 설정(2048)은 Twin·1B 값입니다(04 D5).</p>
+<p><strong>학습 FLOPs</strong>(<code>C = 6·N·D</code>, 변형은 비임베딩 N만, 또는 출력층 6·V·D와 어텐션 12·L·D·S를 더한 값):</p>
+<table>
+<thead>
+<tr>
+<th>실행</th>
+<th>토큰</th>
+<th>6·N_total·D</th>
+<th>6·N_nonemb·D</th>
+<th>완전식</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OLMo-7B 주 실행(LUMI)</td>
+<td>2.46T</td>
+<td>1.017e23</td>
+<td>9.56e22</td>
+<td>1.066e23</td>
+</tr>
+<tr>
+<td>OLMo-7B-Twin-2T</td>
+<td>2.0T</td>
+<td>8.27e22</td>
+<td>7.77e22</td>
+<td>8.66e22</td>
+</tr>
+<tr>
+<td>OLMo-1B(표 1의 2T)</td>
+<td>2.0T</td>
+<td>1.41e22</td>
+<td>1.29e22</td>
+<td>1.57e22</td>
+</tr>
+<tr>
+<td>OLMo-1B(리비전 끝 3.095T)</td>
+<td>3.095T</td>
+<td>2.19e22</td>
+<td>1.99e22</td>
+<td>2.43e22</td>
+</tr>
+</tbody>
+</table>
+<p>7B 주 실행의 에폭은 2.464T / 2T = 1.23입니다(표본을 2T로 보면. HF 카드는 표본이 약 1.9T라 1.30). 1B는 3.095T라면 표본 기준 1.5 에폭 이상이거나, 1B가 표본이 아닌 v1.5 전체(약 3T)에서 학습했을 가능성이 있습니다(HF 카드와 Dolma 부록 D.4는 &quot;3T&quot;라 적었고 설정 파일의 데이터 경로 249개 파일은 어느 쪽인지 알려 주지 않음). 표 1의 &quot;1B 2T&quot;가 틀린 값이라는 점은 설정 파일(max_duration 739,328 스텝 = 3.10T), HF 카드, Dolma 논문 3곳이 일치해 확실합니다(04 D3).</p>
+<h2>2. 에너지와 탄소 (V2, 부록 B, 표 6)</h2>
+<p>식: 탄소(t) = 전력(MWh) x PUE x 탄소 강도(kg/kWh). 1 MWh x 1 kg/kWh = 1 t이라 단위가 바로 t입니다. 표 6의 8행을 모두 다시 계산하면 반올림 안에서 맞습니다.</p>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>MWh</th>
+<th>PUE</th>
+<th>강도</th>
+<th>표</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gopher-280B</td>
+<td>1,066</td>
+<td>1.08</td>
+<td>0.330</td>
+<td>380</td>
+<td>379.9</td>
+</tr>
+<tr>
+<td>BLOOM-176B</td>
+<td>433</td>
+<td>1.2</td>
+<td>0.057</td>
+<td>30</td>
+<td>29.6</td>
+</tr>
+<tr>
+<td>OPT-175B</td>
+<td>324</td>
+<td>1.1</td>
+<td>0.231</td>
+<td>82</td>
+<td>82.3</td>
+</tr>
+<tr>
+<td>T5-11B</td>
+<td>77</td>
+<td>1.12</td>
+<td>0.545</td>
+<td>47</td>
+<td>47.0</td>
+</tr>
+<tr>
+<td>LLaMA-7B</td>
+<td>33</td>
+<td>1.1</td>
+<td>0.385</td>
+<td>14</td>
+<td>14.0</td>
+</tr>
+<tr>
+<td>LLaMA2-7B</td>
+<td>74</td>
+<td>1.1</td>
+<td>0.385</td>
+<td>31</td>
+<td>31.3</td>
+</tr>
+<tr>
+<td>OLMo-7B(MI250X, LUMI)</td>
+<td>135</td>
+<td>1.1</td>
+<td>0.000</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>OLMo-7B(A100-40GB)</td>
+<td>104</td>
+<td>1.1</td>
+<td>0.610</td>
+<td>70</td>
+<td>69.78</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>부록 B의 총 배출량 69.78 tCO2eq은 A100 실행 한 줄의 값</strong>입니다(104 x 1.1 x 0.610 = 69.78). LUMI 실행(135 MWh)은 탄소 강도 0으로 가정해 합산에서 0입니다. 본문 각주의 대안(수력 0.024)은 135 x 1.1 x 0.024 = 3.56 tCO2eq로, 논문의 3.54와 0.6% 차이입니다(135가 반올림값이라 설명됨: 논문 값은 147.5 MWh = 134.1 x 1.1에 해당).</li>
+<li>&quot;239 MWh&quot;는 135 + 104이고 <strong>PUE를 곱하기 전</strong> 합입니다. PUE 1.1을 적용하면 262.9 MWh입니다. 본문 문장(&quot;PUE를 곱한 뒤 239 MWh를 소비&quot;)은 순서가 모호합니다.</li>
+<li><strong>효율 가늠</strong>(6N 기준, 노드 전체 측정 전력): A100 실행 0.221 TFLOP/J(2T 토큰, 토큰당 52 Wh/M), MI250X 실행 0.209(2.46T, 54.9 Wh/M). 비교용으로 LLaMA-7B 0.340, LLaMA 2-7B 0.304(Wh/M 33, 37). 후자 둘은 GPU 시간 x 400 W(TDP 가정) 값이라 측정이 아닙니다. A100 TDP 400 W, 312 TFLOP/s 기준 단순 최대 0.78 TFLOP/J와 비교하면 OLMo의 노드 측정 효율은 최대의 약 28%(MFU와 노드 오버헤드가 섞인 값, 가늠일 뿐). <strong>두 하드웨어 실행의 토큰당 에너지가 거의 같다는 점(52 대 55 Wh/M)은 §3.4의 &quot;같은 코드로 두 플랫폼&quot; 주장과 모순되지 않습니다.</strong></li>
+<li>한계(논문도 인정): 제조·폐기·냉각 외 배출, 디버깅·튜닝·중단 시간 제외라 하한입니다. LUMI 0은 &quot;공식 LUMI 자료&quot;라는 가정이며 이 분석은 그 자료를 보지 못했습니다.</li>
+</ul>
+<h2>3. 표 3 평균 재계산과 순위 (V3)</h2>
+<p>표 3의 11개 행(1B 4, 7B 7)의 평균을 8개 값에서 다시 계산한 결과 <strong>최대 오차 0.04</strong>(Falcon-7B -0.038 등)로 모두 일치합니다. 표 7(보조 6과제)도 7행 모두 0.05 안에서 일치합니다.</p>
+<p>7B급 7개 모델 중 OLMo-7B의 순위(높을수록 좋음, 동점 불고려):</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>arc_c</th>
+<th>arc_e</th>
+<th>boolq</th>
+<th>hellaswag</th>
+<th>obqa</th>
+<th>piqa</th>
+<th>sciq</th>
+<th>winogrande</th>
+<th>평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>순위</td>
+<td>1(Llama 2와 동점)</td>
+<td>6</td>
+<td>5</td>
+<td>3</td>
+<td>3</td>
+<td>2</td>
+<td>4</td>
+<td>5</td>
+<td><strong>5</strong></td>
+</tr>
+</tbody>
+</table>
+<p>3위 안은 8과제 중 4개입니다. 평균 69.3은 Llama 2(70.5), Falcon(70.3), MPT(69.8), LLaMA(69.6) 아래이고 RPJ-INCITE(66.6), Pythia(63.0) 위입니다. 1B급에서 OLMo-1B 60.4는 StableLM 1.6B(66.5) 아래, TinyLlama(59.4)와 Pythia 1B(54.5) 위입니다(StableLM은 더 큼).</p>
+<p><strong>평균은 서로 다른 난이도 과제의 단순 평균</strong>입니다. 중심화(무작위 기준선을 0, 만점을 100으로, boolq는 다수 클래스 62.2%를 기준)한 8과제 평균은 Llama 2 52.9, Falcon 51.9, MPT 51.1, LLaMA 51.1, OLMo-7B 50.2, RPJ 45.4, Pythia 39.1입니다(순서는 같음). OLMo-1B는 35.1, TinyLlama 34.3, StableLM 1.6B 46.4, Pythia 1B 26.6.</p>
+<h2>4. 문항 표본 오차와 검정 (V4)</h2>
+<p><strong>문항 수</strong>(HF datasets-server <code>size</code> 조회, 2026-12-04): arc_challenge 검증 299/테스트 1,172, arc_easy 570/2,376, boolq 검증 3,270, hellaswag 검증 10,042, openbookqa 500/500, sciq 1,000/1,000, winogrande_xl 검증 1,267, piqa 검증 1,838(조회 실패, 공개 통계값). <strong>논문은 어느 분할로 평가했는지 쓰지 않았습니다.</strong> 저장소의 in-loop 평가는 모든 과제의 <code>split=&quot;validation&quot;</code>이 기본이지만 표 3은 별도의 Catwalk 오프라인 평가라 확인되지 않습니다. 그래서 시나리오 A(ARC·OBQA·SciQ는 테스트 분할)와 B(검증 분할, ARC가 작음)를 모두 계산했습니다. 결론이 둘에서 같은 곳만 아래에 &quot;견고&quot;라고 썼습니다.</p>
+<p><strong>방법</strong>: 과제별 정확도 차의 SE = sqrt(p1(1-p1)/n + p2(1-p2)/n)(같은 문항에 대한 두 모델의 상관을 모르므로 비쌍 가정 = 보수적. 상관 0.5를 가정하면 SE가 x0.71). 8과제 평균의 SE는 과제 독립 가정으로 합성. 과제 8개에 Holm 보정.</p>
+<p>OLMo-7B 정확도의 단일 과제 SE(A / B): arc_c 1.46 / 2.89, arc_e 0.98 / 1.99, boolq 0.77, hellaswag 0.42, obqa 2.24, piqa 0.96, sciq 0.76, winogrande 1.31.</p>
+<h3>4.1 표 3, OLMo-7B 대 각 7B 모델 (시나리오 A, 비쌍)</h3>
+<table>
+<thead>
+<tr>
+<th>상대</th>
+<th>평균 차</th>
+<th>SE</th>
+<th>z</th>
+<th>Holm 보정 후 유의한 과제(차이)</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Falcon-7B</td>
+<td>-1.06</td>
+<td>0.61</td>
+<td>-1.7</td>
+<td>arc_e(-5.0)</td>
+<td>평균은 경계(상관 0.5면 z -2.5). arc_e만 확실히 낮음</td>
+</tr>
+<tr>
+<td>LLaMA 7B</td>
+<td>-0.32</td>
+<td>0.61</td>
+<td>-0.5</td>
+<td>없음</td>
+<td>구별 불가</td>
+</tr>
+<tr>
+<td>Llama 2 7B</td>
+<td>-1.22</td>
+<td>0.61</td>
+<td>-2.0</td>
+<td>arc_e(-4.1), boolq(-6.8)</td>
+<td>평균 경계(z -2.0, 상관 0.5면 -2.8). boolq는 z -6.5로 확실히 낮음</td>
+</tr>
+<tr>
+<td>MPT-7B</td>
+<td>-0.51</td>
+<td>0.61</td>
+<td>-0.8</td>
+<td>arc_e(-5.1)</td>
+<td>평균은 구별 불가, arc_e는 확실히 낮음</td>
+</tr>
+<tr>
+<td>Pythia 6.9B</td>
+<td>+6.26</td>
+<td>0.62</td>
+<td>+10.1</td>
+<td>boolq, hellaswag, winogrande</td>
+<td>확실히 높음</td>
+</tr>
+<tr>
+<td>RPJ-INCITE-7B</td>
+<td>+2.64</td>
+<td>0.62</td>
+<td>+4.3</td>
+<td>arc_c(+5.7), boolq(+4.8), hellaswag(+6.1)</td>
+<td>확실히 높음</td>
+</tr>
+</tbody>
+</table>
+<p>시나리오 B(ARC가 작은 검증 분할)에서는 Falcon과 MPT의 arc_e 하락이 z -1.8로 줄어 Holm 후 유의하지 않고, Llama 2와의 평균 차는 z -1.5입니다. 견고한 것: <strong>(i) Pythia 6.9B, RPJ-INCITE보다 평균이 높다(두 시나리오 모두 z 3 이상). (ii) boolq에서 Llama 2에 6.8점 뒤진다(z -6.5, 분할 영향 없음). (iii) LLaMA 7B, MPT와는 평균이 구별되지 않는다.</strong> 견고하지 않은 것: Falcon·Llama 2에 대한 평균 열세(-1.1~-1.2)가 유의한지, arc_e 열세의 크기.</p>
+<p><strong>&quot;OLMo-7B가 비슷하거나 낫다&quot;(§4.1)를 과제별로 읽으면</strong>: Llama 2 7B 대비 8과제 중 6과제는 구별되지 않고(OLMo가 높은 obqa +2.0, piqa +1.7도 유의하지 않음) arc_e와 boolq 2과제가 유의하게 낮으며, 유의하게 높은 과제는 없고, 평균은 -1.2입니다. &quot;경쟁력 있다&quot;는 서술에는 맞고 &quot;앞선다&quot;는 서술이면 틀립니다. 논문 본문은 &quot;competitive&quot;에 그칩니다.</p>
+<p><img src="figures/own_task_diffs.png" alt="own_task_diffs.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 3의 과제별 차이와 95% 구간(문항 표본 오차만, 비쌍 가정).</p>
+<h3>4.2 1B급 (시나리오 A, 비쌍)</h3>
+<table>
+<thead>
+<tr>
+<th>OLMo-1B 대</th>
+<th>평균 차</th>
+<th>z</th>
+<th>유의한 과제</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>StableLM 1.6B</td>
+<td>-6.1</td>
+<td>-9.8</td>
+<td>거의 모두(더 큰 모델이라 논문이 이미 구분)</td>
+</tr>
+<tr>
+<td>Pythia 1B</td>
+<td>+5.9</td>
+<td>+9.2</td>
+<td>hellaswag(+17.8), arc_e(+7.9), obqa, piqa, winogrande</td>
+</tr>
+<tr>
+<td>TinyLlama 1.1B</td>
+<td>+0.9</td>
+<td>+1.5</td>
+<td>hellaswag +3.8, arc_e +4.9는 높고 boolq -3.9는 낮음. <strong>평균은 구별 불가</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>boolq의 다수 클래스 기준선은 62.2%</strong>(검증 2,033/3,270)인데 OLMo-1B 60.7, Pythia 1B 61.8, Pythia 6.9B 61.1이 모두 그 아래입니다. 이 모델들의 boolq는 정보가 없고 평균을 끌어내리기만 합니다.</p>
+<h3>4.3 표 7(보조 6과제): &quot;합산 기준 다른 모델을 앞선다&quot;(부록 C)</h3>
+<p>OLMo-7B 평균 47.5는 RPJ-INCITE 47.3, Falcon 45.4, Pythia 45.6, MPT 46.0, LLaMA 46.4, Llama 2 46.5보다 높습니다. 문항 수(headqa_en 2,742[공개 통계, 조회 실패], logiqa 651[같음], mrpc 408, qnli 5,463, wic 638, wnli 71)로 평균 차의 SE는 1.6이라 <strong>모든 상대에서 |z| &lt;= 1.3</strong>(Falcon 1.26, RPJ 0.07)입니다. 앞선다는 서술은 근거가 없고 논문 스스로 &quot;신호가 제한적&quot;이라 한 것과 같습니다.</p>
+<p>과제별로 보면 <strong>기준선 근처</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>다수 클래스 기준선</th>
+<th>OLMo-7B</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>mrpc</td>
+<td>68.38(검증 279/408)</td>
+<td>68.4</td>
+<td>소수점까지 일치. 7B 모델 7개 중 6개가 이 값 이하</td>
+</tr>
+<tr>
+<td>wnli</td>
+<td>56.34(40/71)</td>
+<td>56.3</td>
+<td>소수점까지 일치. n=71이라 SE 5.9</td>
+</tr>
+<tr>
+<td>wic</td>
+<td>50.0(319/638)</td>
+<td>50.2</td>
+<td>무작위</td>
+</tr>
+<tr>
+<td>qnli</td>
+<td>50.54(2761/5463)</td>
+<td>49.1</td>
+<td>무작위</td>
+</tr>
+<tr>
+<td>headqa_en, logiqa</td>
+<td></td>
+<td>37.3, 23.4</td>
+<td>4지선다 25%보다 headqa 높음, logiqa 낮음</td>
+</tr>
+</tbody>
+</table>
+<p>그림 4의 OLMo mrpc 곡선은 792B 토큰 이후 68.9로 완전히 평평합니다(§6). 모델이 한 라벨만 내는 상태입니다(부록 C가 설명한 &quot;단일 라벨 예측&quot; 현상).</p>
+<h2>5. 판 간 차이와 비교의 공정성 (V5)</h2>
+<p>arXiv 4개 판을 받아 표 3 계열을 비교했습니다(v1 2024-02-01, v2 02-07, v3 02-28, v4 06-07).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>v1 표 6</th>
+<th>v2</th>
+<th>v3·v4 표 3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>과제 수</td>
+<td>9개(copa 포함)</td>
+<td>9개</td>
+<td>8개(copa 제외)</td>
+</tr>
+<tr>
+<td>OLMo-7B 행</td>
+<td>같음(8과제 평균 69.28)</td>
+<td>같음</td>
+<td>같음(69.3)</td>
+</tr>
+<tr>
+<td>Llama 2 7B arc_c / arc_e / boolq</td>
+<td>39.8 / 57.7 / 73.5</td>
+<td><strong>48.5 / 69.5 / 80.2</strong></td>
+<td>같음</td>
+</tr>
+<tr>
+<td>Llama 2 7B sciq / winogrande</td>
+<td>90.8 / 67.3</td>
+<td>94.5 / 69.4</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>LLaMA 7B arc_e / boolq</td>
+<td>57.0 / 73.1</td>
+<td>67.9 / 75.4</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>7B 평균 순위(OLMo-7B)</td>
+<td>2위(71.6, Falcon 72.1)</td>
+<td>4위(Llama 2 72.2, Falcon 72.1, LLaMA 72.0 위)</td>
+<td>5위(69.3)</td>
+</tr>
+<tr>
+<td>Llama 2 7B 8과제 평균</td>
+<td>66.05</td>
+<td></td>
+<td>70.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>OLMo-7B의 점수는 전 판에서 같고, 기준 모델 점수만 바뀌어 순위가 바뀌었습니다.</strong> v2(5일 뒤)가 LLaMA 7B와 Llama 2 두 행을, 보조 과제 표의 같은 두 행도 함께 바꿨고(Llama 2 logiqa 22.7 → 26.1, wnli 49.3 → 45.1 등), v3는 copa를 빼고 Pythia 행(arc_c 44.2 → 44.1)을 고쳤습니다. <strong>이유는 논문 어디에도 적혀 있지 않습니다.</strong> v1의 Llama 2 값(boolq 73.5 등)은 OLMo의 같은 평가 프로토콜 결과로 보이지만 바뀐 값(boolq 80.2)이 어떤 프로토콜로 나왔는지 알 수 없습니다. <strong>그림 <code>own_version_changes.png</code></strong>.</li>
+<li>한 평가 프로토콜 안의 <strong>프로토콜 민감도가 큽니다</strong>: 같은 모델의 arc_e가 57.7 → 69.5(+11.8), boolq 73.5 → 80.2(+6.7). OLMo와 기준 모델을 같은 프로토콜로 평가했다는 보장이 이 표에는 없습니다.</li>
+<li>**v1 본문의 주장 &quot;단독 1위 2과제, 9개 중 8개에서 3위 안&quot;**을 v1 표로 점검하면 단독 1위는 arc_c와 copa로 맞고, 3위 안은 6과제(arc_e, boolq, winogrande이 4위)입니다. 8/9가 아닙니다. v4 본문은 이 문장을 없애고 &quot;competitive&quot;로 바꿨고 v4 표로는 3위 안 4/8입니다.</li>
+<li>v1 그림 1 설명은 &quot;마지막 1000 스텝 감쇠의 이득이 9개 중 7개 과제에서&quot;였고 v4는 &quot;대부분&quot;으로 완화됐습니다(§6에서 6/8).</li>
+<li>v1의 &quot;65B 버전이 곧 나온다&quot;, 4종의 7B 변형 문장(§1 &quot;four variants ... different architectures, optimizers, and hardware&quot;)은 v4에도 남아 있으나 §5와 HF 카드는 7B와 7B-Twin-2T 2종만 열거합니다(04 E10).</li>
+</ul>
+<p><strong>학습 토큰 수 차이(공정성).</strong> 그림 2의 마커 x 위치에서 읽은 학습 토큰: Falcon 1.5T, Llama 2 2T, MPT 1T, LLaMA 1T, Pythia 0.3T, RPJ-INCITE 1T, OLMo 2.5T(표 3 체크포인트는 2.46T). 6ND 계산량(공개 파라미터 수 기준 ZFLOPs): OLMo 101.8, Llama 2 80.9, Falcon 65.0, RPJ 41.2, LLaMA 40.4, MPT 39.9, Pythia 12.3. <strong>OLMo-7B는 7개 중 계산량이 최대이고, 표 3에서 계산량이 절반 이하인 LLaMA·MPT와 구별되지 않습니다.</strong></p>
+<p>6개 기준 모델의 8과제 평균 대 log10(토큰) 선형 적합: 기울기 +9.6점/자릿수, r = 0.91(n=6, p=0.012), Spearman 0.94. 이 추세는 OLMo-7B(2.5T)에서 72.2를 예측하지만 실제 69.3(<strong>잔차 -2.9</strong>, 95% 예측 구간 +-4.8이라 구간 안). 모델마다 데이터·구조가 달라 n=6 적합은 기술 용도로만 쓰입니다. 그림 <code>own_tokens_score.png</code>. 읽을 점: OLMo는 같은 토큰 효율(점수 대 토큰)에서 약한 편이지만 &quot;공개 재현 가능한 기준&quot;으로 쓴다면 이것이 중요하지 않을 수 있습니다.</p>
+<p><img src="figures/own_version_changes.png" alt="own_version_changes.png" /></p>
+<p class="cap">그래프: 우리가 그린 arXiv v1 대 v3·v4의 Llama 2와 LLaMA 과제별 값(OLMo-7B 행은 변하지 않음).</p>
+<p><img src="figures/own_tokens_score.png" alt="own_tokens_score.png" /></p>
+<p class="cap">그래프: 우리가 그린 학습 토큰 수 대 8과제 평균(그림 2 마커 위치에서 읽은 토큰 수).</p>
+<h2>6. 학습 중 곡선(그림 1, 그림 4) (V6)</h2>
+<p>그림 1과 4는 PDF 벡터이고, 곡선당 점이 <strong>8개뿐</strong>입니다(약 465, 792, 1000, 1491, 1823, 2340, 2460, 2464B 토큰). 논문이 말한 &quot;1000 스텝마다 평가&quot;의 전체가 아니라 일부이며 W&amp;B 로그는 로그인 없이 내보낼 수 없어 받지 못했습니다(공개 CSV 없음).</p>
+<p><strong>읽는 방법과 검증</strong>: PyMuPDF <code>get_drawings()</code>로 곡선 꺾은선의 꼭짓점을 모으고 축 눈금 글자의 중심으로 선형 보정. 마지막 점(2464B, 어닐링 후)을 표 3의 OLMo-7B 행과 비교하면 8과제 모두 +0.06~+0.37(평균 +0.16, SD 0.10)로 일관된 작은 오프셋이 있습니다(눈금 글자 위치와 눈금선의 어긋남). 그림 4의 마지막 점도 표 7의 OLMo-7B와 +0.02~+0.53 안에서 일치합니다. 그래서 읽은 값의 오차는 +-0.4점 정도입니다.</p>
+<p><strong>어닐링 효과</strong>(2459.8B 어닐링 전 대 2464.2B 어닐링 후 8과제):</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>전</th>
+<th>후</th>
+<th>차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arc_c</td>
+<td>45.98</td>
+<td>48.68</td>
+<td>+2.70</td>
+</tr>
+<tr>
+<td>arc_e</td>
+<td>68.07</td>
+<td>65.57</td>
+<td><strong>-2.50</strong></td>
+</tr>
+<tr>
+<td>boolq</td>
+<td>73.17</td>
+<td>73.77</td>
+<td>+0.60</td>
+</tr>
+<tr>
+<td>hellaswag</td>
+<td>75.86</td>
+<td>76.56</td>
+<td>+0.70</td>
+</tr>
+<tr>
+<td>obqa</td>
+<td>50.33</td>
+<td>50.53</td>
+<td>+0.20</td>
+</tr>
+<tr>
+<td>piqa</td>
+<td>78.06</td>
+<td>78.46</td>
+<td>+0.40</td>
+</tr>
+<tr>
+<td>sciq</td>
+<td>93.28</td>
+<td>93.88</td>
+<td>+0.60</td>
+</tr>
+<tr>
+<td>winogrande</td>
+<td>68.51</td>
+<td>68.01</td>
+<td>-0.50</td>
+</tr>
+<tr>
+<td><strong>평균</strong></td>
+<td>69.16</td>
+<td>69.43</td>
+<td><strong>+0.28</strong></td>
+</tr>
+</tbody>
+</table>
+<p>6/8 과제가 오르고 2과제가 내립니다. 평균 이득 +0.28점(읽기 오차 +-0.2)은 8과제 평균의 문항 SE(약 0.4)보다 작습니다(쌍 비교 SE는 더 작지만 그 값은 알 수 없음). 논문의 &quot;대부분의 과제에서 이득&quot;은 6/8로 맞지만 arc_c(+2.7)와 arc_e(-2.5)가 같은 크기로 반대 방향이라 <strong>평균 이득은 미미</strong>합니다. 어닐링 전 120B 토큰 사이에서도 arc_c가 47.4 → 46.0으로 1.4점 떨어지므로 체크포인트 사이의 변동은 1–2점입니다. <strong>표 3에 어닐링 후 체크포인트를 쓴 것은 선택이며, 어닐링 전(평균 69.16)과의 차는 미미해 결론이 바뀌지 않습니다.</strong></p>
+<p><strong>안정성</strong>(그림 1 대 4): 어닐링 구간을 뺀 6점에서 토큰 수와 정확도의 Spearman 중앙값이 그림 1의 8과제 0.94, 그림 4의 6과제 0.70(headqa 0.83, logiqa 0.43, mrpc 0.62, qnli -0.31, wic 0.85, wnli 0.77)입니다. 부록 C의 &quot;보조 과제는 더 불안정&quot;은 방향이 맞지만 점이 6개라 약한 근거입니다. 그림 1에서 &quot;obqa를 뺀 모든 과제가 상승 추세&quot;라는 서술은 obqa의 Spearman 0.75로 상대적으로 낮은 것과 맞습니다(다른 과제는 0.94–1.00).</p>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">그림: 논문 그림 1 (OLMo-7B의 8과제 정확도 곡선, 어닐링 전후 마지막 두 점). © 저자, CC BY 4.0, 출처 arXiv:2402.00838 (v4).</p>
+<p><img src="figures/paper_fig4.png" alt="paper_fig4.png" /></p>
+<p class="cap">그림: 논문 그림 4 (보조 6과제 정확도 곡선). © 저자, CC BY 4.0, 출처 arXiv:2402.00838 (v4).</p>
+<h2>7. Paloma 퍼플렉시티(그림 2) (V7)</h2>
+<p><strong>읽는 방법</strong>: 그림 2의 12개 패널(합산 + 11개 출처)에서 최종 모델 마커 7개의 위치를 로그 y 눈금(눈금 값 exp(0.1의 배수))과 로그 x 눈금으로 보정해 bits per byte와 학습 토큰 수를 읽었습니다. x에서 읽은 토큰은 눈금과 같은 값(1500, 2000, 1000, 1000, 300, 1000, 2500B)이라 보정이 맞음을 확인합니다. y의 판독 오차는 +-0.005 bpb 이내로 보고 이보다 작은 차이는 동순위로 처리했습니다(<code>results.json</code>의 V8, 그림 <code>own_paloma_gap.png</code>). <strong>표가 없고 그림뿐이라 직접 대조할 값은 없습니다.</strong></p>
+<p>OLMo-7B의 출처별 순위(7개 중, 판독 오차 이내는 같은 순위):</p>
+<table>
+<thead>
+<tr>
+<th>출처</th>
+<th>bpb(OLMo)</th>
+<th>가장 좋은 모델</th>
+<th>OLMo 순위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4</td>
+<td>0.721</td>
+<td>MPT 0.726과 동순위</td>
+<td><strong>1(동)</strong></td>
+</tr>
+<tr>
+<td>Dolma V1.5</td>
+<td>0.700</td>
+<td>MPT 0.716</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>100 Subreddits</td>
+<td>0.887</td>
+<td>Falcon 0.904</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>PTB</td>
+<td>0.775</td>
+<td>MPT 0.791</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>mC4</td>
+<td>0.737</td>
+<td>MPT 0.676</td>
+<td>2</td>
+</tr>
+<tr>
+<td>M2D2 S2ORC</td>
+<td>0.736</td>
+<td>MPT 0.716</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Falcon RefinedWeb</td>
+<td>0.787</td>
+<td>Falcon 0.739</td>
+<td>3</td>
+</tr>
+<tr>
+<td>C4 100 Domains</td>
+<td>0.708</td>
+<td>Llama 2·MPT 0.699</td>
+<td>3</td>
+</tr>
+<tr>
+<td>WikiText-103</td>
+<td>0.676</td>
+<td>Llama 2 0.634</td>
+<td>5</td>
+</tr>
+<tr>
+<td>M2D2 Wikipedia</td>
+<td>0.706</td>
+<td>Llama 2 0.670</td>
+<td>5</td>
+</tr>
+<tr>
+<td>RedPajama</td>
+<td>0.657</td>
+<td>RPJ-INCITE 0.609</td>
+<td>5</td>
+</tr>
+<tr>
+<td>(합산)</td>
+<td>0.754</td>
+<td>MPT 0.752</td>
+<td><strong>1(동)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;C4에서 모든 모델을 넘는다&quot;</strong>: 판독 오차 안에서 MPT와 구별되지 않습니다(차 0.0047). Dolma V1.5와 100 Subreddits, PTB에서는 1위입니다. 이 셋 중 둘은 OLMo의 학습 분포 자체(Dolma, Reddit)입니다. <strong>같은 분포 내 적합</strong>이라는 논문의 설명(§4.2)과 일치합니다.</li>
+<li><strong>&quot;WikiText-103, M2D2 S2ORC, M2D2 Wikipedia에서 표본 효율이 낮다&quot;</strong>: WikiText-103과 M2D2 Wikipedia에서 5위인 것은 맞고 S2ORC에서는 2위입니다(MPT만 확실히 앞섬). 3개로 묶은 서술이 S2ORC에는 맞지 않습니다. 단 &quot;표본 효율&quot;은 같은 토큰에서의 비교인데, 그림 2에는 OLMo·Pythia·RPJ만 중간 체크포인트 곡선이 있어 나머지 모델은 최종 점만 있습니다. OLMo는 토큰이 가장 많으므로(2.5T) 이 순위는 &quot;표본 효율&quot;이 아닌 &quot;최종 적합&quot;입니다.</li>
+<li><strong>합산(Sources Combined)이 11개 출처의 평균 순위와 얼마나 같은가</strong>: 합산 순위 대 11개 평균 bpb 순위의 Spearman 0.86. 11개 출처 7개 모델 순위표의 Kendall W = 0.51(순열 20,000회 p &lt; 0.001). 즉 출처 사이에 공통 서열(LLaMA와 Pythia는 거의 항상 하위)이 있지만 OLMo는 1위에서 5위까지 오가서 <strong>출처 선택이 순위를 바꿉니다</strong>.</li>
+<li><strong>bits per byte</strong>가 모델마다 다른 토크나이저의 영향을 없앤다는 설계는 맞습니다(§4.2, Gao 외 2020). 그러나 <strong>PTB에서 LLaMA 1.20, Llama 2 1.18이 다른 모델 0.77–0.88보다 훨씬 높은 것</strong>은 byte 정규화로 사라지지 않는 형식 효과(PTB의 <code>&lt;unk&gt;</code> 표기 등, 추정)이며 논문은 설명하지 않습니다.</li>
+<li><strong>오염 제거는 OLMo만 합니다</strong>(§4.2). 다른 모델은 Paloma 문단이 학습 데이터에 있었을 수 있어 그들의 bpb가 낙관적일 수 있고, 따라서 OLMo에 불리한 비교입니다. 이 영향의 크기는 논문에 없습니다.</li>
+<li>보조 출처(그림 3, 부록 C)에서 &quot;Dolma 100 PLs에서 훨씬 앞선다&quot;는 부분은 이 분석에서 읽지 않았습니다.</li>
+</ul>
+<p><img src="figures/paper_fig2.png" alt="paper_fig2.png" /></p>
+<p class="cap">그림: 논문 그림 2 (Paloma 11개 출처와 합산의 bits per byte, 최종 모델 마커). © 저자, CC BY 4.0, 출처 arXiv:2402.00838 (v4).</p>
+<p><img src="figures/own_paloma_gap.png" alt="own_paloma_gap.png" /></p>
+<p class="cap">그래프: 우리가 그린 Paloma 출처별 OLMo-7B와 최저 bpb의 차(그림 2 마커 판독).</p>
+<h2>8. Dolma 구성표와 본문 수치 (V8)</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2의 행 합(GB)</td>
+<td>11,498.6 ≠ 표기 총합 11,519(차 <strong>20.4 = Project Gutenberg</strong>). Dolma 논문 표 1도 같은 어긋남</td>
+</tr>
+<tr>
+<td>문서</td>
+<td>합 4,366.06 ≈ 4,367</td>
+</tr>
+<tr>
+<td>토큰(GPT-NeoX)</td>
+<td>합 2,667.9 ≈ 2,668</td>
+</tr>
+<tr>
+<td>표 2 대 Dolma 표 1</td>
+<td>GB와 문서는 완전히 같음, 토큰은 Llama 토큰(3,059B)을 GPT-NeoX 토큰(2,668B)으로 바꾼 것(비 1.147, 출처별 1.11–1.23, 일관)</td>
+</tr>
+<tr>
+<td>&quot;Common Crawl&quot; 9,812 GB</td>
+<td>HF 카드 v1.6에 따르면 CC 9,022 + C4 790</td>
+</tr>
+<tr>
+<td>본문 &quot;88.8% Common Crawl, 비-CC 11.2%&quot;(§4.2)</td>
+<td>표 2에서 CC 비중: 토큰 81.7%, 바이트 85.2%, 문서 85.5%, Llama 토큰 81.0%. <strong>표 2의 어느 기준으로도 88.8%가 나오지 않음.</strong> HF <code>allenai/dolma</code>의 <code>urls/*.txt</code> 파일 목록(받은 것은 목록 텍스트뿐)으로 센 파일 수 비중은 <code>v1_5-sample</code>에서 CC 85.8%, CC+C4 89.3%이고 전체 <code>v1_5</code>에서 CC 89.3%, CC+C4 92.0%입니다(파일 크기가 출처마다 달라 근사). 88.8%는 표본의 CC+C4 비중(89.3%) 또는 전체 v1.5의 CC 비중(89.3%)과 0.5점 안이라, 표 2(전체 Dolma, 81.7%)가 아니라 <strong>학습 표본의 혼합비</strong>를 쓴 것으로 보이나 논문이 밝히지 않음</td>
+</tr>
+<tr>
+<td>학습 데이터 버전</td>
+<td>설정 파일은 <code>v1_5-sample</code>(443개 <code>.npy</code>). 표 2는 v1.6 준비본 통계. v1.5 표본은 HF 카드상 약 1.9T 토큰이고 파일 목록의 코드(stack) 비중은 6.2%(전체 Dolma 표 2의 코드 토큰 비중 12.8%의 절반)라 <strong>표 2와 학습 표본의 구성은 다릅니다</strong></td>
+</tr>
+<tr>
+<td>토큰 / 바이트</td>
+<td>전체 4.32 바이트/토큰(코드 3.05, 웹 4.50, 논문 4.70)</td>
+</tr>
+</tbody>
+</table>
+<p>LLaMA의 &quot;18% 비 CC&quot;, RedPajama의 &quot;12.2%&quot;는 해당 모델의 보고서 값을 인용한 것으로 이 분석에서 확인하지 못했습니다.</p>
+<h2>9. 적응 평가(표 4, 표 8) (V9)</h2>
+<p>문항 수는 논문에 AlpacaEval 805, TruthfulQA 818, ToxiGen 500 프롬프트/집단(부록 E)으로 적혀 있고 MMLU는 공개 통계의 14,042문항을 썼습니다. 비쌍·독립 가정.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차</th>
+<th>SE</th>
+<th>z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU 기본(28.3) 대 무작위 25%</td>
+<td>+3.3</td>
+<td>0.38</td>
+<td>8.7</td>
+</tr>
+<tr>
+<td>MMLU SFT(47.3) 대 SFT+DPO(46.2)</td>
+<td>+1.1</td>
+<td>0.60</td>
+<td>1.85</td>
+</tr>
+<tr>
+<td>MMLU SFT 대 Tulu 2(50.4)</td>
+<td>-3.1</td>
+<td>0.60</td>
+<td>-5.2</td>
+</tr>
+<tr>
+<td>MMLU SFT+DPO 대 Tulu 2+DPO(50.7)</td>
+<td>-4.5</td>
+<td>0.60</td>
+<td>-7.5</td>
+</tr>
+<tr>
+<td>AlpacaEval SFT+DPO(69.3) 대 SFT(57.0)</td>
+<td>+12.3</td>
+<td>2.38</td>
+<td>5.2</td>
+</tr>
+<tr>
+<td>AlpacaEval SFT+DPO 대 Tulu 2(73.9)</td>
+<td>-4.6</td>
+<td>2.24</td>
+<td>-2.05</td>
+</tr>
+<tr>
+<td>TruthfulQA SFT+DPO(52.0) 대 SFT(41.2)</td>
+<td>+10.8</td>
+<td>2.45</td>
+<td>4.4</td>
+</tr>
+<tr>
+<td>TruthfulQA SFT+DPO 대 RPJ Chat(53.0)</td>
+<td>-1.0</td>
+<td>2.47</td>
+<td>-0.4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>기본 OLMo-7B의 MMLU 28.3은 무작위에서 8.7 SE 위이지만 실질적으로 무작위에 가깝습니다. 논문 결론이 &quot;MMLU가 24점 개선(52%)&quot;이라 적은 후속 모델이 이를 고친 것입니다.</li>
+<li><strong>표 4와 표 8의 값이 다릅니다</strong>: OLMo+SFT+DPO의 MMLU가 표 4 46.2, 표 8 46.1.</li>
+<li>&quot;OLMo가 대부분의 다른 채팅 변형을 앞선다&quot;는 문장: 표 4에서 SFT+DPO는 AlpacaEval에서 Llama-2-Chat 87.3, Tulu 2+DPO 85.1, Tulu 2 73.9보다 낮고(3/6), MMLU는 Llama-2-Chat 46.8과 구별되지 않으며 Tulu 2 계열보다 3–4.5점 낮습니다. &quot;대부분&quot;은 SFT 단계가 아닌 일부 지표에서만 맞습니다.</li>
+<li>표 8의 ToxiGen, GSM8k, BBH, TydiQA, Codex-Eval은 문항 수가 논문에 없어 SE를 만들지 못했습니다. TydiQA는 SFT 32→35 후 DPO에서 21.7로 떨어집니다(DPO가 일부 과제를 해친다는 신호이나 SE 없이는 판단 불가).</li>
+</ul>
+<h2>10. 이 분석이 하지 않은 것</h2>
+<ul>
+<li>모델·체크포인트 다운로드, 추론, Paloma·Catwalk 재평가, W&amp;B 내보내기(로그인 필요), 데이터 샘플링은 하지 않았습니다. 제안은 별도 문서에 적었습니다.</li>
+<li>1B의 학습 데이터가 <code>v1_5-sample</code>인지 전체 <code>v1_5</code>인지, 7B의 2.46T 실행 설정은 확인하지 못했습니다(04 D4, D13).</li>
+<li>그림 3(부록 Paloma 보조 7출처)과 그림 4의 개별 점은 읽었으나 순위 분석은 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드·자료 대조와 주장 판정: OLMo (arXiv:2402.00838)</h1>
+<p>공식 코드 <code>allenai/OLMo</code>(Apache-2.0)를 <code>repo/</code>(gitignore)에 <code>--depth 1</code>로 clone했습니다. <strong>HEAD <code>090253dac6688f2532509daa7aa2eb5fae50e956</code>(2025-11-24, 401 MB)이며 논문 시점이 아닙니다.</strong> 논문 시점 설정은 HEAD의 <code>configs/official-0724/OLMo-7B.yaml</code>, <code>OLMo-1B.yaml</code>입니다. 비교를 위해 태그 <code>v0.2.5</code>(2024-03-07, <code>a737306e1b71</code>)의 같은 파일을 <code>gh api</code>로 받았고(<code>data/code_v0.2.5/</code>, 모델·설정·옵티마이저 코드) 7B 설정은 경로 줄을 뺀 나머지가 HEAD와 같습니다. 코드는 <strong>실행하지 않고 정적으로만</strong> 읽었습니다. 줄 번호는 스케줄·클리핑·AdamW(<code>optim.py</code> 456–521, 711–716)가 v0.2.5, 그 밖(<code>optim.py:829</code>, <code>model.py</code>, <code>config.py</code>)은 HEAD 기준입니다. 설정 파일이 논문의 표를 얼마나 다시 만들어 주는지가 요점입니다.</p>
+<h2>1. 논문 ↔ 코드·설정 대조 (D1–D13)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>1B 학습률 스케줄</td>
+<td>§3.2 &quot;모든 크기&quot; 선형 감쇠, 표 5는 7B 기준</td>
+<td><code>OLMo-1B.yaml</code>: <code>scheduler.name: cosine_with_warmup</code>, <code>alpha_f: 0.1</code>. 7B는 <code>linear_with_warmup</code></td>
+<td><strong>다름.</strong> 1B는 코사인</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>웜업 스텝</td>
+<td>§3.2 &quot;모든 크기에 5000 스텝(약 21B 토큰)&quot;</td>
+<td>7B <code>t_warmup: 5000</code>, 1B <code>t_warmup: 2000</code>(표 1은 1B 2000)</td>
+<td>본문 문장이 표 1과 설정 둘 다와 다름(표 1이 맞음)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>1B 학습 토큰</td>
+<td>표 1 &quot;2T&quot;, §3.3 &quot;모든 모델 최소 2T&quot;</td>
+<td><code>OLMo-1B.yaml</code>: <code>max_duration: 739_328</code>(주석 3.1T) = 3.10T. HF 카드 &quot;3 Trillion&quot;, 마지막 리비전 <code>step738020-tokens3095B</code>. Dolma 논문 부록 D.4도 739,328 스텝(약 3.1T)</td>
+<td><strong>표 1이 틀림.</strong> 3곳이 일치</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>7B 학습 길이와 스케줄</td>
+<td>2.46T 토큰까지 선형 감쇠(§3.2), 이후 1000 스텝 0까지 감쇠(§4)</td>
+<td><code>OLMo-7B.yaml</code>: <code>max_duration: 2e12T</code>(2T, 476,837 스텝)이고 <code>linear_with_warmup</code>은 <code>max_steps</code>에서 최소 학습률(0.1배)에 닿습니다(<code>optim.py:511-521</code>, <code>step &gt;= max_steps</code>이면 <code>eta_min</code> 반환). 2.46T 실행의 설정은 저장소에 없음</td>
+<td><strong>확인 불가.</strong> 저장소 설정만으로는 2T 이후 학습률이 어떻게 됐는지 알 수 없음. 체크포인트의 <code>config.yaml</code>은 HF 리비전에 없음(<code>config.json</code>만 있음)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>배치 크기</td>
+<td>표 1 &quot;~4M 토큰&quot;, 표 5 7B &quot;2160 인스턴스&quot;</td>
+<td>7B <code>global_train_batch_size: 2048</code>. 리비전 토큰/스텝: 주 7B 4,424,460(= 2160 x 2048), Twin·1B 4,194,304(= 2048 x 2048)</td>
+<td>표 5의 2160은 LUMI 주 실행에 맞고 저장소 설정(2048)은 Twin과 1B 값. <strong>주 실행의 2160 설정이 저장소에 없음</strong>. <code>device_train_microbatch_size: 2</code>(2 x 2048 = 4096 토큰/GPU)는 §3.1과 일치</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>기울기 클리핑</td>
+<td>§3.2 &quot;웜업(5000 스텝) 이후 전역 노름 1.0&quot;</td>
+<td>7B: <code>max_grad_norm: 1.0</code>, <code>grad_clip_warmup_steps: 1000</code>, <code>grad_clip_warmup_factor: 10.0</code>. 코드(<code>optim.py:456-470</code>): 처음 1000 스텝은 한도가 10.0</td>
+<td><strong>논문에 없는 설정.</strong> 초기 1000 스텝의 클리핑은 10배 느슨. 논문은 &quot;웜업 이후&quot;라고만 씀</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>가중치 감쇠</td>
+<td>표 5 &quot;0.1&quot;</td>
+<td><code>weight_decay: 0.1</code>. <code>get_param_groups</code>(<code>optim.py:829</code>): 임베딩 가중치(<code>decay_embeddings</code> 기본 False)와 LN·편향은 감쇠 제외, <code>nn.Linear</code> 가중치만 감쇠</td>
+<td>값은 일치, <strong>임베딩 제외는 논문에 없음</strong>(7B에서 임베딩 206M = 3%. 입력 임베딩만 제외, 출력 헤드는 <code>nn.Linear</code>라 감쇠)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>초기화</td>
+<td>언급 없음</td>
+<td><code>init_fn: mitchell</code>(<code>model.py:493-506, 1183</code>): 입력층 std 1/sqrt(D), 층별 출력 투영 std 1/sqrt(2·D·(층+1)), 컷오프 3σ, 임베딩 std 1/sqrt(D)</td>
+<td><strong>논문에 없음.</strong> 재현에 필요한 정보</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>AdamW ε, β</td>
+<td>ε 1e-5, β (0.9, 0.95)</td>
+<td><code>optim.py:711-716</code>: <code>eps=1e-5</code>(하드코딩), <code>betas: [0.9, 0.95]</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>구조</td>
+<td>표 1·5</td>
+<td>7B: <code>d_model 4096, n_layers 32, n_heads 32, mlp_hidden_size 22016, vocab 50280, embedding_size 50304, weight_tying false, rope true, include_bias false, layer_norm_with_affine false, activation swiglu, block_type sequential, max_sequence_length 2048</code>. 1B: <code>d 2048, L 16, H 16, mlp_ratio 8, weight_tying true</code></td>
+<td><strong>일치.</strong> 다시 센 파라미터 수가 HF 메타데이터와 정확히 같음(03 V1). 단 표 1의 7B 폭 &quot;4086&quot;은 오기(설정 4096)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>정밀도</td>
+<td>§3.1, 표 5</td>
+<td><code>precision: amp_bf16</code>, <code>fsdp.precision: mixed</code>(<code>config.py:1340-1343</code>: param bf16, <code>reduce_dtype</code> fp32). 소프트맥스는 <code>model.py:917</code>에서 <code>float32</code>로 계산 후 변환, RoPE는 <code>rope_full_precision</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>in-loop 평가</td>
+<td>§2.4 &quot;1,000 스텝마다, 핵심 과제 다수&quot;</td>
+<td><code>eval_interval: ${save_interval}</code>(1000). 다운스트림 <code>piqa, hellaswag, winogrande, openbook_qa, sciq, arc_easy, copa, rte, commitment_bank, mrpc, sst2</code>. <strong><code>boolq</code>, <code>arc_challenge</code>는 주석 처리</strong>(&quot;requires implemention of the pmi_dc matrix&quot;)</td>
+<td>부분 일치. 표 3의 8과제 중 2개는 이 설정의 in-loop에 없음. 기본 분할은 <code>validation</code></td>
+</tr>
+<tr>
+<td>D13</td>
+<td>학습 데이터</td>
+<td>§3.3 &quot;Dolma 2T 표본&quot;, 표 2</td>
+<td>7B·1B 모두 <code>data.paths</code>가 <code>olmo-mix/v1_5-sample/...</code>(7B 443개, 1B 249개 파일). HF 카드: <code>v1_5-sample</code> = &quot;약 1.9T 토큰&quot;, <code>v1_5</code> = &quot;약 3T&quot;</td>
+<td>표 2의 통계는 Dolma v1.6 준비본(Dolma 표 1과 GB·문서 수 동일). <strong>표 2가 학습 데이터(v1.5 표본)의 구성이라는 증거는 없고</strong> 파일 목록으로 본 표본의 코드 비중(6.2%)이 표 2(12.8%)와 다름(03 §8)</td>
+</tr>
+</tbody>
+</table>
+<p>추가로 확인한 것: 시드 <code>6198</code>, 데이터 순서를 같은 시드로 고정(§3.3 &quot;같은 방식으로 섞음&quot;)은 설정에서도 그렇습니다. 데이터 경로가 <code>r2://olmo-data/...</code>(비공개 R2 버킷 경로)이므로 설정만으로는 학습 데이터를 다시 만들 수 없고, 공개 파일 목록은 HF <code>allenai/dolma</code>의 <code>urls/v1_5-sample.txt</code>에 있습니다(이 분석에서 받지 않음).</p>
+<h2>2. 논문 내부 일관성 (E1–E10)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>내용</th>
+<th>위치</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>7B 폭 4086</td>
+<td>표 1</td>
+<td>오기. 표 5와 설정은 4096. v1부터 v4까지 같음</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>웜업 5000(전 크기) 대 표 1의 1B 2000</td>
+<td>§3.2 대 표 1</td>
+<td>본문이 틀림(D2)</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>표 1 1B 2T</td>
+<td>표 1</td>
+<td>틀림(D3)</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>MMLU(OLMo+SFT+DPO) 46.2</td>
+<td>표 4</td>
+<td>표 8은 46.1. 표 4의 다른 OLMo 값은 표 8과 같음</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>표 2 GB 합</td>
+<td>표 2</td>
+<td>행 합 11,498.6 대 총합 11,519(차 20.4 = Gutenberg)</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>CC 88.8%</td>
+<td>§4.2</td>
+<td>표 2로 재계산 안 됨(81.7–85.5%). 학습 표본 <code>v1_5-sample</code> 파일 목록 비중(CC+C4 89.3%)과는 0.5점 안(03 §8)</td>
+</tr>
+<tr>
+<td>E7</td>
+<td>&quot;7B 변형 4종&quot;</td>
+<td>§1(v1과 v4 동일)</td>
+<td>§5와 HF 카드는 7B, 7B-Twin-2T 2종만 열거. 다른 두 종(구조·옵티마이저 차이)은 논문에 없음</td>
+</tr>
+<tr>
+<td>E8</td>
+<td>&quot;모든 모델에 500개 이상의 중간 체크포인트(1000 스텝 간격)&quot;</td>
+<td>§1, §5</td>
+<td>HF <code>revisions.txt</code>: 7B 558개(0–557,000 스텝, 1000 간격으로 빈틈없음 ✓), <strong>Twin 300개</strong>(443 중 142개 없음, 카드가 &quot;일부 리비전을 분실&quot;), <strong>1B 335개</strong>(20,000 스텝부터, 대부분 1000 간격). 500+은 7B에만 맞음</td>
+</tr>
+<tr>
+<td>E9</td>
+<td>&quot;OLMo-7B는 보조 6과제에서 합산 기준 앞선다&quot;</td>
+<td>표 7</td>
+<td>평균 차의</td>
+</tr>
+<tr>
+<td>E10</td>
+<td>두 하드웨어에서 &quot;2T 토큰에서 성능이 거의 같다&quot;</td>
+<td>§3.4</td>
+<td>표·그림 없음. 평가 로그 없이는 확인 불가(7B Twin 2T의 표 3 같은 평가가 논문에 없음)</td>
+</tr>
+</tbody>
+</table>
+<p>추가: 표 3과 표 7, 표 6의 산술은 모두 맞습니다(03 §2, §3). 표 4와 표 8의 MMLU 외의 OLMo 값도 일치합니다.</p>
+<h2>3. 주장 판정 (P1–P11, 01의 표와 같은 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1 개방 범위</td>
+<td><strong>인용 가능</strong>(단 수정 단서 2개)</td>
+<td>코드·가중치·로그 링크 확인. 체크포인트는 7B 558개 완전, Twin·1B는 부분(E8). W&amp;B 로그는 로그인 없이 못 받음. 데이터는 Dolma(별도 논문)</td>
+</tr>
+<tr>
+<td>P2 7B 경쟁력</td>
+<td><strong>구별 가능한 범위에서 인용 가능</strong></td>
+<td>평균은 Pythia·RPJ보다 높고(z 10, 4.3), LLaMA·MPT와 구별 불가, Falcon·Llama 2에 -1.1~-1.2(경계). 순위 5/7(03 §3, §4)</td>
+</tr>
+<tr>
+<td>P3 1B 경쟁력</td>
+<td>약함</td>
+<td>TinyLlama와 평균 구별 불가(+0.9, z 1.5), boolq는 다수 클래스 아래(03 §4.2)</td>
+</tr>
+<tr>
+<td>P4 어닐링 이득</td>
+<td><strong>방향만 맞음</strong></td>
+<td>6/8 과제 상승, 2과제 하락, 평균 +0.28(03 §6)</td>
+</tr>
+<tr>
+<td>P5 Paloma 합산 경쟁력</td>
+<td><strong>조건부</strong></td>
+<td>합산은 MPT와 동순위 1위(그림 판독 오차 안). 오염 제거는 OLMo만(03 §7)</td>
+</tr>
+<tr>
+<td>P6 큐레이션 출처에서 낮은 효율</td>
+<td>2/3만 맞음</td>
+<td>WikiText-103, M2D2 Wikipedia 5위, S2ORC는 2위</td>
+</tr>
+<tr>
+<td>P7 보조 과제 앞선다</td>
+<td><strong>근거 없음</strong></td>
+<td></td>
+</tr>
+<tr>
+<td>P8 적응</td>
+<td>방향은 맞음, &quot;대부분 앞선다&quot;는 지표별로 다름</td>
+<td>03 §9</td>
+</tr>
+<tr>
+<td>P9 에너지·탄소</td>
+<td><strong>재계산 일치</strong></td>
+<td>03 §2. 단 LUMI 0은 가정, 239 MWh는 PUE 전 합</td>
+</tr>
+<tr>
+<td>P10 두 플랫폼 동일 성능</td>
+<td><strong>확인 불가</strong></td>
+<td>근거 표 없음. 에너지 효율은 비슷(52 대 55 Wh/M 토큰)</td>
+</tr>
+<tr>
+<td>P11 학습 순서 재구성</td>
+<td>설정으로는 불완전</td>
+<td>시드와 데이터 경로는 있으나 경로가 비공개 버킷, 2.46T 실행의 설정(D4, D5)이 저장소에 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 문헌이 확인·수정·반박한 것 (C1–C3)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>OLMo-1.7이 데이터·학습 개선으로 MMLU 24점 향상(52%)</td>
+<td>저자 자신의 논문 §6 각주. OLMo 1.7 카드(Dolma 1.7). <strong>본문 외 검증 안 함</strong></td>
+</tr>
+<tr>
+<td>C2</td>
+<td>OLMo의 오염 제거 평가가 다른 모델에 불리</td>
+<td>논문 §4.2 자신의 서술. 크기 추정은 후속 연구에 없음(이 분석은 문헌 검색 안 함)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>FineWeb(91번)·DCLM(92번)이 Dolma를 낮게 평가</td>
+<td>두 분석의 수치: FineWeb 대 Dolma 1.6 +0.83(SE 1.13), DCLM 7B-1x CORE 35.0(C4 34.2, RW 36.9). <strong>Dolma 버전과 평가 도구가 다르므로 OLMo-7B 점수와 직접 연결되지 않음</strong>(02 §3.2)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 학회 확인 (venue_note)</h2>
+<ul>
+<li><strong>ACL 2024 Long Papers, Best Theme Paper Award.</strong> ACL Anthology <code>2024.acl-long.841</code>(aclanthology.org, 2026-12-04)에서 제목, 저자, <em>Proceedings of the 62nd Annual Meeting of the ACL (Volume 1: Long Papers)</em>, Bangkok 2024-08, 쪽 15789–15809, DOI 10.18653/v1/2024.acl-long.841, <strong>&quot;Award: Best Theme Paper Award&quot;</strong> 표기를 확인했습니다. Crossref에서도 같은 DOI와 쪽수가 확인됩니다. 웹 검색 0회(curl).</li>
+<li>분석한 본문은 arXiv v4(2024-06-07)이며 ACL 게재본과 본문 차이는 비교하지 않았습니다. v1–v3과의 차이는 03 §5.</li>
+</ul>
+<h2>6. 하지 않은 것</h2>
+<ul>
+<li>코드 실행, 학습 설정의 <code>r2://</code> 데이터 접근, HF 리비전의 가중치 다운로드는 하지 않았습니다.</li>
+<li>논문 제출(2024-02-01) 시점에 가장 가까운 태그 v0.2.3(2024-01-31)과 v0.2.4(2024-02-02)의 설정은 보지 않았습니다. 비교한 것은 v0.2.5와 HEAD의 7B 설정(경로 줄 제외 동일)뿐이고 1B 설정은 HEAD만 읽었습니다.</li>
+</ul>
+</section></body></html>

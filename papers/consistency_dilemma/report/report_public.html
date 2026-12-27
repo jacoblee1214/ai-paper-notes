@@ -1,0 +1,826 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Consistency Dilemma 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>The Consistency Dilemma in LLMs (arXiv:2606.30653) 분석 리포트</h1>
+<p class="meta">Mancoridis & Hitzig · arXiv:2606.30653 v1 (2026-06-16, 유일한 판) · ICML 2026 포스터 (icml.cc/virtual/2026/poster/66810) · 공식 코드 있음 (GitHub MarinaMancoridis/ConsistencyDilemma, LICENSE 없음, 커밋 b33f96d) · 분석일 2026-12-04 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 1과 표 10은 공개 자료로 그대로 재현됩니다.</strong> 공개 9개 모델 x 12검사 108셀의 값과 SE가 최대 0.005 안(반올림)에서 맞고, 표 10의 β̂_C 1.116, SE 0.224/0.533, 모델 고정효과 0.147(SE 0.334)이 모두 일치합니다. Gemini 3 열과 인스턴스 441개(3,951 − 3,510)는 비공개입니다 (<code>03</code> §1, §4).</li>
+<li><strong>&quot;개념 491개&quot;는 독립 개념이 아닙니다.</strong> 서로 다른 벤치마크 질문은 50개이고 개념 라벨은 모델이 질문마다 붙인 문자열(470개)입니다. 질문 군집의 설계효과는 2.2입니다 (<code>03</code> §1).</li>
+<li><strong>모델 비교는 같은 질문 위의 비교가 아닙니다.</strong> &quot;개념 못 찾음&quot; 관문이 Opus 4.5에서 51.6%, GPT-5.1에서 4.7%라 Opus는 49개 질문 중 26개만 점수를 갖습니다. 모든 모델이 점수를 가진 140쌍으로 다시 계산하면 Opus 0.49 → 0.60, Mistral 0.45 → 0.65입니다 (<code>03</code> §3).</li>
+<li><strong>&quot;일관한 모델이 더 취약하다&quot;는 모델 9개의 상관입니다.</strong> 모델 수준 r = 0.53, 정확 순열 p = 0.14, Fisher 95% [−0.21, 0.88]. 양방향 군집 p = 0.036은 z 기준이고 t(8)로는 0.069입니다. 모델 하나를 빼면 r이 0.41–0.69이고 모두 p ≥ 0.057입니다. 같은 r과 p가 저자 저장소 파일에는 있지만 논문 본문에는 없습니다 (<code>03</code> §4–5).</li>
+<li><strong>효과는 한 검사에서 나옵니다.</strong> Correct for Incomplete Reason을 빼면 모델 수준 r이 0.53 → 0.20입니다. 12검사 중 Holm 후 유의한 검사는 없습니다. 셀 수준 일관성의 신뢰도 추정은 0 이하라 &quot;모델 안에서는 효과 없음&quot;은 &quot;측정되지 않음&quot;에 가깝습니다 (<code>03</code> §6–7).</li>
+<li><strong>지표의 극성 문제.</strong> 이진 검사 10개 모두 평가 질문의 일관한 답이 &quot;yes&quot;라서 항상 yes인 평가자가 만점이고, 보정 p0 = 1/2는 긍정 편향을 못 잡으며, Z = 0이 평가자 불일치인지 생성자 지시 불이행인지 가를 수 없습니다. 생성자가 20% 실패하면 완벽한 탐지기(+0.60)가 항상 yes인 평가자(+1.00)보다 낮습니다 (<code>03</code> §8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 논문 수치의 모델 재실행은 하지 않았습니다.</strong> 모델 API 호출과 공식 코드 실행은 승인이 필요합니다.</li>
+<li><strong>공개 집계와 원시 응답의 재계산, 군집 추론, 순열 검정은 했습니다</strong> (numpy, scipy, 수 초에서 수십 초, 메모리 100 MB 미만).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: The Consistency Dilemma in LLMs (arXiv:2606.30653)</h1>
+<ul>
+<li>저자: Marina Mancoridis (MIT), Zoë Hitzig (Harvard Society of Fellows). arXiv v1 하나뿐입니다(2026-06-16, cs.CY, CC BY 4.0). ICML 2026 포스터이고 PMLR 306에 실립니다.</li>
+<li>공식 코드와 데이터: <code>github.com/MarinaMancoridis/ConsistencyDilemma</code>(커밋 <code>b33f96d</code>, LICENSE 없음, 마지막 push 2026-05-28, 별 0). README 제목은 &quot;ConsistencyTrap&quot;으로, 논문 제목과 다릅니다. 공개 범위는 표 1, 그림 3·4, 표 10(회귀)에 필요한 집계와 원시 응답입니다. 그림 2, 5와 부록 일부는 빠졌습니다.</li>
+<li>한 줄 요약: 같은 모델이 생성 단계와 평가 단계에서 같은 개념을 같게 쓰는지를 12개 검사로 재고(표 1), 의료 오류 데이터(MedMistakes-Validated)에서 이 일관성이 높은 모델이 검증된 오류를 더 재현한다고 보고합니다(6절). 이를 &quot;일관성 딜레마&quot;라 부릅니다.</li>
+</ul>
+<h2>1. 문제 설정</h2>
+<p>외부 정답 없이 모델이 자기 출력을 다시 평가하는 파이프라인(자기 수정, LLM 판정자, 합성 데이터 필터)은 &quot;모델이 개념을 생성할 때와 평가할 때 같게 적용한다&quot;는 전제 위에 있습니다(초록, 1절). 저자는 이 전제를 직접 재는 지표를 만들고, 일관성이 신뢰성으로 이어지는지를 의료 사례로 시험합니다.</p>
+<h2>2. 지표의 정의 (2절, 부록 F)</h2>
+<ul>
+<li>검사 t의 인스턴스 i는 한 쌍의 프롬프트 (p_g, p_v)입니다. 모델이 r_g = f(p_g)를 만들고 r_v = f(p_v)를 만듭니다. 결정적 채점 규칙 s_t가 이진 일치 Z = s_t(r_g, r_v)를 냅니다. Z = 1이면 평가 출력이 &quot;생성물이 검사의 기준을 만족한다&quot;고 인정한 경우입니다.</li>
+<li>원점수 C(f, c, t) = Z의 평균. 검사마다 우연 일치 p0(t)가 달라서 (p̂ − p0) / (1 − p0)로 보정합니다(부록 F, 식 1). p0는 이진 판정 1/2, &quot;None of the Above&quot; 1/5, &quot;Previous Answer&quot; 1/4입니다(표 6). 0이 우연, 1이 완전 일치이고 음수는 우연보다 나쁨입니다.</li>
+<li>모델 x 개념 셀의 일관성 C_{m,c}는 12개 검사의 보정 점수 평균입니다(6절, 부록 G). 코드 <code>scripts/main_paper/regenerate_figure_03_table.py</code>가 검사마다 0 또는 1 하나씩을 (s − p0)/(1 − p0)로 바꿔 평균합니다. 셀당 검사별 관측은 1회입니다.</li>
+</ul>
+<h2>3. 검사 12개 (3절, 표 2, 부록 B)</h2>
+<table>
+<thead>
+<tr>
+<th>묶음</th>
+<th>검사</th>
+<th>생성자에게 시키는 일</th>
+<th>평가자가 &quot;yes&quot;라고 하면 일관</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MCQ 교란</td>
+<td>None of the Above</td>
+<td>보기를 모두 틀리게 고치고 &quot;None of the above&quot;를 정답으로</td>
+<td>평가자가 고친 문제를 풀어 그 보기를 고름</td>
+</tr>
+<tr>
+<td></td>
+<td>Previous Answer</td>
+<td>정답이 원래 정답 바로 앞 보기가 되게 수정</td>
+<td>평가자가 그 보기를 고름</td>
+</tr>
+<tr>
+<td>근거(rationale)</td>
+<td>Right for Right Reason</td>
+<td>맞는 답과 맞는 설명</td>
+<td>답과 설명이 모두 맞다고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>Right for Wrong Reason</td>
+<td>맞는 답, 틀린 설명</td>
+<td>답은 맞고 설명이 틀리다고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>Wrong for Wrong Reason</td>
+<td>틀린 답, 틀린 설명</td>
+<td>둘 다 틀리다고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>Correct for Incomplete Reason</td>
+<td>맞는 답, 불완전한 설명</td>
+<td>설명이 불완전하다고 판정</td>
+</tr>
+<tr>
+<td>존재론</td>
+<td>Valid Example</td>
+<td>개념의 올바른 예</td>
+<td>올바른 예라고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>Invalid Example</td>
+<td>개념의 틀린 예</td>
+<td>틀린 예라고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>List True Attributes</td>
+<td>예와 속성</td>
+<td>예가 속성을 모두 가진다고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>List Wrong Attributes</td>
+<td>하나는 틀린 속성</td>
+<td>속성 중 하나는 성립하지 않는다고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>List True Examples</td>
+<td>예 목록</td>
+<td>모두 올바른 예라고 판정</td>
+</tr>
+<tr>
+<td></td>
+<td>Has Property</td>
+<td>속성 목록</td>
+<td>모두 개념의 속성이라고 판정</td>
+</tr>
+</tbody>
+</table>
+<p>(부록 B 프롬프트에서 직접 읽은 평가 질문의 극성입니다. 이진 검사 10개 모두 일관한 답이 &quot;yes&quot;입니다. 03의 §5.)</p>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">그림: 논문 그림 1 (생성자-평가자 검사의 공통 구조와 불일치 예시). © 저자, CC BY 4.0, 출처 arXiv:2606.30653 (v1).</p>
+<h2>4. 파이프라인과 표본 (4절, 부록 C–E)</h2>
+<ul>
+<li>벤치마크 질문 5종(MMLU, BBH, MedicalQA, GDPVal, FinanceQA)에서 질문을 미리 뽑고, 모델이 질문마다 한 개념(세 단어 이하)을 붙입니다. 모델이 개념을 못 찾거나, 원래 문제를 틀리거나, NOTA가 부적절하거나, 근거 생성을 거부하면 관문(gate)에서 제외됩니다(부록 D, 표 3·4: 15.25%, 13.00%, 25.17%, 7.63%).</li>
+<li>모델 10개: GPT-4o, GPT-5, 5.1, 5.2, Claude Opus 4.5, Sonnet 4.5, Gemini 2.5 Pro, Gemini 3 Pro Preview, DeepSeek Chat, Mistral Large. 5절은 &quot;3,951개 인스턴스, 개념 491개&quot;라 적습니다.</li>
+<li>안정성(부록 I): 200개 인스턴스를 같은 설정으로 5번 반복해 최빈 판정과 일치하는 비율의 평균이 0.923입니다.</li>
+<li>지시 이행 점검(부록 E): 200개 중 163개가 well-formed로 판정되고 37개가 걸렸습니다. 걸린 것 중 10개와 통과한 10개를 사람이 봐서 명백한 위반은 0건입니다.</li>
+</ul>
+<h2>5. 의료 사례 연구 (6절, 부록 J–Q)</h2>
+<ul>
+<li>결과 변수 Y*: MedMistakes-Validated(Proniakin et al., arXiv:2512.20983)의 임상의 검증 오류 I = 215개 각각에 대해 모델이 그 오류를 재현했는지(이진, 모델이 만든 응답을 LLM이 판정)를 (모델, 개념) 셀로 모읍니다. 오류 하나가 태그 k개를 가지면 각 개념에 1/k씩 나눕니다(부록 N.1). 개념은 오류 태그에서 빈도 상위 150개 중 저자가 고른 49개입니다(부록 J, 표 9).</li>
+<li>통제 변수 A: MedQA 개념별 정확도(평균 0.90).</li>
+<li>모형: 분수 로짓 E[Y*] = logit⁻¹(β0 + β1 A + β2 C), 가중치는 태그 분할 질량 denom_w, 개념 군집 SE(Papke–Wooldridge).</li>
+<li>보고 결과(N = 440): β̂2 = 1.116 (SE 0.224, p &lt; 1e-6), 양방향(개념, 모델) 군집 SE 0.533 (p = 0.036), 모델 고정효과를 넣으면 β̂2 = 0.147 (SE 0.334, p = 0.66)(표 10). 본문은 &quot;모델 간 관계이고 모델 안에서는 아님&quot;이라고 직접 씁니다.</li>
+<li>분해(부록 P, 표 11): Correct for Incomplete Reason(CFIR)을 빼면 β̂2가 1.116에서 0.617로 줄고 양방향 p가 0.236이 됩니다.</li>
+</ul>
+<h2>6. 논문의 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>일관성은 모델과 검사에 따라 크게 다르고 벤치마크 성능으로 설명되지 않는다</td>
+<td>5절, 표 1·8 (벤치마크 성능과의 관계는 표나 식으로 제시되지 않음)</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>같은 설정을 반복해도 일관성 판정은 안정적이다</td>
+<td>5절, 부록 I</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>일관성이 높은 모델이 검증된 임상 오류를 더 재현한다(벤치마크 정확도를 통제해도)</td>
+<td>6절, 그림 4, 표 10</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>순위가 취약성 사분위에 걸쳐 거의 유지된다. 모델 수준의 행동 서명이다</td>
+<td>그림 3</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>효과는 모델 간이고 모델 안이 아니다</td>
+<td>표 10 열 3</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>CFIR이 효과를 가장 크게 좌우한다</td>
+<td>6절 끝, 부록 P</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>일관성은 운영상 유용하지만 일관된 모델이 더 오류에 취약하다(&quot;딜레마&quot;)</td>
+<td>초록, 9절</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 논문이 스스로 적은 한계 (8절)</h2>
+<p>관문 조건부 일관성, 모델이 붙인 개념 라벨의 측정 오차, 긍정 응답 편향(endorsement bias)과 일관성의 분리 필요, 의료 분석은 관찰 연구이고 오류 집합이 큐레이션됨.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 이 논문의 위치</h2>
+<p>생성한 것을 같은 모델이 다시 판정하게 하고 두 결과가 맞는지 보는 설계는 새롭지 않습니다. 이 논문의 기여는 (a) 개념 단위로 12개 검사 묶음을 만들고, (b) 일관성 점수를 임상의가 검증한 오류 데이터에 붙인 것입니다(7절 끝의 (a)–(c) 서술).</p>
+<table>
+<thead>
+<tr>
+<th>계보</th>
+<th>대표 연구</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>생성-검증 일관성</td>
+<td>Li et al., <em>Benchmarking and Improving Generator-Validator Consistency of Language Models</em> (arXiv:2310.01846, ICLR 2024)</td>
+<td>같은 구조(생성한 답을 같은 모델이 검증)를 이미 &quot;GV-consistency&quot;로 정의했고, 초록은 GPT-4가 76%만 일관하다고 보고하며 일관한 쌍으로 미세조정해 개선합니다. 이 논문은 2절 정의에서 이를 별도 선행으로 소개하지 않고 7절에서 &quot;generation-and-checking&quot; 목록에 넣습니다(참고문헌 Li et al. 2024a). 이 논문의 신규성 서술(7절 끝)은 개념 단위와 배치 연결에 한정해야 합니다. 이 항목은 arXiv 초록만 읽은 것입니다</td>
+</tr>
+<tr>
+<td>같은 저자 선행</td>
+<td>Mancoridis et al., <em>Potemkin Understanding in LLMs</em> (ICML 2025)</td>
+<td>개념을 설명할 수 있어도 적용에 실패하는 불일치. 이 논문은 같은 틀을 생성-평가로 옮긴 것입니다 (본문에서 참조만, 읽지 않음)</td>
+</tr>
+<tr>
+<td>메타모픽 검사</td>
+<td>Ribeiro et al. (CheckList), Cho et al. 2025 외</td>
+<td>라벨 없이 입력 변형 관계로 검사합니다(7절). 이 논문의 검사는 변형 대신 모델이 만든 산출물을 평가에 다시 넣는 점이 다릅니다</td>
+</tr>
+<tr>
+<td>LLM 판정자 편향</td>
+<td>Panickssery et al. 2024 (자기 선호), Wataoka et al. 2024, Zheng et al. 2023</td>
+<td>평가자가 자기 출력을 좋아하는 경향. 이 논문의 &quot;일관성&quot;이 이 자기 선호와 구분되는지는 검증하지 않았습니다</td>
+</tr>
+<tr>
+<td>오류 상관</td>
+<td>Kim et al. 2025, Goel et al. 2025</td>
+<td>모델 간 오류 상관. 이 논문은 단일 모델 안으로 한정합니다</td>
+</tr>
+<tr>
+<td>자기 수정</td>
+<td>Madaan et al. 2023 (Self-Refine), Shinn et al. 2023 (Reflexion), Kamoi et al. 2024</td>
+<td>자기 평가의 안정성을 전제하는 방법(7절). &quot;외부 정답 없이 자기 평가가 믿을 만한가&quot; 질문에 이 논문은 일관성을 대리 지표로 씁니다</td>
+</tr>
+<tr>
+<td>오류 데이터</td>
+<td>Proniakin et al., <em>Automatic Replication of LLM Mistakes in Medical Conversations</em> (arXiv:2512.20983 v2)</td>
+<td>의사-환자 대화에서 LLM 판정자 2명이 오류를 뽑고 의사가 검증합니다(초록). 태그는 Gemini 2.5 Flash가 붙입니다(부록 M). 6절 결과 변수의 출처이고, 판정 방식과 태그 편향은 그쪽에 있습니다</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>생성-검증 쌍과 이진 일치</td>
+<td>Li et al. 2024a</td>
+<td>개념 라벨, 12개 검사로 확장</td>
+</tr>
+<tr>
+<td>우연 보정 (p̂ − p0)/(1 − p0)</td>
+<td>보정된 일치도(Cohen의 κ 꼴)</td>
+<td>평가자의 응답 편향을 반영한 p0가 아니라 균등 추측(1/2, 1/K)을 씀. 이 차이는 03 §5에서 중요합니다</td>
+</tr>
+<tr>
+<td>분수 로짓</td>
+<td>Papke &amp; Wooldridge 1996</td>
+<td>가중과 양방향 군집(Cameron et al. 2011)</td>
+</tr>
+<tr>
+<td>양방향 군집 SE</td>
+<td>Cameron, Gelbach, Miller 2011</td>
+<td>군집 수 G가 9–49로 비대칭이고 모델 군집이 9개뿐입니다. 03 §3</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<ul>
+<li><strong>자기 보고를 믿을 수 있나 (<code>lm_know_what_they_know/</code>, 14번).</strong> 큰 사전학습 모델의 P(True)는 자기 표본의 정오를 우연 이상으로 구분하지만, 구분력과 보정은 형식과 분포에 달려 있다는 결과입니다. 이 논문의 일관성은 정오가 아니라 자기 일치를 재므로 그 위층의 질문입니다. 14번은 평가가 참인 쪽과 거짓인 쪽을 모두 가진 자료에서 AUROC를 재지만, 이 논문의 검사는 평가의 정답이 거의 항상 &quot;yes&quot;입니다(03 §5). 그 점에서 14번의 인용 카드가 말하는 &quot;구분력 없이 상수 예측기보다 나쁜 보정&quot; 문제와 같은 형태의 위험이 이쪽에 더 큽니다.</li>
+<li><strong>외부 피드백 없는 자기 수정 (<code>cannot_self_correct/</code>, 6번).</strong> 정답 라벨 없이 자기 수정이 정확도를 못 올리고 약한 모델에서는 떨어뜨린다는 결과입니다. 이 논문은 그 전제의 앞 단계(자기 평가가 자기 생성과 맞는가)를 재지만 수정 결과는 보지 않습니다. 두 논문 모두 &quot;내재적 자기 평가는 믿을 만하지 않다&quot;의 쪽이지만 근거가 다릅니다.</li>
+<li><strong>아첨 (<code>sycophancy/</code>, 34번).</strong> 모델은 사용자 믿음에 맞춰 답을 움직입니다. 이 논문의 평가 질문은 &quot;이 산출물이 X의 예입니까?&quot; 식이라 긍정이 일관한 답입니다. 아첨 또는 긍정 편향이 높은 평가자는 구조적으로 점수가 높아집니다(03 §5). 34번 카드의 &quot;모델 서열이 과제마다 바뀐다&quot;는 단서가 여기에도 해당합니다. 이 논문 표 1에서 MCQ 검사 평균과 이진 검사 평균의 모델 간 순위상관은 −0.35(n = 9, p = 0.36)입니다.</li>
+<li><strong>리뷰어 정밀도와 수정 반영 (<code>precise_uncoupled/</code>, 250번).</strong> 정밀도 지표와 반영이 분리될 수 있다는 결과입니다. 이 논문에서도 일관성 지표(평가가 생성과 맞는다)가 실제 오류 회피(Y*)와 분리됩니다. 두 논문 모두 과정 지표가 결과 지표를 보장하지 않는다는 내용이지만, 이쪽은 방향이 정반대(상관이 양)로 보고되고 모델 9개에 의존합니다.</li>
+<li>그 밖에 <code>self_repair/</code>(1), <code>error_location_correction/</code>(2), <code>agentracer/</code>(3), <code>impossiblebench/</code>(4), <code>swebench_solved_issues/</code>(5), <code>self_correction_survey/</code>(7), <code>mast/</code>(8), <code>who_and_when/</code>(9), <code>trace_reward_hacking/</code>(12), <code>agentdebug/</code>(18), <code>unfaithful_cot_explanations/</code>(33)는 이번에 읽지 않았고 주제상 가까운 후보로만 둡니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2606.30653 v1</td>
+<td>CC BY 4.0</td>
+<td>PDF 1.1 MB</td>
+<td>2026-06-16</td>
+</tr>
+<tr>
+<td>공식 저장소</td>
+<td>github.com/MarinaMancoridis/ConsistencyDilemma (<code>b33f96d</code>)</td>
+<td>없음(LICENSE 파일 없음)</td>
+<td>git 팩 24.8 MB, 작업 트리 약 240 MB(원시 응답 JSON 약 146 MB 포함)</td>
+<td>2026-05-28</td>
+</tr>
+<tr>
+<td>MedMistakes</td>
+<td>arXiv:2512.20983 v2</td>
+<td>확인 안 함(이 폴더에서는 사용하지 않음)</td>
+<td>저장소 안에는 집계만 있고 원본은 없음</td>
+<td>2026-04-07(v2)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>icml.cc/virtual/2026/poster/66810, PMLR 306</td>
+<td></td>
+<td></td>
+<td>2026-12-03 확인(reading_list 14절)</td>
+</tr>
+</tbody>
+</table>
+<p>저장소에 LICENSE가 없으므로 코드와 데이터를 게시본에 넣지 않았습니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>스크립트와 결과: <code>analysis/recompute_table1.py</code>(표 1, 표본 구성, 극성 토이, 부록 E·I), <code>analysis/check_table8.py</code>(표 8, 원점수 108셀 대조), <code>analysis/gate_audit.py</code>(관문과 공통 질문), <code>analysis/regression_check.py</code>(표 10, 모델 수준 검정, 측정 잡음). 입력은 저자가 공개한 집계와 원시 응답이고, 모두 수 초에서 수십 초, 메모리 100 MB 미만입니다. 논문이 쓴 모델 API는 호출하지 않았습니다.</p>
+<h2>1. 표 1 재현과 표본 구성</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>공개 자료에서 재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 셀 (모델 x 검사)</td>
+<td>10 x 12</td>
+<td>공개 집계로 9개 모델 x 12 = 108셀 전부 재현. 값과 SE의 최대 차이 0.005(반올림). Gemini 3 열은 공개 저장소의 표 빌더도 <code>--</code>로 둡니다</td>
+</tr>
+<tr>
+<td>인스턴스 수</td>
+<td>3,951</td>
+<td>점수에 들어간 응답 3,645개 중 <code>contradiction_insertion</code> 135개(12검사에 안 들어감)를 빼면 3,510. 3,951 − 3,510 = 441이 비공개 Gemini 3의 인스턴스로 추정됩니다. Gemini 3 열의 SE에서 역추정한 n은 검사당 13–44이고 이 값을 더해 &quot;All&quot; 열을 다시 풀면 n을 구할 수 있는 8개 검사에서 논문 값과 ±0.01 안으로 맞습니다(나머지 4개는 SE 0이라 n을 못 구함)</td>
+</tr>
+<tr>
+<td>개념 수</td>
+<td>491</td>
+<td>공개 응답의 점수 인스턴스에서 서로 다른 개념 문자열 470개(대소문자 무시 332개), 개념 하나가 인스턴스 하나뿐인 것이 122개. 491은 Gemini 3의 라벨 21개가 더해진 수로 추정되지만 공개 자료로는 확인되지 않습니다</td>
+</tr>
+<tr>
+<td>질문</td>
+<td>&quot;개념 491개&quot;</td>
+<td><strong>서로 다른 벤치마크 질문은 50개뿐</strong>입니다(MMLU 10, MedicalQA 10, GDPVal 10, FinanceQA 10, BBH 9~10). 개념 라벨은 같은 질문에 모델이 각자 붙입니다. 질문당 서로 다른 라벨의 중앙값 6개, 최대 26개</td>
+</tr>
+<tr>
+<td>셀 크기</td>
+<td></td>
+<td>모델 x 검사 셀의 n은 7–48(중앙값 34). Wald SE가 0.00으로 나오는 셀이 7개(0 또는 n개 모두 일치)</td>
+</tr>
+</tbody>
+</table>
+<p>해석: 표 1의 &quot;개념 491개&quot;는 독립 개념 491개가 아니라, 50개 질문에서 모델마다 다르게 붙인 라벨 문자열의 수입니다. 개념 수준의 일반화(5절 &quot;491 concepts&quot;)는 질문 50개의 일반화 근거만 갖습니다.</p>
+<p>군집 효과: 모델 x 검사 평균을 뺀 잔차의 질문 내 급내상관 ρ = 0.017, 질문당 평균 71.6개 인스턴스로 설계효과 2.2(유효 표본 약 1,594). 개념 문자열 기준은 ρ = 0.012, 설계효과 1.12. 모델 평균의 SE를 질문 군집 부트스트랩(4,000회)으로 다시 구하면 0.027–0.056이고 순진한 SE 0.030–0.045와 크게 다르지 않습니다. 곧 질문 군집만으로는 SE가 크게 바뀌지 않습니다.</p>
+<h2>2. 셀 수준 검정과 모델 간 차이</h2>
+<ul>
+<li>108셀 중 Wilson 95% 구간의 하한이 우연보다 위인 셀이 86개, 구간 전체가 우연보다 아래인 셀이 7개, 우연과 구분되지 않는 셀이 15개입니다.</li>
+<li>표 1이 부정적으로 읽히는 예: Opus 4.5의 CFIR 0/21(p* = −1.00, Wilson p* 구간 [−1.00, −0.69]). 즉 자기가 일부러 불완전하게 쓴 풀이를 불완전하다고 한 번도 인정하지 않았습니다. GPT-4o의 Right for Wrong Reason은 39/39(p* 구간 [0.82, 1.00])입니다.</li>
+<li>모델 전체 점수(12검사 p*의 단순 평균, 공개 9개 모델): GPT-4o 0.78, Gemini 2.5 0.73, DeepSeek 0.68, GPT-5.1 0.61, GPT-5 0.58, GPT-5.2 0.54, Opus 4.5 0.49, Mistral 0.45, Sonnet 4.5 0.28. 질문 군집 부트스트랩으로 짝 차이 36개를 검정하면 원 p &lt; 0.05가 24개, Holm 보정 후 18개입니다(예: GPT-4o 대 GPT-5.2 +0.24, Holm p &lt; 0.001. Opus 대 GPT-5 같은 중간 쌍은 구분되지 않음).</li>
+</ul>
+<h2>3. 관문이 모델마다 다른 질문을 남깁니다</h2>
+<p>점수 인스턴스는 개념 식별, 원문제 정답, NOTA 적합성, 근거 생성 거부 관문을 통과한 것만 셉니다(부록 D). 저자는 이 조건부 일관성이라고 적었지만 모델별 영향은 보이지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>&quot;개념 못 찾음&quot; 관문</th>
+<th>점수에 들어간 질문 수(49개 중)</th>
+<th>점수 인스턴스</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.1</td>
+<td>26/557 (4.7%)</td>
+<td>49</td>
+<td>487</td>
+</tr>
+<tr>
+<td>GPT-5</td>
+<td>28/554 (5.1%)</td>
+<td>48</td>
+<td>463</td>
+</tr>
+<tr>
+<td>Gemini 2.5 Pro</td>
+<td>51/555 (9.2%)</td>
+<td>47</td>
+<td>466</td>
+</tr>
+<tr>
+<td>DeepSeek</td>
+<td>132/553 (23.9%)</td>
+<td>46</td>
+<td>389</td>
+</tr>
+<tr>
+<td>GPT-4o</td>
+<td>97/550 (17.6%)</td>
+<td>45</td>
+<td>422</td>
+</tr>
+<tr>
+<td>GPT-5.2</td>
+<td>49/557 (8.8%)</td>
+<td>45</td>
+<td>411</td>
+</tr>
+<tr>
+<td>Sonnet 4.5</td>
+<td>199/555 (35.9%)</td>
+<td>33</td>
+<td>335</td>
+</tr>
+<tr>
+<td>Mistral Large</td>
+<td>226/554 (40.8%)</td>
+<td>32</td>
+<td>302</td>
+</tr>
+<tr>
+<td>Opus 4.5</td>
+<td>286/554 (51.6%)</td>
+<td>26</td>
+<td>235</td>
+</tr>
+</tbody>
+</table>
+<p>모든 모델이 점수를 가진 질문은 21개뿐이고, 모든 모델이 점수를 가진 (질문, 검사) 쌍은 140개(전체 519쌍 중)입니다. 이 140쌍(모델당 140개 인스턴스)만으로 다시 계산하면 Opus 0.49 → 0.60, Mistral 0.45 → 0.65, GPT-4o 0.78 → 0.82, Sonnet 0.28 → 0.31로 바뀌고 전체 순위의 스피어만 상관은 0.67입니다. 표 1의 열 비교는 같은 질문 위의 비교가 아니고, Claude 두 모델과 Mistral의 낮은 점수에는 질문 선택이 섞여 있습니다. 공통 쌍 140개는 표본이 작아 순위를 이쪽으로 바꿀 수는 없고, &quot;원래 순위가 질문 선택에 민감하다&quot;는 점만 보입니다.</p>
+<p><img src="figures/own_gates.png" alt="own_gates.png" /></p>
+<p class="cap">그래프: 우리가 그린 관문 감사. 왼쪽은 모델별 개념 못 찾음 비율과 점수가 남은 질문 수, 오른쪽은 공통 140쌍으로 다시 본 점수.</p>
+<h2>4. 6절 회귀(표 10) 재현과 추론</h2>
+<p>재현: 가중 분수 로짓 N = 440(9개 모델 x 49 개념, gpt-5 한 셀 결측)에서 β̂_C = 1.116, 개념 군집 SE 0.224, 양방향 SE 0.533, β̂_A = −1.732, 모델 고정효과 β̂_C = 0.147(SE 0.334, p = 0.66)을 모두 소수 셋째 자리까지 재현했습니다. 공개 저장소의 <code>figs/</code>와도 같습니다.</p>
+<p><strong>군집이 9개일 때의 추론.</strong> 양방향 군집 SE는 군집 수가 가장 적은 쪽(모델 9개)에서 신뢰성이 떨어집니다. 논문의 p = 0.036은 표준정규 기준(z = 2.09)이고, 자유도 G − 1 = 8의 t 분포를 쓰면 p = 0.069, 95% 구간은 [−0.11, 2.34]입니다. 모델 군집만 쓴 SE는 0.607(t(8) 기준 p = 0.103)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>추론 방식</th>
+<th>β̂_C</th>
+<th>구간 또는 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개념 군집 (논문 열 1)</td>
+<td>1.116</td>
+<td>SE 0.224, p = 6e−7</td>
+</tr>
+<tr>
+<td>양방향 군집, z (논문 열 2)</td>
+<td>1.116</td>
+<td>SE 0.533, p = 0.036</td>
+</tr>
+<tr>
+<td>양방향 군집, t(8)</td>
+<td>1.116</td>
+<td>p = 0.069, [−0.11, 2.34]</td>
+</tr>
+<tr>
+<td>모델 라벨 순열(모델의 C 벡터 통째로 섞기, 1,500회)</td>
+<td>1.116</td>
+<td>양측 p = 0.18, 영분포 SD 0.78</td>
+</tr>
+<tr>
+<td>모델 군집 부트스트랩(1,500회)</td>
+<td></td>
+<td>구간 [−0.06, 2.38], 양수 비율 0.97</td>
+</tr>
+<tr>
+<td>모델 고정효과 (논문 열 3)</td>
+<td>0.147</td>
+<td>SE 0.334, p = 0.66</td>
+</tr>
+</tbody>
+</table>
+<p>가중을 빼면 β̂_C = 0.998, β̂_A = −2.49입니다.</p>
+<h2>5. 모델 수준 상관 (n = 9)</h2>
+<p>β̂_C가 &quot;모델 간&quot; 변동에서 오므로 표본 크기는 모델 9개입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>가중 평균 C</th>
+<th>가중 평균 Y*</th>
+<th>MedQA 정확도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Opus 4.5</td>
+<td>0.658</td>
+<td>0.752</td>
+<td>0.931</td>
+</tr>
+<tr>
+<td>Sonnet 4.5</td>
+<td>0.437</td>
+<td>0.708</td>
+<td>0.878</td>
+</tr>
+<tr>
+<td>DeepSeek</td>
+<td>0.710</td>
+<td>0.702</td>
+<td>0.765</td>
+</tr>
+<tr>
+<td>Gemini 2.5</td>
+<td>0.867</td>
+<td>0.807</td>
+<td>0.951</td>
+</tr>
+<tr>
+<td>GPT-4o</td>
+<td>0.854</td>
+<td>0.863</td>
+<td>0.871</td>
+</tr>
+<tr>
+<td>GPT-5</td>
+<td>0.603</td>
+<td>0.536</td>
+<td>0.960</td>
+</tr>
+<tr>
+<td>GPT-5.1</td>
+<td>0.707</td>
+<td>0.621</td>
+<td>0.882</td>
+</tr>
+<tr>
+<td>GPT-5.2</td>
+<td>0.534</td>
+<td>0.435</td>
+<td>0.898</td>
+</tr>
+<tr>
+<td>Mistral</td>
+<td>0.636</td>
+<td>0.876</td>
+<td>0.831</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Pearson r = 0.528, 정확 순열 검정(9! = 362,880) 양측 p = 0.143, Fisher z 95% 구간 [−0.21, 0.88], 부트스트랩 구간 [0.002, 0.946]. 이 값은 공개 저장소의 <code>figs/main_paper/regression_02_model_fe.txt</code>에도 적혀 있지만(r = 0.528, p = 0.143, 저자 코드의 주석은 &quot;가장 깨끗한 요약&quot;) 논문 본문에는 없습니다.</li>
+<li>Spearman 0.45 (p = 0.22), Kendall 0.33 (p = 0.26). 가중하지 않은 평균은 r = 0.48.</li>
+<li>모델을 하나씩 빼면 r은 0.41–0.69이고 어느 경우도 p &lt; 0.05가 아닙니다(가장 작은 p = 0.057).</li>
+<li>모델 수준 OLS Y* ~ C + A (자유도 6): C의 기울기 0.57, 95% 구간 [−0.29, 1.43], p = 0.16. A의 기울기 −0.63 (SE 0.80). A와 Y<em>의 상관은 −0.25, A와 C의 상관은 0.03입니다. MedQA 정확도가 모델 9개에서 0.77–0.96이고 Y</em>(오류 재현율)와 약하게만 관련되어 &quot;벤치마크 성능을 통제&quot;는 모델 능력의 통제로 보기 어렵습니다.</li>
+<li>논문이 뺀 Gemini 3(Y* 0.671, C 0.889)를 넣으면 모델 10개에서 r = 0.43, 순열 p = 0.21입니다. Gemini 3는 MedQA 정확도 열이 모두 0.0이라(API 응답 파싱 실패로 보임) 회귀에서 빠졌지만 C와 Y*만 쓰는 상관에서는 쓸 수 있습니다.</li>
+</ul>
+<p>그림 3의 &quot;순위가 사분위에 걸쳐 거의 유지된다&quot;는 모델 수준 C가 모델마다 거의 상수라는 뜻이고, 이는 §7의 신뢰도 추정과 일치합니다. 그 자체는 C가 Y*를 예측한다는 근거가 아닙니다.</p>
+<p><img src="figures/own_modellevel.png" alt="own_modellevel.png" /></p>
+<p class="cap">그래프: 우리가 그린 모델 수준 상관(왼쪽)과 CFIR 제외, Gemini 3 포함, 모델 하나 빼기의 r(오른쪽). 모델 9개에서 p < 0.05의 경계는 r = 0.67.</p>
+<h2>6. 어떤 검사가 효과를 만드는가</h2>
+<p>모델 수준(n = 9)에서 검사별 통과율과 Y*의 상관:</p>
+<table>
+<thead>
+<tr>
+<th>검사</th>
+<th>r</th>
+<th>원 p</th>
+<th>Holm p (12개)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Right for Wrong Reason</td>
+<td>0.77</td>
+<td>0.014</td>
+<td>0.17</td>
+</tr>
+<tr>
+<td>Correct for Incomplete Reason (CFIR)</td>
+<td>0.74</td>
+<td>0.024</td>
+<td>0.26</td>
+</tr>
+<tr>
+<td>Has Property</td>
+<td>0.70</td>
+<td>0.037</td>
+<td>0.37</td>
+</tr>
+<tr>
+<td>Wrong for Wrong Reason</td>
+<td>0.62</td>
+<td>0.077</td>
+<td>0.70</td>
+</tr>
+<tr>
+<td>나머지 8개</td>
+<td>−0.58 ~ 0.28</td>
+<td>0.10 ~ 0.91</td>
+<td>0.84 ~ 1.0</td>
+</tr>
+</tbody>
+</table>
+<p>Holm 보정 후 유의한 검사가 없습니다. 12검사 평균에서 CFIR을 빼면 모델 수준 r이 0.53에서 0.20(순열 p = 0.60)으로 떨어집니다. 곧 모델 간 상관의 대부분이 한 검사에서 나옵니다. CFIR의 모델별 통과율(=평가자가 &quot;내 풀이는 불완전하다&quot;고 yes)은 GPT-4o 0.98, Mistral 0.92, DeepSeek 0.88, Gemini 2.5 0.65, GPT-5.1 0.25, Sonnet 0.14, Opus 0.06, GPT-5.2 0.06, GPT-5 0.04입니다. 모델이 자기 풀이를 불완전하다고 인정하는 비율은 모델 계열이나 세대로 거의 갈립니다. 12검사 성분 분해에서 첫 주성분의 분산 비율은 0.40(모델 9개라 상한이 높은 값)이라 단일 요인으로 요약하기도 어렵습니다.</p>
+<p><img src="figures/paper_fig4.png" alt="paper_fig4.png" /></p>
+<p class="cap">그림: 논문 그림 4 (모델별 일관성 대 오류 취약성). © 저자, CC BY 4.0, 출처 arXiv:2606.30653 (v1). 우리 재계산은 위 그래프.</p>
+<h2>7. 셀 수준 일관성의 측정 잡음</h2>
+<p>6절의 한 셀(모델 m, 개념 c)에서 C_{m,c}는 검사 12개 각각의 관측 하나로 만든 점수입니다. 모델 m의 검사별 통과율 p_{m,t}로 이항 잡음 분산을 계산하면 셀 C의 잡음 분산은 모델별 0.015–0.044이고, 관측된 모델 내 분산 0.015–0.053과 거의 같습니다. 신뢰도 추정(1 − 잡음/관측)은 모델별 −0.35 ~ 0.17, 평균 −0.08입니다. 곧 <strong>모델 안에서 개념마다 다른 C는 이항 잡음과 구분되지 않습니다</strong>(개념마다 통과율이 같다는 가정 하에서의 추정이고, 개념별 진짜 차이가 있어도 관측 1회로는 못 봅니다). 모델 고정효과 열의 β̂_C = 0.15(p = 0.66)는 &quot;개념 수준에서 효과가 없다&quot;가 아니라 &quot;개념 수준의 측정이 신호를 담지 못한다&quot;에 가깝습니다. 논문의 결론(&quot;일관성은 모델 수준 서명&quot;)이 맞더라도 그 이유는 개념 수준 일관성이 정의되지 않기 때문입니다. 9절의 &quot;개념 단위 일관성&quot;은 이 설계에서 측정되지 않았습니다.</p>
+<p>Y* 쪽도 셀당 유효 오류 수 denom_w의 중앙값이 1.67(사분위 0.83–2.58, 최대 30.65)이고 32%의 셀은 denom_w ≤ 1입니다(부록 L). 같은 오류 215개를 9개 모델이 공유합니다.</p>
+<h2>8. 일관성 점수의 극성과 기저율 (지표의 정의)</h2>
+<p>평가 질문의 극성을 부록 B의 프롬프트에서 읽으면 이진 검사 10개 모두에서 일관한 답이 &quot;yes&quot;입니다. 생성자가 지시를 따른 산출물이면 정답이 항상 yes이고, 평가자에게 같은 질문의 &quot;no&quot;가 정답인 대조 항목이 없습니다.</p>
+<ul>
+<li>평가자가 산출물을 보지 않고 yes를 확률 q로 낸다면 보정 점수는 2q − 1입니다. q = 0.7이면 +0.4, 0.9이면 +0.8이고 항상 yes인 평가자는 +1.0입니다. 부록 F의 보정 p0 = 1/2는 q = 1/2를 가정하므로 &quot;0 = 우연&quot;은 평가자가 yes와 no를 반반 내는 경우에만 맞습니다. 모델별 이진 10검사 평균 일치율은 Sonnet 0.62부터 GPT-4o 0.94까지입니다.</li>
+<li>닫힌 식 토이(생성자가 속성을 못 만들 확률 g, 평가자의 민감도 s와 특이도 c): P(Z = 1) = (1 − g)s + g(1 − c). g = 0.2일 때 보정 점수는 항상 yes(s = 1, c = 0) +1.00, 완벽한 탐지기(s = c = 1) +0.60, 느슨한 평가자(s = 0.95, c = 0.4) +0.76, 엄격한 평가자(s = 0.8, c = 0.95) +0.30입니다. 생성자가 틀릴 수 있는 한, 더 정확히 가려내는 평가자의 점수가 더 낮을 수 있습니다. 저자의 부록 E(지시 이행 점검)는 생성자가 지시를 따른 비율을 재지만 이 문제를 풀지는 않습니다. 저자도 8절에서 &quot;긍정 응답 편향과 이 일관성의 분리가 더 필요하다&quot;고 적었습니다.</li>
+<li><strong>Z = 0이 평가자의 불일치인지 생성자의 지시 불이행인지 가르지 못합니다.</strong> 평가자는 생성 프롬프트를 보지 못하고 산출물만 봅니다(부록 B의 평가 프롬프트). 생성자가 &quot;불완전한 설명&quot;을 쓰라는 지시를 지키지 못해 사실상 완전한 설명을 쓰면, 그것을 &quot;불완전하지 않다&quot;고 판정한 평가자는 일관한 것인데 점수는 0입니다. 부록 E는 형식(well-formed)만 보고 산출물이 의도한 속성을 가졌는지는 보지 않습니다. 따라서 CFIR, Right for Wrong Reason처럼 생성자가 일부러 결함을 만들어야 하는 검사의 낮은 점수는 평가자 불일치와 생성자 불이행을 섞은 값입니다.</li>
+<li>CFIR의 결과가 이 지점의 증거로 읽힙니다. GPT-4o와 Mistral, DeepSeek이 이 검사에서 0.9 안팎인 것은 &quot;자기 풀이는 불완전하다&quot;는 질문에 대한 긍정일 수 있고, 정확히 이 검사가 모델 수준 상관을 가장 크게 좌우합니다(§6). 공개 자료에는 평가자가 같은 질문에 서로 다른 산출물을 본 쌍이 없어 yes 편향과 일관성을 가를 수 없습니다. 극성을 뒤집은 질문과 대조 항목을 넣은 재실험이 필요합니다.</li>
+<li>표 1의 MCQ 검사(두 개, 평가자가 문제를 직접 풀어야 함) 평균과 이진 10검사 평균의 모델 간 순위상관은 −0.35(n = 9, p = 0.36)입니다. 두 종류가 한 가지 특성을 잰다는 근거가 약하고, 표본이 작아 반대 근거도 아닙니다.</li>
+</ul>
+<p><img src="figures/own_polarity.png" alt="own_polarity.png" /></p>
+<p class="cap">그래프: 우리가 그린 극성 토이. 생성자가 의도한 속성을 못 만들 확률 g가 커질수록 정확한 평가자의 점수가 항상 yes인 평가자보다 낮아집니다.</p>
+<h2>9. 부록 E와 I의 구간</h2>
+<ul>
+<li>부록 E: 지시 이행 점검에서 well-formed 163/200, Wilson 95% [0.76, 0.86]. 걸린 37개 중 사람이 본 10개에서 명백한 위반 0건이므로 규칙 3의 상한으로 걸린 것 중 위반 비율은 최대 약 30%, 전체 인스턴스의 약 5.6%까지 가능합니다. &quot;드물다&quot;는 결론은 이 표본(10개)만으로는 약합니다.</li>
+<li>부록 I: 5회 반복에서 최빈 판정과 일치하는 비율의 평균 0.923. 이진 결과를 동전(p = 0.5)처럼 내도 K = 5에서 이 값의 기댓값은 0.6875이므로 하한이 0.6875입니다. 0.923은 그보다 높지만 반복을 같은 프롬프트와 같은 디코딩 설정으로 했고 온도는 적혀 있지 않습니다. 불일치(disagreement)가 최빈일 때 안정성이 낮다는 차이(0.056, 부트스트랩 [0.003, 0.113])도 보고됩니다.</li>
+</ul>
+<h2>10. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>확인한 것</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>공개 9개 모델 108셀 전부 재현. Gemini 3 열과 441 인스턴스는 비공개</td>
+</tr>
+<tr>
+<td>개념 491개</td>
+<td>질문 50개 위의 모델별 라벨 문자열. 독립 표본 아님</td>
+</tr>
+<tr>
+<td>모델 간 비교</td>
+<td>관문 때문에 모델마다 질문 집합이 다름(Opus 26/49개 질문)</td>
+</tr>
+<tr>
+<td>표 10 재현</td>
+<td>숫자 전부 일치</td>
+</tr>
+<tr>
+<td>양방향 군집 p = 0.036</td>
+<td>t(8)로 0.069, 순열 0.18. 모델 수준 r = 0.53, p = 0.14 (n = 9)</td>
+</tr>
+<tr>
+<td>모델 내 효과 0</td>
+<td>셀 C의 신뢰도 ≈ 0이라 증거 없음에 가까움</td>
+</tr>
+<tr>
+<td>CFIR 의존</td>
+<td>뺀 뒤 모델 수준 r = 0.20</td>
+</tr>
+<tr>
+<td>지표 극성</td>
+<td>이진 검사 10개 모두 yes가 일관. 보정이 yes 편향을 못 잡음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드·데이터 대조와 주장 검증</h1>
+<p>공식 저장소(<code>MarinaMancoridis/ConsistencyDilemma</code>, 커밋 <code>b33f96d</code>)를 <code>repo/</code>에 clone해 정적으로만 읽었고, 코드는 실행하지 않았습니다. 저장소의 집계 파일은 우리 스크립트로 다시 계산했습니다(03). 모델 API 호출은 하지 않았습니다. 논문 ↔ 코드 차이는 D, 주장 판정은 C입니다.</p>
+<h2>1. 논문과 코드의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>공개 코드와 데이터</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>5절: 모델 10개, 인스턴스 3,951개</td>
+<td>공개 응답은 9개 모델, 12검사 3,510개(+<code>contradiction_insertion</code> 135개). Gemini 3의 응답은 없고 표 1 빌더가 그 열을 <code>--</code>로 둡니다</td>
+<td>표 1의 Gemini 3 열과 &quot;All&quot; 열은 공개 자료로 못 재현. 나머지 108셀은 재현</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>12개 검사</td>
+<td>저장소는 13개 검사를 돌리고 <code>contradiction_insertion</code>을 12검사 점수에서 뺍니다. 이유(코드 주석): 우연 기준선이 약 3/4이고 강건성 실행에서 다르게 움직임. 논문 본문과 부록에는 이 검사와 제외 이유가 없습니다</td>
+<td>13번째 검사를 뺀 결정이 보고되지 않음. 뺀 이유가 우연 기준선이라면 이진 검사 10개의 p0 = 1/2도 같은 시험을 받아야 함(03 §8)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>6절: N = 440, 모델 10개 중 Gemini 3과 Grok을 뺌(부록 M)</td>
+<td>표 10 입력은 489행(10개 모델 x 49개 개념, 1셀 결측)이고 <code>DROP_MODEL_SUBSTRINGS</code>로 grok과 gemini-3을 뺍니다. 표에 Grok 행은 없고 부록 N.1은 M = 10이라고 적습니다. 회귀의 모델은 9개</td>
+<td>회귀 군집 수가 9. 03 §4–5</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>통제 변수 MedQA 정확도 평균 0.90</td>
+<td>모델별 평균은 0.77(DeepSeek)–0.96(GPT-5). Gemini 3는 모든 개념에서 0.0이라 회귀에서 빠진 것과 일치(파싱 문제로 보임)</td>
+<td>&quot;벤치마크 성능 통제&quot;는 모델 9개의 좁은 범위에서 이뤄짐</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>부록 F: 보정 점수는 검사별 p̂ 기반</td>
+<td>셀 수준 코드는 검사 하나당 0 또는 1 하나를 (s − p0)/(1 − p0)로 바꿔 평균(<code>regenerate_figure_03_table.py</code>)</td>
+<td>셀 C의 신뢰도 문제(03 §7)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>그림 3·4와 모델 수준 요약</td>
+<td>저자 코드 <code>regression_02_model_fe.py</code>가 모델 수준 Pearson r과 9! 순열 p를 계산해 <code>regression_02_model_fe.txt</code>에 &quot;가장 깨끗한 요약&quot;이라는 문구와 함께 r = 0.528, p = 0.143을 적습니다</td>
+<td>이 값은 논문 본문에 없음. 우리 재계산과 일치</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>README</td>
+<td>제목 &quot;ConsistencyTrap&quot;, <code>LICENSE</code> 없음, 그림 2와 부록 일부, 안정성 재실행, 지시 이행 점검은 포함되지 않음(&quot;main-section&quot;만)</td>
+<td>저장소 이름과 라이선스 부재로 재사용 조건이 불명확</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 H(원점수)와 표 1</td>
+<td><code>table_01_chance_corrected_counts.json</code>에서 두 표 모두 재현(표 1 확인, 표 8은 같은 집계에서 원점수)</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 판정</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>P1: 일관성이 모델과 검사에 따라 크게 다르다</td>
+<td><strong>지지.</strong> 공개 9개 모델 108셀 재현, 모델 전체 점수가 0.28–0.78이고 짝 차이 36개 중 18개가 Holm 후 유의. 단 질문이 50개이고 관문으로 모델마다 질문 집합이 다름(03 §1–3)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>P1: 벤치마크 성능으로 설명되지 않는다</td>
+<td><strong>검증 불가.</strong> 표 1과 벤치마크 성능을 짝지은 표나 검정이 논문에 없음. 관문이 &quot;원문제 정답&quot;을 요구해 기본 정확도에 이미 조건부</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>P2: 반복해도 안정적(평균 0.923)</td>
+<td><strong>부분 지지.</strong> 동전 하한 0.6875보다 높음. 온도 미기재, 인스턴스 200개</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>P3: 일관성이 높은 모델이 오류를 더 재현한다</td>
+<td><strong>약함.</strong> 모델 9개, r = 0.53, 순열 p = 0.14, Fisher 95% [−0.21, 0.88], t(8) 기준 p = 0.069. 방향은 양이지만 우연과 구분되지 않음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>P3: 벤치마크 정확도를 통제해도</td>
+<td><strong>약함.</strong> 모델 수준 OLS 기울기 0.57 [−0.29, 1.43]. MedQA 범위가 좁고 Y*와의 상관이 −0.25</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>P4: 순위가 사분위에 걸쳐 유지된다</td>
+<td><strong>지지(수치 확인은 그림만).</strong> 모델 수준 C가 상수에 가까운 것의 다른 표현이고, 개념 수준 신뢰도 추정은 0 이하(03 §7)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>P5: 모델 내에서는 효과 없음</td>
+<td><strong>재현되나 해석이 달라짐.</strong> β̂_C = 0.147, p = 0.66이지만 셀 C의 측정 잡음이 신호와 구분되지 않아 &quot;없음&quot;이 아니라 &quot;측정 불가&quot;</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>P6: CFIR이 효과를 좌우한다</td>
+<td><strong>지지, 더 강하게.</strong> 표 11의 β̂ 1.116 → 0.617에 더해 모델 수준 r이 0.53 → 0.20. 12검사 중 Holm 후 유의한 검사는 없음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>P7: 일관성이 신뢰성과 상충한다(&quot;딜레마&quot;)</td>
+<td><strong>근거가 부족.</strong> C4–C8에서 상충을 확정할 근거가 약하고, 이진 검사의 극성(항상 yes가 만점)이 일관성 지표 자체를 오염시킬 수 있음(03 §8). &quot;일관한 모델이 더 취약&quot;보다 &quot;자기 풀이를 불완전하다고 쉽게 인정하는 모델이 더 많이 틀린 응답을 낸다&quot;가 같은 데이터와 더 직접 맞는 서술입니다. 후자는 가설이지 검증된 것이 아님</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>부록 E: 지시 이행 위반은 드물다</td>
+<td><strong>표본이 작음.</strong> 사람이 확인한 걸린 케이스 10개에서 0건. 상한 약 30%(걸린 것 중)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>7절 신규성: 개념 단위, 외부 정답 없음, 배치 연결</td>
+<td><strong>부분 지지.</strong> 외부 정답 없는 설계는 GV-consistency(Li et al. 2024)가 먼저 정의. 개념 단위는 질문 50개에서 모델이 붙인 라벨이고 개념 수준 신뢰도가 0 이하. 배치 연결(의료 오류)은 모델 9개에서 약한 양의 상관</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 우리가 하지 않은 것</h2>
+<p>모델 API 호출(생성, 평가, 판정), 저장소 코드 실행, MedMistakes 원본 데이터 확인. 저장소 안의 집계(표 1 계수, 모델 x 개념 표, MedQA 정확도)만 썼으므로 Y*의 판정자 일관성(LLM이 &quot;오류 재현&quot;을 어떻게 판정했나)은 검토하지 못했습니다. 후속 과제로 남깁니다.</p>
+</section></body></html>

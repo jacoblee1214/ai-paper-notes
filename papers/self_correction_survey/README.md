@@ -11,7 +11,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 서베이의 구조, 분류 틀, 점검표, 판본 차이, 한계 |
 | `analysis/02_prior_work.md` | 계보, 발표 이후 연구, 자료 표 |
 | `analysis/03_analysis.md` | 원 논문 표 재계산과 대조 (V1–V10) |

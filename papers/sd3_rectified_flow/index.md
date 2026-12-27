@@ -86,7 +86,7 @@ logit-normal(0,1)이 전이 구간에 두는 질량은 r=1에서 0.66이지만 r
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. Scaling Rectified Flow Transformers for High-Resolution Image Synthesis (SD3) 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보, 구성 요소의 출처, 관련 자료](analysis/02_prior_work.md)
 - [03. 식 유도 검산, 해석 토이, 표·그림 재계산](analysis/03_analysis.md)

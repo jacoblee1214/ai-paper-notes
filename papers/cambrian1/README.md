@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 메타·판본 차이, 문제, 방법, 실험 위치표, 한계 |
 | `analysis/02_prior_work.md` | 계보, 이미지 없이 풀리는 벤치마크 비판, 후속, 자료 표 |
 | `analysis/03_analysis.md` | 이미지 없음 비교, 군집 안정성, 인코더·결합·SVA 비교, CV-Bench, 주장 판정 |

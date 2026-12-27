@@ -77,7 +77,7 @@ Sharma et al. (ICLR 2024)은 사람 피드백으로 미세조정한 AI 비서 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Towards Understanding Sycophancy in Language Models](analysis/01_paper_analysis.md)
 - [02. 선행 연구, 계보, 관련 자료](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검증](analysis/03_analysis.md)

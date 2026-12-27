@@ -1,0 +1,734 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Star Elastic 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Star Elastic: Many-in-One Reasoning LLMs with Efficient Budget Control (arXiv:2605.07182) 분석 리포트</h1>
+<p class="meta">Taghibakhshi 외, NVIDIA · arXiv:2605.07182 v1 (2026-05-08) · ICML 2026 포스터 (icml.cc/virtual/2026/poster/61782) · 공개물: 체크포인트와 슬라이싱 스크립트(학습 코드 없음) · 분석일 2026-11-29 · 논문 라이선스 CC BY 4.0, 단 PDF에 NVIDIA 저작권 고지가 있어 논문 그림은 넣지 않음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;최대 16% 정확도, 1.9배 지연&quot;은 서로 다른 동작점의 최댓값입니다.</strong> 16.1은 점수 차(퍼센트 포인트, 상대 약 43%)이고 기준선 사고 예산 1k에서만 나옵니다. 1.9배는 기준선 4k 정확도에 맞춘 값이며 64k에서는 +2.4점입니다 (<code>03</code> §1).</li>
+<li><strong>방향은 낮은 예산에서 표본 오차를 크게 넘습니다(1k–16k에서 SE의 5–9배).</strong> 하지만 하이브리드 곡선은 후보의 위쪽 포락선이고, 작은 모델만 쓰는 통제 곡선이 없어 &quot;단계 분리&quot;의 몫을 알 수 없습니다 (<code>03</code> §1).</li>
+<li><strong>&quot;비슷한 크기의 독립 학습 모델과 같거나 낫다&quot;는 표 1이 지지하지 않습니다.</strong> 비교군은 30B 부모와 Qwen3-30B-A3B뿐이고 12B는 GPQA −13.4, LiveCodeBench −13.0, MMLU-Pro −12.8점입니다 (<code>03</code> §2).</li>
+<li><strong>파라미터·메모리는 config에서 정확히 재현됩니다.</strong> 31.58B, 23.59B, 12.43B이고 표 3·5의 &quot;GB&quot;는 GiB입니다. 속도 향상 1.8배, 2.4배는 활성 파라미터 비(1.24배, 1.76배)보다 크고 최대 배치 비(3.0배, 6.2배)와 함께 커집니다 (<code>03</code> §3).</li>
+<li><strong>공개 슬라이싱 스크립트는 임베딩 차원과 MoE FFN 차원만 자릅니다.</strong> 서빙은 변형마다 새 체크포인트가 필요하고, 예산 제어 추론 경로와 학습 코드는 공개되지 않았습니다 (<code>04</code> D1, D4).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 가능한 검증(표 재계산, 파라미터·메모리, 표본 오차, 정적 대조)은 모두 했습니다.</strong></li>
+<li>슬라이싱, 벤치마크 재평가, 예산 제어 흉내는 가중치 63 GB와 GPU가 필요해 워크스테이션 몫이고 다운로드 승인이 필요합니다. 학습은 재현할 수 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Star Elastic</h1>
+<p>Taghibakhshi, Cai, Muralidharan, Turuvekere Sreenivas, Vavre 외(NVIDIA), arXiv:2605.07182 v1(2026-05-08, 23쪽), ICML 2026 포스터. 분석 판은 v1(<code>paper/paper.txt</code>)이고 쪽·표·그림 번호는 이 판입니다. 분석일 2026-11-29.</p>
+<h2>1. 문제</h2>
+<p>LLM 한 가족(여러 크기)을 따로 학습하거나 반복 압축하면 모델마다 수백억 토큰이 듭니다. 기존 정적 구조는 추론의 사고 구간과 답 구간에 같은 크기의 모델을 씁니다. 저자들은 (a) 한 번의 후학습으로 N개의 중첩 하위 모델을 얻고, (b) 사고에는 작은 모델, 답에는 큰 모델처럼 단계마다 다른 하위 모델을 쓰면 정확도-지연의 파레토가 나아진다고 주장합니다(초록, 1절).</p>
+<h2>2. 방법</h2>
+<p>Nemotron Elastic(arXiv:2511.16664, Mamba-어텐션 하이브리드)을 Mamba-어텐션-MoE 하이브리드(Nemotron Nano v3 30B/3.6A)로 넓힌 것입니다. 이 논문이 더한 것은 세 가지입니다(2절 끝 &quot;Related Work&quot;): MoE 전문가 순위(REAP), 단계별 예산 제어, 양자화 인지 증류.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중요도 추정</td>
+<td>임베딩 채널(LayerNorm 출력 절댓값 합), FFN·MoE 채널(첫 상향 투영 활성), Mamba 헤드·채널(입력 투영 활성의 L2), 어텐션 헤드(어텐션 출력 노름), 전문가(REAP), 깊이(층 제거 MSE). 1024 샘플, 길이 8192</td>
+<td>&quot;Elastic Model Construction&quot;, 3쪽</td>
+</tr>
+<tr>
+<td>중첩</td>
+<td>중요도 순으로 정렬해 작은 예산은 앞쪽 연속 성분만 쓴다. 이진 마스크를 출력 활성에 곱함(식 3–6, 14–15, 21–28). 깊이는 이진 벡터 γ(식 2, 31–32)</td>
+<td>3–4쪽, 부록 19–22쪽</td>
+</tr>
+<tr>
+<td>라우터</td>
+<td>예산 원핫 → 선형 두 층(LeakyReLU, d=256) → 축마다 Gumbel-Softmax. 손실 = KD(KL) + λ·자원 손실(λ=1). 학습 중 소프트 마스크(식 35), 배포 때 argmax</td>
+<td>4–5쪽, 부록 22쪽</td>
+</tr>
+<tr>
+<td>학습</td>
+<td>단계 1: 균일 예산, 길이 8192, 약 100B 토큰, 배치 6144. 단계 2: 길이 49152, 약 60B 토큰, 배치 1024, 예산 확률 p(30B)=0.5, p(23B)=0.3, p(12B)=0.2. 합계 160B. 학습률 1e-4(모델), 1e-2(라우터)</td>
+<td>6–7쪽</td>
+</tr>
+<tr>
+<td>예산 제어</td>
+<td>사고 구간은 M_S, 답 구간은 M_L로 서로 다른 중첩 모델을 쓴다. 사고는 토큰 예산(1k…128k)에서 끊고 답을 강제</td>
+<td>5–7쪽</td>
+</tr>
+<tr>
+<td>양자화</td>
+<td>FP8은 PTQ 후 마스크, NVFP4는 PTQ가 30B에서 평균 4.12% 떨어져 중첩 QAD(식 1, 200스텝, 약 5B 토큰, 학습률 1e-5)</td>
+<td>8–9쪽</td>
+</tr>
+</tbody>
+</table>
+<p>실제로 나온 세 예산은 임베딩 차원과 MoE FFN 차원만 다릅니다(표 6: 2688/1856, 2304/1600, 1920/960). 전문가 128, Mamba 헤드 64, 어텐션 헤드 32, 층 패턴은 모두 같습니다(부록 13쪽). 이질적 층별 설정은 vLLM이 지원하지 않아 동질 설정으로 고정했고, 깊이 축은 캐시 재사용 가능성 때문에 최종 모델에서 뺐습니다(부록 16쪽).</p>
+<h2>3. 실험과 주장</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>한 줄</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>단일 예산 후학습 한 번으로 23B(2.8A), 12B(2.0A)를 얻고 모두 &quot;비슷한 크기의 독립 학습 모델과 같거나 낫다&quot;</td>
+<td>초록, 표 1</td>
+<td>표 1의 비교군은 30B 부모와 Qwen3-30B-A3B(3.3A)뿐</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>160B 토큰, 처음부터 학습 대비 360배, 최신 압축 대비 7배 절감</td>
+<td>초록, 결론</td>
+<td>계산이 없고 Nano v2 논문([1])의 수치를 그대로 씀</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>단계별 모델 선택으로 정확도 최대 16% 상승, 지연 1.9배 감소</td>
+<td>초록, 그림 1(우), 그림 3, 5, 6</td>
+<td>곡선만 있고 수치 표 없음</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>중첩 모델이 최대 2.4배 처리량(H100, BF16, 최대 배치)</td>
+<td>표 2</td>
+<td>모델마다 배치가 다름(36/108/224)</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>배포 메모리 58.9 GB 대 126.1 GB</td>
+<td>표 3</td>
+<td>중첩 = 최대 모델 하나</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>FP8, NVFP4 중첩 체크포인트가 BF16 대비 97–100% 정확도 회복</td>
+<td>표 4, 14</td>
+<td>문항 수 작은 칸에 의존</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>12B NVFP4가 RTX Pro 6000에서 30B BF16 대비 3.4배 처리량</td>
+<td>4절 본문, 그림 4</td>
+<td>7426/2178 = 3.41</td>
+</tr>
+</tbody>
+</table>
+<p>평가 벤치마크는 MMLU-Pro, GPQA, AIME-2024·2025, LiveCodeBench v5, IFBench, Tau Bench(6쪽). 지연은 NeMo-Skills + vLLM(BF16)으로 쟀고 배치는 12B 40, 23B 30, 30B 16입니다(7쪽). 시드 수, 샘플 수, 온도, top-p는 논문에 없습니다.</p>
+<h2>4. 한계</h2>
+<p>저자가 적은 것(결론): 최소 모델 압축이 약 2.5배뿐이고, 입력 영역별 라우팅과 캐시 상태 이식(thinking에서 answering으로 KV·SSM 상태 넘김)은 추론 프레임워크 지원이 없어 미완입니다. 캐시 이식 실험은 Nano v2(6B→12B, GSM8k) 한 가지이고 Nano v3 결과는 없습니다(부록 18쪽, 표 13).</p>
+<p>우리가 더하는 것은 <code>03</code>, <code>04</code>에 있습니다. 핵심만: (1) 16%는 점수 차이 16.1점이고 기준선 1k 사고 예산에서만 나오며, 1.9배는 4k 예산 정확도에 맞춘 다른 동작점입니다. (2) 작은 모델만 쓰는 곡선(12B-12B, 23B-23B)이 그려지지 않아 이득이 &quot;단계 분리&quot; 때문인지 &quot;작은 모델 사용&quot; 때문인지 분리되지 않습니다. (3) 표 1의 비교군에 같은 크기의 독립 학습 모델이 없습니다.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 주변 연구</h1>
+<h2>1. 위치</h2>
+<p>분류 축으로는 &quot;학습·추론 효율&quot;(중첩 하위 모델, 구조적 가지치기와 증류)과 &quot;추론 모델의 예산 제어&quot;가 만나는 곳입니다. 이 저장소에서의 쓰임은 (1) 효율 축의 &quot;한 번의 학습으로 여러 크기&quot; 사례, (2) &quot;사고와 답을 다른 크기로&quot;라는 추론 시점 계산 배분의 기준선(리뷰), (3) 정확한 비교 조건이 붙은 수치 인용(인용 카드)입니다.</p>
+<h2>2. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>계보</th>
+<th>논문</th>
+<th>Star Elastic이 가져온 것</th>
+<th>바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중첩 구조</td>
+<td>MatFormer(arXiv:2310.07707), Flextron(arXiv:2406.10260), MatMamba(Matryoshka SSM, 참고문헌 [15])</td>
+<td>앞쪽 성분만 쓰는 중첩과 한 번에 학습</td>
+<td>후학습으로 기존 부모 모델에 얹음. 라우터가 예산을 구조로 바꿈(Flextron의 라우터 계보)</td>
+</tr>
+<tr>
+<td>압축 후 증류</td>
+<td>Minitron(arXiv:2407.14679), Minitron-SSM(arXiv:2504.11409), Sheared LLaMA(arXiv:2310.06694)</td>
+<td>중요도 순위(활성 기반), KD, 그룹 인지 SSM 가지치기</td>
+<td>모델마다 따로 가지치기·증류하던 것을 한 학습으로 묶음. 이 저장소의 <code>../minitron/</code>이 같은 NVIDIA 그룹의 앞선 방법이며, 이 논문이 말하는 &quot;7배 절감&quot;의 비교 대상</td>
+</tr>
+<tr>
+<td>직접 선행</td>
+<td>Nemotron Elastic(arXiv:2511.16664)</td>
+<td>라우터, 두 단계 커리큘럼, 영샷 슬라이싱 전부. Nano v2(Mamba-어텐션 12B → 9B, 6B, 110B 토큰)</td>
+<td>Mamba-어텐션-MoE(Nano v3), 단계별 예산 제어, QAD. 이 논문은 Nano v2 결과를 다시 싣지 않고 [1]로 돌림</td>
+</tr>
+<tr>
+<td>MoE 구성</td>
+<td>REAP(arXiv:2510.13999)</td>
+<td>전문가 중요도 순위</td>
+<td>순위만 쓰고 전문가 수는 128로 고정(최종 세 예산에서 전문가 수를 줄이지 않음. <code>04</code> D1)</td>
+</tr>
+<tr>
+<td>부모 모델</td>
+<td>Nemotron 3 Nano(arXiv:2512.20848)</td>
+<td>30B(총 31.58B), 52층, 전문가 128 + 공유 1, top-6, 사전학습 약 25T 토큰</td>
+<td></td>
+</tr>
+<tr>
+<td>추론 예산 제어</td>
+<td>Nemotron Nano 계열의 사고 토큰 절단(참고문헌 [19], [2])</td>
+<td>사고를 N 토큰에서 끊고 답을 강제</td>
+<td>구간마다 다른 크기 모델</td>
+</tr>
+<tr>
+<td>양자화</td>
+<td>Nemotron3-Nano-NVFP4 QAD(참고문헌 [27])</td>
+<td>NVFP4 구성, QAD</td>
+<td>중첩 마스크를 유지한 채 QAD</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후·주변 문헌</h2>
+<ul>
+<li>공개 체크포인트의 모델 카드가 논문 표를 그대로 옮겨 놓았고(표 1, 표 4, 표 2의 속도), 독립 재현은 찾지 못했습니다(HF 목록, 2026-11-29).</li>
+<li>인용 관계는 확인하지 못했습니다. 이 논문이 열려 있는 질문으로 남긴 것은 캐시 상태 이식, 입력 영역별 라우팅, 10배 압축입니다.</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<p>README의 인용 카드와 분석을 읽었습니다. <code>../minitron/</code>(248번)에서는 Minitron 초록의 &quot;학습 토큰 40배 절감&quot;이 8B 한 쌍(Nemotron-3 8B 3.8T 대 Minitron 8B 94B)의 값이고, 교사 순전파와 구조 탐색 재학습을 넣으면 FLOPs 기준 19.7–25.6배로 줄었습니다(그 폴더 <code>03</code> §2.1).</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../minitron/</code></td>
+<td>선행 방법. 가지치기 + KD를 모델마다 따로 하는 접근의 토큰 비용이 N배로 늘어난다는 것이 Star Elastic이 대신 주장하는 절감의 근거입니다(Cost Efficiency 절: n·(Tokens_explore + Tokens_KD)). 이 논문은 그 식을 보이기만 하고 Nano v3에서 7배를 계산하지 않았습니다(<code>03</code> §6).</td>
+</tr>
+<tr>
+<td><code>../speculative_decoding/</code></td>
+<td>작은 모델이 초안, 큰 모델이 검증하는 방식이고 출력 분포를 큰 모델과 같게 보존합니다(Leviathan 외 Thm 3.8). Star Elastic의 M_S → M_L은 작은 모델이 사고를 전부 쓰고 큰 모델은 답만 쓰므로 <strong>분포를 보존하지 않는 손실 있는 분업</strong>입니다. 같은 매개변수 공간을 공유하는 중첩 모델은 초안 모델로도 쓸 수 있는데(작은 하위 모델이 초안, 부모가 검증) 이 논문은 그 용도를 시험하지 않았습니다. 사고 구간이 평균 10.5k 토큰, 답이 1.0k 토큰(표 11)이라 사고를 작은 모델에 맡기는 이득이 답을 맡기는 이득보다 큽니다. 그 대신 정확도 손실을 보증하는 장치가 없습니다.</td>
+</tr>
+<tr>
+<td><code>../cpu_arc/</code></td>
+<td>같은 NVIDIA 그룹(LFI 묶음)의 &quot;작은 것으로 대신 풀기&quot;. 헤드라인 비용 배수가 단가 비에서 나오고 구축비가 빠진다는 점이 Star Elastic의 360배(구축 토큰 대비)와 닮은 구조입니다. 다만 cpu_arc의 문제(평가 문항으로 캐시를 만듦)는 여기에 없습니다. Star Elastic의 문제는 비용 배수가 아니라 비교 조건(<code>03</code> §1–2)입니다.</td>
+</tr>
+<tr>
+<td><code>../edgewise/</code></td>
+<td>로컬 SLM이 주로 풀고 어려운 단계만 클라우드에 위임. Star Elastic은 <strong>단계가 아니라 구간(사고/답)</strong> 으로 나누고 판정 장치가 없다는 점이 다릅니다. 위임 시점을 학습한 EdgeWise와 달리 고정 규칙(항상 사고=작은 모델)이고, EdgeWise가 지적한 &quot;SLM의 자기 판단은 약하다&quot;는 문제를 피하는 대신 쉬운 문항에도 어려운 문항에도 같은 분업을 씁니다.</td>
+</tr>
+<tr>
+<td><code>../slm_agentic_future/</code></td>
+<td>&quot;소형 모델이면 충분하다&quot;는 입장 논문. Star Elastic은 그 입장의 구현 수단 중 하나(작은 하위 모델을 가볍게 얻기)이고, 12B가 Qwen3-30B-A3B보다 GPQA −13.4점, LiveCodeBench −13.0점, MMLU-Pro −12.8점인 것(<code>03</code> §2)은 &quot;SLM이 충분하다&quot;의 반례 쪽 자료입니다. 반대로 IFBench에서는 +20.8점입니다.</td>
+</tr>
+<tr>
+<td><code>../awq/</code>, <code>../gptq/</code></td>
+<td>사후 양자화(PTQ) 문헌. Star Elastic에서 FP8 PTQ는 무손실에 가깝고 NVFP4 PTQ는 30B에서 평균 4.12% 떨어져 QAD가 필요했다고 보고합니다(표 4).</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<p>2026-11-29에 HF API와 <code>gh api</code>로 확인했습니다. 가중치는 받지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>해시·시점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nvidia/NVIDIA-Nemotron-Labs-3-Elastic-30B-A3B-BF16</td>
+<td>3-in-1 BF16 체크포인트(30B, 슬라이싱으로 23B, 12B). 안에 <code>zero_shot_slicing.py</code>, 논문 PDF</td>
+<td>NVIDIA Open Model License</td>
+<td>63.18 GB(13개 safetensors), 31,577,937,344개 파라미터, 다운로드 2,133</td>
+<td><code>4bcc4326</code>, 2026-05-08</td>
+</tr>
+<tr>
+<td>...-Elastic-30B-A3B-FP8</td>
+<td>같은 구성 FP8</td>
+<td>같음</td>
+<td>31.4 GiB(논문 표 5, 로드 시 장치 메모리)</td>
+<td><code>0515e708</code>, 다운로드 284</td>
+</tr>
+<tr>
+<td>...-Elastic-30B-A3B-NVFP4</td>
+<td>같은 구성 NVFP4(QAD)</td>
+<td>같음</td>
+<td>19.37 GB, 다운로드 402</td>
+<td><code>a8b6f7c6</code></td>
+</tr>
+<tr>
+<td>nvidia/Nemotron-Elastic-12B</td>
+<td>Nano v2 12B → 9B, 6B (Nemotron Elastic)</td>
+<td>other</td>
+<td>12.31B 파라미터</td>
+<td><code>345f0fee</code>, 다운로드 39</td>
+</tr>
+<tr>
+<td>NVIDIA/Megatron-LM</td>
+<td>논문이 학습에 썼다고 밝힌 스택</td>
+<td>NOASSERTION(혼합)</td>
+<td>★18,584, 2026-11-29 push</td>
+<td>코드 검색에서 엘라스틱 학습 코드를 찾지 못함</td>
+</tr>
+<tr>
+<td>NVIDIA-NeMo/Skills</td>
+<td>지연 측정에 쓴 평가 라이브러리</td>
+<td>Apache-2.0</td>
+<td>★1,070, 2026-11-18</td>
+<td></td>
+</tr>
+<tr>
+<td>NVIDIA/Model-Optimizer</td>
+<td>QAD·PTQ 도구</td>
+<td>Apache-2.0</td>
+<td>★5,687</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>학습 코드, 라우터 가중치, 예산 제어 추론 경로, 평가 로그는 공개되어 있지 않습니다(모델 카드: &quot;Elastic budget control is not yet supported in the standard vLLM inference engine ... requires a custom inference path&quot;). 모델 카드의 <code>repo/</code> 사본은 이 폴더의 <code>repo/</code>(gitignore)에 있습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검산과 통계</h1>
+<p>재계산 스크립트: <code>param_memory_check.py</code>(파라미터·메모리), <code>table_stats_check.py</code>(표 재계산, 표본 오차), <code>budget_control_check.py</code>(예산 제어 산수). 모두 표준 라이브러리만 쓰고 이 맥에서 수 초, 메모리 10 MB 이하로 끝났습니다(<code>tools/memguard.sh 1024</code>). 결과는 같은 이름의 <code>*_results.json</code>입니다. 모델 실행, 학습, 시뮬레이션은 하지 않았습니다.</p>
+<h2>1. &quot;정확도 최대 16%, 지연 1.9배&quot;를 비교 기준과 함께 읽으면</h2>
+<p>논문은 두 수치의 비교 기준을 본문에 쓰지 않습니다(초록, 1절, 결론). 그림 1(오른쪽)에 인쇄된 주석 값과 그림 판독으로 확인한 것입니다.</p>
+<table>
+<thead>
+<tr>
+<th>기준선의 사고 예산</th>
+<th>같은 지연에서 정확도 상승(점)</th>
+<th>기준선 점수(그림 판독, ±1)</th>
+<th>상대 상승</th>
+<th>같은 정확도에서 지연 배수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1k 토큰</td>
+<td><strong>+16.1</strong></td>
+<td>37.8</td>
+<td>42.6%</td>
+<td>1.8배</td>
+</tr>
+<tr>
+<td>4k</td>
+<td>+12.3</td>
+<td>49.5</td>
+<td>24.8%</td>
+<td><strong>1.9배</strong></td>
+</tr>
+<tr>
+<td>16k</td>
+<td>+9.3</td>
+<td>65.0</td>
+<td>14.3%</td>
+<td>1.7배</td>
+</tr>
+<tr>
+<td>64k</td>
+<td>+2.4</td>
+<td>76.1</td>
+<td>3.2%</td>
+<td>1.5배</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li><strong>&quot;16%&quot;는 퍼센트 포인트이고, 가장 짧은 사고 예산(1k)에서만 나옵니다.</strong> 기준선(Nano v3 30B가 사고와 답에 같은 모델을 쓰는 표준 예산 제어)이 1k 토큰에서 잘려 점수가 37.8인 지점입니다. 상대 증가로 환산하면 약 43%입니다. 64k 예산에서는 +2.4점입니다.</li>
+<li><strong>&quot;1.9배&quot;는 다른 동작점입니다.</strong> 기준선 4k의 정확도(약 49.5)와 같아지는 지점까지 지연이 줄어든 배수입니다. 한 동작점에서 16점 상승과 1.9배가 동시에 성립하지 않습니다. 곡선 위에서 위쪽으로 잰 값과 왼쪽으로 잰 값 중 각각의 최댓값을 초록에 합친 것입니다.</li>
+<li><strong>지연은 정규화한 값이고(기준선 128k = 1.0) 평균 점수는 6개 벤치마크 평균입니다</strong>(부록 그림 5: AIME-2025, GPQA, MMLU-Pro, LiveCodeBench v5, IFBench prompt, instruct). 그림 1 왼쪽 캡션은 5개 벤치마크(IFBench 하나)를 열거하고 부록 그림 5는 6개 패널(IFBench 두 모드)입니다. 오른쪽 곡선이 어느 평균인지는 본문에 쓰여 있지 않습니다.</li>
+<li><strong>하이브리드 곡선은 후보의 위쪽 포락선입니다.</strong> 후보는 (사고 모델, 답 모델, 사고 토큰 예산)의 조합이고(그림 3 표기 &quot;23B/30B (16k)&quot; 등), 기준선은 점 8개(1k…128k)입니다. 평가 벤치마크 위의 최댓값이라서 상향 편의가 있습니다. 후보 m개가 실제로는 같은 성능일 때 최댓값의 기대 초과는 표준편차의 0.56(m=2), 1.16(m=5), 1.54(m=10)배입니다. 6개 벤치마크 평균 점수 차의 SE는 문항 수준 불일치율 q = 0.2에서 1.75점이라(§2의 가정) m=5이면 편의만으로 약 2.0점입니다. 64k의 +2.4점은 이 크기이고, 1k–16k의 +9–16점은 SE의 5–9배(q=0.2)로 이 편의로 설명되지 않습니다. 각 동작점의 이론 상한 불일치율(q=0.92, 0.89, 0.61, 0.45)로 잡아도 3.0–4.3 SE(1k–16k)이고 64k는 0.9 SE입니다(<code>budget_control_results.json</code>).</li>
+<li><strong>작은 모델만 쓰는 곡선이 없어 &quot;단계 분리&quot;의 몫을 알 수 없습니다.</strong> 그림 6 범례는 12B→30B, 23B→30B, 30B→12B, 30B→23B 네 가지이고 12B→12B, 23B→23B 곡선은 없습니다(부록 표 11에는 7개 설정이 있으나 정확도 열이 없습니다). 같은 지연에서 이득이 작은 모델이 더 긴 사고를 하는 데서 오는지, 답을 큰 모델이 쓰는 데서 오는지 분리되지 않습니다. 부록 표 11의 토큰 수(GPQA, 16k 예산)로 시간만 계산하면 이렇습니다.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>사고 토큰</th>
+<th>답 토큰</th>
+<th>30-30 대비 속도(표 2 처리량 비)</th>
+<th>30-30 대비 속도(활성 파라미터 비)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>30B-30B</td>
+<td>10,518</td>
+<td>1,035</td>
+<td>1.00</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>23B-30B</td>
+<td>11,020</td>
+<td>1,066</td>
+<td>1.61</td>
+<td>1.16</td>
+</tr>
+<tr>
+<td>12B-30B</td>
+<td>12,580</td>
+<td>1,270</td>
+<td>1.77</td>
+<td>1.37</td>
+</tr>
+<tr>
+<td>23B-23B</td>
+<td>10,812</td>
+<td>1,062</td>
+<td>1.75</td>
+<td>1.21</td>
+</tr>
+<tr>
+<td>12B-12B</td>
+<td>12,524</td>
+<td>1,291</td>
+<td>2.01</td>
+<td>1.47</td>
+</tr>
+<tr>
+<td>30B-12B</td>
+<td>10,674</td>
+<td>1,106</td>
+<td>1.04</td>
+<td>1.02</td>
+</tr>
+</tbody>
+</table>
+<p>이 모형(디코드만, 프리필 제외)에서 속도의 대부분은 사고를 작은 모델이 하는 데서 오고, 답을 30B로 하는 비용은 속도를 약 8% 깎습니다(23B-30B 1.61 대 23B-23B 1.75). 작은 모델은 사고를 더 길게 합니다(12B 사고 토큰 30B의 1.19배, 23B는 1.03배). 사고 대 답 토큰 비는 약 10:1입니다. 정확도 쪽은 논문에서 나눌 수 없습니다. 지연 측정 조건(NeMo-Skills, 배치 12B 40, 23B 30, 30B 16)과 표 2의 처리량 조건(모델마다 최대 배치 36/108/224)이 다르므로 위 두 열은 범위입니다.
+6. <strong>지연에 두 번째 모델의 문맥 재처리가 들어갔는지 알 수 없습니다.</strong> 모델 카드는 &quot;캐시 이식이 지원되지 않고 별도 추론 경로가 필요하다&quot;고 적습니다. 사고를 마치고 답 모델로 넘어갈 때 프롬프트와 사고 문맥(평균 10k 토큰 이상)을 큰 모델이 다시 프리필해야 하는데, 그 시간이 그림 1의 시간에 들어갔는지 논문에 없습니다. 캐시 이식 실험은 Nano v2 6B→12B의 GSM8k 한 칸(90.93% 대 90.18%)뿐입니다(부록 표 13).</p>
+<p>결론: 방향(작은 모델로 사고를 하면 같은 지연에서 점수가 오른다)은 낮은 예산에서 표본 오차를 크게 넘어 지지됩니다. &quot;16%&quot;와 &quot;1.9배&quot;를 한 문장으로 인용하면 안 됩니다.</p>
+<p><img src="figures/own_budget_gain.png" alt="own_budget_gain.png" /></p>
+<p class="cap">그래프: 우리가 그림. 논문 그림 1(우)에 인쇄된 주석(점수 차 16.1, 12.3, 9.3, 2.4와 지연 배수 1.8, 1.9, 1.7, 1.5)을 점수 차(점)와 상대 증가(%)로 나눠 그렸다. 기준선 점수는 그림 판독(±1).</p>
+<h2>2. 표 1과 표본 오차</h2>
+<p>값은 표 1(8쪽)과 같고 공개 모델 카드의 표와도 문자 단위로 같습니다(독립 확인이 아닙니다). <strong>시드와 샘플링 설정은 논문에 없습니다.</strong> 점수가 정수 개수로 환원되는지로 평가 설정을 역산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>역산 결과</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AIME-2025</td>
+<td>30문항 × 16회 = 480표본</td>
+<td>5개 점수 모두 k/480으로 환원(편차 0.024 이하). 문항 1개 = 3.33점</td>
+</tr>
+<tr>
+<td>GPQA</td>
+<td>198문항 × 8회 = 1584표본</td>
+<td>5개 점수 환원(편차 0.064). 문항 수 198은 GPQA Diamond</td>
+</tr>
+<tr>
+<td>LiveCodeBench v5</td>
+<td>315의 배수(문항 315개 가정)</td>
+<td>315·k 표본으로 5개 환원</td>
+</tr>
+<tr>
+<td>Tau-Airline, Retail</td>
+<td>50×3 = 150, 114×3 = 342</td>
+<td>환원(편차 0.015 이하)</td>
+</tr>
+<tr>
+<td>Tau-Telecom</td>
+<td>114×3에 4/5만 맞음(12B 29.33은 29.24여야 함)</td>
+<td></td>
+</tr>
+<tr>
+<td>MMLU-Pro, IFBench</td>
+<td>정수 환원 안 됨</td>
+<td>문항 수 12,032와 300은 가정</td>
+</tr>
+</tbody>
+</table>
+<p>AIME-2024는 평가 벤치마크로 열거(6쪽)되지만 결과가 어디에도 없습니다. 모델 카드는 temperature 1.0, top_p 1.0을 권합니다(논문 평가 설정이라는 말은 없음).</p>
+<p>표본 오차는 문항을 표본 단위로 놓고 계산했습니다. 같은 문항에서 두 모델 점수 차의 SE 상한은 문항별 차 d_i가 [−1,1]일 때 E d² ≤ E|d| ≤ min(p_A+p_B, 2−p_A−p_B)로 얻습니다(문항별 불일치 수준 자료는 없습니다). 아래 &quot;최악&quot;은 이 상한, &quot;q=0.2&quot;는 문항 수준 불일치율이 0.2라는 가정입니다. AIME는 30문항이라 q=0.05여도 SE가 4.1점, q=0.1이면 5.8점입니다.</p>
+<p>Wilson 95% 구간(문항 수 기준) 반폭 몇 가지: Elastic-30B의 AIME-2025 88.54 → [72.6, 95.8]; GPQA 72.10 → [65.5, 77.9]; Tau-Airline 43.33 → <a href="50%EA%B3%BC%EC%A0%9C">30.6, 57.1</a>; MMLU-Pro 78.63 → ±0.7(12,032 가정). 표본을 모두 독립으로 보면(낙관) AIME 반폭이 2.9점으로 줄지만 문항 안의 샘플은 독립이 아닙니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교(논문의 주장)</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E30 대 부모 30B(&quot;일치&quot;)</td>
+<td>9칸 차이 −1.34…+5.85. 최악 한계로는 어느 칸도 0과 구별 안 됨. 최소 검출차(80% 검정력)가 AIME 24.8점, GPQA 14.7, LCB 11.8, IFBench 약 12, MMLU-Pro 1.7. 즉 &quot;일치&quot;는 &quot;이 문항 수로는 차이를 못 보는 정도&quot;이고 &quot;동등&quot;의 근거가 아님. Tau-Retail +5.85는 q=0.2에서 SE 4.2</td>
+</tr>
+<tr>
+<td>E23 대 Qwen3-30B-A3B</td>
+<td>AIME +5.63(n.s.), GPQA −1.01, LCB −0.95, Tau 두 칸 n.s.. <strong>MMLU-Pro −5.04는 최악에서도 유의</strong>(구간 [−6.2, −3.9]), <strong>IFBench +24.2는 유의</strong></td>
+</tr>
+<tr>
+<td>E12 대 Qwen3-30B-A3B</td>
+<td>GPQA −13.4, LCB −13.0, MMLU-Pro −12.8, Tau-Airline −28.0은 최악에서도 유의하게 낮음. IFBench +20.8은 유의하게 높음. AIME −1.5, Tau 두 칸은 n.s.</td>
+</tr>
+<tr>
+<td>E30 &gt; E23 &gt; E12의 순서</td>
+<td>MMLU-Pro 세 단계 모두 유의(+2.6, +7.8). AIME(+2.9, +7.1)와 Tau는 문항 수로 구별 안 됨. GPQA·LCB는 23B 대 12B만 유의(+12.4, +12.1)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>&quot;모든 중첩 모델이 비슷한 크기의 독립 학습 기준과 같거나 낫다&quot;(초록)는 표 1이 지지하지 않습니다.</strong> 표 1의 기준은 30B 부모와 Qwen3-30B-A3B(총 30B, 활성 3.3B)뿐이고 23B, 12B와 같은 크기의 독립 학습 모델이 없습니다. 표 3 각주도 23B와 12B가 &quot;별도 체크포인트로 학습된 적이 없다&quot;고 적습니다. 12B는 Qwen3-30B-A3B보다 9칸 중 4칸에서 12–28점 낮고 IFBench 두 칸에서만 높습니다. IFBench의 Qwen3 값(43.28, 46.57)이 다른 칸에 비해 낮은 것은 이 비교의 기준이 약한 칸이라는 뜻으로 읽어야 합니다.</p>
+<p><img src="figures/own_vs_qwen.png" alt="own_vs_qwen.png" /></p>
+<p class="cap">그래프: 우리가 계산. 표 1의 Elastic-23B, 12B와 Qwen3-30B-A3B의 점수 차와 95% 한계(회색 최악, 파랑 불일치율 0.2 가정).</p>
+<h2>3. 파라미터 수, FLOPs, 메모리</h2>
+<p>공개 체크포인트의 config(<code>repo/config.json</code>: 52층, 임베딩 2688, 전문가 128 + 공유 1(3712), top-6, Mamba 헤드 64, 어텐션 헤드 32, KV 헤드 2, 어휘 131,072)와 슬라이싱 스크립트가 하는 일(임베딩 차원 h와 라우티드 전문가 FFN f만 자르고 공유 전문가와 Mamba·어텐션 내부 차원은 둠)로 직접 셌습니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>30B</th>
+<th>23B</th>
+<th>12B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>h, f(논문 표 6)</td>
+<td>2688, 1856</td>
+<td>2304, 1600</td>
+<td>1920, 960</td>
+</tr>
+<tr>
+<td>총 파라미터(우리 계산)</td>
+<td>31,577,940,288</td>
+<td>23,594,037,696</td>
+<td>12,426,658,368</td>
+</tr>
+<tr>
+<td>BF16 크기</td>
+<td>58.82 GiB(63.16 GB)</td>
+<td>43.95 GiB</td>
+<td>23.15 GiB</td>
+</tr>
+<tr>
+<td>논문 표 5 BF16</td>
+<td>58.9</td>
+<td>44.0</td>
+<td>23.2</td>
+</tr>
+<tr>
+<td>토큰당 활성(출력 헤드 포함)</td>
+<td>3.228B</td>
+<td>2.604B</td>
+<td>1.831B</td>
+</tr>
+<tr>
+<td>활성(입력 임베딩도 포함)</td>
+<td>3.580B</td>
+<td>2.906B</td>
+<td>2.083B</td>
+</tr>
+<tr>
+<td>논문 표기</td>
+<td>3.6A</td>
+<td>2.8A</td>
+<td>2.0A</td>
+</tr>
+<tr>
+<td>30B 대비 활성 비(행렬곱 디코드 FLOPs 비)</td>
+<td>1</td>
+<td>0.807</td>
+<td>0.567</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>30B의 총합은 HF safetensors 헤더 값(31,577,937,344)과 2,944개(전문가 보정 편향 128 × 23층, 체크포인트에서 F32로 저장) 차이로 맞습니다. 구조 해석이 정확하다는 뜻이고, 23B 23.59B, 12B 12.43B도 같은 식에서 나왔습니다.</li>
+<li><strong>메모리 표 3, 5의 &quot;GB&quot;는 GiB입니다</strong>(58.9는 58.82 GiB와 일치, 십진 GB로는 63.2). 세 변형의 합은 125.92 GiB(논문 126.1과 0.14%), 중첩 58.82 GiB이고 비는 2.14입니다. 본문 &quot;약 2.2배&quot;는 2.14이고 표 3 자체는 &quot;절반 미만&quot;(46.7%)입니다.</li>
+<li><strong>표 3 각주는 23B, 12B가 &quot;스케일링 법칙으로 추정&quot;이라고 쓰지만</strong> 우리 계산은 표 6의 차원에서 0.1–0.2% 안으로 재현합니다. 법칙이 아니라 파라미터 산수입니다. 이 &quot;126.1 GB&quot;는 실제로 학습한 독립 모델의 크기가 아니라 슬라이스 크기입니다.</li>
+<li>활성 파라미터의 이름: 3.6A는 임베딩까지 센 3.58B와 맞지만 23B는 2.91B(논문 2.8A, +3.8%), 12B는 2.08B(2.0A, +4.2%)입니다. 라우터의 목표 예산(3.6, 2.8, 2.0)과 실제 구조의 차이이고, 결론을 바꾸지는 않습니다.</li>
+<li>파라미터의 93.0%는 라우티드 전문가, 입력·출력 임베딩은 2.2%입니다. 그래서 크기가 h × f에 거의 비례합니다(23B는 0.739, 12B는 0.369).</li>
+<li><strong>표 2의 속도(1.8배, 2.4배)는 활성 파라미터 비(1.24배, 1.76배)보다 큽니다.</strong> 이 속도는 모델마다 최대 배치에서(36, 108, 224) 잰 처리량이고, 작은 모델이 더 큰 배치를 올려서 얻은 몫이 큽니다(배치 3.0배, 6.2배). 같은 배치에서의 지연 이득이 아닙니다. 4절 본문의 &quot;12B NVFP4가 30B BF16 대비 3.4배&quot;는 7,426/2,178 = 3.41로 재현되며 이것도 최대 배치끼리, 정밀도 변화가 섞인 값입니다.</li>
+<li><strong>중첩 메모리 = 최대 모델 하나(식)는 가중치를 공유해 세 모델을 동시에 띄울 때만 성립합니다.</strong> 공개 슬라이싱 스크립트는 슬라이스된 새 체크포인트를 따로 씁니다(<code>04</code> D4). 이 경로로 23B와 12B를 함께 서빙하면 합계는 126 GiB입니다. 58.9 GiB는 &quot;세 변형을 한 파일로 보관&quot;하는 저장 용량으로서 정확합니다.</li>
+</ul>
+<p><img src="figures/own_size_vs_speed.png" alt="own_size_vs_speed.png" /></p>
+<p class="cap">그래프: 우리가 계산. 30B 대비 총 파라미터, 활성 파라미터, 최대 배치, 표 2의 처리량 속도 향상.</p>
+<h2>4. 양자화 표 재계산</h2>
+<p>표 14의 AVG(8개 열 평균)가 9행 모두 ±0.005 안에서 재현되고, Tau 열은 표 1의 세 Tau 평균(45.34, 41.74, 34.37)과 같습니다. 표 4의 회복률도 재현됩니다(12B FP8 100.25 대 논문 100.26만 반올림 차). 표 1의 BF16 점수와 표 14의 BF16 점수는 같은 칸입니다.</p>
+<ul>
+<li>12B FP8의 회복률이 100.25%인 것은 이 평균의 잡음이 ±1% 수준이라는 뜻입니다. 30B의 AIME는 BF16 → FP8 −1.88, NVFP4 −2.08점이고 AIME 한 문항이 3.33점이므로 한 문항 안입니다.</li>
+<li>평균이 가리는 칸이 있습니다. 12B NVFP4의 MMLU-Pro는 68.28 → 62.49(−5.8점, 12,032문항 기준 유의)이고 평균 회복률 97.10%에 묻힙니다.</li>
+<li>PTQ 결과(NVFP4 PTQ 30B 평균 −4.12%)는 근거 표가 없어 재계산하지 못했습니다.</li>
+</ul>
+<h2>5. 부록 표 재계산</h2>
+<ul>
+<li>표 7(Nano v2 단계 2의 이득): &quot;6B AIME +19.8%&quot;는 상대 증가이고 점수 차는 +11.25점입니다. 12B 4.0%는 +2.91점입니다. 한 표에서 퍼센트가 상대 증가를 뜻하는 것은 16%와 같은 표기 습관입니다.</li>
+<li>표 9(단계 2 문맥 확장 절제): 평균 72.37, 74.40, 73.70이 모두 재계산됩니다. 단계적 확장(74.40)이 49K 처음부터(73.70)보다 높다는 결론의 차이는 0.70점이고 평균의 SE는 상한 1.98점, 불일치율 0.1 가정에서 1.01점이라 구별되지 않습니다. 8K만(72.37)과의 차 2.03점도 약합니다. 부록 표 8의 데이터 혼합 절제도 같은 이유로 단일 실행의 1–2점 차이는 읽지 않아야 합니다. 시드 수 정보가 없습니다.</li>
+<li>표 10(깊이 대 너비, 15% 축소): 기준선 평균이 9열에서 0.7862로 나오는데 논문은 0.783입니다. 너비 0.7679(논문 0.768), 깊이 0.7454(0.745)는 맞습니다. 비율은 너비 97.7%(논문 98.1%), 깊이 94.8%(95.2%)입니다. 큰 차이는 아니고 결론은 바뀌지 않습니다.</li>
+</ul>
+<h2>6. 360배, 7배</h2>
+<p>두 수치는 Nemotron Elastic 초록(Nano v2, 110B 토큰, &quot;over 360x&quot;)과 같은 표기이고, 이 논문은 Nano v3에서의 계산을 보이지 않습니다. 160B에서 360배가 되려면 처음부터 학습하는 데 57.6T 토큰이 필요합니다. 부모(30B)의 사전학습은 모델 카드에 약 25T이고, 160B/25T는 156분의 1, 세 모델을 모두 25T로 학습한다고 가정해도 75T/160B = 469배, 작은 두 모델만이면 312배입니다. 360이 어떤 가정에서 나왔는지 논문 안에서는 알 수 없습니다. &quot;7배&quot;도 Minitron류의 탐색 토큰 + KD 토큰(Cost Efficiency 절의 식 n·(Tokens_explore + Tokens_KD))의 값이 Nano v3에 대해 주어지지 않아 재계산하지 못했습니다. <strong>Nano v3의 수치로 인용하지 않는 편이 안전합니다.</strong></p>
+</section>
+<section class="chapter"><h1>04. 논문 대 공개물 대조 (D1–D10)</h1>
+<h2>1. 무엇이 공개되어 있나</h2>
+<ul>
+<li><strong>학습 코드는 없습니다.</strong> 논문은 NVIDIA Megatron-LM과 같은 학습 스택에서 돌렸다고만 쓰고(6쪽), <code>gh api</code> 코드 검색에서 Megatron-LM, NeMo/Nemotron, Model-Optimizer 어디에서도 엘라스틱 라우터·학습 코드를 찾지 못했습니다(검색 결과 0–1건, 무관).</li>
+<li><strong>체크포인트와 슬라이싱 스크립트는 있습니다.</strong> HF <code>nvidia/NVIDIA-Nemotron-Labs-3-Elastic-30B-A3B-{BF16,FP8,NVFP4}</code>(해시 <code>4bcc4326</code>, <code>0515e708</code>, <code>a8b6f7c6</code>, 2026-05-08). BF16은 63.18 GB(13개 safetensors), 파일에 <code>config.json</code>, <code>zero_shot_slicing.py</code>(Apache-2.0 헤더), 논문 PDF가 들어 있습니다. 라이선스는 NVIDIA Open Model License로 논문의 CC BY와 별개입니다. 가중치는 받지 않았고 <code>repo/</code>(gitignore)에 모델 카드, config, 슬라이싱 스크립트만 저장했습니다.</li>
+<li>예산 제어 추론 경로, 평가 로그, 라우터 가중치 단독 파일은 없습니다. 모델 카드: &quot;Elastic budget control is not yet supported in the standard vLLM inference engine&quot;.</li>
+</ul>
+<p>그래서 <strong>정적 대조 대상은 config와 슬라이싱 스크립트</strong>입니다. 둘 다 실행하지 않았습니다.</p>
+<h2>2. 논문 대 공개물 차이</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>공개물</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>방법은 SSM, 임베딩, MoE, FFN, 깊이 다섯 축의 중첩을 말합니다(초록, 2절).</td>
+<td>슬라이싱 스크립트는 <code>hidden_size</code>와 라우티드 전문가의 <code>intermediate_size</code> 두 가지만 자르고(<code>SIZE_PRESETS = {&quot;12B&quot;: (1920, 960), &quot;23B&quot;: (2304, 1600)}</code>), 공유 전문가(3712)는 &quot;건드리지 않음&quot;입니다. 전문가 128, Mamba 헤드 64, 어텐션 헤드 32, 52층은 세 변형이 같습니다. 부록 13쪽과 같은 서술이고 모순은 아닙니다.</td>
+<td><strong>일치하나 범위가 좁음.</strong> 공개된 세 예산이 시험한 것은 두 축뿐이라 헤드·전문가 수·깊이 축의 효과는 이 공개물로 볼 수 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>라우터가 예산을 구조로 바꾼다(4–5쪽).</td>
+<td>스크립트에 라우터가 없고 두 프리셋 상수만 있음. 예산은 학습된 라우터의 argmax 결과를 굳힌 값.</td>
+<td>설계대로(배포 때 하드코딩, 부록 22쪽). 다른 예산(예: 17B)은 이 공개물로 얻을 수 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>부록의 층 패턴 표기가 &quot;M-E-M-E-M*-E-…&quot;(13쪽).</td>
+<td>config <code>hybrid_override_pattern</code>은 52글자(Mamba 23, MoE 23, 어텐션 6)이고 논문 표기는 43글자(19/19/5). 모델 카드는 &quot;52층, 어텐션 6, Mamba 23&quot;입니다.</td>
+<td><strong>불일치(표기).</strong> 논문의 패턴 문자열은 잘려 있음. 층 수는 본문에 없음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>배포 메모리는 중첩 = 최대 모델 하나, &quot;추가 비용 없는 영샷 슬라이싱&quot;(8쪽, 부록 23쪽).</td>
+<td><code>prune_checkpoint</code>가 소스를 읽어 <strong>새 체크포인트 디렉터리에 저장</strong>(<code>--target-checkpoint</code>). 한 파일을 공유해 세 모델을 동시에 띄우는 경로는 없음</td>
+<td><strong>조건부.</strong> 저장은 58.82 GiB로 맞고(<code>03</code> §3) 서빙은 변형마다 별도 사본이 필요</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 3·5의 메모리 &quot;GB&quot;.</td>
+<td>우리 계산상 GiB (58.9 = 58.82 GiB). HF 파일 합계는 63.18 GB(십진).</td>
+<td>단위 표기</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 3 각주: 23B, 12B는 &quot;스케일링 법칙으로 추정, 독립 학습된 적 없음&quot;.</td>
+<td>표 6 차원에서 파라미터 산수로 0.1–0.2% 안에 재현됨</td>
+<td>표기 부정확(법칙이 아니라 산수). 결론에는 영향 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>NVFP4: &quot;attention 6층과 그 앞 Mamba-2 층은 BF16, 나머지 NVFP4, KV 캐시 FP8&quot;(9쪽).</td>
+<td>NVFP4 체크포인트 헤더의 텐서 분해: U8(패킹된 FP4) 15.25G 원소, F8_E4M3 1.91G, BF16 1.08G, F32 7.9M. 합계 19.34 GB(18.01 GiB). 논문 표 5의 NVFP4 30B는 18.7이라 3.8% 더 큼</td>
+<td>표 5는 로드 시 장치 메모리이고 파일 크기가 아님. 일치 범위 안</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>평가 설정(온도, top-p, 시드, 샘플 수)은 없음.</td>
+<td>모델 카드는 reasoning에 temperature 1.0, top_p 1.0을 권장. 평가 로그는 없음.</td>
+<td>점수에서 AIME 30×16, GPQA 198×8, Tau 3회를 역산(<code>03</code> §2). 논문에는 쓰여 있지 않음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 1, 표 4(회복률), 표 2(속도), 3.4배가 논문의 결과.</td>
+<td>모델 카드의 표가 논문 표를 그대로 옮긴 것(AIME 88.54, 85.63, 78.54 등 문자 단위 일치).</td>
+<td>독립 확인이 아님. 다만 체크포인트가 공개되어 있어 재현할 수 있는 상태</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>&quot;가장 높은 정확도가 필요하면 30B → 23B&quot;(7쪽).</td>
+<td>예산 제어 구현이 공개물에 없음</td>
+<td>검증 불가. 워크스테이션에서 두 모델을 따로 띄워 흉내 낼 수는 있지만 문맥 재프리필이 들어가 논문의 지연과 같지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>D1, D3, D4가 인용 시 중요합니다. D1은 &quot;다섯 축&quot;이라는 서술이 공개된 세 변형의 증거가 아니라는 뜻이고, D4는 &quot;한 체크포인트로 세 모델 서빙&quot;이 공개된 도구로는 저장 이득에 그친다는 뜻입니다.</p>
+<h2>3. 주장 검증(C1–C7)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>정확도 최대 16%, 지연 1.9배</td>
+<td>조건부</td>
+<td>16.1점은 1k 예산, 1.9배는 4k 정확도 기준. 그림에서만 확인, 표 없음(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>23B, 12B가 같은 크기 독립 학습 기준과 같거나 낫다</td>
+<td>근거 부족</td>
+<td>같은 크기 독립 학습 기준이 없음. 12B는 Qwen3-30B-A3B보다 4칸에서 12–28점 낮음(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Elastic-30B가 부모와 같은 정확도</td>
+<td>확인됨(구별 안 됨)</td>
+<td>9칸 차이 −1.3…+5.9점, MDE 최대 24.8점(<code>03</code> §2). 동등 검정이 아님</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>360배, 7배 절감</td>
+<td>확인 불가</td>
+<td>Nano v3에서 계산 없음. Nano v2 초록 수치의 이월(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>배포 메모리 58.9 대 126.1 GB</td>
+<td>확인됨(산수)</td>
+<td>두 값이 GiB로 재현. 서빙은 D4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>양자화 회복률 97–100%</td>
+<td>확인됨(표 산수), 해석은 단서</td>
+<td>표 4, 14 재계산. 12B NVFP4 MMLU-Pro −5.8점 등(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>최대 2.4배 처리량</td>
+<td>확인됨(조건 한정)</td>
+<td>1.8, 2.4는 최대 배치 비교. 활성 파라미터 비는 1.24, 1.76(<code>03</code> §3)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 재현 가능성 요약</h2>
+<ul>
+<li><strong>이 맥에서 할 수 있었던 것:</strong> 표 재계산, 파라미터·메모리 계산, 표본 오차 검정, config와 스크립트 정적 대조. 모두 완료했습니다.</li>
+<li><strong>워크스테이션이 필요한 것:</strong> 체크포인트 받아 23B, 12B 슬라이싱(63 GB 다운로드, GPU 또는 큰 메모리), 벤치마크 재평가, 예산 제어 추론. 실행은 하지 않았고 제안으로만 남겼습니다.</li>
+<li><strong>재현 불가:</strong> 학습(160B 토큰), 라우터 학습, 원 지연 측정(예산 제어 경로 미공개).</li>
+</ul>
+</section></body></html>

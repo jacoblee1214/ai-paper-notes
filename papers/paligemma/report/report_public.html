@@ -1,0 +1,560 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PaliGemma 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>PaliGemma (arXiv:2407.07726) 분석 리포트</h1>
+<p class="meta">PaliGemma: A versatile 3B VLM for transfer · arXiv:2407.07726 v2 (2024-10-10) · 학회 표기 없음(기술 보고서·블로그) · 공식 코드 big_vision(Apache-2.0, 커밋 0127fb6) · 분석일 2026-11-26 · 논문 PDF에 (c) Google DeepMind 표기, 그림 게시 불가</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>마스크 식은 논문과 코드가 정확히 같습니다.</strong> <code>make_attn_mask</code>를 numpy로 옮겨 논문 규칙과 비교해 4개 구성에서 일치했고, prefill + extend가 전체 순전파와 2e-15 안에서 같습니다 (<code>03</code> §7, <code>04</code> §1).</li>
+<li><strong>prefix-LM 절제는 평균 약 1점 차이입니다.</strong> 접두 AR -0.83, 접두 손실 -1.92 (36과제 부트스트랩 95% 구간이 0 제외). 손해는 긴 접두 과제에 몰립니다 (<code>03</code> §5.1).</li>
+<li><strong>해상도 이득은 읽기·문서 과제에 집중됩니다.</strong> 민감 9과제 +17.7, 나머지 +1.6. 39과제 중 21개만 재실행 SD의 3배를 넘습니다 (<code>03</code> §3.2).</li>
+<li><strong>보고된 학습 토큰·MFU는 산술과 어긋납니다.</strong> Stage2의 &quot;약 90B&quot;는 이미지 토큰만(92.2B)보다 작고, MFU 55%는 6N 기준 약 39–43%입니다 (<code>03</code> §2).</li>
+<li><strong>표 4의 결론이 SciCap 한 과제에 달려 있습니다.</strong> 한 행을 빼면 &quot;통일이 가장 큰 손실&quot;의 순서가 뒤집힙니다 (<code>03</code> §4).</li>
+<li><strong>부록 J 432칸은 공식 설정과 전부 일치하지만 README와 표 1은 8칸이 다릅니다.</strong> 사전학습 설정은 공개되지 않았습니다 (<code>04</code> D1, D5, D11).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>사전학습·절제 재현은 불가</strong>(TPUv5e-256 3일, 설정 비공개).</li>
+<li><strong>추론은 맥에서 가능성이 있으나</strong> 가중치 다운로드와 Gemma 약관 동의가 필요해 승인 전에는 하지 않았습니다.</li>
+<li><strong>마스크·캐시 구조는 토이로 이미 확인했습니다.</strong></li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: PaliGemma: A versatile 3B VLM for transfer</h1>
+<p>arXiv:2407.07726 v2(2024-10-10, 최신). Beyer, Steiner, Pinto, Kolesnikov, Wang, Salz 외, Google DeepMind. 분석일 2026-11-26. 위치 표기는 논문의 절·표·그림·부록입니다.</p>
+<h2>0. 판과 출처</h2>
+<ul>
+<li><strong>판:</strong> v1(2024-07-10)과 v2(2024-10-10)를 모두 받아 비교했습니다. 분석은 v2입니다. 표 1의 수치는 두 판이 같고(숫자열 비교, 차이는 쪽 정렬 때문에 생긴 꼬리 3개뿐), 본문 차이는 참고문헌 번호가 밀린 것이 대부분입니다. arXiv comment는 &quot;v2 adds Appendix H and I and a few citations&quot;인데 v1 PDF에도 H(Multitask transfer), I(Inference) 제목이 이미 있어서 이 comment와 우리가 본 v1이 맞지 않습니다. 무엇이 추가됐는지는 확정하지 못했습니다.</li>
+<li><strong>학회:</strong> arXiv에 journal_ref가 없고 comment에도 학회가 없습니다. ICLR 2025·2026, NeurIPS 2024·2025, ICML 2025·2026 공식 virtual 목록(<code>&lt;학회&gt;.cc/static/virtual/data/…-orals-posters.json</code>)에서 &quot;paligemma&quot;를 찾았으나 없었고, Crossref 제목 검색에도 이 논문이 없었습니다(2026-11-26). 그래서 &quot;기술 보고서·블로그&quot;입니다.</li>
+<li><strong>라이선스:</strong> arXiv abs는 CC BY 4.0이지만 PDF 첫 쪽에 &quot;© 2024 Google DeepMind. All rights reserved&quot;가 있습니다(<code>paper/paper.txt</code> 80행). 그림은 공개본에 넣지 않습니다.</li>
+<li><strong>공식 코드:</strong> <code>google-research/big_vision</code>(Apache-2.0, 커밋 <code>0127fb6</code>). 전이 설정과 모델·학습기 코드가 있고 사전학습(Stage1·2) 설정과 데이터 혼합은 없습니다(<code>04</code>).</li>
+</ul>
+<h2>1. 문제와 한 줄 요약</h2>
+<p>작은 공개 VLM을 &quot;대화 모델&quot;이 아니라 <strong>전이(미세조정)가 잘 되는 기반 모델</strong>로 만듭니다. SigLIP-So400m 비전 인코더 + Gemma-2B 디코더 + 선형 투영, 합쳐 약 2.92B 파라미터(<code>03</code> §1)입니다. 이미지와 접두(과제 설명)는 전부 양방향으로 보고 접미(출력)만 인과로 생성하는 prefix-LM 마스크를 씁니다(§3.1, 그림 2). 약 40개 과제에 과제별로 전체 미세조정해 결과를 냅니다(표 1).</p>
+<h2>2. 방법</h2>
+<h3>2.1 구조 (§3.1, 그림 1·2)</h3>
+<ul>
+<li>입력 배열: <code>[이미지 토큰…, BOS, 접두 토큰…, SEP(&quot;\n&quot;), 접미 토큰…, EOS, PAD…]</code>. 이미지는 224, 448, 896 정사각형으로 리사이즈하고 패치 14라서 256, 1024, 4096 토큰입니다(§3.1).</li>
+<li>연결기: 영초기화 선형층(MLP는 이점이 없어 선택하지 않음, §5.5).</li>
+<li><strong>마스크(그림 2):</strong> 이미지·접두 전체에 마스크 없는 어텐션(이미지 토큰이 접두를 &quot;미리 보고&quot; 표현을 갱신), 접미는 인과이며 PAD도 인과 영역입니다. 손실은 접미에만 겁니다(§5.2).</li>
+<li>SEP는 접두에 한 번도 나오지 않는 <code>\n</code>이고 따로 토큰화합니다. 시퀀스 길이 $N_{txt}$는 접두+접미(이미지 제외)입니다.</li>
+</ul>
+<h3>2.2 학습 단계 (§3.2, 그림 3)</h3>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>규모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stage0</td>
+<td>단일 모달 사전학습(공개 SigLIP, Gemma-2B v1.0 사용)</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>Stage1</td>
+<td>다중 모달, 224px, $N_{txt}$=128, 아무것도 동결하지 않음, ViT 학습률 느린 워밍업</td>
+<td>1B 예제, 약 350B 토큰, TPUv5e-256에서 3일 미만</td>
+</tr>
+<tr>
+<td>Stage2</td>
+<td>448px(+50M 예제, $N_{txt}$=512), 896px(+10M 예제)</td>
+<td>둘 합쳐 약 90B 토큰, 각 15시간</td>
+</tr>
+<tr>
+<td>Stage3</td>
+<td>과제별 전이(전 파라미터)</td>
+<td>20분–10시간(TPUv3-32)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>학습률은 &quot;무한&quot; rsqrt 스케줄로 단계 사이에 감쇠하지 않고, 전이가 쿨다운 역할을 합니다(§3.2.6).</li>
+<li>혼합 과제: 캡션, OCR, 생성 VQA/VQG(35개 언어), 객체 탐지·분할(위치 토큰 1024, 분할 코드 128), 근거 캡션(§3.2.5). 각 과제에 고유 접두를 붙입니다. 전이 데이터셋의 이미지는 사전학습 데이터에서 중복 제거했습니다.</li>
+<li>전이 하이퍼파라미터(§3.2.4): 해상도, 에폭(1–100), 학습률(3e-5, 1e-5, 3e-6), 라벨 스무딩, 드롭아웃, 가중치 감쇠, ViT 동결. 과제별 최적값은 부록 J.</li>
+</ul>
+<h2>3. 실험과 주장 (근거 위치)</h2>
+<ol>
+<li><strong>약 40개 과제 전이(표 1).</strong> 캡션, VQA, 분할, 영상 입력. 과제별로 224/448(/896)을 보고하고 5번 재전이의 표준편차를 적습니다(서버 제출 과제는 검증 분할 SD). 값은 &quot;5번 중 무작위 1번&quot;입니다. MMVP, POPE, Objaverse는 VQAv2 전이 모델의 제로샷 평가이고 SD가 없습니다.</li>
+<li><strong>해상도(§5.7, 그림 9·10).</strong> 이득이 큰 9개 과제(텍스트 읽기, 차트, 문서)에서 이득의 절반은 정보량, 절반은 시퀀스 길이(용량)입니다. 448 체크포인트를 224로 쓰는 것은 나쁘고(그림 10 첫 막대), 224 체크포인트를 448로 쓰는 것도 448 체크포인트에 못 미칩니다. 윈도우 방식은 중간입니다. 속도 이득은 최대 5%.</li>
+<li><strong>마스크와 목적함수(§5.2, 그림 5·17).</strong> prefix-LM이 접두 AR, 이미지 AR, 접두 손실보다 낫습니다. 과제 접두 유무는 전이 평균에 영향이 없고 사전학습 퍼플렉서티에만 영향이 있습니다.</li>
+<li><strong>동결(§5.4, 그림 7), 연결기(§5.5), 인코더 유무(§5.6, 그림 8).</strong> 아무것도 동결하지 않는 편이 좋고, 선형이 MLP보다 약간 낫고(77.2 대 77.1, 동결 시 70.7 대 69.7), 인코더 없는 Fuyu 식은 표본 효율이 크게 낮습니다.</li>
+<li><strong>사전학습 길이(§5.1, 그림 4).</strong> 짧을수록 나빠지고 100M이 10배 짧은 절제용 설정입니다.</li>
+<li><strong>전이 용이성(§6).</strong> 재실행 SD는 대부분 0.5 미만(그림 11), 하나의 단순 설정은 43개 중 37개에서 상대 후회 2.5% 미만(표 2), 64–4096개 예제로도 전이(그림 12).</li>
+<li><strong>잡담(§7).</strong> 정사각형 리사이즈가 비율 보존 증강과 같다(부록 C), CountBenchQA 도입(부록 D), WidgetCap 이전 수치 오류 지적(부록 E), RoPE 보간 불필요, MMVP 47.3으로 GPT-4V 38.7, Gemini 40.7보다 높다.</li>
+<li><strong>부록 H·I.</strong> 27개 과제 혼합 전이(표 4), 추론 처리량(표 5).</li>
+</ol>
+<h2>4. 한계 (논문 자체가 인정하거나 우리가 확인한 것)</h2>
+<ul>
+<li>사전학습 데이터 일부가 비공개이고 Stage1·2 설정·혼합이 공개 코드에 없습니다(<code>04</code> D1).</li>
+<li>지시 튜닝이 아닌 base 모델이라 제로샷 대화는 비교 대상이 아닙니다.</li>
+<li>시험 세트 크기가 본문에 거의 없습니다(부록 B는 학습 예제 수만). 통계는 재실행 SD로만 보고됩니다(<code>03</code> §3).</li>
+<li>절제는 한 번의 사전학습과 10배 짧은 Stage1에서 했고, 평균은 서로 다른 지표(CIDEr, 정확도)를 섞은 것입니다(<code>03</code> §5).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<p>분류: 7축 멀티모달 표현·결합(연결기, 결합 시점, 설계 비교). 확인일 2026-11-26. 웹 검색은 쓰지 않았고 논문 본문, 공식 README, arXiv API, <code>gh api</code>로 확인했습니다. 학회가 아닌 항목은 &quot;arXiv&quot;로 적었고 기억에 기대는 학회 표기는 &quot;(기억, 미확인)&quot;을 붙였습니다.</p>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>논문</th>
+<th>PaliGemma가 가져온 것 / 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PaLI 계열</td>
+<td>PaLI(arXiv:2209.06794, ICLR 2023, 기억·미확인), PaLI-X(2305.18565), PaLI-3(2310.09199), PaLM-E(논문 §1)</td>
+<td>단계 구성(단일 모달 → 다중 모달 → 해상도 증가 → 전이)과 &quot;무한&quot; 스케줄을 가져옴(§3.2). 인코더-디코더 mT5/UL2 대신 디코더 Gemma, SplitCap 대신 평범한 캡션(§3.2.5). PaLI-3가 5B로 55B를 따라잡았다는 흐름을 3B 미만으로 이어 감(§1)</td>
+</tr>
+<tr>
+<td>비전 인코더</td>
+<td>SigLIP(arXiv:2303.15343, ICCV 2023), &quot;shape-optimized&quot; So400m(Alabdulmohsin 외, NeurIPS 2023, 논문 참고문헌 [5])</td>
+<td>SigLIP-So400m/14를 그대로 쓰되 동결하지 않음. CapPa·LocCa 계열 근거(§3.2.2) → <code>siglip/</code>(진행 순서 43)</td>
+</tr>
+<tr>
+<td>언어 모델</td>
+<td>Gemma-2B v1.0(논문 [82])</td>
+<td>어휘 256,000에 위치 1024, 분할 128 토큰 추가(§5.3)</td>
+</tr>
+<tr>
+<td>마스크</td>
+<td>prefix-LM: T5(JMLR 2020, 기억)의 prefix LM, UniLM(NeurIPS 2019, 기억)의 seq2seq 마스크</td>
+<td>인코더 없이 디코더 하나에서 입력 부분만 양방향. 논문은 이 두 문헌을 인용하지 않았고 &quot;이미지 토큰이 접두를 미리 본다&quot;는 점을 동기로 씀(§3.1, §5.2). 이 계보 연결은 우리가 붙인 것입니다</td>
+</tr>
+<tr>
+<td>연결기 비교</td>
+<td>LLaVA(MLP) → <code>llava/</code>(46), BLIP-2 Q-Former → <code>blip2/</code>(45), Idefics2 resampler(논문 부록 A)</td>
+<td>선형이 MLP와 같거나 약간 낫다는 절제(§5.5). Prismatic도 같은 질문을 다룸 → <code>prismatic_vlms/</code>(35)</td>
+</tr>
+<tr>
+<td>해상도</td>
+<td>윈도우·타일(InternLM-XComposer-4KHD 등), 동적 해상도 → <code>qwen2_vl/</code>(37), FlexiViT, NaViT</td>
+<td>해상도별 체크포인트 3개 + Stage2(§5.7). 윈도우는 열세</td>
+</tr>
+<tr>
+<td>인코더 없는 VLM</td>
+<td>Fuyu, EVE, Chameleon → <code>transfusion/</code>(38)</td>
+<td>인코더 제거 절제(§5.6, 그림 8)</td>
+</tr>
+<tr>
+<td>설계 비교 연구</td>
+<td>Prismatic(2402.07865), Cambrian-1(2406.16860), MM1, Idefics2</td>
+<td>같은 질문(무엇이 중요한가)에 PaliGemma는 전이 관점으로 답함 → <code>prismatic_vlms/</code>, <code>cambrian1/</code>, <code>eyes_wide_shut/</code>(MMVP 벤치마크의 출처, 40)</td>
+</tr>
+<tr>
+<td>후속</td>
+<td>PaliGemma 2(arXiv:2412.03555, 공식 README), SigLIP 2(공식 코드 체크포인트 목록에 있음)</td>
+<td>PaliGemma 2는 Gemma 2 {2B, 9B, 27B}에 같은 224/448/896 체크포인트(README). 이 저장소에서 분석하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><strong><code>eval_error_bars/</code>(2411.00640), <code>little_power/</code>(2010.06595):</strong> 이 논문은 표준편차를 &quot;재실행(훈련 무작위성)&quot;으로만 보고하고 시험 세트 표본 오차는 다루지 않습니다. 두 분석의 짝지은 SE, MDE(≈2.80·√(불일치율/n)), 군집 SE를 <code>03</code> §3에서 썼습니다. 문항별 결과가 없어서 짝지은 검정은 불일치율 시나리오로만 했습니다.</li>
+<li><strong><code>prismatic_vlms/</code>(35), <code>qwen2_vl/</code>(37), <code>transfusion/</code>(38), <code>cambrian1/</code>(39), <code>eyes_wide_shut/</code>(40), <code>vit/</code>(41), <code>clip/</code>(42), <code>siglip/</code>(43), <code>dinov2/</code>(44), <code>blip2/</code>(45), <code>llava/</code>(46):</strong> 같은 묶음. 링크만 걸었고 내용은 확인하지 않았습니다.</li>
+</ul>
+<h2>3. 자료 표 (확인 2026-11-26)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/google-research/big_vision</td>
+<td>Apache-2.0</td>
+<td>별 3,580, 마지막 push 2025-05-19, 커밋 <code>0127fb6</code>, 작업 트리 14 MB. PaliGemma 모델·학습기·전이 설정 35개, 사전학습 설정 없음</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>Kaggle, Hugging Face (README 링크)</td>
+<td>Gemma 이용 약관, 수동 동의 필요</td>
+<td>받지 않음. float32 11GB(README), bf16·f16 변형 있음</td>
+</tr>
+<tr>
+<td>openpi (π0 구현)</td>
+<td>github.com/Physical-Intelligence/openpi</td>
+<td>Apache-2.0</td>
+<td>별 약 14.8k, <code>pi0.py</code>·<code>tokenizer.py</code> 두 파일만 <code>gh api</code>로 읽음</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2407.07726</td>
+<td>CC BY 4.0 표기, 그러나 PDF에 © Google DeepMind</td>
+<td>그림 게시 불가</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 통계</h1>
+<p>재계산 스크립트: <code>compute_check.py</code>, <code>mask_toy.py</code>, <code>stats_check.py</code>, <code>figure_extract.py</code>, <code>readme_vs_table1.py</code>(결과는 <code>*_results.json</code>). 모두 numpy·scipy·PyMuPDF만 쓰고 수 초 걸립니다. 그림 값은 PDF 벡터 좌표를 눈금 글자 위치로 보정해 읽은 것이라 절대값 약 ±0.3, 같은 그림 안의 차이 약 ±0.1입니다.</p>
+<h2>1. 시각 토큰, 파라미터</h2>
+<ul>
+<li>패치 14: 224 → 256, 448 → 1,024, 896 → 4,096 토큰. 논문 §3.1과 일치. 영상 16프레임 × 224 = 4,096(§3.2.4)도 맞음.</li>
+<li>Gemma-2B(폭 2048, 18층, MLP 16384, 헤드 8, KV 헤드 1, head_dim 256, 어휘 256,000+1,152): 임베딩 526.6M + 층 1,981.9M = <strong>2.509B</strong>(공개 Gemma-2B 2.51B와 일치). SigLIP So400m/14(폭 1152, 27층, MLP 4304, 풀링 없음): <strong>412.4M</strong>(224 기준, 위치 임베딩 해상도에 따라 413.3M, 416.9M). 선형 투영 1152→2048: 2.36M. 합계 <strong>2.923B</strong>, float32 11.69 GB(10.89 GiB) → README의 &quot;11GB&quot;와 일치. &quot;3B 미만&quot;(§1)도 맞음. 구조 값은 공식 코드 config에서 읽음.</li>
+<li>해상도가 올라도 파라미터는 위치 임베딩만큼(224 → 896에서 +4.4M) 늘고 시퀀스만 길어집니다.</li>
+</ul>
+<h2>2. 학습 토큰·시간·FLOPs (<code>compute_check.py</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>산술</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stage1 토큰</td>
+<td>350B 미만(§3.2.6)</td>
+<td>1B × (256+128) = 384B(패딩 포함). 보고값/384B = 0.91 → 이미지 토큰을 항상 세면 평균 텍스트 94토큰</td>
+</tr>
+<tr>
+<td>Stage2 토큰</td>
+<td>둘 합쳐 약 90B</td>
+<td>이미지 토큰만 50M×1024 + 10M×4096 = <strong>92.2B</strong>, 패딩 포함 122.9B. <strong>보고값 90B는 이미지 토큰만보다 작음</strong></td>
+</tr>
+<tr>
+<td>Stage1 시간</td>
+<td>3일 미만, 5189 tok/s/device, 256 device</td>
+<td>350B 기준 3.05일, 384B 기준 3.35일</td>
+</tr>
+<tr>
+<td>Stage2 시간</td>
+<td>각 15시간</td>
+<td>5189 tok/s이면 448 → 16.1h, 896 → 9.6h. 896을 15h에 맞추려면 3,333 tok/s(Stage1의 64%)</td>
+</tr>
+<tr>
+<td>처리량 비</td>
+<td>-</td>
+<td>예제/시간: Stage1 13.9M, 448 3.33M(4.17배), 896 0.67M(20.8배). 예제당 FLOPs 비(6N+어텐션): 4.19배, 14.4배</td>
+</tr>
+<tr>
+<td>MFU</td>
+<td>55%(§3.2.6)</td>
+<td>v5e 첨두 197 TFLOP/s(외부 지식, 미확인) 기준 6N 모델 FLOPs로는 <strong>약 39%</strong>(패딩 포함 토큰) –43%(비패딩 350). 재계산 포함 8N이면 약 52%</td>
+</tr>
+</tbody>
+</table>
+<p>해석(추정): (a) Stage1과 448 구간은 시간·처리량이 FLOPs 비와 맞지만 896 구간은 FLOPs 비보다 1.44배 느립니다(ViT 4096 토큰 전역 어텐션, 어텐션 비중 19%, <code>compute_results.json</code>). (b) Stage2의 &quot;약 90B&quot;는 토큰 정의(이미지만? 비패딩?)가 Stage1과 다릅니다. (c) MFU 55%는 재계산을 포함한 하드웨어 활용률이라면 맞는 범위이고 모델 FLOPs 정의라면 맞지 않습니다. 논문은 정의를 쓰지 않습니다. 총 학습 연산은 6N 기준 약 7.7×10²¹ FLOPs(Stage1이 74%), 칩-시간 약 26,100(v5e, Stage1을 72h로 둔 상한 근사)입니다.</p>
+<p><img src="figures/own_tokens.png" alt="own_tokens.png" /></p>
+<p class="cap">그래프: 학습 토큰의 산술 대 논문 보고값. 우리가 그린 그래프입니다.</p>
+<h2>3. 표 1: 전이 결과의 통계 (<code>stats_check.py</code> S1–S3)</h2>
+<h3>3.1 표 구조</h3>
+<ul>
+<li>표 1은 48행이지만 SD가 있는 칸은 224px 45개, 448px 39개입니다. 값은 &quot;5번 중 무작위 1번&quot;이고 SD는 5번 재전이의 SD(§6.1)입니다. 서버 제출 과제는 검증 분할에서 낸 SD입니다. MMVP, POPE, Objaverse는 SD가 없고 896px 열은 전부 SD가 없습니다.</li>
+<li>SD 분포: 중앙 0.3, 75% 분위 0.5, 90% 분위 0.7, 최대 2.1(CountBenchQA). 그림 11 히스토그램의 막대 합(51, 52)은 SD가 있는 과제 수(45)와 맞지 않아 집계 단위를 알 수 없습니다.</li>
+<li>과제 수가 그림마다 다릅니다: 36(그림 5), 37(그림 8), 38(그림 7), 43(표 2), 표 1 48행.</li>
+</ul>
+<h3>3.2 해상도 차이 대 재실행 변동 (224→448)</h3>
+<ul>
+<li>두 해상도가 모두 있고 SD가 있는 39과제 중 <strong>21과제는 차이가 √(SD₂₂₄²+SD₄₄₈²)의 3배 초과</strong>, 12과제는 2배 이내, 2과제는 448이 오히려 낮고 3배 초과(NLVR2 -1.1, z = -3.1, MaRVL -3.8; MaRVL은 NLVR2 모델의 제로샷)입니다.</li>
+<li>평균 이득: 표 1 음영 9과제 <strong>+17.7</strong>, 나머지 <strong>+1.6</strong>. 이득이 큰 과제는 모두 텍스트 읽기·차트·문서입니다(ChartQA human +14.2, DocVQA +34.3, InfoVQA +12.0, TextVQA +17.7, TextCaps +26.4).</li>
+<li>2배 이내(구분 불가)인 과제: Screen2Words(+2.0), OKVQA(-0.3), AOKVQA-MC/DA, xGQA, AI2D(+1.2), ScienceQA(+0.5), RSVQA 셋, CountBenchQA(+1.2, SD 1.6과 2.1), RefCOCO+ testB(0.0). 즉 &quot;448이 항상 낫다&quot;가 아니라 <strong>이득은 해상도 민감 과제에 집중</strong>됩니다(논문도 그렇게 씀, §5.7).</li>
+<li>896px: 448 대비 차이 +0.3(OCR-VQA)–+7.3(InfoVQA). SD가 없어 448 열의 재실행 SD(0.1–0.5)와만 견줄 수 있습니다. DocVQA +6.8, InfoVQA +7.3, TextVQA +3.3은 그보다 훨씬 크고 OCR-VQA +0.3, RefCOCO testA +0.8은 구분이 어렵습니다. 896 보고 열이 비어 있는 과제(ChartQA, SciCap, WidgetCap, GQA, OKVQA, AI2D, Screen2Words, RSVQA-hr, A-OKVQA-DA)는 공식 설정 주석에 &quot;896 not better than 448&quot;이 있어(<code>04</code> D6) 896을 해 보고 보고하지 않은 것입니다. 논문은 이를 쓰지 않습니다.</li>
+</ul>
+<p><img src="figures/own_res_z.png" alt="own_res_z.png" /></p>
+<p class="cap">그래프: 표 1의 224→448 차이를 재실행 SD로 나눈 z. 우리가 그린 그래프입니다.</p>
+<h3>3.3 시험 세트 표본 오차</h3>
+<p>재실행 SD는 훈련 무작위성만 잡고 <strong>시험 세트를 다시 뽑는 오차는 잡지 않습니다</strong>(예: ChartQA human 재실행 SD 0.7–1.1 대 n=1250의 이항 SE 1.4%p). 논문은 시험 크기를 거의 적지 않아 아래 표에서 **CountBenchQA(540, 부록 D)와 MMVP(150쌍, 우리가 arXiv:2401.06209로 확인)만 근거가 있고 나머지는 공개 벤치마크의 통상 크기로 기억하는 값(미확인)**입니다. ANLS·VQA 소프트 정확도는 이항 분산이 상한입니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>n</th>
+<th>Δ(448−224)</th>
+<th>짝지은 z 범위(불일치율 하한–상한)</th>
+<th>MDE(불일치율 0.2)</th>
+<th>재실행 SD</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ChartQA human</td>
+<td>1250(미확인)</td>
+<td>+14.2</td>
+<td>7.0–13.3</td>
+<td>3.5%p</td>
+<td>0.7, 1.1</td>
+</tr>
+<tr>
+<td>DocVQA</td>
+<td>5188(미확인)</td>
+<td>+34.3</td>
+<td>33.8–42.2</td>
+<td>1.7%p</td>
+<td>0.5, 0.3</td>
+</tr>
+<tr>
+<td>InfoVQA</td>
+<td>3288(미확인)</td>
+<td>+12.0</td>
+<td>10.2–19.9</td>
+<td>2.2%p</td>
+<td>0.4, 0.3</td>
+</tr>
+<tr>
+<td>TextVQA</td>
+<td>5734(미확인)</td>
+<td>+17.7</td>
+<td>19.5–31.9</td>
+<td>1.7%p</td>
+<td>0.2, 0.2</td>
+</tr>
+<tr>
+<td>AI2D</td>
+<td>3088(미확인)</td>
+<td>+1.2</td>
+<td>1.1–6.1</td>
+<td>2.3%p</td>
+<td>0.7, 0.7</td>
+</tr>
+<tr>
+<td>ScienceQA</td>
+<td>2017(미확인)</td>
+<td>+0.5</td>
+<td>0.8–3.2</td>
+<td>2.8%p</td>
+<td>0.3, 0.2</td>
+</tr>
+<tr>
+<td>POPE</td>
+<td>9000(미확인)</td>
+<td>+1.0</td>
+<td>2.0–9.5</td>
+<td>1.3%p</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>CountBenchQA</td>
+<td>540(논문)</td>
+<td>+1.2</td>
+<td>0.5–2.5</td>
+<td>5.4%p</td>
+<td>1.6, 2.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>해상도 이득이 큰 과제(ChartQA, DocVQA 등)는 어느 크기 가정에서도 압도적입니다. AI2D(+1.2), ScienceQA(+0.5), CountBenchQA(+1.2)의 차이는 MDE보다 작거나 비슷해 <strong>해상도 효과가 없다고도 있다고도 말할 수 없습니다</strong>. POPE +1.0은 불일치율 가정에 따라 유의할 수도 아닐 수도 있습니다.</li>
+<li>CountBenchQA 정수 격자: 81.9와 83.1은 n=540에서 442/540, 449/540으로 가능하고 n=490에서는 81.9가 불가능합니다. 논문의 &quot;전체 분할(540)로 계산&quot;(부록 D)과 맞습니다.</li>
+</ul>
+<h3>3.4 MMVP (<code>S3</code>)</h3>
+<ul>
+<li>47.3 = 71/150, 45.3 = 68/150, GPT-4V 38.7 = 58/150, Gemini 40.7 = 61/150이 모두 150쌍 격자에 맞습니다. 공식 README는 47.33, 45.33(mix 모델 46.00)입니다.</li>
+<li>우연 수준(25%) 대비 p = 3×10⁻⁹. 그러나 &quot;SOTA by a large margin&quot;(§7)은 Gemini 대비 Fisher p = 0.30, GPT-4V 대비 p = 0.16(쌍 단위 비짝지은 검정, 보수적)으로 구분되지 않습니다. 224와 448의 차이 -2.0은 3쌍이고 MDE(불일치율 0.3)는 12.5%p입니다. 또 PaliGemma는 VQAv2 전이 모델을 제로샷 평가한 것이라 비교 조건이 같지 않습니다.</li>
+</ul>
+<h3>3.5 하이퍼파라미터를 어디서 골랐나</h3>
+<ul>
+<li>논문 §4, 부록 J: 검증 분할(없으면 훈련의 소규모 minival)로 골랐고 최종은 훈련+검증으로 재학습해 시험 값을 냅니다. 공식 설정은 sweep을 <code>final_split=False</code>(훈련의 앞 95%로 학습, 뒤 5%가 minival)로 두고 <code>minitrain</code>, <code>minival</code>, <code>eval</code>(검증), <code>test</code> 평가를 모두 정의합니다(<code>04</code> D7). 설정 안 주석은 minival을 &quot;to tune hparams&quot;, 검증을 &quot;final publishable scores&quot;라고 부릅니다. 즉 <strong>논문의 &quot;검증 분할로 선택&quot;과 코드 주석의 &quot;minival로 선택&quot;이 같은 말인지 공개물만으로 확인할 수 없습니다.</strong> 시험 값으로 골랐다는 증거는 없습니다(서버 제출 과제는 구조상 불가).</li>
+<li>부록 J의 432개 칸을 공식 설정과 대조해 전부 일치했습니다(<code>04</code> D5).</li>
+<li>표 2(§6.2): 하나의 단순 설정(lr 1e-5, bs 256, 정규화 없음, 에폭만 과제별 최대 10)은 43개 중 37개에서 후회 2.5% 미만입니다. 그러나 SciCap은 60.5% 후회(162.3 → 64.0, 표 4와 맞음)이고 RefCOCO 계열 3개와 ChartQA도 3–11%입니다. 표 4의 후회와 재계산이 일치합니다: SciCap 60.6%, RefCOCO 4.8%, RefCOCO+ 10.7%, RefCOCOg 5.9%.</li>
+</ul>
+<h2>4. 표 4(부록 H) 재계산</h2>
+<ul>
+<li>평균 행 84.6 / 80.2 / 78.9 / 77.6이 26행 평균과 일치하고 행별 후회 평균 -2.0%, -3.5%도 일치합니다.</li>
+<li><strong>캡션 불일치:</strong> &quot;relative regret versus the preceding column&quot;이라지만 마지막 열의 -3.5%는 단일 단순(Single Simple) 대비입니다. 직전 열(Multi Prefix) 대비면 -1.5%입니다(NoCaps: 98.9 대 118.4는 -16.5%, 표의 -18.7%는 121.6 대비).</li>
+<li><strong>결론 뒤집힘:</strong> §H는 &quot;평균 손실이 가장 큰 변화는 하이퍼파라미터 통일, 다음이 멀티태스크&quot;라고 씁니다. SciCap(162.3 → 64.0) 한 행을 빼면 평균이 81.5 → 80.9 → 79.1 → 77.7이라 통일은 -0.7, 멀티태스크는 -2.2로 <strong>순서가 반대</strong>입니다. 첫 번째 결론은 SciCap 한 과제가 만든 것입니다.</li>
+</ul>
+<h2>5. 절제 그림의 재계산 (<code>stats_check.py</code> S5–S7)</h2>
+<h3>5.1 prefix-LM 마스크 절제(그림 5, 17) - 03의 핵심</h3>
+<ul>
+<li>그림 17의 36과제 × 5막대를 PDF에서 읽어 평균을 다시 만들면 78.01, 77.18, 76.09, 77.27, 76.21이고 그림 5 막대(78.05, 77.23, 76.13, 77.31, 76.25)와 0.05 안에서 일치합니다(판독 오차 범위).</li>
+<li>prefix-LM 대비 차이(과제 평균, 과제 부트스트랩 95% 구간, 과제별 -1 초과 악화 / +1 초과 개선 수):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>평균 차이</th>
+<th>95% 구간</th>
+<th>악화 / 개선</th>
+<th>부호검정 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>접두에도 AR, 손실은 접미만</td>
+<td>-0.83</td>
+<td>[-1.23, -0.46]</td>
+<td>12 / 2</td>
+<td>4×10⁻⁵</td>
+</tr>
+<tr>
+<td>접두 AR + 접두 손실</td>
+<td>-1.92</td>
+<td>[-3.07, -0.96]</td>
+<td>17 / 2</td>
+<td>0.003</td>
+</tr>
+<tr>
+<td>이미지·접두 AR, 접미 손실</td>
+<td>-0.74</td>
+<td>[-1.07, -0.42]</td>
+<td>12 / 1</td>
+<td>2×10⁻⁴</td>
+</tr>
+<tr>
+<td>이미지·접두 AR + 접두 손실</td>
+<td>-1.80</td>
+<td>[-3.07, -0.74]</td>
+<td>18 / 4</td>
+<td>0.017</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>접두 손실의 손해는 비캡션 과제에 몰립니다(캡션 과제 평균 +0.3, 비캡션 -2.7). 가장 크게 나빠진 과제는 MaRVL -14.6, AI2D -10.0, NLVR2 -6.7, AOKVQA-MC -6.6, ScienceQA -5.9로 모두 긴 접두(선택지, 다중 이미지 설명)를 가진 과제입니다. 접두 AR만의 손해는 CountBenchQA -4.7, RefCOCOg -3.4, AI2D -2.7입니다.</li>
+<li>잡음 대비: 그림 11 상단(사전학습 3번 재실행) SD 분포는 중앙 0.29, 73%가 0.5 이하이고 이를 36과제 독립으로 평균하면 평균의 SD는 약 0.09입니다. 위 평균 차이(0.74–1.9)는 그의 8–20배입니다. 단, (a) 사전학습 1번씩의 비교이고, (b) 과제 간 독립 가정이며, (c) 개별 과제의 1–2점 차이는 단독으로 믿을 수 없습니다. (d) 평균이 CIDEr(0–180)와 정확도(0–100)를 섞은 것이라 상대 차이로 보면 -1.2%, -3.0%, -1.2%, -2.7%입니다.</li>
+<li>논문 서술 &quot;both sets of bars work, but perform clearly worse&quot;는 평균에서 지지됩니다. 효과 크기는 작고(약 1점, 상대 1%) 과제 의존성이 큽니다. **이미지에 인과 마스크를 쓴 절제(주황)가 접두만 인과로 쓴 절제(초록)와 거의 같다(-0.74 대 -0.83)**는 점도 눈에 띕니다. 이미지 토큰 사이의 양방향성보다 &quot;이미지가 접두를 본다&quot;가 핵심 이득으로 보입니다(<code>mask_toy.py</code> T3에서 이미지 AR 마스크는 접두 변화에 이미지 표현이 반응하지 않음을 확인). 단 그림 5의 &quot;AR on image&quot;는 이미지 토큰 사이의 인과이면서 이미지가 접두를 못 보는 것을 함께 바꾸므로 둘을 분리한 실험은 없습니다(우리가 분리하지 못함).</li>
+<li>과제 접두(task prefix) 유무는 78.05 대 77.97로 구분되지 않습니다(그림 5 가운데, 논문 서술과 일치).</li>
+</ul>
+<p><img src="figures/own_mask_ablation.png" alt="own_mask_ablation.png" /></p>
+<p class="cap">그래프: 그림 17 판독값에서 prefix-LM 대비 차이. 우리가 그린 그래프입니다.</p>
+<h3>5.2 해상도(그림 9, 10)</h3>
+<ul>
+<li>그림 9 민감 9과제: 224 80.8, 448을 224로 줄여 쓴 입력 91.7, 448 99.5. 총 이득 18.7 = 시퀀스 길이 효과 10.9(58%) + 정보량 효과 7.8(42%). &quot;roughly equal&quot;은 맞지만 길이 쪽이 조금 큽니다. 비민감 11과제는 88.8, 90.7, 91.0.</li>
+<li>표 1로 같은 9과제를 계산하면 224 74.1 → 448 91.8(+17.7)이고 그림 9(+18.7)와 비슷합니다(절대값은 설정이 달라 다름: 그림 9는 100M Stage1, 검증 세트).</li>
+<li><strong>선택 효과:</strong> 민감 9과제는 표 1에서 224→448 이득이 큰 과제를 골라 정한 것이라 총 이득 +18.7은 선택에 의해 부풀 수 있습니다. 분해(길이 대 정보)는 별도 실행이라 영향이 작습니다.</li>
+<li>그림 10(9과제 평균, 224 체크포인트·224 전이 대비): 448 체크포인트를 224로 쓰면 -6.6, 224 체크포인트를 448로 전이 +11.9, 윈도우 +14.7과 +17.5, 448 체크포인트 +18.8. 체크포인트별 해상도가 필요하다는 주장은 지지됩니다(차이가 SD(≤0.5)보다 훨씬 큼).</li>
+</ul>
+<h3>5.3 동결·인코더·사전학습 길이(그림 4, 7, 8)</h3>
+<ul>
+<li>그림 7(38과제 평균, TT 대비): FT 0, FF -6.3, TF -6.6, FR -12.2, TR -13.8, RT -25.6, RR -39.2, RF -44.1. 논문 본문은 &quot;TT와 TF&quot;를 인코더 동결의 예로 드는데 막대 순서와 범례(ViT, Gemma 순)로는 동결 ViT는 FT이고 0입니다. <strong>표기가 본문과 그림에서 뒤바뀐 것으로 보입니다</strong>(우리 해석).</li>
+<li>그림 8(37과제 평균): SigLIP 인코더 77.7 / 78.5 / 79.3(100M/300M/1B), Fuyu 식 55.5 / 63.5 / 68.5. 격차는 22.2에서 10.8로 줄지만 1B에서도 크고, &quot;표본 효율&quot;의 격차입니다. SigLIP이 사전에 40B 이미지-텍스트 쌍을 봤다는 점이 교란입니다(논문도 인정).</li>
+<li>그림 4(상대 후회 중앙값): 1M -21%, 10M -5.1%, 100M -1.9%, 300M -0.7%(보정 오프셋 약 +0.4 포함). 100M이 &quot;어떤 과제도 유의하게 해치지 않는다&quot;는 중앙값 기준으로는 맞고 과제별 점은 그림 16에서만 보입니다.</li>
+<li>연결기(§5.5): 선형 77.2 대 MLP 77.1(전체 학습), 70.7 대 69.7(동결). SD 0.09 수준(독립 가정)이라 1.0 차이는 동결에서만 구분 가능한 정도입니다. 반복 수는 보고되지 않았습니다.</li>
+</ul>
+<h2>6. 공식 README와 표 1 대조 (<code>readme_vs_table1.py</code>)</h2>
+<p>공식 README의 전이 결과 표 79칸과 비교해 71칸이 반올림 허용(0.06) 안에서 일치합니다. 어긋나는 8칸:</p>
+<ul>
+<li><strong>COCO-35L (avg34):</strong> 표 1 113.7 / 115.8, README 115.8 / 118.0. 표 1의 448 값 115.8은 README의 224 값입니다.</li>
+<li><strong>XM3600 (avg35):</strong> 표 1 41.9 / 42.4, README 41.3 / 41.9. README는 내부 일관(avg36 = (en + 35·avg35)/36)이고 표 1의 값은 맞지 않습니다. XM3600 en 224는 78.0 대 78.1.</li>
+<li><strong>OCR-VQA:</strong> 표 1 72.3 / 74.6 / 74.9, README 73.24 / 75.60 / 75.90, 세 해상도 모두 약 +1.0.
+원인은 알 수 없습니다(다른 체크포인트·지표 정의·표의 오기 모두 가능). 논문 표 1을 인용할 때 이 세 행은 README와 함께 확인하세요.</li>
+</ul>
+<h2>7. π0와의 연결 (<code>mask_toy.py</code> T6, π0·π0.5 분석 읽기만)</h2>
+<ul>
+<li>openpi <code>pi0.py</code>의 <code>make_attn_mask</code>는 big_vision 함수의 복사(&quot;Adapted from big_vision&quot;)로 식이 같습니다(줄 19-44). 이미지 토큰과 언어 토큰의 <code>ar_mask</code>는 False(<code>embed_prefix</code> 줄 125, 133), 토크나이저는 BOS + 프롬프트 + 별도 토큰 <code>\n</code>로 PaliGemma의 SEP 규약을 그대로 씁니다(<code>tokenizer.py</code>, &quot;start of answer&quot;). 정적 확인이고 실행하지 않았습니다.</li>
+<li>같은 함수로 π0의 ar 배열 <code>[0…0(이미지·언어), 1(상태), 1,0,0,0(행동)]</code>을 넣으면 우리 토이에서 접두 ↛ 상태·행동, 상태 → 접두, 행동 → 접두·상태·행동 전체(블록 안 양방향)가 됩니다(T6, 단언 통과). <strong>PaliGemma의 &quot;접미&quot;를 π0는 인과 텍스트가 아닌 상태 블록 + 양방향 행동 블록으로 바꿨고, 그 블록은 별도 가중치(행동 전문가)가 처리합니다.</strong> 접두 쪽은 PaliGemma와 같아서 접두의 KV 캐시 성립 조건(<code>mask_toy.py</code> T4: prefill + extend == 전체 순전파, 오차 2×10⁻¹⁵)이 π0 추론(10스텝 오일러, 접두 KV 캐시)에도 그대로 적용됩니다.</li>
+<li>차이 둘: (1) PaliGemma 학습은 패딩 토큰도 입력으로 취급하고 인과 영역에 두는 반면 π0(<code>tokenized_prompt_mask</code>)는 패딩을 가립니다. (2) π0는 이미지 카메라마다 별도 인코딩해 이어 붙입니다. 이는 PaliGemma가 영상 프레임을 &quot;각각 인코딩, 구분자 없이 연결&quot;한 방식(§3.2.4)과 같습니다. π0는 224px, 최대 프롬프트 48토큰입니다(π0 분석 D5). 따라서 카메라 3대면 768 이미지 토큰이고, PaliGemma Stage1·2가 본 시퀀스(이미지 256/1024/4096 + 텍스트 128/512)와 길이 분포가 다릅니다.</li>
+<li>π0.5: 접두에 이산 상태·언어, FAST 토큰은 인과, 행동 전문가는 접두를 보지만 접두는 행동을 못 봄(π0.5 분석 D6). 접두 손실을 거는 경우(FAST/텍스트 예측)는 PaliGemma §5.2의 &quot;접두 손실이 평균 성능을 해친다&quot;(-1.1)와 정면으로 비교할 만하나, 그 절제는 VLM 사전학습 과제이고 로봇 정책 학습에서의 효과는 아무도 재지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_mask.png" alt="own_mask.png" /></p>
+<p class="cap">그래프: 논문 그림 2 배열의 prefix-LM 마스크와 π0 3블록 마스크를 같은 함수로 계산. 우리가 그린 그래프입니다.</p>
+<h2>8. 이 분석이 확인하지 못한 것</h2>
+<ul>
+<li>표 1의 과제별 시험 세트 크기(위 표의 미확인 값), 개별 문항 결과, 그림 16의 과제별 사전학습 길이 점. 짝지은 검정은 불일치율 시나리오로만 했습니다.</li>
+<li>가중치와 데이터 없이 논문의 전이 점수를 다시 얻는 것은 하지 않았습니다(재현은</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조</h1>
+<p>대상: <code>google-research/big_vision</code>(Apache-2.0), 커밋 <code>0127fb6</code>(2025-05-19, 확인일 2026-11-26), <code>repo/</code>에 <code>--depth 1</code> clone(작업 트리 14 MB, gitignore). <strong>실행, import, 설치, 가중치 다운로드를 하지 않았습니다.</strong> 읽은 파일: <code>models/proj/paligemma/paligemma.py</code>, <code>gemma_bv.py</code>, <code>models/ppp/gemma.py</code>, <code>models/vit.py</code>, <code>trainers/proj/paligemma/train.py</code>·<code>run.py</code>, <code>pp/proj/paligemma/ops.py</code>, <code>configs/proj/paligemma/README.md</code>와 <code>transfers/*.py</code> 35개. π0 쪽은 openpi의 <code>pi0.py</code>, <code>tokenizer.py</code> 두 파일을 <code>gh api</code>로 읽었습니다.</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>마스크 식</td>
+<td>이미지·접두 양방향, 접미 인과, PAD도 인과 영역(§3.1, 그림 2)</td>
+<td><code>make_attn_mask</code>: <code>cumsum[j] &lt;= cumsum[i]</code> AND 유효 마스크(<code>paligemma.py</code> 27–51). 이미지 <code>mask_ar</code>=0을 앞에 채움(123–127), 접두·SEP 0, 접미 1, 패딩 1(<code>transfers/common.py</code> 36–41)</td>
+<td><strong>일치</strong> (<code>mask_toy.py</code> T1: 서로 다른 4개 길이 구성에서 논문 규칙으로 만든 마스크와 정확히 같음, 학습·평가 모두)</td>
+</tr>
+<tr>
+<td>배열</td>
+<td><code>[img…, BOS, 접두…, SEP, 접미…, EOS, PAD…]</code>, SEP = <code>\n</code>을 따로 토큰화</td>
+<td><code>tok(prefix, bos=yes)</code>, <code>tok(suffix, eos=yes)</code>, <code>tok(septok, text='\n')</code>, <code>masked_concat([prefix, septok, suffix])</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>접미에만 다음 토큰 손실(§5.2)</td>
+<td><code>mask_loss=[0,0,1]</code>, 입력 <code>text[:-1]</code>, 목표 <code>text[1:]</code>, <code>mask_loss[1:]</code>(<code>train.py</code> 341–355). SEP 위치의 출력이 첫 접미 토큰을 예측, EOS까지 감독, 패딩과 접두는 감독 안 함(<code>mask_toy.py</code> T5)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>연결기</td>
+<td>영초기화 선형층(§3.1)</td>
+<td>ViT <code>pool_type='none'</code>, <code>num_classes=llm.embdim</code>, <code>head_zeroinit=True</code>(<code>vit.py</code> 199, 271)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>구조</td>
+<td>SigLIP So400m/14 + Gemma-2B</td>
+<td><code>variant='So400m/14'</code>, <code>gemma_2b</code>(폭 2048, 18층, MQA, head_dim 256), 어휘 256000+1024+128</td>
+<td>일치(<code>03</code> §1의 파라미터 산술이 이 값 사용)</td>
+</tr>
+<tr>
+<td>이미지 전처리</td>
+<td>정사각형 리사이즈(§4, 부록 C)</td>
+<td>`resize(res)</td>
+<td>value_range(-1,1)`</td>
+</tr>
+<tr>
+<td>KV 캐시</td>
+<td>(논문 무기재)</td>
+<td><code>prefill_cache</code>는 접두를 블록 마스크로 한 번에 처리하고 <code>extend_cache</code>는 사용 중인 모든 칸을 본다</td>
+<td>설계가 성립함을 토이로 확인(<code>mask_toy.py</code> T4: prefill + extend와 전체 순전파의 접미 은닉 상태 차이 2×10⁻¹⁵)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이와 빈칸 (D1–Dn)</h2>
+<p><strong>D1. 사전학습 설정과 혼합이 공개되지 않음.</strong> <code>configs/proj/paligemma/</code>에는 README, 노트북, <code>transfers/</code>만 있습니다. Stage1·2 설정, 과제 혼합 비율, 일부 비공개 데이터셋(논문 §3.2.6도 인정)이 없어서 §3.2의 사전학습과 §5의 절제(그림 4–10, 17)는 코드로 재현할 수 없습니다.</p>
+<p><strong>D2. &quot;이미지에 인과 마스크&quot; 절제는 설정으로 표현되지 않음.</strong> <code>embed_image_and_text</code>가 이미지 토큰의 <code>mask_ar</code>를 0으로 고정합니다(<code>paligemma.py</code> 126). 그림 5의 이미지 AR 절제는 코드 수정이 필요하고 그 수정본은 공개되지 않았습니다. 접두 AR 절제는 <code>mask_ar</code> 배열만 바꾸면 되므로 표현 가능합니다.</p>
+<p><strong>D3. 패딩 처리가 학습과 평가에서 다름.</strong> 학습은 <code>input_mask</code>를 주지 않아 전부 True라서 패딩이 입력이고 인과 영역에 있습니다(논문 서술과 같음). 평가·생성은 <code>mask_input</code>으로 패딩을 가립니다(<code>common.py</code> 58–64). 논문은 이 구분을 쓰지 않습니다. π0는 패딩을 가리는 쪽(평가 방식)을 학습에도 씁니다.</p>
+<p><strong>D4. 손실 정규화(논문 무기재).</strong> 예제마다 <code>-sum(logp·mask)/max(sum(mask),1)</code> 후 배치 평균입니다(<code>train.py</code> 349–353). 토큰 평균이 아니라서 긴 출력(탐지·분할·OCR)의 토큰당 가중이 1/길이로 줄어듭니다. 짧은 3토큰과 긴 30토큰 예제로 손으로 계산하면 2.0과 1.0일 때 예제 평균 1.5, 토큰 평균 1.09입니다(<code>mask_toy.py</code> T5).</p>
+<p><strong>D5. 부록 J와 전이 설정: 432칸 전부 일치.</strong> <code>hparam_check.py</code>가 31개 과제의 <code>sweep_best()</code>를 ast로 읽어(실행 없이) 에폭, 배치, 학습률, 가중치 감쇠, 드롭아웃, 라벨 스무딩, ViT 동결을 논문 표 62행과 비교했습니다. 불일치 0, 해석 불가 2칸(COCO-35L 에폭: 코드는 <code>total_examples = 5 × 566,435</code>이고 566,435 = 5캡션 × 113,287장이라 25 에폭과 같음). 부록 J의 &quot;코드에 있다&quot;는 말은 사실입니다.</p>
+<p><strong>D6. 896px 시도와 비보고(논문 무기재).</strong> 설정 주석에 &quot;896 not better than 448&quot;(Screen2Words, AI2D, RSVQA-hr, A-OKVQA-DA, OKVQA, GQA, ChartQA, SciCap, WidgetCap)이 있습니다. 표 1의 896 열이 비어 있는 이유로 보이지만 논문은 &quot;896을 해 보니 이득이 없었다&quot;를 쓰지 않았습니다. 896 이득이 일반적이라는 인상을 줄 수 있습니다. 또 ChartQA 주석은 &quot;TODO: Update once latest numbers are in and have only 1 setup&quot;, GQA 주석은 &quot;freeze_vit=False for all resolutions&quot;를 시험할 필요를 적어 일부 설정은 충분히 탐색되지 않았음을 보여 줍니다.</p>
+<p><strong>D7. 평가 분할과 하이퍼파라미터 선택(§3.5, 논문 §4와 비교).</strong> 설정은 <code>minitrain</code>(train[:5%]), <code>minival</code>(train[-5%:]), <code>eval</code>(val), <code>test</code>를 정의하고 sweep은 <code>final_split=False</code>(train[:-5%])입니다. 주석은 minival을 &quot;To tune hparams&quot;, 검증을 &quot;final publishable scores&quot;라고 부릅니다. 논문은 &quot;검증 분할로, 없으면 minival로&quot; 선택했다고 씁니다. 두 서술이 같은 절차인지는 코드만으로 알 수 없습니다.</p>
+<p><strong>D8. 위치와 스케일(논문 무기재).</strong> RoPE 위치는 이미지 토큰을 포함해 0부터 연속입니다(학습: <code>arange(seq_len)</code>, 디코딩: <code>cumsum(input_mask)-1</code>). 텍스트 임베딩은 √폭(약 45.25)을 곱하고 이미지 임베딩(영초기화 선형층 출력)은 곱하지 않습니다(<code>gemma.py</code> 242, <code>paligemma.py</code> 123의 연결). 논문은 &quot;RoPE 보간 불필요&quot;(§7)와 영초기화만 씁니다.</p>
+<p><strong>D9. 위치 임베딩 확장(논문 무기재).</strong> ViT는 높은 해상도로 올릴 때 위치 임베딩 격자를 쌍선형(<code>scipy.ndimage.zoom(order=1)</code>)으로 보간해 불러옵니다(<code>vit.py</code> 306–322). Stage2에서 이를 썼는지, 새로 학습했는지는 논문에 없습니다.</p>
+<p><strong>D10. MMVP, Objaverse 평가 코드는 없음.</strong> 저장소에 MMVP·Objaverse 평가기와 데이터셋 설정이 없고 README에 점수만 있습니다(MMVP 47.33/45.33은 71/150, 68/150과 일치). POPE 평가기와 CountBenchQA 데이터셋 정의는 있습니다.</p>
+<p><strong>D11. README 결과와 표 1의 8칸 불일치.</strong> <code>03</code> §6: COCO-35L avg34, XM3600 avg35, OCR-VQA.</p>
+<p><strong>D12. 가중치 라이선스.</strong> 코드는 Apache-2.0이지만 가중치는 Gemma 약관에 수동 동의가 필요합니다(README). &quot;공개 모델&quot;의 재사용 조건은 코드 라이선스와 다릅니다.</p>
+<h2>3. 구현 가능성 (이 맥: Apple M4 Pro, 약 24 GiB, MPS)</h2>
+<ul>
+<li><strong>추론:</strong> 3B 모델 float32는 11.7 GB, bf16이면 약 5.8 GB라 메모리는 맞습니다. 다만 공식 체크포인트와 코드는 JAX이고 Gemma 약관 동의와 다운로드(수 GB)가 필요합니다. 승인이 필요합니다.</li>
+<li><strong>마스크·캐시 구조 재구현:</strong> 이미 numpy 토이로 확인했습니다(<code>mask_toy.py</code>).</li>
+<li><strong>전이(미세조정):</strong> 전체 파라미터 학습은 float32 상태(가중치 + Adam 2배)로 약 35 GB 이상이라 24 GiB 맥에서 불가(산술 추정). 공식 노트북은 T4 한 장의 &quot;가벼운 미세조정&quot;을 말하지만 CUDA를 전제로 합니다.</li>
+<li><strong>사전학습, Stage2, 절제 재현:</strong> TPUv5e-256에서 3일이 든 학습이라 불가이고 설정도 없습니다(D1).</li>
+</ul>
+</section></body></html>

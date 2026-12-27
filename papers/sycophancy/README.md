@@ -4,7 +4,7 @@ Sharma et al.의 논문(arXiv v4, 2025-05-10)을 그림 벡터 복원, 공개 �
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 측정, 원인 분석, 한계 |
 | `analysis/02_prior_work.md` | 계보, 후속 문헌, 자료 표 |
 | `analysis/03_analysis.md` | 재계산, 검정, 일관성 표 |

@@ -91,7 +91,7 @@ summary: "문제 난이도별로 검증기 탐색과 순차 수정에 추론 계
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 재계산과 검정](analysis/03_analysis.md)

@@ -40,7 +40,7 @@ Moonshot AI의 기술 보고서(arXiv:2502.16982)는 Muon(행렬 가중치의 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Muon is Scalable for LLM Training (arXiv:2502.16982)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 재계산과 검산](analysis/03_analysis.md)

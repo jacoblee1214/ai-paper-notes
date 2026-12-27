@@ -99,7 +99,7 @@ HF 주석으로 다시 세면 문항 수는 논문 표 1과 모두 일치합니�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal LLMs](analysis/01_paper_analysis.md)
 - [02. 선행 연구, 구성 요소의 출처, 관련 분석, 자료](analysis/02_prior_work.md)
 - [03. 재계산, 통계 검정, 산술 검산](analysis/03_analysis.md)

@@ -13,7 +13,7 @@ Chen et al., *Teaching Large Language Models to Self-Debug* (ICLR 2024)를 공�
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 평가 설정, 실험, 주장과 근거 위치, v1과 v2의 차이 |
 | `analysis/02_prior_work.md` | 계보, 이후 문헌, 자료 표 |
 | `analysis/03_analysis.md` | 재계산과 검정 |

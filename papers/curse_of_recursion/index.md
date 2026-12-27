@@ -62,7 +62,7 @@ Zenodo 코드는 `plt_model.py`가 없고 러너 경로가 비어 재현할 수 
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: The Curse of Recursion / AI models collapse when trained on recursively generated data](analysis/01_paper_analysis.md)
 - [02 계보, 이후 문헌, 자료 표](analysis/02_prior_work.md)
 - [03 분석: 식 검산, 그림 값 재계산, 통계 검정](analysis/03_analysis.md)

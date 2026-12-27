@@ -40,7 +40,7 @@ Google DeepMind의 이 논문(arXiv:2309.14322, ICLR 2024 구두)은 큰 Transfo
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Small-scale proxies for large-scale Transformer training instabilities (arXiv:2309.14322)](analysis/01_paper_analysis.md)
 - [02. 선행 연구, 계보, 이후 논문과의 관계](analysis/02_prior_work.md)
 - [03. 검산과 재계산](analysis/03_analysis.md)

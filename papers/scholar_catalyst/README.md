@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 구성, 실험, 쟁점 |
 | `analysis/02_prior_work.md` | 계보, 자료 표, 학회 |
 | `analysis/03_analysis.md` | 재계산, 차이의 표본 오차, 풀링 편향, 코퍼스 구성, 라벨링 절차 |

@@ -63,7 +63,7 @@ TextWorld 평가는 40 프롬프트(게임 30개)이고 학습은 한 번입니�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Memorilla (arXiv:2610.21375 v3)](analysis/01_paper_analysis.md)
 - [02. 선행 연구와 관계](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검정](analysis/03_analysis.md)

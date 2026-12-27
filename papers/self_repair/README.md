@@ -4,7 +4,7 @@ Olausson et al. (ICLR 2024)의 공개 원자료를 다시 계산하고, 과제 �
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 저장소 표, arXiv 메타데이터 |
 | `analysis/03_analysis.md` | 재계산과 검산 (V1–V15) |

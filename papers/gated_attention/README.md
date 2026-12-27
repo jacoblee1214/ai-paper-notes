@@ -11,7 +11,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법과 식, 실험 설정, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 이후 채택과 후속 문헌, 자료 표 |
 | `analysis/03_analysis.md` | 구조 역산, 파라미터·FLOPs, 표본 오차와 검정, 원인 주장의 증거 구조 |

@@ -56,7 +56,7 @@ ABC는 채점기가 빈 응답과 우회를 성공으로 세는지 묻는 좋은
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Establishing Best Practices for Building Rigorous Agentic Benchmarks (ABC)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 재계산과 검산](analysis/03_analysis.md)

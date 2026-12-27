@@ -55,7 +55,7 @@ summary: "정답 여부만 보상하는 GRPO로 SFT 없이 긴 추론이 나온�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: DeepSeek-R1 (arXiv:2501.12948)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 검산과 통계 검토](analysis/03_analysis.md)

@@ -47,7 +47,7 @@ GSM8K GPT-3.5에서 모델은 라벨 없이도 초기 오답의 31.5%를 고칩�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검정](analysis/03_analysis.md)

@@ -1,0 +1,967 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MAST 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>MAST (arXiv:2503.13657) 분석 리포트</h1>
+<p class="meta">Why Do Multi-Agent LLM Systems Fail? · arXiv:2503.13657 v3 (2025-10-26) · NeurIPS 2025 Datasets & Benchmarks 트랙 스포트라이트 (neurips.cc 공식 페이지 확인) · 공식 저장소(MAST, 라이선스 없음)와 주석 데이터(HF, CC BY 4.0) 있음 · 분석일 2026-11-22 · 논문 라이선스 CC BY-NC-ND 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>κ=0.88은 17모드 중간판 분류에서 라운드 2와 3의 κ(0.92, 0.84)를 평균한 값입니다.</strong> 라운드 1의 κ 0.24는 v3에서 빠졌습니다. 최종 14모드의 사람 κ는 4 trace에서 0.73(구간 0.56–0.89)이고, 논문의 0.79는 2 trace 26셀에서 나옵니다(<code>03</code> §2).</li>
+<li><strong>공개 사람 주석(HF)은 원 주석표 PDF와 76–89%만 일치합니다.</strong> 라운드 1·2에서는 세 주석자 열이 같아 κ=1.0이 됩니다. 원 주석표로 다시 계산했습니다(<code>03</code> §2.2, <code>04</code> D9).</li>
+<li><strong>판정자 κ 0.77은 표 안에서는 일관되지만 구간이 넓습니다.</strong> 평가 trace 수가 없어 N=140셀로 가정하면 0.59–0.90이고, zero-shot과의 차이도 경계입니다(<code>03</code> §3).</li>
+<li><strong>공개 LLM 라벨은 논문의 그림 1, 표 6, 표 8과 일부만 맞습니다.</strong> 표 6은 56칸 중 36칸 일치, 표 8은 재현되지 않습니다(<code>03</code> §4).</li>
+<li><strong>표 5와 표 7의 차이는 표본(n=32, 10–20)에서 통계적으로 확인되지 않습니다.</strong> ChatDev 위상 변경 +15.6%p는 Fisher p=0.29(<code>03</code> §5).</li>
+<li><strong>공식 코드는 판정자 호출 노트북뿐입니다.</strong> 모드 3.2와 3.3의 이름이 노트북 안에서 뒤바뀌어 있습니다(<code>04</code> D2).</li>
+</ol>
+<h2>인용 판정</h2>
+<ul>
+<li>인용해도 되는 것: 14모드 분류와 1,642 trace 데이터셋의 존재와 구성(표 1, 공개 데이터와 일치), 구성별 실패 모드 분포의 대략적 모양. 단서: LLM 판정자 라벨이고 판정자 신뢰도는 작은 표본 근거.</li>
+<li>인용하면 안 되는 것: &quot;κ=0.88&quot;을 최종 14모드 분류의 사람 일치도로, 표 7의 &quot;1.5와 2.4는 실패 run에서만&quot;, 표 8, 그림 1의 정확한 비율.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Why Do Multi-Agent LLM Systems Fail? (MAST)</h1>
+<ul>
+<li>논문: Cemri, Pan, Yang 외, UC Berkeley. arXiv:2503.13657. 분석 판은 <strong>v3 (2025-10-26)</strong>. v1(2025-03-17)과 v2도 읽고 차이를 §6에 적었습니다.</li>
+<li>학회: NeurIPS 2025 Datasets &amp; Benchmarks 트랙, 스포트라이트 (v3 첫 쪽 각주 &quot;39th NeurIPS Track on Datasets and Benchmarks&quot;, neurips.cc 공식 페이지 확인, README 참고)</li>
+<li>자료: 공식 저장소 <code>multi-agent-systems-failure-taxonomy/MAST</code>(커밋 <code>a70542e</code>), 주석 데이터 HF <code>mcemri/MAD</code>(현 이름 <code>mcemri/MAST-Data</code>, CC BY 4.0)</li>
+</ul>
+<h2>1. 문제</h2>
+<p>다중 에이전트 LLM 시스템(MAS)은 인기 벤치마크에서 단일 에이전트나 best-of-N보다 이득이 작은 경우가 많습니다(§1). 저자들은 왜 실패하는지를 <strong>체계적으로 분류</strong>하려 합니다. 실패는 &quot;MAS가 의도한 과업 목표를 달성하지 못한 경우&quot;로 정의합니다(§1).</p>
+<h2>2. 방법 (세 단계)</h2>
+<h3>2.1 분류 체계 도출 (§3.1)</h3>
+<ul>
+<li>5개 오픈소스 MAS(HyperAgent, AppWorld, AG2, ChatDev, MetaGPT)에서 trace 150여 개를 모았습니다. 전문가 6명이 Grounded Theory(개방 코딩, 지속적 비교, 메모, 이론화)로 실패 양상을 도출하고 이론적 포화까지 반복했습니다. 사람당 20시간 이상(§3.1).</li>
+<li>결과가 <strong>MAST</strong>입니다. 3범주 14모드(그림 1).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>모드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FC1 시스템 설계</td>
+<td>1.1 과업 명세 위반, 1.2 역할 명세 위반, 1.3 단계 반복, 1.4 대화 이력 손실, 1.5 종료 조건 미인지</td>
+</tr>
+<tr>
+<td>FC2 에이전트 간 불일치</td>
+<td>2.1 대화 초기화, 2.2 명확화 요청 실패, 2.3 과업 이탈, 2.4 정보 은닉, 2.5 다른 에이전트 입력 무시, 2.6 추론-행동 불일치</td>
+</tr>
+<tr>
+<td>FC3 과업 검증</td>
+<td>3.1 조기 종료, 3.2 검증 없음·불완전, 3.3 검증 오류</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 주석자 간 일치도(IAA)로 정의를 고정 (§3.2)</h3>
+<ul>
+<li>라운드마다 주석자 3명이 trace 5개를 독립 주석하고 불일치를 토론해 정의를 고칩니다(모드 추가, 병합, 삭제). 세 라운드를 했고 토론에만 약 10시간이 들었습니다.</li>
+<li>Cohen's κ를 쓰고 &quot;마지막 라운드들에서 평균 κ = 0.88&quot;을 보고합니다(§3.2). <strong>v3에는 라운드별 κ가 없습니다.</strong> v1·v2 본문에는 라운드 1 κ=0.24, 라운드 2 κ=0.92, 라운드 3 κ=0.84가 있습니다(<code>03</code> §2).</li>
+<li>새 MAS 두 개(OpenManus, Magentic-One)와 새 벤치마크(MMLU, GAIA)에서 분류 체계를 고치지 않고 한 번 더 주석해 κ=0.79(§3.4).</li>
+</ul>
+<h3>2.3 LLM 판정자 (§3.3, 표 2)</h3>
+<ul>
+<li>OpenAI o1에 trace, MAST 정의, few-shot 예시를 주고 14모드를 이진 판정(예/아니오)과 한 문장 요약으로 받습니다(부록 N, 공개 노트북).</li>
+<li>IAA 연구의 held-out 사람 주석과 비교한 결과가 표 2입니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>정확도</th>
+<th>재현율</th>
+<th>정밀도</th>
+<th>F1</th>
+<th>κ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>o1</td>
+<td>0.89</td>
+<td>0.62</td>
+<td>0.68</td>
+<td>0.64</td>
+<td>0.58</td>
+</tr>
+<tr>
+<td>o1 few-shot</td>
+<td>0.94</td>
+<td>0.77</td>
+<td>0.833</td>
+<td>0.80</td>
+<td>0.77</td>
+</tr>
+</tbody>
+</table>
+<p>held-out 크기는 논문에 없습니다(<code>03</code> §3).</p>
+<h3>2.4 MAST-Data (§3.4, 표 1)</h3>
+<ul>
+<li>7개 MAS × 여러 LLM(GPT-4o, Claude 3.7 Sonnet, Qwen2.5-Coder-32B, CodeLlama-7B, GPT-4, GPT-4o-mini) × 여러 벤치마크에서 <strong>1,642 trace</strong>를 LLM 판정자로 주석했습니다. 표 1의 구성별 개수(30, 100, 206, 193, 168, 165)를 더하면 1,642입니다(<code>03</code> §4에서 공개 데이터로 확인).</li>
+<li>사람이 주석한 별도 세트 MAST-Data-human(논문 본문 &quot;21 traces&quot;, 공개 파일은 19개 기록)도 공개합니다.</li>
+</ul>
+<h2>3. 결과와 주장</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>14모드 3범주 분류를 제안, IAA κ=0.88</td>
+<td>그림 1, §3.2</td>
+</tr>
+<tr>
+<td>B</td>
+<td>LLM 판정자(o1 few-shot)가 사람과 κ=0.77, 새 MAS에서 사람 IAA κ=0.79</td>
+<td>표 2, §3.3–3.4</td>
+</tr>
+<tr>
+<td>C</td>
+<td>실패 분포가 시스템마다 크게 다르다(예: AppWorld는 조기 종료, OpenManus는 단계 반복)</td>
+<td>그림 4, §5.1</td>
+</tr>
+<tr>
+<td>D</td>
+<td>같은 MetaGPT에서 GPT-4o는 Claude 3.7보다 FC1이 39% 적고, MetaGPT는 ChatDev보다 FC1·FC2가 60–68% 적지만 FC3는 1.56배 많다</td>
+<td>그림 8·9, 부록 F</td>
+</tr>
+<tr>
+<td>E</td>
+<td>개입 사례: ChatDev 역할 프롬프트 개선 +9.4%p, 위상 변경 +15.6%p, AG2 프롬프트 개선 +5%p 안팎</td>
+<td>표 5, 부록 H</td>
+</tr>
+<tr>
+<td>F</td>
+<td>실패는 모델 한계만이 아니라 시스템 설계 문제이고, 단순 수정으로는 부족하다</td>
+<td>§5.3, 표 4</td>
+</tr>
+<tr>
+<td>G</td>
+<td>일부 모드(1.5, 2.4)는 실패 run에 거의 몰리고 검증 모드(3.2, 3.3)는 성공 run에도 많다</td>
+<td>부록 J.1, 표 7</td>
+</tr>
+<tr>
+<td>H</td>
+<td>모드 간 상관은 낮다(범주 간 0.17–0.32, 모드 간 최대 0.63)</td>
+<td>부록 E, 그림 6·7</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (저자 서술과 우리 관찰)</h2>
+<ul>
+<li>저자: 분류가 모든 실패를 덮는다고 주장하지 않습니다(§1, §4).</li>
+<li>우리 관찰: <strong>MAS 실패 정의가 과업 미달성</strong>이어서 모드가 곧 실패 원인이라는 보장은 없습니다. 24%(1,638 중 401)의 trace가 어떤 모드도 받지 않았고, 성공 trace에도 모드가 붙습니다(부록 J.1 자체가 인정).</li>
+<li>사람 주석은 15 + 4 = 19개 trace뿐이고 대부분 모드가 거의 나타나지 않는 셀입니다(<code>03</code> §2).</li>
+<li>모드 정의와 개수가 라운드마다 달랐습니다(공개 데이터: 18, 17, 17, 14개). <strong>κ 0.88은 14모드 최종판의 값이 아닙니다</strong>(<code>03</code> §2).</li>
+<li>판정자는 단일 모델(o1), 단일 호출, temperature 1.0입니다(공개 노트북). 반복 일관성은 보고되지 않았습니다.</li>
+</ul>
+<h2>5. 우리 검증의 요약 (상세는 <code>03</code>, <code>04</code>)</h2>
+<ul>
+<li>κ: 사람 주석 PDF 원표로 다시 계산해 라운드 2 = 0.95(3쌍 평균), 라운드 3 = 0.89, 새 벤치마크 4 trace = 0.73. 논문의 0.92·0.84는 3쌍 평균이 아니라 한 쌍의 값에 가깝습니다. <strong>0.88은 라운드 2와 3의 κ 평균이고 라운드 1의 κ 0.24는 제외됩니다.</strong></li>
+<li>공개 LLM 라벨로 계산한 모드 비율은 그림 1 값과 일부만 맞습니다. 표 6은 56칸 중 36칸이 맞습니다.</li>
+<li>표 5와 표 7의 차이는 표본 크기(n=32, n=10–20)에서 통계적으로 확인되지 않습니다.</li>
+</ul>
+<h2>6. 판 사이의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>v1 (2025-03)</th>
+<th>v2</th>
+<th>v3 (2025-10)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이름</td>
+<td>MASFT</td>
+<td>MAST</td>
+<td>MAST + MAST-Data</td>
+</tr>
+<tr>
+<td>trace 수</td>
+<td>150+ (그림 2: 151)</td>
+<td>200+</td>
+<td><strong>1,642</strong></td>
+</tr>
+<tr>
+<td>모드 수</td>
+<td>14</td>
+<td>14</td>
+<td>14</td>
+</tr>
+<tr>
+<td>IAA κ</td>
+<td>라운드 1 0.24, 2 0.92, 3 0.84 (본문 표기)</td>
+<td>같음</td>
+<td>&quot;마지막 라운드들 평균 0.88&quot;만 (라운드별 값 없음)</td>
+</tr>
+<tr>
+<td>LLM 판정자 κ</td>
+<td>0.77 (서론: 사람 3명 주석 10 trace와 비교)</td>
+<td>0.77</td>
+<td>0.77, &quot;held-out set&quot;</td>
+</tr>
+<tr>
+<td>새 MAS 일반화</td>
+<td>없음</td>
+<td>0.79</td>
+<td>0.79</td>
+</tr>
+</tbody>
+</table>
+<p>v1은 모드 수가 같지만 실험 규모가 작았고, v3에서 데이터셋이 주인공이 되었습니다. 라운드 1의 κ 0.24가 v3에서 사라진 점은 인용할 때 주의합니다.</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 이후 연구, 자료 정보</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>시기</th>
+<th>연구</th>
+<th>MAST와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1967</td>
+<td>Glaser &amp; Strauss, Grounded Theory</td>
+<td>분류 도출 방법(§3.1)</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Zheng 외, LLM-as-a-judge(MT-Bench)</td>
+<td>판정자 파이프라인의 근거(§3.3, 참고문헌 [21])</td>
+</tr>
+<tr>
+<td>2024</td>
+<td>Kapoor 외 <em>AI agents that matter</em>, Agentless</td>
+<td>MAS가 단순 기준선보다 이득이 작다는 동기(§1)</td>
+</tr>
+<tr>
+<td>2024</td>
+<td>Bansal 외(MSR TR), 사람-에이전트 소통 과제 목록</td>
+<td>사람과 에이전트 상호작용용 목록. MAST는 자율 MAS 실행 중 실패에 초점(§2.3)</td>
+</tr>
+<tr>
+<td>2024</td>
+<td>AgentEval, AGDebugger</td>
+<td>평가 기준 정의·디버깅 도구(§2.3). 분류 체계가 아님</td>
+</tr>
+<tr>
+<td>2025-05</td>
+<td>Who&amp;When (arXiv:2505.00212)</td>
+<td>MAST가 &quot;동시 연구&quot;로 인용(§2.3, [42]). <strong>과업 단위 귀인</strong>(어느 에이전트, 어느 단계)이고 MAST는 <strong>패턴 분류</strong>입니다. 서로 다른 질문</td>
+</tr>
+<tr>
+<td>2025-09</td>
+<td>AgenTracer (arXiv:2509.03312)</td>
+<td>위 귀인 문제를 학습으로 푼 후속. 평가 벤치마크는 Who&amp;When, MAST는 아닙니다(이 저장소 <code>agentracer/</code>)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>MAST 대 Who&amp;When.</strong> MAST는 trace에 14모드가 있는지를 이진으로 달고(여러 모드 동시 가능, 단계 위치 없음), Who&amp;When은 실패를 일으킨 단일 에이전트와 단계를 정답으로 둡니다. 둘을 합치면 &quot;어떤 모드가 어느 단계에서&quot; 정도의 라벨이 되지만 현재 공개 라벨은 그렇게 연결되어 있지 않습니다.</li>
+<li><strong>MAST 대 AgenTracer.</strong> AgenTracer는 훈련 데이터 구성에서 MAST를 벤치마크 목록에 올릴 뿐(이 저장소 <code>agentracer/analysis/02_prior_work.md</code>) 모드 라벨을 쓰지 않습니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cohen's κ 해석(0.8 이상 강함, 0.9 이상 거의 완전)</td>
+<td>McHugh 2012, v1·v2 본문 인용</td>
+</tr>
+<tr>
+<td>판정자 모델 o1과 few-shot 설계</td>
+<td>OpenAI o1, 공식 노트북 <code>llm_judge_pipeline.ipynb</code></td>
+</tr>
+<tr>
+<td>시스템 구성</td>
+<td>MetaGPT, ChatDev, HyperAgent, AppWorld, AG2(MathChat), Magentic-One, OpenManus(표 3)</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>ProgramDev(자체 30문항)와 ProgramDev-v2(자체 100문항), SWE-Bench Lite, GSM-Plus, OlympiadBench, MMLU, GAIA, AppWorld Test-C</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 발표 이후 연구 (웹 검색 2회와 arXiv API로 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>관계</th>
+<th>확인 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>AdaMAST</strong> (arXiv:2607.16387, 2026-07, 저자에 MAST 제1저자 포함)</td>
+<td>MAST의 손수 만든 분류를 trace에서 <strong>유도한 적응형 분류</strong>로 바꾸는 후속. 초록에 따르면 &quot;사람 주석 없이&quot; 만든 어휘가 전문가 주석과 손수 만든 기준 어휘보다 더 가깝게 맞는다고 주장</td>
+<td>초록만 읽음. 본문 수치는 확인하지 못함</td>
+</tr>
+<tr>
+<td><strong>Holistic Evaluation and Failure Diagnosis of AI Agents</strong> (arXiv:2605.14865)</td>
+<td>TRAIL 벤치마크(GAIA·SWE-bench의 span 단위 오류 주석)에서 span 단위 평가로 SOTA를 주장. MAST와 직접 비교는 하지 않았을 수 있음</td>
+<td>초록만 읽음</td>
+</tr>
+<tr>
+<td>MAST 직접 비판·재분석</td>
+<td>검색에서 찾지 못함</td>
+<td>검색 2회 한도 안. <strong>없다는 뜻이 아님</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 표의 두 항목은 초록 수준입니다. 인용하기 전에 본문을 읽어야 합니다.</li>
+<li>아래 <code>03</code>의 재계산(공개 IAA 파일과 원 주석표의 불일치 등)이 선행 보고와 겹치는지는 조사하지 않았습니다.</li>
+</ul>
+<h2>4. 이 저장소와 이웃 저장소의 관련 분석</h2>
+<ul>
+<li><code>../agentracer/</code>(3번, 완료): 실패 귀인. MAST를 벤치마크 목록에서만 만납니다.</li>
+</ul>
+<h2>5. 자료 정보</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 저장소</td>
+<td><code>github.com/multi-agent-systems-failure-taxonomy/MAST</code></td>
+<td>없음(GitHub API <code>license: null</code>)</td>
+<td>별 441, 마지막 push 2025-07-23, 최종 커밋 <code>a70542e</code>(2025-07-23). 작업 트리 1.9 GB(대부분 <code>traces/MagenticOne_GAIA</code> 1.1 GB)</td>
+</tr>
+<tr>
+<td>MAST-Data</td>
+<td><code>huggingface.co/datasets/mcemri/MAD</code> → <code>mcemri/MAST-Data</code></td>
+<td>CC BY 4.0</td>
+<td><code>MAD_full_dataset.json</code> 199.6 MB(1,642행), <code>MAD_human_labelled_dataset.json</code> 2.7 MB(19행). 최종 수정 2026-08-13</td>
+</tr>
+<tr>
+<td>프로젝트</td>
+<td><code>sky.cs.berkeley.edu/project/mast/</code></td>
+<td>확인 안 함</td>
+<td></td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv v3</td>
+<td>CC BY-NC-ND 4.0</td>
+<td>그림 게시 불가</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증</h1>
+<p>스크립트와 결과: <code>analysis/iaa_recompute.py</code>, <code>iaa_pdf_vs_hf.py</code>, <code>judge_check.py</code>, <code>mad_recompute.py</code>, <code>stat_checks.py</code>, <code>make_figures.py</code>와 각 <code>*_results.json</code>. 입력은 공식 저장소의 주석표 PDF(pdftotext 변환)와 HF 공개 JSON입니다. 모두 CPU에서 수 초에 돕니다. 모델 호출은 없습니다.</p>
+<h2>1. 논문 안에서 맞지 않는 수치</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 1 대 그림 2</td>
+<td>모드 비율이 서로 다릅니다. 1.1은 11.8% 대 15.2%, 1.3은 15.7% 대 11.5%, 2.4는 0.80% 대 6.02%. 그림 2의 범주 합은 37.17 / 31.41 / <strong>31.41</strong>(같은 값 두 번)</td>
+<td>같은 1,642 trace의 비율이라 두 그림이 동시에 맞을 수 없습니다</td>
+</tr>
+<tr>
+<td>그림 1 범주 합</td>
+<td>44.2 / 32.3 / 23.5 (모드 값의 합)</td>
+<td>본문 §4가 쓰는 값</td>
+</tr>
+<tr>
+<td>그림 4 머리말</td>
+<td>시스템별 첫 30 trace(210개)에서 41.8 / 36.9 / 21.3</td>
+<td>우리 재계산 32.6 / 35.8 / 31.7 (<code>mad_results.json</code> <code>first30_category_share</code>). 선택 방식에 따라 다를 수 있음</td>
+</tr>
+<tr>
+<td>2.4 정보 은닉</td>
+<td>그림 1 0.80%, 본문 §4 0.85%</td>
+<td>반올림 차이</td>
+</tr>
+<tr>
+<td>표 8 MMLU</td>
+<td>벤치마크 &quot;AG2 / GPT-4o&quot;</td>
+<td>표 1과 공개 데이터는 GPT-4o-mini</td>
+</tr>
+<tr>
+<td>표 1 GSM-Plus</td>
+<td>AG2 GPT-4</td>
+<td>공개 데이터는 GPT-4o</td>
+</tr>
+<tr>
+<td>새 MAS 일반화(§3.4)</td>
+<td>OpenManus·Magentic-One 두 개로 κ 0.79</td>
+<td>공개 사람 주석은 4 trace(ChatDev MMLU, MetaGPT MMLU, Magentic GAIA, OpenManus GAIA). 표 1과 MAST-Data 메타데이터에서 OpenManus는 ProgramDev이고, 공개 사람 주석 파일과 저장소 <code>traces/OpenManus_GAIA/</code>(로그 30개)는 GAIA입니다. 사람 주석 trace 본문은 MAST-Data의 &quot;OpenManus ProgramDev&quot; 한 행과 일치하므로 메타데이터 한쪽이 틀렸습니다(저장소 폴더 이름으로 보면 GAIA)</td>
+</tr>
+<tr>
+<td>사람 주석 trace 수</td>
+<td>본문 &quot;21 traces&quot;(§1)</td>
+<td>공개 파일 19개 기록, 고유 trace는 18개(라운드 1과 라운드 2의 ChatDev가 같은 trace)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주석자 간 일치도 (κ)</h2>
+<h3>2.1 계산 방식</h3>
+<ul>
+<li>단위: 한 trace의 모드 하나가 한 셀입니다(주석자 3명, 참/거짓). 라운드 안의 모든 trace × 모드 셀을 모아 <strong>세 쌍의 Cohen κ를 평균</strong>하고 Fleiss κ도 함께 봅니다. 모드별 κ가 아니라 풀링한 셀 단위입니다.</li>
+<li>구간: trace 재표집(5개나 4개 trace라 매우 거침)과 셀 재표집(셀이 독립이 아니라 낙관적)을 둘 다 적습니다.</li>
+<li>표본: 라운드당 trace 5개(셀 85개), 새 벤치마크 4 trace(셀 54–56개). <strong>어느 주석자라도 참으로 표시한 셀</strong>은 라운드 2에서 8개, 라운드 3에서 17개, 새 벤치마크에서 10개뿐입니다. κ는 이 소수 셀에 달려 있습니다.</li>
+</ul>
+<h3>2.2 공개 JSON과 원 주석표 PDF가 다릅니다</h3>
+<p>HF <code>MAD_human_labelled_dataset.json</code>을 <code>repo/inter_annotator_agreement_annotations/*.pdf</code>의 TRUE/FALSE 표와 셀 단위로 대조했습니다(<code>iaa_pdf_vs_hf.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>라운드</th>
+<th>PDF와 HF 셀 일치</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>라운드 2</td>
+<td>85.5%</td>
+<td>HF는 세 주석자 열이 <strong>모두 같습니다</strong>(κ=1.0). PDF는 불일치가 있습니다</td>
+</tr>
+<tr>
+<td>라운드 3</td>
+<td>75.7%</td>
+<td>HF에서 앞 세 trace가 같은 라벨 묶음, 뒤 두 trace가 같은 라벨 묶음. PDF에서는 trace마다 다릅니다</td>
+</tr>
+<tr>
+<td>새 벤치마크</td>
+<td>88.7%</td>
+<td>HF 앞 세 trace가 같은 라벨 묶음</td>
+</tr>
+<tr>
+<td>라운드 1</td>
+<td>비교 불가</td>
+<td>저장소의 <code>round1_trim.pdf</code> 본문이 <code>new_benchmarks_trim.pdf</code>와 <strong>글자 그대로 같습니다</strong>(라운드 1 원표가 PDF로는 없음). HF 라운드 1은 3개와 2개 trace가 각각 같은 라벨(κ=1.0)</td>
+</tr>
+</tbody>
+</table>
+<p>따라서 HF 공개 사람 주석 파일은 원 주석표와 다릅니다(복사·정리 과정의 오류나 토론 후 값으로 보입니다. 원인은 확인하지 못했습니다). <strong>κ 재계산은 PDF를 기준으로 하고 HF는 참고용입니다.</strong></p>
+<h3>2.3 PDF 기준 재계산</h3>
+<table>
+<thead>
+<tr>
+<th>집합</th>
+<th>trace</th>
+<th>셀</th>
+<th>Cohen κ (3쌍 평균)</th>
+<th>Fleiss</th>
+<th>구간 95%</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>라운드 2 (17모드)</td>
+<td>5</td>
+<td>85</td>
+<td><strong>0.951</strong></td>
+<td>0.950</td>
+<td>trace 재표집 0.85–1.00, 셀 0.81–1.00</td>
+<td>0.92 (v1·v2 본문)</td>
+</tr>
+<tr>
+<td>라운드 3 (17모드)</td>
+<td>5</td>
+<td>85</td>
+<td><strong>0.891</strong></td>
+<td>0.890</td>
+<td>trace 0.79–0.98, 셀 0.77–0.98</td>
+<td>0.84</td>
+</tr>
+<tr>
+<td>라운드 2+3</td>
+<td>10</td>
+<td>170</td>
+<td>0.913</td>
+<td>0.913</td>
+<td>trace 0.84–0.98</td>
+<td>&quot;0.88 평균&quot;</td>
+</tr>
+<tr>
+<td>새 벤치마크 4 trace (14모드)</td>
+<td>4</td>
+<td>54</td>
+<td><strong>0.727</strong></td>
+<td>0.715</td>
+<td>trace 0.56–0.89, 셀 0.45–0.92</td>
+<td></td>
+</tr>
+<tr>
+<td>새 MAS 2개만 (14모드)</td>
+<td>2</td>
+<td>26</td>
+<td>0.766</td>
+<td>0.736</td>
+<td>셀 0.33–1.00</td>
+<td>0.79</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>
+<p><strong>0.88의 출처.</strong> 쌍별 κ가 라운드 2는 1.00, 0.927, 0.927이고 라운드 3은 0.838, 0.875, 0.958입니다. 논문의 0.92와 0.84는 각각 한 쌍의 값(0.927, 0.838)과 맞고, 3쌍 평균(0.951, 0.891)과 맞지 않습니다. 0.92와 0.84의 평균이 0.88입니다. 즉 <strong>0.88은 라운드 2와 3의 κ를 평균한 값이고, 라운드 1(κ 0.24)을 제외한 값</strong>입니다. 계산 방식(어느 쌍, 평균 방법)은 논문에 적혀 있지 않아 우리는 추정입니다.</p>
+</li>
+<li>
+<p><strong>17모드 대 14모드.</strong> 라운드 2·3은 17모드 중간판 분류이고, 최종 14모드로 측정한 사람 IAA는 새 벤치마크 4 trace뿐입니다. 최종 분류의 사람 κ는 0.73(0.56–0.89)입니다. 논문의 0.79는 두 개 trace(26셀, 참 표시된 셀 3개 이하)에서만 나옵니다. 구간은 0.33–1.00입니다.</p>
+</li>
+<li>
+<p>새 벤치마크 불일치 5셀(PDF): 1.1(ChatDev MMLU 한 명만 참, MetaGPT MMLU 두 명 참), 2.6(ChatDev MMLU), 3.2(MetaGPT MMLU, Magentic GAIA). 정의가 가장 흔들린 모드는 1.1과 3.2입니다.</p>
+</li>
+<li>
+<p><strong>κ 해석.</strong> 참 셀이 13–20%이고 라운드 2·3은 대부분 모두 같이 거짓입니다. 셀 단위 일치율이 0.97–0.99로 높아 κ를 해석할 때 일치율과 함께 봐야 합니다(raw agreement 라운드 2 0.992, 라운드 3 0.969).</p>
+</li>
+<li>
+<p><strong>AC1과의 비교</strong> (<code>ac1_check.py</code>). 참 비율이 낮아서 Gwet AC1은 κ보다 높게 나옵니다: 라운드 2 κ 0.951 대 AC1 0.991, 라운드 3 0.891 대 0.956, 새 벤치마크 0.727 대 0.922. 어느 값을 쓰느냐에 따라 &quot;일치도가 높다&quot;는 결론의 강도가 달라집니다.</p>
+</li>
+</ul>
+<p><img src="figures/own_kappa.png" alt="own_kappa.png" /></p>
+<p class="cap">그래프: 우리가 그린 κ 비교. 논문 보고값과 PDF 원표 재계산. 선은 95% 구간.</p>
+<h3>2.4 라운드 1과 평균에 관해</h3>
+<p>공개 HF 파일만으로 라운드 1의 κ 0.24를 확인할 수 없습니다(라벨이 모두 일치). 라운드 1은 <strong>토론 전 독립 주석</strong>이어야 하는데 공개 값은 합의 후로 보입니다. 따라서 라운드 1의 낮은 κ 0.24는 논문 본문(v1, v2)에서만 읽을 수 있고 v3에는 없습니다.</p>
+<h2>3. LLM 판정자 (표 2)</h2>
+<h3>3.1 표 안의 수치끼리는 맞습니다</h3>
+<p>정확도, 재현율, 정밀도에서 양성 비율과 κ를 역산하면 보고된 κ와 일치합니다(<code>judge_check.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>역산 양성 비율</th>
+<th>역산 κ</th>
+<th>보고 κ</th>
+<th>역산 F1</th>
+<th>보고 F1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>o1</td>
+<td>0.164</td>
+<td>0.584</td>
+<td>0.58</td>
+<td>0.649</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>o1 few-shot</td>
+<td>0.156</td>
+<td>0.765</td>
+<td>0.77</td>
+<td>0.800</td>
+<td>0.80</td>
+</tr>
+</tbody>
+</table>
+<p>o1의 F1은 반올림하면 0.65입니다(보고 0.64는 사소한 차이).</p>
+<h3>3.2 구간: 표본 수를 모릅니다</h3>
+<p>held-out 크기가 없어서 셀 수를 가정해 모수적 부트스트랩을 했습니다. 양성 비율 0.156을 유지하면 양성 셀은 N=140일 때 22개 안팎입니다.</p>
+<table>
+<thead>
+<tr>
+<th>가정 N(셀)</th>
+<th>few-shot κ 95%</th>
+<th>zero-shot κ 95%</th>
+<th>κ 차이 0.18의 95%</th>
+<th>P(차이 ≤ 0)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>140 (10 trace × 14)</td>
+<td>0.59–0.90</td>
+<td>0.38–0.76</td>
+<td>−0.06 – 0.43</td>
+<td>0.069</td>
+</tr>
+<tr>
+<td>210 (15 trace)</td>
+<td>0.63–0.88</td>
+<td>0.42–0.73</td>
+<td>−0.02 – 0.39</td>
+<td>0.037</td>
+</tr>
+<tr>
+<td>420 (30 trace)</td>
+<td>0.67–0.85</td>
+<td>0.47–0.69</td>
+<td>0.04 – 0.32</td>
+<td>0.006</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>사람 주석 trace가 15개뿐이므로(IAA 라운드 전체) 판정자 평가는 많아야 15 trace 정도입니다. 이 가정에서 <strong>few-shot이 zero-shot보다 낫다는 차이(0.18)는 경계에 있고</strong>, 0.77은 구간이 0.63–0.88로 넓습니다. 논문의 &quot;높은 일치&quot;는 구간으로는 &quot;중간에서 높음&quot;입니다.</li>
+<li>v1은 판정자 검증을 &quot;사람 주석 10 trace&quot;로 적고, v3 본문은 &quot;IAA 연구의 held-out&quot;이라고만 합니다. v1·v2는 &quot;라운드 3의 결과로 검증&quot;했다고 씁니다(5 trace). 판정자 평가 trace 수가 판마다 설명이 다릅니다.</li>
+<li><strong>누수 위험.</strong> v3는 few-shot 예시를 &quot;우리 사람 주석 데이터에서&quot; 가져왔다고 씁니다(§3.3). 평가 trace와 예시가 분리되었는지는 공개 자료에서 확인할 수 없습니다(예시 <code>examples.txt</code>가 어느 trace에서 나왔는지 표기 없음).</li>
+</ul>
+<h3>3.3 공개 라벨과 사람 라벨을 직접 대조 (2 trace)</h3>
+<p>공개 LLM 라벨(MAST-Data)과 사람 PDF 라벨이 겹치는 trace를 본문 일치로 찾았습니다. <strong>14모드 기준으로 겹치는 것은 2 trace</strong>(Magentic GAIA, OpenManus)뿐입니다.</p>
+<table>
+<thead>
+<tr>
+<th>trace</th>
+<th>LLM 표시</th>
+<th>사람 다수결 표시</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Magentic GAIA</td>
+<td>1.3, 3.3</td>
+<td>없음 (3.2를 한 명만 표시)</td>
+</tr>
+<tr>
+<td>OpenManus</td>
+<td>1.3, 1.5, 2.6, 3.1, 3.2, 3.3</td>
+<td>2.6, 3.2</td>
+</tr>
+</tbody>
+</table>
+<p>28셀에서 정확도 0.79, 거짓 양성 6, 거짓 음성 0, κ 0.32입니다. <strong>표본이 극히 작아 일화일 뿐</strong>이고(참 셀 2개), 다만 LLM 판정자가 사람보다 더 많이 표시하는 방향이었다는 점은 기록해 둡니다. 라운드 1–3의 AppWorld trace도 겹치지만 사람 라벨이 17–18모드 분류라 대조하지 않았습니다.</p>
+<h2>4. 공개 LLM 라벨(MAST-Data 1,642 trace)로 재계산</h2>
+<p>공개 라벨은 o1 판정자의 출력이며 성공/실패 라벨은 없습니다. 4 trace는 라벨이 비어 있습니다(ChatDev CodeLlama).</p>
+<h3>4.1 구성과 규모</h3>
+<p>표 1과 같습니다(합 1,642, 구성 15개). 파일은 ProgramDev(30)와 ProgramDev-v2(100)를 같은 <code>ProgramDev</code>로 표기해서 <code>trace.key</code>로 구분해야 합니다.</p>
+<h3>4.2 모드 비율 (그림 1과 비교)</h3>
+<ul>
+<li>총 5,141개 표시, trace당 3.14개. 표시가 없는 trace 401개(24%).</li>
+<li>전체 표시 중 점유율은 FC1 36.9%, FC2 33.1%, FC3 30.0%입니다. 그림 1의 44.2 / 32.3 / 23.5와 다릅니다.</li>
+<li>모드별로 가장 큰 차이: 2.5(그림 1은 1.9%, 공개 데이터는 7.2%), 3.2(8.2% 대 11.8%), 3.3(9.1% 대 12.8%), 1.5(12.4% 대 8.5%), 1.3(15.7% 대 12.9%). 그림 1과의 유클리드 거리 9.2, 그림 2와는 11.0. 즉 <strong>그림 1과 2 중 어느 쪽과도 공개 라벨이 정확히 맞지 않습니다</strong>. 공개 라벨이 논문 그림 이후에 다시 주석되었을 가능성이 있습니다(원인 미확인).</li>
+<li>trace 비율(해당 모드가 있는 trace 비중)은 1.3, 3.3, 2.6, 3.2, 1.1이 36–40%로 높고(예: 1.3 40.5%, Wilson 95% 38.2–42.9%) 2.4(1.5%)와 2.1(4.9%)이 낮습니다. 그림 1의 &quot;prevalence&quot;가 어느 분모인지 논문은 밝히지 않습니다(점유율과 가장 가깝습니다).</li>
+</ul>
+<p><img src="figures/own_mode_share.png" alt="own_mode_share.png" /></p>
+<p class="cap">그래프: 우리가 그린 실패 모드 점유율. 논문 그림 1·2의 표기와 공개 LLM 라벨 재계산.</p>
+<h3>4.3 표 6 (오픈소스 모델, 400 trace)</h3>
+<p>56칸 중 <strong>36칸이 일치</strong>합니다. 불일치는 대부분 2.5(CodeLlama ChatDev 42 대 71, CodeLlama MetaGPT 40 대 51), 3.2와 3.3(Qwen MetaGPT 3.2 51 대 33, 3.3 32 대 54로 18–22 차이가 반대 방향), 일부 소폭 차이입니다. Qwen MetaGPT에서 3.2와 3.3의 차이 부호가 반대인 것은 두 모드 정의가 바뀌었거나 뒤바뀐 영향일 수 있습니다(<code>04</code> D2). CodeLlama ChatDev는 4 trace 라벨이 비어 n=96입니다.</p>
+<h3>4.4 그림 8·9와 부록 F 본문 주장</h3>
+<p>그림 막대에서 읽은 값(MetaGPT GPT-4o 38/47/77, Claude 63/58/83, ChatDev 118/116/30)으로는 본문 주장이 계산됩니다.</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>그림 값으로 계산</th>
+<th>공개 라벨로 계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o의 FC1이 Claude보다 39% 적다</td>
+<td>39.7%</td>
+<td>40.3%</td>
+</tr>
+<tr>
+<td>MetaGPT의 FC1·FC2가 ChatDev보다 60–68% 적다</td>
+<td>FC1 67.8%, FC2 59.5%</td>
+<td>FC1 68.5%, <strong>FC2 32.2%</strong></td>
+</tr>
+<tr>
+<td>MetaGPT의 FC3가 ChatDev의 1.56배 더 많다</td>
+<td>2.57배 (곧 1.57배 많음)</td>
+<td>2.35배</td>
+</tr>
+</tbody>
+</table>
+<p>본문 &quot;1.56x more&quot;는 &quot;2.56배&quot;를 뜻합니다(77/30 = 2.57). 공개 라벨에서는 FC2 차이가 크게 줄어듭니다(ProgramDev-v2, 각 100 trace). 그림 막대에서 2.5가 거의 0(한두 건)인데 공개 라벨은 54건이라 FC2가 크게 다릅니다.</p>
+<h3>4.5 표 8</h3>
+<p>AG2 GPT-4o의 FC 비율(trace당 표시 수): 논문 GSM 0.53/1.33/0.37, MMLU 1.06/1.01/0.60, Olympiad 1.19/1.21/0.67. 공개 데이터는 GSM(30 trace, GPT-4o) 0.87/1.30/0.87, MMLU(168 trace, <strong>GPT-4o-mini</strong>) 0.13/0.15/0.11, Olympiad 0.68/0.83/0.90입니다. <strong>표 8은 공개 라벨로 재현되지 않습니다.</strong> MMLU 168 trace의 평균 표시 수는 0.38개뿐입니다.</p>
+<h3>4.6 상관 (부록 E)</h3>
+<ul>
+<li>모드 간 phi 상관의 최대는 1.3–1.5 0.66이고 논문의 최대 0.63은 1.4–2.1입니다(공개 라벨 0.62).</li>
+<li>범주 간 상관은 논문 0.17–0.32, 공개 라벨(표시 건수) 0.42–0.63, 범주별 존재 여부로는 0.32–0.56입니다. <strong>범주가 &quot;서로 거의 독립&quot;이라는 주장은 공개 라벨에서 약해집니다.</strong></li>
+</ul>
+<h2>5. 개입 실험과 표 7의 통계</h2>
+<h3>5.1 표 5 (n=32 가정 확인)</h3>
+<p>ChatDev ProgramDev-v0는 과제 32개입니다. 보고 비율 25.0/34.4/40.6은 8/11/13개 성공(32개)으로 설명됩니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>Fisher p</th>
+<th>차이 95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>프롬프트 개선 대 기준</td>
+<td>+9.4%p</td>
+<td>0.58</td>
+<td>−12.7 – 30.3%p</td>
+</tr>
+<tr>
+<td>위상 변경 대 기준</td>
+<td>+15.6%p</td>
+<td>0.29</td>
+<td>−7.2 – 36.4%p</td>
+</tr>
+</tbody>
+</table>
+<p><strong>통계적으로 확인되지 않습니다.</strong> HumanEval은 n=164에서 보고 비율 89.6, 91.5는 147, 150개로 설명되지만 90.3%는 정수 개수로 설명되지 않습니다(148개 = 90.2%). 차이 p는 0.7–1.0입니다. AG2 GSM-Plus는 시행 800회를 독립으로 보면 프롬프트 개선 p = 0.003(GPT-4), 0.007(GPT-4o)이지만 문항 200개만 독립이라고 보면 p = 0.17–0.19입니다(반복 횟수는 논문에서 확인하지 못해 가정입니다).</p>
+<h3>5.2 표 7 (성공과 실패 run별 모드 비율)</h3>
+<p>비율의 분모는 ChatDev 성공 10 대 실패 20, MetaGPT 성공 12 대 실패 18로 복원됩니다(총 30개씩). 부록 J.1은 &quot;1.5와 2.4는 거의 실패 run에서만, 3.2·3.3은 성공 run에서도 흔하다&quot;고 쓰지만:</p>
+<table>
+<thead>
+<tr>
+<th>모드</th>
+<th>성공 run</th>
+<th>실패 run</th>
+<th>Fisher p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.5</td>
+<td>0/22</td>
+<td>4/38</td>
+<td>0.29</td>
+</tr>
+<tr>
+<td>2.4</td>
+<td>0/22</td>
+<td>2/38</td>
+<td>0.53</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td>3/22</td>
+<td>3/38</td>
+<td>0.66</td>
+</tr>
+<tr>
+<td>3.3</td>
+<td>4/22</td>
+<td>10/38</td>
+<td>0.54</td>
+</tr>
+</tbody>
+</table>
+<p><strong>어느 것도 통계적으로 구별되지 않습니다.</strong> 실패 run의 trace당 표시 수(ChatDev 1.35, MetaGPT 1.33)는 성공 run(1.00, 1.08)보다 높지만 조건부 이항 검정 p = 0.27, 0.34입니다. 표 7의 trace당 표시 수는 공개 라벨(MetaGPT ProgramDev 30 trace 3.0개, ChatDev 1.6개)과도 다릅니다.</p>
+<h2>6. 정리</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 1·2·4와 본문 숫자</td>
+<td>서로 일치하지 않는 곳 있음(§1)</td>
+</tr>
+<tr>
+<td>κ 0.88</td>
+<td>라운드 2·3 κ의 평균(PDF 원표 기준 3쌍 평균 0.91). <strong>17모드 중간판 값</strong>. 최종 14모드 사람 κ는 4 trace에서 0.73</td>
+</tr>
+<tr>
+<td>공개 사람 주석(HF)</td>
+<td>원 주석표와 일치하지 않음. 라운드 1·2 라벨은 주석자 간 동일(합의 후)</td>
+</tr>
+<tr>
+<td>판정자 κ 0.77</td>
+<td>표 안은 일관, 구간은 N 가정에 따라 0.59–0.90(N=140), 평가 trace 수 불명</td>
+</tr>
+<tr>
+<td>공개 LLM 라벨</td>
+<td>그림 1·표 6·표 8과 부분 일치, 모드 2.5와 3.2·3.3이 특히 다름</td>
+</tr>
+<tr>
+<td>개입·표 7</td>
+<td>표본이 작아 통계적으로 확인되지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 공식 코드·데이터 정적 대조</h1>
+<p>대상: <code>github.com/multi-agent-systems-failure-taxonomy/MAST</code> 커밋 <code>a70542e541b2104ef8fcd785778179e173fb8d70</code>(2025-07-23), 얕은 clone(<code>repo/</code>, gitignore). <strong>실행하지 않았고</strong> 정적으로만 읽었습니다. 공개 데이터는 HF <code>mcemri/MAD</code>(현 <code>MAST-Data</code>)를 받아 재계산했습니다(<code>03</code>).</p>
+<h2>저장소 구성</h2>
+<table>
+<thead>
+<tr>
+<th>경로</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llm_judge_pipeline.ipynb</code></td>
+<td>o1 호출, 응답 파싱, 모드별 비율 집계. 셀 11개</td>
+</tr>
+<tr>
+<td><code>taxonomy_definitions_examples/definitions.txt</code>, <code>examples.txt</code></td>
+<td>모드 정의(132줄)와 예시(1,115줄)를 판정 프롬프트에 붙임</td>
+</tr>
+<tr>
+<td><code>traces/</code></td>
+<td>원 trace(AG2 7,184 json, AppWorld 16, HyperAgent 513, MagenticOne_GAIA 4,535, math_interventions 600, mmlu 91, OpenManus_GAIA 30, programdev 389). 1.9 GB 중 1.1 GB가 MagenticOne_GAIA</td>
+</tr>
+<tr>
+<td><code>inter_annotator_agreement_annotations/*.pdf</code></td>
+<td>사람 주석표 PDF 4개(<code>round1</code>, <code>round_2</code>, <code>round3</code>, <code>new_benchmarks</code>)</td>
+</tr>
+<tr>
+<td>없는 것</td>
+<td>κ 계산 코드, 표 2 평가 코드, 라벨 정제·집계 코드, 그림·표 생성 스크립트, 라이선스 파일</td>
+</tr>
+</tbody>
+</table>
+<h2>논문과 코드·데이터의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>재현 범위</td>
+<td>표 2(판정자 κ 0.77), IAA κ 0.88·0.79</td>
+<td>판정자 호출과 파싱 코드만 있고 <strong>κ 계산·표 2 평가 코드가 없습니다.</strong> held-out 목록도 없습니다</td>
+<td>표 2와 IAA는 공개 파일에서 새로 계산해야 합니다(<code>03</code>)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>모드 3.2·3.3 이름</td>
+<td>3.2 &quot;No or Incomplete Verification&quot;, 3.3 &quot;Incorrect Verification&quot;(그림 1, HF README)</td>
+<td>노트북 프롬프트는 3.2 &quot;No or Incorrect Verification&quot;, 3.3 &quot;Weak Verification&quot;. <code>definitions.txt</code>는 3.2 &quot;Weak Verification&quot;(검증이 있으나 불충분), 3.3 &quot;No or Incorrect Verification&quot;(검증 누락·불이행). <strong>같은 노트북 안에서 3.2와 3.3의 의미가 뒤바뀌어 있습니다</strong></td>
+<td>판정자가 3.2·3.3을 어느 의미로 표시했는지 알 수 없습니다. 공개 데이터의 3.2/3.3과 표 6이 어긋나는 것(<code>03</code> §4.3)과 방향이 맞습니다. 원인 단정은 못 합니다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>2.6 이름</td>
+<td>&quot;Reasoning-Action Mismatch&quot;</td>
+<td>프롬프트·정의 &quot;Action-Reasoning Mismatch&quot;</td>
+<td>이름만 다름</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>프롬프트 예시 응답</td>
+<td>14모드</td>
+<td>프롬프트 안의 예시 답안에 **존재하지 않는 코드 <code>1.6</code>과 <code>2.7</code>**이 있고 정의 목록에는 없습니다</td>
+<td>예시가 이전 분류(17모드 중간판)에서 온 흔적. 판정자 혼동 가능성</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>파싱</td>
+<td>설명 없음</td>
+<td><code>{mode}</code>를 정규식에 이스케이프 없이 넣고(<code>1.1</code>의 점이 임의 문자) 실패하면 조용히 <code>0</code>(&quot;no&quot;)으로 둡니다</td>
+<td>파싱 실패가 &quot;실패 없음&quot;으로 기록됩니다. 공개 데이터에는 완전한 <code>null</code> 4행만 남아 있습니다</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>판정 설정</td>
+<td>o1</td>
+<td><code>model='o1'</code>, <code>temperature=1.0</code>, 단일 호출, 시드 없음. 재현을 위한 반복 호출이나 다수결이 없습니다. 입력이 1,048,570자를 넘으면 <strong>뒤를 잘라냅니다</strong></td>
+<td>판정 일관성이 보고되지 않았습니다. 공개 데이터에서 잘림 대상은 3 trace(ChatDev Qwen)로 영향은 작습니다</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>성공 여부도 LLM이 판정</td>
+<td>표 1에서 &quot;HE&quot;(사람이 과업 완료 확인)</td>
+<td>프롬프트가 모드와 함께 &quot;과업이 성공했는가&quot;도 o1에게 묻습니다</td>
+<td>성공 라벨 출처가 판정자인지 사람인지 데이터에서 분리되지 않습니다. 공개 데이터에는 성공 라벨이 없습니다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>trace 메타데이터</td>
+<td>표 1: OpenManus는 ProgramDev</td>
+<td>저장소 폴더 <code>OpenManus_GAIA</code>(30), 사람 주석 파일은 GAIA, HF 데이터는 ProgramDev</td>
+<td>어느 쪽이 맞는지 <code>03</code> §1에서 정리</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>사람 주석 공개본</td>
+<td>본문 &quot;21 traces&quot;</td>
+<td>HF 19행(고유 18), 원 주석표와 셀 일치 76–89%(라운드 2·3·새 벤치마크), PDF <code>round1</code>은 <code>new_benchmarks</code>와 본문이 같은 복사본</td>
+<td><strong>라운드 1 원자료가 공개되지 않았습니다.</strong> HF 파일은 κ 재계산에 쓰면 안 됩니다</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>공개 라벨 대 논문</td>
+<td>그림 1, 표 6, 표 8</td>
+<td>모드 점유율, 표 6의 20/56칸, 표 8이 재현되지 않습니다(<code>03</code> §4)</td>
+<td>공개 라벨이 논문 이후에 다시 주석되었거나 다른 판정 설정일 가능성</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>문서</td>
+<td>README</td>
+<td>링크는 arXiv v2를 가리키고 &quot;1K traces&quot;라고 쓰며(HF는 1,642), HF 이름이 <code>MAD</code>에서 <code>MAST-Data</code>로 바뀜</td>
+<td>사소</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>라이선스</td>
+<td>코드·데이터 공개</td>
+<td>저장소에 LICENSE가 없습니다. HF 데이터는 CC BY 4.0</td>
+<td>코드 재사용 조건이 불명확합니다</td>
+</tr>
+</tbody>
+</table>
+<h2>일치하는 것</h2>
+<ul>
+<li>노트북 프롬프트는 14모드 각각에 yes/no를 요구하고 한 문장 요약을 요구합니다(§3.3의 설명과 같음).</li>
+<li>공개 데이터의 구성별 trace 수는 표 1과 모두 일치합니다(합 1,642).</li>
+<li>노트북은 정의와 예시를 프롬프트 끝에 붙이는 few-shot 설계입니다(표 2 &quot;o1 few-shot&quot;과 같은 구성으로 보입니다. 예시 선택 기준은 코드에 없음).</li>
+</ul>
+<h2>실행 제안 (하지 않았음, 승인 필요)</h2>
+<ul>
+<li><strong>판정자 재현 (API 비용)</strong>: 사람 주석이 있는 trace 4–15개에 o1 판정을 여러 번 돌려 반복 일관성과 κ를 측정. o1 호출이라 비용과 외부 전송이 생깁니다. 필요하면 trace 수와 호출 수를 먼저 보여 드립니다.</li>
+<li>노트북 실행은 하지 않았고 필요한 패키지(openai, pandas, tiktoken)도 설치하지 않았습니다.</li>
+</ul>
+</section></body></html>

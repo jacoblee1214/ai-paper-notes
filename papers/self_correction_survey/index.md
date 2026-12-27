@@ -57,7 +57,7 @@ summary: "자기 수정 연구가 오라클 신호와 약한 초기 프롬프트
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 선행 연구와 이후 연구](analysis/02_prior_work.md)
 - [03. 분석: 서베이의 분류가 원 논문의 수치·조건과 맞는가](analysis/03_analysis.md)

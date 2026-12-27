@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 실험, 주장과 근거 대응 |
 | `analysis/02_prior_work.md` | 선행 계보, 가까운 대안, 공식 저장소 정보 |
 | `analysis/03_analysis.md` | 표 셀의 분모 검사, 주장 재현, Fisher 검정, 공개 데이터 통계 |

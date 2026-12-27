@@ -1,0 +1,871 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SWE-bench Solved Issues 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Are &quot;Solved Issues&quot; in SWE-bench Really Solved Correctly? (arXiv:2503.15223) 분석 리포트</h1>
+<p class="meta">Wang, Pradel, Liu · arXiv:2503.15223 v2 (2025-09-09) · ICSE 2026 (Crossref DOI 10.1145/3744916.3764576 확인) · 공식 저장소 ZJU-CTAG/PatchDiff(라이선스 없음), 결과 파일 Zenodo(CC BY 4.0) · 분석일 2026-11-22 · 논문 라이선스 arXiv 비독점 배포(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>공개 결과 파일에서 표 1, 2, 4, 7, 8이 모두 재현됩니다.</strong> 해결 패치 877개 중 68개(7.8%)가 개발자 테스트 전체에서 실패하고, 260개(29.6%)가 정답 패치와 다르게 동작합니다 (<code>03</code> §1, §2).</li>
+<li><strong>6.4%p 부풀림은 하한을 외삽한 값이고 구간이 넓습니다.</strong> 확실한 오답 22/77의 Wilson 구간으로 5.0–8.4%p, 외삽 없이 확인된 오답만 세면 5.3%p입니다. 판정 불가 51건은 어느 쪽으로도 세지 않았습니다 (<code>03</code> §6).</li>
+<li><strong>29.6%는 탐지 모델에 묶인 값입니다.</strong> 같은 300패치에서 GPT-4o-mini 28.0%, DeepSeek-V3 39.0%, Qwen3-235B 47.7% (McNemar p &lt; 0.001) (<code>03</code> §4).</li>
+<li><strong>도구 간 suspicious 비율 차이는 표본 오차 안입니다</strong>(p = 0.41). LearnByInteract 대 OpenHands 순위 차이는 원래 유의하나(p = 0.003) suspicious를 빼면 유의하지 않습니다(p = 0.37) (<code>03</code> §2, §3).</li>
+<li><strong>코드와 논문의 차이.</strong> RQ1의 코딩 규칙 제외는 코드에 없고 수작업 기록입니다(LearnByInteract 51건 중 28건 제외). 필터가 서술보다 느슨하고, 타임아웃 경로가 흔들림 검증을 건너뜁니다 (<code>04</code> D2, D4, D6).</li>
+<li><strong>재현은 하지 않았습니다.</strong> Docker 이미지와 API가 필요합니다. 결과 파일 재계산까지만 했습니다.</li>
+</ol>
+<h2>인용 판정</h2>
+<ul>
+<li>인용해도 되는 것: 7.8%(표 1), 29.6%(표 2), 수작업 77건의 분류(표 7, 8). 단서: 22/77은 하한, 51건은 판정 불가, 판정자 한 명.</li>
+<li>인용하면 안 되는 것: &quot;6.4%p 부풀림&quot;을 구간 없이 단정, 초록 6.2%p(arXiv 메타데이터, v1 초록. v2 본문은 6.4).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Are &quot;Solved Issues&quot; in SWE-bench Really Solved Correctly?</h1>
+<ul>
+<li>논문: You Wang, Michael Pradel, Zhongxin Liu, <em>Are &quot;Solved Issues&quot; in SWE-bench Really Solved Correctly? An Empirical Study</em>, arXiv:2503.15223 (분석 판본 v2, 2025-09-09)</li>
+<li>학회: ICSE 2026 (Rio de Janeiro, 2026-04-12–18). ACM DOI <code>10.1145/3744916.3764576</code> (Crossref에서 &quot;2026 IEEE/ACM 48th International Conference on Software Engineering&quot; 논문집으로 확인)</li>
+<li>쪽 번호와 표 번호는 <code>paper/paper.pdf</code>(arXiv v2) 기준입니다. 본문에 번호가 붙은 식은 없습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>SWE-bench와 SWE-bench Verified(500문항, OpenAI가 개발자 93명으로 걸러 낸 부분집합)는 생성 패치를 <strong>테스트로만</strong> 판정합니다. 판정에 쓰는 테스트는 이슈를 고친 PR이 바꾼 테스트 파일뿐이고(§2.1), 이슈마다 최소 하나의 fail-to-pass 테스트와 가능한 경우 pass-to-pass 테스트를 돌립니다(§1). 테스트가 충분하지 않으면 통과했지만 틀린 패치(plausible but incorrect patch)가 해결로 세어져 해결률이 부풀려집니다.</p>
+<p>논문의 질문은 &quot;이 부풀림이 얼마나 되는가&quot;입니다. 개발자가 쓴 정답 패치(oracle patch)와 비교해 생성 패치가 다르게 동작하는지로 접근합니다.</p>
+<h2>2. 대상과 방법</h2>
+<h3>2.1 대상 (§3.1)</h3>
+<ul>
+<li>도구 세 개: CodeStory Midwit Agent + swe-search, Learn-by-interact(Claude 3.5 Sonnet), OpenHands + CodeAct v2.1. 리더보드에 공개된 예측 파일을 씁니다. 이슈 하나에 도구당 패치는 최대 하나입니다.</li>
+<li>plausible 패치 = 해당 도구가 SWE-bench Verified에서 &quot;해결&quot;로 판정받은 패치: 311 + 301 + 265 = <strong>877개</strong> (표 1의 %Resolved).</li>
+</ul>
+<h3>2.2 PatchDiff (§3.2)</h3>
+<p>입력은 이슈, 버그 있는 저장소 버전, 테스트 패치 P_t, 정답 패치 P_o, 생성 패치 P_g입니다. 출력은 두 패치에서 결과가 갈리는 <strong>차별 테스트</strong>(differentiating test)입니다.</p>
+<ol>
+<li>두 패치가 주석을 제외하고 문법적으로 같으면 건너뜁니다.</li>
+<li><strong>대상 함수 식별(§3.2.1).</strong> 패치가 바꾼 함수를 계측하고 저장소의 모든 테스트를 돌려 호출 추적을 모읍니다. 대상 함수는 (1) 패치가 바꾼 함수이거나 그것을 직접·간접 호출하고, (2) 테스트 파일에 정의되지 않았고, (3) 개발자 테스트가 직접 호출하는 함수입니다.</li>
+<li><strong>문맥 코드 추출(§3.2.2).</strong> 대상 함수까지의 가장 짧은 호출 추적에 등장하는 함수와 그 클래스만 남긴 축약 파일을 만듭니다.</li>
+<li><strong>LLM 테스트 생성(§3.2.3).</strong> 호출 추적의 비테스트 함수 수 l이 작은 순으로 대상 함수 최대 10개를 고릅니다. 대상마다 두 패치, 호출 추적, 문맥 코드를 넣고 chain-of-thought로 비교한 뒤 &quot;한 패치에서는 통과하고 다른 쪽에서는 실패하는&quot; 테스트 파일을 쓰라고 시킵니다. 요청 하나에 응답 10개를 받고, 정답 패치에서 실패하는 테스트는 오류 메시지를 주고 최대 2회 고치게 합니다. 모델은 gpt-4o-mini-2024-07-18, temperature 1입니다.</li>
+<li><strong>걸러내기(§3.2.4).</strong> 호출 추적에서 테스트 함수가 직접 부른 함수가 대상 함수가 아니면 버립니다. 남은 테스트는 두 패치에서 각각 20번 돌려, 한쪽에서 20번 모두 통과하고 다른 쪽에서 한 번이라도 실패하면 유효로 둡니다.</li>
+</ol>
+<p>차별 테스트가 하나라도 있는 plausible 패치를 <strong>suspicious 패치</strong>라고 부릅니다.</p>
+<h2>3. 실험과 결과</h2>
+<table>
+<thead>
+<tr>
+<th>RQ</th>
+<th>무엇을</th>
+<th>결과</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RQ1</td>
+<td>저장소의 <strong>모든</strong> 개발자 테스트로 plausible 패치를 다시 검증</td>
+<td>패치의 7.2–8.4%(평균 7.8%)가 정답 패치에서는 통과하고 생성 패치에서는 실패. 해결률 절대 하락 3.8–5.2%p(평균 4.5%p)</td>
+<td>§4.1, 표 1</td>
+</tr>
+<tr>
+<td>RQ2</td>
+<td>PatchDiff로 차별 테스트 생성</td>
+<td>suspicious 패치 91/97/72개(29.3/32.2/27.2%), 합 260/877 = 29.6%. 그것을 빼면 해결률이 14.4–19.4%p(평균 17.3%p) 하락. suspicious의 평균 82.7%는 RQ1에서 잡히지 않음</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>RQ2 보조</td>
+<td>비용, 다른 LLM, 다른 도구</td>
+<td>repair 상한 2/1/0에서 suspicious 260/250/228, 패치당 0.105/0.075/0.039달러(표 3). DeepSeek-V3·Qwen3-235B로 바꾸면 같은 300패치에서 39.0%, 47.7%(표 4, GPT-4o-mini 28.0%). Pynguin·CoverUp은 차별 테스트 0개, LIBRO는 5.9%(표 5, 6)</td>
+<td>§4.2.1–4.2.3</td>
+</tr>
+<tr>
+<td>RQ3</td>
+<td>suspicious 77개(30% 표본)를 손으로 분류</td>
+<td>분기 구현(divergent) 46.8%, 정답에 없는 추가 변경(supplementary) 27.3%, 정답에 있는 변경 누락 5.2%, 정렬 불가 20.8%</td>
+<td>§4.3, 표 7</td>
+</tr>
+<tr>
+<td>RQ4</td>
+<td>같은 77개의 정오 판정</td>
+<td><strong>확실한 오답 22개(28.6%)</strong>, 확실한 정답 4개(5.2%), <strong>판정 불가 51개(66.2%)</strong>. 외삽하면 plausible의 11.0%가 오답, 해결률 6.4%p 부풀림</td>
+<td>§4.4, 표 8</td>
+</tr>
+</tbody>
+</table>
+<p>RQ4의 외삽은 &quot;오답이 suspicious 안에 고르게 퍼져 있다&quot;는 가정 아래 22/77 × 260 + (RQ1에서 잡혔지만 suspicious가 아닌 23개) = 약 97개, 97/877 = 11.0%이고, 도구별 해결률 부풀림의 평균이 6.4%p입니다(§4.4 끝, 표 8 아래).</p>
+<p>오답 유형(표 8): 회귀(regressive) 11, 부분 수정(partial fix) 6, 무관한 동작 변경 3, 구현 오류 2. 22개 중 11개(50.0%)는 모든 개발자 테스트로도 안 잡힙니다.</p>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>해결로 판정된 패치의 7.8%는 저장소 개발자 테스트에서 실패합니다</td>
+<td>§4.1, 표 1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>plausible 패치의 29.6%는 정답 패치와 다르게 동작합니다</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>3</td>
+<td>차이는 비슷하지만 다른 구현(46.8%)과 정답에 없는 추가 동작(27.3%)에서 많이 나옵니다</td>
+<td>§4.3, 표 7</td>
+</tr>
+<tr>
+<td>4</td>
+<td>동작이 다른 패치의 28.6%는 확실히 오답입니다</td>
+<td>§4.4, 표 8</td>
+</tr>
+<tr>
+<td>5</td>
+<td>합치면 해결률이 6.4%p 부풀려집니다(arXiv 메타데이터와 v1 초록은 6.2%p)</td>
+<td>§4.4, 초록</td>
+</tr>
+<tr>
+<td>6</td>
+<td>PatchDiff는 기존 테스트 생성기(Pynguin, CoverUp, LIBRO)보다 차별 테스트를 많이 만듭니다</td>
+<td>§4.2.3, 표 5, 6</td>
+</tr>
+<tr>
+<td>7</td>
+<td>정답 여부를 가를 수 없는 패치가 많아(66.2%) 이슈 문장의 명세 부족이 문제입니다</td>
+<td>§4.4</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문 §5.3과 우리가 본 것)</h2>
+<p>논문이 적은 한계: GPT-4o-mini 사용, 수작업 분석의 편향, 30% 표본(95% 신뢰구간 9.39%), suspicious 패치로 한정.</p>
+<p>우리가 추가로 본 점(<code>03_analysis.md</code> 참고):</p>
+<ul>
+<li>22/77은 &quot;확실히 오답&quot;의 하한입니다. 51개는 정답일 수도, 오답일 수도 있습니다. 11.0%와 6.4%p는 이 하한 비율을 모집단에 곱한 점추정이고, 구간이 없습니다.</li>
+<li>수작업 판정자는 첫 저자 한 명이고(§4.3, §4.4), 일치도는 보고되지 않았습니다.</li>
+<li>suspicious 판정은 LLM 종류에 크게 의존합니다(표 4: 28.0 → 47.7%). 29.6%는 GPT-4o-mini를 쓴 값입니다.</li>
+<li>PatchDiff가 대상 함수를 찾지 못한 plausible 패치(정답 패치와 같지 않은 850개 중 127개)는 &quot;의심 없음&quot;이 아니라 &quot;검사하지 못함&quot;입니다.</li>
+<li>평가한 도구는 세 개이고 모두 2024년 말–2025년 초(Claude 3.5 Sonnet 기반) 제출입니다. 최신 에이전트에는 그대로 옮길 수 없습니다.</li>
+</ul>
+<h2>6. 판본 차이 (v1 → v2)</h2>
+<p>arXiv API가 돌려주는 초록(메타데이터)은 &quot;6.2 absolute percent points&quot;이고, v2 PDF 초록과 본문은 6.4입니다. v1 PDF는 초록이 6.2, 본문(§1, §4.4)이 6.4로 서로 달랐고 v2에서 PDF 초록만 고쳐졌습니다. 숫자 외에 v2는 비용 표(표 3), 다른 LLM 실험(표 4), LIBRO 비교(표 6)를 추가했습니다(v1 텍스트에 LIBRO, DeepSeek, Qwen이 없음). 나머지 핵심 수치(7.8%, 29.6%, 28.6%, 46.8%, 27.3%, 82.7%, 11.0%)는 두 판이 같습니다.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관계: Are &quot;Solved Issues&quot; in SWE-bench Really Solved Correctly?</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>연도</th>
+<th>논문·자료</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2015</td>
+<td>Qi et al., Smith et al., Martinez et al. (자동 프로그램 수리의 overfitting 패치 연구; 이 논문 참고문헌 [46], [50], [40])</td>
+<td>테스트를 통과하지만 틀린 패치가 흔하다는 선행. 논문 §6은 Martinez et al.이 Defects4J에서 plausible 패치 84개 중 11개만 정답이라고 보고했다고 소개합니다. 비공개 테스트로 거르면 잡힌다는 Smith et al. 제안도 인용</td>
+</tr>
+<tr>
+<td>2018</td>
+<td>Xiong et al. (실행 동작 유사도로 오답 패치 검출; 참고문헌 [58])</td>
+<td>PatchDiff와 같은 발상(정답 패치와의 동작 차이). 차이는 PatchDiff가 LLM으로 테스트를 만들고 대상이 이슈 해결 벤치마크라는 점</td>
+</tr>
+<tr>
+<td>2023-10</td>
+<td>SWE-bench (arXiv:2310.06770, ICLR 2024)</td>
+<td>평가 대상 벤치마크</td>
+</tr>
+<tr>
+<td>2024-08</td>
+<td>SWE-bench Verified (OpenAI)</td>
+<td>이 논문의 대상 500문항. 테스트가 이슈와 무관한 문항을 사람이 거름</td>
+</tr>
+<tr>
+<td>2024-10</td>
+<td>SWE-Bench+ (Aleithan et al., arXiv:2410.06992)</td>
+<td>같은 약한 테스트 문제를 <strong>도구 하나, SWE-bench 전체</strong>에서 수작업 분류. 이 논문 §6이 차이를 밝힘. 후속 판은 ACM 3rd International Conference on AI-Powered Software 논문집(DOI 10.1145/3805760.3814924, Crossref 2026-07-05)에 실림</td>
+</tr>
+<tr>
+<td>2025-03</td>
+<td><strong>이 논문</strong> (arXiv:2503.15223, ICSE 2026)</td>
+<td>도구 세 개, Verified, 자동 차별 테스트(PatchDiff) + 수작업 77건</td>
+</tr>
+<tr>
+<td>2025-06</td>
+<td>UTBoost (arXiv:2506.09289, ACL 2025 main, <code>aclanthology.org/2025.acl-long.189</code>)</td>
+<td>테스트를 LLM으로 보강. 검색 결과 요약 기준: 잘못 통과한 패치 345개(Lite 176, Verified 169), 리더보드 순위 변동(Lite 18, Verified 11). 이 논문과 같은 결론을 다른 방법으로 얻음. 원문은 읽지 않았습니다</td>
+</tr>
+<tr>
+<td>2026-02-23</td>
+<td>OpenAI, &quot;Why we no longer evaluate SWE-bench Verified&quot; (<code>openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/</code>, 본문 확인)</td>
+<td>모델이 일관되게 못 푼 138문항(500의 27.6%)을 검토해 59.4%에 테스트 또는 명세의 중대한 결함이 있었다고 보고(좁은 테스트 35.5%, 넓은 테스트 18.8%). 정답 패치를 재현하는 오염 증거도 제시. Verified 보고를 중단</td>
+</tr>
+<tr>
+<td>2026-02</td>
+<td>SWE-ABS (arXiv:2603.00520)</td>
+<td>초록 기준: 상위 30개 에이전트의 &quot;해결&quot; 패치 5개 중 1개가 의미상 틀림. Verified 500문항 중 50.2%의 테스트를 강화해 이전 통과 패치의 19.71%를 거부, 1위 점수 78.80% → 62.20%</td>
+</tr>
+<tr>
+<td>2026-04</td>
+<td>Probe to Generate (arXiv:2604.01518)</td>
+<td>초록 기준: 인스턴스의 77%에서 기존 테스트를 통과하는 변형(틀린 동작)이 존재. 보강 후 상위 10개 에이전트 해결률 4.2–9.0% 하락</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안</h2>
+<ul>
+<li><strong>Aleithan et al. SWE-Bench+</strong>: 가장 가까운 선행. 논문 §6 요약대로 한 도구·전체 SWE-bench 대상이고 수작업 분류가 중심입니다. 이 논문은 Verified에서 도구 세 개를 보고 패턴을 분류합니다.</li>
+<li><strong>UTBoost, SWE-ABS, Probe to Generate</strong>: 모두 &quot;테스트를 강화해 다시 채점&quot;하는 방향입니다. 이 논문은 정답 패치와의 <strong>차이</strong>를 찾는 방향이라 비교 기준(정답 패치)이 필요하고, 그 대신 테스트가 정답을 안다는 장점이 있습니다. 수치(SWE-ABS 상위 에이전트 78.80 → 62.20, Probe 상위 10개 4.2–9.0% 하락, 이 논문 suspicious 제외 시 17.3%p 하락과 확실한 오답 기준 6.4%p)는 대상 에이전트, 해결률 정의, 방법이 달라 직접 비교할 수 없습니다.</li>
+<li><strong>LIBRO, Pynguin, CoverUp</strong>: 이 논문이 직접 비교한 기존 테스트 생성기(표 5, 6). LIBRO는 이슈 설명만 써서 5.9%, Pynguin·CoverUp은 0개.</li>
+<li><strong>Mokav, Differential Prompting</strong> (논문 §6): 함수 수준 프로그램의 차분 테스트. 저장소 수준에 맞춘 대상 함수 선택이 PatchDiff의 차이입니다.</li>
+</ul>
+<h2>4. 구성 요소 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가 하네스, 로그 파서, 환경 설정 상수</td>
+<td>SWE-bench 하네스 코드 (<code>swebench.py</code>, <code>swebench_constants.py</code>, <code>swebench_log_parsers.py</code>)</td>
+<td>README가 출처를 밝힘</td>
+</tr>
+<tr>
+<td>도구별 패치</td>
+<td>SWE-bench 실험 저장소의 verified 제출물(<code>all_preds.jsonl</code>, <code>results.json</code>)</td>
+<td>CodeStory 2024-12-21, Learn-by-interact 2025-01-10, OpenHands 2024-10-29</td>
+</tr>
+<tr>
+<td>코드 파싱</td>
+<td>tree-sitter 0.23.2, tree-sitter-python 0.23.4, unidiff 0.7.5</td>
+<td>README</td>
+</tr>
+<tr>
+<td>LLM 호출</td>
+<td>litellm 1.58.2, 기본 모델 gpt-4o-mini-2024-07-18</td>
+<td><code>src/llm.py</code></td>
+</tr>
+<tr>
+<td>차별 테스트 아이디어</td>
+<td>차분 테스트(Differential Testing) 문헌</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>수작업 분류의 &quot;atomic semantic change&quot; 정렬</td>
+<td>이 논문이 정의</td>
+<td>§4.3</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 공식 저장소와 자료 정보 (GitHub API·Zenodo API, 2026-11-22 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td>https://github.com/ZJU-CTAG/PatchDiff</td>
+</tr>
+<tr>
+<td>확인한 커밋</td>
+<td><code>0a8ed608f9f19396e1bb3f6f3dd88b0fb88b49d6</code></td>
+</tr>
+<tr>
+<td>별</td>
+<td>3</td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2025-09-08</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td><strong>없음</strong>(GitHub API <code>license: null</code>, 최상위에 LICENSE 파일 없음)</td>
+</tr>
+<tr>
+<td>결과 파일</td>
+<td>Zenodo <code>10.5281/zenodo.17074796</code>, 라이선스 CC BY 4.0, 파일 <code>PatchDiff_0908.7z</code> 40.7 MB(풀면 약 1.1 GB, 대부분 차별 테스트 JSON). 1 GB 미만 다운로드이므로 받아서 표를 재계산함</td>
+</tr>
+<tr>
+<td>재실행 요구</td>
+<td>Docker 이미지(문항당 약 3 GB), 디스크 200 GB 이상, 전체 캐시 약 420 GB, OpenAI API 키 (README)</td>
+</tr>
+</tbody>
+</table>
+<p>저장소는 <code>repo/</code>에 얕게 clone했고(gitignore) 실행하지 않았습니다. Zenodo 파일은 <code>data/</code>(gitignore)에 있습니다.</p>
+<h2>6. 학회</h2>
+<p>ICSE 2026. arXiv 메타데이터의 DOI <code>10.1145/3744916.3764576</code>을 Crossref에서 조회하면 &quot;Proceedings of the 2026 IEEE/ACM 48th International Conference on Software Engineering&quot;, 행사 &quot;ICSE '26&quot;, 2026-04-12 게재, 유형 proceedings-article입니다. <code>reading_list.md</code> 14절의 △(프로그램에만 있음)를 Crossref DOI로 확인해 ✓로 올립니다. 연구 트랙(research track) 여부는 DOI만으로 구분되지 않지만 ICSE 본 논문집 항목입니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정: Are &quot;Solved Issues&quot; in SWE-bench Really Solved Correctly?</h1>
+<p>모든 수치는 공개 결과 파일(Zenodo <code>10.5281/zenodo.17074796</code>, <code>PatchDiff_0908.7z</code>, CC BY 4.0)을 <code>data/unz/PatchDiff/</code>에 풀어 놓고 다음 스크립트로 다시 만들 수 있습니다. 패치를 실행하거나 LLM을 호출하지 않았고, 파일에 있는 판정 결과만 다시 셌습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/recompute_tables.py</code></td>
+<td><code>recompute_results.json</code>: 표 1, 2, 4, 7, 8과 외삽, 검정</td>
+</tr>
+<tr>
+<td><code>analysis/patch_size_analysis.py</code></td>
+<td><code>patch_size_results.json</code>: 패치 크기, 정답 패치와의 동일성, 검사하지 못한 패치</td>
+</tr>
+<tr>
+<td><code>analysis/difftests_stats.py</code></td>
+<td><code>difftests_stats_results.json</code>: 의심 패치를 뒷받침하는 테스트 수</td>
+</tr>
+</tbody>
+</table>
+<p>95% 구간은 모두 Wilson 구간이고, 같은 문항에 도구 셋이 모두 답하는 구조라 도구 간 비교는 짝지은 검정(정확 McNemar)을 썼습니다.</p>
+<h2>1. 표 1 (모든 개발자 테스트): 일치</h2>
+<p><code>RQ1_*_runall.json</code>에서 <code>difference == &quot;functionality&quot;</code>인 인스턴스를 세면 논문 표 1과 같습니다. 해결 인스턴스는 각 도구의 <code>results.json</code>의 <code>resolved</code>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>도구</th>
+<th style="text-align:right">해결</th>
+<th style="text-align:right">확실한 오답(RQ1)</th>
+<th style="text-align:right">비율</th>
+<th>95% 구간</th>
+<th style="text-align:right">갱신 해결률</th>
+<th style="text-align:right">하락</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CodeStory</td>
+<td style="text-align:right">311 (62.2%)</td>
+<td style="text-align:right">26</td>
+<td style="text-align:right">8.4%</td>
+<td>5.8–12.0</td>
+<td style="text-align:right">57.0%</td>
+<td style="text-align:right">5.2%p</td>
+</tr>
+<tr>
+<td>LearnByInteract</td>
+<td style="text-align:right">301 (60.2%)</td>
+<td style="text-align:right">23</td>
+<td style="text-align:right">7.6%</td>
+<td>5.1–11.2</td>
+<td style="text-align:right">55.6%</td>
+<td style="text-align:right">4.6%p</td>
+</tr>
+<tr>
+<td>OpenHands</td>
+<td style="text-align:right">265 (53.0%)</td>
+<td style="text-align:right">19</td>
+<td style="text-align:right">7.2%</td>
+<td>4.6–10.9</td>
+<td style="text-align:right">49.2%</td>
+<td style="text-align:right">3.8%p</td>
+</tr>
+<tr>
+<td>합</td>
+<td style="text-align:right">877</td>
+<td style="text-align:right">68</td>
+<td style="text-align:right">7.75%</td>
+<td>6.2–9.7</td>
+<td style="text-align:right"></td>
+<td style="text-align:right">평균 4.53%p</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 본문의 7.8%와 4.5%p는 일치합니다. 모든 오답 인스턴스는 해결 집합의 부분집합입니다.</li>
+<li><strong>코딩 규칙 제외의 영향이 큽니다.</strong> 논문 §4.1은 &quot;코딩 규칙(공백, 파일 끝 줄바꿈) 관련 불일치만 있는 패치는 뺐다&quot;고 합니다. 결과 파일에서 <code>difference</code>가 <code>coding_conventions</code>인 인스턴스는 CodeStory 4, <strong>LearnByInteract 28</strong>, OpenHands 4입니다. LearnByInteract는 불일치 51건 중 55%가 제외되었습니다. 이 분류는 코드가 아니라 사람 판단으로 기록된 값이고(<code>04</code> D2), 제외 기준이 문서화되어 있지 않아 7.6%가 얼마나 기준에 민감한지 알 수 없습니다.</li>
+</ul>
+<h2>2. 표 2 (PatchDiff 의심 패치): 일치</h2>
+<p><code>RQ2_*_difftests.json</code>에서 차별 테스트가 한 번이라도 있는 인스턴스를 세면 91 / 97 / 72, 합 260으로 논문과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>도구</th>
+<th style="text-align:right">suspicious</th>
+<th style="text-align:right">비율</th>
+<th>95% 구간</th>
+<th style="text-align:right">RQ1과 겹침</th>
+<th style="text-align:right">Uniq.(논문 74/81/60)</th>
+<th style="text-align:right">suspicious 제외 해결률</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CodeStory</td>
+<td style="text-align:right">91</td>
+<td style="text-align:right">29.3%</td>
+<td>24.5–34.5</td>
+<td style="text-align:right">17</td>
+<td style="text-align:right">74</td>
+<td style="text-align:right">44.0%</td>
+</tr>
+<tr>
+<td>LearnByInteract</td>
+<td style="text-align:right">97</td>
+<td style="text-align:right">32.2%</td>
+<td>27.2–37.7</td>
+<td style="text-align:right">16</td>
+<td style="text-align:right">81</td>
+<td style="text-align:right">40.8%</td>
+</tr>
+<tr>
+<td>OpenHands</td>
+<td style="text-align:right">72</td>
+<td style="text-align:right">27.2%</td>
+<td>22.2–32.8</td>
+<td style="text-align:right">12</td>
+<td style="text-align:right">60</td>
+<td style="text-align:right">38.6%</td>
+</tr>
+<tr>
+<td>합</td>
+<td style="text-align:right">260</td>
+<td style="text-align:right">29.65%</td>
+<td>26.7–32.8</td>
+<td style="text-align:right">45</td>
+<td style="text-align:right">평균 82.7%</td>
+<td style="text-align:right">평균 17.3%p 하락</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;평균 82.7%는 개발자 테스트로 못 잡는다&quot;와 &quot;17.3%p 하락&quot;을 재현했습니다.</li>
+<li>RQ1에서 오답으로 확인되었지만 suspicious가 아닌 패치는 68 − 45 = <strong>23개</strong>로, 논문 §4.4가 외삽에 더한 23과 같습니다.</li>
+<li>suspicious 비율은 도구 사이에서 차이가 없습니다: 3×2 카이제곱 χ² = 1.76, p = 0.41, 쌍별 Fisher p = 0.20–0.64. 도구마다 29.3, 32.2, 27.2%라는 값은 표본 오차 안입니다.</li>
+<li>&quot;17.3%p 하락&quot;은 suspicious를 <strong>전부 오답으로 본</strong> 상한입니다. 이 논문의 RQ4가 보이듯 suspicious의 확실한 오답은 28.6%뿐이므로 이 하락폭을 오답 비율로 읽으면 안 됩니다.</li>
+</ul>
+<h2>3. 해결률 순위: &quot;LearnByInteract가 OpenHands보다 낫다&quot;는 사라지나</h2>
+<p>논문은 LearnByInteract(60.2%)가 OpenHands(53.0%)보다 높지만 suspicious가 더 많아 차이가 7.2%p에서 2.2%p로 줄었다고 말하며 &quot;SWE-bench의 견고성에 대한 우려&quot;라고 합니다(§4.2). 같은 500문항에 대한 짝지은 비교는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>해결률</th>
+<th>한쪽만 해결한 문항(앞, 뒤)</th>
+<th style="text-align:right">McNemar p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LBI 대 OH, 원래</td>
+<td>60.2 대 53.0</td>
+<td>86, 50</td>
+<td style="text-align:right"><strong>0.003</strong></td>
+</tr>
+<tr>
+<td>LBI 대 OH, suspicious 제외</td>
+<td>40.8 대 38.6</td>
+<td>68, 57</td>
+<td style="text-align:right">0.37</td>
+</tr>
+<tr>
+<td>CodeStory 대 OH, 원래</td>
+<td>62.2 대 53.0</td>
+<td>68, 22</td>
+<td style="text-align:right">&lt; 0.001</td>
+</tr>
+<tr>
+<td>CodeStory 대 OH, suspicious 제외</td>
+<td>44.0 대 38.6</td>
+<td>62, 35</td>
+<td style="text-align:right">0.008</td>
+</tr>
+<tr>
+<td>CodeStory 대 LBI, 원래</td>
+<td>62.2 대 60.2</td>
+<td>60, 50</td>
+<td style="text-align:right">0.39</td>
+</tr>
+<tr>
+<td>CodeStory 대 LBI, suspicious 제외</td>
+<td>44.0 대 40.8</td>
+<td>70, 54</td>
+<td style="text-align:right">0.18</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>원래 순위에서 LBI와 OpenHands의 차이는 유의하고(p = 0.003), suspicious를 빼면 유의하지 않습니다(p = 0.37). 논문의 방향 해석은 맞지만 &quot;차이가 줄었다&quot;의 근거는 이 짝지은 검정입니다. 논문은 검정을 쓰지 않았습니다.</li>
+<li>그러나 suspicious 제외는 확실한 오답이 아니라 &quot;차이가 있다&quot;로 거른 것이라, 순위 뒤집힘의 증거로는 읽지 않아야 합니다. CodeStory 대 OpenHands는 제외 뒤에도 차이가 유지됩니다(p = 0.008).</li>
+<li>세 도구가 모두 해결한 문항이 203개이고, 그중 85개(42%)는 한 도구 이상에서 suspicious, 33개는 세 도구 모두에서 suspicious입니다. 도구 간 suspicious가 독립이 아니므로 문항 효과(이슈가 모호하거나 정답 패치에 부수 변경이 있는 경우)를 의심할 수 있습니다.</li>
+</ul>
+<p><img src="figures/own_resolution.png" alt="own_resolution.png" /></p>
+<p class="cap">그림 A. 도구별 해결률: 원래, RQ1 오답 제외, suspicious 제외(오답이 아니라 "다르게 동작"의 상한).</p>
+<h2>4. 표 4 (다른 LLM): 일치, 그리고 차이는 표본 오차가 아님</h2>
+<p><code>RQ2_*_deepseek100.json</code>, <code>RQ2_*_qwen100.json</code>의 차별 테스트 있는 인스턴스를 세면 논문 표 4와 같습니다(CodeStory 34/45, LearnByInteract 43/49, OpenHands 40/49). GPT-4o-mini 열은 같은 100개 표본에 해당하는 표 2 결과로 계산해 26/32/26이 나오고 합은 84(28.0%)입니다. 표본은 도구별 100개이고 세 모델이 같은 표본을 씁니다(deepseek와 qwen 키가 동일함을 확인).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th style="text-align:right">300패치 중 suspicious</th>
+<th style="text-align:right">비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o-mini</td>
+<td style="text-align:right">84</td>
+<td style="text-align:right">28.0%</td>
+</tr>
+<tr>
+<td>DeepSeek-V3</td>
+<td style="text-align:right">117</td>
+<td style="text-align:right">39.0%</td>
+</tr>
+<tr>
+<td>Qwen3-235B</td>
+<td style="text-align:right">143</td>
+<td style="text-align:right">47.7%</td>
+</tr>
+</tbody>
+</table>
+<p>짝지은 McNemar: GPT 대 DeepSeek 8 대 41(p &lt; 0.001), GPT 대 Qwen 9 대 68(p &lt; 0.001), DeepSeek 대 Qwen 17 대 43(p = 0.001). 더 강한 모델은 GPT-4o-mini가 찾은 84개 중 75개(Qwen) 또는 76개(DeepSeek)를 포함하면서 훨씬 더 많이 찾습니다. 세 모델의 합집합은 162/300 = 54%입니다. 따라서 <strong>29.6%는 측정 도구의 성능에 묶인 값이고, 상한이 아니라 아래쪽 값에 가깝습니다.</strong> 논문 본문도 &quot;더 강한 LLM이 더 높은 탐지율&quot;이라고만 적었고 이 함의(저평가 가능성)는 말하지 않았습니다. 반대로 suspicious가 곧 오답은 아니므로, 더 강한 LLM이 찾은 추가 패치가 오답일 비율은 모릅니다.</p>
+<p><img src="figures/own_llm_sensitivity.png" alt="own_llm_sensitivity.png" /></p>
+<p class="cap">그림 B. 같은 도구별 100개 표본에서 탐지 모델에 따른 suspicious 수.</p>
+<h2>5. 표 7·8 (수작업 77건): 일치</h2>
+<p><code>RQ34.csv</code>에서 분류별로 세면 표 7(분기 36 = 46.8%, 추가 변경 21 = 27.3%[더 많은 상황 처리 13, 응용 논리 변경 8], 누락 4 = 5.2%, 정렬 없음 16 = 20.8%)과 표 8(오답 22 = 28.6%, 정답 4 = 5.2%, 판정 불가 51 = 66.2%, 오답 하위: 회귀 11, 부분 수정 6, 무관 변경 3, 구현 오류 2)이 모두 같습니다. RQ1에서 확인된 오답 11개(14.3%)도 같습니다.</p>
+<ul>
+<li><strong>표본 구성.</strong> 77행은 CodeStory 27, LearnByInteract 29, OpenHands 21로, suspicious 수에 30%를 곱한 27.3, 29.1, 21.6과 같아서 도구별 층화 표본입니다. 논문은 어떻게 뽑았는지(무작위인지) 적지 않았습니다.</li>
+<li><strong>같은 이슈의 중복.</strong> 77행은 서로 다른 이슈 66개이고, 9개 이슈는 두 도구 이상에서 표본에 들어 있습니다(<code>difftests_stats_results.json</code>). 두 도구의 패치가 독립이 아니라면 유효 표본은 77보다 작습니다.</li>
+<li><strong>표본 대표성.</strong> 표본에서 RQ1과 겹치는 비율은 11/77 = 14.3%, 모집단은 45/260 = 17.3%이고 Fisher p = 0.48이라 차이를 말할 근거는 없습니다.</li>
+<li><strong>오차 한계 9.39%.</strong> 모집단 260, 표본 77, p = 0.5, 유한 모집단 보정을 넣으면 1.96 × √(0.25/77) × √((260−77)/(260−1)) = 9.39%로 논문 값과 같습니다. 보정 없이는 11.17%입니다. 이 값은 &quot;p = 0.5일 때의 최대 오차&quot;이고, 실제 22/77에 대한 Wilson 95% 구간은 <strong>19.7–39.5%</strong>(폭 약 20%p)입니다. 논문이 &quot;문제없이 충분하다&quot;고 쓴 표본은 오답 비율을 ±10%p로만 말해 줍니다.</li>
+</ul>
+<h2>6. 11.0%와 6.4%p 외삽: 값은 맞고 불확실성이 큼</h2>
+<p>논문의 식을 그대로 재현합니다. 0.2857 × 260 + 23 = 97.3개, 97.3/877 = <strong>11.09%</strong>(논문 11.0%). 도구별로 (22/77) × (도구별 suspicious 수) + (도구별 RQ1에서 잡혔지만 suspicious가 아닌 수)를 500으로 나누면 CodeStory 7.00, LearnByInteract 6.94, OpenHands 5.51%p이고 평균은 <strong>6.48%p</strong>입니다. 논문은 6.4%p라고 썼는데 반올림 차이(6.43 = 11.0% × 평균 해결률 58.47%)로, 11.09%를 그대로 쓰면 6.48입니다. 도구별 표본에서 비율을 따로 구해 층화 외삽을 해도 11.09%, 6.49%p입니다.</p>
+<p>이 점추정에 구간을 붙이면 다음과 같습니다(<code>recompute_results.json</code>의 <code>extrapolation</code>, <code>confirmed_only</code>).</p>
+<table>
+<thead>
+<tr>
+<th>시나리오</th>
+<th style="text-align:right">plausible 중 오답 비율</th>
+<th style="text-align:right">해결률 부풀림(평균, %p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>외삽 없이 확인된 오답만(RQ1 68 + 표본에서 새로 확인 11)</td>
+<td style="text-align:right">9.0%</td>
+<td style="text-align:right">5.3</td>
+</tr>
+<tr>
+<td>22/77의 Wilson 구간 하한(19.7%)으로 외삽</td>
+<td style="text-align:right">8.5%</td>
+<td style="text-align:right">5.0</td>
+</tr>
+<tr>
+<td><strong>논문 점추정(22/77)</strong></td>
+<td style="text-align:right"><strong>11.1%</strong></td>
+<td style="text-align:right"><strong>6.5</strong></td>
+</tr>
+<tr>
+<td>Wilson 구간 상한(39.5%)으로 외삽</td>
+<td style="text-align:right">14.3%</td>
+<td style="text-align:right">8.4</td>
+</tr>
+<tr>
+<td>판정 불가 51개를 전부 오답으로</td>
+<td style="text-align:right">30.7%</td>
+<td style="text-align:right">18.0</td>
+</tr>
+<tr>
+<td>suspicious를 전부 정답으로 보고 RQ1만</td>
+<td style="text-align:right">2.6%</td>
+<td style="text-align:right">1.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>6.4%p는 <strong>확실한 오답의 하한을 모집단으로 옮긴 값</strong>이고(판정 불가는 오답으로도 정답으로도 세지 않음), 표본 오차 때문에 5.0–8.4%p 사이의 값이라고 말하는 것이 정직합니다. 가장 약한 해석(확인된 오답만)도 5.3%p입니다. 즉 &quot;적어도 약 5%p는 부풀려졌다&quot;는 직접 확인된 부분 위에서 말할 수 있습니다.</li>
+<li>위 표의 마지막 두 줄은 가능한 최댓값과 최솟값이고 현실적 추정이 아닙니다.</li>
+<li>외삽은 PatchDiff가 놓친 오답(suspicious가 아닌 패치 중 RQ1에서도 안 잡힌 오답)을 0으로 둡니다. 표 4가 보이듯 탐지는 모델 의존이므로 모집단의 오답 비율은 이보다 클 수 있습니다.</li>
+</ul>
+<p><img src="figures/own_inflation.png" alt="own_inflation.png" /></p>
+<p class="cap">그림 C. 해결률 부풀림 평균(%p)의 추정 구간.</p>
+<h2>7. §5.1의 &quot;추가 변경이 오답의 징후&quot;</h2>
+<p>논문은 확실한 오답 22개 중 8개(36.4%)가 추가 변경(supplementary) 유형이라며 추가 변경에 주의하라고 권합니다(§4.4, §5.1). 표본에서 추가 변경은 21/77 = 27.3%이므로 오답 중 비중이 약간 큽니다. 비교하면:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">오답</th>
+<th style="text-align:right">전체</th>
+<th style="text-align:right">오답 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추가 변경 유형</td>
+<td style="text-align:right">8</td>
+<td style="text-align:right">21</td>
+<td style="text-align:right">38.1%</td>
+</tr>
+<tr>
+<td>나머지</td>
+<td style="text-align:right">14</td>
+<td style="text-align:right">56</td>
+<td style="text-align:right">25.0%</td>
+</tr>
+</tbody>
+</table>
+<p>Fisher 정확 검정 p = <strong>0.27</strong>으로 유의하지 않습니다. 판정 가능한 것만 보면(오답 + 확실한 정답) 추가 변경은 8/9가 오답이지만 정답이 1개뿐이라 표본이 작습니다. 유형별로는 추가-변경(supplementary_change) 5/8이 오답, 분기(divergent) 6/36만 오답(대신 29/36이 판정 불가)이라, 분기 유형이 &quot;오답이 적다&quot;기보다 &quot;판정할 수 없다&quot;에 가깝습니다. 따라서 §5.1의 권고는 가설로는 쓸 수 있으나 이 표본이 지지하는 효과 크기는 아닙니다.</p>
+<h2>8. 패치 크기와 suspicious (우리가 추가한 분석, <code>patch_size_analysis.py</code>)</h2>
+<p>생성 패치에는 재현 스크립트나 테스트 파일이 함께 들어 있는 경우가 많아서(877개 중 80.3%가 소스가 아닌 파일을 추가로 포함, 전체 파일 변경 줄 수 중앙값 39 대 소스만 7) 새로 만든 파일과 테스트·재현 경로를 빼고 소스 변경만 비교했습니다. 정답 패치와 같은 것(변경 줄을 공백·주석 무시로 정규화해 비교, 27개: CodeStory 1, LearnByInteract 6, OpenHands 20)은 제외했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>그룹</th>
+<th style="text-align:right">패치 수</th>
+<th style="text-align:right">suspicious</th>
+<th style="text-align:right">비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>생성 소스 변경 줄 &gt; 2 × 정답</td>
+<td style="text-align:right">220</td>
+<td style="text-align:right">97</td>
+<td style="text-align:right">44.1%</td>
+</tr>
+<tr>
+<td>생성 소스 변경 줄 &lt;= 2 × 정답</td>
+<td style="text-align:right">630</td>
+<td style="text-align:right">163</td>
+<td style="text-align:right">25.9%</td>
+</tr>
+<tr>
+<td>생성 파일 수 &gt; 정답 파일 수</td>
+<td style="text-align:right">35</td>
+<td style="text-align:right">18</td>
+<td style="text-align:right">51.4%</td>
+</tr>
+<tr>
+<td>그 밖</td>
+<td style="text-align:right">815</td>
+<td style="text-align:right">242</td>
+<td style="text-align:right">29.7%</td>
+</tr>
+</tbody>
+</table>
+<p>Fisher 정확 검정은 첫 비교 p &lt; 0.0001, 둘째 p = 0.0085입니다. 변경 줄 수 중앙값은 suspicious 10 대 비 suspicious 6(Mann–Whitney p &lt; 0.001)이지만, 정답 패치 자체도 suspicious 쪽이 더 큽니다(6 대 5, p = 0.001). 정답이 클수록 정답과 다르게 동작할 곳이 많다는 교란이 있고 같은 문항이 도구마다 중복되므로 독립 표본은 아닙니다. 방향은 논문의 &quot;추가 변경이 위험&quot;과 일치하지만, 이 크기 효과는 suspicious(다름)에 관한 것이고 오답(틀림)에 관한 것은 아닙니다.</p>
+<h2>9. 검사하지 못한 패치</h2>
+<p>정답 패치와 같지 않은 plausible 패치는 850개이고, 그중 PatchDiff가 차별 테스트 생성을 시도한 것(<code>*_difftests.json</code>에 인스턴스가 있는 것)은 723개입니다. 나머지 127개(CodeStory 52, LearnByInteract 46, OpenHands 29)는 호출 추적에서 대상 함수를 찾지 못했거나 생성이 끝나지 않은 경우로 **&quot;의심 없음&quot;이 아니라 &quot;검사하지 못함&quot;**입니다(<code>04</code> D3). 시도된 것 중 suspicious 비율은 260/723 = 36.0%이고 논문 분모(877)에 넣으면 29.6%, 정답과 다른 850개로 나누면 30.6%입니다. 논문 29.6%는 분모에 검사하지 못한 패치가 섞인 값입니다.</p>
+<h2>10. suspicious를 뒷받침하는 테스트 수</h2>
+<p>의심 패치 260개 각각에서 차별 테스트가 나온 테스트 파일 수는 중앙값 10, 사분위 3–22입니다(한 패치당 생성 파일 중앙값은 222). 단 하나의 파일에만 기댄 의심 패치는 32개(12.3%)입니다. 이 개수는 수작업 라벨과 무관합니다. 확실한 오답 22개의 중앙값 11, 판정 불가 51개의 중앙값 11이고 Mann–Whitney p = 0.92입니다. 즉 자동 신호의 강도(여러 테스트가 같은 차이를 보임)로는 오답과 모호한 경우를 가를 수 없고, 사람이 읽어야 합니다.</p>
+<h2>11. 요약 (믿을 수 있는 정도)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1·2·4·7·8 수치</td>
+<td>모두 일치</td>
+</tr>
+<tr>
+<td>7.8%, 29.6%, 82.7%, 17.3%p</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>11.0%, 6.4%p</td>
+<td>일치(11.09%, 6.48%p). 단 구간은 5.0–8.4%p, 확인된 오답만 5.3%p</td>
+</tr>
+<tr>
+<td>9.39% 오차 한계</td>
+<td>계산은 일치. p = 0.5 최악값이고 실제 Wilson 구간은 19.7–39.5%</td>
+</tr>
+<tr>
+<td>도구 간 suspicious 차이</td>
+<td>표본 오차 안(p = 0.41)</td>
+</tr>
+<tr>
+<td>LBI 대 OH 순위</td>
+<td>원래는 유의(p = 0.003), suspicious를 빼면 유의하지 않음(p = 0.37)</td>
+</tr>
+<tr>
+<td>추가 변경 = 오답 징후</td>
+<td>표본 안에서 유의하지 않음(p = 0.27)</td>
+</tr>
+<tr>
+<td>29.6% 자체</td>
+<td>탐지 LLM에 의존(28.0 → 47.7%). 낮은 쪽 값</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조: 논문 ↔ 공식 저장소(PatchDiff)</h1>
+<ul>
+<li>저장소: https://github.com/ZJU-CTAG/PatchDiff, 커밋 <code>0a8ed608f9f19396e1bb3f6f3dd88b0fb88b49d6</code>(2025-09-08, &quot;Initial commit&quot;, <code>repo/</code>, gitignore)</li>
+<li>방법: 정적 읽기만 했습니다. 실행, 설치, Docker, LLM API 호출은 하지 않았습니다.</li>
+<li>읽은 파일: <code>readme.md</code>, <code>src/config.py</code>, <code>src/llm.py</code>, <code>src/framework.py</code>(행 40–215, 305–535, 532–800, 930–1110), <code>src/extractor.py</code>(<code>retrieve_public_apis</code> 463–640, <code>get_interesting_diff_tests</code> 718–745). <code>parser.py</code>, <code>docker_helper.py</code>, <code>swebench_*.py</code>는 훑기만 했습니다(SWE-bench 하네스 복사본).</li>
+<li>결과 파일: Zenodo <code>PatchDiff_0908.7z</code>의 <code>src/</code>는 GitHub 저장소와 바이트 단위로 같습니다(<code>diff -rq</code> 차이 없음). <code>readme.md</code>만 다릅니다(GitHub 쪽에만 Zenodo 결과 링크가 있음).</li>
+</ul>
+<h2>1. 저장소에 무엇이 있는가</h2>
+<ul>
+<li><code>src/framework.py</code>(1,100행): RQ1(모든 개발자 테스트 실행, <code>-o</code>), RQ2(차별 테스트 생성, 기본), 흔들림(flaky) 필터(<code>--filter_flaky</code>)가 한 파일에 있습니다.</li>
+<li><code>src/extractor.py</code>: 계측, 호출 추적에서 대상 함수(public API) 추출, 문맥 코드 축약, 차별 테스트의 &quot;흥미로움&quot; 필터.</li>
+<li><code>src/llm.py</code>: 프롬프트(시스템, 사용자, 수리)와 litellm 호출.</li>
+<li><code>data/</code>: SWE-bench Verified 데이터셋(arrow)과 세 도구의 예측(<code>all_preds.jsonl</code>, <code>results.json</code>). 차별 테스트와 RQ1 결과는 Zenodo에 있습니다.</li>
+<li>없는 것: RQ3, RQ4의 수작업 분류를 하는 코드(수작업이라 당연합니다), 표 5·6의 베이스라인(Pynguin, CoverUp, LIBRO 재구현) 실행 코드. 베이스라인 <strong>생성 결과</strong>만 Zenodo에 있습니다(<code>baseline_*.json</code>).</li>
+<li>재실행 요구(README): Python 3.10, Docker, 디스크 200 GB 이상, RQ1 캐시 전체 약 420 GB, 문항당 이미지 약 3 GB, OpenAI API 키. 재현으로 보고 하지 않았습니다.</li>
+</ul>
+<h2>2. 대조 결과</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>저장소</th>
+<th>판정</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>차별 테스트: 한 패치에서 통과, 다른 패치에서 실패. 20번씩 돌려 한쪽은 20번 모두 통과, 다른 쪽은 한 번이라도 실패해야 유효(§3.2.4)</td>
+<td>차별 테스트 집합 = (정답 통과 ∧ 생성 실패) ∪ (정답 실패 ∧ 생성 통과), 흔들림 필터는 두 패치에서 각각 20회 실행해, 한쪽에서 항상 통과(<code>*_always_passed</code>)하고 다른 쪽에서 한 번이라도 실패(<code>*_once_failed</code>)한 테스트만 남깁니다. 방향은 양쪽 모두입니다</td>
+<td><strong>일치</strong></td>
+<td><code>framework.py</code> 759, 374–530 (특히 418–440, 456–511)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>RQ1: 코딩 규칙(후행 공백, 파일 끝 줄바꿈)만 어긋나는 패치는 제외(§4.1)</td>
+<td>코드는 &quot;정답 통과, 생성 실패&quot; 테스트를 20회 검증해 <code>oracle_pass_model_fail</code>에 저장할 뿐 코딩 규칙 분류가 없습니다. 분류는 결과 파일의 <code>difference</code>(<code>functionality</code> 또는 <code>coding_conventions</code>) 값으로만 있습니다</td>
+<td><strong>코드에 없음.</strong> 수작업 기록. 제외 규모는 CodeStory 4, LearnByInteract 28, OpenHands 4(<code>03</code> §1). 기준을 코드로 재현할 수 없습니다</td>
+<td><code>framework.py</code> 97–214, <code>RQ1_*_runall.json</code></td>
+</tr>
+<tr>
+<td>D3</td>
+<td>대상 함수 최대 10개를 호출 추적의 <strong>비테스트 함수 수 l</strong>이 작은 순으로 선택(§3.2.3)</td>
+<td><code>short_public_apis</code>는 추적 <strong>문자열의 줄 수</strong>(<code>len(trace.splitlines())</code>)가 작은 순으로 10개를 고릅니다. 추적은 호출마다 &quot;File ..., in ...&quot; 줄과 코드 문맥 줄이 있어 줄 수는 함수 수의 대략 2배이고 문맥이 없는 호출은 1줄입니다</td>
+<td><strong>근사 차이.</strong> 순서가 거의 같을 것이나 같다고 확인되지는 않음</td>
+<td><code>framework.py</code> 310–322</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>차별 테스트 필터: 테스트 함수가 직접 부른 함수가 대상 함수가 아니면 제외(§3.2.4)</td>
+<td><code>get_interesting_diff_tests</code>는 테스트의 public API 집합이 <strong>식별된 모든 public API</strong>의 부분집합이면 통과시킵니다(선택된 10개만이 아님). 테스트 함수의 API 매핑이 없으면 파일 전체 API의 합집합을 대신 쓰고, public API가 하나도 없으면 빈 결과를 돌려줍니다</td>
+<td><strong>더 느슨함.</strong> 대상이 10개를 넘는 패치에서 선택되지 않은 대상 함수를 호출하는 테스트도 통과. public API가 없는 패치는 suspicious가 될 수 없음(<code>03</code> §9의 127개와 일치하는 방향)</td>
+<td><code>extractor.py</code> 718–745</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>정답 패치에서 실패하고 차별하지 못하는 테스트를 최대 2회 수리(§3.2.3)</td>
+<td>정답 패치에서 실패한 테스트가 있으면 <strong>차별 테스트가 이미 나와도</strong> 수리를 계속합니다(코드 주석 &quot;repairing goes on even though a differential test is found&quot;). 수리본은 같은 <code>idx</code>로 목록에 덧붙고 수리 횟수 필드는 없습니다</td>
+<td><strong>다름(경미).</strong> 이 때문에 표 3(수리 횟수 상한별 suspicious 228/250/260)은 공개 결과 파일에서 다시 셀 수 없습니다. <code>idx</code>가 대상 함수와 수리 모두에 걸쳐 반복됩니다</td>
+<td><code>framework.py</code> 756–790(주석은 782행)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>흔들림 필터는 모든 차별 테스트를 20회로 검증</td>
+<td>생성 패치 쪽 실행이 타임아웃이면 그 파일의 모든 테스트를 &quot;생성 실패&quot;로 취급하고(`model_failed = oracle_failed</td>
+<td>oracle_passed<code>), 흔들림 필터에서도 </code>model_timeout`이면 20회 검증 없이 차별 테스트를 그대로 둡니다(3번 타임아웃 시)</td>
+<td><strong>검증이 약해지는 경로.</strong> 공개 결과에서 생성 쪽 출력이 <code>timeout</code>인 차별 항목은 OpenHands 27개, CodeStory 1개이고 이 경로에만 기댄 suspicious 인스턴스는 <strong>django-14539(OpenHands) 1개</strong>. 이 패치는 수작업 표본에서 <code>incorrect_regression</code>으로 판정됨</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>&quot;주석을 뺀 문법이 같으면&quot; 정답 패치와 같다고 보고 건너뜀(§3.2)</td>
+<td><code>check_real_modification</code>은 두 패치가 바꾼 모든 파일의 <strong>토큰 배열</strong>을 비교하고, 같으면 중단합니다. 호출 추적에서 나온 파일로 다시 좁혀 한 번 더 비교합니다</td>
+<td><strong>구현 방식 차이(경미).</strong> 토큰 비교는 공백과 주석 차이를 무시하므로 의도에는 부합. 우리 정규화 비교로는 plausible 877개 중 27개가 정답과 같음(<code>03</code> §8)</td>
+<td><code>framework.py</code> 77–95, 556, 599</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>(서술 없음)</td>
+<td>특정 인스턴스 <code>sympy__sympy-21379</code>의 흔들림 필터 분기가 코드에 하드코딩되어 있습니다(<code>::test</code>로 끝나는 이름이 나오면 결과를 비움)</td>
+<td><strong>문서화되지 않은 예외.</strong> 영향은 한 인스턴스</td>
+<td><code>framework.py</code> 439</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 4: DeepSeek-V3와 Qwen3-235B로 같은 실험</td>
+<td>기본 모델이 <code>gpt-4o-mini-2024-07-18</code>로 함수 기본값에 박혀 있고(<code>get_response_litellm</code>), CLI에 모델 옵션이 없습니다. DeepSeek 전용 분기(요청을 n번 순차 호출, <code>max_tokens=8192</code>)는 있고 Qwen 전용 코드는 없습니다</td>
+<td><strong>저장소 그대로는 표 4를 재현할 수 없음.</strong> 결과 파일(<code>RQ2_*_deepseek100.json</code>, <code>*_qwen100.json</code>)은 공개. 사용한 모델 문자열과 설정은 코드에 남아 있지 않음</td>
+<td><code>llm.py</code> 20–66</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>온도 1, 요청당 응답 10개(§3.2.3)</td>
+<td><code>get_response</code>와 <code>get_response_litellm</code>의 <code>temperature=1</code>, <code>main_parallel</code>과 CLI <code>-n</code> 기본 10, <code>-r</code> 기본 2, <code>max_api</code> 기본 10</td>
+<td><strong>일치</strong></td>
+<td><code>llm.py</code> 11, 20; <code>framework.py</code> 532, 930, 1073–1074</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>RQ3·RQ4 수작업 분류 결과(표 7, 8)</td>
+<td><code>RQ34.csv</code>에 77행의 (도구, 인스턴스, 유형, 판정)만 있고 판정 근거와 사람 판정 기록은 없습니다</td>
+<td><strong>재검증 불가 부분.</strong> 77행 집계는 표 7, 8과 일치(<code>03</code> §5). 개별 판정은 근거 문서 없이 라벨만 있어 독립 검증이 안 됨</td>
+<td><code>RQ34.csv</code></td>
+</tr>
+</tbody>
+</table>
+<h2>3. 판정 요약</h2>
+<ul>
+<li>방법의 뼈대(대상 함수 선정, 20회 흔들림 필터, 차분 정의, 온도와 n)는 논문 서술과 코드가 맞습니다(D1, D10).</li>
+<li>결과에 영향을 줄 수 있는 차이는 D2(RQ1에서 코딩 규칙 제외가 코드 밖 수작업), D4(필터가 서술보다 느슨함), D6(타임아웃 경로)입니다. 영향 규모는 각각 LearnByInteract 7.6%가 기준 의존적, 대상 함수 10개 초과 패치 수는 알 수 없음, 1개 인스턴스입니다.</li>
+<li>표 3(비용·수리 횟수)과 표 4(다른 LLM)는 저장소 코드와 결과 파일만으로는 처음부터 재현할 수 없습니다(D5, D9). 표 4는 결과 파일에서 재계산해 일치를 확인했습니다(<code>03</code> §4).</li>
+<li>저장소에 라이선스가 없습니다. 실행하지 않았고 코드를 게시본에 넣지 않았습니다. <code>swebench*.py</code>는 SWE-bench 하네스(MIT 라이선스로 알려져 있으나 PatchDiff 저장소에서는 확인하지 않음)의 복사본입니다.</li>
+</ul>
+<h2>4. 재현 제안 (실행하지 않음, 승인 필요)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>필요 자원</th>
+<th>이 맥에서 가능한가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RQ1 일부(소수 인스턴스의 전체 개발자 테스트 실행)</td>
+<td>Docker, 인스턴스당 이미지 약 3 GB, 수 시간</td>
+<td>불가에 가까움(Docker 이미지 용량, 일부 환경은 x86 전용)</td>
+</tr>
+<tr>
+<td>RQ2 일부(수 개 인스턴스 PatchDiff 실행)</td>
+<td>OpenAI API(gpt-4o-mini, 패치당 약 0.1달러), Docker</td>
+<td>API 승인 필요</td>
+</tr>
+<tr>
+<td>수작업 77건 중 일부 독립 재판정</td>
+<td>정답 패치, 이슈, 차별 테스트(모두 공개 파일에 있음)</td>
+<td>가능(코드 실행 없이 읽기). 사람 판정이므로 사용자 결정 필요</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

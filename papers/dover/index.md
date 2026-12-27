@@ -55,7 +55,7 @@ Refuted(WW 13.9–21.2%)는 LLM이 쓴 수정 하나가 3회 중 2회 이상 성
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: DoVer (arXiv:2512.06749)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 작업: DoVer (arXiv:2512.06749)](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검증: DoVer (arXiv:2512.06749 v3)](analysis/03_analysis.md)

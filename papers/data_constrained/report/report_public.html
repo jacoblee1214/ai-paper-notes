@@ -1,0 +1,977 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Data-Constrained Scaling 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Scaling Data-Constrained Language Models (arXiv:2305.16264) 분석 리포트</h1>
+<p class="meta">Hugging Face · Harvard · Turku (Muennighoff 외) · arXiv v5 (2025-06-28) · NeurIPS 2023 구두(공식 목록 확인) · 공식 저장소 datablations(Apache-2.0)는 손실 표 노트북만 정적으로 읽음 · 분석일 2026-12-04 · 논문 라이선스 arXiv 비독점 배포(그림 게시 불가)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>논문의 적합값은 재현됩니다.</strong> 저자 공개 손실 표 182개와 Chinchilla C4 점 54개에서 R*_D=15.39, R*_N=5.31 점의 R²=0.7722, 감쇠 없음 R²=0.4452, D만 감쇠(R*_D=2.915, R²=0.7354), 식 10(δ_D=0.0105, δ_N=0.367, R²=0.7987), 부록 B 계수(0.1% 이내)가 모두 맞습니다(<code>03</code> §2.1).</li>
+<li><em><em>그러나 R</em>_D는 약 6 이상으로만 식별됩니다.</em>* 프로파일 손실이 R*_D=6–300에서 0.0160–0.0158로 평평하고, 부트스트랩 95% 구간이 6.0–8103(탐색 상한), 전역 최솟값은 (R*_D, R*_N)=(95.5, 1.7)이며 논문 점과 목적함수 차이 0.13%입니다. 표 1의 &quot;N만 감쇠&quot; 행(R²=0.4488)은 재현되지 않고 우리는 R²=0.793을 얻습니다(<code>03</code> §2.2–2.3).</li>
+<li><strong>기준선 계수를 풀면 &quot;더 작은 모델, 더 많은 에폭&quot;의 근거 부등호가 뒤집힙니다.</strong> 7모수 적합에서 R²=0.94, R*_D≈33(23–103), R*_N≈157로 R*_N&lt;R*_D가 깨지고 C=9.3e21, U=25B의 효율적 경계가 Chinchilla보다 큰 모델(비 1.12)이 됩니다. 한 점의 실측(6.3B가 8.7B보다 0.017 낮음, 시드 SD의 14배)은 논문 방향을 지지합니다(<code>03</code> §2.4, §3.4).</li>
+<li><strong>&quot;4에폭은 새 데이터와 거의 같다&quot;는 손실 +0.6%이고 시드 SD의 12배입니다.</strong> 식 5는 4에폭에서 D′/D=0.93, 실측으로 역산한 상한은 0.78–0.84입니다. &quot;16에폭에서 가치 0&quot;은 식이 말하지 않습니다: 16에폭의 한계 가치는 0.38이고 약 8%가 되는 곳은 40에폭입니다. 44에폭에서는 손실이 14에폭보다 0.5–0.7 나빠지는데 식은 악화를 모델링하지 않고 그 점을 적합에서 뺐습니다(<code>03</code> §1, §3).</li>
+<li><strong>하위 과제 표는 검정력이 약합니다.</strong> C4 4.2B 평균의 1에폭 SE가 1.7이라 6.7점 아래 차이는 보이지 않고, 8.7B 표의 6.3B 우위(+2.4점)는 CB·RTE 두 과제가 +2.1점이며, 코드 보충과 필터링의 13개+ 비교는 모두 |z|&lt;2입니다(<code>03</code> §4–5).</li>
+</ol>
+<h2>인용 판정</h2>
+<ul>
+<li>인용해도 되는 것: 4에폭 반복이 같은 계산량에서 손실을 약 0.6% 올린다는 측정, 식 5의 형태와 부록 A 유도, 부록 B의 C4 계수, 그림 1의 6.3B 대 8.7B 손실 차(한 점).</li>
+<li>단서를 붙여야 하는 것: R*_D≈15(구간 6–∞), R*_N&lt;R*_D(기준선 의존), &quot;무시할 만하다&quot;의 크기, 퍼플렉시티 필터링 효과, 코드 50% 보충.</li>
+<li>인용하면 약한 것: &quot;16에폭에서 가치 0&quot;, 절대 손실 예측(R²=0.77, 평균 오차 0.33), 4.2B 이상의 하위 과제 동등성, 로봇 등 다른 영역에 R*를 옮기는 것.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Scaling Data-Constrained Language Models (arXiv:2305.16264)</h1>
+<p>Muennighoff, Rush, Barak, Le Scao, Piktus, Tazi, Pyysalo, Wolf, Raffel (Hugging Face, Harvard, Turku). NeurIPS 2023 구두. 분석 판은 arXiv v5(2025-06-28)입니다. v1은 2023-05-25이고, v1→v5 사이 변경은 부록 W에 적혀 있습니다(V2에 α·β 감쇠 실험과 Galactica 사례, V3에 보충 전략 손실 곡선, V4에 표 1 추가, V5에 표 1의 R² 수정). 표 1의 R²는 v5에서 고쳐졌으므로 v4 이전 판에서 인용하지 않습니다.</p>
+<h2>1. 문제</h2>
+<p>Chinchilla식 스케일링 법칙은 모든 토큰이 새 데이터라고 가정합니다(§2, 식 2). 웹 텍스트가 모자라면 같은 데이터를 여러 번 보게 되는데(§1), 이때 (Return) 추가 계산의 가치가 얼마나 줄고 (Allocation) 계산을 파라미터와 에폭에 어떻게 나눠야 하는지를 400회 학습으로 묻습니다(§3). 고유 토큰 예산을 D_C, 총 토큰을 D, 반복 횟수를 R_D = D/U_D − 1로 둡니다(§3).</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>유효 데이터</td>
+<td>D′ = U_D + U_D·R*_D·(1 − e^(−R_D/R*_D))</td>
+<td>식 5, 부록 A 식 13</td>
+</tr>
+<tr>
+<td>유효 파라미터</td>
+<td>N′ = U_N + U_N·R*_N·(1 − e^(−R_N/R*_N)), U_N은 U_D에 맞는 최적 크기, R_N = N/U_N − 1</td>
+<td>식 6, 식 15</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>L = A/N′^α + B/D′^β + E</td>
+<td>식 14</td>
+</tr>
+<tr>
+<td>유도</td>
+<td>반복마다 가치가 (1−δ)배로 줄어드는 등비급수(식 8–10)를 R* = (1−δ)/δ와 (1−δ)^R ≈ e^(−R/R*)로 근사</td>
+<td>부록 A, 식 11–13</td>
+</tr>
+<tr>
+<td>기준선 계수</td>
+<td>C4의 Chinchilla 점 54개에 α=β로 묶어 적합: L = 1.87 + 521/N^0.353 + 1488/D^0.353</td>
+<td>부록 B, 식 19–20</td>
+</tr>
+<tr>
+<td>R* 적합</td>
+<td>위 계수를 고정하고 R*_D, R*_N만 L-BFGS, 로그 공간 Huber(δ=1e-3), 실행 182개. R*_D = 15.39, R*_N = 5.31</td>
+<td>식 16–17</td>
+</tr>
+</tbody>
+</table>
+<p>실험 설정: GPT-2 구조와 토크나이저, C4(부분집합)와 OSCAR, 7M–8.7B 파라미터, 최대 900B 토큰, 코사인 학습률 10배 감쇠(최대 2e-4), 드롭아웃 0.1, weight decay 0.1, Adam β2=0.999(작은 예산 두 개는 0.95)(§4, 부록 S). 평가 손실은 보류한 C4 검증 210M 토큰입니다(부록 K).</p>
+<h2>3. 주장과 근거 위치 (C1–C9)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+<th>시드</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>고정 계산량에서 최대 4에폭까지 반복해도 1에폭 대비 손실 변화가 무시할 만하다(8.7B에서 0.5%)</td>
+<td>초록, §6, 그림 4·5</td>
+<td>손실은 단일 실행(2.8B·55B 한 설정만 4시드 노트북에 있음)</td>
+<td>증가폭 0.59–0.62%(2.8B, 4.2B, 8.7B), 시드 SD의 약 12배라 통계적으로는 구분되는 작은 차이(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>반복 가치는 R*_D ≈ 15(16에폭)에서 크게 줄고, 그 이후로는 계산 추가의 가치가 0으로 간다</td>
+<td>§6, 그림 5 오른쪽, 식 5</td>
+<td>단일</td>
+<td>R*_D의 점추정은 재현되나 구간이 6~∞(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>초과 파라미터는 반복 데이터보다 더 빨리 가치를 잃는다(R*_N 5.3 &lt; R*_D 15.4). 그래서 같은 계산이면 더 작은 모델을 더 많은 에폭으로</td>
+<td>§5, 그림 1·3, 부록 A.1</td>
+<td>단일</td>
+<td>기준선 계수를 풀면 부등호가 뒤집힌다(<code>03</code> §2.4). 한 점 실측(6.3B 대 8.7B)은 지지(<code>03</code> §3.4)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>그림 1 오른쪽: 27% 작은 모델(6.3B·242B토큰)이 Chinchilla 배분(8.7B·178B)보다 손실·하위 과제가 좋다</td>
+<td>§5, 표 8</td>
+<td>각 단일</td>
+<td>손실 차 0.017은 시드 SD의 약 14배. 하위 과제 평균 차 2.4점은 CB·RTE가 대부분(<code>03</code> §4.2)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>부록 A의 유도와 근사가 맞다</td>
+<td>식 8–13</td>
+<td>-</td>
+<td>맞다. 근사 오차 0.8–1.8%, 서술 몇 곳 표기 차이(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>파이썬 코드를 데이터 예산의 50%까지 섞어도 자연어 과제가 떨어지지 않고, 유효 토큰이 2배가 된다</td>
+<td>초록, §7, 그림 6, 표 10·11</td>
+<td>5시드(4.2B)</td>
+<td>4.2B에서 어느 비율도 0%와 구분되지 않는다(</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>퍼플렉시티 필터링은 효과가 있고 중복 제거는 효과가 없다(깨끗한 C4에서)</td>
+<td>§7, 표 13·14</td>
+<td>처리 쪽 단일</td>
+<td>13개 비교 모두</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>결과는 OSCAR(더 지저분한 데이터), 중복 제거한 C4에서도 같다</td>
+<td>부록 E, I, 그림 10·15·16</td>
+<td>단일</td>
+<td>하위 과제 표 5·7에서 방향 일치, 구간 검증 못 함</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>직접 측정한 데이터로 Galactica(120B, 4.25에폭)는 과대 파라미터였다</td>
+<td>부록 G, 그림 13</td>
+<td>외삽</td>
+<td>C4 적합을 과학 코퍼스에 옮긴 것(논문 스스로 단서)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문 스스로 적은 한계 (부록 Q)</h2>
+<ul>
+<li>전체를 반복하는 경우만 다룹니다. 일부만 반복하면(Hernandez 외) 다릅니다.</li>
+<li>학습률, 드롭아웃, 옵티마이저 같은 하이퍼파라미터를 고정했습니다(&quot;returns could depend heavily on hyperparameters&quot;).</li>
+<li>텍스트·GPT 구조만 다룹니다. 초과 에폭과 초과 파라미터가 손실을 <strong>악화</strong>시키는 경우(이중 하강, 부록 D·F)는 식에서 뺐습니다: 식은 &quot;가치가 0으로 간다&quot;만 허용하고 악화는 모델링하지 않습니다.</li>
+</ul>
+<h2>5. 우리가 본 한계</h2>
+<ul>
+<li>적합은 손실 표 182개 위의 2모수 적합이고 기준선 계수(a, b, e, α)는 Chinchilla의 C4 점(그림에서 추출) 54개에서 따로 가져온 것이라 오차가 R*로 흘러듭니다(<code>03</code> §2).</li>
+<li>표 1의 R²는 0.77이고 절대 손실 오차는 평균 0.33(8%)입니다. 논문 본문은 &quot;정확히 예측한다&quot;고 서술합니다(§6). 추세(증가폭)는 맞지만 값은 아닙니다.</li>
+<li>단일 시드 실행의 손실 표에서 R<em>와 배분을 읽으므로 R</em>_D 구간이 넓습니다.</li>
+<li>하위 과제 표(표 4–14)는 4.2B 이상에서 시드 간 SE가 크고 8.7B는 단일 실행이며 필터링 처리는 단일 시드입니다.</li>
+<li>한 개의 데이터 구성(C4, OSCAR)과 한 개의 학습 설정입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 계보, 이후 논문과의 관계</h1>
+<p>표기: **[읽음]**은 이 분석에서 논문 본문(arXiv PDF)이나 공개 표로 확인한 것, **[초록]**은 arXiv 초록만 읽은 것(2026-12-03 arXiv API 조회), **[기억]**은 원문을 열어 보지 않은 것입니다. [초록]과 [기억]인 이후 문헌의 결론은 확정으로 쓰지 않습니다.</p>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>파라미터 식 L = A/N^α + B/D^β + E와 3가지 접근</td>
+<td>Hoffmann 외 2022 (Chinchilla) [읽음: 본 논문 §2, 부록 B가 인용·재적합]</td>
+<td>D를 D′, N을 N′로 바꿈(식 14)</td>
+</tr>
+<tr>
+<td>계산량 6ND, 최적 배분 식 3</td>
+<td>Kaplan 외 2020, Chinchilla [읽음: §2 각주 1]</td>
+<td>그대로</td>
+</tr>
+<tr>
+<td>기준선 계수</td>
+<td>Chinchilla의 C4 IsoFLOP 그림에서 추출한 점 54개 [읽음: 부록 B, 공개 CSV 4개]</td>
+<td>논문은 C4 계수를 직접 적합해야 했음(원 논문이 C4 계수를 주지 않음)</td>
+</tr>
+<tr>
+<td>반복 가치의 지수 감쇠</td>
+<td>새 제안. &quot;deep bootstrap&quot;(Nakkiran 외, 인용 [76])과 일치한다고 서술 [읽음: §3.1]</td>
+<td>식 5, 등비급수 유도</td>
+</tr>
+<tr>
+<td>일부 데이터만 반복하는 경우의 손실</td>
+<td>Hernandez 외 2022, arXiv:2205.10487 [초록]</td>
+<td>전체를 반복하는 쪽을 다룸. 일부 반복은 한계로 명시(부록 Q)</td>
+</tr>
+<tr>
+<td>에폭 반복</td>
+<td>Galactica(4.25에폭) [읽음: §1, 부록 G]</td>
+<td>대조군(1에폭)을 만들어 정량화</td>
+</tr>
+<tr>
+<td>필터링</td>
+<td>퍼플렉시티(KenLM, Wikipedia), 접미사 배열 중복 제거 [읽음: 부록 N]</td>
+<td>필터링을 데이터 부족 해결책으로 평가</td>
+</tr>
+<tr>
+<td>이중 하강(에폭 방향)</td>
+<td>Nakkiran 외 [읽음: 부록 D가 인용]</td>
+<td>식에서 제외하고 적합에서 해당 점을 뺌</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 계보</h2>
+<p>Kaplan(2020, 파라미터 우선 배분) → Chinchilla(2022, 파라미터와 토큰을 같은 비율로) → 이 논문(2023, 토큰이 모자란 경우에 반복 가치의 감쇠를 식에 넣음) → 이후 연구는 (a) 반복의 가치가 정칙화에 의존한다는 점과 (b) 혼합 데이터에서 반복 한도가 더 크다는 점을 건드립니다(아래 3절).</p>
+<h2>3. 이후 문헌과 이 논문의 주장 관계</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>읽은 정도</th>
+<th>이 논문 주장과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Xue 외, <em>To Repeat or Not To Repeat</em>, arXiv:2305.13230 (2023-05-22, 이 논문 v1보다 3일 앞섬)</td>
+<td>초록</td>
+<td>같은 질문. 반복은 다중 에폭 열화를 부르지만 드롭아웃이 크게 완화하고 큰 모델에서는 조심스러운 튜닝이 필요하다고 보고. 이 논문은 드롭아웃 0.1로 고정(부록 S)해 이 변수를 건드리지 않음. C1·C2의 에폭 수는 이 설정의 값임</td>
+</tr>
+<tr>
+<td>Kim 외, <em>Pre-training under infinite compute</em>, arXiv:2509.14786 (2025-09)</td>
+<td>초록</td>
+<td>&quot;에폭과 파라미터를 늘리는 기존 데이터 제약 접근은 결국 과적합한다. 정칙화를 잘 맞추면 크게 개선되고 최적 weight decay는 표준의 30배&quot;라고 보고. C2·C3의 R*는 정칙화 설정에 의존한다는 부록 Q의 단서를 직접 뒷받침. 이 논문의 법칙을 그대로 옮겨 쓰기 전에 정칙화 민감도를 봐야 하는 근거</td>
+</tr>
+<tr>
+<td>Besiroglu 외, <em>Chinchilla Scaling: A replication attempt</em>, arXiv:2404.10102 (2024-04)</td>
+<td>초록</td>
+<td>Chinchilla의 접근 3 적합이 추출 데이터에 잘 맞지 않고 구간이 비현실적으로 좁다고 보고. 이 논문의 기준선 계수(a, b, e, α)가 같은 추출 점에서 나왔으므로 같은 불확실성을 물려받음(<code>03</code> §2에서 기준선을 풀면 R*가 어떻게 바뀌는지 확인)</td>
+</tr>
+<tr>
+<td>Hernandez 외, arXiv:2205.10487 (2022-05)</td>
+<td>초록</td>
+<td>일부 데이터를 많이 반복하면(0.1%를 100번) 모델 성능이 2배 작은 모델 수준으로 떨어짐. 이 논문의 전체 반복과 직접 비교는 안 되고 부록 Q가 구분함</td>
+</tr>
+<tr>
+<td><strong>Scaling Laws for Mixture Pretraining Under Data Constraints</strong>, arXiv:2605.12715 (2026-05)</td>
+<td>초록</td>
+<td>2,000회 넘는 학습에서 &quot;혼합 학습은 단일 소스 학습보다 훨씬 많은 반복을 견뎌, 부족한 목표 데이터를 15–20번 재사용할 수 있다&quot;고 보고하고 반복 인식 혼합 법칙을 제안. 이 논문의 R*_D ≈ 15(≈16에폭)와 숫자가 비슷하지만 서로 다른 양입니다: 이 논문은 단일 소스를 전부 반복할 때 한계 가치가 e^−1로 줄어드는 지점이고, 2605는 <strong>혼합 중 목표 부분의 반복 한도</strong>입니다. 같다고 인용하면 안 됨. 혼합 비율이 바뀌면 반복 한도가 달라진다는 점이 이 논문 법칙에 없는 변수</td>
+</tr>
+<tr>
+<td><strong>How Learning Rate Decay Wastes Your Best Data in Curriculum-Based LLM Pretraining</strong>, arXiv:2511.18903 (2025-11)</td>
+<td>초록</td>
+<td>품질 오름차순 커리큘럼은 학습률 감쇠 때문에 이점을 잃는다. 이 논문은 모든 실험에 코사인 10배 감쇠를 고정(§4)하고 데이터는 에폭마다 섞으므로 순서 효과가 없음. 반복 에폭 사이에 학습률이 이미 작아져 있다는 점에서, 마지막 에폭의 가치가 감쇠 스케줄에 의존할 가능성이 있음(반복 횟수 효과와 학습률 감쇠 효과가 이 논문에서는 분리되지 않음)</td>
+</tr>
+<tr>
+<td>DCLM, FineWeb, Nemotron-CC, OLMo 2, Data Mixing Laws 등</td>
+<td>읽지 않음</td>
+<td>사전학습 데이터의 품질·혼합·반복을 다루는 같은 계열. 이 분석에서는 관계를 단정하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2305.16264 v5(2025-06-28), 50쪽(본문 9, 그림 39, 표 15). 라이선스: arXiv 비독점 배포 1.0</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>NeurIPS 2023 구두(Oral 2A Efficient Learning, 2023-12-12). OpenReview <code>j5BuTrEj35</code></td>
+</tr>
+<tr>
+<td>공식 저장소</td>
+<td><code>huggingface/datablations</code>, Apache-2.0, 별 353, 마지막 push 2025-06-28, 분석 시점 <code>main</code> 커밋 <code>13701315b163</code>. 안에 플롯·표 노트북, 평가 스크립트, 필터링 스크립트, 필터링 <code>datapaths</code>가 있음</td>
+</tr>
+<tr>
+<td>손실 표</td>
+<td>별도 CSV가 없고 <code>utils/parametric_fit.ipynb</code>(3.7 MB) 안에 <code>NAMES_TO_VAL_LOSSES</code> 딕셔너리로 실행 이름과 최종 검증 손실이 들어 있음. &quot;outliers removed&quot; 셀이 논문의 182개 적합 표본</td>
+</tr>
+<tr>
+<td>Chinchilla C4 점</td>
+<td>HF 데이터셋 <code>datablations/scripts</code>의 <code>chinchilladata/chinchilla_{1e19,1e20,6e20,1e21}_c4.csv</code> (54점, 합계 약 1.5 KB)</td>
+</tr>
+<tr>
+<td>학습 코드</td>
+<td><code>TurkuNLP/Megatron-DeepSpeed</code>(ROCm 포크), 라이선스 NOASSERTION, 별 21, 마지막 push 2023-10-23. 읽지 않음</td>
+</tr>
+<tr>
+<td>모델·데이터</td>
+<td>HF에 약 400개 모델이 있다고 README에 안내. 받지 않음</td>
+</tr>
+<tr>
+<td>학습 비용</td>
+<td>약 300만 GPU시간, LUMI AMD MI250X 최대 256장(부록 S)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검증: 식 유도, R* 재적합, 반복 가치, 보충 전략</h1>
+<p>모든 계산은 CPU에서 수 초(최대 메모리 피크 143 MB, 메모리 상한 1 GB로 감시)이고 학습·추론·모델 다운로드는 없습니다. 입력은 저자 공개 손실 표(<code>huggingface/datablations</code>의 <code>utils/parametric_fit.ipynb</code> 안 딕셔너리, 3.7 MB)와 Chinchilla C4 점 CSV 4개(합 1.5 KB)입니다. 노트북은 신뢰할 수 없는 입력이므로 실행하지 않고 손실 줄만 정규식으로 읽었습니다. 코드 위치는 6절.</p>
+<h2>1. 식 유도 검산 (<code>derivation_check.py</code>, sympy)</h2>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 13의 R→∞ 극한</td>
+<td>U(1+R*). 식 10(등비급수)의 극한 U/δ와 R* = (1−δ)/δ에서 일치(sympy)</td>
+</tr>
+<tr>
+<td>작은 R 전개</td>
+<td>D′ = U(1 + R − R²/(2R*) + …). R ≪ R<em>이면 새 데이터(U(1+R))와 같다는 서술(§3.1)이 맞고, 4에폭(R=3)은 R</em>=15.4에서 7% 낮은 D′</td>
+</tr>
+<tr>
+<td>부록 A의 예시(δ=0.25, U=1, R=4)</td>
+<td>식 10 → 3.0508, 식 13 → 3.2092, 손실항 비 1.803%. 논문 3.05, 3.21, 1.8%와 일치</td>
+</tr>
+<tr>
+<td>식 13 대 식 10의 근사 오차(손실항 D′^β 상대 오차, R∈[0,100])</td>
+<td>δ=0.06(R<em>≈15.7)에서 최대 0.76%, δ=0.16(R</em>≈5.3)에서 1.63%, δ=0.25에서 2.2%, δ=0.5에서 3.0%. R*가 클수록 근사가 좋음</td>
+</tr>
+<tr>
+<td>U_N = U_D·G²</td>
+<td>G = (A/B)^(1/(2α)) = 0.2258, G² = 0.0510. 식 17의 0.051과 일치</td>
+</tr>
+<tr>
+<td>Gopher 배분(부록 B)</td>
+<td>식 3·21에 논문 계수를 넣으면 N=69.96B, D=1.372T. 논문 70.0B, 1.37T와 일치</td>
+</tr>
+<tr>
+<td>그림 1의 두 모델 FLOPs</td>
+<td>6·6.34B·242B = 9.21e21, 6·8.67B·178B = 9.26e21. 같은 예산(9.3e21)이라는 서술과 1% 이내</td>
+</tr>
+<tr>
+<td>파라미터 수 식 23</td>
+<td>표 15의 55개 구조 중 54개가 1% 이내, 7M 한 개만 4.1%(반올림). V=50257, s=2048</td>
+</tr>
+</tbody>
+</table>
+<p><strong>서술과 어긋나는 곳 (세 가지, 모두 본문 문장이고 식·결론은 영향 없음).</strong></p>
+<ol>
+<li><strong>δ의 환산이 두 곳에서 다릅니다.</strong> 부록 A는 &quot;δ ≈ 6×10⁻² (R*_N에서는 0.19)&quot;라고 씁니다. R* = (1−δ)/δ이면 δ = 1/(1+R*)이므로 R*_D=15.39 → 0.061(일치), R*_N=5.31 → 0.158입니다. 0.19는 1/R*_N = 0.188입니다. R*_D에는 정확한 환산, R*_N에는 근사 환산이 쓰였습니다.</li>
+<li><strong>&quot;반감기&quot;는 한계 가치 기준으로 11.7에폭입니다.</strong> 반복 한 번 더의 한계 가치는 e^(−R/R*)이므로 R=R<em>에서 e^(−1)=0.37로 남고, 반으로 줄어드는 지점은 R = R</em>·ln2 → 에폭 11.7입니다. §6의 &quot;R*_D는 반복 토큰이 가치의 1/e을 <strong>잃은</strong> 지점&quot;은 틀린 서술로 보이고(잃은 쪽은 63%, 1/e이 남는 값), §3.1 쪽 &quot;반복된 UR 토큰의 평균 가치가 1−1/e&quot;가 맞습니다.</li>
+<li><strong>&quot;16에폭에서 가치가 거의 0&quot;은 식이 말하는 것이 아닙니다.</strong> 식 5에서 16에폭(R=15)의 D′/D는 0.66이고 한계 가치는 0.38입니다. 한계 가치가 약 8%가 되는 곳은 R=39(40에폭)이며 이것이 그림 1의 &quot;40에폭에서는 반복이 가치 없다&quot; 표현에 해당합니다. 상한은 어떤 에폭에서든 U(1+R*)=16.4U입니다. 표현은 논문 본문(§6)이 &quot;meaningful gains up to ~16 epochs, beyond which returns diminish extremely fast&quot;로 쓴 것이 정확합니다.</li>
+</ol>
+<p>식 5의 D′/D 값(논문 R*_D=15.39): 2에폭 0.984, 4에폭 0.931, 8에폭 0.828, 16에폭 0.661, 44에폭 0.351, 100에폭 0.164. 손실항(β=0.353제곱)으로 옮기면 4에폭은 D 항이 +2.5%, 16에폭 +15.7%, 44에폭 +44.7%.</p>
+<h2>2. R* 재적합 (<code>refit_dc.py</code>, <code>refit_dc_robust.py</code>)</h2>
+<h3>2.1 논문의 수치 재현</h3>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>우리 재계산</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>적합 표본 수</td>
+<td>182 (파서가 노트북 손실 줄에서 읽음)</td>
+<td>182 (부록 A)</td>
+</tr>
+<tr>
+<td>Chinchilla C4 점</td>
+<td>54, 재적합 a=6.2513, b=7.3004, e=0.6252, α=0.35243</td>
+<td>54, 6.2554, 7.3050, 0.6255, 0.35266 (0.1% 이내)</td>
+</tr>
+<tr>
+<td>논문 R*(15.388, 5.310)로 R² (식 14, 표 1)</td>
+<td>0.7722</td>
+<td>0.7722</td>
+</tr>
+<tr>
+<td>감쇠 없음 R²</td>
+<td>0.4452</td>
+<td>0.4452</td>
+</tr>
+<tr>
+<td>D만 감쇠: R*_D, 적합 손실, R²</td>
+<td>2.915, 0.0169, 0.7354</td>
+<td>2.9157, 0.0169, 0.7354</td>
+</tr>
+<tr>
+<td>식 10을 D·N 양쪽에: δ_D, δ_N, 손실, R²</td>
+<td>0.01048, 0.3674, 0.01548, 0.7987</td>
+<td>0.0104, 0.3676, 0.0155, 0.7988</td>
+</tr>
+<tr>
+<td>식 14의 적합 손실(논문 점에서)</td>
+<td>0.015826</td>
+<td>0.0158</td>
+</tr>
+</tbody>
+</table>
+<p>표 1의 대부분과 부록 B 계수가 재현됩니다. 아래가 달라진 것입니다.</p>
+<h3>2.2 달라진 행: N만 감쇠, 식 14의 전역 최솟값</h3>
+<ul>
+<li><strong>&quot;N만 감쇠&quot; 행은 재현되지 않습니다.</strong> 표 1은 R*_N=713, 손실 0.0241, R² 0.4488(감쇠 없음과 거의 같음)입니다. 같은 손실·같은 데이터에서 우리는 R*_N=0.74, 손실 0.01592, R²=0.793을 찾았습니다(식 14에서 D 쪽을 빼고 같은 목적함수). 즉 N만 감쇠해도 D만 감쇠(0.0169)보다, 심지어 둘 다 감쇠한 논문 점(0.0158)과 거의 같은 적합이 나옵니다. 논문 서술 &quot;D와 N을 모두 감쇠하는 것이 중요하다&quot;(표 1 아래)의 근거는 이 한 행인데 논문의 초기화 격자가 R*_N∈{0,4,…,20}이고 R*=0에서는 식이 정의되지 않으므로 나쁜 국소해로 간 것으로 보입니다(추정).</li>
+<li><strong>식 14의 전역 최솟값은 논문 점이 아닙니다.</strong> (R*_D, R*_N) = (95.5, 1.71), 적합 손실 0.015805, R² 0.791이고 논문 점의 손실은 0.015826으로 목적함수 차이는 0.13%입니다. 논문 점이 국소해이거나 거의 동점입니다. 중요한 것은 이 두 점이 사실상 구분되지 않는다는 점입니다(2.3).</li>
+</ul>
+<h3>2.3 R<em>는 두 모수의 골짜기로 식별되고 R</em>_D 구간이 매우 넓다</h3>
+<p>R*_D를 고정하고 R*_N을 다시 맞춘 적합 손실(프로파일, 그림 <code>own_rstar_landscape.png</code>):</p>
+<table>
+<thead>
+<tr>
+<th>R*_D</th>
+<th>2</th>
+<th>4</th>
+<th>6</th>
+<th>8</th>
+<th>12</th>
+<th>15.4</th>
+<th>30</th>
+<th>100</th>
+<th>300</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>손실</td>
+<td>0.01723</td>
+<td>0.01632</td>
+<td>0.01607</td>
+<td>0.01596</td>
+<td>0.01585</td>
+<td>0.01583</td>
+<td>0.01582</td>
+<td>0.01581</td>
+<td>0.01584</td>
+</tr>
+</tbody>
+</table>
+<p>R*_D가 6을 넘으면 손실이 0.0160에서 0.0158 사이로 거의 평평합니다. 최솟값에서 +1e-4 이내의 영역은 R*_D∈[11.9, ≥1000], R*_N∈[0.77, 6.5]이고 한 골짜기를 이룹니다(큰 R*_D와 작은 R*_N이 함께 움직임).</p>
+<p><img src="figures/own_rstar_landscape.png" alt="own_rstar_landscape.png" /></p>
+<p>부트스트랩(300회, 계수는 고정하고 R*만 다시 적합, 상한 e⁹=8103; <code>own_rstar_bootstrap.png</code>):</p>
+<table>
+<thead>
+<tr>
+<th>재표본 단위</th>
+<th>R*_D 95% 구간(중앙값)</th>
+<th>R*_D &gt; 100인 비율</th>
+<th>R*_N 95% 구간(중앙값)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>실행 182개</td>
+<td>6.0 – 8103 (18.7)</td>
+<td>30%</td>
+<td>0.26 – 18.6 (3.1)</td>
+</tr>
+<tr>
+<td>(모델 크기, 고유 토큰) 묶음</td>
+<td>4.3 – 8103 (61)</td>
+<td>45%</td>
+<td>0.007 – 32 (2.1)</td>
+</tr>
+<tr>
+<td>실행 + Chinchilla 점 54개도 재표본</td>
+<td>6.4 – 8103 (23)</td>
+<td>36%</td>
+<td>0.25 – 14.6 (2.7)</td>
+</tr>
+</tbody>
+</table>
+<p>→ 논문의 &quot;R*_D ≈ 15.4, 16에폭&quot; 점추정은 재현되지만, 데이터에서 식별되는 것은 &quot;R*_D가 대략 6 이상&quot;까지입니다. 따라서 &quot;R*_D≈15&quot;와 &quot;반감기 16에폭&quot;을 구간 없이 인용하면 안 됩니다. 이 구간은 고정한 계수(a, b, e, α)의 불확실성만 더하면 넓어지고(셋째 줄도 하한 6.4) 계수를 풀면 달라집니다(2.4).</p>
+<p><img src="figures/own_rstar_bootstrap.png" alt="own_rstar_bootstrap.png" /></p>
+<h3>2.4 기준선 계수를 풀면 결론이 달라지는 부분</h3>
+<p>a, b, e, α(=β)도 자유롭게 둔 7모수 적합: 적합 손실 0.00696(논문의 0.0158보다 절반 이하), R² 0.940, 평균 절대 오차 0.147(논문 계수일 때 0.332)입니다. 값은 α=0.403, A=e^7.07≈1170, B=e^8.79≈6560, E=2.1, <em><em>R</em>_D=33(부트스트랩 120회 95% 23–103), R</em>_N=157(95% 18–≥8103)**입니다.</p>
+<ul>
+<li>기준선을 풀어도 R*_D는 크게 변하지 않고(15→33) 구간이 훨씬 좁아집니다. R²도 0.77→0.94로 올라갑니다. 논문이 기준선을 Chinchilla의 C4 점에서 가져온 것이 적합의 병목입니다.</li>
+<li>그러나 <em><em>R</em>_N ≫ R</em>_D가 됩니다(157 대 33).** 논문 C3(&quot;초과 파라미터가 더 빨리 가치를 잃는다&quot;)의 근거는 R*_N(5.3) &lt; R*_D(15.4)이고, 부록 A.1의 효율적 경계(더 작은 모델, 더 많은 에폭)도 이 부등호에서 나옵니다. 풀어 낸 7모수 법칙으로 C=9.3e21, U=25B의 효율적 경계를 구하면 N=5.19B, 12에폭이고 같은 계수의 Chinchilla 최적(4.62B)보다 <strong>더 큽니다</strong>(비 1.12). 논문 계수로는 6.81B(Chinchilla 8.89B의 0.77배, 9.1에폭). 이 방향은 기준선 가정에 의존합니다. 직접 측정은 3.4절에서 봅니다.</li>
+</ul>
+<h3>2.5 절대 오차, 구간별 편향, 홀드아웃</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 계수의 182점 RMSE / 평균 절대 오차 / 평균 편향</td>
+<td>0.471 / 0.332(상대 8.3%) / −0.212 (예측이 실측보다 낮음)</td>
+</tr>
+<tr>
+<td>편향, 에폭 구간별</td>
+<td>1–1.5에폭(n=29) −0.52, 1.5–4.5(29) −0.44, 4.5–10(22) −0.22, 10–31(31) +0.03, 31–101(28) +0.02, &gt;101(40) −0.17</td>
+</tr>
+<tr>
+<td>2B 초과 모델 36개</td>
+<td>평균 절대 오차 0.188, 편향 −0.185</td>
+</tr>
+</tbody>
+</table>
+<p>한 에폭짜리(반복이 없는) 점에서도 예측이 0.5나 낮습니다. 즉 오차의 상당 부분은 반복 모델이 아니라 Chinchilla형 기준선 자체가 이 모델·검증 세트의 절대 수준을 못 맞추는 것입니다(저자도 README에 &quot;실제 손실 값은 쓸모없고 추세만 쓰라&quot;고 적음). 따라서 이 법칙은 <strong>같은 설정 안에서 서로 다른 구성의 차이</strong>를 보는 데에만 쓸 수 있고 절대 손실을 예측하는 데는 쓸 수 없습니다.</p>
+<p>홀드아웃(범주를 빼고 R*를 다시 적합한 뒤 빠진 것을 예측; 평균 절대 오차):</p>
+<table>
+<thead>
+<tr>
+<th>뺀 것</th>
+<th>n</th>
+<th>홀드아웃</th>
+<th>표본 내</th>
+<th>다시 맞춘 R*_D, R*_N</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>고유 토큰 ≤0.4B</td>
+<td>102</td>
+<td>0.649</td>
+<td>0.397</td>
+<td>63.8, 0.007</td>
+</tr>
+<tr>
+<td>고유 토큰 1.5B</td>
+<td>25</td>
+<td>0.316</td>
+<td>0.284</td>
+<td>17.1, 5.1</td>
+</tr>
+<tr>
+<td>고유 토큰 ≥4B(대규모 IsoFLOP 계열)</td>
+<td>54</td>
+<td>0.253</td>
+<td>0.231</td>
+<td>13.7, 5.9</td>
+</tr>
+<tr>
+<td>2B 초과 모델</td>
+<td>36</td>
+<td>0.230</td>
+<td>0.188</td>
+<td>12.3, 6.8</td>
+</tr>
+</tbody>
+</table>
+<p>작은 데이터 예산(≤0.4B)을 빼면 R<em>가 크게 달라지고(R</em>_D 64, R*_N→0) 예측도 가장 나빠집니다. 로봇처럼 작은 데이터에 옮길 때 가장 문제되는 구간입니다. 반대로 대규모 계열만으로 적합하면 R*_D=1.1, R*_N→하한(MAE 0.151)이 나와 점이 54개뿐인 한 계열에서는 두 모수가 식별되지 않습니다.</p>
+<h2>3. Return: 4에폭과 16에폭 주장</h2>
+<h3>3.1 시드 잡음과 1→4에폭 차이 (<code>refit_dc_robust.py</code>)</h3>
+<p>노트북에 2.8B/55B 설정의 같은 구성 4시드가 7개 데이터 예산에 있습니다(1에폭 55B부터 4B까지). 시드 간 SD는 0.00085–0.0019, 합동 SD 0.00125입니다(4시드, 예산 7개).</p>
+<table>
+<thead>
+<tr>
+<th>모델(총 토큰)</th>
+<th>1에폭 손실</th>
+<th>4에폭 손실</th>
+<th>차이(%)</th>
+<th>합동 SD의 배수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.8B (55B)</td>
+<td>2.5741</td>
+<td>2.5894</td>
+<td>+0.0153 (0.59%)</td>
+<td>12.3</td>
+</tr>
+<tr>
+<td>4.2B (84B)</td>
+<td>2.4565</td>
+<td>2.4714</td>
+<td>+0.0148 (0.60%)</td>
+<td>11.9</td>
+</tr>
+<tr>
+<td>8.7B (178B)</td>
+<td>2.3367</td>
+<td>2.3512</td>
+<td>+0.0144 (0.62%)</td>
+<td>11.6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문은 8.7B에서 0.5%라고 쓰고(§6) 공개 표로는 0.62%입니다(보고된 소수 한 자리 정도의 반올림 차이로 보임, 표의 최종 손실이 이 값입니다).</li>
+<li>해석: &quot;무시할 만하다&quot;는 **크기가 작다(0.6%)**는 뜻이지 시드 잡음 안이라는 뜻이 아닙니다. 합동 SD의 12배로 구분됩니다. 단, 이 SD는 2.8B/55B 한 설정에서만 측정했고 4.2B와 8.7B에는 빌려 쓴 값이며, 4.2B와 8.7B 손실 표는 단일 시드입니다.</li>
+<li>4에폭의 손실 증가 0.6%는 D 쪽 유효 토큰으로 환산하면 대략 16–22% 손실(3.3절 상한), 법칙으로는 7%(식 5)입니다. 같은 현상이 &quot;0.6%&quot;로도 &quot;토큰 16% 손실&quot;로도 보입니다. 로그-로그 스케일링에서 β=0.35가 작아 손실 퍼센트가 토큰 비율을 크게 압축합니다.</li>
+</ul>
+<h3>3.2 반복 가치 법칙이 손실 증가를 맞히는가 (그림 <code>own_loss_increase.png</code>)</h3>
+<p>같은 N과 총 토큰에서 고유 토큰만 줄였을 때(세 계열, 17점) 1에폭 대비 손실 증가의 실측과 예측의 RMSE:</p>
+<table>
+<thead>
+<tr>
+<th>법칙</th>
+<th>RMSE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 (R*_D 15.4, R*_N 5.3)</td>
+<td><strong>0.0122</strong></td>
+</tr>
+<tr>
+<td>전역 최솟값 (95.5, 1.7)</td>
+<td>0.0289</td>
+</tr>
+<tr>
+<td>기준선 자유 7모수</td>
+<td>0.0371</td>
+</tr>
+</tbody>
+</table>
+<p>4에폭 점: 실측 0.0153, 0.0148, 0.0144, 논문 법칙 0.0228, 0.0200, 0.0151(2.8B와 4.2B에서 35–49% 과대, 8.7B는 일치). 14에폭: 실측 0.122, 논문 0.118(2.8B), 실측 0.115, 논문 0.076(8.7B). <strong>논문이 고른 쌍(15.4, 5.3)이 증가폭에는 가장 잘 맞습니다</strong>(이 점들은 적합 표본에 들어 있어 표본 내 비교입니다). 2.3절에서 구분되지 않던 두 점이 이 추세에는 구분되는 셈입니다. 증가폭이 바로 인용되는 양이므로 이 점은 논문에 유리한 근거입니다.</p>
+<p><img src="figures/own_loss_increase.png" alt="own_loss_increase.png" /></p>
+<h3>3.3 실측 유효 데이터의 상한 (그림 <code>own_effective_data.png</code>)</h3>
+<p>N과 D를 고정하고 U만 바꾼 세 계열에서, 손실 차이를 모두 D 쪽에서 왔다고 놓고(N쪽 항 불변 가정, B와 β는 논문 값) L(U) − L(U_max) = B(D′^−β − D^−β)를 풀어 D′/D를 구했습니다. 이것은 <strong>데이터 가치 손실의 상한</strong>입니다(식 14에서는 U가 줄면 U_N도 줄어 N 쪽 항도 변하므로).</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>4에폭</th>
+<th>7에폭</th>
+<th>13.7–14에폭</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.8B/55B</td>
+<td>0.84</td>
+<td>0.67(6.1에폭)</td>
+<td>0.31</td>
+</tr>
+<tr>
+<td>4.2B/84B</td>
+<td>0.82</td>
+<td>0.44</td>
+<td>-</td>
+</tr>
+<tr>
+<td>8.7B/178B</td>
+<td>0.78</td>
+<td>0.53</td>
+<td>0.22</td>
+</tr>
+</tbody>
+</table>
+<p>식 5(R*=15.4)는 4에폭 0.93, 7에폭 0.85, 14에폭 0.70입니다. 상한이 법칙보다 훨씬 낮지만(N쪽 몫을 합친 증가폭은 3.2절에서 법칙이 맞힘) B를 2배로 두면 4에폭 0.88–0.92가 되는 등 B에 민감합니다. 이 절은 &quot;4에폭 ≈ 새 데이터&quot;가 D′/D 기준으로는 1.00이 아니라 0.8–0.9(법칙 0.93)라는 정도만 말해 줍니다.</p>
+<p><img src="figures/own_effective_data.png" alt="own_effective_data.png" /></p>
+<h3>3.4 그림 1 오른쪽: 6.3B와 8.7B (Allocation의 직접 근거)</h3>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>법칙 예측 손실</th>
+<th>Chinchilla형(감쇠 없음) 예측</th>
+<th>실측(그림 1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6.34B, 242B토큰, U=25B</td>
+<td>2.2256</td>
+<td>2.1949</td>
+<td>2.359</td>
+</tr>
+<tr>
+<td>8.67B, 178B토큰, U=25B</td>
+<td>2.2270</td>
+<td>2.1924</td>
+<td>2.376</td>
+</tr>
+<tr>
+<td>차(8.67B − 6.34B)</td>
+<td>+0.0013</td>
+<td>−0.0026</td>
+<td>+0.017</td>
+</tr>
+</tbody>
+</table>
+<p>감쇠를 무시한 Chinchilla는 큰 모델이 낫다고 예측하고(부호 반대), 논문 법칙은 방향은 맞지만 크기를 1/13로 과소 예측합니다. 실측 차 0.017은 합동 시드 SD의 약 14배(단일 실행씩)로 이 한 점에서는 &quot;더 작은 모델이 낫다&quot;가 지지됩니다. 이 단일 비교는 부록 A.1의 일반 주장(R*_N &lt; R*_D)이 아니라 한 예산(C=9.3e21)·한 고유 예산(25B)에서의 결과이며, 이 점은 적합에 쓰이지 않았습니다(6.34B 모델은 182개 표본에 없음).</p>
+<h3>3.5 적합에서 뺀 점: &quot;가치가 0으로 간다&quot;의 바깥</h3>
+<p>노트북의 &quot;outliers removed&quot; 셀에서 주석 처리된 실행이 48개이고(논문 부록 A·F는 &quot;초과 에폭·파라미터가 해가 되는 점을 뺐다&quot;고 서술), 이 중 47개에서 실측 손실이 논문 법칙의 예측보다 0.1 이상 높고 25개는 0.5 이상 높습니다(대부분 100M 토큰에서 1B 이상 모델이 발산한 점, 손실 10–11). 큰 세 계열에서 빠진 점:</p>
+<table>
+<thead>
+<tr>
+<th>실행</th>
+<th>에폭</th>
+<th>실측</th>
+<th>법칙</th>
+<th>법칙 − 실측</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.8B, U=1.25B(55B토큰)</td>
+<td>44</td>
+<td>3.423</td>
+<td>2.701</td>
+<td>−0.72</td>
+</tr>
+<tr>
+<td>4.2B, U=6B(84B토큰)</td>
+<td>14</td>
+<td>2.639</td>
+<td>2.391</td>
+<td>−0.25</td>
+</tr>
+<tr>
+<td>4.2B, U=1.9B</td>
+<td>44</td>
+<td>3.277</td>
+<td>2.587</td>
+<td>−0.69</td>
+</tr>
+<tr>
+<td>8.7B, U=4B(178B토큰)</td>
+<td>44.5</td>
+<td>3.131</td>
+<td>2.421</td>
+<td>−0.71</td>
+</tr>
+</tbody>
+</table>
+<p>즉 세 계열 모두 44에폭에서는 손실이 14에폭보다 0.5–0.7 <strong>나빠집니다</strong>(2.8B: 14에폭 2.696 → 44에폭 3.423). 식 14는 &quot;반복 가치가 0으로 간다&quot;만 허용하고 악화는 허용하지 않으므로(부록 F, §6 &quot;44에폭은 과소 예측&quot;), 법칙이 말하는 &quot;가치 소멸&quot;과 데이터가 보인 &quot;가치 음수(손실 증가)&quot; 사이에는 간격이 있습니다. 이 점들을 빼고 적합했기 때문에 R*_D가 큰 에폭 쪽 정보를 거의 못 받습니다. 4.2B에서는 14에폭에서 이미 법칙이 0.25 낙관적입니다. 정칙화(드롭아웃, weight decay)를 조정하면 줄어들 수 있다는 것이 논문의 가설입니다(부록 F)이고 이후 연구(<code>02</code> 3절)가 방향을 지지하지만 이 논문에서는 확인되지 않았습니다.</p>
+<h2>4. 하위 과제 표 재계산 (<code>downstream_recompute.py</code>)</h2>
+<p>표의 &quot;mean/std. err. across five models&quot;의 ±를 표준오차(SE)로 읽고 z를 냈습니다. 표준편차라면 SE=SD/√5이므로 z는 √5배 커집니다(JSON에 <code>z_if_SD</code>로 함께 저장).</p>
+<h3>4.1 반복 에폭 (표 4–7)</h3>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>1에폭 평균 ± SE</th>
+<th>구분되는 첫 에폭(Holm, SE 읽기)</th>
+<th>80% 검정력의 최소 검출 차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4 2.8B/55B</td>
+<td>20.9 ± 0.4</td>
+<td>7에폭(−1.2, z −2.7)</td>
+<td>1.6점</td>
+</tr>
+<tr>
+<td>C4 4.2B/84B</td>
+<td>22.1 ± 1.7</td>
+<td>44에폭(−6.9, z −3.5)</td>
+<td><strong>6.7점</strong></td>
+</tr>
+<tr>
+<td>OSCAR 2.8B</td>
+<td>19.4 ± 0.5</td>
+<td>14에폭(−2.6, z −3.7)</td>
+<td>2.0점</td>
+</tr>
+<tr>
+<td>OSCAR 4.2B</td>
+<td>21.2 ± 0.2</td>
+<td>14에폭(−2.5, z −4.6)</td>
+<td>0.8점</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>2.8B에서는 4에폭(−0.3, z −0.7)까지 1에폭과 구분되지 않고 7에폭부터 구분됩니다. 4.2B C4는 1에폭 SE가 1.7(HellaSwag 27.8±4.8, SciQ 84.6±3.9, 한 시드 이상치로 보임)이라 6.7점 아래 차이는 보이지 않습니다. <strong>4.2B C4의 하위 과제는 4에폭 주장의 근거로 약합니다</strong>(근거는 3.1의 손실입니다).</li>
+</ul>
+<h3>4.2 표 8: 8.7B 단일 시드, 6.3B 모델의 우위</h3>
+<ul>
+<li>표 8의 19개 과제 평균을 다시 계산하니 9개 열 모두 보고값과 0.05 이내로 일치합니다.</li>
+<li>6.3B(U=25B, 9.7에폭) 25.9 대 8.7B(U=25B, 7에폭) 23.5로 +2.4점이지만 <strong>CB(56문항)가 +1.53점, RTE(277문항)가 +0.54점</strong>이고 두 과제를 빼면 +0.32점입니다(17과제 평균 28.1 대 27.8).</li>
+<li>8.7B 열의 평균 23.5(7에폭)가 26.8(4에폭), 26.1(5에폭)보다 낮은 것도 같은 이유입니다. CB가 −22.8(다른 열에서는 −15.2에서 +17.9 사이를 오감), RTE가 −2.6(다른 열 8.7–15.9인 앞쪽과 대비). CB와 RTE를 뺀 17과제 평균은 1–7에폭에서 27.4–28.4로 평평하고 14에폭 25.9, 44에폭 19.6.</li>
+<li>문항 수로만 본 이항 표본 오차는 1에폭 8.7B 기준 과제당 CB 9.7점, COPA 7.3점, RTE 6.0점이고 19과제 평균에는 0.78점(CB가 분산의 43%). 이 표본 오차만 보면 2.4점은 약 3σ지만, 차이의 대부분이 문항 수가 적고 변동이 큰 두 과제(CB, RTE)에서 나오고 나머지 17과제에서는 0.3점입니다.</li>
+</ul>
+<p>→ 그림 1의 &quot;하위 과제도 더 좋다&quot;는 근거로 표 8만 쓰기는 어렵습니다. 손실 차 0.017(시드 SD의 14배)이 근거입니다.</p>
+<h2>5. 보충 전략: 코드, 필터링 (그림 <code>own_downstream.png</code>)</h2>
+<h3>5.1 코드 (표 10, 11)</h3>
+<p>4.2B(5시드, ±를 SE로 읽음): 0% 22.1±1.7, 10% 23.7, 20% 22.0, 30% 23.1, 40% 23.5, 50% 23.8±0.5, 60% 22.8, 70% 22.0, 80% 20.8, 90% 19.3±0.3. 0%와의 차이의 z는 50%에서 +0.96, 90%에서 −1.62, <strong>Holm 후 구분되는 비율은 없습니다</strong>. bAbI를 뺀 평균(<code>Average (no bAbI)</code>)은 0% 23.4±1.8, 50% 23.8±0.5(z +0.21), 90% 19.1±0.4(z −2.33). bAbI는 0점(C4에 코드가 없어 0.0±0.0)에서 12.5–24.6점으로 오르고(상태 추적) 이것이 전체 평균 상승분의 대부분입니다.</p>
+<p>→ &quot;50%까지 코드로 채워도 자연어 과제가 떨어지지 않는다&quot;는 구분되지 않는다는 뜻이지 같다는 증명이 아닙니다(최소 검출 차가 큼). &quot;코드로 유효 토큰이 2배가 된다&quot;(50% 코드 = 100% C4)는 이 4.2B 평균이 같다는 비구분에서 나온 서술입니다.</p>
+<p>2.8B C4(표 11, SE는 0% 열만 있어 같은 SE를 쓴 근사): 50%에서 평균 −1.0(z≈−1.8), bAbI 제외 −1.9(z≈−2.7). 즉 <strong>2.8B에서는 50%에서 자연어 과제가 떨어지는 방향의 신호</strong>가 있어 &quot;50%까지 괜찮다&quot;가 모델 크기에 의존할 수 있습니다. OSCAR 2.8B는 코드를 넣으면 0% 대비 −0.4에서 −1.6.</p>
+<h3>5.2 필터링 (표 13, 14)</h3>
+<p>처리 쪽이 단일 시드라 기준선(5시드)의 SE로부터 한 실행의 SD = SE·√5를 추정해 단일 실행 대 5시드 평균의 z를 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이(점)</th>
+<th>z (SE 읽기)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4 2.8B 퍼플렉시티 상위 25% / 50%</td>
+<td>+0.1 / +0.4</td>
+<td>0.10 / 0.41</td>
+</tr>
+<tr>
+<td>C4 4.2B 상위 25% / 50% / 25–75%</td>
+<td>+3.1 / +2.5 / +1.8</td>
+<td>0.90 / 0.73 / 0.52</td>
+</tr>
+<tr>
+<td>OSCAR 2.8B / 4.2B 상위 25%</td>
+<td>+0.7 / +1.9</td>
+<td>0.57 / 1.55</td>
+</tr>
+<tr>
+<td>C4 2.8B / 4.2B 중복 제거</td>
+<td>−1.8 / −1.7</td>
+<td>−1.84 / −0.50</td>
+</tr>
+<tr>
+<td>OSCAR 2.8B / 4.2B 중복 제거(확장)</td>
+<td>+1.8 / +1.4</td>
+<td>1.47 / 1.14</td>
+</tr>
+<tr>
+<td>OSCAR ROOTS 2.8B / 4.2B</td>
+<td>−0.3 / +0.6</td>
+<td>−0.24 / 0.49</td>
+</tr>
+</tbody>
+</table>
+<p>13개 비교 모두 |z|&lt;2입니다. 퍼플렉시티 필터 7개의 부호는 모두 양(평균 +1.5)이지만 같은 기준선을 여러 번 쓰므로 독립이 아닙니다. 부호 검정을 독립으로 계산하면 p≈0.016이나 근거로 쓰기 어렵습니다. &quot;퍼플렉시티 필터링은 효과적이고 중복 제거는 효과 없다&quot;(§7)는 방향은 맞지만 이 표로는 통계적으로 확정되지 않습니다. 표 간 사소한 불일치: 표 6의 4.2B C4 1에폭 22.1±1.7이 표 13의 <code>All</code> 22.2±1.4와, 표 7의 OSCAR 21.2±0.2가 표 13의 21.4±0.5와 다릅니다.</p>
+<p><img src="figures/own_downstream.png" alt="own_downstream.png" /></p>
+<h2>6. 재실행</h2>
+<p>저장소 루트에서(입력은 <code>data/</code>에 있어야 함. README의 받는 명령 참고):</p>
+<pre><code class="language-bash">export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python3 -I analysis/refit_dc.py          # 79 MB, 약 8초
+python3 -I analysis/refit_dc_robust.py   # 58 MB, 약 12초
+python3 -I analysis/downstream_recompute.py        # 13 MB
+python3 -I analysis/derivation_check.py   # 11 MB
+python3 -I analysis/make_figures.py       # 143 MB
+python3 -m pytest analysis/ -q            # 8개 통과
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>파일</th>
+<th>역할</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dc_law.py</code></td>
+<td>식 13, 10, 14, 15, 3, 21의 최소 구현 (numpy)</td>
+</tr>
+<tr>
+<td><code>test_dc_law.py</code></td>
+<td>극한·환산·README 값 일치 8개 테스트</td>
+</tr>
+<tr>
+<td><code>refit_dc.py</code>, <code>refit_dc_results.json</code></td>
+<td>182개 손실 표 파싱, 표 1 재현, 부트스트랩, 홀드아웃</td>
+</tr>
+<tr>
+<td><code>runs_182.csv</code></td>
+<td>파싱한 182개 (이름, 파라미터, 총 토큰, 고유 토큰, 손실). 저자 공개 노트북에서 추출(Apache-2.0)</td>
+</tr>
+<tr>
+<td><code>refit_dc_robust.py</code>, <code>refit_dc_robust_results.json</code></td>
+<td>지형, 7모수 적합, 시드, 증가폭, 유효 데이터 상한</td>
+</tr>
+<tr>
+<td><code>downstream_recompute.py</code>, <code>downstream_recompute_results.json</code></td>
+<td>표 4–14 재계산, z, Holm</td>
+</tr>
+<tr>
+<td><code>derivation_check.py</code>, <code>derivation_check_results.json</code></td>
+<td>부록 A 유도, 파라미터 수, FLOPs</td>
+</tr>
+<tr>
+<td><code>make_figures.py</code></td>
+<td><code>report/figures/own_*.png</code> 5장</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 이 분석의 한계</h2>
+<ul>
+<li>Huber δ=1e-3 로그 손실은 사실상 L1이라 SE를 주지 않습니다. 부트스트랩 구간은 모델 오지정(기준선 오프셋)을 담지 못합니다.</li>
+<li>우리는 182개 표본만 썼습니다. 논문 부록 F는 식 22(α·β 감쇠)를 이상치를 포함한 296개로 적합했다고 쓰는데 그 적합은 재현하지 않았습니다.</li>
+<li>시드 SD는 2.8B/55B 한 설정(4시드)에서만 얻었습니다.</li>
+<li>표 4–14의 ±가 SE인지 SD인지 논문이 &quot;std. err.&quot;이라고만 적어, z는 두 경우를 함께 저장했습니다.</li>
+<li>모델·평가 결과 파일(문항 단위)은 받지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 저장소 대조 (D1–D8)</h1>
+<p>대상: <code>huggingface/datablations</code>(Apache-2.0, 분석 시점 <code>main</code> 커밋 <code>13701315b163</code>, 마지막 push 2025-06-28). 학습 코드는 별도 포크(<code>TurkuNLP/Megatron-DeepSpeed</code>, 읽지 않음)이고 이 저장소에는 손실 표·적합·플롯 노트북, 평가·필터링 스크립트, README가 있습니다. 코드는 <strong>실행하지 않고</strong> 정적으로만 읽었습니다. 읽은 범위는 README 전체와 <code>utils/parametric_fit.ipynb</code>(3.7 MB, 셀 114개 중 데이터·적합·R²·민감도 셀)이고, 플롯 노트북(<code>plotstables/</code>)과 평가·필터링 스크립트는 읽지 않았습니다. 클론은 하지 않고 <code>gh api</code>로 필요한 파일만 받았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 14·16: 로그 공간 Huber(δ=1e-3) 합, a·b·e·α 고정</td>
+<td><code>loss()</code>가 <code>logsumexp</code>로 같은 식을 구현하고 <code>huber_loss(delta=1e-3, reduction='none').sum()</code></td>
+<td>일치. 우리 재구현이 논문 계수에서 같은 손실 0.015826, R² 0.7722를 냄</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>부록 A: &quot;L-BFGS, R*_N, R*_D를 {0, 4, …, 20}의 격자에서 초기화&quot;</td>
+<td><code>np.linspace(0, 20, 4)</code>로 {0, 6.67, 13.3, 20}에서 시작. torch LBFGS(lr 0.1, history 10, max_iter 20, strong-Wolfe) 50번 호출. R*=0에서는 <code>exp(−R/R*)</code>가 정의되지 않으며 양수 제약이 없음</td>
+<td>서술과 다른 초기점이고 R*=0 시작은 낭비되거나 수치 오류. 표 1의 &quot;N만 감쇠&quot; 행(R*_N=713, R²=0.4488)이 우리 재계산(R*_N=0.74, R²=0.793)과 다른 원인으로 의심(<code>03</code> §2.2). 확정은 못 함(코드를 실행하지 않음)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>부록 A: &quot;182개로 적합, 이상치(초과 에폭·파라미터가 해가 되는 점) 제외&quot;</td>
+<td>&quot;outliers removed&quot; 셀이 182개를 쓰고(<code>Samples: 182</code> 출력) 다른 실행 48개(주석 처리)를 뺀다. 그런데 이중 하강 주석이 달린 5개 중 <code>14m20b100m</code>, <code>44m20b100m</code>, <code>146m14b100m</code>, <code>83m20b100m</code>은 활성 상태로 남아 있다(<code>146m14b100mdedup</code>은 dedup이라 어차피 제외)</td>
+<td>부록 D는 &quot;이런 예를 대부분 제거&quot;라고 쓰므로 &quot;일부 남음&quot;이 정확. 영향은 100M 토큰 예산 4점에 한정</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>식 15: U_N = min{(U_D·G)^(β/α)·G, N}, R_N = N/U_N − 1, R_D = D/U_D − 1</td>
+<td><code>optimal_N(D_to_C(ut))</code>가 같은 식(G=(αA/βB)^(1/(α+β))), <code>max(…, 0)</code> 처리</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>식 17 상수(521, 1488, 1.87, 5.3, 15.4)와 README의 <code>scaling_law</code></td>
+<td>README의 함수와 값(2.2256440889984477, 2.2269634075087867)이 우리 <code>dc_law.loss</code>와 소수 14자리까지 일치</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 1의 R²(v5에서 수정)</td>
+<td><code>sklearn.metrics.r2_score</code>(원 손실 대 예측). 감쇠 없음 0.4451684, 식 14 0.7722046 출력</td>
+<td>우리 재계산과 일치. 감사의 글이 R² 계산 버그 지적을 언급(v5)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>부록 B: α=β 묶음, 54점, 격자 초기화</td>
+<td>셀 6·7이 같은 방식. 데이터는 HF 데이터셋 <code>datablations/scripts</code>의 CSV 4개를 <code>wget</code>으로 받음</td>
+<td>우리가 받은 CSV로 계수가 0.1% 이내 재현. 점 54개</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>시드</td>
+<td>시드 표기는 2.8B·55B의 7개 예산에 4시드(<code>…c4seed1–4</code>)가 있는 노트북 첫 셀뿐이고, 적합 셀은 시드 평균이 아니라 시드 없는 단일 값(<code>&quot;2b855b11b&quot;: 2.598793</code> 등)을 쓴다</td>
+<td>논문 본문은 손실 표의 시드 수를 밝히지 않음. 적합 입력이 단일 실행임을 코드로 확인</td>
+</tr>
+</tbody>
+</table>
+<p><strong>읽지 않은 것:</strong> Megatron-DeepSpeed 포크(학습 코드, 하이퍼파라미터 파일), 필터링·중복 제거 스크립트, 평가 스크립트, <code>plotstables/</code>의 그림 생성 노트북. 이 항목은 아직 읽지 않았습니다. 논문의 학습 비용(300만 GPU시간)과 모델(HF 약 400개)은 확인하지 않았습니다.</p>
+</section></body></html>

@@ -63,7 +63,7 @@ GPT-4V 38.7 [31.2, 46.7], Gemini 40.7 [33.1, 48.7]이고 둘의 차이는 p=0.81
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: Eyes Wide Shut? (arXiv:2401.06209)](analysis/01_paper_analysis.md)
 - [02 계보와 관계: Eyes Wide Shut? (arXiv:2401.06209)](analysis/02_prior_work.md)
 - [03 검증: 표 재계산, 통계, 토이 (arXiv:2401.06209)](analysis/03_analysis.md)

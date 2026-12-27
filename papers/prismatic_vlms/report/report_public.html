@@ -1,0 +1,1124 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Prismatic VLMs 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Prismatic VLMs (arXiv:2402.07865) 분석 리포트</h1>
+<p class="meta">Prismatic VLMs: Investigating the Design Space of Visually-Conditioned Language Models · arXiv:2402.07865 v2 (2024-05-30) · ICML 2024 포스터 (icml.cc 공식 목록, PMLR v235) · 공식 코드 있음 (TRI-ML/prismatic-vlms, vlm-evaluation, MIT) · 분석일 2026-11-26 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 2–4는 내부적으로 일치합니다.</strong> 반복 행 전부 일치하고 그림 6, 7 라벨도 표와 맞습니다 (<code>03</code> C1).</li>
+<li><strong>효과가 큰 축은 믿을 만하고 작은 축은 단일 실행의 변동과 구분되지 않습니다.</strong> 미동결(평균 z -1.15), 인코더(+1.64), 해상도(+0.41), DINOv2+SigLIP 융합(+0.46)은 어떤 검정에서도 유의합니다. 단일 단계(+0.15), naive resize(+0.06), base 대 instruct(+0.06)는 공식 대 재현 LLaVA 격차(평균 z ±0.17)와 같은 크기입니다 (<code>03</code> §2, §3).</li>
+<li><strong>논문의 p 값 12개를 재현하지 못했습니다.</strong> 검정 단위가 서술되지 않았고 코드도 없습니다. 쌍×벤치마크 칸을 독립으로 치는 검정은 공유 노이즈가 있으면 명목 1%가 실제로 약 20%입니다 (<code>03</code> §3.4).</li>
+<li><strong>본문 두 문장이 표와 맞지 않습니다.</strong> &quot;PRISM이 모든 평가에서 앞선다&quot;(12개 모델 중 9개가 일부 벤치마크에서 짐), &quot;공동 학습 제거가 약간 개선&quot;(평균 z -0.15) (<code>03</code> §3.5, §6).</li>
+<li><strong>공식 코드는 융합 투영기를 3층으로 구현했고 논문은 2층이라고 씁니다.</strong> 7B에서 7,139만 대 약 2,100만 파라미터로, 융합 이득에 투영기 용량이 섞입니다 (<code>04</code> D1). 닫힌 집합 벤치마크는 첫 토큰 확률의 argmax로 채점합니다 (<code>04</code> D3).</li>
+<li><strong>VLA 백본 근거로 쓸 때의 단서:</strong> OpenVLA가 쓴 224px 융합 모델은 논문 표에 없고, 동결 여부와 해상도 결론은 VLA에서 뒤집히거나 사라졌습니다 (<code>02</code> §4, <code>04</code> D7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 학습과 12개 벤치마크 재현은 불가능합니다.</strong> 7B 학습은 8×A100 약 9시간 규모입니다.</li>
+<li><strong>표 재계산, 통계 검정, 계산량 산술은 끝냈습니다</strong> (수 초, CPU).</li>
+<li><strong>공개 체크포인트 추론은 가중치 다운로드와 MPS 포팅 후 조건부입니다.</strong> 이번에는 받지 않았고 공식 코드를 실행하지 않았습니다 (<code>04</code> §4).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Prismatic VLMs: Investigating the Design Space of Visually-Conditioned Language Models</h1>
+<h2>0. 대상 판본과 메타 정보</h2>
+<ul>
+<li><strong>논문:</strong> Siddharth Karamcheti, Suraj Nair, Ashwin Balakrishna, Percy Liang, Thomas Kollar, Dorsa Sadigh (Stanford, Toyota Research Institute). arXiv:2402.07865, cs.CV.</li>
+<li><strong>분석 판본: arXiv v2 (2024-05-30, 최신).</strong> <code>paper/paper.pdf</code> 22쪽. v1은 2024-02-12. 이전 판과의 차이는 대조하지 않았습니다(v1 PDF를 받지 않음).</li>
+<li><strong>학회: ICML 2024 (포스터).</strong> icml.cc 공식 virtual 목록(icml.cc/virtual/2024/poster/34932, &quot;Accept (Poster)&quot;)과 PMLR v235 (pp. 23123–23144, proceedings.mlr.press/v235/karamcheti24a.html, 2024-07-08)에서 확인했습니다. arXiv 코멘트에도 &quot;Published at ICML 2024&quot;가 있습니다.</li>
+<li><strong>라이선스:</strong> arXiv abs의 license 링크가 <code>creativecommons.org/licenses/by/4.0/</code>(CC BY 4.0). 원문 텍스트의 저작권 문구는 ICML 표준 &quot;Copyright 2024 by the author(s)&quot;뿐이고 회사 저작권 고지는 없습니다(<code>pdftotext</code> 결과에서 copyright, ©, all rights reserved 검색). TRI는 소속과 사사에만 나옵니다.</li>
+<li><strong>공식 코드:</strong> <code>TRI-ML/prismatic-vlms</code>(학습, MIT)와 <code>TRI-ML/vlm-evaluation</code>(평가). 대조는 <code>04</code>.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<ul>
+<li><strong>문제.</strong> LLaVA, InstructBLIP, PaLI-3 같은 패치-토큰 VLM(비전 백본의 패치 특징을 투영해 LM 입력으로 넣는 구조)이 쏟아지는데, 이미지 전처리, 아키텍처, 최적화 선택이 성능에 미치는 영향이 따로 분리되어 평가되지 않았고 평가 자체도 일관되지 않다(초록, §1).</li>
+<li><strong>기여 넷</strong> (§1): (1) 12개 벤치마크의 표준 평가 묶음, (2) 학습 코드, (3) 설계 축 네 개(최적화 절차, 이미지 처리·시각 표현, LM, 학습 시간·데이터)를 LLaVA-1.5 재현 설정에서 한 번에 하나씩 바꾸는 실험, (4) 결과를 모은 PRISM 모델군(7B/13B)과 모든 체크포인트.</li>
+<li><strong>핵심 주장</strong> (§4, §5, 그림 9):
+<ol>
+<li>정렬(projector-only) 단계는 필요 없고, 단일 단계 학습이 성능을 유지하면서 계산을 20–25% 줄인다 (§4.1, 그림 4).</li>
+<li>시각 백본을 같이 미세조정하면 성능이 크게 떨어진다. 특히 위치 지정 과제 (§4.1, 그림 5).</li>
+<li>CLIP, SigLIP이 IN1K ViT, DINOv2보다 낫다 (그림 6 왼쪽). 해상도를 224에서 336/384로 올리면 좋아진다 (그림 6 오른쪽).</li>
+<li>letterbox보다 naive resize가 낫다(통계적으로 단정은 못 함, p=0.0176). resize&amp;crop은 나쁘다 (그림 6 가운데).</li>
+<li>DINOv2+SigLIP 특징을 채널 방향으로 이어 붙이면 전반적으로 좋아진다. DINOv2+CLIP은 아니다 (그림 7 왼쪽).</li>
+<li>지시 튜닝 LM(Vicuna)은 base LM(Llama-2)보다 유의하게 낫지 않고, 환각이 더 많다 (그림 7 오른쪽, 그림 11). 더 좋은 LM(Mistral)이 유의하게 낫지는 않다 (그림 12).</li>
+<li>언어 전용 공동 학습 데이터는 점수에는 영향이 작지만 안전 장치에는 중요하다 (그림 8).</li>
+<li>2 epoch까지 성능이 오르고, 다양한 이미지의 데이터(LRV, LVIS-4V)를 더하면 오른다 (그림 10).</li>
+<li>PRISM 모델은 InstructBLIP과 LLaVA-1.5를 &quot;모든 평가에서 앞선다&quot; (§5, 그림 9). 학습 계산은 30% 이상 절약 (그림 1 캡션).</li>
+</ol>
+</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 아키텍처 (§2, 부록 A.2)</h3>
+<ul>
+<li>세 구성 요소: 비전 백본 V_ω(ViT, <strong>끝에서 두 번째 층</strong>의 패치 특징), 투영기 F_ψ(패치마다 독립 적용되는 <strong>2층 GELU MLP</strong>), LM. 투영된 패치 임베딩을 프롬프트 임베딩 <strong>왼쪽에 이어 붙여</strong> LM에 넣습니다(prefix 방식). 손실은 − log p(û_gen | x_img, u_prompt).</li>
+<li>융합 백본(§4.2): 패치 특징을 <strong>채널 방향으로 이어 붙여</strong> 패치 수는 그대로, 특징 차원만 두 배가 되고 &quot;투영기의 입력 차원만 키운다&quot;고 서술합니다. 이 서술과 코드가 다릅니다 (<code>04</code> D1).</li>
+<li>사전학습 데이터: LLaVA-1.5 혼합(정렬용 558K 캡션 + 지시 튜닝 665K, 부록 A.1). 지시 튜닝 665K = 합성 158K + VQA 224K + 객관식 50K + 캡션 22K + 참조 표현 116K + ShareGPT 언어 전용 40K (부록 A.1).</li>
+<li>학습: PyTorch FSDP, BF16, 배치 128, lr 2e-5, AdamW, weight decay 0.1, warmup 0.03 + cosine (부록 표 1). 초기화 난수와 배치 순서를 고정했다고 씁니다 (§2).</li>
+</ul>
+<h3>2.2 평가 묶음 (§3, 부록 B)</h3>
+<table>
+<thead>
+<tr>
+<th>묶음</th>
+<th>벤치마크</th>
+<th>지표</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>개방형 VQA</td>
+<td>VQAv2, GQA(test-dev), VizWiz, TextVQA(OCR 입력 없음)</td>
+<td>공식 평가 스크립트 정확도</td>
+</tr>
+<tr>
+<td>위치 지정</td>
+<td>RefCOCO, RefCOCO+, RefCOCOg, OCID-Ref</td>
+<td>IoU 0.5(OCID-Ref는 0.25) 정확도</td>
+</tr>
+<tr>
+<td>도전 집합(닫힌 집합)</td>
+<td>VSR(zero-shot test), TallyQA, POPE, AI2D</td>
+<td>객관식으로 바꾼 정확도</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>생성은 <strong>greedy</strong>입니다(부록 B.1). 평가용 프롬프트는 학습 데이터의 trigger prompt를 씁니다.</li>
+<li>점수 정규화: 모든 모델을 통틀어 벤치마크별 평균과 표준편차로 <strong>z 점수</strong>를 만들고, 12개를 평균한 &quot;전체 점수&quot;로 결론을 냅니다. 유의성은 기준 집합과 대안 집합의 모델 쌍마다 정규화 차이를 구해 &quot;1-sided Fisher T-test&quot;(p&lt;0.01)로 판단합니다 (§4, 부록 B.2). 쌍을 어떻게 짓고 무엇을 단위로 t 검정을 하는지는 본문에 없습니다 (<code>03</code> §3.4).</li>
+</ul>
+<h2>3. 실험 (§4–§5)</h2>
+<ul>
+<li>모든 실험은 &quot;LLaVA-1.5 재현을 기준으로 한 번에 하나만 바꾼다&quot;는 틀입니다(§4). 기준: letterbox, CLIP ViT-L/14 336px, Vicuna v1.5, 2단계 학습. 재현은 그림 4 왼쪽.</li>
+<li><strong>§4.1 최적화:</strong> 다단계 대 단일 단계(p=0.00558), 동결 대 미세조정(p=0.00381).</li>
+<li><strong>§4.2 이미지 처리:</strong> 인코더 4종(p=7.11e-8), 전처리 3종(p=0.0176), 해상도(p=6.05e-4), 융합(DINOv2+SigLIP p=0.00164, DINOv2+CLIP p=0.37313).</li>
+<li><strong>§4.3 LM:</strong> base 대 instruct(p=0.34854), Mistral(p=0.03097), 공동 학습 제거(p=0.13655).</li>
+<li><strong>§4.4 규모:</strong> 1 대 2 epoch(p=0.00496), 데이터 추가(p=0.01459).</li>
+<li><strong>§5 PRISM:</strong> 단일 단계, 융합 DINOv2+SigLIP + naive resize, base LM, 2 epoch, LLaVA + LVIS-4V + LRV. &quot;Controlled&quot; 모델은 LLaVA-1.5와 같은 데이터와 예산(1 epoch)으로 학습합니다. 7B Controlled는 8×A100에서 9시간 미만이라고 씁니다 (영향 진술, 부록).</li>
+<li>결과 수치는 부록 표 2–4(58행)에 전부 있습니다. 이 분석의 재계산은 이 표를 <code>analysis/tables.json</code>으로 옮겨 씁니다.</li>
+</ul>
+<p><img src="figures/paper_fig6.png" alt="paper_fig6.png" /></p>
+<p class="cap">그림: 논문 그림 6 (인코더, 이미지 처리, 해상도 레이더 차트). © 저자, CC BY 4.0, 출처 arXiv:2402.07865 (v2).</p>
+<h2>4. 한계 (논문 §6, 영향 진술과 우리 관찰)</h2>
+<p>논문이 드는 것: (1) 세 구성 요소 아키텍처만 다룸(Perceiver 계열 다운샘플링, 교차 어텐션은 제외), 70B+ 규모 일반화 불명, (2) 객관적 평가만 써서 긴 대화를 평가하지 못함, (3) 로봇 같은 하류 응용과의 공동 설계는 미래 과제. 영향 진술은 서구·영어 편향, 환각, 안전 문제를 적습니다(그림 8의 혐오 발언 예시 포함).</p>
+<p>우리가 추가로 본 것 (자세히는 <code>03</code>, <code>04</code>):</p>
+<ol>
+<li><strong>모든 비교가 단일 학습 실행입니다.</strong> 시드 분산이 보고되지 않았고, 검정의 단위가 벤치마크이지 학습 실행이 아닙니다.</li>
+<li><strong>인코더 비교의 교란:</strong> IN1K ViT-L은 패치 16(토큰 196), 나머지는 패치 14(토큰 256). SigLIP은 SO400M(약 4억 대 3억 파라미터), 사전학습 데이터도 다릅니다. &quot;시각-언어 대조 목적이 낫다&quot;로 해석하는 근거가 약합니다.</li>
+<li><strong>융합의 교란:</strong> 코드의 융합 투영기는 3층 MLP(7B에서 약 7,139만 파라미터)이고, 비융합은 2층(약 2,100만). 논문은 2층 MLP라고 씁니다.</li>
+<li><strong>&quot;모든 평가에서 앞선다&quot;는 표와 맞지 않습니다.</strong> 12개 PRISM 모델 중 9개가 공식 LLaVA-1.5보다 낮은 벤치마크가 하나 이상 있습니다 (<code>03</code> §6).</li>
+<li><strong>VSR가 퇴화한 벤치마크입니다.</strong> 고유 모델 48개 중 16개가 정확히 51.47%(항상 같은 답)이고 24개가 55% 미만입니다 (<code>03</code> §1.2).</li>
+</ol>
+<h2>5. 읽을 때 주의할 점</h2>
+<ul>
+<li>인용할 때는 판본(v2)과 그림·표 번호를 함께 적습니다. 부록 표 2–4가 수치의 근거이고 그림(레이더 차트)은 같은 값을 정규화해 그린 것입니다. 그림 6, 7의 라벨 값을 표와 여러 곳 대조해 일치함을 확인했습니다.</li>
+<li>본문 &quot;p&quot;는 위 검정의 결과이며 우리는 같은 값을 재현하지 못했습니다 (<code>03</code> §3.4).</li>
+<li>본문 &quot;5–10% on localization and challenge tasks&quot;(§4.2)는 위치 지정은 +11–12점, 도전 집합은 +0.1–2.2점입니다 (<code>03</code> §3.5).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 이 논문이 서 있는 자리</h2>
+<p>Prismatic은 &quot;패치를 토큰으로 투영해 LM에 넣는&quot; 단순 구조(LLaVA 계열)를 고정하고, 그 위의 선택지를 같은 데이터와 같은 평가로 하나씩 바꿔 보는 <strong>통제 비교 논문</strong>입니다. 새 구조를 제안하지 않습니다. 구성 요소의 출처는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>패치-토큰 VLM, MLP 투영기, 2단계 학습</td>
+<td>LLaVA (arXiv:2304.08485, NeurIPS 2023 구두), LLaVA-1.5 (arXiv:2310.03744, CVPR 2024)</td>
+<td>이 논문의 기준 설정이 LLaVA-1.5 재현입니다(§4, 그림 4)</td>
+</tr>
+<tr>
+<td>데이터 혼합</td>
+<td>LLaVA-1.5 665K + 558K, LVIS-Instruct4V, LRV-Instruct</td>
+<td>부록 A.1</td>
+</tr>
+<tr>
+<td>비전 백본</td>
+<td>CLIP (arXiv:2103.00020), SigLIP (arXiv:2303.15343), DINOv2 (arXiv:2304.07193), ViT (arXiv:2010.11929)</td>
+<td>각각 <code>clip/</code>, <code>siglip/</code>, <code>dinov2/</code>, <code>vit/</code></td>
+</tr>
+<tr>
+<td>특징 융합</td>
+<td>Kerr et al. LERF(ICCV 2023), Kobayashi et al. (2022)의 특징장 증류</td>
+<td>§4.2에서 DINOv2+CLIP 결합의 근거로 인용</td>
+</tr>
+<tr>
+<td>대조 대상</td>
+<td>InstructBLIP (arXiv:2305.06500), PaLI-3 (arXiv:2310.09199), Fuyu-8B</td>
+<td>InstructBLIP은 Q-Former 구조라 위치 지정 평가는 N/A (표 3)</td>
+</tr>
+<tr>
+<td>LM</td>
+<td>Llama-2, Vicuna v1.5, Mistral 7B</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이후의 같은 질문 (계보)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>무엇을 바꿨나</th>
+<th>Prismatic과의 관계 (근거)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MM1 (arXiv:2403.09611)</td>
+<td>사전학습 단계에서 해상도, 인코더, 연결기, 데이터 비율을 절제</td>
+<td>목록 기재: 연결기 종류보다 해상도와 시각 토큰 수가 중요. Prismatic은 연결기를 MLP로 고정했고 해상도 효과는 같은 방향입니다(<code>03</code> §3). 학회 미확인</td>
+</tr>
+<tr>
+<td>Idefics2 (arXiv:2405.02246)</td>
+<td>완전 자기회귀 결합과 교차 어텐션 결합을 같은 조건으로 비교</td>
+<td>Prismatic이 §6에서 제외한 축(Perceiver/교차 어텐션)입니다</td>
+</tr>
+<tr>
+<td>Cambrian-1 (arXiv:2406.16860, NeurIPS 2024 구두)</td>
+<td>비전 인코더 20여 종 비교(초록), 비전 중심 평가</td>
+<td><code>cambrian1/</code> 03 §8에서 두 논문을 대조했습니다. 정렬 단계는 겹치는 설정(CLIP-336, LLaVA 558K)에서 +0.66으로 이 논문과 같은 방향입니다. 시각 인코더 동결 해제는 반대입니다(이 논문 평균 z −1.15, Cambrian-1 13모델 평균 +1.20점). 두 논문은 시각 lr, weight decay, 정렬 데이터, 배치가 달라 차이의 원인은 분리되지 않았습니다. <code>cambrian1/</code></td>
+</tr>
+<tr>
+<td>Eyes Wide Shut? (arXiv:2401.06209)</td>
+<td>CLIP이 구별 못 하는 이미지 쌍, DINOv2 특징 섞기</td>
+<td>DINOv2를 보조로 섞는 같은 발상입니다(Prismatic이 이를 설계 축으로 통제 비교). <code>eyes_wide_shut/</code></td>
+</tr>
+<tr>
+<td>LLaVA, BLIP-2</td>
+<td>투영기(MLP) 대 Q-Former</td>
+<td>연결기 대안. <code>llava/</code>, <code>blip2/</code></td>
+</tr>
+<tr>
+<td>PaliGemma, Qwen2-VL</td>
+<td>해상도(가변 해상도), 위치 인코딩, 백본</td>
+<td>Prismatic이 다루지 않은 축입니다. <code>paligemma/</code>, <code>qwen2_vl/</code></td>
+</tr>
+<tr>
+<td>Transfusion</td>
+<td>이산 토큰 없는 early fusion</td>
+<td>late fusion(패치 투영)의 대안. <code>transfusion/</code></td>
+</tr>
+<tr>
+<td>OpenVLA (arXiv:2406.09246, CoRL 2024)</td>
+<td>Prismatic의 DINOv2+SigLIP 224px 7B를 VLA 백본으로</td>
+<td>4절</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 표의 &quot;무엇을 바꿨나&quot;는 <code>reading_list.md</code>와 초록 수준의 기재입니다. 본문 결과를 대조한 것은 아닙니다(웹 검색 한도 안에서 초록과 목록 기재만 사용).</li>
+</ul>
+<h2>3. 같은 저장소의 평가 통계 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../eval_error_bars/</code> (Adding Error Bars to Evals)</td>
+<td>군집 표준오차와 쌍체 차이. 이 논문의 벤치마크 점수는 같은 이미지의 여러 문항(VQAv2, RefCOCO 계열)을 포함해 군집이 있으나 그 효과를 반영하지 않았고, 우리 <code>03</code>의 구간도 반영하지 못했습니다</td>
+</tr>
+<tr>
+<td><code>../little_power/</code> (With Little Power Comes Great Responsibility)</td>
+<td>이 논문의 12개 벤치마크는 문항 수가 1,222–214,354로 다릅니다. MDE는 문항 수와 불일치율로 정해지고, VSR(1,222문항)은 효과가 3.6점 이상이어야 검출됩니다(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td><code>../construct_validity/</code> (Measuring what Matters)</td>
+<td>&quot;12개 벤치마크의 z 평균&quot;이 무엇을 재는지, 퇴화한 VSR, 합친 TextVQA 두 변형의 문제와 닿습니다(<code>03</code> §3.5)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 로봇 쪽 연결: OpenVLA</h2>
+<ul>
+<li>OpenVLA(arXiv:2406.09246)는 Prismatic 7B(SigLIP+DINOv2 융합, Llama-2 7B, 224px)를 백본으로 씁니다. 코드에서 이 설정은 <code>prism-dinosiglip-224px+7b</code>(resize-naive, <code>llama2-7b-pure</code>, <code>no-align+fused-gelu-mlp</code>, 2 epoch)입니다(<code>prismatic/conf/models.py</code>). <strong>이 224px 모델은 Prismatic 논문의 표 2–4에 없습니다.</strong> 논문의 융합 모델은 384px(DINOSigLIP)와 336px(DINOCLIP)뿐이고, 224px는 코드에 &quot;Inference-Optimized&quot;라고만 있습니다 (<code>04</code> D7).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>선택</th>
+<th>Prismatic의 결론</th>
+<th>OpenVLA의 선택과 그 분석의 평가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시각 백본</td>
+<td>미동결이 크게 나쁨(그림 5, 위치 지정 -11 – -41점)</td>
+<td>OpenVLA는 <strong>미동결</strong>이 필수라고 씀(§3.4, 부록 D.3: 동결 46.7% 대 미세조정 80.0%, 우리 분석은 방향 일관·소표본으로 &quot;부분&quot;)</td>
+</tr>
+<tr>
+<td>해상도</td>
+<td>336/384가 224보다 유의하게 나음(p=6.05e-4)</td>
+<td>OpenVLA는 224와 384 차이가 없어 224를 택함(§3.4, 소규모 실험이라 표 없음)</td>
+</tr>
+<tr>
+<td>인코더 융합</td>
+<td>DINOv2+SigLIP이 SigLIP보다 낫다(p=0.00164)</td>
+<td>OpenVLA 분석에서 DINOv2 추가 효과는 +5.0점이나 p=0.52로 &quot;근거 약함&quot;(C16)</td>
+</tr>
+<tr>
+<td>백본 선택</td>
+<td>(해당 없음)</td>
+<td>Prismatic이 LLaVA보다 약 10점 높았다는 소규모 실험(§3.4, 표 없음)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>VLM 벤치마크에서의 설계 결론이 행동 예측(VLA)으로 그대로 옮겨지지 않는 세 곳(동결, 해상도, 융합 이득의 크기)이 있습니다. 이 불일치가 이 논문을 VLA 백본 선택의 근거로 쓸 때 가장 중요한 단서입니다.</li>
+</ul>
+<h2>5. 공식 저장소와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>저장소</th>
+<th>관계</th>
+<th>라이선스</th>
+<th>크기, 별, 마지막 push</th>
+<th>기준 커밋</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/TRI-ML/prismatic-vlms">TRI-ML/prismatic-vlms</a></td>
+<td>학습 코드, 모델 레지스트리</td>
+<td>MIT (LICENSE 파일, GitHub API도 MIT)</td>
+<td>3,751 KB, 별 1,026, 2024-07-04</td>
+<td><code>874c5bb</code> (2024-05-16)</td>
+<td>정적 읽기 (<code>repo/</code>, gitignore)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/TRI-ML/vlm-evaluation">TRI-ML/vlm-evaluation</a></td>
+<td>평가 하네스</td>
+<td>MIT (LICENSE 파일. GitHub API는 NOASSERTION)</td>
+<td>7.9 MB 작업 트리, 별 140, 2024-09-17</td>
+<td><code>d9f5896</code> (2024-09-12)</td>
+<td>정적 읽기 (<code>repo/</code>)</td>
+</tr>
+<tr>
+<td>공개 모델 체크포인트</td>
+<td>PRISM 외 학습 모델 전부(논문 주장)</td>
+<td>확인 안 함</td>
+<td>받지 않음</td>
+<td></td>
+<td>미확인</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>평가 결과 파일(모델별 점수)은 별도 저장소로 공개되지 않았고, 논문 부록 표 2–4가 유일한 공개 수치입니다. 재계산은 이 표로 했습니다.</li>
+<li>받은 크기: <code>repo/</code> 8.5 MB (두 저장소 합). 논문 PDF 9.4 MB.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산, 통계 검정, 계산량 검산</h1>
+<p>모든 수치는 <code>analysis/recompute.py</code>(입력 <code>tables.json</code> = 논문 부록 표 2–4, 출력 <code>recompute_results.json</code>)에서 나옵니다. 표를 옮긴 <code>parse_tables.py</code>는 58행 × 3표를 파싱했고, 같은 모델이 여러 곳에 반복된 행(기본 설정 7곳, 13B 기본 2곳, Llama-2 7B 2곳, CLIP 336 naive 2곳, SigLIP 384 naive 2곳)이 전부 일치함을 확인했습니다(전사 오류 점검). 그림 6, 7 레이더 차트의 라벨 값도 표와 여러 곳 대조해 일치했습니다.</p>
+<h2>1. 벤치마크 표본 수, 구간, 최소 검출 효과</h2>
+<h3>1.1 문항 수와 MDE</h3>
+<p>문항 수는 공식 평가 코드의 <code>expected_examples</code>입니다(RefCOCO 계열은 합 26,488만 코드에 있고, 개별 10,834 / 10,758 / 4,896은 표준 val 분할 크기이며 합이 일치합니다). MDE는 두 모델이 같은 문항을 푼다는 쌍체 가정에서 2.80·√(q/n), q는 불일치율입니다. q는 공개되지 않아 0.2를 대표값으로 씁니다(0.1이면 ×0.71, 0.3이면 ×1.22). 기준 모델은 CLIP 336 letterbox입니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>n</th>
+<th>기준 점수</th>
+<th>Wilson 95% 반폭(점)</th>
+<th>MDE q=0.2 (점)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VQAv2</td>
+<td>214,354</td>
+<td>77.09</td>
+<td>0.18</td>
+<td>0.27</td>
+</tr>
+<tr>
+<td>GQA</td>
+<td>12,578</td>
+<td>62.57</td>
+<td>0.85</td>
+<td>1.12</td>
+</tr>
+<tr>
+<td>VizWiz</td>
+<td>4,319</td>
+<td>54.33</td>
+<td>1.48</td>
+<td>1.91</td>
+</tr>
+<tr>
+<td>TextVQA</td>
+<td>5,000</td>
+<td>44.45</td>
+<td>1.38</td>
+<td>1.77</td>
+</tr>
+<tr>
+<td>RefCOCO</td>
+<td>10,834</td>
+<td>64.08</td>
+<td>0.90</td>
+<td>1.20</td>
+</tr>
+<tr>
+<td>RefCOCO+</td>
+<td>10,758</td>
+<td>58.19</td>
+<td>0.93</td>
+<td>1.21</td>
+</tr>
+<tr>
+<td>RefCOCOg</td>
+<td>4,896</td>
+<td>58.03</td>
+<td>1.38</td>
+<td>1.79</td>
+</tr>
+<tr>
+<td>OCID-Ref</td>
+<td>18,342</td>
+<td>44.58</td>
+<td>0.72</td>
+<td>0.92</td>
+</tr>
+<tr>
+<td>VSR</td>
+<td>1,222</td>
+<td>51.47</td>
+<td>2.80</td>
+<td>3.58</td>
+</tr>
+<tr>
+<td>POPE</td>
+<td>9,000</td>
+<td>86.57</td>
+<td>0.70</td>
+<td>1.32</td>
+</tr>
+<tr>
+<td>TallyQA</td>
+<td>38,589</td>
+<td>61.63</td>
+<td>0.49</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>AI2D</td>
+<td>15,501</td>
+<td>54.85</td>
+<td>0.78</td>
+<td>1.01</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>VQAv2, VizWiz, TextVQA는 soft accuracy(0–1 값)라 이항 구간은 근사입니다. TallyQA는 코드에 전체(38,589)와 부분(16,384) 변형이 있어 논문이 어느 쪽인지 불명확합니다(전체로 계산, 부분이면 MDE가 1.5배). VQAv2, RefCOCO 계열, TallyQA는 같은 이미지에서 여러 문항을 만들므로 군집을 무시한 위 구간은 낙관적입니다(<code>eval_error_bars</code> 참고).</li>
+<li>결론: 1점 안팎의 차이는 VQAv2, TallyQA, OCID-Ref, AI2D에서는 검출되고 VizWiz, TextVQA, RefCOCOg, VSR에서는 검출되지 않습니다. 논문 본문의 &quot;naive resize가 낫다&quot; 같은 1점 이내 차이는 벤치마크 하나로는 판단할 수 없습니다.</li>
+</ul>
+<h3>1.2 VSR는 퇴화한 벤치마크</h3>
+<p>VSR zero-shot test 1,222문항의 항상-True 정확도는 629/1,222 = 51.47%입니다. 표 4의 고유 모델 48개 중 <strong>16개가 정확히 51.47%</strong>(같은 답만 냄)이고 <strong>24개가 55% 미만</strong>입니다. 기준 모델의 Wilson 95%는 48.7–54.3%로 우연 수준과 구분되지 않습니다. 이 벤치마크가 12개 z 평균에서 같은 비중(1/12)을 갖고, z 점수의 표준편차는 소수의 비퇴화 모델(Llama-2 63.67, 13B Vicuna 70.05 등)이 키웁니다. 영향: Vicuna→Llama-2 7B에서 VSR +12.2점 하나가 평균 z 차이 +0.058을 만들고 VSR을 빼면 +0.013입니다(<code>recompute_results.json</code> axes).</p>
+<h2>2. 시드와 반복</h2>
+<ul>
+<li>모든 설정은 <strong>학습 한 번</strong>입니다(표의 모든 행이 단일 점수, 분산 없음). §2는 &quot;초기화 난수와 배치 순서를 고정&quot;했다고 씁니다. 코드는 투영기 초기화 시드를 <code>torch.manual_seed(vision_backbone.embed_dim)</code>으로 정해(<code>prismatic.py</code> 55–56행) 같은 백본끼리는 같은 초기화를 쓰고, 학습 시드는 기본 7입니다(<code>scripts/pretrain.py</code> 72행). 즉 비교는 &quot;시드를 맞춘 단일 실행 쌍&quot;이지 &quot;여러 시드 평균&quot;이 아닙니다.</li>
+<li>따라서 이 논문의 p 값이 재는 것은 &quot;벤치마크들 사이의 일관성&quot;이며, <strong>학습 실행 간 변동은 재지 않습니다</strong>. 실행 간 변동의 간접 증거가 두 개 있습니다.
+<ol>
+<li><strong>공식 대 재현 LLaVA-1.5 (표 2–4)</strong>: 같은 레시피인데 7B는 RefCOCO +5.4, RefCOCO+ +4.9, RefCOCOg +5.4, OCID-Ref +6.7, VizWiz -3.0, TallyQA -1.2점이고(MDE 밖이 12칸 중 6칸), 13B는 반대 방향으로 RefCOCO류 -1.5 – -2.0, VSR -3.7점(6칸이 MDE 밖). 평균 z 차이는 7B +0.17, 13B -0.16, 벤치마크 z 차이의 표준편차는 0.34와 0.14입니다. 이 격차에는 시드뿐 아니라 구현(FSDP 대 DeepSpeed)과 평가 래퍼 차이가 섞여 있으므로 순수 시드 변동의 상한 쪽 추정입니다.</li>
+<li><strong>Prism-SigLIP 13B (Controlled)</strong>: RefCOCO 59.21로 같은 레시피의 7B(64.74)보다 낮고, CLIP 13B(70.92)보다 11.7점 낮습니다(표 3). 7B에서는 SigLIP-CLIP RefCOCO가 -1.7인 것과 대비됩니다. 학습 실패 또는 큰 실행 간 변동으로 보이며 논문은 설명하지 않습니다(<code>04</code> D4에서 repo 설정 오류 의심과 함께).</li>
+</ol>
+</li>
+</ul>
+<h2>3. 설계 축별 결론의 통계적 근거</h2>
+<h3>3.1 방법</h3>
+<p>기준 행과 대안 행의 쌍을 축마다 정하고(표 2–4의 같은 줄 구성), 벤치마크 12개(TextVQA는 OCR 입력 없는 것, 부록 B.1 기준)의 점수 차이를 구합니다. z 점수는 표의 고유 48개 모델(<code>np.std</code>, 공식 <code>compute_z_scores.py</code>와 같은 모집단 표준편차)로 만듭니다. 열은 다음과 같습니다.</p>
+<ul>
+<li><strong>평균 z 차이</strong>: 12개 벤치마크 평균(논문의 &quot;전체 점수&quot; 차이).</li>
+<li><strong>+/-</strong>: 쌍×벤치마크 칸 중 대안이 높은/낮은 개수(동점 제외)와 양측 이항 부호 검정 p. 같은 쌍의 12칸이 독립이 아니므로 참고용입니다.</li>
+<li><strong>MDE 밖</strong>: 차이의 절댓값이 q=0.2의 MDE를 넘는 칸 수 / 전체 칸 수.</li>
+<li><strong>논문 p</strong>와 우리가 계산한 대안 p: 쌍×벤치마크 칸을 모두 독립 표본으로 보는 단측 쌍체 t(flat), 쌍별 평균 후 t(쌍이 3개 이상일 때), Wilcoxon, 비쌍체 Welch.</li>
+</ul>
+<h3>3.2 축별 표</h3>
+<table>
+<thead>
+<tr>
+<th>축 (논문 위치)</th>
+<th>비교</th>
+<th>평균 z 차</th>
+<th>+/- (부호 p)</th>
+<th>MDE 밖</th>
+<th>논문 p</th>
+<th>flat-t p / Wilcoxon p / Welch p</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>단일 단계 (그림 4)</td>
+<td>다단계→단일 단계 (7B, 13B)</td>
+<td>+0.15</td>
+<td>+19/-4 (0.0026)</td>
+<td>12/24</td>
+<td>0.00558</td>
+<td>0.001 / 0.0018 / 0.10</td>
+<td>방향은 일관. 효과(+0.15 z)가 재현 격차(±0.17) 크기 안. 검정 방법에 따라 유의성이 갈림</td>
+</tr>
+<tr>
+<td>시각 백본 미동결 (그림 5)</td>
+<td>동결→미세조정 (단일, 다단계)</td>
+<td>-1.15</td>
+<td>+3/-20 (0.0005)</td>
+<td>22/24</td>
+<td>0.00381</td>
+<td>악화 쪽 p 1e-4</td>
+<td>확인. 위치 지정 -11 – -41점. 매우 큼</td>
+</tr>
+<tr>
+<td>인코더 (그림 6 왼쪽)</td>
+<td>IN1K·DINOv2→CLIP·SigLIP (224px)</td>
+<td>+1.64</td>
+<td>+44/-0 (1e-13)</td>
+<td>42/48</td>
+<td>7.11e-8</td>
+<td>1.7e-16 / 3.8e-9 / 4.6e-15</td>
+<td>확인(효과 매우 큼). 단 교란이 큼(§3.3)</td>
+</tr>
+<tr>
+<td>전처리 (그림 6 가운데)</td>
+<td>letterbox→naive (CLIP, SigLIP)</td>
+<td>+0.06</td>
+<td>+15/-7 (0.13)</td>
+<td>8/24</td>
+<td>0.0176</td>
+<td>0.072 / 0.038 / 0.30</td>
+<td>논문 서술대로 &quot;단정 못 함&quot;. 인코더에 따라 방향이 갈림(§3.3)</td>
+</tr>
+<tr>
+<td>전처리 (융합 포함 4쌍, 논문은 검정 안 함)</td>
+<td>letterbox→naive (CLIP, SigLIP, DINO+CLIP, DINO+SigLIP)</td>
+<td>+0.08</td>
+<td>+34/-11 (0.0008)</td>
+<td>17/48</td>
+<td>-</td>
+<td>0.0016 / 0.0009 / 0.28</td>
+<td>4쌍 합치면 naive 쪽. 쌍 단위 t는 p=0.11</td>
+</tr>
+<tr>
+<td>전처리</td>
+<td>letterbox→resize&amp;crop</td>
+<td>-0.36</td>
+<td>+3/-19 (0.0009)</td>
+<td>16/24</td>
+<td>-</td>
+<td>크롭이 나쁜 쪽 p 8e-4</td>
+<td>&quot;크롭은 최적이 아님&quot; 확인</td>
+</tr>
+<tr>
+<td>해상도 (그림 6 오른쪽)</td>
+<td>224→336/384 (letterbox)</td>
+<td>+0.41</td>
+<td>+19/-3 (0.0009)</td>
+<td>17/24</td>
+<td>6.05e-4</td>
+<td>1e-5 / 9e-5 / 5e-4</td>
+<td>확인. 단 체크포인트도 같이 바뀜(§3.3)</td>
+</tr>
+<tr>
+<td>융합 DINOv2+SigLIP (그림 7)</td>
+<td>SigLIP→DINO+SigLIP (naive, letterbox)</td>
+<td>+0.46</td>
+<td>+20/-3 (0.0005)</td>
+<td>16/24</td>
+<td>0.00164</td>
+<td>5e-5 / 2e-4 / 1e-3</td>
+<td>확인. 이득은 위치 지정에 집중(§3.5). 투영기 용량 교란(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>융합 DINOv2+CLIP (그림 7)</td>
+<td>CLIP→DINO+CLIP</td>
+<td>-0.08</td>
+<td>+14/-8 (0.29)</td>
+<td>16/24</td>
+<td>0.37313</td>
+<td>0.66 / 0.20 / 0.65</td>
+<td>이득 없음. TextVQA -34점</td>
+</tr>
+<tr>
+<td>base 대 instruct (그림 7)</td>
+<td>Vicuna→Llama-2 (7B, 13B)</td>
+<td>+0.06</td>
+<td>+12/-12 (1.0)</td>
+<td>5/24</td>
+<td>0.34854</td>
+<td>0.24 / 0.29 / 0.30</td>
+<td>&quot;차이 없음&quot;과 일치. 이 +0.06은 VSR 하나(7B +12.2)가 만든 것(빼면 +0.01)</td>
+</tr>
+<tr>
+<td>더 좋은 LM (그림 12)</td>
+<td>Llama-2·Vicuna→Mistral</td>
+<td>+0.17</td>
+<td>+18/-6 (0.023)</td>
+<td>14/24</td>
+<td>0.03097</td>
+<td>0.049 / 0.026 / 0.040</td>
+<td>약한 이득. 본문은 &quot;유의하게 낫지 않다&quot;고 씀. p&lt;0.01 기준이면 일치</td>
+</tr>
+<tr>
+<td>공동 학습 제거 (그림 8)</td>
+<td>공동 학습→제거</td>
+<td>-0.15</td>
+<td>+10/-14 (0.54)</td>
+<td>7/24</td>
+<td>0.13655</td>
+<td>제거가 나쁜 쪽 p 0.11</td>
+<td><strong>본문 방향과 반대.</strong> 본문은 &quot;제거가 약간 개선&quot;이지만 표는 평균 z가 내려감. VizWiz -9.5, -12.4점이 원인(§3.5)</td>
+</tr>
+<tr>
+<td>학습 시간 (그림 10)</td>
+<td>1→2 epoch</td>
+<td>+0.29</td>
+<td>+12/-0 (0.0005)</td>
+<td>6/12</td>
+<td>0.00496</td>
+<td>2e-4 / 2e-4 / 0.016</td>
+<td>확인. 12칸 전부 오름</td>
+</tr>
+<tr>
+<td>학습 시간</td>
+<td>2→3 epoch</td>
+<td>-0.04</td>
+<td>+5/-7 (0.77)</td>
+<td>3/12</td>
+<td>-</td>
+<td>0.76</td>
+<td>&quot;2 epoch에서 포화&quot; 일치</td>
+</tr>
+<tr>
+<td>데이터 추가 (그림 10)</td>
+<td>기본→+LVIS-4V+LRV</td>
+<td>+0.20</td>
+<td>+11/-1 (0.006)</td>
+<td>3/12</td>
+<td>0.01459</td>
+<td>0.002 / 0.002 / 0.042</td>
+<td>방향 확인. MDE 밖 칸은 3개뿐</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_axis_effects.png" alt="own_axis_effects.png" /></p>
+<p class="cap">그래프: 우리가 그린 설계 축별 평균 z 차이. 파란 점은 쌍별, 붉은 마름모는 축 평균, 회색 띠는 공식 대 재현 LLaVA의 평균 z 차이입니다.</p>
+<h3>3.3 읽는 법과 교란</h3>
+<ul>
+<li><strong>효과 크기로 나누면 세 층이 있습니다.</strong> (a) 평균 z 차이 |0.4| 이상(미동결 -1.15, 인코더 +1.64, 해상도 +0.41, DINO+SigLIP 융합 +0.46)은 어떤 검정으로도 유의하고 재현 격차(±0.17)보다 큽니다. (b) |0.15–0.3|(단일 단계 +0.15, 더 좋은 LM +0.17, 데이터 +0.20, 1→2 epoch +0.29, 공동 학습 -0.15)는 재현 격차와 같은 크기라서 단일 실행으로는 설계 효과와 실행 간 변동을 구별할 수 없습니다(1→2 epoch은 12칸 전부 오르는 일관성 때문에 예외적으로 믿을 만합니다). (c) |0.1| 이하(naive 대 letterbox +0.06, base 대 instruct +0.06, DINO+CLIP -0.08)는 효과가 없다고도 있다고도 말할 수 없습니다. 그림 <code>own_axis_effects.png</code>.</li>
+<li><strong>letterbox→naive는 인코더에 따라 방향이 갈립니다.</strong> CLIP: +9/-2(TextVQA +5.2점), SigLIP: +6/-5(TextVQA +2.2이나 RefCOCO류 -1.3 – -1.7, OCID-Ref -4.0점), DINO+CLIP +8/-3, DINO+SigLIP +11/-1. 논문이 PRISM에 naive를 채택한 근거는 융합 모델 쪽이 더 강하고, 검정한 두 쌍(CLIP, SigLIP)만으로는 약합니다.</li>
+<li><strong>인코더 비교는 대조 목적 하나만 바꾼 것이 아닙니다.</strong> IN1K ViT-L은 패치 16(224px에서 196 토큰), DINOv2·CLIP은 패치 14(256 토큰), SigLIP은 SO400M(분석적 계산 4.1억 파라미터 대 ViT-L 3.0억, 논문은 4억 대 3.07억). 사전학습 데이터도 다릅니다. 논문도 이 교란을 &quot;Remark&quot;에서 인정하지만 결론 문장은 &quot;대조 목적 백본이 유의하게 낫다&quot;입니다. 또 DINOv2는 TextVQA 12.6, IN1K는 12.3으로 글자 읽기가 거의 안 되고(CLIP 36.6), 이것이 인코더 효과의 큰 부분입니다.</li>
+<li><strong>해상도 비교는 체크포인트도 바꿉니다.</strong> CLIP 224와 336은 서로 다른 OpenAI 체크포인트(336px 미세조정 판), SigLIP 224와 384도 해상도별 체크포인트입니다(<code>04</code> D6). &quot;해상도 효과&quot;는 &quot;해상도+체크포인트 효과&quot;입니다. 224px 설정은 letterbox를 상속받아 같은 전처리로 비교됩니다(<code>models.py</code>).</li>
+<li><strong>벤치마크별로 보면</strong> 해상도 효과는 VQAv2, TextVQA, RefCOCO 계열, OCID-Ref, TallyQA에서 MDE의 2.7–8.5배이고 VizWiz와 POPE에서는 MDE 안입니다. 융합 효과는 RefCOCO 계열과 OCID-Ref(MDE의 4.9–9배)에 몰려 있습니다. 그림 <code>own_delta_over_mde.png</code>.</li>
+</ul>
+<p><img src="figures/own_delta_over_mde.png" alt="own_delta_over_mde.png" /></p>
+<p class="cap">그래프: 벤치마크별 차이를 MDE(q=0.2)로 나눈 값. 우리가 그린 그래프이며 쌍 평균입니다.</p>
+<h3>3.4 논문의 p 값은 재현되지 않습니다</h3>
+<ul>
+<li>부록 B.2의 서술(&quot;각 쌍의 정규화 차이로 1-sided Fisher T-test&quot;)만으로는 검정 단위를 알 수 없고, 공개된 <code>compute_z_scores.py</code>에는 z 점수까지만 있고 검정은 없습니다(<code>04</code> D8). 단위와 풀(pool)을 여러 가지로 바꿔 보았지만(쌍×벤치마크 쌍체 t, Welch, Wilcoxon, 중복 행 포함·제외 풀) 12개 논문 p 중 어느 것도 일치시키지 못했습니다. 예: 학습 시간 1→2 epoch의 논문 p 0.00496에 대해 flat-t 2e-4, Welch 0.016. 단일 단계는 0.00558 대 flat-t 0.001, Welch 0.10.</li>
+<li>재현이 안 되는 것보다 중요한 점은 <strong>유의성 판정이 검정 선택에 의존하는 축이 있다</strong>는 것입니다. 단일 단계(p&lt;0.01 기준 flat-t는 유의, Welch는 비유의), 데이터 추가(flat-t 0.002, Welch 0.042), 4쌍 resize(flat-t 0.0016, 쌍 단위 t 0.11). 효과가 |0.4| 이상인 축은 어느 검정에서도 같은 결론입니다.</li>
+<li><strong>쌍×벤치마크 칸을 독립 표본으로 치는 검정은 학습 실행 노이즈가 있으면 거짓 양성을 크게 늘립니다.</strong> 쌍 수 k=1, 2, 4에서 모델 쌍마다 공유되는 노이즈 τ(z 단위)와 벤치마크별 이항 노이즈(q=0.2)로 시뮬레이션한 귀무 하의 p&lt;0.01 비율(20,000회, <code>own_false_positive.png</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>τ (z)</th>
+<th>k=1</th>
+<th>k=2</th>
+<th>k=4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>0.003</td>
+<td>0.006</td>
+<td>0.007</td>
+</tr>
+<tr>
+<td>0.05</td>
+<td>0.088</td>
+<td>0.080</td>
+<td>0.074</td>
+</tr>
+<tr>
+<td>0.10</td>
+<td>0.206</td>
+<td>0.186</td>
+<td>0.166</td>
+</tr>
+<tr>
+<td>0.20</td>
+<td>0.333</td>
+<td>0.265</td>
+<td>0.238</td>
+</tr>
+</tbody>
+</table>
+<p>τ=0.16 정도가 공식 대 재현 격차에서 나온 값이므로 명목 1% 검정의 실제 거짓 양성률은 약 20%입니다(k=2). 이는 우리 시뮬레이션의 모형(공유 노이즈 정규, 벤치마크 독립)에 의존하며, 논문의 정확한 검정을 쓴 것이 아닙니다. 방향성만 믿어야 합니다.</p>
+<p><img src="figures/own_false_positive.png" alt="own_false_positive.png" /></p>
+<p class="cap">그래프: 공유 학습 노이즈 하에서 논문식 검정의 거짓 양성률 (우리 시뮬레이션 모형 기준).</p>
+<h3>3.5 본문 문장 점검</h3>
+<table>
+<thead>
+<tr>
+<th>본문 문장 (위치)</th>
+<th>표에서</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>융합이 &quot;위치 지정과 도전 집합에서 5–10%&quot; 이득 (§4.2)</td>
+<td>SigLIP→DINO+SigLIP(naive): 위치 지정 4개 평균 +11.6점, 도전 집합 4개 평균 +1.0점, VQA 4개 +0.5점, TextVQA -2.7점 (letterbox에서는 위치 +7.4, 도전 +1.0)</td>
+<td>위치 지정은 맞고 도전 집합은 과장</td>
+</tr>
+<tr>
+<td>융합이 &quot;전반적으로(across the board)&quot; 좋다 (§4.2, §1)</td>
+<td>DINO+CLIP은 VQA 평균 -9.1점, TextVQA 49.66→15.67 (-34점)</td>
+<td>융합 전반이 아니라 SigLIP과의 조합에 한함. 본문이 DINO+CLIP 예외를 밝히긴 함</td>
+</tr>
+<tr>
+<td>공동 학습 제거는 &quot;약간 개선&quot; (§4.3, p=0.13655)</td>
+<td>제거 시 평균 z -0.15, VizWiz -9.5/-12.4점, VSR +2.2/+3.5점, 나머지는 거의 같음</td>
+<td>점수 방향과 반대(VizWiz 제외하면 거의 변화 없음). 안전성 논지는 별개이며 이 표로 검증 불가</td>
+</tr>
+<tr>
+<td>단일 단계가 &quot;계산 20–25% 절감&quot; (§4.1)</td>
+<td>§5 계산량 검산</td>
+<td>산술은 가능하나 데이터 길이에 의존</td>
+</tr>
+<tr>
+<td>PRISM이 InstructBLIP과 LLaVA-1.5를 &quot;모든 평가에서 앞선다&quot; (§5, 초록)</td>
+<td>§6</td>
+<td><strong>틀림.</strong> 12개 중 9개가 공식 LLaVA-1.5에 지는 벤치마크가 있음</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig7.png" alt="paper_fig7.png" /></p>
+<p class="cap">그림: 논문 그림 7 (DINOv2 융합과 base 대 instruct LM 레이더 차트). © 저자, CC BY 4.0, 출처 arXiv:2402.07865 (v2).</p>
+<h2>4. 평가 하네스 대조 요약 (자세히 <code>04</code>)</h2>
+<ul>
+<li>생성: <code>do_sample=False</code>, <code>max_new_tokens=max_length</code>(코드). 논문 &quot;greedy decoding&quot;과 일치.</li>
+<li><strong>닫힌 집합 벤치마크(VSR, POPE, TallyQA, AI2D)는 생성이 아니라 첫 토큰 확률의 argmax입니다.</strong> &quot;True/False&quot;, &quot;Yes/No&quot;, 선택지 글자의 첫 토큰 확률을 후보끼리만 정규화해 가장 큰 것을 고릅니다(<code>generate_batch</code>, 각 harness의 scorer). 논문 부록 B.1은 &quot;객관식으로 형식을 바꿔 정확도를 보고&quot;한다고만 쓰고 이 우도 기반 선택을 적지 않았습니다. TallyQA는 16개 선택지(A–P)라서 정답이 16 이상이면 표현할 수 없습니다.</li>
+<li>부분 평가 세트: 코드에는 slim/subsampled 변형이 있으나(VQAv2 16,384, TallyQA 16,384, 1,024 등), 점수 집계 스크립트의 작업 이름은 <code>vqa-v2-full</code>, <code>gqa-full</code>, <code>vizwiz-full</code> 등 full 변형입니다. 논문 수치가 full인지는 표에 적혀 있지 않지만 z 점수 스크립트와 <code>expected_examples</code> 단언이 full을 가정합니다. TallyQA만 불명확합니다.</li>
+<li>점수 정규화: 공개 <code>compute_z_scores.py</code>는 논문 &quot;12개 평균&quot;과 다릅니다. TASK_LIST가 7개 작업(VQAv2, GQA, VizWiz, TextVQA, RefCOCO, OCID-Ref, POPE)이고 평균 대상 지표 7개에는 <strong>TextVQA-OCR과 TextVQA-Pure가 둘 다</strong>, RefCOCO+가 없고, VSR, TallyQA, AI2D가 없습니다(<code>04</code> D8). 논문 부록 B.2의 12개 평균을 낸 코드는 공개되어 있지 않습니다.</li>
+</ul>
+<h2>5. 계산량 검산</h2>
+<h3>5.1 시각 토큰 수와 투영기 파라미터</h3>
+<p>토큰 수 = (해상도/패치)². CLIP-L/14 224 → 256, 336 → 576, SigLIP-SO/14 224 → 256, 384 → 729(27×27, 384/14의 몫 27, 남는 6픽셀은 합성곱이 버림), IN1K ViT-L/16 224 → 196. 융합은 두 백본의 패치 수가 같아야 하고(코드 단언) 채널만 이어 붙여 토큰 수가 늘지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>투영기</th>
+<th>입력 차원</th>
+<th>Llama-2 7B (d=4096)</th>
+<th>13B (d=5120)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLIP-L 2층 MLP</td>
+<td>1,024</td>
+<td>20.98M</td>
+<td>31.47M</td>
+</tr>
+<tr>
+<td>SigLIP-SO 2층 MLP</td>
+<td>1,152</td>
+<td>21.50M</td>
+<td>32.12M</td>
+</tr>
+<tr>
+<td>DINOv2+SigLIP, 논문 서술(2층 MLP)</td>
+<td>2,176</td>
+<td>25.70M</td>
+<td>37.37M</td>
+</tr>
+<tr>
+<td><strong>DINOv2+SigLIP, 코드의 FusedMLPProjector(3층, 은닉 4×입력)</strong></td>
+<td>2,176</td>
+<td><strong>71.39M</strong></td>
+<td><strong>89.74M</strong></td>
+</tr>
+<tr>
+<td>DINOv2+CLIP, 코드 3층</td>
+<td>2,048</td>
+<td>67.13M</td>
+<td>84.95M</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;투영기 입력 차원만 키워 거의 비용이 없다&quot;는 서술은 2층 MLP 기준으로는 +4.2M(+20%)이지만, <strong>코드의 3층 투영기는 비융합 대비 3.3배</strong>입니다. 전체 7B에 비하면 작지만(+0.7%) 융합 대 비융합 비교에서 투영기 용량이 통제되지 않았습니다 (<code>04</code> D1).</li>
+<li>백본 파라미터(분석적 계산): ViT-L/14 약 3.03억, SO400M/14 약 4.12억(timm 체크포인트는 어텐션 풀링 헤드 포함 약 4.28억으로 알려져 있으나 확인하지 않음). 융합은 두 번째 백본의 가중치와 계산을 그대로 더합니다. &quot;virtually no added parameters&quot;는 투영기만 보면 맞고 백본까지 포함하면 틀립니다.</li>
+</ul>
+<h3>5.2 &quot;해상도 2배면 시간 복잡도 16배&quot; (§4.2 Remark)</h3>
+<p>이 문장은 어텐션 점수 항(토큰² 비례)에만 맞습니다. 7B LM에서 시퀀스가 수천 토큰일 때 선형 항(2N/토큰)이 지배합니다. 패치 수를 4배로 했을 때 LM 순전파 FLOPs 배율(텍스트 T 토큰, 시각 V0 토큰, d=4096, 32층):</p>
+<table>
+<thead>
+<tr>
+<th>텍스트 T</th>
+<th>V0=256</th>
+<th>V0=576</th>
+<th>V0=729</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100</td>
+<td>3.25</td>
+<td>3.79</td>
+<td>3.94</td>
+</tr>
+<tr>
+<td>300</td>
+<td>2.45</td>
+<td>3.17</td>
+<td>3.38</td>
+</tr>
+<tr>
+<td>600</td>
+<td>1.95</td>
+<td>2.63</td>
+<td>2.86</td>
+</tr>
+</tbody>
+</table>
+<p>즉 실제 LM 계산은 약 2–4배이고 16배가 아닙니다(상한 계산: 인과 마스크 절반을 안 셈). 메모리는 활성값이 시퀀스에 선형이라 역시 대략 선형입니다. 논문은 &quot;with a comparable explosion in memory requirements&quot;라고 쓰지만 FlashAttention류를 쓰면 어텐션 메모리도 선형입니다(이 논문의 코드가 쓰는지는 확인하지 않음).</p>
+<h3>5.3 학습 계산 보고값</h3>
+<ul>
+<li><strong>Prism 7B (Controlled) &quot;8×A100에서 9시간 미만&quot;</strong> (영향 진술): 665K 샘플, 샘플당 V+T 토큰(T는 미공개), 6N·토큰 + ViT 순전파로 계산하면 CLIP 336(576토큰), T=300, MFU 0.4에서 6.6시간(체크포인팅 재계산 포함 8.8시간), DINOSigLIP 384(729토큰)에서 7.9시간(10.5시간). MFU 0.3–0.5와 T=150–450 범위에서 5–14시간이라 &quot;9시간 미만&quot;은 그럴듯한 범위 안입니다. 확인은 되나 반증도 어렵습니다.</li>
+<li><strong>단일 단계의 20–25% 절감</strong> (§4.1): 정렬 558K + 미세조정 665K 중 정렬을 빼면, 두 단계의 샘플당 비용이 같을 때 절감은 45.6%입니다. 보고값 20–25%가 나오려면 정렬 샘플 하나의 비용이 미세조정 샘플 하나의 0.30–0.40배여야 합니다. 정렬은 LM 가중치 기울기를 안 구하므로(4N 대 6N) 이 비율은 미세조정 샘플의 평균 길이가 약 1,000–1,330 토큰(시각 576 포함, 텍스트 약 420–750)일 때 맞습니다. 평균 텍스트 길이를 모르므로 검증은 못 했고, 20–25%는 시간 측정값으로 읽는 것이 안전합니다.</li>
+<li><strong>&quot;30% 이상 계산 절약&quot;</strong> (그림 1): 단일 단계 20–25%에 FSDP 구현의 20% 빠른 스텝(§2)을 곱하면 1-(0.8×0.775 ≈ 0.62) = 약 38%로 설명됩니다(곱 가정, 확인된 분해는 아님).</li>
+<li><strong>학습 단계 수:</strong> 665,298 샘플/128 = 5,197.6단계. 1.25와 1.5 epoch의 코드 <code>max_steps</code> 6,500과 7,800은 5,197.6×1.25 = 6,497, ×1.5 = 7,796과 일치합니다.</li>
+</ul>
+<h3>5.4 OpenVLA의 224px 선택</h3>
+<p>224px는 시각 토큰 256개, 384px는 729개입니다. 프롬프트 20토큰을 가정한 7B LM 순전파는 약 3.8 TFLOPs 대 10.4 TFLOPs로 2.76배입니다. OpenVLA가 &quot;384가 학습 3배 걸려 224를 택했다&quot;는 서술(§3.4)과 같은 크기입니다.</p>
+<h2>6. PRISM이 &quot;모든 평가에서 앞선다&quot;는 문장</h2>
+<p>공식 LLaVA-1.5(같은 규모)보다 낮은 벤치마크 목록(표 2–4, 12개 기준):</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>공식 LLaVA-1.5보다 낮은 벤치마크</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CLIP 7B Controlled</td>
+<td>TallyQA</td>
+</tr>
+<tr>
+<td>CLIP 7B</td>
+<td>VizWiz, AI2D (InstructBLIP 7B에는 VSR에서도 짐)</td>
+</tr>
+<tr>
+<td>SigLIP 7B Controlled</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>SigLIP 7B</td>
+<td>VizWiz (InstructBLIP에는 VSR)</td>
+</tr>
+<tr>
+<td>DINOSigLIP 7B Controlled</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>DINOSigLIP 7B</td>
+<td>VizWiz</td>
+</tr>
+<tr>
+<td>CLIP 13B Controlled</td>
+<td>VSR, POPE, AI2D</td>
+</tr>
+<tr>
+<td>CLIP 13B</td>
+<td>VizWiz, AI2D</td>
+</tr>
+<tr>
+<td>SigLIP 13B Controlled</td>
+<td>RefCOCO, RefCOCO+, RefCOCOg, OCID-Ref, VSR, POPE, TallyQA, AI2D (8개)</td>
+</tr>
+<tr>
+<td>SigLIP 13B</td>
+<td>OCID-Ref, VSR, AI2D</td>
+</tr>
+<tr>
+<td>DINOSigLIP 13B Controlled</td>
+<td>VizWiz</td>
+</tr>
+<tr>
+<td>DINOSigLIP 13B</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<p>12개 중 9개가 하나 이상에서 집니다. 지는 폭은 대부분 1–3점이고 SigLIP 13B Controlled는 위치 지정에서 최대 7.5점(RefCOCO 59.2 대 66.8) 집니다. 논문 §5는 &quot;uniformly outperform ... by large margins&quot;라고 씁니다. 정정: &quot;대부분의 벤치마크에서, 특히 위치 지정에서 크게 앞선다&quot;가 표에 맞는 문장입니다. 이득의 상당 부분(DINOSigLIP)은 위치 지정에서 나옵니다(RefCOCO 7B: 공식 LLaVA 55.1 대 PRISM 77.8).</p>
+<h2>7. 주장 판정</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>표 2–4와 그림 6, 7이 일치</td>
+<td>확인 (반복 행 전부 일치, 라벨 대조)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>LLaVA-1.5를 성공적으로 재현 (그림 4, §2)</td>
+<td>부분. VQA류는 근접하나 위치 지정은 7B +4.9–6.7점, 13B -1.1 – -2.0점 차이(MDE 밖 6/12)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>단일 단계가 성능을 유지/개선 (p=0.00558)</td>
+<td>방향 확인(+19/-4). 크기가 실행 간 변동과 같아 &quot;개선&quot;은 약함, &quot;유지&quot;는 지지</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>시각 백본 미동결이 크게 나쁨</td>
+<td>확인 (평균 z -1.15, 위치 지정 -11 – -41점)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>대조 목적 인코더가 더 낫다</td>
+<td>방향 확인, 원인 귀속은 약함 (패치 크기, 파라미터, 데이터 교란)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>naive resize가 letterbox보다 낫다 (p=0.0176, 단정 안 함)</td>
+<td>논문의 신중한 서술과 일치. 인코더에 따라 방향이 갈림</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>해상도 336/384가 유의하게 낫다</td>
+<td>확인, 체크포인트 교란 있음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>DINOv2+SigLIP 융합이 전반적으로 이득</td>
+<td>부분: 위치 지정 +11점, 도전 집합 +1점, TextVQA -2.7점. DINOv2+CLIP은 이득 없음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>지시 튜닝 LM이 base보다 낫지 않다</td>
+<td>일치 (12/12 동수). 환각 비교는 그림 11(질적) 이라 재계산 불가</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>공동 학습 제거는 점수를 약간 올린다</td>
+<td><strong>표와 반대</strong>(평균 z -0.15, VizWiz 크게 하락)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>2 epoch까지 오르고 포화</td>
+<td>확인 (1→2: 12/12, 2→3: 5/7)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>데이터 추가가 성능을 올림</td>
+<td>방향 확인 (+11/-1), 크기 작음</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>PRISM이 모든 평가에서 앞섬</td>
+<td><strong>틀림</strong> (12개 중 9개 모델에서 일부 벤치마크 패배)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>해상도 2배 = 16배 시간</td>
+<td>어텐션 항에만 맞음. LM 전체는 약 2–4배</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>융합은 거의 추가 파라미터 없음</td>
+<td>코드의 3층 투영기는 비융합 대비 3.3배. 백본 가중치는 두 배</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>20–25% 계산 절감, 9시간 미만</td>
+<td>산술적으로 그럴듯. 샘플 길이 미공개로 확정 못 함</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>p 값 12개</td>
+<td>재현 못 함 (검정 단위 불명, 코드 없음)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조</h1>
+<p>대상: <code>repo/prismatic-vlms</code>(커밋 <code>874c5bb</code>, 2024-05-16, MIT)와 <code>repo/vlm-evaluation</code>(커밋 <code>d9f5896</code>, 2024-09-12, LICENSE 파일 MIT). 얕은 복제를 <strong>정적으로만</strong> 읽었습니다. 설치, import, 실행, 체크포인트 다운로드는 하지 않았습니다. 평가 결과 파일은 공개되지 않아 점수 재계산은 논문 부록 표(<code>03</code>)로 했습니다.</p>
+<h2>1. 일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>구조</td>
+<td>비전 백본 → 패치별 투영기 → LM, 프롬프트 왼쪽에 이어 붙임 (§2, A.2)</td>
+<td><code>PrismaticVLM</code>, 임베딩 앞에 연결 (<code>prismatic.py</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>특징 층</td>
+<td>끝에서 두 번째 층 (A.2)</td>
+<td><code>get_intermediate_layers(n={len(blocks)-2})</code> (<code>base_vision.py</code>, <code>dinosiglip_vit.py</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>비융합 투영기</td>
+<td>2층 GELU MLP (A.2)</td>
+<td><code>MLPProjector</code>: Linear-GELU-Linear (<code>nn_utils.py</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>하이퍼파라미터</td>
+<td>배치 128, lr 2e-5, wd 0.1, warmup 0.03, cosine, AdamW (표 1)</td>
+<td><code>LLaVa_v15_Reproduction_7B</code> 미세조정 항목 동일. 정렬 단계는 배치 256, lr 1e-3(A.3과 같음)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>단일 단계</td>
+<td>정렬 생략 (§4.1)</td>
+<td><code>arch_specifier = &quot;no-align+...&quot;</code>, <code>Exp_7B_One_Stage</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>미동결</td>
+<td>전체 미세조정 (§4.1)</td>
+<td><code>--stage full-finetune</code>에서 <code>vision_backbone.requires_grad_(True)</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>학습 시간</td>
+<td>1.25, 1.5, 2, 3 epoch</td>
+<td><code>finetune_max_steps</code> 6,500, 7,800, 2, 3 epoch. 665,298/128×1.25 = 6,497</td>
+<td>일치 (<code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>프롬프트</td>
+<td>Vicuna는 시스템 프롬프트 + USER/ASSISTANT, base LM은 <code>In: ... Out:</code> (A.2)</td>
+<td><code>vicuna_v15_prompter.py</code>, <code>base_prompter.py</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>생성</td>
+<td>greedy (B.1)</td>
+<td><code>do_sample=False</code>, <code>max_new_tokens=128</code> 기본 (<code>vlm_eval/models/prismatic.py</code>)</td>
+<td>일치. 128토큰 제한은 논문에 없음</td>
+</tr>
+<tr>
+<td>위치 지정 지표</td>
+<td>IoU 0.5, OCID-Ref는 0.25 (B.1)</td>
+<td><code>refcoco.py</code>, <code>ocidref.py</code> (잘못 파싱한 박스는 오답으로 셈)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>평가 문항 수</td>
+<td>표준 분할 (§3)</td>
+<td><code>expected_examples</code>: VQAv2 214,354, GQA 12,578, VizWiz 4,319, TextVQA 5,000, RefCOCO계 26,488, OCID-Ref 18,342, VSR 1,222, POPE 9,000, TallyQA 38,589, AI2D 15,501</td>
+<td>일치(<code>03</code> §1.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D1–D10)</h2>
+<p><strong>D1. 융합 투영기는 2층이 아니라 3층입니다 (논문과 다름, 영향 큼).</strong> §4.2는 &quot;투영기(2층 MLP)의 입력 차원만 늘린다, 비용은 미미하다&quot;고 씁니다. 코드의 <code>FusedMLPProjector</code>는 Linear(입력 → 4×입력) - GELU - Linear(4×입력 → LM 차원) - GELU - Linear(LM → LM)입니다(<code>nn_utils.py</code> 38–53행). 모든 융합 설정(<code>fused-gelu-mlp</code>)이 이것을 씁니다. 7B에서 융합 7,139만 대 비융합 약 2,100만 파라미터(<code>03</code> §5.1). 융합 이득(위치 지정 +11점)에는 두 번째 인코더의 정보와 투영기 용량 증가가 섞여 있고 논문 비교는 이를 분리하지 않았습니다. DINOv2+CLIP이 이득이 없었다는 사실은 용량만으로 설명되지 않음을 시사하지만(같은 3층), 이 분석에서 분리 실험은 하지 않았습니다.</p>
+<p><strong>D2. &quot;DINOv2&quot;는 레지스터 4개 변형입니다.</strong> <code>vit_large_patch14_reg4_dinov2.lvd142m</code>(<code>dinov2_vit.py</code>, <code>dinosiglip_vit.py</code>; 코드 주석에 &quot;Using DINOv2 w/ Registers&quot;, arXiv:2309.16588). 논문 본문은 레지스터를 언급하지 않습니다. DINOv2 단독 224px에서 positional embedding은 518 기준 사전학습에서 <code>img_size</code> 인자로 보간됩니다.</p>
+<p><strong>D3. 닫힌 집합 벤치마크는 첫 토큰 확률의 argmax입니다 (논문에 서술 없음).</strong> VSR, POPE, TallyQA, AI2D는 <code>return_string_probabilities</code>로 &quot;True/False&quot;, &quot;Yes/No&quot;, 선택지 글자의 첫 토큰 확률을 구해 후보끼리 정규화한 뒤 argmax를 정답으로 씁니다(<code>prismatic.py</code> <code>generate_batch</code> 527–530행, 각 harness의 scorer). 부록 B.1은 &quot;객관식으로 형식을 바꿔 정확도&quot;만 씁니다. 영향: (a) 모델이 후보 밖 토큰을 내도 점수에 안 드러남, (b) VSR에서 51.47%는 항상 같은 쪽 확률이 큰 모델(<code>03</code> §1.2), (c) TallyQA는 A–P 16개라 정답 16 이상은 표현 불가(데이터 없이 비율 확인 못 함), (d) AI2D는 harness가 A–D 4개 확률을 늘 비교하므로 선택지가 4개보다 적은 문항에서 존재하지 않는 글자가 뽑힐 수 있음(코드상 가능성이며 데이터 없이 빈도는 확인하지 못함).</p>
+<p><strong>D4. <code>Prism_13B_SigLIP</code> 설정의 비전 백본이 CLIP입니다 (설정 오류로 보임).</strong> <code>vision_backbone_id: str = &quot;clip-vit-l-336px&quot;</code> (<code>models.py</code>의 <code>Prism_13B_SigLIP</code>, 7B와 Controlled 13B는 <code>siglip-vit-so400m-384px</code>). 논문 표 2–4 &quot;Prism-SigLIP 13B&quot; 행이 이 설정으로 학습됐는지는 알 수 없습니다. 정황: 7B의 SigLIP-CLIP TextVQA 격차는 +6.9점, 13B는 +0.9점입니다(Controlled는 +5.5 대 -1.6). 13B 비Controlled의 격차 붕괴는 오류와 맞지만, 설정이 올바른 13B Controlled에서도 SigLIP이 CLIP에 TextVQA -1.6, RefCOCO -11.7점으로 지므로 오류만으로 설명되지 않습니다(<code>03</code> §2).</p>
+<p><strong>D5. 평가 생성 설정과 배치.</strong> 평가는 배치 1만 지원합니다(<code>evaluate.py</code> 주석 &quot;batch size 1 until LLaVa/HF LLaMa fixes bugs&quot;). <code>generate_batch</code>에서 루프 안에서 <code>pixel_values = pixel_values[idx]</code>로 변수를 덮어써 배치 2 이상에서는 깨집니다(정적 읽기에서 보이는 잠재 문제, 배치 1에서는 무해). <code>temperature=1.0</code>이 <code>do_sample=False</code>와 같이 전달됩니다(HF가 무시하고 경고). 점수에는 영향 없음.</p>
+<p><strong>D6. 해상도 비교는 체크포인트가 다릅니다.</strong> 224px 실험은 <code>clip-vit-l</code>(<code>vit_large_patch14_clip_224.openai</code>)과 <code>siglip-vit-so400m</code>(224), 336/384px 실험은 <code>vit_large_patch14_clip_336.openai</code>와 <code>..._siglip_384</code>입니다. 224px 설정은 <code>LLaVa_v15_Reproduction_7B</code>의 <code>letterbox</code>를 상속합니다. 384/14는 정수가 아니라 27×27(729) 격자로 합성곱이 우하단 6픽셀을 버립니다.</p>
+<p><strong>D7. OpenVLA가 쓴 224px PRISM 모델은 논문 표에 없습니다.</strong> <code>prism-dinosiglip-224px+7b</code>(resize-naive, <code>llama2-7b-pure</code>, <code>no-align+fused-gelu-mlp</code>, 2 epoch, <code>models.py</code> 475–490행 근처 &quot;Inference-Optimized&quot;)는 코드에만 있고 논문 표 2–4에는 해상도 384의 융합 모델만 있습니다. 224px 융합 모델의 VLM 벤치마크 점수는 이 논문에서 확인할 수 없습니다.</p>
+<p><strong>D8. 공개된 점수 집계 스크립트가 논문의 &quot;12개 평균&quot;과 다르고, 검정 코드는 없습니다.</strong> <code>scripts/compute_z_scores.py</code>: <code>TASK_LIST</code>는 7개 작업(VQAv2, GQA, VizWiz, TextVQA, RefCOCO, OCID-Ref, POPE)이고 <code>METRICS_TO_AVERAGE_OVER</code>는 TextVQA-OCR과 TextVQA-Pure를 둘 다 포함하며 RefCOCO+, VSR, TallyQA, AI2D가 없습니다. 입력 경로는 작성자 개인 데이터 경로입니다. 표준편차는 <code>np.std</code>(모집단)로 <code>03</code>과 같게 썼습니다. 1-sided Fisher T-test(부록 B.2)는 두 저장소 어디에도 없습니다(<code>ttest</code>, <code>scipy</code> 검색 0건).</p>
+<p><strong>D9. 이미지 전처리 구현 세부.</strong> letterbox는 <code>int((max_wh - w)/2)</code>로 내림하므로 짝수 차이가 아니면 정사각이 1픽셀 모자라고(이후 Resize가 흡수), 패딩 색은 검정이 아니라 정규화 평균×255입니다(<code>LetterboxPad</code>). SigLIP과 IN1K의 기본 timm 변환은 더 크게 리사이즈한 뒤 크롭하므로 코드가 <code>Resize(default_image_size)</code>로 고쳤습니다. &quot;resize-crop&quot;은 이 수정 뒤의 짧은 변 리사이즈 + 중앙 크롭입니다.</p>
+<p><strong>D10. 투영기 초기화 시드가 백본 차원에 묶여 있습니다.</strong> <code>torch.manual_seed(vision_backbone.embed_dim)</code>(<code>prismatic.py</code>). 같은 백본끼리는 같은 초기화지만 다른 백본 간 비교는 초기화 난수도 다릅니다(<code>03</code> §2).</p>
+<h2>3. 라이선스와 재사용</h2>
+<ul>
+<li><code>prismatic-vlms</code>: MIT (LICENSE 첫 줄 확인). <code>vlm-evaluation</code>: LICENSE 파일 MIT, GitHub API 메타데이터는 NOASSERTION. 두 저장소의 코드는 <code>repo/</code>(gitignore)에만 두고 게시본에 넣지 않았습니다.</li>
+<li>모델 가중치와 데이터셋 라이선스(LLaVA 혼합의 ShareGPT, GPT-4 생성 데이터)는 확인하지 않았습니다. 가중치를 쓸 때 Llama-2 라이선스를 따로 확인해야 합니다.</li>
+</ul>
+<h2>4. 구현 가능성 (이 맥, Apple Silicon 24 GB)</h2>
+<table>
+<thead>
+<tr>
+<th>작업</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>부록 표 재계산, 검정, 계산량 산술</td>
+<td>완료</td>
+<td><code>recompute.py</code></td>
+</tr>
+<tr>
+<td>학습 재현 (논문: 7B 약 9시간, 8×A100)</td>
+<td>불가</td>
+<td>GPU 필요. 코드는 FSDP와 CUDA 전제</td>
+</tr>
+<tr>
+<td>공개 체크포인트 추론 (7B bf16 약 15 GB 가중치)</td>
+<td>조건부</td>
+<td>가중치 다운로드와 MPS 포팅이 필요하며 이 분석에서는 받지 않음. 승인 필요</td>
+</tr>
+<tr>
+<td>평가 하네스 실행</td>
+<td>조건부</td>
+<td>데이터셋 다운로드(VQAv2 이미지만 수십 GB 규모, 확인 안 함)와 승인 필요</td>
+</tr>
+<tr>
+<td>공식 코드 실행</td>
+<td>승인 후</td>
+<td>설치와 실행은 하지 않음</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

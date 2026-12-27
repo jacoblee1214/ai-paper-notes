@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 주장, 판 사이의 차이 |
 | `analysis/02_prior_work.md` | 계보, 이후 연구, 자료 정보 |
 | `analysis/03_analysis.md` | κ 재계산, 판정자 구간, 공개 라벨 재계산, 통계 검정 |

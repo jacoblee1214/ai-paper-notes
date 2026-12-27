@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 데이터 규모, 주장과 근거 위치, v1과 v2의 차이 |
 | `analysis/02_prior_work.md` | 계보, 관련 분석, 자료 표 |
 | `analysis/03_analysis.md` | 오류 주입 설계, 표 산술, 숨은 회복 규모와 판정 방식, 탐침, 조향 |

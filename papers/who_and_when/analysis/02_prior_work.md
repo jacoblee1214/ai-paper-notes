@@ -65,8 +65,6 @@ MAST(Why Do Multi-Agent LLM Systems Fail?, arXiv:2503.13657)는 실패 **유형*
 | [`self_correction_survey/`](../self_correction_survey/) (2406.01297) | 자기 수정 문헌의 틀. 귀인은 "어디를 고칠지" 단계에 해당 |
 | [`swebench_solved_issues/`](../swebench_solved_issues/) (2503.15223), [`impossiblebench/`](../impossiblebench/) (2510.20270) | 평가 지표가 무엇을 재는지 묻는 연구들. 여기서도 같은 질문을 단순 규칙 기준선으로 던집니다 |
 
-로봇 쪽 분석 저장소(research_roadmap)의 `vla_contact_failures`(접촉 과제에서 VLA가 언제 왜 실패하는지의 분석)가 가장 가깝습니다. 에이전트 로그가 아니라 로봇 궤적이라는 점이 다릅니다.
-
 ## 7. 공식 저장소와 자료 (GitHub API, HF API, 2026-11-22 확인)
 
 | 항목 | 값 |

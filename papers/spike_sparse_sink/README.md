@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 주장, 방법과 근거 위치, 표 요약 |
 | `analysis/02_prior_work.md` | 계보, 대안 설명, 발표 이후 연구, 자료 표 |
 | `analysis/03_analysis.md` | 정의·식 검산, 표 재계산, 인과 주장의 근거, 토이 |

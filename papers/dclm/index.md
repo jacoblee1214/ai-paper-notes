@@ -85,7 +85,7 @@ fastText가 기본 필터와 PageRank·SemDedup·BGE보다 높다는 결론은 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: DataComp-LM (arXiv:2406.11794)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구: DataComp-LM (arXiv:2406.11794)](analysis/02_prior_work.md)
 - [03. 검증: 표 재계산과 통계 검정 (DCLM, arXiv:2406.11794)](analysis/03_analysis.md)

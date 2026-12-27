@@ -48,7 +48,7 @@ arXiv v1에서 v2(5일 뒤)로 가면서 Llama 2 7B의 arc_e가 57.7에서 69.5�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: OLMo (arXiv:2402.00838)](analysis/01_paper_analysis.md)
 - [02. 계보와 관계: OLMo (arXiv:2402.00838)](analysis/02_prior_work.md)
 - [03. 검증: OLMo (arXiv:2402.00838)](analysis/03_analysis.md)

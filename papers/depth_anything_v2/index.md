@@ -61,7 +61,7 @@ summary: "합성 깊이 59.5만 장으로 큰 교사(DINOv2-G)를 학습하고 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Depth Anything V2 (arXiv:2406.09414)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 재계산과 검정](analysis/03_analysis.md)

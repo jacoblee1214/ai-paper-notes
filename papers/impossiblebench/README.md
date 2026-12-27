@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 네 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 네 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 주장과 근거 대응, 한계 |
 | `analysis/02_prior_work.md` | 선행 계보, 구성 요소의 출처, 공식 저장소와 자료 표 |
 | `analysis/03_analysis.md` | 산술 일치, 효과 검정, 능력-부정행위 상관, 모니터 구간, 데이터셋 구조 감사 |

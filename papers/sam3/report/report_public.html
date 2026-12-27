@@ -1,0 +1,1102 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SAM 3 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SAM 3: Segment Anything with Concepts (arXiv:2511.16719) 분석 리포트</h1>
+<p class="meta">Carion, Gustafson, Hu 외, Meta Superintelligence Labs · arXiv v2 (2026-03-28) · ICLR 2026 포스터 (iclr.cc 공식 목록, 2026-12-05) · 공식 코드 facebookresearch/sam3 (SAM License, 커밋 31cb7e6) · 분석일 2026-12-05 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>지표는 식과 코드에서 일치합니다.</strong> cgF1 = 100 x pmF1 x IL_MCC. 작은 예에서 &quot;항상 예측&quot;과 &quot;항상 침묵&quot;이 모두 0이 되고, 표 30의 도메인별 값은 100 x IL_MCC x pmF1과 0.38 이내로 맞습니다(<code>03</code> §1). LVIS 상자 7개 모델에서 AP와 cgF1의 순위는 3개가 바뀝니다(Spearman 0.893).</li>
+<li><strong>&quot;사람의 74%&quot;는 oracle 프로토콜에 묶인 수치입니다.</strong> 54.1 / 72.8 = 0.743은 산술이 맞습니다. 사람 점수는 3명 중 최선의 쌍이고, 무작위 쌍이면 사람 76.2 → 55.5(0.728배)입니다. 영상 pHOTA는 사람의 82–89%인데 cgF1은 57–71%입니다(<code>03</code> §2).</li>
+<li><strong>Gold NP의 93%는 학습에서 본 개념입니다.</strong> 0-shot NP는 6.98%뿐입니다. 기준선은 SA-Co 어휘를 학습하지 않았으므로 같은 조건 비교가 아닙니다. 7개 도메인 모두에서 SAM 3가 최고 기준선보다 19.3점 이상 위입니다(<code>03</code> §3, §4).</li>
+<li><strong>데이터 엔진 산술은 맞고 2배는 음성 비중에 의존합니다.</strong> datamix 90 → 23초, AI 검증자 효과 2.21배. 음성만 5배, 양성은 1.36배이고 음성 88.5% 가정에서 2배가 나옵니다. 영상은 엔진이 40% 느립니다. AI 검증자 정확도는 MV 77.7, EV 81.1로 사람(75.0, 81.8)과 같은 수준이며 오류율은 약 20%입니다(<code>03</code> §5, §6).</li>
+<li><strong>공개 코드에서 확인되는 것은 모델과 평가기뿐입니다.</strong> 데이터 엔진, AI 검증자, SA-Co 학습 설정은 없고, LICENSE는 SAM License(군사 용도 금지 포함)인데 pyproject는 MIT로 적혀 있습니다. 가중치와 벤치마크는 HF 수동 승인제이고 CUDA 12.6+가 필요합니다(<code>04</code> D1, D8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 표 재계산, 식·지표 검산, 가정 기반 표본 오차만 수 초 안에 돌렸습니다.</li>
+<li><strong>본 학습 재현은 불가능합니다.</strong> SA-Co/HQ·SYN·EXT·VIDEO와 AI 검증자가 공개되지 않았습니다.</li>
+<li><strong>체크포인트 추론과 지연 측정은 워크스테이션 작업이고 접근 승인이 필요합니다.</strong></li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: SAM 3: Segment Anything with Concepts (arXiv:2511.16719)</h1>
+<p>분석 판은 arXiv v2(2026-03-28, 최신, 78쪽)입니다. v1(2025-11-20)과의 본문 차이는 비교하지 않았습니다. 부록 H(Object Multiplex)와 표 43·44, 그림 29·30은 v2 판에 있고 README의 SAM 3.1(2026-03-27) 릴리스와 짝입니다. 표·절 번호는 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>SAM 1·2의 PVS(Promptable Visual Segmentation)는 클릭·박스·마스크 하나로 <strong>객체 하나</strong>를 분할합니다. &quot;영상 속 모든 고양이&quot;처럼 <strong>개념에 맞는 모든 인스턴스</strong>를 찾는 과제는 다루지 않았습니다(§1).</li>
+<li>이 논문은 이를 **PCS(Promptable Concept Segmentation)**로 정의합니다(§2): 이미지 또는 30초 이하 짧은 영상에서, 단순 명사구(NP, 명사와 선택적 수식어), 이미지 예시 상자(양·음), 또는 둘의 조합으로 지정한 개념의 <strong>모든 인스턴스를 검출·분할하고 영상에서는 정체성(ID)을 추적</strong>합니다.
+<ul>
+<li>NP 프롬프트는 모든 프레임에 전역으로 적용되고, 예시 상자는 개별 프레임에 양·음으로 붙입니다(그림 3).</li>
+<li>긴 지시문(referring expression)과 추론이 필요한 질의는 범위 밖입니다(§B, §G에서 MLLM과 결합).</li>
+<li>모호성(다의어 &quot;mouse&quot;, 주관 형용사 &quot;cozy&quot;, 경계 &quot;mirror의 틀&quot;)을 인정하고, 테스트에서는 3인 주석과 oracle 평가, 모델에서는 모호성 헤드로 다룹니다(§2, §C.2).</li>
+</ul>
+</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>백본</td>
+<td>Perception Encoder(PE) L+ 정렬 이미지·텍스트 인코더(각 약 450M, 300M), 이미지 1008 px, 32층 중 4층만 전역 어텐션(나머지 24×24 토큰 창), RoPE</td>
+<td>§3, §C.2</td>
+</tr>
+<tr>
+<td>검출기</td>
+<td>DETR 계열. 융합 인코더 6층(이미지 임베딩이 프롬프트 토큰에 교차 어텐션), 디코더 6층, 질의 Q=200, 상자-픽셀 상대 위치 편향, 반복 상자 정제, DAC-DETR 이중 지도, Align loss</td>
+<td>§3, §C.2</td>
+</tr>
+<tr>
+<td>프롬프트</td>
+<td>텍스트 + 기하·예시 인코더(위치·라벨 임베딩 + ROI 풀링 특징, 작은 트랜스포머)</td>
+<td>§3, §C.2</td>
+</tr>
+<tr>
+<td><strong>존재 토큰</strong></td>
+<td>p(query가 NP와 일치) = p(query 일치 | NP 있음) · p(NP 있음). 전역 존재 토큰이 &quot;있는가&quot;를, 각 질의가 &quot;어디인가&quot;를 맡음. 질의별 분류 손실은 개념이 존재할 때만 계산</td>
+<td>§3, §C.2, 표 9a, 표 10</td>
+</tr>
+<tr>
+<td>마스크 헤드</td>
+<td>MaskFormer 계열, 시맨틱 헤드는 존재 점수 공유</td>
+<td>§C.2</td>
+</tr>
+<tr>
+<td>모호성 헤드</td>
+<td>K=2 winner-takes-all 전문가 + 선택 분류 헤드, IoM으로 겹침 탐지(겹침 인스턴스 15% 감소)</td>
+<td>§C.2</td>
+</tr>
+<tr>
+<td>추적기</td>
+<td>SAM 2 구조(메모리 어텐션, 마스크 디코더, 메모리 인코더) + 공유 PE. 프레임마다 검출기가 새 객체, 추적기가 이전 masklet을 전파하고 IoU로 매칭</td>
+<td>§3, §C.3</td>
+</tr>
+<tr>
+<td>영상 시간 규칙</td>
+<td>확인 지연 T=15(약 0.5초), 확인되지 않은 masklet 제거(MDS), 중복 제거(⌈T/2⌉ 프레임), masklet 억제, N=16 프레임마다 고신뢰 검출로 재프롬프트(IoU ≥ 0.8, 점수 ≥ 0.8), 상자 IoU &lt; 0.85면 검출로 재조건화, iou_threshold=0.1</td>
+<td>§C.3</td>
+</tr>
+<tr>
+<td>학습 4단계</td>
+<td>PE 사전학습(5.4B 쌍) → 검출기 사전학습 → 검출기 미세조정(존재 토큰, 상호작용 5회) → 동결 백본 위 추적기</td>
+<td>§3, §C.4.1, 표 18</td>
+</tr>
+<tr>
+<td>규모</td>
+<td>약 850M(450M + 300M + 약 100M), 학습 172k A100 시간 + 86k H200 시간</td>
+<td>§C.1, 표 45</td>
+</tr>
+</tbody>
+</table>
+<p>식은 세 개입니다(§E.3).</p>
+<ul>
+<li>(1) pmF1 = 평균_τ∈{0.5,…,0.95} 2TPτ / (2TPτ + FPτ + FNτ). 양성 쌍에서만 모은 micro 합산.</li>
+<li>(2) IL_MCC = (TP·TN − FP·FN) / sqrt((TP+FP)(TP+FN)(TN+FP)(TN+FN)). 이미지 수준 &quot;개념이 있나&quot;의 이진 분류.</li>
+<li>(3) <strong>cgF1 = 100 · pmF1 · IL_MCC.</strong> 신뢰도 0.5 미만 예측은 버린 뒤 계산(보정 강제).</li>
+</ul>
+<h2>3. 데이터 엔진 (§4, §D)</h2>
+<ul>
+<li>구성: 미디어 풀 → AI가 NP 제안(캡셔너 + 파서, Llama) → SAM 3 등이 후보 마스크 → <strong>마스크 검증(MV, 수락·거절)</strong> → <strong>완전성 검증(EV, 빠진 인스턴스가 있나)</strong> → 통과 못한 쌍은 사람이 <strong>수정</strong>(SAM 1 도구로 마스크 추가·삭제, 구분 불가한 군집은 그룹 마스크).</li>
+<li>Phase 1(사람 검증): MetaCLIP 무작위 이미지, BLIP-2 + spaCy NP, FIBER/OWLv2 → SAM 2로 마스크. 이미지-NP 4.3M.</li>
+<li>Phase 2(사람 + AI 검증): Phase 1의 사람 판정으로 Llama 3.2를 미세조정해 MV·EV 자동화, 온톨로지 기반 어려운 개념 채굴, Llama 4와 온톨로지로 <strong>어려운 음성 NP</strong> 제안(SAM 3가 예측해 버리는 것만 유지). 122.2M 쌍, SAM 3 6회 갱신.</li>
+<li>Phase 3(규모·도메인 확장): 15개 도메인, 22.4M 노드 Wikidata 온톨로지(17개 상위 범주, 72개 하위 범주), 1.6M 이미지·19.5M 쌍 추가. 새 도메인에서 MV 검증자는 제로샷, EV는 수천 건 도메인 데이터가 필요.</li>
+<li>Phase 4(영상): 어렵고 붐비는 단일 샷 클립을 채굴, SA-Co/VIDEO 52.5K 영상, 467K masklet, 134.3K 영상-NP 쌍(음성 26.7%).</li>
+<li>산출물: SA-Co/HQ(5.2M 이미지, 4.0M 고유 NP, 146.1M 쌍, 음성 88.5%), SA-Co/SYN(AI만, 39.4M 이미지, 1.7B 쌍, 1.4B 마스크), SA-Co/EXT(외부 18개 데이터셋 + 온톨로지 음성), SA-Co/VIDEO(표 24, 25).</li>
+<li>처리량: AI 검증자로 이미지 엔진 처리량 약 2배(표 15, §A.4), 검증자 정확도는 사람과 같거나 높다고 보고(표 23).</li>
+</ul>
+<h2>4. 벤치마크 SA-Co와 지표 (§5, §E.2–E.4)</h2>
+<ul>
+<li>이미지: Gold(7개 도메인, <strong>이미지-NP마다 3인 주석</strong>), Silver(10개 도메인, 1인), Bronze·Bio(기존 9개 데이터셋). 영상: VEval(SA-V, YT-Temporal-1B, SmartGlasses, 1인 주석).</li>
+<li>&quot;연합(federated)&quot; 설계: 이미지마다 소수의 양·음 NP만 검증해 정답으로 둡니다. 어려운 음성이 대량(Gold 84.4%, Silver 94.0%).</li>
+<li>사람 성능은 <strong>oracle 프로토콜</strong>(3쌍 중 최선의 쌍)이 본표 수치이고 무작위 쌍은 표 29에 따로 있습니다. 음성 NP는 정답이 1개뿐이라 도메인당 약 1,000건을 추가 주석해 외삽합니다(§E.4).</li>
+</ul>
+<h2>5. 실험 (표 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>결과</th>
+<th>표·그림</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지 PCS 텍스트: LVIS 마스크 AP 48.5(제로샷, 기존 최고 38.5 주장), COCO 박스 AP 56.4, SA-Co/Gold cgF1 54.1(사람 72.8), Silver 49.6, Bronze 42.6, Bio pmF1 55.4</td>
+<td>표 1, 30–33</td>
+</tr>
+<tr>
+<td>시맨틱 분할(ADE-847 13.8, PC-59 60.8, Cityscapes 65.2)</td>
+<td>표 1, 34</td>
+</tr>
+<tr>
+<td>소수샷: ODinW13 제로샷 61.0, 10샷 71.8, RF100-VL 10샷 36.5</td>
+<td>표 2, 36, 37, 그림 20</td>
+</tr>
+<tr>
+<td>예시 1개: COCO AP+ 76.8(I), 78.1(T+I)</td>
+<td>표 3, 35</td>
+</tr>
+<tr>
+<td>예시 K개 상호작용: 3번 후 텍스트 대비 +21.6 cgF1, PVS 대비 +2.0</td>
+<td>그림 7</td>
+</tr>
+<tr>
+<td>카운팅: CountBench acc 93.8, PixMo 86.2</td>
+<td>표 4, 38</td>
+</tr>
+<tr>
+<td>영상 PCS: SA-V test cgF1 30.3, YT1B 50.8, SmartGlasses 36.4(사람 53.1, 71.2, 58.5)</td>
+<td>표 5, 39</td>
+</tr>
+<tr>
+<td>VOS: MOSEv2 60.3, SA-V test 84.4, LVOSv2 88.5 등</td>
+<td>표 6, 44</td>
+</tr>
+<tr>
+<td>SA-37 대화형 이미지: 1/3/5클릭 66.1 / 81.3 / 85.1, FPS 43.5</td>
+<td>표 7</td>
+</tr>
+<tr>
+<td>SAM 3 Agent(MLLM + SAM 3): ReasonSeg test 74.0(Gemini 2.5 Pro)</td>
+<td>표 8</td>
+</tr>
+<tr>
+<td>소거: 존재 헤드 +1.5, 어려운 음성 IL_MCC 0.44 → 0.68, SYN +8.8, HQ +14.6, AI 검증자 +7.2/+1.1</td>
+<td>표 9–14</td>
+</tr>
+<tr>
+<td>데이터 엔진 시간: datamix 90 → 23초</td>
+<td>표 15, 16</td>
+</tr>
+<tr>
+<td>Multiplex: 128객체에서 5.2배</td>
+<td>그림 30, 표 43, 44</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 논문이 인정하는 한계 (§B)</h2>
+<ul>
+<li>세분류·도메인 밖 개념(항공기 종류, 의학 용어)과 틈새 영상(열화상)에서 제로샷이 약합니다.</li>
+<li>NP 하나·두 개 속성까지만 지원. 긴 문구는 MLLM 결합.</li>
+<li><strong>영상 비용이 객체 수에 선형</strong>입니다. 30 FPS 실시간 서비스를 위해 10객체에 H200 2장, 28객체에 4장, 64객체에 8장이 필요하다고 씁니다.</li>
+<li>개념 모드와 인스턴스 모드 전환이 하드한 모드 스위치입니다.</li>
+<li>서론은 H200에서 이미지 한 장 30 ms(객체 100개 이상), 영상 약 5개 동시 객체에서 거의 실시간이라고 씁니다.</li>
+</ul>
+<h2>7. 주장별 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PCS 정의</td>
+<td>§2, 그림 3</td>
+</tr>
+<tr>
+<td>존재 헤드로 인식·위치 분리</td>
+<td>§3, §C.2, 표 9a, 10</td>
+</tr>
+<tr>
+<td>데이터 엔진 처리량 2배</td>
+<td>§4, 표 15, §A.4</td>
+</tr>
+<tr>
+<td>AI 검증자가 사람 수준</td>
+<td>§D.4, 표 23</td>
+</tr>
+<tr>
+<td>새 SOTA(Gold 54.1, 사람의 74%)</td>
+<td>표 1, 30</td>
+</tr>
+<tr>
+<td>영상 PCS &quot;기존의 2배&quot;</td>
+<td>표 5, 39</td>
+</tr>
+<tr>
+<td>합성 데이터로 새 도메인 적응</td>
+<td>그림 8, 9, 표 12, 13</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 대안, 구성 요소 출처</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>SAM 3에 남은 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지 프롬프트 분할</td>
+<td>SAM (Kirillov 2023)</td>
+<td>클릭·박스·마스크 프롬프트(PVS), SA-1B, 마스크 디코더 설계</td>
+</tr>
+<tr>
+<td>영상 프롬프트 분할</td>
+<td>SAM 2 (Ravi 2024, 이 저장소 <code>sam2/</code>)</td>
+<td>추적기 전체(메모리 어텐션, 메모리 인코더, 객체 포인터, 가림 헤드), 모델-루프 데이터 엔진 방식, SA-V 계열 영상 데이터</td>
+</tr>
+<tr>
+<td>개념 검출</td>
+<td>DETR / MDETR (Carion 2020, Kamath 2021), DAC-DETR, 하이브리드 매칭</td>
+<td>검출기 골격, 텍스트 조건 질의. MDETR 저자(Carion, Kamath)가 SAM 3 저자</td>
+</tr>
+<tr>
+<td>열린 어휘 검출</td>
+<td>OWL-ViT/OWLv2, GLIP, Grounding DINO, LLMDet, APE, DINO-X, T-Rex2</td>
+<td>기준선</td>
+</tr>
+<tr>
+<td>정렬된 비전·언어 백본</td>
+<td>Perception Encoder(PE, Bolya 2025)</td>
+<td>인코더(450M + 300M), 5.4B 쌍 대조 사전학습</td>
+</tr>
+<tr>
+<td>점 추적·다객체 추적</td>
+<td>tracking-by-detection(SORT, ByteTrack), TrackFormer 등</td>
+<td>&quot;검출기와 추적기의 충돌&quot; 논거(§7), T-by-D 기준선</td>
+</tr>
+</tbody>
+</table>
+<p>SAM 3의 새로움은 (a) 과제 정의와 벤치마크, (b) 존재 헤드, (c) 데이터 엔진에서 AI 검증자가 사람 검증을 대체하는 구성입니다. 검출기 골격과 추적기는 기존 부품입니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>새로움</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정렬 이미지·텍스트 인코더</td>
+<td>PE (arXiv:2504.13181)</td>
+<td>기존</td>
+</tr>
+<tr>
+<td>윈도 + 일부 전역 어텐션, RoPE</td>
+<td>ViTDet(Li 2022), Hiera 계열</td>
+<td>기존</td>
+</tr>
+<tr>
+<td>박스-픽셀 상대 위치 편향</td>
+<td>Lin 2023</td>
+<td>기존</td>
+</tr>
+<tr>
+<td>마스크 헤드</td>
+<td>MaskFormer(Cheng 2021)</td>
+<td>기존</td>
+</tr>
+<tr>
+<td>반복 상자 정제, look-forward-twice</td>
+<td>Deformable DETR, DINO</td>
+<td>기존</td>
+</tr>
+<tr>
+<td>winner-takes-all 모호성 전문가</td>
+<td>SAM 1·2의 다중 마스크 출력</td>
+<td>확장(K=2 + 선택 헤드)</td>
+</tr>
+<tr>
+<td><strong>전역 존재 토큰</strong></td>
+<td>이미지 수준 분류와 위치 분리. 유사 아이디어는 GLIP/OWL의 이미지 수준 점수, DETR의 no-object 클래스</td>
+<td>이 논문의 기여로 제시(표 9a +1.5 cgF1)</td>
+</tr>
+<tr>
+<td>추적기</td>
+<td>SAM 2</td>
+<td>시간 규칙(확인 지연, 재프롬프트)을 더함</td>
+</tr>
+<tr>
+<td>데이터 엔진</td>
+<td>SAM 1·2 엔진</td>
+<td>AI 검증자(MLLM 미세조정), 온톨로지 채굴, 어려운 음성 제안</td>
+</tr>
+<tr>
+<td>cgF1, IL_MCC</td>
+<td>MCC(Matthews 1975), COCO 평가</td>
+<td>새 조합(식 3)</td>
+</tr>
+<tr>
+<td>pHOTA</td>
+<td>HOTA(Luiten 2021)</td>
+<td>영상-NP 쌍을 독립 샘플로 재매핑</td>
+</tr>
+<tr>
+<td>Object Multiplex(v2 부록 H)</td>
+<td>데이터 멀티플렉싱(Murahari 2022)</td>
+<td>SAM 3.1 릴리스에 같이 들어감</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안</h2>
+<ul>
+<li><strong>OWLv2 / Grounding DINO / LLMDet + SAM</strong>: 상자 검출기에 SAM 1을 붙여 마스크를 얻는 조합. SAM 3는 이 조합 대비 종단 학습 마스크 헤드와 존재 헤드를 갖습니다.</li>
+<li><strong>MLLM 분할</strong>(Gemini 2.5, Molmo, LISA 계열): 지시문과 추론에 강하고 일관된 모든 인스턴스 완전 분할에는 약함(표 1, 30). SAM 3 Agent는 둘을 결합.</li>
+<li><strong>GLEE</strong>: 열린 어휘 이미지·영상 분할. 예시와 상호작용이 없음.</li>
+<li><strong>SAM 2 계열 후속</strong>(SAM2Long, SAMURAI, SeC): VOS 기준선(표 6).</li>
+<li>아직 확인하지 못한 후속: SAM 3 위에 얹은 연구 다수(이 저장소 <code>sam2/</code> 02 참조). 본 분석에서는 새로 찾지 않았습니다.</li>
+</ul>
+<h2>4. 이 저장소와 이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sam2/</code>(105)</td>
+<td>직접 선행. 추적기와 데이터 엔진 구조, 표준오차 가정 방식, 공개 코드 대조 방식을 이어서 씀</td>
+</tr>
+<tr>
+<td><code>depth_anything_v2/</code>(106), <code>vggt/</code>(107), <code>cotracker/</code>(108), <code>dust3r/</code>(109)</td>
+<td>같은 8축 비전. 로봇 인식 파이프라인에서 분할(SAM 3) + 깊이 + 점 추적 + 3D 재구성이 조합됨. <code>depth_anything_3/</code>(253)는 동시 진행</td>
+</tr>
+<tr>
+<td><code>mae/</code>(88), <code>vit_registers/</code>(71), <code>simclr/</code>(87)</td>
+<td>비전 인코더. PE는 SAM 3의 인코더이고 대조 정렬 사전학습 계열(SimCLR 계통)</td>
+</tr>
+<tr>
+<td>5축 <code>critique_mechanism/</code>(261), <code>reward_hacking_bench/</code>(258)</td>
+<td>AI 검증자·판정자가 오수락을 데이터로 흘리는 문제와 같은 구조</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표 (2026-12-05 확인, <code>gh api</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>저장소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>facebookresearch/sam3</td>
+<td>NOASSERTION(SAM License, 별도 파일)</td>
+<td>12,457</td>
+<td>2026-11-17</td>
+<td>이 분석의 대상. 가중치는 HF 수동 승인(gated: manual)</td>
+</tr>
+<tr>
+<td>facebookresearch/sam2</td>
+<td>Apache-2.0</td>
+<td>20,285</td>
+<td>2026-05-30</td>
+<td>선행</td>
+</tr>
+<tr>
+<td>IDEA-Research/GroundingDINO</td>
+<td>Apache-2.0</td>
+<td>10,785</td>
+<td>2024-08-12</td>
+<td>기준선</td>
+</tr>
+<tr>
+<td>iSEE-Laboratory/LLMDet</td>
+<td>Apache-2.0</td>
+<td>635</td>
+<td>2026-02-04</td>
+<td>기준선</td>
+</tr>
+<tr>
+<td>facebookresearch/perception_models</td>
+<td>Apache-2.0</td>
+<td>2,424</td>
+<td>2026-04-13</td>
+<td>PE 백본</td>
+</tr>
+<tr>
+<td>IDEA-Research/T-Rex</td>
+<td>NOASSERTION</td>
+<td>2,720</td>
+<td>2025-10-15</td>
+<td>예시 프롬프트 기준선</td>
+</tr>
+<tr>
+<td>HF facebook/sam3, facebook/sam3.1</td>
+<td>별도 라이선스, gated(manual)</td>
+<td></td>
+<td>2025-11-20 / 2026-03-27</td>
+<td>체크포인트 크기는 접근 승인 없이는 HEAD가 401이라 확인하지 못함</td>
+</tr>
+<tr>
+<td>HF datasets facebook/SACo-Gold, SACo-Silver, SACo-VEval</td>
+<td>별도 라이선스, gated(manual)</td>
+<td></td>
+<td>2025-11-17</td>
+<td>벤치마크 정답 파일. 받지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 지표 검산, 벤치마크 규모, 데이터 엔진 산술, 결과 표 점검</h1>
+<p>모든 수치는 <code>analysis/verify_tables.py</code>(표준 라이브러리, 메모리 12 MB)가 계산해 <code>verify_tables_results.json</code>에 남겼습니다. 입력은 논문 표에서 옮겼고, 논문에 없는 값(영상 수, 검증 평가 항목 수)은 가정이나 외부 지식으로 표시했습니다. <strong>모델 추론과 벤치마크 정답 파일 다운로드는 하지 않았습니다</strong>(HF 수동 승인 필요). 그래서 영상·NP 단위 결과가 없어 표본 오차는 표의 주변값으로 할 수 있는 만큼만 봅니다.</p>
+<h2>1. PCS 지표 검산 (§E.3, 식 1–3)</h2>
+<p><strong>cgF1 = 100 · pmF1 · IL_MCC</strong>는 &quot;개념이 있나(IL_MCC)&quot;와 &quot;있으면 마스크가 얼마나 맞나(pmF1)&quot;의 곱입니다. 곱이라서 둘 중 하나가 0이면 0입니다.</p>
+<p>작은 예(이미지-NP 100개, 양성 16, 음성 84, pmF1은 모두 0.70으로 고정, <code>verify_tables.py</code> §1):</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>이미지 수준 정확도</th>
+<th>IL_MCC</th>
+<th>cgF1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A 항상 무언가 예측(음성 84개 모두 오탐)</td>
+<td>0.16</td>
+<td>0.00</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>B 아무것도 예측 안 함</td>
+<td>0.84</td>
+<td>0.00</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>C 균형(양성 14/16 맞춤, 오탐 8/84)</td>
+<td>0.90</td>
+<td>0.69</td>
+<td>48.3</td>
+</tr>
+<tr>
+<td>D 보수적(양성 8/16, 오탐 1/84)</td>
+<td>0.91</td>
+<td>0.625</td>
+<td>43.8</td>
+</tr>
+<tr>
+<td>E 완벽 분류, 마스크 중간</td>
+<td>1.00</td>
+<td>1.00</td>
+<td>70.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>음성이 84%일 때 &quot;항상 침묵&quot;(B)은 정확도 0.84이지만 MCC는 0입니다. F1 계열은 음성을 맞춰도 보상이 없고 오탐만 벌점이라는 논문의 지적(§E.3)과, MCC가 이를 바로잡는다는 설계가 수치로 확인됩니다.</li>
+<li>식 3이 표에서도 성립하는지: 표 30(Gold 도메인 7개, 9개 모델)에서 도메인별 cgF1과 100 · IL_MCC · pmF1의 최대 차이가 0.38(사람), 나머지 모델은 0.08–0.25로 <strong>반올림 오차 범위 안</strong>입니다. 평균 행도 도메인 7개의 단순 평균과 일치합니다(SAM 3 54.06 대 54.1, 사람 72.76 대 72.8). 즉 Gold의 &quot;평균 cgF1&quot;은 <strong>도메인 비가중 평균</strong>이고, 도메인별 이미지-NP 수는 논문에 없어 합산 지표(전체 풀링)와는 다릅니다.</li>
+<li>코드 대조: <code>cgf1_eval.py</code>가 같은 정의를 구현합니다(<code>04</code> M1–M3).</li>
+</ul>
+<h3>1.1 기존 지표(AP)와 무엇이 다르고 왜 바꿨나</h3>
+<p>논문의 이유(§E.3): (a) NP가 수만 개인데 대부분 한 번만 나오면 클래스 평균 AP는 잡음이 지배, (b) 전체 PR 곡선 계산이 비현실적, (c) AP는 보정을 보지 않아 점수가 높아도 쓰기 어려움, (d) 고정 신뢰도의 F1은 음성이 많을 때 &quot;침묵&quot;에 보상이 없음. 그래서 <strong>신뢰도 0.5 고정, 음성 포함 어휘, 위치와 분류 분리</strong>입니다.</p>
+<p><strong>지표를 바꾸면 순위가 바뀌는가</strong>(표 1, 33의 LVIS 상자 7개 모델):</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>LVIS 상자 AP</th>
+<th>LVIS 상자 cgF1</th>
+<th>AP 순위</th>
+<th>cgF1 순위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SAM 3</td>
+<td>53.6</td>
+<td>41.0</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>OWLv2*</td>
+<td>45.5</td>
+<td>30.2</td>
+<td>2</td>
+<td>4</td>
+</tr>
+<tr>
+<td>LLMDet-L</td>
+<td>42.0</td>
+<td>39.3</td>
+<td>3</td>
+<td>2</td>
+</tr>
+<tr>
+<td>LLMDet-B</td>
+<td>37.8</td>
+<td>36.6</td>
+<td>4</td>
+<td>3</td>
+</tr>
+<tr>
+<td>OWLv2</td>
+<td>35.2</td>
+<td>19.9</td>
+<td>5</td>
+<td>5</td>
+</tr>
+<tr>
+<td>gDino-B</td>
+<td>25.7</td>
+<td>15.8</td>
+<td>6</td>
+<td>6</td>
+</tr>
+<tr>
+<td>gDino-T</td>
+<td>20.5</td>
+<td>15.1</td>
+<td>7</td>
+<td>7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Spearman 0.893. 7개 중 3개의 순위가 바뀝니다(OWLv2*, LLMDet-L, LLMDet-B). 1위와 하위는 같습니다. OWLv2* 는 LVIS 일부로 학습(회색)한 모델이라 AP는 높아도 어휘 밖 음성에서 오탐이 많아 cgF1이 낮습니다.</li>
+<li>LVIS AP와 SA-Co/Gold 상자 cgF1의 Spearman은 0.821로 더 갈립니다. LLMDet-L은 LVIS AP 3위인데 Gold cgF1은 6.8로 4위, LLMDet-B는 4위에서 6위(5.0)로 내려갑니다. 어휘가 1.2K에서 51.8K로 커지면 순위가 흔들립니다.</li>
+<li>해석: SAM 3가 1위인 것은 어느 지표에서도 같습니다. <strong>지표 선택이 바꾸는 것은 기준선 사이의 순서와 격차의 크기</strong>입니다. Gold에서 SAM 3 54.1은 OWLv2* 24.6의 2.2배로 &quot;2배 이상&quot; 주장이 맞습니다(54.1/24.6 = 2.20). 같은 SAM 3가 LVIS 상자 AP로는 최강 기준선(APE 59.6†, 모델이 LVIS 학습)보다 낮습니다.</li>
+</ul>
+<p><img src="figures/own_ap_vs_cgf1.png" alt="own_ap_vs_cgf1.png" /></p>
+<p class="cap">그래프: LVIS 상자 AP와 cgF1(표 1, 33의 값을 우리가 옮겨 그림).</p>
+<h2>2. &quot;사람의 X%&quot; 주장 (§E.4, 표 1, 5, 29, 39)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>계산</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gold 사람의 74%</td>
+<td>54.1 / 72.8 = 0.743</td>
+<td>산술 일치. 본문 &quot;74%&quot;는 상자 55.7 / 74.0 = 0.753과 다른 수치(상자는 75%)</td>
+</tr>
+<tr>
+<td>VEval &quot;사람 pHOTA의 80% 이상&quot;(§6)</td>
+<td>SA-V 58.0/70.5 = 0.823, YT1B 0.892, SmartGlasses 0.880</td>
+<td>pHOTA로는 맞음</td>
+</tr>
+<tr>
+<td>같은 영상 표의 cgF1</td>
+<td>SA-V 30.3/53.1 = 0.571, YT1B 0.713, SmartGlasses 0.622</td>
+<td><strong>cgF1으로는 57–71%</strong>. 본문은 pHOTA만 인용</td>
+</tr>
+</tbody>
+</table>
+<p><strong>사람 기준선의 산출 방식</strong>이 비교를 좌우합니다.</p>
+<ul>
+<li>사람 점수는 <strong>oracle 프로토콜</strong>입니다. 이미지-NP마다 3개 주석 중 최선의 쌍을 골라 한 명을 정답, 한 명을 예측으로 둡니다. 모델은 3개 정답 중 가장 유리한 것과 비교합니다(<code>cgf1_eval.py _select_best_scoring</code>, <code>04</code> D4). 같은 방향의 유리함이라 비슷한 척도지만, 사람 쪽은 &quot;서로 다른 두 사람이 일치&quot;를 보고 모델은 &quot;한 모델이 세 사람 중 하나와 일치&quot;를 봅니다.</li>
+<li>표 29의 3인 부분집합: 사람 oracle cgF1 76.2, <strong>무작위 쌍 55.5</strong>(0.728배). YT1B 85.1 대 75.9, SmartGlasses 73.5 대 53.4. 무작위 쌍 프로토콜로 사람 72.8을 환산하면 약 53.0으로 SAM 3 54.1과 같은 수준입니다(가정: 전체에도 같은 비율). 모델의 무작위 쌍 점수는 정의되지 않아(정답이 3개) 직접 비교는 못 합니다. <strong>&quot;사람의 74%&quot;는 oracle 프로토콜에 묶인 수치</strong>이고 사람 수준에 가깝다는 해석은 프로토콜을 밝혀야 합니다.</li>
+<li>음성 NP는 정답이 1개뿐이라 도메인당 약 1,000건(총 약 7,000건 = 음성 쌍 142.6K의 4.9%)을 다시 주석해 외삽했고, 이때 'unsure' 선택지를 없애 <strong>강제 선택</strong>으로 받았습니다(모델은 기권 없음). 표본 수와 신뢰구간이 없습니다.</li>
+<li>사람 영상 기준선은 같은 NP에 대해 <strong>추가 from-scratch 주석 하나</strong>를, 여러 차례 다듬은 정답과 비교한 것입니다(§E.4). 정답이 다듬어졌고 사람 예측은 아니라서 비대칭입니다.</li>
+</ul>
+<p><img src="figures/own_human_ratio.png" alt="own_human_ratio.png" /></p>
+<p class="cap">그래프: 사람 기준선 프로토콜과 지표에 따른 사람 대비 비율. 왼쪽 두 번째 막대는 사람만 무작위 쌍으로 낮춘 가정 환산이며 직접 비교가 아닙니다.</p>
+<h2>3. SA-Co 벤치마크 규모 (표 24, 25, 28, 서론)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>검산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gold</td>
+<td>NP 51.8K, 이미지 15.8K, 이미지-NP 168.9K, 음성 84.4%, 마스크 126.9K</td>
+<td>양성 26.3K쌍, 양성 쌍당 마스크 4.82, 이미지당 NP 10.7</td>
+</tr>
+<tr>
+<td>Silver</td>
+<td>NP 54.6K, 이미지 66.1K, 쌍 1.8M, 음성 94.0%, 1인 주석</td>
+<td></td>
+</tr>
+<tr>
+<td>Bronze</td>
+<td>NP 105.3K, 이미지 32.5K, 쌍 1.0M, 음성 84.9%, 0-shot NP 57.25%</td>
+<td>기존 9개 데이터셋</td>
+</tr>
+<tr>
+<td>Bio</td>
+<td>NP 166, 이미지 5.4K, 쌍 35.9K, 음성 71.8%</td>
+<td>음성이 있지만 pmF1만 보고</td>
+</tr>
+<tr>
+<td>VEval</td>
+<td>NP 5.2K, 영상 1.7K, 영상-NP 10.3K, 음성 75.4%, 1인 주석</td>
+<td></td>
+</tr>
+<tr>
+<td>서론 &quot;207K 고유 개념, 121K 이미지·영상, 3M 쌍&quot;</td>
+<td>NP 합 211.9K(겹침 포함), 이미지 119.8K + 영상 1.7K = 121.5K, 쌍 합 3.005M</td>
+<td><strong>일치</strong>(고유 207K는 겹침 제거 후로 일치 가능)</td>
+</tr>
+<tr>
+<td>공식 README &quot;270K unique concepts&quot;</td>
+<td>논문은 207K</td>
+<td><strong>불일치</strong>(207 대 270, 자릿수 뒤바뀜으로 보임)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>부정 예시(없는 개념) 비율:</strong> Gold 84.4%, Silver 94.0%, Bronze 84.9%, VEval 75.4%. 훈련 쪽 HQ 88.5%, SYN 74.0%, EXT 71.8%, VIDEO 26.7%. 이 비율이 데이터 엔진 처리량(§5)과 cgF1(IL_MCC가 지배적)에 직접 영향을 줍니다.</li>
+<li><strong>주석 일치도:</strong> Gold는 3인 주석이지만 쌍별 일치도(Cohen, Krippendorff 등)는 <strong>보고되지 않았습니다.</strong> 사람 점수(oracle 72.8, 무작위 쌍 환산 약 53)와 IL_MCC 0.94가 사실상의 일치도 정보입니다. 음성에는 1인 정답만 있습니다.</li>
+<li><strong>0-shot 비율:</strong> 표 28의 &quot;0-shot NP&quot;는 SA-Co/HQ, EXT, VIDEO 전체에서 본 적 없는 NP입니다. <strong>Gold의 0-shot NP는 6.98%뿐</strong>이라 Gold NP의 93%는 학습에서 이미 본 개념입니다(Silver 8.00%, VEval 6.37%, Bronze 57.25%). SAM 3의 Gold 우위는 <strong>어휘를 학습에서 본 상태의 성능</strong>이 큰 몫이고, 제로샷 NP로 쪼갠 결과는 없습니다. 기준선(OWLv2 등)은 SA-Co 어휘를 학습에서 보지 않았으므로 같은 조건 비교가 아닙니다.</li>
+<li>학습 통계의 자기 일관성(<code>verify_tables.py</code> §4): 쌍당 마스크 수가 HQ 3.11(표 3.10), SYN 3.17(3.17), EXT 1.83(1.83), VIDEO 4.74(4.75)로 모두 일치, 이미지 1.2 + 2.4 + 1.6 = 5.2M, 쌍 4.3 + 122.2 + 19.5 = 146.0M(표 146.1M).</li>
+<li><strong>Table 18과 시험 세트.</strong> 표 18은 SA-Co/Gold, Silver, Bronze/Bio, VEval, SA-37, SA-V val, LVOSv2를 &quot;Test&quot; 열에 두면서 같은 줄의 학습 단계 열(2–4단계)에도 체크를 둡니다(쪽 25 그림으로 확인). 평가 단계 표시일 수도 있지만 문서가 학습 사용인지 평가 사용인지 구분하지 않습니다. 데이터 주석 카드(§I.1)는 &quot;벤치마크는 평가용이고 학습에 쓰지 말라&quot;고 씁니다. <strong>논문만으로는 어느 쪽인지 정할 수 없어 저자 확인이 필요합니다.</strong> 공식 코드에는 SA-Co 학습 설정이 없어 확인할 수 없습니다(<code>04</code> D8).</li>
+</ul>
+<h2>4. 표 1·30 결과: 기준선 대비 차이는 의미 있나</h2>
+<ul>
+<li>Gold 인스턴스 분할 cgF1: SAM 3 54.1, 최고 기준선 OWLv2* 24.6(차 29.5), DINO-X 21.3, OWLv2 17.3, Gemini 2.5 13.0. 7개 도메인 <strong>모두에서 SAM 3가 모든 기준선보다 위</strong>이고 도메인별 최소 차이는 19.3점(부호 검정 7/7, 양측 p = 0.0156). 이미지-NP 168.9K쌍에서 점추정의 표본 오차(수 점 이하)보다 크게 큰 차이입니다. 단 이 부호 검정의 독립 단위는 도메인 7개뿐이고, 쌍 단위 부트스트랩은 정답 파일 없이는 못 합니다.</li>
+<li><strong>기준선 조건</strong>(§F.1, 확인한 것):
+<ul>
+<li>상자 검출기(OWLv2, gDino, LLMDet)는 신뢰도 임계값을 <strong>LVIS 상자 cgF1로 골라</strong> 다른 데이터셋에 그대로 적용(OWLv2* 0.3, gDino-T와 LLMDet 0.4 등). SAM 3는 0.5 고정. 어휘가 다른 Gold에서는 기준선 임계값이 최적이 아닐 수 있습니다.</li>
+<li>gDino와 LLMDet은 NP를 한 번에 30개(Gold)·20개 묶어 넣을 때 더 좋아 <strong>그 방식</strong>으로 쟀고, 마스크는 SAM 1에 상자를 넣어 만들었습니다. 기준선은 <strong>저자가 직접 재측정</strong>했고(Hugging Face 체크포인트 이름 명시), DINO-X는 API 값(δ)이며 APE·DINO-X의 LVIS·COCO 수치는 원 논문 값(†)입니다. Gemini 2.5 Flash는 API로 재측정했습니다.</li>
+<li>따라서 같은 조건 재측정이지만 <strong>기준선 쪽 설정(임계값, 묶음 프롬프트)이 SAM 3 저자의 선택</strong>입니다.</li>
+</ul>
+</li>
+<li>LVIS 박스 cgF1 SAM 3 41.0 대 LLMDet-L 39.3(차 1.7), LVIS 인스턴스 cgF1 37.2 대 LLMDet 35.1(차 2.1)은 NP 1.2K 수준의 표본이라 <strong>구별되지 않는 차이</strong>일 가능성이 큽니다(NP 단위 결과 없음). COCO 박스 AP 56.4는 APE 58.3†, DINO-X 56.0†와 같은 수준이고 이 둘은 COCO로 학습했습니다.</li>
+<li><strong>카운팅</strong>(표 4, 38): CountBench(링크 소실 후 487장) 정확도 SAM 3 93.8 대 Molmo-72B·Gemini 2.5 Pro 92.4(차 1.4점, 비짝지음 SE 1.62, z 0.86), PixMo(529장) SAM 3 86.2 대 Molmo 88.8(차 -2.6, z -1.28). <strong>카운팅 우위 주장은 지지되지 않습니다</strong>(MAE는 CountBench에서 낮음 0.12). 경쟁 수치는 기술 보고서의 값이라 표본이 다를 수 있습니다. 표 4(0.12/93.8)와 표 38 내부 체크포인트(0.11/94.0)가 같은 체크포인트인지 불분명합니다.</li>
+<li><strong>소수샷·RF100-VL</strong>(표 2, 36): RF100-VL 제로샷 15.2는 Grounding DINO 15.7보다 낮고 10샷 36.5 대 33.7로 앞섭니다. 논문도 제로샷 격차를 인정합니다(§F.3).</li>
+</ul>
+<p><img src="figures/own_gold_domains.png" alt="own_gold_domains.png" /></p>
+<p class="cap">그래프: SA-Co/Gold 도메인별 cgF1(표 30의 값을 우리가 옮겨 그림).</p>
+<h2>5. 데이터 엔진 처리량 (표 15, 16, §4, §A.4)</h2>
+<p>표 15의 datamix 시간은 음성 88.5%를 가중해 계산한 값입니다. 재계산(<code>verify_tables.py</code> §5)이 논문 값과 맞습니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>양성 NP(초)</th>
+<th>음성 NP(초)</th>
+<th>datamix(재계산)</th>
+<th>논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사람(NP 입력)</td>
+<td>236</td>
+<td>71</td>
+<td>90.0</td>
+<td>90</td>
+</tr>
+<tr>
+<td>사람(마스크 입력)</td>
+<td>205</td>
+<td>70</td>
+<td>85.5</td>
+<td>86</td>
+</tr>
+<tr>
+<td>엔진(전부 사람)</td>
+<td>207</td>
+<td>30</td>
+<td>50.4</td>
+<td>50</td>
+</tr>
+<tr>
+<td>엔진(전체, AI 검증자)</td>
+<td>152</td>
+<td>6</td>
+<td>22.8</td>
+<td>23</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;AI 검증자가 처리량을 2배로&quot; = 50.4 / 22.8 = <strong>2.21배</strong>. 음성만 30/6 = 5.0배(논문 5x), 양성만 207/152 = 1.36배(논문 36%)도 맞습니다. 사람 NP 입력 대 최종 엔진은 3.95배.</li>
+<li><strong>2배는 음성이 88.5%라는 가정 덕분입니다.</strong> AI 검증자 효과를 음성 비중 p의 함수로 보면 p=0이면 1.36배, 0.5면 1.50배, 0.75면 1.75배, 0.885면 2.21배, 0.95면 2.92배입니다. 양성(실제 마스크를 만드는 일)만 보면 36% 개선이고 큰 몫은 음성의 5배입니다. 배수는 <strong>도메인(Wiki-Food&amp;Drink)과 데이터 구성에 의존</strong>합니다(논문 본인도 &quot;세분류는 연구 시간이 길다&quot;고 씀).</li>
+<li>영상(표 16)은 다릅니다. 엔진(전부 사람)이 사람 NP 입력보다 <strong>40% 느리고</strong>(3,221/2,307 = 1.40배) masklet은 9% 더 얻습니다(1,860/1,700). 영상에서는 &quot;AI가 사람을 빠르게 한다&quot;가 아니라 &quot;후보가 있으면 완전성이 오른다&quot;입니다.</li>
+<li>비교 대상: &quot;사람 처리&quot;에는 AI 검증이 없는 두 설정이 있으며 품질이 같다고 가정합니다. 이는 표 23의 정확도 비교에 기대는데 품질 비교 직접 측정은 없습니다(§A.4 &quot;quality of annotations in these four settings are similar&quot;).</li>
+</ul>
+<p><img src="figures/own_speedup_vs_negatives.png" alt="own_speedup_vs_negatives.png" /></p>
+<p class="cap">그래프: AI 검증자 처리량 배수를 음성 비중의 함수로 다시 계산(표 15 양성·음성 시간 사용).</p>
+<h2>6. AI 검증자의 정확도와 사람 일치도 (표 23, §D.4)</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>MV 사람</th>
+<th>MV AI</th>
+<th>EV 사람</th>
+<th>EV AI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7개 도메인 평균</td>
+<td>75.0</td>
+<td>77.7</td>
+<td>81.8</td>
+<td>81.1</td>
+</tr>
+<tr>
+<td>AI &lt; 사람인 도메인</td>
+<td></td>
+<td>0/7</td>
+<td></td>
+<td>5/7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>평가 방식(§D.4): 여러 사람이 본 작업에서 한 명을 &quot;사람 예측&quot;으로 빼고 <strong>나머지의 다수결을 정답</strong>으로 둡니다. 사람이 나머지 다수결과 비교되므로 정답 쪽 잡음이 사람 점수를 깎습니다. AI도 같은 정답을 쓰지만 AI는 정답 생성에 참여하지 않는 외부 평가자라 불리함이 없습니다. 3인 주석에서 나머지 2명의 다수결 동률 처리는 설명이 없습니다.</li>
+<li><strong>평가 항목 수가 없습니다.</strong> 도메인당 n을 가정한 민감도(<code>verify_tables.py</code> §6): n=300이면 MV 차 +2.7(SE 1.3, z 2.05), n=1000이면 z 3.75, n=3000이면 z 6.5. EV 차 -0.7은 어느 n에서도 |z| &lt; 1.8로 <strong>&quot;사람과 같다&quot;는 구별 불가이고 &quot;사람보다 낫다&quot;는 MV에서만</strong>(n ≥ 약 300 가정) 지지됩니다. 비짝지음 근사로 보수적입니다.</li>
+<li><strong>오류율:</strong> AI의 MV 오류율 22.3%, EV 18.9%. 사람도 비슷한 수준(각 25.0%, 18.2%)이라 이 선택형 과제 자체가 어렵습니다. &quot;사람 수준&quot;은 &quot;둘 다 5분의 1 정도 틀린다&quot;는 뜻입니다. 그 오류가 데이터 품질로 새는 경로는 §6.1에서 다룹니다.</li>
+<li>엔드투엔드(표 9d): SAM 3 + EV 존재 점수 54.0 → 61.2(+7.2), + MV 마스크 제거 → 62.3(+1.1). 사람 72.8까지 격차의 (62.3-54.0)/(72.8-54.0) = 44%를 닫음(&quot;거의 절반&quot;). 이 시스템은 <strong>SAM 3 + 두 개의 Llama 기반 검증자</strong>라 단일 SAM 3가 아니고, 추론 비용이 더 듭니다.</li>
+<li>교사-학생: SYN 데이터(교사 = 구버전 SAM 3 + AI 검증자 55.4)로 학습한 학생은 EXT + 45% SYN에서 32.8(표 13). 교사가 학생보다 22.6점 높습니다. 합성 데이터가 교사를 따라잡지 못함을 논문도 인정합니다(&quot;lack of human correction&quot;).</li>
+</ul>
+<h3>6.1 검증자 오수락이 데이터로 새는 경로</h3>
+<ul>
+<li>근거: EV가 &quot;완전&quot;으로 통과시킨 쌍은 사람 교정이 없습니다. 거기서 빠진 인스턴스는 학습 라벨에서 배경이 됩니다. SA-Co/SYN(1.7B 쌍, 38M NP)은 사람 교정이 전혀 없는 데이터입니다.</li>
+<li>근거: 교사(구버전 SAM 3 + AI 검증자)는 Gold 55.4, 학생(EXT + 45% SYN)은 32.8(표 13). 논문은 격차를 &quot;사람 교정의 부재(주로 완전성)&quot;로 설명합니다.</li>
+<li>근거: 어려운 음성은 &quot;현재 SAM 3가 예측해 버리는 NP&quot;만 남깁니다(§D.4 적대성 검사). 생성기, 검증자, 학습 대상이 같은 계열이라 같은 맹점은 걸러지지 않을 수 있습니다.</li>
+<li>추측: 오류가 도메인에 편향되면(세분류 EV는 제로샷에서 사람보다 못함, §D.4) 취약 도메인 데이터가 가장 덜 정확합니다. 도메인별 오수락률은 보고되지 않았습니다. 가정 계산: 오수락률이 e이고 SYN 쌍에 독립이라면 e = 2%, 5%, 10%에서 오수락 쌍은 34M, 85M, 170M(<code>verify_tables.py</code> §6, 논문에 e 없음).</li>
+</ul>
+<h2>7. 영상·상호작용 결과</h2>
+<ul>
+<li><strong>영상 PCS &quot;기존 시스템의 2배&quot;</strong>(표 5, 39): SA-V test cgF1 SAM 3 30.3 대 같은 검출기를 쓰는 T-by-D 25.7(1.18배). 2배를 넘는 대상은 GLEE(cgF1 0.1)와 LLMDet + SAM 3 추적기(2.3) 같은, <strong>SA-Co로 학습하지 않은 기준선</strong>입니다. 공개 벤치마크: LVVIS 36.3 대 GLEE 20.8(1.75배), BURST HOTA 44.5 대 28.4, <strong>YTVIS21은 SAM 3 57.4가 GLEE 62.2보다 낮음(-4.8)</strong>, OVIS 60.5 대 38.7. 시간 규칙(확인 지연, 재프롬프트)은 SA-V test에서 pHOTA +2.1, cgF1 +3.2, VL_MCC 0.63 → 0.69 효과(표 39a).</li>
+<li><strong>VOS</strong>(표 6, SAM 2.1 L 대비): LVOSv2 +8.9, SA-V val +5.6, SA-V test +6.0은 영상 수(136, 155, 150)와 가정 σ_d 8–20에서 z 3.5 이상입니다. <strong>MOSEv1 +0.5, DAVIS17 +1.5, YTVOS19 +0.4는 구별되지 않습니다</strong>(σ_d 8에서도 z 1.0–1.1, 영상 수는 외부 지식 311, 30, 507, 미확인). <strong>MOSEv2 +12.4(60.3 대 47.9†)는 같은 조건이 아닙니다.</strong> SAM 2.1은 제로샷(†)인데 SAM 3의 학습 데이터에는 MOSEv2, DAVIS2017, YTVOS2019의 학습 분할이 들어 있습니다(표 26 SA-Co/VIDEO-EXT). SeC(53.8)보다 6.5점 높다는 본문 주장도 이 영향이 섞입니다.</li>
+<li><strong>SA-37 대화형 이미지</strong>(표 7): 1클릭 66.1은 SAM 2.1 L 66.4보다 <strong>-0.3</strong>, 3클릭 +1.0, 5클릭 +0.8. §F.6 본문은 &quot;1 또는 5클릭에서 더 정확&quot;이라 쓰지만 1클릭은 낮습니다. FPS는 SAM 3 43.5, SAM 2.1 L 93.0(2.1배 느림).</li>
+<li><strong>SAM 2 대비 영상에서 무엇이 바뀌었나</strong>(그림 21): 대화형 영상(9개 데이터셋 오프라인 평균) 80.9 대 80.3(+0.6, 대응 t 0.83), 3개 데이터셋(LV-VIS, UVO, VIPSeg)에서 SAM 3가 더 낮음. 온라인 80.5 대 79.8. <strong>이 방식(점 상호작용 PVS)에서 SAM 3는 SAM 2와 같은 수준</strong>이고, SAM 2에 없던 능력(텍스트 개념, 다객체 자동 검출·추적)이 새로운 점입니다. 추적기 자체의 변화는 PE 백본 교체, 시간 규칙, 검출기 재프롬프트입니다.</li>
+<li><strong>상호작용</strong>(그림 7): 3클릭 후 텍스트 대비 +21.6 cgF1, 이상적 PVS 대비 +2.0. 4클릭 이후 정체.</li>
+<li>Object Multiplex(v2 부록 H): 128객체에서 FPS 11.5 대 2.2 = <strong>5.2배</strong>(그림 30, &quot;최적화된 내부 구현끼리&quot;). 공식 README의 &quot;~7x&quot;와 다릅니다(<code>04</code> D6). 단일 객체에서 지연 약 7% 증가, SA-V test cgF1 30.3 → 30.5(+0.2), YT1B 50.8 → 53.5(+2.7), LVVIS 36.3 → 34.2(-2.1).</li>
+</ul>
+<h2>8. 소거 산술 (표 9, 10)</h2>
+<ul>
+<li>존재 헤드: cgF1 50.7 → 52.2(+1.5), IL_MCC 0.77 → 0.82(+0.05)로 본문과 일치. 식 3(0.77 × 65.4 = 50.4, 0.82 × 63.4 = 52.0)과 표 값 차이는 도메인 평균 때문입니다.</li>
+<li>어려운 음성: 이미지당 음성 0 → 30개에서 cgF1 28.3 → 43.0, IL_MCC 0.44 → 0.68로 일치. 이 소거는 <strong>음성 개수만 바꾸고 음성 종류(어려움 정도)는 따로 분리하지 않습니다.</strong></li>
+<li>학습 데이터(표 9c): SYN over EXT는 본문 <strong>+8.8</strong>인데 표에서 32.8 - 23.7 = <strong>+9.1</strong>(0.3 차이). HQ 추가 +14.6은 47.4 - 32.8로 일치.</li>
+<li>이 소거들은 &quot;더 짧은 학습 실행&quot;이고 <strong>내부 SA-Co/Gold</strong>(사람 70.8, 공개판 72.8)에서 측정했으며 본모델과 직접 비교할 수 없다고 논문이 명시합니다(§A.2). 시드와 분산 없음.</li>
+<li>백본(표 11): PE-L+ 43.2, DINOv2-L 35.3, Hiera-L 32.8 cgF1. SAM 2의 Hiera 대신 PE를 고른 근거. 단일 실행.</li>
+</ul>
+<h2>9. 요약</h2>
+<ul>
+<li>산술은 대체로 맞습니다(식 3, 표 15, 표 24 일관성, 사람 비율, 도메인 평균). 어긋남은 README 270K 대 207K, 표 9c +8.8 대 +9.1, §F.6 1클릭 문장, 표 4 대 표 38 카운팅입니다.</li>
+<li>인용할 때 주의가 큰 곳은 (1) &quot;사람의 74%&quot;가 oracle 프로토콜, (2) Gold NP의 93%가 학습에서 본 개념, (3) 영상 PCS 배수의 기준선이 제로샷, (4) VOS MOSEv2는 같은 조건이 아님, (5) AI 검증자의 &quot;사람 수준&quot;은 오류율 약 20%에서의 동등성, (6) 데이터 엔진 2배는 음성 비중 가정에 의존입니다.</li>
+<li>모든 보고 수치가 단일 학습 실행이고 시드·표준오차가 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조</h1>
+<p>대상: <code>facebookresearch/sam3</code>, 커밋 <code>31cb7e6</code>(2026-11-17), <code>repo/</code>(gitignore)에 <code>--depth 1</code>로 clone(131 MB, 파일 525개). <strong>정적으로만 읽었고 실행·import하지 않았습니다.</strong> 체크포인트와 SA-Co 정답 파일은 받지 않았습니다(둘 다 Hugging Face 수동 승인제, gated: manual). 체크포인트 크기는 승인 없이 HEAD가 401이라 확인하지 못했습니다.</p>
+<h2>1. 라이선스와 접근 (로봇 적용에 중요)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>확인</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드·가중치 라이선스</td>
+<td><strong>&quot;SAM License&quot;</strong>(Meta 자체 라이선스, 2025-11-19). 코드(<code>SAM Materials</code>)와 가중치를 같은 조건으로 묶음. GitHub API는 NOASSERTION</td>
+<td><code>LICENSE</code>, <code>gh api</code></td>
+</tr>
+<tr>
+<td>허용</td>
+<td>사용·복제·배포·수정·파생 작업, 비독점, 무료</td>
+<td>LICENSE 1.a</td>
+</tr>
+<tr>
+<td>재배포 조건</td>
+<td>재배포 시 같은 라이선스 + 사본 첨부. 연구 결과 발표 시 SAM Materials 사용 <strong>명시 의무</strong></td>
+<td>1.b.i–ii</td>
+</tr>
+<tr>
+<td><strong>제한</strong></td>
+<td>역공학·분해 금지, <strong>군사·전쟁·핵·첩보·무기 관련 용도 금지</strong>(ITAR 포함), 무역 통제 준수, 지적재산 소송 제기 시 라이선스 종료와 면책 의무</td>
+<td>1.b.iv–v, 5.b</td>
+</tr>
+<tr>
+<td>보증</td>
+<td>없음(AS IS)</td>
+<td>3, 4</td>
+</tr>
+<tr>
+<td>가중치 접근</td>
+<td>HF <code>facebook/sam3</code>, <code>facebook/sam3.1</code> 모두 <strong>gated: manual</strong>(승인 후 토큰 인증). README가 접근 요청과 <code>hf auth login</code>을 요구</td>
+<td>README, HF API</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>HF <code>facebook/SACo-Gold/Silver/VEval</code> 모두 gated: manual, 별도 라이선스(LICENSE 파일 있음). Roboflow에도 호스팅</td>
+<td>HF API, README</td>
+</tr>
+<tr>
+<td>런타임 요구</td>
+<td>Python 3.12+, PyTorch 2.7+, <strong>CUDA 12.6+ GPU</strong>(README Prerequisites). 선택 FA3, Triton 커널</td>
+<td>README</td>
+</tr>
+</tbody>
+</table>
+<p><strong>D1.</strong> <code>pyproject.toml</code>의 분류자는 <code>License :: OSI Approved :: MIT License</code>인데 <code>LICENSE</code>는 MIT가 아니라 위의 SAM License입니다(군사 용도 제한 등 OSI 오픈소스 정의와 맞지 않음). 메타데이터가 틀렸으므로 <strong>패키지 메타데이터를 믿지 말고 LICENSE를 기준</strong>으로 삼아야 합니다. 상용·군사 인접 응용(방산 로봇 등)은 법무 확인이 필요합니다.</p>
+<h2>2. 일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td>pmF1: 이분 매칭(IoU 합 최대), τ ∈ [0.5, 0.95] 10개, 양성 쌍만 micro 합산(식 1)</td>
+<td><code>sam3/eval/cgf1_eval.py</code> <code>evaluateImg</code>(<code>linear_sum_assignment(-ious)</code>), <code>accumulate</code>(<code>pmFPs</code>는 <code>gt&gt;0 and dt&gt;0</code>인 쌍만)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>IL_MCC = (TP·TN − FP·FN)/sqrt(...)(식 2), 신뢰도 ≥ 0.5 예측만 사용</td>
+<td>같은 파일 <code>IL_MCC</code> 계산, <code>keep_dt = score &gt;= threshold</code>(기본 0.5)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>cgF1 = pmF1 · IL_MCC(식 3, ×100)</td>
+<td><code>self.eval[&quot;cgF1&quot;] = positive_micro_F1 * IL_MCC</code>(0~1 척도, 논문은 ×100). τ마다 곱한 뒤 평균해도 IL_MCC가 τ와 무관해 평균 pmF1 · IL_MCC와 같음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>oracle: 3개 정답 각각과 비교해 최선 선택</td>
+<td><code>_select_best_scoring</code></td>
+<td>일치(단 D4)</td>
+</tr>
+<tr>
+<td>M5</td>
+<td>백본 PE 32층, 전역 어텐션 4층(7, 15, 23, 31), 창 24×24 토큰, 이미지 1008</td>
+<td><code>model_builder.py</code>: <code>img_size=1008</code>, <code>depth=32</code>, <code>global_att_blocks=(7,15,23,31)</code>, <code>window_size=24</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M6</td>
+<td>검출기 질의 Q=200, 융합 인코더 6층, 디코더 6층</td>
+<td><code>num_queries=200</code>, <code>num_layers=6</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M7</td>
+<td>최종 점수 = 질의 점수 × 존재 점수</td>
+<td><code>sam3_image.py</code>: <code>outputs_class.sigmoid() * prob_dec_presence_out</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M8</td>
+<td>확인 지연 T=15, 중복 ⌈T/2⌉ = 8, assoc IoU 0.1, 재프롬프트 N=16, 고신뢰 0.8</td>
+<td><code>build_sam3_video_model</code>: <code>hotstart_delay=15</code>, <code>hotstart_unmatch_thresh=8</code>, <code>hotstart_dup_thresh=8</code>, <code>assoc_iou_thresh=0.1</code>, <code>recondition_every_nth_frame=16</code>, <code>HIGH_CONF_THRESH=0.8</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M9</td>
+<td>신뢰도 임계 0.5</td>
+<td><code>Sam3Processor(confidence_threshold=0.5)</code>, <code>score_threshold_detection=0.5</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>M10</td>
+<td>영상 시간 규칙 끄기 소거(표 39 &quot;w/o temporal disambiguation&quot;)</td>
+<td><code>apply_temporal_disambiguation=False</code> 분기(지연 0, 재조건 0)</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 차이와 확인되지 않은 것</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>(라이선스 서술 없음, 모델 카드는 &quot;SAM license&quot;)</td>
+<td><code>pyproject.toml</code> 분류자 MIT</td>
+<td>메타데이터 오류(위 1절)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>모델 카드 &quot;연구용으로 개발&quot;</td>
+<td>접근은 gated: manual</td>
+<td>자동 배포 파이프라인에 넣기 어려움(승인 대기)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>서론 &quot;SA-Co 207K 고유 개념&quot;(표 28 합 211.9K + VEval 5.2K)</td>
+<td>README &quot;270K unique concepts&quot;</td>
+<td>자릿수 뒤바뀜으로 보이는 README 오기. 인용은 논문 수치로</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>oracle 동률 처리: 최선 쌍에서 F1 동률이면 FN+FP 합이 작은 쪽</td>
+<td><code>_select_best_scoring</code>는 엄격한 <code>&gt;</code>로 갱신해 <strong>첫 정답 우선</strong>, 모델이 침묵하고 어떤 주석자라도 &quot;없음&quot;이라면 TN을 우선(<code>best = current</code>)</td>
+<td>사소하지만, 모델이 침묵할 때 3명 중 한 명이라도 부정이면 이미지 수준 정답으로 인정됨. 모델에 유리한 oracle(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>최종 모델은 표 10의 (a) 설정(양성 개념에서만 객체 점수 지도)을 최선으로 선택</td>
+<td>빌더가 <code>supervise_joint_box_scores=has_presence_token</code>(True)로 전달. 학습 설정이 저장소에 없어 최종 학습에서 어느 쪽인지 확인 불가</td>
+<td>표 10 (c)는 (a)보다 +0.9 cgF1이라 어느 쪽이든 큰 차이는 아님</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>v2 그림 30 &quot;128객체에서 5.2배&quot;(최적화 내부 구현끼리)</td>
+<td><code>RELEASE_SAM3p1.md</code>·README &quot;~7x speedup at 128 objects ... compared to the SAM 3 November 2025 release&quot;</td>
+<td>기준이 다름(공개 11월 릴리스 대비 대 최적화 SAM 3 대비). 둘 다 H100 128객체</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§C.3 시간 규칙의 임계값(IoU 0.1, 점수 0.8 등)만 서술</td>
+<td>코드에는 논문에 없는 값이 있음: <code>new_det_thresh=0.7</code>(새 객체 추가 임계), <code>det_nms_thresh=0.1</code>, <code>max_trk_keep_alive=30</code>, <code>min_trk_keep_alive=-1</code>, <code>suppress_overlapping_based_on_recent_occlusion_threshold=0.7</code>, <code>fill_hole_area=16</code>. <code>masklet_confirmation_enable=False</code>(논문 §C.3 &quot;unconfirmed masklet 제거&quot;는 hotstart 규칙으로 구현)</td>
+<td>재현 시 논문만으로는 영상 후처리를 복원할 수 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>학습 4단계(표 18), SA-Co/HQ·SYN·EXT·VIDEO, AI 검증자</td>
+<td><code>sam3/train/configs</code>에는 Gold·Silver·VEval 평가, ODinW13, Roboflow-100VL 미세조정 설정만. <strong>SA-Co 학습 데이터, AI 검증자(MV, EV) 가중치·코드, 데이터 엔진 코드는 저장소에 없음</strong>(grep에서 <code>verifier</code>는 평가 보조 파일에만)</td>
+<td>데이터 엔진과 AI 검증자는 재현 불가. 이 논문의 핵심 기여 중 코드로 확인되는 것은 모델과 평가기뿐</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 18의 &quot;Test&quot; 행이 2–4단계 열에도 체크</td>
+<td>학습 코드가 없어 어느 쪽인지 확인 불가(<code>03</code> §3)</td>
+<td>저자 확인 필요</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>SAM 3 Multiplex는 v2 부록 H</td>
+<td><code>sam3_multiplex_*</code>, <code>multiplex_mask_decoder.py</code> 존재. 데모 빌더는 <code>score_threshold_detection=0.4</code>, <code>new_det_thresh=0.65</code>, IoM NMS, <code>suppress_det_close_to_boundary=True</code>, <code>masklet_confirmation_enable=True</code></td>
+<td>SAM 3(0.5 / 0.7)과 다른 하이퍼파라미터. 표 43의 &quot;같은 검출기&quot; 설명과 SAM 3.1 새 검출기(†)가 섞임</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>&quot;30 ms, H200, 객체 100개 이상&quot;(서론)</td>
+<td><code>scripts/measure_speed.py</code>가 있고 <code>--compile</code>, <code>--num_objects</code> 지원. 실행하지 않음</td>
+<td>지연 수치를 이 맥에서 확인할 수 없음(CUDA 전제)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>영상 객체 수 상한 없음 서술(§B)</td>
+<td><code>max_num_objects=-1</code>(무제한), 객체 수에 선형으로 느려짐</td>
+<td>로봇에서 객체 수 상한을 직접 두어야 함</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>§E.4: Gold의 3개 주석은 &quot;from scratch, SAM 3 해석을 보지 않고&quot; 만든 것</td>
+<td>주석 카드(§I.1)는 Gold의 각 쌍이 &quot;SAM-3 PL 마스크에 대한 마스크 품질 검증 → 완전성 검증 → 빠진 마스크 수동 추가&quot; 3개 작업을 거쳤고 세 주석자 모두 수락한 마스크만 포함한다고 씀</td>
+<td><strong>논문 안에서 서술이 갈림.</strong> 후자라면 평가 정답 후보가 SAM 3 계열 모델이 제안한 마스크라 앵커링·자기 선호가 정답에 스며들 수 있음(독립 오라클 관점). 코드로 확인 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장 검증 C1–C8 (코드가 닿지 않는 논문 주장)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Gold cgF1이 사람의 74%</td>
+<td>산술 일치, 프로토콜 한정</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>어려운 음성이 IL_MCC를 크게 올림</td>
+<td>표 9b 일치(0.44 → 0.68), 음성 종류 분리 없음</td>
+<td><code>03</code> §8</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>존재 헤드 +1.5 cgF1</td>
+<td>표 9a 일치, 단일 실행</td>
+<td><code>03</code> §8</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>AI 검증자가 사람 수준</td>
+<td>MV는 지지(n 가정), EV는 구별 불가</td>
+<td><code>03</code> §6</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>데이터 엔진 처리량 2배</td>
+<td>산술 일치, 음성 비중 가정 의존, 영상은 40% 느림</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>영상 PCS가 기존의 2배</td>
+<td>제로샷 기준선 대비만, 같은 검출기 T-by-D 대비 1.18배</td>
+<td><code>03</code> §7</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>VOS 최고 성능(MOSEv2 +6.5)</td>
+<td>같은 조건 아님(VIDEO-EXT 학습 포함)</td>
+<td><code>03</code> §7</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>카운팅에서 MLLM을 앞섬</td>
+<td>표본 오차 안(z 0.86 / -1.28)</td>
+<td><code>03</code> §4</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 학회 확인</h2>
+<p>ICLR 2026 공식 목록 <code>https://iclr.cc/static/virtual/data/iclr-2026-orals-posters.json</code>(2026-12-05 내려받음, 15 MB)에서 제목 &quot;SAM 3: Segment Anything with Concepts&quot;를 찾았습니다: <code>decision: Accept (Poster)</code>, 세션 &quot;Poster Session 5 Pavilion 4&quot;, 2026-04-25, 페이지 <code>/virtual/2026/poster/10007181</code>, OpenReview <code>https://openreview.net/forum?id=r35clVtGzw</code>, 코드 링크 <code>github.com/facebookresearch/sam3</code>. 웹 검색 0회.</p>
+</section></body></html>

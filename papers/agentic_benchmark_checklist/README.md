@@ -12,7 +12,7 @@ Zhu et al., *Establishing Best Practices in Building Rigorous Agentic Benchmarks
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 점검표 구조, 평가 결과, 사례, 한계 |
 | `analysis/02_prior_work.md` | 계보, 후속 연구, 자료 표 |
 | `analysis/03_analysis.md` | 점수표 재계산, τ-bench 정적 재계산, 과대 추정 산술, 표 15 검산 |

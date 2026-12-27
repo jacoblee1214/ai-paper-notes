@@ -76,7 +76,7 @@ DGX Spark에서 BF16, vLLM, 생성 처리량 11.19 tokens/s, Terminal-Bench 과�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: EdgeWise (arXiv:2610.17560 v2)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 분석: 표본 수, 통계, 비용 식, 핵심 단계, RL 식, AgentBaton 대조, 로컬 배치](analysis/03_analysis.md)

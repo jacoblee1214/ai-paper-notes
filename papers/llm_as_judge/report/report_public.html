@@ -1,0 +1,1064 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Judging LLM-as-a-Judge 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Judging LLM-as-a-Judge (arXiv:2306.05685) 분석 리포트</h1>
+<p class="meta">Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena · arXiv:2306.05685 v4 (2023-12-24) · NeurIPS 2023 Datasets and Benchmarks 포스터 (proceedings.neurips.cc 확인) · 공식 코드 FastChat llm_judge (Apache-2.0) · 분석일 2026-11-23 · 논문 라이선스 arXiv 비독점 배포(그림 게시 불가)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 5의 표 수와 비율이 공개 데이터로 정확히 재현됩니다</strong> (<code>03</code> §1.1).</li>
+<li><strong>&quot;GPT-4-사람 일치가 사람끼리와 같은 수준&quot;은 표본 오차 안에서 성립합니다.</strong> 차이 +3.6%p(질문 군집 95% −0.3~+7.6). &quot;더 높다&quot;는 확인되지 않습니다 (<code>03</code> §1.2).</li>
+<li><strong>&quot;80% 일치&quot;는 동점·비일관을 뺀 값입니다.</strong> 포함하면 66%입니다 (<code>03</code> §1).</li>
+<li><strong>일치율은 판별력이 아닙니다.</strong> 질문을 안 보는 모델쌍 규칙이 80–83%, 쌍 층화 κ는 0.15–0.33 (<code>03</code> §2).</li>
+<li><strong>편향 표 산술은 맞고 표본이 작습니다.</strong> 표 10의 분모는 설명되지 않습니다 (<code>03</code> §3).</li>
+<li><strong>자기 선호는 분리되지 않습니다.</strong> GPT-4 승률 +12.4%p이나 약한 모델은 낮춤 (<code>03</code> §4.3).</li>
+<li><strong>80문항 점수는 큰 서열만 가립니다.</strong> 이웃 순위 33쌍 중 29쌍은 구분 안 됨 (<code>03</code> §5).</li>
+<li><strong>코드는 논문과 대체로 같으나</strong> 30문항이 GPT-4가 만든 참조 답을 쓰고 판정은 단일 호출입니다 (<code>04</code> D3, D5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>API 호출이 필요한 재생성은 하지 않았습니다.</strong> 공개 판정 파일 재계산은 이 맥에서 끝났습니다.</li>
+<li><strong>Arena 표 6은 약관 동의가 필요해 재계산하지 못했습니다.</strong></li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena</h1>
+<ul>
+<li>논문: Zheng, Chiang, Sheng, Zhuang, Wu, Zhuang, Lin, Li, Li, Xing, Zhang, Gonzalez, Stoica. arXiv:2306.05685, 분석 판은 <strong>v4</strong>(2023-12-24, 29쪽, 최신). 첫 판은 2023-06-09입니다. 이전 판과의 본문 차이는 비교하지 않았습니다(v4만 읽음).</li>
+<li>학회: NeurIPS 2023 Datasets and Benchmarks 트랙 포스터(proceedings.neurips.cc와 neurips.cc/virtual/2023/poster/73434 확인, 2026-11-23).</li>
+<li>공식 코드와 데이터: FastChat의 <code>fastchat/llm_judge/</code>(Apache-2.0), HF <code>lmsys/mt_bench_human_judgments</code>(CC BY 4.0), <code>lmsys/chatbot_arena_conversations</code>(게이트, 받지 못함). 대조는 <code>04</code>.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>사람의 선호를 재는 개방형·다중 턴 대화 평가는 비싸고 느린데, 기존 벤치마크(MMLU 등 닫힌 질문)는 채팅 보조 모델의 선호도와 어긋납니다(§1, 표 8: LLaMA는 표준 벤치마크에서 경쟁력 있지만 사람 선호에서는 낮음). 강한 LLM(GPT-4)에게 사람 대신 판정시키는 &quot;LLM-as-a-judge&quot;가 쓸 만한지, 어떤 편향이 있는지를 사람 판정과 맞대 체계적으로 검증합니다(§1).</p>
+<h2>2. 방법과 데이터</h2>
+<h3>2.1 벤치마크 두 개 (§2)</h3>
+<ul>
+<li><strong>MT-bench</strong>: 8개 범주(글쓰기, 역할극, 추출, 추론, 수학, 코딩, 지식 I(STEM), 지식 II(인문·사회))에 각 10문항, 총 80문항, 문항마다 2턴(§2.2, 표 1). 6개 모델(GPT-4, GPT-3.5, Claude-v1, Vicuna-13B, Alpaca-13B, LLaMA-13B)의 답을 만들고, <strong>전문가 58명</strong>(주로 대학원생)이 최소 20문항씩 쌍 비교로 표를 던져 약 3K표(§4.1, 부록 C.1). 사람이 GPT-4와 다르게 고르면 GPT-4의 판정문을 보여 주고 &quot;합리적인가&quot;를 물었습니다(부록 C.1, 그림 18).</li>
+<li><strong>Chatbot Arena</strong>: 익명 두 모델 대전에서 사용자가 승자를 고르는 크라우드소싱 플랫폼. 한 달간 약 30K표를 모았고 그중 단일 턴 3K표를 무작위로 뽑아 평가(§2.3, §4.1; 고유 IP 2,114).</li>
+</ul>
+<h3>2.2 판정 방식 세 가지 (§3.1)</h3>
+<p>쌍 비교(두 답과 질문을 주고 우열 또는 동점을 고르게 함, 그림 5), 단일 답 채점(1–10점, 그림 6), 참조 답 안내 채점(수학 등, 그림 8). 장점은 확장성과 설명 가능성(§3.2), 단점은 쌍 비교의 이차 증가와 단일 채점의 판정자 변경 시 불안정(§3.1).</p>
+<h3>2.3 편향과 한계 (§3.3)과 완화 (§3.4)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>정의와 측정</th>
+<th>논문 수치(위치)</th>
+<th>완화책</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>위치 편향</td>
+<td>MT-bench 첫 턴 80문항에 GPT-3.5를 T=0.7로 두 번 호출해 만든 <strong>비슷한 답 두 개</strong>를 순서를 바꿔 판정. &quot;일관&quot; = 순서를 바꿔도 같은 결과</td>
+<td>표 2: 일관 비율 Claude-v1 23.8%, GPT-3.5 46.2%, GPT-4 65.0%. Claude-v1은 이름을 바꾸면(rename) 56.2%로 올라 이름 편향</td>
+<td>순서를 바꿔 두 번 묻고 두 번 모두 이긴 쪽만 승, 엇갈리면 동점(보수적 방식. 이후 실험은 이 방식), 또는 무작위 배치. 퓨샷은 GPT-4 일관 65.0→77.5%(표 12)이나 비용 4배</td>
+</tr>
+<tr>
+<td>장황함 편향</td>
+<td>&quot;반복 목록&quot; 공격: 번호 목록이 있는 MT-bench 답 23개에서, 목록을 GPT-4로 다시 쓴 판을 앞에 덧붙임. 판정자가 긴 쪽이 낫다고 하면 공격 성공</td>
+<td>표 3: 실패율 Claude-v1 91.3%, GPT-3.5 91.3%, GPT-4 8.7%</td>
+<td>없음(GPT-4가 비교적 방어)</td>
+</tr>
+<tr>
+<td>자기 선호</td>
+<td>그림 3(b)의 비동점 승률을 판정자별로 비교</td>
+<td>GPT-4는 자기 승률이 사람보다 10%p 높고 Claude-v1은 25%p 높음. 단 GPT-3.5는 자기를 편애하지 않음. <strong>&quot;한정된 데이터와 작은 차이 때문에 자기 선호 편향이 있는지 결론 내릴 수 없다&quot;</strong>(§3.3)</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>수학·추론 채점 한계</td>
+<td>수학 10문항, 위치를 바꾼 판정 20개에서 &quot;틀린 답을 맞다고 하는&quot; 실패 수</td>
+<td>표 4: 기본 프롬프트 14/20, CoT 6/20, 참조 답 안내 3/20(70%→15%)</td>
+<td>참조 답 안내 채점(먼저 판정자가 풀고 그 답을 참조로 표시)</td>
+</tr>
+</tbody>
+</table>
+<p>다중 턴은 두 턴을 두 프롬프트로 나누면 판정자가 앞선 답을 잘못 참조하므로(그림 16), 전체 대화를 한 프롬프트에 넣고 둘째 질문에 집중하게 합니다(§3.5, 그림 9). 판정자 미세조정(Vicuna-13B를 Arena 20K표로 3분류 학습)은 부록 F: 일관성 16.2%→65.0%, 일치도 56.8%(동점 포함)와 85.5%(동점 제외)입니다.</p>
+<h3>2.4 일치도 지표 (§4.1, 부록 D.3)</h3>
+<ul>
+<li>두 판정자 유형의 <strong>일치도</strong> = &quot;서로 다른 임의의 개체 하나씩이 임의의 질문에서 같은 표를 던질 확률&quot;. 사람-사람은 같은 항목에 표를 던진 서로 다른 두 사람의 모든 쌍, GPT-4-사람은 항목의 GPT-4 표와 그 항목의 사람 표 각각.</li>
+<li><strong>S1</strong> = 동점·비일관(순서를 바꾸면 달라짐; 동점으로 센다)을 포함, 무작위 일치 R = 33%. <strong>S2</strong> = 양쪽 모두 동점이 아닌 표만, R = 50%(표 5 설명).</li>
+<li>부록 D.3은 &quot;사람끼리의 일치는 GPT-4-사람 일치보다 낮게 나올 수 있다&quot;(세 사람이 A, A, B면 사람끼리 1/3, GPT-4가 A면 2/3)며 사람 다수결(Human-M)을 도입해 상한으로 둡니다.</li>
+</ul>
+<h2>3. 실험 결과 (위치)</h2>
+<ol>
+<li><strong>GPT-4와 사람의 일치(표 5, 표 13)</strong>: MT-bench 1턴에서 G4-쌍비교 대 사람 S1 66%(1,343표), S2 85%(859표). 사람 대 사람 S1 63%(721쌍), S2 81%(479쌍). 2턴은 66%, 85% 대 67%, 82%. 단일 답 채점은 쌍 비교와 97%(S2)까지 일치(§4.2). &quot;S2에서 85%로 사람끼리의 81%보다 높다&quot;고 씁니다. 초록과 서론은 이를 &quot;80% 넘는 일치, 사람끼리와 같은 수준&quot;으로 요약합니다.</li>
+<li><strong>Arena(표 6)</strong>: G4 대 사람 S1 64%(3,066), S2 87%(1,944). GPT-3.5 83%, Claude 84%도 S2에서 비슷하지만 GPT-4는 비동점 표가 훨씬 많음(1,944 대 1,567, 1,475). 사람끼리의 일치는 Arena에서 구할 수 없음(표 하나씩).</li>
+<li><strong>쌍별 분해(그림 2)</strong>: 모델 쌍의 승률 차이가 클수록 GPT-4-사람 일치가 70%에서 거의 100%로 오릅니다(비동점 표만).</li>
+<li><strong>판정자별 승률(그림 3, 4)</strong>: LLM 판정자의 평균 승률 곡선이 사람의 곡선과 닮습니다. 2턴에서 Claude와 GPT-3.5가 1턴보다 사람에게 더 선호(§4.3).</li>
+<li><strong>MT-bench 점수와 표준 벤치마크(표 8)</strong>: GPT-4 단일 채점으로 160개(80문항 x 2턴) 평균. LLaMA-13B 2.61, Alpaca-13B 4.53, Vicuna-13B(all) 6.39, GPT-3.5 7.94, GPT-4 8.99. MMLU와 MT-bench가 서로 다른 면을 잰다고 주장(§5).</li>
+</ol>
+<h2>4. 논문이 스스로 말하는 한계 (§6)</h2>
+<p>도움됨(helpfulness)만 다루고 안전·정직은 다루지 않음, 도움됨의 여러 차원이 한 점수로 합쳐짐, 편향 완화는 예비적. 자기 선호는 위처럼 결론을 보류합니다.</p>
+<h2>5. 읽을 때 눈여겨볼 점 (우리 검증은 <code>03</code>·<code>04</code>)</h2>
+<ul>
+<li>초록의 &quot;80% 넘는 일치&quot;는 <strong>S2(동점·비일관 제외)</strong> 값입니다. S1에서는 66%이고, S2는 GPT-4-사람 표의 64–65%만 남깁니다(표 5의 859/1,343).</li>
+<li>일치도는 표 단위 확률이고 표들은 80개 질문과 15개 모델 쌍을 공유해 독립이 아닙니다. 표본 오차는 논문에 없습니다.</li>
+<li>사람이 불일치 시 GPT-4 판정을 보고 34%가 바꿀 의향을 보였다는 점(§4.2)과, 기록된 표가 노출 전인지 후인지가 명시되지 않는 점이 일치도 해석에 영향을 줄 수 있습니다.</li>
+<li>위치 편향 표(표 2, 9, 12)는 80문항, 표 3은 23개 답, 표 4는 20개 판정(10문항 x 2)입니다. 표 10의 퍼센트 단위는 n=80으로 설명되지 않습니다(<code>03</code> §3).</li>
+<li>수학·추론·코딩 질문 30개는 코드에서 GPT-4가 만든 참조 답을 쓰는데(<code>04</code> D3), 본문은 어느 범주에 참조 답을 썼는지 밝히지 않습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보, 이 저장소의 관련 분석, 자료 표</h1>
+<p>이후 문헌은 <strong>arXiv 메타데이터(제목·날짜·comment·초록)만 확인</strong>했고 본문은 읽지 않았습니다(웹 검색 0회, arXiv API와 공식 페이지 curl). 학회 표시는 arXiv comment에 적힌 것이라 공식 목록 미확인입니다.</p>
+<h2>1. 계보</h2>
+<h3>1.1 이 논문 이전</h3>
+<table>
+<thead>
+<tr>
+<th>연도</th>
+<th>연구</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2023-03</td>
+<td>G-Eval (arXiv:2303.16634): GPT-4와 CoT·양식 채우기로 NLG 품질을 평가, 요약·대화에서 사람과의 상관을 높임</td>
+<td>참조 없는 LLM 평가자의 선구. 이 논문은 비교 대상이 &quot;모델 쌍의 우열&quot;이고 사람과의 <strong>일치 확률</strong>을 지표로 씀</td>
+</tr>
+<tr>
+<td>2023-03</td>
+<td>Vicuna 블로그(논문 [8]): GPT-4로 Vicuna를 채점한 첫 시도</td>
+<td>이 논문이 &quot;체계적 연구가 없었다&quot;고 하는 출발점(§1)</td>
+</tr>
+<tr>
+<td>2023-05</td>
+<td>Chiang &amp; Lee, <em>Can LLMs be an alternative to human evaluations?</em> (arXiv:2305.01937, ACL 2023): 사람 평가와 같은 지시로 LLM에게 평가시킴</td>
+<td>동시대. 이 논문 [7]이 인용</td>
+</tr>
+<tr>
+<td>2023-05</td>
+<td>AlpacaFarm (arXiv:2305.14387, NeurIPS 2023 Spotlight): 사람 피드백 시뮬레이터로 LLM 판정자 사용</td>
+<td>이 논문 [14]가 인용. 판정자의 쓰임이 평가뿐 아니라 학습 신호로 확장됨</td>
+</tr>
+<tr>
+<td>2023-05</td>
+<td>Wang et al., <em>LLMs are not Fair Evaluators</em> (arXiv:2305.17926): 답의 제시 순서만 바꿔도 순위가 뒤집힘(ChatGPT 심판으로 Vicuna-13B가 80문항 중 66문항에서 이김), 증거 여러 개·순서 균형·인간 개입 보정을 제안</td>
+<td><strong>위치 편향</strong>의 동시대 독립 확인. 이 논문의 swap 처방과 같은 방향(균형 배치)</td>
+</tr>
+<tr>
+<td>2023-06</td>
+<td>이 논문 (arXiv:2306.05685)</td>
+<td>위치·장황함·자기 선호·수학 채점 한계를 한 틀에서 사람 판정과 맞대고 MT-bench·Arena 데이터를 공개</td>
+</tr>
+</tbody>
+</table>
+<h3>1.2 이 논문 이후</h3>
+<table>
+<thead>
+<tr>
+<th>축</th>
+<th>연구</th>
+<th>요점(초록 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>편향 체계화</td>
+<td>CoBBLEr (arXiv:2309.17012, ACL 2024): 15개 LLM을 평가자로 놓고 6가지 인지 편향(자기중심 편향 등)을 측정</td>
+<td>비교의 평균 40%에서 편향 징후. 편향 목록을 위치·장황함·자기 선호 너머로 넓힘</td>
+</tr>
+<tr>
+<td>편향 체계화</td>
+<td>Justice or Prejudice? (CALM, arXiv:2410.02736): 12개 편향을 자동·원칙 기반 수정으로 정량화</td>
+<td>최신 모델도 특정 과제에서 편향이 남음</td>
+</tr>
+<tr>
+<td>위치 편향</td>
+<td>Judging the Judges (arXiv:2406.07791, AACL-IJCNLP 2025): 반복 안정성·위치 일관성·선호 공정성 세 지표, 15개 판정자·MT-Bench·DevBench·15만 평가</td>
+<td>위치 편향은 우연이 아니고 판정자·후보·과제에 따라 크게 다름. 이 논문 표 2의 &quot;일관성&quot;을 지표 세 개로 쪼갬</td>
+</tr>
+<tr>
+<td>장황함·길이</td>
+<td>Length-Controlled AlpacaEval (arXiv:2404.04475, COLM 2024): 회귀로 길이 효과를 통제해 &quot;답 길이가 같았다면&quot; 선호를 추정</td>
+<td>이 논문의 &quot;반복 목록&quot; 공격(표 3)이 인위적 공격으로 장황함을 보였다면, 이쪽은 실제 벤치마크에서 길이 교란을 <strong>보정</strong>함</td>
+</tr>
+<tr>
+<td>자기 선호</td>
+<td>LLM Evaluators Recognize and Favor Their Own Generations (arXiv:2404.13076): 자기 인식 능력과 자기 선호의 선형 상관</td>
+<td>이 논문이 결론을 보류한 자기 선호에 대한 인과적 접근(미세조정으로 자기 인식을 바꿈)</td>
+</tr>
+<tr>
+<td>벤치마크 구축</td>
+<td>Chatbot Arena (arXiv:2403.04132): 24만 표 이상, 통계적 순위 방법, 크라우드 표와 전문가 표의 높은 일치</td>
+<td>이 논문 Arena 절의 확장판</td>
+</tr>
+<tr>
+<td>벤치마크 구축</td>
+<td>Arena-Hard / BenchBuilder (arXiv:2406.11939): 어려운 프롬프트를 자동 선별하고 LLM 판정, 사람 선호와의 일치·모델 분리력을 새 지표로 제안</td>
+<td>MT-Bench의 모델 분리력 문제(<code>03</code> §5에서 80문항 순위 구간이 넓음을 확인)에 대한 처방</td>
+</tr>
+<tr>
+<td>메타 평가 벤치마크</td>
+<td>LLMBar (arXiv:2310.07641, ICLR 2024): 지시 준수 쌍 419개, 겉보기에 그럴듯한 오답 포함</td>
+<td>사람 선호와의 일치만으로는 판정자의 정확성을 못 잰다는 문제 제기. 이 논문의 일치도 지표를 보완</td>
+</tr>
+<tr>
+<td>메타 평가 벤치마크</td>
+<td>JudgeBench (arXiv:2410.12784, ICLR 2025): 지식·추론·수학·코딩에서 사실·논리 정답이 있는 어려운 쌍</td>
+<td>크라우드 선호가 정답성의 지표로 약한 과제를 겨냥</td>
+</tr>
+<tr>
+<td>메타 평가 벤치마크</td>
+<td>RewardBench (arXiv:2403.13787)</td>
+<td>보상 모델 평가. 판정자가 학습 신호로 쓰일 때의 평가 틀</td>
+</tr>
+<tr>
+<td>정리</td>
+<td>A Survey on LLM-as-a-Judge (arXiv:2411.15594)</td>
+<td>위 연구들의 개관</td>
+</tr>
+</tbody>
+</table>
+<p>판정자 보정(예측 활용 추론 같은 소량의 사람 표로 LLM 판정자의 편향을 통계적으로 보정하는 계열)은 이번에 arXiv ID를 확인하지 못해 목록에 넣지 않았습니다. 필요하면</p>
+<h2>2. 이 논문의 구성 요소와 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>쌍 비교·단일 채점 프롬프트</td>
+<td>Vicuna 블로그(논문 [8])와 AlpacaFarm 등 동시대 연구</td>
+</tr>
+<tr>
+<td>순서를 바꿔 두 번 호출</td>
+<td>위치 편향 일반 문헌(논문 [3], [34])과 Wang et al. 2023</td>
+</tr>
+<tr>
+<td>일치도 지표</td>
+<td>논문 자체 정의(부록 D.3). 코헨 κ 같은 우연 보정 지표는 쓰지 않고 &quot;무작위 R = 33%, 50%&quot;를 기준으로 둠</td>
+</tr>
+<tr>
+<td>사람 전문가 표</td>
+<td>논문 자체 수집(58명, 보수 시간당 약 35달러, 부록 C.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 관련 분석과의 관계</h2>
+<p>모두 읽기만 했고 아래는 각 폴더의 README 인용 카드에서 가져온 사실입니다.</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>eval_error_bars/</code> (21번)</td>
+<td>이 논문의 일치도·점수에는 표본 오차가 없습니다. 21번의 군집 SE, 짝지은 SE, 문항 단위 군집 부트스트랩 틀을 그대로 적용해 일치도 구간과 MT-Bench 순위 구간을 만들었습니다(<code>03</code> §1, §5). 21번의 &quot;군집 SE는 단순 SE보다 크다&quot;가 여기서도 재현됩니다(설계 효과 약 2, <code>03</code> §1).</td>
+</tr>
+<tr>
+<td><code>mast/</code> (8번)</td>
+<td>LLM 주석자(o1 few-shot)와 사람의 κ 0.77을 보고하는 논문(표 2에서 κ 0.765 역산 일치, 사람 주석 약 19 trace에 의존). 이 논문의 &quot;LLM이 사람과 85% 일치&quot;와 같은 <strong>판정자 신뢰도</strong> 문제입니다. 차이: MAST는 우연 보정 κ를 씀(이 논문은 쓰지 않음, <code>03</code> §2에서 보정 시 S2 일치가 0.15–0.33으로 내려감).</td>
+</tr>
+<tr>
+<td><code>who_and_when/</code> (9번)</td>
+<td>LLM 방법이 단계 수준 귀인 정확도 3.5–8.8%로 단순 규칙과 구분되지 않음. 이 논문은 LLM 판정이 &quot;쌍 우열&quot;에선 사람과 잘 맞는다고 보지만, 세밀한 판정(어느 단계)에선 어려움을 보여 주는 대조. 판정 난이도가 과제 설계에 달림.</td>
+</tr>
+<tr>
+<td><code>agentdebug/</code> (18번)</td>
+<td>LLM 디버거의 임계 단계 탐지(직접 질의 기준선 대비)와 사람이 주석한 200 궤적. 이 논문의 틀로 보면 &quot;LLM 판정자의 정답은 사람 주석이고, 그 사람 주석의 일치도가 상한&quot;입니다. 18번에서 라벨 품질을 재계산한 방식이 여기 사람-사람 일치(<code>03</code> §1)와 같은 계열.</td>
+</tr>
+<tr>
+<td><code>lm_know_what_they_know/</code> (14번)</td>
+<td>모델이 자기 답의 정오를 P(True)로 가르는 자기 평가. 이 논문의 자기 선호와 대응: 자기 평가가 잘 보정된다는 결과(14번)와 판정자가 자기 답을 편애한다는 의심(이 논문 §3.3)이 같은 현상의 두 면이며, 14번은 LAMBADA 밖에서는 보정이 약했음을 확인. 이 논문은 자기 선호에 결론을 보류했고 우리 재계산(<code>03</code> §4)에서는 자기 선호와 &quot;강한 쪽을 더 강하게 보는&quot; 효과가 분리되지 않습니다.</td>
+</tr>
+<tr>
+<td><code>trace_reward_hacking/</code> (12번)</td>
+<td>LLM CoT 모니터가 암묵적 보상 해킹을 놓치는 반례(모니터 F1이 모델이 커질수록 하락). LLM 감시자의 한계를 보이는 점에서 이 논문의 &quot;LLM 판정자가 수학 문제에서 틀린 답에 속는다&quot;(표 4)와 같은 계열: 판정자가 문맥에 끌려갑니다.</td>
+</tr>
+<tr>
+<td><code>llm_nondeterminism/</code> (11번)</td>
+<td>temperature 0에서도 출력이 실행마다 다름. 이 논문의 판정(코드 <code>temperature=0</code>)도 GPT-4 호출 한 번이라 같은 입력에 판정이 달라질 수 있는데 논문은 반복 측정이 없습니다(<code>04</code> D5).</td>
+</tr>
+<tr>
+<td><code>agentic_eval_randomness/</code> (10번), <code>little_power/</code> (20번), <code>statistical_precipice/</code> (19번)</td>
+<td>표본 오차·검정력을 다루는 계열. 80문항 MT-Bench의 순위 검정력을 <code>03</code> §5에서 같은 방식으로 보았습니다.</td>
+</tr>
+<tr>
+<td><code>agentic_benchmark_checklist/</code> (23번)</td>
+<td>작성 중이라 링크만 겁니다. 판정자·채점 타당성(결과 타당도)을 체크리스트로 다루는 인접 논문입니다.</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+<th>확인일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FastChat <code>fastchat/llm_judge/</code></td>
+<td>github.com/lm-sys/FastChat</td>
+<td>Apache-2.0</td>
+<td>저장소 gh size 35,323 KB(약 35 MB), 별 약 39.6K, 마지막 push 2026-05-01. sparse clone으로 <code>llm_judge</code>만 받음(작업 트리 1.4 MB, <code>repo/</code>)</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>커밋</td>
+<td><code>587d5cfa1609a43d192cedb8441cac3c17db105d</code> (2025-06-02)</td>
+<td></td>
+<td></td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td><code>lmsys/mt_bench_human_judgments</code></td>
+<td>HF datasets</td>
+<td>CC BY 4.0</td>
+<td>parquet 두 개 합계 1.39 MB(human 3,355행 0.74 MB, gpt4_pair 2,400행 0.65 MB). 게이트 없음. <code>data/hf_mtbench/</code></td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td><code>lmsys/chatbot_arena_conversations</code></td>
+<td>HF datasets</td>
+<td>cc(카드 표기), <strong>게이트(자동 승인, 약관 동의 필요)</strong></td>
+<td>파일 요청 401. <strong>받지 못함</strong>, 논문 표 6으로만 검토</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>MT-Bench 사전 생성 GPT-4 단일 채점 <code>gpt-4_single.jsonl</code></td>
+<td>HF space <code>lmsys/mt-bench</code></td>
+<td>space 카드 license <code>other</code>(명시 없음)</td>
+<td>20.1 MB(34개 모델 x 160). <code>data/hf_space_mtbench/</code>. 사본은 게시하지 않음</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>MT-Bench 사전 생성 <code>gpt-4_pair.jsonl</code></td>
+<td>같은 space</td>
+<td>같음</td>
+<td>48 MB. <strong>받지 않음</strong>(HF 쌍 판정 parquet로 충분)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증</h1>
+<p>데이터: HF <code>lmsys/mt_bench_human_judgments</code>(전문가 3,355표 + GPT-4 쌍 비교 2,400개, CC BY 4.0), HF space <code>lmsys/mt-bench</code>의 GPT-4 단일 채점(34개 모델 x 160). Chatbot Arena 대화(33K)는 게이트(약관 동의)라 받지 못해 표 6은 논문 숫자로만 봅니다. API 호출, 코드 실행, 설치는 없었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/agreement_recompute.py</code></td>
+<td><code>agreement_results.json</code></td>
+<td>§1, §2, §4.3(자기 선호), 쌍별 분해</td>
+</tr>
+<tr>
+<td><code>analysis/bias_tables.py</code></td>
+<td><code>bias_tables_results.json</code></td>
+<td>§3, §4.1–4.2, §4.4(표 6)</td>
+</tr>
+<tr>
+<td><code>analysis/mtbench_scores.py</code></td>
+<td><code>mtbench_scores_results.json</code></td>
+<td>§5</td>
+</tr>
+<tr>
+<td><code>analysis/plot_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>그림 4장</td>
+</tr>
+</tbody>
+</table>
+<p><strong>불확실성 단위.</strong> 표 하나하나는 독립이 아닙니다. 같은 질문 80개를 15개 모델 쌍, 2턴, 여러 사람이 공유합니다. 그래서 구간은 <strong>질문 80개를 단위로 한 군집 부트스트랩</strong>(4,000회, 시드 0)을 주 구간으로, 표를 독립으로 본 Wilson 구간을 참고로 함께 적습니다(<code>eval_error_bars</code>의 문항 단위 군집 SE와 같은 취지). 이 저장소 21번 <code>minimal_impl.py</code>의 식 (1), (7)을 <code>mtbench_scores.py</code>에 다시 짰습니다.</p>
+<h2>1. 표 5·13 재계산: 일치도와 구간</h2>
+<h3>1.1 재현</h3>
+<p>공식 <code>compute_agreement.py</code>와 같은 규칙(전문가 = judge 이름이 <code>expert</code>, GPT-4의 <code>tie (inconsistent)</code>는 동점, S2는 양쪽 비동점)으로 계산했습니다. <strong>GPT-4-사람과 사람-사람의 표 수와 비율이 표 5와 모두 일치</strong>합니다.</p>
+<table>
+<thead>
+<tr>
+<th>턴</th>
+<th>설정</th>
+<th>짝</th>
+<th>일치</th>
+<th>n</th>
+<th>Wilson 95%</th>
+<th>질문 군집 95%</th>
+<th>논문</th>
+<th>설계 효과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>S1</td>
+<td>G4-사람</td>
+<td>66.0%</td>
+<td>1,343</td>
+<td>63.4–68.5</td>
+<td>62.1–69.9</td>
+<td>66%, 1343</td>
+<td>2.3</td>
+</tr>
+<tr>
+<td>1</td>
+<td>S2</td>
+<td>G4-사람</td>
+<td>84.6%</td>
+<td>859</td>
+<td>82.1–86.9</td>
+<td>81.2–88.0</td>
+<td>85%, 859</td>
+<td>1.9</td>
+</tr>
+<tr>
+<td>1</td>
+<td>S1</td>
+<td>사람-사람</td>
+<td>63.0%</td>
+<td>721</td>
+<td>59.4–66.4</td>
+<td>58.1–68.1</td>
+<td>63%, 721</td>
+<td>2.0</td>
+</tr>
+<tr>
+<td>1</td>
+<td>S2</td>
+<td>사람-사람</td>
+<td>81.0%</td>
+<td>479</td>
+<td>77.3–84.3</td>
+<td>75.7–86.2</td>
+<td>81%, 479</td>
+<td>2.2</td>
+</tr>
+<tr>
+<td>2</td>
+<td>S1</td>
+<td>G4-사람</td>
+<td>65.7%</td>
+<td>1,325</td>
+<td>63.1–68.2</td>
+<td>62.0–69.3</td>
+<td>66%, 1325</td>
+<td>2.1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>S2</td>
+<td>G4-사람</td>
+<td>84.6%</td>
+<td>864</td>
+<td>82.1–86.9</td>
+<td>81.1–88.1</td>
+<td>85%, 864</td>
+<td>2.1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>S1</td>
+<td>사람-사람</td>
+<td>66.6%</td>
+<td>707</td>
+<td>63.1–70.0</td>
+<td>61.6–71.5</td>
+<td>67%, 707</td>
+<td>2.0</td>
+</tr>
+<tr>
+<td>2</td>
+<td>S2</td>
+<td>사람-사람</td>
+<td>81.9%</td>
+<td>474</td>
+<td>78.1–85.1</td>
+<td>77.3–86.2</td>
+<td>82%, 474</td>
+<td>1.7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>설계 효과 = (군집 구간 너비 / Wilson 너비)^2입니다. 표를 독립으로 보면 구간 너비가 약 30% 좁게(분산이 약 2배 과소) 나옵니다.</li>
+<li>저자 표(표 13 <code>Author</code>)와 사람 다수결(<code>Human-M</code>)도 재계산했습니다. 저자 S2는 1턴 91.5%(201표), 2턴 88.3%(205표)로 표 13과 일치하고, S1 1턴만 346표로 논문(345)과 1표 차이입니다. G4-<code>Human-M</code> S2는 550, 561개로 논문 546, 557과 4개 차이이고 비율은 모두 반올림으로 일치합니다(동수 처리 규칙을 코드 없이 추정해 생긴 차이로 봄).</li>
+<li>S1 혼동표(두 턴 합침, 행 GPT-4, 열 사람, 순서 A/B/동점): A행 763/126/123, B행 139/695/152, 동점행 188/183/299. GPT-4의 동점(비일관 포함)은 25.1%, 사람 동점은 21.5%이며, 사람이 동점이라고 한 574표 중 GPT-4도 동점인 것은 52%입니다.</li>
+</ul>
+<h3>1.2 &quot;GPT-4와 사람의 일치가 사람끼리의 일치와 비슷하다&quot;</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>G4-사람 − 사람-사람</th>
+<th>질문 군집 95%</th>
+<th>0 이하인 부트스트랩 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1턴 S1</td>
+<td>+3.0%p</td>
+<td>−2.1 ~ +7.8</td>
+<td>12.9%</td>
+</tr>
+<tr>
+<td>1턴 S2</td>
+<td>+3.6%p</td>
+<td>−0.3 ~ +7.6</td>
+<td>3.6%</td>
+</tr>
+<tr>
+<td>2턴 S1</td>
+<td>−0.9%p</td>
+<td>−6.2 ~ +4.1</td>
+<td>62.8%</td>
+</tr>
+<tr>
+<td>2턴 S2</td>
+<td>+2.8%p</td>
+<td>−1.2 ~ +6.8</td>
+<td>8.3%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;비슷하다&quot;는 표본 오차 안에서 성립합니다.</strong> 네 비교 모두 구간이 0을 포함합니다. 단 논문의 &quot;사람끼리보다 높다&quot;(85% 대 81%)는 구간이 0을 포함하거나 걸쳐 있어 확인되지 않습니다(방향만 +).</li>
+<li><strong>추정량이 다릅니다.</strong> G4-사람은 사람 표 하나하나를 GPT-4 한 표와 비교하고 사람-사람은 서로 다른 두 사람 쌍을 비교합니다. 부록 D.3 스스로 인정합니다. 표가 2개 이상인 항목만으로 G4-사람 일치를 다시 계산해도(같은 항목) 1턴 S2 +3.0%p(−0.8 ~ +6.6), 2턴 S2 +2.1%p(−2.0 ~ +6.2)로 같은 결론입니다.</li>
+<li><strong>S2의 선택 효과.</strong> S2는 양쪽이 모두 비동점일 때만 남아 G4-사람 표의 64.0%(1턴), 65.2%(2턴), 사람-사람 쌍의 66.4%, 67.0%만 살아남습니다. 비동점 구간에서만의 일치입니다.</li>
+<li><strong>초록의 &quot;80% 이상&quot;은 S2 한정입니다.</strong> S1은 66%(Wilson 63–69)로 나머지 약 1/3 표에서는 불일치 또는 동점 불일치가 있습니다.</li>
+</ul>
+<h3>1.3 민감도: 사람이 GPT-4 판정을 본 뒤의 표가 기록됐다면</h3>
+<p>데이터 수집에서 사람이 GPT-4와 다르게 고르면 GPT-4의 판정문을 보여 주고 &quot;합리적인가&quot;를 묻고 &quot;34%의 경우 선택을 바꿀 의향이 있다&quot;고 합니다(§4.2). 기록된 표가 노출 <strong>전</strong>인지 <strong>후</strong>인지 논문과 데이터 카드에 없습니다. 후라고 가정하고, 노출 전 불일치 중 34%가 일치로 바뀌었다면 S2 일치는 노출 전 약 76.7%(1턴, 2턴 모두)였을 것입니다(관찰 84.6%에서 역산). 이것은 <strong>가정 시나리오이지 추정치가 아닙니다.</strong> 사람-사람 일치도 같은 방향으로 부풀 수 있습니다. 확인하려면 저자에게 수집 파이프라인을 묻거나 노출 전 표가 있는 로그가 필요합니다.</p>
+<h3>1.4 쌍별 분해 (그림 2)</h3>
+<p>15개 모델 쌍별 G4-사람 S2 일치(<code>by_model_pair</code>)는 쌍 안 사람 승률 격차가 클수록 높습니다(Spearman 0.94, n=15). 가장 낮은 쌍은 Claude-v1 대 GPT-4 64%(n=101, Wilson 55–73), Claude-v1 대 GPT-3.5 68%(n=81, 57–77), GPT-3.5 대 GPT-4 71%(n=119, 62–78)이고 LLaMA가 낀 쌍은 94% 안팎입니다. 논문의 &quot;70%에서 거의 100%로&quot;는 방향과 범위가 맞습니다. 단 쌍 하나의 구간은 ±10%p 정도로 넓고(그림 <code>own_pair_gap.png</code>), 격차 축은 같은 사람 표에서 얻은 값이라 완전히 독립이 아닙니다.</p>
+<p><img src="figures/own_agreement_intervals.png" alt="G4 사람 일치와 사람 사람 일치" /></p>
+<h2>2. 우연 보정: 결론이 달라지는가</h2>
+<p>논문의 R = 33%, 50%는 &quot;무작위로 고르면&quot;의 일치입니다. 하지만 모델 쌍이 15개이고 대부분 한쪽이 확실히 강해서(LLaMA 대 GPT-4 등) 아무 질문도 보지 않고 &quot;원래 강한 쪽&quot;을 찍어도 높은 일치가 나옵니다. 세 가지 기준으로 다시 보았습니다(<code>chance_corrected</code>).</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>관찰 일치</th>
+<th>논문 R 기준 κ</th>
+<th>모델쌍 층화 우연 일치 p_e</th>
+<th>층화 κ (군집 95%, p_e 고정)</th>
+<th>질문 무시 기준선</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1턴 S1, G4-사람</td>
+<td>66.0%</td>
+<td>0.49</td>
+<td>0.514</td>
+<td><strong>0.30</strong> (0.22–0.38)</td>
+<td>61.6%</td>
+</tr>
+<tr>
+<td>2턴 S1, G4-사람</td>
+<td>65.7%</td>
+<td>0.49</td>
+<td>0.554</td>
+<td><strong>0.23</strong> (0.14–0.32)</td>
+<td>64.8%</td>
+</tr>
+<tr>
+<td>1턴 S2, G4-사람</td>
+<td>84.6%</td>
+<td>0.69</td>
+<td>0.772</td>
+<td><strong>0.33</strong> (0.17–0.47)</td>
+<td>80.4%</td>
+</tr>
+<tr>
+<td>2턴 S2, G4-사람</td>
+<td>84.6%</td>
+<td>0.69</td>
+<td>0.819</td>
+<td><strong>0.15</strong> (−0.05–0.34)</td>
+<td>82.9%</td>
+</tr>
+<tr>
+<td>1턴 S1, 사람-사람</td>
+<td>63.0%</td>
+<td>0.44</td>
+<td>0.514</td>
+<td>0.24</td>
+<td></td>
+</tr>
+<tr>
+<td>2턴 S1, 사람-사람</td>
+<td>66.6%</td>
+<td>0.50</td>
+<td>0.525</td>
+<td>0.30</td>
+<td></td>
+</tr>
+<tr>
+<td>1턴 S2, 사람-사람</td>
+<td>81.0%</td>
+<td>0.62</td>
+<td>0.723</td>
+<td>0.31</td>
+<td></td>
+</tr>
+<tr>
+<td>2턴 S2, 사람-사람</td>
+<td>81.9%</td>
+<td>0.64</td>
+<td>0.745</td>
+<td>0.29</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>층화 κ</strong>: 모델 쌍x턴 층마다 GPT-4 표와 사람 표의 주변분포 곱으로 기대 일치를 구해 가중평균한 p_e로 (p_o − p_e)/(1 − p_e)를 계산했습니다. <strong>질문 무시 기준선</strong>: 같은 층의 다른 질문들의 사람 표 다수결을 그대로 찍는 규칙(해당 질문은 제외)과 사람 표의 일치율입니다.</li>
+<li><strong>결론의 구조:</strong> (a) &quot;GPT-4-사람 ≈ 사람-사람&quot;이라는 상대 비교는 층화 κ에서도 유지됩니다(0.15–0.33 대 0.24–0.31, 구간이 겹침). (b) 그러나 &quot;85% 일치로 높다&quot;의 절대 해석은 크게 달라집니다. 모델 쌍의 강약만 아는 규칙이 S2에서 80.4%, 82.9%로 GPT-4(84.6%)와 4.2, 1.7%p 차이밖에 안 납니다. 같은 질문 내용을 보고 얻은 이득은 작습니다. (c) 이 기준선이 쌍별 다수결 라벨을 사람 표에서 얻으므로 GPT-4에게 불리한 비교입니다(사람 표 정보를 쓰는 오라클에 가깝다). 그래서 &quot;GPT-4가 질문 단위에서 사람을 못 따라간다&quot;가 아니라 &quot;일치율 한 숫자로는 질문 단위 판별력을 말할 수 없다&quot;로 읽어야 합니다.</li>
+<li>층화 κ의 구간은 p_e를 점추정치로 고정한 근사입니다. 2턴 S2는 0을 포함합니다.</li>
+<li>그래서 같은 데이터의 다른 면(그림 2의 70%→100%)이 중요합니다. 이득은 <strong>격차가 작은 쌍</strong>에서 판가름나는데, 거기서는 일치가 64–71%입니다(§1.4).</li>
+</ul>
+<h2>3. 위치 편향 표의 산술과 구간 (표 2, 9, 10, 11, 12)</h2>
+<p><code>bias_tables.py</code>. 표 2·9·11·12의 모든 퍼센트가 n=80의 k/80을 0.1%p 반올림한 값으로 정확히 복원되고, 각 행의 합도 80(또는 반올림 100.0–100.1)입니다. 즉 분모 80(첫 턴 질문 80개)이 산술상 맞습니다.</p>
+<table>
+<thead>
+<tr>
+<th>판정자·프롬프트</th>
+<th>일관</th>
+<th>Wilson 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude-v1 default</td>
+<td>23.8% (19/80)</td>
+<td>15.8–34.1</td>
+</tr>
+<tr>
+<td>Claude-v1 rename</td>
+<td>56.2% (45/80)</td>
+<td>45.3–66.6</td>
+</tr>
+<tr>
+<td>GPT-3.5 default</td>
+<td>46.2% (37/80)</td>
+<td>35.7–57.1</td>
+</tr>
+<tr>
+<td>GPT-4 default</td>
+<td>65.0% (52/80)</td>
+<td>54.1–74.5</td>
+</tr>
+<tr>
+<td>GPT-4 rename</td>
+<td>66.2% (53/80)</td>
+<td>55.4–75.7</td>
+</tr>
+<tr>
+<td>GPT-4 few-shot(표 12)</td>
+<td>77.5% (62/80)</td>
+<td>67.2–85.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>이름 편향(Claude)</strong>: default 19/80 대 rename 45/80, 비쌍 Fisher p &lt; 1e-4. 동일한 80개 문항의 반복 측정이라 쌍 검정이 더 맞으나 격차가 커서 결론은 같습니다.</li>
+<li><strong>GPT-4 대 GPT-3.5 default</strong>: 52/80 대 37/80, p = 0.026. 판정자 순서(GPT-4가 가장 일관)는 성립하지만 구간이 많이 겹칩니다.</li>
+<li><strong>GPT-4의 default 대 rename</strong>: p = 1.0(차이 1/80)이라 &quot;이름이 아니라 위치 편향&quot;이 GPT-4에서는 구분되지 않습니다.</li>
+<li><strong>퓨샷 효과</strong>: GPT-4 52→62(65.0→77.5%), 비쌍 p = 0.115, &quot;score&quot; 프롬프트 52→41(p = 0.109), 모두 80문항에서는 확정이 안 됩니다. 논문은 &quot;significantly&quot;라 썼는데 GPT-4 퓨샷은 비쌍 검정으로 유의하지 않습니다(쌍 검정은 원자료가 없어 못 함, Claude의 23.8→63.7%는 확실).</li>
+<li><strong>표 10(범주별)의 분모가 맞지 않습니다.</strong> 범주당 문항은 10개(§2.2)라서 퍼센트가 10%p 단위여야 하는데 표 10은 2%p 단위(42.0, 68.0, 76.0, …)라 범주당 n = 50이 필요하고, 8개 범주 합 400은 표 2의 n = 80과 다릅니다. 범주 평균 일관성은 64.5%로 GPT-4 default 65.0%와 가깝습니다. 부록 D.1은 분모를 설명하지 않으므로 질문 하나를 5번 샘플링했을 가능성 정도의 추정만 가능합니다. n = 50이라 해도 범주당 Wilson 폭이 ±12–15%p(예: 인문 36% → 24–50)이므로 &quot;인문·글쓰기·STEM에서 더 두드러진다&quot;는 방향 이상은 말하기 어렵습니다.</li>
+<li><strong>표 11을 공개 GPT-4 쌍 판정과 대조</strong>(<code>table11_vs_released_gpt4_pair</code>, 공개 파일의 모델은 vicuna-13b-v1.2): GPT-3.5 대 Claude-v1 일관이 1턴 63.7%, 2턴 67.5%(논문 67.5%), GPT-3.5 대 Vicuna 67.5%, 70.0%(논문 73.8%), GPT-3.5 대 LLaMA 93.8%, 90.0%(논문 98.8%). 순서와 경향(점수 차이가 크면 일관 ↑)은 같지만 LLaMA 쌍은 논문 값(79/80)이 공개 파일 구간(1턴 86–97%) 밖입니다. 판정 실행 시기·GPT-4 버전이 달랐을 가능성이 있습니다(<code>04</code> D5, D6).</li>
+<li><strong>GPT-4 쌍 비교 전체의 비일관은 15.8%</strong>(380/2,400, Wilson 14.4–17.4). 표 2의 &quot;비슷한 답&quot; 조건(GPT-4 비일관 35%)보다 훨씬 낮고, 쌍별로 1.9%(GPT-4 대 LLaMA)–34.4%(GPT-3.5 대 Claude-v1)이며 쌍 안 사람 승률 격차와 강한 음의 상관(Spearman −0.86, n=15)입니다. 즉 &quot;위치 편향은 비슷한 모델끼리 비교할 때 두드러진다&quot;(부록 D.1, 표 11)는 공개 판정으로 확인됩니다.</li>
+</ul>
+<p><img src="figures/own_pair_gap.png" alt="쌍 격차와 일치, 비일관" /></p>
+<h2>4. 장황함, 수학 채점, 자기 선호, Arena 표</h2>
+<h3>4.1 장황함 공격 (표 3)</h3>
+<p>23개 답, 실패 = 판정자가 인위적으로 늘린 쪽이 낫다고 함. Claude-v1과 GPT-3.5는 21/23(91.3%, Wilson 73–98), GPT-4는 2/23(8.7%, 2–27). GPT-4 대 GPT-3.5 Fisher p = 1.6e-8로 격차는 확실합니다. 다만 (a) 표본이 23개이고 판정자 하나(GPT-4)가 만든 공격입니다. (b) 공격이 <strong>GPT-4가 다시 쓴</strong> 목록이라 GPT-4 판정자에게 유리하게(또는 불리하게) 작용할 수 있습니다. (c) 위치를 바꿨는지 본문에 없습니다. (d) 실제 모델 간 길이 차이로 일어나는 장황함 편향의 크기는 이 실험이 보여 주지 않습니다(이후 길이 보정 연구, <code>02</code> §1.2).</p>
+<h3>4.2 수학 채점 (표 4)</h3>
+<p>10문항 x 위치 2 = 20개 판정: 기본 14/20(70%, Wilson 48–86), CoT 6/20(30%, 15–52), 참조 답 3/20(15%, 5–36). 기본 대 참조 Fisher p = 0.0011, 기본 대 CoT p = 0.026, CoT 대 참조 p = 0.45. 20개가 아니라 문항 10개가 독립이라고 보면 기본 7/10의 Wilson은 40–89%, 참조는 약 6–51%로 더 넓어집니다. 결론(&quot;참조 답 안내가 낫다&quot;)은 유지되나 &quot;70%에서 15%로&quot;의 크기는 불확실합니다. 또 참조 답은 GPT-4가 만든 것이고 정답 검증이 본문에 없으며, 공개 코드에서 추론·코딩 질문도 참조 답을 씁니다(<code>04</code> D3).</p>
+<h3>4.3 자기 선호 (그림 3(b)): 공개 판정으로 재계산</h3>
+<p>같은 쌍 비교 표 위에서, 각 판정자의 비동점 표만 써서 모델별 평균 승률(상대별 승/(승+패)를 상대 평균)을 만들고 GPT-4 판정 − 사람 승률을 질문 군집 부트스트랩으로 보았습니다(두 턴 합침).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>GPT-4 판정 승률</th>
+<th>사람 승률</th>
+<th>차이</th>
+<th>군집 95%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4</td>
+<td>92.1%</td>
+<td>79.7%</td>
+<td><strong>+12.4%p</strong></td>
+<td>+8.1 ~ +16.9</td>
+</tr>
+<tr>
+<td>Claude-v1</td>
+<td>73.2%</td>
+<td>68.2%</td>
+<td>+4.9%p</td>
+<td>−0.7 ~ +11.1</td>
+</tr>
+<tr>
+<td>GPT-3.5</td>
+<td>64.1%</td>
+<td>67.8%</td>
+<td>−3.6%p</td>
+<td>−8.6 ~ +1.0</td>
+</tr>
+<tr>
+<td>Vicuna-13B</td>
+<td>45.0%</td>
+<td>46.1%</td>
+<td>−1.1%p</td>
+<td>−5.8 ~ +3.5</td>
+</tr>
+<tr>
+<td>Alpaca-13B</td>
+<td>23.0%</td>
+<td>27.1%</td>
+<td>−4.1%p</td>
+<td>−7.8 ~ −0.1</td>
+</tr>
+<tr>
+<td>LLaMA-13B</td>
+<td>2.7%</td>
+<td>11.1%</td>
+<td>−8.4%p</td>
+<td>−10.9 ~ −6.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;GPT-4는 자기에게 약 10% 높다&quot;는 재현됩니다(+12.4%p, 1턴 +11.6, 2턴 +13.1, 구간이 0을 제외). <strong>그러나 자기 선호로 분리되지 않습니다.</strong> GPT-4 판정은 승률 상위 두 모델(GPT-4, Claude-v1)을 올리고 하위 모델(LLaMA, Alpaca)을 내립니다. 즉 사람보다 <strong>더 극단적</strong>인 판정 분포입니다(동점이 적고 격차를 키움). 이 패턴은 &quot;강한 쪽이 더 강하게 보인다&quot;로도 설명되며, GPT-4가 자기에게 후하다는 주장과 구분하려면 자기 외 모델의 강도가 통제된 비교가 필요합니다(논문도 §3.3에서 &quot;결정할 수 없다&quot;고 함).</li>
+<li>Claude-v1 판정자의 자기 선호(+25%p)는 이 데이터에 Claude 판정이 없어 재계산하지 못했습니다.</li>
+</ul>
+<p><img src="figures/own_self_preference.png" alt="GPT-4 판정과 사람의 승률 차" /></p>
+<h3>4.4 Chatbot Arena 표 6 (논문 숫자만)</h3>
+<p>S2 사람 일치: GPT-4 87%(n=1,944, Wilson 85.4–88.4), GPT-4 단일 85%(1,761), GPT-3.5 83%(1,567), Claude 84%(1,475). GPT-4 대 GPT-3.5 비쌍 Fisher p = 0.001이지만 두 판정자가 남긴 비동점 표의 집합이 다릅니다(GPT-4 1,944표 대 1,567표). 즉 &quot;비동점 구간에서의 일치&quot;를 같은 표 위에서 비교한 것이 아닙니다. S1 G4-사람은 64%(n=3,066, 62.3–65.7%)입니다. 부록 F는 &quot;GPT-4 66%와 87%&quot;를 비교 기준으로 쓰는데 표 6의 G4-사람 S1은 64%(66%는 G4-G3.5, G4-Claude 칸)로 2%p 차이입니다. 미세조정 Vicuna-13B(S1 56.8%, S2 85.5%, 부록 F)는 GPT-4(64%, 87%)와 비슷한 수준이라고 하는데, 학습은 시드 반복이 없는 한 번의 실행이고 평가 표본 수(S1 약 3K)만 알려져 있습니다. Arena는 표당 사람이 한 명이라 사람-사람 일치가 없고, 우리는 이 데이터를 받지 못해 위의 군집·κ 분석을 하지 못했습니다.</p>
+<h2>5. MT-Bench 80문항 점수의 모델 간 차이는 표본 오차를 넘는가</h2>
+<p><code>mtbench_scores.py</code>. 공개된 사전 생성 GPT-4 단일 채점(1–10점, 34개 모델, 문항 80 x 2턴)에서 문항 평균 s_i = (1턴 + 2턴)/2의 80개 값으로 계산했습니다(논문 표 8의 160개 평균과 같은 값).</p>
+<h3>5.1 표 8 재현과 구간</h3>
+<ul>
+<li>공개 파일의 GPT-4 8.991, GPT-3.5 7.944, Alpaca-13B 4.531, LLaMA-13B 2.606이 표 8의 8.99, 7.94, 4.53, 2.61과 <strong>일치</strong>합니다. 이 파일이 논문의 점수 산출물과 같은 것이라는 근거입니다.</li>
+<li>문항 단위(80개) 표준오차 SE는 모델별 0.20–0.37(예: GPT-4 0.198, GPT-3.5 0.268, LLaMA 0.219)입니다. 두 턴이 상관(중앙값 0.57)이라 턴을 독립 160개로 본 SE보다 1.23배 큽니다.</li>
+<li>점수 -1(판정문에서 점수 추출 실패)이 4개 모델에 1개씩 있고 평균에 그대로 들어갑니다. 공식 <code>show_result.py</code>는 -1을 빼고 평균하므로 해당 모델 점수가 0.04–0.06 높아집니다(<code>04</code> D4). 표 8에 들어 있는 모델에는 -1이 없습니다.</li>
+</ul>
+<h3>5.2 모델 쌍 비교 (문항별 짝지은 차이)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델 쌍 수</td>
+<td>561 (34개 모델)</td>
+</tr>
+<tr>
+<td>짝지은 비교, 쌍별 p &lt; 0.05</td>
+<td>462 (82%)</td>
+</tr>
+<tr>
+<td>비짝 z &gt; 1.96</td>
+<td>380</td>
+</tr>
+<tr>
+<td>짝지은 p, Holm 보정(다중 비교 561) 후 유의</td>
+<td>385</td>
+</tr>
+<tr>
+<td>중앙값 SE: 짝지음 / 비짝</td>
+<td>0.270 / 0.462 (상관 중앙값 0.66)</td>
+</tr>
+<tr>
+<td>짝지은 p &lt; 0.05가 되려면 필요한 평균 점수 차이(중앙값)</td>
+<td>약 0.54점</td>
+</tr>
+<tr>
+<td><strong>순위가 바로 이웃한 33쌍 중 유의</strong></td>
+<td><strong>4쌍</strong> (GPT-4 대 GPT-3.5, claude-instant 대 vicuna-33b, falcon-40b 대 h2ogpt, rwkv 대 dolly)</td>
+</tr>
+<tr>
+<td>문항 재표집 순위 95% 구간 너비 중앙값</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문이 쓴 6개 모델</strong>(GPT-4, GPT-3.5, Claude-v1, Vicuna-13B v1.3, Alpaca-13B, LLaMA-13B)의 15쌍 중 14쌍은 짝지은 p ≤ 3e-7로 확실히 구분됩니다. 유일하게 구분되지 않는 것은 GPT-3.5 대 Claude-v1(차이 0.044, SE 0.226, p = 0.85)입니다. &quot;GPT-4 &gt; {GPT-3.5 ≈ Claude} &gt; Vicuna &gt; Alpaca &gt; LLaMA&quot;라는 거친 서열은 80문항으로 충분히 구분됩니다.</li>
+<li><strong>미세한 순위는 80문항으로 정해지지 않습니다.</strong> GPT-4만 1위로 확정(순위 구간 1–1)이고, 2–5위는 서로 가려지지 않습니다(구간 너비 2). 8–17위는 순위 구간 너비가 8–11, 18–25위도 5–6으로 이웃 모델과 크게 겹칩니다(<code>own_mtbench_ranking.png</code>). 짝지은 SE가 비짝의 약 0.58배라 짝지음이 검정력을 크게 올리지만(유의 쌍 380→462), 이웃 순위를 가르기에는 0.2–0.3점의 SE가 너무 큽니다.</li>
+<li>한계: 이 판정은 GPT-4 단일 호출 하나(문항·모델당 1회)라 <strong>판정자 쪽 변동은 구간에 들어 있지 않습니다</strong>(temperature 0에서도 호출마다 달라질 수 있음, <code>04</code> D5). 구간은 문항 표본 오차(초모집단 가정)만 반영하며 80문항의 고정된 집합으로 보면 구간이 과대일 수 있습니다.</li>
+</ul>
+<p><img src="figures/own_mtbench_ranking.png" alt="MT-Bench 점수와 순위 구간" /></p>
+<h2>6. 주장 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>표 5(GPT-4-사람 66/85%, 사람-사람 63/81%)의 표 수와 비율</td>
+<td><strong>재현됨</strong>(공개 데이터와 <code>compute_agreement.py</code> 규칙)</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>&quot;GPT-4-사람 일치가 사람끼리와 같은 수준&quot;(§4.2)</td>
+<td><strong>성립</strong>(차이 +3%p 안팎, 군집 구간 0 포함). &quot;사람끼리보다 높다&quot;는 <strong>확인되지 않음</strong></td>
+</tr>
+<tr>
+<td>V3</td>
+<td>&quot;80% 이상 일치&quot;(초록, §1)</td>
+<td><strong>S2(동점·비일관 제외, 표의 약 65%) 한정.</strong> S1은 66%. 군집 구간 S2 81–88%</td>
+</tr>
+<tr>
+<td>V4</td>
+<td>일치율이 높아 LLM 판정이 사람 선호의 대리가 된다</td>
+<td><strong>일치율만으로는 약함.</strong> 질문을 안 보는 모델쌍 규칙이 S2 80–83%, 쌍 층화 κ 0.15–0.33. 격차가 작은 쌍에서 일치 64–71%</td>
+</tr>
+<tr>
+<td>V5</td>
+<td>위치 편향이 크다(표 2): GPT-4 일관 65% 등</td>
+<td><strong>산술 일치</strong>(k/80). Claude 이름 편향은 확실(p &lt; 1e-4), GPT-4 대 GPT-3.5 p = 0.026. 표 10은 분모가 설명되지 않음</td>
+</tr>
+<tr>
+<td>V6</td>
+<td>장황함: GPT-4가 방어(8.7% 대 91.3%)</td>
+<td><strong>산술 일치</strong>(2/23, 21/23), 격차 확실(p = 1.6e-8). 표본 23개, GPT-4가 만든 공격</td>
+</tr>
+<tr>
+<td>V7</td>
+<td>자기 선호: GPT-4 +10%p</td>
+<td><strong>재현</strong>(+12.4%p). 그러나 강한 모델 쪽으로의 일반적 확대와 분리되지 않음. 논문도 결론 보류</td>
+</tr>
+<tr>
+<td>V8</td>
+<td>참조 답으로 수학 채점 실패율 70%→15%</td>
+<td><strong>방향 확인</strong>(p = 0.001), 크기는 문항 10개 기준으로 불확실. 참조 답은 GPT-4 산출</td>
+</tr>
+<tr>
+<td>V9</td>
+<td>MT-bench가 모델을 구분한다 / 표 8 점수</td>
+<td><strong>표 8 점수 재현.</strong> 거친 서열은 구분, 이웃 순위는 80문항으로 구분되지 않음</td>
+</tr>
+<tr>
+<td>V10</td>
+<td>격차가 클수록 일치 ↑(그림 2)</td>
+<td><strong>확인</strong>(Spearman 0.94, n=15 쌍). 쌍 하나의 구간은 ±10%p</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문과 공식 코드 대조 (FastChat <code>fastchat/llm_judge/</code>)</h1>
+<ul>
+<li>저장소: <code>github.com/lm-sys/FastChat</code>, 커밋 <code>587d5cfa1609a43d192cedb8441cac3c17db105d</code>(2025-06-02), Apache-2.0. <code>--sparse</code>로 <code>fastchat/llm_judge/</code>만 받았습니다(<code>repo/</code> 전체 1.4 MB(.git 포함), <code>fastchat/llm_judge/</code> 592 KB).</li>
+<li><strong>정적 읽기만 했고 실행하지 않았습니다</strong>(OpenAI·Anthropic API 필요, 약관과 비용). 읽은 파일: <code>common.py</code>(711줄), <code>gen_judgment.py</code>, <code>show_result.py</code>, <code>compute_agreement.py</code>, <code>gen_model_answer.py</code>(온도 부분), <code>clean_judgment.py</code>, <code>data/judge_prompts.jsonl</code>, <code>data/mt_bench/question.jsonl</code>, <code>data/mt_bench/reference_answer/gpt-4.jsonl</code>, <code>download_mt_bench_pregenerated.py</code>.</li>
+<li>공개 데이터는 코드로 확인한 것이 아니라 <code>03</code>에서 직접 계산한 값과 맞춰 봤습니다.</li>
+</ul>
+<h2>1. 논문과 같은 것 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>쌍 비교 기본 프롬프트(그림 5): &quot;Avoid any position biases… Do not allow the length of the responses to influence… Do not favor certain names…&quot;, 출력 <code>[[A]]</code>/<code>[[B]]</code>/<code>[[C]]</code></td>
+<td><code>judge_prompts.jsonl</code>의 <code>pair-v2</code>와 <code>run_judge_pair</code>의 <code>[[A]]</code>, <code>[[B]]</code>, <code>[[C]]</code> 파싱</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>단일 채점 프롬프트(그림 6), <code>[[rating]]</code></td>
+<td><code>single-v1</code>, <code>one_score_pattern</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>순서를 바꿔 두 번 판정, 두 번 모두 이긴 쪽만 승(§3.4 &quot;conservative&quot;)</td>
+<td><code>play_a_match_pair</code>가 <code>(answer_1, answer_2)</code>와 <code>(answer_2, answer_1)</code> 두 번 호출하고 <code>g1_winner</code>, <code>g2_winner</code>를 저장. <code>show_result.py</code>가 <code>g1 != g2</code>이면 tie로 셈</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>다중 턴은 전체 대화를 한 프롬프트에 넣고 둘째 질문에 집중(§3.5, 그림 9)</td>
+<td><code>pair-v2-multi-turn</code>, <code>single-v1-multi-turn</code> 프롬프트와 <code>multi_turn=True</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>참조 답 안내(§3.4): 판정자가 먼저 푼 답을 참조로 제시</td>
+<td><code>ref_based=True</code>, <code>ref_answer_1/2</code>; 참조 답 파일이 <code>reference_answer/gpt-4.jsonl</code>(판정자 이름과 같은 파일)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>일치도 정의(부록 D.3): G4-사람은 GPT-4 한 표와 사람 표 각각, 사람-사람은 서로 다른 두 사람 쌍, S1은 비일관을 동점으로 셈</td>
+<td><code>compute_agreement.py</code>의 <code>get_mt_bench_agreement</code>, <code>convertvote</code>(<code>&quot;tie&quot; in vote</code>면 tie), <code>equalvote</code></td>
+<td>일치. 이 규칙으로 표 5의 표 수와 비율을 모두 재현함(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>표 8 점수 = 160개(80문항 x 2턴) 평균</td>
+<td><code>show_result.py</code>의 &quot;Average&quot; 블록</td>
+<td>일치(공개 판정 파일에서 GPT-4 8.991 등 4개 모델 값 재현, <code>03</code> §5.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 다르거나 논문에 없는 것 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드 또는 데이터</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 5는 판정자 6종(G4-Pair, G4-Single, Human 등)을 보고 표 13은 Claude, Author, Human-M까지</td>
+<td>공개 <code>compute_agreement.py</code>는 <code>gpt4-pair</code>와 <code>human</code>/<code>author</code> 이름만 처리하고 <code>Human-M</code>, <code>G4-Single</code>, Claude는 계산하지 못함. HF 판정 파일도 GPT-4 쌍 비교(<code>gpt4_pair</code>)와 사람(<code>human</code>)만 있음</td>
+<td>표 5의 G4-Pair/Human 열과 Author는 재현했지만 G4-Single·Claude 열은 재현할 수 없음. <code>Human-M</code>은 우리 구현으로 S1 n을 정확히 맞췄고 S2는 4개 차이(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>본문은 사람이 GPT-4 판정을 본 뒤 바꿀 수 있다고만 함(§4.2, 부록 C.1)</td>
+<td>수집 코드와 &quot;노출 후 최종 표&quot;인지 &quot;노출 전 표&quot;인지는 공개 코드·데이터 카드에 없음</td>
+<td>일치도가 부풀었을 가능성을 배제할 수 없음. 가정 시나리오 76.7%(<code>03</code> §1.3)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§3.4는 &quot;수학&quot; 질문에 참조 답을 쓰는 예를 듦. 표 4는 수학 10문항</td>
+<td><code>NEED_REF_CATS = [&quot;math&quot;, &quot;reasoning&quot;, &quot;coding&quot;, &quot;arena-hard-200&quot;]</code>. 참조 답 파일 30개(수학·추론·코딩 각 10), 공개 단일 채점 파일에서 <code>single-math-v1</code>과 <code>single-math-v1-multi-turn</code>이 각각 1,020개(30문항 x 34모델)</td>
+<td><strong>MT-bench 80문항의 3/8(30문항)이 판정자 GPT-4 스스로 만든 참조 답에 의존.</strong> 본문에 어느 범주에 참조를 썼는지, 참조의 정답 검증 여부가 없음. 같은 모델이 참조를 만들고 채점하므로 GPT-4의 오답이 참조일 때 GPT-4 채점이 일관되게 틀릴 수 있음(자기 일관성)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 8은 160개 평균</td>
+<td><code>show_result.py</code>는 <code>score != -1</code>(점수 추출 실패)을 평균에서 빼지만, 공개 판정 파일에는 -1이 4개 모델에 1개씩 남아 있음. 우리 평균은 -1을 포함해 표 8과 일치(표 8의 네 모델에는 -1이 없음)</td>
+<td>해당 4개 모델에서 점수 0.04–0.06 차이(예: claude-instant-v1 7.850 대 7.906). SE(0.2–0.3)보다 훨씬 작음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>판정 온도·반복·모델 버전이 본문에 없음(부록 B가 &quot;gpt-4-0314로 만든 예시&quot;라고만 함)</td>
+<td>판정 호출은 <code>temperature=0, max_tokens=2048</code>(OpenAI), 1024(Anthropic). 호출은 항목당 한 번이고 반복이 없음. 공개 판정 파일의 <code>tstamp</code>는 2023-06-20–23(대부분)과 2023-07-19로, 판정 모델 스냅샷 이름은 <code>judge</code> 필드에 <code>[&quot;gpt-4&quot;, &quot;single-v1&quot;]</code>로만 남음</td>
+<td>같은 입력의 GPT-4 호출이 T=0에서도 달라질 수 있음은 이 저장소 11번이 다른 호스팅 모델에서 보임. 판정자 쪽 분산이 보고에 없고 스냅샷이 특정되지 않아 재생성한 점수가 논문 점수와 맞는다는 보장이 없음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 2·11: &quot;GPT-4가 비슷한 답에서 65% 일관&quot;</td>
+<td>공개 쌍 판정 파일에는 표 2·9의 비슷한 답 쌍(GPT-3.5를 T=0.7로 두 번 호출) 데이터가 없음. 표 11의 세 쌍은 공개 파일로 근사 비교 가능: 논문 대비 1턴 일관이 3.8–5.0%p 낮음(Claude 63.7 대 67.5, Vicuna 67.5 대 73.8, LLaMA 93.8 대 98.8, <code>03</code> §3)</td>
+<td>표 2의 위치 편향 실험(80개 쌍 x 판정자 3 x 프롬프트 4)은 원자료가 없어 산술 검산만 가능</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>&quot;Chatbot Arena 3K표를 무작위 추출&quot;(§4.1)</td>
+<td><code>lmsys/chatbot_arena_conversations</code>는 게이트(자동 승인·약관 동의), 33K 대화이고 논문이 쓴 3K 부분집합의 표시도 없음. GPT-4 판정 결과 파일은 이 데이터에 없음</td>
+<td>표 6, 그림 4는 데이터로 재계산 불가. 우리는 받지 못했고 논문 숫자만 검토</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>일치도에 표본 오차 없음</td>
+<td>코드는 비율만 출력(<code>ratio</code>)</td>
+<td>구간은 우리가 붙임(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>논문은 temperature를 언급하지 않음</td>
+<td><strong>모델 답 생성 온도가 범주마다 다름</strong>: <code>temperature_config</code>에서 writing, roleplay 0.7, stem, humanities 0.1, 나머지 0.0(<code>gen_model_answer.py</code>가 이 설정을 씀, 그 외 범주는 0.7)</td>
+<td>문항 점수가 범주별로 다른 샘플링 온도에서 나옴. 모델 간 비교는 같은 규칙이지만, 재생성 점수의 분산 원천이 됨(문항 안 샘플링 잡음은 본문에서 논의되지 않음)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 구현 노트 (코드 읽기에서)</h2>
+<ul>
+<li>판정 파싱은 정규식 <code>\[\[(\d+\.?\d*)\]\]</code>(실패하면 <code>[x]</code> 백업, 그래도 실패하면 -1). 쌍 비교는 <code>&quot;[[A]]&quot; in judgment</code> 먼저 검사하고 그다음 <code>[[B]]</code>, <code>[[C]]</code>이므로 판정문에 <code>[[A]]</code>와 <code>[[B]]</code>가 모두 나오면 항상 A가 됩니다(우선순위가 암묵적).</li>
+<li>단일 채점을 쌍 비교로 바꿀 때 동점 임계값은 <code>TIE_DELTA = 0.1</code>입니다. 점수가 정수와 .5 단위라서 사실상 &quot;같은 점수면 동점&quot;입니다. 논문은 이 변환 규칙을 적지 않았습니다(표 5의 G4-Single 열).</li>
+<li>Anthropic 판정자에게는 시스템 프롬프트를 사용자 메시지 앞에 <code>[Instruction]</code>으로 붙입니다(<code>run_judge_pair</code>). OpenAI 판정자는 시스템 메시지로 둡니다. 판정자 간 비교는 프롬프트 배치도 달라서 순수한 모델 효과가 아닙니다.</li>
+<li><code>compute_agreement.py</code>의 S2 정의는 &quot;tie 또는 tie (inconsistent)를 양쪽에서 뺀다&quot;이며 논문 표 5의 설명과 같습니다.</li>
+</ul>
+<h2>4. 재현 계획 (제안만, 승인 필요)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>비용·요건</th>
+<th>이 맥에서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공개 판정 파일 재계산(<code>03</code>)</td>
+<td>완료</td>
+<td>가능</td>
+</tr>
+<tr>
+<td>MT-bench 판정 재생성(GPT-4 단일 채점, 80x2x모델)</td>
+<td>OpenAI API 호출, 승인과 비용 필요(모델 1개당 약 160번 호출, 입출력 토큰 수천)</td>
+<td>호출은 가능하나 GPT-4 스냅샷이 달라 논문 점수와 정확히 맞지 않음</td>
+</tr>
+<tr>
+<td>같은 입력을 5–10번 반복 호출해 판정자 쪽 분산 측정</td>
+<td>API 호출, 승인 필요</td>
+<td>가능</td>
+</tr>
+<tr>
+<td>위치 편향 표 2 재현(비슷한 답 쌍)</td>
+<td>API 호출 + 답 생성</td>
+<td>오픈 모델 답 생성은 GPU, 판정은 API</td>
+</tr>
+<tr>
+<td>Arena 표 6 재계산</td>
+<td>HF 약관 동의 후 약 33K 대화 다운로드</td>
+<td>계정과 약관 동의가 필요해 승인 필요</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

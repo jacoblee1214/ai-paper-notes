@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 차트 다섯 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 차트 다섯 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 주장과 근거, 논문이 적지 않은 것 |
 | `analysis/02_prior_work.md` | 계보, 사후 판정·모순 테스트·통계 상한·로그 규칙과의 설계 비교, 자료 표 |
 | `analysis/03_analysis.md` | 표 2의 산술과 표본 수 복원, 구간과 쌍별 검정, 순위·파레토 불확실성, 프롬프트·난이도·노출·지속 문맥, 규모 산술, 검출력 |

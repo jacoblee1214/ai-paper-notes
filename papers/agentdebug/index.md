@@ -77,7 +77,7 @@ AgentDebug(GPT-4.1)를 같은 모델의 직접 질의와 비교한 표 1을, 짝
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Where LLM Agents Fail and How They can Learn From Failures (AgentDebug)](analysis/01_paper_analysis.md)
 - [02. 계보, 관련 연구, 자료 표](analysis/02_prior_work.md)
 - [03. 재계산과 검정](analysis/03_analysis.md)

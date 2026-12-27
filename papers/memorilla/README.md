@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 |
+| `report/report_public.html` | 통합 리포트 |
 | `analysis/01_paper_analysis.md` | 방법, 실험, 주장 |
 | `analysis/02_prior_work.md` | 계보와 자료 표 |
 | `analysis/03_analysis.md` | 재계산, 집계 민감도, 표본 오차, 지연 검산, TextWorld 검정 |

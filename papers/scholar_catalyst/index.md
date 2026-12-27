@@ -46,7 +46,7 @@ ScholarCatalyst(Kim 외, 2026)는 "해법이 나오기 전의 연구 질문"만 
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [ScholarCatalyst (arXiv:2610.02202) 01. 논문 분석](analysis/01_paper_analysis.md)
 - [ScholarCatalyst (arXiv:2610.02202) 02. 선행 연구와 관계](analysis/02_prior_work.md)
 - [ScholarCatalyst (arXiv:2610.02202) 03. 재계산과 통계 검토](analysis/03_analysis.md)

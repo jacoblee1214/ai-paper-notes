@@ -83,7 +83,7 @@ $$\langle e,(I+(t-r)D)e\rangle=\tfrac12\iint e^2\,[\,w(t|r)-(t-r)\,\partial_tw(t
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Mean Flows for One-step Generative Modeling (arXiv:2505.13447)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 검산과 재계산](analysis/03_analysis.md)

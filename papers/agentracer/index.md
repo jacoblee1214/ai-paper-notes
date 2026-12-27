@@ -44,7 +44,7 @@ summary: "반사실 재실행과 결함 주입으로 다중 에이전트 실패 
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: AgenTracer (arXiv:2509.03312)](analysis/01_paper_analysis.md)
 - [02. 계보와 관계: AgenTracer](analysis/02_prior_work.md)
 - [03. 재계산과 검정: AgenTracer](analysis/03_analysis.md)

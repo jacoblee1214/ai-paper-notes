@@ -1,0 +1,646 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Muon is Scalable 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Muon is Scalable for LLM Training (arXiv:2502.16982) 분석 리포트</h1>
+<p class="meta">Moonshot AI·UCLA 기술 보고서 · arXiv v1 (2025-02-24) · 학회 표기 없음(ICLR·ICML·NeurIPS 2025–2026 공식 채택 목록에서 찾지 못함) · 공식 코드(MIT)는 예제 수준, 분산 Muon 구현 없음 · 분석일 2026-12-03 · 논문 라이선스 CC BY-NC-ND 4.0(그림 게시 불가)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>Lemma 1과 표 3은 맞습니다.</strong> 정확한 직교화의 갱신 RMS는 SVD로 √(r/mn)과 일치하고(증명의 중간 식은 교차항 누락, 결론은 맞음), 표 3 식은 그림 1a 점과 ±0.017 이내입니다(<code>03</code> §1, §5).</li>
+<li><strong>Lemma 1의 &quot;정확한 직교화&quot; 가정은 NS 5회 출력과 다릅니다.</strong> f(1)=0.701, 출력 특이값 [0.68, 1.13]. 가우시안 행렬에서 0.2 목표가 0.18~0.19, 저랭크 경사에서는 0.02~0.06입니다(<code>03</code> §2).</li>
+<li><strong>&quot;약 2배&quot;는 점 5+5개, 크기당 한 번 실행의 측정 범위 값입니다.</strong> 같은 손실에 드는 FLOPs 비는 점별 0.41~0.51, jackknife 0.49~0.52이고 지수 차(0.0029±0.0027)는 구별되지 않습니다. 그림의 0.519는 AdamW 외삽선과의 비교입니다(<code>03</code> §5).</li>
+<li><strong>Moonlight 5.7T 점수는 옵티마이저 효과로 읽을 수 없습니다.</strong> 통제된 비교(표 4)는 11개 중 Holm 뒤 MATH 하나만 유의(+3.7%p), 평균 +2.0%p이고 표 5의 DSV2-Lite 대비 격차(최대 +36.3%p)는 데이터·냉각·일정이 섞여 있습니다(<code>03</code> §7).</li>
+<li><strong>표 1의 모양 일관성 비교는 전체 갱신 크기(MLP에서 0.1 대 0.2)와 섞여 있습니다</strong>(<code>03</code> §4). 분산 Muon의 NS는 FLOPs로 순전파·역전파의 0.13~0.26%인데 논문의 지연 1~3%는 측정 근거가 없고 구현은 저장소에 없습니다(<code>03</code> §6, <code>04</code> D9).</li>
+</ol>
+<h2>인용 판정</h2>
+<ul>
+<li>인용해도 되는 것: 두 기법의 식, Lemma 1, 0.2 RMS의 설계 동기, 5개 크기에서 AdamW 대비 약 0.4~0.5배 FLOPs(측정 범위, 한 번 실행 단서).</li>
+<li>단서를 붙여야 하는 것: &quot;약 2배&quot;(외삽 포함), 표 1의 모양 일관성 효과, 지연·통신 수치.</li>
+<li>인용하면 약한 것: Moonlight의 5.7T 점수를 Muon 효과로, &quot;약 2배가 모든 규모에서 성립&quot;, 표 399M(약 340M으로 보임).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Muon is Scalable for LLM Training (arXiv:2502.16982)</h1>
+<p>기술 보고서(Moonshot AI·UCLA, 2025-02-24, arXiv v1 한 판, 19쪽)입니다. 분석 판은 v1이고 이전 판은 없습니다. 쪽·절·식 번호는 v1 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>Muon(K. Jordan 등, 2024 블로그)은 행렬 가중치의 모멘텀을 Newton–Schulz(NS) 반복으로 직교화해 갱신합니다. 소규모 언어 모델에서는 AdamW보다 좋았지만, 저자들은 (1) 수십억 파라미터·수조 토큰으로 키울 수 있는지, (2) 분산 환경에서 직교화를 어떻게 계산하는지, (3) 사전학습과 SFT 모두에 쓸 수 있는지가 열려 있다고 봅니다(§1).</p>
+<h2>2. 방법 (§2, 부록 A)</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon 갱신</td>
+<td>M_t = μM_{t-1} + ∇L_t, O_t = NS(M_t), W_t = W_{t-1} − η_t O_t. 실제로는 Nesterov식으로 μM_t + ∇L_t를 NS에 넣음</td>
+<td>식 1, 각주 1</td>
+</tr>
+<tr>
+<td>NS 반복</td>
+<td>X_0 = M/‖M‖_F, X_k = aX + b(XXᵀ)X + c(XXᵀ)²X, (a, b, c) = (3.4445, −4.7750, 2.0315), N = 5, 모멘텀 0.95</td>
+<td>식 2, §2.2 끝</td>
+</tr>
+<tr>
+<td>기법 1: weight decay</td>
+<td>W_t = W_{t-1} − η_t(O_t + λW_{t-1}), λ = 0.1</td>
+<td>식 3, 그림 2</td>
+</tr>
+<tr>
+<td>기법 2: 갱신 RMS 맞춤</td>
+<td>Lemma 1: 계수 [A,B] 전랭크 행렬의 Muon 갱신 RMS는 √(1/max(A,B)). 그래서 갱신에 0.2·√max(A,B)를 곱해 AdamW의 갱신 RMS(0.2~0.4)에 맞춤. 결과 W_t = W_{t-1} − η_t(0.2·O_t·√max(A,B) + λW_{t-1})</td>
+<td>§2.2, 부록 A(증명, 표 8)</td>
+</tr>
+<tr>
+<td>검토한 대안</td>
+<td>Baseline(0.2·√H 곱), Update Norm(O/RMS(O)·0.2), Adjusted LR(0.2·√max)</td>
+<td>식 5–7, 표 1</td>
+</tr>
+<tr>
+<td>분산 Muon</td>
+<td>ZeRO-1 위에서 DP 그룹으로 모멘텀 gather → 전체 행렬에 NS → 자기 몫만 남겨 갱신 → all-gather. 메모리는 모멘텀 1개(AdamW는 2개), 통신은 AdamW의 (1, 1.25]배, 지연은 1~3%</td>
+<td>알고리즘 1, §2.3</td>
+</tr>
+</tbody>
+</table>
+<p>Muon은 행렬 가중치에만 쓰고 RMSNorm, LM head, 임베딩은 AdamW로 갱신합니다(§2.2 &quot;Matching update RMS&quot;).</p>
+<h2>3. 실험과 주장, 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+<th>설정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>weight decay가 없으면 가중치·출력 RMS가 커져 큰 규모에서 이득이 줄고, 넣으면 과학습 구간에서 AdamW와 vanilla Muon을 이긴다</td>
+<td>§2.2, 그림 2</td>
+<td>800M 모델, 100B 토큰(최적 토큰의 약 5배), 한 번 실행</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>갱신 RMS를 행렬 모양과 무관하게 맞추면 손실이 낮아진다(검증 손실 2.812 → 2.789)</td>
+<td>표 1, §3.1</td>
+<td>800M, SwiGLU 대신 2층 MLP, 20B 토큰 일정의 4B 지점</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>갱신 RMS 0.2~0.4가 가장 좋다(검증 손실 3.325, 3.314)</td>
+<td>표 8, 부록 A</td>
+<td>2k 스텝(약 2B 토큰), 한 번 실행</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>설정을 AdamW 최적값 그대로 재사용해도 Muon이 AdamW 대비 약 52%의 FLOPs로 같은 손실에 도달한다(약 2배)</td>
+<td>그림 1a(0.519x), 그림 3, 표 3, §3.2, 부록 B</td>
+<td>Llama 구조 5개 크기(399M~1.5B), 모델 크기마다 한 번</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>MoE 3B/16B(활성 2.24B, 전체 15.29B)를 5.7T 토큰 학습한 Moonlight가 같은 FLOPs의 모델을 능가하고 파레토 전선을 넓힌다</td>
+<td>표 5, 그림 1b, 그림 8, 표 10</td>
+<td>8K 문맥, 3단계 일정</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>같은 설정에서 Muon이 AdamW보다 낫다(1.2T 체크포인트 비교). 수학·코드에서 특히</td>
+<td>표 4</td>
+<td>Moonlight 대 Moonlight-A, 11개 벤치마크</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>Muon 가중치의 SVD 엔트로피가 AdamW보다 높아 갱신 방향이 다양하다</td>
+<td>§3.4, 그림 4, 부록 F</td>
+<td>1.2T 체크포인트</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>SFT에서는 사전학습과 같은 옵티마이저를 쓸 때 이득이 있고, 다르면 이득이 없다</td>
+<td>표 6, 표 7, §3.5</td>
+<td>tulu-3-sft-mixture, 2 에폭</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>분산 Muon은 메모리 최적이고 통신 1~1.25배, 지연 1~3%</td>
+<td>알고리즘 1, §2.3</td>
+<td>분석만, 측정 없음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>학습은 손실·기울기 스파이크가 없었고, RMSNorm gamma에 weight decay를 거는 것이 중요</td>
+<td>부록 D, 그림 7</td>
+<td>최대 어텐션 로짓은 초기에 100을 넘음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 저자가 스스로 한 한계 서술</h2>
+<ul>
+<li>갱신 RMS 0.2는 &quot;AdamW의 갱신 RMS가 보통 0.2~0.4&quot;라는 경험적 관찰에 근거합니다(§2.2, 부록 A).</li>
+<li>사전학습과 SFT 옵티마이저가 다르면 성능이 낮고 원인은 미해결입니다(§3.5, §4).</li>
+<li>Muon과 AdamW를 함께 쓰는 하이브리드 구조이며 전부 Muon으로 바꾸는 것은 열린 문제입니다(§4).</li>
+<li>분산 Muon의 지연 1~3%는 근거 수치 없이 서술입니다(§2.3 &quot;usually&quot;).</li>
+</ul>
+<h2>5. 한계 (우리 판단, 검증은 <code>03</code>, <code>04</code>)</h2>
+<ol>
+<li><strong>&quot;약 2배&quot;의 근거가 크기 5개, 크기당 한 번 실행인 최종 손실 5+5개 점입니다.</strong> 오차막대가 없고, 그림 1a의 0.519는 가장 큰 Muon 점(4.04 PFLOP/s-days)을 AdamW 적합선의 약 7.8 PFLOP/s-days 쪽 외삽과 비교한 값입니다(<code>03</code> §5).</li>
+<li><strong>Moonlight(5.7T)와의 비교는 옵티마이저 효과를 분리하지 못합니다.</strong> 옵티마이저만 바꾼 비교는 1.2T 중간 체크포인트(표 4)뿐이고 그 격차는 평균 약 2%p이며, 표 5의 격차(DSV2-Lite 대비 최대 36%p)는 데이터·일정·냉각 단계가 섞여 있습니다(<code>03</code> §7).</li>
+<li><strong>Lemma 1은 정확한 직교화를 가정하는데 NS 5회 출력은 정확하지 않습니다.</strong> 특이값이 [0.68, 1.13] 근처를 맴돌고 f(1) = 0.70입니다. 가우시안 행렬에서 0.2 목표가 실제로는 0.18~0.19, 저랭크 경사에서는 훨씬 낮습니다(<code>03</code> §2).</li>
+<li><strong>표 1의 비교는 &quot;모양 일관성&quot;과 &quot;전체 갱신 크기 0.1 → 0.2&quot;를 분리하지 못합니다.</strong> MLP 행렬에서 Baseline은 RMS 0.1, Adjusted LR은 0.2입니다(<code>03</code> §4).</li>
+<li><strong>표 2의 첫 모델 399M은 구성(12층, 은닉 1536)과 FLOPs로 보면 약 340M입니다</strong>(<code>03</code> §8).</li>
+<li>분산 Muon의 통신·메모리·지연은 분석값이고 측정이 없으며, 공개 저장소에는 그 구현이 없습니다(<code>04</code> D8).</li>
+<li>모든 벤치마크 수치는 실행 한 번이고 시드 분산과 표본 오차를 보고하지 않습니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>대표</th>
+<th>이 보고서와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>적응형 일차 옵티마이저</td>
+<td>Adam(Kingma·Ba 2015), AdamW(Loshchilov·Hutter 2019)</td>
+<td>기준선이자 weight decay 분리의 출처. 갱신 RMS를 AdamW에 맞추는 것이 기법 2의 목적</td>
+</tr>
+<tr>
+<td>행렬 구조를 쓰는 옵티마이저</td>
+<td>Shampoo 계열, SOAP(Vyas 등 2025), Sophia(Liu 등 2024), MARS(Yuan 등 2024)</td>
+<td>참고문헌에 열거만 하고 비교하지 않음(표 없음)</td>
+</tr>
+<tr>
+<td>직교화 갱신</td>
+<td>Muon(K. Jordan 등 2024, 블로그와 코드), Bernstein·Newhouse 2024(Old Optimizer, New Norm, arXiv:2409.20325)</td>
+<td>갱신 규칙과 NS 계수는 Jordan 것을 그대로 씀. 보고서의 기여는 규모 확대</td>
+</tr>
+<tr>
+<td>노름 제약 최속 하강</td>
+<td>Bernstein·Newhouse 2024, Pethick 등 2025(arXiv:2502.07529), Cesista 2024</td>
+<td>Muon을 스펙트럼 노름 하의 최속 하강으로 해석(§2.1). Pethick 등과 You 2025는 같은 갱신 크기 문제를 동시에 논의했다고 각주 4가 밝힘</td>
+</tr>
+<tr>
+<td>규모 확대 방법론</td>
+<td>Kaplan 등 2020, Hoffmann 등 2022, DeepSeek LLM(Bi 등 2024)</td>
+<td>부록 B의 AdamW 기준선 스케일링 법칙 탐색의 틀</td>
+</tr>
+<tr>
+<td>분산 학습</td>
+<td>ZeRO-1(Rajbhandari 등 2020), Megatron-LM(Shoeybi 등 2020)</td>
+<td>분산 Muon의 기반. 구현은 Megatron-LM PR로 공개한다고 함(저장소에는 없음)</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>DeepSeek-V3-Small 구조(DeepSeek-AI 2024), Kimi k1.5(데이터)</td>
+<td>Moonlight의 구조와 데이터 출처</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<ul>
+<li><strong>NS 반복과 계수 (3.4445, −4.7750, 2.0315):</strong> Jordan 등 2024에서 가져옴(§2.1).</li>
+<li><strong>weight decay를 Muon에 넣는 것:</strong> 각주 2가 &quot;동시기 Muon 구현의 커밋과 토론&quot;을 인용. 새 기법이라기보다 AdamW의 분리된 weight decay를 옮긴 것.</li>
+<li><strong>모양에 따른 갱신 크기 보정:</strong> 각주 4에 따르면 Jordan 구현은 max(1, A/B)^{1/2}로 보정하며, 두 번째 차원이 같은 행렬에서는 이 보고서의 √max(A,B)와 전체 상수 배만 다름. Pethick 등 2025와 You 2025가 동시기에 같은 문제를 다뭄.</li>
+<li><strong>새로 한 것:</strong> (a) 0.2·√max(A,B)로 AdamW와 하이퍼파라미터를 공유하는 설계, (b) 갱신 RMS 스윕(표 8), (c) 분산 Muon 알고리즘 1, (d) 5개 크기 스케일링 법칙 비교, (e) Moonlight 학습과 공개.</li>
+</ul>
+<h2>4. 이후 옵티마이저 논쟁과의 관계</h2>
+<p>아래 논문은 아직 깊게 분석하지 않았고, 목록의 한 줄 설명(초록 수준)에 의존합니다. 본문은 읽지 않았으므로 인용하기 전에 원문을 확인합니다.</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>학회 표기 (공식 채택 목록 확인)</th>
+<th>이 보고서의 어느 주장과 맞닿는가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fantastic Pretraining Optimizers and Where to Find Them (arXiv:2509.02046)</td>
+<td>ICLR 2026 포스터</td>
+<td>옵티마이저 10종을 다시 공정하게 조정해 비교하면 AdamW 대비 이득이 모델이 커질수록 줄어든다는 요약(초록 미확인). C4 &quot;약 2배&quot;와 정면으로 겨루는 쪽. 이 보고서는 Muon의 하이퍼파라미터를 AdamW 최적값에서 그대로 가져왔고(§3.2) AdamW는 격자 탐색했으므로(부록 B), 조정의 비대칭이 어느 쪽에 유리한지가 쟁점. <strong>80번(<code>../fantastic_optimizers/</code>) 결과:</strong> Muon을 따로 조정하면 8x에서 130M 1.41배, 1.2B 1.10배이고 1.2B 값은 손실 잡음 안이다. 두 논문의 AdamW 학습률이 다르다(이 보고서 8.3e-4–9.5e-4, 80번 2e-3–8e-3). 차이의 가장 큰 원인 후보는 기준선 학습률이지만 분해 실험은 어느 쪽에도 없다</td>
+</tr>
+<tr>
+<td>Benchmarking Optimizers for LLM Pretraining (arXiv:2509.01440)</td>
+<td>NeurIPS 2026 E&amp;D 트랙 포스터</td>
+<td>같은 설정에서 최근 옵티마이저를 다시 비교한 벤치마크(초록 수준). C4와 표 4의 독립 대조 후보</td>
+</tr>
+<tr>
+<td>The Polar Express (arXiv:2505.16932)</td>
+<td>ICLR 2026 구두</td>
+<td>NS 반복을 GPU에 맞는 최적 다항식으로 바꾸는 수치해석 논문(초록 수준). <code>03</code> §2에서 확인한 &quot;f(1) = 0.70, 특이값이 [0.68, 1.13]을 맴돈다&quot;는 성질이 바로 개선 대상</td>
+</tr>
+<tr>
+<td>NorMuon (arXiv:2510.05491)</td>
+<td>ICML 2026 스포트라이트</td>
+<td>Muon 출력에 뉴런별 정규화를 더해 Adam의 적응성과 합침(초록 수준). 이 보고서의 &quot;갱신 RMS 맞춤&quot;을 행렬 전체 한 개 상수에서 뉴런별로 확장하는 방향</td>
+</tr>
+<tr>
+<td>Deconstructing What Makes a Good Optimizer (arXiv:2407.07972), Scaling Exponents Across Parameterizations and Optimizers (arXiv:2407.05872)</td>
+<td>ICLR 2025, ICML 2024</td>
+<td>조정만 잘하면 옵티마이저 차이가 작다는 비교(초록 수준). 이 보고서보다 앞선 대조</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td>github.com/MoonshotAI/Moonlight, MIT, 별 1,564, 마지막 push 2025-08-03, 커밋 <code>c2ad5b20c605</code>, clone 6.3 MB. 내용은 README, <code>examples/toy_train.py</code>(Muon 클래스와 Qwen2 소형 모델 학습 예제), 논문 사본 <code>Moonlight.pdf</code>(arXiv v1과 본문 동일), <code>Moonlight_intermediate_checkpoints.pdf</code></td>
+</tr>
+<tr>
+<td>모델</td>
+<td>HF <code>moonshotai/Moonlight-16B-A3B</code>(사전학습), <code>-Instruct</code>. MIT. <code>config.json</code>만 읽었고 가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>중간 체크포인트</td>
+<td>Google Drive 링크(<code>Moonlight_hf_step_XX</code>, <code>Moonlight_adam_hf_step_XX</code>). 받지 않음</td>
+</tr>
+<tr>
+<td>분산 Muon</td>
+<td>저장소에 없음. README가 NVIDIA/Megatron-LM PR #1428을 가리킴(열어 보지 않음)</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv 비상업·비수정 라이선스(CC BY-NC-ND 4.0), 2025-02-24 v1, 저널 기재 없음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>ICLR 2025·2026, ICML 2025·2026, NeurIPS 2025·2026 공식 채택 목록 6개를 제목으로 대조해 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검산</h1>
+<p>가벼운 계산만 했고(실행마다 수 초, 메모리 1 GB 미만, BLAS 스레드 1) 학습·모델 추론·가중치 다운로드는 없습니다. 갱신 규칙 한 스텝(많아야 10스텝)을 무작위 행렬에 적용하는 검산은 옵티마이저 논문의 허용 범위에서 했습니다. 스크립트와 결과는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/muon_update_check.py</code></td>
+<td><code>muon_update_check_results.json</code></td>
+<td>Lemma 1, NS 계수·반복, 갱신 RMS, AdamW RMS, weight decay 평형, 코드의 AdamW 경로, bf16 (S1–S8)</td>
+</tr>
+<tr>
+<td><code>analysis/digitize_fig1a.py</code></td>
+<td><code>fig1a_points.json</code></td>
+<td>그림 1a의 별 표시 10개를 PDF 벡터 도형에서 읽음</td>
+</tr>
+<tr>
+<td><code>analysis/scaling_refit.py</code></td>
+<td><code>scaling_refit_results.json</code></td>
+<td>스케일링 법칙 재적합과 FLOPs 비율 (R1–R6)</td>
+</tr>
+<tr>
+<td><code>analysis/cost_and_eval.py</code></td>
+<td><code>cost_and_eval_results.json</code></td>
+<td>NS FLOPs, 통신·메모리, 벤치마크 z 검정 (K1–K4)</td>
+</tr>
+<tr>
+<td><code>analysis/make_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>우리가 그린 그래프</td>
+</tr>
+</tbody>
+</table>
+<h2>1. Lemma 1과 증명 (부록 A)</h2>
+<p><strong>결과는 맞고, 증명의 중간 식은 틀렸습니다.</strong> 정확한 직교화 UVᵀ(U, V는 특이벡터)의 RMS를 SVD로 직접 계산했더니 √(r/(mn))과 소수 끝자리까지 일치했습니다(S1: 256×256 0.0625, 256×1024 0.03125, 512×2048 0.02210, 키 큰 1024×256 0.03125, 랭크 32인 256×1024 0.01105). 전랭크면 r = min(A,B)이므로 √(1/max(A,B))입니다.</p>
+<p>증명은 <code>RMS(X)² = (1/mn) Σ_i Σ_j (Σ_k U_ik V_kj)²</code>에서 곧바로 <code>Σ_k (Σ_i U_ik²)(Σ_j V_kj²)</code>로 넘어가는데, 제곱 안의 합을 제곱의 합으로 바꿨으므로 k ≠ k′ 교차항을 빠뜨린 것입니다. 교차항은 <code>(Σ_i U_ik U_ik′)(Σ_j V_kj V_k′j) = δ_kk′</code>라서 모두 0이 되어 결론이 우연히 맞습니다. 간단한 증명은 ‖UVᵀ‖_F² = tr(V UᵀU Vᵀ) = r입니다.</p>
+<p>더 중요한 단서는 Lemma가 <strong>정확한 직교화</strong>를 가정한다는 점입니다. 실제 출력은 NS 5회라 아래 §2처럼 그렇지 않습니다.</p>
+<h2>2. Newton–Schulz 계수와 반복 수 (식 2, §2.2)</h2>
+<p><strong>f(1) = 0.701이므로 &quot;1 근처에 고정점&quot;은 느슨한 표현입니다.</strong> 스칼라 사상 f(x) = ax + bx³ + cx⁵, (a, b, c) = (3.4445, −4.7750, 2.0315)의 양의 고정점은 0.868과 1.264이고 f(1) = 0.701입니다(S2). 입력 특이값이 10⁻² 이상이면 5회 뒤 출력은 [0.682, 1.134] 안에 들어가지만 1로 모이지 않고 반복마다 이 띠 안에서 오르내립니다. 공식 코드의 설명(<code>repo/examples/toy_train.py</code>)이 &quot;US′Vᵀ, S′ᵢᵢ ~ Uniform(0.5, 1.5)&quot;라고 적는 것이 이 사정입니다(<code>04</code> D3).</p>
+<p><strong>N = 10이 &quot;더 정확한 직교화&quot;라는 말(§2.2)은 최솟값 쪽에서만 맞습니다.</strong> 같은 가우시안 행렬로 비교했습니다(S3, 그림 <code>own_ns_check.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>행렬</th>
+<th>N=5 최소 특이값</th>
+<th>N=10 최소 특이값</th>
+<th>N=5 중앙값</th>
+<th>N=10 중앙값</th>
+<th>N=5에서 0.2·√max·RMS</th>
+<th>N=10</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>256×256</td>
+<td>0.03</td>
+<td>0.68</td>
+<td>0.87</td>
+<td>0.88</td>
+<td>0.181</td>
+<td>0.185</td>
+</tr>
+<tr>
+<td>1024×1024</td>
+<td>0.01</td>
+<td>0.68</td>
+<td>0.89</td>
+<td>0.76</td>
+<td>0.182</td>
+<td>0.182</td>
+</tr>
+<tr>
+<td>256×1024</td>
+<td>0.68</td>
+<td>0.68</td>
+<td>0.95</td>
+<td>0.75</td>
+<td>0.191</td>
+<td>0.174</td>
+</tr>
+<tr>
+<td>1024×4096</td>
+<td>0.68</td>
+<td>0.68</td>
+<td>0.99</td>
+<td>0.75</td>
+<td>0.193</td>
+<td>0.172</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정사각 행렬은 작은 특이값 일부가 N=5에서 아직 올라오지 못해(1% 안팎이 0.5 미만) N=10이 이를 해결합니다. 그러나 띠 안의 분포는 N=10이 더 1에 가깝지 않고 오히려 중앙값이 0.75로 내려갑니다. 그래서 &quot;성능은 같고 계산만 두 배&quot;라는 저자 관찰(§2.2)과 모순되지 않습니다.</li>
+<li><strong>0.2 목표가 실제로 얼마나 맞는가:</strong> 가우시안 행렬에서 N=5의 갱신 RMS는 목표의 90~97%(0.181~0.193)입니다. Muon 10스텝(모멘텀 0.95, Nesterov, 무작위 경사)도 같은 값에 머뭅니다(512×512 0.1875~0.188, 512×2048 0.191, S3). 스케일 불변성(NS(1000·G) = NS(G))은 최대 차 4e−7로 성립합니다(S4).</li>
+<li><strong>경사가 저랭크이면 0.2가 깨집니다.</strong> 랭크 16, 128인 1024×1024 경사는 0.020, 0.062, 랭크 32인 512×2048 경사는 0.045입니다(S3 저랭크). 정확한 직교화에서도 √(r/mn) 때문에 같은 방향으로 줄어듭니다. 실제 학습 경사의 유효 랭크는 이 검산이 닿지 않으므로, &quot;0.2 RMS를 유지한다&quot;는 보고서의 서술은 전랭크에 가까운 경사를 가정합니다(저자는 학습 중 갱신 RMS를 감시해 이론값에 가까웠다고만 서술, 수치 없음).</li>
+<li><strong>다른 계수와의 비교(2026-12-28 추가).</strong> Jordan 계수의 5단계 사상은 <a href="../../polar_express/analysis/03_analysis.md"><code>polar_express/analysis/03_analysis.md</code></a> §6에서 같은 값을 얻었습니다(f(1) = 0.696, [10⁻³, 1]의 상이 [0.471, 1.202]). 같은 문서가 Polar Express(5단계 상 [0.846, 1.124])와 You 계수를 같은 입력에서 비교하고 &quot;직교 고정점&quot; 성질도 다룹니다. 이 절의 [0.682, 1.134] 띠는 입력 특이값이 10⁻² 이상일 때의 값이라 그쪽 [0.471, 1.202]와 같은 사상의 다른 입력 구간입니다.</li>
+<li><strong>키 큰 행렬 전치 처리</strong>(공식 코드)는 홀수 다항식이라 f(Xᵀ)ᵀ = f(X)이고 수치로도 최대 차 7.7e−7입니다(S4).</li>
+<li>bf16으로 NS를 돌리면(공식 코드) fp32 대비 상대 Frobenius 오차가 2.4~2.5%, RMS는 0.5% 이내입니다(S8, 256×1024, 512×512).</li>
+</ul>
+<p><img src="figures/own_ns_check.png" alt="own_ns_check.png" /></p>
+<p class="cap">그래프: 우리가 그린 NS 반복 수별 갱신 RMS(왼쪽)와 5·10회 반복 뒤 특이값 사상(오른쪽).</p>
+<h2>3. 갱신 RMS 0.2~0.4의 근거: AdamW 쪽 (§2.2, 각주 3)</h2>
+<p>잡음이 지배하는 경사(g ~ N(0, 1) 독립)에서 AdamW(β₁ = 0.9, β₂ = 0.95)의 갱신 RMS는 편향 보정을 넣어도 정상 상태에서 √((1−β₁)/(1+β₁)) = 0.229입니다. 닫힌 식은 t = 1에서 1.0, t = 10에서 0.330, t = 50에서 0.231이고, 512×512 무작위 경사로 10스텝 돌린 값(0.328)이 닫힌 식과 맞습니다(S5). 신호가 지배하는 일정한 경사에서는 갱신 RMS가 1입니다. 따라서 저자의 &quot;0.2~0.4&quot;는 <strong>잡음이 지배하는 경사에서의 AdamW</strong>와 일치하는 값이고, 각주 3(&quot;β₁ &lt; β₂, ε &gt; 0이라 보통 1보다 작다&quot;)의 서술과도 방향이 같습니다. 단 이 맞음은 &quot;왜 0.2가 최적인가&quot;를 설명하지 않고, 최적성은 표 8의 스윕(§4)이 보여 주는 경험적 사실입니다.</p>
+<h2>4. weight decay와 표 1·표 8 (식 3, 그림 2, 표 1, 부록 A 표 8)</h2>
+<p><strong>분리된 weight decay의 평형 가중치 크기.</strong> 갱신이 가중치와 무관한 무작위 방향이고 성분 RMS가 u라면 W ← (1−ηλ)W − ηU의 고정점은 RMS(W) = u·√(η/(λ(2−ηλ)))입니다(유도: E‖W‖² 점화식 ‖W‖² = (1−ηλ)²‖W‖² + η²‖U‖²). η = 4.2e−4, λ = 0.1, u = 0.2이면 0.0092이고 시간 상수는 1/(ηλ) = 23,800 스텝입니다(S6). 학습률이 4.2e−5까지 내려간 말기에는 0.0029, 시간 상수 238,000 스텝입니다. §3.3의 토큰·배치(8K 문맥)로 세면 Moonlight는 약 17.7만 스텝이라(2048 예제 배치로 200B 토큰까지 약 1.2만 스텝, 5.2T까지 4096 예제 배치로 약 14.9만 스텝, 냉각 500B에 약 1.5만 스텝) 말기 학습률의 평형에는 못 닿고, 정점 학습률 구간에서는 평형에 거의 닿습니다. <strong>이 식은 &quot;weight decay가 없으면 가중치가 계속 커진다&quot;(C1)의 메커니즘과 맞지만, 그림 2는 800M 모델 한 번 실행이므로 인과는 약한 증거입니다.</strong> 평형 RMS는 u에 비례하므로 갱신 RMS 맞춤(0.2)과 weight decay는 서로 얽힌 두 조절 손잡이입니다.</p>
+<p><strong>표 8의 가중치 RMS는 갱신 RMS를 두 배 올릴 때 거의 정확히 두 배 늘어납니다</strong>(AttnQ 1.47, 1.86, 1.88, 2.45배. MLP 1.59, 1.85, 1.92, 1.94배). 무작위 걸음 모형의 비례 관계와 일치하고, 0.8에서만 2.45배로 벗어나(AttnQ) 일관된 방향 이동이 섞였음을 시사합니다. 검증 손실은 0.2 → 3.325, 0.4 → 3.314로 평평하고 0.1 → 3.374, 0.8 → 3.543입니다. 한 번 실행이고 0.2와 0.4의 차 0.011은 해석하기 어렵습니다.</p>
+<p><strong>표 1의 비교는 두 효과가 섞여 있습니다.</strong> MLP [H, 4H]에서 Baseline은 0.2·√H·O이므로 갱신 RMS가 0.2·√H/√(4H) = 0.1이고 Adjusted LR은 0.2입니다. 표 1의 MLP 가중치 RMS도 2.52e−2 → 4.89e−2로 1.94배입니다(S6). 질의 행렬 [H, H]에서는 두 방법의 갱신이 같습니다(3.586e−2와 3.496e−2). 그래서 Baseline 대 Adjusted LR의 검증 손실 차 0.023(2.812 → 2.789)은 &quot;행렬 모양에 따른 일관성&quot;이 아니라 &quot;MLP 갱신 RMS 0.1 대 0.2&quot;의 차로 설명될 수 있고, 표 8의 0.1 대 0.2 차(0.049)와 같은 방향입니다. 모양 일관성 자체의 효과를 분리하려면 같은 평균 RMS에서 모양만 다른 대조가 필요합니다. 800M, 4B 토큰 지점, 한 번 실행이므로 손실 차 0.023의 시드 분산은 알 수 없습니다.</p>
+<h2>5. 스케일링 법칙과 &quot;약 2배&quot; (그림 1a, 그림 3, 표 3, 부록 B)</h2>
+<p><strong>읽은 점.</strong> 그림 1a에는 Muon 5개, AdamW 5개의 별 표시가 있고 PDF 벡터 도형에서 좌표를 직접 읽었습니다(y축 눈금 9개가 ln L에 정확히 선형, 잔차 0이라 로그 축 확인). FLOPs는 0.209, 0.529, 1.181, 2.173, 4.037 PFLOP/s-days입니다.</p>
+<table>
+<thead>
+<tr>
+<th>C (PFLOP/s-days)</th>
+<th>0.209</th>
+<th>0.529</th>
+<th>1.181</th>
+<th>2.173</th>
+<th>4.037</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon 손실</td>
+<td>2.727</td>
+<td>2.576</td>
+<td>2.489</td>
+<td>2.409</td>
+<td>2.337</td>
+</tr>
+<tr>
+<td>AdamW 손실</td>
+<td>2.852</td>
+<td>2.683</td>
+<td>2.590</td>
+<td>2.503</td>
+<td>2.422</td>
+</tr>
+<tr>
+<td>격차</td>
+<td>0.126</td>
+<td>0.107</td>
+<td>0.101</td>
+<td>0.094</td>
+<td>0.085</td>
+</tr>
+</tbody>
+</table>
+<p><strong>R1. 표 3은 점들과 맞습니다.</strong> 표 3 식(Muon 2.506·C^−0.052, AdamW 2.608·C^−0.054)과 점의 차는 ±0.017 이내입니다.</p>
+<p><strong>R2. 재적합.</strong> 로그-로그 최소제곱: Muon 2.507·C^−0.0513(표준오차 0.0017), AdamW 2.610·C^−0.0542(0.0020). 표 3과 사실상 같습니다. 지수 차 0.0029의 표준오차는 0.0027이라 <strong>두 지수가 다르다는 것(= 이득 배수가 크기에 따라 변한다는 것)은 통계적으로 구별되지 않습니다</strong>(자유도 3).</p>
+<p><strong>R3. 같은 손실에 드는 FLOPs 비(Muon/AdamW).</strong> 지수가 다르면 상수가 아니라 C의 함수입니다. 표 3 식으로 C_Muon = 0.209에서 0.451, 1.18에서 0.481, 4.04에서 0.503, 외삽한 10에서 0.520, 100에서 0.567입니다. 우리 재적합은 4.04에서 0.515, 100에서 0.611입니다. 그림 1a의 0.519는 표 3 지수의 반올림(±0.0005) 범위(0.487~0.519) 가장자리이고 우리 재적합값(0.515)에 가깝습니다. 지수를 액면대로 읽어 외삽하면 비율이 1이 되는 FLOPs는 표 3 식에서 4.6e8 PFLOP/s-days, 재적합에서 1.1e6 PFLOP/s-days인데, 이 외삽은 의미가 없고 지수의 작은 차이에 극도로 민감하다는 것만 보입니다.</p>
+<p><strong>점별 보간(외삽 없는 것만).</strong> Muon 점의 손실을 AdamW 점들의 로그-로그 선형 보간으로 맞추면 AdamW FLOPs 대비 Muon이 필요한 비율이 0.506, 0.406, 0.488(AdamW가 각각 1.98배, 2.46배, 2.05배의 FLOPs를 써야 같은 손실)입니다. 나머지 두 점(손실 2.409, 2.337)은 AdamW의 가장 낮은 측정 손실(2.422)보다 낮아 외삽이 필요하고 0.487, 0.512입니다. <strong>그림 1a의 0.519는 가장 큰 Muon 점을 AdamW의 측정 범위 밖(약 7.8~8.0 PFLOP/s-days)과 견준 값입니다.</strong></p>
+<p><strong>R4. 점 개수의 불확실성.</strong> 한 점씩 뺀 jackknife에서 비율은 0.488~0.522(큰 점 하나를 빼면 0.500). 즉 &quot;약 2배&quot;는 1.9~2.1배 범위로, 크기당 한 번 실행인 5개 점에서 나올 수 있는 값입니다. 표준오차에는 시드 간 분산이 들어 있지 않습니다(점 하나가 한 번 학습).</p>
+<p><strong>R5. 환원 불가능한 손실을 가정하면.</strong> L = E + a·C^−b에서 E를 0.5, 1.0, 1.5로 두고 (L−E)를 로그-로그로 적합하면 C = 4.04에서의 비율은 0.506, 0.492, 0.465이고 C = 100에서는 0.583, 0.539, 0.461입니다. 점이 5개뿐이라 E는 식별되지 않습니다. 순수 거듭제곱 가정이 비율의 외삽을 키우므로, &quot;약 2배&quot;는 측정 범위(0.2~4 PFLOP/s-days) 안의 숫자로만 읽는 것이 안전합니다.</p>
+<p><strong>격차가 줄어듭니다.</strong> 손실 격차는 0.126 → 0.085로 4.04 PFLOP/s-days까지 19배 늘리는 동안 32% 줄었습니다. 이것은 점 5개에서 읽은 관찰이고 &quot;이득이 크기에 따라 줄어드는가&quot;는 이후 Fantastic Pretraining Optimizers(<code>02</code> §4)가 다루는 질문입니다.</p>
+<p><strong>비교의 비대칭.</strong> AdamW는 N–D·학습률·배치를 격자 탐색해 얻은 값(부록 B, 표 9)을 쓰고 Muon은 그 값을 그대로 재사용합니다(§3.2). 이것은 Muon 쪽을 조정하지 않은 보수적 설계이지만, AdamW 최적값이 Muon에도 최적이라는 보장은 없고, Muon의 최적 N–D 비율이 다를 수 있다는 점은 검증되지 않았습니다.</p>
+<p><img src="figures/own_scaling_refit.png" alt="own_scaling_refit.png" /></p>
+<p class="cap">그래프: 우리가 그림 1a의 점에서 다시 적합한 스케일링 곡선(왼쪽)과 같은 손실에 드는 FLOPs 비(오른쪽).</p>
+<h2>6. 비용: Newton–Schulz FLOPs, 분산 Muon의 통신·메모리 (§2.3)</h2>
+<p>Moonlight의 <code>config.json</code>(27층, 은닉 2048, 라우팅 전문가 64개, 상위 6개, 공유 전문가 2개, MoE 중간 1408, 첫 층만 밀집 11264, MLA, 어휘 163,840)으로 계산했습니다(K1). <strong>비임베딩 파라미터 합 15.289B, 활성 2.2436B로 논문의 15.29B, 2.24B와 일치합니다.</strong> 임베딩과 LM head는 0.671B이고 Muon 대상은 전체의 95.8%입니다.</p>
+<p>NS 한 번의 FLOPs는 행렬 m×n(m ≤ n)에서 N·(4m²n + 2m³)입니다(XXᵀ, A², B·X의 행렬곱). N = 5이면 전문가 행렬(2048×1408) 하나가 1.09e11 FLOPs, 파라미터당 37,840 FLOPs(정사각 2048이면 61,440)입니다. 그림 9의 행렬 분할(WQC, WQR, WC, WKR, WKC, WV, WO)을 따르고 전문가를 각각 따로 직교화하면 <strong>한 스텝에 5.80e14 FLOPs</strong>이고, 94%가 라우팅 전문가 행렬입니다. 어텐션 행렬을 HF 체크포인트의 융합 모양으로 보면 5.90e14로 거의 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>배치(토큰/스텝)</th>
+<th>순전파·역전파 FLOPs(6·2.24B·토큰)</th>
+<th>NS 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>16.8M (2048×8K, 1단계)</td>
+<td>2.25e17</td>
+<td>0.26%</td>
+</tr>
+<tr>
+<td>33.6M (4096×8K)</td>
+<td>4.51e17</td>
+<td>0.13%</td>
+</tr>
+<tr>
+<td>0.5M (소규모 배치)</td>
+<td>6.72e15</td>
+<td>8.6%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>FLOPs만으로는 오버헤드가 0.1~0.3%이므로 보고서의 지연 1~3%(§2.3)는 대부분 FLOPs가 아니라 작은 행렬곱의 효율, gather·all-gather 통신, 메모리 이동에서 오는 것으로 읽힙니다.</strong> 그 수치 자체는 근거 없이 서술돼 있어 우리가 검증하지 못했습니다. NS의 비용은 배치와 무관하므로 배치가 작을수록(예: 0.5M 토큰) 상대 비용이 커집니다. 한 가지 전제: 알고리즘 1은 전체 행렬을 모은 뒤 NS를 한 번 계산하므로 행렬당 한 번 계산이라는 가정이 필요하고, 같은 행렬을 여러 DP 랭크가 중복 계산하는지는 논문에 없습니다.</p>
+<p><strong>통신 산식.</strong> 보고서의 상한 (4 + 2 + 4)/(4 + 4) = 1.25는 계산이 맞습니다. 단 이것은 fp32 경사 reduce-scatter(4), bf16 모멘텀 gather(2), fp32 파라미터 all-gather(4)를 가정한 값입니다. 파라미터를 bf16으로 all-gather한다면 (4 + 2 + 2)/(4 + 2) = 1.33이 됩니다. 하한 1에 &quot;가깝다&quot;(§2.3)는 서술은 gather가 로컬 DP 분할 몫만 필요하다는 이유인데, 행렬이 ZeRO-1 분할 경계에 걸치는 비율에 달려 있어 우리는 유도하지 못했습니다.</p>
+<p><strong>메모리.</strong> &quot;추가 메모리가 AdamW의 절반&quot;은 모멘텀 상태만 보면 4 대 8 바이트로 맞습니다. 마스터 가중치(fp32 4바이트)까지 넣으면 8 대 12로 2/3입니다. Moonlight 전체에 적용하면(임베딩·헤드는 AdamW) 옵티마이저 상태와 마스터 가중치가 AdamW 전부일 때 178 GiB, Muon 혼합일 때 121 GiB입니다. 가장 큰 행렬(2048×11264)의 bf16 임시 버퍼는 44 MiB입니다.</p>
+<h2>7. 벤치마크 표의 표본 오차 (표 4, 5, 6, 7, 10)</h2>
+<p>점수는 모두 한 번 실행이고 오차가 보고되지 않습니다. 벤치마크 문항 수는 표준 분할로 가정했습니다(MMLU 14,042, MMLU-Pro 12,032, BBH 6,511, TriviaQA 17,944, HumanEval 164, MBPP 500, GSM8K 1,319, MATH 5,000, CMath 1,698, C-Eval 1,346, CMMLU 11,582). 논문이 분할을 밝히지 않았으므로 이것이 맞는지는 확인하지 못했습니다. 두 모델이 같은 문항을 풀기 때문에 짝지음 검정이 맞지만 문항별 결과가 없어 비짝지음 두 비율 z 검정을 썼고, 이것은 보수적(검정력이 낮음)입니다. 시드 분산은 포함되지 않으므로 아래 p는 하한 수준의 표본 오차만 반영합니다.</p>
+<p><strong>표 4 (Moonlight 대 Moonlight-A, 같은 설정, 1.2T 체크포인트).</strong> Muon이 11개 중 10개에서 높습니다(부호 검정 p = 0.012, 단 벤치마크끼리 상관이 있어 약한 근거). Holm 보정(11개) 뒤 유의한 것은 <strong>MATH 한 개</strong>(+3.7%p, SE 0.77, z = 4.8)뿐입니다. MMLU-Pro(+1.3, p = 0.024)는 보정 전에만 유의합니다. BBH는 Muon이 2.1%p 낮습니다(보정 전 p = 0.016). HumanEval +7.9%p는 164문항이라 SE가 5.2%p여서 유의하지 않습니다(p = 0.13). 평균 격차는 약 2.0%p, MMLU는 +0.2%p(SE 0.58)입니다.</p>
+<p><strong>표 5 (Moonlight 5.7T 대 DSV2-Lite 5.7T, Qwen2.5-3B 18T, Llama-3.2-3B 9T).</strong> 표 5의 격차는 표본 오차(MMLU SE 0.5)보다 훨씬 크므로 오차로 설명되지 않습니다. 그러나 이 격차를 옵티마이저 효과로 읽을 수 없습니다.</p>
+<ul>
+<li>같은 설정 비교(표 4)의 MMLU 격차는 +0.2%p인데 DSV2-Lite 대비 격차는 +11.7%p입니다. MATH는 3.7 대 28.2, GSM8K 1.2 대 36.3입니다.</li>
+<li>Moonlight는 1.2T에서 5.7T로 가며 MMLU가 60.4 → 70.0(+9.6), GSM8K 45.0 → 77.4(+32.4)로 오릅니다. 반면 AdamW 기준선 Moonlight-A@1.2T와 5.7T까지 학습된 DSV2-Lite의 차이는 −6.0~+7.7%p로(MMLU 60.2 대 58.3, MATH 16.1 대 17.1, MBPP 49.2 대 43.2, TriviaQA 57.4 대 65.1) 표 5의 격차(+1.2~+36.3%p)보다 훨씬 작습니다. 즉 1.2T 지점(학습률이 아직 안 내려가고 냉각 전)의 AdamW 모델이 DSV2-Lite의 완성본과 비슷한 수준이고, Moonlight 5.7T의 도약은 대부분 학습 토큰 후반(3단계 냉각: 500B 토큰의 수학·코드·추론 고품질 데이터, §3.3)과 데이터 구성(Kimi 데이터 대 DeepSeek 데이터)에서 오는 것으로 보입니다. 이 분해는 우리가 표 4·5의 값으로 한 산술이며, 3단계 효과와 옵티마이저 효과를 분리하는 대조(Moonlight-A의 5.7T 완성본)는 없습니다.</li>
+<li>Qwen2.5-3B(18T)와는 GSM8K에서 Moonlight가 1.7%p 낮고 이는 오차 안입니다(SE 1.6, p = 0.29). HumanEval(+6.0, p = 0.27), CMath(+1.1), C-Eval(+2.2)도 오차 안입니다. 학습 토큰이 3.2배 적은데 MMLU +4.4, MMLU-Pro +7.8, BBH +8.9, TriviaQA +15.2는 유의합니다. 이 비교는 옵티마이저뿐 아니라 데이터, 활성 파라미터(2.24B 대 2.77B), MoE 구조가 모두 다릅니다.</li>
+</ul>
+<p><strong>표 6·7 (SFT).</strong> 사전학습·SFT 옵티마이저 조합에서 같은 SFT(Muon)를 쓴 Muon-사전학습 대 AdamW-사전학습의 격차는 GSM8K +5.9%p만 유의합니다(p = 0.0015). MMLU +0.4, HumanEval +3.6(SE 5.5), MBPP +0.1은 오차 안입니다. Qwen2.5-7B SFT(표 7)에서 Muon-SFT는 GSM8K가 Adam-SFT보다 4.0%p 낮아(p = 0.002) &quot;동등&quot;(§3.5.2)이라는 서술보다 약한 결과이고, 나머지 세 벤치마크는 오차 안입니다. 이 표들의 문항 수 가정이 맞다는 조건에서입니다.</p>
+<p><strong>Pareto 전선(그림 1b, 그림 8).</strong> 그림 1b의 Moonlight 5.7T 점은 x = 8.2e22로 DSV2-Lite와 같은 위치입니다. 6·(활성 2.4B)·5.7T = 8.2e22이고 논문 본문의 활성 2.24B로 계산하면 7.7e22입니다(7% 차). 비교 대상은 저자가 고른 모델 집합이며 &quot;전선&quot;은 그 집합 안에서 정의됩니다.</p>
+<p><img src="figures/own_gaps.png" alt="own_gaps.png" /></p>
+<p class="cap">그래프: 우리가 그린 통제된 격차(표 4)와 비통제 격차(표 5).</p>
+<h2>8. 표의 내부 일관성과 코드 조각 검산</h2>
+<ul>
+<li><strong>표 2의 399M은 일관되지 않습니다.</strong> 그림 1a의 첫 FLOPs 0.209 PFLOP/s-days는 6·N·D(D = 8.92B)로 N = 338M을 뜻하고, 12층·은닉 1536의 12·L·H²도 340M입니다. 나머지 네 모델은 표의 N과 읽은 FLOPs가 ±1% 안에서 맞고(0.529 대 0.531, 1.181 대 1.185, 2.173 대 2.180, 4.037 대 4.053), 토큰/파라미터 비도 25.3~25.9인데 첫 행만 22.4입니다(N = 338M이면 26.4). 표의 399M은 오기로 보입니다. 결론에 영향은 없습니다(점의 FLOPs는 그림에서 읽은 값을 썼음).</li>
+<li><strong>표 9는 내부적으로 일관됩니다.</strong> N(C)와 D(C)의 지수 합 1.0000, 계수 곱 6·0.0483359·3.4480927 = 1.00000. 표 9로 예측한 N, D는 표 2의 둘째~다섯째 행과 ±3% 안에서 맞고(첫 행은 N 예측 369M 대 표 399M으로 8% 어긋남), 학습률은 표 2가 1~4% 낮으며, 배치는 첫 두 행에서 예측이 17~18% 작고(79 대 96, 109 대 128) 나머지 세 행은 5% 안입니다.</li>
+<li><strong>그림 6의 gate scaling factor 코드</strong>를 64 전문가, 상위 6개, 20,000회로 돌리면 2.4464(표준오차 1.6e−5)로 본문의 2.446, <code>config.json</code>의 <code>routed_scaling_factor</code> 2.446과 일치합니다(K4).</li>
+</ul>
+<h2>9. 한계</h2>
+<ul>
+<li>그림 1a에서 읽은 점은 벡터 도형 좌표이며 논문이 숫자표를 주지 않아 소수 셋째 자리 이하는 신뢰할 수 없습니다(y 눈금 한 칸이 약 0.002 ln 단위). 표 3 식과 ±0.017 이내로 맞는 것으로 검증했습니다.</li>
+<li>벤치마크 문항 수와 분할은 가정이며, 비짝지음 검정입니다.</li>
+<li>가중치와 데이터를 받지 않았고 학습 실험을 하지 않아 C1–C8의 인과(weight decay, 모양 보정, 2배 효율)는 논문의 보고를 그대로 두고 일관성만 확인했습니다. 수렴 실험은 워크스테이션에서 해야 하는 일입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문과 공개 코드 대조 (정적, 실행 없음)</h1>
+<p>대상은 <code>MoonshotAI/Moonlight</code>(MIT, 커밋 <code>c2ad5b20c605</code>, 2025-08-03)입니다. 저장소는 README, <code>examples/toy_train.py</code>(Muon 옵티마이저 클래스와 작은 Qwen2 학습 예제), 논문 사본 <code>Moonlight.pdf</code>, <code>Moonlight_intermediate_checkpoints.pdf</code>뿐입니다. 코드는 실행하지 않았고(공식 코드 실행은 승인 대상), 필요한 식은 numpy·torch로 옮겨 무작위 행렬에서 한두 스텝씩만 확인했습니다(<code>analysis/muon_update_check.py</code>). 모델 가중치와 중간 체크포인트는 받지 않았고 HF <code>config.json</code>만 읽었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>갱신: W ← W − η(0.2·O·√max(A,B) + λW) (§2.2 마지막 식)</td>
+<td><code>adjust_lr_for_muon</code>: <code>0.2·√max(A,B)</code>를 lr에 곱함. <code>p.data.mul_(1 − lr·wd)</code> 뒤 <code>p.data.add_(u, alpha=−adjusted_lr)</code></td>
+<td>일치. 분리된 weight decay와 모양 보정이 식 그대로. 두 단계로 나뉘어 있을 뿐 대수적으로 같음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>NS 입력 X_0 = M/‖M‖_F (식 2 아래)</td>
+<td><code>X = X / (X.norm() + 1e-7)</code></td>
+<td>일치. ε = 1e−7 추가는 논문에 없음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>계수 (3.4445, −4.7750, 2.0315), N = 5, &quot;고정점이 1 근처&quot;(§2.1)</td>
+<td>같은 계수, <code>ns_steps=5</code> 기본값. docstring은 &quot;ns_steps: 6 is probably always enough&quot;, 출력이 UVᵀ가 아니라 &quot;US′Vᵀ, S′ᵢᵢ ~ Uniform(0.5, 1.5)&quot;라고 적음</td>
+<td>계수와 N 일치. docstring이 Lemma 1의 가정(정확한 UVᵀ)과 다름을 코드가 스스로 말함. 우리 검산은 특이값이 [0.68, 1.13] 띠(<code>03</code> §2). 문서 6 대 코드 5도 사소한 불일치</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Nesterov식: μM_t + ∇L_t (각주 1)</td>
+<td><code>buf.mul_(μ).add_(g)</code>, <code>g = g.add(buf, alpha=μ)</code> (기본 nesterov=True)</td>
+<td>일치(buf = M_t이면 g + μ·M_t)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>NS를 bf16으로 계산해 통신을 줄임(§2.3 분석)</td>
+<td><code>X = G.bfloat16()</code>으로 캐스팅. 정밀도 영향은 논문에 없음</td>
+<td>논문에 정량 서술 없음. 우리 검산: fp32 대비 상대 오차 2.4~2.5%, RMS 0.5% 이내(<code>03</code> §2, S8)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>(서술 없음) 키 큰 행렬 처리</td>
+<td><code>if G.size(0) &gt; G.size(1): X = X.T</code> 후 되돌림</td>
+<td>논문에 없음. 홀수 다항식이라 수학적으로 동치, 수치 최대 차 7.7e−7(<code>03</code> S4). 계산량만 줄임</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Muon 대상은 행렬, RMSNorm·LM head·임베딩은 AdamW (§2.2)</td>
+<td>예제의 분할: <code>p.ndim &gt;= 2</code>이고 이름에 <code>embed_tokens</code>, <code>lm_head</code>가 없으면 Muon, 나머지(편향 포함)는 AdamW. weight decay <code>wd</code>는 두 경로에 공통</td>
+<td>일치. RMSNorm gamma에도 weight decay를 건다는 부록 D 서술과 맞음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>AdamW와 lr·wd 공유 (§2.2)</td>
+<td>AdamW 대체 경로는 <code>m/(ε + √v)</code>에 편향 보정 비 <code>(1−β₁ᵗ)/√(1−β₂ᵗ)</code>를 곱해 <code>p −= lr/scale·…</code></td>
+<td><code>torch.optim.AdamW</code>와 5스텝에서 최대 차 1.2e−7(ε 위치 차이 수준). 일치(<code>03</code> S7)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>분산 Muon(알고리즘 1)과 통신·메모리·지연 분석(§2.3)</td>
+<td><strong>저장소에 구현이 없음.</strong> README가 NVIDIA/Megatron-LM PR #1428을 가리킴(열어 보지 않음)</td>
+<td>확인 불가. 통신 상한 1.25와 메모리 절반은 산식으로만 확인했고(<code>03</code> §6) 지연 1~3%는 근거 수치가 없음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>스케일링 법칙, 표 1·8 소거 실험, Moonlight 학습 설정(§3, 부록 B–D)</td>
+<td>저장소에 없음. <code>toy_train.py</code>는 openwebtext-100k로 작은 Qwen2(은닉 1024, 12층) 한 에폭 학습, 기본 lr = 1e−3을 AdamW와 Muon에 똑같이 줌</td>
+<td>논문 결과의 재현 코드가 아님. 예제일 뿐</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>—</td>
+<td><code>get_optimizer(args.optimizer, model, lr=args.lr)</code>가 <code>--wd</code> 인자를 넘기지 않음. 두 옵티마이저 모두 wd는 항상 기본값 0.1</td>
+<td>예제의 사소한 버그. 논문 주장과 무관</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>표 5의 Llama3.2-3B MMLU 54.7</td>
+<td>README 표는 54.75</td>
+<td>README가 한 자리 더 씀. 값의 차이는 반올림 수준</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>&quot;Muon is ∼2× more <strong>computational</strong> efficient&quot;(초록, 그림 1 캡션)</td>
+<td>README의 그림 설명은 &quot;2 times more <strong>sample</strong> efficient&quot;</td>
+<td>용어 불일치. 표본 효율이 아니라 FLOPs 효율을 말한 것(논문 표현이 맞음)</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>부록 C 그림 6: gate scaling factor 코드, 값 2.446</td>
+<td>코드는 저장소에 없고 논문 그림 6 코드를 우리가 그대로 돌림(20,000회) = 2.4464, HF <code>config.json</code>의 <code>routed_scaling_factor</code> = 2.446</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D15</td>
+<td><code>Moonlight.pdf</code>와 arXiv v1</td>
+<td>저장소 사본의 본문 단어열이 arXiv v1과 동일(arXiv 스탬프만 차이)</td>
+<td>일치. 개정 흔적 없음</td>
+</tr>
+<tr>
+<td>D16</td>
+<td><code>Moonlight_intermediate_checkpoints.pdf</code></td>
+<td>중간 체크포인트는 Google Drive, Moonlight(Muon)와 Moonlight-A(AdamW)가 같은 데이터·같은 일정(2K 스텝 워밍업, 12K 스텝까지 배치 2048, 12K~42K 스텝은 4096)으로 학습됨을 명시</td>
+<td>표 4의 &quot;같은 설정&quot; 주장과 맞는 서술. 받지 않았으므로 체크포인트 존재와 내용은 확인하지 못함</td>
+</tr>
+</tbody>
+</table>
+<h2>판정</h2>
+<ul>
+<li>Muon 갱신 규칙(weight decay와 0.2·√max 보정, Nesterov, NS 계수·반복)은 예제 코드와 논문 식이 일치합니다. 코드를 읽는 한 논문 기법 두 가지를 구현하는 데 숨은 변형은 없습니다.</li>
+<li>차이는 &quot;논문에 없는 구현 세부&quot;(bf16, 전치, ε)와 &quot;저장소에 없는 것&quot;(분산 Muon, 스케일링 법칙, 소거 실험, 학습 설정)입니다. 후자 때문에 C4, C9의 핵심 수치는 코드로 대조할 수 없고 논문 서술과 우리 산식 검산에만 의존합니다.</li>
+<li>docstring의 &quot;US′Vᵀ, S′ ~ Uniform(0.5, 1.5)&quot;는 Lemma 1이 가정한 &quot;정확한 직교화&quot;와 코드 자신의 설명이 다르다는 가장 직접적인 증거입니다. 보정 계수 0.2가 실제로 얼마나 맞는지는 <code>03</code> §2에서 확인했습니다(가우시안 행렬 0.18~0.19).</li>
+</ul>
+</section></body></html>

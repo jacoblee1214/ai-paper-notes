@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 네 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 네 장 포함) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 주장 위치, 버전 차이, 한계 |
 | `analysis/02_prior_work.md` | 선행 계보, 구성 요소의 출처, GitHub·자료 표 |
 | `analysis/03_analysis.md` | 재계산, 비용 검산, 표본 오차 검정, 일관성 |

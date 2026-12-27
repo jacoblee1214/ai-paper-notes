@@ -76,7 +76,7 @@ TAP-Vid-DAVIS는 영상 30개, RGB-Stacking은 50개, Kinetics는 1,144개입니
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: CoTracker: It is Better to Track Together](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검증](analysis/03_analysis.md)

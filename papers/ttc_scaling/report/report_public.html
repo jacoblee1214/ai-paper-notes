@@ -1,0 +1,895 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test-Time Compute Scaling 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters (arXiv:2408.03314) 분석 리포트</h1>
+<p class="meta">Snell, Lee, Xu, Kumar · arXiv:2408.03314 v1 (2024-08-06, 유일한 판) · ICLR 2025 구두 (iclr.cc/virtual/2025/oral/31924, Oral Session 1A) · 공식 코드와 문항별 결과 없음 · 분석일 2026-12-04 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>FLOPs 대응식은 맞고, 비용이 빠져 있습니다.</strong> 큰 모델과 같은 총계산이 되는 추론 배수는 k = M + 3(M-1)/R이고 M=14에서 R=0.16, 0.79, 22는 k=258, 63, 16입니다 (<code>03</code> §1.1). 그러나 예측 난이도를 쓰려면 문항당 2048 생성이 필요한데 이는 R&lt;0.019에서만 예산 안이고 실험은 이 비용도 검증기 채점도 세지 않습니다 (<code>03</code> §1.2).</li>
+<li><strong>&quot;14배 큰 모델을 이긴다&quot;는 5구간 중 3구간의 결과입니다.</strong> 그림 1 오른쪽 막대는 난이도 구간 2·3·4와 평균 0.8%p 오차로 일치합니다 (그림 9에서 역추정). 5구간 평균으로는 수정이 R≪1에서만 +4.4%p(z=1.4)이고 검색은 R≪1에서 동률(-0.1%p), R≈1 이상에서 -5 ~ -6%p, 구간 5는 모든 설정에서 집니다 (<code>03</code> §1.3-1.4).</li>
+<li><strong>&quot;4배 효율&quot;은 한두 예산 지점의 값입니다.</strong> 초록 &quot;more than 4×&quot;, 본문 &quot;up to 4x&quot;, Sec 8 &quot;2-4×&quot;가 섞여 있습니다. 검색은 16 대 64에서 -0.5%p로 &quot;거의 같다&quot;이고 예산 64에서 이득이 사라지며, 수정은 64 대 256에서 +0.9%p인데 병렬 곡선이 포화한 상태입니다 (<code>03</code> §2).</li>
+<li><strong>구간별(100문항) 검색·수정 비교는 대부분 표본 오차 안입니다.</strong> 빔 대 최선 N 20칸 중 z가 2에 이르는 칸은 2개(Holm 후 0개), 순차/병렬 비율 비교는 모든 구간에서 최소 검출 차이 안, 마지막 단계 점수 대 최솟값은 최대 2.0%p입니다 (<code>03</code> §3, §5, §6).</li>
+<li><strong>N=128에서 &quot;항상 순차로 수정&quot;이 계산 최적과 같습니다.</strong> 5구간 평균 42.3 대 42.3(최적 단일 비율 42.9). 병렬 대비 이득의 거의 전부가 순차 쪽으로 기우는 데서 오고 구간별 적응의 추가분은 -0.6 ~ +0.3%p입니다 (<code>03</code> §2.3).</li>
+<li><strong>수정이 정답을 오답으로 바꾸는 비율 38%는 본문 한 문장입니다.</strong> 분모와 오답 → 정답 전환율이 없어 재계산할 수 없습니다 (<code>03</code> §7).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>모델 추론, 학습, 코드 실행은 하지 않았습니다.</strong> 공식 코드, 문항별 결과, 모델 가중치가 공개되지 않았습니다 (PaLM 2-S* 기반).</li>
+<li><strong>그림 점 복원, 식 검산, 정규근사 검정은 했습니다</strong> (PDF 벡터에서 점을 읽음, numpy, 수 초, 메모리 12 MB). 서로 다른 그림에서 같은 곡선을 읽어 0.2-0.3%p 안에서 일치함을 확인했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters</h1>
+<ul>
+<li>논문: Snell, Lee, Xu, Kumar (UC Berkeley, Google DeepMind), arXiv:2408.03314 v1 (2024-08-06, 유일한 판). 37쪽.</li>
+<li>학회: ICLR 2025 구두(Oral Session 1A). 공식 목록의 제목은 &quot;...than Scaling Parameters for Reasoning&quot;으로 arXiv 제목과 다릅니다. 이 분석은 arXiv v1 본문을 읽었고, OpenReview 최종본(카메라 레디)은 접근이 막혀(403) 대조하지 못했습니다.</li>
+<li>분석일: 2026-12-04. 코드와 문항별 결과 파일이 없어서, 그림의 점(PDF 벡터)을 읽어 수치를 복원했습니다 (<code>03</code> §0).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>테스트 시점에 LLM에게 고정된 추론 계산을 줄 때, 그 계산을 어떻게 나눠 쓰면 정확도가 가장 오르는가. 그리고 그렇게 쓴 추론 계산이 사전학습 계산(더 큰 모델)을 대신할 수 있는가. 논문은 이를 두 질문으로 나눕니다 (Sec 1, Sec 3).</p>
+<h2>2. 방법</h2>
+<h3>2.1 두 축: 제안 분포와 검증기 (Sec 2)</h3>
+<ul>
+<li><strong>검증기 축.</strong> 응답 N개를 뽑아 검증기로 고르는 최선 N(best-of-N), 단계 점수로 탐색하는 빔 탐색, k단계 앞을 굴려 보는 lookahead 탐색 (Sec 5.2, 그림 2).</li>
+<li><strong>제안 분포 축.</strong> 틀린 답을 문맥에 넣고 고치게 하는 순차 수정(revisions, Sec 6). 수정 모델은 별도로 파인튜닝합니다.</li>
+</ul>
+<h3>2.2 &quot;계산 최적(compute-optimal)&quot; 전략의 정의 (Sec 3.1–3.2)</h3>
+<ul>
+<li>식 (1): θ*(N, q) = argmax_θ E[1(y = y*(q))]. 질문 q와 예산 N마다 정확도를 최대화하는 테스트 시점 하이퍼파라미터 θ를 고릅니다.</li>
+<li>실제로는 문항을 <strong>난이도 5구간</strong>으로 나누고, 구간마다 가장 잘 나온 전략 하나를 씁니다. 난이도는 &quot;충분 통계량&quot;으로 취급됩니다 (Sec 3.2).</li>
+<li><strong>난이도 정의.</strong> 기준 모델의 pass@1(문항당 2048 샘플)을 5분위로 나눕니다. 이 정의는 정답 확인 함수가 필요하므로 논문 스스로 &quot;오라클&quot;이라 부릅니다 (Sec 3.2).</li>
+<li><strong>예측 난이도.</strong> 같은 2048 샘플에 학습된 검증기의 평균 점수를 5분위로 나눕니다 (Sec 3.2, 부록 C). 이 비용은 실험에서 계산하지 않습니다 (Sec 3.2 &quot;our experiments do not account for this cost&quot;).</li>
+<li>구간별 최적 전략은 테스트 500문항을 두 겹(2-fold)으로 나눠 한쪽에서 고르고 다른 쪽에서 재며 평균합니다 (Sec 3.2 끝).</li>
+</ul>
+<h3>2.3 검증기 (Sec 5.1, 부록 D–F)</h3>
+<ul>
+<li>PRM은 Math-Shepherd식 몬테카를로 롤아웃(단계당 16롤아웃)으로 소프트 라벨을 만들어 BCE로 학습합니다. PRM800k의 사람 라벨은 &quot;PaLM 2에 분포가 달라 쉽게 악용된다&quot;며 쓰지 않았습니다 (Sec 5.1).</li>
+<li><strong>단계 점수 집계: 마지막 단계 점수.</strong> 최솟값이나 곱이 아니라 마지막 단계 예측을 전체 점수로 씁니다 (Sec 5.1, 부록 E, 그림 13). 선행 연구는 최솟값이 가장 좋다고 했고, 논문은 소프트 MC 라벨로 학습한 차이로 추정합니다.</li>
+<li>답 사이 집계는 &quot;최선 N 가중&quot;(같은 최종 답의 점수 합이 가장 큰 답)입니다 (Sec 5.1).</li>
+</ul>
+<h3>2.4 수정 모델의 학습 데이터 (Sec 6.1, 부록 H)</h3>
+<ul>
+<li>기준 모델에서 질문당 64개 응답을 병렬로 뽑습니다(높은 온도). 온폴리시 다회전 롤아웃은 비용 때문에 못 쓰고, <strong>독립 샘플을 사후에 이어 붙여</strong> 다회전 궤적을 만듭니다.</li>
+<li>정답 응답 하나마다 문맥에 넣을 오답 개수를 0–4에서 균등 추출합니다. 0이 아니면 정답과 <strong>문자 단위 편집 거리가 가장 가까운 오답</strong>을 마지막 오답으로 두고 나머지는 무작위로 채웁니다.</li>
+<li>정답만 학습 대상(SFT)입니다. 검증 손실이 올라가기 시작한 뒤의 체크포인트가 수정에 더 낫다며 과적합 직후 체크포인트를 씁니다.</li>
+<li><strong>수정이 정답을 오답으로 바꾸는 비율.</strong> &quot;순진한 방식에서 정답의 약 38%가 오답으로 되돌아간다&quot;는 한 문장뿐이고, 표나 분모는 없습니다 (Sec 6.1). 그래서 순차 다수결이나 검증기로 답을 고릅니다.</li>
+</ul>
+<h3>2.5 FLOPs 교환 (Sec 7)</h3>
+<ul>
+<li>X = 6·N·D_pretrain, Y = 2·N·D_inference. 모델 크기를 M배 키우면 총계산이 M(X+Y).</li>
+<li>작은 모델의 추론 계산을 곱할 배수: k = M + 3·(D_pretrain / D_inference)·(M−1) = M + 3(M−1)/R, R = D_inference / D_pretrain (Sec 7). 식 검산은 <code>03</code> §1.</li>
+<li>큰 모델은 &quot;약 14배&quot; 파라미터로, R은 0.16 (≪1), 0.79 (≈1), 22 (≫1)의 세 값을 씁니다 (그림 9).</li>
+</ul>
+<h2>3. 실험 설정 (Sec 4)</h2>
+<ul>
+<li>데이터: MATH, Lightman 분할(학습 12k, 테스트 <strong>500문항</strong>). 모델: PaLM 2-S* (Codey). 모든 결과가 이 한 모델·한 벤치마크입니다.</li>
+<li>난이도 5구간 = 500문항을 5분위로 → 구간당 100문항 (논문이 개수를 쓰지는 않고, 우리는 그림 3 막대의 값이 정수 퍼센트인 것으로 확인, <code>03</code> §3).</li>
+<li>시드, 반복 횟수, 샘플링 온도는 본문에 없습니다.</li>
+</ul>
+<p><img src="figures/paper_fig2.png" alt="paper_fig2.png" /></p>
+<p class="cap">그림: 논문 그림 2 (최선 N, 빔, lookahead 도식). © 저자, CC BY 4.0, 출처 arXiv:2408.03314 (v1).</p>
+<h2>4. 주요 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>검증기 탐색의 효과는 난이도와 예산에 의존한다. 빔은 낮은 예산·어려운 문제에서, 최선 N은 높은 예산·쉬운 문제에서 낫다</td>
+<td>Sec 5.3, 그림 3</td>
+<td>방향은 읽히나 구간당 100문항에서는 대부분 유의하지 않음 (<code>03</code> §3, C3)</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>compute-optimal 검색은 최선 N보다 최대 4배 적은 계산으로 비슷하다</td>
+<td>초록, Sec 5.3, 그림 4</td>
+<td>16 대 64에서만 성립. 64 대 256에서는 이득 0.5%p (오라클), -0.7%p (예측) (<code>03</code> §2, C1)</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>compute-optimal 수정도 병렬 최선 N보다 최대 4배 효율적이다</td>
+<td>초록, Sec 6.2, 그림 8</td>
+<td>64 대 256에서 +0.9%p(z=0.28). 병렬이 포화해서 배수가 크게 읽힘 (<code>03</code> §2, C1)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>순차 수정은 같은 생성 수의 병렬 샘플링보다 약간 낫다</td>
+<td>Sec 6.1, 그림 6(오른쪽)</td>
+<td>부호는 일관(N≥4 전부 양수), 크기는 표본 오차 안 (<code>03</code> §6, C4)</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>쉬운 구간은 순수 순차가, 어려운 구간은 혼합이 낫다</td>
+<td>Sec 6.2, 그림 7(오른쪽)</td>
+<td>구간 안 비율 간 차이가 모두 최소 검출 차이 안 (<code>03</code> §6, C5)</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>작은 모델 + 추론 계산이 14배 큰 모델을 이긴다</td>
+<td>초록, Sec 7, 그림 1·9</td>
+<td>그림 1은 구간 2·3·4만 보여 줌. 5구간 평균으로는 수정만 R≪1에서 +4.4%p(z≈1.4), 검색은 0 (<code>03</code> §1, C2)</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>마지막 단계 점수 집계가 최솟값·곱보다 낫다</td>
+<td>Sec 5.1, 부록 E, 그림 13</td>
+<td>곱은 확실히 나쁘고(-10%p), 마지막 대 최솟값은 최대 2.0%p로 구분 안 됨 (<code>03</code> §5, C6)</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>PRM이 ORM보다 낫고 차이는 샘플 수와 함께 커진다</td>
+<td>부록 F, 그림 14</td>
+<td>부호는 일관, N=2048에서 +5.0%p. 비짝 z=1.6이고 짝지음 가정에 따라 경계 (<code>03</code> §5, C6)</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>수정 모델 pass@1이 단계마다 오른다</td>
+<td>Sec 6.1, 그림 6(왼쪽)</td>
+<td>18.2% → 후반 10단계 평균 24.0%. 단계별 표준오차 0.9%p라 유의 (<code>03</code> §6, C4)</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>정답의 약 38%를 수정이 오답으로 바꾼다</td>
+<td>Sec 6.1</td>
+<td>본문 한 문장. 분모와 설정이 없어 재계산 불가 (C7)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문 Sec 8과 우리 관찰)</h2>
+<ul>
+<li>저자가 적은 한계: 난이도 추정 자체가 계산이 들고(2048 샘플), 어려운 문제의 이득이 작고, 검증기+수정+빔 결합과 critique-revise를 못 다뤘습니다.</li>
+<li>우리가 더한 한계:
+<ul>
+<li>모델 하나(PaLM 2-S*, 비공개), 벤치마크 하나(MATH 500문항)이고 시드 정보가 없습니다.</li>
+<li>14배 큰 모델 점수는 그림 9의 별(구간별 pass@1)뿐이고 모델 이름·프롬프트·채점이 본문에 없습니다.</li>
+<li>수정 모델·PRM·ORM은 파인튜닝 비용이 FLOPs 교환에 들어 있지 않습니다. 큰 모델은 이 파인튜닝이 없습니다.</li>
+<li>검증기 채점 비용(샘플마다 한 번)과 예측 난이도 추정 비용(문항당 2048 생성)이 FLOPs 교환에서 빠져 있습니다 (<code>03</code> §1).</li>
+<li>난이도 구간이 테스트 문항의 pass@1로 만들어져 전략 선택이 테스트 세트 위에서 이뤄집니다(2-fold로 완화).</li>
+</ul>
+</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 계보: 이 논문이 서 있는 자리</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>선행</th>
+<th>이 논문이 가져온 것</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>검증기로 고르기</td>
+<td>Cobbe 외 2021 (GSM8K 검증기, 최선 N)</td>
+<td>최선 N 기준선</td>
+<td>가중 최선 N (Li 외 2023 방식)</td>
+</tr>
+<tr>
+<td>단계 검증기(PRM)</td>
+<td>Lightman 외 2023 (PRM800k, 최솟값 집계), Uesato 외 2022, Wang 외 2023 (Math-Shepherd, MC 라벨)</td>
+<td>Math-Shepherd식 MC 소프트 라벨</td>
+<td>PRM800k 사람 라벨을 안 씀(분포 이동), <strong>마지막 단계 점수</strong> 집계 (Sec 5.1, 부록 E)</td>
+</tr>
+<tr>
+<td>트리 탐색</td>
+<td>Yao 외 2023 (Tree of Thoughts), Feng 외 2024 (AlphaZero식)</td>
+<td>빔 탐색 (BFS-V 비슷)</td>
+<td>lookahead를 &quot;무작위성 없는 MCTS의 특수형&quot;으로 정의 (Sec 5.2)</td>
+</tr>
+<tr>
+<td>순차 수정</td>
+<td>Madaan 외 2023 (Self-Refine), Qu 외 2024 (RISE, arXiv:2407.18219)</td>
+<td>오답을 문맥에 넣고 정답을 SFT</td>
+<td>온폴리시 롤아웃 대신 독립 샘플을 이어 붙임 + 편집 거리 매칭 (Sec 6.1, 부록 H)</td>
+</tr>
+<tr>
+<td>사전학습 대 추론 계산</td>
+<td>Hoffmann 외 2022 (6ND), Sardana·Frankle 2023 (추론 포함 스케일링), Villalobos·Atkinson 2023</td>
+<td>X=6ND, Y=2ND 근사</td>
+<td>교환율을 R=D_inf/D_pre에 매개화 (Sec 7)</td>
+</tr>
+<tr>
+<td>추론 계산의 스케일링</td>
+<td>Jones 2021 (보드게임), Brown 외 2024 (Large Language Monkeys, arXiv:2407.21787, 같은 시기)</td>
+<td>난이도 의존성</td>
+<td>&quot;계산 최적&quot; 개념과 5구간 난이도 정의</td>
+</tr>
+</tbody>
+</table>
+<p><code>chinchilla/</code>의 6ND 분석에서 이미 확인했듯 6ND는 근사이고 (<code>../chinchilla/README.md</code> 인용 카드 4, &quot;같은 계산량&quot; 약 17% 차이), 이 논문의 R 정의도 같은 근사에 기댑니다.</p>
+<h2>2. 이후 문헌 (제목과 날짜만 확인, 본문은 읽지 않음)</h2>
+<ul>
+<li>Wu 외, Inference Scaling Laws (arXiv:2408.00724): 같은 시기에 추론 계산의 최적 배분을 다룬 병행 연구. 본문은 읽지 않았습니다.</li>
+<li>Setlur 외, RL on Incorrect Synthetic Data Scales the Efficiency of LLM Math Reasoning by Eight-Fold (arXiv:2406.14532): 이 논문이 PRM의 &quot;가치 추정&quot; 해석에 인용합니다.</li>
+<li>Guo 외, DeepSeek-R1 (arXiv:2501.12948, 2025-01-22): 검증기·탐색 없이 긴 사고를 RL로 학습해 추론 계산을 늘리는 길입니다. 이 묶음의 100번 분석(<code>../deepseek_r1/</code>)이 다룹니다. 이 논문의 두 축(검증기 탐색, 순차 수정)과 다른 축으로, 순차 수정을 학습된 긴 사고로 대체한 계보입니다.</li>
+<li>Muennighoff 외, s1: Simple test-time scaling (arXiv:2501.19393, 2025-01-31)와 Chen 외, Overthinking of o1-Like LLMs (arXiv:2412.21187, 2024-12-30): 긴 추론의 비용 대비 이득과 과잉 사고를 다룹니다. 초록 수준으로만 알고, 이 논문의 결론이 어떻게 수정되는지는 읽지 않았습니다.</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../cannot_self_correct/</code> (6번)</td>
+<td>이 논문 [15]로 인용됩니다. 외부 신호 없는 프롬프트 기반 자기 수정은 안 된다는 결과이고, 이 논문은 &quot;파인튜닝한 수정 모델 + 검증기 선택&quot;으로 그 한계를 우회합니다. 그쪽에서 GSM8K GPT-3.5는 오답의 31.5%를 고치고 정답의 11.6%를 깨뜨렸습니다 (<code>../cannot_self_correct/analysis/03_analysis.md</code> §5). 이 논문의 &quot;정답의 38% 되돌림&quot;은 같은 종류의 수치입니다 (<code>03</code> §7).</td>
+</tr>
+<tr>
+<td><code>../self_repair/</code> (1번)</td>
+<td>같은 예산의 독립 샘플링 대비 자기 수정의 이득은 작고 피드백 품질에 달렸다는 결과입니다. 이 논문의 그림 6·8(순차 대 병렬 +1–2.6%p, 표본 오차 안)과 방향이 같습니다.</td>
+</tr>
+<tr>
+<td><code>../error_location_correction/</code> (2번)</td>
+<td>오류 위치를 알면 수정이 좋아진다는 결과로, 이 논문의 수정 모델이 &quot;오답 위치를 모른 채&quot; 편집 거리로 맞춘 오답만 보는 한계를 비춥니다.</td>
+</tr>
+<tr>
+<td><code>../self_correction_survey/</code> (7번)</td>
+<td>오라클 사용, 약한 초기 응답, 불공정 비교의 세 판정 축. 이 논문의 난이도 구간은 오라클(정답 기반)과 예측(검증기 기반) 두 판이어서 이 축에 직접 닿습니다.</td>
+</tr>
+<tr>
+<td><code>../critique_mechanism/</code> (261번)</td>
+<td>수정 신호가 실제로 다음 답에 반영되는가를 모델 내부에서 본 분석입니다.</td>
+</tr>
+<tr>
+<td><code>../precise_uncoupled/</code></td>
+<td>리뷰어 정밀도가 높아도 수정 반영(업테이크)이 안 따라오는 결과로, 진단 품질과 수정 반영의 분리 문제입니다.</td>
+</tr>
+<tr>
+<td><code>../deepseek_r1/</code> (100번, 진행 중)</td>
+<td>순차 수정을 RL로 학습한 긴 사고로 바꾼 갈래.</td>
+</tr>
+<tr>
+<td><code>../chinchilla/</code>, <code>../kaplan_scaling/</code></td>
+<td>사전학습 계산 쪽 6ND와 스케일링 법칙.</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 공개 자료</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>있나</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>없음</td>
+<td>논문에 코드 링크가 없고 <code>gh search repos</code>로도 찾지 못했습니다.</td>
+</tr>
+<tr>
+<td>문항별·궤적별 결과</td>
+<td>없음</td>
+<td>그림 점만 있습니다. 그래서 이 분석은 PDF 벡터에서 점을 읽었습니다.</td>
+</tr>
+<tr>
+<td>PRM·수정 모델 가중치</td>
+<td>없음</td>
+<td>PaLM 2-S* 기반으로 비공개입니다.</td>
+</tr>
+<tr>
+<td>수정 모델 학습 데이터 생성</td>
+<td>논문 안 서술(Sec 6.1, 부록 H)뿐</td>
+<td>저자는 &quot;Training revision models with synthetic data. Coming soon, 2024&quot; [1]를 인용하지만 이 분석에서는 찾지 못했습니다.</td>
+</tr>
+<tr>
+<td>서드파티 재현</td>
+<td><code>huggingface/search-and-learn</code></td>
+<td>Apache-2.0, 별 1,134, 마지막 push 2026-09-23 (<code>gh api</code>, 2026-12-04). 설명: &quot;Recipes to scale inference-time compute of open models&quot;. 공식 구현이 아니며, 읽거나 실행하지 않았습니다.</td>
+</tr>
+<tr>
+<td>PRM 학습 데이터(선행)</td>
+<td><code>openai/prm800k</code></td>
+<td>MIT, 별 2,153, 마지막 push 2023-06-01. 이 논문은 이 사람 라벨을 쓰지 않았습니다.</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 판본·학회 정보</h2>
+<ul>
+<li>arXiv: v1 하나(2024-08-06). abs 페이지 라이선스 CC BY 4.0 (2026-12-04 확인).</li>
+<li>ICLR 2025: 공식 목록 <code>iclr.cc/static/virtual/data/iclr-2025-orals-posters.json</code>에서 확인(id 31924, &quot;Accept (Oral)&quot;, Oral Session 1A, 2025-04-23, 저자 Charlie Snell, Jaehoon Lee, Kelvin Xu, Aviral Kumar). 같은 논문의 포스터 항목(id 31024, Poster Session 2)도 있습니다. 목록의 제목은 arXiv와 다르며 &quot;Scaling LLM Test-Time Compute Optimally Can be More Effective than Scaling Parameters for Reasoning&quot;입니다. 사이트 <code>iclr.cc/virtual/2025/oral/31924</code>.</li>
+<li>OpenReview는 API가 403(챌린지)이라 최종본과 리뷰를 보지 못했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정</h1>
+<p>저자의 문항별 결과가 공개되지 않아서, 모든 수치는 **논문 그림의 점(PDF 벡터)**에서 읽어 복원했습니다. 스크립트는 <code>analysis/extract_vectors.py</code>(점 좌표 추출)와 <code>analysis/recompute_figures.py</code>(보정, 검정)이고, 결과는 <code>analysis/recompute_figures_results.json</code>입니다. 실행은 수 초, 메모리 12 MB입니다.</p>
+<h2>0. 점 읽기의 정확도와 표본 크기</h2>
+<ul>
+<li><strong>보정.</strong> 각 그림의 격자선과 눈금 글자 위치에서 y축을 선형 보정하고, x축은 로그 눈금으로 보정했습니다.</li>
+<li><strong>일관성 검사.</strong> 다른 그림에서 같은 양을 읽어 맞춰 봤습니다. 그림 9(수정)의 5구간 평균과 그림 8의 오라클 곡선은 아홉 예산 모두에서 -0.2 ~ -0.3%p 차이이고, 그림 9(검색)와 그림 4의 오라클 곡선은 -0.1 ~ -0.2%p입니다 (<code>consistency</code>). 즉 읽기 오차는 약 0.2–0.3%p이고 아래 결론에 영향을 주지 않습니다.</li>
+<li><strong>문항 수.</strong> 테스트 500문항(Sec 4), 난이도 5구간이면 구간당 100문항입니다. 그림 3(오른쪽)의 빔 막대 값이 78.0, 83.0, 82.0, 81.0, 32.0, 52.0처럼 전부 정수 퍼센트라 100문항이고 빔 탐색은 문항당 한 번만 돌렸다는 뜻입니다. 최선 N 막대(67.9 등)는 정수가 아니어서 여러 번 반복해 평균한 값으로 보입니다.</li>
+<li><strong>표본 오차 기준.</strong> 500문항 정확도 0.35 근처에서 표준오차 2.1%p, 100문항 구간에서 0.5 근처 5.0%p입니다. 두 곡선은 같은 문항을 풀지만 문항별 결과가 없어서 짝지음 상관을 모릅니다. 그래서 &quot;비짝 z&quot;(상관 0, 가장 보수적)와, 상관 0.5·0.8을 가정한 95% 최소 검출 차이(MDE)를 같이 적습니다. MDE보다 작은 차이는 이 점들만으로는 구분되지 않습니다.</li>
+</ul>
+<h2>1. FLOPs 대응식과 14배 큰 모델 비교 (Sec 7, 그림 1·9)</h2>
+<h3>1.1 식 검산</h3>
+<ul>
+<li>큰 모델 총계산 M(X+Y)와 작은 모델 X + kY가 같으려면 k = M + (M−1)·X/Y입니다. X/Y = 6ND_pre / 2ND_inf = 3/R이므로 <strong>k = M + 3(M−1)/R</strong>, 논문 식 M + 3(D_pretrain/D_inference)(M−1)과 일치합니다. M∈{2,14}, R∈{0.1,1,10}에서 수치 검산도 일치합니다 (<code>flops.derivation_check_all_true</code>).</li>
+<li>M=14에서 논문의 R=0.16, 0.79, 22는 k = 257.8, 63.4, 15.8, 즉 log2 k = 8.01, 5.99, 3.98이고 그림 9의 별 위치(2^8, 2^6, 2^4)와 일치합니다. 역으로 k=256, 64, 16은 R=0.161, 0.78, 19.5입니다. 논문의 &quot;22&quot;는 정확히는 k=15.8에 대응합니다(반올림 차이).</li>
+<li>k는 &quot;기준 추론 예산 대비 배수&quot;입니다. 질문당 기준 한 번 생성(그리디)을 하는 작업에서 R이 정해진 뒤, 작은 모델이 질문당 k번 생성 + (검증기) 하는 상황으로 읽어야 맞습니다. 논문은 이를 명시하지 않습니다.</li>
+</ul>
+<h3>1.2 비용이 빠진 곳</h3>
+<table>
+<thead>
+<tr>
+<th>빠진 비용</th>
+<th>규모</th>
+<th>결론에 미치는 영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>예측 난이도 추정</td>
+<td>문항당 2048 생성 + 검증기 채점 (Sec 3.2, 부록 C)</td>
+<td>k=2048이 예산에 들어오려면 R &lt; 0.019 (사전학습 토큰의 2% 미만을 추론에 씀). 그림 9는 <strong>오라클</strong> 구간만 써서 이 비용을 피합니다. 예측 구간은 그림 4·8에만 있고 거기서도 비용을 세지 않습니다.</td>
+</tr>
+<tr>
+<td>검증기 채점</td>
+<td>샘플마다 한 번(같은 크기 모델 가정, 생성과 같은 비용)</td>
+<td>아래 표처럼 유효 예산이 절반이 됩니다.</td>
+</tr>
+<tr>
+<td>파인튜닝(수정 모델, PRM, ORM)</td>
+<td>계산 안 함</td>
+<td>큰 모델은 이 파인튜닝 없이 그리디 pass@1만 씁니다. 수정 모델을 파인튜닝하지 않은 기준 모델의 pass@1은 10.5%, 수정 모델은 18.7%(그림 4·8의 예산 1점).</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_flops_exchange.png" alt="own_flops_exchange.png" /></p>
+<p class="cap">그래프: 우리가 그린 대응식 k(R). 점은 논문의 세 R 값, 점선은 문항당 2048 생성이 들어가는 R.</p>
+<h3>1.3 그림 9: 구간별 TTC 대 14배 큰 모델 (별)</h3>
+<p>14배 큰 모델의 그리디 pass@1을 구간별로 읽으면 86.3, 51.2, 36.1, 16.3, 6.4%(평균 39.3%)입니다. 두 패널의 별이 서로 일치합니다.</p>
+<p><strong>수정(revisions), 계산 최적 곡선 - 별 (%p, 괄호는 비짝 z, 구간당 100문항):</strong></p>
+<table>
+<thead>
+<tr>
+<th>구간</th>
+<th>R=0.16 (k=258)</th>
+<th>R=0.79 (k=63)</th>
+<th>R=22 (k=16)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 (가장 쉬움)</td>
+<td>+3.7 (0.8)</td>
+<td>+4.6 (1.0)</td>
+<td>+2.8 (0.6)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>+10.7 (1.5)</td>
+<td>+8.2 (1.2)</td>
+<td>+2.5 (0.4)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>+9.8 (1.4)</td>
+<td>+1.0 (0.2)</td>
+<td>-9.0 (-1.4)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>+1.6 (0.3)</td>
+<td>-2.2 (-0.4)</td>
+<td>-6.3 (-1.3)</td>
+</tr>
+<tr>
+<td>5 (가장 어려움)</td>
+<td>-3.5 (-1.2)</td>
+<td>-2.7 (-0.9)</td>
+<td>-6.0 (-2.4)</td>
+</tr>
+<tr>
+<td><strong>5구간 평균 (n=500)</strong></td>
+<td><strong>+4.4 (1.4)</strong></td>
+<td><strong>+1.7 (0.6)</strong></td>
+<td><strong>-3.3 (-1.1)</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>PRM 검색(search):</strong></p>
+<table>
+<thead>
+<tr>
+<th>구간</th>
+<th>R=0.16</th>
+<th>R=0.79</th>
+<th>R=22</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>-1.2 (-0.3)</td>
+<td>-1.7 (-0.3)</td>
+<td>-7.1 (-1.3)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>+9.5 (1.4)</td>
+<td>+0.9 (0.1)</td>
+<td>+0.7 (0.1)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>-2.2 (-0.3)</td>
+<td>-12.9 (-2.0)</td>
+<td>-11.2 (-1.7)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>-0.2 (0.0)</td>
+<td>-5.9 (-1.2)</td>
+<td>-8.7 (-1.9)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>-6.3 (-2.5)</td>
+<td>-6.3</td>
+<td>-4.3 (-1.5)</td>
+</tr>
+<tr>
+<td><strong>평균</strong></td>
+<td><strong>-0.1 (0.0)</strong></td>
+<td><strong>-5.2 (-1.7)</strong></td>
+<td><strong>-6.1 (-2.0)</strong></td>
+</tr>
+</tbody>
+</table>
+<p>해석:</p>
+<ul>
+<li><strong>5구간 평균으로 보면 &quot;14배 큰 모델을 이긴다&quot;는 수정에만, 그리고 R≪1에서만 성립합니다</strong> (+4.4%p, 비짝 z=1.4로 p≈0.16). 검색은 R≪1에서 동률(-0.1%p)이고 R≈1 이상에서는 졌습니다(-5.2, -6.1%p, z≈-1.7, -2.0).</li>
+<li>R≫1(작업이 사전학습 대비 추론 토큰이 많은 경우)에서는 수정도 졌습니다(-3.3%p). 구간 5는 R에 상관없이 별(6.4%)이 위입니다. 작은 모델이 사실상 0%인 문항(구간 5)에서 큰 모델은 6.4%를 맞힙니다.</li>
+<li>구간 단위(100문항) 개별 비교는 대부분 |z|&lt;2입니다. 비짝 가정으로 유의한 것은 구간 5(R=22 수정, R=0.16 검색)와 검색 R≈1 구간 3 정도입니다. 짝지음이 있으면 더 좁아지겠지만 데이터가 없어 확인하지 못했습니다.</li>
+</ul>
+<p><img src="figures/paper_fig9.png" alt="paper_fig9.png" /></p>
+<p class="cap">그림: 논문 그림 9 (구간별 선: 계산 최적 점수, 별: 14배 큰 모델의 그리디 pass@1). © 저자, CC BY 4.0, 출처 arXiv:2408.03314 (v1).</p>
+<h3>1.4 그림 1 오른쪽은 5구간 중 3개 구간만 보여 줍니다</h3>
+<p>그림 1 오른쪽의 막대 라벨(수정 +21.6, +27.8, +11.8%, +16.7, +3.5, -11.9%, +5.4, -24.3, -37.2%, 검색 +19.1, -5.6, 0.0%, ...)을 그림 9의 구간별 상대 개선(TTC/별 − 1)과 맞춰 보면, &quot;쉬운/중간/어려운&quot;에 <strong>구간 2/3/4</strong>를 넣을 때 평균 절대 오차 0.8%p(최대 2.0%p)로 일치하고 다른 어떤 세 구간 조합도 4.3%p 이상 어긋납니다 (<code>fig1_bars_vs_fig9</code>). 논문은 쉬운/중간/어려운이 어느 구간인지 쓰지 않으므로 이것은 역추정입니다.</p>
+<ul>
+<li>가장 쉬운 구간 1과 가장 어려운 구간 5는 막대에 없습니다. 구간 5는 R에 상관없이 크게 집니다(수정 R=0.16에서 -54%, R=22에서 -94%).</li>
+<li>5구간 전체 평균 상대 개선은 수정 +11.2%(R=0.16), +4.4%(0.79), -8.3%(22), 검색 -0.3%, -13.3%, -15.6%입니다 (<code>fig1_all_bins_relative</code>). 그림 1의 막대와 비교하면 훨씬 작거나 부호가 반대입니다.</li>
+</ul>
+<h3>1.5 검증기 채점 비용을 넣으면 (민감도)</h3>
+<p>유효 예산을 절반(log2 k − 1)으로 줄이면(검증기 채점이 생성과 같은 비용일 때), 5구간 평균 - 별:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>R=0.16</th>
+<th>R=0.79</th>
+<th>R=22</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>수정, 비용 없음 → 있음 (%p)</td>
+<td>+4.4 → +3.0</td>
+<td>+1.7 → -0.3</td>
+<td>-3.3 → -6.3</td>
+</tr>
+<tr>
+<td>검색, 비용 없음 → 있음 (%p)</td>
+<td>-0.1 → -2.6</td>
+<td>-5.2 → -5.7</td>
+<td>-6.2 → -9.5</td>
+</tr>
+</tbody>
+</table>
+<p>검색은 5점(2^0, 2^2, ...)뿐이라 선형 보간한 값입니다. 가정이 거칠어서 방향만 봅니다: 비용을 넣으면 R≈1의 수정도 동률 아래로 내려갑니다.</p>
+<p><img src="figures/own_vs_14x.png" alt="own_vs_14x.png" /></p>
+<p class="cap">그래프: 우리가 그림 9에서 읽은 구간별 차이와 비짝 95% 구간.</p>
+<h2>2. &quot;4배 효율&quot; 지점 (그림 4, 8)</h2>
+<p>효율 배수는 &quot;같은 정확도를 기준선이 내려면 필요한 예산 ÷ 계산 최적의 예산&quot;으로 두 곡선 사이를 선형 보간해 읽었습니다.</p>
+<p><img src="figures/paper_fig4.png" alt="paper_fig4.png" /></p>
+<p class="cap">그림: 논문 그림 4 (검색의 compute-optimal 대 기준선). © 저자, CC BY 4.0, 출처 arXiv:2408.03314 (v1).</p>
+<h3>2.1 검색 (그림 4, 기준선 PRM 최선 N 가중)</h3>
+<table>
+<thead>
+<tr>
+<th>예산</th>
+<th>오라클</th>
+<th>예측</th>
+<th>기준선 같은 예산</th>
+<th>이득(오라클/예측, %p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td>26.7</td>
+<td>27.0</td>
+<td>20.9</td>
+<td>+5.8 / +6.1</td>
+</tr>
+<tr>
+<td>16</td>
+<td>33.3</td>
+<td>32.7</td>
+<td>29.0</td>
+<td>+4.3 / +3.7</td>
+</tr>
+<tr>
+<td>64</td>
+<td>34.2</td>
+<td>33.0</td>
+<td>33.7</td>
+<td><strong>+0.5 / -0.7</strong></td>
+</tr>
+<tr>
+<td>256</td>
+<td>39.4</td>
+<td>37.1</td>
+<td>36.8</td>
+<td>+2.6 / +0.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;4배&quot;는 오라클 16 대 BoN 64로, 33.3 대 33.7(-0.5%p, z=-0.15)입니다. 효율 배수는 읽기로 3.4배이고 정확도를 ±1 표준오차(2.1%p) 움직이면 1.7–8배로 넓습니다. 예측은 32.7 대 33.7, 약 2.8배(범위 1.5–6배).</li>
+<li>이득의 정체는 <strong>낮은 예산(4, 16)에서의 빔 탐색 이득</strong>입니다(+4–6%p, 비짝 z는 1.4–1.9로 짝지음이 있으면 더 커집니다). 예산 64에서는 사라지고(0.5, -0.7%p) 256에서는 오라클만 +2.6%p입니다. 즉 &quot;4배&quot;는 곡선 전체의 성질이 아니라 한두 예산에서의 지점 값입니다.</li>
+<li>오라클과 예측의 차이는 예산 1, 4, 16, 64, 256에서 0.0, -0.3, +0.5, +1.2, +2.3%p로, 논문 문구 &quot;두 곡선이 대체로 겹친다&quot;와 일치하고 높은 예산에서만 벌어집니다.</li>
+</ul>
+<h3>2.2 수정 (그림 8, 기준선 병렬 최선 N 가중)</h3>
+<table>
+<thead>
+<tr>
+<th>예산</th>
+<th>오라클</th>
+<th>예측</th>
+<th>병렬</th>
+<th>이득(오라클/예측)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2–16</td>
+<td></td>
+<td></td>
+<td></td>
+<td>-0.4 ~ +0.4 (사실상 0)</td>
+</tr>
+<tr>
+<td>32</td>
+<td>39.2</td>
+<td>38.6</td>
+<td>38.1</td>
+<td>+1.1 / +0.5</td>
+</tr>
+<tr>
+<td>64</td>
+<td>41.3</td>
+<td>40.8</td>
+<td>39.4</td>
+<td>+1.9 / +1.4</td>
+</tr>
+<tr>
+<td>128</td>
+<td>42.6</td>
+<td>43.4</td>
+<td>40.3</td>
+<td>+2.3 / +3.1</td>
+</tr>
+<tr>
+<td>256</td>
+<td>44.0</td>
+<td>41.8</td>
+<td>40.4</td>
+<td>+3.6 / +1.4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 &quot;4배&quot;는 64 대 256으로 41.3(오라클)/40.8(예측) 대 40.4, 즉 +0.9/+0.4%p입니다 (오라클 z=0.28, 짝지음 0.5에서도 MDE 4.3%p). 병렬 곡선이 128에서 256으로 40.3 → 40.4로 <strong>포화</strong>했기 때문에, 오라클@64(41.3)에 병렬이 256까지도 도달하지 못해 점 추정은 &quot;4배 초과&quot;로 읽힙니다. 정확도를 한 표준오차(2.1%p) 낮추면 병렬이 53.5 생성으로 도달해 배수는 0.8배, 예측@64(40.8)는 0.65배가 됩니다. 포화한 곡선 위의 배수는 불안정한 통계량입니다.</li>
+<li>예산 16 이하에서는 계산 최적이 병렬과 같습니다. 즉 이득은 예산 ≥ 32에서만 나오고, <strong>예측 곡선은 256에서 43.4 → 41.8로 내려갑니다</strong>(비단조). 한 점의 표준오차가 2.1%p라 이 하락 1.6%p는 잡음 수준이고, 이 정도 크기의 잡음이 +1.4 ~ +3.6%p의 이득 곁에 있다는 뜻입니다.</li>
+<li>다수결 선택에서는 이득이 +0.5 ~ +2.0%p(오라클), +0.6 ~ +3.6%p(예측)입니다.</li>
+<li><strong>초록의 &quot;4배 이상&quot;과 Sec 8의 &quot;2–4배&quot;가 서로 다릅니다.</strong> 두 곡선에서 점 추정이 4배 이상 나오는 곳은 검색 오라클 16 대 64(3.4배, 4배 미만)와 수정 64 대 256뿐이고, 어느 쪽도 &quot;more than 4×&quot;가 아닙니다 (C1).</li>
+</ul>
+<h3>2.3 compute-optimal이 단순 고정 전략보다 나은가 (수정, N=128)</h3>
+<p>그림 7(오른쪽)은 N=128에서 순차/병렬 비율 8종(왼쪽부터 병렬 쪽)의 구간별 정확도입니다.</p>
+<ul>
+<li>5구간 평균으로 비율 왼쪽부터 40.2, 39.7, 40.4, 42.1, 41.8, 42.9, 42.4, 42.3. <strong>맨 왼쪽(전부 병렬)은 40.2로 그림 8의 병렬 40.3과 일치</strong>하고(비율 방향 확인), 맨 오른쪽(전부 순차)은 42.3입니다.</li>
+<li>그림 9의 계산 최적(CV) 5구간 평균은 N=128에서 42.3(그림 8 오라클 42.6)입니다. 즉 <strong>&quot;항상 순차로 수정&quot;만 해도 42.3으로 계산 최적과 같고, 가장 좋은 단일 비율은 42.9로 오히려 높습니다.</strong> 병렬 대비 이득 +2.0 ~ +2.6%p의 거의 전부가 &quot;순차 쪽으로 기울이는 것&quot;에서 오고, 구간별 적응이 더하는 것은 -0.6 ~ +0.3%p입니다 (<code>consistency</code>). 단 그림 7의 단일 비율은 같은 테스트 세트에서 최댓값을 골랐으므로 낙관 편향이 약간 있습니다.</li>
+<li>반대 방향도 있습니다. 구간별로 N=128에서 비율을 사후 최대로 고르면 평균 44.0이고 CV로 고른 값은 42.3입니다. 차이 1.7%p는 &quot;비율 선택의 분산&quot;이 계산 최적의 이득(+2.3)과 같은 크기라는 뜻입니다.</li>
+</ul>
+<p><img src="figures/paper_fig8.png" alt="paper_fig8.png" /></p>
+<p class="cap">그림: 논문 그림 8 (수정의 compute-optimal 대 병렬). © 저자, CC BY 4.0, 출처 arXiv:2408.03314 (v1).</p>
+<h2>3. 빔 대 최선 N, 난이도 구간별 (그림 3)</h2>
+<p>왼쪽(전체 500문항, 기준선 최선 N 가중 · 빔 · lookahead), 예산 2^8에서의 값: 최선 N 36.8, 빔(M=√N) 33.4, 빔(M=4) 37.2, lookahead 3단계 31.6, 32.6 (비용 N(k+1) 보정).</p>
+<ul>
+<li>&quot;예산을 늘리면 빔이 최선 N 밑으로 내려간다&quot;는 M=√N일 때만 성립합니다. 2^8에서 33.4 대 36.8은 -3.4%p(MDE 4%p 안)이고, M=4는 37.2로 오히려 +0.4%p입니다.</li>
+<li>lookahead가 같은 예산에서 낮다는 것도 -4 ~ -5%p로 MDE 경계입니다.</li>
+</ul>
+<p>오른쪽(구간당 100문항, 예산 4/16/64/256), 빔 - 최선 N 가중 (%p, z 비짝):</p>
+<table>
+<thead>
+<tr>
+<th>구간</th>
+<th>4</th>
+<th>16</th>
+<th>64</th>
+<th>256</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>+10.1 (1.6)</td>
+<td>+1.2</td>
+<td>-2.7</td>
+<td>-4.1 (-0.8)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>+6.3</td>
+<td>+8.6 (1.2)</td>
+<td>-0.7</td>
+<td>-8.7 (-1.3)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>+12.4 (<strong>2.5</strong>)</td>
+<td>+9.5 (1.7)</td>
+<td>-3.2</td>
+<td>+4.0</td>
+</tr>
+<tr>
+<td>4</td>
+<td>+1.5</td>
+<td>+3.7</td>
+<td>+5.0</td>
+<td>+8.9 (<strong>2.0</strong>)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>+0.9</td>
+<td>+1.9</td>
+<td>+0.8</td>
+<td>+1.8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>부호 패턴(쉬운 구간 1·2는 높은 예산에서 빔이 최선 N 아래, 구간 4는 빔이 위)은 논문의 서술과 일치합니다. 그러나 <strong>100문항 구간에서 비짝 z가 2 근처에 이르는 칸은 구간 3·예산 4(2.5)와 구간 4·예산 256(1.97) 둘뿐</strong>입니다. 20칸 중 2칸이고, 다중 비교(Holm, 20개)를 하면 둘 다 살아남지 못합니다.</li>
+<li>&quot;쉬운 구간에서 예산을 늘릴수록 빔이 나빠진다(과최적화)&quot;: 구간 1의 빔은 78 → 83 → 82 → 81%로 최대 83에서 256의 81까지 -2.0%p(z=0.37), 구간 2는 52% → -2.0%p(z=0.28)입니다. 절대 하락이 아니라 <strong>정체 + 최선 N이 계속 오름</strong>이 실제 모습이고, 이것도 짝지음 없이는 구분되지 않습니다.</li>
+<li>구간 5는 어느 방법도 0–2%(약 0–2문항)라 비교할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_efficiency.png" alt="own_efficiency.png" /></p>
+<p class="cap">그래프: 우리가 그림 4, 8에서 읽은 같은 예산 이득과 한 점의 표준오차 띠.</p>
+<h2>4. 난이도 구간: 오라클 대 예측</h2>
+<ul>
+<li>난이도 5구간은 <strong>오라클</strong>(기준 모델의 정답 기반 pass@1, 문항당 2048 샘플)로 나뉩니다. 배포에서는 정답을 모르므로 못 씁니다. 논문은 이를 인정하고 &quot;예측 난이도&quot;(검증기 평균 점수의 5분위, 같은 2048 샘플)를 대안으로 냅니다 (Sec 3.2, 부록 C).</li>
+<li>예측 난이도로 바꾼 이득의 손실: 검색 그림 4에서 오라클 - 예측 = 0.0, -0.3, +0.5, +1.2, +2.3%p (예산 1–256)로 <strong>예산 16까지는 차이가 없고 256에서 2.3%p</strong>. 수정 그림 8(검증기 선택)은 예산 128까지 +0.6 ~ -0.8%p, 256에서 +2.2%p(예측이 43.4 → 41.8로 내려가서). 표본 오차(한 점 2.1%p) 안입니다.</li>
+<li><strong>그러나 이 비교는 두 구간 모두 같은 2048 샘플/문항을 씁니다.</strong> 예측 난이도가 오라클에 가깝게 작동한다는 사실은 검증기가 쓸모 있다는 뜻이고, 배포에서는 이 2048 생성(예산 256의 8배)을 먼저 써야 합니다. 예측 난이도 전략의 &quot;4배&quot;(검색 16 대 64, 수정 64 대 256)는 이 비용을 세면 성립하지 않습니다(2048 생성은 예산 16의 128배, 256의 8배). 논문은 &quot;같은 추론으로 검색까지 재사용할 수 있다&quot;고 하지만(Sec 3.2) 2048 샘플은 실험의 최대 예산 256을 넘으므로 예산 안에서 재사용되지 않습니다. 논문도 이 비용을 계산하지 않았다고 밝히고 미래 과제로 둡니다 (Sec 3.2, 8).</li>
+<li>구간의 일치 정도(오라클 대 예측 구간에 같은 문항이 얼마나 들어가는지)는 공개되지 않아 알 수 없습니다.</li>
+</ul>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">그림: 논문 그림 3 (검색 방법 비교, 구간별 빔 대 최선 N 막대). © 저자, CC BY 4.0, 출처 arXiv:2408.03314 (v1).</p>
+<h2>5. PRM 집계 방식 (그림 13), PRM 대 ORM (그림 14)</h2>
+<p>그림 13의 예산별 정확도(최선 N, 같은 PRM에서 집계만 다름):</p>
+<table>
+<thead>
+<tr>
+<th>N</th>
+<th>마지막</th>
+<th>최솟값</th>
+<th>곱</th>
+<th>ORM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8</td>
+<td>25.6</td>
+<td>24.7</td>
+<td>21.6</td>
+<td>25.0</td>
+</tr>
+<tr>
+<td>64</td>
+<td>33.5</td>
+<td>32.5</td>
+<td>25.8</td>
+<td>32.0</td>
+</tr>
+<tr>
+<td>256</td>
+<td>36.8</td>
+<td>34.8</td>
+<td>26.4</td>
+<td>33.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>곱은 확실히 나쁩니다</strong>(마지막 대비 -10%p, 모든 N≥8). 마지막 대 최솟값은 0.8–2.0%p로 MDE(상관 0.8에서도 2.4–2.7%p) 이하입니다. 논문의 &quot;마지막이 가장 좋다&quot;는 방향은 모든 N에서 일치하지만 선행 연구(최솟값이 가장 좋음)를 뒤집는 증거로는 구분이 안 됩니다. 단 곱이 나쁘다는 것은 선행 연구와도 일치합니다.</li>
+<li><strong>PRM 대 ORM(그림 14)</strong>: 차이가 0.0 (N=1–2), +0.7 (8), +1.7 (64), +2.9 (256), +5.0 (2048)로 단조 증가하고, 비짝 z는 N=2048에서 1.6입니다. 짝지음 상관 0.8이면 MDE 2.7%p이므로 N≥1024의 +4.1, +5.0은 구분 가능하고, 상관 0.5이면 MDE 4.3%p로 N=2048에서만 경계입니다. 부호의 일관성과 단조 증가는 PRM 쪽에 유리하지만 크기는 짝지음 가정에 달려 있습니다.</li>
+<li>논문은 &quot;마지막 단계 점수를 쓰면 PRM이 사실상 ORM인데도 PRM이 이긴다 → PRM 학습은 표현 학습일 수 있다&quot;고 추정합니다(부록 E). 이 추정의 근거인 격차가 N=256에서 2.9%p(z=1.0)이므로 가설로만 다룹니다.</li>
+</ul>
+<h2>6. 수정 모델: pass@1, 순차 대 병렬, 비율 (그림 6, 7)</h2>
+<ul>
+<li><strong>그림 6 왼쪽(수정 단계별 pass@1).</strong> 64단계의 점에서 단계 0은 18.2%, 첫 3단계 평균 19.7%, 마지막 10단계 평균 24.0%(최대 25.3%). 단계마다 4궤적 × 500문항 = 2000샘플 평균이므로 단계당 표준오차 약 0.9%p입니다. 5.8%p 증가는 유의합니다. 단 훈련 문맥 길이가 4개 응답이라 길이를 늘려도 문맥을 자르므로, 이 증가는 &quot;오답 사슬 위에서의 반복 수정&quot;의 결과로 읽습니다.</li>
+<li><strong>그림 6 오른쪽(순차 대 병렬).</strong> 최선 N 가중에서 순차 - 병렬은 N=1–64에서 -0.5, 0.0, +1.1, +1.8, +2.2, +1.4, +1.7%p, 다수결에서 -0.4, -0.8, +0.5, +1.0, +2.2, +2.3, +2.6%p입니다. N≥4에서는 전부 양수이지만 한 점의 MDE는 4%p라 개별로는 구분이 안 됩니다. 부호가 일관해 &quot;약간 낫다&quot;는 표현은 맞지만 크기는 인용할 수 없습니다.</li>
+<li><strong>그림 7 오른쪽(N=128, 비율 8종 × 구간).</strong> 모든 구간에서 최고 비율과 구분되지 않는 비율이 8개 전부입니다(구간 안 범위 2.5, 4.3, 8.0, 5.7, 3.1%p 대 MDE 5.0, 9.5, 9.7, 7.5, 3.8%p). 구간 3(35.6 → 42.0%p)만 비율이 순차 쪽으로 갈수록 단조에 가깝게 오릅니다. &quot;어려운 구간은 중간 비율이 최적&quot;(구간 4의 최고는 왼쪽에서 6번째, 18.1%)은 구간 4 범위 5.7%p가 MDE 7.5%p보다 작아 증거가 되지 못합니다. 비율 라벨(2^-7 ... 2^7)은 x축 눈금에서 추정했고, 맨 왼쪽이 전부 병렬이라는 점은 그림 8의 병렬 값과의 일치로 확인했습니다.</li>
+</ul>
+<h2>7. 수정이 정답을 오답으로 바꾸는 비율</h2>
+<ul>
+<li>논문은 Sec 6.1에서 &quot;순진한 방식에서 정답의 약 38%가 오답으로 바뀐다&quot;고 한 문장으로만 보고합니다. 표, 분모(몇 번째 수정인가, 어느 데이터인가), 오답 → 정답 전환 비율은 없습니다. 재계산할 수 없습니다.</li>
+<li>비교: <code>cannot_self_correct/</code>에서 GPT-3.5 GSM8K 프롬프트 기반 자기 수정은 정답의 11.6%를 깨뜨렸고 오답의 31.5%를 고쳤습니다 (<code>../cannot_self_correct/analysis/03_analysis.md</code> §5). 파인튜닝한 수정 모델에서 정답 훼손률이 38%라면 같은 종류의 수치가 3배 이상입니다. 분모 정의가 달라 직접 비교는 못 합니다.</li>
+<li><strong>함의(가정 포함).</strong> 논문은 훼손을 순차 다수결과 ORM 선택으로 걸러 냅니다(Sec 6.1, 부록 I). 그림 6 왼쪽에서 선택 없는 단계별 pass@1이 18.2% → 24%로 오르므로 오답 → 정답 전환이 훼손을 이깁니다. 정답/오답 두 상태의 마르코프 모형에 38%를 그대로 넣으면, 점근 24%에 균형이 맞으려면 오답의 약 12%가 한 단계에 정답으로 바뀌어야 합니다(0.24×0.38 = 0.76×0.12). 이것은 38%가 어느 단계·상태에서 잰 값인지 모르는 채 둔 가정이고, 논문은 오답 → 정답 전환율을 보고하지 않습니다.</li>
+<li>ReST로 더 최적화한 수정 모델은 순차 수정을 늘릴수록 성능이 떨어졌습니다(부록 K, 그림 16). 저자 가설은 온라인 데이터가 허위 상관을 키운다는 것이고 검증되지 않았습니다.</li>
+</ul>
+<h2>8. 요약표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 k = M + 3(M−1)/R</td>
+<td>논문 식과 일치. R=0.16, 0.79, 22는 k=258, 63, 16</td>
+</tr>
+<tr>
+<td>구간당 문항 수</td>
+<td>100 (500/5, 빔 막대 정수값으로 확인)</td>
+</tr>
+<tr>
+<td>그림 1 오른쪽</td>
+<td>구간 2·3·4만 표시(역추정, 오차 0.8%p)</td>
+</tr>
+<tr>
+<td>5구간 평균, 14배 모델 대비</td>
+<td>수정 R≪1만 +4.4%p(z=1.4), 검색은 0 이하</td>
+</tr>
+<tr>
+<td>&quot;4배&quot;</td>
+<td>검색: 16 대 64에서만(+3.4배 읽기, 이득 -0.5%p). 수정: 64 대 256(+0.9%p, 병렬 포화)</td>
+</tr>
+<tr>
+<td>구간별 빔 대 최선 N</td>
+<td>20칸 중</td>
+</tr>
+<tr>
+<td>마지막 대 최솟값</td>
+<td>최대 2.0%p, MDE 이하</td>
+</tr>
+<tr>
+<td>곱 집계</td>
+<td>확실히 나쁨 (-10%p)</td>
+</tr>
+<tr>
+<td>순차 대 병렬</td>
+<td>부호 일관, 크기는 구분 불가</td>
+</tr>
+<tr>
+<td>정답 훼손 38%</td>
+<td>한 문장, 재계산 불가</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C10)</h1>
+<p>공식 코드와 결과 파일이 없어 논문 ↔ 코드 대조는 하지 못했습니다. 대신 논문의 주장을 그림 점 재계산(<code>03</code>)과 이후 문헌 확인으로 검증합니다. 판정: 재현됨 / 부분 / 약함 / 검증 불가.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>compute-optimal 전략이 최선 N보다 <strong>4배 이상</strong> 적은 계산으로 같은 성능을 낸다 (초록 &quot;more than 4×&quot;, Sec 5.3·6.2 &quot;up to 4x&quot;, Sec 8 &quot;2–4×&quot;, 그림 1·4·8)</td>
+<td><strong>부분</strong></td>
+<td>문구가 세 가지입니다(more than 4× / up to 4× / 2–4×). 검색은 오라클 16 대 BoN 64에서 -0.5%p로 &quot;거의 같다&quot;(논문 문구도 &quot;nearly outperform&quot;)이고 예산 64에서는 이득이 사라집니다. 수정은 64 대 256에서 +0.9%p이나 병렬이 포화한 곡선에서의 배수이고 예산 ≤16에서는 이득이 0입니다 (<code>03</code> §2). 초록의 &quot;more than 4×&quot;는 그림에서 재현되지 않습니다.</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>작은 모델 + 추론 계산이 약 14배 큰 모델을 FLOPs 대응에서 이긴다 (초록 &quot;on problems where a smaller base model attains somewhat non-trivial success rates&quot;, Sec 7, 그림 1·9)</td>
+<td><strong>부분</strong></td>
+<td>그림 1은 난이도 구간 2·3·4의 값만 보입니다(역추정 오차 0.8%p). 5구간 평균으로는 수정 R≪1에서만 +4.4%p(z=1.4)이고 검색은 R≪1에서 동률, 그 외는 -3 ~ -6%p입니다. 구간 5는 모든 설정에서 집니다. 구간 단위 비교는 100문항이라 대부분 유의하지 않습니다 (<code>03</code> §1). 논문의 한정 문구(&quot;non-trivial success rates&quot;)는 정직하지만 초록은 구간 1과 5가 빠진 것을 말하지 않습니다.</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>빔은 쉬운 구간·높은 예산에서 과최적화되어 나빠지고, 어려운 구간·낮은 예산에서 최선 N보다 낫다 (Sec 5.3, 그림 3)</td>
+<td><strong>약함</strong></td>
+<td>부호는 일치하지만 구간당 100문항에서 20칸 중 두 칸만 z≈2(2.5, 1.97)이고 Holm 후 0칸. &quot;과최적화로 성능이 내려간다&quot;는 빔의 절대 하락(-2%p, 2문항)이 아니라 최선 N이 계속 오르는 것의 상대적 결과입니다 (<code>03</code> §3).</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>순차 수정이 병렬 샘플링보다 약간 낫고, 수정 모델의 pass@1이 단계마다 오른다 (Sec 6.1, 그림 6)</td>
+<td><strong>부분</strong></td>
+<td>pass@1은 18.2% → 24.0%로 5.8%p 상승, 표준오차 0.9%p라 재현됩니다. 순차 대 병렬 +1.1–2.6%p는 N≥4에서 부호가 일관하나 개별 점은 MDE(4%p) 안입니다 (<code>03</code> §6).</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>최적 순차/병렬 비율은 난이도 구간에 따라 다르다 (쉬운 구간 순차, 어려운 구간 혼합) (Sec 6.2, 그림 7·10)</td>
+<td><strong>약함</strong></td>
+<td>구간 안 비율 간 범위(2.5–8.0%p)가 모두 MDE(3.8–9.7%p) 이하입니다. 구간 3만 순차 쪽 단조 증가의 추세가 보입니다 (<code>03</code> §6). 평균으로 보면 &quot;전부 순차&quot;(42.3)와 최적 단일 비율(42.9)이 계산 최적(42.3)과 같아서, 구간별 적응의 추가 이득은 -0.6 ~ +0.3%p입니다 (<code>03</code> §2.3).</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>마지막 단계 점수 집계가 최솟값·곱보다 낫다. PRM이 ORM을 이기고 격차는 N과 함께 커진다 (Sec 5.1, 부록 E·F, 그림 13·14)</td>
+<td><strong>부분</strong></td>
+<td>곱은 -10%p로 확실히 나쁨(선행 연구와도 일치). 마지막 대 최솟값은 0.8–2.0%p로 구분 안 됨. PRM-ORM은 N=2048에서 +5.0%p(z=1.6)로 부호와 단조 증가는 일관하나 크기는 짝지음 가정에 달림 (<code>03</code> §5).</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>수정 모델이 정답 응답의 약 38%를 오답으로 바꾼다 (Sec 6.1)</td>
+<td><strong>검증 불가</strong></td>
+<td>본문 한 문장. 분모(어느 단계, 데이터)와 오답 → 정답 전환율이 없습니다. Qu 외의 같은 현상을 인용합니다. 정답 훼손률을 직접 줄이는 설계(예: 정답이면 멈추기)는 시도하지 않았고, 선택(다수결, ORM)으로 우회합니다.</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>난이도를 <strong>예측</strong>해도(검증기 평균 점수) 오라클과 비슷한 이득이 난다 (Sec 3.2, 5.3, 6.2, 그림 4·8, 부록 C)</td>
+<td><strong>부분</strong></td>
+<td>예산 ≤64(수정 ≤128)에서 오라클 - 예측 차이가 ±1.2%p 이내라 &quot;겹친다&quot;는 문구와 일치합니다. 그러나 두 구간 모두 문항당 2048 샘플이 필요하고 실험에서 이 비용을 세지 않았습니다 (<code>03</code> §4). 배포 가능한 이득이라고 인용하면 안 됩니다.</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>이득이 모델·벤치마크에 일반화된다 (&quot;we think that our findings likely transfer to similar models&quot;, Sec 4)</td>
+<td><strong>검증 불가</strong></td>
+<td>PaLM 2-S* 하나, MATH 500문항 하나입니다. 일반화는 저자의 믿음이고 실험이 없습니다.</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>순차 수정의 이득은 검증기 문맥 효과가 아니다 (부록 J, 그림 15 오른쪽)</td>
+<td><strong>부분</strong></td>
+<td>수정 이력 없이 쓴 검증기에서도 순차가 병렬을 이긴다는 점은 그림 15 오른쪽으로 읽히나, 이 분석에서는 그림 15의 점을 검정하지 않았습니다.</td>
+</tr>
+</tbody>
+</table>
+<h2>이후 문헌이 확인·수정한 것</h2>
+<p>이 분석에서 본문을 읽은 이후 논문은 없습니다. 확인한 것은 제목과 날짜뿐입니다(<code>02</code> §2).</p>
+<ul>
+<li>DeepSeek-R1 (arXiv:2501.12948)은 검증기 탐색 없이 긴 사고를 RL로 학습하는 대안을 보입니다. 이 묶음의 <code>../deepseek_r1/</code>가 다룹니다.</li>
+<li>같은 시기 병행 연구(Wu 외, arXiv:2408.00724, Brown 외, arXiv:2407.21787)가 추론 계산 최적 배분을 다룹니다. 이 논문의 결론이 다른 모델에서 재현되는지는 읽지 않았습니다.</li>
+<li>서드파티 구현 <code>huggingface/search-and-learn</code>이 있으나 실행·읽기를 하지 않았습니다.</li>
+</ul>
+<h2>재현 판단</h2>
+<ul>
+<li>이 분석: 그림 점 읽기는 같은 곡선을 서로 다른 그림에서 읽어 0.2–0.3%p 안에서 맞춰 봤습니다. 문항별 결과가 없어 짝지음 검정(McNemar)은 불가능합니다.</li>
+<li>공식 코드 부재. 서드파티 레시피로 작은 오픈 모델에서 난이도 구간별 검색·수정을 재현하는 것은 GPU가 필요해 이 저장소의 재현 규칙에 맞지 않고</li>
+</ul>
+</section></body></html>

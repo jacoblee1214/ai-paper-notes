@@ -66,7 +66,7 @@ Qiu et al.(NeurIPS 2025, 최우수 논문상)은 softmax attention의 SDPA 출�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Gated Attention for Large Language Models (arXiv:2505.06708)](analysis/01_paper_analysis.md)
 - [02. 계보, 대안, 이후 연구](analysis/02_prior_work.md)
 - [03. 검산과 통계 (표 재계산)](analysis/03_analysis.md)

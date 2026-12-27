@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 우리가 그린 그래프 네 장) |
+| `report/report_public.html` | 통합 리포트(게시용, 우리가 그린 그래프 네 장) |
 | `analysis/01_paper_analysis.md` | 방법, 단계, 실험, 한계, 판 비교 |
 | `analysis/02_prior_work.md` | 계보와 자료 표 |
 | `analysis/03_analysis.md` | 토큰·파라미터·FLOPs 산술, 표 1 통계, 마스크 절제, 해상도, README 대조, π0 연결 |

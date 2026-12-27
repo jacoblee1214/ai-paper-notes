@@ -52,7 +52,7 @@ SWE-agent(Yang et al., NeurIPS 2024)는 "에이전트가 쓰는 인터페이스�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: SWE-agent (arXiv:2405.15793v3)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구: SWE-agent](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검정](analysis/03_analysis.md)

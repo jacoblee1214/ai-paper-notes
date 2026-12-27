@@ -1,0 +1,1675 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SD3 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SD3 (arXiv:2403.03206) 분석 리포트</h1>
+<p class="meta">Scaling Rectified Flow Transformers for High-Resolution Image Synthesis (Esser 외, Stability AI) · arXiv v1 (2024-03-05, 하나뿐) · ICML 2024 구두·최우수 논문상 (PMLR 235:12606–12633, icml.cc awards_detail) · 공식 코드는 추론 전용(sd3.5, MIT) · 분석일 2026-11-28 · 논문 라이선스: arXiv 비독점 배포 라이선스(CC 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>통합 손실 식은 맞고 w_t 표기에는 상수 배가 있습니다.</strong> 식 (10)–(13)은 1e-15로 일치하고 w^RF = t/(1−t)는 정확합니다. 코사인(ε, v)과 EDM의 표기는 정확한 w에 1/π, 2/π, 8을 곱한 값이며 v/ε 가중비는 표기가 정확한 값의 절반입니다. 최적해는 불변입니다 (<code>03</code> §1.1–1.2).</li>
+<li><strong>시간 분포의 성질을 확인했습니다.</strong> logit-normal(0,1)은 질량의 60%를 [0.3, 0.7]에 둡니다. mode의 유효 범위는 정확히 −1 ≤ s ≤ 2/(π−2) = 1.7519이고, 논문의 s=1.75는 그 끝점이라 π(0.5) ≈ 904, 질량의 45%가 |t−0.5|&lt;0.05에 몰립니다 (<code>03</code> §1.3).</li>
+<li><strong>&quot;가운데에 질량을 모으면 좋다&quot;는 순위를 단독으로 설명하지 못합니다.</strong> 모든 정식화를 같은 RF 시간 밀도로 환산하면 가운데 질량이 가장 큰 edm(0,0.6)은 5.63위, 같은 쪽으로 치우친 edm(−1.2,1.2)와 eps/linear는 15.58위와 2.88위입니다 (<code>03</code> §1.4).</li>
+<li><strong>식 (23) 이동은 상수 이미지(복제 픽셀) 토이에서 정확하고, 멱법칙 스펙트럼에서는 √(m/n)가 상한입니다.</strong> 256²→1024²에서 이동비는 β=2일 때 2.0, β=2.5일 때 3.04, 상수 이미지는 4입니다. 논문이 고른 α=3은 그 사이입니다 (<code>03</code> §3).</li>
+<li><strong>정확한 속도장 + 오일러 토이에서 최적 이동 ∝ √r(대칭에서 정확)이고 기준 해상도에서는 이동이 해롭습니다.</strong> 이동하지 않은 균일 격자는 r=16에서 최적의 1.6배, r=64에서 2.7배 오차이고, α=3과 4는 1% 차이입니다 (<code>03</code> §3.4).</li>
+<li><strong>표 1은 24조합 구조가 맞고 상위권 격차는 노이즈와 구별되지 않습니다.</strong> 체제별(5, 10·25, 50스텝) 짝 비교의 홀름 p ≥ 0.57이고 방향은 세 체제 모두 일치합니다. 5스텝과 50스텝 순위의 스피어먼 ρ = 0.77 (<code>03</code> §4.1).</li>
+<li><strong>그림 8 점을 읽어 재적합하면 논문의 상관이 재현됩니다.</strong> r = −0.915(−0.920), −0.982, −0.888(−0.898), −0.908. 거듭제곱 b = 0.0203이지만 오프셋은 식별되지 않아 &quot;포화 없음&quot;은 데이터로 단정할 수 없습니다 (<code>03</code> §4.5).</li>
+<li><strong>학습 없는 대리 실험(정확한 장 + 가정한 오차 모형, 학습된 모델 아님).</strong> 줄일 수 없는 손실은 분포마다 1.36(균일)–1.51(mode)로 달라 손실 값을 직접 비교할 수 없고, 표본 배분 오차 모형(오차 ∝ σ_v/√π)에서는 logit-normal만 나쁘고 나머지 넷(균일, mode, CosMap, π0 Beta)은 구별되지 않아 논문 표 1의 순위와 반대이며 가정에 민감합니다. 오차를 넣어도 균일 π에서는 최적 이동 α* ∝ √r이 유지됩니다 (<code>03</code> §5).</li>
+<li><strong>공식 코드에는 학습 코드가 없습니다.</strong> 시간 표본기와 손실은 제3자(diffusers) 구현에서만 읽을 수 있고 기본값이 논문과 다릅니다(x0-MSE 가중 σ², 인덱스 방향). 샘플러 기본도 오일러가 아닌 dpmpp_2m입니다 (<code>04</code> D1–D16).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문 규모의 재현은 불가능합니다.</strong> 필터링한 내부 데이터, 8B 모델 학습, 비공개 학습 코드가 필요합니다.</li>
+<li><strong>이 맥에서 한 것은 학습 없는 해석 검증입니다.</strong> 닫힌 식, 정확한 속도장, 읽어낸 값의 재적합입니다(CPU 수 분, 최대 메모리 666 MB). 학습 토이(실제 학습한 네트워크)와 가중치 다운로드는 승인 대기입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. Scaling Rectified Flow Transformers for High-Resolution Image Synthesis (SD3) 논문 분석</h1>
+<p>분석 판: arXiv v1 (2024-03-05, 다른 판 없음), ICML 2024 구두·최우수 논문상(PMLR 235:12606–12633). 분석일 2026-11-28. 원문 위치는 &quot;§절&quot;, &quot;식 번호&quot;, &quot;표·그림 번호&quot;로 적었습니다.</p>
+<h2>1. 문제와 기여</h2>
+<p>텍스트 → 이미지 latent diffusion을 대규모로 만들 때 (a) 어떤 forward path·손실 가중·시간(timestep) 표본 분포가 좋은지, (b) 텍스트 조건을 어떻게 넣을지, (c) 크기를 키우면 예측 가능하게 좋아지는지를 한 번에 묻습니다. 기여는 셋입니다(§1).</p>
+<ol>
+<li><strong>정식화 비교와 새 시간 표본기.</strong> 61가지 정식화(ε/v-예측 × 선형·코사인, EDM, RF × 균일·logit-normal·mode·CosMap)를 같은 조건에서 비교하고, RF에 logit-normal(0,1) 시간 표본을 쓰면 가장 안정적으로 좋다고 보고합니다(§3.1, §5.1, 표 1).</li>
+<li><strong>MM-DiT.</strong> 텍스트와 이미지 토큰을 각자 다른 가중치(QKV, 출력 사영, MLP, adaLN)로 처리하되 어텐션에서만 한 시퀀스로 합칩니다(§4, 그림 2).</li>
+<li><strong>스케일링.</strong> 깊이 d(은닉 64d, 헤드 d)를 15–38로 키워(최대 8B) 검증 손실이 모델 크기와 학습량에 따라 매끄럽게 줄고, GenEval·T2I-CompBench·사람 선호와 강하게 상관한다고 보입니다(§5.3.3, 그림 8).</li>
+</ol>
+<h2>2. 방법 (식 번호는 논문 그대로)</h2>
+<h3>2.1 시뮬레이션 없는 학습 (§2, 부록 B.1)</h3>
+<ul>
+<li>ODE: dy_t = v_Θ(y_t, t) dt (식 1). forward: z_t = a_t x0 + b_t ε, ε ~ N(0,I) (식 2), 경계 a0=1, b0=0, a1=0, b1=1.</li>
+<li>조건부 속도 u_t(z|ε) = ψ'_t(ψ_t^{-1}(z|ε)|ε) (식 5), 주변 속도 u_t(z) = E_ε u_t(z|ε) p_t(z|ε)/p_t(z) (식 6). 조건부 flow matching L_CFM (식 8)이 L_FM (식 7)과 같은 기울기를 가짐을 부록 B.1이 보입니다(식 26–36).</li>
+<li>SNR λ_t = log(a_t²/b_t²), λ'_t = 2(a'_t/a_t − b'_t/b_t) (식 10 앞)로 쓰면 u_t(z_t|ε) = (a'_t/a_t) z_t − (b_t/2) λ'_t ε (식 10). 이를 ε-예측으로 다시 쓰면 L_CFM = E (b_t λ'_t/2)² ‖ε_Θ − ε‖² (식 11–12), ε_Θ := (−2/(λ'_t b_t))(v_Θ − (a'_t/a_t) z) 입니다.</li>
+<li><strong>통합 목적함수</strong> (식 13 앞, Kingma &amp; Gao 2023): L_w = −½ E_{t~U, ε}[ w_t λ'_t ‖ε_Θ − ε‖² ], L_CFM은 w_t = −½ λ'_t b_t² 입니다.</li>
+</ul>
+<h3>2.2 궤적과 가중 (§3)</h3>
+<table>
+<thead>
+<tr>
+<th>정식화</th>
+<th>forward</th>
+<th>논문의 w_t</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rectified flow</td>
+<td>z_t = (1−t)x0 + tε</td>
+<td>w^RF_t = t/(1−t)</td>
+<td>식 13 뒤 문단</td>
+</tr>
+<tr>
+<td>EDM</td>
+<td>z_t = x0 + b_t ε, λ_t ~ N(−2P_m, (2P_s)²)</td>
+<td>N(λ_t; −2P_m, (2P_s)²)(e^{−λ_t} + 0.5²)</td>
+<td>식 14–16</td>
+</tr>
+<tr>
+<td>Cosine</td>
+<td>z_t = cos(πt/2) x0 + sin(πt/2) ε</td>
+<td>ε-예측: sech(λ_t/2), v-예측: e^{−λ_t/2}</td>
+<td>식 17 뒤</td>
+</tr>
+<tr>
+<td>LDM-Linear</td>
+<td>분산 보존, β_t가 √β 선형 보간(DDPM은 β 선형)</td>
+<td>(식 없음, eps/linear)</td>
+<td>§3</td>
+</tr>
+</tbody>
+</table>
+<h3>2.3 시간 표본기 (§3.1, 부록 B.4)</h3>
+<p>시간 분포를 U(t)에서 π(t)로 바꾸는 것은 w^π_t = t/(1−t) π(t) 로 가중하는 것과 같다고 합니다(식 18). 이유는 &quot;t가 0이나 1 근처면 최적 예측이 각각 p1, p0의 평균이라 쉽고, 가운데가 어렵다&quot;입니다.</p>
+<ul>
+<li><strong>Logit-normal</strong> π_ln(t; m, s) = 1/(s√(2π)) · 1/(t(1−t)) · exp(−(logit(t) − m)²/(2s²)) (식 19). m&gt;0이면 노이즈 쪽, 구현은 u ~ N(m,s)를 시그모이드에 통과.</li>
+<li><strong>Mode sampling with heavy tails</strong>: f_mode(u; s) = 1 − u − s(cos²(πu/2) − 1 + u) (식 20). −1 ≤ s ≤ 2/(π−2) 에서 단조이고 π_mode(t; s) = |d f^{-1}/dt|. s=0은 균일. 끝점에서도 밀도가 양수입니다.</li>
+<li><strong>CosMap</strong>: 코사인 스케줄의 log-SNR과 맞춘 f(u) = 1 − 1/(tan(πu/2)+1) (식 21), π_CosMap(t) = 2/(π − 2πt + 2πt²) (식 22).</li>
+</ul>
+<h3>2.4 텍스트 조건과 MM-DiT (§4, 부록 B.2)</h3>
+<ul>
+<li>잠재: 사전학습 오토인코더(8배 축소, 채널 d=16 선택, 표 3·그림 10). 텍스트: CLIP-L/14와 OpenCLIP bigG/14의 풀링 출력(768+1280 = 2048, c_vec)과 마지막 은닉 상태, T5-XXL 인코더 출력을 합친 시퀀스 c_ctxt ∈ R^{154×4096}.</li>
+<li>블록(그림 2b): 이미지 패치(2×2)와 텍스트를 같은 차원으로 사영해 이어 붙이고, 모달리티마다 별도 가중치를 쓰되 어텐션은 합친 시퀀스에서 합니다. 시간 임베딩과 c_vec은 adaLN 변조(α, β, γ, δ, ε, ζ)로 들어갑니다.</li>
+<li>크기: 깊이 d, 은닉 64·d, MLP 4·64·d, 헤드 d (§4).</li>
+</ul>
+<h3>2.5 대규모 학습 요령 (§5.3)</h3>
+<ul>
+<li><strong>QK 정규화</strong>: 고해상도·bf16에서 어텐션 로짓이 커져 발산하므로 두 스트림의 Q, K에 학습 스케일이 있는 RMSNorm (그림 5; 마지막 5블록에서 가장 두드러짐), AdamW ε=1e-15.</li>
+<li><strong>다중 종횡비</strong>: 256² 사전학습 뒤 버킷 샘플링으로 고해상도·여러 종횡비 미세조정, 위치 격자를 확장+보간.</li>
+<li><strong>해상도 의존 시간 이동 (§5.3.2, 식 23–25)</strong>: &quot;모든 픽셀이 같은 값 c인 상수 이미지&quot; 가정에서 z_t의 n개 관측으로 c를 복원하는 오차의 표준편차가 σ(t,n) = (t/(1−t)) √(1/n)이므로, σ(t_n, n) = σ(t_m, m)을 풀어 t_m = (√(m/n) t_n)/(1 + (√(m/n) − 1) t_n) (식 23), log-SNR 이동 λ_{t_m} = λ_{t_n} − log(m/n) (식 25). 이동값 α = √(m/n)를 1024² 모델에 적용한 사람 선호 연구에서 1.5 이상이 좋고 그 이상은 차이가 작아 <strong>α = 3.0을 학습과 샘플링에 모두 사용</strong>합니다(그림 6).</li>
+<li><strong>합성 캡션</strong>: CogVLM으로 만든 캡션과 원 캡션 50:50 (표 4, d=15, 250k step).</li>
+<li><strong>사전 계산</strong>: 오토인코더·텍스트 인코더 출력을 미리 저장(부록 E.1, 표 7), 중복 제거(SSCD, 군집 16,000)(부록 E.2).</li>
+<li><strong>DPO</strong>: LoRA rank 128, 2B 4k·8B 2k iteration, Parti 128 캡션으로 사람 평가(부록 C).</li>
+</ul>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>설정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>61개 정식화 중 rf/lognorm(0,1)이 평균 순위 1.54로 가장 일관되게 좋음</td>
+<td>표 1, §5.1.1</td>
+<td>ImageNet·CC12M × EMA 유무 × 샘플러 6설정 = 24 조합, CLIP·FID의 비지배 정렬(non-dominated sorting) 순위 평균</td>
+</tr>
+<tr>
+<td>rf/lognorm(0.5,0.6)은 50스텝 1위(1.00), 5스텝에서는 8.50</td>
+<td>표 1</td>
+<td>같은 표의 5·50스텝 열</td>
+</tr>
+<tr>
+<td>지표별 최고는 다르고 lognorm(0,1)은 세 번째 안팎에 고르게 위치</td>
+<td>표 2</td>
+<td>25스텝, 두 데이터셋</td>
+</tr>
+<tr>
+<td>RF는 샘플링 스텝을 줄여도 덜 나빠짐</td>
+<td>그림 3</td>
+<td>50 → 5스텝 FID</td>
+</tr>
+<tr>
+<td>16채널 오토인코더가 재구성(FID 1.06)과 스케일링에서 우수</td>
+<td>표 3, 그림 10</td>
+<td>f=8, 채널 4/8/16</td>
+</tr>
+<tr>
+<td>합성 캡션 50%가 GenEval 43.27 → 49.78</td>
+<td>표 4</td>
+<td>d=15 두 모델</td>
+</tr>
+<tr>
+<td>MM-DiT &gt; CrossDiT &gt; UViT &gt; DiT</td>
+<td>그림 4</td>
+<td>CC12M, 검증 손실·CLIP·FID</td>
+</tr>
+<tr>
+<td>QK 정규화가 로짓 성장 발산을 막음</td>
+<td>그림 5</td>
+<td>2B (d=24), 마지막 5블록 평균</td>
+</tr>
+<tr>
+<td>시간 이동 α&gt;1.5가 사람 선호 높음, α=3 채택</td>
+<td>그림 6</td>
+<td>1024² 모델</td>
+</tr>
+<tr>
+<td>8B(d=38)이 SDXL·DALL-E 3 등보다 GenEval·사람 평가 우수</td>
+<td>표 5, 그림 7</td>
+<td>GenEval 0.74(1024², DPO) 대 DALL-E 3 0.67, Parti prompts</td>
+</tr>
+<tr>
+<td>큰 모델은 적은 스텝에서 덜 열화(5/50스텝 CLIP 하락 4.30% → 2.71%)</td>
+<td>표 6</td>
+<td>d=15/30/38, 고정 시드, 경로 길이 191 → 186</td>
+</tr>
+<tr>
+<td>검증 손실이 모델 크기·스텝에 따라 매끄럽게 감소, 평가 지표와 r = −0.90 ~ −0.98</td>
+<td>그림 8, §5.3.3</td>
+<td>500k step, 배치 4096, 256², 50k step마다 COCO 검증 손실</td>
+</tr>
+<tr>
+<td>T5를 빼도 대부분 유지, 긴 글자 렌더링에서 손실</td>
+<td>그림 9, 그림 7</td>
+<td>T5 제거 시 승률 50/46/38%</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계</h2>
+<p>논문이 인정하거나 읽으면 드러나는 한계입니다. 우리 재계산 결과는 <code>03</code>과 <code>04</code>에 있습니다.</p>
+<ul>
+<li>표 1은 정식화마다 <strong>학습 1회</strong>이고 시드가 없습니다. 순위 차이에 불확실성 구간이 없습니다. 비교는 d가 작은 모델·낮은 해상도(ImageNet, CC12M, 25스텝 중심)에서 하고, 결론은 8B·1024²로 옮깁니다.</li>
+<li>시간 이동 식은 <strong>상수 이미지 가정</strong>에서 유도했고 논문 스스로 &quot;현실적이지 않다&quot;고 적습니다(§5.3.2). 유도된 값 √(m/n)가 아니라 사람 선호 연구로 α=3을 골랐습니다.</li>
+<li>스케일링 결론(&quot;포화 없음&quot;)은 5개 크기, 500k 스텝, 시각적 판단입니다. 맞춤 함수형과 불확실성이 없습니다.</li>
+<li>검증 손실과 평가 지표의 상관은 점이 모델 5개의 체크포인트들이라 독립 표본이 아닙니다.</li>
+<li>데이터(필터링한 내부 데이터), 사전 필터링 기준, 8B 학습 코드와 하이퍼파라미터는 공개되지 않았습니다. 공개 코드는 추론용입니다(<code>04</code>).</li>
+<li>&quot;실험 데이터, 코드, 모델 가중치를 공개할 것&quot;(초록)이라 했으나 실험 데이터(표 1의 61개 정식화 결과 전체, 그림 8의 원 수치)는 논문에 없습니다.</li>
+</ul>
+<h2>5. 학회와 라이선스 메모</h2>
+<ul>
+<li><strong>학회:</strong> ICML 2024 구두·최우수 논문상. PMLR v235 <code>esser24a</code>(Proceedings of the 41st ICML, PMLR 235:12606–12633, 2024-07-08)와 icml.cc/virtual/2024/awards_detail(Best Paper 목록, 구두 세션 항목)에서 확인(2026-11-28). 웹 검색 0회.</li>
+<li><strong>라이선스:</strong> arXiv abs 페이지의 라이선스는 arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0/</code>)이고 CC가 아닙니다. 논문 그림은 공개본에 넣지 않습니다(README).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 구성 요소의 출처, 관련 자료</h1>
+<h2>1. 계보 (이 논문이 어디에 서 있나)</h2>
+<pre><code>Sohl-Dickstein 2015 · DDPM (Ho 2020) · score SDE (Song 2020) ──┐
+LDM (Rombach 2022, 잠재 공간 diffusion, ε/linear)               │
+EDM (Karras 2022, F-예측, lognormal σ, 가중 통일)               ├─→ 통합 손실 L_w (Kingma &amp; Gao 2023)
+Flow matching (Lipman 2023) · Rectified flow (Liu 2022)         │      │
+  · Stochastic interpolants (Albergo &amp; Vanden-Eijnden 2022)   ──┘      ▼
+                                                              이 논문: RF + 시간 표본기 π(t) 비교(61개)
+DiT (Peebles &amp; Xie 2023) · PixArt-α(CrossDiT) · UViT (simple diffusion, Hoogeboom 2023)
+        └──→ MM-DiT (모달리티별 가중치, 어텐션에서만 결합)
+simple diffusion (Hoogeboom 2023): 해상도에 따른 log-SNR 이동 ──→ 식 (23)–(25)
+ViT-22B류 QK-norm (Dehghani 2023, Wortsman 2023) ──→ 그림 5
+</code></pre>
+<ul>
+<li><strong>통합 손실의 의미.</strong> 이 논문이 새로 만든 식은 거의 없습니다. 식 (13)은 Kingma &amp; Gao의 가중 ELBO 틀이고, 기여는 &quot;RF 손실 = 어떤 w_t이고 π(t)를 바꾸면 w가 어떻게 바뀌는가&quot;(식 18)와 그 대규모 비교입니다. 우리 검산(<code>03</code> §1)은 이 식들이 맞고 (상수 배 제외) 논문이 쓴 w_t가 정확히 어떤 상수 배인지 보였습니다.</li>
+<li><strong>시간 이동의 선행.</strong> 논문이 직접 &quot;similar to (Hoogeboom et al., 2023)&quot;라고 적은 로그 SNR 이동(식 25)입니다. 우리 <code>03</code> §3에서 이 이동이 어떤 가정에서 정확하고 어디서 어긋나는지 보였습니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문의 변경</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>잠재 공간 이미지 diffusion</td>
+<td>LDM (Rombach 2022)</td>
+<td>채널 16, 정규화 상수는 본문에 없음(<code>04</code> D9)</td>
+</tr>
+<tr>
+<td>텍스트 조건: 고정 사전학습 인코더 3개</td>
+<td>Imagen·eDiff-I (T5), SDXL (CLIP 2개)</td>
+<td>세 개를 모두 쓰고 인코더마다 46.4% 독립 드롭아웃</td>
+</tr>
+<tr>
+<td>변조(adaLN)와 패치 토큰</td>
+<td>DiT</td>
+<td>시간과 c_vec(풀링 텍스트)을 합쳐 변조</td>
+</tr>
+<tr>
+<td>텍스트-이미지 결합</td>
+<td>DiT의 단일 가중치 연결, PixArt의 교차 어텐션</td>
+<td><strong>모달리티별 가중치 + 합친 어텐션</strong> (MM-DiT)</td>
+</tr>
+<tr>
+<td>선형 보간 forward와 속도 회귀</td>
+<td>RF·FM·SI</td>
+<td>시간 분포 π(t) 설계</td>
+</tr>
+<tr>
+<td>로짓정규 시간 분포</td>
+<td>Atchison &amp; Shen 1980</td>
+<td>RF 학습에 도입, (m,s) 격자 탐색</td>
+</tr>
+<tr>
+<td>해상도별 시간 이동</td>
+<td>simple diffusion</td>
+<td>상수 이미지 가정으로 재유도, 학습·샘플링 모두 적용</td>
+</tr>
+<tr>
+<td>QK 정규화</td>
+<td>ViT 학습 안정화 문헌</td>
+<td>두 스트림 모두, RMSNorm</td>
+</tr>
+<tr>
+<td>합성 캡션</td>
+<td>DALL-E 3</td>
+<td>CogVLM으로 50:50</td>
+</tr>
+<tr>
+<td>DPO</td>
+<td>Diffusion-DPO (Wallace 2023)</td>
+<td>LoRA rank 128</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>GenEval, T2I-CompBench, Parti prompts 사람 평가, CLIP score, CLIP 특징 FID</td>
+<td>정식화 순위는 비지배 정렬</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 후속</h2>
+<ul>
+<li><strong>SiT (Ma 2024).</strong> 클래스 조건 ImageNet에서 flow 정식화를 비교한 선행 연구(논문 §1이 인용). 이 논문은 이를 텍스트 조건·대규모로 넓혔습니다.</li>
+<li><strong>EDM 계열(Karras 2022).</strong> 표 1에서 최하위 군(edm(−1.2,1.2)가 15.58). 우리 환산(<code>03</code> §1.4)에서 edm(−1.2,1.2)는 t ≈ 0.07(데이터 쪽)에 몰린 밀도에 해당하지만, 같은 쪽으로 치우친 eps/linear는 6위라 치우침만으로 순위를 설명하지 못합니다.</li>
+<li><strong>후속(이 폴더에서 정적으로 확인한 것).</strong> SD3.5(추론 참조 코드, <code>04</code>), Hugging Face diffusers의 SD3 학습 스크립트(로짓정규·mode·CosMap 구현과 <code>FlowMatchEulerDiscreteScheduler</code>의 정적 shift, 해상도 따라 이동하는 <code>use_dynamic_shifting</code> 옵션)(<code>04</code> D11–D14).</li>
+<li><strong>1-step·평균 속도 계열.</strong> MeanFlow(<code>../meanflow/</code>)는 이 논문의 &quot;큰 모델일수록 적은 스텝에서 덜 열화&quot;(표 6)와 대비됩니다.</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>meanflow/</code></td>
+<td>속도장 학습의 한 스텝 생성 쪽. 이 논문의 RF 손실이 출발점</td>
+</tr>
+<tr>
+<td><code>ddpm/</code>, <code>score_sde/</code>, <code>ddim/</code></td>
+<td>ε-예측·v-예측·확률 흐름 ODE의 원 논문. <code>03</code> §1의 변환식(ε ↔ v ↔ velocity)이 가리키는 쪽</td>
+</tr>
+<tr>
+<td><code>classifier_free_guidance/</code></td>
+<td>이 논문이 쓰는 안내 방식(텍스트 인코더별 드롭아웃 46.4%)의 원 논문</td>
+</tr>
+<tr>
+<td><code>../transfusion/</code></td>
+<td>한 Transformer에서 텍스트 AR + 이미지 diffusion. 이미지 쪽 손실은 ε-예측·코사인, 텍스트-이미지 가중치 공유. SD3는 모달리티별 가중치를 쓰는 쪽이라 Transfusion의 &quot;공유 가중치&quot; 가설과 직접 대비됨</td>
+</tr>
+<tr>
+<td><code>../flashattention/</code></td>
+<td>MM-DiT의 합친 어텐션 길이는 이미지 토큰 + 154(텍스트) 토큰, 고해상도에서 이미지 토큰이 지배</td>
+</tr>
+</tbody>
+</table>
+<p>그 밖에 <code>streamingllm/</code>, <code>pagedattention/</code>, <code>speculative_decoding/</code>, <code>gptq/</code>, <code>awq/</code>는 LLM 추론 쪽이라 직접 관련이 없습니다(큰 모델일수록 적은 스텝에서 덜 열화한다는 표 6은 &quot;스텝 수 vs 품질&quot;로 speculative decoding의 &quot;스텝 수 vs 정확도&quot;와 비슷한 축의 이야기일 뿐입니다).</p>
+<h2>5. GitHub·자료 표 (조회 2026-11-28, <code>gh api</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>용도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>github.com/Stability-AI/sd3.5</td>
+<td>MIT(코드), 가중치는 별도</td>
+<td>1,545</td>
+<td>2025-01-08</td>
+<td>추론 전용 참조 구현. <code>repo/</code>에 얕게 clone(HEAD <code>8565799a3b41</code>), 정적 읽기만</td>
+</tr>
+<tr>
+<td>github.com/Stability-AI/generative-models</td>
+<td>MIT</td>
+<td>27,349</td>
+<td>2025-12-16</td>
+<td>SDXL·SVD 계열 저장소(88 MB, clone하지 않음)</td>
+</tr>
+<tr>
+<td>github.com/huggingface/diffusers</td>
+<td>Apache-2.0</td>
+<td>34,985</td>
+<td>2026-11-28</td>
+<td><code>training_utils.py</code>, <code>train_dreambooth_lora_sd3.py</code>, <code>scheduling_flow_match_euler_discrete.py</code>를 <code>gh api</code>로 읽음(clone 없음, main <code>509b7658</code>)</td>
+</tr>
+<tr>
+<td>proceedings.mlr.press/v235/esser24a.html</td>
+<td>—</td>
+<td>—</td>
+<td>2024-07-08</td>
+<td>공식 판본</td>
+</tr>
+<tr>
+<td>논문 학습 코드·데이터·가중치</td>
+<td>해당 없음</td>
+<td>—</td>
+<td>—</td>
+<td>논문이 공개를 약속했으나 학습 코드는 확인하지 못함</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 식 유도 검산, 해석 토이, 표·그림 재계산</h1>
+<p>모든 계산은 CPU에서 numpy·scipy로 했고 <strong>학습은 하지 않았습니다</strong>(정확한 속도장, 닫힌 식, 읽어낸 값만 사용). 스크립트는 <code>analysis/*.py</code>, 결과는 <code>analysis/*_results.json</code>입니다. 난수는 <code>numpy.random.default_rng(0)</code>입니다. 실행 중 최대 메모리는 666 MB(그림 8 점 읽기), 나머지는 11–322 MB였습니다. §5의 <code>gmm_time_dist.py</code>는 약 2분, 최대 메모리 약 240 MB입니다(BLAS 스레드를 1개로 제한해야 빠릅니다).</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>하는 일</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>loss_weighting.py</code></td>
+<td>식 (10)–(18), (19)–(22) 수치 검산, 모든 정식화를 같은 RF 시간 밀도로 환산</td>
+<td><code>loss_weighting_results.json</code></td>
+</tr>
+<tr>
+<td><code>gmm_toy.py</code></td>
+<td>가우시안 혼합의 정확한 속도장: 손실 바닥, 전이 구간, 오일러 오차</td>
+<td><code>toy_results.json</code></td>
+</tr>
+<tr>
+<td><code>gmm_time_dist.py</code></td>
+<td>같은 정확한 장 + <strong>가정한 오차 모형</strong>: 시간 분포별 조건부 분산, 오차 민감도, 표본 배분 오차, 최적 이동 α (학습 없음, §5)</td>
+<td><code>gmm_time_dist_results.json</code></td>
+</tr>
+<tr>
+<td><code>spectrum_shift.py</code></td>
+<td>멱법칙 스펙트럼에서 식 (23)의 이동비</td>
+<td><code>spectrum_shift_results.json</code></td>
+</tr>
+<tr>
+<td><code>table_checks.py</code></td>
+<td>표 1, 2, 4, 5 재계산, 파라미터 수</td>
+<td><code>table_checks_results.json</code></td>
+</tr>
+<tr>
+<td><code>fig8_digitize.py</code>, <code>scaling_refit.py</code></td>
+<td>그림 8 점 읽기, 거듭제곱 재적합, 상관</td>
+<td><code>fig8_points.json</code>, <code>scaling_refit_results.json</code></td>
+</tr>
+<tr>
+<td><code>code_checks.py</code></td>
+<td>참조 코드의 시그마 스케줄 산술</td>
+<td><code>code_checks_results.json</code></td>
+</tr>
+<tr>
+<td><code>plot_figures.py</code></td>
+<td>그래프 일곱 장</td>
+<td><code>report/figures/own_*.png</code></td>
+</tr>
+</tbody>
+</table>
+<h2>1. 통합 손실과 시간 표본기 (§2–3.1)</h2>
+<h3>1.1 식 (10)–(13)의 항등식</h3>
+<p>무작위 텐서(차원 7, 200개 시각)에서 RF와 코사인 스케줄에 대해 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>RF</th>
+<th>코사인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (10)(u = (a'/a)z − (b/2)λ'ε)의 최대 절대 오차</td>
+<td>8.0e-15</td>
+<td>1.0e-14</td>
+</tr>
+<tr>
+<td>식 (12)(‖v_Θ − u‖² = (bλ'/2)²‖ε_Θ − ε‖²)의 상대 오차</td>
+<td>3.7e-15</td>
+<td>2.2e-15</td>
+</tr>
+<tr>
+<td>식 (13), w_t = −½λ'b²일 때 −½ w λ' ‖·‖² 와의 상대 오차</td>
+<td>3.4e-15</td>
+<td>2.3e-15</td>
+</tr>
+</tbody>
+</table>
+<p>즉 식 (10)–(13)과 &quot;L_CFM ↔ w_t = −½λ'_t b_t²&quot;는 성립합니다. 식 (12)의 계수 (−b_tλ'_t/2)²가 −½ w_t λ'_t = ¼λ'²b²와 같다는 뜻입니다.</p>
+<h3>1.2 논문이 적은 w_t는 정확히 어떤 상수 배인가</h3>
+<p>식 (13)에서 w_t는 &quot;dλ 당 가중의 2배&quot;입니다(t가 균일하면 L = ½∫w(λ)‖ε_Θ − ε‖²dλ). ε-오차에 시간당 c(t)의 가중을 주는 목적함수는 w = 2c/|λ'| 입니다. 이 규약으로 논문의 w_t를 정확히 도출해 비교했습니다(<code>loss_weighting.py</code> B).</p>
+<table>
+<thead>
+<tr>
+<th>정식화</th>
+<th>정확한 w (우리 도출)</th>
+<th>논문 표기</th>
+<th>정확/표기 비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RF (속도 MSE)</td>
+<td>c = 1/(1−t)² → w = t/(1−t)</td>
+<td>t/(1−t)</td>
+<td><strong>1</strong> (상대 편차 4e-16)</td>
+</tr>
+<tr>
+<td>코사인 + ε-예측</td>
+<td>c = 1 → w = sin(πt)/π</td>
+<td>sech(λ/2) = sin(πt)</td>
+<td><strong>1/π</strong></td>
+</tr>
+<tr>
+<td>코사인 + v-예측 (v̂ − v = (ε̂ − ε)/a_t)</td>
+<td>c = 1/a_t² → w = (2/π)·tan(πt/2)</td>
+<td>e^{−λ/2} = tan(πt/2)</td>
+<td><strong>2/π</strong></td>
+</tr>
+<tr>
+<td>EDM (F-예측, σ_data=0.5)</td>
+<td>c = (σ²+σ_d²)/σ_d², abs(λ') = 1/N(λ) → w = 8N(λ)(e^{−λ}+0.25)</td>
+<td>N(λ)(e^{−λ} + 0.5²)</td>
+<td><strong>8</strong> (세 설정 모두)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>최적해는 시간 가중의 상수 배에 불변이라 학습 결과에는 영향이 없습니다. 그러나 <strong>정식화 사이의 가중을 숫자로 비교할 때는 상수가 다릅니다.</strong> 특히 코사인의 ε-예측과 v-예측은 논문 표기의 비가 정확한 비의 절반입니다(정확한 v/ε 가중비 1/a_t² = 1 + e^{−λ}, 표기 비 e^{−λ/2}/sech(λ/2) = (1 + e^{−λ})/2, 비율 2.0). v-손실에 ½을 두는 관례를 쓰면 설명되나 논문은 적지 않았습니다.</li>
+<li>LDM-Linear는 논문에 w_t가 없습니다. 우리는 LDM의 공개 구성값(β: 0.00085 → 0.012의 √ 선형, T=1000, <strong>논문에 없는 값을 가정</strong>)으로 λ를 계산해 ε-예측의 w = 2/|λ'|를 썼습니다. SNR 범위는 λ ∈ [−5.36, 7.07]이라 t=0, 1 끝점까지 닿지 않습니다.</li>
+</ul>
+<h3>1.3 시간 분포 π(t) (식 19–22)</h3>
+<table>
+<thead>
+<tr>
+<th>분포</th>
+<th>정규화</th>
+<th>위치</th>
+<th>질량 [0,.1],[.1,.3],[.3,.7],[.7,.9],[.9,1]</th>
+<th>표본 검정(KS)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>균일</td>
+<td>1</td>
+<td>—</td>
+<td>.100 .200 .400 .200 .100</td>
+<td>—</td>
+</tr>
+<tr>
+<td>logit-normal(0,1)</td>
+<td>1.000000</td>
+<td>최빈값 t=0.5, 평균 0.5</td>
+<td>.014 .184 <strong>.603</strong> .184 .014</td>
+<td>p = 0.48</td>
+</tr>
+<tr>
+<td>logit-normal(−0.5,1)</td>
+<td>1.000</td>
+<td>최빈값 0.282</td>
+<td>.045 .319 .547 .085 .003</td>
+<td>p = 0.76</td>
+</tr>
+<tr>
+<td>logit-normal(0.5,1)</td>
+<td>1.000</td>
+<td>최빈값 0.718</td>
+<td>.003 .085 .547 .319 .045</td>
+<td>p = 0.42</td>
+</tr>
+<tr>
+<td>logit-normal(0.5,0.6)</td>
+<td>1.000</td>
+<td>최빈값 0.647</td>
+<td>.000 .012 .706 .279 .002</td>
+<td>p = 0.56</td>
+</tr>
+<tr>
+<td>logit-normal(1,0.6)</td>
+<td>1.000</td>
+<td>최빈값 0.767</td>
+<td>.000 .001 .399 .577 .023</td>
+<td>p = 0.49</td>
+</tr>
+<tr>
+<td>mode(1.29)</td>
+<td>1.000</td>
+<td>π(0.5) = 3.79, π(0) = 0.437</td>
+<td>.047 .124 .659 .124 .047</td>
+<td>p = 0.39</td>
+</tr>
+<tr>
+<td>mode(1.75)</td>
+<td>1.000</td>
+<td><strong>π(0.5) = 904</strong>, π(0) = 0.364</td>
+<td>.039 .100 .722 .100 .039</td>
+<td>p = 0.69</td>
+</tr>
+<tr>
+<td>CosMap</td>
+<td>1.000</td>
+<td>π(0.5) = 1.273, π(0) = 0.637</td>
+<td>.070 .187 .484 .187 .070</td>
+<td>p = 0.63</td>
+</tr>
+<tr>
+<td>π0 Beta(1.5,1) (t = 1−τ, s = 0.999)</td>
+<td>1.000</td>
+<td>π(0.5) = 1.061, π(0.1) = 0.473, π(1) = 1.502, 평균 0.600</td>
+<td>.031 .133 .422 .268 .146</td>
+<td>p = 0.13</td>
+</tr>
+<tr>
+<td>AgenticWAM 영상 (0.999·Beta(7,1), 이동 5)</td>
+<td>1.000</td>
+<td>질량 95.4%가 t &gt; 0.9, 중앙값 0.979</td>
+<td>.000 .000 .000 .045 .954</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>정규화와 최빈값.</strong> logit-normal은 s=1, m=0에서 t=0.5가 최빈값이고 m의 부호는 논문대로 m&gt;0이 노이즈 쪽(t 큰 쪽)입니다. 질량의 60.3%가 t ∈ [0.3, 0.7]입니다. 균일은 40%입니다.</li>
+<li><strong>mode의 유효 범위는 정확히 −1 ≤ s ≤ 2/(π−2) = 1.7519.</strong> f'(u) = −1 − s(1 − (π/2)sin πu)가 모든 u에서 ≤ 0이어야 하고, 최악은 u=½(s&gt;0)와 u=0,1(s&lt;0)입니다. 수치로 s = −1.2, 1.76, 2.0에서 단조가 깨짐을 확인했고(최대 f' = 0.20, 0.0046, 0.14), s = −1.0과 1.7519에서는 최대 f'가 정확히 0입니다.</li>
+<li><strong>논문의 s=1.75는 범위의 거의 끝점입니다.</strong> 이때 f'(½) = −0.0011이라 π(0.5) ≈ 904이고, 질량의 <strong>44.9%가 |t − 0.5| &lt; 0.05</strong>에 몰립니다(s=1.29는 29.7%). 밀도는 끝점에서 양수(1/(1+s) = 0.364)지만 &quot;heavy tails&quot;보다는 가운데 첨봉에 가깝습니다. s = −1(범위 아래 끝)은 t=1에서 π가 무한대입니다(적분은 유한). 이 범위는 논문이 §3.1에 쓴 문장과 같습니다.</li>
+<li><strong>CosMap.</strong> 식 (21)의 t = f(u)는 코사인 스케줄의 log-SNR을 맞춥니다(최대 절대 불일치 2.2e-12, <code>max_abs_logsnr_mismatch</code>). 식 (22)의 밀도는 du/dt를 직접 미분한 것과 일치하고 KS로 표본이 맞습니다.</li>
+</ul>
+<h3>1.4 모든 정식화를 &quot;같은 RF 시간 밀도&quot;로 환산</h3>
+<p>식 (18)을 거꾸로 쓰면, 어떤 정식화든 dλ 당 가중 w(λ)가 있을 때 같은 속도 MSE를 균일이 아닌 시간 밀도 π_eff(t) = w(1−t)/t (정규화)로 샘플한 것과 같습니다(<code>own_densities.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>정식화</th>
+<th>환산 밀도의 중앙값 t</th>
+<th>최빈값 t</th>
+<th>질량 [0.3, 0.7]</th>
+<th>표 1 평균 순위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rf (균일)</td>
+<td>0.50</td>
+<td>—</td>
+<td>0.400</td>
+<td>5.67</td>
+</tr>
+<tr>
+<td>rf/lognorm(0,1)</td>
+<td>0.50</td>
+<td>0.50</td>
+<td><strong>0.602</strong></td>
+<td><strong>1.54</strong></td>
+</tr>
+<tr>
+<td>rf/lognorm(0.5,0.6)</td>
+<td>0.62</td>
+<td>0.65</td>
+<td>0.704</td>
+<td>2.71</td>
+</tr>
+<tr>
+<td>rf/mode(1.29)</td>
+<td>0.50</td>
+<td>0.50</td>
+<td>0.659</td>
+<td>2.75</td>
+</tr>
+<tr>
+<td>rf/cosmap</td>
+<td>0.50</td>
+<td>0.50</td>
+<td>0.484</td>
+<td>4.13</td>
+</tr>
+<tr>
+<td>rf/π0 Beta(1.5,1)</td>
+<td>0.63</td>
+<td>1(끝점)</td>
+<td>0.421</td>
+<td>표에 없음</td>
+</tr>
+<tr>
+<td>eps/linear</td>
+<td><strong>0.35</strong></td>
+<td>0.28</td>
+<td>0.538</td>
+<td>2.88</td>
+</tr>
+<tr>
+<td>v/cos</td>
+<td>0.50</td>
+<td>~0</td>
+<td>0.400</td>
+<td>9.17</td>
+</tr>
+<tr>
+<td>edm(0, 0.6)</td>
+<td>0.55</td>
+<td>0.57</td>
+<td>0.814</td>
+<td>5.63</td>
+</tr>
+<tr>
+<td>edm(−1.2, 1.2)</td>
+<td><strong>0.30</strong></td>
+<td>0.07</td>
+<td>0.390</td>
+<td>15.58</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>관찰.</strong> 가운데 질량 [0.3, 0.7]의 순서가 표 1 순서와 일치하지 않습니다. edm(0, 0.6)은 가운데 질량이 0.81로 가장 큰데 순위는 5.63이고, rf/lognorm(0.5,0.6)은 0.70인데 5스텝에서 8.5위입니다. 또 edm(−1.2,1.2)와 eps/linear는 둘 다 중앙값이 t&lt;0.5(데이터 쪽)로 환산되는데 순위는 최하위와 6위입니다. <strong>&quot;가운데에 질량을 모으면 좋다&quot;는 논문의 설명은 순위를 단독으로 설명하지 못합니다</strong>(σ_data 상수, 꼬리, 스텝 수 의존이 같이 작용).</li>
+<li>eps/linear의 환산 밀도는 t &lt; 0.029와 t &gt; 0.935에서 0입니다(이산 스케줄의 SNR 범위 한계). 이 환산은 가정한 β 값에 의존합니다.</li>
+</ul>
+<p><strong>로봇 flow 정책의 시간 분포 (π0 Beta 환산과 다른 정책).</strong> 위 환산 틀(t = 0 데이터, t = 1 노이즈)로 옮긴 값입니다. 시간 규약은 원문 근거로 확인했습니다.</p>
+<ul>
+<li>π0의 Beta: 논문(부록 B)은 τ = 0이 노이즈, τ = 1이 데이터이고 p(τ) = Beta((s−τ)/s; 1.5, 1), s = 0.999를 씁니다. 공개 코드(<code>pi0.py</code> 197행)는 t = 0.999x + 0.001, x ~ Beta(1.5, 1)이고 t = 1이 노이즈입니다. x = (s−τ)/s이므로 t = 1−τ이고 두 표기는 같은 분포입니다(두 표기의 일치는 이전 분석에서 표본 20만 개 KS 검정으로 확인, 통계량 0.0019, p = 0.47). 이 문서는 SD3 규약 t = 1−τ로 씁니다. 밀도는 π(t) = 1.5·√((t − 0.001)/0.999)/0.999 (0.001 ≤ t ≤ 1)로 <strong>노이즈 쪽(t가 큰 쪽)에 치우칩니다.</strong> 질량은 [0,.1] .031, [.1,.3] .133, [.3,.7] .422, [.7,.9] .268, [.9,1] .146이고 균일(.1 .2 .4 .2 .1)이나 logit-normal(0,1)(.014 .184 .603 .184 .014)과 다릅니다. 가운데 질량 0.42는 균일(0.40)과 같고, 중앙값 0.63, t &lt; 0.1 질량 0.031(균일 0.10)입니다. 즉 &quot;데이터 쪽을 덜 보는&quot; 분포이고 가운데를 모으는 logit-normal과 반대 방향의 선택입니다(<code>03</code> §5에서 정확한 장 위의 대리 결과를 봄).</li>
+<li>같은 분포를 쓰는 정책: π0.5(부록 E, 코드 같음), SmolVLA(<code>sample_time_beta(1.5, 1.0, 0.999, 0.001)</code>), GR00T N1.7(설정 Beta(1.5, 1), s = 0.999), GazeVLA·μ0-WM(코드). 논문에는 다른 분포(균일)를 적었으나 코드가 Beta인 경우도 있습니다(GazeVLA).</li>
+<li>다른 분포: AgenticWAM의 영상 사전학습은 u = 0.999·Beta(7,1)에 이동 5를 적용한 σ = 5u/(1+4u)로, 질량 95.4%가 σ &gt; 0.9, 중앙값 σ = 0.979입니다(몬테카를로 40만 개, 공식 코드 주석의 &quot;약 95%&quot;와 일치). 같은 환산 틀로 쓰면 가운데 질량이 0.0003이어서 사실상 노이즈 구간만 봅니다.</li>
+<li>확인하지 못해 환산에서 뺀 것: FAST-WAM의 영상 이동 5(균일 u에 φ(u) = s·u/(1+(s−1)u), 행동은 이동 1), Motus의 <code>FlowMatchScheduler(shift = 5)</code>는 시간 규약(t = 1이 어느 쪽인지)이 문서에 없습니다. scalable_bc는 균일 t ∈ [0, 1)입니다.</li>
+<li>한계: 이 환산은 &quot;시간 밀도&quot;만 비교한 것이고 행동 데이터에서 어느 것이 좋은지는 근거가 없습니다(SD3의 근거는 이미지입니다). π0 논문이 Beta를 고른 이유(행동은 관측이 행동 분포를 좁히므로 노이즈 쪽을 강조)는 그쪽 논문의 설명이고 이 분석에서 검증하지 않았습니다.</li>
+</ul>
+<p><img src="figures/own_densities.png" alt="own_densities.png" /></p>
+<p class="cap">그래프: 우리가 그린 환산 밀도(왼쪽)와 토이의 손실 바닥·야코비안·logit-normal(0,1) 밀도(오른쪽).</p>
+<h2>2. 해석 토이: 정확한 속도장 (학습 없음)</h2>
+<h3>2.1 설정과 닫힌 식</h3>
+<p>데이터는 2차원 가우시안 혼합 c(성분 3개, 같은 가중, 반지름 1, 표준편차 0.25를 좌표당 분산 1로 스케일, <code>unit_var_check</code> = 1.002)이고, <strong>r번 복제해 n = 2r 좌표</strong>로 늘렸습니다(각 &quot;픽셀&quot;이 같은 값을 갖는 구간). z_t = (1−t)x0 + tε이면 복제 평균 y = (1−t)c + (t/√r)η가 충분통계량이고, 직교 성분은 z⊥ = tε⊥라 속도가 정확히 예측됩니다.</p>
+<ul>
+<li>정확한 속도장: u*(z, t) = E[ε − x0 | z] = (z − E[x0|z])/t. E[x0|z]는 GMM 사후(성분 책임도)로 닫힌 식입니다.</li>
+<li><strong>줄일 수 없는 속도 손실</strong> E‖v − u*‖² = MMSE(x0|z_t)/t² (유도: ε − x0 = (z − x0)/t이므로 오차는 x0 오차를 t로 나눈 것). 좌표당 값 = MMSE_c/(2t²). 몬테카를로 60,000점, 시각 99개.</li>
+<li>속도장의 국소 복잡도: 유한 차분 야코비안의 프로베니우스 노름의 제곱평균 제곱근.</li>
+</ul>
+<h3>2.2 결과 (<code>own_densities.png</code> 오른쪽, <code>own_floor.png</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>r (n = 2r)</th>
+<th>MMSE 비율 0.5가 되는 t</th>
+<th>전이 구간 (비율 0.1–0.9)</th>
+<th>손실 바닥 최대 t</th>
+<th>야코비안 최대 t</th>
+<th>균일 질량</th>
+<th>logit-normal(0,1) 질량</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>0.528</td>
+<td>[0.309, 0.755]</td>
+<td>0.59</td>
+<td>0.33</td>
+<td>0.446</td>
+<td><strong>0.660</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td>0.691</td>
+<td>[0.472, 0.860]</td>
+<td>0.82</td>
+<td>0.55</td>
+<td>0.388</td>
+<td>0.510</td>
+</tr>
+<tr>
+<td>16</td>
+<td>0.817</td>
+<td>[0.641, 0.925]</td>
+<td>0.94</td>
+<td>0.75</td>
+<td>0.284</td>
+<td>0.275</td>
+</tr>
+<tr>
+<td>64</td>
+<td>0.899</td>
+<td>[0.781, 0.961]</td>
+<td>0.99</td>
+<td>0.87</td>
+<td>0.180</td>
+<td>0.101</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>바닥의 모양: 좌표당 바닥은 t → 0에서 Var(ε) = 1, t → 1에서 Var(c) = 1(좌표당)이고 중간에서 r=1일 때 최대 1.84, r=4, 16, 64에서는 최대 1.23, 1.06, 1.01로 평평해집니다. 즉 &quot;가운데가 어렵다&quot;는 §3.1의 직관은 이 토이에서 맞습니다. 다만 바닥의 최대는 t=0.59로 0.5보다 노이즈 쪽이고, 야코비안(복잡도)은 0.33에서 최대로 더 데이터 쪽입니다. <strong>&quot;어려움&quot;의 두 척도가 같은 t에서 정점이 아닙니다.</strong></li>
+<li>r=1에서 logit-normal(0,1)은 전이 구간에 질량 0.66을 두어 균일(0.45)보다 낫습니다. <strong>그러나 같은 분포를 그대로 해상도가 큰 쪽(r=16)에 쓰면 0.275로 균일(0.284)과 같아지고, r=64에서는 균일(0.18)보다 낮습니다(0.10).</strong> 이것이 §5.3.2의 이동이 필요한 이유의 토이판입니다.</li>
+<li>한계: 이는 &quot;전이 구간 질량&quot;이라는 한 정의일 뿐이고 실제 학습 신호의 어려움(경사 분산, 최적화 지형)은 측정하지 않았습니다. 2차원 3성분 혼합이라 표 1의 순위를 재현한다고 주장하지 않습니다.</li>
+</ul>
+<p><img src="figures/own_floor.png" alt="own_floor.png" /></p>
+<p class="cap">그래프: 우리가 그린 해상도별 MMSE 전이(왼쪽)와 전이 구간에 든 학습 시간 질량(오른쪽).</p>
+<h2>3. 해상도 의존 시간 이동 (§5.3.2, 식 23–25)</h2>
+<h3>3.1 식 (23) 재유도</h3>
+<p>상수 이미지 c ∈ R, n개 픽셀 z_{t,i} = (1−t)c + tε_i. 표본 평균 ĉ = (1/(1−t))·(1/n)Σz_{t,i}의 표준편차는 (t/(1−t))/√n = σ(t,n)입니다. σ(t_n, n) = σ(t_m, m)에서 t_m/(1−t_m) = √(m/n) · t_n/(1−t_n)이고 t_m을 풀면 t_m = √(m/n) t_n / (1 + (√(m/n) − 1) t_n), 식 (23)입니다. 오즈 t/(1−t)를 √(m/n)배 하는 변환입니다. log-SNR로는 λ = 2 log((1−t)/t)이므로 λ_{t_m} = λ_{t_n} − 2 log√(m/n) = λ_{t_n} − log(m/n), 식 (25)입니다(수치로 1.6e-14 이내 확인, α = 2, 3).</p>
+<h3>3.2 복제 픽셀 토이 (<code>gmm_toy.py</code>)</h3>
+<p>위 토이에서 전이 구간(MMSE 비율 0.5)의 오즈 t/(1−t) 비는 r=4, 16, 64에서 1.99994, 3.9991, 7.9980로 √r = 2, 4, 8과 같고, 식 (23)을 r=1의 t₅₀ = 0.5277에 적용한 예측이 측정값과 일치합니다(r=16: 0.81716 대 0.81713). 이것은 이 토이에서 <strong>구성상 성립</strong>하는 항등식입니다(MMSE가 √r(1−t)/t의 함수라서). 식 (23)이 &quot;상수 이미지 가정에서 정확하다&quot;는 것을 확인한 것이고 현실 데이터에 대한 증거는 아닙니다.</p>
+<h3>3.3 멱법칙 스펙트럼에서도 성립하나 (<code>spectrum_shift.py</code>, <code>own_spectrum.png</code>)</h3>
+<p>N×N 격자의 정상 가우시안 장, 스펙트럼 P(k) ∝ (1+|k|²)^(−β/2)을 <strong>해상도와 무관한 같은 연속 스펙트럼</strong>으로 두고(기준 N=32에서 픽셀당 분산 1) 푸리에 모드별로 MMSE를 더해 &quot;MMSE 비율 0.5&quot;의 오즈 이동비를 구했습니다. 식 (23)의 예측은 N/32 = 1, 2, 4, 8입니다.</p>
+<table>
+<thead>
+<tr>
+<th>β</th>
+<th>N=64</th>
+<th>N=128 (256² → 1024² 해당)</th>
+<th>N=256</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>1.45</td>
+<td>2.09</td>
+<td>2.97</td>
+</tr>
+<tr>
+<td>2</td>
+<td>1.42</td>
+<td>2.00</td>
+<td>2.83</td>
+</tr>
+<tr>
+<td>2.5</td>
+<td>1.71</td>
+<td><strong>3.04</strong></td>
+<td>5.59</td>
+</tr>
+<tr>
+<td>3</td>
+<td>1.90</td>
+<td>3.71</td>
+<td>7.34</td>
+</tr>
+<tr>
+<td>4</td>
+<td>1.99</td>
+<td>3.98</td>
+<td>7.96</td>
+</tr>
+<tr>
+<td>식 (23)</td>
+<td>2</td>
+<td>4</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>스펙트럼이 가파를수록(저주파에 에너지가 몰릴수록) 식 (23)에 가까워지고 β=2(자연 이미지의 전형적 전력 스펙트럼 지수 근처)에서는 N=128에서 2.0으로 절반입니다. <strong>식 (23)은 √(m/n)를 상한으로 보는 편이 맞고, 논문이 실험으로 고른 α = 3은 이 토이에서 β ≈ 2.5에 해당합니다.</strong> 이 β는 VAE 잠재의 스펙트럼이 아니라 가정이라 &quot;α=3이 이 스펙트럼으로 설명된다&quot;는 주장이 아니라 &quot;식 (23)의 √(m/n) = 4와 α = 3의 차이가 스펙트럼 가정의 범위 안&quot;이라는 정도입니다.</li>
+</ul>
+<p><img src="figures/own_spectrum.png" alt="own_spectrum.png" /></p>
+<p class="cap">그래프: 우리가 그린 멱법칙 스펙트럼의 이동비와 식 (23)의 예측.</p>
+<h3>3.4 정확한 속도장 + 오일러 (샘플링, 학습 아님) (<code>own_euler.png</code>)</h3>
+<p>3,000개 표본, 참 ODE는 4차 룽게-쿠타 400스텝(200스텝과의 차이 4e-9)으로 풀고, N 단계 오일러를 균일 격자(α=1)와 이동 격자(t' = αt/(1+(α−1)t))에서 비교했습니다. 오차는 끝점 좌표당 RMS입니다.</p>
+<table>
+<thead>
+<tr>
+<th>r</th>
+<th>α=1 (균일)</th>
+<th>α=3</th>
+<th>α=4</th>
+<th>최적 α (N=8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>0.0964</strong></td>
+<td>0.1542</td>
+<td>0.1974</td>
+<td>1 (0.75도 0.0972)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>0.1073</td>
+<td>0.1045</td>
+<td>0.1180</td>
+<td>2</td>
+</tr>
+<tr>
+<td>16</td>
+<td>0.1536</td>
+<td>0.0972</td>
+<td><strong>0.0964</strong></td>
+<td>4</td>
+</tr>
+<tr>
+<td>64</td>
+<td>0.2582</td>
+<td>0.1214</td>
+<td>0.1073</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>정확한 대칭 E(r, α, N) = E(1, α/√r, N).</strong> 표에서 E(16, 4) = E(1, 1) = 0.0964, E(4, 2) = 0.0964, E(16, 3) = E(1, 0.75) = 0.0972 등이 소수 넷째 자리까지 같습니다. 이 토이에서 최적 α ≈ √r는 대칭에서 곧바로 나오므로 독립 증거는 아닙니다. 새로 보이는 것은 다음입니다.
+<ul>
+<li>기준 해상도(r=1)에서는 이동이 오히려 해롭습니다(α=3에서 오차 +60%). 이동은 해상도가 오른 만큼만 쓰라는 논문의 주장과 일치합니다.</li>
+<li>이동하지 않은 균일 격자는 r=16에서 최적의 1.6배, r=64에서 2.7배의 오차입니다(N=8).</li>
+<li><strong>계곡이 넓습니다.</strong> α/√r ∈ [0.75, 1] 구간에서 오차 증가가 1% 이내이고 0.5나 1.5에서도 +8–11%입니다. 그래서 α = 3(r=16의 √r = 4)은 최적과 1% 차이(0.0972 대 0.0964, N=8; N=4에서 0.1886 대 0.1869)입니다.</li>
+</ul>
+</li>
+<li>이 대칭이 오차를 넣은 장에서도 유지되는지는 §5.5입니다.</li>
+<li>끝점 분포 오차(16방향 sliced-W1, 참 데이터와의 비교)는 참 ODE 해 자체가 0.034–0.040(표본 3,000개의 유한 표본 한계)이라 오일러 오차의 순서를 가릴 만큼 정밀하지 않습니다. 주 지표는 RMS입니다.</li>
+</ul>
+<p><img src="figures/own_euler.png" alt="own_euler.png" /></p>
+<p class="cap">그래프: 우리가 그린 오일러 오차 대 단계 수(왼쪽)와 해상도 r × 이동 α 지도(오른쪽, N=8).</p>
+<h3>3.5 논문의 α=3과 참조 코드</h3>
+<ul>
+<li>논문은 1024² 모델에 α = 3.0을 학습과 샘플링 모두에 씁니다(§5.3.2). 256² → 1024²의 √(m/n)는 4이고 α=3에 해당하는 해상도 비는 (1024/341)² = 9, 즉 기준 격자 341² 입니다(<code>code_checks.py</code>). 논문은 √(m/n) = 4가 아니라 사람 선호 연구 결과(그림 6)로 3.0을 골랐다고 쓰며 이 불일치를 설명하지 않습니다.</li>
+<li>참조 코드(<code>sd3.5</code>)의 sigma(t) = shift·t/(1+(shift−1)t)는 식 (23)과 같은 형태이고 <code>SHIFT = 3.0</code>(<code>sd3_infer.py</code>)입니다(<code>04</code> D2).</li>
+</ul>
+<h2>4. 표·그림 재계산과 통계</h2>
+<h3>4.1 표 1: 61개 정식화의 평균 순위 (<code>table_checks.py</code>)</h3>
+<p><strong>읽을 수 있는 것은 상위 16행의 평균 3개뿐입니다.</strong> 24개 조합별 순위, CLIP·FID 원값은 논문에 없습니다(부록 B.3의 6개 샘플러 설정 × EMA 유무 × 데이터셋 2개 = 24, 5스텝 열은 이 중 4개, 50스텝 열은 12개 설정의 평균).</p>
+<ul>
+<li>
+<p><strong>정합성.</strong> 5스텝 열(×4)과 50스텝 열(×12)은 정수에 정확히 놓이고 전체 열(×24)은 정수에서 최대 0.12 벗어납니다(두 자리 반올림 한계 24×0.005와 같음). 따라서 &quot;전체 = 24조합 평균&quot;이 맞습니다. 전체와 두 열에서 10·25스텝 8조합의 평균 순위를 역산하면 모든 행에서 1.49–14.1 사이의 유효한 값입니다(예: lognorm(0,1) 1.75, lognorm(1,0.6) 1.49, lognorm(0.5,1) 3.99, eps/linear 2.39).</p>
+</li>
+<li>
+<p><strong>5스텝과 50스텝 순위는 다릅니다.</strong> 상위 16개 변형에서 두 열의 스피어먼 ρ = 0.77(순열 검정 20,000회, 양측 p = 0.0006)로 대체로 같은 방향이지만 평균 절대 순위 차이가 2.67이고, lognorm(0.5,0.6)은 8.50 대 1.00, edm(0,0.6)은 13.25 대 3.25입니다. <strong>하나의 &quot;평균 순위&quot;가 표본기 설정에 따라 뒤집힙니다.</strong></p>
+</li>
+<li>
+<p><strong>상위권 차이가 노이즈 안인가.</strong> 시드가 없으므로 직접 검정할 수 없습니다. 탐색적으로 세 샘플러 체제(5스텝, 10·25스텝, 50스텝)를 짝으로 보고 lognorm(0,1)과 다음 다섯 변형의 순위 차이를 t 검정(자유도 2, 홀름 보정 5개 비교)했을 때 보정 p는 모두 0.57–0.76입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교 대상</th>
+<th>전체 순위 차</th>
+<th>체제별 차(5 / 10·25 / 50스텝)</th>
+<th>원 p</th>
+<th>홀름 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>lognorm(1,0.6)</td>
+<td>−0.54</td>
+<td>−2.25 / +0.25 / −0.50</td>
+<td>0.379</td>
+<td>0.758</td>
+</tr>
+<tr>
+<td>lognorm(0.5,0.6)</td>
+<td>−1.17</td>
+<td>−7.25 / −0.63 / +0.50</td>
+<td>0.416</td>
+<td>0.758</td>
+</tr>
+<tr>
+<td>mode(1.29)</td>
+<td>−1.21</td>
+<td>−2.00 / −0.38 / −1.50</td>
+<td>0.114</td>
+<td>0.571</td>
+</tr>
+<tr>
+<td>lognorm(0.5,1)</td>
+<td>−1.29</td>
+<td>−0.25 / −2.25 / −1.00</td>
+<td>0.183</td>
+<td>0.588</td>
+</tr>
+<tr>
+<td>eps/linear</td>
+<td>−1.34</td>
+<td>−3.00 / −0.65 / −1.25</td>
+<td>0.147</td>
+<td>0.588</td>
+</tr>
+</tbody>
+</table>
+<p>세 체제 모두에서 lognorm(0,1)이 eps/linear보다 앞서지만(차 −3.00, −0.65, −1.25) n=3이라 p가 작아질 수 없습니다. <strong>결론: &quot;lognorm(0,1)이 가장 일관되게 좋다&quot;는 방향은 모든 체제에서 같지만, 상위 5개와의 격차는 이 표의 정보로는 노이즈와 구별되지 않습니다.</strong> 방향 일관성(체제 3개 모두 −)이 이 표에서 얻는 가장 강한 증거입니다.</p>
+</li>
+</ul>
+<h3>4.2 표 2: 25스텝 지표 (파레토 순위와 민감도)</h3>
+<p>표 2의 10개 변형만으로 다시 비지배 정렬을 했습니다(논문은 61개 전체로 정렬하므로 순위가 다를 수 있음). ImageNet에서 lognorm(0,1)은 mode(1.75)에 지배당해 2등급, CC12M에서는 1등급입니다. 본문 문장(&quot;세 번째로 좋은 값 2회, 두 번째 1회&quot;)은 열별 순위 4, 3, 3, 2(IN-CLIP, IN-FID, CC-CLIP, CC-FID)와 맞습니다(listed 10개 안에서).</p>
+<p>FID·CLIP에 곱셈 노이즈를 주어 2,000번 다시 정렬한 민감도(노이즈 크기는 가정이며 논문에 시드·구간이 없어 실제 크기를 모름):</p>
+<table>
+<thead>
+<tr>
+<th>FID 상대 SD / CLIP 상대 SD</th>
+<th>ImageNet P(1등급)</th>
+<th>ImageNet P(≤2등급)</th>
+<th>CC12M P(1등급)</th>
+<th>CC12M P(≤2등급)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 / 0</td>
+<td>0</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>2% / 1%</td>
+<td>0.32</td>
+<td>0.90</td>
+<td>0.87</td>
+<td>0.99</td>
+</tr>
+<tr>
+<td>5% / 1%</td>
+<td>0.43</td>
+<td>0.91</td>
+<td>0.87</td>
+<td>0.99</td>
+</tr>
+<tr>
+<td>10% / 2%</td>
+<td>0.49</td>
+<td>0.84</td>
+<td>0.71</td>
+<td>0.93</td>
+</tr>
+</tbody>
+</table>
+<p>노이즈가 조금만 있어도 ImageNet에서 1등급이 될 확률이 0.3–0.5로 흔들립니다. 두 데이터셋에서 2등급 이내라는 결론은 견고합니다.</p>
+<h3>4.3 표 4, 5 산술</h3>
+<ul>
+<li>표 4 GenEval: 원 캡션 6개 항목 평균 43.27(보고 43.27), 50/50 혼합 49.78(보고 49.78). 일치합니다. 혼합이 Colors(71.5 → 68.1)와 Single Object(95.0 → 93.8)에서 오히려 낮고 Position(6.5 → 18.0), Color Attribution(11.8 → 24.8)에서 크게 오르는 점이 평균 6.5점 상승의 원천입니다. 모델은 d=15, 학습 1회입니다.</li>
+<li>표 5: 15개 행 모두에서 &quot;Overall = 6개 하위 점수 평균&quot;이 반올림 오차(±0.01) 안에서 맞습니다(최대 차이 0.0067, SDXL). DALL-E 3 대 Ours(d=38, 1024², DPO)의 0.67 대 0.74는 단일 실행이고 GenEval은 프롬프트 553개로 알려져 있어(Ghosh 외 원 논문의 수로, 이 논문 본문에는 없고 우리가 확인하지 않음) 독립을 가정한 이항 표준오차가 0.7 근처에서 약 0.02입니다. 이 정도 차이(0.07)는 표본 오차의 3배이지만 프롬프트 선택·시드 변동은 반영하지 않습니다.</li>
+</ul>
+<h3>4.4 파라미터 수 (식과 참조 코드 구조로 계산)</h3>
+<p>블록당 두 스트림 각각 adaLN 6h² + QKV 3h² + 출력 사영 h² + MLP 8h² = 18h²(편향 제외), 두 스트림 36h², h = 64d이므로 36·64²·d³ = 147,456·d³입니다. 마지막 블록은 텍스트 스트림이 출력 없이(<code>pre_only</code>) 어텐션까지만 갑니다. 임베더와 최종 층을 더해(<code>mmditx.py</code> 구조 정적 읽기) 정확히 세었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>깊이 d</th>
+<th>은닉</th>
+<th>전체 파라미터</th>
+<th>근사 36·64²·d³</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>15</td>
+<td>960</td>
+<td>0.496 B</td>
+<td>0.498 B</td>
+</tr>
+<tr>
+<td>18</td>
+<td>1152</td>
+<td>0.856 B</td>
+<td>0.860 B</td>
+</tr>
+<tr>
+<td>21</td>
+<td>1344</td>
+<td>1.359 B</td>
+<td>1.366 B</td>
+</tr>
+<tr>
+<td>24</td>
+<td>1536</td>
+<td>2.028 B</td>
+<td>2.038 B</td>
+</tr>
+<tr>
+<td>30</td>
+<td>1920</td>
+<td>3.962 B</td>
+<td>3.981 B</td>
+</tr>
+<tr>
+<td>38</td>
+<td>2432</td>
+<td><strong>8.057 B</strong></td>
+<td>8.091 B</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;d=38이 약 8B, d=24가 2B&quot;(논문)와 일치합니다. 텍스트 인코더(T5-XXL 4.7B 등)는 포함하지 않았습니다.</p>
+<h3>4.5 그림 8: 점 읽기, 스케일링 재적합, 상관 (<code>fig8_digitize.py</code>, <code>scaling_refit.py</code>, <code>own_scaling.png</code>)</h3>
+<p>그림 8은 PDF에 래스터로 들어 있어 점을 색으로 찾아 중심을 구하고 눈금 좌표로 환산했습니다(디지털화 오차: 중심 ±1 픽셀 = 손실 6.3e-5, FLOPs 로그 0.002 decade, GenEval 축 0.00025). 교차 확인으로 같은 체크포인트를 보이는 두 패널(GenEval, CompBench)의 손실값이 깊이별로 대부분 일치합니다(예: 깊이 21에서 9개 모두, 깊이 30에서 7개 중 6개).</p>
+<p><strong>읽은 점의 수.</strong> 패널당 모델 5개 × 체크포인트 최대 10개 중 FLOPs 패널 36점, GenEval 41점, CompBench 42점, 사람 선호 8점, 비디오 8점입니다. 겹치거나 범례에 가린 점은 놓쳤고(약 15–25%), 이 결과는 그 점들에 대한 것이 아닙니다.</p>
+<p><strong>(a) 검증 손실 대 학습 FLOPs.</strong> L = a(C/10²¹)^−b를 36점에 맞추면 a = 0.4142, b = 0.0203(R² = 0.984). 점 부트스트랩 95% 구간 b ∈ [0.0197, 0.0210], 모델 단위(군집) 부트스트랩 [0.0182, 0.0210]. 모델별 마지막 점 5개의 로그-로그 기울기는 −0.0489(R² = 0.9987), 마지막 손실 대 파라미터 수의 기울기는 −0.0474(R² = 0.9987)입니다. <strong>오프셋 E를 넣은 맞춤은 E → 0.0005(점 구간 [0, 0.29], 군집 구간 [0, 0.36])로 식별되지 않습니다.</strong> 외삽: 10²³ FLOPs에서 손실 0.3772(점 구간 [0.3763, 0.3782], 군집 [0.3762, 0.3798]), 오프셋 모형은 군집 상한이 0.387까지 올라갑니다. 마지막 관측 손실은 2.66×10²² FLOPs에서 0.3883이므로 4배 FLOPs 뒤 예측 개선은 −0.011입니다. 즉 <strong>&quot;포화 징후 없음&quot;은 5개 모형·36점·손실 범위 9%(0.385–0.425)에서 거듭제곱이 잘 맞는다는 뜻이고, 바닥이 있는지는 이 데이터로 결정되지 않습니다.</strong></p>
+<p><strong>(b) FLOPs/파라미터 비.</strong> 모델별 마지막 점의 C/N = 3.64, 3.60, 3.56, 3.50, 3.31 ×10¹²(d=15 → 38)로 9% 범위의 거의 일정한 값이고 읽은 x축이 파라미터 공식과 모순되지 않습니다. 6ND라면 D = C/(6N) ≈ 5.9×10¹¹ 토큰이고 500k스텝 × 배치 4096에서 표본당 약 287토큰입니다. 이는 이미지 토큰 256개(32×32 잠재, 2×2 패치) 근처이고 텍스트 154토큰까지 합친 410이 아닙니다. 논문 결론의 &quot;5×10²² FLOPs&quot;는 그림 8의 최대(2.7×10²²)보다 크며 1024² 미세조정 등이 합쳐진 값으로 보이지만 본문은 구분해 적지 않았습니다.</p>
+<p><strong>(c) 검증 손실과 평가 지표의 상관.</strong> 읽은 점으로 다시 구한 r:</p>
+<table>
+<thead>
+<tr>
+<th>패널</th>
+<th>논문 r</th>
+<th>우리 r (점 수)</th>
+<th>점 부트스트랩 95%</th>
+<th>깊이 효과 제거 r</th>
+<th>깊이별 r</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GenEval</td>
+<td>−0.920</td>
+<td>−0.915 (41)</td>
+<td>[−0.959, −0.848]</td>
+<td>−0.858</td>
+<td>−0.84 ~ −0.90</td>
+</tr>
+<tr>
+<td>사람 선호(이미지)</td>
+<td>−0.982</td>
+<td>−0.982 (8)</td>
+<td>[−0.998, −0.949]</td>
+<td>−0.99 (df=2)</td>
+<td>깊이당 2점 이하</td>
+</tr>
+<tr>
+<td>T2I-CompBench</td>
+<td>−0.898</td>
+<td>−0.888 (42)</td>
+<td>[−0.934, −0.820]</td>
+<td>−0.875</td>
+<td>−0.76 ~ −0.96</td>
+</tr>
+<tr>
+<td>사람 선호(비디오)</td>
+<td>−0.908</td>
+<td>−0.908 (8)</td>
+<td>[−0.990, −0.413]</td>
+<td>−0.883 (df=4)</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 r은 모두 ±0.01 안에서 재현됩니다(GenEval −0.915, 사람 선호 −0.982, 비디오 −0.908; CompBench는 0.010 차이, 점 누락 영향). ±1픽셀 흔들림이 r에 미치는 표준편차는 0.0005–0.0012로 무시할 수 있습니다. 부트스트랩이 반복 측정 구조를 무시한 점 단위이고 순열 검정(깊이 효과 제거 후, 4,000회) p는 0.0002–0.0012입니다.</li>
+<li><strong>한계.</strong> 점은 모델 5개의 체크포인트 궤적이라 독립 표본이 아닙니다. 학습 스텝이 늘면 검증 손실과 GenEval이 함께 개선되는 것이 상관의 상당 부분일 수 있는데, 점마다 스텝이 표시돼 있지 않아 스텝 효과와 분리할 수 없습니다. 깊이 효과를 제거해도 깊이당 r이 −0.8 안팎으로 남는 것은 같은 모델 안에서 학습이 진행될수록 두 지표가 함께 좋아진다는 뜻일 뿐 &quot;손실이 낮은 모델이 더 잘 따른다&quot;는 주장의 증거는 아닙니다. 사람 선호 점은 8개(비디오 8개)이고 비디오는 구간이 [−0.99, −0.41]로 넓습니다. 서로 다른 크기 모델 사이의 비교로서 의미는 깊이 간 평균(5개)이 말해 주지만 5점에서 r의 불확실성이 큽니다.</li>
+</ul>
+<p><img src="figures/own_scaling.png" alt="own_scaling.png" /></p>
+<p class="cap">그래프: 우리가 그린 그림 8의 점(읽은 값)과 거듭제곱 맞춤(왼쪽), GenEval 대 검증 손실(오른쪽).</p>
+<h2>5. 학습 없는 대리 실험 (2026-11-29)</h2>
+<p><strong>이 절의 모든 결과는 &quot;정확한 가우시안 혼합 속도장 + 가정한 오차 모형&quot;의 대리 결과입니다. 학습된 모델의 결과가 아닙니다.</strong> 학습, 경사하강, 표본 데이터에 신경망·무작위 특징을 맞추는 일은 하지 않았습니다(무작위 특징은 오차장을 &quot;뽑는&quot; 데만 쓰고 맞추지 않습니다). 스크립트 <code>gmm_time_dist.py</code>, 결과 <code>gmm_time_dist_results.json</code>, 그래프 <code>own_timedist.png</code>, <code>own_alpha.png</code>입니다.</p>
+<h3>5.1 설정, 오차 모형의 가정, 통계</h3>
+<ul>
+<li><strong>정확한 장.</strong> §2와 같은 가우시안 혼합(성분 3개, 좌표당 분산 1)을 r번 복제한 장입니다. 모든 양은 좌표당이고 σ_v²(t) = E‖(ε − x0) − v*‖² = MMSE(c|y_t)/(2t²)입니다(§2.1의 유도). 시간 분포는 SD3 규약(t = 1이 노이즈)의 균일, logit-normal(0,1), mode(1.29), CosMap, π0 Beta(1.5,1)(§1.4의 t = 1−τ 환산)입니다.</li>
+<li><strong>오차 모형(가정).</strong> v̂ = v* + e(y,t). e = a(t)·g(y,t)이고 g는 좌표당 분산 1의 매끄러운 가우시안 무작위장(푸리에 특징 64개: y 방향 상관 길이 0.7, t 방향 0.15)입니다. 복제 픽셀에 걸쳐 일관된 오차(블록 평균 방향)로 두었고, 시드마다 한 장을 모든 분포·스텝 수가 공유해 <strong>짝 비교</strong>를 합니다. 진폭 a(t)는 (b)에서는 국소 범프, (c)에서는 k·σ_v(t)·π(t)^(−p)입니다(§5.4).</li>
+<li><strong>지표.</strong> N스텝 오일러(균일 격자) 끝점 4,000개의 sliced-W1(32방향, 참 데이터 6만 개의 분위수와 비교)에서 같은 η로 오차 없는 경우를 뺀 Δ입니다. 오차 없는 값은 N = 1, 2, 4, 8에서 0.872, 0.384, 0.161, 0.087(시드 SD ≤ 0.003)입니다.</li>
+<li><strong>통계.</strong> 시드 10개(η와 오차장을 함께 바꿈), 부트스트랩 95% 구간(2,000회), 분포 쌍 10개의 짝 t 검정에 Holm 보정(스텝 수마다 한 묶음, 네 스텝 수 전체 40개 묶음도 함께 계산).</li>
+<li><strong>N = 1은 퇴화합니다.</strong> 정확한 장으로 1스텝을 가면 모든 표본이 E[c] 한 점으로 모입니다(sliced-W1 0.872). 이때 오차는 점을 퍼뜨려 오히려 W1을 줄입니다(Δ &lt; 0, (c)의 k = 0.1에서 −0.05 ~ −0.39). 그래서 N = 1은 순위 판단에서 뺍니다.</li>
+</ul>
+<h3>5.2 (a) 정확한 조건부 분산과 손실 추정량의 분산 (<code>own_timedist.png</code> (a))</h3>
+<p>σ_v(t)(r=1)는 t → 0과 t → 1에서 1.00이고 t = 0.585에서 최대 1.362입니다(최소 1.001). 즉 줄일 수 없는 손실은 가운데 구간에서 가장 큽니다(§2.2의 손실 바닥과 같은 모양, 좌표당 값). 분포마다 줄일 수 없는 손실 L_π = ∫π σ_v²와, 미니배치 하나(표본 1개)에서 손실 추정량의 분산은 다음과 같습니다(몬테카를로 4만 점 × 시각 199개).</p>
+<table>
+<thead>
+<tr>
+<th>분포</th>
+<th>줄일 수 없는 손실 L_π</th>
+<th>표본당 SD</th>
+<th>분산비(균일 = 1)</th>
+<th>균일 목적을 1/π로 가중해 추정할 때의 분산(절단)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>균일</td>
+<td>1.364</td>
+<td>1.502</td>
+<td>1.00</td>
+<td>2.21</td>
+</tr>
+<tr>
+<td>logit-normal(0,1)</td>
+<td>1.470</td>
+<td>1.715</td>
+<td>1.30</td>
+<td><strong>149.7</strong></td>
+</tr>
+<tr>
+<td>mode(1.29)</td>
+<td>1.506</td>
+<td>1.813</td>
+<td>1.46</td>
+<td>2.53</td>
+</tr>
+<tr>
+<td>CosMap</td>
+<td>1.407</td>
+<td>1.596</td>
+<td>1.13</td>
+<td>1.98</td>
+</tr>
+<tr>
+<td>π0 Beta(1.5,1)</td>
+<td>1.416</td>
+<td>1.480</td>
+<td><strong>0.97</strong></td>
+<td>2.74</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>서로 다른 시간 분포로 학습한 모델의 손실 값은 직접 비교할 수 없습니다.</strong> 정확한 장에서도 바닥이 1.36에서 1.51(최대 11%)로 다릅니다. 가운데를 모으는 분포(mode, logit-normal)일수록 바닥이 큽니다.</li>
+<li>가중하지 않은 손실 추정량의 분산은 균일과 Beta(1.5,1)이 가장 작고 mode가 가장 큽니다(1.46배). 표본당 상대 SD는 1.05–1.20입니다.</li>
+<li>마지막 열은 &quot;균일 목적을 다른 분포로 표본해 1/π를 곱해 추정&quot;할 때의 분산입니다. logit-normal은 꼬리에서 π가 지수적으로 작아져 이 분산이 이론상 무한이고, 표는 t ∈ [0.005, 0.995]로 자른 값입니다(150배). 반대로 Beta(1.5,1)과 CosMap, mode는 균일과 같은 크기입니다. diffusers가 CosMap을 &quot;균일 표본 + 가중&quot;으로 구현한 것(<code>04</code> D14)은 이 열의 경우입니다.</li>
+</ul>
+<h3>5.3 (b) 오차 민감도 곡선: 어느 t의 오차가 표본 품질에 해로운가 (<code>own_timedist.png</code> (b))</h3>
+<p>정확한 장에 t0 중심(폭 σ = 0.05의 가우스 범프)에만 진폭 1.0의 오차장을 넣고(t0 = 0.05, 0.15, …, 0.95) N = 2, 4, 8스텝 오일러의 ΔSW1을 쟀습니다(시드 10개의 평균 ± 95% 구간 반폭).</p>
+<table>
+<thead>
+<tr>
+<th>t0</th>
+<th>0.05</th>
+<th>0.15</th>
+<th>0.25</th>
+<th>0.35</th>
+<th>0.45</th>
+<th>0.55</th>
+<th>0.65</th>
+<th>0.75</th>
+<th>0.85</th>
+<th>0.95</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>N = 8 ΔSW1</td>
+<td>0.002</td>
+<td>0.021</td>
+<td>0.027</td>
+<td>0.028</td>
+<td>0.033</td>
+<td>0.035</td>
+<td>0.045</td>
+<td>0.046</td>
+<td>0.027</td>
+<td>0.020</td>
+</tr>
+<tr>
+<td>반폭</td>
+<td>0.005</td>
+<td>0.016</td>
+<td>0.016</td>
+<td>0.013</td>
+<td>0.015</td>
+<td>0.023</td>
+<td>0.032</td>
+<td>0.032</td>
+<td>0.018</td>
+<td>0.011</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>N = 8에서는 데이터 쪽 끝(t0 = 0.05)의 오차가 거의 무해하고(0.002), 0.15–0.95에서는 0.02–0.05로 가운데에서 노이즈 쪽(t0 ≈ 0.65–0.75)이 가장 큽니다. <strong>그러나 0.15–0.85 구간의 값들은 서로 구간이 겹쳐 구별되지 않습니다.</strong> 말할 수 있는 것은 &quot;데이터 쪽 끝(t &lt; 0.1)의 오차는 덜 해롭다&quot;뿐입니다.</li>
+<li>N = 2, 4는 오차가 <strong>오일러 격자점</strong>(N = 2: t = 1, 0.5, N = 4: 1, 0.75, 0.5, 0.25)에서만 평가되므로 민감도가 격자점 근처에 몰립니다(N = 2에서 t0 = 0.45와 0.55만 0.023). 매끄러운 학습 모델의 오차는 t에 대해 연속이므로, 격자점 사이의 오차는 N이 커져야 영향을 줍니다. N = 1은 퇴화(§5.1)합니다.</li>
+<li>진폭에 비선형입니다: 진폭 0.5와 1.0의 합 비는 N = 8에서 3.3(선형이면 2)입니다. 표의 값은 &quot;진폭 1.0에서의 계수&quot;이고 이 값을 다른 진폭에 그대로 곱하면 안 됩니다.</li>
+<li>(b)로 (c)를 예측해 봤습니다. 구간별 오차가 독립이라고 보고 (민감도 × 진폭)²을 구간에 걸쳐 더한 제곱근을 분포 5개에 대해 (c) 측정값(p = 1/2, k = 0.1)과 순위 상관으로 비교하면 스피어먼 ρ = 0.9(N = 2), 0.4(N = 4), 0.9(N = 8)입니다(n = 5라 방향 확인 정도).</li>
+</ul>
+<h3>5.4 (c) 표본 배분 오차 모형: 같은 c·N에서 분포별 표본 품질 (<code>own_timedist.png</code> (c))</h3>
+<p><strong>가정.</strong> e(y,t) = k·σ_v(t)·π(t)^(−p)·g(y,t), 기본 p = 1/2(k = c/√N, 즉 유한 표본 추정 오차의 표준편차가 σ_v/√(π·N)에 비례). 균일이면 π = 1이라 지수와 무관합니다. 진폭에는 π ≥ 0.02의 하한을 둡니다(π가 0인 끝점 t = 1에서도 오일러가 오차를 평가하기 때문). k = 0.05, 0.1, 0.2, 0.4를 보았고 아래 표는 k = 0.2(σ_v ≈ 1.0–1.4이므로 오차 진폭이 속도 크기의 약 20%)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>ΔSW1 (평균 [95% 구간])</th>
+<th>N = 2</th>
+<th>N = 4</th>
+<th>N = 8</th>
+<th>평균 순위(N = 2, 4, 8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>균일</td>
+<td>0.009 [−0.009, 0.026]</td>
+<td>0.021 [0.002, 0.042]</td>
+<td>0.037 [0.016, 0.060]</td>
+<td>2.67</td>
+</tr>
+<tr>
+<td>logit-normal(0,1)</td>
+<td>0.056 [−0.026, 0.143]</td>
+<td><strong>0.099</strong> [0.059, 0.142]</td>
+<td><strong>0.080</strong> [0.051, 0.110]</td>
+<td><strong>5.00</strong></td>
+</tr>
+<tr>
+<td>mode(1.29)</td>
+<td>0.008 [−0.008, 0.023]</td>
+<td>0.023 [0.005, 0.044]</td>
+<td>0.041 [0.019, 0.063]</td>
+<td>3.33</td>
+</tr>
+<tr>
+<td>CosMap</td>
+<td>0.010 [−0.008, 0.026]</td>
+<td>0.021 [0.003, 0.042]</td>
+<td>0.036 [0.015, 0.058]</td>
+<td>3.00</td>
+</tr>
+<tr>
+<td>π0 Beta(1.5,1)</td>
+<td>0.008 [−0.009, 0.024]</td>
+<td>0.019 [0.002, 0.038]</td>
+<td>0.035 [0.016, 0.056]</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>분포 쌍 비교(Holm).</strong> logit-normal이 나머지 넷보다 나쁩니다. 스텝 수별 묶음 안에서 N = 4는 홀름 p = 0.020(네 쌍 모두), N = 8은 p = 0.006입니다(네 스텝 수 전체 40개 묶음에서는 N = 4가 0.06–0.07로 5%를 넘고 N = 8이 0.019–0.028). N = 2는 구간이 넓어 구별되지 않습니다(p = 1). <strong>균일, mode, CosMap, Beta 네 개 사이는 모든 스텝 수에서 구별되지 않습니다</strong>(예: N = 8 균일 대 Beta 차 +0.0012, 원 p = 0.52, 홀름 1.0). 평균 순위에서 Beta가 1위인 것은 구간 안의 차이입니다.</li>
+<li><strong>원인.</strong> logit-normal의 손해는 오일러가 항상 평가하는 t = 1(순수 노이즈)에서 π(1) = 0이라 오차 진폭이 하한(1/√0.02 = 7배)까지 커지는 데서 옵니다. 이 모형은 &quot;얇은 꼬리에서 표본이 적어 오차가 크다&quot;고 가정하므로 꼬리가 얇은 분포를 벌줍니다. 실제 신경망은 인접한 t의 정보를 공유하므로 이 가정이 과장일 수 있습니다.</li>
+<li><strong>가정 민감도.</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>변경</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지수 p = 1/4 (k = 0.2)</td>
+<td>logit-normal이 나쁜 방향은 같으나 N = 4에서만 유의(홀름 0.047), N = 8은 아님(0.09). 나머지 넷은 구별 불가</td>
+</tr>
+<tr>
+<td>지수 p = 1 (k = 0.2)</td>
+<td>logit-normal이 훨씬 나쁨(ΔSW1 0.38–0.51, 홀름 ≤ 0.005). N = 8에서 mode도 균일·CosMap·Beta보다 나쁨(0.0545 대 0.036, 홀름 0.009–0.043). 나머지 셋은 구별 불가</td>
+</tr>
+<tr>
+<td>하한 0.02 → 0.1 (p = 1/2, k = 0.1)</td>
+<td>순서 같음. N = 8에서 logit-normal의 유의성 사라짐(홀름 0.42)</td>
+</tr>
+<tr>
+<td>하한 0.02 → 0.005</td>
+<td>순서 같음, logit-normal이 더 나쁨</td>
+</tr>
+<tr>
+<td>π를 폭 0.05 또는 0.1로 매끄럽게 한 뒤 진폭 계산 (p = 1/2, k = 0.2, 0.4)</td>
+<td>폭 0.05에서는 N = 4만 유의(0.032), 폭 0.1에서는 <strong>어느 쌍도 유의하지 않음</strong>(홀름 ≥ 0.135). 순서는 Beta/CosMap/균일이 앞이고 logit-normal이 뒤인 경향은 유지</td>
+</tr>
+<tr>
+<td>k = 0.05, 0.1, 0.4</td>
+<td>순서는 비슷. 효과 크기는 k²에 가깝게 커지고 N = 2는 모든 k에서 구별 불가</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문 표 1의 순위와 비교.</strong> 논문(<code>03</code> §4.1)의 평균 순위는 logit-normal(0,1) 1.54, mode(1.29) 2.75, CosMap 4.13, 균일 5.67입니다(π0 Beta는 표에 없음). 이 모형의 순위를 이 네 개에서 스피어먼으로 비교하면 ρ = −1.0(N = 4), −0.8(N = 8), −0.4(N = 2)이고 (p = 1/2, k = 0.2) 평균 순위로는 ρ = −1.0입니다. 다른 설정에서도 −0.2에서 −0.95로 모두 음수입니다. <strong>이 오차 모형은 논문의 순위를 재현하지 못하고 오히려 거꾸로입니다</strong>(n = 4개 순위라 검정력은 없고 방향만 봅니다. logit-normal이 꼴찌이고 나머지 셋은 구별되지 않으므로 사실상 &quot;logit-normal만 나쁨&quot;입니다).</li>
+<li><strong>의미.</strong> 논문의 logit-normal 이점은 &quot;유한 표본 추정 오차가 σ_v/√π에 비례한다&quot;는 모형으로는 설명되지 않습니다. 가운데에 학습 신호를 모으는 이점이 있다면 이 모형에 없는 기제(어려운 t의 곡률·민감도, 최적화 동역학, t 사이 정보 공유)에서 나옵니다. 이것은 논문이 틀렸다는 근거가 아니라 <strong>이 모형이 논문의 기제를 담지 못한다는 근거</strong>입니다.</li>
+</ul>
+<p><img src="figures/own_timedist.png" alt="own_timedist.png" /></p>
+<p class="cap">그래프: 우리가 그린 (a) σ_v(t)와 시간 분포, (b) 오차 민감도, (c) 표본 배분 오차 모형의 분포별 ΔSW1 (정확한 장 + 가정한 오차 모형, 학습된 모델 아님).</p>
+<h3>5.5 R2 대리: 오차 모형에서도 최적 이동 α가 √r에 비례하는가 (<code>own_alpha.png</code>)</h3>
+<p>§3.4의 정확한 대칭 E(r, α) = E(1, α/√r)은 오차가 없을 때만 확인했습니다(같은 η에서 r = 4, α = 2와 r = 1, α = 1의 끝점 sliced-W1이 0.089984로 소수 여섯째 자리까지 같음). 여기서는 r = 1, 4, 16에서 (c)의 오차(p = 1/2, k = 0.1, σ_v는 r별 값)를 넣고, 이동 격자 t' = αt/(1+(α−1)t)(α = 0.5 … 16, 11개)의 8스텝(4스텝은 <code>gmm_time_dist_results.json</code>) 오일러에서 α*를 구했습니다(평균 곡선의 로그 α 포물선 꼭짓점, 시드 10개 부트스트랩 500회). 세 변형: 오차 진폭의 π를 (i) 균일(학습은 이동 없음), (ii) 샘플링 격자와 같은 이동을 적용한 균일(학습도 이동), (iii) 같은 이동을 적용한 logit-normal(0,1)로 두었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>N = 8</th>
+<th>α*(r = 1)</th>
+<th>α*(r = 4)</th>
+<th>α*(r = 16)</th>
+<th>기울기 d log α*/d log r [95%]</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>오차 없음(참고)</td>
+<td>1.01</td>
+<td>2.02</td>
+<td>4.04</td>
+<td>0.500</td>
+</tr>
+<tr>
+<td>(i) 균일 π</td>
+<td>1.00 [0.97, 1.02]</td>
+<td>1.99 [1.88, 2.10]</td>
+<td>3.89 [3.71, 4.17]</td>
+<td>0.49 [0.47, 0.52]</td>
+</tr>
+<tr>
+<td>(ii) 이동한 균일</td>
+<td>1.04 [0.98, 1.10]</td>
+<td>2.11 [2.01, 2.22]</td>
+<td>4.17 [3.85, 4.69]</td>
+<td>0.50 [0.47, 0.55]</td>
+</tr>
+<tr>
+<td>(iii) 이동한 logit-normal</td>
+<td>1.48 [1.34, 1.61]</td>
+<td>3.17 [2.82, 3.62]</td>
+<td>7.34 [5.83, 9.47]</td>
+<td>0.58 [0.49, 0.68]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><em><em>(i), (ii)에서는 α</em> ∝ √r이 오차가 있어도 유지됩니다.</em>* α*/√r은 0.97–1.05이고 기울기 구간이 0.5를 포함합니다(N = 4도 같음: 기울기 0.52 [0.50, 0.54]).</li>
+<li><strong>(iii) 이동한 logit-normal에서는 α*가 √r보다 큽니다.</strong> α*/√r = 1.48, 1.58, 1.84로 r이 클수록 커지고 N = 8의 기울기 구간 [0.49, 0.68]은 0.5를 포함하지만 N = 4([0.53, 0.60])는 포함하지 않습니다. α = √r 규칙은 격자 최적 대비 오차가 5.4%(r = 1), 8.2%(r = 4), 11.5%(r = 16) 큽니다(N = 8). 추측: 이동한 logit-normal은 t = 1 쪽 꼬리가 더 얇아져 (c)의 &quot;얇은 꼬리 벌점&quot;을 줄이려고 α*가 커지는 것으로 보이지만 별도로 검증하지 않았습니다.</li>
+<li>한계: α 격자가 √2 간격이라 (i), (ii)의 &quot;최적 α가 √r 격자점&quot;은 해상도 한계 안의 일치입니다. 이 결과는 &quot;오차 모형이 √r 비례를 깨지 않는다&quot;이고 학습된 네트워크에서 α*가 √r에 비례한다는 증거가 아닙니다.</li>
+</ul>
+<p><img src="figures/own_alpha.png" alt="own_alpha.png" /></p>
+<p class="cap">그래프: 우리가 그린 오차 모형에서의 최적 이동 α*와 √r(왼쪽), r별 α 곡선(오른쪽).</p>
+<h3>5.6 이 절이 답하지 못하는 것</h3>
+<ul>
+<li><strong>학습 안정성, 최적화 지형, 시간 사이 정보 공유(한 t의 학습이 다른 t의 오차를 줄이는 정도), p_uncond(무조건 학습 비율)의 효과.</strong> 이 대리는 오차의 크기를 가정했을 뿐 학습이 오차를 만드는 과정을 모사하지 않습니다.</li>
+<li>(c)의 지수 p와 하한, 상관 길이는 가정입니다. 결과가 &quot;logit-normal이 나쁘다&quot;는 방향은 p, 하한, 매끄러움에 따라 유의성이 사라지므로, <strong>오차 모형이 표 1을 설명한다는 결론도, 설명하지 못한다는 결론도 이 모형 하나로는 단정할 수 없습니다.</strong> 확실한 것은 (a)의 정확한 σ_v(t)와 분산, (b)의 &quot;t &lt; 0.1의 오차는 덜 해롭다&quot;, 그리고 (c)에서 균일·mode·CosMap·Beta가 이 모형에서 구별되지 않는다는 점입니다.</li>
+<li>필요한 확인은 실제 모델 학습입니다.</li>
+</ul>
+<h2>6. 정리</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (10)–(13), w^RF = t/(1−t)</td>
+<td>일치(1e-15)</td>
+<td>§1.1–1.2</td>
+</tr>
+<tr>
+<td>코사인·EDM의 w_t 표기</td>
+<td>최적해 불변인 상수 배 차이(1/π, 2/π, 8). v/ε 비는 표기가 정확한 값의 절반</td>
+<td>§1.2</td>
+</tr>
+<tr>
+<td>mode의 유효 범위</td>
+<td>정확히 −1 ≤ s ≤ 2/(π−2) = 1.7519. s=1.75에서 π(0.5) = 904, 질량 45%가 t ∈ [0.45, 0.55]</td>
+<td>§1.3</td>
+</tr>
+<tr>
+<td>logit-normal(0,1)</td>
+<td>정규화 1, 질량 60%가 [0.3, 0.7]</td>
+<td>§1.3</td>
+</tr>
+<tr>
+<td>가운데 질량과 표 1 순위</td>
+<td>단조 관계 아님</td>
+<td>§1.4</td>
+</tr>
+<tr>
+<td>식 (23)</td>
+<td>상수 이미지(복제 픽셀) 토이에서 정확. 멱법칙 스펙트럼에서는 √(m/n)가 상한(β=2에서 절반)</td>
+<td>§3.1–3.3</td>
+</tr>
+<tr>
+<td>이동 격자와 오일러 오차</td>
+<td>최적 α ∝ √r(대칭에서 정확), 기준 해상도에서는 이동이 해로움, 계곡이 넓어 α=3과 4는 1% 차이</td>
+<td>§3.4</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>24조합 구조 정합, 상위권 격차는 노이즈와 구별되지 않음(홀름 p ≥ 0.57), 방향은 3체제 일치</td>
+<td>§4.1</td>
+</tr>
+<tr>
+<td>표 4·5 산술, 파라미터 수</td>
+<td>일치(d=38: 8.057B)</td>
+<td>§4.3–4.4</td>
+</tr>
+<tr>
+<td>시간 분포별 줄일 수 없는 손실과 추정량 분산(정확한 장)</td>
+<td>바닥 1.36(균일)–1.51(mode), 가운데를 모을수록 큼. 추정량 분산은 균일·Beta가 최소</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>가정한 표본 배분 오차 모형의 순위</td>
+<td>logit-normal만 나쁨, 나머지 넷 구별 불가. 논문 표 1 순위와 반대(ρ 음수). 가정에 민감</td>
+<td>§5.4</td>
+</tr>
+<tr>
+<td>오차 모형에서 최적 α ∝ √r</td>
+<td>균일 π에서 유지(기울기 0.49–0.50), 이동한 logit-normal에서는 α*가 √r보다 큼</td>
+<td>§5.5</td>
+</tr>
+<tr>
+<td>그림 8 상관</td>
+<td>논문 r 재현. 점이 독립이 아님</td>
+<td>§4.5</td>
+</tr>
+<tr>
+<td>스케일링</td>
+<td>거듭제곱 b=0.0203, 오프셋 식별 불가, &quot;포화 없음&quot;은 데이터로 단정 불가</td>
+<td>§4.5</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조 (정적 읽기)</h1>
+<p><strong>원칙.</strong> 코드는 실행하지 않았고 가중치도 받지 않았습니다. <code>repo/</code>에 얕게 clone한 것은 <code>Stability-AI/sd3.5</code> 하나(HEAD <code>8565799a3b41eb0c7ba976d18375f0f753f56402</code>, 2025-01-08, MIT, 총 3,285줄)이고, 학습 쪽은 <code>huggingface/diffusers</code>(Apache-2.0, main <code>509b7658e8d99a811050f26ce4ed0a40b65ccfee</code>)의 세 파일을 <code>gh api</code>로 읽어만 보았습니다(clone 없음). 줄 번호는 위 판 기준입니다. 산술이 필요한 곳은 <code>code_checks.py</code>(수치만 다시 계산, 저장소를 import하지 않음)로 확인했습니다.</p>
+<p><strong>가장 중요한 사실.</strong> 공식 저장소 <code>sd3.5</code>는 README 첫 줄에 &quot;Inference-only tiny reference implementation&quot;이라고 적혀 있습니다. 논문 §3.1(시간 표본기, 손실 가중)과 §5(학습 설정, EMA, DPO)에 해당하는 <strong>학습 코드는 이 저장소에 없습니다.</strong> 따라서 논문의 핵심 기여 중 시간 표본기·손실은 공식 코드로 대조할 수 없고, 제3자(Hugging Face)의 학습 스크립트만 정적으로 대조했습니다(D11–D15).</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>forward z_t = (1−t)x0 + tε, t=0 데이터 / t=1 노이즈</td>
+<td><code>noise_scaling</code>: σ·noise + (1−σ)·latent</td>
+<td><code>sd3_impls.py</code> 54–55</td>
+</tr>
+<tr>
+<td>네트워크가 속도 v를 출력, x0 = z − t·v</td>
+<td><code>calculate_denoised</code>: x − output·σ, <code>to_d</code>: (x − denoised)/σ</td>
+<td><code>sd3_impls.py</code> 50–52, 330–332</td>
+</tr>
+<tr>
+<td>은닉 64d, 헤드 d (헤드 크기 64), MLP 4×</td>
+<td><code>hidden_size = 64 * depth</code>, <code>num_heads = depth</code>, <code>mlp_ratio=4.0</code></td>
+<td><code>mmditx.py</code> 743–744</td>
+</tr>
+<tr>
+<td>두 스트림이 각자 가중치, 어텐션에서만 결합</td>
+<td><code>JointBlock</code>이 <code>context_block</code>, <code>x_block</code>을 따로 두고 <code>block_mixing</code>에서 q, k, v를 dim=1로 이어 붙여 한 번 어텐션</td>
+<td><code>mmditx.py</code> 591–648</td>
+</tr>
+<tr>
+<td>adaLN 변조(α, β, γ, δ, ε, ζ)</td>
+<td><code>adaLN_modulation</code>(SiLU + Linear → 6개 청크: shift/scale/gate × (어텐션, MLP))</td>
+<td><code>mmditx.py</code> 470–484(<code>n_mods</code>)</td>
+</tr>
+<tr>
+<td>잠재 채널 16, 2×2 패치</td>
+<td><code>in_channels=16</code>, <code>patch_size</code>는 체크포인트 가중치 모양에서 읽음</td>
+<td><code>sd3_impls.py</code> 74–75, 110</td>
+</tr>
+<tr>
+<td>QK 정규화: 학습 스케일이 있는 RMSNorm, 두 스트림</td>
+<td><code>qk_norm == &quot;rms&quot;</code>이면 <code>RMSNorm(head_dim, elementwise_affine=True, eps=1e-6)</code>를 q, k에 적용</td>
+<td><code>mmditx.py</code> 243–257, 282–283</td>
+</tr>
+<tr>
+<td>CLIP-L(768) ‖ CLIP-G(1280) 풀링 = c_vec ∈ R^2048</td>
+<td><code>torch.cat((l_pooled, g_pooled), dim=-1)</code></td>
+<td><code>sd3_infer.py</code> 327–329</td>
+</tr>
+<tr>
+<td>c_ctxt = [CLIP 채널 이어붙임 77×2048을 4096으로 0 패딩 ‖ T5 77×4096]</td>
+<td><code>lg_out</code>을 <code>pad(0, 4096 − 2048)</code> 후 <code>torch.cat([lg_out, t5_out], dim=-2)</code></td>
+<td><code>sd3_infer.py</code> 325–329</td>
+</tr>
+<tr>
+<td>시간 이동 σ' = αt/(1+(α−1)t)</td>
+<td><code>sigma()</code>: <code>shift * t / (1 + (shift − 1) * t)</code>, <code>SHIFT = 3.0</code></td>
+<td><code>sd3_impls.py</code> 41–48, <code>sd3_infer.py</code> 210–211</td>
+</tr>
+<tr>
+<td>CFG</td>
+<td><code>neg + (pos − neg) · cond_scale</code>, 조건·무조건을 한 배치로</td>
+<td><code>sd3_impls.py</code> 189–215</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 D1–D16</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>학습 코드</td>
+<td>§5, 부록 B.3에 학습 설정이 있고 초록이 &quot;코드 공개&quot;를 약속</td>
+<td><code>sd3.5</code>는 추론 전용. 손실, 시간 표본기, EMA, DPO, 데이터 파이프라인 없음</td>
+<td>논문 §3.1의 수치(표 1)는 공식 코드로 재현할 수 없음</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>이동값</td>
+<td>1024² 모델에 α=3.0을 학습과 샘플링 모두 사용(§5.3.2)</td>
+<td><code>SHIFT = 3.0</code>(&quot;publicly released models use 3.0&quot;), <code>CONFIGS</code>의 <code>sd3.5_*</code>는 3.0이지만 <strong><code>sd3_medium</code>은 <code>shift: 1.0</code></strong>(<code>sd3_infer.py</code> 503–507)</td>
+<td>같은 파일 안에서 불일치. 코드만으로는 SD3 Medium의 학습 이동값을 판정할 수 없음(<code>SHIFT</code> 상수의 주석과 <code>CONFIGS</code> 중 하나가 틀림)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>샘플러</td>
+<td>모든 실험이 오일러 이산화(부록 B.3). CFG 1.0–5.0, 5–50스텝</td>
+<td>기본 <code>dpmpp_2m</code>(2차 다단계, 로그 시그마 공간), 스텝 40–50, CFG 4.5–5.0. <code>euler</code>는 SD3.5 Large Turbo(4스텝, CFG 1.0)와 ControlNet(60스텝, CFG 3.5)만</td>
+<td>논문의 &quot;RF는 스텝 수를 줄여도 덜 나빠진다&quot;(그림 3)는 오일러에서의 이야기이고 공개 기본 설정은 아님. 표 6의 5·10·20스텝도 오일러 기준으로 읽어야 함</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>시그마 격자의 끝점</td>
+<td>식 (23)을 균일 격자에 적용하면 끝은 t_min</td>
+<td><code>get_sigmas</code>가 <code>sigma_min</code>(이미 이동된 값)에 1000을 곱해 timestep으로 바꾼 뒤 <code>sigma()</code>를 한 번 더 적용. shift=3이면 마지막 0이 아닌 σ가 0.00893으로 표의 최소값 0.00299의 2.98배, shift=1이면 영향 없음(<code>code_checks.py</code>)</td>
+<td>마지막 스텝이 한 번 더 이동됨. 영향은 작지만(끝 부근 한 스텝) 식 (23)의 단순 적용이 아님</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>시간 입력</td>
+<td>&quot;시간의 사인파 인코딩&quot;(그림 2)</td>
+<td><code>timestep = σ·1000</code>을 256차원 사인 임베딩 → MLP(<code>TimestepEmbedder</code>)</td>
+<td>이동 후의 σ가 입력이므로 네트워크는 <strong>실제 노이즈 수준</strong>을 봄. 이동된 학습·추론 일관성의 전제</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>QK 정규화</td>
+<td>&quot;두 스트림의 Q, K에 학습 스케일 RMSNorm&quot;(§5.3.2)</td>
+<td><strong>헤드 단위</strong>(<code>head_dim</code>=64) RMSNorm, eps 1e-6. 체크포인트에 <code>ln_k.weight</code>가 있을 때만 켬(없으면 <code>None</code>). <code>&quot;ln&quot;</code>(LayerNorm) 옵션도 있음</td>
+<td>논문은 헤드 단위인지 전체 은닉인지 쓰지 않음. 코드는 헤드 단위</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>마지막 블록</td>
+<td>기술 없음</td>
+<td>마지막 블록의 텍스트 스트림은 <code>pre_only=True</code>: adaLN이 2청크, MLP와 출력 사영이 없고 텍스트 출력은 버려짐(<code>block_mixing</code>에서 <code>context = None</code>). 이 때문에 파라미터가 36h²d³ 근사보다 약간 적음(<code>03</code> §4.4)</td>
+<td>구조상 자연스러우나 논문에는 없음</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>블록 세부</td>
+<td>&quot;LayerNorm&quot;, MLP 4×</td>
+<td><code>qkv_bias=True</code>, GELU(tanh) MLP, 정규화는 비아핀 LayerNorm(eps 1e-6). <code>rmsnorm</code>, <code>swiglu</code>, <code>scale_mod_only</code> 옵션은 기본 꺼짐</td>
+<td>논문에 활성 함수·편향이 없음. 옵션은 다른 변형용</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>잠재 정규화</td>
+<td>&quot;평균·표준편차로 정규화(훈련 데이터 일부에서 전역 계산)&quot;(부록 B.2), 값은 없음</td>
+<td><code>SD3LatentFormat</code>: (x − 0.0609)·1.5305 (스칼라 둘)</td>
+<td>값이 논문에 없고 코드에서만 확인됨. 스칼라 한 쌍이라는 점도 논문에 없음</td>
+</tr>
+<tr>
+<td><strong>D10</strong></td>
+<td>텍스트 길이</td>
+<td>c_ctxt 고정 154×4096 (그림 2: 77 + 77 토큰)</td>
+<td>CLIP 쪽 77토큰은 고정이나 T5 토크나이저는 <code>max_length=99999999</code>, <code>min_length=77</code>: 77보다 긴 프롬프트는 T5 토큰이 늘어 문맥이 154보다 길어짐</td>
+<td>긴 프롬프트에서 어텐션 시퀀스가 가변. 논문 설명은 상한만</td>
+</tr>
+<tr>
+<td><strong>D11</strong></td>
+<td>(diffusers) 시간 표본기</td>
+<td>logit-normal(m, s): u~N(m,s)를 시그모이드, <strong>m&gt;0이면 노이즈 쪽</strong>(식 19)</td>
+<td><code>compute_density_for_timestep_sampling(&quot;logit_normal&quot;)</code>는 <code>sigmoid(N(m,s))</code>를 얻은 뒤 <code>indices = (u·1000).long()</code>으로 <strong>내림차순 timestep 표</strong>(index 0 = σ 1.0)를 조회</td>
+<td>인덱스 방향이 반대라 m≠0이면 부호가 뒤집힘(양의 m이 데이터 쪽). 기본 m=0, s=1은 대칭이라 영향 없음</td>
+</tr>
+<tr>
+<td><strong>D12</strong></td>
+<td>(diffusers) mode</td>
+<td>식 (20) f_mode(u; s) = 1 − u − s(cos²(πu/2) − 1 + u)</td>
+<td><code>u = 1 − u − mode_scale·(cos(π·u/2)**2 − 1 + u)</code> (같음), 기본 <code>mode_scale=1.29</code></td>
+<td>일치. 유효 범위 검사는 없음(<code>03</code> §1.3: s &gt; 1.7519는 단조가 깨짐)</td>
+</tr>
+<tr>
+<td><strong>D13</strong></td>
+<td>(diffusers) 손실</td>
+<td>RF는 속도 MSE <code>‖v_Θ − (ε − x0)‖²</code>(식 8), 시간 분포가 가중을 만듦(식 18)</td>
+<td>기본 <code>precondition_outputs=1</code>: <code>model_pred·(−σ) + z</code>로 x0를 예측해 <strong>x0-MSE</strong>를 계산. 이는 속도 MSE에 σ²를 곱한 것이고 논문의 w^π_t에 t²를 곱한 가중과 같음(<code>03</code> §1.2의 규약으로 w = t²·w^π)</td>
+<td>학습 신호가 데이터 쪽(작은 t)에서 억제됨. <code>precondition_outputs=0</code>으로 두면 <code>target = noise − model_input</code>으로 논문 식과 같음</td>
+</tr>
+<tr>
+<td><strong>D14</strong></td>
+<td>(diffusers) CosMap</td>
+<td>시간 t를 π_CosMap에서 표본하고 가중 1(식 22)</td>
+<td><code>weighting = 2/(π(1 − 2σ + 2σ²))</code>을 <strong>균일 표본</strong>에 곱함(<code>compute_loss_weighting_for_sd3</code>)</td>
+<td>기댓값은 같음(시간당 가중이 같음). 분산이 큼(균일 표본 + 가중). 논문은 표본 방식</td>
+</tr>
+<tr>
+<td><strong>D15</strong></td>
+<td>(diffusers) 이동</td>
+<td>학습과 샘플링 모두 α=3.0</td>
+<td>스케줄러의 <code>shift</code>(기본 1.0)를 <code>timesteps</code> 표에 적용하고 학습 스크립트가 그 표를 조회하므로 학습 시간도 이동됨. SD3 체크포인트의 <code>shift</code> 설정값은 이 저장소에서 확인하지 못함</td>
+<td>설정에 따라 달라짐</td>
+</tr>
+<tr>
+<td><strong>D16</strong></td>
+<td>(diffusers) 해상도 의존 이동</td>
+<td>식 (23)의 √(m/n)를 쓰지 않고 α=3.0을 고정</td>
+<td><code>use_dynamic_shifting</code>: t' = e^μ/(e^μ + (1/t − 1)^σ)(<code>_time_shift_exponential</code>), σ=1이면 α = e^μ인 식 (23)과 같은 함수 족. μ는 이미지 시퀀스 길이에서 <code>base_shift</code>(0.5)·<code>max_shift</code>(1.15)로 보간</td>
+<td>식 (23)을 해상도에 연동한 후속 변형. 이 옵션은 SD3가 아니라 FLUX 계열이 쓰는 것으로 읽힘(미확인)</td>
+</tr>
+</tbody>
+</table>
+<p>추가로 SD3.5 Medium용으로 <code>x_block_self_attn_layers</code>(이미지 스트림에 두 번째 자기어텐션 <code>attn2</code>, adaLN 9청크, MMDiT-X)와 skip-layer guidance(<code>SkipLayerCFGDenoiser</code>)가 있습니다. 둘 다 논문에 없는 후속 변경입니다(SD3.5 공개 이후 추가, 인용 시 &quot;논문의 MM-DiT&quot;와 구분해야 함).</p>
+<h2>3. 요약</h2>
+<ul>
+<li><strong>MM-DiT 본체(결합 어텐션, 모달리티별 가중치, QK 정규화, adaLN, 은닉 64d)와 시간 이동 식은 논문과 일치합니다.</strong> 파라미터 수는 d=24에서 2.03 B, d=38에서 8.06 B로 논문의 &quot;2B, 8B&quot;와 맞습니다(<code>03</code> §4.4).</li>
+<li><strong>논문의 가장 새로운 부분인 시간 표본기와 손실 가중 코드는 공식 저장소에 없고</strong>, 제3자 구현은 기본값이 논문과 다릅니다(D13 σ² 가중, D11 인덱스 방향, D14 CosMap 구현). 논문 수치를 쓰려면 어느 구현의 어느 옵션인지 밝혀야 합니다.</li>
+<li><strong>재현성의 변수:</strong> 샘플러(D3: 기본이 오일러가 아님), 이동값(D2: Medium 1.0 대 3.0 표기 불일치), 텍스트 길이(D10), 끝점(D4)입니다.</li>
+<li><strong>하지 않은 것:</strong> 코드 실행, 가중치 다운로드, 파라미터 수의 실제 모델 대조(체크포인트 없음), diffusers SD3 체크포인트의 <code>scheduler_config.json</code> 확인.</li>
+</ul>
+</section></body></html>

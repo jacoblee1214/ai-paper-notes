@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 벤치마크, 평가, 결과, 논문 내 불일치 |
 | `analysis/02_prior_work.md` | 계보, 구성 요소의 출처, 자료 표 |
 | `analysis/03_analysis.md` | 표 재계산, Wilson·Fisher·Holm, 표 3 검정, 측정 타당성 |

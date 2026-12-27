@@ -1,0 +1,965 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Depth Anything V2 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Depth Anything V2 (arXiv:2406.09414) 분석 리포트</h1>
+<p class="meta">Yang, Kang, Huang, Zhao, Xu, Feng, Zhao · arXiv v2 (2024-10-20) · NeurIPS 2024 포스터 (neurips.cc 공식 목록, 2026-12-04) · 공식 코드: DepthAnything/Depth-Anything-V2 (Apache-2.0, 커밋 a561b849, 가중치는 크기별 라이선스 상이) · 분석일 2026-12-04 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>V2는 기존 벤치마크에서 V1과 같은 수준입니다.</strong> 같은 크기 15칸 중 AbsRel은 V2 5칸, V1 8칸이 앞서고 δ1은 V2 3칸, V1 9칸이 앞섭니다. 5개 데이터셋 평균 AbsRel은 V1-L 0.154, V2-L 0.161입니다. 논문이 &quot;벤치마크가 잡음이 많다&quot;고 설명하는 근거는 NYU-D 정성 사례뿐이고 잡음의 크기는 보이지 않습니다 (<code>03</code> §2).</li>
+<li><strong>DA-2K는 2,068쌍, 1,033장이고 이미지당 평균 2.0쌍입니다.</strong> 표 14의 평균이 시나리오별 쌍 수 가중 평균과 일치해 공개 주석이 평가 세트와 같음을 확인했습니다. V2는 커뮤니티 모델(Marigold, GeoWizard, DepthFM, V1)과 뚜렷이 다르지만(V1 대비 +6.8 %p, 141쌍, z 8.1) V2-B, L, G 사이와 커뮤니티 모델끼리의 순서는 표본 오차 안입니다 (<code>03</code> §3).</li>
+<li><strong>쌍 선별은 모델 투표를 쓰므로 편향 상한이 계산됩니다.</strong> 표 3의 정확도 합이 3.6이라 불일치 선별(파이프라인 1)로 온 쌍은 전체의 최대 39–41%이고 나머지는 사람이 고른 쌍입니다 (<code>03</code> §3).</li>
+<li><strong>합성을 빼는 선택은 정확도로는 &quot;손해 없음&quot;일 뿐입니다.</strong> 표 5의 DA-2K 차이는 S +1.2, B +0.3, L −0.2 %p로 쌍 수 대비 표본 오차 안입니다. 의사 라벨의 효과는 큽니다(Dl 대비 S +5.5, B +4.1 %p) (<code>03</code> §3).</li>
+<li><strong>상대 깊이는 아핀 불변 시차이고 상위 10% 손실 제외 규칙은 V1 논문에 없는 것을 &quot;V1과 같다&quot;고 씁니다.</strong> 학습 코드(L_ssi, L_gm, 의사 라벨, 상위 10% 제외)는 저장소에 없습니다. 공식 메트릭 미세조정 손실 SiLog(λ=0.5)는 척도 불변이 아닙니다 (<code>01</code> §2, <code>04</code> D1, D3).</li>
+<li><strong>라이선스가 가중치 크기별로 다릅니다.</strong> 코드 Apache-2.0, Small 가중치 Apache-2.0, Base·Large·Giant 가중치 CC-BY-NC-4.0. 메트릭 L의 HF 카드는 Apache-2.0으로 표기되어 불일치합니다 (<code>04</code> D7).</li>
+<li><strong>파라미터는 README와 0.1% 안에서 일치합니다</strong>(S 24.79M, B 97.47M, L 335.32M, G 1.26B). 518x518에서 L은 1.3 TFLOPs이고 헤드가 19–22%입니다 (<code>03</code> §5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문 파이프라인(교사 학습, 6,200만 장 의사 라벨, 학생 학습)은 재현하지 않았습니다.</strong> 계산량 추정 약 10^20–10^21 FLOPs이고 학습 코드가 공개되지 않았습니다.</li>
+<li><strong>모델 추론, 가중치 다운로드는 하지 않았습니다.</strong> 표 2·3의 이미지별 재평가는 워크스테이션 작업입니다.</li>
+<li><strong>표 재계산, Wilson, 손실식 검산, 파라미터·FLOPs 산술은 이 맥에서 수 초입니다.</strong></li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Depth Anything V2 (arXiv:2406.09414)</h1>
+<p><em>Depth Anything V2</em> (Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng, Hengshuang Zhao; HKU, TikTok). NeurIPS 2024 포스터. 분석 판은 arXiv v2(2024-10-20, NeurIPS 서식)입니다. 쪽 번호와 표 번호는 이 판 기준입니다. 논문에 식 번호가 없습니다(손실은 말로만 정의하고 MiDaS와 V1에 넘깁니다, §5.2).</p>
+<h2>0. 한 줄</h2>
+<p>실사진 라벨의 잡음과 뭉개짐이 문제라고 보고 라벨 학습 데이터를 합성 59.5만 장으로 전부 바꾼 뒤, 합성만으로 학습한 가장 큰 교사(DINOv2-G)가 실사진 6,200만 장에 의사 라벨을 달고 학생(S/B/L/G)은 이 의사 라벨만으로 학습합니다. 구조와 손실은 V1과 거의 같고(DPT + 아핀 불변 손실), 바꾼 것은 데이터 구성과 교사 크기입니다(초록, §5.1).</p>
+<h2>1. 문제와 가설 (§1–§4)</h2>
+<ul>
+<li><strong>Q1/A1 (§2).</strong> 거친 깊이가 판별 모델 때문인가? 아니다, 라벨 때문이다. 합성 이미지로 바꾸면 판별 모델도 가는 구조를 낸다. 근거는 그림 3, 4(정성)입니다.</li>
+<li><strong>Q2/A2 (§3).</strong> 합성이 이렇게 좋은데 왜 실사진을 쓰나? 분포 이동(합성은 너무 깨끗함)과 장면 범위 제한 두 가지. 근거는 그림 5(인코더 4종 파일럿, 합성만으로 학습했을 때 DINOv2-G만 실사진에서 괜찮음)와 그림 6(DINOv2-G의 실패: 하늘, 사람 머리). 정성 그림이고 수치는 부록 표 13에 있습니다.</li>
+<li><strong>Q3/A3 (§4).</strong> 가장 큰 교사를 합성만으로 학습하고 그 교사가 라벨한 실사진으로 작은 모델을 키운다. 이점으로 든 세 가지: 도메인 간극 메우기, 장면 범위 넓히기, 큰 모델의 지식을 작은 모델로 전달. 특징·로짓 수준 증류가 아니라 <strong>예측(라벨) 수준</strong> 증류이고, 이유는 교사와 학생의 크기 차가 클 때 특징 증류가 항상 이롭지는 않다는 [48]입니다(§4, §8).</li>
+</ul>
+<h2>2. 방법 (§5, §7.1, 부록 A, B)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>합성 라벨 데이터</td>
+<td>5개 세트 &quot;595K&quot;(표 7의 행 합은 604K, <code>03</code> §4)</td>
+<td>§5.2, 표 7</td>
+</tr>
+<tr>
+<td>의사 라벨 실사진</td>
+<td>8개 세트 &quot;62M&quot;(행 합 62.3M)</td>
+<td>§5.2, 표 7</td>
+</tr>
+<tr>
+<td>구조</td>
+<td>DINOv2 인코더 + DPT 디코더, 518x518</td>
+<td>§7.1</td>
+</tr>
+<tr>
+<td>교사 학습</td>
+<td>합성만, 배치 64, 160K 반복</td>
+<td>§7.1</td>
+</tr>
+<tr>
+<td>학생 학습</td>
+<td>의사 라벨 실사진만, 배치 192, 480K 반복</td>
+<td>§7.1, 표 5</td>
+</tr>
+<tr>
+<td>최적화</td>
+<td>Adam, 학습률 인코더 5e-6, 디코더 5e-5</td>
+<td>§7.1</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>L_ssi와 L_gm을 1:2. 의사 라벨 샘플에는 특징 정렬 손실을 더함</td>
+<td>§5.2, §7.1, B.7</td>
+</tr>
+<tr>
+<td>노이즈 처리</td>
+<td>의사 라벨 샘플의 손실 상위 n=10% 영역을 학습에서 무시</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>출력</td>
+<td>아핀 불변 역깊이(시차)</td>
+<td>§5.2 각주 2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>손실의 정의(논문에는 없음).</strong></p>
+<ul>
+<li>L_ssi는 MiDaS의 척도·이동 불변 손실로, V1이 식을 적습니다(V1 식 1–3): 예측과 정답을 각각 중앙값 t(d)=median(d)와 평균 절대 편차 s(d)=(1/HW)Σ|d_i−t(d)|로 정렬(d̂=(d−t)/s)한 뒤 평균 절대 오차를 냅니다.</li>
+<li>L_gm은 MiDaS의 기울기 정합: 정렬된 시차 잔차 R=d̂−d̂*의 x, y 기울기 절대값을 K=4개 척도(해상도를 매번 절반으로)에서 평균합니다(MiDaS 식 11).</li>
+<li>특징 정렬 손실은 V1: L_feat=1−(1/HW)Σcos(f_i, f′_i), 코사인 유사도가 허용 여백 α=0.85를 넘은 픽셀은 제외(V1 식 9). V2 본문은 &quot;V1을 따라 추가한다&quot;고만 쓰고 α와 대상 특징 층은 쓰지 않습니다.</li>
+<li><strong>상위 10% 무시.</strong> V2는 &quot;V1과 같이&quot;라고 쓰지만 V1 논문에는 이 규칙이 없습니다(V1 텍스트에서 <code>top-</code>, <code>largest</code>, <code>ignore</code> 검색: 없음). 대응하는 것은 MiDaS의 절삭 손실(상위 20% 잔차 제외, MiDaS 식 7)뿐입니다. 따라서 이 10%의 단위(픽셀인지 영역인지, 이미지마다인지 배치 전체인지)는 논문만으로 정해지지 않고, 공식 저장소에도 학습 코드가 없습니다(<code>04</code> D1).</li>
+</ul>
+<h2>3. 벤치마크 DA-2K (§6, 부록 C)</h2>
+<ul>
+<li>이미지 1K, 쌍 2K(본문). 부록 C.3: 쌍을 고르는 파이프라인 두 가지(그림 9a).
+<ol>
+<li>SAM 마스크의 키 포인트 두 개를 무작위로 뽑아 모델 4개(V1, Marigold, GeoWizard, ours)에게 순서를 투표시키고, <strong>의견이 갈린 쌍만</strong> 사람에게 보냄. 사람이 건너뛸 수 있음. 예측 깊이 비가 3 초과인 쌍만 올림.</li>
+<li>&quot;transparent&quot;와 &quot;object&quot; 시나리오는 모델 불일치를 쓰지 않고 사람이 직접 어려운 쌍을 고름. 다른 시나리오는 두 방법 모두 씀.</li>
+</ol>
+<ul>
+<li>모든 주석은 다른 두 명이 3중 검토.</li>
+</ul>
+</li>
+<li>이미지는 GPT-4가 만든 키워드(표 15)로 Flickr에서 내려받음. 8개 장면: indoor, outdoor, non-real, transparent/reflective, adverse style, aerial, underwater, object(그림 9b 비율 20/17/15/10/16/9/6/7%).</li>
+<li>평가는 쌍마다 어느 점이 가까운지의 정확도(정확도 정의 문장은 없음). 논문 스스로 위치를 &quot;기존 벤치마크의 보완&quot;으로 한정합니다(§6.2).</li>
+<li>기존 벤치마크 비판(§6.1, 그림 8): NYU-D는 거울·가는 구조에서 정답이 틀려 &quot;더 좋은 모델이 더 낮은 점수를 받는다&quot;, 장면이 몇 개 방에 한정, 해상도 약 500x500.</li>
+</ul>
+<h2>4. 실험 (§7, 부록 B, C)</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>제로샷 상대 깊이, KITTI·NYU-D·Sintel·ETH3D·DIODE</td>
+<td>V2-L: KITTI .074/.946, NYU .045/.979, Sintel .487/.752, ETH3D .131/.865, DIODE .066/.952 (AbsRel/δ1). 논문 스스로 &quot;MiDaS보다 낫고 V1과 비슷&quot;</td>
+</tr>
+<tr>
+<td>3</td>
+<td>DA-2K 정확도</td>
+<td>Marigold 86.8, GeoWizard 88.1, DepthFM 85.8, V1 88.5, V2 S/B/L/G 95.3/97.0/97.1/97.4</td>
+</tr>
+<tr>
+<td>4</td>
+<td>메트릭 깊이 미세조정(ZoeDepth 파이프라인)</td>
+<td>NYU-D V2-L AbsRel 0.056, KITTI 0.045</td>
+</tr>
+<tr>
+<td>5</td>
+<td>의사 라벨의 중요성 (Dl 합성, Du 의사 라벨)</td>
+<td>ViT-S DA-2K 89.8(Dl) → 94.1(Dl+Du) → 95.3(Du만). 교사 G 97.4</td>
+</tr>
+<tr>
+<td>6</td>
+<td>DIML 실사진: 사람 라벨 대 의사 라벨</td>
+<td>DA-2K 80.2 대 89.7, KITTI AbsRel .122 대 .099</td>
+</tr>
+<tr>
+<td>8</td>
+<td>의미 분할 전이 (Mask2Former)</td>
+<td>Cityscapes L 85.6, ADE20K L 58.6 mIoU</td>
+</tr>
+<tr>
+<td>9</td>
+<td>합성 세트별 전이 (ViT-L)</td>
+<td>Hypersim, IRS가 일반화에 가장 기여. VKITTI2는 선명도에 기여(정성)</td>
+</tr>
+<tr>
+<td>10</td>
+<td>의사 라벨 세트별 전이 (ViT-S)</td>
+<td>같은 영역 세트가 가장 도움(LSUN→NYU δ1 .928→.970)</td>
+</tr>
+<tr>
+<td>11</td>
+<td>SA-1B 11M만 480K 반복 대 8개 세트 62M</td>
+<td>다양성이 중요(NYU AbsRel .073 대 .054)</td>
+</tr>
+<tr>
+<td>12</td>
+<td>NTIRE 2024 투명 표면, 제로샷 δ1</td>
+<td>MiDaS .259, V1 .535, V2 .836, 미세조정 .912(1위 .917)</td>
+</tr>
+<tr>
+<td>13</td>
+<td>합성만 학습 시 사전학습 인코더 비교</td>
+<td>DINOv2-G &gt; DINOv2-L &gt;&gt; BEiT-L, SAM-L, SynCLR-L. DINOv2-G+reg는 G보다 크게 나쁨(Sintel AbsRel .753 대 .530)</td>
+</tr>
+<tr>
+<td>14</td>
+<td>DA-2K 시나리오별 정확도</td>
+<td>시나리오별 87.8–100</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>정성 결과(그림 2–6, 10–19)는 이 분석의 수치 근거로 쓰지 않습니다.</li>
+<li>표 13의 DINOv2-G+reg 결과가 register 논문(<code>../vit_registers/</code>)과 정반대 방향인 점이 이 저장소에서 흥미롭습니다(<code>02</code> §3).</li>
+<li>테스트 시점 해상도 확대(B.8, 그림 11): 선명도가 오른다는 정성 관찰만 있고 수치가 없습니다.</li>
+</ul>
+<h2>5. 한계와 빈틈</h2>
+<ul>
+<li><strong>논문이 쓴 한계(부록 D):</strong> 62M 이미지 학습의 계산 부담, 합성 학습 세트의 다양성 부족.</li>
+<li><strong>우리가 본 빈틈</strong>
+<ol>
+<li>실사진 라벨이 틀렸다는 주장의 정량 근거는 표 6 하나(DIML 한 데이터셋)입니다. 나머지는 그림 3, 4의 정성 사례입니다.</li>
+<li>표 2에서 V2는 V1과 같은 크기 비교에서 15칸 중 AbsRel 5칸, δ1 3칸만 앞서고 평균 AbsRel은 오히려 높습니다(<code>03</code> §2). 논문은 &quot;벤치마크가 잡음이 많아서&quot;라고 설명하지만 그 잡음의 크기는 보이지 않습니다(NYU 사례 그림 8만).</li>
+<li>새 벤치마크 DA-2K는 쌍 선별 과정이 V2 자신을 포함한 모델 투표에 의존하고 절반 이상이 수작업 선별이며, 쌍이 이미지에 묶여 있습니다(<code>03</code> §3).</li>
+<li>교사의 실패 사례(하늘, 사람)가 학생에게 그대로 물려지는지는 보이지 않았습니다(그림 6은 교사 단독 결과이고 학생 결과는 그림 16).</li>
+<li>제로샷 표에서 V1 대비 DDAD가 빠졌습니다(V1 표 2에는 있음). 이유는 쓰여 있지 않습니다.</li>
+<li>학생이 합성을 빼는 선택(표 5)은 ViT-S, B에서 DA-2K +1.2, +0.3 %p이고 L에서는 −0.2 %p로, 쌍 수 대비 표본 오차 안입니다(<code>03</code> §3).</li>
+<li>시드·분산이 없습니다(모든 표 단일 실행).</li>
+</ol>
+</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 계보 (이 논문이 무엇을 물려받고 무엇을 바꿨나)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>V2에서</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>아핀 불변(척도·이동 불변) 시차 손실, 다중 데이터셋 혼합 학습</td>
+<td>MiDaS (arXiv:1907.01341, 식 4–7)</td>
+<td>그대로 사용. 정렬은 중앙값/평균 절대 편차</td>
+<td>§5.2, V1 식 1–3</td>
+</tr>
+<tr>
+<td>기울기 정합 손실 L_gm</td>
+<td>MiDaS 식 11 (K=4)</td>
+<td>가중치 1:2, 합성 데이터에서만 선명도에 도움이 된다고 B.7에서 주장</td>
+<td>§5.2, B.7</td>
+</tr>
+<tr>
+<td>의사 라벨로 학생을 키우는 자기 학습</td>
+<td>Depth Anything V1 (arXiv:2401.10891, CVPR 2024), V1은 라벨 150만 장 + 의사 라벨 6,200만 장</td>
+<td>라벨 실사진을 전부 합성 59.5만 장으로 교체, 학생은 의사 라벨만 사용, 교사를 ViT-G로 키움</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>DINOv2 인코더 + DPT 디코더</td>
+<td>DINOv2, DPT</td>
+<td>그대로. 코드 확인: V1은 마지막 4개 층 특징을 우연히 썼고 V2는 중간 층(L은 4, 11, 17, 23번)을 씀</td>
+<td>README(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td>특징 정렬 손실(DINOv2 고정 특징과 코사인)</td>
+<td>V1 식 9, 허용 여백 α=0.85</td>
+<td>&quot;V1을 따른다&quot;는 한 문장만</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>상위 손실 영역 무시</td>
+<td>MiDaS 절삭 손실(상위 20%, 식 7)과 유사</td>
+<td>n=10%로 의사 라벨에 적용. V1에는 없는데 &quot;V1과 같다&quot;고 씀(<code>01</code> §2)</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>합성 깊이 데이터</td>
+<td>Hypersim, TartanAir, IRS, BlendedMVS, VKITTI2</td>
+<td>5개 세트</td>
+<td>표 7</td>
+</tr>
+<tr>
+<td>라벨 수준 증류</td>
+<td>Hinton 증류(<code>../kd_hinton/</code>)와 Noisy Student류 자기 학습</td>
+<td>특징·로짓이 아니라 의사 라벨</td>
+<td>§4, §8</td>
+</tr>
+<tr>
+<td>쌍 서수 평가</td>
+<td>DIW (Chen 외, 2016)</td>
+<td>DA-2K: 같은 주석 형식(희소 점 쌍)을 새 장면 구성으로</td>
+<td>§6.2, C.2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>가까운 대안.</strong></p>
+<ul>
+<li><strong>확산 기반 깊이:</strong> Marigold, GeoWizard, DepthFM(Stable Diffusion을 깊이 잡음 제거기로 사용). 논문의 비교는 DA-2K 정확도, V100 지연(그림 1), 파라미터 수입니다(<code>03</code> §5).</li>
+<li><strong>메트릭 깊이 기반 모델:</strong> Metric3D V1, V2, ZeroDepth. V2는 라벨 장수 경쟁을 비판하고 합성 + 의사 라벨 경로를 택합니다(§2).</li>
+<li><strong>동시기 후속:</strong> Video Depth Anything(영상 일관성, 2025-01-22, 공식 README 소식), Prompt Depth Anything(저해상도 LiDAR 프롬프트로 4K 메트릭 깊이, 2024-12-22, README 소식), Depth Anything 3(arXiv:2511.10647, ICLR 2026 구두, 이 저장소 253번), VGGT(arXiv:2503.11651, 이 저장소 107번).</li>
+</ul>
+<h2>2. 이후 문헌이 확인·수정한 것 (확인한 만큼만)</h2>
+<ul>
+<li><strong>인코더의 register 변형이 깊이에서 더 나쁘다(표 13).</strong> DINOv2-L+reg는 L과 비슷하지만 G+reg는 Sintel AbsRel .753 대 .530으로 크게 나쁩니다. 논문은 Probe3D [3]와 같다고만 쓰고 이유를 분석하지 않습니다. register 논문(<code>../vit_registers/</code>)의 표 2는 NYUd 깊이가 register로 −3.2% 좋아진다고 보고해 방향이 다르며(다른 평가: 선형 탐침 대 DPT 전체 학습) 이 차이를 두 논문 모두 설명하지 않습니다.</li>
+<li><strong>README 정정:</strong> V1의 &quot;마지막 4개 층&quot; 사용은 의도치 않은 것이었다는 공식 설명(V1 저장소 이슈 #81을 인용)이 README에 있고, &quot;정확도와 세부는 개선되지 않았다&quot;고 적습니다.</li>
+<li>공식 저장소는 2026-03-24까지 갱신됐고(커밋 <code>a561b849</code>) V1 대비 알려진 정정은 위가 전부입니다. 학회 이후 독립 재현 논문은 이번 분석의 검색 한도 밖이라 찾지 않았습니다.</li>
+</ul>
+<h2>3. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../dinov2/</code></td>
+<td>V2의 인코더. 사전학습 142M 이미지의 DINOv2가 합성→실사진 전이를 가능케 하는 유일한 인코더라는 것이 표 13(그림 5)의 주장. DINOv2 일반화 성질의 근거는 그쪽 분석</td>
+</tr>
+<tr>
+<td><code>../vit_registers/</code></td>
+<td>DINOv2-G+reg가 깊이에서 크게 나쁘다는 표 13. 고노름 토큰이 밀집 예측에서 하는 역할의 반례 후보</td>
+</tr>
+<tr>
+<td><code>../kd_hinton/</code></td>
+<td>증류와의 구분(라벨 수준, 큰 크기 차이에서 특징 증류가 위험하다는 논리)</td>
+</tr>
+<tr>
+<td><code>../mae/</code>, <code>../simclr/</code></td>
+<td>사전학습 인코더 비교(표 13의 BEiT, SAM, SynCLR)에 쓰인 계열의 배경</td>
+</tr>
+<tr>
+<td><code>../sam2/</code></td>
+<td>SA-1B(의사 라벨 소스 중 17.8%)와 SAM 키 포인트(DA-2K 쌍 선정)를 공유</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별 / 마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Depth-Anything-V2 (코드)</td>
+<td>github.com/DepthAnything/Depth-Anything-V2</td>
+<td>Apache-2.0</td>
+<td>9,267 / 2026-03-24</td>
+<td>커밋 <code>a561b849</code>. 상대 깊이 학습 코드 없음</td>
+</tr>
+<tr>
+<td>가중치 Small</td>
+<td>HF depth-anything/Depth-Anything-V2-Small</td>
+<td>Apache-2.0</td>
+<td></td>
+<td>HF 카드와 README 일치</td>
+</tr>
+<tr>
+<td>가중치 Base, Large</td>
+<td>같은 조직</td>
+<td><strong>CC-BY-NC-4.0</strong></td>
+<td></td>
+<td>비상업</td>
+</tr>
+<tr>
+<td>가중치 Giant</td>
+<td></td>
+<td></td>
+<td></td>
+<td>README &quot;Coming soon&quot;, HF 저장소 확인 안 됨(2026-12-04)</td>
+</tr>
+<tr>
+<td>메트릭 모델(Hypersim, VKITTI) S/B/L</td>
+<td>HF <code>Depth-Anything-V2-Metric-*</code></td>
+<td>HF 카드 <strong>Apache-2.0</strong> (L 포함)</td>
+<td></td>
+<td>기본 L 가중치가 CC-BY-NC인데 메트릭 L 카드는 Apache-2.0: 불일치(<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>DA-2K</td>
+<td>HF datasets/depth-anything/DA-2K</td>
+<td>Apache-2.0</td>
+<td></td>
+<td>DA-2K.zip 681 MB. <code>annotations.json</code>만 HTTP Range로 0.2 MB 받아 사용</td>
+</tr>
+<tr>
+<td>V1 코드</td>
+<td>github.com/LiheYoung/Depth-Anything</td>
+<td>Apache-2.0</td>
+<td>8,263 / 2024-07-17</td>
+<td></td>
+</tr>
+<tr>
+<td>Video Depth Anything</td>
+<td>github.com/DepthAnything/Video-Depth-Anything</td>
+<td>Apache-2.0</td>
+<td>2,376 / 2025-10-07</td>
+<td></td>
+</tr>
+<tr>
+<td>Prompt Depth Anything</td>
+<td>github.com/DepthAnything/PromptDA</td>
+<td>Apache-2.0</td>
+<td>1,191 / 2026-01-29</td>
+<td></td>
+</tr>
+<tr>
+<td>Marigold</td>
+<td>github.com/prs-eth/Marigold</td>
+<td>Apache-2.0</td>
+<td>3,268 / 2026-09-06</td>
+<td>비교 대상</td>
+</tr>
+<tr>
+<td>Depth Anything 3</td>
+<td>github.com/ByteDance-Seed/Depth-Anything-3</td>
+<td>Apache-2.0</td>
+<td>6,778 / 2026-07-27</td>
+<td>253번</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정</h1>
+<p>모든 수치는 <code>table_check.py</code>(결과 <code>table_check_results.json</code>)에서 나옵니다. numpy와 표준 라이브러리만 씁니다. 모델 추론, 가중치, 학습은 없습니다. DA-2K 주석 파일은 <code>fetch_da2k_annotations.py</code>로 2,068쌍 정보만 받았고 이미지는 받지 않았습니다. 논문 표 값은 pdftotext 전사입니다.</p>
+<h2>1. 손실식 검산</h2>
+<p>논문에는 손실 식이 없으므로 V1 식 1–3, MiDaS 식 6, 7, 11과 공식 코드의 SiLog 정의를 구현해 성질을 확인했습니다(<code>04</code> D1: 학습 코드가 없어 코드 대조 불가).</p>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L_ssi는 예측 또는 정답에 척도·이동(a=3.7, b=−1.2)을 가해도 불변</td>
+<td>0.15980 = 0.15980 = 0.15980, 일치 (중앙값과 평균 절대 편차 정렬이므로 성립)</td>
+</tr>
+<tr>
+<td>L_gm(K=4)도 같은 변환에 불변</td>
+<td>1.66293 = 1.66293, 일치</td>
+</tr>
+<tr>
+<td>계단 모양 깊이 대 5칸 이동 평균으로 뭉갠 예측</td>
+<td>L_ssi 0 → 0.436, L_gm 0 → 0.671: 둘 다 오르고 L_gm이 경계에 더 민감한 쪽으로 움직이나, 이 토이는 두 손실의 상대 민감도를 말하지 못함(식 확인용)</td>
+</tr>
+<tr>
+<td>오차가 가우시안일 때 상위 10% 손실 제외</td>
+<td>임계 1.645σ, 남은 평균 |r|은 전체의 74.1%: 학습 신호의 크기가 줄어듦</td>
+</tr>
+<tr>
+<td>라벨 오류 비율 ε이 있을 때 상위 10% 제외로 걸러지는 오류의 비율</td>
+<td>ε≤10%이면 전부(이상적 순위일 때), ε=20%이면 최대 50%</td>
+</tr>
+<tr>
+<td>공식 메트릭 미세조정 손실 SiLog(λ=0.5)의 전역 척도 c 민감도</td>
+<td>c=1.1에서 0.0674, c=2에서 0.4901 = √0.5·ln 2. <strong>척도 불변이 아님</strong>(λ=1이어야 불변). 아핀 불변 L_ssi와는 다른 손실입니다</td>
+</tr>
+</tbody>
+</table>
+<p><strong>상위 10% 제외가 하는 일.</strong> 예측과 의사 라벨의 잔차가 큰 픽셀은 (a) 교사의 오류일 수도 있고 (b) 학생이 아직 못 맞추는 가는 구조일 수도 있습니다. 두 경우를 이 규칙이 구분하지 못하므로, 작은 학생은 큰 잔차가 몰린 가는 구조의 학습 신호를 더 많이 버릴 가능성이 있습니다. 이는 식에서 나오는 추측이고 논문은 검증하지 않았습니다.</p>
+<h2>2. 제로샷 상대 깊이 (표 2)</h2>
+<p>평가 이미지 수: NYU-D 654, ETH3D 454, Sintel 1,064는 MiDaS 논문 표에 있는 값이고, KITTI 652는 공식 저장소의 <code>metric_depth/dataset/splits/kitti/val.txt</code>가 652줄이라는 점으로 확인(제로샷 평가가 같은 분할인지는 논문에 없음), DIODE 771은 기억 기반입니다(V1, V2 논문에 없음). 데이터셋마다 장면 수는 이보다 훨씬 작아 같은 장면의 프레임은 상관이 큽니다. 이미지별 결과가 공개되어 있지 않아 <strong>표본 오차를 직접 계산할 수 없습니다.</strong></p>
+<p><strong>같은 크기끼리 V2와 V1의 차이(15칸, S/B/L x 5개 데이터셋).</strong></p>
+<ul>
+<li>AbsRel: V2가 앞선 칸 5, 같은 칸 2, V1이 앞선 칸 8. δ1: V2 3, 같음 3, V1 9. 부호 검정(동점 제외)은 AbsRel 8/13이 V1(p=0.29), δ1 9/12가 V1(p=0.073)이지만 칸이 독립이 아니라 참고용입니다.</li>
+<li>5개 데이터셋 단순 평균 AbsRel: V1-S/B/L 0.160/0.151/0.154, V2-S/B/L/G 0.169/0.165/0.161/0.164. V2가 평균에서는 나쁩니다(Sintel, ETH3D의 악화가 지배: Sintel AbsRel V2가 +6~15% 나쁨, ETH3D +3~12%).</li>
+<li>V2가 앞서는 곳은 KITTI AbsRel(−2.5%)과 DIODE(S, B에서 −1.4~−3.9%, L은 동점)이고 차이는 0.001–0.003입니다.</li>
+</ul>
+<p><strong>차이가 노이즈 안인지 가늠하는 값.</strong> 짝지은 차이의 이미지별 표준편차가 아래 값보다 작아야 |차이|가 z=1.96으로 유의합니다: sd = |Δ| √n / 1.96.</p>
+<table>
+<thead>
+<tr>
+<th>ViT-L</th>
+<th>ΔAbsRel(V2−V1)</th>
+<th>n</th>
+<th>유의하려면 짝지은 차이 sd가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KITTI</td>
+<td>−0.002</td>
+<td>652</td>
+<td>0.026 이하</td>
+</tr>
+<tr>
+<td>NYU-D</td>
+<td>+0.002</td>
+<td>654</td>
+<td>0.026 이하</td>
+</tr>
+<tr>
+<td>Sintel</td>
+<td>+0.029</td>
+<td>1,064</td>
+<td>0.48 이하</td>
+</tr>
+<tr>
+<td>ETH3D</td>
+<td>+0.004</td>
+<td>454</td>
+<td>0.044 이하</td>
+</tr>
+<tr>
+<td>DIODE</td>
+<td>0.000</td>
+<td>771</td>
+<td>0 (동일)</td>
+</tr>
+</tbody>
+</table>
+<p>이미지별 AbsRel의 분포가 알려지지 않아 판정은 못 하지만, KITTI·NYU의 0.002 차이는 장면 한 덩어리의 변동에도 뒤집힐 수 있는 크기입니다. 논문이 스스로 &quot;merely comparable with V1&quot;이라고 쓴 것이 표 2에 대한 올바른 요약이고, 우리는 &quot;V2가 평균적으로 더 낫다&quot;는 읽기를 지지하지 않습니다.</p>
+<p><strong>&quot;기존 벤치마크는 잡음이 있어 차이를 못 보인다&quot;는 주장의 근거(§6.1, 그림 8, 표 2 캡션).</strong></p>
+<ul>
+<li>직접 근거는 NYU-D의 거울·가는 구조 정답 오류 사례(그림 8, 정성)와 &quot;더 좋은 모델이 더 낮은 점수&quot;라는 선행 보고([7], [28] 인용)입니다.</li>
+<li>정량 근거는 없습니다. 오류 픽셀 비율이 얼마인지, 오류를 제거하면 순위가 어떻게 바뀌는지는 보이지 않습니다.</li>
+<li>같은 주장은 반대 방향으로도 읽힙니다: V2가 V1보다 낫지 않다는 결과가 벤치마크 잡음 때문인지, 모델이 실제로 같은 수준이기 때문인지 이 논문의 자료로는 가를 수 없습니다. DA-2K가 그 보완이지만 <code>§3</code>의 한계가 있습니다.</li>
+<li>DDAD는 V1 표 2에는 있고(V1-L AbsRel .230) V2 표 2에는 없습니다.</li>
+</ul>
+<p><img src="figures/own_table2_diff.png" alt="own_table2_diff.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 2의 같은 크기끼리 AbsRel 상대 변화(양수는 V2가 나쁨). 논문 표 값의 전사.</p>
+<h2>3. DA-2K</h2>
+<p><strong>구성(<code>analysis/table_check_results.json</code>의 <code>da2k_counts</code>).</strong> 이미지 1,033장, 쌍 2,068개(논문은 &quot;1K&quot;, &quot;2K&quot;). 이미지당 쌍 수는 1개 328, 2개 375, 3개 330이고 평균 2.0. 시나리오별 쌍: indoor 420, outdoor 344, adverse style 328, non-real 303, transparent/reflective 214, aerial 194, object 148, underwater 117(비율 20.3/16.6/15.9/14.7/10.3/9.4/7.2/5.7%, 그림 9b와 일치). 주석 파일의 <code>closer_point</code>는 전부 <code>point1</code>(가까운 점이 항상 첫 번째로 저장되는 규약).</p>
+<p><strong>검증 하나: 표 14의 평균은 쌍 가중 평균과 일치.</strong> 시나리오별 정확도(표 14)를 위 쌍 수로 가중하면 89.77/95.27/92.91/96.98/95.98/97.06이 되어 논문의 89.8/95.3/92.9/97.0/96.0/97.1과 맞고, 단순 평균(90.35 등)은 0.4–0.6 어긋납니다. 이 공개 주석 파일이 논문의 평가 세트와 같은 것임을 시사합니다.</p>
+<p><strong>표본 오차(쌍 2,068개 독립 가정, Wilson 95%).</strong></p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>정확도</th>
+<th>Wilson 95%</th>
+<th>군집 상한(ρ=1, 유효 쌍 1,033)의 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DepthFM</td>
+<td>85.8</td>
+<td>84.2–87.2</td>
+<td>83.5–87.8</td>
+</tr>
+<tr>
+<td>Marigold</td>
+<td>86.8</td>
+<td>85.3–88.2</td>
+<td>84.6–88.7</td>
+</tr>
+<tr>
+<td>GeoWizard</td>
+<td>88.1</td>
+<td>86.6–89.4</td>
+<td>86.0–89.9</td>
+</tr>
+<tr>
+<td>V1 (크기 미기재)</td>
+<td>88.5</td>
+<td>87.0–89.8</td>
+<td>86.4–90.3</td>
+</tr>
+<tr>
+<td>V2-S</td>
+<td>95.3</td>
+<td>94.3–96.1</td>
+<td>93.8–96.4</td>
+</tr>
+<tr>
+<td>V2-B</td>
+<td>97.0</td>
+<td>96.2–97.7</td>
+<td>95.8–97.9</td>
+</tr>
+<tr>
+<td>V2-L</td>
+<td>97.1</td>
+<td>96.3–97.7</td>
+<td>95.9–98.0</td>
+</tr>
+<tr>
+<td>V2-G</td>
+<td>97.4</td>
+<td>96.6–98.0</td>
+<td>96.2–98.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>같은 이미지의 쌍은 같은 장면·같은 모델 오류를 공유하므로 독립이 아닙니다. 이미지당 평균 2.0쌍이라 설계 효과 DEFF = 1 + (2.0−1)ρ는 1(ρ=0)에서 2(ρ=1)입니다. ρ를 모르므로 두 극단을 같이 적었습니다.</li>
+<li><strong>쌍으로 비교할 수 있는 것.</strong> 같은 2,068쌍에 대한 두 모델의 정오답 쌍이 없어 McNemar 검정은 못 합니다. 비짝지음 z(보수적)와 DEFF=2 z를 적습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>쌍 수 차이</th>
+<th>z(비짝지음)</th>
+<th>z(DEFF=2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Marigold → GeoWizard</td>
+<td>+1.3 %p</td>
+<td>27</td>
+<td>1.26</td>
+<td>0.89</td>
+</tr>
+<tr>
+<td>Marigold → V1</td>
+<td>+1.7</td>
+<td>35</td>
+<td>1.66</td>
+<td>1.18</td>
+</tr>
+<tr>
+<td>GeoWizard → V1</td>
+<td>+0.4</td>
+<td>8</td>
+<td>0.40</td>
+<td>0.28</td>
+</tr>
+<tr>
+<td>V1 → V2-S</td>
+<td>+6.8</td>
+<td>141</td>
+<td>8.08</td>
+<td>5.71</td>
+</tr>
+<tr>
+<td>V2-S → V2-B</td>
+<td>+1.7</td>
+<td>35</td>
+<td>2.84</td>
+<td>2.01</td>
+</tr>
+<tr>
+<td>V2-B → V2-L</td>
+<td>+0.1</td>
+<td>2</td>
+<td>0.19</td>
+<td>0.13</td>
+</tr>
+<tr>
+<td>V2-L → V2-G</td>
+<td>+0.3</td>
+<td>6</td>
+<td>0.59</td>
+<td>0.42</td>
+</tr>
+<tr>
+<td>Marigold → V2-G</td>
+<td>+10.6</td>
+<td>219</td>
+<td>12.9</td>
+<td>9.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>구분되는 것:</strong> V2(전 크기)는 비교한 커뮤니티 모델 네 종(Marigold, GeoWizard, DepthFM, V1)과 확실히 다릅니다. V2-S도 V1보다 6.8 %p(141쌍) 높습니다.</li>
+<li><strong>구분되지 않는 것:</strong> 커뮤니티 모델끼리의 순서(85.8~88.5 사이), V2의 B, L, G 사이. V2-S와 V2-B도 DEFF=2이면 겨우 경계(z=2.01)입니다. 논문 §7.2의 &quot;even our smallest model is significantly better than other heavy SD-based models&quot;는 표본 오차로도 지지됩니다. 반면 &quot;V2 크기가 클수록 좋다&quot;는 B 이상에서 지지되지 않습니다.</li>
+<li><strong>시나리오별.</strong> underwater는 117쌍이라 99.2%(V2-S)의 Wilson 구간이 95.3–99.8입니다. object 148쌍(96.6%)은 92.3–98.5, transparent 214쌍(94.4%)은 90.5–96.8. 표 14의 시나리오 간 차이 대부분은 이 폭 안에 있습니다. 한 시나리오 안의 모델 간 비교는 쌍이 100~400개라 약합니다.</li>
+<li><strong>표 5 절제.</strong> 합성을 같이 쓰는 것(Dl+Du)과 의사 라벨만 쓰는 것(Du)의 DA-2K 차이는 S +1.2 %p(25쌍, z=1.72), B +0.3(6쌍, z=0.55), L −0.2(4쌍, z=−0.39)로 모두 노이즈 안입니다. &quot;합성 이미지가 필요 없다&quot;(§7.4)는 정확도로는 &quot;손해 없음&quot;, 승리는 아닙니다. 합성만 쓰는 것(Dl)과 의사 라벨만 쓰는 것(Du)의 차이는 z가 S 6.8, B 6.0으로 크고 L은 1.9(+1.1 %p, 23쌍)로 경계입니다.</li>
+<li><strong>표 6(DIML 사람 라벨 대 의사 라벨).</strong> DA-2K +9.5 %p(196쌍, z=8.6)로 크지만 한 데이터셋, 한 번의 학습이고, 의사 라벨은 평가 쌍 선별에 쓰인 모델 계열(V2)의 교사에서 나왔다는 점에서 순환 요소가 있습니다(아래).</li>
+</ul>
+<p><strong>선택 편향.</strong></p>
+<ol>
+<li><strong>불일치 선별은 V2를 포함한 투표로 쌍을 골랐습니다.</strong> 선별된 쌍에서 4개 모델의 정답 수는 1~3이므로 4개 정확도 합은 3(평균 75%)을 못 넘습니다. 표 3의 V1(88.5), Marigold(86.8), GeoWizard(88.1)와 V2(95.3~97.4)의 합은 3.59~3.61이라, **파이프라인 1에서 온 쌍은 전체의 최대 39~41%**여야 합니다(가정: 표 3 정확도를 전체 쌍의 것으로 보고, 투표에 쓴 V2가 표 3의 같은 모델). 나머지 약 60%는 사람이 고른 &quot;어려운 쌍&quot;(파이프라인 2)이거나 합의된 쌍입니다. 이는 논문이 밝히지 않은 쌍 구성 비율의 상한입니다.</li>
+<li><strong>파이프라인 1은 V2에 불리한 쪽 편향</strong>(모델이 갈린 어려운 쌍만 남음)이지만, <strong>파이프라인 2는 어떤 모델이 약한지 사람이 알고 고른 쌍일 수 있어</strong> 방향이 정해지지 않습니다(투명·물체 시나리오는 파이프라인 2만).</li>
+<li><strong>깊이 비 3 초과 필터</strong>는 점 사이의 깊이 차가 큰 쌍만 올립니다. 가는 구조의 경계 근방 쌍(비가 작음)은 덜 들어갈 수 있어, &quot;가는 구조 선명도&quot;를 재는 데에는 약합니다. 서수 쌍은 깊이 값 오차가 아니라 순서만 보므로 메트릭 정확도와는 무관합니다.</li>
+<li><strong>사람 건너뛰기:</strong> 모호한 쌍은 제외되므로 정확도는 &quot;사람이 판단 가능한 쌍&quot;에 대한 값입니다.</li>
+<li>평가 이미지는 GPT-4 키워드 + Flickr이므로 인터넷 사진 분포이고, 로봇 작업대·손목 카메라 장면은 대표하지 않습니다.</li>
+</ol>
+<p><img src="figures/own_da2k_ci.png" alt="own_da2k_ci.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 3의 DA-2K 정확도와 Wilson 95% 구간(쌍 2,068개 독립 가정, 연한 띠는 같은 이미지 쌍이 완전히 상관인 극단).</p>
+<h2>4. 데이터와 학습 산술, 표 일관성</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>합성 라벨 이미지</td>
+<td>&quot;595K&quot;</td>
+<td>표 7 행 합 115+60+103+306+20 = <strong>604K</strong>(+9K, 1.5%)</td>
+</tr>
+<tr>
+<td>의사 라벨 이미지</td>
+<td>&quot;62M&quot;</td>
+<td>8.2+4.1+13.1+9.8+1.7+7.8+6.5+11.1 = 62.3M, 일치. ImageNet-21K 21.0%, SA-1B 17.8%, LSUN 15.7%, BDD100K 13.2%</td>
+</tr>
+<tr>
+<td>교사가 본 표본</td>
+<td>배치 64 x 160K</td>
+<td>10.24M = 합성 604K의 17.0 회전</td>
+</tr>
+<tr>
+<td>학생이 본 표본</td>
+<td>배치 192 x 480K</td>
+<td>92.16M = 의사 라벨 62.3M의 <strong>1.48 회전</strong>(한 번 조금 넘게 훑음). SA-1B만으로 같은 반복이면 8.3 회전(표 11의 &quot;more cycles&quot;)</td>
+</tr>
+<tr>
+<td>의사 라벨 대 합성</td>
+<td></td>
+<td>103배</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 11 해석.</strong> SA-1B 단독(11M, 8.3회전)이 8개 세트(62M, 1.5회전)보다 NYU AbsRel .073 대 .054로 나쁩니다. 같은 반복 수에서 데이터 종류 수가 중요하다는 주장과 맞습니다. 다만 이미지 수도 5.6배 다르므로 &quot;다양성&quot;과 &quot;양&quot;이 섞입니다.</li>
+<li><strong>표 일관성(전사 값 비교).</strong> 같은 설정이 여러 표에 나오는 곳은 모두 일치합니다: 표 5의 ViT-L(Dl) = 표 9 All labeled = 표 13 DINOv2-L(15개 값, DA-2K 96.0 포함), 표 5의 교사 G = 표 13 DINOv2-G, 표 5 ViT-S(Du) = 표 2 V2-S = 표 10 All unlabeled = 표 11 All eight sets. 표 2의 V2-G(학생 ViT-G)는 교사와 다릅니다(Sintel AbsRel .506 대 .530, δ1 .772 대 .767 등). 학생 G는 교사 G가 단 의사 라벨로 같은 크기 모델을 다시 학습한 것이므로, 의사 라벨 자기 증류가 교사를 약간 넘을 수 있음을 시사하지만 차이가 작고(대부분 칸 0.001–0.03) 단일 실행입니다.</li>
+<li><strong>그림 1 &quot;10배 이상 빠름&quot;.</strong> DepthFM 2.1 s 대 V2-L 213 ms는 9.9배. Marigold 5.2 s와는 24배입니다(그림 텍스트 추출이 일부 행 라벨을 잃어 읽은 값). V2-S(60 ms)와는 모두 10배를 넘습니다.</li>
+</ul>
+<p><img src="figures/own_pipeline_scale.png" alt="own_pipeline_scale.png" /></p>
+<p class="cap">그래프: 우리가 그린 파이프라인 단계별 데이터 규모(표 7과 7.1절 산술).</p>
+<h2>5. 파라미터, 계산량, 지연</h2>
+<p>코드 구조(<code>04</code>)를 읽어 센 값입니다. 인코더는 DINOv2(S/B/L: 일반 MLP, G: SwiGLU 은닉 4,096), 위치 임베딩 37x37+1, LayerScale 포함. 헤드는 DPT(<code>dpt.py</code>, <code>blocks.py</code>)를 해상도별로 센 근사입니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>인코더</th>
+<th>헤드</th>
+<th>합계</th>
+<th>README</th>
+<th>비율</th>
+<th>518x518 GFLOPs(인코더+헤드)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ViT-S</td>
+<td>22.06M</td>
+<td>2.73M</td>
+<td><strong>24.79M</strong></td>
+<td>24.8M</td>
+<td>0.999</td>
+<td>93+22 = 115</td>
+</tr>
+<tr>
+<td>ViT-B</td>
+<td>86.58M</td>
+<td>10.89M</td>
+<td><strong>97.47M</strong></td>
+<td>97.5M</td>
+<td>1.000</td>
+<td>303+78 = 381</td>
+</tr>
+<tr>
+<td>ViT-L</td>
+<td>304.37M</td>
+<td>30.95M</td>
+<td><strong>335.32M</strong></td>
+<td>335.3M</td>
+<td>1.000</td>
+<td>1,014+291 = 1,304</td>
+</tr>
+<tr>
+<td>ViT-G</td>
+<td>1,136.48M</td>
+<td>121.65M</td>
+<td><strong>1,258.13M</strong></td>
+<td>1.3B</td>
+<td>0.968</td>
+<td>3,567+967 = 4,534</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>S, B, L은 README의 24.8M/97.5M/335.3M과 0.1% 안에서 일치합니다(헤드의 구성: S는 features 64, 채널 48/96/192/384).</li>
+<li>G는 1.26B로 논문과 README의 &quot;1.3B&quot;가 반올림 표기임을 확인했습니다. 체크포인트가 공개되지 않아 직접 대조는 못 했습니다.</li>
+<li><strong>헤드가 계산량의 19%(S)~22%(L)를 차지합니다.</strong> 518x518에서도 DPT 헤드의 고해상도 합성곱이 가볍지 않아 크기 간 계산량 비는 인코더만의 비(93 대 1,014)보다 조금 덜 벌어집니다(전체 115 대 1,304).</li>
+<li><strong>지연 대조(그림 1, V100).</strong> L: 1,304 GFLOPs / 213 ms = 6.1 TFLOP/s, S: 115 GFLOPs / 60 ms = 1.9 TFLOP/s. L은 FP32 V100 이론 한계 안쪽, S는 고정 비용이 지배적. 그림 1이 입력 크기와 정밀도를 밝히지 않아 518x518 가정입니다.</li>
+<li><strong>입력 크기에 따른 계산량(<code>flops_by_input_size</code>).</strong> 코드는 짧은 변을 518로 맞추고 종횡비를 유지(14의 배수)합니다. ViT-L: 518x518 1,304 / 640x480(37x49 토큰) 1,806 / 1280x720 2,584 / KITTI 1242x375(37x123) 5,758 GFLOPs. KITTI는 518x518의 4.4배입니다(헤드는 면적 비례 근사).</li>
+<li><strong>학습·라벨링 총량(근사, 순전파의 3배 규칙).</strong> 교사가 62.3M장에 라벨(ViT-G 순전파) 약 2.8x10^20 FLOPs, 교사 학습 약 1.4x10^20, 학생 학습(92.16M 표본) S 3.2x10^19, B 1.1x10^20, L 3.6x10^20, G 1.3x10^21 FLOPs. 특징 정렬용 고정 DINOv2 순전파는 제외. 논문이 계산량을 밝히지 않은 부분을 우리가 구조에서 추정한 값이라 ±수십 %입니다.</li>
+</ul>
+<h2>6. 재현 가능성 정리</h2>
+<ul>
+<li>이 맥에서 한 것: 표 재계산, Wilson, 손실식 성질 검산, 파라미터·FLOPs 산술. 모두 수 초.</li>
+<li>못 한 것: 모델 추론이 필요한 모든 것(표 2의 장면별 재평가, DA-2K 정오답 쌍, 해상도 확대). 가중치 다운로드, 학습은 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드, 주장 검증</h1>
+<p>공식 코드 <code>DepthAnything/Depth-Anything-V2</code>(Apache-2.0)를 <code>repo/</code>에 얕게 clone했습니다(커밋 <code>a561b849</code>, 2026-03-24 push, 109 MB, 대부분 예시 이미지). <strong>정적으로만 읽었고 실행·설치·가중치 다운로드는 하지 않았습니다.</strong> 읽은 파일: <code>README.md</code>, <code>DA-2K.md</code>, <code>depth_anything_v2/{dpt.py, dinov2.py, util/blocks.py, util/transform.py}</code>, <code>metric_depth/{train.py, README.md, util/loss.py, util/metric.py, depth_anything_v2/dpt.py, dataset/}</code>, <code>run.py</code>.</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>518 입력, 짧은 변을 518로, 14의 배수 (§7.1)</td>
+<td><code>dpt.py: Resize(518, keep_aspect_ratio=True, ensure_multiple_of=14, lower_bound)</code>, <code>INTER_CUBIC</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>인코더 DINOv2 + DPT 디코더 (§7.1)</td>
+<td><code>DepthAnythingV2 = DINOv2(model_name) + DPTHead</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>학습률 인코더 5e-6, 디코더 5e-5 (§7.1)</td>
+<td><code>metric_depth/train.py</code>: 인코더 lr, 나머지 lr x 10</td>
+<td>일치(미세조정 코드)</td>
+</tr>
+<tr>
+<td>모델 크기 25M–1.3B</td>
+<td>README 24.8M/97.5M/335.3M/1.3B, 우리 계산 24.79/97.47/335.32/1,258M (<code>03</code> §5)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>출력은 아핀 불변 시차 (§5.2 각주 2)</td>
+<td><code>forward</code>: 마지막 <code>ReLU</code>. 시차 스케일 정의 없음(정규화는 학습 코드에 있을 것)</td>
+<td>부분 확인</td>
+</tr>
+<tr>
+<td>메트릭 모델 S/B/L, 실내 Hypersim 실외 VKITTI2 (§7.3)</td>
+<td><code>metric_depth/README.md</code> 표, <code>train.py</code>의 <code>--dataset</code></td>
+<td>일치. Hypersim train 59,543장, VKITTI2 train 19,559장(split 파일 행 수)으로 표 7의 &quot;60K&quot;, &quot;20K&quot;와 맞음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이와 빈칸 (D1–D7)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td><strong>상대 깊이 학습 코드가 없습니다.</strong> L_ssi, L_gm, 특징 정렬 손실, 의사 라벨 생성, 상위 10% 무시, 교사·학생 학습 설정이 저장소 어디에도 없습니다. <code>train.py</code>는 메트릭 깊이 미세조정용이고 손실은 SiLog(λ=0.5, <code>util/loss.py</code>)입니다</td>
+<td>논문의 핵심 기여인 파이프라인과 노이즈 처리는 코드로 검증 불가(<code>03</code> §1은 식 정의로만 검산). 상위 10%의 단위가 불명</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>제로샷 평가 코드(표 2)와 DA-2K 평가 코드가 없습니다. <code>DA-2K.md</code>가 <code>python visualize.py</code>를 안내하지만 저장소에 <code>visualize.py</code>가 없습니다. 쌍 정확도의 정의(동점 처리, 예측 해상도)는 코드로 확인되지 않습니다</td>
+<td>표 2·3 수치를 코드로 재현·대조 불가</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>메트릭 미세조정 손실 SiLog λ=0.5는 전역 척도에 불변이 아님(c=2에서 0.49, <code>03</code> §1). 논문 표 4는 ZoeDepth 파이프라인, 공개 메트릭 모델은 단순 DPT + SiLog로 서로 다른 학습</td>
+<td>표 4 수치와 공개 메트릭 모델의 성능을 같은 것으로 취급하면 안 됨</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>평가 지표 <code>eval_depth</code>(<code>metric_depth/util/metric.py</code>): δ1은 max(pred/gt, gt/pred)&lt;1.25, AbsRel은 |diff|/gt의 평균. 표 2의 정렬(아핀 맞춤, 시차 공간)은 이 함수에 없음</td>
+<td>표 2의 지표 정의는 논문 본문에 없어(MiDaS/V1 프로토콜 가정) 코드로도 확인되지 않음</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td><strong>Giant 가중치 미공개.</strong> README &quot;Coming soon&quot;, HF에서 저장소 확인 안 됨(2026-12-04). 교사(ViT-G)와 학생 G가 논문의 중심인데 공개 가중치는 S/B/L 학생뿐</td>
+<td>교사 품질(표 13, 5)과 의사 라벨 품질을 외부에서 재확인할 수 없음. 의사 라벨 데이터 공개는 저장소에서 확인되지 않음</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>README가 밝힌 대로 V1은 마지막 4개 층 특징을 썼고 V2는 중간 층(L: 4, 11, 17, 23, G: 9, 19, 29, 39)을 씀. 논문 §7.1은 이를 쓰지 않음</td>
+<td>&quot;V1과 같은 구조&quot;라는 논문 서술에서 벗어남(README는 정확도 변화 없음이라고 적음)</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td><strong>라이선스가 가중치 크기별로 다릅니다.</strong> 코드 Apache-2.0. 가중치: Small은 Apache-2.0, Base·Large·Giant는 CC-BY-NC-4.0(README, HF 카드로 확인). 단 메트릭 모델은 HF 카드가 Large까지 모두 Apache-2.0이어서 CC-BY-NC인 Large 상대 깊이 가중치에서 미세조정했는데 라이선스가 다르게 표기됨</td>
+<td>로봇 적용(상업 여부)에서 가중치 선택 규칙에 직접 영향. 메트릭 L의 Apache 표기는 불일치라 사용 전 저자 확인 필요</td>
+</tr>
+</tbody>
+</table>
+<p><strong>보너스 확인.</strong> <code>interpolate_antialias=False, interpolate_offset=0.1</code>(DINOv2 위치 임베딩 보간). register 논문(<code>../vit_registers/</code>)의 D4와 같은 종류의 설정이며 V2는 register 없는 DINOv2를 씁니다(표 13이 근거).</p>
+<h2>3. 주장 검증 (C1–C9)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>합성 라벨만으로 정밀한 깊이를 학습할 수 있다</td>
+<td>§2, 그림 4</td>
+<td>정성만</td>
+<td>수치는 표 5의 Dl 행(DA-2K 89.8/92.9/96.0)과 표 13</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>합성만 학습할 때 DINOv2-G만 합성→실사진 전이가 잘 된다</td>
+<td>§3, 그림 5, 표 13</td>
+<td>표로 지지</td>
+<td>DINOv2-G가 모든 칸에서 BEiT-L, SAM-L, SynCLR-L보다 크게 앞섬(KITTI AbsRel .075 대 .149/.104/.278). 인코더 한 번씩 학습</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>의사 라벨 실사진이 합성만의 학습을 크게 개선한다</td>
+<td>§4, 표 5</td>
+<td><strong>지지</strong></td>
+<td>DA-2K S +5.5 %p(89.8→95.3, 쌍 z 6.8), B +4.1, L +1.1(z 1.9). 학습 한 번</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>합성을 빼도 같거나 약간 낫다</td>
+<td>§7.4, 표 5</td>
+<td><strong>노이즈 안에서 동일</strong></td>
+<td>DA-2K S +1.2(z 1.7), B +0.3, L −0.2 (<code>03</code> §3). &quot;slightly better&quot;는 지지 안 됨</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>사람 라벨보다 의사 라벨이 낫다</td>
+<td>표 6</td>
+<td>지지(한 데이터셋)</td>
+<td>DA-2K +9.5 %p(196쌍, z 8.6). DIML 한 개, 교사가 평가 선별 모델 계열이라 순환 요소</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>기존 벤치마크는 잡음이 커서 V2의 강점을 반영하지 못한다</td>
+<td>§6.1, 표 2</td>
+<td><strong>직접 근거 없음</strong></td>
+<td>그림 8 사례만. 표 2에서 V2는 V1과 비슷하고 평균 AbsRel은 더 높음(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>가장 작은 V2도 SD 기반 모델보다 DA-2K에서 훨씬 낫다</td>
+<td>§7.2, 표 3</td>
+<td><strong>지지</strong></td>
+<td>V2-S 95.3 대 86.8/88.1/85.8, z 8 이상 (<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>V2는 SD 기반보다 10배 이상 빠르다</td>
+<td>초록, 그림 1</td>
+<td>부분 지지</td>
+<td>V2-L 대 DepthFM 9.9배, 대 Marigold 24배, V2-S는 모두 10배 넘음(그림 1 읽기)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>가장 큰 모델일수록 좋다(S→G)</td>
+<td>표 3</td>
+<td><strong>B 이상은 노이즈 안</strong></td>
+<td>B 97.0, L 97.1, G 97.4는 구분되지 않음(<code>03</code> §3)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>우리가 하지 못한 것.</strong> C1, C6 같은 정성 주장의 외부 재검토는 모델 추론이 필요합니다.</p>
+</section></body></html>

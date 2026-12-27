@@ -13,7 +13,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 구조·학습 설정, 주장 P1–P11, 한계 |
 | `analysis/02_prior_work.md` | 구성 요소의 출처, Dolma 분석, 이후 문헌(초록 수준), 자료 표 |
 | `analysis/03_analysis.md` | 검증 V1–V11 |

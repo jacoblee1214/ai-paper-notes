@@ -1,0 +1,610 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Memorilla 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Memorilla (arXiv:2610.21375) 분석 리포트</h1>
+<p class="meta">Memorilla: Latent Semantic Memory for LLMs · arXiv v3 (2026-11-03) · 학회 표기 없음 (arXiv) · 공식 코드 있음 (snap-stanford/memorilla, Apache-2.0) · 분석일 2026-11-29 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 수치는 모두 재계산과 일치합니다.</strong> 평균 49.68, 토큰 394배, 지표 20/21, 파라미터 194,123,776 (<code>03</code> §1).</li>
+<li><strong>평균 최고는 집계 방식에 강건하지만 PMv2 한 벤치마크에 92% 의존합니다.</strong> 빼면 격차 0.20점 (<code>03</code> §2).</li>
+<li><strong>5개 1위 중 뚜렷한 것은 3–4개입니다.</strong> TriviaQA는 500문항 중 2개 차이의 동률입니다 (<code>03</code> §3).</li>
+<li><strong>지연 27배는 128K 전체 문맥 대비로 맞고 RAG 대비는 추정 1.1–1.8배입니다</strong> (<code>03</code> §5).</li>
+<li><strong>TextWorld 개선은 통계적으로 약합니다.</strong> 40 프롬프트, 시드 1개, pass@3 Fisher p=0.33 (<code>03</code> §7).</li>
+<li><strong>코드와 논문 사이에 차이가 있습니다.</strong> 전체 문맥의 YaRN 설정, FactKG 채점, 주요 기준선 4종 코드 부재, 체크포인트 출처 불명 (<code>04</code> D1–D12).</li>
+</ol>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Memorilla (arXiv:2610.21375 v3)</h1>
+<p><em>Memorilla: Latent Semantic Memory for LLMs.</em> Fallahpour, Idehpour, Kothapalli, Mounier, Wu, Pardis, Leskovec (Stanford 외). 2026-10-15 제출, v3 2026-11-03. 프로젝트 페이지 memory.stanford.edu, 코드 <code>snap-stanford/memorilla</code>(Apache-2.0). 분석 판본은 v3이며 v1과 v2의 본문은 비교하지 않았습니다(세 판의 PDF 크기가 모두 3,660 KB로 표시됨). 한 가지는 확인했습니다. arXiv abs 페이지의 초록은 &quot;8개 중 5개 벤치마크에서 최고&quot;이고 v3 PDF의 초록과 저장소 README는 &quot;최고 평균 성능&quot;이라 서술이 다릅니다.</p>
+<h2>1. 문제</h2>
+<p>고정된 LLM이 쓸 수 있는 지식은 문맥 창에 넣은 것뿐입니다. RAG는 선택한 텍스트를 넣어 선택의 한계를 물려받고, 기존 잠재 압축(ICAE, AutoCompressors 등)은 질문 없이 만든 토큰이라 모든 질문에 같은 토큰을 씁니다(§1). 목표는 질문마다 전체 문서 모음에서 필요한 정보를 고정 개수의 연속 토큰으로 읽어 내는 것입니다.</p>
+<h2>2. 방법 (§2, 부록 B.2의 표 3·4)</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>식</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>쓰기</td>
+<td>고정 인코더 Qwen3-Embedding-4B가 문서 청크마다 벡터 하나(평균 풀링, 2560차원)를 만들어 저장</td>
+<td>식 1</td>
+</tr>
+<tr>
+<td>읽기</td>
+<td>학습 가능한 슬롯 K=16개(Xavier 초기화)가 질문 임베딩에 교차 어텐션(잔차+LayerNorm)</td>
+<td>식 3</td>
+</tr>
+<tr>
+<td>검색</td>
+<td>조건화된 슬롯이 모든 문서 임베딩에 교차 어텐션 블록 2개(사전 정규화, FFN 포함, 8헤드)</td>
+<td>식 4</td>
+</tr>
+<tr>
+<td>투영</td>
+<td>LayerNorm 후 선형 투영으로 디코더(Qwen3-8B) 입력 임베딩 차원 4096</td>
+<td>식 5</td>
+</tr>
+<tr>
+<td>주입</td>
+<td><code>[m1..m16; 질문 토큰 임베딩]</code>을 디코더에 넣음. 디코더 구조 변경 없음</td>
+<td>식 6</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>정답 토큰의 음의 로그우도, 디코더는 고정</td>
+<td>식 7</td>
+</tr>
+</tbody>
+</table>
+<p>학습 파라미터는 8B 디코더에서 194,123,776개입니다(§2.5). 학습은 세 단계입니다(§2.6): (1) 위키백과 바꿔쓰기 복원 198만 건, (2) 읽기·QA·요약 10개 데이터 134만 건, (3) <strong>평가 8개 벤치마크의 학습 분할을 섞은 다중 과제 미세 조정</strong>. PMv2와 PV4는 추가로 벤치마크 전용 미세 조정을 합니다.</p>
+<h2>3. 실험과 주장 (§3–§6, 부록 D–G)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8개 벤치마크 평균 49.68로 최고(MemoRAG 47.52 등), 문서 토큰은 전체 문맥의 1/394</td>
+<td>그림 1, 표 10·11</td>
+</tr>
+<tr>
+<td>8개 중 5개에서 1위(PMv2, TriviaQA, FactKG, LaMP-4, LaMP-7), NQA와 PV4에서 2위, PubMedQA는 하위</td>
+<td>그림 3, 표 11</td>
+</tr>
+<tr>
+<td>FactKG 84.33 대 전체 문맥 80.43(문서 토큰 108배 적음)</td>
+<td>§4, 표 11</td>
+</tr>
+<tr>
+<td>전체 문맥은 상한이 아니다(21개 지표 중 20개에서 Memorilla보다 낮음)</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>512문서에서 지연 27배 감소(0.74초 대 19.9초)</td>
+<td>부록 F, 표 14</td>
+</tr>
+<tr>
+<td>질문 조건화가 이득의 원천(Q-Former와 거의 같고 질문 없는 변형은 약함, 잡음 문서로 바꾸면 하락)</td>
+<td>부록 E.1, 표 13</td>
+</tr>
+<tr>
+<td>TextWorld에서 RL로 메모리 모듈만 학습하면 avg@3 0.186에서 0.242, pass@3 0.250에서 0.375, 에이전트의 방 사이 배회 감소</td>
+<td>§6, 그림 7·8</td>
+</tr>
+</tbody>
+</table>
+<p>평가 설정: 단일 시드 23, 탐욕 디코딩, 테스트 분할(LaMP-4·7은 개발 분할, TriviaQA는 검증 분할에서 시드 23으로 500개, PubMedQA는 900/100 분할의 100개). 기준선 Mem0, MemoRAG, LLMLingua-2는 깊이·예산을 훑어 <strong>지표마다 최고값</strong>을 보고합니다(부록 C).</p>
+<h2>4. 한계 (저자 서술, §7)</h2>
+<p>세부 사실을 잃을 수 있음(인코더가 압축용으로 학습되지 않음), Qwen 인코더와 Qwen 디코더 한 쌍만 시험, 코딩 같은 영역은 미검증, 지연 이득은 큰 모음에서만 나타남.</p>
+<h2>5. 우리가 읽고 덧붙인 점 (검증은 <code>03</code>, <code>04</code>)</h2>
+<ul>
+<li>평균에는 정확도(%), EM, ROUGE-L이 섞여 있습니다. 다만 6가지 집계 방식에서 모두 1위이고 지표 조합 256개에서도 1위였습니다(<code>03</code> §2). 반면 <strong>MemoRAG 대비 평균 격차 2.16점의 92%가 PMv2 한 벤치마크</strong>에서 옵니다.</li>
+<li>메모리 모듈은 평가 벤치마크의 학습 분할로 학습했고 기준선 대부분은 학습하지 않았습니다. 학습을 받은 기준선은 xRAG뿐이며, 무문서 LoRA 대조(E.4)가 일부를 가립니다.</li>
+<li>에이전트 실험은 평가 40 프롬프트(게임 30개)이고 시드 하나입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 관계</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표</th>
+<th>Memorilla와의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>텍스트 선택형 메모리</td>
+<td>RAG(Lewis 2020), MemGPT, Mem0, A-MEM, MemoRAG</td>
+<td>선택한 텍스트를 문맥에 넣음. Memorilla는 텍스트를 넣지 않음</td>
+</tr>
+<tr>
+<td>질문 무관 잠재 압축</td>
+<td>ICAE, AutoCompressors, IC-Former, gist tokens, ComMer</td>
+<td>질문 없이 만든 토큰. Memorilla는 질문 조건화</td>
+</tr>
+<tr>
+<td>질문 조건 잠재 압축</td>
+<td>xRAG(문서 1개를 토큰 1개로), Perceiver·BLIP-2 Q-Former(구조 원형)</td>
+<td>Memorilla는 전체 모음을 읽고 슬롯 16개로</td>
+</tr>
+<tr>
+<td>모델 내부 상태 메모리</td>
+<td>LongMem, MemoryLLM, M+, Cartridges, Titans</td>
+<td>모델에 묶이고 LLM이나 캐시 학습 필요. Memorilla는 입력 임베딩 공간이라 디코더 불변</td>
+</tr>
+<tr>
+<td>문서 임베딩을 접두로</td>
+<td>User-LLM, Embedding-to-prefix, CLaRa</td>
+<td>가장 가까운 선행. 사용자 임베딩을 접두로 넣음(논문 관련 연구 절 참조)</td>
+</tr>
+</tbody>
+</table>
+<p>구성 요소 출처: 슬롯과 교차 어텐션 블록은 Perceiver(Jaegle 2021)의 잠재 배열 설계를 따른다고 논문이 밝힙니다. RL은 GRPO(Shao 2024)와 SkyRL(Cao 2025). 평가 데이터는 PersonaMem-v2, LaMP, NarrativeQA, TriviaQA, FactKG, PubMedQA와 저자가 만든 합성 벤치마크 PV4입니다.</p>
+<h2>2. 가까운 대안과 비교 가능성</h2>
+<p>논문에 직접 비교가 있는 것: RAG-1/5/50, 전체 문맥, LLMLingua-2, xRAG(재구현), Mem0, MemoRAG, ComMer(보고값만, 디코더가 Gemma-2b라 직접 비교 불가). 없는 것: Cartridges, M+, CLaRa(관련 연구에서만 언급), 질문 무관 학습 접두(소프트 프롬프트) 대조, RAG와 Memorilla의 결합(그림 5의 합집합 오라클만 있음).</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 라이선스</td>
+<td>CC BY 4.0 (arXiv abs 페이지, 2026-11-29)</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>github.com/snap-stanford/memorilla, Apache-2.0, 별 1,641, 마지막 push 2026-11-25, 커밋 084bd1a</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>HF <code>memorilla/Memorilla-Data</code>(약 320 GiB, 대부분 임베딩), 각 설정은 원본 데이터 라이선스 유지</td>
+</tr>
+<tr>
+<td>PV4</td>
+<td>CC BY 4.0, 합성(실사용자 없음)</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>HF <code>memorilla/Memorilla-Qwen3-8B</code>(stage1, stage2, stage3 epoch-00, pv4, pmv2)</td>
+</tr>
+<tr>
+<td>RL</td>
+<td>외부 포크 <code>Adibvafa/SkyRL-Memorilla</code>(커밋 0ce9767 고정), 이 저장소에는 데이터·평가 스크립트만 있음</td>
+</tr>
+<tr>
+<td>하드웨어</td>
+<td>4xH100 약 19시간(학습 3단계), 평가 한 번 약 15분</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검정</h1>
+<p>스크립트: <code>recompute_tables.py</code>(표 10·11, 집계, 표본 오차), <code>compute_checks.py</code>(파라미터·KV·지연), <code>textworld_stats.py</code>(§6). 결과는 같은 이름의 <code>*_results.json</code>. 모두 numpy·scipy만 쓰고 수 초에 끝납니다(memguard 피크 12 MB). <strong>모델 실행은 하지 않았습니다.</strong> 문항 단위 예측 파일이 없어 쌍체 검정은 불일치 비율에 대한 경계로만 했습니다.</p>
+<h2>1. 표 재계산: 수치는 모두 일치</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 Memorilla / xRAG / LLMLingua-2 / Mem0</td>
+<td>49.68 / 41.92 / 40.75 / 38.02</td>
+<td>49.68 / 41.92 / 40.75 / 38.02 (일치)</td>
+</tr>
+<tr>
+<td>문서 토큰 기하평균 전체 문맥 대비</td>
+<td>394배, RAG-50 113배, MemoRAG 49배</td>
+<td>393.8, 113.0, 49.0</td>
+</tr>
+<tr>
+<td>벤치마크별 압축률</td>
+<td>1,974 / 3,153 / 20 / 4,212 / 743 / 108 / 474 / 29</td>
+<td>모두 일치(20.2는 &quot;20&quot;)</td>
+</tr>
+<tr>
+<td>전체 문맥이 Memorilla보다 낮은 지표</td>
+<td>21개 중 20개</td>
+<td>20 (PubMedQA만 위)</td>
+</tr>
+<tr>
+<td>RAG-50이 전체 문맥을 넘는 지표</td>
+<td>15개</td>
+<td>15 (PV4 어려운 부분집합 포함, 제외하면 14)</td>
+</tr>
+<tr>
+<td>학습 파라미터 4B/8B</td>
+<td>190,190,080 / 194,123,776</td>
+<td>식으로 정확히 일치(<code>compute_checks.py</code>)</td>
+</tr>
+<tr>
+<td>xRAG 다리 27,276,288, LoRA r130 268.4M</td>
+<td>부록 C, E.4</td>
+<td>일치. LoRA는 7개 선형 모듈 모두에 rank 130을 건 경우 268,369,920</td>
+</tr>
+<tr>
+<td>KV 토큰당 144 KiB, 저장소 7,266배 작음</td>
+<td>부록 F</td>
+<td>147,456 B, 7,266</td>
+</tr>
+</tbody>
+</table>
+<h2>2. &quot;평균 최고&quot;는 집계 방식에 강건하지만 PMv2 한 벤치마크에 의존</h2>
+<ul>
+<li><strong>집계 6종</strong>(원값 평균, 최소-최대, z점수, 닫힌 책 대비 이득, 평균 순위, 기하평균)에서 Memorilla가 모두 1위, 2위는 모두 MemoRAG입니다.</li>
+<li><strong>지표 조합 256개</strong>(벤치마크마다 NQA·TriviaQA·LaMP의 지표 4종, PV4 어려운 부분집합 제외)에서 모두 1위, 대 최고 기준선 격차 1.68–5.26점. 즉 &quot;지표를 섞은 평균&quot;이라는 우려는 순위에는 해당하지 않습니다.</li>
+<li><strong>격차의 출처</strong>: 주 지표 8개에서 Memorilla - MemoRAG는 PMv2 +15.84, LaMP-7 +4.37, FactKG +3.95, LaMP-4 +3.13, TriviaQA +0.40, NQA -1.20, PV4 -1.23, PubMedQA -8.00. 평균 2.158 중 PMv2가 91.8%, PMv2를 빼면 평균 격차는 <strong>0.20점</strong>(7개 평균 50.40 대 50.20)입니다. 순위는 PMv2 없이도 1위(원값, z, 순위)지만 근소합니다.</li>
+<li>벤치마크 8개를 모집단 표본으로 본 부트스트랩의 격차 95% 구간은 [-1.97, +6.87], 부호 검정 5승 3패 p=0.73. 벤치마크 8개는 모집단에서 뽑은 표본이 아니므로 거친 참고치입니다.</li>
+<li>논문 §4의 &quot;Pareto 최전선에 있다&quot;는 문서 토큰을 가로축으로 하므로 Memorilla가 16(xRAG는 1)이라 사실상 항상 만족합니다. 점수 쪽 우위가 실질입니다.</li>
+</ul>
+<p><img src="figures/own_gap_vs_memorag.png" alt="벤치마크별 격차" /></p>
+<h2>3. 벤치마크별 표본 오차와 검정 (대 최고 기준선, 주 지표)</h2>
+<p>정확도형은 정확도 차이의 쌍체 z 검정을 불일치 비율 세 수준(독립, 독립의 절반, 최선)으로 계산했습니다(<code>recompute_tables.py</code>). 연속형은 문항별 쌍체 차이 SD를 가정한 값입니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>n</th>
+<th>차이(점)</th>
+<th>보수적 p(독립 가정)</th>
+<th>판독</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PMv2</td>
+<td>5,000</td>
+<td>+13.7 (대 xRAG)</td>
+<td>&lt;1e-15</td>
+<td>뚜렷. 문항 약 685개분</td>
+</tr>
+<tr>
+<td>FactKG</td>
+<td>9,041</td>
+<td>+3.9 (대 전체 문맥)</td>
+<td>6e-12</td>
+<td>뚜렷</td>
+</tr>
+<tr>
+<td>LaMP-4</td>
+<td>1,925</td>
+<td>+2.05 (대 xRAG)</td>
+<td>SD 25 가정 3e-4</td>
+<td>SD 46 이하이면 p&lt;0.05라 사실상 유의</td>
+</tr>
+<tr>
+<td>LaMP-7</td>
+<td>1,500</td>
+<td>+1.53 (대 xRAG)</td>
+<td>SD 25 가정 0.018, SD 35 가정 0.09</td>
+<td>가정에 따라 갈림. Holm 보정 시 0.07</td>
+</tr>
+<tr>
+<td>TriviaQA</td>
+<td>500</td>
+<td>+0.4 (대 MemoRAG)</td>
+<td>0.90</td>
+<td><strong>문항 2개 차이. 동률</strong></td>
+</tr>
+<tr>
+<td>PV4</td>
+<td>4,237</td>
+<td>-1.23 (MemoRAG이 위)</td>
+<td>0.23 (사용자 군집 ICC 0.05면 0.67)</td>
+<td>구분 불가</td>
+</tr>
+<tr>
+<td>PubMedQA</td>
+<td>100</td>
+<td>-10 (LLMLingua-2가 위)</td>
+<td>0.14 (불일치 절반이면 0.03)</td>
+<td>Wilson 구간 [49.2, 68.1] 대 [59.4, 77.2], 겹침</td>
+</tr>
+<tr>
+<td>NQA</td>
+<td>10,557</td>
+<td>-1.2 (MemoRAG이 위)</td>
+<td>SD 25 가정 8e-7</td>
+<td>MemoRAG이 우위로 보임(SD 63 이하)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Holm(8개, 정확도형은 독립 가정, 연속형은 SD 25): PMv2, FactKG, NQA, LaMP-4는 기각, LaMP-7(0.07)·PubMedQA·PV4·TriviaQA는 기각 못 함. 논문의 &quot;5개 1위&quot;는 <strong>뚜렷한 것이 3–4개(PMv2, FactKG, LaMP-4, 아마 LaMP-7), TriviaQA는 동률</strong>입니다.</li>
+<li>저자 문서(<code>docs/evaluation.md</code>)는 vLLM의 bf16과 배치 때문에 같은 설정의 점수가 &quot;몇 십분의 1점, 긴 생성은 1점 가까이&quot; 달라진다고 적습니다. TriviaQA +0.4, LaMP-7 +1.5는 이 실행 간 잡음 크기와 같은 자릿수입니다. 논문은 시드 하나, 한 번의 실행만 보고합니다.</li>
+<li>PV4의 문항은 사용자 30명에 묶여 있어(사용자당 평균 141문항) 문항 독립 가정의 SE가 낙관적입니다. PMv2의 사용자 수는 논문에 없습니다.</li>
+<li>기준선의 깊이·예산은 <strong>테스트 지표 최고값</strong>으로 골랐습니다(부록 C). 이는 기준선에 유리해 Memorilla에 보수적인 방향입니다. 반대로 Memorilla는 PV4·PMv2에서 검증 손실로 고른 전용 체크포인트이고 그 선택 기준이 데이터 분할로 투명하지 않습니다(<code>04</code> D6, D7).</li>
+<li>PubMedQA: 닫힌 책 21, Mem0 24, xRAG 36, RAG-1 34는 형식 실패(첫 단어가 yes/no/maybe가 아니면 오답, <code>metrics.py</code>)가 섞였을 가능성이 큽니다. PQA-L의 yes 비율은 약 55%로 알려져 있어(Jin 2019, 기억 기반이라 데이터로 재확인 필요) Memorilla 59는 다수 클래스 값에 가깝습니다. 테스트 100개의 라벨 분포는 공개 데이터를 받아야 압니다.</li>
+</ul>
+<h2>4. 학습 분할 노출과 &quot;문서가 필요한가&quot;의 증거</h2>
+<ul>
+<li>Memorilla는 평가 벤치마크 8개의 학습 분할로 미세 조정되었고(Stage 3), PMv2·PV4는 추가로 전용 학습을 합니다. 닫힌 책·RAG·전체 문맥·LLMLingua-2·Mem0·MemoRAG는 이 학습을 받지 않았습니다(xRAG는 벤치마크별 학습). 따라서 표 11의 우위에는 <strong>과제 형식·분포 학습</strong>(답 형식, 라벨 사전)이 섞입니다.</li>
+<li>논문의 대조 둘: ① 무문서 LoRA(디코더 4B, 268.4M)보다 모든 주 지표에서 앞섬(E.4, PubMedQA와 LaMP-7은 잡음 안), ② 문서 임베딩을 가우스 잡음으로 바꾸면 FactKG에서 Memorilla -5.93. ②는 4B로 처음부터 학습한 절제 설정에서 82.56이 약 76.63으로 떨어진다는 뜻이고, 이는 표 11의 RAG-50(78.39, 8B)과 비슷한 수준입니다. 닫힌 책 4B 값이 없어 직접 비교는 못 하지만, FactKG 이득 중 <strong>문서와 무관한 학습 효과가 작지 않을 가능성</strong>을 보여 줍니다(<code>04</code> C3).</li>
+<li>PMv2·PV4 채점은 생성문을 임베딩해 보기와의 코사인 최근접으로 정합니다. 정답 형식을 학습한 모듈이 이 채점에 유리할 수 있습니다(PV4 보기는 길이와 구조를 맞췄다고 하나 PMv2는 확인 못 함). 코드는 같은 채점을 FactKG에도 씁니다(<code>04</code> D4).</li>
+</ul>
+<h2>5. 지연 27배: 계산량 검산</h2>
+<ul>
+<li>비율 자체는 맞습니다: 19,932/739 = 26.97(N=512). N=1에서는 749/740 = 1.01. 증가분 19,183 ms는 표의 19,184와 일치.</li>
+<li><strong>물리적으로 그럴듯함</strong>: Qwen3-8B로 128,064 토큰 prefill은 선형 1.78 + 어텐션 4.84 = 6.6 PFLOP입니다. 측정 증가분 19.2초에서 거꾸로 구한 활용률은 H100 SXM 정격(989 TFLOPs) 대비 35%, PCIe(756) 대비 46%로 HF generate의 자릿수입니다.</li>
+<li><strong>27배의 분모는 128K 토큰 전체 문맥입니다</strong>(YaRN 4배로 32K 한도 초과, HF generate, 페이징 KV 캐시 없음, 배치 1, 새 토큰 32개). Memorilla의 740 ms는 거의 디코딩 오버헤드(토큰당 23 ms)로, 메모리 모듈은 2 ms입니다.</li>
+<li>표의 두 점(N=1, N=512)에 이차식을 맞춰 RAG와 비교하면(<code>compute_checks.py</code>, 외삽 주의): RAG-5(약 1.3K 토큰)는 약 786 ms로 <strong>Memorilla 대비 1.06배</strong>, RAG-50(약 12.5K 토큰)은 약 1,323 ms로 <strong>1.8배</strong>입니다. 저자도 &quot;이득은 단일 질의 속도가 아니라 모음이 커져도 비용이 평탄한 것&quot;이라고 씁니다(부록 F).</li>
+<li>쓰기 경로(인코더 2,589 ms)는 RAG도 치르는 비용이라 상대 비교에는 영향이 없습니다. 질의 한 번만 쓸 때는 (739+2,589)/19,932로 약 6.0배입니다.</li>
+<li>메모리 모듈 읽기 FLOPs는 N=512에서 32 GFLOP이라 2 ms는 커널 호출 지배입니다. N이 커지면 캐시 없이 K·V 사영이 N에 선형으로 늘어 1e6 문서에서 53 TFLOP이고, 저장소 README는 B200에서 74 ms(캐시 8.1 ms)로 보고합니다.</li>
+</ul>
+<p><img src="figures/own_latency_models.png" alt="지연 모델" /></p>
+<h2>6. 식 3의 구조적 사실</h2>
+<p>식 3의 질문 조건화는 키와 값이 <strong>질문 벡터 하나</strong>라 softmax 가중치가 항상 1입니다. 출력은 <code>out_proj(v_proj(z_q))</code>로 16개 슬롯에 같은 벡터를 더합니다. 질의가 슬롯마다 달라지는 효과는 없고, <code>W_q</code>, <code>W_k</code>와 그 편향 13,112,320개(학습 파라미터 190M의 6.9%)는 기울기가 정확히 0입니다(해석적 결과, <code>memory.py</code>의 <code>query_cond_attn(slots, question, question)</code> 확인, 실행 검증은 하지 않음). 논문도 &quot;한 벡터라 모든 슬롯에 공유 갱신&quot;이라고 씁니다. 슬롯 정체성은 Q0과 이후 교차 어텐션이 만들고, 질문은 LayerNorm 앞의 공통 이동으로 들어갑니다.</p>
+<h2>7. TextWorld(§6)</h2>
+<ul>
+<li>평가는 <strong>40 프롬프트(게임 30개)</strong>, 프롬프트당 롤아웃 3개, 학습 1회(시드 1개). 롤아웃 단위 자료가 없어 요약 수치로만 검정했습니다.</li>
+<li>pass@3: ICL 10/40, Memorilla 15/40, 학습 안 한 메모리 9/40. Wilson 95% [0.14, 0.40] 대 [0.24, 0.53]. Fisher 독립 p=0.33. 쌍체로 5개 차이가 모두 한 방향(5-0)이어야 부호 검정 p=0.0625이고 나머지 분할은 0.13–0.30.</li>
+<li>avg@3: 0.186 대 0.242(120 롤아웃). 롤아웃 독립 가정 z=1.06, p=0.29, 프롬프트 내 상관(ICC 0.6)을 넣으면 p=0.48. 80% 검정력으로 0.056 차이를 보려면 독립 롤아웃이 팔당 약 838개 필요합니다.</li>
+<li>&quot;ICL이 4,096 토큰 예산을 소진한 비율 71% 대 58%&quot;: 독립 가정 p=0.034, ICC 0.6이면 p=0.15. 이 지표는 배회가 아니라 <strong>롤아웃 길이</strong>(일찍 이기면 짧음)를 재므로 &quot;방 사이 배회 감소&quot;를 직접 측정한 것이 아닙니다. 배회는 그림 7의 한 게임 사례로만 보입니다.</li>
+<li>비대칭: ICL 0.186과 학습 안 한 메모리 0.153은 k/120이 아니라 k/360(67/360, 55/360)에 맞습니다. 저장소 <code>rl/README.md</code>가 두 기준선을 시드 0,1,2로 세 번 평가하라고 하므로 <strong>기준선은 3시드 평균, Memorilla는 한 번의 평가</strong>일 가능성이 큽니다(추정, 논문 본문에 없음).</li>
+<li>빠진 대조: RL로 학습한 질문 무관 소프트 접두(학습 가능한 8벡터)나 무메모리 LoRA-RL. &quot;학습 안 한 메모리가 더 나쁨&quot;은 무작위 접두가 해롭다는 것만 보입니다. 체크포인트 선택 기준(검증 40 프롬프트, 3스텝마다)도 본문에 없습니다.</li>
+</ul>
+<p><img src="figures/own_textworld_pass3.png" alt="TextWorld pass@3" /></p>
+<h2>8. 주장 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 최고 49.68</td>
+<td>재계산 일치, 6종 집계와 256 지표 조합에서 강건. 단 격차의 92%는 PMv2</td>
+</tr>
+<tr>
+<td>5개 벤치마크 1위</td>
+<td>뚜렷 3–4개, TriviaQA는 동률(2문항), LaMP-7은 가정 의존</td>
+</tr>
+<tr>
+<td>문서 토큰 394배 감소</td>
+<td>계산 일치. 쓰기 경로의 인코더 비용은 제외된 수치</td>
+</tr>
+<tr>
+<td>전체 문맥이 상한이 아님</td>
+<td>수치 일치. 단 전체 문맥이 YaRN 확장 구간, 앞쪽 절단을 쓴 설정임(<code>04</code> D1, D2)</td>
+</tr>
+<tr>
+<td>지연 27배</td>
+<td>전체 문맥 128K 대비로 맞음. RAG 대비는 추정 1.1–1.8배</td>
+</tr>
+<tr>
+<td>TextWorld 18.6에서 24.2</td>
+<td>통계적으로 약함(40 프롬프트, 시드 1개), 기준선과 평가 횟수 비대칭 가능</td>
+</tr>
+<tr>
+<td>배회 감소</td>
+<td>직접 측정 없음(사례 1건, 예산 소진율은 간접)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조</h1>
+<p>대상: <code>snap-stanford/memorilla</code> 커밋 <code>084bd1a</code>(2026-11-25 push), Apache-2.0. 정적으로만 읽었고 설치·실행·가중치·데이터 다운로드는 하지 않았습니다. 읽은 파일: <code>memorilla/memory.py</code>, <code>llm.py</code>, <code>benchmarks.py</code>, <code>metrics.py</code>, <code>evaluate_baselines.py</code>, <code>configs/*.yaml</code>, <code>docs/*.md</code>, <code>rl/README.md</code>, <code>rl/aggregate.py</code>, 루트 README.</p>
+<h2>일치 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>식 3: 슬롯이 질문에 교차 어텐션, 잔차 + LayerNorm</td>
+<td><code>query_cond_attn</code>, <code>query_cond_norm</code></td>
+</tr>
+<tr>
+<td>K2</td>
+<td>식 4: 사전 정규화 교차 어텐션과 FFN 블록 2개, 문서에 LayerNorm</td>
+<td><code>cross_attn_layers</code>, <code>ffn_layers</code>, <code>doc_norm</code>, FFN 확장 4배</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>식 5: LayerNorm 후 선형 투영(편향 있음)</td>
+<td><code>memory_projection</code></td>
+</tr>
+<tr>
+<td>K4</td>
+<td>식 6: 메모리 토큰이 입력 임베딩 자리를 대체, 디코더 불변</td>
+<td><code>llm.py</code> <code>inject_memory</code>(`&lt;</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>슬롯 16, 헤드 8, Xavier, 드롭아웃 0.1</td>
+<td><code>memory.py</code> 기본값</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>파라미터 수 190,190,080 / 194,123,776</td>
+<td>코드의 층 구성에서 손으로 센 값과 정확히 일치(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>3단계 학습, 학습률 3e-4, 3e-4, 1e-4, 5에폭, 유효 배치</td>
+<td><code>configs/stage*.yaml</code>(Stage 3의 batch 2 x 누적 8 x GPU 4 = 64)</td>
+</tr>
+<tr>
+<td>K8</td>
+<td>평가 분할 크기(PMv2 5,000, PV4 4,237, FactKG 9,041, TriviaQA 500, NQA 10,557, PubMedQA 100, LaMP-4 1,925, LaMP-7 1,500)</td>
+<td><code>docs/evaluation.md</code> 표</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>정답 토큰에만 손실</td>
+<td><code>llm.py</code> 레이블 -100 규약</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>TextWorld: K=8, 학습은 모듈만, GRPO G=16, clip 0.2, 학습률 5e-4, 평가 3롤아웃 온도 0.6, avg@k·pass@k</td>
+<td><code>rl/README.md</code>, <code>rl/aggregate.py</code></td>
+</tr>
+</tbody>
+</table>
+<h2>차이와 의문 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·문서</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>전체 문맥은 32,768 한도에서 YaRN 4배를 쓰며 PMv2 일부, TriviaQA·NQA 일부, <strong>PV4 전부</strong>에 적용(부록 C)</td>
+<td>PMv2는 40,960 문맥 YaRN 없음, <strong>PV4는 65,536과 YaRN 2배</strong>, TriviaQA·NQA 131,072 YaRN 4배(<code>benchmarks.py</code>, <code>docs/evaluation.md</code>)</td>
+<td>전체 문맥 기준선의 설정이 논문 서술과 다름. YaRN 확장은 짧은 입력 성능을 낮출 수 있어 전체 문맥 수치(PV4 59.12 등)가 약해졌을 가능성(미측정)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>NQA의 10.8%만 &quot;가장 이른 청크를 버린다&quot;</td>
+<td>긴 프롬프트는 <strong>채팅 프롬프트 전체의 앞쪽부터</strong> 자른다(시스템 프롬프트와 채팅 머리글이 먼저 사라짐)(<code>evaluate_baselines.py</code>, 문서). FactKG·PubMedQA·LaMP-7은 8,192, LaMP-4는 32,768 한도</td>
+<td>잘린 입력에서 템플릿이 깨진 기준선이 섞였을 수 있음. <code>context.json</code>의 적합률로 확인 가능</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>&quot;텍스트를 넣는 기준선은 벤치마크마다 한 프롬프트 템플릿을 공유&quot;</td>
+<td>기준선 프롬프트(시스템 프롬프트, 형식 접미, 예시)는 Memorilla 평가 프롬프트와 다름. 예: FactKG는 기준선만 few-shot &quot;True/False&quot; 접미를 쓰고 Memorilla는 PERSONA 프롬프트(<code>docs/evaluation.md</code>, <code>benchmarks.py</code>)</td>
+<td>방법 간 프롬프트 차이가 점수에 섞임(같은 프롬프트로의 민감도 없음)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§3.3은 임베딩 최근접 보기 채점을 PMv2와 PV4에만 설명</td>
+<td>코드는 <strong>FactKG에도</strong> <code>choice</code> 채점(생성문을 임베딩해 보기와 코사인 최근접)을 씀</td>
+<td>FactKG 84.33의 채점 방식이 본문 서술과 다름. 정확 일치 채점과의 차이는 미측정</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>기준선 9종</td>
+<td>공개 코드의 기준선은 닫힌 책, RAG-k, 전체 문맥뿐. <strong>Mem0, MemoRAG, xRAG, LLMLingua-2, ComMer 코드는 없음</strong>(저장소 전체 grep)</td>
+<td>표 11의 가장 강한 기준선(MemoRAG, xRAG)이 이 코드로 재현 불가</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>PV4, PMv2는 다중 과제 체크포인트(Stage 3)에서 5에폭 더(표 5)</td>
+<td><code>personalization_pmv2.yaml</code>은 <code>runs/stage3/epoch-04</code>에서 이어감. 그러나 README 체크포인트 표는 pv4, pmv2를 &quot;Stage 1에서 시작, <code>single_task.yaml</code>&quot;이라 적고(그 설정의 기본 시작은 Stage 2), 공개 Stage 3은 <code>epoch-00</code></td>
+<td>어느 체크포인트가 표 11의 44.60, 66.65를 낸 것인지 문서만으로 불명. 선택 기준은 &quot;검증 손실&quot;(표 4)뿐</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>TriviaQA 검증 분할(17,944)에서 시드 23으로 500개를 테스트로 사용</td>
+<td>Stage 3 학습의 검증 집합에 TriviaQA 검증 분할이 포함되고(<code>train.py</code>는 설정된 모든 데이터의 validation을 합침), 데이터 문서는 TriviaQA를 train/validation/test로 나열하고 평가는 <code>test</code>(500)를 읽음(500이 검증 17,944의 부분집합인지는 데이터를 받지 않아 확인 못 함)</td>
+<td>논문 서술대로면 500개가 검증 손실(체크포인트 선택)에도 쓰였을 가능성. 데이터를 받아 겹침을 세어야 확인 가능</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>&quot;시드 23, 탐욕 디코딩으로 재현 가능&quot;(재현성 문장)</td>
+<td><code>docs/evaluation.md</code>는 bf16과 vLLM 배치 때문에 실행마다 몇 십분의 1점, 긴 생성은 1점 가까이 달라진다고 명시</td>
+<td>단일 실행의 1점 안쪽 차이(TriviaQA +0.4, LaMP-7 +1.5, PV4 -1.2, NQA -1.2)는 잡음 크기</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>PubMedQA, LaMP는 다중 과제 체크포인트를 그대로 씀</td>
+<td>데이터 설정에 PubMedQA, LaMP-4, LaMP-7은 train/test만 있고 검증 분할이 없음. 평가 분할이 LaMP는 개발 분할</td>
+<td>이 셋은 선택 기준 없이 공통 체크포인트라 선택 편향은 작음. 반대로 검증 부재로 과적합 감시가 안 됨</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>RL: 메모리 모듈에 자기 어텐션 1층 추가(부록 G.1)</td>
+<td><code>rl/README.md</code>도 같음(문서 자기 어텐션 1층). 그러나 **RL 학습·롤아웃 코드는 외부 포크(SkyRL-Memorilla)**에 있고 이 저장소에는 데이터 생성·집계·내보내기만 있음</td>
+<td>RL 결과는 이 저장소만으로 재현 불가. 체크포인트 선택(3스텝마다 탐욕 검증, 40 프롬프트) 규칙이 본문에 없음</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>그림 8 평가: 기준선과 Memorilla 모두 &quot;프롬프트당 3샘플&quot;</td>
+<td><code>rl/README.md</code>의 평가 예는 기준선을 시드 0,1,2로 세 번씩 돌림. 논문 수치의 입도(k/360)와 합치</td>
+<td>기준선만 평균하고 Memorilla는 한 번일 가능성(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>식 3</td>
+<td><code>query_cond_attn(slots, question, question)</code>은 키 길이 1</td>
+<td><code>W_q</code>, <code>W_k</code> 기울기 0, 13.1M 파라미터가 죽은 가중치(<code>03</code> §6). 논문은 이를 &quot;공유 갱신&quot;이라고만 서술</td>
+</tr>
+</tbody>
+</table>
+<h2>주장 검증 (C)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>코드·자료로 가능한 확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>평균 최고</td>
+<td><code>03</code> §2. 재계산 일치, PMv2 의존</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>전체 문맥이 상한이 아님</td>
+<td>D1, D2, D3 때문에 설정 의존. 같은 프롬프트·YaRN 없는 문맥 내 부분 집합으로 재평가해야 확정</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>이득은 문서 사용에서 온다</td>
+<td>잡음 문서 대조는 FactKG와 PMv2의 4B 절제에만 있고 8B 표 11에 없음. 질문만 주고 문서를 비운(빈 문서 또는 무작위 문서) 8개 벤치마크 전체 평가가 필요(워크스테이션)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>에이전트의 배회 감소</td>
+<td>배회율(같은 방을 다시 방문한 횟수)은 롤아웃 JSONL에서 계산 가능하지만 파일이 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>실행 가능성</h2>
+<ul>
+<li>이 맥에서 실행 불가: 평가는 vLLM과 CUDA, 80GB GPU, 데이터 11 GiB(전체 약 320 GiB)가 필요합니다. 학습은 H100 4장 19시간입니다. 실행하지 않았습니다.</li>
+<li>워크스테이션에서 가능: 체크포인트 5종이 공개되어 있어 평가 15분 규모의 재평가(문항별 예측 저장)가 가능합니다. 논문의 모든 통계 검정이 문항별 예측이 있으면 쌍체로 정확해집니다.</li>
+</ul>
+</section></body></html>

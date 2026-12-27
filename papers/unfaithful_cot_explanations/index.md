@@ -56,7 +56,7 @@ Turpin et al.(2023)은 모델이 쓴 CoT 설명을 답의 이유로 읽어도 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: Language Models Don't Always Say What They Think (Turpin, Michael, Perez, Bowman)](analysis/01_paper_analysis.md)
 - [02 계보와 이후 연구 (Turpin et al. 2023, arXiv:2305.04388)](analysis/02_prior_work.md)
 - [03 재계산과 통계 검정](analysis/03_analysis.md)

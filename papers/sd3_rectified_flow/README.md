@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 우리가 그린 그래프 일곱 장) |
+| `report/report_public.html` | 통합 리포트(게시용, 우리가 그린 그래프 일곱 장) |
 | `analysis/01_paper_analysis.md` | 문제, 방법(식 번호), 실험 위치, 한계 |
 | `analysis/02_prior_work.md` | 계보, 구성 요소 출처, 자료 표 |
 | `analysis/03_analysis.md` | 식 검산, 시간 분포, 해석 토이, 해상도 이동, 표 재계산, 파라미터 수, 그림 8 재적합 |

@@ -95,7 +95,7 @@ TRACE는 이를 잽니다.
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: Is It Thinking or Cheating? (TRACE, arXiv:2510.01367)](analysis/01_paper_analysis.md)
 - [02 선행 연구와 관계 (TRACE, arXiv:2510.01367)](analysis/02_prior_work.md)
 - [03 검증: 식 검산, 재계산, 토이 (TRACE, arXiv:2510.01367)](analysis/03_analysis.md)

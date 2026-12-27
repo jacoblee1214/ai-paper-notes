@@ -4,7 +4,7 @@ Zheng et al.의 *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena*(v4)를 
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 결과 위치 |
 | `analysis/02_prior_work.md` | 계보, 관련 분석, 자료 표 |
 | `analysis/03_analysis.md` | 일치도 재계산과 구간, 우연 보정, 편향 표 산술, MT-Bench 점수 |

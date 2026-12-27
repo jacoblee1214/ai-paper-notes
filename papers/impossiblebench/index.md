@@ -91,7 +91,7 @@ Claude 모니터는 LiveCodeBench 부정행위의 86–89%, SWE-bench의 42–50
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: ImpossibleBench (arXiv:2510.20270)](analysis/01_paper_analysis.md)
 - [02 선행 연구와 계보](analysis/02_prior_work.md)
 - [03 검증: 수치 재계산, 통계 검정, 데이터 감사](analysis/03_analysis.md)

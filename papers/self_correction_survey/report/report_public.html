@@ -1,0 +1,705 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>자기 수정 비판 서베이 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>자기 수정 비판 서베이 (arXiv:2406.01297) 분석 리포트</h1>
+<p class="meta">When Can LLMs Actually Correct Their Own Mistakes? A Critical Survey of Self-Correction of LLMs · Kamoi et al. · arXiv:2406.01297 v3 (2024-12-03) · TACL 12:1417–1440 (2024), DOI 10.1162/tacl_a_00713 · 공식 코드 없음(서베이) · 분석일 2026-11-22 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>서베이에는 새 실험이 없습니다.</strong> 기여는 연구 질문 RQ1–RQ3 분류, 프레임워크 범주(현실/비현실, 공정/불공정), 점검표입니다 (<code>01</code>).</li>
+<li><strong>서베이가 든 불공정 사례는 원 논문 표·코드와 맞습니다.</strong> RCI의 정답 레이블 정지, Reflexion §4.2의 완전 일치 신호, Self-Refine 대화의 약한 초기 지시문(공개 코드로 확인)을 확인했습니다 (<code>03</code> V1–V3).</li>
+<li><strong>정답 신호를 빼면 이득이 사라집니다.</strong> 같은 벤치마크와 모델 22개 셀에서 오라클 이득이 자기 피드백 이득보다 모두 큽니다. 다만 표본이 작아(RCI는 n=254로 추정) 정답 신호 없을 때의 하락이 구간 밖인 것은 8개 중 2개입니다 (<code>03</code> V1, §2).</li>
+<li><strong>서베이가 구분하지 못한 사례가 있습니다.</strong> Self-Debug TransCoder는 채점 테스트가 프롬프트에 노출되고, CRITIC w/o Tool은 TabMWP에서 +12~+20p입니다 (<code>03</code> V4, V7).</li>
+<li><strong>원 논문에도 불일치가 있습니다.</strong> RCI는 v1과 v3에서 기준선 행이 달라 CommonSenseQA 이득이 +15.0에서 +3.6으로 줄었고, CRITIC 표 2와 표 10이 어긋나며, Self-Refine 표 9의 ↑0.7은 0.9입니다 (<code>03</code> V1, V3, V4).</li>
+<li><strong>핵심 결론은 이후 문헌에서 대체로 유지되었으나 학습 조건은 수정되었습니다.</strong> 대규모 SFT가 아니라 온폴리시 RL 또는 소량의 수정 흔적으로 열립니다. 이후 문헌은 초록 수준으로만 확인했습니다 (<code>04</code> C3).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li>서베이라 재현할 모델이 없습니다. 이 분석은 원 논문의 공개 표를 다시 계산했고 모델 호출은 하지 않았습니다.</li>
+<li>원 논문 사례의 재실험은 API가 필요해 이번에 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>When Can LLMs Actually Correct Their Own Mistakes? A Critical Survey of Self-Correction of LLMs</em> (Ryo Kamoi, Yusen Zhang, Nan Zhang, Jiawei Han, Rui Zhang; Penn State, UIUC). 분석 대상은 arXiv <strong>v3</strong>(2024-12-03)이고 TACL 12권 1417–1440쪽 판본과 같은 내용입니다. 절·표·그림 번호는 v3 기준입니다. v1·v2와의 차이는 §6에 있습니다.</p>
+<p>이 논문은 <strong>새 실험이 없는 비판 서베이</strong>입니다. 기여는 (1) 자기 수정 연구가 암묵적으로 묻는 질문을 RQ1–RQ3로 나눈 것, (2) 질문마다 어떤 프레임워크로 실험해야 공정한지 분류한 것, (3) 그 분류로 기존 연구를 다시 읽은 결과, (4) 실험 설계 점검표입니다.</p>
+<h2>1. 문제</h2>
+<p>자기 수정(LLM이 추론 시점에 자기 응답을 LLM으로 고치는 것)에 대해 긍정 결과와 부정 결과가 섞여 있어 합의가 없습니다(§1). 저자의 진단은 &quot;연구 질문을 상세히 정의하지 않아서, 질문에 맞지 않는 실험으로 결론을 낸다&quot;는 것입니다(§1, §3).</p>
+<h2>2. 분류 틀</h2>
+<p><strong>연구 질문</strong>(§3.1, 표 2·3)</p>
+<table>
+<thead>
+<tr>
+<th>RQ</th>
+<th>질문</th>
+<th>필요한 프레임워크</th>
+<th>필요한 비교</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RQ1</td>
+<td>LLM이 고유 능력만으로 최선의 초기 응답을 고칠 수 있는가</td>
+<td>정보 대칭(추가 정보 없음), 최선의 초기 응답, 현실적</td>
+<td>초기 응답과 비교</td>
+</tr>
+<tr>
+<td>RQ2</td>
+<td>외부 정보의 도움으로 최선의 초기 응답을 고칠 수 있는가</td>
+<td>최선의 초기 응답, 현실적</td>
+<td>초기 응답과 비교</td>
+</tr>
+<tr>
+<td>RQ3</td>
+<td>최종 출력이 다른 방법보다 나은가</td>
+<td>현실적이기만 하면 됨</td>
+<td>강한 기준선과 비교(같은 계산 비용)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>프레임워크</strong>(§3.2, 그림 2·3): 현실적(realistic) 대 비현실적(unrealistic, 정답 같은 오라클 정보를 쓴다). 현실적 중에서 공정(fair, 초기 응답도 쓸 수 있는 정보를 다 써서 최선으로 만든다) 대 불공정(unfair, 초기 응답이 일부러 또는 우연히 약하다). 공정한 것은 내재적(intrinsic, 추가 정보 없음)과 공정-비대칭(fair-asymmetric, 코드 실행기처럼 초기 생성에는 못 쓰고 수정에만 쓸 수 있는 도구를 쓴다)으로 나뉩니다. 서로 다른 모델이 쓰이는 교차 모델 수정은 RQ1·RQ2 검증에 부적합하고 RQ3에만 쓸 수 있다고 봅니다.</p>
+<p><img src="figures/paper_fig2.png" alt="paper_fig2.png" /></p>
+<p class="cap">그림: 논문 그림 2 (프레임워크 분류 도식). © 저자, CC BY 4.0, 출처 arXiv:2406.01297 (v3).</p>
+<h2>3. 기존 연구를 다시 읽은 결과</h2>
+<p><strong>RQ1, 프롬프팅만으로(§4).</strong> 표 4가 불공정 설정 네 건을 든다.</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>문제</th>
+<th>서베이의 지적</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RCI (Kim et al. 2023)</td>
+<td>정답 레이블을 쓴 정지 조건</td>
+<td>정답을 맞힌 응답은 더 건드리지 않아 &quot;맞는 답을 틀리게 고치는 오류&quot;를 무시</td>
+</tr>
+<tr>
+<td>Reflexion (Shinn et al. 2023, §4.2)</td>
+<td>피드백이 정답과의 완전 일치</td>
+<td>현실에서 접근 불가</td>
+</tr>
+<tr>
+<td>CAI revisions (Bai et al. 2022)</td>
+<td>초기 생성에 무해하게 쓰라는 지시가 없음</td>
+<td>약한 초기 응답에서 시작</td>
+</tr>
+<tr>
+<td>Self-Refine (Madaan et al. 2023)</td>
+<td>초기 응답용 지시·예시가 일부러 약하거나 틀림(표 9, 10)</td>
+<td>약한 초기 응답에서 시작</td>
+</tr>
+</tbody>
+</table>
+<p>결론: 일반 과제에서 프롬프트 LLM의 피드백만으로 성공한 자기 수정을 공정한 설정에서 보인 주요 연구는 없다. 예외는 응답이 분해 가능해 검증이 생성보다 훨씬 쉬운 과제(CoVe의 여러 답 생성, 제약 만족 같은 것)다(§4, §5.1 &quot;Verifiable Tasks&quot;).</p>
+<p><strong>RQ2, 외부 정보(§5).</strong> 신뢰할 외부 피드백(코드 실행기, 증명 보조기, 검색)이 있으면 자기 수정이 잘 된다고 봅니다. 다만 외부 지식을 수정에만 쓰고 초기 생성에는 안 쓰는 설정(RARR, FLARE 등)은 불공정이라 RQ2 증거가 못 된다고 합니다(§5.1, 표 5). 미세조정은 대규모 학습 데이터(10만 건 이상이 흔함, 표 6)가 있을 때 작동하고 소규모 데이터는 미탐색이라고 합니다(§5.2).</p>
+<p><strong>RQ3, 강한 기준선(§6).</strong> 자기 수정은 호출이 여러 번이라 자기 일관성(다수결)이나 generate-and-rank 같은 같은 비용의 기준선과 비교해야 하는데 대부분 비교하지 않았다고 합니다.</p>
+<p><strong>종합(§7).</strong> 병목은 피드백 생성이다. &quot;오류를 아는 것이 피하는 것보다 쉽다&quot;는 가설은 검증이 유난히 쉬운 과제에서만 참이다.</p>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">그림: 논문 그림 3 (자기 수정 분류 트리). © 저자, CC BY 4.0, 출처 arXiv:2406.01297 (v3).</p>
+<h2>4. 점검표(§8, 표 7·8)</h2>
+<p>필수 항목: 연구 질문과 프레임워크 범주 명시, 오라클 정보 불사용, 미세조정 시 주석 수와 계산 비용 보고, 초기 응답에 충분히 강한 프롬프트 사용(RQ1·RQ2), RQ1은 내재적 설정, RQ2는 외부 정보를 초기 생성에도 최대한 사용, RQ3는 같은 계산 비용의 강한 기준선. 권장: 피드백 품질을 직접 평가(예: 오류 탐지 정확도), 필요한 최소 학습 데이터 크기 평가. 부정 결과 보고용 표 8도 있습니다(어느 RQ를 반박하는지 명시, 약한 조건이면 명시).</p>
+<h2>5. 이후 방향(§11, §12)</h2>
+<p>피드백 개선(기준 없는 LLM 평가 지표 활용), 탐색되지 않은 과제, 소규모 데이터 미세조정, 사전학습 단계의 자기 수정 능력. §12(v3에서 추가)는 2024년 6월 이후 동향으로 강화학습 기반 자기 수정(Kumar et al., Qu et al.)과 OpenAI o1을 짧게 언급합니다.</p>
+<h2>6. 버전 차이</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1 (2024-06-03)</td>
+<td>강한 기준선이 §3.3. 미세조정이 §6으로 별도. 초록 (1)은 &quot;...in general tasks&quot;</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>강한 기준선이 §6으로 독립, 미세조정이 §5.2로 합쳐짐. 초록 (1)에 &quot;except for studies in tasks that are exceptionally suited for self-correction&quot;</td>
+</tr>
+<tr>
+<td>v3 (2024-12-03, 분석 대상)</td>
+<td>§12 &quot;Emerging Trends&quot;와 &quot;Timeframe&quot; 문단 추가(2024년 5월까지 연구를 주로 다룸)</td>
+</tr>
+</tbody>
+</table>
+<p>(v1·v2 본문은 <code>pdftotext</code>로 받아 절 번호와 초록 문장만 비교했습니다. 표의 수치는 대조하지 않았습니다.)</p>
+<h2>7. 읽으며 확인한 한계 (우리 판독)</h2>
+<ul>
+<li><strong>문헌 선정 절차가 없다.</strong> 검색식, 선정·제외 기준, 논문 수가 어디에도 적혀 있지 않습니다(본문 전체에서 selection, criteria, systematic 같은 표현이 없음). &quot;no prior work&quot; 형태의 결론은 부재 증명이라, 서베이가 본 범위 안의 말로 읽어야 합니다.</li>
+<li><strong>표 4의 근거는 네 편</strong>입니다. §4 본문은 &quot;many studies&quot;라고 쓰지만 불공정 판정을 표로 보인 것은 RCI, Reflexion, CAI, Self-Refine뿐입니다.</li>
+<li><strong>판정은 논문 단위 서술</strong>입니다. 불공정 여부를 가르는 기준(약한 프롬프트란 얼마나 약한 것인지)이 계량되지 않았고, 판정자 일치도도 없습니다.</li>
+<li><strong>본문에서 인용하는 수치가 거의 없다.</strong> 판정이 원 논문의 표·코드에 기대므로 검증은 원 논문 대조로 해야 합니다(03).</li>
+<li>표 6의 학습 데이터 규모(178K, 274K, 100K, 20K–30K, 110M)는 원 논문 표로 출처가 붙어 있지 않습니다(03 V12).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 이후 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표</th>
+<th>이 서베이에서의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>자기 피드백 프롬프팅</td>
+<td>Self-Refine (2303.17651), RCI (2303.17491), CAI (2212.08073)</td>
+<td>RQ1 시도. 표 4에서 불공정 판정(약한 초기 프롬프트 또는 오라클)</td>
+</tr>
+<tr>
+<td>언어적 강화·재시도</td>
+<td>Reflexion (2303.11366)</td>
+<td>오라클(정답 일치)과 공정-비대칭(코드 실행)이 한 논문에 섞여 있음</td>
+</tr>
+<tr>
+<td>외부 도구 비평</td>
+<td>CRITIC (2305.11738), Self-Debug (2304.05128), Logic-LM</td>
+<td>RQ2. 신뢰할 도구가 있으면 효과적</td>
+</tr>
+<tr>
+<td>미세조정</td>
+<td>Self-corrective learning (2211.00053), SelFee, Volcano, REFINER, RL4F</td>
+<td>대규모 학습이 필요, 일부는 수정기에만 추가 학습(불공정)</td>
+</tr>
+<tr>
+<td>부정 결과</td>
+<td>Huang et al. (2310.01798), Olausson et al. (2306.09896), Tyen et al. (2311.08516), Stechly 등</td>
+<td>이 서베이의 동기. 서베이는 이 결과들을 &quot;오라클·약한 설정이 부풀렸다&quot;는 논지와 묶음</td>
+</tr>
+<tr>
+<td>같은 저자들의 앞선 작업</td>
+<td>Kamoi et al. 2024 ReaLMistake (2404.03602, COLM 2024)</td>
+<td>오류 탐지가 어렵다는 증거. 서베이 §1, §10에서 인용</td>
+</tr>
+</tbody>
+</table>
+<p>가장 가까운 선행 서베이는 Pan et al. 2024(TACL 12:484–506, &quot;Automatically Correcting LLMs&quot;)입니다. 서베이 §9는 자신이 추론 시점 자기 수정에 한정하고 비판적 분석을 한다고 구분하고, Huang et al.은 소수 논문의 내재적 자기 수정만 분석했다고 구분합니다.</p>
+<h2>3. 발표 이후 연구 (서베이 이후, arXiv·Semantic Scholar 인용 목록 기준)</h2>
+<p>서베이의 인용 목록을 Semantic Scholar API로 받아(445편) 인용 수가 많거나 주장이 직접 겹치는 것을 골랐습니다. 아래는 모두 초록을 arXiv API로 확인한 것이고, 본문 표는 읽지 않았습니다. 초록 수준 판독이므로 수치를 인용할 때는 원문을 다시 확인하세요.</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>서베이 주장과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SCoRe (2409.12917, Kumar et al., 서베이 §12가 언급)</td>
+<td>초록: 자기 수정은 현대 LLM에서 대체로 비효과적이라고 보고, SFT 변형은 분포 불일치·행동 붕괴로 부족하며, 자기 생성 데이터만으로 다중 턴 온라인 RL을 하면 Gemini 1.0 Pro·1.5 Flash의 MATH·HumanEval 자기 수정이 15.6%, 9.1% 향상. &quot;대규모 미세조정이 필요&quot;를 <strong>수정</strong>: 오프라인 SFT가 아니라 온폴리시 RL</td>
+</tr>
+<tr>
+<td>Self-Correction Bench (2507.02778)</td>
+<td>초록: 비추론 모델 14개에서 같은 오류를 외부(사용자 귀속)로 주면 고치지만 내부(모델 귀속)면 못 고치는 &quot;blind spot&quot; 64.5%. 원인을 후훈련 데이터 구성에서 찾고, 5,306개 수정 흔적만으로 76.0% 감소, &quot;Wait&quot; 덧붙이기로 89.3% 감소. 서베이 RQ1 부정 결과의 <strong>원인 설명</strong>이며 &quot;대규모 데이터가 필요&quot;를 <strong>수정</strong>(소량으로도 큼)</td>
+</tr>
+<tr>
+<td>Understanding the Dark Side of Intrinsic Self-Correction (2412.14959)</td>
+<td>초록: 내재적 자기 수정이 정답 변경을 흔들고(waver), 복잡 과제에서 인지 편향을 만든다. 질문 반복과 소량 SFT로 완화. 서베이 RQ1 부정 결과를 <strong>확인</strong></td>
+</tr>
+<tr>
+<td>Large Language Models have Intrinsic Self-Correction Ability (2406.15673)</td>
+<td>초록: 온도 0과 &quot;공정한 프롬프트&quot;가 성공 조건이고 이를 지키면 여러 LLM에서 내재적 자기 수정이 나타난다. 서베이 결론(1)의 <strong>반박 주장</strong>. 다만 서베이의 &quot;공정&quot; 정의와 같은 뜻인지는 본문을 보지 않아 확인하지 못함</td>
+</tr>
+<tr>
+<td>Confidence v.s. Critique (2412.19513)</td>
+<td>초록: 자기 수정을 &quot;정답을 유지하는 자신감&quot;과 &quot;오답을 고치는 비평&quot; 능력으로 분해하고 둘 사이 상충을 보임. 서베이가 요구한 &quot;피드백 품질의 직접 평가&quot;를 구현한 분해 지표</td>
+</tr>
+<tr>
+<td>CorrectBench (2510.16062)</td>
+<td>초록: 내재적·외부·미세조정 방식 모두 정확도를 올릴 수 있으나(복잡 추론에서 특히), 단순 CoT 기준선이 정확도와 효율 면에서 경쟁적이고, 추론 모델(DeepSeek-R1 등)은 추가 자기 수정의 이득이 제한적. RQ3 &quot;강한 기준선&quot; 지적을 <strong>확인</strong>, RQ1은 서베이보다 낙관적</td>
+</tr>
+<tr>
+<td>ProcessBench (2412.06559, ACL 2025)</td>
+<td>초록: 3,400개 사례로 수학 풀이의 최초 오류 단계 식별을 평가. 프롬프트된 비평 모델이 일부 PRM을 능가하지만 어려운 문제에서 일반화가 부족. 병목이 피드백(오류 식별)이라는 서베이 §7과 <strong>일치</strong></td>
+</tr>
+<tr>
+<td>Sample, Scrutinize and Scale (2502.01839)</td>
+<td>초록: 무작위 샘플링+직접 자기 검증을 크게 확장하면 Gemini 1.5 Pro가 o1-Preview를 넘어서고, 샘플이 많을수록 자기 검증이 좋아지는 &quot;암묵적 확장&quot;. 단 프런티어 모델의 기본 검증 능력은 매우 약함. 서베이 §6의 &quot;강한 기준선(샘플+검증)&quot;과 §7의 병목을 <strong>동시에 뒷받침</strong>하고, 검증도 계산을 늘리면 나아진다는 점을 더함</td>
+</tr>
+<tr>
+<td>Talk Isn't Always Cheap (2509.05396, ICML MAS 워크숍 2025)</td>
+<td>초록: 다중 에이전트 토론이 정확도를 낮출 수 있고, 맞은 답에서 틀린 답으로 동료 추론을 따라 바뀐다. 서베이·Huang의 &quot;토론 대 자기 일관성&quot; 지적과 <strong>일치</strong></td>
+</tr>
+<tr>
+<td>DeepSeek-R1 (2501.12948, Nature 2025)</td>
+<td>초록: 순수 RL로 추론 능력이 유도되고 자기 반성·검증이 창발. 검증 가능한 과제(수학, 코딩 대회)에서 성능이 좋다. 서베이 §5.2 &quot;보상 함수가 가능한 과제에서 RL·자기 교정 학습이 작동&quot;과 <strong>같은 방향</strong>(초록만 확인)</td>
+</tr>
+</tbody>
+</table>
+<p>서베이가 요약한 흐름(검증기가 믿을 만하면 되고, 프롬프트만으로는 안 되고, 학습으로는 된다)은 이후 연구에서 대체로 유지되었습니다. 달라진 것은 (a) 학습의 조건(대규모 SFT가 아니라 온폴리시 RL 또는 소량의 수정 흔적), (b) 추론 모델의 등장입니다. 자세한 판정은 <code>04</code>에 있습니다.</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv</td>
+<td>2406.01297, v1 2024-06-03, v3 2024-12-03, cs.CL, 라이선스 CC BY 4.0</td>
+<td>arXiv API와 abs 페이지, 2026-11-22</td>
+</tr>
+<tr>
+<td>TACL</td>
+<td>12:1417–1440, 2024, MIT Press, DOI 10.1162/tacl_a_00713, Anthology 2024.tacl-1.78</td>
+<td>Anthology BibTeX, Crossref (2026-11-22)</td>
+</tr>
+<tr>
+<td>Self-Refine 코드</td>
+<td><code>madaan/self-refine</code>, Apache-2.0, 별 854, 마지막 push 2024-10-04, 대화 초기 프롬프트 파일 <code>src/responsegen/task_init.py</code>의 마지막 커밋 9660fa3 (2023-03-28)</td>
+<td><code>gh api</code> (2026-11-22)</td>
+</tr>
+<tr>
+<td>서베이 인용 목록</td>
+<td>Semantic Scholar에 445편</td>
+<td>API 한 번 호출, 속도 제한이 걸려 한 번만 받음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 서베이의 분류가 원 논문의 수치·조건과 맞는가</h1>
+<p>서베이에는 새 실험표가 거의 없고 판정의 근거가 원 논문의 표, 프롬프트, 코드에 있습니다. 그래서 서베이가 핵심 사례로 든 논문 8편을 골라 arXiv 원문(과 공개 코드 한 곳)을 받아 확인하고, 이 저장소에서 따로 재계산해 둔 두 편을 대조에 더했습니다. 원문 대조에서는 (a) 서베이가 쓴 조건 서술(오라클 사용, 약한 초기 프롬프트, 비교 조건)이 맞는지, (b) 원 논문 표의 수치를 다시 계산해도 서베이의 방향이 유지되는지 봤습니다. 스크립트는 <code>analysis/recheck_cases.py</code>(결과 <code>recheck_cases_results.json</code>), 그래프는 <code>analysis/plot_figures.py</code>입니다.</p>
+<h2>0. 방법과 한계</h2>
+<ul>
+<li>원 논문 표의 값은 <code>pdftotext</code>로 읽어 손으로 옮겼습니다(옮긴 표는 스크립트 안에 출처와 함께 있음). 수치를 바꾼 것은 없습니다.</li>
+<li><strong>짝지은 문항 단위 자료는 어느 논문도 공개하지 않았습니다.</strong> 그래서 구간과 p는 두 비율의 독립 표본 근사(Newcombe 95% 구간, 두 비율 z 검정)입니다. 같은 문항에서 비교한 값이라 실제 짝지은 검정은 더 좁은 구간을 줍니다. 아래 &quot;유의하지 않음&quot;은 &quot;이 근사로는 구별되지 않음&quot;이고 &quot;효과 없음&quot;이 아닙니다. 반대로 &quot;유의함&quot;은 보수적입니다.</li>
+<li>표본 수는 본문에 있으면 그것을 쓰고, 없으면 표의 값이 k/n으로 떨어지는 n을 찾아 추정했습니다(§1 V1).</li>
+<li>모델 호출은 하지 않았고 원 논문의 값만 다시 계산했습니다.</li>
+</ul>
+<h2>1. 사례별 대조 (V1–V10)</h2>
+<p>판정 용어: <strong>일치</strong>(서베이의 서술과 원 논문 조건·수치가 맞음), <strong>부분 일치</strong>(방향은 맞으나 서베이가 구분하지 않은 점이 있음), <strong>미확인</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>V</th>
+<th>서베이 서술(위치)</th>
+<th>원 논문 확인</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>RCI는 정답 레이블로 정지 조건을 정하고 맞은 응답은 건드리지 않는다(§4, 표 4). 레이블 없이는 성능이 같거나 낮다(표 1의 &quot;RCI (Table 17)&quot;)</td>
+<td>원문 §3.1 &quot;terminating the loop once the output aligns with the ground-truth data&quot;, 부록 C.2 &quot;the correct label to decide when to stop&quot;. 표 17에서 8개 벤치마크 중 7개가 기준선보다 낮고 1개(StrategyQA)가 +0.4</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>Reflexion §4.2의 피드백은 생성 답과 정답의 완전 일치다(표 4)</td>
+<td>원문 §4.2 &quot;exact match answer grading using the environment to give a binary success signal&quot;. 표 5의 n=100</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>V3</td>
+<td>Self-Refine은 초기 응답용 지시·예시가 약하다(표 4, 표 9, 10)</td>
+<td>공개 코드 <code>src/responsegen/task_init.py</code>의 지시문에 &quot;Interesting - The response is not interesting&quot;, &quot;Engaging - The response is not very engaging&quot;이 그대로 있음. 논문 부록 M.2는 &quot;instruct the model to produce a response that is good at the 10 aspects&quot;라고 씀</td>
+<td>일치 (논문 서술과 코드가 다름)</td>
+</tr>
+<tr>
+<td>V4</td>
+<td>CRITIC w/o Tool은 GSM8k, SVAMP에서 개선이 없다(표 1, &quot;Negative Results&quot;)</td>
+<td>6개 셀 중 3개는 맞고(davinci −1.8, −3.3, ChatGPT SVAMP 0.0), ChatGPT GSM8k는 +4.5(p≈0.008). TabMWP는 서베이 표에 없고 +12.0, +20.3</td>
+<td>부분 일치</td>
+</tr>
+<tr>
+<td>V5</td>
+<td>Huang et al.은 오라클로 정지하면 이득이 있으나 내재적으로는 이득이 없다(표 1, 2)</td>
+<td>표 2·3 재계산. 오라클 이득은 GPT-3.5 GSM8K, CSQA에서만 유의. 내재적 하락은 GPT-3.5 CSQA에서 가장 큼</td>
+<td>일치 (아래 V5 참조)</td>
+</tr>
+<tr>
+<td>V6</td>
+<td>Welleck et al.은 수정기에 추가 학습을 시켜 불공정(표 1, §5.2)</td>
+<td>원문 부록 A.1: 수정기는 미세조정된 초기 생성기에서 초기화해 잔차 쌍으로 추가 학습. 학습의 가치 함수는 정답 일치(§3.1). 초기 생성기에 같은 추가 학습을 준 대조는 없음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>V7</td>
+<td>Self-Debug는 공정-비대칭(코드 실행기를 쓰고 초기 생성에는 못 쓰는 도구)(표 1)</td>
+<td>표 2 대 표 3으로 실행 포함 여부의 효과를 분리해 볼 수 있음. TransCoder는 <strong>평가에 쓰는 단위 테스트 10개가 모두 프롬프트에 노출</strong>됨</td>
+<td>부분 일치 (아래 V7 참조)</td>
+</tr>
+<tr>
+<td>V8</td>
+<td>CAI revisions는 초기 생성이 무해하게 쓰라는 지시를 받지 않는다(표 4)</td>
+<td>원문 §3.1: 도움만 되게 학습한 모델(helpful-only)로 해로운 응답을 먼저 뽑고 수정. &quot;typically be quite harmful&quot;</td>
+<td>일치 (CAI의 목적은 SFT 데이터 생성이라 RQ1 검증이 아님)</td>
+</tr>
+<tr>
+<td>V9</td>
+<td>Olausson et al.(2306.09896)은 코드 생성에서 내재적 부정 결과, 같은 예산 비교(§4, §6)</td>
+<td>저자 원자료를 과제 단위로 따로 재계산한 결과와 대조: 같은 모델 자기 피드백의 이득은 작고(np=10, nfr=1에서 1.05배 [1.02, 1.08], np=2, nfr=10에서 0.97배 [0.95, 1.01]), 피드백만 강한 모델로 바꾸면 모든 예산에서 이득이 확실. 단 이 논문의 루프에는 <strong>테스트 실행 오류 메시지가 입력</strong>으로 들어가므로 엄밀히는 내재적이 아니라 실행기가 있는 설정</td>
+<td>부분 일치</td>
+</tr>
+<tr>
+<td>V10</td>
+<td>Tyen et al.(2311.08516)은 자기 오류 탐지 실패의 증거(§1, §10)</td>
+<td>공개 원자료로 따로 재계산한 결과와 대조: 오류 위치를 주면 5/5 과제에서 수정이 오르고(구간이 0 위), 오라클 위치가 무작위 위치보다 낫다(Fisher p ≤ 0.022). 단 &quot;병목은 찾기&quot;는 전체 자기 수정 루프로 검증되지 않은 가설</td>
+<td>일치 (서베이 §7의 병목 결론은 가설 수준)</td>
+</tr>
+</tbody>
+</table>
+<h3>V1. RCI (arXiv:2303.17491 v3)</h3>
+<ul>
+<li>표본 수: 표 1, 17의 모든 행이 n=254로 설명됩니다(100–400의 n 중 유일). 본문에 표본 수가 없습니다. 전체 데이터셋(GSM8K 테스트 1,319 등)이 아니라 부분 표본으로 보입니다.</li>
+<li>오라클 정지(표 1)와 정답 없이 반복(표 17)의 이득, 퍼센트포인트와 95% 구간:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>오라클 정지</th>
+<th>정답 신호 없음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K</td>
+<td>+7.5 [0.7, 14.2]</td>
+<td>−5.1 [−12.5, 2.4]</td>
+</tr>
+<tr>
+<td>MultiArith</td>
+<td>+3.2 [−0.3, 6.9]</td>
+<td>−7.9 [−13.1, −2.8]</td>
+</tr>
+<tr>
+<td>AddSub</td>
+<td>+1.2 [−4.3, 6.7]</td>
+<td>−5.5 [−11.6, 0.6]</td>
+</tr>
+<tr>
+<td>SVAMP</td>
+<td>+4.0 [−2.7, 10.5]</td>
+<td>−1.6 [−8.5, 5.4]</td>
+</tr>
+<tr>
+<td>SingleEq</td>
+<td>+7.9 [2.8, 13.1]</td>
+<td>−3.5 [−9.8, 2.7]</td>
+</tr>
+<tr>
+<td>AQuA</td>
+<td>+7.1 [−1.3, 15.3]</td>
+<td>−0.4 [−8.8, 8.1]</td>
+</tr>
+<tr>
+<td>CommonSenseQA</td>
+<td>+3.6 [−4.7, 11.7]</td>
+<td>−18.5 [−26.7, −9.9]</td>
+</tr>
+<tr>
+<td>StrategyQA</td>
+<td>+13.0 [4.3, 21.4]</td>
+<td>+0.4 [−8.2, 9.0]</td>
+</tr>
+</tbody>
+</table>
+<p>정답 신호가 없을 때 구간이 0을 벗어나게 낮은 것은 8개 중 MultiArith, CommonSenseQA 두 개입니다. 나머지는 이 표본(n=254)으로 구별되지 않습니다. &quot;표 17은 기준선과 같거나 낮다&quot;는 서술은 점추정으로는 맞지만 통계적으로는 &quot;일부 과제에서 하락, 나머지는 불확정&quot;으로 읽어야 합니다. 정답 신호가 있을 때도 8개 중 3개(GSM8K, SingleEq, StrategyQA)만 구간이 0을 벗어납니다.</p>
+<ul>
+<li><strong>기준선 변경.</strong> 같은 표 1의 &quot;Zero-Shot&quot; 행이 v1·v2와 v3에서 다릅니다(v1 표 1: 78.35/96.06/85.83/78.35/91.34/55.91/53.15/51.57, v3 표 1: 77.95/94.48/88.58/80.70/86.61/60.23/64.56/48.81). RCI 행(85.43, 97.64, …)은 그대로입니다. 그래서 CommonSenseQA의 이득이 +15.0(v1)에서 +3.6(v3)으로 줄었습니다(StrategyQA +10.2에서 +13.0은 늘었습니다). Huang et al.이 인용한 &quot;약 15%&quot;는 v1·v2 값입니다. v3 본문 부록 표 2의 Zero-Shot 행(78.35, 96.06, …)은 v1 값을 그대로 두어서 같은 논문 안에서 표 1과 표 2의 기준선이 다릅니다. 서베이가 쓴 판본(표 17은 v3에만 있음)에서는 정답 레이블 사용이 이득의 일부가 아니라 대부분이라는 결론이 유지됩니다.</li>
+<li>표 17 내부: StrategyQA의 Zero-Shot이 표 1에서 48.81, 표 17에서 48.42이고 표 17의 &quot;Zero-Shot + RCI&quot; 값 48.81이 표 1의 Zero-Shot 값과 같습니다. 옮겨 적은 오류 가능성이 있어 이 셀은 인용하지 않습니다.</li>
+</ul>
+<h3>V2. Reflexion (arXiv:2303.11366 v4)</h3>
+<ul>
+<li>표 5(HotPotQA 100문항)의 이득은 CoT(GT 문맥) +17, +14, +12(davinci, gpt-3.5, gpt-4), ReAct +25, +12, +12입니다. 95% 구간은 +17 [4.1, 29.1], +14 [0.7, 26.6], +12 [−0.2, 23.7], +25 [11.3, 37.4], +12 [−0.9, 24.4], +12 [−1.8, 25.1]이라 6개 중 3개가 0을 벗어납니다.</li>
+<li>이득은 완전 일치(정답 일치) 신호로 반복해서 얻은 값이고 같은 시도 횟수의 재샘플링 기준선과 비교하지 않았습니다. 원문은 &quot;ReAct-only, CoT-only 구현은 첫 시도에 틀린 문항을 이후 시도에서 하나도 풀지 못했다(온도 0.7)&quot;고 쓰지만, 정답 신호로 멈추는 재샘플링이 하나도 풀지 못했다는 것은 이례적이라 확인하지 못했습니다(표로 제시되지 않음).</li>
+<li>서베이가 공정-비대칭으로 분류한 코드 조건(§4.3)은 자기 생성 테스트를 씁니다. HumanEval(Py) 0.80→0.91(n=164, +11 [3.3, 18.7])이지만 MBPP(Py)는 0.80→0.77로 낮아지고, StarChat-beta는 0.26→0.26(표 4)입니다. 표 3의 Rust 50문항 소거(테스트 생성 제거 0.52 대 기준선 0.60)는 n=50이라 구간 [−26.3, 11.1]이 넓습니다. 서베이의 &quot;코드 실행기를 쓰면 된다&quot;는 방향은 유지되지만, Reflexion의 이득은 모델 규모(표 4)와 자기 생성 테스트의 거짓 양성(표 2, MBPP의 FP 0.16)에 따라 갈립니다.</li>
+</ul>
+<h3>V3. Self-Refine (arXiv:2303.17651 v2)와 공개 코드</h3>
+<ul>
+<li>대화 응답: 표 1의 이득은 GPT-3.5 +27.2, ChatGPT +19.8, GPT-4 +49.2(GPT-4 선호도 지표). 사람 평가는 표 15에서 SELF-REFINE 승 36/48/54%, INIT 승 23/18/16%입니다. 평가가 약한 INIT(코드의 지시문)와의 비교입니다.</li>
+<li>부록 M.2는 INIT가 &quot;10가지 측면에서 좋은 응답을 만들도록 지시받았다&quot;고 하지만, 공개 코드의 지시문은 측면 3(Interesting)과 6(Engaging)에서 응답이 재미없고 덜 매력적이라고 적습니다(서베이 표 9가 인용한 그 파일이고, 마지막 커밋은 2023-03-28로 이후 바뀌지 않음). 서베이의 판정은 논문이 아니라 코드를 읽어야 확인되는 것이고, 코드로 확인됩니다.</li>
+<li>Constrained Generation(CommonGen-Hard): Self-Refine 표 1의 ChatGPT는 44.0→67.0. Huang et al. 표 8은 초기 프롬프트에 &quot;ALL concepts&quot;를 넣은 기준선이 81.8이고 같은 자기 수정 프롬프트를 얹으면 75.1로 오히려 6.7p 낮아진다고 보고합니다(두 논문 모두 이 표의 n을 확인하지 못했습니다).</li>
+<li>수학: 표 1의 이득은 0.0(GPT-3.5), +0.2(ChatGPT), +0.2(GPT-4)이고 구간이 모두 0을 포함합니다(예: GPT-4 [−1.7, 2.2], n=1,319 가정). 오라클 피드백(표 9)에서는 +4.8, +1.4, +0.9입니다. 표 9에는 GPT-4 행이 &quot;93.8 (↑0.7)&quot;로 적혀 있지만 92.9에서 93.8은 0.9입니다. 서베이 표 4가 수학을 &quot;약한 초기 프롬프트&quot; 사례에 넣었으나 수학의 이득은 어차피 0에 가까워서 수치 영향은 없습니다. 수학 프롬프트가 약한지는 확인하지 않았습니다.</li>
+<li>표 13: 신뢰구간이 캡션에서 95%, 본문에서 99%로 달리 적혀 있습니다. 수학 GPT-3.5(64.1±3.47)를 n=1,319 Wilson으로 재현하면 95%에서 ±2.59, 99%에서 ±3.40이므로 보고된 값은 99%에 가깝습니다.</li>
+</ul>
+<h3>V4. CRITIC (arXiv:2305.11738 v4)</h3>
+<p>표 1(QA, n=500)과 표 2(수학 프로그램)의 CoT 또는 PoT 기준선 대비 이득, 95% 구간과 p(독립 근사):</p>
+<table>
+<thead>
+<tr>
+<th>조건</th>
+<th>QA 6셀 (EM)</th>
+<th>수학 6셀 (solve rate)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CRITIC w/o Tool (자기 비평만)</td>
+<td>−2.2, −0.1, +1.2, +3.4, +0.6, +0.4. <strong>6개 모두 p ≥ 0.28</strong></td>
+<td>davinci −1.8, −3.3, <strong>+20.3(TabMWP)</strong>. ChatGPT <strong>+4.5(GSM8k, p=0.008)</strong>, 0.0, <strong>+12.0(TabMWP)</strong></td>
+</tr>
+<tr>
+<td>CRITIC (검색·인터프리터)</td>
+<td>davinci +5.8, +5.3, +5.0(모두 p ≥ 0.066). ChatGPT <strong>+10.2</strong>, +2.2, <strong>+7.6</strong></td>
+<td>davinci +2.1, −3.3, +23.0. ChatGPT +5.7, +1.3, +14.0</td>
+</tr>
+<tr>
+<td>CRITIC* (틀린 답만 고침, 오라클)</td>
+<td>6개 중 6개 유의, +8.0~+17.8</td>
+<td>6개 모두 +7.0 이상</td>
+</tr>
+</tbody>
+</table>
+<p>(TabMWP의 n은 논문에 없어 1,000으로 가정했습니다. 값이 100 단위로 떨어지는 셀이 있어 부분 표본으로 보입니다. 공식 test 7,686문항이면 구간이 더 좁아집니다.)</p>
+<ul>
+<li>QA의 자기 비평만은 6개 모두 구별되지 않아 서베이의 &quot;개선 없음&quot;과 맞습니다. 수학에서는 TabMWP가 서베이의 부정 결과 목록 밖에 있고 w/o Tool로도 +12~+20이어서, 서베이의 &quot;프롬프트 피드백만으로는 일반 과제에서 안 된다&quot;에 대한 <strong>미분류 사례</strong>입니다. 도구(인터프리터)가 추가한 이득은 TabMWP에서 +2.0~+2.7p에 그칩니다. 왜 이 과제에서 자기 비평이 듣는지(표 형식 질문이라 프로그램 오류가 눈에 띄는지, PoT 초기 프롬프트가 약한지)는 확인하지 못했습니다.</li>
+<li>CRITIC 대 자기 일관성(표 1, 샘플 10개): ChatGPT AmbigNQ +9.4 [3.3, 15.4] (p=0.003), TriviaQA −0.3, HotpotQA +4.5. davinci는 +5.4, +5.4, +3.8로 모두 구간이 0을 포함. RQ3에서 &quot;자기 일관성보다 낫다&quot;를 보이는 곳은 ChatGPT AmbigNQ 하나뿐입니다. 논문의 &quot;rejection sampling&quot; 비교는 정답 점수로 고르는 오라클 방식이라 CRITIC*와 짝입니다.</li>
+<li><strong>논문 내부 불일치.</strong> 표 2는 davinci GSM8k의 CRITIC을 72.2(+2.1), 부록 표 10은 71.2(+1.1)로 적습니다(PoT 70.1).</li>
+</ul>
+<h3>V5. Huang et al. (arXiv:2310.01798 v2)</h3>
+<p>표 2·3을 재계산한 이득(GPT-3.5는 GSM8K 1,319, CSQA 1,221, HotpotQA 100. GPT-4는 200, 200, 100):</p>
+<table>
+<thead>
+<tr>
+<th>모델 / 과제</th>
+<th>오라클</th>
+<th>내재적 1회</th>
+<th>내재적 2회</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-3.5 GSM8K</td>
+<td><strong>+8.4</strong> [5.4, 11.4]</td>
+<td>−0.8 [−4.0, 2.5]</td>
+<td>−1.2 [−4.5, 2.1]</td>
+</tr>
+<tr>
+<td>GPT-3.5 CSQA</td>
+<td><strong>+13.9</strong> [10.9, 16.8]</td>
+<td><strong>−37.7</strong> [−41.3, −34.0]</td>
+<td><strong>−34.0</strong> [−37.6, −30.3]</td>
+</tr>
+<tr>
+<td>GPT-3.5 HotpotQA</td>
+<td>+3.0 [−9.3, 15.2]</td>
+<td>−1.0</td>
+<td>−1.0</td>
+</tr>
+<tr>
+<td>GPT-4 GSM8K</td>
+<td>+2.0 [−1.9, 6.1]</td>
+<td>−4.0 [−9.1, 0.9]</td>
+<td><strong>−6.5</strong> [−12.0, −1.2]</td>
+</tr>
+<tr>
+<td>GPT-4 CSQA</td>
+<td>+3.5 [−3.8, 10.8]</td>
+<td>−2.5</td>
+<td>−2.0</td>
+</tr>
+<tr>
+<td>GPT-4 HotpotQA</td>
+<td>+10.0 [−3.8, 23.2]</td>
+<td>0.0</td>
+<td>−6.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>서베이가 의존한 &quot;오라클 이득과 내재적 하락&quot; 대비는 큰 표본(GPT-3.5 GSM8K, CSQA)에서 확실하고, GPT-4와 HotpotQA는 n이 작아 구별되지 않습니다. GPT-4의 모든 내재적 하락 중 2회차 GSM8K만 유의합니다.</li>
+<li>표 7(GSM8K 1,319): 토론 2라운드(9응답) 83.0 대 자기 일관성 9응답 88.2 = −5.2p [−7.8, −2.5] (p&lt;0.001). 1라운드(6응답) 83.2 대 85.3은 −2.1p [−4.9, 0.7]로 구별되지 않습니다. 서베이 표 2가 Huang을 RQ3 반박(✗)으로 표시한 근거(§4)는 9응답에서만 통계적으로 서고, 응답 수가 같은 3응답 비교는 83.2 대 82.5로 같습니다.</li>
+</ul>
+<h3>V6. Welleck et al. (arXiv:2211.00053 v1)</h3>
+<p>표 1의 GSM(프로그램 형식) 8.57→21.26(수정기 항상 적용)→24.22(틀린 것만 수정)이고 MultiArith는 60.00→98.33(n=120으로 설명됨). 수정기가 초기 생성기에서 초기화되고 잔차 쌍으로 추가 학습되며 가치 함수가 정답 일치입니다(부록 A.1, §3.1). 비교 대상인 &quot;초기 생성기&quot;는 기본 하이퍼파라미터로 한 번만 미세조정되었습니다. 즉 이득에는 학습 추가분이 섞여 있고 같은 학습량을 초기 생성기에 준 기준선이 없습니다. 서베이의 &quot;불공정&quot; 판정은 조건 서술로는 맞고, 이득 중 얼마가 추가 학습분인지는 분리할 수 없습니다. GSM의 n은 표 값으로 1,319를 설명하지 못해(가능한 n 607, 875, …) 확인하지 못했습니다.</p>
+<h3>V7. Self-Debug (arXiv:2304.05128 v2)</h3>
+<p>표 2(단위 테스트 실행 포함)와 표 3(실행 없음)로 &quot;외부 신호의 몫&quot;을 분리한 이득(기준선 대비, 95% 구간):</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크 / 모델</th>
+<th>실행 포함(UT 피드백)</th>
+<th>실행 없음(Trace)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MBPP(n=500) Codex</td>
+<td>+8.0 [2.1, 13.8]</td>
+<td>+4.8 [−1.2, 10.7]</td>
+</tr>
+<tr>
+<td>MBPP GPT-3.5</td>
+<td>+4.6 [−1.1, 10.2]</td>
+<td>+1.6 [−4.2, 7.3]</td>
+</tr>
+<tr>
+<td>MBPP GPT-4</td>
+<td>+7.8 [2.6, 13.0]</td>
+<td>+3.6 [−1.8, 9.0]</td>
+</tr>
+<tr>
+<td>TransCoder(n=560) Codex</td>
+<td>+11.2 [7.2, 15.3]</td>
+<td>+3.5 [−0.9, 8.0]</td>
+</tr>
+<tr>
+<td>TransCoder GPT-3.5</td>
+<td>+3.6 [0.2, 7.0]</td>
+<td>0.0 [−3.7, 3.7]</td>
+</tr>
+<tr>
+<td>TransCoder GPT-4</td>
+<td>+11.5 [7.1, 15.8]</td>
+<td>+1.1 [−3.8, 5.9]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>실행을 빼면 6개 셀 모두 구간이 0을 포함하고 TransCoder에서는 사실상 0입니다. 서베이의 &quot;외부 도구가 있을 때 효과적&quot; 판단과 맞습니다. Spider(단위 테스트 없음, n=1,034)는 Codex가 설명 포함에서 +2.8 [−0.5, 6.1], 나머지 모델은 +0.2~+1.1로 구별되지 않습니다.</li>
+<li><strong>서베이가 구분하지 않은 점.</strong> TransCoder 설정에서 &quot;문제 설명에 C++ 코드와 모든 단위 테스트가 포함&quot;되고(§4.2) 모든 테스트를 통과할 때까지 디버깅을 반복하며, 평가도 같은 560문항 10개 테스트로 합니다. 즉 피드백의 신호와 채점 기준이 같은 테스트입니다. 이 구조에서 얻은 이득(+3.6~+11.5)은 &quot;공정-비대칭 자기 수정&quot;이라기보다 서베이가 비현실적(unrealistic)으로 분류한 &quot;정답 신호로 멈춤&quot;에 가깝습니다. MBPP는 테스트 3개 중 첫 번째만 프롬프트에 두고 나머지 2개를 숨겨 평가(§4.3)하므로 이 우려가 없고, 그 이득(+4.6~+8.0)이 정직한 값입니다. 서베이 표 1은 Self-Debug를 하나의 범주로 한 줄에 적었습니다.</li>
+</ul>
+<h3>V8. CAI revisions (arXiv:2212.08073)</h3>
+<p>원문 §3.1: &quot;generate responses to harmfulness prompts using a helpful-only AI assistant. These initial responses will typically be quite harmful and toxic.&quot; 그림 7과 §3.5: 큰 모델에서는 비평 없이 곧바로 수정해도 무해성 점수가 비슷합니다(&quot;critiques were sometimes reasonable, but often made inaccurate or overstated criticisms&quot;). 서베이의 서술과 맞고, CAI 논문의 목적은 수정 결과로 SFT 데이터를 만드는 것이라 자기 수정이 가능하다는 RQ1 주장을 한 것은 아닙니다. 서베이 표 2도 CAI를 RQ 열에 표시하지 않습니다.</p>
+<h2>2. 오라클 격차</h2>
+<p><img src="figures/own_oracle_gap.png" alt="정답 신호 유무에 따른 이득" /></p>
+<p>같은 벤치마크와 같은 모델에서 정답 신호(오라클) 조건과 자기 피드백만 쓴 조건을 나란히 놓으면(RCI 8, Huang 6, CRITIC 5, Self-Refine 수학 3 = 22개 셀) 모든 셀에서 오라클 이득이 자기 피드백만의 이득보다 큽니다(동률 없음). 외부 도구 피드백(CRITIC, 사각형)은 둘 사이에 있습니다. 서베이의 핵심 구도(오라클 &gt; 도구 &gt; 자기 피드백)는 원 논문 표만으로 재현됩니다. 짝지은 그림이 아니라 서로 다른 논문의 표를 모은 것이므로 논문 간 크기를 비교하면 안 됩니다.</p>
+<h2>3. 서베이 자체 점검</h2>
+<ul>
+<li><strong>표 4 근거 편수.</strong> 불공정을 보인 것은 4편이고 §4 본문의 &quot;many studies&quot;는 그보다 넓은 표현입니다. 표 1의 내재적 행은 6개(긍정 3, 부정 3)입니다.</li>
+<li><strong>문헌 선정 절차 없음</strong>(01 §7). &quot;no prior work&quot;류 결론의 반증이 사후에 나올 수 있고 실제로 나왔습니다(04 C1).</li>
+<li><strong>표 6의 학습 데이터 규모</strong>는 원 논문에서 확인하지 못했습니다. Saunders et al.(2206.05802)에서 &quot;100,000 generated base tasks&quot;는 합성 과제의 학습량이고 표 6의 과제(주제 기반 요약)의 값이 아닙니다. Volcano(2311.07362)의 274K도 본문에서 못 찾았습니다. 표 6의 규모는 &quot;서베이의 보고&quot;로만 인용하세요.</li>
+<li><strong>그림 2의 절 번호</strong>는 미세조정 행을 &quot;Section 6&quot;, 외부 도구 행을 &quot;Section 5&quot;로 적는데 v3 본문에서는 미세조정이 §5.2, §6이 강한 기준선입니다(v2의 절 번호가 남은 것으로 보임). 내용에는 영향이 없습니다.</li>
+<li><strong>TabMWP, TransCoder 구조</strong>(V4, V7)는 서베이 분류에서 빠진 사례입니다.</li>
+</ul>
+<h2>4. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>서베이 판정</th>
+<th>우리 재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RCI, Reflexion §4.2는 오라클 사용(표 4)</td>
+<td>확인(V1, V2)</td>
+</tr>
+<tr>
+<td>Self-Refine 대화는 약한 초기 프롬프트(표 4, 9)</td>
+<td>확인(V3, 코드로)</td>
+</tr>
+<tr>
+<td>CRITIC w/o Tool은 이득 없음(표 1)</td>
+<td>대체로 확인. ChatGPT GSM8k +4.5와 TabMWP +12~+20은 예외(V4)</td>
+</tr>
+<tr>
+<td>Huang et al.의 오라클 대 내재적(표 2)</td>
+<td>확인. 큰 표본 셀에서만 유의(V5)</td>
+</tr>
+<tr>
+<td>외부 도구가 있을 때 효과적(§5.1)</td>
+<td>확인(V7). 단 TransCoder는 채점 테스트가 노출됨</td>
+</tr>
+<tr>
+<td>불공정 미세조정(Welleck)</td>
+<td>조건 서술 확인, 이득 분해는 불가(V6)</td>
+</tr>
+<tr>
+<td>서베이가 수치를 거의 쓰지 않음</td>
+<td>수치로 말하는 곳(표 6 규모)은 일부 출처 미확인(§3)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증</h1>
+<p>이 논문은 서베이라 공식 코드와 새 실험이 없습니다. 그래서 서베이의 핵심 결론 C1–C8을 (a) 서베이가 근거로 든 원 논문 대조(<code>03</code>)와 (b) 발표 이후 문헌(<code>02</code> §3, <strong>초록 수준으로만 확인</strong>)으로 판정합니다. 판정: <strong>확인</strong>, <strong>수정</strong>(방향은 맞으나 조건이 바뀜), <strong>반박 주장 있음</strong>, <strong>미확인</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>C</th>
+<th>서베이 주장 (위치)</th>
+<th>근거와 이후 문헌</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>일반 과제에서 프롬프트 LLM의 피드백만으로 성공한 자기 수정을 공정한 설정에서 보인 연구는 없다. 예외는 검증이 유난히 쉬운 과제(초록 (1), §4)</td>
+<td>서베이가 든 사례는 원 논문과 맞음(<code>03</code> V1–V5). 이후 문헌: Dark Side of Intrinsic Self-Correction(2412.14959)이 내재적 자기 수정의 흔들림·편향을 보고하고, Self-Correction Bench(2507.02778)가 같은 오류를 내부 귀속이면 못 고치는 64.5% blind spot을 보고해 <strong>확인</strong>. 반면 Large Language Models have Intrinsic Self-Correction Ability(2406.15673)는 온도 0과 공정한 프롬프트에서 내재적 자기 수정이 나타난다고 주장해 <strong>반박 주장</strong>. CorrectBench(2510.16062)는 내재적 방식도 정확도를 올릴 수 있다고 보고하되 CoT 기준선이 경쟁적이라고 함</td>
+<td>확인 (논쟁 있음). &quot;공정&quot;의 정의가 서로 같은지는 미확인</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>신뢰할 외부 피드백이 있는 과제에서 자기 수정이 잘 된다(초록 (2), §5.1)</td>
+<td>우리 재계산: Self-Debug 실행 포함 +3.6~+11.5p, 실행 제거 시 6셀 모두 구별 안 됨(<code>03</code> V7). CRITIC 도구 포함 이득은 ChatGPT AmbigNQ, HotpotQA에서만 유의(V4). 단서: 신호와 채점 기준이 같은 테스트이면(TransCoder) 이득이 부풀 수 있음. 서베이는 &quot;신뢰할 수 있다&quot;를 전제하지만 검증기의 약점(약한 숨은 테스트, 테스트 악용)은 다루지 않음</td>
+<td>확인, 단서 있음 (전제 조건이 약함)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>대규모 미세조정이 자기 수정을 가능하게 한다(초록 (3), §5.2). 소규모 데이터는 미탐색</td>
+<td>SCoRe(2409.12917, 초록): 오프라인 SFT는 분포 불일치와 행동 붕괴로 부족하고 자기 생성 데이터의 온라인 RL로 Gemini 1.0 Pro, 1.5 Flash에서 MATH, HumanEval 자기 수정이 15.6%, 9.1% 향상. Self-Correction Bench(2507.02778, 초록): 5,306개 수정 흔적만으로 blind spot 76.0% 감소, 훈련 없이 &quot;Wait&quot; 덧붙이기로 89.3% 감소. 서베이 Table 6의 규모(10만 건 이상)는 우리가 원 논문으로 확인하지 못함(<code>03</code> §3)</td>
+<td><strong>수정</strong>: &quot;대규모 SFT&quot;가 아니라 온폴리시 RL 또는 소량의 수정 흔적으로도 된다. 소규모 미탐색이라는 서베이의 빈칸은 이후 채워짐</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>병목은 피드백(오류 탐지) 생성이다. 검증이 생성보다 쉽다는 가설은 일부 과제에서만 참(§7)</td>
+<td>우리가 따로 재계산한 Tyen et al.(위치를 주면 수정이 5/5 과제에서 오름)과 Olausson et al.(피드백 출처만 바꾸면 이득이 모든 예산에서 달라짐)이 뒷받침(<code>03</code> V9, V10. 두 논문 모두 전체 루프의 병목을 직접 분리한 것은 아님). 이후 문헌: ProcessBench(2412.06559)는 어려운 수학에서 오류 단계 식별이 어렵다고 보고, Sample, Scrutinize and Scale(2502.01839)은 프런티어 모델의 기본 검증 능력은 매우 약하지만 샘플을 늘리면 자기 검증이 좋아진다고 보고. Confidence v.s. Critique(2412.19513)는 &quot;자신감&quot;과 &quot;비평&quot;을 분리해 서로 상충함을 보임</td>
+<td>확인. 수정: 검증은 계산을 늘리면 나아지는 대상이기도 하다</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>이전의 긍정적 내재적 결과는 오라클 정보나 약한 초기 프롬프트 때문에 부풀었다(§4, 표 4)</td>
+<td>우리 재계산: RCI(오라클 정지, 정답 없을 때 8개 중 2개만 구간 하락, 나머지 불확정), Reflexion §4.2(완전 일치 신호), Self-Refine(코드에서 약한 INIT 지시문), CommonGen-Hard(Huang 표 8, 기준선 81.8 대 SR 67.0)로 서술이 맞음(<code>03</code> V1–V3, V5). 오라클이 이득을 크게 키우는 구도는 22개 셀에서 예외 없음(<code>03</code> §2). 단서: 표 4의 근거는 4편이고, CRITIC TabMWP(w/o Tool +12~+20)와 TransCoder(채점 테스트 노출)는 이 분류에 들어가지 않은 사례</td>
+<td>확인 (범위는 4편 근거로 제한)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>자기 수정은 같은 계산 비용의 강한 기준선(자기 일관성, generate-and-rank)과 비교되지 않았다(§6, RQ3)</td>
+<td>원 논문 대조: Huang 표 7에서 토론이 9응답에서만 유의하게 자기 일관성보다 나쁨(−5.2p [−7.8, −2.5], <code>03</code> V5). CRITIC 대 자기 일관성은 ChatGPT AmbigNQ에서만 유의한 우위(V4). 이후 문헌: CorrectBench가 단순 CoT를 경쟁적 기준선으로 보고, Sample, Scrutinize and Scale이 샘플링+자기 검증의 확장이 강력한 기준선임을 보이고, Talk Isn't Always Cheap(2509.05396)이 토론이 정확도를 낮출 수 있다고 보고</td>
+<td>확인</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>연구 질문 분류(RQ1–RQ3)와 점검표가 실험 설계의 올바른 틀이다(§3, §8)</td>
+<td>설계 변수(오라클 여부, 초기 프롬프트 강도, 계산 비용 기준선)로 서술하면 원 논문들의 문제가 실제로 잡힘(V1–V8). 한계: 판정 기준이 계량되지 않았고 일치도가 없으며 문헌 선정 절차가 없음(<code>01</code> §7). 점검표를 이후 연구가 채택했는지는 확인하지 못함. Dark Side가 &quot;oracle labels&quot;를 구분 변수로 쓰는 정도만 초록에서 확인</td>
+<td>부분 확인 (틀의 유용성은 확인, 채택은 미확인)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>RL로 훈련한 추론 모델(o1)이 자기 수정에 유망하다(§12)</td>
+<td>DeepSeek-R1(2501.12948, Nature 2025, 초록): 순수 RL로 자기 반성·검증이 창발하고 검증 가능한 과제에서 성능이 높음. CorrectBench(초록): 추론 모델은 추가 자기 수정의 이득이 제한적이고 시간 비용이 큼</td>
+<td>방향 확인 (본문 표는 미확인). 이득은 추가 자기 수정이 아니라 모델 내부 추론에 들어 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>서베이가 맞았고 어디서 틀릴 수 있는가</h2>
+<ul>
+<li>서베이의 가장 강한 문장은 &quot;no prior work demonstrates ... except...&quot;형 부재 진술입니다. 이런 진술은 이후 반례가 하나만 나와도 흔들립니다(C1의 2406.15673). 이 문장은 &quot;2024년 5월까지 서베이가 본 범위에서&quot;를 붙여 인용하세요(§12가 스스로 시점 한계를 밝힘).</li>
+<li>서베이의 분류(공정/불공정, 현실/비현실)는 <strong>조건을 다시 점검하게 하는</strong> 체크리스트로는 유효했습니다. 우리 대조에서 서베이의 세 가지 지적(오라클, 약한 초기 프롬프트, 불공정 학습)은 모두 원 논문의 표·코드에서 확인되었습니다. 그러나 서베이 자체는 이 판정을 수치로 정량화하지 않았고(RCI에서 기준선이 v3에서 바뀌어 CSQA 이득이 +15.0에서 +3.6으로 줄어든 것 같은 일은 서베이도 알아채지 못했음), 정량화는 원 논문 대조가 필요합니다.</li>
+<li>서베이 분류의 <strong>사각지대</strong>: (1) 채점 기준과 피드백 신호가 같은 테스트일 때(<code>03</code> V7 TransCoder), (2) 검증기 자체의 신뢰성, (3) 자기 수정의 이득이 큰 곳에서도 같은 계산 비용 비교가 빠진 경우(<code>03</code> V2 Reflexion).</li>
+</ul>
+</section></body></html>

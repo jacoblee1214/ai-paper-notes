@@ -1,0 +1,611 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gated Attention 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Gated Attention for LLMs (arXiv:2505.06708) 분석 리포트</h1>
+<p class="meta">Qiu 외 (Qwen Team 등) · arXiv:2505.06708 v1 (2025-05-10, 이 판 하나) · NeurIPS 2025 구두, 최우수 논문상 4편 중 하나 · 공식 코드 MIT (github.com/qiuzh20/gated_attention, 헤드별·원소별 gate 두 변형의 추론 코드만) · 분석일 2026-11-30 · 논문 라이선스 arXiv 비독점 배포(논문 그림 미사용)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>방향은 일관되고 크기는 시드 1개입니다.</strong> G1 sigmoid gate는 PPL 6.026→5.761, 네 벤치 모두 +1.6–+2.4점이지만, 56개 비교 중 Holm 보정 후 유의한 것은 MMLU 1개뿐입니다 (<code>03</code> §2).</li>
+<li><strong>같은 파라미터의 대안보다는 낫습니다.</strong> q 헤드를 48개로 늘린 baseline(+201M, 같은 추가량) 대비 MMLU +2.37점, z 4.05 (<code>03</code> §2.2).</li>
+<li><strong>변형 간 순위는 읽을 수 없습니다.</strong> headwise 대 elementwise, sigmoid 대 SiLU 등은 p 0.19–0.57이고, 상위 변형 PPL 폭 0.061은 단순 파라미터 추가의 이득 0.047–0.073과 같은 크기입니다 (<code>03</code> §2.2).</li>
+<li><strong>sink 소멸이 성능 향상의 원인이라는 증거는 없습니다.</strong> sink가 남은 변형도 PPL 이득의 절반 안팎(0.126, 0.206 대 0.265)을 얻습니다. sink 수치(46.7%→4.8%)는 400B MoE 한 모델의 것이고 3.5T 모델의 측정은 없습니다 (<code>03</code> §3, §4).</li>
+<li><strong>&quot;지연 2% 미만&quot;은 근거가 없습니다.</strong> MoE elementwise gate는 계산상 +6.8% FLOPs입니다 (<code>03</code> §1.2).</li>
+<li><strong>RULER +10점은 YaRN 확장 뒤 16k 이상에서만</strong> 맞고 학습 길이 안에서는 0.3–1.7점입니다 (<code>03</code> §5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문 수치 재현은 이 맥에서 불가능합니다.</strong> 15B MoE와 1.7B를 400B–3.5T 토큰으로 학습한 결과이고, 공개 코드에는 학습·측정 코드가 없습니다.</li>
+<li><strong>공개 체크포인트 측정은 워크스테이션 몫으로 제안만 했습니다</strong>.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Gated Attention for Large Language Models (arXiv:2505.06708)</h1>
+<p>분석 판은 arXiv v1(2025-05-10, 17쪽)이고 arXiv에는 이 판 하나뿐입니다(arXiv API로 확인). NeurIPS 2025 구두 발표이며 최우수 논문상 4편 중 하나로 발표되었습니다(blog.neurips.cc 2025-11-26 발표문 목록, <code>README.md</code> 참조). camera-ready가 v1과 다른지는 확인하지 못했습니다. v1에는 &quot;Qwen3-Next&quot;라는 단어가 없습니다(<code>paper.txt</code>에서 0회). 이 문서의 쪽·표·식 번호는 v1 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>softmax attention에 gate를 두는 설계는 많은데(Forgetting Transformer, Switch Heads, NSA, Quantizable Transformers 등), gate 자체의 효과가 다른 설계 요소와 섞여 분리되지 않았습니다(§1). 이 논문은 gate의 위치, 단위, 공유 방식, 결합 방식, 활성함수를 바꿔 가며 같은 조건에서 비교합니다.</p>
+<h2>2. 방법 (식 번호는 논문 그대로)</h2>
+<ul>
+<li>표준 attention: 식 (1)–(4). Q=XW_Q 등, <code>softmax(QK^T/√d_k)V</code>, 헤드 이어 붙임, W_o.</li>
+<li><strong>gate 식 (5):</strong> <code>Y' = g(Y, X, W_θ, σ) = Y ⊙ σ(X W_θ)</code>. Y는 gate가 걸리는 텐서, X는 gate 점수를 만드는 입력(pre-norm을 거친 은닉 상태, 각주 1), W_θ는 학습 파라미터입니다.</li>
+<li><strong>위치(Fig. 1):</strong> G1 = SDPA 출력 뒤, G2 = value 뒤, G3 = key 뒤, G4 = query 뒤, G5 = 최종 dense(W_o) 뒤.</li>
+<li><strong>변형 축 다섯 개(§2.2):</strong> 위치, 단위(headwise 스칼라 / elementwise 벡터), head 전용 / head 공유, 곱셈 / 덧셈(<code>Y + σ(XW_θ)</code>), 활성함수(sigmoid, SiLU, 그리고 §4.1의 identity, RMSNorm). 기본값은 head 전용 곱셈 sigmoid입니다.</li>
+<li><strong>비선형성 논거 식 (6)–(8):</strong> head k의 출력 <code>o_i^k = Σ_j S_ij^k (X_j W_V^k) W_O^k</code>는 <code>W_V^k W_O^k</code>를 하나의 저랭크(d_k &lt; d_model) 선형 사상으로 합칠 수 있다는 식입니다. G2는 식 (7)처럼 value 쪽에, G1은 식 (8)처럼 합 바깥에 비선형을 넣는 것에 해당합니다. G5는 이 저랭크 구간 밖이라 효과가 없다고 설명합니다(§4.1).</li>
+<li><strong>희소성 논거(§4.2):</strong> 효과 좋은 gate는 평균 점수가 낮고(0.116) 0 근처에 몰립니다. query 의존(G1)이어야 하고 head마다 달라야 합니다. NS-sigmoid(<code>0.5+0.5σ(x)</code>, 점수를 [0.5, 1]로 제한)는 희소성을 없앤 대조입니다.</li>
+</ul>
+<h2>3. 실험 설정 (§3.1)</h2>
+<ul>
+<li><strong>MoE 15A2B:</strong> 총 15B, 활성 2.54B, 전문가 128개 top-8, fine-grained 전문가, 전역 배치 LBL, z-loss, GQA. 표 1, 3, 4는 <strong>400B 토큰</strong>, 최대 LR 2e-3, 전역 배치 1024, 100k 스텝, 컨텍스트 4096.</li>
+<li><strong>밀집 1.7B:</strong> 400B / 1T / 3.5T 토큰, 28층과 48층, 최대 LR 4e-3–8e-3. gate를 넣으면 FFN 폭을 줄여 총 파라미터를 맞춥니다(§3.2.2).</li>
+<li>평가: Hellaswag, MMLU, GSM8k, HumanEval, C-eval, CMMLU와 여러 영역 held-out PPL 평균. <strong>시드 수, 문항 수, shot 수, 디코딩 설정은 논문에 없습니다.</strong> &quot;seed&quot;라는 단어는 v1 본문에 나오지 않습니다.</li>
+<li>지연: &quot;wall-time latency introduced by gating is less than 2%&quot;(§3.1) 한 문장뿐이고 측정 표는 없습니다.</li>
+</ul>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>SDPA 출력 gate(G1)가 가장 효과적: PPL 최대 0.2 감소, MMLU 2점</td>
+<td>표 1 행 5 (PPL 6.026→5.761, MMLU 58.79→60.82)</td>
+<td>MoE 400B, 1회 학습</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>같은 파라미터를 다른 곳에 써도(q=48, k=8, 전문가 +4) gate만큼 안 좋아진다</td>
+<td>표 1 행 1–4 대 5</td>
+<td>행 3(+201M)이 G1과 같은 추가량</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>head 전용이 중요하고 곱셈·sigmoid가 낫지만 단위·활성 차이는 작다</td>
+<td>표 1 행 10–15, §3.2.1</td>
+<td>차이가 작아 노이즈와 구분 어려움 (<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>밀집 1.7B에서도 일관된 이득</td>
+<td>표 2 행 1–14</td>
+<td>4개 설정, 1회씩</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>학습 안정성: loss spike 거의 제거, 더 큰 LR 허용</td>
+<td>그림 1 오른쪽, 표 2 행 6, 12(baseline 발산), 8–10, 13–14</td>
+<td>안정성 정량 지표 없음</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>이득의 원인 1: W_V·W_O 사이 비선형성</td>
+<td>§4.1, 표 3, 식 (6)–(8)</td>
+<td>행 6, 7이 부분 대조</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>이득의 원인 2: 입력 의존 희소 gate</td>
+<td>§4.2, 표 4, 그림 3, 부록 A.2</td>
+<td>인과 개입이 아닌 변형 간 상관</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>sink 소멸: 첫 토큰 attention 비율 46.7%→4.8%</td>
+<td>그림 2, 표 4 F-Attn(0.467→0.048), 부록 그림 6</td>
+<td>MoE 400B, 측정 층·샘플 수는 <code>03</code> §4</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>massive activation 감소: 최대 활성 1053→94</td>
+<td>표 4 M-Act, 그림 6</td>
+<td>층별 최댓값 평균</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>massive activation은 sink의 필요조건이 아니다</td>
+<td>표 4 행 5(G2: M-Act 125, F-Attn 0.297), 부록 A.3</td>
+<td>한 방향 반례</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>긴 문맥 외삽 향상: RULER +10점 이상</td>
+<td>표 5, §4.4, 서론</td>
+<td>YaRN 확장 뒤에만 (<code>03</code> §5)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 논문이 인정한 한계 (Limitations 절)</h2>
+<p>비선형성이 attention 동역학에 주는 더 넓은 영향은 탐구되지 않았고, sink 제거가 길이 일반화에 도움이 되는 이유에 대한 이론적 설명이 없다고 적습니다. 부록 A.3 끝에는 &quot;sparsity, massive activation, attention sink의 상호작용은 더 깊고 큰 모델에서 추가 연구가 필요하다&quot;고 적습니다.</p>
+<h2>6. 읽으며 눈에 띈 점</h2>
+<ul>
+<li><strong>서론의 &quot;3.5T 토큰 모델에서 sink 없음&quot;</strong> 주장과 달리 sink 수치(그림 2, 표 4, 그림 6)는 <strong>400B 토큰 MoE</strong>의 것입니다(표 4의 PPL 6.026, 5.761이 표 1의 400B 값과 같음). 3.5T 밀집 모델의 sink 측정 표는 없습니다(공개 가중치로 직접 재야 함).</li>
+<li>표 1의 &quot;Added Param&quot; 열은 gate 파라미터가 아니라 변형이 늘린 모든 파라미터이고, head 공유 gate(행 12, 13)도 점수를 만들기 위한 W_θ는 그대로여서 추가량이 같습니다(<code>03</code> §1).</li>
+<li>서론의 &quot;30개 변형&quot;은 표 1(15행), 표 3·4·6의 변형, 부록 실험을 합친 수로 보이며 정확한 집계는 논문에 없습니다.</li>
+<li>표 2에서 gate가 있는 행은 FFN 폭을 줄여 파라미터를 맞춘다고 했지만, 공개 config를 보면 elementwise만 줄였고 headwise는 그대로입니다(<code>04</code> D5).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 대안, 이후 연구</h1>
+<p>웹 검색은 3회(NeurIPS 발표문 1회 열람, 후속 문헌 검색 2회), 나머지는 arXiv API, <code>gh api</code>, Hugging Face 공개 API로 확인했습니다. 검색 결과로만 알게 된 항목은 &quot;본문 미확인&quot;이라고 적습니다.</p>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>연도</th>
+<th>작업</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1997–2015</td>
+<td>LSTM, Highway Networks, GRU</td>
+<td>gate의 원형. 시간·깊이 방향 정보 흐름 조절 (서론)</td>
+</tr>
+<tr>
+<td>2020</td>
+<td>SwiGLU (Shazeer)</td>
+<td>FFN의 gate. 이 논문은 attention 쪽 gate (§5.1)</td>
+</tr>
+<tr>
+<td>2022–2024</td>
+<td>FLASH, RetNet, Lightning Attention, Mamba, Gated DeltaNet</td>
+<td>선형 attention·SSM의 출력 gate. softmax attention이 아닌 계열 (§5.1)</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>Quantizable Transformers (Bondarenko et al., arXiv:2306.12929, NeurIPS 2023)</td>
+<td><strong>가장 가까운 선행 연구.</strong> BERT·ViT에서 gated attention과 clipped softmax가 outlier와 극단적 attention 집중을 줄임. 양자화가 목적 (§5.1)</td>
+</tr>
+<tr>
+<td>2023</td>
+<td>StreamingLLM (arXiv:2309.17453)</td>
+<td>sink 발견. 폴더 <code>streamingllm/</code></td>
+</tr>
+<tr>
+<td>2024</td>
+<td>Massive Activations (Sun et al.), Switch Heads (Csordas et al.)</td>
+<td>sink와 massive activation의 연결. Switch Heads는 sigmoid 라우팅이 포함된 attention MoE이고 이 논문의 부록 A.1이 &quot;전문가 1개&quot;로 줄이면 value gate와 같아져 이득이 남음을 보임</td>
+</tr>
+<tr>
+<td>2025-03</td>
+<td>Forgetting Transformer (arXiv:2503.02130)</td>
+<td>softmax attention 출력에 forget gate. 이 논문이 &quot;비슷한 효과&quot;로 인용 (§5.1)</td>
+</tr>
+<tr>
+<td>2025-04</td>
+<td>Softpick (arXiv:2504.20966)</td>
+<td>정류 softmax로 sink와 massive activation 제거. 대안 구조 (§5.2)</td>
+</tr>
+<tr>
+<td>2025 (ICLR)</td>
+<td>When Attention Sink Emerges (arXiv:2410.10781)</td>
+<td>sink 출현 조건 실험. softmax 정규화를 없앤 sigmoid attention에서 sink가 사라짐. 폴더 <code>attention_sink_emerges/</code></td>
+</tr>
+<tr>
+<td><strong>2025-05</strong></td>
+<td><strong>이 논문</strong></td>
+<td>head 전용 SDPA 출력 sigmoid gate를 위치·단위·활성 축으로 대규모 비교</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Y ⊙ σ(XW_θ)</code> 형태의 곱셈 gate</td>
+<td>LSTM·Highway 계열, GLU (Dauphin et al., Shazeer 2020)</td>
+</tr>
+<tr>
+<td>attention 출력에 gate</td>
+<td>Forgetting Transformer, RetNet의 group norm 출력, Quantizable Transformers</td>
+</tr>
+<tr>
+<td>저랭크 W_V W_O 논거</td>
+<td>이 논문 식 (6)–(8). &quot;비선형이 표현력을 늘린다&quot;는 Montufar et al. (2014) 인용</td>
+</tr>
+<tr>
+<td>sink = 남는 attention의 쓰레기통</td>
+<td>Xiao et al. 2023, Miller 2023, Gu et al. 2025 (§5.2)</td>
+</tr>
+<tr>
+<td>희소 gate가 sink를 없앤다</td>
+<td>이 논문의 주장. 상관 증거 (<code>03</code> §3)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>attention_sink_emerges/</code> (2410.10781)</td>
+<td>그 논문은 sink를 &quot;key bias&quot;로 보고 softmax 정규화가 원인이라고 봄. 이 논문의 gate는 <strong>softmax는 그대로 두고 출력을 가려</strong> 같은 결과(sink 소멸)를 얻는다는 점에서 대조. 그 논문도 모든 표가 실행 1회</td>
+</tr>
+<tr>
+<td><code>spike_sparse_sink/</code> (2603.05498)</td>
+<td><strong>독립 재현 성격의 증거.</strong> 7B 100B 토큰 학습의 표 7에서 입력 조건부 SDPA gate 3종이 sink를 46.0%에서 4.5–31.2%로, spike를 186–316으로 줄이고 비조건부 gate는 그렇지 않음(그 폴더 <code>01</code>, <code>03</code> (d)). 방향은 이 논문과 같지만 그것도 시드 1개이고 &quot;완전 제거&quot;가 아니라 90% 안팎 감소. 이 논문의 &quot;sink-free&quot;보다 약한 서술이 맞다는 근거</td>
+</tr>
+<tr>
+<td><code>streamingllm/</code> (2309.17453)</td>
+<td>sink 원전. gate 모델에서는 첫 토큰 KV를 남겨야 하는지가 열린 질문</td>
+</tr>
+<tr>
+<td><code>flashattention/</code></td>
+<td>gate 곱은 FlashAttention 출력 뒤에 붙으므로 커널 변경이 필요 없다는 점이 채택에 유리 (Qwen3-Next 구현도 SDPA 뒤 곱, <code>04</code> D6)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후 채택과 후속 문헌</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>확인 수준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Qwen3-Next</strong></td>
+<td>공식 코드 README(2025-09-10 항목)가 Qwen3-Next-80B-A3B에 통합되었다고 적음. Hugging Face transformers의 <code>modular_qwen3_next.py</code>에서 q_proj를 query와 gate로 쪼개 <code>attn_output * torch.sigmoid(gate)</code>를 적용하는 것을 직접 읽음(elementwise형). 모델 config: 48층, <code>full_attention_interval=4</code>(4층에 1층만 이 softmax attention, 나머지는 Gated DeltaNet), 헤드 16, KV 헤드 2, head_dim 256</td>
+<td>코드·config 직접 확인. 모델 품질에 gate가 기여한 몫은 공개 자료로 분리 불가</td>
+</tr>
+<tr>
+<td>Spike, Sparse and Sink (2603.05498, ICML 2026)</td>
+<td>위 표</td>
+<td>우리 분석 폴더</td>
+</tr>
+<tr>
+<td>Value-State Gated Attention (arXiv:2510.09017)</td>
+<td>gate를 입력이 아닌 value 상태에서 계산해 sink 생성 순환을 끊는다고 주장</td>
+<td>제목·요약만(검색), 본문 미확인</td>
+</tr>
+<tr>
+<td>Sink-Aware Training (arXiv:2602.01203) &quot;Attention Sink Forges Native MoE in Attention Layers&quot;</td>
+<td>vanilla, GPT-OSS식 sink(분모의 학습 가능한 bias), Qwen3-Next식 gated attention을 비교하며 sink 가중치가 암묵적 gate에 해당한다고 논함</td>
+<td>제목·요약만, 본문 미확인</td>
+</tr>
+<tr>
+<td>Affine-Scaled Attention (arXiv:2602.23057)</td>
+<td>softmax 정규화를 바꾸는 대안과 gated attention을 대비</td>
+<td>제목·요약만</td>
+</tr>
+<tr>
+<td>A Unifying View of Attention Sinks (arXiv:2606.08105)</td>
+<td>출력 gate를 &quot;null token으로 보내지 않고 no-op을 구현하는 방법&quot;으로 위치시킴</td>
+<td>제목·요약만</td>
+</tr>
+<tr>
+<td>Gated Sparse Attention (arXiv:2601.15305)</td>
+<td>희소 attention에 gate를 결합</td>
+<td>제목만</td>
+</tr>
+<tr>
+<td>&quot;Attention Sinks as Spectral Spikes: A Mechanism Analysis of Gated Attention&quot; (NeurIPS 2026 포스터)</td>
+<td>gate가 outlier 질량을 낮추고 유효 랭크를 높인다고 분석</td>
+<td>검색 결과 요약만, 본문 미확인</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>반박 문헌:</strong> 이 논문의 주요 주장(sink 소멸, 성능 향상)을 직접 반박하는 논문은 검색 3회 안에서 찾지 못했습니다. 찾지 못했다는 것이 없다는 뜻은 아닙니다. 독립 재현으로 보이는 것은 <code>spike_sparse_sink</code>의 표 7 하나입니다.</li>
+<li><strong>빠진 대조:</strong> gpt-oss의 학습 가능한 sink 항(softmax 분모에 헤드별 logit 하나)은 이 논문에서 비교되지 않았습니다. 같은 문제(남는 attention의 처분)를 푸는 가장 가벼운 구조라 gate와의 직접 비교가 없는 것이 가장 큰 공백입니다. 2602.01203이 이 비교를 하는 것으로 요약에 나오지만 본문은 확인하지 못했습니다.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>규모·시점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/qiuzh20/gated_attention</td>
+<td>MIT</td>
+<td>별 993, 마지막 push 2025-12-20, 분석 커밋 <code>f4c2a5f</code>. Qwen3 수정 모델링 파일, config, demo 하나. 학습·평가 코드 없음 (<code>04</code>)</td>
+</tr>
+<tr>
+<td>공개 가중치</td>
+<td>huggingface.co/QwQZh/gated_attention</td>
+<td>라이선스 필드 없음(API 응답 null)</td>
+<td>1B_baseline, 1B_gate_headwise, 1B_gate_elementwise (파일 3벌, 2025-05-10). 학습 토큰 수 미기재</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2505.06708</td>
+<td>arXiv 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0</code>)</td>
+<td>v1 하나</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>proceedings.neurips.cc/paper_files/paper/2025/hash/904e89bb4e632e75fb47f093b620b257-Abstract-Conference.html</td>
+<td></td>
+<td>NeurIPS 2025 구두</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 통계 (표 재계산)</h1>
+<p><code>analysis/recompute.py</code>(numpy·표준 라이브러리, 수 초, 최대 메모리 12 MB)가 아래 모든 수치를 만들고 <code>recompute_results.json</code>에 저장합니다. 학습·추론·토이 실험은 이 맥 규칙상 하지 않았고, 모든 입력은 논문 표에 인쇄된 값입니다. 논문은 <strong>시드 수와 문항 수를 적지 않으므로</strong> 아래 표본 오차는 &quot;문항 수 때문에 생기는 불확실성&quot;만이고 <strong>학습 시드 잡음은 포함하지 않습니다.</strong></p>
+<h2>1. 파라미터 수와 FLOPs</h2>
+<h3>1.1 MoE 15A2B의 구조 역산 (표 1의 &quot;Added Param&quot; 열)</h3>
+<p>논문은 d_model과 층 수를 적지 않습니다. (d_model, 층 수)를 격자 탐색해 표 1의 추가 파라미터 다섯 값(G1 elementwise 201M, G2 elementwise 25M, G5 100M, q=48 201M, k=8 50M)을 동시에 맞추는 조합을 찾으면 <strong>d_model=2048, 24층 하나만</strong> 나옵니다(q=32, k=4, d_k=128 가정). 이때 계산값은 G1 elementwise 201.3M, G2 elementwise 25.2M, G5 100.7M, q=48 201.3M, k=8 50.3M, G1 headwise 1.57M(표 1.6), G2 headwise 0.20M(0.2)으로 모두 표와 일치합니다. 표 1의 추가량 열은 정확합니다. 행 4(+4 전문가, 400M)는 전문가 크기를 몰라 검산하지 못했습니다.</p>
+<ul>
+<li>헤드 공유 gate(행 12, 13)의 추가량이 head 전용과 같은 201M, 25M인 것은 W_θ가 n×q×d_k 점수를 만든 뒤 q축으로 평균하기 때문입니다(§3.2.1 설명과 일치). 따라서 &quot;공유&quot;는 파라미터를 줄이는 변형이 아니라 표현을 제약하는 변형입니다.</li>
+</ul>
+<h3>1.2 계산량: &quot;gate가 늘리는 FLOPs는 작다&quot;는 주장</h3>
+<p>논문은 &quot;gate가 늘리는 파라미터와 FLOPs는 작아 지연 증가가 2% 미만&quot;이라고 한 문장만 적습니다(§3.1). 계산하면 설정마다 다릅니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>늘어나는 파라미터</th>
+<th>활성 파라미터 대비</th>
+<th>토큰당 순전파 FLOPs 증가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MoE, G1 elementwise</td>
+<td>+201.3M</td>
+<td>+7.9% (활성 2.54B 기준)</td>
+<td>행렬곱 +7.9%, attention 점수 포함 전체(컨텍스트 4096, 인과 평균) 약 <strong>+6.8%</strong></td>
+</tr>
+<tr>
+<td>MoE, G1 headwise</td>
+<td>+1.57M</td>
+<td>+0.06%</td>
+<td>약 +0.05%</td>
+</tr>
+<tr>
+<td>밀집 1.7B, elementwise (FFN 5504)</td>
+<td>+7.3M (+0.43%)</td>
+<td></td>
+<td>행렬곱 +0.5% (2.819→2.834 GFLOPs/토큰, 임베딩 제외)</td>
+</tr>
+<tr>
+<td>밀집 1.7B, headwise (FFN 6144 유지)</td>
+<td>+0.9M (+0.05%)</td>
+<td></td>
+<td>약 +0.05%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>MoE elementwise의 FLOPs 증가는 2%보다 큽니다.</strong> 이 설정이 논문의 주력(표 1 행 5)이므로 &quot;지연 2% 미만&quot;이 elementwise MoE에서 측정된 것인지, headwise나 밀집에서 측정된 것인지 논문에서 알 수 없습니다. FLOPs와 지연은 같지 않으므로(MoE 디코딩은 메모리 대역폭이 병목이고, 추가 가중치 0.4GB(bf16)가 총 가중치 대비 작은 몫) 반증이 아니라 &quot;근거가 제시되지 않았다&quot;입니다. 측정 표가 없는 한 지연 수치는 인용하지 않는 편이 안전합니다.</li>
+<li>밀집 설정은 FFN 폭을 줄여 FLOPs도 거의 맞춥니다. 폭 5504는 파라미터를 정확히 맞추는 5461(우리 계산)보다 조금 큽니다. 총 파라미터 차는 +0.43%로 이득(PPL −0.05–−0.26)의 설명이 되기엔 작습니다.</li>
+<li>파라미터 계산은 공개 config(d=2048, 28층, q 헤드 16, KV 헤드 8, d_k=128, 어휘 152,064, 임베딩 공유, QK norm)로 했고 baseline 총 1.721B로 논문의 &quot;1.7B&quot;와 맞습니다.</li>
+</ul>
+<h3>1.3 부수 효과: 추가량이 같은 대조가 있다</h3>
+<p>q=48(행 3)은 G1 elementwise와 같은 +201M이고 attention 점수 FLOPs도 늘어납니다. 따라서 &quot;같은 예산이면 gate가 낫다&quot;는 대조가 성립하는지 보면(§2.2) 이 논문의 가장 설득력 있는 비교는 표 1 행 3 대 5입니다.</p>
+<h2>2. 통계: 차이가 잡음 안인가</h2>
+<h3>2.1 방법</h3>
+<p>각 벤치마크의 정확도 p, 문항 수 n으로 SE=√(p(1−p)/n)를 두고, 변형 대 baseline은 <strong>비쌍</strong> 두 비율 z 검정(둘이 같은 문항을 풀어 상관이 있으므로 쌍 검정이 아니라서 SE를 과대평가하는 보수적 쪽)을 했습니다. n은 공개 표준 분할 값을 <strong>가정</strong>했습니다: Hellaswag 10,042, MMLU 14,042, GSM8k 1,319, C-eval 1,346, HumanEval 164, CMMLU 11,582. 논문은 문항 수를 적지 않습니다.</p>
+<p>정수 일관성 점검(n 가정 검증): HumanEval(164) 13개 값이 모두 k/164와 일치, GSM8k(1,319) 15개 중 12개 일치(53.97 두 개와 53.03은 k/1319와 어긋남, 가장 가까운 값 53.98, 52.99). <strong>C-eval은 300–3,000의 어떤 n도 맞지 않으므로</strong> 과목 평균(macro) 같은 다른 집계일 가능성이 높고, 아래 C-eval SE는 근사입니다. Hellaswag와 MMLU는 n이 커서 소수 둘째 자리 격자가 촘촘해 이 점검이 정보를 주지 못합니다.</p>
+<h3>2.2 표 1 (MoE 400B, 변형 14개 × 벤치 4개 = 56 검정, Holm)</h3>
+<ul>
+<li><strong>Holm 보정(56개) 후 5% 아래로 남는 것은 1개</strong>입니다: G1 elementwise의 MMLU +2.03점(SE 0.59, z 3.47, 보정 p 0.029). Hellaswag +1.57은 보정 전 p 0.011이지만 보정 후 0.60.</li>
+<li>G1 elementwise의 네 벤치 점수차는 +1.57, +2.03, +2.35, +1.94로 전부 양수입니다. 개별로는 약하지만 방향이 일관되고 PPL(−0.265, 4.4%)이 같은 방향입니다. PPL과 네 벤치 평균은 15행에서 상관 −0.85입니다.</li>
+<li><strong>표 1 행 5(G1 elementwise) 대 행 3(q=48, 같은 +201M): MMLU +2.37점, z 4.05</strong>(네 벤치 Bonferroni 후에도 유의). 같은 파라미터를 query 헤드에 쓰는 것보다 gate가 낫다는 가장 강한 증거입니다. 나머지 세 벤치는 z 1.0–1.7.</li>
+<li><strong>논문이 해석하는 변형 간 차이는 대부분 잡음과 구분되지 않습니다.</strong> 쌍 검정(z): G1 elementwise 대 headwise MMLU −0.77(p 0.19), GSM8k −0.83(0.67); sigmoid 대 SiLU MMLU −0.33(0.57); 곱셈 대 덧셈 MMLU −0.76(0.19); head 전용 대 공유 MMLU −0.76(0.19), GSM8k −2.12(0.27). 예외는 G1 대 G2 MMLU −1.65(p 0.005, 4개 벤치 보정 후 0.02).</li>
+<li><strong>PPL 차이는 SE를 계산할 수 없습니다.</strong> held-out 토큰별 손실이 없습니다. 참고 척도로, 파라미터 늘리기 baseline 세 개의 이득이 0.047–0.073이고 상위 gate 변형(G1·G2, elementwise·headwise·공유·덧셈·SiLU)의 PPL 폭은 0.061입니다. 즉 <strong>상위 변형 사이의 순위는 &quot;단순히 파라미터를 더한 이득&quot;과 같은 크기의 차이</strong>여서, 시드 잡음이 이보다 작다는 근거가 없으면 순위는 읽을 수 없습니다. baseline 대 G1(0.265)은 이 척도의 약 4배라 방향은 믿을 만하지만 크기는 시드 하나의 값입니다.</li>
+</ul>
+<p><img src="figures/own_table1_forest.png" alt="own_table1_forest.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 1 변형별 baseline 대비 차이와 95% 구간(문항 수 기반, 시드 잡음 제외). 파란색은 G1, 주황색은 파라미터를 늘린 baseline.</p>
+<h3>2.3 표 2 (밀집 1.7B)</h3>
+<ul>
+<li>gate 행 대 baseline 행 4쌍 × 벤치 6개 = 24개 비교 중 <strong>23개가 양수</strong>입니다(부호 검정 p≈3×10⁻⁶이나 같은 모델의 벤치들은 독립이 아니므로 이 값은 상한에 가까운 낙관). PPL은 네 쌍 모두 낮아집니다(−0.095, −0.050, −0.133, −0.262).</li>
+<li>개별 벤치는 Holm 보정(24개) 후 <strong>하나도 유의하지 않습니다.</strong> 가장 강한 것은 1T 48층의 Hellaswag +1.74(보정 p 0.22), GSM8k +4.47(0.36). HumanEval은 164문항이라 +3.65–+4.27점이 z 0.7–0.8입니다.</li>
+<li><strong>학습이 길수록 PPL 이득이 줄어드는 경향</strong>이 28층에서 보입니다: 400B −0.095, 3.5T −0.050(상대 0.8%). 3.5T에서 모든 벤치가 개별로 비유의입니다. 48층에서는 −0.133(400B)과 −0.262(1T)가 반대로 커지지만 두 설정의 LR이 다르고 baseline도 다릅니다. 데이터가 늘수록 이득이 사라지는지는 이 표로 판정할 수 없습니다.</li>
+<li>학습 안정성 주장: 표 2는 baseline이 최대 LR 8e-3에서 발산(행 12)하는 것을 보입니다. 반대로 <strong>gate의 LR을 올려도 PPL이 좋아지지는 않습니다</strong>: 48층 400B elementwise는 4e-3에서 7.288, 8e-3에서 7.325(더 나쁨, MMLU와 GSM8k는 오름). 1T 설정에서 5.3e-3 → 8e-3은 7.101 → 7.078. &quot;큰 LR을 견딘다&quot;는 지지되고 &quot;큰 LR에서 더 좋아진다&quot;는 PPL로는 지지되지 않습니다(§3.2.2의 &quot;noticeable improvement&quot;는 벤치마크 점수 기준).</li>
+<li>행 7(baseline + sandwich norm, 8e-3)은 PPL 7.407로 행 5(baseline 4e-3, 7.421)와 같고 gate 없이도 발산을 피하는 대안이 있음을 보입니다. 다만 이 비교는 gate를 정규화와 함께 쓴 대조가 없습니다.</li>
+</ul>
+<h2>3. &quot;비선형성과 희소성이 원인&quot;이라는 주장의 증거 구조</h2>
+<ul>
+<li><strong>PPL 이득의 상당 부분은 sink가 남아 있어도 생깁니다.</strong> baseline 6.026에서 PPL 이득은 NS-sigmoid(sink F-Attn 0.451, baseline 0.467과 거의 같음) 0.126, G2 value elementwise(0.297) 0.206, G1 elementwise(0.048) 0.265입니다. 첫 토큰 attention이 거의 그대로여도 G1의 약 절반, G2에서는 약 78%의 이득이 나옵니다. <strong>&quot;sink 제거가 성능 향상의 원인&quot;은 이 표가 지지하지 않고, sink 소멸은 같은 gate의 동반 효과로 읽는 것이 맞습니다.</strong></li>
+<li>F-Attn과 PPL의 순위 상관은 7행에서 스피어먼 0.93(gate 6행만 0.89)로 높습니다. 그러나 모든 변형이 서로 다른 모델이라 상관이지 개입 실험이 아닙니다. 희소성과 sink를 따로 조작한 실험이 없습니다(NS-sigmoid가 희소성을 줄인 유일한 조작이고, 그때 sink도 같이 돌아오므로 둘이 분리되지 않음).</li>
+<li><strong>A7(희소성이 핵심)의 직접 근거는 표 4의 행 6, 7</strong>: input-independent gate(PPL 5.917, 평균 점수 0.335)와 NS-sigmoid(5.900)는 baseline보다 좋지만 G1 elementwise(5.761)보다 나쁩니다. 이 두 행도 1회 학습이고 평균 gate 점수 외 희소성 척도가 없습니다. 입력 비의존 gate는 <code>q×d_k</code> 파라미터만 가져 용량도 다릅니다.</li>
+<li>식 (6)–(8)의 저랭크 논거는 W_V W_O가 d_k&lt;d_model이라는 사실과 정합합니다. 다만 G2 elementwise(PPL 5.820)와 G1 elementwise(5.761)의 차이를 비선형성으로 설명하지 못해 논문도 희소성을 추가 설명으로 끌어옵니다. SiLU만 넣은 행 6(5.975, 파라미터 0 추가)이 baseline 대비 −0.051이어서 &quot;비선형 자체&quot;의 이득은 작고 대부분은 입력 의존 gate 점수에서 옵니다(표 3).</li>
+<li>부록 A.2: gate 뒤 SDPA 출력의 평균 절댓값 0.71 → 0.05는 평균 gate 점수 0.116보다 낮은 비(0.070)입니다. 독립이면 0.71×0.116≈0.082여야 하므로 <strong>gate가 출력이 큰 위치를 더 강하게 억제</strong>한다는 뜻입니다(층 평균의 평균이라 근사).</li>
+</ul>
+<h2>4. sink와 massive activation 측정</h2>
+<ul>
+<li><strong>측정 대상:</strong> 그림 2·표 4·그림 6은 모두 <strong>15A2B MoE, 400B 토큰</strong>입니다(표 4의 baseline PPL 6.026, G1 5.761이 표 1과 같음). 서론과 결론의 &quot;3.5T 토큰 밀집·MoE 모델에서 sink 없음&quot;을 직접 보이는 표나 그림은 없습니다(그림 1은 3.5T 학습 손실 곡선만).</li>
+<li><strong>지표:</strong> F-Attn은 &quot;head 평균 attention에서 첫 토큰이 받는 비율&quot;을 층 평균한 값이고 test PPL 데이터에서 잰다고만 적습니다(샘플 수, 시퀀스 길이, 위치 0의 질의 포함 여부 불명. 4096 길이에서 위치 0의 자기 attention 1.0이 포함돼도 평균에 +0.02%로 영향이 작음). M-Act는 층별 은닉 상태 최댓값의 층 평균입니다.</li>
+<li><strong>수치:</strong> F-Attn 0.467 → 0.048(elementwise), 0.073(headwise); M-Act 1053 → 94, 98. 그림 2 설명에 &quot;layer 21: baseline 83% → gate 4%&quot;. baseline의 층 평균 0.467에는 sink가 생기기 전 층(부록 A.3: 6번째 층부터)이 섞여 있어, sink가 있는 층만 보면 더 큽니다.</li>
+<li><strong>&quot;사라졌다&quot;의 정도:</strong> F-Attn 4.8%(층 평균)는 0이 아니고, 층별 분포는 그림 6에서만 보입니다. 그림 6 둘째 행(gate)의 최대 활성 축은 400까지이고 부록 A.3은 &quot;깊이에 따라 점차 커진다&quot;고 적습니다(PDF 텍스트에서 읽은 눈금 기준, 수치 표는 없음). 따라서 &quot;massive activation이 줄었다&quot;(1053 → 94는 11배, 층 평균)는 맞지만 &quot;없어졌다&quot;는 아닙니다. 같은 7B 설정의 <code>spike_sparse_sink</code> 표 7도 sink 4.5–6.4%, spike 186–202로 &quot;완전 제거&quot;가 아니라 &quot;대폭 감소&quot;입니다.</li>
+<li><strong>A10(massive activation은 sink의 필요조건이 아니다):</strong> 표 4 행 5(G2 gate: M-Act 125, F-Attn 0.297)가 반례입니다. 반대 방향(sink 없이 massive activation만 큼)의 행은 없습니다. 한 방향 한 개 모델의 관찰입니다.</li>
+</ul>
+<p><img src="figures/own_sink_vs_ppl.png" alt="own_sink_vs_ppl.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 4의 첫 토큰 attention 비율 대 PPL. 값은 논문 표에서 옮겼고 모두 한 번 학습한 결과입니다.</p>
+<h2>5. 긴 문맥 외삽(표 5)</h2>
+<ul>
+<li><strong>산술:</strong> 괄호 안 하락폭 8개가 모두 맞습니다(baseline 5.99, 14.36, 21.92, 41.56 / gate 2.43, 7.10, 7.87, 6.89).</li>
+<li><strong>서론의 &quot;RULER에서 10점 이상 향상&quot;의 범위:</strong> gate − baseline은 학습 길이 안(4k–32k, YaRN 없음)에서 +1.67, +1.23, +1.46, +0.27로 작고, YaRN 확장 뒤에는 4k +5.2, 8k +8.5, 16k +15.5, 32k +34.9, 64k +29.1, 128k +27.2입니다. 즉 <strong>10점 이상은 YaRN 적용 뒤 16k 이상에서만</strong> 맞습니다. 32k에서 학습한 모델이 32k까지 평가한 열(0.27점 차)은 논문 본문도 &quot;gate가 약간 낫다&quot;고만 합니다.</li>
+<li><strong>표본 오차:</strong> RULER 문항 수가 없습니다. 과제별 500 샘플×13 과제(6,500)를 가정하면 점수 80 근처에서 두 모델 차의 SE는 약 0.7점, 1,300이면 1.6점입니다. 학습 길이 안의 차이(0.3–1.7)는 이 범위이고, YaRN 뒤 차이(5–35)는 훨씬 큽니다.</li>
+<li><strong>교락:</strong> 두 모델에 YaRN을 한 번씩만 적용했고, 어떤 모델이 어떤 크기(밀집 1.7B인지 MoE인지)인지 본문에 명시가 없으며(§4.4는 &quot;3.5T로 학습한 모델&quot;), sink를 없앤 <strong>비 gate 대조</strong>(예: softmax 정규화 변경이나 학습 가능한 sink 항)가 없어서 &quot;sink가 없어서&quot; 외삽이 좋아졌는지 &quot;gate가 달려서&quot;인지 분리되지 않습니다. 논문도 이론적 설명이 없다고 인정합니다(Limitations). 가설(baseline이 sink에 의존해 RoPE 기저 변경에 민감)은 그럴듯하지만 인과로 인용하면 안 됩니다.</li>
+</ul>
+<p><img src="figures/own_ruler.png" alt="own_ruler.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 5의 RULER 점수. 학습 길이 안과 YaRN 확장 뒤의 차이가 다릅니다.</p>
+<h2>6. 정리: 인용 가능 수준</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gate 파라미터 수 (표 1 추가량 열)</td>
+<td>재계산 일치 (d=2048, 24층 역산)</td>
+</tr>
+<tr>
+<td>G1 sigmoid gate가 PPL과 벤치를 개선</td>
+<td>방향 일관, 크기는 시드 1개. 변형 간 순위는 대부분 잡음과 구분 불가</td>
+</tr>
+<tr>
+<td>같은 파라미터 예산의 대안보다 낫다</td>
+<td>MMLU에서 z 4.05, 나머지 벤치는 약함</td>
+</tr>
+<tr>
+<td>학습 안정성</td>
+<td>발산 회피는 표 2 행 12로 지지. 정량 지표 없음, 큰 LR에서 PPL 개선은 지지 안 됨</td>
+</tr>
+<tr>
+<td>지연 2% 미만</td>
+<td>근거 없음. MoE elementwise의 FLOPs는 +6.8%</td>
+</tr>
+<tr>
+<td>sink 4.8%, massive activation 94</td>
+<td>400B MoE 한 모델, 층 평균. 3.5T 모델의 측정은 논문에 없음</td>
+</tr>
+<tr>
+<td>sink 소멸이 성능 향상의 원인</td>
+<td>표 4 자체가 반대 방향 증거(sink 남아도 이득)</td>
+</tr>
+<tr>
+<td>RULER +10점</td>
+<td>YaRN 확장 후 16k 이상에서만, 비 gate 대조 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문과 공식 코드 대조 (정적 읽기, 실행 없음)</h1>
+<p>대상: <code>github.com/qiuzh20/gated_attention</code> 커밋 <code>f4c2a5f6ffd6ec709e0c60072c95ed4f5ce5b5d2</code>(2025-12-20, MIT, <code>--depth 1</code> clone 1.7 MB, <code>repo/</code>는 gitignore). Hugging Face <code>QwQZh/gated_attention</code>의 config.json 세 개는 읽었고 가중치(<code>pytorch_model.bin</code>)는 받지 않았습니다. 코드는 설치·실행하지 않았습니다. 저장소는 <code>modeling_qwen3.py</code>(1,552줄, Qwen3 수정본), <code>configuration_qwen3.py</code>, <code>demo.py</code>(76줄), <code>figs/</code>(논문 그림 원본 pdf, 곡선 노트북)뿐입니다.</p>
+<h2>1. 대응 표</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (5) <code>Y ⊙ σ(XW_θ)</code>, X는 pre-norm 은닉 상태(각주 1)</td>
+<td><code>Qwen3Attention.__init__</code>(약 276–280줄): gate 점수를 <code>q_proj</code>의 출력 열을 늘려(<code>q_proj</code>: elementwise <code>hidden → heads·d_k·2</code>, headwise <code>heads·d_k + heads</code>) 함께 계산. <code>q_proj</code>의 입력은 어텐션 층 입력(이미 정규화된 은닉 상태)</td>
+<td>일치. W_θ가 W_Q에 <strong>융합</strong>되어 있어 별도 파라미터가 아니라 q_proj 행렬의 확장</td>
+</tr>
+<tr>
+<td>G1: SDPA 출력 뒤, W_O 앞</td>
+<td><code>attn_output = attn_output * torch.sigmoid(gate_score)</code>가 softmax·V 뒤, <code>o_proj</code> 앞 (eager 361줄, flash 489줄, sdpa 600줄)</td>
+<td>일치. 세 attention 구현 모두 동일</td>
+</tr>
+<tr>
+<td>headwise: 헤드당 스칼라</td>
+<td><code>q_proj</code> 출력을 KV 그룹 단위로 나눠(<code>view(bsz,q_len,num_kv_heads,-1)</code>) <code>[d_k·groups, groups]</code>로 split → <code>gate_score.reshape(bsz,q_len,-1,1)</code></td>
+<td>일치. 그룹 안에서 쿼리 헤드마다 점수 하나, GQA에서도 헤드별</td>
+</tr>
+<tr>
+<td>elementwise: n×q×d_k</td>
+<td>같은 split에서 <code>[d_k·groups, d_k·groups]</code> → <code>reshape(bsz,q_len,-1,d_k)</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>sigmoid, 곱셈, head 전용</td>
+<td><code>torch.sigmoid</code>, <code>*</code>, 헤드별 점수</td>
+<td>기본값 일치</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이와 공백 (D1–D8)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td><strong>gate 변형은 두 가지(headwise, elementwise)뿐.</strong> G2–G5 위치, head 공유, 덧셈, SiLU, NS-sigmoid, input-independent 변형 구현이 코드에 없음</td>
+<td>표 1·3·4의 대부분 행(G2–G5, 공유, 덧셈, SiLU, NS-sigmoid, 비의존)은 공개 코드로 재현 불가</td>
+</tr>
+<tr>
+<td>D2</td>
+<td><strong>학습 코드, MoE 15A2B 모델 코드, 평가 코드(F-Attn, M-Act, RULER, PPL 영역)가 없음.</strong> 저장소는 밀집 Qwen3 수정본과 attention map 그리는 demo뿐</td>
+<td>논문 §4의 측정은 저장소만으로 재현 불가. 05 R1·R2는 별도 측정 코드를 새로 짜야 함</td>
+</tr>
+<tr>
+<td>D3</td>
+<td><code>demo.py</code>는 <strong>7토큰짜리 문장 하나</strong>(&quot;Sparse gating mechanism mitigates attention sink.&quot;)로 0, 6, 20, 27번 층(1, 7, 21, 28층)의 head 평균 attention map을 그림. 지표 계산 없음</td>
+<td>README의 attention map 그림은 정성적 예시. 4.8% 같은 수치와 직접 연결되지 않음. 7토큰이라 첫 토큰 비율이 구조적으로 높게 나올 수 있어 길이 4096의 측정(논문)과 비교 불가</td>
+</tr>
+<tr>
+<td>D4</td>
+<td><strong>공개 가중치는 &quot;1B_*&quot; 이름이고 학습 토큰 수와 데이터가 어디에도 적혀 있지 않음.</strong> config는 28층, d=2048, q 헤드 16, KV 헤드 8, <code>use_qk_norm: true</code>, 어휘 152,064(우리 계산 1.72B). HF 모델 카드는 GitHub README와 같은 내용이고 라이선스 필드 없음</td>
+<td>논문 &quot;1.7B&quot;와 같은 계열로 보이나 표 2의 어느 행(400B, 3.5T)에 해당하는지 확인할 수 없음. 05 R1(공개 체크포인트로 첫 토큰 비율 측정)의 해석에 필요</td>
+</tr>
+<tr>
+<td>D5</td>
+<td><strong>FFN 폭이 변형마다 다름:</strong> baseline 6144, elementwise 5504(공개 config), <strong>headwise는 6144 그대로</strong>. 논문 §3.2.2는 gate를 넣을 때 FFN 폭을 줄여 파라미터를 맞춘다고 함</td>
+<td>elementwise는 +0.43% 파라미터(5461이 정확히 맞는 값), headwise는 줄이지 않아 +0.05%. 둘 다 작은 차이이나 &quot;같은 파라미터&quot; 서술은 근사</td>
+</tr>
+<tr>
+<td>D6</td>
+<td><strong>QK norm 사용</strong>(<code>use_qk_norm: true</code>, query·key에 헤드별 RMSNorm). 논문 본문에는 QK norm 언급이 없음. gate 점수는 QK norm을 거치지 않음</td>
+<td>sink와 massive activation에 QK norm이 영향을 줄 수 있는데(논문이 통제 변수로 다루지 않음) 공개 모델은 QK norm 포함. 논문 결과가 QK norm 없는 구조에서 재현되는지는 불명</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>gate의 sigmoid는 <strong>어텐션 출력의 dtype(bf16 가능)</strong> 에서 계산. softmax만 fp32로 올림</td>
+<td>추론 수치에 영향 가능성은 작음. 학습은 코드가 없어 확인 불가</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>gate 점수용 열의 <strong>초기화 코드가 없음</strong>(<code>_init_weights</code>는 모든 Linear에 정규분포 std=initializer_range). 학습 코드가 없으므로 논문 실험이 같은 초기화인지 알 수 없음. 정규분포 0 근처 초기화면 sigmoid ≈ 0.5로 시작</td>
+<td>학습 안정성 주장(A5)의 재현에는 초기화가 중요할 수 있음. 05 A1에서 직접 시험</td>
+</tr>
+</tbody>
+</table>
+<h2>3. Qwen3-Next 구현과의 대조 (채택 확인)</h2>
+<p>Hugging Face transformers의 <code>modular_qwen3_next.py</code>(GitHub contents API로 읽음)에서 attention 층은 <code>torch.chunk</code>로 q_proj 출력을 query와 gate로 쪼개고 <code>attn_output = attn_output * torch.sigmoid(gate)</code>를 SDPA 뒤에 적용합니다(약 127–158줄). 즉 <strong>elementwise형이 같은 위치(G1), 같은 sigmoid, 같은 q_proj 융합 방식</strong>으로 들어 있습니다. 그리고 <code>Qwen3-Next-80B-A3B-Instruct</code> config는 48층 중 <code>full_attention_interval=4</code>로 4층당 1층만 이 softmax attention이고 나머지는 Gated DeltaNet입니다(head_dim 256, 헤드 16, KV 헤드 2). 이는 &quot;gate가 들어간 softmax attention&quot;이 하이브리드 안의 일부 층이라는 뜻이어서, 논문의 sink 소멸 효과가 전체 모델 안정성에 얼마나 기여했는지는 공개 자료로 분리되지 않습니다. 코드·config로 확인한 사실과 README의 &quot;integrated&quot;라는 서술만 인용 가능합니다.</p>
+<h2>4. 정리</h2>
+<ul>
+<li>코드가 논문 식과 다르게 구현한 곳은 없습니다. 다만 공개된 것은 가장 작은 두 변형의 추론 구현이고, 논문의 핵심 분석(표 1·3·4의 나머지 변형, 측정, 학습)은 코드로 검증할 수 없습니다(D1, D2).</li>
+</ul>
+</section></body></html>

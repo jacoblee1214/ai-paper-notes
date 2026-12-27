@@ -4,7 +4,7 @@ Schaeffer, Miranda, Koyejo의 논문(arXiv v2, 2023-05-22)을 닫힌 식 검산,
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법(식 번호), 실험, 주장 P1–P10, 한계 |
 | `analysis/02_prior_work.md` | 계보, 후속·반론(초록 수준), 자료 표 |
 | `analysis/03_analysis.md` | 검증 V1–V17: 닫힌 식, 그림 점 재계산, BIG-Bench 메타 분석 |

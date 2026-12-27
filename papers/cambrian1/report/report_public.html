@@ -1,0 +1,1723 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cambrian-1 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Cambrian-1 (arXiv:2406.16860) 분석 리포트</h1>
+<p class="meta">Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal LLMs · arXiv:2406.16860 v2 (2024-12-04) · NeurIPS 2024 구두 (neurips.cc 공식 목록, proceedings NeurIPS 37) · 공식 코드 있음 (cambrian-mllm/cambrian, Apache-2.0) · 분석일 2026-11-26 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;이미지 없이도 풀린다&quot;는 23개 모델의 평균입니다.</strong> SQA-I, MMMU, MathVista, AI2D는 이미지 있음−없음이 0.2/2.1/3.1/4.7점입니다. MME의 우연 수준은 쓰인 점수 정의에서 37.5(그림은 50)이고 MMVP의 이미지 없음 0점은 쌍 지표의 필연입니다 (<code>03</code> §1).</li>
+<li><strong>군집 라벨 넷 중 General과 OCR &amp; Chart만 안정적입니다.</strong> 부트스트랩에서 Knowledge는 0–28%만 같은 군집에 묶이고 Vision-Centric는 26–74%입니다 (<code>03</code> §2).</li>
+<li><strong>언어 지도 &gt; 자기지도는 확실하나(16/16) 이어지는 서술은 부분적입니다.</strong> DINOv2가 일부 언어 지도보다 비전 중심에서 낫다는 문장은 표 14에서 0/9이고, 5M 데이터에서 평균 격차는 벌어집니다 (<code>03</code> §3).</li>
+<li><strong>인코더 결합의 확실한 이득은 ConvNeXt 추가(+2.91)이고 DINOv2 추가는 통제 쌍에서 −0.01입니다.</strong> SVA의 다층 집계와 D, G 절제는 범주 MDE 안입니다 (<code>03</code> §4, §6).</li>
+<li><strong>CV-Bench는 구성 수치가 맞지만 Count 문항의 92.4%가 선택지 구조만으로 맞는 표본 내 규칙이 있습니다</strong> (<code>03</code> §5).</li>
+<li><strong>Prismatic과는 동결 해제에서 갈립니다.</strong> 정렬 단계는 겹치는 설정에서 일치합니다 (<code>03</code> §8).</li>
+<li><strong>공식 코드는 논문과 다릅니다.</strong> DINOv2 giant@378, 34B stride 7, 지시 튜닝 lr 4e-5, 퍼지 매칭 대신 첫 글자 추출. 표 24의 13B 행은 8B 행의 복사로 보입니다 (<code>04</code> D1–D6).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 학습과 인코더 비교 실험의 재현은 불가능합니다.</strong> TPU-V4 규모이고 §3 실험의 설정과 데이터 혼합이 공개되지 않았습니다.</li>
+<li><strong>표·그림 재계산, 통계 검정, CV-Bench 주석 분석, SVA 산술과 토이는 끝냈습니다</strong> (수 초, CPU).</li>
+<li><strong>공개 체크포인트 추론은 8B 불가, Phi-3 3.8B는 조건부입니다.</strong> 이번에는 받지 않았고 공식 코드를 실행하지 않았습니다 (<code>04</code> §4).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal LLMs</h1>
+<h2>0. 대상 판본과 메타 정보</h2>
+<ul>
+<li><strong>논문:</strong> Shengbang Tong*, Ellis Brown*, Penghao Wu*, Sanghyun Woo, Manoj Middepogu, Sai Charitha Akula, Jihan Yang, Shusheng Yang, Adithya Iyer, Xichen Pan, (Ziteng/Austin) Wang, Rob Fergus, Yann LeCun, Saining Xie† (NYU). arXiv:2406.16860, cs.CV. (*주저자 동등 기여, †교신저자)
+<ul>
+<li>11번째 저자 이름이 판본마다 다릅니다. arXiv v2 PDF는 &quot;Ziteng Wang&quot;이고 NeurIPS proceedings 페이지와 공식 저장소·HF 데이터셋 README는 &quot;Austin Wang&quot;입니다. BibTeX는 proceedings 표기를 따릅니다.</li>
+</ul>
+</li>
+<li><strong>분석 판본: arXiv v2 (2024-12-04, 최신).</strong> <code>paper/paper.pdf</code> 51쪽(본문 22쪽, 참고문헌 23–29쪽, 부록 30–51쪽). v1은 2024-06-24, 45쪽입니다.</li>
+<li><strong>이전 판(v1)과의 차이</strong> (v1 PDF를 받아 <code>pdftotext</code> 결과를 문장·표 행 단위로 대조, <code>.scratch/</code>에서만 사용, 우리 확인):
+<ol>
+<li><strong>부록 E.6 &quot;Test Image Leakage&quot;와 표 21(테스트 이미지 중복 분석)이 v2에서 새로 생겼습니다.</strong> dHash로 15개 테스트 세트의 이미지가 학습 데이터에 들어 있는 비율을 셉니다 (<code>03</code> §1.4).</li>
+<li><strong>본문 표 5(SVA 대 C-Abstractor·LDPv2·Interpolate+MLP, 36토큰 압축 비교)와 그 문단이 v2에서 새로 생겼습니다.</strong> v1의 표 5(SVA 하이퍼파라미터 절제)는 v2의 표 6이 됐습니다. 표 4는 같은 값입니다.</li>
+<li><strong>그림 17(동결→미세조정 시 퍼센트 변화 히트맵)이 v2에 새로 생겼습니다.</strong> 표 15의 값에서 계산한 도표입니다.</li>
+<li><strong>E.7(데이터 대명사 비율 분석)과 부록 H(오남용·완화)가 v2에 새로 생겼습니다.</strong></li>
+<li><strong>표 3의 마지막 두 행 이름이 정정됐습니다.</strong> v1은 &quot;SigLIP+DINOv2+ConvNext&quot;, &quot;SigLIP+CLIP+ConvNext&quot;로 적어 4번째·5번째 행과 구분되지 않았고, v2는 &quot;…+ConvNext-L&quot;로 고쳤습니다. 수치는 같습니다.</li>
+<li>표 3, 4, 7–9, 12–16의 수치는 v1과 v2가 같습니다(숫자가 15개 이상인 표 행을 문자열로 대조하면 달라진 것은 위 5번의 행 이름, MoCo 행 하나의 천 단위 쉼표 서식, 그림 17 히트맵의 값뿐입니다).</li>
+</ol>
+<ul>
+<li>결론: 핵심 실험 수치는 두 판이 같고, v2는 누출 분석과 연결기 비교, 윤리 절을 보강했습니다. 이 분석의 수치는 v2 기준입니다.</li>
+</ul>
+</li>
+<li><strong>학회: NeurIPS 2024 구두 발표.</strong> 공식 virtual 목록 neurips.cc/virtual/2024/oral/97972(페이지 제목 &quot;NeurIPS Oral Cambrian-1…&quot;, OpenReview forum Vi8AepAXGy 링크 포함)와 proceedings 페이지(Advances in Neural Information Processing Systems 37, Main Conference Track, DOI 10.52202/079017-2771, proceedings.neurips.cc/paper_files/paper/2024/hash/9ee3a664ccfeabc0da16ac6f1f1cfe59-Abstract-Conference.html)에서 확인했습니다(2026-11-26). arXiv 코멘트에도 &quot;NeurIPS 2024 (Oral)&quot;이 있습니다.</li>
+<li><strong>라이선스:</strong> arXiv abs의 license 링크가 <code>creativecommons.org/licenses/by/4.0/</code>(CC BY 4.0). 원문 PDF 텍스트에서 copyright, ©, all rights reserved를 검색했고 회사 저작권 고지는 없습니다(NYU 소속만 있음).</li>
+<li><strong>공식 자원:</strong> 코드 <code>cambrian-mllm/cambrian</code>(Apache-2.0, 별 2.0k), 모델 <code>nyu-visionx/cambrian-{8b,13b,34b}</code>(Apache-2.0), 데이터 <code>nyu-visionx/Cambrian-10M</code>(Apache-2.0 표기, HF 저장소 약 980 GB), 벤치마크 <code>nyu-visionx/CV-Bench</code>(Apache-2.0 표기, 2,638행), 평가 스위트(<code>eval/</code>, 26개 벤치마크). 대조는 <code>04</code>.</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<ul>
+<li><strong>문제.</strong> MLLM 연구는 LLM을 키우는 데 쏠려 있고 비전 쪽 설계(인코더, 연결기, 데이터, 학습 레시피, 평가)는 시각 표현 학습 연구와 떨어져 충분히 탐색되지 않았다. 언어에 기대는 지름길이 시각 표현의 약점을 가리고, 기존 벤치마크는 시각 근거화를 제대로 재지 못한다(초록, §1).</li>
+<li><strong>다섯 기둥</strong> (그림 1, §1): 시각 표현(§3.4), 연결기 설계(§4), 지시 튜닝 데이터(§5), 지시 튜닝 레시피(§3.3), 벤치마킹(§3.1, 3.2).</li>
+<li><strong>번호 매긴 발견 8개</strong> (본문):
+<ol>
+<li>대부분의 벤치마크는 비전 중심 능력을 제대로 재지 못하고, 재는 것은 문항이 적다 (§3.1).</li>
+<li>기존 비전 벤치마크를 VQA로 바꿔 쓸 수 있다 (§3.2).</li>
+<li>2단계 학습이 유익하고 어댑터 데이터가 많을수록 낫다 (§3.3, 그림 5).</li>
+<li>시각 인코더를 푸는 것이 대체로 유익하다(언어 지도 모델은 항상, 자기지도는 비전 중심에서 특히) (§3.3, 그림 5).</li>
+<li>고해상도 인코더가 차트와 비전 중심 벤치마크를 크게 올리고 ConvNet이 이에 적합하다 (§3.4, 그림 6).</li>
+<li>언어 지도의 이점은 크지만 자기지도도 데이터와 튜닝이 충분하면 격차를 줄일 수 있다 (§3.4, 그림 7).</li>
+<li>자기지도 포함 여러 인코더를 결합하면 성능이 오르고 특히 비전 중심에서 그렇다 (§3.5, 표 3).</li>
+<li>공간 귀납 편향과 LLM 층 안에서의 깊은 상호작용이 시각 특징을 더 잘 모으고 압축한다 (§4, 표 4–6).</li>
+</ol>
+</li>
+<li><strong>결과 주장</strong> (§6, 표 9): Cambrian-1(8B, 13B, 34B)은 시각 토큰 576개로 LLaVA-NeXT, Mini-Gemini-HD(2,880개)보다 OCR·차트, 비전 중심에서 앞서고 일부 독점 모델(GPT-4V, Gemini-1.0 Pro, MM-1)과 비슷하다.</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 평가 프로토콜: MLLM을 시각 표현 평가기로 (§3, 부록 D, F)</h3>
+<ul>
+<li><strong>고정 조건:</strong> LLM Vicuna-1.5-7B, 시각 인코더 23종(표 10; 언어 지도 9, 자기지도 7, 기타 7: SAM 2, MiDaS 2, SD2.1, 지도 ViT 2), 2단계 학습(어댑터 데이터 1.2M ShareGPT4V-PT로 연결기만 학습 → 737K 지시 튜닝 데이터로 연결기와 LLM 학습), 시각 인코더 동결(비교 가능한 가장 넓은 모델 범위를 위해, §3.4). 연결기는 MLP 투영기. 하이퍼파라미터(표 23): 어댑터 lr 1e-3, 지시 튜닝 lr 2e-5, 배치 512, 미동결 실험의 시각 lr 1e-5.</li>
+<li><strong>737K 혼합:</strong> LLaVA-665K에 AI2D 15,501, DocVQA 14,999, DVQA 13,000개를 더한 것(부록 E.5). 5M 혼합은 Cambrian-10M에 단일 출처 상한 t=150k를 적용한 것(부록 E.5).</li>
+<li><strong>벤치마크 16개 열</strong>(표 3, 12–16): General(MME-P, MMBench, SEED-I, GQA), Knowledge(ScienceQA-IMG, MMMU, MathVista, AI2D), OCR &amp; Chart(ChartQA, OCRBench, TextVQA, DocVQA), Vision-Centric(MMVP, RealWorldQA, CV-Bench 2D, CV-Bench 3D). &quot;Average&quot;는 16개 열의 단순 평균이며 MME-P는 20으로 나눕니다(각주 6, 우리 검산에서 전 표 일치, <code>03</code> §0). CV-Bench가 두 열이라 비전 중심에서 두 번 센다.</li>
+<li><strong>시각 입력 유무 비교 (§3.1, 그림 3 왼쪽):</strong> 같은 23개 MLLM을 이미지를 넣었을 때와 뺐을 때, 그리고 문항 형식에서 계산한 우연 수준과 비교한다. 벤치마크는 &quot;이미지 있음-없음&quot; 평균 차이로 정렬한다. 군집(그림 3 오른쪽)은 벤치마크 점수에 PCA를 해 General, Knowledge, OCR &amp; Chart, Vision-Centric 네 묶음으로 라벨링했다(MMMU는 문항 성격에 따라 Knowledge에 배정, 부록 B). 상관행렬은 그림 15.</li>
+</ul>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">그림: 논문 그림 3 (왼쪽: 이미지 있음/없음/우연 수준, 오른쪽: 벤치마크 PCA 군집). © 저자, CC BY 4.0, 출처 arXiv:2406.16860 (v2).</p>
+<h3>2.2 CV-Bench (§3.2, 부록 C, 표 1, 그림 4, 16)</h3>
+<ul>
+<li><strong>구성:</strong> ADE20K·COCO 2D 과제(Spatial Relationship 650, Object Count 788)와 Omni3D 3D 과제(Depth Order 600, Relative Distance 600), 합계 2,638문항. 정답은 원 데이터셋 주석에서 프로그램으로 만들고 사람이 accepted/modified/rejected로 거릅니다(수정·기각 문항 수는 보고하지 않음, <code>03</code> §5).</li>
+<li><strong>질문 생성:</strong> 두 객체 범주가 있는 이미지에서 경계 상자(시각적 프롬프트)로 대상을 지정. Counting은 정답에 가까운 선택지(&quot;2, 3, 4, 5, 6&quot;)와 존재 확인(정답 0)을 만든다. 깊이 순서는 한 객체의 가장 먼 꼭짓점이 다른 객체의 가장 가까운 꼭짓점보다 일정 오프셋 이상 가까울 때만 &quot;더 가깝다&quot;고 정의한다.</li>
+<li><strong>지표:</strong> 정확도 = ½ × ((ADE20K + COCO)/2 + Omni3D) (부록 C, HF README).</li>
+<li><strong>크기 주장:</strong> RealWorldQA의 3.5배, MMVP의 8.8배.</li>
+</ul>
+<h3>2.3 인코더 결합과 SVA (§3.5, §4, 그림 8, 식 (1), 부록 D.3, F)</h3>
+<ul>
+<li><strong>단순 결합(§3.5):</strong> 인코더 출력을 576토큰으로 보간하고 특징 차원으로 이어 붙임(A-MoF, [127] 방식).</li>
+<li><strong>SVA:</strong> C차원 학습 가능 잠재 토큰 x를 L×L 격자로 반복해 질의 X ∈ R^{L²×C}를 만들고, N개 인코더의 특징 F_k(해상도 m_k L × m_k L × C, m_k 양의 정수)를 키와 값으로 쓴다. 질의 (i, j)는 모든 인코더 특징 맵의 부분 영역 F_k[m_k·i : m_k·(i+1), m_k·j : m_k·(j+1)]만 본다(공간 귀납 편향). 갱신된 질의는 식 (1):
+q*<em>{i,j} = softmax( q</em>{i,j} · [k_{i,j,1}, …, k_{i,j,N}]^T / √C ) [v_{i,j,1}, …, v_{i,j,N}],
+q = W^Q x, k_{i,j,k} = W_k^K F_k[부분 영역], v_{i,j,k} = W_k^V F_k[부분 영역], W^Q, W_k^K, W_k^V ∈ R^{C×C}. 하나의 토큰이 Σ_k m_k²개의 특징을 모은다(토큰 수 축소).</li>
+<li><strong>다층 집계:</strong> 교차 어텐션을 LLM 층 사이에 여러 번 끼워 넣는다(그림 8 오른쪽). 하이퍼파라미터: D(교차 어텐션 층 수), G(독립 질의 그룹 수, 병렬 집계 후 이어 붙임). LLM 안의 층은 D=G=1.</li>
+<li><strong>부록 F 세부:</strong> m_k&gt;1일 때 학습 가능한 m_k×m_k 위치 인코딩, 질의에 전역 풀링 특징을 이어 붙임, ConvNeXt는 4개 stage 특징을 96×96으로 보간해 채널 방향으로 연결(m=4, L=24), 나머지 인코더는 576×576(m=1)으로 보간. 실험은 D=3, G=1, LLM 층 사이 stride 3. 최종 모델의 stride는 8B/13B/34B에서 3/4/9.</li>
+<li><strong>최종 구성(§6, 부록 F, 표 23):</strong> 인코더 4개(OpenAI CLIP ViT-L/14@336, SigLIP ViT-SO400M/14@384, OpenCLIP ConvNeXt-XXL@1024, DINOv2 ViT-L/14@518), SVA, 어댑터 2.5M(ShareGPT4V 1.2M + MiniGemini 1.2M), 지시 튜닝은 Cambrian-7M, 시각 토큰 576개. LLM: Llama-3-Instruct-8B, Vicuna-1.5-13B, Hermes-2-Yi-34B.</li>
+</ul>
+<p><img src="figures/paper_fig8.png" alt="paper_fig8.png" /></p>
+<p class="cap">그림: 논문 그림 8 (Spatial Vision Aggregator 도식). © 저자, CC BY 4.0, 출처 arXiv:2406.16860 (v2).</p>
+<h3>2.4 데이터 (§5, 부록 E)</h3>
+<ul>
+<li><strong>Cambrian-10M:</strong> 약 9,784K 문항. 범주 비율은 OCR 27.6%, General 33.3%, Language 23.8%, Counting 8.5%, Math 3.2%, Science 2.9%, Code 0.8%(그림 9). 과학 데이터 부족은 데이터 엔진(Wikipedia 주제 → 이미지·캡션 → LLM으로 Q&amp;A)으로 161K를 만들어 메웁니다(§5.1, 부록 E.3).</li>
+<li><strong>큐레이션:</strong> 출처별 상한 t를 150k/250k/350k/450k로 바꿔 보고 250k–350k를 고른 뒤(표 7, &quot;elbow&quot;) 범주 비율 실험 5개(고정 1.35M, 그림 11, 표 20)에서 exp-5를 골라 Cambrian-7M을 만든다(표 8).</li>
+<li><strong>시스템 프롬프트:</strong> 짧은 답만 하는 &quot;answer machine phenomenon&quot;을 줄이려고 학습 데이터에 형식 지정 프롬프트를 붙임(§5.3, 표 18).</li>
+</ul>
+<h2>3. 실험 (표와 그림 위치)</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 3 왼쪽</td>
+<td>이미지 있음·없음·우연 수준, 14개 벤치마크</td>
+<td>벡터 도형에서 값 복원 (<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>그림 3 오른쪽, 그림 15</td>
+<td>벤치마크 PCA 군집, 상관행렬</td>
+<td>군집 안정성 재계산 (<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>표 1, 그림 4, 16</td>
+<td>CV-Bench 구성</td>
+<td>HF 주석으로 재계산 (<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>그림 5, 17, 표 12–15</td>
+<td>어댑터 데이터 양, 동결 해제</td>
+<td>표 재계산 (<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>그림 6, 표 2, 표 12–14</td>
+<td>인코더 23종 비교</td>
+<td>순위 재계산, 그룹 검정 (<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>그림 7, 표 15, 16</td>
+<td>DINOv2 대 CLIP, 5M 데이터</td>
+<td>격차 재계산 (<code>03</code> §3.6)</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>인코더 결합</td>
+<td>쌍 비교와 MDE (<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>표 4–6</td>
+<td>SVA 대 연결기, 절제</td>
+<td>범주 MDE와 비교, 파라미터 산술 (<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>표 7, 8, 19, 20, 그림 10, 11</td>
+<td>데이터 균형과 비율</td>
+<td>쌍 비교 (<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>표 9, 그림 13</td>
+<td>최종 모델 대 LLaVA-NeXT, Mini-Gemini</td>
+<td>범주 평균 일치, 차이 대 MDE (<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>표 21</td>
+<td>테스트 이미지 중복(v2 신규)</td>
+<td>표 값 전사와 해석 (<code>03</code> §1.4)</td>
+</tr>
+<tr>
+<td>표 24</td>
+<td>퍼지 매칭 대 LLM 채점</td>
+<td>행 일치 검사 (<code>03</code> §9)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문 §7, 우리 관찰)</h2>
+<p>논문이 드는 것: (1) any-resolution 전략을 쓰지 않아 V*Bench 같은 초고해상도 과제에 약함, (2) 지도 미세조정만 다루고 강화학습 기반 후속 정렬은 미탐색, (3) 데이터 큐레이션이 초기 단계, (4) 벤치마크 점수만으로는 대화 능력·창의성·신뢰성을 못 잼(&quot;answer machine&quot; 경고).</p>
+<p>우리가 추가로 본 것 (자세히는 <code>03</code>, <code>04</code>):</p>
+<ol>
+<li><strong>모든 비교가 학습 한 번의 결과입니다.</strong> 시드·분산이 없고, 분석 표의 범주 평균 차이 일부는 단일 벤치마크의 표본 오차만으로도 설명됩니다 (<code>03</code> §4, §6, §7).</li>
+<li><strong>그림 3의 결론은 23개 모델의 평균입니다.</strong> 모델별 이미지 없음 점수가 공개되지 않아 단일 모델에 대한 결론은 아닙니다. 평균은 SAM·MoCo처럼 이미지를 거의 못 쓰는 인코더를 포함합니다 (<code>03</code> §1).</li>
+<li><strong>MME의 우연 수준(50)은 쓰인 점수 정의와 맞지 않고(37.5), MMVP의 이미지 없음 0점은 쌍 지표의 필연입니다.</strong> 두 막대의 &quot;우연보다 나쁨&quot;은 해석에 쓰기 어렵습니다 (<code>03</code> §1.3).</li>
+<li><strong>군집 라벨 넷 중 General과 OCR &amp; Chart만 상관행렬에서 안정적이고, Knowledge는 군집이 아닙니다</strong> (<code>03</code> §2).</li>
+<li><strong>인코더 결합(발견 7)은 ConvNeXt 추가에서만 뚜렷하고 DINOv2 추가 효과는 표 3의 통제 비교에서 평균 -0.01입니다</strong> (<code>03</code> §4).</li>
+<li><strong>표 24의 13B 행이 8B 행의 복사로 보입니다.</strong> 10칸 중 9칸이 같고 표 9의 13B와 맞지 않습니다. v1부터 있었습니다 (<code>03</code> §9).</li>
+<li><strong>CV-Bench Count 문항은 선택지 구조만으로 92%가 맞습니다.</strong> 이미지 없이 푸는 표본 내 규칙이 있다는 뜻이고, 논문의 다른 벤치마크 비판이 CV-Bench 자신에게도 적용됩니다 (<code>03</code> §5).</li>
+<li><strong>공식 코드가 논문과 다른 설정을 씁니다.</strong> DINOv2 giant@378(논문 ViT-L@518), in-LLM 교차 어텐션 stride 7(34B, 논문 9), 학습률, 퍼지 매칭 구현 등 (<code>04</code>).</li>
+</ol>
+<h2>5. 읽을 때 주의할 점</h2>
+<ul>
+<li>인용할 때는 판본(v2)과 표·그림 번호를 함께 적습니다. 수치의 근거는 부록 표 12–16이고 그림 6, 7은 같은 값을 정리해 그린 것입니다.</li>
+<li>&quot;Average&quot;에는 CV-Bench가 2D, 3D 두 열로 들어가고 MME-P는 20으로 나눠 들어갑니다. 평균을 다른 논문과 비교할 때 열 구성을 맞춥니다.</li>
+<li>표 12는 본문 §3.1이 &quot;Full benchmark results&quot;로 가리키지만 어댑터 0M(1단계) 모델의 표입니다. 본문이 설명한 2단계 1.2M 설정은 표 14이고 18행만 있습니다(본문은 23개 백본이라고 씀). 그림 3의 &quot;이미지 있음&quot; 평균은 표 14의 18행 평균과 평균 0.30점 차이로 맞고 표 12의 23행 평균과는 5.05점 차이입니다 (<code>03</code> §1.2).</li>
+<li>표 2의 순위는 표 14의 행에서 재계산하면 언어 지도 9모델은 45칸 모두, 자기지도 8모델은 40칸 중 38칸 일치합니다. 표 2의 DINOv2 ViT-L/14@518(전체 10위, 비전 중심 5위) 행은 1.2M·동결 설정의 수치가 어느 부록 표에도 없어 확인할 수 없습니다 (<code>03</code> §3.2).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 선행 연구, 구성 요소의 출처, 관련 분석, 자료</h1>
+<p>이 문서에서 다른 논문의 내용은 arXiv 초록과 Cambrian-1 v2의 참고문헌·본문 문장에서 읽은 것만 적습니다(웹 검색 0회, arXiv API로 번호와 제목을 대조). 이번 묶음의 다른 논문은 폴더 이름으로만 겁니다. <code>prismatic_vlms/</code>, <code>paligemma/</code>, <code>qwen2_vl/</code>, <code>transfusion/</code>, <code>eyes_wide_shut/</code>는 만들어져 있고, <code>vit/</code>, <code>clip/</code>, <code>siglip/</code>, <code>dinov2/</code>, <code>blip2/</code>, <code>llava/</code>는 이번 묶음에서 만들어질 폴더입니다.</p>
+<h2>1. 계보: 같은 질문을 다룬 설계 비교</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>무엇을 통제해 비교했나</th>
+<th>Cambrian-1과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaVA (arXiv:2304.08485, NeurIPS 2023 구두), LLaVA-1.5 (arXiv:2310.03744, CVPR 2024 하이라이트)</td>
+<td>투영층(MLP)과 2단계 학습(연결기만 학습 후 연결기+LLM 학습, 시각 인코더 동결) 레시피</td>
+<td>Cambrian-1의 기본 설정이 이 레시피입니다(§3.3). 어댑터 데이터를 0.5M(LLaVA 558K)에서 1.2M(ShareGPT4V-PT)으로 늘려 &quot;연결기 사전학습 필요&quot; 주장을 재검증하고, 737K 혼합은 LLaVA-665K의 확장입니다 (부록 E.5)</td>
+</tr>
+<tr>
+<td>LLaVA-NeXT (블로그, arXiv 없음)</td>
+<td>AnyRes 타일링, 시각 토큰 2,880개(672px)</td>
+<td>최종 모델의 비교 기준선입니다(표 9). Cambrian은 576토큰으로 OCR·비전 중심에서 앞선다고 주장합니다</td>
+</tr>
+<tr>
+<td>Prismatic VLMs (arXiv:2402.07865, ICML 2024; <code>prismatic_vlms/</code>)</td>
+<td>LLaVA-1.5 재현 설정에서 이미지 처리, 인코더, 결합, LM, 학습 단계, 동결을 한 번에 하나씩 변경, 12개 벤치마크</td>
+<td><strong>같은 질문의 직접 경쟁자.</strong> Cambrian-1 §3.3이 Prismatic의 두 결론을 이름을 들어 반박합니다: 연결기 사전학습 생략 주장과 시각 인코더 미동결이 해롭다는 주장([64]). 대조는 <code>03</code> §8</td>
+</tr>
+<tr>
+<td>MM1 (arXiv:2403.09611)</td>
+<td>초록: 이미지 인코더, 연결기, 사전학습 데이터 혼합을 절제. &quot;이미지 인코더, 해상도, 이미지 토큰 수는 큰 영향, 연결기 설계는 상대적으로 무시할 만하다&quot;</td>
+<td>연결기 중요도 결론이 Cambrian-1의 SVA 주장과 긴장합니다. 다만 MM1은 사전학습 규모의 평가이고 Cambrian-1은 고해상도·다중 인코더 집계라 영역이 다릅니다(초록만 읽음, 본문 미확인). Cambrian-1 본문은 MM1([99])을 &quot;시각 인코더를 동결할지&quot; 논쟁의 한쪽으로(§2, §3.3) 인용하고 표 9의 비교 모델(MM-1-8B/30B)로 씁니다</td>
+</tr>
+<tr>
+<td>Idefics2, &quot;What matters when building vision-language models?&quot; (arXiv:2405.02246)</td>
+<td>초록: 사전학습 모델, 구조, 데이터, 학습 방법 전반의 실험으로 설계 결정을 정당화(초록만 읽음)</td>
+<td>같은 문제의식(근거 없는 설계 결정 비판)입니다. Cambrian-1은 [73]을 표 4의 Resampler 기준선 출처로만 인용하고([11, 73]) 설계 결론을 비교하지 않습니다</td>
+</tr>
+<tr>
+<td>Eyes Wide Shut? (arXiv:2401.06209, CVPR 2024 구두; <code>eyes_wide_shut/</code>)</td>
+<td>CLIP이 비슷하게 보는 이미지 쌍(CLIP-blind pairs)으로 MMVP를 만들고, DINOv2 특징을 섞는 A-MoF와 I-MoF를 제안</td>
+<td><strong>같은 저자군의 앞선 작업</strong>(Tong, LeCun, Xie 외). Cambrian-1의 MMVP 열, 비전 중심 군집, 인코더 결합(§3.5의 &quot;A-MoF [127] 방식&quot;)의 출처입니다</td>
+</tr>
+<tr>
+<td>Mini-Gemini (arXiv:2403.18814)</td>
+<td>초록: 시각 토큰 수를 늘리지 않고 추가 고해상도 인코더로 정제</td>
+<td>SVA와 같은 문제(고해상도 특징을 적은 토큰에 넣기)를 다룹니다. 표 9의 비교 기준선이고 ConvNeXt 다단계 특징 연결 방식도 이 논문 방식을 따랐다고 부록 F가 적습니다([78])</td>
+</tr>
+<tr>
+<td>Honeybee C-Abstractor (arXiv:2312.06742), MobileVLM V2 LDPv2 (arXiv:2402.03766)</td>
+<td>지역성을 보존하는 압축 연결기</td>
+<td>v2 표 5의 36토큰 압축 비교 대상입니다. SVA가 General +1.1–3.0, OCR +2.7–5.3, 비전 중심 +2.6–3.2 앞섭니다(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>BLIP-2 Q-Former(원형), Flamingo Perceiver Resampler</td>
+<td>학습 가능한 질의로 시각 토큰을 고정 개수로 압축</td>
+<td>SVA의 기반 아이디어(질의 + 교차 어텐션. 본문은 Resampler [6], Q-Former 계열 Qwen-VL [11]·InstructBLIP [37]을 인용)이고 표 4의 Resampler 기준선입니다([11, 73]). SVA는 질의마다 부분 영역을 고정해 공간 구조를 보존하는 점이 다릅니다</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이미지 없이 풀리는 벤치마크 비판</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>내용</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Making the V in VQA Matter (arXiv:1612.00837)</td>
+<td>언어 prior를 가려 VQA의 이미지 이해 역할을 높임 (Cambrian-1 참고문헌 [51])</td>
+<td>문제의 원형. Cambrian-1은 &quot;이미지 있음/없음&quot; 비교로 같은 질문을 MLLM 벤치마크에 던집니다</td>
+</tr>
+<tr>
+<td>MMStar, &quot;Are We on the Right Way for Evaluating Large Vision-Language Models?&quot; (arXiv:2403.20330)</td>
+<td>초록: 많은 문항에서 시각 내용이 불필요하고(예: GeminiPro가 MMMU에서 이미지 없이 42.9%, 여섯 벤치마크에서 무작위보다 평균 24% 이상) 학습 데이터 누출도 있다고 보고, 시각 필수 문항만 모은 벤치마크를 제안</td>
+<td><strong>3개월 앞선 같은 결론.</strong> Cambrian-1은 [26]으로 인용하되 본문에서 비교하지 않습니다. Cambrian-1의 차별점은 23개 인코더 모델에 대한 평균과 군집화, 우연 수준과의 3자 비교입니다</td>
+</tr>
+<tr>
+<td>MMMU-Pro (arXiv:2409.02813)</td>
+<td>초록: 텍스트 모델이 풀 수 있는 문항을 걸러내고 선택지를 늘림</td>
+<td>Cambrian-1 이후의 같은 방향 처방입니다. Cambrian-1이 이미지 없이 풀린다고 지목한 MMMU(5점 미만 차이)를 직접 고친 후속입니다</td>
+</tr>
+<tr>
+<td>Vision language models are blind (arXiv:2407.06581)</td>
+<td>초록: 단순한 저수준 시각 과제 7개(BlindTest)에서 VLM이 평균 58.07%</td>
+<td>비전 중심 평가가 필요하다는 같은 방향의 증거입니다. CV-Bench는 반대로 이미지 정답이 고전 비전 주석에서 오는 대규모 객관식입니다</td>
+</tr>
+<tr>
+<td>V*Bench (arXiv:2312.14135), BLINK (arXiv:2404.12390, ECCV 2024)</td>
+<td>고해상도·세부 시각 검색, 사람에게 쉬운 인지 과제 모음</td>
+<td>비전 중심 평가의 이웃입니다. Cambrian-1의 평가 스위트가 두 벤치마크를 지원합니다(<code>eval/</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 후속</h2>
+<ul>
+<li><strong>Cambrian-S</strong> (arXiv:2511.04670, 2025-11-06, 같은 프로젝트 사이트): 초록에 &quot;spatial supersensing&quot; 개념과 VSI-SUPER 벤치마크(VSR 장기 시각 공간 회상, VSC 연속 시각 공간 계수)를 제안한다고 적혀 있습니다(초록만 읽음). Cambrian-1이 이미지 한 장의 비전 중심 평가를 다뤘다면 이쪽은 영상으로 옮겼습니다. 이 분석은 Cambrian-S를 읽지 않았습니다.</li>
+<li>MMMU-Pro, MMStar 같은 필터링 벤치마크가 Cambrian-1이 비판한 점을 벤치마크 쪽에서 해결하는 후속 흐름입니다.</li>
+</ul>
+<h2>4. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시각 인코더</td>
+<td>CLIP (<code>clip/</code>), SigLIP (<code>siglip/</code>), DFN-CLIP, EVA-CLIP, OpenCLIP, DINOv2 (<code>dinov2/</code>), I-JEPA, MAE, MoCo v3, SAM, MiDaS, Stable Diffusion, ViT 지도 (<code>vit/</code>)</td>
+<td>표 10의 23개 백본. Cambrian-1 자신은 인코더를 만들지 않고 비교합니다</td>
+</tr>
+<tr>
+<td>2단계 학습</td>
+<td>LLaVA (<code>llava/</code>)</td>
+<td>어댑터 → 지시 튜닝</td>
+</tr>
+<tr>
+<td>인코더 결합</td>
+<td>Eyes Wide Shut의 A-MoF</td>
+<td>576토큰으로 보간 후 채널 결합</td>
+</tr>
+<tr>
+<td>SVA</td>
+<td>교차 어텐션 질의 (Resampler [6], Q-Former 계열 [11, 37], 원형은 BLIP-2) + 공간 부분 영역 고정(C/D-Abstractor [21], LDPv2 [35]와 대비)</td>
+<td>식 (1)</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>LLaVA-665K, ShareGPT4V, ALLaVA, DVQA, DocVQA 등(그림 9, 표 17) + 자체 데이터 엔진 161K</td>
+<td>데이터 균형은 CLIP·MetaCLIP의 출처별 상한 아이디어를 따름([110, 139])</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>MMBench, SEED-Bench, MME, GQA, ScienceQA, MMMU, MathVista, AI2D, ChartQA, OCRBench, TextVQA, DocVQA, MMVP, RealWorldQA(xAI), V*Bench, CV-Bench(자체)</td>
+<td>표 26이 프롬프트를 나열</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 이 저장소의 관련 분석과의 관계</h2>
+<ul>
+<li><strong><code>prismatic_vlms/</code>:</strong> 같은 질문(동결, 정렬 단계, 인코더 결합)의 직접 경쟁 논문입니다. 결론이 갈리는 곳(동결 해제, 단일 단계)과 설정 차이는 <code>03</code> §8의 표입니다. Prismatic 분석에서 쓴 MDE·Wilson 방법을 이 분석도 그대로 따랐습니다(같은 q=0.2).</li>
+<li><strong><code>eyes_wide_shut/</code>:</strong> MMVP와 A-MoF의 출처입니다. Cambrian-1은 이 벤치마크에서 이미지 없음 점수가 정확히 0인 점(쌍 지표의 필연, <code>03</code> §1.3)을 &quot;시각 근거화가 중요하다&quot;의 증거로 썼는데, 그 해석의 검토는 <code>eyes_wide_shut/</code> 분석과 맞대어 읽어야 합니다.</li>
+<li><strong><code>paligemma/</code>, <code>qwen2_vl/</code>:</strong> 다른 설계(PaliGemma의 SigLIP 단일 인코더와 prefix-LM, Qwen2-VL의 동적 해상도)입니다. Cambrian-1의 576토큰 고정 격자와 대비되는 해상도 전략의 한 쌍이고, 해상도·토큰 수에 대한 Cambrian-1의 결론(&quot;고해상도가 차트·비전 중심을 올린다&quot;)은 <code>03</code> §3.3에서 표의 범위로 제한해 읽습니다.</li>
+<li><strong><code>transfusion/</code>:</strong> 연속 패치 early fusion으로, Cambrian-1이 다루는 late fusion(인코더 → 연결기 → LM)과 정반대 결합 시점입니다. 직접 비교는 없습니다.</li>
+<li><strong><code>construct_validity/</code>:</strong> Cambrian-1의 §3.1(&quot;이 벤치마크가 정말 비전을 재는가&quot;)은 구성 타당도의 과제 타당도 문제입니다. 이미지 없음 비교와 CV-Bench 선택지 단서(<code>03</code> §1, §5)는 <code>construct_validity/</code>의 점검 항목(현상 정의, 과제가 현상을 재는지)을 MLLM에 적용한 예로 읽을 수 있습니다. Cambrian-1은 정의를 명시하지 않고 군집(General, Knowledge, OCR &amp; Chart, Vision-Centric)을 사후 라벨로 붙입니다.</li>
+<li><strong><code>eval_error_bars/</code>:</strong> 짝지은 차이와 군집 표준오차의 틀입니다. 이 분석의 범주 평균 MDE는 벤치마크 표본이 독립이고 문항이 쌍체라는 가정이며 군집 보정은 하지 않았습니다. CV-Bench 3D는 이미지 한 장에 문항 1.4–2.7개(<code>03</code> §5)라 군집 보정이 필요합니다.</li>
+<li><strong><code>little_power/</code>:</strong> MDE 2.80·√(q/n)의 출처 방법(쌍 McNemar 검정력)입니다. 불일치율 q는 공개되지 않아 0.2를 대표값으로 씁니다(Prismatic 분석과 같음).</li>
+</ul>
+<h2>6. 공식 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자원</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+<th>우리의 사용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>코드</td>
+<td>github.com/cambrian-mllm/cambrian</td>
+<td>Apache-2.0</td>
+<td>별 2,011, 생성 2024-06-17, 최신 커밋 <code>539ffc3</code>(2024-10-30), GitHub API size 17.1 MB, 얕은 복제 작업 트리 4.9 MB</td>
+<td>정적 읽기만 (<code>repo/</code>, gitignore)</td>
+</tr>
+<tr>
+<td>모델 (8B, 13B, 34B)</td>
+<td>huggingface.co/nyu-visionx/cambrian-{8b,13b,34b}</td>
+<td>Apache-2.0</td>
+<td>8B 마지막 수정 2024-06-28</td>
+<td><strong>가중치 받지 않음.</strong> <code>config.json</code> 세 개(각 약 1 KB)만 읽어 <code>04</code> D1, D2 확인</td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>huggingface.co/datasets/nyu-visionx/Cambrian-10M</td>
+<td>Apache-2.0 표기</td>
+<td>HF 저장소 사용 용량 약 980 GB</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>CV-Bench</td>
+<td>huggingface.co/datasets/nyu-visionx/CV-Bench</td>
+<td>Apache-2.0 표기 (원 이미지는 ADE20K, COCO, Omni3D 라이선스를 따를 것으로 보이나 확인하지 않음)</td>
+<td>2,638행, 이미지 포함 parquet 185 MB + 220 MB</td>
+<td><strong>질문·답 주석 jsonl 두 개(0.8 MB + 1.1 MB)만 <code>data/</code>에 받음</strong>(gitignore). 이미지는 받지 않음</td>
+</tr>
+<tr>
+<td>평가 데이터(ADE, COCO)</td>
+<td>HF <code>SaiCharithaAkula21/benchmark_ade_manual</code>(633행), <code>benchmark_coco_filtered</code>(805행)</td>
+<td>표기 없음</td>
+<td>개인 계정 저장소</td>
+<td>행 수만 datasets-server API로 확인 (<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>프로젝트 사이트</td>
+<td>cambrian-mllm.github.io</td>
+<td>-</td>
+<td>-</td>
+<td>열지 않음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>neurips.cc/virtual/2024/oral/97972, proceedings.neurips.cc (NeurIPS 37)</td>
+<td>-</td>
+<td>2026-11-26 확인</td>
+<td><code>01</code> §0</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산, 통계 검정, 산술 검산</h1>
+<p>모든 수치는 다음 스크립트에서 나옵니다(전부 CPU, 수 초). 입력은 논문 부록 표와 그림, HF에서 받은 CV-Bench 질문·답 주석입니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>입력</th>
+<th>출력</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/parse_tables.py</code></td>
+<td><code>paper/paper.txt</code></td>
+<td><code>tables.json</code> (표 3, 9, 12–16, 19–21, 그림 15 상관행렬, 표 2·4–8·24 전사)</td>
+</tr>
+<tr>
+<td><code>analysis/fig3_extract.py</code></td>
+<td><code>paper/paper.pdf</code> 6쪽 벡터 도형</td>
+<td><code>fig3_values.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/cvbench_stats.py</code></td>
+<td><code>data/test_2d.jsonl</code>, <code>test_3d.jsonl</code></td>
+<td><code>cvbench_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/recompute.py</code></td>
+<td>위 세 파일</td>
+<td><code>recompute_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/sva_toy.py</code> (torch)</td>
+<td>공식 코드를 읽고 짠 토이</td>
+<td><code>sva_params_results.json</code></td>
+</tr>
+<tr>
+<td><code>analysis/plot_figures.py</code></td>
+<td>위 결과</td>
+<td><code>report/figures/own_*.png</code> 네 장</td>
+</tr>
+</tbody>
+</table>
+<p><strong>방법 규약.</strong> 최소 검출 효과 MDE = 2.80·√(q/n) (쌍체 가정, 양측 5%, 검정력 80%, q는 두 모델이 서로 다르게 답하는 문항 비율, 공개되지 않아 0.2를 대표값으로 씁니다. 0.1이면 ×0.71, 0.3이면 ×1.22. <code>prismatic_vlms/</code>와 같은 규약). 범주(4개 벤치마크) 평균의 MDE는 벤치마크 표본이 서로 독립이라고 보고 (1/4)·√Σ(q/n_b)로 계산합니다. 문항 수 n은 부록 표 21의 &quot;# Images&quot;(MMBench 4,377, SEED-I 17,990, SQA-I 2,017, MMMU 900, MathVista 1,000, AI2D 3,088, ChartQA 2,500, OCRBench 1,000, TextVQA 5,000, DocVQA 5,188, MME-P 2,374, RealWorldQA 765)를 문항 수로 읽고, GQA는 testdev-balanced 12,578문항(표 21은 이미지 398개; <code>prismatic_vlms/</code> 분석이 공식 평가 코드에서 확인한 값), MMVP는 쌍 정확도라 150쌍, CV-Bench 2D/3D는 주석에서 1,438/1,200으로 계산했습니다. 16개 벤치마크 평균 차이의 MDE는 q=0.2에서 <strong>0.96점</strong>(q=0.1이면 0.68, 0.3이면 1.17). 범주 MDE는 General 0.88, Knowledge 1.69, OCR &amp; Chart 1.33, Vision-Centric 3.05점입니다. MMVP(150쌍)와 CV-Bench가 Vision-Centric의 구간을 키웁니다.</p>
+<h2>0. 표 전사 점검</h2>
+<ul>
+<li>표 3, 12–16, 19, 20의 모든 행에서 &quot;Average&quot; 열이 나머지 16개 열의 단순 평균(MME-P는 20으로 나눔)과 <strong>±0.007 안에서 일치</strong>합니다(표 12 23행, 표 13 18행, 표 14 18행, 표 15 13행, 표 16 4행, 표 3 7행).</li>
+<li>표 9의 범주 평균(General, Knowledge, OCR &amp; Chart, Vision-Centric)을 9개 모델에서 다시 계산하면 최대 0.06점 차이로 일치합니다.</li>
+<li><strong>표 24 13B 행은 8B 행의 복사로 보입니다.</strong> &quot;Cambrian-1 13B, Fuzzy Matching&quot;의 10칸 중 9칸이 8B 행과 정확히 같고(74.7, 64.6, 80.4, 73.0, 73.3, 62.4, 71.7, 51.3, 64.2), 바뀐 한 칸(MMMU 40.4)만 다릅니다. 표 9의 13B 값(SEED-I 74.4, GQA 64.3, SQA-I 79.3, MMMU 40.0, AI2D 73.6, ChartQA 73.8, OCRBench 61.9, TextVQA 72.8, MMVP 41.3, RealWorldQA 63.0)과 맞지 않습니다. v1에도 같은 행이 있어(표 20) v2에서 고쳐지지 않았습니다. 13B의 퍼지 대 GPT-3.5 비교(Δ 열)는 인용하지 않습니다.</li>
+<li>표 12는 본문이 &quot;Full benchmark results in Table 12&quot;라고 가리키는 곳이 §3.1의 2단계 설정인데, 표 12는 어댑터 0M(1단계) 23행입니다(표 12의 설명문은 &quot;20 results for thirteen backbones&quot;라고 쓰지만 표에는 23행이 있습니다). 2단계 1.2M 설정은 표 14이고 18행입니다.</li>
+</ul>
+<h2>1. &quot;이미지 없이도 풀린다&quot; (그림 3 왼쪽, §3.1)</h2>
+<h3>1.1 값 복원</h3>
+<p>그림 3 왼쪽의 마커는 벡터 도형이라 위치에서 값을 복원했습니다(<code>fig3_extract.py</code>). y축은 값이 정의된 우연 수준 마커(개방형 6개 = 0, 4지선다 4개 = 25, MME = 50)로 최소제곱 보정했고 최대 잔차는 0.09점입니다. 독립 검증으로, 그림의 &quot;Enabled-Disabled&quot; 선이 &quot;녹색 − 붉은색&quot;과, &quot;Disabled-Random&quot; 선이 &quot;붉은색 − 주황색&quot;과 <strong>0.01점 안에서 일치</strong>합니다. 값은 소수 첫째 자리까지 믿습니다. 오차 막대(세로선)의 의미(표준편차인지 표준오차인지)는 캡션과 본문에 적혀 있지 않아 복원하지 않았습니다.</p>
+<h3>1.2 이 결론이 어떤 모델·설정에서 나왔나</h3>
+<ul>
+<li><strong>23개 모델의 평균입니다.</strong> 모든 모델이 같은 LLM(Vicuna-1.5-7B)에 인코더만 바꾼 2단계(1.2M + 737K) 모델입니다(§3.1). 모델별 이미지 없음 점수는 공개되지 않았습니다.</li>
+<li>그림 3의 &quot;이미지 있음&quot; 평균은 <strong>표 14의 18행 평균과 14개 벤치마크에서 평균 0.30점(최대 1.05점) 차이로 맞습니다.</strong> 표 13의 18행과는 평균 1.24점, 표 15의 13행과는 1.45점, 표 12의 23행과는 5.05점(최대 11.05점) 차이입니다. 즉 그림 3은 1.2M 2단계·동결 설정의 평균이고, 본문이 말한 23개 중 5개는 부록 표에 없습니다.</li>
+<li>평균에는 이미지를 거의 쓰지 못하는 인코더(SAM, MoCo 등)가 들어 있어 &quot;있음−없음&quot; 차이가 작게 나옵니다. 이미지 없음 점수는 인코더에 거의 의존하지 않는다고 가정하고(인코더를 쓰지 않으므로 학습 차이만 남음) 표 14의 개별 모델 점수에서 풀링한 이미지 없음 점수를 빼면: SQA-I는 SigLIP SO400M +5.1, SAM −1.8; MMMU +3.5, +0.6; MathVista +4.4, +1.6; AI2D +8.6, +1.2; MMB +47.2, +6.8입니다(<code>recompute_results.json</code> <code>fig3_per_encoder_gap_using_pooled_disabled</code>). 즉 &quot;5% 미만&quot;은 풀링된 평균의 서술이고 좋은 인코더에서는 SQA-I, MMMU, MathVista에서 3.5–5.1점, AI2D에서 8.6점입니다.</li>
+</ul>
+<h3>1.3 표 (우연 수준 비교와 구간)</h3>
+<p>n은 위 규약, Wilson은 이미지 없음 평균을 단일 모델 점수로 본 95% 구간(모델 평균이라 실제 표본 오차는 더 작음), &quot;있음−없음/MDE&quot;는 단일 모델 q=0.2 MDE 대비 배수입니다. 우연 수준은 그림 값이고 MME만 보정했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>n</th>
+<th>우연</th>
+<th>있음</th>
+<th>없음 [Wilson 95%]</th>
+<th>있음−없음</th>
+<th>MDE(q=0.2)</th>
+<th>배수</th>
+<th>있음−우연 중 시각이 차지하는 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SQA-I</td>
+<td>2,017</td>
+<td>35.5</td>
+<td>67.2</td>
+<td>67.0 [64.9, 69.0]</td>
+<td><strong>0.2</strong></td>
+<td>2.79</td>
+<td>0.1</td>
+<td>0.01</td>
+</tr>
+<tr>
+<td>MMMU</td>
+<td>900</td>
+<td>25.1</td>
+<td>34.7</td>
+<td>32.6 [29.6, 35.7]</td>
+<td><strong>2.1</strong></td>
+<td>4.17</td>
+<td>0.5</td>
+<td>0.22</td>
+</tr>
+<tr>
+<td>MathVista</td>
+<td>1,000</td>
+<td>0</td>
+<td>28.1</td>
+<td>24.9 [22.3, 27.7]</td>
+<td><strong>3.1</strong></td>
+<td>3.96</td>
+<td>0.8</td>
+<td>0.11</td>
+</tr>
+<tr>
+<td>AI2D</td>
+<td>3,088</td>
+<td>25.0</td>
+<td>57.7</td>
+<td>53.0 [51.2, 54.7]</td>
+<td><strong>4.7</strong></td>
+<td>2.25</td>
+<td>2.1</td>
+<td>0.14</td>
+</tr>
+<tr>
+<td>RealWorldQA</td>
+<td>765</td>
+<td>30.0</td>
+<td>50.9</td>
+<td>42.1 [38.7, 45.7]</td>
+<td>8.7</td>
+<td>4.53</td>
+<td>1.9</td>
+<td>0.42</td>
+</tr>
+<tr>
+<td>TextVQA</td>
+<td>5,000</td>
+<td>0</td>
+<td>50.5</td>
+<td>40.5 [39.1, 41.8]</td>
+<td>10.0</td>
+<td>1.77</td>
+<td>5.7</td>
+<td>0.20</td>
+</tr>
+<tr>
+<td>ChartQA</td>
+<td>2,500</td>
+<td>0</td>
+<td>26.3</td>
+<td>14.0 [12.7, 15.4]</td>
+<td>12.3</td>
+<td>2.50</td>
+<td>4.9</td>
+<td>0.47</td>
+</tr>
+<tr>
+<td>OCRBench</td>
+<td>1,000</td>
+<td>0</td>
+<td>15.1</td>
+<td>2.1 [1.4, 3.2]</td>
+<td>13.0</td>
+<td>3.96</td>
+<td>3.3</td>
+<td>0.86</td>
+</tr>
+<tr>
+<td>DocVQA</td>
+<td>5,188</td>
+<td>0</td>
+<td>22.6</td>
+<td>8.5 [7.8, 9.3]</td>
+<td>14.0</td>
+<td>1.74</td>
+<td>8.1</td>
+<td>0.62</td>
+</tr>
+<tr>
+<td>GQA</td>
+<td>12,578</td>
+<td>0</td>
+<td>58.2</td>
+<td>37.5 [36.7, 38.3]</td>
+<td>20.8</td>
+<td>1.12</td>
+<td>18.6</td>
+<td>0.36</td>
+</tr>
+<tr>
+<td>SEED-I</td>
+<td>17,990</td>
+<td>25.0</td>
+<td>58.4</td>
+<td>37.3 [36.6, 38.0]</td>
+<td>21.0</td>
+<td>0.93</td>
+<td>22.5</td>
+<td>0.63</td>
+</tr>
+<tr>
+<td>MMVP</td>
+<td>150쌍</td>
+<td>25.0</td>
+<td>22.7</td>
+<td>0.0 [0.0, 2.5]</td>
+<td>22.7</td>
+<td>10.22</td>
+<td>2.2</td>
+<td>해당 없음</td>
+</tr>
+<tr>
+<td>MME</td>
+<td>2,374</td>
+<td>50 → <strong>37.5</strong></td>
+<td>62.9</td>
+<td>33.9 [32.0, 35.8]</td>
+<td>29.0</td>
+<td>2.57</td>
+<td>11.3</td>
+<td>1.14</td>
+</tr>
+<tr>
+<td>MMB</td>
+<td>4,377</td>
+<td>2.6</td>
+<td>50.8</td>
+<td>16.5 [15.4, 17.6]</td>
+<td>34.3</td>
+<td>1.89</td>
+<td>18.1</td>
+<td>0.71</td>
+</tr>
+</tbody>
+</table>
+<p><strong>우리 해석</strong></p>
+<ul>
+<li><strong>논문의 서술은 맞습니다.</strong> SQA-I, MMMU, MathVista, AI2D의 차이는 5점 미만(0.2, 2.1, 3.1, 4.7)이고, 이 중 SQA-I(0.2), MMMU(0.5배), MathVista(0.8배)는 단일 모델 MDE 이하, AI2D만 MDE의 2.1배입니다. 이 네 벤치마크는 이미지 없이도 &quot;이미지 있음 점수 − 우연 수준&quot;의 78–99%를 얻습니다(SQA-I 99%, MathVista 89%, AI2D 86%, MMMU 78%). 반면 OCRBench(0.86), MMB(0.71), SEED-I(0.63), DocVQA(0.62)는 &quot;있음−우연&quot;의 60% 이상이 시각에서 나옵니다.</li>
+<li><strong>TextVQA와 GQA의 &quot;우연과 약 40% 차이&quot;는 개방형 과제의 우연 수준 0과 비교한 값입니다.</strong> 개방형 과제의 무작위 정답 확률은 0으로 둘 수밖에 없어서, 이 차이는 언어 prior(흔한 답)의 양을 재는 수치이고 &quot;이미지 없이 얼마나 풀리나&quot;와 같은 정보가 아닙니다. 시각이 필요한 정도는 &quot;있음−없음&quot; 열이 더 직접적입니다(TextVQA 10.0, GQA 20.8).</li>
+<li><strong>MME의 우연 수준 50은 쓰인 점수 정의와 맞지 않습니다.</strong> 공식 평가 코드(<code>eval/eval/mme/mme_test.py</code>)는 범주 점수를 100·(정확도 + acc+)로 계산하고(acc+는 같은 이미지 질문 쌍이 모두 맞은 비율) Perception 10개 범주의 합을 2,000 만점으로 씁니다. 논문은 이를 20으로 나눠 0–100 척도에 놓았습니다. 무작위 예/아니오 답은 정확도 50%, acc+ 25%라 범주 점수 75/200이고, 이 척도의 우연 수준은 <strong>37.5</strong>입니다(그림은 50). 보정하면 이미지 없음 33.9는 우연보다 3.6점 낮은 것이고(Wilson 반폭 약 1.9), &quot;MMVP와 MME는 이미지 없음이 우연보다 현저히 나쁘다(−25, −16)&quot;는 문장에서 MME의 −16은 −3.6으로 줄어듭니다.</li>
+<li><strong>MMVP의 이미지 없음 0.0은 지표의 필연입니다.</strong> 공식 평가 코드(<code>mmvp_test.py</code>)는 같은 질문·선택지를 가진 이미지 쌍을 둘 다 맞춰야 정답으로 칩니다(쌍 정확도, 우연 25). 질문과 선택지가 같은 쌍에서 이미지를 빼면 입력이 같아 모델의 답(greedy)이 같으므로 쌍 점수가 0이 됩니다. &quot;시각 근거화가 특히 중요하다는 증거&quot;로 읽을 수 없고, 이미지 있음 평균(22.7)이 우연(25)보다 낮은 것은 약한 인코더 모델이 섞인 평균 때문입니다. <code>eyes_wide_shut/</code> 분석과 함께 읽을 대목입니다.</li>
+<li><strong>MMB의 우연 수준 2.6은 CircularEval 때문</strong>(공식 <code>tabulate.py</code>가 <code>100x_circular_accuracy</code>를 쓰므로 보기 순서를 바꿔 모두 맞아야 정답)이고 값은 확인하지 못했습니다.</li>
+<li><strong>이미지 없음 점수는 순수한 LLM 지식이 아닙니다.</strong> 이 MLLM들은 학습에서 텍스트 전용 데이터와 ScienceQA, AI2D 학습 문항을 봤고(각주 2, 표 21), 같은 형식의 문항에 대한 답 형식 학습이 섞입니다. SQA-I와 AI2D의 이미지 없음 점수에는 이 학습 효과도 들어 있습니다.</li>
+</ul>
+<p><img src="figures/own_no_image.png" alt="own_no_image.png" /></p>
+<p class="cap">그래프: 우리가 복원한 그림 3 왼쪽 값. 붉은 선은 이미지 없음 점수를 단일 모델로 본 Wilson 95% 구간이며, MME 우연 수준은 37.5로 보정했습니다.</p>
+<h3>1.4 학습 데이터와 테스트 이미지의 겹침 (표 21, v2 신규)</h3>
+<table>
+<thead>
+<tr>
+<th>테스트 세트</th>
+<th>테스트 이미지(문항) 수</th>
+<th>Cambrian-10M에 있는 이미지</th>
+<th>LLaVA-665K에 있는 이미지</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SQA-I</td>
+<td>2,017</td>
+<td>1,263 (62.6%)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>AI2D</td>
+<td>3,088</td>
+<td>1,458 (47.2%)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>CV-Bench</td>
+<td>2,638</td>
+<td>758 (28.7%)</td>
+<td>336 (12.7%)</td>
+</tr>
+<tr>
+<td>ChartQA</td>
+<td>2,500</td>
+<td>670 (26.8%)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>MathVista</td>
+<td>1,000</td>
+<td>259 (25.9%)</td>
+<td>15 (1.5%)</td>
+</tr>
+<tr>
+<td>MMBench</td>
+<td>4,377</td>
+<td>1,122 (25.6%)</td>
+<td>533 (12.2%)</td>
+</tr>
+<tr>
+<td>TextVQA</td>
+<td>5,000</td>
+<td>1,122 (22.4%)</td>
+<td>9 (0.2%)</td>
+</tr>
+<tr>
+<td>전체</td>
+<td>49,535</td>
+<td>7,244 (14.6%)</td>
+<td>1,034 (2.1%)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표는 dHash 이미지 일치 수이고 질문-답 쌍의 일치는 보지 않았습니다. 논문은 &quot;이미지가 같아도 질문이 다르면 테스트 오염이 아니다&quot;라고 쓰는데(E.6), 같은 이미지에서 만든 질문이 학습에 들어갔는지는 확인되지 않았습니다. 논문 스스로 이미지 겹침의 영향 연구를 후속으로 남깁니다.</li>
+<li>영향: 이 겹침은 §1.3의 이미지 없음 점수와, 최종 모델의 SQA-I(79–86), AI2D(73–80) 점수 해석에 불확실성을 더합니다. 최종 모델 학습 데이터는 7M 부분집합이고 이 부분집합의 겹침 수는 보고되지 않았습니다.</li>
+</ul>
+<h2>2. 벤치마크 군집</h2>
+<h3>2.1 논문의 방법과 입력</h3>
+<p>논문은 15개 벤치마크의 모델별 점수에서 상관행렬(그림 15)과 PCA(그림 3 오른쪽)를 만들고 4개 군집에 이름을 붙입니다. 입력 모델 수는 본문 §3.1에 &quot;23개 백본&quot;, 부록 B는 &quot;one-stage, two-stage finetune-only and hybrid models&quot;라고만 적혀 있어 <strong>몇 개 행으로 상관을 구했는지 알 수 없습니다.</strong> 그림 15의 15×15 행렬은 텍스트로 추출돼(대칭 확인) 그대로 재분석했습니다. 상관 최소 0.51, 비대각 평균 0.79입니다. PCA 좌표는 도형이라 행렬은 복원하지 않았습니다.</p>
+<p>우리가 부록 표의 모델 행으로 같은 상관을 만들어 그림 15와 비교하면 표 14의 18행은 비대각 상관 차이 평균 0.059(상관 0.84), 표 12–15 합집합 72행은 0.064(0.85)입니다. 그림 15가 어느 행 집합인지는 재현하지 못했고, 두 집합 모두 비슷하게 가깝습니다. (72행은 같은 인코더가 표 12–15에 반복돼 독립이 아닙니다. 부트스트랩은 이 중복을 무시한 낙관적 쪽입니다.)</p>
+<h3>2.2 논문 라벨이 데이터에서 군집으로 나오나</h3>
+<p>평균연결 계층 군집(거리 = 1 − 상관, k = 4)과 논문 라벨의 조정 랜드 지수(ARI):</p>
+<table>
+<thead>
+<tr>
+<th>입력</th>
+<th>ARI (논문 라벨 대비)</th>
+<th>부트스트랩 모델 재표본 2,000회 ARI 중앙값 [5%, 95%]</th>
+<th>논문 라벨과 정확히 같은 분할의 비율</th>
+<th>점 하나 빼기 ARI 최소/중앙</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 15 상관행렬 (모델 수 불명)</td>
+<td>0.41</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td>표 14, 18행</td>
+<td>0.32</td>
+<td>0.27 [0.03, 0.38]</td>
+<td>0%</td>
+<td>0.11 / 0.32</td>
+</tr>
+<tr>
+<td>표 12–15 합집합, 72행</td>
+<td>0.34</td>
+<td>0.32 [0.18, 0.34]</td>
+<td>0%</td>
+<td>0.27 / 0.34</td>
+</tr>
+<tr>
+<td>표 14에서 SAM·MiDaS·SD·지도 ViT 제외, 14행</td>
+<td>0.11</td>
+<td>0.11 [0.02, 0.41]</td>
+<td>0%</td>
+<td>0.10 / 0.11</td>
+</tr>
+</tbody>
+</table>
+<p><strong>어느 라벨이 안정한가</strong>(부트스트랩에서 같은 논문 라벨 동료와 같은 군집에 묶이는 평균 빈도, 표 14 18행 / 72행 합집합):</p>
+<table>
+<thead>
+<tr>
+<th>라벨</th>
+<th>구성</th>
+<th>같은 군집 빈도</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>General</td>
+<td>MME, MMB, SEED-I, GQA</td>
+<td>1.00 / 0.99 (네 개 모두)</td>
+<td><strong>안정</strong></td>
+</tr>
+<tr>
+<td>OCR &amp; Chart</td>
+<td>ChartQA, OCRBench, TextVQA, DocVQA</td>
+<td>0.80–0.90 / 0.87–0.94</td>
+<td><strong>안정</strong></td>
+</tr>
+<tr>
+<td>Vision-Centric</td>
+<td>MMVP, RealWorldQA, CV-Bench</td>
+<td>0.44, 0.27, 0.26 / 0.74, 0.53, 0.71</td>
+<td>불안정. General과 상관이 더 높습니다(그림 15에서 MMVP는 General 평균상관 0.88 &gt; 자기 라벨 동료 0.84, RealWorldQA는 OCR 0.87 ≈ 0.87)</td>
+</tr>
+<tr>
+<td>Knowledge</td>
+<td>SQA-I, MMMU, MathVista, AI2D</td>
+<td>0.26, 0.00, 0.19, 0.28 / 0.17, 0.00, 0.07, 0.14</td>
+<td><strong>군집이 아님</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>그림 15에서 SQA-I의 평균 상관은 자기 라벨 동료(MMMU, MathVista, AI2D)와 0.72, OCR &amp; Chart 4개와 0.93입니다. 같은 식으로 AI2D 0.66 대 0.84, MathVista 0.66 대 0.79, MMMU 0.58 대 General 0.69입니다. 논문도 MMMU를 &quot;다른 것과 상관이 낮지만 문항 성격에 따라 Knowledge에 넣었다&quot;고 적습니다(부록 B). 즉 Knowledge는 <strong>데이터가 아니라 문항 성격으로 붙인 라벨</strong>이고, 그림 3 오른쪽에서도 SQA-I는 OCR 군집 가까이, MathVista와 MMMU는 멀리 떨어져 있습니다.</li>
+<li>표 14의 PCA에서 첫 주성분이 분산의 <strong>82%</strong>(표 12–15 합집합 76%)를 설명합니다. 대부분의 상관은 &quot;인코더가 얼마나 좋은가&quot; 하나의 요인에서 나오고, 군집 구분은 나머지 18%에 있습니다. SAM·MiDaS 같은 약한 인코더를 빼면 군집 구조가 오히려 무너집니다(ARI 0.11).</li>
+<li><strong>해석:</strong> 라벨 넷 가운데 General과 OCR &amp; Chart만 상관 구조가 지지합니다. 논문이 이 라벨로 낸 범주 평균(표 3, 표 9, 모든 인코더 비교)은 Knowledge와 Vision-Centric 범주에서 &quot;같은 능력의 평균&quot;이 아니라 &quot;비슷한 종류의 문항 묶음&quot;입니다. 4개로 나눈 범주 평균 결론은 General과 OCR &amp; Chart에 대해서만 군집 근거가 있습니다.</li>
+</ul>
+<p><img src="figures/own_cluster_stability.png" alt="own_cluster_stability.png" /></p>
+<p class="cap">그래프: 왼쪽은 논문 그림 15 상관행렬을 라벨 순으로 다시 그린 것, 오른쪽은 표 12–15의 72개 모델 행을 재표본한 1,000회 부트스트랩의 공동 군집 빈도(우리 계산)입니다. 72행은 같은 인코더가 반복돼 독립이 아니라 낙관적입니다.</p>
+<h2>3. 인코더 비교 (표 14와 이웃 표)</h2>
+<p>모든 인코더는 같은 LLM·같은 데이터·같은 학습 한 번의 결과입니다(시드 변동 미보고). 이 절의 &quot;MDE 밖&quot;은 표본 오차만 본 것이고 학습 변동은 포함하지 않습니다.</p>
+<h3>3.1 언어 지도(9) 대 자기지도(DINOv2@336, MoCo 2, MAE, I-JEPA 5) (표 14, 동결, 1.2M)</h3>
+<table>
+<thead>
+<tr>
+<th>범주</th>
+<th>언어 지도 평균</th>
+<th>자기지도 평균</th>
+<th>차이</th>
+<th>범주 MDE</th>
+<th>정확 순열 p (단측, 최소 1/2002)</th>
+<th>언어 범위</th>
+<th>자기지도 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>General</td>
+<td>65.03</td>
+<td>52.65</td>
+<td>+12.38</td>
+<td>0.88</td>
+<td>0.0005</td>
+<td>62.1–66.9</td>
+<td>47.2–57.2</td>
+</tr>
+<tr>
+<td>Knowledge</td>
+<td>48.22</td>
+<td>45.99</td>
+<td>+2.23</td>
+<td>1.69</td>
+<td>0.0005</td>
+<td>46.6–49.8</td>
+<td>45.7–46.5</td>
+</tr>
+<tr>
+<td>OCR &amp; Chart</td>
+<td>39.82</td>
+<td>18.93</td>
+<td><strong>+20.88</strong></td>
+<td>1.33</td>
+<td>0.0005</td>
+<td>29.6–46.8</td>
+<td>18.6–19.4</td>
+</tr>
+<tr>
+<td>Vision-Centric</td>
+<td>48.94</td>
+<td>41.19</td>
+<td>+7.75</td>
+<td>3.05</td>
+<td>0.0005</td>
+<td>45.8–53.2</td>
+<td>36.5–45.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>16개 벤치마크 <strong>모두에서 언어 지도 평균이 높고</strong>(부호 검정 p ≈ 3e-5), 단일 벤치마크 MDE를 넘는 것이 <strong>13개</strong>, 언어 지도 최소가 자기지도 최대보다 높은 것이 13개입니다. 논문 문장(&quot;언어 지도가 모든 범주에서 앞서고 차트·OCR에서 특히 크다&quot;)은 <strong>확인</strong>됩니다. 가장 큰 차이는 OCRBench(+26.2), DocVQA(+21.7), ChartQA(+21.1)이고 가장 작은 것은 MMMU(+0.7), MathVista(+1.7), CV-Bench 3D(+2.8)입니다.</li>
+<li>Knowledge의 +2.2는 범주 MDE(1.7)를 약간 넘는 정도라 방향만 인용합니다.</li>
+<li><strong>교란:</strong> 언어 지도 9개는 해상도(224–1024), 구조(ViT, ConvNeXt), 크기, 사전학습 데이터가 제각각입니다. 이 비교는 &quot;언어 지도 목적함수 효과&quot;가 아니라 &quot;이 23개 모델 집합의 두 그룹 차이&quot;입니다(<code>prismatic_vlms/</code>가 같은 교란을 지적).</li>
+<li><strong>&quot;DINOv2가 일부 언어 지도 모델보다 비전 중심에서 낫다&quot;(§3.4, 표 2)는 표 14에서 확인되지 않습니다.</strong> DINOv2@336의 Vision-Centric 평균 45.06은 언어 지도 9개 모두보다 낮고(최저 DFN-CLIP L/224 45.77, 차이 0.7점은 범주 MDE 3.05 안) 0개를 이깁니다. 표 2는 DINOv2 ViT-L/14@518을 비전 중심 5위(언어 지도 5개보다 앞)로 넣었는데, 이 모델의 1.2M·동결 점수는 어느 부록 표에도 없습니다(표 12의 0M 행에만 있음. 표 12에서 비전 중심 평균은 41.7로 같은 표의 언어 지도 4개보다 높지만, 그 4개(DFN-CLIP 2개, ConvNeXt-L@1024, ConvNeXt-XXL)는 0M 설정에서 전체 평균이 36.8–41.8로 낮은 모델이라 학습이 덜 된 영향일 수 있습니다).</li>
+</ul>
+<h3>3.2 표 2 순위 재계산</h3>
+<p>표 14의 18행에서 범주별 순위를 다시 매기면, <em><em>언어 지도 9모델의 순위(DINOv2</em> 제외 상대 순위)는 5개 열 45칸이 모두 일치</em>*하고 자기지도 8모델은 40칸 중 38칸이 일치합니다(불일치 2칸은 Knowledge 열의 SD2.1과 MiDaS 순서 맞바뀜, 두 모델의 범주 평균이 거의 같음). 표 2는 표 14로 만든 것이 맞고, 표 14에 없는 DINOv2@518 행만 확인할 수 없습니다.</p>
+<h3>3.3 해상도 (발견 5)</h3>
+<ul>
+<li>표 14의 언어 지도 9개에서 입력 해상도와 범주 평균의 스피어만 순위상관: OCR &amp; Chart <strong>0.76</strong>(p=0.018), Vision-Centric 0.10(p=0.80), General −0.23, Knowledge 0.08. ConvNeXt 3개를 빼고 ViT 6개만 보면 OCR 0.97(p=0.001), Knowledge 0.88(p=0.02), Vision-Centric 0.62(p=0.19). 즉 <strong>&quot;고해상도가 OCR·차트를 크게 올린다&quot;는 지지되고, &quot;비전 중심 벤치마크도 크게 올린다&quot;는 이 표에서 지지되지 않습니다</strong>(표본 9개, 구조·크기가 함께 바뀌는 상관).</li>
+<li>해상도만 바꾼 유일한 쌍(OpenCLIP ConvNeXt-L, 토큰 576으로 보간)의 평균 점수 변화는 어댑터 데이터에 따라 <strong>부호가 뒤집힙니다</strong>: 0M <strong>−8.4</strong>(MMBench 57.6 → 14.6), 0.5M <strong>−7.7</strong>(59.7 → 12.9), 1.2M <strong>+1.8</strong>(OCR 범주 +7.2, 비전 중심 +1.2). 0M·0.5M 값에는 학습 실패에 가까운 값(MMB 12.9–14.6)이 있어 해상도 효과와 학습 불안정을 구분할 수 없습니다. DFN-CLIP L/224 → H/378(크기와 해상도 동시 변경)도 0M −2.0, 0.5M +5.0, 1.2M +5.2로 어댑터 조건에 따라 달라집니다.</li>
+</ul>
+<h3>3.4 어댑터 데이터 양, 1단계 대 2단계 (발견 3, 그림 5)</h3>
+<ul>
+<li>세 표(0M, 0.5M, 1.2M)에 모두 있는 16개 인코더의 평균 점수 변화: 0M → 0.5M <strong>+3.22</strong>(중앙값 +1.98, 16개 중 <strong>14개 상승</strong>, 부호 검정 p=0.004, 모델 간 표준편차 3.75), 0.5M → 1.2M <strong>+1.56</strong>(중앙값 +0.85, <strong>13개 상승</strong>, p=0.021). 평균의 방향은 확인됩니다.</li>
+<li><strong>효과가 인코더마다 크게 다릅니다.</strong> 기여는 일부 모델에 몰려 있습니다: DFN-CLIP H/378 0M→0.5M <strong>+13.8</strong>, DFN-CLIP L/224 +6.8, ConvNeXt-XXL +8.6. 반면 <strong>OpenAI CLIP ViT-L/14@336(Prismatic의 기준 인코더)은 +0.66</strong>(16개 벤치마크 중 7개만 상승, 평균 MDE 0.96 이내), SigLIP L/16은 −0.69, SAM은 −0.19입니다.</li>
+<li>따라서 &quot;연결기를 사전학습하지 않아도 성능이 같다&quot;(Prismatic의 주장)는 <strong>CLIP-336 + LLaVA 558K 정렬 설정에서는 Cambrian-1의 자료에서도 크게 반박되지 않습니다</strong>(+0.66은 표본 오차 수준). 반박되는 쪽은 &quot;어댑터 데이터를 늘려도 이득이 없다&quot;이고(CLIP-336 0.5M → 1.2M 평균 +1.46), 또 DFN·ConvNeXt처럼 1단계 없이는 학습이 잘 안 되는 인코더들입니다. 대조는 §8.</li>
+</ul>
+<h3>3.5 동결 해제 (발견 4, 그림 5, 17, 표 14 → 표 15, 13개 모델)</h3>
+<ul>
+<li>13개 모델의 평균 변화 <strong>+1.20</strong>(평균 MDE 0.96), <strong>11개 모델이 상승</strong>(부호 검정 p=0.023), 셀 208개 중 140개가 상승. 언어 지도 6개 +1.73, 자기지도 5개 +1.05.</li>
+<li>범주별(13모델): General <strong>+1.53</strong>(MDE 0.88, 11/13 모델 상승), OCR &amp; Chart <strong>+1.71</strong>(1.33, 8/13), Vision-Centric +1.49(3.05, 10/13), <strong>Knowledge +0.07</strong>(1.69, 7/13). 벤치마크별로는 SEED-I(+2.38, MDE 0.93, 11개 모델이 MDE 초과), ChartQA(+3.00, 평균 MDE 2.5, 5개가 MDE 초과), GQA(+1.24)가 크고, SQA-I는 −0.62(12개 중 9개 하락)입니다. 논문 서술(&quot;Knowledge는 거의 변화 없음&quot;)은 일치합니다.</li>
+<li>언어 지도 6개는 OCR &amp; Chart +3.81, 자기지도 5개는 OCR &amp; Chart <strong>−0.05</strong>, Vision-Centric +1.97(언어 지도 +1.38). 논문의 &quot;자기지도는 비전 중심에서 특히 이득, OCR에서는 계속 고전&quot;과 방향이 같습니다. 단 비전 중심 +1.97은 범주 MDE 3.05 안입니다.</li>
+<li><strong>&quot;언어 지도 모델은 항상 이득&quot;(발견 4)은 단일 모델 수준에서 완전하지 않습니다.</strong> DFN-CLIP L/224는 평균 −0.21(ChartQA 23.3 → 20.5)이고 MiDaS는 −0.87입니다. 표본 오차 안이지만 &quot;항상&quot;이라는 단언은 표본 한 번의 결과에는 과합니다.</li>
+<li>OpenAI CLIP-336 하나만 보면 평균 +2.41(ChartQA +9.8, OCRBench +9.3, MMVP −2.7, CV2D +5.5).</li>
+</ul>
+<h3>3.6 DINOv2 격차 줄이기 (발견 6, 그림 7, 표 14, 15, 16)</h3>
+<p>CLIP-336 평균 − DINOv2-336 평균(범주별, 점):</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>General</th>
+<th>Knowledge</th>
+<th>OCR</th>
+<th>Vision</th>
+<th>전체 평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.7M, 동결 (표 14)</td>
+<td>8.84</td>
+<td>2.11</td>
+<td>20.60</td>
+<td>3.01</td>
+<td>8.64</td>
+</tr>
+<tr>
+<td>0.7M, 해제 (표 15)</td>
+<td>6.72</td>
+<td>2.36</td>
+<td>26.78</td>
+<td>2.70</td>
+<td>9.64</td>
+</tr>
+<tr>
+<td>5M, 동결 (표 16)</td>
+<td>7.55</td>
+<td>4.16</td>
+<td>26.01</td>
+<td>4.26</td>
+<td>10.49</td>
+</tr>
+<tr>
+<td>5M, 해제 (표 16)</td>
+<td>5.01</td>
+<td>3.63</td>
+<td>32.34</td>
+<td><strong>−0.83</strong></td>
+<td>10.04</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 문장 &quot;5M에서 DINOv2가 0.7M CLIP을 여러 벤치마크에서 넘고, 지식과 비전 중심에서 5M CLIP과의 격차를 좁히거나 메운다&quot;를 점검하면: DINOv2 5M·해제는 0.7M·동결 CLIP을 16개 중 <strong>8개</strong>에서 앞서고(범주 평균 Knowledge 50.4 대 48.1, Vision 52.0 대 48.1, General 65.8 대 66.0, OCR 21.4 대 39.8), &quot;넘는다&quot;는 사실입니다. 다만 비교 대상인 CLIP이 7배 적은 데이터와 동결이라는 점이 다릅니다.</li>
+<li><strong>격차가 줄어든 곳은 General(8.8 → 5.0)과 Vision-Centric 해제 설정(3.0 → −0.8, 범주 MDE 3.05 안)뿐입니다.</strong> <strong>Knowledge 격차는 2.1에서 3.6–4.2로 오히려 벌어지고, OCR 격차는 20.6에서 32.3으로, 전체 평균 격차는 8.64에서 10.04로 벌어집니다</strong>(차이 +1.4, 평균 MDE 0.96). 같은 5M 안에서 CLIP도 향상되기 때문입니다. &quot;SSL이 충분한 데이터로 격차를 좁힌다&quot;(발견 6)는 General과 Vision-Centric(동결 해제 한정)에서만 맞고, 평균으로는 반대입니다.</li>
+</ul>
+<h2>4. 인코더 결합 (표 3, §3.5, 발견 7)</h2>
+<p>표 3은 인코더 출력을 576토큰으로 보간해 채널 방향으로 이은 7개 조합입니다. 단일 학습 한 번이고 &quot;평균 MDE 0.96점&quot;입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교 (한 가지만 다름)</th>
+<th>평균 차이</th>
+<th>상승/하락 벤치마크 (16개)</th>
+<th>MDE 밖</th>
+<th>General</th>
+<th>Knowledge</th>
+<th>OCR</th>
+<th>Vision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SigLIP+ConvNeXt → <strong>+DINOv2</strong></td>
+<td><strong>−0.01</strong></td>
+<td>7 / 9</td>
+<td>1</td>
+<td>0.0</td>
+<td>−0.05</td>
+<td>−1.02</td>
+<td>+1.03</td>
+</tr>
+<tr>
+<td>SigLIP+DINOv2 → <strong>+ConvNeXt</strong></td>
+<td><strong>+2.91</strong></td>
+<td>15 / 1</td>
+<td>8</td>
+<td>+2.19</td>
+<td>+0.62</td>
+<td>+4.74</td>
+<td>+4.08</td>
+</tr>
+<tr>
+<td>SigLIP+DINOv2+ConvNeXt → <strong>+CLIP</strong></td>
+<td>+0.22</td>
+<td>8 / 8</td>
+<td>0</td>
+<td>−0.49</td>
+<td>−0.13</td>
+<td>+1.23</td>
+<td>+0.29</td>
+</tr>
+<tr>
+<td>SigLIP+ConvNeXt → SigLIP 대신 CLIP</td>
+<td>−0.08</td>
+<td>8 / 8</td>
+<td>0</td>
+<td>−0.12</td>
+<td>−0.10</td>
+<td>−0.26</td>
+<td>+0.17</td>
+</tr>
+<tr>
+<td>SigLIP+DINOv2+ConvNeXt-L → DINOv2 대신 CLIP</td>
+<td>+0.75</td>
+<td>10 / 5</td>
+<td>3</td>
+<td>+0.84</td>
+<td>+0.12</td>
+<td>+1.82</td>
+<td>+0.22</td>
+</tr>
+<tr>
+<td>SigLIP+DINOv2 → 4개 모두</td>
+<td>+3.13</td>
+<td>13 / 3</td>
+<td>7</td>
+<td>+1.70</td>
+<td>+0.48</td>
+<td>+5.97</td>
+<td>+4.37</td>
+</tr>
+<tr>
+<td>(범주 MDE)</td>
+<td>0.96</td>
+<td></td>
+<td></td>
+<td>0.88</td>
+<td>1.69</td>
+<td>1.33</td>
+<td>3.05</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>ConvNeXt(고해상도 다단계 특징)를 더하는 것은 확실한 개선입니다</strong>(15/16 벤치마크 상승, OCR +4.7, Vision +4.1). 그러나 <strong>DINOv2를 더하는 효과는 통제된 비교(같은 ConvNeXt 위)에서 평균 −0.01</strong>이고, 비전 중심에서는 MMVP +2.67, RealWorldQA +0.78, CV-Bench 2D −3.09, CV-Bench 3D +3.75로 엇갈리며 OCR은 −1.02입니다. 논문 문장 &quot;비전 중심 과제에서 특히, DINOv2 같은 비언어 지도 모델을 더하면 성능이 오른다&quot;는 표 3의 통제 쌍에서 <strong>지지되지 않습니다.</strong> (DINOv2가 +ConvNeXt를 받은 쪽에서 개선되는 것처럼 보이는 것은 ConvNeXt 효과입니다.)</li>
+<li>4개 조합(54.74)은 표 14의 <strong>단일 SigLIP SO400M(53.91)보다 +0.83</strong>(평균 MDE 0.96 이내)이고, SigLIP+DINOv2 2개 조합(51.61)은 단일 SigLIP보다 <strong>−2.3 낮습니다.</strong> 단 표 3은 576토큰으로 보간한 융합이고 표 14의 단일 SigLIP은 원래 729토큰이라 토큰 수가 교란입니다. 단일 인코더 baseline을 같은 576토큰 구성으로 둔 행은 표에 없습니다.</li>
+<li>최종 모델이 DINOv2를 포함한 4개 인코더 구성(CLIP+SigLIP+DINOv2+ConvNeXt)을 고른 근거는 표 3에서 &quot;ConvNeXt가 도움&quot;과 &quot;4개를 모두 쓴 54.74가 최고&quot;뿐이고, DINOv2의 개별 기여는 이 표로는 확인되지 않습니다. (<code>prismatic_vlms/</code>에서는 DINOv2+SigLIP이 SigLIP보다 위치 지정에서 +11.6점 높았고 TextVQA −2.7이었습니다. 다른 벤치마크 구성에서의 결과라 직접 비교하지 않습니다.)</li>
+</ul>
+<p><img src="figures/own_ensemble_delta.png" alt="own_ensemble_delta.png" /></p>
+<p class="cap">그래프: 표 3에서 한 가지만 다른 쌍의 범주 평균 차이. 회색 띠는 범주 MDE(q=0.2)입니다. 우리가 그린 그래프이며 모두 학습 한 번의 결과입니다.</p>
+<h2>5. CV-Bench</h2>
+<h3>5.1 구성 (HF <code>test_2d.jsonl</code>, <code>test_3d.jsonl</code>로 재계산, <code>cvbench_results.json</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문 (표 1)</th>
+<th>HF 주석 재계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전체</td>
+<td>2,638</td>
+<td>2,638</td>
+</tr>
+<tr>
+<td>2D 공간 관계</td>
+<td>650 (ADE20K, COCO)</td>
+<td>650 (ADE20K 291 + COCO 359)</td>
+</tr>
+<tr>
+<td>2D 객체 수</td>
+<td>788 (ADE20K, COCO)</td>
+<td>788 (ADE20K 342 + COCO 446)</td>
+</tr>
+<tr>
+<td>3D 깊이 순서</td>
+<td>600 (Omni3D)</td>
+<td>600 (Hypersim, SUN RGB-D, nuScenes 각 200)</td>
+</tr>
+<tr>
+<td>3D 상대 거리</td>
+<td>600 (Omni3D)</td>
+<td>600 (각 200)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>모든 문항 수가 논문 표 1과 일치합니다.</strong> 2D는 1,438, 3D는 1,200이고 소스별로 ADE20K 633, COCO 805, Omni3D 1,200입니다. 공식 평가 코드가 쓰는 HF 데이터셋(<code>SaiCharithaAkula21/benchmark_ade_manual</code>, <code>benchmark_coco_filtered</code>)의 행 수도 633, 805로 같습니다 (<code>04</code> D7).</li>
+<li><strong>선택지 수:</strong> 공간 관계, 깊이, 상대 거리는 모두 2지선다(공간 관계는 left/right 383, above/below 267). 객체 수는 4지 493, 5지 156, 6지 139입니다.</li>
+<li><strong>우연 수준(선택지 수에서 계산):</strong> ADE20K 35.19%, COCO 34.77%, Omni3D 50.00%. 보고 지표 ½·((ADE + COCO)/2 + Omni3D)의 우연 수준은 **42.49%**입니다(2D 단독 34.98%, 3D 50%). 문항 전체를 풀링하면 41.80%입니다. 우연 수준이 선택지 수에 따라 문항마다 달라 &quot;50%&quot;로 읽으면 안 됩니다.</li>
+<li><strong>수작업 검수 비율은 계산할 수 없습니다.</strong> 부록 C는 accepted, modified, rejected 상태를 정의하지만 자동 생성된 후보 수와 수정·기각 수를 보고하지 않습니다. 2,638은 최종 수만입니다.</li>
+<li><strong>이미지 재사용:</strong> ADE20K와 COCO는 문항마다 다른 이미지(633, 805장)이지만 Omni3D 1,200문항은 이미지 674장(Hypersim 242, SUN RGB-D 149, nuScenes 283)에서 나옵니다. SUN RGB-D는 이미지당 평균 2.68문항입니다. 깊이 순서와 상대 거리가 같은 이미지를 공유해 3D 문항은 독립이 아닙니다(<code>eval_error_bars/</code>의 군집 보정 필요). 아래 신뢰구간은 군집을 무시한 낙관적 값입니다.</li>
+<li><strong>크기 주장:</strong> 2,638 / 765 = 3.45배(RealWorldQA), 2,638 / 300 = 8.79배(MMVP 문항 수). MMVP의 지표가 쌍 정확도라 유효 표본은 150쌍이므로 17.6배입니다.</li>
+<li><strong>점수 구간:</strong> 보고 지표의 95% 구간 반폭(군집 무시)은 정확도 0.6에서 약 ±1.9점이고, 두 모델의 차이를 가를 수 있는 MDE(q=0.2)는 <strong>2.46점</strong>입니다.</li>
+</ul>
+<h3>5.2 이미지 없는 단서: Count 문항의 선택지 구조</h3>
+<p>Count 788문항의 선택지는 답에서 ±1, ±2를 뺀 값으로 만든 구조이고, 답 위치가 정렬된 선택지의 정해진 순위에 몰립니다.</p>
+<table>
+<thead>
+<tr>
+<th>선택지 수</th>
+<th>문항</th>
+<th>정답이 정렬 순위 r번째</th>
+<th>비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td>493</td>
+<td>r=1 (두 번째로 작은 값) 463개</td>
+<td>93.9%</td>
+</tr>
+<tr>
+<td>5</td>
+<td>156</td>
+<td>r=2 (가운데) 146개</td>
+<td>93.6%</td>
+</tr>
+<tr>
+<td>6</td>
+<td>139</td>
+<td>r=3 119개</td>
+<td>85.6%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>가장 흔한 패턴은 정답 a에 대해 {a−1, a, a+1, a+2}(463개), {a−2, …, a+2}(146개), {a−3, …, a+2}(48개), {a−4, a−2, a−1, a, a+1, a+2}(31개)로, 상위 네 패턴이 문항의 87.3%입니다. 정답 값 1이 59.1%입니다(0이 정답인 문항 1개).</li>
+<li><strong>이미지 없이 선택지 값만 보고 정렬 순위 규칙(선택지 4, 5, 6개일 때 각각 두 번째, 가운데, 네 번째로 작은 값을 고름)을 적용하면 Count의 92.4%를 맞춥니다.</strong> 단 이 규칙의 세 숫자는 이 벤치마크에서 맞춘 표본 내 규칙입니다. 매개변수 없는 규칙(선택지 값의 medoid, 동점은 무작위)은 57.1%입니다. 선택지 생성 규칙을 모르는 모델이 이 단서를 얼마나 쓰는지는 이 분석이 보지 않았습니다(모델 출력이 없음).</li>
+<li><strong>나머지 과제에는 이런 단서가 없습니다.</strong> 공간 관계(left/right 52.2%, above/below 53.9%의 다수결), 깊이, 상대 거리는 정답 글자가 반반(깊이 300/300, 상대 거리 303/297)이고 &quot;정답이 먼저 나온 객체&quot;도 50.0%와 50.5%라 텍스트만으로는 우연 수준입니다.</li>
+<li>Count 외 과제를 50%로 두고 합성한 <strong>이미지 없는 규칙의 CV-Bench 2D = 72.9%</strong>(ADE20K 70.2, COCO 75.6), 종합 지표 **61.5%**입니다(매개변수 없는 규칙이면 2D 53.9, 종합 51.9). 보고된 모델 점수를 이 기준과 놓으면: 표 3의 동결 모델 7개의 CV-Bench 2D는 55.5–58.8, 표 14의 18개 단일 인코더는 37.7–59.6이고, <strong>최종 Cambrian-1 8B/13B/34B의 2D는 72.3/72.5/74.0으로 이 규칙의 72.9와 같은 수준입니다</strong>(그림 <code>own_cvbench_no_image.png</code>).</li>
+<li><strong>해석과 한계:</strong> 위 비교는 &quot;2D 종합 점수가 Count의 단서와 공간 관계의 실력으로 합성될 수 있다&quot;는 것을 보일 뿐, 어떤 모델이 실제로 단서를 쓴다는 증거가 아닙니다. 논문이 CV-Bench를 과제별로 나눠 보고하지 않아 확인할 수 없습니다. 하위 과제 점수(Count, 공간 관계 따로)를 보고하거나, 선택지를 무작위 간격으로 만든 변형을 쓰면 가를 수 있습니다. 논문의 첫 비판(&quot;이미지 없이도 풀린다&quot;)이 CV-Bench 자신의 Count 과제에도 맞는 형태입니다.</li>
+<li>한 가지 더: 공식 평가 코드의 정답 추출은 응답의 <strong>첫 글자</strong>만 보는 규칙(<code>extract_mcq_answer</code>, 8개 벤치마크 공통)이라, 모델이 선택지 글자 대신 단어(예: &quot;bookcase&quot;)로 답하면 첫 글자 'b'가 선택지 B로 채점되는 우연한 일치가 생깁니다 (<code>04</code> D6).</li>
+</ul>
+<p><img src="figures/own_cvbench_no_image.png" alt="own_cvbench_no_image.png" /></p>
+<p class="cap">그래프: CV-Bench 2D의 우연 수준, 이미지 없는 규칙(우리 계산), 보고된 모델 점수 범위. 규칙의 세 숫자는 이 벤치마크에서 맞춘 표본 내 값입니다.</p>
+<h2>6. SVA</h2>
+<h3>6.1 식과 산술 (<code>sva_toy.py</code>, <code>sva_params_results.json</code>)</h3>
+<ul>
+<li><strong>식 (1)의 구현 동등성.</strong> 질의 (i, j)가 모든 인코더 특징 맵의 m_k×m_k 부분 영역만 본다는 정의를, 재배열(<code>view/permute</code>)한 국소 어텐션과 전체 키에 마스크를 씌운 어텐션이 <strong>수치적으로 같음</strong>을 작은 크기(L=4, C=32, 4헤드, m=[1, 1, 1, 4])에서 확인했습니다(최대 절대 차이 9e-8, float32). 공식 코드의 <code>rearrange_vision_tower_features_*</code>가 이 재배열입니다.</li>
+<li><strong>키 수.</strong> L=24, m=[1, 1, 1, 4](CLIP·SigLIP·DINOv2 각 576토큰, ConvNeXt 9,216토큰)에서 질의당 키는 Σ m_k² = <strong>19개</strong>이고, 공간 제약 없이 모든 키를 보는 일반 교차 어텐션은 10,944개입니다. 질의-키 쌍은 10,944 대 6,303,744로 <strong>576배(= L²) 적습니다.</strong></li>
+<li><strong>토큰 수.</strong> 격자 24×24 = 576토큰이고, 줄바꿈 토큰 24개를 더해 LLM 입력 위치는 600입니다(공식 코드). LLaVA-NeXT의 2,880개 대비 576토큰은 5.0배 줄어듭니다. 논문의 &quot;1/5&quot;와 일치합니다.</li>
+<li><strong>파라미터 수(공식 코드 구조, 스크립트 설정: C=1024, 인코더 4개, 헤드 16, D=3, G=1).</strong> 한 층(<code>VisionCrossAttentionLayer</code>)의 파라미터는 연결기(질의 차원 C)에서 15,765,504, LLM 층 안(질의 차원 4096)에서 22,056,960입니다. 일반식은 연결기 층 = 15C² + 36C, LLM 층 = 13C² + 2qC + 36C(q는 LLM 은닉 차원). <strong>식 (1)만 읽으면 필요한 W^Q, W_k^K, W_k^V는 (1+2N)C² = 9,437,184</strong>이고 코드 층은 이의 <strong>1.67배</strong>입니다(전역 문맥 투영, 입력·출력 투영, 출력 MLP, LayerNorm, 위치 임베딩 등, <code>04</code> D5).</li>
+<li><strong>SVA 총 파라미터(우리 산술, 논문은 보고하지 않음).</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>연결기(D=3)</th>
+<th>LLM 안 교차 어텐션</th>
+<th>인코더별 투영 MLP</th>
+<th>최종 MLP</th>
+<th>합계</th>
+<th>LLM 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B (층 10개, stride 3)</td>
+<td>47.3M</td>
+<td>220.6M</td>
+<td>13.9M</td>
+<td>21.0M</td>
+<td><strong>302.8M</strong></td>
+<td>3.8%</td>
+</tr>
+<tr>
+<td>13B (층 10개, stride 4)</td>
+<td>47.3M</td>
+<td>241.5M</td>
+<td>13.9M</td>
+<td>31.5M</td>
+<td><strong>334.2M</strong></td>
+<td>2.6%</td>
+</tr>
+<tr>
+<td>34B (층 9개, stride 7)</td>
+<td>47.3M</td>
+<td>255.1M</td>
+<td>13.9M</td>
+<td>58.7M</td>
+<td><strong>375.1M</strong></td>
+<td>1.1%</td>
+</tr>
+</tbody>
+</table>
+<p>파라미터 수식은 같은 구조를 직접 짠 <code>torch.nn.Module</code>(작은 크기 3종)의 실제 개수와 정확히 일치함을 확인했습니다. 인코더 은닉 차원(1152, 1024, 1536, 5760)은 코드와 HF <code>config.json</code>에서 읽었고 모델 가중치는 받지 않았습니다.</p>
+<h3>6.2 절제 차이는 표본 변동보다 큰가 (표 4–6, 범주 평균, MDE q=0.2)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>General (MDE 0.88)</th>
+<th>Knowledge (1.69)</th>
+<th>OCR (1.33)</th>
+<th>Vision (3.05)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SVA − Concat (표 4)</td>
+<td><strong>+1.3</strong></td>
+<td>+0.8</td>
+<td><strong>+5.4</strong></td>
+<td>+0.6</td>
+<td>2개 범주만 MDE 밖</td>
+</tr>
+<tr>
+<td>SVA − SVA-no-multi-agg (표 4)</td>
+<td>+0.5</td>
+<td>+0.2</td>
+<td>+0.3</td>
+<td>+0.6</td>
+<td><strong>모두 MDE 안</strong></td>
+</tr>
+<tr>
+<td>SVA-no-multi-agg − Concat (표 4)</td>
+<td>+0.8</td>
+<td>+0.6</td>
+<td><strong>+5.1</strong></td>
+<td>0.0</td>
+<td>OCR만</td>
+</tr>
+<tr>
+<td>SVA − Resampler (표 4)</td>
+<td><strong>+5.4</strong></td>
+<td><strong>+3.2</strong></td>
+<td><strong>+28.4</strong></td>
+<td><strong>+10.6</strong></td>
+<td>모두 MDE 밖</td>
+</tr>
+<tr>
+<td>SVA − Interpolate+MLP (표 5, 36토큰)</td>
+<td><strong>+2.1</strong></td>
+<td>+0.7</td>
+<td><strong>+3.3</strong></td>
+<td><strong>+3.2</strong></td>
+<td>Knowledge만 안</td>
+</tr>
+<tr>
+<td>SVA − C-Abstractor (표 5)</td>
+<td><strong>+1.1</strong></td>
+<td>+1.7 (경계)</td>
+<td><strong>+5.3</strong></td>
+<td>+2.6</td>
+<td>General, OCR</td>
+</tr>
+<tr>
+<td>SVA − LDPv2 (표 5)</td>
+<td><strong>+3.0</strong></td>
+<td>+0.6</td>
+<td><strong>+2.7</strong></td>
+<td><strong>+3.0</strong> (경계)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 6(OCR &amp; Chart만): D 2→3→4가 52.1 → 52.4 → 52.8(+0.7), G 1→2→3이 52.4 → 52.6 → 53.1(+0.7), 다층 집계 없음→있음 52.4 → 53.3(<strong>+0.9</strong>). OCR 범주 MDE는 1.33이라 <strong>세 절제 모두 표본 오차 안</strong>입니다. 방향이 단조라는 정도입니다.</li>
+<li>결론: SVA의 이득이 표본 오차 밖으로 확인되는 것은 <strong>Resampler 대비(큼), Concat 대비 General·OCR, 36토큰 압축에서 Interpolate·C-Abstractor·LDPv2 대비 OCR·General</strong>입니다. <strong>다층 집계(multi-agg)와 D, G 하이퍼파라미터의 이득(발견 8의 &quot;LLM과 깊은 상호작용&quot;)은 표본 오차 안</strong>이라 단일 학습 한 번으로는 확인되지 않습니다. 표 4의 &quot;SVA가 모든 범주에서 일관되게 앞선다&quot;(캡션)는 점 추정이 모두 양수라는 뜻이고 통계적으로는 위와 같습니다. 학습 실행 간 변동을 더하면 이 판정은 더 보수적이어야 합니다.</li>
+</ul>
+<h2>7. 데이터 큐레이션 (표 7, 8, 19, 20)</h2>
+<ul>
+<li><strong>표 7·19 데이터 균형(CLIP-336, 737K 아닌 별도 혼합).</strong> 평균(16개 벤치마크)은 t=150k 53.74, 250k 54.31, 350k 54.27, 450k 54.15입니다. 150k → 250k <strong>+0.57</strong>(평균 MDE 0.96 이내, 동점 제외 14개 중 12개 상승이지만 단일 벤치마크 MDE를 넘는 것은 0개), 250k → 350k −0.04, 350k → 450k −0.12. <strong>&quot;250k–350k에서 elbow&quot;는 표본 오차 안의 차이</strong>입니다(250k가 가장 높은 평균이지만 350k와 0.04점 차이).</li>
+<li><strong>표 8.</strong> LLaVA-665K 40.7 → Cambrian-7M 55.9는 +15.2(OCR +26.5, Vision +22.1)로 압도적입니다. 10M → 7M은 평균 +1.1(MDE 0.96을 약간 넘음, General +0.9, Knowledge +1.0, OCR 0.0, Vision +2.7로 범주별로는 모두 MDE 안). 큐레이션 이득은 평균 지표에서만 경계선입니다.</li>
+<li><strong>표 20(데이터 비율, 1.35M 고정).</strong> exp-5 48.96 대 exp-3 48.28(+0.68, MDE 이내). &quot;exp-5가 최적&quot;은 표본 오차 안의 차이입니다. 비율 5개 사이의 최대 차이가 1.5점입니다.</li>
+</ul>
+<h2>8. Prismatic VLMs와 대조</h2>
+<p>같은 질문을 다룬 두 설계 비교 논문입니다. Cambrian-1 §3.3이 Prismatic을 이름으로 지목해 반박합니다. 아래는 두 분석(<code>prismatic_vlms/</code>와 이 분석)의 표 값에서 만든 대조입니다.</p>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>Prismatic (ICML 2024) 결론과 설정</th>
+<th>Cambrian-1 (NeurIPS 2024) 결론과 설정</th>
+<th>같은가</th>
+<th>설정 차이로 설명되나</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시각 인코더 미동결</td>
+<td><strong>크게 나쁨</strong>: 평균 z −1.15, 23개 벤치마크 중 20개 하락, 위치 지정 −11 – −41점. 단일 lr 2e-5로 전 파라미터 학습(공식 코드 <code>strategies/fsdp.py</code>의 AdamW 한 그룹, 미동결 비전 백본도 같은 lr, 정적 확인), weight decay 0.1, 배치 128, 1 epoch, LLaVA 558K 정렬</td>
+<td><strong>대체로 이득</strong>: 13모델 평균 +1.20(MDE 0.96), 11개 상승. CLIP-336 +2.41. 시각 lr 1e-5(LM 2e-5의 절반), weight decay 0, 배치 512, 정렬 1.2M</td>
+<td><strong>다름</strong></td>
+<td>부분. 공통 벤치마크 GQA에서 Prismatic −2.5(−2.9)/Cambrian +1.46(CLIP-336)로 부호가 반대이고 둘 다 MDE(1.12)보다 큽니다. 시각 lr이 LM의 절반인 점, weight decay, 정렬 데이터 양, 배치 크기가 다르고, Prismatic의 큰 낙폭은 Cambrian이 재지 않는 위치 지정 과제에 몰려 있습니다. lr 비를 분리한 실험은 어느 쪽에도 없어 원인은 미확정입니다. OpenVLA(로봇)는 Cambrian 쪽과 같은 결론(미동결 필수)</td>
+</tr>
+<tr>
+<td>정렬(연결기 사전학습) 단계</td>
+<td><strong>필요 없음</strong>: 단일 단계가 평균 z +0.15(다단계 대비), 계산 20–25% 절감</td>
+<td><strong>필요함</strong>: 어댑터 데이터 0 → 0.5M → 1.2M에서 점수 상승, 평균 +3.22/+1.56</td>
+<td><strong>부분적으로 다름</strong></td>
+<td>CLIP-336 + LLaVA 558K 정렬(두 논문이 겹치는 설정)에서 Cambrian의 0M → 0.5M은 <strong>+0.66</strong>(16개 중 7개 상승, MDE 이내)로 Prismatic의 &quot;차이 작음&quot;과 맞습니다. Cambrian의 큰 이득은 DFN·ConvNeXt 같은 인코더와 1.2M으로 늘린 정렬에서 나옵니다. 두 논문의 쟁점이 달랐습니다(생략 가능성 대 데이터 양)</td>
+</tr>
+<tr>
+<td>언어 지도 대 자기지도 인코더</td>
+<td>CLIP·SigLIP &gt; IN1K·DINOv2(224px, 평균 z +1.64)</td>
+<td>언어 지도 &gt; 자기지도 전 범주(16/16, OCR +20.9, General +12.4)</td>
+<td><strong>같음</strong></td>
+<td>두 논문 모두 인코더·해상도·사전학습 데이터가 교란된 비교입니다</td>
+</tr>
+<tr>
+<td>DINOv2 추가(융합)</td>
+<td>DINOv2+SigLIP이 SigLIP보다 낫다(평균 z +0.46, 위치 지정 +11.6점, TextVQA −2.7). DINOv2+CLIP은 아님</td>
+<td>통제 쌍 SigLIP+ConvNeXt → +DINOv2에서 평균 −0.01(비전 중심 +1.03, OCR −1.02)</td>
+<td><strong>약하게 다름</strong></td>
+<td>평가 묶음이 다릅니다(위치 지정 대 OCR·지식). 두 논문 모두 융합 프로젝터 설계가 다르고(Prismatic 코드는 3층 MLP로 용량이 섞임) Cambrian은 576토큰 보간 결합. OpenVLA의 DINOv2 추가 효과는 +5.0%p, p=0.52로 약함</td>
+</tr>
+<tr>
+<td>해상도</td>
+<td>224 → 336/384가 평균 z +0.41, 17/24칸 MDE 밖</td>
+<td>해상도 상관은 OCR에 한정(ρ 0.76), 비전 중심은 0.10</td>
+<td><strong>부분</strong></td>
+<td>평가 묶음 차이</td>
+</tr>
+<tr>
+<td>평가 묶음</td>
+<td>VQAv2, GQA, VizWiz, TextVQA(OCR 없음), RefCOCO류, OCID-Ref, VSR, POPE, TallyQA, AI2D: 12개, 위치 지정과 도전 집합 중심</td>
+<td>MMBench·SEED·GQA·ScienceQA·MMMU·MathVista·AI2D·ChartQA·OCRBench·TextVQA(OCR 토큰 포함)·DocVQA·MMVP·RealWorldQA·CV-Bench: 16개 열, OCR·지식·비전 중심</td>
+<td>다름</td>
+<td>공통은 GQA, TextVQA(설정 다름), AI2D뿐</td>
+</tr>
+<tr>
+<td>채점</td>
+<td>닫힌 집합은 첫 토큰 확률 argmax, 생성은 greedy</td>
+<td>생성 후 첫 글자 추출 규칙(8개 벤치마크), 일부는 정규화·완화 정확도</td>
+<td>다름</td>
+<td>점수 수준을 직접 비교할 수 없음</td>
+</tr>
+<tr>
+<td>통계</td>
+<td>12개 벤치마크 z 평균과 p 값(재현 못 함), 모두 단일 실행</td>
+<td>점수 표와 범주 평균, 통계 없음, 단일 실행</td>
+<td></td>
+<td>둘 다 학습 변동 미보고. Prismatic은 공식 대 재현 LLaVA 격차(평균 z ±0.17)로 변동 상한을 짐작할 수 있음</td>
+</tr>
+<tr>
+<td>벤치마크 타당도</td>
+<td>VSR가 퇴화(고유 모델 48개 중 16개가 항상-True 정확도)</td>
+<td>이미지 없음 비교, 라벨 군집, CV-Bench Count 단서</td>
+<td>같은 문제의 다른 얼굴</td>
+<td>둘 다 &quot;점수 평균이 능력 평균이 아닐 수 있다&quot;</td>
+</tr>
+</tbody>
+</table>
+<p><strong>종합.</strong> 두 논문의 결론이 정면으로 갈리는 곳은 <strong>동결 해제</strong> 하나이고, 이것은 설정 차이(시각 lr, 정렬 데이터, 배치, 평가 벤치마크)로 부분 설명될 뿐 확정되지 않았습니다. 정렬 단계는 겹치는 설정에서는 일치하고 쟁점이 다릅니다. 인코더 선택 결론은 일치합니다. VLA 백본을 고르는 근거로 두 논문을 함께 쓰려면 동결 여부는 &quot;VLM 벤치마크에서는 결과가 갈림, VLA는 별도 검증&quot;으로 읽어야 합니다.</p>
+<h2>9. 최종 모델 비교 (표 9)</h2>
+<ul>
+<li>9개 모델의 범주 평균이 표 값에서 0.06점 안에서 다시 나옵니다(§0).</li>
+<li>Cambrian-1 대 같은 LLM·크기의 LLaVA-NeXT(점 차이, 16개 벤치마크 중 상승 수 / 단일 벤치마크 MDE 밖 수): 8B <strong>14 / 12</strong>, 13B <strong>15 / 11</strong>, 34B <strong>13 / 12</strong>. 8B에서 MME-P −56.6(/20 환산 −2.8)과 GQA −0.6, 13B에서 GQA −1.1, 34B에서 DocVQA −2.6, GQA −1.3, SEED-I −0.6이 뒤집힙니다. 범주 평균 차이: OCR &amp; Chart +7.4/+8.4/+4.2, Vision-Centric +8.4/+6.3/+4.5, General +0.6/+3.8/+0.8, Knowledge +5.7/+6.5/+4.5.</li>
+<li>이 비교는 시각 토큰 수(576 대 2,880), 데이터(Cambrian-7M 대 LLaVA-NeXT의 약 1M 이하), 인코더(4개 대 1개)가 모두 다른 시스템 비교입니다. SVA의 순효과가 아니고 SVA 절제는 §6의 범주 MDE 안입니다.</li>
+<li><strong>표 24(퍼지 대 GPT-3.5 채점)</strong>: 8B 행에서 두 채점의 차이가 최대 +5.1점(AI2D), 10개 벤치마크 중 6개가 |Δ| &gt; 2점입니다. 채점 방식의 차이가 설계 효과(표 6의 0.3–0.9점)보다 큽니다. &quot;퍼지 매칭이 신뢰할 만하다&quot;는 이 표로는 약하게만 지지됩니다. 13B 행은 §0과 같이 복사로 보여 쓰지 않습니다.</li>
+</ul>
+<h2>10. 주장 판정</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문 주장 (위치)</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>SQA-I, MMMU, MathVista, AI2D는 시각 입력 유무 차이가 5% 미만 (§3.1, 그림 3)</td>
+<td><strong>확인.</strong> 차이 0.2/2.1/3.1/4.7(23개 평균), 단 좋은 인코더 하나에서는 SQA-I +5.1, MMMU +3.5, MathVista +4.4, AI2D +8.6 (<code>03</code> §1.2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>TextVQA와 GQA는 우연 대비 약 40% 양의 차이로 언어 편향 (§3.1)</td>
+<td>수치 확인(40.5, 37.5). 단 우연 수준이 0인 개방형 지표라 정보는 약함 (§1.3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>MMVP와 MME는 이미지 없음이 우연보다 현저히 나쁘다 (§3.1)</td>
+<td>산술은 맞으나 <strong>해석 부적절.</strong> MMVP 0은 쌍 지표의 필연, MME는 우연 37.5로 보정하면 −3.6 (§1.3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>벤치마크가 General, Knowledge, OCR &amp; Chart, Vision-Centric 네 군집으로 나뉜다 (§3.1, 그림 3, 15)</td>
+<td><strong>부분.</strong> General과 OCR &amp; Chart만 안정, Knowledge는 군집 아님, Vision은 불안정 (§2.2)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>언어 지도 모델이 모든 범주에서 자기지도 모델보다 낫다 (§3.4)</td>
+<td><strong>확인</strong> (16/16, 13/16이 MDE 밖). 교란 있음 (§3.1)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>DINOv2가 비전 중심에서 일부 언어 지도 모델보다 낫다 (§3.4, 표 2)</td>
+<td>표 14에서 <strong>확인되지 않음</strong>(0/9). 표 2의 DINOv2@518 행은 검증 불가 (§3.1)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>고해상도가 차트와 비전 중심 벤치마크를 크게 올린다, ConvNet이 적합 (발견 5)</td>
+<td>OCR <strong>지지</strong>(ρ 0.76), 비전 중심 <strong>지지되지 않음</strong>(ρ 0.10). 단일 요인 쌍은 어댑터 조건에 따라 부호 반전 (§3.3)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>2단계 학습이 유익하고 어댑터 데이터가 많을수록 좋다 (발견 3)</td>
+<td><strong>평균은 확인</strong>(14/16, 13/16 상승). 인코더별로 이질적이고 CLIP-336은 +0.66(MDE 이내) (§3.4)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>시각 인코더 동결 해제가 널리 유익하고 언어 지도는 항상, SSL은 비전 중심에서 특히 (발견 4)</td>
+<td><strong>대체로 확인</strong>(11/13, +1.20), Knowledge ≈ 0 일치. &quot;항상&quot;과 비전 중심 특히는 표본 오차 안 (§3.5)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>SSL 격차가 데이터와 튜닝으로 좁혀진다 (발견 6, 그림 7)</td>
+<td><strong>부분.</strong> General과 Vision(해제)에서만. Knowledge와 OCR, 전체 평균 격차는 벌어짐 (§3.6)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>여러 인코더 결합이 성능을 올리고 특히 비전 중심에서 (발견 7, 표 3)</td>
+<td>ConvNeXt 추가는 <strong>확인</strong>(+2.91). <strong>DINOv2 추가는 통제 쌍에서 −0.01.</strong> 4개 조합 대 단일 SigLIP +0.83(MDE 이내, 토큰 수 교란) (§4)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>SVA가 Concat과 Resampler를 모든 범주에서 앞선다 (표 4)</td>
+<td>Resampler 대비 확인. <strong>Concat 대비는 General과 OCR만 MDE 밖</strong> (§6.2)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>다층 집계와 D, G를 키우면 OCR &amp; Chart가 오른다 (표 6, 발견 8)</td>
+<td>방향 단조, 크기(+0.7–0.9)는 범주 MDE(1.33) 안. <strong>확인 못 함</strong> (§6.2)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>SVA가 36토큰 압축에서 C-Abstractor, LDPv2, Interpolate보다 낫다 (표 5)</td>
+<td>OCR과 General은 확인, Knowledge는 MDE 안 (§6.2)</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>데이터 균형 t는 250k–350k가 최적 (표 7, elbow)</td>
+<td>차이 ≤ 0.57, 평균 MDE 이내. <strong>확인 못 함</strong> (§7)</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>큐레이션한 Cambrian-7M이 10M보다 낫다 (표 8)</td>
+<td>평균 +1.1(MDE 0.96을 약간 넘음), 범주별로는 MDE 안 (§7)</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>Cambrian-1이 LLaVA-NeXT, Mini-Gemini-HD보다 OCR과 비전 중심에서 앞선다 (표 9)</td>
+<td><strong>확인</strong>(16개 중 11–12개가 MDE 밖). 시스템 비교라 SVA 효과로 돌릴 수 없음 (§9)</td>
+</tr>
+<tr>
+<td>C18</td>
+<td>CV-Bench 2,638문항 구성 (표 1)</td>
+<td><strong>재계산 일치</strong>(650/788/600/600) (§5.1)</td>
+</tr>
+<tr>
+<td>C19</td>
+<td>CV-Bench는 수작업 검수로 정확도와 신뢰성을 높였다 (§3.2, 부록 C)</td>
+<td>검수 비율 미보고(검증 불가). Count 선택지 구조가 92%의 단서를 줌 (§5.2)</td>
+</tr>
+<tr>
+<td>C20</td>
+<td>퍼지 매칭이 신뢰할 만하다 (G.2, 표 24)</td>
+<td><strong>약함.</strong> 채점 차이 최대 5.1점, 13B 행 복사 (§9)</td>
+</tr>
+<tr>
+<td>C21</td>
+<td>이미지 겹침은 테스트 오염이 아니다 (E.6, 표 21)</td>
+<td>이미지 겹침 수치는 표 값. 질문 수준 겹침은 미확인 (§1.4)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조</h1>
+<p><strong>대상:</strong> <code>cambrian-mllm/cambrian</code> 커밋 <code>539ffc3254bba004e5d012b65c0ad6cb308897c5</code>(2024-10-30 병합, Apache-2.0). <code>repo/cambrian/</code>에 얕게 복제(작업 트리 4.9 MB)해 <strong>정적으로만 읽었고 실행하지 않았습니다.</strong> 모델 가중치는 받지 않았고 HF <code>config.json</code> 세 개(각 약 1 KB)와 CV-Bench 질문·답 주석 jsonl 두 개(합 1.9 MB)만 받았습니다. 논문 판본은 arXiv v2입니다.</p>
+<p><strong>저장소 구성.</strong> <code>cambrian/model/</code>(모델: <code>cambrian_arch.py</code> 653줄, <code>vision_sampler.py</code>(SVA), <code>multimodal_encoder/</code> 인코더 관련 파이썬 파일 22개, <code>multimodal_projector/</code>), <code>cambrian/train/</code>(TPU TorchXLA 학습 <code>train_tpu.py</code>, <code>train_fsdp.py</code>, 트레이너), <code>scripts/cambrian/</code>(최종 모델 6개: 8B/13B/34B 연결기 사전학습과 지시 튜닝), <code>eval/</code>(26개 벤치마크 평가·채점 스크립트, 2024-09-09 공개), <code>dataengine/</code>(Wikipedia 데이터 엔진), <code>docs/TPUs_Torch_XLA.md</code>. 학습은 TPU 전제이고 README는 &quot;GPU training code will be released soon&quot;이라고 씁니다.</p>
+<h2>1. 일치하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (1)의 단일 softmax (모든 인코더 키를 이어 한 번에)</td>
+<td>식 (1)</td>
+<td><code>VisionCrossAttentionLayer</code>(<code>layer_type=&quot;joint&quot;</code> 기본값, <code>vision_sampler.py</code> 248, 408행)의 <code>MultiKVCrossAttention</code>이 인코더별 K, V를 이어 붙여 한 번에 SDPA</td>
+<td>일치. 인코더별 어텐션 후 학습 가중치로 섞는 <code>VisionAggregationLayer</code>(330행)는 코드에 있으나 기본값이 아니고 최종 모델은 <code>joint</code>를 씁니다</td>
+</tr>
+<tr>
+<td>질의 (i, j)가 부분 영역만 본다</td>
+<td>§4</td>
+<td><code>rearrange_vision_tower_features_*</code>(<code>cambrian_arch.py</code>)가 특징 맵을 (L, m, L, m, C)로 보고 (L², m², C)로 재배열해 질의마다 m²개 키만 줌. <code>sva_toy.py</code>에서 이 재배열이 식의 마스크 어텐션과 수치적으로 같음을 확인</td>
+<td>일치 (<code>03</code> §6.1)</td>
+</tr>
+<tr>
+<td>질의 격자 L=24 → 576토큰, ConvNeXt m=4</td>
+<td>부록 F</td>
+<td>스크립트 <code>query_num_list '[576]'</code>, <code>vision_tower_aux_token_len_list '[576,576,576,9216]'</code> (9216 = 96²)</td>
+<td>일치. LLM 입력 위치는 줄바꿈 토큰 24개가 더해져 600</td>
+</tr>
+<tr>
+<td>위치 인코딩 학습 가능, m_k&gt;1일 때만</td>
+<td>부록 F</td>
+<td><code>pos_embed_i = nn.Parameter(randn(kv_size², hidden))</code>, <code>kv_size&gt;1</code>일 때 (<code>vision_sampler.py</code>의 <code>pos_embed_{i}</code>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>ConvNeXt 다단계 특징 연결</td>
+<td>부록 F</td>
+<td><code>clip_convnext_encoder.py</code> 70–77행: 4개 stage 은닉 합 <code>192+384+768+1536</code>(L), <code>384+768+1536+3072</code>(XXL)=5,760</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D=3, G=1</td>
+<td>§4, 부록 F</td>
+<td>스크립트 <code>connector_depth 3</code>, <code>num_query_group 1</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>인코더 목록</td>
+<td>표 10</td>
+<td><code>multimodal_encoder/</code>에 OpenAI CLIP, DFN, EVA, SigLIP, OpenCLIP ConvNeXt, DINOv2, MoCo, MAE, I-JEPA, SAM, MiDaS, Stable Diffusion, 지도 ViT 래퍼가 있음</td>
+<td>일치(래퍼 존재만 확인, 가중치 미확인)</td>
+</tr>
+<tr>
+<td>2단계 학습, 2.5M 어댑터</td>
+<td>§6, 부록 F</td>
+<td>사전학습 스크립트 <code>alignment_2.5m.jsonl</code>, 지시 튜닝 <code>Cambrian7M_withsystemprompt.jsonl</code>, <code>--pretrain_mm_mlp_adapter</code> 연결</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>시각 토큰 수 576</td>
+<td>표 9</td>
+<td>위와 같음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>MME 점수 정의</td>
+<td>§3.1</td>
+<td><code>mme_test.py</code>: 범주 점수 = 100·(정확도 + acc+), Perception 10개 합(2,000 만점). acc+는 <code>idx%2</code> 홀짝으로 같은 이미지 질문 쌍을 짝지음</td>
+<td>표준 정의와 같음(acc+를 <code>idx % 2</code> 홀짝으로 계산하므로 결과 파일이 질문 쌍 순서로 정렬돼 있어야 함)</td>
+</tr>
+<tr>
+<td>MMVP 쌍 지표</td>
+<td>§3.1</td>
+<td><code>mmvp_test.py</code>: 인접 두 문항을 둘 다 맞아야 정답(쌍 정확도)</td>
+<td>일치 (<code>03</code> §1.3의 MMVP 0점 해석 근거)</td>
+</tr>
+<tr>
+<td>MMBench 원형 평가</td>
+<td>-</td>
+<td><code>tabulate.py</code>가 <code>100x_circular_accuracy</code></td>
+<td>MMB 우연 수준 2.6의 근거</td>
+</tr>
+<tr>
+<td>CV-Bench 지표</td>
+<td>부록 C</td>
+<td>HF README의 합성식 ½·((ADE+COCO)/2 + Omni3D). 평가 코드는 ADE, COCO, Omni를 따로 <code>100x_accuracy</code>로 기록하고(<code>tabulate.py</code>) 합성은 하지 않음</td>
+<td>식 일치, 합성은 사용자 몫</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 D1–D10</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>코드·공개 자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>DINOv2는 <strong>ViT-L/14@518</strong> (표 10, 표 23 각주, §6)</td>
+<td>스크립트 세 개와 HF <code>config.json</code>의 <code>mm_vision_tower_aux_list</code>가 모두 <code>facebook/dinov2-giant-res378</code>(ViT-g/14, 378px, 패치 729개를 576토큰으로 보간해 사용, <code>dino_encoder.py</code>의 <code>interpolate</code>)</td>
+<td>논문의 인코더 ablation(표 3, 14)의 DINOv2는 ViT-L이고 공개 모델은 giant입니다. 최종 모델의 DINOv2 기여를 논문 표로 설명할 수 없습니다</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>in-LLM 교차 어텐션 stride는 8B/13B/34B에서 <strong>3/4/9</strong> (부록 F), 층 개수는 적지 않음</td>
+<td>스크립트·HF config: stride <strong>3/4/7</strong>, 개수 <strong>10/10/9</strong> (8B: 층 0, 3, …, 27, 13B: 0, 4, …, 36, 34B: 0, 7, …, 56). 모두 LLM 층 수 안</td>
+<td>34B의 stride가 논문(9)과 코드(7)에서 다릅니다. 층 개수는 논문 어디에도 없어 SVA 파라미터 규모를 논문만으로 알 수 없습니다(<code>03</code> §6.1은 코드 기준 산출)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>표 23: 어댑터 lr <strong>1e-4</strong>, 지시 튜닝 lr <strong>2e-5</strong>(34B 포함 모든 최종 모델), 배치 512/1024</td>
+<td><code>scripts/cambrian/*</code>와 README 표: 연결기 단계 기본 lr <strong>1e-3</strong>이고 <code>vision_sampler*</code>, <code>vision_query</code> 이름의 파라미터만 <strong>1e-4</strong>(<code>cambrian_trainer.py</code> 289–316행; <code>mm_projector_aux_*</code>, 최종 <code>mm_projector</code>, <code>image_newline</code>은 1e-3). 지시 튜닝 lr <strong>4e-5</strong>(8B, 13B), 2e-5(34B). 배치는 README 512/512/1024로 논문과 같음</td>
+<td>8B·13B 지시 튜닝 lr이 논문의 두 배입니다. 최종 모델을 논문 표 23대로 재학습하면 다른 모델이 됩니다. 어느 쪽이 실제 사용값인지 공개 자료만으로는 README·스크립트가 우선(HF 모델 <code>training_args.bin</code>은 읽지 않음)</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>&quot;질의에 전역 풀링 특징을 이어 붙임&quot;(부록 F, 풀링 대상은 시각 특징)</td>
+<td><code>cambrian_arch.py</code> 376–377행: <code>if aux_i == 0: global_context_feature = image_aux_features.mean(1)</code>. <strong>첫 번째 인코더(SigLIP)의 평균 하나</strong>만 쓰고 이것이 모든 격자 위치와 모든 LLM 안 SVA 층에 같은 값으로 들어감</td>
+<td>논문 서술(&quot;시각 특징&quot;)은 인코더 전체로 읽히나 코드는 SigLIP 하나. 인코더 순서를 바꾸면 모델이 달라집니다</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>식 (1): W^Q, W_k^K, W_k^V ∈ R^{C×C} 세 종류의 행렬만 서술</td>
+<td><code>VisionCrossAttentionLayer</code> 한 층에: 전역 문맥 투영 <code>proj_context</code>, 질의·문맥 결합 <code>proj_in</code>(q+C → C), 출력 MLP <code>proj_out</code>, LayerNorm, 어텐션 출력 투영 <code>o_proj</code>, K·V·Q 앞 LayerNorm, 16헤드, 잔차 연결이 있고, 입력 쪽에 인코더별 투영 MLP <code>mm_projector_aux_i</code>(은닉 차원 → C)가 있음</td>
+<td>층당 파라미터는 식 (1) 최소(9.4M)의 1.67배(연결기 층 15.8M). 파라미터·성능 비교(표 4의 Concat 대 SVA)에서 연결기 용량이 통제되지 않았을 수 있습니다. 논문 표 4–6에는 SVA의 파라미터 수가 없습니다 (<code>03</code> §6.1은 8B 기준 SVA 총 302.8M)</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>퍼지 매칭으로 채점하고 GPT-3.5·4로 검증 (§6, 부록 G.2, 표 24)</td>
+<td>퍼지(문자열 유사도) 매칭 함수는 코드에 없음. 객관식 8개 벤치마크(ADE, COCO, Omni, AI2D, MMBench-EN, MMMU, SEED, V*)는 공통 <code>extract_mcq_answer</code>: 소문자화 후 &quot;answer is&quot;/&quot;answer:&quot; 뒤를 취하고 <strong>길이가 1 초과면 첫 글자만</strong> 정답 글자로 봄(예: <code>ade_test.py</code> 30행). GPT 채점 스크립트는 <code>ade/gpt_eval.py</code>, <code>omni/gpt_eval.py</code> 둘뿐</td>
+<td>표 24의 &quot;퍼지 매칭 정확도&quot;가 공개 채점 코드와 같은 것인지 확인할 수 없습니다. 첫 글자 규칙은 선택지 글자 대신 단어로 답한 경우 첫 글자가 우연히 선택지 글자와 같으면 정답, 다르면 오답이 됩니다(예: 답이 &quot;bookcase&quot;이면 B로 채점). 선택지 글자를 쓰도록 유도한 프롬프트(표 26)가 이 위험을 줄입니다</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>CV-Bench는 공개 HF 저장소 <code>nyu-visionx/CV-Bench</code></td>
+<td>평가 코드는 <strong>개인 계정 HF 저장소</strong>를 읽음: <code>ade_eval.py</code> 75행 <code>SaiCharithaAkula21/benchmark_ade_manual</code>(633행), <code>coco_eval.py</code> 76행 <code>SaiCharithaAkula21/benchmark_coco_filtered</code>(805행), Omni는 <code>omni_eval.py</code> 137행의 <strong>로컬 경로 기본값</strong> <code>/scratch/eb3174/datasets/vision-benchmark/3D_VQA.json</code>(공개되지 않음)</td>
+<td>행 수는 CV-Bench의 ADE 633, COCO 805와 같고 Omni는 HF CV-Bench의 3D 1,200행으로 대체해야 합니다. 개인 저장소 내용이 공식 CV-Bench와 문항 단위로 같은지는 대조하지 않았습니다. 사용자가 3D를 평가하려면 코드 수정이 필요합니다</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>§3의 인코더 23종·어댑터 0/0.5/1.2M·동결 해제·5M 실험(표 12–16, 그림 5, 7)</td>
+<td>공개된 학습 스크립트는 <strong>최종 모델 6개뿐.</strong> 737K·1.2M·5M 혼합 파일, 인코더별 실험 스크립트, 동결 해제 실험 설정은 저장소에 없음(플래그 <code>unfreeze_mm_vision_tower</code>, <code>mm_vision_tower_lr</code>는 <code>cambrian_trainer.py</code>와 <code>train_tpu.py</code>에 있음)</td>
+<td>표 12–16, 19, 20은 공개 코드로 재현할 수 없습니다(코드와 모델 래퍼는 있으나 설정과 데이터 혼합이 없음)</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>데이터 균형 t는 250k–350k에서 elbow (§5.2, 표 7)</td>
+<td>README &quot;Empirically, we found that setting t to 350k yields the best results&quot;. README의 표 8 유사 표는 논문 표 8과 값이 다름: README Cambrian-7M 평균 54.8, Vision-Centric 49.5, Cambrian-10M 53.8/47.6, LLaVA-665K 40.4/31.0 대 논문 55.9/54.1, 54.8/51.4, 40.7/32.0</td>
+<td>README가 CV-Bench를 넣기 전 값이거나 다른 열 구성으로 보임. 논문 표 8만 인용하고 README 값은 쓰지 않습니다. 데이터 필터링(상한 t 적용) 코드는 저장소에 없음(데이터는 이미 처리된 JSONL로만 공개)</td>
+</tr>
+<tr>
+<td><strong>D10</strong></td>
+<td>최종 모델 연결기 비교 기준선(Concat, Resampler, C-Abstractor, LDPv2)</td>
+<td>코드에는 <code>CAbstractor</code>(<code>multimodal_projector/builder.py</code> 75행), <code>hybrid_encoder.py</code>(결합), SVA만 있음. Resampler와 LDPv2의 구현은 찾지 못함</td>
+<td>표 4, 5의 기준선 일부는 공개 코드로 재현할 수 없습니다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 코드에서 발견한 그 밖의 사항</h2>
+<ul>
+<li><strong>학습·추론 경로 분리.</strong> <code>cambrian_arch.py</code>는 <code>IS_XLA_AVAILABLE</code>이면 학습용 재배열(<code>rearrange_vision_tower_features_train</code>, 데이터 로더가 만든 마스크 사용)을, 아니면 추론용(<code>..._inference</code>, <code>unmask_attention_mask</code>로 pad 영역을 마스크)을 씁니다. 같은 모델이 두 경로에서 입력 마스킹이 다르게 구현돼 있습니다(<code>image_aspect_ratio pad</code>). 이 분석에서는 두 경로의 수치 동치를 확인하지 않았습니다.</li>
+<li><strong>평가 데이터 출처 일부가 제3자 저장소</strong>입니다(GQA는 <code>lmms-lab/GQA</code> 등). 재현 시 데이터 버전 고정이 필요합니다.</li>
+<li><strong>TPU 의존.</strong> 학습은 TorchXLA + FSDP이고 추론 경로는 GPU(<code>.cuda()</code>)를 가정합니다(평가 스크립트의 <code>.cuda()</code> 호출).</li>
+</ul>
+<h2>4. 구현 가능성 판정 (24 GB 맥, MPS, CUDA 없음)</h2>
+<table>
+<thead>
+<tr>
+<th>작업</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 재계산, 통계, SVA 산술, CV-Bench 주석 분석</td>
+<td><strong>완료</strong></td>
+<td><code>analysis/*.py</code> (CPU, 수 초)</td>
+</tr>
+<tr>
+<td>SVA 식 (1) 구현 동치 토이</td>
+<td>완료</td>
+<td><code>analysis/sva_toy.py</code> (torch CPU)</td>
+</tr>
+<tr>
+<td>모델 학습(최종 모델 TPU-V4-512 4일 미만, §3 실험 TPU-V4-128 24시간 미만)</td>
+<td><strong>불가</strong></td>
+<td>부록 A. GPU 학습 코드도 미공개</td>
+</tr>
+<tr>
+<td>§3 인코더·동결 실험 재현(표 12–16)</td>
+<td><strong>불가</strong></td>
+<td>학습이 필요하고 설정·혼합이 미공개 (D8)</td>
+</tr>
+<tr>
+<td>공개 체크포인트 추론: Cambrian-1-8B</td>
+<td><strong>불가 또는 매우 조건부</strong></td>
+<td>HF safetensors가 <strong>33.3 GB(fp32)</strong>. bf16 변환 약 16 GB에 시각 타워 네 개(ConvNeXt-XXL, SigLIP-SO400M, CLIP-L, DINOv2-giant, 약 3B 파라미터, bf16 약 6 GB)를 더하면 24 GB를 넘거나 거의 찹니다. 가중치와 타워를 따로 내려받아야 하고 코드가 CUDA를 전제</td>
+</tr>
+<tr>
+<td>공개 체크포인트 추론: Cambrian-1 Phi-3 3.8B</td>
+<td>조건부 (다운로드와 MPS 포팅, 승인 필요)</td>
+<td>HF safetensors 16.4 GB(fp32), bf16 약 8 GB. 시각 타워 약 6 GB 추가. 이번에는 받지 않음. 포팅 일수 미측정</td>
+</tr>
+<tr>
+<td>CV-Bench 평가</td>
+<td>조건부 (이미지 약 405 MB 다운로드, 모델 추론 필요)</td>
+<td>질문·답 주석은 받았고 이미지는 받지 않음. 모델 실행이 필요해 위 추론 판정과 같음</td>
+</tr>
+<tr>
+<td>CV-Bench Count 단서 검증(선택지 구조만 보는 소형 분류기)</td>
+<td>가능 (CPU)</td>
+<td>이미지 없이 주석만으로 가능</td>
+</tr>
+<tr>
+<td>공식 코드 실행</td>
+<td>승인 후</td>
+<td>이번에는 실행하지 않음</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>

@@ -72,7 +72,7 @@ NVIDIA의 *Star Elastic*(Taghibakhshi 외, arXiv:2605.07182, ICML 2026)은 Nemot
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Star Elastic](analysis/01_paper_analysis.md)
 - [02. 계보와 주변 연구](analysis/02_prior_work.md)
 - [03. 검산과 통계](analysis/03_analysis.md)

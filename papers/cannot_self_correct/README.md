@@ -12,7 +12,7 @@ Huang et al., *Large Language Models Cannot Self-Correct Reasoning Yet* (ICLR 20
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 설계, 실험, 주장과 근거 위치, v1과 v2의 차이 |
 | `analysis/02_prior_work.md` | 계보, 논문 이후 문헌, 관련 저장소 |
 | `analysis/03_analysis.md` | 재계산과 검정 |

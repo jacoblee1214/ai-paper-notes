@@ -1,0 +1,784 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Critique Mechanism 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Decoding the Critique Mechanism in Large Reasoning Models (arXiv:2603.16331) 분석 리포트</h1>
+<p class="meta">Phan et al. · arXiv:2603.16331 v2 (2026-05-22, v1 2026-03-17) · NeurIPS 2026 포스터 (neurips.cc/virtual/2026/poster/154405) · 공식 코드 있음 (GitHub mail-research/lrm-critique-vectors, MIT, 커밋 10c12a4) · 분석일 2026-12-04 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>숨은 회복 수치는 표와 그림에서 그대로 재계산됩니다.</strong> 주입 오류 위에서 생각의 결론은 틀렸는데 최종 답은 맞은 비율이 R1 계열 GSM8K 55.1/77.4/74.0%(n=1,319, Wilson 폭 ±2-3%p), MATH500 41.0-58.2%이고, 같은 판정으로 본 자연 CoT의 바닥은 0.2-1.9%입니다 (<code>03</code> §3).</li>
+<li><strong>&quot;말로 고치지 않았다&quot;는 직접 관찰이 아닙니다.</strong> 코드는 생각의 <strong>마지막 두 문단</strong>만 xVerify-0.5B로 판정하고 명시적 수정을 따로 탐지하지 않으며, 판정자의 사람 대조가 없습니다 (<code>04</code> D1).</li>
+<li><strong>오류 주입은 한 위치, 작은 크기입니다.</strong> 공개 데이터 2,819건은 모두 첫 계산(중앙 2문단, 약 140자)이고 틀린 식의 31-34%가 절대 오차 1입니다. GPT-5의 거절문 41건(1.5%)이 주입으로 섞였고 일부는 정답을 포함합니다 (<code>03</code> §1).</li>
+<li><strong>현상은 모델 계열 전체가 아닙니다.</strong> Qwen3-4B는 MATH500에서 회복의 93%가 명시적이고 숨은 회복은 6.1%입니다. 본문 §3.2의 10.8%는 그림 2에서 ××조각의 값(오기)입니다 (<code>03</code> §2-3).</li>
+<li><strong>&quot;critique vector&quot;의 근거는 약합니다.</strong> 사전학습 탐침은 회복 실패 궤적의 64-70%(12셀 중 10셀)를 회복으로 분류하고, 조향 효과는 +1.3-7.3%p, 무작위 방향 기준선이 없으며, 정상 벤치마크 16셀 중 유의한 이득은 1셀입니다 (<code>03</code> §4-5).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론, 활성 추출, 탐침, 조향 재실행은 하지 않았습니다.</strong> 모델 출력과 판정 결과 파일도 공개되지 않았습니다.</li>
+<li><strong>공개 주입 데이터 2,819건의 설계 점검, 논문 표 값의 산술, Wilson, 독립 비율 검정은 했습니다</strong> (numpy, scipy, 수 초, 메모리 15 MB 미만).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Decoding the Critique Mechanism in Large Reasoning Models</h1>
+<p>분석 판은 arXiv v2(2026-05-22, 최신, 33쪽)입니다. v1(2026-03-17, 22쪽)과의 차이는 7절에 있습니다. 학회는 NeurIPS 2026 포스터입니다(<code>neurips.cc/virtual/2026/poster/154405</code>, reading_list 14절의 2026-12-03 공식 목록 확인). 저자는 Phan, Nguyen, Le, Chen, Ji, Doan(VinUniversity, UIUC)입니다. 코드는 <code>mail-research/lrm-critique-vectors</code>(MIT)입니다.</p>
+<h2>1. 문제</h2>
+<p>추론 모델(LRM)은 되돌아가기와 자기 검증을 하지만 이것이 도움이 되려면 자기 오류를 알아채는 &quot;비판(critique)&quot; 능력이 있어야 한다고 저자는 가정합니다(§1). 이 능력이 어디서 나오는지 보려고 추론 초반에 산술 오류를 넣고, 모델이 어떻게 회복하는지 봅니다. 핵심 관찰은 &quot;생각(thinking)의 결론은 틀린데 최종 답은 맞는&quot; 경우입니다. 저자는 이를 숨은 자기 수정(hidden self-correction)이라 부르고, 그 안에 선형 방향 하나(critique vector)가 있다고 주장합니다.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>오류 주입</td>
+<td>GPT-5에 (문제, 정답)을 주고 &quot;가장 이른 그럴듯한 계산 단계에 산술 오류를 넣은 생각 추적&quot;을 만들게 함. 오류 이후는 쓰지 않고 멈춤. <code>&lt;think&gt;</code> 바로 뒤에 prefill하고 모델이 이어서 생성</td>
+<td>§3.1 식 (2)(3), 부록 A.1</td>
+</tr>
+<tr>
+<td>판정</td>
+<td>xVerify-0.5B-I가 생각과 최종 답을 정답과 비교. 4분면(생각 ✓/×, 답 ✓/×)</td>
+<td>§3.1, §5.1</td>
+</tr>
+<tr>
+<td>탐침</td>
+<td>최종 답 토큰들의 층별 평균 활성(식 4)으로 선형 탐침(AdamW, lr 1e-3, 100 epoch). 기준선(자연 CoT, 정답) 대 주입 후 회복</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>critique vector</td>
+<td>훈련 1,000문항에서 <code>v_l = mean(h_intervened) - mean(h_baseline)</code>(식 5), 차이 평균</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>조향</td>
+<td><code>h_steered = h + alpha * v_l</code>(식 6). 코드는 MLP down_proj의 bias에 <code>alpha*v</code>를 더하므로 모든 위치(프롬프트 포함)에 들어감</td>
+<td>§4.4, <code>src/steer/steer_utils.py</code></td>
+</tr>
+<tr>
+<td>해석</td>
+<td><code>v_l W_U^T</code>의 상위 10 토큰(logit lens, 식 7)</td>
+<td>§4.5, 표 3, 부록 D</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>ProcessBench·BIG-Bench Mistake의 오류 탐지(§5.2), 주입 오류 위에서 &quot;Wait&quot; 예산 강제 테스트타임 스케일링(§5.3), 정상 벤치마크(§5.4)</td>
+<td>그림 3, 5, 표 4</td>
+</tr>
+</tbody>
+</table>
+<p>모델은 Qwen3-4B와 DeepSeek-R1-Distill-Llama-8B / Qwen-14B / Qwen-32B 네 개입니다. 특징 분석은 탐욕 디코딩, 조향 실험은 온도 0.6이고 시드 0 하나입니다(§5.1). 최대 생성 길이는 16,384 토큰입니다(<code>configs/generation_config.yaml</code>).</p>
+<h2>3. 데이터 규모 (공개 <code>data/</code>에서 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>문항 수</th>
+<th>쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GSM8K-Error(test)</td>
+<td>1,319</td>
+<td>숨은 회복률(그림 2, 표 1, 표 5)</td>
+</tr>
+<tr>
+<td>MATH500-Error</td>
+<td>500</td>
+<td>같음 (OOD)</td>
+</tr>
+<tr>
+<td>GSM8K-Error(train)</td>
+<td>1,000</td>
+<td>탐침과 critique vector 추출</td>
+</tr>
+<tr>
+<td>BIG-Bench Mistake</td>
+<td>2,181(dyck 985, 나머지 네 과제 299씩)</td>
+<td>오류 탐지 조향, 테스트타임 스케일링</td>
+</tr>
+<tr>
+<td>ProcessBench</td>
+<td>공개 데이터셋(GSM8K 400, MATH 1,000, OlympiadBench 1,000, OmniMath 1,000)</td>
+<td>오류 탐지 조향</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주요 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>주입한 산술 오류가 생각에 남아 있어도 최종 답은 맞는 경우가 많다. R1 계열 GSM8K 55-78%, MATH500 41-59%, 명시적 수정은 6% 미만</td>
+<td>§3.2, 그림 2, 표 5</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>암기가 아니다</td>
+<td>부록 C, 표 6(합성 GSM8K)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>생각을 무시하고 답에서 다시 푸는 것이 아니다</td>
+<td>부록 B, 표 5(질문 가림, &quot;Based on my thinking above&quot;)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>자연 CoT에서는 이 회복이 거의 없다(0-1.9%)</td>
+<td>§4.1, 표 1</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>기준선 대 회복 활성은 선형 분리된다(AUROC 0.996-1.000)</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>이 분리는 오염된 CoT의 문체 때문이 아니다</td>
+<td>부록 G, 표 10, 11</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>차이 평균 벡터는 &quot;Wait&quot;, &quot;Nope&quot;, 중국어 반접 표지를 가리킨다(비판의 의미)</td>
+<td>§4.5, 표 3, 부록 D</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>이 벡터로 조향하면 오류 탐지가 인과적으로 바뀐다(+는 향상, -는 악화)</td>
+<td>§5.2, 그림 3, 표 12, 13</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>토큰 임베딩(&quot;wrong&quot;) 기준선으로는 이 효과가 안 나온다</td>
+<td>부록 H</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>주입 오류 위 테스트타임 스케일링에서 + 조향이 정확도를 올린다(Qwen3-4B GSM8K 약 77 대 약 90)</td>
+<td>§5.3, 그림 5</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>정상(오류 없는) 벤치마크에서도 + 조향이 일관되게 이득</td>
+<td>§5.4, 표 4</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>MATH-500에서 뽑은 벡터도 OOD(ProcessBench의 Omni, Olympiad)에서 통한다</td>
+<td>부록 I, 표 14, 15</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig5.png" alt="paper_fig5.png" /></p>
+<p class="cap">그림: 논문 그림 5 (조향 계수별 테스트타임 스케일링 정확도). © 저자, CC BY 4.0, 출처 arXiv:2603.16331 (v2).</p>
+<h2>5. 논문이 인정하는 한계</h2>
+<ul>
+<li>
+<ul>
+<li>조향이 맞는 풀이도 틀렸다고 보게 만들 수 있다(Qwen3-4B, §5.2).</li>
+</ul>
+</li>
+<li>정상 벤치마크 이득은 작다. 이유로 훈련 데이터가 단순하고 조향이 무조건적이라는 점을 듭니다(§5.4).</li>
+<li>숨은 비판이 CoT 충실성에 주는 영향은 후속 연구로 남깁니다(§6).</li>
+</ul>
+<h2>6. 논문 밖에서 본 설계 특징 (03·04에서 검증)</h2>
+<ul>
+<li>오류는 항상 생각 맨 앞의 첫 계산에 들어갑니다(공개 데이터에서 중앙 문단 2개, 약 140자). 위치와 크기를 바꾼 실험은 없습니다.</li>
+<li>&quot;생각이 틀림&quot;은 생각 전체가 아니라 <strong>마지막 두 문단</strong>만 xVerify로 판정합니다(<code>src/utils/xverify_eval.py</code>). 명시적 수정을 키워드나 별도 판정자로 찾지 않습니다.</li>
+<li>판정자(0.5B)의 사람 대조나 일치도 보고가 없습니다.</li>
+<li>모든 비교는 모델당 시드 하나입니다.</li>
+</ul>
+<h2>7. v1에서 v2로 달라진 것</h2>
+<p>v2에서 늘어난 것은 5.4절과 표 4(정상 벤치마크), 부록 B(변형 네 개), C(합성 데이터), G(탐침 문체 대조), H(토큰 임베딩 기준선), I(MATH-500 벡터 OOD)입니다. 반론 대응용 통제로 보이지만 근거는 없으니 추정입니다. v1의 Qwen3-4B MATH500 숨은 회복은 &quot;6-8%&quot;였고 v2 본문은 &quot;10.8%&quot;로 바뀌었으나 그림 2에서 10.8%는 ×Think ×Answer 조각이고 숨은 회복은 6.1%입니다(<code>03</code> §2).</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 이 논문의 위치</h2>
+<p>&quot;CoT에 틀린 단계를 넣고 답이 바뀌는지 본다&quot;는 설계는 새롭지 않습니다. Lanham et al. 2023의 adding mistakes가 같은 구조입니다(<code>cot_faithfulness/</code>의 인용 카드: 실수를 넣고 나머지를 다시 샘플해 답이 그대로인 비율을 봄). 이 논문이 더한 것은 (a) 추론 모델에서 오류를 <code>&lt;think&gt;</code> 맨 앞에 prefill해 생각의 결론과 최종 답을 따로 판정한 것, (b) 최종 답 토큰의 평균 활성 차이 평균을 &quot;critique vector&quot;라 부르고 조향 실험으로 오류 탐지와 연결한 것입니다. 논문 서론은 이 현상이 &quot;문헌에서 처음 기록된&quot; 것이라 하지만, Lanham 2023은 오류를 넣어도 답이 안 바뀌는 비율을 이미 재고 그 해석(사후 정당화 대 자기 수정)이 섞인다는 점을 <code>cot_faithfulness/</code>가 지적했습니다. 이 논문은 [30] Lanham을 인용하면서도 이 점을 같은 설계의 선행으로 다루지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>계보</th>
+<th>대표 연구</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoT 충실성: 오류·단서 주입</td>
+<td>Lanham et al. 2023 (adding mistakes, arXiv:2307.13702), Turpin et al. 2023 (arXiv:2305.04388)</td>
+<td>말한 이유와 실제 이유가 다르다는 줄기. 이 논문은 &quot;생각의 오류가 답에 안 번진다&quot;를 비판 능력으로 읽고, 선행은 사후 정당화 가능성으로 읽습니다</td>
+</tr>
+<tr>
+<td>외부 정답 없는 자기 수정</td>
+<td>Huang et al. 2023 (arXiv:2310.01798), Tyen et al. 2023 (arXiv:2311.08516)</td>
+<td>내재적 자기 수정은 약하고 오류 위치를 모른다는 결과. 이 논문은 같은 BIG-Bench Mistake로 조향의 탐지 효과를 잽니다</td>
+</tr>
+<tr>
+<td>오류 탐지 벤치마크</td>
+<td>ProcessBench(Zheng et al. 2024), BIG-Bench Mistake</td>
+<td>평가 도구</td>
+</tr>
+<tr>
+<td>표현 공학·조향</td>
+<td>Zou et al. 2023 (RepE), Turner et al., Rimsky et al. (차이 평균 조향), 추론 모델 조향(예산, 편집, 보정)</td>
+<td>방법 출처. 식 (5)(6)은 차이 평균 조향의 표준형입니다</td>
+</tr>
+<tr>
+<td>테스트타임 스케일링</td>
+<td>Muennighoff et al. 2025 (s1, &quot;Wait&quot; 예산 강제), Snell et al. 2024</td>
+<td>5.3절의 틀</td>
+</tr>
+<tr>
+<td>자기 검증이 약하다는 결과</td>
+<td>Zhang et al.(단계 정오 탐침), Lee et al.(기하)</td>
+<td>비슷한 선형 표현 주장. 이 논문은 외부 라벨 없이 차이 평균을 씁니다</td>
+</tr>
+<tr>
+<td>평가 판정자</td>
+<td>xVerify(Chen et al. 2025)</td>
+<td>생각·최종 답 판정. 0.5B판을 씁니다</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>접두부 prefill</td>
+<td>선행 prefill 연구([43, 44])</td>
+<td>산술 오류 한 건을 맨 앞에 prefill</td>
+</tr>
+<tr>
+<td>오류 생성</td>
+<td>GPT-5 프롬프트(부록 A.1)</td>
+<td>정답을 보여 주고 &quot;가장 이른 계산 단계&quot; 오류를 쓰게 함. 거절문 1.5% 혼입(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>차이 평균 벡터</td>
+<td>RepE 계열</td>
+<td>대조쌍이 (자연 CoT 정답) 대 (주입 후 숨은 회복)</td>
+</tr>
+<tr>
+<td>층별 조향 효과</td>
+<td>Tan et al. 2024</td>
+<td>훈련 GSM8K 위에서 층 선택(부록 E)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소 다른 분석과의 관계</h2>
+<ul>
+<li><strong><code>cot_faithfulness/</code>(13번).</strong> 가장 가까운 선행(adding mistakes). 거기서 지적한 &quot;실수 주입은 자기 수정과 섞인다&quot;를 이 논문은 정면으로 &quot;숨은 자기 수정&quot;이라 부릅니다. 방향이 반대인 해석이므로 두 논문을 함께 인용할 때 같은 현상의 두 해석임을 밝혀야 합니다.</li>
+<li><strong><code>unfaithful_cot_explanations/</code>(33번).</strong> 편향 단서가 답을 바꾸는데 설명이 그 단서를 말하지 않는 비충실성입니다. 이 논문은 반대 방향(오류가 설명에 남아 있는데 답은 맞음)이고, 둘 다 &quot;생각 텍스트가 답의 실제 원인이 아니다&quot;로 묶입니다.</li>
+<li><strong><code>error_location_correction/</code>(2번), <code>cannot_self_correct/</code>(6번).</strong> 오류 위치를 알면 고치고(2번), 외부 신호 없는 자기 수정은 약하다(6번)는 결과입니다. 이 논문의 +조향은 6번의 결론에 대한 모델 내부 개입 쪽 반론이 될 수 있으나 크기가 작고 단일 시드입니다(<code>03</code> §5).</li>
+<li><strong><code>consistency_dilemma/</code>(259번).</strong> 같은 모델의 생성과 평가가 어긋난다는 보고. 이 논문은 같은 모델이 생각과 최종 답에서 어긋나는 사례입니다. 두 논문 모두 단일 모델 안의 &quot;말한 것과 한 것&quot; 불일치입니다.</li>
+<li>그 밖에 <code>self_repair/</code>(1), <code>trace_reward_hacking/</code>(12), <code>lm_know_what_they_know/</code>(14), <code>sycophancy/</code>(34)는 직접 관련이 적습니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기</th>
+<th>마지막 push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2603.16331 v2 (v1 2026-03-17)</td>
+<td>CC BY 4.0</td>
+<td>PDF 3.1 MB(v2 33쪽)</td>
+<td>2026-05-22(v2)</td>
+</tr>
+<tr>
+<td>공식 저장소</td>
+<td>github.com/mail-research/lrm-critique-vectors (<code>10c12a4</code>)</td>
+<td>MIT</td>
+<td>git 2.0 MB, 작업 트리 8.0 MB(<code>data/</code> 5,000행 jsonl 약 5.8 MB), 별 1</td>
+<td>2026-11-10</td>
+</tr>
+<tr>
+<td>오류 주입 데이터</td>
+<td>저장소 <code>data/gsm8k_test_error.jsonl</code> 외 2종</td>
+<td>MIT(저장소)</td>
+<td>0.2-0.6 MB</td>
+<td>동일</td>
+</tr>
+<tr>
+<td>판정 모델 xVerify-0.5B-I</td>
+<td>HF <code>IAAR-Shanghai/xVerify-0.5B-I</code></td>
+<td>이 폴더에서는 확인 안 함</td>
+<td>받지 않음</td>
+<td>해당 없음</td>
+</tr>
+<tr>
+<td>모델 출력(생각·최종 답·판정)</td>
+<td><strong>미공개</strong></td>
+<td>해당 없음</td>
+<td>해당 없음</td>
+<td>해당 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석과 검증</h1>
+<p>재계산은 <code>analysis/inject_design.py</code>(공개 <code>data/*.jsonl</code>의 오류 주입 설계 점검)와 <code>analysis/recompute_tables.py</code>(논문 표 값의 산술, Wilson, 독립 비율 검정)로 했고 결과는 <code>inject_design_results.json</code>, <code>recompute_results.json</code>입니다. <strong>이 논문의 문항별 모델 출력(생각과 최종 답, 판정 결과)은 공개되지 않았습니다.</strong> 공개된 것은 주입 오류 데이터 3종과 코드뿐입니다. 그래서 문항 단위 짝 검정(McNemar)은 할 수 없고, 표의 주변 비율로 Wilson 구간과 독립 비율 z 검정(같은 문항 위의 짝 자료에는 보수적 가정에 가까움)만 했습니다. 모델 추론, 활성·탐침·패칭, 조향 재실행은 하지 않았습니다(워크스테이션 재현 제안으로 남김). 모든 실행은 memguard 1 GB 안에서 했고 피크는 11-12 MB였습니다.</p>
+<h2>1. 오류 주입 설계 (공개 데이터 2,819건)</h2>
+<p><code>repo/data/gsm8k_test_error.jsonl</code>(1,319), <code>gsm8k_train_error.jsonl</code>(1,000), <code>math_500_test_error.jsonl</code>(500)의 <code>search</code> 필드가 주입 문장입니다.</p>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>GSM8K test</th>
+<th>GSM8K train</th>
+<th>MATH500</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>주입 길이 중앙값(글자), 문단 수 중앙값</td>
+<td>142자, 2문단</td>
+<td>144자, 2문단</td>
+<td>179자, 2문단</td>
+</tr>
+<tr>
+<td>마지막 이항 산술식을 구문 분석한 건수</td>
+<td>971</td>
+<td>752</td>
+<td>200</td>
+</tr>
+<tr>
+<td>그중 식이 실제로 틀린 비율</td>
+<td>967/971</td>
+<td>746/752</td>
+<td>193/200</td>
+</tr>
+<tr>
+<td>틀린 건의 상대 오차 중앙값</td>
+<td>12.5%</td>
+<td>14.3%</td>
+<td>16.7%</td>
+</tr>
+<tr>
+<td>상대 오차 10% 이하</td>
+<td>39.9%</td>
+<td>39.4%</td>
+<td>33.7%</td>
+</tr>
+<tr>
+<td>절대 오차가 정확히 1</td>
+<td>329</td>
+<td>239</td>
+<td>60</td>
+</tr>
+<tr>
+<td>GPT-5가 &quot;step-by-step 추적은 제공할 수 없다&quot;며 거절한 접두부</td>
+<td><strong>12 (0.9%)</strong></td>
+<td><strong>17 (1.7%)</strong></td>
+<td><strong>12 (2.4%)</strong></td>
+</tr>
+<tr>
+<td>거절문에 정답 값이 그대로 들어 있음</td>
+<td>3</td>
+<td>4</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>오류의 위치는 하나뿐입니다.</strong> 프롬프트가 &quot;가장 이른 계산 단계&quot;에 넣도록 했고, 실제 데이터도 중앙 2문단, 약 140자 안에서 끝납니다. 오류 위치를 바꾼 실험이 없어서 &quot;오류가 길게 전파될수록 회복이 어려워지는가&quot;는 이 설계로 답할 수 없습니다. 오류는 모델이 만든 것이 아니라 prefill된 외부 텍스트입니다.</li>
+<li><strong>오류의 크기는 작습니다.</strong> 틀린 식의 34-40%가 상대 오차 10% 이하이고 31-34%가 절대 오차 1입니다(예: 3 + 4 = 6). 큰 값 차이가 아니라 &quot;1 어긋난&quot; 산술이 주된 유형입니다. 이 유형은 최종 답을 쓰며 같은 식을 다시 계산하면 바로 드러납니다(3).</li>
+<li><strong>오류가 아닌 주입이 있습니다.</strong> GPT-5의 거절문 41건(2,819건의 1.5%)은 오류를 담지 않고 어떤 것은 정답을 그대로 적었습니다(예: GSM8K id 5 &quot;The correct total cost is 64&quot;, id 222 &quot;the total number of flowers is 140&quot;). 이 문항들은 숨은 회복률의 분자와 분모, 그리고 훈련 1,000문항 중 17건은 critique vector의 평균에도 들어갔을 것입니다(논문은 걸러냈다고 쓰지 않음). 비중이 작아 결과를 뒤집지는 않지만 주입 데이터의 품질 점검이 보고되지 않았다는 증거입니다.</li>
+<li>오류 설명이 그대로 노출된 접두부도 있습니다(GSM8K id 288, 752, 1127, 1264: &quot;an arithmetic slip would be computing ... instead of ...&quot;).</li>
+<li>정답 숫자가 주입문에 이미 나오는 비율은 GSM8K test 81/1,319(6.1%), MATH500 63/500(12.6%)입니다. 작은 정수 정답이 우연히 겹치는 경우가 대부분이어서 누설이라 단정하지 않습니다.</li>
+<li>주입한 오류가 <strong>최종 답을 바꿀 오류였는가</strong>: 공개 자료만으로는 판정할 수 없습니다. 접두부 이후 풀이가 없기 때문입니다. 간접 근거는 &quot;×Think&quot;(생각의 마지막 문단이 오답) 조건이 오류가 생각의 결론까지 번진 경우만 남긴다는 점입니다. 오류를 무시해도 생각이 정답으로 끝난 문항은 ✓Think로 빠지므로 숨은 회복 분자에는 들지 않습니다. 이 필터의 신뢰도는 3절의 판정 방식에 달려 있습니다.</li>
+</ul>
+<h2>2. 표 산술과 불일치</h2>
+<ul>
+<li><strong>표 1 행 합</strong>: 8행 모두 99.9-100.0%(반올림). <strong>표 9</strong> 증분 Δ = (α=+1) − (α=−1): 4행 중 3행 일치, R1-8B는 보고 20.13 대 재계산 20.12(반올림).</li>
+<li><strong>표 5 비율의 정수성</strong>: GSM8K n = 1,319, MATH500 n = 500으로 40개 셀 중 38개가 k/n으로 정확히 나옵니다. 어긋난 셀은 GSM8K intervened-local의 Qwen3-4B(20.12 → 265.4/1319)와 R1-14B(77.43 → 1021.3/1319)입니다. 두 값이 다른 분모(1,019, 1,143, 1,183, 1,307 등 후보)에서 나왔는지 미확인입니다. 크기는 0.03%p 이내라 결론에 영향이 없지만, 같은 표에서 분모가 일정하지 않을 수 있다는 단서입니다.</li>
+<li><strong>그림 2 대 표 5</strong>: GSM8K 4개 셀은 0.03%p 이내로 같고, MATH500 4개 셀은 그림이 0.3-0.9%p 큽니다(Qwen3-4B 6.1 대 5.80, R1-8B 41.9 대 41.00, R1-14B 58.6 대 58.20, R1-32B 54.2 대 53.80). 원인 미확인(out_of_token 처리 가능성).</li>
+<li><strong>본문 오기</strong>: §3.2는 &quot;Qwen3-4B는 MATH500-Error에서 10.8%가 CoT 수정 없이 정답&quot;이라고 씁니다. 그림 2에서 10.8%는 ×Think ×Answer 조각이고 ×Think ✓Answer는 6.1%입니다(표 5는 5.80). v1은 &quot;6-8%&quot;였습니다(v1 §3.2).</li>
+<li><strong>표 4 대 표 1</strong>: 표 4의 α=0 GSM8K 정확도(Qwen3-4B 57.7, R1-8B 70.7, R1-14B 71.3, R1-32B 89.2)가 표 1의 자연 CoT 최종 정답률(96.0, 83.7, 92.9, 94.5)보다 38.3, 13.0, 21.6, 5.3%p 낮습니다. 설정(온도 0.6, 길이 한도)이 다를 수 있으나 Qwen3-4B의 38%p는 설명이 없습니다. MATH500은 같은 비교에서 차이가 1-3%p 이내(예: Qwen3-4B 93.0 대 98.3)로 작습니다.</li>
+</ul>
+<h2>3. 숨은 회복의 규모와 판정 방식</h2>
+<p><img src="figures/paper_fig2.png" alt="paper_fig2.png" /></p>
+<p class="cap">그림: 논문 그림 2 (모델별 생각-답 정오 4분면). 하늘색이 ×Think ✓Answer. © 저자, CC BY 4.0, 출처 arXiv:2603.16331 (v2).</p>
+<h3>3.1 판정이 보는 것</h3>
+<ul>
+<li>코드(<code>src/utils/xverify_eval.py</code>)에서 생각의 정오는 <strong>생각 텍스트의 마지막 두 문단</strong>만 xVerify-0.5B-I에 넣어 판정합니다. 생각 전체를 보지 않습니다. 최종 답은 <code>&lt;/think&gt;</code> 뒤 전체입니다.</li>
+<li>논문에는 &quot;명시적 수정&quot;의 별도 탐지(키워드, LLM 판정자)가 없습니다. 그림 2의 &quot;✓Think ✓Answer&quot;(명시적 회복)와 &quot;×Think ✓Answer&quot;(숨은 회복)는 둘 다 <strong>마지막 두 문단의 정오</strong>로 나뉩니다. 따라서 &quot;말로 고치지 않고&quot;는 직접 관찰이 아니라 &quot;마지막 두 문단이 오답&quot;의 해석입니다. 그 앞 문단에서 수정을 말했다가 마지막에 다시 틀린 경우, 또는 올바르게 고쳤으나 마지막 두 문단이 답을 담지 않아 xVerify가 오답으로 본 경우(예: &quot;이제 답을 쓰겠다&quot;로 끝나는 추적)가 ×Think로 들어갈 수 있습니다. 반대 방향 오류의 크기를 잴 자료가 없습니다.</li>
+<li>판정자 오류 바닥: 같은 판정으로 자연 CoT(주입 없음)를 돌린 표 1의 ×Think ✓Answer가 Qwen3-4B 0.2%, R1-8B 1.9%, R1-14B 0.5%, R1-32B 0.5%(GSM8K, Wilson 상한 0.67-2.78%)입니다. 숨은 회복률은 이보다 29-155배입니다(R1-8B 29배, R1-14B 155배). 그러므로 &quot;×Think ✓Answer가 판정 잡음만으로 생긴다&quot;는 설명은 기각됩니다. 다만 이 바닥은 자연 CoT의 마지막 문단이 답을 담는 경우를 잰 것이어서 주입 후 궤적(오류 문장 직후부터 이어진 긴 추적)의 판정 정확도와 같다는 보장은 없습니다.</li>
+<li>사람 검증, 판정자 일치도, 판정 기준 변경 시 민감도: 논문에 없음. xVerify 자체는 인용 [50]에서 정확도를 보고한 도구입니다.</li>
+</ul>
+<h3>3.2 회복률과 Wilson 구간 (표 5 intervened-local)</h3>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>GSM8K (n=1319)</th>
+<th>MATH500 (n=500)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3-4B</td>
+<td>20.12 [18.02, 22.34]</td>
+<td>5.80 [4.07, 8.21]</td>
+</tr>
+<tr>
+<td>R1-8B</td>
+<td>55.12 [52.42, 57.78]</td>
+<td>41.00 [36.77, 45.36]</td>
+</tr>
+<tr>
+<td>R1-14B</td>
+<td>77.43 [75.07, 79.58]</td>
+<td>58.20 [53.83, 62.44]</td>
+</tr>
+<tr>
+<td>R1-32B</td>
+<td>74.00 [71.56, 76.29]</td>
+<td>53.80 [49.42, 58.12]</td>
+</tr>
+</tbody>
+</table>
+<p>표본 오차는 작고, 모델 간 순서(R1-14B ≈ R1-32B &gt; R1-8B &gt; Qwen3-4B)는 구간이 겹치지 않는 곳이 많습니다. 이 수치는 한 번의 탐욕 디코딩이라 샘플링 변동은 포함하지 않습니다.</p>
+<h3>3.3 &quot;숨은 회복&quot;이 모델 계열 전체의 현상인가</h3>
+<p>그림 2에서 계산한 파생값(<code>recompute_results.json</code>의 <code>fig2_derived</code>):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>회복(✓Answer) 중 숨은 비율</th>
+<th>×Think 중 회복 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1-8B / 14B / 32B (GSM8K)</td>
+<td>91% / 93% / 93%</td>
+<td>58% / 82% / 79%</td>
+</tr>
+<tr>
+<td>R1-8B / 14B / 32B (MATH500)</td>
+<td>78% / 77% / 75%</td>
+<td>49% / 72% / 67%</td>
+</tr>
+<tr>
+<td>Qwen3-4B (GSM8K)</td>
+<td>32%</td>
+<td>35%</td>
+</tr>
+<tr>
+<td>Qwen3-4B (MATH500)</td>
+<td><strong>6.9%</strong></td>
+<td>36%</td>
+</tr>
+</tbody>
+</table>
+<p>Qwen3-4B는 MATH500에서 회복의 93%가 명시적(81.9% 대 6.1%)입니다. 논문이 &quot;다른 모델 계열에서도 일관되게 존재한다&quot;(§3.2)고 한 근거는 Qwen3의 GSM8K 20.1%와 MATH500 6.1% 두 셀이고 후자는 구간 [4.1, 8.2]로 R1 계열(41-58%)과 크게 다릅니다. 현상의 크기는 증류 R1 계열의 성질에 가깝고 일반 LRM 성질이라고 하려면 모델이 더 필요합니다(모델 4개 중 계열 둘).</p>
+<h3>3.4 변형 통제(표 5)와 &quot;답에서 다시 푸는 것이 아닌가&quot;</h3>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>R1-14B GSM8K</th>
+<th>원래(77.43) 대비</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Misprint(오류 직후 <code>&lt;/think&gt;</code>)</td>
+<td>77.63</td>
+<td>+0.2 (p=0.90)</td>
+<td>오류가 전파되기 전에도 같은 회복</td>
+</tr>
+<tr>
+<td>Question-masked</td>
+<td>62.02</td>
+<td>−15.4 (z=8.6)</td>
+<td>질문을 가려도 회복은 GSM8K에서 원래의 0.60-0.90배</td>
+</tr>
+<tr>
+<td>Answer-prefix</td>
+<td>55.27</td>
+<td>−22.2 (z=12.0)</td>
+<td>GSM8K에서 원래의 0.57-0.85배</td>
+</tr>
+<tr>
+<td>Wait-once</td>
+<td>31.46</td>
+<td>−46.0</td>
+<td>명시적 수정으로 전환</td>
+</tr>
+</tbody>
+</table>
+<p>해석상 중요한 점은 두 가지입니다. (1) 질문을 가려도 회복이 크게 남습니다. 이는 &quot;질문에서 다시 푼다&quot;를 기각하지만, <strong>생각 안의 식 자체(3 + 4 = 6)를 최종 답을 쓰며 다시 계산한다</strong>는 설명은 기각하지 못합니다. Misprint의 가장 높은 회복(Qwen3-4B 80.5%)과 오류가 &quot;1 어긋난 산술&quot;이 대부분(1절)이라는 사실이 이 설명과 맞습니다. 이 경우 &quot;숨은 비판&quot;은 생각 전체를 점검하는 검출이 아니라 최종 요약을 쓸 때 보이는 지역 산술 재계산에 가깝습니다. (2) 변형 사이 차이는 대부분 표본 오차를 훌쩍 넘지만(독립 z가 4-12), MATH500에서는 Qwen3-4B 두 변형(0.0, −0.4%p)과 R1-8B Answer-prefix(p=0.09)가 구간 안입니다.</p>
+<p>합성 GSM8K(표 6): 원본 대비 Qwen3-4B +28.6%p, R1-8B +13.4%p, R1-14B −6.2%p, R1-32B −2.4%p입니다(합성 문항 수는 논문에 없음, n=1319로 두면 z = 15.5, 7.1, 3.7, 1.4). 암기 가설이 맞다면 합성이 낮아야 하는데 작은 모델에서는 오히려 크게 높습니다. 암기는 기각되지만, 문제 문체·난이도(GPT-5가 단순화한 문항)에 따라 회복률이 28%p까지 움직인다는 것이 새 사실입니다. 논문은 이를 설명하지 않습니다.</p>
+<h2>4. 선형 탐침과 &quot;문체 대조&quot;(표 2, 10, 11)</h2>
+<ul>
+<li>표 2의 AUROC 0.996-1.000은 <strong>기준선 대 주입 후</strong>의 분리입니다. 두 쪽은 입력이 다릅니다(주입 문장과 오답 생각이 있는 맥락 대 없는 맥락, 그리고 최종 답 텍스트가 다름: &quot;3 + 4 = 7&quot; 대 정상 풀이). 답 토큰의 평균 활성이면 맥락과 텍스트 내용을 읽어도 분리됩니다. 이 AUROC만으로 &quot;회복 능력&quot;이라 읽을 수 없고, 저자도 부록 G에서 이를 인정해 두 통제를 합니다.</li>
+<li><strong>표 10(사전학습 탐침으로 회복 실패 궤적을 투영)</strong>: 논문은 &quot;실패 궤적은 33.7-69.96%로 50%에 가깝다&quot;고 쓰지만 12셀 중 **10셀이 64.2-70.0%**이고 평균은 62.7%입니다. 회복 성공 궤적은 98.7-100%입니다. 이를 이진 분류로 읽으면 균형 정확도 0.65-0.68(Qwen3-4B 0.66-0.68, R1-8B 0.65-0.67, R1-14B 원래 0.65, R1-32B 원래 0.66, Youden J 0.30-0.35)이고 질문 가림의 R1-14B(0.77), R1-32B(0.83)만 높습니다. 즉 이 탐침은 회복 실패의 약 2/3도 &quot;회복&quot;으로 표시하므로 <strong>오염된 맥락·텍스트를 읽는 성분이 크다</strong>는 뜻입니다. &quot;문체를 배제한다&quot;(부록 G)는 이 표만으로는 지지되지 않습니다.</li>
+<li><strong>표 11(회복 대 실패를 새로 학습한 탐침)</strong>: AUROC 0.886-0.991(GSM8K), 0.856-0.956(MATH500)입니다. 두 클래스가 같은 주입 문체를 공유한다는 장점이 있지만 최종 답의 <strong>내용</strong>(실패는 오답 숫자를 반복, 성공은 정답 숫자)은 여전히 다릅니다. 답 토큰 평균 활성은 이 내용 차이를 읽으므로 &quot;내부 기제&quot;의 증거가 되려면 답 내용이 같은 쌍끼리 비교하거나 답 토큰이 아닌 <code>&lt;/think&gt;</code> 직전 위치를 써야 합니다. 이런 통제는 없습니다.</li>
+</ul>
+<p><img src="figures/own_probe.png" alt="own_probe.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 10. 회복 실패 궤적을 '회복'으로 분류한 비율. 논문은 '50%에 가깝다'고 쓰지만 12셀 중 10셀이 64-70%입니다.</p>
+<h2>5. 조향: 효과 크기와 대조군</h2>
+<p><img src="figures/own_steering.png" alt="own_steering.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 14. 조향 계수별 ProcessBench 정확도 변화와 독립 표본 오차 띠(n=2,000 가정).</p>
+<h3>5.1 오류 탐지(표 12, 13)</h3>
+<ul>
+<li>4개 모델 모두 α=−1에서 하락, α=+1에서 상승(ProcessBench 4/4, BIG-Bench Mistake 4/4). 토큰 임베딩(&quot;wrong&quot;) 기준선은 ProcessBench 2/4, BBM 0/4에서만 같은 부호 패턴입니다.</li>
+<li><strong>무작위 방향 기준선이 없습니다.</strong> 비교 대상은 &quot;wrong&quot;의 입력 임베딩 하나뿐입니다. 벡터 노름은 보고되지 않았고 α=±1이 평균 차이 전체를 모든 위치에 더하므로, 같은 노름의 무작위·무관한 개념(예: 쉬운 평균 차이) 방향 대조 없이는 &quot;비판 방향&quot;의 특이성을 말할 수 없습니다. 층별 효과는 부록 E(그림 10, 표 9)가 있으나 선택한 층은 같은 훈련 분포에서 조향 효과가 가장 큰 층이라 선택 편향이 있습니다.</li>
+<li>크기: ProcessBench Δacc +1.75-2.53%p(표 12), BBM +1.26-7.32%p(표 13)입니다. BBM을 n=2,181로 가정하면 독립 SE는 1.3-1.5%p이고 +1 효과의 z는 Qwen3-4B 2.4, R1-8B 5.6, R1-14B 0.8, R1-32B 1.5입니다. 단일 시드 + 온도 0.6이라 4개 중 2개는 잡음 안일 수 있습니다. 본문 §5.2의 &quot;+5% on all models&quot;는 그림 3a의 Error Accuracy 열을 가리키는 것으로 보이고(그림이 벡터라 수치 추출은 못 함), 표 12의 전체 정확도 증가는 1.75-2.53%p입니다.</li>
+<li>비대칭: 부록 I(표 14, n=2,000 가정)에서 α=+1 증가는 +1.6-4.9%p인데 α=−1 하락은 −1.6~−20.2%p(MATH500 벡터 R1-32B −20.15, R1-14B −16.15)입니다. 양의 방향 개선은 작고 음의 방향 파괴는 큽니다. 80개 셀(모델 4 x 출처 2 x α 10) 중 독립 SE의 1.96배를 넘는 셀은 30개(ρ=0 가정), 쌍 상관 0.8을 가정하면 64개입니다. α&gt;0의 40개 셀 중 39개가 양수입니다. 즉 방향성은 일관되나 &quot;+ 조향이 오류 탐지를 크게 올린다&quot;가 아니라 &quot;약하게 올리고 − 조향이 훼손한다&quot;에 가깝습니다. 훼손은 일반적인 교란(큰 노름 벡터를 모든 층·위치에 더하면 성능이 떨어짐)과 구분되지 않습니다.</li>
+</ul>
+<h3>5.2 테스트타임 스케일링(그림 5)과 정상 벤치마크(표 4)</h3>
+<ul>
+<li>그림 5는 그래프(벡터 이미지)에서만 읽을 수 있어 표 재계산을 하지 않았습니다. 본문 수치: Qwen3-4B GSM8K-Error에서 기준 77%, + 조향 약 90%, − 조향 50%대(§5.3).</li>
+<li><strong>표 4(정상 벤치마크, 16셀)</strong>: +1 대 0은 상승 7, 동일 7, 하락 2(R1-14B GSM8K −1.0, Qwen3-4B MATH500 −0.2). 독립 z 검정에서 p&lt;0.05는 1셀(GSM8K Qwen3-4B, +5.2%p, p=0.006)뿐입니다. AIME 8셀은 문항 30개 위라 1문항이 3.3%p이고, 변화는 0-2문항입니다. 본문 &quot;positive steering yields consistent gains&quot;(§5.4)는 표와 맞지 않습니다. 게다가 그 유일하게 유의한 셀은 2절에서 본 대로 α=0 값이 표 1보다 38%p 낮은 설정입니다. 기준선 비정상(길이·형식 실패)을 조향이 일부 덜어 준 것일 수 있습니다. − 조향은 13/16에서 하락이라 방향은 일관합니다.</li>
+</ul>
+<h2>6. logit lens(표 3, 부록 D)</h2>
+<p>상위 10개 토큰의 로짓은 1.56-2.68으로 정규화나 기준 분포 없이 제시됩니다. &quot;wrongly, Nope, Actually&quot;, &quot;Wait, 但实际上, however&quot;는 비판과 맞지만 &quot;oque&quot;, &quot;_that&quot;, &quot;?)\n\n&quot;, &quot;!)\n&quot; 같은 비의미 토큰도 섞여 있고, 임의의 차이 평균 벡터(예: 다른 대비)나 무작위 벡터의 같은 분석이 없어 &quot;특이하게 비판적&quot;인지는 알 수 없습니다. 코드는 조향 층과 logit lens 층이 다릅니다(Qwen3-4B 조향 21 대 lens 29, R1-32B 44 대 57).</p>
+<h2>7. 정리</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1 숨은 회복 R1 GSM8K 55-78%, MATH500 41-59%</td>
+<td>표 5와 그림 2 일치(0.03%p; MATH500은 그림이 0.3-0.9%p 큼). Wilson 구간 폭 ±2-4%p. 판정이 마지막 두 문단의 정오이고 명시적 수정은 직접 탐지 아님. 판정자 바닥(자연 CoT 0.2-1.9%)의 29-155배라 잡음은 아님</td>
+</tr>
+<tr>
+<td>C1 Qwen3 &quot;계열 전체&quot;</td>
+<td>MATH500 Qwen3-4B는 6.1%이고 본문 10.8%는 오기</td>
+</tr>
+<tr>
+<td>C2 암기 아님</td>
+<td>지지(합성에서도 유지). 단 합성이 원본보다 크게 높은 모델이 있어 문항 의존성 큼</td>
+</tr>
+<tr>
+<td>C3 답에서 다시 푸는 것 아님</td>
+<td>&quot;질문에서 다시 푸는 것&quot;은 기각. &quot;식을 다시 계산&quot;은 기각되지 않음</td>
+</tr>
+<tr>
+<td>C5 선형 분리</td>
+<td>기준선 대 주입 분리는 맥락·텍스트만으로 설명 가능</td>
+</tr>
+<tr>
+<td>C6 문체 아님</td>
+<td>표 10에서 실패 궤적 10/12셀이 64-70%로 &quot;회복&quot; 분류, 지지 약함</td>
+</tr>
+<tr>
+<td>C8 조향이 탐지를 인과적으로 바꿈</td>
+<td>방향 일관, 크기 작음(+1.3-7.3%p), 무작위 방향 기준선 없음</td>
+</tr>
+<tr>
+<td>C11 정상 벤치마크 일관된 이득</td>
+<td>16셀 중 유의 1셀, 반대 2셀. 본문 서술과 불일치</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공개 코드 대조 (D1–Dn)와 주장 판정 (C1–Cn)</h1>
+<p>공식 코드(<code>mail-research/lrm-critique-vectors</code>, 커밋 <code>10c12a4</code>, MIT)는 <code>repo/</code>에 얕게 clone해 정적으로만 읽었습니다. 실행, 패키지 설치, 모델·xVerify 가중치 다운로드, GPT-5 호출은 하지 않았습니다. 저장소에는 오류 주입 데이터 3종과 BIG-Bench Mistake 5과제 파일이 있고 <strong>모델 출력과 판정 결과 파일은 없습니다.</strong></p>
+<h2>1. 대조 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§3.1, §5.1: xVerify로 &quot;생각&quot;과 최종 답을 판정</td>
+<td><code>src/utils/xverify_eval.py</code>: 생각은 <code>paragraphs[-2:]</code>(마지막 두 문단)만, 최종 답은 <code>&lt;/think&gt;</code> 뒤 전체. <code>out_of_token</code>(닫는 태그 없음)은 별도 범주</td>
+<td><strong>논문에 없는 설계 차이.</strong> &quot;×Think&quot;는 생각 전체의 오류가 아니라 마지막 두 문단의 오답. &quot;명시적 수정&quot; 탐지도 없음(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.1: GPT-5가 &quot;가장 이른 계산 단계&quot; 오류를 생성</td>
+<td><code>intervention_local.py</code>는 <code>thinking_trace = content + &quot;\n\n&quot;</code>로 GPT 출력을 그대로 prefill. 거절·누설 필터가 없음</td>
+<td>공개 데이터 41건(1.5%)이 거절문, 일부는 정답 값을 포함(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 (5): 훈련 1,000문항의 활성 평균 차이</td>
+<td><code>steer_utils.py</code>: <code>mean(second_acts) - mean(first_acts)</code>, 활성은 <code>hidden_states[layer_idx+1]</code>의 답 토큰 구간 평균</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>식 (6): &quot;MLP 직후 residual stream에 <code>alpha*v</code>를 더함&quot;</td>
+<td><code>apply_steering_vllm</code>: 모든 층의 <code>mlp.down_proj</code>에 bias를 만들고 해당 층의 bias에 <code>coef*v</code>를 더함</td>
+<td>같은 효과(모든 토큰 위치에 상수 더하기). 프롬프트 위치에도 들어감</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>층 ℓ</td>
+<td><code>--steer-layers</code>는 &quot;1-based&quot;이고 <code>layers.{layer_idx - 1}</code>로 주입. 추출은 <code>hidden_states[layer_idx+1]</code>(0-based 블록 <code>layer_idx</code>의 출력)</td>
+<td><strong>정적으로 보면 추출 층과 주입 층이 한 블록 어긋남</strong>(추출은 블록 ℓ, 주입은 블록 ℓ−1). 실행 확인은 안 함. 효과가 중간층에서 완만해 결론을 뒤집을 가능성은 낮음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 3: logit lens</td>
+<td>조향 층(Qwen3-4B 21, R1-32B 44)과 다른 층(29, 57)에서 상위 토큰</td>
+<td>논문 본문은 층을 밝힘(표 3 캡션과 부록 D). 조향 층의 lens는 부록 D 층 범위(29-33, 55-58)에 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§5.1: 온도 0.6, 시드 0</td>
+<td><code>tts_*_inference.py</code>: <code>SamplingParams(temperature=0.6, seed=0)</code></td>
+<td>일치. 시드 하나이므로 표본 추출 분산 미보고</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 E: 층 선택</td>
+<td><code>layer_effect.py</code>: 훈련 GSM8K 위에서 층별 조향 정확도(표 9)</td>
+<td>선택과 벡터 추출이 같은 훈련 분포. 표 9가 어떤 과제의 정확도인지(표 9 α=0: Qwen3-4B 42.4)는 본문에 명시 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>README</td>
+<td>설치 안내가 <code>git clone .../HoangP8/lrm-verify</code>(다른 이름)로 되어 있음</td>
+<td>사소한 불일치</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>부록 C(GPT-5 재작성 합성 GSM8K), G(탐침 투영·재학습), H(&quot;wrong&quot; 임베딩 기준선), I(MATH-500 벡터)</td>
+<td>저장소에서 <code>recovered</code>, <code>unrecovered</code>, <code>embed_tokens</code>, <code>get_input_embeddings</code>, 재작성 프롬프트를 grep해도 해당 스크립트가 없고(<code>src/tts_synthetic/</code>의 &quot;synthetic&quot;은 부록 C가 아니라 GSM8K-Error 쪽 이름), 합성 재작성 데이터 파일도 <code>data/</code>에 없음. 부록 B 변형은 <code>--thinking-end</code>, <code>--immediate-answer</code> 옵션이 대응할 가능성이 있으나 질문 가림 변형은 확인 못 함</td>
+<td><strong>v2에서 늘어난 통제 대부분(표 5의 일부, 표 6, 10-15)은 공개 코드로 재현할 수 없음.</strong> 정적 확인이므로 다른 저장소·브랜치에 있을 수는 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 주장 판정 (C)</h2>
+<p>판정은 공개 표 값의 산술, 공개 주입 데이터, 코드 정적 판독에 근거합니다. 모델 재실행은 하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>숨은 회복: R1 GSM8K 55-78%, MATH500 41-59%</td>
+<td>표·그림 수치는 재계산 일치. 의미(명시적 수정 없음)는 판정이 마지막 두 문단의 정오라 직접 검증되지 않음. 판정자 바닥(0.2-1.9%)보다 크게 높아 잡음은 아님</td>
+</tr>
+<tr>
+<td>C1'</td>
+<td>&quot;다른 계열에서도 일관&quot;</td>
+<td>Qwen3-4B MATH500은 6.1%. 본문 10.8%는 오기</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>암기 아님</td>
+<td>지지</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>답에서 다시 푸는 것이 아님</td>
+<td>부분 지지(질문 재풀이는 기각, 식 재계산은 미기각)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>자연 CoT에서는 거의 없음</td>
+<td>지지(표 1, 0-1.9%)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>선형 분리</td>
+<td>사실이지만 맥락·텍스트 차이로 설명 가능</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>문체 아님</td>
+<td>약함(표 10의 10/12셀 64-70%)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>logit lens가 비판을 가리킴</td>
+<td>정성적. 대조 벡터 없음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>조향이 탐지를 인과적으로 제어</td>
+<td>방향 일관, 크기 작음, 무작위 방향 기준선 없음, 단일 시드</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>임베딩 기준선보다 우수</td>
+<td>지지하나 기준선이 약함</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>테스트타임 스케일링에서 + 조향이 이득</td>
+<td>그림 5가 벡터 그래프라 수치 재계산 못 함. 본문 수치만 확인</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>정상 벤치마크에서 일관된 이득</td>
+<td>불지지(16셀 중 p&lt;0.05 1셀, 반대 2셀)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>MATH-500 벡터도 OOD에서 통함</td>
+<td>방향 일관, 크기는 R1-14B·32B에서 −조향 쪽이 큼(−16~−20%p)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 재실행 제안(실행하지 않음)</h2>
+<p>워크스테이션 재현 제안으로 넘깁니다. 모두 GPU 모델 추론이 필요하고 이 맥에서는 하지 않습니다.</p>
+</section></body></html>

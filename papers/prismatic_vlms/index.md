@@ -68,7 +68,7 @@ OpenVLA의 VLM 백본이라는 점에서 이 논문은 VLA 백본 선택의 근�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Prismatic VLMs: Investigating the Design Space of Visually-Conditioned Language Models](analysis/01_paper_analysis.md)
 - [02. 선행 연구와 계보](analysis/02_prior_work.md)
 - [03. 재계산, 통계 검정, 계산량 검산](analysis/03_analysis.md)

@@ -1,0 +1,764 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LLM 비결정성 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Non-Determinism of &quot;Deterministic&quot; LLM Settings (arXiv:2408.04667) 분석 리포트</h1>
+<p class="meta">Atil et al. · arXiv:2408.04667 v5 (2025-04-02) · IJCNLP-AACL 2025 워크숍 (Eval4NLP 2025, ACL Anthology 2025.eval4nlp-1.12) · 공식 코드와 실행별 원출력 있음 (GitHub breckbaldwin/llm-stability, Apache-2.0) · 분석일 2026-11-22 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 2·3은 공개 원출력에서 80개 조건 모두 재현됩니다.</strong> TARr·TARa·BestAcc·WorstAcc·중앙값이 모두 일치하고, 114개 배치에서 공식 평가 결과와도 일치합니다 (<code>03</code> §2, <code>04</code> D1).</li>
+<li><strong>T=0에서도 같은 출력은 드뭅니다.</strong> 조건 80개 중 TARr@10이 99% 이상인 조건은 0개, 0%인 조건은 9개, 중앙값은 18.7%입니다 (<code>03</code> §2).</li>
+<li><strong>한 배치 안의 실행 간 정확도 변동은 문항별 독립 뒤집힘으로 설명됩니다.</strong> 독립 이항 오차보다 작고(비율 중앙값 0.105), 실행 단위 효과는 보정 후 0/111입니다 (<code>03</code> §3).</li>
+<li><strong>배치 사이의 TARr 차이는 큽니다.</strong> 같은 조건을 top-p 0.0 배치와 1.0 배치로 돌린 33쌍에서 최대 59.6%p입니다. top-p와 날짜가 함께 달라 원인은 분리되지 않습니다 (<code>03</code> §3 C).</li>
+<li><strong>TARa는 파서와 빈 응답에 의존합니다.</strong> TARr&gt;TARa인 칸이 있고, 모델별 TARa 상한은 80.2%(Mixtral)–96.5%(GPT-3.5)입니다 (<code>03</code> §5).</li>
+<li><strong>정규성 기각(p&lt;1e-9)은 재현되지 않습니다.</strong> 표준화한 정규성 검정 p는 0.42–0.99입니다 (<code>03</code> §7).</li>
+<li><strong>원인은 추정입니다.</strong> 배치 크기에 따라 같은 행렬곱의 비트가 달라지는 것은 토이로 확인했지만 논문의 데이터가 그 원인이라는 증거는 아닙니다 (<code>03</code> §8–9).</li>
+</ol>
+<h2>재현 판정</h2>
+<ul>
+<li><strong>표 2·3 수치는 API 호출 없이 재계산되었습니다.</strong> 공식 코드는 실행하지 않고 규칙을 재구현해 대조했습니다.</li>
+<li><strong>새로 API로 다시 돌려 같은 수치를 얻는 것은 기대할 수 없습니다.</strong> 호스팅 모델과 설정에 따라 TARr이 바뀝니다. API 실행은 승인 후에만 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Non-Determinism of &quot;Deterministic&quot; LLM Settings</em> (Atil, Aykent, Chittams, Fu, Passonneau, Radcliffe, Rajagopal, Sloan, Tudrej, Ture, Wu, Xu, Baldwin; Penn State와 Comcast AI Technologies). 분석 판은 arXiv v5(2025-04-02)이고, 공식 게재본(Eval4NLP 2025, 제목 <em>...LLM System Settings in Hosted Environments</em>)과의 차이는 §6에 적었습니다. 절 번호는 arXiv v5 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>temperature 0, top-p 1, 고정 시드로 설정한 &quot;결정적&quot; LLM이 같은 입력에서 같은 출력과 같은 정확도를 내는가를 측정합니다(초록, §1, §5). 이론상 T→0이면 logit의 argmax가 되므로 출력이 같아야 합니다(§3 식 1, §8).</li>
+<li>벤치마크 점수를 실행 1회로 보고하는 관행이 타당한가를 묻습니다(§1).</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>GPT-3.5 Turbo, GPT-4o(Azure OpenAI), Llama-3-70B, Llama-3-8B, Mixtral-8x7B(Together AI)</td>
+<td>§5.1 (호스팅 정보는 공식 저장소 <code>models/*.py</code>에서 확인, <code>04</code> D5)</td>
+</tr>
+<tr>
+<td>과제</td>
+<td>BBH 4개(navigate, ruin names, geometric shapes, logical deduction 3 objects)와 MMLU 4개(고교 유럽사, 대학 수학, 전문 회계, 홍보). 문항 수 250/250/250/250, 165/100/282/110</td>
+<td>§4, 표 1</td>
+</tr>
+<tr>
+<td>설정</td>
+<td>zero-shot과 few-shot(BBH 3, MMLU 5), CoT 없음, T=0, top-p=1, 시드 고정, 조건마다 10회 실행 → 80개 조건</td>
+<td>§5, §6</td>
+</tr>
+<tr>
+<td>지표</td>
+<td><strong>TARr@N</strong>(N회 모두 원출력 문자열이 같은 문항의 비율), <strong>TARa@N</strong>(N회 모두 추출한 답이 같은 문항의 비율), BestAcc, WorstAcc, 중앙값 정확도, 실행별 최대-최소 정확도 차</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>상관 분석</td>
+<td>TARa, TARr, 최대-최소 차, 중앙값 정확도, 입력·출력 길이의 Spearman 상관</td>
+<td>§7.2, 그림 5–10</td>
+</tr>
+<tr>
+<td>보조 실험</td>
+<td>20회 실행(GPT-4o, Llama-70B, 대학 수학 few-shot)의 정규성 KS 검정(그림 2), 로컬 GPU의 Llama3-8B, GPT-3.5 파인튜닝 2-fold</td>
+<td>§5.2, §8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>식 1은 소프트맥스 확률 <code>p_i = exp(y_i/T) / Σ_j exp(y_j/T)</code>입니다. T=0에서는 정의되지 않고 극한이 argmax라는 설명이 본문에 없습니다(<code>03</code> §1).</li>
+<li>BestAcc는 &quot;N회 중 한 번이라도 맞힌 문항을 맞힌 것으로 센 정확도&quot;, WorstAcc는 &quot;N회 중 한 번이라도 틀린 문항을 틀린 것으로 센 정확도&quot;입니다(§5.2).</li>
+</ul>
+<h2>3. 주요 결과와 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>실행 간 정확도 최대-최소 차가 조건에 따라 최대 15%p</td>
+<td>그림 1, 초록</td>
+<td>맞음. 공개 원출력에서 최대 15.0%p(Llama-3-70B 대학 수학 few-shot)(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>BestAcc와 WorstAcc의 차가 최대 70%p</td>
+<td>표 2, 초록</td>
+<td>맞음. 최대 72.0%p(Mixtral 대학 수학 few-shot). 본문 §8은 이 값을 &quot;최대-최소 차&quot;라고 불러 그림 1의 정의와 섞임(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>어떤 LLM도 모든 과제에서 같은 정확도를 내지 못하고 같은 문자열은 더 드묾</td>
+<td>표 2, 표 3, 그림 3, 4</td>
+<td>맞음. 80개 조건 중 TARr@10이 99% 이상인 조건은 0개, 0%인 조건은 9개(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>TARa가 TARr보다 훨씬 높다(문자열은 달라도 답은 같음)</td>
+<td>표 2, 3, §7.1</td>
+<td>맞음. 단 파서 실패가 TARa를 깎는 경로가 있어 TARr&gt;TARa인 칸이 하나 있음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>출력이 길수록 불안정하다</td>
+<td>§7.2, 그림 5</td>
+<td>우리는 검증하지 않음. 조건 80개의 Spearman이며 모델·과제가 섞여 있어 교란 가능(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>정확도 분포는 정규가 아니다(KS p&lt;1e-9)</td>
+<td>§5.2, 그림 2</td>
+<td><strong>재현 안 됨.</strong> 표본으로 표준화한 정규성 검정에서 p=0.50, 0.92(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>로컬 GPU의 Llama3-8B는 최적화 없이 결정적이다</td>
+<td>§8.1</td>
+<td>논문에 결과 표 없음. 저장소 노트북은 조건 1개(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td>파인튜닝이 불안정을 줄인다</td>
+<td>§8.1</td>
+<td>저장소 결과 2개 조건, 정확도도 크게 낮음(<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>원인은 입력 버퍼 공유 등 호스팅 최적화일 것이다</td>
+<td>초록, §8.1</td>
+<td><strong>추정.</strong> 논문 스스로 &quot;추측할 수밖에 없다&quot;고 씀</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">그림: 논문 그림 1 (조건별 실행 간 최대-최소 정확도 차). © 저자, CC BY 4.0, 출처 arXiv:2408.04667 (v5).</p>
+<h2>4. 논문이 하지 않은 것 (한계)</h2>
+<ul>
+<li><strong>원인 실험이 없습니다.</strong> 초록의 &quot;co-mingled data in input buffers&quot;와 §8.1의 연속 배칭, 청크 프리필, 프리픽스 캐싱은 모두 추측입니다. 닫힌 모델은 확인할 수 없다고 직접 씁니다(§8.1).</li>
+<li><strong>통계 검정이 없습니다.</strong> 정규성이 아니라서 표준편차를 보고하지 않는다고 하고(§5.2), 실행 간 차이가 문항 수만으로 예상되는 범위인지 보지 않습니다. 우리 검정은 <code>03</code> §3입니다.</li>
+<li><strong>재실행 간 차이를 보고하지 않습니다.</strong> 같은 조건을 다시 돌린 결과가 공개 데이터에 있고(2024-12 배치는 top-p 0.0, 2025-02 이후 배치는 top-p 1.0, 날짜도 다름), TARr이 수십 %p 달라지는 쌍이 있지만 논문 본문에 없습니다(<code>03</code> §3 C).</li>
+<li><strong>모델 버전 기록이 없습니다.</strong> GPT는 Azure 배포 이름, Llama·Mixtral은 Together AI의 서버리스 모델 이름만 코드에 있고 논문 본문에는 날짜와 버전이 없습니다.</li>
+<li><strong>CoT 없는 객관식·짧은 답입니다.</strong> 출력이 짧은 설정이라 긴 추론이나 도구 호출 에이전트로 일반화되지 않습니다.</li>
+<li><strong>답 추출기가 규칙 기반입니다.</strong> 논문도 인정하며(§8), 우리 재계산에서 파서가 TARa를 바꾸는 경로를 확인했습니다(<code>03</code> §5).</li>
+<li><strong>API 호스팅이라 시드가 실제로 지켜졌는지 모릅니다.</strong> 코드는 <code>seed=12</code>를 보내지만 제공자가 지키는지는 논문이 검증하지 않습니다.</li>
+</ul>
+<h2>5. 대표 수치 (표 2·3을 우리가 정리)</h2>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>조건 80개의 TARr@10 중앙값</th>
+<th>TARa@10 중앙값</th>
+<th>실행 간 최대-최소 차 중앙값(최대)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-3.5 Turbo</td>
+<td>83.4%</td>
+<td>93.6%</td>
+<td>1.8%p (7.0)</td>
+</tr>
+<tr>
+<td>GPT-4o</td>
+<td>7.6%</td>
+<td>82.4%</td>
+<td>2.8%p (12.0)</td>
+</tr>
+<tr>
+<td>Llama-3-8B</td>
+<td>42.6%</td>
+<td>82.6%</td>
+<td>2.8%p (8.0)</td>
+</tr>
+<tr>
+<td>Llama-3-70B</td>
+<td>8.5%</td>
+<td>71.4%</td>
+<td>3.6%p (15.0)</td>
+</tr>
+<tr>
+<td>Mixtral-8x7B</td>
+<td>12.5%</td>
+<td>63.2%</td>
+<td>5.0%p (14.0)</td>
+</tr>
+</tbody>
+</table>
+<p>(TAR 중앙값은 공개 데이터 114개 배치 전체, 최대-최소 차는 논문이 쓴 80개 배치 기준입니다. <code>analysis/overdispersion_results.json</code>.)</p>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">그림: 논문 그림 3 (few-shot 모델별 TARr@10). © 저자, CC BY 4.0, 출처 arXiv:2408.04667 (v5).</p>
+<h2>6. 판 사이의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>모델·실행</th>
+<th>초록의 주장</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1 (<em>LLM Stability: A detailed analysis with some surprises</em>)</td>
+<td>2024-08-06</td>
+<td>5회 실행</td>
+<td>문체가 다른 소개글</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2024-09-12</td>
+<td>6개 LLM, 8과제, 5회 실행</td>
+<td>정확도 변동 최대 10%</td>
+</tr>
+<tr>
+<td>v3, v4</td>
+<td>2025-03-28, 2025-04-01</td>
+<td>5개 LLM, 10회 실행, zero·few-shot</td>
+<td>변동 최대 15%, 최선·최악 차 최대 70%</td>
+</tr>
+<tr>
+<td>v5 (분석 판)</td>
+<td>2025-04-02</td>
+<td>같음, 코드 주소 공개</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>Eval4NLP 2025 게재본</td>
+<td>2025-12</td>
+<td>같은 표</td>
+<td>&quot;호스팅 환경&quot; 틀로 재작성, 로컬 LLM 실험을 기여로 명시, 파인튜닝 해석에 단서 추가</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>v5와 게재본의 표 2·3 수치(32행)는 모두 같습니다(두 PDF의 <code>pdftotext</code> 결과에서 표 행의 숫자를 모두 비교한 우리 확인).</li>
+<li>게재본에서 제목이 바뀌고(<em>Non-Determinism of &quot;Deterministic&quot; LLM System Settings in Hosted Environments</em>), 초록 끝의 코드 주소는 익명으로 남아 있습니다(Anthology 초록은 <code>github.com/Anonymous</code>).</li>
+<li>게재본의 절 번호는 v5와 다릅니다(Controlling LLM Determinism이 4.1, Discussion이 7).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 논문이 밝힌 계보 (§2)</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표 연구</th>
+<th>논문과의 관계 (저자 서술)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가 재현성</td>
+<td>Biderman et al. 2024 (lm-evaluation-harness 교훈)</td>
+<td>평가 도구와 모범 사례를 주지만 불안정(instability)은 다루지 않음</td>
+</tr>
+<tr>
+<td>샘플링 변동</td>
+<td>Song et al. 2024 (<em>The Good, The Bad, and The Greedy</em>, arXiv:2407.10457)</td>
+<td>온도 1에서 변동을 분석. 이 논문은 변동을 최소화한 T=0을 본다</td>
+</tr>
+<tr>
+<td>단일 모델 불안정</td>
+<td>Ouyang et al. 2025 (ChatGPT 코드 생성의 비결정성, TOSEM)</td>
+<td>모델 하나, 과제 하나, 온도를 바꿔 가며 봄</td>
+</tr>
+<tr>
+<td>입력 변형 견고성</td>
+<td>Sehwag et al. 2019, Hancox-Li 2020, Rauber et al. 2017</td>
+<td>입력이 조금 바뀔 때의 견고성이고, 이 논문은 입력이 같을 때</td>
+</tr>
+<tr>
+<td>디코딩 자유도</td>
+<td>Holtzman et al. 2020</td>
+<td>같은 입력에서 다른 출력이 나올 수 있다고만 언급</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>가장 가까운 선행은 Song et al. 2024입니다. &quot;비결정성을 평가에서 무시하지 말라&quot;는 같은 방향이고, 이 논문은 호스팅 API의 T=0을 정량화했다는 점이 다릅니다. (논문이 인용한 두 선행의 본문은 우리가 읽지 않았습니다. arXiv 번호만 확인했습니다.)</li>
+</ul>
+<h2>2. 구성 요소별 출처와 자료 상태</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BBH 4과제</td>
+<td>Suzgun et al. 2023, HF <code>lukaemon/bbh</code></td>
+<td>공개, MIT(저장소 <code>tasks/ruin_names.py</code> 주석)</td>
+</tr>
+<tr>
+<td>MMLU 4과제</td>
+<td>Hendrycks et al. 2021</td>
+<td>공개. MMLU 오류 문항은 Gema et al. 2024가 지적했으나 이 논문은 그대로 사용</td>
+</tr>
+<tr>
+<td>GPT-3.5, GPT-4o</td>
+<td>Azure OpenAI 배포(<code>AppliedAI-gpt-35-turbo</code>, <code>AppliedAI-gpt-4o</code>)</td>
+<td>비공개 API. 논문에 버전 날짜 없음. 지금 같은 결과를 얻는다는 보장 없음</td>
+</tr>
+<tr>
+<td>Llama-3-70B, Llama-3-8B, Mixtral-8x7B</td>
+<td>Together AI 서버리스</td>
+<td>코드에 <code>Meta-Llama-3-70B-Instruct-Turbo</code>, <code>Meta-Llama-3.1-8B-Instruct-Turbo</code> 등이 적혀 있으나 논문은 &quot;Llama-3-8B&quot;라고만 씀(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td>실행별 원출력</td>
+<td>공식 저장소 <code>experiments/v3/runs.tgz</code>(87 MB, 풀면 2.0 GB)</td>
+<td><strong>공개.</strong> 114개 배치(논문이 쓴 80개 배치의 응답이 165,700개)</td>
+</tr>
+<tr>
+<td>평가 코드</td>
+<td>공식 저장소 <code>evaluate.py</code>, <code>helper_functions.py</code>, <code>tasks/*.py</code></td>
+<td>공개. 우리는 정적으로 읽고 답 추출 규칙을 직접 다시 구현해 대조(<code>04</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 공식 저장소와 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>github.com/breckbaldwin/llm-stability (분석 기준, 크기 185 MB)</td>
+<td>Apache-2.0</td>
+<td>8</td>
+<td>2025-11-11</td>
+<td>후속 작업의 본거지. 이 분석의 커밋은 <code>c089c02</code></td>
+</tr>
+<tr>
+<td>github.com/Comcast/llm-stability</td>
+<td>Apache-2.0</td>
+<td>9</td>
+<td>2025-04-23</td>
+<td>원 저장소. README가 breckbaldwin으로 옮겼다고 안내</td>
+</tr>
+<tr>
+<td>arXiv:2408.04667</td>
+<td>CC BY 4.0</td>
+<td></td>
+<td>v5 2025-04-02</td>
+<td></td>
+</tr>
+<tr>
+<td>ACL Anthology 2025.eval4nlp-1.12</td>
+<td>Anthology 페이지의 라이선스는 확인하지 않음(arXiv 라이선스만 확인)</td>
+<td></td>
+<td>2025-12</td>
+<td>Eval4NLP 2025, pp. 135–148</td>
+</tr>
+</tbody>
+</table>
+<p>(별과 push 날짜는 GitHub API, 2026-11-22.)</p>
+<h2>4. 이후 연구 (2025–2026)</h2>
+<p>이 논문은 &quot;T=0에서도 다르다&quot;를 측정했고 원인은 추측했습니다. 이후 연구가 원인을 실험으로 좁혔습니다.</p>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>내용</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Thinking Machines Lab, <em>Defeating Nondeterminism in LLM Inference</em> (2025-09 블로그)</td>
+<td>주된 원인은 &quot;부동소수점 비결합성 + 동시성&quot;이 아니라 **서버 부하에 따라 배치 크기가 달라지고 커널의 수치가 배치 크기에 의존하는 것(batch invariance 부재)**이라고 주장. RMSNorm, 행렬곱, 어텐션을 배치 불변으로 만든 커널을 공개(<code>thinking-machines-lab/batch_invariant_ops</code>, MIT). 같은 프롬프트 1,000회에서 기본 vLLM은 서로 다른 완성 80종, 배치 불변 커널은 1종이라는 2차 출처 보도가 있음(우리는 원문 수치를 확인하지 않음)</td>
+<td>이 논문의 &quot;입력 버퍼 공유&quot; 추측과 같은 방향의 더 구체적인 설명. 이 논문은 같은 방향을 실험하지 않았다</td>
+</tr>
+<tr>
+<td>vLLM <code>VLLM_BATCH_INVARIANT=1</code> (문서, 베타)</td>
+<td>결정적 커널과 일부 최적화 비활성. NVIDIA 컴퓨트 능력 8.0 이상 GPU 등 조건이 있음</td>
+<td>자가 호스팅에서는 해결책이 있다. 호스팅 API 사용자는 쓸 수 없다</td>
+</tr>
+<tr>
+<td>SGLang <code>--enable-deterministic-inference</code> (LMSYS 블로그, 2025-09-22)</td>
+<td>청크 프리필, CUDA 그래프, 라딕스 캐시와 호환되는 결정적 추론. 일반 모드보다 느림(벤치에서 라딕스 캐시 끔)</td>
+<td>위와 같음</td>
+</tr>
+<tr>
+<td>Yuan et al., <em>Understanding and Mitigating Numerical Sources of Nondeterminism in LLM Inference</em> (arXiv:2506.09501, NeurIPS 2025 구두)</td>
+<td>배치 크기, GPU 수, GPU 종류가 달라지면 bf16 greedy에서도 응답이 달라지고, 추론 모델에서는 정확도 최대 9%, 응답 길이 9,000 토큰 차이. 부동소수점 비결합이 원인이라 보고 FP32 연산 LayerCast를 제안</td>
+<td>이 논문의 원인 추측(§8.1 &quot;연속 배칭, 청크 프리필, 프리픽스 캐싱&quot;)을 실험으로 뒷받침하는 쪽</td>
+</tr>
+<tr>
+<td>Baldwin 저장소의 후속 노트북(<code>experiments/shared_vs_one_job</code>, <code>stochastic_non_determinism</code>, 2025-07)</td>
+<td>단일 작업 로컬 Llama-8B 1조건에서 TARr 100%, 공유 API 3%. 실행 수가 늘수록 비결정 문항이 늘어난다는 관찰</td>
+<td>논문 §8.1의 로컬 실험 주장의 근거(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td><em>On Randomness in Agentic Evals</em> (arXiv:2602.07150)</td>
+<td>SWE-Bench Verified에서 60,000 궤적, 모델 3개×스캐폴드 2개. T=0에서도 단일 실행 pass@1이 2.2–6.0%p 변하고 표준편차가 1.5%p를 넘음. 궤적은 토큰의 처음 몇 %에서 갈라지고 전략 차이로 증폭됨</td>
+<td>이 논문의 문항 단위·짧은 답 측정을 <strong>긴 에이전트 궤적</strong>으로 옮긴 후속. 이 논문은 한 문항 안의 갈라짐(raw string)을 보고, 이쪽은 궤적 전체의 결과 분산을 본다. 해당 폴더 <code>../agentic_eval_randomness/</code>(10번) 참조</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>위 표의 Thinking Machines 블로그, vLLM·SGLang 문서, Yuan et al.은 웹 검색 결과 요약으로 확인했고 전문을 정독하지 않았습니다. 수치는 인용하기 전에 원문을 확인해야 합니다.</li>
+<li>이 분석의 토이(<code>analysis/batch_invariance_toy.py</code>)가 확인한 것은 &quot;같은 행렬곱이 배치 크기에 따라 비트가 달라질 수 있다&quot;는 메커니즘 하나입니다(<code>03</code> §8).</li>
+</ul>
+<h2>5. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agentic_eval_randomness/</code> (10번)</td>
+<td>같은 질문(같은 설정 반복 시 결과 분산)을 에이전트 궤적에서 다룬 후속. 이 논문은 단문 객관식에서 문항 단위 갈라짐, 저쪽은 pass@1 분산과 검정력. 둘을 이으면 &quot;문항 단위 갈라짐이 궤적 길이에 따라 증폭&quot;이라는 설명이 된다</td>
+</tr>
+<tr>
+<td><code>impossiblebench/</code>, <code>swebench_solved_issues/</code></td>
+<td>벤치마크 점수를 1회 실행으로 해석하는 위험이라는 같은 문제의식. 이 논문의 TARa·Best/Worst는 &quot;한 번의 점수&quot;가 가리는 폭의 크기를 준다</td>
+</tr>
+<tr>
+<td><code>mast/</code></td>
+<td>LLM 판정자(o1, 온도 1.0, 단일 호출)의 라벨에 같은 비결정성이 들어간다. 이 논문은 T=0에서도 판정자 재실행이 다를 수 있다는 근거</td>
+</tr>
+<tr>
+<td><code>cannot_self_correct/</code>, <code>self_correction_survey/</code></td>
+<td>자기 수정 성능 비교가 단일 실행 정확도에 의존한다. 차이가 비결정성의 범위(이 논문의 최대-최소 1–15%p)보다 작으면 확정할 수 없다</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>입력은 공식 저장소의 공개 실행별 원출력(<code>experiments/v3/runs.tgz</code>, 114개 배치, 각 문항×10회 응답)과 공개 평가 결과 <code>stability_eval.csv</code>입니다. 공식 코드는 실행하지 않았습니다. <code>evaluate.py</code>와 <code>helper_functions.py</code>의 답 추출 규칙을 정적으로 읽고 <code>analysis/recompute_runs.py</code>에 직접 다시 구현했습니다. 모든 수치는 <code>analysis/*_results.json</code>에 있습니다.</p>
+<h2>1. 지표 정의와 식 검산</h2>
+<p>문항 q∈{1..Q}, 실행 r∈{1..N}, 원출력 s(q,r), 추출한 답 a(q,r)라 하면 논문의 정의(§5.2)는 다음과 같습니다.</p>
+<ul>
+<li>TARr@N = (1/Q) · #{q : s(q,1)=…=s(q,N)}</li>
+<li>TARa@N = (1/Q) · #{q : a(q,1)=…=a(q,N)}</li>
+<li>BestAcc = (1/Q) · #{q : ∃r, a(q,r)가 정답}, WorstAcc = (1/Q) · #{q : ∀r, a(q,r)가 정답}</li>
+</ul>
+<p>성질 (모두 이 정의에서 바로 나옵니다):</p>
+<ul>
+<li>N이 늘면 TAR@N은 줄지 않고 <strong>단조 감소</strong>합니다(앞 N회의 일치 집합이 N+1회의 일치 집합을 포함). 10회 배치 113개에서 N=2, 3, 5, 10일 때 TARr 중앙값이 55.6%, 44.5%, 33.2%, 24.8%입니다(<code>analysis/recompute_results.json</code>의 <code>tacr_by_N</code>, 그림 own_tarr_at_n).</li>
+<li>정의대로라면 <strong>TARr ≤ TARa</strong>여야 합니다(문자열이 모두 같으면 추출한 답도 같음). 이 부등식은 구현 때문에 깨질 수 있습니다(§5).</li>
+<li><strong>BestAcc − WorstAcc ≤ 100 − TARa</strong>여야 합니다(실행마다 정답 여부가 갈린 문항은 답도 갈린 문항). 이것도 §5의 이유로 한 칸이 깨집니다.</li>
+<li>계산 예: GPT-3.5 Turbo의 navigate few-shot(2025-02 배치)에서 250문항 중 115개가 10회 모두 같은 문자열이라 TARr = 115/250 = 46.0%이고 표 2와 같습니다. 같은 모델의 홍보(public relations) zero-shot은 110문항 중 95개라 86.4%이고 표 3과 같습니다.</li>
+<li>§8의 &quot;95% 안정 분류기 4개를 이으면 0.95⁴ = 0.814&quot; 계산은 맞습니다(0.8145). 다만 이 곱은 단계가 독립이고 각 단계의 일치율이 같다는 가정이며, 일치율 TAR과 정확도를 섞는 단순화입니다.</li>
+<li>식 1의 <code>exp(y_i/T)/Σ exp(y_j/T)</code>는 T=0에서 정의되지 않습니다. 극한이 argmax라는 설명이 필요한데 본문에 없습니다. 또한 &quot;온도 1이 가장 비결정적&quot;이라는 서술(§3)도 T&gt;1이 가능하므로 정확하지 않습니다(참고용 지적).</li>
+</ul>
+<p><img src="figures/own_tarr_at_n.png" alt="own_tarr_at_n.png" /></p>
+<p class="cap">그래프: 우리가 그린 TARr@N 곡선. 공개 원출력에서 앞 N회만 써서 재계산했습니다.</p>
+<h2>2. 표 2·3 재계산: 80개 조건 모두 일치</h2>
+<p>방법: 원문 텍스트(<code>paper/paper.txt</code>)에서 표 2(few-shot)와 표 3(zero-shot)의 BestAcc, 중앙값, WorstAcc, TARa, TARr를 읽고, 각 조건(모델×과제×shot)의 공개 배치(날짜) 중 다섯 값이 모두 일치하는 배치를 찾았습니다(<code>analysis/table_check.py</code>).</p>
+<ul>
+<li><strong>80개 조건 모두 다섯 값이 한 배치와 정확히 일치합니다.</strong> 두 번 돌린 34개 조건(2024-12 배치와 2025-02 배치)에서는 모두 <strong>나중 배치</strong>(2025-02 이후)와 일치합니다. 먼저 돌린 배치는 표에 쓰이지 않았습니다.</li>
+<li>정확도 값은 모두 k/문항수 격자(소수 첫째 자리 반올림) 위에 있고(고교 유럽사 165문항, 대학 수학 100문항 등), 중앙값은 두 실행의 평균이 될 수 있어 격자 검사에서 제외했습니다. 격자 위반은 없습니다.</li>
+<li>우리 재구현이 공개 평가 결과 <code>stability_eval.csv</code>의 114개 배치와 <strong>TACr, TACa, 실행별 정답 수, BestAcc, WorstAcc가 모두 일치</strong>했습니다(114/114). 즉 <code>04</code>의 답 추출 규칙 대조가 정확합니다.</li>
+<li>요약: 80개 조건의 TARr@10은 중앙값 18.7%, 99% 이상인 조건은 0개, 0%인 조건은 9개, 10% 이하는 30개입니다. TARa@10은 100%인 조건이 0개입니다.</li>
+</ul>
+<h2>3. 과분산 검정: 실행 간 정확도 변동은 문항 수만으로 설명되는가</h2>
+<p>문항이 매번 같으므로 &quot;같은 정확도를 가진 독립 이항 실행&quot;(귀무가설 A)은 현실보다 훨씬 느슨합니다. 그래서 두 기준을 함께 썼습니다 (<code>analysis/overdispersion.py</code>, 조건 114개, 각 N=10(1개는 N=5)).</p>
+<p><strong>A. 독립 이항.</strong> 실행 j의 정답 수 ~ Binomial(Q, p̂). 분산 Q·p̂(1−p̂).</p>
+<ul>
+<li>관측 분산 대 A의 분산 비율은 중앙값 0.105이고 <strong>최댓값 1.0004</strong>(과분산 카이제곱 검정 p&lt;0.05인 조건 0개). 즉 모든 조건에서 실행 간 정확도 변동은 &quot;같은 정확도에서 문항을 새로 뽑는&quot; 표본 오차보다 작거나 같습니다.</li>
+<li>대학 수학(100문항, p≈0.5)에서 독립 이항 10회의 기대 범위는 약 15%p입니다. 논문의 헤드라인 &quot;최대 15%p&quot;(그림 1, 대학 수학)는 그 크기입니다. 그러나 이것은 문항이 같을 때의 변동이라서 같은 크기라는 사실이 곧 &quot;순수 표본 오차&quot;라는 뜻은 아닙니다. B에서 이어서 봅니다.</li>
+</ul>
+<p><strong>B. 문항별 정답률은 고정이고 문항 사이 뒤집힘은 독립.</strong> 문항 q의 10회 정답 비율을 그대로 두고, 문항 안에서 실행 순서를 섞는 순열 검정(4,000회)으로 실행별 정답 수의 분산을 비교합니다. 이 귀무가설 아래에서는 &quot;한 실행 안에서 여러 문항이 함께 움직이는&quot; 효과가 없습니다.</p>
+<ul>
+<li>관측/기대 분산 비율의 중앙값은 <strong>1.00</strong>입니다.</li>
+<li>과분산(p&lt;0.05)은 111개 중 <strong>8개</strong>이고, 무작위로 기대되는 5.6개와 같은 수준입니다. 다중 비교 보정(BH) 후 유의한 조건은 <strong>0개</strong>입니다. 반대 방향(분산이 더 작음)은 2개입니다.</li>
+<li>모델별 p&lt;0.05: GPT-3.5 1/29, GPT-4o 2/32, Llama-70B 1/16, Llama-8B 0/18, Mixtral 4/16. Mixtral만 비율 중앙값이 1.19로 약간 높으나 보정 후 유의하지 않습니다.</li>
+</ul>
+<p>해석: <strong>한 배치 안에서 보이는 실행 간 정확도 변동은 &quot;문항마다 독립적으로 뒤집힘&quot;으로 설명됩니다.</strong> 실행 전체가 함께 좋아지거나 나빠지는 효과(예: 한 실행이 서버 상태 때문에 전체적으로 다른 경로를 탐)의 증거는 없습니다. 변동의 크기는 문항 수가 작을수록 커집니다. 문항 100개의 대학 수학에서 최대-최소가 15%p인 것은 뒤집히는 문항이 있고문항 수가 적기 때문입니다. 논문의 일반 주장(§1 &quot;performance instability can doubtless impact the ranked performance&quot;)은 모델 쌍마다 확인해야 하고, 우리는 모델 쌍의 순위 역전을 세어 보지 않았습니다.</p>
+<p>정리하면 이 검정이 반박하는 것은 &quot;15%p는 단일 모델의 숨은 큰 변동&quot;이라는 읽기이고, 지지하는 것은 &quot;작은 벤치마크에서는 문항 수준 뒤집힘만으로도 최대-최소가 이 정도 나온다&quot;는 읽기입니다. 다만 논문은 이 두 읽기를 구분하지 않습니다.</p>
+<p><strong>C. 배치 사이의 차이는 배치 안의 변동보다 큽니다. 다만 두 배치는 top-p와 날짜가 모두 다릅니다.</strong> 같은 모델·과제·shot을 두 번 돌린 33쌍(N=10끼리)을 비교했습니다. 공개 데이터의 설정 열을 보면 **33쌍 모두 먼저 돌린 배치가 <code>top_p_k=0.0</code>, 나중 배치가 <code>top_p_k=1.0</code>**입니다(GPT-3.5와 GPT-4o는 2024-12 대 2025-02, Llama-8B 논리 연역 zero-shot 한 쌍은 같은 날 2025-02-20). 논문 본문은 top-p 1이고(§5), 표 2·3은 모두 <code>top_p_k=1.0</code> 배치와 일치합니다. 그래서 아래 차이는 &quot;시간에 따른 변화&quot;와 &quot;top-p 0 대 1&quot;을 분리할 수 없습니다.</p>
+<ul>
+<li>평균 정확도 차이의 절댓값은 중앙값 0.64%p, 최대 7.94%p(GPT-3.5 고교 유럽사 zero-shot, 66.5%→74.4%)입니다. 실행 단위 순열 검정에서 p&lt;0.05인 쌍이 33쌍 중 <strong>14개</strong>이고, 문항 단위 부호 뒤집기 검정(더 보수적)에서는 4개(BH 보정 후 1개)입니다. 즉 배치 안의 변동(§3 B)을 기준으로 하면 배치 평균 차이는 큽니다.</li>
+<li>TARr은 훨씬 크게 바뀝니다. 절댓값 차이의 중앙값 5.2%p, 최대 59.6%p(GPT-3.5 ruin names few-shot: top-p 0 배치 65.2%, top-p 1 배치 5.6%)입니다. 33쌍 중 21쌍에서 나중 배치(top-p 1)의 TARr이 낮고, 차이(나중−먼저)의 중앙값은 −1.0%p입니다. GPT-3.5 논리 연역 few-shot은 TARa도 99.2%에서 84.4%로, 정확도가 89.5%에서 81.7%로 내려갔습니다(p&lt;0.001).</li>
+<li>같은 날 같은 제공자에서 top-p만 다른 유일한 쌍(Llama-8B 논리 연역 zero-shot)은 TARr이 84.0%(top-p 0)와 37.6%(top-p 1)이고 정확도 차이는 0.5%p로 유의하지 않습니다(p=0.15). 조건 1개의 관찰입니다.</li>
+<li>해석: 논문 §3은 &quot;top-p 등 다른 하이퍼파라미터는 결정성에 거의 영향이 없음을 확인했다&quot;고만 쓰고 결과를 싣지 않습니다. 이 33쌍은 그 서술을 확인해 주지도 반박하지도 못하지만(날짜가 섞임), TARr이 배치에 따라 수십 %p 달라질 수 있다는 점은 분명합니다. 즉 <strong>TARr 수치는 설정(top-p)이나 시점이 바뀌면 재현되지 않는 값</strong>으로 취급해야 합니다. 논문은 배치 날짜와 top-p 변경을 본문에 적지 않습니다(그림 own_batch_drift).</li>
+</ul>
+<p><img src="figures/own_dispersion.png" alt="own_dispersion.png" /></p>
+<p class="cap">그래프: 우리가 그린 실행 간 정확도 SD 대 독립 이항 기준. 점선 아래는 이항 오차보다 작은 변동입니다.</p>
+<p><img src="figures/own_batch_drift.png" alt="own_batch_drift.png" /></p>
+<p class="cap">그래프: 우리가 그린 두 배치의 TARr 비교. 먼저 돌린 배치는 top-p 0.0, 나중 배치는 1.0이고 날짜도 다릅니다.</p>
+<h2>4. &quot;최대 70%&quot;와 &quot;최대 15%&quot;의 정의</h2>
+<ul>
+<li>그림 1의 &quot;Max Min Accuracy Difference&quot;(최대 15%p)는 <strong>실행별 정확도의 최대−최소</strong>입니다. 우리 재계산 최대는 15.0%p(Llama-3-70B 대학 수학 few-shot)이고 그림의 최댓값(막대 약 15)과 맞습니다.</li>
+<li>초록의 &quot;70%&quot;는 <strong>BestAcc − WorstAcc</strong>입니다(Mixtral 대학 수학 few-shot, 75.0 − 3.0 = 72.0). 우리 재계산 최대도 72.0%p입니다.</li>
+<li>그런데 §8은 같은 72%(75%−3%)를 &quot;maximum-minimum accuracy difference&quot;라 부르고 &quot;이론상 0%여야 한다&quot;고 합니다. §5.2에서 두 지표를 따로 정의했으므로 이 문장은 BestAcc−WorstAcc를 가리킵니다. 정의가 섞인 서술이며 인용할 때는 두 양을 구분해야 합니다.</li>
+<li>BestAcc−WorstAcc는 문항이 흔들린 정도의 상한이고, 실행 하나의 정확도가 아닙니다. 이 값이 크다는 사실은 &quot;단일 실행 점수가 70%p 흔들린다&quot;가 아니라 &quot;문항의 최대 72%가 실행마다 정답 여부가 달라질 수 있다&quot;입니다. 우리가 세어 본 정답 여부가 갈린 문항의 비율은 조건 80개 중앙값 15.5%, 최대 72.0%입니다.</li>
+</ul>
+<h2>5. TARa와 TARr 사이의 구현 세부 (논문에 없음)</h2>
+<p><code>evaluate.py</code>를 정적으로 읽고 우리 재구현으로 확인한 내용입니다.</p>
+<ol>
+<li><strong>답 추출 실패는 TARa를 깎습니다.</strong> 응답에서 답을 하나로 정하지 못하면(복수 답 &quot;Blown UP&quot;, 또는 답 없음) 그 응답은 서로 다른 값으로 취급됩니다. 논문이 쓴 80개 배치의 16,570문항 중 10회 모두 같은 문자열인데도 TARa가 일치하지 않는 문항이 62개 있습니다. 그 결과 **표 3의 GPT-3.5 ruin names zero-shot은 TARa 95.6%, TARr 97.2%**로 TARr &gt; TARa입니다(정의상 불가능). 공식 저장소의 단일 작업 실험에서도 TARr 100%, TARa 96%입니다(<code>04</code> D6).</li>
+<li><strong>TARa의 상한이 모델별로 다릅니다.</strong> 응답 하나라도 답 추출에 실패한 문항은 TARa에서 일치로 셀 수 없습니다. 이런 문항의 비율은 GPT-3.5 3.5%, GPT-4o 5.5%, Llama-8B 8.0%, Llama-70B 10.1%, <strong>Mixtral 19.8%</strong>(논문 배치 평균)입니다. 따라서 Mixtral의 TARa 평균 57.4%는 상한 80.2% 안에서의 값이고, 모델 간 TARa 차이의 일부는 모델의 불안정이 아니라 <strong>출력 형식</strong>(여러 선택지를 언급하는 장황한 답)의 차이입니다. 복수 답 응답은 오답으로도 셉니다(<code>correct_fn</code>이 정답과 같은 단일 답만 맞다고 봄).</li>
+<li><strong>빈 응답은 일치로도 오답으로도 세지 않는 경로가 있습니다.</strong> 응답이 NaN이면 TARa 집합에 들어가지 않고 정답도 아닙니다. 논문 배치에서 빈 응답이 167개(GPT-3.5 126개, GPT-4o 41개, 나머지 모델 0개)입니다. 이 때문에 <strong>표 3의 GPT-4o 논리 연역 zero-shot에서 BestAcc−WorstAcc(4.0)가 100−TARa(3.2)보다 큽니다</strong>(빈 응답이 있는 실행에서 답 집합은 하나인데 정답 수는 줄어듦). 논문은 빈 응답을 언급하지 않습니다.</li>
+<li><strong>같은 문항의 파싱 실패 처리가 일관적이지 않습니다.</strong> <code>answer.add(idx)</code>가 오류 종류에 따라 첫 실패만 넣거나(답 없음) 매번 넣습니다(복수 답). 10회 모두 답 없음이면 일치로 세고, 10회 모두 복수 답이면 불일치로 셉니다. 우리 재구현은 이 규칙을 그대로 따랐고 114개 배치에서 공개 결과와 일치했으므로 의도한 동작이라기보다 구현 특성입니다.</li>
+</ol>
+<h2>6. 상관 분석(§7.2)에 대해</h2>
+<p>논문은 80개 조건의 Spearman 상관(그림 5)에서 출력 길이와 TARa·TARr이 음의 상관, 정확도와 TARa가 양의 상관이라고 보고하고, 최대 생성 토큰을 제한하라고 권합니다. 우리는 이 상관을 다시 계산하지 않았고 다음 한계만 적습니다.</p>
+<ul>
+<li>단위가 조건 80개(모델 5개 × 과제 8개 × shot 2개)라 모델·과제가 섞인 군집입니다. 모델이나 과제를 고정하면 사라질 수 있습니다(논문 부록 그림 6–10이 모델별 상관을 보이나 숫자 검정은 없음).</li>
+<li>출력 길이는 과제 유형(긴 추론이 필요한 과제)과 같이 움직이므로 &quot;토큰을 제한하면 불안정이 줄어든다&quot;는 인과 처방은 이 데이터로 지지되지 않습니다(관측 상관이며 개입 실험이 아님).</li>
+<li>출력이 길수록 TARa가 낮은 이유에는 §5의 파싱 실패(장황한 답에서 복수 답이 나옴)도 들어 있습니다. 우리 데이터에서 파싱 실패 문항 비율이 큰 Mixtral의 TARa가 가장 낮습니다.</li>
+</ul>
+<h2>7. 정규성 검정(§5.2, 그림 2)</h2>
+<p>논문: GPT-4o와 Llama-3-70B의 대학 수학 few-shot 20회 정확도에 KS 정규성 검정을 해서 p&lt;10⁻⁹로 정규가 아니라고 하고, 그래서 표준편차를 보고하지 않는다고 합니다. 공개 20회 데이터(<code>data/v2/release_data/20_run</code>, <code>new_extracted_pred</code> 사용)로 다시 검정했습니다(<code>analysis/normality_check.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>20회 정확도 평균/중앙값/SD</th>
+<th>KS(표본 평균·SD로 표준화) p</th>
+<th>Lilliefors 몬테카를로 p</th>
+<th>Shapiro-Wilk p</th>
+<th>KS(표준화 없이 N(0,1)과 비교) p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o</td>
+<td>73.8 / 74.0 / 2.93</td>
+<td>0.84</td>
+<td>0.50</td>
+<td>0.42</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>Llama-3-70B</td>
+<td>52.6 / 52.5 / 3.61</td>
+<td>0.99</td>
+<td>0.92</td>
+<td>0.73</td>
+<td>0.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>정규성은 기각되지 않습니다.</strong> 표본으로 표준화한 정규성 검정은 모두 p ≥ 0.42입니다. 평균과 중앙값도 거의 같습니다(논문 그림 2 설명 &quot;mean and median values far from the mode&quot;와 달리). 20개 값에서 정규성을 기각할 힘이 크지 않다는 점은 감안해야 하지만, 적어도 &quot;정규가 아님이 확인되었다&quot;는 근거로는 쓸 수 없습니다.</li>
+<li>p&lt;10⁻⁹는 정확도(%)를 표준화하지 않고 N(0,1)과 비교할 때나 나올 수 있는 값입니다(우리 대조 열). 논문이 이렇게 했는지는 알 수 없습니다(검정 코드가 공개 저장소에서 발견되지 않음). 값이 재현되지 않는다는 것만 확정할 수 있습니다.</li>
+<li>그림 2는 v2의 <code>top_p_k=0.0</code>/<code>1.0</code> 20회 실행이고 표 2·3은 v3의 10회 데이터입니다.</li>
+<li>결과적으로 &quot;표준편차를 보고하지 않는다&quot;는 근거가 약해지고, 우리 §3의 검정과 병행해 SD를 보고해도 됩니다.</li>
+</ul>
+<h2>8. 토이: 같은 행렬곱이 배치 크기에 따라 비트가 달라지는가</h2>
+<p>논문의 원인 추측(§8.1)은 서빙 최적화(연속 배칭 등)입니다. 이 토이는 호스팅 API를 재현하지 않고, **&quot;같은 입력, 같은 가중치인데 함께 계산되는 다른 행의 수에 따라 출력 비트가 달라지는가&quot;**만 확인합니다(<code>analysis/batch_invariance_toy.py</code>, torch 2.15 CPU·MPS, 은닉 2048, 어휘 4096, 행 0의 로짓을 배치 1과 배치 B=2, 7, 33, 128로 계산, 매번 다른 사용자 입력 8회).</p>
+<table>
+<thead>
+<tr>
+<th>장치</th>
+<th>dtype</th>
+<th>비트 일치 비율(B=128)</th>
+<th>최대 절대 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CPU</td>
+<td>float32</td>
+<td>1.000</td>
+<td>0</td>
+</tr>
+<tr>
+<td>CPU</td>
+<td>float16</td>
+<td>0.996</td>
+<td>2.0e-3</td>
+</tr>
+<tr>
+<td>CPU</td>
+<td>bfloat16</td>
+<td>1.000</td>
+<td>0</td>
+</tr>
+<tr>
+<td>MPS</td>
+<td>float32</td>
+<td>0.033</td>
+<td>5.2e-6</td>
+</tr>
+<tr>
+<td>MPS</td>
+<td>float16</td>
+<td>0.996</td>
+<td>4.9e-4</td>
+</tr>
+<tr>
+<td>MPS</td>
+<td>bfloat16</td>
+<td>0.9995</td>
+<td>3.1e-5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>해석: 배치 크기에 따라 비트가 달라지는 경우가 실제로 있습니다(MPS float32에서 로짓 원소의 97%가 배치 1과 배치 128 사이에 비트가 다름, CPU float16에서도 일부). 차이는 B=1과 B≥2 사이에서 생기고 B=2, 7에서 이미 나타나 B가 더 커져도 거의 늘지 않았습니다(MPS float32에서는 B=33에서 조금 더 큼). 즉 배치 크기 자체보다 &quot;다른 커널 경로를 고르는가&quot;가 중요해 보입니다.</li>
+<li>차이가 argmax를 뒤집을 확률은 상위 두 로짓의 간격 분포에 달려 있고 우리는 실제 LM의 분포를 모릅니다. 간격이 평균 0.1인 지수분포라고 가정하면 토큰당 뒤집힘 확률은 MPS float32에서 5e-5, CPU float16에서 2e-2입니다. 이 숫자는 가정에서 나온 것이라 증거가 아니고, 수백 토큰 길이에서 이런 작은 확률이 누적되고 한 번 갈라지면 이후 토큰이 달라진다는 방향만 보여 줍니다.</li>
+<li>한계: 행렬곱 하나, 장치 두 종류, 로컬 하드웨어입니다. 호스팅 API의 서빙 스택(GPU 커널, 배치 스케줄러, MoE 라우팅)은 재현하지 못했습니다. 따라서 이 토이는 논문의 원인 추측이 <strong>물리적으로 가능</strong>하다는 것만 보이고, 논문의 데이터가 그 원인 때문이라는 증거는 아닙니다.</li>
+</ul>
+<h2>9. 원인 주장: 실험으로 보였는가, 추정인가</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>논문의 위치</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T=0에서도 출력·정확도가 실행마다 다르다</td>
+<td>표 2·3, 그림 1·3·4</td>
+<td><strong>실험으로 보임</strong>(우리 재계산 일치)</td>
+</tr>
+<tr>
+<td>변동은 호스팅 최적화(입력 버퍼 공유, 연속 배칭, 청크 프리필, 프리픽스 캐싱) 때문</td>
+<td>초록, §8.1</td>
+<td><strong>추정.</strong> &quot;speculate&quot;라고 직접 씀. 배치 불변 커널 연구(Thinking Machines 2025, Yuan et al. 2025)가 이후 실험으로 뒷받침하는 방향</td>
+</tr>
+<tr>
+<td>GPU 부동소수점·병렬 합산 순서</td>
+<td>§8.1(Nvidia 2024 인용)</td>
+<td>논문은 &quot;시드를 고정하면 제거된다&quot;고 주장. 근거 실험 없음. Yuan et al.은 반대로 GPU 수·종류·배치 크기에서 비결합성이 응답을 바꾼다고 보임</td>
+</tr>
+<tr>
+<td>MoE 라우팅(Mixtral)</td>
+<td>본문에 없음</td>
+<td>논문은 주장하지 않았음. Mixtral의 실행 간 최대-최소 차가 가장 큰 것(중앙값 5.0%p)은 우리가 관찰했으나 원인은 모름</td>
+</tr>
+<tr>
+<td>로컬 단일 작업 Llama-8B는 결정적</td>
+<td>§8.1</td>
+<td><strong>조건 1개의 관찰</strong>(<code>04</code> D6). 호스팅 대 로컬 외에 모델 버전·양자화·서빙 스택도 다름</td>
+</tr>
+<tr>
+<td>파인튜닝이 불안정을 줄임</td>
+<td>§8.1</td>
+<td>2개 조건, 정확도가 크게 낮음(<code>04</code> D7). 게재본은 &quot;파인튜닝만이 원인은 아닐 수 있다&quot;는 단서를 추가함</td>
+</tr>
+<tr>
+<td>시드를 고정해도 소용없다</td>
+<td>암시</td>
+<td>논문은 <code>seed=12</code>를 보냈다고 하나 <strong>제공자가 시드를 지켰는지 검증하지 않음</strong>. 실험으로 시드 효과를 분리하지 않음(§3은 top-p의 효과가 작다고만 적고 결과를 싣지 않음. 저장소에 <code>experiments/top_p_k_0_vs_1</code>이 있으나 우리는 분석하지 않음)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 저장소 대조 (D1–D10)</h1>
+<p>대상: <code>github.com/breckbaldwin/llm-stability</code>, 커밋 <code>c089c02</code>(2025-11-11), Apache-2.0. 저장소는 정적으로 읽었고 <strong>공식 코드는 실행하지 않았습니다</strong>(<code>evaluate.py</code>가 <code>datasets</code>를 불러 네트워크에 닿고 모델 래퍼는 API 키가 필요함). 대신 답 추출과 지표 규칙을 <code>analysis/recompute_runs.py</code>에 직접 다시 구현해 공개 결과와 대조했습니다. 공개 데이터는 <code>experiments/v3/runs.tgz</code>(87 MB, 풀면 2.0 GB), <code>experiments/v2/runs.tgz</code>(28 MB)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>TARr@N, TARa@N, BestAcc, WorstAcc 정의(§5.2)</td>
+<td><code>evaluate.py</code>의 <code>TACr</code>, <code>TACa</code>, <code>best_possible_count</code>, <code>worst_possible_count</code>가 정의대로 계산. 우리 재구현이 <code>stability_eval.csv</code> 114개 배치에서 TACr, TACa, 실행별 정답 수, Best, Worst와 <strong>전부 일치</strong>(114/114)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>TARa는 &quot;추출한 답이 같다&quot;(§5.2)</td>
+<td>답을 하나로 정하지 못한 응답(복수 답 <code>LookupError</code>, 또는 답 없음)은 <code>answer.add(idx)</code>로 고유 값이 되어 불일치로 셈. 답 없음은 문항당 첫 실패만 넣어 10회 모두 실패면 일치로 셈. 논문 80개 배치에서 원출력이 10회 모두 같은데 TARa가 불일치인 문항 62개. 표 3 GPT-3.5 ruin names에서 TARr 97.2% &gt; TARa 95.6%</td>
+<td><strong>논문에 없는 규칙.</strong> TARa는 파서 품질에 의존(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>빈 응답 언급 없음</td>
+<td><code>pd.isna(row['response'])</code>이면 정답도 답 집합 원소도 아니므로 건너뜀. 논문 배치에서 빈 응답 167개(GPT-3.5 126, GPT-4o 41). 표 3 GPT-4o 논리 연역 zero-shot에서 Best−Worst &gt; 100−TARa</td>
+<td><strong>논문에 없음</strong>(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>답 추출: &quot;많은 부분이 하드코딩&quot;(§8)</td>
+<td><code>helper_functions.parse_parenthesized_answers</code>: 마지막 줄 → 마지막 3줄 → 전체의 순서로 &quot;the answer is (X)&quot;, <code>(X)</code> 정확 일치, 대소문자 무시, 단어 경계 순으로 찾고, 한 단계에서 둘 이상이 잡히면 복수 답으로 실패. 전체 응답 165,700개(논문 배치) 중 복수 답 5,029개(3.0%), 답 없음 598개. 모델별 복수 답: Mixtral 2,072, Llama-8B 1,139, Llama-70B 1,043, GPT-4o 454, GPT-3.5 321. 한 조건에서 최대 16.2%</td>
+<td>일치(코드가 서술한 대로). 복수 답 응답은 오답으로 셈</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>모델 &quot;Llama-3-8B-Instruct&quot;, &quot;Mixtral-8x7B-Instruct&quot;, &quot;GPT-3.5 Turbo&quot;, &quot;GPT-4o&quot;(§5.1). 버전·날짜 없음</td>
+<td><code>models/llama3-8b.py</code>의 현재 모델명은 <strong><code>Meta-Llama-3.1-8B-Instruct-Turbo</code></strong>(Llama-3는 주석 처리), 70B는 <code>Meta-Llama-3-70B-Instruct-Turbo</code>, Mixtral은 <code>mistralai/Mixtral-8x7B-Instruct-v0.1</code>(Together AI). GPT는 Azure OpenAI 배포(<code>api_version</code> 2023-07-01-preview, 2024-04-01-preview). 코드는 <code>max_tokens</code>를 지정하지 않음</td>
+<td><strong>불일치 또는 불명.</strong> 논문의 &quot;Llama-3-8B&quot;가 실제로 3인지 3.1인지 코드로 확정되지 않음(8B 실행은 2025-02, 코드의 현재 값은 3.1). <code>max_tokens</code> 무제한이라 출력 길이는 모델에 맡김</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>로컬 GPU에서 최적화 없이 돌린 Llama3-8B가 결정적(§8.1). 표·설정 없음</td>
+<td>논문 본문에 결과 표가 없다. 저장소 <code>experiments/shared_vs_one_job/</code>: Penn State 서버의 단일 작업 Llama-8B 1과제(대학 수학 zero-shot, 100문항 × 10회)에서 TARr 100%, TARa 96%, 실행별 정답 31로 동일. 비교 대상은 공유 API(Together)의 같은 조건으로 TARr 3%, 정답 수 30–38. 단일 작업 쪽 온도는 <strong>1e-14</strong>(공유 쪽은 0.0). 노트북 결론은 &quot;premature to declare&quot;</td>
+<td><strong>약하게 지지.</strong> 조건 1개이고 두 쪽이 호스팅 환경 외에 모델 판본·양자화·온도 값도 다를 수 있다. 같은 문항 100개 × 10회지만 문항 100개가 사실상 표본 크기</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>GPT-3.5 파인튜닝(2-fold)이 불안정을 줄임(§8.1). 표 없음</td>
+<td><code>experiments/fine_tuned/stability_eval.csv</code>: 논리 연역 few-shot(N=7)에서 TARr 99.6%, TARa 99.6%, 정확도 BestAcc 44.4%/WorstAcc 44.0%. navigate few-shot(N=6)에서 TARr 100%, TARa 100%, 정확도 65.2%. 비교용 기본 모델(2024-12, top-p 0.0)은 TARr 79.6%와 86.8%, 정확도 약 90%와 96%. 실행 수가 10이 아니라 7과 6</td>
+<td><strong>지지하지만 해석이 어려움.</strong> 파인튜닝 후 정확도가 크게 낮아져(44.4% 대 90%) 모델이 거의 한 답으로 수렴했을 수 있다. 안정성 향상이 불안정 감소인지 성능 저하의 부산물인지 구분 안 됨</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>&quot;T=0, top-p 1, 시드 고정&quot;(§5)</td>
+<td>코드는 <code>temperature=0.0, seed=12, top_p=config['top_p_k']</code>를 API로 보냄. 공개 데이터의 설정 열: 2024-12 GPT 배치는 <code>top_p_k=0.0</code>, 2025-02 이후 배치는 <code>1.0</code>. 표 2·3은 모두 <code>top_p_k=1.0</code> 배치와 일치(80/80)</td>
+<td>표는 서술과 일치. 단 <strong>2024-12 배치는 top-p 0</strong>이고 논문에 쓰이지 않음(<code>03</code> §3 C). 시드는 보냈으나 제공자가 지켰는지는 검증되지 않음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>8과제 × 5모델 × 2설정 = 80조건, 조건당 10회(§6). 문항 수 표 1</td>
+<td>80개 조건 모두 10회 배치가 있음. 공개 배치는 114개(두 번 돌린 34개 포함). 문항 수가 표 1과 같음(250, 250, 250, 250, 165, 100, 282, 110). Llama-8B 전문 회계 few-shot에는 5회짜리 배치 하나가 더 있고 표는 10회짜리와 일치. 압축을 풀면 비어 있는 폴더가 4개(Llama-70B 도형 few, Llama-8B 논리 연역 few·navigate 0·few의 일부 날짜, 실패한 실행으로 보임)</td>
+<td>일치. 일부 폴더가 비어 있음(공개 결과 CSV에는 영향 없음)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>공개 주소</td>
+<td>v5 초록에 <code>github.com/breckbaldwin/llm-stability</code>. 게재본 초록은 <code>github.com/Anonymous</code>로 남아 있음. 저장소 README가 v1은 코드가 없고, v2·v3 코드가 재정비된 것이라고 안내(레포의 <code>release 1.0</code>은 v2용)</td>
+<td>일치. 게재본과 v5의 표 수치는 같음</td>
+</tr>
+</tbody>
+</table>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>공개 원출력에서 표 2·3의 모든 수치를 다시 얻습니다.</strong> 이 부분은 API 호출 없이 재현되었고(80/80), 그림 1·3·4도 같은 값에서 나옵니다.</li>
+<li><strong>다시 돌려 같은 수치를 얻는 것은 기대할 수 없습니다.</strong> 호스팅 모델은 버전이 바뀌고 TARr 자체가 배치마다 수십 %p 달라집니다(<code>03</code> §3 C). 새 API 실행은 비용과 외부 전송이 생겨 승인 후에만 합니다.</li>
+<li>모델 래퍼는 사내 Azure 엔드포인트 이름을 하드코딩해 그대로는 쓸 수 없습니다.</li>
+</ul>
+<h2>데이터 크기</h2>
+<ul>
+<li>저장소 clone 344 MB(GitHub API 185 MB, <code>experiments/</code>에 실행 압축 파일 다수).</li>
+<li>압축 해제: v3 2.0 GB, v2 192 MB. <code>data/</code>(gitignore)에 있고 커밋하지 않습니다.</li>
+</ul>
+</section></body></html>

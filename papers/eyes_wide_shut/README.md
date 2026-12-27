@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 방법, 실험, 한계, v1 대 v2 |
 | `analysis/02_prior_work.md` | 계보, 후속 연구, 자료 표 |
 | `analysis/03_analysis.md` | 우연 수준, 150쌍 구간·MDE, 선별 효과, 패턴별 상관, MoF 교환 관계, 데이터 감사 |

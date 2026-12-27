@@ -1,6 +1,6 @@
 """AgentDebug(arXiv:2509.25370) 공개 표·그림 값과 비공식 HF 미러(200 궤적) 재계산.
 입력: data/*.parquet (davide221/agenterrorbench, 비공식 미러; 없으면 데이터 부분 건너뜀), 논문에서 옮겨 적은 값.
-실행: ../../research_roadmap/.venv/bin/python -I analysis/recompute_tables.py  (pandas+pyarrow 필요)
+실행: python3 analysis/recompute_tables.py  (pandas+pyarrow 필요)
 출력: analysis/recompute_tables_results.json
 """
 import json, glob, math, os, collections

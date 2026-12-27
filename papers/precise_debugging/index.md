@@ -48,7 +48,7 @@ Kimi-K2.6의 통과율 51.7%는 재현율 83.8%보다 32%p 낮은 유일한 극�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 작업: Precise Debugging Benchmark (arXiv:2604.17338)](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검정](analysis/03_analysis.md)

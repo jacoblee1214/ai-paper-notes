@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 정식화, 데이터셋, 방법, 주장과 근거 대응, 한계 |
 | `analysis/02_prior_work.md` | 계보, 이후 연구, 라벨 재검토, 저장소 정보 |
 | `analysis/03_analysis.md` | 공개 데이터 통계, 표 분모, Random 행, 기준선 비교, 검정 |

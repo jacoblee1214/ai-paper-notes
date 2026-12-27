@@ -1,0 +1,698 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgenTracer 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>AgenTracer (arXiv:2509.03312) 분석 리포트</h1>
+<p class="meta">AgenTracer: Who Is Inducing Failure in the LLM Agentic Systems? · arXiv:2509.03312 v2 (2025-09-04) · ICLR 2026 포스터 (iclr.cc/virtual/2026/poster/10007726 확인) · 공식 저장소 있음(bingreeky/AgenTracer, 라이선스 없음, 가중치 비공개) · 분석일 2026-11-22 · 논문 라이선스 arXiv 비독점 배포(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 재계산은 대부분 맞고, 초록의 수치는 맞지 않습니다.</strong> 초록의 &quot;최대 18.18%&quot;와 서론의 &quot;R1보다 12.21%&quot;는 표 셀 차이로 재현되지 않습니다. 본문 &quot;R1 9.21% 하락&quot;도 맞지 않습니다 (<code>03</code> §2).</li>
+<li><strong>셀 값은 단일 분모로 설명되지 않습니다.</strong> 코딩 테스트는 표 3의 147이 아니라 127이 맞고(공개 릴리스도 127), 일반 에이전트 테스트 56은 맞지 않습니다 (<code>03</code> §1).</li>
+<li><strong>주요 우위 대부분은 통계적으로 확인되지 않습니다.</strong> 수작업 Who&amp;When에서 Claude 대비 12.2%p는 Fisher 검정에서 p = 0.25(N=58 가정). 자동 step은 Claude와 2.2%p 차이입니다 (<code>03</code> §3).</li>
+<li><strong>공개 데이터의 수학 테스트 21/63문항이 학습과 질문 문장이 같습니다.</strong> 공개 릴리스 기준이며 논문 분할 방식은 밝히지 않았습니다 (<code>03</code> §4).</li>
+<li><strong>공식 코드는 MetaGPT 주석 파이프라인뿐입니다.</strong> 논문의 반사실 재실행(식 4–7)과 RL 학습 코드는 없습니다. 수정 성공 표시가 테스트 없이 <code>True</code>로 설정됩니다 (<code>04</code> D1, D4, D5, D7).</li>
+<li><strong>재현은 불가능합니다.</strong> 가중치 비공개, 학습 코드 없음. 데이터 재계산까지만 했습니다.</li>
+</ol>
+<h2>인용 판정</h2>
+<ul>
+<li>인용해도 되는 것: 표 1의 수작업 agent 26.0%p(GPT-4.1), 표 2의 일반 step 22.68%p(Qwen3-8B 대비). 단서: 단일 실행, 분산 없음, 표본 작음.</li>
+<li>인용하면 안 되는 것: 초록 18.18%, 서론 12.21%, 본문 9.21%(R1 하락), 하류 자기 개선 14.2%(그림 값, 반복 3회, 단일 실행).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: AgenTracer (arXiv:2509.03312)</h1>
+<ul>
+<li>제목: AgenTracer: Who Is Inducing Failure in the LLM Agentic Systems?</li>
+<li>저자: Guibin Zhang, Junhao Wang, Junjie Chen, Wangchunshu Zhou, Kun Wang, Shuicheng Yan (NUS, CUHK, OPPO, NTU)</li>
+<li>근거 파일: <code>paper/paper.txt</code> (<code>pdftotext -layout</code>, 본문 1–14쪽과 부록 A·B). 버전은 arXiv v2(2025-09-04 갱신, 저장소의 PDF)입니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>LLM 다중 에이전트 시스템이 실패했을 때 <strong>어느 에이전트(who)가 어느 단계(when)에서</strong> 결정적 오류를 냈는지 찾는 실패 귀인(failure attribution) 문제입니다. 저자들은 기존 추론 LLM의 정확도가 10% 아래라고 주장합니다(초록, §1 &quot;accuracy generally below 10%&quot;). 병목을 두 가지로 봅니다(§1 ❶ 학습 자원, ❷ 방법론). 자원은 대규모 주석 궤적의 부족이고, 방법은 빠르고 정확한 추적기(tracer)입니다. 기존 주석 데이터는 MAST 200편, Who&amp;When 127편으로 적습니다(§1).</p>
+<p><strong>결정적 오류의 정의(§3, 식 4–5).</strong> 실패한 궤적 τ에서, 단계 t의 행동 a_t를 오라클 행동 a'_t로 바꾸고 뒤 단계를 다시 시뮬레이션했을 때 성공하면 (i, t)는 결정적 오류 후보입니다. 그중 가장 이른 t를 고릅니다. 이것은 재실행 기반 원인 확인과 형식이 가장 가깝습니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 AgenTracer 자동 주석 (§4.1, Algorithm 1)</h3>
+<p>두 경로로 (궤적, 결정적 오류 단계) 쌍을 만듭니다.</p>
+<ul>
+<li><strong>반사실 재실행(실패 궤적, 식 6–7, Alg. 1 1–8행).</strong> 분석기 에이전트 π_analyzer(DeepSeek-R1)가 정답 G와 실패 정보 F를 보고 각 단계의 &quot;최소 침습 수정&quot; a'_t를 제안합니다. 이를 적용해 재실행하고, 성공하면 그 단계를 결정적 오류로 기록합니다(break).</li>
+<li><strong>결함 주입(성공 궤적, 식 8–9, Alg. 1 9–17행).</strong> 성공 궤적의 단계 t를 골라 교란 연산자 Π로 행동을 망가뜨립니다. 실패가 유도되면 그 단계를 결정적 오류로 둡니다. Alg. 1은 무작위 K개 단계 중 처음 실패가 나는 것을 씁니다.</li>
+</ul>
+<p>결과 데이터는 TracerTraj-2.5K입니다. 부록 표 3에 따르면 큐레이션 궤적은 코딩 2,170, 수학 1,185, 일반 에이전트 1,300이고, 주석 쌍은 코딩 1,288, 수학 630, 일반 에이전트 558입니다(합계 2,476). 본문은 &quot;over 2,000&quot;이라고 씁니다.</p>
+<h3>2.2 AgenTracer-8B 학습 (§4.2, 식 10–12)</h3>
+<ul>
+<li>베이스는 Qwen3-8B입니다. GRPO를 쓰되 KL 항을 빼고 동적 클리핑 B_s를 씁니다(식 10).</li>
+<li>보상은 형식 보상 I_format(이진, <think>·<answer> 태그와 &quot;agentID|stepID&quot; 형식)과 게이트된 정확도 보상입니다. 정확도는 λ·r_step + (1−λ)·r_agent로, r_agent는 이진, r_step은 가우시안 커널 exp(−(t̂−t*)²/2σ²)입니다(식 11–12).</li>
+<li>설정: λ=0.5, σ=1, batch 32, rollout 8, 학습률 1e-6, verl 사용(§5.1). 학습 시드 수, 반복 횟수, 분산은 보고하지 않습니다.</li>
+</ul>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>벤치마크</td>
+<td>Who&amp;When(수작업 127 중 일부, 자동 생성 일부). 두 부분집합 모두 &quot;AgenTracer 학습에 없던 궤적&quot;이라고 씀</td>
+<td>§5.1, 표 1</td>
+</tr>
+<tr>
+<td>평가 지표</td>
+<td>agent-level, step-level 정확도. w/ G(정답 제공)와 w/o G 두 설정</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>비교</td>
+<td>Qwen3-8B, Llama-3.2-3B, Qwen3-32B, Qwen3-Coder, GPT-4.1, DeepSeek-R1, Gemini-2.5-Pro, Claude-Sonnet-4</td>
+<td>§5.1</td>
+</tr>
+<tr>
+<td>TracerTraj 시험</td>
+<td>9:1 분할 후 코딩·수학·일반 에이전트 세 부분집합</td>
+<td>§5.1, 표 2, 부록 표 3</td>
+</tr>
+<tr>
+<td>하류 효과</td>
+<td>MaAS, OWL, MetaGPT에 피드백을 주고 3회 반복. 비교는 Self-Refine, CRITIC(둘 다 GPT-4.1)</td>
+<td>§5.3, 그림 3</td>
+</tr>
+<tr>
+<td>사례</td>
+<td>긴 문서 분석 한 편</td>
+<td>§5.4, 그림 4</td>
+</tr>
+</tbody>
+</table>
+<h3>3.1 주요 결과</h3>
+<ul>
+<li><strong>표 1, Who&amp;When(수작업), agent-level, w/ G:</strong> AgenTracer 69.10, Claude-Sonnet-4 56.90, DeepSeek-R1 56.90, Gemini 51.72, GPT-4.1 43.10. 본문의 &quot;GPT-4.1과 Claude보다 26.0%와 12.2%&quot;는 이 셀 차이(%p)와 맞습니다.</li>
+<li><strong>표 1, step-level, Who&amp;When(자동), w/ G:</strong> AgenTracer 42.86, Claude 40.65, DeepSeek-R1 31.32, GPT-4.1 29.52, Gemini 29.52. 가장 강한 기준선과의 차이는 2.2%p입니다.</li>
+<li><strong>표 2, 일반 에이전트 step-level, w/ G:</strong> AgenTracer 36.17, Qwen3-8B 13.49(차 22.68%p, 본문과 일치), DeepSeek-R1 27.13(차 9.04%p), Gemini 18.60(차 17.57%p).</li>
+<li><strong>표 2, 수학 step-level:</strong> AgenTracer 57.63 대 Claude 38.10(w/ G)·46.03(w/o G), Gemini 32.22.</li>
+<li><strong>하류 효과(그림 3):</strong> MaAS+MATH-500에서 +14.21%, OWL+GAIA에서 +4.8%. 그림에서 읽은 값이라 표로는 확인되지 않습니다.</li>
+</ul>
+<h3>3.2 주장과 근거의 대응(요약)</h3>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>표에서 재현 여부</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기존 추론 LLM 정확도 10% 미만</td>
+<td>§1 (Zhang et al., 2025c 인용)</td>
+<td>인용 주장이라 이 논문 표로는 검증하지 않음</td>
+</tr>
+<tr>
+<td>초록: Who&amp;When에서 큰 상용 모델을 <strong>최대 18.18%</strong> 앞섬(Gemini, Claude)</td>
+<td>초록</td>
+<td><strong>재현 안 됨.</strong> 가장 큰 Who&amp;When 차이는 Gemini 대비 17.38%p(수작업 agent, w/ G). 18.18과 맞는 셀 차이가 없음</td>
+</tr>
+<tr>
+<td>서론 ❸: DeepSeek-R1보다 <strong>약 12.21%</strong> 앞섬</td>
+<td>§1</td>
+<td><strong>재현 안 됨.</strong> 12.21은 Claude 대 R1(수학 agent, w/o G) 차이이고, AgenTracer 대 R1 차이는 아님</td>
+</tr>
+<tr>
+<td>본문: w/o G 설정에서 R1이 <strong>9.21%</strong> 떨어지고 AgenTracer는 57.63 유지</td>
+<td>§5.2</td>
+<td>57.63(수학 step, w/o G)은 맞음. R1의 하락은 맞지 않음. 수학 agent는 −4.10, step은 −11.01. 9.21은 Qwen3-8B 대 Claude(Who&amp;When 자동 agent, w/o G) 차이와 같음</td>
+</tr>
+<tr>
+<td>수작업 Who&amp;When에서 GPT-4.1 26.0%, Claude 12.2% 앞섬</td>
+<td>§5.2</td>
+<td>맞음(%p 기준)</td>
+</tr>
+<tr>
+<td>8B가 백본보다 일반 에이전트 step에서 22.68%p 앞섬</td>
+<td>§5.2</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>정답 G 제공이 항상 도움 되지는 않음</td>
+<td>§5.2</td>
+<td>맞음(Claude 수학 46.03 대 50.79, Coder 수작업 51.72 대 60.35)</td>
+</tr>
+<tr>
+<td>하류 자기 개선 4.8~14.2%</td>
+<td>초록, §5.3</td>
+<td>그림 값만 있음. 반복 횟수 3, 단일 실행, 분산 없음</td>
+</tr>
+</tbody>
+</table>
+<p>초록의 18.18은 본문과 표 어디에서도 나오지 않습니다. 본문 ❸의 12.21도 AgenTracer 대 R1 차이가 아닙니다. 이 두 수치는 인용하면 안 됩니다. 재계산은 <code>analysis/03_analysis.md</code>와 <code>analysis/recompute_results.json</code>에 있습니다.</p>
+<h2>4. 한계(저자 기술 + 우리 읽기)</h2>
+<ul>
+<li><strong>저자 기술:</strong> 모델 가중치 비공개(공개 저장소 README, 아래 04).</li>
+<li><strong>저자 기술이 없는 한계, 우리 읽기:</strong>
+<ol>
+<li>주석의 정답 라벨이 DeepSeek-R1 분석기(정답 G 접근)의 제안에 의존합니다. 반사실 재실행이 실제 오라클이 아니라 LLM 제안이므로, 라벨 잡음이 평가 지표와 섞여 있을 수 있습니다. 라벨 품질 검증(사람 일치도)을 보고하지 않습니다.</li>
+<li>결함 주입 라벨은 &quot;주입 후 실패가 확인되면 주입 단계가 결정적 오류&quot;라고 가정합니다. 주입이 다른 단계와 얽혀 실패를 만들 수 있다는 점은 검토하지 않습니다.</li>
+<li>통계 검정, 시드 수, 분산, 신뢰구간이 없습니다. Who&amp;When 셀의 표본은 수십 개입니다(§3.2 및 <code>analysis/03</code>).</li>
+<li>공개 릴리스(v1.0.0)에서 수학 테스트 문항 21/63개가 학습 세트와 질문 문장이 같습니다(<code>analysis/data_overlap_check.json</code>). 논문의 9:1 분할도 같은 위험이 있는지 보고가 없습니다.</li>
+<li>일반 에이전트 릴리스는 모든 행의 주체 라벨이 &quot;assistant&quot;입니다. 에이전트 수준 평가를 이 공개 데이터로는 할 수 없습니다.</li>
+<li>부록 표 3의 코딩 테스트 크기 147은 공개 데이터의 127, 표 2 셀이 맞는 N=127과 다릅니다(<code>analysis/03</code>).</li>
+</ol>
+</li>
+</ul>
+<h2>5. 우리 연구와 관련해 적을 점</h2>
+<ul>
+<li>이 논문은 <strong>통제된 재실행과 주입으로 라벨을 만든다</strong>는 점에서 이 주제 안에서 방법이 가장 가깝습니다.</li>
+<li>실패 귀인 벤치마크의 상한은 낮습니다(Who&amp;When 자동 step 최고 42.86). 단계 수준 진단이 얼마나 어려운지를 적는 근거로 쓸 수 있습니다.</li>
+<li>우리 평가와 같은 문제(정답을 주면 오히려 나빠짐, §5.2)를 저자도 관찰했습니다. 인용할 때 w/ G와 w/o G를 같이 씁니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관계: AgenTracer</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>연도</th>
+<th>논문</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2025-03</td>
+<td>MAST, Why Do Multi-Agent LLM Systems Fail? (arXiv:2503.13657)</td>
+<td>실패 모드 14종. 주석자 일치도와 LLM 판정자 확장. AgenTracer가 §2에서 &quot;14개 패턴&quot;으로 인용</td>
+</tr>
+<tr>
+<td>2025-05</td>
+<td>Who&amp;When, Which Agent Causes Task Failures and When? (arXiv:2505.00212)</td>
+<td>실패 귀인 벤치마크. AgenTracer의 <strong>평가 벤치마크</strong>. 공식 초록: 127 LLM 다중 에이전트 로그, 세부 주석 연결</td>
+</tr>
+<tr>
+<td>2025-09</td>
+<td><strong>AgenTracer</strong> (arXiv:2509.03312)</td>
+<td>반사실 재실행과 결함 주입으로 라벨 생성, Qwen3-8B를 GRPO로 학습</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안</h2>
+<ul>
+<li><strong>Who&amp;When 원 논문(arXiv:2505.00212)</strong>: 같은 벤치마크에서 LLM에 한 번에 판정을 맡기는 &quot;all-at-once&quot;를 씀. AgenTracer는 같은 설정(§5.1)을 따르므로 비교가 공정합니다.</li>
+<li><strong>CollabUIAgents(He et al., arXiv:2502.14496)</strong>: AgenTracer §2가 가장 가까운 선행으로 꼽습니다. LLM이 이진 보상을 줍니다. AgenTracer는 이를 &quot;신뢰성이 의심스럽다&quot;고 비판합니다.</li>
+<li><strong>AgentDebug(arXiv:2509.25370, 이 목록 10축)</strong>: 같은 시기 근본 원인 단계 찾기. 읽기 목록에서 근본 원인 진단과 가장 가깝다고 표시한 논문입니다. 두 논문을 함께 읽어야 합니다. 아직 분석하지 않았습니다.</li>
+<li><strong>TRAIL(arXiv:2505.08638)</strong>: 궤적에서 오류 위치 찾기 벤치마크. 이 목록에서 같은 축에 있습니다.</li>
+</ul>
+<h2>3. 구성 요소 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>결정적 오류의 정의(식 4–5)</td>
+<td>Zhang et al. 2025c(Who&amp;When) 인용</td>
+<td>AgenTracer §3 &quot;Following (Zhang et al., 2025c)&quot;</td>
+</tr>
+<tr>
+<td>반사실 재실행</td>
+<td>본 논문</td>
+<td>기존 방법이 아닌 자체 설계</td>
+</tr>
+<tr>
+<td>결함 주입</td>
+<td>본 논문</td>
+<td>교란 연산자 Π는 DeepSeek-R1 기반</td>
+</tr>
+<tr>
+<td>GRPO</td>
+<td>Guo et al. 2025(DeepSeek-R1)</td>
+<td>KL 항 제거, 동적 클리핑은 Liu et al. 2025 인용</td>
+</tr>
+<tr>
+<td>자기 개선 비교</td>
+<td>Self-Refine(Madaan 2023), CRITIC(Gou 2024)</td>
+<td>둘 다 GPT-4.1로 실행</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>MAST, Who&amp;When, MBPP+, KodCode, Blackjack, GAIA, MATH, GSM8K, HumanEval+, MATH-500</td>
+<td>목록 10축과 11축에 대부분 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 공식 저장소와 자료 정보 (GitHub API, 2026-11-22 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td>https://github.com/bingreeky/AgenTracer</td>
+</tr>
+<tr>
+<td>확인한 커밋</td>
+<td><code>256b19e53e8c7341822e5925c481fb942f606ed8</code> (2026-08-27, &quot;Update data and model release status&quot;)</td>
+</tr>
+<tr>
+<td>별</td>
+<td>114</td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2026-08-27</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td><strong>없음</strong>(GitHub API: <code>license: null</code>). 최상위에 LICENSE가 없고, <code>MetaGPT/</code> 하위 파일만 MetaGPT의 라이선스를 가짐</td>
+</tr>
+<tr>
+<td>데이터 릴리스</td>
+<td><code>data-v1.0.0</code>, zip 24 MB(압축 해제 약 140 MB). 1 GB 미만이므로 받아 계산함</td>
+</tr>
+<tr>
+<td>모델 가중치</td>
+<td>공개하지 않음. README: &quot;we currently have no plans to release the AgenTracer-8B model weights&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>공식 저장소는 <code>repo/</code>에 얕게 clone했습니다(gitignore). 실행하지 않고 정적으로만 읽었습니다(<code>04_code_verification.md</code>).</p>
+<h2>6. 학회</h2>
+<p>ICLR 2026 포스터. 공식 페이지 <code>iclr.cc/virtual/2026/poster/10007726</code>에서 제목, 저자, 포스터 형식을 확인했습니다(2026-11-22). 자세한 내용은 README의 <code>venue_note</code>를 봅니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정: AgenTracer</h1>
+<p>모든 수치는 <code>analysis/recompute_tables.py</code>(표 값을 옮겨 적은 뒤 계산)와 <code>analysis/data_*.py</code>(공개 데이터 릴리스 계산)로 다시 만들 수 있습니다. 결과는 <code>recompute_results.json</code>, <code>data_release_stats.json</code>, <code>data_release_steps.json</code>, <code>data_label_consistency.json</code>, <code>data_overlap_check.json</code>에 있습니다.</p>
+<h2>1. 표 셀이 k/N으로 나오는가</h2>
+<p>표 1과 표 2의 셀은 소수점 둘째 자리까지 쓰였습니다. 각 열이 하나의 분모 N에 대해 k/N으로 나오는지 확인했습니다. 셀당 허용 오차는 0.005%p입니다.</p>
+<table>
+<thead>
+<tr>
+<th>열</th>
+<th style="text-align:right">셀 수</th>
+<th>모든 셀이 맞는 N(20–1000)</th>
+<th>셀이 가장 많이 맞는 N</th>
+<th>논문에 적힌 테스트 크기</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Who&amp;When 수작업 agent</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>58(10/18)</td>
+<td>—</td>
+<td>58에 가까우나 정확하지 않음</td>
+</tr>
+<tr>
+<td>Who&amp;When 수작업 step</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>58(12/18)</td>
+<td>—</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>Who&amp;When 자동 agent</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>126(10/18), 63</td>
+<td>—</td>
+<td>126에 가까움</td>
+</tr>
+<tr>
+<td>Who&amp;When 자동 step</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>126(10/18)</td>
+<td>—</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>TracerTraj 코딩 agent</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td><strong>127</strong>(9/18), 147은 1/18</td>
+<td><strong>147</strong>(표 3)</td>
+<td>공개 릴리스 127과 맞음</td>
+</tr>
+<tr>
+<td>TracerTraj 코딩 step</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>127(8/18)</td>
+<td>147</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>TracerTraj 수학 agent</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>63(6/18)</td>
+<td>63</td>
+<td>크기는 맞으나 셀이 완전히 맞지 않음</td>
+</tr>
+<tr>
+<td>TracerTraj 수학 step</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>63(8/18)</td>
+<td>63</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>TracerTraj 일반 agent</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>없음(최고 4/18, N=327)</td>
+<td><strong>56</strong>(표 3)</td>
+<td>56으로는 0/18. 공개 릴리스 600으로도 맞지 않음</td>
+</tr>
+<tr>
+<td>TracerTraj 일반 step</td>
+<td style="text-align:right">18</td>
+<td>없음</td>
+<td>없음</td>
+<td>56</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>결론.</strong> 어느 열도 단일 분모로 설명되지 않습니다. 가능한 원인은 (a) 여러 시드나 실행의 평균, (b) 셀마다 다른 표본, (c) 수치 오기입니다. 논문은 어느 것인지 밝히지 않습니다.</p>
+<p>표 3과 표 2가 어긋나는 곳은 두 가지입니다. 코딩 테스트는 표 3에서 147이지만 표 2의 코딩 열은 127에 맞고, 공개 릴리스의 코딩 테스트도 127입니다. 일반 에이전트 테스트는 표 3에서 56이지만 어떤 N에서도 맞지 않습니다.</p>
+<h2>2. 본문·초록 주장의 재현</h2>
+<p><code>recompute_results.json</code>의 <code>claims</code> 항목입니다(표 셀 차이 검색, 0.006 이내).</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>찾은 셀 차이</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>초록 18.18%</td>
+<td>없음. 가장 큰 Who&amp;When 차이는 AgenTracer−Gemini 17.38%p(수작업 agent, w/ G)</td>
+<td><strong>재현 안 됨</strong></td>
+</tr>
+<tr>
+<td>서론 R1 대비 12.21%</td>
+<td>12.21 = Claude−R1(수학 agent, w/o G). AgenTracer−R1 차이는 아님</td>
+<td><strong>재현 안 됨</strong>(다른 모델쌍)</td>
+</tr>
+<tr>
+<td>본문 R1 하락 9.21% (w/o G, 수학)</td>
+<td>수학 agent −4.10, step −11.01. 9.21은 Qwen3-8B−Claude(Who&amp;When 자동 agent, w/o G)</td>
+<td><strong>재현 안 됨</strong></td>
+</tr>
+<tr>
+<td>26.0%, 12.2% (수작업 agent, w/ G)</td>
+<td>26.0(GPT-4.1), 12.2(Claude)</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>22.68%p(일반 step, Qwen3-8B 대비), 9.04(R1), 17.57(Gemini)</td>
+<td>모두 일치</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>상대 증가 26% (본문 아님)</td>
+<td>코딩 step, AgenTracer 18.85 vs Coder 14.96의 상대차 26.0%. 본문과 무관</td>
+<td>참고만</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 검정(Fisher 정확 검정, 양측)</h2>
+<p>분모는 1(추정 N)과 2배(민감도)로 계산했습니다. 셀 값이 k/N에 정확히 맞지 않으므로 검정은 근사치입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>셀 차이</th>
+<th>p (N)</th>
+<th>p (2N)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>수작업 agent w/G: AgenTracer 대 Claude</td>
+<td>+12.2</td>
+<td>0.249 (58)</td>
+<td>0.077 (116)</td>
+<td>유의하지 않음</td>
+</tr>
+<tr>
+<td>수작업 agent w/G: AgenTracer 대 Gemini</td>
+<td>+17.38</td>
+<td>0.087 (58)</td>
+<td>0.011 (116)</td>
+<td>표본에 따라 다름</td>
+</tr>
+<tr>
+<td>수작업 agent w/oG: AgenTracer 대 Claude</td>
+<td>+13.8</td>
+<td>0.189 (58)</td>
+<td>0.046 (116)</td>
+<td>경계</td>
+</tr>
+<tr>
+<td>수작업 step w/G: AgenTracer 대 Claude</td>
+<td>+3.4</td>
+<td>0.813 (58)</td>
+<td>0.616 (116)</td>
+<td>차이 없음</td>
+</tr>
+<tr>
+<td>자동 step w/G: AgenTracer 대 Claude</td>
+<td>+2.2</td>
+<td>1.00 (63)</td>
+<td>0.798 (126)</td>
+<td>차이 없음</td>
+</tr>
+<tr>
+<td>자동 step w/G: AgenTracer 대 R1</td>
+<td>+11.5</td>
+<td>0.269 (63)</td>
+<td>0.067 (126)</td>
+<td>유의하지 않음</td>
+</tr>
+<tr>
+<td>수학 step w/G: AgenTracer 대 Gemini</td>
+<td>+25.4</td>
+<td>0.007 (63)</td>
+<td>&lt;0.001 (126)</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>수학 step w/oG: AgenTracer 대 Claude</td>
+<td>+11.6</td>
+<td>0.285 (63)</td>
+<td>0.077 (126)</td>
+<td>유의하지 않음</td>
+</tr>
+<tr>
+<td>일반 step w/G: AgenTracer 대 Qwen3-8B</td>
+<td>+22.7</td>
+<td>0.015 (56)</td>
+<td>&lt;0.001 (112)</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>일반 step w/G: AgenTracer 대 Claude</td>
+<td>+5.8</td>
+<td>0.688 (56)</td>
+<td>0.396 (112)</td>
+<td>유의하지 않음</td>
+</tr>
+<tr>
+<td>코딩 agent w/G: AgenTracer 대 Coder</td>
+<td>+3.7</td>
+<td>0.579 (127)</td>
+<td>0.434 (254)</td>
+<td>유의하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>해석.</strong> 이 논문이 가장 강하게 주장하는 &quot;작은 모델이 큰 상용 모델을 이긴다&quot;(수작업 Who&amp;When)는 표본이 작아 통계적으로 확인되지 않습니다. 사례 대부분에서 AgenTracer의 우위는 기준선 대비 차이가 몇 %p이고 p &gt; 0.05입니다. 수학과 백본 대비 큰 차이는 유의합니다. 단일 실행이고 시드 분산이 없으므로, 이 검정은 &quot;잡음 한계를 넘는가&quot;의 하한 확인입니다.</p>
+<h2>4. 공개 데이터 릴리스 계산 (v1.0.0, 논문 버전과 다름)</h2>
+<p>릴리스 README는 논문 버전과 &quot;정확히 같지 않고 추가 샘플이 있다&quot;고 적습니다. 그래도 구조와 누수를 볼 수는 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>영역</th>
+<th style="text-align:right">학습 행</th>
+<th style="text-align:right">테스트 행</th>
+<th>특이점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>일반 에이전트</td>
+<td style="text-align:right">1,500</td>
+<td style="text-align:right">600</td>
+<td>모든 행의 주체 라벨이 <code>assistant</code>(1종). 에이전트 수준 평가 불가. 단계 번호는 history의 <code>step</code> 필드와 모두 맞음</td>
+</tr>
+<tr>
+<td>코딩</td>
+<td style="text-align:right">1,141</td>
+<td style="text-align:right">127</td>
+<td>주체 라벨 5종. 정답 단계의 <code>name</code>과 <code>mistake_agent</code>가 <strong>127/127, 1141/1141 일치</strong></td>
+</tr>
+<tr>
+<td>수학</td>
+<td style="text-align:right">567</td>
+<td style="text-align:right">63</td>
+<td>질문 470종(한 질문에 최대 2행). 테스트 63행 중 <strong>21행(33%)이 학습과 질문 문장이 같음</strong>. 그중 5행은 학습 사본과 정답 단계가 같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>수학 누수는 논문 9:1 분할이 궤적 단위였다면 생길 수 있는 문제입니다. 논문은 분할 방식을 적지 않았습니다(§5.1).</li>
+<li>수학 테스트 크기 63은 논문 표 3과 같습니다. 코딩 테스트 127은 표 2의 코딩 열과 맞고, 표 3의 147과 다릅니다.</li>
+<li>실행 스크립트: <code>analysis/data_release_stats.py</code>, <code>analysis/data_release_steps.py</code>, <code>analysis/data_label_consistency.py</code>, <code>analysis/data_overlap_check.py</code>.</li>
+</ul>
+<h2>5. 한계와 확인되지 않은 것</h2>
+<ul>
+<li>표 셀의 분모를 확정하지 못했습니다. 논문 표 작성자가 어떤 N을 썼는지 모릅니다.</li>
+<li>Who&amp;When의 두 부분집합 크기(수작업, 자동)는 논문에 없습니다. arXiv 초록은 전체 127편만 말합니다. 그래서 검정은 추정 N을 씁니다.</li>
+<li>학습 실행 반복이 없어서 분산을 알 수 없습니다.</li>
+<li>재현(학습, 모델 실행)은 하지 않았습니다. 가중치가 공개되지 않아 재현은 불가능하고, 데이터로 할 수 있는 것은 위 계산까지입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조: 논문 ↔ 공식 저장소</h1>
+<ul>
+<li>저장소: https://github.com/bingreeky/AgenTracer, 커밋 <code>256b19e53e8c7341822e5925c481fb942f606ed8</code>(<code>repo/</code>, gitignore)</li>
+<li>방법: 정적 읽기만 했습니다. 실행, 설치, API 호출은 하지 않았습니다.</li>
+<li>읽은 파일: <code>README.md</code>, <code>data/</code> 목록, <code>MetaGPT/Who_When_Data_Pipeline/</code>의 <code>diagnose_fail_log_metagpt.py</code>(행 194–430, 725–752), <code>attack_success_log_metagpt.py</code>(제목과 주입 프롬프트 일부), <code>universal_framework/universal_framework.py</code>(행 1040–1075), <code>universal_framework/attack_processor.py</code>(행 52–140)</li>
+</ul>
+<h2>1. 저장소에 무엇이 있는가</h2>
+<ul>
+<li>파일 목록(최상위 <code>README.md</code>, <code>data/tracertraj-code-test.parquet</code>, <code>assets/framework.png</code>, <code>MetaGPT/</code>)을 보면 저장소는 <strong>MetaGPT 한 시스템에 대한 데이터 파이프라인</strong>입니다.</li>
+<li>학습 코드(GRPO, verl 설정, 보상 함수 식 11–12), AgenTracer-8B 가중치, 나머지 다섯 다중 에이전트 시스템(AutoGen, AgentPrune, AFlow, OWL, smolagents)의 실행 코드는 없습니다.</li>
+<li>데이터 릴리스(zip)는 별도로 받았습니다(<code>data/release/</code>, gitignore). 구조는 <code>03_analysis.md</code> §4에 있습니다.</li>
+</ul>
+<h2>2. 대조 결과</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>저장소</th>
+<th>판정</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>반사실 재실행: 분석기가 행동 a'_t를 제안하고 재실행해 성공하면 그 단계가 결정적 오류(식 4–7, Alg. 1 1–8행)</td>
+<td>재실행과 오라클 수정을 하는 코드가 없습니다. <code>diagnose_fail_log_metagpt.py</code>는 실패 로그를 LLM에 주고 <code>mistake_step</code>과 <code>mistake_agent</code>를 받습니다. 검증은 그 단계가 존재하는지, 주체가 라벨과 같은지뿐입니다(행 326–358)</td>
+<td><strong>다름(핵심).</strong> 저장소 방법은 재실행이 아닌 LLM 판단입니다. 정답은 프롬프트에 들어갑니다(행 395). 그러니 정답을 본 LLM이 라벨을 만든 셈입니다</td>
+<td><code>diagnose_fail_log_metagpt.py</code> 326–358, 395</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>결함 주입: 성공 궤적의 한 단계를 Π로 망가뜨리고, 실패가 나면 그 단계가 정답(식 8–9)</td>
+<td>주입 프롬프트는 LLM이 공격 단계와 내용을 고르게 합니다(<code>attack_success_log_metagpt.py</code>). 결과 기록은 <code>is_correct: False</code>로 고정됩니다(<code>universal_framework.py</code> 1063–1067 주석: &quot;Attack successful, result is incorrect&quot;)</td>
+<td><strong>부분 일치.</strong> 주입 후 실패를 확인하는 코드는 이 경로에서 보이지 않습니다. 확인 위치는 상류의 evalplus 단계인데, 정적 읽기로는 끝까지 추적하지 못했습니다</td>
+<td><code>universal_framework.py</code> 1040–1075, <code>attack_processor.py</code> 52–140</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Alg. 1 Part 2: 무작위 K개 단계 중 첫 성공 주입</td>
+<td>주입 단계를 무작위로 고르는 코드가 없고, LLM이 <code>attack_step</code>을 고릅니다</td>
+<td><strong>다름.</strong> 단계 선택 방식이 다릅니다</td>
+<td><code>attack_success_log_metagpt.py</code> 프롬프트</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>보상 r = I_format·[λr_step + (1−λ)r_agent], 가우시안 σ=1, λ=0.5(식 11–12, §5.1)</td>
+<td>해당 코드 없음</td>
+<td>검증 불가</td>
+<td>저장소 파일 목록</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>학습: GRPO, KL 제거, 동적 클리핑, verl, batch 32, rollout 8, lr 1e-6(§4.2, §5.1)</td>
+<td>해당 코드 없음</td>
+<td>검증 불가</td>
+<td>저장소 파일 목록</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>여섯 개 시스템, 여섯 개 벤치마크에서 궤적 수집(§5.1)</td>
+<td>MetaGPT만 있음. 다른 시스템 로그 생성 코드 없음</td>
+<td><strong>일부만.</strong> 공개 데이터는 여러 시스템을 포함하지만 릴리스에는 시스템 이름이 적히지 않습니다</td>
+<td>README, <code>universal_framework</code></td>
+</tr>
+<tr>
+<td>D7</td>
+<td>자기 개선 파이프라인(§5.3): 피드백을 주입하고 3회 반복</td>
+<td><code>diagnose_fail_log_metagpt.py</code> 737–750은 <code>monitor.correction_successful = True</code>를 <strong>테스트 결과 없이</strong> 설정합니다. 주석은 &quot;can be further refined based on test results&quot;라고 합니다</td>
+<td><strong>다름(주의).</strong> 저장소의 &quot;수정 성공&quot;은 테스트로 확인하지 않습니다. 논문 §5.3의 측정과 같은 것이 아닙니다</td>
+<td><code>diagnose_fail_log_metagpt.py</code> 725–752</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>공개 데이터는 논문과 같은 데이터(§5.1, 부록 표 3)</td>
+<td>릴리스 README: &quot;not exactly identical ... includes additional samples&quot;(v1.0.0)</td>
+<td><strong>다름.</strong> 행 수와 주체 라벨 형식이 논문과 다릅니다(<code>03_analysis.md</code> §4)</td>
+<td><code>data/release/unz/.../README.md</code></td>
+</tr>
+<tr>
+<td>D9</td>
+<td>평가 설정 w/ G, w/o G(§5.1)</td>
+<td>저장소 평가 코드 없음</td>
+<td>검증 불가</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 우리 쪽에서 확인된 것</h2>
+<ol>
+<li><strong>정답을 프롬프트에 넣는 방식.</strong> 저장소의 진단 프롬프트는 <code>Ground Truth:</code>를 넣습니다(<code>diagnose_fail_log_metagpt.py</code> 395). 논문의 w/ G 설정과 같은 조건입니다. 라벨 생성 단계에서 정답을 쓰면, 평가 설정(w/o G)과 라벨이 같은 정보원을 공유하지 않을 수 있습니다. 주석이 정답 지식으로 채워졌다면 w/o G 평가가 주석과 같은 편향을 가질 수 있습니다. 이것은 추측이므로 <code>04</code>의 판정 목록에 &quot;확인 필요&quot;로만 적습니다.</li>
+<li><strong>검증이 얕음.</strong> 저장소는 라벨이 궤적 안에 존재하는지와 주체가 맞는지만 봅니다. 결정적 오류가 실제로 실패의 원인인지(재실행 확인)는 보지 않습니다. 이것이 논문 Alg. 1과 가장 큰 차이입니다(D1).</li>
+<li><strong>재실행이 없는 자기 개선.</strong> 수정 성공 표시가 테스트 없이 <code>True</code>입니다(D7). 논문 §5.3의 성과 수치(+4.8~14.2%)를 이 코드로 재현할 수 없고, 이 코드가 그 수치를 만들었다는 근거도 없습니다.</li>
+</ol>
+<h2>4. 판정 목록 (C 형식, 04_claim_verification 대신 여기 적음)</h2>
+<ul>
+<li>C1 (결정적 오류 라벨이 반사실 재실행에서 나옴): <strong>저장소에서 지지되지 않음</strong>(D1)</li>
+<li>C2 (결함 주입이 정답 라벨을 만듦): <strong>부분 지지</strong>. 실패 확인 코드가 이 경로에서 보이지 않음(D2)</li>
+<li>C3 (자기 개선 +4.8~14.2%): <strong>저장소로 검증 불가</strong>(D7, 테스트 없는 성공 표시)</li>
+<li>C4 (가중치 비공개): <strong>확인됨</strong>(README)</li>
+</ul>
+<h2>5. 재현 가능 여부</h2>
+<ul>
+<li>학습과 추론에는 가중치와 학습 코드가 필요합니다. 둘 다 없으므로 재현은 불가능합니다.</li>
+<li>주석 파이프라인(MetaGPT 실행)은 API 키와 MetaGPT 실행 환경이 필요합니다. 승인 없이는 하지 않습니다(<code>CLAUDE.md</code>의 API 규칙). 제안으로만 남깁니다.</li>
+</ul>
+</section></body></html>

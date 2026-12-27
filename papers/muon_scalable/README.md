@@ -4,7 +4,7 @@ Muon의 두 규모 확대 기법(weight decay, 행렬 모양별 갱신 RMS 보�
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 방법, 주장 C1–C10과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보와 자료 정보 |
 | `analysis/03_analysis.md` | 식 검산, 스케일링 재적합, 비용, 표본 오차 |

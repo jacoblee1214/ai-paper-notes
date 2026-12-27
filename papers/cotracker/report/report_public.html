@@ -1,0 +1,1120 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CoTracker 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>CoTracker (arXiv:2307.07635) 분석 리포트</h1>
+<p class="meta">Karaev, Rocco, Graham, Neverova, Vedaldi, Rupprecht · arXiv v3 (2024-10-01) · ECCV 2024 (ecva.net 공식 목록과 Springer LNCS DOI, 2026-12-04) · 공식 코드: facebookresearch/co-tracker (CC BY-NC 4.0, 태그 v1.0 `8d364031`, 브랜치 cotracker2v1_release `397836a`, main `82e02e8`), 가중치 CC BY-NC 4.0 · 분석일 2026-12-04 · 논문 arXiv 라이선스 CC BY-NC-ND 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;함께 추적&quot;의 측정된 효과는 지원 점(문맥 점)의 효과입니다.</strong> DAVIS의 &quot;joint&quot;는 질의 점 하나에 전역 25점 + 국소 64점을 붙인 값(AJ 55.6 → 62.2, +6.6)이고, 정답 점들을 함께 추적한 값이 아닙니다. 이 기준선(지원 점 없는 단일 점)은 판마다 AJ 39.8(v1), 41.1(v2), 55.6(v3)로 바뀌었고 논문에 설명이 없습니다. v2의 모든 정답 점 함께 추적(지원 점 없음)은 시간 어텐션만 쓴 모델보다 AJ −0.7입니다 (<code>03</code> §2.2, §4).</li>
+<li><strong>v3 논문의 표 수치는 2023-12 체크포인트의 값이고 현재 코드로 재현되지 않습니다.</strong> 공식 README의 재현 표는 DAVIS δ 74.6(논문 75.7), Kinetics 61.8(64.5), RGB-Stacking 73.4(83.3, −9.9)입니다. 공식 평가 코드에는 논문이 RGB-S에 적용했다는 &quot;5프레임마다 하나만 남기기&quot;가 없습니다 (<code>03</code> §2.3, <code>04</code> D5).</li>
+<li><strong>프록시 토큰의 이득은 메모리가 아니라 계산량의 N² 항이고, 정확도 이득은 지지되지 않습니다.</strong> 코드는 점 → 프록시 64개 → 점 두 번 교차 어텐션과 프록시 자기어텐션을 6층 둡니다(트랙 축 블록 18개 = 31.9M, 트랜스포머 파라미터의 75%). 80 GB의 메모리 한도는 어텐션이 아니라 N x HW 상관 볼륨이 정해서 근사 모델의 한도 약 70k가 논문 69.2k와 1% 안에서 맞습니다. 7.4배라는 수치는 명시적 유사도 행렬 구현에 의존하고 fused 어텐션이면 약 74k까지 프록시 없이 들어갑니다. AJ는 프록시 0 대 64가 +0.6인데 프록시 개수 사이 변동이 2.0입니다 (<code>03</code> §3).</li>
+<li><strong>영상 수가 적어 격차 크기가 표본 오차에 민감합니다.</strong> DAVIS 30영상, RGB-S 50영상, Kinetics 1,144영상입니다. 영상별 결과가 없어 σ_d 가정으로 본 DAVIS의 TAPIR 대비 AJ +6.0은 z 4.1(σ_d=8)에서 2.1(σ_d=16)이고, RGB-S의 OmniMotion 대비 AJ +2.1은 σ_d=8에서도 z 1.9로 표본 오차 안입니다. Kinetics에서는 TAPIR이 AJ 0.8점 앞섭니다 (<code>03</code> §4.2).</li>
+<li><strong>구조 검산이 공개 체크포인트 파일 크기와 맞습니다.</strong> 코드 구조에서 센 파라미터(CoTracker2 45.46M + 위치 인코딩 버퍼)가 <code>cotracker2.pth</code> 204,396,415 B와 0.07%, v1 24.15M이 96,660,885 B와 0.06% 안에서 일치합니다 (<code>03</code> §1.1).</li>
+<li><strong>하이퍼파라미터를 시험 벤치마크로 골랐습니다.</strong> 지원 점 격자(25 + 64)는 TAP-Vid-DAVIS δ의 49칸 격자 탐색에서 골랐고(선택값이 평균보다 1.1점 높음) RGB-S와 Kinetics에 그대로 썼습니다 (<code>03</code> §4.3).</li>
+<li><strong>코드와 가중치는 비상업(CC BY-NC 4.0)입니다.</strong> 논문 PDF에는 회사 저작권 고지가 없고 arXiv 라이선스는 CC BY-NC-ND 4.0입니다 (<code>04</code> §1).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습과 모델 추론, 체크포인트·데이터셋 다운로드는 하지 않았습니다.</strong> 논문 v3(CoTracker2)의 학습 코드는 공개 저장소에 없습니다(main은 CoTracker3 학습). 표 1의 영상별 재평가와 문턱별 δ는 워크스테이션 작업입니다.</li>
+<li><strong>표 재계산, 판 간 비교, 표본 오차 민감도, 구조 계산량·메모리 근사는 이 맥에서 수 초입니다.</strong></li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: CoTracker: It is Better to Track Together</h1>
+<p>Karaev, Rocco, Graham, Neverova, Vedaldi, Rupprecht (Meta AI, Oxford VGG). arXiv:2307.07635. <strong>분석 판 v3(2024-10-01, ECCV 2024 서식).</strong> v1(2023-07-14), v2(2023-12-26)와의 수치 차이는 <code>03</code> §2에 있습니다. 절·표 번호는 모두 v3 기준입니다. 분석일 2026-12-04.</p>
+<h2>1. 문제</h2>
+<ul>
+<li>영상 V = (I_t)의 N개 질의 점 (P_{t_i}^i, t_i)가 주어질 때, 이후 모든 프레임 t ≥ t_i의 위치 P̂_t^i와 가시 여부 v̂_t^i를 추정합니다(§3). 질의 시점에서는 점이 보인다고 가정합니다.</li>
+<li>기존 추적기(PIPs, PIPs++, TAPIR)는 점을 <strong>서로 독립</strong>으로 추적합니다(§1). 같은 물체에 속한 점들의 상관을 쓰지 못하므로, 점을 같이 추적하면 정확도·가림 처리가 좋아질 것이라는 것이 가설입니다.</li>
+<li>광류는 모든 점을 함께 풀지만 짧은 거리만 예측하고, 이어 붙이면 표류(drift)가 쌓입니다(§2).</li>
+</ul>
+<h2>2. 방법</h2>
+<h3>2.1 토큰 격자와 반복 갱신 (§3.1, 식 1)</h3>
+<ul>
+<li>프레임마다 CNN으로 d차원 특징 φ(I_t) (stride k=4, 128채널, 부록 D)를 뽑고 S=4단계 풀링 피라미드를 만듭니다.</li>
+<li>트랙 i, 시간 t마다 토큰 G_t^i = (P̂_t^i − P̂_1^i, v̂_t^i, Q_t^i, C_t^i, η(P̂_t^i − P̂_1^i)) + η'(P̂_1^i) + η'(t) (식 1). 각 성분은 상대 변위, 가시 여부, 트랙 외형 특징, <strong>RAFT식 상관 특징</strong>(트랙 특징과 위치 주변 (2Δ+1)² 격자의 내적, 4단계 → 196차원), 사인 위치 인코딩입니다.</li>
+<li>트랜스포머 Ψ를 M번 적용해 P̂^(m+1) = P̂^(m) + ΔP̂, Q^(m+1) = Q^(m) + ΔQ로 갱신합니다. 가시 여부는 <strong>마지막에 한 번</strong> v̂ = σ(W Q^(M))로 냅니다(반복 갱신해도 이득이 없었다고 §3.1에 씀).</li>
+<li>학습 M=4, 평가 M=6(부록 D, 그림 11에서 4–8이 평탄).</li>
+</ul>
+<h3>2.2 시간·트랙 분해 어텐션과 프록시 토큰 (§3.2)</h3>
+<ul>
+<li>어텐션을 시간 축(트랙마다 T개 토큰)과 트랙 축(시간마다 N개 토큰)으로 나눠 번갈아 씁니다. 전체 O(N²T²)가 O(N² + T²)가 됩니다.</li>
+<li>N이 아주 크면 N²도 못 씁니다. K ≪ N개의 <strong>학습되는 고정 프록시 트랙</strong>을 트랙 목록 끝에 붙이고, 일반 트랙은 서로가 아니라 프록시에만 교차 어텐션하게 해서 O(NK + K² + T²)로 줄입니다. 프록시는 출력에서 버립니다. 시간 어텐션에서는 일반 트랙과 똑같이 처리됩니다. 논문은 이를 register에 비유합니다.</li>
+<li>K=64가 최선(표 6).</li>
+</ul>
+<h3>2.3 창 단위 추론과 펼친 학습 (§3.3, 식 2)</h3>
+<ul>
+<li>모델은 길이 T=8 창에서만 동작합니다. 긴 영상 T'은 J = ⌈2T'/T − 1⌉개 창으로 나누고 창은 T/2씩 겹칩니다. 다음 창의 초기값은 이전 창의 마지막 T/2 예측과 그 뒤 프레임의 마지막 값 복사입니다. Q^(0,j)는 항상 시작 위치 특징으로 다시 초기화합니다.</li>
+<li>학습은 RNN처럼 <strong>펼칩니다.</strong> 손실은 L1 = Σ_j Σ_m γ^{M−m} ‖P̂^(m,j) − P^(j)‖ (γ=0.8, 식 2)와 가시 여부 교차 엔트로피 L2의 합입니다. T'=24 시퀀스를 5개 창으로 펼칩니다. 시험에서는 학습 시퀀스보다 4–12배 긴 영상(DAVIS ~100, Dynamic Replica 300프레임)에 그대로 씁니다.</li>
+</ul>
+<h3>2.4 지원 점 (§3.4, 그림 5)</h3>
+<ul>
+<li>사용자가 점 하나만 요청해도 <strong>요청하지 않은 점을 같이 추적</strong>합니다. &quot;전역&quot;은 영상 전체의 규칙 격자(5×5=25점), &quot;국소&quot;는 대상 점 주변의 격자(8×8=64점)입니다(부록 A, 그림 9). TAP-Vid 평가는 질의 점을 <strong>하나씩</strong> 이 90점(1 + 25 + 64)과 함께 돌립니다.</li>
+<li>근거: TAP-Vid-DAVIS 점은 물체 쪽으로 치우쳐 있어서(§4.2) 여러 질의 점을 같이 주면 물체 윤곽을 알려 주는 누출이 되므로, 한 번에 하나만 평가합니다.</li>
+</ul>
+<h2>3. 학습과 평가 설정</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>학습 데이터</td>
+<td>TAP-Vid-Kubric 6,000 시퀀스, T'=24 (TAP-Vid, TAPIR와 동일)</td>
+<td>§4, 부록 D</td>
+</tr>
+<tr>
+<td>학습 규모</td>
+<td>50,000 반복, A100 80GB 32개, 배치 1/GPU, 40시간, 배치당 768 트랙, lr 5e-4 1-cycle, AdamW</td>
+<td>§4, 부록 D</td>
+</tr>
+<tr>
+<td>해상도</td>
+<td>384x512 (PIPs와 같음, PIPs++는 512x896). TAP-Vid는 256x256으로 줄인 영상을 각 모델의 기본 해상도로 다시 키움</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>TAP-Vid-DAVIS(30영상 ~100프레임), TAP-Vid-RGB-Stacking(50영상 200–300프레임), TAP-Vid-Kinetics(1,144영상 ~250프레임, 부록 C), PointOdyssey(100시퀀스 수천 프레임), Dynamic Replica(500x300프레임 중 &quot;valid&quot; 분할)</td>
+<td>§4, 부록 C</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>OA(가림 이진 정확도), δ_avg^vis(보이는 점이 1, 2, 4, 8, 16 px 안에 든 비율의 평균, 256x256 기준), AJ(위치와 가림을 함께 보는 Jaccard)</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>질의 방식</td>
+<td>&quot;first&quot;: 각 점을 처음 보이는 프레임에서 한 번 질의하고 미래 프레임만 예측. &quot;strided&quot;: 5프레임마다 질의하고 양방향 추적(정방향·역방향 두 번 실행)</td>
+<td>§4</td>
+</tr>
+</tbody>
+</table>
+<p>지표는 공식 평가 코드(<code>eval_utils.py</code>)로 정의를 확인했습니다(<code>04</code> §2). 벤치마크 값은 <strong>영상별 지표의 평균</strong>입니다.</p>
+<h2>4. 주요 결과</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TAP-Vid-DAVIS에서 모든 기존 방법을 앞선다</td>
+<td>표 1</td>
+<td>first: AJ 62.2 대 TAPIR 56.2, δ 75.7 대 70.0, OA 89.3 대 OmniMotion 87.1. strided: AJ 65.9 대 61.3, δ 79.4 대 PIPs++ 73.7, OA 89.9 대 88.8</td>
+</tr>
+<tr>
+<td>RGB-Stacking에서 앞선다</td>
+<td>표 1</td>
+<td>AJ 71.6 대 OmniMotion 69.5, δ 83.3 대 82.4, OA 89.6 대 90.3(OmniMotion이 앞)</td>
+</tr>
+<tr>
+<td>PointOdyssey, Dynamic Replica에서 앞선다</td>
+<td>표 2, 3</td>
+<td>PO: δ 30.2 대 29.0, Survival 55.2 대 47.0. DR: δ_vis 68.9 대 66.1, δ_occ 37.6 대 28.5</td>
+</tr>
+<tr>
+<td>함께 추적하면 가림 점이 특히 좋아진다</td>
+<td>표 4</td>
+<td>DR δ_occ 28.8 → 37.6(+30.6%), δ_vis 62.4 → 68.9(+10.4%)</td>
+</tr>
+<tr>
+<td>펼친 학습이 중요하다</td>
+<td>표 5</td>
+<td>없을 때 AJ 44.6, 있을 때 62.2</td>
+</tr>
+<tr>
+<td>프록시로 7.4배 많은 점을 추적한다</td>
+<td>표 6</td>
+<td>80 GB에서 최대 트랙 9.4k → 69.2k(263²), 시간 207.3 → 27.9 s, K=64가 AJ 62.2</td>
+</tr>
+<tr>
+<td>지원 점이 항상 도움이 되고 전역+국소가 최선</td>
+<td>표 7, 그림 8, 9</td>
+<td>없음 55.6, 전역 56.8, 국소 60.4, 둘 다 62.2</td>
+</tr>
+<tr>
+<td>창 크기는 학습·시험이 같을 때 최선</td>
+<td>표 8, 9</td>
+<td>8이 최선</td>
+</tr>
+<tr>
+<td>특징 stride 4가 8보다 좋다</td>
+<td>표 11</td>
+<td>AJ 62.2 대 52.5</td>
+</tr>
+<tr>
+<td>Kinetics에서는 TAPIR과 비슷하다</td>
+<td>표 10, 부록 C</td>
+<td>AJ 48.8 대 49.6, δ 64.5 대 64.2, OA 85.8 대 85.0</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 논문이 인정한 한계 (§4.3)</h2>
+<ul>
+<li>합성(Kubric)만으로 학습해서 반사와 그림자가 있는 복잡한 장면에 일반화가 약합니다. 그림자를 그 물체와 같이 추적합니다.</li>
+<li>다중 샷으로 이어 붙인 Kinetics 영상은 이 방법의 가정에 맞지 않습니다(부록 C).</li>
+<li>(v2의 한계 절에는 있었고 v3에서는 빠진 내용) 창이 여러 개 동안 점이 가려지면 실패할 수 있고, 수천 프레임의 추적에서도 실패할 수 있다고 v2는 적었습니다(v2 §4.2). v3은 이 문장을 그림자·반사 문장으로 바꿨습니다(<code>03</code> §2).</li>
+</ul>
+<h2>6. 우리가 보는 약한 곳 (자세한 것은 <code>03</code>, <code>04</code>)</h2>
+<ol>
+<li><strong>&quot;함께 추적&quot; 효과의 구체적 정체.</strong> 표 4, 7의 DAVIS &quot;joint&quot; 열은 평가 질의 점 하나에 전역 25점 + 국소 64점을 붙인 값이지, 벤치마크의 다른 정답 점들과 함께 추적한 값이 아닙니다. 판에 따라 기준선 값(지원 점 없는 단일 점)이 AJ 39.8(v1), 41.1(v2), 55.6(v3)로 바뀌었습니다.</li>
+<li><strong>표 6의 정확도 이득</strong>(프록시 0 대 64, AJ +0.6)은 프록시 개수 사이의 변동(AJ 60.2–62.2)보다 작습니다. 시간 열이 어떤 N에서 잰 것인지 적혀 있지 않습니다.</li>
+<li><strong>RGB-Stacking 값</strong>은 5프레임마다 하나만 남긴 영상에서 잰 것인데, 기준선도 같은 처리를 했는지 적혀 있지 않습니다. 공식 평가 코드에는 이 처리가 없고, 공식 README의 현재 코드 재현값(RGB-S δ 73.4)은 논문 값(83.3)보다 9.9 낮습니다.</li>
+<li><strong>지원 점 격자 크기, 반복 횟수, 창 길이를 TAP-Vid-DAVIS 평가 지표로 골랐습니다</strong>(부록 A, 그림 9). 이 값을 RGB-S에도 그대로 썼습니다.</li>
+<li>모든 표가 <strong>학습 1회, 시드·표준오차 없음</strong>입니다. 벤치마크의 영상 수가 DAVIS 30, RGB-S 50이므로 AJ 2–4점 차이는 영상 표본 오차 안일 수 있습니다.</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 구성 요소별 출처 (논문 참고문헌 번호는 v3 기준)</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>CoTracker에서</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점 하나를 가림 너머로 추적, 슬라이딩 창과 &quot;마지막으로 보인 프레임에서 재시작&quot;</td>
+<td>PIPs [24] (Harley 외, ECCV 2022)</td>
+<td>같은 틀에 창 겹침과 창 간 전달을 더하고 길이 제한을 없앰. 특징 CNN은 PIPs와 <strong>같은 구조</strong></td>
+<td>§2, 부록 D</td>
+</tr>
+<tr>
+<td>점 추적 문제 정의, 벤치마크, AJ·δ·OA 지표</td>
+<td>TAP-Vid [18], Particle Video [48]</td>
+<td>지표와 &quot;first/strided&quot; 질의 방식을 그대로 씀</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>프레임별 초기화 + 시간 정제(오프라인)</td>
+<td>TAPIR [19]</td>
+<td>비교 대상. TAPIR은 전체 영상을 한 번에 봄</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>4D 상관 볼륨과 반복 갱신</td>
+<td>RAFT [58]</td>
+<td>트랙 특징과 위치 주변 격자의 상관 C_t^i를 입력 토큰에 넣고 위치를 반복 갱신</td>
+<td>§2, §3.1</td>
+</tr>
+<tr>
+<td>시간 축과 공간 축으로 나눈 분해 어텐션</td>
+<td>TimeSformer 계열 [2]</td>
+<td>트랙 축(공간 대신)과 시간 축</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>프록시 토큰</td>
+<td>register [17], Perceiver IO의 학습 질의 [30], attention bottleneck [44]</td>
+<td>학습되는 K=64 토큰이 트랙 N개와 정보를 주고받는 병목</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>펼친 학습</td>
+<td>RNN, 객체 추적 [22, 26]</td>
+<td>창 5개를 펼쳐 손실을 합산(식 2)</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>추적에서 문맥(주변 점) 사용</td>
+<td>시각 객체 추적 [32, 37, 53]</td>
+<td>지원 점(전역·국소 격자)</td>
+<td>§1, §3.4</td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>TAP-Vid-Kubric [18], Kubric [23]</td>
+<td>합성 24프레임 시퀀스 6,000개</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>장기 추적 평가</td>
+<td>PointOdyssey [69], Dynamic Replica [35](같은 저자들의 DynamicStereo)</td>
+<td>표 2, 3</td>
+<td>§4</td>
+</tr>
+</tbody>
+</table>
+<p>계보 한 줄: <strong>PIPs의 창 기반 추적 + RAFT의 상관·반복 갱신 + 트랙 축 어텐션 + 프록시 병목 + 펼친 학습 + 문맥용 지원 점.</strong> 새 요소는 &quot;트랙 축 어텐션과 지원 점으로 점을 함께 추적한다&quot;와 &quot;프록시로 N을 키운다&quot;입니다.</p>
+<h2>2. 가까운 대안 (논문이 비교한 것)</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>성격</th>
+<th>논문이 쓴 값(DAVIS first AJ)</th>
+<th>공정성에서 볼 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TAP-Net [18]</td>
+<td>단순 기준선</td>
+<td>33.0</td>
+<td></td>
+</tr>
+<tr>
+<td>PIPs [24]</td>
+<td>독립 점, 창 기반</td>
+<td>42.2</td>
+<td>학습: FlyingThings++</td>
+</tr>
+<tr>
+<td>MFT [45]</td>
+<td>광류 사슬</td>
+<td>47.3</td>
+<td>학습: Kubric + 기타</td>
+</tr>
+<tr>
+<td>OmniMotion [62]</td>
+<td><strong>영상마다 테스트 시간 최적화</strong></td>
+<td>52.8</td>
+<td>전체 영상 접근, 학습 데이터 &quot;—&quot;</td>
+</tr>
+<tr>
+<td>PIPs++ [69]</td>
+<td>PointOdyssey로 학습, 512x896</td>
+<td>δ만 보고</td>
+<td>학습 데이터가 달라 Kubric 학습과 직접 비교 불가</td>
+</tr>
+<tr>
+<td>TAPIR [19]</td>
+<td>오프라인, 전체 영상 접근</td>
+<td>56.2</td>
+<td>표 캡션이 &quot;TAPIR과 OmniMotion은 전체 프레임을 한 번에 본다&quot;고 밝힘</td>
+</tr>
+</tbody>
+</table>
+<p>비교 구성은 <code>03</code> §2.4에서 봅니다.</p>
+<h2>3. 이후 문헌과 후속</h2>
+<ul>
+<li><strong>CoTracker3 (arXiv:2410.11831, 2024-10-15, 이 저장소 281번에서 따로 분석):</strong> 초록에 따르면 새 모델과 새 준지도 학습 방식을 내놓습니다. 실제 영상(라벨 없음)을 기존 추적기를 교사로 한 <strong>의사 라벨</strong>로 학습에 쓰고, 구성 요소를 줄이거나 단순화해 구조가 더 단순하고 자주 더 작으며, 데이터를 1,000배 적게 씁니다. 온라인·오프라인 변형을 모두 공개합니다. (정적으로 읽은 공식 코드: 오프라인 모델 파일에는 가상 트랙이 없고 온라인 모델 파일에는 <code>num_virtual_tracks=64</code>가 남아 있습니다. 가상 트랙을 완전히 없앴다는 서술은 초록에 없고 281번에서 확인합니다.)</li>
+<li><strong>공식 저장소의 중간 버전(README &quot;Updates&quot;):</strong> CoTracker2(2023-12-27: 더 많은 점 &quot;265×265&quot;까지, 더 깔끔하고 메모리 효율적인 구현, 온라인 처리 지원, 논문 v2와 대응), <strong>CoTracker2.1</strong>(2024-09-25: 버그 수정 후 재학습, TAP-Vid에서 더 좋음, 논문 개정 v3의 수치가 아니라 새 체크포인트 값), CoTracker3(2024-10-15). README는 &quot;논문을 고친 뒤 버그를 고쳐 재학습했다&quot;고 적습니다(<code>04</code> §5).</li>
+<li><strong>독립 재현·반례:</strong> 이 분석의 검색 한도 안에서는 찾지 않았습니다. 공식 README의 재현 표가 논문과 다른 값을 줍니다(<code>03</code> §2.3).</li>
+</ul>
+<h2>4. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../sam2/</code> (105번)</td>
+<td>SAM 2는 영상 객체 분할 + 메모리. CoTracker는 점 단위 추적. 두 모델이 &quot;분할로 대상을 정하고 점으로 따라가는&quot; 로봇 인식 파이프라인에서 짝으로 쓰임</td>
+</tr>
+<tr>
+<td><code>../depth_anything_v2/</code> (106번), <code>../vggt/</code> (107번, 같은 묶음에서 진행 중), <code>../dust3r/</code> (109번, 예정)</td>
+<td>2D 추적을 3D로 올릴 때 쓰는 깊이·카메라 추정. VGGT가 점 추적 헤드를 갖는지는 107번 분석에서 확인(아직 읽지 않음)</td>
+</tr>
+<tr>
+<td><code>../vit_registers/</code> (71번)</td>
+<td>프록시 토큰을 register에 비유하는 근거. 어텐션 용도가 다름: register는 고노름 토큰 흡수, 프록시는 N² 병목</td>
+</tr>
+<tr>
+<td><code>../dinov2/</code>, <code>../mae/</code></td>
+<td>특징 추출기 계열. CoTracker는 작은 CNN을 처음부터 학습하고 사전학습 ViT를 쓰지 않음</td>
+</tr>
+<tr>
+<td><code>../flashattention/</code></td>
+<td>프록시와 다른 방식의 어텐션 메모리 절감. <code>03</code> §3에서 &quot;fused 어텐션이면 메모리 이득이 사라진다&quot;를 다룸</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub와 자료 (2026-12-04 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별 / 마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>co-tracker (코드)</td>
+<td>github.com/facebookresearch/co-tracker</td>
+<td>저장소 <code>LICENSE.md</code>는 <strong>CC BY-NC 4.0</strong> (GitHub API는 NOASSERTION). README: &quot;대부분 CC-BY-NC, Particle Video Revisited는 MIT, TAP-Vid는 Apache-2.0&quot;</td>
+<td>5,226 / 2026-03-03</td>
+<td>분석 대조: <strong><code>v1.0</code> 태그 <code>8d364031</code>(2023-10-30, 논문 v1)</strong>, <code>cotracker2v1_release</code> 브랜치 <code>397836a</code>(2024-09-25, CoTracker2.1), <code>main</code> <code>82e02e8</code>(2025-01-21, CoTracker3 중심)</td>
+</tr>
+<tr>
+<td>가중치 CoTracker2, 2.1</td>
+<td>HF facebook/cotracker (<code>cotracker2.pth</code>, <code>cotracker2v1.pth</code>)</td>
+<td>HF 카드 <strong>cc-by-nc-4.0</strong></td>
+<td></td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>가중치 v1</td>
+<td>dl.fbaipublicfiles.com/cotracker/cotracker_stride_4_wind_8.pth 등</td>
+<td>저장소 라이선스(CC BY-NC)</td>
+<td></td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>가중치 CoTracker3</td>
+<td>HF facebook/cotracker3</td>
+<td>HF 카드 <strong>cc-by-nc-4.0</strong></td>
+<td></td>
+<td>281번</td>
+</tr>
+<tr>
+<td>학습 데이터 Kubric (CoTracker3 용)</td>
+<td>HF datasets facebook/CoTracker3_Kubric</td>
+<td>README 소식(2025-01-21)에 6,000 시퀀스, 512x512, 120프레임</td>
+<td></td>
+<td>논문 v3의 TAP-Vid-Kubric과 다름</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>co-tracker.github.io</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2307.07635</td>
+<td><strong>CC BY-NC-ND 4.0</strong></td>
+<td></td>
+<td>v1 2023-07-14, v2 2023-12-26, v3 2024-10-01</td>
+</tr>
+<tr>
+<td>ECCV 2024 판</td>
+<td>Springer LNCS, DOI 10.1007/978-3-031-73033-7_2, pp. 18–35, 2024-10-31</td>
+<td></td>
+<td></td>
+<td>ecva.net 논문 번호 7890</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저장소와 가중치가 <strong>비상업 라이선스</strong>입니다. 상업 제품에 넣을 수 없고, 연구·교육 사용에 한정됩니다. 로봇 파이프라인에서 쓸 때 의식해야 합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 검증</h1>
+<p>작성일 2026-12-04. 계산은 <code>arch_cost.py</code>(구조, 파라미터, 계산량·메모리 근사)와 <code>verify_tables.py</code>(표 재계산, 판 간 비교, 표본 오차 민감도)이고 결과는 <code>*_results.json</code>, 그래프는 <code>plot_figures.py</code>입니다. 표준 라이브러리와 matplotlib만 쓰고 이 맥에서 <code>tools/memguard.sh 1024</code>로 돌렸습니다(피크 11–20 MB, 수 초). <strong>모델을 만들지도 실행하지도 않았고</strong> 체크포인트·데이터셋은 받지 않았습니다. 표 수치는 논문 PDF v1, v2, v3의 표를 그림으로 렌더링해 읽었습니다.</p>
+<p><strong>영상별 결과가 논문에도 공식 저장소에도 없어서 표본 오차는 &quot;영상 단위 짝지음 차이의 표준편차 σ_d&quot;를 가정한 민감도로만 냅니다.</strong> 영상 안의 질의 점은 상관되므로 점 수가 아니라 영상 수를 표본 크기로 씁니다. TAP-Vid의 벤치마크 값이 영상별 지표의 평균이기 때문입니다(<code>eval_utils.py</code> 주석).</p>
+<h2>1. 구조 검산</h2>
+<h3>1.1 토큰 차원과 파라미터 (코드 구조로 계산, <code>arch_cost_results.json</code>)</h3>
+<ul>
+<li>상관 특징: (2Δ+1)²·S = 7²·4 = <strong>196</strong>(논문 §3.1)과 일치. 입력 토큰 456 = 상대 변위 임베딩 130(2 + 2·64) + 상관 196 + 트랙 특징 128 + 마스크·가시 로짓 2. 코드의 <code>input_dim = 456</code>과 일치합니다(<code>04</code> D3: 논문 식 1에 없는 마스크 2차원이 더 있음).</li>
+<li>파라미터(코드 구조에서 계산, 논문과 README에 파라미터 수는 없음). 대신 <strong>공개 체크포인트 파일 크기와 대조</strong>했습니다(HTTP HEAD로 크기만 확인, 파일은 받지 않음): <code>cotracker2.pth</code> 204,396,415 B는 구조 계산 4·(45.46 M 파라미터 + <code>pos_emb</code>·<code>time_emb</code> 버퍼 5.61 M) = 204,263,052 B와 <strong>0.07% 안</strong>, v1 <code>cotracker_stride_4_wind_8.pth</code> 96,660,885 B는 4·24.15 M = 96,599,436 B와 0.06% 안에서 맞습니다. 버퍼를 빼면 어긋나므로(v2 약 12%) 이 일치는 구조 해석(블록 수, 폭 384, 프록시 64, CNN 구성)이 맞다는 독립 증거입니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>특징 CNN (PIPs식, 128채널, stride 4)</td>
+<td>2.63 M</td>
+</tr>
+<tr>
+<td>어텐션 블록 1개 (d=384, 8헤드, MLP 4배)</td>
+<td>1.77 M</td>
+</tr>
+<tr>
+<td>트랜스포머: 시간 6 + 가상 자기 6 + p→v 교차 6 + v→p 교차 6 = 24블록, 입출력 헤드, 가상 토큰 64개</td>
+<td>42.81 M</td>
+</tr>
+<tr>
+<td><strong>CoTracker2 구조 합계</strong></td>
+<td><strong>45.46 M</strong></td>
+</tr>
+<tr>
+<td>v1 구조(시간 6 + 공간 자기 6 = 12블록) 합계</td>
+<td>24.15 M</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>절제의 &quot;같은 모델 크기&quot; 주장.</strong> 논문 §4.2는 &quot;여섯 개의 cross-track 층을 열두 개의 시간 어텐션 층으로 바꿔 크기를 맞췄다&quot;고 씁니다. v1 구조(시간 6 + 공간 6 → 시간 12)에서는 맞습니다. 그러나 CoTracker2 구조에서는 트랙 축 블록이 6개가 아니라 <strong>18개</strong>(가상 자기 6 + 양방향 교차 12)이고 파라미터가 31.9 M(트랜스포머 42.8 M의 75%)입니다. 반대로 12개 시간 블록은 21.3 M으로 전체의 절반이라, 이 구조에서 시간 층 12개로 바꾸면 모델 크기가 절반이 됩니다. v3 표 4가 정말 재학습한 &quot;시간만&quot; 모델인지 모호합니다(§4.2).</li>
+</ul>
+<h3>1.2 창 수</h3>
+<ul>
+<li>J = ⌈2T'/T − 1⌉(논문)과 코드 <code>num_windows = (T−S+step−1)//step + 1</code>이 T'=24, 56, 100, 300에서 모두 같습니다(5, 13, 24, 74개). 학습 T'=24는 5개 창, 시험 100프레임은 24개 창, Dynamic Replica 300프레임은 74개 창을 펼친 것입니다. 시험이 학습보다 <strong>창 수로 4.8–14.8배 길고</strong>(프레임 수로는 4.2–12.5배) 논문의 &quot;&gt;10x longer&quot;는 Dynamic Replica에서 성립합니다.</li>
+<li>학습 규모: 50,000 반복 x 32 GPU x 배치 1 = 160만 시퀀스 처리, 시퀀스 6,000개이므로 <strong>약 267 에폭</strong>, A100 1,280 GPU-시간(40시간 x 32). 모델이 작고(45 M) 데이터가 합성 6,000개라서 같은 데이터를 많이 반복합니다.</li>
+</ul>
+<h3>1.3 평가 시 비용 (TAP-Vid 방식)</h3>
+<ul>
+<li>한 질의에 트랙 90개(질의 1 + 전역 25 + 국소 64)를 함께 돌립니다. 창 하나, 반복 하나의 곱셈-덧셈이 약 27.4 GMAC이고(프록시 구조), 100프레임 DAVIS 영상 하나를 first 모드로 M=6 반복, 24개 창이면 질의 <strong>하나에 약 3.9 TMAC</strong>입니다. 질의 점이 수백 개이고 strided는 양방향 두 번이라서 DAVIS 한 번 평가에 수백–수천 번의 이런 실행이 듭니다. 단일 점 추적기(PIPs, TAPIR)가 점 하나만 계산하는 것에 비해 <strong>정답 점당 약 90배의 트랙을 계산</strong>하므로, 표 1의 비교는 정확도 대비 비교이지 계산량 대비 비교가 아닙니다(논문 부록 B의 그림 10은 속도만 비교).</li>
+</ul>
+<h2>2. 표 재계산과 판 간 비교</h2>
+<h3>2.1 표 1 (v3): CoTracker 대 열별 최고 기존 방법 (<code>verify_tables_results.json</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>AJ</th>
+<th>δ_avg^vis</th>
+<th>OA</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DAVIS first</td>
+<td>62.2 대 TAPIR 56.2 (+6.0)</td>
+<td>75.7 대 TAPIR 70.0 (+5.7)</td>
+<td>89.3 대 OmniMotion 87.1 (+2.2)</td>
+</tr>
+<tr>
+<td>DAVIS strided</td>
+<td>65.9 대 TAPIR 61.3 (+4.6)</td>
+<td>79.4 대 PIPs++ 73.7 (+5.7)</td>
+<td>89.9 대 TAPIR 88.8 (+1.1)</td>
+</tr>
+<tr>
+<td>RGB-S first</td>
+<td>71.6 대 OmniMotion 69.5 (+2.1)</td>
+<td>83.3 대 OmniMotion 82.4 (+0.9)</td>
+<td>89.6 대 OmniMotion 90.3 (<strong>−0.7</strong>)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 본문 &quot;TAP-Vid 벤치마크에서 대부분 지표를 큰 폭으로 개선&quot;은 DAVIS에서는 맞고, RGB-S에서는 격차가 작거나 OA는 뒤집힙니다.</li>
+<li>PIPs++의 δ만 보고된 칸이 있어 AJ·OA 최고는 PIPs++ 제외 후보 중에서 골랐습니다.</li>
+</ul>
+<h3>2.2 판(v1, v2, v3)마다 CoTracker 수치와 절제 값이 어떻게 바뀌었나</h3>
+<p>CoTracker 행(DAVIS first, AJ / δ / OA):</p>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>first</th>
+<th>strided</th>
+<th>Kinetics first</th>
+<th>학습 설정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1 (2023-07)</td>
+<td>60.6 / 75.4 / 89.3</td>
+<td>64.8 / 79.1 / 88.7</td>
+<td>48.7 / 64.3 / 86.5</td>
+<td>시퀀스 11,000개, 시퀀스당 256점, V100 x32 (v1 §4.2)</td>
+</tr>
+<tr>
+<td>v2 (2023-12)</td>
+<td><strong>62.2 / 75.7 / 89.3</strong></td>
+<td><strong>65.9 / 79.4 / 89.9</strong></td>
+<td>표에 없음</td>
+<td>CoTracker2, 프록시(&quot;virtual tracks&quot;)</td>
+</tr>
+<tr>
+<td>v3 (2024-10)</td>
+<td>62.2 / 75.7 / 89.3 (v2와 같음)</td>
+<td>65.9 / 79.4 / 89.9 (v2와 같음)</td>
+<td>48.8 / 64.5 / 85.8</td>
+<td>시퀀스 6,000개, 배치 768트랙, A100 x32</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>v3의 표 1 수치는 v2와 같습니다.</strong> 개정판(2024-10)에도 숫자는 2023-12의 체크포인트(<code>cotracker2.pth</code>)의 것입니다. 공식 README는 논문 개정 뒤 &quot;버그를 고쳐 재학습한&quot; CoTracker2.1(2024-09-25)이 따로 있고 그 값은 DAVIS δ 76.1, Kinetics 63, RoboTAP 70.6, RGB-S 79.6이라고 적습니다(<code>04</code> §5). 즉 <strong>v3 논문 수치에 대응하는 공개 체크포인트가 README 재현 표의 CoTracker2 행</strong>입니다.</li>
+</ul>
+<p>절제 기준선 값의 변화 (DAVIS first, 같은 설정 &quot;단일 질의 점, 지원 점 없음&quot;):</p>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>지원 점 없는 단일 점 (AJ/δ/OA)</th>
+<th>시간 어텐션만, 재학습</th>
+<th>최종(전역+국소)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1 표 1</td>
+<td>39.8 / 61.6 / 78.8</td>
+<td>56.3 / 72.6 / 84.8</td>
+<td>60.6 / 75.4 / 89.3</td>
+</tr>
+<tr>
+<td>v2 표 3 (b), (a), (f)</td>
+<td>41.1 / 62.9 / 75.1</td>
+<td>58.3 / 71.5 / 86.4</td>
+<td>62.2 / 75.7 / 89.3</td>
+</tr>
+<tr>
+<td>v3 표 4, 7</td>
+<td><strong>55.6 / 70.1 / 83.0</strong></td>
+<td>표에 없음(표 4의 &quot;no joint&quot;가 이 값과 같음)</td>
+<td>62.2 / 75.7 / 89.3</td>
+</tr>
+</tbody>
+</table>
+<p>(그림: <code>report/figures/own_ablation_by_version.png</code>)</p>
+<ul>
+<li>v2 대 v3의 &quot;지원 점 없는 단일 점&quot; 기준선이 AJ **41.1 → 55.6(+14.5)**으로 바뀌었는데 논문에 설명이 없습니다. v2는 &quot;전역 격자 9x9를 더하면 +15.7 AJ(b → c)&quot;라는 큰 효과를 보였는데, v3에서 전역 격자의 효과는 +1.2 AJ(55.6 → 56.8)입니다(v3 표 7은 격자 크기를 적지 않음). v3의 &quot;전역&quot; 행 56.8 / 71.2 / 85.8은 v2의 (c) 56.8 / 71.2 / 85.8과 <strong>같은 값</strong>이고, 바뀐 것은 기준선입니다.</li>
+<li>v3 표 4의 &quot;no joint&quot; DAVIS 열(55.6 / 70.1 / 83.0)은 표 7의 &quot;지원 점 없음&quot; 행과 <strong>세 지표 모두 같습니다.</strong> 그런데 본문은 &quot;트랙 어텐션을 제거하고 시간 어텐션 12층으로 바꾼 모델&quot;이라고 쓰고, 표 4 캡션은 &quot;지원 점이 있거나 없는 단일 점&quot;이라고 씁니다. 두 설명이 다른 모델을 가리킵니다(<code>04</code> D2).</li>
+<li>시간 어텐션만 쓴 재학습 모델 대 최종 모델: v1 +4.3, v2 +3.9 AJ. 이것이 &quot;같은 파라미터에서 함께 추적이 낫다&quot;의 <strong>재학습 증거의 크기</strong>이고, v3 표에는 이 비교가 없습니다.</li>
+<li><strong>v2 표 3의 (g) &quot;모든 정답 점을 함께 추적, 지원 점 없음&quot;(AJ 57.6)은 시간 어텐션만(a) 58.3보다 낮습니다.</strong> δ는 73.2 대 71.5, OA는 86.1 대 86.4. 즉 v2 자료에서 <strong>트랙 어텐션 자체만의 이득은 AJ에서 없고</strong>, 지원 점(문맥 점)을 더했을 때(h: 60.5, f: 62.2) 이득이 생깁니다.</li>
+</ul>
+<p><img src="figures/own_ablation_by_version.png" alt="own_ablation_by_version.png" /></p>
+<p class="cap">그래프: 우리가 그린 논문 판별 DAVIS first AJ(표 1, 3, 4, 7의 전사). 같은 설정 기준선이 판마다 다르다.</p>
+<h3>2.3 공식 README의 재현 표와 논문 (δ_avg^vis, query first)</h3>
+<table>
+<thead>
+<tr>
+<th>데이터</th>
+<th>논문 v3</th>
+<th>README CoTracker2 (논문 대응)</th>
+<th>차이</th>
+<th>README CoTracker2.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DAVIS</td>
+<td>75.7</td>
+<td>74.6</td>
+<td>−1.1</td>
+<td>76.1</td>
+</tr>
+<tr>
+<td>Kinetics</td>
+<td>64.5</td>
+<td>61.8</td>
+<td>−2.7</td>
+<td>63.0</td>
+</tr>
+<tr>
+<td>RGB-S</td>
+<td>83.3</td>
+<td>73.4</td>
+<td><strong>−9.9</strong></td>
+<td>79.6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>README는 &quot;현재 코드와 공개 체크포인트로 재현할 수 있는 값&quot;이라고 쓰고, 그 앞에 &quot;논문을 고친 뒤 버그를 고쳐 재학습했다&quot;고 적습니다. 논문 값과 같은 체크포인트·코드 조합의 재현값은 모두 낮습니다. RGB-S의 격차가 가장 큽니다.</li>
+<li>공식 평가 코드에는 RGB-S에서 5프레임마다 하나만 남기는 처리(논문 표 1 캡션)가 <strong>없습니다</strong>(<code>tap_vid_datasets.py</code>, <code>evaluate.py</code>를 읽음, <code>04</code> D5). 이것이 RGB-S 격차의 원인일 수 있으나 <strong>확인하지 못한 가설</strong>입니다. 영상 길이를 5분의 1로 줄이면 창 수와 표류가 줄어들어 느린 영상에서 온라인 추적기에 유리합니다.</li>
+<li>결론: 논문 표 1의 <strong>DAVIS 값은 README 재현값과 1.1점 안</strong>이고, RGB-S 값(83.3)은 현재 코드로는 재현되지 않으며(73.4), 프레임을 줄인 설정에서만 나올 수 있는 값입니다.</li>
+</ul>
+<h3>2.4 비교의 공정성 (해상도, 학습 데이터, 접근 범위)</h3>
+<ul>
+<li><strong>해상도.</strong> TAP-Vid는 256x256 기준이고, 각 추적기는 자기 기본 해상도로 다시 키워 돌립니다(CoTracker와 PIPs 384x512, PIPs++ 512x896, §4). 입력 정보량은 같고 모델이 쓰는 격자 해상도는 다릅니다. 표 11은 특징 stride 4 대 8이 AJ 9.7점 차이임을 보여(52.5 → 62.2), <strong>해상도·stride가 이 문제에서 큰 요인</strong>입니다. TAPIR의 기본 해상도는 논문에 적혀 있지 않습니다.</li>
+<li><strong>학습 데이터.</strong> CoTracker, TAPIR, TAP-Net은 Kubric, MFT는 Kubric + 기타, PIPs는 FlyingThings++, PIPs++는 PointOdyssey이고 OmniMotion은 학습 없음(표 1의 Train 열). PIPs++(PointOdyssey 학습)는 표 3의 Dynamic Replica에서는 Kubric 학습 모델과 비교되므로 학습 분포가 서로 다른 모델을 한 표에 둔 것입니다.</li>
+<li><strong>접근 범위.</strong> TAPIR과 OmniMotion은 전체 프레임을 한 번에 보고, CoTracker는 8프레임 창으로 인과적으로 돕니다(표 1 캡션). 이 방향의 비대칭은 CoTracker에 불리합니다. 반대 방향의 비대칭은 <strong>질의당 90트랙</strong>과 <strong>DAVIS로 고른 하이퍼파라미터</strong>(§4.3)입니다.</li>
+<li><strong>OmniMotion</strong>은 영상마다 최적화하므로 DAVIS first의 OA 87.1이 상위 기준선이지만 비용이 비교 대상이 아닙니다.</li>
+<li><strong>지표 정의 확인.</strong> <code>eval_utils.py</code>: OA = 평가 프레임에서 가림 예측이 정답과 같은 비율, δ_vis = 보이는 점이 1, 2, 4, 8, 16 px 안에 든 비율의 평균, AJ = 같은 문턱의 TP/(TP+FP+FN) 평균(TP: 보이고 거리 안, FP: 보인다고 예측했는데 정답이 가려졌거나 멀음). &quot;first&quot;는 질의 프레임 이후만 평가, &quot;strided&quot;는 질의 프레임 외 전부 평가. 모두 <strong>영상별 값의 평균</strong>입니다.</li>
+<li>비교의 &quot;first&quot;와 &quot;strided&quot;는 기준선과 같은 방식인가: 표 1의 모든 행이 같은 열 이름 아래 있고 CoTracker는 질의 프레임에서 영상을 잘라 시작합니다(<code>evaluation_predictor.py</code> 릴리스 브랜치의 <code>video[:, t:]</code>). 단 <strong>공식 main(CoTracker3 중심)의 평가기는 이 자르기를 하지 않습니다</strong>(<code>start_ind = 0</code>, <code>04</code> D4). 논문 재현에는 릴리스 브랜치 코드를 써야 합니다.</li>
+</ul>
+<h2>3. 프록시 토큰과 트랙 수 N</h2>
+<h3>3.1 근사식 (창 1개, 반복 1회, 트랜스포머 6층, T=8, d=384)</h3>
+<ul>
+<li>어텐션 곱셈-덧셈(층당, 창당): 전체 자기어텐션 2·T·N²·d. 프록시 4·T·N·K·d + 2·T·K²·d(트랙→프록시, 프록시→트랙 교차 두 번과 프록시 자기어텐션). 시간 축 어텐션은 둘 다 2·N·T²·d.</li>
+<li>선형 층(qkv, 출력, MLP) 비용은 N에 선형: 점 토큰당 전체 자기어텐션 블록 쌍 24·d², 프록시 구조도 24·d²(시간 12 + 교차 10 + 반대 방향 키·값 2).</li>
+<li><strong>전체 자기어텐션에서 어텐션 항이 선형 항을 넘는 N = 12·d = 4,608.</strong> 그보다 큰 N에서 N² 항이 지배합니다.</li>
+<li>상관 볼륨(트랙 특징 x 영상 특징 맵, N·T·128·HW·1.33)은 N에 선형이고 프록시 구조 계산량의 약 8.7%입니다.</li>
+</ul>
+<p>(그림: <code>report/figures/own_attention_scaling.png</code>)</p>
+<table>
+<thead>
+<tr>
+<th>N</th>
+<th>전체 자기어텐션 (GMAC)</th>
+<th>프록시 K=64 (GMAC)</th>
+<th>비</th>
+<th>전체 중 어텐션 비중</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>90 (평가 시 한 질의)</td>
+<td>17.1</td>
+<td>27.4</td>
+<td><strong>0.63</strong> (프록시가 더 비쌈)</td>
+<td>1.9%</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td>223.7</td>
+<td>201.7</td>
+<td>1.11</td>
+<td>16.6%</td>
+</tr>
+<tr>
+<td>4,641</td>
+<td>1,661</td>
+<td>899</td>
+<td>1.85</td>
+<td>47.9%</td>
+</tr>
+<tr>
+<td>9,409 (97²)</td>
+<td>5,022</td>
+<td>1,813</td>
+<td>2.77</td>
+<td>65.0%</td>
+</tr>
+<tr>
+<td>69,169 (263²)</td>
+<td>189,296</td>
+<td>13,262</td>
+<td>14.3</td>
+<td>93.2%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>평가 시에는 프록시 구조가 이득이 없고</strong> 질의 하나당 90트랙을 돌릴 때는 오히려 1.6배 더 계산합니다(프록시 토큰 64개의 고정 비용 약 10 GMAC). 프록시의 이득은 N이 약 600 이상일 때 시작됩니다.</li>
+<li>계산량 비(2.77배, N=9,409)와 표 6의 시간 비(7.43배)는 같은 것이 아닙니다. 표 6은 영상 길이와 N을 시간 열에 밝히지 않습니다. 시나리오 가정(<code>arch_cost_results.json</code>): 영상 50프레임(부록 B의 그림 10과 같은 길이)이고 72 창-반복이면, 프록시 N=69,169는 1.91 PFLOP를 27.9초에 끝내 실효 <strong>68.5 TFLOP/s</strong>(A100에서 가능한 범위), 전체 자기어텐션 N=9,409는 0.72 PFLOP를 207.3초에 끝내 실효 <strong>3.5 TFLOP/s</strong>입니다. 후자가 20분의 1 낮은 이유는 N² 크기의 유사도 행렬을 명시적으로 만들고 softmax하는 구현이 메모리 대역폭에 묶이기 때문일 수 있으나 <strong>확인하지 못한 가설</strong>입니다. 시간 열이 같은 N에서 잰 값이면 시간 비 7.4배는 계산량 비 2.8배보다 큰 쪽이고, 다른 N이면 같은 N 기준 비는 약 54배가 되는데 이는 계산량으로 설명되지 않습니다.</li>
+</ul>
+<p><img src="figures/own_attention_scaling.png" alt="own_attention_scaling.png" /></p>
+<p class="cap">그래프: 우리가 그린 N에 따른 메모리(왼쪽)와 계산량(오른쪽) 근사. 가정은 3.2절.</p>
+<h3>3.2 &quot;수만 점&quot;이 가능한 메모리 조건 (80 GB, <code>arch_cost_results.json</code>)</h3>
+<p>가정: fp32, 배치 1, T=8, 384x512 입력, stride 4(HW = 96x128 = 12,288), <strong>상관 볼륨 N x HW를 4개 레벨 모두 저장</strong>(코드의 <code>CorrBlock.corr</code>이 <code>matmul</code>로 (B,S,N,H,W)를 만들고 레벨 0은 나눗셈으로 임시본이 하나 더 생김), CoTracker2의 <code>Attention</code>은 유사도와 softmax 결과를 <strong>명시적으로</strong> 만듭니다(<code>blocks.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>프록시, N=69,169</td>
+<td>상관 63.3 GB + 토큰 활성값 11.2 GB(거친 값) + 어텐션 4.5 GB = <strong>79.1 GB</strong></td>
+</tr>
+<tr>
+<td>근사 모델의 프록시 최대 N</td>
+<td><strong>69,988</strong> (논문 69,169 = 263², README &quot;265²&quot; = 70,225)</td>
+</tr>
+<tr>
+<td>전체 자기어텐션, N=9,409</td>
+<td>55.5 GB</td>
+</tr>
+<tr>
+<td>근사 모델의 전체 자기어텐션 최대 N(명시적 유사도)</td>
+<td>11,491 (논문 9,409 = 97²: 시험한 격자 중 최대로 해석하면 모순 없음)</td>
+</tr>
+<tr>
+<td>같은 모델, <strong>fused 어텐션</strong>(유사도 행렬 메모리 0)</td>
+<td>74,245</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>프록시 구조의 80 GB 한도는 <strong>어텐션이 아니라 N x HW 상관 볼륨</strong>이 정합니다. 근사 모델이 보고값(263²)과 1% 안에서 맞는데, 활성값 항이 거친 값이므로 <strong>우연의 일치일 수 있습니다.</strong></li>
+<li><strong>&quot;7.4배 많은 점&quot;(표 6)은 어텐션 구현에 의존하는 값입니다.</strong> 명시적 유사도 대신 fused 어텐션(FlashAttention 등, <code>../flashattention/</code>)을 쓰면 프록시 없이도 약 74k점이 80 GB에 들어가는 것으로 계산됩니다. 프록시가 보존하는 것은 메모리가 아니라 <strong>계산량의 N² 항</strong>(N=69k에서 14.3배)입니다. 논문의 구현이 어떤 어텐션 커널을 썼는지 논문에 없고(CoTracker2 코드는 명시적, v1.0 코드는 timm <code>Attention</code>이어서 timm 버전에 따라 fused일 수 있음) 공개 코드가 표 6의 &quot;0 프록시&quot; 설정을 갖고 있지 않아 확인하지 못했습니다(<code>04</code> D6).</li>
+<li>표 6의 &quot;69.2k&quot;는 시험한 격자 크기이고 한계가 아닐 수 있습니다. 근사 모델은 한계를 약 70k로 주지만 확정이 아닙니다.</li>
+<li><strong>&quot;수만 점을 함께 추적&quot;의 현실 조건:</strong> 해상도 384x512(HW 12,288), 한 창 8프레임, 80 GB GPU. 트랙 1개당 약 1.1 MB(활성값 포함 근사)이고, <strong>영상 전체의 특징 맵을 한꺼번에 계산하는 오프라인 API</strong>(<code>fmaps = self.fnet(video)</code>)는 프레임 수에 선형으로 메모리가 더 듭니다. 온라인 모드는 창 단위로만 메모리를 씁니다(공식 README).</li>
+</ul>
+<h3>3.3 표 6의 정확도 항</h3>
+<ul>
+<li>AJ는 프록시 0 / 32 / 64 / 128에서 61.6 / 60.2 / <strong>62.2</strong> / 60.9입니다. <strong>K=32, 64, 128 사이의 AJ 변동이 2.0</strong>인데 K=64 대 프록시 없음의 차이는 0.6이어서, &quot;프록시가 더 높은 정확도로 추적&quot;(§4.2 요약 &quot;with higher accuracy&quot;)은 이 표로 지지되지 않습니다. 단조 추세가 없는 변동이므로 학습 1회의 잡음으로 보는 것이 자연스럽습니다. 논문이 근거로 쓸 수 있는 것은 &quot;정확도가 떨어지지 않으면서 N을 키운다&quot;입니다.</li>
+<li>K를 고르는 데 쓴 기준이 같은 DAVIS 지표입니다(§4.3).</li>
+</ul>
+<h2>4. &quot;함께 추적&quot;의 효과: 지원 점 절제와 표본 오차</h2>
+<h3>4.1 무엇이 측정된 것인가</h3>
+<ul>
+<li>DAVIS의 &quot;joint&quot; = <strong>질의 점 1개 + 전역 25 + 국소 64 지원 점</strong>이고 정답 점들을 함께 추적한 값이 아닙니다(§3.4, 표 7). 평가 코드가 질의 점마다 따로 90트랙으로 돌립니다(<code>04</code> §2).</li>
+<li>정답 점들끼리 함께 추적하는 설정은 v1 표 1과 v2 표 3의 (g)-(i)에 있고(DAVIS first: 지원 점 없이 57.6, 전역 5x5 추가 60.5), 단일 점 + 지원 점(f 62.2)보다 낮습니다. 논문이 단일 점 평가를 쓴 이유(정답 점 누출 방지)는 타당합니다.</li>
+<li>따라서 &quot;함께 추적&quot;의 결론은 <strong>문맥 점(자동 생성 격자)이 정확도를 올린다</strong>로 읽는 것이 정확합니다. 이 점들은 정답과 무관하게 생성됩니다.</li>
+<li><strong>Dynamic Replica(표 4)</strong> 는 정답 점들을 함께 추적(joint)하는 설정이라 이득이 가림 점에서 더 큽니다(δ_occ +8.8점, δ_vis +6.5점, 상대로 30.6%, 10.4%). 표 4가 재학습한 시간 전용 모델인지 같은 모델을 한 점씩 돌린 것인지는 모호합니다(§2.2, <code>04</code> D2).</li>
+</ul>
+<h3>4.2 효과 크기 대 영상 수 (σ_d 가정, DAVIS 30영상)</h3>
+<p>최소 검출 차이(양측 5%, 검정력 80%, 2.8·σ_d/√n): DAVIS(30영상) σ_d = 8, 12, 16이면 AJ <strong>4.1, 6.1, 8.2점</strong>. RGB-S(50영상) 3.2, 4.8, 6.3점. Kinetics(1,144영상) 0.7, 1.0, 1.3점.</p>
+<table>
+<thead>
+<tr>
+<th>절제 (DAVIS first AJ 차이)</th>
+<th>z (σ_d=8)</th>
+<th>z (σ_d=12)</th>
+<th>z (σ_d=16)</th>
+<th>z (σ_d=20)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 5 펼친 학습 유 대 무 (+17.6)</td>
+<td>12.1</td>
+<td>8.0</td>
+<td>6.0</td>
+<td>4.8</td>
+</tr>
+<tr>
+<td>표 11 특징 stride 4 대 8 (+9.7)</td>
+<td>6.6</td>
+<td>4.4</td>
+<td>3.3</td>
+<td>2.7</td>
+</tr>
+<tr>
+<td><strong>표 7 지원 점 전부 대 없음 (+6.6)</strong></td>
+<td><strong>4.5</strong></td>
+<td><strong>3.0</strong></td>
+<td><strong>2.3</strong></td>
+<td>1.8</td>
+</tr>
+<tr>
+<td>표 1 CoTracker 대 TAPIR first (+6.0)</td>
+<td>4.1</td>
+<td>2.7</td>
+<td>2.1</td>
+<td>1.6</td>
+</tr>
+<tr>
+<td>표 8 학습 창 8 대 4 (+5.5)</td>
+<td>3.8</td>
+<td>2.5</td>
+<td>1.9</td>
+<td>1.5</td>
+</tr>
+<tr>
+<td>표 1 CoTracker 대 TAPIR strided (+4.6)</td>
+<td>3.2</td>
+<td>2.1</td>
+<td>1.6</td>
+<td>1.3</td>
+</tr>
+<tr>
+<td>표 6 프록시 64 대 32 (+2.0)</td>
+<td>1.4</td>
+<td>0.9</td>
+<td>0.7</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td>표 7 국소 대 국소+전역 (+1.8)</td>
+<td>1.2</td>
+<td>0.8</td>
+<td>0.6</td>
+<td>0.5</td>
+</tr>
+<tr>
+<td>표 7 전역만 대 없음 (+1.2)</td>
+<td>0.8</td>
+<td>0.6</td>
+<td>0.4</td>
+<td>0.3</td>
+</tr>
+<tr>
+<td>표 6 프록시 64 대 0 (+0.6)</td>
+<td>0.4</td>
+<td>0.3</td>
+<td>0.2</td>
+<td>0.2</td>
+</tr>
+</tbody>
+</table>
+<p>(그림: <code>report/figures/own_effect_z.png</code>)</p>
+<ul>
+<li>지원 점의 <strong>전체 효과(+6.6 AJ)</strong> 는 σ_d ≤ 16에서 z &gt; 2로 유지되지만, 구성 요소 사이의 차이(전역만 +1.2, 국소 대 국소+전역 +1.8, 프록시 개수 사이)는 영상 30개로는 구별되지 않습니다. 논문이 &quot;국소가 전역보다 훨씬 낫고 둘의 조합이 최선&quot;(§4.2)이라고 쓴 부분 중 <strong>국소 대 전역(+3.6 AJ)</strong> 만 σ_d = 8에서 z 2.5(σ_d = 12에서 1.6)이고 &quot;조합이 최선&quot;(+1.8)은 약합니다.</li>
+<li><strong>표 1의 DAVIS 격차(AJ +6.0, +4.6)</strong> 는 σ_d = 8이면 z 3–4, σ_d = 16이면 1.6–2.1입니다. 영상별 σ_d를 모르므로 방향은 타당하지만 &quot;substantial margin&quot;의 정도는 단정할 수 없습니다. δ 격차(+5.7점)도 같은 구조입니다.</li>
+<li><strong>RGB-S (50영상)</strong>: OmniMotion 대비 AJ +2.1(z 1.9 at σ_d=8, 0.9 at 16), δ +0.9(z 0.8, 0.4)는 표본 오차 안입니다. TAPIR 대비 +11.3 AJ는 σ_d = 20에서도 z 4입니다(단, §2.3의 프레임 처리 문제).</li>
+<li><strong>Kinetics (1,144영상)</strong>: AJ −0.8(CoTracker가 낮음)은 σ_d = 8에서 z −3.4, 12에서 −2.3으로 <strong>TAPIR이 약간 더 낫다는 쪽이 지지</strong>되고, δ +0.3은 z 1.3, OA +0.8은 z 3.4입니다. 논문 서술 &quot;비슷하다(comparable)&quot;는 합리적입니다. 초록의 &quot;substantially outperforms prior trackers on standard benchmarks&quot;는 Kinetics를 포함하지 않는 서술입니다.</li>
+<li>Dynamic Replica는 &quot;valid 분할&quot;의 영상 수가 논문에 없습니다(외부 지식, 미확인: 20개로 알고 있음). 20개로 가정하면 δ_occ +8.8은 σ_d=12에서 z 3.3, δ_vis +6.5는 2.4입니다.</li>
+</ul>
+<p><img src="figures/own_effect_z.png" alt="own_effect_z.png" /></p>
+<p class="cap">그래프: 우리가 그린 절제 차이의 z. DAVIS 30영상, 영상 단위 짝지음 차이의 표준편차 σ_d 가정.</p>
+<h3>4.3 하이퍼파라미터를 평가 지표로 골랐습니다</h3>
+<ul>
+<li>지원 점 격자(전역 25, 국소 64)는 TAP-Vid-DAVIS δ_vis의 7x7=49칸 격자 탐색에서 골랐고(그림 9), RGB-S와 Kinetics에도 그대로 씁니다(부록 A). 49칸의 범위는 0.730–0.758, 평균 0.746, 선택한 칸은 0.757(최고 0.758)입니다. <strong>선택값이 평균보다 1.1점 높고</strong> 인접 칸에서 0.757 → 0.752처럼 0.5점씩 흔들립니다. 격자 크기를 고른 데서 오는 선택 편향의 상한은 약 1.1점(선택값 − 평균)이고, 평균이 아니라 인접값들과 비교하면 약 0.5점입니다.</li>
+<li>반복 횟수 M=6, 학습 창 8, 추론 창 8도 같은 DAVIS 지표로 정했습니다(그림 11, 표 8, 9). 이 선택들의 DAVIS 이득 합이 표 1의 DAVIS 값에 들어 있고, RGB-S와 Kinetics는 같은 설정을 쓴 일종의 이월 평가입니다. DAVIS 값은 TAP-Vid의 &quot;시험&quot; 영상으로 튜닝한 값이라는 점을 인용할 때 붙입니다.</li>
+</ul>
+<h2>5. 가림 처리와 장기 추적 주장의 근거</h2>
+<ul>
+<li>논문 주장: 가림 점과 화면 밖 점을 추적하고, 수백 프레임에서도 유지합니다(초록, 결론).</li>
+<li><strong>직접 근거:</strong> Dynamic Replica(300프레임, 모든 점의 위치를 합성이라 앎) δ_occ: CoTracker 37.6, PIPs++ 28.5, TAPIR 27.2, PIPs 21.0, TAP-Net 20.0(표 3). 최고 기존 대비 +9.1점이고 이는 δ_vis 격차(+2.8점)보다 큽니다. 표 4의 joint 효과(δ_occ +8.8, δ_vis +6.5)와 함께 &quot;가림 점에서 이득이 더 크다&quot;를 지지합니다. 단, <strong>δ_occ 37.6은 절대 값이 낮아</strong> 가린 점을 40% 미만으로만 문턱(δ 평균) 안에 둡니다.</li>
+<li><strong>가림 길이별 정확도 곡선이 없습니다.</strong> 가림이 한 창(8프레임, 겹침 4프레임)보다 길 때의 성능을 따로 보이지 않고, v2가 적었던 &quot;여러 창 동안의 가림에서 실패할 수 있다&quot;는 한계는 v3에서 삭제됐습니다. 즉 &quot;수백 프레임에서도 유지&quot;를 가리키는 직접 근거는 PointOdyssey의 Survival(50픽셀 이내를 유지한 평균 프레임 비율) 55.2 대 PIPs++ 47.0(표 2)입니다. 이 값은 학습도 PointOdyssey에서 한 값이고(§4), 평가 분할의 시퀀스 수가 논문에 없습니다(데이터셋 전체 100개로 적혀 있음).</li>
+<li>점 하나당 표류의 정량(프레임에 따른 오차 증가)은 없습니다. 펼친 학습의 효과만 표 5(없을 때 AJ 44.6)로 간접적으로 보입니다. 이 값은 σ_d = 16에서도 z 6이라 확실합니다.</li>
+<li>PointOdyssey δ_vis는 **30.2 대 29.0(δ_avg), 32.7 대 32.4(δ_vis)**로 차이가 0.3–1.2점입니다. &quot;δ_vis를 모든 경우에 개선&quot;(§4.1)한 것으로 적혀 있지만 PointOdyssey의 δ_vis 차이는 시퀀스 수가 적은 평가에서 구분할 수 없습니다. 격차가 큰 것은 δ_occ(24.2 대 18.8, +5.4)와 Survival(+8.2)입니다.</li>
+</ul>
+<h2>6. 하지 않은 것</h2>
+<p>모델 추론과 체크포인트·데이터셋 다운로드(TAP-Vid pkl, Kubric, Dynamic Replica, PointOdyssey), 영상별 결과 재계산(결과 파일 비공개), 학습 시드 분산 추정, 그림 8·9·11 곡선 판독 외의 판독, 공식 코드 실행. 영상 수 중 DAVIS 30, RGB-S 50, Kinetics 1,144는 논문 본문·부록 C, Dynamic Replica valid 영상 수는 외부 지식(미확인)입니다. TAP-Vid 평가의 질의 점 수는 논문에 없습니다.</p>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드, 주장 검증</h1>
+<p>작성일 2026-12-04. 공식 코드 <code>facebookresearch/co-tracker</code>를 <code>repo/</code>에 <code>--depth 1</code>로 받아 <strong>정적으로만</strong> 읽었습니다(실행, 설치, 체크포인트 다운로드 없음).</p>
+<h2>0. 어느 코드가 어느 논문 판인가</h2>
+<table>
+<thead>
+<tr>
+<th>코드</th>
+<th>해시, 날짜</th>
+<th>대응</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>v1.0</code> 태그</td>
+<td><code>8d364031</code> (2023-10-30)</td>
+<td>논문 v1</td>
+<td>README: &quot;old version&quot;, <code>build_cotracker_stride_4_wind_8</code>에 &quot;model used to produce the results in the paper&quot;. 프록시 없음</td>
+</tr>
+<tr>
+<td><code>cotracker2.pth</code> 체크포인트와 그 시절 코드</td>
+<td>CoTracker2 (2023-12-27)</td>
+<td>논문 v2, 그리고 v3의 표 1 수치</td>
+<td>README 소식 &quot;See the updated paper&quot;, v2 표 1과 v3 표 1의 DAVIS 값이 같음(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td><code>cotracker2v1_release</code> 브랜치</td>
+<td><code>397836a</code> (2024-09-25)</td>
+<td>CoTracker2.1. <strong>논문 v3 표와 다른 재학습 가중치</strong></td>
+<td>README: &quot;fixed some bugs and retrained the model after updating the paper&quot;</td>
+</tr>
+<tr>
+<td><code>main</code></td>
+<td><code>82e02e8</code> (2025-01-21)</td>
+<td>CoTracker3 중심. CoTracker2 코드도 남아 있음</td>
+<td><code>build_cotracker(..., v2=True)</code></td>
+</tr>
+</tbody>
+</table>
+<p>아래 대조는 구조는 <code>main</code>의 <code>cotracker.py</code>(CoTracker2, 릴리스 브랜치와 평가기가 다름, D4), 평가기는 릴리스 브랜치, 학습은 <code>v1.0</code>의 <code>train.py</code>를 읽었습니다. <strong>v3 논문의 학습 코드(CoTracker2용)는 공개 저장소에 없습니다</strong>(main은 CoTracker3 학습 스크립트로 바뀌어 있음, D7).</p>
+<h2>1. 라이선스</h2>
+<ul>
+<li>저장소 <code>LICENSE.md</code>: <strong>Attribution-NonCommercial 4.0 International(CC BY-NC 4.0)</strong>. GitHub API는 <code>NOASSERTION</code>. README &quot;License&quot;: &quot;대부분 CC-BY-NC, Particle Video Revisited는 MIT, TAP-Vid는 Apache 2.0&quot;.</li>
+<li>가중치(HF <code>facebook/cotracker</code>, <code>facebook/cotracker3</code>): 카드 라이선스 <strong>cc-by-nc-4.0</strong>. v1 가중치(<code>dl.fbaipublicfiles.com</code>)는 저장소 라이선스.</li>
+<li><strong>비상업 한정</strong>입니다. 연구와 교육에는 쓸 수 있고 상업 제품에는 못 씁니다. 코드 파일에는 <code>Copyright (c) Meta Platforms, Inc.</code> 헤더가 있습니다(코드의 헤더이고, 논문 PDF에는 저작권 고지가 없음, README의 라이선스 절 참고).</li>
+</ul>
+<h2>2. 평가 코드 확인 (표 1, 7의 방식)</h2>
+<ul>
+<li><strong>지표</strong>(<code>eval_utils.py</code> <code>compute_tapvid_metrics</code>): 모든 지표는 영상별로 계산하고 벤치마크 값은 영상 평균. 정의는 <code>03</code> §2.4. 코드 주석에 <code>issues/20</code>의 버그 수정이 있습니다(TAP-Vid 평가 정의 수정, 논문과의 영향은 확인 못 함).</li>
+<li><strong>질의 방식:</strong> <code>queried_first=not &quot;strided&quot; in dataset_name</code>. strided는 <code>inv_video = video.flip(1)</code>로 역방향을 한 번 더 돌려 합칩니다(<code>evaluator.py</code>). 논문 §4의 설명과 같습니다.</li>
+<li><strong>지원 점:</strong> <code>EvaluationPredictor(grid_size=5, local_grid_size=8, single_point=True, n_iters=6)</code>. <code>single_point=True</code>이면 질의 점마다 <code>_process_one_point</code>로 <strong>따로</strong> 모델을 돌리고, 질의 1 + 국소 8x8 + 전역 5x5 = 90트랙을 넣습니다. 논문의 25 + 64와 일치합니다. 릴리스 브랜치와 v1.0은 질의 프레임부터 영상을 자릅니다(<code>video[:, t:]</code>, <code>query[0,0,0] = 0</code>). 지원 점이 질의 프레임에서 시작하므로 정답 점 누출은 없습니다.</li>
+<li><strong>v1.0 기본값은 다릅니다:</strong> <code>grid_size=6, local_grid_size=6</code>(36 + 36점, 논문 v1 설정이며 v3의 25 + 64가 아님).</li>
+</ul>
+<h2>3. 논문 대 코드 차이 (D1–D11)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§3.2: 일반 트랙은 <strong>프록시에만 교차 어텐션</strong>하고 서로는 아님, 비용 O(NK + K² + T²)</td>
+<td><code>EfficientUpdateFormer</code>: 한 층에 ① 프록시←점 교차(<code>space_virtual2point_blocks</code>) ② 프록시 자기어텐션(<code>space_virtual_blocks</code>) ③ 점←프록시 교차(<code>space_point2virtual_blocks</code>) 세 블록을 6층 둡니다. 정보가 <strong>점 → 프록시(64) → 점</strong> 두 번 오가는 병목(Set Transformer식)이고 점→프록시만 있는 것이 아닙니다</td>
+<td>계산량 차수는 같음(<code>03</code> §3.1은 코드 구조로 계산). 트랙 축 블록이 18개(31.9 M, 트랜스포머의 75%)라서 §4.2의 &quot;여섯 개의 교차 층&quot;과 규모가 다름</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§4.2: 교차 층을 시간 층 12개로 바꾼 재학습 모델. 표 4 캡션: &quot;단일 점, 지원 점 유무&quot;</td>
+<td>재학습 시간 전용 모델의 구성이나 체크포인트가 없음. 표 4의 DAVIS &quot;no joint&quot;(55.6/70.1/83.0)는 표 7의 &quot;지원 점 없음&quot; 행과 같음</td>
+<td>표 4의 DAVIS 열은 재학습 모델이 아니라 같은 모델에서 지원 점만 뺀 값일 가능성. 확인 불가(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 1: 입력 = (상대 변위, v̂, Q, C, η(상대 변위)) + η'(P̂_1) + η'(t), P̂_1 = 트랙 시작 위치</td>
+<td>입력 456 = 변위 임베딩 130 + 상관 196 + 트랙 특징 128 + <strong>마스크 1 + 가시 로짓 1</strong>. 상대 변위의 기준은 <code>coords[:, 0:1]</code> = <strong>그 창의 첫 프레임</strong> 현재 추정(영상의 첫 프레임이나 질의 위치가 아님). 위치 인코딩은 모델 해상도 격자의 2D sincos를 <code>coords[:, 0]</code>에서 쌍선형 샘플</td>
+<td>식 1의 P̂_1은 창의 첫 프레임 위치로 읽어야 함. 마스크 입력은 논문 식에 없고 부록 D에 설명(창 간 전달)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§4: &quot;first&quot;는 질의 시점부터 인과적으로 예측</td>
+<td>릴리스 브랜치·v1.0 평가기: 질의 프레임에서 영상을 자름. <strong><code>main</code>의 평가기(CoTracker3용)</strong>: <code>start_ind = 0</code>이라 영상을 자르지 않고, 지원 점 질의 시간 채널이 <code>zeros_like</code>(프레임 0)이며 국소 격자 중심은 질의 프레임의 좌표</td>
+<td><code>main</code>으로 논문 수치를 재현하려 하면 설정이 다름. 논문 재현에는 릴리스 브랜치 코드 사용</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 1 캡션: RGB-S에서 <strong>5프레임마다 하나만 남긴 영상</strong>으로 평가</td>
+<td>공식 평가 코드(<code>tap_vid_datasets.py</code>, <code>evaluate.py</code>)에 이 처리가 없음(grep). README 재현값 RGB-S δ 73.4는 논문 83.3보다 9.9 낮음</td>
+<td>논문 RGB-S 수치는 현재 코드로 재현 못 함. 원인은 확인하지 못한 가설(프레임 수 처리). 기준선이 같은 처리를 했는지도 논문에 없음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 6: 프록시 0, 32, 64, 128 비교, 0은 최대 9.4k트랙</td>
+<td>CoTracker2 코드의 <code>EfficientUpdateFormer</code>는 항상 프록시를 붙임. 프록시를 뺀 전체 자기어텐션 경로는 v1.0의 <code>UpdateFormer</code>(timm <code>Attention</code>)에만 있음. CoTracker2의 <code>Attention</code>은 유사도와 softmax를 <strong>명시적으로</strong> 만들고 fused 어텐션을 쓰지 않음</td>
+<td>&quot;0 프록시&quot; 값은 공개 코드로 재현 불가. 메모리 이득(7.4배)은 어텐션 구현에 의존(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>식 2: ‖P̂ − P‖(노름), 가시 손실은 교차 엔트로피</td>
+<td>v1.0 <code>train.py</code>: <code>sequence_loss</code>는 좌표별 절대 오차의 평균(L1, 노름이 아님), 가시 손실은 <strong>양성·음성 균형 교차 엔트로피에 x10</strong>(<code>balanced_ce_loss</code>). <code>main</code>의 <code>train_on_kubric.py</code>는 CoTracker3용: 위치 손실 x0.05, BCE, 신뢰도 손실</td>
+<td>논문 식 2의 형태와 가중치가 코드와 다름. v3(CoTracker2) 학습 코드는 저장소에 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 D: 학습 시퀀스 6,000개(v3), 배치당 768트랙. v1: 시퀀스 11,000개, 256점</td>
+<td>v1.0 <code>train.py</code> 기본값: <code>traj_per_sample=768</code>, <code>num_steps=200000</code>, <code>batch_size=4</code>, <code>sequence_len=8</code>. README 학습 명령은 <code>--batch_size 1 --sequence_len 24</code>, 50,000 반복</td>
+<td>논문 v1 본문의 256점과 코드 기본값 768이 다름. README 명령이 논문 설정</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§4: 시험 시 M=6</td>
+<td>평가기 <code>n_iters=6</code>, 학습 <code>train_iters=4</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>초록·§1: &quot;online 알고리즘, 인과적&quot;</td>
+<td>오프라인 API(<code>model(video, queries)</code>)는 영상 <strong>전체의 특징 맵을 한 번에</strong> 계산(<code>self.fnet(video.reshape(...))</code>)하고 창 단위로 트랜스포머를 돌림. 온라인 모드(<code>is_online</code>, <code>init_video_online_processing</code>)는 CoTracker2에서 추가. <strong>창 안에서는 시간 어텐션이 양방향</strong>(8프레임 모두를 봄)이라 인과성은 창 단위</td>
+<td>한 프레임의 출력은 앞으로 최대 T−1 = 7프레임(겹침 4)의 영상을 본 뒤 확정. 실시간 로봇 제어에는 지연이 있음</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>§3.3: 창 수 J = ⌈2T'/T − 1⌉</td>
+<td><code>num_windows = (T−S+step−1)//step + 1</code>, T'=24, 56, 100, 300에서 5, 13, 24, 74로 일치</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<p>일치 확인: 상관 특징 196차원, 가시 여부는 마지막에 한 번 σ(W Q^(M)) (<code>vis_predictor</code>, 반복 중에는 초기 로짓 10으로 고정), 다음 창 초기화(<code>replicate</code> 패딩으로 마지막 값 복사), Q 재초기화(시작 위치 특징을 <code>repeat</code>해 창마다 넘기고 창 안에서 갱신된 특징은 저장하지 않음), CNN 구조(PIPs식, 128채널, stride 4), 파라미터 45.5 M(공식 수치 없음, <code>03</code> §1.1).</p>
+<h2>4. 주장 검증 (C1–C9)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문 주장</th>
+<th>위치</th>
+<th>검증</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>단일 GPU에서 70k점을 함께 추적</td>
+<td>초록, 표 6</td>
+<td>근사 메모리 모델: 프록시 구조의 한도 약 70k(상관 볼륨 N x HW가 지배). 논문 69.2k와 1% 안, 실행 안 함</td>
+<td>조건부 지지. 해상도 384x512, 창 8, 80 GB. 메모리 이득은 어텐션 구현 의존(D6)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>함께 추적하면 정확도가 크게 오른다</td>
+<td>초록, 표 4, 7</td>
+<td>DAVIS의 이득은 <strong>지원 점 문맥</strong>(AJ +6.6, σ_d ≤ 16에서 z &gt; 2). 트랙 어텐션만의 이득은 v2 (g 대 a)에서 AJ −0.7. 기준선 값이 판마다 크게 바뀜</td>
+<td>지원 점 효과는 지지. &quot;트랙 어텐션 자체&quot;의 효과는 불분명(D2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>TAP-Vid-DAVIS 최고</td>
+<td>표 1</td>
+<td>격차 AJ +4.6–6.0, δ +5.7. README 재현 δ 74.6(논문 75.7). 영상 30개, σ_d 8이면 z 3–4, 16이면 1.6–2.1</td>
+<td>방향 지지, 격차 크기는 표본 오차 가정에 의존</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>RGB-Stacking 최고</td>
+<td>표 1</td>
+<td>OmniMotion 대비 AJ +2.1, δ +0.9, OA −0.7(영상 50개, z 0.4–1.9). README 재현 δ 73.4(논문 83.3, −9.9)</td>
+<td><strong>약함. 현재 코드로 재현되지 않음</strong>(D5)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>가림 점과 장기 추적에 강함</td>
+<td>표 2, 3, 4</td>
+<td>Dynamic Replica δ_occ +9.1(대 최고 기존), Survival +8.2. 가림 길이별 곡선과 표류 정량은 없음</td>
+<td>부분 지지</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>프록시로 더 높은 정확도</td>
+<td>§4.2, 표 6</td>
+<td>AJ 0 대 64가 +0.6, 프록시 개수 사이 변동 2.0</td>
+<td><strong>지지 안 됨</strong>(정확도는 떨어지지 않는 수준까지만)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>펼친 학습이 중요(AJ +18)</td>
+<td>표 5</td>
+<td>+17.6, σ_d ≤ 16에서 z ≥ 6</td>
+<td>지지</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Kinetics에서 TAPIR과 비슷</td>
+<td>표 10</td>
+<td>AJ −0.8(1,144영상, σ_d 8이면 z −3.4), δ +0.3, OA +0.8</td>
+<td>지지(&quot;비슷하다&quot;까지)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>시험에서 학습보다 10배 이상 긴 영상</td>
+<td>표 5</td>
+<td>창 수 24, 74 대 5, 프레임 4.2–12.5배</td>
+<td>Dynamic Replica(12.5배)에서만 성립</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 공식 README 재현 표 (CoTracker2 대 2.1, query first)</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Kinetics δ_vis</th>
+<th>DAVIS δ_vis</th>
+<th>RoboTAP δ_vis</th>
+<th>RGB-S δ_vis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoTracker2.1 (2024-09-25)</td>
+<td>63</td>
+<td>76.1</td>
+<td>70.6</td>
+<td>79.6</td>
+</tr>
+<tr>
+<td>CoTracker2 (2023-12-27)</td>
+<td>61.8</td>
+<td>74.6</td>
+<td>69.6</td>
+<td>73.4</td>
+</tr>
+<tr>
+<td>논문 v3 표 1, 10</td>
+<td>64.5</td>
+<td>75.7</td>
+<td>(없음)</td>
+<td>83.3</td>
+</tr>
+</tbody>
+</table>
+<p>README는 &quot;논문을 고친 뒤 버그를 고치고 재학습했다. 이 값들이 현재 코드와 공개 체크포인트로 재현할 수 있는 값&quot;이라고 쓰고, 평가는 모두 query first 모드입니다. 논문의 Kinetics 값 64.5는 코드·체크포인트 조합으로 확인되지 않습니다.</p>
+<h2>6. 하지 않은 것</h2>
+<p>실행, 가중치 받기, TAP-Vid·Kubric 받기, 학습, 설치(코드는 <code>torch</code>, <code>einops</code>(v1.0은 <code>timm</code>도) 의존). <code>repo/</code>는 gitignore되고 <code>.scratch/repo_v1/</code>(v1.0 태그 스냅샷)도 같습니다.</p>
+</section></body></html>

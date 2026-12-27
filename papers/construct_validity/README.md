@@ -12,7 +12,7 @@ Bean et al., *Measuring what Matters: Construct Validity in Large Language Model
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` ... `04_code_verification.md` | 논문 분석, 계보와 관련 연구, 재계산, 공개 자료 대조 |
 | `analysis/recompute_*.py`, `*_results.json` | 재계산 스크립트와 요약 결과 |
 | `analysis/plot_figures.py` | 그래프 세 장 생성 (matplotlib) |

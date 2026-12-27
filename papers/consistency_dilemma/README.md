@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 지표 정의, 검사 12개와 극성, 파이프라인, 의료 사례, 주장과 근거 |
 | `analysis/02_prior_work.md` | 계보, 관련 분석, 자료 표 |
 | `analysis/03_analysis.md` | 표 1 재현, 표본 구성, 관문 감사, 표 10 재현과 군집 9개 추론, 모델 수준 상관, 측정 잡음, 극성 토이 |

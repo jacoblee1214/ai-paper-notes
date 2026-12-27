@@ -63,7 +63,7 @@ LDB(arXiv:2402.16906)가 공개 코드가 없어 Self-Debug를 논문 지침대�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Teaching Large Language Models to Self-Debug](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 분석과 재계산](analysis/03_analysis.md)

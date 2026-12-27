@@ -11,7 +11,7 @@ Tyen et al., *LLMs cannot find reasoning errors, but can correct them given the 
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 실험, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 구성 요소 출처, 공식 저장소 정보 |
 | `analysis/03_analysis.md` | 원자료 재계산과 검정, 불일치 목록 |

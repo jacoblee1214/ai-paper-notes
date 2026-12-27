@@ -80,7 +80,7 @@ LM 헤드 차원 128의 64개 채널 쌍 j는 각도 θ_j·p만큼 돕니다(θ_
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Qwen2-VL](analysis/01_paper_analysis.md)
 - [02. 선행 연구와 계보](analysis/02_prior_work.md)
 - [03. 검산과 통계](analysis/03_analysis.md)

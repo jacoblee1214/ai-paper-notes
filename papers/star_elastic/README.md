@@ -11,7 +11,7 @@ NVIDIA의 논문(arXiv v1, 2026-05-08, ICML 2026 포스터)이 주장한 "정확
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험 주장, 한계 |
 | `analysis/02_prior_work.md` | 계보, 관련 분석, 자료 표 |
 | `analysis/03_analysis.md` | 재계산과 통계 |

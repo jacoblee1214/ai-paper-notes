@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 파이프라인, 지표, 실험, 주장과 근거 대응 |
 | `analysis/02_prior_work.md` | 계보, 가까운 대안, 자료 표 |
 | `analysis/03_analysis.md` | 표 1–7 재계산, 개입 없는 재실행 기준선, 라벨 불확실성 감사, 통계 검정 |

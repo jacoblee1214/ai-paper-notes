@@ -13,7 +13,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 벤치마크 설계, DCLM-Baseline 구성, 주장 P1–P14, 한계 |
 | `analysis/02_prior_work.md` | 구성 요소의 출처, FineWeb와의 비교, 이후 문헌(초록 수준), 자료 표 |
 | `analysis/03_analysis.md` | 검증 V1–V13 |

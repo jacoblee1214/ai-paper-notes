@@ -47,7 +47,7 @@ Kadavath et al.(Anthropic, 2022)은 큰 언어 모델이 (1) 객관식에서 보
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Language Models (Mostly) Know What They Know](analysis/01_paper_analysis.md)
 - [02. 계보와 이후 문헌](analysis/02_prior_work.md)
 - [03. 검산과 재계산](analysis/03_analysis.md)

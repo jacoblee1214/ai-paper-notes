@@ -55,7 +55,7 @@ all-at-once가 step-by-step보다 Step이 평균 7.6%p 높다는 논문 문장�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Who&When Pro](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구: Who&When Pro](analysis/02_prior_work.md)
 - [03. 재계산과 검정: Who&When Pro](analysis/03_analysis.md)

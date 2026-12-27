@@ -69,7 +69,7 @@ RL로 후훈련한 도구 사용 에이전트는 평가 환경의 약점(검증 
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보, 대안, 구성 요소, 관련 분석](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검정](analysis/03_analysis.md)

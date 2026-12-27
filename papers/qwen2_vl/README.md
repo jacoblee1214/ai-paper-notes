@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 우리가 그린 그래프 세 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 우리가 그린 그래프 세 장 포함) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 실험, v1 대 v2 차이 |
 | `analysis/02_prior_work.md` | 계보(RoPE, NaViT, Qwen-VL, Qwen2.5-VL, Qwen3-VL), 구성 요소의 출처, 공식 저장소 표 |
 | `analysis/03_analysis.md` | M-RoPE 검산, 토큰 수·파라미터·계산량, 표 2·7·8과 그림 5의 MDE, 주장 판정 C1–C12 |

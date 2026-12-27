@@ -1,0 +1,835 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgentDebug 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>AgentDebug (arXiv:2509.25370) 분석 리포트</h1>
+<p class="meta">Where LLM Agents Fail and How They can Learn From Failures (Zhu et al.) · arXiv:2509.25370 v1 (2025-09-29, 유일한 판) · ICML 2026 워크숍 포스터 (icml.cc/virtual/2026/77923) · 공식 코드 있음 (GitHub ulab-uiuc/AgentDebug, MIT, 탐지 단계만) · 분석일 2026-11-23 · 검증 모드(코드 대조) · 논문 라이선스 CC BY-NC-SA 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 1은 격자와 일치하지만 &quot;평균&quot;은 매크로 평균이고, 본문 Findings(50.0, 42.5)는 표와 맞지 않습니다.</strong> 풀링하면 step 42.5, all-correct 23.5입니다 (<code>03</code> §1).</li>
+<li><strong>임계 단계 탐지의 우위는 ALL·GAIA에서 유의하고, ALFWorld·WebShop의 step 정확도는 표본 오차 안일 수 있습니다.</strong> 최악 배치 McNemar p 0.41–0.45입니다. 상수 추측(표본 내 최적)은 15/18/26%이고 Direct Prompting의 GAIA 26%와 같습니다 (<code>03</code> §2, §4).</li>
+<li><strong>공개 주석 데이터(비공식 미러 200궤적)가 논문 그림 11–13과 거의 일치하지만, &quot;대부분 6–15단계에 몰린다&quot;는 서술은 뒤집힙니다.</strong> 1–5단계가 54.5%이고 오류 유형 라벨 27건이 비어 있습니다 (<code>03</code> §3).</li>
+<li><strong>&quot;최대 26% 상대 향상&quot;은 Qwen3-8B의 +26 포인트(상대 +54%)이고 Self-Refine과 동률입니다.</strong> 같은 시도 수 Best-of-N이 강한 두 백본에서 이득의 75–77%를 설명하며, 토큰 예산 표는 없습니다 (<code>03</code> §5).</li>
+<li><strong>이득을 진단 덕분으로 돌릴 단일 요인 절제가 없습니다.</strong> 디버거(GPT-4.1)와 에이전트가 다르고 피드백이 실패 궤적의 사후 정보를 담습니다 (<code>03</code> §6).</li>
+<li><strong>공식 코드는 탐지(1·2단계)만 공개합니다.</strong> 2단계는 반사실 탐색이 아니라 단일 LLM 호출이고, 회복 루프·기준선·평가 코드는 없습니다. κ=0.55는 한 값뿐입니다 (<code>04</code> D1–D9, <code>03</code> §8).</li>
+</ol>
+<h2>검증 방식</h2>
+<ul>
+<li>논문 표 1과 그림 5–7의 값을 재계산했고, 공식 Google Drive 대신 HF의 제3자 미러(200행, 18 MB)를 데이터 재계산에 썼습니다. 공식 코드는 <code>repo/</code>에 얕게 clone해 정적으로만 읽었고 실행하지 않았습니다.</li>
+<li>모델 호출과 환경 실행은 하지 않았습니다. 하위 과제 실험의 표본 수가 논문에 없어 검정은 n=100 가정이며 가정이 틀리면 결과가 바뀝니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Where LLM Agents Fail and How They can Learn From Failures (AgentDebug)</h1>
+<p>arXiv:2509.25370v1 (2025-09-29, 유일한 판. 2026-11-23 기준 v2 없음, arXiv comment 없음). 저자: Kunlun Zhu, Zijia Liu, Bingxuan Li, Muxin Tian 외 (UIUC, Stanford, AMD, OpenManus 등). 학회: ICML 2026 워크숍 포스터(<code>icml.cc/virtual/2026/77923</code>, 워크숍 이름 &quot;Failure Modes in Agentic AI: Reproducible Triggers, Trace Diagnostics, and Verified Fixes&quot;, 2026-11-23 확인). 위치는 절·표·그림 번호이고, <code>03</code>·<code>04</code>는 이 저장소의 검증 문서입니다.</p>
+<h2>1. 문제</h2>
+<p>LLM 에이전트는 한 번의 근본 원인 오류가 뒤 단계로 번져 실패합니다(그림 1, §1). 기존 실패 분석은 오류 유형을 나열하거나 사례를 서술하는 데 그쳐, 근본 원인을 추적하거나 에이전트가 스스로 고치게 하지 못한다고 저자들은 주장합니다(§1). 이를 위해 세 가지를 냅니다.</p>
+<ol>
+<li><strong>AgentErrorTaxonomy</strong>: 에이전트를 memory, reflection, planning, action 네 모듈과 system(외부 요인) 하나로 나눈 5모듈, 표 2 기준 17개 오류 유형(§2.1, 부록 A.2).</li>
+<li><strong>AgentErrorBench</strong>: ALFWorld 100, WebShop 50, GAIA 50, 모두 200개 실패 궤적에 근본 원인 단계·모듈·유형을 사람이 주석(§2.2).</li>
+<li><strong>AgentDebug</strong>: 실패 궤적을 분석해 근본 원인 단계를 찾고, 교정 피드백을 주어 그 단계부터 다시 실행시키는 프레임워크(§3, 알고리즘 1).</li>
+</ol>
+<h2>2. 방법</h2>
+<h3>2.1 에이전트 모형과 주석 (§2.1, §3.1)</h3>
+<p>에이전트는 매 단계 Memory → Reflection → Planning → Action을 차례로 내놓는 &quot;모듈형 롤아웃&quot;을 씁니다(부록 A.5 프롬프트: <code>&lt;memory&gt;</code>, <code>&lt;reflection&gt;</code>, <code>&lt;plan&gt;</code>, <code>&lt;action&gt;</code> 태그). 분류 체계는 이 형식에 맞춰져 있어, 태그가 없는 일반 에이전트에는 그대로 적용되지 않습니다.</p>
+<p>주석 절차(§2.2): 500개 이상의 실패 궤적을 모아 분석했고(§2.1), 그중 200개를 골라 대학원생 10명이 주석했습니다. 단계 수준에서 모든 행동·반성·계획을 검토하고 &quot;근본 원인의 최소 집합&quot;을 표시했습니다. 훈련, 이중 주석, 불일치 합의 조정을 거쳤고 Cohen's κ = 0.55(모듈 수준)를 보고합니다. 이를 &quot;substantial&quot;이라 부르지만 Landis–Koch 구간으로는 moderate(0.41–0.60)입니다.</p>
+<h3>2.2 AgentDebug (§3.2, 알고리즘 1, 그림 4)</h3>
+<ul>
+<li>입력: 궤적 τ, 오류 분류 E_AET, 임계 오류 기준 C_crit, 최대 반복 I.</li>
+<li><strong>1단계 (세부 분석):</strong> 매 단계 t, 모듈 m ∈ {mem, plan, refl, act}마다 오류 유형 e_t^m을 LLM으로 판정.</li>
+<li>성공이면(Eval(τ)=1) 종료. 실패에 대해서만 2단계로 갑니다.</li>
+<li><strong>2단계 (임계 오류 탐지):</strong> &quot;LLM (no rollout/counterfactuals)&quot;으로 임계 단계 집합 T*, 모듈 M*, 유형 Z*, 피드백 φ(0)을 만들고, t* = min(T*)를 취합니다(알고리즘 1 주석).</li>
+<li><strong>3단계 (반복 디버깅):</strong> k=1..I에 대해 t*에서 피드백 φ를 넣고 재롤아웃. Eval이 1이면 종료, 아니면 UpdateFeedback으로 피드백을 다듬어 반복.</li>
+</ul>
+<p>본문 §3.2는 2단계 제목을 &quot;Critical Error Detection <strong>via Counterfactuals</strong>&quot;로 쓰고 &quot;각 시점에 교정된 행동을 대입해 롤아웃이 성공하는지 시험한다&quot;고 설명하지만, 알고리즘 1의 주석과 부록 A.5 프롬프트(그림 15), 공개 코드는 모두 단일 LLM 호출입니다(<code>04</code> D1). 반사실 탐색은 오히려 기준선 Brute Force·Binary Search의 방식입니다(§4.1).</p>
+<h2>3. 실험</h2>
+<h3>3.1 임계 오류 탐지 (§4.1, 표 1)</h3>
+<p>GPT-4.1, temperature 0. 지표: Step(S, 첫 임계 단계 정확 일치), Step+Module(S+M), All(단계+모듈+오류 유형 모두 일치). 기준선: Direct Prompting, Brute Force, Binary Search.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>ALFWorld(100) S / S+M / ALL</th>
+<th>WebShop(50)</th>
+<th>GAIA(50)</th>
+<th>평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Direct Prompting</td>
+<td>28 / 14 / 1</td>
+<td>30 / 6 / 0</td>
+<td>26 / 10 / 0</td>
+<td>28.0 / 10.0 / 0.3</td>
+</tr>
+<tr>
+<td>Brute Force</td>
+<td>10 / 5 / 0</td>
+<td>8 / 0 / 0</td>
+<td>18 / 8 / 0</td>
+<td>12.0 / 4.3 / 0.0</td>
+</tr>
+<tr>
+<td>Binary Search</td>
+<td>20 / 6 / 1</td>
+<td>14 / 8 / 0</td>
+<td>22 / 10 / 0</td>
+<td>18.7 / 8.0 / 0.3</td>
+</tr>
+<tr>
+<td>AgentDebug</td>
+<td>35 / 28 / 21</td>
+<td>42 / 22 / 14</td>
+<td>58 / 44 / 38</td>
+<td>45.0 / 31.3 / 24.3</td>
+</tr>
+</tbody>
+</table>
+<p>초록·서론의 &quot;24% 높은 all-correct(24.3 대 0.3)&quot;는 퍼센트포인트 차이이고, &quot;step accuracy 61% 향상(45.0 대 28.0)&quot;(§4.1)은 상대 개선입니다. 초록의 &quot;17% 높은 step accuracy&quot;는 같은 값의 포인트 차이(45.0 − 28.0)입니다. 평균은 환경별 값의 단순 평균(매크로)이며 궤적 수 가중이 아닙니다(<code>03</code> §1).</p>
+<h3>3.2 하위 과제 성공률 (§4.2, 그림 5, 6)</h3>
+<p>ALFWorld에서 GPT-4o-mini, Qwen3-8B, Qwen3-Next-80B 세 백본으로 비교합니다. AgentDebug는 최대 N=5번 재롤아웃(임계 단계에서 시작). 기준선은 Self-Refine, Vanilla Debugger, ToT, Best-of-N이고 &quot;최대 시도 횟수를 총 토큰 사용량으로 AgentDebug와 맞췄다&quot;고 합니다(§4.2).</p>
+<table>
+<thead>
+<tr>
+<th>성공률(%)</th>
+<th>First</th>
+<th>ToT</th>
+<th>Vanilla-Debug</th>
+<th>Best-of-N(5)</th>
+<th>Self-Refine</th>
+<th>AgentDebug</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o-mini</td>
+<td>21</td>
+<td>21</td>
+<td>29</td>
+<td>31</td>
+<td>41</td>
+<td>55</td>
+</tr>
+<tr>
+<td>Qwen3-8B</td>
+<td>48</td>
+<td>48</td>
+<td>65</td>
+<td>68</td>
+<td>74</td>
+<td>74</td>
+</tr>
+<tr>
+<td>Qwen3-Next-80B</td>
+<td>60</td>
+<td>60</td>
+<td>76</td>
+<td>78</td>
+<td>78</td>
+<td>84</td>
+</tr>
+</tbody>
+</table>
+<p>(그림 5의 막대 라벨. 그림 7(a)의 누적 값과 일치합니다.) GAIA·WebShop은 Self-Refine과 Best-of-N만 비교합니다(그림 6: 향상폭 ALFWorld 26/20/26, GAIA 12/14/14, WebShop 4/10/16 = Self-Refine/Best-of-N/AgentDebug).</p>
+<h3>3.3 절제와 분석 (§5)</h3>
+<ul>
+<li>최대 시도 횟수(그림 7a): 시도가 늘수록 누적 성공률이 오릅니다.</li>
+<li>탐지기 기반 모델(그림 7b): GPT-4.1이 step 42.0, all 32.0으로 나머지(Llama-3.3-70B, GPT-4o-mini, Qwen3-Next-80B는 all 2.0)를 크게 앞섭니다. 값이 모두 2의 배수라 n=50 부분집합으로 보이나, 어느 부분집합인지는 적혀 있지 않습니다.</li>
+<li>롤아웃 전략(표 7c): Modular 0.38, Memory+ReAct 0.34, Reflection 0.32, ReAct 0.26, Act Only 0.10.</li>
+<li>오류 전파(그림 8): 초기 오류가 뒤로 번지는 히트맵(수치 없는 도식).</li>
+</ul>
+<h2>4. 주장과 근거 위치 (검증 결과는 <code>03</code>, <code>04</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>에러 전파가 신뢰성의 주된 병목</td>
+<td>§2.1 &quot;Key Insight&quot;</td>
+<td>측정이 아니라 서술. 분포 수치는 <code>03</code> §3</td>
+</tr>
+<tr>
+<td>분류 체계 17유형, 5모듈</td>
+<td>표 2</td>
+<td>공개 코드는 18유형 + others (<code>04</code> D7)</td>
+</tr>
+<tr>
+<td>벤치마크 200궤적, κ=0.55</td>
+<td>§2.2</td>
+<td>구성 재현(<code>03</code> §3), κ는 n·구간 없음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>탐지 정확도 AgentDebug &gt; 기준선</td>
+<td>표 1</td>
+<td>격자 일치, 유의함(<code>03</code> §1, §2). 단 S는 일부 환경에서 불확실</td>
+</tr>
+<tr>
+<td>하위 과제 성공률 최대 26% 향상</td>
+<td>그림 5, 6, 초록</td>
+<td>26은 상대가 아니라 Qwen3-8B의 +26 포인트(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>같은 토큰 예산 기준선과 비교</td>
+<td>§4.2</td>
+<td>토큰 수 보고 없음, 코드에도 없음(<code>04</code> D4)</td>
+</tr>
+<tr>
+<td>근본 원인 표적이 핵심</td>
+<td>§1 절제 문장</td>
+<td>단일 요인 절제 없음(<code>03</code> §6)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (저자 서술 + 우리 관찰)</h2>
+<p>저자 서술(부록 A.1): 3개 환경, 소규모, 전용 디버거 학습은 비용 때문에 못 했고 프롬프트로 대체.</p>
+<p>우리 관찰: ① 탐지기와 하위 에이전트의 모델이 다름(GPT-4.1 대 GPT-4o-mini 등). ② 디버거 입력에 실패 라벨이 들어감(<code>04</code> D2). ③ 같은 궤적의 사후 정보를 쓴 피드백이라 환경 정보 누출 가능성이 있음(<code>03</code> §6). ④ 수치는 모두 단일 실행, 시드·신뢰구간·하위 과제 표본 수 없음. ⑤ 벤치마크 궤적을 만든 에이전트 모델이 본문에 없음(공개 미러에는 GPT-4o 81, Qwen3-8B 62, Llama3.3-70B 57, <code>03</code> §3).</p>
+</section>
+<section class="chapter"><h1>02. 계보, 관련 연구, 자료 표</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>대표</th>
+<th>AgentDebug와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>언어 피드백으로 재시도</td>
+<td>Reflexion (Shinn et al., arXiv:2303.11366, 논문 참고문헌), Self-Refine (Madaan et al., 2023, 논문 참고문헌 목록에는 없고 기준선 이름으로만 등장)</td>
+<td>AgentDebug의 기준선이자 출발점. 차이는 (가) 피드백을 에이전트 자신이 아니라 별도(더 강한) LLM이 궤적 전체를 보고 쓴다는 점, (나) 피드백을 임계 단계에 꽂고 그 단계부터 재실행한다는 점</td>
+</tr>
+<tr>
+<td>실패 분류</td>
+<td>MAST (다중 에이전트, 14모드), 단일 에이전트 오류 연구(Ji et al. 2024, Ning et al. 2024, VeriLA, 논문 §6)</td>
+<td>분류를 모듈(memory/reflection/planning/action/system)로 쪼갠 점이 다르고, 분류가 곧 프롬프트의 정의 목록이 됨</td>
+</tr>
+<tr>
+<td>실패 귀인</td>
+<td>Who&amp;When(어느 에이전트가 언제, 논문 참고문헌), AgenTracer</td>
+<td>임계 단계 찾기 지표(S)는 Who&amp;When의 step-level 정확도와 같은 종류. 다만 AgentErrorBench는 단일 에이전트 궤적</td>
+</tr>
+<tr>
+<td>오류 위치 제공 후 수정</td>
+<td>Tyen et al. 2024 (이 저장소 <code>error_location_correction</code>)</td>
+<td>&quot;찾기가 병목, 위치를 주면 고친다&quot;의 에이전트 버전. 본 논문은 찾기와 고치기를 한 파이프라인으로 묶고 고치기 효과만 하위 과제 성공률로 잼</td>
+</tr>
+<tr>
+<td>테스트 시간 스케일링</td>
+<td>Best-of-N, ToT</td>
+<td>같은 예산 기준선으로 쓰임(그러나 예산 단위는 §3 참고)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이 저장소의 관련 분석과의 관계</h2>
+<h3><code>../mast/</code> (8번)</h3>
+<p>MAST는 다중 에이전트 7개 시스템 1,642 trace에서 14모드 3범주 분류를 만들고 사람 주석 κ로 정의를 고정했습니다(최종 14모드 사람 κ 0.73, 4 trace, 구간 0.56–0.89; 중간판 κ 0.88). AgentDebug는 단일 에이전트 3개 환경의 200 궤적과 5모듈 17유형입니다. 두 분류의 항목별 대응은 이 문서에서 검증하지 않았습니다. 신뢰도 보고 방식은 다릅니다. MAST는 라운드별 쌍별 κ를 원표로 공개했고 AgentDebug는 κ 0.55 한 값만 적고 이중 주석 궤적 수와 구간이 없습니다.</p>
+<h3><code>../who_and_when/</code> (9번)</h3>
+<p>Who&amp;When은 단계 수준 귀인이 어렵고(손수 만든 시스템에서 GPT-4o가 3.5–8.8%), &quot;항상 마지막 단계&quot; 같은 단순 규칙이 12.1%로 모든 방법과 유의하게 다르지 않음을 보였습니다. AgentErrorBench의 AgentDebug step 정확도 35–58%는 그보다 높지만 환경이 다르고 단일 에이전트입니다. 같은 검증 틀로 우리는 상수 추측 기준선(표본 내 최적 단계)을 계산해 ALFWorld 15%, WebShop 18%, GAIA 26%를 얻었습니다(<code>03</code> §4). 즉 Direct Prompting의 GAIA 26%는 상수 추측과 같고, ALFWorld·WebShop에서 Direct Prompting은 상수 추측보다 높습니다.</p>
+<h3><code>../agentracer/</code> (3번)</h3>
+<p>AgenTracer는 반사실 재실행과 결함 주입으로 정답 귀인 라벨을 만들었습니다. AgentDebug의 §3.2 문장(&quot;반사실 대입으로 임계 단계를 찾는다&quot;)은 AgenTracer와 비슷한 방법을 가리키지만 실제 탐지기는 단일 LLM 호출입니다(<code>04</code> D1). 사람 주석은 재실행으로 검증된 것이 아니라 읽고 판단한 라벨입니다. AgenTracer 분석의 &quot;정답 G를 줘도 항상 좋아지지는 않는다&quot;는 관찰은 AgentDebug의 피드백이 정답(사후 궤적)에서 만들어진다는 점과 함께 읽어야 합니다.</p>
+<h3><code>../error_location_correction/</code> (2번)</h3>
+<p>오류 위치가 주어지면 수정이 좋아진다는 결과(표 6, 오라클 위치 대 무작위 위치)의 에이전트판입니다. AgentDebug는 위치를 LLM이 찾아 주는데, 우리가 확인할 수 있는 것은 위치 정확도(표 1)이지 &quot;틀린 위치를 줬을 때&quot;의 효과가 아닙니다. 그 대조(오라클 위치, 무작위 위치, 예측 위치)가 이 논문에 없습니다. Tyen의 설계가 바로 그 빠진 대조군입니다.</p>
+<h3><code>../self_debug/</code> (15번)</h3>
+<p>Self-Debug 분석은 이득을 &quot;통과·실패 판정을 받는 재시도&quot;와 &quot;추가 설명&quot;으로 분해했고, 총이득의 28–81%가 단순 재시도에서 왔습니다. AgentDebug의 그림 5에 같은 분해를 적용하면(<code>03</code> §5) Qwen3 두 모델에서는 이득의 75–77%가 단순 Best-of-N으로 설명되고 GPT-4o-mini에서만 29%입니다. 두 논문 모두 재시도 횟수와 진단 정보를 같은 예산에서 분리하지 않았고, 두 논문 모두 환경(또는 테스트)의 성공 판정을 루프 안에서 씁니다.</p>
+<h2>3. 발표 이후 연구 (2026-11-23까지, 웹 검색 3회 + arXiv API)</h2>
+<ul>
+<li><strong>AgentDebugX</strong> (arXiv:2607.18754, 2026-07, EMNLP 2026 Demo 표기, 같은 저자군의 후속 도구): Detect, Attribute, Recover, Rerun 폐루프. DeepDebug가 Who&amp;When에서 strict 귀인 정확도 55.8% → 63.6%라고 보고(초록). 저장소는 MIT, 별 76, 2026-10-20 push. 독립 평가는 찾지 못했습니다.</li>
+<li><strong>AgentRx</strong> (Microsoft, arXiv:2602.02475, EMNLP Findings 2026): 170 궤적, 11개 과제 설정, 임계 단계와 9범주 분류를 주석한 벤치마크와 진단 프레임워크.</li>
+<li><strong>TrajDebug</strong> (arXiv:2608.06346): &quot;임계 오류 탐지&quot;를 같은 문제 이름으로 다루며 TRAJERRBENCH(검색 결과 요약 기준 486 주석 궤적, τ²-Bench·SWE-Bench Pro)를 냄(초록 일부만 확인).</li>
+<li><strong>CUADebug</strong> (arXiv:2608.02643): 컴퓨터 사용 에이전트용. 5범주 30하위유형, 204 OSWorld 실패 궤적, ReAct식 진단 에이전트(초록).</li>
+<li><strong>CatchBench</strong> (arXiv:2608.22808): 실패를 잡을 수 있는 정보 상태(PRE/LIVE/POST)별 평가. AgentDebug를 논의(검색 결과 기준).</li>
+<li>검색 결과에 한 비평이 &quot;근본 원인 표적 여부만 바꾸는 단일 요인 절제가 없다&quot;고 적었다는 요약이 있었으나 그 원문은 확인하지 못했습니다. 우리 결론(<code>03</code> §6)은 독립적으로 도출한 것입니다.</li>
+</ul>
+<p>세부 내용은 모두 초록 수준이며, 각 논문의 본문 표는 읽지 않았습니다.</p>
+<h2>4. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모듈형 롤아웃(memory/reflection/plan/action)</td>
+<td>저장소 <code>agentdebug/rollout/rollout.py</code>에 <code>OpenManusAgent = UnifiedAgent</code> 별칭이 있고(저자 소속에 OpenManus), ALFWorld·WebShop 환경 코드를 그대로 가져와 포함</td>
+<td>논문은 출처를 적지 않음</td>
+</tr>
+<tr>
+<td>환경</td>
+<td>ALFWorld(Shridhar 2020), WebShop(Yao 2022), GAIA(Mialon 2023)</td>
+<td>논문 §4.1</td>
+</tr>
+<tr>
+<td>임계 단계 개념</td>
+<td>Who&amp;When의 decisive error step, AgenTracer</td>
+<td>논문 참고문헌에 Who&amp;When 있음</td>
+</tr>
+<tr>
+<td>반사실 재실행</td>
+<td>Brute Force·Binary Search 기준선으로만 사용</td>
+<td>본문 §3.2는 사용한다고 서술</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>크기</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/ulab-uiuc/AgentDebug</td>
+<td>MIT</td>
+<td>109</td>
+<td>2026-03-30</td>
+<td>10.3 MB(API), clone 작업트리 약 32 MB</td>
+<td>커밋 <code>7740fe3a</code>. 얕게 clone해 정적으로만 읽음. 논문은 &quot;code and data will be available&quot;이라 했고 README가 같은 주소를 가리킴</td>
+</tr>
+<tr>
+<td>공식 데이터</td>
+<td>Google Drive 폴더(README 링크)</td>
+<td>미확인</td>
+<td></td>
+<td></td>
+<td></td>
+<td>이 환경에서 받지 않음. 폴더 라이선스 표기 없음</td>
+</tr>
+<tr>
+<td>비공식 HF 미러</td>
+<td>huggingface.co/datasets/davide221/agenterrorbench</td>
+<td>카드에 없음</td>
+<td></td>
+<td>2025-10-07</td>
+<td>18.3 MB(parquet 3개), 200행</td>
+<td>제3자 업로드. 공식과 같은지는 보증되지 않지만 모듈·단계 분포가 논문 그림 11–13과 거의 같음(<code>03</code> §3). <code>data/</code>에 두며 커밋하지 않음</td>
+</tr>
+<tr>
+<td>후속 도구</td>
+<td>github.com/AgentDebugX/AgentDebugX</td>
+<td>MIT</td>
+<td>76</td>
+<td>2026-10-20</td>
+<td>9 MB</td>
+<td>이번 분석 대상 아님</td>
+</tr>
+<tr>
+<td>이름이 비슷한 다른 저장소</td>
+<td><code>AgentDebug</code>로 검색되는 무관한 저장소 다수(agiresearch/AgentDebugger 등)</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td>이 논문과 관계 확인하지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검정</h1>
+<p>스크립트 <code>analysis/recompute_tables.py</code>, 결과 <code>analysis/recompute_tables_results.json</code>. 입력은 (가) 논문 표 1과 그림 5–7, 11–13에서 옮겨 적은 값, (나) 비공식 HF 미러(<code>data/*.parquet</code>, 200행)입니다. 하위 과제 실험(그림 5–7)은 표본 수가 논문에 없어, 아래 검정은 <strong>ALFWorld n=100 가정</strong>(7(c)도 100, 7(b)는 값이 모두 2의 배수라 50)이며 가정이 틀리면 결과도 바뀝니다. 가정 밖의 결론에는 &quot;가정&quot;이라고 적었습니다.</p>
+<h2>1. 표 1의 격자와 평균</h2>
+<ul>
+<li>모든 표 1 셀이 환경별 n(100/50/50)의 정수 개수로 설명됩니다(격자 일치). 예: AgentDebug ALL = 21/100, 7/50, 19/50. Direct Prompting WebShop S 30% = 15/50, GAIA S 26% = 13/50.</li>
+<li>&quot;Average&quot; 열은 환경별 값의 <strong>매크로 평균</strong>입니다. 궤적 수로 가중한 풀링 값은 다릅니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>보고 평균 S / S+M / ALL</th>
+<th>풀링(n=200) S / S+M / ALL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Direct Prompting</td>
+<td>28.0 / 10.0 / 0.3</td>
+<td>28.0 / 11.0 / 0.5</td>
+</tr>
+<tr>
+<td>AgentDebug</td>
+<td>45.0 / 31.3 / 24.3</td>
+<td>42.5 / 30.5 / 23.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>§4.2 &quot;Findings&quot; 상자의 &quot;50.0% step accuracy and 42.5% all-correct accuracy&quot;는 표 1(45.0 / 24.3)과 맞지 않습니다. 42.5는 풀링 step 정확도(85/200)와 같고, 50.0은 어느 표에도 없습니다. 인용하지 마세요.</li>
+<li>비율 표기가 섞여 있습니다. &quot;24% 높은 all-correct&quot;(24.3 대 0.3)는 포인트 차이, &quot;step accuracy 61% 향상&quot;(§4.1)은 상대 개선(45.0 대 28.0 → +60.7%), 초록의 &quot;17% 높은 step accuracy&quot;는 같은 비교의 포인트 차이입니다. 가장 큰 상대 배율은 all-correct 쪽(24.3 대 0.3, 약 80배)이지만 분모가 1/200이라 불안정합니다.</li>
+</ul>
+<h2>2. 임계 오류 탐지의 표본 오차 (AgentDebug 대 Direct Prompting)</h2>
+<p>Wilson 95% 구간과, 짝지은 예측이 공개되지 않아 낼 수밖에 없는 <strong>McNemar 가능 범위</strong>(불일치쌍을 가장 유리하게 / 가장 불리하게 배치했을 때의 정확 McNemar p)를 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>범위</th>
+<th>AgentDebug</th>
+<th>Direct Prompting</th>
+<th>McNemar p 가능 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S</td>
+<td>ALFWorld</td>
+<td>35/100 (26.4–44.7)</td>
+<td>28/100 (20.1–37.5)</td>
+<td>0.016 – <strong>0.45</strong></td>
+</tr>
+<tr>
+<td>S</td>
+<td>WebShop</td>
+<td>21/50 (29.4–55.8)</td>
+<td>15/50 (19.1–43.8)</td>
+<td>0.031 – <strong>0.41</strong></td>
+</tr>
+<tr>
+<td>S</td>
+<td>GAIA</td>
+<td>29/50 (44.2–70.6)</td>
+<td>13/50 (15.9–39.6)</td>
+<td>3e-5 – 0.020</td>
+</tr>
+<tr>
+<td>S</td>
+<td>풀링 200</td>
+<td>85/200 (35.9–49.4)</td>
+<td>56/200 (22.2–34.6)</td>
+<td>4e-9 – 0.018</td>
+</tr>
+<tr>
+<td>S+M</td>
+<td>ALFWorld</td>
+<td>28/100</td>
+<td>14/100</td>
+<td>1e-4 – 0.044</td>
+</tr>
+<tr>
+<td>S+M</td>
+<td>WebShop</td>
+<td>11/50</td>
+<td>3/50</td>
+<td>0.008 – <strong>0.057</strong></td>
+</tr>
+<tr>
+<td>ALL</td>
+<td>모든 환경</td>
+<td>21/100, 7/50, 19/50</td>
+<td>1/100, 0/50, 0/50</td>
+<td>모두 ≤ 0.016</td>
+</tr>
+</tbody>
+</table>
+<p>해석: ALL과 GAIA·풀링 S는 어떤 불일치쌍 배치에서도 유의합니다. 그러나 <strong>ALFWorld와 WebShop의 S(첫 임계 단계 일치) 차이는 표본 오차 안일 수 있습니다</strong>(최악 배치 p 0.41–0.45). 환경 단위의 &quot;모든 설정에서 일관되게 앞선다&quot;는 문장은 S에 대해 표본 수가 보장하지 않습니다. 모든 셀이 단일 실행입니다.</p>
+<h2>3. 주석 벤치마크 재계산 (비공식 HF 미러, 200궤적)</h2>
+<p>공식 데이터는 Google Drive에 있고 이 환경에서 받지 않았습니다. 대신 HF의 <code>davide221/agenterrorbench</code>(제3자 업로드, 라이선스 표기 없음)가 200행(ALFWorld 100, GAIA 50, WebShop 50)이고 논문의 분포와 거의 같아 이를 재계산에 썼습니다. 미러가 공식과 같다는 보증은 없습니다.</p>
+<p><strong>논문 그림 11–13과의 대조 (모듈별 환경별, 단계 구간별)</strong></p>
+<ul>
+<li>ALFWorld와 GAIA는 모듈 개수와 단계 구간 개수가 그림과 <strong>전부 일치</strong>합니다(차이 0).</li>
+<li>WebShop만 1건 다릅니다. 논문 그림 12(합계 49)에는 reflection 8, step 4 구간 6이고, 미러는 50건으로 reflection 9, step 4 구간 7입니다. 즉 논문 그림 3·12·13은 200궤적 중 199개만 세었고(그림 3 합계 199) 본문은 200을 말합니다. 미러에서는 모듈이 200개 모두 채워집니다.</li>
+<li>그림 3의 하위 유형 합계가 모듈 합계와 1씩 어긋납니다(Memory 38인데 하위 13+4+22=39, Reflection 39인데 5+13+20=38). 합계는 같고 한 건의 소속만 다릅니다.</li>
+</ul>
+<p><strong>분포에 대한 본문 서술 검증</strong></p>
+<table>
+<thead>
+<tr>
+<th>서술 (§2.2)</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;대부분의 실패는 중간 단계(6–15)에 몰린다&quot;</td>
+<td>6–15단계 32.0%(64/200), 1–5단계 54.5%(109/200), 21단계 이후 12.5%</td>
+<td>가장 큰 단일 구간은 6–10단계(48건)이나 &quot;대부분(과반)&quot;은 아님. 1–5단계 합이 더 큼(단계당 건수로는 1–5가 약 22, 6–15가 약 6)</td>
+</tr>
+<tr>
+<td>&quot;Memory와 reflection이 지배적&quot;</td>
+<td>plan 39.0%(78/200), memory+reflection 39.0%(78/200, 미러 기준)</td>
+<td>plan 하나가 memory+reflection 합과 같음. &quot;지배&quot; 서술은 과함</td>
+</tr>
+<tr>
+<td>임계 오류의 모듈 분포</td>
+<td>plan 78, reflection 40, memory 38, action 22, system 22 (미러 기준 reflection 40)</td>
+<td>논문 그림 3과 reflection만 1 차이</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>임계 단계는 궤적 길이(어시스턴트 턴 수)에 대해 상대 위치 중앙값 0.24, 즉 앞쪽입니다. ALFWorld 100궤적은 <strong>모두 30턴을 다 쓴 실패</strong>(100%)입니다. 이 벤치마크의 ALFWorld 실패는 사실상 &quot;30단계 안에 못 끝낸 것&quot;의 표본입니다.</li>
+<li>벤치마크 궤적을 만든 에이전트(미러의 <code>llm_model</code>): GPT-4o 81, Qwen3-8B 62, Llama3.3-70B-Turbo 57. 본문에는 이 정보가 없고, 하위 과제 실험의 에이전트(GPT-4o-mini, Qwen3-8B, Qwen3-Next-80B)와 다릅니다.</li>
+</ul>
+<p><strong>라벨 위생 (미러 한정, 공식 데이터에서 같은지는 미확인)</strong></p>
+<ul>
+<li>오류 유형이 <strong>빈 문자열인 궤적 27건</strong>(13.5%): action 10, plan 9, memory 4, reflection 2, system 2. 논문 그림 11에는 ALFWorld Format Error 6건이 있으나 미러에서는 <code>format_error</code> 라벨이 한 건도 없고 action 10건이 빈 값입니다. 따라서 미러로는 ALL 지표(유형까지 일치)를 온전히 채점할 수 없습니다.</li>
+<li>철자 변형: <code>plan_inefficient</code>(3), <code>Parameter_error</code>(1), <code>tool_execution_error </code>(공백 1), 모듈 <code>plan</code>(49)과 <code>planning</code>(29)이 혼용(그림은 Plan 78로 합침).</li>
+<li><code>invalid_action</code>(1건)이 표 2의 17유형에 없습니다(코드에는 있음, <code>04</code> D7).</li>
+<li><code>step_annotations</code>는 궤적마다 <strong>항목 1개</strong>(임계 단계의 주석)뿐입니다. 논문은 &quot;모든 행동·반성·계획을 단계 수준에서 검토&quot;했다고 서술하나, 공개된 것은 임계 단계 한 개의 주석이라 다른 단계의 오류 라벨(전파 그림 8의 근거)은 데이터로 확인할 수 없습니다. 한 궤적에서 임계 단계가 어시스턴트 턴 수보다 큰 경우가 1건 있습니다.</li>
+<li>한 궤적 하나에 failure_type·failure_module 모두 하나뿐이라, 논문이 말한 &quot;근본 원인의 최소 집합&quot;(복수)이 아니라 단일 근본 원인만 남아 있습니다.</li>
+</ul>
+<h2>4. 기준선: 상수 추측과 비교</h2>
+<p>표본 내 최적 상수 단계(데이터에서 가장 흔한 단계를 항상 답함)는 정보가 없는 상한형 기준선입니다.</p>
+<table>
+<thead>
+<tr>
+<th>환경</th>
+<th>상수 단계 정확도</th>
+<th>Direct Prompting</th>
+<th>AgentDebug</th>
+<th>AD 대 상수 Fisher p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ALFWorld</td>
+<td>15/100 (단계 4)</td>
+<td>28</td>
+<td>35</td>
+<td>0.0017</td>
+</tr>
+<tr>
+<td>WebShop</td>
+<td>9/50 = 18% (단계 2)</td>
+<td>30</td>
+<td>42</td>
+<td>0.016</td>
+</tr>
+<tr>
+<td>GAIA</td>
+<td>13/50 = 26% (단계 2)</td>
+<td>26</td>
+<td>58</td>
+<td>0.0022</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>AgentDebug의 S는 세 환경 모두 상수 추측을 유의하게 넘습니다. 반면 <strong>Direct Prompting의 GAIA S 26%는 상수 추측과 같은 값</strong>이고, Brute Force(GAIA 18%, ALFWorld 10%)와 Binary Search는 상수 추측과 비슷하거나 낮습니다. 이 기준선들은 &quot;반사실 롤아웃으로 찾는 방법&quot;이라 오래 걸리고 약해 보이게 구현됐을 가능성이 있습니다. 구현이 공개되지 않아 확인할 수 없습니다.</li>
+<li>가장 흔한 모듈을 항상 답하는 기준선은 풀링 39.0%(ALFWorld 33, WebShop 38, GAIA 52), 가장 흔한 (단계, 모듈) 쌍은 풀링 6.5%입니다. AgentDebug의 S+M(평균 31.3)은 후자보다 훨씬 높습니다. 모듈만의 정확도는 논문이 보고하지 않아 전자와 직접 비교할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_step_distribution.png" alt="own_step_distribution.png" /></p>
+<p class="cap">그래프: (a) HF 미러 200궤적의 임계 단계 위치, (b) 표 1의 step 정확도와 상수 추측. 우리가 그린 그래프입니다.</p>
+<h2>5. 하위 과제 성공률 (그림 5–7): 크기 검산과 이득 분해</h2>
+<h3>5.1 &quot;up to 26%&quot;의 정체</h3>
+<ul>
+<li>그림 6의 ALFWorld 막대(Self-Refine 26, Best-of-N 20, AgentDebug 26)는 그림 5의 <strong>Qwen3-8B</strong> 값(74−48=26, 68−48=20, 74−48=26)과 정확히 일치하는 <strong>퍼센트포인트 절대 이득</strong>입니다. 초록·§4.2의 &quot;up to 26% relative improvements&quot;는 상대 개선이 아닙니다(그 모델의 상대 이득은 +54%).</li>
+<li>&quot;up to&quot;라고 하지만 그림 5의 최대 이득은 GPT-4o-mini의 +34포인트(21→55)입니다.</li>
+<li>이 Qwen3-8B 비교에서 <strong>AgentDebug 74와 Self-Refine 74가 같습니다.</strong> §4.2의 &quot;AgentDebug consistently outperforms all baselines&quot;는 이 셀에서 성립하지 않습니다(동률).</li>
+<li>그림 6의 평균(18.7 대 14.7 대 14.0)은 세 환경 막대의 평균과 일치합니다. GAIA·WebShop의 백본과 표본 수는 적혀 있지 않습니다.</li>
+<li>ToT는 세 백본 모두 첫 시도와 <strong>같은 값</strong>(21, 48, 60)입니다. 이득이 정확히 0인 기준선이 같은 &quot;강한 기준선&quot; 집합에 들어 있어, ToT 구현이 의미 있는 탐색을 했는지 확인할 수 없습니다.</li>
+</ul>
+<h3>5.2 이득의 분해: 단순 재시도 대 진단 (가정 n=100)</h3>
+<p>AgentDebug의 이득(첫 시도 대비 포인트)과, 같은 시도 수의 Best-of-N(재시도만 있고 진단 없음)이 설명하는 몫:</p>
+<table>
+<thead>
+<tr>
+<th>백본</th>
+<th>AgentDebug 이득</th>
+<th>Best-of-N(5) 이득</th>
+<th>Best-of-N이 설명하는 몫</th>
+<th>AD − BoN</th>
+<th>AD − Self-Refine</th>
+<th>AD − Vanilla</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o-mini</td>
+<td>+34</td>
+<td>+10</td>
+<td>29%</td>
+<td>+24</td>
+<td>+14</td>
+<td>+26</td>
+</tr>
+<tr>
+<td>Qwen3-8B</td>
+<td>+26</td>
+<td>+20</td>
+<td>77%</td>
+<td>+6</td>
+<td>0</td>
+<td>+9</td>
+</tr>
+<tr>
+<td>Qwen3-Next-80B</td>
+<td>+24</td>
+<td>+18</td>
+<td>75%</td>
+<td>+6</td>
+<td>+6</td>
+<td>+8</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>실패한 과제 중 되살린 비율: GPT-4o-mini AgentDebug 43.0%(34/79), Best-of-N 12.7%, Self-Refine 25.3%. Qwen3-8B는 AgentDebug 50.0%(26/52), Best-of-N 38.5%.</li>
+<li>검정(n=100 가정, 모든 방법이 첫 시도 성공 과제를 포함한다는 제약에서 McNemar 가능 범위):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>백본</th>
+<th>Fisher(비짝) p</th>
+<th>McNemar p 가능 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AD 대 Best-of-N</td>
+<td>GPT-4o-mini</td>
+<td>0.001</td>
+<td>1e-7 – 4e-4</td>
+</tr>
+<tr>
+<td>AD 대 Self-Refine</td>
+<td>GPT-4o-mini</td>
+<td>0.066</td>
+<td>1e-4 – <strong>0.076</strong></td>
+</tr>
+<tr>
+<td>AD 대 Best-of-N</td>
+<td>Qwen3-8B</td>
+<td>0.44</td>
+<td>0.031 – <strong>0.46</strong></td>
+</tr>
+<tr>
+<td>AD 대 Best-of-N</td>
+<td>Qwen3-Next-80B</td>
+<td>0.37</td>
+<td>0.031 – <strong>0.42</strong></td>
+</tr>
+<tr>
+<td>AD 대 Self-Refine</td>
+<td>Qwen3-Next-80B</td>
+<td>0.37</td>
+<td>0.031 – <strong>0.42</strong></td>
+</tr>
+<tr>
+<td>AD 대 Vanilla-Debug</td>
+<td>Qwen3-8B</td>
+<td>0.22</td>
+<td>0.004 – 0.22</td>
+</tr>
+</tbody>
+</table>
+<p>결론: (가정 하에) AgentDebug가 단순 재시도보다 확실히 낫다고 볼 수 있는 것은 GPT-4o-mini뿐입니다. 더 강한 두 백본에서는 Best-of-N 대비 +6포인트가 표본 오차 안일 수 있습니다. Self-Refine 대비 GPT-4o-mini +14도 최악 배치에서 p=0.076입니다. 하위 과제 표본 수가 보고되지 않아 이 결론은 n=100 가정에 의존합니다.</p>
+<p><img src="figures/own_gain_decomposition.png" alt="own_gain_decomposition.png" /></p>
+<p class="cap">그래프: 그림 5 막대 값에서 계산한 이득 분해. 우리가 그린 그래프입니다.</p>
+<h3>5.3 같은 예산인가</h3>
+<ul>
+<li>본문은 &quot;모든 기준선의 최대 시도 횟수를 총 토큰 사용량으로 AgentDebug와 맞췄다&quot;고만 쓰고(§4.2), 토큰 수·호출 수·비용 표가 없습니다. 공개 코드에도 토큰 집계가 없습니다(<code>04</code> D4).</li>
+<li>시도 구조가 다릅니다. 그림 7(a)의 x축 시도 번호는 1–5이고 1이 첫 시도라서 재롤아웃은 4번인데, 본문은 &quot;up to N=5 re-rollouts&quot;라 씁니다. AgentDebug의 재롤아웃은 임계 단계부터라 한 번당 토큰이 적고, 반면 디버거(GPT-4.1)가 단계×모듈마다 호출하는 비용(코드 기준 한 궤적에 단계 수의 약 4배 호출, <code>04</code> D3)은 토큰 예산에 포함됐는지 알 수 없습니다.</li>
+<li>성공률은 &quot;누적&quot; 값입니다(그림 7(a) y축 Accumulative Success Rate). 시도마다 환경 성공 여부(Eval)로 멈추므로 pass@k와 같은 구조이고, 환경의 성공 신호를 루프 안에서 씁니다. Best-of-N도 같은 신호를 쓰는지는 적혀 있지 않습니다.</li>
+</ul>
+<h2>6. 이득을 &quot;진단 덕분&quot;과 &quot;추가 시도 덕분&quot;으로 나눌 수 있는가</h2>
+<p>그림 5에서 얻을 수 있는 분해는 위 5.2가 전부이고, 필요한 대조가 빠져 있습니다.</p>
+<ol>
+<li><strong>단일 요인 절제 없음.</strong> AgentDebug는 (가) 더 강한 모델(GPT-4.1)이 (나) 실패 궤적 전체와 사후 정보를 보고 (다) 분류 체계 틀로 (라) 임계 단계에 피드백을 넣고 (마) 그 단계부터 재실행하게 하는 묶음입니다. 비교는 이 묶음 대 Self-Refine(에이전트 자신이 한 줄 프롬프트로 피드백, 그림 16)·Vanilla Debugger입니다. &quot;임계 단계를 맞게 짚는 것&quot;의 효과를 보려면 같은 묶음에서 (다)·(라)만 바꿔야 하는데(예: 임계 단계를 무작위·오라클로 바꾼 재실행, 피드백 없이 같은 단계부터 재실행) 그런 조건이 없습니다.</li>
+<li><strong>디버거와 에이전트의 모델 차이.</strong> 그림 7(b)는 디버거 모델이 GPT-4.1일 때만 탐지가 됨을 보입니다(step 42, 나머지 ≤ 16). 하위 과제의 에이전트는 GPT-4o-mini·Qwen3이므로 &quot;더 강한 모델이 약한 모델에게 사후 해설을 주는&quot; 증류형 구조입니다. 같은 모델이 스스로 디버깅하는 설정(저자들은 &quot;single-LLM agents… diagnose and recover from their own failures&quot;, §3.2라 서술)과는 다릅니다.</li>
+<li><strong>사후 정보 누출.</strong> 피드백은 실패한 궤적 전체를 본 디버거가 쓴 &quot;무엇을 했어야 했는가&quot;(<code>correction_guidance</code>)이고, ALFWorld처럼 환경이 고정된 곳에서는 &quot;컵은 서랍 3에 있다&quot; 같은 환경 정보가 담길 수 있습니다. 이득 중 얼마가 정보 누출인지는 데이터가 없어 알 수 없습니다. 같은 환경·같은 과제의 재시도에서 얻은 정보를 쓰는 것이므로 새 과제에의 일반화로 읽으면 안 됩니다.</li>
+<li><strong>기준선 예산 단위.</strong> 5.3 참고.</li>
+</ol>
+<p>따라서 이 논문의 하위 과제 이득은 &quot;진단 정보 덕분&quot;으로 귀속할 수 없고, 가장 가까운 대조(Best-of-N)로는 강한 두 백본에서 이득의 75–77%가 추가 시도로 설명됩니다.</p>
+<h2>7. 그림 7(b)와 7(c)</h2>
+<ul>
+<li>7(b): 값이 모두 2의 배수라 n=50 부분집합으로 보이며 어느 환경인지 적혀 있지 않습니다. GPT-4.1의 All 32.0(16/50, Wilson 20.8–45.8) 대 Llama 2.0(1/50)은 Fisher p=8e-5로 분명하지만, 표 1 어느 환경 값(ALFWorld 35/28/21, WebShop 42/22/14, GAIA 58/44/38)과도 맞지 않습니다. 특히 S+M(32)과 All(32)이 같고 &quot;Error&quot;열(44)이 Step(42)보다 높아 이 표의 지표 정의가 표 1과 같은지 알 수 없습니다.</li>
+<li>7(c): 롤아웃 전략 성공률(n 미기재, 100 가정)에서 Modular 0.38 대 Memory+ReAct 0.34는 Fisher p=0.66, 대 Reflection 0.32는 p=0.46, 대 ReAct 0.26은 p=0.095입니다. &quot;Modular가 가장 높다&quot;는 점추정일 뿐이며 가정상 어느 비교도 5% 수준에서 유의하지 않습니다. Modular가 AgentErrorTaxonomy가 전제하는 형식이라는 점도 유의합니다.</li>
+</ul>
+<h2>8. 주석자 일치도 κ=0.55</h2>
+<ul>
+<li>논문은 κ = 0.55 한 값만 적습니다(§2.2). 이중 주석한 궤적 수, 단계·모듈·유형 중 어느 수준인지(본문은 &quot;across modules&quot;), 신뢰구간, 주석자 쌍 수가 없어 <strong>재계산하지 못합니다</strong>. 8번 MAST 분석처럼 원표가 공개된 것도 아닙니다.</li>
+<li>Landis–Koch로 0.41–0.60은 moderate이고 &quot;substantial&quot;(0.61–0.80)이 아닙니다. 모듈 분포(38/39/78/22/22)로 우연 일치 확률 p_e = 0.253을 구하면 κ 0.55는 원 일치율 약 0.66에 해당합니다(모듈 수준 가정).</li>
+<li>단계 일치(임계 단계가 정확히 같은가)는 보고되지 않았습니다. 그런데 평가 지표 S, S+M, ALL이 모두 사람 라벨과의 정확 일치를 정답으로 삼으므로, 사람끼리도 임계 단계가 어긋날 수 있다면 AgentDebug의 24.3%(ALL)는 사람 상한도 모른 채 읽어야 합니다. 비교 대상으로 MAST의 최종 14모드 κ 0.73(4 trace, 구간 0.56–0.89)이 있으나 과제가 달라 직접 비교는 아닙니다.</li>
+<li>미러 데이터의 라벨은 궤적당 하나뿐이라(§3) 일치도를 데이터로 재현할 방법이 없습니다.</li>
+</ul>
+<h2>9. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 격자</td>
+<td>모든 셀 정수 개수로 설명됨</td>
+</tr>
+<tr>
+<td>평균</td>
+<td>매크로 평균. 풀링은 S 42.5, ALL 23.5</td>
+</tr>
+<tr>
+<td>본문 Findings 값(50.0, 42.5)</td>
+<td>표 1과 불일치</td>
+</tr>
+<tr>
+<td>탐지 차이의 유의성</td>
+<td>ALL·GAIA·풀링 S는 유의, ALFWorld·WebShop S는 표본 오차 안일 수 있음</td>
+</tr>
+<tr>
+<td>상수 추측 기준선</td>
+<td>AgentDebug는 넘음. Direct Prompting GAIA는 상수와 같음</td>
+</tr>
+<tr>
+<td>분포 서술</td>
+<td>&quot;6–15단계에 몰림&quot;은 데이터로 뒤집힘(1–5단계 54.5%)</td>
+</tr>
+<tr>
+<td>26%</td>
+<td>상대가 아닌 Qwen3-8B +26포인트, Self-Refine과 동률</td>
+</tr>
+<tr>
+<td>같은 예산</td>
+<td>토큰 보고 없음. 강한 두 백본에서 이득의 75–77%는 Best-of-N 수준</td>
+</tr>
+<tr>
+<td>κ</td>
+<td>한 값, n·구간 없음, 재계산 불가, moderate 구간</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조 (D1–D9)</h1>
+<p>대상: <code>github.com/ulab-uiuc/AgentDebug</code> 커밋 <code>7740fe3a5c4822b2143cbde78ecfffeace0bb166</code>(MIT, 2026-03-30 push, &quot;docs: update README.md&quot; 한 커밋만 얕게 clone). <code>repo/</code>에 두었고 <strong>정적으로만 읽었으며 실행하지 않았습니다</strong>(API 키·환경 설치 필요). 논문 판은 arXiv v1.</p>
+<p>저장소 구성: <code>detector/</code>(1단계 <code>fine_grained_analysis.py</code> 710줄, 2단계 <code>critical_error_detection.py</code> 535줄, <code>error_definitions.py</code> 191줄), <code>agentdebug/</code>(엔진, 환경, 롤아웃, 메모리). <code>examples/</code>와 <code>docs/</code>는 README가 말하지만 저장소에 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>2단계 방식</td>
+<td>§3.2 제목 &quot;Critical Error Detection via Counterfactuals&quot;: 각 단계에 교정 행동을 대입해 성공 여부 시험. 알고리즘 1 주석과 그림 15는 &quot;no rollout/counterfactuals&quot;, 단일 프롬프트</td>
+<td><code>critical_error_detection.py::identify_critical_error</code>가 <code>call_llm</code> 한 번으로 JSON(<code>critical_step</code>, <code>critical_module</code>, …)을 받음. 반사실 롤아웃 코드 없음</td>
+<td>본문 §3.2의 서술은 코드와 다르고 알고리즘 1·부록 프롬프트와 같음. 반사실 탐색은 기준선 Brute Force·Binary Search에만 해당</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>성공 라벨 사용</td>
+<td>알고리즘 1: Eval(τ)=1이면 종료. 그림 15 프롬프트 &quot;TASK RESULT: FAILED&quot;</td>
+<td>1단계가 <code>task_success</code>(metadata의 <code>success</code>/<code>won</code>)를 받고, 2단계 프롬프트에 <code>TASK RESULT: FAILED</code>를 고정 삽입. 성공 궤적이면 <code>None</code> 반환</td>
+<td>디버거는 환경의 성공/실패 판정을 입력으로 씀. 실패 판정이 없는 배포 상황에는 그대로 못 씀</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>3단계 루프</td>
+<td>알고리즘 1 3단계: 재롤아웃 → Eval → UpdateFeedback 반복(최대 I)</td>
+<td>반복 오케스트레이터가 <strong>저장소에 없음</strong>. <code>agentdebug/environments/base.py</code>에 재생(replay) 훅(<code>setup_replay</code>, <code>get_debugger_feedback</code>, 지속 지침 <code>persistent_guidance</code>)이 있으나 <code>setup_replay</code>를 부르는 곳이 없음. <code>critical_error_detection.py</code> 헤더 주석은 &quot;No scoring, no agent feedback - just critical error identification&quot;. <code>UpdateFeedback</code>에 대응하는 함수 없음</td>
+<td>하위 과제 성공률(그림 5–7)을 만드는 코드 경로를 코드로 확인할 수 없음. 피드백은 <code>correction_guidance</code> 문자열을 관찰 뒤에 이어 붙이는 방식(<code>env_manager.py</code>: <code>obs = obs + &quot;\n\n&quot; + debugger_feedback</code>)으로 주입됨</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>기준선과 예산</td>
+<td>§4.2: Self-Refine, Vanilla Debugger, ToT, Best-of-N을 &quot;총 토큰 사용량으로 맞춤&quot;. §4.1: Direct Prompting, Brute Force, Binary Search</td>
+<td>롤아웃에 <code>--best_of_n</code>(기본 1, 온도 1.2)만 있고, 나머지 기준선과 토큰 집계는 없음. <code>agentdebug/engines</code>는 <code>max_tokens</code> 인자만 다루고 사용량을 기록하지 않음</td>
+<td>같은 예산이라는 주장은 코드로도 표로도 확인 불가</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>평가 스크립트</td>
+<td>표 1의 S, S+M, ALL</td>
+<td>정확도 계산·사람 라벨과의 비교 코드 없음. 공개 데이터는 Google Drive(저장소 밖)</td>
+<td>표 1은 코드로 재현 불가. 우리는 표 값 격자 검사와 미러 데이터 분포로만 대조(<code>03</code>)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>규칙 기반 개입</td>
+<td>논문에 없음</td>
+<td><code>fine_grained_analysis.py::_check_system_errors</code>: <code>step_num &gt;= 30</code>이면 LLM 호출 없이 <code>system/step_limit</code> 오류를 확정(주석 &quot;Common step limit in ALFWorld&quot;). 환경 구분 없이 모든 환경에 적용. 2단계는 step 1의 memory·reflection이 임계로 나오면 최대 2번 재질의(<code>retry_count &lt; 2</code>)하고, 그래도 실패하면 <code>analysis_failure</code>를 반환</td>
+<td>그러나 <code>StepAnalysis</code>에는 system 필드가 없어(<code>memory/reflection/planning/action</code>만) 이 시스템 오류는 <code>step_summary</code> 문자열에만 남고 2단계 프롬프트(<code>errors</code> 딕셔너리만 사용)에는 전달되지 않음. 즉 1단계의 system 판정(<code>step_limit</code>, <code>tool_execution_error</code> 등)은 코드상 2단계 입력에 반영되지 않으며, 2단계가 system 모듈을 고르려면 LLM이 스스로 판단해야 함(프롬프트는 system을 허용). ALFWorld 실패는 100%가 30턴까지 감(<code>03</code> §3). &quot;step 1에는 memory·reflection이 없다&quot;는 사전 지식이 재질의로 들어가 있어 논문 프롬프트(그림 15)에는 있는 규칙이지만 재질의 절차는 논문에 없음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>분류 체계</td>
+<td>표 2: 5모듈 17유형, action은 3개(Planning–Action Disconnect, Format, Parameter)</td>
+<td><code>error_definitions.py</code>: memory 3, reflection 4, planning 3, <strong>action 4</strong>(<code>invalid_action</code> 추가), system 4, 그리고 <strong><code>others</code> 모듈</strong>(유형 <code>others</code>, 2단계 프롬프트가 &quot;Others category … Do NOT ignore&quot;라 안내). 합 18유형 + others. README는 &quot;17 error types&quot;. 주석 데이터에도 <code>invalid_action</code> 1건</td>
+<td>문서의 17과 코드의 18이 다름. <code>others</code>는 논문의 분류 체계에 없는 탈출구</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>단계 번호</td>
+<td>알고리즘은 t=1..T. 그림 16 Vanilla 프롬프트는 &quot;step number (0-based)&quot;</td>
+<td>탐지기는 어시스턴트 메시지를 세어 <strong>1-based</strong>(<code>assistant_count</code>), 재생 훅은 <code>debugger_feedback_step</code>을 &quot;0-based&quot;로 문서화(<code>base.py</code>). 둘을 잇는 코드가 없음(D3)</td>
+<td>임계 단계 번호를 피드백 위치로 쓸 때 1칸 어긋날 위험. 어느 쪽이 맞게 연결됐는지 확인 불가</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>모델과 온도</td>
+<td>GPT-4.1, temperature 0(§4.1)</td>
+<td>설정 기본 temperature 0.0, README 예시 모델은 <code>gpt-4o-mini</code>. 롤아웃 기본 temperature 0.7, Best-of-N 온도 1.2</td>
+<td>논문 설정은 코드 기본값이 아니라 사용자가 지정해야 함. 시드 인자는 롤아웃에만 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>코드에서 확인된 것 (논문과 같음)</h2>
+<ul>
+<li>모듈형 롤아웃 프롬프트(<code>&lt;memory&gt;</code>, <code>&lt;reflection&gt;</code>, <code>&lt;plan&gt;</code>, <code>&lt;action&gt;</code>)가 부록 그림 17–19와 같은 형식(<code>agentdebug/environments/prompts/</code>).</li>
+<li>1단계는 단계×모듈마다 독립 LLM 호출(<code>detect_module_errors</code>, 모듈별 &quot;이 출력이 정의와 일치하는가&quot;). 한 궤적의 호출 수는 약 4 × 단계 수(step 1은 memory·reflection 생략)입니다.</li>
+<li>2단계 프롬프트가 부록 그림 15와 같은 구조(&quot;HOLISTIC, GLOBAL perspective&quot;, &quot;EARLIEST point&quot;, JSON 출력).</li>
+<li>탐지 결과는 <strong>임계 단계 하나</strong>(알고리즘의 집합 T*, min 연산이 아니라 단일 정수 <code>critical_step</code>)입니다.</li>
+</ul>
+<h2>데이터 (D의 일부가 아닌 별도 사항)</h2>
+<ul>
+<li>공식 데이터는 README의 Google Drive 링크뿐이며 이 환경에서 받지 않았습니다. 제3자 HF 미러(<code>davide221/agenterrorbench</code>)는 모듈·단계 분포가 논문 그림 11–13과 일치하는 200행이지만 라벨에 결함이 있습니다(<code>03</code> §3: 빈 유형 27건, 철자 변형, 궤적당 주석 1개).</li>
+</ul>
+<h2>판정</h2>
+<ul>
+<li><strong>코드는 탐지(1·2단계)까지만 공개</strong>돼 있고, 하위 과제 성공률을 내는 3단계·기준선·평가는 없습니다. 이 논문의 두 번째 기여(회복 실험)는 코드로 재현할 수 없고, 표 1(탐지)도 평가 스크립트가 없어 재채점이 불가합니다.</li>
+<li>인용할 때 &quot;공식 코드가 공개되어 있다&quot;만 쓰면 오해를 줄 수 있습니다. 공개 범위는 탐지 프롬프트와 환경 재생 훅입니다.</li>
+</ul>
+<h2>재현 제안 (실행하지 않음, 승인 필요)</h2>
+<ul>
+<li>탐지 재현: 미러 또는 공식 데이터의 200궤적에 GPT-4.1을 호출하는 방식이라 <strong>LLM API 필요</strong>(궤적당 약 수십~백 번의 1단계 호출 × 200). CPU로는 실행할 수 없고 비용이 큽니다. 한 환경 50궤적 부분 재현이면 호출 수가 줄지만 승인이 필요합니다.</li>
+<li>회복 실험 재현: 3단계 루프를 새로 짜야 하며 ALFWorld 설치와 에이전트 LLM 호출이 필요. 필요하다면 같은 예산 기준선과 &quot;피드백 없는 같은 단계 재실행&quot; 대조군을 함께 설계해야 합니다.</li>
+</ul>
+</section></body></html>

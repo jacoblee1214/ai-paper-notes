@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 한계 |
 | `analysis/02_prior_work.md` | 계보, 후속, GitHub·자료 표(라이선스) |
 | `analysis/03_analysis.md` | 손실식 검산, 표 2, DA-2K, 데이터 산술, 파라미터·FLOPs |

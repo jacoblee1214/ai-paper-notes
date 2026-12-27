@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 우리가 그린 그래프 세 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 우리가 그린 그래프 세 장 포함) |
 | `analysis/01_paper_analysis.md` | 방법(식 1-13), 평가 설정, 주장과 근거 위치, 판(v1, Nature, v2) 차이 |
 | `analysis/02_prior_work.md` | 계보, 구성 요소별 출처, 공개 자료 표 |
 | `analysis/03_analysis.md` | GRPO 식 검산, R1-Zero 곡선 판독, 벤치마크 통계, 증류 대 RL, 실패 시도 절 |

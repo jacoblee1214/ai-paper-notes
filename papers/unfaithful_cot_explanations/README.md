@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 1 포함) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 1 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 주장과 근거 대응, 한계 |
 | `analysis/02_prior_work.md` | 계보, 이후 연구, 이 저장소의 다른 분석과의 관계, 자료 표 |
 | `analysis/03_analysis.md` | 표 재계산, paired 검정, 사람 주석 재집계, BBQ 보정 |

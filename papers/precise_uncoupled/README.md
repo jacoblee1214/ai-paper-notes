@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 설계, 지표 정의, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보와 자료 정보 |
 | `analysis/03_analysis.md` | 표 재계산, 검정, 업테이크 정의 감사, 개입, 교차 모델 |

@@ -64,7 +64,7 @@ step-up/step-down 구조(표 1, 그림 1·7)와 위치 0의 보편성(표 2)은 
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: The Spike, the Sparse and the Sink](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 정의·식 검산, 표 재계산, 인과 주장의 근거](analysis/03_analysis.md)

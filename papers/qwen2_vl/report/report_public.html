@@ -1,0 +1,1484 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen2-VL 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Qwen2-VL (arXiv:2409.12191) 분석 리포트</h1>
+<p class="meta">Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution · arXiv:2409.12191 v2 (2024-10-03) · 학회 표기 없음 (기술 보고서) · 공식 코드: QwenLM/Qwen2-VL(현 Qwen3-VL, Apache-2.0)과 transformers · 분석일 2026-11-26 · 논문 라이선스 arXiv 비독점 배포 (논문 그림은 공개본에 넣지 않음)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>M-RoPE 식과 규칙은 코드와 맞습니다.</strong> 텍스트에서 1D RoPE와 비트 단위로 같고, 이미지 뒤 텍스트는 최대 번호 + 1에서 이어지며, 축별 상대 위치 성질이 성립합니다. 채널 분할 [16, 24, 24]는 논문에 없고 config에만 있습니다 (<code>03</code> §1, <code>04</code> D1).</li>
+<li><strong>transformers main은 영상 뒤 텍스트의 시작 위치가 논문·공식 학습 코드와 다릅니다.</strong> 시간 격자가 공간 격자보다 길면 텍스트가 영상의 시간 번호와 겹칩니다. 정적 대조에 더해 <code>get_rope_index</code>를 직접 호출해 확인했습니다. 공식 <code>rope2d.py</code>와 v4.45.0은 원소 단위로 같고 transformers 5.24.1만 영상 뒤 토큰에서 다릅니다. 위치 번호 차이까지만 확인했고 모델 출력 영향은 재지 않았습니다 (<code>03</code> §1.6, <code>04</code> D6).</li>
+<li><strong>토큰 수는 올림이 아니라 반올림입니다.</strong> 224²는 64토큰(+2 = 66, 논문과 일치), 256²는 81토큰, 1344²는 설정에 따라 1,225 또는 2,304입니다. 최대 토큰 기본값이 코드 1,280, Hub 16,384로 갈립니다 (<code>03</code> §2, <code>04</code> D5).</li>
+<li><strong>파라미터는 Hub 총합과 정확히 일치합니다.</strong> ViT 본체 631.2M이 일정하고 &quot;675M&quot;은 7B 설정의 ViT + 병합기입니다. 시각 토큰당 ViT 비용은 2B 모델에서 LM의 2.2배입니다 (<code>03</code> §3).</li>
+<li><strong>벤치마크 차이는 대체로 문서·OCR 쪽만 구간 밖입니다.</strong> GPT-4o 대비 13개 행 중 8개는 앞서고 MMMU, MathVision, MMMU-Pro 3개는 뒤집니다. 영상 외삽(그림 5)과 M-RoPE 절제(표 8)는 약합니다 (<code>03</code> §4).</li>
+<li><strong>너비 채널이 거의 돌지 않습니다.</strong> 청크 배치에서 너비 축은 가장 느린 주파수를 받아 1792 px 이미지에서도 최대 0.011 rad만 돕니다. 성능과의 연결은 확인하지 못했습니다 (<code>03</code> §1.8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 논문 수치 재현은 불가능합니다.</strong> 학습과 대규모 벤치마크 평가는 GPU 규모입니다.</li>
+<li><strong>위치 번호, 토큰 수, 파라미터, 통계 산술은 끝냈습니다</strong> (수 초, CPU).</li>
+<li><strong>공개 체크포인트 추론은 가중치 다운로드와 설치 승인 후 조건부입니다.</strong> 2B는 4.4 GB로 가능성이 있고 7B는 24 GB에서 빠듯합니다 (<code>04</code> §4). 이번에는 받지 않았고 공식 코드는 위치 번호 함수 하나(<code>get_rope_index_2</code>)만 호출했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Qwen2-VL</h1>
+<p><em>Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution</em> (Peng Wang 외, Qwen Team, Alibaba Group). arXiv:2409.12191. 분석 대상은 **v2 (2024-10-03, 최신)**입니다. 학회 채택 기록은 없고 기술 보고서입니다(README의 학회 표기 절).</p>
+<h2>1. 문제</h2>
+<p>LVLM의 입력이 고정 해상도(예: 224×224)로 다듬어지면 큰 그림의 세부가 사라지고(§1), 위치 정보를 1차원 RoPE로 넣으면 이미지의 2차원 구조와 영상의 시간 축을 표현하기 어렵다는 문제입니다(§1). 두 가지를 구조로 해결하려 합니다. (1) 이미지를 원래 해상도대로 가변 개수 토큰으로 바꿉니다. (2) 위치를 시간·높이·너비로 나눠 넣습니다. 그 위에 이미지와 영상을 한 방식으로 다룹니다.</p>
+<h2>2. 방법 (§2)</h2>
+<h3>2.1 구조 (§2.1, 표 1, 그림 2)</h3>
+<ul>
+<li>틀은 Qwen-VL의 &quot;비전 인코더 → 연결기 → LLM&quot;을 그대로 둡니다. 비전 인코더는 약 675M ViT이고 모든 LLM 크기에서 같습니다(표 1). LLM은 Qwen2 1.5B, 7.6B, 72B입니다(표 1).</li>
+<li>ViT는 DFN의 ViT로 초기화하고 고정 절대 위치 임베딩을 2D-RoPE로 바꿉니다(§2.2). 깊이·폭 같은 세부는 논문에 없고 공개 config로 확인했습니다(<code>04</code>).</li>
+<li><strong>naive dynamic resolution</strong> (§2.1): 이미지를 어떤 해상도든 가변 개수의 시각 토큰으로 바꿉니다. 해상도가 다른 이미지는 한 시퀀스로 이어 붙여(패킹) 처리하고, 길이는 GPU 메모리에 맞춰 제한합니다. ViT 뒤의 MLP가 인접한 2×2 토큰을 한 토큰으로 합칩니다. 앞뒤에 <code>&lt;|vision_start|&gt;</code>, <code>&lt;|vision_end|&gt;</code>를 붙입니다. 예: 224×224, patch 14이면 LLM 앞에서 66토큰입니다(§2.1). 이 수에는 시작·끝 토큰 2개가 들어 있습니다(<code>03</code> §2).</li>
+<li><strong>M-RoPE</strong> (§2.1, 그림 3): 회전 임베딩을 시간·높이·너비 세 성분으로 나눕니다. 텍스트는 세 성분이 같은 위치 번호를 써서 1D-RoPE와 같아집니다. 이미지는 시간 번호가 같고 높이·너비 번호가 토큰 위치를 따릅니다. 영상은 프레임마다 시간 번호가 늘고 높이·너비는 이미지와 같습니다. 여러 모달리티가 섞이면 다음 모달리티는 앞 모달리티의 최대 번호 + 1에서 시작합니다. 논문은 이것이 위치 번호의 값을 줄여 더 긴 시퀀스로 외삽하게 해 준다고 주장합니다. <strong>세 성분에 채널을 어떤 비율로 나누는지는 논문에 없습니다</strong>(코드에서 [16, 24, 24], <code>04</code>).</li>
+<li><strong>이미지·영상 통합</strong> (§2.1): 영상은 초당 2프레임으로 뽑고, 깊이 2인 3D 합성곱으로 두 프레임을 한 토큰 묶음으로 만들어 시퀀스 길이를 늘리지 않고 프레임을 더 넣습니다. 이미지는 같은 프레임 두 장으로 취급합니다. 영상당 총 토큰은 학습 때 16,384로 제한하고 프레임 해상도를 동적으로 조절합니다.</li>
+</ul>
+<h3>2.2 학습 (§2.2)</h3>
+<ul>
+<li>3단계입니다. 1단계는 ViT만 학습(이미지-텍스트 쌍, 약 600B 토큰), 2단계는 모든 파라미터를 풀고 추가 800B 토큰의 이미지 관련 데이터, 3단계는 ViT를 고정하고 LLM만 지시 데이터로 미세조정합니다. 사전학습 누적 1.4T 토큰이며 텍스트 토큰에만 감독을 줍니다. 지식 기준일은 2023년 6월입니다.</li>
+<li>데이터 형식은 ChatML이고, 위치 지정은 좌표를 [0, 1000)로 정규화해 <code>&lt;|box_start|&gt;…</code>로 감쌉니다. 에이전트 데이터는 함수 호출 형식(UI 조작, 로봇 제어, 게임, 내비게이션)입니다.</li>
+<li>인프라(§2.3): PAI-Lingjun, 3D 병렬(DP·TP·PP)에 ZeRO-1, 72B는 1F1B 파이프라인. 학습 규모(GPU 수·시간)와 학습률 같은 하이퍼파라미터는 적혀 있지 않습니다.</li>
+</ul>
+<h2>3. 실험 (§3)</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>21개 일반 벤치마크, 72B·7B·2B 대 Previous SoTA·Claude 3.5·GPT-4o</td>
+<td>문항 수·생성 설정·판정자 서술 없음. 비교 대상 수치의 출처가 혼재(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>사내 다국어 OCR, GPT-4o와 8개 언어</td>
+<td>사내 벤치마크, 규모 불명</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>영상: MVBench, PerceptionTest, EgoSchema, Video-MME</td>
+<td>Video-MME는 최대 768프레임 제한</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>에이전트: 함수 호출(사내), AITZ, 카드 게임 4종, ALFRED, R2R, REVERIE</td>
+<td>함수 호출 평가셋은 Qwen 모델로 만든 사내 데이터</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>위치 지정(RefCOCO 계열)</td>
+<td>일반 모델 중 최상위</td>
+</tr>
+<tr>
+<td>표 7, 그림 4</td>
+<td>고정 토큰 수 대 동적 해상도, <code>min_pixels</code></td>
+<td>7B, 단일 실행</td>
+</tr>
+<tr>
+<td>표 8</td>
+<td>1D-RoPE 대 M-RoPE</td>
+<td>Qwen2-1.5B + ViT-L, 사전학습 모델</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>72B의 영상 길이 외삽 (Video-MME 중간 길이)</td>
+<td>1D-RoPE 기준선 없음</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>모델 크기·학습 토큰 대 성능</td>
+<td>&quot;스케일링 법칙&quot;이라 하지만 적합 곡선 없음</td>
+</tr>
+</tbody>
+</table>
+<p>논문의 결론: 72B가 GPT-4o·Claude 3.5와 비슷한 수준이며(MMMU는 뒤짐, §3.1), 문서 이해에서 우위, 영상 20분 이상 이해, 다국어 OCR 우위(§1, §3.2). VLN(R2R, REVERIE)은 특화 모델에 크게 못 미치고 그 이유를 3D 지도 모델링의 어려움으로 돌립니다(§3.2.7).</p>
+<h2>4. 한계 (논문이 쓴 것과 우리가 본 것)</h2>
+<p>논문이 쓴 것: MMMU에서 GPT-4o에 뒤짐(§3.1), VLN에서 특화 모델에 크게 뒤짐(§3.2.7), Video-MME는 768프레임 제한이 긴 영상 성능을 깎을 수 있음(§3.2.6).</p>
+<p>우리가 본 것 (자세한 근거는 <code>03</code>, <code>04</code>):</p>
+<ul>
+<li>평가 설정(생성 방식, 프롬프트, 판정자)이 거의 서술되지 않았고, 표 2의 비교 대상 수치 출처가 서로 다릅니다.</li>
+<li>모든 비교가 단일 실행이며 분산이 없습니다. M-RoPE 절제(표 8)는 사전학습 1.5B 모델이고 위치 번호 값 압축과 축 분리가 섞여 있습니다.</li>
+<li>영상 외삽(그림 5)은 반사실이 없습니다.</li>
+<li>채널 분할 비율, ViT 깊이·폭, 영상 총 토큰 제한 구현이 논문에 없습니다.</li>
+</ul>
+<h2>5. v1(2024-09-18)과 v2(2024-10-03)의 차이</h2>
+<p><code>pdftotext</code> 결과를 줄 단위로 대조했습니다.</p>
+<ol>
+<li>각주 1 추가: &quot;naive dynamic resolution은 사내 이전 버전 Qwen-VL Plus와 Qwen-VL Max에서 구현했고 Qwen2-VL에서 더 개선했다&quot;. 본문 문장도 &quot;Unlike its predecessor&quot;에서 &quot;Unlike Qwen-VL&quot;로 바뀜.</li>
+<li>표 2에 MMMU-Pro 행 추가(Previous SoTA 46.9, Claude 51.5, GPT-4o 51.9, 72B 46.2, 7B 43.5, 2B 37.6)와 참고문헌 추가(Yue 외 2024).</li>
+<li>내비게이션 벤치마크(R2R, REVERIE)의 인용이 빈 괄호에서 실제 인용으로 수정.</li>
+<li>그 밖의 차이는 쪽 번호와 각주 번호, 쪽 나눔뿐입니다. 수치 표(표 2의 기존 행, 표 3–8)와 방법 서술은 같습니다.</li>
+</ol>
+<h2>6. 같은 방법 이름의 다른 판본 (혼동 주의)</h2>
+<p>공식 저장소 <code>QwenLM/Qwen2-VL</code>은 현재 <code>QwenLM/Qwen3-VL</code>로 바뀌어 있어(<code>04</code> §1) 이 논문의 M-RoPE 코드가 아니라 후속 모델의 것을 읽게 될 수 있습니다. Qwen2.5-VL은 시간 번호를 절대 시간(초)으로 바꾸고 ViT에 창 attention을 넣었으며, Qwen3-VL은 M-RoPE 채널을 인터리브로 바꿨습니다(<code>02</code>, <code>04</code>). 이 논문의 식과 수치를 후속 모델에 그대로 옮기면 안 됩니다.</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보</h1>
+<h2>1. 이 논문이 서 있는 자리</h2>
+<p>Qwen2-VL은 &quot;비전 인코더 → 연결기 → LLM&quot;이라는 Qwen-VL의 틀을 유지하면서 <strong>시각 토큰의 개수(해상도)와 위치 번호를 구조로 풀었습니다.</strong> 새 부품의 대부분은 기존 아이디어를 가져와 조합한 것이고(아래 표), 논문이 직접 서술하는 새 요소는 naive dynamic resolution의 구성(패킹 + 2×2 병합 MLP)과 M-RoPE입니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RoPE</td>
+<td>RoFormer (arXiv:2104.09864, Neurocomputing 2024로 목록 기재)</td>
+<td>M-RoPE는 회전 각을 세 축으로 나눈 확장입니다(<code>03</code> §1). 논문은 Su 2021, 2024(블로그)를 인용</td>
+</tr>
+<tr>
+<td>ViT 2D-RoPE</td>
+<td>논문은 RoFormer와 Su(2021)를 인용. 축 분할(절반은 높이, 절반은 너비)은 코드에서 확인(<code>04</code> D3)</td>
+<td>절대 위치 임베딩 제거</td>
+</tr>
+<tr>
+<td>가변 해상도·패킹</td>
+<td>NaViT (Patch n' Pack, arXiv:2307.06304, NeurIPS 2023 ✓)</td>
+<td>논문이 Dehghani 외 2024로 인용(§2.1)</td>
+</tr>
+<tr>
+<td>ViT 초기값</td>
+<td>DFN (Data Filtering Networks, arXiv:2309.17425)</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>3D 합성곱 영상 토큰</td>
+<td>Carreira와 Zisserman 2017 (I3D), ViViT (Arnab 외 2021)</td>
+<td>§2.1</td>
+</tr>
+<tr>
+<td>기본 틀과 3단계 학습</td>
+<td>Qwen-VL (arXiv:2308.12966)</td>
+<td>§2.2 &quot;Following Qwen-VL&quot;</td>
+</tr>
+<tr>
+<td>LLM</td>
+<td>Qwen2</td>
+<td>1.5B, 7.6B, 72B</td>
+</tr>
+<tr>
+<td>위치 지정 표기</td>
+<td>Qwen-VL의 박스 토큰, 좌표 [0, 1000) 정규화</td>
+<td>§2.2.1</td>
+</tr>
+<tr>
+<td>사내 이전 판</td>
+<td>Qwen-VL Plus, Qwen-VL Max</td>
+<td>v2 각주 1: naive dynamic resolution은 이미 여기에 구현됐고 Qwen2-VL에서 개선</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안: 가변 해상도를 푸는 방법들</h2>
+<table>
+<thead>
+<tr>
+<th>방식</th>
+<th>대표</th>
+<th>토큰 수</th>
+<th>Qwen2-VL과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>고정 해상도</td>
+<td>CLIP/SigLIP 계열 LLaVA-1.5 (<code>llava/</code>, <code>prismatic_vlms/</code>)</td>
+<td>해상도마다 고정(224²→256, 336²→576)</td>
+<td>Qwen2-VL이 §1에서 비판하는 대상</td>
+</tr>
+<tr>
+<td>타일링</td>
+<td>LLaVA-NeXT AnyRes(블로그), InternVL 1.5 (arXiv:2404.16821, 기술 보고서)</td>
+<td>타일 수 × 타일당 토큰 + 썸네일</td>
+<td>비율에 맞춰 격자로 자르는 방식. 타일 사이 연결은 LLM 위치 번호에만 의존. 이 분석에서 본문을 읽지 않았고 목록 기재만 씀</td>
+</tr>
+<tr>
+<td>원본 해상도, 패치 패킹</td>
+<td>NaViT (비전 모델), <strong>Qwen2-VL</strong></td>
+<td>격자 크기에 비례</td>
+<td>ViT 안에서 비율을 유지하고 LLM에 가변 길이로 넣는 첫 대형 공개 VLM 사례로 논문이 소개. 비교 실험은 고정 토큰 수 대 동적(표 7)뿐이고 타일링과의 직접 비교는 없습니다</td>
+</tr>
+<tr>
+<td>문서·스크린샷</td>
+<td>Pix2Struct (arXiv:2210.03347, ICML 2023로 arXiv comment 기재)</td>
+<td>가변 해상도 패치 + 2D 위치</td>
+<td>가변 해상도 패치 입력의 선례. Qwen2-VL이 문서 벤치마크에서 강한 이유의 한 요인으로 논문이 암시(§3.2.2)하나 절제는 없음</td>
+</tr>
+<tr>
+<td>이후</td>
+<td>LLaVA-OneVision (arXiv:2408.03326, 학회 표기 없음): 단일 이미지, 여러 이미지, 영상을 AnyRes 토큰화 하나로 다룸(목록 기재, 본문 미독)</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 7의 &quot;고정 토큰 수&quot;는 타일링이 아니라 정사각 한 장 리사이즈</strong>입니다(해당 토큰 수가 정사각 격자임을 <code>03</code> §2에서 확인). 그래서 이 절제는 &quot;동적 대 AnyRes&quot;가 아니라 &quot;원본 비율 유지 대 고정 크기&quot;를 가릅니다.</li>
+</ul>
+<h2>3. 위치 인코딩 계보</h2>
+<table>
+<thead>
+<tr>
+<th>논문·모델</th>
+<th>위치 처리</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RoFormer (RoPE)</td>
+<td>1D 회전, 쌍 단위</td>
+<td>원전</td>
+</tr>
+<tr>
+<td>ViT (<code>vit/</code>)</td>
+<td>학습된 절대 위치 임베딩, 해상도가 바뀌면 보간</td>
+<td>목록 기재</td>
+</tr>
+<tr>
+<td>Qwen-VL (전작)</td>
+<td>입력 크기를 고정한 이미지를 어댑터로 고정 개수 토큰으로 줄이고, 그 토큰을 LLM의 1D 순서로 넣는 것으로 기억함(확인 필요)</td>
+<td>arXiv:2308.12966. 본문은 이 분석에서 읽지 않음. Qwen2-VL §1은 &quot;고정 해상도&quot;가 전작의 한계라고 씀</td>
+</tr>
+<tr>
+<td><strong>Qwen2-VL (이 논문)</strong></td>
+<td>LM은 M-RoPE(시간·높이·너비 세 번호), ViT는 2D-RoPE</td>
+<td><code>03</code> §1, <code>04</code></td>
+</tr>
+<tr>
+<td>Qwen2.5-VL (arXiv:2502.13923)</td>
+<td>M-RoPE의 시간 번호를 <strong>절대 시간</strong>에 맞춤: <code>time_interval = tokens_per_second × second_per_grid_ts</code> (HF 코드, <code>04</code> §5). ViT에 창 attention(<code>fullatt_block_indexes</code>, <code>window_size</code>)</td>
+<td>코드 정적 확인(<code>modeling_qwen2_5_vl.py</code>). 논문 본문은 읽지 않음</td>
+</tr>
+<tr>
+<td>Qwen3-VL (arXiv:2511.21631)</td>
+<td>M-RoPE 채널을 <strong>인터리브</strong>(<code>[24, 20, 20]</code>, T·H·W를 3개 단위로 번갈아). 영상은 타임스탬프 텍스트로 구분</td>
+<td>코드 정적 확인(<code>modeling_qwen3_vl.py</code>, 공식 저장소 <code>rope2d.py</code>의 <code>get_rope_index_3</code>). 논문 본문은 읽지 않음</td>
+</tr>
+<tr>
+<td>Round and Round We Go (arXiv:2410.06205, ICLR 2025 포스터 ✓로 목록 기재)</td>
+<td>RoPE가 거리 감쇠보다 주파수 대역 사용 때문에 유용하다는 분석</td>
+<td>목록 기재만. 본문 미확인. <code>03</code> §1.7의 &quot;채널 분할과 주파수 대역&quot; 논점과 이어짐</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>우리 <code>03</code> §1.7이 보인 &quot;너비 축이 가장 느린 주파수 24쌍을 받는다&quot;는 Qwen2-VL의 청크 배치와, Qwen3-VL이 인터리브로 바꾼 코드의 차이를 직접 계산한 것입니다. Qwen3-VL이 바꾼 이유는 이 분석에서 확인하지 못했습니다(논문 미독).</li>
+</ul>
+<h2>4. 이후의 같은 질문</h2>
+<ul>
+<li><strong>Qwen2.5-VL, Qwen3-VL</strong> (진행 순서 161, 162번): 위 표의 변경에 더해 Qwen3-VL은 DeepStack 특징(코드에 <code>deepstack_features</code>)을 씁니다. 두 논문의 본문은 아직 분석하지 않았습니다.</li>
+</ul>
+<h2>5. 같은 묶음·같은 저장소의 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../prismatic_vlms/</code></td>
+<td>같은 VLM 설계 공간을 통제 비교한 논문. Prismatic은 해상도를 224/336/384로 고정하고 letterbox 대 naive resize를 비교했습니다. Qwen2-VL의 동적 해상도는 그 축 바깥(비율 유지 + 가변 길이)입니다. 표 7은 해상도 효과가 벤치마크마다 다르다(InfoVQA·OCRBench는 크게, MMMU는 거의 0)고 보여 Prismatic의 해상도 결론(평균 z +0.41)과 같은 방향이지만, 7B 한 모델의 단일 실행이라 통제 수준은 Prismatic보다 낮습니다</td>
+</tr>
+<tr>
+<td><code>../paligemma/</code></td>
+<td>고정 해상도 224/448/896 체크포인트를 따로 두는 대안(<code>paligemma/</code>는 같은 묶음의 다른 분석, 읽지 않음). Qwen2-VL은 한 체크포인트가 여러 해상도를 처리</td>
+</tr>
+<tr>
+<td><code>../transfusion/</code>, <code>../cambrian1/</code>, <code>../eyes_wide_shut/</code>, <code>../vit/</code>, <code>../clip/</code>, <code>../siglip/</code>, <code>../dinov2/</code>, <code>../blip2/</code>, <code>../llava/</code></td>
+<td>같은 묶음의 다른 분석. 이 분석에서는 폴더 이름으로 연결만 합니다</td>
+</tr>
+<tr>
+<td><code>../eval_error_bars/</code></td>
+<td>군집 표준오차와 쌍체 비교. 표 2의 문항들은 같은 이미지·문서에서 여러 문항을 만든 군집이 있으나(DocVQA, ChartQA 등) 우리 <code>03</code> §4의 구간은 반영하지 못했습니다</td>
+</tr>
+<tr>
+<td><code>../little_power/</code></td>
+<td>MDE = 2.80·√(불일치율/n)의 출처. 표 7과 8의 작은 차이를 판정하는 데 씁니다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td><code>../construct_validity/</code></td>
+<td>표 2의 21개 벤치마크가 &quot;지각 능력&quot;을 재는지 질문할 때. 이 논문의 &quot;문서 이해 우위&quot; 같은 주장이 어떤 구성 개념을 재는지</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 공식 저장소와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>저장소</th>
+<th>관계</th>
+<th>라이선스</th>
+<th>크기, 별, 마지막 push</th>
+<th>기준</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/QwenLM/Qwen2-VL">QwenLM/Qwen2-VL</a></td>
+<td>논문이 가리키는 저장소. <strong>현재 <code>QwenLM/Qwen3-VL</code>로 이름이 바뀌어 같은 저장소를 가리킵니다</strong> (<code>gh api</code>의 full_name이 <code>QwenLM/Qwen3-VL</code>)</td>
+<td>Apache-2.0</td>
+<td>138 MB(API), 별 20,261, 2026-01-30</td>
+<td><code>9658872</code> (2026-01-30)</td>
+<td>얕은 복제, 정적 읽기. 작업 트리 195 MB</td>
+</tr>
+<tr>
+<td><a href="https://github.com/huggingface/transformers">huggingface/transformers</a> <code>models/qwen2_vl/</code></td>
+<td>모델·전처리 구현(논문이 직접 가리키지 않음)</td>
+<td>Apache-2.0</td>
+<td>파일 5개 + <code>vision_utils.py</code>만 raw로 내려받음(합 약 130 KB)</td>
+<td>main <code>24a90da</code> (2026-11-26)</td>
+<td>정적 읽기</td>
+</tr>
+<tr>
+<td>transformers v4.45.0 <code>modeling_qwen2_vl.py</code></td>
+<td>모델이 처음 들어간 판(2024-09)</td>
+<td>Apache-2.0</td>
+<td>약 90 KB</td>
+<td>tag v4.45.0</td>
+<td>정적 읽기. main과의 차이 대조용</td>
+</tr>
+<tr>
+<td>Hugging Face <code>Qwen/Qwen2-VL-{2B,7B,72B}-Instruct</code></td>
+<td>공개 가중치</td>
+<td>2B·7B Apache-2.0, 72B &quot;other&quot;(Qwen 라이선스, API 표기)</td>
+<td><code>config.json</code>과 <code>preprocessor_config.json</code>만 받음(각 1 KB). 가중치 안 받음</td>
+<td>2026-11-26 조회</td>
+<td><code>03</code> §3의 파라미터 검산에 safetensors 총 파라미터 수(API 메타데이터)만 씀</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>받은 크기: <code>repo/</code> 195 MB(Qwen2-VL 얕은 복제 195 MB, transformers 파일 132 KB, v4.45.0 파일 88 KB). 논문 PDF 36 MB(25 MB 초과라 gitignore, README의 재다운로드 명령).</li>
+<li>모델 소스는 이 저장소가 아니라 transformers에 있습니다. 공식 저장소는 <code>qwen-vl-utils</code>(전처리 유틸)와 <code>qwen-vl-finetune</code>(<code>rope2d.py</code>에 학습용 위치 번호 계산)을 가집니다(<code>04</code>).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 검산과 통계</h1>
+<p>모든 검산은 <code>analysis/</code>의 스크립트로 다시 돌릴 수 있습니다(CPU, 수 초). 공식 코드는 실행하지 않았습니다. 코드의 규칙을 직접 다시 구현해 식과 작은 예로 확인했고, 그 구현이 코드와 같다는 보장은 정적 대조(<code>04</code>)에만 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과 파일</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mrope_check.py</code> (PyTorch)</td>
+<td><code>mrope_results.json</code></td>
+<td>§1 위치 번호, 회전, 상대 위치, ViT 2D-RoPE</td>
+</tr>
+<tr>
+<td><code>token_arith.py</code></td>
+<td><code>token_results.json</code></td>
+<td>§2 토큰 수, §3 파라미터와 계산량</td>
+</tr>
+<tr>
+<td><code>bench_stats.py</code></td>
+<td><code>bench_results.json</code></td>
+<td>§4 Wilson 구간과 MDE</td>
+</tr>
+<tr>
+<td><code>plot_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>그래프 세 장</td>
+</tr>
+</tbody>
+</table>
+<h2>1. M-RoPE 검산</h2>
+<h3>1.1 식</h3>
+<p>LM 헤드 차원을 D = 128, 주파수 θ_j = base^(−2j/D) (j = 0…63, base = 10⁶, config의 <code>rope_theta</code>)라 하면, 위치가 정수 하나인 1D RoPE는 채널 쌍 j를 각 θ_j·p만큼 돌립니다. M-RoPE는 위치가 세 개 (p_t, p_h, p_w)이고, 쌍 j가 어느 축의 위치를 쓸지만 다릅니다.</p>
+<pre><code>angle_j = θ_j · p_{a(j)},   a(j) = t (j &lt; 16), h (16 ≤ j &lt; 40), w (40 ≤ j &lt; 64)
+</code></pre>
+<p>섹션 [16, 24, 24]는 config <code>rope_scaling.mrope_section</code>의 값이고(2B, 7B, 72B 모두 같음), 논문 본문에는 없습니다(<code>04</code> D1). 코드의 <code>recomposition_frequencies</code>는 64개 주파수를 [16, 24, 24]로 자른 뒤 청크 i에서 축 i mod 3을 고릅니다. 같은 규칙을 다시 구현했습니다(<code>mrope_check.py</code>).</p>
+<h3>1.2 채널 분할 (논문에 없는 값)</h3>
+<table>
+<thead>
+<tr>
+<th>축</th>
+<th>쌍 번호</th>
+<th>쌍 수 (비율)</th>
+<th>회전 파장 범위 (위치 단위)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시간</td>
+<td>0–15</td>
+<td>16 (25%)</td>
+<td>6.3 – 160</td>
+</tr>
+<tr>
+<td>높이</td>
+<td>16–39</td>
+<td>24 (37.5%)</td>
+<td>199 – 28,473</td>
+</tr>
+<tr>
+<td>너비</td>
+<td>40–63</td>
+<td>24 (37.5%)</td>
+<td>35,333 – 5,063,256</td>
+</tr>
+</tbody>
+</table>
+<h3>1.3 텍스트는 1D RoPE로 돌아가는가: 예</h3>
+<p>세 성분이 같으면 M-RoPE의 cos, sin이 1D RoPE의 값과 <strong>비트 단위로 같습니다</strong>(최대 절대 차이 0.0, 길이 50, float64). 논문 §2.1의 &quot;텍스트에서 1D-RoPE와 기능적으로 같다&quot;가 맞습니다. 단 코드에서 텍스트도 세 축 모두 쓰므로 계산 경로는 같고 속도 이득은 없습니다.</p>
+<h3>1.4 이미지 다음 텍스트는 어디서 이어지나: 작은 예</h3>
+<p>텍스트 3토큰 + 이미지(ViT 격자 1×4×6 → 2×2 병합 뒤 2×3) + 텍스트 5토큰 (<code>b_text_image_text</code>):</p>
+<table>
+<thead>
+<tr>
+<th>구간</th>
+<th>시간 번호</th>
+<th>높이 번호</th>
+<th>너비 번호</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>앞 텍스트</td>
+<td>0 1 2</td>
+<td>0 1 2</td>
+<td>0 1 2</td>
+</tr>
+<tr>
+<td>이미지 6토큰</td>
+<td>3 3 3 3 3 3</td>
+<td>3 3 3 4 4 4</td>
+<td>3 4 5 3 4 5</td>
+</tr>
+<tr>
+<td>뒤 텍스트</td>
+<td>6 7 8 9 10</td>
+<td>6 7 8 9 10</td>
+<td>6 7 8 9 10</td>
+</tr>
+</tbody>
+</table>
+<p>이미지의 최대 번호가 5이고 뒤 텍스트가 6에서 시작합니다(최대 + 1). 코드는 이미지 격자가 (1, h', w')일 때 시작 + max(h', w')로 같은 값을 냅니다. 이미지 구간에서는 두 규칙이 같습니다.</p>
+<h3>1.5 영상의 시간 번호: 프레임마다가 아니라 2프레임 묶음마다</h3>
+<p>논문은 &quot;영상에서 시간 ID는 프레임마다 늘어난다&quot;(§2.1)고 씁니다. 코드에서 시간 격자 길이 t'는 <strong>프레임 수 / 2</strong>입니다(3D 합성곱이 두 프레임을 한 묶음으로 만듦, §2.1). 그래서 시간 번호는 2프레임마다 1씩 늘고, 2 fps이면 초당 1입니다. 논문의 문장은 묶음 단위를 생략한 표현입니다(그림 3의 숫자 예시는 확인하지 않음).</p>
+<h3>1.6 영상 다음 텍스트의 시작 위치: 공식 규칙과 transformers main이 갈립니다 (D6)</h3>
+<p>작은 영상(ViT 격자 3×4×4 → 병합 뒤 t'=3, 2×2)과 텍스트 3토큰 (<code>c_video_small</code>):</p>
+<table>
+<thead>
+<tr>
+<th>규칙</th>
+<th>영상 시간 번호</th>
+<th>뒤 텍스트 번호</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 §2.1, 공식 <code>rope2d.py</code>, transformers v4.45.0: 최대 번호 + 1</td>
+<td>0 0 0 0 1 1 1 1 2 2 2 2</td>
+<td><strong>3 4 5</strong></td>
+</tr>
+<tr>
+<td>transformers main (2026-11-26): 시작 + max(h', w')</td>
+<td>같음</td>
+<td><strong>2 3 4</strong> (영상의 마지막 시간 번호 2와 겹침)</td>
+</tr>
+</tbody>
+</table>
+<p>t'가 max(h', w')보다 길 때만 갈립니다. 예: 60초 영상(2 fps), 448×448이면 t' = 60, h' = w' = 16이라 v4.45.0은 텍스트를 64에서 시작하고(앞 텍스트 4토큰 뒤 영상이 4에서 시작해 마지막 시간 번호 63), main은 20에서 시작합니다. 60프레임 묶음 중 44개의 시간 번호가 뒤 텍스트의 시작 번호 이상입니다(그래프 <code>own_mrope_positions.png</code>). 가중치는 Qwen의 학습 코드(<code>rope2d.py</code>)의 규칙으로 학습됐으므로 main의 규칙으로 긴 영상을 추론하면 학습과 다른 상대 위치를 줄 수 있습니다. <strong>정적 대조와 직접 구현 결과일 뿐 실행으로 확인하지 않았고, 영향의 크기는 모릅니다.</strong> 이미지만, 또는 t' ≤ max(h', w')인 짧은 영상에서는 영향이 없습니다.</p>
+<p><strong>실측(<code>analysis/rope_index_check.py</code>).</strong> 위 정적 결론을 가중치 없이 <code>get_rope_index</code>를 직접 불러 확인했습니다. 설치한 transformers 5.24.1과 main 스냅샷(<code>24a90da</code>)의 <code>modeling_qwen2_vl.py</code>는 해시가 같고, 공식 <code>rope2d.py</code>(<code>get_rope_index_2</code>)와 v4.45.0은 서로 원소 단위로 같습니다. 5.24.1은 영상 뒤 토큰에서만 다릅니다. 위 작은 영상(<code>&lt;|vision_start|&gt;</code>·<code>&lt;|vision_end|&gt;</code>로 감싼 19토큰)에서는 뒤 4토큰(인덱스 15–18)이 갈리고, 공식이 영상 마지막 시간 번호(5) 다음인 6에서 시작하는 데 비해 main은 5(= 겹침)에서 시작합니다. 60초 영상(15,370토큰)에서는 마지막 5토큰이 갈리고 시간 번호 5–64 중 44개(21–64)가 main의 뒤 텍스트 시작 번호(21) 이상입니다(공식은 65). 이 값은 위 직접 구현(<code>mrope_check.py</code>)의 출력과 원소 단위로 같습니다. 이미지, t' = 2(= max(h', w'))와 t' &lt; max(h', w')인 영상, 텍스트만의 입력은 네 구현이 모두 같습니다. 번호가 다르다는 것까지만 확인했고 모델 출력에 미치는 영향은 재지 않았습니다(<code>04</code> D6).</p>
+<h3>1.7 상대 위치 성질</h3>
+<ul>
+<li><strong>축별 이동 불변성:</strong> 두 토큰의 세 위치를 같은 양만큼 평행 이동(0–5000)해도 q·k 점수가 바뀌지 않습니다(200회 시행, 최대 상대 오차 1.9e-11, float64). q·k는 축별 위치 차 (Δt, Δh, Δw)의 함수입니다.</li>
+<li><strong>축 분리:</strong> 높이 방향으로만 이동하면 너비 채널의 기여가 변하지 않고(−1.5017 → −1.5017), 너비 방향으로만 이동하면 높이 채널의 기여가 변하지 않습니다(−3.3955 → −3.3955). 시간 채널은 두 경우 모두 1.3364로 같습니다.</li>
+<li><strong>ViT 2D-RoPE도 같은 성질:</strong> head_dim 80을 높이 40, 너비 40(= 20쌍씩)으로 나누고 base 10⁴를 씁니다. 평행 이동 불변(최대 상대 오차 2.1e-12). 위치 번호는 병합 전 패치 격자의 행·열이고, 2×2 블록 순서로 나열되어 연속 네 토큰이 한 블록입니다(4×4 격자에서 첫 블록 (0,0), (0,1), (1,0), (1,1)). 그래서 병합 MLP가 <code>view(-1, 4·dim)</code>으로 인접 네 토큰을 묶으면 곧 2×2 이웃입니다.</li>
+</ul>
+<p><img src="figures/own_mrope_positions.png" alt="own_mrope_positions.png" /></p>
+<p class="cap">그래프: 우리가 그린 M-RoPE 채널과 파장(왼쪽), 영상 뒤 텍스트 시작 위치의 두 규칙(오른쪽).</p>
+<h3>1.8 채널 분할과 주파수: 높이·너비 채널이 거의 돌지 않는 문제 (우리 계산, 성능과의 연결은 미확인)</h3>
+<p>청크 배치에서 너비 축이 가장 느린 24쌍을 받고, 병합 뒤 격자 폭 S 안에서 한 칸씩 이동했을 때의 최대 회전각을 계산했습니다(<code>resolvable_pairs</code>).</p>
+<table>
+<thead>
+<tr>
+<th>병합 후 격자 폭</th>
+<th>시간 (16쌍) 1 rad 넘는 쌍</th>
+<th>높이 (24쌍)</th>
+<th>너비 (24쌍)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>16 (448 px)</td>
+<td>13</td>
+<td>0 (최대 0.47 rad)</td>
+<td>0 (최대 0.003 rad)</td>
+</tr>
+<tr>
+<td>40 (1120 px)</td>
+<td>16</td>
+<td>1 (최대 1.2 rad)</td>
+<td>0 (최대 0.007 rad)</td>
+</tr>
+<tr>
+<td>64 (1792 px)</td>
+<td>16</td>
+<td>4 (최대 2.0 rad)</td>
+<td>0 (최대 0.011 rad)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이미지 안의 위치 구분은 대부분 높이 채널의 앞쪽 몇 쌍과, 거의 돌지 않는 너비 채널의 작은 위상 차에 맡겨집니다. 학습된 q, k의 크기가 이를 증폭할 수 있으므로 <strong>&quot;위치를 못 쓴다&quot;는 결론은 아닙니다.</strong> 이 계산이 보이는 것은 주파수 배분이 한쪽으로 치우쳤다는 것까지입니다.</li>
+<li>Qwen3-VL의 코드는 T·H·W를 3채널 단위로 번갈아 쓰도록(<code>[24, 20, 20]</code>) 바꿨습니다. 같은 θ를 가정하고 비교하면 span 64에서 높이 7쌍, 너비 6쌍이 1 rad를 넘습니다(<code>qwen3_vl_interleaved</code>). 바꾼 이유는 이 분석에서 확인하지 못했습니다. θ가 모델마다 달라서 숫자는 비교용입니다.</li>
+</ul>
+<h3>1.9 &quot;위치 번호 값을 줄여 외삽&quot;이라는 주장 (§2.1)</h3>
+<p>위치 번호의 범위(span)는 1D가 시각 토큰 수만큼, M-RoPE는 최대 축 길이만큼 올라갑니다(<code>e_position_span_image</code>).</p>
+<table>
+<thead>
+<tr>
+<th>이미지</th>
+<th>시각 토큰 수 (1D의 번호 증가량)</th>
+<th>M-RoPE의 증가량</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>224×224</td>
+<td>64</td>
+<td>8</td>
+</tr>
+<tr>
+<td>1344×1344 (제한 없음)</td>
+<td>2,304</td>
+<td>48</td>
+</tr>
+<tr>
+<td>문서 1232×1750</td>
+<td>2,728</td>
+<td>62</td>
+</tr>
+</tbody>
+</table>
+<p>영상은 v4.45.0 규칙에서 max(t', h', w')만큼 올라갑니다(60초 영상: 15,360토큰 대 60). 산술은 맞습니다. 다만 압축이 &quot;더 긴 시퀀스로 외삽&quot;을 가능하게 했다는 인과는 이 논문에서 확인되지 않습니다(§4.4: 그림 5에 1D-RoPE 기준선이 없음).</p>
+<h2>2. 토큰 수 산술</h2>
+<h3>2.1 smart_resize 규칙 (<code>image_processing_qwen2_vl.py</code>)</h3>
+<ol>
+<li>각 변을 28(= patch 14 × 병합 2)의 <strong>가장 가까운 배수로 반올림</strong>: <code>round(h/28)·28</code>. Python <code>round</code>는 0.5를 짝수로 보냅니다(42 → 56, 70 → 56).</li>
+<li>넓이가 <code>max_pixels</code>를 넘으면 <code>β = √(hw / max_pixels)</code>로 줄이고 <code>floor(h/β/28)·28</code>. 모자라면 <code>min_pixels</code>를 향해 <code>ceil(h·β/28)·28</code>로 키움.</li>
+<li>장단 비율이 200 초과이면 오류.</li>
+</ol>
+<p>토큰 수 = (h'/28)·(w'/28) (LLM 입력), ViT 패치 수는 4배입니다. 요청받은 &quot;⌈H/28⌉·⌈W/28⌉&quot; 근사는 <strong>올림이 아니라 반올림</strong>이라 100–999 범위의 (H, W) 16,641쌍 중 74.6%에서 틀립니다. 이 근사는 상한으로만 쓰십시오.</p>
+<p>기본값이 세 가지로 갈립니다.</p>
+<ul>
+<li>transformers 코드 기본: <code>min_pixels = 56·56</code>, <code>max_pixels = 28·28·1280</code> = 1,003,520 (최대 1,280토큰).</li>
+<li>Hub의 <code>preprocessor_config.json</code> (2B, 7B, 72B 공통): <code>min_pixels = 3,136</code>, <code>max_pixels = 12,845,056</code> = 16,384·28·28 (최대 16,384토큰). 논문 표 7의 동적 해상도 설정(<code>max_pixels = 16384×28×28</code>)과 같습니다.</li>
+<li>공식 <code>qwen-vl-utils</code>(HEAD): 이미지 최소 4토큰, 최대 16,384토큰. 단 이 저장소 HEAD는 Qwen3-VL 시기의 상수라 영상 상수가 Qwen2-VL 시기와 다를 수 있습니다.</li>
+</ul>
+<h3>2.2 이미지 토큰 수 (<code>image_tokens</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>입력</th>
+<th>리사이즈 후</th>
+<th>LLM 토큰 (최대 1,280 / 최대 16,384)</th>
+<th>ViT 패치 (최대 16,384 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>224×224 (논문 예, VLA)</td>
+<td>224×224</td>
+<td>64 / 64 (+시작·끝 2 = <strong>66</strong>, 논문과 일치)</td>
+<td>256</td>
+</tr>
+<tr>
+<td>256×256 (VLA)</td>
+<td>252×252</td>
+<td><strong>81</strong> / 81 (83)</td>
+<td>324</td>
+</tr>
+<tr>
+<td>336×336</td>
+<td>336×336</td>
+<td>144 / 144</td>
+<td>576</td>
+</tr>
+<tr>
+<td>448×448</td>
+<td>448×448</td>
+<td>256 / 256</td>
+<td>1,024</td>
+</tr>
+<tr>
+<td>672×672</td>
+<td>672×672</td>
+<td>576 / 576</td>
+<td>2,304</td>
+</tr>
+<tr>
+<td>1344×1344</td>
+<td>980×980 / 1344×1344</td>
+<td>1,225 / <strong>2,304</strong></td>
+<td>9,216</td>
+</tr>
+<tr>
+<td>1920×1080</td>
+<td>728×1316 / 1092×1932</td>
+<td>1,222 / 2,691</td>
+<td>10,764</td>
+</tr>
+<tr>
+<td>문서 A4 150 dpi 1240×1754</td>
+<td>1176×840 / 1764×1232</td>
+<td>1,260 / 2,772</td>
+<td>11,088</td>
+</tr>
+<tr>
+<td>문서 A4 300 dpi 2480×3508</td>
+<td>1176×840 / 3500×2492</td>
+<td>1,260 / 11,125</td>
+<td>44,500</td>
+</tr>
+<tr>
+<td>사진 4032×3024</td>
+<td>840×1148 / 3024×4032</td>
+<td>1,230 / 15,552</td>
+<td>62,208</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 7의 &quot;고정 토큰 수&quot; 64, 576, 1,600, 3,136은 모두 정사각 격자(8², 24², 40², 56²)입니다.</strong> 즉 224², 672², 1120², 1568² 해상도에 해당합니다. 논문은 고정 해상도를 &quot;비율이 깨지지 않게 토큰 수를 고정&quot;했다고 설명(§3.3.1)하므로 실제 입력 크기는 비율마다 다르고 이 정사각 환산은 참고입니다.</li>
+<li>논문 §2.1의 &quot;224×224는 66토큰&quot;은 맞습니다. 단 66에는 <code>&lt;|vision_start|&gt;</code>와 <code>&lt;|vision_end|&gt;</code>가 포함됩니다. 순수 시각 토큰은 64개입니다.</li>
+<li>이미지는 같은 프레임 2장으로 취급되어 시간 격자 t = 1입니다(<code>patchify</code>가 시간 방향으로 2번 복제). 이미지 한 장의 비용은 영상의 2프레임 묶음 하나와 같습니다.</li>
+<li><strong>한 변이 14 px 이하일 때의 가장자리 사례 (D5):</strong> HF의 <code>smart_resize</code>는 <code>round(14/28) = 0</code>(0.5의 짝수 반올림)이라 <code>h_bar</code>가 0이 되어 <code>min_pixels</code> 가지로 빠집니다. 14×2000 이미지는 28×672(넓이가 약 3,136 근처)로 줄어, 입력의 12%까지 가로가 깎입니다. 공식 <code>qwen-vl-utils</code>는 <code>max(factor, round_by_factor(·))</code>로 막습니다(<code>04</code>).</li>
+</ul>
+<p><img src="figures/own_token_counts.png" alt="own_token_counts.png" /></p>
+<p class="cap">그래프: 우리가 그린 한 변 대 시각 토큰 수. 두 max_pixels 설정과 올림 근사의 차이.</p>
+<h3>2.3 영상 토큰 수 (<code>video_tokens</code>)</h3>
+<p>토큰 수 = (프레임 수 / 2)·(h'/28)·(w'/28). 프레임 수 = 시간(초)×fps(기본 2), 최소 4, 최대 768, 짝수로 내림. 프레임당 해상도는 <code>qwen-vl-utils</code> HEAD 기준(프레임당 최대 768토큰 분량의 넓이, 영상 전체 예산 128,000토큰×0.9)으로 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>영상</th>
+<th>프레임</th>
+<th>시간 묶음</th>
+<th>프레임 해상도</th>
+<th>토큰/묶음</th>
+<th>총 토큰</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10초, 640×360</td>
+<td>20</td>
+<td>10</td>
+<td>364×644</td>
+<td>299</td>
+<td>2,990</td>
+</tr>
+<tr>
+<td>60초, 640×360</td>
+<td>120</td>
+<td>60</td>
+<td>364×644</td>
+<td>299</td>
+<td>17,940</td>
+</tr>
+<tr>
+<td>60초, 448×448 강제</td>
+<td>120</td>
+<td>60</td>
+<td>448×448</td>
+<td>256</td>
+<td>15,360</td>
+</tr>
+<tr>
+<td>20분, 1280×720</td>
+<td>768 (제한)</td>
+<td>384</td>
+<td>336×644</td>
+<td>276</td>
+<td>105,984</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문의 학습 한도 &quot;영상당 16,384토큰&quot;에서 448×448이면 64 묶음 = 128프레임 = <strong>64초</strong>(2 fps)입니다. 논문이 말하는 &quot;20분 이상&quot; 영상은 2 fps 그대로는 학습 길이에 들어가지 않고, 추론에서 프레임 수(≤ 768)와 프레임당 해상도를 줄여야 합니다. 그림 5의 최대 추론 길이 80K토큰이면 768프레임 중 384 묶음 × 약 208토큰/묶음(약 336×448)입니다. 논문은 이 해상도 설정을 적지 않았습니다.</li>
+<li>학습 쪽 &quot;영상당 16,384토큰&quot; 제한을 구현한 코드는 공개 저장소에 없습니다(<code>qwen-vl-utils</code>의 예산은 128K 문맥 기준 추론용, <code>04</code>).</li>
+</ul>
+<h3>2.4 VLA 해상도에서 (<code>vla</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>LLM 시각 토큰</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지 한 장 224² / 256²</td>
+<td>64 / 81 (+2)</td>
+</tr>
+<tr>
+<td>카메라 3대, 각 224²</td>
+<td>198 (3×66)</td>
+</tr>
+<tr>
+<td>같은 카메라 4프레임을 이미지 4장으로 / 영상(2프레임 묶음 2개)으로</td>
+<td>256 / <strong>128</strong></td>
+</tr>
+<tr>
+<td>카메라 3대 × 2시점 영상 묶음 (224²)</td>
+<td>198</td>
+</tr>
+</tbody>
+</table>
+<p>시간 방향 2프레임 병합이 2프레임 입력의 토큰 수를 절반으로 만듭니다(같은 위치의 두 시점을 한 3D 패치로 묶어 시간 변화가 합성곱 안에서 처리됨).</p>
+<h2>3. 파라미터와 계산량</h2>
+<h3>3.1 구조 설정에서 센 파라미터 (<code>params</code>)</h3>
+<p>ViT: depth 32, embed 1280, heads 16 (head_dim 80), mlp ratio 4, patch 14, temporal patch 2, Conv3d 패치 임베딩(편향 없음). 병합기: LayerNorm + Linear(5120 → 5120) + GELU + Linear(5120 → LM 폭). LM: Qwen2 구조(q, k, v 편향 있음, o 없음, SwiGLU, RMSNorm).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>2B</th>
+<th>7B</th>
+<th>72B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ViT 블록 32개 + 패치 임베딩</td>
+<td>631,183,360</td>
+<td>631,183,360</td>
+<td>631,183,360</td>
+</tr>
+<tr>
+<td>병합기</td>
+<td>34,087,936</td>
+<td>44,575,744</td>
+<td>68,173,312</td>
+</tr>
+<tr>
+<td><strong>ViT + 병합기</strong></td>
+<td><strong>665.3M</strong></td>
+<td><strong>675.8M</strong></td>
+<td><strong>699.4M</strong></td>
+</tr>
+<tr>
+<td>LM 임베딩 + 출력</td>
+<td>233.4M (가중치 공유)</td>
+<td>545.0M + 545.0M</td>
+<td>1,245.7M + 1,245.7M</td>
+</tr>
+<tr>
+<td>LM 층 합</td>
+<td>1,310.3M</td>
+<td>6,525.6M</td>
+<td>70,214.8M</td>
+</tr>
+<tr>
+<td><strong>LM 전체</strong></td>
+<td><strong>1.544B</strong></td>
+<td><strong>7.616B</strong></td>
+<td><strong>72.706B</strong></td>
+</tr>
+<tr>
+<td><strong>합계</strong></td>
+<td>2,208,985,600</td>
+<td>8,291,375,616</td>
+<td>73,405,560,320</td>
+</tr>
+<tr>
+<td>Hub safetensors 총 파라미터</td>
+<td>2,208,985,600</td>
+<td>8,291,375,616</td>
+<td>73,405,560,320</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>세 모델 모두 Hub 총 파라미터와 정확히 일치합니다(차이 0).</strong> 구조 설정과 코드의 파라미터 구성이 맞습니다.</li>
+<li>표 1의 &quot;비전 인코더 675M&quot;은 <strong>7B 설정의 ViT + 병합기</strong> 값입니다(675.8M). ViT 본체는 크기와 무관하게 631.2M으로 같고, 병합기가 LM 폭에 따라 34M–68M 달라집니다. &quot;ViT 계산량이 LLM 크기와 무관하게 일정&quot;(§2)은 본체에 대해 맞습니다.</li>
+<li>LM 1.5B와 7.6B는 임베딩을 포함한 값입니다(1.544B, 7.616B). 모델 이름 &quot;2B, 7B, 72B&quot;는 총합 2.21B, 8.29B, 73.4B에 대한 어림이고, 논문 초록은 &quot;2B, 8B, 72B&quot;라 쓰고 표와 본문은 &quot;7B&quot;라 써서 표기가 섞입니다.</li>
+</ul>
+<h3>3.2 해상도별 ViT 순전파 FLOPs (<code>vit_flops</code>, 곱셈-덧셈 = 2 FLOPs)</h3>
+<p>ViT는 프레임(시간 묶음) 단위로 attention을 하므로(코드의 <code>cu_seqlens</code>) 한 이미지의 패치 수 N에 대해 선형 부분 ≈ 2·N·(블록 파라미터 합), attention ≈ 4·N²·embed·depth.</p>
+<table>
+<thead>
+<tr>
+<th>입력</th>
+<th>ViT 패치 N</th>
+<th>ViT FLOPs</th>
+<th>attention 비중</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>224²</td>
+<td>256</td>
+<td>0.34 TFLOPs</td>
+<td>3%</td>
+</tr>
+<tr>
+<td>256² (→252²)</td>
+<td>324</td>
+<td>0.43 TFLOPs</td>
+<td>4%</td>
+</tr>
+<tr>
+<td>448²</td>
+<td>1,024</td>
+<td>1.48 TFLOPs</td>
+<td>12%</td>
+</tr>
+<tr>
+<td>1344² → 980² (최대 1,280토큰)</td>
+<td>4,900</td>
+<td>10.2 TFLOPs</td>
+<td>39%</td>
+</tr>
+<tr>
+<td>1344² (제한 없음)</td>
+<td>9,216</td>
+<td>25.7 TFLOPs</td>
+<td>54%</td>
+</tr>
+<tr>
+<td>문서 1240×1754 → 1764×1232</td>
+<td>11,088</td>
+<td>34.3 TFLOPs</td>
+<td>59%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>LM 프리필 FLOPs/토큰(임베딩 제외, 2×파라미터): 2B 2.62 G, 7B 13.05 G, 72B 140.4 G.</li>
+<li><strong>시각 토큰 하나당 ViT 비용</strong>(패치 4개를 거침, 448² 기준)은 5.77 GFLOPs로, 같은 토큰이 LM에서 쓰는 비용의 <strong>2B에서 2.2배, 7B에서 0.44배, 72B에서 0.04배</strong>입니다. 작은 모델일수록 ViT가 전체 비용을 좌우합니다. 해상도가 커지면 ViT attention 항이 N²로 늘어 비중이 더 커집니다(위 표).</li>
+<li>24 GB 맥 메모리 산술: bf16 가중치는 2B 4.4 GB, 7B 16.6 GB(+KV와 활성화), 72B 146.8 GB. 7B는 들어가나 여유가 적고, 시각 토큰 수천 개를 넣을 때는 ViT attention 활성화까지 얹힙니다.</li>
+</ul>
+<h2>4. 벤치마크 통계</h2>
+<h3>4.1 방법과 한계</h3>
+<ul>
+<li>수치는 <code>paper/paper.txt</code>(v2)에서 옮겼습니다. <strong>문항 수 n은 논문에 없습니다.</strong> Hugging Face datasets-server <code>size</code> API(2026-11-26)로 채웠고(MMMU val 900, DocVQA test 5,188, InfoVQA test 3,288, AI2D 3,088, ChartQA test 2,500, OCRBench 1,000, RealWorldQA 765, MMBench en·cn test 각 6,666, MMStar 1,500, MathVista testmini 1,000, MMVet 218, MMMU-Pro 1,730), MathVision 3,040은 논문 §3.2.4에서, TextVQA val 5,000은 표준 분할이라는 가정으로 적었습니다. MTVQA, VCR, MME 합산, MMBench-V1.1, MMT-Bench, HallBench 평균은 n이나 점수 구조 때문에 건너뛰었습니다.</li>
+<li>MDE = 2.80·√(d/n) (쌍 비교, 검정력 80%, 양측 5%). d는 두 모델이 다르게 답하는 문항 비율로, 문항별 출력이 공개되지 않아 알 수 없습니다. d = 0.2를 기본으로 하고 0.1, 0.3을 민감도로 봤습니다. 두 모델이 다른 계열이므로 d가 0.2보다 클 가능성이 있어 d = 0.2는 약간 관대한 편입니다.</li>
+<li>DocVQA, InfoVQA는 ANLS, ChartQA는 relaxed accuracy, TextVQA는 VQA 점수, MMVet는 GPT 판정의 연속 점수라서 Wilson 구간과 MDE가 <strong>근사</strong>입니다(<code>bench_results.json</code>의 <code>kind</code>).</li>
+<li><strong>평가 설정:</strong> 논문은 생성 설정(탐욕/표집), 프롬프트, 판정자를 거의 쓰지 않습니다. 표에서 MMVet의 판정자가 GPT-4-Turbo라고만 드러납니다. 표 2의 Previous SoTA는 다른 논문의 보고값이고, Claude 3.5·GPT-4o의 값이 재평가인지 공식 보고인지도 적혀 있지 않습니다. 쌍 정보가 없으므로 아래 비교는 모두 <strong>쌍이 아닌 보고값의 비교</strong>입니다. AI2D의 Claude와 GPT-4o 칸에는 괄호 값(94.7, 94.2)이 함께 있고 의미가 적혀 있지 않아 앞 값만 썼습니다.</li>
+<li>모든 값은 <strong>단일 실행</strong>입니다. 시드, 반복, 분산이 없습니다.</li>
+</ul>
+<h3>4.2 표 2: 72B 대 GPT-4o, Claude 3.5, Previous SoTA</h3>
+<p>72B의 Wilson 95% 구간은 <code>bench_results.json</code>에 있습니다(예: MMMU 64.5 [61.3, 67.6], DocVQA 96.5 [96.0, 97.0], RealWorldQA 77.8 [74.7, 80.6], MathVista 70.5 [67.6, 73.2], OCRBench 87.7 [85.5, 89.6]).</p>
+<p>비교 대상별로 72B가 MDE(d = 0.2) 밖에서 앞선 행, 뒤진 행, 안에 든 행의 수:</p>
+<table>
+<thead>
+<tr>
+<th>비교 대상</th>
+<th>비교 가능한 행</th>
+<th>밖에서 앞섬</th>
+<th>밖에서 뒤짐</th>
+<th>MDE 안</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o</td>
+<td>13</td>
+<td>8 (DocVQA +3.7, AI2D +3.5, ChartQA +2.6, OCRBench +14.1, MMBench-EN +3.1, MMBench-CN +4.5, MMStar +4.4, MathVista +6.7)</td>
+<td>3 (<strong>MMMU −4.6, MathVision −4.5, MMMU-Pro −5.7</strong>)</td>
+<td>2 (RealWorldQA +2.4, MMVet +4.9)</td>
+</tr>
+<tr>
+<td>Claude 3.5</td>
+<td>12</td>
+<td>6 (AI2D +7.9, OCRBench +8.9, RealWorldQA +17.7, MMBench-EN +6.8, MMBench-CN +5.9, MMStar +6.1)</td>
+<td>1 (MMMU-Pro −5.3)</td>
+<td>5</td>
+</tr>
+<tr>
+<td>Previous SoTA</td>
+<td>15</td>
+<td>3 (DocVQA +2.4, InfoVQA +2.5, RealWorldQA +5.6)</td>
+<td>1 (<strong>MathVision −4.4</strong>)</td>
+<td>11</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>d = 0.3에서는 GPT-4o 대비 앞섬이 7, 뒤짐이 2로, d = 0.1에서는 8과 3으로 바뀝니다(<code>table2_summary</code>). 방향은 안정적이고 경계의 한두 행만 움직입니다.</li>
+<li>논문 문장과의 대조: &quot;RealWorldQA에서 77.8로 GPT-4o 75.4를 넘었다&quot;(§3.2.1)는 +2.4점이 n = 765의 MDE 4.5점 안이라 <strong>구간으로는 구분되지 않습니다</strong>. &quot;MMStar 68.3으로 이전 최고 67.1을 넘었다&quot;도 +1.2점이 MDE 3.2점 안입니다. &quot;MathVista 70.5로 다른 LVLM을 앞섰다&quot;는 Previous SoTA 69.0과 Claude 67.7에는 안이고 GPT-4o 63.8에는 밖입니다. &quot;MMBench-EN 86.5로 SoTA와 같다&quot;는 맞습니다(차이 0.0).</li>
+<li>논문 §3.1이 인정한 MMMU 외에 <strong>MathVision(−4.4, −4.5)과 MMMU-Pro(−5.3, −5.7)에서도 72B가 GPT-4o, Previous SoTA 또는 Claude에 뒤지고 이 차이는 MDE 밖</strong>입니다. MathVision은 본문에서 &quot;오픈소스 신기록 25.9&quot;로만 서술됩니다(§3.2.4).</li>
+<li>문서·OCR 쪽 우위(DocVQA +3.7, OCRBench +14.1 대 GPT-4o)는 구간 밖이고 가장 안정적인 주장입니다. 단 두 값의 출처와 설정이 다릅니다.</li>
+<li>MME(2482.7 대 2414.7)는 합산 점수라 구간을 만들지 않았습니다(n = 2,374문항, 점수 구조 때문). &quot;유의하게 앞섰다&quot;(§3.2.1)는 이 분석에서 검증하지 못했습니다.</li>
+</ul>
+<p><img src="figures/own_delta_vs_mde.png" alt="own_delta_vs_mde.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 2(72B 대 GPT-4o)와 표 8(M-RoPE)의 차이와 MDE. 단일 실행, n 일부 가정.</p>
+<h3>4.3 표 3, 5, 6 (건너뛴 표)</h3>
+<ul>
+<li><strong>표 3(사내 다국어 OCR):</strong> 사내 벤치마크이고 문항 수·구성이 없어 재계산할 수 없습니다. 72B가 GPT-4o에 뒤지는 아랍어(70.7 대 75.9)는 본문이 인정합니다.</li>
+<li><strong>표 5(에이전트):</strong> 함수 호출 평가셋은 Qwen-VL로 이미지 내용을 뽑고 Qwen2 LLM으로 질문을 만든 <strong>사내 데이터</strong>(§3.2.7)라 같은 계열 모델에 유리할 가능성을 배제하지 못하고, GPT-4o의 낮은 점수를 &quot;도구 사용을 보수적으로 회피&quot;로 설명합니다. AITZ의 EM 72.1 대 35.3은 큰 차이이나 AITW 계열 학습 데이터와의 겹침 여부는 논문이 밝히지 않습니다. ALFRED SR 67.8 대 67.7은 0.1점 차이로, 검증 분할의 에피소드가 대략 수백 개이면 MDE가 수 점이라 같다고 봐야 합니다(n은 확인하지 못함). R2R(51.7 대 79.0)과 REVERIE(31.0 대 61.0)는 특화 모델에 크게 뒤진다고 본문이 인정합니다.</li>
+<li><strong>표 6(RefCOCO 계열):</strong> 일반 모델 중 상위이며 InternVL2-76B(RefCOCO val 92.2)와 72B(93.2)의 차이는 1점입니다. 문항 수를 가져오지 않아 구간은 계산하지 않았습니다.</li>
+</ul>
+<h3>4.4 표 7: 고정 토큰 수 대 동적 해상도 (7B, 단일 실행)</h3>
+<p>n: InfoVQA val 2,801, RealWorldQA 765, OCRBench 1,000, MMMU 900. 동적 해상도(평균 1,924토큰)에서 고정 토큰 수 값을 뺀 차이와 MDE(d = 0.2) 판정:</p>
+<table>
+<thead>
+<tr>
+<th>고정 토큰</th>
+<th>InfoVQA (MDE 2.4)</th>
+<th>RealWorldQA (MDE 4.5)</th>
+<th>OCRBench (MDE 4.0)</th>
+<th>MMMU (MDE 4.2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64</td>
+<td>+47.0 밖</td>
+<td>+13.6 밖</td>
+<td>+29.4 밖</td>
+<td>+0.1 안</td>
+</tr>
+<tr>
+<td>576</td>
+<td>+10.2 밖</td>
+<td>+4.2 안</td>
+<td>+3.8 안</td>
+<td>+0.7 안</td>
+</tr>
+<tr>
+<td>1,600</td>
+<td>+0.9 안</td>
+<td>+0.5 안</td>
+<td><strong>+4.2 밖</strong></td>
+<td>+0.6 안</td>
+</tr>
+<tr>
+<td>3,136</td>
+<td>−1.4 안</td>
+<td>−0.5 안</td>
+<td><strong>+8.0 밖</strong></td>
+<td>0.0 안</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;해상도를 바꿔도 성능 변화가 작다&quot;(표 7 캡션)는 <strong>64토큰에서는 성립하지 않습니다</strong>(InfoVQA 28.9 대 75.9). 576토큰 이상에서 RealWorldQA와 MMMU는 평평하고 InfoVQA는 1,600토큰부터 평평합니다.</li>
+<li>OCRBench는 고정 토큰 576, 1,600, 3,136에서 828, 824, 786으로 토큰이 늘수록 내려가고, 동적 설정(866)이 1,600토큰보다 4.2점, 3,136토큰보다 8.0점 앞섭니다(MDE 4.0 밖, 앞쪽은 경계). 828에서 786으로의 하락(−4.2점)은 MDE와 같은 크기라 비단조라고 단정하기는 약하고, 3,136토큰 고정이 동적보다 8.0점 낮은 것이 확실한 부분입니다. 논문이 그림 4에서 설명한 &quot;OCRBench에는 아주 작은 이미지가 많아 과도한 확대는 분포 밖&quot;과 같은 방향이지만 정사각 리사이즈가 비율이 극단적인 이미지를 왜곡하는 효과와 분리하지 못했습니다.</li>
+<li>동적이 3,136토큰 고정과 같은 성능(InfoVQA −1.4는 MDE 안)을 평균 1,924토큰으로 낸다는 효율 주장은 구간으로 반증되지 않습니다. 1,924는 어느 벤치마크 묶음의 평균인지 적혀 있지 않습니다.</li>
+<li><strong>그림 4 (min_pixels):</strong> 축이 좁게 잡힌 그래프로 MMMU는 53.2–53.8 사이(n = 900의 MDE 약 4.2점보다 한참 작음)라 효과가 없다는 논문의 서술과 맞습니다. InfoVQA의 약 0.8점 상승은 n = 2,801의 MDE 안입니다. 값은 그림에서 읽은 대략치입니다.</li>
+</ul>
+<h3>4.5 표 8: 1D-RoPE 대 M-RoPE (1.5B + ViT-L, 사전학습 모델, 단일 실행)</h3>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>n (가정)</th>
+<th>1D</th>
+<th>M</th>
+<th>차이</th>
+<th>MDE(d = 0.2)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MathVista</td>
+<td>1,000 (testmini 가정)</td>
+<td>39.2</td>
+<td>43.4</td>
+<td>+4.2</td>
+<td>4.0</td>
+<td>밖 (경계)</td>
+</tr>
+<tr>
+<td>MMBench</td>
+<td>4,329 (en dev 가정)</td>
+<td>58.6</td>
+<td>60.6</td>
+<td>+2.0</td>
+<td>1.9</td>
+<td>밖 (경계)</td>
+</tr>
+<tr>
+<td>MMStar</td>
+<td>1,500</td>
+<td>36.7</td>
+<td>36.7</td>
+<td>0.0</td>
+<td>3.2</td>
+<td>안</td>
+</tr>
+<tr>
+<td>RealWorldQA</td>
+<td>765</td>
+<td>54.5</td>
+<td>53.7</td>
+<td>−0.8</td>
+<td>4.5</td>
+<td>안</td>
+</tr>
+<tr>
+<td>DocVQA</td>
+<td>5,349 (val 가정)</td>
+<td>82.5</td>
+<td>82.8</td>
+<td>+0.3</td>
+<td>1.7</td>
+<td>안</td>
+</tr>
+<tr>
+<td>ChartQA</td>
+<td>2,500</td>
+<td>68.0</td>
+<td>68.4</td>
+<td>+0.4</td>
+<td>2.5</td>
+<td>안</td>
+</tr>
+<tr>
+<td>InfoVQA</td>
+<td>2,801 (val 가정)</td>
+<td>50.8</td>
+<td>50.3</td>
+<td>−0.5</td>
+<td>2.4</td>
+<td>안</td>
+</tr>
+<tr>
+<td>TextVQA</td>
+<td>5,000 (val 가정)</td>
+<td>71.3</td>
+<td>71.8</td>
+<td>+0.5</td>
+<td>1.8</td>
+<td>안</td>
+</tr>
+<tr>
+<td>PerceptionTest</td>
+<td>미확인</td>
+<td>46.6</td>
+<td>47.4</td>
+<td>+0.8</td>
+<td></td>
+<td>미확인</td>
+</tr>
+<tr>
+<td>NextQA</td>
+<td>미확인</td>
+<td>43.9</td>
+<td>46.0</td>
+<td>+2.1</td>
+<td></td>
+<td>미확인</td>
+</tr>
+<tr>
+<td>STAR</td>
+<td>미확인</td>
+<td>55.5</td>
+<td>57.9</td>
+<td>+2.4</td>
+<td></td>
+<td>미확인</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이미지 8개 중 5개 +, 1개 0, 2개 −, 평균 +0.76점이고 <strong>MDE 밖은 MathVista와 MMBench 2개, 그것도 경계</strong>입니다. 두 벤치마크는 분할을 논문이 적지 않아 n을 가정했습니다. 영상 세 벤치마크는 n을 확인하지 못했고, n이 4,000–7,000이라면 MDE는 1.5–2.0점이라 NextQA(+2.1)와 STAR(+2.4)는 경계, PerceptionTest(+0.8)는 안입니다. 논문의 &quot;특히 영상 벤치마크에서 좋다&quot;는 방향은 세 개 모두 +로 일치하지만 단일 실행이라 확정하기 어렵습니다.</li>
+<li><strong>교란:</strong> 이 절제는 (a) 채널을 세 축으로 나눈 효과와 (b) 위치 번호의 범위가 줄어든 효과(§1.9)를 함께 바꿉니다. 영상에서 1D는 시각 토큰 전부에 순서 번호를 주고 M-RoPE는 격자 번호를 줍니다. 두 효과를 분리하는 대조(예: 1D로 압축한 번호)는 없습니다. 또 사전학습 모델의 지시 튜닝 전 값이라 최종 모델의 효과와 같다는 보장은 없습니다.</li>
+</ul>
+<h3>4.6 그림 5: 영상 길이 외삽 (72B, Video-MME 중간 길이)</h3>
+<p>그림에서 읽은 값: 8K 68.2, 16K 70.1, 32K 70.4, 48K 71.3, 64K 70.4, 80K 71.1. 학습 최대 길이 16K 이후 80K까지 변화는 +1.0점이고 구간 안 최대 편차는 1.2점입니다. Video-MME 중간 길이를 n = 900(300영상 × 3문항, 공개 구성 기억, 미확인)으로 보면 MDE(d = 0.2)가 4.2점이라 <strong>16K–80K의 차이는 구분되지 않습니다.</strong> 즉 &quot;길이가 늘어도 성능이 유지된다&quot;는 맞지만 <strong>1D-RoPE 기준선이 없어 M-RoPE 덕분이라는 인과는 이 그림으로 확인되지 않고</strong>, 8K→16K의 +1.9점은 프레임이 늘어서인지 위치 외삽과 무관한 효과인지 분리되지 않습니다. 입력 길이가 달라지는 방식(프레임 수, 해상도)도 적혀 있지 않습니다.</p>
+<h3>4.7 그림 6 (스케일링)</h3>
+<p>&quot;스케일링 법칙&quot;(초록)을 탐구한다고 하나 크기·토큰 수 대 성능의 적합 곡선이나 지수는 없고, 세 크기(2B, 7B, 72B)와 한 모델의 학습 중간 점 몇 개를 이은 그래프입니다. 학습 토큰 그래프(7B 2단계)에서 VQA는 변동이 있다고 본문이 인정합니다. 세 점으로는 거듭제곱 법칙을 재적합할 수 없어 하지 않았습니다.</p>
+<h2>5. 주장 판정 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장 (위치)</th>
+<th>우리 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>224×224 → 66토큰 (§2.1)</td>
+<td><strong>일치.</strong> 64 + 시작·끝 2. 순수 시각 토큰은 64 (<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>ViT 675M, 모든 LLM에서 동일 (표 1, §2)</td>
+<td><strong>부분 일치.</strong> 675.8M은 7B 설정의 ViT + 병합기. ViT 본체 631.2M이 일정하고 병합기가 34–68M 달라짐 (§3.1)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>LLM 1.5B, 7.6B, 72B (표 1)</td>
+<td><strong>일치.</strong> 1.544B, 7.616B, 72.706B. 총합은 Hub와 정확히 일치 (§3.1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>텍스트에서 M-RoPE = 1D-RoPE (§2.1)</td>
+<td><strong>일치.</strong> cos, sin이 비트 단위로 같음 (§1.3)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>다음 모달리티는 이전 최대 번호 + 1에서 시작 (§2.1)</td>
+<td><strong>이미지·짧은 영상은 일치.</strong> 공식 <code>rope2d.py</code>와 v4.45.0은 일치. transformers main(5.24.1)은 t' &gt; max(h', w')인 영상에서 다름 (§1.6, 실측 <code>rope_index_check.py</code>, <code>04</code> D6)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>영상의 시간 번호는 프레임마다 증가 (§2.1)</td>
+<td><strong>2프레임 묶음마다</strong>가 정확 (§1.5)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>M-RoPE가 번호 값을 줄여 외삽을 돕는다 (§2.1, 그림 5)</td>
+<td><strong>산술은 맞고 인과는 미확인.</strong> 그림 5에 1D 기준선이 없고 16K–80K의 차이는 MDE 안 (§1.9, §4.6)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>M-RoPE가 1D-RoPE보다 좋다, 특히 영상 (표 8)</td>
+<td><strong>약함.</strong> 이미지 8개 중 2개만 경계에서 MDE 밖, 영상은 세 개 모두 + 이나 n 미확인, 단일 실행, 교란 (§4.5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>동적 해상도는 고정 토큰 수보다 효율적이고 성능은 최상위 (표 7)</td>
+<td><strong>부분 일치.</strong> 3,136토큰 고정과 같은 성능을 낸다는 점은 구간으로 반증되지 않음. &quot;작은 교란&quot; 서술은 64토큰에서 거짓이고 OCRBench는 3,136토큰에서 8.0점 낮음 (§4.4)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>72B는 GPT-4o·Claude 3.5와 비슷, 문서 이해 우위 (§3.1, 표 2)</td>
+<td><strong>대체로 확인, 단서 포함.</strong> 문서·OCR은 MDE 밖 우위. MMMU, MathVision, MMMU-Pro는 GPT-4o 쪽이 MDE 밖 우위. RealWorldQA와 MMStar의 &quot;넘었다&quot;는 구간 안 (§4.2)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>72B가 MME에서 이전 최고를 &quot;크게&quot; 넘음 (§3.2.1)</td>
+<td><strong>검증하지 못함.</strong> 합산 점수라 구간을 만들지 않음</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>&quot;스케일링 법칙&quot;을 탐구했다 (초록, §3.3.3)</td>
+<td><strong>약함.</strong> 적합 곡선 없는 정성 그래프 (§4.7)</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 이 분석의 한계</h2>
+<ul>
+<li>문항 수 일부는 가정입니다(<code>assumed</code> 표시). Video-MME 중간, NextQA, STAR, PerceptionTest의 n은 확인하지 못했습니다.</li>
+<li>d(불일치율)는 알 수 없어 0.1–0.3 범위로 봤습니다. 군집 구조(같은 이미지의 여러 문항)는 반영하지 않았고 이는 구간을 좁게 만드는 쪽입니다(<code>../eval_error_bars/</code>).</li>
+<li>위치 번호와 토큰 수 계산은 직접 구현이고 transformers main(2026-11-26)과 v4.45.0, 공식 <code>rope2d.py</code>를 정적으로 읽은 결과에 기댑니다. 실행 검증이 없습니다.</li>
+<li>그림 5, 그림 4의 값은 그림에서 읽은 것입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조</h1>
+<p>대상은 네 가지이고 모두 <strong>정적으로 읽었습니다.</strong> 가중치 다운로드와 학습 코드 실행은 하지 않았습니다. D6만은 위치 번호 함수를 가중치 없이 실제로 호출해 측정했습니다(<code>analysis/rope_index_check.py</code>, 사용자 승인 후 transformers 5.24.1 설치).</p>
+<table>
+<thead>
+<tr>
+<th>대상</th>
+<th>판</th>
+<th>용도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>QwenLM/Qwen2-VL</code> (현재 <code>QwenLM/Qwen3-VL</code>로 이름이 바뀜)</td>
+<td><code>9658872</code> (2026-01-30), 얕은 복제 195 MB</td>
+<td><code>qwen-vl-utils</code>(전처리 유틸), <code>qwen-vl-finetune/qwenvl/data/rope2d.py</code>(학습용 위치 번호), README</td>
+</tr>
+<tr>
+<td><code>huggingface/transformers</code> <code>models/qwen2_vl/</code>, <code>vision_utils.py</code></td>
+<td>main <code>24a90da</code> (2026-11-26), 필요한 파일만 raw 수신</td>
+<td>모델 구현, 이미지·영상 전처리</td>
+</tr>
+<tr>
+<td>transformers <code>modeling_qwen2_vl.py</code></td>
+<td>tag <code>v4.45.0</code> (2024-09, 모델이 처음 들어간 판)</td>
+<td>main과의 변경 대조</td>
+</tr>
+<tr>
+<td>Hub <code>Qwen/Qwen2-VL-{2B,7B,72B}-Instruct</code>의 <code>config.json</code>, <code>preprocessor_config.json</code> (각 1 KB)</td>
+<td>2026-11-26</td>
+<td>구조 설정, 전처리 기본값</td>
+</tr>
+</tbody>
+</table>
+<p>모델 구현은 공식 저장소에 없고 transformers에 있습니다. 공식 저장소는 학습용 위치 번호 계산(<code>rope2d.py</code>)과 유틸을 가집니다. 학습 코드 전체(데이터, 학습 루프)는 이 저장소의 <code>qwen-vl-finetune</code>이 공개한 미세조정용이고, 논문의 사전학습 코드는 공개되지 않았습니다.</p>
+<h2>1. 일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비전 인코더 → 병합 → LLM</td>
+<td>§2.1, 그림 2</td>
+<td><code>Qwen2VLModel</code>: <code>visual</code>(<code>Qwen2VisionTransformerPretrainedModel</code>) + <code>language_model</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>ViT 2D-RoPE, 절대 위치 임베딩 제거</td>
+<td>§2.1</td>
+<td><code>Qwen2VLVisionRotaryEmbedding</code>, 패치 임베딩에 위치 항 없음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>시간 방향 3D 합성곱, 깊이 2</td>
+<td>§2.1</td>
+<td><code>PatchEmbed</code>: <code>Conv3d</code>, 커널 [2, 14, 14], stride 같음, 편향 없음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>이미지 = 같은 프레임 두 장</td>
+<td>§2.1</td>
+<td><code>patchify</code>가 시간 방향으로 <code>expand</code>(복제)해 t = 1 격자</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>2×2 병합</td>
+<td>§2.1</td>
+<td><code>PatchMerger</code>, 격자가 (h/2, w/2, 2, 2) 블록 순서라 연속 4개가 이웃</td>
+<td>일치 (D4)</td>
+</tr>
+<tr>
+<td>224² → 66토큰</td>
+<td>§2.1</td>
+<td><code>smart_resize</code> → 8×8 = 64, + 시작·끝 2</td>
+<td>일치 (<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>텍스트에서 M-RoPE = 1D-RoPE</td>
+<td>§2.1</td>
+<td>세 성분이 같으면 <code>recomposition_frequencies</code>가 1D와 같은 cos, sin</td>
+<td>일치 (직접 구현으로 비트 동일, <code>03</code> §1.3)</td>
+</tr>
+<tr>
+<td>파라미터 (ViT 675M, LM 1.5B/7.6B/72B)</td>
+<td>표 1</td>
+<td>config로 센 값이 Hub safetensors 총합과 정확히 일치</td>
+<td>일치 (<code>03</code> §3.1)</td>
+</tr>
+<tr>
+<td>영상 프레임 상한 768</td>
+<td>§3.2.6</td>
+<td><code>Qwen2VLVideoProcessor.max_frames = 768</code>, <code>qwen-vl-utils</code> <code>FPS_MAX_FRAMES = 768</code>, 기본 fps 2.0</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>문맥 길이 32K</td>
+<td>§3.2.7</td>
+<td>config <code>max_position_embeddings = 32768</code></td>
+<td>일치 (D9)</td>
+</tr>
+<tr>
+<td>학습용 위치 번호</td>
+<td>§2.1</td>
+<td>공식 <code>rope2d.py</code>의 <code>get_rope_index_2</code>가 &quot;다음 구간 = 지금까지 최대 번호 + 1&quot;</td>
+<td>일치 (<code>03</code> §1.4)</td>
+</tr>
+<tr>
+<td>슬라이딩 윈도우</td>
+<td>(논문에 없음)</td>
+<td>config <code>use_sliding_window: false</code>라 전 층 full attention</td>
+<td>영향 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 (D1–D10)</h2>
+<p><strong>D1. M-RoPE의 채널 분할이 논문에 없습니다 (논문에 없음, 영향 큼).</strong> 논문은 &quot;회전 임베딩을 시간·높이·너비 세 성분으로 분해&quot;한다고만 씁니다(§2.1). 코드와 config(2B, 7B, 72B 공통)의 <code>mrope_section = [16, 24, 24]</code>가 head_dim 128의 64쌍을 시간 16, 높이 24, 너비 24로 자릅니다(비율 25%, 37.5%, 37.5%). 배치는 청크 방식(0–15 시간, 16–39 높이, 40–63 너비)이라 너비 축이 가장 느린 주파수를 받습니다(<code>03</code> §1.2, §1.8). base 주파수는 <code>rope_theta = 10⁶</code>입니다.</p>
+<p><strong>D2. ViT의 세부 구조가 논문에 없습니다 (논문에 없음).</strong> config: depth 32, embed 1280, heads 16(head_dim 80), mlp ratio 4, 활성화 <code>quick_gelu</code>, patch 14, spatial merge 2, temporal patch 2. 논문은 &quot;약 675M&quot;과 &quot;DFN에서 초기화&quot;만 씁니다(§2.1, §2.2). 블록 32개 + 패치 임베딩은 631.2M으로, ViT-H/14 규모와 맞습니다. DFN 가중치와의 대응은 확인하지 못했습니다.</p>
+<p><strong>D3. ViT 2D-RoPE의 주파수 배분이 논문에 없습니다 (논문에 없음).</strong> <code>compute_axial_rope_parameters</code>: <code>spatial_dim = head_dim // 2 = 40</code>, <code>inv_freq = 1 / 10000^(arange(0, 40, 2) / 40)</code> (20개), 높이 위치용과 너비 위치용에 같은 주파수를 쓰고 이어 붙인 뒤 한 번 더 이어 붙여 head_dim 80을 채웁니다(<code>recomposition_frequencies</code>). 위치 번호는 병합 전 패치 격자의 행·열이고, 2×2 블록 순서로 나열됩니다(<code>get_vision_position_ids</code>). 직접 구현으로 평행 이동 불변을 확인했습니다(<code>03</code> §1.7).</p>
+<p><strong>D4. 병합기는 &quot;하나의 MLP 층&quot;이 아니라 LayerNorm + 2층 MLP입니다 (논문과 약간 다름, 영향 작음).</strong> §2.1은 &quot;simple MLP layer&quot;라고 씁니다. 코드의 <code>PatchMerger</code>는 <code>LayerNorm(1280)</code> → 인접 4개 이어 붙임(5,120) → <code>Linear(5120, 5120)</code> → GELU → <code>Linear(5120, LM 폭)</code>입니다. 7B에서 약 44.6M, 72B에서 68.2M 파라미터로 LM 폭에 따라 커지므로 &quot;ViT는 LLM 크기와 무관하게 675M&quot;은 병합기를 뺀 631.2M에 대해서만 정확합니다(<code>03</code> §3.1).</p>
+<p><strong>D5. <code>smart_resize</code>의 가장자리 동작이 두 구현에서 다릅니다 (영향 작음, 드문 경우).</strong></p>
+<ul>
+<li>transformers: <code>h_bar = round(h / 28) * 28</code>. 한 변이 14 px 이하이면 Python <code>round</code>가 0.5를 짝수로 보내 0이 되고, 넓이가 <code>min_pixels</code>보다 작다고 판단해 <code>ceil(h·β/28)·28</code>로 키우는 가지에 들어갑니다. 14×2000은 28×672로 줄어 가로가 3분의 1로 깎입니다(<code>03</code> §2.2). 비율이 200을 넘으면 오류.</li>
+<li><code>qwen-vl-utils</code>: <code>max(factor, round_by_factor(·))</code>로 0을 막습니다.</li>
+<li>기본값도 다릅니다. transformers 코드는 <code>max_pixels = 28·28·1280</code>(1,280토큰), Hub의 <code>preprocessor_config.json</code>은 <code>12,845,056</code>(16,384토큰), <code>qwen-vl-utils</code> HEAD는 이미지 최대 16,384토큰입니다. 같은 이미지가 어떤 경로로 들어가느냐에 따라 토큰 수가 2배 이상 갈릴 수 있습니다(1344²: 1,225 대 2,304).</li>
+</ul>
+<p><strong>D6. 영상 뒤 텍스트의 시작 위치가 transformers main(5.24.1)과 공식 학습 코드에서 다릅니다 (논문 §2.1과 다름, 위치 번호 차이는 실측으로 확인, 출력에 미치는 영향은 미확인).</strong></p>
+<ul>
+<li>논문(§2.1), 공식 <code>rope2d.py</code> <code>get_rope_index_2</code>(454, 485행), transformers v4.45.0(<code>modeling_qwen2_vl.py</code> 1562, 1572행): <code>st_idx = llm_pos_ids_list[-1].max() + 1</code>. 즉 영상의 (시간, 높이, 너비) 번호 중 <strong>최대값 + 1</strong>에서 다음 텍스트가 시작합니다.</li>
+<li>transformers main <code>Qwen2VLModel.get_rope_index</code>(989행): <code>current_pos += max(grid_thw[1], grid_thw[2]) // spatial_merge_size</code>. 시간 격자 길이 t'를 무시합니다. 같은 변경이 <code>qwen2_5_vl</code>과 <code>qwen3_vl</code>의 같은 줄에도 있습니다(정적 확인).</li>
+<li><strong>실측.</strong> 네 구현에 같은 입력을 넣어 위치 번호를 원소별로 비교했습니다(<code>analysis/rope_index_check.py</code>, 결과 <code>analysis/rope_index_results.json</code>). 호출 방식: (a) 설치된 transformers 5.24.1은 아주 작은 설정으로 <code>Qwen2VLModel</code>을 만들어(무작위 가중치, 사용하지 않음) <code>get_rope_index</code>를 그대로 호출, (b) main 스냅샷(<code>repo/transformers/modeling_qwen2_vl.py</code>)은 5.24.1의 같은 파일과 해시가 같아(<code>4dcdd088…</code>) 메서드 소스를 ast로 뽑아 stub <code>self</code>로 실행해 (a)와 같은 출력임을 확인, (c) v4.45.0은 의존성 때문에 import하지 않고 메서드를 같은 방식으로 추출·실행, (d) 공식 <code>rope2d.py</code>는 파일을 불러 <code>get_rope_index_2</code>를 호출. 입력은 <code>mrope_check.py</code>의 경우를 <code>&lt;|vision_start|&gt;</code>·<code>&lt;|vision_end|&gt;</code>로 감싼 토큰열(영상 t' = 3, 60 등, 이미지, 이미지+영상, 영상 둘, 왼쪽 패딩 배치 포함 10개).
+<ul>
+<li><strong>공식 <code>rope2d.py</code>와 v4.45.0은 모든 경우에 원소 단위로 같습니다</strong>(위치 번호와 <code>mrope_position_deltas</code>, 패딩 없는 경우).</li>
+<li><strong>5.24.1(= main 스냅샷)은 영상이 있고 영상 뒤에 토큰이 올 때 모두 갈립니다.</strong> 텍스트만, 이미지만(영상 없음), t' ≤ max(h', w')인 영상(t' = 2, 격자 4×4와 8×8)은 같습니다. 갈리는 위치는 영상 구간 바로 뒤의 첫 토큰(<code>&lt;|vision_end|&gt;</code>)부터 시퀀스 끝까지이고 세 축(t, h, w)이 같이 갈립니다(텍스트 토큰은 세 성분이 같음). 영상이 끝에 있어도(뒤에 텍스트 없음) <code>&lt;|vision_end|&gt;</code> 1토큰이 다릅니다.</li>
+<li>영상(t' = 3, 병합 후 2×2) + 텍스트 3: 시퀀스 19토큰에서 인덱스 15–18(네 토큰)이 다릅니다. 공식은 시간 번호 0,0,0,0,1,1,1,1,2,2,2,2(시작 3을 더해 3–5) 뒤 텍스트를 6, 7, 8, 9에서, main은 5, 6, 7, 8에서 시작합니다. 영상의 마지막 시간 번호(5)와 <code>&lt;|vision_end|&gt;</code>의 번호(5)가 겹칩니다.</li>
+<li>영상 60초(t' = 60, 병합 후 16×16, 앞 텍스트 4토큰) + 텍스트 4: 15,370토큰 중 마지막 5토큰(15365–15369)이 다릅니다. 영상의 시간 번호는 5–64이고 공식은 뒤 텍스트를 65에서, main은 21에서 시작합니다. 시간 번호 44개(21–64)가 뒤 텍스트의 시작 번호 이상입니다. 번호가 최대 44 어긋나고 이후 텍스트도 모두 같은 양만큼 어긋납니다. <code>03</code> §1.6의 &quot;44개&quot;와 같은 값입니다.</li>
+<li>영상이 둘 이상이면 어긋남이 쌓입니다. 영상(t' = 5, 2×2) 둘 + 사이·뒤 텍스트: 28토큰이 다르고 최대 6 어긋납니다. 영상마다 뒤 텍스트가 그 영상의 시간 번호와 겹칩니다(첫째: 시간 번호 최대 7, 뒤 시작은 main 5, 공식 8. 둘째: main은 최대 13에 뒤 시작 11, 공식은 최대 16에 뒤 시작 17). 영상 뒤에 이미지가 오거나 이미지 뒤에 영상이 오는 경우도 영상 뒤에서 같은 방식으로 갈립니다.</li>
+<li><code>mrope_check.py</code>의 규칙 재구현(v445 규칙과 main 규칙)은 실측 출력과 모든 경우에 원소 단위로 일치합니다. 직접 구현이 코드의 규칙을 정확히 옮겼습니다.</li>
+<li>부가 관찰: 패딩이 있는 배치에서 <code>mrope_position_deltas</code>의 정의가 다릅니다. 공식·v4.45.0은 패딩 포함 길이를 빼고(<code>len(total_input_ids[i])</code>), main은 패딩 제거 길이를 뺍니다. 패딩 위치의 번호도 공식은 1, main은 0입니다. 위치 번호 자체는 유효 토큰에서 영상 뒤를 빼면 같습니다. main은 디코딩 때 <code>attention_mask</code>의 누적합 + delta로 번호를 만들어(<code>compute_3d_position_ids</code>) 서로 맞물리는 변경으로 보이며, 이 분석은 생성 경로를 실행하지 않았습니다.</li>
+</ul>
+</li>
+<li><strong>영향.</strong> 확인한 사실은 위치 번호가 다르다는 것까지입니다. 시간 번호가 긴 영상 뒤 텍스트에서 영상의 뒤쪽 프레임보다 작아져, 시퀀스 순서(영상 먼저, 텍스트 나중)와 시간 번호의 순서가 거꾸로 됩니다. 모델 출력이 얼마나 달라지는지는 가중치로 재지 않았습니다. 학습은 <code>rope2d.py</code> 쪽 규칙을 썼다고 보이므로(학습 코드 전체가 공개된 것은 아님) HF main으로 t' &gt; max(h', w')인 영상을 추론하면 학습 분포와 다른 위치를 줄 수 있습니다.</li>
+<li><strong>변경 이력은 보지 않았습니다.</strong> 의도된 변경인지(예: 시간 번호를 절대 시간으로 쓰는 후속 모델과의 통일) 버그인지 구분하려면 transformers의 해당 줄 변경 이력과 이슈를 확인해야 합니다. 이슈 제출은 하지 않았습니다.</li>
+</ul>
+<p><strong>D7. 시간 번호는 &quot;프레임마다&quot;가 아니라 &quot;2프레임 묶음마다&quot; 늘어납니다 (표현 차이, 영향 작음).</strong> 논문 §2.1: &quot;영상에서 시간 ID는 프레임마다 증가&quot;. 코드: <code>video_grid_thw</code>의 t는 프레임 수의 절반이고 <code>get_vision_position_ids</code>의 시간 번호는 <code>arange(t') * time_interval</code>(Qwen2-VL에서 <code>time_interval = 1</code>)이라 2프레임마다 1입니다. Qwen2.5-VL 코드는 <code>time_interval = tokens_per_second × second_per_grid_ts</code>로 절대 시간에 맞춥니다(<code>02</code> §3).</p>
+<p><strong>D8. &quot;영상당 토큰 16,384 제한&quot;의 구현이 공개되어 있지 않습니다 (논문에만 있음).</strong> §2.1: 학습 때 영상당 총 토큰을 16,384로 제한하며 프레임 해상도를 동적으로 조절한다고 합니다. 공개 코드에 이를 구현한 곳은 없습니다. <code>qwen-vl-utils</code>는 <code>MODEL_SEQ_LEN = 128000</code>(환경 변수)에서 <code>total_pixels = MODEL_SEQ_LEN·28·28·0.9</code>로 프레임당 최대 넓이를 정하는 추론용 예산을 둡니다(HEAD 기준). transformers의 영상 프로세서에도 <code>cap_pixels_per_frame</code>(기본 미설정, 경고에 &quot;v5.22에서 기본값이 True가 됨&quot;), <code>max_video_tokens = 128000</code>가 있습니다. 즉 16,384는 학습 설정이고 공개 추론 경로의 영상 예산은 다릅니다. 학습 토큰 예산이 추론과 다르면 영상 길이 일반화(그림 5)의 의미가 달라집니다.</p>
+<p><strong>D9. 80K 토큰 추론(그림 5)의 설정이 문서화되어 있지 않습니다.</strong> config <code>max_position_embeddings</code>는 32,768이고 논문 그림 5는 최대 80K토큰 추론을 보입니다. M-RoPE는 위치 번호를 압축하므로 영상 구간의 번호는 수백 안이라(<code>03</code> §1.9) rotary의 위치 한도에는 걸리지 않지만 KV 길이 80K를 어떻게 처리했는지(메모리, 프레임·해상도 설정)는 코드와 논문 어디에도 없습니다. 현재 저장소 README의 긴 문맥 설명(YaRN, 256K)은 Qwen3-VL용입니다.</p>
+<p><strong>D10. 저장소가 Qwen3-VL로 바뀌었습니다 (재현성 단서).</strong> <code>QwenLM/Qwen2-VL</code>이 <code>QwenLM/Qwen3-VL</code>로 이름이 바뀌어 README, 쿡북, <code>qwen-vl-utils</code>(HEAD, <code>image_patch_size</code> 인자와 이미지 최대 16,384토큰, 영상 128–768토큰 상수)가 후속 모델 기준입니다. <code>image_patch_size</code>의 기본값은 14라 병합 단위 28은 Qwen2-VL과 같지만, 이 분석이 읽은 <code>qwen-vl-utils</code>는 Qwen2-VL 시기의 판이 아니라서 영상 예산 상수(<code>03</code> §2.3)가 당시 값과 다를 수 있습니다.</p>
+<h2>3. 구조 요약 (config)</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>2B</th>
+<th>7B</th>
+<th>72B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>hidden / FFN / 층 / heads / KV heads</td>
+<td>1,536 / 8,960 / 28 / 12 / 2</td>
+<td>3,584 / 18,944 / 28 / 28 / 4</td>
+<td>8,192 / 29,568 / 80 / 64 / 8</td>
+</tr>
+<tr>
+<td>head_dim</td>
+<td>128</td>
+<td>128</td>
+<td>128</td>
+</tr>
+<tr>
+<td>vocab</td>
+<td>151,936</td>
+<td>152,064</td>
+<td>152,064</td>
+</tr>
+<tr>
+<td>임베딩 공유</td>
+<td>예</td>
+<td>아니오</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td><code>rope_theta</code>, <code>mrope_section</code></td>
+<td>10⁶, [16, 24, 24]</td>
+<td>같음</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>bf16, Apache-2.0</td>
+<td>bf16, Apache-2.0</td>
+<td>bf16, &quot;other&quot; (Qwen 라이선스)</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>depth 32, embed 1280, heads 16, patch 14, merge 2, temporal 2</td>
+<td>같음</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 구현 가능성 (이 맥, 24 GB, MPS)</h2>
+<table>
+<thead>
+<tr>
+<th>작업</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>토큰 수·위치 번호·파라미터 산술, 표 재계산, 통계</td>
+<td>완료</td>
+<td><code>analysis/*.py</code>, <code>03</code></td>
+</tr>
+<tr>
+<td>2B 추론 (bf16 약 4.4 GB)</td>
+<td>조건부</td>
+<td>가중치 다운로드 승인 필요, transformers·torchvision 등 설치 필요, MPS 정확도 확인 필요. 이번에는 하지 않음</td>
+</tr>
+<tr>
+<td>7B 추론 (bf16 약 16.6 GB)</td>
+<td>조건부, 빠듯함</td>
+<td>24 GB에서 시각 토큰 수천 개를 넣으면 ViT attention 활성화와 KV가 더해짐</td>
+</tr>
+<tr>
+<td>72B</td>
+<td>불가</td>
+<td>약 147 GB</td>
+</tr>
+<tr>
+<td>D6의 실측(main 대 v4.45.0 대 <code>rope2d.py</code>의 위치 번호 출력 비교)</td>
+<td>완료</td>
+<td>가중치 없이 <code>get_rope_index</code>만 호출(transformers 5.24.1 설치 승인 후). <code>analysis/rope_index_check.py</code>, <code>rope_index_results.json</code>. 남은 것: 위치 번호 차이가 모델 출력에 미치는 영향(가중치 필요, 2B 추론으로 따로 해야 함)</td>
+</tr>
+<tr>
+<td>학습, 12개 이상 벤치마크 평가</td>
+<td>불가</td>
+<td>GPU, 데이터</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 후속 모델 코드와의 변경 요약 (참고용, 정적 확인)</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Qwen2-VL</th>
+<th>Qwen2.5-VL</th>
+<th>Qwen3-VL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>시간 번호</td>
+<td>2프레임 묶음마다 +1</td>
+<td><code>tokens_per_second × second_per_grid_ts</code> (절대 시간)</td>
+<td>프레임마다 타임스탬프 텍스트, 시간 격자 1</td>
+</tr>
+<tr>
+<td>M-RoPE 채널</td>
+<td>청크 [16, 24, 24]</td>
+<td>청크, 기본값 [16, 24, 24] (<code>recomposition_frequencies</code>가 같은 규칙)</td>
+<td><strong>인터리브</strong> [24, 20, 20]</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>전 층 전체 attention(프레임 단위)</td>
+<td>창 attention + 일부 층만 전체(<code>window_size</code>, <code>fullatt_block_indexes</code>)</td>
+<td>읽지 않음(<code>deepstack_features</code> 존재)</td>
+</tr>
+</tbody>
+</table>
+<p>이 표는 transformers main의 모델 파일에서 확인한 것이고 후속 논문 본문은 읽지 않았습니다.</p>
+</section></body></html>

@@ -9,7 +9,7 @@ HF 데이터셋(전체·Lite·Verified의 test 분할)과 SWE-bench/experiments�
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 구성 파이프라인, 채점, 결과표 요약, 한계 |
 | `analysis/02_prior_work.md` | 계보와 후속(Lite, Verified, Multimodal, SWE-Gym 등), 테스트 품질 비판 |
 | `analysis/03_analysis.md` | 통계 재계산, 구간, 짝지은 검정, 라벨 잡음 |

@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 모델, 데이터 엔진, 실험, 한계 |
 | `analysis/02_prior_work.md` | 계보, 후속 문헌, GitHub·자료 표 |
 | `analysis/03_analysis.md` | 파라미터·계산량 근사식, 표 재계산, 표본 오차, 그림 5 판독 |

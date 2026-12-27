@@ -39,7 +39,7 @@ MAST는 다중 에이전트 실패를 말할 공통 어휘를 제공하고 데�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Why Do Multi-Agent LLM Systems Fail? (MAST)](analysis/01_paper_analysis.md)
 - [02. 선행 연구, 이후 연구, 자료 정보](analysis/02_prior_work.md)
 - [03. 재계산과 통계 검증](analysis/03_analysis.md)

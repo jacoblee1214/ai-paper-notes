@@ -53,7 +53,7 @@ CoT 없는 답 A와 CoT 답 B의 정확도를 a, b라 하면 P(A=B) ≥ P(둘 �
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01 논문 분석: Measuring Faithfulness in Chain-of-Thought Reasoning (arXiv:2307.13702)](analysis/01_paper_analysis.md)
 - [02 선행 연구와 이후 연구 (Lanham et al. 2023, arXiv:2307.13702)](analysis/02_prior_work.md)
 - [03 검산과 재계산 (Lanham et al. 2023)](analysis/03_analysis.md)

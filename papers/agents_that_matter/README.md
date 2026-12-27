@@ -13,7 +13,7 @@ Kapoor, Stroebl, Siegel, Nadgir, Narayanan, *AI Agents That Matter* (TMLR 2025)�
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 실험 설정, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 후속 문헌, 자료 표, 학회 |
 | `analysis/03_analysis.md` | 재계산, 비용 산술, 동률 검정, 파레토, HotPotQA, NovelQA, 홀드아웃 |

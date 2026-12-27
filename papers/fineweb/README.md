@@ -13,7 +13,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 파이프라인, 실험 설계, 주장 P1–P15, 한계 |
 | `analysis/02_prior_work.md` | 구성 요소의 출처, 가까운 대안, 이후 문헌(초록 수준), 자료 표 |
 | `analysis/03_analysis.md` | 검증 V1–V16: 크기 산술, MinHash 식, CSV 재계산, 그림 판독, 단계별 검정, FineWeb-Edu |

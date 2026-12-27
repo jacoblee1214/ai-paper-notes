@@ -14,7 +14,7 @@ Kadavath et al. (Anthropic), *Language Models (Mostly) Know What They Know* (arX
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 지표 정의, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 이후 문헌 |
 | `analysis/03_analysis.md` | 지표 검산, 표와 그림 값 재계산, 토이 |

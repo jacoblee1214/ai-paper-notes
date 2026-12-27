@@ -4,7 +4,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 방법, LR sensitivity 정의, 주장 C1–C10과 근거 위치 |
 | `analysis/02_prior_work.md` | 출처와 이후 문헌(초록·기억 수준 표시), 자료 정보 |
 | `analysis/03_analysis.md` | LR sensitivity 재계산, logit 식, qk-layernorm 상한, z-loss·layernorm 기울기, ε, 그림 9 재적합, weight decay |

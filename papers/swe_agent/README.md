@@ -9,7 +9,7 @@ SWE-bench/experiments의 공개 결과 파일(문항별 해결 목록)로 논문
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, ACI 구성, 표·그림 요약, 한계 |
 | `analysis/02_prior_work.md` | 계보와 후속(Agentless, mini-swe-agent 등), 자료 표 |
 | `analysis/03_analysis.md` | 표 재계산, 구간, 짝지은 검정, 어블레이션 잡음, 공개 파일 대조 |

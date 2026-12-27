@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, RQ1–RQ4, 주장과 근거, 한계 |
 | `analysis/02_prior_work.md` | 계보와 후속 연구, 공식 저장소 정보 |
 | `analysis/03_analysis.md` | 표 재계산, 구간, 짝지은 검정, 외삽 구간 |

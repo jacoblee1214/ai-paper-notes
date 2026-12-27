@@ -1,0 +1,1591 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DCLM 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>DataComp-LM (arXiv:2406.11794) 분석 리포트</h1>
+<p class="meta">DataComp-LM: In search of the next generation of training sets for language models · arXiv:2406.11794 v4 (2025-04-21) · NeurIPS 2024 Datasets and Benchmarks 포스터 (neurips.cc 공식 목록 2026-12-04) · 공식 코드 mlfoundations/dclm (MIT, HEAD 361714bdd60b, 정적 대조만) · 분석일 2026-12-04 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>논문의 CORE 점수는 2025-09에 저장소가 고친 기준선 이전(v1) 값입니다.</strong> 12개 과제의 무작위 기준선이 바뀌었고(CORE에 속한 것은 3개) 모든 CORE가 0.98–2.64점 내려갑니다. 서열은 보존됩니다(Spearman 0.9996). 논문 표 66행은 공개 평가 JSON의 v1 값과 모두 일치합니다 (<code>03</code> §2, §3).</li>
+<li><strong>fastText 필터(표 4)는 기본 필터·PageRank·SemDedup·BGE보다 분명히 높지만(+2.7–4.1점, z &gt; 2), AskLLM·perplexity·top-k와의 차이(+1.0–1.6점)는 시드 잡음 SD 0.9에서 유의하지 않습니다.</strong> 공개 자료에 시드 반복이 없고 CORE의 문항 표본 오차가 이미 0.6점입니다 (<code>03</code> §4, §5.1).</li>
+<li><strong>규모 간 상관은 재현되지만(그림 3의 30점을 PDF에서 읽어 r = 0.837, 0.955, 0.982), 약한 기준 데이터 4개와 변형 6개의 격차에서 옵니다.</strong> 변형 6개만 보면 r = -0.23(400M), 0.44(1B), 0.39(3B)이고 구간이 0을 포함합니다. 공개 DB 15개로 넓히면 1B 최고 데이터가 7B에서 7위입니다 (<code>03</code> §6).</li>
+<li><strong>사람 판단 분석(부록 N)의 결론은 점 하나에 의존합니다.</strong> 그림 9의 16점으로 R² 0.292를 재현했지만 패널 (a)는 p = 0.031의 음의 상관이고 AskLLM 한 점을 빼면 약해집니다 (<code>03</code> §7).</li>
+<li><strong>중심화 정규화가 BoolQ(기준선 62)를 2.6배로 키워 7B-1x CORE 이득의 26%가 BoolQ 하나에서 옵니다.</strong> CORE는 BFF 최소 n-gram 5의 MMLU 붕괴(-11.8점)를 보지 못합니다(CORE -1.3) (<code>03</code> §5.4, §5.5).</li>
+<li><strong>최종 모델 비교(표 8)는 계산량은 맞고 CORE는 Llama 3 8B와 같지만 MMLU는 2.5점 낮습니다(z 4.4).</strong> &quot;DCLM-Baseline 7B&quot;는 StarCoder·ProofPile2·수학 쿨다운·모델 수프를 더한 모델입니다 (<code>03</code> §8).</li>
+</ol>
+<h2>검증 범위</h2>
+<ul>
+<li><strong>한 일:</strong> 공개 평가 JSON 156개와 416행 DB로 표 66행 재현, 점수 정의 재계산(v1·v2), 문항 표본 오차, 필터 비교 검정, PDF 벡터 그림 3·9의 점 판독, 공개 사람 라벨 재계산, 공식 코드·설정 정적 대조.</li>
+<li><strong>하지 않은 일:</strong> 모델 학습·추론, 데이터셋·가중치 다운로드, API 호출, 코드 실행. 재현 제안은</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: DataComp-LM (arXiv:2406.11794)</h1>
+<p><em>DataComp-LM: In search of the next generation of training sets for language models</em> (Li, Fang, Smyrnis, Ivgi 외 50여 명, Apple·UW·TRI 등). 분석 판은 arXiv v4(2025-04-21, 최신, 본문 10쪽 + 부록 89쪽). NeurIPS 2024 Datasets and Benchmarks 트랙 포스터. 위치 표기는 논문 번호(§, 표, 그림, 부록)입니다.</p>
+<h2>1. 문제와 기여</h2>
+<p><strong>문제.</strong> 데이터 선별(필터링, 중복 제거, 혼합) 제안은 많지만 모델 구조·계산량·하이퍼파라미터가 제각각인 모델끼리 비교해서, 어떤 방법이 정말 좋은지 알 수 없습니다(§1). 학습 데이터 자체도 공개되지 않는 경우가 많습니다.</p>
+<p><strong>기여(§1).</strong></p>
+<ol>
+<li><strong>DCLM-Pool</strong>: 2013–2022년 Common Crawl 전체를 resiliparse로 다시 추출한 240T 토큰(문서 200B개, gzip 370TB. 부록 E는 340TB)(§3.1).</li>
+<li><strong>벤치마크 틀</strong>: 모델 구조·학습 레시피·평가를 고정하고 데이터만 바꾸는 5개 경쟁 규모(§3.2, 표 1)와 필터링·혼합 두 트랙(§3.3), 53개 평가(§3.5).</li>
+<li><strong>규모 간 전이 조사</strong>: 400M-1x 같은 작은 규모의 순위가 7B-1x를 예측한다는 주장(§3.2, 그림 3).</li>
+<li><strong>416개 기준선 실험</strong>(§1, 부록 D)으로 만든 DCLM-Baseline(3.8T 토큰). 핵심 결론은 &quot;모델 기반 필터링이 열쇠&quot;이고, fastText 이진 분류기(OH-2.5 + ELI5 양성 예시, 상위 10% 유지)가 가장 좋았습니다(§4.4, 표 4, 5).</li>
+<li><strong>최종 모델</strong>: DCLM-Baseline에 StarCoder·ProofPile2를 섞은 4.1T 토큰으로 7B 모델을 2.5T 토큰(+장문맥 0.1T) 학습해 MMLU 64%(표 8).</li>
+</ol>
+<h2>2. 벤치마크 설계</h2>
+<h3>2.1 경쟁 규모(표 1)</h3>
+<table>
+<thead>
+<tr>
+<th>규모</th>
+<th>파라미터 N</th>
+<th>학습 토큰 D</th>
+<th>6ND FLOPs</th>
+<th>H100 시간</th>
+<th>풀 크기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400M-1x</td>
+<td>412M</td>
+<td>8.2B</td>
+<td>2.0e19</td>
+<td>26</td>
+<td>469B</td>
+</tr>
+<tr>
+<td>1B-1x</td>
+<td>1.4B</td>
+<td>28.8B</td>
+<td>2.4e20</td>
+<td>240</td>
+<td>1.64T</td>
+</tr>
+<tr>
+<td>3B-1x</td>
+<td>2.8B</td>
+<td>55.9B</td>
+<td>9.4e20</td>
+<td>740</td>
+<td>3.18T</td>
+</tr>
+<tr>
+<td>7B-1x</td>
+<td>6.9B</td>
+<td>138B</td>
+<td>5.7e21</td>
+<td>3,700</td>
+<td>7.85T</td>
+</tr>
+<tr>
+<td>7B-2x</td>
+<td>6.9B</td>
+<td>276B</td>
+<td>1.1e22</td>
+<td>7,300</td>
+<td>15.7T</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>D = 20 · N · (Chinchilla 배수). 풀 크기는 학습 토큰의 57배로 일정해서, 필터가 데이터를 2% 안팎만 남기는 것까지 허용합니다(§3.3). 풀이 학습 토큰보다 충분히 커야 &quot;필터링&quot;이 의미 있다는 설계입니다(부록 C.2).</li>
+<li>아키텍처는 OpenLM의 decoder-only Transformer(SwiGLU, qk-LayerNorm, z-loss), 시퀀스 길이 2048, GPT-NeoX 토크나이저 50k(부록 F, 표 10). 학습률은 400M·1B·3B가 3e-3, 7B가 2e-3(표 10). 문서 사이 attention 마스크 없음.</li>
+</ul>
+<h3>2.2 트랙(§3.3, 부록 C)</h3>
+<ul>
+<li><strong>필터링 트랙</strong>: 지정한 풀 부분집합만 쓰고 외부 데이터 불가. 외부 데이터로 학습한 모델(분류기, 패러프레이저)은 쓸 수 있되 평가 데이터 유입은 금지.</li>
+<li><strong>혼합 트랙</strong>: 풀 외 어떤 출처든 허용. 공개 가능, 평가 데이터 미포함.</li>
+<li>공통 규칙: 토큰화·셔플 스크립트 고정, 학습·평가 코드 변경 금지, 평가 데이터를 평가·오염 제거 외 용도로 쓰는 것 금지(부록 C.1).</li>
+<li>오염 제거는 풀에 적용하지 않고 도구만 제공, 제출 시 보고서 요구(§3.1).</li>
+</ul>
+<h3>2.3 평가(§3.5, 부록 G)</h3>
+<ul>
+<li>53개 평가(LLM-Foundry 기반). 세 가지 지표: MMLU 5-shot, <strong>CORE</strong>(22개 과제의 중심화 정확도), <strong>EXTENDED</strong>(53개 전체의 중심화 정확도).</li>
+<li>중심화 정확도 = (정확도 - 무작위 기준선) / (1 - 무작위 기준선). 논문 본문은 &quot;0이 무작위 추측, 1이 만점&quot;이라고 서술(§3.5). 기준선 값은 논문에 없고 코드 <code>eval/eval_meta_data.csv</code>에 있습니다(<code>03</code> §2, <code>04</code>).</li>
+<li>CORE 22개(부록 G.1): AGI Eval LSAT-AR, ARC-Easy·Challenge, Big-Bench 6개(QA Wikidata, Dyck, Operators, Repeat Copy Logic, CS Algorithms, Language ID), BoolQ, CommonsenseQA, COPA, CoQA, HellaSwag 0-shot·10-shot, Jeopardy, LAMBADA, OpenBookQA, PIQA, SQuAD, Winograd, Winogrande. 문항 수는 32(Repeat Copy Logic)에서 20,321(QA Wikidata)까지.</li>
+<li>선정 사유: &quot;작은 규모에서도 분산이 낮은 신호&quot;(§3.5, 부록 G.1). 사유를 뒷받침하는 분산 측정은 논문에 없습니다(§6은 &quot;run-to-run variation을 충분히 못 살폈다&quot;고 인정).</li>
+</ul>
+<h2>3. DCLM-Baseline을 만든 과정(§4)</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>비교한 것</th>
+<th>선택</th>
+<th>근거 표</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기존 데이터 평가</td>
+<td>C4, RedPajama, Dolma-V1, RefinedWeb (7B-1x)</td>
+<td>RefinedWeb의 휴리스틱 필터 채택</td>
+<td>표 2</td>
+</tr>
+<tr>
+<td>텍스트 추출</td>
+<td>resiliparse, trafilatura, WET (1B-1x)</td>
+<td>resiliparse(WET보다 CORE +3.4, trafilatura와 비슷하고 8배 빠름)</td>
+<td>표 3, 표 16</td>
+</tr>
+<tr>
+<td>중복 제거</td>
+<td>MinHash(+접미사 배열), Bloom 필터(BFF)</td>
+<td>BFF(min n-gram 13, 10샤드)</td>
+<td>표 17, 18, 19</td>
+</tr>
+<tr>
+<td>모델 기반 필터</td>
+<td>PageRank, SemDedup, BGE 선형 분류기, AskLLM, perplexity, top-k logits, fastText (1B-1x)</td>
+<td>fastText</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>fastText 변형</td>
+<td>양성 데이터(Wikipedia, OWT2, GPT-3 근사, OH-2.5+ELI5), 임계값(10/15/20%), 특징(uni/bigram) (7B-1x)</td>
+<td>OH-2.5+ELI5, 상위 10%, bigram</td>
+<td>표 5, 14</td>
+</tr>
+<tr>
+<td>혼합</td>
+<td>RPJ 고품질 출처 섞기 (1B-1x)</td>
+<td><strong>섞지 않음</strong>(DCLM-Baseline에서는 섞으면 CORE -1.2)</td>
+<td>표 6, 24</td>
+</tr>
+<tr>
+<td>오염</td>
+<td>MMLU·HellaSwag 중복 제거 후 재학습 (7B-2x)</td>
+<td>점수가 떨어지지 않음</td>
+<td>표 7, 25</td>
+</tr>
+</tbody>
+</table>
+<p>파이프라인 전체: DCLM-Pool(240T) → RefinedWeb 휴리스틱 필터(영어, URL, 길이, 반복 등, 그림 4) → Bloom 중복 제거 → fastText 상위 10% → <strong>DCLM-Baseline 3.8T 토큰</strong>(풀의 1.6%).</p>
+<p><strong>fastText 분류기(부록 J.1).</strong> 양성 20만, 음성 20만(RefinedWeb 재현판에서 무작위). 양성은 OpenHermes-2.5 10만 + ELI5(r/ExplainLikeImFive, 글 점수 ≥ 0, 최고 답변 점수 ≥ 5, 댓글 ≥ 3개) 10만. fastText 기본 설정, 단어 bigram만 추가. 문서 점수는 양성 확률, 임계값은 백분위.</p>
+<h2>4. 실험 결과 요약</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2 (7B-1x)</td>
+<td>기존 데이터 CORE</td>
+<td>C4 34.2, Dolma 35.0, RPJ 35.3, RefinedWeb 36.9</td>
+</tr>
+<tr>
+<td>3 (1B-1x)</td>
+<td>추출기 CORE</td>
+<td>resiliparse 24.1, trafilatura 24.5, WET 20.7</td>
+</tr>
+<tr>
+<td>4 (1B-1x)</td>
+<td>필터 CORE</td>
+<td>RW 재현 27.5, PageRank 26.1, SemDedup 27.1, BGE 27.2, AskLLM 28.6, perplexity 29.0, top-k 29.2, <strong>fastText 30.2</strong></td>
+</tr>
+<tr>
+<td>5 (7B-1x)</td>
+<td>양성 데이터 CORE</td>
+<td>OH-2.5+ELI5 41.0, Wikipedia 35.7, OWT2 34.7, GPT-3 근사 37.5</td>
+</tr>
+<tr>
+<td>6 (1B-1x)</td>
+<td>혼합 효과</td>
+<td>C4 +2.2, RPJ-CC +1.7, RW +1.4, DCLM-Baseline -1.2</td>
+</tr>
+<tr>
+<td>8</td>
+<td>최종 비교</td>
+<td>DCLM-Baseline 7B 2.6T: CORE 57.1, MMLU 63.7, EXTENDED 45.4</td>
+</tr>
+</tbody>
+</table>
+<p>표 8의 비교 대상은 Llama 3 8B(15T 토큰, CORE 57.6, MMLU 66.2), Mistral-0.3(CORE 57.0, MMLU 62.7), Gemma 8B(6T, 57.8, 64.3), MAP-Neo 7B(4.5T, 50.2, 57.1), OLMo-1.7(2.1T, 47.0, 54.0), Phi-3(61.0, 69.9) 등입니다.</p>
+<h2>5. 주장과 근거 위치 (P1–P14)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>400M–3B의 데이터 순위가 7B-1x를 예측한다(Pearson r = 0.838, 0.956, 0.982)</td>
+<td>§3.2, 그림 3</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>데이터 개선과 하이퍼파라미터 개선은 직교하며 순위는 HP·구조 변경에도 유지</td>
+<td>부록 H(표 12, 13), 부록 I(그림 6)</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>엄격한 추출기(resiliparse, trafilatura)가 WET보다 CORE 2.5점 이상 높다</td>
+<td>§4.2, 표 3</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>Bloom 필터와 MinHash+접미사 배열은 7B-2x에서 CORE 0.2점 안에서 비슷하고 Bloom이 10TB 이상으로 확장하기 쉽다</td>
+<td>§4.3, 표 17–19</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>모델 기반 필터링이 열쇠이고 fastText가 가장 좋다</td>
+<td>§4.4, 표 4</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>양성 예시로 OH-2.5+ELI5를 쓰면 다른 선택보다 CORE +3.5점</td>
+<td>§4.4, 표 5</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>상위 10%가 15%, 20%보다 낫다</td>
+<td>표 5</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>사람 품질 판단은 필터 효과와 상관이 약하다(R² &lt; 0.3)</td>
+<td>부록 N, 그림 9</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>성능 좋은 필터가 있으면 고품질 출처 혼합은 오히려 해롭다</td>
+<td>§4.5, 표 6, 24</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>MMLU·HellaSwag 중복 제거는 점수를 떨어뜨리지 않는다(오염이 이득의 원인이 아니다)</td>
+<td>§4.6, 표 7</td>
+</tr>
+<tr>
+<td>P11</td>
+<td>DCLM-Baseline 7B(2.6T)는 공개 데이터 모델 중 최고(MMLU 64%, MAP-Neo 대비 +6.6점, 계산 40% 적음)</td>
+<td>§5, 표 8, 초록</td>
+</tr>
+<tr>
+<td>P12</td>
+<td>Llama 3 8B보다 6.6배 적은 계산으로 53개 평가 평균이 비슷</td>
+<td>초록, 표 8</td>
+</tr>
+<tr>
+<td>P13</td>
+<td>7B 280B 토큰 기준 필터 선택만으로 MMLU 35%에서 44%</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>P14</td>
+<td>OH-2.5로 필터해도 이후 지시 튜닝 이득을 막지 않는다</td>
+<td>§4.4, 부록 P(표 26)</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 논문이 밝힌 한계(§6)</h2>
+<ul>
+<li>설계 차원을 하나씩만 절제했고 모든 접근을 큰 규모에서 시험하지 못함, 7B 초과 모델 학습 못 함.</li>
+<li><strong>run-to-run 변동을 충분히 탐색하지 못함</strong>(§6). 시드 반복·오차 막대가 어디에도 없습니다(<code>03</code> §5).</li>
+<li>토크나이저 하나(GPT-NeoX)만 씀. 코드·수학 성능은 낮고(표 8의 최종 모델은 StarCoder·ProofPile2를 섞음), 다국어·공정성·안전은 부록 S 수준.</li>
+<li>부록 U의 데이터시트: PII·민감 콘텐츠 별도 처리 없음, robots.txt 준수에 의존(부록 E).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구: DataComp-LM (arXiv:2406.11794)</h1>
+<h2>1. 계보: 구성 요소별 출처</h2>
+<p>논문이 직접 인용한 출처입니다(§2, §4, 부록 B, J, L).</p>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서 바뀐 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;데이터만 바꿔 겨루는 벤치마크&quot; 틀</td>
+<td>DataComp(Gadre 외 2023, 이미지-텍스트), DataPerf</td>
+<td>언어 모델용으로 가져옴. 풀 240T 토큰, 400M–7B(§2)</td>
+</tr>
+<tr>
+<td>모델 기반 품질 필터</td>
+<td>GPT-3의 분류기 필터(Brown 외 2020), CCNet의 perplexity 필터, DFN(Fang 외 2023, 데이터 필터링 네트워크)</td>
+<td>fastText 이진 분류기에 <strong>지시형 데이터를 양성 예시</strong>로 쓰는 새 선택(§4.4)</td>
+</tr>
+<tr>
+<td>휴리스틱 필터</td>
+<td>RefinedWeb(Penedo 외 2023)</td>
+<td>그대로 채택하고 재현(§4.1)</td>
+</tr>
+<tr>
+<td>텍스트 추출</td>
+<td>resiliparse, trafilatura(RefinedWeb), Common Crawl WET</td>
+<td>추출기 비교로 resiliparse 선택(§4.2)</td>
+</tr>
+<tr>
+<td>중복 제거</td>
+<td>MinHash(Broder), 접미사 배열(Lee 외 2022), Dolma의 Bloom 필터</td>
+<td>&quot;BFF&quot;로 수정한 Bloom 필터, 10샤드, 10TB 이상으로 확장(§4.3, 부록 L)</td>
+</tr>
+<tr>
+<td>학습 레시피</td>
+<td>Wortsman 외(2023, 작은 규모 대리 실험), Gadre 외(2024, 과학습), OpenLM</td>
+<td>규모별 HP 고정(표 10)(부록 F)</td>
+</tr>
+<tr>
+<td>평가 도구</td>
+<td>LLM-Foundry(MosaicML) 평가 모음</td>
+<td>CORE 22개를 &quot;저분산&quot;으로 선정(§3.5)</td>
+</tr>
+<tr>
+<td>규모 설계</td>
+<td>Chinchilla(Hoffmann 외 2022)</td>
+<td>토큰 = 20 × 파라미터 × 배수(§3.2)</td>
+</tr>
+<tr>
+<td>분류기 필터의 대안</td>
+<td>PageRank, SemDedup(Abbas 외), AskLLM(Sachdeva 외), BGE 임베딩 분류기, top-k logits</td>
+<td>표 4로 직접 비교(§4.4)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>가까운 대안(데이터 쪽)</strong>: C4, The Pile, RefinedWeb, Dolma, RedPajama(-V2), FineWeb(·FineWeb-Edu), SlimPajama. 비교 대상 중 FineWeb·FineWeb-Edu는 부록 G.2·표 8에서 직접 나옵니다.</p>
+<h2>2. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><code>fineweb/</code>(91번, arXiv:2406.17557)가 같은 질문의 형제 논문입니다(§3).</li>
+<li><code>small_scale_proxies/</code>(arXiv:2309.14322, Wortsman 외): DCLM의 학습 레시피(qk-LayerNorm, z-loss, 학습률 민감도 관점)의 출처. <code>03</code> §5.2의 &quot;HP가 데이터 순위에 영향&quot;을 읽는 틀입니다.</li>
+<li><code>eval_error_bars/</code>(arXiv:2411.00640), <code>little_power/</code>(arXiv:2010.06595): 평가에 오차 막대를 붙이는 틀. <code>03</code> §4의 문항 SE 계산이 그 관점입니다.</li>
+<li><code>test_set_contamination/</code>(arXiv:2310.17623): DCLM은 오염을 &quot;MMLU·HellaSwag 문장을 포함한 문서를 제거하고 재학습해 점수가 안 내려가는지&quot;로만 점검합니다(§4.6, 표 7). 이 방식의 검출력은 부록 O의 플래그 비율(DCLM-Baseline 0.007%)을 보면 낮고, 그 폴더의 증명 방식과 다른 접근입니다.</li>
+<li><code>data_constrained/</code>(90번, 같은 묶음, 진행 중)와는 데이터를 반복할 때의 스케일링 법칙이라는 다른 질문입니다. 비교는 90번이 끝난 뒤.</li>
+</ul>
+<h2>3. FineWeb(91번)와의 비교</h2>
+<p>두 논문은 같은 달(2024-06)에 독립적으로 나왔고 둘 다 &quot;웹 데이터를 어떻게 걸러 사전학습 데이터를 만드는가&quot;를 다룹니다. 정리는 <code>fineweb/README.md</code>와 <code>fineweb/analysis/03_analysis.md</code>를 기준으로 했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>FineWeb(91번)</th>
+<th>DCLM(92번)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>목표</td>
+<td>최고의 공개 데이터셋과 만든 과정 공개</td>
+<td>데이터 선별용 <strong>벤치마크</strong>와 그 위의 기준선</td>
+</tr>
+<tr>
+<td>절제 모델</td>
+<td>1.71B 하나, 28B 토큰(단계 절제), 350B(최종 확인)</td>
+<td>412M–6.9B 다섯 규모, 8B–276B 토큰(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>8개 벤치마크의 <code>acc_norm</code> 평균(1000문항으로 자름, 집계 점수)</td>
+<td>CORE 22개 + EXTENDED 53개의 <strong>중심화 정확도</strong>(무작위 기준선 보정)와 MMLU 5-shot</td>
+</tr>
+<tr>
+<td>MMLU 방식</td>
+<td>LightEval, 정답 문장 로그우도(cloze)</td>
+<td>LLM-Foundry, 선택지 글자 로그우도(부록 G.2)</td>
+</tr>
+<tr>
+<td>시드·오차</td>
+<td>모델 2개 평균이라고만 서술, 오차 막대 없음</td>
+<td><strong>시드 반복 없음</strong>(§6이 인정), 오차 막대 없음</td>
+</tr>
+<tr>
+<td>공개 평가 자료</td>
+<td><code>eval_results.csv</code>(350B, 실행 7개)</td>
+<td><code>exp_data</code>(평가 JSON 156개, 과제별 점수)와 416행 DB. 3B 규모는 없음</td>
+</tr>
+<tr>
+<td>중복 제거</td>
+<td><strong>덤프별</strong> MinHash(전역보다 낫다고 결론)</td>
+<td>Bloom 필터(BFF), 샤드 수가 많을수록 토큰 수율이 늘고 샤딩이 성능을 돕는다는 보고를 FineWeb로 인용(부록 L.2.2 [129])</td>
+</tr>
+<tr>
+<td>품질 분류기</td>
+<td>Llama-3-70B가 매긴 교육성 0–5 주석 46만 개로 학습한 임베딩 위 선형 회귀, 임계값 3</td>
+<td>fastText 이진 분류기, 양성 = <strong>OpenHermes-2.5(합성 지시 데이터) 10만 + ELI5(Reddit, 사람이 쓴 글) 10만</strong>, 음성 = RefinedWeb 재현판 무작위 20만, 상위 10%</td>
+</tr>
+<tr>
+<td>정답의 성격</td>
+<td>LLM 주석 그 자체(사람 판단과의 일치는 아님)</td>
+<td>라벨이 아니라 &quot;출처&quot;(지시형·설명형 글 대 일반 웹). 사람 품질 판단은 부록 N에서 따로 시험해 상관이 약하다고 보고</td>
+</tr>
+<tr>
+<td>필터 후 잔량</td>
+<td>FineWeb-Edu 1.3T / 15T = 8.7%</td>
+<td>DCLM-Baseline 3.8T / 240T = 1.6%, 필터만으로 상위 10%</td>
+</tr>
+<tr>
+<td>이득의 위치</td>
+<td>집계 이득이 MMLU·ARC·OBQA 세 과제의 몫(<code>fineweb</code> <code>03</code> V15)</td>
+<td>이득 과제 17–20개에 퍼짐, 상위 5개가 약 70%, 7B-1x에서 BoolQ 하나가 26%(<code>03</code> §5.5)</td>
+</tr>
+<tr>
+<td>단계별 이득의 잡음</td>
+<td>마지막 두 단계는 잡음 폭(<code>fineweb</code> <code>03</code> V12)</td>
+<td>필터 사이 비교는 일부가 잡음 폭(<code>03</code> §5.1)</td>
+</tr>
+<tr>
+<td>오염 점검</td>
+<td>없음</td>
+<td>문서 제거 후 재학습(표 7), 플래그 비율 비교(표 25)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>분류기 양성 데이터의 성격.</strong> 흔히 &quot;사람 지시 데이터&quot;처럼 요약되지만, 논문 참고문헌 [165]는 OpenHermes-2.5를 &quot;An open dataset of synthetic data for generalist LLM assistants&quot;라고 부릅니다. 양성 20만 중 절반이 합성(LLM 생성) 데이터이고(논문 본문은 &quot;synthetic&quot;이라고만 적고 생성 모델은 적지 않음, 공개 설명으로는 GPT-4 출력이 대부분이지만 이 분석에서 확인하지 않았습니다) 절반(ELI5)만 사람이 쓴 글입니다. 따라서 DCLM의 fastText 필터도 &quot;LLM이 만든 글과 닮은 문서를 고르는&quot; 성격이 있어 FineWeb-Edu의 Llama-3 주석과 거리가 멀지 않을 수 있습니다(추정, 두 분류기가 같은 문서를 얼마나 고르는지는 확인하지 못했습니다). 단 DCLM은 라벨을 문서에 달지 않고 출처의 분포를 학습한다는 점, 음성이 &quot;RefinedWeb 무작위&quot;라는 점이 다릅니다.</p>
+<p><strong>결론의 일치.</strong></p>
+<ul>
+<li>둘 다 휴리스틱 필터와 중복 제거를 한 뒤 <strong>분류기 필터가 한 단계 더 큰 이득</strong>을 준다고 봅니다. DCLM 표 8: 7B 0.28T에서 FineWeb-Edu(CORE 41.9, MMLU 37.3) 대 DCLM-Baseline(CORE 48.9, MMLU 50.8). 같은 도구로 같은 규모에서 측정한 직접 비교이지만 학습률이 달랐고(FineWeb-Edu 2e-3, DCLM 1e-3) 한 번씩입니다(<code>03</code> §8.2).</li>
+<li>둘 다 필터가 데이터를 크게 줄입니다(8.7%, 1.6%). FineWeb 쪽은 이 비율이 큰 학습에서 문제가 될 수 있다는 Nemotron-CC의 지적(<code>fineweb</code> <code>04</code> C3)에 해당합니다.</li>
+</ul>
+<p><strong>결론의 불일치 또는 긴장.</strong></p>
+<ol>
+<li><strong>평가 도구가 순위를 가릅니다.</strong> DCLM 부록 G.2는 LightEval(FineWeb의 도구)로 재면 FineWeb-Edu 7B-2x와 DCLM 7B-2x가 비슷하게 나오고 LLM-Foundry로 재면 약 10점 벌어진다고 보고합니다. 큰 모델들의 MMLU가 LightEval에서는 0.43–0.44로 &quot;눌려&quot; 구별이 안 된다는 설명입니다(Gemma-7B, Llama3-8B, Mistral-7B가 LLM-Foundry에서는 0.56–0.62). 같은 데이터 쌍이 도구에 따라 &quot;같다&quot;와 &quot;10점 차이&quot;로 갈립니다. FineWeb 분석의 &quot;MMLU는 cloze 방식&quot;이라는 단서와 직접 연결됩니다.</li>
+<li><strong>잡음에 대한 태도.</strong> FineWeb은 모델 2개 평균과 1000문항 절단을 알리고 CSV로 단계별 이득을 검증할 수 있게 했습니다. DCLM은 시드 반복이 없고 공개 평가 DB에 &quot;순수 시드 반복&quot;이 없습니다(<code>03</code> §4). 두 논문 모두 &quot;한 번의 실행&quot; 위에서 순위를 말합니다.</li>
+<li><strong>중복 제거의 척도.</strong> FineWeb은 전역 중복 제거가 오히려 해롭다고 보고했고, DCLM은 샤드를 늘릴수록(덜 전역적일수록) 토큰 수율이 늘고 성능이 같거나 약간 낫다고 보고했습니다. 방향이 일치합니다(DCLM이 FineWeb을 인용).</li>
+<li><strong>평가 묶음의 성격.</strong> FineWeb의 8개는 상식·지식 객관식 위주라 필터 이득이 시험형 과제 세 개로 모입니다. DCLM의 CORE에는 언어 모델링·생성 형식 과제(Jeopardy, QA Wikidata, LAMBADA, Dyck, CS Algorithms, Operators, Repeat Copy Logic, SQuAD, CoQA)가 9개 들어 있어 이득이 더 넓게 퍼지지만 BoolQ처럼 기준선 보정이 큰 과제의 영향이 큽니다(<code>03</code> §5.5).</li>
+</ol>
+<h2>4. 이후·동시기 연구와의 관계 (초록 수준)</h2>
+<p>아래는 논문 본문과 arXiv 초록(2026-12-04 API)만 근거로 합니다. 이 논문들의 본문은 읽지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>관계</th>
+<th>DCLM 결론과 닿는 지점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A Bitter Lesson for Data Filtering</strong>(arXiv:2605.19407, 271번, NeurIPS 2026 스포트라이트)</td>
+<td>초록: &quot;고계산·데이터 희소 영역의 새 스케일링 연구에서 충분한 계산이 있으면 <strong>최고의 필터는 필터 없음</strong>이고, 충분히 학습된 큰 모델은 저품질·방해 데이터를 견디고 오히려 '나쁜' 데이터에서 이득을 본다&quot;</td>
+<td><strong>DCLM의 핵심 결론(모델 기반 필터링이 열쇠)에 대한 가장 직접적인 후속 긴장.</strong> DCLM의 이득은 7B-1x(0.14T)·7B-2x(0.28T)와 1B-1x에서 측정한 것이고, 최종 모델도 2.6T 토큰입니다. 파라미터당 377토큰으로 과학습이지만 &quot;데이터가 부족해질 만큼의 반복&quot;은 아닙니다(풀 240T, 사용 3.8T). 두 결과가 직접 반박인지는 271번 본문의 실험 영역(데이터 희소) 대비 DCLM이 데이터 풍부 영역에 있다는 점에서 <strong>적용 범위가 다르다</strong>고 보는 것이 안전합니다. 판단은 초록 수준이므로 본문 확인 전에는 인용 시 &quot;초록이 …라고 주장&quot;으로만 쓰십시오</td>
+</tr>
+<tr>
+<td><strong>Nemotron-CC</strong>(arXiv:2412.02595, 226번)</td>
+<td>이 논문의 related work가 DCLM의 후속이라고 직접 언급. 초록은 FineWeb-Edu·DCLM이 &quot;공격적 모델 기반 필터링으로 벤치마크 이득을 얻었으나 데이터의 약 90%를 버려 장기 학습에 부적합&quot;하다고 평가(<code>fineweb</code> <code>02</code> §4 인용)</td>
+<td>DCLM-Baseline의 3.8T는 풀의 1.6%. 15T급 장기 학습에서 토큰이 모자란다는 지적과 닿음. 대안은 분류기 앙상블, 합성 재작성</td>
+</tr>
+<tr>
+<td><strong>WebOrganizer</strong>(논문 [180], §2)</td>
+<td>DCLM 벤치마크나 선별 전략 위에서 구축했다고 논문이 언급</td>
+<td>본문 미확인</td>
+</tr>
+<tr>
+<td><strong>OLMo-2</strong>(논문 [121], §2)</td>
+<td>같은 문장에서 DCLM 선별 전략을 이어 쓴 후속으로 언급, 95번 <code>olmo/</code>가 이 저장소에서 다룰 예정</td>
+<td>본문 미확인</td>
+</tr>
+<tr>
+<td><strong>Data Mixing Laws</strong>, <strong>Scaling Laws for Mixture Pretraining Under Data Constraints</strong></td>
+<td>reading_list 3축 ★★. DCLM의 &quot;섞으면 해롭다&quot;(표 6, 24)와 직접 비교할 후보</td>
+<td>본문 미확인</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DCLM(벤치마크, 처리·학습·평가 코드와 실험 결과)</td>
+<td>github.com/mlfoundations/dclm</td>
+<td>MIT</td>
+<td>1,486</td>
+<td>2025-09-09</td>
+<td>HEAD <code>361714bdd60b</code>를 <code>repo/</code>에 얕게 clone(294 MB, 정적으로만 읽음). <code>exp_data/</code>(평가 JSON), <code>assets/DCLM_model_database.csv</code>(416행)를 <code>data/</code>로 복사해 <code>03</code>에서 재계산</td>
+</tr>
+<tr>
+<td>OpenLM(학습 프레임워크)</td>
+<td>github.com/mlfoundations/open_lm</td>
+<td>MIT</td>
+<td>538</td>
+<td>2025-06-06</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>LLM-Foundry(평가 모음)</td>
+<td>github.com/mosaicml/llm-foundry</td>
+<td>Apache-2.0</td>
+<td>4,465</td>
+<td>2026-03-25</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>DCLM-Baseline 1.0(HF 데이터셋)</td>
+<td>huggingface.co/datasets/mlfoundations/dclm-baseline-1.0</td>
+<td>CC-BY-4.0</td>
+<td>-</td>
+<td>-</td>
+<td>3.8T 토큰, 받지 않음. 다운로드 175,153(2026-12-04)</td>
+</tr>
+<tr>
+<td>DCLM-Pool 1B-1x(HF)</td>
+<td>huggingface.co/datasets/mlfoundations/dclm-pool-1b-1x</td>
+<td>CC-BY-4.0</td>
+<td>-</td>
+<td>-</td>
+<td>받지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>별과 마지막 push는 <code>gh api</code>, 라이선스·다운로드는 HF API 결과(2026-12-04)입니다. 사전학습 데이터셋 자체는 받지 않았습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검증: 표 재계산과 통계 검정 (DCLM, arXiv:2406.11794)</h1>
+<p>이 맥에서 허용된 계산(표 재계산, 닫힌 식, 통계 검정)만 했습니다. 모든 수치는 <code>run_checks.py</code>가 <code>results.json</code>으로 냅니다(메모리 160 MB 미만, 수 초). 모델 학습·추론, 데이터셋 다운로드, API 호출은 하지 않았습니다.</p>
+<p><strong>입력 자료 다섯 가지(모두 저자 공개, 공식 저장소 <code>mlfoundations/dclm</code> HEAD <code>361714bdd60b</code>, 2025-09-08).</strong></p>
+<ol>
+<li><code>exp_data/evals/</code>(평가 JSON 156개, 1.2 MB)와 <code>exp_data/models/</code>(학습 설정 133개). 과제 53개의 원점수와 CORE·EXTENDED의 v1·v2 값이 들어 있습니다.</li>
+<li><code>assets/DCLM_model_database.csv</code>(416행 × 143열, 0.7 MB). 논문의 &quot;416개 실험&quot; 목록이며 과제별 점수가 있어 CORE를 다시 계산할 수 있는 행이 414개입니다. <strong>3B 규모 행은 없습니다</strong>(1B 308행, 7B 97행, 400M 11행). 그림 3의 3B-1x 점은 공개 자료로 다시 그릴 수 없습니다.</li>
+<li><code>eval/eval_meta_data.csv</code>(과제별 문항 수와 무작위 기준선), <code>eval_meta_data_v1.csv</code>(수정 전), <code>additional_aggregation.json</code>(CORE 22개 목록).</li>
+<li>논문 PDF의 벡터 그림 3(규모 간 상관, 30점)과 그림 9(사람 판단, 패널 6개 × 16점). <code>extract_fig_points.py</code>가 도형 위치를 축 눈금으로 보정해 읽습니다(<code>fig_points.json</code>). 그림 3의 1B 점은 공개 DB의 CORE와 소수 둘째 자리까지 같아 읽는 방법이 맞음을 확인했습니다.</li>
+<li>공개 사람 라벨 <code>data/majority_data.jsonl</code>(499개), <code>agreement_data.jsonl</code>(281개)(부록 N).</li>
+</ol>
+<p><strong>시드 반복은 공개 자료에 없습니다.</strong> 같은 데이터·같은 설정의 시드 반복이 어디에도 없어서(§4), 표 4 같은 비교는 &quot;문항 표본 오차&quot;와 &quot;같은 이름 실행의 퍼짐&quot; 두 가지 잡음 가정을 나란히 놓고 읽었습니다.</p>
+<h2>0. 검증 요약</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>확인한 것</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>표 1 산술(6ND, 토큰 = 20N·배수, 풀 비율, GPU 시간)</td>
+<td>전부 일치(6ND 오차 ≤ 1.4%). 풀은 모든 규모에서 학습 토큰의 56.9–57.2배. 그림 3의 &quot;600배 계산 범위&quot;는 FLOPs로 550배, H100 시간으로는 281배</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>논문 표 66행을 공개 JSON에서 재현(표 2, 3, 4, 5, 8, 11, 12, 13, 14, 15)</td>
+<td><strong>66행 전부 CORE(소수 첫째 자리) 일치.</strong> 표 3의 WET EXTENDED만 논문 12.2, 공개 JSON 10.87로 불일치</td>
+</tr>
+<tr>
+<td>V3</td>
+<td>CORE·EXTENDED 정의를 과제별 원점수에서 다시 계산</td>
+<td>v1 기준선(논문), v2 기준선(2025-09 수정) 모두 149개 실행에서 최대 오차 1.4e-14</td>
+</tr>
+<tr>
+<td>V4</td>
+<td><strong>무작위 기준선 수정(2025-09)</strong></td>
+<td>12개 과제의 기준선이 바뀌었고 CORE에 속한 것은 3개(CommonsenseQA 20→40.3, Language ID 9.1→25, LSAT-AR 20→25). 모든 실행의 CORE가 0.98–2.64점(평균 2.33) 내려감. 순위는 보존(Spearman 0.9996). <strong>논문의 표 8은 v1 값</strong></td>
+</tr>
+<tr>
+<td>V5</td>
+<td>문항 표본 오차</td>
+<td>CORE의 문항 SE는 약 0.6점, MMLU 5-shot SE는 0.37–0.38점. 차이의 SE는 약 0.85점(독립 가정)</td>
+</tr>
+<tr>
+<td>V6</td>
+<td>시드 반복</td>
+<td>없음. &quot;같은 이름·같은 HP&quot; 실행 퍼짐은 SD 0.88(4 자유도, 구조 변형 포함). RefinedWeb 재현 3회는 SD 0.15</td>
+</tr>
+<tr>
+<td>V7</td>
+<td><strong>표 4: fastText가 다른 필터보다 낫다</strong></td>
+<td>기본 필터·PageRank·SemDedup·BGE 대비 +2.7–4.1점은 두 잡음 가정 모두에서 유의(z 2.1–9.7). <strong>AskLLM, perplexity, top-k 대비 +1.0–1.6점은 SD 0.9 가정에서 유의하지 않음</strong>(z 0.8–1.2)</td>
+</tr>
+<tr>
+<td>V8</td>
+<td>표 5, 13, 14, 6, 24, 17</td>
+<td>양성 데이터 효과(OH-2.5+ELI5가 Wikipedia 등보다 +3.5–6.3점)는 표본 오차의 4–7배로 견고. 표 13은 CORE 이득이 대략 가산적이나 MMLU는 아님(3.8 대 12.8). 표 14는 EXTENDED가 본문 서술과 반대. 혼합이 해롭다(표 6, 24)는 한 번의 실행씩이고 -0.2 ~ -1.7점</td>
+</tr>
+<tr>
+<td>V9</td>
+<td><strong>규모 간 순위 상관(그림 3)</strong></td>
+<td>그림 3의 30점을 PDF 벡터에서 읽어 <strong>논문 r(0.838, 0.956, 0.982)을 0.837, 0.955, 0.982로 재현.</strong> 그러나 상관은 &quot;약한 기준 데이터 4개 대 변형 6개&quot;의 격차에서 옴. <strong>변형 6개만 보면 r = -0.23(400M), 0.44(1B), 0.39(3B), 구간이 0을 포함</strong>. 공개 DB로 넓힌 15개에서도 강한 필터 9개의 Spearman 0.58(-0.21–1.00). 1B 최고 데이터는 7B에서 15개 중 7위</td>
+</tr>
+<tr>
+<td>V10</td>
+<td>사람 판단 분석(부록 N)</td>
+<td>그림 9의 점(패널당 16개)을 PDF에서 읽어 R² = 0.292(논문 &quot;R² &lt; 0.3&quot;)를 재현. 그러나 패널 (a)는 p = 0.031의 <strong>유의한 음의 상관</strong>이고 AskLLM 한 점이 만든 것(제외 시 r = -0.37, p = 0.18). fastText 13점만 보면 모든 상관이 약함(|r| ≤ 0.30). 결론의 근거가 사실상 점 하나</td>
+</tr>
+<tr>
+<td>V11</td>
+<td>최종 모델 비교(표 8)</td>
+<td>표 8의 15개 행이 JSON과 일치. 계산량 비교(Llama 3 대비 6.7배, MAP-Neo 대비 42–49% 절감)는 6ND로 일치. DCLM 최종 모델은 CORE 57.1로 Llama 3 8B(57.6)·Qwen2(57.5)·Gemma(57.8)와 문항 SE(0.6) 안, <strong>MMLU는 Llama 3 8B보다 2.5점 낮고(z 4.4) 이는 유의</strong></td>
+</tr>
+<tr>
+<td>V12</td>
+<td>CORE와 MMLU의 분리(부록 L)</td>
+<td>BFF 최소 n-gram 5는 7B-2x에서 CORE 44.5(최고 45.8과 1.3점 차)인데 MMLU는 32.5로 11.8점 낮음. <strong>CORE만으로 고르면 MMLU 붕괴를 놓칩니다</strong></td>
+</tr>
+<tr>
+<td>V13</td>
+<td>필터 이득의 과제별 분해(5.5)</td>
+<td>이득 과제 17–20개로 넓게 퍼져 있으나 상위 5개가 68–72%. <strong>7B-1x에서 BoolQ 단독이 CORE 이득의 26%</strong>(RefinedWeb의 BoolQ 정확도 0.620 = 다수 클래스 기준선 62, DCLM 0.709)</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 표 1 산술 (V1)</h2>
+<p>공개 학습 설정(<code>exp_data/models</code>)의 정확한 파라미터 수는 400M 규모 411,616,256, 1B 1,439,795,200, 7B 6,889,410,560입니다. 3B는 설정이 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>규모</th>
+<th>6ND / 표의 FLOPs</th>
+<th>학습 토큰 / (20·N·배수)</th>
+<th>풀 / 학습 토큰</th>
+<th>표의 FLOPs / H100 시간</th>
+<th>H100 BF16 989 TFLOPs 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400M-1x</td>
+<td>1.014</td>
+<td>8.232B / 8.232B = 1.000</td>
+<td>57.2</td>
+<td>7.7e17</td>
+<td>21.6%</td>
+</tr>
+<tr>
+<td>1B-1x</td>
+<td>1.008</td>
+<td>28.80B / 28.80B = 1.000</td>
+<td>56.9</td>
+<td>1.0e18</td>
+<td>28.1%</td>
+</tr>
+<tr>
+<td>3B-1x</td>
+<td>0.999</td>
+<td>55.9B / 20·2.8B</td>
+<td>56.9</td>
+<td>1.27e18</td>
+<td>35.7%</td>
+</tr>
+<tr>
+<td>7B-1x</td>
+<td>1.002</td>
+<td>137.79B / 137.79B = 1.000</td>
+<td>56.9</td>
+<td>1.54e18</td>
+<td>43.3%</td>
+</tr>
+<tr>
+<td>7B-2x</td>
+<td>1.0</td>
+<td>275.6B</td>
+<td>57.0</td>
+<td>1.51e18</td>
+<td>42.4%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 1의 FLOPs는 6ND에 정확히 맞고, &quot;Train H100 hours&quot;는 OpenLM으로 잰 추정이라고 표 1 설명이 적습니다(6ND를 일정 처리율로 나눈 값이 아님). 규모마다 처리율이 달라 작은 모델일수록 효율이 낮습니다(위 표 마지막 열).</li>
+<li><strong>§1의 &quot;약 600× 계산 범위&quot;</strong>: FLOPs 비는 1.1e22 / 2.0e19 = 550배. GPU 시간 비는 7,300 / 26 = 281배라 &quot;계산&quot;을 무엇으로 재느냐에 따라 절반 차이입니다.</li>
+<li>부록 R: 규모별 H100 시간 합 = 1,700 + 140,000 + 4,800 + 713,216 = 859,716 ≈ 859K(본문 859K와 일치). 총 1.2M은 추적하지 못한 실패 실행 등을 더한 추정. 7B가 83%.</li>
+<li>풀 크기가 모든 규모에서 정확히 학습 토큰의 약 57배인 것은 설계상 일정한 상수입니다. 최종 DCLM-Baseline은 풀 240T 중 3.8T(1.58%)입니다.</li>
+</ul>
+<h2>2. 논문 표 재현 (V2)</h2>
+<p>공개 JSON과 모델 설정을 데이터셋 이름·모델·학습률·가중치 감쇠·토큰 수로 이어 논문 표의 숫자를 찾았습니다. 일치 기준은 CORE 소수 첫째 자리(필요하면 EXTENDED·MMLU도).</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>행 수</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2 (7B-1x 기존 데이터)</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td>3 (추출기)</td>
+<td>3</td>
+<td>3(WET의 CORE만; EXTENDED는 불일치, 아래)</td>
+</tr>
+<tr>
+<td>4 (필터 8개)</td>
+<td>8</td>
+<td>8(CORE와 EXTENDED 모두)</td>
+</tr>
+<tr>
+<td>5·14 (양성 데이터, 임계값, bigram)</td>
+<td>7</td>
+<td>7(CORE, MMLU, EXTENDED)</td>
+</tr>
+<tr>
+<td>8 (최종 비교)</td>
+<td>15</td>
+<td>15(CORE, MMLU, EXTENDED)</td>
+</tr>
+<tr>
+<td>11 (학습률 탐색)</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td>13 (학습률 × fastText 4칸)</td>
+<td>4</td>
+<td>4(CORE, MMLU)</td>
+</tr>
+<tr>
+<td>12 (HP × 데이터 3종)</td>
+<td>15</td>
+<td>15</td>
+</tr>
+<tr>
+<td>15 (PageRank 5분위와 전체)</td>
+<td>6</td>
+<td>6</td>
+</tr>
+<tr>
+<td>합계</td>
+<td>66</td>
+<td>66</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 3 WET의 EXTENDED</strong>: 논문 12.2, 공개 JSON <code>Extended_v1</code> 10.87(v2 8.56). CORE는 20.65로 일치. 논문 표와 공개 파일 사이의 유일한 불일치입니다. 원인은 확인하지 못했습니다.</li>
+<li>공개 JSON 156개 중 7개는 과제 53개 중 일부가 없어(예: PageRank 분기 실행들, <code>gsm8k_cot</code> 등 CoT 과제) 재계산에서 뺐습니다.</li>
+</ul>
+<h2>3. 점수 정의와 2025-09 기준선 수정 (V3, V4)</h2>
+<p><strong>정의 확인.</strong> CORE = 22개 과제의 중심화 정확도 평균, EXTENDED = 53개 전체 평균. 중심화는 (정확도 - 0.01·기준선) / (1 - 0.01·기준선)(<code>eval/aggregated_metrics.py</code>). 과제별 원점수에서 이 식으로 다시 계산한 값이 JSON에 저장된 값과 최대 1.4e-14 차이로 일치했습니다(v1, v2 모두). CORE 22개에는 HellaSwag가 0-shot과 10-shot으로 두 번 들어 있습니다(<code>additional_aggregation.json</code>; 논문 부록 G.1도 둘 다 적음). &quot;22개 과제&quot; 중 HellaSwag는 같은 데이터셋의 두 평가 방식입니다.</p>
+<p><strong>기준선 수정(저장소 README 2025-09-05, 이슈 #114, PR #115).</strong> 저장소가 밝힌 대로 <code>eval_meta_data.csv</code>의 무작위 기준선이 고쳐졌습니다. 우리가 v1·v2 csv를 비교해 바뀐 과제를 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>v1 기준선</th>
+<th>v2 기준선</th>
+<th>CORE에 속함</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CommonsenseQA</td>
+<td>20</td>
+<td>40.3</td>
+<td>예</td>
+</tr>
+<tr>
+<td>Language Identification</td>
+<td>9.1</td>
+<td>25</td>
+<td>예</td>
+</tr>
+<tr>
+<td>AGI Eval LSAT-AR</td>
+<td>20</td>
+<td>25</td>
+<td>예</td>
+</tr>
+<tr>
+<td>SIQA, Novel Concepts, Conceptual Combinations, Elementary Math QA, Logical Deduction, LSAT-RC, LSAT-LR, Understanding Fables, LogiQA</td>
+<td>(20–33.3, 27)</td>
+<td>(25–50, 25)</td>
+<td>아니오 (EXTENDED만)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문의 모든 CORE·EXTENDED 수치는 v1입니다.</strong> 표 8의 값(Llama2 49.2, Mistral-0.3 57.0, DCLM 57.1 등)이 JSON의 <code>Core_v1</code>과 소수 첫째 자리까지 같습니다(§2). 최종 모델의 v2 값은 55.96(v1 57.14), Llama 3 8B는 56.47(57.57)입니다.</li>
+<li><strong>이동량.</strong> 156개 실행 전체에서 CORE가 평균 2.33점(0.98–2.64) 내려갑니다. 표 8의 15개 행은 0.98–2.56. 약한 모델(작은 CORE)일수록 많이 내려가고(FineWeb-Edu 7B-1x -2.56, Falcon -2.49), 강한 모델은 약 1.0–1.2점입니다.</li>
+<li><strong>순위 보존.</strong> 156개 실행의 v1 대 v2 Spearman 0.9996. 쌍별로 보면 12,090쌍 중 54쌍이 뒤집히고, 그중 v1 차이가 0.3점 이상이었던 뒤집힘은 5쌍, 0.5점 이상은 3쌍(규모가 다른 실행 사이의 쌍). 1B-1x 기본 설정 62개만 보면 1,891쌍 중 26쌍이 뒤집히고 <strong>차이 0.3점 이상은 0쌍</strong>. 표 8의 15개 모델 105쌍 중 뒤집힘은 1쌍(Qwen2 57.46 대 Llama3 57.57, 0.11점 차)입니다.</li>
+<li><strong>결론의 의미.</strong> 저장소가 말하는 대로 &quot;순위는 유지&quot;되고 논문의 서열 결론(예: DCLM &gt; FineWeb-Edu, fastText &gt; 다른 필터)은 바뀌지 않습니다. 달라지는 것은 절대 수준입니다. 다른 논문의 CORE 수치와 섞어 쓰면 안 됩니다. 새 CORE 값 v2는 v1보다 약 1–2.6점 낮으므로 &quot;CORE 57.1&quot;을 인용할 때는 v1이라고 적어야 합니다. 기준선 값이 왜 40.3인지(CommonsenseQA는 5지선다라 기준선이 20이 맞는데 v2가 40.3으로 올렸음)는 저장소 PR 본문을 읽지 못해 확인하지 못했습니다.</li>
+<li><strong>BoolQ는 이진 과제인데 기준선이 50이 아닌 62</strong>(v1, v2 모두, 이슈 #114가 짚음). 다수 클래스 비율로 보입니다. 논문 §3.5의 &quot;0이 무작위 추측&quot;과 다릅니다.</li>
+<li><strong>문항 수 불일치.</strong> 논문 부록 G.1은 ARC-Challenge 1,172문항, CoQA 6,304문항인데 <code>eval_meta_data.csv</code>는 2,376, 7,983입니다. SE에 쓰는 문항 수를 논문 값으로 바꾸면 DCLM 1B-1x의 CORE SE가 0.591에서 0.594로 바뀌는 정도라 결론에는 영향이 없습니다.</li>
+</ul>
+<p><img src="figures/own_baseline_v1_v2.png" alt="own_baseline_v1_v2.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 8의 CORE v1 대 v2와 기준선이 바뀐 과제 12개.</p>
+<h2>4. 문항 표본 오차와 반복 잡음 (V5, V6)</h2>
+<p><strong>문항 SE.</strong> 과제 i의 중심화 점수 분산을 p(1-p) / n_i / (1 - b_i)²로 두고 CORE 22개를 평균할 때(과제 독립 가정) SE는 아래와 같습니다. 문항 수는 <code>eval_meta_data.csv</code>, 이진 분산이라 CoQA·SQuAD·Jeopardy 같은 생성 과제는 근사입니다.</p>
+<table>
+<thead>
+<tr>
+<th>실행</th>
+<th>CORE</th>
+<th>문항 SE</th>
+<th>EXTENDED</th>
+<th>문항 SE</th>
+<th>MMLU 5-shot</th>
+<th>SE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1B-1x C4</td>
+<td>23.74</td>
+<td>0.62</td>
+<td>12.54</td>
+<td>0.56</td>
+<td>25.44</td>
+<td>0.37</td>
+</tr>
+<tr>
+<td>1B-1x DCLM-Baseline</td>
+<td>30.21</td>
+<td>0.59</td>
+<td>15.45</td>
+<td>0.55</td>
+<td>23.81</td>
+<td>0.36</td>
+</tr>
+<tr>
+<td>7B-1x C4</td>
+<td>34.22</td>
+<td>0.61</td>
+<td>18.04</td>
+<td>0.56</td>
+<td>25.60</td>
+<td>0.37</td>
+</tr>
+<tr>
+<td>7B-1x DCLM-Baseline</td>
+<td>41.01</td>
+<td>0.59</td>
+<td>21.41</td>
+<td>0.55</td>
+<td>29.18</td>
+<td>0.38</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>CORE에서 문항이 작은 과제는 COPA 100, Repeat Copy Logic 32, Operators 210, LSAT-AR 230, Winograd 273입니다. 이 다섯 과제가 22개 평균의 분산에 가장 크게 기여합니다.</li>
+<li>두 실행의 CORE 차이에 대한 SE는 독립 가정에서 약 0.85점입니다. 같은 문항을 쓰는 두 모델의 오차는 양의 상관이라 실제로는 이보다 작을 수 있습니다(문항별 결과가 없어 보정하지 못했습니다).</li>
+<li><strong>시드·구조 반복(V6).</strong> 공개 자료에서 &quot;같은 데이터셋 이름·같은 학습률·같은 가중치 감쇠·같은 토큰 수&quot; 실행이 여럿인 경우를 찾았습니다.
+<ul>
+<li>공개 JSON: 5개 묶음, 1B-1x 묶음 두 개의 SD가 0.79, 0.97(실행 3개씩), 합친 SD 0.88(자유도 4, 95% 구간 0.53–2.5). 7B 묶음의 합친 SD 0.72(자유도 3).</li>
+<li>전체 DB: <code>rw_v2_fasttext_openhermes_vs_rw_v2_bigram_0.1</code>이 1B-1x 기본 설정으로 10번 실행, SD 0.90, 범위 28.5–31.1.</li>
+<li><strong>그러나 이것들은 시드 반복이 아닙니다.</strong> 파일 이름에 <code>geglu</code>, <code>mqa</code>, <code>rho1</code>, <code>depth-scale-init</code>, <code>rms_norm</code> 같은 변형 표지가 있고(10개 중 대부분), 모델 이름이 <code>open_lm_1b</code>와 <code>open_lm_1b_swiglutorch</code>로 섞입니다(<code>rho1</code>은 학습 방식 자체를 바꾼 것으로 보이나 확인하지 못했습니다). 그래서 SD 0.9는 &quot;같은 데이터를 약간 다르게 학습했을 때의 퍼짐&quot;의 상한 쪽 추정이고, 순수 시드 잡음은 이보다 작을 수 있습니다.</li>
+<li>순수 반복에 가까운 것: RefinedWeb 재현을 이름이 다르지만 같은 의도로 만든 세 실행(<code>rw_v2</code> 27.79, <code>rw_pagerank_bucket_all_of_5</code> 27.80, <code>rw_v2_w_substr_resiliparse</code> 27.54)의 SD가 0.15. 이 셋은 풀 표본이 다를 수 있습니다(같은 풀의 서로 다른 표본이면 더 좋은 시드·표본 반복에 가깝지만 이를 확인하지 못했습니다).</li>
+<li>같은 점수가 두 번 나오는 경우(C4 1B-1x 시드 125와 126이 모두 23.757381, RefinedWeb 25.112009 두 번)는 같은 체크포인트를 다시 평가한 것입니다. 점수가 결정적이라는 뜻일 뿐 시드 반복이 아닙니다.</li>
+<li>DB에는 <code>variance_tests</code>라는 이름의 RefinedWeb 1B-1x 평가 2행이 있으나 과제 3개만 들어 있어 CORE를 못 구합니다(HellaSwag 0-shot 56.26, 56.55).</li>
+</ul>
+</li>
+<li><strong>정리.</strong> 이 논문은 §6에서 run-to-run 변동을 &quot;충분히 탐색하지 못했다&quot;고 인정했고 공개 자료에도 시드 반복이 없습니다. 아래 검정은 시드 잡음 SD를 0.3과 0.9 두 가정으로 나란히 보여 줍니다(문항 SE만 쓴 z도 함께).</li>
+</ul>
+<h2>5. 필터 비교와 절제 표 검정 (V7, V8)</h2>
+<h3>5.1 표 4: fastText 대 다른 필터 (1B-1x, CORE, 실행 하나씩)</h3>
+<p>fastText 30.21(CORE SE 0.59)과의 차이입니다. z는 &quot;독립이고 한 번씩 학습한 두 실행&quot;의 차이를 SD로 나눈 값입니다.</p>
+<table>
+<thead>
+<tr>
+<th>상대</th>
+<th>CORE</th>
+<th>차이</th>
+<th>z (문항 SE만)</th>
+<th>z (SD 0.3)</th>
+<th>z (SD 0.9)</th>
+<th>과제 부트스트랩 95% 구간</th>
+<th>fastText가 앞선 과제 수(22개)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PageRank 상위 20%</td>
+<td>26.08</td>
+<td>+4.13</td>
+<td>4.9</td>
+<td>9.7</td>
+<td>3.2</td>
+<td>[2.2, 6.2]</td>
+<td>17</td>
+</tr>
+<tr>
+<td>SemDedup</td>
+<td>27.14</td>
+<td>+3.07</td>
+<td>3.7</td>
+<td>7.2</td>
+<td>2.4</td>
+<td>[1.3, 4.7]</td>
+<td>18</td>
+</tr>
+<tr>
+<td>BGE 분류기</td>
+<td>27.22</td>
+<td>+2.99</td>
+<td>3.5</td>
+<td>7.0</td>
+<td>2.4</td>
+<td>[1.0, 5.4]</td>
+<td>17</td>
+</tr>
+<tr>
+<td>RefinedWeb 재현</td>
+<td>27.54</td>
+<td>+2.67</td>
+<td>3.1</td>
+<td>6.3</td>
+<td>2.1</td>
+<td>[1.1, 4.3]</td>
+<td>17</td>
+</tr>
+<tr>
+<td>AskLLM</td>
+<td>28.63</td>
+<td>+1.58</td>
+<td>1.9</td>
+<td>3.7</td>
+<td>1.2</td>
+<td>[-0.1, 3.1]</td>
+<td>15</td>
+</tr>
+<tr>
+<td>Perplexity</td>
+<td>28.96</td>
+<td>+1.25</td>
+<td>1.5</td>
+<td>2.9</td>
+<td>1.0</td>
+<td>[-0.4, 3.0]</td>
+<td>17</td>
+</tr>
+<tr>
+<td>Top-k logits</td>
+<td>29.18</td>
+<td>+1.02</td>
+<td>1.2</td>
+<td>2.4</td>
+<td>0.8</td>
+<td>[-0.4, 2.6]</td>
+<td>12</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>인용해도 되는 것</strong>: fastText 필터가 RefinedWeb 재현·PageRank·SemDedup·BGE 선형 분류기보다 낫다는 결론은 어떤 잡음 가정에서도 z &gt; 2입니다.</li>
+<li><strong>조심할 것</strong>: AskLLM·perplexity·top-k 대비 우위(+1.0–1.6점)는 SD 0.9에서 유의하지 않고 SD 0.3에서만 유의합니다. top-k logits는 22개 과제 중 12개에서만 fastText가 앞섭니다. &quot;fastText가 모든 필터 중 최고&quot;는 표 4의 한 칸씩의 숫자로는 결론이 아닙니다.</li>
+<li>8개 값의 퍼짐(SD 1.35)은 SD 0.88 잡음의 약 1.5배입니다. 순수 잡음만으로 이런 퍼짐이 나오기는 어렵지만, 정렬된 순서(상위 4개 사이)는 잡음 폭입니다.</li>
+<li>표 4는 1B-1x에서 필터를 고른 표입니다. fastText 양성 데이터에 대한 이후 선택은 7B-1x(표 5)로 확인했습니다(아래).</li>
+<li>같은 파이프라인의 fastText 지시 데이터 변형 17개(1B-1x 기본 설정, 이름이 <code>openhermes</code>·<code>open_orca</code> 계열)는 평균 30.50, SD 0.80, 범위 29.1–31.7입니다. 표 4의 30.2는 이 분포의 가운데입니다(최고가 아님).</li>
+</ul>
+<p><img src="figures/own_filter_table4.png" alt="own_filter_table4.png" /></p>
+<p class="cap">그래프: 우리가 그린 표 4의 필터별 CORE와 두 가지 잡음 폭(문항 표본 오차, 같은 이름 실행의 퍼짐).</p>
+<h3>5.2 표 5: 양성 데이터 선택 (7B-1x, CORE)</h3>
+<p>OH-2.5+ELI5 41.01 대 Wikipedia 35.71 (+5.31, 문항 SE만 z 6.2), OpenWebText2 34.68 (+6.33, z 7.5), GPT-3 근사 37.50 (+3.51, z 4.2). SD 0.9 가정에서도 z 4.2, 5.0, 2.8입니다. <strong>양성 데이터 선택이 필터링에서 가장 큰 효과라는 주장(P6, 논문 &quot;+3.5점&quot;)은 견고합니다.</strong> 그러나 이 표의 비교 대상은 &quot;다른 분류기&quot;가 아니라 &quot;다른 양성 집합&quot;입니다. OH-2.5는 GPT-4가 만든 합성 지시 데이터(논문 참고문헌 [165]의 제목이 &quot;An open dataset of synthetic data&quot;)이고 ELI5만 사람이 쓴 글입니다. 이 표에서는 두 출처의 기여를 가를 수 없습니다(OH-2.5 단독 변형은 1B-1x에서만 있음: 29.2–31.1).</p>
+<ul>
+<li>임계값(표 5): 10% 41.0, 15% 39.8, 20% 38.7. 문항 SE 0.59로 10% 대 20%(2.3점)는 z 2.7이고 10% 대 15%(1.2점)는 z 1.4. &quot;엄격할수록 좋다&quot;는 방향은 서 있으나 15%와 10%의 구분은 약합니다.</li>
+<li><strong>표 13(학습률 × fastText, 7B-1x)</strong>: fastText 필터의 이득이 낮은 학습률(3e-4)에서 CORE +2.7(38.3 → 41.0), MMLU +3.8(25.4 → 29.2), 높은 학습률(1e-3)에서 CORE +4.4(39.7 → 44.1), MMLU +12.8(25.5 → 38.3)입니다. 논문은 두 개입이 &quot;직교하며 쌓인다&quot;고 쓰지만(부록 H), <strong>CORE는 대략 가산적(이득 차이 1.7점, z 1.4)이고 MMLU는 가산적이 아닙니다</strong>(낮은 학습률에서 MMLU가 무작위 25% 근처에 눌려 있어 데이터 효과가 보이지 않음). 4칸 모두 한 번씩의 실행입니다.</li>
+<li><strong>표 14(bigram 대 unigram).</strong> CORE 41.0 대 40.0(+1.0)이고 MMLU 29.2 대 28.3. <strong>EXTENDED는 unigram이 21.4 대 22.1로 높습니다(bigram이 -0.7).</strong> 본문(부록 J.1)은 &quot;bigram이 낫다&quot;고 서술하지만 세 지표 중 하나는 반대이고 CORE 차이는 z 1.2입니다.</li>
+<li>학습률이 점수를 결정하는 정도: 같은 fastText 데이터를 7B-1x에서 학습률 3e-4/1e-3/2e-3/3e-3/1e-2로 학습하면 CORE 41.0(3e-4, 표 5 기준)/44.1/44.8/44.7/43.8, MMLU 29.2/38.3/42.2/34.2/37.5(표 5, 13과 공개 JSON). <strong>같은 데이터에서 HP만 바꿔 CORE가 3.8점, MMLU가 13점 움직입니다</strong>(표 11은 DCLM-Baseline의 이전 판이고 학습률-가중치감쇠 쌍을 같이 바꿈). 그래서 데이터 비교는 반드시 같은 HP 안에서 읽어야 합니다. 논문도 표 2·5가 이전 HP(3e-4, 0.33)로 돌렸다고 밝힙니다(부록 F).</li>
+</ul>
+<h3>5.3 표 6, 24: 혼합이 해롭다 (1B-1x)</h3>
+<ul>
+<li>표 6: 혼합 이득 C4 +2.2, RPJ-CC +1.7, RefinedWeb +1.4, <strong>DCLM-Baseline -1.2</strong>(31.1 → 29.9). 한 번씩이라 -1.2점의 z는 독립 가정에서 문항 SE만 쓰면 1.4, SD 0.9를 쓰면 0.9입니다. 약한 데이터에서 혼합 이득(+1.4 ~ +2.2)도 같은 정도의 크기라 &quot;약한 데이터는 혼합이 돕고 강한 데이터는 돕지 않는다&quot;는 방향이 일관되지만 개별 칸은 약합니다.</li>
+<li>표 24: DCLM-Baseline 단독 31.7, 필터한 출처를 섞은 4종은 31.0 / 30.6 / 31.5 / 30.0(-0.7, -1.1, -0.2, -1.7). 4개 모두 단독보다 낮지만 가장 큰 폭이 1.7점이고 5개가 서로 바꿀 수 있다고 가정하면 &quot;단독이 1등&quot;일 확률이 1/5입니다. <strong>&quot;섞으면 성능이 떨어진다&quot;는 방향 증거는 있으나 효과 크기는 잡음 폭입니다.</strong></li>
+</ul>
+<h3>5.4 표 17–19: 중복 제거</h3>
+<ul>
+<li>표 17(1B-1x): 기준선 24.7 대비 +0.3 ~ +2.1. 논문이 &quot;접미사 배열이 MinHash보다 낫다는 것은 분산 범위 안(variance)&quot;이라고 직접 인정합니다(부록 L.2.1). 방법 사이 차이(0.2–1.5점)는 SD 0.9에서 구분되지 않고, 기준선 대비 최대 +2.1(BFF 26.8)만 z 1.65입니다.</li>
+<li>표 18(7B-1x)·19(7B-2x): 최소 n-gram 13/20은 CORE 45.3–45.8로 MinHash+SA 45.5와 구분되지 않습니다. <strong>최소 n-gram 5는 7B-2x에서 CORE 44.5(최고 45.8과 1.3점 차, 문항 SE 0.6으로 z 1.5)인데 MMLU가 32.5로 다른 설정(43.6–44.4)보다 11–12점 낮습니다</strong>(MMLU SE 0.4). CORE는 이 붕괴를 거의 보지 못합니다. MMLU가 변별하는 쪽은 &quot;지식 응답 능력&quot;이고 CORE 22개는 상식·읽기·언어 모델링 과제가 많기 때문으로 보입니다(추정, 과제별 분석은 하지 않았습니다).</li>
+</ul>
+<h3>5.5 필터 이득은 어느 과제에서 나오는가</h3>
+<p>fastText 필터 대 RefinedWeb 계열의 CORE 이득을 과제별 기여로 나눴습니다(기여 = 중심화 차이 / 22, 합이 CORE 차이).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>CORE 차이</th>
+<th>이득인 과제 / 손해인 과제</th>
+<th>상위 5개 과제(기여)</th>
+<th>상위 5개의 몫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1B-1x, fastText 대 RefinedWeb 재현</td>
+<td>+2.67</td>
+<td>17 / 5</td>
+<td>Jeopardy 0.58, Winogrande 0.38, COPA 0.36, Winograd 0.30, ARC-Easy 0.29</td>
+<td>72%</td>
+</tr>
+<tr>
+<td>7B-1x, fastText 대 RefinedWeb</td>
+<td>+4.10</td>
+<td>20 / 2</td>
+<td><strong>BoolQ 1.07</strong>, Winograd 0.47, COPA 0.46, ARC-Challenge 0.45, Winogrande 0.37</td>
+<td>68%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>FineWeb-Edu(91번)처럼 이득이 시험형 과제 몇 개에 몰리는지 보면, DCLM의 fastText는 이득인 과제가 17–20개로 더 넓게 퍼져 있고 ARC·OBQA 세 과제의 몫이 16–23%입니다. FineWeb-Edu의 집계 이득이 MMLU·ARC·OBQA 세 개의 몫이었던 것과 다릅니다. 반면 상위 5개 과제가 이득의 약 70%를 차지하고 모두 &quot;짧은 상식·지식 과제&quot;(Jeopardy, Winograd 계열, COPA, ARC, BoolQ)입니다.</li>
+<li><strong>7B-1x의 BoolQ는 단독으로 CORE 이득의 26%</strong>(1.07 / 4.10)입니다. RefinedWeb 7B-1x의 BoolQ 정확도는 0.620으로 다수 클래스 기준선(62)과 같고 DCLM은 0.709(+8.9점)입니다. BoolQ의 기준선이 62라서 정확도 1점이 중심화 점수로 1/(1-0.62) = 2.6배, CORE에는 0.12점으로 들어갑니다(기준선 25인 과제는 1.33배, 0인 과제는 1배). <strong>중심화는 &quot;개선 여지&quot;를 맞추는 정규화이지 잡음을 맞추는 것이 아닙니다</strong>: 기준선이 높은 과제(BoolQ, Winograd, COPA, PIQA, Winogrande)는 잡음도 같은 배수로 커져 있고, 이 때문에 CORE에서 작은 과제(COPA 100문항, Winograd 273문항)가 큰 분산을 가집니다(§4).</li>
+<li>이 결과는 필터링의 이득이 &quot;좋은 문서가 늘어서&quot;가 아니라 &quot;특정 과제에서 문턱을 넘어서&quot;일 수 있음을 시사하지만, 우리 자료로는 원인을 가를 수 없습니다(추정).</li>
+</ul>
+<h3>5.6 텍스트 추출(표 3)</h3>
+<p>resiliparse 24.1, trafilatura 24.5, WET 20.7. WET 대비 +3.4, +3.8점은 문항 SE(0.6) 기준 z 4 이상이라 견고합니다. resiliparse와 trafilatura의 차이(-0.4)는 잡음입니다(EXTENDED는 13.4 대 12.5로 resiliparse가 높음). 부록 K의 처리율 4.55 대 0.56 MB/초/코어는 8.1배로 본문 &quot;8×&quot;와 일치합니다.</p>
+<h2>6. 규모 간 순위 상관 (V9)</h2>
+<p><strong>논문의 주장(§3.2, 그림 3).</strong> 10개 방법의 7B-1x 점수를 400M-1x, 1B-1x, 3B-1x 점수와 비교해 Pearson r = 0.838, 0.956, 0.982. 본문은 이를 &quot;높은 rank correlation&quot;이라고 쓰지만 보고한 것은 Pearson 상관(순위 상관이 아님)이고 표본은 10개 방법입니다.</p>
+<p><strong>그림 3의 점을 PDF 벡터에서 읽었습니다</strong>(<code>extract_fig_points.py</code>). 10개 방법 × 3개 규모 = 30점의 위치를 축 눈금으로 보정해 읽었고, 1B-1x의 값 10개가 공개 평가 DB의 CORE와 소수 둘째 자리까지 같습니다(예: 23.74, 25.75, 25.70, 25.11, 30.15, 30.06, 29.09, 30.24, 30.21, 30.63). 10개 방법은 <strong>공개 기준 데이터 4개(C4, Dolma, RPJ, RefinedWeb)와 fastText·DFN 변형 6개</strong>입니다. 읽은 점으로 다시 계산한 Pearson은 <strong>0.837, 0.955, 0.982로 논문 값과 일치</strong>합니다(재현).</p>
+<table>
+<thead>
+<tr>
+<th>비교(7B-1x와의 상관)</th>
+<th>n</th>
+<th>Pearson (Fisher 95%)</th>
+<th>Spearman (부트스트랩 95%)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400M-1x, 10개 전체</td>
+<td>10</td>
+<td>0.84 (0.44–0.96)</td>
+<td>0.76 (0.11–1.00)</td>
+</tr>
+<tr>
+<td>1B-1x, 10개 전체</td>
+<td>10</td>
+<td>0.96 (0.82–0.99)</td>
+<td>0.89 (0.57–0.99)</td>
+</tr>
+<tr>
+<td>3B-1x, 10개 전체</td>
+<td>10</td>
+<td>0.98 (0.92–1.00)</td>
+<td>0.89 (0.40–1.00)</td>
+</tr>
+<tr>
+<td>400M-1x, <strong>변형 6개만</strong></td>
+<td>6</td>
+<td><strong>-0.23</strong> (-0.88–0.71)</td>
+<td>-0.09 (-1.0–1.0)</td>
+</tr>
+<tr>
+<td>1B-1x, 변형 6개만</td>
+<td>6</td>
+<td>0.44 (-0.58–0.92)</td>
+<td>0.71 (-0.09–1.0)</td>
+</tr>
+<tr>
+<td>3B-1x, 변형 6개만</td>
+<td>6</td>
+<td>0.39 (-0.61–0.91)</td>
+<td>0.49 (-1.0–1.0)</td>
+</tr>
+<tr>
+<td>1B-1x, 기준 데이터 4개만</td>
+<td>4</td>
+<td>0.41 (-0.91–0.98)</td>
+<td>0.20</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>상관의 대부분은 &quot;기준 데이터(약함) 대 변형(강함)&quot;의 큰 격차에서 옵니다.</strong> 4개 기준 데이터의 7B 점수는 34.2–36.9, 6개 변형은 39.7–41.7로 두 덩어리입니다. 변형 6개만 보면 7B 점수 폭이 2.0점(SD 0.73), 1B에서의 폭이 1.5점(SD 0.52)이라 값이 한곳에 몰려 있고 상관 구간이 음수까지 내려갑니다(n = 6이라 구간이 넓어 &quot;상관이 없다&quot;가 아니라 &quot;이 표본으로는 모른다&quot;입니다).</li>
+<li><strong>&quot;1위 선택&quot;으로 바꿔 보면 다릅니다.</strong> 변형 6개 중 1B-1x 1위는 7B에서도 1위, 3B-1x 1위도 7B 1위, 400M-1x 1위는 7B에서 2위입니다. 6개 중 정확히 맞출 확률이 1/6이므로 1B·3B의 일치가 우연일 확률은 각 1/6 정도라 강한 증거는 아닙니다.</li>
+<li><strong>공개 평가 DB로 표본을 넓힌 비교</strong>(n = 15): 1B-1x(기본 HP)와 7B-1x(학습률 3e-4, 가중치 감쇠 0.33)를 모두 가진 데이터 15개(변형·이어학습 행 27개는 뺐음)에서 Pearson 0.94 (0.83–0.98), Spearman 0.87 (0.60–0.97). 7B 점수 37점 이상인 강한 필터 9개만 보면 Pearson 0.75 (0.18–0.95), <strong>Spearman 0.58 (-0.21–1.00)</strong>. 1B에서 가장 높았던 데이터(30.76)는 7B에서 15개 중 7위이고, 1B 상위 3개와 7B 상위 3개는 2개가 겹칩니다. 그림 3의 10개 안에서는 1B의 1위가 7B에서도 1위인 것과 달리 표본을 넓히면 이 일치가 유지되지 않습니다.</li>
+<li>약한 데이터 4종만 보면 1B에서 C4 &lt; RW &lt; RPJ &lt; Dolma, 7B에서 C4 &lt; Dolma &lt; RPJ &lt; RW로 RefinedWeb이 꼴찌 근처에서 1위로 올라갑니다(표 2와 같은 현상). 단 1B 쪽 RefinedWeb 실행은 구현 이름이 다릅니다(<code>open_lm_1b</code>, 7B 쪽은 <code>open_lm_7b_swiglutorch</code>).</li>
+</ul>
+<p><strong>결론(인용 단서).</strong> &quot;작은 규모의 데이터 순위가 7B-1x를 예측한다&quot;는 약한 데이터와 강한 데이터를 가르는 데는 지지됩니다(r 0.84–0.98, 그림 3 재현). 강한 필터 사이의 미세한 순위를 작은 규모에서 정해도 된다는 주장은 이 자료로 지지되지도 반증되지도 않습니다(변형 6개와 강한 필터 9개 모두 구간이 0을 포함). 대회에서 실제로 중요한 쪽이 후자입니다.</p>
+<p><img src="figures/own_scale_corr.png" alt="own_scale_corr.png" /></p>
+<p class="cap">그래프: 우리가 그린, 논문 그림 3의 점(PDF 벡터에서 읽음)으로 다시 계산한 규모 간 상관.</p>
+<h2>7. 사람 판단 분석(부록 N) (V10)</h2>
+<ul>
+<li>
+<p>499개 문서, 16명(대학원생·교수, 무급), 문서당 3명 표기, 평균 일치율 71%, 3명 전원 일치 281개(56%)(부록 N). 공개된 다수결 라벨(<code>data/majority_data.jsonl</code>)의 양성 비율은 54.5%(95% 구간 50.1–58.9)이고 문서 수 499, 3명 일치 라벨 281개(56%)가 논문 서술과 일치합니다. 이 비율로 우연 일치를 0.504로 잡으면 평균 일치율 71%는 κ 약 0.42(근사, 문서별 표기가 없어 직접 계산은 못 함)로 &quot;보통&quot; 수준입니다.</p>
+</li>
+<li>
+<p>ROC-AUC의 SE(Hanley–McNeil, 양성 반 가정): AUC 0.73에서 0.022, 0.82에서 0.019. AskLLM(AUC 약 0.82)과 fastText(약 0.73)의 차이 0.09는 z 약 3입니다.</p>
+</li>
+<li>
+<p><strong>그림 9의 점을 PDF 벡터에서 읽었습니다.</strong> 패널마다 점 16개(fastText 변형 13개 + AskLLM, Top-k, Perplexity 각 1개)이고, AskLLM의 CORE 읽은 값은 28.67로 본문 &quot;약 28.5%&quot;와 같습니다. 패널 (a)(다수결 AUC 대 CORE)는 Pearson r = <strong>-0.54, R² = 0.292</strong>(논문 &quot;R² &lt; 0.3&quot;과 일치), n = 16에서 p = 0.031입니다. 즉 &quot;상관이 없다&quot;가 아니라 <strong>AUC가 높을수록 CORE가 낮은 음의 상관이 5% 수준에서 유의</strong>하고, 이를 만드는 것은 AUC 0.82의 AskLLM 한 점입니다.</p>
+<table>
+<thead>
+<tr>
+<th>패널</th>
+<th>r (전체 16점)</th>
+<th>p</th>
+<th>AskLLM 제외 r (p)</th>
+<th>fastText 13점만 r (p)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) CORE, 다수결 AUC</td>
+<td>-0.54</td>
+<td>0.031</td>
+<td>-0.37 (0.18)</td>
+<td>0.03 (0.93)</td>
+</tr>
+<tr>
+<td>(b) StrategyQA, 다수결</td>
+<td>0.42</td>
+<td>0.105</td>
+<td>0.05 (0.86)</td>
+<td>0.29 (0.34)</td>
+</tr>
+<tr>
+<td>(c) SQuAD, 다수결</td>
+<td>-0.33</td>
+<td>0.209</td>
+<td>0.20 (0.48)</td>
+<td>-0.11 (0.71)</td>
+</tr>
+<tr>
+<td>(d) CORE, 일치 라벨 AUC</td>
+<td>-0.34</td>
+<td>0.202</td>
+<td>-0.05 (0.86)</td>
+<td>0.13 (0.68)</td>
+</tr>
+<tr>
+<td>(e) StrategyQA, 일치</td>
+<td>0.37</td>
+<td>0.156</td>
+<td>0.02 (0.94)</td>
+<td>0.09 (0.78)</td>
+</tr>
+<tr>
+<td>(f) SQuAD, 일치</td>
+<td>-0.49</td>
+<td>0.055</td>
+<td>-0.16 (0.58)</td>
+<td>-0.30 (0.31)</td>
+</tr>
+</tbody>
+</table>
+</li>
+<li>
+<p>읽는 법: 변화를 만드는 점은 AskLLM 하나이고 이를 빼거나 fastText 13점만 보면 모든 상관이 약합니다(|r| ≤ 0.37, p ≥ 0.18). fastText 13점은 AUC가 0.70–0.75의 좁은 범위에 몰려 있어 AUC 변화에 따른 점수 변화를 볼 수 없습니다. <strong>&quot;사람 판단은 필터 효과와 상관이 약하다&quot;는 결론의 근거는 사실상 AskLLM 한 점(높은 일치도, 낮은 CORE 28.7)이고</strong>, 16점 중 15점은 AUC 폭이 좁아 검정력이 낮습니다. 분석에서 필터 종류가 AUC·CORE와 섞여 있어(AskLLM은 다른 필터 종류) 일치도의 효과와 필터 종류의 효과를 가를 수 없습니다. n = 16에서 p &lt; 0.05를 얻으려면 |r| ≥ 0.50이 필요합니다.</p>
+</li>
+<li>
+<p>라벨은 &quot;LLM 사전학습에 쓸 만한가&quot;를 사람이 직접 판단한 것이고, 이후 FineWeb-Edu 분류기의 정답(Llama-3 주석)과는 기준이 다릅니다(<code>02</code> §3).</p>
+</li>
+</ul>
+<h2>8. 최종 모델 비교(표 8)와 공정성 (V11)</h2>
+<h3>8.1 재현과 계산량</h3>
+<p>표 8의 15개 행(다른 모델 10개, 우리 학습 5개)의 CORE·MMLU·EXTENDED가 공개 JSON과 일치합니다. 비교 대상 모델의 평가도 같은 LLM-Foundry 도구로 저자가 직접 한 것이라 평가 방식은 맞춰져 있습니다(Llama 3 8B의 MMLU 66.2는 이 설정의 5-shot 값).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>논문 서술</th>
+<th>우리 계산(6ND)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Llama 3 8B(15T, 8.03B)와</td>
+<td>&quot;6.6× 적은 계산&quot;</td>
+<td>6.72배(파라미터 차이 포함), 같은 크기로 보면 5.8배</td>
+</tr>
+<tr>
+<td>MAP-Neo 7B(4.5T)와</td>
+<td>&quot;40% 적은 계산&quot;</td>
+<td>같은 N이면 42%, 7B이면 43%, 7.8B이면 49% 절감(논문 값은 보수적)</td>
+</tr>
+<tr>
+<td>Llama2 7B(2T)와 280B 토큰 모델</td>
+<td>&quot;7× 적은 계산&quot;</td>
+<td>7.09배</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>DCLM 최종 모델의 학습 토큰은 파라미터당 377개(2.6T / 6.89B)입니다. Chinchilla 20의 약 19배.</li>
+<li>Mistral-0.3·Qwen2·Phi-3는 학습 토큰이 비공개(&quot;?&quot;)라 계산 비교가 없습니다.</li>
+<li><strong>MMLU 5-shot SE는 0.4점(p = 0.64, n = 14,042)이라 차이의 SE는 0.57.</strong> DCLM 최종 모델 63.7 대 Mistral-0.3 62.7(+1.0, z 1.7), Gemma 64.3(-0.6, z 1.1), <strong>Llama 3 8B 66.2(-2.5, z 4.4)</strong>. CORE는 DCLM 57.14 대 Llama 3 57.57, Qwen2 57.46, Gemma 57.85, Mistral 56.95로 모두 문항 SE(차이 0.85) 안입니다. 논문의 &quot;Llama 3 8B와 비슷&quot; 서술은 CORE·EXTENDED에서는 맞고 MMLU에서는 유의하게 낮습니다(논문 초록도 66 대 64를 적음).</li>
+<li><strong>&quot;DCLM-Baseline 7B&quot;는 순수 DCLM-Baseline이 아닙니다.</strong> 최종 모델은 DCLM-Baseline에 StarCoder와 ProofPile2를 섞은 4.1T 토큰으로 학습했고 2T 이후 쿨다운에서 70% DCLM(상위 7%) + 30% 수학 데이터를 쓰며 두 쿨다운의 모델 수프(가중 0.8/0.2)와 장문맥 100B 학습을 더했습니다(§5, 부록 Q). 표 8의 &quot;DCLM-Baseline + StarCoder + ProofPile2&quot; 행 이름이 이를 반영합니다. 다른 모델들(Llama 등)과의 차이를 &quot;데이터 품질&quot;만으로 돌리기 어렵습니다.</li>
+<li><strong>쿨다운·수프의 크기</strong>: 2.5T 수프는 CORE 56.0, MMLU 63.9, 쿨다운 단독 55.9/62.7(200B), 55.9/63.4(270B)(표 28). 장문맥을 더하면 57.1/63.7(표 30). 초록의 &quot;MMLU 64%&quot;는 63.7–63.9의 반올림이고, 수프의 MMLU 이득(+0.5–1.2)은 MMLU SE 0.4의 1–3배입니다. 100B 장문맥 단계가 CORE를 +1.1 올립니다(56.0 → 57.1, 문항 SE 0.6 기준 z 1.3).</li>
+</ul>
+<h3>8.2 7B-2x(0.28T)에서 FineWeb-Edu와 비교(표 8의 두 줄)</h3>
+<table>
+<thead>
+<tr>
+<th>데이터</th>
+<th>학습률 / 감쇠</th>
+<th>CORE</th>
+<th>MMLU</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FineWeb-Edu</td>
+<td>2e-3 / 0.05</td>
+<td>41.9</td>
+<td>37.3</td>
+</tr>
+<tr>
+<td>DCLM-Baseline</td>
+<td>1e-3 / 0.1</td>
+<td>48.9</td>
+<td>50.8</td>
+</tr>
+<tr>
+<td>DCLM-Baseline(다른 실행)</td>
+<td>3e-4 / 0.33</td>
+<td>45.5, 45.8</td>
+<td>44.2, 40.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>하이퍼파라미터가 두 데이터 사이에 다릅니다(공개 모델 설정 기준). DCLM이 쓴 것이 1e-3으로 낮은 편이고, 같은 DCLM 데이터를 3e-4로 학습하면 CORE가 3점 내려갑니다. 표 11(7B-1x)의 학습률 민감도를 보면 2e-3이 1e-3보다 약간 낫기 때문에(+0.7), 이 HP 불일치가 DCLM에 유리하게 작용했다고 보기는 어렵습니다. 같은 DCLM 데이터를 FineWeb-Edu와 같은 HP(2e-3)로 돌린 7B-2x 실행은 공개 자료에 없어 직접 대조하지 못했습니다. 그러나 3e-4로 학습한 DCLM(CORE 45.5–45.8, MMLU 40–44)도 FineWeb-Edu(41.9, 37.3)보다 높습니다.</li>
+<li><strong>같은 DCLM 데이터·같은 HP인데 MMLU가 44.2와 40.2로 4점 차이</strong>(시드 42 대 124, 모델 이름 <code>open_lm_7b</code> 대 <code>open_lm_7b_swiglutorch</code>)이고 CORE 차이는 0.3점입니다. MMLU SE는 0.4이므로 이 차이는 문항 표본 오차가 아니라 학습 실행의 변동입니다. <strong>7B 이하 규모에서 MMLU는 실행 변동이 커서 한 번의 MMLU 값으로 데이터를 가르면 안 됩니다.</strong> 7B-1x에서 MMLU는 대부분 무작위(25%)에 가까워(표 5: 24.4–29.2) 변별이 어렵습니다.</li>
+</ul>
+<h2>9. 결과 파일</h2>
+<p>이 문서의 V 번호와 <code>results.json</code> 키(스크립트 안의 번호)는 다릅니다. 대응은 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>이 문서</th>
+<th><code>results.json</code> 키</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td><code>V1_*</code></td>
+</tr>
+<tr>
+<td>V2</td>
+<td><code>V3_repro</code>, <code>V3_repro_summary</code>, <code>V3_table3_wet_extended</code></td>
+</tr>
+<tr>
+<td>V3, V4</td>
+<td><code>V2_recompute_centering</code>, <code>V2_baseline_changes</code>, <code>V2_v1_vs_v2</code>, <code>V2_pair_flips_*</code>, <code>V3_table8_v1_v2</code>, <code>V3_table8_rank_corr</code></td>
+</tr>
+<tr>
+<td>V5, V6</td>
+<td><code>V4_*</code>(문항 SE), <code>V5_*</code>(같은 이름 묶음), <code>V12_same_name_groups_1B1x</code>, <code>V12_note_replicates</code></td>
+</tr>
+<tr>
+<td>V7, V8</td>
+<td><code>V6_*</code>(표 4·5·13·14 검정)</td>
+</tr>
+<tr>
+<td>V9</td>
+<td><code>V15_fig3_*</code>(그림 3에서 읽은 점), <code>V7_*</code>(공개 JSON 기준), <code>V12_*</code>(전체 DB 기준)</td>
+</tr>
+<tr>
+<td>V13</td>
+<td><code>V13_*</code></td>
+</tr>
+<tr>
+<td>V10</td>
+<td><code>V15_fig9*</code>(그림 9에서 읽은 점), <code>V14_*</code>(공개 사람 라벨), <code>V8_*</code></td>
+</tr>
+<tr>
+<td>V11</td>
+<td><code>V9_*</code></td>
+</tr>
+<tr>
+<td>V12</td>
+<td>표 18·19는 논문 값만 사용(스크립트 없음)</td>
+</tr>
+</tbody>
+</table>
+<p><code>figures/own_*.png</code> 세 장은 <code>plot_figures.py</code>가 그립니다.</p>
+</section>
+<section class="chapter"><h1>04. 코드·공개 자료 대조와 주장 검증 (DCLM, arXiv:2406.11794)</h1>
+<p>공식 저장소 <code>mlfoundations/dclm</code>(MIT, HEAD <code>361714bdd60b</code>, 2025-09-08, 294 MB)을 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었고 코드는 실행하지 않았습니다. 이 HEAD는 논문 시점(2024-06)이 아니라 2025-09입니다. 이 저장소는 코드와 함께 실험 결과 자료(<code>exp_data</code>, <code>assets</code>)를 담고 있어 논문 ↔ 코드 대조(D)와 논문 내부·자료 일관성(E), 주장 판정(P), 이후 문헌(C)을 아래에 정리합니다.</p>
+<h2>1. 논문 ↔ 코드·공개 자료 대조 (D1–D9)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>§3.5: 중심화 정확도에서 &quot;0은 무작위 추측&quot;. 본문에 기준선 값 없음</td>
+<td><code>eval/eval_meta_data.csv</code>가 과제별 &quot;Random baseline&quot;을 가짐. <strong>2025-09-05에 과제 12개의 기준선을 수정</strong>(CORE에 속한 것은 CommonsenseQA 20 → 40.3, Language ID 9.1 → 25, LSAT-AR 20 → 25). 논문의 모든 CORE·EXTENDED는 수정 전 v1(JSON <code>Core_v1</code>)</td>
+<td>모든 CORE가 0.98–2.64점 내려감, 순위는 보존(<code>03</code> §3). 인용할 때 v1임을 적어야 함</td>
+</tr>
+<tr>
+<td><strong>D2</strong></td>
+<td>BoolQ는 이진 분류</td>
+<td>기준선 62(다수 클래스 비율 추정), v1·v2 모두. 이슈 #114가 짚음</td>
+<td>BoolQ가 중심화에서 2.6배로 증폭, 7B-1x CORE 이득의 26%가 BoolQ 하나(<code>03</code> §5.5)</td>
+</tr>
+<tr>
+<td><strong>D3</strong></td>
+<td>§4.4, 표 5: &quot;상위 10% 유지&quot;(백분위 임계값)</td>
+<td><code>baselines/baselines_configs/fasttext_filter.yaml</code>은 <strong>고정 임계값 0.018112</strong>. README는 &quot;백분위 기반 임계값 계산 함수는 coming soon&quot;이라고 밝힘</td>
+<td>공개 코드로 &quot;상위 10%&quot;를 다른 풀에서 재현하려면 직접 백분위를 계산해야 함. 임계값이 DCLM-Baseline 풀의 값</td>
+</tr>
+<tr>
+<td><strong>D4</strong></td>
+<td>부록 J.1: fastText 훈련 데이터 = OH-2.5 10만 + ELI5 10만(양성), RefinedWeb 20만(음성)</td>
+<td>훈련 데이터 구성 코드는 저장소에 없음(<code>train_fasttext_classifier.py</code>는 이미 만든 fastText 형식 파일을 받음). 학습된 분류기만 HF(<code>mlfoundations/fasttext-oh-eli5</code>)로 배포(<code>setup.py</code>)</td>
+<td>양성·음성 20만을 다시 만들려면 논문 서술(ELI5 점수 ≥ 0, 최고 답변 ≥ 5, 댓글 ≥ 3)로 직접 구성해야 함</td>
+</tr>
+<tr>
+<td><strong>D5</strong></td>
+<td>표 4: 1B-1x 필터 8개를 같은 레시피로 비교</td>
+<td>표 4의 행들이 쓴 모델 이름이 <strong>둘</strong>: <code>open_lm_1b</code>(AskLLM, RefinedWeb 재현, PageRank, SemDedup, fastText 일부)와 <code>open_lm_1b_swiglutorch</code>(perplexity, fastText 일부). <strong>공개 구성 <code>training/open_lm_configs/</code>에는 <code>open_lm_1b_swiglutorch.json</code>만 있고 <code>open_lm_1b</code>은 없음</strong></td>
+<td>비교가 두 구현에 걸쳐 있음(차이가 수치에 영향을 주는지는 확인 못 함). 표 4를 공개 구성으로 재현하면 일부 행은 구현이 다를 수 있음</td>
+</tr>
+<tr>
+<td><strong>D6</strong></td>
+<td>표 10: 규모별 HP</td>
+<td><code>training/configs/*.json</code>과 표 10이 <strong>일치</strong>(400M 워밍업 2,000, bs 512; 1B bs 256; 3B 파라미터 2,795,932,160, 토큰 55,918,643,200; 7B 학습률 2e-3, 가중치 감쇠 0.05, z-loss 5e-6). 7B-2x 파일은 토큰 수를 1x로 두고 배수 2를 곱하는 방식</td>
+<td>일치. 단 표 2·5는 이전 HP(3e-4, 0.33)로 돌렸다고 부록 F가 밝힘</td>
+</tr>
+<tr>
+<td><strong>D7</strong></td>
+<td>§1: 416개 기준선 실험</td>
+<td><code>assets/DCLM_model_database.csv</code> 416행(1B 308, 7B 97, 400M 11), CORE를 과제별 점수로 다시 구할 수 있는 행 414개. <strong>3B 규모 행이 없음</strong></td>
+<td>그림 3의 3B-1x 점은 공개 DB에는 없고 논문 PDF의 벡터 그림에서만 읽을 수 있음(<code>03</code> §6). 공개 평가 JSON은 156개(<code>exp_data/evals</code>)</td>
+</tr>
+<tr>
+<td><strong>D8</strong></td>
+<td>표 8의 CORE·MMLU·EXTENDED 15행</td>
+<td>JSON의 <code>Core_v1</code>, <code>Extended_v1</code>과 전부 일치(<code>03</code> §2). README 표는 v1과 v2를 병기하는데 <strong>Mistral-0.3의 EXTENDED(v2)가 57.0</strong>으로 적혀 있음(v1 45.1, JSON v2 43.99)</td>
+<td>README의 오타로 보임(JSON 값이 맞음)</td>
+</tr>
+<tr>
+<td><strong>D9</strong></td>
+<td>표 3: WET의 EXTENDED 12.2</td>
+<td>공개 JSON <code>Extended_v1</code> 10.87(v2 8.56), CORE는 일치(20.65)</td>
+<td>표 3 한 칸 불일치. 원인 미확인</td>
+</tr>
+</tbody>
+</table>
+<p><strong>일치한 것</strong>: 표 66행(표 2, 3, 4, 5, 8, 11, 12, 13, 14, 15)의 CORE가 공개 JSON과 소수 첫째 자리까지 일치(<code>03</code> §2). 규모별 학습 구성(D6), 풀 크기·토큰 산술(표 1, <code>03</code> §1), 문서·토큰 수. 사람 라벨 <code>data/majority_data.jsonl</code>(499개), <code>agreement_data.jsonl</code>(281개)이 부록 N의 문서 수와 같음.</p>
+<h2>2. 논문 내부 일관성과 서술 점검 (E1–E9)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>&quot;높은 <strong>rank</strong> correlation (Pearson r = 0.838, 0.956, 0.982)&quot;</td>
+<td>§3.2</td>
+<td>보고한 것은 Pearson(순위 상관이 아님). 그림 3의 점을 PDF에서 읽어 0.837, 0.955, 0.982로 <strong>재현</strong>. 표본 10개라 r 0.838의 95% 구간이 [0.44, 0.96]이고 변형 6개만 보면 r = -0.23–0.44(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>&quot;약 600× 계산 범위&quot;</td>
+<td>§1</td>
+<td>FLOPs 550배, GPU 시간 281배(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>초록: &quot;MAP-Neo 대비 40% 적은 계산&quot;</td>
+<td>초록, §1</td>
+<td>6ND로 42%(같은 N)–49%(7.8B)로 보수적(<code>03</code> §8.1)</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>표 14와 본문: &quot;bigram이 unigram보다 낫다&quot;</td>
+<td>부록 J.1</td>
+<td>CORE·MMLU는 +1.0, +0.9이나 <strong>EXTENDED는 -0.7</strong>(<code>03</code> §5.2)</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>부록 H: &quot;데이터 개선과 HP 개선은 직교하며 쌓임&quot;</td>
+<td>표 13</td>
+<td>CORE는 대략 가산(이득 2.7 대 4.4), MMLU는 비가산(3.8 대 12.8)(<code>03</code> §5.2)</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>DCLM-Pool &quot;370TB(gzip)&quot;(§3.1) 대 &quot;340TB&quot;(부록 E)</td>
+<td>§3.1, 부록 E</td>
+<td>같은 양을 두 숫자로 적음</td>
+</tr>
+<tr>
+<td>E7</td>
+<td>표 4의 &quot;RefinedWeb reproduction&quot; 27.5, 표 6의 &quot;RefinedWeb&quot; 25.1, 표 15의 &quot;All&quot; 27.8</td>
+<td>표 4, 6, 15</td>
+<td>원본 RefinedWeb(25.1)과 재현판(27.5–27.8)이 다른 데이터인데 이름이 같아 혼동. 표 6의 &quot;DCLM-Baseline&quot; 31.1은 표 4·12의 30.2와도 다름(부분집합이 다름)</td>
+</tr>
+<tr>
+<td>E8</td>
+<td>표 8의 &quot;DCLM-Baseline&quot; 최종 행</td>
+<td>표 8, §5</td>
+<td>StarCoder·ProofPile2를 섞고 30% 수학 쿨다운과 모델 수프·장문맥 단계를 거친 모델(<code>03</code> §8.1). 행 이름에 &quot;+ StarCoder + ProofPile2&quot;가 있으나 쿨다운 구성은 본문 §5와 부록 Q에서만 확인</td>
+</tr>
+<tr>
+<td>E9</td>
+<td>초록: &quot;MMLU 64%, 2.6T 토큰&quot;</td>
+<td>초록, 표 8, 표 28</td>
+<td>63.7(최종, 2.6T)과 63.9(수프, 2.5T)의 반올림. 장문맥 단계 100B 토큰이 합쳐진 값</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장별 판정 (P1–P14, <code>01</code> §5)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>우리 판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>작은 규모의 순위가 7B-1x를 예측한다</td>
+<td><strong>부분 지지</strong></td>
+<td>그림 3의 점에서 r = 0.837, 0.955, 0.982로 재현(n 10). 그러나 약한 기준 4개 대 변형 6개의 격차에서 오는 상관이고, 변형 6개만 보면 r = -0.23(400M), 0.44(1B), 0.39(3B), 구간이 0을 포함. 공개 DB 15개로 넓혀도 강한 필터 9개 Spearman 0.58, 구간 [-0.21, 1.0](<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>HP·구조를 바꿔도 순위 유지</td>
+<td>대체로 지지, 단 데이터 3종만</td>
+<td>표 12의 3종 순서는 HP 5개에서 유지(재현). 표 13의 MMLU는 비가산(<code>03</code> §5.2). 구조 변형(그림 6)은 공개 DB에 Gemma 유사·Mamba 변형 결과가 있으나 이번에 재계산하지 않음</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>엄격한 추출기가 WET보다 +2.5 이상</td>
+<td><strong>지지</strong></td>
+<td>CORE +3.4, +3.8(차이 SE 0.85 기준 z 4 이상)(<code>03</code> §5.6)</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>BFF와 MinHash+SA 동등, BFF가 확장 용이</td>
+<td>지지(동등성은 잡음 폭, 확장성 주장은 미검증)</td>
+<td>표 17–19의 차이가 SD 0.9 안(<code>03</code> §5.4). 확장성은 처리량 수치가 논문에 없음</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>fastText가 모든 모델 기반 필터 중 최고</td>
+<td><strong>부분 지지</strong></td>
+<td>기본 필터·PageRank·SemDedup·BGE보다는 z &gt; 2. AskLLM·perplexity·top-k와의 차이(+1.0–1.6)는 SD 0.9에서 유의하지 않음(<code>03</code> §5.1)</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>양성 데이터로 OH-2.5+ELI5가 +3.5점</td>
+<td><strong>지지</strong></td>
+<td>z 2.8–5.0(<code>03</code> §5.2). 다만 OH-2.5(합성)와 ELI5(사람)의 기여를 가를 수 없음</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>상위 10%가 15%, 20%보다 낫다</td>
+<td>방향 지지, 10% 대 15%는 약함</td>
+<td>10% 대 20% z 2.7, 10% 대 15% z 1.4</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>사람 판단은 필터 효과와 상관이 약하다</td>
+<td><strong>증거가 점 하나에 의존</strong></td>
+<td>그림 9에서 읽은 16점에서 R² 0.292 재현. 패널 (a)는 p = 0.031의 음의 상관이고 AskLLM 한 점을 빼면 r = -0.37(p 0.18), fastText 13점만 보면 |r| ≤ 0.30(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>성능 좋은 필터가 있으면 혼합은 해롭다</td>
+<td>방향 지지, 크기는 잡음 폭</td>
+<td>표 6의 -1.2(z 0.9–1.4), 표 24의 4개 모두 -0.2 ~ -1.7(<code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>MMLU·HellaSwag 문서 제거가 점수를 안 떨어뜨림</td>
+<td>지지(검출력은 낮음)</td>
+<td>표 7은 오히려 +0.9, +0.5(문항 SE 0.4). 문서 제거 비율이 0.007% 수준이라 효과가 있어도 보이기 어려움(<code>02</code> §2)</td>
+</tr>
+<tr>
+<td>P11</td>
+<td>7B 2.6T: MMLU 64%, 공개 데이터 모델 중 최고(MAP-Neo +6.6)</td>
+<td>지지(MMLU 차이는 z 10 이상)</td>
+<td>표 8 재현. 단 모델은 코드·수학을 섞음(E8)</td>
+</tr>
+<tr>
+<td>P12</td>
+<td>Llama 3 8B와 53개 평균이 비슷, 6.6× 적은 계산</td>
+<td><strong>조건부 지지</strong></td>
+<td>CORE·EXTENDED는 비슷(차이 0.4, 문항 SE 0.85 안). 계산 6.7배(8B 파라미터 포함), MMLU는 Llama 3가 2.5점 높음(z 4.4)(<code>03</code> §8.1)</td>
+</tr>
+<tr>
+<td>P13</td>
+<td>필터 선택만으로 MMLU 35% → 44%(7B, 280B)</td>
+<td>확인 못 함</td>
+<td>이 범위의 실험이 표로 정리돼 있지 않고 같은 데이터에서도 시드·HP로 MMLU가 4점 움직임(<code>03</code> §8.2)</td>
+</tr>
+<tr>
+<td>P14</td>
+<td>OH-2.5 필터가 이후 지시 튜닝 이득을 막지 않는다</td>
+<td>확인 못 함</td>
+<td>부록 P·표 26만 있고 OH-2.5를 필터에 쓰지 않은 기준과의 대조가 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이후·동시기 문헌과의 관계 (C1–C4, 초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>문헌</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>A Bitter Lesson for Data Filtering(arXiv:2605.19407, 271번, 2026)</td>
+<td>초록: 충분한 계산이 있으면 최고의 필터는 필터 없음, 큰 모델은 &quot;나쁜&quot; 데이터에서도 이득. <strong>DCLM의 핵심 결론에 대한 가장 직접적인 긴장.</strong> DCLM의 이득은 7B 이하 1x–2x와 최종 2.6T 모델에서 잰 것이고 데이터가 풍부한 영역(풀 240T, 사용 3.8T)입니다. 271번은 데이터가 부족한 고계산 영역을 겨냥한다고 초록이 밝혀 적용 범위가 다릅니다. 반박이라기보다 DCLM의 결론이 &quot;데이터가 많을 때, 이 규모에서&quot; 성립한다는 한정을 요구합니다</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Nemotron-CC(arXiv:2412.02595)</td>
+<td>초록: DCLM·FineWeb-Edu가 공격적 필터링으로 벤치마크 이득을 얻지만 장기 학습에는 토큰이 모자람. DCLM-Baseline 3.8T는 풀의 1.6%</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>FineWeb(arXiv:2406.17557, 91번)</td>
+<td>같은 질문, 다른 평가 도구. 같은 데이터 쌍이 도구에 따라 &quot;같다&quot;와 &quot;10점 차이&quot;로 갈림(<code>02</code> §3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>DCLM 저장소의 기준선 수정(2025-09, 이슈 #114, PR #115)</td>
+<td>논문 이후의 자체 정정. 서열은 유지, 수준은 하락(<code>03</code> §3). <strong>이 논문이 낸 숫자를 인용하는 후속 논문들은 v1 값을 쓰고 있을 가능성이 큼</strong></td>
+</tr>
+</tbody>
+</table>
+<h2>5. 학회 확인</h2>
+<p>NeurIPS 2024 Datasets and Benchmarks 트랙, <strong>포스터</strong>(구두·스포트라이트 아님). neurips.cc의 <code>neurips-2024-orals-posters.json</code>(4,610개 항목, 2026-12-04에 받음)에서 제목 &quot;DataComp-LM: In search of the next generation of training sets for language models&quot;를 찾았고 <code>decision: Accept (Poster)</code>, <code>topic: Datasets and Benchmarks</code>, <code>session: Poster Session 6 West</code>, 2024-12-13 16:30–19:30(PST), 포스터 번호 #5109, 저자 59명입니다. proceedings 주소(<code>paper_url</code>)는 <code>https://proceedings.neurips.cc/paper_files/paper/2024/hash/19e4ea30dded58259665db375885e412-Abstract-Datasets_and_Benchmarks_Track.html</code>이고 같은 proceedings 색인 페이지에서도 제목을 확인했습니다. 웹 검색 0회. 분석한 본문은 arXiv v4(2025-04-21)이고 proceedings 게재본과의 본문 차이는 비교하지 않았습니다.</p>
+</section></body></html>

@@ -98,7 +98,7 @@ datatrove HEAD(2026-12, 논문 시점 판이 아님)를 정적으로만 읽었�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: The FineWeb Datasets (arXiv:2406.17557)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구: The FineWeb Datasets (arXiv:2406.17557)](analysis/02_prior_work.md)
 - [03. 검증: 식·표 재계산과 통계 검정 (FineWeb, arXiv:2406.17557)](analysis/03_analysis.md)

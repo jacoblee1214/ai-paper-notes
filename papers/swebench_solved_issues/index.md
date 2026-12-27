@@ -54,7 +54,7 @@ UTBoost(ACL 2025)와 SWE-ABS(arXiv:2603.00520, 상위 30개 에이전트 재평�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Are "Solved Issues" in SWE-bench Really Solved Correctly?](analysis/01_paper_analysis.md)
 - [02. 계보와 관계: Are "Solved Issues" in SWE-bench Really Solved Correctly?](analysis/02_prior_work.md)
 - [03. 재계산과 검정: Are "Solved Issues" in SWE-bench Really Solved Correctly?](analysis/03_analysis.md)

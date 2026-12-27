@@ -77,7 +77,7 @@ Atil 등(Eval4NLP 2025 워크숍)은 GPT-3.5, GPT-4o, Llama-3-70B·8B, Mixtral-8
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 자료](analysis/02_prior_work.md)
 - [03. 검산과 재계산](analysis/03_analysis.md)

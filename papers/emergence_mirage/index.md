@@ -72,7 +72,7 @@ irony와 sports에서는 Brier가 훨씬 매끄럽습니다. logical args와 swa
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Are Emergent Abilities of Large Language Models a Mirage? (arXiv:2304.15004)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구: Are Emergent Abilities a Mirage? (arXiv:2304.15004)](analysis/02_prior_work.md)
 - [03. 검증: 식 검산, 그림 점 재계산, BIG-Bench 메타 분석 (Mirage, arXiv:2304.15004)](analysis/03_analysis.md)

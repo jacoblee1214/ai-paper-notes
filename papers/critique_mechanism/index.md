@@ -71,7 +71,7 @@ summary: "추론 모델의 생각 앞부분에 산술 오류를 넣으면 생각
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Decoding the Critique Mechanism in Large Reasoning Models](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 분석과 검증](analysis/03_analysis.md)

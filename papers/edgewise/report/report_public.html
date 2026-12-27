@@ -1,0 +1,1207 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EdgeWise 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>EdgeWise (arXiv:2610.17560) 분석 리포트</h1>
+<p class="meta">EdgeWise: Bringing Long-Horizon Agents to the Edge via Selective Cloud Delegation · arXiv:2610.17560 v2 (2026-10-15) · 학회 표기 없음 (arXiv) · 공식 코드 없음("Code Soon") · 분석일 2026-11-26 · 논문 라이선스 CC BY 4.0(PDF에 NVIDIA 저작권 고지)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>헤드라인 숫자는 표에서 나오지만 집계가 일관되지 않습니다.</strong> Δ 8칸이 일치하고 평균 절감은 45.86%(논문 46%)입니다. 초록의 SWE &quot;62%&quot;는 최댓값, TB &quot;34%&quot;는 평균이고 프로젝트 페이지 45.16%는 어긋납니다 (<code>03</code> §2).</li>
+<li><strong>&quot;같거나 낫다&quot;는 표본 오차와 구분되지 않습니다.</strong> 문항 89·110, 불일치율 0.2에서 MDE 13.3%p·11.9%p. 자기 위임 대 클라우드 단독 8칸이 모두 0을 포함하고 Holm 후 유의 0, −5%p 비열등은 Pass@3 1/4, Pass@1 0/4입니다 (<code>03</code> §3.1).</li>
+<li><strong>비용 62%·53%·35%는 기준선(GPT-5.5 xhigh)에 의존합니다.</strong> high 대비 TB −8%, SWE 13%, 같은 노력 수준끼리 27–53%. 토큰·캐시 가정이 없고 학습 비용이 빠졌습니다 (<code>03</code> §4).</li>
+<li><strong>핵심 단계 관찰은 Write/Edit만 지지됩니다.</strong> r = 0.200, Holm p = 0.0005, r² = 4%. 분석 궤적은 평가 벤치마크의 것으로 보이고 &quot;일부 배치는 비견&quot;은 최댓값 선택입니다 (<code>03</code> §5).</li>
+<li><strong>단계별 RL의 토큰 이점 정확도 이득은 6과제, p ≈ 0.24입니다.</strong> λ·β 절제가 없고 비평가 기준과 보상이 순환적입니다 (<code>03</code> §6).</li>
+<li><strong>AgentBaton과는 모순이 아닙니다.</strong> 구조(한 번 전환 대 단계 위임 후 복귀), 문맥, 비용 규약이 다릅니다 (<code>03</code> §7).</li>
+<li><strong>공식 코드·가중치·궤적이 없어</strong> 코드 대조 대신 주장 19개를 검증했습니다 (<code>04</code>).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습 재현은 이 맥에서 불가능합니다.</strong> 40×A100 RL과 클라우드 API 3종이 필요하고 가중치도 공개되지 않았습니다.</li>
+<li><strong>훈련 없는 이진 위임 재현은 승인 후입니다.</strong> mini-SWE-agent(MIT), 클라우드 API, 로컬 모델이 필요합니다. 이번 분석에서는 하지 않았습니다.</li>
+<li><strong>통계 재분석은 과제별 결과가 공개되면 CPU로 수 초입니다.</strong></li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: EdgeWise (arXiv:2610.17560 v2)</h1>
+<p><em>EdgeWise: Bringing Long-Horizon Agents to the Edge via Selective Cloud Delegation</em> (Shi, Jiang, Hachiuma, Fu, Lee, Belcak, Muralidharan, Agarwal, Tang, Dantrey, Molchanov, Patney, Radhakrishnan; NVIDIA, Rutgers 인턴십). 분석 판은 **v2(2026-10-15)**이고 v1(2026-10-13)과의 차이는 §6에 적었습니다. 쪽·절·표·그림 번호는 v2 PDF 기준입니다. 분석일 2026-11-26.</p>
+<h2>1. 문제</h2>
+<p>긴 에이전트 과제(코딩)에서 매 단계 클라우드 LLM을 쓰면 비싸고, 단계마다 필요한 능력이 다르다는 전제에서 시작합니다(§1). 기존 라우팅은 질의 단위이고(RouteLLM 등), 다단계 라우터(Router-R1, MERA)는 다중 홉 QA 위주이며 별도의 결정 모델이 모델 풀에 묶여 있다고 봅니다(§1, §5). 그래서 <strong>로컬 SLM이 주 풀이자이고 필요한 단계만 클라우드 LLM에 넘기는</strong> 구조를 제안합니다. 위임한 단계는 LLM이 한 단계만 실행하고 제어가 SLM으로 돌아옵니다(§2, 그림 2).</p>
+<h2>2. 관찰: 일부 단계만 LLM이어도 비슷하다 (§2, 그림 3)</h2>
+<ul>
+<li>설정: SLM = Qwen3.5-9B, LLM = GPT-5.5(xhigh), 최대 80턴, Terminal-Bench 2.1과 SWE-ReBench, 하네스 Terminus2와 OpenHands(§2).</li>
+<li><strong>무작위 위임</strong>: 단계마다 정해진 확률로 LLM이 실행합니다. 클라우드 비율 약 40%에서 배치마다 성능 편차가 크고 &quot;일부 배치는 전부 클라우드와 비견되며 비용은 25% 이상 줄어든다&quot;고 합니다(§2, 그림 3: 점은 3회 평균, 띠는 표준편차). 그림 3에는 −25.2%, −29.8%, −57.0%가 적혀 있습니다.</li>
+<li>결론: &quot;LLM을 얼마나 쓰느냐보다 어디에 쓰느냐가 중요하다&quot;(§2 끝).</li>
+</ul>
+<h2>3. 핵심 단계는 어떻게 골랐나 (§3.1, 그림 4)</h2>
+<ul>
+<li>코딩 에이전트 궤적 2.4k개의 각 단계를 여섯 유형으로 분류합니다: Write/Edit, Read/Search, Diagnose/Reproduce, Test/Validate, Discover/Navigate, Wait/Poll(§3.1).</li>
+<li>유형별 <strong>클라우드 커버리지</strong>(그 유형 단계 중 클라우드가 한 비율)와 이진 보상을, (벤치마크, 과제, 무작위 선택 예산) 군집 안에서 중심화해 합친 피어슨 상관을 계산합니다(식은 §3.1 본문, r_a = Σ C̃·R̃ / (√ΣC̃² √ΣR̃²)). 신뢰구간은 군집 부트스트랩입니다.</li>
+<li>결과(그림 4 왼쪽): Write/Edit r = 0.200 [0.099, 0.297], Read/Search 0.040, Diagnose/Reproduce 0.018, Test/Validate −0.111 [−0.231, 0.008], Discover/Navigate −0.066, Wait/Poll −0.004. 오른쪽: 성공 궤적이 실패 궤적보다 Write/Edit 커버리지가 TB 9.4%p, SWE 5.6%p 높고 다른 단계는 +0.3, +0.9, −0.2(차이의 차이 Δ: 결합 +7.1 [2.9, 11.3], TB +8.5, SWE +5.8).</li>
+<li>이 결과로 <strong>&quot;Write/Edit과 복잡한 Read/Search&quot;를 핵심 단계 기준</strong>으로 정합니다(§3.2.1). 단 &quot;복잡한&quot; Read/Search를 따로 잰 통계는 없습니다(그림 4의 Read/Search는 단순·복잡을 합친 값, 구간이 0을 포함).</li>
+</ul>
+<h2>4. 위임을 누가 결정하나 (§3.2)</h2>
+<h3>4.1 외부 판정자(이진 위임, 훈련 없음) (§3.2.1, 식 없음)</h3>
+<p>판정자 J(GPT-5.4-mini)가 이력 h_t를 보고 a_t = J(h_t) ∈ {Local, Cloud}를 매 단계 내립니다. 판정 기준에 그림 4의 패턴(Write/Edit, 복잡한 Read/Search)을 넣었습니다. 임계값 버전(§3.4, §4.4)은 연속 점수 s_t = J(h_t)와 임계값 τ로 a_t = Cloud(s_t &gt; τ)를 냅니다.</p>
+<h3>4.2 자기 위임(SFT 다음 RL) (§3.2.2)</h3>
+<ul>
+<li><strong>SFT</strong>: SWE-Smith에서 GPT-5.5가 푼 궤적과 &quot;이 단계를 작은 모델이 하면 위임이 필요한가&quot;라는 라벨 2K개로 L_SFT = −Σ log p_θ(y|x)를 학습합니다. 이 라벨은 형식 학습용이라고 밝힙니다.</li>
+<li><strong>RL</strong>(40×A100, 175 스텝, 배치 8, 예제당 롤아웃 16, §4.1). 위임 토큰은 LLM이 쓴 부분이 정책 손실에서 빠집니다.
+<ul>
+<li><strong>식 (1)</strong> 궤적 보상 R_i = V_i + 1[V_i = 1] · 1/(1 + λ C_i), V_i는 정답 여부, C_i는 클라우드 호출 수, λ = 0.1.</li>
+<li><strong>식 (2)</strong> 위임 토큰의 이점 A_t = A_traj + β (N_trajectory / N_route) A_i^del. A_traj는 GRPO 이점, N_trajectory는 궤적의 학습 토큰 수, N_route는 위임 토큰 수.</li>
+<li><strong>식 (3)</strong> (부록 G.1) A_i^del = +1(SLM 결정 d_i = 비평가 결정 d̂_i), −1(다름). 비평가는 GPT-5.4-mini이고 §3.1의 핵심 단계 기준으로 각 위임 결정을 판정합니다. 본문은 &quot;로컬 실행이 충분하면 이점을 더하지 않는다&quot;고 하지만 식 (3)은 그 경우를 따로 두지 않습니다(<code>03</code> §6.3, <code>04</code> C12).</li>
+</ul>
+</li>
+<li>훈련은 SWE-Smith + Kimi-K3(클라우드 LLM)입니다. 평가는 GPT-5.5·Opus 4.8입니다(§4.1, §4.2).</li>
+</ul>
+<h3>4.3 문맥과 빈도 (§3.3, §3.4, §4.3)</h3>
+<p>LLM에 넘기는 문맥 다섯 가지(전체 이력, 직전 단계, 최근 k=3, SLM 추론 제거, 관련 단계)와 판정자 문맥 세 가지(전체 이력, 전체+현재 분석, 현재 분석만)를 비교합니다. 결과(그림 6): 전체 문맥이 최고(71.91, $59.16)이고 SLM 추론만 뺀 것이 64.42/$45.60, 최근 3단계 58.80, 직전 단계 43.07. 판정자는 현재 분석을 더하면 60.67, 현재 분석만이면 50.56으로 떨어집니다. 빈도(§4.4, 그림 7, 12): 임계값 0.2–0.4가 검증 세트(SWE-Smith)에서 좋았고 TB·SWE-ReBench에서도 비슷하다고 합니다.</p>
+<h2>5. 실험 결과</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>벤치마크</td>
+<td>Terminal-Bench 2.1(n = 89로 역산), SWE-ReBench-03(n = 110으로 역산, 부분집합 선정 규칙 없음). 정확도는 모두 k/n 격자에 놓임</td>
+<td>표 1, <code>03</code> §1.1</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>Pass@1(단일 실행으로 보임), Pass@3(세 번 중 한 번이라도 성공, 비용은 3회 합계)</td>
+<td>표 1, <code>03</code> §1.2</td>
+</tr>
+<tr>
+<td>하네스·최대 턴</td>
+<td>Terminus2 기본, 80턴. 일반화 시험은 OpenHands, π(Pi), mini-SWE-agent (TB, 한 칸)</td>
+<td>§4.1, 표 7</td>
+</tr>
+<tr>
+<td>비용</td>
+<td>클라우드 API의 입출력 토큰 단가 기준. 로컬 SLM 계산은 제외, 이진 위임은 판정자 API 비용 포함</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>비교</td>
+<td>바닐라 LLM, 무작위 위임, RSD, STEER, MTRouter, 이진 위임, 자기 위임</td>
+<td>표 1</td>
+</tr>
+<tr>
+<td>헤드라인</td>
+<td>자기 위임이 Pass@3 비용을 SWE 53%/63%, TB 35%/33%(GPT-5.5/Opus 4.8) 줄이고 정확도는 &quot;LLM만과 비견&quot;. 평균 46%</td>
+<td>§4.2, 표 1</td>
+</tr>
+<tr>
+<td>절제</td>
+<td>SFT만 57.30 대 RL 71.91(표 2), 토큰 이점 없음 65.17 대 71.91(표 3), 더 강한 SLM+GRPO+SFT 32.58(표 4), 판정자 교체(표 5), TMax-9B(표 6)</td>
+<td>부록 B, C</td>
+</tr>
+<tr>
+<td>일반화</td>
+<td>학습 하네스가 아닌 세 하네스에서 Pass@3 비용 25–46% 절감</td>
+<td>표 7</td>
+</tr>
+<tr>
+<td>배치</td>
+<td>DGX Spark, BF16, vLLM 0.19.1, 11.19 tokens/s, 평균 완료 11.72분(TB)</td>
+<td>§4.4, 부록 G.2</td>
+</tr>
+<tr>
+<td>위임률</td>
+<td>학습 중 71.3% → 21.9% → 약 40%에 수렴. 위임 단계의 48%는 Write/Edit+복잡한 Read</td>
+<td>그림 8, 1, 11</td>
+</tr>
+</tbody>
+</table>
+<h2>6. v1과 v2의 차이</h2>
+<p>PDF 텍스트를 단어 단위로 비교했습니다. 표 값과 본문 수치는 같고 바뀐 것은 다음입니다.</p>
+<ul>
+<li>첫 쪽에 NVIDIA 소속 줄과 프로젝트 페이지 링크(<code>research.nvidia.com/labs/lpr/edge-wise/</code>)가 생겼습니다. 날짜 2026-10-14 대 2026-10-19(arXiv 개정일은 10-15).</li>
+<li><strong>그림 7의 캡션</strong>이 v1에서는 그림 6과 같은 문장(&quot;세 가지 문맥 설정에서의 정확도와 비용&quot;)으로 잘못 들어 있었고, v2에서 &quot;임계값별 성능과 비용&quot;으로 고쳐졌습니다.</li>
+<li>표 7의 하네스 행 순서, 부록 E(LLM이 처리한 단계 분포)의 쪽 위치, 그림 위의 100%/90% 축 라벨 위치가 달라졌습니다.</li>
+<li>초록·본문·표의 수치는 v1과 v2가 같습니다.</li>
+</ul>
+<h2>7. 저자가 적은 한계와 우리가 본 한계</h2>
+<p>저자(부록 A): 코딩 과제만 평가했고 딥 리서치·컴퓨터 사용 에이전트는 다루지 않았다.</p>
+<p>우리가 보탠 한계(근거는 <code>03</code>, <code>04</code>):</p>
+<ol>
+<li>문항 수 89와 110, Pass@1은 단일 실행으로 보입니다. &quot;같거나 낫다&quot;는 8칸 모두 구간이 0과 −5%p를 함께 포함합니다.</li>
+<li>핵심 단계 기준은 <strong>평가 벤치마크의 궤적</strong>에서 정해졌고(그림 4 오른쪽이 TB·SWE-ReBench), 2.4k 궤적은 199과제×4 예산×3회 = 2,388과 맞습니다.</li>
+<li>헤드라인 절감은 GPT-5.5 xhigh 대비입니다. high가 TB·SWE에서 더 싸고 더 정확합니다(그림 1).</li>
+<li>학습 비용(GPU, 롤아웃 22,400개의 클라우드 호출, 비평가 호출)이 비용 비교에 없습니다.</li>
+<li>공식 코드·가중치가 없습니다(프로젝트 페이지 &quot;Code Soon&quot;).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<p>arXiv 메타데이터(제목, 날짜, 초록)는 arXiv API로, 저장소 정보는 <code>gh api</code>로 확인했습니다(2026-11-26). 웹 검색은 쓰지 않았습니다. &quot;확인함&quot;은 이 세션에서 제목·초록을 읽었다는 뜻이고 &quot;논문 인용&quot;은 EdgeWise의 참고문헌 표기를 그대로 옮겼다는 뜻입니다.</p>
+<h2>1. 한 줄 위치</h2>
+<p>에이전트 평가·효율 축(10축)에서 <strong>한 과제 안에서 단계마다 모델을 고르는</strong> 연구입니다. 질의 단위 라우팅·캐스케이드에서 출발해 다단계 라우팅(Router-R1, MERA)과 에이전트 라우팅(SWE-Router, MTRouter)을 거치며, 새로 보탠 것은 <strong>라우터를 따로 두지 않고 SLM 자신이 &quot;위임&quot; 행동을 내도록 SFT 후 RL로 학습하고, 위임 결정마다 비평가 기준으로 신용을 나누는</strong> 점입니다. 같은 그룹의 AgentBaton(244번)과는 방향이 반대이고(<code>03</code> §7), 같은 그룹의 SLM 입장 논문(arXiv:2506.02153)에 대한 실험적 응답으로 읽힙니다.</p>
+<h2>2. 계보</h2>
+<h3>2.1 질의 단계 라우팅과 캐스케이드</h3>
+<table>
+<thead>
+<tr>
+<th>연도</th>
+<th>연구</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2023-05</td>
+<td>FrugalGPT (arXiv:2305.05176, 확인함)</td>
+<td>싼 모델부터 호출하고 점수가 낮으면 큰 모델로 올리는 캐스케이드. <strong>EdgeWise는 인용하지 않음</strong></td>
+</tr>
+<tr>
+<td>2023-10</td>
+<td>AutoMix (arXiv:2310.12963, 확인함, 논문 [7])</td>
+<td>작은 모델의 답을 자기 검증으로 점검해 큰 모델로 넘김. &quot;작은 모델 자신이 필요를 판단&quot;한다는 점에서 자기 위임의 선행</td>
+</tr>
+<tr>
+<td>2024-04</td>
+<td>Hybrid LLM (arXiv:2404.14618, 확인함)</td>
+<td>작은(엣지) 모델과 큰(클라우드) 모델 중 질의 난이도 예측으로 선택. 엣지-클라우드 구도가 같으나 <strong>EdgeWise는 인용하지 않음</strong></td>
+</tr>
+<tr>
+<td>2024-05</td>
+<td>Ramírez 외, 불확실성 기반 두 단계 선택 (arXiv:2405.02134, COLM 2024, 확인함, 논문 [6])</td>
+<td>작은 모델의 불확실성으로 큰 모델 호출 결정</td>
+</tr>
+<tr>
+<td>2024-06</td>
+<td>RouteLLM (arXiv:2406.18665, 확인함, 논문 [18])</td>
+<td>선호 데이터로 라우터 학습</td>
+</tr>
+<tr>
+<td>2026-07</td>
+<td>Conformal Cascade (arXiv:2607.25018, 확인함, 논문 [22])</td>
+<td>정합 예측으로 에스컬레이션 시점에 정확도 보장</td>
+</tr>
+<tr>
+<td>2026-08</td>
+<td>RLCascadeRouter (arXiv:2608.15817, 확인함, 논문 [23])</td>
+<td>모델 호출을 MDP로 보고 RL로 성능-비용 최적화</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 생성 중 라우팅 (토큰·추론 단위)</h3>
+<p>Speculative Decoding (arXiv:2211.17192, 확인함: 작은 모델이 초안, 큰 모델이 검증), RSD(arXiv:2501.19324, 확인함, 논문 [14], 표 1 기준선), CITER(arXiv:2502.01976, 확인함, 논문 [24]), R2R(논문 [25]). 이들은 한 번의 생성 안에서의 라우팅이고, EdgeWise의 위임 단위는 에이전트 한 단계(행동 하나)입니다. RSD는 보상 모델 기반 디코딩이라 에이전트용 기준선으로 쓰려면 재구현이 필요합니다(<code>04</code> C7).</p>
+<h3>2.3 다단계·에이전트 라우팅</h3>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>내용</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Router-R1 (논문 [8], NeurIPS 2025), MERA (arXiv:2608.10333, 확인함), MasRouter (ACL 2025, 논문 [26])</td>
+<td>다중 홉 QA와 다중 에이전트에서의 모델 선택</td>
+<td>EdgeWise가 &quot;긴 과제·모델 풀 의존&quot;을 비판하는 대상</td>
+</tr>
+<tr>
+<td>TwinRouterBench (arXiv:2605.18859, 확인함, 논문 [10])</td>
+<td>에이전트 라우팅의 정적·동적 평가</td>
+<td>&quot;기존 평가가 짧은 과제&quot;라는 근거</td>
+</tr>
+<tr>
+<td>MTRouter (ACL 2026, 논문 [16]), STEER (AAAI 2026, 논문 [15])</td>
+<td>이력을 쓰는 턴 단위 라우팅 / 신뢰도 기반 단계 라우팅</td>
+<td>표 1의 기준선</td>
+</tr>
+<tr>
+<td>ToolOrchestra (arXiv:2511.21689, 확인함, 같은 NVIDIA 그룹)</td>
+<td>작은 오케스트레이터가 모델·도구를 고르도록 RL로 학습</td>
+<td>학습되는 결정자라는 점은 같고, 모델 풀에 묶임</td>
+</tr>
+<tr>
+<td><strong>SWE-Router</strong> (arXiv:2607.00053, 확인함)</td>
+<td>싼 모델이 몇 턴 탐색한 뒤 <strong>부분 궤적을 읽고</strong> 계속할지 비싼 모델로 올릴지 결정. 부분 궤적 조건부가 질의 조건부보다 낫다는 정리</td>
+<td>가장 가까운 선행. 같은 SWE 도메인. <strong>EdgeWise는 인용하지 않음</strong></td>
+</tr>
+</tbody>
+</table>
+<h3>2.4 한 과제 안의 인계 (같은 시기)</h3>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>내용</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The Handoff Tax (arXiv:2608.24358, 확인함)</td>
+<td>인계 방향·시점·인터페이스 비교. 약→강은 비용만 추가, 인터페이스 우열이 방향에 따라 뒤바뀜</td>
+<td><code>../agent_baton/</code>에서 다룸</td>
+</tr>
+<tr>
+<td>TACIT-Switch (arXiv:2608.27911, 확인함)</td>
+<td>약→강 <strong>한 번 영구 전환</strong> 시점을 중도 절단 데이터로 학습</td>
+<td>EdgeWise는 &quot;복귀하는 위임&quot;이라 구조가 다름</td>
+</tr>
+<tr>
+<td>AgentBaton (arXiv:2610.35959, 244번)</td>
+<td>강→약 한 번 인계 시점을 2B 탐지기로 학습</td>
+<td>방향 반대. <code>../agent_baton/</code>, 서로 인용하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h3>2.5 도움 요청을 배우는 에이전트 (언제 물어볼지)</h3>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>내용</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KnowNo, <em>Robots That Ask For Help</em> (arXiv:2307.01928, 확인함)</td>
+<td>정합 예측으로 LLM 계획자가 불확실할 때만 사람에게 도움 요청(로봇)</td>
+<td>로봇 쪽. EdgeWise의 위임 시점 결정과 같은 문제를 <strong>보정된 불확실성</strong>으로 품</td>
+</tr>
+<tr>
+<td>R2V-Agent, <em>Teaching SLMs When to Ask for Help</em> (arXiv:2605.16604, 확인함)</td>
+<td>증류된 SLM + 교사 LLM + 단계별 검증기 + <strong>위험 보정된 단계 라우터</strong>가 잔여 실패 위험으로 에스컬레이션</td>
+<td><strong>가장 가까운 동시대 연구.</strong> 라우터를 따로 두는 점이 EdgeWise와 다름. EdgeWise는 인용하지 않음</td>
+</tr>
+<tr>
+<td>ADAPT, <em>Learning When to Ask: Advisor-Aware Post-Training for SLM Agents</em> (arXiv:2611.27443, 확인함, 2026-11)</td>
+<td>SLM을 강한 모델의 조언을 묻고 따르도록 다단계 후처리 학습. 환경의 결과만으로 학습</td>
+<td>같은 문제. 정책 롤아웃과 결과 감독만 쓰고 비평가 LLM이 없음. EdgeWise보다 늦음</td>
+</tr>
+<tr>
+<td>CARL, <em>Knowing When to Ask: Segment-Level Credit Assignment for LLM Tool Use</em> (arXiv:2605.27788, 확인함)</td>
+<td>자기 롤아웃으로 비평가를 학습해 도구 사용 경계에서 <strong>구간별 신용</strong>을 부여, 외부 판정 없이</td>
+<td>EdgeWise의 위임 결정별 신용 할당(식 2, 3)과 직접 비교 대상</td>
+</tr>
+<tr>
+<td>Ask-to-Act (arXiv:2504.00907, 확인함), Good Time to Ask (arXiv:2206.10606, 확인함), When to Ask for Help: Proactive Interventions (arXiv:2210.10765, 확인함)</td>
+<td>모호한 지시에서 질문, 탐색에서 도움 요청, RL에서 개입 요청</td>
+<td>에이전트/로봇에서 &quot;언제 물을지&quot; 학습의 계보</td>
+</tr>
+<tr>
+<td>이 저장소 <code>../lm_know_what_they_know/</code> (arXiv:2207.05221)</td>
+<td>사전학습 모델의 P(IK), P(True) 자기 평가</td>
+<td>자기 위임이 의존하는 자기 평가의 기초 연구</td>
+</tr>
+</tbody>
+</table>
+<h3>2.6 같은 그룹(NVIDIA LFI)의 이웃</h3>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Small Language Models are the Future of Agentic AI (Belcak 외, arXiv:2506.02153 v3, 확인함, 진행 순서 247)</td>
+<td>에이전트 호출 대부분은 좁고 반복적이라 SLM이 충분하다는 입장과 &quot;SLM 우선, 필요할 때만 LLM&quot;의 이질적 시스템 구성을 제안. <strong>EdgeWise는 그 입장을 코딩 에이전트에서 시험한 첫 실험</strong>에 해당합니다(Belcak이 공저). 이 저장소에서는 아직 분석하지 않았습니다</td>
+</tr>
+<tr>
+<td>AgentBaton (244번)</td>
+<td>방향 반대(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>CPU 위 ARC (진행 순서 245)</td>
+<td>링크만: <code>../cpu_arc/</code></td>
+</tr>
+</tbody>
+</table>
+<h3>2.7 구성 요소의 출처</h3>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정책 학습</td>
+<td>GRPO(그룹 상대 이점). 정확한 변형(클립, KL, 토큰 평균/시퀀스 평균)은 논문에 없음</td>
+</tr>
+<tr>
+<td>비평가에 의한 신용 할당</td>
+<td>위임 결정별 ±1 이점(식 3). CARL(구간별 신용)과 유사</td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>SWE-smith (arXiv:2504.21798, 확인함)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>Terminal-Bench 2.1, SWE-rebench (arXiv:2505.20411, 확인함; &quot;-03&quot;은 월별 판으로 보이나 확인하지 못함)</td>
+</tr>
+<tr>
+<td>하네스</td>
+<td>Terminus 2, OpenHands, π(Pi), mini-SWE-agent</td>
+</tr>
+<tr>
+<td>서빙</td>
+<td>vLLM 0.19.1, DGX Spark</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>대조</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../agent_baton/</code> (244)</td>
+<td>같은 그룹, <strong>방향 반대</strong>. 같은 TB 2.1 사용. 기준선 선택, 로컬 0원 규약, 비용이 뒤쪽 턴에 몰리는 구조가 같은 유형의 문제</td>
+<td>이 논문 <code>03</code> §4, §7. 차이: 여기서는 노력 수준 곡선이 있어 최선 기준선 대비를 계산할 수 있음(TB −8%, SWE 13%, 같은 수준끼리 TB 27–39%, SWE 29–53%)</td>
+</tr>
+<tr>
+<td><code>../agents_that_matter/</code></td>
+<td>비용·정확도 파레토, 단순 기준선, 비용 보고</td>
+<td>EdgeWise는 파레토 그림(그림 1)과 무작위 위임 기준선을 둔 점에서 권고를 따름. 반면 고정 간격·행동 유형 규칙 기준선이 없고, 학습 비용을 비용에 넣지 않음. 그 논문은 164문항 HumanEval에서 MDE 약 3%p였는데 이 논문은 89·110문항이라 MDE 13.3%p·11.9%p(불일치율 0.2)</td>
+</tr>
+<tr>
+<td><code>../agentic_eval_randomness/</code></td>
+<td>SWE-Bench-Verified 10회 반복의 해결률 SD 0.7–1.8%p(n=500)</td>
+<td>EdgeWise는 n=89·110에 단일 실행(Pass@1)이라 SD가 훨씬 큼. 우리가 역산한 같은 구성의 실행 간 불일치율(0.06–0.20)과 맞음(<code>03</code> §1.2)</td>
+</tr>
+<tr>
+<td><code>../eval_error_bars/</code></td>
+<td>같은 문항의 짝지은 차이 SE</td>
+<td>과제별 결과가 없어 불일치율 시나리오로 대신(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>../little_power/</code></td>
+<td>MDE ≈ 2.80·√(불일치율/n)</td>
+<td>TB 13.3%p, SWE 11.9%p(0.2). EdgeWise의 표 1 차이 대부분이 아래에 있음</td>
+</tr>
+<tr>
+<td><code>../swe_bench/</code>, <code>../swe_agent/</code></td>
+<td>SWE-bench 채점, 하네스(ACI)의 뿌리. swe_agent는 같은 설정 6회에서 과제 단위로 한 번이라도 푼 98문항 중 약 78문항이 실행마다 갈렸음</td>
+<td>Pass@3(한 번이라도 성공)은 이 변동에 유리함. EdgeWise의 Pass@3 &quot;동률&quot;이 가진 의미(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td><code>../lm_know_what_they_know/</code></td>
+<td>사전학습 모델의 자기 평가(P(IK), P(True))는 학습 분포 안에서 구분하고 밖에서는 보정이 나쁨</td>
+<td>자기 위임이 &quot;스스로 언제 넘길지&quot;를 배우는 방식은 보정이 아니라 비평가 기준(행동 유형)과의 일치 보상. 분포 밖(다른 하네스) 전이는 표 7이 부분적으로 지지(<code>03</code> §6.3)</td>
+</tr>
+<tr>
+<td><code>../self_repair/</code></td>
+<td>피드백(진단) 품질이 수리 이득을 정함</td>
+<td>위임된 한 단계가 SLM의 이후 진행에 주는 &quot;피드백&quot;으로 읽을 수 있음</td>
+</tr>
+<tr>
+<td><code>../mast/</code>, <code>../who_and_when/</code></td>
+<td>실패는 어느 단계에서 생기나, 결정적 오류 단계 식별의 어려움</td>
+<td>EdgeWise의 핵심 단계는 &quot;어려운 단계&quot;이지 실패 단계가 아님. 실패 단계를 맞히는 문제를 피함</td>
+</tr>
+<tr>
+<td><code>../cpu_arc/</code></td>
+<td>링크만</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표 (GitHub, 2026-11-26 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자산</th>
+<th>라이선스</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>EdgeWise 공식 코드·가중치</strong></td>
+<td>—</td>
+<td><strong>없음.</strong> 프로젝트 페이지 &quot;Code Soon&quot;. NVlabs·NVIDIA·nv-dler와 이름 검색에서 저장소 없음</td>
+</tr>
+<tr>
+<td><a href="https://github.com/SWE-bench/SWE-smith">SWE-bench/SWE-smith</a> (학습 데이터 생성)</td>
+<td>MIT</td>
+<td>★837, push 2026-11-23, 14.5 MB</td>
+</tr>
+<tr>
+<td><a href="https://github.com/SWE-rebench/SWE-rebench-V2">SWE-rebench/SWE-rebench-V2</a></td>
+<td>MIT</td>
+<td>SWE-ReBench-03이 이 저장소의 부분집합인지 확인하지 못함</td>
+</tr>
+<tr>
+<td><a href="https://github.com/harbor-framework/terminal-bench">harbor-framework/terminal-bench</a>, <a href="https://github.com/harbor-framework/harbor">harbor</a></td>
+<td>Apache-2.0</td>
+<td>★1,135 / ★7,467, push 2026-11-25. Terminal-Bench 2.1이 어느 쪽인지 확인하지 못함(이전 이름 laude-institute/terminal-bench는 harbor-framework/terminal-bench-1로 이동)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/OpenHands/OpenHands">OpenHands/OpenHands</a></td>
+<td>MIT</td>
+<td>★94,356, push 2026-11-26, 703 MB</td>
+</tr>
+<tr>
+<td><a href="https://github.com/SWE-agent/mini-swe-agent">SWE-agent/mini-swe-agent</a></td>
+<td>MIT</td>
+<td>★10,089, push 2026-11-23, 20 MB</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vllm-project/vllm">vllm-project/vllm</a> (서빙)</td>
+<td>Apache-2.0</td>
+<td>★97,581, push 2026-11-26, 384 MB</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 읽는 순서 제안</h2>
+<ol>
+<li>이 논문 §2–3과 표 1, 그림 1·4. 2. SWE-Router와 R2V-Agent(라우터를 따로 두는 가장 가까운 동시대 연구). 3. CARL과 ADAPT(위임·도움 요청의 신용 할당). 4. <code>../agent_baton/</code>(반대 방향). 5. SLM 입장 논문(247번).</li>
+</ol>
+</section>
+<section class="chapter"><h1>03. 분석: 표본 수, 통계, 비용 식, 핵심 단계, RL 식, AgentBaton 대조, 로컬 배치</h1>
+<p>공식 코드와 궤적, 과제별 결과가 없어 논문의 표와 그림 값을 <code>analysis/paper_tables.py</code>에 옮겨 적고 <code>table_check.py</code>, <code>power_check.py</code>, <code>cost_model.py</code>로 다시 계산했습니다(numpy·scipy, 수 초). 그림에서 눈으로 읽은 값(그림 1)은 판독 오차가 비용 약 ±$5, 정확도 약 ±0.3%p입니다. 코드 실행, API 호출, 설치, 다운로드는 하지 않았습니다.</p>
+<h2>1. 표본</h2>
+<h3>1.1 문항 수 역산</h3>
+<p>표 1의 정확도 28칸씩을 k/n(소수 둘째 자리 반올림)으로 맞춰 보면 <strong>Terminal-Bench 2.1은 n = 89</strong>(28칸 중 28칸 일치), <strong>SWE-ReBench는 n = 110</strong>(28칸 중 27칸 일치)입니다. 일치하지 않는 한 칸은 GPT-5.5 SWE의 RSD Pass@1 39.03으로 43/110 = 39.09에 가장 가깝습니다(오타로 보임). 논문은 n을 적지 않았고, SWE-ReBench-03은 &quot;03&quot;이 어느 부분집합인지 선정 규칙이 없습니다(<code>04</code> C1). 그림 3·5·6의 3회 평균은 k/267(TB), k/330(SWE) 격자에 놓입니다(TB 71.91 = 192/267, SWE 57.88 = 191/330, 51.31 = 137/267).</p>
+<h3>1.2 반복, Pass@k, 샘플링</h3>
+<ul>
+<li><strong>Pass@1 칸은 TB 14칸 모두 k/89 격자</strong>(SWE는 14칸 중 13칸이 k/110, 나머지는 위의 39.03)입니다. 세 번 평균이면 k/267 격자인데 14칸이 모두 3의 배수일 확률은 (1/3)^14 ≈ 2·10⁻⁷이므로 <strong>단일 실행</strong>으로 보입니다. 같은 구성의 3회 평균(그림 5의 GPT-5.5 TB 71.9, 그림 3의 SWE 57.88)과 표 1의 Pass@1(74.16, 56.36)이 다른 점도 이와 맞습니다.</li>
+<li><strong>Pass@3은 세 번 중 한 번이라도 성공한 과제의 비율</strong>이고 비용은 세 번의 합계입니다(바닐라 GPT-5.5 TB 비용 비율 Pass@3/Pass@1 = 3.10, SWE 2.98. 그림 5의 3회 평균 비용 $93 × 3 = $279와 표 1의 $279.73이 맞음).</li>
+<li>샘플링 온도, top-p, 시드는 논문에 없습니다(<code>04</code> C2). 그림 3은 &quot;각 점은 3회 평균, 띠는 표준편차&quot;라고만 합니다.</li>
+<li><strong>같은 구성의 실행 간 불일치</strong>(과제별 결과가 없어 역산): GPT-5.5 바닐라 TB는 3회 평균 192/267과 Pass@3 73/89에서 &quot;세 번 모두 성공한 과제&quot;가 46–59개, 두 실행의 성공 여부가 다른 과제 비율은 <strong>0.105–0.202</strong>입니다. SWE는 191/330과 70/110에서 0.061–0.115입니다. 이후 짝지은 검정의 불일치율 시나리오(0.1, 0.2)는 이 범위를 따랐습니다. 서로 다른 두 방법의 불일치율은 이보다 크므로 같은 구성의 값은 하한입니다.</li>
+</ul>
+<h3>1.3 Wilson 구간과 최소 검출 차이</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>n=89 (TB)</th>
+<th>n=110 (SWE)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정확도 70%의 Wilson 95% 반폭</td>
+<td>±9.4%p</td>
+<td>±8.4%p</td>
+</tr>
+<tr>
+<td>MDE(불일치율 0.05 / 0.10 / 0.20 / 0.30, 80% 검정력)</td>
+<td>6.6 / 9.4 / 13.3 / 16.3%p</td>
+<td>6.0 / 8.4 / 11.9 / 14.6%p</td>
+</tr>
+</tbody>
+</table>
+<p>(MDE ≈ 2.80·√(불일치율/n), 식은 <code>../little_power/</code> 참조.) 표 1의 방법 간 정확도 차이 대부분은 1–9과제(1–8%p)이므로 MDE 아래입니다.</p>
+<h2>2. 헤드라인 숫자 재계산 (<code>table_check.py</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 Δ 행 (정확도 %p, 비용 %) 8칸</td>
+<td>표 1 마지막 행</td>
+<td>모두 일치(정확도 Δ는 상대 %가 아니라 <strong>%p</strong>)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>&quot;평균 46%&quot; (§1)</td>
+<td>46</td>
+<td>8칸 단순 평균 45.86 (Pass@1 4칸 46.12, Pass@3 4칸 45.60)</td>
+<td>일치(반올림). 총비용 가중은 50.8</td>
+</tr>
+<tr>
+<td>프로젝트 페이지 &quot;−45.16%&quot;</td>
+<td>45.16</td>
+<td>Pass@3 4칸 평균 45.60, 8칸 45.86</td>
+<td><strong>0.4–0.7%p 어긋남</strong>(어느 평균인지 없음)</td>
+</tr>
+<tr>
+<td>초록 &quot;SWE-Rebench 최대 62%&quot;</td>
+<td>62</td>
+<td>Pass@3 최대 62.14(Opus), Pass@1 최대 62.68(Opus)</td>
+<td>일치(62.68은 63으로 반올림)</td>
+</tr>
+<tr>
+<td>초록 &quot;Terminal-Bench 2.1 34%&quot;</td>
+<td>34</td>
+<td>Pass@3 두 클라우드 평균 33.79, <strong>최댓값은 36.93</strong>(Pass@1 GPT)</td>
+<td>평균에 맞음. &quot;up to&quot;와 집계가 SWE(최댓값)와 TB(평균)에서 다름</td>
+</tr>
+<tr>
+<td>§4.2 &quot;53%/63% (SWE), 35%/33% (TB)&quot;</td>
+<td>같음</td>
+<td>52.68/62.14, 34.98/32.60</td>
+<td>일치(62.14는 62로 써야 함)</td>
+</tr>
+<tr>
+<td>표 7 Terminus-2 Δ 비용</td>
+<td>−34.89</td>
+<td>181.88/279.73 − 1 = −34.98 (표 1의 −34.98과도 다름)</td>
+<td>오타</td>
+</tr>
+<tr>
+<td>표 7 OpenHands Δ 비용</td>
+<td>−25.09</td>
+<td>−25.01</td>
+<td>0.08%p 어긋남</td>
+</tr>
+<tr>
+<td>표 7 Terminus-2 바닐라 SLM 29.10</td>
+<td>29.10</td>
+<td>29.10은 k/89 격자에 없음(26/89 = 29.21)</td>
+<td>오타</td>
+</tr>
+<tr>
+<td>&quot;네 하네스 평균 −33.04%&quot; (프로젝트 페이지)</td>
+<td>33.04</td>
+<td>33.06</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;같거나 낫다&quot;를 지표별로 풀면</strong>: Pass@3은 TB 두 클라우드 모두 0.0%p, SWE GPT +2.72, SWE Opus −2.73. <strong>Pass@1은 4칸 중 3칸이 음수</strong>(−2.25, −3.38, −2.73, GPT SWE만 +1.82)입니다. &quot;matches or outperforms&quot;는 Pass@3에서만 성립하고 SWE-Opus는 낮습니다(<code>04</code> C3).</li>
+<li><strong>그림 5(훈련 없는 이진 위임, 3회 평균)</strong>: TB 70.4 대 71.9(−1.5%p), SWE 53.9 대 57.9(<strong>−4.0%p</strong>), 비용 34.4%, 37.7% 절감. 같은 구성의 표 1 Pass@3은 TB 0.00, SWE +2.72%p이므로 <strong>지표를 Pass@1에서 3회 평균, Pass@3으로 바꾸면 부호가 바뀝니다</strong>. 같은 이진 위임·전체 문맥인데 TB 정확도가 그림 5에서 70.4, 그림 6·표 1에서 71.91입니다(<code>04</code> C4).</li>
+<li>Pass@3은 변동이 큰 방법에 유리합니다. 논문은 이를 &quot;SLM–LLM 협업이 탐색 다양성을 높인다&quot;는 가설로 설명하지만(§4.2) 검증하지 않았습니다.</li>
+</ul>
+<h2>3. &quot;같거나 낫다&quot;: 짝지은 시나리오와 동등성 (<code>power_check.py</code>)</h2>
+<p>과제별 결과가 없어 두 방법의 성공 여부가 다른 과제 비율(불일치율)을 0.05–0.30으로 두고, 순차이 D(과제 수)에서 McNemar 정확검정, 짝지은 95% 구간, 비열등(단측 95% 하한이 −5%p 또는 −10%p보다 큼)을 계산했습니다.</p>
+<h3>3.1 자기 위임 대 클라우드 단독 (8칸)</h3>
+<table>
+<thead>
+<tr>
+<th>칸 (Pass@3)</th>
+<th>D(과제)</th>
+<th>차이</th>
+<th>95% 구간 (불일치율 0.1 / 0.2)</th>
+<th>−5%p 비열등 (0.05 / 0.1 / 0.2)</th>
+<th>−10%p 비열등 (0.2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT TB</td>
+<td>0</td>
+<td>0.0</td>
+<td>(−7.0, 7.0) / (−9.3, 9.3)</td>
+<td>예 / 아니오 / 아니오</td>
+<td>예</td>
+</tr>
+<tr>
+<td>GPT SWE</td>
+<td>+3</td>
+<td>+2.7</td>
+<td>(−3.2, 8.6) / (−5.8, 11.3)</td>
+<td>예 / 예 / 예</td>
+<td>예</td>
+</tr>
+<tr>
+<td>Opus TB</td>
+<td>0</td>
+<td>0.0</td>
+<td>(−7.0, 7.0) / (−9.3, 9.3)</td>
+<td>예 / 아니오 / 아니오</td>
+<td>예</td>
+</tr>
+<tr>
+<td>Opus SWE</td>
+<td>−3</td>
+<td>−2.7</td>
+<td>(−8.6, 3.2) / (−11.3, 5.8)</td>
+<td>아니오 / 아니오 / 아니오</td>
+<td>예</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Pass@3 4칸: 불일치율 0.2에서 <strong>−5%p 비열등은 1/4</strong>, −10%p는 4/4입니다. 8칸(Pass@1 포함) 모두 raw p &gt; 0.6이고 Holm 후 유의한 칸이 없습니다(어느 쪽도 &quot;다르다&quot;고 말할 근거가 없음).</li>
+<li>Pass@1(D = −2, +2, −3, −3): 불일치율 0.2에서 −5%p 비열등 <strong>0/4</strong>, −10%p 2/4(GPT SWE, Opus SWE)입니다.</li>
+<li>즉 &quot;<strong>비견된다</strong>&quot;는 ±10%p 안에서만 4/4로 성립하고, ±5%p 안에서는 불일치율을 0.05로 낮게 가정해야 3/4입니다. 논문이 &quot;match&quot;를 정의하지 않은 채 쓰므로 우리는 &quot;구분되지 않는다&quot;로 읽습니다.</li>
+<li><strong>선택 효과</strong>: 8칸(2 클라우드 × 2 벤치마크 × 2 지표) 가운데 가장 좋은 정확도 차이는 SWE GPT Pass@3의 +2.72%p(3과제)이고 이는 귀무에서도 흔한 크기입니다(불일치율 0.2, n=110에서 SD 약 4.3%p). &quot;outperforms&quot;는 이 한 칸에 기댑니다.</li>
+</ul>
+<p><img src="figures/own_equiv.png" alt="own_equiv.png" /></p>
+<p class="cap">그래프: 우리가 그린 자기 위임 대 클라우드 단독 8칸의 정확도 차이와 짝지은 95% 구간(불일치율 0.2 가정).</p>
+<h3>3.2 자기 위임 대 다른 방법 (Pass@3 20쌍, Pass@1 20쌍)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>결과 (불일치율 0.2 / 0.1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pass@3, 20쌍</td>
+<td>raw p &lt; 0.05가 3개/4개, <strong>Holm 후 0개/3개</strong>(0.1에서 GPT SWE-RSD +13.6, Opus TB-RSD +13.5, Opus TB-STEER +12.4%p)</td>
+</tr>
+<tr>
+<td>Pass@1, 20쌍</td>
+<td>raw 5개/10개, Holm 후 <strong>1개/5개</strong> (GPT SWE-RSD +19.1%p는 0.2에서도 유의)</td>
+</tr>
+<tr>
+<td><strong>무작위 위임</strong>과 비교(Pass@3)</td>
+<td>+2.2, +3.6, +7.9, +6.4%p(p = 0.81, 0.52, 0.17, 0.21; 불일치율 0.2). Pass@1은 +5.6, +8.2, +5.6, +6.4%p(p = 0.36, 0.09, 0.36, 0.21)</td>
+</tr>
+</tbody>
+</table>
+<p>RSD와 STEER, MTRouter는 정확도가 낮은 칸이 많아 일부는 이기지만, 단순 기준선인 <strong>무작위 위임과는 정확도로 구분되지 않습니다</strong>. 대신 비용이 더 낮습니다(자기 위임 Pass@3 비용이 무작위보다 −13%, −38%, −20%, −44%). 점 추정으로는 네 칸 모두 비용·정확도에서 모두 낫지만 정확도 차는 노이즈 안입니다. 표 1에 <strong>고정 간격 위임, 행동 유형 규칙(예: 파일 편집 명령은 무조건 위임)</strong> 기준선은 없습니다(<code>04</code> C7).</p>
+<h2>4. 비용</h2>
+<h3>4.1 식</h3>
+<p>논문 규약(§4.2): 비용 = 클라우드 LLM API 사용량의 입력·출력 토큰 단가 합. 로컬 SLM 계산은 0, 이진 위임은 판정자 API 포함.</p>
+<pre><code>C_edgewise(task) = Σ_{t ∈ delegated steps} ( n_in(t)·p_in + n_out(t)·p_out )  [+ Σ_t judge_t]        (로컬 SLM, 하드웨어, 전력, 학습 비용은 0)
+C_vanilla(task)  = Σ_{t = 1..T}           ( n_in(t)·p_in + n_out(t)·p_out )
+</code></pre>
+<p>입력·출력·캐시 토큰 수와 단가, 캐시 가정은 논문에 없습니다(<code>04</code> C5). 비용만 있고 토큰이 없어서 가격 가정에 대한 민감도는 구조적 범위로만 줄 수 있습니다(§4.4).</p>
+<h3>4.2 위임 비율과 비용 비율</h3>
+<ul>
+<li>무작위 위임(표 1, Pass@3)의 비용은 바닐라의 0.75(TB), 0.76(SWE)인데 위임 비율을 약 40%(그림 3 본문)로 읽으면 <strong>위임 한 단계가 평균 단계의 1.9배</strong>입니다(길이가 같다면). 자기 위임은 비용 0.65(TB), 0.47(SWE)과 약 40%로 1.6배, 1.2배입니다.</li>
+<li>표 3의 위임 호출당 비용: 토큰 이점 있음 $56.96/(89 × 5.80) = <strong>$0.110</strong>, 없음 $55.05/(89 × 8.97) = <strong>$0.069</strong>(1.6배). 논문도 &quot;핵심 단계는 어려워서 추론 토큰이 더 든다&quot;고 설명합니다(부록 B.2). 즉 <strong>위임 호출이 적을수록 호출당 비용이 올라</strong> 호출 수 절감이 비용 절감으로 1:1 환산되지 않습니다. 이는 <code>agent_baton</code>이 본 &quot;비용이 뒤쪽 턴에 몰리는 구조&quot;와 같은 유형입니다.</li>
+<li>위임 5.80회/과제와 위임률 40%(그림 8, 부록 C.3)를 함께 놓으면 평균 궤적이 5.80/0.40 = 14.5턴이어야 하는데, 80턴 상한에서 실패 과제(약 28%)가 상한까지 가면 맞기 어렵습니다. <strong>위임률의 정의(단계 비율인지, 과제 비율인지)가 없습니다</strong>(<code>04</code> C9).</li>
+</ul>
+<h3>4.3 기준선 선택 (<code>cost_model.py</code>, 그림 1 판독값, Pass@3)</h3>
+<p>GPT-5.5의 노력 수준별 값(비용 $, 정확도 %)을 판독했습니다(TB: low 93/74.1, medium 127/80.9, <strong>high 168/84.3</strong>, xhigh 280/82.0; SWE: low 140/57.3, medium 210/60.9, <strong>high 326/64.5</strong>, xhigh 600/63.6). 자기 위임(클라우드 xhigh)은 TB 182/82.0, SWE 283/66.4입니다. 그림 1의 &quot;Self-Delegation (low…xhigh)&quot;를 <strong>위임될 때 쓰는 클라우드 LLM의 노력 수준</strong>으로 읽었습니다(논문은 &quot;different reasoning efforts&quot;라고만 하고 명시하지 않음, 프로젝트 페이지도 같음).</p>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th>TB 절감 / 정확도 차</th>
+<th>SWE 절감 / 정확도 차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-5.5 xhigh (헤드라인)</td>
+<td><strong>35.0%</strong> / 0.0</td>
+<td><strong>52.8%</strong> / +2.7</td>
+</tr>
+<tr>
+<td>GPT-5.5 high (두 벤치마크에서 xhigh보다 싸고 더 정확)</td>
+<td><strong>−8.3%</strong> (더 비쌈) / −2.3</td>
+<td><strong>13.2%</strong> / +1.9</td>
+</tr>
+<tr>
+<td>같은 노력 수준끼리(low, medium, high, xhigh)</td>
+<td>38.7, 38.6, 27.4, 35.0%</td>
+<td>28.6, 34.8, 43.9, 52.8%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>GPT-5.5 xhigh는 <strong>두 벤치마크 모두에서 high에 지배됩니다</strong>. 헤드라인 절감(35%, 53%)은 지배된 기준선 대비이고, 최선 기준선(high) 대비로는 TB −8%(손해), SWE 13%입니다. 노력 수준을 맞춘 비교(같은 클라우드 설정)에서는 TB 27–39%, SWE 29–53%(SWE의 53%는 xhigh끼리 비교로 헤드라인과 같고, low–high만 보면 29–44%)가 유지되므로 <strong>절감 자체는 사라지지 않고 62%·53% 같은 큰 수치만 xhigh 기준선에 의존</strong>합니다. 이는 <code>agent_baton</code>의 &quot;max 노력 단독 기준선&quot; 문제와 같은 유형이고, 차이는 여기서는 같은 노력 수준 비교가 그림 1에 실려 있어 확인할 수 있다는 점입니다.</li>
+<li>Opus 4.8은 노력 수준 곡선이 없어 같은 확인을 못 합니다. &quot;62%&quot;가 나온 칸은 Opus xhigh SWE(바닐라 $584.70, 세 번 합계)이고 자기 위임은 −2.73%p입니다.</li>
+</ul>
+<p><img src="figures/own_effort.png" alt="own_effort.png" /></p>
+<p class="cap">그래프: 우리가 그린 그림 1 판독값. GPT-5.5 노력 수준별 곡선과 자기 위임 곡선(판독 오차 비용 약 ±$5).</p>
+<h3>4.4 단가·캐시 가정의 민감도</h3>
+<p>토큰 수가 없으므로 위임 쪽 입력·출력 토큰 비율(r_in, r_out)을 기준 가정(출력/입력 토큰비 0.05, 출력 단가 5배, 캐시 없음)에서 관측 비용 비율(TB 0.65, SWE 0.47)에 맞춰 풀고, 가격과 캐시 가정(입력 대비 출력 토큰비 0.02–0.10, 단가비 2–8, 캐시 적중 0 또는 0.9)을 바꿨습니다.</p>
+<ul>
+<li>r_in = r_out이면 절감률은 가정과 무관합니다(TB 35.0%, SWE 53.0%).</li>
+<li>위임 단계가 출력 위주(r_out이 r_in보다 0.3 높음)이면 TB 16.8–39.8%, SWE 34.8–57.8%. 입력 위주(r_out이 0.3 낮음)이면 TB 30.2–53.2%, SWE 48.2–71.2%입니다.</li>
+<li>일반식: 절감률은 항상 1 − r_in과 1 − r_out 사이이므로, <strong>위임이 출력 토큰(추론)에 몰릴수록 단가·캐시 가정에 민감</strong>합니다. 논문은 위임 단계가 추론 토큰이 많다고 하므로(부록 B.2) 이 방향이 가장 우려됩니다. 입력·출력 토큰 수와 캐시 적용 여부를 보고해야 판단할 수 있습니다.</li>
+<li>캐시: 자기 위임의 클라우드 호출은 로컬 단계(분 단위, §8)를 사이에 두고 이어지므로 프롬프트 캐시 수명이 지나 적중이 낮아질 수 있습니다. 바닐라는 연속 호출이라 적중이 높습니다. 이 경우 위임 쪽 입력 비용이 커져 절감이 줄지만, 논문이 캐시를 쓰는지 알 수 없습니다.</li>
+</ul>
+<h3>4.5 학습 비용과 손익분기</h3>
+<p>논문 비용에는 학습이 없습니다. RL은 롤아웃 175 × 8 × 16 = <strong>22,400개</strong>이고(§4.1) 롤아웃마다 클라우드 LLM(Kimi-K3)과 비평가(GPT-5.4-mini) 호출이 들며, SFT는 GPT-5.5 궤적 2K개, 40×A100입니다. 과제당 절감액(표 1, Pass@1 비용 차이): TB GPT $0.375, SWE GPT $0.934, TB Opus $0.245, SWE Opus $1.134. 학습 비용이 롤아웃당 클라우드 $0.1–0.6, 40×A100 24–96시간(GPU-시간당 $1.5–3), SFT 데이터 $1/궤적이라고 가정하면 총 $5.7천–27천이고 <strong>손익분기는 GPT-5.5 기준 TB 약 1.5만–7.2만 과제, SWE 약 0.6만–2.9만 과제</strong>입니다(가정은 우리 것이며 논문 값이 아님). 모델을 한 번 학습해 오래 쓰는 배치에서는 문제가 작지만, &quot;비용 62% 절감&quot;은 추론 비용만의 숫자입니다.</p>
+<h3>4.6 로컬 0원 규약</h3>
+<p>로컬 SLM 계산(전력, 하드웨어, DGX Spark 구매)은 비용 0으로 놓였고(§4.2), <code>agent_baton</code>과 같은 규약입니다. 이 규약 아래에서는 클라우드 비용 0인 SLM 단독(TB 19.1–29.1%, SWE 20.9%)이 항상 가장 싸고, 위임은 &quot;정확도를 얻는 값&quot;이 됩니다. 따라서 올바른 비교는 클라우드 노력 수준을 낮춘 단독(§4.3)이며 거기서도 절감이 남았다는 것이 이 논문의 가장 단단한 부분입니다.</p>
+<h3>4.7 같은 그룹 두 분석과의 대조</h3>
+<p>같은 NVIDIA 그룹의 <em>You don't need long context</em>(arXiv:2611.05306, 읽기만 함: README)와 <code>agent_baton</code>(244번)에서 나온 비용 문제 유형이 이 논문에 있는지 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>문제 유형</th>
+<th><em>You don't need long context</em></th>
+<th>AgentBaton</th>
+<th>EdgeWise</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>헤드라인이 가정한 모수 하나에 달림</td>
+<td><strong>예.</strong> 절감 2.2–8.8배의 거의 전부가 가정한 가격 배수 r = 0.20에서 나옴</td>
+<td>아니오. Qwen 가격을 25–100%로 바꿔도 65.9% → 63.4–65.3%</td>
+<td><strong>가정 모수는 없음</strong>(실측 API 비용). 대신 토큰·캐시가 비공개여서 위임 쪽 입력·출력 비율에 달림(§4.4)</td>
+</tr>
+<tr>
+<td>기준선 선택</td>
+<td>기준선을 창 전체 가격으로 매김</td>
+<td>max 노력 단독 기준, 싼 모델 단독이 22칸 중 9칸 지배</td>
+<td>xhigh가 high에 지배됨(§4.3). 같은 노력 수준끼리 비교는 가능</td>
+</tr>
+<tr>
+<td>로컬 0원 규약</td>
+<td>해당 없음</td>
+<td>있음</td>
+<td>있음. 클라우드 노력 수준 비교가 대안</td>
+</tr>
+<tr>
+<td>비용이 일부에 몰림</td>
+<td>뒤쪽 토큰이 비쌈</td>
+<td>뒤쪽 턴(볼록)</td>
+<td>위임 단계가 호출당 1.6배, 위임이 줄수록 호출당 비용이 오름(§4.2)</td>
+</tr>
+<tr>
+<td>표본·반복</td>
+<td>단일 실행, 44개 차이 중 p &lt; 0.05는 3개</td>
+<td>n = 89·113, 단일 실행</td>
+<td>n = 89·110, Pass@1 단일, Pass@3 세 번</td>
+</tr>
+</tbody>
+</table>
+<p>즉 헤드라인이 &quot;한 개 가정&quot;에 거의 전부 달린 유형은 아니고, <strong>기준선 선택과 비용 구성의 비공개</strong>가 같은 유형의 약점으로 남습니다.</p>
+<h2>5. &quot;핵심 단계 일부만 LLM&quot; 관찰</h2>
+<h3>5.1 무작위 위임 관찰(그림 3)의 선택 효과</h3>
+<p>&quot;일부 배치는 전부 클라우드와 비견&quot;은 <strong>여러 무작위 배치 중 최댓값을 골라 말한 문장</strong>입니다. 모의(<code>power_check.py</code>, 3회 평균의 SD는 같은 구성 불일치율로 환산해 TB 1.7%p, SWE 1.2%p): 모든 배치의 참 성능이 클라우드 단독보다 3%p 낮더라도 K = 10개 배치 중 최댓값이 −1%p 이내일 확률은 TB 89%(K = 5는 67%, K = 20은 99%), SWE 70%입니다. 참 격차가 5%p여도 K = 20이면 TB 60%입니다. 배치 수 K와 각 배치의 정확도 분포는 논문에 없으므로 이 관찰은 &quot;배치마다 편차가 크다&quot;는 사실을 보이지만 &quot;어디에 쓰느냐가 중요하다&quot;를 입증하지 못합니다. 표 1의 무작위 위임(P3, 비용 −25%)은 TB −2.2%p, SWE −0.9%p(GPT), Opus는 −7.9%p, −9.1%p로 절감과 비견이 클라우드에 따라 갈립니다.</p>
+<p><img src="figures/own_random_select.png" alt="own_random_select.png" /></p>
+<p class="cap">그래프: 우리가 그린 무작위 배치 K개 중 최댓값이 클라우드 단독 -1%p 이내일 확률(모의).</p>
+<h3>5.2 그림 4의 통계 재구성 (<code>power_check.py</code>)</h3>
+<p>95% 구간에서 SE = (상한 − 하한)/3.92로 z와 p를 복원하고 6개 유형에 Holm을 적용했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>유형</th>
+<th>r</th>
+<th>SE</th>
+<th>p</th>
+<th>Holm p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Write/Edit</td>
+<td>0.200</td>
+<td>0.0505</td>
+<td>0.00008</td>
+<td><strong>0.0005</strong></td>
+</tr>
+<tr>
+<td>Read/Search</td>
+<td>0.040</td>
+<td>0.048</td>
+<td>0.41</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>Diagnose/Reproduce</td>
+<td>0.018</td>
+<td>0.051</td>
+<td>0.72</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>Test/Validate</td>
+<td>−0.111</td>
+<td>0.061</td>
+<td>0.069</td>
+<td>0.34</td>
+</tr>
+<tr>
+<td>Discover/Navigate</td>
+<td>−0.066</td>
+<td>0.057</td>
+<td>0.24</td>
+<td>0.98</td>
+</tr>
+<tr>
+<td>Wait/Poll</td>
+<td>−0.004</td>
+<td>0.092</td>
+<td>0.97</td>
+<td>1.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Write/Edit은 Holm 후에도 확실하지만 **r² = 4%**이고, SE에서 환산한 유효 표본은 약 390입니다(전체 약 2,388 궤적의 1/6).</li>
+<li>그림 4 오른쪽의 &quot;Write/Edit 격차 − 기타 격차&quot;는 결합 +7.1 [2.9, 11.3](p = 0.0009), TB +8.5(p = 0.020), SWE +5.8(p = 0.023)입니다. 벤치마크별 두 값은 Holm(2개)을 적용하면 둘 다 0.040입니다.</li>
+<li><strong>복잡한 Read/Search를 핵심 단계에 넣은 근거는 이 통계에 없습니다.</strong> Read/Search는 구간이 0을 포함하고, &quot;복잡한&quot;을 가르는 기준과 통계는 본문에 없습니다. Test/Validate는 음수(p = 0.069)인데 자기 위임에서 위임 비율이 0.6%로 거의 쓰이지 않습니다(그림 1).</li>
+<li><strong>인과 해석</strong>: 클라우드 배치가 무작위이므로 군집 안 비교는 준실험입니다. 다만 (i) 커버리지는 그 궤적의 단계 구성에 따라 정해져 성공 궤적이 길거나 짧은 것과 섞일 수 있고, (ii) 관찰은 &quot;SLM이 쓴 Write/Edit을 LLM으로 바꾸면 이득&quot;이지 &quot;LLM이 Write/Edit을 하도록 학습한 정책이 이득&quot;이 아닙니다.</li>
+</ul>
+<p><img src="figures/own_keystep.png" alt="own_keystep.png" /></p>
+<p class="cap">그래프: 우리가 다시 그린 그림 4 왼쪽(논문 수치)과 Holm 보정 p.</p>
+<h3>5.3 핵심 단계를 평가 벤치마크의 궤적에서 정했다</h3>
+<p>핵심 단계 기준은 2.4k 궤적의 분석으로 정했고 그림 4 오른쪽은 TB와 SWE-ReBench별 값입니다. 199과제 × 4 예산 × 3회 = 2,388이 &quot;2.4k&quot;와 맞으므로 <strong>분석 대상은 평가에 쓰인 두 벤치마크의 무작위 위임 궤적</strong>으로 보입니다(OpenHands 실행은 제외한 숫자). 이 기준이 (i) 훈련 없는 판정자의 프롬프트(§3.2.1)와 (ii) RL의 비평가 기준(§3.2.2)에 들어갑니다. 평가 과제의 결과로 기준을 정한 것이므로 &quot;추론 시 얻을 수 있는 신호&quot;인지, 사후 정보가 기준에 새어 들어갔는지를 가르려면 기준을 별도 과제(SWE-Smith 등)에서 정해야 합니다. 새는 정도는 작을 수 있습니다(여섯 유형 수준의 거친 기준이고 기준 선택이 유형 하나이므로). 학습은 SWE-Smith, 평가는 TB·SWE-ReBench로 분리되어 있고, 임계값은 SWE-Smith 검증 세트에서 골랐습니다(§4.4). <strong>훈련·평가 사이의 저장소 겹침(SWE-Smith 대 SWE-ReBench) 검사는 보고되지 않았습니다</strong>(<code>04</code> C10).</p>
+<h3>5.4 위임 비율과 성능, 단순 기준선</h3>
+<ul>
+<li>위임이 평가 단계에서 &quot;Write/Edit+복잡한 Read 48.1%, 단순 Read/Search 26.9%, Diagnose/Reproduce 16.7%, Test/Validate 0.6%, Discover/Navigate 4.9%, Wait/Poll 2.9%&quot;(그림 1, TB, 자기 위임)로 분포합니다. <strong>기준선 비율(전체 단계에서 각 유형의 비율)이 없어서</strong> 48%가 선택적인지 알 수 없습니다. 또 위임의 27%가 단순 Read/Search이고 17%가 Diagnose여서 &quot;핵심 단계에 집중&quot;은 &quot;절반 가까이&quot;로 읽어야 합니다.</li>
+<li>이진 위임의 임계값 곡선(그림 7)에서 클라우드 비율은 임계값 0.2/0.4/0.6/0.8에 53.5/50.4/49.7/28.1%(그림 12)로 0.2–0.6에서 거의 같습니다. 같은 클라우드 비율에서도 TB 정확도가 0.4에서 75.3, 0.6에서 67.4(비용 $63.6, $64.1)로 7과제 차이이므로 <strong>한 번의 실행으로 잰 정확도에는 이 정도 노이즈가 있다</strong>고 봐야 합니다. 검증 세트(SWE-Smith, 정확도가 정수라 n = 100 안팎)의 비용 절감은 임계값 0.2–0.4에서 2–7%뿐이어서 &quot;0.2–0.4가 좋다&quot;는 선택은 TB·SWE-ReBench의 26–36% 절감을 검증 세트가 예측하지 못한 상태에서 이뤄졌습니다.</li>
+</ul>
+<h2>6. 단계별 RL</h2>
+<h3>6.1 식 (1)의 유도와 벌점의 크기</h3>
+<p>R = V + 1[V = 1]/(1 + λC). 성공(V = 1)이면 R = 1 + 1/(1 + λC) ∈ (1, 2]이고 실패는 0입니다. λ = 0.1에서:</p>
+<ul>
+<li>C = 5.8회: 1.633, C = 8.97회: 1.527. 두 값의 차이는 0.106이고 성공과 실패의 차이는 1 이상입니다. 즉 <strong>벌점은 성공한 롤아웃끼리의 순위를 가르는 항</strong>이고 성공 여부 신호에 비해 작습니다.</li>
+<li>한 번 호출의 한계 벌점은 −λ/(1 + λC)² = <strong>−0.040</strong>(C = 5.8). 기대 보상 P(1 + g)(g = 1/(1 + λC))에서 호출 하나가 이득이려면 성공 확률이 상대적으로 <strong>2.5% 이상</strong>(λ/((1 + λC)²(1 + g)) = 0.0245) 올라야 합니다. P = 0.7이면 약 1.7%p입니다. λ = 0.02, 0.05, 0.2, 0.5에서는 <code>cost_model_results.json</code>의 <code>eq1_penalty</code> 표.</li>
+<li>λ는 &quot;클라우드 호출 수의 전형적 크기로 정했다&quot;(0.1 하나)고 하고 <strong>λ를 바꾼 결과가 없습니다</strong>(<code>04</code> C11). 벌점 크기가 결과(위임률, 비용, 정확도)를 얼마나 좌우하는지는 이 논문으로 알 수 없습니다. 위임률이 학습 중 71.3% → 21.9% → 약 40%로 움직인 것(그림 8)은 벌점과 비평가 이점이 섞인 결과입니다.</li>
+<li>벌점은 달러 비용이 아니라 호출 <strong>횟수</strong>에 붙습니다(§3.2.2 본문도 &quot;달러 비용을 직접 최적화하지 않는다&quot;). 호출당 비용이 1.6배로 달라지는 것(§4.2)은 보상에 안 들어갑니다.</li>
+</ul>
+<h3>6.2 식 (2)의 스케일</h3>
+<p>A_t = A_traj + β (N_traj/N_route) A_i^del. 위임 토큰 전체에 더해지는 이점의 합은 Σ_i N_route,i · β (N/N_route) A_i = **β · N · (토큰 가중 평균 A_i)**입니다. N_route와 무관하므로 &quot;위임 토큰이 적을 때 신호가 묽어지지 않게 한다&quot;는 설계 의도와 맞습니다(식 검산). 그러나 위임 토큰 하나당 이점은 (N/N_route)·β·A이므로 N = 2,000–8,000, N_route = 10–100이면 20–800배의 배율이 붙고 β 값이 없으면 이 항이 GRPO 항보다 큰지 작은지 판단할 수 없습니다(<code>04</code> C11). 그림 9 오른쪽의 위임 토큰 이점은 −0.025 ~ 0 범위로 작은데, 식 (3)대로면 비평가 일치율이 70–90%일 때 평균 A_i가 +0.4 ~ +0.8이어야 하므로 &quot;이점이 0에 수렴한다&quot;는 서술과 맞지 않습니다.</p>
+<h3>6.3 식 (3)과 본문의 불일치, 비평가 기준의 순환</h3>
+<ul>
+<li>식 (3)(부록 G.1)은 d_i = d̂_i이면 +1, 아니면 −1입니다. 본문은 &quot;로컬 실행이 충분하면 추가 이점이 없다&quot;고 하는데 식에는 이 분기가 없습니다. 어느 쪽이냐에 따라 로컬 결정의 일치(대다수 단계)가 +1을 받는지 0을 받는지가 갈립니다.</li>
+<li>비평가(GPT-5.4-mini)의 기준은 §3.1에서 정한 &quot;Write/Edit과 복잡한 Read&quot;이므로 <strong>RL의 위임 신호는 정오가 아니라 행동 유형과의 일치</strong>를 보상합니다. 비평가 일치율이 90% 이상까지 올라간 것(그림 10)은 정책이 기준을 흉내 냈다는 뜻이고, 그 기준이 성능에 좋은지는 별개입니다. 표 3에서 토큰 이점이 위임을 Write/Edit으로 몰아주는 것(42.8% 대 29.2%)은 보상 설계가 의도한 대로 동작했다는 증거이지 성능 증거가 아닙니다.</li>
+</ul>
+<h3>6.4 절제의 유의성 (단일 실행, TB n = 89)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>차이</th>
+<th>짝지은 p (불일치율 0.1 / 0.2 / 0.3), Fisher p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RL 대 SFT만 (표 2) 71.91 대 57.30</td>
+<td>+13과제(+14.6%p)</td>
+<td>0.0002 / 0.004 / 0.019, Fisher 0.060</td>
+</tr>
+<tr>
+<td><strong>토큰 이점 있음 대 없음 (표 3) 71.91 대 65.17</strong></td>
+<td><strong>+6과제(+6.7%p)</strong></td>
+<td><strong>0.109 / 0.238 / 0.345</strong>, Fisher 0.42</td>
+</tr>
+<tr>
+<td>더 강한 SLM+GRPO+SFT 대 자기 위임 (표 4) 71.91 대 32.58</td>
+<td>+35과제</td>
+<td>&lt; 10⁻⁴</td>
+</tr>
+<tr>
+<td>판정자: Qwen3.8-27B 대 Qwen3.5-9B (표 5)</td>
+<td>+18과제</td>
+<td>&lt; 0.001</td>
+</tr>
+<tr>
+<td>판정자: GPT-5.4-mini 대 Qwen3.8-27B (표 5)</td>
+<td>+1과제</td>
+<td>1.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문의 새 기여인 &quot;단계별 신용 할당(토큰 이점)&quot;의 정확도 이득은 6과제(단일 실행)이고 유의하지 않습니다.</strong> 행동 분포의 변화(Write/Edit 42.8% 대 29.2%)는 위임 호출 약 516개 대 798개로 z = 5.0(독립 가정), 설계 효과 2.5를 주어도 z = 3.2로 유의합니다. 따라서 &quot;위임의 성질은 바뀌었다, 정확도는 더 나빠지지 않았다&quot;까지가 증거이고 &quot;정확도가 오른다&quot;는 증거가 아닙니다. 비용은 $56.96 대 $55.05로 오히려 3% 높습니다.</li>
+<li>SFT만(57.30)이 RL(71.91)보다 낮은 것은 비교적 단단합니다(짝지은 p &lt; 0.02, Fisher 0.06). 단 SFT는 &quot;형식 학습&quot;일 뿐이고 최종 점검점 선택 기준은 &quot;위임률이 약 40%로 안정되는 시점&quot;(부록 C.3)입니다. 평가 벤치마크의 결과로 점검점을 골랐는지는 적히지 않았습니다.</li>
+<li>표 4(SLM 능력 통제)는 GRPO로 강화한 SLM + SFT가 32.58로 크게 낮아서 &quot;강한 SLM만으로는 부족&quot;을 지지하지만, 그 모델은 위임 보상 없이 학습했으므로 &quot;위임 목적 함수가 필요하다&quot;는 것까지만 말합니다(토큰 이점이 필요한지는 표 3).</li>
+</ul>
+<h3>6.5 학습·평가 분리</h3>
+<p>학습은 SWE-Smith(2K SFT, RL 22,400 롤아웃)이고 평가는 TB 2.1과 SWE-ReBench-03입니다. 평가의 클라우드는 GPT-5.5와 Opus 4.8이고 학습 중의 클라우드는 Kimi-K3이므로 <strong>학습 때 보지 못한 클라우드 모델로의 전이</strong>를 보인 것은 장점입니다. 다만 SFT 궤적을 GPT-5.5가 만들었고 평가 클라우드도 GPT-5.5이므로 &quot;GPT-5.5 스타일&quot;에 SLM이 맞춰졌을 수 있습니다(Opus 4.8 결과가 이를 일부 상쇄함). 학습 데이터와 SWE-ReBench-03 사이의 저장소·과제 겹침은 검사되지 않았습니다(<code>04</code> C10).</p>
+<h2>7. AgentBaton(244번)과의 방향 대조</h2>
+<p><code>../agent_baton/</code>(README, <code>03</code> §4–6)은 한 과제에서 <strong>한 번의 인계</strong>를 비교했고 약→강 인계가 손해(표 1의 24칸 중 20칸에서 정확도가 낮고 비용은 평균 +20.7%, <code>agent_baton</code> <code>04</code> C4)라고 봤습니다. EdgeWise는 약→강 <strong>위임을 단계마다 하고 복귀</strong>하는 구조에서 비용이 준다고 합니다.</p>
+<table>
+<thead>
+<tr>
+<th>축</th>
+<th>AgentBaton (244)</th>
+<th>EdgeWise (246)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>구조</td>
+<td>한 번 전환하고 끝까지 수신 모델이 진행</td>
+<td>단계 단위 위임, LLM은 한 단계만 하고 SLM으로 복귀</td>
+</tr>
+<tr>
+<td>방향</td>
+<td>강→약(탐지기가 학습), 약→강은 비교 실험</td>
+<td>약→강 위임(SLM이 주도)</td>
+</tr>
+<tr>
+<td>결정</td>
+<td>강→약: 학습된 2B 탐지기(매 턴 판정). 약→강: 시점만 미리 고정</td>
+<td>이진 위임: 외부 판정자. 자기 위임: SLM이 직접</td>
+</tr>
+<tr>
+<td>문맥 전달</td>
+<td>문맥 안 전체 대 로그 파일 두 방식, 방향에 따라 우열이 뒤바뀜</td>
+<td>전체 이력 최고, SLM 추론 제거 시 −7.5%p(그림 6, 3회 평균 격자) 비용 23% 절감</td>
+</tr>
+<tr>
+<td>비용 규약</td>
+<td>로컬 모델 0원, 탐지기 비용 제외</td>
+<td>로컬 0원, 판정자는 이진 위임에만 포함, 학습 제외</td>
+</tr>
+<tr>
+<td>기준선</td>
+<td>max 노력의 강한 모델 단독</td>
+<td>xhigh 단독(high에 지배됨), 노력 수준 곡선은 그림 1</td>
+</tr>
+<tr>
+<td>벤치마크</td>
+<td>DeepSWE(n=113), Terminal-Bench 2.1(n=89)</td>
+<td><strong>Terminal-Bench 2.1(n=89, 같음)</strong>, SWE-ReBench(n=110)</td>
+</tr>
+<tr>
+<td>강한 모델</td>
+<td>Opus 5, GPT-5.6 Sol, Kimi, GLM 등 11쌍</td>
+<td>GPT-5.5, Opus 4.8</td>
+</tr>
+<tr>
+<td>반복</td>
+<td>단일 실행</td>
+<td>Pass@1 단일, Pass@3 세 번</td>
+</tr>
+</tbody>
+</table>
+<p><strong>두 결론은 모순인가.</strong></p>
+<ol>
+<li><strong>모순이 아닙니다(설정이 다름).</strong> AgentBaton의 약→강은 &quot;약한 모델이 일부를 진행해 작업 공간이 이미 바뀐 상태에서 강한 모델이 이어받아 끝까지&quot; 가는 구조입니다. EdgeWise는 강한 모델이 <strong>한 단계만</strong> 하고 약한 모델이 이어가므로, 두 구조에서 약한 모델이 끝까지 가는 비율, 강한 모델이 받는 이력의 길이, 되돌릴 수 있는 정도가 다릅니다. AgentBaton의 &quot;약→강 손해&quot;는 한 번 넘김에서만 확인되었고(<code>agent_baton</code> <code>03</code> §5), EdgeWise의 위임은 다른 구조입니다.</li>
+<li><strong>방향 비대칭은 정확도가 아니라 비용에서 나온다는 AgentBaton의 결론은 EdgeWise에서도 이어집니다.</strong> EdgeWise도 비용 절감이 정확도 이득이 아니라 기준선 선택과 로컬 0원 규약, 위임 호출당 비용(§4.2)에 달려 있습니다.</li>
+<li><strong>같은 벤치마크에서 직접 비교는 불가능합니다.</strong> 같은 TB 2.1(n = 89)을 쓰지만 클라우드 모델, 하네스(Terminus2 대 mini-SWE-agent), 노력 수준이 달라서 같은 칸이 없습니다. EdgeWise의 표 7은 mini-SWE-agent에서 자기 위임이 Pass@3 비용을 46.3% 줄인다고 하므로 <code>agent_baton</code>의 하네스와 같지만 모델·설정은 다릅니다.</li>
+<li><strong>가르지 못한 것</strong>: (i) 위임 시 &quot;SLM의 흔적을 지우면 낫다&quot;(AgentBaton 표 1과 <em>Handoff Tax</em>)는 EdgeWise에서 <strong>반대 방향</strong>입니다(SLM 추론 제거 −7.5%p). 이 차이는 지표 격자(k/267)가 3회 평균이라면 단일 실행의 차이가 아니지만 SD가 보고되지 않았고, 설정이 달라(한 단계 위임 후 복귀) 같은 현상의 다른 면인지 알 수 없습니다. (ii) 두 논문 모두 학습 때 쓴 라벨이 <strong>LLM 사후 판단</strong>(AgentBaton: Codex, EdgeWise: GPT-5.4-mini 비평가)이어서 라벨 품질의 사람 검증이 없습니다. (iii) 두 논문이 같은 그룹이고 모두 NVIDIA 연구 페이지에 실렸으나 서로를 인용하지 않습니다(arXiv 번호가 AgentBaton이 2610.35959로 EdgeWise보다 뒤).</li>
+</ol>
+<h2>8. 로컬 배치 (부록 G.2, 그림 7(d))</h2>
+<ul>
+<li>하드웨어: NVIDIA DGX Spark 한 대, vLLM 0.19.1, BF16, GPU 메모리 사용률 0.65로 통합 메모리 약 78.7GB 예약(가중치 16.8GiB, KV 캐시 약 57.1GiB), 평균 생성 처리량 <strong>11.19 tokens/s</strong>, TB 과제당 완료 시간 평균 11.72분, 중앙값 8.30분. <strong>클라우드 단독의 지연과 A100 지연은 보고되지 않아</strong> 지연 이득·손실은 알 수 없습니다.</li>
+<li>정확도와 비용(Pass@3): TB 82.02(바닐라) / 82.02(A100) / <strong>80.90(DGX)</strong>, 비용 279.73 / 181.88 / 164.75, 즉 DGX 절감 41.1%(A100 35.0%). SWE 63.64 / 66.36 / <strong>64.55</strong>, 598.08 / 283.02 / 274.66, 절감 54.1%(A100 52.7%). A100과 DGX의 정확도 차는 −1과제, −2과제입니다.</li>
+<li><strong>같은 SLM이 다른 하드웨어에서 낸 비용 차이</strong>가 TB −9.4%, SWE −3.0%이므로, 비용 측정의 실행 간 변동은 이 정도(≥ 10%)는 됩니다. &quot;비슷한 절감(약 50%)&quot;이라는 서술은 이 변동 안입니다(TB 35 대 41%).</li>
+<li>표본은 TB 89과제, SWE 110과제 각 3회(Pass@3)이고 DGX 실행은 한 번의 구성(서로 다른 시드)입니다. 비용에는 DGX 구매가, 전력, 지연으로 인한 시간 비용이 없습니다. 하드웨어 가격 H, 과제당 절감액 s(§4.5)에서 손익분기 과제 수는 H/s입니다.</li>
+</ul>
+<h2>9. 정리</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>헤드라인 숫자(46%, 62%, 34%)가 표에서 나오는가</td>
+<td>나옴. 단 집계가 일관되지 않음(SWE 최댓값, TB 평균), 프로젝트 페이지 45.16은 어긋남</td>
+</tr>
+<tr>
+<td>&quot;같거나 낫다&quot;가 통계적으로 지지되는가</td>
+<td>8칸 모두 구분되지 않음. −5%p 비열등은 Pass@3 불일치율 0.2에서 1/4, Pass@1에서 0/4. −10%p는 Pass@3 4/4, Pass@1 2/4</td>
+</tr>
+<tr>
+<td>비용 62%·53%·35%가 가정에 얼마나 의존하는가</td>
+<td>기준선(xhigh)에 크게 의존: high 대비 TB −8%, SWE 13%. 같은 노력 수준끼리는 TB 27–39%, SWE 29–53%. 토큰·캐시 가정에는 위임이 출력 토큰에 몰릴수록 민감</td>
+</tr>
+<tr>
+<td>핵심 단계 관찰이 사후 오라클인가</td>
+<td>사후 정보는 아니나 <strong>평가 벤치마크의 궤적</strong>으로 기준을 정함. Write/Edit만 유의, 복잡한 Read의 근거는 없음</td>
+</tr>
+<tr>
+<td>단순 기준선과의 차이</td>
+<td>무작위 위임과 정확도 차이는 유의하지 않음(비용은 낮음). 고정 간격·행동 유형 규칙 기준선 없음</td>
+</tr>
+<tr>
+<td>단계별 RL이 성능을 올리나</td>
+<td>토큰 이점의 정확도 이득은 6과제(p ≈ 0.24)로 유의하지 않음. 위임 성질 변화는 유의. λ·β 절제 없음</td>
+</tr>
+<tr>
+<td>AgentBaton과 모순인가</td>
+<td>아님(구조가 다름). 직접 비교 불가</td>
+</tr>
+<tr>
+<td>로컬 배치</td>
+<td>정확도 차 −1~−2과제, 비용 절감은 비용 측정 변동 안. 지연 비교 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드 없음)</h1>
+<p><strong>공식 코드·가중치·궤적이 없습니다.</strong> 프로젝트 페이지(<code>research.nvidia.com/labs/lpr/edge-wise/</code>, 2026-11-26 확인)에 &quot;Code Soon&quot;만 있고, arXiv 본문과 LFI 페이지도 링크가 없습니다. <code>gh api</code>로 NVlabs·NVIDIA·nv-dler 계정과 제목 검색(<code>EdgeWise selective cloud delegation</code>)을 했으나 저장소가 없었습니다. 그래서 코드 대조(D) 대신 **주장 검증(C1–C19)**을 했습니다. 상태 용어: 일치(표에서 재계산됨), 부분 지지, 통계적으로 약함, 검증 불가(자료 없음), 논문 내 불일치.</p>
+<h2>1. 주장별 검증</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>검증</th>
+<th>상태</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>TB 2.1과 SWE-ReBench-03으로 평가 (§4.1)</td>
+<td>표 1의 정확도로 n = 89, 110을 역산(28칸 중 28칸, 27칸 일치). 논문은 n을 적지 않음. &quot;-03&quot;이 어느 부분집합인지 선정 규칙 없음</td>
+<td>일치, 표본 설명 부족</td>
+<td><code>03</code> §1.1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Pass@1, Pass@3, 3회 평균 (표 1, 그림 3·5)</td>
+<td>Pass@1은 14칸 모두 k/n 격자(단일 실행으로 보임), Pass@3 비용은 3회 합계(비율 3.10, 2.98). 온도·시드·top-p 없음. 같은 구성 실행 간 불일치율 0.06–0.20은 우리 역산</td>
+<td>검증 불가(설정 없음)</td>
+<td><code>03</code> §1.2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>자기 위임은 &quot;순수 LLM과 같거나 낫다&quot; (초록, §4.2)</td>
+<td>Pass@3: TB 0.0, 0.0, SWE +2.7, −2.7%p. Pass@1: −2.25, −3.38, −2.73, +1.82. 8칸 모두 0을 포함, Holm 후 유의 0. −5%p 비열등: Pass@3 1/4, Pass@1 0/4(불일치율 0.2)</td>
+<td><strong>부분 지지(구분되지 않음)</strong></td>
+<td><code>03</code> §2, §3.1</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>이진 위임이 &quot;대부분의 성능을 보존&quot; (그림 5)</td>
+<td>3회 평균 정확도: TB −1.5, SWE <strong>−4.0%p</strong>. 표 1 Pass@3(+0.0, +2.7)과 반대 부호. 같은 구성의 TB 정확도가 그림 5에서 70.4, 그림 6·표 1에서 71.91</td>
+<td><strong>논문 내 불일치</strong></td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비용 62%(SWE), 34%(TB), 평균 46% (초록, §1)</td>
+<td>Δ 행 8칸 일치, 평균 45.86 → 46. 초록 62는 Pass@3 최댓값, 34는 TB 평균(33.79)이고 최댓값은 36.93으로 집계가 다름. 프로젝트 페이지 45.16은 45.60/45.86과 다름. 토큰 수·단가·캐시 보고 없음. xhigh 기준선은 high에 지배됨(TB −8%, SWE 13%, 같은 노력 수준끼리 TB 27–39%, SWE 29–53%)</td>
+<td><strong>일치, 기준선과 집계에 의존</strong></td>
+<td><code>03</code> §2, §4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>무작위로 40%만 위임해도 일부 배치는 전부 클라우드와 비견, 비용 ≥ 25% 절감 (§2, 그림 3)</td>
+<td>그림 3과 표 1의 무작위 위임이 TB GPT Pass@3 −2.2%p/−25.2%(표 1과 일치). 최댓값을 고르는 문장이라 K = 10, 참 격차 3%p에서 TB 89%, SWE 70%의 확률로 노이즈만으로 &quot;비견&quot; 배치가 나옴. 배치 수 K 미보고</td>
+<td><strong>통계적으로 약함</strong></td>
+<td><code>03</code> §5.1</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>자기 위임이 RSD, STEER, MTRouter, 무작위 위임보다 낫다 (§4.2)</td>
+<td>Pass@3 20쌍: Holm 후 0개(불일치율 0.2), 3개(0.1). 무작위 위임과는 +2.2~+7.9%p(p 0.17–0.81). 비용은 모든 칸에서 낮음. 고정 간격·행동 유형 규칙·오라클 기준선이 없음. RSD, STEER, MTRouter의 재구현 설정(다단계용이 아닌 RSD 포함)이 없음</td>
+<td>부분 지지(비용 우위, 정확도는 구분 안 됨)</td>
+<td><code>03</code> §3.2</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Write/Edit이 핵심 단계, 복잡한 Read/Search도 (§3.1, 그림 4)</td>
+<td>Write/Edit r = 0.200 Holm p = 0.0005(r² = 4%). Read/Search는 0과 구분 안 됨, &quot;복잡한&quot; 기준·통계 없음. 분석 궤적 2.4k는 199과제 × 4 예산 × 3회와 맞고 평가 벤치마크의 궤적임</td>
+<td><strong>부분 지지</strong></td>
+<td><code>03</code> §5.2, §5.3</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>위임률은 학습 후 약 40%로 수렴하고 과제당 위임 5.80회 (부록 C.3, 표 3)</td>
+<td>둘을 함께 놓으면 평균 14.5턴이어야 함. 위임률의 단위(단계/과제)가 없음. 위임 호출당 비용이 $0.110(5.80회), $0.069(8.97회)로 1.6배</td>
+<td>논문 내 정의 부족</td>
+<td><code>03</code> §4.2</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>학습(SWE-Smith)과 평가(TB 2.1, SWE-ReBench-03)가 분리됨 (§4.1)</td>
+<td>분리돼 있음. 단 SWE-Smith와 SWE-ReBench의 저장소·과제 겹침 검사가 없음. SFT 궤적은 GPT-5.5가 만들고 평가 클라우드에 GPT-5.5가 있음(학습의 클라우드는 Kimi-K3). 최종 점검점 선택 기준이 &quot;위임률 약 40% 안정&quot;이고 평가 결과로 골랐는지 불명. 핵심 단계 기준은 평가 벤치마크의 궤적에서 정함</td>
+<td>부분 지지, 겹침 미검사</td>
+<td><code>03</code> §5.3, §6.5</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>식 (1)의 위임 벌점이 호출을 줄이고 식 (2)가 위임 위치를 학습시킴 (§3.2.2)</td>
+<td>식 (1): 성공 보상 범위 (1, 2], 한 호출의 한계 벌점 0.040(λ=0.1, C=5.8), 성공 확률이 상대 2.5% 오르면 호출이 이득. λ=0.1 하나뿐, 절제 없음. 식 (2): 위임 토큰 이점 합 = β·N·평균 A_i로 N_route와 무관(설계 의도와 일치). <strong>β 값이 없음</strong></td>
+<td>식 일치, 크기 검증 불가</td>
+<td><code>03</code> §6.1, §6.2</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>단계별 신용 할당(토큰 이점)이 성능과 선택성을 올린다 (§3.2.2, 부록 B.2, 표 3)</td>
+<td>정확도 71.91 대 65.17 = 6과제, 짝지은 p = 0.24(불일치율 0.2), Fisher 0.42. Write/Edit 위임 비율 42.8% 대 29.2%는 유의(z = 3.2–5.0). 식 (3)과 본문(&quot;로컬이 충분하면 이점 없음&quot;)이 다름. 비평가 기준과 보상이 같은 유형(순환)</td>
+<td><strong>정확도는 통계적으로 약함, 위임 성질 변화는 유의</strong></td>
+<td><code>03</code> §6.3, §6.4</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>학습하지 않은 세 하네스에서도 Pass@3이 비견되고 비용은 ≥ 25% 감소 (§C.4, 표 7)</td>
+<td>TB 한 벤치마크, n = 89, 단일 설정. 정확도 −3.37, −3.38, −2.25%p(−3, −3, −2과제). 비용 −25.0, −25.9, −46.3%. 표 7의 Terminus-2 Δ −34.89는 −34.98의 오타, 바닐라 SLM 29.10은 k/89 격자에 없음</td>
+<td>부분 지지(정확도는 &quot;비견&quot;이 아니라 낮음)</td>
+<td><code>03</code> §2</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>오픈소스 27B 판정자가 GPT-5.4-mini와 비견 (§C.2, 표 5)</td>
+<td>70.79(63/89) 대 71.91(64/89) 1과제 차. SLM 자신을 판정자로 쓰면 50.56(45/89)으로 크게 낮음(p &lt; 0.001). 판정 문맥에 SLM의 현재 분석을 더하면 60.67, 현재 분석만이면 50.56(그림 6)</td>
+<td>일치(단일 실행)</td>
+<td><code>03</code> §6.4</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>전체 이력이 LLM 문맥으로 가장 좋고 SLM 추론 제거는 두 번째 (§4.3, 그림 6)</td>
+<td>71.91/$59.16 대 64.42/$45.60(−7.5%p, 비용 −23%). 그림 6의 LLM 문맥 막대 4개는 k/89 격자가 아니라 k/267(3회 평균)이고 &quot;Full&quot;은 두 격자에 모두 맞음. 어느 지표인지 표기 없음, SD 없음. AgentBaton·<em>Handoff Tax</em>와 반대 방향</td>
+<td>검증 불가(지표 혼재)</td>
+<td><code>03</code> §7</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>임계값이 위임 예산을 제어 (§3.4, §4.4, 그림 7, 12)</td>
+<td>클라우드 비율 53.5/50.4/49.7/28.1%(임계값 0.2–0.8)로 0.2–0.6에서 거의 같음. 같은 비율·비용(0.4 대 0.6, $63.6 대 $64.1)에서 TB 정확도가 75.3 대 67.4. 검증 세트(SWE-Smith, n ≈ 100)의 비용 절감은 2–7%. 표 1의 이진 위임이 어느 임계값인지 없음(비용 $59.16은 그림 7의 어느 점과도 다름)</td>
+<td>통계적으로 약함</td>
+<td><code>03</code> §5.4</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>추론 시 추가 모델이 필요 없다 (초록)</td>
+<td>자기 위임은 추론 시 맞음. 단 학습에 클라우드 LLM(Kimi-K3)과 비평가(GPT-5.4-mini) 호출이 들고, 이 비용은 보고되지 않음(롤아웃 22,400개)</td>
+<td>일치, 학습 비용 누락</td>
+<td><code>03</code> §4.5</td>
+</tr>
+<tr>
+<td>C18</td>
+<td>로컬 워크스테이션(DGX Spark) 배치에서 비슷한 절감 (§4.4, 그림 7(d))</td>
+<td>비용 절감 41.1%(TB), 54.1%(SWE)로 A100의 35.0%, 52.7%와 같은 수준. 정확도 80.90, 64.55(A100보다 1, 2과제 낮음). 지연은 DGX만 보고(평균 11.72분)</td>
+<td>일치, 지연 비교 없음</td>
+<td><code>03</code> §8</td>
+</tr>
+<tr>
+<td>C19</td>
+<td>기존 라우팅은 장기 코딩 과제에서 평가되지 않았고 모델 풀에 의존 (§1, §5)</td>
+<td>TwinRouterBench 인용. SWE-Router(2607.00053)와 R2V-Agent(2605.16604) 등 <strong>먼저 나온 단계 단위 위임·도움 요청 연구</strong>, FrugalGPT, Hybrid LLM(엣지-클라우드 질의 라우팅)을 인용하지 않음(Ramírez 외 [6], AutoMix [7], RouteLLM [18]은 인용). ADAPT(2611.27443)는 EdgeWise보다 늦음</td>
+<td>부분 지지(선행 누락)</td>
+<td><code>02</code> §2.3</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 내 사소한 불일치 (편집 수준)</h2>
+<ul>
+<li>부록 C.1의 표 번호: 캡션에는 Table 5, 6이 모두 &quot;TMax-9B&quot;를 말하는데 Table 5의 내용은 판정자 교체(C.2)입니다. C.3은 위임률 그림을 &quot;Figure 11&quot;이라 하지만 그림 8입니다.</li>
+<li>§4.4 &quot;Real-World Edge Deployment&quot; 단락이 중복되어 있습니다.</li>
+<li>그림 7(c)의 SWE &quot;LLM only&quot;가 55.5인데 표 1 바닐라 Pass@1은 56.36이며 비용($200.5)은 같습니다(1과제 차).</li>
+<li>표 1의 무작위 위임 비율(p)이 본문에 없고, 표 5의 caption과 내용이 맞지 않습니다.</li>
+<li>71.91이 TB에서 서로 다른 여섯 양(바닐라 3회 평균, 이진·자기 위임 Pass@1, 그림 6 Full, 표 2·4의 자기 위임)에 나타납니다. 모두 64/89 = 192/267이므로 산술적으로는 가능합니다.</li>
+</ul>
+<h2>3. 구현 가능성</h2>
+<ul>
+<li><strong>공식 코드·가중치·궤적: 없음.</strong> 프로젝트 페이지는 &quot;Code Soon&quot;.</li>
+<li><strong>재현에 필요한 것</strong>: 40×A100 80GB로 175스텝 RL(롤아웃 22,400개), SWE-Smith, 클라우드 LLM(Kimi-K3, GPT-5.5, GPT-5.4-mini) API, Terminal-Bench 2.1·SWE-ReBench-03, Terminus2·OpenHands·mini-SWE-agent. <strong>이 맥에서 학습 재현은 불가합니다</strong>(GPU 재현 금지).</li>
+<li><strong>가능한 소규모 시험</strong>(승인 필요): 이진 위임(훈련 없음)을 mini-SWE-agent 위에서 작은 SWE 과제 수십 개로 하고 로컬 Qwen 9B급(수 GB 다운로드)과 클라우드 API를 쓰는 것. API 비용은 <code>agent_baton</code>의 R2와 같은 수준입니다.</li>
+<li><strong>통계 재분석</strong>: 저자가 과제별·실행별 결과를 공개하면 <code>power_check.py</code>에 입력만 바꿔 CPU로 수 초에 짝지은 검정을 할 수 있습니다.</li>
+</ul>
+</section></body></html>

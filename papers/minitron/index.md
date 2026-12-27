@@ -81,7 +81,7 @@ head 크기 128, GQA, 게이트 없는 MLP, 입출력이 분리된 256k 임베�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Compact Language Models via Pruning and Knowledge Distillation (Minitron)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 검산: 설정표, "40배"와 "16%", 비용, 표본 오차](analysis/03_analysis.md)

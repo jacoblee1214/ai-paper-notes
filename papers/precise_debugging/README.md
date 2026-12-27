@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 생성 파이프라인, 지표 식, 주장과 근거 위치 |
 | `analysis/02_prior_work.md` | 계보, 가까운 대안, 자료 표 |
 | `analysis/03_analysis.md` | 표 재계산, 군집 부트스트랩, 순위 역전, 가족 비교, 민감도, 버그 수와 정밀도, 선택 편향, Kimi-K2.6, 토이 계산 |

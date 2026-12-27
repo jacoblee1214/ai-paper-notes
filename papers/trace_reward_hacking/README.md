@@ -9,7 +9,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 네 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 네 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 한계, v1과 v4의 차이 |
 | `analysis/02_prior_work.md` | 선행 계보와 이름이 같은 다른 논문 |
 | `analysis/03_analysis.md` | 점수 정의 검산, 이득 수치 재계산, 표본 수 민감도, 임계값·과잉 사고 토이, 원인 2×2 |

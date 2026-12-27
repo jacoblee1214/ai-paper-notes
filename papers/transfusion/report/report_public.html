@@ -1,0 +1,936 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Transfusion 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Transfusion (arXiv:2408.11039) 분석 리포트</h1>
+<p class="meta">Transfusion: Predict the Next Token and Diffuse Images with One Multi-Modal Model · arXiv:2408.11039 v1 (2024-08-20, 최신) · ICLR 2025 구두 (iclr.cc/virtual/2025/oral/31844, reading_list 14절 기록) · 공식 코드 없음 · 분석일 2026-11-26 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>마스크(그림 4)와 식 4는 토이에서 동작합니다.</strong> 독립 구현 둘이 일치하고, 2층 토이(3시드)에서 BOI 뒤 diffusion 전환과 생성이 100% 맞았으며 이미지 먼저 배치에서 양방향 마스크가 ε-MSE를 2.3배 낮췄습니다 (<code>03</code> §1). λ=5의 의미는 정규화에 묶여 있고 논문은 이를 서술하지 않습니다.</li>
+<li><strong>6ND는 맞지만 같은 FLOPs에서 Transfusion이 약 4배 많은 이미지를 봅니다.</strong> 그림 5의 25점은 모델 5개 × 체크포인트 5개이고, 생성 시 이미지당 FLOPs는 Transfusion이 약 62.5배입니다 (<code>03</code> §2).</li>
+<li><strong>동등 FLOP 비율(표 3)은 재현됩니다.</strong> 점을 PDF 벡터에서 읽어 재적합하면 6개 모두 ±0.03 이내(FID 0.031 대 0.029)입니다. 군집 부트스트랩 구간은 FID [0.003, 0.050], CLIP [0.21, 0.43], Llama 정확도 [0.53, 5.5]입니다 (<code>03</code> §3).</li>
+<li><strong>FID &quot;수십 배 적은 FLOPs&quot;는 견고하고 &quot;34×&quot;의 배수와 CLIP &quot;1/3 미만&quot;은 약합니다.</strong> Llama 정확도 우위도 군집 불확실성에서 확정되지 않습니다 (<code>03</code> §3.2).</li>
+<li><strong>모든 표가 학습 1회입니다.</strong> 같은 7B 선형 모델의 FID가 표 3과 표 7에서 16.8 대 18.6으로 다르고(30k 대 5k, CFG 5 대 3), 양방향 마스크(선형)와 U-Net CIDEr는 견고하지만 7B의 U-Net FID(−14%), 표 8 노이즈 제한(+4.5%), 표 6의 U-Net 큰 패치 FID(−4%)는 구별되지 않습니다 (<code>03</code> §4).</li>
+<li><strong>비공식 구현은 마스크만 논문과 같습니다.</strong> 손실(flow matching), 가중(기본 1), 노이즈 제한 해석이 다릅니다 (<code>04</code> U1–U8).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 논문 수치 재현은 불가능합니다.</strong> 380M 이미지(비공개)와 0.5–2T 토큰 학습, GPU 클러스터가 필요합니다.</li>
+<li><strong>구조 검증은 CPU 토이로 했습니다.</strong> 마스크·두 손실·전환 규칙(수 분)입니다.</li>
+<li><strong>공식 코드·가중치는 없습니다.</strong> 비공식 구현의 MNIST 예제는 설치 승인 후 MPS에서 가능합니다(미확인, <code>04</code> §2).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Transfusion: Predict the Next Token and Diffuse Images with One Multi-Modal Model</h1>
+<p>arXiv:2408.11039 v1(2024-08-20). Zhou, Yu, Babu, Tirumala, Yasunaga, Shamis, Kahn, Ma, Zettlemoyer, Levy (Meta, Waymo, USC). 분석일 2026-11-26. 위치 표기는 논문의 절·표·그림·식입니다.</p>
+<h2>0. 판과 출처</h2>
+<ul>
+<li><strong>판:</strong> arXiv API와 abs 페이지 모두 v1 하나뿐입니다(2026-11-26 확인). 이전 판이 없어서 판 사이 차이는 없습니다. 학회 판본(ICLR 2025)의 카메라레디 본문은 따로 받아 대조하지 않았습니다. 아래 수치는 모두 arXiv v1 기준입니다.</li>
+<li><strong>학회:</strong> ICLR 2025 구두 발표(<code>reading_list.md</code> 14절 기록: iclr.cc/virtual/2025/oral/31844에서 확인).</li>
+<li><strong>라이선스:</strong> arXiv abs는 CC BY 4.0(<code>creativecommons.org/licenses/by/4.0/</code>). 원문 PDF를 <code>pdftotext</code>로 바꾼 <code>paper/paper.txt</code>에서 <code>©</code>, <code>copyright</code>, <code>all rights reserved</code>를 검색했으나 없습니다. 소속 표기 &quot;Meta&quot;는 저자 소속뿐입니다(14행).</li>
+<li><strong>공식 코드:</strong> 없습니다. 논문에 코드 링크가 없고(<code>paper.txt</code>에서 github 검색 결과 없음), <code>gh search repos --owner facebookresearch</code>에도 Transfusion 저장소가 없으며 <code>facebookresearch/transfusion</code>은 404입니다. Meta의 <code>facebookresearch/Mixture-of-Transformers</code>(BSD-3-Clause)는 MoT 논문(arXiv:2411.04996)의 튜토리얼과 기본 구현이고 Transfusion 학습 코드는 아닙니다(<code>04</code>). 비공식 구현 <code>lucidrains/transfusion-pytorch</code>(MIT)는 <code>04</code>에서 &quot;비공식&quot;으로 표시해 참고로만 대조했습니다.</li>
+</ul>
+<h2>1. 문제와 한 줄 요약</h2>
+<p>멀티모달 생성 모델은 이산 요소(텍스트)와 연속 요소(이미지)를 함께 다뤄야 합니다. 기존 길은 셋입니다. (a) 언어 모델에 확산 모델을 도구로 붙이기, (b) 사전학습 확산 모델을 접목하기, (c) 이미지를 양자화해 이산 토큰으로 만들어 언어 모델 하나로 학습하기(Chameleon). 이 논문은 (c)의 정보 손실 없이 <strong>한 Transformer를 텍스트에는 다음 토큰 예측, 이미지에는 diffusion으로 동시에 학습</strong>합니다(§1). 이미지는 VAE 잠재 패치(연속 벡터)로 두고, 텍스트와 이미지를 한 시퀀스에 BOI/EOI 표지로 섞습니다.</p>
+<p>주장의 핵심은 세 가지입니다. (1) 같은 파라미터·데이터·FLOPs 조건에서 Transfusion이 Chameleon보다 모든 평가에서 스케일링이 낫다(§4.2, 그림 5, 표 3). (2) 이미지 안 양방향 어텐션과 U-Net 패치 인코더가 중요하다(§4.3). (3) 7B, 2T 토큰으로 키우면 확산 모델 수준의 이미지 생성(GenEval 0.63)과 Llama 1 수준의 텍스트를 한 모델이 낸다(§4.4, 표 9).</p>
+<h2>2. 방법</h2>
+<h3>2.1 배경 식 (§2)</h3>
+<ul>
+<li>언어 모델 손실: <code>L_{LM} = \mathbb{E}_{y_i}[-\log P_\theta(y_i\mid y_{&lt;i})]</code> (식 1).</li>
+<li>순방향 확산: <code>x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1-\bar\alpha_t}\,\epsilon</code>, <code>\bar\alpha_t=\prod_{s\le t}(1-\beta_s)</code> (식 2).</li>
+<li>확산 손실(ε 예측): <code>L_{DDPM} = \mathbb{E}_{x_0,t,\epsilon}\|\epsilon-\epsilon_\theta(x_t,t,c)\|^2</code> (식 3). 노이즈 일정은 코사인(Nichol &amp; Dhariwal), 학습 1,000 timestep.</li>
+<li>잠재 표현: 86M 파라미터 VAE(Esser 외 방식), 256×256 이미지 → 32×32×8 잠재(잠재 픽셀 하나가 8×8 픽셀 패치에 해당, 잠재 차원 8, 100만 스텝 학습, §4.1, 부록 A). VAE 손실은 <code>L_1+L_{LPIPS}+0.5L_{GAN}+0.2L_{ID}+10^{-6}L_{KL}</code>(부록 A).</li>
+</ul>
+<h3>2.2 Transfusion (§3)</h3>
+<ul>
+<li><strong>데이터 표현:</strong> 텍스트는 정수 토큰, 이미지는 잠재 패치 벡터 열(왼쪽 위에서 오른쪽 아래 순). 이미지 앞뒤를 BOI, EOI 토큰으로 감쌉니다.</li>
+<li><strong>구조:</strong> 파라미터 대부분이 Llama식 Transformer 하나(SwiGLU, RoPE)이고, 모달리티별 가벼운 입출력 층이 있습니다. 이미지는 <code>k\times k</code> 잠재 패치를 Transformer 벡터 하나로 압축/복원하는 (1) 선형층 또는 (2) U-Net 업·다운 블록(AdaLayerNorm 대신 일반 LayerNorm, 각주 7)을 씁니다. 선형층 변형에서는 timestep 임베딩을 모든 패치 벡터에 더합니다(각주 6).</li>
+<li><strong>어텐션(그림 4):</strong> 시퀀스 전체에 인과, 한 이미지 안의 패치끼리는 양방향. 이미지 패치는 앞의 텍스트와 앞 이미지를 보지만 뒤는 보지 못합니다.</li>
+<li><strong>손실(식 4):</strong> <code>L_{Transfusion}=L_{LM}+\lambda L_{DDPM}</code>, <strong>λ = 5</strong>(§4.1, &quot;예비 실험 후 결정, 추가 조정은 미래 과제&quot;). LM 손실은 토큰별, 확산 손실은 이미지별(여러 패치)로 계산합니다. 입력이 BOI이면 손실을 계산하지 않습니다(각주 8). 노이즈는 패치화 이전에 잠재 이미지에 더하므로, 뒤따르는 토큰은 <strong>노이즈 낀 이미지</strong>를 조건으로 학습합니다(각주 9).</li>
+<li><strong>추론:</strong> LM 모드에서 토큰을 하나씩 샘플링하다가 BOI가 나오면 diffusion 모드로 전환합니다. 원하는 크기의 순수 노이즈 <code>x_T</code> 패치 n개를 시퀀스에 붙이고 T단계에 걸쳐 노이즈를 걷습니다. 매 단계에서 <code>x_{t-1}</code>이 <code>x_t</code>를 덮어쓰므로 모델은 항상 마지막 timestep만 봅니다. 끝나면 EOI를 붙이고 LM 모드로 돌아갑니다(§3 Inference). 이미지 생성은 250 스텝(학습 1,000 timestep), CFG 계수는 대조군 실험 5, 절제 3, 대규모 실험은 벤치마크별 조정(§4.1).</li>
+</ul>
+<h3>2.3 데이터와 학습 (§4.1)</h3>
+<ul>
+<li>0.5T 토큰(패치 포함)을 텍스트와 이미지에서 <strong>1:1 토큰 비율</strong>로 샘플링. 텍스트는 Llama 2 토크나이저·코퍼스, 이미지는 380M 라이선스 Shutterstock 이미지와 캡션(256×256 중앙 자르기). 캡션을 먼저 놓는 비율 80%, 이미지가 먼저인 비율 20%(§4.1, §4.3.4).</li>
+<li>모델 크기(표 2): 0.16B(16층, d=768), 0.37B(24층, 1024), 0.76B(24층, 1536), 1.4B(24층, 2048), 7B(32층, 4096). 선형 인코더의 추가 파라미터는 모든 크기에서 0.5% 미만, U-Net은 모든 구성에서 약 0.27B(7B 대비 3.8%).</li>
+<li>최적화: AdamW(β=0.9, 0.95), lr 3e-4(4,000 스텝 워밍업, 코사인으로 1.5e-5까지), 시퀀스 4,096, 배치 2M 토큰, 250k 스텝(=0.5T). 가중치 감쇠 0.1, 기울기 클립 1.0. 대규모(§4.4)는 배치 4M, 500k 스텝(=2T).</li>
+<li>대규모 실험 데이터(§4.4): 텍스트 1T 토큰, 이미지 쪽은 Shutterstock + 공개 이미지 220M(사람 제외 필터) + 사람 포함 80M 상향 + CC12M, 에폭당 692M 쌍을 약 5 에폭(약 3.5B 쌍, 이미지당 256 패치), 학습 마지막 1% 동안 높은 미적 점수 이미지 가중.</li>
+</ul>
+<h3>2.4 Chameleon 대조군 (§4.1–4.2)</h3>
+<ul>
+<li>Chameleon 레시피를 따른 데이터·계산량 통제 대조군. VAE와 같은 데이터·계산·구조로 VQ-VAE를 학습하고 차이는 양자화 층과 코드북 손실뿐(코드북 16,384, β=0.25, 부록 A). Chameleon은 query-key 정규화, post-norm, denominator loss, lr 1e-4를 쓰며(불안정성 관리), 이것을 빼면 불안정해졌다고 합니다(각주 12). 이 변경이 효율 비용을 낳는다고 §4.2가 인정합니다.</li>
+<li><strong>이미지당 시퀀스 길이:</strong> Transfusion 2×2 패치는 이미지당 256 요소, Chameleon의 VQ는 1,024 토큰입니다(각주 13, 표 6). 토큰 비율이 1:1로 고정이므로 같은 토큰 예산에서 <strong>Transfusion이 약 4배 많은 이미지를 봅니다</strong>(<code>03</code> §2.3).</li>
+</ul>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>요약</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5개 크기·5개 토큰 수에서 Transfusion이 Chameleon보다 모든 지표에서 낫다</td>
+<td>그림 5, 표 3</td>
+<td>FLOPs = 6ND. 로그 지표 대 로그 FLOPs 선형 추세선. 7B에서 동등 FLOP 비율: C4 PPL 0.489, Wiki 0.526, Llama 정확도 0.600, CIDEr 0.218, FID 0.029, CLIP 0.319</td>
+</tr>
+<tr>
+<td>텍스트 성능 저하가 Chameleon에서 더 크다</td>
+<td>표 4</td>
+<td>0.76B. Llama 2 대비 Transfusion C4 PPL +0.3, Chameleon +1.7(안정성 수정 +0.9, 이미지 토큰 LM 손실 +0.8)</td>
+</tr>
+<tr>
+<td>이미지 안 양방향 어텐션이 중요하다</td>
+<td>표 5</td>
+<td>선형 인코더에서 FID 61.3 → 20.3, U-Net에서는 16.8 → 16.7</td>
+</tr>
+<tr>
+<td>패치 크기와 U-Net</td>
+<td>표 6</td>
+<td>선형은 패치가 클수록 악화(FID 20.3 → 25.6 → 43.5), U-Net은 4×4(FID 16.0), 8×8(16.1)에서도 유지. 이미지당 16 패치까지 압축 가능</td>
+</tr>
+<tr>
+<td>U-Net 이득은 파라미터 증가만이 아니다</td>
+<td>표 7</td>
+<td>7B에서 U-Net을 붙여도 3.8%만 증가. 작은 U-Net 모델이 7B 선형보다 FID·CIDEr가 낫다고 주장</td>
+</tr>
+<tr>
+<td>노이즈 제한(이미지가 캡션 앞일 때 t ≤ 500)이 캡션에 도움</td>
+<td>표 8</td>
+<td>0.76B CIDEr 25.4 → 29.4, 7B 33.7 → 35.2. 다른 지표 변화 1% 미만</td>
+</tr>
+<tr>
+<td>확산 모델 수준</td>
+<td>표 9</td>
+<td>7B + U-Net 0.27B, 2T 토큰. COCO FID 6.78, GenEval 0.63(DeepFloyd 0.61, SDXL 0.55, SD 3 0.68). Llama 평가 66.1(Llama 1 66.1, Llama 2 66.3)</td>
+</tr>
+<tr>
+<td>이미지 편집으로 일반화</td>
+<td>§4.5, 그림 6, 9</td>
+<td>8천 개 공개 편집 예제로 미세조정. EmuEdit 시험의 무작위 예제를 사람이 살펴봄(정량 지표 없음)</td>
+</tr>
+</tbody>
+</table>
+<p>평가(표 1): 텍스트는 Wikipedia·C4 보유 토큰 2천만 개의 퍼플렉서티와 Llama 2 평가 묶음 0-shot 평균 정확도(HellaSwag, PIQA, SIQA, WinoGrande, ARC-e/c, BoolQ), 이미지→텍스트는 MS-COCO Karpathy 시험 5k의 CIDEr, 텍스트→이미지는 MS-COCO 검증 프롬프트 30k(절제는 5k)의 제로샷 FID와 CLIP 점수, 대규모 모델은 GenEval(§4.1, 각주 11).</p>
+<p><img src="figures/paper_fig5.png" alt="paper_fig5.png" /></p>
+<p class="cap">그림: 논문 그림 5 (Transfusion 대 Chameleon 스케일링 곡선). © 저자, CC BY 4.0, 출처 arXiv:2408.11039. 점은 `03` §3에서 PDF 벡터로 읽었음.</p>
+<h2>4. 논문이 말한 한계와 열린 질문</h2>
+<ul>
+<li>λ 조정, flow matching 대체, 다른 구조(이름과 달리 Transformer 전용이 아님), 이미지 이외 모달리티(음성, 영상)는 &quot;미래 과제&quot;입니다(§3, 각주 5, §6).</li>
+<li>텍스트 성능이 Transfusion에서 더 낫다는 점은 이유를 모른다고 밝힙니다. 가설 둘: 출력 분포에서 텍스트와 이미지 토큰의 경쟁, 또는 확산이 이미지 생성에 더 적은 파라미터가 필요해 텍스트에 용량이 남음(§4.2).</li>
+<li>U-Net 이득은 귀납 편향 때문이라고 주장하지만 U-Net을 스케일하지 않았습니다(각주 17).</li>
+<li>이미지 편집은 정성 평가입니다(§4.5).</li>
+</ul>
+<h2>5. 이 분석에서 눈여겨본 점 (검증은 <code>03</code>)</h2>
+<ul>
+<li><strong>FLOPs 동등 비교는 이미지 수가 다릅니다.</strong> 6ND는 같지만 이미지당 길이가 256 대 1,024라서 Transfusion이 약 4배 많은 이미지를 봅니다. 논문은 각주 13에서 &quot;더 많은 이미지를 볼 수 있다&quot;고만 적습니다.</li>
+<li><strong>그림 5의 점은 모델 5개 × 체크포인트 5개(0.1–0.5T)입니다.</strong> 25점이지만 독립된 실행은 크기마다 하나입니다. 중간 체크포인트는 코사인 감쇠가 끝나지 않은 상태입니다.</li>
+<li><strong>표 3과 표 7은 같은 7B 모델이지만 FID 평가 설정이 다릅니다.</strong> 표 3은 30k 프롬프트에 CFG 5, 표 7은 5k에 CFG 3라서 같은 선형 7B의 FID가 16.8 대 18.6으로 다릅니다.</li>
+<li><strong>표 5·6의 열 머리 &quot;Llama Acc (↓)&quot;는 오타</strong>(정확도는 높을수록 좋음, 표 7·8은 (↑)).</li>
+<li>**표 9의 &quot;7.3B&quot;**는 6.74B(Llama형 7B) + 0.27B(U-Net)의 7.0B와 0.3B 다릅니다(<code>03</code> §2.2).</li>
+<li>시드 반복, 신뢰구간, 오차 막대는 어느 표에도 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<p>분류: 7축 멀티모달 표현·결합(결합 시점: 이산 토큰 early fusion 대 연속 패치 early fusion, 한 모델에서의 이해와 생성). 확인일 2026-11-26. 웹 검색은 쓰지 않았고 논문 본문, arXiv API(제목·날짜), <code>gh api</code>로 확인했습니다. 이 분석에서 원문을 읽지 않은 후속 논문의 설명은 제목과 일반적으로 알려진 요지만 적었고 &quot;(원문 미확인)&quot;을 붙였습니다. 학회 표기는 확인한 것만 적고 나머지는 &quot;arXiv&quot;로 둡니다.</p>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>논문</th>
+<th>Transfusion이 가져온 것 / 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>확산</td>
+<td>DDPM(arXiv:2006.11239, Ho 외), 개선 DDPM·코사인 일정(Nichol &amp; Dhariwal, 논문 참고문헌), 잠재 확산 LDM(2112.10752, Rombach 외)</td>
+<td>ε 예측 손실(식 3)과 코사인 노이즈 일정, VAE 잠재 공간(8×8 픽셀 → 8차원)을 그대로 씀. 바꾼 것: 확산 모델을 따로 두지 않고 언어 모델과 같은 Transformer에서 학습</td>
+</tr>
+<tr>
+<td>확산 + Transformer</td>
+<td>DiT(2212.09748), U-ViT(2209.12152)</td>
+<td>확산 모델의 백본으로 Transformer를 쓰는 흐름. Transfusion은 DiT류의 별도 조건 주입(adaLN) 없이 timestep 임베딩을 패치 벡터에 더하고(선형 변형) 텍스트와 같은 시퀀스에서 처리. U-Net 변형은 입출력 쪽에만 U-Net 블록을 둠(각주 7)</td>
+</tr>
+<tr>
+<td>이산 토큰 early fusion</td>
+<td>DALL-E(2102.12092, Ramesh 외), Parti(논문 참고문헌), CM3Leon(논문 참고문헌 Yu 외 2023), <strong>Chameleon</strong>(2405.09818)</td>
+<td>Transfusion의 직접 대조군. 같은 VAE 구조에 양자화 층과 코드북 손실만 바꿔 데이터·계산을 통제(§4.1, 부록 A). Chameleon 레시피의 안정성 수정(QK 정규화, post-norm, denominator loss, 낮은 lr)이 효율 비용이라는 것이 대조의 해석에 들어감(§4.2, 표 4)</td>
+</tr>
+<tr>
+<td>연속 입력만</td>
+<td>Fuyu(논문 참고문헌), 선형 패치 입력 VLM</td>
+<td>이미지 패치를 입력으로만 쓰는 모델. Transfusion은 출력(생성)도 연속으로 함</td>
+</tr>
+<tr>
+<td>모델 + 확산 접목</td>
+<td>GILL, DreamLLM(2309.11499), LLaVA-Plus(도구)</td>
+<td>사전학습 모델을 투영층으로 잇는 방식. Transfusion은 한 아키텍처로 끝까지 학습</td>
+</tr>
+<tr>
+<td>이산 이미지 생성 변형</td>
+<td>Show-o(2408.12528, 원문 미확인: 한 Transformer에서 텍스트 자기회귀 + 이미지 마스크 토큰 이산 확산으로 알려짐), Emu3(2409.18869, 원문 미확인: 모든 모달리티를 다음 토큰 예측으로 통일)</td>
+<td>연속 패치 대신 이산 토큰에서 결합. Transfusion(2024-08-20)과 Show-o(2024-08-22)는 이틀 차이로 동시기</td>
+</tr>
+<tr>
+<td>이해·생성 분리 인코더</td>
+<td>Janus(2410.13848, 원문 미확인: 이해용과 생성용 비전 인코더를 분리)</td>
+<td>Transfusion은 하나의 표현(U-Net 또는 선형)으로 이해(캡션)와 생성을 함께 함. 두 목적이 한 표현에서 충돌한다는 문제의식이 분리의 동기로 알려져 있음</td>
+</tr>
+<tr>
+<td>자기회귀 + 확산 헤드</td>
+<td>MAR(2406.11838, 원문 미확인: 연속 토큰을 자기회귀로 예측하되 토큰별 확산 손실 헤드)</td>
+<td>연속 이미지 표현을 언어 모델식으로 다루는 다른 방법. Transfusion은 이미지 안 양방향 + 이미지 전체를 함께 denoise, MAR는 토큰 단위 확산</td>
+</tr>
+<tr>
+<td>모달리티별 파라미터</td>
+<td><strong>Mixture-of-Transformers</strong>(2411.04996, TMLR 2025, 공식 저장소 설명 확인): Lili Yu, Chunting Zhou 등 같은 그룹. 저장소 README는 &quot;Transfusion 설정에서 7B MoT가 밀집 모델과 같은 품질을 FLOPs 3분의 1로 낸다&quot;고 적음(저자 주장, 이 분석에서 검증 안 함)</td>
+<td>Transfusion의 가중치 공유(모든 파라미터 공유)를 모달리티별 Q/K/V/O·FFN·LayerNorm 분리로 바꾼 후속. 어텐션은 전역</td>
+</tr>
+<tr>
+<td></td>
+<td>LMFusion(2412.15188, 원문 미확인: 사전학습 언어 모델에 이미지용 모달리티별 모듈을 붙이고 텍스트 가중치는 고정)</td>
+<td>Transfusion 학습을 사전학습 LLM 위에서 하는 방향</td>
+</tr>
+<tr>
+<td>후속 통합 모델</td>
+<td>BAGEL(2505.14683, 원문 미확인: 이해·생성 전문가를 둔 MoT 계열 통합 사전학습 모델로 알려짐)</td>
+<td>이 저장소에서는 진행 순서에 없음</td>
+</tr>
+<tr>
+<td>확산 → 흐름</td>
+<td>Flow matching(2210.02747, Lipman 외)</td>
+<td>논문이 &quot;미래 과제&quot;로 둔 대체(§3 식 4 다음). 비공식 구현(<code>lucidrains/transfusion-pytorch</code>)은 flow matching으로 대체해 구현(<code>04</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><strong><code>paligemma/</code>(36):</strong> PaliGemma의 prefix-LM 마스크(이미지·접두 양방향, 접미 인과)와 Transfusion의 마스크(전체 인과 + 이미지 블록 안 양방향)는 같은 계열의 &quot;블록 안은 양방향, 블록 사이는 인과&quot; 마스크입니다. big_vision의 <code>make_attn_mask</code>(<code>cumsum[j] &lt;= cumsum[i]</code>)에서 ar 플래그만 바꾸면 Transfusion 마스크가 나온다는 것을 <code>03</code> §1에서 확인했습니다. 차이는 (a) PaliGemma는 이미지가 맨 앞에 한 번이고 Transfusion은 시퀀스 중간에 여러 번 나온다는 점, (b) PaliGemma는 이미지가 입력일 뿐 출력(생성)이 아니라는 점, (c) 손실이 접미에만 걸리는 대 모든 텍스트 위치와 이미지 위치에 각각 다른 손실이 걸린다는 점입니다.</li>
+<li><strong><code>prismatic_vlms/</code>(35), <code>qwen2_vl/</code>(37):</strong> 이해 쪽 VLM 설계(연결기, 해상도, 위치 부호). Transfusion은 이미지를 입력으로 넣는 방식이 VAE 잠재 패치(선형 또는 U-Net)로 다르고, 사전학습 비전 인코더(CLIP·SigLIP)를 쓰지 않습니다. 이 때문에 캡션 CIDEr(표 7: 7B 27.2–33.7)는 SigLIP 기반 VLM의 캡션 점수와 직접 비교할 수 없습니다(데이터·평가 설정이 다름). 내용은 확인하지 않고 링크만 겁니다.</li>
+<li><strong><code>cambrian1/</code>(39), <code>eyes_wide_shut/</code>(40), <code>vit/</code>(41), <code>clip/</code>(42), <code>siglip/</code>(43), <code>dinov2/</code>(44), <code>blip2/</code>(45), <code>llava/</code>(46):</strong> 같은 묶음. 링크만 걸었습니다.</li>
+<li><strong>스케일링 재적합:</strong> 이 저장소에는 거듭제곱 법칙 재적합 분석이 아직 없습니다. 이 분석의 <code>analysis/scaling_refit.py</code>(PDF 벡터에서 점 읽기 + 군집 부트스트랩)가 처음입니다. 통계 일반론은 <code>statistical_precipice/</code>(2108.13264)의 부트스트랩 접근과 닿아 있으나 방법이 다릅니다.</li>
+</ul>
+<h2>3. 자료 표 (확인 2026-11-26)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2408.11039</td>
+<td>CC BY 4.0</td>
+<td>v1(2024-08-20) 하나. 분야 cs.AI, cs.CV. ICLR 2025 구두</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음</td>
+<td>—</td>
+<td>논문에 링크 없음. <code>facebookresearch/transfusion</code> 404</td>
+</tr>
+<tr>
+<td>Meta MoT 저장소</td>
+<td>github.com/facebookresearch/Mixture-of-Transformers</td>
+<td>BSD-3-Clause</td>
+<td>별 316, 마지막 push 2025-09-13, 커밋 <code>2ba51c0</code>, 작업 트리 약 1 MB. MoT 튜토리얼과 기본 모듈 3개(<code>src/</code>). Transfusion 학습 코드 아님</td>
+</tr>
+<tr>
+<td><strong>비공식</strong> 구현</td>
+<td>github.com/lucidrains/transfusion-pytorch</td>
+<td>MIT</td>
+<td>별 1,412, 마지막 push 2026-09-04, 커밋 <code>a0a0949</code>, 작업 트리 71 MB(<code>repo/transfusion-pytorch/</code>, 정적으로만 읽음). 논문과 다른 점은 <code>04</code></td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>Shutterstock 380M(라이선스, 비공개), 공개 이미지 220M(사람 제외), CC12M</td>
+<td>—</td>
+<td>논문 §4.1. Shutterstock·혼합 비율은 공개되지 않음</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>없음</td>
+<td>—</td>
+<td>논문과 저장소 어디에도 공개 가중치 언급 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 식 검산, 계산량 검산, 스케일링 재적합, 평가 표본 (Transfusion)</h1>
+<p>분석일 2026-11-26. 모든 계산은 CPU에서 했습니다(토치 토이는 torch 2.15). 코드 실행·학습·가중치 다운로드·API 호출은 없습니다(공식 코드가 없습니다). 스크립트와 결과: <code>analysis/*.py</code> → <code>*_results.json</code>.</p>
+<h2>0. 한눈에 본 결과</h2>
+<ol>
+<li><strong>마스크(그림 4)</strong> 규칙(전체 인과 + 같은 이미지 안 양방향)을 독립 구현 둘(블록 id 방식, big_vision <code>cumsum</code> 방식)로 만들어 세 배치(캡션 먼저, 이미지 먼저, 이미지 둘)에서 같음을 확인했습니다. PaliGemma의 prefix-LM 마스크와 같은 함수에서 ar 플래그만 다릅니다(§1.1).</li>
+<li><strong>두 손실</strong>을 한 순전파에서 계산하는 최소 토이(2층, 3시드)에서 BOI 뒤에 diffusion으로 전환하는 규칙이 작동했고(캡션→이미지 생성 분류 정확도 100%), 이미지 먼저 배치에서 양방향 마스크가 인과 마스크보다 ε-MSE를 t=500에서 2.3배 낮췄습니다(0.043 대 0.098)(§1.2–1.4). 논문 표 5의 방향(양방향이 FID에 크게 이로움)과 같습니다. 노이즈 제한의 캡션 이득은 토이가 너무 쉬워서 재현하지 못했습니다.</li>
+<li><strong>FLOPs 6ND는 맞습니다.</strong> 그림 5의 모든 점 x좌표가 크기 5개 × 토큰 0.1–0.5T의 6ND와 0.8% 안에서 일치합니다(§2.1). 그러나 이 동등 FLOPs에서 <strong>Transfusion이 Chameleon보다 약 4배 많은 이미지를 봅니다</strong>(이미지당 256 대 1,024 위치, §2.3). 학습 FLOPs 동등은 서비스 FLOPs 동등이 아닙니다(생성 시 이미지당 약 62.5배, §2.4).</li>
+<li><strong>동등 FLOP 비율(표 3)은 재계산으로 재현되지만 불확실성이 큽니다.</strong> 그림 5의 점을 PDF 벡터에서 읽어 다시 맞추면 6개 지표 모두 논문값의 ±0.03 이내입니다(FID 0.031 대 0.029). 25점은 독립 25개가 아니라 모델 5개의 체크포인트이고, 군집 부트스트랩 95% 구간은 FID [0.003, 0.050], CLIP [0.21, 0.43], Llama 정확도 [0.53, 5.5]입니다. &quot;FID에서 1/3 미만, 약 1/34&quot;은 방향은 견고하나 배수는 자릿수만 믿을 수 있고, CLIP의 &quot;1/3 미만&quot;은 구간이 1/3을 포함합니다(§3).</li>
+<li><strong>평가 표본과 절제:</strong> 모든 표가 학습 1회입니다. 같은 7B 선형 모델이 표 3과 표 7에서 FID 16.8 대 18.6(10.7%)으로 다른 것이 평가 설정(30k 대 5k, CFG 5 대 3) 효과의 직접 증거이고, 그림 5 맞춤선의 잔차 산포는 FID 15%, CIDEr 13%입니다. 이 척도로 보면 양방향 마스크(선형 인코더)와 U-Net 대 선형(CIDEr, 5/5 크기)은 견고하고, <strong>U-Net 대 선형의 FID 이득은 7B에서 14%(≈1 산포 단위), 표 8의 노이즈 제한은 7B CIDEr +4.5%(0.4 단위), 표 6의 U-Net 패치 4×4·8×8 FID 개선(-4%)은 구별되지 않습니다</strong>(§4). &quot;U-Net이 있는 작은 모델이 7B 선형보다 낫다&quot;는 FID는 0.76B 이상에서만(차이 약 2 ≈ 프로토콜 변화), CIDEr는 1.4B에서만(+3.3%) 성립해 근거가 약합니다(§4.3).</li>
+</ol>
+<h2>1. 마스크와 손실 식 검산 (<code>mask_loss_toy.py</code> → <code>mask_loss_results.json</code>)</h2>
+<h3>1.1 마스크 규칙 (논문 §3, 그림 4)</h3>
+<p>규칙: 모든 위치 <code>i</code>는 <code>j\le i</code>를 보고, 같은 이미지에 속한 패치 둘은 서로 봅니다. 식으로는 <code>M_{ij}=[j\le i]\ \lor\ [b(i)=b(j)\ge 0]</code>, <code>b</code>는 이미지 번호(텍스트는 −1)입니다. BOI와 EOI는 텍스트처럼 인과이고 이미지 블록에 속하지 않습니다.</p>
+<ul>
+<li><strong>구현 둘이 같다:</strong> (a) 블록 id 방식(위 식), (b) big_vision <code>make_attn_mask</code>식 <code>cumsum(ar)[j] &lt;= cumsum(ar)[i]</code>에서 텍스트는 ar=1, 이미지 첫 패치 ar=1, 나머지 패치 ar=0. 세 배치 <code>[BOS cap BOI p×8 EOI END]</code>, <code>[BOS BOI p×8 EOI cap END]</code>, 이미지 둘(3패치씩)에서 모두 같은 행렬입니다(T1).</li>
+<li><strong>정보 흐름 점검(T2, 이미지 둘 배치):</strong> 같은 이미지 안 양방향 ✓, 첫 이미지는 둘째 이미지를 못 봄 ✓, 둘째 이미지는 첫 이미지를 전부 봄 ✓, BOI는 자기 뒤 패치를 못 봄 ✓, EOI와 이후 텍스트는 이미지 전부를 봄 ✓. 인과 대비 추가 허용 쌍은 6개(블록당 3패치의 위 삼각 3쌍 × 2)로 기대와 같습니다.</li>
+<li><strong>PaliGemma와의 관계:</strong> <code>paligemma/</code>의 prefix-LM 마스크는 이미지·접두를 한 양방향 블록으로 두고 접미를 인과로 둡니다. 같은 <code>cumsum</code> 함수에서 ar 배열을 <code>[0…0 | 1 1 1]</code>로 주면 prefix-LM, <code>[1 1 1 | 1 0 0 0 | 1 1 …]</code>로 주면 Transfusion입니다. 즉 한 일반 규칙(&quot;ar=1이면 새 인과 단계&quot;)의 두 사례이고, π0의 3블록 마스크도 같은 함수입니다(<code>paligemma/analysis/03</code> §7). 차이는 Transfusion이 이미지 블록이 시퀀스 중간에 여러 번 나오고 블록이 생성 대상(출력)이라는 점입니다.</li>
+</ul>
+<p>작은 배열(캡션 먼저 <code>[BOS cap BOI p×8 EOI END]</code>의 마지막 몇 행, <code>#</code> = 볼 수 있음):</p>
+<pre><code>  p   # # # # # # # # # # # . .     (이미지 패치: 자기 이미지 전부, 앞 텍스트, EOI와 END는 못 봄)
+EOI   # # # # # # # # # # # # .
+END   # # # # # # # # # # # # #
+</code></pre>
+<h3>1.2 손실 식 (식 4)과 한 순전파 계산 (T3)</h3>
+<p><code>L=L_{LM}+\lambda L_{DDPM}</code>, λ=5. 토이는 위치마다 어떤 손실이 걸리는지 논문 서술대로 구현했습니다: 위치 <code>i</code>의 출력은 입력이 텍스트이고 다음 토큰이 텍스트이며 입력이 BOI가 아닐 때만 LM 손실(각주 8), 이미지 위치의 출력은 ε 예측이고 이미지별로 평균. 이미지의 노이즈는 패치화 전에 더하고 timestep 임베딩을 모든 패치 벡터에 더합니다(각주 6, 9).</p>
+<ul>
+<li>초기화 직후: <code>L_{LM}=2.02</code>(균등 분포 기대 ln 8 = 2.08), <code>L_{DDPM}=1.74</code>. 기울기 노름은 LM 2.76, DDPM 5.64로 DDPM이 2.0배이고 λ=5를 곱하면 약 10배입니다.</li>
+<li><strong>λ의 의미는 정규화 선택에 묶여 있습니다.</strong> 논문은 LM 손실이 토큰별, 확산 손실이 이미지별이라고만 적고(§3), ε 오차를 이미지 원소에 대해 합하는지 평균하는지(1024개 패치 원소 대 8개 등), 배치 가중을 어떻게 하는지는 적지 않았습니다. 같은 λ=5라도 패치 수가 다른 설정(표 6의 16–1024 패치)에서 LM과 DDPM의 상대 크기가 달라질 수 있습니다. §4.1은 λ를 5로 두었다고만 적고 패치 크기를 바꾼 표 6에서 λ를 다시 점검했다는 서술은 없습니다.</li>
+<li><strong>LM 손실의 하한:</strong> 토이에서 학습이 끝난 <code>L_{LM}</code>은 0.56(시드 0의 마지막 스텝 기록, 0.55–0.57)에서 멈춥니다. 모델 실패가 아니라 &quot;BOS 다음이 캡션(80%)인지 BOI(20%)인지&quot;가 정해져 있지 않아서 생기는 엔트로피 때문입니다. 하한은 <code>(1.609+0.2\,CE_B)/3\approx0.54</code> + 이미지 먼저 배치의 캡션 항(여기서는 약 0.02). 캡션 먼저 80%와 이미지 먼저 20% 섞기(§4.1) 자체가 첫 위치에 고정 엔트로피를 남깁니다. 실제 모델에서는 BOS 다음 텍스트 분포에 흡수되어 작습니다.</li>
+</ul>
+<h3>1.3 LM → diffusion 전환 규칙과 EOI (T4)</h3>
+<ul>
+<li>캡션 위치의 출력이 BOI를 내는지(전환 신호): 9개 모델 전부 100%.</li>
+<li>전환 뒤 diffusion(DDIM 50 스텝, ε 예측)으로 8패치를 생성하고 분류: <strong>정확도 100%</strong>(3시드 × 3변형), 진짜 패턴과의 MSE 0.0113–0.0118. 논문은 250 스텝 DDPM이고 토이는 50 스텝 DDIM입니다. 토이에서 x0 추정을 <code>[-3,3]</code>로 자르는 것은 DDPM 구현의 <code>clip_denoised</code>와 같은 관행입니다. 자르지 않으면 t≈T에서 <code>1/\sqrt{\bar\alpha_t}\approx 300</code>배 오차 증폭으로 MSE가 3.7로 커졌습니다(디버그 실행, 코사인 일정에서 <code>\bar\alpha_T</code> 하한 1e-5).</li>
+<li><strong>EOI:</strong> 논문은 학습에서 EOI를 LM 손실로 예측하는지 적지 않고, 추론에서는 &quot;확산이 끝나면 알고리즘이 EOI를 붙인다&quot;고 합니다(§3 Inference). 토이는 마지막 패치 위치에 LM 손실이 없으므로 EOI를 예측하지 않고 같은 방식으로 붙입니다.</li>
+<li><strong>BOI:</strong> BOI는 앞 위치의 LM 출력으로 예측하고(입력이 BOI일 때만 손실 없음, 각주 8), 이미지 크기는 <code>modality_default_shape</code>처럼 추론 때 사용자가 정합니다(논문: &quot;원하는 이미지 크기에 따라 n 패치&quot;).</li>
+</ul>
+<h3>1.4 토이 학습 결과 (3시드, 평균 ± 표본 SD, 각 2,500 스텝 배치 256)</h3>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>ε-MSE 캡션 먼저 t=500</th>
+<th>ε-MSE <strong>이미지 먼저</strong> t=500</th>
+<th>이미지 먼저 t=900</th>
+<th>이미지→캡션 t=700 정확도</th>
+<th>생성 정확도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>양방향</td>
+<td>0.0134 ± 0.0004</td>
+<td><strong>0.0429 ± 0.0029</strong></td>
+<td>0.0182 ± 0.0003</td>
+<td>0.875 ± 0.001</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>인과만</td>
+<td>0.0138 ± 0.0000</td>
+<td><strong>0.0982 ± 0.0029</strong></td>
+<td>0.0185 ± 0.0004</td>
+<td>0.878 ± 0.012</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>양방향 + 노이즈 제한 t ≤ 500(이미지 먼저일 때)</td>
+<td>0.0145 ± 0.0000</td>
+<td>0.0320 ± 0.0015</td>
+<td><strong>0.0248 ± 0.0018</strong></td>
+<td>0.718 ± 0.094</td>
+<td>1.00</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이미지가 캡션 앞에 있어 클래스가 이미지 자체에서만 추정되는 경우(이미지 먼저), 인과 마스크는 뒤 패치를 못 봐서 t=500에서 ε-MSE가 2.3배입니다. 캡션 먼저(클래스 정보가 앞에 있음)에서는 차이가 없습니다(0.0134 대 0.0138). 논문 표 5에서 U-Net 변형이 인과일 때 격차가 작은 것(FID 16.8 대 16.7)은 U-Net 블록 안의 양방향 어텐션이 마스크와 독립이기 때문이라고 설명합니다(§4.3.1)(그 설명은 이 토이로 검증되지 않습니다).</li>
+<li>노이즈 제한: 훈련하지 않은 t=900에서 이미지 먼저 ε-MSE가 0.0182 → 0.0248로 나빠지고 t=700 캡션 정확도가 불안정해집니다(SD 0.094). 깨끗한 이미지(t=0, 300)에서는 둘 다 100%라 <strong>논문 표 8의 CIDEr 이득(추론 시 깨끗한 이미지를 조건으로 하는 불일치 완화)은 토이로 재현되지 않았습니다</strong>(과제가 너무 쉬움). 토이가 보여 주는 것은 &quot;제한하면 제한 밖 t의 성능이 희생된다&quot;는 방향뿐입니다.</li>
+<li>논문 §4.3.4가 &quot;해당 20%에서만 t ≤ 500&quot;이라고 한 것을, 비공식 구현은 이전 모달리티 전체를 시간 0.5로 고정합니다(<code>04</code> U4). 토이는 논문 쪽(제한)을 따랐습니다.</li>
+<li><strong>한계:</strong> 클래스 4개, 이미지는 고정 패턴, 모델 2층. 마스크와 손실 결합이 &quot;동작한다&quot;는 확인이고 논문 규모의 효과 크기 검증이 아닙니다.</li>
+</ul>
+<p><img src="figures/own_mask.png" alt="own_mask.png" /></p>
+<p class="cap">그래프: 우리가 그린 마스크 두 배치와 토이의 ε-MSE(3시드 평균 ± SD). 토이는 4클래스 장난감이라 효과 크기를 검증하지 않습니다.</p>
+<h2>2. 계산량·파라미터·토큰 산술 (<code>compute_check.py</code> → <code>compute_results.json</code>)</h2>
+<h3>2.1 파라미터와 6ND</h3>
+<ul>
+<li>Llama형 구성 파라미터(어휘 32,000, 입출력 임베딩 분리, ffn = 8d/3을 256 배수로): 0.162B, 0.374B, 0.778B, 1.364B, <strong>6.738B</strong>. 표 2의 0.16/0.37/0.76/1.4/7B와 맞습니다(7B는 6.74B). 임베딩이 7B에서 0.262B입니다.</li>
+<li>그림 5의 모든 점의 x좌표(log10 FLOPs)가 <code>6\,N\,D</code>, D = 0.1, 0.2, …, 0.5T(체크포인트)와 일치합니다. 최대 로그 오차 0.8%(0.16B), 7B에서 0.3%. 7B 마지막 점은 <code>2.02\times10^{22}</code>입니다. 즉 <strong>그림 5의 25점은 모델 5개 × 체크포인트 5개이고 독립된 실행은 크기마다 하나</strong>입니다. Transfusion과 Chameleon의 x좌표가 같으므로(C4·Wiki·Llama 패널 확인) 두 방법에 같은 N을 썼습니다.</li>
+<li>Chameleon은 이미지 토큰 16,384개의 임베딩·출력 행이 늘어 N이 커집니다(0.16B에서 <code>2\times16384\times768</code> = 0.025B, 15%). 그림 5는 같은 N을 썼으므로, 표 2의 N이 어느 쪽 파라미터인지(임베딩 포함 여부) 논문에서 확인되지 않습니다. 이 차이는 0.16B에서 15%이고 7B에서는 약 2%입니다.</li>
+<li>6ND는 어텐션 제곱항을 뺀 값입니다(각주 15: 일부러 이론 FLOPs를 씀). 7B, 길이 4,096에서 어텐션 항은 6N 대비 약 7%입니다(근사, <code>compute_check.py</code>).</li>
+</ul>
+<h3>2.2 U-Net 추가 파라미터와 표 9의 7.3B</h3>
+<ul>
+<li>표 7의 ΔEnc/Dec(%) × 크기로 역산한 U-Net 파라미터: 0.17B(0.16B 행), 0.264B, 0.270B, 0.270B, 0.266B(7B 행). §4.1의 &quot;모든 구성에서 0.27B&quot;는 0.37B 이상에서만 맞고 0.16B 행은 0.27B라면 166%여야 하는데 표는 106.1%입니다. 가장 작은 행에서 U-Net이 작았을 가능성(트랜스포머 폭 768과의 연결층 크기 차이)이 있으나 논문에 설명이 없습니다.</li>
+<li>표 9의 &quot;Transfusion (Ours) 7.3B&quot;는 6.74B + 0.27B = 7.01B와 <strong>약 0.29B</strong> 다릅니다. 표 7은 같은 7B U-Net을 3.8% 증가로 적고 있어서 표 9의 7.3B 출처(예: 임베딩 이중 계산)는 논문으로 확인되지 않습니다. 영향은 파라미터 비교(표 9의 &quot;Model Params&quot; 열)뿐이고 학습 FLOPs는 6N·D에서 약 4% 변합니다.</li>
+</ul>
+<h3>2.3 같은 FLOPs에서 본 이미지 수 (각주 13)</h3>
+<p>토큰 비율 1:1에서 0.5T 중 이미지 쪽 0.25T(캡션 토큰 무시):</p>
+<table>
+<thead>
+<tr>
+<th>이미지 표현</th>
+<th>이미지당 위치</th>
+<th>본 이미지 수</th>
+<th>380M 이미지에 대한 에폭</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chameleon VQ(8×8 픽셀당 토큰 1)</td>
+<td>1,024</td>
+<td>0.244B</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>Transfusion 1×1 잠재 패치(표 6 &quot;None&quot;)</td>
+<td>1,024</td>
+<td>0.244B</td>
+<td>0.64</td>
+</tr>
+<tr>
+<td>Transfusion 2×2(본 비교)</td>
+<td>256</td>
+<td><strong>0.977B</strong></td>
+<td>2.6</td>
+</tr>
+<tr>
+<td>Transfusion 4×4</td>
+<td>64</td>
+<td>3.9B</td>
+<td>10.3</td>
+</tr>
+<tr>
+<td>Transfusion 8×8</td>
+<td>16</td>
+<td>15.6B</td>
+<td><strong>41.1</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본 비교(§4.2)에서 <strong>Transfusion은 같은 FLOPs로 약 4.0배 많은 이미지를 학습</strong>합니다(2×2 대 VQ). 그림 5의 이득 일부는 이 효과일 수 있고, 논문의 &quot;데이터를 통제했다&quot;는 표현은 토큰 수·FLOPs 통제이고 이미지 수 통제가 아닙니다. 이미지당 1,024 요소인 Transfusion 1×1(표 6 &quot;None&quot;)과 Chameleon의 비교는 이 논문에 없습니다. 이 분리가 가장 필요한 빠진 실험입니다.</li>
+<li><strong>표 6의 패치 크기 절제도 같은 이유로 혼재됩니다:</strong> 8×8은 380M 이미지를 41번 도는 셈이어서(과적합 가능) &quot;U-Net이 큰 패치를 견딘다&quot;는 결과(표 6)에는 &quot;더 많은 이미지·노이즈를 봤다&quot;가 섞여 있습니다. 논문도 &quot;더 많은 이미지와 확산 노이즈를 봤기 때문일 수 있다&quot;고 적습니다(§4.3.2).</li>
+<li>§4.4: 692M × 5 에폭 × 256 패치 = 0.886T, 본문 &quot;3.5B 쌍 × 256&quot; = 0.896T로 이미지 쪽 약 1T와 맞습니다(캡션 토큰 제외).</li>
+</ul>
+<h3>2.4 학습 FLOPs 동등과 서비스 비용</h3>
+<p>이미지 한 장 생성 FLOPs(7B, KV 캐시 가정, 어텐션 제곱항 제외, <code>2N</code>/토큰): Transfusion은 250 스텝 × 256 패치 = 64,000 위치를 계산하고 Chameleon은 1,024 토큰을 계산합니다. 비율 <strong>62.5배</strong>(CFG는 양쪽에 2배라 상쇄). 논문 서두의 &quot;서빙 비용을 최대 64× 줄일 수 있다&quot;는 1×1(1,024 패치)에서 8×8(16 패치)로 줄인 Transfusion 안의 비율(1024/16)이고 Chameleon 대비가 아닙니다. 따라서 §4.2의 &quot;34× 적은 계산&quot;은 학습 FLOPs의 이야기입니다.</p>
+<h2>3. 동등 FLOP 비율(표 3, 그림 5) 재적합 (<code>figure_extract.py</code>, <code>scaling_refit.py</code> → <code>scaling_results.json</code>)</h2>
+<h3>3.1 방법</h3>
+<ul>
+<li><strong>점 읽기:</strong> 논문 PDF의 그림 5는 벡터 도형입니다. 빨강(Transfusion)·파랑(Chameleon) 점의 중심을 눈금 글자 위치로 보정해 읽었습니다(오차 x 약 0.01 decade, y 약 1%). 검증: 가장 큰 FLOPs의 점이 표 3 값과 1% 안에서 같습니다(C4 7.73 대 7.72, FID 16.87 대 16.8, CIDEr 27.32 대 27.2, CLIP 25.53 대 25.5). 읽은 추세선 기울기가 논문이 그린 선의 기울기와 소수 셋째 자리까지 같아서(예: C4 −0.152, −0.164) 최소제곱 맞춤이 같은 방법임을 확인했습니다.</li>
+<li><strong>점 수:</strong> C4, Wiki, Llama 패널 25 + 25점(크기 5 × 체크포인트 5). CIDEr 60 + 22점(Transfusion이 평가 체크포인트가 더 많음). FID 25 + 20, CLIP 25 + 16점: Chameleon은 §4.2 각주 16의 하한(FID ≤ 100, CLIP ≥ 17, CIDEr ≥ 4)으로 낮은 점이 버려졌습니다.</li>
+<li><strong>비율 정의:</strong> 변형 A = <code>x_T(y_C)/X_{C,7B}</code>, 목표 <code>y_C</code>는 표 3의 Chameleon 7B 실측값, <code>x_T</code>는 Transfusion 맞춤선이 그 값에 도달하는 FLOPs, <code>X_{C,7B}</code>는 Chameleon 7B의 6ND. 변형 B는 목표를 Chameleon 맞춤선의 7B 값으로 둡니다. 논문 표 3은 &quot;Chameleon 7B의 결과를 맞추는 데 필요한 Transfusion FLOPs의 상대량&quot;이라고 쓰므로 A가 해당합니다.</li>
+<li><strong>불확실성:</strong> (1) 점 부트스트랩(25점을 독립으로 가정, 과소 추정), (2) 잔차 부트스트랩, (3) <strong>모델 크기 군집 부트스트랩</strong>(크기 5개를 재표집 단위로, 가장 현실적이나 5개뿐이라 거칠다). 각 4,000회, 시드 0.</li>
+</ul>
+<h3>3.2 결과 (변형 A, 95% 구간)</h3>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>논문 표 3</th>
+<th>재계산 A</th>
+<th>재계산 A(N=7B 명목, 6ND = 2.1e22)</th>
+<th>점 부트</th>
+<th>잔차 부트</th>
+<th>군집 부트</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4 PPL</td>
+<td>0.489</td>
+<td>0.514</td>
+<td>0.494</td>
+<td>[0.44, 0.57]</td>
+<td>[0.41, 0.67]</td>
+<td>[0.38, 0.84]</td>
+</tr>
+<tr>
+<td>Wiki PPL</td>
+<td>0.526</td>
+<td>0.554</td>
+<td>0.533</td>
+<td>[0.47, 0.62]</td>
+<td>[0.46, 0.70]</td>
+<td>[0.41, 0.86]</td>
+</tr>
+<tr>
+<td>Llama 정확도</td>
+<td>0.600</td>
+<td>0.614</td>
+<td>0.591</td>
+<td>[0.51, 0.86]</td>
+<td>[0.46, 0.86]</td>
+<td>[0.53, <strong>5.5</strong>]</td>
+</tr>
+<tr>
+<td>CIDEr</td>
+<td>0.218</td>
+<td>0.223</td>
+<td>0.215</td>
+<td>[0.21, 0.24]</td>
+<td>[0.20, 0.25]</td>
+<td>(점 60개, 군집 미정)</td>
+</tr>
+<tr>
+<td>FID</td>
+<td><strong>0.029</strong></td>
+<td>0.031</td>
+<td>0.030</td>
+<td>[0.020, 0.041]</td>
+<td>[0.023, 0.040]</td>
+<td>[0.003, 0.050]</td>
+</tr>
+<tr>
+<td>CLIP</td>
+<td>0.319</td>
+<td>0.326</td>
+<td>0.314</td>
+<td>[0.25, 0.39]</td>
+<td>[0.26, 0.43]</td>
+<td>[0.21, 0.43]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>재현:</strong> 6개 지표 모두 논문값과 ±0.03 이내입니다. 차이의 대부분은 <code>X_{C,7B}</code>를 6.74B로 쓰느냐 7B로 쓰느냐(5%)로 설명되고, 명목 7B를 쓰면 C4 0.494(논문 0.489), CIDEr 0.215(0.218), FID 0.030(0.029), CLIP 0.314(0.319), Llama 0.591(0.600)로 상대 오차가 ≤ 1.5%입니다(Wiki 0.533 대 0.526, 1.4%). 논문이 7B 명목을 쓴 것으로 보입니다(추정).</li>
+<li><strong>&quot;이미지 생성에서 1/3 미만의 FLOPs&quot;(§1):</strong> FID는 견고합니다(모든 구간 상한 0.05 &lt; 1/3). CLIP은 점 부트와 잔차 부트의 상한이 0.39, 0.43이고 점추정이 0.31–0.33이라 <strong>구간이 1/3을 포함</strong>합니다. 논문 서두는 &quot;FID와 CLIP 둘 다에서 1/3 미만&quot;이라고 쓰는데 CLIP은 이 25점 맞춤에서는 통계적으로 확정되지 않습니다.</li>
+<li><strong>&quot;34×&quot;(FID 0.029):</strong> 점추정 1/32, 점 부트 구간 1/25–1/50, 군집 부트 1/20 이하(하한 0.003 = 1/300)입니다. <strong>&quot;수십 배&quot;는 맞고 정확한 배수는 근거가 약합니다.</strong> 이 값을 인용할 때는 &quot;약 1/30(대략 1/20–1/50, 모델 5개 군집 부트스트랩 포함 시 더 넓음)&quot;으로 써야 합니다.</li>
+<li><strong>텍스트 이득(PPL 약 0.5):</strong> 구간이 모두 1 미만이라 방향은 견고합니다(상한 0.84–0.86). <strong>Llama 정확도</strong>는 점추정 0.61이지만 군집 부트 상한이 5.5로 비율이 1(차이 없음)을 넘어갑니다. 기울기가 거의 같고(0.071 대 0.066) 정확도 차이가 작아서(61.5 대 59.1) 비율이 불안정합니다. 텍스트 PPL의 우위는 견고하나, &quot;텍스트 정확도도 Chameleon보다 효율적&quot;은 군집 불확실성을 고려하면 확정되지 않습니다.</li>
+<li><strong>직접 확인(맞춤 없이):</strong> Transfusion 0.76B 모델의 0.1T 체크포인트(FLOPs 4.7e20)의 FID는 25.6이고 Chameleon 7B(0.5T, 2.0e22)의 29.7보다 낮습니다. 즉 FID 이득의 크기는 맞춤선 없이도 확인되지만, 이 비교는 <strong>이미지 수와 학습률 단계가 다른 점</strong>(위 §2.3, 아래 §3.3)이 섞입니다.</li>
+</ul>
+<p><img src="figures/own_parity_ci.png" alt="own_parity_ci.png" /></p>
+<p class="cap">그래프: 우리가 그린 동등 FLOP 비율의 논문값과 재계산, 세 가지 95% 구간. 군집 부트스트랩은 모델 크기 5개 단위입니다.</p>
+<h3>3.3 외삽과 방법상 주의</h3>
+<ul>
+<li><strong>외삽 여부:</strong> 목표 FLOPs(A: 8e20–1.3e22)가 모두 Transfusion 점의 FLOPs 범위(1e20–2.0e22) 안이라 내삽입니다. Chameleon 7B는 자기 점 범위의 오른쪽 끝입니다. 변형 A는 Chameleon 맞춤선을 쓰지 않으므로 Chameleon의 하한 필터(FID 5점, CLIP 9점 제거)가 A에는 영향이 없습니다(B에는 있음).</li>
+<li><strong>비율은 상수가 아닙니다:</strong> 두 선이 평행하지 않아서 Chameleon FLOPs에 따라 비율이 변합니다(변형 B 기준. FID: 2e20에서 0.009, 2.1e21에서 0.019, 2e22에서 0.041. CLIP 0.29 → 0.50. PPL은 0.42 → 0.65). 논문 서술 &quot;선이 거의 평행&quot;과 달리 <strong>7B(가장 큰 값)에서 비율이 가장 큽니다</strong>(격차가 줄어듦). 선을 그대로 늘리면 FID에서 약 3e26 FLOPs, C4 PPL에서 약 4e24 FLOPs에서 교차합니다(7B 0.5T의 1.4만 배와 200배, 외삽이므로 예측으로 읽지 않음). 반대로 CIDEr(0.29 → 0.22)과 Llama 정확도(0.77 → 0.50)는 규모가 클수록 격차가 커집니다.</li>
+<li><strong>체크포인트는 같은 학습의 중간 시점:</strong> 학습률은 4,000 스텝 워밍업 후 코사인으로 1.5e-5까지 감쇠하며 250k 스텝에 걸쳐 감쇠합니다(§4.1). 0.1–0.4T 체크포인트는 감쇠가 끝나지 않은 상태입니다. 두 방법이 같은 일정이라면 비율에 일차로는 영향이 작지만 Chameleon은 최대 학습률이 1e-4(Transfusion 3e-4)라서 중간 체크포인트의 불이익이 다를 수 있습니다(가설, 검증 못함). &quot;동등 FLOPs의 최적 곡선&quot;과는 다른 곡선입니다.</li>
+<li><strong>적합 품질:</strong> 로그-로그 잔차 SD(Transfusion): PPL 5%, Llama 정확도 3%, CIDEr 12%, FID 14%, CLIP 3.5%. FID의 <code>R^2</code> = 0.83으로 가장 낮고 큰 크기에서 선에서 벗어납니다(FID 맞춤선은 7B에서 13.8인데 실제 점은 16.9로 선보다 나쁜 쪽).</li>
+<li>CIDEr에서 Chameleon의 이상점 두 개(1.6–1.9e21에서 약 4.7)를 빼고 다시 맞추면 비율(B 변형) 0.211로 변화가 작습니다.</li>
+</ul>
+<p><img src="figures/own_fid_refit.png" alt="own_fid_refit.png" /></p>
+<p class="cap">그래프: 우리가 그린 그림 5 FID 패널의 점(PDF 벡터에서 읽음)과 다시 맞춘 선.</p>
+<h2>4. 평가 표본과 절제 차이의 크기 (<code>ablation_check.py</code>, <code>fid_bias_toy.py</code> → <code>ablation_results.json</code>, <code>fid_bias_results.json</code>)</h2>
+<h3>4.1 평가 표본과 단일 실행 여부</h3>
+<table>
+<thead>
+<tr>
+<th>평가</th>
+<th>표본</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4·Wikipedia PPL</td>
+<td>보유 2천만 토큰</td>
+<td>표본 오차는 작음. 학습 실행 간 변동은 별개</td>
+</tr>
+<tr>
+<td>Llama 2 평가 묶음</td>
+<td>0-shot 7과제 평균</td>
+<td>과제 크기는 논문에 없음. 통상 크기(미확인) 합계 약 21,900문항에서 평균 정확도의 이항 SE ≈ 0.41%p, 독립 가정의 차이 SE ≈ 0.58%p(같은 문항이라 짝지은 SE는 더 작음)</td>
+</tr>
+<tr>
+<td>MS-COCO CIDEr</td>
+<td>Karpathy 시험 5k(표 1 &quot;5k&quot;)</td>
+<td>이미지별 점수 없음, 표본 SE 계산 불가</td>
+</tr>
+<tr>
+<td>FID·CLIP</td>
+<td>본 비교 30k, <strong>절제 5k</strong>(각주 11) 프롬프트</td>
+<td>이미지 1장씩. FID는 표본 수에 편향(§4.2)</td>
+</tr>
+<tr>
+<td>GenEval</td>
+<td>대규모 모델만</td>
+<td>프롬프트 수 논문에 없음(보통 553개로 알려짐, 미확인)</td>
+</tr>
+<tr>
+<td>시드·분산</td>
+<td><strong>어느 표에도 없음</strong></td>
+<td>모든 표가 학습 1회. 오차 막대·신뢰구간 없음</td>
+</tr>
+</tbody>
+</table>
+<h3>4.2 FID의 표본 수 편향 (토이)</h3>
+<p>참 FID가 0인 같은 가우시안 두 집합에서 유한 표본 FID는 양수입니다. 기준 30k 고정, 생성 N개: N = 2k, 5k, 10k, 30k에서 FID가 0.37, 0.16, 0.092, 0.046(d=256)로 <strong>5k의 편향은 30k의 약 3.5배</strong>(N^−0.77), 차원 64–256에서 비율이 같습니다(3.51–3.55). 실제 FID는 d=2048의 Inception 특성이고 분포가 가우시안이 아니라서 절대 크기는 모르지만, <strong>표 3·9(30k)과 표 4–8(5k)의 FID는 같은 척도가 아니고</strong> 5k 쪽이 크게 나옵니다. 직접 증거도 있습니다. 표 3의 Transfusion 7B와 표 7의 7B 선형은 같은 모델이고 텍스트 PPL, Llama 정확도, CIDEr 열이 같습니다(7.72/7.7, 61.5/61.5, 27.2/27.2). 그런데 <strong>FID는 16.8 대 18.6(+10.7%), CLIP 25.5 대 25.9</strong>입니다. 차이는 30k 대 5k와 CFG 5 대 3의 합이며 둘을 나눌 수 없습니다.</p>
+<h3>4.3 절제 효과 크기의 판정</h3>
+<p>척도: 그림 5 Transfusion 맞춤선의 ln 잔차 SD(산포): PPL 5%, Llama 정확도 3%, CIDEr 12%, FID 14%, CLIP 3.5%(크기·체크포인트에 따른 흩어짐이라 시드 분산이 아니고 거친 상한 척도). 단위: 효과 ÷ 산포.</p>
+<table>
+<thead>
+<tr>
+<th>절제</th>
+<th>지표</th>
+<th>효과</th>
+<th>산포 단위</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 5 선형: 양방향 대 인과</td>
+<td>FID 61.3 → 20.3</td>
+<td>−67%</td>
+<td>7.7</td>
+<td>견고(표본 변동보다 훨씬 큼)</td>
+</tr>
+<tr>
+<td></td>
+<td>CIDEr 12.7 → 16.0</td>
+<td>+26%</td>
+<td>1.95</td>
+<td>경계</td>
+</tr>
+<tr>
+<td></td>
+<td>CLIP 23.0 → 24.0</td>
+<td>+4.3%</td>
+<td>1.2</td>
+<td>불확실</td>
+</tr>
+<tr>
+<td>표 5 U-Net: 양방향 대 인과</td>
+<td>FID 16.8 → 16.7</td>
+<td>−0.6%</td>
+<td>0.04</td>
+<td>차이 없음</td>
+</tr>
+<tr>
+<td></td>
+<td>CIDEr 23.3 → 25.4</td>
+<td>+9%</td>
+<td>0.7</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td>표 6 U-Net 4×4 대 2×2</td>
+<td>FID 16.7 → 16.0</td>
+<td>−4.2%</td>
+<td>0.3</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td></td>
+<td>CIDEr 25.4 → 29.9</td>
+<td>+17.7%</td>
+<td>1.4</td>
+<td>경계</td>
+</tr>
+<tr>
+<td>표 6 U-Net 8×8 대 2×2</td>
+<td>FID 16.7 → 16.1</td>
+<td>−3.6%</td>
+<td>0.3</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td></td>
+<td>C4 PPL 10.3 → 11.4</td>
+<td>+10.7%</td>
+<td>2.0</td>
+<td>악화(경계)</td>
+</tr>
+<tr>
+<td>표 6 선형 8×8 대 2×2</td>
+<td>FID 20.3 → 43.5</td>
+<td>+114%</td>
+<td>5.3</td>
+<td>견고(악화)</td>
+</tr>
+<tr>
+<td></td>
+<td>CLIP 24.0 → 18.9</td>
+<td>−21%</td>
+<td>6.8</td>
+<td>견고</td>
+</tr>
+<tr>
+<td>표 7 U-Net 대 선형</td>
+<td>CIDEr, 5개 크기</td>
+<td>+147, +90, +59, +47, +24%</td>
+<td>7.6, 5.4, 3.9, 3.3, <strong>1.8</strong></td>
+<td>5/5 방향 일치(부호 검정 양측 p = 0.0625), 7B에서는 1.8 단위로 약해짐</td>
+</tr>
+<tr>
+<td></td>
+<td>FID, 5개 크기</td>
+<td>−50, −16, −18, −14, −14%</td>
+<td>4.8, 1.2, 1.4, 1.1, <strong>1.05</strong></td>
+<td>5/5. 0.16B만 견고하고 나머지는 1 단위 안팎</td>
+</tr>
+<tr>
+<td></td>
+<td>CLIP, 5개 크기</td>
+<td>+20, +11, +6, +6, +2.3%</td>
+<td>5.0, 3.0, 1.6, 1.6, 0.65</td>
+<td>5/5, 7B는 불확실</td>
+</tr>
+<tr>
+<td></td>
+<td>C4 PPL / Llama 정확도</td>
+<td>±1–3%</td>
+<td>0.0–1.1</td>
+<td>구별 안 됨(4/5, 3/5 방향)</td>
+</tr>
+<tr>
+<td>표 8 노이즈 제한</td>
+<td>CIDEr 0.76B 25.4 → 29.4</td>
+<td>+15.7%</td>
+<td>1.2</td>
+<td>경계</td>
+</tr>
+<tr>
+<td></td>
+<td>CIDEr 7B 33.7 → 35.2</td>
+<td>+4.5%</td>
+<td>0.4</td>
+<td>구별 안 됨</td>
+</tr>
+<tr>
+<td></td>
+<td>FID, CLIP</td>
+<td>≤ 2%</td>
+<td>≤ 0.2</td>
+<td>차이 없음(논문도 &quot;1% 미만&quot;)</td>
+</tr>
+<tr>
+<td>표 3 Transfusion 대 Chameleon 7B</td>
+<td>FID</td>
+<td>−43%</td>
+<td>4.0</td>
+<td>견고</td>
+</tr>
+<tr>
+<td></td>
+<td>CIDEr</td>
+<td>+51%</td>
+<td>3.5</td>
+<td>견고</td>
+</tr>
+<tr>
+<td></td>
+<td>C4 PPL / Wiki PPL</td>
+<td>−8.2% / −8.7%</td>
+<td>1.7 / 1.8</td>
+<td>경계(단, §3의 비율 구간은 1 미만)</td>
+</tr>
+<tr>
+<td></td>
+<td>Llama 정확도 / CLIP</td>
+<td>+4.1% / +4.9%</td>
+<td>1.3 / 1.4</td>
+<td>불확실</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Llama 정확도(SE 0.58%p, 독립 가정):</strong> 표 6 선형 8×8의 −4.0%p, 4×4의 −1.9%p는 SE의 7배, 3배라 표본 오차로는 구별되지만 모두 학습 1회입니다. 표 5(양방향 대 인과, +0.3%p)와 표 7 U-Net 대 선형(최대 0.9%p, 대부분 0.4%p)은 SE 안입니다.</li>
+<li><strong>표 7 주장 &quot;U-Net이 있는 작은 모델이 7B 선형보다 낫다&quot;(§4.3.3):</strong> FID는 0.16B 18.8(차이 +0.2), 0.37B 18.1(−0.5), 0.76B 16.7(−1.9), 1.4B 16.6(−2.0)로 7B 선형 18.6보다 낮은 것이 0.37B 이상이지만 0.37B의 −0.5는 구별 안 되고, −1.9, −2.0은 <strong>같은 모델에서 평가 설정만 바꿔서 생긴 차이(1.8)와 같은 크기</strong>입니다. CIDEr는 1.4B U-Net 28.1이 7B 선형 27.2(+3.3%, 0.28 단위)보다 높고 나머지 크기는 낮습니다. 즉 &quot;FID에서 훨씬 작은 모델이 7B 선형을 이긴다&quot;는 0.76B와 1.4B에서만 약하게, &quot;캡션 CIDEr가 1.4B+U-Net이 7B 선형을 넘는다&quot;는 부호만 맞고 크기는 표본 변동 안입니다. U-Net의 귀납 편향 이득 자체는 표 7의 5/5 방향 일치(CIDEr, FID, CLIP)와 0.16–1.4B의 큰 CIDEr 차이가 지지하지만 7B에서는 약합니다.</li>
+<li><strong>표 4:</strong> 괄호 차이는 재계산해서 모두 맞습니다(+0.3/+0.2/−2.0, +0.9/+0.5/−1.8, +0.8/+0.5/−3.0). Chameleon의 C4 PPL 열화가 Transfusion의 5.7배(+1.7 대 +0.3)이고 단일 실행입니다.</li>
+<li><strong>표 9:</strong> COCO FID 6.78은 Parti 7.23, Imagen 7.27, DeepFloyd 6.66과 1 이내이고 서로 다른 평가 프로토콜의 보고값(CFG를 벤치마크마다 조정, §4.1)이라 순위를 정할 수 없습니다. GenEval 0.63 대 DeepFloyd 0.61, SDXL 0.55: 프롬프트 수가 약 553이면 이항 SE ≈ 0.02(미확인 값 사용)이므로 0.63 대 0.61은 구별되지 않고 0.55와의 차이(0.08)가 약 4 SE입니다. 이 문장은 프롬프트 수 확인 전에는 조건부입니다.</li>
+<li><strong>표 간 일관성:</strong> 같은 설정이 나오는 칸은 정확히 일치합니다. 표 5 선형 양방향 = 표 6 선형 2×2 = 표 7 0.76B 선형, 표 5 U-Net 양방향 = 표 6 U-Net 2×2 = 표 7 0.76B U-Net = 표 8 0.76B 제한 없음, 표 7 7B U-Net = 표 8 7B 제한 없음, 표 4의 Transfusion 텍스트 3칸 = 표 5의 선형 텍스트 3칸. 표 5·6의 열 머리 &quot;Acc (↓)&quot;는 오타입니다.</li>
+</ul>
+<p><img src="figures/own_effects.png" alt="own_effects.png" /></p>
+<p class="cap">그래프: 우리가 그린 절제 효과를 그림 5 맞춤선 잔차 SD 단위로 환산. 시드 분산이 아니라 거친 상한 척도입니다.</p>
+<h2>5. 하지 않은 것</h2>
+<ul>
+<li>그림 5의 이미지별·크기별 원자료는 없으므로 점은 PDF 벡터에서 읽은 값이고(오차 y 약 1%), 시드 분산과 신뢰구간을 논문 값으로 다시 만들지 못했습니다. 맞춤의 불확실성은 점이 독립이라는 가정(점 부트), 잔차 모형(잔차 부트), 모델 5개 군집(군집 부트) 세 가지로 상한과 하한을 겹쳐 보였을 뿐입니다.</li>
+<li>FID·CIDEr·CLIP의 표본 SE는 이미지별 점수가 없어 계산하지 않았습니다. FID 편향 토이는 크기 비율 확인용입니다.</li>
+<li>모델 추론·학습, 가중치, 공식 코드는 없습니다. LLM·VLM API는 쓰지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드 없음)</h1>
+<p>Meta의 공식 Transfusion 코드는 공개되지 않았습니다(<code>01</code> §0). 그래서 논문 주장 C1–C14를 (a) 논문 안의 표·식 재계산, (b) PDF 벡터에서 읽은 그림 5 점의 재적합, (c) 작은 토이(<code>03</code> §1)로 검증했습니다. 마지막(§3)에 <strong>비공식</strong> 구현 <code>lucidrains/transfusion-pytorch</code>(MIT, 커밋 <code>a0a0949</code>)를 정적으로 읽어 논문과 다른 점 U1–U8을 적었습니다. 이 구현은 논문 저자가 만든 것이 아니므로 논문 주장의 증거가 아닙니다. 코드 실행·설치는 하지 않았습니다.</p>
+<h2>1. 주장 검증 C1–Cn</h2>
+<p>판정: <strong>확인</strong>(재계산 일치·견고), <strong>조건부</strong>(맞지만 단서 필요), <strong>약함</strong>(근거가 표본 변동 안), <strong>반증 못함·미확인</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>검증 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>인과 + 이미지 블록 안 양방향 마스크(§3, 그림 4)</td>
+<td>확인</td>
+<td>독립 구현 둘이 세 배치에서 같음, 정보 흐름 점검 통과(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td><code>L=L_{LM}+\lambda L_{DDPM}</code>, λ=5(식 4, §4.1)</td>
+<td>조건부</td>
+<td>식은 토이로 구현·확인. λ=5는 &quot;예비 실험&quot;으로만 정당화되고 ε 오차의 합/평균과 이미지별 가중이 서술되지 않아 λ의 의미가 정규화에 묶임(<code>03</code> §1.2). 크기·패치별 재조정 서술 없음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>추론: BOI에서 diffusion으로 전환, EOI를 붙이고 LM으로 복귀(§3)</td>
+<td>확인(토이)</td>
+<td>캡션 뒤 BOI 방출 100%, 전환 뒤 생성 분류 100%(9모델, <code>03</code> §1.3). EOI 학습 여부는 논문에 서술 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>동등 FLOPs(6ND)에서 모든 평가가 Chameleon보다 스케일링이 낫다(§4.2, 그림 5)</td>
+<td>조건부</td>
+<td>그림 5 점 재적합이 논문 선과 기울기가 같고 방향은 6개 지표 모두 확인. 그러나 FLOPs 동등에서 이미지 수가 약 4배 다르고(<code>03</code> §2.3), 25점은 모델 5개 군집이며, Llama 정확도·CLIP은 군집 부트스트랩에서 불확정(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>이미지 생성에서 FID 기준 1/34 FLOPs(§4.2, 표 3 FID 0.029)</td>
+<td>조건부</td>
+<td>재계산 0.031(명목 7B로 0.030). 구간 <a href="%EC%A0%90">0.020, 0.041</a>, <a href="%EA%B5%B0%EC%A7%91">0.003, 0.050</a>. &quot;수십 배&quot;는 확인, 정확한 배수는 근거가 약함. 학습 FLOPs 기준이고 생성 FLOPs는 Transfusion이 약 62.5배 많음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>이미지 생성 CLIP에서 1/3 미만(§1)</td>
+<td>약함</td>
+<td>점추정 0.31–0.33, 95% 구간 상한 0.39–0.43이 1/3을 포함</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>텍스트 PPL이 Chameleon의 50–60% FLOPs에서 동등(§1, 표 3)</td>
+<td>확인(PPL) / 약함(정확도)</td>
+<td>C4·Wiki 비율 0.51–0.55, 모든 구간이 1 미만. Llama 정확도는 0.61이지만 군집 구간 상한 5.5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Transfusion이 텍스트 열화가 적다(표 4)</td>
+<td>조건부</td>
+<td>괄호 차이 산술 일치. 단일 실행, Chameleon의 안정성 수정(QK-norm 등)이 원인의 절반(+0.9)이라는 해석은 그 수정 없이 불안정했다는 각주 12에 의존</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>이미지 안 양방향 어텐션이 중요하다(§4.3.1, 표 5)</td>
+<td>확인(선형) / 차이 없음(U-Net)</td>
+<td>선형 FID 61.3 → 20.3(7.7 산포 단위). U-Net에서는 16.8 → 16.7이고 논문이 이유를 U-Net 내부의 양방향성으로 설명. 토이는 이미지 먼저 배치에서 ε-MSE 2.3배 개선으로 방향을 지지(<code>03</code> §1.4)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>패치를 크게 해도 U-Net이면 성능이 유지되어 서빙 비용이 최대 64× 준다(§4.3.2, 표 6)</td>
+<td>조건부</td>
+<td>위치 수 1024/16 = 64는 산술로 맞음. 그러나 같은 토큰 예산에서 큰 패치는 더 많은 이미지를 보고(8×8은 380M을 41번), 64×는 Transfusion 1×1 대비이지 Chameleon 대비가 아님. U-Net 4×4·8×8의 FID 개선(−4%)은 표본 변동 안(<code>03</code> §2.3, §4.3)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>U-Net 이득은 파라미터 증가 이상(§4.3.3, 표 7)</td>
+<td>조건부</td>
+<td>CIDEr·FID·CLIP이 5개 크기에서 5/5 방향 일치(부호 검정 p = 0.0625). 7B에서는 FID −14%(1.05 단위), CIDEr +24%(1.8 단위). &quot;작은 U-Net 모델이 7B 선형보다 낫다&quot;는 FID 0.76B·1.4B(차이 약 2 = 평가 설정 변화 크기), CIDEr는 1.4B(+3.3%)뿐</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>이미지가 캡션 앞일 때 t ≤ 500 제한이 캡션을 개선(§4.3.4, 표 8)</td>
+<td>약함</td>
+<td>0.76B +15.7%(1.2 단위), 7B +4.5%(0.4 단위). 토이는 제한 밖 t의 성능 희생 방향만 재현</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>7B·2T 토큰에서 확산 모델 수준 이미지 + Llama 1 수준 텍스트(§4.4, 표 9)</td>
+<td>조건부</td>
+<td>표 9 수치를 옮겨 일관성 확인. FID 6.78 대 DeepFloyd 6.66·Parti 7.23은 서로 다른 보고 프로토콜(CFG 벤치마크별 조정), GenEval 0.63 대 0.61은 표본 오차 안(프롬프트 수 미확인). 파라미터 &quot;7.3B&quot;는 6.74B + 0.27B = 7.0B와 0.29B 불일치(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>8천 개 편집 예제로 이미지 편집 일반화(§4.5)</td>
+<td>미확인</td>
+<td>정량 지표 없음. EmuEdit 시험의 무작위 예제를 사람이 본 정성 평가</td>
+</tr>
+</tbody>
+</table>
+<p>보조 확인: 표 간 일관성은 모두 일치, 표 5·6 열 머리의 &quot;Acc (↓)&quot;는 오타, VAE 잠재 크기 산술(256 → 32×32 → 2×2 패치 256개, 4×4 64개, 8×8 16개)은 맞습니다. 구현 가능성 판단용 크기(7B 학습 2T 토큰 ≈ 8.4e22 FLOPs, <code>03</code> §2)와 데이터(Shutterstock 380M, 비공개)는 이 맥에서 재현 불가임을 보여 줍니다.</p>
+<h2>2. 이 맥에서 할 수 있는 것과 없는 것</h2>
+<ul>
+<li><strong>한 것:</strong> 마스크·두 손실 토이(CPU, 약 6분), 그림 5 점 재적합과 부트스트랩, 6ND·파라미터·이미지 수 산술, 표 3–8 재계산, FID 편향 토이.</li>
+<li><strong>할 수 있지만 하지 않은 것(제안):</strong> 토이를 MNIST류로 확장해 선형 대 U-Net 인코더와 양방향 대 인과를 이미지 품질로 보기, 비공식 구현의 <code>train_mnist.py</code>를 설치 후 MPS에서 실행(설치 승인 필요, 아래 §3). 이 맥(M4 Pro, 24 GB)에서 0.16B 수준은 메모리상 가능하나 데이터(Shutterstock)가 없고 논문 규모의 비교는 불가.</li>
+<li><strong>할 수 없는 것:</strong> 7B 사전학습, Chameleon 대조군 재현(2T 토큰, 대형 GPU 클러스터), 논문 점수 재현.</li>
+</ul>
+<h2>3. 비공식 구현과의 정적 대조 U1–U8 (<code>repo/transfusion-pytorch/</code>, 비공식)</h2>
+<p><code>lucidrains/transfusion-pytorch</code>(MIT, 별 1,412, 마지막 push 2026-09-04, <code>transfusion_pytorch/transfusion.py</code> 3,702줄)의 README는 &quot;확산을 flow matching으로 대체하겠다&quot;고 밝힙니다. 아래는 논문과 다른 점이고, <strong>이 구현이 논문의 실험 결과를 재현한다는 증거는 없습니다.</strong></p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>비공식 구현</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>U1</td>
+<td>DDPM, ε 예측, 코사인 일정, 학습 1,000 timestep, 추론 250 스텝(§2.2, §4.1)</td>
+<td>flow matching(rectified flow)의 속도 예측, 시간 [0, 1], <code>torchdiffeq.odeint</code>로 샘플링(<code>transfusion.py</code> 33, 2137줄)</td>
+<td>식 3과 식 4의 <code>L_{DDPM}</code>이 아님. 논문이 &quot;미래 과제&quot;로 둔 대체(§3)</td>
+</tr>
+<tr>
+<td>U2</td>
+<td>λ = 5</td>
+<td><code>flow_loss_weight = 1.</code>, <code>text_loss_weight = 1.</code>(1406–1407줄)</td>
+<td>기본값이 다름</td>
+</tr>
+<tr>
+<td>U3</td>
+<td>LM 손실은 토큰별, 확산 손실은 이미지별(§3)</td>
+<td>텍스트 CE와 flow MSE 둘 다 <code>total_tokens</code>로 나눔(3460–3500줄 부근)</td>
+<td>이미지당 길이가 다른 배치에서 상대 가중이 논문과 다를 수 있음</td>
+</tr>
+<tr>
+<td>U4</td>
+<td>이미지가 캡션 앞일 때 노이즈를 <strong>최대 t=500</strong>까지로 제한(표본은 [0, 500])(§4.3.4)</td>
+<td><code>default_modality_length_to_time_fn</code>: 이전에 디코딩된 모달리티의 시간을 <strong>0.5로 고정</strong>(198–215줄, 주석이 &quot;in paper, they fix …&quot;라고 적음)</td>
+<td>논문 서술(&quot;limit the maximum&quot;)과 다름. 구현자의 해석</td>
+</tr>
+<tr>
+<td>U5</td>
+<td>선형 변형: timestep 임베딩을 패치 벡터에 더함(각주 6)</td>
+<td><code>AdaptiveWrapper</code>로 adaLN-Zero식 게이트(<code>to_ada_ln_zero</code>, 736–810줄)</td>
+<td>DiT 쪽 조건 주입. 논문의 선형 변형과 다름</td>
+</tr>
+<tr>
+<td>U6</td>
+<td>마스크: 인과 + 이미지 안 양방향(그림 4)</td>
+<td><code>naive_attn_mask</code>: <code>is_causal | is_modality</code>(519–540줄), <code>is_modality</code>는 같은 모달리티 블록 안의 쌍</td>
+<td><strong>마스크는 논문과 같은 규칙</strong>(<code>03</code> §1.1의 식과 같은 형태). flex attention은 CUDA에서만 사용(1028줄)</td>
+</tr>
+<tr>
+<td>U7</td>
+<td>이미지 BOI/EOI 표지, 캡션 먼저 80%(§4.1)</td>
+<td>시작·종료 토큰 <code>sos_id</code>, <code>eos_id</code>, <code>null_text_id</code>(1525줄), 순서 비율은 사용자 데이터에 의존</td>
+<td>이미지 길이를 <code>modality_default_shape</code>로 정하는 점 등 인터페이스가 다름</td>
+</tr>
+<tr>
+<td>U8</td>
+<td>모달리티는 텍스트와 이미지</td>
+<td>임의 개수의 모달리티, CFG, 속도 일관성 손실·EMA 등 확장(1406–1410줄)</td>
+<td>논문 범위를 넘는 기능. 속도 일관성 손실(<code>velocity_consistency_loss_weight = 0.1</code>)은 논문에 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>정리:</strong> 마스크(U6)는 논문과 같고, 손실의 종류(U1), 가중(U2, U3), 노이즈 제한(U4), 조건 주입(U5)은 모두 다릅니다. 이 구현은 &quot;한 모델에서 텍스트 CE와 연속 모달리티 손실을 함께 학습하고 중간 시점에 diffusion/flow 샘플링으로 전환하는&quot; 구조를 보여 주는 참고로 쓸 수 있으나, 논문 수치의 대조 대상은 아닙니다.</li>
+<li>작업 트리 71 MB(<code>du -sh</code>). <code>.gitignore</code> 대상(<code>repo/</code>)이라 커밋하지 않습니다.</li>
+<li>Meta의 <code>facebookresearch/Mixture-of-Transformers</code>(BSD-3-Clause, <code>repo/Mixture-of-Transformers/</code>, 1 MB)는 MoT 튜토리얼과 모듈 3개(<code>src/</code>)뿐이고 Transfusion 학습·평가 코드가 없습니다. README의 &quot;Transfusion 설정에서 7B MoT가 FLOPs 3분의 1&quot;은 MoT 논문의 주장이며 이 분석에서 검증하지 않았습니다.</li>
+</ul>
+</section></body></html>

@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 없음) |
 | `analysis/01_paper_analysis.md` | 문제, 관찰, 방법, 실험, 한계 |
 | `analysis/02_prior_work.md` | 계보, 후속 문헌, sink와의 연결, GitHub·자료 표 |
 | `analysis/03_analysis.md` | 노름 주장, 표 1·2·3 통계, 그림 8 값, FLOPs 재계산 |

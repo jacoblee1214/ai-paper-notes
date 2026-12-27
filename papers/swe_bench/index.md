@@ -72,7 +72,7 @@ OpenAI의 SWE-bench Verified 주석(2024-08)은 무작위 1,699문항 중 38.3%�
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: SWE-bench (arXiv:2310.06770 v3)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 재계산과 검정](analysis/03_analysis.md)

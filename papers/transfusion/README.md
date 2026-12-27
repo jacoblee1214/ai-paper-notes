@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용, 논문 그림 5와 우리가 그린 그래프 네 장) |
+| `report/report_public.html` | 통합 리포트(게시용, 논문 그림 5와 우리가 그린 그래프 네 장) |
 | `analysis/01_paper_analysis.md` | 방법, 데이터·학습, 실험, 한계 |
 | `analysis/02_prior_work.md` | 계보와 자료 표 |
 | `analysis/03_analysis.md` | 마스크·손실 검산, 6ND·파라미터·이미지 수, 동등 FLOP 비율 재적합, 평가 표본과 절제 효과 크기 |

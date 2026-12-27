@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 두 장 포함) |
 | `analysis/01_paper_analysis.md` | 논문 구조, 방법, 평가 묶음, 실험, 한계 |
 | `analysis/02_prior_work.md` | 계보, 구성 요소의 출처, 공식 저장소 표 |
 | `analysis/03_analysis.md` | 문항 수와 MDE, 설계 축별 검정, p 값 재현 시도, 계산량 검산, 주장 판정 |
