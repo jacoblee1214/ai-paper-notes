@@ -8,7 +8,7 @@
 | 부호 기반 | signSGD·Signum(Bernstein 외 2018, 2019), Lion(Chen 외 2023) | Signum = Lion(β1 = β2). 코드에서 Signum은 `LionW(betas=(β0, β0))`(`04` D6) |
 | Adam의 부호 해석 | Dissecting Adam(Balles & Hennig 2018, 보조정리 1), Kunstner 외 2023(Adam–SGD 격차의 주원인은 잡음이 아니라 부호 갱신), Balles 외 2020 | §2.6의 이론적 배경. 보조정리 1은 항등식이고 우리 검산에서 정확히 일치(`03` §3) |
 | 층별·블록별 적응성 | BAGM(Zheng & Kwok 2019), NovoGrad(Ginsburg 외 2019), Agarwal 외 2020, **Adam-mini**(Zhang 외 2406.16793, 동시기) | Adalayer는 BAGM의 특수형. 저자도 Adam-mini가 Adalayer*와 가깝다고 인정(부록 A). 코드의 QKV 3분할(`04` D2)은 Adam-mini의 분할 방식과 비슷한 방향 |
-| Transformer와 Adam | Why Transformers Need Adam(Zhang 외 2402.16788, 진행 순서 209, 같은 묶음) | 부록 A: Hessian 이질성 논거에 대해 이 논문은 "특히 마지막 층과 LayerNorm"이라는 더 좁은 답을 냄 |
+| Transformer와 Adam | Why Transformers Need Adam(Zhang 외 2402.16788, 진행 순서 209, 같은 묶음) | 부록 A: Hessian 이질성 논거에 대해 이 논문은 "특히 마지막 층과 LayerNorm"이라는 더 좁은 답을 냄. 두 논문을 같은 열로 대조한 표는 [`why_adam_hessian/`](../../why_adam_hessian/analysis/04_code_verification.md)의 "어느 층에 적응성이 필요한가"(209는 LayerNorm·출력 층을 측정에서 뺐고 규모가 약 150M 근처에서만 겹침) |
 | 안정성 측정 | Small-scale proxies(Wortsman 외 2309.14322, `../small_scale_proxies/`) | 설정(150m 학습률 스윕, QK norm·z-loss, 배치 256 x 512, 편향 없음, ε = 1e-15, β2 = 0.95)을 가져옴. "학습률 안정성"은 이 논문의 표현 |
 | 이전 옵티마이저 비교 | Kaddour 외 2024(마스크 LM, 한 크기), Schmidt 외 2021(비전), Sivaprasad 외 2020 | 이 논문은 자기회귀 LM, 네 크기, 조정 포함. 단 시드는 없음 |
 | 2차·전처리 | Shampoo(Gupta 외 2018), Sophia(Liu 외 2024) | Sophia는 부록 G에서 Signum과 비교(ρ = 0이 Signum). 논의에서 "비대각 방법이 필요" |

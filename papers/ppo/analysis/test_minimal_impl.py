@@ -339,6 +339,50 @@ def test_gae_matches_direct_sum_eq11_with_corrected_last_exponent():
     assert torch.allclose(truncated_gae(rew, val, gamma, lam)[t], sum((gamma * lam) ** l * d[t + l] for l in range(T - t)))
 
 
+def test_gae_done_none_and_all_zero_ended_are_identical():
+    rew, val = _traj()
+    assert torch.equal(truncated_gae(rew, val, 0.99, 0.95), truncated_gae(rew, val, 0.99, 0.95, torch.zeros_like(rew)))
+
+
+def test_gae_done_cuts_sum_at_episode_boundary():
+    """ended[t]=1 이면 그 뒤 스텝의 값·보상이 A_t에 들어가지 않고 V(s_{t+1})도 0으로 둔다(구간별 계산과 같음)."""
+    rew, val = _traj(T=12)
+    gamma, lam = 0.99, 0.95
+    ended = torch.zeros_like(rew)
+    ended[3] = 1.0
+    ended[7] = 1.0
+    got = truncated_gae(rew, val, gamma, lam, ended)
+    # 구간 [0..3], [4..7], [8..T-1]을 따로 계산: 끝난 구간은 마지막 부트스트랩 값을 0으로 둔다
+    for lo, hi, terminal in ((0, 3, True), (4, 7, True), (8, len(rew) - 1, False)):
+        v = val[lo:hi + 2].clone()
+        if terminal:
+            v[-1] = 0.0
+        want = truncated_gae(rew[lo:hi + 1], v, gamma, lam)
+        assert torch.allclose(got[lo:hi + 1], want, atol=1e-13)
+
+
+def test_gae_done_matches_runner_rule_transcribed_with_dones_convention():
+    """runner.py의 규칙을 mb_dones(스텝 t의 관측이 새 에피소드의 첫 관측이면 1) 규칙으로 따로 옮긴 것과 대조."""
+    rew, val = _traj(T=12)
+    gamma, lam = 0.99, 0.95
+    T = len(rew)
+    mb_dones = torch.zeros(T, dtype=rew.dtype)
+    mb_dones[4] = 1.0  # 스텝 3 뒤에 끝남
+    mb_dones[8] = 1.0  # 스텝 7 뒤에 끝남
+    last_done = torch.tensor(1.0, dtype=rew.dtype)  # 롤아웃 끝에서 에피소드가 끝남
+    adv = torch.zeros(T, dtype=rew.dtype)
+    last = 0.0
+    for t in reversed(range(T)):
+        if t == T - 1:
+            nextnonterminal, nextvalues = 1.0 - last_done, val[T]
+        else:
+            nextnonterminal, nextvalues = 1.0 - mb_dones[t + 1], val[t + 1]
+        delta = rew[t] + gamma * nextvalues * nextnonterminal - val[t]
+        adv[t] = last = delta + gamma * lam * nextnonterminal * last
+    ended = torch.cat([mb_dones[1:], last_done.reshape(1)])
+    assert torch.allclose(truncated_gae(rew, val, gamma, lam, ended), adv, atol=1e-13)
+
+
 def test_ratio_from_logp_is_exp_difference():
     a, b = torch.tensor([-1.0, -2.0]), torch.tensor([-1.5, -1.0])
     assert torch.allclose(ratio_from_logp(a, b), torch.exp(a - b))

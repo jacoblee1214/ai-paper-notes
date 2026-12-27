@@ -67,4 +67,4 @@ AdamW의 가중치는 감쇠 항을 뺀 갱신 u_t의 지수이동평균입니�
 - [01. 논문 분석: Decoupled Weight Decay Regularization (AdamW, arXiv:1711.05101)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 분석 (AdamW, arXiv:1711.05101)](analysis/02_prior_work.md)
 - [03. 식 검산과 최소 구현 (AdamW, arXiv:1711.05101)](analysis/03_analysis.md)
-- [04. 이후 문헌의 확인·수정·반박 (C1–C11)과 공식 코드 정적 대조 (D1–D10)](analysis/04_claim_verification.md)
+- [04. 이후 문헌의 확인·수정·반박 (C1–C12)과 공식 코드 정적 대조 (D1–D10)](analysis/04_claim_verification.md)

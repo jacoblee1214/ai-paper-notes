@@ -26,7 +26,7 @@
 | 단순 유도 | Spectral Condition (Yang, Simon, Bernstein, arXiv:2310.17813) | 가중치와 갱신의 스펙트럼 노름을 √(fan-out/fan-in)로 스케일하면 특징 학습이 되고 μP가 초등적으로 유도됨 | 초록 | C2 |
 | 경험 검증 | Lingle (arXiv:2404.05728) | Transformer에서 μ전이가 대부분 설정에서 학습률을 거의 최적으로 전이(최대 10B, 190B토큰). 개선이 필요한 설정도 논의 | 초록 | C3 |
 | 매개변수화 대규모 비교 | Everett 외 "Scaling Exponents Across Parameterizations and Optimizers" (ICML 2024, arXiv:2407.05872, 목록 208번) | 정렬 가정을 약화한 이론, 3옵티마이저 x 4매개변수화 수만 모델(26.8B까지). **μP 이외 매개변수화도 전이 가능**, SP용 층별 학습률이 μP보다 낫다고 보고. Adam ε이 올바르게 스케일되지 않으면 기울기 언더플로 → Adam-atan2 | 초록 | C2, C4 |
-| 반대편 설명 | "Weight Decay may matter more than muP for Learning Rate Transfer in Practice" (Kosson 외, ICLR 2026 포스터, arXiv:2510.19093, 207번) | μP 스케일링의 가정(입력과 가중치·갱신의 정렬)은 학습 초반에만 성립하고 그 뒤 폭에 걸쳐 갱신 동역학을 안정시키는 것은 weight decay. μP는 사실상 암묵적 학습률 warmup이라 수정된 warmup으로 대체 가능 | 초록 | C5 |
+| 반대편 설명 | "Weight Decay may matter more than muP for Learning Rate Transfer in Practice" (Kosson 외, ICLR 2026 포스터, arXiv:2510.19093, 207번) | μP 스케일링의 가정(입력과 가중치·갱신의 정렬)은 학습 초반에만 성립하고 그 뒤 폭에 걸쳐 갱신 동역학을 안정시키는 것은 weight decay. μP는 사실상 암묵적 학습률 warmup이라 수정된 warmup으로 대체 가능 | 초록. 본문은 [`wd_lr_transfer/`](../../wd_lr_transfer/)에서 읽음(`04` C3·C4, 조건부 확인) | C5 |
 | 학습률 스케일링의 비선형성 | "On the Nonlinearity of Learning Rate Scaling for LLM Training" (Yang 외, NeurIPS 2026 스포트라이트, arXiv:2606.29158, 267번) | 22M–707M, 5B–100B토큰에서 최적 학습률이 로그 선형에서 위로 휨. 유효 학습률(정규화 가중치 공간의 스텝)로 바꾸면 곡률이 대부분 사라짐 | 초록 | C7 |
 | 단위 스케일링 결합 | u-μP (Blake 외, arXiv:2407.17465) | μP에 Unit Scaling을 결합해 활성·가중치·기울기가 1에서 시작. 기본값이 거의 최적, FP8에서 바로 동작 | 초록 | C8 |
 | weight decay 스케일링 | Wang & Aitchison (arXiv:2405.13698) | AdamW 가중치가 업데이트의 EMA라는 관점. 최적 EMA 시간척도(에폭 단위)가 크기에 상관없이 대략 일정 | 초록 | C5 보조 |

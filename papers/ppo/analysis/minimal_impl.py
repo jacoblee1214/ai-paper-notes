@@ -178,18 +178,28 @@ def nstep_advantage(rewards, values, gamma):
     return out
 
 
-def td_residuals(rewards, values, gamma):
-    """식 (12): δ_t = r_t + γ V(s_{t+1}) − V(s_t)."""
-    return rewards + gamma * values[1:] - values[:-1]
+def td_residuals(rewards, values, gamma, ended=None):
+    """식 (12): δ_t = r_t + γ V(s_{t+1}) − V(s_t).
+
+    ended: 길이 T, ended[t]=1 이면 스텝 t 뒤에서 에피소드가 끝나 V(s_{t+1})을 0으로 둔다(done 처리).
+    공식 계열 runner.py의 nextnonterminal = 1 − ended 와 같다(논문 식에는 없는 구현 세부, `04` D12).
+    """
+    nonterminal = 1.0 if ended is None else 1.0 - ended
+    return rewards + gamma * values[1:] * nonterminal - values[:-1]
 
 
-def truncated_gae(rewards, values, gamma, lam):
-    """식 (11): Â_t = Σ_{l=0}^{T−t−1} (γλ)^l δ_{t+l}. 역방향 재귀로 계산한다."""
-    delta = td_residuals(rewards, values, gamma)
+def truncated_gae(rewards, values, gamma, lam, ended=None):
+    """식 (11): Â_t = Σ_{l=0}^{T−t−1} (γλ)^l δ_{t+l}. 역방향 재귀로 계산한다.
+
+    ended가 있으면 runner.py처럼 δ_t의 부트스트랩과 재귀 항 모두에 nextnonterminal = 1 − ended[t]를 곱해
+    에피소드 경계를 넘는 합을 끊는다.
+    """
+    delta = td_residuals(rewards, values, gamma, ended)
+    nonterminal = torch.ones_like(delta) if ended is None else 1.0 - ended
     adv = torch.zeros_like(delta)
     run = torch.zeros((), dtype=delta.dtype)
     for t in reversed(range(len(delta))):
-        run = delta[t] + gamma * lam * run
+        run = delta[t] + gamma * lam * nonterminal[t] * run
         adv[t] = run
     return adv
 

@@ -1,6 +1,6 @@
 # PPO (arXiv:1707.06347) 분석 노트
 
-Schulman et al.의 Proximal Policy Optimization Algorithms를 구현 모드로 분석한 노트입니다. 클립 목적(식 7), 적응 KL 벌점(식 8), 가치·엔트로피 결합 손실(식 9), 절단 GAE(식 10–12)를 PyTorch로 짜서(CPU, float64, pytest 23개) 기울기와 하한 성질을 확인했습니다. 학습은 하지 않았고(무작위 초기화한 작은 모듈, 고정 텐서, 닫힌 식, 정확한 기댓값 토이, 갱신 최대 10스텝) 환경 실험과 공식 코드 실행도 하지 않았습니다. 논문 원문 PDF와 논문 그림은 넣지 않았습니다(arXiv 라이선스가 CC가 아니라서).
+Schulman et al.의 Proximal Policy Optimization Algorithms를 구현 모드로 분석한 노트입니다. 클립 목적(식 7), 적응 KL 벌점(식 8), 가치·엔트로피 결합 손실(식 9), 절단 GAE(식 10–12)를 PyTorch로 짜서(CPU, float64, pytest 26개) 기울기와 하한 성질을 확인했습니다. 학습은 하지 않았고(무작위 초기화한 작은 모듈, 고정 텐서, 닫힌 식, 정확한 기댓값 토이, 갱신 최대 10스텝) 환경 실험과 공식 코드 실행도 하지 않았습니다. 논문 원문 PDF와 논문 그림은 넣지 않았습니다(arXiv 라이선스가 CC가 아니라서).
 
 ## 결과 요약
 
@@ -15,7 +15,7 @@ Schulman et al.의 Proximal Policy Optimization Algorithms를 구현 모드로 �
 | 경로 | 내용 |
 |---|---|
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보, 식 유도·표 재계산, 이후 문헌 C1-C10과 공식 계열 코드 정적 대조 D1-D12 |
-| `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 23개 |
+| `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 26개 |
 | `analysis/run_checks.py`, `results.json` | 표 재계산, 클립 포화 토이, Adam 10스텝, 적응 β 순환, TRPO 2차 근사 |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 세 장 |
 

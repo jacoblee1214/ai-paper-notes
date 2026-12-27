@@ -52,7 +52,7 @@
 | C10 | 단계당 오버헤드 m³ + n³ + 2m²n + 2mn² | 정사각에서만 맞음. MLP 1.75배, fused qkv 1.44배 과대 | `03` §7.3 |
 | C11 | 모델 크기 표기 = 비임베딩 파라미터 수 | **틀림(표기 오류).** 302M, 571M. "360m", "660m"은 임베딩을 센 총 파라미터에 가까움 | `03` §7.1 |
 | C12 | 조정된 기준선과의 공정 비교 | 2M 360m에서 SOAP 7회 대 기준선 25–37회로 SOAP에 불리하지 않음. 시드 없음, 격자 반 십진단위, SOAP에만 학습 길이별 재탐색 | `03` §8 |
-| C13 | (독립 검증) 조정된 AdamW 대비 속도 향상 크기 | `fantastic_optimizers`(arXiv:2509.02046) 분석의 재계산: Soap 1.2–1.4배(1.2B 약 1.1배), 130M·300M·520M의 1x에서 1.27, 1.22, 1.22배. 이 논문의 1.7–2.0배(반복)보다 작음. 원인 미규명 | 저장소 `fantastic_optimizers/analysis/03_analysis.md` V3 |
+| C13 | (독립 검증) 조정된 AdamW 대비 속도 향상 크기 | `fantastic_optimizers`(arXiv:2509.02046) 분석의 재계산: Soap 1.2–1.4배(1.2B 약 1.1배), 130M·300M·520M의 1x에서 1.27, 1.22, 1.22배. 이 논문의 1.7–2.0배(반복)보다 작음. 원인 미규명. 가설(기준선 조정 폭, 지표 정의, 배치·규모)은 [`fantastic_optimizers/`](../../fantastic_optimizers/analysis/04_code_verification.md) 04 끝절에 있고 검증은 하지 않았음 | 저장소 `fantastic_optimizers/analysis/03_analysis.md` V3 |
 
 ## 이후 문헌 (초록 수준 확인, 본문은 읽지 않음, 2026-12-27 arXiv API. 학회 표기는 Semantic Scholar의 venue 필드이고 공식 목록으로 확인하지 않음)
 

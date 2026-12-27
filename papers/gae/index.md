@@ -86,4 +86,4 @@ cd analysis && python3 run_checks.py && python3 plot_figures.py
 - [01. 논문 분석: High-Dimensional Continuous Control Using Generalized Advantage Estimation (arXiv:1506.02438)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 식 유도 검산과 최소 구현 결과](analysis/03_analysis.md)
-- [04. 이후 문헌의 확인·수정·반박 (C1–C11)과 공개 코드 정적 대조 (D1–D6)](analysis/04_claim_verification.md)
+- [04. 이후 문헌의 확인·수정·반박 (C1–C11)과 공개 코드 정적 대조 (D1–D6), 다른 폴더 구현과의 대조 (E1)](analysis/04_claim_verification.md)
