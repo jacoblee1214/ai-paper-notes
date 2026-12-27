@@ -33,4 +33,4 @@ python3 analysis/wsd_checks.py all && python3 analysis/make_figures.py
 
 ## 출처와 라이선스
 
-논문은 CC BY-SA 4.0입니다. 인용한 외부 값(Chinchilla 표 A9의 모델 구성, 이후 문헌의 초록)은 해당 논문의 내용이며 이후 문헌 판정은 초록 수준입니다. 공식 코드는 MIT입니다.
+논문은 CC BY-SA 4.0입니다. 인용한 외부 값(Chinchilla 표 A9의 모델 구성, 이후 문헌의 표·절)은 해당 논문의 내용이며 이후 문헌은 본문의 해당 절·표를 읽고 확인했습니다. 공식 코드는 MIT입니다.
