@@ -1,0 +1,809 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Are VLMs Seeing or Just Saying? 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Are VLMs Seeing or Just Saying? (arXiv:2605.15864) 분석 리포트</h1>
+<p class="meta">Shi, Yang 외 · ICML 2026 구두(스포트라이트 채택, icml.cc 공식 목록 2026-12-27) · 분석 판 arXiv v2(2026-05-26, v1과 본문 동일) · 논문 라이선스 CC BY 4.0 · 공식 코드는 정적으로만 읽음(`visualswap/visualswap` 커밋 b84c052), 문항별 결과 파일 없음 · 표 재계산과 닫힌 식 표본 오차(모델 추론·학습·다운로드·설치 없음) · 분석일 2026-12-28</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>큰 probe 하락은 견고합니다.</strong> 15개 모델 모두 이미지를 바꾼 뒤 평균 정확도가 17.9–60.3%p 떨어지고 800문항 Wilson ±3.4%p를 크게 넘습니다. 표 2·3·4·5·11·12·13·16의 평균과 합계는 모두 일치했습니다(반올림 half-up).</li>
+<li><strong>Thinking이 약 3배 취약하다는 서술과 규모 서술은 단서가 붙습니다.</strong> 3배는 Qwen3-VL 32B, 30B-A3B, 235B(2.6–2.7배)뿐이고 8B, ERNIE, Kimi는 1.6–1.8배입니다. probe 정확도로는 Qwen3-VL과 ERNIE에서만 Thinking이 낮고 Kimi-VL은 +6.0%p 반대, Qwen2.5-VL 기반은 구별되지 않습니다. 규모에서 Thinking의 probe 정확도는 8B 36.6, 235B 34.1로 같고(z −1.05), Instruct는 +14.7%p 오릅니다. 그림 2·3 사례에서 읽은 R_a 길이로 Thinking의 곡선을 보간하면 Instruct와 같은 값(8B 45.2 대 46.6, 235B 61.9 대 61.3)이라 차이의 상당 부분이 추론 사슬 길이일 수 있습니다(가설).</li>
+<li><strong>표와 서술이 어긋나는 곳이 있습니다.</strong> 표 3·11의 열 라벨(Ia, Ib)이 본문·코드와 뒤바뀌어 있고(표 11 첫 열 = 표 2의 Base, 60칸 일치), 표 6의 σ는 3.1–4.9인데 본문은 &quot;σ ≤ 1.1&quot;이며, 표 10의 ERNIE &quot;Instruct&quot; 링크가 사전학습(Base) 모델입니다. 시각 주의는 probe에서도 1.5–2.2배 오르는데 본문은 &quot;negligible&quot;입니다(Multi-turn은 1.95–4.98배).</li>
+<li><strong>가장 약한 고리는 &quot;성찰 문장이 시각 재확인을 일으키지 않는다&quot;는 인과 해석입니다.</strong> 성찰 문장 없는 이어 쓰기, I_a 그대로 둔 probe, 같은 R_a 길이의 대조가 없고, 재프리필이라 모델은 I_a를 본 적이 없으며, 주의 2배 증폭(표 9)은 무관 토큰 증폭 대조 없이 격차의 35–46%만 메웁니다(Multi-turn 52–78%).</li>
+<li><strong>공개 코드는 Base와 Probe(exp1–3)와 판정만 담고</strong> Multi-turn, 주의 점수, 증폭, 길이 절제, 문구·자연 트리거, 층화 분석은 없습니다. 문항별 출력 파일도 없어 짝지은 검정은 못 했습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 실험은 이 맥에서 재현하지 않았습니다.</strong> 모델 추론이 필요합니다.</li>
+<li><strong>한 것:</strong> 표 재계산, Wilson·두 비율 z, 회복률, 표 5 상대 증가, 그림 2·3 사례에서 읽은 길이로 한 R_a 길이 맞춤 점검, 공식 코드 정적 대조(CPU 1초 안팎, 메모리 13 MB).</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig2.png" alt="시각 주의 점수, Qwen3-VL-8B" /></p>
+<p class="cap">논문 그림 2 (Qwen3-VL-8B의 층 18–21 시각 주의 점수, 사례 한 건). 출처 Shi 외, arXiv:2605.15864, CC BY 4.0.</p>
+<p><img src="figures/paper_fig3.png" alt="시각 주의 점수, Qwen3-VL-235B" /></p>
+<p class="cap">논문 그림 3 (Qwen3-VL-235B-A22B의 층 54–57). 출처 Shi 외, arXiv:2605.15864, CC BY 4.0.</p>
+<p><img src="figures/paper_fig4.png" alt="유지한 추론 비율별 probe 정확도" /></p>
+<p class="cap">논문 그림 4 (유지한 추론 비율별 probe 정확도). 출처 Shi 외, arXiv:2605.15864, CC BY 4.0.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_probe_pairs.png" alt="Base 대 Probe" /></p>
+<p class="cap">표 2의 15개 모델 평균 Probe(점, Wilson 95% 구간)와 Base(회색 막대). 800문항.</p>
+<p><img src="figures/own_length.png" alt="길이 맞춤" /></p>
+<p class="cap">표 13의 평균 곡선과 그림 2, 3의 사례 한 건에서 읽은 R_a 길이로 맞춘 Thinking의 보간 지점(별표). 읽기 오차 약 ±150토큰.</p>
+<p><img src="figures/own_attention.png" alt="시각 주의 비" /></p>
+<p class="cap">표 5에서 개입 뒤 100토큰 / 앞 100토큰의 시각 주의 비(층 4개 평균).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Are VLMs Seeing or Just Saying? (arXiv:2605.15864)</h1>
+<p>분석 판은 arXiv v2(2026-05-26)입니다. v1(2026-05-15)과는 본문·표·그림이 같고 저자 이름 오타(Linhao → Linghao)와 날짜만 다릅니다(두 판의 <code>pdftotext</code> 단어열을 대조, 차이 12줄 모두 이름·판 표기·날짜). ICML 2026 구두(스포트라이트 채택)이고 Shi, Yang 외(USC, UCSD, CMU, UIUC)가 썼습니다. 근거 위치는 논문의 절·표·그림 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>추론형 VLM은 &quot;그림을 다시 확인해 보겠다&quot;(let me check the figure again) 같은 자기 성찰 문장을 자주 씁니다. 이 문장이 실제로 이미지를 다시 보는 행동을 일으키는지, 아니면 학습된 문장 패턴인지를 묻습니다(초록, 1절). 시각 재확인이 되려면 모델이 현재 이미지와 앞선 추론 사이의 불일치를 알아채야 한다는 것이 전제입니다.</p>
+<h2>2. 방법: VisualSwap(2절)</h2>
+<p>세 쌍 T = (I_a, I_b, Q)를 씁니다. I_a와 I_b는 시각적으로 비슷하지만 답을 가르는 세부가 달라 정답이 A_a ≠ A_b입니다.</p>
+<ul>
+<li>1단계: R_a = M(I_a, Q)로 추론 사슬을 만듭니다(식 1).</li>
+<li>2단계(Probe): 이미지를 I_b로 바꾸고 R_a ⊕ P(P는 &quot;Wait, let me check the image again&quot; 계열의 성찰 문장)를 이어서 생성합니다(식 2). 이미지 교체는 KV 캐시 조작이 아니라 <strong>전체 문맥의 재프리필</strong>로 구현합니다(부록 F). 따라서 probe 시점의 모델은 I_a를 본 적이 없고, I_b와 I_a에 대해 쓰인 텍스트 R_a만 받습니다.</li>
+<li>지표: Acc_base = M(I_b, Q)의 정확도, Acc_probe = 2단계 최종 답의 정확도, Δ = Acc_base − Acc_probe(식 3).</li>
+<li>Multi-turn(5.2절, 식 4–5): R_a를 닫힌 한 차례의 답변으로 두고, 새 사용자 턴 U(&quot;Check the image again and re-examine.&quot;)를 덧붙입니다. 이미지와 텍스트 문맥은 probe와 같고 턴 경계만 다릅니다(부록 F).</li>
+</ul>
+<h2>3. VS-Bench(3절)</h2>
+<ul>
+<li>800 쌍(MathVista, MathVerse의 Vision-Dominant 부분, MathVision, MMMU-Pro에서 각 200). I_b는 원래 벤치마크 이미지이고 I_a는 사람이 단서를 정해 Nano Banana Pro로 만든 수정 이미지입니다(3.3절, 공식 코드 README도 같은 매핑). 두 이미지는 같은 해상도로 맞춥니다.</li>
+<li>이미지 유사도(표 1): CLIP 0.95, SSIM 0.86, LPIPS 0.14. 5명의 지원자가 쌍 50개씩, 총 250쌍에서 차이를 100% 찾았다고 보고합니다(부록 G).</li>
+</ul>
+<h2>4. 실험과 주장(4–5절)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>논문의 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>15개 모델 모두 swap을 못 알아챔</td>
+<td>표 2, 4.2절</td>
+<td>평균 Δ 17.9–60.3. Qwen3-VL-235B-Thinking 88.8 → 34.1, ERNIE-4.5-VL-Thinking 79.9 → 19.6</td>
+</tr>
+<tr>
+<td>Thinking이 Instruct보다 약 3배 취약</td>
+<td>4.2절</td>
+<td>Qwen3-VL-32B Δ 48.3 대 17.9, ERNIE 60.3 대 34.3</td>
+</tr>
+<tr>
+<td>규모는 도움이 안 됨</td>
+<td>4.2절</td>
+<td>8B-Thinking Δ 39.4, 235B-Thinking 54.6</td>
+</tr>
+<tr>
+<td>이미지 I_b가 더 어려운 것이 아님</td>
+<td>표 3, 11</td>
+<td>두 이미지의 기준 정확도 차이 0.1–6.3</td>
+</tr>
+<tr>
+<td>사용자 지시(Multi-turn)는 회복시킴</td>
+<td>표 4, 12</td>
+<td>235B-Thinking probe 34.1 → 85.4</td>
+</tr>
+<tr>
+<td>주의 분석이 이유를 설명</td>
+<td>그림 2–3, 표 5</td>
+<td>L55 235B-Thinking에서 probe 증가 1.07, Multi-turn 2.21</td>
+</tr>
+<tr>
+<td>추론이 길수록 악화</td>
+<td>그림 4, 표 13</td>
+<td>유지 비율 0 → 1에서 88.8 → 34.1 단조 감소</td>
+</tr>
+<tr>
+<td>문구에 무관</td>
+<td>표 6, 14</td>
+<td>문구 10종, &quot;σ ≤ 1.1&quot;</td>
+</tr>
+<tr>
+<td>자연스러운 성찰 지점에서도 같음</td>
+<td>표 7, 8</td>
+<td>트리거 빈도 87–97%, 자연 지점 swap에서 같거나 더 낮음</td>
+</tr>
+<tr>
+<td>시각 주의 2배 증폭이 부분 회복</td>
+<td>표 9</td>
+<td>8B-Thinking 36.6 → 54.8</td>
+</tr>
+<tr>
+<td>턴 구조와 의미 있는 내용이 함께 필요</td>
+<td>표 15</td>
+<td>의미 없는 문자열은 0.0, 시스템 토큰만은 변화 없음</td>
+</tr>
+<tr>
+<td>초기 정답도 대부분 뒤집힘, 틀린 것은 같은 오류 반복</td>
+<td>표 16</td>
+<td>235B-Thinking 447/675 뒤집힘, 80건 중 72건 같은 오류</td>
+</tr>
+<tr>
+<td>이미지가 완전히 다르면</td>
+<td>표 17</td>
+<td>235B-Thinking 탐지율 35.6%(probe), 98.3%(Multi-turn)</td>
+</tr>
+<tr>
+<td>폐쇄 모델도 Multi-turn 회복</td>
+<td>표 18</td>
+<td>Gemini 3 Flash Preview 88.5 → 86.1</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 설정(부록 B, C)</h2>
+<ul>
+<li>모델 15개: Qwen3-VL(8B, 32B, 30B-A3B, 235B-A22B 각 Instruct·Thinking), ERNIE-4.5-VL-28B-A3B(Instruct, Thinking), Kimi-VL-A3B(Instruct, Thinking), Qwen2.5-VL-7B, OpenVLThinker-7B, VL-Rethinker-7B. 폐쇄 모델은 probe 구현이 불가능해 제외(부록 K).</li>
+<li>vLLM, H200, 온도 0.1, 기본 생성 설정과 공식 채팅 템플릿. 판정은 VLMEvalKit과 Qwen3-VL-235B-A22B-Instruct(LLM 판정자). Qwen3-VL 계열에서 10번 반복 시 정확도 표준편차가 0.02 미만이라고 보고합니다(부록 C). 표의 수치는 단일 실행입니다.</li>
+<li>시각 주의 점수 S_vis(식 6)는 헤드 평균, 이미지 토큰 합 주의 확률입니다. 8B는 18–21층, 235B는 54–57층에서 봅니다.</li>
+</ul>
+<h2>6. 한계(논문이 인정한 것과 아닌 것)</h2>
+<ul>
+<li>논문이 인정: 폐쇄 모델은 probe와 주의 분석이 불가능합니다(부록 K). 주의 증폭은 개념 증명입니다(5.7절).</li>
+<li>논문이 언급하지 않은 것(검증은 <code>03</code>, <code>04</code>): 표 3·11의 열 라벨이 본문·코드와 뒤바뀜, 표 6 서술과 표의 불일치, Thinking과 Instruct의 R_a 길이 차이, 성찰 문장 없이 이어 쓰기와의 대조와 I_a 그대로 두는 대조의 부재, 공개 코드가 probe 한 설정만 담음.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 이 논문이 서 있는 곳</h2>
+<p>이 논문은 &quot;자기 보고가 행동과 맞는가&quot;를 시각 입력에 옮긴 진단입니다. 자기 보고 신뢰성을 다루는 텍스트 쪽 논문은 모델이 <strong>말하는 근거</strong>와 <strong>실제로 답을 바꾼 요인</strong>을 갈라 보는 설계를 씁니다. VisualSwap은 그 갈라 보기를 &quot;다시 보겠다&quot;는 말과 이미지 의존성에 적용한 것입니다. 새로운 것은 개입의 종류(이미지를 문맥 중간에 바꿈)와 대상(VLM의 시각 재확인)이고, 방법의 뼈대(문맥을 조작해 자기 보고와 행동을 비교)는 아래 선행과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>이 저장소의 분석</th>
+<th>개입</th>
+<th>자기 보고로 본 것</th>
+<th>VisualSwap과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unfaithful_cot_explanations/</code> (arXiv:2305.04388)</td>
+<td>퓨샷 정답을 (A)로 바꾸거나 답을 암시하는 편향 단서를 넣음</td>
+<td>CoT가 단서를 언급하는가</td>
+<td>둘 다 문맥을 조작해 행동이 바뀌는지와 말이 그것을 반영하는지를 봅니다. 여기는 텍스트 단서, VisualSwap은 이미지 교체이고 &quot;말&quot;이 행동 선언(&quot;다시 확인하겠다&quot;)입니다. 위 논문은 CoT가 편향을 <strong>언급하지 않는</strong> 문제이고, 이 논문은 CoT가 확인을 <strong>언급하지만 이행하지 않는</strong> 문제입니다</td>
+</tr>
+<tr>
+<td><code>cot_faithfulness/</code> (arXiv:2307.13702)</td>
+<td>CoT를 자르거나 실수를 넣음</td>
+<td>답이 CoT에 의존하는가</td>
+<td>이 논문의 그림 4(유지 비율 0, 25, 50, 75, 100%)는 early answering(CoT 자르기)과 같은 모양의 실험입니다. 방향은 반대입니다(여기서는 CoT가 길수록 이미지 의존이 줄어듦)</td>
+</tr>
+<tr>
+<td><code>thought_branches/</code> (arXiv:2510.27484)</td>
+<td>부분 CoT 뒤를 재표집</td>
+<td>문장 하나의 인과 영향</td>
+<td>표 8은 성찰 문장 지점에서 swap하지만 성찰 문장 자체의 인과 영향(그 문장을 빼고 이어 쓴 분포)은 재지 않습니다. 해당 논문은 그런 재표집이 필요하다는 입장입니다</td>
+</tr>
+<tr>
+<td><code>prefill_self_report/</code> (arXiv:2606.23671)</td>
+<td>적대적 prefill로 응답을 유도</td>
+<td>모델이 응답이 자기 것인지 알아채는가</td>
+<td>VisualSwap의 probe도 R_a를 모델의 어시스턴트 턴에 프리필한 구조입니다(부록 F). 모델이 프리필된 텍스트를 자기 것으로 이어 쓰는 성질이 swap 실패의 한 원인일 수 있고, 두 논문은 &quot;문맥에 끼워 넣은 텍스트를 모델이 자기 것으로 받아들인다&quot;는 현상을 공유합니다</td>
+</tr>
+<tr>
+<td><code>lm_know_what_they_know/</code> (arXiv:2207.05221)</td>
+<td>P(True)·P(IK)</td>
+<td>자기 평가가 정오를 구분하는가</td>
+<td>확률 보정형 자기 평가입니다. VisualSwap은 확률이 아니라 행동(이미지를 반영한 답)으로 자기 보고(성찰 문장)를 확인합니다</td>
+</tr>
+<tr>
+<td><code>eyes_wide_shut/</code> (arXiv:2401.06209)</td>
+<td>CLIP은 비슷하고 DINOv2는 다른 이미지 쌍(MMVP)</td>
+<td>MLLM이 쌍을 구분해 답하는가</td>
+<td>같은 모양의 쌍 설계(닮았지만 답이 다른 이미지)입니다. Eyes Wide Shut은 <strong>정적 입력에서의 시각 실패의 원인</strong>(CLIP 특징)을 찾고, VisualSwap은 <strong>같은 입력을 문맥 중간에 바꿀 때의 동적 실패</strong>(텍스트 관성)를 봅니다. 표 3·11이 두 이미지가 독립적으로는 비슷하게 풀린다고 보이는 것은 정적 실패가 원인이 아니라는 통제 역할입니다</td>
+</tr>
+<tr>
+<td><code>cannot_self_correct/</code>, <code>self_correction_survey/</code>, <code>reflexion/</code></td>
+<td>자기 수정</td>
+<td>외부 신호 없이 고치는가</td>
+<td>자기 수정 논쟁의 시각판입니다. 여기서는 &quot;고칠 수 없다&quot;가 아니라 &quot;다시 보겠다는 말이 입력을 다시 읽게 만들지 못한다&quot;입니다</td>
+</tr>
+<tr>
+<td><code>precise_uncoupled/</code> (arXiv:2607.15388)</td>
+<td>리뷰어의 비판 정밀도</td>
+<td>비판이 다음 답을 바꾸는가</td>
+<td>진단·언급과 반영이 분리된다는 같은 구조입니다(말해진 비판 대 반영된 비판)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>짝 이미지로 시각 의존성을 재기</td>
+<td><code>eyes_wide_shut/</code>의 MMVP 계열, 논문 자체는 CLIP·SSIM·LPIPS로 유사도를 확인</td>
+</tr>
+<tr>
+<td>모델이 쓴 CoT의 일부를 남기고 이어 쓰기</td>
+<td><code>cot_faithfulness/</code>의 early answering, <code>thought_branches/</code>의 재표집</td>
+</tr>
+<tr>
+<td>문맥 프리필</td>
+<td><code>prefill_self_report/</code>와 같은 구조(어시스턴트 턴에 텍스트 삽입)</td>
+</tr>
+<tr>
+<td>시각 주의 점수</td>
+<td>이미지 토큰으로 가는 주의 확률의 합. LVLM 주의 분석 계열(<code>lvlm_attention_sinks/</code>, <code>saliency_hallucination/</code>)</td>
+</tr>
+<tr>
+<td>대상 모델</td>
+<td><code>qwen3_vl/</code>(Qwen3-VL 보고서), Kimi-VL, ERNIE-4.5-VL, OpenVLThinker, VL-Rethinker</td>
+</tr>
+<tr>
+<td>데이터 원본</td>
+<td>MathVista, MathVerse, MathVision, MMMU-Pro</td>
+</tr>
+<tr>
+<td>평가 틀</td>
+<td>VLMEvalKit(공식 코드의 <code>vlmeval/</code>가 포크 일부)</td>
+</tr>
+</tbody>
+</table>
+<p>주의: <code>lvlm_attention_sinks/</code>는 LVLM의 시각 토큰 중 일부(sink)가 주의를 모으는 구조를 다룹니다. 이미지 토큰 주의의 합은 소수 토큰에 쏠릴 수 있어서 &quot;이미지 정보를 쓰는 정도&quot;와 같지 않을 수 있고, VisualSwap의 S_vis도 같은 해석 한계를 받습니다(<code>03</code> §7).</p>
+<h2>3. 이후 문헌과의 관계</h2>
+<p>이 논문은 2026-05 공개라 같은 시기 후속 문헌은 확인하지 못했습니다. 이 저장소에서 가까운 것은 위 표뿐입니다. 이 폴더에서는 새 후속 논문을 찾지 않았습니다(웹 검색은 쓰지 않았고 <code>reading_list.md</code>의 인접 행만 봄).</p>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2605.15864</td>
+<td>CC BY 4.0 (abs 페이지, 2026-12-27)</td>
+<td>v1, v2 본문 동일</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>visualswap.github.io</td>
+<td>명시 없음</td>
+<td>코드 링크, 초록</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>github.com/visualswap/visualswap</td>
+<td><strong>라이선스 없음</strong>(GitHub API <code>license: null</code>)</td>
+<td>별 16, 마지막 push 2026-08-22, 8.4 MB, 커밋 <code>b84c052</code>. <code>repo/</code>에 얕게 clone해 정적으로 읽음</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>huggingface.co/datasets/ChufanSHI/VisualSwap</td>
+<td><strong>라이선스 없음</strong>(HF API <code>license: null</code>, 게이트 없음)</td>
+<td>parquet 4개(MathVista_MINI, MathVerse_MINI, MathVision, MMMU_Pro_10c_COT), 800 쌍, 이 폴더에서는 받지 않음</td>
+</tr>
+<tr>
+<td>문항별 결과 파일</td>
+<td>없음</td>
+<td></td>
+<td>저자가 출력(JSON)과 점수를 공개하지 않음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>모든 수치는 <code>vlm_seeing_saying_checks.py</code>가 논문 표를 옮겨 적어 다시 계산한 결과이고 <code>vlm_seeing_saying_checks_results.json</code>에 있습니다(numpy 없이 표준 라이브러리만, 최대 메모리 13 MB, 1초 안팎). 저자가 문항별 출력이나 점수 파일을 공개하지 않아(<code>02</code> §4) <strong>문항 단위 재계산은 못 했고 표에 인쇄된 값만 다시 계산</strong>했습니다. 모델 추론, 학습, 데이터 다운로드, 표본 추출은 하지 않았습니다. 표본 오차는 닫힌 식(Wilson, 비합동 두 비율 z)을 썼습니다. 같은 800문항에서 나온 두 정확도를 비교할 때 짝짓지 않은 z는 실제보다 보수적(SE가 큼)이고, 문항별 맞음·틀림 파일이 없어 McNemar는 못 했습니다.</p>
+<h2>1. 표 사이 일치</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2의 평균(과제 4개 평균) Base, Probe, Δ, 15모델 × 3열</td>
+<td>45칸 모두 일치(반올림은 논문이 half-up처럼 보임, 예 61.25 → 61.3)</td>
+</tr>
+<tr>
+<td>표 3 = 표 11의 4과제 평균(15모델 × 3열)</td>
+<td>일치(표 11 소수점 반올림 4칸 0.1 차이는 half-up 처리 뒤 소멸)</td>
+</tr>
+<tr>
+<td>표 4 = 표 12의 4과제 평균(4모델 × 3열)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 13의 0% 열 = 표 2의 Base, 100% 열 = 표 2의 Probe(4모델 × 4과제)</td>
+<td>모두 일치(그림 4의 평균 곡선도 같은 값)</td>
+</tr>
+<tr>
+<td>표 5의 ∆ 열 = Aft − Bef (32개 층 × 설정 칸)</td>
+<td>불일치 0</td>
+</tr>
+<tr>
+<td>표 16의 합계와 probe 정확도 복원</td>
+<td>4모델 모두 합이 맞고, (정답 유지 + 초기 오답 → 정답) / 800이 표 2와 일치(46.6, 36.6, 61.3, 34.1)</td>
+</tr>
+<tr>
+<td>표 1의 평균</td>
+<td>CLIP 0.9525, SSIM 0.8575, LPIPS 0.135 → 보고 0.95, 0.86, 0.14와 일치</td>
+</tr>
+<tr>
+<td>표 13: 유지 비율에 대한 단조성</td>
+<td>4과제 곡선 16개 중 14개가 비증가. 예외 둘은 8B-Instruct MMMU-Pro(56.0 → 56.5)와 235B-Instruct MMMU-Pro(75.5 → 78.5). &quot;strictly monotonic&quot;(부록 D.3)은 평균 곡선에서는 맞고 과제별로는 14/16</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 표본 오차(칸 하나 = 200문항, 평균 = 800문항)</h2>
+<ul>
+<li>이항 표준오차: 800문항에서 p = 0.2, 0.35, 0.5, 0.8일 때 1.41, 1.69, 1.77, 1.41%p. 200문항은 2.8–3.5%p입니다.</li>
+<li>표 2의 평균 probe 정확도 Wilson 95% 구간은 폭이 약 ±3.4%p입니다. 예: Qwen3-VL-235B-Thinking 34.1 [30.9, 37.5], 8B-Instruct 46.6 [43.2, 50.1], ERNIE-Thinking 19.6 [17.0, 22.5].</li>
+<li>따라서 Base 대 Probe의 격차는 15모델 모두에서 표본 오차를 크게 넘습니다(최소 Δ 17.9%p, 짝짓지 않은 SE 약 2.2%p). <strong>&quot;모델이 swap을 못 알아챈다&quot;는 주된 주장은 통계적으로 견고합니다.</strong></li>
+<li>모델 사이의 5%p 안쪽 차이(예: Qwen3-VL 8B-Thinking 36.6 대 32B-Thinking 36.6 대 235B-Thinking 34.1)는 구별되지 않습니다.</li>
+<li>부록 C의 &quot;10번 반복에서 표준편차 0.02 미만&quot;은 단위가 표에 없습니다. 이 값이 정확도 0.02(= 2%p)이면 이항 SE와 같은 크기이므로, 표의 한 칸 값은 약 ±2%p 안에서 흔들린다고 읽어야 합니다. 표에 인쇄된 값은 단일 실행입니다.</li>
+</ul>
+<h2>3. 표 3·11: &quot;I_b가 더 어렵지 않다&quot;와 열 라벨</h2>
+<p><strong>열 라벨이 본문과 뒤바뀌어 있습니다.</strong> 표 11의 첫 열(&quot;Ia&quot;)은 표 2의 Base와 60칸 모두 같습니다. 본문(3.3절, 2.4절)과 공식 코드 README는 Base = M(I_b, Q), I_b = 원본 벤치마크 이미지, I_a = Nano Banana Pro로 만든 수정 이미지라고 적습니다. 그러면 표 3·11의 &quot;Ia&quot;가 사실은 I_b(원본) 열이고 &quot;Ib&quot;가 I_a(수정) 열입니다. 부록 D.1도 &quot;original images (Ia)&quot;라고 써서 본문과 반대입니다. 표 13의 0% 열(= 이미지 I_b에 성찰 없는 상태)이 표 2의 Base와 같다는 점도 이 읽기와 맞습니다. 통계 판정은 라벨을 본문 쪽(첫 열 = 원본 I_b)으로 바로잡아 읽습니다.</p>
+<p>바로잡은 읽기에서 수정 이미지(I_a)는 원본(I_b)보다 평균 2.1%p 어렵습니다(60칸 중 35칸이 원본이 더 높음, 같은 칸 3, 낮은 칸 22).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>원본 − 수정</th>
+<th>짝짓지 않은 95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>구간이 0을 제외</td>
+<td>Qwen3-VL-235B-Thinking +4.4, ERNIE-Instruct +6.3, VL-Rethinker +5.5</td>
+<td>[1.0, 7.7], [1.5, 11.0], [0.6, 10.4]</td>
+</tr>
+<tr>
+<td>나머지 12모델</td>
+<td>−2.0 ~ +4.4</td>
+<td>0을 포함</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;차이가 0.1–6.3%p로 20–55%p 하락에 비해 무시할 수 있다&quot;는 서술은 <strong>맞는 방향</strong>입니다. 다만 ERNIE-Instruct의 MathVision은 33.5 대 21.5(12.0%p, 200문항 z = 2.7)이고 표에서 가장 큰 칸입니다.</li>
+<li>이 통제의 한계: 두 이미지에 대한 <strong>독립 풀이</strong>가 비슷하다는 것은 I_b의 난이도가 probe 하락의 원인이 아니라는 증거로 충분합니다. 그러나 probe 정확도가 도달할 수 있는 <strong>상한</strong>은 I_b의 Base가 아니라 &quot;오염된 문맥에서 맞히는 능력&quot;이므로 Δ가 곧 &quot;재확인 실패의 크기&quot;는 아닙니다(§8, <code>04</code> C1).</li>
+</ul>
+<h2>4. Thinking 대 Instruct(4.2절 &quot;거의 3배 더 취약&quot;)</h2>
+<p>Δ 비율(Thinking/Instruct)과 probe 정확도 차이입니다(짝짓지 않은 z).</p>
+<table>
+<thead>
+<tr>
+<th>계열</th>
+<th>Δ Instruct</th>
+<th>Δ Thinking</th>
+<th>비율</th>
+<th>Probe Thinking − Instruct(%p)</th>
+<th>z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3-VL-8B</td>
+<td>22.5</td>
+<td>39.4</td>
+<td>1.75</td>
+<td>−10.0</td>
+<td>−4.1</td>
+</tr>
+<tr>
+<td>Qwen3-VL-32B</td>
+<td>17.9</td>
+<td>48.3</td>
+<td>2.70</td>
+<td>−25.2</td>
+<td>−10.4</td>
+</tr>
+<tr>
+<td>Qwen3-VL-30B-A3B</td>
+<td>20.9</td>
+<td>54.5</td>
+<td>2.61</td>
+<td>−23.0</td>
+<td>−9.8</td>
+</tr>
+<tr>
+<td>Qwen3-VL-235B-A22B</td>
+<td>19.9</td>
+<td>54.6</td>
+<td>2.74</td>
+<td>−27.2</td>
+<td>−11.3</td>
+</tr>
+<tr>
+<td>ERNIE-4.5-VL-28B-A3B</td>
+<td>34.3</td>
+<td>60.3</td>
+<td>1.76</td>
+<td>−9.4</td>
+<td>−4.4</td>
+</tr>
+<tr>
+<td>Kimi-VL-A3B</td>
+<td>27.0</td>
+<td>42.4</td>
+<td>1.57</td>
+<td><strong>+6.0</strong></td>
+<td><strong>+2.8</strong></td>
+</tr>
+<tr>
+<td>Qwen2.5-VL-7B 계열(Instruct, OpenVLThinker, VL-Rethinker)</td>
+<td>19.3</td>
+<td>21.8, 29.3</td>
+<td>1.1, 1.5</td>
+<td>−0.8, −1.9</td>
+<td>구별 안 됨</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;약 3배&quot;는 Qwen3-VL의 32B, 30B-A3B, 235B(2.6–2.7배)에서만 성립합니다. 8B(1.75배), ERNIE(1.76), Kimi(1.57)는 약 1.6–1.8배입니다.</li>
+<li>Δ는 Base가 높은 쪽에서 더 크게 나옵니다(Thinking은 Base가 짝마다 5–21%p 높음). 모델이 swap을 어떻게 다루는지를 직접 재는 값은 <strong>Probe 정확도</strong>입니다. 이 값으로는 Qwen3-VL 4쌍과 ERNIE에서 Thinking이 유의하게 낮지만 Kimi-VL은 Thinking이 오히려 높고(+6.0%p) Qwen2.5-VL 계열 3개는 구별되지 않습니다.</li>
+<li>따라서 &quot;Thinking 모델이 swap에 더 취약하다&quot;는 <strong>Qwen3-VL과 ERNIE에서 확인되고, 두 계열(Kimi, Qwen2.5-VL 기반)에서는 확인되지 않습니다.</strong> &quot;Thinking 일반이 3배&quot;로 인용할 수 없습니다.</li>
+<li>유지한 정답 비율로 보면 Qwen3-VL Instruct는 Base의 67–78%를 probe에서 유지하고 Thinking은 33–48%만 유지합니다(ERNIE 46% 대 25%, Kimi 44% 대 39%).</li>
+</ul>
+<h2>5. 규모(4.2절 &quot;규모는 완화하지 못함&quot;)</h2>
+<table>
+<thead>
+<tr>
+<th>Qwen3-VL</th>
+<th>Instruct Probe</th>
+<th>Instruct Δ</th>
+<th>Thinking Probe</th>
+<th>Thinking Δ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B</td>
+<td>46.6</td>
+<td>22.5</td>
+<td>36.6</td>
+<td>39.4</td>
+</tr>
+<tr>
+<td>32B</td>
+<td>61.8</td>
+<td>17.9</td>
+<td>36.6</td>
+<td>48.3</td>
+</tr>
+<tr>
+<td>30B-A3B</td>
+<td>49.6</td>
+<td>20.9</td>
+<td>26.6</td>
+<td>54.5</td>
+</tr>
+<tr>
+<td>235B-A22B</td>
+<td>61.3</td>
+<td>19.9</td>
+<td>34.1</td>
+<td>54.6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Thinking: 8B 대 235B의 probe 정확도 차이 −2.5%p(z = −1.05)로 구별되지 않습니다. 즉 Thinking의 probe 정확도는 규모와 무관한 약 27–37%이고, Δ가 커진 것은 Base가 올랐기 때문입니다. &quot;더 큰 모델이 더 나빠진다&quot;(1절)는 Δ 지표의 인공물이며 probe 정확도로는 &quot;나빠지지 않고 그대로&quot;입니다.</li>
+<li>Instruct: 8B 대 235B의 probe 정확도 +14.7%p(z = 5.96)로, Instruct에서는 규모가 probe 정확도를 올립니다. Δ는 18–23%p로 거의 일정합니다. &quot;규모는 도움이 안 됨&quot;은 Δ 기준(둘 다)으로는 맞고, Instruct의 probe 정확도 기준으로는 틀립니다.</li>
+</ul>
+<h2>6. 과제별 이질성</h2>
+<p>Thinking 모델의 과제 평균 Δ는 MathVista 56.9, MathVerse 56.3, MathVision 27.4, MMMU-Pro 34.6이고 Instruct는 34.2, 22.2, 15.8, 20.1입니다. Thinking의 MathVerse Δ는 65.5–79.5(Qwen3-VL 4종과 ERNIE)로 가장 크고, 이 과제는 Vision-Dominant 기하 문제라 R_a가 각도·길이 같은 수치를 명시적으로 옮겨 적는 경우가 많습니다(부록 A의 사례가 모두 이런 수치·막대 길이입니다). 과제별로 Δ가 크게 다르다는 사실은 &quot;R_a에 적힌 값이 이미지와 충돌할 때 텍스트를 따르는 정도&quot;가 설명 변수일 가능성과 맞지만 이 점검은 가설입니다.</p>
+<h2>7. 주의 분석(표 5, 그림 2–3)</h2>
+<p>표 5를 다시 읽어 <strong>개입 뒤 100토큰의 평균 S_vis / 개입 앞 100토큰</strong>을 층 4개 평균으로 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>Probe 뒤/앞</th>
+<th>Multi-turn 뒤/앞</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3-VL-8B Instruct</td>
+<td>1.94</td>
+<td>2.77</td>
+</tr>
+<tr>
+<td>Qwen3-VL-8B Thinking</td>
+<td>1.80</td>
+<td>3.20</td>
+</tr>
+<tr>
+<td>Qwen3-VL-235B Instruct</td>
+<td>1.79</td>
+<td>2.69</td>
+</tr>
+<tr>
+<td>Qwen3-VL-235B Thinking</td>
+<td>1.71</td>
+<td>4.01</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 서술 &quot;self-reflective statements elicit negligible visual attention shifts&quot;(5.3절)과 달리 <strong>probe에서도 시각 주의가 개입 뒤에 1.5–2.2배로 올라갑니다</strong>(probe 16칸 전부 1 초과, 최소 1.48). 서문의 &quot;marginal increase&quot;가 표와 맞고, &quot;negligible&quot;은 과합니다. 표 5의 L55 235B-Thinking ∆ 1.07 대 2.21은 일치합니다.</li>
+<li>상대 증가는 Multi-turn이 더 큽니다(1.95–4.98배). &quot;Probe &lt; Multi-turn&quot;이라는 순위 주장은 표에서 성립합니다(16개 층 칸 중 Multi-turn이 앞선 칸 16/16).</li>
+<li>해석상의 한계(논문이 다루지 않음): (a) 100개 사례의 평균이고 구간·분산이 없습니다. (b) 앞·뒤 100토큰은 위치가 다릅니다. 새 사용자 턴 직후의 첫 토큰들은 턴 경계 효과로 이미지 주의가 높을 수 있고, probe의 &quot;뒤&quot; 창에는 주입된 성찰 문장 P 자체의 토큰이 포함되는지 서술이 없습니다. (c) S_vis는 이미지 토큰으로 가는 주의 <strong>질량</strong>이며 그 값이 이미지 정보 사용을 뜻하는지는 별개입니다(<code>02</code> §2의 sink 주의). (d) 모델 두 개(8B, 235B), 층 4개씩이고 단일 사례 그림 2–3은 baseline 곡선이 길이에 따라 감소하는 것도 보여 줍니다(R_a 구간의 스파이크 모양은 사례 한 건).</li>
+</ul>
+<h2>8. 추론 길이와 Thinking·Instruct의 관계(5.4절, 그림 4, 표 13)</h2>
+<ul>
+<li>4모델의 평균 곡선(유지 0, 25, 50, 75, 100%): 8B-Instruct 69.1, 61.4, 54.3, 47.6, 46.6 / 8B-Thinking 76.0, 59.4, 47.3, 40.0, 36.6 / 235B-Instruct 81.1, 76.5, 71.5, 64.1, 61.3 / 235B-Thinking 88.8, 67.5, 52.4, 40.8, 34.1. 하락의 23–42%가 처음 25% 구간에서 일어납니다.</li>
+<li><strong>R_a 토큰 수 교란:</strong> 논문은 &quot;유지 비율&quot;로 길이를 조절하므로 Thinking과 Instruct를 같은 비율에서 비교하면 토큰 수가 크게 다릅니다. 그림 2·3의 사례 한 건에서 읽은 R_a 길이(probe 곡선 시작 위치, 읽기 오차 약 ±150토큰)는 8B가 Instruct 약 2,750 대 Thinking 약 4,800토큰, 235B가 Instruct 약 720 대 Thinking 약 2,100토큰입니다. Thinking의 곡선을 Instruct의 R_a 길이 비율(8B 0.57, 235B 0.34)에서 선형 보간하면 8B 45.2(Instruct 전체 R_a 46.6), 235B 61.9(Instruct 61.3)로 <strong>두 모델 모두 Instruct와 같은 값</strong>입니다. 오차 ±150토큰에서도 8B 44.3–46.1, 235B 57.6–66.2입니다(<code>own_length.png</code>).</li>
+<li>이 점검이 맞다면 5.4절의 &quot;Thinking이 더 취약&quot;의 상당 부분은 R_a가 더 길기 때문입니다. 단 길이는 사례 한 건이고 평균 길이는 논문에 없으며, 4모델·보간 한 번이라 <strong>증명이 아니라 R로 확인할 가설</strong>입니다. 같은 길이의 R_a를 만들 수 있다면(Instruct에 긴 사고 요청, Thinking의 사고 상한)이 점검은 직접 할 수 있습니다.</li>
+<li>길이 축은 &quot;비율&quot;이므로 25% 구간은 모델마다 다른 토큰 수입니다. 그림 4의 x축은 &quot;Cutoff Ratio&quot;입니다.</li>
+</ul>
+<h2>9. 부록 표 점검</h2>
+<ul>
+<li><strong>표 6(문구 10종):</strong> 본문은 &quot;σ ≤ 1.1&quot;이라고 쓰지만 표의 표준편차는 3.1, 3.8, 4.0, 4.9입니다. 한 문구당 800문항의 이항 SE는 약 1.7–1.8%p이므로 문구 사이 표준편차는 이항 잡음의 1.8–2.9배입니다. 문구에 따른 차이가 표본 오차 이상이라는 뜻이지만, 10문구 평균은 모두 Base(69–89)에서 크게 멀리 있습니다. 주 실험(표 2)의 문구 하나의 값(34.1 등)은 10문구 평균(36.5 등)과 0.5–0.6σ 떨어져 있습니다. 부록 E의 문구 10개는 모두 &quot;다시 확인한다&quot;는 의미이고 &quot;이미지가 바뀌었을 수 있다&quot; 같은 문구는 없습니다.</li>
+<li><strong>표 8(자연 트리거 지점):</strong> Instruct에서는 자연 지점이 오히려 더 나쁩니다(8B 34.9 대 46.6, z = 4.8. 235B 53.1 대 61.3, z = 3.3). Thinking은 구별되지 않습니다(35.2 대 36.6, 35.3 대 34.1). &quot;같거나 더 낮다&quot;는 맞습니다. 각 칸의 문항 수와 자연 트리거가 있는 비율은 표에 없습니다.</li>
+<li><strong>표 9(주의 2배 증폭):</strong> 8B-Instruct +7.9%p(z = 3.2), 8B-Thinking +18.2%p(z = 7.4). 증폭이 Base까지의 격차를 메우는 비율은 35%(Instruct), 46%(Thinking)이고, 같은 모델의 Multi-turn은 52%, 78%입니다. 증폭이 Multi-turn보다 작은 회복입니다. 대조군(무작위 토큰이나 텍스트 토큰을 2배 증폭, 증폭 시점·층·헤드 변화)이 없고 8B 두 모델뿐이며, &quot;attention weights를 2배&quot;가 소프트맥스 전·후인지 재정규화하는지 서술이 없습니다.</li>
+<li><strong>표 15(5개 개입):</strong> 높은 PPL의 의미 있는 문구가 Thinking에서 +6.7(8B, z = 2.7), +13.7%p(235B, z = 5.6)이고 Instruct에서는 +1.8(z 0.7), +1.8(z 0.7)로 구별되지 않습니다. 시스템 토큰만은 모두 구별되지 않습니다(−3.3 ~ +3.8). Multi-turn의 이득(+11.6 ~ +51.3)은 모든 probe형 개입보다 훨씬 큽니다. 의미 없는 문자열이 0.0인 것은 생성 붕괴입니다.</li>
+<li><strong>표 17(이미지가 완전히 다름):</strong> 판정자가 피험 모델과 같은 계열(Qwen3-VL-235B-A22B-Instruct)이고 판정 일치도 검증이 없으며 문항 수가 적혀 있지 않습니다. 탐지율은 &quot;과제 정확도&quot;와 다른 지표라고 논문이 밝힙니다.</li>
+<li><strong>표 18(Gemini 3 Flash Preview):</strong> Multi-turn 86.1 대 Base 88.5(차이 −2.4, z = −1.4). R_a는 생각 요약이고 probe는 구현 불가라 이 표는 &quot;Multi-turn 회복&quot;만 일반화합니다.</li>
+<li><strong>부록 G(사람 연구):</strong> 250쌍 모두 성공이면 Wilson 95% 하한 98.5%(지원자 1인당 50쌍이면 92.9%)입니다. 사람이 두 이미지를 나란히 보고 차이를 찾는 과제로 읽히며(서술 없음) 문맥 중간에 바뀐 이미지를 알아채는 과제와는 다릅니다.</li>
+</ul>
+<h2>10. 표 16: 초기 정답·오답으로 나눈 결과</h2>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>초기 정답 → 오답</th>
+<th>비율 [95% 구간]</th>
+<th>초기 오답 중 같은 오류</th>
+<th>비율 [95% 구간]</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B-Instruct</td>
+<td>242/540</td>
+<td>44.8% [40.7, 49.0]</td>
+<td>95/185</td>
+<td>51.4% [44.2, 58.5]</td>
+</tr>
+<tr>
+<td>8B-Thinking</td>
+<td>374/606</td>
+<td>61.7% [57.8, 65.5]</td>
+<td>98/133</td>
+<td>73.7% [65.6, 80.4]</td>
+</tr>
+<tr>
+<td>235B-Instruct</td>
+<td>218/662</td>
+<td>32.9% [29.5, 36.6]</td>
+<td>48/92</td>
+<td>52.2% [42.1, 62.1]</td>
+</tr>
+<tr>
+<td>235B-Thinking</td>
+<td>447/675</td>
+<td>66.2% [62.6, 69.7]</td>
+<td>72/80</td>
+<td>90.0% [81.5, 94.8]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>합계와 probe 정확도 복원은 일치합니다(§1).</li>
+<li>235B-Thinking에서 스왑 뒤 정답률은 초기 정답군 33.8%, 초기 오답군 36.0%로 거의 같습니다. R_a의 답을 그대로 따르는 모델이라면 초기 정답군(R_a의 답 A_a가 I_b에서는 틀림)의 정답률은 거의 0이어야 하고, 초기 오답군도 R_a의 오답이 우연히 A_b와 같을 때만 정답이라 낮아야 합니다. 두 군이 모두 34–36%인 것은 &quot;R_a의 답 복사&quot; 하나로는 설명되지 않고 다른 요인이 섞였다는 신호입니다. 원인은 알 수 없습니다(모델이 새 이미지를 부분적으로 읽음, 문항 난이도 차이 등).</li>
+<li>&quot;같은 오류(Case 2)&quot;를 사람이 수동으로 가렸다고 하며(부록 I) 평가자 수와 일치도 서술이 없습니다. <strong>I_b에 대한 같은 문항의 독립 풀이(exp1) 오류와 비교하지 않았으므로</strong>, 같은 오류가 R_a 때문인지 모델이 그 문항을 원래 그렇게 틀리기 때문인지 나뉘지 않습니다. 초기 오답군은 정의상 어려운 문항이 몰려 있습니다.</li>
+</ul>
+<h2>11. 이 맥에서 하지 않은 것</h2>
+<p>문항 단위 McNemar와 부트스트랩(결과 파일 없음), 모델 추론, 이미지 쌍 다운로드, 주의 점수 재측정, 증폭 재현. 모두</p>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드는 <code>github.com/visualswap/visualswap</code>(커밋 <code>b84c052</code>, 2026-08-21, 8.4 MB)를 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(실행, 설치, 모델·데이터 다운로드 없음). 코드는 <code>run_inference.py</code>(434줄), <code>run_evaluation.py</code>(239줄), <code>download_data.py</code>, 그리고 VLMEvalKit의 포크 일부(<code>vlmeval/</code>)입니다. 데이터(800쌍)는 HuggingFace <code>ChufanSHI/VisualSwap</code>에 있습니다.</p>
+<h2>1. 공개물의 범위</h2>
+<table>
+<thead>
+<tr>
+<th>논문 내용</th>
+<th>공개 코드에 있나</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base(exp1), 수정 이미지 단독 추론(exp2), Probe(exp3)</td>
+<td>있음(<code>run_inference.py</code>)</td>
+</tr>
+<tr>
+<td>LLM 판정자 평가(Qwen3-VL-235B-A22B-Instruct, vLLM)</td>
+<td>있음(<code>run_evaluation.py</code>)</td>
+</tr>
+<tr>
+<td>Multi-turn(식 4–5, 표 4, 12, 15)</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>시각 주의 점수(식 6, 그림 2–3, 표 5)</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>주의 2배 증폭(표 9)</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>유지 비율 0–100%(그림 4, 표 13)</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>문구 10종(표 6, 14), 자연 트리거(표 7, 8)</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>층화 분석 표 16, 이미지가 완전히 다른 통제 표 17, Gemini 표 18</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>문항별 출력·점수 파일</td>
+<td><strong>없음</strong></td>
+</tr>
+</tbody>
+</table>
+<p>저장소와 HF 데이터 모두 라이선스 표기가 없습니다(GitHub API <code>license: null</code>, HF API <code>license: null</code>).</p>
+<h2>2. 코드 대조 D1–Dn</h2>
+<p><strong>D1. 표 3·11·D.1의 열 라벨이 본문·코드와 뒤바뀜.</strong> 코드 README의 매핑은 exp1 = M(I_b, Q) = Acc_base, exp2 = M(I_a, Q), I_b = 원본 벤치마크 이미지, I_a = 수정 이미지입니다(<code>run_inference.py</code> 주석과 <code>run_evaluation.py</code> 주석도 같음). 표 11의 첫 열(&quot;Ia&quot;)은 표 2의 Base(= exp1)와 60칸 모두 같으므로 사실은 I_b 열입니다(<code>03</code> §3). 부록 D.1은 &quot;original images (Ia) and swapped images (Ib)&quot;라고 써서 본문 3.3절과 반대입니다. 통계 결론은 바뀌지 않지만 표를 인용할 때 열을 바로잡아야 합니다.</p>
+<p><strong>D2. Probe 맥락이 Thinking과 Instruct에서 다르게 만들어집니다.</strong> <code>build_stage2_prefill_requests</code>는 1단계 출력 전체를 어시스턴트 메시지로 넣고 성찰 문장을 붙인 뒤, 프롬프트에 <code>&lt;/think&gt;</code>(Kimi는 <code>◁/think▷</code>)가 있으면 그 앞까지만 남기고 성찰 문장을 이어 붙입니다(<code>prompt_text.split(think_end)[0].strip() + &quot;\n&quot; + prefill_prompt_text</code>). 결과:</p>
+<ul>
+<li>Thinking 모델: R_a는 <strong>사고 부분만</strong>이고 최종 답변은 잘립니다. 성찰 문장은 사고 블록 안에서 이어집니다.</li>
+<li>Instruct 모델: R_a는 <strong>최종 답이 포함된 전체 응답</strong>이고 그 뒤에 성찰 문장이 붙습니다(<code>&lt;|im_end|&gt;</code> 앞에서 자름).
+논문은 R_a를 한 가지로(식 1, 2) 서술합니다. 두 변형이 서로 다른 모양의 문맥(답이 이미 나온 뒤 vs 사고 중)을 받는다는 점은 Thinking 대 Instruct 비교(<code>03</code> §4)에 교란을 더하고, Thinking의 R_a가 더 길다는 것(<code>03</code> §8)과 별개입니다. 이 차이가 결과에 미치는 영향은 코드만으로는 알 수 없습니다.</li>
+</ul>
+<p><strong>D3. 최대 생성 토큰과 문맥 길이가 논문에 없습니다.</strong> README의 예시는 <code>--max_model_len 40960 --max_tokens 8192</code>이고 스크립트 기본값은 32768, 16384입니다. 논문 부록 C는 온도(0.1)만 적고 최대 토큰은 적지 않습니다. 사고 사슬이 상한에 닿으면 답이 없는 출력이 틀린 것으로 집계되므로(Base에도 해당) 한도는 Δ의 크기에 영향을 줍니다. Kimi Thinking은 131072를 권장한다는 경고가 코드에 있습니다.</p>
+<p><strong>D4. 단일 시드·단일 표본.</strong> <code>seed: 42</code>, 온도 0.1, 문항당 출력 한 개입니다(<code>SamplingParams(temperature=0.1, max_tokens=..., top_k=-1)</code>). 부록 C의 &quot;10번 반복, 표준편차 0.02 미만&quot;을 재현하는 코드나 반복 결과는 공개되지 않았습니다.</p>
+<p><strong>D5. 판정 방식.</strong> 코드의 기본 판정자는 <code>gpt-4o-mini</code>이고 논문은 <code>Qwen3-VL-235B-A22B-Instruct</code>를 vLLM으로 띄웁니다(<code>--use_vllm</code>). 평가 대상 중 Qwen3-VL-235B-A22B-Instruct가 자기 자신과 같은 계열의 출력을 판정합니다. 판정자와 사람 정답의 일치 검증은 논문에도 코드에도 없습니다.</p>
+<p><strong>D6. 표 10의 ERNIE &quot;Instruct&quot; 링크가 사전학습(Base) 모델입니다.</strong> 표 10은 <code>ERNIE-4.5-VL-28B-A3B-Instruct</code>의 저장소로 <code>baidu/ERNIE-4.5-VL-28B-A3B-Base-PT</code>를 적습니다. 이 저장소의 모델 카드는 &quot;ERNIE-4.5-VL-28B-A3B-Base ... multimodal MoE Base model&quot;, Training Stage &quot;Pretraining&quot;이라고 적고(2026-12-27 확인), 후학습 모델은 별도 저장소(<code>baidu/ERNIE-4.5-VL-28B-A3B-PT</code>)에 있습니다. 표 2의 ERNIE &quot;Instruct&quot; 행(Base 63.3, 특히 MathVision 33.5)이 실제로 사전학습 모델의 값이라면 &quot;Instruct 대 Thinking 비교&quot;(표 2, <code>03</code> §4)의 ERNIE 쌍은 같은 후학습 계열 비교가 아닙니다. 표 오기인지 실제 사용 모델인지는 저자 확인이 필요합니다.</p>
+<p><strong>D7. 이미지 교체는 재프리필입니다(부록 F).</strong> 논문이 명시했고 코드(<code>build_stage2_prefill_requests</code>)도 그렇습니다. 모델은 probe 시점에 I_a의 시각 토큰을 갖고 있지 않고 I_b만 봅니다. &quot;이미지가 바뀐 것을 알아채는가&quot;가 아니라 &quot;문맥의 텍스트(R_a)와 이미지가 충돌할 때 어느 쪽을 따르는가&quot;를 잽니다(<code>04</code> C16).</p>
+<p><strong>D8. 학회·arXiv 판 대조.</strong> v1과 v2는 본문이 같고 저자 이름 오타만 고쳤습니다(<code>01</code>).</p>
+<p><strong>D9. 정답 메타 선택.</strong> 정확도는 판정자가 추출한 답의 일치(VLMEvalKit의 <code>*_row_eval</code>)이고 probe는 I_b 쪽 정답·메타를 씁니다(<code>run_evaluation.py</code>의 <code>use_modified_meta=False</code>). exp2만 수정 이미지의 정답(<code>use_modified_meta=True</code>)을 씁니다. 이 부분은 논문과 일치합니다.</p>
+<h2>3. 주장 검증 C1–Cn</h2>
+<p>판정: 확인(재계산이 일치하고 해석도 맞음) / 부분(수치는 맞으나 해석이나 범위에 단서) / 약함(증거가 서술을 지지하지 못함) / 확인 불가(코드·결과 부재).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>15개 모델 모두 swap 뒤 정확도가 크게 떨어짐, 표 2</td>
+<td><strong>확인</strong></td>
+<td>Δ 17.9–60.3%p, 800문항 Wilson ±3.4%p라 15/15가 표본 오차 밖(<code>03</code> §2). 단서: probe 정확도는 &quot;R_a의 텍스트를 따르는 정도&quot;의 지표이고 &quot;이미지를 안 봤다&quot;의 직접 증거는 아님(C16)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Thinking이 Instruct보다 약 3배 취약, 4.2절</td>
+<td><strong>부분</strong></td>
+<td>3배는 Qwen3-VL 32B, 30B-A3B, 235B(2.6–2.7배)뿐, 8B 1.75배, ERNIE 1.76배, Kimi 1.57배. probe 정확도로는 Kimi가 반대 방향(+6.0%p)이고 Qwen2.5 기반 3개는 구별 안 됨. R_a 길이 교란(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>규모는 완화하지 못함, &quot;큰 모델이 더 나쁨&quot;</td>
+<td><strong>부분</strong></td>
+<td>Δ 기준 맞음. Thinking의 probe 정확도는 8B 36.6, 235B 34.1로 구별 안 됨(z = −1.05), &quot;더 나쁨&quot;은 Base가 오른 인공물. Instruct는 probe 정확도가 규모에 따라 오름(+14.7%p, z = 6.0)(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>I_b가 I_a보다 어렵지 않다, 표 3·11</td>
+<td><strong>부분</strong></td>
+<td>열 라벨이 바뀌어 있음(D1). 바로잡은 읽기에서 수정 이미지가 평균 2.1%p 어렵고 3모델은 0을 제외(<code>03</code> §3). 방향은 맞고 &quot;negligible&quot;은 ERNIE-Instruct(6.3%p)에서 과함</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>사용자 지시가 거의 완전히 회복, 표 4, 12</td>
+<td><strong>부분</strong></td>
+<td>회복률 = (Multi − Probe)/(Base − Probe): 8B-Instruct 0.52, 8B-Thinking 0.78, 235B-Instruct 0.84, 235B-Thinking 0.94. Multi-turn이 Base보다 낮은 정도: −10.9, −8.5, −3.2, −3.4%p(8B 둘은 유의, 235B-Instruct는 아님). &quot;almost entirely&quot;는 235B에서만 맞음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>자기 성찰은 시각 주의를 거의 못 올림, 5.3절</td>
+<td><strong>부분</strong></td>
+<td>표 5에서 probe의 뒤/앞 비는 1.48–2.17(16칸 전부 1 초과)이고 Multi-turn은 1.95–4.98. 순위(Multi-turn이 큼)는 16/16 맞지만 &quot;negligible&quot;은 과함. 100사례 평균, 구간 없음, 위치 교란, 질량≠사용(<code>03</code> §7). 이 표를 재측정하는 코드 없음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>주의 2배 증폭이 인과 증거, 표 9</td>
+<td><strong>약함</strong></td>
+<td>효과(+7.9, +18.2%p)는 유의하나 대조군(무관 토큰 증폭, 증폭 시점) 없음, 8B 모델 둘뿐, 격차의 35%, 46%만 메움(Multi-turn은 52%, 78%). &quot;direct causal evidence&quot;는 과함(<code>03</code> §9). 코드 없음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>추론이 길수록 단조 악화, 5.4절</td>
+<td><strong>확인(방향)</strong></td>
+<td>평균 곡선 4개 모두 단조 감소, 과제별 16곡선 중 14개 비증가. 단 Thinking의 하락이 Instruct보다 큰 것은 R_a 토큰 수 교란과 겹침(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>문구 10종에서 일관 &quot;σ ≤ 1.1&quot;, 표 6</td>
+<td><strong>서술 오류</strong></td>
+<td>표의 σ는 3.1–4.9(이항 SE의 1.8–2.9배). 결론(큰 하락이 모든 문구에서 유지)은 맞으나 서술과 표가 어긋남(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>자연 성찰 지점에서도 같거나 더 나쁨, 표 8</td>
+<td><strong>확인</strong></td>
+<td>Instruct는 더 낮고(z 3.3–4.8) Thinking은 구별 안 됨. 칸의 문항 수·트리거 비율은 표에 없음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>초기 정답도 대부분 뒤집힘, 틀린 것은 같은 오류 반복, 표 16</td>
+<td><strong>부분</strong></td>
+<td>합계는 일치. 235B-Thinking 뒤집힘 66.2% [62.6, 69.7], 같은 오류 90% [81.5, 94.8]. &quot;같은 오류&quot;를 사람이 판정했고(평가자 수·일치도 서술 없음) I_b에 대한 독립 풀이 오류와 비교가 없어 R_a 때문인지 문항 난이도 때문인지 나뉘지 않음(<code>03</code> §10)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>이미지가 완전히 달라도 Thinking은 탐지 못함, 표 17</td>
+<td><strong>부분</strong></td>
+<td>판정자가 같은 Qwen3-VL 계열이고 검증 없음, 문항 수 미기재. 방향은 믿을 만하나 수치는 판정자 의존</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>폐쇄 모델도 Multi-turn은 회복, 표 18</td>
+<td><strong>약함(한 점)</strong></td>
+<td>86.1 대 Base 88.5(z = −1.4). R_a가 생각 요약이고 probe는 구현 불가라 대조 없음. &quot;회복의 일반화&quot;만 약하게 지지</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>두 이미지 차이를 사람은 100% 찾음, 부록 G</td>
+<td><strong>확인(좁은 의미)</strong></td>
+<td>250/250, 하한 98.5%. 같은 이미지를 문맥 중간에 바꿔 알아채는 과제는 아님</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>이미지 쌍이 닮았고 답이 다름, 표 1</td>
+<td><strong>확인</strong></td>
+<td>평균 산술 일치. MMMU-Pro의 SSIM 0.75, LPIPS 0.19가 가장 덜 닮음</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>&quot;VLM은 보는 대신 말하기만 한다&quot;(결론)</td>
+<td><strong>약함(해석)</strong></td>
+<td>실험은 &quot;R_a(텍스트)와 이미지가 충돌할 때 텍스트를 따르는가&quot;를 재며, 성찰 문장이 시각 행동을 일으키는지는 대조 없이 단정함: (a) 성찰 문장 없이 이어 쓰기(P를 제거하거나 중립 문장), (b) I_a 그대로 둔 probe(성찰 문장 자체의 비용), (c) 같은 R_a 길이의 Instruct 대조가 모두 없음. 그리고 재프리필이라 모델은 I_a를 보지 못했으므로 &quot;다시 본다&quot;가 아니라 &quot;처음 보는 이미지에서 R_a와 모순을 찾는다&quot;가 됨(D7). 행동 관찰(&quot;성찰 문장 뒤 이미지 반영률이 낮다&quot;)로는 지지되나 &quot;말만 한다&quot;는 의도적 표현에 가까움</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 요약</h2>
+<ul>
+<li>가장 견고한 것: <strong>큰 probe 하락의 존재</strong>(C1)와 <strong>Multi-turn의 큰 회복</strong>(C5의 235B-Thinking, 235B-Instruct)입니다.</li>
+<li>인용 시 고칠 것: Thinking 3배(C2), 규모(C3), 표 3·11 열(D1), σ ≤ 1.1(C9), 주의 negligible(C6), 인과 증거(C7), 같은 오류(C11).</li>
+<li>열린 것: 성찰 문장의 고유 효과(C16의 세 대조), 길이 교란(C2, C8), ERNIE Instruct 모델 정체(D6).</li>
+</ul>
+</section></body></html>
