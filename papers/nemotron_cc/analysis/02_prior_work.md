@@ -23,7 +23,7 @@
 |---|---|---|
 | Nemotron-H(arXiv:2504.03624, `../nemotron_h/`) | 15T·20T 사전학습 데이터로 이 데이터셋(Common Crawl 이용 약관)을 사용(§2.2.1, 이 저장소 분석에서 확인) | 이 저장소의 분석(`../nemotron_h/analysis/02_prior_work.md`)을 읽음 |
 | NeMo Curator의 Nemotron-CC 합성 단계 | 논문의 SDG 프롬프트와 후처리를 코드로 공개(아래 3절) | 정적으로 읽음 |
-| Nemotron-CC-v2(HF `nvidia/Nemotron-CC-v2`) | 같은 계열의 후속 데이터. HF 카드 태그가 arXiv:2508.14444를 가리킴 | 카드의 메타데이터만 확인, 본문 미확인 |
+| Nemotron-CC-v2(HF `nvidia/Nemotron-CC-v2`) | 같은 계열의 후속 데이터. HF 카드 태그가 arXiv:2508.14444를 가리킴 | 카드 메타데이터 확인. 가리키는 arXiv:2508.14444(Nemotron Nano 2)의 §2.2–§2.3은 2026-12-27에 본문을 읽음(`04` §3) |
 | `../dclm/`, `../fineweb/` 분석 | 이 논문의 앞선 대조. DCLM-Baseline 3.8T는 풀의 1.6%이고 FineWeb-Edu 유지율은 8.7% | 이 저장소 분석 |
 
 - 이후 문헌의 반박·재현은 이 폴더에서 원문을 읽지 못했습니다. 읽은 범위는 위 표에 적었고, 초록 수준의 주장은 `04`에서 따로 표시합니다.

@@ -49,7 +49,7 @@ Kaplan(2020)·Chinchilla(2022): L(N, D) = A N^-α + B D^-β + E, 계산 최적 �
 | Scaling Laws for Floating Point Quantization Training | 2501.02423 | FP 양자화 대상, 지수·가수 비트, 스케일 입도를 넣은 통합 법칙. 저정밀도 학습에서 임계 데이터 크기가 생기고 이를 넘으면 성능이 나빠짐. 최고 비용 대비 성능 정밀도는 4–8비트 | 임계 데이터 크기와 4–8비트 결론이 비슷한 방향(독립 데이터인지는 미확인) |
 | Scaling Law for Quantization-Aware Training | 2505.14302 | 268개 QAT 실험, 양자화 오차가 모델 크기로 줄고 학습 토큰과 거친 입도로 커짐. 가중치 오차가 토큰에 더 빨리 증가 | 식 2의 D 의존성이 QAT에서도 나타난다는 방향(초록) |
 | Compute-Optimal Quantization-Aware Training | 2509.22935 | 86M–2.2B, 손실 최적 QAT 비율이 총 계산량과 함께 증가, "토큰/매개변수 바이트" 통계로 예측 | 계산 최적 정밀도가 계산량에 무관하다는 P4와 다른 설계(QAT 단계 배분) |
-| Mixed Precision Scaling Laws for Quantized Pretraining | 2610.17637 | 순전파·역전파 혼합 정밀도 법칙. 초록: 기존 정밀도 스케일링 법칙과 달리 최적 정밀도가 계산 예산과 함께 증가한다고 예측하고, 기존 법칙 대비 MSE 최대 11배 낮다고 보고 | P4(계산량과 무관한 7–8비트)와 직접 대립하는 주장(`04` C4). 본문 미확인 |
+| Mixed Precision Scaling Laws for Quantized Pretraining | 2610.17637 | 순전파·역전파 혼합 정밀도 법칙. 초록: 기존 정밀도 스케일링 법칙과 달리 최적 정밀도가 계산 예산과 함께 증가한다고 예측하고, 기존 법칙 대비 MSE 최대 11배 낮다고 보고 | P4(계산량과 무관한 7–8비트)와 대립하는 주장이나 2026-12-27 본문 확인에서 정밀도 정의(MXFP8/NVFP4 블록 비율)와 비용 모형(하드웨어 속도 향상)이 달라 직접 반박은 아님(`04` C16) |
 | Scaling Laws for Precision in High-Dimensional Linear Regression | 2602.19241 | 곱셈형·덧셈형 양자화를 이론으로 분석. 둘 다 덧셈형 오차를 내고 유효 데이터 크기를 줄이며 유효 모델 크기에는 곱셈형은 유지, 덧셈형은 줄임 | N_eff 곱 꼴이 어떤 양자화에서 성립하는지에 대한 이론적 후보(초록) |
 | The case for 4-bit precision: k-bit Inference Scaling Laws | 2212.09720 | 총 비트 기준 제로샷 스케일링, 3–8비트, 19M–176B | 이 논문 이전의 비트-성능 교환(이 논문이 D 축을 추가) |
 | ParetoQ | 2502.02631 | 1–4비트를 통일 비교. 2비트와 3비트 사이에서 학습 전이가 생김 | 3비트 이하에서 식이 바뀔 수 있다는 방향 |
