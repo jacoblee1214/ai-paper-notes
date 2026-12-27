@@ -1,0 +1,1007 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DINOv3 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>DINOv3 (arXiv:2508.10104) 분석 리포트</h1>
+<p class="meta">Siméoni, Vo, Seitzer, Baldassarre, Oquab 외 · JMLR 논문, NeurIPS 2026 저널 트랙 포스터(neurips.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v1(2025-08-13) · 논문 라이선스 arXiv 비독점 배포(그림 게시 불가) · 공식 코드 있음(facebookresearch/dinov3, DINOv3 License, 정적 대조) · 표·식 재계산(모델 추론, 학습, 가중치·데이터 다운로드, 설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>밀집 과제 향상 6.4점(ADE20k, DINOv2 g 대비) 중 5.4점이 Gram 단계에서 옵니다.</strong> 7B에 Gram을 쓰지 않은 기준선은 50.3으로 DINOv2 g(49.5)와 0.8점 차이입니다(그림 9b, 표 3; 평가 설정이 같다는 가정). Gram은 열화 복구(약 53.6)와 고해상도 교사의 추가 +2.1입니다.</li>
+<li><strong>식 2와 공식 코드가 다릅니다.</strong> 식 2는 Frobenius 제곱 합이고 코드는 평균(MSE)이라 P² = 65,536배 차이입니다. 그림 7c의 척도와 <code>w_Gram = 2</code>는 평균 척도를 전제합니다.</li>
+<li><strong>본문 서술 31개 중 3개가 표와 어긋납니다</strong>(Cityscapes 2.5 대 2.7, NAVI −11.6 대 −6.3, CorLoc 5.9 대 5.0). 표 9 대 표 23, 표 15, 표 22에도 복사 오류로 보이는 불일치가 있습니다.</li>
+<li><strong>증류 ViT-L은 7B에 지표에 따라 다르게 근접합니다.</strong> ADE20k −1.0, IN-ReAL −0.2, ObjectNet −4.2, NYU 14% 열위, Oxford-H와 SPair는 L이 앞섭니다.</li>
+<li><strong>모든 결과가 단일 실행이고 구간이 없습니다.</strong> 검출·분할 SOTA는 +0.1–0.6이고 IN1k val 선형은 평가 분할로 하이퍼파라미터를 고릅니다. 비용 산술(매개변수 6716.1M, 토큰 3.703M, 탄소 18.2 t)은 맞습니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문 수치는 이 맥에서 재현하지 않았습니다.</strong> 가중치가 신청 양식을 거쳐야 하고 7B 추론과 평가 데이터셋이 필요합니다.</li>
+<li><strong>한 것:</strong> 매개변수·FLOPs·학습 비용 산술, Gram 식 검산(척도, 직교 불변성, 기울기), 표 재계산과 일관성 점검, 이항 표본 오차, 공식 코드 정적 대조(CPU 1초 안팎, 메모리 15 MB).</li>
+</ul>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_ade_decomp.png" alt="ADE20k 향상 분해" /></p>
+<p class="cap">ADE20k 향상 6.4점의 분해. 값은 표 3과 그림 9b에서 옮겼습니다.</p>
+<p><img src="figures/own_gram_read.png" alt="열화와 복구" /></p>
+<p class="cap">그림 5, 8b에서 읽은 값(읽기 오차 약 ±0.5, 그림에서 읽은 값).</p>
+<p><img src="figures/own_teacher_gap.png" alt="증류 L과 교사" /></p>
+<p class="cap">증류 ViT-L과 7B 교사의 차이(표 14 대 표 3, 4, 5, 7, 9).</p>
+</section>
+<section class="chapter"><h1>01. DINOv3 논문 분석</h1>
+<p><em>DINOv3</em> (Siméoni, Vo, Seitzer, Baldassarre, Oquab 외 25명, Meta AI Research, WRI, Inria). 기술 보고서 형식의 arXiv 논문입니다. 분석 판은 arXiv v1(2025-08-13)이고 유일한 판입니다(arXiv API로 확인). 67쪽이며 본문 37쪽, 부록 A–D가 있습니다. 학회 표기는 README에 적었습니다.</p>
+<h2>0. 한 문단 요약</h2>
+<p>DINOv2 알고리즘(DINO 전역 손실, iBOT 패치 손실, KoLeo, Sinkhorn-Knopp)을 6.7B 매개변수 ViT와 17억 장 정제 데이터로 1M 스텝, 상수 학습률로 키웁니다. 키우면 분류는 계속 오르는데 밀집 과제(분할)는 약 200k 스텝 이후 떨어지는 문제가 생깁니다(그림 5). 이를 초기 교사 체크포인트의 패치 간 유사도 행렬(Gram 행렬)을 맞추게 하는 <strong>Gram anchoring</strong>으로 고칩니다(식 2–3). 이어서 고해상도 적응(10k 스텝), 7B에서 작은 모델로 증류(ViT-S부터 H+, ConvNeXt), 텍스트 정렬(dino.txt)을 하고, 동결 백본으로 분할·깊이·추적·대응점·검색·분류를 평가합니다. 위성 영상으로 같은 레시피를 다시 돌린 모델도 있습니다.</p>
+<h2>1. 문제 설정</h2>
+<table>
+<thead>
+<tr>
+<th>문제</th>
+<th>논문의 서술</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>무엇으로 학습할지</td>
+<td>무라벨 이미지에서 쓸 만한 데이터를 고르는 법이 불분명</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>학습 길이</td>
+<td>코사인 일정은 최적화 길이를 미리 알아야 함</td>
+<td>§1, §3.2</td>
+</tr>
+<tr>
+<td>긴 학습에서 밀집 특징 열화</td>
+<td>ViT-L(300M)보다 큰 모델의 긴 학습에서 패치 특징 품질이 떨어짐</td>
+<td>§1, §4.1, 그림 5–6</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 방법</h2>
+<h3>2.1 데이터(§3.1, 표 1)</h3>
+<ul>
+<li>약 17B장 인스타그램 공개 게시물 풀에서 세 부분을 만듭니다. (1) DINOv2 임베딩의 계층적 k-means(5단계, 클러스터 수 200M, 8M, 800k, 100k, 25k)와 균형 샘플링으로 얻은 <strong>LVD-1689M</strong>(16.89억 장). (2) 시드 데이터셋과 비슷한 이미지를 찾는 검색 기반 큐레이션. (3) ImageNet-1k, ImageNet-22k, Mapillary SLS 원본.</li>
+<li>배치 구성은 매 스텝 ImageNet-1k 단독의 동질 배치(전체의 10%)나 나머지 전부를 섞은 이질 배치입니다.</li>
+<li>표 1(200k 스텝 단축 학습): 원본, 클러스터링, 검색, 혼합의 5개 평가에서 혼합이 5개 모두 1위입니다(차이 0.4–1.0).</li>
+<li>이름이 겹칩니다. §3.1은 LVD-1689M을 첫 번째 부분의 이름으로 쓰는데 표 1은 혼합 전체를 &quot;LVD-1689M (ours)&quot;로 부르고, §8.2도 웹 모델의 데이터를 LVD-1689M이라 부릅니다.</li>
+</ul>
+<h3>2.2 모델과 학습(§3.2, 표 2, 부록 C)</h3>
+<ul>
+<li>ViT-7B/16: 임베딩 4096, 40 블록, 헤드 32(헤드 차원 128), SwiGLU FFN 은닉 8192, register 4개, 축 RoPE. 패치 16이라 256 해상도에서 DINOv2(224, 패치 14)와 같은 256 토큰입니다.</li>
+<li>RoPE-box jittering: 좌표 상자 [−1, 1]을 [−s, s](s ∈ [0.5, 2])로 무작위 확대·축소합니다.</li>
+<li>손실 (식 1): <code>L_Pre = L_DINO + L_iBOT + 0.1 · L_DKoleo</code>. DINO·iBOT의 중심화는 Sinkhorn-Knopp으로 바꿨고, 전역·지역 크롭에 전용 layer norm을 둡니다(ImageNet kNN +0.2, ADE20k +1 mIoU, NYUv2 RMSE −0.02라고 서술하며 표는 없습니다).</li>
+<li>최적화: AdamW, 배치 4096(GPU 256장), 전역 크롭 2개(256)와 지역 크롭 8개(112), 배치당 3.7M 토큰. 학습률 0.0004, 가중치 감쇠 0.04, 교사 EMA 0.999 모두 <strong>상수</strong>(학습률 워밍업 100k, 층별 감쇠 0.98, drop path 0.4). 1M 스텝, bfloat16과 FP8 행렬곱.</li>
+</ul>
+<h3>2.3 Gram anchoring(§4)</h3>
+<ul>
+<li>
+<p>관찰: 선형 분류(IN1k)는 1M까지 오르는데 VOC 분할은 약 200k 이후 내려갑니다. ViT-7B는 85.5 근방에서 82 근방(그림에서 읽음)으로 떨어지며 초기 값 밑입니다(그림 5b, 5c). CLS와 패치 출력의 코사인 유사도가 학습 중 올라 패치 지역성이 약해집니다(그림 5a, 6). register로 고노름 패치는 이미 해결되어 있으므로 다른 현상이라고 합니다(§4.1).</p>
+</li>
+<li>
+<p>정의: P개 패치, 차원 d, L2 정규화한 학생·Gram 교사 특징 <code>X_S, X_G ∈ R^{P×d}</code>에 대해</p>
+<p><code>L_Gram = ‖X_S X_S^T − X_G X_G^T‖_F²</code> (식 2).</p>
+<p>전역 크롭에만 적용합니다. Gram 교사는 초기(예: 200k) 교사 체크포인트이고 1M 스텝 이후에 켭니다. 10k 스텝마다 교사를 현재 EMA 교사로 갱신합니다(최대 3회, 부록 C).</p>
+</li>
+<li>
+<p>정련 단계 (식 3): <code>L_Ref = w_D L_DINO + L_iBOT + w_DK L_DKoleo + w_Gram L_Gram</code>, <code>w_Gram = 2</code>(부록 C). <code>w_D</code>, <code>w_DK</code> 값은 논문에 없습니다.</p>
+</li>
+<li>
+<p>고해상도 Gram 교사(§4.3): 교사에 2배 해상도 입력을 넣고 출력 특징 지도를 bicubic으로 2배 줄여 학생 크기에 맞춥니다. 이 특징의 Gram 행렬이 <code>X_G</code>를 대신합니다(<code>L_HRef</code>).</p>
+</li>
+<li>
+<p>효과(그림 9b, 7B): 기준선(Gram 없음) ADE20k 50.3, NYU RMSE 0.307, IN1k 88.2. Gram(200k 교사, ×1) 53.6, 0.285, 88.0. Gram(200k, ×2) 55.7, 0.281, 88.0. 100k 교사 55.7(0.284), 1M 교사 54.9(0.290).</p>
+</li>
+</ul>
+<h3>2.4 사후 단계(§5)</h3>
+<ul>
+<li>고해상도 적응(§5.1): 전역 {512, 768}, 지역 {112, 168, 224, 336} 혼합 해상도로 10k 스텝, Gram anchoring 유지(7B가 Gram 교사). 없으면 밀집 성능이 크게 떨어진다고 합니다.</li>
+<li>다중 학생 증류(§5.2): 교사 7B 고정(EMA 아님), 같은 목적 함수, Gram 없음. 교사 추론을 학생들이 공유하고 학생별 GPU 수를 조절해 스텝 시간을 맞춥니다(그림 12). 1M 스텝 + 250k 스텝 코사인 냉각. ViT-S(21M), S+(29M), B(86M), L(0.3B), H+(0.84B)와 ConvNeXt T/S/B/L.</li>
+<li>텍스트 정렬(§5.3): dino.txt 방식. 비전은 동결하고 위에 변환기 층 2개를 얹고 텍스트 인코더를 대조 학습합니다. 평균 풀링한 패치 임베딩을 CLS와 이어 붙입니다.</li>
+</ul>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>동결 백본 밀집 선형 프로브 최고</td>
+<td>표 3</td>
+<td>ADE20k 55.9(DINOv2 g 49.5), Cityscapes 81.1, VOC 86.6, NYUv2 RMSE 0.309, KITTI 2.346</td>
+</tr>
+<tr>
+<td>3D 대응점</td>
+<td>표 4</td>
+<td>NAVI 64.4, SPair 58.7</td>
+</tr>
+<tr>
+<td>비지도 객체 발견</td>
+<td>그림 14</td>
+<td>VOC07 CorLoc 66.1(DINOv2 55.6, DINO B/16 60.1)</td>
+</tr>
+<tr>
+<td>영상 분할 추적</td>
+<td>표 5</td>
+<td>DAVIS-L 83.3(DINOv2 76.6)</td>
+</tr>
+<tr>
+<td>영상 분류</td>
+<td>표 6</td>
+<td>SSv2 70.1 (V-JEPA 2 73.8), K400 87.8</td>
+</tr>
+<tr>
+<td>전역 표현</td>
+<td>표 7–9</td>
+<td>IN1k 선형 88.4, ObjectNet 79.0, iNat21 89.8, Met GAP 55.4</td>
+</tr>
+<tr>
+<td>동결 백본 위 시스템</td>
+<td>표 10–13</td>
+<td>COCO mAP 66.1(TTA), ADE20k 63.0, 상대 깊이 5개 중 4개 SOTA, VGGT 교체 시 모든 지표 향상</td>
+</tr>
+<tr>
+<td>증류 계열</td>
+<td>표 14, 15, 그림 16</td>
+<td>ViT-L ADE20k 54.9, ViT-H+는 7B에 근접</td>
+</tr>
+<tr>
+<td>dino.txt</td>
+<td>표 16</td>
+<td>ADE20k 개방 어휘 분할 24.7, Cityscapes 36.9</td>
+</tr>
+<tr>
+<td>위성</td>
+<td>표 17–19</td>
+<td>12/15 과제 최고</td>
+</tr>
+<tr>
+<td>환경</td>
+<td>표 20</td>
+<td>7B 학습 47 MWh, 18 tCO2eq</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 논문이 스스로 적은 한계</h2>
+<ul>
+<li>OCR이 많은 분류에서 약지도 모델에 크게 뒤집니다(부록 B.4, 표 25: GTSRB 87.5 대 PE 94.8, Logo-2K+ 86.0 대 93.2). 이미지-텍스트 쌍 없이 글리프 연상을 못 배우기 때문이라 봅니다.</li>
+<li>지리 공정성: 저소득 구간이 고소득 구간보다 상대 23% 낮고, 유럽 대 아프리카 상대 차이가 14% 넘습니다(표 26, 부록 B.5).</li>
+<li>특징 차원 이상치(부록 A.2): 7B에서 일부 채널이 매우 커지며 층 정규화나 배치 정규화로 완화합니다. 중간 층 특징을 쓸 때 주의가 필요합니다.</li>
+<li>고노름 패치는 register 4개로 해결했고 어텐션 편향 두 방식은 덜 낫다고 합니다(부록 A.1, 그림 20b).</li>
+</ul>
+<h2>5. 이 분석이 보는 약점(<code>03</code>, <code>04</code>에서 검증)</h2>
+<ol>
+<li>식 2는 Frobenius 제곱 합인데 코드는 평균(MSE)입니다. <code>w_Gram = 2</code>는 평균 척도에서만 뜻이 있습니다(<code>04</code> D1).</li>
+<li>Gram 이득이 한 모델(7B), 한 번의 실행으로만 보고됩니다. 밀집 과제 향상 6.4점 중 5.4점이 Gram 단계에서 옵니다(<code>03</code> §6).</li>
+<li>비교 대상 대부분이 1.1B(g)이고 DINOv3가 7B입니다. 크기를 맞춘 비교는 표 14뿐이며 그마저 증류 모델입니다(<code>03</code> §7).</li>
+<li>모든 표가 단일 실행이고 구간이 없습니다. 선형 프로브는 하이퍼파라미터를 평가 분할(ImageNet val)로 고르는 열이 있습니다(부록 D.7).</li>
+<li>표와 본문 사이에 숫자 불일치가 있습니다(표 9와 표 23, 표 15, 표 22, 본문 서술 3곳; <code>03</code> §4–§5).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>논문</th>
+<th>DINOv3가 가져온 것</th>
+<th>바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>DINO (Caron 2021)</td>
+<td>학생-교사 자기 증류, 다중 크롭, 전역 CLS 손실</td>
+<td>중심화를 Sinkhorn-Knopp으로</td>
+</tr>
+<tr>
+<td>2</td>
+<td>iBOT (Zhou 2021)</td>
+<td>가린 패치의 잠재 재구성(패치 손실)</td>
+<td>전용 머리 유지</td>
+</tr>
+<tr>
+<td>3</td>
+<td>SwAV (Caron 2020)</td>
+<td>Sinkhorn-Knopp 균형화, 다중 크롭</td>
+<td>DINOv2에서 이미 사용</td>
+</tr>
+<tr>
+<td>4</td>
+<td>KoLeo (Sablayrolles 2018)</td>
+<td>배치 안 특징 균일 분산</td>
+<td>16개 단위 소배치 분산 구현</td>
+</tr>
+<tr>
+<td>5</td>
+<td>DINOv2 (Oquab 2024)</td>
+<td>위 전부와 큐레이션 데이터, 증류</td>
+<td>1.1B → 6.7B, LVD-142M(1.42억 장) → 17억 장 풀에서 큐레이션, 코사인 일정 → 상수 일정, 학습 가능 위치 → RoPE</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Registers (Darcet 2024)</td>
+<td>고노름 패치 해결용 register 4개</td>
+<td>7B에서도 쓰지만 ADE20k 이득은 없음(부록 A.1)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>계층적 k-means 큐레이션 (Vo 2024)</td>
+<td>데이터 균형 샘플링</td>
+<td>검색 기반 부분과 ImageNet을 섞음</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Gram 손실(스타일 전이, Gatys 2016)</td>
+<td>특징 상관 행렬 맞추기</td>
+<td>같은 모델의 초기 교사를 목표로 사용</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>새로운가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DINO + iBOT + KoLeo + SK</td>
+<td>DINOv2</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>7B 규모, axial RoPE, RoPE-box jittering</td>
+<td>이번 논문(RoPE는 Su 2024)</td>
+<td>지터링이 새롭습니다</td>
+</tr>
+<tr>
+<td>상수 학습률·가중치 감쇠·EMA</td>
+<td>이번 논문</td>
+<td>자기지도에서 시도(LLM의 WSD 계열과 비슷하나 냉각이 없는 것은 7B 본 학습뿐)</td>
+</tr>
+<tr>
+<td><strong>Gram anchoring</strong></td>
+<td>이번 논문</td>
+<td>예(상관 행렬 맞춤 자체는 스타일 전이와 PEspatial·AM-RADIO의 패치 코사인 손실 계열과 이웃)</td>
+</tr>
+<tr>
+<td>고해상도 Gram 교사</td>
+<td>이번 논문</td>
+<td>예(Wysoczańska 2024의 패치 가중 평균과 같은 동기)</td>
+</tr>
+<tr>
+<td>고해상도 적응</td>
+<td>Touvron 2019 계열</td>
+<td>아니오</td>
+</tr>
+<tr>
+<td>다중 학생 증류의 교사 추론 공유</td>
+<td>이번 논문</td>
+<td>예(엔지니어링)</td>
+</tr>
+<tr>
+<td>텍스트 정렬</td>
+<td>dino.txt (Jose 2025), LiT (Zhai 2022)</td>
+<td>아니오</td>
+</tr>
+</tbody>
+</table>
+<p>가까운 대안과의 차이: AM-RADIO와 PEspatial은 SAM 같은 지도 학습 교사의 마스크 사전 지식을 증류해 밀집 특징을 얻습니다. DINOv3는 같은 모델의 <strong>초기 시점</strong>을 교사로 씁니다. 따라서 마스크 주석 없이 밀집 품질을 얻는다는 논문의 주장은 맞지만, 우리는 그 이득이 &quot;초기 체크포인트가 이미 좋은 밀집 특징을 가졌다&quot;는 사실에 기대는 구조라는 점을 짚습니다. 초기 교사를 고를 기준(200k가 좋고 1M이 나쁘다)은 하이퍼파라미터로 남습니다(<code>03</code> §6).</p>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+<th>연결되는 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dinov2/</code></td>
+<td>직접 전임자</td>
+<td>DINOv2 분석의 증류 우위 단서(교사 학습 비용 미계산, <code>dinov2/</code> C3)는 DINOv3의 7B → 작은 모델 증류에도 같은 방식으로 적용됩니다. DINOv2의 KoLeo, 중심화 검산은 식 1의 <code>L_DKoleo</code>, SK에 그대로 쓰입니다.</td>
+</tr>
+<tr>
+<td><code>vit_registers/</code></td>
+<td>register 4개를 그대로 채택</td>
+<td>논문 부록 A.1은 7B에서 register로 고노름 패치가 사라지고 IN1k +0.2, ADE20k −0.2임을 보입니다(단일 실행). 우리 <code>03</code> §5에서 이 차이가 표본 오차와 같은 크기임을 확인했습니다.</td>
+</tr>
+<tr>
+<td><code>dino/</code></td>
+<td>원형</td>
+<td>DINO의 중심화·날카롭게 하기 붕괴 방지 구조가 그대로 남아 있습니다.</td>
+</tr>
+<tr>
+<td><code>vggt/</code></td>
+<td>표 13의 비교 기준</td>
+<td>DINOv3 ViT-L로 DINOv2 ViT-L을 바꿔 VGGT를 재학습(백본 미동결)한 표입니다. 이득은 AUC 기준 0.9–1.4점(DTU 전체 오차 0.382 → 0.368)이고 VGGT 쪽 재학습 시드가 없어 <code>03</code> §5에 한계를 적었습니다.</td>
+</tr>
+<tr>
+<td><code>depth_anything_v2/</code></td>
+<td>표 12의 기준</td>
+<td>DAv2 파이프라인에서 백본을 DINOv3(동결)로 교체.</td>
+</tr>
+<tr>
+<td><code>perception_encoder/</code>, <code>siglip/</code>, <code>clip/</code></td>
+<td>약지도 비교군</td>
+<td>표 3–9의 PEcore, SigLIP 2. 이들은 g 크기 이하이고 DINOv3는 7B입니다.</td>
+</tr>
+<tr>
+<td><code>sam2/</code>, <code>sam3/</code></td>
+<td>PEspatial·AM-RADIO의 증류 교사</td>
+<td>마스크 지도를 쓰는 대안 경로.</td>
+</tr>
+<tr>
+<td><code>mae/</code>, <code>ijepa/</code>, <code>byol/</code></td>
+<td>다른 자기지도 계열</td>
+<td>논문 §2의 대조군.</td>
+</tr>
+<tr>
+<td><code>wsd_scaling/</code></td>
+<td>상수 학습률 비교</td>
+<td>LLM에서 상수 학습률 뒤 냉각이 코사인과 같아진다는 분석과 이 논문의 &quot;냉각 없는 상수 일정&quot;의 대응입니다(증류 단계에서는 코사인 냉각 250k를 씀).</td>
+</tr>
+<tr>
+<td><code>attention_sink_emerges/</code></td>
+<td>고노름 토큰의 LLM 쪽 대응</td>
+<td>부록 A.1이 LLM 이상치 연구(An 2025)의 value gating과 attention bias를 시험합니다.</td>
+</tr>
+</tbody>
+</table>
+<h2>4. GitHub와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>facebookresearch/dinov3</code> (2026-12-27 확인)</td>
+</tr>
+<tr>
+<td>커밋(clone)</td>
+<td><code>6876159a11b4df116f30f667f8c9888617df0751</code> (2026-07-15)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td><strong>DINOv3 License</strong>(Meta 맞춤 계약, GitHub 표기 NOASSERTION). 사용·복제·수정·재배포 허용, 재배포 시 계약서 동봉, 연구 발표 시 사용 표기 의무, ITAR 등 무역 통제와 군사·전쟁 목적 사용 금지, 특허 소송 시 종료. OSI 승인 라이선스가 아닙니다.</td>
+</tr>
+<tr>
+<td>별</td>
+<td>약 11,992</td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2026-11-02</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>신청 양식 후 메일로 URL을 받는 방식(README). 이 분석에서 받지 않음</td>
+</tr>
+<tr>
+<td>포함된 코드</td>
+<td>모델, 학습(<code>train/</code>, 설정 YAML 5종), 손실, 평가(선형, kNN, 분할, 깊이, 검출, 텍스트)</td>
+</tr>
+<tr>
+<td>포함되지 않은 것</td>
+<td>데이터 큐레이션 코드(<code>kmeans</code>, <code>curation</code> 검색 결과 없음), LVD-1689M 목록</td>
+</tr>
+<tr>
+<td>파생</td>
+<td>위성 캐노피 높이 v2(CHMv2)가 2026-03에 같은 저장소 README에 추가됨</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>모든 계산은 <code>dinov3_checks.py</code>(numpy와 표준 라이브러리만 사용, CPU, 1초 안팎)가 하고 결과는 <code>dinov3_checks_results.json</code>에 있습니다. 모델 추론, 학습, 가중치·데이터 다운로드, 표본 시뮬레이션은 하지 않았습니다. 그림에서 읽은 값은 읽기 오차가 약 ±0.5입니다. <code>plot_figs.py</code>가 직접 그린 그래프 세 장을 만듭니다.</p>
+<h2>1. 매개변수 수와 FLOPs (표 2, 그림 16a)</h2>
+<p>공식 설정(<code>hub/backbones.py</code>, <code>ssl_default_config.yaml</code>)의 구조(임베딩, 깊이, FFN 비율, SwiGLU 정렬, qkv 편향 유무)로 매개변수와 순전파 FLOPs를 직접 셌습니다. FLOPs는 행렬곱 <code>2 × 가중치 × 토큰</code> + 어텐션 <code>4 N² d</code> × 깊이 + 패치 임베딩이고, 토큰 수는 패치 + CLS + register 4입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>FFN 은닉</th>
+<th>매개변수(우리, M)</th>
+<th>그림 16a(M)</th>
+<th>GFLOPs 256 (우리/논문)</th>
+<th>GFLOPs 512 (우리/논문)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ViT-S</td>
+<td>1536</td>
+<td>21.6</td>
+<td>21</td>
+<td>12.5 / 12</td>
+<td>63.8 / 63</td>
+</tr>
+<tr>
+<td>ViT-S+</td>
+<td>1536(SwiGLU)</td>
+<td>28.7</td>
+<td>29</td>
+<td>16.2 / 16</td>
+<td>78.4 / 79</td>
+</tr>
+<tr>
+<td>ViT-B</td>
+<td>3072</td>
+<td>85.7</td>
+<td>86</td>
+<td>47.1 / 47</td>
+<td>215.0 / 216</td>
+</tr>
+<tr>
+<td>ViT-L</td>
+<td>4096</td>
+<td>303.2</td>
+<td>300</td>
+<td>164.7 / 163</td>
+<td>727.2 / 721</td>
+</tr>
+<tr>
+<td>ViT-H+</td>
+<td>5120(SwiGLU)</td>
+<td>840.6</td>
+<td>840</td>
+<td>449.5 / 450</td>
+<td>1901.9 / 1903</td>
+</tr>
+<tr>
+<td>ViT-7B</td>
+<td>8192(SwiGLU)</td>
+<td><strong>6716.1</strong></td>
+<td>6716</td>
+<td>3549.3 / 3550</td>
+<td>14511.4 / 14515</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>7B는 매개변수와 FLOPs가 0.1% 안에서 일치합니다. 표 2의 &quot;FFN 은닉 8192&quot;는 코드의 <code>ffn_ratio=3</code>, <code>swiglu64</code>(<code>int(3·4096·2/3)</code>를 64의 배수로 올림 = 8192)와 일치합니다.</li>
+<li>ViT-S와 ViT-L의 1–3% 차이는 논문 쪽의 반올림(21M, 300M)이나 편향 항 처리 차이로 보이며 원인을 가려내지 않았습니다.</li>
+<li>DINOv2 ViT-g/14(SwiGLU, 은닉 4096): 1.13B. DINOv3 7B는 DINOv2 g의 <strong>5.9배</strong> 매개변수입니다.</li>
+<li>7B 순전파는 ViT-S의 284배 FLOPs입니다(256 해상도). 논문의 &quot;교사 추론이 학생보다 자릿수로 비싸다&quot;(§5.2)는 맞습니다.</li>
+</ul>
+<h2>2. 학습 비용 산술 (§3.2, 부록 C, 표 20)</h2>
+<ul>
+<li>배치당 토큰: 4096 × (2 × 256 + 8 × 49) = <strong>3.703M</strong>. 논문 3.7M과 일치합니다.</li>
+<li>1 스텝 FLOPs(학생 순전파 + 역전파 3배, 교사 순전파는 전역 크롭 2개): 177.2 PFLOP. 1M 스텝이면 1.77e23 FLOP.</li>
+<li>표 20의 61,440 H100 시간으로 나누면 GPU당 유효 약 <strong>801 TFLOP/s</strong>입니다. H100 SXM의 bf16 정격(989 TFLOP/s, 외부 자료)의 81%로, 어텐션과 헤드 FLOPs를 빼고도 이미 높습니다. 부록 C가 말한 FP8 행렬곱(정격 1979 TFLOP/s의 40%)을 쓴 것과 맞습니다. 61,440 시간이 본 학습 1M 스텝만 센 것인지는 논문에 적혀 있지 않습니다. 256 GPU로는 10.0일입니다.</li>
+<li>에너지와 탄소(PUE 1.1, 0.385 kg/kWh): MetaCLIP 162.2 MWh·62.4 t(표 160, 62), DINOv2 9.7 MWh·3.7 t(9.7, 3.7), DINOv3 47.3 MWh·18.2 t(47, 18)로 모두 일치합니다. 프로젝트 전체 9M GPU 시간을 700 W로 곱하면 2,668 t으로 본문 &quot;약 2,600 t&quot;과 맞습니다(전부 H100 700 W라는 가정이 논문에 없음).</li>
+<li>7B 한 번의 학습 탄소(18 t)가 DINOv2 g(3.7 t)의 4.9배, 에너지는 4.9배입니다.</li>
+</ul>
+<h2>3. 다중 학생 증류의 절감 (그림 12, §5.2)</h2>
+<p>교사 추론을 공유하면 학생 K개를 따로 증류할 때에 비해 교사 비용을 (K−1)번 아낍니다. 크롭 구성(교사는 전역 2개, 학생 학습은 3배 × (전역 2 + 지역 8))을 넣어 ViT-S, S+, B, L, H+ 다섯 개로 계산하면:</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>TFLOP/이미지</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>교사 추론 1회</td>
+<td>7.10</td>
+</tr>
+<tr>
+<td>학생 학습(S, S+, B, L, H+)</td>
+<td>0.13, 0.17, 0.51, 1.78, 4.89</td>
+</tr>
+<tr>
+<td>따로 증류 합계</td>
+<td>42.97</td>
+</tr>
+<tr>
+<td>공유 증류 합계</td>
+<td>14.58</td>
+</tr>
+<tr>
+<td>절감 배수</td>
+<td><strong>2.95배</strong></td>
+</tr>
+</tbody>
+</table>
+<p>ConvNeXt 네 개까지 함께 돌렸는지는 논문에 없어 계산에 넣지 않았습니다. 학생 합 7.5 TFLOP 중 L과 H+가 6.7이라, 공유의 이득은 큰 학생이 적고 학생 수가 많을수록 커집니다(절감량은 (K−1) × 7.1 TFLOP).</p>
+<h2>4. Gram 손실 식 검산 (식 2, <code>loss/gram_loss.py</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>검산</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 2(Frobenius 제곱 합) 대 코드(<code>MSELoss</code> = 평균)</td>
+<td>비율이 정확히 <code>P²</code>입니다(토이 P=64에서 4096.0). 전역 크롭 256 해상도, 패치 16이면 P = 256이라 <strong>65,536배</strong></td>
+</tr>
+<tr>
+<td>그림 7c의 y 축(1e-2 단위, 약 3e-2에서 약 0.5e-2로 하락)</td>
+<td>평균 척도와 맞습니다. 합 척도라면 약 2,000에서 약 330이 되어 그림의 모양과 안 맞습니다</td>
+</tr>
+<tr>
+<td><code>w_Gram = 2</code>(부록 C)</td>
+<td>평균 척도의 가중입니다. 합이라면 Gram 항이 그림 7a, b의 iBOT(약 3), DINO(약 6) 손실의 천 배 이상이 됩니다</td>
+</tr>
+<tr>
+<td>직교 변환 불변성 <code>X → XQ</code></td>
+<td>최대 차이 1.0e-15. 식 2는 특징 공간의 회전·반사를 구분하지 않아 &quot;특징은 자유롭게 움직이되 유사도 구조만 유지한다&quot;(§4.2)가 정확히 성립합니다</td>
+</tr>
+<tr>
+<td>독립 무작위 단위 벡터(d=128, P=64)의 기대 평균 손실</td>
+<td>닫힌 식 <code>2/d · (1 − 1/P)</code> = 0.01538, 토이 0.01623. 즉 서로 무관한 두 특징 집합의 평균 손실은 약 <code>2/d</code>입니다. d=4096에서 4.9e-4, 그림 7c의 하한(약 0.5e-2)은 그보다 10배 크므로 학생은 교사 구조와 같지 않으나 가깝습니다</td>
+</tr>
+<tr>
+<td>해석적 기울기 <code>∂‖XXᵀ − G‖²/∂X = 4(XXᵀ − G)X</code></td>
+<td>유한 차분과 상대 오차 4.1e-8</td>
+</tr>
+</tbody>
+</table>
+<p>해석: 식 2는 구현과 다른 척도로 적혀 있습니다. 논문의 하이퍼파라미터 <code>w_Gram = 2</code>는 구현의 평균 척도를 전제하므로, 식 2를 그대로 구현하는 독자는 같은 가중으로 재현할 수 없습니다(<code>04</code> D1). 정규화 전 특징에 대한 기울기와 L2 정규화의 연쇄는 코드가 <code>F.normalize</code> 뒤에 손실을 걸어 자동 미분이 처리합니다.</p>
+<h2>5. 표 재계산: 본문 서술 대 표 숫자</h2>
+<h3>5.1 본문 서술이 표와 어긋나는 곳</h3>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>본문</th>
+<th>표에서 계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>§6.1.2</td>
+<td>Cityscapes에서 AM-RADIOv2.5보다 2.5점 위</td>
+<td>81.1 − 78.4 = <strong>2.7</strong></td>
+</tr>
+<tr>
+<td>§6.1.3</td>
+<td>PEspatial이 DINOv2보다 −11.6% 재현율</td>
+<td>53.8 − 60.1 = <strong>−6.3</strong>(NAVI). 상대 차이도 11.7%나 −10.5%라 −11.6과 정확히 맞는 정의를 찾지 못함</td>
+</tr>
+<tr>
+<td>§6.1.4</td>
+<td>VOC07에서 두 전임자 대비 5.9 CorLoc 향상</td>
+<td>DINO S/16 61.1 대비 <strong>5.0</strong>, B/16 60.1 대비 6.0, DINOv2 55.6 대비 10.5</td>
+</tr>
+</tbody>
+</table>
+<p>나머지 서술 28개(표 3, 4, 5, 7, 9, 14, 15, 17, 26, 그림 9b; 서술 31개 중)는 일치합니다. 예: ADE20k +6.4(서술 &quot;6 넘게&quot;), KITTI 0.278, DAVIS-L +6.7, 저소득 대 고소득 23.4%.</p>
+<h3>5.2 표끼리 맞지 않는 곳</h3>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 9 대 표 23</td>
+<td>AM-RADIOv2.5: Oxford-H 47.5 대 50.7, Paris-H 85.7 대 85.3, AmsterTime 23.1 대 46.7(표 23은 g/16, 표 9는 g/14로 모델 표기도 다름). SigLIP 2의 Met GAP 13.9 대 0.0. AIMv2의 AmsterTime 14.6 대 23.1(PEcore와 같은 값 23.1)</td>
+</tr>
+<tr>
+<td>표 15</td>
+<td>CNX-T와 CNX-S의 DINOv3 행에서 IN-R(256, 512)과 ObjectNet(256, 512) 네 칸이 모두 같습니다(73.7, 74.1, 52.6, 58.7). 복사 오류로 보이며 어느 쪽이 맞는지 모름</td>
+</tr>
+<tr>
+<td>표 22</td>
+<td>약지도 네 모델(SigLIP, PE-core, AIMv2, EVA-CLIP)의 Caltech101 칸이 CUB 칸과 같은 값입니다. 표기된 Avg로 거꾸로 풀면 Caltech101은 95.1–97.5여야 합니다. 이 네 행만 12칸 평균이 표기된 Avg와 0.35–0.56 어긋나고 나머지 5행은 0.01–0.06 안에서 맞습니다. 표 8의 Fine-S 평균은 표기된 Avg와 같아 표 8은 영향이 없습니다</td>
+</tr>
+<tr>
+<td>표 5 캡션</td>
+<td>큰 해상도 짧은 변이 &quot;1260/1140&quot;으로 적혔습니다(본문은 1440)</td>
+</tr>
+<tr>
+<td>그림 1b</td>
+<td>약지도 최강 모델의 상대 성능 격차를 깊이 Δ33%, 추적 Δ34%, 분할 Δ22%로 표시합니다. 표 3, 5의 SigLIP 2를 DINOv3로 열별로 나눠 평균하면 깊이 32.9, 추적 32.0, 분할 19.9입니다. 깊이는 맞고 나머지는 2–2.1점 낮습니다. 집계 방식이 적혀 있지 않습니다</td>
+</tr>
+</tbody>
+</table>
+<h3>5.3 위성 평가의 &quot;15개 중 12개 최고&quot;(§8.3, 표 18, 19)</h3>
+<ul>
+<li>분류 6개 중 5개(m-brick-kiln만 98.8 대 97.7로 짐), 분할 6개 중 5개(m-SA-crop이 41.9 대 37.6으로 짐), 표 19에서 3개 중 2개(iSAID가 71.9 대 71.4로 짐). 합계 <strong>12/15가 맞습니다</strong>.</li>
+<li>마진 중 0.1–0.6점(m-pv4ger 분류 0.1, m-eurosat 분류 0.4, m-nz-cattle·m-pv4ger-seg 분할 0.6)은 단일 실행의 구간 없이 &quot;최고&quot;라고 하기 어렵습니다.</li>
+<li>표 18 평균 열은 두 표의 모든 행에서 소수 첫째 자리까지 일치합니다.</li>
+</ul>
+<h2>6. Gram anchoring 이득의 분해 (그림 5, 8, 9b, 표 3)</h2>
+<p><img src="figures/own_ade_decomp.png" alt="ADE20k 향상 분해" /></p>
+<p><em>직접 그린 그래프. 값은 표 3과 그림 9b에서 옮겼습니다.</em></p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>ADE20k mIoU</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DINOv2 ViT-g/14 (표 3)</td>
+<td>49.5</td>
+</tr>
+<tr>
+<td>ViT-7B, Gram 없음, 1M 스텝 (그림 9b 기준선)</td>
+<td>50.3</td>
+</tr>
+<tr>
+<td>+ Gram(200k 교사, ×2) (그림 9b)</td>
+<td>55.7</td>
+</tr>
+<tr>
+<td>+ 해상도 적응 (표 3 최종)</td>
+<td>55.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>DINOv2 g 대비 향상 6.4점 중 규모·데이터·레시피 몫은 <strong>0.8점</strong>, Gram 단계 몫은 **5.4점(84%)**입니다. 그림 9b와 표 3의 평가 설정이 같다는 가정이 들어갑니다(두 표의 7B 값 55.7, 55.9가 가깝다는 정황뿐이며 논문이 명시하지 않음).</li>
+<li>그림 8b에서 읽은 약 250k 스텝의 ADE20k는 약 53입니다. 즉 7B는 초반에는 DINOv2 g보다 약 3.5점 높았다가 1M에서 50.3으로 내려옵니다. L_Ref(×1)는 이 초기 수준 53.6으로 되돌리는 정도이고, 고해상도 교사(L_HRef)가 그 위에 2.1점을 더합니다. &quot;Gram이 열화를 복구한다&quot;가 정확한 요약입니다. 열화는 1M에서 약 2.7점(ADE20k), 약 3.2점(VOC, 그림에서 읽음)입니다.</li>
+<li>그림 5의 VOC도 같은 모양입니다. ViT-7B는 약 200k에서 85.5에서 1M에서 82.2, ViT-g는 84.5에서 81.5입니다(그림에서 읽은 값).</li>
+</ul>
+<p><img src="figures/own_gram_read.png" alt="그림에서 읽은 열화와 복구" /></p>
+<p><em>직접 그린 그래프. 값은 논문 그림 5와 그림 8b에서 읽은 값입니다(오차 약 ±0.5).</em></p>
+<ul>
+<li>질문: 열화는 DINO 전역 손실과 iBOT 패치 손실의 균형 문제입니까, 장기 학습 자체입니까? 논문은 &quot;전역 표현이 지배한다&quot;(§4.2)로 설명하지만 이를 직접 검증하는 실험(DINO 가중 변경, 패치 손실 가중 증가)은 없습니다. 이 서술은 가설입니다.</li>
+</ul>
+<h2>7. 비교 조건과 증류 계열</h2>
+<h3>7.1 DINOv2 대비 조건</h3>
+<ul>
+<li>평가 토큰 수는 1024로 맞춥니다(패치 14는 448×448, 패치 16은 512×512, 표 3, 7). 따라서 DINOv3는 14% 많은 픽셀(512² 대 448²)을 봅니다. 이 차이의 효과는 분리되어 있지 않습니다.</li>
+<li>표 3의 비교는 7B(DINOv3) 대 1.1B(DINOv2 g)와 약지도 g/G급 모델입니다. Web-DINO 7B와는 크기가 같지만 레시피가 다릅니다.</li>
+<li>크기를 맞춘 비교는 표 14입니다. 같은 토큰 수에서 ViT-L ADE20k는 DINOv3 54.9, DINOv2 48.8(+6.1), PEcore 39.7, SigLIP 2 43.6입니다. 그러나 DINOv3 L도 7B에서 증류된 모델이므로 &quot;크기 효과 없음&quot;이 아니라 &quot;큰 교사의 지식을 받은 L&quot;의 비교입니다. DINOv2 L도 g에서 증류되었습니다.</li>
+</ul>
+<h3>7.2 증류 ViT-L은 7B 교사에 얼마나 가까운가 (표 14 대 표 3, 4, 5, 7, 9)</h3>
+<p><img src="figures/own_teacher_gap.png" alt="증류 L과 교사의 차이" /></p>
+<p><em>직접 그린 그래프. 표 14의 L 행과 표 3, 4, 5(DAVIS 960px), 7, 9의 7B 행의 차이입니다.</em></p>
+<ul>
+<li>ADE20k −1.0, NAVI −2.1, IN-R −3.0, ObjectNet −4.2로 교사가 낫고, Oxford-H +2.4, SPair +2.5, DAVIS +0.2로 L이 앞서거나 같습니다. NYUv2는 L 0.352 대 7B 0.309로 14% 더 나쁩니다.</li>
+<li>&quot;L이 7B에 근접&quot;(§1)은 ADE20k, IN-ReAL, DAVIS에서 맞고 ObjectNet(−4.2)과 NYU에서는 격차가 큽니다. 7B 행과 L 행의 평가 설정이 같은지 논문이 명시하지 않아 근사 대조입니다.</li>
+<li>ViT-H+는 L과 거의 같습니다(ADE20k −0.1, DAVIS −0.6, NYU 0.0, SPair −4.9). H+가 L보다 낫다고 할 수 있는 밀집 지표가 없고 SPair는 4.9점 낮습니다. 그림 16b의 &quot;H+는 7B에 근접&quot;은 H+와 L이 같으므로 L의 결과와 겹칩니다.</li>
+<li>ViT-S는 DINOv2 S보다 DAVIS −0.9, SPair −1.2, IN-ReAL −0.3입니다(표 14). &quot;밀집 과제에서 일관되게 앞선다&quot;(§7.1)는 S 규모에서 NAVI +2.9, ADE20k +1.5, NYU −0.043(개선)에서만 맞습니다.</li>
+</ul>
+<h2>8. 통계 점검</h2>
+<h3>8.1 단일 실행과 구간</h3>
+<ul>
+<li>모든 표와 그림이 단일 실행이고 시드 반복, 신뢰구간이 없습니다. 선형 프로브는 하이퍼파라미터 격자(밀집 선형 6조합, IN1k 선형 학습률 15 × 감쇠 2)를 <strong>모든 백본에 같게</strong> 돌립니다(부록 D.1, D.2, D.7). 조정 예산은 공정합니다. 다만 IN1k 선형은 ImageNet val로 고르고 그 val을 표 7의 &quot;Val&quot; 열로 보고합니다(30조합 최고값 선택의 낙관 편향).</li>
+<li>검출·분할의 SOTA 주장(표 10, 11)에서 차이는 COCO 단일 스케일 65.6 대 65.4(+0.2), TTA 66.1 대 66.0(+0.1), ADE20k 단일 스케일 62.6 대 62.5(InternImage-H, +0.1), 62.0(ONE-PEACE, +0.6)이고 TTA는 63.0 동률입니다. 시드 분산 없이는 순위를 확정할 수 없습니다. 깊이 표 12의 NYU ARel도 4.3 대 4.4입니다. 반면 이 표들은 DINOv3 백본을 동결하고 나머지는 백본을 미세 조정한다는 점에서 조건이 다릅니다.</li>
+</ul>
+<h3>8.2 이항 표본 오차 (표 7, 그림 9b)</h3>
+<p>데이터셋 표본 수는 공개 표준 크기를 가정했습니다(논문 표에 없음: ImageNet val 50,000, V2 10,000, ReaL 약 50,000, R 30,000, A 7,500). 독립 근사의 z로 DINOv3와 SigLIP 2를 비교합니다.</p>
+<table>
+<thead>
+<tr>
+<th>열</th>
+<th>DINOv3</th>
+<th>SigLIP 2</th>
+<th>95% 반폭(DINOv3)</th>
+<th>z</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ImageNet val</td>
+<td>88.4</td>
+<td>89.1</td>
+<td>±0.28</td>
+<td>3.5</td>
+<td>DINOv3가 낮음</td>
+</tr>
+<tr>
+<td>ImageNet-V2</td>
+<td>81.4</td>
+<td>81.6</td>
+<td>±0.76</td>
+<td>0.4</td>
+<td>구분 안 됨</td>
+</tr>
+<tr>
+<td>ReAL</td>
+<td>90.4</td>
+<td>90.5</td>
+<td>±0.26</td>
+<td>0.5</td>
+<td>구분 안 됨</td>
+</tr>
+<tr>
+<td>ImageNet-R</td>
+<td>91.1</td>
+<td>92.2</td>
+<td>±0.32</td>
+<td>4.9</td>
+<td>DINOv3가 낮음</td>
+</tr>
+<tr>
+<td>ImageNet-A</td>
+<td>86.9</td>
+<td>84.6</td>
+<td>±0.76</td>
+<td>−4.0</td>
+<td>DINOv3가 높음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>본문의 &quot;val은 0.7–0.9 뒤, V2와 ReAL은 사실상 같음&quot;은 표본 오차로도 확인됩니다. 그러나 &quot;R과 Sketch에서 비슷함&quot;은 R에서 1.1점 차(z 4.9)라 같다고 말하기 어렵습니다. 짝 자료(같은 이미지)면 z는 더 커지므로 위 판정은 보수적입니다.</li>
+<li>그림 9b의 IN1k 선형 88.2(기준선) 대 88.0, 88.0, 87.9, 88.1: 독립 근사 SE 0.20, 차이 −0.1–−0.3은 표본 오차 안입니다. &quot;전역 성능에 영향이 없다&quot;는 맞고 &quot;영향이 없다&quot;와 &quot;구분되지 않는다&quot;는 같은 말입니다. ADE20k(검증 2,000장)와 NYU 차이는 mIoU, RMSE라 이 방식으로 구간을 낼 수 없습니다.</li>
+<li>그림 9b에서 100k 교사와 200k 교사의 ADE20k가 둘 다 55.7로 같습니다. &quot;100k나 200k나 비슷하다&quot;는 이 한 쌍으로 보이는 한계만큼이고, 1M 교사 54.9는 0.8점 낮습니다(단일 실행).</li>
+</ul>
+<h3>8.3 register 절제(부록 A.1, 그림 20b)</h3>
+<p>IN1k 선형 86.4(없음), 86.6(register 4), 86.5, 86.3, ADE20k 53.2, 53.0, 52.7, 52.2입니다. register는 IN1k에서 +0.2(독립 SE 0.2와 같은 크기), ADE20k에서 −0.2입니다. &quot;register가 최고 성능&quot;(부록 A.1)은 IN1k에서만, 그것도 표본 오차 안에서 성립하며 ADE20k에서는 아무것도 넣지 않은 쪽이 가장 높습니다. 150k 스텝의 7B 단일 실행입니다.</p>
+<h2>9. 하지 않은 것</h2>
+<ul>
+<li>7B 또는 어떤 DINOv3 가중치의 다운로드와 추론, 평가 재현(신청 양식이 필요한 가중치), 공식 학습 코드 실행, 패키지 설치, API 호출.</li>
+<li>Gram 손실의 토이 학습(합성 ViT에서의 열화 재현)은 학습이라 이 맥 범위 밖입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<p>공식 코드 <code>facebookresearch/dinov3</code> 커밋 <code>6876159a11b4df116f30f667f8c9888617df0751</code>(2026-07-15)을 <code>repo/</code>에 <code>--depth 1</code>로 clone해 <strong>정적으로만</strong> 읽었습니다(실행, 설치, 가중치 다운로드 없음). 대조한 파일: <code>dinov3/loss/gram_loss.py</code>, <code>dinov3/train/ssl_meta_arch.py</code>, <code>dinov3/train/train.py</code>, <code>dinov3/configs/ssl_default_config.yaml</code>, <code>dinov3/configs/train/dinov3_vit7b16_{pretrain,gram_anchor,high_res_adapt}.yaml</code>, <code>dinov3/hub/backbones.py</code>, <code>dinov3/models/vision_transformer.py</code>, <code>dinov3/layers/ffn_layers.py</code>.</p>
+<h2>1. 일치하는 항목</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델 구조</td>
+<td>표 2: 4096, 40 블록, 헤드 32, FFN 8192, register 4, RoPE</td>
+<td><code>vit_7b</code>: 4096, 40, 32, <code>ffn_ratio=3</code>, <code>swiglu64</code>, <code>n_storage_tokens=4</code>, <code>pos_embed_type=rope</code></td>
+<td>매개변수 6716.1M이 그림 16a와 일치(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>학습률</td>
+<td>0.0004</td>
+<td><code>peak: 5e-5</code> × <code>4·sqrt(4096/1024)</code> = 4e-4 (<code>train.py</code>의 <code>sqrt_wrt_1024</code>)</td>
+<td>스케일 규칙 뒤의 값입니다</td>
+</tr>
+<tr>
+<td>학습률 워밍업, 가중치 감쇠, 층별 감쇠, drop path</td>
+<td>100k, 0.04, 0.98, 0.4</td>
+<td><code>warmup_epochs: 100</code>(에폭 = 1000 스텝), 0.04, 0.98, 0.4</td>
+<td></td>
+</tr>
+<tr>
+<td>Koleo 가중</td>
+<td>0.1</td>
+<td><code>koleo_loss_weight: 0.1</code></td>
+<td></td>
+</tr>
+<tr>
+<td>iBOT 마스크</td>
+<td>비율 [0.1, 0.5], 확률 50%</td>
+<td><code>mask_ratio_min_max</code>, <code>mask_sample_probability: 0.5</code></td>
+<td></td>
+</tr>
+<tr>
+<td>중심화</td>
+<td>Sinkhorn-Knopp</td>
+<td><code>centering: sinkhorn_knopp</code></td>
+<td></td>
+</tr>
+<tr>
+<td>크롭</td>
+<td>전역 256 ×2, 지역 112 ×8</td>
+<td><code>crops</code> 항목</td>
+<td></td>
+</tr>
+<tr>
+<td>Gram 가중</td>
+<td><code>w_Gram = 2</code></td>
+<td><code>loss_weight_schedule</code>의 <code>end: 2.0</code></td>
+<td>아래 D3</td>
+</tr>
+<tr>
+<td>Gram 교사 갱신</td>
+<td>10k 스텝마다, 최대 3회</td>
+<td><code>update_frequency: 10000</code>, <code>max_updates: 3</code>, <code>it_first_update: 1010000</code></td>
+<td></td>
+</tr>
+<tr>
+<td>고해상도 적응 혼합</td>
+<td>(512,112,768) 0.3, (768,112,1152) 0.3, (768,168,1152) 0.3, (768,224,1152) 0.05, (768,336,1152) 0.05</td>
+<td><code>high_res_adapt.yaml</code>의 <code>global_local_crop_pairs_ratios</code> 포함 5쌍이 같음</td>
+<td></td>
+</tr>
+<tr>
+<td>고해상도 Gram 교사</td>
+<td>2배 입력 후 bicubic 축소</td>
+<td><code>gram_teacher_crops_size: 512</code>(256의 2배), <code>global_teacher_resize_method: bicubic</code></td>
+<td></td>
+</tr>
+<tr>
+<td>증류</td>
+<td>7B 고정 교사, Gram 없음</td>
+<td><code>distillation</code>, <code>multidistillation</code> 설정, <code>dinov3_vitl16_lvd1689m_distilled.yaml</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이 D1–D11</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1</strong></td>
+<td>식 2: <code>‖X_S X_Sᵀ − X_G X_Gᵀ‖_F²</code>(제곱 합)</td>
+<td><code>GramLoss</code>는 <code>torch.nn.MSELoss()</code>로 <strong>평균</strong></td>
+<td>척도가 <code>P²</code>배 다릅니다. P = 256이면 65,536배. 그림 7c의 y 축(약 1e-2)은 평균 척도입니다(<code>03</code> §4). 식 2를 그대로 구현하면 <code>w_Gram = 2</code>가 맞지 않습니다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>옵션 없음</td>
+<td><code>remove_neg</code>, <code>remove_only_teacher_neg</code>(음수 유사도를 0으로 자름), <code>tokens_used</code>(all, masked, unmasked), <code>img_level</code>(이미지별 또는 배치 전체 Gram)</td>
+<td>공개 설정은 모두 끔(<code>remove_neg: false</code>), <code>tokens_used: all</code>, <code>img_level: true</code>로 논문 서술과 같습니다. 그러나 논문이 보고하지 않은 변형 옵션이 코드에 있어 시도했을 가능성이 있습니다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td><code>w_Gram = 2</code>(정련 단계)</td>
+<td>Gram 단계 YAML은 <code>start 0, peak 0, end 2.0, warmup_epochs 1000, cosine_epochs 1</code>이고 <code>linear_warmup_cosine_decay</code>(<code>cosine_lr_scheduler.py</code>)를 읽으면 <strong>1M 스텝 동안 0, 이어 1000 스텝 코사인으로 2.0까지 올라간 뒤 상수 2.0</strong>입니다. 전체 길이는 <code>epochs: 1200</code> = 1.2M 스텝. <strong>고해상도 적응 YAML은 상수 1.5</strong></td>
+<td>고해상도 단계의 가중 1.5는 논문에 없습니다. Gram 단계가 1.2M까지(Gram 교사는 1.01M, 1.02M, 1.03M에 갱신 뒤 고정)라는 길이도 논문에 없습니다(그림 7c는 1M–1.05M 이후를 보임)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>교사 EMA 0.999(부록 C)</td>
+<td>본 학습 YAML <code>momentum: 0.994</code>. Gram 단계와 고해상도 단계 YAML은 0.999</td>
+<td>부록 C의 값은 Gram 단계 이후의 값과 일치하고 본 학습 1M 스텝 YAML과는 다릅니다. 어느 쪽이 실제 학습에 쓰였는지 코드만으로는 알 수 없습니다</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>고해상도 적응 10k 스텝(§5.1)</td>
+<td><code>high_res_adapt.yaml</code>: <code>epochs: 30</code>(30k 스텝), 학습률은 <code>start 0, peak 0, end 1.25e-5, cosine_epochs 10</code>이라 함수 정의상 10k 스텝 동안 0에서 1.25e-5로 오른 뒤 20k 스텝 상수</td>
+<td>10k는 학습률 상승 구간과 맞고 전체 길이는 30k입니다. 논문의 &quot;10k 추가 스텝&quot;과 어긋날 수 있습니다</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Gram 단계 학습률 미기재</td>
+<td><code>peak: 3e-5</code>(본 학습 5e-5), 스케일 후 약 2.4e-4</td>
+<td>본 학습보다 낮은 학습률로 정련한다는 사실이 논문에 없습니다</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>첫 Gram 교사는 초기 교사 체크포인트(200k 등)</td>
+<td><code>gram.ckpt: ignore</code>(자리 표시), <code>it_load_ema_teacher: -1</code></td>
+<td>설정만으로는 재현에 필요한 200k 교사를 얻을 수 없습니다. 공개 가중치 목록에 중간 체크포인트가 있는지는 확인하지 않았습니다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>Gram 교사 출력을 bicubic으로 줄임</td>
+<td><code>antialias: false</code>, <code>align_corners=False</code>, 교사 입력은 <code>gram_teacher_no_distortions: true</code>(색 변형 없음)</td>
+<td>안티에일리어싱이 없으므로 2배 축소는 보간 4점만 쓰는 정도입니다. 논문의 &quot;더 매끄러운 특징&quot; 설명에는 영향이 있을 수 있으나 시험하지 않음. 교사 입력이 왜곡 없는 크롭이라는 점은 논문에 없습니다</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>식 3의 <code>w_D</code>, <code>w_DK</code> 값 없음</td>
+<td><code>reweight_dino_local_loss: true</code>, 지역 DINO 손실 가중이 1에서 0.5로(Gram 단계), 고해상도 단계 0.5</td>
+<td>식 3의 <code>w_D</code>가 이 값인지 확인하지 않았으나 DINO 항이 정련 단계에서 줄어드는 것으로 읽힙니다</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>7B는 register 4, 모든 크기에 같은 구조처럼 서술</td>
+<td>S, B, L은 MLP FFN(비율 4), S+와 H+는 SwiGLU(비율 6), 7B만 <code>qkv_bias: false</code></td>
+<td>표 14의 크기 간 비교는 FFN 종류가 섞인 계열입니다. 논문은 S+, H+를 &quot;custom&quot;이라고만 부릅니다</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>LVD-1689M 큐레이션 파이프라인</td>
+<td>저장소에 k-means·큐레이션 코드가 없음(<code>kmeans</code>, <code>curation</code> 검색 결과 없음)</td>
+<td>데이터 구성(§3.1, 표 1)은 코드로 검증할 수 없습니다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장 검증 C1–C8</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장</th>
+<th>위치</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>동결 7B가 밀집 선형 프로브에서 모든 비교 모델을 앞선다</td>
+<td>표 3</td>
+<td><strong>표 재계산 일치.</strong> 단 크기가 다르고(7B 대 g/G) 단일 실행. 향상 6.4점 중 5.4점은 Gram 단계(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Gram anchoring이 밀집 특징 열화를 막고 전역 성능을 유지한다</td>
+<td>§4, 그림 7–9</td>
+<td><strong>방향은 지지.</strong> 열화는 그림에서 읽은 값으로 2.7–3.3점, 복구와 초과 향상은 단일 실행. 전역 변화는 표본 오차 안. 원인 가설(전역 손실 지배)은 직접 시험되지 않음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>고해상도 Gram 교사가 ADE20k를 +2 올린다</td>
+<td>그림 9b</td>
+<td><strong>산술 일치</strong>(+2.1). 단일 실행이고 구간 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>증류 ViT-L이 7B 교사에 근접한다</td>
+<td>§1, 그림 16b, 표 14</td>
+<td><strong>지표에 따라 다름.</strong> ADE20k −1.0, IN-ReAL −0.2는 근접. ObjectNet −4.2, IN-R −3.0, NYU 14% 열위. 일부 지표(Oxford-H, SPair)는 L이 앞섬(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>동결 백본 위 시스템이 SOTA</td>
+<td>표 10–12</td>
+<td><strong>차이가 작음.</strong> COCO +0.1–0.2 mAP, ADE20k 단일 스케일 +0.1–0.6, TTA 동률. 시드 없음. 다른 방법은 백본 미세 조정</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>위성 모델이 15개 중 12개 과제에서 최고</td>
+<td>§8.3, 표 18, 19</td>
+<td><strong>12/15 맞음.</strong> 그 중 마진 0.1–0.6점이 4개</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>본문 서술의 숫자</td>
+<td>§6</td>
+<td>31개 중 28개 일치, 3개 불일치(Cityscapes 2.7, NAVI −6.3, CorLoc 5.0)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>7B 학습 47 MWh, 18 tCO2eq</td>
+<td>표 20</td>
+<td><strong>일치.</strong> GPU 시간이 FP8을 가정해야 성립하는 유효 처리량(801 TFLOP/s/GPU)을 뜻함</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계</h2>
+<ul>
+<li>코드를 실행하지 않았으므로 설정 값이 실제 학습에 쓰였는지, 스케줄 함수가 어떻게 해석되는지는 정적 읽기의 추정입니다.</li>
+<li>가중치가 신청 양식을 거쳐야 해서 어느 체크포인트가 공개되는지 확인하지 않았습니다.</li>
+<li>평가 코드(<code>dinov3/eval/</code>)가 있으나 표 3, 7을 재현하려면 가중치와 데이터셋이 필요해 하지 않았습니다.</li>
+</ul>
+</section></body></html>
