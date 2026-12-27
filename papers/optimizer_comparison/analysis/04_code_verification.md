@@ -47,6 +47,7 @@
 - **Wen 외, Fantastic Pretraining Optimizers(2509.02046, `../fantastic_optimizers/`):** 이 논문을 인용하며 "시험한 옵티마이저가 AdamW보다 느린 수렴"이라고 서술. 이 논문의 그림 1에서 읽은 순위(Adam이 꼴찌에 가까움)와 **방향이 반대**여서 그 서술이 어느 그림을 가리키는지 확인하지 못했습니다(Sophia 비교는 Signum과). 같은 저장소의 분석 기준으로 이 논문 문장을 인용할 때는 Fantastic의 요약을 근거로 쓰지 않습니다.
 - **Zhang 외, Adam-mini(2406.16793)**: 동시기에 Adalayer*와 비슷한 블록별 전처리를 제안하고 AdamW와 같은 성능을 보고(본 논문 부록 A). 이 분석에서는 읽지 않았습니다.
 - Hessian 이질성(2402.16788)과의 관계는 진행 순서 209(`../why_adam_hessian/`, 같은 묶음)에서 별도로 다룹니다.
+- **Semenov 외, Benchmarking Optimizers for LLM Pretraining(2509.01440, `../optimizer_benchmark/`, 2026-12-28 추가):** 본문을 읽고 그림 값으로 다시 계산했습니다(`../optimizer_benchmark/analysis/03_analysis.md` §5.1, §6). 124M 131k 배치에서 Lion·Signum의 AdamW 대비 격차가 Chinchilla 1배 부근(2.1B–4.2B)에서는 ±0.01 이내로 "비슷"하지만 16.8B에서 −0.0080, −0.0201로 AdamW가 앞섭니다. C1의 "최적 성능이 비슷하다"는 이 논문의 길이·배치 조건에서의 서술이고, 행렬 기반을 포함한 이득의 연구 간 차이는 배치 토큰 수가 한 원인 후보입니다(분해되지 않음). C1의 판정은 바꾸지 않습니다.
 
 ## 3. 공식 코드 실행으로 확인(2026-12-27)
 

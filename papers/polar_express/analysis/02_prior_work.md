@@ -19,14 +19,14 @@
 
 | 연구 | 이 논문과의 관계 |
 |---|---|
-| PRISM(arXiv:2601.22137, 2026-01) | 스케치로 현재 스펙트럼에 다항식을 적합해 스펙트럼 경계 추정이 필요 없는 적응 방식. ℓ 추측 문제를 우회함 |
-| Cost-free Spectral Estimation(arXiv:2609.33047, 2026-09) | NS 내부의 Gram 행렬에서 스펙트럼 모멘트를 공짜로 얻어 층·시간별로 다항식 선택. 고정 ℓ의 한계를 다룸 |
+| PRISM(arXiv:2601.22137, 2026-01) | 스케치로 현재 스펙트럼에 다항식을 적합해 스펙트럼 경계 추정이 필요 없는 적응 방식. ℓ 추측 문제를 우회함. 5차 직교화는 X(I + R/2 + αR²)이고 α는 식 (3)의 최소화(§4, 표 1)입니다. 본문 알고리즘을 읽고 스케치 없이 구현해 비교했습니다(`03` §6.1) |
+| Cost-free Spectral Estimation(arXiv:2609.33047, 2026-09) | NS 내부의 Gram 행렬에서 스펙트럼 모멘트를 공짜로 얻어 층·시간별로 다항식 선택. 고정 ℓ의 한계를 다룸. 본문 §5.1, 부록 F를 읽었습니다: 기준선이 PE[10⁻⁵, 1]이고 표 22는 기본 PE[10⁻³, 1]가 그 기준선보다 손실이 0.004–0.007 높습니다(`03` §6.1) |
 | Polar Switch(arXiv:2610.26742, 2026-10) | 대칭 행렬곱 "회로"로 같은 차수를 더 적은 FLOPs로. Polar Express 대비 정사각 행렬에서 런타임 15.5–18.7% 감소(초록의 주장) |
-| Gram Newton-Schulz(`Dao-AILab/gram-newton-schulz`, 블로그) | 커널 최적화 구현. 공식 저장소 README가 안내함 |
+| Gram Newton-Schulz(`Dao-AILab/gram-newton-schulz`, 블로그) | NS를 Gram 행렬 XXᵀ 위에서 반복하는 수학적 동치 재구성과 대칭 GEMM 커널. 저자에 Amsel이 포함됩니다. README와 `coefficients.py`를 읽었고(2026-12-28) 계수는 논문 원계수를 안전 계수 1.05로 나눈 것이라 이 논문 Implementation 1과 다릅니다(`03` §6.1) |
 | How Much Orthogonalization Does Muon Need?(arXiv:2606.00371) | 절단한 Polar Express, Muon-Jordan, 3차 NS, FP32 SVD가 GPT-2 Small에서 최종 손실이 거의 같다고 보고함 |
 | On MUON optimization(arXiv:2608.04607), Training-Loss Guarantees(arXiv:2610.03306), Convergence of Muon with Newton-Schulz(arXiv:2601.19156) | 유한 단계 NS(Polar Express 포함)를 쓰는 Muon의 수렴·비수렴 분석. 이 논문이 "바로 따라온다"고 한 수렴 보장(§3.1 끝)을 별도로 다룸 |
 
-이 표의 연구는 초록과 메타데이터만 읽었습니다. 세부 주장은 `04`에서 "초록 수준"으로 표시했습니다.
+이 표에서 PRISM, 2609.33047, Gram Newton-Schulz 저장소는 본문(알고리즘·실험 절)과 계수 파일을 읽었고(2026-12-28, CANS(arXiv:2506.10935)는 부록 J의 계수를 읽음) 나머지는 초록과 메타데이터만 읽었습니다. 나머지의 세부 주장은 `04`에서 "초록 수준"으로 표시했습니다.
 
 ## 3. 자료 표
 
