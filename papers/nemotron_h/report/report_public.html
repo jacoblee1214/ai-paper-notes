@@ -1,0 +1,1632 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nemotron-H 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Nemotron-H (arXiv:2504.03624) 분석 리포트</h1>
+<p class="meta">NVIDIA 기술 보고서 · 학회 표기 없음(공식 목록 6개 확인, 2026-12-27) · 분석 판 arXiv v4(2025-09-05) · 논문 라이선스 CC BY 4.0이나 PDF에 회사 저작권 고지 · 공식 학습 코드 없음, HF config와 모델 코드를 정적 대조 · 산술과 표 재계산(추론·학습·시뮬레이션·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>구조와 파라미터는 정확히 맞습니다.</strong> 공개 config에서 계산한 총 파라미터 8,100,852,736 / 46,791,554,816 / 56,324,350,464가 HF 헤더와 오차 0이고 그림 2는 8B·56B의 공개 패턴과 일치합니다. 다만 <strong>§3.5의 47B 층 수(Mamba 44, FFN 49)는 공개 체크포인트(45, 48)와 달라</strong> 후자에서만 총합이 맞습니다.</li>
+<li><strong>KV 원소 수는 56B가 70B급 Transformer의 8분의 1입니다</strong>(토큰당 20,480 대 163,840). 그러나 Mamba 상태가 시퀀스당 0.42 GiB라 문맥 약 1.1만 토큰 아래에서는 상태가 KV보다 큽니다. <strong>처리량 2.4배·1.8배·3배는 조건이 없어 산술 범위(1.7–7.4배)로 확인도 부정도 못 합니다.</strong></li>
+<li><strong>표 4는 표본 오차를 넣으면 56B가 Qwen-72B에 5개 앞서고 5개 뒤지고 7개는 오차 안입니다</strong>(문항 수는 가정). 코드 과제는 문항 수가 적어 판정 불가입니다. 같은 데이터의 Transformer와의 비교(표 5)는 하이브리드 8개, Transformer 7개가 높고 독립 기준으로 유의한 과제가 1개뿐입니다.</li>
+<li><strong>FP8 근거는 8B Transformer 한 쌍의 단일 실행</strong>이고 56B 하이브리드에는 BF16 대조군이 없습니다. 47B가 장문맥을 담는다는 제약(31.7 GiB)은 KV가 약 5.7비트 이하일 때만 성립하는데 논문은 KV 정밀도를 적지 않습니다.</li>
+<li><strong>MiniPuzzle의 &quot;약 300배&quot;는 최종 증류만 센 값(238–317배)이고</strong> 후보의 증류 전 순위와 증류 후 순위가 반대(Spearman −0.5)입니다. §5.3의 &quot;Qwen3-32B를 비코딩 전부에서 앞선다&quot;는 표 11에서 AIME25와 Arena Hard가 어긋납니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 측정은 이 맥에서 재현하지 않았습니다.</strong> 정확도·처리량은 가중치와 GPU, FP8 사전학습은 20조 토큰 학습(6ND 약 6.6e24 FLOP)이 필요합니다.</li>
+<li><strong>한 것:</strong> 공개 config 대조, 파라미터·캐시·메모리·학습 산술, 표 4·5·6·7·8·11 재계산과 표본 오차 점검(CPU 1초, 메모리 13 MB).</li>
+<li><strong>공식 학습 코드는 없습니다.</strong> HF의 <code>modeling_nemotron_h.py</code>를 정적으로 읽어 설정과 구조를 대조했습니다(<code>04</code>).</li>
+</ul>
+<h2>그림</h2>
+<p><img src="figures/own_layout.png" alt="층 구성" /></p>
+<p class="cap">우리가 그린 그래프: 공개 config의 층 구성(8B, 47B, 56B). 47B는 Mamba 연속과 FFN 연속이 있습니다.</p>
+<p><img src="figures/own_cache.png" alt="캐시 크기" /></p>
+<p class="cap">우리가 그린 그래프: 시퀀스 하나의 캐시(KV + SSM 상태) 대 문맥 길이.</p>
+<p><img src="figures/own_roofline.png" alt="처리량 범위" /></p>
+<p class="cap">우리가 그린 그래프: 논문 처리량 배수와 메모리 roofline 추정 범위(가정 8가지).</p>
+<p><img src="figures/own_table4.png" alt="표 4 차이" /></p>
+<p class="cap">우리가 그린 그래프: 표 4의 56B 대 Qwen-72B 차이와 독립 표본 95% 구간(문항 수는 가정).</p>
+<p><img src="figures/own_table6.png" alt="표 6 후보" /></p>
+<p class="cap">우리가 그린 그래프: 표 6 후보 세 개의 증류 전후 평균.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Nemotron-H (arXiv:2504.03624)</h1>
+<p>분석 판은 arXiv v4(2025-09-05, 35쪽, 헤더 날짜 2025-9-21)입니다. 저자는 &quot;NVIDIA&quot; 하나로 표기된 기술 보고서이고 학회 표기는 없습니다(<code>README.md</code>의 &quot;학회 표기&quot;). 아래 식·표·절 번호는 v4 기준입니다. 숫자는 <code>03</code>에서 다시 계산했고 판정은 <code>04</code>에 있습니다.</p>
+<h2>1. 문제</h2>
+<p>추론 시간 스케일링(긴 사고 사슬)이 중요해지면서 self-attention의 두 비용이 병목이 됩니다. 생성 토큰 하나마다 지금까지 본 토큰 수에 비례하는 계산을 하고, KV 캐시도 길이에 비례해 커집니다(§1). 그래서 &quot;주어진 정확도에서 추론 비용을 줄이는 모델&quot;을 목표로 삼았고, attention 층 대부분을 Mamba-2 층으로 바꾼 하이브리드를 8B와 56B 규모로 20조 토큰까지 사전학습했습니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 구조 (§2.1, 그림 2, 표 1)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>8B</th>
+<th>56B</th>
+<th>47B(압축)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>층 수(Mamba-2, attention, FFN이 각각 한 층으로 셈)</td>
+<td>52</td>
+<td>118</td>
+<td>98</td>
+</tr>
+<tr>
+<td>층 구성(논문 서술)</td>
+<td>attention 4, 나머지는 Mamba-2와 FFN이 절반씩</td>
+<td>attention 10, 같음</td>
+<td>attention 5, Mamba-2 44, FFN 49 (§3.5)</td>
+</tr>
+<tr>
+<td>hidden / FFN</td>
+<td>4096 / 21504</td>
+<td>8192 / 32768</td>
+<td>8192 / 30720</td>
+</tr>
+<tr>
+<td>Q head / KV head</td>
+<td>32 / 8</td>
+<td>64 / 8</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>Mamba-2 state / group</td>
+<td>128 / 8</td>
+<td>256 / 8</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>attention 층은 전체 층의 약 8%이고 &quot;고르게 흩어&quot; 놓습니다. 제약은 세 가지입니다. 첫 층은 Mamba-2, 마지막 층은 FFN, attention 층은 항상 FFN 앞에 옵니다.</li>
+<li>그 밖의 설정: GQA, FFN은 제곱 ReLU(게이트 없음), 위치 임베딩 없음, Mamba-2의 head 차원 64·expand 2·conv 창 4는 기본값 유지, RMSNorm, 입력 임베딩과 출력 층 분리, dropout 없음, 선형 층 bias 없음, 층마다 잔차 연결.</li>
+<li>비교용 Transformer인 Nemotron-T-8B는 GPT-3 방식으로 32개 Transformer 층(attention + FFN), hidden 4096, Q 32 head, KV 8 head, FFN 21504, 제곱 ReLU, <strong>RoPE</strong>를 쓰고 같은 데이터로 학습했습니다(§2.1). 위치 정보 방식이 다르다는 점이 비교의 교란 요인입니다.</li>
+</ul>
+<h3>2.2 데이터와 학습 (§2.2–2.4)</h3>
+<ul>
+<li>56B는 20조 토큰, 8B는 15조 토큰입니다. 시퀀스 길이 8192, 전역 배치 768(배치당 6,291,456토큰), 배치 증가 없음입니다. 8B는 최대 학습률 8e-4(워밍업 83억 토큰), 56B는 4e-4(250억 토큰)이고 코사인 감쇠(최소 1%), weight decay 0.1, Adam β = (0.9, 0.95)입니다(§2.4).</li>
+<li>병렬화는 텐서 병렬 8 × 데이터 병렬 768이고 H100 6144개로 56B를 학습했다고 합니다(§2.4.1).</li>
+<li>데이터는 Common Crawl 6.3조 토큰(표 2: 비합성 4.4조 + 합성 1.9조), 수학, 코드, 학술, 다국어 9개 언어, SFT 형식 합성 2,300억 토큰이고(§2.2), 단계별 데이터 혼합을 씁니다(그림 4). 단계 2는 학습의 60% 지점, 단계 3은 80% 지점, 단계 4는 마지막 3,800억 토큰입니다(§2.2.3). 단계식 혼합이 무작위 순서보다 3.4% 좋다는 주장은 8B, 1조 토큰의 초기 실험입니다.</li>
+<li>합성 데이터는 Mistral NeMo 12B로 저품질 문서를 위키 문체로 다시 쓰고 고품질 문서에서 질의응답, 증류, 지식 추출, 지식 목록을 만든 것이 1.8조 토큰입니다(표 3).</li>
+</ul>
+<h3>2.3 FP8 학습 (§2.3, 그림 5, 6)</h3>
+<ul>
+<li>56B는 선형 층의 순전파와 역전파를 FP8로 계산하되 앞 4개와 뒤 4개 층은 BF16으로 둡니다. 가중치와 활성은 E4M3, 기울기는 E5M2입니다. 텐서 단위 동적 스케일(스케일 = 형식의 최댓값 / 텐서의 절댓값 최댓값)을 씁니다.</li>
+<li>근거는 8B <strong>Transformer</strong> 한 쌍의 BF16 대 FP8 비교입니다. 손실은 FP8이 거의 늘 약간 높고(상대 격차 0.1% 미만, 학습 마지막 4분의 1에서 다시 벌어짐), 하류 정확도는 같거나 좋았다고 합니다(그림 6, 15조 토큰). &quot;로그 가능도가 하류 성능의 믿을 만한 예측 변수가 아니었다&quot;고 적습니다.</li>
+</ul>
+<h3>2.4 압축: MiniPuzzle (§3, 그림 8–11, 표 6)</h3>
+<ol>
+<li><strong>중요도 추정(§3.2):</strong> 층 중요도는 그 층을 뺀 모델과 완전한 모델의 LM head 직전 활성의 MSE(학습 데이터 128개), FFN 뉴런 중요도는 첫 선형 층 출력의 집계(보정 데이터 1024개)입니다. Mamba head와 head 차원 가지치기는 정확도가 크게 나빠져 버렸습니다.</li>
+<li><strong>조건부 NAS(§3.3):</strong> 층 종류별 개수와 FFN 너비(24576에서 32768까지 1024 간격)의 격자에서 약 400개 후보를 만들되 FP4 추론에서 1백만 토큰 문맥을 31.7 GiB 아래로 담는 것만 남깁니다. 100만 토큰 검증 말뭉치에서 다음 토큰 정확도와 부모 일치도로 130개를 고르고, 하류 벤치마크로 3개를 고릅니다.</li>
+<li><strong>증류(§3.4):</strong> 후보 3개를 각각 약 70억 토큰으로 짧게 증류하고 가장 좋은 것(후보 2)을 630억 토큰으로 길게 증류합니다. 순방향 KL, 온도 1.0, FP8, 길이 8192, 배치 768입니다.</li>
+<li>결과(§3.5): attention 10 → 5, Mamba-2 54 → 44, FFN 54 → 49, FFN 너비 32768 → 30720이고 &quot;처음부터 학습보다 약 300배 적은 토큰&quot;으로 56B와 비슷한 정확도, 처리량 1.2배를 얻었다고 합니다.</li>
+</ol>
+<h3>2.5 후속 학습 (§4, §5)</h3>
+<ul>
+<li>VLM(§4): NVLM-D 구조(InternViT-300M-V2.5 + 2층 FFN 투영기 + Nemotron-H 백본)입니다. 8B-VLM은 8B-Instruct 위에, 56B-VLM은 56B-Base 위에 만듭니다. 사전학습 1.3억 샘플, SFT 600만 샘플이고 Cosmos-Reason1의 기반입니다.</li>
+<li>정렬(§5.1): 같은 데이터로 사전학습한 8B Transformer와 하이브리드(&quot;Exp&quot; 모델)를 같은 절차(SFT 600만 샘플, 오프라인 RPO 두 번, 온 정책 RPO)로 후속 학습해 비교합니다(표 9, 10).</li>
+<li>추론 모델(§5.2–5.3): 8B와 47B를 사고 흔적 SFT(추론 대 비추론 5:1), 최대 512k 토큰 길이의 긴 문맥 SFT, GRPO(지시 따르기 → 보상 모델)로 만들고 8B는 체크포인트 보간(α ≈ 0.5)을 합니다. 128k RULER 83%(비추론 모드, 긴 문맥 SFT 뒤)를 보고합니다.</li>
+</ul>
+<h2>3. 실험과 논문의 주장</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B와 56B가 같은 크기의 Transformer(Qwen-2.5, Llama-3.1)와 같거나 더 정확함</td>
+<td>표 4(56B, 17개 과제), 표 5(8B, 15개 과제), §2.5</td>
+</tr>
+<tr>
+<td>56B가 Llama-3.1-70B를 17개 중 16개에서, Qwen-2.5-72B를 9 대 7 대 1로 앞섬</td>
+<td>§2.5 서술</td>
+</tr>
+<tr>
+<td>같은 데이터의 Transformer(Nemotron-T-8B)와 &quot;같거나 더 좋다&quot;</td>
+<td>표 5, §2.5</td>
+</tr>
+<tr>
+<td>추론 시 최대 3배 빠름(56B는 Qwen-72B·Llama-70B의 2.4배, 47B는 2.9배, 405B의 19.6배, 8B는 Qwen-7B의 1.8배·Llama-8B의 3배)</td>
+<td>그림 1, 7, §2.6 (입력 65,536 + 출력 1,024, H100)</td>
+</tr>
+<tr>
+<td>47B가 56B와 비슷한 정확도, 20% 더 빠름</td>
+<td>표 4, 6, 그림 1, §3.5</td>
+</tr>
+<tr>
+<td>FP8 사전학습이 BF16과 대등</td>
+<td>그림 5, 6, §2.3</td>
+</tr>
+<tr>
+<td>하이브리드도 Transformer만큼 후속 학습됨</td>
+<td>표 9, 10, §5.1</td>
+</tr>
+<tr>
+<td>47B·8B 추론 모델이 Llama-Nemotron과 대등하고 47B가 Qwen3-32B를 &quot;비코딩 전부&quot;에서 앞섬</td>
+<td>표 11, 12, §5.3</td>
+</tr>
+<tr>
+<td>56B-VLM이 최고 수준</td>
+<td>표 7, 8, §4.3</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계와 우리 검증이 지적하는 점 (요약, 자세히는 <code>03</code>·<code>04</code>)</h2>
+<ul>
+<li><strong>구조 비교의 변인이 여럿입니다.</strong> 하이브리드(NoPE, 52층)와 Transformer(RoPE, 64블록)가 위치 방식과 층 수까지 다르고 한 번씩만 학습했습니다. 표 5의 &quot;7/15에서 높다&quot;는 서술은 재계산하면 8개가 높고 7개가 낮아 결과가 같지 않습니다.</li>
+<li><strong>56B를 Qwen·Llama와 비교한 표는 데이터와 규모가 다릅니다.</strong> 표본 오차를 넣으면 Qwen-72B 대비로 앞서는 과제는 5개, 뒤지는 과제는 5개, 구간이 겹치는 과제는 7개입니다(문항 수는 가정, <code>03</code> §5).</li>
+<li><strong>속도 주장의 조건이 없습니다.</strong> GPU 수, 가중치·KV 정밀도, 반복 횟수가 없고 기준선(vLLM v0.7.3)과 본 모델(초기 Megatron-LM 구현)의 추론 엔진이 다릅니다. KV 원소 수는 Qwen·Llama 70B급의 8분의 1이라는 산술만 확정입니다(<code>03</code> §3).</li>
+<li><strong>§3.5의 47B 층 수가 공개 체크포인트와 다릅니다.</strong> 공개 config는 Mamba-2 45, FFN 48이고 총 파라미터가 헤더와 정확히 일치합니다(<code>03</code> §2).</li>
+<li><strong>FP8 근거는 Transformer 한 쌍이고</strong> 56B 하이브리드에는 BF16 대조군이 없습니다. Mamba-2 층의 입출력 투영이 FP8인지 서술이 모호합니다(<code>03</code> §7).</li>
+<li><strong>MiniPuzzle의 &quot;약 300배&quot;는 최종 증류 630억 토큰만 센 값입니다.</strong> 후보 짧은 증류까지 합하면 238–286배입니다(<code>03</code> §6).</li>
+<li><strong>§5.3의 &quot;Qwen3 32B를 비코딩 전부에서 앞섬&quot;은 표 11과 맞지 않습니다.</strong> AIME25와 Arena Hard에서 Qwen3-32B가 높습니다(<code>03</code> §8).</li>
+</ul>
+<h2>5. 판본 차이 (v1 → v4)</h2>
+<ul>
+<li>v1(2025-04-04, 31쪽)에서 v3(2025-04-15, 31쪽)까지 초록과 표 4, 5의 수치는 같습니다. v3 초록은 &quot;모든 모델을 공개할 것이다&quot;에서 &quot;base 체크포인트를 공개한다&quot;로 바뀌었습니다(Hugging Face와 NeMo).</li>
+<li>v4(2025-09-05, 35쪽)는 §5의 제목을 &quot;Alignment and Long Context&quot;에서 &quot;Nemotron-H Reasoning Models&quot;로 바꾸고 §5.2(추론 모델의 SFT, 긴 문맥, GRPO, 제어 태그)와 §5.3(표 11, 12)을 추가했습니다. 표 4, 5의 수치는 v1과 같습니다(pdftotext로 대조, 2026-12-27).</li>
+<li>학회 판은 확인되지 않습니다(<code>README.md</code>).</li>
+</ul>
+<h2>6. 이 논문이 서 있는 위치</h2>
+<ul>
+<li>하이브리드의 층 비율 선택(attention 약 8%)은 Waleffe 외(2024, arXiv:2406.07887)의 경험 연구를 근거로 제시하고, 학습 규모를 8B·56B, 15조·20조 토큰으로 올린 것이 기여입니다. 비율 선택 자체의 절제는 이 논문에 없습니다.</li>
+<li>계보와 대조는 <code>02</code>, 이 저장소의 다른 분석과의 관계는 <code>02</code> §4입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 관련 분석, 자료</h1>
+<p>&quot;읽은 범위&quot;는 줄마다 적었습니다. 이후 문헌은 arXiv 초록까지만 읽었습니다(arXiv API, 2026-12-27). 웹 검색은 쓰지 않았습니다. 학회 확인은 학회 공식 목록 JSON을 curl로 받아 제목으로 찾았습니다(<code>README.md</code>).</p>
+<h2>1. 계보</h2>
+<pre><code>Transformer(attention) ── GQA(KV head 공유)
+S4/Mamba(선택적 SSM) ── Mamba-2(SSD, head 구조) ──┐
+                                                 ├─ Mamba-2-Hybrid 8B (Waleffe 외 2024: Mamba-2 43%, attention 7%, MLP 50%, 최대 3.5조 토큰)
+Samba, Jamba(Mamba + attention 교차, MoE) ───────┤
+                                                 └─ Nemotron-H (2025.04): 8B/56B, 15조·20조 토큰, attention 약 8%, FP8, MiniPuzzle(56B → 47B)
+Minitron(가지치기 + 증류) + Puzzle(NAS) ── MiniPuzzle ──┘
+Nemotron-H ── Nemotron-Nano-9B-v2(2508.14444, 12B → 9B, Minitron) ── Nemotron 3·3.5 (MoE 하이브리드, 이 저장소 밖의 분석)
+          └─ Cosmos-Reason1(2503.15558): 8B·56B VLM을 기반으로 로봇·physical AI 추론 모델
+</code></pre>
+<ul>
+<li><strong>하이브리드 비율의 근거</strong>는 Waleffe 외(arXiv:2406.07887)입니다. 이 논문의 §2.1이 &quot;As suggested by prior work&quot;로만 인용하고 비율(약 8%)을 절제로 확인하지 않습니다. 초록 수준에서 Mamba-2-Hybrid는 43% Mamba-2, 7% attention, 50% MLP입니다(읽은 범위: 초록).</li>
+<li><strong>FFN과 Mamba-2를 번갈아 쌓고 attention을 군데군데 끼우는 블록 배열</strong>은 Jamba(<code>jamba/</code>, 다른 에이전트 작업 중)의 &quot;attention 1 : Mamba 7&quot; 계열과 같은 방향이지만 MoE는 없고 층을 Mamba-2 / attention / FFN 세 종류의 독립 블록으로 셉니다. 그래서 &quot;52층&quot;이나 &quot;118층&quot;은 Transformer의 &quot;층&quot;(attention + FFN)과 단위가 다릅니다.</li>
+<li><strong>MiniPuzzle</strong>은 Minitron의 단순한 중요도 추정과 Puzzle의 NAS를 합칩니다(§3). Minitron은 이 저장소의 <code>minitron/</code>이 분석했습니다(원 논문은 Nemotron-4 15B를 깊이·MLP 뉴런·head·임베딩 축으로 가지치기).</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mamba-2 층</td>
+<td>Dao &amp; Gu 2024(arXiv:2405.21060, 이 저장소 <code>mamba2/</code>)</td>
+<td>기본값 유지(head 차원 64, expand 2, conv 4), state 128·256, group 8</td>
+</tr>
+<tr>
+<td>attention 약 8%와 배치</td>
+<td>Waleffe 외 2024(arXiv:2406.07887)</td>
+<td>비율을 인용하고 규모를 올림</td>
+</tr>
+<tr>
+<td>GQA(KV 8 head)</td>
+<td>Ainslie 외 2023(arXiv:2305.13245, <code>gqa/</code>)</td>
+<td>그대로</td>
+</tr>
+<tr>
+<td>제곱 ReLU FFN</td>
+<td>So 외 2022</td>
+<td>그대로(게이트 없음)</td>
+</tr>
+<tr>
+<td>위치 임베딩 없음</td>
+<td>논문은 출처를 적지 않음</td>
+<td>하이브리드만 해당. Mamba-2가 순서를 담으므로 attention 층에는 위치 정보가 없음(공개 모델 코드에도 RoPE 호출 없음, <code>04</code>)</td>
+</tr>
+<tr>
+<td>단계식 데이터 혼합</td>
+<td>Feng 외 2024</td>
+<td>4단계</td>
+</tr>
+<tr>
+<td>FP8 텐서 단위 동적 스케일, E4M3/E5M2</td>
+<td>Micikevicius 외 2022(FP8 형식), Transformer Engine</td>
+<td>앞 4·뒤 4층 BF16</td>
+</tr>
+<tr>
+<td>웹 데이터와 합성 재작성</td>
+<td>Nemotron-CC(Su 외, arXiv:2412.02595), MIND(Akter 외)</td>
+<td>6.3조 토큰, 합성 1.9조</td>
+</tr>
+<tr>
+<td>층 중요도(MSE), NAS</td>
+<td>Puzzle(Bercovich 외, arXiv:2411.19146), Minitron(Sreenivas·Muralidharan 외, arXiv:2407.14679)</td>
+<td>MiniPuzzle</td>
+</tr>
+<tr>
+<td>VLM 구조</td>
+<td>NVLM-D(Dai 외 2024), InternViT, Eagle2</td>
+<td>백본만 교체</td>
+</tr>
+<tr>
+<td>후속 학습</td>
+<td>RPO(Sun 외 2025), GRPO(Shao 외 2024), 체크포인트 보간(Wortsman 외 2022)</td>
+<td>§5</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이후 흐름 (arXiv 초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>번호</th>
+<th>요지(초록)</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An Empirical Study of Mamba-based Language Models</td>
+<td>2406.07887</td>
+<td>8B 규모 Mamba·Mamba-2·Transformer·Mamba-2-Hybrid(43/7/50)를 같은 데이터(최대 3.5조 토큰)로 비교</td>
+<td>같은 연구진 계열의 직전 단계. 이 논문의 8% 비율의 근거</td>
+</tr>
+<tr>
+<td>Samba</td>
+<td>2406.07522</td>
+<td>Mamba와 sliding window attention을 층 단위로 교차, 3.8B, 3.2조 토큰</td>
+<td>attention을 전역이 아니라 창으로 제한하는 대안</td>
+</tr>
+<tr>
+<td>Jamba</td>
+<td>2403.19887</td>
+<td>Transformer-Mamba-MoE 하이브리드</td>
+<td><code>jamba/</code></td>
+</tr>
+<tr>
+<td>Hymba</td>
+<td>2411.13676</td>
+<td>한 층 안에서 attention head와 SSM head를 병렬로 둠, 메타 토큰, KV 공유</td>
+<td>병렬 하이브리드. Nemotron-H는 직렬(층 교차)</td>
+</tr>
+<tr>
+<td>Falcon-H1</td>
+<td>2507.22448</td>
+<td>attention과 SSM을 병렬로 합친 하이브리드 0.5B–34B</td>
+<td>병렬 하이브리드</td>
+</tr>
+<tr>
+<td>Nemotron-Nano-9B-v2</td>
+<td>2508.14444</td>
+<td>Nemotron-H 구조의 12B를 20조 토큰, FP8로 사전학습 후 Minitron으로 9B로 압축(A10G 22 GiB에서 128k)</td>
+<td>이 논문의 직계 후속. FP8과 압축 경로를 재사용</td>
+</tr>
+<tr>
+<td>Jet-Nemotron</td>
+<td>2508.15884</td>
+<td>사전학습된 full-attention 모델에서 시작해 PostNAS로 attention 층 위치·선형 attention 블록을 탐색</td>
+<td>&quot;attention을 몇 층, 어디에 둘 것인가&quot;를 학습으로 정하는 대안. 이 논문은 고정 규칙(8%, 균등)</td>
+</tr>
+<tr>
+<td>Cosmos-Reason1</td>
+<td>2503.15558</td>
+<td>Nemotron-H 8B와 56B 백본의 VLM에서 시작한 physical AI 추론 모델</td>
+<td>이 논문의 §4가 기반으로 말하는 하류</td>
+</tr>
+<tr>
+<td>Puzzle</td>
+<td>2411.19146</td>
+<td>블록 단위 증류와 정수 계획법으로 추론 제약에 맞춘 NAS</td>
+<td>MiniPuzzle의 한 부모</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 관련 분석 (README 인용 카드만 읽음)</h2>
+<ul>
+<li><code>mamba2/</code>: Mamba-2의 SSD와 &quot;attention 약 10% 하이브리드가 순수 Mamba-2·Transformer++를 앞선다&quot;(Table 2·3)를 검증했습니다. 그 카드는 Nemotron-H를 방향이 같은 후속으로 적었으나 수치를 대조한 것은 아닙니다. 이 논문의 비율 8%는 그 위에 얹힌 선택입니다.</li>
+<li><code>mamba/</code>, <code>mamba_first_token/</code>: 선택적 SSM의 원전과 첫 토큰 쏠림 분석입니다. 이 논문은 Mamba-2 층이 &quot;상수 계산, 상수 메모리&quot;라는 점을 이용하고 그 상태가 길이 무관하다고 전제합니다(상태 크기 산술은 <code>03</code> §3).</li>
+<li><code>minitron/</code>: MiniPuzzle의 선행입니다. 이 논문의 가지치기가 attention·Mamba 층은 통째로 빼고 FFN 폭만 줄이며 Mamba head·head 차원은 버리지 못한 것과 비교됩니다(<code>03</code> §6).</li>
+<li><code>nemotron_cascade/</code>: 같은 NVIDIA의 후속 학습(Cascade RL) 분석입니다. 이 논문의 §5(SFT, RPO, GRPO)는 그 앞 단계의 서술 수준입니다.</li>
+<li><code>gqa/</code>: KV head 8개를 쓰는 근거입니다. 이 논문의 KV 원소 수 산술은 GQA를 전제로 합니다(<code>03</code> §3).</li>
+<li><code>jamba/</code>: 같은 하이브리드의 다른 설계(MoE, 비율 1:7)입니다. 다른 에이전트가 만드는 중이라 비교표는 완성 뒤 1축 종합에서 맞춥니다.</li>
+<li><code>flextron/</code>, <code>star_elastic/</code>: 같은 NVIDIA의 중첩 모델·탄력 모델 계열입니다. star_elastic은 Nemotron Nano v3 30B(하이브리드 MoE)를 다룹니다.</li>
+<li><code>slm_agentic_future/</code>: 그 논문이 Nemotron-H를 &quot;2, 4.8, 9bn 모델이 30B와 대등&quot;으로 인용한 것이 이 논문의 크기(8B, 47B/56B)와 맞지 않는다고 이미 지적했습니다. 이 논문의 초록과 대조해 그 판정(크기·배수가 인용 출처와 다름)이 옳음을 확인했습니다.</li>
+<li><code>attention_sink_emerges/</code>, <code>massive_activations/</code>, <code>streamingllm/</code>: attention 층이 몇 개 안 남은 하이브리드에서 sink가 어디에 생기는지는 이 논문이 다루지 않았습니다.</li>
+</ul>
+<h2>5. 자료 (2026-12-27 확인)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2504.03624 (v4)</td>
+<td>CC BY 4.0 (abs 페이지)</td>
+<td>PDF에 &quot;© 2025 NVIDIA. All rights reserved.&quot; 고지가 있음</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>huggingface.co/nvidia/Nemotron-H-8B-Base-8K, -47B-Base-8K, -56B-Base-8K</td>
+<td><code>license: other</code>, 이름 &quot;nvidia-internal-scientific-research-and-development-model-license&quot;</td>
+<td>마지막 수정 2025-08-21. 8B 16.2 GB, 47B 93.6 GB, 56B 112.6 GB(BF16). <strong>받지 않음</strong></td>
+</tr>
+<tr>
+<td>모델 코드</td>
+<td>같은 HF 저장소의 <code>modeling_nemotron_h.py</code>(78 KB), <code>configuration_nemotron_h.py</code>(12 KB), <code>config.json</code>(1.5 KB)</td>
+<td>위와 같음</td>
+<td><code>trust_remote_code</code>용 NVIDIA 제공 파일. 정적으로만 읽음</td>
+</tr>
+<tr>
+<td>학습 코드</td>
+<td>github.com/NVIDIA/Megatron-LM</td>
+<td>SPDX NOASSERTION(&quot;Other&quot;), 별 18,893, 마지막 push 2026-12-27</td>
+<td>현재 head(30968f9)의 mamba 모듈은 <code>hybrid</code> 모듈로 옮겨져 논문 시점의 코드가 아님. 대조하지 않음</td>
+</tr>
+<tr>
+<td>FP8</td>
+<td>github.com/NVIDIA/TransformerEngine</td>
+<td>Apache-2.0, 별 3,642</td>
+<td>논문의 FP8 구현 기반(§2.4). 대조하지 않음</td>
+</tr>
+<tr>
+<td>Mamba 커널</td>
+<td>github.com/state-spaces/mamba</td>
+<td>Apache-2.0, 별 19,069</td>
+<td>공개 모델 코드가 의존하는 커널</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>Nemotron-CC (Common Crawl 이용 약관)</td>
+<td></td>
+<td>§2.2.1</td>
+</tr>
+<tr>
+<td>사전학습 데이터 전체, 학습 로그, FP8 대 BF16 곡선의 수치, 추론 처리량 측정 스크립트</td>
+<td>공개되지 않음</td>
+<td></td>
+<td><code>04</code> D 항목</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 분석: 식·산술 검산과 표 재계산</h1>
+<p>모든 수치는 <code>analysis/nemotron_checks.py</code>(표준 라이브러리, CPU, 1초 미만, 피크 RSS 13 MB, <code>tools/memguard.sh 1024</code>)가 만들고 결과는 <code>analysis/nemotron_checks_results.json</code>입니다. 그래프는 <code>analysis/plot_figs.py</code>가 같은 JSON에서 그립니다.</p>
+<p><strong>하지 않은 것:</strong> 모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드(HF의 <code>config.json</code>·README·모델 코드 파일과 비교 모델의 <code>config.json</code>, 합쳐 약 0.2 MB만 받았습니다), 패키지 설치, API 호출.</p>
+<p><strong>가정을 둔 것(논문에 없음):</strong></p>
+<ul>
+<li>벤치마크 문항 수는 lm-evaluation-harness와 원 데이터셋의 기본 분할 기준으로 아는 값입니다(MMLU 14,042, MMLU-Pro 12,032, GSM8k 1,319, MATH 5,000, MATH Level 5 1,324, MMLU-STEM 3,153, HumanEval 164, MBPP sanitized 257, MBPP+ 378, ARC-C 1,172, Hellaswag 10,042, Winogrande 1,267, PIQA 1,838, OpenBookQA 500). 논문은 문항 수를 적지 않았으므로 표본 오차 판정은 이 가정에 달렸습니다.</li>
+<li>문항별 정오 자료가 없어 McNemar 검정은 하지 못했습니다. 대신 독립 표본 기준의 z(잡음을 크게 잡으므로 유의 판정에 보수적입니다)와, 두 모델이 문항의 10%에서 서로 다르게 맞힌다는 가정의 짝지음 z를 함께 냅니다.</li>
+<li>처리량 roofline은 H100 80GB 가정입니다(<code>03</code> §3.3).</li>
+</ul>
+<h2>1. 식과 구조의 대조 범위</h2>
+<table>
+<thead>
+<tr>
+<th>대상</th>
+<th>방법</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1(층 수, hidden, FFN, head, state, group)과 §2.1 서술</td>
+<td>공개 <code>config.json</code>(8B, 47B, 56B)과 대조</td>
+<td>8B와 56B는 전부 일치. 47B는 §3.5의 층 수만 어긋남(§2)</td>
+</tr>
+<tr>
+<td>그림 2의 구성(3×[Mamba FFN] + n×[M A F M F M F M F M F] + [M F])</td>
+<td>문자열로 만들어 공개 <code>hybrid_override_pattern</code>과 비교</td>
+<td>8B(n = 4)와 56B(n = 10) 모두 정확히 일치</td>
+</tr>
+<tr>
+<td>총 파라미터</td>
+<td>층 구성과 차원에서 계산해 HF 헤더 총합과 비교</td>
+<td>세 모델 모두 오차 0 (§2)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 층 구성과 파라미터 수</h2>
+<h3>2.1 구성</h3>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>층 수</th>
+<th>Mamba-2</th>
+<th>attention</th>
+<th>FFN</th>
+<th>attention 비율</th>
+<th>attention 위치(0부터)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B</td>
+<td>52</td>
+<td>24</td>
+<td>4</td>
+<td>24</td>
+<td>7.7%</td>
+<td>7, 18, 29, 40</td>
+</tr>
+<tr>
+<td>56B</td>
+<td>118</td>
+<td>54</td>
+<td>10</td>
+<td>54</td>
+<td>8.5%</td>
+<td>7, 18, 29, 40, 51, 62, 73, 84, 95, 106</td>
+</tr>
+<tr>
+<td>47B</td>
+<td>98</td>
+<td><strong>45</strong></td>
+<td>5</td>
+<td><strong>48</strong></td>
+<td>5.1%</td>
+<td>공개 config 참조</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>8B와 56B의 attention 층은 정확히 11층 간격이고 첫 층이 Mamba-2, 마지막 층이 FFN, 모든 attention 바로 뒤에 FFN이 옵니다(§2.1의 세 제약 확인).</li>
+<li><strong>47B는 &quot;Mamba-2와 FFN이 번갈아&quot;라는 규칙이 깨져 있습니다.</strong> 공개 config에 Mamba 연속 한 곳(<code>MM</code>)과 FFN 연속 두 곳(<code>---</code> 두 번, 인접 FFN 쌍 4개)이 있습니다(<code>report</code>의 own_layout.png). 논문 §3.5는 구성 변화를 &quot;attention 5, Mamba-2 44, FFN 49&quot;로만 적습니다.</li>
+<li><strong>§3.3의 &quot;84번째 층(7번째 attention)&quot;은 0부터 센 인덱스 84가 8번째 attention 층입니다.</strong> 같은 문단이 중요하다고 든 40, 51, 62, 73도 0부터 센 attention 층이므로(8B·56B 위치표와 일치) 기준은 0부터가 맞고 &quot;7번째&quot;가 하나 틀립니다.</li>
+</ul>
+<h3>2.2 총 파라미터 정확 일치</h3>
+<p>Mamba-2 층: in_proj = h·(2·d_inner + 2·G·N + n_head), conv1d(깊이별, 채널 d_inner + 2·G·N, 폭 4, bias), out_proj = d_inner·h, 그 밖에 A_log, D, dt_bias(각 n_head)와 게이트 RMSNorm(d_inner). attention: Q, K, V, O(head 차원 128). FFN: 2·h·d_ff(제곱 ReLU, 게이트 없음). 블록마다 사전 RMSNorm(h), 최종 norm, 입력 임베딩과 출력 층(각 V·h, V = 131,072, 분리).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>계산한 총 파라미터</th>
+<th>HF 헤더 총합(2026-12-27)</th>
+<th>차</th>
+<th>Mamba 비중</th>
+<th>attention 비중</th>
+<th>FFN 비중</th>
+<th>임베딩 비중</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8B</td>
+<td>8,100,852,736</td>
+<td>8,100,852,736</td>
+<td>0</td>
+<td>32.5%</td>
+<td>2.1%</td>
+<td>52.2%</td>
+<td>13.3%</td>
+</tr>
+<tr>
+<td>47B</td>
+<td>46,791,554,816</td>
+<td>46,791,554,816</td>
+<td>0</td>
+<td>42.2%</td>
+<td>1.6%</td>
+<td>51.6%</td>
+<td>4.6%</td>
+</tr>
+<tr>
+<td>56B</td>
+<td>56,324,350,464</td>
+<td>56,324,350,464</td>
+<td>0</td>
+<td>42.0%</td>
+<td>2.7%</td>
+<td>51.5%</td>
+<td>3.8%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>층당 파라미터(56B): Mamba-2 438,424,320, attention 150,994,944, FFN 536,870,912. 8B: Mamba-2 109,635,968, attention 41,943,040, FFN 176,160,768.</li>
+<li><strong>47B의 층 수가 5/45/48이어야만 총합이 맞습니다.</strong> 논문의 5/44/49이면 46,856,446,976으로 헤더보다 64,892,160 큽니다(Mamba-2 한 층을 FFN 한 층으로 바꾼 차이). 공개 체크포인트가 기준이므로 §3.5의 층 수 서술이 틀렸거나 다른 체크포인트를 가리킵니다(<code>04</code> D1).</li>
+<li>파라미터 중 attention 비중은 56B에서도 2.7%뿐이고 Mamba-2(42%)와 FFN(51.5%)이 거의 전부입니다. &quot;attention 층을 줄인다&quot;는 파라미터가 아니라 <strong>KV 캐시와 길이 의존 계산</strong>을 줄이는 설계입니다.</li>
+<li>비교 Transformer Nemotron-T-8B(32층, h 4096, FFN 21504, KV 8 head, 어휘 131,072 가정)는 8,053,329,920개로 H-8B의 0.994배입니다. 파라미터는 맞춘 비교입니다(어휘 크기는 논문이 적지 않아 가정).</li>
+</ul>
+<h3>2.3 56B → 47B의 파라미터 감소 분해(§3.5)</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>감소분</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>attention 5층 제거</td>
+<td>754,974,720</td>
+</tr>
+<tr>
+<td>Mamba-2 9층 제거(54 → 45)</td>
+<td>3,945,818,880</td>
+</tr>
+<tr>
+<td>FFN 6층 제거(54 → 48)</td>
+<td>3,221,225,472</td>
+</tr>
+<tr>
+<td>남은 FFN 48층의 폭 32768 → 30720</td>
+<td>1,610,612,736</td>
+</tr>
+<tr>
+<td>합</td>
+<td>9,532,631,808</td>
+</tr>
+<tr>
+<td>실제 차(56B − 47B, HF 헤더)</td>
+<td>9,532,795,648</td>
+</tr>
+</tbody>
+</table>
+<p>차 163,840은 제거된 20개 블록의 사전 RMSNorm 가중치(20 × 8192)와 정확히 같습니다. 즉 §3.5의 서술을 &quot;attention 5층, Mamba-2 9층, FFN 6층 제거, FFN 폭 30720&quot;으로 읽으면 47B가 정확히 재구성됩니다. 가장 큰 감소분은 Mamba-2 층 제거(41%)와 FFN 층 제거(34%)이고 attention 제거는 8%입니다. attention을 절반으로 줄인 것이 속도(§3)에는 가장 크게 작용하지만 파라미터 절감의 주역은 아닙니다.</p>
+<h2>3. 캐시와 처리량 산술</h2>
+<h3>3.1 캐시 크기</h3>
+<p>토큰당 KV 원소 수는 2 · (attention 층 수) · (KV head 수) · head 차원입니다. Mamba-2의 상태는 길이와 무관하게 층당 d_inner · N개(공개 코드의 캐시 크기와 같음)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>attention 층</th>
+<th>토큰당 KV 원소</th>
+<th>대 N-H 56B</th>
+<th>시퀀스당 SSM 상태 원소</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nemotron-H-8B</td>
+<td>4</td>
+<td>8,192</td>
+<td></td>
+<td>25,165,824 (24층 × 8192 × 128)</td>
+</tr>
+<tr>
+<td>Nemotron-H-47B</td>
+<td>5</td>
+<td>10,240</td>
+<td>0.5배</td>
+<td>188,743,680</td>
+</tr>
+<tr>
+<td>Nemotron-H-56B</td>
+<td>10</td>
+<td>20,480</td>
+<td>1배</td>
+<td>226,492,416</td>
+</tr>
+<tr>
+<td>Qwen-2.5-72B</td>
+<td>80</td>
+<td>163,840</td>
+<td>8.0배</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Llama-3.1-70B</td>
+<td>80</td>
+<td>163,840</td>
+<td>8.0배</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Llama-3.1-405B(Llama 3 논문 표 3의 값)</td>
+<td>126</td>
+<td>258,048</td>
+<td>12.6배</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Qwen-2.5-7B</td>
+<td>28</td>
+<td>28,672</td>
+<td>(8B 대 3.5배)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Llama-3.1-8B</td>
+<td>32</td>
+<td>65,536</td>
+<td>(8B 대 8.0배)</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>시퀀스 하나의 캐시(KV는 bf16, SSM 상태는 bf16 가정, GiB):</p>
+<table>
+<thead>
+<tr>
+<th>문맥 길이</th>
+<th>N-H-8B</th>
+<th>N-H-56B</th>
+<th>Qwen-72B(= Llama-70B)</th>
+<th>Llama-3.1-8B</th>
+<th>Qwen-7B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8,192</td>
+<td>0.17</td>
+<td>0.74</td>
+<td>2.50</td>
+<td>1.00</td>
+<td>0.44</td>
+</tr>
+<tr>
+<td>66,048(논문 처리량 측정 평균)</td>
+<td>1.06</td>
+<td>2.95</td>
+<td>20.2</td>
+<td>8.06</td>
+<td>3.53</td>
+</tr>
+<tr>
+<td>131,072</td>
+<td>2.05</td>
+<td>5.43</td>
+<td>40.0</td>
+<td>16.0</td>
+<td>7.0</td>
+</tr>
+<tr>
+<td>1,048,576</td>
+<td>16.05</td>
+<td>40.43</td>
+<td>320.0</td>
+<td>128.0</td>
+<td>56.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>KV 원소 수의 8배(56B 대 Qwen·Llama 70B급)는 확정된 산술입니다.</strong> 8B는 Llama-3.1-8B의 8분의 1, Qwen-2.5-7B(KV head 4개)의 3.5분의 1입니다.</li>
+<li><strong>짧은 문맥에서는 이득이 줄어듭니다.</strong> Mamba-2 상태가 시퀀스당 0.42 GiB(bf16, fp32면 0.84 GiB)로 길이와 무관하게 있어서, 문맥 8,192에서 56B의 캐시(0.74 GiB)는 Qwen-72B(2.5 GiB)의 3.4분의 1입니다. KV가 SSM 상태와 같아지는 길이는 56B에서 11,059토큰, 47B에서 18,432토큰, 8B에서 3,072토큰입니다. &quot;constant memory&quot;는 길이에 비례하는 부분이 없다는 뜻이고 상태가 작다는 뜻이 아닙니다.</li>
+<li>길이 1M에서도 56B의 캐시는 40.4 GiB입니다(attention 10층이 전부 차지). attention을 8%로 줄여도 1M 토큰 문맥에서 KV는 여전히 시퀀스당 수십 GiB입니다.</li>
+</ul>
+<h3>3.2 파라미터 비중과 속도</h3>
+<p>56B의 가중치는 BF16으로 112.6 GB이고 Qwen-72B는 145.4 GB입니다. 디코딩은 가중치를 배치 전체가 나눠 읽고 캐시는 시퀀스마다 읽으므로 배치가 클수록 캐시가 지배합니다.</p>
+<h3>3.3 처리량 roofline(메모리 대역폭 상한 추정)</h3>
+<p>논문 §2.6은 입력 65,536 + 출력 1,024, H100, &quot;가능한 한 큰 배치&quot;, GPU당 출력 토큰/초를 보고하고 GPU 수, 가중치 정밀도, KV 정밀도, 반복 횟수는 적지 않습니다. 기준선은 vLLM v0.7.3, Nemotron-H는 &quot;초기 Megatron-LM 구현&quot;입니다.</p>
+<p>가정: H100 80GB(가용 90%), HBM 3.35 TB/s, 한 디코딩 스텝은 가중치 한 번과 배치 전체 캐시를 읽는다, 평균 문맥 66,048, 연산·통신·커널 비효율 무시. 가중치 BF16 또는 FP8, SSM 상태 bf16 또는 fp32, GPU 수는 8로 고정하거나 배치 8 이상이 되는 최소 GPU 수로 두어 8가지 조합의 범위를 냅니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>논문 측정</th>
+<th>roofline 범위</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>56B 대 Qwen-72B</td>
+<td>2.4배</td>
+<td>1.7–7.4배</td>
+<td>범위 안(아래쪽)</td>
+</tr>
+<tr>
+<td>56B 대 Llama-70B</td>
+<td>2.4배</td>
+<td>1.6–7.3배</td>
+<td>범위 안(아래쪽)</td>
+</tr>
+<tr>
+<td>47B 대 Qwen-72B</td>
+<td>2.9배</td>
+<td>4.7–14.1배</td>
+<td><strong>범위 아래</strong></td>
+</tr>
+<tr>
+<td>47B 대 56B</td>
+<td>1.2배</td>
+<td>0.9–3.2배</td>
+<td>범위 안</td>
+</tr>
+<tr>
+<td>56B 대 Llama-405B</td>
+<td>19.6배</td>
+<td>6.5–32.8배</td>
+<td>범위 안</td>
+</tr>
+<tr>
+<td>8B 대 Qwen-7B(1 GPU, bf16)</td>
+<td>1.8배</td>
+<td>3.3배</td>
+<td>측정이 절반</td>
+</tr>
+<tr>
+<td>8B 대 Llama-8B(1 GPU, bf16)</td>
+<td>3배</td>
+<td>7.7배</td>
+<td>측정이 0.4배</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>범위가 1.7–7.4배로 넓어 이 산술은 2.4배를 <strong>확인해 주지도 부정하지도 못합니다.</strong> 측정이 상한보다 낮은 것은 정상입니다(연산·통신·커널 효율이 빠졌고 Nemotron-H 쪽 구현이 최적화 전이라고 논문이 적음).</li>
+<li>확실한 것은 방향과 하한뿐입니다. 56B가 같은 문맥에서 시퀀스당 8분의 1의 KV를 읽으므로, 메모리 용량으로 제한되는 영역에서 배치가 커져 이득이 나는 구조입니다.</li>
+<li>47B 대 56B의 20%는 attention이 절반으로 줄고(KV 0.5배) 가중치가 17% 줄어든 데서 나오는 값이며 산술로 대략 맞으나, 범위(0.9–3.2배)가 너무 넓어 정량 확인은 못 합니다.</li>
+<li>반복 횟수·분산이 없는 단일 측정이고, 그림 1·7의 값은 막대 읽기 수준입니다(2.4배, 1.2배, 19.6배는 본문 서술).</li>
+</ul>
+<h2>4. FP4 메모리 산술(§1, §3)</h2>
+<ul>
+<li>NVFP4식 블록 스케일(4비트 + 16원소마다 8비트 스케일 = 4.5비트/파라미터)을 가정하면 56B의 가중치는 29.51 GiB입니다. 논문의 &quot;29.5 GiB&quot;와 정확히 맞습니다(4.0비트로는 26.2 GiB). 따라서 §1의 &quot;56B는 FP4로 29.5 GiB가 되어 32 GiB GPU에 KV·활성이 2.5 GiB만 남는다&quot;는 맞고, 형식이 블록 스케일을 포함한 약 4.5비트임을 시사합니다(논문은 형식을 밝히지 않음).</li>
+<li>그 2.5 GiB에는 KV를 BF16으로 두면 56B에서 65,536토큰(10층 × 2 × 8 × 128 × 2B = 40 KiB/토큰), FP8이면 131,072토큰, 4.5비트면 233,017토큰이 들어갑니다. 상태 0.4 GiB 이상은 따로입니다. &quot;최대 문맥을 제한&quot;한다는 서술과 일관됩니다.</li>
+<li><strong>47B의 &quot;1M 토큰 문맥을 31.7 GiB 아래로&quot; 제약(§3.3)은 KV 정밀도에 달렸습니다.</strong> 47B 가중치는 24.51 GiB(4.5비트)이고 SSM 상태가 0.35 GiB(bf16)입니다. 1M 토큰의 KV가 들어가려면 원소당 5.4–5.7비트 이하여야 합니다. KV가 BF16이면 총 43.9 GiB, FP8이면 34.4 GiB로 31.7 GiB를 넘고, FP4(4.5비트)여야 30.2 GiB로 들어갑니다. <strong>논문은 KV 캐시 정밀도를 적지 않았고</strong>, 이 제약이 성립하려면 KV도 FP4여야 합니다(<code>04</code> D6).</li>
+</ul>
+<h2>5. 표 4·5 재계산과 표본 오차</h2>
+<h3>5.1 표 4(56B 대 Qwen-2.5-72B, Llama-3.1-70B)</h3>
+<p>서술 점검: &quot;17개 중 56B 최고 9, Qwen 7, Llama 1&quot;은 표에서 그대로 재계산됩니다(9/7/1). &quot;Llama-70B를 16개에서 앞섬&quot;도 맞습니다(Winogrande만 뒤짐). &quot;DeepSeek-V3 671B를 10개 중 4개, Llama-405B를 10개 중 5개에서 앞섬&quot;도 맞습니다(대 DS-V3: GSM8k, MBPP, Hellaswag, PIQA, 대 405B: MMLU-Pro, GSM8k, MATH, HumanEval, MBPP). 두 열의 수치는 DeepSeek-V3 보고서에서 옮겨 온 값(이탤릭)이라 평가 설정이 같다는 보장이 없습니다.</p>
+<p>표본 오차를 넣은 결과(z는 독립 표본 기준, 짝지음은 두 모델의 불일치율을 10%로 가정):</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>문항 수(가정)</th>
+<th>56B</th>
+<th>Qwen-72B</th>
+<th>Llama-70B</th>
+<th>56B−Qwen 차</th>
+<th>z(독립)</th>
+<th>z(짝)</th>
+<th>대 Qwen</th>
+<th>56B−Llama 차</th>
+<th>z(독립)</th>
+<th>대 Llama</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU-Pro</td>
+<td>12032</td>
+<td>60.5</td>
+<td>58.8</td>
+<td>51.3</td>
+<td>+1.7</td>
+<td>+2.7</td>
+<td>+5.9</td>
+<td>유의</td>
+<td>+9.2</td>
+<td>+14.4</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>14042</td>
+<td>84.2</td>
+<td>86.1</td>
+<td>78.8</td>
+<td>-1.9</td>
+<td>-4.5</td>
+<td>-7.1</td>
+<td>유의</td>
+<td>+5.4</td>
+<td>+11.7</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>GSM8k</td>
+<td>1319</td>
+<td>93.7</td>
+<td>90.9</td>
+<td>83.9</td>
+<td>+2.8</td>
+<td>+2.7</td>
+<td>+3.2</td>
+<td>유의</td>
+<td>+9.8</td>
+<td>+8.1</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>5000</td>
+<td>59.4</td>
+<td>64.6</td>
+<td>42.9</td>
+<td>-5.2</td>
+<td>-5.4</td>
+<td>-11.6</td>
+<td>유의</td>
+<td>+16.5</td>
+<td>+16.7</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MATH-L5</td>
+<td>1324</td>
+<td>35.2</td>
+<td>41.2</td>
+<td>21.1</td>
+<td>-6.0</td>
+<td>-3.2</td>
+<td>-6.9</td>
+<td>유의</td>
+<td>+14.1</td>
+<td>+8.2</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MMLU-STEM</td>
+<td>3153</td>
+<td>80.6</td>
+<td>84.9</td>
+<td>70.5</td>
+<td>-4.3</td>
+<td>-4.5</td>
+<td>-7.6</td>
+<td>유의</td>
+<td>+10.1</td>
+<td>+9.4</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>164</td>
+<td>60.4</td>
+<td>56.7</td>
+<td>57.3</td>
+<td>+3.7</td>
+<td>+0.7</td>
+<td>+1.5</td>
+<td>오차 안</td>
+<td>+3.1</td>
+<td>+0.6</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>HumanEval+</td>
+<td>164</td>
+<td>54.3</td>
+<td>50.0</td>
+<td>52.4</td>
+<td>+4.3</td>
+<td>+0.8</td>
+<td>+1.7</td>
+<td>오차 안</td>
+<td>+1.9</td>
+<td>+0.3</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>MBPP</td>
+<td>257</td>
+<td>77.8</td>
+<td>78.2</td>
+<td>70.0</td>
+<td>-0.4</td>
+<td>-0.1</td>
+<td>-0.2</td>
+<td>오차 안</td>
+<td>+7.8</td>
+<td>+2.0</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MBPP+</td>
+<td>378</td>
+<td>67.2</td>
+<td>71.7</td>
+<td>66.9</td>
+<td>-4.5</td>
+<td>-1.3</td>
+<td>-2.8</td>
+<td>짝지음에서만</td>
+<td>+0.3</td>
+<td>+0.1</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>ARC-C</td>
+<td>1172</td>
+<td>95.0</td>
+<td>95.8</td>
+<td>93.0</td>
+<td>-0.8</td>
+<td>-0.9</td>
+<td>-0.9</td>
+<td>오차 안</td>
+<td>+2.0</td>
+<td>+2.0</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>Hellaswag</td>
+<td>10042</td>
+<td>89.0</td>
+<td>87.6</td>
+<td>88.1</td>
+<td>+1.4</td>
+<td>+3.1</td>
+<td>+4.4</td>
+<td>유의</td>
+<td>+0.9</td>
+<td>+2.0</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>Winogrande</td>
+<td>1267</td>
+<td>84.5</td>
+<td>84.4</td>
+<td>85.6</td>
+<td>+0.1</td>
+<td>+0.1</td>
+<td>+0.1</td>
+<td>오차 안</td>
+<td>-1.1</td>
+<td>-0.8</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>PIQA</td>
+<td>1838</td>
+<td>85.0</td>
+<td>83.6</td>
+<td>84.1</td>
+<td>+1.4</td>
+<td>+1.2</td>
+<td>+1.9</td>
+<td>오차 안</td>
+<td>+0.9</td>
+<td>+0.8</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>OBQA</td>
+<td>500</td>
+<td>48.6</td>
+<td>46.2</td>
+<td>47.6</td>
+<td>+2.4</td>
+<td>+0.8</td>
+<td>+1.7</td>
+<td>오차 안</td>
+<td>+1.0</td>
+<td>+0.3</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>MATH-R1</td>
+<td>5000</td>
+<td>87.8</td>
+<td>73.9</td>
+<td>38.7</td>
+<td>+13.9</td>
+<td>+17.9</td>
+<td>+31.1</td>
+<td>유의</td>
+<td>+49.1</td>
+<td>+59.2</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MATH-L5-R1</td>
+<td>1324</td>
+<td>74.8</td>
+<td>53.2</td>
+<td>16.7</td>
+<td>+21.6</td>
+<td>+11.9</td>
+<td>+24.9</td>
+<td>유의</td>
+<td>+58.1</td>
+<td>+36.9</td>
+<td>유의</td>
+</tr>
+</tbody>
+</table>
+<p>(z의 &quot;유의&quot;는 |z| ≥ 1.96입니다. &quot;짝지음에서만&quot;은 독립 표본으로는 아니고 불일치율 10% 가정에서만 그렇다는 뜻입니다.)</p>
+<ul>
+<li><strong>대 Qwen-72B: 56B가 표본 오차 밖에서 앞서는 과제 5개(MMLU-Pro, GSM8k, Hellaswag, MATH-R1, MATH-L5-R1), 뒤지는 과제 5개(MMLU, MATH, MATH-L5, MMLU-STEM, MBPP+(짝지음에서만)), 오차 안 7개</strong>입니다. &quot;56B 최고 9개&quot; 중 표본 오차 밖은 5개이고 그중 2개가 R1 프롬프트 과제입니다.</li>
+<li><strong>R1 형식 과제(MATH-R1, MATH-L5-R1)가 격차의 큰 부분입니다.</strong> 같은 MATH인데 56B는 4-shot CoT 59.4에서 R1식 프롬프트 87.8로 +28.4, Qwen-72B는 64.6 → 73.9로 +9.3, Llama-70B는 42.9 → 38.7로 −4.2입니다. 프롬프트(DeepSeek-R1이 만든 few-shot 예시)에 대한 반응 차이이고 &quot;구조 차이&quot;의 증거가 아닙니다.</li>
+<li><strong>코드 4개 과제는 문항 수가 164–378이라 어떤 모델 간 차이도 판정되지 않습니다.</strong> 표준오차가 3.8–5.3점인데 격차는 0.3–4.5점입니다. 하이브리드가 코드에 강하다는 식의 해석은 근거가 없습니다.</li>
+<li><strong>17개 과제는 독립이 아닙니다.</strong> MATH 계열이 네 행(MATH, Level 5, R1 두 개), MMLU 계열 두 행(MMLU, STEM), 코드 4행(HumanEval/+, MBPP/+)이라 독립 벤치마크는 약 10개입니다. &quot;9 대 7 대 1&quot;의 세기는 과제 수를 늘려 센 것입니다.</li>
+<li><strong>대 Llama-70B</strong>: 표본 오차 밖에서 56B가 앞서는 과제 11개(MMLU-Pro, MMLU, GSM8k, MATH, MATH-L5, MMLU-STEM, MBPP, ARC-C, Hellaswag, MATH-R1, MATH-L5-R1), 뒤지는 과제 0개, 오차 안 6개입니다. 이 쪽 주장(&quot;Llama-70B를 앞섬&quot;)은 표본 오차를 넣어도 유지됩니다. 단 비교 기준이 Llama-3.1-70B-<strong>Base</strong> 하나이고 데이터·학습 토큰이 다릅니다.</li>
+<li><strong>47B 대 56B(15개 공통 과제)</strong>: 평균 차이 −0.51점, 47B가 낮은 과제 11개입니다. 가장 큰 하락은 MATH −2.0점(z −2.0, 독립 기준 유의), MBPP −1.9, MBPP+ −1.6, MATH-L5 −1.1, Hellaswag −1.1(z −2.4)이고 MMLU-Pro는 47B가 +1.3점 높습니다(z +2.1, 압축 모델이 교사보다 높음). &quot;near-lossless&quot;는 평균으로는 맞고 MATH에서는 −2.0점입니다.</li>
+</ul>
+<h3>5.2 표 5(8B 대 Transformer, Qwen-2.5-7B, Llama-3.1-8B)</h3>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>문항 수(가정)</th>
+<th>H-8B</th>
+<th>T-8B</th>
+<th>H−T 차</th>
+<th>z(독립)</th>
+<th>z(짝)</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU-Pro</td>
+<td>12032</td>
+<td>44.0</td>
+<td>41.4</td>
+<td>+2.6</td>
+<td>+4.1</td>
+<td>+9.0</td>
+<td>유의</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>14042</td>
+<td>72.8</td>
+<td>73.2</td>
+<td>-0.4</td>
+<td>-0.8</td>
+<td>-1.5</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>GSM8k</td>
+<td>1319</td>
+<td>87.1</td>
+<td>89.0</td>
+<td>-1.9</td>
+<td>-1.5</td>
+<td>-2.2</td>
+<td>짝지음에서만</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>5000</td>
+<td>46.5</td>
+<td>46.7</td>
+<td>-0.2</td>
+<td>-0.2</td>
+<td>-0.5</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>MATH-L5</td>
+<td>1324</td>
+<td>22.9</td>
+<td>25.8</td>
+<td>-2.9</td>
+<td>-1.7</td>
+<td>-3.3</td>
+<td>짝지음에서만</td>
+</tr>
+<tr>
+<td>MMLU-STEM</td>
+<td>3153</td>
+<td>65.4</td>
+<td>65.6</td>
+<td>-0.2</td>
+<td>-0.2</td>
+<td>-0.4</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>164</td>
+<td>58.5</td>
+<td>59.8</td>
+<td>-1.3</td>
+<td>-0.2</td>
+<td>-0.5</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>HumanEval+</td>
+<td>164</td>
+<td>55.5</td>
+<td>53.0</td>
+<td>+2.5</td>
+<td>+0.5</td>
+<td>+1.0</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>MBPP</td>
+<td>257</td>
+<td>65.4</td>
+<td>63.4</td>
+<td>+2.0</td>
+<td>+0.5</td>
+<td>+1.0</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>MBPP+</td>
+<td>378</td>
+<td>59.5</td>
+<td>61.4</td>
+<td>-1.9</td>
+<td>-0.5</td>
+<td>-1.2</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>ARC-C</td>
+<td>1172</td>
+<td>88.7</td>
+<td>88.3</td>
+<td>+0.4</td>
+<td>+0.3</td>
+<td>+0.4</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>Hellaswag</td>
+<td>10042</td>
+<td>83.2</td>
+<td>82.5</td>
+<td>+0.7</td>
+<td>+1.3</td>
+<td>+2.2</td>
+<td>짝지음에서만</td>
+</tr>
+<tr>
+<td>Winogrande</td>
+<td>1267</td>
+<td>80.5</td>
+<td>78.8</td>
+<td>+1.7</td>
+<td>+1.1</td>
+<td>+1.9</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>PIQA</td>
+<td>1838</td>
+<td>82.2</td>
+<td>82.0</td>
+<td>+0.2</td>
+<td>+0.2</td>
+<td>+0.3</td>
+<td>오차 안</td>
+</tr>
+<tr>
+<td>OBQA</td>
+<td>500</td>
+<td>47.2</td>
+<td>44.8</td>
+<td>+2.4</td>
+<td>+0.8</td>
+<td>+1.7</td>
+<td>오차 안</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문의 &quot;7/15에서 더 높고 4개 과제에서 1점 이내&quot;는 재현되지 않습니다.</strong> 재계산하면 하이브리드가 높은 과제 8개, 낮은 과제 7개이고 차이가 1점 이내인 과제가 6개(MMLU, MATH, MMLU-STEM, ARC-C, Hellaswag, PIQA), 1점을 넘어 앞서는 과제 5개, 1점을 넘어 뒤지는 과제 4개입니다. 7과 4를 만드는 구분 기준을 찾지 못했습니다(<code>04</code> D8).</li>
+<li><strong>독립 표본 기준에서 유의한 차이는 MMLU-Pro(+2.6) 하나뿐</strong>이고 짝지음 가정을 더하면 GSM8k(−1.9, T 우위), MATH-L5(−2.9, T 우위), Hellaswag(+0.7, H 우위)가 더해져 4개입니다. 부호 검정(8 대 7)은 p = 1.0입니다. 결과는 **&quot;하이브리드가 Transformer와 같거나 낫다&quot;를 지지하는 증거가 아니라 &quot;큰 차이가 검출되지 않았다&quot;**입니다. 이는 &quot;equal or better&quot;보다 약한 문장입니다.</li>
+<li>비교의 한계는 (1) 각각 한 번 학습한 단일 실행입니다. (2) 하이브리드는 위치 임베딩이 없고 Transformer는 RoPE입니다. (3) 블록 수가 다릅니다(52 대 64). (4) 평가 설정은 같습니다(저자가 같은 하니스로 돌림).</li>
+<li>세 모델 중 최고 개수는 논문이 적은 7(H-8B) 대 8(Qwen-7B) 대 0(Llama-8B)이 그대로 재계산됩니다. Qwen-2.5-7B는 MMLU-Pro에서 +4.3, MMLU-STEM에서 +5.8점 앞서고(둘 다 독립 기준 유의) 하이브리드는 Winogrande +4.4, GSM8k +3.8, Hellaswag +2.9에서 앞섭니다.</li>
+</ul>
+<h2>6. MiniPuzzle(표 6, §3.4–3.5)</h2>
+<ul>
+<li><strong>후보 3개의 짧은 증류 전후 AVERAGE:</strong> 후보 1 63.3 → 69.3, 후보 2 62.1 → 69.6, 후보 3 53.7 → 69.5(부모 56B는 70.6). <strong>증류 전 순위(1 &gt; 2 &gt; 3)가 증류 후 순위(2 &gt; 3 &gt; 1)와 정반대</strong>이고 Spearman 순위상관이 −0.5입니다. 증류 후 세 후보 차이는 0.3점입니다.</li>
+<li>이 차이 0.3점은 한 과제(GSM8k, n = 1,319, 정확도 90%)의 표준오차 0.83점보다 작습니다. 후보 2를 고른 것은 사실상 동률에서 하나를 고른 것입니다. 후보 3은 짧은 증류 전 GSM8k 19.5, 코드 23.0이었다가 약 7B 토큰 만에 90.5, 64.9로 복구됩니다. 이는 <strong>짧은 증류가 구조 선택의 영향을 거의 지운다</strong>는 뜻이고, 따라서 NAS 순위 지표(다음 토큰 정확도, 부모 일치도)가 최종 모델에 미치는 영향은 이 표로는 알 수 없습니다.</li>
+<li><strong>후보 선택이 보고 벤치마크와 겹칩니다.</strong> 표 6의 선택 과제(MMLU, 상식, GSM8k, 코드)가 표 4에 다시 보고됩니다. 3개 중 하나를 고르는 효과는 작지만(차이 0.3점) 선택과 보고에 같은 벤치마크를 쓴 점은 적어 둡니다.</li>
+<li><strong>AVERAGE 열을 재현할 수 없습니다.</strong> 표의 네 행 평균은 56B에서 77.55인데 AVERAGE는 70.6입니다. 후보에서도 같은 식으로 어긋납니다(후보 1 증류 전 66.4 대 63.3). 캡션은 &quot;평균이 서로 다른 과제 집합&quot;이라 적었으나 어떤 집합인지 없습니다. 상식 평균 67.6은 표 4의 5과제 평균(95.0, 89.0, 84.5, 85.0, 48.6의 평균 80.4)과도 크게 다릅니다(&quot;조금 다르다&quot;는 서술과 맞지 않음). 표 6의 GSM8k 56B 91.4는 표 4의 93.7과 2.3점 다릅니다.</li>
+<li><strong>&quot;약 300배 적은 토큰&quot;(§3, §3.5)</strong>: 20T / 63B = 317배는 최종 증류만 센 값입니다. 짧은 증류를 후보 3개 각 70억 토큰으로 읽으면 20T / (63B + 21B) = 238배, 70억 토큰이 전체라면 286배입니다. &quot;약 300배&quot;는 238–317배 중 위쪽 끝입니다. 처음부터 학습한 47B와의 비교가 없고 &quot;20조 토큰으로 처음부터&quot;는 가상의 기준입니다.</li>
+<li><strong>가지치기 구성(§2.3의 파라미터 분해)</strong>: attention은 절반(10 → 5), Mamba-2는 83%(54 → 45), FFN은 89%(54 → 48)를 남겼고 FFN 폭은 6.3% 줄였습니다. 층 중요도(MSE)에서 attention 층 일부가 가장 덜 중요한 층에 든다는 §3.2의 관찰과 일치합니다. Mamba head·head 차원 가지치기는 &quot;정확도가 크게 나빠져&quot; 쓰지 못했다고 하나 수치가 없습니다.</li>
+<li>속도 이득 1.2배는 §3.3의 산술로 확인되지 않습니다(범위 0.9–3.2배).</li>
+</ul>
+<h2>7. FP8 레시피(§2.3, 그림 5, 6)</h2>
+<ul>
+<li><strong>적용 범위 산술(56B 층 구성 기준).</strong> 앞 4층과 뒤 4층은 둘 다 <code>M-M-</code>(Mamba-2, FFN 두 번씩)입니다. 층 선형 파라미터(in/out 투영, attention 투영, FFN)의 7.2%가 BF16으로 남습니다.</li>
+<li><strong>§2.3은 &quot;모든 선형 층(FFN 두 선형과 attention의 QKV·출력 투영)&quot;만 적고 Mamba-2의 입출력 투영을 말하지 않습니다.</strong> Mamba-2 투영이 FP8이면 층 선형 파라미터의 92.8%가 FP8이고, FFN과 attention만 FP8이면 52.3%입니다. Mamba-2 투영은 층 선형 파라미터의 43.7%입니다. 서술이 어느 쪽인지 정해 주지 않습니다(<code>04</code> D5). §1은 &quot;첫 4개와 마지막 4개 <strong>GEMM</strong>을 BF16으로 둔다&quot;고, §2.3은 &quot;첫 4개와 마지막 4개 <strong>층</strong>&quot;이라고 적어 단위도 다릅니다.</li>
+<li><strong>근거가 하이브리드가 아니라 8B Transformer 한 쌍입니다.</strong> 그림 5(3조 토큰), 그림 6(15조 토큰, 하류 정확도 곡선)은 모두 &quot;8B Transformer&quot;의 BF16 대 FP8이고 각 한 번 실행입니다. 56B 하이브리드에는 BF16 대조군이 없습니다. 그림 6은 점 값과 오차 구간이 없어 FP8 정확도가 &quot;항상 같거나 좋다&quot;를 표본 오차와 비교할 수 없습니다.</li>
+<li><strong>손실 격차의 상대값 0.1% 미만</strong>은 그림으로만 있고 절댓값이 없습니다. 격차가 마지막 4분의 1에서 다시 벌어진다는 서술과 &quot;log-likelihood가 믿을 만한 예측 변수가 아니었다&quot;는 서술은 FP8의 하류 성능 동등성을 로그 가능도로 확인할 수 없다는 뜻이므로, 동등성 판단은 하류 벤치마크 정확도에 전적으로 달렸고 그 표가 공개되지 않았습니다.</li>
+<li>추론 모델(표 11, 12)에서 FP8 후처리 양자화의 변화: 47B는 평균 −0.15점(AIME25 ±0, Arena Hard −4.5, LCB +3.2), 8B는 평균 −0.97점(AIME25 −5.0, LCB −4.7, BFCL +1.8)입니다. 이 표는 후학습 양자화이고 사전학습 FP8과 다른 이야기입니다.</li>
+</ul>
+<h2>8. 학습 산술과 데이터 표 합계</h2>
+<ul>
+<li><strong>배치:</strong> 768 × 8,192 = 6,291,456토큰(논문과 일치). 20조 토큰은 3,178,914스텝, 15조는 2,384,186스텝입니다. 워밍업 250억 토큰은 3,974스텝, 83억 토큰은 1,319스텝입니다.</li>
+<li><strong>병렬화:</strong> 텐서 병렬 8 × 데이터 병렬 768 = 6,144 GPU로 논문의 6144개와 일치합니다. 전역 배치 768이 데이터 병렬 768과 같아 복제본당 마이크로배치가 1입니다.</li>
+<li><strong>단계 전환:</strong> 8B에서 60%는 9조, 80%는 12조 토큰이고 그림 6의 &quot;9조에서 정확도가 뛴다&quot;는 서술과 일치합니다. 56B는 12조, 16조입니다. 마지막 380B 토큰 단계는 19.62조에서 시작합니다.</li>
+<li><strong>연산량(6ND 근사, 입력 임베딩 제외):</strong> 56B 약 6.6e24 FLOP, 8B 약 6.8e23 FLOP입니다. H100 6,144개의 BF16 피크 989 TFLOPS에서 MFU 30/40/50%면 각각 42/32/25일입니다. 논문은 학습 시간과 MFU를 적지 않습니다.</li>
+<li><strong>데이터 표:</strong> 표 2 합 6,256B(비합성 4,384B + 합성 1,872B)는 본문 &quot;6.3조, 비합성 4.4조 + 합성 1.9조&quot;와 맞고 비율 합이 100.0%입니다. 표 3의 합성 합계 1,873.1B는 본문 &quot;1.8조 이상&quot;과 맞습니다(저품질 336.3B + 고품질 1,536.8B). SFT 형식 합성 174 + 35 + 21 = 230B로 서술과 일치합니다.</li>
+<li><strong>표 2와 표 3이 어긋나는 한 곳</strong>: 표 2의 고품질 원본 토큰은 554B인데 표 3의 고품질 원본(합성 재작성 대상)은 451.3B입니다. 차이 102.7B의 설명이 없습니다(재작성에 쓰이지 않은 부분일 수 있음).</li>
+</ul>
+<h2>9. 후속 학습 표(표 7–12)</h2>
+<ul>
+<li><strong>정렬 파일럿(표 9, 10):</strong> 같은 데이터의 &quot;Exp&quot; 8B Transformer와 하이브리드에서 모든 격차가 1.7점 이하(표 9: MMLU 70.3 대 69.9, GSM8k 64.8 대 64.1, PIQA 81.1 대 82.8 등, 표 10: MT-Bench 7.9 대 8.0 등)입니다. 각각 한 번 실행이고, 선택 과정이 다릅니다. 최고 Transformer는 RPO 세 번, 최고 하이브리드는 DPO 두 번으로 &quot;두 방법 중 최고&quot;를 골랐으므로 후보 수와 선택 방식이 모델마다 다릅니다.</li>
+<li><strong>추론 모델(표 11, 12):</strong>
+<ul>
+<li><strong>§5.3의 &quot;Qwen3 32B를 비코딩 전부에서 앞선다&quot;는 표 11과 맞지 않습니다.</strong> 47B 추론 모델의 비코딩 7개 지표 중 AIME25(54.2 대 55.8)와 Arena Hard(85.0 대 93.8)는 Qwen3-32B가 높습니다. 앞서는 것은 MATH500, GPQA-D, BFCL, IFEval 두 개입니다(<code>04</code> D7).</li>
+<li>Llama-Nemotron Super 49B 대비 &quot;같거나 더 좋다&quot;는 MATH500(96.2 대 96.6)이 −0.4로 같은 수준이고 나머지는 같거나 높아 맞습니다.</li>
+<li>문항 수가 작은 지표가 많습니다. AIME25는 30문항(1점 = 0.3문항, 단일 표본 표준오차 약 9점), GPQA-D 198문항(약 3.6점), MATH500 500문항(약 0.9점)입니다. 표 11의 47B와 Llama-Nemotron Super의 격차(AIME25 +1.2, MATH500 −0.4, GPQA-D +0.6)는 모두 표본 오차의 0.1–0.3배입니다. 샘플링 횟수와 시드는 적혀 있지 않습니다.</li>
+</ul>
+</li>
+<li><strong>VLM(표 7, 8):</strong> 8B-VLM은 Llama 기반 VLM에 MMMU +6.5(z +2.8, 독립 기준 유의)로 앞서고 8개 중 3개에서 앞섭니다. Qwen 기반 VLM에는 8개 중 4개에서 앞서나 차이는 모두 표본 오차 안입니다(MMMU +0.2 등). 56B-VLM은 NVLM-D 72B에 8개 중 6개에서 앞서지만 같은 레시피로 만든 Qwen2.5-72B 기반 VLM에는 8개 중 3개에서만 앞섭니다(MMMU −1.5, TextVQA −2.4, RealWorldQA −3.0, OCRBench −7). &quot;최고 수준(state-of-the-art)&quot;은 NVLM-D 대비로는 맞고 Qwen 기반 VLM에는 뒤지는 과제가 더 많습니다.</li>
+</ul>
+<h2>10. 통계 점검 요약</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비교 조건(같은 토큰, 같은 규모, 직접 학습한 기준선?)</td>
+<td>H-8B 대 T-8B만 같은 데이터·같은 규모(파라미터 0.994배)의 직접 학습. 56B 대 Qwen·Llama는 데이터·토큰이 다른 외부 모델이고 기준선 학습 토큰은 논문에 없음</td>
+</tr>
+<tr>
+<td>시드·반복</td>
+<td>사전학습 비교 전부 단일 실행. 시드 분산을 보고한 같은 규모 연구는 이 논문 안에 없음</td>
+</tr>
+<tr>
+<td>표본 오차</td>
+<td>문항 수 가정 하에 17개 과제 중 대 Qwen 5개 앞섬·5개 뒤짐·7개 오차 안, 8B 대 T는 독립 기준 1개만 유의</td>
+</tr>
+<tr>
+<td>속도·메모리</td>
+<td>KV 원소 8분의 1은 확정, 처리량 2.4배 등은 조건 미기재라 산술로 범위(1.7–7.4배)만 확인. 단일 측정</td>
+</tr>
+<tr>
+<td>긴 문맥</td>
+<td>사전학습 모델 평가는 8K 문맥 이하. RULER 83%(128k)는 긴 문맥 SFT를 한 추론 모델의 비추론 모드 단일 수치로 과제 수·표본 수가 없음</td>
+</tr>
+<tr>
+<td>&quot;같은 성능&quot; 판단</td>
+<td>FP8 대 BF16과 47B 대 56B 모두 동등성 판정 기준이 서술에 없음. 47B는 평균 −0.51점이고 MATH −2.0(유의)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증</h1>
+<h2>1. 대조 범위</h2>
+<ul>
+<li><strong>논문 구현 저장소는 없습니다.</strong> NVIDIA가 공개한 것은 체크포인트와 Hugging Face용 모델 파일입니다. 학습 코드는 Megatron-LM(논문 §2.4)과 Transformer Engine에 있으나 Megatron-LM의 현재 head(30968f9, 2026-12-25)는 mamba 모듈을 <code>hybrid</code> 모듈로 옮겨 놓아 2025년 논문 시점의 코드가 아닙니다. 이 문서는 **공식 HF 저장소의 <code>config.json</code>, <code>configuration_nemotron_h.py</code>, <code>modeling_nemotron_h.py</code>(78 KB, NVIDIA 제공 <code>trust_remote_code</code> 파일)**를 정적으로 읽어 논문과 대조했습니다. 실행하지 않았습니다.</li>
+<li>대조 대상 체크포인트: <code>nvidia/Nemotron-H-{8B,47B,56B}-Base-8K</code>(2025-08-21 수정, revision 94ea861, 81a3fb4, 1fb0949). 이름의 8K는 컨텍스트 길이 8,192입니다(<code>max_position_embeddings</code>).</li>
+<li>공개되지 않은 것: FP8 학습 코드와 설정, MiniPuzzle(중요도 추정·NAS·증류) 코드, 평가 하니스 설정, 처리량 측정 스크립트, 학습 로그와 그림 5·6의 원자료.</li>
+</ul>
+<h2>2. 논문 ↔ 공개 설정·모델 코드</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>공개 config·코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>층 수</td>
+<td>8B 52, 56B 118</td>
+<td><code>num_hidden_layers</code> 52, 118</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>hidden, FFN</td>
+<td>4096/21504, 8192/32768</td>
+<td><code>hidden_size</code>, <code>intermediate_size</code> 같음</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Q/KV head</td>
+<td>32/8, 64/8</td>
+<td><code>num_attention_heads</code> 32/64, <code>num_key_value_heads</code> 8, <code>attention_head_dim</code> 128</td>
+<td>일치(head 차원 128은 논문에 없음)</td>
+</tr>
+<tr>
+<td>Mamba-2 state, group, head 차원, expand, conv</td>
+<td>128/256, 8, 64, 2, 4</td>
+<td><code>ssm_state_size</code> 128/256, <code>n_groups</code> 8, <code>mamba_head_dim</code> 64, <code>expand</code> 2, <code>conv_kernel</code> 4</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Mamba head 수</td>
+<td>논문에 없음</td>
+<td>128(8B), 256(56B) = d_inner 8192, 16384 / 64</td>
+<td>d_inner = expand × hidden와 일치</td>
+</tr>
+<tr>
+<td>층 구성</td>
+<td>그림 2(8B, 56B), §3.5(47B)</td>
+<td><code>hybrid_override_pattern</code>(M=Mamba-2, *=attention, -=FFN)</td>
+<td>8B·56B 일치, 47B는 층 수가 어긋남(D1)</td>
+</tr>
+<tr>
+<td>위치 임베딩 없음</td>
+<td>§2.1</td>
+<td>attention 클래스에 RoPE 호출이 없음(<code>position_embeddings</code> 인자는 주석 처리된 TODO)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>제곱 ReLU FFN, 게이트 없음</td>
+<td>§2.1</td>
+<td><code>mlp_hidden_act: relu2</code>, <code>up_proj</code>·<code>down_proj</code> 두 개</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>bias 없음, dropout 없음</td>
+<td>§2.1</td>
+<td><code>attention_bias</code>, <code>mlp_bias</code>, <code>use_bias</code> false, dropout 0.0</td>
+<td>일치. conv1d에는 bias가 있음(<code>use_conv_bias: true</code>, 선형 층이 아니라 서술과 충돌하지 않음)</td>
+</tr>
+<tr>
+<td>RMSNorm, 층마다 잔차</td>
+<td>§2.1</td>
+<td>블록마다 사전 RMSNorm + 잔차, 최종 <code>norm_f</code></td>
+<td>일치. 층 단위가 Mamba-2/attention/FFN 각각 한 블록</td>
+</tr>
+<tr>
+<td>입력·출력 임베딩 분리</td>
+<td>§2.1</td>
+<td><code>tie_word_embeddings: false</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>Mamba-2 게이트 RMSNorm</td>
+<td>논문에 서술 없음</td>
+<td><code>MambaRMSNormGated</code>, 그룹 크기 d_inner / n_groups, <code>norm_before_gate=False</code></td>
+<td>Mamba-2 기본 구현. 서술 없음</td>
+</tr>
+<tr>
+<td>컨텍스트 길이</td>
+<td>사전학습 시퀀스 8192(§2.4), 처리량은 65,536+1,024(§2.6)</td>
+<td>공개 체크포인트는 <code>-8K</code>, <code>max_position_embeddings</code> 8192</td>
+<td>처리량 측정이 학습 길이의 8배 입력(D9)</td>
+</tr>
+<tr>
+<td>추론 캐시</td>
+<td>§1 &quot;Mamba는 토큰당 상수 계산·메모리&quot;</td>
+<td>동적 캐시가 attention 층만 길이에 비례하는 KV, Mamba 층은 d_inner × N 상태와 conv 상태를 둠</td>
+<td>일치(<code>03</code> §3의 산술 기반)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 차이와 불일치 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>근거</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td><strong>47B 층 수가 공개 체크포인트와 다릅니다.</strong> 논문 §3.5는 attention 5, Mamba-2 44, FFN 49인데 공개 config의 패턴은 5, 45, 48이고 파라미터 총합 46,791,554,816이 이 값에서만 정확히 일치합니다(논문 값이면 +64,892,160)</td>
+<td><code>03</code> §2.2, §2.3</td>
+<td>§3.5를 인용할 때 층 수를 쓰지 말고 공개 config를 기준으로 삼아야 합니다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>47B 패턴은 &quot;Mamba-2와 FFN이 번갈아&quot; 규칙이 깨져 있습니다(<code>MM</code> 한 곳, <code>---</code> 두 곳). 그림 2의 캡션은 8B·56B에만 해당합니다</td>
+<td><code>03</code> §2.1</td>
+<td>47B의 KV·SSM 산술은 attention 5층, Mamba 45층으로 해야 맞습니다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§3.3의 &quot;84번째 층(7번째 attention)&quot;은 0부터 센 84가 8번째 attention 층입니다</td>
+<td><code>03</code> §2.1</td>
+<td>중요도 순위 서술 위치 오기</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>그림 8이 모델을 &quot;Nemotron-5-56B&quot;, &quot;Nemotron-5-47B&quot;로 표기합니다(본문은 Nemotron-H)</td>
+<td>그림 8</td>
+<td>내부 이름이 남은 것으로 보임(추측)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>FP8 적용 범위: §1은 &quot;첫·마지막 4개 GEMM&quot;, §2.3은 &quot;첫·마지막 4개 층&quot;입니다. §2.3은 선형 층의 예로 FFN과 attention 투영만 들고 Mamba-2 입출력 투영은 말하지 않습니다(Mamba-2 투영이 층 선형 파라미터의 43.7%)</td>
+<td><code>03</code> §7</td>
+<td>FP8 레시피를 재현하려면 Mamba-2 투영이 FP8인지 확인해야 합니다</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§3의 &quot;1M 토큰 문맥을 FP4 추론으로 31.7 GiB 아래에&quot; 제약은 KV 캐시가 약 5.7비트/원소 이하일 때만 성립합니다. BF16 KV면 43.9 GiB, FP8 KV면 34.4 GiB입니다. 논문은 KV 정밀도를 적지 않습니다</td>
+<td><code>03</code> §4</td>
+<td>5090에서 장문맥이 된다는 서술은 KV도 4비트급이라는 숨은 가정에 달렸습니다</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§5.3은 47B 추론 모델이 &quot;Qwen3 32B를 비코딩 벤치마크 전부에서 앞선다&quot;고 하나 표 11에서 AIME25(54.2 대 55.8)와 Arena Hard(85.0 대 93.8)는 Qwen3-32B가 높습니다</td>
+<td><code>03</code> §9</td>
+<td>&quot;비코딩 전부&quot;는 인용 금지</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>§2.5의 &quot;H-8B가 T-8B보다 7/15에서 높고 4개에서 1점 이내&quot;는 표 5에서 재현되지 않습니다(8개 높음, 7개 낮음, 1점 이내 6개)</td>
+<td><code>03</code> §5.2</td>
+<td>서술이 결과보다 낙관적이지는 않으나 정확하지 않습니다</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>사전학습은 8K 길이이고 공개 체크포인트도 8K인데 처리량은 입력 65,536으로 재고, 그 길이에서의 정확도는 보고하지 않습니다</td>
+<td>§2.4, §2.6, HF 모델 카드</td>
+<td>속도와 정확도가 다른 조건입니다. 장문맥 정확도는 추론 모델의 RULER 83%(128k, 비추론 모드, 긴 문맥 SFT 후)뿐입니다</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>&quot;약 300배 적은 토큰&quot;은 최종 증류 630억 토큰만 센 값입니다(짧은 증류를 더하면 238–286배)</td>
+<td><code>03</code> §6</td>
+<td>인용할 때 범위를 적어야 합니다</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>표 6의 AVERAGE와 상식 평균이 표의 행 평균·표 4의 상식 평균과 크게 다릅니다(70.6 대 77.55, 67.6 대 80.4). 캡션은 &quot;조금 다르다&quot;고 적습니다</td>
+<td><code>03</code> §6</td>
+<td>표 6은 후보 간 상대 비교로만 읽어야 합니다</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>표 2의 고품질 원본 554B와 표 3의 고품질 원본 451.3B가 다릅니다</td>
+<td><code>03</code> §8</td>
+<td>설명 없음</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>(정적 관찰, 실행하지 않음) HF <code>HybridMambaAttentionDynamicCache.update_conv_state</code>가 <code>self.conv_states.device</code>를 읽는데 <code>conv_states</code>는 리스트로 만들어져 있습니다. 같은 파일이 <code>modeling_mamba2.py</code>에서 복사됐다고 주석이 적혀 있고(해당 클래스에서는 텐서) 캐시 초기화 경로(prefill, <code>cache_init=True</code>)에서 호출됩니다</td>
+<td><code>modeling_nemotron_h.py</code> 라인 155–260, 440–470</td>
+<td>사용하는 transformers 판이 다르면 문제가 되지 않을 수 있습니다. 내장 NemotronH 구현은 다를 수 있습니다. 실행 확인은 R로 둡니다</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>공개 가중치의 라이선스는 <code>license: other</code>, 이름 &quot;NVIDIA Internal Scientific Research and Development Model License&quot;입니다. 논문 초록의 &quot;releasing&quot;은 이 조건의 공개입니다</td>
+<td>HF 모델 카드</td>
+<td>상업적 이용·재배포 조건은 전문을 읽어야 합니다(이번에 전문은 읽지 않음)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장 검증 (C)</h2>
+<p>판정: <strong>확인</strong>(식·산술로 재현), <strong>부분</strong>(방향은 맞으나 크기·조건에 단서), <strong>약함</strong>(표본 오차 안이거나 근거가 단일 실행), <strong>수정</strong>(서술이 표와 다름), <strong>확인 불가</strong>(공개 자료로 검증 못 함).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>8B·56B는 attention 층이 약 8%이고 고르게 흩어져 있다(§2.1, 그림 2)</td>
+<td>확인</td>
+<td>8B 7.7%, 56B 8.5%, 11층 간격, 첫 Mamba·끝 FFN·attention 뒤 FFN(<code>03</code> §2). 47B는 5.1%이고 불규칙(D2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>총 파라미터는 8B/47B/56B(표 1, 제목)</td>
+<td>확인</td>
+<td>계산이 HF 헤더 총합과 0 차이(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>56B는 Qwen-2.5-72B·Llama-3.1-70B와 같거나 더 정확하다(§2.5, 표 4)</td>
+<td>부분</td>
+<td>Llama-70B 대비는 오차 밖에서 11개 앞서고 0개 뒤짐. Qwen-72B 대비는 5개 앞서고 5개 뒤지고 7개 오차 안. 앞선 9개 중 2개는 R1 프롬프트 과제(<code>03</code> §5.1). 데이터·토큰이 다른 외부 모델과 비교</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>8B 하이브리드는 같은 데이터의 Transformer와 같거나 더 정확하다(§2.5, 표 5)</td>
+<td>약함</td>
+<td>8개 높고 7개 낮음, 독립 기준 유의한 과제 1개(MMLU-Pro). 부호 검정 p = 1.0. 단일 실행, 위치 방식(NoPE 대 RoPE)·블록 수가 다름(<code>03</code> §5.2)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>추론 최대 3배 빠르다(그림 1, 7, §2.6)</td>
+<td>부분</td>
+<td>KV 원소 수 8분의 1(확인). 처리량 배수는 조건 미기재, 산술 범위 1.7–7.4배(56B 대 Qwen)에서 확인도 부정도 못 함. 47B 대 Qwen 2.9배는 범위 아래, 8B는 roofline의 0.4–0.5배(<code>03</code> §3.3). 기준선 엔진(vLLM 0.7.3)과 본 모델(초기 Megatron-LM 구현)이 다름</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>47B는 56B와 비슷한 정확도이고 20% 빠르다(표 4, 6, §3.5)</td>
+<td>부분</td>
+<td>15개 공통 과제 평균 −0.51점, MATH −2.0(유의), MMLU-Pro +1.3(47B가 높음). 속도 1.2배는 산술(0.9–3.2배)로 확인 불가</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>FP8 사전학습은 BF16과 같거나 더 낫다(§2.3, 그림 5, 6)</td>
+<td>약함</td>
+<td>근거가 8B Transformer 한 쌍의 단일 실행이고 56B 하이브리드에는 대조군이 없음. 그림에 점 값·구간이 없음(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>FP8 레시피(텐서 단위 동적 스케일, 앞뒤 4층 BF16)가 안정적이다(§2.3)</td>
+<td>확인 불가</td>
+<td>학습 코드·설정 비공개. Mamba-2 투영의 FP8 여부 불명(D5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>MiniPuzzle로 처음부터 학습보다 약 300배 적은 토큰으로 47B를 얻었다(§3, §3.5)</td>
+<td>수정</td>
+<td>238–317배. 비교 기준(20T 처음부터 학습)은 가상(D10)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>MiniPuzzle의 후보 선택이 의미 있다(§3.3, 표 6)</td>
+<td>약함</td>
+<td>증류 후 세 후보 차이 0.3점, 증류 전 순위와 증류 후 순위가 반대(Spearman −0.5), 선택 지표가 보고 벤치마크와 겹침(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>47B는 5090(32 GiB)에서 FP4로 장문맥 추론이 가능하다(§1, §3)</td>
+<td>부분</td>
+<td>가중치 FP4 29.5 GiB(56B)와 24.5 GiB(47B)는 맞음. 1M 토큰은 KV가 약 5.7비트 이하일 때만 성립(D6)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>56B-VLM은 최고 수준(§4.3, 표 8)</td>
+<td>약함</td>
+<td>NVLM-D 72B에는 8개 중 6개 앞서나 Qwen2.5-72B 기반 VLM에는 3개만 앞서고 5개 뒤짐(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>하이브리드도 Transformer만큼 후속 학습된다(§5.1, 표 9, 10)</td>
+<td>약함</td>
+<td>격차 1.7점 이하의 단일 실행 쌍이고 최고 모델 선택 방식이 다름(RPO 3회 대 DPO 2회)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>47B 추론 모델이 Qwen3-32B를 비코딩 전부에서 앞선다(§5.3)</td>
+<td>수정</td>
+<td>AIME25와 Arena Hard에서 Qwen3-32B가 높음(D7)</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>합성 토큰 1.8조 이상, 6.3조 토큰 구성(표 2, 3)</td>
+<td>확인</td>
+<td>합이 서술과 맞음(<code>03</code> §8). 단 고품질 원본 554B 대 451.3B(D12)</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>배치 6,291,456토큰, TP 8 × DP 768 = 6144 GPU(§2.4)</td>
+<td>확인</td>
+<td>산술 일치(<code>03</code> §8)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 이후 문헌의 확인·수정 (초록 수준)</h2>
+<ul>
+<li><strong>Nemotron-Nano-9B-v2</strong>(arXiv:2508.14444): Nemotron-H 구조의 12B를 20조 토큰, FP8로 사전학습한 뒤 Minitron으로 9B로 압축해 A10G(22 GiB)에서 128k 추론을 목표로 합니다. 이 논문의 구조·FP8·압축 경로가 이후에도 쓰였다는 채택 사례이고 FP8 사전학습이 하이브리드에서도 쓸 만하다는 간접 증거입니다(본문은 읽지 않았고 동등성 검증도 아님).</li>
+<li><strong>Jet-Nemotron</strong>(arXiv:2508.15884): 사전학습된 full-attention 모델에서 시작해 attention 층의 위치와 제거를 탐색합니다. &quot;attention 약 8%를 균등 배치&quot;가 최적인지 학습으로 정하는 방향이며 이 논문의 고정 규칙에 대한 대안입니다(초록).</li>
+<li>이 논문의 8% 비율은 Waleffe 외(arXiv:2406.07887)의 7% 하이브리드에서 이어졌고 이 논문 안에 비율 절제는 없습니다. 이 저장소의 <code>mamba2/</code>는 3–9층이 평평하다고 확인했습니다(그쪽 카드).</li>
+</ul>
+</section></body></html>
