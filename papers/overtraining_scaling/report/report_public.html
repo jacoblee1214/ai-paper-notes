@@ -1,0 +1,982 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Over-training and Downstream Scaling 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Over-training and Downstream Scaling (arXiv:2403.08540) 분석 리포트</h1>
+<p class="meta">Gadre, Smyrnis, Shankar 외 · ICLR 2025 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v2(2024-06-14) · 논문 라이선스 CC BY 4.0 · 공식 코드(MIT) 정적 대조, 저자 공개 결과 파일(모델 104개) 재계산(학습·추론·표본 추출·가중치 다운로드 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>공개 결과 파일에서 논문 수치가 전부 재현됩니다.</strong> 표 6의 두 법칙 계수, 그림 5·7·10에 인쇄된 칸(그림 5 92칸), 표 2·7, 그림 12, 순위 상관 0.883, 17과제 선택 규칙이 일치합니다. 저자 코드의 매개변수화는 논문과 달라(α_code = A, β_code = b) 변환이 필요합니다.</li>
+<li><strong>식 (4)는 5점에 모수 4개(자유도 1)입니다.</strong> 델타 방법 구간은 예측값의 19–47%로 정보가 없습니다. 6.9B M=20 예측은 M=20 점 4개의 N 외삽이고 과대학습 항과 무관합니다(5번째 점을 27–28개로 바꿔도 4.30/0.73/1.62%로 같음). 1.4B 과대학습 예측은 M ≥ 40 점이면 어느 것이든 0.0–3.4%입니다.</li>
+<li><strong>하류 6.9B의 0.05%는 표본 오차 아래입니다.</strong> 17과제 평균 오차의 이항 SE가 0.65%p인데 0.02–0.07%p입니다(3–10%). 손실 단계(C4 −4.3%)와 식 (5) 단계(+5.6%)가 반대 부호라 상쇄된 값입니다. 1.4B 과대학습은 본문의 3.6%가 가장 낮고 C4 9.6%, RefinedWeb 5.6%(부록 그림 12)이며 셋 다 SE의 2.6–7.3배입니다.</li>
+<li><em><em>계산 최적 M</em>(3.4–7.4)는 식별되지 않고, M=20의 손해는 1% 미만입니다.</em>* α ≠ β를 허용하면 0.19–2.5입니다. 손실 곡면이 M* 근처에서 평탄하고 M=640은 같은 계산량에서 +4–7%입니다.</li>
+<li><strong>&quot;300배 적은 계산&quot;은 6.9B에서 236배이고 하이퍼파라미터 탐색(추정 약 1e21 FLOPs, 적합의 42배)을 뺀 값입니다.</strong> 같은 6.9B 손실 예측이 평가 집합에 따라 0.7%에서 10.3%까지 갑니다. 6.9B 목표는 pure bf16과 배치 메타데이터가 다릅니다.</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>한 것:</strong> 저자의 결과 파일 208개(약 1.2 MB)로 식 (4)·(5)를 저자 절차(초기값 격자 128개 + curve_fit)대로 다시 적합하고, 그림 5·7·10, 표 2·6·7, 순위 상관, 17과제 선택 규칙·임계값 스윕, 델타 방법 구간, 이항 표준오차, 점 교체 민감도, 계산량 산술을 냈습니다(CPU 5초, 최대 164 MB).</li>
+<li><strong>하지 않은 것:</strong> 저자 코드 실행, 모델 가중치 받기와 추론, 격자 탐색 경계선(그림 4), 부트스트랩 구간(그림 4·17), 그림 14–16, 학습.</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig1.png" alt="손실과 하류 오차 예측" /></p>
+<p class="cap">논문 그림 1. 출처 Gadre 외, arXiv:2403.08540, CC BY 4.0.</p>
+<p><img src="figures/paper_fig2.png" alt="M별 평행선" /></p>
+<p class="cap">논문 그림 2. 출처 같음, CC BY 4.0.</p>
+<p><img src="figures/paper_fig3.png" alt="평균 오차 대 손실" /></p>
+<p class="cap">논문 그림 3. 출처 같음, CC BY 4.0.</p>
+<p><img src="figures/paper_fig5.png" alt="상대 예측 오차 격자" /></p>
+<p class="cap">논문 그림 5. 출처 같음, CC BY 4.0. 우리 재계산이 이 92칸을 모두 소수 첫째 자리까지 재현했습니다.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_decomp.png" alt="오차 분해" /></p>
+<p class="cap">N ≥ 1.4B 비적합 목표 6개의 부호 있는 상대 오차: 손실 예측, 식 (5)에 실제 손실을 넣은 값, 연쇄 예측.</p>
+<p><img src="figures/own_noise.png" alt="표본 오차와 비교" /></p>
+<p class="cap">17과제 평균 오차의 연쇄 예측 절대 오차와 문항 수 기준 비짝 이항 SE.</p>
+<p><img src="figures/own_sweep.png" alt="임계값 스윕" /></p>
+<p class="cap">6.9B 연쇄 예측의 상대 오차를 과제 포함 임계값 t에 대해 그린 그림(논문 그림 8 재계산, t=10은 논문의 17과제).</p>
+<p><img src="figures/own_swap.png" alt="5번째 점 교체" /></p>
+<p class="cap">식 (4) 적합의 5번째 점(논문은 0.011B M=320)을 다른 점으로 바꿨을 때 1.4B 최대 M 손실 예측 오차.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Language models scale reliably with over-training and on downstream tasks</em> (Gadre, Smyrnis, Shankar, Gururangan, Wortsman 외 25명. Columbia, TRI, UT Austin, Apple, UW, Juelich, AI2, Stanford, Tel Aviv, TU Munich, Contextual AI). 분석 판은 arXiv v2(2024-06-14, 최신)이고 ICLR 2025 포스터입니다. 위치 표기는 원문 v2의 절·식·표·그림 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>스케일링 법칙 연구는 두 가지 점에서 실제 학습과 다릅니다. 첫째, 대부분 계산 최적(Chinchilla) 영역만 다루지만 실제 모델은 추론 비용을 줄이려고 과대학습(over-training, 토큰/파라미터 비 M이 계산 최적 M*보다 큼)합니다. 둘째, 법칙은 다음 토큰 손실을 예측하지만 모델 비교는 하류 과제 성능으로 합니다(§1). 논문은 (i) 과대학습 정도 M과 모델 크기 N 양쪽으로 외삽되는 손실 법칙과 (ii) 손실에서 하류 평균 top-1 오차로 가는 법칙을 제안하고, 모델 104개짜리 시험대(testbed)로 검증합니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 정의 (§2.1)</h3>
+<ul>
+<li>계산량 C = 6ND(Kaplan 근사), 토큰 배수 M = D/N, L(C) = E + L'(C), E는 기약 손실.</li>
+<li>계산 최적 배수 M* = D*/N<em>는 데이터셋마다 정해지는 상수로 가정(식 2 아래). 과대학습은 M &gt; M</em>으로 정의.</li>
+</ul>
+<h3>2.2 과대학습 손실 법칙 (§2.2, 식 3·4, 부록 B)</h3>
+<p>그림 2에서 M이 달라도 log-log 평면의 손실 대 계산량 직선이 평행합니다(지수 η가 M과 무관, 절편 λ만 M에 의존). 이를 식 (3) L(N, D) = E + A N^(−α) + B D^(−β)에서 α = β를 가정하고 C = 6ND, M = D/N을 대입해 얻습니다.</p>
+<ul>
+<li>식 (4): L(C, M) = E + (a M^η + b M^(−η)) C^(−η), η = α/2, a = A 6^η, b = B 6^η.</li>
+<li>α ≠ β여도 지수가 M에 무관하다는 성질은 유지된다는 논증(부록 B, 식 7·8: m배 비계산최적 구성에서 L = E + (m^(α/2)… + m^(−β/2)…) C^(−αβ/(α+β)) 꼴).</li>
+<li>해석: (i) 지수는 M에 의존하지 않음, (ii) a M^η + b M^(−η)가 M별 평행선의 간격을 정함.</li>
+</ul>
+<h3>2.3 하류 오차 법칙 (§2.3, 식 5·6)</h3>
+<p>그림 3에서 평균 top-1 오차가 C4 손실에 대해 지수 감소하는 것을 보고 Err(L) = ε − k exp(−γL) (식 5), 즉 Err(PP) = ε − k PP^(−γ) (식 6)를 제안합니다. Schaeffer 외 2023의 ℓ 길이 정확 일치 예측 Err ≈ 1 − PP^(−ℓ)을 ε = 1, k = 1, γ = ℓ인 특수한 경우로 봅니다(§5). 세 단계: (i) (C, M) ↦ L을 식 (4)로 적합, (ii) L ↦ Err를 식 (5)로 적합, (iii) 연쇄.</p>
+<h2>3. 시험대와 적합 (§3, 표 1·3, 부록 C·D)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>N = 0.011B(d=96, 8층), 0.079B, 0.154B, 0.411B, 1.4B, 6.9B. GPT-2·LLaMA 풍 디코더, LayerNorm(RMSNorm 아님), qk-LayerNorm, SwiGLU, RoPE, z-loss 1e-4, AdamW(β2 0.95, 독립 weight decay), 코사인 + 3e-5까지 냉각, GPT-NeoX 토크나이저</td>
+</tr>
+<tr>
+<td>하이퍼파라미터</td>
+<td>435개 격자 탐색(M=20, OpenLM 데이터 혼합, 폭·깊이·헤드·배치·워밍업, lr 3e-3 고정) → 경계선 필터 → 작은 4개 선택. 1.4B, 6.9B도 M=20에서 소규모 탐색(§3.2). 6.9B는 lr 3e-4, 배치 2,048, 워밍업 5,000 (표 3)</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>C4(138B 토큰), RedPajama(1.15T), RefinedWeb(600B). M ∈ {5, 10, 20, 40, 80, 160, 320, 640}. 데이터 반복이 필요한 실행은 생략. 1.4B는 M=20과 반복 없는 최대 M, 6.9B는 M=20만</td>
+</tr>
+<tr>
+<td>총 규모</td>
+<td>모델 104개 (C4 34, RedPajama 35, RefinedWeb 35)</td>
+</tr>
+<tr>
+<td>손실 평가</td>
+<td>C4 eval이 기본(그리고 OpenLM eval, Paloma 분할, 독일어 C4, 코드, PTB)</td>
+</tr>
+<tr>
+<td>하류 평가</td>
+<td>LLM-foundry 46개 과제 중 &quot;0.154B 모델 하나가 무작위보다 10%p 이상 높은&quot; 17개 과제의 균일 평균 top-1 오차(§3.4, 표 5)</td>
+</tr>
+<tr>
+<td>적합 점 (표 1)</td>
+<td>식 (4): 0.011/0.079/0.154/0.411B의 M=20과 0.011B의 M=320 5점(2.4e19 FLOPs, 약 100 A100시간). 식 (5): 여기에 1.4B M=20 추가 6점(2.7e20 FLOPs, 약 1,000 A100시간)</td>
+</tr>
+<tr>
+<td>적합 방법</td>
+<td>SciPy curve_fit(Levenberg-Marquardt, 비선형 최소제곱) (§3.3)</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>상대 예측 오차 |ζ(C, M) − ζ_GT|/ζ_GT (§3.4)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 결과 (§4, 표 2, 그림 1·5, 부록 F)</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.4B, M=640(900B 토큰) RedPajama 손실</td>
+<td>§4, 그림 1 왼쪽</td>
+<td>300배 적은 계산으로 상대 오차 0.7%</td>
+</tr>
+<tr>
+<td>6.9B, 138B 토큰 손실(계산 최적)</td>
+<td>§4</td>
+<td>상대 오차 0.7%</td>
+</tr>
+<tr>
+<td>격자 전반의 손실 오차</td>
+<td>그림 5</td>
+<td>대체로 낮음. 가장 큰 곳이 C4 6.9B 4.3%</td>
+</tr>
+<tr>
+<td>하류 6.9B, 138B 토큰 (17과제)</td>
+<td>§4, 표 2</td>
+<td>C4 0.14%, RedPajama 0.05%, RefinedWeb 2.94% (20배 적은 계산)</td>
+</tr>
+<tr>
+<td>하류 1.4B, 900B 토큰 (17과제)</td>
+<td>§4</td>
+<td>RedPajama 3.6%</td>
+</tr>
+<tr>
+<td>개별 과제는 잡음이 큼</td>
+<td>표 2</td>
+<td>ARC-E 5-29%, LAMBADA 14-17%, OpenBookQA 2-17%, HellaSwag 26-82%</td>
+</tr>
+<tr>
+<td>1.4B M=20을 식 (5) 적합에서 빼면</td>
+<td>표 7</td>
+<td>RedPajama 6.9B 0.05% → 10.64%</td>
+</tr>
+<tr>
+<td>순위</td>
+<td>부록 F</td>
+<td>N ≥ 1.4B 9개 모델의 순위 상관 0.88 (17과제)</td>
+</tr>
+<tr>
+<td>M=5는 추세 이탈</td>
+<td>그림 9</td>
+<td>저학습 영역에서 법칙 붕괴</td>
+</tr>
+<tr>
+<td>OOD</td>
+<td>그림 10</td>
+<td>C4 학습, 코드·PTB 평가는 오차 큼, 독일어는 낮음</td>
+</tr>
+<tr>
+<td>평가 과제 집합</td>
+<td>그림 8</td>
+<td>임계값 t 35 이전은 10% 미만, 46과제 평균도 3% 미만</td>
+</tr>
+<tr>
+<td>계산 최적 M*</td>
+<td>부록 F(식 9·10, 표 6)</td>
+<td>M*_C4 = 3.36, RedPajama 7.42, RefinedWeb 5.85로 Chinchilla의 20과 충돌. M=5 이하 학습이 불안정해 적합 범위(M ≥ 20)를 벗어난다고 설명</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (§6과 부록 F에 저자가 적은 것)</h2>
+<p>하이퍼파라미터 탐색 필요, 더 큰 규모와 MMLU처럼 무작위 근처인 과제로의 확장, 더 싼 적합, 실패 조건, 사후학습, 개별 과제 예측, 야외 성능, 데이터 큐레이션. 부록 F에서 &quot;RedPajama 1.4B M=640의 Paloma 손실 오차가 15.4%이고 모델이 예측보다 좋은 것은 근접 중복 때문일 것&quot;이라 가설을 적었습니다.</p>
+<h2>6. 이 분석에서 따질 지점 (03에서 검증)</h2>
+<ol>
+<li>식 (4)는 5점에 모수 4개(자유도 1)이고, 여기서 나오는 구간은 무의미하다. 그래도 예측이 맞는 이유는?</li>
+<li>6.9B M=20 손실 예측은 over-training 항과 무관한가?</li>
+<li>하류 &quot;0.05%&quot;는 평균 오차의 표본 오차(문항 수) 대비 무엇을 뜻하는가? 두 단계 오차가 상쇄한 것은 아닌가?</li>
+<li>17개 과제를 고른 규칙이 결과를 얼마나 좌우하는가(그림 8)?</li>
+<li>&quot;300배·20배 적은 계산&quot;에 하이퍼파라미터 탐색 비용이 들어 있는가?</li>
+<li>식 (10)의 M* = 3-7과 M=20 가정의 충돌이 법칙 자체에 의미하는 바는?</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 가까운 연구</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>손실 거듭제곱 법칙</td>
+<td>Kaplan 외 2020(arXiv:2001.08361), Hestness 외 2017</td>
+<td>L'(C) = λ C^(−η)의 출처(§2.1). 이 논문은 이 형식에 M 의존성을 넣음</td>
+</tr>
+<tr>
+<td>계산 최적</td>
+<td>Hoffmann 외 2022(Chinchilla, arXiv:2203.15556)</td>
+<td>식 (3)의 E + A N^(−α) + B D^(−β)와 α = β 가정, M* ≈ 20의 출처. 부록 B는 Chinchilla 접근 3에서 식 (4)를 유도</td>
+</tr>
+<tr>
+<td>추론 비용 포함</td>
+<td>Sardana, Frankle 2024(arXiv:2401.00448, ICML 2024)</td>
+<td>&quot;추론 수요가 크면 Chinchilla보다 작게 오래 학습&quot;이 이 논문의 전제(§5). 그쪽은 최적 규칙을 풀고 이쪽은 과대학습 영역의 예측 가능성을 경험적으로 보임</td>
+</tr>
+<tr>
+<td>하류 예측</td>
+<td>Isik 외 2024(arXiv:2402.04177, ICLR 2025)</td>
+<td>사전학습 토큰과 하류 교차 엔트로피·BLEU(미세조정 후) 관계. 이 논문은 미세조정 없는 평균 top-1</td>
+</tr>
+<tr>
+<td>창발</td>
+<td>Schaeffer 외 2023(<code>../emergence_mirage/</code>)</td>
+<td>정확 일치 예측 Err ≈ 1 − PP^(−ℓ)을 식 (5)의 특수한 경우로 해석(§5)</td>
+</tr>
+<tr>
+<td>안정화</td>
+<td>Wortsman 외 2024(<code>../small_scale_proxies/</code>, qk-LayerNorm, z-loss)</td>
+<td>학습률에 둔감한 설정이라 lr 3e-3 고정으로 격자 탐색(§3.2)</td>
+</tr>
+<tr>
+<td>인프라</td>
+<td>OpenLM(Gururangan 외), LLM-foundry 평가(MosaicML), Paloma</td>
+<td>학습·평가 코드</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<ul>
+<li>계산량 근사 C = 6ND: Kaplan, Hoffmann이 독립 검증(§2.1).</li>
+<li>평행선 + α = β 재매개변수화: Carmon(평행선 아이디어), Heckel·Muennighoff(Chinchilla 접근 3 유도), Gadre(식 (5))로 기여가 나뉘어 있음(부록 A).</li>
+<li>하류 법칙 식 (5): Gadre가 처음 제안(부록 A). 지수 감쇠 형태의 관측 근거는 그림 3.</li>
+<li>17과제 선택 규칙: 0.154B 규모 모델이 하나라도 무작위보다 10%p 높음(§3.4). 우리 재계산에서 이 규칙이 목록과 정확히 일치(03 §10).</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../chinchilla/</code></td>
+<td>식 (3)과 M* 유도의 원전. 그쪽은 접근 3의 토큰/파라미터가 계산량에 따라 23-143으로 변하고 &quot;20&quot;은 접근 1이 10B 이하에서 준 값이라 확인. 이 논문의 식 (10)은 α = β를 가정해 M<em>가 C에 무관한데, 우리 재적합에서 M</em> = 3-7로 20과 크게 다름(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><code>../compute_data_optimal/</code></td>
+<td>고정 코퍼스에서 반복·패러프레이즈로 계산을 더 쓸 때의 법칙. 이 논문은 M 640까지 반복 없는 단일 에폭(C4는 M ≤ 80-320)이라 데이터 제약 영역과 겹치지 않음</td>
+</tr>
+<tr>
+<td><code>../data_constrained/</code></td>
+<td>반복 가치 감쇠. 이 논문이 반복 필요 실행을 일부러 생략했다는 점에서 상보적</td>
+</tr>
+<tr>
+<td><code>../wsd_scaling/</code></td>
+<td>학습 길이마다 코사인 냉각을 새로 학습하는 비용 문제. 이 논문은 M마다 별도 코사인 실행이라 같은 문제를 안고 있고 WSD가 줄일 수 있는 대상</td>
+</tr>
+<tr>
+<td><code>../observational_scaling/</code></td>
+<td>같은 목표(작은 것에서 큰 것 예측)의 다른 접근. 그쪽은 학습 없이 공개 모델 점수에서 PCA로 예측하고, 이쪽은 직접 학습한 사다리에서 손실 매개로 예측. 둘 다 입력 규모 대비 외삽 거리와 표본 오차가 핵심</td>
+</tr>
+<tr>
+<td><code>../emergence_mirage/</code></td>
+<td>지표 비선형성 논쟁. 이 논문은 평균 오차(많은 과제 평균)가 예측 가능하고 개별 과제는 잡음이라고 구분</td>
+</tr>
+<tr>
+<td><code>../small_scale_proxies/</code></td>
+<td>작은 모델 학습으로 큰 모델을 예측하는 같은 목표, 학습 안정성 쪽</td>
+</tr>
+<tr>
+<td><code>../dclm/</code></td>
+<td>같은 OpenLM·LLM-foundry 평가 스택과 일부 저자. 데이터셋 선택을 규모별로 확인하는 쪽</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2403.08540v2, CC BY 4.0(abs 페이지에서 확인, 2026-12-27)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>ICLR 2025 포스터(공식 목록, README)</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>github.com/mlfoundations/scaling, MIT, 별 104, 마지막 push 2024-04-02, 크기 1.1 MB. 이 분석의 clone 커밋 <code>a003c49</code></td>
+</tr>
+<tr>
+<td>데이터</td>
+<td><code>exp_data/models/*.json</code> 104개(합계 0.94 MB, 손실 8종·하이퍼파라미터), <code>exp_data/evals/*.json</code> 104개(0.27 MB, 46과제 정확도), <code>exp_data/eval_metadata.csv</code>(문항 수, 무작위 기준), <code>exp_data/grid.json</code>(격자 탐색 435개 손실)</td>
+</tr>
+<tr>
+<td>노트북</td>
+<td><code>scaling_explorer.ipynb</code>(식 (4)·(5) 적합과 그림 1 재현), <code>training_explorer.ipynb</code>(wandb 로그)</td>
+</tr>
+<tr>
+<td>가중치</td>
+<td>Hugging Face <code>mlfoundations/scaling</code>에 모델 가중치. 이 분석에서 받지 않음</td>
+</tr>
+<tr>
+<td>학습 로그</td>
+<td>wandb. 일부 실행은 wandb에 없다고 README가 적음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 이후 문헌(초록 수준으로만 읽음. 2026-12-27 arXiv API 초록)</h2>
+<ul>
+<li><strong>Bhagia 외 2024, arXiv:2412.04403(COLM 2025):</strong> 이 논문과 같은 두 단계(크기·데이터 → 손실 → 과제 성능) 접근을 과제별로 확장. 소형 &quot;사다리&quot; 모델로 7B/4T, 13B/5T 목표의 4개 객관식 과제 정확도를 절대 2%p 안으로 예측, 사다리 계산량은 목표의 1%. 예측 오차가 큰 과제는 체크포인트 간 분산도 큼. 개별 과제 예측이 가능하다는 쪽(이 논문은 개별 과제를 한계로 둠).</li>
+<li><strong>Chen 외 2024, arXiv:2410.08527(TMLR):</strong> FLP. 같은 두 단계 방식으로 7B·13B의 하류 성능을 예측하고 창발 문턱 이전 모델 처리를 따로 다룸.</li>
+<li><strong>Schaeffer 외 2024, arXiv:2406.04391:</strong> 객관식 하류 성능은 음의 로그우도에서 여러 변환을 거치며 규모와의 통계적 관계가 약해지고, 원인은 정답을 오답 분포와 비교하는 데 있다고 주장. 이 논문의 식 (5)가 평균으로 일부 우회하는 문제를 설명하는 후보.</li>
+<li><strong>Lourie 외 2025, arXiv:2507.00885 (EMNLP Findings 2025):</strong> 기존 데이터 메타 분석에서 예측 가능한 하류 스케일링은 39%뿐이고 실험 설정의 사소한 변화로 달라진다고 보고. 17과제 선택 규칙에 대한 03 §10의 민감도 결과와 같은 방향.</li>
+<li><strong>Porian 외 2024, arXiv:2406.19146(NeurIPS 2024 스포트라이트):</strong> Kaplan과 Chinchilla의 불일치를 마지막 층 계산량, 워밍업, 규모별 옵티마이저 조정으로 설명. 이 논문 부록 F의 &quot;최적화 스텝 수가 많은 설정이 추세 위로 올라온다&quot;와 같은 종류의 효과.</li>
+<li><strong>Besiroglu 외 2024, arXiv:2404.10102:</strong> Chinchilla 접근 3의 점 재구성이 구간을 비현실적으로 좁게 적었다는 지적. 이 논문의 5점 적합에서 구간이 계산 가능하지 않다는 03 §3과 연결.</li>
+<li><strong>Springer 외 2025, arXiv:2503.19206:</strong> 사전학습 토큰이 너무 많으면 미세조정 후 성능이 나빠진다(&quot;catastrophic overtraining&quot;). 이 논문이 한계로 둔 &quot;과대학습 후 사후학습&quot;의 반례 후보.</li>
+<li><strong>Hägele 외 2024, arXiv:2405.18392(<code>../wsd_scaling/</code>):</strong> 학습 길이마다 따로 학습할 필요를 줄이는 일정. 이 논문의 M별 별도 코사인 실행 비용에 대한 대안.</li>
+</ul>
+<p>이 문헌들의 본문은 읽지 않았고 위 내용은 초록 기준입니다.</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>모든 수치는 <code>ot_checks.py</code>(결정적 계산, 실행 약 5초, 최대 메모리 162 MB, 학습·추론·표본 추출 없음)가 저자 공개 결과 파일(<code>exp_data</code>의 104개 모델 JSON과 104개 평가 JSON, <code>../data/</code>)에서 냅니다. 결과는 <code>ot_checks_results.json</code>에 있고, 아래 각 절의 키를 괄호에 적었습니다. 저자의 적합 절차(초기값 격자 128개 + SciPy curve_fit, 잔차 RMS 최소)는 코드를 읽고 같은 구조로 다시 짰습니다(<code>ot_lib.py</code>).</p>
+<h2>1. 시험대 점검 (키 <code>A</code>)</h2>
+<ul>
+<li>모델 104개: C4 34, RedPajama 35, RefinedWeb 35. N은 0.011, 0.079, 0.154, 0.412(논문 0.411), 1.44, 6.89B. M은 5–640, D = M·N이 모든 모델에서 정확히 맞음(최대 편차 0).</li>
+<li><strong>셀마다 실행 1개</strong>입니다(데이터셋·모델·M 중복 0). 시드 필드는 12개 JSON에만 있고 전부 124이며, 나머지는 필드가 없습니다. 시드 분산을 잴 수 없으므로 아래 &quot;오차 0.7%&quot;의 반복 변동은 알 수 없습니다.</li>
+<li>하이퍼파라미터는 N별로 고정입니다(배치 64/512/512/512/256, 워밍업 100/400/400/2000/5000, lr 3e-3, 6.9B만 3e-4). M을 바꿔도 같은 값을 씁니다(§3.2의 &quot;M ≠ 20에서는 조정하지 않는다&quot;와 일치).</li>
+<li>6.9B JSON에는 <code>global_bs: 1</code>(논문 표 3은 2,048), <code>wd: 0.33</code>(다른 모델 0.033), FSDP 플래그 <code>--fsdp-pure-bf16</code>(1.4B 이하는 <code>--fsdp-amp</code>)이 적혀 있습니다. wd × lr은 0.33 × 3e-4 = 0.033 × 3e-3 = 1e-4로 부록 C의 독립 weight decay와 같습니다. 배치는 메타데이터 오기록으로 보이고 pure-bf16은 정밀도 설정이 6.9B만 다르다는 뜻이라, 6.9B 목표 예측에는 크기 외 요인이 섞일 수 있습니다(<code>04</code> D6).</li>
+</ul>
+<h2>2. 식 유도 검산 (키 <code>B2</code>)</h2>
+<ul>
+<li>식 (3) → (4): C = 6ND, M = D/N을 N = √(C/(6M)), D = √(CM/6)로 넣어 η = α/2, a = A 6^η, b = B 6^η를 얻는 부록 B의 대수를 임의 매개변수 5벌에서 수치로 확인했습니다. 최대 상대 차이 2.1e-16.</li>
+<li>식 (5) ↔ (6): Err = ε − k exp(−γL)에서 PP = exp(L)이면 ε − k PP^(−γ)입니다(대수 항등식).</li>
+<li><strong>저자 코드의 매개변수화는 논문과 다릅니다</strong>(<code>04</code> D1). 코드는 α N^b + β 6^(b/2) (MN)^b + E(b = −2η)로 적합하므로 논문 표 6의 a = α_code·6^η이고 b = β_code입니다. 이 변환을 넣으면 표 6이 재현됩니다(§3).</li>
+<li>계산 최적 M*(식 10): C 고정에서 a M^η + b M^(−η)를 M에 대해 최소화하면 M* = (b/a)^(1/(2η))입니다. 격자 40만 점 전수 탐색(3.43)과 닫힌 식(3.43)이 일치합니다. 논문 식 (9)의 N*, D*와 같은 결과입니다.</li>
+</ul>
+<h2>3. 식 (4) 재적합: 표 6 재현과 식별성 (키 <code>B</code>)</h2>
+<p>적합 점은 표 1과 같습니다(0.011, 0.079, 0.154, 0.411B의 M=20과 0.011B의 M=320, 5점). 적합 대상은 C4 eval 손실 그대로이고(로그 아님), 비선형 최소제곱이며, 외삽 거리는 §12에 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>학습 데이터</th>
+<th>우리 재적합 (a, b, η, E)</th>
+<th>논문 표 6</th>
+<th>5점의 잔차 RMS (자유도 1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4</td>
+<td>141.28, 189.52, 0.1212, 1.5083</td>
+<td>141, 190, 0.121, 1.51</td>
+<td>0.0204</td>
+</tr>
+<tr>
+<td>RedPajama</td>
+<td>212.24, 366.69, 0.1364, 1.8366</td>
+<td>212, 367, 0.136, 1.84</td>
+<td>0.0206</td>
+</tr>
+<tr>
+<td>RefinedWeb</td>
+<td>157.12, 246.21, 0.1272, 1.7345</td>
+<td>157, 246, 0.127, 1.73</td>
+<td>0.0091</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 6의 세 줄이 반올림 자리까지 재현됩니다.</strong> 초기값 128개 가운데 RMS가 최소에서 0.001 이내인 해는 서로 다른 것이 1개뿐입니다.</li>
+<li><strong>5점에 매개변수 4개라 자유도가 1입니다.</strong> M=320 점의 잔차는 0.0000으로, 이 점은 사실상 보간됩니다. 열을 정규화한 야코비안의 조건수가 299–324이고, 델타 방법 상대 표준오차(저자식 매개변수 기준)는 α 16–37%, β 21–47%, η 5–11%, E 6–18%입니다.</li>
+<li>델타 방법으로 구한 6.9B M=20 예측의 95% 반폭은 t(자유도 1) = 12.7배를 곱해 손실 1.08(C4), 1.03(RedPajama), 0.47(RefinedWeb)로, 예측값의 47%, 42%, 19%입니다. 자유도 1에서 분산 추정 자체가 불안정하므로 <strong>이 구간은 정보가 없다는 뜻이지 &quot;예측이 불확실하다&quot;의 정량이 아닙니다.</strong> 실제 오차는 0.7–4.3%로 이 구간보다 훨씬 작습니다. 논문은 5점 적합의 불확실성을 보고하지 않았고(그림 4의 부트스트랩 구간은 격자 탐색 경계선 추세용), 이 폴더는 표본 추출을 하지 않아 다른 구간을 만들지 않았습니다.</li>
+</ul>
+<h2>4. 손실 예측 격자(그림 5) 재현과 요약 (키 <code>C_grid</code>, <code>C_summary</code>)</h2>
+<p>표 1 적합으로 모든 모델의 C4 eval 손실을 예측해 상대 오차를 냈습니다. <strong>그림 5에 인쇄된 92칸이 모두 소수 첫째 자리까지 일치합니다</strong>(그림을 눈으로 옮겨 적은 값과 대조, <code>ot_checks.py</code> 블록 N, 키 <code>N_fig5_check</code>. 예: C4 6.9B 4.3%, RedPajama 6.9B 0.7%, RefinedWeb 6.9B 1.6%, C4 0.154B M=160 3.3%, RedPajama 0.079B M=640 2.3%).</p>
+<table>
+<thead>
+<tr>
+<th>범위 (적합에 쓴 15개 제외 89개)</th>
+<th>모델 수</th>
+<th>중앙값</th>
+<th>평균</th>
+<th>최대</th>
+<th>3% 미만</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>전체</td>
+<td>89</td>
+<td>0.91%</td>
+<td>1.81%</td>
+<td>14.7%</td>
+<td>87.6%</td>
+</tr>
+<tr>
+<td>M ≥ 10</td>
+<td>77</td>
+<td>0.78%</td>
+<td>1.02%</td>
+<td>4.3%</td>
+<td>97.4%</td>
+</tr>
+<tr>
+<td>M = 5</td>
+<td>12</td>
+<td>6.1%</td>
+<td>6.9%</td>
+<td>14.7%</td>
+<td>25%</td>
+</tr>
+<tr>
+<td>N ≥ 1.4B (목표 9개)</td>
+<td>9</td>
+<td>0.73%</td>
+<td>1.15%</td>
+<td>4.3%</td>
+<td>88.9%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>M ≥ 10에서는 3% 미만이 97%이고 최대는 C4 6.9B의 4.3%입니다.</strong> 4.3%는 M=20 목표이고 부호가 음(예측이 실제보다 낮음)입니다.</li>
+<li><strong>M=5에서는 12개 중 9개가 3%를 넘고, N ≥ 0.079B인 9개는 4.7–14.7%입니다.</strong> 논문 그림 9와 §4의 &quot;M=5는 추세 이탈&quot;을 확인합니다. 그림 5는 M ≥ 10만 보여 줍니다.</li>
+<li>9개 목표(N ≥ 1.4B)의 부호(예측 − 실제): 음이 6개(1.4B M=20 3개, C4 6.9B, RefinedWeb 1.4B M=320, RefinedWeb 6.9B), 양이 3개(C4 1.4B M=80, RedPajama 1.4B M=640, RedPajama 6.9B)입니다. 한 방향으로 치우치지 않습니다.</li>
+<li><strong>평가 집합 잡음:</strong> C4 eval은 모델마다 약 1.74억 토큰(문서 84,999개)이라 손실의 95% 구간 반폭이 토큰 기준 0.31%, 문서 기준 0.07%(중앙값)입니다. 목표 9개 중 8개는 예측이 문서 기준 구간 밖이므로 0.1–4.3%의 오차는 평가 집합 표본 오차가 아니라 법칙의 오차입니다(키 <code>C_eval_noise</code>, <code>C_target_in_ci</code>). (논문의 부록 F는 Paloma 등 다른 평가 집합도 같은 구간을 쓰지만 이 분석은 C4 eval만 확인했습니다.)</li>
+</ul>
+<h2>4.1 다른 평가 집합(부록 F 그림 7, 10)의 재현 (키 <code>O_other_eval_sets</code>)</h2>
+<p>같은 5점 절차를 평가 집합별 손실에 다시 적용했습니다(데이터셋의 자기 Paloma 분할은 ID, C4 학습 모델의 코드·PTB·독일어는 OOD).</p>
+<table>
+<thead>
+<tr>
+<th>평가 집합 (학습)</th>
+<th>우리 최대 오차(M ≥ 10 비적합)</th>
+<th>논문</th>
+<th>목표 오차 (우리)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Paloma C4 (C4)</td>
+<td>3.9% (0.154B M=160)</td>
+<td>그림 7</td>
+<td>1.4B M=80 2.3%, 6.9B 3.6%(논문 3.6%)</td>
+</tr>
+<tr>
+<td>Paloma RedPajama (RedPajama)</td>
+<td><strong>15.4%</strong> (1.4B M=640)</td>
+<td>15.4%</td>
+<td>6.9B <strong>10.3%</strong>(논문 10.3%)</td>
+</tr>
+<tr>
+<td>Paloma RefinedWeb (RefinedWeb)</td>
+<td>6.0% (1.4B M=320)</td>
+<td>그림 7</td>
+<td>6.9B 5.6%</td>
+</tr>
+<tr>
+<td>코드 100종 (C4)</td>
+<td>22.4% (0.411B M=320)</td>
+<td>22.4%</td>
+<td>1.4B M=80 4.3%, 6.9B 3.3%</td>
+</tr>
+<tr>
+<td>PTB (C4)</td>
+<td>24.3% (0.079B M=640)</td>
+<td>24.3%</td>
+<td>1.4B 10.0%, 6.9B 9.8%</td>
+</tr>
+<tr>
+<td>독일어 C4 (C4)</td>
+<td>7.6% (1.4B M=80)</td>
+<td>7.6%</td>
+<td>6.9B 3.4%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>그림 7과 10의 인쇄된 값이 모두 재현됩니다</strong>(위 표의 논문 열 값과 그림 7·10의 목표 칸).</li>
+<li><strong>가장 큰 ID 오차(RedPajama Paloma 15.4%)는 한 방향입니다.</strong> RedPajama는 예측이 실제보다 높고(1.4B M=640 +15.4%, 6.9B M=20 +10.3%, 0.411B M=640 +10.3%), RefinedWeb은 예측이 실제보다 낮습니다(−6.0%, −5.6%). 논문의 가설(&quot;토큰이 많으면 근접 중복이 늘어 예측보다 좋아짐&quot;, 부록 F)은 138B 토큰만 보는 6.9B M=20의 +10.3%를 설명하지 못합니다. 평가 집합이 343개(RedPajama)와 492개(RefinedWeb) 문서라 문서 기준 95% 구간 폭이 ±4% 안팎이므로, 6.9B RedPajama의 예측 2.079는 구간(1.81–1.96)을 벗어납니다.</li>
+<li>즉 <strong>&quot;6.9B 손실 예측 0.7%&quot;는 평가 집합 선택에 의존하는 수치입니다.</strong> RedPajama로 학습한 6.9B는 C4 eval에서 0.7%이지만 자기 Paloma 분할에서는 10.3%이고, 데이터셋·평가 집합을 가리지 않고 6.9B 오차는 0.7%–10.3% 범위입니다(C4 학습의 PTB 9.8% 포함).</li>
+</ul>
+<h2>5. 어떤 점이 외삽을 정하는가 (키 <code>G</code>)</h2>
+<ul>
+<li><strong>6.9B M=20 예측은 over-training 점과 무관합니다.</strong> M=20만 보면 식 (4)는 L = E + <a href="120">a·20^η + b·20^(−η)</a>^(−η) N^(−2η)로 모수 3개(E, η, 결합 계수) 함수입니다. 4개의 M=20 점이 이 셋을 정하고(자유도 1), 5번째 점(M=320)은 a와 b의 분리에 쓰입니다. 실제로 5번째 점을 다른 27–28개 점(N 4종 × M 5, 10, 40, 80, 160, 320, 640 중 있는 것)으로 바꿔도 6.9B M=20 예측 오차는 4.30% / 0.73% / 1.62%로 같습니다. 즉 &quot;한 번의 적합이 1.4B 과대학습과 6.9B 계산 최적을 둘 다 맞힌다&quot;(§4)는 말에서 6.9B 쪽은 M=20의 N 외삽 하나이고, 과대학습 항이 기여하는 것은 1.4B 쪽입니다.</li>
+<li><strong>1.4B 최대 M 예측은 5번째 점이 M ≥ 40이면 둔감합니다.</strong> 5번째 점을 M ≥ 40인 점(데이터셋당 19–20개)으로 바꾸면 오차가 0.0–3.4%입니다(C4 0.04–1.8%, RedPajama 0.06–2.2%, RefinedWeb 0.01–3.4%). M=10이면 0.2–4.8%, M=5이면 0.0–17.2%입니다(그림 <code>own_swap.png</code>). 과대학습 점 하나가 있으면 선택이 중요하지 않다는 뜻이고, 논문의 선택(0.011B M=320)이 특별히 운이 좋은 것은 아닙니다.</li>
+<li><strong>점을 늘려도 6.9B 예측이 나아지지 않습니다.</strong> N ≤ 0.411B의 M ≥ 20 전부(C4 23개, 나머지 24개)로 식 (4)를 다시 적합하면 1.4B 최대 M는 0.6%, 0.4%, 0.2%로 더 좋지만 6.9B M=20은 7.2%, 1.0%, 1.8%로 C4에서 4.3%보다 나빠집니다. α ≠ β를 허용한 5모수 식은 1.4B 0.8%, 1.3%, 0.5%, 6.9B 7.6%, 5.4%, 4.1%로 6.9B가 더 나쁩니다. 논문 그림 14의 추세(계산량·점 수가 늘수록 오차가 줄어듦)와 달리, 이 한 가지 구성에서는 점을 늘려도 N 외삽이 나아지지 않았습니다. 그림 14의 부분집합 구성과 같지는 않아 반박은 아니고, N 외삽의 정확도는 M=20 사다리의 N 범위에 더 좌우될 수 있다는 관찰입니다.</li>
+</ul>
+<h2>6. 계산 최적 배수 M*와 M=20의 충돌 (키 <code>L</code>, <code>B</code>)</h2>
+<ul>
+<li>식 (10)의 M* = (b/a)^(1/(2η))에 5점 적합을 넣으면 C4 3.36, RedPajama 7.42, RefinedWeb 5.85로 <strong>논문 부록 F의 값과 정확히 같습니다.</strong> 전체 소규모 점 적합에서는 2.8, 4.7, 4.2입니다. α ≠ β를 허용하면 M<em>가 C에 따라 달라지고 값이 0.19–2.5로 내려가 M &lt; 1(모델이 토큰보다 많음)이 되는 경우까지 나옵니다. **M</em>는 이 데이터에서 식별되지 않습니다.**</li>
+<li>그러나 손실 곡면이 M* 근처에서 평탄합니다. 5점 적합으로 C = 1e22에서 M=20의 손실은 M<em>보다 C4 0.75%, RedPajama 0.21%, RefinedWeb 0.33% 높을 뿐입니다. M=640은 같은 계산량(1e22)에서 M</em>보다 손실이 2.360 대 2.212(C4, +6.7%), 2.499 대 2.393(RedPajama, +4.4%), 2.475 대 2.360(RefinedWeb, +4.9%) 높습니다. 그림 9의 &quot;M = 10–80이 모두 경계선 근처&quot;와 맞고, <strong>&quot;M=20이 계산 최적&quot;이라는 설정은 이 법칙 안에서 손해가 1% 미만인 근사입니다.</strong></li>
+<li>따라서 과대학습의 손실 비용은 이 법칙으로 M=640에서 같은 계산량 대비 +4–7%이고, 그 비용을 추론 비용 절감과 견주는 일(Sardana, Frankle)은 이 논문이 하지 않았습니다.</li>
+</ul>
+<h2>7. 평행선(η가 M에 무관)의 확인 (키 <code>M_parallel</code>)</h2>
+<p>E를 5점 적합의 값으로 고정하고 M별로 log(L − E)를 log C에 N 4개 점으로 직선 적합한 기울기입니다.</p>
+<table>
+<thead>
+<tr>
+<th>데이터</th>
+<th>적합 η</th>
+<th>M ≥ 20의 기울기 범위</th>
+<th>M=5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4</td>
+<td>0.1212</td>
+<td>−0.1212 ~ −0.1285</td>
+<td>−0.110</td>
+</tr>
+<tr>
+<td>RedPajama</td>
+<td>0.1364</td>
+<td>−0.1319 ~ −0.1423</td>
+<td>−0.120</td>
+</tr>
+<tr>
+<td>RefinedWeb</td>
+<td>0.1272</td>
+<td>−0.1234 ~ −0.1301</td>
+<td>−0.114</td>
+</tr>
+</tbody>
+</table>
+<p>M ≥ 20에서는 기울기가 η의 −3 ~ +6% 안이고 M=5만 낮습니다. &quot;지수는 M에 무관&quot;이라는 식 (4)의 핵심 구조는 이 데이터에서 성립하고(점 4개 직선이라 기울기 자체의 구간은 넓음), M=5에서 깨지는 것이 그림 9와 같습니다.</p>
+<h2>8. 식 (5) 재적합과 연쇄 예측 (키 <code>D</code>, <code>K</code>)</h2>
+<p>적합 점은 표 1의 6점(1.4B M=20 포함, 모수 3개, 자유도 3)입니다. 실제 손실을 입력으로 씁니다(저자 코드 <code>fit_ds</code>).</p>
+<table>
+<thead>
+<tr>
+<th>학습 데이터</th>
+<th>우리 (ε, k, γ) 17과제</th>
+<th>표 6</th>
+<th>잔차 RMS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4</td>
+<td>0.8497, 2.0789, 0.7561</td>
+<td>0.850, 2.08, 0.756</td>
+<td>0.0135</td>
+</tr>
+<tr>
+<td>RedPajama</td>
+<td>0.8570, 2.2065, 0.7146</td>
+<td>0.857, 2.21, 0.715</td>
+<td>0.0101</td>
+</tr>
+<tr>
+<td>RefinedWeb</td>
+<td>0.8653, 2.2148, 0.7070</td>
+<td>0.865, 2.21, 0.707</td>
+<td>0.0163</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 2, 표 7, 그림 12가 재현됩니다.</strong> 6.9B 17과제 상대 오차: C4 0.14%, RedPajama 0.05%, RefinedWeb 2.94%. 표 2의 개별 과제(ARC-E 28.96/5.21/26.06%, LAMBADA 15.01/14.39/16.55%, OpenBook QA 16.80/8.44/1.92%, HellaSwag 79.58/25.73/81.96%)도 소수 둘째 자리까지 일치합니다(표 2의 HellaSwag는 제로샷). 1.4B M=20을 뺀 적합(표 7)은 17과제에서 0.42%, 10.64%, 15.79%로 일치합니다. 그림 12의 1.4B 과대학습 칸은 C4 M=80 9.6%, RedPajama M=640 3.6%, RefinedWeb M=320 5.6%로 일치합니다.</li>
+<li><strong>본문은 1.4B 하류 오차를 RedPajama의 3.6%만 적습니다.</strong> 같은 법칙의 C4(9.6%, 절대 4.7%p)와 RefinedWeb(5.6%, 2.6%p)는 부록 그림 12에만 있습니다. 세 데이터셋 중 3.6%가 가장 낮습니다.</li>
+<li><strong>두 단계의 오차가 상쇄합니다</strong>(그림 <code>own_decomp.png</code>, 키 <code>K</code>). 6.9B에서 식 (4)의 손실 예측 오차는 C4 −4.3%, RedPajama +0.7%, RefinedWeb −1.6%이고, 식 (5)에 <strong>실제</strong> 손실을 넣은 오차는 C4 +5.6%, RedPajama −1.0%, RefinedWeb +5.4%입니다. 연쇄 결과 −0.14%, +0.05%, +2.94%는 두 오차가 반대 부호라 작아진 값입니다. 식 (5) 자체의 오차를 따로 보면 6.9B에서 1.0–5.6%입니다.</li>
+<li><strong>식 (5)는 규모 밖에서 위로 치우칩니다.</strong> 실제 손실을 넣은 부호 있는 상대 오차가 1.4B 과대학습 3개에서 모두 양(+7.8%, +2.7%, +5.6%)입니다. N ≥ 1.4B 비적합 6개 중 5개에서 실제 오차가 곡선 아래에 있습니다(잔차 −1.3 ~ −3.8%p, 양인 것은 RedPajama 6.9B +0.5%p 하나). 적합 점 가운데 손실이 가장 낮은 것이 C4 2.66, RedPajama 2.77, RefinedWeb 2.76이고 목표는 2.38–2.53이라 손실 0.18–0.34(적합 점의 손실 폭 2.5–2.6의 7–13%) 만큼 범위 밖으로 외삽합니다.</li>
+<li><strong>N &lt; 1B에서는 식 (5)의 잔차가 M에 의존하지 않습니다.</strong> 적합에 쓰지 않은 모델의 잔차와 log M의 순위 상관은 0.002, −0.072, 0.053이고 M ≤ 20과 M ≥ 160의 평균 잔차 차이도 1%p 미만입니다(&quot;손실이 하류 오차의 충분 통계&quot;라는 가정과 일치).</li>
+<li>적합 점 6개 하나씩 빼는 예측의 절대 오차(자유도 2)는 0.001–0.035로 0.01–0.03인 잔차 RMS와 같은 크기입니다.</li>
+</ul>
+<h2>9. 하류 평균의 표본 오차 (키 <code>E</code>)</h2>
+<p>17과제의 문항 수(<code>eval_metadata.csv</code>)는 32(BIG-bench Novel Concepts), 100(COPA), 210(Operators), 273(Winograd), 1,000(Dyck, PubMed QA)부터 20,321(QA WikiData)까지입니다. 평균 오차의 이항 표준오차 = (1/17)·√Σ p_i(1 − p_i)/n_i를 모델마다 계산하면 <strong>중앙값이 0.64%p</strong>입니다(46과제 평균은 0.38%p). 같은 문항을 모든 모델이 푸는 짝 구조라 모델 간 차이의 표준오차는 이보다 작지만 문항별 결과가 없어 구하지 못했습니다. 비짝 값을 상한 기준으로 씁니다.</p>
+<table>
+<thead>
+<tr>
+<th>목표 (17과제)</th>
+<th>실제 오차</th>
+<th>연쇄 예측 − 실제</th>
+<th>비짝 SE</th>
+<th>차이/SE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4 1.4B M=80</td>
+<td>0.491</td>
+<td>+4.70%p</td>
+<td>0.65%p</td>
+<td>7.3</td>
+</tr>
+<tr>
+<td>C4 6.9B</td>
+<td>0.480</td>
+<td>−0.07%p</td>
+<td>0.65%p</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>RedPajama 1.4B M=640</td>
+<td>0.475</td>
+<td>+1.73%p</td>
+<td>0.65%p</td>
+<td>2.6</td>
+</tr>
+<tr>
+<td>RedPajama 6.9B</td>
+<td>0.472</td>
+<td>+0.02%p</td>
+<td>0.65%p</td>
+<td>0.03</td>
+</tr>
+<tr>
+<td>RefinedWeb 1.4B M=320</td>
+<td>0.469</td>
+<td>+2.63%p</td>
+<td>0.65%p</td>
+<td>4.0</td>
+</tr>
+<tr>
+<td>RefinedWeb 6.9B</td>
+<td>0.450</td>
+<td>+1.32%p</td>
+<td>0.63%p</td>
+<td>2.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>6.9B의 0.05%(= 0.02%p)와 0.14%(= 0.07%p)는 표본 오차 0.65%p의 3–10%입니다.</strong> 법칙이 이만큼 정밀하다는 증거가 아니라 오차가 우연히 작았다는 뜻이고, &quot;정밀도&quot;를 주장하려면 표본 오차 아래에서 더 말할 수 없습니다. 논문 서문의 &quot;1%p 안으로&quot;는 C4와 RedPajama에서만 성립하고 RefinedWeb은 1.32%p입니다.</li>
+<li><strong>1.4B 과대학습 3개는 모두 표본 오차의 2.6–7.3배라 법칙의 체계적 오차입니다.</strong> 부호는 모두 양(예측 오차가 실제보다 큼)입니다. 위 §8의 식 (5) 편향이 원인 후보이고, 한 가지 편향 방향이 일관되므로 &quot;모델이 예측보다 좋다&quot;고 서술하는 것이 맞습니다.</li>
+<li>개별 과제의 상대 오차가 크다는(표 2) 서술은 이 SE와 일치합니다. 문항 수가 100–1,000인 과제 하나의 이항 SE는 1.6–5%p이기 때문입니다(예: COPA 0.6 정답률에서 4.9%p).</li>
+</ul>
+<h2>10. 17개 과제 선택 규칙과 임계값 민감도 (키 <code>F</code>, <code>F_threshold_sweep_6.9B</code>)</h2>
+<ul>
+<li><strong>선택 규칙이 정확히 재현됩니다.</strong> 0.154B 모델 24개(3 데이터셋 × M 8개) 중 하나라도 무작위 기준(메타데이터의 <code>Random baseline</code>)보다 10%p 이상 높은 과제는 17개이고 논문 목록과 일치합니다(규칙에만 있는 것, 목록에만 있는 것 모두 0개). 가장 가까운 탈락 과제는 Understanding Fables 6.7%p, 가장 가까운 통과 과제는 Commonsense QA 10.4%p입니다.</li>
+<li><strong>선택은 시험대 모델의 정확도로 하고, 6.9B 목표는 쓰지 않았습니다.</strong> 소형 모델의 점수로 신호가 있는 과제를 고르는 방식이라 목표 정보 누수는 아닙니다. 다만 선택 기준 t = 10은 사전에 정해진 이유가 본문에 없습니다.</li>
+<li><strong>t에 따른 6.9B 연쇄 예측 상대 오차</strong>(그림 <code>own_sweep.png</code>):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>t(%p)</th>
+<th>과제 수</th>
+<th>C4</th>
+<th>RedPajama</th>
+<th>RefinedWeb</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>−5 (46개 전체)</td>
+<td>46</td>
+<td>0.07%</td>
+<td>2.10%</td>
+<td>2.76%</td>
+</tr>
+<tr>
+<td>0</td>
+<td>44</td>
+<td>0.09%</td>
+<td>2.11%</td>
+<td>2.67%</td>
+</tr>
+<tr>
+<td>5</td>
+<td>23</td>
+<td>0.48%</td>
+<td>3.32%</td>
+<td>3.91%</td>
+</tr>
+<tr>
+<td><strong>10 (논문)</strong></td>
+<td><strong>17</strong></td>
+<td>0.14%</td>
+<td><strong>0.05%</strong></td>
+<td>2.94%</td>
+</tr>
+<tr>
+<td>15</td>
+<td>11</td>
+<td>5.44%</td>
+<td>1.15%</td>
+<td>1.32%</td>
+</tr>
+<tr>
+<td>20</td>
+<td>6</td>
+<td>5.02%</td>
+<td>4.24%</td>
+<td>0.89%</td>
+</tr>
+<tr>
+<td>25</td>
+<td>5</td>
+<td>2.35%</td>
+<td>7.24%</td>
+<td>0.24%</td>
+</tr>
+<tr>
+<td>30</td>
+<td>4</td>
+<td>4.98%</td>
+<td>17.5%</td>
+<td>9.1%</td>
+</tr>
+<tr>
+<td>40</td>
+<td>3</td>
+<td>5.94%</td>
+<td>21.5%</td>
+<td>16.5%</td>
+</tr>
+</tbody>
+</table>
+<p>t = 10의 RedPajama 0.05%는 이웃 설정(t = 5, 15)의 3.3%, 1.2%보다 훨씬 작습니다. 46과제 전체 평균도 C4 0.07%, RedPajama 2.1%, RefinedWeb 2.8%로 같은 크기라 &quot;17개를 골라서 오차가 작아진다&quot;는 효과는 크지 않습니다. t ≥ 30(과제 4개 이하)에서는 RedPajama 17% 이상, RefinedWeb 9% 이상으로 커집니다.</p>
+<ul>
+<li><strong>그림 8의 t = 10 점은 재현되지 않습니다.</strong> 그림 8(그림에서 읽은 값)에서 t = 10은 C4 약 1.6%, RedPajama 약 0.45%, RefinedWeb 약 4.2%이고 t = −5는 C4 약 0.8%입니다. 같은 17과제의 표 2·그림 12(0.14%, 0.05%, 2.94%)와 일치하지 않고 우리 재계산은 표 2와 같습니다. 그림 8에 쓴 적합 설정이 표 2와 다른 것으로 보이며(저장소에 그림 8을 만드는 코드가 없어 확인하지 못함), t ≥ 25의 큰 오차 구조(RedPajama 17%, RefinedWeb 8–9%)는 임계값이 한 칸 다르게(25 대 30, 강한 부등호 때문으로 보임) 나옵니다.</li>
+</ul>
+<h2>11. 순위 상관 (키 <code>I_rank</code>)</h2>
+<p>부록 F의 &quot;N ≥ 1.4B 9개 모델의 순위 상관 0.88(17과제)&quot;은 <strong>0.883(Spearman)로 재현</strong>됩니다(Kendall 0.78). 이 9개는 세 데이터셋을 합친 것이고 각 데이터셋에 자기 법칙을 쓴 예측입니다. 같은 데이터셋 안의 3개 중 쌍 순서는 9쌍(3 × 3) 전부 맞습니다. 손실 예측만의 순위 상관은 0.983입니다. 순위가 큰 구조(1.4B M=20 대 나머지)를 따라가는 것이고, 근접한 모델(예: C4 1.4B M=80의 0.491 대 6.9B의 0.480)을 가르는 능력은 표본 오차 아래라 시험하지 못합니다.</p>
+<h2>12. 계산량 산술 (키 <code>H_compute</code>, <code>H_fit_totals</code>, <code>H_grid_search_est</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (4) 적합 5점의 계산량 합</td>
+<td>2.414e19 FLOPs (논문 2.4e19)</td>
+</tr>
+<tr>
+<td>식 (5) 적합 6점의 합</td>
+<td>2.729e20 FLOPs (논문 2.7e20)</td>
+</tr>
+<tr>
+<td>1.4B M=640 RedPajama(D = 9.21e11)</td>
+<td>7.96e21 FLOPs, 식 (4) 적합의 <strong>330배</strong>, 식 (5) 적합의 29배</td>
+</tr>
+<tr>
+<td>6.9B M=20(D = 1.378e11)</td>
+<td>5.70e21 FLOPs, <strong>236배</strong>, 20.9배</td>
+</tr>
+<tr>
+<td>1.4B C4 M=80 / RefinedWeb M=320</td>
+<td>9.95e20(41배, 3.6배) / 3.98e21(165배, 14.6배)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초록의 &quot;각각 300배 적은 계산&quot;은 1.4B M=640에는 맞지만(330배) <strong>6.9B에는 236배</strong>입니다. &quot;20배&quot;는 6.9B에는 맞고(20.9배) 1.4B에는 29배입니다. C4와 RefinedWeb의 1.4B 목표는 41배, 165배(적합 계산량 기준)라 &quot;300배&quot;가 아닙니다.</li>
+<li><strong>하이퍼파라미터 탐색 비용은 이 배수에 들어 있지 않습니다.</strong> 표 4의 130개 구조(0.010–0.412B)를 M=20(D = 20N)으로 한 번씩 학습하는 FLOPs는 6·20·ΣN² = 3.0e20이고, 435개 구성이 구조당 평균 3.35개라고 균등하게 가정하면 약 <strong>1.0e21 FLOPs</strong>입니다. 이는 식 (4) 적합 계산량의 약 42배, 식 (5) 적합의 3.7배입니다. 1.4B와 6.9B의 소규모 탐색은 횟수가 적혀 있지 않아 이 값에 넣지 못했습니다. 적합 비용 자체가 100–1,000 A100시간이라는 서술은 맞지만, &quot;처음 보는 레시피에 이 법칙을 쓰는 비용&quot;에는 탐색이 따로 붙습니다. 구조당 구성 수를 균등하게 가정한 추정이라 하한·상한은 훨씬 넓습니다.</li>
+<li>A100시간(표 3)은 N²에 비례합니다: 시간/N²(B 단위)가 0.411B 443, 1.4B 333, 6.9B 358로 큰 규모에서는 일정하고, 작은 모델은 효율이 낮습니다(0.011B 2,686).</li>
+</ul>
+<h2>13. 식 (5)의 점근값 (키 <code>J</code>)</h2>
+<ul>
+<li>17과제의 무작위 기준 평균 오차는 0.809(문항 기준선 평균)이고 적합된 ε는 0.850, 0.857, 0.865로 0.04–0.06 높습니다. 균등 분포 손실 ln(50,000) = 10.8에서 식은 0.849–0.856을 줍니다.</li>
+<li>E(식 4의 기약 손실)에서 식 (5)의 최저 오차는 C4 0.185, RedPajama 0.263, RefinedWeb 0.216입니다. 17과제 평균 오차가 이 값 아래로 갈 수 없다는 의미지만, E 자체가 5점 적합에서 나온 값이라 신뢰하기 어렵습니다(§3).</li>
+<li>오차가 0이 되는 손실은 1.18–1.33으로 E(1.51–1.84)보다 낮아 E 범위에서는 음의 오차가 나오지 않습니다.</li>
+</ul>
+<h2>14. 이 맥에서 하지 않은 것</h2>
+<p>모델 가중치 받기(Hugging Face, 수 GB), 모델 추론, 저자 코드 실행, 학습, 격자 탐색(<code>grid.json</code> 435개 손실)의 경계선 필터 재현(그림 4), 그림 14–16의 계산량·점 수 절충과 그림 17의 부트스트랩 구간(표본 추출). 가중치·추론·학습이 필요한 것은 워크스테이션에서 할 후속 제안으로만 남겼습니다.</p>
+</section>
+<section class="chapter"><h1>04. 코드 대조(D)와 주장 검증(C)</h1>
+<p>공식 코드 <code>mlfoundations/scaling</code>(MIT, 커밋 <code>a003c49</code>, 2024-04-02)을 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다. 코드는 실행하지 않았고, 같은 절차를 <code>ot_lib.py</code>로 다시 짜서 <code>exp_data</code>에 적용했습니다. 코드 저장소는 식 (4)·(5) 적합(<code>scaling/laws.py</code>, <code>shared.py</code>)과 그림 1(<code>scaling_explorer.ipynb</code>), 학습 로그 뷰어, 모델 생성 스크립트(<code>generate.py</code>)로 구성되고 <strong>그림 4·8·14–17을 만드는 코드는 없습니다.</strong></p>
+<h2>1. 코드 대조 D1–D9</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드·데이터</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 (4): L = E + (a M^η + b M^(−η)) C^(−η), 표 6이 (a, b, η, E)를 적음</td>
+<td><code>powlaw_ours(x, alpha, beta, b, E) = alpha N^b + beta 6^(b/2) (MN)^b + E</code>, b &lt; 0. 이 식은 N, M 공간의 식 (3) 꼴이라 α_code = A, β_code = B 6^η. 표 6의 a = α_code 6^η, b = β_code</td>
+<td>변환 없이 표 6과 코드 계수를 비교하면 a가 6^η(η = 0.12–0.14 → 1.24–1.28배)만큼 다름. 변환 후 표 6의 세 줄이 반올림 자리까지 재현(<code>03</code> §3). 논문 오류는 아님</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>§3.3 &quot;Levenberg-Marquardt, 비선형 최소제곱&quot;</td>
+<td><code>curve_fit</code> 기본(제약 없으면 lm). 128개 초기값(α 4 × β 4 × b 2 × E 4)을 시도해 잔차 RMS(분모 n − 2)가 최소인 해를 고름. 모수 4개이므로 분모는 n − 4가 맞지만 해 선택에만 쓰여 결과 불변</td>
+<td>영향 없음. 논문에는 다중 시작이 적혀 있지 않음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>식 (5) 적합</td>
+<td><code>curve_fit</code> 단일 시작(<code>p0</code> 기본값 1)과 람다 <code>E − a exp(−bt)</code>. 같은 함수가 <code>laws.py</code>의 <code>decay_ours</code>와 <code>curve_fit_decay_ours</code>에도 있으나 <code>fit_ds</code>는 쓰지 않음</td>
+<td>우리 재적합(같은 방식)이 표 6과 일치하므로 수렴 문제는 없음. 다만 모수 3개 6점이라 수렴해도 구간은 넓음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 1의 적합 점</td>
+<td><code>fit_ds</code>에 하드코딩: 0.011/0.079/0.154/0.411B의 M=20(+ 0.011B M=320) 5점을 <code>assert len == 5</code>, 오차 적합은 1.4B(<code>add_1b</code>) 포함 6점</td>
+<td>표 1과 일치. 점 선택이 코드에 고정돼 있어 다른 구성은 코드를 고쳐야 함</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>§2.3(ii) &quot;손실과 오차 쌍&quot;</td>
+<td>식 (5) 적합에 모델의 <strong>실측</strong> C4 eval 손실을 사용(예측 손실 아님)</td>
+<td>논문과 일치. 연쇄 예측 때 식 (4) 예측 손실을 넣음. 이 때문에 두 오차가 상쇄할 수 있음(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>표 3: 6.9B 배치 2,048, lr 3e-4. 부록 C: 독립 weight decay 1e-4</td>
+<td>6.9B JSON: <code>global_bs: 1</code>, <code>acc: 1</code>, <code>wd: 0.33</code>, FSDP <code>--fsdp-pure-bf16</code>. 1.4B 이하는 <code>--fsdp-amp</code>(amp_bfloat16), wd 0.033</td>
+<td>wd × lr = 1e-4로 일치(0.33 × 3e-4 = 0.033 × 3e-3). 배치는 메타데이터 오기록으로 보임. <strong>6.9B만 pure bf16이라면 목표 모델의 수치 정밀도가 적합 모델과 다름</strong>(논문 미언급)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>부록 F 그림 4·8·14–17</td>
+<td>해당 코드 없음. <code>grid.json</code>에 435개 격자 손실만 있고 경계선 필터·부트스트랩·t 스윕 코드가 없음</td>
+<td>그림 8의 t=10 점이 표 2와 달라(<code>03</code> §10) 어느 설정인지 확인 불가</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 F &quot;소규모 점 ⊂ 격자 탐색 경계선&quot;</td>
+<td>코드 저장소에는 격자 탐색 구성의 하이퍼파라미터가 <code>grid.json</code> 키 문자열(구조-배치-lr-wd-…-토큰-워밍업-냉각)로만 있고 모델 구성 JSON은 최종 104개만 있음</td>
+<td>격자 탐색을 다시 따질 수 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§3.4 &quot;46개 중 17개 부분집합&quot;</td>
+<td><code>constants.py</code>의 <code>SUBSET</code> 17개가 §3.4 목록과 같고 <code>eval_metadata.csv</code>의 무작위 기준으로 선택 규칙이 정확히 재현됨(<code>03</code> §10). <code>FRIENDLY_CITATIONS</code>의 46개와 평가 JSON의 <code>icl</code> 키 46개가 일치</td>
+<td>일치</td>
+</tr>
+</tbody>
+</table>
+<p>노트북의 그림 1 셀은 <code>fit_ds</code>로 적합한 뒤 &quot;relative error predicting (open_lm_1b, M=640.0) C4 eval loss: …%&quot;를 출력하도록 짜여 있습니다. 실행하지 않았고, 같은 절차의 우리 재구현이 0.71%(RedPajama 1.4B M=640), 0.73%(6.9B)를 냅니다(논문 0.7%, 0.7%).</p>
+<h2>2. 주장 검증 C1–C12</h2>
+<p>이후 문헌은 초록 수준에서만 읽었습니다(<code>02</code> §5). 본문을 읽지 않은 항목은 &quot;초록 수준&quot;이라고 표시합니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 검증과 이후 문헌</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>식 (4)는 N과 M 양쪽 외삽을 맞힌다(1.4B M=640 0.7%, 6.9B 0.7%)</td>
+<td>§4, 그림 1·5</td>
+<td>0.71%, 0.73% 재현. 그림 5의 92칸이 일치. M ≥ 10 비적합 77개의 중앙값 0.78%, 최대 4.3%(<code>03</code> §4). 단서: 5점 4모수(자유도 1), M=5에서는 붕괴(6–15%)</td>
+<td><strong>재현, 범위 단서</strong></td>
+</tr>
+<tr>
+<td>C2</td>
+<td>&quot;한 번의 적합으로 1.4B 과대학습과 6.9B 계산 최적을 모두 예측&quot;</td>
+<td>§4</td>
+<td>6.9B 예측은 M=20 점 4개의 N 외삽이고 과대학습 항과 무관(5번째 점을 바꿔도 4.30/0.73/1.62%). 과대학습 항은 1.4B 쪽에만 기여(<code>03</code> §5)</td>
+<td><strong>부분 성립(서술 정정)</strong></td>
+</tr>
+<tr>
+<td>C3</td>
+<td>평행선: η는 M에 무관</td>
+<td>§2.2, 그림 2·17</td>
+<td>M ≥ 20에서 η의 −3 ~ +6% 안, M=5만 낮음(<code>03</code> §7)</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>계산 최적 M* = 3.36/7.42/5.85이고 Chinchilla의 20과 충돌</td>
+<td>부록 F, 식 10</td>
+<td>값은 정확히 재현. 그러나 α ≠ β를 허용하면 0.19–2.5이고 전체 소규모 점 적합은 2.8–4.7이라 식별 불가. M=20의 손실 손해는 1% 미만(<code>03</code> §6)</td>
+<td>값 재현, <strong>해석 불안정</strong></td>
+</tr>
+<tr>
+<td>C5</td>
+<td>식 (5): 평균 하류 오차는 손실의 지수 감쇠</td>
+<td>§2.3, 그림 3</td>
+<td>표 6의 세 줄 재현. 적합 점 밖에서 위로 치우침(1.4B 과대학습 +2.7–7.8%), N &lt; 1B에서 잔차는 M과 무관(<code>03</code> §8). 이후: Chen 외 2024(FLP), Bhagia 외 2024도 같은 두 단계를 씀(초록 수준). Lourie 외 2025는 하류 스케일링이 예측 가능한 경우가 39%뿐이라고 보고(초록 수준)</td>
+<td>재현, <strong>규모 밖 치우침</strong></td>
+</tr>
+<tr>
+<td>C6</td>
+<td>6.9B 17과제 평균 오차를 0.05%(RedPajama)로 예측</td>
+<td>§4, 표 2</td>
+<td>0.046% 재현. 이항 표준오차 0.65%p 대비 0.02%p(3%). 식 (4)·(5) 두 단계의 오차(−4.3% 대 +5.6%, C4)가 상쇄해 작아진 값. 임계값 이웃(t=5, 15)에서는 3.3%, 1.2%(<code>03</code> §8–10)</td>
+<td><strong>표본 오차 아래, &quot;정밀도&quot; 주장은 부적절</strong></td>
+</tr>
+<tr>
+<td>C7</td>
+<td>1.4B 900B 토큰 하류 오차 3.6%</td>
+<td>§4</td>
+<td>3.64% 재현. 같은 법칙의 C4(M=80) 9.6%, RefinedWeb(M=320) 5.6%는 부록 그림 12에만 있음. 3개 모두 표본 오차의 2.6–7.3배이고 부호가 양(<code>03</code> §8–9)</td>
+<td>재현, <strong>세 데이터셋 중 최선</strong></td>
+</tr>
+<tr>
+<td>C8</td>
+<td>개별 과제는 잡음이 크지만 평균은 예측 가능</td>
+<td>§4, 표 2</td>
+<td>표 2의 12칸 재현(상대 오차 1.9–82%). 이항 SE(1.6–5%p)와 일치. 이후: Bhagia 외는 4개 객관식 과제를 절대 2%p 안으로 예측했다고 보고(초록 수준, 7B/13B 4T·5T 토큰, 객관식 4개에 한정)</td>
+<td>재현. 개별 과제 예측이 불가능하다는 서술은 약해짐</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>1.4B M=20 점이 하류 법칙 적합에 필요(제거 시 0.05% → 10.64%)</td>
+<td>표 7</td>
+<td>0.42/10.64/15.79% 재현. 6점 3모수에서 한 점이 결과를 크게 바꾼다는 뜻이기도 함(자유도 3 → 2)</td>
+<td>재현, 불안정성의 증거</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>17과제 규칙은 신호가 있는 과제만 고르며 결과에 둔감(그림 8)</td>
+<td>§3.4, 그림 8</td>
+<td>선택 규칙 재현. 46과제 전체와 17과제 오차가 같은 크기(C4 0.07/0.14%, RedPajama 2.1/0.05%). t ≥ 30에서 커짐. <strong>그림 8의 t=10 점은 표 2와 불일치</strong>(<code>03</code> §10)</td>
+<td>재현, 그림 8 불일치</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>순위 상관 0.88</td>
+<td>부록 F</td>
+<td>0.883 재현. 같은 데이터셋 안 쌍 순서는 9쌍 전부 맞음. 가까운 모델을 가르는 능력은 미시험(<code>03</code> §11)</td>
+<td>재현</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>OOD에서 법칙이 깨질 수 있음(코드·PTB 큰 오차, 독일어 낮음)</td>
+<td>그림 10, 부록 F</td>
+<td>그림 7·10의 칸이 모두 재현(코드 22.4%, PTB 24.3%, 독일어 7.6%, RedPajama Paloma 15.4%). RedPajama ID 15.4%는 부호가 RefinedWeb과 반대이고 6.9B(138B 토큰)에서도 10.3%라 논문의 &quot;근접 중복&quot; 가설로는 설명 안 됨(<code>03</code> §4.1)</td>
+<td>재현, 가설은 불충분</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 인용 시 확인한 불일치·누락</h2>
+<ul>
+<li>&quot;300배 적은 계산&quot;은 6.9B에서는 236배이고 하이퍼파라미터 탐색(우리 추정 약 1e21 FLOPs, 적합 비용의 약 42배)은 포함하지 않았습니다(<code>03</code> §12).</li>
+<li>6.9B 목표는 정밀도 설정과 메타데이터가 다릅니다(D6).</li>
+<li>그림 8의 t=10 점이 표 2와 다릅니다(D7).</li>
+</ul>
+<h2>4. 읽지 않은 것</h2>
+<ul>
+<li>이후 문헌 본문(<code>02</code> §5의 8편)은 초록만 읽었습니다. 특히 Bhagia 외(2412.04403)의 사다리 설계가 이 논문의 식 (4)·(5)와 어떻게 다른지, 개별 과제 예측의 조건은 본문을 읽어 확인해야 합니다.</li>
+<li>격자 탐색 경계선과 그림 14–17은 재현하지 않았습니다.</li>
+</ul>
+</section></body></html>
