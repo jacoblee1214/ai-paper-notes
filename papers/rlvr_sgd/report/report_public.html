@@ -1,0 +1,881 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RLVR with SGD 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Do We Need Adam? RLVR with SGD (arXiv:2602.07729) 분석 리포트</h1>
+<p class="meta">Mukherjee, Yuan, Jayasinha, Hakkani-Tür, Peng · ICML 2026 구두(공식 JSON, 2026-12-28) · 분석 판 arXiv v2(2026-02-24) · 논문 라이선스 CC0 1.0 · 공식 코드 저장소는 있으나 비어 있음 · 표 재계산, 닫힌 식, 벡터 그림 판독(학습·추론·다운로드·설치 없음) · 분석일 2026-12-28</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 평균은 맞고, &quot;SGD가 AdamW와 같다&quot;는 문항 표본 오차 안의 구별 불가입니다.</strong> 표 2의 24행 평균이 모두 일치합니다. 6구성 평균 차이 +0.68, 구성별 SE 약 2–3.4점, 시드·신뢰구간은 본문에 없습니다. ±2점 동등 한계는 문항 SE만 넣고 짝 상관 0.8을 가정할 때만 통과합니다. &quot;3K에서 모든 경우에 낫다&quot;는 평균 열에서만 맞고 벤치 칸 18개 중 6개는 SGD가 낮습니다.</li>
+<li><strong>튜닝이 비대칭입니다.</strong> AdamW는 학습률 1개(1e-6), SGD는 5개 스윕, SGD+모멘텀 3개, RMSProp 2개이고 AdamW는 6구성 평균 1위가 0번입니다. 그림 5에서 AdamW 1e-6은 보상 0.5에 64스텝, SGD 1e-1은 36, SGD 1은 7스텝에 닿고 후반 평균은 같습니다.</li>
+<li><strong>&quot;0.02% 미만, 1,000배&quot;는 표 4에서 두 설정만 해당합니다.</strong> 비의 점추정은 최대 870(0.01% 대 8.7%)이고 나머지는 83–549입니다. 희소성 정의의 문턱(1e-5)이 절대인지 상대인지 모호하고 Llama 수치는 없습니다.</li>
+<li><strong>희소성은 bf16 반올림 규칙으로 설명되고 &quot;저차원 부분공간&quot;의 증거가 아닙니다.</strong> 격자 위 가중치는 누적 변위가 반 ulp를 넘어야 바뀝니다(12,544쌍 정확 검증). 갱신 비율이 σ_D/σ_w에 비례하는 닫힌 식이 표 4의 비(870)와 그림 4의 단계별 성장(AdamW ×3.05, SGD 1.7B ×3.0)을 같이 설명합니다. 그림 4의 &quot;SGD 희소성이 덜 감소한다&quot;는 퍼센트 축의 착시입니다.</li>
+<li><strong>가설의 근거도 약합니다.</strong> √v의 표준편차 22배는 평균(12배) 차이가 대부분이고 변동계수 비는 1.85입니다. PPO 표 5의 SGD 이득은 GPQA 칸이 만들고 나머지 세 칸은 6칸 중 5칸이 낮습니다. 표 6의 AdamW 8K 평균(57.1)은 칸 평균(57.67)과 달라 AIME25 36.7이 33.3의 오기로 보입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 실험은 재현하지 않았습니다.</strong> 4 GPU GH200에서 verl로 270–500스텝 학습이 필요합니다. 공식 코드는 비어 있습니다.</li>
+<li><strong>한 것:</strong> 표 2·3·5·6 재계산, 문항 표본 오차와 TOST, 표 4 비의 반올림 범위, bf16 갱신 모형(닫힌 식과 구적), 그림 4·5 벡터 판독, 밀집 행렬 랭크 기준선(CPU 한 스레드, 메모리 11 MB).</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig5.png" alt="SGD 학습률 스윕" /></p>
+<p class="cap">논문 그림 5 (Qwen3-8B, NuminaMath: 왼쪽 학습 보상 곡선, 오른쪽 SGD 학습률별 최종 보상). 출처 Mukherjee 외, arXiv:2602.07729, CC0 1.0.</p>
+<p><img src="figures/paper_fig6.png" alt="AdamW 유효 학습률" /></p>
+<p class="cap">논문 그림 6 (AdamW 유효 학습률 분포). 출처 같음, CC0 1.0. 오른쪽 끝(log10 = 2) 막대가 η/ε에 해당하는 √v ≈ 0 파라미터입니다.</p>
+<p><img src="figures/paper_fig2.png" alt="√v 분포" /></p>
+<p class="cap">논문 그림 2 (SFT 대 RLVR의 √v 분포, log10 히스토그램). 출처 같음, CC0 1.0.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_bf16_sparsity.png" alt="bf16 갱신 비율 모형" /></p>
+<p class="cap">정확한 bf16 반올림 규칙과 가우시안 가정(σ_w에 대한 σ_D 비 s)에서 갱신된 가중치 비율. 표 4의 AdamW 8.7%와 SGD 0.01%에 대응하는 s.</p>
+<p><img src="figures/own_fig4_updated.png" alt="그림 4 갱신 비율" /></p>
+<p class="cap">그림 4(벡터)에서 읽은 희소성을 갱신 비율로 바꿔 로그 축에 그림. 읽기 해상도 약 ±0.01%p.</p>
+<p><img src="figures/own_t2_diff.png" alt="표 2 차이" /></p>
+<p class="cap">표 2의 SGD−AdamW 평균 점수 차와 문항 표본 오차 95% 구간(훈련 시드 분산 제외).</p>
+<p><img src="figures/own_fig5_reread.png" alt="그림 5 판독" /></p>
+<p class="cap">그림 5 왼쪽(벡터)에서 읽은 학습 보상 곡선.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Do We Need Adam? Surprisingly Strong and Sparse Reinforcement Learning with SGD in LLMs</em> (Mukherjee, Yuan, Jayasinha, Hakkani-Tür, Peng, 일리노이 대학교 어바나-섐페인·워털루 대학교, ICML 2026 구두). 분석 판은 arXiv v2(2026-02-24, 17쪽)입니다. 아래 인용 위치는 이 판의 절·표·그림 번호입니다.</p>
+<h2>1. 문제</h2>
+<p>RLVR(검증 가능한 보상 강화학습) 단계의 옵티마이저는 사전학습·SFT와 같은 AdamW를 그대로 씁니다(§1). 저자들은 RL이 SFT와 다르다는 두 가지 이유를 든 뒤(§1: 정책이 최신 정책에서 데이터를 뽑아 분포와 지형이 함께 변함, 한 에피소드에서 환경이 주는 정보가 O(1) 비트) 다음 가설을 세웁니다.</p>
+<blockquote>
+<p>가설 1(§3): 모멘텀과 적응형 학습률은 RLVR에서 SFT보다 덜 중요하다.</p>
+</blockquote>
+<h2>2. 방법과 근거</h2>
+<p>방법이라 할 새 알고리즘은 없고, 옵티마이저 비교와 사후 측정입니다. 수식은 식 1(정책 기울기)뿐이고 표 1이 SGD, SGD+모멘텀, RMSProp, AdamW의 갱신식과 상태 크기(O(n), O(2n), O(2n), O(3n))를 정리합니다.</p>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>가설의 근거 1</td>
+<td>같은 Qwen3-1.7B, AdamW, 50스텝째에서 √v의 표준편차가 SFT 5.11e-6, RLVR 2.29e-7(약 22배)</td>
+<td>§3, 그림 2, 부록 D</td>
+</tr>
+<tr>
+<td>가설의 근거 2</td>
+<td>50스텝째 기울기 g_t와 누적 모멘텀 m_{t-1}의 코사인이 SFT 0.997, RL −0.007</td>
+<td>§3, 부록 E</td>
+</tr>
+<tr>
+<td>비교</td>
+<td>AdamW 대 SGD, SGD+모멘텀(0.9), RMSProp. GRPO, 수학·코드·RLVE, Qwen3-8B, Qwen3-1.7B, Llama-3.1-8B-Instruct</td>
+<td>§4, 표 2·3, 부록 A·C</td>
+</tr>
+<tr>
+<td>희소성·랭크</td>
+<td>θ0과 θ1의 ℓ0(문턱 1e-5, bf16), 2차원 가중치 갱신의 99% 에너지 랭크</td>
+<td>§5, 표 4, 그림 3·4</td>
+</tr>
+<tr>
+<td>검증</td>
+<td>PPO(응답 길이 1K), RLVE 500스텝</td>
+<td>§6, 표 5·6</td>
+</tr>
+<tr>
+<td>희소성의 이유</td>
+<td>적응형 학습률이 작은 갱신을 부동소수점 반올림 위로 올린다는 추측, 표 4의 RMSProp이 AdamW만큼 밀집함</td>
+<td>§7</td>
+</tr>
+<tr>
+<td>SGD 학습률</td>
+<td>Qwen3-8B에서 1e-3부터 10까지 스윕, 1e-1과 1에서 정점, 10에서 붕괴</td>
+<td>부록 B, 그림 5</td>
+</tr>
+<tr>
+<td>유효 학습률</td>
+<td>η/(√v+ε)가 1e-1에서 1e2, 대부분 1e0에서 1e1</td>
+<td>부록 B, 그림 6</td>
+</tr>
+</tbody>
+</table>
+<h3>학습 설정(부록 A.1)</h3>
+<ul>
+<li>프레임워크 verl, GH200 96 GB 4장, 학습 배치 256, 최대 프롬프트 1,024, 2에폭. 수학은 NuminaMath-CoT 35K를 무작위 추출하므로 에폭당 약 137스텝, 총 약 270스텝입니다(그림 5의 곡선이 272스텝에서 끝나는 것과 맞음).</li>
+<li>GRPO 롤아웃 수는 수학 4, 최대 응답 길이는 수학 3,072, 코드 4,096, RLVE 8,192입니다. PPO는 롤아웃 8, 응답 길이 1,024입니다. KL 계수 0.001을 손실에 넣습니다.</li>
+<li>AdamW는 모든 실험에서 학습률 1e-6, 가중치 감쇠 0.01, β=(0.9, 0.999)입니다(부록 D). SGD는 0.1이고 PPO의 Qwen3-1.7B만 0.01입니다. 크리틱 학습률은 1e-5로 적혀 있고 SGD일 때 크리틱의 학습률은 적혀 있지 않습니다(§6은 &quot;정책과 크리틱에 같은 옵티마이저&quot;).</li>
+<li>SGD+모멘텀은 학습률 {1e-1, 1e-2, 1e-3}, RMSProp은 {1e-5, 1e-6}을 스윕해 &quot;가장 높은 평균 검증 성능&quot;을 보고합니다(부록 C). AdamW는 스윕하지 않았습니다.</li>
+<li>Qwen은 사고 모드를 켠 채 학습합니다. 평가는 MATH-500, AIME24·25, AMC, OlympiadBench(675문항), GPQA Diamond이고 코드는 HumanEval(+), MBPP(+)의 pass@1·pass@10(온도 0.2, 샘플 10개)입니다. 수학 평가의 디코딩 설정과 시드 수는 적혀 있지 않습니다.</li>
+</ul>
+<h2>3. 실험 결과 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>논문의 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SGD는 AdamW와 같거나 낫다(수학)</td>
+<td>표 2</td>
+<td>3K에서 SGD 평균 55.8/48.6/29.4 대 AdamW 55.6/46.0/29.2, 8K에서 70.0/56.8/29.6 대 69.5/58.2/27.6</td>
+</tr>
+<tr>
+<td>SGD는 코드에서 낫다</td>
+<td>표 3</td>
+<td>Qwen3-1.7B, 4K에서 pass@1 평균 +8.7, pass@10 +1.6</td>
+</tr>
+<tr>
+<td>모멘텀·적응형 학습률은 도움이 안 된다</td>
+<td>표 2, §4.2</td>
+<td>SGD+모멘텀이 SGD보다 낮은 칸이 대부분(Qwen3-1.7B 제외), RMSProp은 혼재</td>
+</tr>
+<tr>
+<td>메모리</td>
+<td>§4.3</td>
+<td>옵티마이저 상태 13.6 GB, 실측 최고 메모리 15.7 GB 감소(Qwen3-1.7B)</td>
+</tr>
+<tr>
+<td>SGD 갱신은 희소하다</td>
+<td>표 4, 그림 3·4</td>
+<td>SGD 갱신 비율 0.01–0.16%, AdamW 8–13%</td>
+</tr>
+<tr>
+<td>SGD 갱신은 랭크가 낮다</td>
+<td>표 4</td>
+<td>평균 유효 랭크 약 24–26 대 AdamW 약 87–88</td>
+</tr>
+<tr>
+<td>PPO, 장기 학습에서도 성립</td>
+<td>표 5·6</td>
+<td>PPO 평균 SGD 56.7/41.9 대 AdamW 54.0/41.4, RLVE 500스텝 평균 −0.6, −1.5</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계(저자 서술과 우리가 본 것)</h2>
+<ul>
+<li>저자가 쓴 한계 절은 없고 영향 진술(§10)만 있습니다. 공식 코드는 저장소가 있으나 비어 있습니다(<code>02</code> 자료 표).</li>
+<li>시드와 신뢰구간이 본문 어디에도 없습니다(<code>03</code> §2).</li>
+<li>7B–8B 이하, GRPO와 PPO, 최대 270–500스텝, Qwen3와 Llama-3.1만 다룹니다.</li>
+</ul>
+<h2>5. 이 논문의 주장 목록</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>RLVR에서 AdamW의 모멘텀과 적응형 학습률은 SFT보다 덜 중요하다</td>
+<td>초록, §3, 그림 2, 부록 D·E</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>SGD(학습률 0.1)는 RLVR에서 AdamW와 같거나 앞선다</td>
+<td>표 2·3·5·6, 그림 1</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>모멘텀은 오히려 해롭고 적응형 학습률은 일관되게 돕지 않는다</td>
+<td>§4.2, 표 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>SGD는 최대 15.7 GB를 아낀다</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>SGD는 파라미터의 0.02% 미만(AdamW의 1,000배 넘게 적게)을 갱신한다</td>
+<td>초록, 표 4</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>갱신 희소성은 RL이 저차원 부분공간에서 일어남을 보여 준다</td>
+<td>§9 결론</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>SGD 갱신은 AdamW보다 유효 랭크가 낮다</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>SGD 희소성이 더 느리게 감소해 장기 학습 후에도 유지된다</td>
+<td>§5, 그림 4</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>희소성의 일부는 적응형 학습률이 없기 때문이다</td>
+<td>§7</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>SGD는 학습률 1e-1에서 1 사이에서 안정이고 10에서 붕괴한다</td>
+<td>부록 B, 그림 5</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 계보</h2>
+<ul>
+<li><strong>SGD는 트랜스포머에 약하다는 통념.</strong> 이 논문이 반박 대상으로 드는 근거는 네 갈래입니다(§3, §8.3). 무거운 꼬리 잡음(Zhang 외 2020), 방향 샤프니스(Pan·Li 2023), 큰 배치에서 격차가 커짐(Kunstner 외 2023, arXiv:2304.13960), 블록 이질성(Zhang 외 2024, 이 저장소 <code>why_adam_hessian/</code>). Zhao 외(2025)는 SGD만 사전학습에서 뒤진다고 보였고 이 저장소 <code>optimizer_comparison/</code>이 그 그림을 재계산했습니다(SGD의 최적 손실이 비-SGD 최고보다 0.058–0.105 높음). 이 논문은 같은 통념이 <strong>RLVR에서는 성립하지 않는다</strong>는 반례를 냅니다. 모두 SFT·사전학습 결론이라는 점이 논지입니다.</li>
+<li><strong>RL 갱신의 희소성.</strong> 같은 1저자의 선행 연구 Mukherjee 외(2025, arXiv:2505.11711, &quot;RL Finetunes Small Subnetworks&quot;)가 RL 후 갱신된 파라미터가 약 5–20%라고 보였고, Zhu 외(2025, arXiv:2511.08567, &quot;The Path Not Taken&quot;)가 RL 갱신이 주성분 밖 방향에 몰린다고 보였습니다. 이 논문은 그 갱신 희소성을 SGD로 0.02% 수준까지 낮춘 것으로 읽힙니다. 두 선행 연구도 bf16 반올림을 희소성의 한 요인으로 언급합니다(§7 서술).</li>
+<li><strong>RL의 비정상성과 모멘텀.</strong> Bengio 외(2021, arXiv:2106.03955)의 TD 모멘텀 보정, Asadi 외(2023)의 옵티마이저 재설정, Ellis 외(2024, arXiv:2412.17113)의 상대 Adam 시간 단계가 &quot;RL에서 모멘텀이 낡은 지형을 기억한다&quot;는 논거의 출처입니다(§3).</li>
+<li><strong>RL의 정보량.</strong> &quot;에피소드당 O(1) 비트&quot;는 Schulman·Thinking Machines(2025)에서 옵니다(§1, §2). 이 논문의 SGD 선택은 그 논거에 기대 있지만 정량적 연결(정보량과 필요한 학습률 해상도)은 없습니다.</li>
+<li><strong>RL 알고리즘 계열.</strong> GRPO(Shao 외 2024), PPO(Schulman 외 2017), RLVE(Zeng 외 2025, 적응형 난이도 환경). 이 저장소의 <code>dr_grpo/</code>(GRPO 목적의 길이·표준편차 나눔 편향), <code>ppo/</code>, <code>gae/</code>, <code>dapo/</code>가 같은 계열입니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>학습 프레임워크</td>
+<td>verl(volcengine/verl)</td>
+</tr>
+<tr>
+<td>수학 학습 데이터</td>
+<td>NuminaMath-CoT(LI 외 2024) 35K 추출</td>
+</tr>
+<tr>
+<td>코드 학습 데이터</td>
+<td>Cui 외(2025, PRIME) 후속 학습 데이터의 코드 분할 25K(APPS, CodeContests, TACO, Codeforces)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>MATH-500, AMC, AIME24·25, OlympiadBench(OE_MM_MATHS_EN_COMP 675문항), GPQA Diamond, HumanEval(+), MBPP(+)</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>Qwen3-1.7B, Qwen3-8B, Llama-3.1-8B-Instruct</td>
+</tr>
+<tr>
+<td>SFT 대조군(부록 D·E)</td>
+<td>OpenCodeInstruct(Ahmad 외 2025), Qwen3-1.7B</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌</h2>
+<p>이 분석에서는 후속 문헌을 체계적으로 찾지 않았습니다(웹 검색 1회, arXiv API 확인 몇 건). 찾은 것은 아래뿐이고 초록 수준입니다.</p>
+<table>
+<thead>
+<tr>
+<th>arXiv</th>
+<th>제목</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2602.03839</td>
+<td>Understanding and Exploiting Weight Update Sparsity for Communication-Efficient Distributed RL</td>
+<td>분산 RL에서 가중치 갱신 희소성을 다루며 bf16 흡수 문턱을 언급한다고 검색 결과에 소개됨. 가정이 Adam이고 SGD 희소성은 검증하지 않았다고 적혀 있음(검색 결과 요약, 본문 미확인). <code>03</code> §6의 bf16 모형과 같은 방향</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이웃 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>optimizer_comparison/</code> (Zhao 외 2025)</td>
+<td>사전학습에서 SGD가 가장 나쁘고 마지막 층·LayerNorm의 적응성이 필요하다는 결론. 이 논문은 RL에서 SGD가 문제없다고 보여 대비됩니다. 두 논문의 SGD 학습률 단위가 다릅니다(그쪽은 감쇠 없는 heavy-ball, 학습률 고정)</td>
+</tr>
+<tr>
+<td><code>why_adam_hessian/</code>, <code>fantastic_optimizers/</code>, <code>wd_lr_transfer/</code>, <code>schedule_free/</code>, <code>soap/</code></td>
+<td>사전학습·SFT 규모에서 옵티마이저 비교의 튜닝 예산 점검 기준(<code>03</code> §3에서 재사용)</td>
+</tr>
+<tr>
+<td><code>adamw/</code></td>
+<td>AdamW의 감쇠는 스텝당 lr·wd 비율입니다. 이 논문의 설정(lr 1e-6, wd 0.01)에서는 스텝당 상대 1e-8이라 bf16 갱신 판정에 영향이 없습니다(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td><code>dr_grpo/</code>, <code>ppo/</code>, <code>gae/</code>, <code>dapo/</code>, <code>negative_only_po/</code></td>
+<td>같은 RLVR 설정의 알고리즘 쪽. 옵티마이저와 알고리즘 효과를 따로 보는 점검의 짝</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push(2026-12-28 확인)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 코드 <code>SagnikMukherjee/sgd_adam_rlvr</code></td>
+<td>github.com/SagnikMukherjee/sgd_adam_rlvr, 커밋 9e93235(유일한 커밋)</td>
+<td>없음(README 1바이트, 코드 없음)</td>
+<td>5</td>
+<td>2026-01-29</td>
+</tr>
+<tr>
+<td>학습 프레임워크 <code>volcengine/verl</code></td>
+<td>논문이 사용, 이 분석은 읽지 않음</td>
+<td>확인하지 않음</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv:2602.07729v2, PMLR v306 mukherjee26c</td>
+<td>CC0 1.0</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>학회</td>
+<td>ICML 2026 구두(공식 JSON id 71027), 포스터 항목 id 60553</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저장소는 논문 링크가 가리키는 곳이지만 <strong>코드가 없습니다.</strong> 그래서 <code>04</code>는 논문 대 코드 대조가 아니라 주장 검증입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 재계산과 검산</h1>
+<p>모든 수치는 <code>rlvr_sgd_checks.py</code>(결과 <code>rlvr_sgd_checks_results.json</code>), 그림 판독은 <code>digitize_fig4.py</code>, <code>digitize_fig5.py</code>가 만듭니다. 학습, 모델 추론, 몬테카를로 없이 표의 숫자, 닫힌 식, 결정적 구적, 벡터 그림 좌표만 썼습니다. 원문 그림 4·5는 벡터라 격자선과 눈금 글자로 축을 맞춰 읽었습니다(읽기 오차 그림 4는 약 ±0.01%p, 그림 5는 약 ±0.005).</p>
+<h2>1. 표 재계산</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>Mean 열(6벤치 단순 평균) 24행</td>
+<td>24행 모두 일치(반올림 0.05 이내)</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>점수가 k/n(n = 500, 30, 30, 83, 675, 198)인지 144칸</td>
+<td>140칸 일치. 4칸은 어느 k/n에도 안 맞음: Qwen3-8B 3K SGD AIME25 43.4(13/30은 43.3), Qwen3-1.7B 8K AdamW AMC 63.8, Llama 3K SGD+Mom AMC 21.4, Llama 3K RMSProp GPQA 26.7. 오기 또는 절삭 가능성</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>∆@1, ∆@10</td>
+<td>4K: 8.725와 1.6(표 8.7, 1.6) 일치. 8K: 8.375와 1.825(표 8.3, 1.8) 일치(표는 소수 둘째 자리에서 내림 또는 비반올림 값)</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>Mean</td>
+<td>4개 모두 일치(53.95, 56.67, 41.35, 41.92)</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>Mean</td>
+<td>3행 일치, <strong>8K AdamW 행은 표 57.1 대 재계산 57.67 불일치.</strong> AIME25를 36.7 대신 33.3으로 바꾸면 정확히 57.1이라 AIME25 칸의 오기로 보입니다. 그러면 SGD−AdamW는 표 기준 −0.6, 칸 값 기준 −1.2</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>갱신 비율, 비</td>
+<td><code>03</code> §4</td>
+</tr>
+</tbody>
+</table>
+<p>점수의 입도로 평가 방식을 읽을 수 있습니다. 표 2의 AIME는 모두 k/30이라 AIME가 문항당 한 번 채점된 값(평균 여러 샘플이 아님)으로 보입니다. 코드의 pass@10 값은 HumanEval 164문항에서 k/164로 일치하고, MBPP의 N은 {399, 500, 974} 중 하나, MBPP+는 {378, 974} 중 하나라서 MBPP와 MBPP+가 같은 문제 집합이 아닐 수 있습니다.</p>
+<h2>2. 시드, 표본 오차, 동등성</h2>
+<p>본문에는 시드 수, 반복, 신뢰구간이 한 번도 나오지 않습니다(&quot;seed&quot; 검색 결과 없음). 표 2는 구성(모델 3 × 길이 2)마다 옵티마이저당 한 번의 학습과 한 번의 평가로 보입니다. 따라서 <strong>훈련 시드 분산은 측정되지 않았고</strong>, 아래 구간은 평가 문항 추출 오차만 담습니다.</p>
+<p><strong>표 2 평균 차이(SGD−AdamW)와 문항 표본 오차.</strong> 평균 점수의 SE는 벤치마크별 p(1−p)/n을 정확도 p로 평가해 합친 것이고(p는 두 실행의 값), 두 실행이 같은 문항을 푸니 짝 상관 ρ를 0, 0.5, 0.8로 바꿔 봅니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>표의 차이</th>
+<th>SE(ρ=0)</th>
+<th>SE(ρ=0.5)</th>
+<th>SE(ρ=0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3-8B 3K</td>
+<td>+0.2</td>
+<td>3.43</td>
+<td>2.42</td>
+<td>1.53</td>
+</tr>
+<tr>
+<td>Qwen3-8B 8K</td>
+<td>+0.5</td>
+<td>3.26</td>
+<td>2.30</td>
+<td>1.46</td>
+</tr>
+<tr>
+<td>Qwen3-1.7B 3K</td>
+<td>+2.6</td>
+<td>3.39</td>
+<td>2.40</td>
+<td>1.52</td>
+</tr>
+<tr>
+<td>Qwen3-1.7B 8K</td>
+<td>−1.4</td>
+<td>3.38</td>
+<td>2.39</td>
+<td>1.51</td>
+</tr>
+<tr>
+<td>Llama-3.1-8B 3K</td>
+<td>+0.2</td>
+<td>2.93</td>
+<td>2.08</td>
+<td>1.33</td>
+</tr>
+<tr>
+<td>Llama-3.1-8B 8K</td>
+<td>+2.0</td>
+<td>2.86</td>
+<td>2.02</td>
+<td>1.28</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>구성별 차이(−1.4에서 +2.6)는 모두 SE 안에 있습니다. 개별 구성은 &quot;같다&quot;도 &quot;다르다&quot;도 말할 수 없습니다(구성 하나의 95% 반폭이 ρ=0.5에서도 약 4–5점).</li>
+<li>6구성 평균 차이는 +0.68입니다. 구성들을 독립으로 놓은 낙관적 SE는 1.31(ρ=0), 0.93(ρ=0.5), 0.59(ρ=0.8)이고 TOST 90% 구간은 [−1.48, +2.84], [−0.84, +2.21], [−0.28, +1.65]입니다. <strong>동등 한계를 ±2점으로 두면 ρ=0.8일 때만 동등이 성립</strong>하고, 이 구간은 훈련 시드 분산과 구성 간 문항 공유를 넣지 않아 낙관적입니다. 그러므로 &quot;같다&quot;는 판정은 &quot;문항 표본 오차 안에서 구별되지 않는다&quot;까지만 지지됩니다.</li>
+<li>벤치마크 칸 36개(6구성 × 6벤치)에서 SGD가 높은 칸 21, 같은 칸 4, 낮은 칸 11입니다. 부호 검정 한쪽 p = 0.055, 양쪽 0.11이고 칸들이 문항을 공유해 독립이 아닙니다.</li>
+<li><strong>&quot;3K에서 SGD가 모든 경우에 AdamW보다 낫다&quot;(§4.1)는 평균 열에서만 맞습니다</strong>(+0.2, +2.6, +0.2). 18개 벤치 칸 중 SGD가 낮은 칸이 6, 같은 칸이 1입니다(예: Llama AIME25 −10.0점은 3문항, Qwen3-8B AMC −2.4, Olympiad −2.8). 평균 +0.2는 SE 3점 앞에서 의미가 없습니다.</li>
+<li><strong>AdamW는 6구성 중 평균 1위가 한 번도 없습니다</strong>(1위: RMSProp 4, SGD+모멘텀 1, SGD 1). 아래 §3의 튜닝 비대칭과 맞물립니다.</li>
+</ul>
+<p><strong>코드(표 3).</strong> 문제 수 164(HumanEval, +), 399(MBPP 가정), 378(MBPP+ 가정)로 비짝 z를 구하면 4K의 pass@1 차이는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>차이</th>
+<th>z(ρ=0)</th>
+<th>z(ρ=0.5)</th>
+<th>z(ρ=0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HumanEval</td>
+<td>+5.3</td>
+<td>0.96</td>
+<td>1.36</td>
+<td>2.15</td>
+</tr>
+<tr>
+<td>HumanEval+</td>
+<td>+7.1</td>
+<td>1.31</td>
+<td>1.86</td>
+<td>2.93</td>
+</tr>
+<tr>
+<td>MBPP</td>
+<td>+10.3</td>
+<td>2.94</td>
+<td>4.16</td>
+<td>6.58</td>
+</tr>
+<tr>
+<td>MBPP+</td>
+<td>+12.2</td>
+<td>3.39</td>
+<td>4.79</td>
+<td>7.57</td>
+</tr>
+</tbody>
+</table>
+<p>HumanEval과 HumanEval+, MBPP와 MBPP+는 같은 문제의 다른 테스트라 독립 표본이 아니므로 실제 문제 집합은 둘입니다. MBPP 계열은 문항 추출 오차로는 유의하고 HumanEval 계열은 ρ에 따라 경계입니다. 8K도 같습니다(차이 +5.3, +7.5, +9.2, +11.5). 그러나 <strong>단일 훈련 실행, Qwen3-1.7B 하나</strong>이고 AdamW의 MBPP 39.3과 pass@10 64.4 사이 간격이 커서 AdamW 쪽이 초반 학습 속도 부족 상태일 가능성이 있습니다(<code>03</code> §7). 표 3의 +8.7은 산술로는 맞지만 시드 분산 없이 &quot;일관되게 낫다&quot;고 읽을 수 없습니다.</p>
+<p><strong>PPO(표 5).</strong> SGD의 Mean 이득(+2.7, +0.5)은 GPQA 칸(+14.7, +11.7)이 만듭니다. 나머지 세 칸(Math, AMC, Olym.)에서 SGD는 Qwen3-8B −1.8, −1.1, −0.9, Qwen3-1.7B 0.0, −6.0, −3.4로 <strong>6칸 중 5칸이 낮고 1칸이 같습니다</strong>(세 칸 평균 −1.27, −3.13). 응답 길이 1K에서 사고 모드를 쓰므로 잘림이 GPQA 점수를 좌우할 수 있고(AdamW Qwen3-8B GPQA 31.8은 GRPO 3K의 39.9보다도 낮음), 이 칸의 큰 차이는 옵티마이저 효과가 아니라 응답 길이 행동 차이일 수 있습니다. PPO 평가의 디코딩, 크리틱의 SGD 학습률은 적혀 있지 않습니다.</p>
+<h2>3. 튜닝 예산의 공정성</h2>
+<table>
+<thead>
+<tr>
+<th>옵티마이저</th>
+<th>학습률 시도</th>
+<th>선택 기준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AdamW</td>
+<td>1개(1e-6, 모든 실험)</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>SGD</td>
+<td>5개 스윕(1e-3–10, 그림 5, Qwen3-8B 수학 학습 보상)에서 0.1 고정, 다른 모델·도메인에 그대로 사용(PPO 1.7B만 0.01)</td>
+<td>학습 보상</td>
+</tr>
+<tr>
+<td>SGD+모멘텀</td>
+<td>3개</td>
+<td>평균 검증 성능 최고(부록 C, 보고 벤치와 같은 평가셋으로 보임)</td>
+</tr>
+<tr>
+<td>RMSProp</td>
+<td>2개</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>AdamW는 스윕하지 않았고 SGD·SGD+모멘텀·RMSProp은 스윕했습니다. 그림 5 왼쪽에서 AdamW 1e-6의 학습 보상이 0.5에 처음 닿는 스텝은 64, SGD 1e-1은 36, SGD 1e0은 7입니다(<code>03</code> §7). AdamW의 학습률이 최적 근처인지 보이지 않습니다. 그 방향의 편향은 SGD가 AdamW보다 좋게 보이는 쪽입니다. 반대로 최종 보상은 같으므로 이 편향이 결론을 뒤집는지는 알 수 없습니다.</li>
+<li>선택 기준이 보고 평가셋과 같은 &quot;평균 검증 성능&quot;이면 스윕한 옵티마이저의 점수에 최댓값 선택 편향이 들어갑니다. 크기는 훈련 시드 분산에 달려 있고 측정되지 않았습니다. <code>fantastic_optimizers/</code>, <code>optimizer_comparison/</code>에서 확인한 대로, 학습률 격자 해상도(한 decade 간격)와 옵티마이저별 시도 수가 다른 비교는 결론이 시도 수에 민감합니다.</li>
+<li>SGD의 격자 1e-1과 1이 정점이고 한 decade 위 10에서 붕괴하므로(그림 5) 안정 구간은 격자 점 2개, 즉 약 1 decade입니다. <code>optimizer_comparison/</code>의 SGD(안정 구간 1–2점)와 같은 정도의 좁음입니다.</li>
+<li>그림 5 오른쪽 &quot;최종 보상&quot;(0.111, 0.515, 0.635, 0.644, 0.000)은 왼쪽 곡선의 마지막 값(0.093, 0.474, 0.589, 0.589)보다 0.02–0.05 높습니다. 정의(마지막 스텝, 최대, 마지막 평균)가 적혀 있지 않습니다.</li>
+<li>학습 보상이 0.59–0.60에서 포화한 곡선을 270스텝 평균으로 비교하는 것이라, 옵티마이저 둔감성이 기반 모델 능력의 상한을 보는 것일 수 있습니다(<code>dr_grpo/</code>, RLVR이 기반 모델 범위 안에서 이득을 낸다는 문헌과 같은 방향).</li>
+</ul>
+<h2>4. 표 4의 희소성 수치와 서술</h2>
+<p>표 4와 본문의 갱신 비율(= 100 − 희소성)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>AdamW 갱신 %</th>
+<th>SGD 갱신 %</th>
+<th>비</th>
+<th>반올림 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Math Qwen3-8B</td>
+<td>8.70</td>
+<td>0.01</td>
+<td>870</td>
+<td>580–1,740</td>
+</tr>
+<tr>
+<td>Math Qwen3-1.7B</td>
+<td>8.91</td>
+<td>0.06</td>
+<td>148</td>
+<td>137–162</td>
+</tr>
+<tr>
+<td>Code Qwen3-1.7B</td>
+<td>7.99</td>
+<td>0.06</td>
+<td>133</td>
+<td>123–145</td>
+</tr>
+<tr>
+<td>RLVE Qwen3-1.7B</td>
+<td>13.31</td>
+<td>0.16</td>
+<td>83</td>
+<td>81–86</td>
+</tr>
+<tr>
+<td>PPO Qwen3-8B(본문)</td>
+<td>12.10</td>
+<td>0.08</td>
+<td>151</td>
+<td>142–161</td>
+</tr>
+<tr>
+<td>PPO Qwen3-1.7B(본문)</td>
+<td>10.98</td>
+<td>0.02</td>
+<td>549</td>
+<td>439–732</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초록의 <strong>&quot;0.02% 미만, 1,000배 넘게 적음&quot;은 표에서 두 설정(0.01%, 0.02%)에만 해당</strong>하고 비의 점추정은 최대 870입니다(반올림 범위 안에서만 1,000 이상). 서론의 &quot;0.02%–0.46%, 약 500배&quot;와 초록의 1,000배가 서로 다르고, 0.46%는 표 4에 없습니다. Llama-3.1-8B의 희소성은 본문 어디에도 수치가 없습니다.</li>
+<li>희소성 정의: &quot;θ0과 θ1의 ℓ0 노름, 문턱 1e-5, bf16 고려, PyTorch 기본 허용오차&quot;(§5, 각주 3). 이 문장은 절대 문턱 1e-5로도 상대 허용오차 rtol 1e-5로도 읽힙니다. 상대로 읽으면 bf16에서 값이 한 칸만 바뀌어도(상대 약 2^-8) 갱신으로 세므로 &quot;비트가 바뀐 비율&quot;과 같습니다. 절대로 읽으면 한 칸 간격이 1e-5 이하인 작은 가중치(σ_w = 0.02 가정에서 약 7.8%)는 바뀌어도 갱신 아님으로 셉니다(<code>abs_threshold_reading</code>). 어느 쪽이든 아래 §6의 판단은 같습니다. 공식 코드가 없어 확정할 수 없습니다.</li>
+<li>표 4의 SGD+모멘텀 열은 SGD와 같은 희소성(99.99, 99.94)이고 RMSProp은 AdamW 쪽(86.5, 86.4)입니다. 모멘텀이 아니라 적응형 크기 조정이 밀집도를 가른다는 §7의 추론과 맞습니다.</li>
+</ul>
+<h2>5. √v 분포(그림 2), 유효 학습률(그림 6), 메모리</h2>
+<ul>
+<li><strong>22배의 정체.</strong> 그림 2의 σ(√v) 5.11e-6(SFT)과 2.29e-7(RL)의 비가 22.3이지만 평균도 1.07e-6 대 8.83e-8로 12.1배 다릅니다. 적응형 학습률이 하는 일은 파라미터 사이 √v의 <strong>상대적</strong> 이질성이라 전체 크기는 전역 학습률과 같은 구실입니다. 변동계수(σ/평균)는 SFT 4.78, RL 2.59로 비가 1.85입니다. 22배는 크기 차이가 대부분입니다. 그림의 log10 히스토그램에서 SFT가 넓다는 것은 보이지만 그 폭의 수치는 보고되지 않았습니다. 두 그림 모두 −14 부근에 작은 봉우리(기울기가 거의 0인 파라미터로 보임)가 있어, 선형 σ는 이 봉우리와 주봉의 거리에 크게 좌우됩니다.</li>
+<li><strong>유효 학습률.</strong> η/(평균 √v + ε) = 1e-6/(8.83e-8 + 1e-8) = 10.2로 그림 6의 &quot;대부분 1e0–1e1&quot;과 맞습니다. SGD 0.1은 그 10–100분의 1이며(비 0.1–0.01), 부록 B의 &quot;SGD 학습률이 AdamW 명목 학습률의 1e5–1e6배&quot;는 명목값의 비(1e5)이지 유효 갱신 크기의 비가 아닙니다. 그림 6 오른쪽 끝(log10 = 2)의 막대는 η/ε = 100, 즉 √v ≈ 0인 파라미터의 더미이고 높이가 눈으로 약 5e7로 4.3e8 중 약 12%입니다(눈으로 읽은 값). 이 파라미터는 어느 옵티마이저로도 갱신될 수 없어 희소성 분모에 들어 있습니다(원인은 확인하지 못했고, 사용되지 않은 어휘 임베딩 행이 후보입니다).</li>
+<li><strong>메모리.</strong> AdamW 12p 바이트(FP32 가중치, m, v), SGD 4p 바이트면 절감은 8p입니다. p = 1.7e9에서 13.6 GB로 논문과 일치합니다. 부록 D는 &quot;430M 파라미터&quot;를 rank 0 샤드로 적고(430M × 4 = 1.72B) 4 GPU FSDP라서, 옵티마이저 상태가 샤딩되면 GPU 한 장당 절감은 3.4 GB입니다. 논문의 &quot;최고 메모리 15.7 GB 감소&quot;가 GPU당인지 합계인지, FSDP 샤딩 정도(통신 버퍼 2.1 GB 추정은 근거 없음)를 적지 않았습니다. 15.7 GB는 합계로 읽어야 산술이 맞습니다. 전체 GPU 메모리(96 GB × 4)에서 차지하는 비중은 작습니다.</li>
+</ul>
+<h2>6. 갱신 희소성의 bf16 반올림 모형</h2>
+<p>논문 §7은 희소성이 &quot;작은 갱신 + 부동소수점 반올림&quot;의 합성이라고 인정합니다. 이를 닫힌 식으로 정량화합니다. <strong>가정</strong>: 마스터 가중치는 FP32로 누적되고 체크포인트 θ0, θ1은 bf16이며 θ0에서 학습이 시작합니다(부록 A.1 &quot;FP32 master weights&quot;). θ0의 bf16 값은 격자점이므로 FP32 누적 변위 D가 반 ulp를 넘어야 θ1의 bf16 값이 바뀝니다.</p>
+<ol>
+<li><strong>정확한 규칙(검증).</strong> bf16 격자 위 w(지수 −14..−1, 가수 128, 896점)와 D = {0.3, 0.45, 0.49, 0.51, 0.55, 0.7, 1.5} × ulp(w) 총 12,544쌍에서 bf16 반올림 결과가 바뀌는 조건이 |D| &gt; ulp/2와 완전히 일치했습니다(불일치 0). ulp(w)가 |w|에 비례하므로(반 ulp는 |w|의 2^-9에서 2^-8) 갱신 조건은 <strong>상대 변위 |D|/|w|가 약 0.2–0.4%를 넘는 것</strong>입니다.</li>
+<li><strong>갱신 비율.</strong> w와 D가 독립 가우시안이고 s = σ_D/σ_w이면 D/w가 코시 분포라서 갱신 비율 = 1 − (2/π)·arctan(r/s)(r = 유효 문턱 약 2^-8/1.44)이고, 정확한 bf16 구간 질량 합(결정적 구적)과 s = 1e-5에서 3e-2까지 1% 안에서 일치합니다. s가 작으면 갱신 비율은 s에 비례합니다(s = 1e-4에서 2.35%, 1e-3에서 22.4%).</li>
+<li><strong>표 4에 맞추기.</strong> AdamW 8.7% → s = 3.7e-4, SGD 0.01% → s = 4.3e-7. 비는 876이고 갱신 비율의 비 870과 같습니다(작은 s에서 비례하므로 당연). σ_w = 0.02를 가정하면(공식 가중치 표준편차는 확인하지 못함) σ_D(AdamW) = 7.5e-6입니다. AdamW의 스텝 갱신 크기가 약 lr = 1e-6이고 270스텝이면 무작위 걸음 1.6e-5, 한 방향 누적 2.7e-4라서 7.5e-6은 그 사이(스텝당 크기가 lr의 약 0.45배인 무작위 걸음)에 있어 자릿수가 맞습니다. SGD는 스텝당 0.1 × g이고 g의 크기가 √v 평균 8.8e-8 정도이면 스텝당 8.8e-9, 270스텝 무작위 걸음 1.4e-7인데 요구되는 σ_D는 8.5e-9이므로 <strong>가우시안 모형은 SGD의 희소성을 약 16배 덜 설명합니다.</strong> 기울기의 무거운 꼬리와 크기·가중치 상관이 이 간극의 후보이고, 단순 모형으로는 확정할 수 없습니다. 같은 이유로 &quot;AdamW/SGD 갱신 비율 870배&quot;는 그림 6의 유효 학습률 비 10–100배보다 큽니다(<code>03</code> §5). 이 간극이 어디서 오는지는 열린 문제입니다.</li>
+<li><strong>그림 4: 희소성이 &quot;덜 감소한다&quot;는 축의 착시.</strong> 그림 4의 y축은 희소성(88–100%)이라 SGD의 0.01–0.06% 변화는 보이지 않습니다. 갱신 비율로 바꿔 읽으면 AdamW Qwen3-8B 2.71%(50스텝) → 8.27%(250스텝, ×3.05), Qwen3-1.7B 2.70% → 8.49%(×3.14, 지수 0.71)이고 SGD Qwen3-1.7B는 0.02% → 0.06%(×3.0, 지수 0.68, 읽기 해상도 ±0.01%p에서 약 ×2–5)입니다. <strong>상대적 성장률이 AdamW와 같습니다.</strong> §5 끝의 &quot;SGD에서 희소성이 훨씬 천천히 감소한다&quot;는 퍼센트포인트 기준에서만 참입니다. Qwen3-8B SGD는 읽기 해상도에 막혀 비를 못 구했습니다.</li>
+<li><strong>함의.</strong> 위 모형은 (a) 갱신 비율이 누적 변위/가중치 크기의 함수일 뿐이라 &quot;저차원 부분공간에서 학습한다&quot;는 결론을 직접 지지하지 않고, (b) SGD 학습률을 10배 올리면(그림 5에서 학습률 1도 성능이 같음) 갱신 비율이 대략 10배가 되어 희소성이 약해져야 하며, (c) 갱신된 가중치는 |w|가 작은 쪽에 치우쳐야 하고(P(갱신 | w) ∝ 1/|w|), (d) FP32 마스터 가중치는 거의 전부 바뀌었어야 한다는 반증 가능한 예측을 냅니다. 논문은 이 넷 중 어느 것도 보고하지 않습니다.</li>
+</ol>
+<h2>7. 그림 5(학습률 스윕)에서 읽은 값</h2>
+<table>
+<thead>
+<tr>
+<th>곡선</th>
+<th>보상 ≥ 0.5에 처음 닿는 스텝</th>
+<th>마지막 50스텝 평균</th>
+<th>5구간 평균의 표준편차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AdamW 1e-6</td>
+<td>64</td>
+<td>0.585</td>
+<td>0.0044</td>
+</tr>
+<tr>
+<td>SGD 1e-1</td>
+<td>36</td>
+<td>0.579</td>
+<td>0.0040</td>
+</tr>
+<tr>
+<td>SGD 1e0</td>
+<td>7</td>
+<td>0.593</td>
+<td>0.0057</td>
+</tr>
+<tr>
+<td>SGD 1e-2</td>
+<td>닿지 않음(272스텝 0.47)</td>
+<td>0.456</td>
+<td>0.0116</td>
+</tr>
+<tr>
+<td>SGD 1e-3</td>
+<td>닿지 않음</td>
+<td>0.087</td>
+<td>0.0028</td>
+</tr>
+</tbody>
+</table>
+<p>후반 50스텝 평균은 AdamW와 SGD 1e-1이 같고(차 0.006, 구간 평균 SE 약 0.002–0.003 대비 두 배 남짓이지만 자기상관을 무시한 값) 초반 속도는 SGD가 훨씬 빠릅니다. 즉 &quot;SGD는 AdamW와 같거나 낫다&quot;는 학습 보상에서는 &quot;더 빨리 같은 값에 도달&quot;로 읽힙니다. 단일 실행의 단일 곡선이라 곡선 사이 차이에는 시드 분산이 포함됩니다.</p>
+<h2>8. 유효 랭크 기준선</h2>
+<p>표 4의 유효 랭크(99% 에너지, 2차원 가중치 평균)는 SGD 26.1, 24.3, AdamW 88.5, 87.8입니다. 같은 기준을 n×n 밀집 가우시안 행렬(Marchenko–Pastur 구적)에 쓰면 n=2048에서 1,436, n=4096에서 2,871입니다. <strong>둘 다 밀집 무작위 행렬의 3% 이하</strong>라서 AdamW도 이미 매우 낮은 랭크입니다. SGD와 AdamW의 비는 3.4배입니다. 행렬마다 차원이 다른데 평균만 보고하고 분산·분포가 없으며, 이 랭크가 bf16 차이(문턱 처리된 희소 행렬)로 계산된 것인지 FP32 변위로 계산된 것인지 적혀 있지 않습니다. 에너지가 소수의 큰 항목에 몰리면 랭크가 작아지므로 이 값은 &quot;갱신이 소수 항목·방향에 집중&quot;의 증거일 뿐 학습 부분공간의 차원이 아닙니다.</p>
+<h2>9. 부록 E의 모멘텀 코사인</h2>
+<p>50스텝 한 지점에서 g_t와 m_{t−1}의 코사인 SFT 0.997, RL −0.007. 4.3e8 파라미터 전체 벡터의 코사인은 기울기가 큰 소수 좌표에 지배되고(그림 2의 무거운 꼬리), SFT에서 0.997이라는 값은 확률적 미니배치 기울기로는 이례적으로 높아 그런 좌표의 지속성(예: 일부 채널)이 지배했을 가능성이 있습니다. 좌표별 부호 일치율 같은 적응형 옵티마이저와 직접 관련된 양은 없습니다. 부록은 이력 비 r_t = ‖m_{t−1}‖/‖g_t‖도 정의하지만 값은 어디에도 없습니다. 시드 하나, 모델 하나(Qwen3-1.7B), SFT와 RL의 데이터가 다릅니다(OpenCodeInstruct 대 코드 RL 문제).</p>
+<h2>10. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A2 SGD가 같거나 낫다</td>
+<td>표 재계산 일치. 구성별 차이는 문항 SE 안, 시드 없음. 같다는 &quot;구별 불가&quot; 수준, 6구성 평균 +0.68(TOST 90% [−0.8, +2.2], ρ=0.5)</td>
+</tr>
+<tr>
+<td>A2 코드 +8.7</td>
+<td>산술 일치, MBPP 계열은 문항 SE로 유의, HumanEval 계열은 경계, 단일 실행</td>
+</tr>
+<tr>
+<td>A3 모멘텀 해롭다</td>
+<td>SGD+모멘텀이 낮은 구성 4/6, 높은 구성 2/6. 8B 3K의 −8.7은 AIME 문항 17대 7, 13대 6개 차이</td>
+</tr>
+<tr>
+<td>A5 0.02% 미만, 1,000배</td>
+<td>점추정 최대 870, 0.02% 이하 설정 2/6, Llama 수치 없음</td>
+</tr>
+<tr>
+<td>A6 저차원 부분공간</td>
+<td>직접 지지 안 됨, bf16 반올림 모형이 표 4와 그림 4 성장률을 설명</td>
+</tr>
+<tr>
+<td>A8 희소성이 더 천천히 감소</td>
+<td>퍼센트포인트 축의 착시, 갱신 비율 성장률은 비슷(1.7B)</td>
+</tr>
+<tr>
+<td>A1 가설 근거</td>
+<td>22배는 크기 차 위주(변동계수비 1.85), 코사인은 단일 지점</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증</h1>
+<p>공식 코드 저장소(<code>SagnikMukherjee/sgd_adam_rlvr</code>)가 비어 있어(커밋 9e93235 하나, README 1바이트) 논문 대 코드 대조는 할 수 없습니다. 그래서 주장마다 근거 위치와 우리 재계산(<code>03</code>)을 맞춰 판정합니다. 판정은 &quot;일치&quot;(재계산이 맞음), &quot;한정&quot;(맞지만 조건이 붙음), &quot;약함&quot;(근거가 서술을 못 받침), &quot;반박/오기&quot;입니다.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+<th>근거(<code>03</code> 절)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>표 2·5·6의 Mean이 벤치마크 평균이다</td>
+<td>표 2, 5, 6</td>
+<td>일치. 예외 하나: 표 6 8K AdamW 57.1은 칸 평균 57.67(AIME25를 33.3으로 바꾸면 57.1)</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>SGD는 수학 RLVR에서 AdamW와 같거나 낫다</td>
+<td>§4.1, 표 2</td>
+<td>한정. 6구성 평균 차 +0.68, 구성별 차이는 모두 문항 SE 안, 시드 없음. &quot;구별되지 않는다&quot;까지</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>3K에서 SGD가 모든 경우에 AdamW보다 낫다</td>
+<td>§4.1</td>
+<td>한정. 평균 열(+0.2, +2.6, +0.2)에서만. 벤치 칸 18개 중 6개 낮고 1개 같음</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>SGD는 코드에서 pass@1 +8.7</td>
+<td>표 3</td>
+<td>한정. 산술 일치, MBPP 계열 z 2.9 이상, HumanEval 계열 1–2, 단일 실행, 모델 하나</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>모멘텀은 해롭다(Qwen3-1.7B 제외)</td>
+<td>§4.2</td>
+<td>한정. 평균 열로 4/6 구성에서 낮음. 8B 3K의 큰 격차는 AIME 7–10문항. 1.7B는 오히려 높음</td>
+<td>§2, §10</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>적응형 학습률은 일관되게 돕지 않는다</td>
+<td>§4.2, 표 2</td>
+<td>한정. RMSProp이 SGD보다 평균이 높은 구성 4/6이라 해롭지도 않음. 튜닝 시도 수가 옵티마이저마다 다름</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>RLVR에서 √v의 이질성이 SFT보다 약 22배 작다</td>
+<td>§3, 그림 2</td>
+<td>약함. 22배는 σ의 비이고 평균도 12배 다름. 변동계수 비 1.85</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>RL에서 g와 모멘텀의 코사인이 −0.007, SFT는 0.997</td>
+<td>§3, 부록 E</td>
+<td>약함. 50스텝 한 지점, 전체 벡터 코사인, 이력 비 r_t 값 없음</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>SGD 학습률은 AdamW 명목의 1e5–1e6배가 필요하다</td>
+<td>부록 B, 그림 6</td>
+<td>한정. 유효 학습률은 η/(√v+ε) 평균 10.2이고 SGD 0.1은 그 1/100–1/10. 1e5는 명목비</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>SGD가 최대 15.7 GB를 줄인다</td>
+<td>§4.3</td>
+<td>한정. 옵티마이저 상태 8p = 13.6 GB는 일치. 4 GPU FSDP 샤딩이면 GPU당 3.4 GB라 15.7이 합계인지 불명</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>SGD는 파라미터의 0.02% 미만(AdamW의 1,000배 이상 적게)을 갱신한다</td>
+<td>초록, 표 4</td>
+<td>한정. 0.02% 이하 설정 2/6, 비 점추정 최대 870, 서론은 0.46%와 500배, Llama 수치 없음, 정의 문턱이 모호</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>이 희소성은 RL이 저차원 부분공간에서 학습함을 드러낸다</td>
+<td>§9</td>
+<td>약함. bf16 반올림 모형이 표 4 비와 그림 4 성장률을 설명. 학습률 의존성,</td>
+<td>w</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>SGD 희소성은 학습이 길어져도 천천히 감소한다</td>
+<td>§5, 그림 4</td>
+<td>약함. 퍼센트포인트 축의 착시, 갱신 비율 성장률은 AdamW와 비슷(1.7B ×3.0 대 ×3.1)</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>SGD 갱신은 AdamW보다 유효 랭크가 낮다(약 25 대 88)</td>
+<td>표 4</td>
+<td>한정. 수치는 표 그대로, 둘 다 밀집 행렬(1,436–2,871)의 3% 이하, 평균만 보고, 계산 대상(bf16 차이 대 FP32) 불명</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>PPO에서도 SGD가 AdamW와 비슷하다</td>
+<td>§6, 표 5</td>
+<td>약함. Mean 이득은 GPQA 칸(+14.7, +11.7)이 만들고 나머지 세 칸은 5/6 낮음. 응답 길이 1K 사고 모드</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>500스텝 RLVE에서도 SGD가 AdamW와 비슷하다</td>
+<td>표 6</td>
+<td>한정. 차 −0.6, −1.5(AdamW 8K 행 오기 시 −1.2), 단일 실행. 500스텝은 270스텝의 약 2배</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>SGD는 학습률 1e-1과 1에서 AdamW와 같은 학습 보상에 도달한다</td>
+<td>그림 5</td>
+<td>일치. 곡선 판독으로 후반 50스텝 평균 0.579, 0.593 대 AdamW 0.585. 도달은 SGD가 훨씬 빠름(스텝 36, 7 대 64). 최종 보상 정의가 왼쪽 곡선과 다름(0.02–0.05)</td>
+<td>§7</td>
+</tr>
+<tr>
+<td>C18</td>
+<td>평가 점수는 단일 정확도 값이다</td>
+<td>표 2</td>
+<td>한정. 144칸 중 4칸이 k/n에 안 맞음(오기 또는 절삭). AIME는 문항당 단일 채점으로 보임</td>
+<td>§1</td>
+</tr>
+</tbody>
+</table>
+<h2>인용 시 확인한 것</h2>
+<ul>
+<li>학회: ICML 2026 구두(공식 JSON 항목 id 71027, <code>eventtype</code> Oral). 같은 JSON의 <code>decision</code> 필드는 &quot;Accept (spotlight)&quot;이고 포스터 항목(id 60553)도 따로 있습니다. 구두와 스포트라이트가 겹치는 표기라 README에 둘 다 적습니다(<code>README</code>의 학회 절).</li>
+<li>코드가 없으므로 표 2·3·4의 수치는 다시 만들 수 없습니다. 저자 문의 항목은</li>
+</ul>
+</section></body></html>
