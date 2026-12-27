@@ -1,0 +1,1054 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fantastic Optimizers 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Fantastic Pretraining Optimizers (arXiv:2509.02046) 분석 리포트</h1>
+<p class="meta">Fantastic Pretraining Optimizers and Where to Find Them · Wen, Hall, Ma, Liang · arXiv:2509.02046 v3 (2026-10-25) · ICLR 2026 포스터 (iclr.cc/virtual/2026/poster/10011758) · 공식 코드 marin-community/marin PR #1293, levanter PR #955 (Apache-2.0) · 분석일 2026-12-03 · 논문 라이선스 CC BY 4.0</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>속도 향상의 크기와 감소 추세는 재현됩니다.</strong> 공식 코드 결과로 다시 계산하면 8x에서 Muon 1.41(130M) → 1.26 → 1.24 → 1.10(1.2B), 기울기는 크기 10배당 약 −0.3입니다. 스칼라 변형 NAdamW는 1.06–1.18로 거의 평평합니다 (<code>03</code> V3, V4).</li>
+<li><strong>그러나 1.2B의 &quot;1.1배&quot;는 잡음 안입니다.</strong> 시드 반복이 없고, 1.2B 8x에서 Muon·Soap·NAdamW의 손실 차이는 0.001–0.004입니다. 손실 잡음 0.002에서 5–95% 구간은 0.98–1.25입니다 (<code>03</code> V5).</li>
+<li><strong>&quot;Muon은 1–4x에서 최선, 8x 이상에서는 Soap·Kron&quot; 중 뒷부분은 뒷받침되지 않습니다.</strong> 8x·16x에서 1위와의 차이는 다섯 칸 모두 0.001이고, 논문의 튜닝 문턱은 0.003입니다 (<code>03</code> V10).</li>
+<li><strong>&quot;7B에서 Muon이 AdamW보다 나쁘다&quot;는 외삽은 동전 던지기입니다.</strong> 논문 계수에서 +0.0023이고, 손실 잡음 0.002–0.003에서 재적합하면 Muon이 나쁜 비율이 56%, 48%입니다 (<code>03</code> V11).</li>
+<li><strong>&quot;공정 비교&quot;는 정지 규칙의 동일성이고 예산·일정의 동일성은 아닙니다.</strong> 코드에서 Muon·Scion만 선형 일정과 감쇠 비율을 조정하고 나머지는 코사인입니다. 1.2B는 AdamW 1x만 검증된 외삽 설정입니다 (<code>04</code> D6, D8).</li>
+<li><strong>표 사이 불일치가 둘 있습니다.</strong> 표 28(Soap 300M 1x = 5.437, 부록 표·코드는 3.231), 표 29(Soap 520M 4x = 2.957, 부록 표·코드는 2.944) (<code>04</code> D2, D3).</li>
+</ol>
+<h2>79번 Muon is Scalable과의 차이</h2>
+<p>Moonlight의 &quot;약 2배&quot;는 AdamW 학습률 8.3e-4–9.5e-4의 compute-optimal 격자 기준선을 쓰고 Muon은 AdamW 설정을 재사용합니다. 이 논문은 AdamW 학습률 2e-3–8e-3으로 조정하고 Muon을 따로 조정해 1x에서 1.18–1.30배를 얻습니다. 가장 큰 후보는 기준선 학습률이지만 분해 실험은 어느 쪽에도 없습니다 (<code>02</code>).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Fantastic Pretraining Optimizers and Where to Find Them (arXiv:2509.02046)</h1>
+<p>분석 판: arXiv v3 (2026-10-25). 저자: Kaiyue Wen, David Hall, Tengyu Ma, Percy Liang (Stanford, Marin 프로젝트). ICLR 2026 포스터. 모든 위치 표기는 v3 PDF 기준이고, 재계산 결과는 <code>03</code>, 코드 대조는 <code>04</code>에 있습니다.</p>
+<h2>reading_list 설명 확인</h2>
+<p>reading_list에는 &quot;10종을 공정하게 조정해 비교하면 AdamW 대비 이득이 모델이 커질수록 줄어든다고 합니다(검색 요약, 초록 미확인)&quot;라고 적혀 있었습니다. 초록(arXiv API, v3)으로 확인한 결과 <strong>맞습니다</strong>. 다만 정확히는 이렇습니다.</p>
+<ul>
+<li>옵티마이저는 AdamW 외 <strong>10종</strong>(표 1은 AdamW 포함 11종): NAdamW, Mars, Cautious, Lion, Adam-mini, Muon, Scion, Kron, Soap, Sophia. 본문 그림 2–4의 비교는 Sophia를 뺀 9종이고, Sophia는 부록 B.2에서 따로 다룹니다.</li>
+<li>모델은 <strong>0.1B–1.2B 네 종(130M, 300M, 520M, 1.2B)</strong>, 데이터는 Chinchilla 1·2·4·8배(+ 일부 16배)입니다.</li>
+<li>줄어드는 것은 <strong>행렬 기반 옵티마이저(Muon, Soap)의 속도 향상</strong>입니다. 초록: 0.1B에서 1.4배, 1.2B에서 1.1배. 스칼라 기반 변형(NAdamW 등)은 처음부터 작아서(1.0–1.2배) &quot;줄어든다&quot;기보다 &quot;작은 채로 유지된다&quot;에 가깝습니다(<code>03</code> V4).</li>
+<li>초록에는 reading_list에 없던 두 가지가 더 있습니다. 하이퍼파라미터를 옵티마이저끼리 그대로 옮기면 불공정하다는 것, 중간 체크포인트 비교는 학습률 감쇠 때문에 순위가 뒤집혀 오해를 부른다는 것입니다.</li>
+</ul>
+<h2>문제</h2>
+<p>AdamW 대비 1.4–2배 빠르다는 새 옵티마이저 주장이 많은데(서론: Sophia 2배, Soap 1.4배, Muon 2배, Mars 2배 등) 실제 사전학습에서는 거의 채택되지 않습니다(Kimi K2만 Muon-clip). 저자는 두 가지 방법론 결함을 지목합니다: (i) 기준선 하이퍼파라미터 조정이 불균등함, (ii) 평가가 작은 규모·한 가지 데이터 비율·중간 체크포인트에 한정됨(서론, §1).</p>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">그림: 논문 그림 1 (학습률 조정으로 2배, 옵티마이저별 최적 weight decay, 크기별 속도 향상, 행렬 대 스칼라). © 저자, CC BY 4.0, 출처 arXiv:2509.02046 (v3).</p>
+<h2>방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델·데이터</td>
+<td>Llama 2 구조, 층 32개 고정, 은닉 512/768/1024/1536, 길이 4096. 데이터는 DCLM-baseline + StarCoder V2 + ProofPile 2(OLMo 2류 혼합), Llama3 토크나이저. JAX, TPU v5, 파라미터 fp32·활성 bf16. Chinchilla = 비임베딩 파라미터 × 20</td>
+<td>§3.1, 표 2</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>최종 C4/EN 검증 손실(주), 10개 벤치마크 정확도(보조)</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>옵티마이저</td>
+<td>표 1, 알고리즘 1–11(부록 A). AdamW, NAdamW, Mars, Cautious, Lion, Adam-mini, Muon, Scion, Kron, Soap, Sophia</td>
+<td>표 1, 부록 A</td>
+</tr>
+<tr>
+<td>Phase I</td>
+<td>옵티마이저마다 6개 설정(130M·300M·520M의 1x, 130M의 2x·4x·8x)에서 <strong>좌표 하강</strong>. 한 번에 하이퍼파라미터 하나의 격자를 훑고, 검증 손실이 Δ1 = 3e-3 넘게 좋아지면 채택, 더 이상 개선이 없을 때까지 반복. 격자에는 학습률, weight decay, warmup, β, ε, 기울기 클리핑, 배치 크기가 들어감</td>
+<td>§3.2, 표 3, 부록 C</td>
+</tr>
+<tr>
+<td>Phase II</td>
+<td>Phase I에서 &quot;규모에 따라 최적값이 바뀌는&quot; 하이퍼파라미터만 골라(Δ2 = 6.4e-3 안의 근최적 집합이 모든 설정에서 공통 값을 갖지 못하면 규모 민감) 나머지 6개 설정(300M·520M의 2x·4x·8x)에서 다시 조정. 합쳐서 12개 설정</td>
+<td>§3.3, 표 4, 부록 D</td>
+</tr>
+<tr>
+<td>속도 향상 정의</td>
+<td>모델 크기별로 AdamW의 손실을 L̂_N(D) = α_N·D^(−B_N) + β_N으로 적합하고, 옵티마이저가 얻은 손실에 해당하는 AdamW의 데이터량 D_AdamW를 풀어 D_AdamW / D_optimizer를 속도 향상으로 정의</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>Phase III</td>
+<td>하이퍼파라미터 h(N, D) = α·N^(−A)·D^(−B) + β를 12개 (N, D, h) 점에 비선형 최소제곱으로 적합해 1.2B(AdamW, NAdamW, Soap, Muon)와 16x(130M·300M; AdamW, NAdamW, Soap, Muon)를 외삽. 1.2B 1x AdamW는 전체 스윕으로 외삽 하이퍼파라미터가 최적 대비 3e-3 이내임을 확인</td>
+<td>§3.4, 부록 E·F</td>
+</tr>
+<tr>
+<td>스케일링 법칙</td>
+<td>L(N, D) = α·N^(−A) + β·D^(−B) + γ (식 1, 부록 B.1). AdamW α=21.4289, A=0.1555, β=276.4235, B=0.2804, γ=1.7324(RMS 3e-3). Muon α=32.7458, A=0.1864, β=59.0221, B=0.2074, γ=1.8063(RMS 5e-3). 7B, 1x에서 Muon이 AdamW보다 손실이 높다고 예측</td>
+<td>부록 B.1</td>
+</tr>
+</tbody>
+</table>
+<p>옵티마이저 식은 본문 §3.1과 부록 A에 있고, 이 논문의 기여는 새 식이 아니라 <strong>비교 절차</strong>입니다. Muon은 알고리즘 8에서 Nesterov 모멘텀(u = βm + ĝ), 5단계 Newton–Schulz(계수 3.4445, −4.7750, 2.0315), 모양 배율 s = max(1, √(rows/cols))를 씁니다. Moonlight식 0.2·√max(A,B) 맞춤이 아니라 원래 nanogpt식 배율이고, 임베딩·LM 헤드·LayerNorm은 AdamW로 갱신하며 그쪽 학습률(η_Adam)을 따로 조정합니다(<code>04</code> D5, D6).</p>
+<h2>주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>GPT-3 레시피(학습률 6e-4)의 AdamW는 학습률 하나만 조정해도 130M에서 2배 빨라진다</td>
+<td>그림 1 좌상, §3.2</td>
+<td>그림만 있고 수치 표 없음. 조정된 값 8e-3은 표 36과 일치. 2배는 재계산 못 함</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>옵티마이저마다 최적 하이퍼파라미터가 다르다(Lion 최적 weight decay ≈ 0.6, AdamW ≈ 0.1; Kron ≈ 0.5)</td>
+<td>그림 1 우상, §4.2</td>
+<td>표 36·47에서 부분 확인(<code>03</code> V8)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>잘 조정된 AdamW 대비 최대 속도 향상은 1.4배를 넘지 않는다</td>
+<td>그림 3, §4.1</td>
+<td>일치(최대 1.41, <code>03</code> V3). 단 추정 방법에 따라 1.30까지 내려감(<code>03</code> V6)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>속도 향상은 모델 크기가 커질수록 줄어, 1.2B에서는 약 1.1배</td>
+<td>그림 1 좌하, 그림 4, §4.1</td>
+<td>일치. 130M→1.2B, 8x에서 Muon 1.41→1.10. 손실 잡음 0.002에서 130M과 1.2B 구간은 겹치지 않으나 중간 크기와는 겹침(<code>03</code> V4, V5)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>행렬 기반(Soap, Muon, Kron, Scion)이 스칼라 기반을 일관되게 이긴다</td>
+<td>그림 1 우하, 그림 2, §4.1</td>
+<td>130M–520M에서는 일치. 1.2B에서는 Muon과 NAdamW의 손실 차이가 8x에서 0.001(<code>03</code> V9)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Muon은 1–4x에서 최선이고 8x 이상에서는 Soap·Kron이 앞선다</td>
+<td>그림 3·4, §3.3, §4.1</td>
+<td>1–4x는 9개 설정 중 8개에서 Muon이 1위. 8x·16x의 &quot;역전&quot;은 모두 0.001–0.002 차이로 잡음 안(<code>03</code> V10)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>속도 향상은 데이터 비율이 커질수록 커진다(Soap, Kron, Muon 초선형)</td>
+<td>그림 3, §4.1</td>
+<td>Soap·Kron은 130M에서만 확인. Muon은 늘지 않음(<code>03</code> V7)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>분산 감소 변형(NAdamW, Mars, Cautious)은 작지만 분명한 향상을 준다</td>
+<td>§4.1</td>
+<td>NAdamW·Mars는 대체로 맞고 Cautious는 300M에서 AdamW와 같음(<code>03</code> V8)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Lion·Adam-mini는 AdamW 대비 느려도 5% 이내</td>
+<td>§4.1</td>
+<td>토큰 배수로는 최대 약 11% 느림(<code>03</code> V8)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>중간 체크포인트 비교는 순위를 뒤집어 오해를 부른다</td>
+<td>그림 5, §4.2</td>
+<td>그림만 있음. 손실 곡선 원자료는 W&amp;B에 있고 이 분석은 접근하지 않음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>1.2B에서 Muon·Soap·NAdamW의 속도 향상은 약 1.1배이고 다운스트림 평균은 개선되지 않는다</td>
+<td>그림 4, 표 5</td>
+<td>표 5 평균 재계산 일치. 평균 차이는 표준오차(0.78%p)보다 작음(<code>03</code> V1)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>스케일링 법칙으로 외삽하면 7B 1x에서 Muon이 AdamW보다 나쁘다</td>
+<td>부록 B.1</td>
+<td>논문 계수에서는 +0.0023이지만 손실 잡음 0.002–0.003에서 재적합하면 부호가 절반씩(<code>03</code> V11)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>공정성: 소규모에서 하이퍼파라미터는 옵티마이저마다 좌표 하강으로 근최적</td>
+<td>§3.2–3.3</td>
+<td>정지 규칙은 같지만 튜닝 예산·일정은 같지 않음. 1.2B는 외삽 설정 단발(<code>03</code> V12, <code>04</code> D6, D8)</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig3.png" alt="paper_fig3.png" /></p>
+<p class="cap">그림: 논문 그림 3 (옵티마이저별 속도 향상 추정). © 저자, CC BY 4.0, 출처 arXiv:2509.02046 (v3). 재계산은 `03` V3.</p>
+<h2>실험 설계상 특징(읽는 사람이 알아야 할 것)</h2>
+<ol>
+<li><strong>모든 설정이 한 번의 실행입니다.</strong> 시드 반복이 없고 손실 차이의 불확실성 추정이 없습니다. 이 논문이 쓰는 유의 기준은 좌표 하강의 채택 문턱 Δ1 = 3e-3과 근최적 집합 문턱 Δ2 = 6.4e-3뿐입니다.</li>
+<li><strong>속도 향상은 토큰 기준입니다.</strong> 행렬 기반 옵티마이저의 스텝당 추가 비용(Soap, Kron, Muon)은 &quot;10% 이하로 줄일 수 있다&quot;는 인용으로 처리하고 직접 재지 않습니다(§1).</li>
+<li><strong>큰 배치(≥ 0.4M 토큰)와 TPU 환경</strong>입니다. 저자들은 Semenov et al.(2509.01440)과 행렬 기반 대 Mars·AdEMAMix 순위가 다른 것을 배치 크기 차이 때문일 것이라고 추정합니다(§2, &quot;초기 조사&quot;).</li>
+<li><strong>하이퍼파라미터 외삽</strong>입니다. 1.2B 실험은 12개 점에 맞춘 거듭제곱 법칙으로 고른 설정입니다(Phase III).</li>
+</ol>
+<p><img src="figures/paper_fig5.png" alt="paper_fig5.png" /></p>
+<p class="cap">그림: 논문 그림 5 (조정이 필요한 이유). © 저자, CC BY 4.0, 출처 arXiv:2509.02046 (v3).</p>
+<h2>한계(논문이 인정한 것과 우리가 본 것)</h2>
+<ul>
+<li>논문: 1.2B보다 큰 모델은 하지 않았습니다(§5). 프론티어 규모에서 추세가 이어지는지는 미지입니다.</li>
+<li>우리: 1.2B의 AdamW 외 설정은 사실상 1–2개 런이고(<code>04</code> D8), 8x에서 네 옵티마이저의 손실 차이가 0.004 이내입니다. &quot;1.1배&quot;는 이 차이를 AdamW 적합 곡선으로 되돌린 값이라 손실 0.002의 오차가 배수 ±0.12로 증폭됩니다(<code>03</code> V5).</li>
+<li>우리: 표 28(Soap 300M 1x 5.437)과 표 29(Soap 520M 4x 2.957)는 부록 C·D 표 및 공식 코드와 맞지 않습니다(<code>04</code> D2, D3).</li>
+<li>우리: Muon과 Scion만 학습률 일정의 감쇠 비율(WSD decay)을 하이퍼파라미터로 조정하고 나머지는 코사인으로 보입니다(<code>04</code> D6).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>계보: 이 논문이 서 있는 자리</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>대표 논문(이 논문 §2의 서술)</th>
+<th>이 논문이 한 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>적응형 학습률</td>
+<td>Adam(1412.6980), AdamW(1711.05101), Nesterov Adam</td>
+<td>AdamW를 기준선으로 잡고 학습률·weight decay·warmup·β·ε·클리핑·배치를 모두 조정</td>
+</tr>
+<tr>
+<td>분산 감소·부호 갱신</td>
+<td>Mars, Cautious, Lion, Adam-mini</td>
+<td>같은 조정 아래 AdamW와 비교, 대부분 1.0–1.2배</td>
+</tr>
+<tr>
+<td>행렬 전처리</td>
+<td>Shampoo → Soap, Kron(PSGD), Muon, Scion</td>
+<td>이 논문의 결론에서 가장 빠른 갈래(1.3–1.4배, 큰 모델에서 1.1배)</td>
+</tr>
+<tr>
+<td>2차 근사</td>
+<td>Sophia</td>
+<td>부록 B.2: 작은 연산량에서 AdamW보다 나쁘고 크기·데이터가 커지면 약간 앞섬</td>
+</tr>
+<tr>
+<td>재평가 방법론</td>
+<td>Schmidt et al. 2021, Kaddour et al. 2023(BERT·T5 규모), AlgoPerf(Kasimbeg et al. 2025)</td>
+<td>LLM 사전학습, 현대 옵티마이저, 크기·데이터 비율 축으로 확장</td>
+</tr>
+</tbody>
+</table>
+<p>가까운 대안이 아니라 <strong>판정 기준을 바꾸는 논문</strong>입니다. 이 논문 이전의 속도 향상 주장(Sophia 2배, Muon 2배, Mars 2배, Cautious 2배, Soap 1.4배, DION 3배 등)을 읽을 때, 기준선이 어떻게 조정됐는지를 먼저 보게 만듭니다. 부록 G가 주장별 원인을 나열합니다(아래 표의 오른쪽 열이 우리가 확인한 범위).</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>이 논문의 설명(부록 G)</th>
+<th>우리가 확인한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sophia 2배</td>
+<td>작은 학습률(&lt; 6e-4)과 Levanter의 상관된 데이터 셔플링</td>
+<td>설명은 코드 접근 없이 서술. 우리는 확인 못 함</td>
+</tr>
+<tr>
+<td>Mars 2배</td>
+<td>Sophia와 비슷한 기준선. Mars v1 논문이 AdamW 학습률 3e-3이 크게 개선함을 보고</td>
+<td>이 논문 표에서 Mars는 NAdamW와 비슷(1.0–1.2배, <code>03</code> V8)</td>
+</tr>
+<tr>
+<td>Soap 1.4배</td>
+<td>실제는 300M·520M에서 1.2–1.3배</td>
+<td>우리 재계산 1.2–1.3배(1x–8x, <code>03</code> V3), 일치</td>
+</tr>
+<tr>
+<td>Muon 2배</td>
+<td>Kimi의 AdamW 학습률이 낮음(8e-4–9e-4), MoE 비교는 학습률을 끝까지 줄이지 않은 모델 비교</td>
+<td>79번 분석의 Moonlight 논문 원문에서 학습률 8.3e-4–9.5e-4 확인(표 2). 아래 절 참고</td>
+</tr>
+<tr>
+<td>Cautious·Block-wise LR Adam·FOCUS 2배</td>
+<td>Sophia와 비슷한 기준선</td>
+<td>확인 못 함</td>
+</tr>
+<tr>
+<td>SWAN·DION 2–3배</td>
+<td>1x Chinchilla 미만에서의 비교, DION은 통신 비용이 초점</td>
+<td>확인 못 함</td>
+</tr>
+<tr>
+<td>SPlus 2배</td>
+<td>일정한 학습률로 학습한 특이한 설정</td>
+<td>확인 못 함</td>
+</tr>
+</tbody>
+</table>
+<h2>79번 &quot;Muon is Scalable&quot;(arXiv:2502.16982)과의 비교: 약 2배 대 1.1–1.4배</h2>
+<p>두 논문의 원문을 나란히 놓고 봤습니다. 아래 79번 쪽 수치는 <strong>Moonlight 원문(arXiv:2502.16982 v1, §3.2, 표 2, 부록 B 표 9)</strong> 에서 직접 읽은 것이고, 이 저장소의 Muon is Scalable 분석(<code>muon_scalable/</code>)의 검증 결과(<code>03</code> §5, §6)는 &quot;79번 <code>03</code>&quot;으로 인용합니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>Muon is Scalable (79번)</th>
+<th>이 논문 (80번)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>주장</td>
+<td>Muon이 compute-optimal 설정에서 AdamW FLOPs의 약 52%로 같은 손실에 도달(약 2배)</td>
+<td>최대 1.4배, 1.2B에서 1.1배. 1x에서 520M 1.30배, 1.2B 1.18배(<code>03</code> V4)</td>
+</tr>
+<tr>
+<td>크기·토큰</td>
+<td>비임베딩 399M–1.5B, 8.9B–38.9B 토큰(D/N ≈ 22–26, 대략 1.1–1.3x Chinchilla), 길이 8K</td>
+<td>130M–1.2B, 1x–8x(16x), 길이 4K</td>
+</tr>
+<tr>
+<td>AdamW 기준선</td>
+<td>N–D·학습률·배치 격자 탐색 → 표 9의 거듭제곱 법칙. 학습률 9.5e-4(399M) → 8.3e-4(1.5B), 배치 96–256(8K 길이)</td>
+<td>좌표 하강 → 학습률 2e-3–8e-3(1.2B는 2e-3, 520M은 4e-3, 130M·300M은 8e-3), 배치 128–256(4K 길이)</td>
+</tr>
+<tr>
+<td>Muon 설정</td>
+<td>갱신 RMS를 0.2·√max(A,B)로 맞춰 <strong>AdamW 하이퍼파라미터를 그대로 재사용</strong>(조정 없음)</td>
+<td>Jordan식 배율 max(1,√(rows/cols)) 사용, Muon 학습률과 AdamW 부분 학습률(η_Adam, 비율 0.2–0.3)을 <strong>따로 조정</strong>(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td>지표</td>
+<td>같은 손실에 필요한 학습 FLOPs 비. 0.519는 가장 큰 Muon 점을 AdamW 적합선의 외삽과 비교한 값(79번 <code>03</code> §5)</td>
+<td>같은 손실에 필요한 토큰 수 비. AdamW 적합선을 크기마다 따로 둠</td>
+</tr>
+<tr>
+<td>시드·표본</td>
+<td>점 5+5개, 크기당 한 번 실행</td>
+<td>설정당 한 번 실행</td>
+</tr>
+</tbody>
+</table>
+<p><strong>차이의 원인으로 가능한 것(근거가 있는 정도를 같이 적습니다).</strong></p>
+<ol>
+<li><strong>AdamW 학습률(수치 근거 있음).</strong> 79번 논문의 AdamW 학습률 8.3e-4–9.5e-4는 이 논문이 찾은 AdamW 최적값(2e-3–8e-3)의 약 1/2–1/10입니다. 이 논문의 그림 1 좌상은 GPT-3 레시피의 6e-4를 8e-3으로 바꾸는 것만으로 130M에서 2배가 생김을 보여 줍니다. 단, 두 설정은 길이·배치·데이터·모델 폭이 달라 학습률 값을 직접 비교할 수는 없고, &quot;기준선 학습률이 낮으면 이 정도 배수가 만들어질 수 있다&quot;는 정도의 근거입니다.</li>
+<li><strong>Muon 설정(구조적 차이).</strong> 79번은 AdamW 최적값 재사용(Muon 비조정), 80번은 Muon을 별도로 조정합니다. 이 차이는 80번 결과를 79번보다 Muon에 유리하게 만드는 방향인데도 80번의 배수가 더 작습니다. 따라서 Muon 쪽 조정 부족이 2배의 원인이라는 설명은 맞지 않고, 기준선 쪽 차이가 더 큰 쪽입니다.</li>
+<li><strong>지표.</strong> FLOPs 비(79번)와 토큰 비(80번)는 Muon 스텝 비용(79번 <code>03</code> §6: 순전파·역전파의 0.13–0.26%)이 작아 크게 다르지 않을 것으로 보입니다. 다만 79번의 0.519는 AdamW 점 범위 밖의 외삽이고, 점별 비는 0.41–0.51(79번 <code>03</code> §5)이라 지표 정의의 차이가 일부 기여할 수 있습니다.</li>
+<li><strong>규모·데이터 비율.</strong> 이 논문의 겹치는 구간(520M–1.2B, 1x)에서 Muon 속도 향상은 1.18–1.30배이므로 규모 차이가 2배를 설명하지는 못합니다. 데이터 비율은 79번이 약 1.1–1.3x Chinchilla라 이 논문의 1x와 가깝습니다.</li>
+<li><strong>데이터·길이·배치·MoE 대 밀집.</strong> 두 논문은 데이터 혼합, 길이 8K 대 4K, 배치 토큰 수가 다릅니다. 분해 실험이 어느 쪽에도 없어 각각의 기여는 모릅니다.</li>
+</ol>
+<p>결론: 약 2배(79번)와 1.1–1.4배(80번)의 차이는 <strong>기준선 조정</strong>이 가장 큰 후보지만, 이 분석은 어느 쪽 설정도 다시 돌리지 않았으므로 원인을 정량으로 분해하지 못했습니다. 인용할 때는 &quot;Muon 2배&quot;를 단독으로 쓰지 않고 &quot;AdamW를 compute-optimal 격자로 조정한 설정에서 약 2배(Liu et al. 2025), 조정 공정성을 높인 재평가에서 1.1–1.4배(Wen et al. 2026)&quot;처럼 둘을 함께 적습니다.</p>
+<h2>이 저장소·이웃 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><strong>Muon is Scalable 분석(79번, <code>muon_scalable/</code>)</strong>: 위 비교. 같은 옵티마이저(Muon)의 상반된 주장입니다.</li>
+</ul>
+<h2>reading_list의 관련 논문 (초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>arXiv</th>
+<th>발표</th>
+<th>이 논문과의 관계(초록으로 확인)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Benchmarking Optimizers for Large Language Model Pretraining (Semenov, Pagliardini, Jaggi)</td>
+<td>2509.01440</td>
+<td>NeurIPS 2026 E&amp;D 포스터 (reading_list 268번)</td>
+<td>같은 주제의 동시 연구. 초록: 크기·배치·학습 기간을 바꿔 표준화된 비교, 각 방법을 조정, 코드 공개. 이 논문 §2는 두 논문이 weight decay 필요·학습률 끝까지 감쇠·Mars 등 분산 감소의 이득에는 동의하지만 <strong>행렬 기반 순위가 다르다</strong>고 적음(그쪽은 AdEMAMix·Mars가 Muon보다 좋음). 원인으로 배치 크기(그쪽 130M 실험 0.02M–0.1M 토큰, 이쪽 ≥ 0.4M)와 학습률 조정 방식을 제시. 이 서술은 이쪽 저자의 해석이고 우리는 그 논문 본문을 읽지 않았음</td>
+</tr>
+<tr>
+<td>Deconstructing What Makes a Good Optimizer for Language Models</td>
+<td>2407.07972</td>
+<td>ICLR 2025 포스터</td>
+<td>초록: SGD를 빼면 Adafactor·Adam·Lion·Sophia가 최적 성능·하이퍼파라미터 안정성에서 비슷하다. 이 논문 §2는 옵티마이저 비교 연구로 &quot;Zhao et al. [2025]&quot;를 따로 언급하고, 이 논문의 참고문헌에 2025년 Zhao 항목이 하나뿐이며 그 항목이 &quot;Deconstructing what makes a good optimizer for language models&quot;(R. Zhao, D. Morwani, D. Brandfonbrener, N. Vyas, S. Kakade, arXiv:2407.07972)라 이 논문과 같은 논문으로 확인함(Fantastic 본문 §2와 참고문헌 목록 대조). Zhao et al. [2025]에 대한 서술(&quot;손실 구조 이해가 초점이고 시험한 옵티마이저가 AdamW보다 느린 수렴&quot;)이 그 논문의 그림과 맞는지는 <a href="../../optimizer_comparison/analysis/02_prior_work.md"><code>optimizer_comparison/</code></a> 02에서 검토했고 확인되지 않음. 행렬 기반(Muon, Soap, Kron)은 그 논문 비교 대상이 아님. 결론의 방향(조정하면 차이가 작다)은 스칼라 계열에서 일치</td>
+</tr>
+<tr>
+<td>Weight Decay may matter more than muP for Learning Rate Transfer in Practice</td>
+<td>2510.19093</td>
+<td>ICLR 2026 포스터</td>
+<td>초록: muP의 가정은 학습 초반에만 성립하고 이후 학습률 전이를 안정시키는 것은 weight decay. 이 논문은 muP를 쓰지 않고 거듭제곱 법칙으로 하이퍼파라미터를 외삽(§3.4)하며 weight decay를 <strong>규모 민감 하이퍼파라미터</strong>로 분류(표 4, AdamW·Adam-mini). 두 논문 모두 weight decay가 규모 이동에서 핵심 변수라는 점에서 맞물림</td>
+</tr>
+</tbody>
+</table>
+<p>초록 수준의 연결입니다. 3편의 본문은 읽지 않았습니다(268번, 210번, 207번은 reading_list에서 각각 검증 모드 예정).</p>
+<h2>자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv 2509.02046 v3</td>
+<td>CC BY 4.0 (abs 페이지, 2026-12-03)</td>
+<td>108쪽</td>
+</tr>
+<tr>
+<td>실험 코드</td>
+<td>github.com/marin-community/marin PR #1293(<code>kaiyue/optimizers</code> 브랜치, 현재 삭제됨), 병합 커밋 f464fee2b6b8, <code>experiments/optimizer_sweep/</code></td>
+<td>Apache-2.0</td>
+<td>저장소 별 4203, 마지막 push 2026-12-03. 논문의 링크(<code>tree/kaiyue/optimizers</code>)는 지금 열리지 않음</td>
+</tr>
+<tr>
+<td>옵티마이저 구현</td>
+<td>github.com/stanford-crfm/levanter PR #955 병합 커밋 f755246a2714(2026-12-03 기준 <code>main</code>은 982cef7f1d8d)</td>
+<td>Apache-2.0</td>
+<td>별 722, 마지막 push 2026-01-26</td>
+</tr>
+<tr>
+<td>학습 기록</td>
+<td>wandb.ai/marin-community/optimizer-scaling</td>
+<td>확인 안 함</td>
+<td>접근하지 않음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>ICLR 2026 포스터, <code>iclr.cc/virtual/2026/poster/10011758</code>, OpenReview <code>2J51qUZ0iG</code></td>
+<td>-</td>
+<td>공식 채택 목록(JSON) 제목 일치</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 표 재계산과 통계 점검</h1>
+<p>모든 계산은 CPU, 수 초(메모리 60 MB 미만)입니다. 입력은 논문 부록 표(<code>parse_tables.py</code> → <code>parsed_tables.json</code>)와 공식 코드의 <code>Analysis/Results</code>(<code>export_repo_results.py</code> → <code>repo_results.json</code>)입니다. 결과 전체는 <code>recompute_results.json</code>. 실행 순서는 README에 있습니다. 학습·모델 실행은 없습니다.</p>
+<p><strong>데이터 출처 두 가지.</strong> 논문 부록 B.4의 &quot;FINAL C4 LOSS&quot; 행(130M·300M·520M × 1–8x), 부록 E·F 표의 첫 행(1.2B와 16x)은 &quot;논문 표&quot;로, 공식 코드의 <code>result.json</code> <code>min_loss</code>는 &quot;코드 값&quot;으로 부릅니다. 둘은 143개 비교 가능한 칸에서 113개가 0.002 이내, 93개가 0.001 이내로 맞고, 논문 값이 코드 값보다 평균 0.0013 높습니다(논문은 기준 설정의 손실, 코드는 근최적 런 중 최소). 표 28의 한 칸은 오기(V2).</p>
+<h2>V1. 표 5(1.2B, 8x, 다운스트림) 평균과 표본 오차</h2>
+<p>평균 재계산: AdamW 67.149, NAdamW 66.696, Muon 66.981. 논문 표 값 67.15, 66.70, 66.98과 일치합니다. 문항 수는 표준 평가 분할로 <strong>가정</strong>했고(LAMBADA 5153, OpenBookQA 500, Winogrande 1267, PIQA 1838, BoolQ 3270, WSC273 273, HellaSwag 10042, ARC-C 1172, ARC-E 2376, COPA 100) 평균의 이항 표준오차는 약 0.55%p입니다. Muon − AdamW = −0.17%p, 비짝지음 표준오차 0.78%p. 즉 <strong>세 옵티마이저의 다운스트림 평균 차이는 모두 잡음 안</strong>입니다. 논문의 &quot;1.2B에서는 다운스트림 개선이 없다&quot;(§4.1)는 말이 통계적으로 맞지만, 같은 이유로 &quot;손실이 0.004 낮다&quot;는 신호도 이 표로는 확인되지 않습니다. 코드: <code>table5_check.py</code>.</p>
+<h2>V2. 표 사이 불일치 (논문 내부, 논문 ↔ 코드)</h2>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>값</th>
+<th>비교</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 28(Soap 300M, 1x)</td>
+<td>5.437</td>
+<td>표 80 첫 행 3.231, 코드 baseline 3.2309</td>
+<td>표 28은 오기. 다른 칸은 3.147, 3.082, 3.030으로 정상</td>
+</tr>
+<tr>
+<td>표 29(Soap 520M, 4x)</td>
+<td>2.957</td>
+<td>표 158 첫 행 2.944, 코드 2.9443</td>
+<td>표 29만 0.013 높음. 이 값을 쓰면 520M 4x Soap 속도 향상이 1.02, 쓰지 않으면 1.23 (V3)</td>
+</tr>
+<tr>
+<td>표 3 캡션 &quot;130M 1x&quot;</td>
+<td>AdamW 3.263</td>
+<td>본문 &quot;300M 1x&quot;, 표 36(130M 1x) 3.529, 코드 300M 1x 3.2635</td>
+<td>캡션이 틀림. 표 3은 300M 1x</td>
+</tr>
+<tr>
+<td>표 168(Soap 1.2B 1x)</td>
+<td>2.940</td>
+<td>코드 baseline 2.9405, min_loss 2.8978</td>
+<td>논문은 baseline을 보고. 코드에는 0.042 낮은 근최적 런이 있어 Soap 1.2B 1x가 과소 보고됨(그래도 Muon 2.886–2.891보다는 높음)</td>
+</tr>
+<tr>
+<td>표 172(Muon 1.2B 1x)</td>
+<td>2.891</td>
+<td>같은 표 둘째 행 학습률 0.008에서 2.886</td>
+<td>논문 본문 값은 첫 행. 두 설정 모두 2.886–2.891</td>
+</tr>
+</tbody>
+</table>
+<h2>V3. AdamW 대비 속도 향상 재계산(표 → 그림 3, 1)</h2>
+<p>AdamW 손실을 크기별로 L̂ = α·D^(−B) + β로 적합(<code>scipy.curve_fit</code>)하고 D_AdamW / D를 풀었습니다. 점은 1x, 2x, 4x, 8x 넷, 모수 셋이라 자유도 1입니다(논문 §3.3과 같은 정의). 코드 값 기준, 8x:</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>Muon</th>
+<th>Soap</th>
+<th>NAdamW</th>
+<th>Kron</th>
+<th>Scion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>130M</td>
+<td>1.41</td>
+<td>1.41</td>
+<td>1.18</td>
+<td>1.38</td>
+<td>1.24</td>
+</tr>
+<tr>
+<td>300M</td>
+<td>1.26</td>
+<td>1.24</td>
+<td>1.06</td>
+<td>1.21</td>
+<td>1.10</td>
+</tr>
+<tr>
+<td>520M</td>
+<td>1.24</td>
+<td>1.27</td>
+<td>1.09</td>
+<td>1.24</td>
+<td>1.15</td>
+</tr>
+<tr>
+<td>1.2B</td>
+<td>1.10</td>
+<td>1.09</td>
+<td>1.09</td>
+<td>-</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<p>논문 그림 1 좌하의 점(Muon 1.38 → 1.255, 1.255, 1.10; Soap 1.40, 1.235, 1.29, 1.095; NAdamW 1.18, 1.06, 1.10, 1.095)과 일치합니다. 전체(1–8x) 최댓값은 130M Muon 1x 1.42로, &quot;1.4배를 넘지 않는다&quot;(C3)는 맞습니다(소수점 둘째 자리 올림 수준). 논문 표만으로 계산하면 Soap 520M 4x가 1.02로 떨어지는데(V2의 표 29 오기), 이는 표 29만 쓸 때의 값이고 부록 C·D 표와 코드는 1.23을 줍니다.</p>
+<h2>V4. 크기 추세 재적합</h2>
+<p>8x에서 log10(N)에 대한 선형 적합(4점, 130M·300M·520M·1.2B):</p>
+<table>
+<thead>
+<tr>
+<th>옵티마이저</th>
+<th>코드 값 기울기(10배당)</th>
+<th>논문 표 기울기</th>
+<th>점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon</td>
+<td>−0.31</td>
+<td>−0.25</td>
+<td>1.41, 1.26, 1.24, 1.10</td>
+</tr>
+<tr>
+<td>Soap</td>
+<td>−0.30</td>
+<td>−0.28</td>
+<td>1.41, 1.24, 1.27, 1.09</td>
+</tr>
+<tr>
+<td>NAdamW</td>
+<td>−0.08</td>
+<td>−0.07</td>
+<td>1.18, 1.06, 1.09, 1.10</td>
+</tr>
+</tbody>
+</table>
+<p>Muon·Soap은 크기가 10배 커질 때 속도 향상이 약 0.25–0.3 줄고, NAdamW는 거의 변하지 않습니다(0.1 이내). 논문 초록의 &quot;행렬 기반 속도 향상은 모델 크기에 반비례한다&quot;는 표현에서 &quot;반비례&quot;는 느슨한 말이고(4점 선형이 충분히 맞음, 단조는 아님: 논문 표 기준 Muon 300M 1.20 &lt; 520M 1.27), 방향과 대략의 크기는 재현됩니다. 1x–8x를 평균하면 Muon 1.37, 1.24, 1.25, 1.13(130M→1.2B), NAdamW 1.08, 1.06, 1.09, 1.05입니다. <strong>즉 &quot;줄어든다&quot;는 Muon·Soap에 해당하고, 스칼라 변형 NAdamW는 크기에 상관없이 4–9%입니다.</strong></p>
+<h2>V5. 손실 잡음이 속도 향상을 얼마나 흔드는가 (시드가 없는 논문의 대체 분석)</h2>
+<p>논문에는 시드 반복이 없습니다(서론–부록에서 seed, variance 언급 없음). 대신 모든 손실(AdamW 적합 점과 옵티마이저 점)에 N(0, σ²) 잡음을 더해 1000회 다시 계산한 5–95% 구간입니다(<code>recompute.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>8x</th>
+<th>σ = 0.001</th>
+<th>σ = 0.002</th>
+<th>σ = 0.003</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon 130M</td>
+<td>1.35–1.48</td>
+<td>1.29–1.55</td>
+<td>1.25–1.65</td>
+</tr>
+<tr>
+<td>Muon 520M</td>
+<td>1.18–1.30</td>
+<td>1.13–1.37</td>
+<td>1.08–1.47</td>
+</tr>
+<tr>
+<td>Muon 1.2B</td>
+<td>1.04–1.17</td>
+<td>0.98–1.25</td>
+<td>0.95–1.35</td>
+</tr>
+<tr>
+<td>Soap 1.2B</td>
+<td>1.04–1.16</td>
+<td>0.99–1.26</td>
+<td>0.94–1.34</td>
+</tr>
+<tr>
+<td>NAdamW 1.2B</td>
+<td>1.03–1.16</td>
+<td>0.98–1.25</td>
+<td>0.94–1.35</td>
+</tr>
+</tbody>
+</table>
+<p>σ의 근거: 공식 코드 Results에서 효과가 거의 없는 설정(muon_epsilon 24건)만 바꾼 런의 손실이 기준 런과 이루는 표준편차가 0.0011이고, ε를 바꾼 138건은 0.0045입니다(ε는 Soap·Kron에서 무시할 수 없어 상한으로만 봅니다). 같은 시드이므로 시드 간 분산보다 작을 수 있습니다(<code>noise_proxy.py</code>). 논문 자신의 채택 문턱 Δ1 = 3e-3이 σ = 0.003 열에 해당합니다.</p>
+<p><strong>민감도(닫힌 식).</strong> L̂ = α·D^(−B) + β에서 d ln D_AdamW / dL = −1/(B·(L − β))이므로 손실 0.002의 차이가 속도 향상을 바꾸는 비율은 크기마다 다릅니다(8x 기준): 130M 2.7%, 300M 3.3%, 520M 3.4%, 1.2B 4.8%. 큰 모델일수록 AdamW 곡선이 점근값 β에 가까워(L − β: 0.149 → 0.087) 같은 손실 차이가 더 큰 배수로 번역됩니다. 1.2B 8x의 손실 차이 0.004는 e^(0.004×23.6) = 1.10이므로 &quot;1.1배&quot;는 사실상 손실 0.004 차이의 다른 표현입니다. 위 구간은 이 민감도에 AdamW 적합(점 4개, 자유도 1)의 불안정까지 합친 값입니다.</p>
+<p>해석: σ = 0.001–0.002에서는 130M(1.29–1.55)과 1.2B(0.98–1.25) 구간이 겹치지 않아 <strong>&quot;작은 모델에서 큰 모델로 갈수록 줄어든다&quot;는 방향은 잡음에 견딥니다.</strong> 그러나 1.2B 하나만 놓고 &quot;1.1배&quot;는 σ = 0.002에서 사실상 0.98–1.25로 1.0을 포함해 <strong>AdamW와 구별되지 않을 수 있는 값</strong>입니다. 같은 이유로 중간 크기끼리(300M 대 520M)의 순서는 정해지지 않습니다. 그림 <code>own_speedup_vs_size.png</code>.</p>
+<p><img src="figures/own_speedup_vs_size.png" alt="own_speedup_vs_size.png" /></p>
+<p class="cap">그래프: 우리가 그린 크기별 속도 향상(공식 코드 min_loss 기준). 띠는 8x에서 손실 잡음 0.002를 넣은 5-95% 구간입니다.</p>
+<h2>V6. 속도 향상은 AdamW 적합에 어떤 점을 넣느냐에 따라 달라진다</h2>
+<p>공식 코드의 <code>speedup_estimation.py</code>는 AdamW 곡선을 <strong>있는 배수 전부</strong>로 적합합니다. 130M과 300M에는 16x AdamW 점이 있어 5점 적합이 됩니다. 논문 §3.3의 설명과 그림 1은 1–8x 4점 적합과 일치합니다.</p>
+<table>
+<thead>
+<tr>
+<th>130M</th>
+<th>1–8x 적합(논문 서술)</th>
+<th>코드식(16x 포함)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon 8x</td>
+<td>1.41</td>
+<td>1.30</td>
+</tr>
+<tr>
+<td>Soap 8x</td>
+<td>1.41</td>
+<td>1.30</td>
+</tr>
+<tr>
+<td>Kron 8x</td>
+<td>1.38</td>
+<td>1.28</td>
+</tr>
+<tr>
+<td>NAdamW 8x</td>
+<td>1.18</td>
+<td>1.11</td>
+</tr>
+<tr>
+<td>300M Muon 8x</td>
+<td>1.26</td>
+<td>1.20</td>
+</tr>
+</tbody>
+</table>
+<p>즉 &quot;130M에서 1.4배&quot;라는 머리말 수치는 16x 점을 넣으면 0.1 줄어듭니다. 논문 그림이 어느 쪽인지는 그림 1 좌하와 맞는 쪽(1–8x)이지만, 코드를 돌려 그림을 다시 그리면 130M 점이 다르게 나옵니다(<code>04</code> D7). 속도 향상 수치를 인용할 때 &quot;AdamW 적합에 쓴 데이터 범위&quot;를 단서로 붙여야 합니다.</p>
+<h2>V7. 속도 향상은 데이터 비율에 따라 커지는가 (C7)</h2>
+<p>코드 값, 1x → 8x:</p>
+<table>
+<thead>
+<tr>
+<th>옵티마이저</th>
+<th>130M</th>
+<th>300M</th>
+<th>520M</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon</td>
+<td>1.42, 1.33, 1.32, 1.41</td>
+<td>1.30, 1.20, 1.19, 1.26</td>
+<td>1.30, 1.23, 1.23, 1.24</td>
+</tr>
+<tr>
+<td>Soap</td>
+<td>1.27, 1.27, 1.32, 1.41</td>
+<td>1.22, 1.16, 1.14, 1.24</td>
+<td>1.22, 1.20, 1.23, 1.27</td>
+</tr>
+<tr>
+<td>Kron</td>
+<td>1.22, 1.15, 1.21, 1.38</td>
+<td>1.14, 1.12, 1.13, 1.21</td>
+<td>1.17, 1.14, 1.20, 1.24</td>
+</tr>
+</tbody>
+</table>
+<p>Soap·Kron은 130M에서 증가하나(1.27 → 1.41, 1.22 → 1.38) 300M·520M에서는 1x와 8x 차이가 +0.02 ~ +0.07로 작고 U자형입니다. <strong>Muon은 어느 크기에서도 증가하지 않습니다</strong>(오히려 1x가 최대). §4.1의 &quot;행렬 기반 세 종의 속도 향상이 데이터 예산과 함께 초선형으로 늘어난다&quot;는 Soap·Kron의 130M 한 줄에만 근거가 있고, 300M·520M에서는 U자형이거나 평평합니다. 또 이 증가분(0.1 안팎)은 V5의 구간(±0.1)과 같은 크기입니다.</p>
+<h2>V8. 스칼라 계열의 서술 확인과 하이퍼파라미터 민감도</h2>
+<p>논문 표 기준, AdamW − 옵티마이저 손실 격차(양수 = 옵티마이저가 낫다), 130M·300M·520M × 1, 2, 4, 8x의 12칸에서 격차가 3e-3를 넘게 양수인 칸 수 / 절댓값이 3e-3 이내인 칸 수 / 3e-3를 넘게 음수인 칸 수:</p>
+<table>
+<thead>
+<tr>
+<th>옵티마이저</th>
+<th>양수</th>
+<th>3e-3 이내</th>
+<th>음수</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NAdamW</td>
+<td>9</td>
+<td>3</td>
+<td>0</td>
+<td>일관되게 AdamW보다 좋음</td>
+</tr>
+<tr>
+<td>Mars</td>
+<td>7</td>
+<td>4</td>
+<td>1</td>
+<td>대체로 좋음</td>
+</tr>
+<tr>
+<td>Cautious</td>
+<td>5</td>
+<td>5</td>
+<td>2</td>
+<td>300M에서는 사실상 AdamW와 같음(격차 0.004, 0.001, 0.000, 0.000)</td>
+</tr>
+<tr>
+<td>Lion</td>
+<td>1</td>
+<td>4</td>
+<td>7</td>
+<td>대체로 AdamW보다 나쁨</td>
+</tr>
+<tr>
+<td>Adam-mini</td>
+<td>0</td>
+<td>2</td>
+<td>10</td>
+<td>거의 항상 AdamW보다 나쁨</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>§4.1의 &quot;분산 감소 변형은 모두 일관되게 AdamW를 넘는다(가장 작은 실험의 소폭 뒤처짐 제외)&quot;는 NAdamW에는 맞고 Cautious에는 맞지 않습니다(130M 1x, 4x에서 오히려 나쁨, 300M에서 동률).</li>
+<li>&quot;Lion·Adam-mini는 AdamW 대비 느려도 5% 이내&quot;(§4.1): 토큰 배수로 환산하면 Adam-mini 300M은 0.89–0.95(최대 약 10–12% 느림), Lion 520M은 0.93–0.98. 손실 격차로는 0.002–0.023이라, &quot;5% 이내&quot;는 <strong>손실 기준</strong>의 표현이라면 맞고 <strong>토큰 기준</strong>이라면 약 10–12%까지 늘어납니다. 어느 쪽 뜻인지 논문이 밝히지 않습니다.</li>
+<li>하이퍼파라미터 민감도(§4.2, 그림 1 우상): Lion 130M 1x에서 weight decay를 AdamW의 0.1로 쓰면 손실이 3.562, 최적 0.6에서 3.549(표 47). 반면 0.4–1.0 구간 전체가 3.549–3.557로 평평해 &quot;0.6이 최적&quot;은 0.008 폭의 평탄한 바닥에서 고른 값입니다. AdamW는 0 → 3.545, 0.1 → 3.529, 0.2 → 3.536으로 뾰족합니다(표 36). Kron 130M 1x는 WD 0.5에서 3.4907, 코드의 기준 0.7은 3.4925, 0에서 3.5188(0.027 나쁨). 즉 &quot;옵티마이저마다 최적 weight decay가 다르다&quot;(C2)는 사실이고, 크기는 0.1–0.7로 한 자릿수 차이입니다.</li>
+</ul>
+<h2>V9. 행렬 기반 대 스칼라 기반, 1.2B에서</h2>
+<p>8x, 1.2B 손실(표 160–175): AdamW 2.752, NAdamW 2.749, Soap 2.749, Muon 2.748. 가장 좋은 세 개의 격차가 0.001입니다. 4x에서 NAdamW 2.785, Soap 2.783, Muon 2.780. 이 크기에서 &quot;행렬 기반이 스칼라 기반을 이긴다&quot;(C5)는 AdamW 대비로만 말할 수 있고, <strong>NAdamW(스칼라 기반)와는 0.001–0.005 차이로 구별되지 않습니다.</strong> 논문도 그림 4 설명에서 &quot;no longer significantly speed up over NAdamW&quot;라고 적었습니다. 130M–520M에서는 격차가 0.01–0.05입니다(그림 2).</p>
+<h2>V10. &quot;Muon은 1–4x 최선, 8x 이상에서는 Soap·Kron&quot; (C6)</h2>
+<p>세 크기 × 네 배수 + 16x 두 칸(논문 표 기준, 표 28 오기는 부록 C 값으로 보정)의 1위와 1위–2위 격차:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>130M</th>
+<th>300M</th>
+<th>520M</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1x</td>
+<td>Muon (0.013)</td>
+<td>Muon (0.007)</td>
+<td>Muon (0.006)</td>
+</tr>
+<tr>
+<td>2x</td>
+<td>Muon (0.007)</td>
+<td>Muon (0.004)</td>
+<td>Muon (0.002)</td>
+</tr>
+<tr>
+<td>4x</td>
+<td>Soap (0.001)</td>
+<td>Muon (0.003)</td>
+<td>Muon (0.001)</td>
+</tr>
+<tr>
+<td>8x</td>
+<td>Kron (0.001)</td>
+<td>Soap (0.001)</td>
+<td>Soap (0.001)</td>
+</tr>
+<tr>
+<td>16x</td>
+<td>Soap (0.001)</td>
+<td>Soap (0.001)</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<p>괄호는 2위와의 손실 차이입니다. 1–4x 9칸 중 Muon이 8칸에서 1위지만 3e-3를 넘는 격차는 5칸(130M 1x, 2x; 300M 1x, 2x; 520M 1x)뿐입니다. 8x와 16x에서 &quot;Soap·Kron이 앞선다&quot;는 5칸이고 <strong>격차는 모두 0.001</strong>입니다. 이는 손실 표시 자릿수(0.001)와 같고 논문의 채택 문턱(3e-3)보다 작습니다. Muon의 8x 손실은 1위와 0.001(130M), 0.002(300M), 0.001(520M) 차이입니다. 따라서 이 결론은 <strong>&quot;1–2x에서는 Muon이 확실히 앞서고, 4x 이상에서는 Muon·Soap·Kron이 구별되지 않는다&quot;</strong> 로 고쳐 읽어야 합니다. 그림 <code>own_matrix_trio_gap.png</code>.</p>
+<p><img src="figures/own_matrix_trio_gap.png" alt="own_matrix_trio_gap.png" /></p>
+<p class="cap">그래프: 행렬 기반 세 종의 손실이 세 종 중 최소와 얼마나 다른가. 회색 띠는 논문의 채택 문턱 3e-3입니다.</p>
+<h2>V11. 부록 B.1 스케일링 법칙 재적합과 7B 외삽</h2>
+<p>L(N, D) = α·N^(−A) + β·D^(−B) + γ를 코드 값 16점(4 크기 × 1·2·4·8x, N은 공칭 130M·300M·520M·1.2B, D = 비율 × 20N)에 다시 적합했습니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>α</th>
+<th>A</th>
+<th>β</th>
+<th>B</th>
+<th>γ</th>
+<th>RMS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AdamW(논문)</td>
+<td>21.43</td>
+<td>0.1555</td>
+<td>276.4</td>
+<td>0.2804</td>
+<td>1.7324</td>
+<td>3e-3</td>
+</tr>
+<tr>
+<td>AdamW(우리)</td>
+<td>20.24</td>
+<td>0.1521</td>
+<td>276.2</td>
+<td>0.2809</td>
+<td>1.7211</td>
+<td>5.1e-3</td>
+</tr>
+<tr>
+<td>Muon(논문)</td>
+<td>32.75</td>
+<td>0.1864</td>
+<td>59.02</td>
+<td>0.2074</td>
+<td>1.8063</td>
+<td>5e-3</td>
+</tr>
+<tr>
+<td>Muon(우리)</td>
+<td>25.75</td>
+<td>0.1700</td>
+<td>89.77</td>
+<td>0.2305</td>
+<td>1.7824</td>
+<td>4.2e-3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>계수는 논문과 같지 않지만(Muon은 크게 다름: β 59 대 90) 1x에서 두 곡선이 교차하는 모델 크기는 논문 계수로 5.2B, 우리 계수로 6.5B로 같은 영역입니다. 7B 1x의 Muon − AdamW 손실은 논문 계수 +0.0023, 우리 계수 +0.0007입니다. 즉 &quot;7B에서 Muon이 더 나쁘다&quot;는 예측은 <strong>0.001–0.002 크기의 차이</strong>입니다. 논문 계수 5개와 N의 공칭 값(비임베딩 파라미터 수 대신 이름의 숫자를 쓴 것)이 달라 계수가 어긋났을 수 있습니다.</li>
+<li>손실 잡음 σ = 0.002, 0.003을 16점에 넣고 300번 다시 적합하면 7B에서 Muon이 AdamW보다 나쁜 비율은 56%, 48%이고 5–95% 구간은 −0.010~+0.013(σ = 0.002), −0.017~+0.019(σ = 0.003)입니다. <strong>부호가 동전 던지기 수준이라 &quot;7B에서 Muon이 AdamW보다 나쁘다&quot;는 예측은 이 데이터로 뒷받침되지 않습니다.</strong> 반대로 &quot;작은 모델에서 큰 이득, 1B 부근에서 이득이 거의 사라진다&quot;는 부분(1.2B 1x −0.0158, 130M 1x −0.0679, 논문 계수)은 잡음에 견딥니다. 그림 <code>own_scaling_law_gap.png</code>.</li>
+<li>이 외삽은 N이 1.2B 하나에서 7B로 6배 뻗는 것이고, 1.2B의 Muon은 단일 설정(D8)입니다.</li>
+</ul>
+<p><img src="figures/own_scaling_law_gap.png" alt="own_scaling_law_gap.png" /></p>
+<p class="cap">그래프: 논문 계수의 Muon − AdamW 손실(1x Chinchilla)과 손실 잡음 0.002 재적합의 5-95% 구간입니다.</p>
+<h2>V12. 튜닝 예산과 &quot;공정 비교&quot;의 의미</h2>
+<p>공식 코드 Results에서 옵티마이저별로 기록된 <strong>마지막 라운드 1차원 ablation 런 수</strong>(손실이 있는 것 / 손실이 없는 것, 설정 수):</p>
+<table>
+<thead>
+<tr>
+<th>옵티마이저</th>
+<th>설정 수</th>
+<th>손실 있는 런</th>
+<th>손실 없는 런</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon</td>
+<td>18</td>
+<td>204</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Scion</td>
+<td>12</td>
+<td>191</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Mars</td>
+<td>12</td>
+<td>171</td>
+<td>3</td>
+</tr>
+<tr>
+<td>Lion</td>
+<td>12</td>
+<td>160</td>
+<td>2</td>
+</tr>
+<tr>
+<td>AdamW</td>
+<td>18</td>
+<td>152</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Kron</td>
+<td>12</td>
+<td>140</td>
+<td>9</td>
+</tr>
+<tr>
+<td>Adam-mini</td>
+<td>12</td>
+<td>140</td>
+<td>0</td>
+</tr>
+<tr>
+<td>NAdamW</td>
+<td>18</td>
+<td>127</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Soap</td>
+<td>18</td>
+<td>106</td>
+<td>44</td>
+</tr>
+<tr>
+<td>Cautious</td>
+<td>12</td>
+<td>105</td>
+<td>19</td>
+</tr>
+</tbody>
+</table>
+<p>(Sophia 6설정, 118 / 22.) 이는 좌표 하강의 전체 기록이 아니라 최종 설정 주위 ablation이라 총 튜닝 비용의 하한 근사입니다. 해석:</p>
+<ul>
+<li>논문이 보장하는 것은 <strong>정지 규칙의 동일성</strong>(각 옵티마이저를 개선폭 3e-3 미만이 될 때까지 좌표 하강)이고 <strong>예산의 동일성은 아닙니다.</strong> 튜닝되는 축의 수가 다릅니다(AdamW는 8개, Muon·Soap은 12개 안팎). Muon 204건 대 AdamW 152건처럼 예산이 같지 않고, Soap·Cautious는 손실이 없는(실패했거나 기록 안 된) 런이 각각 44, 19건이라 탐색이 덜 됐을 가능성이 있습니다.</li>
+<li>정지 문턱 3e-3은 8x 이상에서 옵티마이저끼리의 차이(0.001–0.002)보다 큽니다. 즉 순위가 정해지는 해상도보다 튜닝 해상도가 거칩니다(V10).</li>
+<li>학습률 일정이 같지 않습니다. Muon과 Scion만 <code>lr_schedule = linear</code>와 감쇠 비율(decay 0.4–1.0)을 쓰고 나머지는 Levanter 기본(코사인)입니다(<code>04</code> D6). Muon의 감쇠 비율 ablation에서 130M 1x는 0.8(3.464), 1.0(3.467), 0.6(3.468), 0.4(3.482), 0.2(3.516)이라 이 축의 이득은 0.003 정도입니다. 무시할 수준은 아니지만 Muon의 AdamW 대비 이득(0.07)에 비하면 작습니다.</li>
+</ul>
+<h2>V13. 재계산하지 못한 것</h2>
+<ul>
+<li>그림 1 좌상의 &quot;학습률 하나로 2배&quot;(그림만 있음, 데이터는 W&amp;B).</li>
+<li>그림 5의 &quot;중간 체크포인트 비교가 순위를 뒤집는다&quot;(손실 곡선은 W&amp;B). 이 논문의 세 번째 주장이 이 그림에만 의존합니다.</li>
+<li>표 6–35의 벤치마크 표(표본 수 미상), 속도 향상의 벽시계 기준 환산(스텝 비용을 재지 않음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 공식 코드 대조 (정적)</h1>
+<p>코드는 <strong>읽기만</strong> 했습니다(실행 없음, 학습 없음). 두 곳을 봤습니다.</p>
+<ul>
+<li><code>marin-community/marin</code>(Apache-2.0)의 PR #1293 병합 커밋 <code>f464fee2b6b88c04f47c32d5d2b386759fe993f3</code>: <code>experiments/optimizer_sweep/</code>(sweep 격자, 기준 설정, 분석 스크립트, <code>Analysis/Results/**/result.json</code> 150개). 저장소가 1 GB급이라 sparse checkout(3.4 MB)으로 이 폴더만 <code>repo/marin/</code>에 받았습니다.</li>
+<li><code>stanford-crfm/levanter</code>(Apache-2.0)의 PR #955 병합 커밋 <code>f755246a271426cb51e815634afa6c4e7f346cab</code>의 <code>src/levanter/optim/{muon,scion,soap,mars,cautious}.py</code>와, 비교용으로 2026-12-03 <code>main</code>(<code>982cef7f1d8d</code>)의 <code>muon.py</code>, marin의 <code>marin/optimizer_sweep/{Muon,Adam}/*.py</code>와 <code>template.py</code>(<code>repo/levanter_src/</code>, <code>repo/marin_src/</code>).</li>
+</ul>
+<h2>대조 결과</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>코드 위치</td>
+<td>§3, 맨 앞: <code>github.com/marin-community/marin/tree/kaiyue/optimizers</code></td>
+<td>그 브랜치는 삭제됨(GitHub API 404). PR #1293(병합됨, 변경 파일 1471개로 저장소 전체가 섞임)의 병합 커밋에서 <code>experiments/optimizer_sweep/</code>를 복구. README가 이 폴더 구조를 설명하고 이슈 #1290을 가리킴. 옵티마이저 구현은 levanter PR #955</td>
+<td>논문의 링크는 죽었지만 재현 가능한 위치는 있음. <code>main</code>에는 이 폴더가 남아 있지 않음(트리 검색에서 <code>optimizer_sweep</code> 실험 폴더 없음)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 28 (Soap 300M 1x)</td>
+<td>5.437</td>
+<td>표 80 첫 행 3.231, <code>Results/soape/300m/1</code> baseline 3.2309</td>
+<td>표 28 오기(<code>03</code> V2)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>표 29 (Soap 520M 4x)</td>
+<td>2.957</td>
+<td>표 158 첫 행 2.944, <code>Results/soape/520m/4</code> baseline = min_loss = 2.9443</td>
+<td>표 29만 0.013 어긋남. 코드와 부록 표는 일치</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 3 캡션</td>
+<td>&quot;130M 1x&quot;, 본문 &quot;300M 1x&quot;</td>
+<td><code>Results/adamw/300m/1</code> baseline 3.2635, 최적 설정(LR 0.008, WD 0.1, warmup 2000, 배치 128)이 표 3과 같음</td>
+<td>캡션 오기. 표 3은 300M 1x</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Muon 구현</td>
+<td>알고리즘 8: Nesterov(u = βm + ĝ), NS 5단계(3.4445, −4.7750, 2.0315), 배율 s = max(1, √(rows/cols)), 임베딩·헤드·LayerNorm은 AdamW. 본문 §3.1 식은 β₂m̃ + (1−β₂)g로 알고리즘 8과 다르게 씀</td>
+<td><code>scale_with_muon</code>: 모멘텀 <code>m·buf + g</code> 후 Nesterov, NS 계수 같음, 배율 <code>√max(1, shape[0]/shape[1])</code>(<code>use_kimi_scaling=False</code> 기본, 0.2·√max(A,B)가 아님), 임베딩·<code>lm_head</code>·비선형층은 AdamW. 단 PR #955 시점의 <code>backend_steps</code> 기본값은 10, 2026-12-03 <code>main</code>은 5. marin 래퍼(<code>Muon/muon.py</code>)는 <code>adam_lr=</code>를 넘기는데 이 인자는 PR #955 판 <code>MuonConfig</code>에 없고 <code>main</code>에만 있음</td>
+<td>알고리즘 8과 구현은 일치, 본문 식 한 곳(β₂ 형태)만 알고리즘 8과 다름. <strong>논문 런이 어느 levanter 판을 썼는지 불확실</strong>: <code>main</code>이면 NS 5단계로 논문과 같고, PR #955 판이면 10단계. 이 분석은 결정하지 못함</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>학습률 일정</td>
+<td>표 4: Scion만 &quot;decay steps in WSD&quot;를 규모 민감 하이퍼파라미터로 언급. 표 82·88: Muon·Scion 헤더에 <code>Schedule linear</code>, <code>Decay(WSD)</code>. 다른 옵티마이저 표에는 일정 열이 없음</td>
+<td><code>baseline_config</code>: Muon·Scion만 <code>lr_schedule: linear</code>와 <code>decay</code>(Muon 0.6–1.0, Scion 0.4–1.0)를 가짐. 나머지(AdamW 등)는 키가 없어 <code>levanter.optim.OptimizerConfig</code> 기본값 <code>lr_schedule=&quot;cosine&quot;</code>, <code>decay=None</code>(전 구간 감쇠)</td>
+<td>두 옵티마이저 묶음이 서로 다른 일정 계열이고 Muon·Scion만 감쇠 비율을 추가로 조정함. 130M 1x Muon에서 감쇠 비율 ablation 효과는 0.003 정도(<code>03</code> V12)이고, 선형 대 코사인 자체의 효과는 이 분석으로 분리 못 함. 논문 본문은 일정 차이를 언급하지 않음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>속도 향상 적합 범위</td>
+<td>§3.3: 크기별로 AdamW 손실을 데이터 예산 D에 대해 적합(1–8x). 그림 1은 1–8x와 일치</td>
+<td><code>speedup_estimation.py</code>: 해당 크기의 <code>Results/adamw/&lt;크기&gt;/*</code>를 <strong>전부</strong> 적합(130M·300M은 16x 포함 5점), <code>optimizers</code> 목록은 mini, nadamw, cautious, mars, lion, muon, soape, kron(Scion·Sophia 제외)</td>
+<td>코드를 돌리면 130M 8x Muon이 1.41이 아니라 1.30(<code>03</code> V6). 그림 3 범례에는 Scion이 없고(코드 목록과 같음) §4.1 본문은 Scion을 행렬 기반의 한 예로 들며 그림 2에는 Scion이 있음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>1.2B의 하이퍼파라미터 조정</td>
+<td>§3.4: 하이퍼파라미터 법칙으로 외삽, 1.2B 1x AdamW는 전체 스윕으로 외삽이 최적 대비 3e-3 이내임을 확인</td>
+<td><code>Results/*/1.2b</code>: AdamW 1x만 1차원 ablation 19건(최선은 배치 128의 2.904, 기준 2.905). AdamW 2x·4x·8x, NAdamW, Soap, Muon 1.2B는 ablation 0건(단일 외삽 설정). Muon 1.2B 1x는 학습률 0.004·0.008 두 개(2.891 대 2.886), <code>sweep_grids/muon/1.2B/*</code> 격자는 비어 있음(<code>{}</code>)</td>
+<td>1.2B 결과의 &quot;AdamW와 Muon의 1.1배&quot;는 사실상 AdamW 1x 하나만 검증된 외삽 설정끼리의 비교. 외삽이 AdamW에 더 낫게 맞았을 수도, Muon에 덜 맞았을 수도 있으나 이 분석은 방향을 모름(<code>03</code> V9, V11)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>Muon의 기울기 클리핑</td>
+<td>알고리즘 8: ĝ = g·max{1, gnorm/‖g‖₂}를 Muon 행렬에도 적용, 표 82에 gnorm(0, 1, 2) 하이퍼파라미터</td>
+<td><code>muon.py</code>(PR #955, <code>main</code> 모두): <code>max_grad_norm</code> 클리핑(<code>clip_by_global_norm</code>)이 AdamW로 갱신되는 부분(임베딩·헤드·LayerNorm)에만 들어가고 <code>muon_transform</code>에는 클리핑이 없음</td>
+<td>알고리즘 8의 클리핑은 행렬에는 구현되지 않음. 표 82의 gnorm 0·2.0 ablation이 기준(1)과 같은 3.464인 것과 일치(Muon 행렬 갱신은 NS 정규화로 크기에 무관). 영향은 모멘텀에 섞이는 크기 정도로 작을 것으로 추정(미측정)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>논문 표 ↔ 코드 <code>min_loss</code></td>
+<td>표 6–35, 부록 C–F의 첫 행</td>
+<td>143칸 중 113칸이 0.002 이내, 93칸이 0.001 이내. 논문이 평균 0.0013 높음(코드는 근최적 런 중 최소). 최대 차이 Soap 1.2B 1x 0.042(논문 2.940 = baseline, 코드 min 2.8978)</td>
+<td>논문 수치는 코드 결과 파일과 대체로 같지만 Soap 1.2B 1x는 코드에 더 좋은 런이 있음. 논문 보고값은 보수적 쪽(최적 설정이 아닌 기준 설정)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>공개된 것과 아닌 것</td>
+<td>W&amp;B 런 공개(<code>wandb.ai/marin-community/optimizer-scaling</code>)</td>
+<td><code>Results/**/result.json</code>에 W&amp;B 런 이름이 있고 손실이 들어 있음. 학습 곡선은 W&amp;B에만 있음</td>
+<td>그림 5(순위 역전)와 그림 1 좌상(2배)은 W&amp;B 접근이 없어 재확인 못 함</td>
+</tr>
+</tbody>
+</table>
+<h2>확인된 것(일치)</h2>
+<ul>
+<li>알고리즘 8의 NS 계수, Nesterov 형태, 모양 배율, AdamW 부분 분리(D5).</li>
+<li>표 3의 AdamW 300M 1x 최적 설정과 기준 손실 3.263 ↔ 3.2635(D4).</li>
+<li>1.2B 표 160–175와 <code>Results/*/1.2b</code> 손실: AdamW 2.905/2.836/2.787/2.752, NAdamW 2.902/2.833/2.785/2.749, Muon 2.891/2.827/2.780/2.748 일치(Muon 1x·2x·4x는 min이 0.0–0.006 낮음).</li>
+<li>부록 B.1 스케일링 법칙의 AdamW 1.2B 1x 예측 2.90(논문 계수로 계산, 관측 2.905)과 일치.</li>
+</ul>
+<h2>확인하지 못한 것</h2>
+<ul>
+<li>코드로 논문 표를 다시 생성하는 것(학습이 필요해 하지 않음).</li>
+<li>levanter의 Soap·Kron(<code>kron.py</code> 1552줄, <code>soap.py</code> 1107줄) 세부 대조: 이 분석은 설정 키와 결과만 대조했고 두 구현의 갱신식은 읽지 않았습니다.</li>
+<li>학습 설정의 토큰 수·배치·시퀀스 길이: <code>template.py</code>에서 Chinchilla 배수만큼 토큰 수를 계산하는 것까지만 확인(<code>calculate_chinchilla</code>는 <code>models.py</code>에 있고 읽지 않음).</li>
+</ul>
+<h2>SOAP 원 논문의 속도 향상과 이 논문 결과의 차이: 원인 가설 (추측, 2026-12-27 추가)</h2>
+<p>SOAP 원 논문(arXiv:2409.11321)은 조정된 AdamW 대비 반복 수 기준 1.7–2.0배(660m 1.77배, 360m 2.0배)를 보고하고, 이 폴더의 재계산(<code>03</code>)은 Soap의 속도 향상을 1.2–1.4배(1.2B에서 약 1.1배, 130M·300M·520M의 1x에서 1.27·1.22·1.22배)로 얻었습니다(<code>soap/analysis/04_code_verification.md</code> C13, <code>soap/analysis/03_analysis.md</code> §8 마지막 항목). 두 연구를 분해한 실험은 없어 원인은 모릅니다. 가설만 적습니다.</p>
+<ul>
+<li><strong>기준선 조정 폭.</strong> 이 논문의 AdamW는 학습률·weight decay·warmup·β·ε·클리핑·배치를 좌표 하강으로 조정했고(<code>01</code> Phase I) 학습률 최적이 2e-3–8e-3이었습니다. SOAP 원 논문의 360m 2M 설정은 AdamW에 학습률 7회와 β₁·β₂ 추가 스윕(총 25회)을 썼고 시드가 없습니다(soap <code>03</code> §8). 이 논문의 그림 1 좌상은 기준선 학습률만 바꿔도 130M에서 2배의 속도 향상 차이가 생김을 보이므로(<code>02</code> 79번 비교 절의 1항), 기준선 조정 폭이 크기 차이를 만들 수 있다는 가설이 가장 값싸게 검증됩니다.</li>
+<li><strong>지표 정의.</strong> SOAP는 같은 손실에 이르는 반복 수의 비이고 이 논문은 Chinchilla 배수와 데이터 예산 D에 대한 적합으로 읽은 토큰 비입니다. 스텝당 오버헤드(soap <code>03</code> §7.3)를 넣으면 반복 비가 벽시계 비보다 큽니다.</li>
+<li><strong>배치와 규모.</strong> SOAP 원 논문은 2M 토큰 배치의 360m·660m이고 이 논문은 128–256 시퀀스(4K 길이)의 130M–1.2B입니다. 이 논문의 속도 향상은 크기가 커질수록 줄었습니다.</li>
+</ul>
+<p>검증하려면 같은 설정에서 기준선 조정 폭만 달리한 비교가 필요하며 이 맥에서는 하지 않습니다(학습 필요).</p>
+</section></body></html>

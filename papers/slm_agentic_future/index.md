@@ -73,7 +73,7 @@ v2의 "1–3B 모델이 30B+ LLM과 수학에서 비견"은 최소-최대 프롬
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석](analysis/01_paper_analysis.md)
 - [02. 계보와 주변 연구](analysis/02_prior_work.md)
 - [03. 재계산과 검산](analysis/03_analysis.md)

@@ -71,7 +71,7 @@ Muon is Scalable(Moonlight 보고서)은 compute-optimal 격자로 조정한 Ada
 
 ## 자료
 
-- [통합 리포트 PDF](report/report_public.pdf)
+- [통합 리포트(HTML)](report/report_public.html)
 - [01. 논문 분석: Fantastic Pretraining Optimizers and Where to Find Them (arXiv:2509.02046)](analysis/01_paper_analysis.md)
 - [02. 계보와 관련 연구](analysis/02_prior_work.md)
 - [03. 표 재계산과 통계 점검](analysis/03_analysis.md)

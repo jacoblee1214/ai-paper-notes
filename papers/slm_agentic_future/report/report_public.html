@@ -1,0 +1,555 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SLM 에이전트 입장 논문 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Small Language Models are the Future of Agentic AI (arXiv:2506.02153) 분석 리포트</h1>
+<p class="meta">Belcak 외, NVIDIA Research · arXiv:2506.02153 v3 (2026-09-22) · 학회 표기 없음 (arXiv) · 입장 논문(실험 없음), 공식 코드 없음 · 분석일 2026-11-29 · 논문 라이선스 CC BY 4.0(회사 저작권 고지 없음)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>SLM 능력 인용 8건 중 인용 출처와 그대로 맞는 것은 2건입니다.</strong> 조건부 3건, 확인 안 됨 3건, xLAM-2는 다른 논문의 수치입니다 (<code>03</code> §2).</li>
+<li><strong>&quot;7B가 큰 모델을 능가&quot;는 수학에서만 크게 성립합니다.</strong> R1-Distill-7B는 GPT-4o 대비 5개 중 4개, Claude 대비 3개에서 앞서고 GPQA-D는 −0.8/−15.9입니다.</li>
+<li><strong>에이전트 벤치마크에서는 8B가 졌습니다.</strong> xLAM-2-8B는 τ-bench에서 GPT-4o −6.2, Claude 3.5 Sonnet −2.6(신판 −13.4)입니다. BFCL v3 종합 +0.75는 다중 턴이 끌었고 라이브 단일 턴은 −13.1입니다.</li>
+<li><strong>&quot;10–30배&quot;는 파라미터 비로 10–25배입니다.</strong> 사례 연구 60/40/70%는 표본·판정 방법이 없고, 맞아도 시스템 절감은 1.67–3.33배 이하입니다 (<code>03</code> §1, §3–4).</li>
+<li><strong>v2 → v3에서 오인용 하나가 정정되었습니다</strong> (최소-최대 프롬프팅, 참고문헌 제목 small → large) (<code>04</code> C12).</li>
+<li><strong>LFI 묶음의 실험 논문은 &quot;SLM + 판정·대체 경로&quot;를 시험했고 판정이 약했습니다</strong> (<code>02</code> §4, <code>04</code> C9–C11).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>재현할 실험이 없습니다.</strong> 인용된 SLM의 에이전트 벤치마크 직접 평가는 모델 추론과 가중치 다운로드가 필요해 워크스테이션 몫이고 승인이 필요합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p><em>Small Language Models are the Future of Agentic AI</em>, Belcak, Heinrich, Diao, Fu, Dong, Muralidharan, Lin, Molchanov (NVIDIA Research, Georgia Tech), arXiv:2506.02153. 분석 판은 **v3(2026-09-22)**이고 v1(2025-06-02), v2(2025-09-15)와 차이는 <code>04</code> C12에 있습니다. 본문 9쪽 + 참고문헌 + 부록 A(정의), B(사례 연구 3개)입니다. 그림 1개(그림 1), 표 0개, <strong>실험 0개</strong>입니다. 본문에 &quot;Preprint. Under review.&quot;라고 적혀 있습니다.</p>
+<h2>1. 문제와 성격</h2>
+<ul>
+<li>장르는 **입장 논문(position paper)**입니다. 에이전트 시스템의 LM 호출 대부분은 &quot;좁고 반복적이며 비대화적&quot;이라 소형 모델(SLM)이 충분하고, 더 알맞고, 더 경제적이며, 따라서 SLM이 에이전트의 미래라는 주장입니다(초록, §2.2의 V1–V3).</li>
+<li>SLM의 정의는 능력이나 크기가 아니라 <strong>배치 기준</strong>입니다. &quot;일반 소비자 기기에 올라가고 한 사용자의 에이전트 요청을 실용적인 지연으로 처리하는 LM&quot;(WD1, §2.1). LLM은 &quot;SLM이 아닌 LM&quot;(WD2). 2025년 기준 10B 미만을 대체로 SLM으로 본다고 덧붙입니다. 이 정의는 반증 가능성을 낮춥니다. 기기가 커지면 SLM의 범위도 커지기 때문입니다(부록 A.1 &quot;Timelessness&quot;).</li>
+<li>서술 방식도 입장을 약하게 만듭니다. &quot;권고나 의무가 아니라, 커뮤니티 가치가 충실히 반영되면 따라오는 필연적 귀결&quot;이라고 하고(§2.2), &quot;Humean moral ought&quot;까지 말합니다(§2.3).</li>
+</ul>
+<h2>2. 논증 구조</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>내용</th>
+<th>근거 종류</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>SLM은 에이전트의 언어 모델링 업무에 충분한 능력이 있다</td>
+<td>기성 SLM 8개 사례의 벤치마크 인용</td>
+<td>§3.1 A1</td>
+</tr>
+<tr>
+<td>V3</td>
+<td>SLM이 대부분의 LM 호출에서 더 경제적이다</td>
+<td>추론 비용 &quot;10–30×&quot;, 미세조정 속도, 엣지 배치, 파라미터 희소성</td>
+<td>§3.2 A2</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>SLM이 에이전트 시스템에 운영상 더 알맞다</td>
+<td>유연성(A3), 좁은 기능 노출(A4), 행동 정렬(A5), 이질성(A6), 데이터 수집(A7)</td>
+<td>§3.3–3.7</td>
+</tr>
+<tr>
+<td>반론</td>
+<td>AV1 일반 언어 이해는 LLM이 항상 우세, AV2 중앙화 규모의 경제, AV3 두 세계가 동등 가능</td>
+<td>재반박 A8–A13</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>장벽</td>
+<td>B1 인프라 매몰 투자, B2 일반 벤치마크 편중, B3 인지도 부족</td>
+<td>서술</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>알고리즘</td>
+<td>LLM→SLM 전환 S1–S6 (로그 수집 → 정제 → 군집 → SLM 선택 → 미세조정 → 반복)</td>
+<td>서술</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>사례 연구</td>
+<td>MetaGPT 60%, Open Operator 40%, Cradle 70%</td>
+<td>저자 추정</td>
+<td>부록 B</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig1.png" alt="paper_fig1.png" /></p>
+<p class="cap">그림: 논문 그림 1 (에이전트 구조 도식: LM이 조율하는 구조와 컨트롤러가 조율하는 구조). CC BY 4.0.</p>
+<h2>3. 수치 근거가 나오는 곳 (이 분석이 검증하는 대상)</h2>
+<ol>
+<li><strong>§3.1 SLM 능력 인용 8건:</strong> Phi-2(30B와 대등, &quot;약 15배 빠름&quot;), Phi-3 small(70B급과 대등), Nemotron-H(&quot;2/4.8/9bn&quot;, 30B와 대등, FLOPs 한 자릿수 배 적음), SmolLM2(14B와 대등, 2년 전 70B와 비견), Hymba-1.5B(&quot;3.5× 처리량&quot;, &quot;13B보다 지시 수행 우수&quot;), DeepSeek-R1-Distill-Qwen-7B(Claude-3.5-Sonnet-1022, GPT-4o-0513보다 우수), RETRO-7.5B(GPT-3 175B와 비견, 파라미터 25배 적음), xLAM-2-8B(도구 호출에서 GPT-4o, Claude 3.5 능가). 추가로 Toolformer(6.7B가 GPT-3 175B 능가), 최소-최대 프롬프팅.</li>
+<li><strong>§3.2 비용:</strong> &quot;7B SLM 서빙은 70–175B LLM보다 지연·에너지·FLOPs에서 10–30배 싸다&quot;(근거 [70, 68, 36, 53]: 서베이 1건, 블로그·업계 글 3건).</li>
+<li><strong>§1 시장 수치:</strong> 대기업 절반 이상이 에이전트를 사용, 신규 도입 21%(Cloudera 보도자료), 스타트업 투자 20억 달러 초과, 시장 가치 52억 달러, 2034년 약 2,000억 달러, 클라우드 인프라 투자 570억 달러.</li>
+<li><strong>부록 B 사례 연구:</strong> 질의의 60%(MetaGPT), 40%(Open Operator), 70%(Cradle)를 SLM이 &quot;믿을 만하게&quot; 처리할 수 있다.</li>
+<li><strong>§6 규칙:</strong> 미세조정에 &quot;10k–100k 예시면 충분&quot;([5, 22]).</li>
+</ol>
+<h2>4. 논문이 스스로 인정하는 한계</h2>
+<ul>
+<li>AV2(규모의 경제)에 대해 &quot;배심원은 아직 결론을 내리지 않았다&quot;고 인정합니다(§4.2). 사례별로 경제성이 다르다는 것입니다.</li>
+<li>AV3(두 세계가 동등하게 가능)도 &quot;distinct possibility&quot;로 인정합니다(§4.3).</li>
+<li>일반 대화가 필수인 상황에서는 이질적(heterogeneous) 시스템을 권합니다(초록, A6). 즉 주장의 실질은 &quot;모든 호출이 SLM&quot;이 아니라 &quot;<strong>기본은 SLM, LLM은 선택적으로</strong>&quot;입니다.</li>
+<li>장벽 B1–B3은 &quot;근본적 결함이 아니라 실용적 장애물&quot;이며 해소 시점은 제시하지 않습니다(§5).</li>
+</ul>
+<h2>5. 이 분석이 보는 구조적 쟁점 (검증은 <code>03</code>, <code>04</code>)</h2>
+<ul>
+<li><strong>능력 증거와 에이전트 증거의 불일치.</strong> §3.1의 벤치마크는 상식 추론, 수학, 코드 생성, IFEval, 도구 호출 단문입니다. 다단계 에이전트 궤적(오류 누적, 복구, 장기 계획) 성능은 인용 목록에 사실상 없습니다. 저자들도 B2에서 &quot;에이전트 효용을 재는 벤치마크로만 보면 SLM이 큰 모델을 쉽게 이긴다&quot;고 [23]을 인용하나, <a href="Hymba">23</a>에는 에이전트 벤치마크 결과가 BFCLv2 한 줄뿐입니다.</li>
+<li><strong>&quot;좁고 반복적&quot;이라는 전제 자체가 경험적 주장인데 측정이 없습니다.</strong> §3.4 A4와 §3.7 A7은 호출 로그의 군집 구조를 가정하지만 어느 에이전트에서도 로그를 분석하지 않았습니다. 부록 B가 유일한 시도이며 방법이 없습니다.</li>
+<li><strong>비용 주장은 단가 비율만 있고 시스템 비용(구축, 로드 밸런싱, 실패 시 재호출)은 AV2에서 &quot;경우에 따라 다르다&quot;로 남깁니다.</strong></li>
+<li><strong>실패 처리가 빠져 있습니다.</strong> 설계 가이드(S1–S6)에는 SLM이 틀렸을 때 LLM으로 되돌리는 라우터가 &quot;router model&quot;로 한 번 언급될 뿐입니다(S6). 회복·검증 단계는 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 주변 연구</h1>
+<h2>1. 위치</h2>
+<p>10축(에이전트 평가·효율)에서 <strong>&quot;에이전트에 어떤 크기의 모델을 쓰는가&quot;의 입장 논문</strong>입니다. 실험 논문이 아니라서, 이 논문의 몫은 가설을 세우는 것이고 이 저장소에서의 쓰임은 &quot;NVIDIA LFI 프로그램이 전제하는 문장의 출처 확인&quot;입니다. 같은 NVIDIA 그룹의 실험 논문 셋(<code>../agent_baton/</code>, <code>../cpu_arc/</code>, <code>../edgewise/</code>)이 이 입장의 일부를 시험했습니다.</p>
+<h2>2. 계보</h2>
+<ul>
+<li><strong>효율 모델과 소형 모델 계열(§3.1이 인용):</strong> Phi-2/3(Microsoft, &quot;교과서 품질 데이터&quot;), SmolLM2(Hugging Face, 데이터 중심), Hymba·Nemotron-H(NVIDIA, 하이브리드 구조), 증류(DeepSeek-R1-Distill), 검색 보강(RETRO), 도구 사용(Toolformer, xLAM). 공통 주장은 &quot;작은 모델을 데이터나 구조로 키우면 한 세대 전 큰 모델과 비견된다&quot;이고, 이것이 A1의 기반입니다.</li>
+<li><strong>복합 시스템과 라우팅:</strong> [56] Miehling 외(에이전트 시스템 이론), FrugalGPT(arXiv:2305.05176)와 RouteLLM(arXiv:2406.18665)의 캐스케이드·라우터. 이 논문의 &quot;SLM 우선, LLM 선택 호출&quot;(§2.3, A6)은 캐스케이드의 에이전트판이지만 FrugalGPT, RouteLLM은 인용하지 않았습니다(참고문헌 85개에 없음). 캐스케이드 문헌의 핵심 문제인 &quot;언제 싼 모델의 답을 믿을지&quot;가 이 논문에서는 &quot;router model&quot;로 한 번 나오고 끝납니다(S6).</li>
+<li><strong>LLM→SLM 전환 알고리즘(§6):</strong> 에이전트 호출 로그로 SLM을 미세조정·증류하는 절차는 지식 증류, PEFT, 데이터 큐레이션의 조합입니다. 새로움은 &quot;에이전트 호출 인터페이스(그림 1의 logger)가 곧 데이터 수집점&quot;이라는 관찰(A7)입니다.</li>
+</ul>
+<h2>3. 이후 문헌</h2>
+<p>arXiv API(제목·초록 검색)로 찾은 2025-06 이후 논문 중 이 입장과 직접 관련된 것입니다. 인용 관계는 확인하지 못했고, 아래는 <strong>주제상 확인·반박</strong>으로 읽은 것입니다(<code>04</code> C9–C11에서 따집니다).</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>요지</th>
+<th>이 입장에 대한 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Small Language Models for Agentic Systems: A Survey (arXiv:2510.03847)</td>
+<td>SLM 기본·LLM 대체 구조, 유도 디코딩과 스키마 검증으로 도구 호출은 격차가 좁혀짐, &quot;10×–100× 낮은 토큰 비용&quot;; 개방형 추론과 일부 장기 계획에서는 대체 호출 유지</td>
+<td>확인(도구 호출·스키마 과제), 한계 지적(장기 계획)</td>
+</tr>
+<tr>
+<td>TinyLLM (arXiv:2511.22138)</td>
+<td>BFCL에서 1–3B가 &lt;1B보다 크게 낫고 최고 종합 정확도 65.74%, 다중 턴 55.62%</td>
+<td>도구 호출 소형 모델 수준의 절대값: &quot;충분&quot;의 기준이 없음</td>
+</tr>
+<tr>
+<td>StepGate (arXiv:2610.07816)</td>
+<td>SLM 에이전트 단계별 불확실성 점수로 선택적 상향 호출. 다중 턴 SLM 단독 궤적 성공 48.0% 대 강한 모델 82.0%, 혼합 69.0%(클라우드 행동 30%)</td>
+<td>SLM 단독이 모자라고 혼합이 필요하다는 반증에 가깝고, 이질 시스템 주장(A6)은 확인. 평가 규모 작음(저자 명시)</td>
+</tr>
+<tr>
+<td>Progress-Aware Distillation (arXiv:2610.19439)</td>
+<td>증류된 SLM 에이전트가 긴 궤적에서 <strong>진척 정체</strong>(실패 전략 반복)에 빠진다고 체계적으로 분석</td>
+<td>A9(&quot;미세조정하면 충분&quot;)의 반례 유형</td>
+</tr>
+<tr>
+<td>Harness-Aware Distillation (arXiv:2610.02858)</td>
+<td>하네스가 있는 상태의 SLM 에이전트 증류, 루프와 오류 복구 개선</td>
+<td>같은 문제의 처방. SLM의 복구 약점을 인정</td>
+</tr>
+<tr>
+<td>Rethinking Scale (arXiv:2604.19299)</td>
+<td>10B 미만 모델을 기본/단일 에이전트/다중 에이전트로 비교: 단일 에이전트가 성능-비용 균형 최고, 다중 에이전트는 이득 작음</td>
+<td>부분 확인(도구 보강으로 SLM 보완 가능)</td>
+</tr>
+<tr>
+<td>Tokenomics of Agentic SLM Ensembles (arXiv:2610.00954)</td>
+<td>IFEval 541문항에서 SLM 앙상블이 gpt-5.4보다 5.81%p 높고(97.34%) 더 낮은 비용 영역. 단 추가 토큰과 오케스트레이션 비용</td>
+<td>확인(좁은 과제), &quot;필연적 경제성&quot;에는 단서(토큰 증가)</td>
+</tr>
+<tr>
+<td>Training SLMs for Transferable Tool Selection (arXiv:2610.31483)</td>
+<td>Qwen3-8B가 RL로 ToolBench 도구 선택에서 Llama-4-Maverick(402B)을 앞섬</td>
+<td>확인(좁은 역할 전문화)</td>
+</tr>
+<tr>
+<td>Small LLMs Are Weak Tool Learners (arXiv:2401.07324, 입장 논문 이전)</td>
+<td>작은 모델은 계획·호출·요약을 한 모델에 맡기면 약함 → 역할 분해</td>
+<td>반대 증거이지만 논문이 인용하지 않았고 모듈화 처방은 이 입장과 호환</td>
+</tr>
+<tr>
+<td>같은 LFI 묶음 <code>../agent_baton/</code>, <code>../edgewise/</code>, <code>../cpu_arc/</code></td>
+<td>§4</td>
+<td>아래</td>
+</tr>
+</tbody>
+</table>
+<p><strong>NVIDIA 쪽 대응(웹, 2026-11-29 확인):</strong> 연구 페이지(research.nvidia.com/labs/lpr/slm-agents)는 논문에 학회 표기가 없고, 공개된 서신(correspondence)은 <strong>1건</strong>(Novikov, 2025-07-08, 추론형 LLM과 에이전트 워크플로 관계, SaaS LLM을 쓸 수 없는 조직)이며 저자 답신은 &quot;좋은 지적&quot;이라는 데서 끝납니다. 부록 B 수치나 인용 오류에 대한 정정은 없습니다. OpenAlex 인용 수 655(2026-11-29).</p>
+<h2>4. 같은 LFI 묶음 논문과의 관계</h2>
+<p>README 인용 카드와 02를 읽었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>이 입장에서 시험하는 부분</th>
+<th>결과와 이 입장에 대한 함의</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../edgewise/</code> EdgeWise (arXiv:2610.17560)</td>
+<td>&quot;SLM 우선, 핵심 단계만 클라우드&quot; 이질 시스템(A6)을 코딩 에이전트에서 처음 실험</td>
+<td>비용 33–62% 절감을 주장하나 정확도 &quot;같거나 낫다&quot;는 표본 오차와 구분되지 않음(문항 89·110, Pass@1 −5%p 비열등 0/4). SLM 판정자 단독은 50.56 대 외부 판정자 70.79(표 5): <strong>SLM이 자신의 한계를 판단하는 능력은 약함</strong>. 이는 &quot;SLM이면 충분&quot;(V1)이 아니라 &quot;SLM + 외부 보조&quot;를 지지</td>
+</tr>
+<tr>
+<td><code>../agent_baton/</code> AgentBaton (arXiv:2610.35959)</td>
+<td>한 과제 안에서 강한→싼 모델 인계</td>
+<td>강한→싼 인계는 시점이 맞을 때 비용 평균 65.9% 절감, 싼→강한 인계는 효과 없음. 싼 모델 단독이 인계 22칸 중 9칸을 지배함. 즉 <strong>SLM이 앞부분이 아니라 뒷부분의 쉬운 단계에 적합</strong>하다는 증거: 호출의 &quot;좁고 반복적&quot; 정도가 궤적 위치에 의존</td>
+</tr>
+<tr>
+<td><code>../cpu_arc/</code> CPU-ARC (arXiv:2611.09891)</td>
+<td>&quot;반복되는 부분은 코드, 의미 판단만 1B 모델&quot;</td>
+<td>호출 비용 16–291배 절감이나 단가 비(375–644배)에서 나오고, 구축비·적용률은 제외, 캐시는 평가 문항으로 만듦. 수학·과학이라 에이전트 호출 분포의 증거가 아님</td>
+</tr>
+</tbody>
+</table>
+<p>공통점은 <strong>세 논문 모두 이 입장 논문의 &quot;SLM이면 충분&quot;이 아니라 &quot;SLM + 판정 또는 대체 경로&quot;를 시험했고, 그 판정 부분(언제 넘길지, 언제 틀렸는지)이 가장 약했다</strong>는 것입니다. 입장 논문의 §6 알고리즘에는 이 판정 부분이 없습니다.</p>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2506.02153, v1 2025-06-02, v2 2025-09-15, v3 2026-09-22 (arXiv 목록과 PDF 첫 쪽)</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>CC BY 4.0 (arXiv abs 페이지)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음(입장 논문). 연구 페이지에 서신 1건, 정정 없음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>학회 표기 없음 (arXiv). Crossref 제목 검색에서 일치 항목 없음, 연구 페이지 BibTeX는 @misc이고 학회 표기 없음, 웹 검색에서 채택 기록 없음</td>
+</tr>
+<tr>
+<td>인용 수</td>
+<td>OpenAlex 655 (2026-11-29)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 재계산과 검산</h1>
+<p>입장 논문이라 모델 실험이 없으므로 이 문서는 <strong>논문이 내놓은 수치와 인용 출처의 수치를 다시 계산</strong>한 것입니다. 계산은 <code>analysis/claim_check.py</code>(표준 라이브러리, 수 초, memguard 피크 1 MB 미만)이고 결과는 <code>claim_check_results.json</code>입니다. 인용 출처의 수치는 원 논문 PDF에서 직접 옮겼습니다(R1 v1 표 5, Phi-2 블로그 표 1, APIGen-MT 표 1과 τ-bench 표).</p>
+<h2>1. &quot;10–30배 싸다&quot; (§3.2)</h2>
+<p>논문: &quot;7B SLM 서빙은 70–175B LLM보다 지연·에너지·FLOPs에서 10–30배 싸다&quot;(근거 [70, 68, 36, 53]).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>파라미터 비</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>70B / 7B</td>
+<td>10.0</td>
+<td>토큰당 순전파 FLOPs ≈ 2N, 메모리 대역폭에 묶인 디코딩의 읽는 바이트 ≈ N(같은 정밀도)이라 비용 비 ≈ N 비</td>
+</tr>
+<tr>
+<td>175B / 7B</td>
+<td>25.0</td>
+<td></td>
+</tr>
+<tr>
+<td>30×</td>
+<td>210B 필요</td>
+<td>논문이 든 최대 LLM(175B)로도 30×에 못 미침</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>확인:</strong> 파라미터 비에서 나오는 하한·상한은 <strong>10–25배</strong>입니다. 30배는 논문이 든 모델 범위에서 나오지 않습니다.</li>
+<li><strong>한계:</strong> 이 값은 토큰당 비용입니다. 실제 서빙 비용은 (i) 호출당 토큰 수(<code>03</code> §3), (ii) SLM이 못 풀어 LLM으로 재호출하는 비율, (iii) 활용률(CA3), (iv) 운영 인력·인프라(CA4)에 따라 달라지고 논문은 이를 AV2에서 &quot;경우에 따라 다르다&quot;로 남겼습니다. 인용 근거 4건 중 서베이 1건([70])에서는 이 수치를 찾지 못했고(PDF 텍스트 검색), 나머지는 업계 블로그입니다.</li>
+<li><strong>지연과 에너지:</strong> 논문 어디에도 SLM의 지연·에너지 측정값이 없습니다. 작은 모델은 배치 1 디코딩에서 메모리 대역폭 비로 빨라지지만 에이전트의 지연은 도구 호출, 네트워크, 긴 프롬프트의 prefill도 포함합니다.</li>
+</ul>
+<h2>2. SLM 인용 8건의 원 출처 대조 (§3.1)</h2>
+<p>원 논문 PDF에서 확인한 결과입니다. 판정 열은 &quot;논문 문장이 인용 출처와 맞는가&quot;입니다.</p>
+<table>
+<thead>
+<tr>
+<th>논문 문장</th>
+<th>인용 출처에서 확인한 것</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Phi-2(2.7B)가 상식 추론·코드 생성에서 30B와 대등하면서 ~15배 빠름 [37]</td>
+<td>Phi-2 블로그(Microsoft Research, 2023): &quot;최대 25배 큰 모델과 대등하거나 능가&quot;, 비교 대상은 Llama-2-<strong>70B</strong>와 Mistral-7B. 표 1 평균에서 Phi-2 대 Llama-2-70B: BBH −7.3, 상식 −0.4, 언어 −5.6, 수학 −3.0, <strong>코딩 +15.4</strong>. &quot;30B&quot;와 &quot;15배 빠름&quot;은 블로그에 없음. 30/2.7 = 11.1배, 70/2.7 = 25.9배</td>
+<td>부분 일치. 코딩과 상식에서만 대등. 수치(30B, 15배)는 원문에 없음</td>
+</tr>
+<tr>
+<td>Phi-3 small(7B)이 70B와 같은 세대 비교에서 대등 [3]</td>
+<td>표에서 Phi-3-small 대 비교군은 Llama-3-Instruct 8B, Mixtral 8x7B, GPT-3.5(MMLU 75.7 대 66.5, 70.5, 71.4). 70B와의 직접 비교 없음(Llama-2 70B는 스케일링 그림에만 나옴). 논문 문장 자체가 문법이 깨져 있음(&quot;code generation scores running up to 70bn&quot;)</td>
+<td>인용 출처에서 확인 안 됨</td>
+</tr>
+<tr>
+<td>Nemotron-H &quot;2/4.8/9bn&quot; 모델이 30B와 대등, FLOPs 한 자릿수 배 적음 [9]</td>
+<td>Nemotron-H는 <strong>8B와 47B/56B</strong>(초록). 비교 대상은 Qwen-2.5-7B/72B, Llama-3.1-8B/70B이고 속도 이득은 &quot;최대 3배&quot;. 2B, 4.8B, 30B는 PDF에 없음. 근거(<code>../nemotron_h/</code>, 2026-12-27): 표 1의 크기 8B·47B·56B는 공개 config로 센 파라미터 총합이 HF 헤더와 차이 0으로 확인됨(<code>04_code_verification.md</code> C2). &quot;최대 3배&quot;는 <code>04</code> C5가 &quot;부분&quot;으로 판정: KV 원소 수 8분의 1만 확인되고 처리량 배수는 조건 미기재라 산술 범위 1.7–7.4배(56B 대 Qwen)에서 확인도 부정도 못 함</td>
+<td><strong>크기·배수가 인용 출처와 다름</strong> (크기는 표 1로 확정, 3배는 조건부)</td>
+</tr>
+<tr>
+<td>SmolLM2가 14B와 대등, 2년 전 70B와 비견 [6]</td>
+<td>SmolLM2 논문의 비교 대상은 Qwen2.5-1.5B, Llama3.2-1B 등 <strong>동급 소형</strong>. 14B나 70B와의 비교 없음(&quot;14B&quot;는 토큰 수에만 등장)</td>
+<td>인용 출처에서 확인 안 됨</td>
+</tr>
+<tr>
+<td>Hymba-1.5B가 &quot;비슷한 크기의 트랜스포머보다 3.5배 처리량&quot;, &quot;13B보다 지시 수행 우수&quot; [23]</td>
+<td>3.49× 처리량은 <strong>Llama-3.2-3B(2배 큰 모델)</strong> 대비, 캐시 11.67× 감소(초록). &quot;13B 능가&quot;는 <strong>RoleBench(역할극) 하위 과제에서 RoleBench 훈련 분할로 DoRA 미세조정한 Hymba(40.0)</strong> 대 Vicuna-13B(25.0), 표 5</td>
+<td>수치는 있으나 비교 조건이 다름. &quot;지시 수행&quot;은 RoleBench의 하위 과제 이름</td>
+</tr>
+<tr>
+<td>DeepSeek-R1-Distill-Qwen-7B가 Claude-3.5-Sonnet-1022, GPT-4o-0513보다 우수 [19]</td>
+<td>R1 v1 표 5(AIME24 pass@1, cons@64, MATH-500, GPQA-D, LiveCodeBench). GPT-4o 대비 5개 중 <strong>4개</strong> 승(GPQA-D는 49.1 대 49.9로 −0.8), Claude 대비 <strong>3개</strong> 승(GPQA-D −15.9, LCB −1.3). 승한 칸은 AIME +46.2/+39.5, MATH-500 +18.2/+14.5. 논문은 이를 &quot;상식 추론&quot;의 증거로 인용</td>
+<td>수학·추론에서만 성립. 상식 추론 증거가 아님. GPQA 0.8%p는 198문항 SE(차이 약 5.0%p) 안</td>
+</tr>
+<tr>
+<td>RETRO-7.5B가 GPT-3 175B와 비견, 파라미터 25배 적음 [10]</td>
+<td>초록이 &quot;25× fewer parameters&quot;라고 함. 175/7.5 = 23.3배(Jurassic-1은 23.7배). 비교는 Pile 언어 모델링이고 <strong>2조 토큰 검색 데이터베이스를 사용</strong>함</td>
+<td>일치(배수는 반올림). 추론 시 외부 DB 필요</td>
+</tr>
+<tr>
+<td>xLAM-2-8B가 도구 호출 SOTA, GPT-4o와 Claude 3.5 능가 [81]</td>
+<td>인용 [81]은 xLAM(arXiv:2409.03215)이고 xLAM-2는 APIGen-MT(arXiv:2504.03601). <strong>BFCL v3 종합</strong>: 8B 72.83 대 GPT-4o(Prompt) 72.08(+0.75, 4위 대 5위), 단 **라이브 단일 턴 66.73 대 79.83(−13.1)**이고 앞선 것은 다중 턴(69.25 대 47.62, +21.6). <strong>τ-bench</strong>(에이전트 벤치마크): 46.7 대 GPT-4o 52.9(−6.2), Claude 3.5 Sonnet 49.3(−2.6)·신판 60.1(−13.4)</td>
+<td>종합 BFCL 한 줄에서만 성립. 에이전트 벤치마크 τ-bench에서는 8B가 두 모델에 모두 짐. 인용이 다른 논문을 가리킴</td>
+</tr>
+<tr>
+<td>Toolformer(6.7B)가 API 사용으로 GPT-3(175B) 능가 [65]</td>
+<td>Toolformer 6.7B(GPT-J) 대 GPT-3 175B의 제로샷 비교(LAMA, 수학 등). 확인</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>최소-최대 프롬프팅 [84]</td>
+<td>v2 본문은 &quot;<strong>1–3B 모델이 30B+ LLM과 비견</strong>&quot;이라 썼으나 인용된 논문은 code-davinci-002(GPT-3 계열)를 쓰고 소형 모델 결과가 아님. v3에서 문장이 &quot;적절히 프롬프트된 언어 모델이 직접 적용한 LLM에 비견&quot;으로 바뀌었고 참고문헌 제목도 &quot;small&quot;에서 &quot;large&quot;로 고쳐짐</td>
+<td>v1·v2의 근거는 오인용이었고 v3에서 정정(<code>04</code> C12)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>소결:</strong> 8건 중 인용 출처의 문장과 수치가 그대로 맞는 것은 Toolformer, RETRO뿐이고(2건), 조건을 붙이면 맞는 것이 3건(Phi-2, Hymba, R1-7B), 인용 출처에서 확인되지 않거나 대상이 다른 것이 3건(Phi-3, Nemotron-H, SmolLM2)입니다. xLAM-2는 다른 논문에서 부분적으로 맞습니다. 위 &quot;한 세대 전 큰 모델과 비견&quot; 방향 자체는 다른 증거로도 지지되지만, <strong>&quot;에이전트 호출에 충분&quot;을 직접 재는 증거는 BFCL(도구 호출 단문)과 τ-bench의 xLAM-2뿐이고 그 τ-bench에서는 졌습니다.</strong></p>
+<p><img src="figures/own_r1_7b.png" alt="own_r1_7b.png" /></p>
+<p class="cap">그래프: 우리가 R1 v1 표 5에서 옮겨 그린 R1-Distill-Qwen-7B 대 GPT-4o, Claude 3.5 Sonnet의 벤치마크별 점수 차이. 옅은 띠는 ±5%p.</p>
+<h2>3. 사례 연구(부록 B)의 비율을 비용으로 바꾸면</h2>
+<p>논문은 &quot;질의의 60%(MetaGPT), 40%(Open Operator), 70%(Cradle)를 SLM이 믿을 만하게 처리할 수 있다&quot;고 추정합니다. 비용 배수는 논문에 없으므로 <code>claim_check.py</code>가 가정을 명시해 계산합니다. LLM 단독 비용 = 1이고 대체 질의 비중 x, SLM 단가 1/k, SLM이 실패해 LLM을 재호출하는 비율 f(실패 시 SLM 비용도 낸다고 가정), w = 대체 질의의 질의당 비용 / 평균 질의당 비용.</p>
+<table>
+<thead>
+<tr>
+<th>사례</th>
+<th>x</th>
+<th>절감 상한 1/(1−x) (k=∞, f=0, w=1)</th>
+<th>k=10, f=0</th>
+<th>k=30, f=0.1</th>
+<th>k=10, f=0.3</th>
+<th>k=10, f=0, w=0.5 (대체되는 질의가 평균의 절반 길이)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MetaGPT</td>
+<td>0.60</td>
+<td>2.50×</td>
+<td>2.17×</td>
+<td>2.08×</td>
+<td>1.56×</td>
+<td>1.37×</td>
+</tr>
+<tr>
+<td>Open Operator</td>
+<td>0.40</td>
+<td>1.67×</td>
+<td>1.56×</td>
+<td>1.53×</td>
+<td>1.32×</td>
+<td>1.22×</td>
+</tr>
+<tr>
+<td>Cradle</td>
+<td>0.70</td>
+<td>3.33×</td>
+<td>2.70×</td>
+<td>2.54×</td>
+<td>1.72×</td>
+<td>1.46×</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>상한이 낮습니다.</strong> 대체 가능 비율이 x이면 SLM이 공짜여도 절감은 1/(1−x)를 넘지 못합니다(암달 한계). 세 사례의 상한은 1.67–3.33배입니다. 초록과 §3.2의 &quot;10–30배&quot;는 대체된 호출 한정이고 시스템 전체 절감이 아닙니다. 논문이 시스템 전체 배수를 주장하지는 않으므로 오류는 아니지만, 인용할 때 두 수를 섞으면 안 됩니다.</li>
+<li><strong>질의 수와 비용은 다릅니다.</strong> 남는 LLM 질의가 계획·디버깅처럼 긴 맥락이면(부록 B가 직접 이렇게 서술) w &lt; 1이고 절감이 더 줄어듭니다. 논문은 &quot;queries&quot;라고만 하고 비용 비중을 말하지 않습니다.</li>
+<li><strong>구축 비용(S1–S6)은 미포함입니다.</strong> 로그 10k–100k개 수집, 정제, 미세조정, 반복(§6)이 필요합니다. 손익분기 호출 수를 계산하려면 구축 비용이 필요한데 논문에 없습니다(<code>04</code> C7).</li>
+</ul>
+<p><img src="figures/own_case_saving.png" alt="own_case_saving.png" /></p>
+<p class="cap">그래프: 우리가 계산한 사례 연구 비율의 시스템 전체 절감 배수(질의 수 = 비용 비중, SLM 단가 1/10).</p>
+<h2>4. 사례 연구 비율의 불확실성</h2>
+<p>부록 B에는 표본 수가 없고(어떤 호출을 몇 개 봤는지), 판정 방법(누가, 어떤 기준으로, &quot;reliably&quot;의 정의)이 없으며, 세 값은 &quot;estimate&quot;로만 적혀 있습니다. 판정한 호출이 n개라고 가정했을 때 Wilson 95% 구간(참고용):</p>
+<table>
+<thead>
+<tr>
+<th>n(가정)</th>
+<th>MetaGPT 0.60</th>
+<th>Open Operator 0.40</th>
+<th>Cradle 0.70</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td>[0.31, 0.83]</td>
+<td>[0.17, 0.69]</td>
+<td>[0.40, 0.89]</td>
+</tr>
+<tr>
+<td>30</td>
+<td>[0.42, 0.75]</td>
+<td>[0.25, 0.58]</td>
+<td>[0.52, 0.83]</td>
+</tr>
+<tr>
+<td>100</td>
+<td>[0.50, 0.69]</td>
+<td>[0.31, 0.50]</td>
+<td>[0.60, 0.78]</td>
+</tr>
+</tbody>
+</table>
+<p>세 사례의 순서(Open Operator &lt; MetaGPT &lt; Cradle)는 n이 100이어도 구간이 겹쳐 확정되지 않고, 이 구간은 판정자 오류와 호출 선택 편향을 포함하지 않은 <strong>하한</strong>입니다. 단순 평균 56.7%는 질의 수 가중이 아닌 세 에이전트의 단순 평균이라 의미가 없습니다. 논문도 평균을 쓰지 않았습니다.</p>
+<h2>5. 못 한 것</h2>
+<ul>
+<li>§1 시장 수치(52억 달러, 2,000억 달러, 570억 달러)와 Cloudera 조사는 업계 보도자료·보고서라 원문 확인 대상에서 뺐습니다. 논문 주장의 핵심이 아니고 URL이 아닌 접근일만 있는 항목입니다.</li>
+<li>Phi-3 small이나 SmolLM2가 에이전트 벤치마크에서 실제로 어떤지는 인용 출처에 없어서 재계산이 불가능합니다. 실제 SLM 추론은 이 맥에서 하지 않았습니다(워크스테이션에서 할 일로 남김).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C12)</h1>
+<p>입장 논문이라 공식 코드가 없고 실험도 없습니다. 각 주장을 (a) 인용한 원 출처와 맞는지, (b) 계산으로 맞는지, (c) 이후 문헌이 확인·반박했는지로 나눠 판정합니다. 근거 수치는 <code>03</code>에 있습니다. 판정 범례: 확인됨 / 조건부 / 근거 부족 / 어긋남 / 반증 있음.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>요지</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>7B SLM이 70–175B LLM보다 10–30배 싸다 (§3.2 A2)</td>
+<td>조건부</td>
+<td>파라미터 비로는 10–25배(<code>03</code> §1). 30배는 논문의 범위에서 안 나옴. 호출당 토큰, 재호출, 활용률, 운영비 미포함</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>8개 SLM이 큰 모델과 대등 (§3.1 A1)</td>
+<td>조건부</td>
+<td>원 출처 대조 결과 일치 2, 조건부 3, 확인 안 됨 3(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Phi-2, Nemotron-H 등의 효율 배수(15배, 한 자릿수 배 FLOPs, 3.5배 처리량)</td>
+<td>근거 부족</td>
+<td>Phi-2 블로그에 15배 없음, Nemotron-H 크기 불일치와 &quot;최대 3배&quot;, Hymba 3.49배는 2배 큰 모델 대비</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>소형 모델이 &quot;에이전트 호출에 충분하다&quot;(V1)</td>
+<td>근거 부족</td>
+<td>증거가 상식, 수학, 코드, BFCL 단문 위주. 에이전트 벤치마크 τ-bench에서 xLAM-2-8B는 GPT-4o −6.2, Claude 3.5 Sonnet 구판 −2.6, 신판 −13.4(<code>03</code> §2). 저자도 B2에서 일반 벤치마크 편중을 인정</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>사례 연구: MetaGPT 60%, Open Operator 40%, Cradle 70%의 질의를 SLM이 처리 (부록 B)</td>
+<td>근거 부족</td>
+<td>표본 수, 판정자, 기준, 호출 목록, 비용 비중이 없음. 저자 추정. Wilson 구간은 n=100이어도 폭 약 0.18–0.19(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>&quot;좁고 반복적&quot; 호출이 대부분이다 (§3.4 A4, 초록)</td>
+<td>근거 부족</td>
+<td>호출 로그 분석 없음. <code>../agent_baton/</code>(인계 시점에 따라 SLM 적합성이 달라짐)와 <code>../edgewise/</code>(위임 대상이 편집 단계)는 호출의 난이도가 <strong>궤적 위치와 단계 유형에 의존</strong>한다고 보여 줌</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>SLM이 &quot;필연적으로&quot; 더 경제적 (V3)</td>
+<td>조건부</td>
+<td>논문 스스로 AV2는 &quot;배심원 미결&quot;(§4.2). 시스템 전체 절감 상한은 사례 연구 비율만으로 1.67–3.33배(<code>03</code> §3). 구축 비용(S1–S6) 미포함. <code>../cpu_arc/</code>는 구축비를 넣으면 헤드라인 배수가 줄어듦(AIME '25 291배 → 8.1배, GSM8K 16.3배 → 1.1배, 재등장 100번 기준)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>미세조정이 SLM의 부족을 메운다 (A9)</td>
+<td>조건부</td>
+<td>이후 문헌: 증류된 SLM 에이전트는 긴 궤적에서 진척 정체에 빠짐(arXiv:2610.19439, 증류 처방 후 개선 보고). 좁은 역할 전문화에서는 성공(arXiv:2610.31483, Qwen3-8B가 도구 선택에서 Llama-4-Maverick 앞섬)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>이질적 시스템(&quot;SLM 기본, LLM 선택 호출&quot;)이 자연스럽다 (A6)</td>
+<td>확인됨(방향), 효과 크기는 약함</td>
+<td>StepGate(arXiv:2610.07816): 다중 턴 SLM 단독 48.0% → 혼합 69.0%, 강한 모델 82.0%. EdgeWise, AgentBaton은 비용 절감을 주장하나 정확도 동등은 표본 오차 안(각 README)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>SLM 단독으로 충분한 영역이 존재한다</td>
+<td>확인됨(좁은 과제)</td>
+<td>IFEval(arXiv:2610.00954 SLM 앙상블 97.34%가 gpt-5.4보다 +5.81%p, 토큰 증가 동반), 도구 선택(2610.31483), 스키마 제약 과제(2510.03847 서베이). 이들은 입장의 &quot;대부분 호출&quot; 주장이 아니라 &quot;일부 호출&quot; 주장을 지지</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>SLM이 자신의 한계를 알아 LLM으로 넘길 수 있다 (§6 S6 &quot;router model&quot;)</td>
+<td>반증 있음</td>
+<td>EdgeWise 표 5: SLM 자기 판정 50.56 대 외부 판정 70.79–71.91. 논문 §6에 판정 방법 없음</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>논문 개정 이력: v2 → v3에서 무엇이 바뀌었나</td>
+<td>확인됨</td>
+<td>단어 수준 비교 결과 v2→v3 차이는 4곳뿐. (1) 날짜. (2) &quot;1–3bn 모델이 30bn+ LLM과 수학 문제에서 <strong>구조적 추론으로</strong> 비견&quot;이 &quot;<strong>적절히 프롬프트된 언어 모델이 직접 적용한 LLM에 비견</strong>&quot;으로 바뀜. (3) 참고문헌 [84]의 제목 &quot;…in <strong>small</strong> language models&quot;가 &quot;…in <strong>large</strong> language models&quot;로 정정됨(원 논문은 GPT-3 계열 code-davinci-002 사용). 즉 v1·v2의 SLM 근거 하나가 오인용이었고 v3에서 조용히 고쳐짐. v1→v2는 §1의 &quot;LLM API 시장 56억 달러 대비 투자 570억 달러, 10배 격차&quot; 문장이 &quot;인프라 투자 570억 달러&quot;로 줄었고, 참고문헌이 늘었으며(Minifinetuning, Colliers 등), 부록 B 사례 연구 비율은 v1·v2·v3에서 같음. §3.2 &quot;파라미터·임베딩 활용&quot; 항목은 v2에서 추가</td>
+</tr>
+</tbody>
+</table>
+<h2>판정 근거 상세</h2>
+<p><strong>C1, C3.</strong> <code>03</code> §1–2. 10–30배의 하단 10배는 70B/7B 파라미터 비와 일치하고, 상단 30배는 175B/7B = 25배를 넘어 인용 근거 4건 중 서베이 1건([70])에서는 PDF 텍스트에서 해당 수치를 찾지 못했습니다(나머지 3건은 업계 블로그).</p>
+<p><strong>C2, C4.</strong> 원 출처 대조표(<code>03</code> §2)입니다. 특히 같은 논문 안에서도 모순이 보입니다. B2는 &quot;에이전트 효용 벤치마크로 보면 SLM이 큰 모델을 쉽게 이긴다&quot;고 [23]을 인용하지만 <a href="Hymba">23</a>에는 에이전트 효용 벤치마크가 BFCLv2 하나이고 그 결과는 소형 모델 사이의 비교입니다(큰 모델 비교는 RoleBench). 에이전트 벤치마크 τ-bench 결과를 주는 xLAM-2에서는 8B가 GPT-4o와 Claude 3.5 Sonnet에 졌습니다.</p>
+<p><strong>C5.</strong> 부록 B가 직접 서술하는 한계(복잡한 추론, 대화 맥락 유지, 비정형 오류 해결은 LLM이 낫다)는 사례 연구의 비율이 <strong>쉬운 호출의 비중</strong>임을 뜻하고, 이 쉬운 호출이 질의 수 대비 토큰·비용 비중이 어떤지는 말하지 않습니다(<code>03</code> §3 w). 세 에이전트(MetaGPT, Open Operator, Cradle)의 선택 기준도 없습니다(&quot;popular open-source agents&quot;).</p>
+<p><strong>C6.</strong> <code>../edgewise/</code> <code>03</code> §5: 위임이 필요한 단계 유형이 Write/Edit이고 Read/Search는 근거가 없음. <code>../agent_baton/</code>: 같은 에이전트라도 강→약 인계는 되고 약→강은 안 됨. 즉 호출이 &quot;좁고 반복적&quot;인지는 모델 쪽 속성이 아니라 <strong>궤적 상태</strong>의 속성입니다. 이는 §6 S3(작업 군집)의 군집 단위가 호출 입력 텍스트인 점과 충돌합니다.</p>
+<p><strong>C8, C9, C10.</strong> 이후 문헌 요약입니다. 제목·초록 수준에서 확인했고 본문 표는 보지 못했습니다(<code>04</code> 한계).</p>
+<p><strong>C11.</strong> <code>../edgewise/</code> 04 C15의 단서(TB 한 벤치마크, 단일 설정)를 그대로 받습니다.</p>
+<h2>한계와 안 한 것</h2>
+<ul>
+<li>이후 문헌은 arXiv API 제목·초록 검색(약 12회 질의)과 웹 검색 2회, 웹 페이지 3건으로 찾았고 <strong>체계적 검색이 아닙니다.</strong> 반박 논문 전수는 보지 못했습니다. 이 입장을 직접 인용해 실험으로 반박한 논문은 찾지 못했습니다(초록 수준).</li>
+<li>이후 문헌의 수치는 초록의 값이고 표본 수와 통계는 확인하지 못했습니다(StepGate는 저자가 52과제 규모의 작은 평가임을 명시).</li>
+<li>§1의 시장 수치와 Cloudera 항목, [68]·[36]·[53] 블로그 원문은 확인하지 않았습니다.</li>
+<li>참고문헌 오류: [18] Das 외(LLM 보안·프라이버시 서베이)를 스케일링 법칙의 근거(CA1)로 인용, [84] 저자명에서 &quot;Xuezhi Zhou&quot;는 Denny Zhou 외 논문과 다름. 본문 주장에 영향은 없고 인용 품질 점검으로만 적습니다.</li>
+</ul>
+</section></body></html>

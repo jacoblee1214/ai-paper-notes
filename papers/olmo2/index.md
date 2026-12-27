@@ -2,7 +2,7 @@
 title: "OLMo 2의 파레토 주장과 소핑을 다시 계산해 보기: 산술은 맞지만 공개 13B 설정이 표와 다릅니다"
 date: 2026-12-27
 venue: "COLM 2025"
-venue_note: "OpenReview 공식 노트 2ezugTT9kU(venueid colmweb.org/COLM/2025/Conference, 제목 \"2 OLMo 2 Furious (COLM's Version)\", venue COLM 2025, 2026-12-27 OpenReview 검색 API 확인). 발표 형식(구두·포스터)은 확인하지 못했고 colmweb.org 채택 목록 페이지는 colm.cc로 이전해 확인하지 못했습니다. 분석한 본문은 arXiv v3(더 긴 판)이며 COLM의 짧은 판과 본문이 다릅니다."
+venue_note: "OpenReview 공식 노트 2ezugTT9kU(venueid colmweb.org/COLM/2025/Conference, 제목 \"2 OLMo 2 Furious (COLM's Version)\", venue COLM 2025, 2026-12-27 OpenReview 검색 API 확인). colm.cc 2025 가상 사이트 목록(418편)에서 같은 저자 42명의 채택 항목(\"AnonModel: Pareto-Optimal, Fully Open Language Modeling\", decision Accept)을 확인했으나(2026-12-27), 이 목록이 모든 논문을 Poster로 표기하고 구두 목록 페이지가 비어 있어 발표 형식(구두·포스터)은 확인하지 못했습니다. 분석한 본문은 arXiv v3(더 긴 판)이며 COLM의 짧은 판과 본문이 다릅니다."
 tags: [사전학습, 중간학습, 모델 수프, 학습 안정성, 검증 모드]
 paper: "2 OLMo 2 Furious (arXiv:2501.00656)"
 code: "https://github.com/allenai/OLMo-core"

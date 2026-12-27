@@ -10,7 +10,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트 (게시용, 논문 그림 세 장 포함) |
+| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 세 장 포함) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 주장 C1–C13과 근거 위치, 한계 |
 | `analysis/02_prior_work.md` | 계보, 부록 G의 주장별 원인, Muon 보고서와의 비교, 관련 논문 |
 | `analysis/03_analysis.md` | 표 재계산 V1–V13 |

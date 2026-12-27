@@ -11,7 +11,7 @@ NVIDIA의 입장 논문(arXiv v3, 2026-09-22)이 인용한 SLM 근거 8건을 �
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.pdf` | 통합 리포트(게시용) |
+| `report/report_public.html` | 통합 리포트(게시용) |
 | `analysis/01_paper_analysis.md` | 입장, 논증 구조, 수치 근거 위치, 한계 |
 | `analysis/02_prior_work.md` | 계보, 이후 문헌, 자료 표 |
 | `analysis/03_analysis.md` | 재계산과 원 출처 대조 |
