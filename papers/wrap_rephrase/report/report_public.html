@@ -1,0 +1,1077 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>WRAP 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Rephrasing the Web: A Recipe for Compute and Data-Efficient Language Modeling (arXiv:2401.16380) 분석 리포트</h1>
+<p class="meta">Maini, Seto 외 · ACL 2024 본회의(Anthology 2024.acl-long.757, 2026-12-27 확인) · 분석 판 ACL Anthology 판과 arXiv v1(2024-01-29) · 그림은 Anthology CC BY 4.0 · 공식 코드 없음 · 표 재계산, 그림 벡터에서 읽은 값, 비용 산술(학습·추론·생성·다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;약 3배 빠름&quot;은 2.3–3.5배입니다.</strong> 그림 1b의 곡선을 벡터 경로에서 읽으면 점선(C4-85B 최종 45.75)에 WRAP이 107B 토큰에서 닿아 2.81배이고, RefinedWeb-300B 기준이면 2.4배, 로그 적합으로는 2.9–3.5배입니다. 곡선은 실행 하나이고 토큰 기준이며 생성 비용을 포함하지 않습니다.</li>
+<li><strong>Pile perplexity &quot;50% 이상&quot;은 맞지 않습니다.</strong> 그림 2·1c에서 읽은 평균 감소는 37.5–44.6%(1.6–1.7배)이고 v1 초록은 &quot;10% 이상&quot;이었습니다. ArXiv 3.69배, HackerNews 2.70배이지만 21개 영역 중 5개는 개선이 없고 중앙값은 1.32배입니다.</li>
+<li><strong>제로샷 13과제 평균 +2.04%p</strong>(Half C4 대비, v1 +2.19, Full C4 대비 +1.86)입니다. 문항 SE 0.52이나 개별 과제는 13개 중 3개만 z ≥ 1.96이고 TruthfulQA가 이득의 24–29%, BoolQ는 다수 클래스(62.2%)와 같은 값입니다. RefinedWeb(320B), TinyLlama 대비는 문항 오차 안입니다. 시드 분산은 없고 WRAP만 3회 평균입니다.</li>
+<li><strong>두 판에서 표 1의 8개 과제 값이 다릅니다</strong>(ARC-E 61.2 대 53.2 등, 지표 변경으로 보임). 이득은 +2.0 대 +2.1로 같고 절대 점수만 3점 가까이 다릅니다.</li>
+<li><strong>1.3B에서 총비용은 WRAP이 불리합니다.</strong> 생성 28.3K + 학습 3.6K(10.7K의 1/3) GPU시간이 기준선 10.7K의 2.7–3.0배(논문 수치로는 4.4배)이고, 논문의 &quot;256 GPU일&quot; 서술은 자체 처리량으로 계산한 444 GPU일의 58%입니다. 손익분기는 약 5–14B 매개변수(3배 속도 향상이 유지된다는 가정)입니다. 기준선 C4-85B와 C4-170B는 반복 유효 데이터 식으로 283B와 297B라 이미 포화입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 실험은 이 맥에서 재현하지 않았습니다.</strong> 1.3B·300B 토큰 학습과 Mistral-7B 재작성 생성(85B 토큰)은 GPU와 대용량 데이터가 필요해 워크스테이션 과제로 남겼습니다.</li>
+<li><strong>한 것:</strong> 평균 재계산(62행), 문항 표본 오차(Newcombe), 그림 1b·1c·2의 벡터 읽기, 속도 향상·비용·손익분기 산술, 반복 유효 데이터 식(CPU 1초 안팎, 메모리 13 MB).</li>
+<li><strong>공식 코드가 없습니다.</strong> 그래서 코드 대조는 없고 주장 검증(C1–C15, D1–D11)입니다.</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig1bc.png" alt="정확도 곡선과 Pile 평균 perplexity" /></p>
+<p class="cap">논문 그림 1의 (b)(c) 패널 (왼쪽 평균 제로샷 정확도 곡선, 오른쪽 Pile 평균 perplexity). 출처 Maini 외, ACL 2024(aclanthology.org/2024.acl-long.757), CC BY 4.0.</p>
+<p><img src="figures/paper_fig2.png" alt="영역별 perplexity" /></p>
+<p class="cap">논문 그림 2 (21개 Pile 영역별 perplexity: C4-170B, C4-85B, C4+QA-85B). 출처 Maini 외, ACL 2024, CC BY 4.0.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_speedup.png" alt="그림 1b에서 읽은 곡선" /></p>
+<p class="cap">그림 1b에서 읽은 곡선과 로그 적합(점선), 점선 기준에 WRAP이 닿는 토큰.</p>
+<p><img src="figures/own_table1_diff.png" alt="표 1 차이" /></p>
+<p class="cap">표 1의 차이(Anthology 판)와 문항 표본 오차(짝짓지 않음, 표준 평가셋 크기 가정, 시드 분산 제외).</p>
+<p><img src="figures/own_cost.png" alt="1.3B 총비용" /></p>
+<p class="cap">1.3B 모델의 총 GPU시간: 생성 + 학습/3 (3배 속도 향상 가정), 학습 비용을 논문 서술과 자체 처리량으로 계산한 두 경우.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Rephrasing the Web (WRAP)</h1>
+<p>분석 판은 ACL Anthology 판(ACL 2024 본회의, Volume 1: Long Papers, 14044–14072쪽, <code>2024.acl-long.757</code>, 29쪽)입니다. arXiv에는 v1(2024-01-29, 33쪽)만 있고 v2가 없습니다. 두 판의 표 1·2는 평가 지표가 달라 값이 다르므로(<code>03</code> §2) 인용할 때 판을 적어야 합니다. 쪽 번호와 절 번호는 Anthology 판 기준이고, 두 판이 다르면 &quot;v1&quot;이라고 표시합니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li><strong>문제 설정(§1).</strong> 웹 크롤은 비정형이고 문장이 거칠며, Chinchilla식 스케일링은 모델이 커질수록 데이터와 계산을 같이 늘리라고 요구합니다. 고품질 데이터는 한정되어 있고 4에폭 이상 반복하면 이득이 줄어듭니다(Muennighoff 외 2023). 사전학습 시간도 길어집니다.</li>
+<li><strong>제안의 한 줄(§1, §3).</strong> 이미 있는 지시 튜닝 모델(Mistral-7B-Instruct)로 웹 문서를 문체를 바꿔 다시 쓰고, 원문과 재작성문을 1:1로 섞어 사전학습합니다. 사실을 새로 만들지 않고 문체만 바꾸므로 작은 모델로 되고, 웹의 다양성을 그대로 쓴다는 주장입니다.</li>
+<li><strong>세 질문(§1).</strong> 무엇으로 사전학습할 것인가, 데이터가 적을 때 어떻게 학습할 것인가, 계산을 어떻게 아낄 것인가.</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>재작성 문체</td>
+<td>Easy(유아도 이해), Medium(위키 문체), Hard(난해한 문체), Q/A(대화형 질의응답) 네 가지</td>
+<td>§3.1, 부록 I</td>
+</tr>
+<tr>
+<td>재작성 모델</td>
+<td>동결한 Mistral-7B-Instruct. 비교로 Qwen-1.8B-chat, Vicuna-13B-v1.3, 미세조정한 T5-base</td>
+<td>§3.1, §7 RQ1</td>
+</tr>
+<tr>
+<td>단위</td>
+<td>NLTK로 문장 단위로 잘라 약 300토큰 조각으로 재작성(더 길면 정보 손실) 후 문맥 1024로 이어 붙임</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>후처리</td>
+<td>&quot;Here's a paraphrase...&quot; 같은 머리말을 지우는 규칙 필터, 수동 검사 오류율 0.1% 미만</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>혼합</td>
+<td>실제:합성 = 1:1로 표본(같은 원문을 원형과 재작성형으로 두 번 봄)</td>
+<td>§3.1</td>
+</tr>
+<tr>
+<td>목적</td>
+<td>C4만 최소화(식 1) 대 C4 ∪ 합성 분포 위험 최소화(식 2). 이론은 이것뿐</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>모델</td>
+<td>GPT형 디코더 128M(12층, 768), 350M(24층, 1024), 1.3B(24층, 2048). 1.3B는 300k 스텝 × 배치 100만 토큰 = 300B 토큰</td>
+<td>§3.2</td>
+</tr>
+<tr>
+<td>학습</td>
+<td>Megatron-LM, 최대 학습률 3e-4(1.3B는 2e-4), 최소 1e-5, 코사인, 워밍업 1%, Adam(β 0.9, 0.999), 가중치 감쇠 0.01, 클리핑 1.0</td>
+<td>§3.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;Real Tok.&quot;이라는 비교 단위(§5.2).</strong> 같은 문서를 여러 번 재작성할 수 있으므로 코퍼스 크기가 아니라 원문 웹 토큰 수(고유 지식량)를 비교 축으로 삼습니다. 그래서 &quot;Synthetic+C4 (85B)&quot;는 원문 85B 토큰과 그 재작성 85B 토큰을 합친 170B 토큰 코퍼스를 300B 토큰만큼 학습한 모델입니다.</li>
+</ul>
+<h2>3. 실험과 주장</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사전학습 약 3배 빠름</td>
+<td>그림 1b</td>
+<td>1.3B, 13개 제로샷 평균 정확도 곡선. WRAP-85B가 100B 토큰 근처에서 C4-85B의 300B 값에 도달한다는 화살표</td>
+</tr>
+<tr>
+<td>같은 계산량에서 Pile 21개 영역 평균 perplexity 개선</td>
+<td>§4, 그림 1c, 2</td>
+<td>초록은 &quot;50% 이상&quot;(Anthology), v1 초록은 &quot;10% 이상&quot;. 영역별로 ArXiv, HackerNews 등에서 최대 약 3배</td>
+</tr>
+<tr>
+<td>13개 제로샷 과제 평균 2% 이상</td>
+<td>표 1, 5.2절</td>
+<td>Synthetic+C4(85B) 일반 이해 52.3 대 Half C4 50.2, 전문 지식 44.0 대 42.1(Anthology 판)</td>
+</tr>
+<tr>
+<td>5배 적은 데이터, 3배 적은 계산</td>
+<td>§1, 그림 1c</td>
+<td>350M·18B 풀이 1.3B·C4 전체 170B보다 Pile perplexity 낮다 등</td>
+</tr>
+<tr>
+<td>재작성 모델이 클 필요는 없음</td>
+<td>§7 RQ1, 그림 3</td>
+<td>Qwen-1.8B, Mistral-7B ≈ Vicuna-13B보다 낫고 T5-base는 나쁨. 350M, 30B 토큰</td>
+</tr>
+<tr>
+<td>실제 데이터가 필요</td>
+<td>§7 RQ2, 그림 4, 표 2</td>
+<td>합성만으로는 일부 Pile 영역(Phil, PG-19 등)에서 perplexity가 나빠진다. 제로샷은 합성만도 비슷(Q/A-35B 평균 51.0 대 Q/A+C4 51.1)</td>
+</tr>
+<tr>
+<td>재작성 모델의 지식 유출은 없음</td>
+<td>§7 RQ3, 그림 5</td>
+<td>SimCSE 문장 임베딩 코사인(1000쌍). 재작성 쌍이 무작위 쌍보다 유사</td>
+</tr>
+<tr>
+<td>여러 문체를 섞어도 이득 작음</td>
+<td>부록 G, 표 6, 그림 11, 13</td>
+<td>제로샷은 Q/A 단독이 낫고, 영역마다 최선의 문체를 고르는 오라클이면 Pile perplexity 16% 개선(128M, 3B 토큰, Vicuna 생성분)</td>
+</tr>
+<tr>
+<td>증강(동의어 치환·삭제)보다 낫다</td>
+<td>부록 G.2 RQ5, 그림 12</td>
+<td>350M, 15B 토큰, 풀 1.5B. 증강 모델이 훨씬 나쁨</td>
+</tr>
+<tr>
+<td>비용은 한 번의 투자이고 병렬이다</td>
+<td>§9.1</td>
+<td>생성 3M 토큰/시간/A100, 85B 토큰은 약 25K GPU시간. 1.3B 학습은 256 GPU일 약 6K GPU시간</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계와 서술상의 약점</h2>
+<ul>
+<li><strong>자인한 한계(§9).</strong> 생성 비용이 크고(Qwen-1.8B로 3배, 추측적 디코딩으로 3–5배 더 줄 수 있다는 서술은 측정이 아님), 생성 문서의 다양성은 따지지 않았고, 영어만 다뤘습니다.</li>
+<li><strong>평가가 합성의 이점이 큰 쪽입니다.</strong> 제로샷 과제 대부분이 질문-답 형식이고 재작성 한 문체가 Q/A입니다. 저자도 &quot;평가 문체와 맞아서&quot;라고 설명합니다(§1, §5.2).</li>
+<li><strong>지식은 더하지 않는다고 못 박았습니다(§5.2).</strong> &quot;합성 데이터는 새 지식을 주지 못하고 더 빨리 학습하게 할 뿐&quot;이므로 전문 지식 과제(MMLU 등)의 이득은 작습니다.</li>
+<li><strong>기준선이 C4, RefinedWeb, Pile, TinyLlama뿐입니다.</strong> FineWeb-Edu나 DCLM처럼 분류기로 거른 데이터와는 비교하지 않았습니다(둘 다 2024-06 이후, <code>fineweb/</code>, <code>dclm/</code>).</li>
+<li><strong>공식 코드·재작성 데이터 공개가 논문에 없습니다.</strong> 본문과 부록에 저장소 주소가 없고 gh 검색에서도 찾지 못했습니다.</li>
+</ul>
+<h2>5. 이 폴더가 확인한 것(요약)</h2>
+<p><code>03</code>에서 표를 다시 계산하고 그림의 벡터 도형에서 값을 읽었습니다. 이득의 방향은 유지되지만 &quot;50%&quot;, &quot;약 3배&quot;, &quot;2% 이상&quot;은 읽는 방식에 따라 크기가 달라지고, 비용 비교는 1.3B 규모에서 WRAP이 총 GPU시간으로 불리합니다. 상세는 <code>03</code>, <code>04</code>.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 자료: Rephrasing the Web (WRAP)</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>갈래</th>
+<th>이전 연구(논문 §2의 인용)</th>
+<th>WRAP이 가져온 것과 바꾼 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스케일링</td>
+<td>Chinchilla(Hoffmann 외 2022), 반복 데이터(Muennighoff 외 2023), Xue 외 2023</td>
+<td>고품질 데이터가 모자라고 4에폭 이상 반복하면 이득이 줄어든다는 문제 설정을 그대로 가져옴. 해법을 &quot;더 많은 데이터&quot;가 아니라 &quot;같은 데이터의 다른 문체&quot;로 바꿈</td>
+</tr>
+<tr>
+<td>데이터 선별</td>
+<td>GPT-2(WebText), CCNet, RefinedWeb, Gopher 필터, DoReMi, SemDeDup</td>
+<td>선별·가중이 아니라 변환. 비교는 C4와 RefinedWeb(휴리스틱 필터)까지만 하고 분류기 필터(FineWeb-Edu, DCLM)는 시기상 없음</td>
+</tr>
+<tr>
+<td>합성 데이터(지시 단계)</td>
+<td>지시 역번역(Li 외 2023b), Köksal 외 2023</td>
+<td>사전학습 단계로 옮김</td>
+</tr>
+<tr>
+<td>합성 데이터(사전학습)</td>
+<td>TinyStories(Eldan·Li 2023), Phi 계열(Gunasekar 외 2023, Li 외 2023c)</td>
+<td>교과서를 처음부터 생성하면 큰 모델(GPT-3.5)과 주제 선택 편향이 필요하다는 점을 비판하고, 웹 문서를 재작성해 &quot;지식은 웹에서, 문체는 LLM에서&quot;로 분리</td>
+</tr>
+<tr>
+<td>모델 붕괴</td>
+<td>Shumailov 외 2023, Alemohammad 외 2023</td>
+<td>원문을 1:1로 항상 섞어 붕괴를 피하는 설계. 이후 연구가 누적 혼합이 붕괴를 막음을 보임(Gerstgrasser 외, arXiv:2404.01413, 초록 수준)</td>
+</tr>
+<tr>
+<td>증강</td>
+<td>NL-Augmenter(동의어 치환, 임의 삭제), 이미지 쪽 합성 증강</td>
+<td>부록 G.2에서 단순 증강보다 낫다고 대조</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>구성 요소별 출처.</strong> (i) 재작성 프롬프트: Vicuna식 시스템 문구 + &quot;paraphrase&quot; 지시(부록 I). (ii) 평가 도구: lm-evaluation-harness 커밋 89618bf8, 배치 32. (iii) 학습: Megatron-LM, GPT-2 계열 구조. (iv) 영역별 평가: The Pile의 21개 영역 앞 10,000개 문서(부록 A.2).</li>
+<li><strong>새로 한 것은 재작성 한 가지 조작과 그 평가입니다.</strong> 식 1–2는 혼합 분포 위험 최소화라는 정의 수준이고 이론적 보장은 없습니다.</li>
+</ul>
+<h2>2. 가까운 대안과 이후 연구</h2>
+<p>공식 판본의 초록이나 목록 수준에서 확인한 것입니다. 본문은 읽지 않았으므로 수치를 인용하지 않습니다(<code>04</code> C 항목에서 &quot;초록 수준&quot;으로 표시).</p>
+<table>
+<thead>
+<tr>
+<th>연구</th>
+<th>arXiv</th>
+<th>관계</th>
+<th>확인 수준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nemotron-CC (Su 외)</td>
+<td>2412.02595</td>
+<td>분류기 앙상블 + 재작성(WRAP식 포함)으로 장기 학습용 데이터를 만듦. 이 저장소 226번</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Recycling the Web (REWIRE)</td>
+<td>2506.04689</td>
+<td>필터에서 버려진 저품질 문서를 안내형 재작성으로 살림. DCLM 벤치마크 1B·3B·7B에서 원문 + 재작성 혼합이 이득</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>BeyondWeb</td>
+<td>2508.10975</td>
+<td>합성 데이터 생성 틀. Cosmopedia, Nemotron-Synth 대비 이득과 &quot;웹 데이터보다 최대 7.7배 빠름&quot;을 보고</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>Demystifying Synthetic Data in LLM Pre-training</td>
+<td>2510.01631</td>
+<td>1,000개 넘는 모델(10만 GPU시간 이상)로 재작성 데이터를 체계적으로 비교. 재작성 단독은 자연 웹 텍스트보다 빠르지 않고, 재작성 1/3 + 자연 2/3 혼합이 큰 데이터 예산에서 5–10배 빠르며 좋은 비율은 약 30%</td>
+<td>초록 수준</td>
+</tr>
+<tr>
+<td>RePro</td>
+<td>2510.10681</td>
+<td>재활용(재작성) 모델을 학습해 충실도를 높이는 후속</td>
+<td>제목만 확인</td>
+</tr>
+<tr>
+<td>Is Model Collapse Inevitable?</td>
+<td>2404.01413</td>
+<td>실제 데이터에 합성 데이터를 누적하면 붕괴를 피함</td>
+<td>초록 수준</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>WRAP과 가장 직접 겹치는 것은 Demystifying입니다.</strong> WRAP의 1:1 혼합이 최적 비율인지, 재작성 단독이 왜 Pile에서 나빠지는지가 그쪽 질문입니다(<code>04</code> C5, C6).</li>
+</ul>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../fineweb/</code></td>
+<td>같은 시기 &quot;웹 데이터 개선&quot; 대조군. FineWeb-Edu는 교육성 분류기 필터이고 WRAP은 변환. FineWeb의 필터·중복 제거 절제 이득이 시드 잡음 폭(점수 SD 0.24, 체크포인트 흔들림 0.23)에 가깝다는 결과가 있어, WRAP의 13과제 +2.0도 같은 잣대로 본 <code>03</code> §2와 짝을 이룸</td>
+</tr>
+<tr>
+<td><code>../dclm/</code></td>
+<td>모델 기반 필터(fastText)로 데이터만 바꿔 겨루는 틀. WRAP의 기준선에 없는 비교 대상. 저자 소속에 Apple이 겹침(DCLM, WRAP 모두). DCLM 쪽의 &quot;BoolQ 기준선 62(다수 클래스)가 중심화를 증폭&quot; 문제가 WRAP의 BoolQ 값에도 나타남(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td><code>../dedup/</code></td>
+<td>WRAP은 같은 문서를 원형과 재작성형으로 두 번 보게 하는 의도적 의미 중복이다. dedup은 중복이 암기를 키우고 제거가 암기를 줄인다고 보였으므로 WRAP의 암기·메모리제이션 측정 부재(<code>04</code> C9)가 이어짐</td>
+</tr>
+<tr>
+<td><code>../data_constrained/</code></td>
+<td>반복 유효 데이터 식 D′ = U + U·R*·(1 − e^{−R/R*}). 이 식으로 WRAP의 기준선 C4-85B(3.5에폭)과 C4-170B(1.76에폭)의 유효 데이터가 283B와 297B로 거의 같음을 보임(<code>03</code> §6). 그림 1b에서 두 기준선이 거의 같은 곡선인 것과 맞음</td>
+</tr>
+<tr>
+<td><code>../doremi/</code></td>
+<td>도메인 가중 조정과 WRAP의 문체 혼합은 모두 &quot;같은 데이터의 효율&quot; 갈래. WRAP 부록 G의 문체 오라클(16%)은 DoReMi의 도메인 가중 관점과 이어짐</td>
+</tr>
+<tr>
+<td><code>../chinchilla/</code></td>
+<td>WRAP의 문제 설정 출발점. 스케일링 곡선의 재적합은 하지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>확인일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2401.16380 v1(2024-01-29). ACL 2024 본회의 <code>2024.acl-long.757</code>, DOI 10.18653/v1/2024.acl-long.757, 14044–14072쪽, Bangkok</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>arXiv 라이선스</td>
+<td><code>nonexclusive-distrib/1.0</code>(abs 페이지). 그림은 이쪽에서 자르지 않음</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>Anthology 라이선스</td>
+<td>CC BY 4.0(사이트 바닥글: 2016년 이후 자료). PDF에는 &quot;©2024 Association for Computational Linguistics&quot; 표기만 있고 Apple 저작권 고지 없음</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음(논문에 주소 없음, <code>gh search repos</code> 두 번 0건). 재작성 코퍼스와 체크포인트 공개도 확인하지 못함</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>저자 소속</td>
+<td>Maini(CMU, Apple 인턴 중 수행), Seto·Bai·Grangier·Zhang·Jaitly(Apple)</td>
+<td>논문 1쪽</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 표 재계산: Rephrasing the Web (WRAP)</h1>
+<p>검증 모드입니다. 계산은 <code>analysis/wrap_checks.py</code>(표 재계산, 표본 오차, 속도 향상, 비용 산술, 반복 유효 데이터), <code>analysis/read_figs.py</code>(그림 1b·1c·2의 벡터 도형에서 값 읽기), <code>analysis/plot_figs.py</code>(그래프)이고 결과는 <code>wrap_checks_results.json</code>, <code>fig_reads.json</code>에 있습니다. 모두 닫힌 식과 산술이며 표본 추출, 학습, 추론, 다운로드는 없습니다(CPU 1초 안팎, 최대 메모리 13 MB).</p>
+<p><strong>공통 가정.</strong> (a) 평가 문항 수는 논문에 없어 lm-evaluation-harness 표준 분할의 알려진 크기를 썼습니다(ARC-E 2,376, ARC-C 1,172, BoolQ 3,270, Winogrande 1,267, PIQA 1,838, HellaSwag 10,042, TruthfulQA 817, OBQA 500, LogiQA-2 1,572, SciQ 1,000, PubMedQA 500, MathQA 2,985, MMLU 14,042). (b) 짝 자료가 없어 두 모델의 차이는 독립 이항 근사(Newcombe 구간, 델타 방법의 SE)입니다. 짝을 지으면 SE가 줄어 이쪽이 보수적이지만, <strong>학습 시드 분산은 어느 쪽에도 들어 있지 않습니다</strong>. (c) TruthfulQA는 mc2 같은 연속 지표일 수 있어 이항 근사가 거칩니다. (d) 그림에서 읽은 값은 벡터 경로라 읽기 오차는 0.01 단위입니다.</p>
+<h2>1. 판의 차이: 같은 모델의 표가 두 가지입니다</h2>
+<p>arXiv v1의 표 1·2와 Anthology 판의 표 1은 같은 학습 실행에 대한 제로샷 점수인데 일부 과제의 값이 크게 다릅니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>v1 Half C4</th>
+<th>Anthology Half C4</th>
+<th>v1 Synthetic+C4</th>
+<th>Anthology Synthetic+C4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ARC-E</td>
+<td>61.2</td>
+<td>53.2</td>
+<td>64.1</td>
+<td>57.4</td>
+</tr>
+<tr>
+<td>HellaSwag</td>
+<td>46.5</td>
+<td>61.0</td>
+<td>46.2</td>
+<td>60.8</td>
+</tr>
+<tr>
+<td>OBQA</td>
+<td>22.4</td>
+<td>34.2</td>
+<td>24.1</td>
+<td>35.3</td>
+</tr>
+<tr>
+<td>PIQA</td>
+<td>74.9</td>
+<td>76.0</td>
+<td>75.4</td>
+<td>76.0</td>
+</tr>
+<tr>
+<td>SciQ</td>
+<td>84.5</td>
+<td>76.8</td>
+<td>87.6</td>
+<td>79.0</td>
+</tr>
+<tr>
+<td>BoolQ, Winogrande, TruthfulQA, PubMedQA, MMLU</td>
+<td>같음</td>
+<td>같음</td>
+<td>같음</td>
+<td>같음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>다섯 과제는 두 판에서 값이 같고, 나머지 여덟 과제가 바뀌었습니다. 논문에 이유가 없지만 ARC-E, HellaSwag, OBQA 같은 과제는 lm-evaluation-harness에서 <code>acc</code>와 <code>acc_norm</code>의 차이가 크므로(우리 추정, 확인하지 않음) 지표를 바꾼 것으로 보입니다. <strong>어느 판이 어느 지표인지 논문에 적혀 있지 않습니다.</strong></li>
+<li>평균 수준이 3점 가까이 달라집니다(일반 이해 평균 Half C4가 v1 47.4, Anthology 50.2). 그러나 <strong>이득은 판에 관계없이 비슷합니다</strong>: 13과제 평균 Synthetic+C4 − Half C4가 v1 +2.19, Anthology +2.04, Full C4 대비 +2.10, +1.86(<code>wrap_checks_results.json</code> <code>table1_compare</code>).</li>
+<li>인용 규칙: 절대 점수는 판과 지표를 함께 적고, 이득만 인용한다면 &quot;지표 선택에 민감하지 않다&quot;를 근거로 쓸 수 있습니다.</li>
+</ul>
+<h2>2. 표 재계산과 통계</h2>
+<h3>2.1 평균 재계산</h3>
+<p>표 1, 2, 4, 5, 6, 7과 v1 표 1·2의 평균 열 62행(과제 값의 단순 평균 대 인쇄된 Avg. 표 5·6의 Med+C4, QA+C4 행은 표 2와 같은 값이라 한 번만 셈)을 다시 계산했습니다. 61행이 최대 0.06점 차이로 맞고 하나가 맞지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>인쇄</th>
+<th>재계산</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 4 오른쪽, Med+C4-18B</td>
+<td>ARC-C 6.1, Avg 38.4</td>
+<td>34.42</td>
+<td>ARC-C가 4지선다 무작위(25%) 아래인 6.1은 26.1의 오타로 보인다. 26.1이면 평균 38.42로 인쇄값과 일치</td>
+</tr>
+</tbody>
+</table>
+<p>본문과 표의 불일치는 둘입니다. 5.2절 &quot;Synthetic+C4에서 TruthfulQA가 4% 감소해 40.5%&quot;는 표 1의 44.0 → 40.6(3.4점 감소)과 다르고, 같은 쪽의 &quot;RefinedWeb(320B)가 (160B)보다 0.6%만 높다&quot;는 전문 지식 평균(43.8 대 43.2)에서만 맞고 일반 이해 평균은 51.0 대 51.2로 오히려 낮습니다.</p>
+<h3>2.2 &quot;13개 과제 평균 2% 이상&quot; (초록)</h3>
+<p>일반 이해 8과제와 전문 지식 5과제를 단순 평균해 13과제 평균을 냈습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교 (Synthetic+C4(85B) − 기준선)</th>
+<th>판</th>
+<th>13과제 평균 차이</th>
+<th>문항 SE</th>
+<th>z</th>
+<th>12과제 평균 차이(TruthfulQA 제외)</th>
+<th>개선 과제 / 악화 과제</th>
+<th>z ≥ 1.96인 과제</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Half C4 (85B)</td>
+<td>Anthology</td>
+<td>+2.04</td>
+<td>0.52</td>
+<td>3.9</td>
+<td>+1.67</td>
+<td>11 / 1</td>
+<td>3 (ARC-E, BoolQ, TruthfulQA)</td>
+</tr>
+<tr>
+<td>Full C4 (170B)</td>
+<td>Anthology</td>
+<td>+1.86</td>
+<td>0.52</td>
+<td>3.6</td>
+<td>+1.43</td>
+<td>8 / 5</td>
+<td>2 (BoolQ, TruthfulQA)</td>
+</tr>
+<tr>
+<td>RefinedWeb (320B)</td>
+<td>Anthology</td>
+<td>+0.91</td>
+<td>0.52</td>
+<td>1.8</td>
+<td>+0.60</td>
+<td>9 / 4</td>
+<td>1</td>
+</tr>
+<tr>
+<td>TinyLlama (1T)</td>
+<td>Anthology</td>
+<td>+0.81</td>
+<td>0.52</td>
+<td>1.6</td>
+<td>+0.63</td>
+<td>8 / 5</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Half C4 (85B)</td>
+<td>v1</td>
+<td>+2.19</td>
+<td>0.50</td>
+<td>4.4</td>
+<td>+1.83</td>
+<td>12 / 1</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Full C4 (170B)</td>
+<td>v1</td>
+<td>+2.10</td>
+<td>0.50</td>
+<td>4.2</td>
+<td>+1.68</td>
+<td>9 / 4</td>
+<td>2</td>
+</tr>
+<tr>
+<td>RefinedWeb (320B)</td>
+<td>v1</td>
+<td>+1.65</td>
+<td>0.50</td>
+<td>3.3</td>
+<td>+1.41</td>
+<td>11 / 2</td>
+<td>1</td>
+</tr>
+<tr>
+<td>TinyLlama (1T)</td>
+<td>v1</td>
+<td>+1.21</td>
+<td>0.50</td>
+<td>2.4</td>
+<td>+1.06</td>
+<td>8 / 5</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;2% 이상&quot;은 같은 계산량(300B 토큰)의 C4 기준선에서 성립하지만 여유가 작습니다.</strong> Half C4 대비 +2.04(Anthology)와 +2.19(v1)는 &quot;2% 이상&quot;에 맞고, Full C4 대비 Anthology는 +1.86으로 2에 못 미칩니다. 점수는 정확도 점(%p)이고 상대 비율이 아닙니다.</li>
+<li><strong>13과제 평균은 문항 오차 기준으로 유의하지만 개별 과제는 대부분 아닙니다.</strong> Half C4 대비 13개 중 3개만 z ≥ 1.96입니다. 평균의 z는 3.9인데 과제 간 독립을 가정한 것이고, 같은 모델이 모든 과제에서 평가되므로 실제는 상관이 있어 이보다 약합니다.</li>
+<li><strong>TruthfulQA가 총이득의 24–29%입니다</strong>(+6.5, +7.1점). 저자도 재작성이 오개념을 고쳐서라고 설명합니다(§5.2). 이 과제를 빼면 12과제 평균은 +1.67(Half C4), +1.43(Full C4)입니다.</li>
+<li><strong>BoolQ는 Full C4의 낮은 점수(54.2)가 이득 8.0점을 만듭니다.</strong> BoolQ 검증셋의 다수 클래스(yes) 비율은 약 62.2%(알려진 값, 가정)이고 Synthetic+C4의 62.2는 그 값과 같습니다. 기준선 C4-170B의 54.2는 다수 클래스 아래이고 Half C4 59.1, RefinedWeb 60.7–61.1입니다. BoolQ 차이는 &quot;다수 클래스 이상으로 올라갔다&quot;는 뜻이고 독해 능력의 증거가 아닙니다.</li>
+<li><strong>MMLU와 PubMedQA는 무작위·다수 클래스 근처입니다.</strong> MMLU는 모든 행이 23.9–26.1(4지선다 무작위 25%, SE 0.4)이고, PubMedQA는 56–62(500문항, SE 2.2점, 다수 클래스 약 55.2%)이며 Med+C4-35B만 46.2로 다수 클래스 아래라서 표 2·5·6의 PubMedQA 열(46.2 → 62.2, 16점)은 실질 변화라기보다 다수 클래스 예측 여부에 의한 흔들림으로 보입니다. 전문 지식 평균(+1.9)에서 이 열이 +4.3 기여합니다.</li>
+<li><strong>더 강한 기준선과의 차이는 문항 오차 안입니다.</strong> RefinedWeb(320B) 대비 +0.91(z 1.8), TinyLlama(1T) 대비 +0.81(z 1.6, Anthology). 이 기준선들은 WRAP과 달리 토큰·문서가 더 많은 단일 실행입니다.</li>
+<li><strong>합성만(Synthetic 85B)과 혼합(Synthetic+C4)의 차이는 −0.32점(z −0.6)입니다.</strong> 제로샷에서는 실제 데이터를 섞는 이득이 없습니다. 실제 데이터의 몫은 Pile perplexity입니다(§4).</li>
+</ul>
+<p><img src="../report/figures/own_table1_diff.png" alt="표 1 차이와 문항 오차" /></p>
+<h3>2.3 시드와 단일 실행</h3>
+<ul>
+<li>표 1의 WRAP 행은 &quot;3회 실행 평균&quot;(표 1 캡션)이라고만 있고 <strong>표준편차, 시드별 값, 기준선도 3회인지</strong>가 없습니다. 기준선은 단일 실행으로 보이므로 WRAP 평균만 분산이 줄어 있습니다.</li>
+<li>표 2, 4, 5, 6의 소규모 절제(350M, 1.3B 150B 토큰)에는 반복 수 표기가 없습니다. 표 7은 &quot;WRAP 평가는 단일 시드(1234)&quot;라고 명시합니다.</li>
+<li>그림 1b에서 읽은 곡선의 잡음은 로그 적합 잔차 RMS가 WRAP 0.17, C4-85B 0.25, C4-170B 0.33, RW-300B 0.16점입니다(§3). 체크포인트 하나의 흔들림이 0.2–0.3점인데, 제로샷 13과제 평균에서 RefinedWeb(320B)나 TinyLlama와의 차이 0.8–0.9점은 이 흔들림의 3–4배 수준일 뿐입니다. 더구나 이 값은 시드 간 분산이 아니라 한 실행 안의 체크포인트 흔들림이라 시드 분산의 하한으로만 쓸 수 있습니다.</li>
+</ul>
+<h3>2.4 소규모 절제(350M)</h3>
+<p>표 4의 350M, 75B 토큰: QA+C4-18B가 C4-18B보다 일반 이해 평균 +2.0(46.7 대 44.7), 전문 지식 +2.0(39.5 대 37.5)이고 풀을 4배로 키운 C4-75B(44.8, 36.5)보다 높습니다. 같은 방향이지만 단일 실행으로 보이며 표 4 오른쪽에 오타가 있습니다(§2.1).</p>
+<h3>2.5 퓨샷(표 7, 부록 H)</h3>
+<p>6과제 평균에 대해 6개 과제의 문항 SE(ARC 1,172, HellaSwag 10,042, MMLU 14,042, TruthfulQA 817, Winogrande 1,267, GSM8K 1,319)로 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>6과제 평균 차이</th>
+<th>SE</th>
+<th>z</th>
+<th>과제별 z (ARC, HellaSwag, MMLU, TruthfulQA, Wino, GSM8K)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QA+C4-85B(300K) − C4</td>
+<td>+1.75</td>
+<td>0.63</td>
+<td>2.8</td>
+<td>2.4, −1.8, −2.3, 3.0, 0.8, −1.6</td>
+</tr>
+<tr>
+<td>QA+C4-85B(300K) − Falcon-RW</td>
+<td>+0.12</td>
+<td>0.63</td>
+<td>0.2</td>
+<td>0.7, −4.0, 0.4, 1.9, −1.3, −0.4</td>
+</tr>
+<tr>
+<td>QA+C4-100B(350K) − Falcon-RW</td>
+<td>+0.42</td>
+<td>0.63</td>
+<td>0.7</td>
+<td>0.2, −4.5, 2.9, 1.9, −0.4, −0.8</td>
+</tr>
+<tr>
+<td>QA+C4-85B(300K) − TinyLlama</td>
+<td>+0.80</td>
+<td>0.63</td>
+<td>1.3</td>
+<td>1.3, 0.9, −1.0, 1.4, −0.1, −2.7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>부록 H의 &quot;Falcon-1.3B보다 낫다&quot;는 6과제 평균 +0.12, +0.42로 문항 오차 안이고, HellaSwag는 Falcon-RW보다 낮습니다(−2.7점, z −4.0). 표 7의 &quot;C4&quot; 행이 Half인지 Full인지는 적혀 있지 않습니다.</li>
+<li>GSM8K는 0.3–1.4%(무작위 수준)라 평균 비교에 의미가 없습니다.</li>
+</ul>
+<h2>3. 그림 1b: &quot;약 3배 빠름&quot;</h2>
+<p>그림 1b의 곡선 4개(WRAP-85B, C4-85B, C4-170B, RW-300B)를 PDF 벡터 경로에서 17개 체크포인트씩(10, 50, 70, 80, 100, ..., 300B 토큰) 읽었습니다. 그림의 점선(45.75)은 C4-85B의 마지막 점과 같은 높이입니다(점선 y와 마지막 꼭짓점이 모두 112.36pt). 화살표는 WRAP이 약 100B 토큰에서 이 선에 닿는다는 뜻입니다.</p>
+<table>
+<thead>
+<tr>
+<th>기준(WRAP이 도달해야 하는 값)</th>
+<th>값</th>
+<th>WRAP이 처음 닿는 토큰(B, 선형 보간)</th>
+<th>배수(300B 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4-85B 마지막 점</td>
+<td>45.75</td>
+<td>106.8</td>
+<td>2.81</td>
+</tr>
+<tr>
+<td>C4-85B 최고 점(270B)</td>
+<td>46.04</td>
+<td>120.0</td>
+<td>2.50</td>
+</tr>
+<tr>
+<td>C4-85B 마지막 3점 평균</td>
+<td>45.90</td>
+<td>113.5</td>
+<td>2.64</td>
+</tr>
+<tr>
+<td>C4-170B 마지막 점</td>
+<td>45.84</td>
+<td>110.9</td>
+<td>2.70</td>
+</tr>
+<tr>
+<td>C4-170B 마지막 3점 평균</td>
+<td>45.59</td>
+<td>95.6</td>
+<td>3.14</td>
+</tr>
+<tr>
+<td>RW-300B 마지막 점</td>
+<td>46.29</td>
+<td>126.1</td>
+<td>2.38</td>
+</tr>
+<tr>
+<td>RW-300B 최고 점(250B)</td>
+<td>46.47</td>
+<td>132.2</td>
+<td>2.27</td>
+</tr>
+<tr>
+<td>로그 적합 곡선, 대 C4-85B</td>
+<td>45.90</td>
+<td>104.8</td>
+<td>2.86</td>
+</tr>
+<tr>
+<td>로그 적합 곡선, 대 C4-170B</td>
+<td>45.50</td>
+<td>85.1</td>
+<td>3.53</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>&quot;약 3배&quot;는 기준 선택에 따라 2.3–3.5배입니다.</strong> 직접 읽은 점은 2.3–2.8배(마지막 3점 평균을 쓴 한 경우만 3.1배)이고 그림의 점선(C4-85B 최종값)은 2.8배입니다. 가장 강한 기준선(RefinedWeb 300B)에 대해서는 2.3–2.4배입니다.</li>
+<li><strong>곡선은 실행 하나씩입니다.</strong> C4 곡선은 체크포인트마다 최대 약 1.2점 오르내립니다(C4-170B 170B 45.42 → 180B 44.25 → 200B 45.29).</li>
+<li><strong>속도는 학습 토큰 기준이고 생성 비용을 포함하지 않습니다.</strong> 총비용 기준은 §5.</li>
+<li><strong>WRAP-85B와 C4-170B는 총 코퍼스 크기가 같습니다</strong>(150B 실제 + 150B 합성을 170B 코퍼스에서 1.76에폭, 대 C4-170B 1.76에폭). 에폭 수와 총 토큰이 같은 가장 깨끗한 비교는 WRAP-85B 대 C4-170B이고 이때 최종 차이는 47.93 − 45.84 = +2.09점입니다.</li>
+<li>300B 토큰에서 WRAP은 47.93으로 모든 기준선(45.75–46.29)보다 1.6–2.2점 위이고 이는 읽은 곡선 잡음(0.16–0.33) 폭의 5배 이상입니다.</li>
+</ul>
+<p><img src="../report/figures/own_speedup.png" alt="그림 1b에서 읽은 곡선" /></p>
+<h2>4. Pile perplexity: &quot;50% 이상&quot; (Anthology 초록)</h2>
+<p>그림 2의 막대 66개(영역 22 × 3)와 그림 1c의 막대 7개를 벡터 도형에서 읽었습니다.</p>
+<table>
+<thead>
+<tr>
+<th>평균</th>
+<th>C4-170B</th>
+<th>C4-85B</th>
+<th>C4+QA-85B</th>
+<th>QA 대 C4-170B</th>
+<th>QA 대 C4-85B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 2 &quot;Average&quot; 막대</td>
+<td>19.75</td>
+<td>21.20</td>
+<td>11.79</td>
+<td>−40.3% (1.68배)</td>
+<td>−44.4%</td>
+</tr>
+<tr>
+<td>21영역 비가중 평균(우리 계산)</td>
+<td>22.67</td>
+<td>23.88</td>
+<td>14.18</td>
+<td>−37.5% (1.60배)</td>
+<td>−40.6%</td>
+</tr>
+<tr>
+<td>표 3 &quot;Our Ratio&quot; 가중 평균(우리 계산)</td>
+<td>20.10</td>
+<td>21.58</td>
+<td>11.95</td>
+<td>−40.5%</td>
+<td>−44.6%</td>
+</tr>
+<tr>
+<td>그림 1c 막대(1.3B, 풀 170B 대 85B WRAP)</td>
+<td>22.51</td>
+<td>23.78</td>
+<td>13.91</td>
+<td>−38.2%</td>
+<td>−41.5%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>어느 평균으로도 50%가 아닙니다.</strong> 그림 2의 영역 평균 perplexity 감소는 C4-170B 대비 37.5–40.5%, C4-85B 대비 40.6–44.6%입니다(1.6–1.7배). 같은 논문의 v1 초록은 &quot;10% 이상&quot;이었고 Anthology 초록은 &quot;50% 이상&quot;으로 바뀌었습니다. 본문(§4, §1)의 &quot;50%&quot;는 v1에도 있습니다. 읽은 값 기준으로는 &quot;약 40%&quot;가 맞습니다.</li>
+<li><strong>그림 2의 &quot;Average&quot;는 가중 평균이고 그림 1c는 비가중 평균에 가깝습니다.</strong> 그림 2 Average(19.75, 11.79)는 표 3 가중 평균(20.10, 11.95)과 2% 안으로 맞고, 그림 1c의 C4-170B 22.51과 WRAP 13.91은 비가중 평균 22.67과 14.18에 맞습니다. 두 그림의 캡션 모두 가중 평균이라고 쓰므로 같은 모델의 평균 perplexity가 그림마다 19.75 대 22.51입니다.</li>
+<li><strong>영역별로는 일부에서만 큽니다.</strong> C4-170B 대 WRAP 비: ArXiv 3.69, HackerNews 2.70, Github 2.65, StackExchange 2.52, Enron 2.03, YouTube 1.90, PG-19 1.88. <strong>개선이 없는 영역이 5개입니다</strong>: Phil 0.86(악화), PubMed-A 0.98, NIH 0.98, USPTO 0.99, OpenSubs 0.99. 21개 영역 비의 중앙값은 1.32입니다. &quot;가장 큰 영역의 약 3배&quot;는 맞습니다(ArXiv 3.69, HackerNews 2.70).</li>
+<li><strong>표 3의 가중치는 합이 100이 아닙니다.</strong> &quot;Our Ratio&quot; 합은 EuroParl 포함 22행에서 98.3, 그림 2의 21개 영역에서 97.2입니다. 본문 부록 A.2는 &quot;20개 부분집합(Europarl 제외)&quot;이라고 쓰고 이름은 21개를 나열합니다. 가중치 출처인 첫 10,000개 문서의 토큰 비율이며 Pile 공식 비율과 일부 영역(Wikipedia 3.4 대 1.5, PubMed Abstracts 0.7 대 3.1)이 다릅니다.</li>
+<li><strong>&quot;학습 속도 15배&quot;(§4)는 확인할 수 없습니다.</strong> 첫 체크포인트(10B 토큰)의 평균 perplexity가 C4의 15번째 체크포인트(150B)보다 낮다는 서술이지만 perplexity 곡선 그림이 없습니다. 같은 서술이 가리키는 제로샷 곡선(그림 1b)에서는 10B 토큰에서 WRAP 40.94, C4-85B 41.14로 차이가 없습니다.</li>
+<li>평가는 Pile 영역이라 C4와 같은 분포가 아닙니다. 논문도 합성+C4 학습의 C4 검증 perplexity가 1 미만 증가한다고 적었으나 값은 제시하지 않았습니다. 식 3의 perplexity는 평균 손실이 20 nats를 넘으면 잘라 내는 상한이 있는데 이 연구의 값(10–70)에서는 닿지 않습니다.</li>
+<li><strong>&quot;5배 적은 데이터&quot;는 퍼플렉시티에서 맞습니다.</strong> 그림 1c에서 WRAP 1.3B·풀 35B(1.3B, 150B 토큰)는 15.21로 C4 1.3B·풀 170B(300B 토큰) 22.51보다 낮고 170/35 = 4.86배입니다. &quot;350M 모델이 풀의 15%로 1.3B를 이긴다&quot;는 서술은 풀 18B(그림 1c의 WRAP 350M 19.61 대 22.51)로 맞으나 18/170은 10.6%이고 15%가 되는 풀은 25.5B로 그림에 없습니다.</li>
+</ul>
+<p>그림 2의 영역별 읽은 값은 <code>fig_reads.json</code>의 <code>fig2_ppl</code>에 있습니다.</p>
+<h2>5. 비용 산술 (9.1절)</h2>
+<p>논문의 수치로 비용을 다시 계산했습니다(A100 GPU시간).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문 서술</th>
+<th>우리 계산</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>생성 처리량</td>
+<td>3M 토큰/시간/A100 (Mistral-7B, vLLM)</td>
+<td>입력</td>
+<td>833 토큰/초라 MFU 3.9%(7.24B 매개변수 가정)</td>
+</tr>
+<tr>
+<td>85B 토큰 생성</td>
+<td>약 25K GPU시간</td>
+<td>28.3K GPU시간(85e9/3e6)</td>
+<td>서술이 12% 낮음</td>
+</tr>
+<tr>
+<td>1.3B 300B 토큰 학습</td>
+<td>64 A100, 0.5M 토큰/초, &quot;256 GPU일, 약 6K GPU시간&quot;</td>
+<td>300e9/0.5e6 = 6.0e5초 = 6.94일 × 64 = 444 GPU일 = 10.7K GPU시간</td>
+<td><strong>논문 서술(6.1K)은 자체 처리량으로 계산한 값의 58%.</strong> 256 GPU일은 처리량 약 0.87M 토큰/초에 해당</td>
+</tr>
+<tr>
+<td>13B 모델 학습</td>
+<td>약 30K GPU시간</td>
+<td>6ND/(MFU·312 TFLOPs): MFU 0.4 → 52K, 0.5 → 42K</td>
+<td>30K는 A100 MFU 0.69를 내포함(우리 계산). 1.3B 실측 MFU는 0.195</td>
+</tr>
+</tbody>
+</table>
+<p><strong>1.3B 총비용(WRAP = 생성 + 학습/3, 3배 속도 향상이 유지된다는 가정).</strong></p>
+<table>
+<thead>
+<tr>
+<th>시나리오</th>
+<th>WRAP 총 GPU시간</th>
+<th>기준선(학습 6.1K / 10.7K)</th>
+<th>WRAP / 기준선</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>생성 25K(논문), 학습 6.1K(논문)</td>
+<td>27.0K</td>
+<td>6.1K</td>
+<td>4.4</td>
+</tr>
+<tr>
+<td>생성 28.3K(우리), 학습 10.7K(우리)</td>
+<td>31.9K</td>
+<td>10.7K</td>
+<td>3.0</td>
+</tr>
+<tr>
+<td>생성 25K, 학습 10.7K</td>
+<td>28.6K</td>
+<td>10.7K</td>
+<td>2.7</td>
+</tr>
+<tr>
+<td>Qwen-1.8B(생성 1/3), 학습 6.1K</td>
+<td>10.4K</td>
+<td>6.1K</td>
+<td>1.7</td>
+</tr>
+<tr>
+<td>Qwen-1.8B(생성 1/3), 학습 10.7K</td>
+<td>11.9K</td>
+<td>10.7K</td>
+<td>1.1</td>
+</tr>
+<tr>
+<td>Qwen + 추측적 디코딩 추가 4배(생성 1/12), 학습 6.1K</td>
+<td>4.1K</td>
+<td>6.1K</td>
+<td>0.67</td>
+</tr>
+<tr>
+<td>같은 가정, 학습 10.7K</td>
+<td>5.6K</td>
+<td>10.7K</td>
+<td>0.53</td>
+</tr>
+</tbody>
+</table>
+<p><img src="../report/figures/own_cost.png" alt="1.3B 총비용" /></p>
+<ul>
+<li><strong>1.3B에서 Mistral-7B로 재작성하면 WRAP이 총비용으로 2.7–4.9배 비쌉니다.</strong> 논문의 결론(&quot;1.3B에서도 비용을 개선할 수 있다&quot;)은 Qwen-1.8B의 3배, 추측적 디코딩의 3–5배 추가 개선을 곱해야 나옵니다. 그 두 항은 이 논문의 측정이 아닙니다. Qwen 3배는 &quot;예비 결과&quot;인 그림 3(350M, 30B 토큰)에 기대고, 추측적 디코딩은 다른 논문의 가속률입니다.</li>
+<li><strong>손익분기 모델 크기.</strong> 재작성 비용을 모델 크기와 무관하다고 보고 학습이 s배 빨라질 때 T_학습·(1 − 1/s) ≥ 생성 비용이면 이득입니다. 300B 토큰 학습 기준 생성 28.3K일 때 필요한 학습 GPU시간은 s=3에서 42.5K, s=2에서 56.7K이고, MFU 0.195, 0.3, 0.4, 0.5에서 손익분기 매개변수는 s=3에서 5.2B, 8.0B, 10.6B, 13.3B입니다(s=2에서는 6.9–17.7B). 논문의 13B 예시는 이 범위 안쪽입니다. 단 <strong>속도 향상은 1.3B 이하에서만 측정</strong>됐고 저자도 큰 모델은 오래 학습하는 이득이 있을 수 있다고 인정합니다(§9.1).</li>
+<li><strong>FLOPs로 보면 다릅니다.</strong> 생성 85B 토큰의 FLOPs는 2 × 7.24B × 85B ≈ 1.2e21로 1.3B 300B 토큰 학습(6 × 1.3B × 300B = 2.34e21)의 0.53배입니다. GPU시간이 크게 나오는 것은 디코딩의 낮은 활용률(MFU 3.9%) 때문이라, 생성 처리량(논문은 3M 토큰/시간)이 높아지면 비용이 크게 줄 수 있습니다. 이 처리량은 측정하지 않았습니다.</li>
+<li><strong>재작성 비용의 일회성은 맞습니다.</strong> 한 번 만든 코퍼스로 여러 크기의 모델을 학습하면 상각됩니다(§9.1). 이 이득은 비용 비교에 넣지 않았습니다.</li>
+<li>평가 오염 검사·분류기·필터 비용은 WRAP에 없고(부록 B의 문자열 필터만), 오염 검사는 SimCSE 유사도뿐입니다(<code>04</code> C8).</li>
+</ul>
+<h2>6. 반복과 유효 데이터, 모델 크기</h2>
+<ul>
+<li><strong>기준선이 이미 포화입니다.</strong> <code>../data_constrained/</code>의 반복 유효 데이터 식 D′ = U + U·R*(1 − e^{−R/R*})(R = 에폭 − 1, R*_D = 15.39, 그 폴더에서 구간이 매우 넓다고 확인)으로 계산하면 C4-85B(3.53에폭) D′ = 283B, C4-170B(1.76에폭) D′ = 297B이고 R* = 6(구간 하한 근처)이면 260B와 292B입니다. 두 기준선이 300B 고유 토큰과 거의 같다는 뜻이고, 그림 1b에서 두 곡선이 최종 45.75와 45.84로 거의 같은 것과 맞습니다. 그래서 WRAP의 이득은 &quot;반복의 이득 감쇠를 피함&quot;만으로 설명되지 않고 재작성의 효과입니다. 다만 이 식은 반복의 감쇠를 말하는 것이고 문체 다양화의 효과를 모형화하지 않습니다.</li>
+<li><strong>WRAP 코퍼스에서 원문은 150B 토큰, 즉 1.76에폭을 학습합니다.</strong> 합성도 1.76에폭이라 의미 중복(같은 내용의 두 번 노출)이 3.5번입니다. 이 의미 중복이 암기에 미치는 영향은 측정하지 않았습니다(<code>04</code> C9, <code>../dedup/</code>).</li>
+<li><strong>모델 크기 검산.</strong> GPT형 구조(12·L·d² + 13·L·d + V·d + 1024·d, V = 50,304 가정)로 128M 구성은 124.5M, 350M 구성은 354.9M, 1.3B 구성은 1,313.7M이 되어 이름과 맞습니다. 1M 토큰 × 300k 스텝 = 300B 토큰도 맞습니다.</li>
+<li>모델 크기는 128M–1.3B뿐입니다. &quot;더 큰 모델은 오래 학습하는 이득이 있을 수 있다&quot;(§9.1)는 저자의 서술이 이후 규모의 일반화 한계입니다.</li>
+</ul>
+<h2>7. 이 폴더에서 하지 않은 것</h2>
+<ul>
+<li>그림 3(재작성 모델 비교)·4(실제 데이터 필요)·13(문체별)의 막대는 읽지 않았습니다(영역별 막대 수가 많고 주장의 핵심이 아님).</li>
+<li>3회 실행의 분산, 모델 학습, 재작성 생성, 평가 재실행은 이 맥에서 할 수 없어 워크스테이션 과제로 남겼습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증: Rephrasing the Web (WRAP)</h1>
+<p>공식 코드가 없어(<code>02</code> §4) 코드 대조 없이 주장을 검증합니다. 판정은 <code>03</code>의 재계산과 읽은 값에 근거하고, 이후 문헌은 초록 수준에서만 확인했으므로 &quot;초록 수준&quot;이라고 표시합니다. 위치는 Anthology 판 기준입니다.</p>
+<p>판정 표기: <strong>확인</strong>(재계산 일치), <strong>부분</strong>(방향은 맞으나 크기·조건이 다름), <strong>근거 약함</strong>(읽을 수 있는 증거가 단일 실행·가정에 의존), <strong>확인 못 함</strong>(자료가 없음), <strong>어긋남</strong>(재계산이 논문과 다름).</p>
+<h2>C. 주장별 판정</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>사전학습이 약 3배 빠르다</td>
+<td>초록, 그림 1b</td>
+<td>부분</td>
+<td>그림 1b 읽기에서 2.3–2.8배(점선 기준 2.81배), 마지막 3점 평균이면 3.1배, 로그 적합이면 2.9–3.5배. 곡선은 실행 하나이고 토큰 기준이며 생성 비용 제외(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>같은 계산량에서 Pile 평균 perplexity가 50% 이상 개선</td>
+<td>초록(Anthology), §1, §4</td>
+<td>어긋남</td>
+<td>그림 2·1c에서 읽은 감소는 37.5–44.6%(1.6–1.7배). v1 초록은 &quot;10% 이상&quot;이라 두 판의 초록이 다르고 본문은 둘 다 &quot;50%&quot;(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>13개 과제 제로샷 정확도 2% 이상 개선</td>
+<td>초록, 표 1</td>
+<td>부분</td>
+<td>Half C4 대비 +2.04(Anthology), +2.19(v1), Full C4 대비 +1.86, +2.10. 문항 SE 0.52이나 과제 13개 중 3개만 z ≥ 1.96, TruthfulQA가 이득의 24–29%, 시드 분산 없음(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>5배 적은 데이터로 같은 수준</td>
+<td>§1, 그림 1c</td>
+<td>부분</td>
+<td>Pile perplexity에서만 맞음(풀 35B 15.2 대 170B 22.5, 4.86배). 제로샷 정확도에서는 이 비교가 없음. 150B 토큰 학습(1.3B, 풀 35B)은 표 5에서 C4-150B(49.3)보다 QA+C4-35B(51.1)가 높음(일반 이해)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>TinyLlama(3T 토큰)보다 낫다</td>
+<td>§1, 5.2절</td>
+<td>부분</td>
+<td>일반 이해 52.3 대 50.7, 전문 지식 44.0 대 44.6(TinyLlama 우위). 13과제 평균 +0.81(z 1.6, Anthology 판은 문항 오차 안), +1.21(z 2.4, v1 판). 전문 지식 과제에서는 TinyLlama가 높다</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>실제 데이터가 필요하다(합성 단독은 Pile에서 나빠짐)</td>
+<td>§7 RQ2, 그림 4</td>
+<td>근거 약함</td>
+<td>그림 4의 막대를 읽지 않았다. 제로샷 일반 이해는 표 2의 Q/A-35B 단독 51.0 대 Q/A+C4 51.1로 같고, 표 1의 Synthetic(85B) 대 Synthetic+C4(85B)는 13과제 평균 −0.32(z −0.6)로 차이가 없다(<code>03</code> §2.2). 이후 문헌은 재작성 단독이 자연 웹보다 빠르지 않다고 보고(초록 수준, C14)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>실제:합성 1:1이 적절하다</td>
+<td>§3.1</td>
+<td>근거 약함</td>
+<td>비율을 바꾼 절제가 없다(1:1 대 1:2는 문체 조합에 대한 것이며 Q/A와 Medium을 둘 다 넣은 경우). 이후 문헌은 약 30%가 좋다고 보고(초록 수준, C14)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>재작성 모델의 지식 유출·오염은 없다</td>
+<td>§7 RQ3, 그림 5</td>
+<td>확인 못 함</td>
+<td>근거는 SimCSE 코사인 유사도(1000쌍)뿐. 벤치마크 문항과의 n-gram 겹침, 재작성문이 평가 문항·정답 형식을 직접 담는지, Mistral-7B-Instruct의 사전 지식이 TruthfulQA 같은 과제를 쉽게 했는지의 검사는 없다. 저자도 TruthfulQA 이득은 재작성이 오개념을 고쳐서라고 설명(5.2절)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>재작성은 동의어 치환·삭제 같은 증강과 다르다</td>
+<td>부록 G.2, 그림 12</td>
+<td>근거 약함</td>
+<td>350M, 15B 토큰, 풀 1.5B(10에폭 반복). 증강 기준선이 약하고(문장 수준 NL-Augmenter) 단일 실행. 그림 12는 읽지 않았다</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>소형 재작성 모델도 충분하다(Qwen-1.8B ≈ Mistral-7B)</td>
+<td>§7 RQ1, 그림 3</td>
+<td>근거 약함</td>
+<td>350M, 30B 토큰, 단일 실행으로 보임. 그림 3의 막대는 읽지 않았다. 비용 계산(§9.1)이 이 한 점에 기댐</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>생성은 일회성 투자이고 1.3B에서도 비용이 개선된다</td>
+<td>§9.1</td>
+<td>어긋남</td>
+<td>논문 수치로 1.3B 총 GPU시간은 WRAP이 2.7–4.9배. Qwen 3배와 추측적 디코딩 3–5배를 곱해야 이득. 학습 비용 서술(256 GPU일)이 자체 처리량의 58%(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>합성은 새 지식을 주지 못하고 더 빨리 학습시킬 뿐이다</td>
+<td>5.2절</td>
+<td>확인</td>
+<td>전문 지식 5과제 평균 +1.9(Half C4), MMLU는 모든 행이 무작위(23.9–26.1), PubMedQA는 다수 클래스 근처. 일반 이해 쪽 이득(+2.1)이 더 큼</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>문체를 영역에 맞게 고르면 perplexity 16% 개선</td>
+<td>부록 G, 그림 13</td>
+<td>근거 약함</td>
+<td>128M, 3B 토큰, Vicuna 생성분, 영역별 최선의 문체를 고르는 오라클(상한). 그림 13은 읽지 않았다</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>퓨샷에서도 이득이 있다</td>
+<td>부록 H, 표 7</td>
+<td>부분</td>
+<td>6과제 평균은 C4 대비 +1.75(z 2.8)이나 Falcon-RW 대비 +0.12(z 0.2), HellaSwag는 −2.7(z −4.0). WRAP은 단일 시드(1234)</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>문체 다양성과 품질이 이득의 원인이다</td>
+<td>초록, §7</td>
+<td>근거 약함</td>
+<td>인과 검증이 없다. 문체 일치(평가가 Q/A 형식)와 품질을 분리한 실험이 없고, 재작성 문체별 이득은 Pile 영역 막대로만 제시</td>
+</tr>
+</tbody>
+</table>
+<h2>D. 논문 안의 불일치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>위치</th>
+<th>크기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>표 1·2가 v1과 Anthology 판에서 8개 과제 값이 다르다(ARC-E 61.2 대 53.2 등). 5개 과제는 같다. 지표 변경으로 보이나 명시가 없다</td>
+<td>표 1, v1 표 1·2</td>
+<td>평균 수준 약 3점, 이득은 +2.0 대 +2.1로 비슷</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>표 4 오른쪽 Med+C4-18B의 ARC-C 6.1(무작위 25% 아래). 26.1이면 Avg 38.42로 인쇄값 38.4와 일치</td>
+<td>표 4</td>
+<td>오타로 보임</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>본문 &quot;TruthfulQA 4% 감소, 40.5%&quot;가 표 1의 44.0 → 40.6(3.4점)과 다름</td>
+<td>5.2절</td>
+<td>0.1점, 0.6점</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>초록 perplexity 개선이 v1 &quot;10% 이상&quot;, Anthology &quot;50% 이상&quot;, 읽은 값 37.5–44.6%</td>
+<td>초록</td>
+<td>최대 약 10점</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>같은 모델의 Pile 평균 perplexity가 그림 2(가중, 19.75)와 그림 1c(비가중에 가까움, 22.51)에서 다르다. 캡션은 둘 다 가중이라고 씀</td>
+<td>그림 1c, 2</td>
+<td>14%</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>부록 A.2 &quot;20개 부분집합(Europarl 제외)&quot;이라 쓰고 21개 이름을 나열한다. 표 3의 &quot;Our Ratio&quot; 합이 98.3(22행), 97.2(21행)로 100이 아니다</td>
+<td>부록 A.2, 표 3</td>
+<td>합 2–3점</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>학습 비용 &quot;256 GPU일, 약 6K GPU시간&quot;이 0.5M 토큰/초 × 64 GPU로 계산한 444 GPU일(10.7K GPU시간)과 다르다(58%)</td>
+<td>§9.1</td>
+<td>1.7배</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>&quot;350M이 C4 전체의 15%로 1.3B를 이긴다&quot;에서 풀 18B는 10.6%이고 15%는 25.5B</td>
+<td>§1</td>
+<td>4점</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>&quot;RefinedWeb(320B)가 (160B)보다 0.6%만 높다&quot;가 일반 이해 평균(51.0 대 51.2)에서는 맞지 않음</td>
+<td>5.2절</td>
+<td>0.2점</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>&quot;첫 체크포인트(10B)의 perplexity가 C4 15번째 체크포인트보다 낮다 → 15배&quot;가 곡선 없이 서술만, 정확도 곡선(그림 1b)에서는 10B에서 차이 없음</td>
+<td>§4</td>
+<td>확인 불가</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>식 3은 perplexity를 &quot;macro token-level&quot;이라 부르나 정의는 총 손실 / 총 토큰(micro). 20 nats 상한은 이 값(10–70)에 영향 없음</td>
+<td>부록 D</td>
+<td>용어</td>
+</tr>
+</tbody>
+</table>
+<h2>E. 이후 문헌(초록 수준 확인)</h2>
+<ul>
+<li><strong>Demystifying Synthetic Data in LLM Pre-training</strong>(arXiv:2510.01631): 재작성 단독은 자연 웹 텍스트보다 빠르지 않고, 재작성 1/3 + 자연 2/3 혼합이 큰 데이터 예산에서 5–10배 빠르며 좋은 비율은 약 30%로 수렴, 생성 모델이 클수록 좋은 것은 아니라고 보고합니다. WRAP의 C6, C7, C10을 규모를 키워 다시 본 연구입니다.</li>
+<li><strong>REWIRE</strong>(arXiv:2506.04689): 저품질 문서를 살리는 쪽으로 같은 방향(원문 + 재작성 혼합)이 DCLM 1B·3B·7B에서 1.0, 1.3, 2.5점 향상(초록). WRAP의 이득이 더 강한 기준선(DCLM)에서도 나타나는지의 증거입니다.</li>
+<li><strong>Nemotron-CC</strong>(arXiv:2412.02595, 이 저장소 226번): 재작성을 장기 학습용 데이터의 일부로 쓰며 DCLM 대비 MMLU +5.6(초록). WRAP이 시험하지 않은 &quot;분류기 필터 위에서의 재작성&quot;을 다룹니다.</li>
+<li><strong>BeyondWeb</strong>(arXiv:2508.10975): 웹 데이터 대비 최대 7.7배 빠름, 합성 데이터 질의 요인 연구(초록).</li>
+<li>이 문헌들은 본문을 읽지 않았습니다. 인용하려면 본문에서 조건(모델 크기, 평가셋, 기준선)을 확인해야 합니다.</li>
+</ul>
+<h2>F. 인용할 때의 규칙</h2>
+<ul>
+<li>이득의 방향(합성 + 원문이 원문보다 제로샷·Pile perplexity 모두 낫다)은 두 판에서 일관되므로 인용할 수 있습니다.</li>
+<li>크기를 인용할 때는 &quot;약 3배 빠름&quot;은 2.3–3배(토큰 기준)로, &quot;perplexity 50%&quot;는 약 40%로, &quot;13과제 2% 이상&quot;은 +1.9–2.2%p(문항 오차 ±0.5, 과제 3개만 유의)로 적습니다.</li>
+<li>비용 주장은 1.3B에서 총 GPU시간 이득이 없다는 단서와 함께 인용합니다.</li>
+</ul>
+</section></body></html>
