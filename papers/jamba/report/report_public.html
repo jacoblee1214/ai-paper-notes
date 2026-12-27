@@ -1,0 +1,1005 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jamba 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Jamba (arXiv:2403.19887) 분석 리포트</h1>
+<p class="meta">Lieber 외 AI21 Labs · ICLR 2025 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v2(2024-07-03) · 논문 라이선스 CC BY-SA 4.0 · 공식 학습 코드 없음(HF 구현을 정적으로 읽음) · 설정값 산술과 표 재계산(추론·학습·시뮬레이션·가중치 다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>구조와 파라미터는 맞습니다.</strong> 설정값으로 센 총 파라미터가 HF 메타데이터의 51,570,323,328과 정확히 같고(차이 0) 활성은 12.11B입니다. 표 1의 KV 캐시(256K, 16비트: Llama-2 7B 128, Mistral 32, Mixtral 32, Jamba 4 GiB)는 모두 맞습니다. 단 &quot;8배&quot;는 KV head 8개 모델 대비(MHA 대비 32배)이고 Mistral의 32GB는 슬라이딩 윈도 4096을 무시한 값입니다.</li>
+<li><strong>서술과 그림이 어긋납니다.</strong> 그림 2에서 읽은 Llama-2 70B는 16.2K라 Jamba(140.3K)는 8.7배이나 본문은 7배입니다. &quot;Mixtral의 3배 처리량&quot;은 그림 3b 128K에서 2.49배, 그림 3a에서 2.67배(Jamba 배치 16 대 Mixtral 배치 8)이고 같은 효율의 산술 상한은 약 2.05배입니다.</li>
+<li><strong>표 2는 같은 설정의 새 비교표가 아닙니다.</strong> Mixtral 대비 12칸 중 9칸이 표본 오차 안이고 ARC-E -4.1, MMLU -3.2, BBH -4.9%p는 유의하게 낮습니다. 기준선 값 일부는 원 논문과 소수 첫째 자리까지 같고 일부는 다릅니다.</li>
+<li><strong>절제는 모두 단일 실행이고 파라미터 맞춤을 확인할 수 없습니다.</strong> 하이브리드 HellaSwag +2.1–2.7%p(z 3.1–4.0), 로그확률 +0.01은 일관되나, 같은 폭이면 순수 Mamba가 29% 큽니다. 표 4의 1:3과 1:7은 7개 열 중 5개가 소수점까지 같습니다.</li>
+<li><strong>256K 바늘 검색은 앞쪽 깊이에서 떨어집니다.</strong> 그림 4를 색에서 되돌리면 128K까지 최솟값 ≥ 0.86, 256K 평균 0.87, 깊이 0–10%에서 0.66–0.68입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 측정은 이 맥에서 재현하지 않았습니다.</strong> 표 2, 그림 3, 4는 가중치(bf16 약 103 GB)와 GPU 추론, 절제는 1.3B·7B 학습이 필요합니다.</li>
+<li><strong>한 것:</strong> 설정값 산술(파라미터, KV, 메모리 적합, 처리량 상한), 표 재계산(Wilson, z), 그림 2–4의 벡터에서 값 읽기(CPU 1초 미만, 메모리 13 MB).</li>
+<li><strong>공식 학습 코드는 없습니다.</strong> HF <code>transformers</code>의 구현(공식 아님)을 정적으로 읽어 라우터, Mamba 내부 RMSNorm, 위치 정보 서술을 대조했습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Jamba (arXiv:2403.19887)</h1>
+<p>분석 판은 arXiv v2(2024-07-03, 17쪽)입니다. v1은 2024-03-28입니다. 학회 판은 ICLR 2025 포스터로, 공식 목록에는 제목이 &quot;Jamba: Hybrid Transformer-Mamba Language Models&quot;(arXiv v2는 &quot;Jamba: A Hybrid Transformer-Mamba Language Model&quot;)이고 저자가 61명입니다(arXiv v2는 22명). OpenReview(<code>openreview.net/forum?id=JFPaD7lpBD</code>)는 본문 PDF에 접근하지 못해 학회 판 본문과 arXiv v2의 차이는 확인하지 못했습니다. 이 분석의 쪽·표 번호는 모두 arXiv v2 기준입니다. 논문에는 번호 붙은 수식이 없고, 구조는 문장과 그림 1, 표로 정의됩니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li><strong>Transformer의 두 약점</strong>(§1): 긴 문맥에서 KV 캐시가 메모리를 지배하고, 요약 상태가 없어 토큰마다 전체 문맥을 읽으므로 느립니다.</li>
+<li><strong>RNN/SSM의 약점</strong>(§1): 학습 병렬화(RNN), 장거리 관계(SSM이 Transformer에 뒤처짐).</li>
+<li><strong>목표</strong>: 두 계열을 섞어 품질·처리량·메모리의 균형을 잡는 구조를 대형으로 처음 공개합니다(&quot;production-grade Attention-SSM hybrid&quot;, §1). 선행 하이브리드는 소규모(1.3B 이하, 또는 7B StripedHyena가 Mistral-7B에 뒤짐)라는 서술입니다.</li>
+</ul>
+<h2>2. 방법: Jamba 블록 (§2, 그림 1, §3.1)</h2>
+<ul>
+<li><strong>구성 요소</strong>: Transformer 층(attention + MLP), Mamba 층(Mamba + MLP), 일부 MLP를 MoE로 바꾼 변형. 층마다 &quot;mixer(attention 또는 Mamba) 다음에 MLP 또는 MoE&quot;입니다(그림 1b).</li>
+<li><strong>자유도 다섯 개</strong>(§2): <code>l</code>(블록당 층 수), <code>a:m</code>(attention 대 Mamba 층 비), <code>e</code>(MoE를 몇 층마다), <code>n</code>(전문가 수), <code>K</code>(토큰당 활성 전문가).</li>
+<li><strong>출시 구성</strong>(§3.1): 블록 4개, 블록당 <code>l = 8</code>, <code>a:m = 1:7</code>, <code>e = 2</code>, <code>n = 16</code>, <code>K = 2</code>. 총 32층 중 attention 4층, Mamba 28층, MoE 16층, 총 52B·활성 12B, 컨텍스트 256K, 80 GB GPU 하나(int8 가중치)입니다.</li>
+<li><strong>논문이 적은 세부</strong>(§2): Mamba 층에 RMSNorm을 넣어 대형 학습을 안정시킵니다(§6.4). Mamba 앞에서 위치 정보가 생기므로 RoPE 같은 명시적 위치 정보를 쓰지 않습니다(§6.5). GQA, SwiGLU, MoE 부하 균형, 어휘 64K, 숫자 한 자리씩 토큰화, Llama·Mistral의 더미 공백 제거입니다.</li>
+<li><strong>논문이 적지 않은 세부</strong>: attention head 수와 KV head 수, 은닉 크기, MLP 크기, Mamba의 상태 크기·확장 비·dt rank, 블록 안에서 attention의 위치, 부하 균형 손실 계수, 절제 모델(1.3B, 7B)의 폭과 깊이. 이 값은 공개 <code>config.json</code>(HF <code>ai21labs/Jamba-v0.1</code>)에서 읽어 <code>03</code>의 산술에 썼습니다(32 head·8 KV head·head 128, 은닉 4096, MLP 14336, Mamba 상태 16·확장 2·dt rank 256, attention은 층 4, 12, 20, 28, MoE는 홀수 층).</li>
+</ul>
+<h2>3. 실험과 주장 (표·그림 번호)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>설정</th>
+<th>논문의 결론</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>총·활성 파라미터, 256K KV 캐시(16비트)</td>
+<td>Llama-2 6.7B 128GB, Mistral 32GB, Mixtral 32GB, Jamba 4GB</td>
+<td>KV 캐시 8배 작음(§2)</td>
+</tr>
+<tr>
+<td>그림 2</td>
+<td>80GB A100 하나에 들어가는 최대 문맥</td>
+<td>Llama-2 70B, Mixtral, Jamba</td>
+<td>Jamba는 Mixtral의 2배, Llama-2 70B의 7배(§3.1)</td>
+</tr>
+<tr>
+<td>그림 3a</td>
+<td>처리량 대 배치</td>
+<td>A100 1장, int8, 문맥 8K, 출력 512</td>
+<td>Mixtral 대비 3배(§3.2)</td>
+</tr>
+<tr>
+<td>그림 3b</td>
+<td>처리량 대 문맥</td>
+<td>A100 4장, 양자화 없음, 배치 1</td>
+<td>128K에서 Mixtral의 3배(§3.2)</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>학술 벤치마크 13개</td>
+<td>Llama-2 13B·70B, Gemma, Mixtral 대 Jamba</td>
+<td>&quot;Mixtral과 Llama-2 70B에 견줄 만하다&quot;(§5.1)</td>
+</tr>
+<tr>
+<td>그림 4</td>
+<td>건초더미 속 바늘</td>
+<td>2K–256K, 깊이 0–100%</td>
+<td>&quot;256K까지 훌륭하다&quot;(§5.2.1)</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>few-shot 분류 4종</td>
+<td>최대 128K 문맥, Mixtral 비교</td>
+<td>Trec-Fine·Banking77은 우세, 나머지는 비슷(§5.2.2)</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>장문 QA 5종(F1), 3-shot</td>
+<td>L-Eval 기반</td>
+<td>평균 0.44 대 0.43(§5.2.2)</td>
+</tr>
+<tr>
+<td>표 4, 그림 6</td>
+<td>1.3B, 250B 토큰: Attention, Mamba, Jamba 1:3, 1:7</td>
+<td>HellaSwag, WinoGrande, NQ, OLLM, 로그확률(C4, Books, Code)</td>
+<td>하이브리드가 둘보다 낫고 1:3과 1:7은 차이 없음(§6.1)</td>
+</tr>
+<tr>
+<td>표 5, 그림 7</td>
+<td>7B, 50B 토큰: Attention, Mamba, Jamba 1:7(MoE 없음)</td>
+<td>같음</td>
+<td>하이브리드가 낫고 Mamba는 약간 뒤처짐(§6.1)</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>1.3B, 250B 토큰: IMDB, QuAC, NarrativeQA</td>
+<td></td>
+<td>Mamba는 형식을 못 지켜 크게 뒤처지고 하이브리드는 Attention과 같음(§6.2)</td>
+</tr>
+<tr>
+<td>그림 8</td>
+<td>하이브리드 head 하나의 attention 지도</td>
+<td>IMDB 예 하나</td>
+<td>유도 head 유사, 12개 발견(§6.2)</td>
+</tr>
+<tr>
+<td>표 7</td>
+<td>7B, 50B 토큰: MoE 유무</td>
+<td></td>
+<td>MoE가 개선(§6.3)</td>
+</tr>
+<tr>
+<td>그림 9</td>
+<td>RMSNorm 유무</td>
+<td>7B 기반 최대 모델</td>
+<td>손실 급등 방지(§6.4)</td>
+</tr>
+<tr>
+<td>표 8</td>
+<td>1.3B, 250B 토큰: 위치 정보 없음 대 RoPE</td>
+<td></td>
+<td>비슷하므로 필요 없음(§6.5)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (논문 자신의 서술과 읽다가 보이는 빈칸)</h2>
+<ul>
+<li><strong>논문 자신</strong>(§1, §3.2, §5): 사전학습 기반 모델이며 정렬·조정이 없고 검열이 없습니다(&quot;should not be used in production&quot;). 벤치마크는 실제 응용과 일부만 상관한다고 스스로 적습니다. 처리량은 &quot;상대적으로만 읽으라&quot;고 적었고 최적화를 거치지 않았다는 단서가 있습니다(§3.2 주석 3).</li>
+<li><strong>빈칸</strong>(이 분석이 <code>03</code>·<code>04</code>에서 확인한 것):
+<ul>
+<li>절제 표(표 4–8)에는 시드 반복, 신뢰구간, 모델 파라미터 수·폭·깊이가 없습니다.</li>
+<li>표 2의 기준선 값이 AI21이 다시 평가한 것인지 원 논문에서 옮긴 것인지, 각 칸의 shot 설정이 모델마다 같은지 적혀 있지 않습니다.</li>
+<li>그림 2, 3의 값은 막대와 선뿐이고 숫자 표가 없으며 그림 2의 양자화·정밀도가 적혀 있지 않습니다.</li>
+<li>그림 4(바늘)는 칸별 시행 수가 없고 단일 바늘 과제입니다.</li>
+<li>학습 데이터(&quot;web, books, code&quot;)와 토큰 수, 최종 모델의 학습 문맥 길이·곡선은 공개되지 않았고 훈련 코드는 사내 프레임워크(§4)로 공개되지 않았습니다.</li>
+</ul>
+</li>
+</ul>
+<h2>5. 주장 위치 색인</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>총 52B, 활성 12B</td>
+<td>§1, 표 1, §3.1</td>
+</tr>
+<tr>
+<td>KV 캐시가 같은 크기 Transformer의 1/8</td>
+<td>§2, 표 1</td>
+</tr>
+<tr>
+<td>80GB GPU 하나에 최대 문맥 140K, int8 가중치</td>
+<td>§3.1, 그림 2, §7</td>
+</tr>
+<tr>
+<td>256K 지원, 학습은 1M까지 성공</td>
+<td>§3.1, §5.2</td>
+</tr>
+<tr>
+<td>Mixtral 대비 처리량 3배</td>
+<td>§1, §3.2, 그림 3</td>
+</tr>
+<tr>
+<td>Mixtral과 Llama-2 70B에 견줌</td>
+<td>§5.1, 표 2</td>
+</tr>
+<tr>
+<td>순수 Mamba는 문맥 내 학습(ICL)에서 약함</td>
+<td>§6.2, 표 6</td>
+</tr>
+<tr>
+<td>1:3과 1:7이 거의 같고 1:7이 계산 효율적</td>
+<td>§6.1, 표 4</td>
+</tr>
+<tr>
+<td>MoE가 하이브리드에 이득</td>
+<td>§6.3, 표 7</td>
+</tr>
+<tr>
+<td>위치 정보 불필요</td>
+<td>§6.5, 표 8</td>
+</tr>
+<tr>
+<td>Mamba 대형 학습에 RMSNorm 필요</td>
+<td>§6.4, 그림 9</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료 (Jamba)</h1>
+<p>이후 문헌과 일부 선행 연구는 <strong>arXiv 초록을 열어 확인한 수준</strong>입니다(2026-12-27, arXiv abs 페이지). 본문을 읽은 것이 아니므로 증거 수준을 &quot;초록 수준&quot;으로 적습니다.</p>
+<h2>1. 계보</h2>
+<pre><code>선형 attention·RNN → S4(2021) → H3(2022, 중간·두 번째 층을 attention으로) → Hyena → StripedHyena
+                                   ↘ Mamba(2312.00752, 선택적 SSM) → Mamba-2(2405.21060, SSD)
+Transformer + MoE(GShard, Switch, Mixtral 2401.04088)
+        ↘ Jamba(2403.19887): Mamba-1 층 + attention 층(1:7) + MoE(격층) = 공개된 첫 대형 하이브리드
+              ↘ Jamba-1.5(2408.12570), Samba(2406.07522), NVIDIA 8B 비교 연구(2406.07887), Nemotron-H(2504.03624)
+</code></pre>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>Jamba의 사용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mamba 층</td>
+<td>Mamba(Gu &amp; Dao, 2312.00752)</td>
+<td>Mamba-1 형태(상태 16, 확장 2, 합성곱 4). Mamba-2가 아님(<code>03</code> §1의 층 파라미터 식이 HF 총수와 일치)</td>
+</tr>
+<tr>
+<td>attention + GQA</td>
+<td>GQA(2305.13245, 이 저장소 <code>gqa/</code>)</td>
+<td>32 head, 8 KV head. RoPE 없음</td>
+</tr>
+<tr>
+<td>MoE</td>
+<td>Switch·GShard 계열, Mixtral(2401.04088)</td>
+<td>16 전문가, top-2, 홀수 층</td>
+</tr>
+<tr>
+<td>SwiGLU, RMSNorm</td>
+<td>PaLM·Llama 계열</td>
+<td>일반적 선택</td>
+</tr>
+<tr>
+<td>위치 정보 없음</td>
+<td>NoPE 연구(논문 각주 7, [20])</td>
+<td>Mamba가 위치를 준다는 가설(§6.5, 검증 없음)</td>
+</tr>
+<tr>
+<td>하이브리드</td>
+<td>H3(2212.14052), Mamba 논문 §E.2.2(Mamba-MHA &quot;slightly better&quot;)</td>
+<td>1:7로 확장</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이후 문헌 (초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>arXiv</th>
+<th>관련 서술(초록)</th>
+<th>Jamba와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Jamba-1.5</td>
+<td>2408.12570</td>
+<td>같은 구조로 Mini(활성 12B), Large(활성 94B)를 지시 조정해 공개, 유효 문맥 256K, 새 양자화 ExpertsInt8</td>
+<td>Jamba를 규모와 후처리로 확장. HF Mini의 총 파라미터가 v0.1과 같은 51,570,323,328(HF 메타데이터)</td>
+</tr>
+<tr>
+<td>An Empirical Study of Mamba-based Language Models</td>
+<td>2406.07887</td>
+<td>8B에서 같은 데이터로 Mamba, Mamba-2, Transformer, 43% Mamba-2 + 7% attention + 50% MLP 하이브리드를 비교. 순수 SSM은 여러 과제에서 같거나 낫지만 하이브리드가 모두 앞선다는 요지</td>
+<td>Jamba가 못 한 <strong>같은 데이터 8B 통제 비교</strong>. 층 비율 7%는 Jamba의 12.5%(4/32)와 같은 부근</td>
+</tr>
+<tr>
+<td>Transformers are SSMs (Mamba-2)</td>
+<td>2405.21060</td>
+<td>SSD. 하이브리드 절제는 본문 §9.2에 있음(이 저장소 <code>mamba2/02</code>는 &quot;10% attention, 6/64층이 좋다&quot;로 정리)</td>
+<td>1:7 근처의 독립된 절제 증거</td>
+</tr>
+<tr>
+<td>Samba</td>
+<td>2406.07522</td>
+<td>Mamba와 슬라이딩 윈도 attention을 층 단위로 섞음, 3.8B·3.2T 토큰, 4K 학습 후 256K 외삽</td>
+<td>attention 대신 윈도 attention을 쓰는 대안(KV 캐시가 상수)</td>
+</tr>
+<tr>
+<td>Repeat After Me</td>
+<td>2402.01032</td>
+<td>고정 크기 상태 모델은 문맥 복사·검색에서 Transformer보다 근본적으로 약하다는 이론과 실험</td>
+<td>§6.2의 &quot;순수 Mamba는 ICL이 약하다&quot;를 이론으로 받쳐 주는 쪽</td>
+</tr>
+<tr>
+<td>Zoology</td>
+<td>2312.04927</td>
+<td>효율 모델의 연상 기억(recall) 격차를 측정하고 개선</td>
+<td>같은 쟁점</td>
+</tr>
+<tr>
+<td>Nemotron-H</td>
+<td>2504.03624</td>
+<td>대부분의 self-attention 층을 Mamba로 바꾼 8B·56B/47B 하이브리드, 최대 3배 빠른 추론</td>
+<td>층 비율을 더 Mamba 쪽(약 92%)으로 민 후속(분석은 진행 순서 195)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mamba/</code></td>
+<td>Jamba의 Mamba 층은 그 논문의 S6. <code>03</code>의 층 파라미터(<code>3ED²</code> 꼴, 94–95%가 두 투영)와 같은 계열의 산술. <code>mamba/04</code> C6이 하이브리드를 초록 수준(2406.07887)으로 인용하는 곳을 이 분석이 &quot;Jamba 절제는 단일 실행&quot;이라는 단서로 보강</td>
+</tr>
+<tr>
+<td><code>mamba2/</code></td>
+<td>하이브리드(10% attention)로 Jamba를 인용. SSD 이론. 상태 크기 산술(Mamba-1 상태 대비 Mamba-2 6.6배)이 <code>03</code> §2의 Mamba 상태 8.3 MiB와 이어짐</td>
+</tr>
+<tr>
+<td><code>mamba_first_token/</code></td>
+<td>깊은 Mamba에서 첫 토큰이 뒤 토큰을 끌어당기는 이론. Jamba의 attention 4층 앞의 Mamba 층이 위치·첫 토큰 정보를 주는지(§6.5의 가설)와 관련이 있으나 직접 검증은 없음</td>
+</tr>
+<tr>
+<td><code>gqa/</code></td>
+<td>Jamba의 8 KV head GQA. KV 캐시가 &quot;H/G배 작다&quot;는 그쪽 산술을 <code>03</code> §2가 그대로 씀(Llama-2 7B는 MHA, 70B는 GQA)</td>
+</tr>
+<tr>
+<td><code>minitron/</code>, <code>nemotron_cascade/</code></td>
+<td>Nemotron 계열. 하이브리드와의 직접 비교는 195(Nemotron-H)에서 다룸</td>
+</tr>
+<tr>
+<td><code>attention_sink_emerges/</code>, <code>massive_activations/</code></td>
+<td>Jamba §6.4의 &quot;Mamba 내부 큰 활성이 손실 급등을 일으켰다&quot;가 같은 현상 계열일 가능성(추측, 검증 없음)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>규모·시점</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 arXiv:2403.19887</td>
+<td><strong>CC BY-SA 4.0</strong>(abs 페이지 확인, 2026-12-27)</td>
+<td>v2 2024-07-03</td>
+<td>파생물이 같은 조건을 요구하는 라이선스라 그림 게시는 하지 않음(README)</td>
+</tr>
+<tr>
+<td>HF 모델 <code>ai21labs/Jamba-v0.1</code></td>
+<td>Apache-2.0(HF 태그, 논문 §1)</td>
+<td>좋아요 1,196, 다운로드 4,043(월, HF 표시), 최종 수정 2024-09-11, 가중치 21개 파일</td>
+<td>사전학습 기반 모델. 가중치는 받지 않음</td>
+</tr>
+<tr>
+<td>HF 모델 <code>ai21labs/AI21-Jamba-Mini-1.5</code></td>
+<td>기타(Jamba Open Model License로 표시, HF 태그 <code>license:other</code>)</td>
+<td></td>
+<td>메타데이터만 확인</td>
+</tr>
+<tr>
+<td>공식 학습 코드</td>
+<td>없음</td>
+<td></td>
+<td>논문 §4: 사내 프레임워크. AI21Labs GitHub 조직(첫 30개 저장소)에 Jamba 학습 코드 없음</td>
+</tr>
+<tr>
+<td>HF <code>transformers</code> Jamba 구현</td>
+<td>Apache-2.0, 저작권 &quot;AI21 Labs Ltd. and the HuggingFace Inc. team&quot;</td>
+<td>저장소 별 170,374, 최종 푸시 2026-12-26, <code>modeling_jamba.py</code> 50 KB, 최종 커밋 6984922(2026-12-11)</td>
+<td>공식 구현이 아니라 공개 구현(AI21 공동 저작). <code>04</code>가 정적으로 읽음</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 이 저장소에 MoE 원전 폴더가 없음</h2>
+<p>Switch Transformer, GShard, Mixtral(2401.04088) 폴더가 없습니다. Mixtral은 이 분석이 비교 기준(표 1, 그림 2, 3)으로만 다루고 설정값(HF <code>config.json</code>)으로 파라미터와 KV 캐시를 셌습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검산과 표 재계산 (Jamba)</h1>
+<p>모든 계산은 <code>analysis/jamba_checks.py</code>(표준 라이브러리, numpy)가 하고 결과는 <code>analysis/jamba_checks_results.json</code>(26 KB)에 있습니다. 입력은 <code>analysis/inputs.json</code>(HF <code>config.json</code>에서 읽은 숫자, HF 메타데이터의 총 파라미터 수, 평가셋 크기)과 <code>analysis/fig_reads.json</code>(논문 그림 2–4의 벡터 그래픽에서 읽은 값)입니다. 실행은 CPU에서 1초 미만, 메모리는 memguard 기준 13 MB입니다. <strong>모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드는 하지 않았습니다.</strong> <code>config.json</code> 1.3 KB와 비교 모델 설정 몇 개(각 1 KB 미만)만 받았습니다.</p>
+<h2>1. 층 배치와 파라미터 수 (식 유도 검산)</h2>
+<p><code>attn_layer_period = 8</code>, <code>attn_layer_offset = 4</code>이므로 attention은 층 4, 12, 20, 28(0부터)이고 Mamba는 28층입니다(1:7 확인). <code>expert_layer_period = 2</code>, <code>offset = 1</code>이므로 MoE는 홀수 16층이고 attention 층과 겹치지 않습니다. 층 종류별 파라미터는 다음과 같이 셉니다(<code>H = 4096</code>, <code>d_inner = 2H = 8192</code>, 상태 <code>N = 16</code>, 합성곱 4, <code>dt_rank = 256</code>, 중간 크기 <code>I = 14336</code>).</p>
+<table>
+<thead>
+<tr>
+<th>층</th>
+<th>식</th>
+<th>파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>attention(GQA 32/8, head 128)</td>
+<td><code>H·4096 + 2·H·1024 + 4096·H</code></td>
+<td>41,943,040</td>
+</tr>
+<tr>
+<td>Mamba-1</td>
+<td><code>in_proj 2H·d_inner</code> + <code>out_proj d_inner·H</code> + <code>x_proj d_inner·(dt_rank + 2N)</code> + <code>dt_proj</code> + 합성곱 + <code>A_log</code>·<code>D</code> + dt/B/C RMSNorm</td>
+<td>105,308,448</td>
+</tr>
+<tr>
+<td>밀집 MLP(SwiGLU)</td>
+<td><code>3·H·I</code></td>
+<td>176,160,768</td>
+</tr>
+<tr>
+<td>MoE(16 전문가 + 라우터)</td>
+<td><code>16·3·H·I + 16·H</code></td>
+<td>2,818,637,824</td>
+</tr>
+</tbody>
+</table>
+<p>층마다 RMSNorm 2개(<code>2H</code>), 임베딩과 <code>lm_head</code>(묶지 않음, <code>2·65536·H</code>), 마지막 정규화를 더하면 <strong>총 51,570,323,328개로, HF가 safetensors 메타데이터에 적은 총수 51,570,323,328과 정확히 같습니다(차이 0).</strong> F32로 저장된 3,670,016개도 <code>A_log</code>(28층 × 8192 × 16)와 정확히 같습니다. 즉 <code>config.json</code>에서 읽은 구조가 공개 가중치의 구조와 같습니다.</p>
+<ul>
+<li><strong>활성 파라미터</strong>: MoE 16층에서 안 쓰이는 14개 전문가(<code>16·14·176,160,768 = 39.46B</code>)를 빼면 **12,110,311,296(12.11B)**이고, 입력 임베딩(조회라 곱셈이 없음)을 빼면 11.84B입니다. 논문 &quot;12B&quot;와 맞습니다(표 1).</li>
+<li><strong>구성</strong>: 전문가가 총 파라미터의 87.4%, Mamba 층이 5.7%, 밀집 MLP 5.5%, 임베딩 1.0%, <strong>attention 층은 0.33%</strong>(4층, 1.7억 개)입니다. 즉 &quot;52B&quot;의 거의 전부는 MoE 전문가이고, 하이브리드의 핵심인 attention·Mamba는 합쳐도 6%입니다.</li>
+<li><strong>한 층 크기</strong>: Mamba 층은 attention(GQA) 층의 2.51배입니다. 그래서 같은 폭·깊이에서 Mamba 층을 늘리면 파라미터가 늘어납니다(§6).</li>
+<li><strong>표 1의 파라미터 열</strong>: Llama-2 7B 6.74B(논문 6.7B), Mistral 7.24B(7.2B), Mixtral 총 46,702,792,704(46.7B, HF 총수와 일치)·활성 12.88B(12.9B), Jamba 51.57B(52B)·12.11B(12B)입니다. 모두 맞습니다.</li>
+</ul>
+<h2>2. KV 캐시 (표 1)</h2>
+<p>토큰당 KV 바이트는 <code>2 × (attention 층 수) × (KV head 수) × (head 차원) × 2바이트</code>입니다. 256K = 2^18 토큰으로 계산하면 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>attention 층 × KV head × 차원</th>
+<th>토큰당</th>
+<th>256K에서</th>
+<th>논문 표 1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Llama-2 7B</td>
+<td>32 × 32 × 128</td>
+<td>512 KiB</td>
+<td>128 GiB</td>
+<td>128GB</td>
+</tr>
+<tr>
+<td>Mistral 7B</td>
+<td>32 × 8 × 128</td>
+<td>128 KiB</td>
+<td>32 GiB</td>
+<td>32GB</td>
+</tr>
+<tr>
+<td>Mixtral 8x7B</td>
+<td>32 × 8 × 128</td>
+<td>128 KiB</td>
+<td>32 GiB</td>
+<td>32GB</td>
+</tr>
+<tr>
+<td><strong>Jamba</strong></td>
+<td><strong>4 × 8 × 128</strong></td>
+<td><strong>16 KiB</strong></td>
+<td><strong>4 GiB</strong></td>
+<td>4GB</td>
+</tr>
+<tr>
+<td>(참고) Llama-2 70B</td>
+<td>80 × 8 × 128</td>
+<td>320 KiB</td>
+<td>80 GiB</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>표 1은 전부 맞습니다.</strong> 읽을 때 붙일 단서 셋입니다.</p>
+<ol>
+<li>단위는 GB가 아니라 GiB입니다(256K = 262,144로 셌을 때). 256,000토큰·십진 GB로 세면 Jamba 4.19 GB입니다.</li>
+<li><strong>&quot;8배 작다&quot;는 비교 대상이 KV head 8개 모델(Mistral·Mixtral)일 때입니다</strong>(32층 대 4층). 표 1의 Llama-2 7B(MHA, KV head 32개) 대비는 32배입니다. 1:3 비율(attention 8층)이면 8 GiB입니다.</li>
+<li><strong>표의 Mistral 7B 32GB는 전체 attention 가정입니다.</strong> Mistral-7B-v0.1 설정에는 <code>sliding_window = 4096</code>이 있어 롤링 버퍼 구현이면 0.5 GiB입니다. Mixtral 설정은 윈도가 없습니다(32 GiB가 맞음).</li>
+<li>표 1의 4GB에는 <strong>Mamba 상태가 빠져 있습니다.</strong> 상태는 문맥과 무관하게 시퀀스당 상수이고 층당 <code>d_inner·N + d_inner·(d_conv − 1)</code> 원소, 28층 합 4,358,144개(bf16 8.3 MiB, fp32 16.6 MiB)입니다. 256K에서 KV(4 GiB)의 0.2–0.4%라 표의 결론은 바뀌지 않지만 &quot;상수 상태&quot;가 0은 아닙니다.</li>
+</ol>
+<p><img src="figures/own_kv.png" alt="우리가 그린 그래프: 표 1의 KV 캐시 재계산(왼쪽)과 문맥 길이별 KV 대 상수 Mamba 상태(오른쪽)" /></p>
+<p><em>우리가 그린 그래프: 표 1의 KV 캐시 재계산(왼쪽)과 문맥 길이별 KV 대 상수 Mamba 상태(오른쪽)</em></p>
+<h2>3. 80GB GPU에 들어가는 문맥 (그림 2)</h2>
+<p>그림 2는 숫자 없이 막대만 있으므로 PDF 벡터에서 막대 높이를 눈금(격자선)으로 환산해 읽었습니다(오차 약 0.3K). 읽은 값은 Llama-2 70B 16.2K, Mixtral 64.2K, Jamba 140.3K입니다.</p>
+<ul>
+<li><strong>&quot;2배, 7배&quot;의 확인</strong>: Jamba/Mixtral = 2.19배(서술 2배, 맞음), <strong>Jamba/Llama-2 70B = 8.7배</strong>(서술 7배). 7배가 되려면 막대가 20K여야 하는데 그림의 막대는 16.2K입니다. 서술과 그림이 맞지 않습니다(<code>04</code> D1).</li>
+<li><strong>메모리 산술</strong>: int8 가중치는 Jamba 48.0 GiB(총 51.57B × 1바이트), Mixtral 43.5 GiB, Llama-2 70B 64.2 GiB이고, 80 GiB에서 남는 몫이 32.0, 36.5, 15.8 GiB입니다. 가중치와 bf16 KV만 세면 한계가 Jamba 약 210만, Mixtral 약 30만, Llama-2 70B 약 5.2만 토큰으로, <strong>그림의 값(14만, 6.4만, 1.6만)보다 훨씬 큽니다.</strong> 즉 그림 2의 한계는 KV 캐시가 아닌 다른 메모리(활성, 작업 공간 등)로 정해진 것으로 볼 수밖에 없습니다. 그림 값에서 거꾸로 구한 토큰당 KV 외 메모리가 Jamba 0.22 MiB, Mixtral 0.46 MiB, Llama-2 70B 0.68 MiB입니다. 그림 2의 양자화·정밀도·프레임워크가 논문에 없어 이 값은 설명하지 못하는 부분으로 남습니다.</li>
+<li><strong>&quot;80GB에 들어간다&quot; 자체</strong>: 52B를 bf16으로 두면 103 GB라 안 들어가고, <strong>int8(§3.1에 명시)이어야</strong> 48.0 GiB로 들어갑니다. 그림 2의 설정(양자화)이 그림 캡션에 없습니다.</li>
+<li>한계(14만)에서 KV는 2.2 GiB뿐입니다. 그림 2의 한계는 KV 절약이 아니라 가중치와 작업 공간이 정하는 것으로 보이고, 논문은 이 작업 공간을 설명하지 않습니다.</li>
+</ul>
+<h2>4. 처리량 (그림 3)</h2>
+<p>그림 3도 숫자가 없어 막대·선을 벡터에서 읽었습니다(오차 약 ±7 토큰/초, 표 값은 <code>jamba_checks_results.json</code>의 <code>V5_throughput</code>).</p>
+<p><strong>그림 3a (A100 1장, int8, 문맥 8K, 출력 512)</strong></p>
+<table>
+<thead>
+<tr>
+<th>배치</th>
+<th>1</th>
+<th>2</th>
+<th>4</th>
+<th>8</th>
+<th>16</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Jamba</td>
+<td>187</td>
+<td>364</td>
+<td>636</td>
+<td>1,095</td>
+<td>1,700</td>
+</tr>
+<tr>
+<td>Mixtral</td>
+<td>197</td>
+<td>343</td>
+<td>479</td>
+<td>636</td>
+<td>(메모리 부족)</td>
+</tr>
+<tr>
+<td>Llama-2 70B</td>
+<td>177</td>
+<td>312</td>
+<td>(부족)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Llama-2 13B</td>
+<td>364</td>
+<td>437</td>
+<td>469</td>
+<td>(부족)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>서술 &quot;Mixtral 대비 3배&quot;는 <strong>Jamba 배치 16(1,700) 대 Mixtral이 가진 가장 큰 배치 8(636)의 비교로 2.67배</strong>입니다. 같은 배치에서는 배치 1에서 0.95배, 2에서 1.06배, 4에서 1.33배, 8에서 1.72배입니다. &quot;3배&quot;는 2.67배의 올림이고, 같은 배치끼리의 이득은 배치 8에서 1.72배입니다.</li>
+<li>배치 적합 점검: 가중치(int8)와 bf16 KV(시퀀스당 8,704토큰)만 세면 한 장에 들어가는 최대 배치는 Llama-2 13B 10, Llama-2 70B 5, Mixtral 34, Jamba 240입니다. 그림은 각각 4, 2, 8(16은 부족), 16까지입니다. Llama-2 70B가 배치 4에서 빠진 것은 5.1 GiB 이상의 추가 메모리가 있으면 설명됩니다(가중치 + KV 74.9 GiB). 그러나 Llama-2 13B(배치 8)는 14.8 GiB 이상, <strong>Mixtral이 배치 16에서 &quot;맞지 않는다&quot;는 서술은 가중치 + KV가 60.5 GiB이므로 19.5 GiB 이상</strong>의 다른 메모리를 요구합니다. 활성·MoE 버퍼일 수 있으나 논문에 근거가 없습니다.</li>
+</ul>
+<p><strong>그림 3b (A100 4장, 비양자화, 배치 1, 출력 512)</strong></p>
+<ul>
+<li>Jamba/Mixtral은 1K 1.04배, 8K 1.08배, 16K 1.16배, 32K 1.40배, 64K 1.89배, <strong>128K 2.49배</strong>입니다(서술 3배). 짧은 문맥에서 처리량이 같다는 서술(§3.2)은 맞습니다.</li>
+<li><strong>산술 상한</strong>(128K 입력 + 512 출력, <code>jamba_checks.py</code> V5): 사전 채움 FLOPs는 Mixtral 7.85e15(attention이 57%), Jamba 3.67e15(attention 15%)로 <strong>2.14배</strong>이고, 디코딩 토큰당 메모리 읽기는 Mixtral 42.7 GB(가중치 25.5 + KV 17.2), Jamba 25.8 GB(가중치 23.7 + KV 2.1)로 1.65배입니다. A100 4장 합산(312 TFLOPs, 2.0 TB/s), 같은 효율을 가정하면 종단 비는 <strong>약 2.03–2.07배</strong>입니다. 읽은 2.49배는 Mixtral의 attention이 Jamba 쪽 연산보다 약 1.5배 비효율일 때 나오고(효율 40% 가정에서 2.55배), 3배는 2배 비효율을 요구합니다. 비최적화 구현이면 그럴 수 있으나 논문은 비교 커널·판·MFU를 적지 않았습니다(주석 3은 &quot;최적화 없이 상대적으로만 읽으라&quot;고만 적음).</li>
+<li><strong>Mixtral은 학습 문맥이 32K(<code>max_position_embeddings = 32768</code>)입니다.</strong> 128K 처리량은 학습 범위를 넘은 문맥에서 잰 속도이고 품질은 비교 대상이 아닙니다.</li>
+</ul>
+<p><img src="figures/own_throughput.png" alt="우리가 그린 그래프: 그림 3b에서 읽은 Jamba 대 Mixtral 처리량 비(왼쪽)와 그림 3a에서 읽은 배치별 처리량(오른쪽)" /></p>
+<p><em>우리가 그린 그래프: 그림 3b에서 읽은 Jamba 대 Mixtral 처리량 비(왼쪽)와 그림 3a에서 읽은 배치별 처리량(오른쪽)</em></p>
+<h2>5. 벤치마크 표 재계산</h2>
+<h3>5.1 표 2: Mixtral·Llama-2 70B와의 차이는 표본 오차 안인가</h3>
+<p>평가셋 크기(HF datasets-server 메타데이터: HellaSwag 검증 10,042, WinoGrande 검증 1,267, ARC-C 1,172, ARC-E 2,376, BoolQ 3,270, NQ-open 3,610, GSM8K 1,319, TruthfulQA 817, MMLU 14,042, HumanEval 164, PIQA 1,838과 BBH 6,511은 알려진 값으로 미확인)로 독립 이항 근사의 표준오차를 구했습니다. 같은 문항에서 두 모델이 짝지어 채점되었다면 표준오차는 더 작아지므로(|z|가 더 큼) 이 근사는 차이의 유의성에 보수적입니다. 훈련 시드 분산은 포함하지 않습니다.</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크(n)</th>
+<th>Jamba</th>
+<th>Mixtral</th>
+<th>차(%p)</th>
+<th>z</th>
+<th>Llama-2 70B 대비 z</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HellaSwag(10,042)</td>
+<td>87.1</td>
+<td>86.7</td>
+<td>+0.4</td>
+<td>0.84</td>
+<td>+3.7</td>
+</tr>
+<tr>
+<td>WinoGrande(1,267)</td>
+<td>82.5</td>
+<td>81.2</td>
+<td>+1.3</td>
+<td>0.85</td>
+<td>+1.5</td>
+</tr>
+<tr>
+<td>ARC-E(2,376)</td>
+<td>73.5</td>
+<td>77.6</td>
+<td><strong>-4.1</strong></td>
+<td><strong>-3.3</strong></td>
+<td>-5.5</td>
+</tr>
+<tr>
+<td>ARC-C(1,172)</td>
+<td>64.4</td>
+<td>66.0</td>
+<td>-1.6</td>
+<td>-0.8</td>
+<td>-1.5</td>
+</tr>
+<tr>
+<td>PIQA(1,838)</td>
+<td>83.2</td>
+<td>83.0</td>
+<td>+0.2</td>
+<td>0.16</td>
+<td>+0.3</td>
+</tr>
+<tr>
+<td>NQ(3,610)</td>
+<td>45.9</td>
+<td>44.8</td>
+<td>+1.1</td>
+<td>0.94</td>
+<td>-0.9</td>
+</tr>
+<tr>
+<td>TruthfulQA(817)</td>
+<td>46.4</td>
+<td>46.8</td>
+<td>-0.4</td>
+<td>-0.16</td>
+<td>+0.6</td>
+</tr>
+<tr>
+<td>BoolQ(3,270)</td>
+<td>88.2</td>
+<td>88.4</td>
+<td>-0.2</td>
+<td>-0.25</td>
+<td>+3.8</td>
+</tr>
+<tr>
+<td>GSM8K(1,319)</td>
+<td>59.9</td>
+<td>60.4</td>
+<td>-0.5</td>
+<td>-0.26</td>
+<td>+2.4</td>
+</tr>
+<tr>
+<td>HumanEval(164)</td>
+<td>29.3</td>
+<td>34.8</td>
+<td>-5.5</td>
+<td>-1.07</td>
+<td>-0.1</td>
+</tr>
+<tr>
+<td>MMLU(14,042)</td>
+<td>67.4</td>
+<td>70.6</td>
+<td><strong>-3.2</strong></td>
+<td><strong>-5.8</strong></td>
+<td>-4.3</td>
+</tr>
+<tr>
+<td>BBH(6,511)</td>
+<td>45.4</td>
+<td>50.3</td>
+<td><strong>-4.9</strong></td>
+<td><strong>-5.6</strong></td>
+<td>-6.6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Mixtral 대비 Jamba가 유의하게 높은 칸은 없고(0/12), 유의하게 낮은 칸이 ARC-E, MMLU, BBH 셋이며 나머지 9칸은 표본 오차 안</strong>입니다(QuAC는 F1이라 제외). 논문의 &quot;comparably&quot;(§5.1)는 12칸 중 9칸에서 맞고, 집계 과제 MMLU·BBH에서는 3–5%p 낮습니다.</li>
+<li>Llama-2 70B 대비는 HellaSwag +1.8%p(z 3.7), BoolQ +3.2(3.8), GSM8K +4.6(2.4)에서 높고 ARC-E -6.7, MMLU -2.4(-4.3), BBH -5.8(-6.6)에서 낮습니다.</li>
+<li>HumanEval은 164문항이라 29.3%의 Wilson 95% 구간이 22.9–36.7%입니다. 5.5%p 차이는 표본 오차 안입니다.</li>
+</ul>
+<h3>5.2 표 2 기준선 값의 출처 (옮겨 온 값인가)</h3>
+<p>논문은 기준선 값이 재평가인지 인용인지 적지 않습니다. 원 논문의 표(Mixtral 2401.04088 표 2, 3, Gemma 2403.08295 표 6, Llama 2 2307.09288 표 3, 4)와 소수 첫째 자리까지 맞는지 대조했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th>같은 값</th>
+<th>다른 값 (표 2 대 원 논문)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mixtral</td>
+<td>MMLU 70.6, HellaSwag 86.7(10-shot), WinoGrande 81.2(5-shot)</td>
+<td>PIQA 83.0 대 83.6, ARC-E 77.6 대 83.1, ARC-C 66.0 대 59.7(0-shot), NQ 44.8 대 30.6, HumanEval 34.8 대 40.2, GSM8K 60.4 대 58.4</td>
+</tr>
+<tr>
+<td>Llama-2 13B</td>
+<td>MMLU, HellaSwag 80.7, PIQA, WinoGrande 72.8, ARC-E, HumanEval, BBH, BoolQ 81.7(8칸)</td>
+<td>ARC-C 59.4 대 49.4, NQ 37.7 대 31.2, GSM8K 34.7 대 28.7</td>
+</tr>
+<tr>
+<td>Llama-2 70B</td>
+<td>HumanEval 29.9, BBH 51.2</td>
+<td><strong>MMLU 69.8 대 68.9</strong>, GSM8K 55.3 대 56.8, NQ 46.9 대 33.0</td>
+</tr>
+<tr>
+<td>Gemma 7B</td>
+<td>MMLU, HellaSwag 81.2, PIQA, WinoGrande 72.3, ARC-E, ARC-C, HumanEval, BBH(8칸)</td>
+<td>NQ 32.6 대 23.0, GSM8K 54.5 대 46.4, BoolQ 87.2 대 83.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 2의 기준선은 <strong>일부 칸은 원 논문 값과 소수 첫째 자리까지 같고(옮김으로 보임), 나머지는 다릅니다(재평가로 보임).</strong> Llama-2 13B·Gemma 7B의 일치한 칸은 Gemma 논문 표 6의 값(HellaSwag 0-shot, WinoGrande &quot;partial scoring&quot;)이고, 표 2의 열 머리는 HellaSwag 10-shot, WinoGrande 5-shot, ARC-E 0-shot, ARC-C 25-shot입니다. 같은 열 안에서 <strong>Jamba·Mixtral 칸(10-shot)과 Gemma·Llama-2 13B 칸(원 논문의 0-shot)이 서로 다른 설정일 수 있습니다.</strong> 추측이 아니라 &quot;값이 원 논문 표와 일치하는 칸은 그 논문의 설정&quot;이라는 대조 결과입니다. 어느 칸이 어느 설정인지는 논문에 없습니다.</li>
+<li>Llama-2 70B의 MMLU는 69.8인데 Llama 2 논문의 68.9와 한 자리가 바뀐 꼴입니다(Mixtral 논문은 69.9). 오타인지 재평가인지는 모릅니다(<code>04</code> D4).</li>
+<li>따라서 <strong>표 2는 &quot;같은 설정으로 새로 잰 비교표&quot;가 아닙니다.</strong> Jamba의 칸이 어떻게 평가됐는지, 기준선 중 어느 칸이 같은 harness로 잰 것인지 알 수 없습니다.</li>
+</ul>
+<h3>5.3 표 3: 장문 QA</h3>
+<p>평균을 다시 계산하면 Mixtral 0.434, Jamba 0.436로 <strong>차이 0.002</strong>이고 논문의 0.43 대 0.44는 이 평균의 반올림 표기입니다(<code>0.436</code>이 0.44로, <code>0.434</code>가 0.43으로 올라가 표기상 0.01 차이로 보임). Jamba가 높은 칸은 LongFQA +0.02, NarrativeQA +0.01, NQ +0.02이고 낮은 칸은 CUAD -0.02, SFiction -0.02입니다. 문항 수·시드·few-shot 선택이 논문에 없어 표본 오차는 계산할 수 없습니다. 서술 &quot;outperforms Mixtral on most of the datasets as well as on average&quot;는 3/5, 평균 +0.002의 의미입니다.</p>
+<h3>5.4 절제 표 4, 5, 7, 8: 단일 실행</h3>
+<p>모든 칸은 <strong>한 번의 학습 실행</strong>으로 보이고(시드·구간 없음) 모델의 파라미터 수·폭·깊이도 적혀 있지 않습니다. 아래는 평가셋 표본 오차만 본 z입니다(독립 근사, 훈련 시드 분산 미포함). 그림 <code>report/figures/own_ablation.png</code>.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>HellaSwag(%p, z)</th>
+<th>WinoGrande</th>
+<th>NQ</th>
+<th>로그확률(C4, Books, Code)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 4(1.3B): Jamba 1:7 - Attention</td>
+<td>+2.7, 4.0</td>
+<td>+2.1, 1.1</td>
+<td>+1.5, 1.8</td>
+<td>+0.010, +0.009, +0.010</td>
+</tr>
+<tr>
+<td>표 4: Attention - Mamba</td>
+<td>-0.2, -0.3</td>
+<td>+0.2, 0.1</td>
+<td>0.0, 0.0</td>
+<td>0.000, -0.002, -0.003</td>
+</tr>
+<tr>
+<td>표 4: Jamba 1:3 - 1:7</td>
+<td><strong>0.0</strong>, 0.0</td>
+<td><strong>0.0</strong>, 0.0</td>
+<td>+0.5, 0.6</td>
+<td>0.000, +0.001, <strong>0.000</strong></td>
+</tr>
+<tr>
+<td>표 5(7B): Jamba - Attention</td>
+<td>+2.1, 3.1</td>
+<td>-0.9, -0.5</td>
+<td>+1.7, 2.1</td>
+<td>+0.008, +0.008, +0.007</td>
+</tr>
+<tr>
+<td>표 5: Attention - Mamba</td>
+<td>+0.2, 0.3</td>
+<td><strong>+3.9, 2.0</strong></td>
+<td>-0.3, -0.4</td>
+<td>+0.001, -0.001, -0.008</td>
+</tr>
+<tr>
+<td>표 7(MoE): MoE - 비MoE</td>
+<td>+3.5, 5.2</td>
+<td>+2.4, 1.2</td>
+<td>+3.5, 4.0</td>
+<td>+0.013, +0.013, +0.014</td>
+</tr>
+<tr>
+<td>표 8: RoPE - 위치 정보 없음</td>
+<td>+0.3, 0.5</td>
+<td>+1.3, 0.7</td>
+<td>0.0, 0.0</td>
+<td><strong>0.000, 0.000, 0.000</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>하이브리드가 순수 Attention·Mamba보다 낫다</strong>: 표 4의 HellaSwag(+2.7%p), 표 5의 HellaSwag(+2.1%p)는 표본 오차 기준으로 유의하고(z 3.1–4.0) 로그확률도 세 도메인에서 일관되게 약 +0.008–0.010(바이트당)입니다. WinoGrande는 표본 오차 안이며 표 5에서는 Attention이 Jamba보다 0.9%p 높습니다. 즉 <strong>방향은 일관되나 효과는 작고 단일 실행입니다.</strong> 순수 Attention과 순수 Mamba는 표 4에서 구별되지 않고 표 5에서는 WinoGrande만 3.9%p(z 2.0) 차이입니다.</li>
+<li><strong>1:3 대 1:7이 &quot;차이 없음&quot;</strong>: 7개 열 중 5개(HellaSwag 65.1, WinoGrande 61.7, OLLM 37.2, C4, Code)가 소수점까지 <strong>정확히 같습니다.</strong> 서로 다른 두 모델이 문항의 10%에서 다르게 답한다고 가정하면 HellaSwag에서 0.1%p 반올림 안에 같을 확률이 약 13%, WinoGrande 약 4.5%, 둘이 함께 약 0.6%입니다(d = 0.2이면 0.3%). 표의 복사 오류나 같은 체크포인트의 평가일 가능성을 배제할 수 없고, 어느 쪽이든 &quot;차이 없음&quot;의 증거는 약합니다(<code>04</code> D3).</li>
+<li><strong>표 8(위치 정보)</strong>: NQ와 로그확률 세 칸이 두 모델에서 소수점까지 같습니다(같은 방식의 우연 확률은 NQ 단독 약 5–8%이고 로그확률 세 칸을 합치면 훨씬 작음). 반면 NarrativeQA는 50.5 대 46.2로 <strong>4.3 F1 차이</strong>가 나 같은 표 안에서 칸마다 잡음의 크기가 크게 다릅니다. 같은 가족 모델의 차이를 잡음의 대용으로 보면 정확도형 벤치마크에서 0.5–1.3%p, F1형에서 4.3입니다. 이 대용 잡음 기준에서 표 4, 5의 WinoGrande·NQ 차이(1–4%p)는 잡음과 구별되지 않습니다.</li>
+<li><strong>MoE의 이득(표 7)</strong>: HellaSwag +3.5%p(z 5.2), NQ +3.5(z 4.0), 로그확률 +0.013이 가장 큰 개선입니다. 단 MoE 모델의 &quot;7B&quot;가 총 파라미터인지 활성인지 적혀 있지 않아 같은 계산량 비교인지 확인할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_ablation.png" alt="우리가 그린 그래프: 절제 표의 차이와 평가셋 표본 오차 95% 구간" /></p>
+<p><em>우리가 그린 그래프: 절제 표의 차이와 평가셋 표본 오차 95% 구간</em></p>
+<h3>5.5 표 6: 순수 Mamba의 문맥 내 학습 실패</h3>
+<p>IMDB(테스트 25,000, 이진 분류)에서 순수 Mamba는 <strong>48.8%로 무작위(50%)보다 낮습니다</strong>(Wilson 95% 구간 48.2–49.4, 0.5와의 z = -3.8). 논문 §6.2가 설명하듯 정답 형식(&quot;Positive&quot;/&quot;Negative&quot;)을 지키지 않는 출력이 오답으로 처리된 결과로, 이 숫자는 &quot;분류 능력이 없다&quot;가 아니라 &quot;형식 준수와 ICL 형식 포착의 실패&quot;입니다. 하이브리드는 90.9%로 Attention(84.1%)보다 <strong>+6.8%p 높습니다(z 23)</strong>. QuAC(F1)는 -1.3, NarrativeQA는 -2.1 낮습니다(문항 수 없음). 즉 &quot;하이브리드가 Attention과 같다&quot;(§6.2)는 IMDB에서는 6.8%p 우세이고 나머지 둘에서는 1–2 F1 열세인 혼합 결과입니다. 이 표는 1.3B 한 규모, 단일 실행, 세 데이터셋이라 &quot;순수 Mamba는 ICL이 약하다&quot;를 <strong>약한 관찰</strong>로만 인용해야 합니다(그림 8의 유도 head는 예 하나, 12개 head 발견이 정량적 근거 없음).</p>
+<h2>6. 파라미터 맞춤(1.3B, 7B)을 확인할 수 없음</h2>
+<p>출시 모델의 폭·깊이(4096, 32층, MLP 14336)로 MoE 없이 같은 폭·깊이의 모델을 세면 순수 Attention 6.98B, 하이브리드 1:7 8.75B(+25%), 순수 Mamba 9.01B(+29%)입니다(임베딩 제외). Mamba 층이 attention 층의 2.5배이기 때문입니다. 표 4, 5의 모델이 모두 &quot;1.3B&quot;, &quot;7B&quot;라 적혀 있으므로 폭을 줄여 맞췄을 것이나 <strong>폭, 깊이, MLP 크기, 파라미터 수가 논문에 없어</strong> 같은 파라미터·같은 FLOPs 비교인지 확인할 수 없습니다. 같은 토큰 수(250B, 50B)로 학습했다는 것만 적혀 있습니다. 이 점이 &quot;하이브리드가 낫다&quot;의 가장 큰 열린 교락입니다(<code>04</code> C2).</p>
+<h2>7. 그림 4: 건초더미 속 바늘</h2>
+<p>그림 4(11 깊이 × 6 길이 = 66칸)는 숫자가 없어 칸 색을 색 막대로 되돌렸습니다(오차 약 ±0.02). 전체 평균 0.959이고 27칸이 0.99 이상, 6칸이 0.9 미만입니다. <strong>길이별 평균은 2K 0.993, 4K 0.985, 8K 0.977, 32K 0.961, 128K 0.967, 256K 0.871</strong>이고 최솟값은 256K에서 0.66(깊이 0%)과 0.68(10%)입니다. 서술 &quot;excellent performance… up to 256K&quot;(§5.2.1)는 128K까지는 맞고, 256K의 앞쪽(깊이 0–30%)에서 0.66–0.85로 떨어집니다. 칸마다 시행 수와 바늘 종류(단일 간단 문장)가 논문에 없어 표본 오차는 계산하지 못했습니다. 그림 <code>report/figures/own_niah.png</code>.</p>
+<p><img src="figures/own_niah.png" alt="우리가 그린 그래프: 그림 4를 색에서 되돌린 추정값과 길이별 평균·최솟값" /></p>
+<p><em>우리가 그린 그래프: 그림 4를 색에서 되돌린 추정값과 길이별 평균·최솟값</em></p>
+<h2>8. 수식이 없는 논문에서 한 것의 범위</h2>
+<p>논문에 수식이 없으므로 &quot;식 유도 검산&quot;은 설정값 산술(§1–5)과 표의 재계산(§6)입니다. 작은 무작위 텐서로 두 계산 방식을 비교하는 결정적 확인은 이 논문에 해당 대상(순환형·청크형처럼 동치인 두 경로)이 없어 하지 않았습니다. Mamba 층의 계산(순환 대 스캔)은 <code>mamba/</code>의 구현 분석(순차 = 결합 = 청크, 1e-12 이내)이 다루었습니다.</p>
+<h2>9. 그림 2–4를 읽은 방법과 한계</h2>
+<p><code>analysis/read_figures.py</code>가 PDF의 벡터 그래픽(막대 사각형, 선 경로, 칸 색)과 축 격자선 좌표로 값을 환산합니다. 그림 2는 y격자 0K=637.2 pt, 140K=540.2 pt, 그림 3a는 0=331.0, 500=315.5 pt, 그림 3b는 0=330.3, 500=311.9 pt를 썼고 PDF의 눈금과 논문 본문의 숫자(예: Jamba 140K)가 맞는지로 환산을 확인했습니다. 논문이 값을 표로 주지 않았으므로 이 숫자는 <strong>그림에서 읽은 추정값</strong>입니다.</p>
+</section>
+<section class="chapter"><h1>04. 주장 검증 C1–C15와 불일치·코드 대조 D1–D10 (Jamba)</h1>
+<p><strong>공식 학습·추론 코드는 공개되지 않았습니다</strong>(논문 §4는 사내 프레임워크). 코드 대조는 <strong>공식이 아닌</strong> HF <code>transformers</code>의 <code>modeling_jamba.py</code>·<code>configuration_jamba.py</code>(Apache-2.0, 저작권 &quot;AI21 Labs Ltd. and the HuggingFace Inc. team&quot;, 최종 커밋 6984922, 2026-12-11)와 공개 모델의 <code>config.json</code>을 정적으로 읽은 결과입니다. 실행하지 않았고 가중치도 받지 않았습니다. 코드가 논문과 같다는 것은 &quot;공개 구현이 논문 서술과 맞다&quot;이지 &quot;AI21의 학습 코드와 같다&quot;가 아닙니다.</p>
+<h2>1. 주장 검증</h2>
+<p>판정은 <strong>확인</strong>(우리 재계산·코드 대조로 맞음), <strong>부분</strong>(맞는 부분과 아닌 부분이 있음), <strong>약함</strong>(증거가 단일 실행·표본 오차 안), <strong>수정</strong>(서술을 고쳐야 함), <strong>확인 불가</strong>입니다. 위치는 arXiv v2 기준입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>총 52B, 활성 12B (표 1, §3.1)</td>
+<td><strong>확인</strong></td>
+<td>설정값 산술 51,570,323,328 = HF safetensors 총수(차이 0), 활성 12.11B(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>KV 캐시 256K에서 4GB, 같은 크기 Transformer의 1/8 (표 1, §2)</td>
+<td><strong>확인</strong>(단서 4개)</td>
+<td>표 1 네 행 모두 일치. 단 단위는 GiB, 8배는 KV head 8개 기준(MHA 대비 32배), Mistral의 32GB는 슬라이딩 윈도 4096을 무시한 가정(윈도 구현이면 0.5 GiB), Mamba 상태 8.3–16.6 MiB 미포함(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>80GB GPU 하나에 최대 문맥 140K, Mixtral의 2배, Llama-2 70B의 7배 (그림 2, §3.1)</td>
+<td><strong>부분</strong></td>
+<td>140K·2배는 읽은 값 140.3K·2.19배와 맞음. 7배는 그림에서 8.7배(D1). 가중치와 bf16 KV만 세면 한계가 수십만–200만 토큰이라 그림의 값은 KV가 아닌 다른 메모리(작업 공간 등)가 정하는 것으로 보임(<code>03</code> §3). int8이 필요(bf16 103 GB)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>처리량이 Mixtral의 3배 (§1, §3.2, 그림 3)</td>
+<td><strong>수정</strong></td>
+<td>그림 3b에서 128K 2.49배, 그림 3a에서 Jamba 배치 16 대 Mixtral 배치 8이 2.67배(같은 배치는 최대 1.72배). 같은 효율의 산술 상한은 약 2.05배이고 2.49배는 Mixtral attention이 1.5배 비효율일 때 나옴. Mixtral은 학습 문맥 32K 밖(D2, <code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Mixtral·Llama-2 70B에 견줄 성능 (표 2, §5.1)</td>
+<td><strong>부분</strong></td>
+<td>Mixtral 대비 12칸 중 9칸이 표본 오차 안이나 ARC-E -4.1, MMLU -3.2, BBH -4.9%p는 유의하게 낮고 높은 칸은 없음. 기준선 값 일부는 원 논문 값을 옮긴 것으로 보이고 일부는 다름(<code>03</code> §5.2, D4)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>256K까지 훌륭한 바늘 검색 (그림 4, §5.2.1)</td>
+<td><strong>부분</strong></td>
+<td>색에서 되돌린 값: 128K까지 최솟값 ≥ 0.86이나 256K는 평균 0.87, 깊이 0–10%에서 0.66–0.68. 단일 바늘·칸별 시행 수 미상(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>장문 QA에서 Mixtral보다 낫다 (표 3, §5.2.2)</td>
+<td><strong>약함</strong></td>
+<td>평균 0.436 대 0.434(차 0.002), 5개 중 3개가 높음. 문항 수·시드 없음(<code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>하이브리드가 순수 Attention·Mamba보다 낫다 (표 4, 5, §6.1)</td>
+<td><strong>약함</strong></td>
+<td>방향은 일관(HellaSwag +2.1–2.7%p, z 3.1–4.0, 로그확률 +0.007–0.010)이나 단일 실행이고 폭·깊이·파라미터 수 미공개라 같은 파라미터·FLOPs인지 확인 불가. 같은 폭이면 Mamba 쪽이 25–29% 큼(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>1:3과 1:7은 사실상 차이 없고 1:7이 효율적 (표 4, §6.1)</td>
+<td><strong>약함</strong></td>
+<td>7개 열 중 5개가 소수점까지 동일(우연 확률 약 0.6% 이하, D3). &quot;차이 없음&quot;의 증거로 약하고 층 비율을 더 넓은 범위(1:1, 1:15 등)로 시험하지 않음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>순수 Mamba는 문맥 내 학습이 약하고 하이브리드는 아니다 (표 6, §6.2)</td>
+<td><strong>약함</strong>(방향은 외부 문헌이 지지)</td>
+<td>IMDB 48.8%(무작위 아래, 형식 실패), 하이브리드 90.9% 대 Attention 84.1%. QuAC·NarrativeQA는 F1이고 하이브리드가 1–2 낮음. 1.3B 한 규모, 단일 실행. Repeat After Me(2402.01032, 초록 수준)가 고정 상태 모델의 복사·검색 약점을 이론으로 지지</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>MoE가 하이브리드를 개선 (표 7, §6.3)</td>
+<td><strong>확인</strong>(크기는 단서)</td>
+<td>HellaSwag +3.5%p(z 5.2), NQ +3.5(z 4.0), 로그확률 +0.013. 단 MoE 모델 &quot;7B&quot;가 총인지 활성인지 미상이라 같은 계산량 비교인지 불명(총 파라미터가 더 크면 당연한 이득)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>하이브리드는 명시적 위치 정보가 필요 없다 (표 8, §6.5)</td>
+<td><strong>약함</strong></td>
+<td>표본 오차 안(HellaSwag +0.3, WinoGrande +1.3, ARC-C -0.3, BoolQ -1.0%p). NarrativeQA는 RoPE가 4.3 F1 낮음(50.5 대 46.2). 1.3B 250B 토큰 단일 실행이고 256K에서의 위치 정보 유무 비교는 없음. 공개 구현은 attention에 RoPE를 쓰지 않아 서술과 일치(D6의 확인 항목)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>Mamba 대형 학습에 내부 RMSNorm이 손실 급등을 막는다 (그림 9, §6.4)</td>
+<td><strong>확인 불가</strong></td>
+<td>손실 곡선 한 쌍뿐이고 수치·시드 없음. 어떤 활성을 정규화했는지 논문에 없고 공개 구현이 dt, B, C 세 곳임을 보임(D7). 다른 해법(정밀도, 초기화)과의 비교 없음</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>학습은 1M 토큰 문맥까지 성공 (§3.1, §5.2)</td>
+<td><strong>확인 불가</strong></td>
+<td>결과·곡선·평가 없음</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>&quot;공개된 첫 production-grade Attention-SSM 하이브리드&quot; (§1)</td>
+<td><strong>인용 금지</strong></td>
+<td>서술적 우선 주장이고 기준(production-grade)이 정의되지 않음. 같은 해 Jamba-1.5(2408.12570), NVIDIA 8B 하이브리드(2406.07887), Samba(2406.07522) 등이 이어짐(초록 수준)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 내부 불일치와 코드 대조 (D1–D10)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치·근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>**그림 2의 Llama-2 70B 막대는 16.2K라 Jamba(140.3K)는 8.7배인데 본문·캡션은 &quot;7배&quot;**입니다. 7배면 막대가 20K여야 합니다. Mixtral 대 Jamba는 2.19배로 &quot;2배&quot;와 맞음</td>
+<td>§3.1, 그림 2. PDF 벡터에서 막대 높이를 눈금으로 환산(<code>analysis/read_figures.py</code>)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>서술 &quot;3배&quot;는 그림 3a에서 Jamba 배치 16(1,700) 대 Mixtral 배치 8(636) = 2.67배이고 그림 3b에서 128K 2.49배입니다. 같은 배치끼리는 8에서 1.72배</td>
+<td>§1, §3.2, 그림 3</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>표 4에서 서로 다른 두 모델(1:3, 1:7)의 HellaSwag 65.1, WinoGrande 61.7, OLLM 37.2, C4, Code가 같고, 표 8에서 두 모델의 NQ와 세 로그확률이 같습니다. 우연이면 확률이 작으므로 복사 오류인지 확인이 필요합니다</td>
+<td>표 4, 8. 확률은 <code>03</code> §5.4(가정: 문항의 10–20%에서 답이 다름)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 2의 Llama-2 70B MMLU 69.8은 Llama 2 논문 표 4의 68.9와 다르고(숫자 두 자리 바뀐 꼴) 표 2 열 머리의 shot 설정과 옮긴 값의 원 설정(Gemma 표 6의 HellaSwag 0-shot, WinoGrande partial scoring)이 맞지 않을 수 있습니다. 기준선 중 어느 칸이 새로 잰 것인지 적혀 있지 않습니다</td>
+<td>표 2, 5.1절. <code>03</code> §5.2</td>
+</tr>
+<tr>
+<td>D5</td>
+<td><strong>라우터</strong>: 논문은 &quot;top-2 전문가&quot;만 적습니다. 공개 구현은 전체 16개 로짓에 softmax를 하고 top-2를 고른 뒤 <strong>재정규화하지 않아</strong> 선택 가중치의 합이 1보다 작습니다(<code>JambaTopKRouter</code>, 표준정규 로짓에서 평균 0.39, 범위 0.20–0.83). Mixtral은 top-K 로짓에 softmax(합 1, Mixtral §2.1)입니다. 같은 &quot;top-2&quot;라도 출력 크기가 다릅니다</td>
+<td>HF <code>modeling_jamba.py</code> <code>JambaTopKRouter</code>, <code>analysis/jamba_checks.py</code> V9</td>
+</tr>
+<tr>
+<td>D6</td>
+<td><strong>위치 정보</strong>(확인): 공개 구현의 <code>JambaAttention.forward</code>는 회전 위치 임베딩을 적용하지 않습니다(함수 <code>apply_rotary_pos_emb</code>는 정의만 있고 호출하지 않음). 논문 §2, §6.5와 일치합니다</td>
+<td><code>modeling_jamba.py</code> 154–215행</td>
+</tr>
+<tr>
+<td>D7</td>
+<td><strong>Mamba 내부 RMSNorm</strong>: 논문은 &quot;Mamba 층에 RMSNorm&quot;(§2), &quot;내부 활성에 RMSNorm&quot;(§6.4)이라고만 적습니다. 공개 구현은 <strong>dt(크기 256), B(16), C(16) 세 곳</strong>에 RMSNorm(<code>dt_layernorm</code>, <code>b_layernorm</code>, <code>c_layernorm</code>)을 둡니다. 구현 주석이 &quot;falcon mamba와의 핵심 차이&quot;라고 적었습니다. 재현하려면 이 위치를 알아야 합니다</td>
+<td><code>JambaMambaMixer</code> 678–680, 722–724행</td>
+</tr>
+<tr>
+<td>D8</td>
+<td><strong>층 배치와 구성</strong>(확인): attention은 <code>i % 8 == 4</code>(층 4, 12, 20, 28), MoE는 <code>i % 2 == 1</code>이라 1:7, &quot;격층 MoE&quot;, 전문가 평균 8개/층(§3.1)과 맞습니다. §6.2의 &quot;1.3B 하이브리드의 attention 층은 4, 12, 20&quot;도 같은 규칙(24층)과 일치합니다. 그림 1(a)의 블록(아래부터 Mamba, Mamba MoE, Mamba, Mamba MoE, Transformer, Mamba MoE, Mamba, Mamba MoE)도 attention이 다섯 번째 층(색인 4)이고 MoE가 홀수 층이며 attention 층은 밀집 MLP라는 규칙과 같습니다</td>
+<td><code>configuration_jamba.py</code> <code>layers_block_type</code>, <code>layers_num_experts</code></td>
+</tr>
+<tr>
+<td>D9</td>
+<td><strong>논문에 없는 구성값</strong>: attention 32 head·KV 8·head 128, 은닉 4096, MLP 14336, Mamba 상태 16·확장 2·합성곱 4·dt rank 256(Mamba-1 형태), 부하 균형 손실 계수 0.001, 임베딩과 출력층 비공유, 어휘 65,536(64K와 같음), 사전 정규화 구조(층마다 RMSNorm 2개). 이 값 없이는 52B·4GB를 재계산할 수 없고 재계산하면 모두 맞습니다</td>
+<td><code>config.json</code>, <code>03</code> §1</td>
+</tr>
+<tr>
+<td>D10</td>
+<td><strong>판본</strong>: arXiv v2 제목은 &quot;…A Hybrid Transformer-Mamba Language Model&quot;, ICLR 2025 공식 목록의 제목은 &quot;…Hybrid Transformer-Mamba Language Models&quot;이고 저자가 61명(arXiv 22명)입니다. 학회 판 본문과 arXiv v2의 내용 차이는 OpenReview 접근 불가로 확인하지 못했습니다</td>
+<td>01 첫 절</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 증거 수준 요약 (인용할 때)</h2>
+<ul>
+<li><strong>그대로 인용 가능(재계산 일치)</strong>: 총 52B·활성 12B, 표 1의 KV 캐시 네 값(단서 포함), 구성(32층, attention 4층, MoE 16층, 위치 정보 없음), Mixtral 대비 짧은 문맥에서 같은 처리량.</li>
+<li><strong>단서를 붙여 인용</strong>: Mixtral·Llama-2 70B와 견줌(표본 오차 안, MMLU·BBH·ARC-E는 낮음), 장문 검색 256K(앞쪽 깊이에서 하락), MoE 이득.</li>
+<li><strong>인용하지 말 것</strong>: &quot;Mixtral의 3배 처리량&quot;(최대 2.5–2.7배, 설정 조건부), &quot;Llama-2 70B의 7배 문맥&quot;(그림은 8.7배), &quot;1:3과 1:7은 차이 없다&quot;(칸이 동일해 의심), &quot;하이브리드가 같은 파라미터에서 낫다&quot;(파라미터 맞춤 미확인), &quot;첫 production-grade 하이브리드&quot;.</li>
+</ul>
+</section></body></html>
