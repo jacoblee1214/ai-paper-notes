@@ -1,0 +1,1348 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mixture-of-Transformers 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Mixture-of-Transformers (arXiv:2411.04996) 분석 리포트</h1>
+<p class="meta">Meta AI · TMLR 2025(공식 목록 jmlr.org/tmlr/papers/ 확인, 2026-12-27) · 분석 판 arXiv v2(2025-05-08) · arXiv 라이선스 nonexclusive-distrib(CC BY 아님) · 공식 저장소는 튜토리얼과 모듈 3개(BSD-3-Clause), 학습·평가 코드 없음 · 산술, 표 재계산, 작은 텐서 항등식(추론·학습·시뮬레이션·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>구조와 FLOPs는 확인됩니다.</strong> 토큰당 행렬곱 FLOPs와 KV 캐시 크기가 같은 크기의 밀집 Transformer와 같고(작은 텐서에서 7,864,320 = 7,864,320, 식 (2)의 토큰별 계산과 최대 오차 6e-15), 파라미터는 모달리티 수 K배입니다. 모델 이름(크기)은 Chameleon 여섯 개가 어휘 65,536과 SwiGLU 규칙으로 센 총 파라미터와 ±0.4% 안에서 맞습니다.</li>
+<li><strong>&quot;같은 성능에 FLOPs 55.8%&quot;는 7B 텍스트 훈련 손실의 step-matching 비율(0.558)과 같고</strong>, 같은 실험의 이미지는 0.348, 전체 훈련은 0.455입니다. 음성 37.2%도 두 검증 세트 중 나쁜 쪽이어서 헤드라인은 보수적으로 고른 값입니다. 단 평가는 훈련·검증 손실뿐(하류 점수 없음), 모든 곡선이 한 번의 실행(시드·신뢰구간 없음), &quot;같음&quot;의 허용 오차가 없습니다.</li>
+<li><strong>MoE 비교의 전제가 설정에 따라 다릅니다.</strong> 논문 §6.1의 FFN 3D²는 실제 SwiGLU(8.0–9.0D²)와 달라, MoE-4x가 항상 파라미터가 더 많다는 서술은 K=2에서만 맞고 음성(K=3)에서는 7B 기준 19.43B 대 19.46B로 같습니다. MoT는 모달리티 표지를 입력으로 받고 MoE는 Expert Choice 정보 누출이 있어 조건이 대칭이 아닙니다.</li>
+<li><strong>이점이 규모와 함께 커진다는 그림 24 캡션은 라벨과 반대</strong>입니다(이미지 s 0.199 → 0.348, 94M → 7B). 벽시계 47.2%·75.6%는 스텝 s에 상수 1.355(MoT의 단계당 시간비)를 곱한 값이라 독립 측정이 아닙니다.</li>
+<li><strong>표기 불일치가 여럿 있습니다.</strong> 같은 세 모델의 FID가 그림 11과 12에서 약 5.4 어긋나고, 음성 단계 비율 범위 15.1–33.6%는 패널 라벨 15.1–19.9%이며, 공식 README는 37.2%와 벽시계 결과를 443M이라 적고 논문 그림은 7B입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 결과는 재현하지 않았고, 재현 자료도 없습니다.</strong> 7B 모델을 0.38–0.52조 토큰, 384 GPU로 학습하는 규모이고 자료의 일부가 비공개입니다. 공식 저장소에는 학습 루프, 자료 파이프라인, MoE 기준선, 평가 코드가 없습니다.</li>
+<li><strong>한 것:</strong> 식 (2)(3)의 구조 항등식 7개(T1–T7), 파라미터·FLOPs·토큰 예산 산술, 그림 라벨에서 읽은 step-matching 비율 정리, 논문 내부 불일치 점검(CPU 1초 미만).</li>
+</ul>
+<h2>그림</h2>
+<p><img src="figures/own_params.png" alt="층당 추가 파라미터" /></p>
+<p class="cap">우리가 그린 그래프: 층당 추가 파라미터(D² 단위), MoT와 MoE, FFN 두 규약.</p>
+<p><img src="figures/own_headline.png" alt="헤드라인 해체" /></p>
+<p class="cap">우리가 그린 그래프: 헤드라인 FLOPs 비율이 같은 실험의 어떤 값인지.</p>
+<p><img src="figures/own_scale.png" alt="규모 추세" /></p>
+<p class="cap">우리가 그린 그래프: Chameleon 규모별 step-matching 비율(논문 그림 6의 범례에서 읽음).</p>
+<p><img src="figures/own_wall.png" alt="벽시계 환산" /></p>
+<p class="cap">우리가 그린 그래프: 벽시계 비율은 스텝 비율에 상수를 곱한 값.</p>
+<p><img src="figures/own_fid.png" alt="FID 오프셋" /></p>
+<p class="cap">우리가 그린 그래프: 그림 11과 그림 12의 FID.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Mixture-of-Transformers (arXiv:2411.04996)</h1>
+<p>분석 판은 arXiv v2(2025-05-08, 48쪽)이고, 이는 TMLR 게재판(PDF 머리에 &quot;Published in Transactions on Machine Learning Research (04/2025)&quot;)입니다. v1은 2024-11-07입니다. v1 본문은 받아 보지 않아 v1과 v2의 내용 차이는 확인하지 못했습니다(v2의 서술에서 알 수 있는 것은 MoE 기준선 설명, 벽시계·수평 확장 절, MoT와 MoE의 결합 절이 &quot;additional experiments&quot;로 소개된다는 점뿐입니다). 제목은 arXiv API로 확인했습니다(&quot;Mixture-of-Transformers: A Sparse and Scalable Architecture for Multi-Modal Foundation Models&quot;, 2026-12-27). 저자는 Weixin Liang(Stanford, Meta 근무 중 작업) 외 Meta 소속 10명입니다. 이 분석의 쪽·표·그림 번호는 모두 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li><strong>다중 모달리티 사전학습의 비용</strong>(§1): Chameleon은 Llama 2와 텍스트 성능을 맞추는 데 9.2조 토큰이 들었고(Llama 2는 2조), 모달리티마다 최적화 성질이 달라 밀집 Transformer 안에서 충돌한다는 서술입니다(그림 15). 근거로 밀집 모델의 중간 활성이 모달리티별로 묶인다는 PCA(그림 2b, 부록 그림 23)를 듭니다.</li>
+<li><strong>MoE의 약점</strong>(§1): 학습된 라우터는 전문가 부하가 치우치고 학습이 불안정하다는 주장입니다. 모달리티를 기준으로 한 규칙 기반 라우팅이 학습된 라우팅보다 낫다는 선행 연구(VLMo, MoMa 등, §1·§7.2)가 동기입니다.</li>
+<li><strong>목표</strong>: 모달리티 정보가 이미 주어진 입력에서, 밀집 모델과 <strong>FLOPs가 정확히 같으면서</strong> 모달리티별 파라미터를 두는 희소 구조를 만들어 같은 품질에 닿는 FLOPs를 줄입니다.</li>
+</ul>
+<h2>2. 방법: 모달리티별 비임베딩 파라미터, 전역 attention (§2.2, 그림 3, 알고리즘 1)</h2>
+<ul>
+<li><strong>식 (1)</strong>: 밀집 층 <code>a = Attn(x)</code>, <code>h = x + LN_attn(a)</code>, <code>out = h + LN_ffn(FFN(h))</code>. 정규화가 부층의 출력에 걸립니다.</li>
+<li><strong>식 (2)</strong>: MoT는 위 층의 비임베딩 파라미터(Q·K·V·O 투영, 두 정규화, FFN)를 모달리티 m ∈ {텍스트, 이미지, 음성}마다 따로 두고, 토큰 i는 자기 모달리티 <code>m_i</code>의 가중치로 투영되고 <code>m_i</code>의 정규화·FFN을 거칩니다. <strong>attention 점수 계산(softmax(QKᵀ/√d)V)은 전 모달리티 토큰에 걸쳐 하나로 공유</strong>합니다(전역 self-attention).</li>
+<li><strong>식 (3)</strong>: <code>GlobalAttn = softmax(QKᵀ/√d_k) V W_O^{m_i}</code>, <code>Q_i = x_i W_Q^{m_i}</code>, 즉 출력 투영도 토큰 자신의 모달리티 것입니다.</li>
+<li><strong>알고리즘 1</strong>: 토큰을 모달리티별로 묶어 투영한 뒤 원래 순서로 복원해 전역 attention을 하고, 다시 묶어 출력 투영·정규화·FFN을 합니다.</li>
+<li><strong>라우터가 없습니다.</strong> 어느 모달리티의 가중치를 쓸지는 토큰의 모달리티 표지(입력 구성 방식으로 알려진 값)로 정해집니다. 학습 파라미터가 아닙니다(§1, §6.1).</li>
+<li><strong>FLOPs가 밀집과 같다는 서술</strong>(§1, §3.1): 토큰마다 밀집 층과 같은 모양의 행렬곱 한 번씩을 하므로 맞습니다(<code>03</code> §1, 토이 T6로 형상 계산 확인). 파라미터는 모달리티 수 K배가 됩니다(<code>03</code> §2). 논문은 KV 캐시와 추론 시 메모리는 다루지 않습니다.</li>
+<li><strong>MoE 기준선</strong>(§3.2.1): Expert Choice(EC) 라우팅, 전문가 2·3·4개(MoE-2x/3x/4x)입니다. 논문은 EC가 인과 생성에 그대로 못 쓰이고 학습·평가 모두에서 미래 토큰 정보가 샌다고 인정하며(두 혼란 요인) 평가도 같은 EC 라우팅으로 했다고 적습니다. 용량 계수, 전문가 크기, 부하 균형 손실, MoE가 FFN에만 걸리는지는 본문에 없습니다.</li>
+</ul>
+<h2>3. 실험과 주장 (표·그림 번호)</h2>
+<p>세 설정에서 MoT와 밀집, MoE-4x를 <strong>같은 FLOPs로 처음부터</strong> 학습합니다. 지표는 거의 전부 <strong>검증·훈련 손실</strong>이고, 비교 방식은 &quot;MoT가 밀집의 최종 손실에 닿는 스텝 / 밀집의 스텝&quot;(step matching, 라벨 <code>s</code>)입니다. 스텝당 FLOPs가 같으므로 <code>s</code>가 곧 FLOPs 비율입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>모델 크기(표)</th>
+<th>토큰</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chameleon(텍스트 + 이산 이미지, 모두 자기회귀)</td>
+<td>37M, 94M, 443M, 1.5B, 7B(표 1)</td>
+<td>0.17–0.38조</td>
+<td>7B에서 밀집과 같은 손실에 FLOPs 55.8%(검증 8개), 훈련 손실 45.5%, 이미지 34.8%</td>
+<td>그림 5, 6, 24</td>
+</tr>
+<tr>
+<td>+ 음성(SpiRit-LM 자료, 세 번째 모달리티)</td>
+<td>443M, 880M, 1.5B, 7B(표 3)</td>
+<td>0.25–0.38조</td>
+<td>7B에서 음성 FLOPs 37.2%(검증), 음성 훈련 손실 22.9%</td>
+<td>그림 8, 9, 25</td>
+</tr>
+<tr>
+<td>Transfusion(텍스트 자기회귀 + 이미지 확산)</td>
+<td>163M, 760M, 1.4B, 7B(표 4)</td>
+<td>0.52조</td>
+<td>7B 이미지 FLOPs 약 3분의 1, 760M MoT가 1.4B 밀집을 FID·CLIP·CIDEr에서 능가</td>
+<td>그림 10, 11, 12</td>
+</tr>
+<tr>
+<td>절제: 모달리티 분리를 어느 부품까지</td>
+<td>880M(표 5)</td>
+<td>0.25조</td>
+<td>FFN만 분리해도 큰 이득, attention(Q·K·V) 추가 분리가 더 이득, 정규화 분리는 영향 미미</td>
+<td>그림 14, §3.5</td>
+</tr>
+<tr>
+<td>모달리티 하나 빼기(LOO)</td>
+<td>443M, 세 모달리티</td>
+<td>0.25조</td>
+<td>두 모달리티를 한 탑에 합치면 성능이 떨어지고 비대칭</td>
+<td>그림 15, §4</td>
+</tr>
+<tr>
+<td>MoT + 텍스트 FFN을 MoE-4x로</td>
+<td>373M, 760M</td>
+<td></td>
+<td>텍스트가 더 좋아지고 이미지 이득 유지(예비 결과)</td>
+<td>그림 16, 17, §5</td>
+</tr>
+<tr>
+<td>시스템: 수평 확장, 벽시계 시간</td>
+<td>443M(그림 18), 7B로 표기(그림 19)</td>
+<td></td>
+<td>GPU 16 → 256에서 이득 증가(이미지 s 42.1% → 21.6%), 벽시계 이미지 47.2%, 텍스트 75.6%</td>
+<td>그림 18, 19, §6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>헤드라인 수치의 정체</strong>는 <code>03</code> §4에서 풀었습니다. 55.8%는 7B 텍스트 훈련 손실의 <code>s</code>(그림 6t 라벨 0.558)와 같고, 37.2%는 음성 검증 두 세트 중 나쁜 쪽(PPL30K 0.372, LL60K 0.313), &quot;3분의 1&quot;은 Transfusion 7B 이미지의 훈련 0.309와 검증 0.374 사이입니다.</li>
+<li><strong>정리된 MoE 비교</strong>(§1 항목 5, 그림 5·6·8·9·12): MoE-4x가 &quot;MoT보다 희소 파라미터가 많은데도 졌다&quot;는 논리입니다. 총 파라미터 비교는 <code>03</code> §2에서 다시 셌습니다.</li>
+<li><strong>재현 자료</strong>: 공식 저장소(<code>facebookresearch/Mixture-of-Transformers</code>, BSD-3-Clause)는 &quot;playbook&quot;이라 부르는 튜토리얼과 모듈 3개이고 학습·평가 코드, MoE 기준선, 자료 파이프라인은 없습니다(<code>04</code> D3, D5).</li>
+</ul>
+<h2>4. 한계 (논문 자신의 서술과 읽다가 보이는 빈칸)</h2>
+<ul>
+<li><strong>논문 자신</strong>(§3.2.1, §6.2.2, §3.4.2): EC 라우팅이 미래 토큰 정보를 흘릴 수 있어 MoE-4x 수치가 과대·과소일 수 있다고 인정합니다. 벽시계 시간은 AWS p4de(A100) 한 환경이고 클러스터가 바뀌면 상대 성능이 달라질 것이라고 적습니다. Transfusion에서 텍스트 이득이 &quot;미미하거나 없음&quot;이라고 인정합니다(§3.4.2). MoT와 MoE의 결합은 &quot;초기 개념 증명&quot;이고 MoE-4x가 Transfusion에서는 검증 개선이 없었다고 적습니다(§5, 각주 8). 규모 법칙 연구가 아니라 상대 성능 비교라고 합니다(각주 4).</li>
+<li><strong>빈칸</strong>(이 분석이 <code>03</code>·<code>04</code>에서 확인한 것):
+<ul>
+<li><strong>시드와 반복이 없습니다.</strong> 본문 어디에도 &quot;seed&quot;, 신뢰구간, 오차 막대가 없고 모든 곡선은 한 번의 실행입니다(<code>03</code> §5).</li>
+<li><strong>하이퍼파라미터가 Transfusion 한 곳에만 있습니다</strong>(§3.4.1: AdamW, 학습률 3e-4, 4000스텝 워밍업, 1.5e-5까지 코사인, 가중치 감쇠 0.1). Chameleon·음성 설정의 학습률·스케줄·웜업, MoE의 용량 계수와 전문가 크기는 없습니다.</li>
+<li><strong>&quot;같은 성능&quot;의 기준이 정의되어 있지 않습니다.</strong> 손실이 밀집의 최종값 이하이면 맞춘 것으로 보며 허용 오차나 동등성 검정이 없습니다. 하류 벤치마크(이해·생성 과제 점수)는 Chameleon·음성 설정에 없고 손실만입니다(<code>03</code> §4).</li>
+<li><strong>FLOPs와 파라미터의 서술에 오류가 있습니다.</strong> FFN을 3D²로 적은 §6.1의 식은 실제 SwiGLU(약 8D²)와 다르고, 그 때문에 MoE 대 MoT의 추가 파라미터 비교가 바뀝니다(<code>03</code> §2, <code>04</code> D7, D8).</li>
+<li><strong>그림 사이의 불일치</strong>가 있습니다. 같은 세 모델의 FID가 그림 11과 그림 12에서 5.4 어긋나고, 음성 단계 비율 범위(15.1–33.6%)와 Transfusion 범위(17.5–26.4%)가 패널 라벨과 다릅니다(<code>04</code> D9–D11).</li>
+<li><strong>규모에 따른 이득이 줄어듭니다.</strong> 이미지 <code>s</code>가 94M의 0.199에서 7B의 0.348로 커지는데 그림 24 캡션은 &quot;이점이 규모와 함께 커진다&quot;고 적습니다(<code>03</code> §4.3, <code>04</code> D13).</li>
+<li><strong>모델 크기와 토큰 수가 같이 움직입니다.</strong> 작은 모델은 토큰/파라미터가 6,811(37M), 7B는 54입니다. 규모에 따른 추세에서 이 둘이 분리되지 않습니다(<code>03</code> §4.3).</li>
+<li>추론 지연, KV 캐시, 모달리티 표지가 틀리거나 혼합된 입력에서의 동작은 다루지 않습니다.</li>
+</ul>
+</li>
+</ul>
+<h2>5. 주장 위치 색인</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>밀집과 FLOPs가 같고 비임베딩 파라미터만 모달리티별</td>
+<td>§1, §2.2, 식 (2)(3)</td>
+</tr>
+<tr>
+<td>Chameleon 7B: 55.8% FLOPs</td>
+<td>초록, §3.2.2, 그림 5</td>
+</tr>
+<tr>
+<td>Chameleon 7B: 이미지 34.8%, 훈련 45.5%</td>
+<td>§3.2.2, 그림 5b, 5d</td>
+</tr>
+<tr>
+<td>음성 포함 시 음성 37.2% FLOPs</td>
+<td>초록, §3.3.2, 그림 8f</td>
+</tr>
+<tr>
+<td>Transfusion 7B 이미지 3분의 1 FLOPs</td>
+<td>초록, §1 항목 3, §3.4.2, 그림 10</td>
+</tr>
+<tr>
+<td>760M MoT가 1.4B 밀집(절반 FLOPs)보다 FID·CLIP·CIDEr 우수</td>
+<td>초록, §3.4.2, 그림 11</td>
+</tr>
+<tr>
+<td>MoE-4x는 파라미터가 더 많은데도 MoT에 짐</td>
+<td>§1 항목 5, §3.2.3, §3.3.3</td>
+</tr>
+<tr>
+<td>FFN &gt; attention &gt; 정규화 순으로 분리의 효과</td>
+<td>§3.5, 그림 14</td>
+</tr>
+<tr>
+<td>GPU 수가 늘수록 MoT 이득 증가</td>
+<td>§6.2.1, 그림 18</td>
+</tr>
+<tr>
+<td>벽시계 시간: 이미지 47.2%, 텍스트 75.6%</td>
+<td>초록, §6.2.2, 그림 19</td>
+</tr>
+<tr>
+<td>MoT가 MoE보다 PpF(파라미터 대 FLOPs 비)가 낮음</td>
+<td>§6.1(식), 판단은 <code>03</code> §2</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 선행·이후 연구와 자료: Mixture-of-Transformers (arXiv:2411.04996)</h1>
+<p>이 절의 선행 연구 서술은 논문 본문(§1, §7)과 참고문헌에서 읽은 것입니다. 이후 연구는 제목과 초록 수준으로만 확인했습니다. 이 저장소에 있는 분석은 README 인용 카드로 확인했습니다.</p>
+<h2>1. 계보</h2>
+<pre><code>Transformer(`transformer/`) → GShard·Switch(학습된 라우팅 MoE) → Expert Choice(Zhou 외 2022, 이 논문의 MoE 기준선)
+        ↘ VLMo(Bao 외 2022, 모달리티별 FFN 전문가) → MoMa(Lin 외 2024, arXiv:2407.21770, 같은 저자군: 이 논문 §3.5는 &quot;FFN만 모달리티별로 분리&quot;한 방식이라고 서술)
+Chameleon(`chameleon/`, 이산 이미지 토큰 early fusion) ─┐
+Transfusion(`transfusion/`, 연속 패치 + 확산 손실)       ├→ Mixture-of-Transformers(이 논문): Q·K·V·O·정규화·FFN 전부를 모달리티별로, 전역 attention만 공유
+                                                         └→ LMFusion(arXiv:2412.15188, 사전학습 LM 위에 이미지용 모듈), BAGEL(arXiv:2505.14683, 이해·생성 전문가의 통합 사전학습; 제목만 확인)
+로봇: π0(행동 전문가를 별도 가중치로) · AW-0(코드·영상·행동 전문가의 MoT)
+</code></pre>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 더한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모달리티 기준의 결정적 분기</td>
+<td>VLMo(Bao 외 2022), MoMa(Lin 외 2024), CogVLM(Wang 외 2023), 논문 §1·§7.2가 &quot;규칙 기반 라우팅이 학습된 라우팅보다 낫다&quot;는 선행 관찰로 인용</td>
+<td>분기를 FFN뿐 아니라 attention 투영(Q·K·V·O)과 정규화까지 확장</td>
+</tr>
+<tr>
+<td>전역 self-attention으로 모달리티를 잇기</td>
+<td>Flamingo식 교차 attention과 대비(§2.2 각주 2), Playground v3(Liu 외 2024b)가 같은 방식(DiT 이미지 트랜스포머 + 동결 Llama-3 8B)</td>
+<td>처음부터 학습하는 하나의 구조로 일반화(PGv3·CogVLM은 사전학습 LLM 위에서 학습, §7.2)</td>
+</tr>
+<tr>
+<td>밀집 대비 FLOPs 동일</td>
+<td>구조 자체(토큰당 같은 행렬곱)</td>
+<td>같은 FLOPs 비교 틀과 step-matching 표기</td>
+</tr>
+<tr>
+<td>Expert Choice 라우팅 기준선</td>
+<td>Zhou 외 2022</td>
+<td>모달리티 설정에서 MoE-2x/3x/4x 기준선과 비교</td>
+</tr>
+<tr>
+<td>Chameleon·Transfusion·음성 설정</td>
+<td>Chameleon Team 2024, Zhou 외 2024(<code>transfusion/</code>), SpiRit-LM(Nguyen 외 2024)</td>
+<td>기존 설정에 구조만 바꿔 넣음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>새로움의 범위:</strong> 구성 요소(모달리티 기준 분기, 전역 attention)는 모두 선행 연구에 있습니다. 새로운 것은 <strong>분리 범위를 attention과 정규화까지 넓힌 것</strong>과 <strong>세 설정에서의 FLOPs 맞춤 비교</strong>입니다. 논문 §7.2가 스스로 &quot;MoT는 MoE 개념을 일반화한다&quot;고 쓰며 차이를 &quot;모든 비임베딩 파라미터를 분리한다&quot;로 한정합니다. 절제(그림 14, §3.5)에서는 FFN 분리만 한 모델(MoMa 방식)이 밀집 대비 더 큰 몫의 이득을 내고, attention 분리가 그 위에 더 작은 추가분(이미지 약 33.3%, 텍스트 약 10%의 FLOPs 절감)을 더한다고 논문이 적습니다.</li>
+</ul>
+<h2>3. 가장 가까운 대안과의 차이</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>같은 점</th>
+<th>다른 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MoMa(2407.21770)</td>
+<td>같은 저자군, 모달리티 기준 분기</td>
+<td>이 논문 §3.5가 MoMa를 &quot;FFN 모듈만 모달리티별로 분리&quot;한 방식으로 서술하고 그림 14의 &quot;FFN만 분리&quot; 기준선이 이에 해당(MoMa 원문은 읽지 않았고 모달리티 안의 라우팅 방식은 확인하지 않음)</td>
+</tr>
+<tr>
+<td>Transfusion(<code>transfusion/</code>)</td>
+<td>같은 데이터·설정, 이 논문의 Transfusion 실험의 밀집 기준선</td>
+<td>모든 파라미터 공유</td>
+</tr>
+<tr>
+<td>밀집 + 모달리티 임베딩</td>
+<td></td>
+<td>파라미터 K배를 쓰지 않는 가장 싼 기준선인데 이 논문에는 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<ul>
+<li><strong><code>transfusion/</code>:</strong> 같은 설정의 밀집 기준선이 여기서 나옵니다. 그 분석의 README &quot;쓰임&quot; 절이 적은 &quot;동등 FLOP 비교의 불확실성과 통제 변수&quot;와 이 논문의 &quot;FLOPs-controlled&quot;가 같은 질문(U-Net 파라미터를 FLOPs에 넣는지)으로 이어집니다(<code>03</code> §3). 이 논문 쪽 공식 코드는 학습 코드가 없고, <code>transfusion/</code>도 같은 Meta 저장소를 &quot;튜토리얼&quot;로만 확인했습니다(<code>04</code> D5).</li>
+<li><strong><code>chameleon/</code>:</strong> 이산 이미지 토큰 설정과 어휘(65,536)의 출처입니다. <code>03</code> §1에서 이 어휘로 크기 표 6개가 0.4% 안에서 맞았습니다.</li>
+<li><strong><code>paligemma/</code>:</strong> VLM 연결 방식의 대조 사례입니다. 이쪽은 이미지 인코더 + 선형 투영 + 하나의 디코더(가중치 공유)이고 MoT는 이미지 토큰도 같은 디코더 구조 안에서 모달리티별 가중치를 가집니다.</li>
+<li><strong><code>flamingo/</code>, <code>janus/</code>:</strong> 모달리티를 잇는 다른 방식(교차 attention, 이해·생성 인코더 분리). MoT는 &quot;같은 시퀀스, 모달리티별 가중치&quot;.</li>
+<li><strong><code>gqa/</code>, <code>transformer/</code>:</strong> MoT가 MHA(K·V 헤드 수 = 헤드 수) 가정으로 파라미터를 세는 점(§6.1의 4D²)과 GQA와의 조합은 다루지 않았습니다.</li>
+<li><strong>MoE 원전 폴더:</strong> 이 저장소에 없습니다(GShard, Switch, Expert Choice, Mixtral 등). 199 DirMoE, 203 DeepSeek-V2가 끝나면 그쪽이 MoE 비교의 기준점이 됩니다. 이 분석의 MoE 비교는 논문 본문의 서술에 기댑니다.</li>
+</ul>
+<h2>5. 이후 문헌(제목·초록 수준)</h2>
+<ul>
+<li>LMFusion(arXiv:2412.15188): 사전학습 LM에 이미지 모듈을 붙이는 방식으로, 처음부터 학습하는 MoT와 대비됩니다(제목만 확인).</li>
+<li>BAGEL(arXiv:2505.14683, &quot;Emerging Properties in Unified Multimodal Pretraining&quot;): 이해와 생성의 전문가를 나눈 통합 사전학습으로 알려져 있으나 원문을 읽지 않았습니다.</li>
+</ul>
+<h2>6. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2411.04996 (v2, 48쪽)</td>
+<td>arXiv nonexclusive-distrib 1.0</td>
+<td><code>paper/paper.pdf</code> 15.6 MB</td>
+</tr>
+<tr>
+<td>TMLR 게재</td>
+<td>openreview.net/forum?id=Nu6N69i8SB, jmlr.org/tmlr/papers/</td>
+<td></td>
+<td>공식 목록에서 제목·저자 확인(2026-12-27)</td>
+</tr>
+<tr>
+<td>공식 저장소(&quot;playbook&quot;)</td>
+<td>github.com/facebookresearch/Mixture-of-Transformers</td>
+<td>BSD-3-Clause</td>
+<td>별 320, 마지막 push 2025-09-13, 커밋 <code>2ba51c0</code>, 작업 트리 약 1 MB, 파일: README, <code>src/</code> 3개(attention, FFN, utils), LICENSE</td>
+</tr>
+<tr>
+<td>기준선 코드, 학습 코드, 체크포인트</td>
+<td>없음</td>
+<td></td>
+<td>논문·저장소 어디에도 공개 링크가 없음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 산술 검산과 표 재계산: Mixture-of-Transformers (arXiv:2411.04996)</h1>
+<p>계산은 <code>analysis/mot_arith.py</code>(표준 라이브러리, 1초 미만, 결과 <code>mot_arith_results.json</code> 11 KB)와 <code>analysis/mot_toy.py</code>(PyTorch CPU, 무작위 텐서 차원 64·길이 96, float64, 시드 고정, 결과 <code>mot_toy_results.json</code>)입니다. 모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드, 설치는 하지 않았습니다. 논문이 막대 그림으로만 준 값(표가 없는 값)은 그림의 범례 라벨과 본문에서 읽었고, 막대 높이는 눈금 판독이라 &quot;대략&quot;으로 적습니다. 그림에서 읽은 숫자는 PDF 쪽을 렌더링해 눈으로 확인했습니다.</p>
+<h2>0. 결과 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FLOPs가 밀집과 같다</td>
+<td><strong>맞음.</strong> 토큰당 행렬곱 FLOPs가 모달리티 비율과 무관하게 밀집과 같고(토이 T6, 7,864,320 = 7,864,320), 식 (2)(3)은 토큰별 계산과 일치(T1 오차 6e-15)</td>
+</tr>
+<tr>
+<td>파라미터 K배</td>
+<td>맞음(T7, 정규화 포함 41,088 → 123,264 = 3.00배). 논문 §6.1의 FFN 3D²는 실제 SwiGLU(8.0–9.0D²)와 달라 비교가 바뀜</td>
+</tr>
+<tr>
+<td>표 1·3·4·5의 토큰 수</td>
+<td><strong>전부 맞음</strong> (배치/GPU × GPU × 4,096 × 스텝)</td>
+</tr>
+<tr>
+<td>모델 이름(크기)</td>
+<td>Chameleon 6개는 어휘 65,536과 SwiGLU 규칙으로 센 총 파라미터가 이름과 ±0.4% 안(분리 임베딩). Transfusion 4개는 ±3.7%</td>
+</tr>
+<tr>
+<td>&quot;MoE-4x가 모든 설정에서 희소 파라미터가 더 많다&quot;(§1 항목 5)</td>
+<td><strong>K=2(Chameleon, Transfusion)에서만 맞음.</strong> 음성(K=3)에서는 7B 기준 층당 추가 파라미터가 MoT 24.13D² 대 MoE-4x 24.19D²로 같음(논문 식 3D² 규약이면 MoT 14 대 9로 MoT가 더 많음)</td>
+</tr>
+<tr>
+<td>55.8% FLOPs</td>
+<td>7B 텍스트 훈련 손실의 <code>s</code>(그림 6t 0.558)와 같음. 같은 실험의 이미지는 0.348, 전체 훈련은 0.455. <strong>세 값 중 가장 불리한 값</strong>이고 검증 8개 모두가 이 지점에서 밀집 이하라는 서술은 막대 그림으로 방향만 확인(텍스트 두 세트는 차이가 거의 없음)</td>
+</tr>
+<tr>
+<td>37.2% FLOPs(음성)</td>
+<td>음성 검증 두 세트 중 나쁜 쪽(PPL30K 0.372, LL60K 0.313). 훈련은 0.229. 공식 README는 이 값을 443M이라 적고 논문 그림 8은 7B</td>
+</tr>
+<tr>
+<td>&quot;3분의 1&quot;(Transfusion 7B)</td>
+<td>훈련 0.309, 검증 0.374. 서론의 &quot;검증 손실에서 less than one third&quot;는 0.374 &gt; 1/3이라 맞지 않음</td>
+</tr>
+<tr>
+<td>벽시계 47.2%·75.6%</td>
+<td>FLOPs 비율에 상수 1.355를 곱한 값(독립 측정이 아님). MoT는 단계당 35.5% 느리고 MoE-4x는 68.6% 느림</td>
+</tr>
+<tr>
+<td>&quot;이점이 규모와 함께 커진다&quot;(그림 24 캡션)</td>
+<td><strong>라벨과 반대.</strong> MoT 이미지 <code>s</code>가 94M 0.199 → 7B 0.348(Spearman 0.8–0.94로 규모와 함께 증가)</td>
+</tr>
+<tr>
+<td>그림 11 &quot;절반 FLOPs&quot;</td>
+<td>계산 0.59(U-Net 0.27B를 FLOPs에 넣으면 0.65). &quot;8배 감소&quot;는 7.97배(U-Net 포함 시 3.9배)</td>
+</tr>
+<tr>
+<td>시드·분산</td>
+<td>논문 전체에 없음. 모든 곡선이 한 번의 실행</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 구조와 식 (식 2, 3, 알고리즘 1)</h2>
+<h3>1.1 FLOPs가 밀집과 같은 이유</h3>
+<p>한 층의 행렬곱 FLOPs(토큰 하나, 순전파): <code>2(4D² + 3D·F)</code>(Q·K·V·O 투영과 SwiGLU의 w1, w3, w2). MoT에서 토큰 i는 <code>m_i</code>의 가중치 한 벌만 쓰므로 이 값이 모달리티와 무관합니다. attention 점수(<code>QKᵀ</code>, <code>softmax·V</code>)는 전역이라 모달리티 구성과 상관없이 밀집 층과 같은 식입니다. 정규화 FLOPs도 같습니다. 따라서 <strong>어떤 모달리티 비율의 입력에서도 층 FLOPs가 밀집과 같고</strong>, 스텝 비율 <code>s</code>가 곧 FLOPs 비율입니다. 논문의 &quot;FLOPs-controlled&quot;는 구조상 성립합니다.</p>
+<ul>
+<li><strong>7B 규모(층 32, D 4096, 시퀀스 4,096, 어휘 65,536):</strong> 토큰당 순전파 14.56 GFLOPs, 그중 attention 점수가 7.4%입니다(<code>D_flops</code>).</li>
+<li><strong>MoE-4x의 라우터 FLOPs</strong>(<code>E·D</code> 투영, 층당 <code>2·D·E</code>)는 위 값의 0.0072%입니다. EC 라우팅의 용량 계수를 1(토큰당 평균 전문가 1개)로 가정할 때의 값이고, 논문은 용량 계수를 적지 않았습니다. 용량 계수가 1보다 크면 MoE-4x의 FLOPs가 밀집보다 커져 &quot;FLOPs 통제&quot;가 깨집니다(<code>04</code> C7).</li>
+<li><strong>KV 캐시:</strong> MoT의 K·V 투영은 모달리티별 가중치이지만 토큰당 K·V 크기는 밀집과 같아 KV 캐시 크기는 밀집과 같습니다. 논문은 추론 메모리를 다루지 않으며, 총 파라미터가 K배(§2)라 가중치 메모리는 K배입니다.</li>
+</ul>
+<h3>1.2 토이로 확인한 항등식 (<code>mot_toy.py</code>, 차원 64·헤드 4·길이 96·모달리티 3·FFN 128, float64, 시드 1)</h3>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>확인한 것</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1</td>
+<td>알고리즘 1(모달리티별로 묶어 계산) = 식 (2)를 토큰마다 그대로 계산</td>
+<td>최대 오차 6.2e-15</td>
+</tr>
+<tr>
+<td>T2</td>
+<td>세 모달리티의 가중치를 같은 값으로 복사 → 밀집 층과 일치</td>
+<td>오차 0</td>
+</tr>
+<tr>
+<td>T3</td>
+<td>모든 토큰이 한 모달리티 → 그 모달리티의 밀집 층과 일치</td>
+<td>오차 0</td>
+</tr>
+<tr>
+<td>T4</td>
+<td>모달리티 1의 FFN 가중치를 바꾸면 같은 층에서 다른 모달리티 출력은 그대로(오차 0, 모달리티 1은 3.67 변화), 2층에서는 첫 모달리티 1 토큰 뒤의 다른 모달리티 토큰이 3.56 바뀜</td>
+<td>맞음(FFN은 토큰별, 전역 attention이 모달리티를 잇는다는 식 (2)의 구조)</td>
+</tr>
+<tr>
+<td>T5</td>
+<td>모달리티 1의 Wk를 바꾸면 인과 마스크 아래에서 첫 모달리티 1 토큰(위치 8) 앞의 출력은 그대로(0), 뒤의 다른 모달리티 토큰은 6.15 바뀜</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>T6</td>
+<td>형상으로 센 행렬곱 FLOPs: 균등 3모달리티, 단일 모달리티, 90/5/5 치우침 모두 7,864,320 = 밀집 = 해석식 2T(4D²+3DF)</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>T7</td>
+<td>층당 파라미터: MoT(K=3) 123,264 = 3 × 밀집 41,088(행렬 40,960 + 정규화 128)</td>
+<td>맞음</td>
+</tr>
+</tbody>
+</table>
+<p>토이는 식의 성질(구조 항등식)만 봅니다. 학습 효과나 손실 이득은 이 계산으로 알 수 없습니다.</p>
+<h2>2. 파라미터 산술</h2>
+<h3>2.1 모델 이름(크기)이 무엇을 센 것인가</h3>
+<p><code>mot_arith.py</code> B: 층 L, 은닉 D, 어휘 V에서 <code>L(4D² + 3D·h) + 2VD</code>를 셉니다. h는 공식 저장소(<code>SimpleFeedForward</code>, lingua 규칙)대로 <code>int(2·4D/3)</code>을 256의 배수로 올린 값입니다. 어휘는 Chameleon 65,536(Chameleon 논문의 값이라는 가정), Transfusion 32,000(§3.4.1의 Llama 2 어휘)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>L, D</th>
+<th>FFN 은닉 h</th>
+<th>비임베딩 M</th>
+<th>임베딩+헤드 M</th>
+<th>합 M</th>
+<th>이름 M</th>
+<th>오차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chameleon 37M</td>
+<td>4, 256</td>
+<td>768</td>
+<td>3.4</td>
+<td>33.6</td>
+<td>37.0</td>
+<td>37</td>
+<td>−0.1%</td>
+</tr>
+<tr>
+<td>94M</td>
+<td>8, 512</td>
+<td>1,536</td>
+<td>27.3</td>
+<td>67.1</td>
+<td>94.4</td>
+<td>94</td>
+<td>+0.4%</td>
+</tr>
+<tr>
+<td>443M</td>
+<td>24, 1,024</td>
+<td>2,816</td>
+<td>308.3</td>
+<td>134.2</td>
+<td>442.5</td>
+<td>443</td>
+<td>−0.1%</td>
+</tr>
+<tr>
+<td>880M</td>
+<td>24, 1,536</td>
+<td>4,096</td>
+<td>679.5</td>
+<td>201.3</td>
+<td>880.8</td>
+<td>880</td>
+<td>+0.1%</td>
+</tr>
+<tr>
+<td>1.5B</td>
+<td>24, 2,048</td>
+<td>5,632</td>
+<td>1,233.1</td>
+<td>268.4</td>
+<td>1,501.6</td>
+<td>1,500</td>
+<td>+0.1%</td>
+</tr>
+<tr>
+<td>7B</td>
+<td>32, 4,096</td>
+<td>11,008</td>
+<td>6,476.0</td>
+<td>536.9</td>
+<td>7,012.9</td>
+<td>7,000</td>
+<td>+0.2%</td>
+</tr>
+<tr>
+<td>Transfusion 163M</td>
+<td>16, 768</td>
+<td>2,048</td>
+<td>113.2</td>
+<td>49.2</td>
+<td>162.4</td>
+<td>163</td>
+<td>−0.4%</td>
+</tr>
+<tr>
+<td>760M</td>
+<td>24, 1,536</td>
+<td>4,096</td>
+<td>679.5</td>
+<td>98.3</td>
+<td>777.8</td>
+<td>760</td>
+<td>+2.3%</td>
+</tr>
+<tr>
+<td>1.4B</td>
+<td>24, 2,048</td>
+<td>5,632</td>
+<td>1,233.1</td>
+<td>131.1</td>
+<td>1,364.2</td>
+<td>1,400</td>
+<td>−2.6%</td>
+</tr>
+<tr>
+<td>7B</td>
+<td>32, 4,096</td>
+<td>11,008</td>
+<td>6,476.0</td>
+<td>262.1</td>
+<td>6,738.1</td>
+<td>7,000</td>
+<td>−3.7%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Chameleon 여섯 이름이 <strong>0.4% 안에서 맞는다</strong>는 점이 이 규칙(분리 임베딩, SwiGLU, 어휘 65,536)의 강한 확인입니다. 따라서 표의 &quot;모델 크기&quot;는 <strong>밀집 모델의 임베딩 포함 총 파라미터</strong>이고, 희소 모델의 &quot;크기&quot;는 논문이 캡션에 적듯 활성 파라미터입니다. Transfusion 크기는 이름이 반올림이라 ±3.7%입니다(760M은 +2.3%이므로 이름이 실제보다 작거나 임베딩 처리가 다릅니다).</li>
+<li>논문 §6.1은 FFN을 <code>3D²</code>로 적습니다. 위 h로 세면 FFN은 8.0–9.0D²(7B에서 8.06D²)입니다. <strong>§6.1의 FFN 크기는 2.7–3배 과소</strong>입니다. 이 값이 MoE와 MoT의 추가 파라미터 비교에 들어갑니다(아래).</li>
+</ul>
+<h3>2.2 층당 파라미터: 밀집, MoT, MoE</h3>
+<p><code>a = 4D²</code>(Q·K·V·O), <code>f</code> = FFN. MoE(E개 전문가, FFN만 복제) 층 = <code>a + E·f + E·D</code>(라우터 <code>E·D</code>). MoT(K개 모달리티) 층 = <code>K(a + f)</code>. 논문 §6.1의 추가 파라미터: MoE <code>3(E−1)D² + ED</code>, MoT <code>7(K−1)D²</code>.</p>
+<table>
+<thead>
+<tr>
+<th>(D² 단위, 층당 추가)</th>
+<th>논문 식 f = 3D²</th>
+<th>SwiGLU 규칙(7B, f = 8.06D²)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MoE-2x</td>
+<td>3.0</td>
+<td>8.06</td>
+</tr>
+<tr>
+<td>MoE-3x</td>
+<td>6.0</td>
+<td>16.13</td>
+</tr>
+<tr>
+<td>MoE-4x</td>
+<td>9.0</td>
+<td>24.19</td>
+</tr>
+<tr>
+<td>MoT K=2</td>
+<td>7.0</td>
+<td>12.06</td>
+</tr>
+<tr>
+<td>MoT K=3</td>
+<td>14.0</td>
+<td>24.13</td>
+</tr>
+<tr>
+<td>MoT(K=3) ÷ MoE-4x, 추가 파라미터</td>
+<td>1.56</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>MoT(K=3) ÷ MoE-4x, 총 층 파라미터</td>
+<td>1.31</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>MoT(K=2) ÷ MoE-4x, 추가 파라미터</td>
+<td>0.78</td>
+<td>0.50</td>
+</tr>
+<tr>
+<td>MoT(K=2) ÷ MoE-4x, 총 층 파라미터</td>
+<td>0.88</td>
+<td>0.67</td>
+</tr>
+</tbody>
+</table>
+<p>7B 규모의 비임베딩 총 파라미터(B 단위, SwiGLU 규칙, 32층): 밀집 6.48, MoT K=2 12.95, MoT K=3 19.43, MoE-2x 10.80, MoE-3x 15.13, MoE-4x 19.46. 즉 7B에서 MoT(K=3)와 MoE-4x는 19.43B 대 19.46B입니다(<code>seven_B_nonembedding_total_B</code>).</p>
+<p><strong>분기점.</strong> MoT가 MoE보다 층당 추가 파라미터가 적으려면 <code>(a+f)(K−1) &lt; f(E−1)</code>입니다. 논문 규약(f = 3D²)에서는 K=2이면 E &gt; 3.33, K=3이면 E &gt; 5.67, SwiGLU 규칙에서는 K=2이면 E &gt; 2.50, K=3이면 E &gt; 3.99입니다. 따라서:</p>
+<ul>
+<li><strong>K=2(Chameleon, Transfusion):</strong> MoT의 추가 파라미터(12.06D²)가 MoE-2x(8.06)와 MoE-3x(16.13) 사이이고 MoE-4x(24.19)의 절반입니다. 그림 6, 24의 MoE-2x/3x/4x와 함께 보면 <strong>MoT는 MoE-3x·4x보다 총 파라미터가 적은데도 이미지에서 이깁니다</strong>(<code>s</code> 비교는 §4). §1 항목 5의 서술(MoE-4x가 더 많다)은 이 설정에서 맞고, MoT가 이길 만한 분기점 통과도 맞습니다.</li>
+<li><strong>K=3(음성 포함):</strong> MoT(K=3)와 MoE-4x의 총 층 파라미터는 <strong>사실상 같습니다</strong>(7B에서 19.43B 대 19.46B, 비 0.998). 논문 자신의 3D² 규약이면 MoT가 총 파라미터로 1.31배, 추가 파라미터로 1.56배 더 많습니다. 즉 음성 설정(그림 8, 9, 25)은 우연히 <strong>총 파라미터가 맞춰진 비교</strong>이고, 이 설정에서는 &quot;MoE-4x가 더 많은 파라미터를 가진다&quot;는 서술(§1 항목 5, §3.3.3의 &quot;MoE-4x inherently has a larger parameter count&quot;)의 전제가 성립하지 않고, 과적합 설명(원시 파라미터가 많아서)도 적용되지 않습니다. 오히려 <strong>파라미터를 맞춘 비교에서 MoT가 이긴 것</strong>으로 읽어야 합니다. 논문 서술은 이 설정에서 정정이 필요합니다(<code>04</code> D8).</li>
+<li><strong>§7.2의 &quot;총 파라미터를 통제했을 때 MoT가 MoE보다 낫다(그림 16)&quot;</strong>: 그림 16은 MoT와 MoE의 결합 실험이고 총 파라미터를 맞춘 비교가 아닙니다. 파라미터를 맞춘 비교는 위 K=3 음성 설정과, K=2에서 MoE-2x/3x가 MoT를 브라케팅하는 그림 6뿐입니다(<code>04</code> D15).</li>
+<li>§6.1은 MoE의 라우터 크기를 <code>K × D</code>로 적고 바로 아래 식에서 <code>E·D</code>를 씁니다. K는 모달리티 수이므로 앞 문장은 오기입니다(<code>04</code> D6).</li>
+</ul>
+<h3>2.3 MoT의 총 파라미터와 시스템 영향</h3>
+<ul>
+<li>7B 규모의 비임베딩 총 파라미터는 MoT(K=2) 12.95B, MoT(K=3) 19.43B입니다. 활성 파라미터는 밀집과 같은 6.48B입니다. 가중치 메모리는 K배라 MoT는 &quot;FLOPs는 같고 메모리와 통신(FSDP의 파라미터 샤드 전송)은 K배&quot;인 구조입니다. §6.1이 PpF(파라미터 대 FLOPs 비)를 낮게 유지한다고 주장하는 것은 MoE보다 낮다는 비교이며, 이는 K &lt; E일 때만(위 분기점) 성립합니다.</li>
+<li>임베딩은 &quot;non-embedding&quot; 분리 대상이 아닙니다. 그림 3은 어휘 임베딩을 모달리티별 상자로 그리지만, 어휘가 서로 겹치지 않으므로 하나의 표로 합쳐도 파라미터 수가 같고, 표 B의 총 크기가 단일 어휘 65,536으로 맞습니다.</li>
+</ul>
+<h2>3. FLOPs와 토큰 예산</h2>
+<h3>3.1 표 1·3·4·5 재계산</h3>
+<p>배치 크기 = 배치/GPU × GPU 수 × 4,096. 총 토큰 = 배치 크기 × 스텝. 모든 칸이 표와 일치합니다(<code>A_token_budget</code>).</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>크기</th>
+<th>토큰/배치</th>
+<th>총 토큰 (조)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chameleon</td>
+<td>37M, 94M, 443M, 1.5B, 7B</td>
+<td>1.57M, 1.05M, 1.57M, 2.10M, 3.15M</td>
+<td>0.252, 0.168, 0.252, 0.252, 0.377</td>
+</tr>
+<tr>
+<td>+ 음성</td>
+<td>443M, 880M, 1.5B, 7B</td>
+<td>1.57M, 2.10M, 2.10M, 3.15M</td>
+<td>0.252, 0.252, 0.252, 0.377</td>
+</tr>
+<tr>
+<td>Transfusion</td>
+<td>163M, 760M, 1.4B, 7B</td>
+<td>2.10M(전부)</td>
+<td>0.524(전부)</td>
+</tr>
+<tr>
+<td>절제</td>
+<td>880M</td>
+<td>2.10M</td>
+<td>0.252</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 4의 7B 칸 &quot;2.10N&quot;은 &quot;2.10M&quot;의 오기입니다(경미).</li>
+<li>§3.4.1은 &quot;다섯 가지 크기&quot;라고 적고 0.16B, 0.76B, 1.4B, 7B 넷만 나열합니다(경미).</li>
+<li><strong>토큰/파라미터:</strong> Chameleon 37M이 6,811, 94M 1,780, 443M 569, 1.5B 168, 7B 54입니다. 가장 큰 모델도 Chameleon 논문(9.2조 토큰)의 4.1%만 학습했습니다(0.377조). 규모에 따른 추세는 모델 크기와 토큰/파라미터가 함께 움직입니다(§4.3).</li>
+</ul>
+<h3>3.2 그림 11의 &quot;절반 FLOPs&quot;, &quot;8배&quot;</h3>
+<p>토큰당 순전파 FLOPs를 행렬곱 파라미터, 출력 헤드, attention 점수로 셉니다(<code>flops_per_token</code>, 어휘 32,000, 시퀀스 4,096).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>논문 서술</th>
+<th>계산</th>
+<th>U-Net 0.27B를 파라미터 비례 FLOPs로 넣을 때(가정)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>760M ÷ 1.4B</td>
+<td>&quot;half the training/inference FLOPs&quot;</td>
+<td>0.586</td>
+<td>0.65</td>
+</tr>
+<tr>
+<td>1.4B ÷ 163M</td>
+<td>&quot;more than 8-fold reduction&quot;</td>
+<td>7.97배</td>
+<td>3.86배</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;절반&quot;은 0.59로 대략이고, &quot;8배&quot;는 U-Net(이미지 패치 인코더, §3.4.1에서 0.27B를 모든 크기에 고정으로 더한다고 적음)을 FLOPs에서 빼야 성립합니다. 이미지 토큰에서 U-Net이 차지하는 FLOPs는 논문에 없어 위 열은 가정입니다. 이 문제는 <code>transfusion/</code>의 &quot;동등 FLOP 비교 불확실성&quot;과 같은 줄기입니다.</p>
+<h2>4. &quot;같은 성능&quot;의 판단 기준과 헤드라인 해체</h2>
+<h3>4.1 비교 방식: step matching</h3>
+<p>논문의 &quot;같은 성능&quot;은 다음 한 가지입니다: 밀집 모델의 스텝 t에서의 손실 L_D(t)에 대해, MoT가 그 손실에 처음 닿는 스텝 <code>t_M(L_D(t))</code>을 구하고 <code>s = t_M(L_D(T))/T</code>(T는 밀집의 마지막 스텝)를 보고합니다(그림 5b 등의 점선 대각선은 s = 1). 스텝당 FLOPs가 같으므로 FLOPs 비율이 됩니다. 이 방식의 성질:</p>
+<ul>
+<li><strong>한 방향 검정입니다.</strong> &quot;MoT ≤ 밀집의 최종 손실&quot;이면 통과하고 허용 오차나 동등성 검정(TOST)이 없습니다. 손실이 곡선 끝에서 평평해질수록 작은 손실 차이가 큰 스텝 비율 차이로 증폭됩니다(곡선 모양에 따라 달라서 이 분석은 크기를 추정하지 않았습니다).</li>
+<li><strong>지표가 손실과 perplexity뿐입니다.</strong> Chameleon·음성 설정에는 하류 과제 점수가 없습니다(이해·생성 벤치마크, 사람 평가 없음). Transfusion에만 FID, CLIP, CIDEr가 있습니다.</li>
+<li><strong>s가 한 번의 곡선에서 나옵니다.</strong> 시드 분산이 없고(§5) 곡선 노이즈 속에서 점을 읽습니다.</li>
+</ul>
+<h3>4.2 헤드라인 수치가 무슨 통계인가 (<code>own_headline.png</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>헤드라인</th>
+<th>정체</th>
+<th>같은 실험의 다른 값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chameleon 7B, FLOPs 55.8% (초록, §3.2.2, 그림 5)</td>
+<td>7B <strong>텍스트</strong> 훈련 손실의 s = 0.558(그림 6t 라벨). 같은 55.8%가 검증 8개 막대의 &quot;MoT (55.8% checkpoint)&quot;로 쓰임</td>
+<td>전체 훈련 0.455(그림 5b), 이미지 훈련 0.348(그림 5d), 이미지 검증 0.431, 텍스트 검증 0.553(그림 24)</td>
+</tr>
+<tr>
+<td>음성 포함, 음성 FLOPs 37.2% (초록, §3.3.2)</td>
+<td>7B 음성 검증 <strong>PPL30K</strong>의 s = 0.372(그림 8f)</td>
+<td>LL60K 0.313(그림 8d), 음성 훈련 0.229(그림 8b)</td>
+</tr>
+<tr>
+<td>Transfusion 7B 이미지 3분의 1 (초록)</td>
+<td>이미지 훈련 s = 0.309(그림 10c)와 이미지 검증 s = 0.374(그림 10e)의 사이</td>
+<td>서론은 검증 손실과 CIDEr에서 &quot;less than one third&quot;라 쓰지만 검증 0.374는 1/3보다 큼</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>세 헤드라인 모두 같은 실험 안의 값들 중 <strong>가장 불리한 쪽</strong>(Chameleon 텍스트, 음성 PPL30K)이거나 두 값 사이입니다. 보수적으로 고른 선택이라는 점은 이 논문의 신뢰 요소입니다. 단 그 선택 규칙이 본문에 적혀 있지 않습니다(어느 값을 쓸지 사후에 정한 것인지 사전 규칙인지 알 수 없음).</li>
+<li>같은 55.8% 체크포인트를 음성 포함 7B(그림 8g–n)의 이미지·텍스트 비교에도 &quot;Chameleon 7B에서 정한 값&quot;으로 재사용합니다(그림 8 캡션). 다른 학습 실행에 대한 값을 옮겨 쓴 것입니다.</li>
+<li>Chameleon 7B 검증 막대(그림 5g–n)는 숫자 라벨이 없고 y축이 잘려 있습니다. 눈금 판독으로 &quot;MoT(55.8% 체크포인트)&quot;는 이미지 4개 세트에서 밀집보다 뚜렷이 낮고(예: Obelisc 이미지 약 3.96 대 4.00), 텍스트 Obelics는 밀집보다 약 0.01 낮고 텍스트 SSTK는 밀집과 거의 같습니다. <strong>텍스트가 55.8%를 정하는 병목</strong>이라는 위 표의 첫 줄과 맞습니다. 판독값이라 ±0.01 오차가 있습니다.</li>
+<li>MoE-4x는 텍스트 검증 Obelics, SSTK에서 MoT 최종보다 낮은 손실(SSTK 약 1.77 대 1.85)을 냅니다(그림 5k, 5n). §3.2.2의 &quot;텍스트에서 MoT가 비슷하거나 약간 낫다&quot;는 이 두 세트에서는 맞지 않지만, EC 라우팅의 정보 누출(§3.2.1)이 MoE-4x에 유리하게 작용할 수 있습니다.</li>
+</ul>
+<h3>4.3 규모에 따른 추세 (<code>own_scale.png</code>, 그림 6·24·25의 범례 라벨)</h3>
+<p>MoT의 <code>s</code>(낮을수록 이득):</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>37M</th>
+<th>94M</th>
+<th>443M</th>
+<th>1.5B</th>
+<th>7B</th>
+<th>Spearman(크기, s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지 훈련(그림 6)</td>
+<td>0.260</td>
+<td>0.199</td>
+<td>0.271</td>
+<td>0.350</td>
+<td>0.348</td>
+<td>0.80</td>
+</tr>
+<tr>
+<td>이미지 검증(그림 24)</td>
+<td>0.250</td>
+<td>0.225</td>
+<td>0.294</td>
+<td>0.382</td>
+<td>0.431</td>
+<td>0.90</td>
+</tr>
+<tr>
+<td>텍스트 훈련(그림 6)</td>
+<td>0.546</td>
+<td>0.530</td>
+<td>0.610</td>
+<td>0.662</td>
+<td>0.558</td>
+<td>0.60</td>
+</tr>
+<tr>
+<td>(음성 포함) 이미지 검증(그림 25, 880M 포함)</td>
+<td>0.227</td>
+<td>0.210</td>
+<td>0.282</td>
+<td>0.343(880M), 0.369(1.5B)</td>
+<td>0.402</td>
+<td>0.94</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이미지 <code>s</code>는 94M 이후 크기와 함께 <strong>커집니다</strong>(이득이 줄어듭니다). 그림 24 캡션의 &quot;the advantage growing across scales&quot;와 §3.2.3의 &quot;consistent speedup&quot;은 이 <code>s</code>로는 맞지 않습니다. 이득 자체(<code>1/s</code>)는 7B에서도 약 2.3–2.9배로 남습니다.</li>
+<li>MoE-4x의 이미지 훈련 <code>s</code>는 0.496, 0.358, 0.490, 0.745, 1.012(7B에서 밀집보다 나쁨)로 더 빨리 무너지므로 &quot;MoE-4x는 규모와 함께 줄어들고 MoT는 유지된다&quot;는 서술은 상대적으로는 맞습니다. MoT도 절대적으로 줄어드는 것은 서술에서 빠집니다.</li>
+<li><strong>교락:</strong> 작은 모델은 토큰/파라미터가 6,811, 큰 모델은 54입니다. 크기 추세는 데이터 체제(과학습 대 약한 학습)와 분리되지 않습니다.</li>
+<li>텍스트 훈련 <code>s</code>는 7B에서 0.558로 1.5B(0.662)보다 낮아 단조가 아닙니다(Spearman 0.6). 한 번 실행의 변동이 이 정도라는 정황 근거입니다(§5.2).</li>
+</ul>
+<h3>4.4 벽시계 시간 (<code>own_wall.png</code>)</h3>
+<p>그림 19의 <code>s</code>(벽시계 비율)를 같은 7B 실행의 스텝 비율 <code>s</code>로 나눕니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>벽시계 s</th>
+<th>스텝 s</th>
+<th>비</th>
+<th>MoE-4x 벽시계</th>
+<th>MoE-4x 스텝</th>
+<th>비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지 훈련</td>
+<td>0.472</td>
+<td>0.348</td>
+<td>1.356</td>
+<td>1.707</td>
+<td>1.012</td>
+<td>1.687</td>
+</tr>
+<tr>
+<td>텍스트 훈련</td>
+<td>0.756</td>
+<td>0.558</td>
+<td>1.355</td>
+<td>1.070</td>
+<td>0.635</td>
+<td>1.685</td>
+</tr>
+<tr>
+<td>이미지 검증</td>
+<td>0.584</td>
+<td>0.431</td>
+<td>1.355</td>
+<td>2.002</td>
+<td>1.187</td>
+<td>1.687</td>
+</tr>
+<tr>
+<td>텍스트 검증</td>
+<td>0.749</td>
+<td>0.553</td>
+<td>1.354</td>
+<td>1.013</td>
+<td>0.601</td>
+<td>1.686</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>네 지표에서 비가 소수 셋째 자리까지 같습니다(MoT 1.355 ± 0.001, MoE-4x 1.686 ± 0.001). <strong>그림 19는 그림 5·24의 같은 7B 실행에서 x축을 단계당 시간으로 환산한 것</strong>이고, 벽시계 이득은 독립적인 측정값이 네 개가 아니라 상수 두 개(MoT 1.355, MoE-4x 1.686)입니다. 그림 19(b)에서 MoT 실행이 x = 약 135까지, MoE-4x는 약 170까지 가는 것도 이와 맞습니다. 시간 측정의 반복 횟수와 분산은 적혀 있지 않습니다.</li>
+<li>MoT의 단계당 시간은 밀집의 1.355배입니다. FLOPs가 같은데도 느린 이유로 §6.1은 모달리티별 묶음·복원의 CPU-GPU 동기화와 모달리티별 순차 처리를 듭니다. FLOPs 이득 1/0.558 = 1.79배가 벽시계로는 1/0.756 = 1.32배(텍스트), 1/0.348 = 2.87배가 1/0.472 = 2.12배(이미지)로 줄어듭니다. 논문은 이 오버헤드가 엔지니어링으로 줄어든다고 서술하지만 줄인 측정은 없습니다.</li>
+<li>그림 19는 &quot;256 GPU&quot;(§6.2.2)인데 표 1에서 7B는 384 GPU입니다. 그림 19 패널 제목은 &quot;Chameleon 7B&quot;이고 공식 README는 같은 결과를 &quot;Chameleon 설정, 443M&quot;이라 적습니다(<code>04</code> D2).</li>
+</ul>
+<h3>4.5 수평 확장 (그림 18)</h3>
+<p>443M, GPU 16·32·64·256개, 160k 스텝 고정, 배치/GPU 6(표 1에서 가정):</p>
+<table>
+<thead>
+<tr>
+<th>GPU</th>
+<th>토큰/배치</th>
+<th>총 토큰</th>
+<th>이미지 검증 s</th>
+<th>텍스트 검증 s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>16</td>
+<td>0.39M</td>
+<td>0.063조</td>
+<td>0.421</td>
+<td>0.757</td>
+</tr>
+<tr>
+<td>32</td>
+<td>0.79M</td>
+<td>0.126조</td>
+<td>0.345</td>
+<td>0.694</td>
+</tr>
+<tr>
+<td>64</td>
+<td>1.57M</td>
+<td>0.252조</td>
+<td>0.294</td>
+<td>0.639</td>
+</tr>
+<tr>
+<td>256</td>
+<td>6.29M</td>
+<td>1.007조</td>
+<td>0.216</td>
+<td>0.509</td>
+</tr>
+</tbody>
+</table>
+<p>GPU 수를 늘리면 전역 배치와 총 토큰이 같이 커집니다(스텝 고정). 이 실험은 &quot;이득이 병렬 규모와 함께 커진다&quot;가 아니라 &quot;배치와 데이터가 커지면 같은 스텝에서의 이득이 커진다&quot;를 보이고, 학습률을 배치에 맞춰 조정했는지 적혀 있지 않습니다. 4.3의 모델 크기 추세와 반대 방향(데이터가 늘수록 이득 증가, 모델이 커질수록 이득 감소)이어서, 이득이 &quot;토큰/파라미터가 클수록 커지는&quot; 하나의 변수의 함수일 가능성이 있습니다(추측, 이 분석의 자료로 분리 불가).</p>
+<h2>5. 단일 실행과 표본 오차</h2>
+<h3>5.1 시드와 분산</h3>
+<ul>
+<li>논문 본문 전체에 시드, 신뢰구간, 오차 막대, 반복 횟수가 없습니다(<code>grep -i seed</code>는 0건). 부록 B와 그림 12 등 모든 곡선이 한 번의 학습 실행입니다. 모델 13개(MoT)에 밀집 13개와 MoE-4x 13개, 그림 6·18의 MoE-2x/3x, 절제와 LOO가 더해져 학습 실행이 대략 40개를 넘지만 같은 구성의 반복은 없습니다.</li>
+<li><strong>같은 규모의 다른 논문이 시드 분산을 보고한 값과의 비교는 하지 않았습니다</strong>(웹 검색 0회로 확인하지 않았고 후속 재현 후보로 남김).</li>
+</ul>
+<h3>5.2 한 번 실행으로도 읽을 수 있는 정황</h3>
+<ul>
+<li><strong>방향의 일관성:</strong> 이미지 <code>s</code>는 Chameleon 5개 크기, 음성 포함 6개 크기, Transfusion 3개 크기에서 모두 1보다 훨씬 작고(0.18–0.43), MoT의 같은 크기 밀집 대비 FID·CLIP·CIDEr 이득이 3개 크기 모두 같은 방향입니다. 따라서 <strong>이미지 모달리티의 이득이 존재한다는 결론은 한 번 실행의 노이즈로 설명하기 어렵습니다</strong>(MoT 대 같은 크기 밀집 13쌍이 같은 방향이라는 정황 증거이며 검정은 아닙니다).</li>
+<li><strong>크기가 작은 이득:</strong> 텍스트 <code>s</code>는 0.53–0.66(1/s로 1.5–1.9배)이고 Transfusion에서는 &quot;미미하거나 없음&quot;(§3.4.2)이며 MoE-4x는 텍스트 검증 두 세트에서 MoT보다 낮습니다. 텍스트 이득은 이미지보다 작고 설정 의존적입니다.</li>
+<li><strong>MoE의 변동성:</strong> 이미지 훈련 <code>s</code>가 MoE-4x에서 37M 0.496인데 MoE-3x는 0.342, 1.5B에서는 MoE-2x 0.619, MoE-3x 0.672, MoE-4x 0.745로 전문가 수가 많을수록 나빠집니다(그림 6). 전문가가 많을수록 좋아야 하는 단조성이 깨지는 곳이 있어, 한 번 실행에 설정 의존적 변동이 있음을 보입니다. 이 변동의 크기는 이 분석으로 추정할 수 없습니다.</li>
+<li><strong>절제 점이 6개뿐:</strong> 그림 14는 20k스텝 간격(전체의 16.7%)의 6개 체크포인트이고 y축이 perplexity입니다. &quot;약 33.3% FLOPs 절감&quot;(attention 분리 추가분, 이미지)은 40k/120k = 1/3과 같아 체크포인트 간격의 정수배 근처에 있어 해상도가 거칩니다.</li>
+</ul>
+<h3>5.3 Transfusion 지표 (그림 10–12)</h3>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>FID 밀집 → MoT</th>
+<th>CLIP 밀집 → MoT</th>
+<th>CIDEr 밀집 → MoT</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>163M</td>
+<td>27.43 → 21.59 (−21%)</td>
+<td>0.185 → 0.195</td>
+<td>0.142 → 0.232</td>
+</tr>
+<tr>
+<td>760M</td>
+<td>25.58 → 15.75 (−38%)</td>
+<td>0.196 → 0.214</td>
+<td>0.251 → 0.320</td>
+</tr>
+<tr>
+<td>1.4B</td>
+<td>19.32 → 15.85 (−18%)</td>
+<td>0.206 → 0.217</td>
+<td>0.286 → 0.335</td>
+</tr>
+<tr>
+<td>7B(그림 10, 다른 평가 설정)</td>
+<td>19.50 → 18.86 (−3%)</td>
+<td>0.222 → 0.227</td>
+<td>0.315 → 0.406</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>FID 불일치 (<code>own_fid.png</code>):</strong> 같은 세 모델의 FID가 그림 10·11에서는 24.69(1.4B 밀집), 26.92(163M MoT), 21.15(760M MoT)이고 그림 12에서는 19.32, 21.59, 15.75입니다. 차이가 5.37, 5.33, 5.40으로 <strong>상수 오프셋</strong>이라 순서와 차는 같지만(760M MoT − 1.4B 밀집 = −3.54 대 −3.57) 평가 설정이 다른 값이 §3.4.2와 §3.4.3에서 각각 인용됩니다. 설정 차이(CFG, 샘플링 시드, 프롬프트 집합)는 본문에 없습니다.</li>
+<li>7B의 FID 개선은 −3%(19.50 → 18.86)로 작은 모델의 −18%–−38%보다 훨씬 작습니다. 7B에서 이미지 훈련·검증 <code>s</code>(0.31/0.37)는 이득이 크게 나오지만 FID 개선은 작아서, <strong>손실 이득이 FID 이득으로 그대로 옮겨지지는 않습니다</strong>. 7B의 CFG 1.6 FID 8.14(밀집 1T 토큰 9.22)는 다른 자료와의 비교라 같은 조건이 아닙니다(§3.4.2).</li>
+<li><strong>CIDEr 표본 오차 경계:</strong> COCO Karpathy test 5,000장(분할 크기는 논문에 명시되지 않아 가정), 760M MoT 대 1.4B 밀집의 차 0.034가 비짝지음 z = 1.96을 넘으려면 이미지당 CIDEr 표준편차가 0.87보다 작아야 합니다. 이미지당 SD는 논문에 없고 훈련 시드 분산은 이 경계에 들어 있지 않습니다. 따라서 이 차이의 유의성은 판정할 수 없습니다.</li>
+<li><strong>&quot;MoT가 텍스트에서 밀집과 같다&quot;는 서술:</strong> C4·Wikipedia 검증 손실은 같지만(예: 760M 2.327 대 2.330) CIDEr(캡션 생성)는 MoT가 크게 높습니다(0.320 대 0.251). 텍스트 손실이 같은데 이미지 조건부 텍스트가 좋아지는 것은 이미지 이해 쪽 이득으로 읽는 것이 자연스럽습니다.</li>
+</ul>
+<h3>5.4 모달리티 하나 빼기 (그림 15, 443M, 세 모달리티)</h3>
+<p>각 모달리티의 훈련 손실 <code>s</code>(밀집 대비):</p>
+<table>
+<thead>
+<tr>
+<th>모달리티</th>
+<th>MoT 전체</th>
+<th>그 모달리티만 분리(나머지 둘 합침)</th>
+<th>다른 모달리티를 분리했을 때(두 값)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이미지</td>
+<td>0.262</td>
+<td>0.272 (LOO: image)</td>
+<td>0.321, 0.892</td>
+</tr>
+<tr>
+<td>텍스트</td>
+<td>0.557</td>
+<td>0.548 (LOO: text)</td>
+<td>0.684, 0.875</td>
+</tr>
+<tr>
+<td>음성</td>
+<td>0.151</td>
+<td>0.147 (LOO: speech)</td>
+<td>0.304, 0.653</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>자기 모달리티를 분리한 변형이 전체 MoT와 거의 같은 이득(0.272 대 0.262, 0.548 대 0.557, 0.147 대 0.151)이므로, <strong>각 모달리티의 이득은 &quot;그 모달리티의 가중치가 따로 있는가&quot;로 거의 설명되고 다른 모달리티의 분리가 더하는 것은 작습니다</strong>. §4의 &quot;비대칭 경쟁&quot;과 방향이 같습니다. 단 이 변형들은 파라미터가 MoT 전체보다 적어(2탑 대 3탑) FLOPs만 같습니다. 한 번 실행입니다.</li>
+</ul>
+<h2>6. MoE 비교 조건 점검표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>점검</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FLOPs</td>
+<td>MoE-4x가 밀집과 같다고 서술</td>
+<td>라우터 FLOPs 0.0072%, 용량 계수 미기재(1 가정)</td>
+</tr>
+<tr>
+<td>총 파라미터</td>
+<td>MoE-4x가 MoT보다 많다고 서술</td>
+<td>K=2에서는 맞고 K=3에서는 같음(§2.2)</td>
+</tr>
+<tr>
+<td>라우팅 정보</td>
+<td>MoE는 모달리티를 모르는 학습된 라우팅, MoT는 모달리티 표지를 받음</td>
+<td><strong>MoT는 부가 정보(모달리티 표지)를 쓴다.</strong> 모달리티를 아는 MoE(MoMa 계열)와의 직접 비교는 없고, FFN만 분리한 그림 14의 기준선이 가장 가깝지만 학습된 라우팅은 없음</td>
+</tr>
+<tr>
+<td>라우팅 방식</td>
+<td>Expert Choice, 학습·평가 모두 EC</td>
+<td>미래 토큰 정보 누출로 MoE-4x의 훈련·검증 손실이 낮게 나올 수 있음(논문이 인정). MoT에 보수적인 편향</td>
+</tr>
+<tr>
+<td>학습 안정성 주장</td>
+<td>라우터 불균형이 원인으로 서술(§3.3.3)</td>
+<td><strong>전문가 부하 지표를 보고하지 않아</strong> 원인 서술은 가설</td>
+</tr>
+<tr>
+<td>학습 하이퍼파라미터</td>
+<td>Transfusion만 적음</td>
+<td>MoE 기준선에 같은 학습률·스케줄이 쓰였는지 확인 불가</td>
+</tr>
+<tr>
+<td>MoE 이득의 크기</td>
+<td>1.5B 이미지에서 전문가 수가 많을수록 나쁨 등 비단조</td>
+<td>설정 민감성(§5.2)</td>
+</tr>
+<tr>
+<td>추론</td>
+<td>MoE도 EC로 평가</td>
+<td>인과 생성에서 그대로 못 쓰이는 라우팅으로 평가한 값은 배포 가능한 성능이 아님</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 실행 기록</h2>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>내용</th>
+<th>시간·메모리</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/mot_arith.py</code></td>
+<td>표 A–F, 결과 11 KB</td>
+<td>1초 미만, memguard 표본 최대 11 MB</td>
+</tr>
+<tr>
+<td><code>analysis/mot_toy.py</code></td>
+<td>T1–T7, 모든 항등식 통과(허용 1e-12)</td>
+<td>1초 미만, memguard 표본이 1초 간격이라 피크가 낮게 잡힘(11 MB), 실제 torch 임포트는 더 큼</td>
+</tr>
+<tr>
+<td><code>analysis/plot_figs.py</code></td>
+<td>우리 그래프 5장</td>
+<td>수 초</td>
+</tr>
+</tbody>
+</table>
+<p>모두 <code>OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=MKL_NUM_THREADS=1</code>과 <code>tools/memguard.sh 1024</code>로 실행했습니다. 몬테카를로, 모델 추론, 학습, multiprocessing은 없습니다.</p>
+</section>
+<section class="chapter"><h1>04. 코드·논문 내부 대조와 주장 검증: Mixture-of-Transformers (arXiv:2411.04996)</h1>
+<p>공식 코드는 <code>facebookresearch/Mixture-of-Transformers</code>(BSD-3-Clause, 커밋 <code>2ba51c0</code>, 2025-09-12)뿐이고, 저장소가 스스로 &quot;playbook&quot;(튜토리얼과 기본 구현)이라 부릅니다. <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었고 실행하지 않았습니다. 파일은 <code>README.md</code>, <code>src/simple_ModalityUntiedAttention.py</code>, <code>src/simple_ModalityUntiedFeedForward.py</code>, <code>src/utils.py</code>가 전부입니다. D는 논문 ↔ 코드·README, 논문 본문 ↔ 논문 그림·표의 차이, C는 주장 판정입니다.</p>
+<h2>1. 구현 가능성</h2>
+<ul>
+<li><strong>학습·평가 코드는 공개되어 있지 않습니다.</strong> 저장소에는 모델 구성 요소 3개(모달리티별 attention, 모달리티별 FFN, 병합 함수와 RMSNorm)만 있고, 학습 루프, 자료 파이프라인(Chameleon·Transfusion·SpiRit-LM 자료), MoE 기준선(Expert Choice 라우팅), step-matching 분석, 평가 코드는 없습니다. 논문의 표와 그림은 이 저장소로 재현할 수 없습니다.</li>
+<li><strong>논문이 쓴 자료의 상당수는 비공개입니다.</strong> Chameleon 자료는 비공개, Shutterstock 380M 이미지는 라이선스 자료입니다(§3.4.1). 필요한 규모는 7B 모델을 0.38–0.52조 토큰으로 384 GPU(A100)에서 학습하는 수준입니다(표 1, 4). 이 맥에서는 불가능합니다.</li>
+<li>이 분석이 직접 한 것은 논문의 식 (2)(3)을 작은 텐서로 구현한 구조 항등식 확인(<code>03</code> §1.2)입니다.</li>
+</ul>
+<h2>2. 논문 ↔ 코드 ↔ README 대조 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>논문</th>
+<th>저장소</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>구조</td>
+<td>식 (2)(3), 알고리즘 1: 모달리티별 Q·K·V·O, 정규화, FFN, 전역 attention</td>
+<td><code>SimpleModalityUntiedAttention</code>이 모달리티별 <code>wq, wk, wv, wo</code>, 모달리티별 출력 정규화를 두고 병합 뒤 하나의 attention을 계산. <code>SimpleModalityUntiedFeedForward</code>가 모달리티별 FFN과 정규화. 마스크로 토큰을 모달리티에 라우팅</td>
+<td><strong>일치.</strong> 식 (2)(3)과 같은 구조(정규화가 부층 출력에 걸리고 입력 쪽 정규화가 없음은 식 (1)과 같음)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>결과 수치의 출처</td>
+<td>음성 37.2%는 7B(그림 8), 벽시계 47.2%·75.6%는 7B(그림 19 패널 제목)</td>
+<td>README는 &quot;Chameleon+Speech: MoT (443M) ... 37.2% of the FLOPs&quot;, &quot;Chameleon, 443M ... 47% / 75.6% of the wall-clock time&quot;</td>
+<td><strong>다름.</strong> README가 모델 크기를 443M으로 적었다. 논문 그림은 7B이고 §6.2.2는 &quot;256 GPU&quot;(표 1에서 7B는 384 GPU, 443M은 64 GPU)라 어느 쪽이 맞는지 본문만으로 확정되지 않음. 그림 19의 값은 그림 5의 7B 실행과 상수배로 일치(<code>03</code> §4.4)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>코드가 실행 가능한가</td>
+<td></td>
+<td><code>torch.nn.MultiheadAttention(head_dim=..., n_heads=..., dropout=...)</code>와 <code>torch.nn.Linear(..., params_dtype=...)</code>를 씀</td>
+<td><strong>PyTorch API와 다름.</strong> 설치된 torch 2.15에서 <code>MultiheadAttention.__init__(embed_dim, num_heads, dropout, bias, ..., batch_first)</code>이고 <code>Linear</code>에 <code>params_dtype</code> 인자가 없음(서명만 확인, 저장소 코드는 실행하지 않음). 저장소 코드는 실제 모델 코드(Megatron·lingua 계열)를 옮긴 의사 코드로 읽힘</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>정규화 종류</td>
+<td>식 (1)(2)는 LayerNorm</td>
+<td><code>src/</code>는 <code>SimpleRMSNorm</code>, README 의사 코드는 <code>torch.nn.LayerNorm</code>. <code>qk_normalization</code> 옵션으로 모달리티별 Q·K 정규화가 있음</td>
+<td>논문 식에 Q·K 정규화는 없음. RMSNorm 대 LayerNorm은 구현 선택. 어느 것이 실험에 쓰였는지 논문에 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>공개 범위</td>
+<td>초록 각주에 &quot;Playbook&quot; 링크</td>
+<td>위 §1처럼 학습·평가·기준선 코드 없음</td>
+<td>논문 실험의 재현 자료가 아님. <code>transfusion/</code>의 확인과 같음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>§6.1 라우터 크기</td>
+<td>&quot;</td>
+<td>ROUTER</td>
+<td>= K × D&quot;라 적고 바로 &quot;(E − 1)·</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>§6.1 FFN 크기</td>
+<td>&quot;SwiGLU FFN</td>
+<td>FFN</td>
+<td>= 3D²&quot;</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>§1 항목 5, §3.3.3</td>
+<td>&quot;MoE-4x ... includes more sparse parameters than MoT across all experiment settings&quot;</td>
+<td></td>
+<td>K=2에서는 맞고 <strong>K=3(음성 포함)에서는 같음</strong>(7B에서 19.43B 대 19.46B). <code>03</code> §2.2</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>§3.3.3, 그림 9 캡션</td>
+<td>&quot;MoT required only 15.1% to 33.6% of the dense model's training steps ... speech training loss ... across all scales&quot;</td>
+<td>그림 9의 음성 훈련 <code>s</code>는 443M 0.151, 880M 0.194, 1.5B 0.199</td>
+<td>범위는 15.1–19.9%. 0.336은 1.5B <strong>이미지</strong> 패널(그림 9r)의 값</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>§3.4.3, 그림 12 캡션</td>
+<td>&quot;17.5%-26.4% of steps across all scales&quot;</td>
+<td>이미지 훈련 <code>s</code>는 163M 0.254, 760M 0.176, 1.4B 0.175</td>
+<td>읽은 범위 17.5–25.4%. 26.4%는 전사 오기로 보임</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>그림 11 ↔ 그림 12</td>
+<td>§3.4.2는 FID 21.145 대 24.688(760M MoT 대 1.4B 밀집), §3.4.3은 15.75 대 25.58(760M), 15.85 대 19.32(1.4B)</td>
+<td>같은 세 모델의 FID가 두 그림에서 5.37, 5.33, 5.40 어긋남(상수 오프셋, 순서·차이는 같음)</td>
+<td>평가 설정이 다른 값이 섞여 인용됨. 설정 차이는 본문에 없음</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>서론 항목 3</td>
+<td>&quot;A 7B MoT model matches the image performance of the dense baseline with less than one third of the FLOPs on diffusion validation loss for image generation and CIDEr score for image captioning&quot;</td>
+<td>그림 10e 이미지 검증 <code>s</code> = 0.374, 그림 10c 훈련 <code>s</code> = 0.309</td>
+<td>훈련은 1/3 미만, <strong>검증은 1/3보다 큼</strong></td>
+</tr>
+<tr>
+<td>D13</td>
+<td>그림 24 캡션</td>
+<td>&quot;the advantage growing across scales&quot;(이미지)</td>
+<td>MoT 이미지 검증 <code>s</code>: 0.250, 0.225, 0.294, 0.382, 0.431(37M→7B)</td>
+<td><code>s</code>가 커지므로 이득(1/s)은 줄어듦. 캡션의 방향이 반대(<code>03</code> §4.3)</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>그림 11</td>
+<td>&quot;half the training/inference FLOPs&quot;, &quot;more than 8-fold reduction&quot;</td>
+<td>계산 0.59배, 7.97배. U-Net 0.27B를 FLOPs에 넣으면 0.65, 3.9배(가정)</td>
+<td>&quot;절반&quot;은 대략, &quot;8배&quot;는 U-Net을 FLOPs에서 뺄 때만 성립(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>§7.2</td>
+<td>&quot;MoT consistently outperformed MoE ... when the amount of total parameters is controlled (Figure 16)&quot;</td>
+<td>그림 16은 MoT + 텍스트 MoE-4x의 결합 실험</td>
+<td>총 파라미터를 맞춘 실험이 아님. 맞춘 비교는 K=3의 음성 설정뿐(<code>03</code> §2.2)</td>
+</tr>
+<tr>
+<td>D16</td>
+<td>경미한 오기</td>
+<td>표 4의 7B &quot;2.10N&quot;, §3.4.1 &quot;five different sizes&quot;에 크기 4개</td>
+<td></td>
+<td>표 4의 N은 M의 오기, 크기는 4개</td>
+</tr>
+</tbody>
+</table>
+<p>D1의 구조 일치는 논문의 핵심 주장(구조)과 코드가 같다는 뜻이고, 실험 결과와 코드의 대응은 확인되지 않습니다(D5).</p>
+<h2>3. 주장 검증 (C)</h2>
+<p>판정: <strong>확인</strong>(재계산·구조 확인과 일치), <strong>조건부</strong>(맞지만 단서 필요), <strong>부분</strong>(일부만), <strong>반증</strong>(라벨·산술과 다름), <strong>근거 약함</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>MoT의 토큰당 FLOPs와 KV 캐시가 밀집과 같다(§1, §3.1, §2.2)</td>
+<td><strong>확인</strong></td>
+<td>형상 계산이 모달리티 비율과 무관하게 밀집과 같음(<code>03</code> §1, 토이 T6). 단 라우터 없음은 모달리티 표지를 입력으로 받기 때문</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Chameleon 7B에서 밀집과 같은 성능에 FLOPs 55.8%(초록, 그림 5)</td>
+<td><strong>조건부</strong></td>
+<td>텍스트 훈련 <code>s</code> 0.558과 같고 같은 실험의 이미지 0.348, 전체 0.455보다 불리한 값. 지표는 훈련·검증 손실뿐(하류 점수 없음), 한 번 실행, 같음의 허용 오차 없음, 검증 8개 모두 통과는 막대로 방향만 확인(<code>03</code> §4.2)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>7B에서 이미지 FLOPs 34.8%, 훈련 손실 45.5%(그림 5)</td>
+<td><strong>확인(라벨)</strong></td>
+<td>그림 5b, 5d의 <code>s</code> 라벨과 일치. 한 번 실행</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>음성 포함 7B에서 음성 FLOPs 37.2%(초록, 그림 8)</td>
+<td><strong>조건부</strong></td>
+<td>PPL30K(0.372)과 LL60K(0.313) 중 나쁜 쪽. 공식 README는 이를 443M이라 적음(D2). 한 번 실행</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Transfusion 7B에서 이미지 FLOPs 3분의 1(초록, 서론)</td>
+<td><strong>부분</strong></td>
+<td>훈련 0.309, 검증 0.374(D12). 7B의 FID 개선은 −3%로 작음(<code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>760M MoT가 FLOPs 절반으로 1.4B 밀집을 FID·CLIP·CIDEr에서 능가(그림 11)</td>
+<td><strong>부분</strong></td>
+<td>세 지표 모두 같은 방향(FID −3.5, CLIP +0.008, CIDEr +0.034). 한 번 실행이고 CIDEr 표본 오차는 이미지당 SD가 없어 판정 불가, FLOPs 비는 0.59–0.65, FID 오프셋 불일치(D11, D14)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>MoT가 파라미터가 더 많은 MoE-4x보다 낫다(§1 항목 5, §3.2.3, §3.3.3)</td>
+<td><strong>조건부</strong></td>
+<td>K=2에서는 MoT가 MoE-3x·4x보다 총 파라미터가 적은데 이미지에서 이김(그림 6). K=3에서는 파라미터가 같고 MoT가 이김. 단 MoT는 모달리티 표지를 받음, MoE는 EC 정보 누출이 있고 용량 계수·전문가 크기 미기재, 텍스트 두 세트(Obelics, SSTK)에서는 MoE-4x가 MoT 최종보다 낮음(<code>03</code> §4.2, §6)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>MoT의 이점이 규모와 GPU 수와 함께 커진다(그림 24 캡션, §6.2.1)</td>
+<td><strong>반증(규모), 교락(GPU)</strong></td>
+<td>이미지 <code>s</code>가 94M 0.199 → 7B 0.348로 커짐(D13). GPU 수 증가는 배치와 총 토큰 증가와 섞임(<code>03</code> §4.5)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>벽시계 시간에서 이미지 47.2%, 텍스트 75.6%(초록, 그림 19)</td>
+<td><strong>조건부</strong></td>
+<td>그림 5·24의 스텝 <code>s</code>에 상수 1.355를 곱한 값(<code>03</code> §4.4). 단계당 35.5% 느림. 한 환경, 반복 없음. D2의 7B 대 443M 혼선</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>FFN 분리가 가장 크고 attention(Q·K·V) 분리가 추가로 이득, 정규화 분리는 미미(§3.5, 그림 14)</td>
+<td><strong>조건부</strong></td>
+<td>880M 한 실행, 점 6개(20k스텝 간격), 정규화 분리는 &quot;FFN·attention 분리와 함께일 때&quot;만 검증했다고 논문이 적음(각주 7). 33.3% 절감은 체크포인트 간격 근처</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>두 모달리티를 한 탑에 합치면 성능이 떨어진다(§4, 그림 15)</td>
+<td><strong>조건부(정성 지지)</strong></td>
+<td>자기 모달리티만 분리한 변형이 전체 MoT와 거의 같은 이득(0.272 대 0.262 등, <code>03</code> §5.4). 한 번 실행, 변형들은 파라미터가 적음</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>MoT에 텍스트 MoE-4x를 결합하면 텍스트가 더 좋아진다(§5, 그림 16, 17)</td>
+<td><strong>근거 약함</strong></td>
+<td>논문이 &quot;초기 개념 증명&quot;이라 적음. 한 번 실행, 373M·760M. Transfusion에서 MoE-4x 단독은 검증 개선이 없음(각주 8)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>MoE-4x의 음성 불안정은 라우터 불균형과 과적합 때문(§3.3.3)</td>
+<td><strong>근거 약함</strong></td>
+<td>전문가 부하 지표를 보고하지 않아 가설. K=3에서 파라미터가 같으므로 &quot;원시 파라미터가 많아 과적합&quot;은 적용되지 않음(D8)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>MoT의 PpF(파라미터 대 FLOPs 비)가 MoE보다 낮아 통신 이점(§6.1)</td>
+<td><strong>조건부</strong></td>
+<td>층당 추가 파라미터가 MoT가 적은 것은 <code>(a+f)(K−1) &lt; f(E−1)</code>일 때만이고, E=4에서 K=3은 같거나 더 많음. FFN 3D² 규약이 비교를 바꿈(D7)</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>밀집 모델의 중간 활성이 모달리티별로 묶이므로 분리된 처리가 필요(§2.1, 그림 2, 23)</td>
+<td><strong>근거 약함</strong></td>
+<td>PCA 군집은 입력 분포가 다르다는 것을 보일 뿐 &quot;서로 다른 처리가 필요하다&quot;의 근거가 아님(논문도 &quot;suggests&quot;라 씀). 직접 근거는 그림 14·15의 이득</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>(논문에 없는 점) 이득의 통계적 신뢰</td>
+<td><strong>근거 약함</strong></td>
+<td>시드·신뢰구간 없음. 이미지 이득은 13쌍이 같은 방향이라 방향은 믿을 만하나 크기(예: 0.348 대 0.431)는 한 번 실행의 값</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 인용 가이드 (요약)</h2>
+<ul>
+<li>인용 가능: 구조와 FLOPs 동일(C1), 이미지 모달리티의 스텝 가속이 5개 크기에서 일관되게 보고됨(C3, 라벨 일치), 비교 조건을 적은 MoE 대비 결과(C7, 단서 포함).</li>
+<li>단서가 필요: 55.8%, 37.2%, 3분의 1(C2, C4, C5), 벽시계(C9), 760M 대 1.4B(C6).</li>
+<li>인용 금지: &quot;이점이 규모와 함께 커진다&quot;, &quot;GPU 수와 함께 커진다&quot;(C8), &quot;MoE-4x가 모든 설정에서 파라미터가 더 많다&quot;(D8), 공식 저장소로 논문 실험이 재현된다(D5).</li>
+</ul>
+</section></body></html>
