@@ -22,16 +22,16 @@
 
 ## 3. 이후 문헌 (arXiv API로 제목·초록 확인, 2026-12-27)
 
-초록 수준 확인이며 본문과 표는 읽지 않았습니다. 판정은 `04`에 있습니다.
+대부분 초록 수준 확인이며 본문과 표는 읽지 않았습니다. 예외로 1903.07940과 2110.00641은 2026-12-27에 본문을 읽었습니다. 판정은 `04`에 있습니다.
 
 | arXiv | 제목 | 이 논문과의 관계 |
 |---|---|---|
 | 1811.02553 | A Closer Look at Deep Policy Gradients (Ilyas 외) | 서로게이트가 참 보상 지형과 맞지 않고, 학습된 가치 추정이 참 가치를 못 맞추며, 기울기 추정이 "참" 기울기와 상관이 낮다고 보고(초록). 이론 서술과 실제 동작이 어긋난다는 총괄 |
-| 1903.07940 | Truly Proximal Policy Optimization (Wang 외) | PPO가 우도비를 엄격히 제한하지도, 명확한 신뢰 영역 제약을 강제하지도 못한다고 보고하고 롤백 클립과 신뢰 영역 기반 발동 조건으로 고친 Truly PPO를 제안(초록) |
+| 1903.07940 | Truly Proximal Policy Optimization (Wang 외) | PPO가 우도비를 엄격히 제한하지도, 명확한 신뢰 영역 제약을 강제하지도 못한다고 보고하고 롤백 클립과 신뢰 영역 기반 발동 조건으로 고친 Truly PPO를 제안(초록). 본문 확인(2026-12-27): 정리 2(클립 조건을 만족한 비율이 더 벗어날 수 있음, 해당 조건 25–45%), 정리 3(비율 구간 안에서도 KL 최댓값 +∞), §6.2 그림 4–6 |
 | 2005.12729 | Implementation Matters in Deep Policy Gradients (Engstrom 외) | "코드 수준 최적화"가 PPO의 TRPO 대비 이득 대부분을 설명하고 방법의 작동 방식을 바꾼다고 보고(초록) |
 | 2006.05990 | What Matters In On-Policy RL? (Andrychowicz 외) | 50개가 넘는 설계 선택을 통일된 프레임워크에서 25만 개 에이전트로 비교, 논문 서술과 구현 사이의 불일치를 지적(초록) |
 | 2009.10897 | Revisiting Design Choices in PPO (Hsu 외) | 클립 비율과 가우시안·소프트맥스 정책 선택이 MuJoCo·Atari 밖에서 세 가지 실패 양식을 보인다고 보고(초록) |
-| 2110.00641 | Batch size-invariance for policy optimization (Hilton, Cobbe, Schulman) | PPO는 갱신 크기를 제어하는 방식 때문에 배치 크기 불변이 아니라고 보고하고 근접 정책과 행동 정책을 분리해 고침(초록) |
+| 2110.00641 | Batch size-invariance for policy optimization (Hilton, Cobbe, Schulman) | PPO는 갱신 크기를 제어하는 방식 때문에 배치 크기 불변이 아니라고 보고하고 근접 정책과 행동 정책을 분리해 고침(초록). 본문 확인(2026-12-27): §2 분리 목적, §4 PPO·PPG-EWMA, §5.1–5.2(Procgen 16개, 4시드) |
 
 이 저장소의 다른 분석에서 PPO 목적을 직접 쓰거나 고친 논문(`04`의 C8에서 사용):
 

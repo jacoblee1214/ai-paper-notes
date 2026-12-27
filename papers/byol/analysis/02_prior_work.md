@@ -21,17 +21,17 @@
 - 손실은 정규화된 MSE(2 − 2cos)입니다. 대조 손실의 분모(음성 합)가 사라져 배치 크기에 대한 직접 의존이 없어졌고, 남은 배치 의존은 BN에 있다고 논문이 말합니다(5절 각주 7).
 - "붕괴를 무엇이 막는가"라는 질문을 열었습니다. 논문은 3.2절에서 가설만 제시했고 이후 SimSiam, DirectPred, Barlow Twins 등이 이 질문을 직접 겨냥했습니다(`04`).
 
-## 3. 이후 계보 (arXiv API로 제목·초록 확인, 2026-12-27; 본문은 읽지 않음)
+## 3. 이후 계보 (arXiv API로 제목·초록 확인, 2026-12-27; 2010.10241, 2011.10566, 2102.06810, 2103.03230, 2110.09348, 2206.02574는 같은 날 본문까지 읽음)
 
 | arXiv | 제목 | 이 논문과의 관계 |
 |---|---|---|
-| 2010.10241 | BYOL works even without batch statistics (Richemond 외) | "BN이 암묵적 음성 역할을 한다"는 가설을 BN 대신 GroupNorm + Weight Standardization으로 반박(73.9 대 74.3, 초록) |
-| 2011.10566 | Exploring Simple Siamese Representation Learning (SimSiam, Chen & He) | 음성·큰 배치·모멘텀 인코더 없이 학습, stop-gradient가 붕괴 방지에 핵심이라고 보고(초록) |
-| 2102.06810 | Understanding self-supervised Learning Dynamics without Contrastive Pairs (Tian 외, DirectPred) | 선형 네트워크 이론으로 예측기·stop-gradient·EMA·weight decay의 역할을 분석하고 선형 예측기를 입력 통계로 직접 정하는 DirectPred 제안(초록) |
-| 2103.03230 | Barlow Twins | 교차 상관을 항등행렬로 만드는 목적. 예측기·stop-gradient·이동 평균 없이 붕괴를 피한다고 보고(초록) |
+| 2010.10241 | BYOL works even without batch statistics (Richemond 외) | "BN이 암묵적 음성 역할을 한다"는 가설을 BN 대신 GroupNorm + Weight Standardization으로 반박(73.9 대 74.3, 초록). 본문: 표 1(BN 제거 시 0.1), §3.2 정규화 없이 65.7, 표 2의 GN+WS 실행은 weight decay·학습률·타깃 갱신률을 다시 맞춤 |
+| 2011.10566 | Exploring Simple Siamese Representation Learning (SimSiam, Chen & He) | 음성·큰 배치·모멘텀 인코더 없이 학습, stop-gradient가 붕괴 방지에 핵심이라고 보고(초록). 본문: 그림 2(stop-gradient 없으면 0.1%), 표 1(예측기 필요), 각주 2(BYOL v3의 예측기 학습률 10배 결과) |
+| 2102.06810 | Understanding self-supervised Learning Dynamics without Contrastive Pairs (Tian 외, DirectPred) | 선형 네트워크 이론으로 예측기·stop-gradient·EMA·weight decay의 역할을 분석하고 선형 예측기를 입력 통계로 직접 정하는 DirectPred 제안(초록). 본문: 정리 1–3과 가정 3개, 표 2·5·9 |
+| 2103.03230 | Barlow Twins | 교차 상관을 항등행렬로 만드는 목적. 예측기·stop-gradient·이동 평균 없이 붕괴를 피한다고 보고(초록). 본문: 표 1, 5, 6 |
 | 2104.14294 | DINO (Caron 외) | EMA 교사 + 중심화·날카롭게 하기로 예측기 없이 학습. 모멘텀 인코더의 중요성을 강조(초록). 이 저장소에서 따로 분석 |
-| 2110.09348 | Understanding Dimensional Collapse in Contrastive SSL (Jing 외) | 완전 붕괴 아닌 "차원 붕괴"가 대조·비대조에서 모두 일어난다고 정리(초록) |
-| 2206.02574 | On the duality between contrastive and non-contrastive SSL (Garrido 외) | 대조·비대조 기준이 제한된 가정에서 대수적으로 동치이고 SimCLR가 적절한 튜닝으로 VICReg 수준에 도달한다고 보고(초록) |
+| 2110.09348 | Understanding Dimensional Collapse in Contrastive SSL (Jing 외) | 완전 붕괴 아닌 "차원 붕괴"가 대조·비대조에서 모두 일어난다고 정리(초록). 본문: 이 논문의 이론·실험은 대조 학습 대상이고 비대조 쪽은 선행 연구 인용 |
+| 2206.02574 | On the duality between contrastive and non-contrastive SSL (Garrido 외) | 대조·비대조 기준이 제한된 가정에서 대수적으로 동치이고 SimCLR가 적절한 튜닝으로 VICReg 수준에 도달한다고 보고(초록). 본문: 100에폭 64.7 → 68.6, BYOL은 재실험하지 않음 |
 
 ## 4. 이 저장소의 다른 분석과의 관계
 

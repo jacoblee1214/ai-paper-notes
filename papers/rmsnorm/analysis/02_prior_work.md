@@ -24,11 +24,11 @@
 
 | arXiv | 논문 | 이 논문과의 관계 |
 |---|---|---|
-| 1910.10683 | T5 (Raffel 외, 2019-10-23) | RMSNorm 제출(2019-10-16) 일주일 뒤에 나온 논문. HF transformers의 `LlamaRMSNorm` docstring은 "T5LayerNorm과 같다"고 명시(정적 읽기). T5 본문의 정규화 서술은 읽지 않았음 |
-| 1911.07013 | Understanding and Improving Layer Normalization (Xu 외) | LayerNorm의 효과가 순전파 정규화보다 **평균·분산의 도함수**(기울기의 재중심·재척도)에서 온다고 보고하고 bias·gain 없는 LayerNorm-simple이 4개 데이터에서 LayerNorm보다 낫다고 보고(초록). 4.2절의 기울기 논의와 직접 연결 |
-| 2102.11972 | Do Transformer Modifications Transfer Across Implementations and Applications? (Narang 외) | Transformer 수정을 한 환경에서 비교해 대부분이 의미 있게 개선하지 않는다고 보고(초록). RMSNorm 항목은 초록에 없고 본문은 읽지 않음 |
+| 1910.10683 | T5 (Raffel 외, 2019-10-23) | RMSNorm 제출(2019-10-16) 일주일 뒤에 나온 논문. HF transformers의 `LlamaRMSNorm` docstring은 "T5LayerNorm과 같다"고 명시(정적 읽기). 본문 확인(2026-12-27): §2.1이 "재척도만, 덧셈 편향 없음"의 단순화된 층 정규화를 서술하고 그 영향의 절제는 future work로 남김. RMSNorm 인용은 없음 |
+| 1911.07013 | Understanding and Improving Layer Normalization (Xu 외) | LayerNorm의 효과가 순전파 정규화보다 **평균·분산의 도함수**(기울기의 재중심·재척도)에서 온다고 보고하고 bias·gain 없는 LayerNorm-simple이 4개 데이터에서 LayerNorm보다 낫다고 보고(초록). 4.2절의 기울기 논의와 직접 연결. 본문 확인(2026-12-27): 표 3에서 평균 도함수를 끊는 쪽은 손실이 작고 분산 도함수를 끊으면 12층 En-De가 발산 |
+| 2102.11972 | Do Transformer Modifications Transfer Across Implementations and Applications? (Narang 외) | Transformer 수정을 한 환경에서 비교해 대부분이 의미 있게 개선하지 않는다고 보고(초록). RMSNorm 항목은 초록에 없음. 본문 확인(2026-12-27): 표 1·2에서 RMS Norm이 사전학습 손실과 속도에서 앞서고 하류 지표는 한 설정에서 혼재 |
 | 2302.13971 | LLaMA (Touvron 외) | 이 저장소 분석에서 Llama-2 구조(RMSNorm, SwiGLU, RoPE)로 확인된 계열의 출발점(`../chameleon/` 01). 초록에는 정규화 언급이 없음 |
-| 2305.02582 | On the Expressivity Role of LayerNorm in Transformers' Attention (Brody 외) | LayerNorm을 "1 벡터에 직교하는 부분공간으로의 사영 + √d 노름으로의 재척도"로 분해하고, 사영이 attention이 모든 키를 같게 보는 질의를 만들게 하고 재척도가 키가 "선택 불가"가 되는 것을 막는다고 보고(초록). 재중심의 역할을 직접 다룸 |
+| 2305.02582 | On the Expressivity Role of LayerNorm in Transformers' Attention (Brody 외) | LayerNorm을 "1 벡터에 직교하는 부분공간으로의 사영 + √d 노름으로의 재척도"로 분해하고, 사영이 attention이 모든 키를 같게 보는 질의를 만들게 하고 재척도가 키가 "선택 불가"가 되는 것을 막는다고 보고(초록). 재중심의 역할을 직접 다룸. 본문 확인(2026-12-27): 사영의 효과는 "majority" 합성 과제와 d = 8 소형 모델에서 보였고 저자가 큰 모델에서는 덜 뚜렷하다고 밝힘 |
 | 2410.10989 | Liger Kernel (Hsu 외) | 커널 융합으로 HF 구현 대비 평균 20% 처리량 증가·60% 메모리 감소를 보고(초록). 정규화 커널이 융합 대상에 들어가는 이유를 보여 주는 배경이나 RMSNorm만의 수치는 초록에 없음 |
 | 2503.10622 | Transformers without Normalization (Zhu 외, DyT) | tanh(αx) 원소별 연산이 Transformer의 정규화 층을 같거나 낫게 대체한다고 보고(초록). "정규화가 필수"라는 전제 자체를 반박 |
 
