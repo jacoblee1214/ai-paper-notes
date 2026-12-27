@@ -1,6 +1,6 @@
 # Deconstructing What Makes a Good Optimizer for Autoregressive Language Models (arXiv:2407.07972) 분석 노트
 
-Zhao, Morwani, Brandfonbrener, Vyas, Kakade(ICLR 2025 포스터)의 옵티마이저 비교·분해 논문을 검증 모드로 분석한 노트입니다. 논문에 수치 표가 부록 표 1 하나뿐이라 **그림에서 곡선 좌표를 읽어**(벡터 그림 오차 0.0003, 래스터 0.001, 최대 0.0026) 격차·안정 구간·토큰 환산을 다시 계산하고, 갱신식(Signum = Lion, 보조정리 1, Adafactor 분해, Adalayer)을 기울기 수열 산술로 검산하고, 공식 코드(rosieyzh/optimizers-llm, Apache-2.0, 커밋 a1f8a3f)를 **정적으로만** 대조했습니다. **모델 학습, 코드 실행, 설치, 데이터·가중치 다운로드는 하지 않았습니다.** 논문 라이선스가 arXiv 비독점 배포라 논문 그림은 넣지 않았고 읽은 값으로 직접 다시 그린 차트만 넣었습니다. 원문 PDF도 넣지 않았습니다(arxiv.org/abs/2407.07972).
+Zhao, Morwani, Brandfonbrener, Vyas, Kakade(ICLR 2025 포스터)의 옵티마이저 비교·분해 논문을 검증 모드로 분석한 노트입니다. 논문에 수치 표가 부록 표 1 하나뿐이라 **그림에서 곡선 좌표를 읽어**(벡터 그림 오차 0.0003, 래스터 0.001, 최대 0.0026) 격차·안정 구간·토큰 환산을 다시 계산하고, 갱신식(Signum = Lion, 보조정리 1, Adafactor 분해, Adalayer)을 기울기 수열 산술로 검산하고, 공식 코드(rosieyzh/optimizers-llm, Apache-2.0, 커밋 a1f8a3f)를 정적으로 대조하고 `AdalayerW`만 10스텝 실행해 numpy 옮김과 대조했습니다(파라미터 차이 1.4e-6 이하). **모델 학습, 설치, 데이터·가중치 다운로드는 하지 않았습니다.** 논문 라이선스가 arXiv 비독점 배포라 논문 그림은 넣지 않았고 읽은 값으로 직접 다시 그린 차트만 넣었습니다. 원문 PDF도 넣지 않았습니다(arxiv.org/abs/2407.07972).
 
 ## 검증 결과 (요약)
 

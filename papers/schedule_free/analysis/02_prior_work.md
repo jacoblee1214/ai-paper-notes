@@ -56,4 +56,4 @@ arXiv 번호는 arXiv API(제목·초록)로 확인했고, 아래 인용 문장�
 | AlgoPerf(mlcommons/algorithmic-efficiency) | 대회 harness | 확인하지 않음 | - | - |
 
 - 논문 라이선스: CC BY 4.0(arXiv abs, 2026-12-27).
-- 공식 코드는 `repo/`(gitignore)에 얕게 clone했고 실행하지 않았습니다(정적 대조만).
+- 공식 코드는 `repo/`(gitignore)에 얕게 clone했습니다. 정적으로 대조한 뒤 맥 CPU에서 옵티마이저 갱신만 10스텝 실행해 확인했습니다(`04` §4).

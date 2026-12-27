@@ -1,6 +1,6 @@
 # 04. 코드 대조와 주장 검증
 
-공식 코드: github.com/facebookresearch/schedule_free, 커밋 `70785b5`(2026-07-28, "Fixed typo"), Apache-2.0. **정적으로만 읽었고 실행하지 않았습니다**(`repo/`, gitignore). 읽은 파일: `schedulefree/sgd_schedulefree.py`, `adamw_schedulefree.py`(현재 기본), `adamw_schedulefree_paper.py`(논문 실험 판), `schedulefree/algoperf/self_tuning/schedule_free_adamw/submission.py`, `README.md`. AlgoPerf 제출 코드는 논문 부록 G.11의 `.../schedulefree/algoperf` 경로에 해당합니다.
+공식 코드: github.com/facebookresearch/schedule_free, 커밋 `70785b5`(2026-07-28, "Fixed typo"), Apache-2.0. 정적으로 읽은 뒤, 2026-12-27에 사용자 승인을 받아 맥 CPU에서 수 초짜리 실행으로 제자리 갱신 동치와 판 간 차이를 확인했습니다(`repo/`, gitignore. 아래 "공식 코드 실행으로 확인"). 모델 학습과 AlgoPerf 제출 코드 실행은 하지 않았습니다. 읽은 파일: `schedulefree/sgd_schedulefree.py`, `adamw_schedulefree.py`(현재 기본), `adamw_schedulefree_paper.py`(논문 실험 판), `schedulefree/algoperf/self_tuning/schedule_free_adamw/submission.py`, `README.md`. AlgoPerf 제출 코드는 논문 부록 G.11의 `.../schedulefree/algoperf` 경로에 해당합니다.
 
 ## 1. 논문 ↔ 코드 대조 (D1-D12)
 
@@ -53,7 +53,23 @@
 | C17 | 볼록 이론이 현실의 비볼록 학습을 설명 | §6 | **이후 문헌이 부분 확장.** 비매끄러운 비볼록에서 SF-SGD가 최적(Ahn·Cutkosky arXiv:2411.07061). 매끄러운 비볼록의 상수 보폭 + PR 평균은 O(1/log T)(arXiv:2508.06743). 두 논문은 이 저장소에서 읽지 않았고 초록으로만 확인 |
 | C18 | 일정과 평균화가 같은 역할 | §1 | **이후 문헌이 확인.** SF-SGD는 가속 SGD + 가중치 평균과 동치(Morwani 외), SF-AdamW는 river를 따라가고 별도 감쇠·EWA가 이득 없음(Song 외) |
 
-## 4. 요약
+## 4. 공식 코드 실행으로 확인(2026-12-27)
+
+공식 `sgd_schedulefree.py`, `sgd_schedulefree_reference.py`, `adamw_schedulefree.py`, `adamw_schedulefree_paper.py`, `adamw_schedulefree_reference.py`를 고치지 않고 `importlib`로 불러와, 고정 시드 이차함수의 기울기(차원 64, float64, 10스텝)에서 실행했습니다(`analysis/official_run_sf.py`, 결과 `official_run_sf_results.json`. 공식 코드를 불러오므로 게시본에는 넣지 않습니다). 우회한 import는 없습니다.
+
+| 확인 | 결과 |
+|---|---|
+| 제자리 갱신(SGD 기본판)과 식 3-5 정의(weight decay at y 포함) | y 최대 절대 차이 8.9e-16, eval() 뒤 x 8.9e-16. **03 §10의 동치가 실제 공식 코드에서 성립** |
+| train() → eval() → train() 왕복 | 10스텝 모두 y 복귀 오차 4.4e-16. eval()의 p는 (y − (1−β)z)/β와 2.2e-16 안에서 일치하고 z는 전환에 불변. eval 모드에서 `step()`은 "train mode" 예외를 냅니다(D11) |
+| SGD 기본판과 Reference 판 | y, x 모두 8.9e-16 안에서 같음(Reference는 x, y, z 3개를 따로 저장) |
+| D1 인덱싱 | 첫 스텝 x_2가 z_2와 같음(c = 1). 식 5의 c_{t+1} = 1/(t+1)로 쓰면 x가 스텝 1에서 0.73, 스텝 10에서 0.18 다름. 차이는 스텝 1에서 0.5·‖z₂ − z₁‖(= 0.5·lr·‖g‖)이고 스텝이 늘수록 줄어드는 초기 효과입니다. 이 토이(lr 0.3)의 절대 크기는 일반화하지 않습니다 |
+| D2 AdamW 기본판 대 paper 판 | 각 판은 자기 정의(기본판: 분모 √(v/bc2) + ε, paper 판: 알고리즘 1 8행의 γ_t = γ√bc2, 분모 √v + ε)와 9e-16 안에서 일치. 두 판의 x는 10스텝 최대 절대 차이 2.2e-2(β₂ = 0.999), 1.7e-2(β₂ = 0.95)이고 상대 차이 ‖Δx‖/‖x‖는 스텝 1에서 1e-3, 스텝 10에서 1.3e-2입니다. 차이는 스텝이 늘수록 커지는 구간(10스텝)에 있습니다. paper 판의 평균 계수는 c_10 = 0.182(β₂ = 0.999)로 기본판의 1/10 = 0.1보다 큽니다. 편향 보정이 lr에 들어가 lr_max가 단조 증가하기 때문입니다 |
+| AdamW 기본판과 Reference 판 | 8.9e-16(β₂ = 0.999), 1.3e-15(β₂ = 0.95) |
+| D3 weight decay 점 | SGD 기본판의 x는 decay@y 정의와 8.9e-16으로 일치하고, decay@x(AlgoPerf 제출이 읽는 점)와는 7.2e-4, decay@z와는 6.4e-3 다릅니다(wd 0.01, lr 0.3, 10스텝. 크기는 이 토이에만 해당) |
+
+결론은 기존과 같습니다(D1–D3, D11 확인). 결과로 바뀐 판정은 없습니다. D1의 "영향 작음"은 긴 학습에 대한 서술이고, 초기 스텝에서는 인덱싱 차이가 눈에 보이는 크기라는 점만 덧붙입니다. 실행하지 않은 것: AlgoPerf 제출 코드(D3의 x 읽기 자체는 정적 읽기), 모델 학습.
+
+## 5. 요약
 
 - **수학은 맞습니다.** 정리 1·2·4·5의 항등식과 선형 감쇠 동치(B.1)는 기계 정밀도 안에서 확인됩니다. 정리 3의 증명도 맞습니다.
 - **이론이 덮는 범위는 "T를 아는 최악 경우 최적"과 "사후 조건부 큰 보폭"**이고 "T를 몰라도 된다"는 실험 주장입니다.
