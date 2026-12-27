@@ -1,0 +1,964 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Optimizer Comparison 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Deconstructing What Makes a Good Optimizer for Autoregressive Language Models (arXiv:2407.07972) 분석 리포트</h1>
+<p class="meta">Zhao, Morwani, Brandfonbrener, Vyas, Kakade · ICLR 2025 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v2(2025-02-28) · 논문 라이선스 arXiv 비독점 배포(논문 그림 게시 불가, 읽은 값으로 직접 그린 차트만) · 공식 코드 rosieyzh/optimizers-llm(Apache-2.0, 정적 읽기만) · 그림 값 재계산, 갱신식 산술(학습·모델 추론·표본 추출·다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;SGD를 빼면 비슷하다&quot;는 격차 0.012-0.018(토큰 환산 12-19%)에 붙은 판단입니다.</strong> 그림 1에서 읽은 격자 최적에서 Adam은 네 크기 중 셋에서 엄격히 꼴찌, 하나는 공동 꼴찌이고 {Adafactor, Lion}이 앞섭니다(그림 2·3 네 설정에서도 Lion이 가장 낮음). 시드는 0개이고 외부 잡음 대리값(σ = 0.001-0.0045)과 같은 자릿수라 방향은 일관되나 크기는 약합니다.</li>
+<li><strong>&quot;안정성이 비슷하다&quot;는 정의가 없는 눈 판단이고 δ에 따라 달라집니다.</strong> 최적 +0.05 이내 격자점 수는 Adam 4-6, Signum 2-4(1.2b에서 Signum은 최적 10배 부근에서 발산), SGD 1-2. δ = 0.1에서만 비슷합니다.</li>
+<li><strong>SGD의 모멘텀 민감도(그림 4)는 감쇠 없는 heavy-ball이 만드는 유효 학습률 이동으로 71-91% 설명됩니다.</strong> 학습률을 1.0으로 고정하고 β를 0.98 → 0.8로 내리면 유효 학습률이 1/10이 되고, 그림 1의 SGD 학습률 곡선으로 예측한 손실이 관측과 0.01-0.04 안에서 맞습니다.</li>
+<li><strong>Adalayer*는 Adam보다 최적이 0.018-0.030 높습니다</strong>(토큰 환산 19-33%, 150m·300m·600m). §2의 옵티마이저 사이 격차(12-19%)의 1.5-2.5배인데 §2는 &quot;비슷하다&quot;, §3은 &quot;거의 회복&quot;이라 씁니다. LL + LN 하이브리드는 150m에서 Adalayer*보다 0.018 나쁘고 600m에서 0.008 낫습니다. (LN만 적응, 마지막 층 SGD) 칸이 실험에 없습니다.</li>
+<li><strong>식·코드:</strong> 보조정리 1은 항등식으로 정확히 맞고 β1 = β2에서만 Adam 갱신이 Signum 이하입니다((0.9, 0.95)에서 상한 1.165). 알고리즘 1의 p^{-1/2}‖g‖²는 오타로 보이며 코드와 본문은 평균입니다. 코드에는 본문에 없는 기울기 클리핑 1.0, QKV 3분할이 있고 학습률 격자는 &quot;10의 배수&quot;가 아니라 √10 배수입니다. 그림 11은 300m 패널이 빠졌고 그림 8 왼쪽 Adam 한 점이 0.069 다릅니다.</li>
+</ol>
+<h2>재현 범위</h2>
+<ul>
+<li><strong>논문의 학습 실험은 재현하지 않았습니다</strong>(GPU 약 8,500 H100-시간 규모, C4). 결과 파일이 공개되지 않아 수치는 그림에서 읽었습니다.</li>
+<li><strong>한 것:</strong> 벡터 그림(8-14, 17-19) 좌표 읽기와 래스터 그림(1-4) 색 픽셀 읽기, 읽기 오차 검증(래스터 최대 0.0026), 격차·격자 후회·토큰 환산·안정 구간·SGD 모멘텀 예측, 갱신식 산술(CPU, 최대 13 MB), 공식 코드 정적 대조(D1-D14).</li>
+</ul>
+<h2>직접 그린 그래프 (논문 그림이 아니라 읽은 값으로 다시 그린 것)</h2>
+<p><img src="figures/own_fig1_redraw.png" alt="그림 1에서 읽은 학습률 곡선" /></p>
+<p class="cap">그림 1(원문 2쪽)에서 읽은 값으로 다시 그린 학습률 곡선. 점은 읽은 격자점(반 decade 간격, 최적에 맞춰 이동한 x축). 가려진 점은 가림 곡선 값으로 복원(03 §2). 출처: Zhao 외, arXiv:2407.07972 그림 1(읽은 값).</p>
+<p><img src="figures/own_gap.png" alt="격차와 토큰 환산" /></p>
+<p class="cap">왼쪽: Adam − 네 옵티마이저 중 최고(그림 1 읽은 값). 회색은 시드가 없어 쓴 외부 잡음 대리값. 오른쪽: 150m에서 토큰 4배가 손실을 낮추는 기울기(0.0717/배)로 환산.</p>
+<p><img src="figures/own_sgd_momentum.png" alt="SGD 모멘텀" /></p>
+<p class="cap">그림 4에서 읽은 SGD 손실(학습률 1.0 고정)과 그림 1·2의 SGD 학습률 곡선으로 예측한 값(유효 학습률 (1-0.98)/(1-β)배). 점선은 최적 손실.</p>
+<p><img src="figures/own_adalayer.png" alt="Adalayer 변형" /></p>
+<p class="cap">150m에서 Adalayer*와 변형의 최적 손실 − Adam 최적 손실. 벡터 그림 8-10, 13, 14, 17-19에서 읽은 값. 회색은 §2의 Adam − 최고 격차 범위.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Deconstructing What Makes a Good Optimizer for Autoregressive Language Models</h1>
+<p>Zhao, Morwani, Brandfonbrener, Vyas, Kakade (Harvard, Kempner Institute). arXiv:2407.07972, 분석 판은 v2(2025-02-28, 21쪽, ICLR 2025 게시본). 원문 PDF는 <code>paper/paper.pdf</code>입니다. 이 논문은 수치 표가 부록 표 1(최적 학습률 4행) 하나뿐이고 나머지 근거는 전부 그림(학습률·모멘텀 등 1차원 스윕 곡선)입니다. 그래서 03·04의 수치는 그림에서 읽은 값입니다(읽는 방법과 오차는 <code>03</code> §2).</p>
+<h2>1. 문제</h2>
+<p>Adam이 LLM 사전학습의 기본 옵티마이저인데, 그것이 정말 최선인지(후속 제안 옵티마이저들이 &quot;Adam보다 낫다&quot;고 보고하나 합의가 없음)를 <strong>자기회귀 언어 모델</strong>에서 여러 크기·구조·하이퍼파라미터에 걸쳐 비교합니다. 최적 성능과 함께 &quot;하이퍼파라미터를 틀렸을 때 손실이 얼마나 오르는가(안정성)&quot;를 같은 비중의 기준으로 봅니다(§1). 이어서 어떤 구성 요소가 Adam류의 성능·안정성을 만드는지를 Signum(부호 모멘텀)과 새 변형 Adalayer(층별 Adam)로 분해합니다.</p>
+<h2>2. 방법과 설정</h2>
+<p><strong>비교 대상(§2.2):</strong> SGD, Adam(PyTorch AdamW), Adafactor(모멘텀을 되살린 것 = 분해된 2차 모멘트를 쓰는 Adam), Lion, Signum(= Lion에서 β1 = β2), 부록 G에서 Sophia. 구현: PyTorch AdamW, timm SGDW, OLMo의 Lion, Adafactor는 자체 구현.</p>
+<p><strong>모델(§2.2):</strong> OLMo 기반 디코더 전용, 비임베딩 파라미터 150m, 300m, 600m, 1.2b. 본문은 &quot;폭 1024, 1024, 1408, 깊이 12, 24, 24&quot;라고만 적었으나 크기가 넷인데 값이 셋입니다(1.2b는 폭 2048, 깊이 24, 저장소 config. <code>03</code> §1). MLP 은닉 4배, GeLU, RoPE, 헤드 차원 64, PyTorch 기본 LayerNorm, 선형층·LayerNorm 편향 없음, bf16 혼합 정밀도. 변형 둘: 표준(QK LayerNorm과 z-loss 1e-4 포함)과 &quot;QK norm·z-loss 없음&quot;.</p>
+<p><strong>학습(§2.2):</strong> C4, T5 토크나이저, 배치 256 x 길이 512(= 131,072 토큰). 토큰 수는 &quot;Chinchilla 최적에 가까운 파라미터의 약 20배&quot;(150m 25k 단계 3.3b 토큰, 300m 50k, 600m 100k, 1.2b 200k, 그리고 150m를 4배 길게 100k). 기본값: 가중치 감쇠 0, 선형 워밍업 10% 뒤 코사인(최소 최대값의 10%), β2 = 0.95, ε = 1e-15.</p>
+<p><strong>조정 방법(§2.1):</strong> 권장값에서 시작해 학습률을 먼저 스윕해 최적을 찾고, 그 뒤 다른 하이퍼파라미터를 <strong>하나씩</strong> 스윕합니다(1차원). 저자들이 한계로 인정합니다(고차원 상호작용 없음).</p>
+<p><strong>지표:</strong> 최종 검증 손실. &quot;성능&quot;은 최적 학습률의 손실, &quot;안정성&quot;은 학습률 등을 바꿨을 때 손실 곡선이 얼마나 평평한가(정량 정의 없음, 그림 눈금으로 판단).</p>
+<p><strong>Adalayer(§3.1, 알고리즘 1):</strong> 층 l(파라미터 p개)마다 2차 모멘트를 스칼라 하나로 둔 Adam. 출판된 식은 <code>v ← β2 v + (1−β2)·p^{-1/2}·‖g‖₂²</code>이고 갱신은 <code>m/(√v + ε)</code>입니다(코드와 다름, <code>04</code> D1). 마지막 층(출력 층)은 logit마다(가중치 행마다) 블록을 따로 두는 보정을 붙여 Adalayer*라 부릅니다(그림 10).</p>
+<h2>3. 실험과 주장</h2>
+<table>
+<thead>
+<tr>
+<th>절·그림</th>
+<th>내용</th>
+<th>논문 주장</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>§2.3, 그림 1</td>
+<td>네 크기, 옵티마이저 5종 학습률 스윕(최적 학습률에 맞춰 이동한 x축)</td>
+<td>SGD를 빼면 최적 성능과 학습률 안정성이 비슷</td>
+</tr>
+<tr>
+<td>그림 2, 3</td>
+<td>QK norm·z-loss 없음, 4배 길게</td>
+<td>모델 구조가 안정성에 영향을 주지만 옵티마이저 사이 비교는 같음</td>
+</tr>
+<tr>
+<td>§2.4, 그림 4</td>
+<td>모멘텀 β1 스윕(학습률은 각자 최적으로 고정)</td>
+<td>0.8–0.98에서 비슷, 높은 β1에서 Lion이 낫고 낮은 β1에서 Adam·Adafactor가 나음, SGD는 매우 민감</td>
+</tr>
+<tr>
+<td>§2.5, 그림 5</td>
+<td>가중치 감쇠, 워밍업, 배치 크기, ε, β2 스윕(150m 표준)</td>
+<td>학습률·모멘텀보다 훨씬 안정, 개선 여지 최대 0.02, 큰 배치에서 모두 악화</td>
+</tr>
+<tr>
+<td>§2.6, 그림 6, 보조정리 1</td>
+<td>Signum과 Adam(β1 = β2)</td>
+<td>β1 = β2면 Adam ≈ Signum이고 표준 설정(0.9, 0.95)이 가깝다</td>
+</tr>
+<tr>
+<td>§3.1–3.2, 그림 7–9</td>
+<td>Adalayer, 유효 학습률 분위수, SGD + Adalayer* 하이브리드, 동결 Adalayer*</td>
+<td>마지막 층과 LayerNorm의 적응성이 성능·안정성에 필수</td>
+</tr>
+<tr>
+<td>§4</td>
+<td>논의</td>
+<td>메모리·구현 편의로 고르면 된다. 대각 전처리 안에서는 옵티마이저 선택이 성능을 못 올리고 비대각 방법이 필요</td>
+</tr>
+<tr>
+<td>부록 B, G</td>
+<td>최적 학습률 표, Sophia ≈ Signum</td>
+<td>표 1 값(<code>03</code> §1), Sophia는 Signum을 못 이김</td>
+</tr>
+</tbody>
+</table>
+<p><strong>보조정리 1(Balles &amp; Hennig 2018):</strong> 기울기 이력이 주어질 때 Adam 갱신 = Signum 갱신 × |E[m]|/√E[v²]. β1 = β2이면 m = v라 비율은 평균과 제곱평균 제곱근의 비.</p>
+<h2>4. 근거 위치와 한계</h2>
+<ul>
+<li>크기 4개, 구조 변형 2개, 시드·반복 0(저장소 base config <code>seed: 0</code> 하나). 오차 막대 없음.</li>
+<li>학습률 격자는 반 10년(10^0.5) 간격 9점입니다. 본문은 &quot;multiples of 10&quot;이라고 적었으나 부록 표 1의 3.16e-3, 3.16e-4와 저장소 스윕 파일은 √10 배수입니다(<code>04</code> D4).</li>
+<li>1차원 스윕. 배치 크기 고정(256), 하나의 데이터셋(C4), 하나의 학습 길이 규칙, 자기회귀 LM만.</li>
+<li>그래서 &quot;안정성&quot;은 half-decade 격자 위의 눈금 읽기이고, 옵티마이저 사이 차이(0.01–0.02)는 시드 분산 없이 읽어야 합니다.</li>
+<li>본문에 없는 설정(기울기 클리핑 1.0, 임베딩·출력층 비공유, 초기화)은 저장소에서만 확인됩니다(<code>04</code> D3, D7).</li>
+</ul>
+<h2>5. 이 폴더의 수치 읽기 원칙</h2>
+<p>그림 1·2·3·4·5·6은 PDF 안의 <strong>래스터 이미지</strong>이고 그림 8–14, 17–19는 <strong>벡터</strong>입니다. 벡터는 좌표에서 직접 읽어 오차 약 0.0003, 래스터는 색 픽셀 중앙으로 읽어 오차 약 0.001(최대 0.0026)입니다. 다른 곡선에 가려진 점은 <code>hidden</code>으로 표시하고 이웃 보간값에 가까운 가림 곡선 값을 택했으며, 그 선택이 결론을 바꾸는 곳(600m)은 03에서 따로 적습니다.</p>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>논문</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>적응형 옵티마이저</td>
+<td>Adam(Kingma &amp; Ba 2015, <code>../adam/</code>), Adafactor(Shazeer &amp; Stern 2018), ViT의 모멘텀 Adafactor(Zhai 외 2022)</td>
+<td>비교 대상. 이 논문의 &quot;Adafactor&quot;는 Zhai 외처럼 모멘텀을 되살린 것이라 사실상 <strong>분해된 2차 모멘트를 쓰는 Adam</strong>(코드 확인, <code>04</code> D5)</td>
+</tr>
+<tr>
+<td>부호 기반</td>
+<td>signSGD·Signum(Bernstein 외 2018, 2019), Lion(Chen 외 2023)</td>
+<td>Signum = Lion(β1 = β2). 코드에서 Signum은 <code>LionW(betas=(β0, β0))</code>(<code>04</code> D6)</td>
+</tr>
+<tr>
+<td>Adam의 부호 해석</td>
+<td>Dissecting Adam(Balles &amp; Hennig 2018, 보조정리 1), Kunstner 외 2023(Adam–SGD 격차의 주원인은 잡음이 아니라 부호 갱신), Balles 외 2020</td>
+<td>§2.6의 이론적 배경. 보조정리 1은 항등식이고 우리 검산에서 정확히 일치(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>층별·블록별 적응성</td>
+<td>BAGM(Zheng &amp; Kwok 2019), NovoGrad(Ginsburg 외 2019), Agarwal 외 2020, <strong>Adam-mini</strong>(Zhang 외 2406.16793, 동시기)</td>
+<td>Adalayer는 BAGM의 특수형. 저자도 Adam-mini가 Adalayer*와 가깝다고 인정(부록 A). 코드의 QKV 3분할(<code>04</code> D2)은 Adam-mini의 분할 방식과 비슷한 방향</td>
+</tr>
+<tr>
+<td>Transformer와 Adam</td>
+<td>Why Transformers Need Adam(Zhang 외 2402.16788, 진행 순서 209, 같은 묶음)</td>
+<td>부록 A: Hessian 이질성 논거에 대해 이 논문은 &quot;특히 마지막 층과 LayerNorm&quot;이라는 더 좁은 답을 냄</td>
+</tr>
+<tr>
+<td>안정성 측정</td>
+<td>Small-scale proxies(Wortsman 외 2309.14322, <code>../small_scale_proxies/</code>)</td>
+<td>설정(150m 학습률 스윕, QK norm·z-loss, 배치 256 x 512, 편향 없음, ε = 1e-15, β2 = 0.95)을 가져옴. &quot;학습률 안정성&quot;은 이 논문의 표현</td>
+</tr>
+<tr>
+<td>이전 옵티마이저 비교</td>
+<td>Kaddour 외 2024(마스크 LM, 한 크기), Schmidt 외 2021(비전), Sivaprasad 외 2020</td>
+<td>이 논문은 자기회귀 LM, 네 크기, 조정 포함. 단 시드는 없음</td>
+</tr>
+<tr>
+<td>2차·전처리</td>
+<td>Shampoo(Gupta 외 2018), Sophia(Liu 외 2024)</td>
+<td>Sophia는 부록 G에서 Signum과 비교(ρ = 0이 Signum). 논의에서 &quot;비대각 방법이 필요&quot;</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>설정(데이터, 모델, 토큰 ≈ 20배)</td>
+<td>OLMo(Groeneveld 외 2024), Wortsman 외 2024, Chinchilla</td>
+</tr>
+<tr>
+<td>학습률 스윕 → 모멘텀 → 나머지 1차원</td>
+<td>이 논문(고차원 상호작용은 한계로 명시)</td>
+</tr>
+<tr>
+<td>Adalayer(층별 스칼라 2차 모멘트)</td>
+<td>BAGM B.1, NovoGrad. 마지막 층 행별 보정과 &quot;SGD + Adalayer* 하이브리드&quot;, &quot;동결 Adalayer*&quot;는 이 논문</td>
+</tr>
+<tr>
+<td>보조정리 1</td>
+<td>Balles &amp; Hennig 2018</td>
+</tr>
+<tr>
+<td>유효 학습률 분위수(그림 7)</td>
+<td>이 논문(η/(√v + ε)를 층 블록별로 분위수)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../fantastic_optimizers/</code> (Wen 외 2025, ICLR 2026)</td>
+<td>이 논문을 &quot;Zhao et al. [2025]&quot;로 인용(참고문헌에서 제목 확인): &quot;손실 구조 이해가 초점이고 시험한 옵티마이저가 AdamW보다 느린 수렴으로 나타난다&quot;고 서술. <strong>그 서술은 이 논문 그림에서 확인되지 않습니다</strong>: 그림 1의 학습률 조정 최적에서 Adam은 네 옵티마이저 중 꼴찌이거나 공동 꼴찌이고(<code>03</code> §3), Sophia는 Signum과 비교됐을 뿐 AdamW 대비가 아닙니다. Fantastic은 학습률·가중치 감쇠·β 등을 좌표 하강으로 함께 조정(이 논문은 1차원 스윕)하고 시드가 없는 점은 같습니다</td>
+</tr>
+<tr>
+<td><code>../adam/</code></td>
+<td>보조정리 1의 Adam 갱신 크기. adam/ 분석의 정확한 상한 √(Σa_i²/b_i)를 β1 = β2에 쓰면 1이고 (0.9, 0.95)에서 1.165, (0.9, 0.99)에서 2.35(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td><code>../muon_scalable/</code>, <code>../soap/</code></td>
+<td>이 논문이 &quot;비대각 방법이 필요&quot;라고 한 방향. SOAP는 같은 저자군(Vyas, Morwani), 같은 코드 계열(OLMo)이고 설정(β1, z-loss 등)을 공유. Muon 계열의 조정된 이득은 Fantastic에서 130M 1.4배에서 1.2B 1.1배 안팎</td>
+</tr>
+<tr>
+<td><code>../schedule_free/</code>, <code>../wsd_scaling/</code></td>
+<td>이 논문은 코사인 일정 하나(워밍업 10%, 최소 10%)만 쓰고 일정은 스윕하지 않음. 워밍업은 그림 5에서 40%까지 올려 0.02 이득이 보임(<code>04</code> C3)</td>
+</tr>
+<tr>
+<td><code>../scaling_exponents/</code>, <code>../wd_lr_transfer/</code></td>
+<td>학습률 최적이 크기에 따라 어떻게 움직이는지(표 1의 Adam 3.16e-3 → 1e-3 → 1e-3 → 1e-3). 이 논문은 전이를 다루지 않고 크기별로 따로 스윕</td>
+</tr>
+<tr>
+<td><code>../small_scale_proxies/</code></td>
+<td>같은 설정, 학습률 민감도 정의를 공유</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 코드와 자료</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rosieyzh/optimizers-llm</code> (논문 본문에는 링크 없음, GitHub 검색으로 확인)</td>
+<td>Apache-2.0</td>
+<td>3</td>
+<td>2024-08-13</td>
+<td>커밋 <code>a1f8a3f58f4b6e805e2725cc249f859f7a8e18bd</code>(첫 커밋 하나). OLMo 포크 + <code>configs/</code>(모델 5종, 스윕 12개) + <code>scripts/run_sweep.py</code>. 클론 70 MB(<code>repo/</code>, 정적 읽기만). 결과 파일(곡선 CSV·JSON)은 없음</td>
+</tr>
+<tr>
+<td>arXiv v1 → v2</td>
+<td>arXiv 비독점 배포 라이선스</td>
+<td></td>
+<td>v2 2025-02-28</td>
+<td>저장소 README 제목은 &quot;for Language Models&quot;, PDF v2는 &quot;for Autoregressive Language Models&quot;. 저장소는 2024-08 상태라 v2에서 바뀐 실험(예: 그림 3, 9, 11의 일부)이 포함됐는지는 확인하지 못했음</td>
+</tr>
+</tbody>
+</table>
+<p>결과 파일이 공개되지 않아 <code>03</code>·<code>04</code>의 수치는 논문 그림에서 읽은 값입니다.</p>
+<h2>5. 이후 문헌이 이 논문의 주장에 대해 한 말 (이 저장소 분석 기준)</h2>
+<ul>
+<li><strong>확인:</strong> 1B 근처에서 옵티마이저 사이 차이가 작다는 방향(Fantastic: 조정된 AdamW 대비 최대 1.4배, 1.2B에서 1.1배 안팎). 이 논문의 Adam 대 최고 격차 0.012–0.018은 토큰 환산 1.12–1.19배(<code>03</code> §5)로 Fantastic 1.2B의 1.1배와 같은 규모입니다.</li>
+<li><strong>방향이 같음:</strong> 대각 전처리 밖(행렬 기반)이 필요하다는 결론. Fantastic에서 행렬 기반(Muon, SOAP, Kron)이 130M–520M에서 스칼라 기반보다 일관되게 낫습니다.</li>
+<li><strong>미확인:</strong> Sophia ≈ Signum(그림 20, 150m 하나, Sophia 하이퍼파라미터는 Liu 외 값을 그대로 이식). 이 저장소에 Sophia를 정면으로 조정한 분석은 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>모든 계산은 CPU 산술입니다. 학습, 모델 추론, 표본 추출 시뮬레이션, 공식 코드 실행, 설치, 다운로드(논문 PDF와 코드 클론 제외)는 하지 않았습니다. 기울기 수열을 갱신 식에 넣는 순수 산술(길이 400, 시드 고정)과 그림에서 읽은 값의 재계산만 썼고, 실행은 <code>tools/memguard.sh 1024</code>로 감쌌으며 최대 메모리는 13 MB였습니다. 스크립트: <code>extract_vector_figs.py</code>(벡터 그림 읽기), <code>digitize_fig1.py</code>, <code>digitize_fig23.py</code>, <code>digitize_fig4_sgd.py</code>(래스터 그림 읽기), <code>checks.py</code>(검산, 결과 <code>checks_results.json</code>), <code>plot_figs.py</code>(그래프).</p>
+<p>이 논문은 수치 표가 부록 표 1뿐이라 <strong>표 재계산이 아니라 그림 값의 재계산</strong>입니다. 그림에서 읽은 값은 분석용 근사이고 원문 수치가 아닙니다.</p>
+<h2>1. 설정 산술 (저장소 config 기준)</h2>
+<p>비임베딩 파라미터 = 12·L·d²(편향 없음, 어텐션 4d² + MLP 8d²), 임베딩 = 입력 + 출력층 2·32128·d(가중치 묶기 없음). 토큰 = 단계 x 131,072.</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>d, L</th>
+<th>비임베딩(M)</th>
+<th>전체(M)</th>
+<th>토큰(B)</th>
+<th>토큰/비임베딩</th>
+<th>토큰/전체</th>
+<th>6ND(e18 FLOPs)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>150m</td>
+<td>1024, 12</td>
+<td>151.0</td>
+<td>216.8</td>
+<td>3.28</td>
+<td>21.7</td>
+<td>15.1</td>
+<td>2.97</td>
+</tr>
+<tr>
+<td>300m</td>
+<td>1024, 24</td>
+<td>302.0</td>
+<td>367.8</td>
+<td>6.55</td>
+<td>21.7</td>
+<td>17.8</td>
+<td>11.9</td>
+</tr>
+<tr>
+<td>600m</td>
+<td>1408, 24</td>
+<td>570.9</td>
+<td>661.4</td>
+<td>13.11</td>
+<td>23.0</td>
+<td>19.8</td>
+<td>44.9</td>
+</tr>
+<tr>
+<td>1.2b</td>
+<td>2048, 24</td>
+<td>1208.0</td>
+<td>1339.6</td>
+<td>26.21</td>
+<td>21.7</td>
+<td>19.6</td>
+<td>190</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문의 &quot;폭 1024, 1024, 1408, 깊이 12, 24, 24&quot;는 크기 4개에 값이 3개입니다.</strong> 1.2b의 폭 2048, 깊이 24는 저장소 <code>configs/models/1.2b.yaml</code>에서만 확인됩니다. 부록 표 1·그림 이름의 &quot;1.2b&quot;는 비임베딩 1,208M과 맞습니다.</li>
+<li>&quot;토큰 ≈ 파라미터 20배&quot;(§2.2)는 <strong>비임베딩 기준 21.7–23.0배</strong>입니다. 전체 파라미터 기준으로는 15.1–19.8배입니다. 저장소 config 주석에는 600m과 1.2b가 &quot;10x number of parameters&quot;로 적혀 있어 코드 단계 수(100k, 200k)와 맞지 않습니다(주석이 낡은 것으로 보임, <code>04</code> D12).</li>
+<li><strong>옵티마이저 상태 메모리</strong>(1.2b, 상태 부동소수 개수, 전체 파라미터 P = 1,339.6M 기준): Adam 2P = 2,679M, SGD·Signum·Lion P(0.50배), Adafactor+모멘텀 P + 행·열 합 = 1,340.4M(0.5003배), Adalayer* P + 블록 스칼라 약 3만 2천 개(0.5000배). 즉 &quot;메모리 때문에 옵티마이저를 고르라&quot;(§4)는 말의 실질은 <strong>절반 메모리 옵티마이저 세 가지가 Adam과 같거나 낫다</strong>는 것입니다(§4의 격자 최적 비교).</li>
+</ul>
+<h2>2. 그림 읽기와 읽기 오차</h2>
+<ul>
+<li><strong>벡터 그림(8–14, 17–19):</strong> PDF 도형의 곡선 좌표와 격자선·눈금 글자로 축을 맞췄고 가로 격자선 눈금 맞춤 잔차는 0.0003 이하입니다.</li>
+<li><strong>래스터 그림(1, 2, 3, 4):</strong> 곡선 색 픽셀의 중앙. 그림 1은 0.0009 손실/픽셀, 선 두께 약 7픽셀. 곡선이 겹쳐 아래 곡선이 가려진 점은 <code>hidden</code>(나머지 곡선 중 이웃 보간값에 가까운 값을 택함, k = 0은 이웃보다 낮은 값만 허용), 꼭짓점 뒤에 발산 선분이 이어지는 점은 <code>steep</code>(덩어리 아래 끝에서 선 반폭을 뺌)으로 표시했습니다.</li>
+<li><strong>오차 검증:</strong> 벡터 그림이 같은 150m Adam·Adafactor 곡선을 다시 그렸으므로(그림 10, 13) 래스터 읽기와 비교하면 가려지지 않은 17점의 오차는 <strong>최대 0.0026, RMS 0.0011</strong>입니다. <code>steep</code> 점은 최대 0.0145 틀립니다(Adafactor 150m k = 1.5: 읽은 값 3.1686, 벡터 3.1541). 그래서 아래 분석은 꼭짓점 직전 점(<code>steep</code>)을 최적 비교에 쓰지 않습니다.</li>
+<li><strong>같은 기준선이 그림마다 같은가:</strong> 150m Adalayer* 곡선은 9개 그림에서 재사용되고 공통 6점의 최대 편차는 0.0003이라 읽기·재사용이 모두 일관됩니다. <strong>예외 하나:</strong> 그림 8 왼쪽 패널의 Adam 곡선 10^2점이 3.2872이고, 같은 Adam 기준선을 그린 그림 8 오른쪽(3.2180)과 그림 10(3.2181)은 0.069 낮습니다(<code>04</code> D9).</li>
+<li>못 읽는 것: 그림 1의 x축 왼쪽 끝(k = −1.5)은 프레임선에 가려져 읽지 못했습니다. 그림 5, 6, 20과 그림 7(유효 학습률 분위수)은 읽지 않았습니다(5는 눈금으로 눈 읽기만).</li>
+</ul>
+<h2>3. 갱신식 검산 (기울기 수열 산술)</h2>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Signum = Lion(β1 = β2) (§2.2)</td>
+<td>길이 400 수열에서 부호 갱신이 <strong>정확히 일치</strong>(0.9, 0.9). Lion(0.9, 0.95)와 Signum(0.9)은 11.3%의 단계에서 부호가 다름(좌표 하나, 400단계)</td>
+</tr>
+<tr>
+<td>보조정리 1: β1 = β2이면 Adam = Signum x |m̂|/√v̂ (편향 보정, ε = 0)</td>
+<td>항등식, 최대 오차 0.0. 비율의 최댓값 1.0 (코시-슈바르츠: |EMA(g)| ≤ √EMA(g²), 등호는 같은 기울기가 반복될 때)</td>
+</tr>
+<tr>
+<td>β1 ≠ β2에서 Adam 갱신 크기의 정확한 상한 <code>(1−β1)/√(1−β2)/√(1−β1²/β2)</code></td>
+<td>(0.9, 0.9) = 1.0, (0.95, 0.95) = 1.0, <strong>(0.9, 0.95) = 1.165</strong>, (0.9, 0.99) = 2.345(<code>../adam/</code>의 값 2.35와 일치). 즉 논문 본문이 쓰는 (0.9, 0.95)에서 Adam 한 좌표 갱신은 Signum보다 최대 16.5% 클 수 있고, β1 = β2일 때만 Signum 이하</td>
+</tr>
+<tr>
+<td>잡음만 있는 기울기에서 Adam 갱신의 RMS / Signum 갱신 크기</td>
+<td>닫힌 식 √((1−β1)/(1+β1)): β1 = 0.9에서 0.2294(모의 0.2322), 0.95에서 0.1601(모의 0.1652)</td>
+</tr>
+<tr>
+<td>부록 표 1의 최적 학습률 비 Signum/Adam</td>
+<td>0.1, 0.316, 0.316, 0.316, <strong>기하 평균 0.237</strong>. 잡음 지배 가정의 예측 0.229와 격자 해상도(±√10^0.5 = 1.78배) 안에서 일치</td>
+</tr>
+<tr>
+<td>Lion/Adam 최적 학습률 비</td>
+<td>기하 평균 0.178 (Lion β = (0.9, 0.95))</td>
+</tr>
+</tbody>
+</table>
+<p>해석: <strong>Signum이 Adam보다 학습률 최적이 약 4배(0.237) 작은 것은 보조정리 1의 비율 |m|/√v가 잡음 지배 영역에서 약 0.23이라는 것으로 설명됩니다.</strong> 이 일치는 4개 점이고 격자가 ×3.16이라 &quot;검증&quot;이라기보다 정합성 확인입니다. 보조정리 1이 말하는 &quot;Adam ≈ 분산으로 보정된 부호 하강&quot;은 비율이 좌표마다 일정하다는 가정이 필요한데 논문 각주 3이 이를 인정합니다(이론적으로는 성립하지 않음). 비율이 좌표마다 다르면 Adam은 부호 갱신보다 좌표별로 크기가 다른 갱신입니다.</p>
+<p><strong>Adafactor(모멘텀 포함) 분해:</strong> 저장소 <code>rank1_approximation</code>은 행 평균 r, 열 평균 c, 전체 평균으로 <code>r c^T / mean(r)</code>을 만듭니다. 랭크 1 행렬에서 오차 8.9e-16(정확), 2차 모멘트의 지수 이동 평균이 선형이라 &quot;행·열 평균의 이동 평균으로 분해&quot;가 &quot;이동 평균을 분해&quot;와 같음(오차 3.6e-15). 랭크 1이 아닌 구조(행 x 열 x 로그정규 잡음 σ)에서 로그비 표준편차는 σ 그대로(0.302, 1.008)라 <strong>분해 오차는 행·열 구조로 설명되지 않는 잡음 성분 전부</strong>입니다. 따라서 &quot;Adafactor+모멘텀 ≈ Adam&quot;이 성립하려면 그림 1의 학습에서 기울기² 구조가 행·열 곱에 가까워야 하고, 이는 측정되지 않았습니다.</p>
+<p><strong>Adalayer 알고리즘 1 대 코드:</strong> 출판된 식 <code>p^{-1/2}·‖g‖²₂</code>를 쓰면 정규화된 갱신의 RMS가 층 크기에 따라 p^{-1/4}배로 작아집니다. LayerNorm(p = 1024) 0.177, 1024x1024 행렬 0.0313, MLP(1024x4096) 0.0221(코드의 <code>grad.square().mean()</code>은 1.0). 두 식은 같은 학습률로 같은 실험을 만들 수 없으므로 <strong>알고리즘 1의 식은 오타이고 본문의 &quot;2차 모멘트 행렬의 평균&quot;(§3.1)과 코드가 맞다고 보는 것이 합리적</strong>입니다(<code>04</code> D1).</p>
+<p><strong>동결 Adalayer*의 이동 평균:</strong> 코드의 <code>tmp_beta2 = 1 − 1/(step+1)</code> 재귀는 평균이 아니라 <code>Σg² / (t+1)</code>을 만들어(t = 1000에서 0.999배 낮음), 2차 모멘트가 0.1% 작고 유효 학습률은 0.05% 큽니다. 무시해도 되는 차이입니다(<code>04</code> D11).</p>
+<p><strong>SGD의 모멘텀 단위:</strong> 기준 SGD는 감쇠 없는 heavy-ball(<code>use_dampening: false</code>, β = 0.98)이라 유효 학습률이 η/(1−β)배입니다(β = 0.5, 0.8, 0.9, 0.95, 0.98, 0.99에서 2, 5, 10, 20, 50, 100배). 반면 Adam·Lion·Signum·하이브리드의 모멘텀은 지수 이동 평균(이득 1)입니다. 이 차이를 §6에서 씁니다.</p>
+<h2>4. 최적 손실 비교와 학습률 격자 해상도</h2>
+<p>그림 1의 각 곡선은 자기 최적 학습률에 맞춰 이동돼 있으므로 k = 0이 격자 최적입니다. 읽은 값(손실, 시드 1개):</p>
+<table>
+<thead>
+<tr>
+<th>크기</th>
+<th>Adafactor</th>
+<th>Lion</th>
+<th>Signum</th>
+<th>Adam</th>
+<th>SGD</th>
+<th>Adam − 최고</th>
+<th>토큰 환산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>150m</td>
+<td><strong>3.0650</strong></td>
+<td>3.0686</td>
+<td>3.0732</td>
+<td>3.0768</td>
+<td>3.1495</td>
+<td>0.0118</td>
+<td>x1.12</td>
+</tr>
+<tr>
+<td>300m</td>
+<td><strong>2.8886</strong></td>
+<td>2.8914</td>
+<td>2.9032</td>
+<td>2.9064</td>
+<td>2.9486</td>
+<td>0.0178</td>
+<td>x1.19</td>
+</tr>
+<tr>
+<td>600m</td>
+<td>2.7400(가림)</td>
+<td><strong>2.7268</strong></td>
+<td>2.7400</td>
+<td>2.7400(가림)</td>
+<td>2.8314</td>
+<td>0.0132</td>
+<td>x1.14</td>
+</tr>
+<tr>
+<td>1.2b</td>
+<td><strong>2.5759</strong>(가림)</td>
+<td><strong>2.5759</strong></td>
+<td>2.5895</td>
+<td>2.5923</td>
+<td>2.6341</td>
+<td>0.0164</td>
+<td>x1.17</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>순위는 크기와 무관하게 같은 모양입니다: {Adafactor, Lion}이 앞, Signum과 Adam이 뒤.</strong> Adam은 150m, 300m, 1.2b에서 네 옵티마이저 중 엄격히 꼴찌(2등 꼴찌와의 차이 0.0036, 0.0032, 0.0028)이고 600m은 Adam·Adafactor·Signum이 2.7400으로 읽혀(가려진 점) 순위가 정해지지 않습니다. 그림 2·3의 4개 설정에서도 Lion이 가장 낮고(150m QK 없음 3.0667, 300m QK 없음 2.8818, 150m 길게 2.9174, 길게 + QK 없음 2.9227) Adam은 300m QK 없음(2.9038) 0.0220, 길게(2.9326) 0.0152, 길게 + QK 없음(2.9394) 0.0167 뒤입니다(150m QK 없음은 Adam이 가려짐).</li>
+<li><strong>격차를 토큰으로 환산:</strong> 조정된 150m에서 토큰 4배(25k → 100k 단계)가 최적 손실을 Adam 0.1442, Adafactor 0.1423, Lion 0.1512, Signum 0.1361 낮추므로 토큰 2배당 평균 <strong>0.0717</strong>(옵티마이저별 0.068–0.0756)입니다. 이 기울기를 다른 크기에도 쓰면(가정) Adam − 최고 0.012–0.018은 <strong>같은 손실에 필요한 토큰이 12–19% 많다</strong>는 뜻입니다. 같은 저장소 <code>fantastic_optimizers</code>의 &quot;조정된 AdamW 대비 1.2B에서 약 1.1배&quot;와 같은 규모입니다.</li>
+<li><strong>잡음 대리값과 비교:</strong> 시드가 없어 <code>fantastic_optimizers/analysis/noise_proxy_results.json</code>(ε 등 영향이 없어야 할 설정 바꿈의 손실 차이)의 범위 σ = 0.001–0.0045를 대리값으로 썼습니다. 짝 격차의 잡음은 √2σ = 0.0014–0.0064이고 Adam − 최고(0.012–0.018)는 σ = 0.003에서 2.8–4.2배, σ = 0.0045에서 1.9–2.8배, σ = 0.001에서 8–13배입니다. <strong>&quot;Adam이 최고와 같다&quot;는 σ ≥ 0.0045를 가정해도 150m에서 1.9배 차이라 지지되지 않고, &quot;Adam이 나쁘다&quot;도 σ 불확실성 때문에 약합니다.</strong> 정확한 말은 &quot;격차는 작지만(토큰 12–19%) 방향은 크기 4개와 설정 4개에서 일관된다&quot;입니다.</li>
+<li><strong>격자 해상도:</strong> 최적 학습률은 ×3.16 간격 격자에서 고릅니다. 최적 주변 세 점에 포물선을 맞춘 꼭짓점의 격자 최적 대비 손실 이득(&quot;격자 후회&quot;)은 Adam 0.0000–0.0016, Adafactor 0.0006–0.0012, Lion 0.0002–0.0031, Signum 0.0000–0.0051(150m)입니다. 곡률 계수(손실/decade²)는 0.02–0.16으로 <strong>옵티마이저 사이 격차(0.012–0.018)의 절반 이하지만 Signum·Lion의 150m 후회(0.0051, 0.0031)는 Signum과 Adam의 격차(0.0036)와 같은 크기</strong>라, 150m에서 Signum 대 Adam 순위는 격자가 정할 수 있습니다. Adafactor·Lion이 Adam·Signum보다 앞선 순위는 후회를 넘습니다.</li>
+<li><strong>격자 최적 학습률 지침의 해상도:</strong> 부록 표 1에서 Adam의 최적이 3.16e-3(150m) → 1e-3(300m)으로 바뀌는데 이는 반 칸이며, 곡선이 평평해 포물선 꼭짓점의 위치가 ±0.2 decade(−0.10 ~ +0.14)에 퍼져 있으므로 &quot;크기에 따라 학습률 최적이 내려간다&quot;는 해석을 격자만으로는 확정할 수 없습니다.</li>
+</ul>
+<h2>5. 학습률 안정 구간 폭</h2>
+<p>논문은 안정성을 정량 정의하지 않고 그림을 눈으로 비교합니다. 이 폴더에서는 **&quot;최적에서 시작해 손실이 최적 + δ 이내인 연속 격자점의 수&quot;**로 정의했습니다(점 하나 = 반 decade). 저학습률 쪽은 k = −1.5를 읽지 못해 최대 2점입니다(세트당 한 칸 ±).</p>
+<table>
+<thead>
+<tr>
+<th>δ = 0.05 (최적 점 포함 점 수)</th>
+<th>150m</th>
+<th>300m</th>
+<th>600m</th>
+<th>1.2b</th>
+<th>150m 4배 길게</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SGD</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>2</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Adam</td>
+<td>4</td>
+<td>5</td>
+<td>5</td>
+<td>6</td>
+<td>6</td>
+</tr>
+<tr>
+<td>Adafactor</td>
+<td>3</td>
+<td>3</td>
+<td>4</td>
+<td>6</td>
+<td>5</td>
+</tr>
+<tr>
+<td>Lion</td>
+<td>4</td>
+<td>3</td>
+<td>3</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Signum</td>
+<td>2</td>
+<td>3</td>
+<td>3</td>
+<td>4</td>
+<td>4</td>
+</tr>
+</tbody>
+</table>
+<p>δ = 0.1에서는 SGD 2, 나머지 4–7점으로 간격이 줄고(Adam 6, 6, 6, 7), δ = 0.02에서는 SGD 1, 나머지 1–4점입니다. QK norm·z-loss 없음에서는 모든 비-SGD 옵티마이저가 <strong>최적의 3–10배 위에서 발산</strong>해 δ = 0.05 점 수가 2–3으로 줄어듭니다(150m 2–3, 300m 2–3, Adam의 150m 점은 가려져 못 읽음).</p>
+<ul>
+<li>SGD는 1–2점으로 가장 좁고 최적 바로 다음 칸(×3.16)에서 발산합니다(논문의 &quot;SGD는 덜 안정&quot;을 지지).</li>
+<li>비-SGD 안에서는 <strong>Adam이 δ = 0.05에서 네 크기 모두 가장 넓거나 공동 최대</strong>이고 Signum은 가장 좁거나 공동 최소입니다(150m 4 대 2점, 600m 5 대 3점, 1.2b 6 대 4점). 그림 1 오른쪽 아래에서 Signum은 최적의 10배(3.16e-3)에서 이미 2.67로 올라가고 100배 전에 발산하지만 Adam·Adafactor는 100배(0.316)까지 유한합니다. 즉 <strong>&quot;Signum이 Adam의 안정성을 회복한다&quot;(초록, §2.6)는 1.2b 고학습률 쪽에서 반 decade–1 decade 좁습니다.</strong> 점 수는 ±1칸의 읽기·격자 불확실성이 있어 이 차이는 &quot;경향&quot;으로 읽어야 합니다.</li>
+<li>&quot;안정성이 옵티마이저 사이에서 비슷하다&quot;는 문장은 δ = 0.1에서는 대체로 맞고(비-SGD 4–7점) δ = 0.05 이하에서는 1–2점(반–1 decade) 차이가 나는 구간입니다. 어느 δ를 쓰는지에 따라 결론이 달라지므로 논문의 정성적 서술은 δ를 밝히지 않은 판단입니다.</li>
+</ul>
+<h2>6. SGD의 모멘텀 민감도는 유효 학습률 변화로 설명되는가 (그림 4 대 그림 1·2)</h2>
+<p>모멘텀 스윕은 SGD의 학습률을 1.0으로 고정하고 β만 바꿉니다(<code>momentum.yaml</code>). 감쇠 없는 heavy-ball이라 β = 0.98 → 0.95, 0.9, 0.8은 유효 학습률 0.4, 0.2, 0.1배입니다. 그림 1·2의 SGD 학습률 곡선(선형 보간, 볼록 함수에서는 과대)에서 같은 유효 학습률의 손실을 예측해 그림 4에서 읽은 값과 비교했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>150m 표준</th>
+<th>유효 LR 배</th>
+<th>예측</th>
+<th>관측</th>
+<th>최적(3.1495) 대비 관측/예측</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>β = 0.95</td>
+<td>0.4</td>
+<td>3.2074</td>
+<td>3.2314</td>
+<td>0.082 / 0.058</td>
+</tr>
+<tr>
+<td>β = 0.9</td>
+<td>0.2</td>
+<td>3.2784</td>
+<td>3.2973</td>
+<td>0.148 / 0.129</td>
+</tr>
+<tr>
+<td>β = 0.8</td>
+<td>0.1</td>
+<td>3.3632</td>
+<td>3.3977 이상(축 위 끝)</td>
+<td>0.248 이상 / 0.214</td>
+</tr>
+</tbody>
+</table>
+<p>QK norm·z-loss 없음(150m)도 같습니다(관측 3.2155, 3.2890, 3.3905 대 예측 3.2071, 3.2770, 3.3614). <strong>SGD의 모멘텀 민감도 증가분의 71–91%가 유효 학습률 이동만으로 설명됩니다.</strong> 남는 0.01–0.04는 큰 모멘텀의 평균화 지연과 선형 보간 편향이 섞인 값입니다. 따라서 &quot;SGD가 모멘텀에 매우 민감하다&quot;(§2.4)는 말은 <strong>SGD 정의(감쇠 없는 heavy-ball, 학습률 고정)의 결과이고 옵티마이저 본성의 증거로 읽으면 과장</strong>입니다. Adam·Lion은 이득 1의 지수 평균이라 같은 비교가 성립하지 않습니다(옵티마이저 사이 모멘텀 민감도 비교는 단위가 다릅니다).</p>
+<h2>7. Adalayer 계열 주장 점검 (벡터 그림 8–14, 17–19)</h2>
+<p>150m, 최적 손실 − 같은 크기 Adam 최적 손실(Adam 3.0742, 300m 2.9043). 토큰 환산은 §4의 0.0717/배.</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>최적</th>
+<th>Adam 대비</th>
+<th>Adalayer* 대비</th>
+<th>토큰 환산</th>
+<th>자기 최적 +0.05 이내 점 / 읽은 점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Adam</td>
+<td>3.0742</td>
+<td>0</td>
+<td></td>
+<td></td>
+<td>4 / 8</td>
+</tr>
+<tr>
+<td>Adalayer*(마지막 층 보정)</td>
+<td>3.1037</td>
+<td>+0.0295</td>
+<td>0</td>
+<td>x1.33</td>
+<td>3 / 7</td>
+</tr>
+<tr>
+<td>Adalayer(보정 없음)</td>
+<td>3.1407</td>
+<td>+0.0665</td>
+<td>+0.037</td>
+<td>x1.90</td>
+<td>1 / 4</td>
+</tr>
+<tr>
+<td>하이브리드: Adalayer*(LL + LN, 3.16e-3) + SGD(행렬)</td>
+<td>3.1217</td>
+<td>+0.0475</td>
+<td><strong>+0.018</strong></td>
+<td>x1.58</td>
+<td>4 / 7</td>
+</tr>
+<tr>
+<td>하이브리드: Adalayer*(LL, 3.16e-3) + SGD(LN + 행렬)</td>
+<td>3.1404</td>
+<td>+0.0662</td>
+<td>+0.037</td>
+<td>x1.90</td>
+<td>1 / 5</td>
+</tr>
+<tr>
+<td>하이브리드: Adalayer*(행렬, 1e-3) + SGD(LL + LN)</td>
+<td>3.1491</td>
+<td>+0.0749</td>
+<td>+0.045</td>
+<td>x2.06</td>
+<td>3 / 4</td>
+</tr>
+<tr>
+<td>하이브리드: LL, SGD(행렬), LN 학습 끔</td>
+<td>3.1588</td>
+<td>+0.0846</td>
+<td>+0.055</td>
+<td>x2.27</td>
+<td>3 / 7</td>
+</tr>
+<tr>
+<td>동결 Adalayer*(LL·LN 제외 전부 동결)</td>
+<td>3.0965</td>
+<td>+0.0223</td>
+<td>−0.007</td>
+<td>x1.24</td>
+<td>2 / 7</td>
+</tr>
+<tr>
+<td>동결: LL만 갱신(그림 18 왼쪽)</td>
+<td>3.1089</td>
+<td>+0.0347</td>
+<td>+0.005</td>
+<td>x1.40</td>
+<td>1 / 3</td>
+</tr>
+<tr>
+<td>동결: LN만 갱신(그림 18 오른쪽)</td>
+<td>3.1148</td>
+<td>+0.0406</td>
+<td>+0.011</td>
+<td>x1.48</td>
+<td>1 / 3</td>
+</tr>
+<tr>
+<td>동결: 전부 동결(그림 17)</td>
+<td>3.1666</td>
+<td>+0.0924</td>
+<td>+0.063</td>
+<td>x2.44</td>
+<td>1 / 2</td>
+</tr>
+<tr>
+<td>Adafactor</td>
+<td>3.0645</td>
+<td>−0.0097</td>
+<td></td>
+<td></td>
+<td>3 / 7</td>
+</tr>
+<tr>
+<td>Adafactor(LL + LN, 3.16e-3) + SGD(행렬)</td>
+<td>3.1060</td>
+<td>+0.0318</td>
+<td></td>
+<td>x1.36</td>
+<td>4 / 6</td>
+</tr>
+<tr>
+<td>Adafactor(LL + LN, 1e-3) + SGD(행렬)</td>
+<td>3.1319</td>
+<td>+0.0577</td>
+<td></td>
+<td>x1.75</td>
+<td>3 / 7</td>
+</tr>
+</tbody>
+</table>
+<p>300m: Adalayer* 2.9223(+0.0180, x1.19), 동결(LL·LN 제외) 2.9131(+0.0088, x1.09, Adalayer<em>보다 −0.009), 동결 전부 2.9379(+0.0336), 동결 LL만 갱신 + LN 끔 2.9471(+0.0428), 하이브리드 LL + SGD(행렬) + LN 끔 2.9843(+0.080), Adafactor 2.8903, Adafactor 하이브리드(3.16e-3) 2.9077(+0.0034, 그러나 Adafactor 대비 +0.0174). 600m(그림 11): Adalayer</em> 2.7689(Adam 2.7400 대비 +0.0289), 하이브리드(LL + LN, 1e-3) 2.7610(Adalayer*보다 −0.0079).</p>
+<ul>
+<li><strong>&quot;Adalayer*가 Adam의 성능·안정성을 거의 회복한다&quot;(§3.1):</strong> 최적 손실이 Adam보다 150m 0.0295, 300m 0.0180, 600m 0.0289 높고 이는 토큰 환산 19–33%입니다. §2의 비-SGD 옵티마이저 사이 격차(12–19%)의 1.5–2.5배인데 §2는 이를 &quot;비슷하다&quot;, §3은 &quot;거의 회복&quot;이라 씁니다. <strong>같은 기준으로 비교하면 §3의 Adalayer*는 Adam보다 분명히 나쁩니다.</strong></li>
+<li><strong>&quot;마지막 층 보정이 필요하다&quot;(그림 10):</strong> Adalayer 3.1407 대 Adalayer* 3.1037(0.037). 150m 하나, 시드 하나. 방향은 곡선 전체(안정 점 수 1 대 3)에서 일관됩니다.</li>
+<li><strong>하이브리드(LL + LN 적응, 행렬 SGD)가 &quot;성능과 안정성을 거의 회복하거나 능가한다&quot;(§3.2, 그림 8 오른쪽):</strong> 150m에서 Adalayer*보다 <strong>0.018 나쁩니다</strong>(점 수는 4 대 3으로 비슷하거나 넓음). 600m(그림 11)에서는 0.008 낫습니다. 즉 &quot;능가&quot;는 600m 한 점뿐이고 150m는 거의 회복이 아닙니다. 300m(그림 11 왼쪽)는 캡션에 있으나 그림에 패널이 없습니다(<code>04</code> D8).</li>
+<li><strong>곡선의 매끄러움:</strong> 같은 곡선 안에서 이웃 점보다 0.02 이상 위로 튄 점이 3곳입니다(그림 8 오른쪽 하이브리드 k = 0.5에서 3.1615(이웃 3.1217, 3.1236), 그림 11 하이브리드 k = 1에서 2.8187(이웃 2.7663, 2.7921), 그림 13 Adafactor 하이브리드 1e-3 k = 0.5에서 3.1925(이웃 3.1319, 3.1584)). <strong>학습률이 높은 쪽에서 실행 사이의 변동이 0.03–0.06</strong>이라는 하한이고, 최적 주변의 잡음(대리값 0.001–0.0045)보다 한 자릿수 큽니다. 하이브리드의 &quot;안정성&quot; 판정은 이 변동에 영향을 받습니다.</li>
+<li><em><em>동결 Adalayer</em>(그림 9, &quot;LL·LN 제외 전부 동결&quot;):</em>* 300m에서 Adalayer* 및 Adam에 가깝습니다(Adam 대비 +0.0088, 최고 학습률 쪽은 Adalayer<em>와 같은 폭). 150m에서는 최적이 Adalayer</em>보다 낫지만(−0.007) Adam보다 +0.022, 고학습률 쪽에서 반 decade 좁습니다(δ = 0.05 점 2 대 3). &quot;안정성을 거의 전부 회복&quot;(§3.2)은 300m에서 맞고 150m는 부분적입니다.</li>
+<li><strong>필요성(둘 다 적응해야 한다):</strong> 아래 표처럼 2 x 2 실험(LL, LN을 적응/비적응)에서 <strong>(LN만 적응, LL SGD)</strong> 칸이 없습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>마지막 층(LL)</th>
+<th>LayerNorm(LN)</th>
+<th>행렬</th>
+<th>근거 그림</th>
+<th>결과(150m)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>적응</td>
+<td>SGD</td>
+<td>SGD</td>
+<td>그림 8 왼쪽</td>
+<td>3.1404, 안정 아님(1점)</td>
+</tr>
+<tr>
+<td>적응</td>
+<td>적응</td>
+<td>SGD</td>
+<td>그림 8 오른쪽</td>
+<td>3.1217, 안정(4점)</td>
+</tr>
+<tr>
+<td>적응</td>
+<td>끔</td>
+<td>SGD</td>
+<td>그림 13</td>
+<td>3.1588, 안정성은 높지만 성능 낮음</td>
+</tr>
+<tr>
+<td>SGD</td>
+<td>SGD</td>
+<td>적응(Adalayer*, 1e-3)</td>
+<td>그림 12</td>
+<td>3.1491, 최적 바로 위 칸(×3.16)에서 발산(고학습률 쪽 점 0개)</td>
+</tr>
+<tr>
+<td>동결</td>
+<td>적응</td>
+<td>동결</td>
+<td>그림 18 오른쪽</td>
+<td>3.1148, 고학습률에서 발산</td>
+</tr>
+<tr>
+<td>적응</td>
+<td>동결</td>
+<td>동결</td>
+<td>그림 18 왼쪽</td>
+<td>3.1089, 고학습률에서 발산</td>
+</tr>
+<tr>
+<td>SGD</td>
+<td>적응</td>
+<td>SGD</td>
+<td><strong>없음</strong></td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<p>그림 12는 최적 바로 위 칸에서 발산해 본문의 &quot;비슷한 불안정성&quot;과 맞습니다. &quot;LL 적응 필요&quot;는 그림 12와 18 오른쪽, &quot;LN 적응 필요&quot;는 그림 8 왼쪽과 18 왼쪽이 뒷받침하지만 모두 행렬 처리나 동결 처리가 다른 설정과 섞여 있어 <strong>필요성은 간접 증거입니다</strong>. 또한 하이브리드는 SGD 학습률 하나를 스윕하고 LL·LN 학습률(3.16e-3 또는 1e-3)은 Adalayer<em>의 최적으로 고정한 것이라 조정 예산이 Adalayer</em>와 다릅니다(저자도 인정, §3.2).</p>
+<h2>8. 조정 예산과 시드</h2>
+<ul>
+<li>Fig 1: 옵티마이저마다 학습률 9점 x 크기 4개, 같은 격자 수 → <strong>시도 수는 공정</strong>. 격자 위치는 옵티마이저마다 다르지만(Adam·Adafactor 1e-4–1, Lion·Signum 1e-5–1e-1, SGD 1e-3–10) 최적이 격자 안쪽(인덱스 3)에 있는 것은 Adam·Adafactor·Lion·Signum이고 <strong>SGD는 인덱스 6에서 최적이 안정 한계에 붙어</strong> 다음 칸이 발산해 SGD의 진짜 최적은 읽은 값보다 낮을 수 있습니다(곡선 기울기가 왼쪽 0.07/반 decade).</li>
+<li>나머지 하이퍼파라미터는 옵티마이저마다 권장값에 고정: β1 0.9(SGD 0.98 감쇠 없음), β2 0.95(Lion도 0.95, Lion 기본은 0.99), ε 1e-15, 가중치 감쇠 0. 이 값들이 각 옵티마이저에 얼마나 유리한지는 1차원 스윕으로만 점검됩니다(그림 5, 150m 하나).</li>
+<li><strong>시드: 0개.</strong> 저장소 base config <code>seed: 0</code> 하나, 스윕 파일에 시드 축이 없습니다. 논문 본문에도 시드·분산·반복 언급이 없습니다(<code>grep</code>).</li>
+<li><strong>계산 하한(저장소 config 주석의 실행 시간 기준, H100 1장 가정):</strong> 학습률 메인 스윕 54개 x (3 + 6 + 40 + 60) h = 5,886 H100-시간, QK 없음(150m·300m) 486, 150m 4배 길게(54 + 54개 x 12 h) 1,296, 그 밖의 150m 스윕(모멘텀·가중치 감쇠·워밍업·ε·β2·배치·하이브리드·동결 등 275개 x 3 h) 825 → <strong>약 8,500 H100-시간(약 1 GPU-년) 이상</strong>. GPU 종류·장수는 논문에 없고 config 주석의 시간으로 추정했습니다. 1.2b에서 옵티마이저 5종을 시드 2개로 반복하려면 추가 약 600 H100-시간(5 x 2 x 60)이 듭니다(학습률 최적 근처 한 점만).</li>
+</ul>
+<h2>9. 하지 않은 것</h2>
+<ul>
+<li>학습, 모델 추론, 시드 반복(워크스테이션 R1–R3), 공식 코드 실행, 결과 파일 재계산(공개된 결과 파일이 없음).</li>
+<li>그림 5·6·20과 그림 7의 값 읽기. 그림 5의 눈 읽기: 워밍업 40%에서 Adam·Lion·Adafactor가 약 0.02 낮음(논문 §2.5 서술과 같음), 배치 2^12에서 Lion이 가장 나쁨(3.36). 그림 6: 묶인 β의 Adam이 Signum보다 약 0.005–0.02 높음(눈 읽기, ±0.005).</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 ↔ 코드 대조 (D1–D14)와 주장 검증 (C1–C12)</h1>
+<p>공식 코드는 <code>rosieyzh/optimizers-llm</code>(Apache-2.0, 커밋 <code>a1f8a3f</code>, OLMo 포크 + 설정 파일)이고 <strong>정적으로만 읽었습니다(실행 없음)</strong>. 논문 본문에는 이 저장소 링크가 없습니다. 저장소에는 결과 파일(곡선·로그)이 없어 수치 대조는 불가능하고, 논문의 수치는 그림에서 읽은 값입니다(<code>03</code> §2). 상태 표기: <strong>지지</strong>(우리 재계산이 일치), <strong>조건부</strong>(조건을 붙이면 지지), <strong>약함</strong>(여유가 작거나 구별되지 않음), <strong>미확인</strong>(재현 수단 없음), <strong>일치/차이</strong>(코드 대조).</p>
+<h2>1. 논문 ↔ 코드 대조</h2>
+<p>저장소 경로는 <code>repo/optimizers-llm/</code> 기준입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>알고리즘 1(§3.1): <code>v ← β2 v + (1−β2)·p^{-1/2}·‖g‖₂²</code></td>
+<td><code>olmo/optim.py</code> <code>_single_tensor_Adalayerw</code>: <code>exp_avg_sq.lerp_(grad.square().mean(), 1 − beta2)</code> = p^{-1}‖g‖². 본문도 &quot;2차 모멘트 행렬의 평균&quot;이라 적음</td>
+<td><strong>알고리즘 1의 식은 오타로 보임.</strong> 그대로 구현하면 정규화된 갱신 RMS가 층 크기에 따라 p^{-1/4}배(LayerNorm 0.177, MLP 0.022)로 줄어 같은 학습률로 같은 실험이 안 됨(<code>03</code> §3). 코드가 맞다고 보고 읽어야 함</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>&quot;층마다 스칼라&quot;(Adalayer), 마지막 층만 logit별 행 블록(Adalayer*)</td>
+<td>같은 함수 <code>att_correction</code>: 융합된 <code>att_proj</code>(QKV)를 <strong>Q, K, V 3블록으로 나눠 각각 스칼라</strong>. <code>lr.yaml</code>의 Adalayer는 <code>att_correction: True, lastlayer_correction: True</code>. 행 블록은 <code>&quot;ff_out&quot; in n and grad.shape[0] &gt; 10000</code>(출력층, 어휘 32,100)</td>
+<td>Adalayer<em>는 본문 설명보다 한 가지 더 나눈 것(QKV 3분할). 이 분할 없는 Adalayer</em>는 시험되지 않았고, 부록 C·그림 10의 &quot;마지막 층 보정&quot; 효과에서 QKV 분할 효과가 분리되지 않음. Adam-mini(헤드별 분할)에 더 가까운 쪽</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>기울기 클리핑 언급 없음(본문·부록에 &quot;clip&quot; 없음)</td>
+<td><code>configs/base-c4-t5.yaml</code>: <code>max_grad_norm: 1.0</code>. 스윕 파일이 덮어쓰지 않으므로 모든 옵티마이저에 전역 노름 1.0 클리핑</td>
+<td><strong>본문에 없는 조건.</strong> 클리핑은 SGD처럼 기울기 크기에 민감한 옵티마이저의 학습률 최적과 발산 경계를 바꾸고, Adam·Signum·Lion의 학습률 스케일에는 영향이 작음(부호·정규화 갱신). &quot;SGD가 덜 안정&quot;의 일부가 이 조건에 의존할 수 있으나 측정되지 않음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§2.3: &quot;학습률을 <strong>10의 배수</strong>로 1e-4–1(Adam, Adafactor), 1e-5–1e-1(Lion, Signum), 1e-3–10(SGD)&quot;</td>
+<td><code>configs/sweeps/lr.yaml</code>: [1e-4, <strong>3.16e-4</strong>, 1e-3, 3.16e-3, 1e-2, 3.16e-2, 1e-1, 3.16e-1, 1.0] 등 <strong>√10 간격 9점</strong>. 부록 표 1의 3.16e-3, 3.16e-4와 일치</td>
+<td>본문 서술이 틀림(해상도는 반 decade). 범위와 점 수는 일치</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Adafactor: &quot;분해된 2차 모멘트를 쓰는 모멘텀 있는 Adam&quot;(§2.2)</td>
+<td><code>AdafactorW</code>: 편향 보정 포함, 갱신 클리핑·상대 단계 없음, <code>rank1_approximation</code> = 행·열 평균의 곱 / 전체 평균. <code>neuron_only: false</code>(LR 스윕). ε 스윕에는 <code>neuron_only: true</code> 변형도 있음</td>
+<td><strong>일치.</strong> 위 두 변형 가운데 본문에는 하나만 서술. 학습 때마다 <code>print(&quot;Multiplier: ...&quot;)</code>가 남은 디버그 줄이 있음(무해)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Signum = Lion(β1 = β2)(§2.2). 본문 기본 β2 = 0.95</td>
+<td><code>build_optimizer</code>: <code>signsgd</code> → <code>LionW(betas=(β0, β0))</code>(β0 = 0.9). Lion은 <code>(β0, β1) = (0.9, 0.95)</code></td>
+<td><strong>일치.</strong> Lion 기본(0.9, 0.99)이 아니라 0.95를 씀(그림 5의 β2 스윕이 Lion의 극단값 악화를 보임). 이 설정에서 Signum의 모멘텀은 0.9</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>SGD(§2.2): timm SGDW. 하이브리드의 &quot;SGD&quot; 처리는 서술 없음</td>
+<td>LR 스윕의 SGD: <code>sgdw</code>, β0 = 0.98, <strong>감쇠 없음</strong>(<code>use_dampening: false</code>, <code>nesterov: false</code>) → 유효 학습률 1/(1−β)배. 하이브리드 <code>adalayerw_last</code>: SGD 부분이 <code>exp_avg.lerp_</code>(감쇠 있는 지수 이동 평균, 이득 1)에 분모 1.0. 임베딩(<code>wte</code>)은 하이브리드에서 SGD 쪽(가중치 묶기 <code>weight_tying: false</code>)</td>
+<td>기준 SGD와 하이브리드의 SGD는 <strong>모멘텀 정의가 다르고</strong>(학습률 스케일이 50배 다른 것과 맞음: 기준 SGD 최적 1.0 대 하이브리드 스윕 0.1–3160), 모멘텀 스윕은 이득이 β에 따라 변하는 쪽(<code>03</code> §6). 그림 8–9의 &quot;SGD&quot; 기준선(β1 = 0.9, 최적 3.2978)은 저장소 스윕 파일에 대응 설정이 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>그림 11 캡션: &quot;300m(왼쪽)과 600m(오른쪽)&quot;</td>
+<td>PDF 그림 11에 <strong>600m 패널 하나뿐</strong></td>
+<td>본문 &quot;그림 11에서 300m·600m로 이 경향이 이어진다&quot;(§3.2)의 300m 근거가 PDF에 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>같은 Adam 기준선이 그림 8 두 패널에 그려짐</td>
+<td>그림 8 왼쪽 패널 Adam의 10^2점 3.2872, 오른쪽 패널 3.2180, 그림 10 3.2181</td>
+<td>한 점이 0.069 다름(왼쪽 패널만). 나머지 점은 0.0003 이내. 그림 작성 오류로 보임</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>§2.2: 폭 1024, 1024, 1408 / 깊이 12, 24, 24</td>
+<td><code>configs/models</code>: 150m (1024, 12), 300m (1024, 24), 600m (1408, 24), <strong>1.2b (2048, 24)</strong>, 헤드 차원 64, MLP 4배</td>
+<td>본문이 1.2b의 값을 빠뜨림. 비임베딩 파라미터 151/302/571/1208M은 config 주석과 일치(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>동결 Adalayer*: &quot;초기화된 모델에 1000배치를 넣어 2차 모멘트를 얻음&quot;(§3.2)</td>
+<td><code>t_freeze: 1000</code>, <code>freeze_cosine_with_warmup</code>(학습률 0으로 1000단계, <code>max_duration</code> + 1000). 이동 평균 가중 <code>1 − 1/(step+1)</code></td>
+<td><strong>일치.</strong> 단 재귀가 <code>Σg²/(t+1)</code>(평균이 아님), 0.1% 낮음. 동결 중 1차 모멘텀(<code>exp_avg</code>)도 갱신됨. 영향 무시 가능</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>&quot;토큰 ≈ 파라미터의 20배&quot;(§2.2)</td>
+<td>코드 단계는 3.3B/6.6B/13.1B/26.2B 토큰(비임베딩의 21.7–23.0배). config 주석은 600m·1.2b를 &quot;10x number of parameters&quot;, 배치를 &quot;524K tokens per batch&quot;(256 x 512 = 131K)라 적음</td>
+<td>코드가 본문과 맞고 주석이 낡음</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>§2.5: 가중치 감쇠·워밍업·ε·β2 스윕은 &quot;옵티마이저별 최고 학습률과 모멘텀에서&quot;. 기본 β2 = 0.95</td>
+<td><code>eps.yaml</code>: <code>beta_1: 0.98</code>(= β2 0.98, 기본이 아님). <code>wd.yaml</code>: <code>decouple_weight_decay: true</code> → 코드가 <code>wd = weight_decay / learning_rate</code>로 바꿔 <strong>단계당 감쇠 = 스윕 값 x 일정 배율</strong>(학습률과 무관, 보통의 λ·lr 규약이 아님). 기본 <code>weight_decay: 1.0e-5</code>는 base config 값이고 스윕 파일이 0.0으로 덮어씀</td>
+<td>그림 5의 ε 곡선은 β2 = 0.98에서 나온 것이고, 가중치 감쇠 x축은 η와 독립인 &quot;단계당 감쇠 비율&quot; 단위. 옵티마이저 사이 같은 값이 같은 단계당 감쇠라 비교는 일관적이나 AdamW의 보통 λ(η에 비례)와 다름</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>v2(2025-02) 실험 전체</td>
+<td>저장소는 단일 커밋(2024-08-14, v1 시기), 마지막 push 2024-08-13, README 제목 &quot;for Language Models&quot;</td>
+<td>v2에서 추가·수정된 실험이 코드에 반영됐는지 알 수 없음. 설정 파일은 150m-long, no_qkz, adalayer_freeze, adalayer+sgd, adafactor+sgd를 포함해 그림 2, 3, 8–9, 11–14를 만들 수 있는 것은 있음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>일치 확인한 것:</strong> 모델 차원과 단계 수(D10), 워밍업 10% 후 코사인 최소 10%(<code>t_warmup</code>, <code>alpha_f: 0.1</code>), ε = 1e-15, β = (0.9, 0.95), 학습률 범위와 점 수(D4), SGD + Adalayer*의 학습률 0.1–3160과 <code>lr_last</code> 3.16e-3(<code>adalayer+sgd.yaml</code>), 마지막 층 행 블록(D2), 동결 메커니즘(D11), LayerNorm을 벡터 하나당 스칼라 하나로 처리, 비교 가능한 설정 파일 수(총 12개, 학습률 54개/크기).</p>
+<h2>2. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>상태</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>SGD를 빼면 Adam, Adafactor, Lion, (Signum)은 네 크기와 두 구조 변형에서 <strong>최적 성능이 비슷하다</strong>(초록, §2.3, 그림 1–3)</td>
+<td>조건부</td>
+<td>최적 손실 격차 Adam − 최고 0.0118, 0.0178, 0.0132, 0.0164(150m–1.2b), 토큰 환산 12–19%. <strong>Adam은 네 크기 가운데 셋에서 엄격히 꼴찌, 하나는 공동 꼴찌</strong>, {Adafactor, Lion}이 앞(<code>03</code> §4). 그림 2·3의 4개 설정에서 Lion이 가장 낮음. &quot;비슷하다&quot;는 격차 0.012–0.022를 작다고 보는 판단이고 시드가 없어 σ = 0.0045 가정에서도 1.9배 이상(<code>03</code> §4). 순위가 아니라 크기를 말하는 문장으로는 지지</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>학습률 <strong>안정성도 비슷하다</strong>(초록, §2.3)</td>
+<td>약함</td>
+<td>δ = 0.05(손실 +0.05)로 정의하면 점 수가 Adam 4–6, Adafactor 3–6, Lion 3–4, Signum 2–4. <strong>Adam이 가장 넓거나 공동 최대</strong>이고 1.2b에서 Signum은 최적의 10배 부근에서 발산(Adam·Adafactor는 100배까지). δ = 0.1에서만 비슷(<code>03</code> §5). 정량 정의 없는 눈 판단</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>다른 하이퍼파라미터(가중치 감쇠, 워밍업, β2, ε)는 학습률·모멘텀보다 훨씬 안정하고 이득은 0.02 이하(§2.5, 그림 5)</td>
+<td>지지(그림 수준)</td>
+<td>그림 5 눈 읽기: 워밍업 40%에서 Adam·Lion·Adafactor 약 −0.02, 배치 2^12에서 모두 악화(Lion이 가장 나쁨). <strong>150m 하나, 1차원 스윕.</strong> ε는 β2 = 0.98에서 나옴(D13)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>SGD는 최적 성능과 안정성 모두 나쁘다(§2.3)</td>
+<td>조건부</td>
+<td>최적 손실이 비-SGD 최고보다 0.058–0.105 나쁨(토큰 환산 x1.75–2.75)이고 δ = 0.05 점 수 1–2(<code>03</code> §4–5). 단 ① 최적이 발산 한계에 붙어 SGD의 격자 최적은 안정 한계에 붙어 있어 더 낮아질 여지가 있음(추정: 곡선 기울기 0.07/반 decade로 보아 0.03 안팎) ② 기울기 클리핑 1.0이 본문에 없음(D3) ③ 학습률을 1.0 고정으로 둔 모멘텀 민감도는 유효 학습률 이동의 71–91%(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>SGD는 모멘텀에 매우 민감하다(§2.4, 그림 4)</td>
+<td>약함</td>
+<td>감쇠 없는 heavy-ball이라 β가 유효 학습률 이득을 바꿈(<code>03</code> §3, §6). 증가분의 71–91%가 그림 1·2의 학습률 곡선으로 예측됨. 옵티마이저 본성이 아니라 정의의 결과</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Signum은 Adam의 성능과 학습률 안정성을 회복한다(초록, §2.6, 그림 1, 6)</td>
+<td>조건부</td>
+<td>150m–1.2b 최적 손실 Signum − Adam = −0.0036, −0.0032, 0.0000, −0.0028(Signum이 약간 낮거나 같음, 격자 후회 0.0000–0.0051 안). 최적 학습률 비 0.237은 잡음 지배 갱신 크기 비 0.229와 일치(<code>03</code> §3). <strong>안정성은 1.2b 고학습률 쪽에서 좁고</strong>(C2), 묶은 β의 Adam은 Signum보다 0.005–0.02 높게 읽힘(그림 6, 눈 읽기)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>보조정리 1: Adam은 분산 조정 부호 하강이고 β1 = β2면 비슷하다(§2.6)</td>
+<td>지지(항등식), 조건부(해석)</td>
+<td>항등식은 정확히 일치. β1 = β2에서 Adam 갱신 ≤ Signum 갱신(상한 1.0)이고 (0.9, 0.95)에서는 상한 1.165로 넘을 수 있음(<code>03</code> §3). &quot;비슷하다&quot;는 비율이 좌표마다 일정하다는 가정이며 논문 각주 3이 인정</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Adalayer*(마지막 층 행 보정 포함)는 Adam의 성능과 안정성을 &quot;거의 회복&quot;한다(§3.1, 그림 8–10)</td>
+<td>약함</td>
+<td>Adam보다 150m 0.0295, 300m 0.0180, 600m 0.0289 높음(토큰 환산 19–33%). §2의 옵티마이저 사이 격차 12–19%의 1.5–2.5배인데 §2는 이를 &quot;비슷하다&quot;로 씀(기준 불일치). QKV 3분할이 들어 있음(D2). 시드 1개</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>마지막 층 보정 없이는 Adalayer가 성능·안정성이 나쁘다(그림 10)</td>
+<td>지지</td>
+<td>3.1407 대 3.1037(0.037), 안정 점 수 1 대 3. 150m 하나</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>마지막 층과 LayerNorm에 적응성이 <strong>필요</strong>(초록, §3.2, 그림 8, 9, 11–13, 17–19)</td>
+<td>조건부</td>
+<td>2 x 2 설계에서 (LN만 적응, LL SGD) 칸이 없고 필요성 증거는 서로 다른 처리(동결, 학습 끔, 행렬 적응)가 섞인 그림에서 나옴(<code>03</code> §7 표). 하이브리드(LL + LN 적응 + SGD 행렬)는 150m에서 Adalayer*보다 0.018 나쁘고 600m에서 0.008 낫다. &quot;능가&quot;는 한 점. 하이브리드는 학습률 둘을 따로 맞춰 조정 예산이 다름(저자 인정). 학습률 높은 쪽 곡선에 0.03–0.06 크기의 들쭉날쭉함</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>동결 Adalayer*(마지막 층·LayerNorm 제외)가 Adalayer*의 성능과 안정성을 거의 전부 회복한다(§3.2, 그림 9)</td>
+<td>조건부</td>
+<td>300m 지지(Adam 대비 +0.0088, Adalayer<em>보다 −0.0092). 150m는 최적이 Adalayer</em>보다 −0.007이나 Adam 대비 +0.022, 고학습률 쪽이 반 decade 좁음. 전부 동결(그림 17)은 발산(3.1666 / 2.9379), 한 층만 갱신해도 안정되지 않음(그림 18, 19). 동결 비율을 학습 초기 1000배치로 정한 것이라 &quot;한 번 재면 된다&quot;는 실용적 함의가 있음</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>메모리·구현 편의로 옵티마이저를 고르면 되고 성능에 영향이 없다(§4). 대각 전처리 안에서는 선택이 성능을 못 올리고 비대각이 필요(§4)</td>
+<td>조건부(앞), 미확인(뒤)</td>
+<td>앞: Adafactor+모멘텀, Lion, Signum은 메모리가 Adam의 절반(<code>03</code> §1)이고 최적 손실이 Adam 이하. 단 150m–1.2b, C4, 배치 256, 한 일정에 한정이고 12–19% 토큰 격차가 있음. 뒤: 이 논문의 실험은 비대각 방법을 시험하지 않음. 이후 문헌(Fantastic)에서 행렬 기반이 130M–520M에서 낫다는 결과가 방향을 지지(<code>02</code> §5)하지만 이 논문의 근거는 아님</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌 (이 저장소의 분석 기준, 초록 수준)</h2>
+<ul>
+<li><strong>Wen 외, Fantastic Pretraining Optimizers(2509.02046, <code>../fantastic_optimizers/</code>):</strong> 이 논문을 인용하며 &quot;시험한 옵티마이저가 AdamW보다 느린 수렴&quot;이라고 서술. 이 논문의 그림 1에서 읽은 순위(Adam이 꼴찌에 가까움)와 <strong>방향이 반대</strong>여서 그 서술이 어느 그림을 가리키는지 확인하지 못했습니다(Sophia 비교는 Signum과). 같은 저장소의 분석 기준으로 이 논문 문장을 인용할 때는 Fantastic의 요약을 근거로 쓰지 않습니다.</li>
+<li><strong>Zhang 외, Adam-mini(2406.16793)</strong>: 동시기에 Adalayer*와 비슷한 블록별 전처리를 제안하고 AdamW와 같은 성능을 보고(본 논문 부록 A). 이 분석에서는 읽지 않았습니다.</li>
+<li>Hessian 이질성(2402.16788)과의 관계는 진행 순서 209(<code>../why_adam_hessian/</code>, 같은 묶음)에서 별도로 다룹니다.</li>
+</ul>
+</section></body></html>
