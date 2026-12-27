@@ -1,0 +1,789 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nemotron-CC 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Nemotron-CC (arXiv:2412.02595) 분석 리포트</h1>
+<p class="meta">Su, Kong, Lin 외 · NVIDIA · ACL 2025 본회의(ACL Anthology 2025.acl-long.123, 2026-12-27 확인) · 분석 판 Anthology 판(= arXiv v2, 2025-05-30) · 논문 라이선스 CC BY 4.0(Anthology) · 공식 코드(NeMo Curator, Apache-2.0) 정적 대조, 표·그림 수치 재계산(학습·추론·표본 추출·데이터 다운로드 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>HQ 부분집합의 MMLU +5.6, 평균 +3.1은 표와 일치하지만 이득의 94%가 객관식 지식 과제 5개에서 옵니다.</strong> 평균 이득 3.06점 중 2.87점이 MMLU, CSQA, ARC-E, ARC-C, OBQA이고 나머지 5개 과제는 0.19점입니다. MMLU(z 9.5), CSQA(+11.7, z 5.8), ARC-C, ARC-E는 Holm 보정 후에도 유의합니다(문항 SE만, 시드 제외).</li>
+<li><strong>HQ의 &quot;합성 0.5T&quot;는 대부분 원문 복사로 보입니다.</strong> §2.3과 공식 코드는 Diverse QA를 원문 조각 뒤에 질문-답을 이어 붙이는 방식으로 적고, 표 3의 확장 배율 1.107은 단독 QA 출력으로는 나올 수 없습니다. 질문-답은 최소 48B(HQ 1.05T의 4.6%)이고 형식 효과와 &quot;고품질 + 2회 노출&quot;이 분리되지 않습니다.</li>
+<li><strong>1T 실험은 어느 데이터셋도 반복하지 않아(0.12–0.73에폭) 4배 고유 토큰의 이점이 시험되지 않았고, 15T에는 같은 지평의 대조 학습이 없습니다.</strong> 15T에서 Nemotron-CC의 평균 반복은 1.14에폭이고 DCLM만으로 채우면 7.17에폭입니다. 반복 가치 식을 넣으면 DCLM의 손실은 15–32%입니다. 표 6에서 분명한 것은 MMLU +5.0(z 9.0)뿐이고 평균 +0.54는 z 0.97입니다.</li>
+<li><strong>표마다 &quot;Avg&quot;의 과제 집합이 다르고(10개, MMLU 제외 9개, Winogrande 제외 9개), 표 9의 앙상블 1위는 SIQA 두 칸(33.9, 34.3)에 의존합니다.</strong> SIQA를 빼면 DCLM이 앞섭니다.</li>
+<li><strong>합성 비용이 비교에 없습니다.</strong> 하한 추정으로 약 1.1e23 FLOPs는 8B 1T 학습의 2.3배, 15T 학습의 15%입니다. 앙상블·버킷팅 코드는 확인한 범위에 없고 그림 4(버킷 12–19)는 5등급의 아래쪽 경계를 보여 주지 않습니다.</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li><strong>한 것:</strong> 표 1–10과 부록 E의 산술, 평가 표의 문항 표본 오차 검정(Holm), &quot;Avg&quot; 열 정의 전수 탐색, 그림 4 벡터 선 읽기, 에폭·반복 가치·합성 비용 산술, 공식 코드의 프롬프트·후처리·임계값 정적 대조(CPU 1초 미만, 최대 13 MB).</li>
+<li><strong>하지 않은 것:</strong> 데이터셋·분류기 가중치 받기, 공식 코드 실행, LLM 호출, 학습. 평가 문항 수는 가정했고 시드 변동은 알 수 없습니다.</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig1.png" alt="MMLU 비교" /></p>
+<p class="cap">논문 그림 1. 출처 Su 외, ACL 2025(ACL Anthology 2025.acl-long.123), CC BY 4.0.</p>
+<p><img src="figures/paper_fig3.png" alt="파이프라인" /></p>
+<p class="cap">논문 그림 3. 출처 같음, CC BY 4.0.</p>
+<p><img src="figures/paper_fig4.png" alt="버킷별 평균 정확도" /></p>
+<p class="cap">논문 그림 4. 출처 같음, CC BY 4.0. 버킷 12–19만 있고 0–11은 없습니다.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_gain.png" alt="과제별 이득" /></p>
+<p class="cap">표 5의 과제별 이득과 문항 표본 오차 95% 구간(문항 수는 lm-evaluation-harness 기본 분할 가정, 비짝 근사).</p>
+<p><img src="figures/own_epochs.png" alt="반복 횟수" /></p>
+<p class="cap">1T 실험과 15T 실험의 데이터셋 통과 횟수(표 4, 12, 부록 E의 값으로 계산).</p>
+<p><img src="figures/own_ensemble.png" alt="앙상블 버킷 분포" /></p>
+<p class="cap">표 2의 max 앙상블 버킷 분포와 독립·완전 상관 가정의 산술 비교.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Nemotron-CC</h1>
+<p>분석 판은 ACL Anthology 판(ACL 2025 본회의, Volume 1: Long Papers, 2459–2475쪽, <code>2025.acl-long.123</code>, 17쪽)이고 arXiv v2(2025-05-30)와 본문이 같습니다(pdftotext 단어 비교에서 차이는 초록 제목 줄뿐입니다). 쪽 번호와 절 번호는 이 판 기준입니다. 저자는 NVIDIA 9명(Su, Kong, Lin, Jennings, Norick, Kliegl, Patwary, Shoeybi, Catanzaro)입니다.</p>
+<h2>1. 문제</h2>
+<ul>
+<li><strong>문제 설정(§1).</strong> FineWeb-Edu와 DCLM은 모델 기반 필터로 벤치마크 정확도를 크게 올렸지만 데이터의 약 90%를 버립니다. 두 데이터셋은 근접 중복이 약 80%라 고유 토큰이 각각 0.2T, 1T뿐이어서, 15T 같은 긴 학습에서는 같은 문서를 여러 번 보게 됩니다. Muennighoff 외(2024)는 4에폭을 넘으면 수확이 줄어든다고 보고했습니다.</li>
+<li><strong>제안의 한 줄(§1).</strong> (1) 분류기 앙상블로 고품질 문서를 더 넓게 고르고, (2) 합성 재작성으로 저품질 문서의 잡음을 줄이고 고품질 문서에서 새 고유 토큰을 만들며, (3) 고품질로 분류된 문서에는 휴리스틱 필터를 끕니다. 그 결과 6.3T 토큰(실제 4.4T + 합성 1.9T) 데이터셋을 공개합니다.</li>
+<li><strong>지도 원리(§1 끝).</strong> 정적 휴리스틱 파이프라인에서 &quot;학습된 플라이휠&quot;로 옮깁니다. 데이터가 좋아지면 모델이 좋아지고, 그 모델이 합성과 품질 분류를 더 낫게 만든다는 서술입니다. 논문 안에서 이 순환을 실험으로 닫지는 않습니다.</li>
+</ul>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추출</td>
+<td>Justext(Trafilatura 대신), 영어만(pycld2 + fastText lid176, 임계값 0.3). 13개 스냅샷에서 고품질 토큰 +57.4%</td>
+<td>§2.1, 표 1</td>
+</tr>
+<tr>
+<td>중복 제거</td>
+<td>NeMo Curator의 전역 퍼지 중복 제거 + 스냅샷 8분의 1 단위 정확 부분문자열 중복 제거</td>
+<td>§2.1</td>
+</tr>
+<tr>
+<td>휴리스틱 필터</td>
+<td>저·중품질에만 적용하고 고품질에는 끔(이유: 고품질 토큰이 희소)</td>
+<td>§2.1, 표 7</td>
+</tr>
+<tr>
+<td>분류기 셋</td>
+<td>Mistral 8x22B-instruct 주석 기반, Nemotron-340B-instruct 주석 기반(둘 다 FineWeb-Edu 주석 46만 문서, 0–5 점수, Snowflake-arctic-embed-m 위의 선형 회귀), DCLM fastText 분류기. FineWeb-Edu 분류기는 라이선스 문제로 제외</td>
+<td>§2.2, 각주 18</td>
+</tr>
+<tr>
+<td>점수 → 버킷</td>
+<td>분류기마다 순위로 0–19 정수 점수(버킷당 약 5%), 셋의 max를 최종 점수로 사용</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>버킷 → 5등급</td>
+<td>70% 학습한 8B에 50B 토큰을 이어 학습(34% 해당 버킷 + 66% 기본 혼합), 9개 과제 평균으로 20개 버킷을 5등급으로 묶음(High 19, Medium-High 18, Medium 12–17, Medium-Low 7–11, Low 0–6)</td>
+<td>§2.2, 부록 C, 표 2, 그림 4</td>
+</tr>
+<tr>
+<td>저품질 합성</td>
+<td>Wikipedia 문체 재작성(WRAP의 프롬프트), 문서를 512토큰 조각으로 나눔</td>
+<td>§2.3, 프롬프트 5</td>
+</tr>
+<tr>
+<td>고품질 합성</td>
+<td>Diverse QA, Distill, Extract Knowledge, Knowledge List, Wikipedia 재작성 5종. Mistral NeMo 12B Instruct, FP8, top-p 0.9, 온도 0.5</td>
+<td>§2.3, 표 3, 부록 H</td>
+</tr>
+<tr>
+<td>조립</td>
+<td>99개 스냅샷(CC-MAIN-2013-20 ~ 2024-30). 6.3T = 실제 4.4T + 합성 1.9T. 고품질 부분집합 Nemotron-CC-HQ 1.1T = 최상 버킷 실제 + Diverse QA</td>
+<td>§2.4, 표 4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>중품질 문서는 합성에 쓰지 않았습니다(시간·자원 사유, §2.3).</li>
+<li>후처리는 불완전 출력 제거, 마크다운 제거, 접두 문구(&quot;Here is a paraphrased version:&quot; 등) 제거, 따옴표 제거, 50토큰 미만 제거, Wikipedia 결과는 같은 문서의 조각을 이어 붙임, Diverse QA는 질문-답을 섞어 조각 길이에 비례한 개수만 원문 끝에 붙임(§2.3).</li>
+</ul>
+<h2>3. 실험과 주장</h2>
+<p>학습은 Megatron-LM으로 8B 트랜스포머(32층, hidden 4096, 헤드 32, SwiGLU, GQA 8그룹, Adam β = 0.9, 0.95, 가중치 감쇠 0.1, 코사인 3e-4 → 3e-6)를 1T 토큰, H100 1,024장으로 약 40시간 돌립니다(부록 D). 1T 실험의 혼합은 영어 CC 73%에 책·특허 9, 논문 9, 코드 5, 대화 3, Wikipedia 1을 고정으로 섞고(표 12) 바꾸는 것은 CC 73%뿐입니다. 평가는 lm-evaluation-harness 10개 과제입니다(§3.1).</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 위치</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HQ 부분집합이 DCLM보다 MMLU +5.6, 평균 +3.1</td>
+<td>표 5, 그림 1</td>
+<td>8B, 1T. HQ 59.0/60.1, DCLM 53.4/57.0</td>
+</tr>
+<tr>
+<td>전체 6.3T는 DCLM과 비슷하고 고유 토큰은 4배</td>
+<td>표 4, 5</td>
+<td>MMLU 53.0 대 53.4, 평균 57.8 대 57.0. 고유 4.4T 대 1.0T</td>
+</tr>
+<tr>
+<td>15T 학습이 Llama 3.1 8B보다 MMLU +5, ARC-C +3.1, 평균 +0.5</td>
+<td>표 6, 부록 E</td>
+<td>가중 혼합, 이 데이터가 7.2T. Llama 수치는 저자 자체 평가 설정의 값</td>
+</tr>
+<tr>
+<td>추출기·필터</td>
+<td>표 1, 7</td>
+<td>Justext + 필터 끔은 고품질 토큰 +57.4%이고 정확도는 같거나 약간 높음. 고품질에만 필터를 끄면 MMLU +2</td>
+</tr>
+<tr>
+<td>분류기 앙상블이 HQ 비율을 9%에서 25%로 올리고 정확도는 같음</td>
+<td>표 8, 9</td>
+<td>HQ 문서 겹침은 10%. 앙상블 평균 59.4, 최고</td>
+</tr>
+<tr>
+<td>재작성이 저품질 데이터를 개선</td>
+<td>표 10</td>
+<td>LQ-Synthetic이 LQ-Base보다 평균 +1.50</td>
+</tr>
+<tr>
+<td>합성이 반복 데이터의 가치 하락을 상쇄</td>
+<td>표 10</td>
+<td>HQ-Synthetic이 HQ-Base보다 평균 +0.9(8에폭 중 4에폭을 합성으로 교체)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계와 서술상의 약점</h2>
+<ul>
+<li><strong>자인한 한계(§6).</strong> 앙상블·버킷팅 전략은 하나만 시도했고, 재작성 데이터의 사실성과 다양성 손실은 검증하지 않았고, 중품질 재작성과 영어 외 언어는 하지 않았고, 데이터를 오염 제거하지 않았습니다(저자는 DCLM과 FineWeb도 비슷하다고 적음).</li>
+<li><strong>&quot;Avg&quot; 열의 과제 집합이 표마다 다릅니다.</strong> 표 5·6은 10개 과제 평균이고, 표 9는 MMLU를 뺀 9개, 표 10은 Winogrande를 뺀 9개이며, 표 7은 부록 G에 따라 MMLU와 SIQA를 뺀 8개입니다. 정의는 본문에 없고 우리 계산에서 찾았습니다(<code>03</code> §3).</li>
+<li><strong>본문 숫자 불일치 후보.</strong> §2.2는 &quot;9개 과제&quot;, 부록 C는 &quot;13개 과제&quot;이고, §2.2는 &quot;70% 학습한 8B&quot;, 부록 C는 &quot;900B 토큰 체크포인트&quot;입니다. 1T 학습이면 900B는 90%입니다. 상세는 <code>03</code> §6, <code>04</code> D5.</li>
+<li><strong>합성 비용이 어디에도 없습니다.</strong> 재작성·QA 생성에 쓴 Mistral NeMo 12B 계산량, 분류기 주석, 버킷 평가(20개 × 50B 토큰) 비용이 비교에 들어 있지 않습니다. 우리 추정은 <code>03</code> §7입니다.</li>
+<li><strong>15T 실험은 대조가 없습니다.</strong> 같은 15T에서 DCLM이나 FineWeb-Edu 기반으로 학습한 모델과 비교하지 않았고(Llama 3.1만 비교), 가중치(어느 버킷을 몇 번 반복했나)가 공개되지 않았습니다. &quot;긴 학습 지평에서 유리하다&quot;는 §3.2의 표현도 &quot;we expect&quot;입니다.</li>
+<li><strong>모든 표가 학습 실행 1개씩으로 보입니다.</strong> 시드 반복이 어디에도 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 자료</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서의 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델 기반 품질 필터</td>
+<td>GPT-3의 분류기 필터, CCNet, RefinedWeb, FineWeb-Edu(Penedo 외 2024), DCLM(Li 외 2024)</td>
+<td>비교 대상이자 출발점. 둘 다 약 90%를 버림(§1)</td>
+</tr>
+<tr>
+<td>분류기 주석 + 선형 회귀</td>
+<td>FineWeb-Edu 주석 46만 문서, Snowflake-arctic-embed-m 위의 회귀</td>
+<td>주석자를 Mistral 8x22B와 Nemotron-340B로 바꿈(§2.2)</td>
+</tr>
+<tr>
+<td>DCLM fastText 분류기</td>
+<td>DCLM(OpenHermes 2.5 + ELI5 상위 글)</td>
+<td>앙상블의 세 번째 구성원</td>
+</tr>
+<tr>
+<td>재작성 사전학습</td>
+<td>WRAP(Maini 외 2024, 이 저장소 225번 <code>wrap_rephrase/</code>)</td>
+<td>저품질에 쓴 Wikipedia 문체 프롬프트가 WRAP의 것(프롬프트 5)</td>
+</tr>
+<tr>
+<td>반복 데이터의 수확 체감</td>
+<td>Muennighoff 외 2024(<code>../data_constrained/</code>)</td>
+<td>합성 토큰을 만드는 동기(§2.3). &quot;4에폭 이후 수확 체감&quot;</td>
+</tr>
+<tr>
+<td>중복 제거</td>
+<td>Lee 외 2022(<code>../dedup/</code>), NeMo Curator 전역 퍼지</td>
+<td>99개 스냅샷 전체에 적용해 고유 토큰 4.4T를 셈(§2.1, 표 4)</td>
+</tr>
+<tr>
+<td>합성 지식 데이터</td>
+<td>Phi 계열, Cosmopedia 등(§4)</td>
+<td>새 지식을 만들지 않고 주어진 텍스트를 재서술한다는 점에서 구분(§2.3)</td>
+</tr>
+<tr>
+<td>장기 학습 커리큘럼</td>
+<td>Feng 외 2024(부록 E)</td>
+<td>15T 학습의 2단계 혼합(9T + 6T)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>WRAP과의 차이.</strong> WRAP은 재작성 문체 4종(Easy, Medium, Hard, Q/A)을 전체 웹에 같은 방식으로 쓰고 원문:합성 1:1로 섞었고 기준선이 C4, RefinedWeb, Pile이었습니다(<code>../wrap_rephrase/analysis/01_paper_analysis.md</code>). Nemotron-CC는 품질 버킷마다 다른 프롬프트를 쓰고(저품질은 잡음 제거용 재작성, 고품질은 정보 밀도·신규 토큰용 4종), FineWeb-Edu와 DCLM을 기준선으로 삼습니다. 합성이 부담하는 역할이 &quot;빠른 학습&quot;에서 &quot;고유 토큰 수 늘리기&quot;로 옮겨 갑니다.</li>
+<li><strong>DCLM과의 차이.</strong> DCLM은 &quot;필터를 한 번 고르고 3.8T만 남기는&quot; 선택 문제입니다(<code>../dclm/</code>). Nemotron-CC는 버리는 쪽 데이터를 살리는 방향이라 같은 분류기(DCLM의 fastText)를 구성원 하나로 씁니다.</li>
+<li><strong>FineWeb과의 관계.</strong> FineWeb-Edu가 유지율 8.7%라는 점이 이 논문의 출발점입니다(<code>../fineweb/analysis/04_code_verification.md</code> C3).</li>
+</ul>
+<h2>2. 이후 문헌</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>관계</th>
+<th>읽은 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nemotron-H(arXiv:2504.03624, <code>../nemotron_h/</code>)</td>
+<td>15T·20T 사전학습 데이터로 이 데이터셋(Common Crawl 이용 약관)을 사용(§2.2.1, 이 저장소 분석에서 확인)</td>
+<td>이 저장소의 분석(<code>../nemotron_h/analysis/02_prior_work.md</code>)을 읽음</td>
+</tr>
+<tr>
+<td>NeMo Curator의 Nemotron-CC 합성 단계</td>
+<td>논문의 SDG 프롬프트와 후처리를 코드로 공개(아래 3절)</td>
+<td>정적으로 읽음</td>
+</tr>
+<tr>
+<td>Nemotron-CC-v2(HF <code>nvidia/Nemotron-CC-v2</code>)</td>
+<td>같은 계열의 후속 데이터. HF 카드 태그가 arXiv:2508.14444를 가리킴</td>
+<td>카드의 메타데이터만 확인, 본문 미확인</td>
+</tr>
+<tr>
+<td><code>../dclm/</code>, <code>../fineweb/</code> 분석</td>
+<td>이 논문의 앞선 대조. DCLM-Baseline 3.8T는 풀의 1.6%이고 FineWeb-Edu 유지율은 8.7%</td>
+<td>이 저장소 분석</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이후 문헌의 반박·재현은 이 폴더에서 원문을 읽지 못했습니다. 읽은 범위는 위 표에 적었고, 초록 수준의 주장은 <code>04</code>에서 따로 표시합니다.</li>
+</ul>
+<h2>3. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>크기·상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>ACL Anthology <code>2025.acl-long.123</code> / arXiv:2412.02595 v2(2025-05-30)</td>
+<td>Anthology: CC BY 4.0. arXiv abs: arXiv 비독점 배포 라이선스</td>
+<td>PDF 313 KB / 401 KB</td>
+</tr>
+<tr>
+<td>NVIDIA/NeMo-Curator</td>
+<td>데이터 큐레이션 라이브러리. Nemotron-CC SDG 튜토리얼 포함</td>
+<td>Apache-2.0</td>
+<td>별 1,968, 마지막 push 2026-12-23, 저장소 약 97 MB. 이 폴더는 sparse clone(3.7 MB, 커밋 <code>267df41</code>)</td>
+</tr>
+<tr>
+<td>Nemotron-CC 데이터</td>
+<td><code>data.commoncrawl.org/contrib/Nemotron/Nemotron-CC/</code></td>
+<td>Common Crawl 이용 약관</td>
+<td>받지 않음(6.3T 토큰)</td>
+</tr>
+<tr>
+<td>분류기 <code>nvidia/nemocurator-fineweb-mixtral-edu-classifier</code>, <code>...nemotron-4-edu-classifier</code></td>
+<td>논문 §1이 공개했다고 한 분류기</td>
+<td>HF 카드 라이선스는 <code>other</code></td>
+<td>받지 않음. 모델 카드 메타데이터만 확인</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>데이터와 분류기는 이 맥의 범위 밖이라 받지 않았습니다.</li>
+</ul>
+<h2>4. 공식 코드 한 줄 평가</h2>
+<p><code>NVIDIA/NeMo-Curator</code>의 <code>nemo_curator/stages/synthetic/nemotron_cc/</code>(프롬프트 5종, 단계 클래스)와 <code>tutorials/synthetic/nemotron_cc/</code>(전처리·후처리 파이프라인)를 정적으로 읽었습니다. 저품질·고품질 SDG와 후처리는 코드로 확인되지만, 앙상블 분류기의 max 결합, 0–19 버킷팅, 5등급 매핑, 어닐링 버킷 평가는 이 clone 범위(합성 단계, <code>text/classifiers</code>, <code>text/filters</code>)에서 찾지 못했습니다(<code>04</code>).</p>
+</section>
+<section class="chapter"><h1>03. 재계산과 통계 점검</h1>
+<p>이 폴더에는 데이터셋, 학습 로그, 모델 출력이 없고 논문의 표와 그림이 전부입니다. 그래서 (1) 표의 산술, (2) 평가 표의 문항 표본 오차, (3) 학습 분량·반복 횟수·합성 비용 산술, (4) 그림 4의 벡터 선에서 읽은 값을 점검합니다. 코드는 <code>analysis/nemotron_checks.py</code>(표준 라이브러리, 결정적, 1초 미만, 피크 12 MB), 결과는 <code>analysis/nemotron_checks_results.json</code>, 직접 그린 그래프는 <code>analysis/plot_figs.py</code>입니다. 학습, 추론, 표본 추출은 하지 않았습니다.</p>
+<p><strong>전제.</strong> 논문은 평가 문항 수와 시드 수를 적지 않습니다. 문항 수는 lm-evaluation-harness 기본 분할을 가정했고(ARC-E 2,376, ARC-C 1,172, HellaSwag 10,042, Winogrande 1,267, RACE 1,045, PIQA 1,838, SIQA 1,954, CSQA 1,221, OBQA 500, MMLU 14,042), 오차는 두 모델이 서로 다른 문항을 푼다고 보는 비짝 정규 근사입니다. 같은 문항을 푸는 짝 자료라면 실제 SE는 이보다 작으므로, 이 근사로 이미 유의한 차이는 더 유의하고 유의하지 않은 차이는 결론이 열려 있습니다. 학습 실행 사이의 변동(시드)은 포함하지 않았고 어느 표에도 시드 반복이 없습니다.</p>
+<h2>1. 표의 산술</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>HQ 비율 127/1,804, 104/1,380, 80/994</td>
+<td>7.04%, 7.54%, 8.05%. 본문 &quot;7.0% 대 7.5%&quot; 일치</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>필터가 없애는 HQ 104/127 − 1</td>
+<td>−18.1%, 본문 일치</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>Trafilatura 대비 +28.6%, +57.4%</td>
+<td>인쇄된 정수로는 30.0%, 58.7%. 두 값이 같은 분모에서 나오려면 80.7–80.9B가 필요하고 &quot;80&quot;의 반올림 범위(79.5–80.5)를 약간 벗어남. 비율이 인쇄 정수가 아니라 정밀 값에서 계산되었다고 보면 설명되나 차이는 1.3점 안팎</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>토큰 합, 비율</td>
+<td>합 4,376B, 비율은 소수 둘째 자리 ±0.01 안에서 일치. &quot;4.4T 고유&quot;와 일치</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>고품질 합성 합</td>
+<td>372.9 + 499.5 + 157.6 + 303.6 + 203.2 = 1,536.8B(본문 &quot;1.5T&quot; 일치). 저품질 336.3B 포함 1,873.1B(본문 &quot;1.8T 넘게&quot;, 표 4 &quot;1.9T&quot;)</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>6.3T = 4.4T + 1.9T</td>
+<td>정밀 합은 4,376 + 1,873.1 = 6,249B로 소수 첫째 자리 반올림은 6.2T. 6.3T는 반올림한 4.4T와 1.9T의 합</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>HQ 부분집합 1.1T = 0.6T(실제) + 0.5T(합성)</td>
+<td>최상 버킷 553B + Diverse QA 499.5B = 1,052.5B(1.05T). 1.1T는 반올림 올림 경계</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>고유 토큰 4배</td>
+<td>4.4T/1.0T = 4.4배(DCLM), 4.4T/1.1T = 4.0배(FineWeb-Edu-2), 4.4T/0.2T = 22배(FineWeb-Edu)</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>&quot;근접 중복 약 80%&quot;</td>
+<td>고유/전체: DCLM 26%(중복 74%), FineWeb-Edu 15%(85%), FineWeb-Edu-2 20%(80%)</td>
+</tr>
+<tr>
+<td>표 3·2</td>
+<td>고품질 합성의 원문</td>
+<td>표 3의 고품질 원문 451.3B는 표 2의 최상 버킷 553B의 82%. 나머지 약 102B가 합성에서 빠진 이유는 본문에 없음(조각 한도를 넘는 줄 폐기가 후보, 확인 못함). 저품질은 402B 대 403.0B로 같음</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>합성 확장 배율(출력/입력)</td>
+<td>Diverse QA 1.11, Wikipedia 0.83(고·저 같음), Knowledge List 0.45, Extract 0.67, Distill 0.35. 고품질 5종 합 3.41배, 합성에 쓴 원문은 실제 토큰의 19.5%(854B/4,376B)</td>
+</tr>
+<tr>
+<td>부록 E</td>
+<td>15T 학습의 CC 토큰</td>
+<td>9T × 59% + 6T × 31% = 5.31T + 1.86T = 7.17T = 15T의 47.8%(초록 &quot;7.2T&quot;)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Diverse QA &quot;합성 499.5B&quot;의 대부분은 원문 복사로 보입니다.</strong> §2.3은 Diverse QA 결과를 &quot;조각 끝에 붙인다&quot;고 적고, 공식 코드의 <code>DiverseQAPostProcessingStage</code>도 <code>f&quot;{text}\n\n{qa_pairs}&quot;</code>로 원문과 질문-답을 이어 붙입니다. 표 3의 확장 배율이 1.107(499.5B/451.3B)이어서 QA를 단독 출력으로 냈다면(출력 상한 600토큰, 입력 조각 최대 1,000토큰) 나올 수 없는 값입니다. 원문을 전부 남겼다고 보면 질문-답 자체는 최소 48B(Diverse QA의 약 10%, HQ 부분집합 1.05T의 4.6%)이고, 조각 일부가 폐기되었다면 그 몫은 더 큽니다. 따라서 Nemotron-CC-HQ의 &quot;실제 0.6T + 합성 0.5T&quot;는 고품질 실제 텍스트가 한 번은 원문 그대로, 한 번은 질문-답을 붙인 형태로 두 번 들어 있다는 뜻일 가능성이 큽니다. 고유 문서 수로는 0.55T 쪽이고, 표 5의 HQ 이득(MMLU +5.6)에서 &quot;질문-답 형식&quot; 효과와 &quot;고품질 선택 + 2회 노출&quot; 효과가 섞여 있습니다.</li>
+</ul>
+<h2>2. 앙상블 버킷 분포: 분류기들은 낮은 쪽에서는 일치하고 높은 쪽에서는 어긋난다</h2>
+<p>분류기 셋이 각각 20분위 점수(버킷당 5%)를 내고 max를 취하므로 최상 버킷(19)은 &quot;셋 중 하나라도 상위 5%인 문서&quot;입니다. 셋이 독립이면 1 − 0.95³ = 14.3%, 완전히 같은 점수면 5%입니다. 표 2의 최상 버킷은 12.63%(토큰 기준)로 독립에 가깝고, 이는 표 8에서 두 분류기의 고품질 문서 겹침이 10%뿐이라는 것과 일치합니다. 반대편에서 버킷 6 이하는 독립이면 (7/20)³ = 4.3%, 완전 상관이면 35%인데 표 2는 9.18%이고, 버킷 11 이하는 독립 21.6%, 완전 상관 60%, 표 2는 29.6%입니다(<code>own_ensemble.png</code>). 해석은 이렇습니다.</p>
+<ul>
+<li>분류기들은 &quot;무엇이 쓰레기인가&quot;에는 어느 정도 합의하고 &quot;무엇이 최상인가&quot;에는 거의 합의하지 않습니다. 그래서 max 앙상블이 최상 버킷을 단일 분류기의 5%가 아니라 약 13–14%로 키웁니다(표 9: HQ 비율 8%, 11%에서 25%).</li>
+<li>표 2는 토큰 비율이라 문서 비율인 산술과 직접 같지 않습니다(긴 문서가 토큰을 더 차지). 방향 판단용 점검입니다.</li>
+</ul>
+<h2>3. 평균 열의 과제 집합이 표마다 다르다</h2>
+<p>인쇄된 &quot;Avg&quot;를 1자리 반올림까지 모든 행에서 재현하는 과제 부분집합을 전수 탐색했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>&quot;Avg&quot;를 재현하는 집합</th>
+<th>10개 평균과의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 5, 6</td>
+<td>10개 전부</td>
+<td>0.0–0.04</td>
+</tr>
+<tr>
+<td>표 9</td>
+<td>MMLU를 뺀 9개</td>
+<td>10개 평균이 0.2–0.45 낮음</td>
+</tr>
+<tr>
+<td>표 10</td>
+<td>Winogrande를 뺀 9개</td>
+<td>10개 평균이 0.3–1.4 낮음. LQ-Synthetic 이득은 9개 +1.50, 10개 +1.35 / HQ-Synthetic 이득은 +0.90 대 +0.78</td>
+</tr>
+<tr>
+<td>표 7(부록 G)</td>
+<td>MMLU와 SIQA를 뺀 8개(부록 G 서술, 표에서는 SIQA 값이 없어 검증 불가)</td>
+<td>해당 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 9의 집합은 유일하고 표 10의 집합도 유일합니다(전수 탐색에서 후보가 하나). 본문 어디에도 집합이 적혀 있지 않으므로 인용할 때는 &quot;표마다 평균 정의가 다르다&quot;고 적어야 합니다. 방향과 순위는 대부분 변하지 않지만 표 9의 순위는 변합니다(§6).</li>
+</ul>
+<h2>4. 1T 토큰 비교(표 5)와 문항 표본 오차</h2>
+<p>HQ 대 DCLM: 평균 +3.06점(10개 평균의 문항 SE 0.57, z 5.4). 과제별로는 이득이 다섯 과제에 몰립니다.</p>
+<table>
+<thead>
+<tr>
+<th>과제</th>
+<th>차이</th>
+<th>SE</th>
+<th>z</th>
+<th>Holm p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CSQA</td>
+<td>+11.7</td>
+<td>2.0</td>
+<td>5.8</td>
+<td>5e-8</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>+5.6</td>
+<td>0.59</td>
+<td>9.5</td>
+<td>3e-20</td>
+</tr>
+<tr>
+<td>ARC-C</td>
+<td>+5.9</td>
+<td>2.1</td>
+<td>2.9</td>
+<td>0.030</td>
+</tr>
+<tr>
+<td>ARC-E</td>
+<td>+4.1</td>
+<td>1.2</td>
+<td>3.4</td>
+<td>0.006</td>
+</tr>
+<tr>
+<td>OBQA</td>
+<td>+1.4</td>
+<td>3.1</td>
+<td>0.4</td>
+<td>1</td>
+</tr>
+<tr>
+<td>HS, W, RACE, PIQA, SIQA</td>
+<td>+0.3, +0.3, −0.1, +0.4, +1.0</td>
+<td>0.6–2.1</td>
+<td>≤ 0.6</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>객관식 지식 과제 다섯 개(MMLU, CSQA, ARC-E, ARC-C, OBQA)가 평균 이득 3.06점 중 2.87점(93.8%)을 차지하고 나머지 다섯 개는 0.19점입니다. 유의한 것은 MMLU, CSQA, ARC-E, ARC-C 네 개입니다(Holm 보정, 문항 SE만).</li>
+<li>이 패턴은 HQ 부분집합의 합성 절반(0.5T)이 Diverse QA(객관식·예/아니오 질문 포함, 프롬프트 1)라는 점과 겹칩니다. 질문-답 형식이 객관식 평가와 맞아서 생기는 이득인지, 지식을 더 잘 담는 것인지는 이 표만으로 가를 수 없습니다. 같은 현상을 WRAP에서도 저자가 인정합니다(<code>../wrap_rephrase/analysis/01_paper_analysis.md</code> 4절). 가르려면 Diverse QA를 뺀 HQ(실제 0.6T만)나 형식이 다른 평가(생성형, 자유 응답)가 필요합니다.</li>
+<li>전체 Nemotron-CC 대 DCLM: 평균 +0.77(SE 0.57, z 1.35), MMLU −0.4(SE 0.6), ARC-C +3.7(z 1.8), CSQA +3.6(z 1.8). &quot;비슷하다&quot;는 주장과 모순되지 않지만, 문항 SE만으로 90% 구간 [−0.2, +1.7]이 ±1점 동등 한계를 넘어서 동등성이 확인된 것은 아닙니다. 논문도 &quot;roughly on par&quot;라고만 씁니다.</li>
+<li>초록의 &quot;+5.6 MMLU&quot;, &quot;+3.1 평균&quot;은 표 5와 일치합니다. &quot;RACE를 뺀 모든 과제에서 DCLM과 FineWeb-Edu를 앞선다&quot;(§3.2)는 부호로는 맞지만, RACE 외 과제 대부분(HS, W, PIQA, SIQA, OBQA)은 문항 SE 안입니다.</li>
+</ul>
+<h2>5. 15T 비교(표 6)</h2>
+<ul>
+<li>평균 +0.54(10개 평균의 SE 0.56, z 0.97)로 문항 SE 안입니다. MMLU +5.0만 분명합니다(SE 0.56, z 9.0). 나머지 9개 중 6개는 Llama 쪽이 높거나 같고(W, RACE, PIQA, SIQA, CSQA, OBQA), HellaSwag +1.5(z 2.7, Holm p 0.07)와 ARC-C +3.1(z 1.5, SE 2.05)은 보정 후 유의하지 않습니다. 초록의 &quot;ARC-C +3.1&quot;과 &quot;평균 +0.5&quot;는 표 6과 일치하지만 문항 SE 안입니다.</li>
+<li><strong>비교의 조건.</strong> (1) Llama 3.1 8B의 수치는 저자가 자체 lm-evaluation-harness 설정으로 잰 값입니다(표 6 캡션). Meta 공식 수치와 다를 수 있고 샷 수와 평가 설정이 본문에 없습니다. (2) 15T 중 7.17T만 이 데이터셋이고 나머지 약 7.83T(코드, 논문, 책 등)의 구성이 Llama 3.1과 다르므로 데이터셋 효과와 혼합 효과를 가를 수 없습니다. (3) &quot;가중 버전&quot;의 가중치(버킷별 샘플링 비율)가 없어서 이 데이터셋을 다시 만들어도 같은 학습을 재현할 수 없습니다. (4) 같은 15T에서 DCLM이나 FineWeb-Edu 기반 대조 모델이 없습니다. (5) 데이터를 오염 제거하지 않았고(§6) MMLU 이득이 가장 큰데, 합성 QA의 질문 분포와 MMLU의 거리는 측정되지 않았습니다.</li>
+</ul>
+<h2>6. 분류기 비교(표 9)</h2>
+<ul>
+<li><strong>앙상블의 우위는 한 과제에 의존합니다.</strong> 표 9의 DCLM과 Ours-nemotron-340B 행은 SIQA가 33.9, 34.3으로 나머지 세 행(45.7–46.2)보다 약 12점 낮고, 3지선다 SIQA의 우연 수준 33.3%에 가깝습니다. 두 행은 모두 DCLM 분류기가 고른 문서로 학습한 모델입니다. 그런데 DCLM 분류기를 포함한 앙상블 행은 45.7로 정상입니다. 이 두 칸의 원인(평가 오류, 학습 붕괴, 분류기 선호 도메인)은 본문에 없습니다.</li>
+<li>SIQA를 뺀 9개 평균(MMLU 포함)으로 순위를 다시 매기면 DCLM 60.88, 앙상블 60.54, Nemotron-340B 60.31, FineWeb-Edu 60.03, Ours-mistral 58.92로 DCLM이 앞섭니다(인쇄된 Avg에서는 앙상블 59.4, FineWeb-Edu 59.0, DCLM 58.4). 앙상블 − DCLM은 인쇄 평균(MMLU 뺀 9개)에서 +1.0, SIQA를 뺀 9개에서 −0.33입니다.</li>
+<li>앙상블 − FineWeb-Edu는 평균 +0.4(10개, z 0.8), MMLU +1.0(z 1.7)로 문항 SE 안입니다. 논문의 주장 &quot;고품질 토큰 비율 9% → 25%에서 정확도는 같거나 약간 좋다&quot;는 정확도가 같다는 쪽만 지지됩니다.</li>
+<li><strong>비교 조건이 같지 않습니다.</strong> HQ 비율 8%/11%/25%의 풀에서 1T 토큰의 73%(730B)를 뽑는다고 가정하면(표 1의 13개 스냅샷 1,804B에 비율을 곱한 추정), FineWeb-Edu 풀 144B는 약 5.1에폭, DCLM 풀 198B는 약 3.7에폭, 앙상블 풀 451B는 약 1.6에폭입니다. 앙상블이 같은 정확도를 더 적은 반복으로 얻는다는 해석은 가능하지만, 분류기 품질과 반복 횟수가 섞여 있어 분리되지 않습니다. 서술이 모호해 가정이 맞는지 확인하지 못했습니다.</li>
+</ul>
+<h2>7. 추출기·필터(표 7)와 합성(표 10)</h2>
+<p><strong>표 7.</strong> 8개 과제 평균의 SE는 0.48, MMLU의 SE는 0.42입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>MMLU 차이(z)</th>
+<th>8개 평균 차이(z)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Justext HQ-unfiltered − Justext unfiltered</td>
+<td>+2.0 (3.4)</td>
+<td>+0.3 (0.4)</td>
+</tr>
+<tr>
+<td>Justext HQ-unfiltered − Justext filtered</td>
+<td>+3.4 (5.7)</td>
+<td>−0.3 (0.4)</td>
+</tr>
+<tr>
+<td>Justext unfiltered − Justext filtered</td>
+<td>+1.4 (2.4)</td>
+<td>−0.6 (0.9)</td>
+</tr>
+<tr>
+<td>Trafilatura filtered − Justext filtered</td>
+<td>+1.3 (2.2)</td>
+<td>−0.3 (0.4)</td>
+</tr>
+<tr>
+<td>Justext unfiltered − Trafilatura filtered</td>
+<td>+0.1 (0.2)</td>
+<td>−0.3 (0.4)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;정확도는 같다&quot;는 8개 평균 기준으로 맞습니다(모든 차이가 0.6 이하, z ≤ 0.9). 그러나 MMLU 한 과제만 보면 수 점이 움직입니다. &quot;고품질에만 필터를 끄면 MMLU +2&quot;는 문항 SE(z 3.4)로는 유의하지만 단일 학습 실행이고 시드 분산이 없어서, 실행 사이 변동이 MMLU 1점 근처라면 설명될 수 있는 크기입니다. 이 폴더에서 시드 변동을 잴 수 없습니다.</li>
+<li>표 7은 4개 실행, 같은 8B 1T 레시피입니다. 고품질 필터 해제가 Justext 전환보다 MMLU에 더 큰 영향을 주는 이유(고품질 토큰 수 증가인지, 필터가 지식 문서를 제거하는 것인지)는 분리되지 않았습니다.</li>
+</ul>
+<p><strong>표 10.</strong></p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>평균 차이(인쇄, 9개)</th>
+<th>10개 평균 차이(SE 0.57)</th>
+<th>과제별</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LQ-Synthetic − LQ-Base</td>
+<td>+1.50</td>
+<td>+1.35 (z 2.4)</td>
+<td>ARC-E +3.6 (z 2.7), CSQA +4.7 (z 2.4), ARC-C +3.4, OBQA +1.8, MMLU −1.1 (z −1.9)</td>
+</tr>
+<tr>
+<td>HQ-Synthetic − HQ-Base</td>
+<td>+0.90</td>
+<td>+0.78 (z 1.4)</td>
+<td>ARC-E +2.5 (z 2.0), OBQA +2.2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>저품질 재작성의 이득(+1.35)은 z 2.4로 약하게 유의하고 ARC-E와 CSQA 두 과제에서 옵니다. MMLU는 오히려 −1.1점이고, 본문도 &quot;일부 과제에서 약간의 정확도 하락&quot;을 인정합니다. 본문의 &quot;1.80%에서 4.75%&quot;는 우리 계산에서 1.8, 3.4, 3.6, 4.7(OBQA, ARC-C, ARC-E, CSQA)로 일치합니다(4.75는 4.7의 비반올림 값으로 보임).</li>
+<li>HQ-Synthetic − HQ-Base의 +0.78은 z 1.4로 문항 SE 안입니다. &quot;합성이 반복의 가치 하락을 상쇄한다&quot;는 서술은 방향만 지지됩니다. 또 HQ-Base는 고품질 문서를 8번 반복한 혼합이고 HQ-Synthetic은 그중 4번을 합성으로 바꾼 것이라, 1T 혼합 안에서 합성 토큰의 가치만 분리한 실험이 아닙니다(합성 토큰은 새 문서 구조와 질문-답 형식을 함께 가져옴).</li>
+</ul>
+<h2>8. 그림 4와 5등급 경계</h2>
+<p>그림 4(부록 C)의 벡터 선에서 버킷 12–19의 평균 정확도를 읽었습니다(<code>analysis/read_fig4.py</code>, <code>analysis/fig4_reads.json</code>, 그림에서 읽은 값, 오차 약 ±0.02): 47.78, 47.76, 47.81, 47.75, 47.81, 47.92, 48.04, 48.76.</p>
+<ul>
+<li>버킷 19는 18보다 0.72점 높습니다. 12–17은 0.17점 폭에 있고 단조가 아닙니다(13, 15에서 내려감). 부록 C는 &quot;버킷 19가 다른 모든 버킷을 크게 앞서고 12–18 사이의 차이는 작다&quot;고 적습니다. 방향은 맞지만 &quot;크게&quot;는 10개 과제 근사 SE로 z 1.2(차이 0.72, SE 0.59) 수준이고 그림의 y축 전체가 1.0점 폭입니다. 13개 과제의 목록과 문항 수가 없어 근사입니다.</li>
+<li><strong>5등급의 아래쪽 경계(0–6, 7–11, 12–17)는 그림에 근거가 없습니다.</strong> 그림은 12–19만 보여 주고, 본문은 20개 버킷을 평가해 5등급으로 묶었다고 하므로 0–11 구간의 값은 인쇄되지 않았습니다. 평가 하나는 50B 토큰 중 34%(17B 토큰)만 해당 버킷에서 오고 나머지 66%는 기본 혼합이라 버킷 효과가 희석되며, 이것이 차이가 작은 한 이유일 수 있습니다. 단일 실행입니다.</li>
+<li>같은 실험이 §2.2에서는 &quot;70% 학습한 8B 모델 + 9개 과제&quot;, 부록 C에서는 &quot;900B 토큰 체크포인트 + 13개 과제&quot;로 적혀 있습니다. 1T 학습이라면 900B는 90%이므로 서술이 하나는 틀렸습니다.</li>
+</ul>
+<h2>9. 반복 횟수와 &quot;긴 학습 지평&quot; 주장</h2>
+<ul>
+<li><strong>1T 실험은 데이터 제약 영역이 아닙니다.</strong> CC 부분이 730B 토큰(표 12의 73%)이므로 DCLM 전체(3.8T)의 0.19에폭, 고유 1.0T 기준 0.73에폭, Nemotron-CC-HQ(1.1T)는 0.66에폭, Nemotron-CC(6.3T)는 0.12에폭입니다. 어느 데이터셋도 반복되지 않습니다. 그러므로 1T 표(표 5)가 보여 주는 것은 &quot;같은 양을 볼 때 품질이 어떤가&quot;이고 4배 더 많은 고유 토큰의 가치는 이 표가 시험하지 않습니다. 논문도 §3.2에서 &quot;we expect it to be superior in data-constrained settings&quot;라고만 씁니다.</li>
+<li><strong>15T 실험의 반복 횟수.</strong> CC 7.17T를 6.3T 전체에서 뽑으면 평균 1.14에폭입니다. 2단계(1.86T)는 고품질만이라는 서술에서 풀(최상 버킷 553B + 고품질 합성 1,537B = 2.09T)을 가정하면 0.89에폭, 1단계(5.31T)는 중·중상·상 실제와 고품질 합성(4.62T)을 가정하면 1.15에폭입니다. 가중치가 공개되지 않아 이 값은 추정이고, 상위 버킷을 더 자주 뽑았다면 실제 반복은 더 큽니다. 같은 7.17T를 DCLM 하나(고유 1.0T)로 채우면 7.17에폭, FineWeb-Edu-2는 6.52에폭, FineWeb-Edu(0.2T)는 35.8에폭입니다(<code>own_epochs.png</code>).</li>
+<li><strong>반복의 가치 식을 대입하면 격차가 생각보다 작습니다.</strong> Muennighoff 외의 식 D_eff = U + U·R*·(1 − e^(−R/R*))(<code>../data_constrained/</code>)에 R*_D = 15.39를 넣으면 DCLM 7.17에폭의 유효 토큰은 6.08T(효율 84.8%), FineWeb-Edu-2는 6.20T(86.5%), FineWeb-Edu는 2.96T(41.3%)입니다. 같은 폴더가 찾은 R*_D의 신뢰 구간 하한 6.0을 쓰면 DCLM 4.85T(67.7%)입니다. 이 식은 반복 토큰이 수십 에폭 안에서 자연 텍스트일 때 적합된 것이라 합성·품질 필터 데이터에는 외삽입니다. 그래도 &quot;DCLM을 7번 반복하면 크게 손해&quot;가 이 식으로는 15–32% 손해 수준이어서, Nemotron-CC의 우위를 정량하려면 같은 15T 대조 학습이 필요합니다.</li>
+</ul>
+<h2>10. 합성 비용 추정</h2>
+<p>논문은 합성의 계산 비용을 어디에도 보고하지 않습니다. 하한 추정입니다(<code>nemotron_checks_results.json</code>의 <code>synthesis_cost_estimate</code>).</p>
+<ul>
+<li>가정: Mistral NeMo 12B(12.2B), 토큰당 2N FLOPs(어텐션·KV 무시, 실제 디코딩은 메모리 병목이라 GPU 시간은 이보다 큼), 입력은 원문 토큰만(프롬프트 머리말 제외), 8B 학습은 6ND.</li>
+<li>입력 2,660B(저품질 403B + 고품질 451.3B × 5종), 출력 1,873B → 약 1.1e23 FLOPs. 8B를 1T 토큰 학습하는 계산(4.8e22)의 2.3배, 15T 학습(7.2e23)의 15%입니다.</li>
+<li>Diverse QA만(HQ 부분집합의 합성 절반): 입력 451B, 출력 500B → 2.3e22 FLOPs, 1T 학습 계산의 48%입니다. 즉 표 5의 HQ 이득(MMLU +5.6)은 학습 계산의 약 1.5배를 쓴 값이라는 하한 수준의 맥락이 필요합니다. 같은 계산을 DCLM으로 더 많은 토큰을 학습하는 데 썼다면 어땠는지는 비교되지 않았습니다.</li>
+<li>버킷 평가 20개 × 50B 토큰 학습은 1T 학습 1회와 같은 규모(6 × 8e9 × 1e12)이고, 1T 학습 실험만 표 5(5개), 7(4개), 9(5개), 10(4개)에서 18회입니다. 실행 1회가 H100 1,024장 × 40시간 ≈ 41k GPU시간입니다(부록 D).</li>
+</ul>
+<h2>11. 한계</h2>
+<ul>
+<li>문항 수는 가정이고 시드 변동은 포함하지 않았습니다. 모든 z는 상한 방향의 근사입니다.</li>
+<li>에폭·풀 크기 산술은 표 12의 혼합 비율과 부록 E의 서술에 의존하는 추정입니다. 분류기 앙상블과 버킷팅은 코드가 없어 재현 확인을 못 했습니다.</li>
+<li>합성 비용은 FLOPs 하한이고 실제 GPU 시간과 다릅니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조(D)와 주장 검증(C)</h1>
+<p>공식 코드는 <code>NVIDIA/NeMo-Curator</code>(Apache-2.0)입니다. <code>repo/</code>에 sparse clone(커밋 <code>267df4196076</code>, 2026-12-23 <code>main</code>)하고 정적으로만 읽었습니다. 실행하지 않았고 LLM API도 부르지 않았습니다. 읽은 범위는 <code>nemo_curator/stages/synthetic/nemotron_cc/</code>(프롬프트, 단계 클래스), <code>tutorials/synthetic/nemotron_cc/</code>(전처리·후처리 파이프라인, 저·고품질 예제), <code>nemo_curator/stages/text/classifiers</code>, <code>text/filters</code>의 파일 목록입니다. 데이터셋과 분류기 가중치는 받지 않았습니다.</p>
+<h2>1. 논문 ↔ 코드(D)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>생성 모델</td>
+<td>Mistral NeMo 12B Instruct, FP8, TensorRT-LLM + NeMo-Skills(§2.3)</td>
+<td>튜토리얼 기본값이 <code>nvidia/nemotron-3-super-120b-a12b</code>, NVIDIA 호스팅 API(<code>integrate.api.nvidia.com</code>)를 부름</td>
+<td>다름. 튜토리얼은 논문의 생성기와 무관한 데모 설정이고, 바꾸면 데이터 분포가 달라짐</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>샘플링</td>
+<td>top-p 0.9, 온도 0.5</td>
+<td><code>GENERATION_CONFIG</code>가 TOP_P 0.9, TEMPERATURE 0.5(저·고품질 파이프라인 모두)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>입력 조각 한도</td>
+<td>각주 11: Wikipedia 512, Distill 2,000, Extract 1,400, Diverse QA·Knowledge List 1,000(프롬프트·채팅 형식 포함)</td>
+<td><code>max_input_tokens</code> 512, 2000, 1400, 1000, 1000. 코드는 프롬프트 머리말 길이를 빼서 조각 한도를 정함</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>출력 한도·후처리</td>
+<td>50토큰 미만 제거, 마크다운·따옴표·접두 문구 제거(§2.3)</td>
+<td>출력 상한 512/1,600/1,400/600/600, 후처리 상한 510/1,598/1,398/598/598. 최소 문서 길이는 Wikipedia 50, Diverse QA 100, Distill 50, Extract 50, Knowledge List 50</td>
+<td>대체로 일치. Diverse QA의 최소 길이가 논문의 50이 아니라 100이고, 출력 상한 초과 응답을 버리는 규칙은 논문에 없음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Diverse QA의 질문 수</td>
+<td>&quot;조각 길이에 비례해 최대 개수를 두고&quot; 섞어서 붙임(§2.3)</td>
+<td>질문-답을 섞은 뒤 <code>random.randint(1, max(1, int(10 × 토큰/150)))</code>개를 남김(조각 15토큰당 최대 1개 꼴로 상한을 두고 하한 1에서 균등 추출)</td>
+<td>일치하나 구체 규칙은 논문에 없음. 프롬프트가 &quot;최대 8개&quot;를 요구하므로 150토큰 이상 조각은 사실상 1–8개 중 균등 추출</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Diverse QA의 구성</td>
+<td>&quot;조각 끝에 붙인다&quot;(§2.3)</td>
+<td>원문 <code>text</code> 뒤에 질문-답을 이어 붙임</td>
+<td>일치. 표 3의 &quot;합성 토큰 499.5B&quot;에 원문 복사분이 들어 있다는 뜻(<code>03</code> §1, §9)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Distill 프롬프트</td>
+<td>부록 H 프롬프트 2</td>
+<td>코드는 &quot;Write the text in plain text without formatting.&quot;이고 &quot;Begin your response with 'Paraphrased Text:'&quot;이 추가됨</td>
+<td>다름. 코드의 후처리가 &quot;Paraphrased Text:&quot; 접두를 요구해서 필요한 문구이고 논문 프롬프트는 이 줄이 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>나머지 프롬프트</td>
+<td>부록 H 프롬프트 1, 3, 4, 5</td>
+<td>문장 단위로 일치(Diverse QA, Knowledge List, Extract Knowledge, Wikipedia). 시스템 프롬프트(&quot;A chat between a curious user ...&quot;)는 논문 부록에 없음</td>
+<td>일치(시스템 프롬프트만 논문에 없음)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>분류기 앙상블·버킷팅</td>
+<td>세 분류기의 0–19 점수 max, 5등급 매핑(§2.2, 표 2)</td>
+<td>확인한 범위에 없음. <code>text/classifiers</code>에는 <code>fineweb_edu.py</code>, <code>quality.py</code>(다른 모델 <code>nvidia/quality-classifier-deberta</code>) 등만 있음</td>
+<td>확인 못 함. 논문은 &quot;reference implementation as part of NeMo Curator&quot;(§1)라고 하나 이 clone의 범위에서는 찾지 못함</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>최소 문서 길이(저품질)</td>
+<td>논문에 없음</td>
+<td>저품질 튜토리얼 5토큰(문서·조각), 고품질 30·10</td>
+<td>논문 밖 설정</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>결정성</td>
+<td>논문은 시드를 말하지 않음</td>
+<td><code>--seed</code> 기본값 None(비결정적 생성)</td>
+<td>같은 데이터를 다시 만들 수 없음</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>합성 입력의 버킷 경계</td>
+<td>저품질 재작성의 원문 403.0B는 표 2의 Low(버킷 0–6) 402B와 같고, 고품질 합성의 원문 451.3B는 High(19) 553B 이하(표 3, 표 2)</td>
+<td>튜토리얼은 저품질 파이프라인에 <code>bucketed_results &lt;= 11</code>, 고품질에 <code>&gt; 11</code>을 씀(<code>BUCKETED_RESULTS_THRESHOLD = 11</code>). 11 이하는 Low + Medium-Low로 약 1,296B(표 2), 11 초과는 약 3,080B</td>
+<td>다름. 튜토리얼 임계값은 논문의 5등급 경계가 아니라 데모 설정. 그대로 쓰면 합성 대상이 논문보다 3–7배 커지고 중품질이 고품질 프롬프트에 들어감</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>D9는 &quot;공식 구현이 논문의 앙상블을 재현하는가&quot;를 이 폴더에서 판정하지 못한 항목입니다. HF의 분류기 두 개(<code>nemocurator-fineweb-mixtral-edu-classifier</code>, <code>nemocurator-fineweb-nemotron-4-edu-classifier</code>)가 공개되었다는 논문 §1의 서술은 모델 카드 존재까지만 확인했습니다(라이선스 필드 <code>other</code>).</li>
+<li>튜토리얼 후처리(예: <code>LineRemover([&quot;Passage:&quot;, ...])</code>)는 논문 서술보다 더 상세합니다. 실제 6.3T 데이터가 이 코드로 만들어졌는지는 확인할 수 없습니다.</li>
+</ul>
+<h2>2. 주장 검증(C)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>위치</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>HQ 부분집합이 DCLM보다 MMLU +5.6, 평균 +3.1</td>
+<td>표 5, 초록</td>
+<td>표와 일치. 평균 z 5.4, MMLU z 9.5. 이득의 94%가 객관식 지식 과제 5개에서 오고 HQ의 합성 절반은 원문에 질문-답을 붙인 것이라 형식 효과와 분리되지 않음(<code>03</code> §4, §1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>전체 6.3T는 DCLM과 비슷하면서 고유 토큰이 4배</td>
+<td>표 4, 5</td>
+<td>산술 일치(4.4배). 정확도는 평균 +0.77(z 1.35), MMLU −0.4로 문항 SE 안. 다만 1T 실험은 어느 데이터셋도 반복하지 않아 고유 토큰의 이점이 시험되지 않음(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>15T 학습이 Llama 3.1 8B보다 우수</td>
+<td>표 6, 초록</td>
+<td>MMLU +5.0은 분명(z 9.0), 평균 +0.54는 z 0.97. 데이터셋 외 혼합(7.8T)·평가 설정·오염 제거가 다르고 같은 15T 대조가 없음(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Justext + 고품질에만 필터 끄기가 고품질 토큰을 늘리면서 정확도를 해치지 않음</td>
+<td>표 1, 7</td>
+<td>토큰 산술 일치(+57.4%는 인쇄 정수로 58.7%). 8과제 평균은 모든 비교에서 변화 없음(</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>앙상블이 HQ 비율을 높이면서 정확도를 유지</td>
+<td>표 8, 9</td>
+<td>겹침 산술 일치(10.15%). 정확도는 앙상블이 FineWeb-Edu와 같음(z 0.8). DCLM과 Nemotron-340B 행의 SIQA 33.9, 34.3이 순위를 좌우하고 SIQA를 빼면 DCLM이 앞섬. HQ 비율과 반복 횟수가 섞임(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>저품질 재작성이 정확도를 개선</td>
+<td>표 10</td>
+<td>평균 +1.35(z 2.4)로 약하게 유의. ARC-E, CSQA에서 오고 MMLU는 −1.1. 단일 실행, 비용 미포함(<code>03</code> §7, §10)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>합성이 고품질 반복 데이터의 가치 하락을 상쇄</td>
+<td>표 10</td>
+<td>평균 +0.78(z 1.4)로 문항 SE 안. 방향만 지지(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>버킷 19가 다른 버킷을 크게 앞서고 12–18 차이는 작음(5등급 근거)</td>
+<td>부록 C, 그림 4</td>
+<td>그림 값으로 +0.72(z 약 1.2), 12–17은 0.17점 폭. 0–11 구간은 그림에 없음. §2.2와 부록 C의 설정(70% 대 900B, 9개 대 13개 과제)이 다름(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>데이터를 오염 제거하지 않았고 영향은 불확실</td>
+<td>§6</td>
+<td>저자가 인정한 한계. MMLU 이득이 가장 큰 결과(+5.6, +5.0)와 합성 QA 때문에 점검이 필요한 위험이나 이 폴더에서 측정할 수 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이후 문헌(읽은 범위)</h2>
+<ul>
+<li>Nemotron-H(arXiv:2504.03624)가 이 데이터셋을 사전학습에 사용했다는 것은 이 저장소의 <code>../nemotron_h/</code> 분석에서 확인했습니다(전체 읽음이 아니라 그 분석을 읽음).</li>
+<li>이 논문이 &quot;FineWeb-Edu와 DCLM은 90%를 버려 장기 학습에 부적합&quot;하다고 본 것에 대한 독립 재현·반박 논문은 읽지 못했습니다. 이 저장소 271번(A Bitter Lesson for Data Filtering)은 reading_list에 있고 아직 분석하지 않았습니다.</li>
+</ul>
+</section></body></html>
