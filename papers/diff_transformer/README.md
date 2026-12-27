@@ -8,7 +8,7 @@ Ye, Dong, Xia, Sun, Zhu, Huang, Wei(ICLR 2025 구두)의 *Differential Transform
 - 파라미터는 같은 크기 Transformer와 층당 6d개(lambda 4d, 정규화 2d)만 다르고 KV 캐시는 같습니다. FlashAttention 호환 분해는 직접 계산과 float64에서 1.3e-15 안으로 같지만 attention 행렬곱이 1.5배(FlashDiff_1) 또는 2배(FlashDiff_2)입니다.
 - 공통 잡음 모형의 닫힌 식: lambda = r이면 잡음 위치의 차분 가중치가 정확히 0이지만, 잡음이 독립이면 1 + lambda^2배로 커집니다. 즉 "잡음 상쇄"는 두 지도의 잡음이 비례할 때만 성립합니다.
 - 논문 3.1절의 "총 파라미터 약 2.8B"는 구성으로 계산하면 비임베딩 3.17B(임베딩 포함 3.48B)입니다. Table 7의 4K 행 감소율은 다시 계산하면 -10.3%, -8.7%(인쇄 -12%, -10%)입니다. Table 8의 0-shot BoolQ는 Diff가 2.8점 낮습니다.
-- 이후 문헌(초록 수준)에서 이득 요인의 분해(DEX), 독립 통제 연구의 부정적 결과, 저자 자신의 DIFF V2(head 정규화 제거, lambda를 sigmoid로, 파라미터 일치 포기)를 정리했습니다.
+- 이후 문헌에서 이득 요인의 관찰 분석(DEX, 인과 개입 없음), 독립 통제 연구의 부정적 결과(1.2B, Diff 시드 1개, 구현이 공식 구성인지 미확인), 저자 자신의 DIFF V2(head 정규화 제거, lambda를 sigmoid로, attention 모듈의 파라미터 일치 포기)를 정리했습니다. DEX, 통제 연구, V2 블로그는 본문을 읽었고 나머지는 초록 수준입니다.
 
 | 경로 | 내용 |
 |---|---|
