@@ -1,0 +1,921 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DirMoE 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>DirMoE: Dirichlet-routed Mixture of Experts (arXiv:2602.09001) 분석 리포트</h1>
+<p class="meta">Vahidi, Asadollahzadeh 외 · ICLR 2026 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v1(2026-02-09) · 논문 라이선스 CC BY 4.0 · 공식 코드 없음 · 닫힌 식과 정확한 구적(몬테카를로 없음), 표 재계산, 그림에서 읽은 값(학습·추론·다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>수학은 맞습니다.</strong> 보조정리 1(E[H] = (λS2/B + 1)/(λB + 1))과 식 11-12, 16을 정확한 Gauss-Jacobi 구적으로 검산해 오차 2.3e-15 안에서 일치했고 정리 1의 도함수 부호와 극한도 sympy로 확인했습니다. 단 정리 1은 Dirichlet 표본 θ의 희소성이고 라우팅 출력 r = normalize(z̃⊙θ)의 희소성이 아닙니다. 식 15는 대칭 기저에서만 성립해 DirMoE의 두 수준 기저에서는 Simpson 지수에 하한 0.811이 있고 식 15로 h = 0.5를 목표하면 실제는 0.826입니다.</li>
+<li><strong>k=1에서는 Dirichlet 가중이 출력에 들어가지 않습니다.</strong> z̃가 한 전문가에 이진이면 r이 one-hot입니다. 선택 경로의 그래디언트는 −θ_j/θ_a(평균 1.6%)로 작아 Switch의 top-1(출력에 게이트 확률을 곱함)과 다릅니다. 실제 평균 활성 전문가는 약 1.08(그림 7a)이라 같은 활성 FLOPs 비교로 입증되지 않았습니다.</li>
+<li><strong>표 4의 설정 수치가 서로 맞지 않습니다.</strong> m이 0.85와 0.9로 갈리고 α_hi = r·α_lo는 0.198(또는 0.315)인데 표는 1.99이며, λ^(q) = 20은 식 16에서 22.9입니다. 표 1은 반복 시간 +1.34%라 &quot;1% 미만&quot;과 어긋납니다.</li>
+<li><strong>표 2의 기준선 다섯 행은 ReMoE 논문 표 2의 복사이고, Switch† 행도 ReMoE dMoE 행과 3칸이 같습니다.</strong> DirMoE 행은 표준 평가셋 크기에서 ARC-c, ARC-e, BoolQ, PIQA 네 칸이 불가능한 값이라 같은 평가가 아닐 수 있습니다. 평균 +1.1(ReMoE), +1.7%p(Switch)는 문항 SE 0.48 기준 z 2.3, 3.5이나 시드 1개이고 BoolQ가 이득의 32%이며 모든 행이 BoolQ 다수 클래스(62.2%) 아래입니다.</li>
+<li><strong>부하 균형 지표가 없습니다.</strong> 그림 5의 래스터에서 읽은 영역 동일 가중 전문가 부하는 최대/평균 1.16–1.37(Vanilla MoE 1.01)이고 층 5에서 (영역, 전문가) 56칸 중 23칸이 0입니다. 그림 8은 재구성 손실이 없으면 학습이 불안정해짐을 보입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 실험은 이 맥에서 재현하지 않았습니다.</strong> 표 2는 185M 모델을 Pile 30B 토큰으로 학습해야 하고 GPU가 필요합니다.</li>
+<li><strong>한 것:</strong> 식 검산(정확한 구적, 기호 미분, 유한차분), 표 2·1 재계산, ReMoE 표와의 대조, 입도 점검, 그림 5의 막대 읽기(CPU 1초 안팎, 메모리 12 MB).</li>
+<li><strong>공식 코드가 없습니다.</strong> 그래서 코드 대조는 없고 주장 검증입니다.</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig1.png" alt="DirMoE 라우터 도식" /></p>
+<p class="cap">논문 그림 1 (DirMoE 라우터 도식). 출처 Vahidi 외, arXiv:2602.09001, CC BY 4.0.</p>
+<p><img src="figures/paper_fig5.png" alt="영역별 전문가 사용" /></p>
+<p class="cap">논문 그림 5 (영역별 전문가 사용 비율: (a) DirMoE, (b) Vanilla MoE. 이미지 안 제목은 "DirVAE"). 출처 Vahidi 외, arXiv:2602.09001, CC BY 4.0.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_simpson.png" alt="Simpson 지수와 칼리브레이터" /></p>
+<p class="cap">E[Simpson 지수]의 하한은 기저가 정합니다(왼쪽, 정확한 식). 오른쪽은 식 16의 λ(m).</p>
+<p><img src="figures/own_table2.png" alt="표 2 차이" /></p>
+<p class="cap">표 2의 차이와 문항 표본 오차(짝짓지 않음, 표준 평가셋 크기 가정, 시드 분산 제외).</p>
+<p><img src="figures/own_balance.png" alt="전문가 부하" /></p>
+<p class="cap">그림 5의 래스터에서 읽은 전문가 부하(영역 7개 동일 가중, 읽기 오차 약 ±0.01).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: DirMoE: Dirichlet-routed Mixture of Experts (arXiv:2602.09001)</h1>
+<p>분석 판은 arXiv v1(2026-02-09, abs 페이지에 v1만 표시)입니다. ICLR 2026 포스터이고 저자는 Vahidi, Asadollahzadeh 외 7명(Wellcome Sanger Institute, 멜버른 대학, 홍콩이공대)입니다. 라이선스는 CC BY 4.0입니다. 식·표·그림 번호는 모두 이 판의 번호입니다. 학회 판 PDF(OpenReview)는 받지 못해 arXiv 판과의 차이는 확인하지 못했습니다(<code>README</code>의 학회 표기).</p>
+<h2>1. 문제</h2>
+<p>MoE 층의 표준 라우터는 Top-k와 softmax입니다. 저자들은 이것이 두 결정, 곧 (i) 어느 전문가가 참여하는가와 (ii) 참여한 전문가가 얼마씩 기여하는가를 하나의 softmax에 얽는다고 봅니다(초록, §1). 그 결과로 (a) 이산 선택 단계에 그래디언트가 없고 (b) 희소성을 위해 온도·보조 손실·straight-through 같은 보조 장치가 필요하며 (c) 부하 균형과 혼합 보정이 한 온도에 묶인다고 주장합니다(§1). 비교 대상으로 BASE(할당), Soft-MoE, ReMoE(ReLU 라우팅), Lory를 듭니다(§1, §2).</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>분해</td>
+<td>스파이크(전문가별 베르누이 선택 z)와 슬랩(단체 위 Dirichlet θ)의 곱 사전분포</td>
+<td>§3.1, 식 1–2</td>
+</tr>
+<tr>
+<td>선택</td>
+<td>Gumbel-sigmoid 완화: z̃_i = σ((ℓ_i + g_i)/τ_z), g_i ~ Logistic(0,1)</td>
+<td>식 3</td>
+</tr>
+<tr>
+<td>사후분포</td>
+<td>q(θ</td>
+<td>x, z̃) = Dir(α^(q)), α_i^(q) = λ^(q)(z̃_i α_hi,i(x) + (1 − z̃_i) α_lo,i(x))</td>
+</tr>
+<tr>
+<td>사전분포</td>
+<td>p(θ</td>
+<td>z̃) = Dir(α^(p)), α_i^(p) = λ^(p)(z̃_i α_hi + (1 − z̃_i) α_lo)</td>
+</tr>
+<tr>
+<td>라우터 출력</td>
+<td>r(x) = normalize(z̃ ⊙ θ), θ ~ Dir(α^(q)) (암시적 재매개변수화)</td>
+<td>식 6</td>
+</tr>
+<tr>
+<td>MoE 출력</td>
+<td>y = Σ r_i E_i(x)</td>
+<td>식 7</td>
+</tr>
+<tr>
+<td>목적</td>
+<td>L_total = L_LM + L_DirMoE. L_DirMoE = 재구성(디코더 g_ψ: 단체 → R^d가 x를 복원) + β_θ·KL(Dir(α^(q)) ‖ Dir(α^(p)(z̃_sg))) + R_sparsity</td>
+<td>식 8–9, 부록 A.2</td>
+</tr>
+<tr>
+<td>희소 정규화</td>
+<td>R_sparsity = λ_sparsity (Σ z̃_i − k)². 스파이크 KL의 2차 근사에서 나온 대리항</td>
+<td>식 10, 부록 A.1</td>
+</tr>
+<tr>
+<td>희소성 조절</td>
+<td>활성 집합 질량 T ~ Beta(kλα_hi, (E−k)λα_lo), 평균 m. r = α_hi/α_lo = m/(1−m)·(E−k)/k</td>
+<td>식 11–12</td>
+</tr>
+<tr>
+<td>스케줄</td>
+<td>τ_z: 2.0 → 0.3, α_lo와 λ^(p)를 지수 감쇠</td>
+<td>식 13–14, 표 4</td>
+</tr>
+<tr>
+<td>희소성 지수</td>
+<td>Simpson 지수 H(p) = Σ p_i². E[H] = (λS2/B + 1)/(λB + 1)(보조정리 1), λ에 대해 엄격 감소(정리 1)</td>
+<td>§3.2, §5.3</td>
+</tr>
+<tr>
+<td>보정 두 가지</td>
+<td>대칭 기저: λ = (1−h)/(hE−1)(식 15). 두 그룹: λ = (m(1−m)/v_tar − 1)/(sα_hi + (E−s)α_lo)(식 16, 19)</td>
+<td>§5.4, 부록 A.5</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 구성은 Fig. 1에 있고, 그림에는 본문에 없는 <strong>인코더</strong>(x → 은닉 → α_hi, α_lo 머리)가 그려져 있습니다. 알고리즘 1은 머리 세 개(ℓ, α̂_hi, α̂_lo)만 적습니다.</p>
+<h2>3. 실험</h2>
+<ul>
+<li><strong>설정(§6, 부록 C):</strong> LLaMA 백본 185M(12층, RMSNorm, SwiGLU, RoPE, GQA 4그룹), 전문가 E=8, 활성 k=1, 기존 Top-k 라우터를 DirMoE로 교체하고 &quot;같은 전문가 수와 전문가별 차원&quot;을 유지합니다. The Pile 약 30B 토큰(60k 스텝), Megatron-LM, H100 4–8장, 시드 1234(표 3). 절제는 10k 스텝.</li>
+<li><strong>표 1(§7.1):</strong> 학습 효율, LLaMA-185M, E=8, k=1. Vanilla MoE(Switch) 반복 431.5 ms·138.2 TFLOP/s/GPU, DirMoE 437.3 ms·137.2. 서술은 &quot;추가 병목 1% 미만&quot;입니다.</li>
+<li><strong>그림 4(§7.1):</strong> k=1,2,3과 E=8–48에서 학습 손실·희소성 곡선.</li>
+<li><strong>표 2(§7.2):</strong> 제로샷 정확도 7개(ARC-c, ARC-e, BoolQ, HellaSwag, LAMBADA, PIQA, RACE). 기준선 Hash, Lory, SparseMixer-v2, EC, Switch MoE†(†는 저자 재현), ReMoE. DirMoE 평균 41.13, ReMoE 40.03, Switch 39.47.</li>
+<li><strong>그림 5(§7.3):</strong> 층 0, 5, 11에서 영역 7개(Arxiv, Books, C4, OpenWeb, Reddit, Stack, Wiki)별 전문가 사용 비율. DirMoE는 영역 편중이 크고 Vanilla MoE는 거의 균등합니다. &quot;명시적 부하 균형 손실 없이도&quot; 쓴다고 하며 부하 균형 지표(최대/평균, 변동계수, 토큰 드롭률)는 보고하지 않습니다.</li>
+<li><strong>부록 B:</strong> λ_sparsity 절제(그림 6), 활성 전문가 수와 그래디언트 노름(그림 7), 재구성 손실 절제(그림 8), k·E 확장(그림 9).</li>
+</ul>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>선택과 기여를 분리한 완전 미분 가능 라우터</td>
+<td>초록, §4.2, 식 3–7</td>
+</tr>
+<tr>
+<td>기대 활성 전문가 수를 직접 조절</td>
+<td>식 10, 그림 2, 그림 6</td>
+</tr>
+<tr>
+<td>m과 λ로 활성 집합의 질량·분산을 보정</td>
+<td>식 11–12, 15–16, 정리 1</td>
+</tr>
+<tr>
+<td>Switch 대비 처리량 손실 1% 미만</td>
+<td>표 1, §7.1</td>
+</tr>
+<tr>
+<td>제로샷 평균 41.13으로 기준선보다 높음</td>
+<td>표 2, §7.2</td>
+</tr>
+<tr>
+<td>전문가 특화가 Vanilla MoE보다 좋음</td>
+<td>그림 5, §7.3</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문 자체의 서술과 우리가 본 것)</h2>
+<ul>
+<li>논문이 적은 것: 부하 비대칭이 &quot;modest&quot;하다고만 하며(§7.3), 토큰 드롭이 있으면 훈련 잡음·죽은 전문가가 생길 수 있어 dropless 커널을 썼다고 합니다(부록 C.1). 향후 과제로 강건성·해석성을 듭니다(§8).</li>
+<li>우리가 본 것: 규모는 185M 활성, E=8, k=1 한 설정이고 시드는 하나이며 부하 균형 지표가 없습니다. 기준선 여섯 중 다섯은 ReMoE 논문 표 2의 값과 같고 학습 설정이 같은지 적혀 있지 않습니다(<code>03</code> §5). 식과 표에 서로 맞지 않는 곳이 있습니다(<code>04</code> D1–D9).</li>
+</ul>
+<h2>6. 판본과 학회</h2>
+<ul>
+<li>arXiv v1만 있습니다. ICLR 2026 포스터이며 공식 목록의 제목은 &quot;DirMoE: Dirichlet-Routed Mixture of Experts&quot;(대문자 R)입니다.</li>
+<li>공식 코드는 찾지 못했습니다. 논문 본문에 저장소 주소가 없고 GitHub 저장소 검색(<code>DirMoE</code>)에도 결과가 없습니다(2026-12-27). 그래서 04는 코드 대조가 아니라 주장 검증입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료 (DirMoE)</h1>
+<p>선행 연구 서술은 DirMoE 본문(§1, §2)과 참고문헌에서 읽은 것이고, ReMoE(arXiv:2412.14711)는 PDF를 받아 표 2와 부록 표를 대조했습니다(2026-12-27). 이후 문헌(DirMoE를 인용한 연구)은 찾아보지 못했습니다. 이 저장소의 분석은 README 인용 카드로 확인했습니다.</p>
+<h2>1. 이 저장소에 MoE 원전 분석이 없다는 사실</h2>
+<p><code>ls</code>로 확인한 결과(2026-12-27) 이 저장소에는 Switch Transformer, GShard, GLaM, Mixtral, DeepSeekMoE, ST-MoE, Expert Choice, ReMoE, Soft-MoE 폴더가 <strong>없습니다</strong>. 따라서 이 문서의 라우터 계보는 DirMoE 본문과 ReMoE 논문에서 읽은 것이고 이 저장소의 근거가 아닙니다. 가장 가까운 비교는 같은 묶음의 <code>jamba/</code>(격층 MoE, 16 전문가 top-2, HF 라우터 대조)이고, 이 저장소 안에서 라우터를 정적으로 읽은 유일한 분석입니다. <code>mixture_of_transformers/</code>(198)는 전문가 라우팅이 아니라 모달리티별 고정 분리라서 라우터가 없는 쪽의 대조입니다. 이 사실은 리뷰 원고의 MoE 절을 쓸 때 원전(Switch, GShard, Mixtral, DeepSeekMoE) 분석이 먼저 필요하다는 뜻입니다.</p>
+<h2>2. 계보</h2>
+<pre><code>GShard(2006.16668)·Switch(JMLR 2022): Top-k + softmax + 보조 균형 손실 + 용량 한도
+   ├ Hash(2106.04426): 고정 해시 라우팅, 학습 없음
+   ├ BASE(2103.16716)·Expert Choice(NeurIPS 2022): 할당 문제 / 전문가가 토큰을 고름 → 균형 보장
+   ├ SparseMixer(2310.00811): Top-k의 그래디언트 추정 개선
+   ├ Soft-MoE(ICLR 2024)·Lory(2405.03133): 완전 미분 가능, 소프트 병합·세그먼트 라우팅
+   ├ ReMoE(ICLR 2025, 2412.14711): ReLU 게이트 + 적응형 L1 → 완전 미분 가능, 희소성 제어
+   ├ 보조 손실 없는 균형(2408.15664), RMoE(ICLR 2025, 층 간 GRU 라우터)
+   └ DynMoE, DA-MoE: 토큰별 k 가변
+DirMoE(이 논문): 스파이크-슬랩(베르누이 선택 + Dirichlet 기여) + Gumbel-sigmoid + 암시적 재매개변수화 + VAE형 목적
+</code></pre>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>DirMoE의 사용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스파이크와 슬랩 사전분포</td>
+<td>Mitchell &amp; Beauchamp 1988, Ishwaran &amp; Rao 2005</td>
+<td>선택과 기여의 분해(식 1)</td>
+</tr>
+<tr>
+<td>Gumbel-sigmoid(Binary Concrete)</td>
+<td>Maddison 외 2017, Jang 외 2017</td>
+<td>선택 완화(식 3)</td>
+</tr>
+<tr>
+<td>암시적 재매개변수화</td>
+<td>Figurnov 외 2018</td>
+<td>Dirichlet 표본의 그래디언트</td>
+</tr>
+<tr>
+<td>β-VAE, 변분 정보 병목</td>
+<td>Higgins 외 2017, Alemi 외 2017</td>
+<td>가중 목적 식 8</td>
+</tr>
+<tr>
+<td>Dirichlet의 부분합은 Beta</td>
+<td>표준 성질(합 성질)</td>
+<td>식 11, 부록 A.5. 우리 구적으로 확인(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>Dirichlet 2차 적률</td>
+<td>표준 성질</td>
+<td>보조정리 1. 우리 구적으로 확인(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>Simpson 지수</td>
+<td>생태학 집중도 지표</td>
+<td>희소성 지표 H(p)</td>
+</tr>
+<tr>
+<td>Top-1 Switch 라우터</td>
+<td>Fedus 외 2022</td>
+<td>기준선 &quot;Vanilla MoE (Switch)&quot;</td>
+</tr>
+<tr>
+<td>학습 설정(The Pile 30B, LLaMA 182M 계열, 60k 스텝, 배치 512×1024 토큰)</td>
+<td>ReMoE(Wang 외 2025)</td>
+<td>표 2의 기준선 값을 ReMoE 표 2에서 가져온 것으로 보임(<code>03</code> §5)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 가장 가까운 대안: ReMoE</h2>
+<p>ReMoE는 DirMoE와 같은 구조적 문제(Top-k의 비미분성과 희소성 제어)를 푸는 직접 경쟁자이고 DirMoE 표 2의 기준 점수 출처입니다.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>ReMoE</th>
+<th>DirMoE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>게이트</td>
+<td>ReLU(logit)로 스스로 희소, 가변 k</td>
+<td>Gumbel-sigmoid 선택 × Dirichlet 기여를 정규화한 r</td>
+</tr>
+<tr>
+<td>희소성 제어</td>
+<td>적응형 L1 정규화(λ 자동 조절), 3단계 학습</td>
+<td>(Σz̃ − k)² 이차 대리항, 스케줄 τ_z·α_lo·λ^(p)</td>
+</tr>
+<tr>
+<td>부하 균형</td>
+<td>적응형 L1 + 균형 손실 절제(표 11) 보고</td>
+<td>명시 손실 없음, 지표 없음</td>
+</tr>
+<tr>
+<td>확장 실험</td>
+<td>N=182M, 469M, 978M, E=4–128, G=1–64, 120B 토큰(표 5, 8–10)</td>
+<td>185M, E=8–48(손실 곡선만), k=1–3</td>
+</tr>
+<tr>
+<td>시드</td>
+<td>하나로 보임(시드 언급 없음, 확인 못함)</td>
+<td>하나(1234)</td>
+</tr>
+<tr>
+<td>학습 설정</td>
+<td>LR 5e-4, β2 0.999</td>
+<td>LR 1e-4, β2 0.995(표 3)</td>
+</tr>
+<tr>
+<td>코드</td>
+<td><code>thu-ml/ReMoE</code>(별 125, 마지막 push 2024-12-20, 라이선스 NOASSERTION)</td>
+<td>찾지 못함</td>
+</tr>
+</tbody>
+</table>
+<p>DirMoE는 ReMoE의 182M 소형 구성을 그대로 쓰되(층 12, GQA 4그룹, Pile 30B 토큰) 학습률과 Adam 계수가 다릅니다. 같은 모델의 기준선을 다른 학습 레시피로 다시 돌린 것이 아니라 표 값을 옮긴 점이 비교의 약점입니다.</p>
+<h2>5. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>jamba/</code></td>
+<td>격층 MoE(16 전문가 top-2, 총 52B 활성 12B). HF 구현의 라우터는 전체 softmax 뒤 top-2를 <strong>재정규화하지 않아</strong> 선택 가중치 합이 1보다 작습니다(<code>jamba/analysis/04</code> D5). DirMoE는 반대로 r = normalize(z̃ ⊙ θ)로 합 1이고, k=1에서 z̃가 한 전문가에 이진이면 r이 one-hot이 됩니다(<code>03</code> §3). 같은 &quot;top-k 라우터&quot;라도 출력 크기를 정하는 방식이 갈립니다</td>
+</tr>
+<tr>
+<td><code>mixture_of_transformers/</code> (198)</td>
+<td>모달리티별 파라미터 분리(라우터 없음, 모달리티 라벨로 결정). 학습된 라우팅 MoE와 &quot;고정 분리&quot;의 양 끝. 두 논문 모두 &quot;같은 활성 FLOPs의 비교인가&quot;가 핵심 점검이고, 이 논문은 활성 전문가 수가 1.08(그림 7a)이라 FLOPs 동일이 입증되지 않습니다</td>
+</tr>
+<tr>
+<td><code>gqa/</code>, <code>roformer/</code></td>
+<td>백본(GQA 4그룹, RoPE)의 출처</td>
+</tr>
+<tr>
+<td><code>quantifying_variance/</code>, <code>eval_error_bars/</code></td>
+<td>시드 분산·표본 오차 참고. 7B 시드 표준편차 0.21–2.15%p(<code>quantifying_variance</code> C1)가 이 논문의 칸별 차이(0.2–3.7%p)와 같은 크기입니다(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td><code>chameleon/</code></td>
+<td>MoT의 설정. 여기서는 직접 관련 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>arXiv:2602.09001 v1</td>
+<td>논문</td>
+<td>CC BY 4.0</td>
+<td>받음(<code>paper/</code>, 2.3 MB)</td>
+</tr>
+<tr>
+<td>ICLR 2026 공식 목록</td>
+<td>Accept (Poster), id 10008755, OpenReview <code>a15cDnzr6r</code></td>
+<td>-</td>
+<td>2026-12-27 확인, JSON 삭제</td>
+</tr>
+<tr>
+<td>arXiv:2412.14711</td>
+<td>ReMoE 논문. 표 2, 부록 표 8·11 대조용</td>
+<td>CC BY 4.0</td>
+<td><code>.scratch/</code>에만 둠</td>
+</tr>
+<tr>
+<td><code>thu-ml/ReMoE</code></td>
+<td>ReMoE 코드(Megatron-LM)</td>
+<td>NOASSERTION</td>
+<td>열지 않음, 메타데이터만</td>
+</tr>
+<tr>
+<td>DirMoE 코드</td>
+<td>없음</td>
+<td>-</td>
+<td>논문에 주소 없음, GitHub 검색 결과 0건</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 식 유도 검산과 표 재계산 (DirMoE)</h1>
+<p>모든 검산은 <code>analysis/dirmoe_checks.py</code>(numpy, scipy, sympy, CPU, 1초 안팎, 메모리 12 MB)가 하고 결과는 <code>dirmoe_checks_results.json</code>에 있습니다. <strong>기댓값은 표본 평균(몬테카를로)이 아니라 닫힌 식과 정확한 구적으로 확인했습니다.</strong> Dirichlet 기댓값은 stick-breaking 변수(독립 Beta)에 Gauss-Jacobi 구적을 겹쳐 계산하며, 피적분 함수가 각 변수에 대해 2차 이하 다항식이면 노드 3개로 <strong>정확</strong>합니다(E=8도 3^7개 노드). 학습, 모델 추론, 가중치·데이터 다운로드, 설치는 하지 않았습니다. 그림에서 읽은 값(그림 5, 6c, 7a)은 눈금 오차가 있는 추정입니다.</p>
+<h2>1. 보조정리 1: E[H(p)] = (λS2/B + 1)/(λB + 1)</h2>
+<p>유도(부록 A.3과 같음): Dir(α)에서 E[p_i²] = α_i(α_i+1)/(α0(α0+1)). α = λβ, α0 = λB로 두면 Σ_i E[p_i²] = (λ²S2 + λB)/(λB(λB+1)) = (λS2/B + 1)/(λB + 1). <strong>일치.</strong></p>
+<ul>
+<li>구적 대조: E=3의 β 세 가지 × λ 세 가지와 E=8의 두 수준 기저(m = 0.7, 0.8, 0.9, α_lo = 0.005) × λ(0.5, 20) 모두에서 구적값과 식의 차이 최대 <strong>2.3e-15</strong>(<code>V1_max_absdiff</code>). 식은 맞습니다.</li>
+<li>따름정리 1(대칭 기저): β ≡ 1이면 E[H] = (λ+1)/(λE+1). 풀면 λ = (1−h)/(hE−1)이고 <code>V3</code>에서 일반 역함수와 일치(h = 0.2, 0.5, 0.9).</li>
+</ul>
+<h2>2. 정리 1: 엄격 감소와 극한</h2>
+<ul>
+<li>f(λ) = (aλ+1)/(bλ+1), a = S2/B, b = B. 기호 미분 결과 f' = (a−b)/(bλ+1)²(sympy, 논문의 부록 A.4와 <strong>일치</strong>). a−b = (S2−B²)/B이고 B² = S2 + 2Σ_{i&lt;j}β_iβ_j &gt; S2(E≥2, β&gt;0)라 f' &lt; 0. 로그 격자 1e-6–1e6의 400점에서 단조 감소, β를 무작위 2,000번(시드 고정, 불평등 확인용)으로 뽑아 B² &gt; S2 위반 0건.</li>
+<li>극한: f(0+) = 1, f(∞) = S2/B² = Σ m_i². DirMoE 형 기저(m=0.85, k=1, E=8)에서 λ = 1e-9일 때 0.99999999994, 1e9일 때 0.72573이고 Σ m_i² = 0.72573과 일치.</li>
+<li>경계: E=1이면 B² = S2라 a = b로 f가 상수입니다(정리의 E≥2 조건이 필요한 이유).</li>
+<li><strong>정리의 의미를 좁혀야 합니다.</strong> 정리 1은 Dirichlet 표본 <strong>θ</strong>의 Simpson 지수입니다. 라우터 출력은 r = normalize(z̃ ⊙ θ)이고(식 6) 이것은 θ와 다릅니다. z̃가 한 전문가(k=1)에 이진이면 r은 one-hot이라 H(r) = 1이 되어 λ와 무관해집니다(§3). 그래서 정리 1은 &quot;λ가 θ의 집중도를 단조로 바꾼다&quot;만 보장하고 &quot;라우팅 r의 희소성을 보정한다&quot;는 보장하지 않습니다.</li>
+</ul>
+<h2>3. 칼리브레이터와 표 4의 정합성</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 12 ↔ 식 11</td>
+<td>m = 0.7, 0.8, 0.85, 0.9에서 r = 16.33, 28, 39.67, 63이고 m으로 되돌려 정확히 일치</td>
+</tr>
+<tr>
+<td>식 16(= 식 19)</td>
+<td>식으로 구한 λ를 넣은 Dirichlet의 Var(T)를 구적으로 계산하면 v_tar = 0.01과 <strong>정확히 일치</strong>(m = 0.7–0.9 네 점, 오차 1e-14)</td>
+</tr>
+<tr>
+<td>닫힌 식(우리 유도)</td>
+<td>r이 식 12이면 sα_hi + (E−s)α_lo = α_lo(E−k)/(1−m)이므로 <strong>λ = (m(1−m)/v_tar − 1)(1−m)/((E−k)α_lo)</strong>. 식 16과 같은 값(m = 0.7, 0.8, 0.85, 0.9에서 171.4, 85.7, 50.4, 22.9). 그림 3의 &quot;m이 작아지면 λ가 커진다&quot;가 이 식에서 바로 나옴</td>
+</tr>
+<tr>
+<td>식 15(대칭 기저)</td>
+<td>일반 역함수 λ = (1−h)/(hB − S2/B)에서 β ≡ 1일 때와 일치. <strong>두 수준 기저에는 쓸 수 없음</strong></td>
+</tr>
+<tr>
+<td>식 15의 오용</td>
+<td>DirMoE 기저(m = 0.9, k=1, E=8)에 식 15로 h = 0.5를 목표하면 λ = 0.1667이 나오지만 실제 E[H] = <strong>0.826</strong>(구적 0.8263). 이 기저의 하한이 Σm² = 0.8114라 h = 0.5는 어떤 λ로도 불가능(일반 역함수가 음수 −0.023)</td>
+</tr>
+</tbody>
+</table>
+<p>그림 <code>own_simpson.png</code>의 왼쪽이 이 하한을 보여 줍니다. 논문 §5.4(A)는 식 15를 &quot;대칭 기저에서 초기 탐색용&quot;이라고 한정하므로 틀린 서술은 아니지만, §5.3의 &quot;λ는 보정된 희소성 손잡이&quot;라는 문장은 <strong>기저가 대칭일 때만</strong> 임의의 h를 만들 수 있다는 단서가 필요합니다.</p>
+<h3>표 4의 숫자 정합성</h3>
+<table>
+<thead>
+<tr>
+<th>줄</th>
+<th>값</th>
+<th>우리 계산</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비 r</td>
+<td>&quot;r ≈ 39.7 (E=8, k=1, m=0.85)&quot;</td>
+<td>식 12에서 m = 0.85면 39.67로 맞음. 그런데 같은 표의 &quot;사전 평균 질량 m = 0.9&quot;에서는 r = <strong>63</strong>. 같은 표 안에서 m이 0.85와 0.9로 갈림</td>
+</tr>
+<tr>
+<td>α_hi</td>
+<td>&quot;α_hi = r·α_lo ≈ 1.99&quot; (α_lo = 0.005)</td>
+<td>39.67 × 0.005 = <strong>0.198</strong>, 63 × 0.005 = 0.315. 표의 1.99는 α_lo가 0.0502일 때의 값(10배)</td>
+</tr>
+<tr>
+<td>λ^(q)</td>
+<td>&quot;λ^(q) = 20 (식 16)&quot;</td>
+<td>m = 0.9, v_tar = 0.01(본문 §5.4), α_lo = 0.005이면 22.9. 20이 되려면 v_tar = 0.01125. 표의 α_hi = 1.99를 넣으면 3.95</td>
+</tr>
+<tr>
+<td>사전 비활성 농도</td>
+<td>λ^(p) 0.5 → 0.3, α_lo = 0.005</td>
+<td>사전의 비활성 좌표 농도 0.0025 → 0.0015. 이 크기에서는 KL(식 18)의 lgamma·digamma가 매우 가파르고(그래서 α_floor가 필요하다고 §4.4가 적음) fp32 감마 표본은 거의 0</td>
+</tr>
+</tbody>
+</table>
+<p>어느 값이 오기인지는 코드 없이 확정할 수 없습니다. 가장 자연스러운 해석은 α_lo = 0.005, m = 0.9(또는 0.85)이고 α_hi가 10배 틀린 것이지만 추정입니다(<code>04</code> D1–D3).</p>
+<h2>4. 라우터 대수 (식 3–6)</h2>
+<table>
+<thead>
+<tr>
+<th>성질</th>
+<th>유도·확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>k=1에서 z̃가 이진이면 θ는 출력에 들어가지 않는다</strong></td>
+<td>r_i = z̃_iθ_i/Σ_j z̃_jθ_j. z̃ = e_a이면 r = e_a(정규화 때문). θ = (0.9, 0.02, ...)로 확인: r = (1, 0, ..., 0). Dirichlet &quot;기여&quot; 가중은 이진 극한의 단일 전문가에서 항등원 1이 됩니다. 효과는 z̃가 연속인 동안(τ_z ≥ 0.3, 그림 7a의 평균 활성 1.08)에만 있음</td>
+</tr>
+<tr>
+<td>선택 그래디언트의 크기</td>
+<td>z̃ = e_a일 때 ∂r_a/∂z̃_j = −θ_j/θ_a(유한차분과 최대 오차 7e-10으로 일치). 평균 θ에서 비활성/활성 비는 ((1−m)/(E−k))/m = <strong>0.0159</strong>. Switch의 top-1은 출력에 게이트 확률 p_a를 곱하므로 라우터 그래디언트가 O(1)인 반면 DirMoE는 이 경로의 그래디언트가 평균 1.6%로 작습니다. 선택 학습의 대부분은 재구성·KL·희소 손실에서 오는 셈입니다(그림 8a에서 재구성 손실을 빼면 학습이 불안정해지는 것과 부합하는 해석이나 인과는 보이지 않음, 추정)</td>
+</tr>
+<tr>
+<td>E[z̃_i] ≠ σ(ℓ_i)</td>
+<td>부록 A.1은 p_i = σ(ℓ_i)를 Σz̃의 기댓값으로 씁니다. 구적(logistic 잡음의 분위수 적분 20만 점)으로 τ_z = 2에서 ℓ = −3.9이면 E[z̃] = 0.154, σ(ℓ) = 0.0198. 표 4의 초기 편향 ℓ = τ_0·logit(k/E) = −3.89에서 8개 합은 E[Σz̃] = <strong>1.24</strong>인데 Σσ(ℓ) = 0.16. τ = 0.3이면 0.0228 대 0.0198로 거의 같음. 곧 A.1의 대응은 낮은 온도에서만 근사입니다</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 부록 A.1: 희소 정규화와 스파이크 KL</h2>
+<ul>
+<li>베르누이 KL의 2차 근사 D_Ber(p‖π) ≈ (p−π)²/(2π(1−π))는 국소 근사입니다. π = 1/8에서 p = 0.15이면 정확 0.00271 대 근사 0.00286, p = 0.3이면 0.1064 대 0.140(31% 과대).</li>
+<li>코시-슈바르츠 하한(식 17)의 부등식 Σ(p_i−π)² ≥ (Σp_i − k)²/E는 무작위 2만 벡터에서 위반 0건(결정적 부등식이라 확인용).</li>
+<li>대응 λ_sparsity ≈ β_z/(2Eπ(1−π)): E=8, k=1이면 분모 계수 1.75라 λ_sparsity = 0.01은 β_z = 0.0175에 해당. 논문은 β_z를 따로 정하지 않습니다.</li>
+<li>결론: R_sparsity는 <strong>스파이크 KL의 국소 대리항</strong>이지 ELBO의 항이 아닙니다. 식 8을 &quot;표준 ELBO&quot;(β_θ = 1)로 부르는 §4.3은 재구성 항과 슬랩 KL만 포함하고 스파이크 KL이 빠진, z̃가 완화된 값인, 사전이 z̃_sg에 조건부인 목적에 대한 것이라 엄밀한 ELBO가 아닙니다.</li>
+<li>&quot;기대 활성 전문가 수를 정확히 조절한다&quot;(초록)는 이차 벌점이라 등식이 아닙니다. 그림 6c에서 읽은 z̃ 평균 0.31, 0.25, 0.15(λ_sparsity = 0, 0.001, 0.01)는 Σz̃ = 2.5, 2.0, 1.2이고 기본값 0.01도 목표 1을 20% 넘습니다. 그림 7a의 평균 활성 전문가는 약 1.08입니다.</li>
+</ul>
+<h2>6. 표 2 재계산</h2>
+<h3>6.1 평균과 기준선의 출처</h3>
+<ul>
+<li>평균 열은 7칸의 단순 평균과 <strong>전 행에서 일치</strong>(차이 ≤ 0.003).</li>
+<li><strong>기준선 다섯 행(Hash, Lory, SparseMixer-v2, EC, ReMoE)은 ReMoE 논문(arXiv:2412.14711) 표 2의 행과 모든 칸(평균 포함)이 같습니다.</strong> DirMoE의 표 2는 † 표시로 &quot;저자 재현&quot;을 Switch MoE에만 달았으므로 나머지는 옮긴 값입니다. 옮겼다는 사실을 본문이 적지 않고 같은 설정으로 학습했는지도 적지 않습니다.</li>
+<li><strong>Switch MoE† 행도 ReMoE의 dMoE 행과 7칸 중 3칸(BoolQ 57.83, LAMBADA 32.97, PIQA 63.55)이 소수 둘째 자리까지 같고</strong> 나머지 네 칸(ARC-c 20.09 대 20.05, ARC-e 44.23 대 45.16, HellaSwag 29.68 대 29.83, RACE 27.96 대 28.33)은 다릅니다. 독립 학습한 두 모델이 BoolQ·LAMBADA·PIQA 세 칸에서 정답 수까지 같을 가능성은 낮습니다. 같은 체크포인트(또는 일부 칸을 옮긴 값)일 수 있으나 어느 쪽인지 문서만으로는 가릴 수 없습니다. 둘 중 어느 경우든 &quot;재현&quot;의 의미를 저자에게 물어야 합니다.</li>
+</ul>
+<h3>6.2 입도 점검(표준 평가셋 크기에서 가능한 값인가)</h3>
+<p>정확도 = 정답 수/N을 소수 둘째 자리로 반올림한 값이어야 합니다. 표준 분할 크기(ARC-c 1,172, ARC-e 2,376, BoolQ 3,270, PIQA 1,838. 논문이 크기를 적지 않아 가정)에서 확인한 결과:</p>
+<table>
+<thead>
+<tr>
+<th>행</th>
+<th>ARC-c</th>
+<th>ARC-e</th>
+<th>BoolQ</th>
+<th>PIQA</th>
+<th>맞는 칸 / 4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ReMoE 논문의 기준선(Hash, Lory, SparseMixer-v2, EC, dMoE, ReMoE)</td>
+<td>맞음</td>
+<td>맞음</td>
+<td>맞음</td>
+<td>맞음</td>
+<td>6행 모두 4</td>
+</tr>
+<tr>
+<td>Switch MoE†</td>
+<td><strong>불가능</strong></td>
+<td>맞음</td>
+<td>맞음</td>
+<td>맞음</td>
+<td>3</td>
+</tr>
+<tr>
+<td><strong>DirMoE</strong></td>
+<td><strong>불가능</strong>(20.57 ≠ k/1172)</td>
+<td><strong>불가능</strong></td>
+<td><strong>불가능</strong>(61.52)</td>
+<td><strong>불가능</strong>(63.75)</td>
+<td><strong>0</strong></td>
+</tr>
+</tbody>
+</table>
+<p>HellaSwag(N=10,042)와 LAMBADA(5,153)는 N이 커서 거의 어떤 값도 맞아 검정력이 없고 RACE는 분할 크기가 확정되지 않습니다. 해석: DirMoE 행의 숫자는 ReMoE 표와 <strong>같은 평가셋·같은 정확도 정의에서 나온 값이 아닙니다</strong>(부분집합, acc와 acc_norm의 혼용·평균, 다른 평가 도구의 버전, 반올림 이전의 평균 등). 표 2의 같은 열 안에서 ReMoE에서 옮겨 온 값과 DirMoE가 직접 잰 값이 섞여 있을 가능성이 큽니다. 이 점검은 확정이 아니라 설정이 다름을 보이는 결정적 불가능 판정이며, 원인은 저자 확인이 필요합니다.</p>
+<h3>6.3 표본 오차와 차이의 크기</h3>
+<p>DirMoE − 기준선의 7칸 평균 차이, 표본 오차는 표준 평가셋 크기를 가정한 이항 분산입니다. 두 모델이 같은 문항을 푸므로 짝지은 분석이 맞지만 문항별 결과가 없어 두 값(상관 0, 문항 정오 상관 0.5 가정)을 적습니다. 칸 간 독립을 가정했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>기준선</th>
+<th>평균 차이(%p)</th>
+<th>SE(상관 0)</th>
+<th>z</th>
+<th>SE(ρ = 0.5)</th>
+<th>z(ρ = 0.5)</th>
+<th>Holm 보정 p(상관 0, 6개)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Switch MoE†</td>
+<td>+1.66</td>
+<td>0.48</td>
+<td>3.46</td>
+<td>0.34</td>
+<td>4.89</td>
+<td>0.0011</td>
+</tr>
+<tr>
+<td>ReMoE</td>
+<td>+1.11</td>
+<td>0.48</td>
+<td>2.30</td>
+<td>0.34</td>
+<td>3.25</td>
+<td>0.022</td>
+</tr>
+<tr>
+<td>EC</td>
+<td>+2.60</td>
+<td>0.48</td>
+<td>5.44</td>
+<td>0.34</td>
+<td>7.69</td>
+<td>2e-7</td>
+</tr>
+<tr>
+<td>Hash</td>
+<td>+2.34</td>
+<td>0.48</td>
+<td>4.89</td>
+<td>0.34</td>
+<td>6.91</td>
+<td>3e-6</td>
+</tr>
+<tr>
+<td>SparseMixer-v2</td>
+<td>+2.74</td>
+<td>0.48</td>
+<td>5.70</td>
+<td>0.34</td>
+<td>8.06</td>
+<td>6e-8</td>
+</tr>
+<tr>
+<td>Lory</td>
+<td>+3.43</td>
+<td>0.48</td>
+<td>7.14</td>
+<td>0.34</td>
+<td>10.09</td>
+<td>6e-12</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>이 SE는 평가셋 문항 추출 오차만 담습니다.</strong> 학습 시드 변동은 들어 있지 않습니다. DirMoE는 시드 1234 하나이고(표 3) ReMoE도 하나로 보입니다. 참고로 7B 모델 시드 10개의 칸별 표준편차는 0.21–2.15%p(<code>quantifying_variance</code> C1)입니다. 민감도 가정: 185M 모델의 시드 표준편차가 칸마다 독립으로 1%p이면 7칸 평균의 시드 표준편차는 0.38, 두 모델 차이는 0.54이고 문항 SE 0.48과 합쳐 0.72이므로 z는 Switch 2.3, ReMoE 1.5(Holm 이전)로 내려갑니다. 측정이 아니라 가정입니다.</li>
+<li><strong>칸별(Switch 대비):</strong> ARC-c +0.48(z 0.29), ARC-e +1.97(1.36), BoolQ +3.69(3.04), HellaSwag +0.25(0.39), LAMBADA +3.47(3.70), PIQA +0.20(0.13), RACE +1.56(1.44). 칸 단위로 문항 SE를 넘는 것은 BoolQ와 LAMBADA뿐입니다.</li>
+<li><strong>BoolQ는 다수 클래스(yes 2,033/3,270 = 62.17%) 아래입니다.</strong> 표 2의 <strong>모든 행</strong>이 BoolQ에서 62.17% 미만이고(DirMoE 61.52, Switch† 57.83, ReMoE 54.16, SparseMixer 45.96) 이 규모의 모델은 BoolQ에서 정보가 없는 영역에 있습니다. DirMoE가 Switch† 대비 올린 평균 +1.66 중 BoolQ가 <strong>31.8%</strong>(+3.69/7 = +0.53)를 차지하고 BoolQ를 뺀 6칸 평균 차이는 +1.32입니다. ARC-c도 모든 행이 20%대 초반으로 무작위(25%) 아래입니다.</li>
+<li>결론: 평균 +1.1–1.7%p(ReMoE, Switch 대비)는 문항 오차만 보면 유의하나, 시드 한 개, 평가 설정이 다른 값의 혼합, BoolQ·ARC-c의 비정보성, 같은 학습 레시피 여부 미확인을 함께 보면 &quot;DirMoE가 기준선보다 낫다&quot;의 증거로는 <strong>약합니다</strong>. 인용은 &quot;표 2에서 평균 41.13 대 ReMoE 40.03&quot;까지만 가능합니다.</li>
+</ul>
+<h3>6.4 &quot;같은 활성 파라미터·같은 토큰&quot; 비교인가</h3>
+<ul>
+<li>토큰: 모두 The Pile 약 30B 토큰(60k 스텝 × 512 × 1024 = 31.5B, 식은 ReMoE 설정에서 가져온 것이고 DirMoE는 표 3에 전역 배치를 따로 적지 않음). 같은 토큰 수라는 서술은 §6에 있으나 기준선 다섯 행은 ReMoE 학습의 결과입니다.</li>
+<li>활성 파라미터: DirMoE 백본 185M, ReMoE 182M(표 1). 3M(1.6%) 차이를 은닉 크기 768, L=12, E=8로 가정한 라우터 머리 증가(2·d·E·L = 147,456, 0.08%)로는 설명하지 못합니다. 인코더·디코더 g_ψ(부록 A.2는 &quot;단일 네트워크&quot;로만 적음)가 파라미터에 포함됐는지 알 수 없습니다.</li>
+<li>활성 FLOPs: Top-1이 정확히 전문가 1개를 계산하는 것과 달리 DirMoE는 z̃가 연속이라 그림 7a에서 평균 약 1.08개 전문가가 활성이고 최대는 1.2–1.5입니다. 전문가 FFN 계산이 약 8% 더 많을 수 있어 <strong>같은 활성 FLOPs 비교로 입증되지 않았습니다.</strong></li>
+</ul>
+<h2>7. 표 1과 효율 산술</h2>
+<ul>
+<li>반복 시간 437.3/431.5 = <strong>1.0134</strong>(+1.34%)로 &quot;추가 병목 1% 미만&quot;과 <strong>어긋납니다</strong>(본문 §7.1). 처리량 137.2/138.2는 −0.72%로 1% 미만입니다. 두 표현이 같은 측정이면 TFLOP/s × 시간이 같아야 하는데 곱의 비가 1.0061이라 DirMoE가 0.6% 더 많은 FLOP을 센 것입니다(분석적 FLOP 공식이면 라우터 머리와 디코더가 들어갔기 때문일 수 있으나 추정).</li>
+<li>본문 &quot;matching or exceeding&quot;은 표 1에서 DirMoE가 두 지표 모두 약간 <strong>못 미치므로</strong> 맞지 않습니다. 반복 1회 측정으로 표준편차가 없습니다.</li>
+<li>표 3: 미니배치 32 × 누적 512라고 적혔지만 전역 배치는 512 시퀀스(60k 스텝 = 30B 토큰에서 역산)이어야 맞습니다. 곱하면 16,384라 &quot;누적 512&quot;는 전역 배치 512의 오기로 보입니다.</li>
+</ul>
+<h2>8. 부하 균형 (그림 5에서 읽은 값)</h2>
+<p>논문은 부하 균형 지표를 보고하지 않습니다(§7.3은 &quot;modest load asymmetries&quot;). 그림 5의 래스터 이미지(2706×637)에서 막대 높이를 색으로 분리해 읽었습니다(<code>read_fig5.py</code>, 읽기 오차 약 ±0.01, 영역별 합이 0.92–0.99로 읽혀 합이 1이 되게 정규화). 영역 7개를 같은 비중으로 가정한 전문가 부하(실제 영역 혼합은 모름):</p>
+<table>
+<thead>
+<tr>
+<th>층</th>
+<th>DirMoE 최대/평균</th>
+<th>최소/평균</th>
+<th>변동계수</th>
+<th>0으로 읽힌 (영역, 전문가) 칸 / 56</th>
+<th>Vanilla MoE 최대/평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>1.16</td>
+<td>0.86</td>
+<td>0.118</td>
+<td>3</td>
+<td>1.008</td>
+</tr>
+<tr>
+<td>5</td>
+<td>1.37</td>
+<td>0.70</td>
+<td>0.184</td>
+<td>23</td>
+<td>1.009</td>
+</tr>
+<tr>
+<td>11</td>
+<td>1.22</td>
+<td>0.66</td>
+<td>0.178</td>
+<td>10</td>
+<td>1.011</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>층 5에서 DirMoE는 영역별 전문가 조합이 2–3개로 갈립니다(Wiki는 전문가 2에 68%, 전문가 0에 28%). 전체 56칸 중 23칸이 0이라 특정 영역이 특정 전문가를 쓰지 않습니다. 이것이 &quot;특화&quot;인지 &quot;일부 전문가의 소외&quot;인지 그림 5만으로는 가를 수 없고 토큰별 전체 사용량(죽은 전문가 비율)이 필요합니다.</li>
+<li>Vanilla MoE는 모든 층·영역에서 최대/평균 1.01 이내로 거의 완전히 균등합니다. ReMoE 논문 §5.1의 그림 9도 같은 층(0, 5, 11)과 E=8에서 &quot;MoE는 영역 전반에 거의 균등&quot;, ReMoE는 영역 특화로 보고하므로 그림 5는 그 설계를 따른 것으로 보입니다(영역은 ReMoE 6개, DirMoE 7개). 두 논문 모두 편중을 특화로 해석하지만 특화가 성능을 높인다는 증거(예: 전문가 제거 시험)는 없습니다.</li>
+<li>그림 5 위 제목이 &quot;DirVAE&quot;이고 층 번호만 세 개(0, 5, 11)라 층 선택 기준이 없습니다.</li>
+</ul>
+<h2>9. 그림의 내적 일관성 (읽기)</h2>
+<ul>
+<li>그림 4(a)와 6(a)의 &quot;LM loss&quot;는 10k 스텝에서 약 5.5–6이고 그림 8(a)에서는 60k 스텝 후에도 약 6인 반면, 그림 6(d)의 &quot;Final LM Loss (Validation)&quot;는 2.74–2.91입니다. 같은 이름의 지표가 2배 이상 다릅니다(곡선의 손실에 재구성 항 등이 합쳐졌는지 적혀 있지 않음. <code>04</code> D6).</li>
+<li>그림 6(d)에서 λ_sparsity = 0이 모든 m에서 가장 낮은 검증 손실(2.7436–2.7829)이고 기본값 0.01은 2.8323–2.9119입니다. 기본 설정이 손실 면에서는 가장 나쁜 칸입니다(효율과 교환). m = 0.9(기본)에서 0 → 0.01은 +0.103입니다.</li>
+<li>그림 4(c)에서 전문가 수 E가 클수록(48) 같은 스텝의 손실이 높고(약 9 대 6) 그림 4가 &quot;신뢰할 수 있는 학습&quot;을 보이는 근거로 쓰이는데 E 확장의 이득은 보이지 않습니다. 5k 스텝까지의 곡선입니다.</li>
+<li>그림 8(a, b): 재구성 손실을 빼면 손실이 15–27로 튀고 z̃ 평균이 진동합니다. 재구성 항이 라우터 안정성의 필수 요소로 보이며 §4.3은 이를 부차 항으로 서술합니다.</li>
+<li>그림 7의 (a)는 60k 스텝, (b)는 약 41k 스텝까지로 다른 실행의 곡선으로 보입니다.</li>
+</ul>
+<h2>10. 요약 표</h2>
+<table>
+<thead>
+<tr>
+<th>검산</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>보조정리 1, 정리 1, 따름정리 1, 식 11, 12, 15, 16, 19, 부록 A.1(식 17), A.5, A.6</td>
+<td><strong>맞음</strong>(구적 오차 2.3e-15 이하)</td>
+</tr>
+<tr>
+<td>식 15를 두 수준 기저에 적용</td>
+<td><strong>쓸 수 없음</strong>(하한 Σm² = 0.811)</td>
+</tr>
+<tr>
+<td>표 4의 r, α_hi, λ^(q)</td>
+<td><strong>서로 불일치</strong>(m 0.85와 0.9, α_hi 10배, λ 20 대 22.9)</td>
+</tr>
+<tr>
+<td>식 6의 r, k=1, z̃ 이진</td>
+<td><strong>one-hot, θ는 출력에 무관</strong></td>
+</tr>
+<tr>
+<td>표 2 평균</td>
+<td>맞음. 기준선 5행은 ReMoE 표 2의 복사, Switch† 3칸 동일, DirMoE 행은 표준 크기에서 4칸 모두 불가능</td>
+</tr>
+<tr>
+<td>표 2 차이</td>
+<td>평균 +1.1–1.7%p(문항 SE 0.48), BoolQ가 이득의 32%, 시드 1개</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>반복 시간 +1.34%(서술 &quot;1% 미만&quot;과 어긋남)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 주장 검증 C1–C15와 불일치 D1–D12 (DirMoE)</h1>
+<p><strong>공식 코드를 찾지 못해</strong>(논문에 주소 없음, GitHub 저장소 검색 결과 0건, 2026-12-27) 코드 대조는 하지 않았고 논문 서술을 식·표·그림에서 검증했습니다. 판정은 <strong>확인</strong>(우리 재계산으로 맞음), <strong>부분</strong>, <strong>약함</strong>(증거가 단일 실행이거나 표본 오차·설정 문제로 뒷받침이 약함), <strong>수정</strong>(서술을 고쳐야 함), <strong>확인 불가</strong>입니다. 위치는 arXiv v1 기준이고 <code>03</code> 절은 <code>03_analysis.md</code>입니다.</p>
+<h2>1. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>라우터가 &quot;선택&quot;과 &quot;기여&quot;를 분리한다 (초록, §4.2, 식 6)</td>
+<td><strong>부분</strong></td>
+<td>식 상으로 두 변수가 분리돼 있으나 k=1이고 z̃가 이진이면 r = normalize(z̃⊙θ)가 one-hot이라 θ가 출력에 무관합니다. 분리의 효과는 z̃가 연속인 구간(평균 활성 약 1.08)에만 있습니다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>전체 순전파가 완전 미분 가능 (§4.2)</td>
+<td><strong>부분</strong></td>
+<td>Gumbel-sigmoid 완화와 암시적 재매개변수화로 미분 가능은 맞습니다. 다만 z̃가 이진에 가까울수록 선택 경로의 그래디언트 크기가 −θ_j/θ_a(평균 1.6%)로 작습니다(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>보조정리 1: E[H] = (λS2/B + 1)/(λB + 1) (§5.3, 부록 A.3)</td>
+<td><strong>확인</strong></td>
+<td>정확한 구적(E=3, 8)과 오차 2.3e-15 안에서 일치(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>정리 1: f(λ)는 λ에 엄격 감소, 극한 1과 Σm² (§5.3, 부록 A.4)</td>
+<td><strong>확인</strong></td>
+<td>sympy 도함수 일치, B² &gt; S2 위반 0/2,000(<code>03</code> §2). <strong>θ에 한정</strong>: 라우터 출력 r의 희소성을 보장하지 않음</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>식 15(대칭 기저): λ = (1−h)/(hE−1) (§5.4A)</td>
+<td><strong>부분</strong></td>
+<td>대칭 기저에서만 맞습니다. DirMoE의 두 수준 기저에는 하한 Σm² = 0.811(m = 0.9)이 있어 식 15의 h = 0.5 목표가 실제 0.826이 됩니다(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>식 11, 12, 16, 19: 활성 집합 질량 T ~ Beta, 평균·분산 보정 (§4.4, §5.4B, 부록 A.5)</td>
+<td><strong>확인</strong>(식)</td>
+<td>식 16으로 구한 λ의 정확한 Var(T)가 v_tar와 일치(1e-14). 단 표 4의 수치 적용은 D1–D3</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>R_sparsity가 기대 활성 전문가 수를 &quot;정확히&quot; 조절 (초록, 식 10, 그림 2)</td>
+<td><strong>약함</strong>(수정)</td>
+<td>이차 벌점이라 등식이 아닙니다. 기본 λ_sparsity = 0.01에서 읽은 Σz̃ ≈ 1.2(목표 1), 평균 활성 ≈ 1.08, λ = 0이면 Σz̃ ≈ 2.5(그림 6c, 7a). 최대 활성은 1.2–1.5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>처리량 손실 1% 미만, &quot;matching or exceeding&quot; (§7.1, 표 1)</td>
+<td><strong>수정</strong></td>
+<td>반복 시간 +1.34%, 처리량 −0.72%로 DirMoE가 두 지표 모두 낮고 반복 시간은 1%를 넘습니다. 단일 측정(<code>03</code> §7)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>표 2에서 평균 41.13으로 최고, &quot;초과하거나 유사&quot; (§7.2)</td>
+<td><strong>약함</strong></td>
+<td>평균 계산 맞음. 기준선 5행은 ReMoE 표 2의 복사, Switch† 3칸이 ReMoE dMoE와 동일, DirMoE 행은 표준 평가셋 크기에서 불가능한 값 4칸(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>평균 이득의 크기 (+1.66, +1.11)</td>
+<td><strong>약함</strong></td>
+<td>문항 SE만 볼 때 z 3.46(Switch), 2.30(ReMoE). 시드 1개, BoolQ가 이득의 32%이며 모든 행이 다수 클래스 아래(<code>03</code> §6.3)</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>전문가 특화가 Vanilla MoE보다 좋다 (그림 5, §7.3)</td>
+<td><strong>부분</strong></td>
+<td>편중 차이는 크나(층 5 최대/평균 1.37 대 1.01) 성능과 연결하는 증거가 없고 균등 분포가 비정상적으로 평평(<code>03</code> §8)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>명시적 부하 균형 손실 없이 사용 가능 (§7.3, §5.1)</td>
+<td><strong>확인 불가</strong></td>
+<td>부하 균형 지표(최대/평균, 변동계수, 드롭률)를 보고하지 않음. 그림 5에서 읽은 영역 동일 가중 부하는 최대/평균 1.16–1.37, 0으로 읽힌 칸 3–23/56. dropless 커널 사용(부록 C.1)이라 드롭률은 의미가 달라짐</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>확장성: k, E 변화에서 신뢰할 수 있는 학습과 목표 희소성 (§7.1, 그림 4, 9)</td>
+<td><strong>약함</strong></td>
+<td>185M 한 규모이고 손실 곡선뿐이며 E=48에서 같은 스텝의 손실이 오히려 높음(그림 4c). 다운스트림 평가는 E=8, k=1만</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>목적이 &quot;변분 ELBO&quot;이다 (초록, §4.3, 식 8)</td>
+<td><strong>수정</strong></td>
+<td>스파이크 KL이 이차 대리항으로 대체되고 z̃가 완화값이며 사전이 z̃_sg에 조건부, 재구성 대상이 LM 목표가 아닌 x. 엄밀한 ELBO가 아닌 &quot;VAE 형태의 정규화&quot;(<code>03</code> §5)</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>재구성 손실은 보조 항이다(서술상)</td>
+<td><strong>부분</strong></td>
+<td>그림 8(a, b): 재구성을 빼면 LM 손실이 15–27로 튀고 z̃ 평균이 진동하므로 안정성에 <strong>필수</strong>로 보입니다. 원인(정보 병목, 정규화 효과)은 분리되지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 불일치와 점검 필요 사항 D1–D12</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>내용</th>
+<th>위치</th>
+<th>확인한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>m이 한 표 안에서 0.85(r ≈ 39.7)와 0.9(사전 평균 질량)로 갈림</td>
+<td>표 4</td>
+<td>r(0.85) = 39.67, r(0.9) = 63 (<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>α_hi = r·α_lo ≈ 1.99인데 α_lo = 0.005이면 0.198(m = 0.85) 또는 0.315(m = 0.9). 1.99는 α_lo ≈ 0.050일 때</td>
+<td>표 4</td>
+<td>10배 차이</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>λ^(q) = 20을 &quot;식 16&quot;으로 계산했다고 하나 v_tar = 0.01, m = 0.9, α_lo = 0.005에서는 22.9, 20이면 v_tar = 0.01125</td>
+<td>표 4, §5.4</td>
+<td>반올림이 아니라 설정 불일치 가능</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>&quot;추가 병목 1% 미만&quot;인데 표 1의 반복 시간 비가 1.0134</td>
+<td>§7.1, 표 1</td>
+<td>처리량만 1% 미만</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>미니배치 32 × 누적 512 = 16,384 시퀀스인데 학습 설정은 30B 토큰/60k 스텝 = 약 524k 토큰/스텝(512 시퀀스)</td>
+<td>표 3, §6</td>
+<td>&quot;누적 512&quot;는 전역 배치의 오기로 보임</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>&quot;LM loss&quot; 곡선 약 6(그림 4a, 6a, 8a)과 &quot;Final LM Loss (Validation)&quot; 2.74–2.91(그림 6d)이 다름. 곡선이 L_total인지 CE인지 적혀 있지 않음</td>
+<td>그림 4, 6, 8</td>
+<td>같은 이름, 2배 이상 차이</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>그림 5 제목 &quot;DirVAE&quot;, 그림 6의 범례 순서가 (a, b)와 (c)에서 반대(λ_sparsity 0.01이 (a, b)에서 진한색, (c)에서 연한색), 그림 7(a)는 60k, (b)는 약 41k 스텝, 부록 A.4가 &quot;proof for Lemma 1&quot;로 적힘</td>
+<td>그림 5–7, A.4</td>
+<td>표기 오류</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>§5.4 &quot;Which λ to tune?&quot;: 보정은 사후 스케일 λ^(q)에, 사전 스케일 λ^(p)는 KL에서 감쇠. 그러나 보조정리 1과 식 15, 16은 하나의 Dir(λβ)에 대한 식이라 사후(z̃ 조건부, 입력 의존 α_hi,i(x), α_lo,i(x))에는 직접 적용되지 않음</td>
+<td>§5.4</td>
+<td>입력 의존 α 머리가 있으면 m이 토큰마다 달라짐</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>표 2의 † 표시는 Switch에만 있으나 Switch† 행도 ReMoE dMoE 행과 3칸 동일. DirMoE 행은 표준 평가셋 크기에서 ARC-c, ARC-e, BoolQ, PIQA가 불가능한 값</td>
+<td>표 2</td>
+<td><code>03</code> §6.1, §6.2</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>평가 시 라우팅이 확률적인지(Gumbel 잡음 g, Dirichlet 표본 θ를 추론에도 쓰는지) 결정적인지 기술이 없음. 확률적이면 제로샷 점수에 추가 무작위성이 들어가고, 결정적이면 학습·평가 불일치</td>
+<td>§4.2, 알고리즘 1</td>
+<td>기술 없음, 코드 없음</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>Fig. 1은 인코더(x → 은닉 → α 머리)를 그리나 알고리즘 1과 §6은 머리 세 개만 적음. 파라미터에 인코더·디코더가 포함되는지 불명, 백본 185M(ReMoE 182M)과 3M 차이를 라우터 머리(0.15M, d = 768 가정)로 설명하지 못함</td>
+<td>그림 1, 알고리즘 1, §6</td>
+<td>은닉 크기도 본문에 없음</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>&quot;활성 전문가&quot; 정의: 표 4의 z-threshold 0.125(= 1/E)로 측정용 라우팅 맵을 만드는데, 학습·추론에서 r의 어떤 항을 0으로 자르는지, 실제로 몇 개 전문가 FFN을 계산하는지 기술이 없음(ε_w = 1e-3 누출만 적힘)</td>
+<td>표 4, 부록 C</td>
+<td>FLOPs 동일 비교를 못 함</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 판정 요약</h2>
+<ul>
+<li><strong>확인(식):</strong> 보조정리 1, 정리 1, 식 11–12, 16(·19), 부록 A.1의 대응 관계(국소 근사).</li>
+<li><strong>부분·약함:</strong> 선택·기여 분리의 실효(k=1), 기대 활성 수 조절, 표 2의 우위, 확장성, 특화 해석.</li>
+<li><strong>수정:</strong> 효율 &quot;1% 미만&quot;, ELBO 서술.</li>
+<li><strong>확인 불가:</strong> 부하 균형, 평가 시 확률성, FLOPs 동일, 파라미터 수, &quot;첫 Dirichlet VAE 라우터&quot;(§1 기여 1은 선행 연구 검색 없이는 판단 불가, 우리는 문헌 검색을 하지 않았음).</li>
+</ul>
+</section></body></html>
