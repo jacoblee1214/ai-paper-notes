@@ -1,0 +1,1328 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gated DeltaNet-2 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Gated DeltaNet-2 (arXiv:2605.22791) 분석 리포트</h1>
+<p class="meta">Hatamizadeh, Choi, Kautz(NVIDIA) · NeurIPS 2026 포스터(neurips.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v2(2026-11-06) · 논문 라이선스 CC BY-SA 4.0 · 공식 코드 NVlabs, 커밋 de8476d(정적 대조만, 실행 없음) · 식 검산과 표 재계산(추론·학습·시뮬레이션·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>식은 맞습니다.</strong> 식 (9) = (10), 식 (13)–(15)의 최소해, 청크 WY 알고리즘(식 18–25)이 7개 설정(d_k ≠ d_v, 짧은 마지막 청크, 청크 하나, erase [0,2] 포함)에서 순환식과 1.4e-15 안에서 같습니다. 게이트를 묶으면 KDA(2e-15), 스칼라 감쇠까지 묶으면 Gated DeltaNet(1.3e-15)으로 환원합니다. 공식 커널은 식 (19)의 γ⁻¹ 대신 상대 감쇠를 쓰며, 코드 초기화의 최악 누적 감쇠 102.4는 float32 한계 88.7을 넘습니다.</li>
+<li><strong>논문이 다루지 않은 팽창이 있습니다.</strong> 채널별 erase 게이트 b 때문에 한 걸음 전이 I − k(b⊙k)ᵀ의 최대 특이값이 σ₁ = (√ν + √(ν + 4(1−a)))/2 &gt; 1이 됩니다(b ∈ {0,1}의 최악은 2/√3 ≈ 1.155, 묶인 b는 1). 공식 코드는 이를 막는 <code>beta_guard</code>(기본 켜짐)를 넣었고 논문에는 없습니다. 판정식이 σ₁ ≤ 1/α_max와 정확히 같음을 유도하고 확인했습니다(2,000행 불일치 0, 가드 후 위반 0). 이후 문헌 둘(KDA+, Flash-GDN2)이 같은 현상을 학습 불안정의 원인으로 보고합니다(초록 수준).</li>
+<li><strong>&quot;1.3B&quot;는 비임베딩 파라미터입니다.</strong> config의 1,302,638,112를 층 구성에서 정확히 재현했고 임베딩을 더하면 1.450B입니다. GDN-2는 같은 차원의 KDA보다 층당 +9.4M 파라미터(총 +13%)이고 &quot;파라미터 일치&quot;의 방법과 KDA 설정은 공개되지 않았습니다.</li>
+<li><strong>표 2–6은 거의 단일 실행입니다.</strong> 재귀형 평균 정확도 우위(+0.72–1.04)는 항목 표본 오차(가정 n) 안(z 1.3–1.9)이고, 하이브리드의 RULER 간섭 칸 8개는 모두 |z| &lt; 1이며, 재귀형 S-NIAH-3 4K는 Gated DeltaNet이 60.6 대 31.8로 더 좋습니다(본문이 말하지 않음). 같은 모델의 하이브리드는 재귀형보다 S-NIAH-1 4K에서 45점 낮습니다.</li>
+<li><strong>세 시드가 있는 비교는 단단합니다.</strong> 부록 G(RWKV-7, FG²-GDN+ 대비)는 Welch t 7.6–18, 상태 추적(부록 I)은 S3 74.2 대 52.4(sd의 10배 이상)입니다. 델타 보정이 필수라는 대조(식 29)도 표본 오차 밖입니다. 단 RWKV-7과 FG²-GDN+는 저자의 재구현이고, 독립 게이트가 이득의 원인이라는 표 S.2는 약합니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습·평가는 이 맥에서 재현하지 않았습니다.</strong> 1.3B 사전학습은 GPU와 Triton 커널, 100B 토큰 데이터가 필요하고, 코드에는 기준선과 평가가 없습니다.</li>
+<li><strong>한 것:</strong> 식 유도 검산(CPU 2초, 메모리 약 110 MB), 코드의 <code>beta_guard</code> 수식을 numpy로 옮겨 적은 수치 확인, 파라미터 수 역산, 표 재계산과 표본 오차 점검.</li>
+<li><strong>공식 코드는 NVIDIA Source Code License-NC(비상업적 연구용)입니다.</strong> 정적으로만 읽었고 공개본에는 넣지 않았습니다.</li>
+</ul>
+<h2>그림</h2>
+<p><img src="figures/own_equiv.png" alt="순환식 = 청크식과 float32 점검" /></p>
+<p class="cap">우리가 그린 그래프: 순환식 대비 청크식의 오차(왼쪽, float64)와 γ⁻¹를 직접 만드는 식의 float32 넘침(오른쪽).</p>
+<p><img src="figures/own_sigma.png" alt="전이 행렬의 팽창" /></p>
+<p class="cap">우리가 그린 그래프: b ∈ {0,1}일 때 I − k(b⊙k)ᵀ의 최대 특이값(m = 1/3에서 2/√3).</p>
+<p><img src="figures/own_niah.png" alt="표 3의 표본 오차" /></p>
+<p class="cap">우리가 그린 그래프: 표 3에서 GDN-2와 같은 칸의 최고 다른 모델의 차이(칸당 n = 500 가정의 이항 오차 단위).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention</h1>
+<p>Hatamizadeh, Choi, Kautz(NVIDIA). arXiv:2605.22791 v2(2026-11-06, 최신판, 본문 10쪽, 부록과 체크리스트를 포함해 36쪽, 그림 2개, 표 6개와 부록 표 S.1–S.5). 학회는 NeurIPS 2026 포스터입니다. 분석일 2026-12-27.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>판본 두 개, 제목은 같습니다.</strong> v1(2026-05-21), v2(2026-11-06, &quot;Accepted at NeurIPS 2026&quot;, PDF 첫 쪽에 &quot;40th Conference on Neural Information Processing Systems (NeurIPS 2026)&quot;). 분석 판은 v2입니다.</li>
+<li><strong>v1에서 v2로 바뀐 것(v1 PDF와 v2 PDF를 우리가 대조):</strong> 본문의 표 2–4와 1.3B 절제(v1 표 5, v2 표 6의 앞 두 블록) 수치는 같습니다(15.90, 93.0, 29.88, 53.11, 53.97, 42.28을 두 판에서 찾음). v2에 새로 생긴 것은 ① 31.6B 하이브리드 latent-MoE 규모 실험(표 5), ② 델타 보정을 뺀 대조(표 6 마지막 블록, 식 29), ③ 부록 G(RWKV-7, FG²-GDN+ 대비, 세 시드, 표 S.1), 부록 H(묶은 게이트 대조, 표 S.2, S.3), 부록 I(순열 합성 상태 추적, 표 S.4), 부록 J(Blackwell 디코딩 지연, 표 S.5)입니다. v1에는 시드 반복이 없었습니다. 이 변화는 심사 과정에서 대조 실험이 추가된 흔적으로 읽힙니다(추정).</li>
+<li><strong>학회 확인:</strong> <code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>에서 제목이 정확히 일치하고 <code>Accept (poster)</code>, id 148191, 경로 <code>/virtual/2026/poster/148191</code>, 저자 3명이 일치합니다(2026-12-27 확인, 받은 JSON은 확인 뒤 삭제). 저자 저장소 README는 2026-09-24 채택 소식을 적습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>선형 attention은 고정 크기 행렬 상태 S_t ∈ R^{d_k×d_v}에 연상(key-value)을 눌러 담습니다(§2.1, 식 1). 문맥이 길면 연상이 같은 공간을 나눠 써서 정확한 검색이 어렵습니다(§1). 이를 고치는 흐름은 ① 감쇠(Mamba-2의 스칼라 α_t, 식 4), ② 델타 규칙(현재 키로 읽은 값을 빼고 쓰기, 식 5), ③ 둘의 결합(Gated DeltaNet, 식 6), ④ 채널별 감쇠(KDA, 식 7)로 이어졌고, 논문은 남은 한계를 이렇게 짚습니다. 델타 편집은 여전히 <strong>스칼라 β_t 하나</strong>로 &quot;옛 내용을 얼마나 지울지&quot;(키 쪽 연산)와 &quot;새 값을 얼마나 쓸지&quot;(값 쪽 연산)를 함께 정합니다(§3.1).</p>
+<h2>2. 방법과 정의 (식·절 번호 그대로)</h2>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>정의</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지우기·쓰기</td>
+<td>e_t = b_t ⊙ k_t, z_t = w_t ⊙ v_t. b_t ∈ [0,1]^{d_k}(erase), w_t ∈ [0,1]^{d_v}(write)</td>
+<td>식 (8)</td>
+</tr>
+<tr>
+<td>갱신(꼴 1)</td>
+<td>S̄_t = D_t S_{t−1}, r_t = S̄_tᵀ e_t, S_t = S̄_t + k_t (z_t − r_t)ᵀ</td>
+<td>식 (9)</td>
+</tr>
+<tr>
+<td>갱신(꼴 2, Gated Delta Rule-2)</td>
+<td>S_t = (I − k_t (b_t ⊙ k_t)ᵀ) D_t S_{t−1} + k_t (w_t ⊙ v_t)ᵀ, o_t = S_tᵀ q_t</td>
+<td>식 (10)</td>
+</tr>
+<tr>
+<td>게이트</td>
+<td>b_t = σ(W_b x_t), w_t = σ(W_w x_t). 감쇠 g_t = −exp(a) ⊙ softplus(W_f x_t + δ), α_t = exp(g_t)(fp32)</td>
+<td>식 (11), (12)</td>
+</tr>
+<tr>
+<td>환원</td>
+<td>b_t = β_t 1, w_t = β_t 1이면 KDA. 감쇠도 스칼라이면 Gated DeltaNet</td>
+<td>§3.1, 부록 A.5</td>
+</tr>
+<tr>
+<td>빠른 가중치 관점</td>
+<td>S_t = argmin L_t(S), L_t = ‖S − S̄_t‖²_F − 2⟨Sᵀk_t, z_t − S̄_tᵀ e_t⟩</td>
+<td>식 (13)–(15)</td>
+</tr>
+<tr>
+<td>잔차</td>
+<td>z_t − S̄_tᵀ e_t = w_t ⊙ v_t − (D_t S_{t−1})ᵀ(b_t ⊙ k_t)</td>
+<td>식 (17)</td>
+</tr>
+<tr>
+<td>청크 정규화</td>
+<td>G_r = Σ g_i, γ_r = exp(G_r), S_r = Diag(γ_r) Ŝ_r, k̄_r = γ_r^{-1} ⊙ k_r, ē_r = γ_r ⊙ e_r</td>
+<td>식 (18), (19), 부록 A.1</td>
+</tr>
+<tr>
+<td>WY 보조량</td>
+<td>T = tril(Ē K̄ᵀ, −1), A = (I+T)^{-1}, Y = AĒ, U = AZ</td>
+<td>식 (20)–(22)</td>
+</tr>
+<tr>
+<td>청크 상태·출력</td>
+<td>S_[n+1] = Diag(γ_C) S_[n] + K_tailᵀ (U − Y S_[n]), O_[n] = Q_γ S_[n] + A_qk (U − Y S_[n])</td>
+<td>식 (23)–(25)</td>
+</tr>
+<tr>
+<td>역전파</td>
+<td>dA += dU Zᵀ, dA += dY Ēᵀ(게이트가 합산 안에 들어감), dT = −tril(Aᵀ dA Aᵀ, −1)</td>
+<td>식 (26)–(28), 부록 B</td>
+</tr>
+<tr>
+<td>블록</td>
+<td>q, k, v: 선형 사영 + 짧은 합성곱 + SiLU, q·k는 L2 정규화. 출력은 RMSNorm × SiLU 출력 게이트. 하이브리드는 [GDN-2, MLP, SWA, MLP] 반복</td>
+<td>§3.5, 그림 1</td>
+</tr>
+<tr>
+<td>델타 보정 없는 대조</td>
+<td>S_t = S̄_t + k_t (w_t ⊙ v_t)ᵀ, o_t = S_tᵀ(b_t ⊙ q_t)</td>
+<td>식 (29)</td>
+</tr>
+</tbody>
+</table>
+<p>음의 고유값 변형은 erase 게이트를 [0,2]로 키우고 쓰기 게이트는 [0,1]로 둡니다(§3.1, 부록 C.1).</p>
+<h2>3. 실험과 근거 위치</h2>
+<p>공통 설정(§4, 부록 E.1): 1.3B 파라미터, FineWeb-Edu 100B 토큰, AdamW(peak lr 4e-4, 가중치 감쇠 0.1, 클리핑 1.0), 코사인 감쇠, 1B 토큰 워밍업, 전역 배치 0.5M 토큰, 학습 길이 4K, 하이브리드는 SWA 창 2K. 재귀형 상태 크기는 층당 H·d_k·d_v = 16·128·128 = 262,144(Mamba-2·3는 4096·64로 같게 맞춤, 식 91, 92).</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>설정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>재귀형과 하이브리드 모두 평균 정확도 1위</td>
+<td>표 2</td>
+<td>단일 실행. 재귀형 53.11(KDA 52.28, Mamba-3 MIMO 52.39), 하이브리드 53.97(Mamba-3 MIMO 52.72, KDA 52.68)</td>
+</tr>
+<tr>
+<td>장문 검색은 interference가 큰 칸에서 가장 강함</td>
+<td>표 3(RULER S-NIAH-1/2/3, MK-NIAH-1, 1K–8K)</td>
+<td>단일 실행. 재귀형 MK-NIAH-1 72.6 / 51.4 / 37.8(1K / 2K / 4K)</td>
+</tr>
+<tr>
+<td>실제 문서 검색에서도 평균 1위</td>
+<td>표 4(SWDE, SQuAD, FDA, TriviaQA, NQ, DROP, 2K로 자름)</td>
+<td>단일 실행. 재귀형 29.88(KDA 28.67), 하이브리드 42.28(Mamba-3 SISO 41.01)</td>
+</tr>
+<tr>
+<td>규모를 키워도 이득이 유지됨</td>
+<td>표 5(31.6B 총, 3.2B 활성, 300B 토큰, 전역 attention 층 포함)</td>
+<td>단일 실행. 전체 평균 62.67(KDA 61.25, Mamba-2 60.14)</td>
+</tr>
+<tr>
+<td>두 게이트가 모두 쓰이고 erase가 더 큼</td>
+<td>표 6, 표 S.3</td>
+<td>단일 실행. 스칼라화하면 Common 평균 −0.32(b만 채널) 또는 −0.66(w만 채널)</td>
+</tr>
+<tr>
+<td>이득은 용량이 아니라 독립성에서 옴</td>
+<td>표 S.2(b = w로 묶은 대조)</td>
+<td>파라미터·상태·계산 동일, 같은 시드 짝. Common 52.86 대 53.11</td>
+</tr>
+<tr>
+<td>델타 보정이 필수</td>
+<td>표 6 마지막 블록, 식 (29)</td>
+<td>같은 파라미터·게이트 사영. S-NIAH-2·3, MK-NIAH-1이 7.6 / 17.7 / 6.9점 하락</td>
+</tr>
+<tr>
+<td>RWKV-7, FG²-GDN+보다 낫다</td>
+<td>부록 G, 표 S.1</td>
+<td><strong>세 시드 평균 ± 표준편차.</strong> 평균 ppl 13.66 ± 0.03 대 14.27 ± 0.05, 14.18 ± 0.04</td>
+</tr>
+<tr>
+<td>음의 고유값 범위를 쓰면 상태 추적이 열림</td>
+<td>부록 I, 표 S.4</td>
+<td>세 시드, 길이 128 학습 → 512 평가. S3 74.2 ± 1.8(KDA 52.4), [0,1]이면 18.3(우연 16.7)</td>
+</tr>
+<tr>
+<td>처리량·디코딩 비용이 작음</td>
+<td>그림 2(H100 학습), 표 S.5(Blackwell 디코딩 &quot;modeled&quot;)</td>
+<td>그림 2는 값을 그래프에서만 읽음. S.5는 H = 128, d_k = d_v = 64</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 헤드라인 결과 (논문이 말하는 것)</h2>
+<ul>
+<li>1.3B에서 재귀형 평균 정확도 53.11, 하이브리드 53.97로 Mamba-2, Gated DeltaNet, KDA, Mamba-3(SISO, MIMO)를 앞섭니다(표 2).</li>
+<li>가장 큰 차이는 RULER 다중 키 검색입니다(재귀형 MK-NIAH-1 4K 37.8 대 KDA 28.0, 표 3).</li>
+<li>erase 게이트를 채널별로 두는 것이 이득의 대부분이고(표 6, S.3), 델타 보정을 빼면 검색이 크게 떨어집니다(식 29, 표 6).</li>
+<li>31.6B 하이브리드(전역 attention 층 포함)에서도 전체 평균 +1.42(KDA 대비), +2.53(Mamba-2 대비)입니다(표 5).</li>
+</ul>
+<h2>5. 한계 (논문이 인정한 것과 우리가 본 것)</h2>
+<ul>
+<li><strong>논문이 인정한 한계(체크리스트 2번):</strong> KDA 대비 학습 처리량과 디코딩 지연 오버헤드, 1.3B에서 확장 erase 범위가 이득이 없음, 모든 모델이 고차 순열(S5)에서 낮은 정확도.</li>
+<li><strong>우리가 더한 것(상세는 <code>03</code>, <code>04</code>):</strong>
+<ul>
+<li>(a) <strong>본문 비교의 대부분이 단일 실행입니다.</strong> 표 2–6은 한 번 학습한 결과이고, 시드 반복(세 시드)은 부록 G의 세 모델(RWKV-7, FG²-GDN+, GDN-2)과 부록 I에만 있습니다. KDA, Mamba-3, Gated DeltaNet 같은 주된 기준선의 시드 분산은 없습니다(<code>03</code> §7).</li>
+<li>(b) <strong>전이 행렬이 팽창할 수 있는데 논문이 다루지 않습니다.</strong> b_t가 채널마다 다르면 한 걸음 전이 I − k(b⊙k)ᵀ의 특이값이 1을 넘습니다(‖k‖ = 1에서 최대 2/√3 ≈ 1.155, <code>03</code> §4). 공식 코드는 이것을 막는 <code>beta_guard</code>(기본 켜짐)를 넣었고, 논문에는 이 장치가 없습니다(<code>04</code> D1). 이후 문헌 둘(KDA+, Flash-GDN2)이 같은 현상을 학습 발산의 원인으로 보고합니다(초록 수준, <code>04</code> C14).</li>
+<li>(c) <strong>하이브리드 장문 검색은 재귀형보다 크게 나쁩니다.</strong> GDN-2 하이브리드의 S-NIAH-1 4K / 8K는 55.2 / 27.4인데 재귀형은 100.0 / 97.8입니다(표 3). 논문은 이를 논하지 않습니다. 하이브리드 안에서의 GDN-2 우위는 대부분 칸에서 표본 오차 안입니다(<code>03</code> §7).</li>
+<li>(d) <strong>표 3의 한 칸은 반대로 갑니다.</strong> 재귀형 S-NIAH-3 4K에서 GDN-2는 31.8, Gated DeltaNet은 60.6입니다. 본문은 이 칸을 말하지 않습니다.</li>
+<li>(e) <strong>&quot;1.3B&quot;는 비임베딩 파라미터 수입니다.</strong> 공식 config의 총 파라미터 1,302,638,112는 임베딩과 lm_head를 뺀 수입니다. 우리가 층 구성에서 세면 정확히 같은 값이 나오고, 임베딩을 더하면 1.450B입니다(<code>03</code> §5).</li>
+<li>(f) <strong>기준선 설정이 공개되지 않았습니다.</strong> 저장소에는 GDN-2의 두 설정만 있고, 평가 코드와 기준선(KDA, Mamba-3 등)은 없습니다(<code>02</code> §5). 파라미터 일치 방법은 1.3B 실험에서 서술되지 않았습니다(31.6B에서는 FFN 크기 조정이라고 적음).</li>
+<li>(g) <strong>속도 주장의 근거가 약합니다.</strong> 그림 2는 값 표가 없고, 표 S.5는 실측이 아니라 &quot;modeled&quot;이며 1.3B 구성과 다른 H·d(128 head, d 64)입니다(<code>03</code> §8).</li>
+</ul>
+</li>
+</ul>
+<h2>6. 본문의 표기 불일치 (우리가 본 것)</h2>
+<ul>
+<li>부록 E.1은 d_model = 2048이라 상태 크기가 &quot;128 d_model&quot;이라고 쓰지만, 공식 config의 <code>n_embd</code>는 2304입니다(상태/d_model = 113.8). <code>04</code> D2.</li>
+<li>식 (12)는 W_f x_t로 쓰지만 코드의 감쇠 사영(f_proj)과 출력 게이트(g_proj)는 랭크 128의 2층 구성입니다. <code>04</code> D4.</li>
+<li>식 (1)–(10)에는 q에 곱하는 1/√d_k 배율이 없지만 코드는 <code>scale = d_k^{-1/2}</code>를 씁니다. <code>04</code> D5.</li>
+<li>본문은 전역 배치 0.5M 토큰이라고 쓰지만 동봉된 학습 설정(<code>tsz1024x4k_100B</code>)은 1024 시퀀스 × 4096 = 약 4.19M 토큰/스텝입니다(우리 정적 해석, <code>04</code> D6).</li>
+<li>표 3의 하이브리드 Gated DeltaNet과 GDN-2의 S-NIAH-2 4K(57.3, 57.9)는 나머지 180칸이 따르는 0.2 단위 격자(n = 500 가정)에서 벗어납니다(<code>04</code> D10).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 구성 요소의 출처, 자료</h1>
+<p>이후 문헌과 자료 표의 수치는 2026-12-27에 확인한 것입니다. 이후 문헌은 arXiv API로 받은 <strong>초록까지만</strong> 읽었습니다(웹 검색은 쓰지 않았습니다).</p>
+<h2>1. 계보</h2>
+<pre><code>Widrow-Hoff 델타 규칙(1960) ─ 빠른 가중치 프로그래머(Schlag 2021, 선형 Transformer = FWP)
+        │
+선형 attention(Katharopoulos 2020, 식 1) → 감쇠 추가: GLA(2024), RetNet, Mamba-2(스칼라 α, 식 4)
+        │                                              │
+DeltaNet(Yang 2024, NeurIPS: WY 표현으로 시퀀스 병렬화, 식 5)   │
+        └──────────────┬───────────────────────────────┘
+                 Gated DeltaNet(ICLR 2025, 식 6: 스칼라 α와 β)  ← 200번(`gated_deltanet/`, 분석 예정)
+                       │
+        KDA / Kimi Linear(arXiv:2510.26692, 식 7: 채널별 α, 스칼라 β)
+                       │
+        Gated DeltaNet-2(이 논문, 식 10: 채널별 α, 채널별 b와 w로 erase·write 분리)
+                       │
+   (같은 시기) RWKV-7(제거 키와 대체 키 분리), FG²-GDN(+)(채널별 β, 키·값 따로)
+   (곁가지)    DeltaProduct(토큰당 Householder 여러 개), Grazzi 외(음의 고유값, ICLR 2025)
+   (SSM 쪽)    Mamba-3(ICLR 2026: 지수-사다리꼴 이산화, 복소 전이, MIMO)
+</code></pre>
+<p>이 논문의 자리는 **&quot;델타 규칙의 편집 강도를 지우기와 쓰기로 쪼갠 일반화&quot;**이고, 기여는 방법의 모양(식 10), 청크 병렬 알고리즘(식 18–25)과 게이트를 아는 역전파(식 26–28), 그리고 실험입니다. 델타 규칙 자체, WY 청크 알고리즘, 채널별 감쇠는 모두 앞선 연구의 것입니다(아래 §2).</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서 하는 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>델타 규칙(읽고 빼고 쓰기)</td>
+<td>Widrow-Hoff(1960), Schlag 외(2021)</td>
+<td>그대로 상속, 식 (5)</td>
+</tr>
+<tr>
+<td>WY 표현·UT 변환으로 병렬화</td>
+<td>Bischof-Van Loan(1985), Joffrain 외(2006), Yang 외(2024)</td>
+<td>비대칭 erase 인수 ē, 정규화 k̄로 확장(식 19–22)</td>
+</tr>
+<tr>
+<td>스칼라 감쇠 + 델타</td>
+<td>Gated DeltaNet(Yang·Kautz·Hatamizadeh, ICLR 2025)</td>
+<td>특수 경우(식 6)</td>
+</tr>
+<tr>
+<td>채널별 감쇠 + 청크 알고리즘</td>
+<td>KDA / Kimi Linear(2025)</td>
+<td>감쇠 부분을 그대로 계승(식 7, 12)</td>
+</tr>
+<tr>
+<td>음의 고유값(β를 [0,2]로)</td>
+<td>Grazzi 외(ICLR 2025)</td>
+<td>erase에만 적용, 변형(§3.1, 부록 I)</td>
+</tr>
+<tr>
+<td>빠른 가중치 = 온라인 학습</td>
+<td>Irie 외, Sun 외(TTT), Liu 외(Longhorn)</td>
+<td>식 (13)–(15)로 새 갱신을 다시 유도</td>
+</tr>
+<tr>
+<td>채널별 게이트로 기억 제어</td>
+<td>LSTM, GLA, RWKV-5/6, HGRN2, xLSTM</td>
+<td>누적(additive) 쓰기만 있는 계열과 구별(식 93, 부록 F)</td>
+</tr>
+<tr>
+<td>지우기와 쓰기 키 분리</td>
+<td><strong>RWKV-7</strong>(제거 키 ≠ 대체 키), <strong>FG²-GDN+</strong>(채널별 β, 동시 연구)</td>
+<td>부록 G에서 식 수준으로 구별하고 세 시드로 비교</td>
+</tr>
+<tr>
+<td>새로움</td>
+<td>키 쪽 erase 게이트 b_t와 값 쪽 write 게이트 w_t를 <strong>토큰마다 독립적으로 예측</strong>하고, 쓰기는 원래 키 k_t 방향을 유지</td>
+<td>식 (10), (96)</td>
+</tr>
+</tbody>
+</table>
+<p>논문 스스로 새로움을 &quot;여러 게이트를 쓴다는 것이 아니라 두 게이트가 질의 가능한 행렬 기억의 서로 다른 축에서 델타 편집 안에서 작동한다는 것&quot;으로 좁힙니다(부록 F). 가장 가까운 선행은 RWKV-7과 FG²-GDN+이고, 이들과의 차이는 부록 G(식 95–97)에 있으며 비교는 세 시드입니다.</p>
+<h2>3. 이후 문헌 (초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>내용</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>KDA+</strong> (arXiv:2611.34051, 2026-11-25)</td>
+<td>GDN-2가 장문 학습에서 실패하는 것을 &quot;읽기 방향과 수정 방향의 비대칭이 만드는 비정규 erase 연산자의 방향 이득이 토큰을 따라 누적되어 쓰지 않아도 상태가 기하급수로 커지는 것&quot;으로 추적. 대칭 델타를 쓰는 KDA+(독립 erase·write 게이트 + 비팽창 전파)로 상태 성장 O(√T) 상한</td>
+<td><strong>이 폴더 <code>03</code> §4의 팽창 분석과 같은 현상</strong>을 학습 실패의 원인으로 지목. 1.6B에서 128K RULER 평균이 GDN-2보다 좋다고 주장(초록 수준)</td>
+</tr>
+<tr>
+<td><strong>Flash-GDN2 Part 1</strong> (arXiv:2612.14177, 2026-12-09)</td>
+<td>GDN-2가 &quot;비정규 과도 증폭(학습 발산의 원인)&quot;을 겪는다고 서술하고, beta_guard를 &quot;스칼라 사영이라 erase 선택성을 납작하게 한다&quot;고 평가. 최근접점 타원체 사영(kkt_frob)과 BF16 인증(‖M_t‖₂ ≤ 1 + τ)을 제안, 공개된 1.45B GDN-2 체크포인트(95.1B 토큰)에서 64K/128K ΔPPL(재학습 없이)을 beta_guard 대비 1.9–3.4배 줄이면서 erase 대비(contrast)의 91.3%를 유지</td>
+<td>공식 코드의 beta_guard가 대비를 줄이는 방식이라는 <code>03</code> §4, <code>04</code> D1의 해석과 일치. 체크포인트의 총 파라미터가 1.45B라는 점은 <code>03</code> §5의 계산(1.450B)과 같음. 이 체크포인트가 누구의 것인지는 초록으로는 모름</td>
+</tr>
+<tr>
+<td><strong>The Query Knows What to Forget</strong> (arXiv:2608.13668, 2026-08-13)</td>
+<td>GDN-2도 erase 벡터를 현재 키에서 만들므로 읽기 간섭(질의로 측정)을 못 지운다며, 질의에서 만든 키 직교 erase 방향(QED)을 추가. 훈련 창 너머 모든 길이에서 검색이 좋아지고 S-NIAH-1의 쓸 수 있는 문맥이 약 2배</td>
+<td>GDN-2의 약점(키 직교 성분을 못 건드림)을 겨냥한 확장</td>
+</tr>
+<tr>
+<td><strong>cuDNN Linear Attention</strong> (arXiv:2611.36424, 2026-11-26)</td>
+<td>Mamba-2, GDN, GDP, KDA, GDN-2의 Blackwell 융합 커널(학습 순·역전파)을 cuDNN에 넣음</td>
+<td>GDN-2가 NVIDIA 스택에 채택됨(속도 측면). 오픈소스 커널이라 <code>04</code>의 정적 대조 대상이 될 수 있음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>위 문헌을 본문까지 읽지 않았으므로 판정 근거로는 &quot;방향이 같다&quot;까지만 씁니다(<code>04</code> C14).</li>
+<li>정확한 인용을 위해 위 arXiv 번호의 판(v)은 확인하지 않았습니다.</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<p>README 인용 카드만 읽었습니다(없는 폴더는 쓰지 않았습니다).</p>
+<ul>
+<li><strong><code>mamba2/</code>(SSD):</strong> Mamba-2의 인용 카드는 &quot;델타 규칙 전이는 SSD 꼴이 아니다&quot;라고 적습니다. GDN-2의 전이 (I − k(b⊙k)ᵀ)D는 스칼라×단위 꼴이 아니므로 SSD의 1-반분리 마스크 형태로 쓸 수 없고, 그래서 WY 청크 알고리즘이 필요합니다(<code>03</code> §2). 이 논문의 Mamba-2 기준선은 α_t 감쇠만 있는 식 (4)입니다.</li>
+<li><strong><code>gated_attention/</code>:</strong> 이름이 비슷하지만 다릅니다. 그쪽은 softmax attention의 출력 뒤에 게이트를 붙여 sink를 줄이는 방법이고, 이 논문의 게이트는 선형 attention 상태의 편집 게이트입니다. 같은 &quot;gating&quot;이라는 말을 다른 뜻으로 쓴다는 점만 구조 비교표에서 주의합니다.</li>
+<li><strong><code>jamba/</code>:</strong> attention : Mamba = 1 : 7의 전역 attention 하이브리드(층 비율 계열). 이 논문의 1.3B 하이브리드는 [GDN-2, MLP, SWA, MLP] 반복(재귀 층 : 창 attention 층 = 1 : 1, 창 2K)이라 층 비율과 attention 종류가 다릅니다. 31.6B 실험만 전역 attention 층이 소수 섞인 Nemotron 3 Nano식입니다(부록 E.3).</li>
+<li><strong>195 <code>nemotron_h/</code>:</strong> 같은 NVIDIA 하이브리드 계열입니다(이 분석을 쓰는 시점에 작성 중이라 읽지 않았습니다). 31.6B 실험의 구조(latent-MoE, 소수 전역 attention)와 논문 인용([38], [39])이 그쪽 계보입니다.</li>
+<li><strong>200 Gated Delta Networks, 201 Expressiveness Hierarchy(분석 예정):</strong> 식 (6)의 원전과 표현력 한계가 이 논문의 대조점입니다. 분석이 끝나면 <code>04</code>의 C1, C2를 그쪽과 맞춥니다.</li>
+</ul>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2605.22791 v2, 36쪽, CC BY-SA 4.0</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><code>github.com/NVlabs/GatedDeltaNet-2</code>, 커밋 <code>de8476d</code>, 별 389, 마지막 push 2026-10-11, 크기 899 KB</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>코드 라이선스</td>
+<td><code>LICENSE</code> = NVIDIA Source Code License-NC(비상업적 연구·평가 용도, 재배포 시 전문 동봉, NVIDIA와 계열사는 상업 이용 가능). GitHub API는 <code>NOASSERTION</code>. 소스 파일 머리말은 &quot;All rights reserved … strictly prohibited&quot;라 LICENSE와 표현이 다름</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>코드 구성</td>
+<td><code>lit_gpt/gdn2.py</code>(층, 17.6 KB), <code>gdn2_ops/chunk_gdn2.py</code>(청크 Triton 커널, 89.6 KB), <code>fused_recurrent_gdn2.py</code>(디코딩 커널, 23 KB), <code>model.py</code>, <code>config.py</code>(설정 2개), <code>pretrain.py</code>, <code>scripts/*.sh</code>(slurm 예시 1개), <code>paper/GDN2_paper.pdf</code>, <code>assets/gdn2_figure.png</code></td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>코드에 없는 것</td>
+<td>KDA·Mamba-3·Gated DeltaNet·Mamba-2·RWKV-7·FG²-GDN+ 구현, NIAH·검색 평가 코드, 31.6B 설정, 체크포인트(논문 체크리스트 13번도 &quot;사전학습 모델은 공개하지 않음&quot;)</td>
+<td></td>
+</tr>
+<tr>
+<td>의존성</td>
+<td>torch 2.9.0, flash-attn 2.8.3, flash-linear-attention은 <strong>git HEAD(고정 안 됨)</strong>, lightning 2.1.2</td>
+<td></td>
+</tr>
+<tr>
+<td>실행 여부</td>
+<td>하지 않음(Triton·CUDA 필요, 설치 금지). 정적으로만 읽음</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 식 유도 검산, 코드 정적 대조의 수치 확인, 표 재계산</h1>
+<p>모든 수치는 <code>analysis/gdn2_checks.py</code>가 만들고 <code>gdn2_checks_results.json</code>에 저장합니다(numpy, scipy, 시드 고정, CPU, 1–2초, 메모리 피크 약 110 MB, <code>tools/memguard.sh 1024</code>로 실행). 작은 무작위 텐서(차원 ≤ 128, 길이 ≤ 512, float64가 기본)와 논문 표 수치만 썼고 <strong>모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드, 설치는 하지 않았습니다.</strong> 공식 Triton 커널은 실행하지 않았고, 커널의 <code>beta_guard</code> 수식은 읽어서 numpy로 옮겨 적었습니다(§4).</p>
+<h2>1. 갱신식의 세 꼴과 빠른 가중치 관점 (식 9, 10, 13–15, 17)</h2>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (9)(분해 꼴)와 식 (10)(행렬 꼴)의 64토큰 출력·상태</td>
+<td>최대 오차 5.6e-16, 8.9e-16 (d_k = 32, d_v = 24)</td>
+</tr>
+<tr>
+<td>식 (15)가 식 (13)의 정류점(식 14의 기울기)</td>
+<td>최대 절댓값 2.2e-16. 유한 차분으로 본 기울기도 4.4e-10</td>
+</tr>
+<tr>
+<td>식 (15)가 극소(200개 무작위 섭동에서 L이 모두 증가)</td>
+<td>참. L은 S에 대해 헤시안 2I인 이차식이라 극소가 유일합니다</td>
+</tr>
+<tr>
+<td>식 (17) 잔차 항등식</td>
+<td>오차 0</td>
+</tr>
+<tr>
+<td>식 (10)의 한 걸음 사상 = 식 (15)</td>
+<td>4.4e-16</td>
+</tr>
+</tbody>
+</table>
+<p>유도는 한 줄입니다. ∇_S L = 2(S − S̄) − 2 k (z − S̄ᵀe)ᵀ = 0에서 S = S̄ + k(z − S̄ᵀe)ᵀ이고, S̄ = DS_{t−1}, e = b⊙k, z = w⊙v를 넣으면 식 (9), 식 (10)입니다. 식 (10)에서 (I − k(b⊙k)ᵀ)DS와 k(w⊙v)ᵀ를 합치면 같습니다.</p>
+<p><strong>한 가지 해석상 주의:</strong> 식 (13)은 DeltaNet(식 5)의 국소 목적과 같은 꼴로, S̄를 고정한 선형화 대리 목적이고 정류점이 갱신식이 되도록 짠 것입니다. 묶임(b = w = β·1)에서는 이 갱신이 회귀 손실 ½‖Sᵀk − βv‖²의 S̄에서의 경사 한 걸음과 같습니다. 그러나 b ≠ 1이면 읽는 벡터(e = b⊙k)와 쓰는 벡터(k)가 달라집니다. 갱신 방향 k(S̄ᵀe − z)ᵀ는 S에 대한 선형 연산자 S ↦ (keᵀ)S − kzᵀ이고, 이 연산자가 대칭이 아니므로(k와 e가 평행하지 않음) <strong>어떤 스칼라 손실의 경사도 아닙니다</strong>(½‖Sᵀe − z‖²의 경사는 앞 인수가 e입니다). 그래서 &quot;온라인 회귀의 경사 단계&quot;라는 해석은 묶인 경우에만 성립하고, GDN-2는 읽기 방향과 쓰기 방향이 다른 <strong>비대칭 편집</strong>입니다. 이 비대칭이 §4의 팽창의 뿌리입니다.</p>
+<h2>2. 순환식 = 청크 병렬식 (식 18–25, 부록 A)</h2>
+<p>무작위 q, k(L2 정규화), v와 코드 초기화 분포를 흉내 낸 감쇠(g = −exp(a)·softplus(f + δ), a = log U(1,16), δ는 코드의 dt 초기화), 게이트 σ(randn), 영이 아닌 초기 상태 S_0로 순환식(식 9)과 두 가지 청크식을 비교했습니다.</p>
+<ul>
+<li><strong>literal:</strong> 식 (18)–(25)와 (34), (35) 그대로. γ^{-1}를 직접 만듭니다.</li>
+<li><strong>relative:</strong> 공식 커널이 하는 방식. γ^{-1} 대신 상대 감쇠 exp(G_r − G_s)(r ≥ s, 항상 ≤ 1)로 T와 A_qk를 만듭니다(<code>chunk_gdn2.py</code>의 <code>exp2(b_g - b_gj)</code>).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>경우</th>
+<th>literal 최대 오차</th>
+<th>relative 최대 오차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>d_k = d_v = 32, L = 128, C = 16</td>
+<td>7.2e-16</td>
+<td>7.8e-16</td>
+</tr>
+<tr>
+<td>d_k = 24, d_v = 40(다름), C = 64</td>
+<td>7.8e-16</td>
+<td>7.8e-16</td>
+</tr>
+<tr>
+<td>d = 64, L = 512, C = 64(공식 청크 크기)</td>
+<td>1.0e-15</td>
+<td>1.1e-15</td>
+</tr>
+<tr>
+<td>L이 C의 배수가 아님(L = 100, C = 7)</td>
+<td>5.6e-16</td>
+<td>6.7e-16</td>
+</tr>
+<tr>
+<td>C = L(청크 하나)</td>
+<td>8.3e-16</td>
+<td>1.0e-15</td>
+</tr>
+<tr>
+<td>C = 1(퇴화)</td>
+<td>4.4e-16</td>
+<td>3.3e-16</td>
+</tr>
+<tr>
+<td>erase 범위 [0, 2]</td>
+<td>7.8e-16</td>
+<td>7.2e-16</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>상태 오차도 모두 ≤ 1.4e-15입니다. 청크 안의 정규화 상태 접두 식 (37)(Ŝ_r = S_0 + K̄_{≤r}ᵀ R_{≤r})은 모든 r에서 6.7e-16, 행 점화식 (46)과 역행렬 Y = AĒ의 차는 5.6e-17입니다.</li>
+<li><strong>결론:</strong> 식 (18)–(25)와 부록 A의 WY 유도는 맞습니다. 증명의 핵심은 식 (40)입니다. 잔차 ρ_r = z_r − ē_rᵀ Ŝ_{r−1}에 Ŝ_{r−1} = S_0 + Σ_{s&lt;r} k̄_s ρ_sᵀ를 넣으면 (I + T)R = Z − ĒS_0이고 T는 순하삼각이라 A = (I+T)^{-1}가 단위 대각의 하삼각입니다.</li>
+<li><strong>gate가 비대칭이어도 같은 역행렬을 쓴다는 점(식 46, 47)이 성립하는 이유:</strong> Y와 U의 우변이 Ē와 Z로 다르지만 좌변의 (I+T)는 하나입니다. 비대칭의 대가는 T_rs = ē_rᵀk̄_s에서 b가 행(r) 쪽에만 곱해진다는 것뿐입니다.</li>
+</ul>
+<p><strong>float32 과수 점검(식 19의 γ^{-1}):</strong> 청크 64토큰 안의 누적 감쇠 −G가 e^88.7(float32 상한)을 넘으면 γ^{-1}가 넘칩니다.</p>
+<table>
+<thead>
+<tr>
+<th>g 배율</th>
+<th>한 채널의 청크 내 최대 누적 −G</th>
+<th>literal(float32)</th>
+<th>relative(float32)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1(초기화 분포)</td>
+<td>81.1</td>
+<td>유한, 오차 2.8e-7</td>
+<td>유한, 오차 2.9e-7</td>
+</tr>
+<tr>
+<td>5</td>
+<td>405</td>
+<td><strong>inf/NaN</strong></td>
+<td>유한, 2.2e-7</td>
+</tr>
+<tr>
+<td>20</td>
+<td>1,622</td>
+<td>inf/NaN</td>
+<td>유한, 2.2e-7</td>
+</tr>
+<tr>
+<td>60</td>
+<td>4,865</td>
+<td>inf/NaN</td>
+<td>유한, 2.2e-7</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드 초기화에서 한 채널의 64토큰 누적 −G는 최대 exp(a)·dt·64 ≤ 16 · 0.1 · 64 = 102.4로 float32 한계(88.7) 위입니다. 이 입력(시드 하나)에서는 81.1로 한계 바로 아래였습니다. 그래서 <strong>식 (19)의 정규화는 유도용이고 구현은 상대 감쇠로 합니다</strong>(<code>04</code> D3). 논문은 이 차이를 본문에서 말하지 않고 부록 D.1이 fp32 감쇠를 말할 뿐입니다.</li>
+</ul>
+<h2>3. 묶기 환원 (식 10 → KDA → Gated DeltaNet, 부록 A.5, 식 48)</h2>
+<p>식 (7)(KDA)과 식 (6)(Gated DeltaNet)을 GDN-2 함수와 별개로 구현해 비교했습니다(L = 96, d = 32).</p>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>b = β·1, w = β·1: 순환식 GDN-2 = 식 (7) KDA</td>
+<td>출력 6.7e-16, 상태 2.0e-15</td>
+</tr>
+<tr>
+<td>감쇠도 스칼라: = 식 (6) Gated DeltaNet</td>
+<td>출력 1.3e-15, 상태 1.3e-15</td>
+</tr>
+<tr>
+<td>묶은 게이트에서 청크식(C = 32) = KDA</td>
+<td>8.9e-16</td>
+</tr>
+<tr>
+<td>식 (48)의 Ē = β γ² K̄ (스칼라 감쇠와 묶은 β)</td>
+<td>2.8e-17</td>
+</tr>
+<tr>
+<td>묶지 않으면(채널별 b, w) KDA와 달라짐(음성 대조)</td>
+<td>최대 차 0.63</td>
+</tr>
+</tbody>
+</table>
+<p><strong>결론:</strong> &quot;GDN-2는 KDA와 Gated DeltaNet을 특수 경우로 포함한다&quot;는 주장은 식 수준에서 맞습니다. 이 포함 관계는 <strong>모델 클래스의 포함</strong>이고, 학습된 가중치가 항상 그 부분 공간에 머문다는 뜻이 아닙니다.</p>
+<h2>4. 논문이 다루지 않은 것: 한 걸음 전이의 팽창과 공식 코드의 <code>beta_guard</code></h2>
+<h3>4.1 유도</h3>
+<p>전이 행렬은 M_t = (I − k(b⊙k)ᵀ)D_t입니다. 먼저 N := I − k eᵀ (e = b⊙k, ‖k‖ = 1)의 특이값을 구합니다. N은 단위 행렬에 랭크 1을 더한 것이므로 d − 2개의 특이값이 1이고 나머지 둘 σ₁ ≥ σ₂는 두 식으로 정해집니다.</p>
+<ul>
+<li>행렬식: σ₁σ₂ = |det N| = |1 − eᵀk| = |1 − a|, a := Σ b_i k_i².</li>
+<li>프로베니우스 노름: ‖N‖²_F = d − 2a + ν, ν := ‖e‖² = Σ b_i² k_i². 따라서 σ₁² + σ₂² = 2 − 2a + ν.</li>
+<li>a ≤ 1(b ∈ [0,1])이면 (σ₁ − σ₂)² = ν이고 <strong>σ₁ = (√ν + √(ν + 4(1 − a)))/2</strong>.</li>
+</ul>
+<p><strong>σ₁ ≤ 1 ⇔ ν ≤ a².</strong> 코시-슈바르츠로 ν = Σ b²k² ≥ (Σ b k²)² = a²이므로 등호는 b가 k의 지지 위에서 상수일 때뿐입니다. 곧 <strong>b가 채널마다 다르면 N은 (감쇠가 없을 때) 반드시 팽창합니다(σ₁ &gt; 1).</strong> KDA처럼 b = β·1이면 N은 대칭이고 σ₁ = 1입니다.</p>
+<p>고유값은 1(d − 1개)과 1 − a이므로 b ∈ [0,1]에서는 고유값이 [0,1] 안이라 <strong>스펙트럼 반지름은 ≤ 1</strong>이지만, N이 비정규(비대칭)라서 <strong>놈은 1을 넘을 수 있습니다.</strong> 놈이 1을 넘는 걸음이 여러 번 쌓이면 방향에 따라 상태가 일시적으로 커집니다(비정규 과도 증폭). 최악의 경우는 b ∈ {0, 1}로 b = 1인 채널이 k의 질량 m을 가질 때 σ₁(m) = (√m + √(4 − 3m))/2이고, m = 1/3에서 최대 <strong>2/√3 ≈ 1.1547</strong>입니다.</p>
+<h3>4.2 수치 확인</h3>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>닫힌 꼴 σ₁이 SVD와 일치(500개, b ∈ [0,1]과 [0,2] 섞음, d = 64)</td>
+<td>최대 오차 1.1e-15. 비자명 특이값의 구조(나머지가 모두 1, σ₂ =</td>
+</tr>
+<tr>
+<td>고유값 = {1, 1 − a}</td>
+<td>오차 1.6e-15</td>
+</tr>
+<tr>
+<td>묶인 b = β·1의 σ₁(β ∈ [0, 2] 격자)</td>
+<td>최대 1.0000000000000013 (= 1)</td>
+</tr>
+<tr>
+<td>최악 σ₁(b ∈ {0,1}, m 격자 10만 점)</td>
+<td>1.15470054 at m = 0.33333, 2/√3 = 1.15470054</td>
+</tr>
+<tr>
+<td>d = 3, k = (1,1,1)/√3, b = (1,0,0)</td>
+<td>σ₁ = 1.1547005</td>
+</tr>
+<tr>
+<td>좌표 상승 20회 재시작(d = 32)이 찾은 최대 σ₁</td>
+<td>1.1547005 (2/√3를 넘지 않음)</td>
+</tr>
+</tbody>
+</table>
+<p>이 값은 <strong>감쇠 D가 없는 N의 놈</strong>입니다. D_t의 감쇠가 강하면 ‖M_t‖ ≤ ‖N‖ · α_max로 보상됩니다. 공식 코드의 <code>beta_guard</code>는 이 보상 한계를 쓴 것으로 읽힙니다.</p>
+<h3>4.3 공식 코드의 <code>beta_guard</code> 수식과의 대조</h3>
+<p><code>lit_gpt/gdn2_ops/chunk_gdn2.py</code>의 <code>_gdn2_beta_guard_fwd_kernel</code>(기본 켜짐: <code>chunk_gdn2(beta_guard=True)</code>, <code>GatedDeltaNet2</code>는 인자를 주지 않음)이 한 행(토큰, head)마다 하는 일을 numpy로 옮겨 적었습니다.</p>
+<ul>
+<li>n = ‖k‖², a = Σ b k², ν = Σ b²k², r² = max(nν − a², 0), c² = exp(−2 g_max)(g_max는 채널 중 가장 약한 로그 감쇠, ≤ 0), r²_crit = max((c² − 1)(1 − (1 − a)²/c²), 0).</li>
+<li>r² &gt; r²_crit이면 &quot;위험&quot;으로 보고 b를 키 가중 평균 μ = a/n 쪽으로 η만큼 수축합니다(b' = μ + η(b − μ), η = √((1 − 1/32) r²_crit/r²)). 감쇠와 쓰기 게이트는 건드리지 않습니다.</li>
+</ul>
+<p><strong>유도로 확인한 것:</strong> n = 1이면 r²_crit 조건은 σ₁(I − k eᵀ) ≤ c = 1/α_max와 <strong>정확히 같은 조건</strong>입니다. σ₁ ≤ c ⇔ c√ν ≤ c² − 1 + a ⇔ c²(r² + a²) ≤ (c² − 1 + a)² ⇔ r² ≤ (c² − 1)(1 − (1 − a)²/c²). 수축은 a' = Σ b'k² = μn = a를 보존합니다(곧 <strong>고유값 1 − a, 곧 음의 고유값 변형이 쓰는 반사 방향의 크기는 그대로</strong>), 대비 r²만 줄입니다.</p>
+<table>
+<thead>
+<tr>
+<th>확인(고정 시드 2,000행, d = 64, 대비 큰 b, 감쇠 세기 10⁻³–10^0.3)</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>판정 &quot;r² ≤ r²_crit&quot;과 &quot;σ₁ ≤ c&quot;가 다른 행</td>
+<td>0</td>
+</tr>
+<tr>
+<td>가드 전 ‖(I − k(b⊙k)ᵀ)D‖₂ &gt; 1인 행 / 가드가 위험으로 표시한 행</td>
+<td>1,356 / 1,604 (가드는 충분조건이라 g_max를 쓰므로 보수적)</td>
+</tr>
+<tr>
+<td>가드 후 ‖M‖₂ &gt; 1인 행, 가드 후 최대 놈</td>
+<td>0, 0.99983</td>
+</tr>
+<tr>
+<td>같은 실험, erase 범위 [0, 2] (a &gt; 1인 행 1,061개)</td>
+<td>판정 불일치 0, 가드 전 위반 1,601, 가드 후 위반 0, 최대 놈 0.99986</td>
+</tr>
+<tr>
+<td>스칼라(묶인) b = 0.7</td>
+<td>위험 아님, 변경 없음</td>
+</tr>
+</tbody>
+</table>
+<p>비율(1,356 / 2,000 등)은 <strong>내가 고른 극단 입력 분포의 값이고 학습된 모델의 활성률이 아닙니다.</strong> 실제 모델에서 가드가 얼마나 자주 켜지는지는 체크포인트가 없어 모릅니다(워크스테이션 후속 과제).</p>
+<h3>4.4 의미와 이후 문헌</h3>
+<ul>
+<li>논문은 &quot;erase 게이트를 [0,1]로 sigmoid&quot;로만 쓰고 D.2는 &quot;비대칭이지만 정규화가 T와 A_qk의 크기를 안정시킨다&quot;고만 적습니다. 전이가 놈 팽창을 일으킬 수 있다는 분석은 본문과 부록에 없습니다.</li>
+<li>이후 문헌 둘(KDA+ arXiv:2611.34051, Flash-GDN2 arXiv:2612.14177, 초록 수준)이 GDN-2의 <strong>비정규 erase 연산자의 방향 이득 누적이 학습 발산(장문)의 원인</strong>이라고 보고하고, <code>beta_guard</code>를 &quot;erase 선택성을 납작하게 하는 스칼라 사영&quot;으로 평가합니다. 이 폴더의 유도(σ₁ = 닫힌 꼴, 최악 2/√3, 가드 = 정확한 조건, 평균 보존 수축)와 같은 방향입니다. 다만 그쪽 본문을 읽지 않았으므로 &quot;같은 현상을 가리킨다&quot;까지만 씁니다(<code>04</code> C14).</li>
+<li><strong>논문의 실험이 가드를 켠 채 돌았는지 논문은 말하지 않습니다.</strong> 공개 코드의 기본값은 켜짐이므로 켜진 채일 가능성이 높지만 확인할 수 없습니다(<code>04</code> D1). 켜졌다면 b는 학습된 값 그대로가 아니라 가드 통과 값이고, &quot;채널별 erase&quot;의 효과는 가드가 허용한 대비 안에서의 효과입니다.</li>
+<li>표 S.4의 [0,1] 범위가 우연 수준(S3 18.3, 우연 16.7)인 이유는 이 분석과 일치합니다. 고유값 1 − a ∈ [0,1]이라 반사(음의 고유값)를 표현할 수 없고(Grazzi 외의 결과), 범위를 [0,2]로 열면 1 − a ∈ [−1,1]입니다.</li>
+</ul>
+<h2>5. 파라미터 수와 상태 크기 산술</h2>
+<p><strong>상태 크기(식 91, 92):</strong> H·d_k·d_v = 16·128·128 = 262,144, Mamba-2·3의 (2·d_model)·d_state = 4096·64 = 262,144로 같습니다(층당, 학습 배치 1개당 원소 수). fp32 상태(부록 D.3)로는 층당 1.0 MiB, 재귀형 18층이면 18 MiB입니다.</p>
+<p><strong>상태/d_model:</strong> 부록 E.1은 d_model = 2048이라 128 d_model이라고 쓰지만 공식 config의 <code>n_embd</code>는 2304이고 <code>GatedDeltaNet2(hidden_size=n_embd)</code>는 head 수 16(기본값)·head_dim 128이라 key_dim = 2048입니다. 상태 크기 262,144는 그대로이고 상태/d_model은 113.8입니다(<code>04</code> D2).</p>
+<p><strong>총 파라미터(공식 <code>config.py</code> 주석 대 우리 계산):</strong> 층 구성(<code>gdn2.py</code>)에서 GDN-2 층 하나는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>q, k, v 사영(2304 → 2048 ×3)</td>
+<td>14,155,776</td>
+</tr>
+<tr>
+<td>짧은 합성곱 q, k, v(깊이별, 폭 4, bias 없음)</td>
+<td>24,576</td>
+</tr>
+<tr>
+<td>f_proj(감쇠 사영, 2304 → 128 → 2048의 <strong>랭크 128 2층</strong>)</td>
+<td>557,056</td>
+</tr>
+<tr>
+<td>b_proj, w_proj(각 2304 → 2048)</td>
+<td>4,718,592 × 2</td>
+</tr>
+<tr>
+<td>A_log(16) + dt_bias(2048)</td>
+<td>2,064</td>
+</tr>
+<tr>
+<td>g_proj(출력 게이트, 2304 → 128 → 2048, bias 포함)</td>
+<td>559,104</td>
+</tr>
+<tr>
+<td>o_norm(128), o_proj(2048 → 2304)</td>
+<td>128, 4,718,592</td>
+</tr>
+<tr>
+<td><strong>합</strong></td>
+<td><strong>29,454,480</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>MLP(SwiGLU): 3 · 2304 · 6208 = 42,909,696(재귀형), 3 · 2304 · 6784 = 46,891,008(하이브리드). SWA 층(qkv 2304 → 6912, proj 2304 → 2304): 21,233,664. 층 정규화 2 · 2304.</li>
+<li>재귀형 18층: 18 · (29,454,480 + 42,909,696 + 4,608) = <strong>1,302,638,112</strong>, 하이브리드(GDN-2 9층 + SWA 9층): <strong>1,300,314,384</strong>. <strong>두 값은 config 주석의 &quot;Total parameters&quot;와 정확히 일치합니다.</strong></li>
+<li>이 값에는 wte(32000 × 2304), 비공유 lm_head(32000 × 2304), 최종 정규화(2304)가 들어 있지 않습니다. 합 147,458,304를 더하면 <strong>재귀형 1,450,096,416, 하이브리드 1,447,772,688</strong>입니다. 곧 논문의 &quot;1.3B&quot;는 <strong>비임베딩 파라미터 수</strong>이고 총 파라미터는 약 1.45B입니다. 같은 모델의 공개 체크포인트가 &quot;1.45B&quot;로 불린다는 이후 문헌의 서술(Flash-GDN2 초록)과 맞습니다.</li>
+<li><strong>KDA와 같은 차원에서의 차이(우리 추론):</strong> KDA의 스칼라 β 사영(2304 → 16) 하나 대신 GDN-2는 b_proj, w_proj 두 개(2 · 2304 · 2048)를 가집니다. 층당 +9,400,320, 18층 +169,205,760으로 총 파라미터의 약 13.0%입니다. 같은 총 파라미터로 맞추려면 KDA 쪽 MLP 중간 크기가 층당 약 1,360(= 9,400,320/(3 · 2304)) 커야 합니다. 논문의 1.3B 비교는 &quot;파라미터 일치&quot;를 말하지만 방법을 쓰지 않았고(31.6B 실험만 &quot;FFN 크기를 조금 조정&quot;이라고 씀) KDA 설정은 공개되지 않았습니다. 일치가 어떻게 이뤄졌는지는 알 수 없으므로 &quot;같은 파라미터에서 이긴다&quot;는 주장은 이 점에서 확인되지 않습니다.</li>
+</ul>
+<p><strong>디코딩 상태와 KV 산술(우리 계산, 1.3B 설정):</strong></p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GDN-2 상태(fp32), 재귀형 18층</td>
+<td>18 MiB / 시퀀스</td>
+</tr>
+<tr>
+<td>하이브리드: GDN-2 상태 9층</td>
+<td>9 MiB</td>
+</tr>
+<tr>
+<td>하이브리드: SWA KV(창 2048, 층당 2 · 2304 · 2 B · 2048 = 18 MiB) 9층</td>
+<td>162 MiB</td>
+</tr>
+<tr>
+<td>참고: 전역 attention 18층, 4K KV(bf16)</td>
+<td>648 MiB</td>
+</tr>
+<tr>
+<td>토큰당 디코딩 MAC(감쇠, 읽기, 쓰기, 출력 4 · d_k d_v)</td>
+<td>65,536 /head·층, 16 head 18층 약 18.9 M</td>
+</tr>
+</tbody>
+</table>
+<p>하이브리드의 일정 메모리는 상태(9 MiB)보다 SWA KV(162 MiB)가 지배합니다. &quot;상태 크기를 맞춘다&quot;는 서술은 층당 비교이고, 하이브리드는 재귀 층이 절반(9층)이라 총 재귀 상태는 재귀형의 절반입니다.</p>
+<h2>6. 학습 설정 정적 대조 (코드를 읽은 결과, 실행 없음)</h2>
+<ul>
+<li>동봉된 <code>pretrain.py</code>의 <code>tsz1024x4k_100B</code> 설정은 전역 배치 = 1024 시퀀스입니다(<code>global_batch_size = 1024 // nodes</code>, <code>args.batch_size = global_batch_size // devices</code>, 마이크로 배치 4(1.3B)). 토큰으로는 1024 · 4096 = <strong>4,194,304토큰/스텝</strong>이고 100B 토큰은 약 23,842 스텝입니다. 논문의 &quot;전역 배치 0.5M 토큰&quot;(= 128 시퀀스, 524,288)이면 약 190,735 스텝입니다. 8배 차이입니다.</li>
+<li>동봉 스크립트의 <code>NAME</code>은 <code>512x4k_15B</code>인데 <code>CONFIG</code>는 <code>tsz1024x4k_100B</code>이고 SBATCH 작업명은 &quot;0.4B&quot;로 서로 다른 설정이 섞인 예시입니다. 그래서 어느 쪽이 논문 실험의 설정인지 코드만으로 단정할 수 없습니다. <code>pretrain.py</code>는 <code>beta2 = 0.95</code>, 최소 학습률 = 학습률/10, 워밍업 = 전체 토큰의 1%(= 1B, 논문과 같음)를 씁니다. 논문은 β₂와 최소 학습률을 적지 않았습니다(<code>04</code> D6).</li>
+</ul>
+<h2>7. 표 재계산과 통계</h2>
+<p>문항 수는 논문에 없습니다. 아래 &quot;가정 n&quot;은 공개 평가 분할의 표준 크기(우리가 아는 값, lm-eval 관례)이고 <strong>가정치</strong>입니다(LAMBADA 5,153, PIQA 1,838, HellaSwag 10,042, WinoGrande 1,267, ARC-e 2,376, ARC-c 1,172, OBQA 500, SIQA 1,954, BoolQ 3,270, GSM8K 1,319, MATH-500 500, HumanEval 164, MBPP 500, MMLU-Pro 12,032, RACE 4,934, RULER 칸당 500). 짝짓지 않은 이항 표준오차는 같은 문항을 모든 모델이 푸는 짝 비교보다 큽니다(양의 상관을 무시). 곧 z를 <strong>낮게</strong> 잡는 보수적 값입니다. 문항별 결과는 공개되지 않아 McNemar는 할 수 없습니다.</p>
+<h3>7.1 산술 재계산</h3>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>재계산</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 Avg(LAMBADA 정확도 + 8개 추론, 단순 평균 9개) 13행</td>
+<td>최대 차 0.004</td>
+<td>모두 반올림 안에서 일치</td>
+</tr>
+<tr>
+<td>표 4 Avg 13행</td>
+<td>최대 차 0.005</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>표 5 범주 평균·전체 평균 3행</td>
+<td>최대 차 0.005</td>
+<td>일치(Overall: 60.135, 61.243, 62.665 대 60.14, 61.25, 62.67)</td>
+</tr>
+<tr>
+<td>표 5 &quot;10개 중 9개 1위&quot;</td>
+<td>GDN-2가 지는 칸은 RACE(78.18 대 KDA 78.47)뿐</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>표 S.1의 첫 시드 = 표 2</td>
+<td>평균 ppl (15.90 + 11.41)/2 = 13.655 대 13.66</td>
+<td>일치. Common 53.11 대 53.10, Recall 29.88 대 29.87</td>
+</tr>
+<tr>
+<td>표 S.5 지연 비 4행, &quot;4.3–6.5%&quot;, &quot;93.9–95.9%&quot;</td>
+<td>1.0435, 1.0426, 1.0566, 1.0645, 처리량 비 0.9583–0.9394</td>
+<td>맞음. 입력 지연이 0.001 ms 단위라 비율 불확실성 약 ±1–2%p</td>
+</tr>
+<tr>
+<td>그림 2의 &quot;38.0 → 36.1 Kt/s&quot;</td>
+<td>−5.0%</td>
+<td>그래프에서만 읽는 값. 같은 그래프에서 KDA 약 39.8 → 38.5, Gated DeltaNet 약 41.8 → 39.5, Mamba-2 약 44.3 → 43.3 (읽기 오차 ±0.5)</td>
+</tr>
+</tbody>
+</table>
+<p>그림 2의 값에서 GDN-2는 KDA보다 약 4–6%, Mamba-2보다 약 15% 느립니다(읽은 값 기준). 논문의 &quot;작은 상수 비용&quot;은 KDA 대비에는 맞고 Mamba-2 대비에는 15% 안팎입니다.</p>
+<h3>7.2 표 2: 1위 칸과 표본 오차</h3>
+<ul>
+<li>재귀형에서 GDN-2는 12칸 중 9칸이 1위입니다(Wiki, LMB ppl, PIQA, HellaSwag, WinoGrande, ARC-e, ARC-c, OBQA, Avg). LAMBADA 정확도는 Gated DeltaNet(49.62 대 48.09), SIQA는 Mamba-3 SISO, BoolQ는 KDA가 1위입니다.</li>
+<li>하이브리드에서는 12칸 중 9칸입니다. <strong>Wiki ppl은 Mamba-3 SISO(15.54)가 GDN-2(15.62)보다 좋고</strong>, HellaSwag은 Mamba-3 SISO, ARC-c는 Mamba-3 MIMO가 1위입니다.</li>
+<li><strong>평균 정확도 차의 항목 표본 오차(위 가정 n, 9개 벤치마크의 이항 오차를 독립으로 합침):</strong> 평균의 표준오차는 모델당 약 0.40, 차이의 표준오차는 약 0.56입니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>평균 차</th>
+<th>z (짝짓지 않은, 보수적)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>재귀형 대 Mamba-3 MIMO</td>
+<td>+0.72</td>
+<td>1.28</td>
+</tr>
+<tr>
+<td>재귀형 대 KDA</td>
+<td>+0.83</td>
+<td>1.47</td>
+</tr>
+<tr>
+<td>재귀형 대 Gated DeltaNet</td>
+<td>+1.04</td>
+<td>1.85</td>
+</tr>
+<tr>
+<td>재귀형 대 Mamba-2</td>
+<td>+1.29</td>
+<td>2.29</td>
+</tr>
+<tr>
+<td>재귀형 대 Mamba-3 SISO</td>
+<td>+1.69</td>
+<td>3.00</td>
+</tr>
+<tr>
+<td>하이브리드 대 Mamba-3 MIMO</td>
+<td>+1.25</td>
+<td>2.22</td>
+</tr>
+<tr>
+<td>하이브리드 대 Mamba-3 SISO</td>
+<td>+1.28</td>
+<td>2.26</td>
+</tr>
+<tr>
+<td>하이브리드 대 KDA</td>
+<td>+1.29</td>
+<td>2.29</td>
+</tr>
+<tr>
+<td>하이브리드 대 Gated DeltaNet</td>
+<td>+1.72</td>
+<td>3.05</td>
+</tr>
+<tr>
+<td>하이브리드 대 Transformer</td>
+<td>+3.11</td>
+<td>5.57</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>해석:</strong> 항목 표본 오차만 보면 재귀형에서 GDN-2의 평균 우위(+0.7–1.0)는 가장 가까운 세 기준선(Mamba-3 MIMO, KDA, Gated DeltaNet)과 구별되지 않습니다(z &lt; 2). 실제 격차는 <strong>학습 시드 분산</strong>에 달렸는데, 이 표의 모델에는 시드 반복이 없습니다. 부록 G의 시드 표준편차(Common 평균 0.10–0.14)를 KDA에도 같다고 가정하면 +0.83은 약 7 표준편차, 하이브리드 +1.29는 약 11 표준편차입니다. 이 가정이 맞는지는 알 수 없습니다. <strong>따라서 표 2의 평균 순위를 &quot;구별되지 않음&quot;과 &quot;구별됨&quot; 사이에서 시드 분산이 정한다고 쓰는 것이 정확합니다.</strong></li>
+<li>퍼플렉시티 차이는 항목 표본 오차를 정의할 수 없습니다(토큰 수준). 평균 ppl 기준 GDN-2 13.655 대 KDA 14.245(차 0.59), 부록 G의 시드 sd는 0.03–0.05라 시드 분산 대비로는 크지만 KDA의 분산은 모릅니다.</li>
+</ul>
+<h3>7.3 표 3: RULER 칸별</h3>
+<p>n = 500이면 정확도 값이 0.2의 배수여야 합니다. 182칸 중 180칸이 그렇고 <strong>하이브리드 Gated DeltaNet과 GDN-2의 S-NIAH-2 4K(57.3, 57.9)만 벗어납니다</strong>(<code>04</code> D10). 칸당 표본 수는 논문에 없습니다.</p>
+<table>
+<thead>
+<tr>
+<th>칸(GDN-2 대 같은 칸 차점, n = 500 가정)</th>
+<th>재귀형</th>
+<th>하이브리드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S-NIAH-2 4K</td>
+<td>93.0 대 89.0(KDA), z = 2.22</td>
+<td>57.9 대 58.2(Mamba-3 SISO), z = −0.10</td>
+</tr>
+<tr>
+<td>S-NIAH-2 8K</td>
+<td>39.2 대 32.0(GDN), z = 2.38</td>
+<td>29.2 대 27.8, z = 0.49</td>
+</tr>
+<tr>
+<td>S-NIAH-3 1K</td>
+<td>92.0 대 89.8, z = 1.21</td>
+<td>99.6 대 99.4, z = 0.45</td>
+</tr>
+<tr>
+<td>S-NIAH-3 2K</td>
+<td>89.8 대 72.4(Mamba-3 MIMO), z = 7.21</td>
+<td>99.0 대 98.4, z = 0.84</td>
+</tr>
+<tr>
+<td>S-NIAH-3 4K</td>
+<td><strong>31.8 대 60.6(Gated DeltaNet), z = −9.54</strong></td>
+<td>55.6 대 54.2, z = 0.44</td>
+</tr>
+<tr>
+<td>MK-NIAH-1 1K</td>
+<td>72.6 대 58.0, z = 4.91</td>
+<td>93.0 대 91.4, z = 0.94</td>
+</tr>
+<tr>
+<td>MK-NIAH-1 2K</td>
+<td>51.4 대 44.2, z = 2.28</td>
+<td>84.6 대 84.0, z = 0.26</td>
+</tr>
+<tr>
+<td>MK-NIAH-1 4K</td>
+<td>37.8 대 28.0, z = 3.32</td>
+<td>48.0 대 46.6, z = 0.44</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>재귀형:</strong> MK-NIAH-1 세 길이(z 2.3–4.9)와 S-NIAH-3 2K(z 7.2)는 표본 오차 밖입니다. S-NIAH-2 4K, 8K는 z ≈ 2.2–2.4로 경계, S-NIAH-3 1K는 안입니다. 반면 <strong>S-NIAH-3 4K는 Gated DeltaNet이 GDN-2보다 훨씬 좋고(z = −9.5)</strong> 논문 본문은 이 칸을 말하지 않습니다. &quot;재귀형이 모든 interference 칸에서 이긴다&quot;는 읽기는 틀립니다.</li>
+<li><strong>하이브리드:</strong> 위 8칸(S-NIAH-2, 3, MK-NIAH-1) 모두 |z| &lt; 1입니다(S-NIAH-1 4K, 8K는 이 표에 넣지 않았고 차 3.4, 1.2점으로 같은 수준). 논문이 &quot;하이브리드도 같은 양상&quot;이라고 쓰는 우위(차 0.2–1.6점)는 한 번 실행, n = 500 가정에서 표본 오차 안입니다.</li>
+<li><strong>같은 모델의 재귀형 대 하이브리드(GDN-2):</strong> S-NIAH-1 4K 100.0 대 55.2, 8K 97.8 대 27.4, S-NIAH-2 4K 93.0 대 57.9로 <strong>하이브리드가 훨씬 나쁩니다.</strong> KDA와 Gated DeltaNet도 같습니다(예: S-NIAH-1 4K 99.2 대 51.8, 100.0 대 47.2). 짧은 길이(S-NIAH-3 1K, MK-NIAH 1K)에서는 하이브리드가 더 좋습니다. 하이브리드의 Transformer 기준선도 4K 51.2, 8K 0.0입니다. 학습 길이 4K에서 RULER의 &quot;4K&quot; 프롬프트가 토큰화 뒤 4096을 넘고 하이브리드의 RoPE attention이 학습 길이를 넘은 입력에서 무너지는 것으로 보이지만(추정, 확인 못 함), 논문은 이를 설명하지 않습니다. 따라서 <strong>표 3의 하이브리드 4K/8K 칸은 순수 검색 능력이 아니라 길이 외삽 실패가 섞인 값</strong>으로 읽는 것이 안전합니다.</li>
+</ul>
+<h3>7.4 표 4: 실제 문서 검색</h3>
+<ul>
+<li>재귀형 GDN-2는 SWDE, SQuAD, FDA, TriviaQA에서 1위이지만 <strong>DROP은 17.87로 여섯 모델 중 최저</strong>(KDA 21.80, Mamba-2 19.60)이고 NQ도 1위가 아닙니다. 평균 우위(+1.21 대 KDA)는 FDA(+5.08)와 SWDE(+1.16)가 만들고 DROP(−3.93)이 깎습니다. 칸마다 변동이 커서(예: FDA 11.08–19.98) 평균 하나를 인용하는 것은 조심해야 합니다.</li>
+<li>하이브리드 GDN-2는 SWDE, TriviaQA, NQ, 평균에서 1위(평균 42.28 대 Mamba-3 SISO 41.01)이고 칸마다 차이가 작습니다. 문항 수가 논문에 없어 오차는 계산하지 않았습니다(SWDE, FDA, DROP 등의 표본 수 미확인).</li>
+</ul>
+<h3>7.5 표 5: 31.6B 하이브리드(단일 실행)</h3>
+<table>
+<thead>
+<tr>
+<th>비교(GDN-2 대)</th>
+<th>항목</th>
+<th>차</th>
+<th>z (가정 n, 짝짓지 않은)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KDA</td>
+<td>GSM8K</td>
+<td>+4.62</td>
+<td>2.82</td>
+</tr>
+<tr>
+<td>KDA</td>
+<td>MMLU-Pro</td>
+<td>+0.84</td>
+<td>1.35</td>
+</tr>
+<tr>
+<td>KDA</td>
+<td>ARC-c, WinoGrande</td>
+<td>+1.96, +1.97</td>
+<td>1.17, 1.08</td>
+</tr>
+<tr>
+<td>KDA</td>
+<td>HumanEval, MBPP, MATH-500, HellaSwag</td>
+<td>+0.48, +1.34, +0.80, +0.09</td>
+<td>0.09, 0.43, 0.26, 0.15</td>
+</tr>
+<tr>
+<td>KDA</td>
+<td>RACE</td>
+<td>−0.29</td>
+<td>−0.35</td>
+</tr>
+<tr>
+<td>Mamba-2</td>
+<td>GSM8K, RACE</td>
+<td>+7.43, +2.68</td>
+<td>4.46, 3.16</td>
+</tr>
+<tr>
+<td>Mamba-2</td>
+<td>그 밖</td>
+<td>+0.25 – +4.40</td>
+<td>0.11 – 1.52</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>전체 평균 차는 대 KDA +1.42(SE ≈ 0.92, z ≈ 1.5), 대 Mamba-2 +2.53(z ≈ 2.7)입니다(MMLU-Str 제외 근사). <strong>KDA 대비 전체 이득은 문항 표본 오차만으로도 유의 경계 아래이고 시드 분산은 한 번 학습이라 모릅니다.</strong> 개별 이득은 GSM8K(대 KDA z = 2.8)에 모여 있고(범주 평균 math +2.71), HumanEval(n = 164)의 +0.48은 표본 오차의 약 0.1배입니다. HumanEval 값이 164의 배수 비율이 아닌 것(43.31%는 71.03문항)은 여러 샘플의 평균 pass@1로 보입니다.</li>
+<li>Mamba-3는 이 표에 없습니다. 같은 FFN 중간 크기 조정으로 &quot;iso-parameter&quot;라고 하지만 조정 폭은 적혀 있지 않습니다.</li>
+</ul>
+<h3>7.6 절제 표 6, S.2, S.3 (단일 실행, 시드 sd 0.10 Common 기준)</h3>
+<table>
+<thead>
+<tr>
+<th>변형(GDN-2 − 변형)</th>
+<th>Common</th>
+<th>S-NIAH-2 4K</th>
+<th>S-NIAH-3 2K</th>
+<th>MK-NIAH-1 4K</th>
+<th>Recall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>w만 채널(b 스칼라)</td>
+<td>+0.66 (6.6 sd)</td>
+<td>+2.4 (z 1.4)</td>
+<td>+18.4 (z 7.6)</td>
+<td>+7.2 (z 2.4)</td>
+<td>+0.96</td>
+</tr>
+<tr>
+<td>b만 채널(w 스칼라)</td>
+<td>+0.32 (3.2 sd)</td>
+<td>+0.9 (z 0.5)</td>
+<td>+5.2 (z 2.5)</td>
+<td>+2.6 (z 0.9)</td>
+<td>+0.37</td>
+</tr>
+<tr>
+<td>b = w로 묶음(표 S.2, 같은 시드 짝)</td>
+<td>+0.25 (2.5 sd)</td>
+<td>+1.2 (z 0.7)</td>
+<td>+4.6 (z 2.2)</td>
+<td>+2.7 (z 0.9)</td>
+<td>+0.36</td>
+</tr>
+<tr>
+<td>델타 보정 없음(식 29)</td>
+<td>+0.53 (5.3 sd)</td>
+<td>+7.6 (z 3.9)</td>
+<td>+17.7 (z 7.3)</td>
+<td>+6.9 (z 2.3)</td>
+<td>+0.80</td>
+</tr>
+<tr>
+<td>erase 범위 [0, 2]</td>
+<td>+0.07 (0.7 sd)</td>
+<td>−0.1</td>
+<td>+0.4</td>
+<td>+0.2</td>
+<td>+0.07</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>델타 보정의 효과는 표본 오차 밖입니다</strong>(델타 없음: S-NIAH-2 4K z 3.9, S-NIAH-3 2K z 7.3). &quot;erase 채널 구조가 write 채널 구조보다 중요&quot;는 S-NIAH-3 2K 한 칸(71.4 대 84.6, z ≈ 5)과 Common 평균(−0.66 대 −0.32)에서 뚜렷하고 나머지 칸은 z &lt; 2.5입니다. <strong>&quot;독립성이 이득이라는 표 S.2의 결론&quot;은 약합니다.</strong> Common 평균 차 0.25는 시드 sd(0.10)의 2.5배이지만 같은 시드 짝 하나이고, NIAH 세 칸은 z 0.7–2.2로 표본 오차 안이거나 경계입니다. 논문은 &quot;독립 게이트가 모든 지표를 개선한다&quot;고 쓰는데 맞는 것은 <strong>부호가 모두 같다</strong>(5개 지표가 모두 GDN-2 우위)는 점이고 크기는 약합니다. 시드 반복이 없어 이 한 쌍으로 독립성 이득을 확정하기 어렵습니다.</li>
+<li>**[0, 2] 범위의 &quot;이득 없음&quot;**은 차이가 시드 sd보다 작으므로 맞습니다(동등성은 TOST 형으로 다시 보지 않았습니다. 평균 ppl 차 0.04 대 시드 sd 0.03이라 같은 수준입니다).</li>
+</ul>
+<h3>7.7 표 S.1: 세 시드 비교</h3>
+<p>Welch t 검정(세 시드, 표본 sd, 자유도 3.3–3.8):</p>
+<table>
+<thead>
+<tr>
+<th>비교(GDN-2 대)</th>
+<th>지표</th>
+<th>차</th>
+<th>t</th>
+<th>p(양측)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RWKV-7</td>
+<td>평균 ppl</td>
+<td>−0.61</td>
+<td>−18.1</td>
+<td>2.1e-4</td>
+</tr>
+<tr>
+<td>RWKV-7</td>
+<td>Common</td>
+<td>+0.89</td>
+<td>9.0</td>
+<td>1.3e-3</td>
+</tr>
+<tr>
+<td>RWKV-7</td>
+<td>Recall</td>
+<td>+1.33</td>
+<td>11.1</td>
+<td>6.6e-4</td>
+</tr>
+<tr>
+<td>FG²-GDN+</td>
+<td>평균 ppl</td>
+<td>−0.52</td>
+<td>−18.0</td>
+<td>9.5e-5</td>
+</tr>
+<tr>
+<td>FG²-GDN+</td>
+<td>Common</td>
+<td>+0.72</td>
+<td>7.6</td>
+<td>2.1e-3</td>
+</tr>
+<tr>
+<td>FG²-GDN+</td>
+<td>Recall</td>
+<td>+1.14</td>
+<td>9.9</td>
+<td>8.5e-4</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 비교는 논문 가운데 <strong>가장 단단한 통계 근거</strong>입니다(세 시드, 같은 블록·파라미터·상태 크기·레시피, 논문이 표본 sd를 보고). 단, 시드 3개로 정규성과 등분산을 검정할 수 없고 시드가 무엇을 바꾸는지(초기화만인지, 데이터 순서까지인지) 쓰지 않았습니다. 이 검정은 평가 문항을 고정하고 학습 시드 분산만 봅니다. 새 문항으로 일반화하려면 항목 표본 오차(Common 평균 차에 약 0.56, 위 가정 n)를 더해야 하고, 같은 문항을 모든 모델이 푸므로 짝 효과로 그중 일부는 상쇄됩니다.</li>
+<li>RWKV-7과 FG²-GDN+의 구현은 저자가 같은 블록 안에 다시 구현한 것입니다(논문 G.2). 공식 구현과 같다는 확인은 없습니다.</li>
+</ul>
+<h3>7.8 표 S.4: 상태 추적</h3>
+<p>세 시드 평균 ± sd 길이 512, S3 74.2 ± 1.8 대 KDA 52.4 ± 2.2(차 21.8, sd의 10배 이상), S4 28.6 ± 1.3 대 15.8 ± 0.9, A5 9.7 ± 0.6 대 5.0 ± 0.4, S5 2.8 ± 0.2 대 1.5 ± 0.1입니다. S5는 우연(0.8)에 가깝습니다. 논문의 서술(&quot;S5의 낮은 정확도는 모든 모델의 한계&quot;)과 같습니다. [0,1] 범위가 우연 근처인 것은 §4의 고유값 분석이 예측하는 방향입니다.</p>
+</section>
+<section class="chapter"><h1>04. 코드 대조 (D1–D13)와 주장 검증 (C1–C17)</h1>
+<p>공식 코드(<code>github.com/NVlabs/GatedDeltaNet-2</code>, 커밋 <code>de8476d</code>, 2026-10-11 push)를 <strong>정적으로만</strong> 읽었습니다. Triton·CUDA·flash-attn·flash-linear-attention이 필요하고 설치가 금지라 실행하지 않았고, 커널 수식은 numpy로 옮겨 적어 <code>03</code> §4에서 확인했습니다. 코드에는 GDN-2의 층, 커널, 모델 두 설정, 학습 스크립트만 있고 <strong>기준선 구현과 평가 코드는 없습니다</strong>(<code>02</code> §5). 이후 문헌은 arXiv 초록까지만 읽었습니다. 판정 어휘: 확인(식·표 수준), 수정(범위를 좁혀야 함), 약함(증거가 주장보다 작음), 확인 불가.</p>
+<h2>D. 논문 ↔ 코드, 논문 내부 불일치</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>위치</th>
+<th>내용</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>코드 <code>chunk_gdn2.py</code>, <code>fused_recurrent_gdn2.py</code>, <code>gdn2.py</code>; 논문 식 (11), 부록 D.2</td>
+<td><strong><code>beta_guard</code>(기본 켜짐)가 erase 게이트 b를 가드 통과 값으로 바꿉니다.</strong> 키 가중 평균 μ 쪽으로 대비를 수축해 ‖(I − k(b⊙k)ᵀ)D‖₂ ≤ 1을 보장합니다(<code>03</code> §4). <code>GatedDeltaNet2</code>는 <code>beta_guard</code>를 인자로 주지 않아 기본 True입니다. 논문 본문·부록에는 이 장치와 팽창 분석이 없습니다. 논문 실험이 가드를 켠 채 돌았는지 논문은 말하지 않습니다</td>
+<td>&quot;채널별 erase&quot;의 효과가 가드가 허용한 대비 안의 효과일 수 있습니다. 이후 문헌 둘이 이 팽창을 학습 불안정의 원인으로 보고(C14)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>논문 부록 E.1 대 <code>config.py</code></td>
+<td>논문: d_model = 2048, 상태 = 128 d_model. 코드 <code>gdn2_1.3B</code>: <code>n_embd</code> 2304, 18층, <code>n_head</code> 18(SWA), <code>GatedDeltaNet2</code>는 head 16·head_dim 128이라 key_dim 2048. 상태 크기 262,144는 같고 상태/d_model = 113.8</td>
+<td>설명 불일치. 모델 크기 서술과 상태 크기 일치 서술의 근거 숫자가 다름</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>논문 식 (19), (34)–(35) 대 <code>chunk_gdn2.py</code></td>
+<td>논문의 정규화(k̄ = γ^{-1}⊙k, ē = γ⊙e)는 유도용입니다. 커널은 γ^{-1}를 만들지 않고 상대 감쇠 <code>exp2(b_g − b_gj)</code>(r ≥ s, ≤ 1)로 T와 A_qk를 만듭니다. 두 방식은 float64에서 1e-15로 같습니다. float32에서 literal은 한 채널의 청크 내 누적 −G가 88.7을 넘으면 넘치고, 코드 초기화의 최악이 102.4입니다(<code>03</code> §2)</td>
+<td>수식은 맞지만 구현 서술(본문 §3.3)이 실제 계산과 다름. 재현 시 식 (19)를 그대로 옮기면 float32에서 깨질 수 있음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>논문 식 (12), (87), 그림 1 대 <code>gdn2.py</code></td>
+<td>논문의 감쇠 사영 W_f와 출력 게이트는 단일 선형처럼 쓰였지만 코드는 <code>f_proj</code>, <code>g_proj</code> 모두 <strong>랭크 128의 2층</strong>(2304 → 128 → 2048)이고 <code>g_proj</code>는 bias가 있습니다. 파라미터 수는 이 구성이어야 config 주석(1,302,638,112)과 정확히 맞습니다(<code>03</code> §5)</td>
+<td>논문 서술대로 구현하면 파라미터가 달라짐. 감쇠·출력 게이트가 저랭크인 것은 KDA의 구성을 따른 것으로 보임(추정)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>논문 식 (1)–(10) 대 <code>chunk_gdn2.py</code></td>
+<td>코드는 <code>scale = d_k^{-1/2}</code>를 q 항(A_qk와 출력, 청크 경로에서 확인)에 곱합니다. 논문 식의 o_t = S_tᵀq_t에는 없음</td>
+<td>출력 크기 규약. 논문 식만 재현하면 출력이 √d_k = 11.3배 큼(q가 L2 정규화된 상태에서)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>논문 §4, 부록 E.1 대 <code>pretrain.py</code>, <code>scripts/*.sh</code></td>
+<td><strong>전역 배치:</strong> 논문 0.5M 토큰(≈ 128 시퀀스 × 4096). 동봉 설정 <code>tsz1024x4k_100B</code>는 1024 시퀀스 × 4096 = 4,194,304토큰/스텝(100B 토큰 ≈ 23,842 스텝 대 논문 규모 ≈ 190,735 스텝). 예시 스크립트는 <code>NAME</code> 512x4k_15B, <code>CONFIG</code> 1024x4k_100B, SBATCH 작업명 &quot;0.4B&quot;로 서로 다름. 코드는 β₂ = 0.95, 최소 학습률 = 학습률/10을 쓰고 논문은 적지 않음. 워밍업 = 토큰의 1%(= 1B)는 논문과 같음</td>
+<td>논문 실험의 정확한 설정이 코드로 확정되지 않음. 4.19M이 맞다면 같은 100B 토큰에서 스텝 수가 1/8</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>논문 &quot;1.3B&quot;, 부록 E.1 대 <code>config.py</code> 주석</td>
+<td>총 파라미터 1,302,638,112는 <strong>비임베딩</strong>입니다. 우리 계산이 정확히 일치하고(<code>03</code> §5) 임베딩 + 비공유 lm_head + 최종 정규화 147,458,304를 더하면 1.450B</td>
+<td>&quot;1.3B&quot;를 총 파라미터로 인용하면 틀림. 기준선도 같은 방식으로 센 값인지는 알 수 없음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td><code>LICENSE</code> 대 소스 머리말, GitHub API</td>
+<td><code>LICENSE</code>는 NVIDIA Source Code License-NC(비상업, 재배포 시 전문 동봉)인데 소스 파일 머리말은 &quot;All rights reserved … Any use … without an express license agreement … is strictly prohibited&quot;입니다. GitHub는 <code>NOASSERTION</code>. 논문 체크리스트 13번은 &quot;NVIDIA Source Code License-NC&quot;라고 씀</td>
+<td>코드를 이 저장소 공개본에 넣지 않았고, 자료 표(<code>02</code> §5)에만 기록함. 재사용은 NC 조건</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>저장소 구성</td>
+<td>기준선(KDA, Mamba-3, Gated DeltaNet, Mamba-2, RWKV-7, FG²-GDN+), 평가(RULER, 표 4), 31.6B 설정, 체크포인트가 없음. 의존성 <code>flash-linear-attention</code>을 git HEAD로 설치하도록 되어 있고 고정되지 않음(torch 2.9.0, flash-attn 2.8.3은 고정)</td>
+<td>표 2–6의 기준선 수치를 저장소만으로 재현할 수 없음. 커널이 fla의 <code>chunk_kda</code>, <code>chunk_gated_delta_rule_*</code> 일부를 가져다 쓰므로 fla 판에 따라 동작이 바뀔 수 있음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>논문 표 3</td>
+<td>182칸 중 180칸이 0.2의 배수(n = 500)인데 **하이브리드 Gated DeltaNet의 S-NIAH-2 4K(57.3)와 GDN-2(57.9)**만 격자 밖입니다. 칸당 표본 수는 논문에 없음</td>
+<td>해당 칸의 n이나 반올림이 다른 것으로 보임(추정). z 계산의 n = 500 가정이 이 두 칸에서는 맞지 않을 수 있음</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>논문 §3.5, 그림 1 대 <code>model.py</code>, <code>config.py</code></td>
+<td>일치 확인: 하이브리드 <code>swa_gdn2_1.3B</code>는 <code>gdn2_per_layer = 2</code>로 짝수 층이 GDN-2, 홀수 층이 창 2048 attention(flash-attn <code>window_size = (local_window − 1, 0)</code>)이고 각 층에 MLP가 붙어 [GDN-2, MLP, SWA, MLP] 반복과 같습니다. 재귀형과 하이브리드는 <strong>MLP 중간 크기가 다릅니다</strong>(6208 대 6784)</td>
+<td>구조 서술은 코드와 같음. 하이브리드의 재귀 층은 9개라 재귀형(18개)의 절반</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>논문 §4 본문 대 표 3</td>
+<td>본문이 재귀형에서 GDN-2가 &quot;interference-heavy&quot; 칸을 이끈다고 쓰지만 같은 표의 <strong>S-NIAH-3 4K는 Gated DeltaNet 60.6 대 GDN-2 31.8</strong>이고 본문은 이 칸을 말하지 않습니다. 하이브리드에 대해서는 차이가 0.2–1.6점으로 n = 500 가정에서 표본 오차 안입니다(<code>03</code> §7.3)</td>
+<td>본문의 승패 서술을 그대로 인용하면 표와 어긋남</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>논문 §4 대 표 2</td>
+<td>&quot;재귀형과 하이브리드 모두 최고 평균&quot;은 맞지만(표 2 Avg 재계산 최대 차 0.004) 하이브리드 <strong>Wiki ppl은 Mamba-3 SISO(15.54)가 GDN-2(15.62)보다 좋습니다</strong>. 부록 S.5의 지연은 &quot;modeled&quot;이고 H = 128, d = 64로 1.3B 구성(H = 16, d = 128)과 다름</td>
+<td>평균 하나로 칸별 우위를 읽지 말 것</td>
+</tr>
+</tbody>
+</table>
+<h2>C. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문 주장 (위치)</th>
+<th>우리 검증 / 이후 문헌</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>GDN-2는 KDA와 Gated DeltaNet을 특수 경우로 포함한다 (§3.1, 부록 A.5)</td>
+<td><strong>우리</strong>: 묶인 게이트에서 순환식 = 식 (7) KDA(2e-15), 스칼라 감쇠까지 묶으면 = 식 (6)(1.3e-15), 청크식도 같음, 묶지 않으면 0.63 차이(<code>03</code> §3)</td>
+<td><strong>확인(식 수준)</strong>. 모델 클래스의 포함이고 학습된 가중치가 부분 공간에 머문다는 뜻이 아님</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>식 (9)가 식 (13)의 최소해이고 빠른 가중치 갱신이다 (§3.2)</td>
+<td><strong>우리</strong>: 정류점 2e-16, 유일한 극소, 식 (9) = (10) = (15) 1e-15(<code>03</code> §1)</td>
+<td><strong>확인(대수)</strong>, 단 &quot;온라인 회귀의 경사 단계&quot; 해석은 묶인 경우만: b ≠ 1이면 갱신 방향이 어떤 스칼라 손실의 경사도 아님(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>청크 WY 알고리즘(식 18–25)이 순환식과 같은 값을 낸다 (§3.3, 부록 A)</td>
+<td><strong>우리</strong>: 7개 설정에서 출력·상태 오차 ≤ 1.4e-15(d_k ≠ d_v, 짧은 마지막 청크, C = 1, C = L, b ∈ [0,2] 포함), 식 (37)(46)도 확인. 논문 부록 D.6도 fp64 기계 정밀도 일치를 자체 보고</td>
+<td><strong>확인</strong>. 구현은 γ^{-1}가 아닌 상대 감쇠(D3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>게이트를 아는 역전파(식 26–28, 65–83)가 맞다 (§3.4, 부록 B)</td>
+<td>우리는 기울기를 다시 검산하지 않음. 코드에 해당 커널(<code>chunk_gdn2_bwd_kernel_wy_dqkg_fused</code>)이 있음을 정적으로 확인. 논문 D.6: fp64에서 autograd와 기계 정밀도 일치(자체 보고)</td>
+<td><strong>확인 불가(미검증)</strong>. 논문 자체 보고만. 후속 검산 후보(torch CPU float64 autograd 대조)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>상태 크기를 맞췄으므로 이득은 더 큰 기억이 아니라 더 강한 갱신 규칙에서 온다 (§4)</td>
+<td><strong>우리</strong>: 층당 상태 262,144로 같음은 맞음(식 91, 92). 그러나 GDN-2는 KDA 대비 같은 차원에서 층당 +9.4M 파라미터(총 +13%)이고 일치 방법·KDA 설정은 비공개(<code>03</code> §5, D9). 하이브리드의 재귀 층은 9개</td>
+<td><strong>수정</strong>. &quot;상태 크기 일치&quot;는 확인, &quot;파라미터 일치 아래 갱신 규칙의 이득&quot;은 확인되지 않음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>재귀형·하이브리드 모두 평균 정확도 1위 (표 2)</td>
+<td><strong>우리</strong>: Avg 재계산 일치. 항목 표본 오차(가정 n)로 재귀형 우위 +0.72(Mamba-3 MIMO) ~ +1.04(Gated DeltaNet)는 z 1.3–1.9, 하이브리드 +1.25 ~ +1.72는 z 2.2–3.1. 시드 반복 없음(부록 G의 세 모델에만 있음, 시드 sd 0.10–0.14)</td>
+<td><strong>약함(통계)</strong>. 순위 방향은 확인, 크기는 시드 분산에 달림. 가까운 기준선과 &quot;구별된다&quot;고 인용하지 말 것</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>장문 검색에서 가장 강하다, 재귀형·하이브리드 모두 (표 3, §4)</td>
+<td><strong>우리</strong>: 재귀형 MK-NIAH-1 세 길이(z 2.3–4.9), S-NIAH-3 2K(z 7.2)는 표본 오차 밖. S-NIAH-2 4K·8K는 z 2.2–2.4 경계. <strong>S-NIAH-3 4K는 Gated DeltaNet이 훨씬 좋음(z −9.5)</strong>. 하이브리드의 간섭 칸 8개(S-NIAH-2, 3, MK-NIAH-1)는 모두</td>
+<td>z</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>실제 문서 검색(표 4)에서 최고 평균 (§4)</td>
+<td><strong>우리</strong>: 평균 재계산 일치. 재귀형 29.88 대 KDA 28.67은 FDA(+5.08)와 SWDE(+1.16)가 만들고 DROP(17.87, 여섯 모델 중 최저)이 깎음. 하이브리드 42.28 대 41.01</td>
+<td><strong>확인(평균), 칸마다 변동 큼</strong>. DROP 열세를 함께 인용. 문항 수가 없어 오차는 못 냄</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>규모(31.6B, 300B 토큰)와 전역 attention 층에서도 이득이 유지된다 (표 5)</td>
+<td><strong>우리</strong>: 재계산 일치, 10개 중 9개 1위. 전체 +1.42(대 KDA)는 항목 표본 오차(MMLU-Str 제외 근사) z ≈ 1.5이고 이득이 GSM8K(+4.62, z 2.8)에 모여 있으며 한 번 학습. Mamba-3는 비교에 없음. FFN 조정 폭 미기재</td>
+<td><strong>약함</strong>. 방향은 일관, 크기는 한 번 실행·표본 오차 근처. &quot;규모를 키워도 유지&quot;보다 &quot;한 규모에서 같은 방향&quot;으로 인용</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>두 게이트가 모두 쓰이고 erase 쪽이 이득의 대부분이다 (표 6, S.3)</td>
+<td><strong>우리</strong>: w만 채널 −0.66, b만 채널 −0.32(Common), S-NIAH-3 2K 71.4 / 84.6 / 89.8. 다른 칸은 z &lt; 2.5. 단일 실행</td>
+<td><strong>부분 확인</strong>: 채널 구조가 쓰인다는 것과 erase 쪽이 큰 것은 Common 평균과 S-NIAH-3 2K 한 칸에서 뚜렷, 나머지는 약함</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>이득은 용량이 아니라 b와 w의 <strong>독립성</strong>에서 온다 (표 S.2, 부록 H.1)</td>
+<td><strong>우리</strong>: Common +0.25(시드 sd의 2.5배)이고 같은 시드 짝 하나. NIAH 세 칸 z 0.7–2.2. 5개 지표 모두 부호는 GDN-2 우위</td>
+<td><strong>약함</strong>. 방향은 일관하나 크기가 표본 오차·시드 분산에 가까움. 시드 반복 필요</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>델타 보정이 필수다 (식 29, 표 6)</td>
+<td><strong>우리</strong>: S-NIAH-2 4K +7.6(z 3.9), S-NIAH-3 2K +17.7(z 7.3), MK-NIAH-1 +6.9(z 2.3). Common +0.53(sd의 5.3배). 파라미터·게이트 사영 동일</td>
+<td><strong>확인</strong>(표본 오차 밖 두 칸, 방향 일관)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>RWKV-7, FG²-GDN+보다 낫다 (부록 G, 표 S.1)</td>
+<td><strong>우리</strong>: Welch t 7.6–11.1(Common·Recall), 18(ppl), p ≤ 2.1e-3, 세 시드. 단 RWKV-7·FG²-GDN+는 저자의 재구현이고 시드가 무엇을 바꾸는지 미기재</td>
+<td><strong>확인(통계)</strong>, 재구현이라는 단서 필요</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>(논문에 없음) GDN-2의 비정규 erase 연산자가 학습 불안정·상태 폭증을 일으킬 수 있다</td>
+<td><strong>우리</strong>: σ₁ = (√ν + √(ν + 4(1−a)))/2, 최악 2/√3 = 1.1547(b ∈ {0,1}, 질량 1/3), 묶인 b면 1(<code>03</code> §4). 공식 코드 <code>beta_guard</code>가 이를 막음(D1). <strong>KDA+</strong>(arXiv:2611.34051, 초록)는 &quot;비대칭이 만드는 비정규 erase 연산자의 방향 이득 누적이 쓰지 않아도 상태를 기하급수로 키운다&quot;, <strong>Flash-GDN2</strong>(arXiv:2612.14177, 초록)는 &quot;비정규 과도 증폭(학습 발산의 원인)&quot;이라고 보고</td>
+<td><strong>이후 문헌이 확인(방향, 초록 수준)</strong>. 논문이 다루지 않은 한계. 본문 미확인이라 &quot;같은 현상을 가리킨다&quot;까지만</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>확장 erase 범위 [0,2]가 상태 추적을 연다 (부록 I, 표 S.4)</td>
+<td><strong>우리</strong>: S3 74.2 ± 1.8 대 KDA 52.4 ± 2.2(sd의 10배 이상), [0,1]은 18.3(우연 16.7). 고유값 1 − a ∈ [−1,1]이어야 반사가 가능(<code>03</code> §4). S5는 우연 근처(2.8 대 0.8)</td>
+<td><strong>확인(S3, S4)</strong>. 절대 정확도는 낮고 S5는 우연 수준. 1.3B에서는 [0,2]가 언어·검색에 중립(표 6)</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>처리량·디코딩 오버헤드가 작다 (그림 2, 표 S.5)</td>
+<td><strong>우리</strong>: S.5 비율 산술 맞음(4.3–6.5%). 그림 2 읽은 값으로 GDN-2는 KDA보다 약 4–6%, Mamba-2보다 약 15% 느림. S.5는 &quot;modeled&quot;, Blackwell, H = 128, d = 64로 1.3B 구성과 다르고 0.001 ms 분해능</td>
+<td><strong>부분 확인</strong>: KDA 대비에는 맞음, 처리량은 그래프만(값 표 없음), 지연은 모델링 값이라 실측으로 인용하지 말 것</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>같은 GDN-2를 하이브리드에 넣으면 이득이 더해진다 (§3.5, 표 2–4)</td>
+<td><strong>우리</strong>: 표 2·4는 재귀형보다 하이브리드가 높고 같은 정렬 유지. 표 3의 하이브리드 4K/8K는 재귀형보다 크게 낮음(D12)</td>
+<td><strong>부분 확인</strong>: 짧은 문맥·실제 검색에서는 이득, 합성 장문 검색은 오히려 낮음(원인은 추정)</td>
+</tr>
+</tbody>
+</table>
+<h2>읽은 범위</h2>
+<ul>
+<li>코드: <code>lit_gpt/gdn2.py</code>, <code>config.py</code>, <code>model.py</code>(Block), <code>pretrain.py</code>(학습 설정, 학습률 스케줄), <code>gdn2_ops/chunk_gdn2.py</code>(머리말, <code>beta_guard</code> 커널, 순전파 파이프라인, intra 커널 하나), <code>fused_recurrent_gdn2.py</code>(머리말), <code>scripts/*.sh</code>, <code>README.md</code>, <code>LICENSE</code>, <code>requirements.txt</code>, <code>pyproject.toml</code>. 역전파 커널 본문과 나머지 순전파 커널 본문은 읽지 않았습니다.</li>
+<li>이후 문헌: arXiv 초록(2611.34051, 2612.14177, 2608.13668, 2611.36424)과 abs 페이지 comment까지.</li>
+<li>학회 표기: NeurIPS 2026 공식 목록 JSON(2026-12-27 확인).</li>
+</ul>
+</section></body></html>
