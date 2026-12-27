@@ -15,7 +15,7 @@ Nemotron-H ── Nemotron-Nano-9B-v2(2508.14444, 12B → 9B, Minitron) ── N
           └─ Cosmos-Reason1(2503.15558): 8B·56B VLM을 기반으로 로봇·physical AI 추론 모델
 ```
 
-- **하이브리드 비율의 근거**는 Waleffe 외(arXiv:2406.07887)입니다. 이 논문의 §2.1이 "As suggested by prior work"로만 인용하고 비율(약 8%)을 절제로 확인하지 않습니다. 초록 수준에서 Mamba-2-Hybrid는 43% Mamba-2, 7% attention, 50% MLP입니다(읽은 범위: 초록).
+- **하이브리드 비율의 근거**는 Waleffe 외(arXiv:2406.07887)입니다. 이 논문의 §2.1이 "As suggested by prior work"로만 인용하고 비율(약 8%)을 절제로 확인하지 않습니다. Mamba-2-Hybrid는 43% Mamba-2, 7% attention, 50% MLP입니다(읽은 범위: 초록과 본문 §4.1·표 7, 2026-12-27). 같은 본문에 130M·24층 비율 절제(그림 4, 약 8% 최소)와 840M 확인이 있습니다.
 - **FFN과 Mamba-2를 번갈아 쌓고 attention을 군데군데 끼우는 블록 배열**은 Jamba(`jamba/`, 다른 에이전트 작업 중)의 "attention 1 : Mamba 7" 계열과 같은 방향이지만 MoE는 없고 층을 Mamba-2 / attention / FFN 세 종류의 독립 블록으로 셉니다. 그래서 "52층"이나 "118층"은 Transformer의 "층"(attention + FFN)과 단위가 다릅니다.
 - **첫 층이 Mamba-2라 이 구조는 `../hybrid_expressiveness/`(201)의 정의 2.3(첫 full 층 앞에 선형 층이 없는 하이브리드) 밖입니다.** 그 정리의 하한을 이 모델에 그대로 적용할 수 없습니다(`../hybrid_expressiveness/analysis/04_claim_verification.md` C6, 첫 attention 위치 7). 정의 밖 하이브리드의 확장은 그 논문에도 없습니다.
 - **MiniPuzzle**은 Minitron의 단순한 중요도 추정과 Puzzle의 NAS를 합칩니다(§3). Minitron은 이 저장소의 `minitron/`이 분석했습니다(원 논문은 Nemotron-4 15B를 깊이·MLP 뉴런·head·임베딩 축으로 가지치기).
@@ -45,7 +45,7 @@ Nemotron-H ── Nemotron-Nano-9B-v2(2508.14444, 12B → 9B, Minitron) ── N
 | Jamba | 2403.19887 | Transformer-Mamba-MoE 하이브리드 | `jamba/` |
 | Hymba | 2411.13676 | 한 층 안에서 attention head와 SSM head를 병렬로 둠, 메타 토큰, KV 공유 | 병렬 하이브리드. Nemotron-H는 직렬(층 교차) |
 | Falcon-H1 | 2507.22448 | attention과 SSM을 병렬로 합친 하이브리드 0.5B–34B | 병렬 하이브리드 |
-| Nemotron-Nano-9B-v2 | 2508.14444 | Nemotron-H 구조의 12B를 20조 토큰, FP8로 사전학습 후 Minitron으로 9B로 압축(A10G 22 GiB에서 128k) | 이 논문의 직계 후속. FP8과 압축 경로를 재사용 |
+| Nemotron-Nano-9B-v2 | 2508.14444 | Nemotron-H 구조의 12B를 20조 토큰, FP8로 사전학습 후 Minitron으로 9B로 압축(A10G 22 GiB에서 128k) | 이 논문의 직계 후속(본문 확인). 압축 경로는 재사용. FP8은 Nemotron-H의 텐서 단위 스케일이 아니라 DeepSeek-V3 블록 스케일 레시피로 바뀌었고 BF16 대조는 없음(`04` §5) |
 | Jet-Nemotron | 2508.15884 | 사전학습된 full-attention 모델에서 시작해 PostNAS로 attention 층 위치·선형 attention 블록을 탐색 | "attention을 몇 층, 어디에 둘 것인가"를 학습으로 정하는 대안. 이 논문은 고정 규칙(8%, 균등) |
 | Cosmos-Reason1 | 2503.15558 | Nemotron-H 8B와 56B 백본의 VLM에서 시작한 physical AI 추론 모델 | 이 논문의 §4가 기반으로 말하는 하류 |
 | Puzzle | 2411.19146 | 블록 단위 증류와 정수 계획법으로 추론 제약에 맞춘 NAS | MiniPuzzle의 한 부모 |

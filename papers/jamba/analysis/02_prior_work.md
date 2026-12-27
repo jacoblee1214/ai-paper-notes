@@ -1,6 +1,6 @@
 # 02. 계보, 가까운 대안, 자료 (Jamba)
 
-이후 문헌과 일부 선행 연구는 **arXiv 초록을 열어 확인한 수준**입니다(2026-12-27, arXiv abs 페이지). 본문을 읽은 것이 아니므로 증거 수준을 "초록 수준"으로 적습니다.
+이후 문헌과 일부 선행 연구는 **arXiv 초록을 열어 확인한 수준**입니다(2026-12-27, arXiv abs 페이지). 단 §3의 Jamba-1.5, Waleffe 외, Repeat After Me, Nemotron-H 4편은 같은 날 본문(arXiv PDF)까지 읽었고 해당 줄에 "본문 확인"이라고 적었습니다. 나머지는 증거 수준을 "초록 수준"으로 적습니다.
 
 ## 1. 계보
 
@@ -23,17 +23,17 @@ Transformer + MoE(GShard, Switch, Mixtral 2401.04088)
 | 위치 정보 없음 | NoPE 연구(논문 각주 7, [20]) | Mamba가 위치를 준다는 가설(§6.5, 검증 없음) |
 | 하이브리드 | H3(2212.14052), Mamba 논문 §E.2.2(Mamba-MHA "slightly better") | 1:7로 확장 |
 
-## 3. 가까운 대안과 이후 문헌 (초록 수준)
+## 3. 가까운 대안과 이후 문헌 ("본문 확인"을 적은 4편 외에는 초록 수준)
 
 | 문헌 | arXiv | 관련 서술(초록) | Jamba와의 관계 |
 |---|---|---|---|
-| Jamba-1.5 | 2408.12570 | 같은 구조로 Mini(활성 12B), Large(활성 94B)를 지시 조정해 공개, 유효 문맥 256K, 새 양자화 ExpertsInt8 | Jamba를 규모와 후처리로 확장. HF Mini의 총 파라미터가 v0.1과 같은 51,570,323,328(HF 메타데이터) |
-| An Empirical Study of Mamba-based Language Models | 2406.07887 | 8B에서 같은 데이터로 Mamba, Mamba-2, Transformer, 43% Mamba-2 + 7% attention + 50% MLP 하이브리드를 비교. 순수 SSM은 여러 과제에서 같거나 낫지만 하이브리드가 모두 앞선다는 요지 | Jamba가 못 한 **같은 데이터 8B 통제 비교**. 층 비율 7%는 Jamba의 12.5%(4/32)와 같은 부근 |
+| Jamba-1.5 | 2408.12570 | 같은 구조로 Mini(활성 12B), Large(활성 94B)를 지시 조정해 공개, 유효 문맥 256K, 새 양자화 ExpertsInt8 | Jamba를 규모와 후처리로 확장. HF Mini의 총 파라미터가 v0.1과 같은 51,570,323,328(HF 메타데이터). **본문 확인**: 1:7 비율을 "Jamba에서 최적으로 발견"이라고 자기 인용하고(§2) 새 비율 절제는 없음. 350M·1.3B, 100B 토큰에서 Mamba-1+attention이 Mamba-2+attention보다 낫다는 그림 1이 새 절제(수치 표 없음) |
+| An Empirical Study of Mamba-based Language Models | 2406.07887 | 8B에서 같은 데이터로 Mamba, Mamba-2, Transformer, 43% Mamba-2 + 7% attention + 50% MLP 하이브리드를 비교. 순수 SSM은 여러 과제에서 같거나 낫지만 하이브리드가 모두 앞선다는 요지 | Jamba가 못 한 **같은 데이터 8B 통제 비교**(본문 확인: 표 7, 12과제 평균 55.82 대 Transformer 53.17, 그림 4의 비율 절제). attention 4층이라는 개수는 Jamba(4층)와 같고, 층 비율 7%는 MLP를 별도 층으로 센 값이라 Jamba의 12.5%(4/32 혼합층)와 같은 기준으로 환산하면 6.25%(4/64)입니다 |
 | Transformers are SSMs (Mamba-2) | 2405.21060 | SSD. 하이브리드 절제는 본문 §9.2에 있음(이 저장소 `mamba2/02`는 "10% attention, 6/64층이 좋다"로 정리) | 1:7 근처의 독립된 절제 증거 |
 | Samba | 2406.07522 | Mamba와 슬라이딩 윈도 attention을 층 단위로 섞음, 3.8B·3.2T 토큰, 4K 학습 후 256K 외삽 | attention 대신 윈도 attention을 쓰는 대안(KV 캐시가 상수) |
-| Repeat After Me | 2402.01032 | 고정 크기 상태 모델은 문맥 복사·검색에서 Transformer보다 근본적으로 약하다는 이론과 실험 | §6.2의 "순수 Mamba는 ICL이 약하다"를 이론으로 받쳐 주는 쪽 |
+| Repeat After Me | 2402.01032 | 고정 크기 상태 모델은 문맥 복사·검색에서 Transformer보다 근본적으로 약하다는 이론과 실험 | §6.2의 "순수 Mamba는 ICL이 약하다"를 이론으로 받쳐 주는 쪽(본문 확인: GSSM 복사 하한은 정리 2.7, 하이브리드는 시험하지 않음) |
 | Zoology | 2312.04927 | 효율 모델의 연상 기억(recall) 격차를 측정하고 개선 | 같은 쟁점 |
-| Nemotron-H | 2504.03624 | 대부분의 self-attention 층을 Mamba로 바꾼 8B·56B/47B 하이브리드, 최대 3배 빠른 추론 | 층 비율을 더 Mamba 쪽(약 92%)으로 민 후속(분석은 진행 순서 195) |
+| Nemotron-H | 2504.03624 | 대부분의 self-attention 층을 Mamba로 바꾼 8B·56B/47B 하이브리드, 최대 3배 빠른 추론 | 층 비율을 더 Mamba 쪽(약 92%)으로 민 후속(분석은 진행 순서 195). **본문 확인**: attention 약 8%는 "선행 연구(Waleffe 외)가 제안"한 값을 따른 것이고 자체 비율 절제는 없음(§2). Jamba는 "하이브리드가 경쟁력 있다"는 최근 연구로 인용 |
 
 ## 4. 이 저장소의 다른 분석과의 관계
 

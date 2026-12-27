@@ -18,7 +18,7 @@ NVIDIA 기술 보고서(arXiv v4)를 검증 모드로 분석한 노트입니다.
 |---|---|
 | `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험 표, 한계, 판본 차이 |
-| `analysis/02_prior_work.md` | 계보, 이후 문헌(초록 수준), 자료 표 |
+| `analysis/02_prior_work.md` | 계보, 이후 문헌(일부 본문, 일부 초록 수준), 자료 표 |
 | `analysis/03_analysis.md` | 산술 검산과 표 재계산 |
 | `analysis/04_code_verification.md` | 논문과 공개 설정·모델 코드의 차이 D1-D14, 주장 검증 C1-C16 |
 | `analysis/nemotron_checks.py`, `nemotron_checks_results.json` | 검산 스크립트와 결과 |
