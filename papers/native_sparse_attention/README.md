@@ -14,12 +14,13 @@ Yuan 외 DeepSeek-AI·북경대(ACL 2025 본회의, Best Paper)를 검증 모드
 |---|---|
 | `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험 표, 한계, arXiv와 Anthology 판 차이 |
-| `analysis/02_prior_work.md` | 계보, 이후 문헌(초록 수준), 자료 표 |
+| `analysis/02_prior_work.md` | 계보, 이후 문헌(MoBA, DSA 보고서, 독립 재학습 등 본문), 자료 표 |
 | `analysis/03_analysis.md` | 접근량·KV·연산량 산술, 표 재계산과 통계 |
 | `analysis/04_code_verification.md` | 제3자 구현 대조 D1-D9, 주장 검증 C1-C15 |
 | `analysis/nsa_checks.py`, `nsa_checks_results.json` | 검산 스크립트와 결과 |
 | `analysis/nsa_toy_check.py`, `nsa_toy_results.json` | 길이 256 작은 텐서 결정적 검산 |
 | `analysis/inputs.json`, `fig_reads.json`, `read_figures.py` | 입력(설정값, 표 수치, 평가셋 크기), 그림에서 읽은 값과 읽는 스크립트 |
+| `analysis/fig_reads_anthology.json`, `read_figures_anthology.py` | Anthology 판 그림에서 읽은 값과 arXiv 판 값과의 대조(`paper/anthology.pdf` 필요, pymupdf) |
 | `analysis/plot_figs.py` | 그래프 |
 | `report/figures/` | 직접 그린 그림 |
 

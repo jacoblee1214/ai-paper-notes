@@ -18,6 +18,7 @@ DeepSeek-AI의 *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Expe
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석과 불일치 I1-I7, 계보와 후속 변형, 식 검산·산술·표 재계산, 이후 문헌 C1-C13과 공식 코드 정적 대조 D1-D8 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 78개 |
 | `analysis/extend_checks.py`, `extend_results.json` | V2, V2-Lite, V3, K2, 67B의 config.json으로 만든 디코딩 읽기·연산 표와 손익분기 일반식 |
+| `analysis/gqa_rope_mla_check.py`, `gqa_rope_mla_check_results.json` | RoPE 있는 GQA를 같은 캐시의 MLA로 쓸 수 있는지(TransMLA 문장 확인, 작은 텐서) |
 | `analysis/precision_check.py`, `precision_results.json` | 소형 무작위 가중치에서 float32, bfloat16 흡수형 대 원래형 수치 차이 |
 | `analysis/run_checks.py`, `results.json` | KV·파라미터·연산량 표, 표 8·9 z 검정, 두 경로 일치 오차 |
 

@@ -73,6 +73,6 @@ KV 캐시 원소 수는 (토큰 수) × (층 수) × (토큰·층당 폭)입니�
 | V2-Lite | `deepseek-ai/DeepSeek-V2-Lite` | 모델 라이선스 | — | — | config와 modeling 파일만 정적으로 읽음 |
 | 커널 | `github.com/deepseek-ai/FlashMLA` | MIT | 13,386 | 2026-12-02 | 정적 확인(README), 현행 판은 V3·V3.2·V4.0과 Hopper를 지원에서 뺐다고 적음 |
 | 변환 | `github.com/fxmeng/TransMLA`(별 0은 API가 돌려준 값), `github.com/JT-Ushio/MHA2MLA`(Apache-2.0, 별 217) | — | — | — | 읽지 않음 |
-| 서빙 | vLLM(Apache-2.0, 별 99,670), SGLang(Apache-2.0, 별 40,233) | — | — | — | 코드를 읽지 않았고 MLA 구현이 흡수형인지 확인하지 못함 |
+| 서빙 | vLLM(Apache-2.0, 별 99,670), SGLang(Apache-2.0, 별 40,233) | — | — | — | MLA 구현을 정적으로 읽음(`03` §4.3): 둘 다 흡수를 합친 가중치가 아니라 곱셈 순서 변경으로 구현 |
 
 내려받은 것: `config.json` 세 개(V2, V2-Lite, DeepSeek 67B)와 V3 `config.json`, V2·V2-Lite `modeling_deepseek.py`, 라이선스 파일을 `repo/hf_*`에 두었습니다(모두 1 MB 미만). 가중치는 받지 않았고 safetensors 색인의 첫 150바이트(메타데이터 `total_size`)만 범위 요청으로 읽었습니다.

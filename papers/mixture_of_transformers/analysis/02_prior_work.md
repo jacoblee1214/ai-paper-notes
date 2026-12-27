@@ -9,7 +9,7 @@ Transformer(`transformer/`) → GShard·Switch(학습된 라우팅 MoE) → Expe
         ↘ VLMo(Bao 외 2022, 모달리티별 FFN 전문가) → MoMa(Lin 외 2024, arXiv:2407.21770, 같은 저자군: 이 논문 §3.5는 "FFN만 모달리티별로 분리"한 방식이라고 서술)
 Chameleon(`chameleon/`, 이산 이미지 토큰 early fusion) ─┐
 Transfusion(`transfusion/`, 연속 패치 + 확산 손실)       ├→ Mixture-of-Transformers(이 논문): Q·K·V·O·정규화·FFN 전부를 모달리티별로, 전역 attention만 공유
-                                                         └→ LMFusion(arXiv:2412.15188, 사전학습 LM 위에 이미지용 모듈), BAGEL(arXiv:2505.14683, 이해·생성 전문가의 통합 사전학습; 제목만 확인)
+                                                         └→ LMFusion(arXiv:2412.15188, 사전학습 LM 위에 이미지용 모듈), BAGEL(arXiv:2505.14683, 이해·생성 전문가의 통합 사전학습; 본문 정독)
 로봇: π0(행동 전문가를 별도 가중치로) · AW-0(코드·영상·행동 전문가의 MoT)
 ```
 
@@ -42,10 +42,10 @@ Transfusion(`transfusion/`, 연속 패치 + 확산 손실)       ├→ Mixture-
 - **`gqa/`, `transformer/`:** MoT가 MHA(K·V 헤드 수 = 헤드 수) 가정으로 파라미터를 세는 점(§6.1의 4D²)과 GQA와의 조합은 다루지 않았습니다.
 - **MoE 원전 폴더:** 이 저장소에 없습니다(GShard, Switch, Expert Choice, Mixtral 등). 199 DirMoE, 203 DeepSeek-V2가 끝나면 그쪽이 MoE 비교의 기준점이 됩니다. 이 분석의 MoE 비교는 논문 본문의 서술에 기댑니다.
 
-## 5. 이후 문헌(제목·초록 수준)
+## 5. 이후 문헌(LMFusion, BAGEL은 본문 정독)
 
-- LMFusion(arXiv:2412.15188): 사전학습 LM에 이미지 모듈을 붙이는 방식으로, 처음부터 학습하는 MoT와 대비됩니다(제목만 확인).
-- BAGEL(arXiv:2505.14683, "Emerging Properties in Unified Multimodal Pretraining"): 이해와 생성의 전문가를 나눈 통합 사전학습으로 알려져 있으나 원문을 읽지 않았습니다.
+- **LMFusion**(arXiv:2412.15188 v4, 본문 정독, MoT 저자 중 5명(Liang, Yu, Zhou, Zettlemoyer, Lin)이 공저라 독립 검증은 아님): 같은 구조(모달리티별 Q·K·V·O·정규화·FFN, 전역 attention 공유)를 **사전학습된 Llama-3 8B 위에 이미지 모듈만 새로 붙이고 텍스트 모듈은 동결**하는 방식으로 씁니다(§3). 파라미터는 Transfusion의 2배, 토큰당 FLOPs는 같습니다(§4.4). Transfusion 7B 대비 "FLOPs 0.5×"에서 CIDEr 38.3 대 32.0, FID 13.9 대 14.4(CFG 없음), 텍스트는 Llama-3 값을 그대로 보존(표 1). **이 0.5×는 Llama-3의 사전학습(15T 토큰) FLOPs를 세지 않은 것**이어서 MoT 논문의 동일 FLOPs 비교와 같은 척도가 아닙니다(§1, §4.2). 소규모 절제(250K 스텝, 0.03T 텍스트 + 0.03T 이미지 토큰, 그림 4–6, 곡선만, 한 번 실행): 텍스트 동결 조건에서 attention까지 분리(깊은 분리)한 쪽이 FFN만 분리(얕은 분리)한 쪽보다 이미지 이해·생성이 좋음, 특히 생성에서 차이가 큼(§5.1.2, 그림 5). 단 얕은 분리에서는 attention이 텍스트 쪽이라 동결되어 이미지에 맞춰질 수 없고, 깊은 분리는 학습 가능한 파라미터가 더 많음(학습 가능 attention + FFN 대 FFN만). 사전학습 밀집 모델을 분리 없이 미세조정하면 HellaSwag이 처음 15% 떨어지고 학습 뒤에도 7% 차이가 남음(§5.1.2, 그림 4).
+- **BAGEL**(arXiv:2505.14683 v3, 본문 정독, ByteDance Seed 팀이라 MoT 저자 집단과 다른 팀): 7B 활성·14B 총 파라미터의 MoT를 "이해 전문가"(텍스트와 ViT 토큰)와 "생성 전문가"(VAE 토큰) 두 벌로 구성합니다(§2). 분리 기준이 텍스트 대 이미지가 아니라 이해 대 생성이라 MoT 논문의 모달리티 분리와 같지 않습니다. 1.5B Qwen2.5 위 통제 비교(§2.4, 그림 3): 밀집, MoE(FFN만 복제), MoT(전체 복제)에서 하드 라우팅, 같은 하이퍼파라미터·데이터(생성:이해 4:1), 10,000 스텝. 생성 MSE 손실과 이해 CE 손실 모두 MoT가 가장 낮고(곡선만, 시드 없음), 생성 쪽 차이가 큼. 총 파라미터는 "약 2배"로 같이 적지만 FFN만 복제한 MoE는 attention을 복제한 MoT보다 적을 수밖에 없음(우리 계산: FFN이 비임베딩의 약 2/3, `03` §2).
 
 ## 6. 자료 표
 

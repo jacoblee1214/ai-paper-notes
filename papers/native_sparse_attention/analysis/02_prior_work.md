@@ -10,7 +10,7 @@
 - 효율 커널: FlashAttention(`flashattention/`의 블록 희소판 Alg. 5와 같은 계열), FlashAttention-2(NSA의 기준선과 압축·윈도 가지의 구현).
 - KV 공유: MQA, GQA(`gqa/`). NSA의 설계 제약("그룹 안 head가 같은 KV 블록을 읽어야 한다")이 여기서 나옵니다(식 10).
 - **NSA**(2025-02-16): 위 선택 방식을 학습 가능한 구조(압축 + 선택 + 윈도, gate 합산)로 묶고, GQA 그룹 중심 Triton 커널을 붙여 prefill·학습·디코딩에 모두 적용합니다.
-- 이후: DeepSeek Sparse Attention(DSA, DeepSeek-V3.2-Exp의 README, 읽은 범위는 README 소개 문단), 학습 가능한 블록 희소 attention MoBA(2502.13189, NSA와 이틀 차이로 공개된 동시기 연구, 초록 수준) 등. DSA가 NSA와 같은 구조인지는 읽지 않았습니다. README는 DSA를 "fine-grained sparse attention"으로 소개하고 NSA를 언급하지 않았습니다(내가 읽은 문단 기준).
+- 이후: DeepSeek Sparse Attention(DSA, DeepSeek-V3.2-Exp의 README, 읽은 범위는 README 소개 문단), 학습 가능한 블록 희소 attention MoBA(2502.13189, NSA와 이틀 차이로 공개된 동시기 연구, 초록 수준) 등. DSA는 기술 보고서(`DeepSeek_V3_2.pdf`, 6쪽)까지 읽었고 NSA와 다른 구조입니다: 압축·윈도 가지 없이 "lightning indexer"(ReLU 점수의 헤드 합, 식 1)가 토큰 단위로 상위 k = 2048을 고르고, MLA의 MQA 모드 위에서 KV를 질의 헤드 사이에 공유하며(NSA를 "커널에서 KV 공유" 근거로만 인용), 인덱서는 주 attention 분포에 대한 KL 손실로 학습합니다(식 3, 4). 이미 학습된 Terminus 체크포인트에서 2.1B 토큰 인덱서 워밍업 후 943.7B 토큰 희소 이어 학습(§2.1)이라 처음부터 학습이 아닙니다.
 
 ## 2. 구성 요소별 출처
 
@@ -29,12 +29,12 @@
 
 | 문헌 | 관계 | 읽은 범위 |
 |---|---|---|
-| MoBA (arXiv:2502.13189, 2025-02-18) | 블록 단위로 선택하는 학습 가능한 희소 attention. NSA와 같은 주 동안 공개됨 | abs 페이지의 제목·날짜만 확인. 라이선스는 CC BY-NC-ND 4.0으로 표시 |
-| DeepSeek-V3.2-Exp의 DeepSeek Sparse Attention | DeepSeek 쪽 후속 희소 attention(제품 모델에 적용). 커널은 FlashMLA·DeepGEMM에 공개 | GitHub README(MIT)의 소개 문단. NSA와의 구조 관계는 읽지 않음 |
+| MoBA (arXiv:2502.13189 v1, 2025-02-18, 본문 정독) | 블록 단위로 선택하는 학습 가능한 희소 attention(MoE식 게이트, 압축·윈도 가지 없음). NSA와 이틀 차이로 공개되어 NSA를 인용·비교하지 않음 | 본문 정독. 라이선스는 CC BY-NC-ND 4.0으로 표시. 8K 학습 5개 크기(568M–2.1B, 표 1)에서 81.25% 희소여도 Full과 검증 손실 차 1e-3 안(그림 3a), 32K에서 95.31% 희소는 꼬리 손실이 약간 높고 격차가 줄어듦(그림 3b). Llama-3.1-8B에서 1M까지 이어 학습한 모델이 Full과 16개 벤치마크에서 거의 같음(표 2), 단 **MoBA는 prefill에만 쓰고 생성은 Full로 전환**(§3.3). SFT에서는 마지막 몇 층을 Full로 바꾸는 층별 혼합이 필요(§3.2). 선택 블록 크기가 거칠수록 손실이 나쁨(그림 4) |
+| DeepSeek-V3.2-Exp의 DeepSeek Sparse Attention (기술 보고서 본문) | NSA와 다른 구조의 후속(토큰 단위 인덱서 선택, 이어 학습). 커널은 FlashMLA·DeepGEMM에 공개 | 보고서 6쪽 정독. 14개 벤치마크에서 부모(V3.1-Terminus)와 크게 다르지 않다고 보고(표 1: GPQA 80.7→79.9, HMMT 86.1→83.6, Codeforces 2046→2121). 비용은 H800 서비스의 달러 곡선(그림 3, 수치 표 없음). "실제 환경 검증은 진행 중"(Future Validation)이라 한계를 스스로 적음 |
 | Quest, InfLLM, H2O, MInference, SeerAttention | 표 2·그림 7의 비교 대상이거나 선택 방식의 원형 | NSA 논문 내 서술만 |
 | CompactAttention (2605.16839, 이 저장소 reading_list 라인 906) | 청크 prefill용 블록 합집합 KV 선택. NSA의 "그룹 안 합집합" 문제와 같은 계열의 후속 | 목록의 초록 요약만 |
 
-- 이 분석이 확인하지 못한 것: NSA를 독립적으로 재현·평가한 후속 연구의 본문(재현 학습에서 Full 대비 이득이 유지되는지, 소규모 모델에서 압축 MLP 대신 평균 풀링을 써도 되는지). 후속 본문 정독이 필요합니다.
+- 이후 문헌 본문(2026-12-27 정독): 독립 재학습 Hu 외(arXiv:2511.00819, 340M·1.3B, NSA 대 GQA 대 변형 ASA, 한 번 실행), InfLLM-V2(arXiv:2509.24663, NSA를 이어 학습으로 개조해 비교, 경쟁 방법의 논문), Zhang·Chen(arXiv:2611.21917, NSA·MoBA 등 선택기에서 소수 헤드가 다중 키 검색 손실을 담당). 상식 추론·LongBench 평균은 Hu 외에서 NSA가 GQA 이상(`04` C1, C2), 검색 일부는 낮고, NSA 구조는 짧은 모델에서 이어 학습하는 개조에서 약하다는 보고가 있습니다(`04` C9). 이 논문의 압축 MLP를 평균 풀링으로 바꿔도 되는지를 직접 시험한 문헌은 찾지 못했습니다(Hu 외는 압축 가지만 남기고 블록 8 대 16을 비교해 차이 거의 없음, 표 1).
 
 ## 4. 이 저장소의 다른 분석과의 관계
 
