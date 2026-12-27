@@ -1,0 +1,1167 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CA-MLLM 공간 MLLM 일반화 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>On the Generalization Capacities of MLLMs for Spatial Intelligence (arXiv:2603.06704) 분석 리포트</h1>
+<p class="meta">Zhang, Li 외 · ICLR 2026 구두(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v1(2026-03-05) · 논문 라이선스 CC BY-SA 4.0 · 공식 코드 정적 대조(커밋 b59a219) · 핀홀 산술, 표 재계산, 그림에서 읽은 값(학습·추론·다운로드·설치 없음) · 분석일 2026-12-28</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>핀홀 산술은 맞지만 &quot;풀 수 없는 모호성&quot;은 과장입니다.</strong> 식 1–2의 결합 스케일링은 오차 3.4e-16이고, 영상 전체를 보존하는 변환은 균일 스케일과 (Z축 신축, 초점 스케일) 두 가지입니다(오차 1e-13 이하). 직교하는 두 방향의 소실점에서 초점이 577.0으로 정확히 복원되고 논문의 UniDepth도 내재 행렬을 추정합니다.</li>
+<li><strong>리사이즈 s에서 카메라 비인식 모델의 오차는 가로 불변, 깊이 Z/s입니다.</strong> 3D IoU 0.25는 깊이 방향 어긋남 t = |δ|/d ≤ 0.6과 같고, 표 1의 하락 비 1.52와 1.56이 모형의 1.5와 맞습니다. 다만 확대와 축소를 같은 모수로 맞추면 오차가 한 쪽씩의 2–6배라 이론 밖의 메커니즘(자르기, 패딩)이 있습니다.</li>
+<li><strong>그림 6의 이득은 배율이 바뀐 곳에서만 나오고 평가 범위가 학습 증강 범위와 같습니다.</strong> 배율 1.0에서 기준선과 같고(−0.8, +0.4, −0.2점) 바뀐 배율에서 +7에서 +45점 앞섭니다. 코드의 증강은 U(0.5, 1.5), 확률 0.75이고 평가 배율 0.5–1.5와 같으며 기준선에는 증강이 없고 시드는 하나입니다. 내재 행렬을 모르는 변형은 극단 배율에서 보유율 0.45–0.53입니다.</li>
+<li><strong>표 5는 상호작용 +4.0이나 8칸 중 2칸이 없습니다.</strong> 가산 예측 +9.0 대 관측 +13.0이고 &quot;사전만&quot; 칸은 코드상 내재 행렬을 조건으로 받습니다.</li>
+<li><strong>일반 공간 추론의 &quot;최고 성능&quot;은 SPAR 평균에서만 성립합니다.</strong> SPAR 평균 68.35는 20과제 평균과 일치하나 이득은 High 수준에서 나옵니다. VSI-Bench 46.8은 4위(VG-LLM 47.3과 z −0.41), CV-Bench-3D 90.7은 3위, BLINK 평균 1위는 다시점 +33.1 한 칸이고 공간관계는 10개 중 꼴찌입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습·평가는 이 맥에서 재현하지 않았습니다.</strong> 8장 H100급 GPU, 체크포인트, 주석과 영상 데이터가 필요합니다.</li>
+<li><strong>한 것:</strong> 핀홀 산술(격자와 닫힌 식), 표 1·2·3·4·5 재계산, 그림 6의 값 읽기와 보유율 재계산, 깊이 어긋남 모형 맞춤, BLINK·CV-Bench 정수 문항 검사, 표본 오차 민감도, 공식 코드의 정적 대조(CPU 1초 미만).</li>
+<li><strong>코드와 다른 점:</strong> 카메라 입력이 광선이 아닌 [(u−c)/100, f/100], 증류 손실 없이 동결 UniDepth를 추론마다 실행, 클래스 평균 F1과 <code>cate31</code>의 lamp 중복.</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig3.png" alt="내재 행렬 분포" /></p>
+<p class="cap">논문 그림 3 (혼합 데이터의 내재 행렬 분포: (a) Qwen2.5-VL, (b) VG-LLM 전처리 후). 출처 Zhang 외, arXiv:2603.06704, CC BY-SA 4.0.</p>
+<p><img src="figures/paper_fig6.png" alt="카메라를 바꾼 일반화" /></p>
+<p class="cap">논문 그림 6 (카메라를 바꾼 일반화: (a) 단일 프레임 3D 검출, (b) 비디오 3D 검출, (c) 비디오 3D 시각 접지). 출처 Zhang 외, arXiv:2603.06704, CC BY-SA 4.0.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_retention.png" alt="보유율" /></p>
+<p class="cap">그림 6에서 읽은 값으로 다시 그린 보유율 F(s)/F(1.0). 점선은 s>1의 영상 면적비 1/s².</p>
+<p><img src="figures/own_shift_model.png" alt="깊이 어긋남 모형" /></p>
+<p class="cap">왼쪽: 그림 6a의 보유율 대 |1/s − 1|(그림에서 읽은 값)과 s<1, s>1을 따로 맞춘 곡선. 오른쪽: 깊이 방향 어긋남의 3D IoU.</p>
+<p><img src="figures/own_table5.png" alt="표 5" /></p>
+<p class="cap">표 5의 F1 변화와 가산 예측.</p>
+<p><img src="figures/own_ours_vs_vgllm.png" alt="표 3, 4 하위 점수 차" /></p>
+<p class="cap">표 3, 4의 Ours-4B와 VG-LLM-4B 하위 점수 차.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: On the Generalization Capacities of MLLMs for Spatial Intelligence (arXiv:2603.06704)</h1>
+<p>Gongjie Zhang, Wenhao Li 외(DAMO Academy Alibaba, HuPan Lab, NTU). <strong>ICLR 2026 구두.</strong> 분석 판은 arXiv v1(2026-03-05, 유일한 판)입니다. 쪽·표·식 번호는 이 판을 기준으로 합니다. 본문은 9쪽이고 부록 A(기하 모호성의 증명), B(구현 세부), C(LLM 사용 공개)가 있습니다.</p>
+<h2>1. 문제</h2>
+<p>RGB 영상을 그대로 MLLM에 넣어 3D 위치 추정, 깊이 추정, 항법을 학습하는 방식(RGB 전용)은 카메라 내재 행렬(f_x, f_y, c_x, c_y)을 입력에 쓰지 않습니다. 저자들은 이 생략이 물체의 물리 성질(크기, 거리)과 카메라의 시점(초점 거리)을 얽히게 만들어, 학습 카메라 분포에 과적합한 모델이 되고 다른 카메라에서 일반화하지 못한다고 주장합니다(초록, 1절). 주장의 근거는 세 가지입니다.</p>
+<ol>
+<li><strong>이론:</strong> 핀홀 모형에서 정면을 향한 높이 H의 물체는 깊이 Z에서 h = fH/Z로 투영되므로 (f, H, Z) ~ (λf, H, λZ) ~ (f, λH, λZ)입니다(식 1, 2). 부록 A는 식 6과 결합 스케일링 (αf, βH, αβZ)로 같은 결론을 보입니다.</li>
+<li><strong>실패 사례(3.2절, 표 1):</strong> 카메라 비인식 모델은 데이터를 섞어 학습하면 점수가 떨어지고(혼합 출처), ScanNet 검증 영상을 0.8배 또는 1.2배로 리사이즈하기만 해도 F1이 크게 떨어집니다.</li>
+<li><strong>설명(3.3절):</strong> 리사이즈는 초점 거리와 주점을 s배 하는 내재 행렬 변환이므로(부록 A의 K' = diag(σx, σy, 1)K), 학습 때 f_train을 가정한 모델의 깊이 추정은 Z_pred ≈ Z/s가 되어야 한다고 설명합니다.</li>
+</ol>
+<h2>2. 방법: Camera-Aware MLLM (4절, 그림 4)</h2>
+<p>기반은 VG-LLM-4B(Qwen2.5-VL-3B + VGGT-1B)입니다(부록 B). 세 가지를 더합니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>논문의 서술</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>밀집 카메라 광선 임베딩</td>
+<td>토큰 위치 (i, j)마다 R_x = (u−c_x)/f_x, R_y = (v−c_y)/f_y에 전역 f_x, f_y를 붙이고 사인 임베딩해 F_vis에 원소별 덧셈</td>
+<td>4.2절</td>
+</tr>
+<tr>
+<td>카메라 인식 기하 증강</td>
+<td>크기 s 리사이즈(내재 행렬을 (sf_x, sf_y, sc_x, sc_y)로 갱신), 주점 이동, 패딩 또는 자르기. 영상과 내재 행렬을 같이 갱신</td>
+<td>4.3절, 그림 5</td>
+</tr>
+<tr>
+<td>기하 사전 증류</td>
+<td>동결된 UniDepth v2로 밀집 3D 점 구름을 예측해 E_geo로 임베딩하고 F_vis에 덧셈. 내재 행렬이 없으면 UniDepth가 영상에서 내재 행렬을 추정</td>
+<td>4.4절</td>
+</tr>
+</tbody>
+</table>
+<p>학습은 1 에폭, 학습률 1e-5(워밍업 0.03 뒤 감소), 배치 64, H100 80G 8장입니다(부록 B). 시각 인코더(Qwen), 기하 인코더(VGGT), UniDepth는 동결이고 MLLM, 광선 임베딩, 기하 사전 모듈이 학습됩니다. 학습 데이터는 공간 접지 과제에서 ScanNet, ARKitScenes, Matterport3D, 3RScan, SUN RGB-D, Objectron, ScanRefer, Scan2Cap의 혼합이고, 일반 공간 추론에서는 LLaVA-Hound(LLaVA-Video-178k), SPAR에 이 접지 수집을 더합니다.</p>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>표·그림</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>카메라 비인식 기준선의 실패. 31개 공통 클래스, P/R/F1@0.25</td>
+<td>Qwen2.5-VL-3B: ScanNet 단독 F1 45.7, 6개 혼합 35.4, ×0.8 24.3, ×1.2 31.6. VG-LLM-4B: 46.5, 46.0, 25.8, 33.2</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>혼합 학습 모델을 ScanNet 검증 영상의 리사이즈 배율 0.5–1.5에서 평가(20개 공통 클래스). (a) 단일 프레임 3D 검출, (b) 비디오 3D 검출, (c) 비디오 3D 시각 접지(ScanRefer)</td>
+<td>(a) 배율 1.0에서 Qwen 60.2, VG-LLM 60.7, Ours 59.9. ×1.2에서 40.8, 40.2, 55.2. ×0.5에서 13.6, 5.8, 52.1. (c)에는 내재 행렬을 모르는 변형도 있음</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>SPAR-Bench(tiny, full)</td>
+<td>full 평균 Ours-4B 68.35, SPAR-8B 63.25, VG-LLM-4B 60.36</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>VSI-Bench</td>
+<td>Ours-4B 46.8, VG-LLM-4B 47.3, Gemini-2.5-Pro 52.7</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>CV-Bench-3D, BLINK-Spatial</td>
+<td>CV-Bench-3D 평균 Ours 90.7, VG-LLM 91.3. BLINK-Spatial 평균 Ours 77.0(다시점 87.2, 공간관계 66.4)</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>절제(ScanNet ×1.2, 단일 프레임, 20개 클래스, F1)</td>
+<td>기준 39.1, 광선 41.2, 증강 42.0, 3D 사전 43.1, 광선+사전 44.3, 셋 모두 52.1</td>
+</tr>
+</tbody>
+</table>
+<p>그림 2(리사이즈 시 3D 위치의 계통적 어긋남)와 그림 7(정성 비교, 줌인 ScanNet과 야외 TUM-RGBD)은 장면 이미지가 든 질적 그림이라 수치 근거가 아닙니다. TUM-RGBD 같은 <strong>다른 데이터셋·다른 센서에서의 정량 평가는 논문에 없습니다.</strong></p>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+<th>이 폴더의 판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>단일 영상에서 (f, H, Z), (f, λH, λZ)는 구별되지 않는다</td>
+<td>식 1–2, 부록 A 식 6</td>
+<td>맞음(핀홀 산술, <code>03</code> §1). 단 정면 한 분절의 투영 높이에 한정</td>
+</tr>
+<tr>
+<td>2</td>
+<td>이 모호성은 풀 수 없다(초록의 &quot;irresolvable&quot;)</td>
+<td>초록, 1절, 3.3절</td>
+<td>과장. 장면 구조 사전(직교성)으로 풀리고 논문 자신의 UniDepth가 그렇게 씀(<code>03</code> §1.3)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>리사이즈는 내재 행렬 변환이고 카메라 비인식 모델의 깊이는 Z/s가 된다</td>
+<td>3.3절, 부록 A</td>
+<td>산술은 맞음. 오차는 광축 방향 깊이 척도뿐이고 한쪽 방향씩만 곡선이 맞음(<code>03</code> §1.4, §2.3)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>혼합 학습은 카메라 비인식 모델을 해친다</td>
+<td>표 1</td>
+<td>Qwen만 −10.3. VG-LLM은 −0.5로 해당 없음(<code>03</code> §2.1)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>카메라 인식 모델은 리사이즈에 강건하다</td>
+<td>그림 6</td>
+<td>수치는 일치. 기준선에는 증강이 없고 평가 범위가 학습 증강 범위와 같음(<code>03</code> §2.2, <code>04</code> D5)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>광선 임베딩과 증강은 서로 필수(시너지)</td>
+<td>표 5</td>
+<td>셋 모두의 상호작용은 +4.0이나 8칸 중 2칸이 비어 있음(<code>03</code> §2.4)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>일반 공간 추론 벤치마크에서도 최고 성능</td>
+<td>표 2–4, 5.2절</td>
+<td>SPAR 평균만 1위. VSI-Bench 4위, CV-Bench-3D 3위, BLINK 공간관계 꼴찌(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>기하 사전 &quot;증류&quot;로 RGB 전용 추론을 유지</td>
+<td>초록, 1절, 4.4절</td>
+<td>공개 코드에는 증류 손실이 없고 UniDepth를 추론 때마다 실행(<code>04</code> D3)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (저자가 쓴 것과 우리가 본 것)</h2>
+<ul>
+<li>저자는 한계 절을 두지 않았고 부록 A에서 &quot;정면 분절에 한정되고 일반 장면에서는 화소 단위 동일성이 성립하지 않는다&quot;는 범위만 적었습니다.</li>
+<li>모든 표가 단일 학습 결과이고 시드, 표준편차, 평가 문항·정답 상자 수가 없습니다.</li>
+<li>&quot;카메라가 바뀐다&quot;를 합성 리사이즈 한 가지로만 정량 평가했습니다. 평가 배율(0.5–1.5)이 학습 증강 분포 U(0.5, 1.5)와 같습니다(공개 코드, <code>04</code> D5). 렌즈 왜곡, 화면 비율, 센서가 다른 실제 카메라는 정량 평가가 없습니다.</li>
+<li>카메라 비인식 모델을 정규화(리사이즈 복원)해서 쓰는 단순한 대안, 또는 같은 증강을 쓴 카메라 비인식 대조군이 그림 6에는 없습니다(표 5의 &quot;증강만&quot;이 단일 배율 ×1.2에서만 있음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 자료: CA-MLLM (arXiv:2603.06704)</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표 작업</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점 구름 입력 3D MLLM</td>
+<td>3D-LLM, Chat-Scene, LL3DA, LLaVA-3D</td>
+<td>3D 데이터가 적다는 이유로 이 논문이 떠나는 쪽(2절)</td>
+</tr>
+<tr>
+<td>RGB 전용 공간 MLLM</td>
+<td>SpatialVLM, SPAR, VG-LLM, Qwen2.5-VL 미세조정</td>
+<td>이 논문이 비판하는 대상이자 기준선(VG-LLM-4B)</td>
+</tr>
+<tr>
+<td>기하 인코더를 MLLM에 붙임</td>
+<td>VG-LLM(VGGT 특징), Spatial-MLLM</td>
+<td>이 논문의 기반 구조. 기하 특징은 이미 들어 있음</td>
+</tr>
+<tr>
+<td>카메라 조건 단안 미터법 깊이</td>
+<td>Metric3D(입력을 가상 카메라로 정규화), UniDepth(내재 행렬 조건·추정)</td>
+<td>핵심 영감(2절). 이 논문은 UniDepth v2를 사전 모듈과 내재 행렬 추정기로 씀</td>
+</tr>
+<tr>
+<td>카메라 광선 표현</td>
+<td>광선 임베딩(광선 조건 확산, 광선 기반 자세 추정), Plücker 좌표</td>
+<td>4.2절의 광선 임베딩과 같은 계열이나 논문은 이 계보를 인용하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 아이디어(카메라 내재 행렬을 토큰 조건으로 주고 내재 행렬을 증강으로 흔든다)는 단안 깊이의 UniDepth·Metric3D에서 가져온 것이고, 새로운 점은 그것을 <strong>MLLM의 공간 접지 과제로 옮기고 리사이즈 실패를 진단 실험으로 보인 것</strong>입니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기준 모델</td>
+<td>VG-LLM-4B(arXiv:2505.24625) = Qwen2.5-VL-3B + VGGT-1B</td>
+<td>공개 코드는 VG-LLM 코드에서 파생(README 감사 문구)</td>
+</tr>
+<tr>
+<td>기하 사전</td>
+<td>UniDepthV2(arXiv:2502.20110), 사전학습 RGB-D 1천만 쌍 이상(논문 서술)</td>
+<td>공개 코드는 ViT-B 14 판을 동결해 추론 때마다 실행</td>
+</tr>
+<tr>
+<td>광선 임베딩</td>
+<td>Vaswani 외의 사인 임베딩에 학습 MLP를 더한 모듈</td>
+<td>코드는 광선이 아닌 (u−c_x)/100 같은 입력을 씀(<code>04</code> D1)</td>
+</tr>
+<tr>
+<td>증강</td>
+<td>리사이즈, 이동, 패딩·자르기</td>
+<td>배율 U(0.5, 1.5), 증강 확률 0.75는 코드에만 있음(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>3D 검출 F1@0.25(ScanNet), ScanRefer 접지, SPAR-Bench, VSI-Bench, CV-Bench-3D, BLINK</td>
+<td>3D 검출 평가는 클래스 평균 F1(코드, <code>04</code> D7)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과의 차이</h2>
+<ul>
+<li><strong>Metric3D식 정규화:</strong> 모든 영상을 공통 가상 카메라로 리사이즈하면 카메라 비인식 모델도 리사이즈 실험에서 원리상 크게 회복될 것으로 예상됩니다(측정되지 않았습니다). 저자는 MLLM에서는 유효하지 않은 토큰이 많아지고 정확한 내재 행렬이 필요해 비현실적이라고 기각하지만(4절 서두) 그 비용도 효과도 측정하지 않았습니다.</li>
+<li><strong>증강만(카메라 비인식):</strong> 표 5의 &quot;증강만&quot;(+2.9)이 이 대조군에 가장 가깝지만 ×1.2 한 배율의 단일 학습입니다. 증강만으로는 카메라 정보가 입력에 없어 모델이 배율을 영상 단서(패딩 테두리, 장면 구조)에서만 추정해야 합니다.</li>
+<li><strong>같은 문제의 다른 해법:</strong> 3D 기초 모델의 기하 토큰을 VLM에 어떻게 융합하는지는 <code>geometry_matter/</code>가 다룹니다. 단안 기초 모델의 기하 모호성을 층별로 탐침한 <code>one_scene_two_depths/</code>는 &quot;하나의 장면에 두 깊이&quot;라는 같은 문제의식을 모델 쪽에서 봅니다.</li>
+</ul>
+<h2>4. 이 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vggt/</code></td>
+<td>기하 인코더(VGGT-1B)의 구조·비용·라이선스(원 체크포인트 CC BY-NC 4.0). CA-MLLM 추론은 VGGT와 UniDepth를 모두 실행함</td>
+</tr>
+<tr>
+<td><code>geometry_matter/</code></td>
+<td>같은 VG-LLM 기반 위에 기하 토큰 융합을 개선한 논문. VSI-Bench 과제별 문항 수(총 5130)를 이 폴더 <code>03</code>의 표본 오차에 가져다 씀</td>
+</tr>
+<tr>
+<td><code>one_scene_two_depths/</code></td>
+<td>단안 깊이 모델의 기하 모호성 탐침. 이 논문의 &quot;모호성&quot; 서술과 같은 질문을 모델 내부에서 확인</td>
+</tr>
+<tr>
+<td><code>spatiolm/</code></td>
+<td>일반 물리 공간 지능 VLM. 같은 벤치마크 군(VSI-Bench 등) 비교</td>
+</tr>
+<tr>
+<td><code>qwen25_vl/</code></td>
+<td>기준 MLLM. 학습된 Qwen2.5-VL의 절대 좌표 접지 설계</td>
+</tr>
+<tr>
+<td><code>depth_anything_v2/</code>, <code>depth_anything_3/</code>, <code>dust3r/</code></td>
+<td>단안 깊이·기하 기초 모델의 대안. 이 논문은 이들 대신 UniDepth v2를 씀</td>
+</tr>
+<tr>
+<td><code>cambrian1/</code></td>
+<td>CV-Bench의 출처</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub·자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CA-MLLM 공식 코드</td>
+<td>github.com/Vegetebird/CA-MLLM</td>
+<td>MIT(GitHub 판정). 단 <code>LICENCE</code> 문구가 다른 프로젝트(Martinez 외 2016)의 MIT 저작권 줄임</td>
+<td>31</td>
+<td>2026-03-17</td>
+<td>커밋 <code>b59a219add30b268f9e9850580330233315363b1</code>, clone 6.4 MB. 정적으로만 읽음. 공개 본문에 코드를 넣지 않음</td>
+</tr>
+<tr>
+<td>공식 코드가 번들한 UniDepth</td>
+<td>github.com/lpiccinelli-eth/UniDepth</td>
+<td>GitHub 판정 NOASSERTION</td>
+<td>1,303</td>
+<td>2025-05-18</td>
+<td>라이선스 확인 필요(이 폴더에서 확인하지 않음)</td>
+</tr>
+<tr>
+<td>VGGT</td>
+<td>github.com/facebookresearch/vggt</td>
+<td>NOASSERTION(원 체크포인트 CC BY-NC 4.0)</td>
+<td>14,845</td>
+<td>2026-05-19</td>
+<td><code>vggt/</code> 분석 참조</td>
+</tr>
+<tr>
+<td>주석·체크포인트</td>
+<td>huggingface.co/Vegetebird/CA-MLLM</td>
+<td>확인하지 않음</td>
+<td></td>
+<td></td>
+<td>학습·평가 주석 파일과 모델. 받지 않음</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2603.06704</td>
+<td>CC BY-SA 4.0</td>
+<td></td>
+<td></td>
+<td>v1</td>
+</tr>
+</tbody>
+</table>
+<p>공식 코드는 평가 코드(<code>src/lmms_eval/tasks/scannet_resize/utils.py</code>), 증강(<code>src/qwen_vl/data/utils.py</code>), 카메라 임베딩(<code>src/qwen_vl/model/camera_utils.py</code>, <code>modeling_qwen2_5_vl.py</code>)을 포함합니다. 학습 데이터 주석과 체크포인트는 HF에 있고 저장소에는 없습니다. <code>04</code>에 논문과 코드의 대조 D1–D12를 적었습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산: 핀홀 산술, 표 1·5·2–4, 그림 6 (arXiv:2603.06704)</h1>
+<p>모든 수치는 <code>analysis/mllm_spatial_checks.py</code>가 만들고 <code>mllm_spatial_checks_results.json</code>에 있습니다(numpy, scipy, 약 20 MB, 1초 미만). 몬테카를로는 쓰지 않았고 격자와 닫힌 식만 씁니다. <strong>모델 추론, 학습, 데이터·가중치 다운로드, 설치는 하지 않았습니다.</strong> 그림 6의 값은 논문 PDF를 700 dpi로 렌더해 데이터 라벨을 눈으로 읽은 값이라 읽기 오차는 0.1 안팎이고 라벨이 겹친 몇 칸(예: 그림 6a의 Ours 1.0)은 마커 위치로 보정했습니다.</p>
+<h2>1. 카메라 파라미터와 물리 성질의 얽힘: 핀홀 산술</h2>
+<h3>1.1 식 1–2와 부록 A의 결합 스케일링</h3>
+<p>h = fH/Z가 (αf, βH, αβZ)에서 불변임을 f ∈ {300, 577, 1100}, H ∈ {0.4, 1.0, 2.1}, Z ∈ {1.2, 3.0, 7.5}의 격자와 α ∈ {0.25, …, 4}, β ∈ {0.3, 1, 2.2}에서 확인했습니다. 최대 상대 오차는 3.4e-16입니다. 식 2의 두 경우(β = 1, α = 1)는 이 곡면의 좌표 방향입니다. 정리하면 측정 한 개(h)에 미지수가 세 개(f, H, Z)라서, 같은 h를 주는 (f, H, Z)의 집합은 <strong>2차원 곡면</strong>입니다. 논문은 2개의 선만 쓰지만 모호성은 그 둘의 조합 전체입니다.</p>
+<h3>1.2 영상 전체에서 어떤 모호성이 정확히 성립하는가</h3>
+<p>논문의 식 6은 정면 분절 한 개의 투영 높이에 대한 식입니다. 장면 전체(모든 점의 픽셀 좌표)로 확장하면 <strong>서로 다른 두 변환</strong>이 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>변환</th>
+<th>모든 점의 픽셀을 보존하는가</th>
+<th>확인</th>
+<th>무엇이 풀어 주는가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>균일 스케일 (X, Y, Z) → k(X, Y, Z) (크기-깊이)</td>
+<td>예</td>
+<td>최대 픽셀 오차 2.8e-14 (k = 0.3, 2, 5)</td>
+<td>물체 크기 사전(의자 높이 등)</td>
+</tr>
+<tr>
+<td>Z축 신축과 초점 스케일 (X, Y, Z, f) → (X, Y, λZ, λf) (초점-깊이)</td>
+<td>예</td>
+<td>최대 픽셀 오차 1.1e-13 (λ = 0.5, 0.8, 1.25, 2)</td>
+<td>형태·직각 사전, 물체 깊이 방향 길이</td>
+</tr>
+</tbody>
+</table>
+<p>둘째 변환은 Z축으로만 늘리므로 물체의 깊이 방향 길이가 λ배가 됩니다. 이 변환은 소실점도 보존합니다(방향 (a, b, c)가 (a, b, λc)가 되어도 소실점 f·a/c는 같음). 따라서 소실점만으로는 구별되지 않습니다.</p>
+<h3>1.3 &quot;irresolvable&quot;은 과장입니다 (직교성 사전이 초점을 고정함)</h3>
+<p>원래 직교하던 두 방향 d₁ = (1, 0.2, 1)/|·|, d₂ ⟂ d₁의 소실점에서 f² = −(v₁−c)·(v₂−c)로 초점을 복원하면 f = 577.0이 정확히 나옵니다(참값 577.0). Z축 신축 장면(λ = 1.25)에서는 원래 직교하던 방향의 사잇각이 77.4도(λ = 0.8이면 102.5도, λ = 2이면 53.3도)가 되어 직각 구조를 가정하면 λ ≠ 1이 배제됩니다. 이것은 단일 영상 보정의 고전 결과이며, 실내 장면처럼 직각이 많은 곳에서는 <strong>초점 거리를 영상 하나에서 추정할 수 있습니다.</strong> 논문 자신이 그렇게 합니다. 4.4절은 UniDepth가 영상에서 내재 행렬을 추정한다고 쓰고 그림 6c의 &quot;내재 행렬을 모름&quot; 곡선이 이를 쓴 결과입니다. 부록 A의 마지막 문단(&quot;미터법 크기와 깊이는 추가 사전, 다중 시점, 또는 알려진 내재 행렬 없이는 유일하게 복원되지 않는다&quot;)은 정확하지만, 초록과 1절의 &quot;irresolvable&quot;은 이 조건 없이 쓴 과장입니다. 맞는 서술은 &quot;카메라 비인식 모델은 학습 분포의 초점 거리를 암묵적으로 가정한다&quot;입니다(3.3절 설명).</p>
+<h3>1.4 리사이즈 예측 Z_pred = Z/s의 정확한 형태</h3>
+<p>3.3절의 식은 Z_pred ≈ Z_physical/s입니다. 이를 내재 행렬 변환과 함께 풀면 <strong>가로(X, Y)는 그대로이고 깊이만 1/s배가 됩니다.</strong> u' − c_x' = s(u − c_x), Z_pred = Z/s이므로 X_pred = (u' − c_x')·Z_pred/f_train = X입니다(검산 <code>A4</code>). 논문은 이를 &quot;계통적 어긋남&quot;이라고만 쓰는데, 정확한 예측은 <strong>광축 방향 평행이동</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>s</th>
+<th>0.5</th>
+<th>0.6</th>
+<th>0.7</th>
+<th>0.8</th>
+<th>0.9</th>
+<th>1.1</th>
+<th>1.2</th>
+<th>1.3</th>
+<th>1.4</th>
+<th>1.5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Z_pred/Z</td>
+<td>2.00</td>
+<td>1.67</td>
+<td>1.43</td>
+<td>1.25</td>
+<td>1.11</td>
+<td>0.91</td>
+<td>0.83</td>
+<td>0.77</td>
+<td>0.71</td>
+<td>0.67</td>
+</tr>
+<tr>
+<td>3 m 앞 물체의 깊이 오차(m)</td>
+<td>+3.00</td>
+<td>+2.00</td>
+<td>+1.29</td>
+<td>+0.75</td>
+<td>+0.33</td>
+<td>−0.27</td>
+<td>−0.50</td>
+<td>−0.69</td>
+<td>−0.86</td>
+<td>−1.00</td>
+</tr>
+</tbody>
+</table>
+<p>3D IoU@0.25에서 이것이 미치는 영향은 닫힌 식입니다. 같은 크기의 상자가 깊이 방향으로만 δ 어긋나고 상자의 깊이 길이가 d이면, t = |δ|/d에서 IoU = (1−t)/(1+t)이고 IoU ≥ 0.25는 <strong>t ≤ 0.6</strong>과 같습니다(격자 검산 일치). 따라서 s에서 어긋남 판정에 통과하려면 |1/s − 1| ≤ 0.6·ρ, ρ = (물체의 깊이 길이)/(물체까지의 거리)이어야 합니다. 예를 들어 3 m 앞의 0.6 m 깊이 의자는 ρ = 0.2이므로 |1/s − 1| ≤ 0.12, 즉 s ∈ [0.89, 1.14] 밖에서는 이 모형의 예측이 거의 모두 실패입니다.</p>
+<p><code>01</code>에서 말한 증강 구현의 정수 반올림(<code>int(round(W·s))</code>)과 내재 행렬의 s배 사이의 어긋남은 너비 518, 높이 392에서 최대 상대 0.22%로 무시할 수 있습니다.</p>
+<h3>1.5 코드의 카메라 입력은 논문의 광선이 아닙니다</h3>
+<p>논문 4.2절은 R_x = (u−c_x)/f_x입니다. 공개 코드는 [(u−c_x)/100, (v−c_y)/100, f_x/100, f_y/100]을 사인 임베딩합니다(<code>04</code> D1). 같은 광선 R_x = 0.25를 f_x = 300, 577, 1100에서 만들면 논문 입력은 0.25로 같고 코드 입력은 (0.75, 3.0), (1.44, 5.77), (2.75, 11.0)로 다릅니다. 광선 정보는 입력에 직접 있지 않고 네트워크가 나눗셈을 학습해야 합니다. 이것은 식의 정의 차이이고 성능에 미치는 영향은 측정되지 않았습니다.</p>
+<h2>2. 카메라를 바꾼 일반화 실험의 재계산</h2>
+<h3>2.1 표 1 (카메라 비인식 기준선의 실패)</h3>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>학습</th>
+<th>평가</th>
+<th>P</th>
+<th>R</th>
+<th>F1(인쇄)</th>
+<th>2PR/(P+R)</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-VL 3B</td>
+<td>ScanNet</td>
+<td>val</td>
+<td>47.5</td>
+<td>44.2</td>
+<td>45.7</td>
+<td>45.79</td>
+<td>−0.09</td>
+</tr>
+<tr>
+<td></td>
+<td>6개 혼합</td>
+<td>val</td>
+<td>38.4</td>
+<td>33.3</td>
+<td>35.4</td>
+<td>35.67</td>
+<td>−0.27</td>
+</tr>
+<tr>
+<td></td>
+<td>ScanNet</td>
+<td>×0.8</td>
+<td>26.4</td>
+<td>22.9</td>
+<td>24.3</td>
+<td>24.53</td>
+<td>−0.23</td>
+</tr>
+<tr>
+<td></td>
+<td>ScanNet</td>
+<td>×1.2</td>
+<td>33.0</td>
+<td>30.5</td>
+<td>31.6</td>
+<td>31.70</td>
+<td>−0.10</td>
+</tr>
+<tr>
+<td>VG-LLM 4B</td>
+<td>ScanNet</td>
+<td>val</td>
+<td>48.3</td>
+<td>45.0</td>
+<td>46.5</td>
+<td>46.59</td>
+<td>−0.09</td>
+</tr>
+<tr>
+<td></td>
+<td>6개 혼합</td>
+<td>val</td>
+<td>49.5</td>
+<td>43.6</td>
+<td>46.0</td>
+<td>46.36</td>
+<td>−0.36</td>
+</tr>
+<tr>
+<td></td>
+<td>ScanNet</td>
+<td>×0.8</td>
+<td>26.7</td>
+<td>25.0</td>
+<td>25.8</td>
+<td>25.82</td>
+<td>−0.02</td>
+</tr>
+<tr>
+<td></td>
+<td>ScanNet</td>
+<td>×1.2</td>
+<td>34.7</td>
+<td>32.1</td>
+<td>33.2</td>
+<td>33.35</td>
+<td>−0.15</td>
+</tr>
+</tbody>
+</table>
+<p>F1이 P와 R의 조화평균보다 항상 −0.02에서 −0.36 낮은 것은 오류가 아닙니다. 공식 평가 코드가 P, R, F1을 <strong>클래스별로 따로 계산해 클래스 평균</strong>하기 때문입니다(<code>04</code> D7). 표 1의 세 열은 각각 클래스 평균이고 F1은 평균의 조화평균이 아닙니다.</p>
+<ul>
+<li><strong>혼합 출처(3.2절 첫 실험):</strong> Qwen2.5-VL의 F1은 45.7 → 35.4(−10.3)로 떨어지지만 **VG-LLM은 46.5 → 46.0(−0.5, P는 오히려 48.3 → 49.5)**입니다. 본문의 &quot;두 모델 모두 떨어진다&quot;는 서술은 VG-LLM에 맞지 않고 −0.5는 표본 오차 안으로 보는 것이 안전합니다(<code>03</code> §4의 민감도).</li>
+<li><strong>리사이즈(3.2절 둘째 실험):</strong> 보유율(F1 / 단독 학습 F1)은 ×0.8에서 Qwen 0.532, VG-LLM 0.555, ×1.2에서 0.691, 0.714입니다. 하락 크기 비 (×0.8 하락)/(×1.2 하락)은 Qwen 1.518, VG-LLM 1.556입니다. §1.4의 순수 깊이 어긋남 모형에서 |1/0.8 − 1|/|1/1.2 − 1| = 0.25/0.1667 = <strong>1.5</strong>이므로, 이 비는 모형의 예측과 5% 안에서 맞습니다. 모형을 일부러 맞춘 것은 아니고 두 모델에서 독립으로 나온 일치입니다. 다만 한 개의 비(두 점)라서 모형의 증명이 아니라 정합성 점검입니다.</li>
+<li>표 1은 단일 학습이고 평가 영상 수와 클래스별 정답 상자 수가 없어 표준 오차를 계산할 수 없습니다.</li>
+</ul>
+<h3>2.2 그림 6 (읽은 값, 3개 패널 × 계열)</h3>
+<p>혼합 학습 모델을 ScanNet 검증 영상의 리사이즈 배율 s에서 평가한 결과입니다. 배율 1.0과 비교한 보유율(F(s)/F(1.0))로 정리합니다.</p>
+<table>
+<thead>
+<tr>
+<th>패널</th>
+<th>계열</th>
+<th>F(1.0)</th>
+<th>×0.5</th>
+<th>×0.8</th>
+<th>×1.2</th>
+<th>×1.5</th>
+<th>10개 배율 평균 F</th>
+<th>최저 보유율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) 단일 프레임 F1</td>
+<td>Qwen2.5-VL-3B</td>
+<td>60.2</td>
+<td>0.226</td>
+<td>0.616</td>
+<td>0.678</td>
+<td>0.339</td>
+<td>32.75</td>
+<td>0.226</td>
+</tr>
+<tr>
+<td></td>
+<td>VG-LLM-4B</td>
+<td>60.7</td>
+<td>0.096</td>
+<td>0.606</td>
+<td>0.662</td>
+<td>0.326</td>
+<td>29.95</td>
+<td>0.096</td>
+</tr>
+<tr>
+<td></td>
+<td>Ours-4B</td>
+<td>59.9</td>
+<td>0.870</td>
+<td>0.980</td>
+<td>0.922</td>
+<td>0.760</td>
+<td>54.10</td>
+<td>0.760</td>
+</tr>
+<tr>
+<td>(b) 비디오 F1</td>
+<td>Qwen2.5-VL-3B</td>
+<td>60.2</td>
+<td>0.181</td>
+<td>0.668</td>
+<td>0.646</td>
+<td>0.312</td>
+<td>31.99</td>
+<td>0.181</td>
+</tr>
+<tr>
+<td></td>
+<td>VG-LLM-4B</td>
+<td>61.6</td>
+<td>0.109</td>
+<td>0.635</td>
+<td>0.679</td>
+<td>0.320</td>
+<td>30.87</td>
+<td>0.109</td>
+</tr>
+<tr>
+<td></td>
+<td>Ours-4B</td>
+<td>62.0</td>
+<td>0.895</td>
+<td>0.973</td>
+<td>0.892</td>
+<td>0.766</td>
+<td>55.69</td>
+<td>0.766</td>
+</tr>
+<tr>
+<td>(c) 접지 Acc</td>
+<td>Qwen2.5-VL-3B</td>
+<td>37.5</td>
+<td>0.120</td>
+<td>0.693</td>
+<td>0.637</td>
+<td>0.235</td>
+<td>18.52</td>
+<td>0.120</td>
+</tr>
+<tr>
+<td></td>
+<td>VG-LLM-4B</td>
+<td>39.8</td>
+<td>0.073</td>
+<td>0.590</td>
+<td>0.618</td>
+<td>0.206</td>
+<td>17.48</td>
+<td>0.073</td>
+</tr>
+<tr>
+<td></td>
+<td>Ours-4B</td>
+<td>39.6</td>
+<td>0.881</td>
+<td>0.997</td>
+<td>0.967</td>
+<td>0.874</td>
+<td>37.54</td>
+<td>0.874</td>
+</tr>
+<tr>
+<td></td>
+<td>Ours-4B (내재 행렬 모름)</td>
+<td>38.9</td>
+<td>0.527</td>
+<td>0.985</td>
+<td>0.781</td>
+<td>0.447</td>
+<td>28.93</td>
+<td>0.447</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>효과 크기:</strong> Ours와 최고 기준선의 F1 차이는 배율 0.9에서 +8.6(a), 1.1에서 +7.0, 1.5에서 +25.1(a)이고 배율 1.0에서는 −0.8(a), +0.4(b), −0.2(c)로 <strong>없습니다.</strong> 이득은 전부 배율이 바뀐 곳에서 나옵니다. 평균 F로는 (a) 54.1 대 32.8, 즉 +21.3입니다.</li>
+<li><strong>표본 수:</strong> 평가 영상 수와 클래스별 정답 수가 논문에 없습니다. 클래스당 정답 상자 N개를 가정한 민감도(<code>03</code> §4)로는 N = 30이어도 20개 클래스 평균 F1의 표준 오차가 약 2.0점(두 모델 차이 2.8점)이라, 배율 0.9와 1.1에서의 +7 이상 격차는 두 시그마를 넘고 배율 0.5–0.8, 1.3–1.5의 +20 이상 격차는 표본 오차로 설명되지 않습니다. 따라서 <strong>표본 오차가 아니라 학습 시드 변동과 통제 부족</strong>이 남는 불확실성입니다.</li>
+<li><strong>두 기준선이 같은 곡선이 됩니다.</strong> 확대 쪽(배율 1.1–1.5)에서 Qwen과 VG-LLM의 격차는 최대 1.2(a), 2.9(b), 1.4(c)점입니다. 구조가 다른(VG-LLM은 VGGT 특징을 추가) 두 모델이 확대에서 같은 곡선이면 하락은 모델 구조가 아니라 <strong>훈련 분포와 변환의 기하</strong>에서 나온다는 §1.4와 방향이 같습니다. 축소 쪽은 달라서(최대 12.4점, Qwen이 높음) 같은 설명이 그대로 적용되지 않습니다.</li>
+<li><strong>내재 행렬을 모르는 변형(그림 6c):</strong> 알려진 내재 행렬 대비 격차가 배율 0.5에서 14.4, 1.5에서 17.2점이고 보유율은 0.527, 0.447입니다. UniDepth가 추정한 내재 행렬만으로는 &quot;강건함&quot;의 절반 정도만 얻습니다. 본문의 &quot;일관되고 유의하게 카메라 비인식 기준선을 앞선다&quot;는 배율 0.8에서 +12.3, 0.9에서 +5.6, 1.1에서 +2.7이고 배율 1.0에서는 −0.9로 앞서지 않으며, 극단 배율에서는 +8.6(1.5)에서 +16.0(0.5)입니다.</li>
+</ul>
+<h3>2.3 순수 깊이 어긋남 모형을 곡선에 맞추면: 한쪽씩은 맞고 두 쪽이 다릅니다</h3>
+<p>모형: ρ = (깊이 길이)/(거리) ~ LogNormal(μ, σ), 보유율(s) = P(0.6ρ ≥ |1/s − 1|)(§1.4). 그림 6a, 6b의 두 기준선에 대해 s &lt; 1과 s &gt; 1을 따로, 그리고 함께 최소제곱으로 맞췄습니다(점 5개 대 모수 2개).</p>
+<table>
+<thead>
+<tr>
+<th>패널·모델</th>
+<th>s &lt; 1 쪽 ρ 중앙값 (RMSE)</th>
+<th>s &gt; 1 쪽 ρ 중앙값 (RMSE)</th>
+<th>함께 맞춤 RMSE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) Qwen</td>
+<td>0.72 (0.036)</td>
+<td>0.40 (0.019)</td>
+<td>0.085</td>
+</tr>
+<tr>
+<td>(a) VG-LLM</td>
+<td>0.52 (0.016)</td>
+<td>0.40 (0.021)</td>
+<td>0.047</td>
+</tr>
+<tr>
+<td>(b) Qwen</td>
+<td>0.70 (0.036)</td>
+<td>0.38 (0.016)</td>
+<td>0.093</td>
+</tr>
+<tr>
+<td>(b) VG-LLM</td>
+<td>0.56 (0.016)</td>
+<td>0.39 (0.012)</td>
+<td>0.063</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>확대(s &gt; 1) 쪽은 두 모델·두 패널이 ρ 중앙값 0.38–0.40, σ 0.8–0.9로 거의 같은 값에 떨어지고 RMSE가 0.012–0.021입니다. 한쪽만 보면 순수 깊이 어긋남 모형이 곡선을 설명합니다.</li>
+<li>두 쪽을 같은 모수로 함께 맞추면 RMSE가 0.047–0.093으로 한 쪽씩의 2–6배입니다. 같은 |1/s − 1|에서 확대 쪽이 더 많이 잃습니다. 확대는 중앙 자르기로 시야 밖의 물체와 잘린 상자가 생기고(보유율이 영상 면적비 1/s²의 0.70–1.04배), 축소는 검은 패딩이 배율의 단서가 되는 것이 가능한 부가 원인입니다. 이는 <strong>논문의 이론(초점과 깊이의 모호성) 밖의 메커니즘</strong>입니다.</li>
+<li>한계: 점이 적고 ρ의 분포형을 가정했습니다. 증명이 아니라 &quot;이론이 설명하는 부분과 못 하는 부분&quot;의 크기 점검입니다.</li>
+</ul>
+<h3>2.4 표 5 (절제, ×1.2)</h3>
+<table>
+<thead>
+<tr>
+<th>광선</th>
+<th>증강</th>
+<th>3D 사전</th>
+<th>P</th>
+<th>R</th>
+<th>F1</th>
+<th>기준 대비</th>
+<th>2PR/(P+R)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td></td>
+<td></td>
+<td></td>
+<td>40.8</td>
+<td>37.7</td>
+<td>39.1</td>
+<td>0</td>
+<td>39.19</td>
+</tr>
+<tr>
+<td>✓</td>
+<td></td>
+<td></td>
+<td>42.9</td>
+<td>39.7</td>
+<td>41.2</td>
+<td>+2.1</td>
+<td>41.24</td>
+</tr>
+<tr>
+<td></td>
+<td>✓</td>
+<td></td>
+<td>43.8</td>
+<td>40.4</td>
+<td>42.0</td>
+<td>+2.9</td>
+<td>42.03</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>✓</td>
+<td>45.7</td>
+<td>41.1</td>
+<td>43.1</td>
+<td>+4.0</td>
+<td>43.28</td>
+</tr>
+<tr>
+<td>✓</td>
+<td></td>
+<td>✓</td>
+<td>46.2</td>
+<td>42.8</td>
+<td>44.3</td>
+<td>+5.2</td>
+<td>44.44</td>
+</tr>
+<tr>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>54.6</td>
+<td>50.1</td>
+<td>52.1</td>
+<td>+13.0</td>
+<td>52.25</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>단일 효과의 합 +9.0(2.1 + 2.9 + 4.0)에 대해 셋 모두는 +13.0이라 <strong>상호작용 +4.0</strong>입니다. 광선+사전은 가산 예측 +6.1보다 0.9 낮습니다(부분 가산 이하). 사전 위에 증강을 더한 이득은 +7.8로 증강 단독 +2.9의 2.7배입니다. 본문의 &quot;시너지&quot; 서술의 방향은 이 수치와 맞습니다.</li>
+<li><strong>8개 조합 중 6개만 있습니다.</strong> 광선+증강, 증강+사전이 없어서 시너지가 논문이 주장하는 &quot;광선 임베딩(구조)과 증강(데이터)&quot;의 상호작용인지, 3D 사전을 포함한 세 가지 상호작용인지 구별할 수 없습니다.</li>
+<li><strong>&quot;사전만&quot; 칸은 카메라 비인식이 아닙니다.</strong> 공개 코드의 UniDepth는 내재 행렬이 있으면 그것을 조건으로 점 지도를 만들어(<code>04</code> D4) 사전 칸의 입력에도 내재 행렬 정보가 들어갑니다. 따라서 표 5의 &quot;광선 없음&quot; 행이 순수 카메라 비인식 기준선이라는 해석은 코드와 맞지 않습니다.</li>
+<li>인접 행 사이의 차이(광선 2.1, 증강 2.9, 사전 4.0)는 클래스당 정답 상자 수 30–100을 가정하면 표준 오차 1.1–2.0점, 두 모델 차이 1.6–2.8점과 비슷한 크기라서 <strong>서로 순위를 가릴 수 없습니다.</strong> 반면 +13.0은 안전하게 큽니다.</li>
+<li>평가는 ×1.2(확대, 자르기) 한 배율입니다. 확대는 §2.3에서 보였듯 카메라 비인식 모델에 가장 불리한 쪽이고 축소의 검은 패딩 단서가 없는 쪽입니다. 절제를 한 배율만 본 선택은 증강의 이득을 크게 보이게 할 수 있습니다.</li>
+</ul>
+<h2>3. 일반 공간 추론 표 2–4 재계산</h2>
+<h3>3.1 표 2 SPAR-Bench (full)</h3>
+<ul>
+<li><strong>Avg는 20개 하위 과제의 단순 평균이고 Ours는 68.35로 정확히 일치합니다</strong>(9행 중 8행이 0.00 오차, LLaVA-OV-7B만 −0.5). 이 평균이 기반입니다.</li>
+<li><strong>Medium 열의 표시값은 행마다 정의가 다릅니다.</strong> 인간·InternVL2·InternVL2.5·LLaVA 계열·Qwen2.5-VL-7B·SPAR-8B는 Medium이 3개 과제(PosMatch, CamMotion, ViewChg)의 평균인데, <strong>VG-LLM-4B(51.35)와 Ours-4B(60.42)는 앞 2개 과제의 평균</strong>입니다(3개 평균이면 42.84, 50.62). Ours의 Medium이 3개 평균이면 50.62이므로 표시값이 9.8점 높습니다. 열별 비교가 아니라 Avg 순위에는 영향이 없습니다(Avg는 20과제 평균과 일치).</li>
+<li><strong>Ours의 평균 이득은 High 수준에 몰립니다.</strong> 수준별 비교(Ours / SPAR-8B / VG-LLM)는 Low 59.94 / 65.53 / 52.81, Medium(3개 과제 기준) 50.62 / 63.01 / 42.84, High 81.74 / 61.29 / 72.92입니다. 평균 +5.1(SPAR-8B 대비)은 High의 +20.5가 Low의 −5.6과 Medium의 −12.4를 합쳐 이긴 것입니다. 학습 데이터(SPAR 포함 여부와 규모)가 비교 모델과 같은지는 논문에 없습니다.</li>
+</ul>
+<h3>3.2 표 3 VSI-Bench</h3>
+<ul>
+<li>하위 점수 8개 평균이 인쇄된 Avg와 일치합니다: Ours 46.84(46.8), VG-LLM 47.29(47.3), Gemini-2.5-Pro 52.70(52.7), GPT-5 49.08(49.1), GPT-4o 33.98(34.0). 하위 점수가 다 있는 행 가운데 Qwen2.5VL-3B(30.6 대 28.84)와 72B(37.0 대 35.72)는 인쇄값이 평균보다 1.3–1.8 높습니다(다른 출처에서 가져온 값으로 보이며 확인하지 못했습니다. <code>geometry_matter/</code>에서도 같은 행의 불일치가 보고됨).</li>
+<li><strong>본문의 &quot;state-of-the-art&quot; 서술은 VSI-Bench에서 맞지 않습니다.</strong> Ours 46.8은 기준 VG-LLM 47.3(−0.5), GPT-5 49.1, Gemini-2.5-Pro 52.7보다 낮아 비교 표에서 4위입니다. 과제별 문항 수(총 5130, 과제별 565·834·953·288·710·968·194·618: 이 저장소 <code>geometry_matter/</code>가 공개 <code>test.jsonl</code>에서 집계한 값, 논문에는 없음)로 보면 평균 차이 −0.45의 표준 오차(짝짓지 않음)는 1.09이고 z = −0.41이라 <strong>VG-LLM과 같은 수준</strong>입니다.</li>
+<li>과제별: Ours − VG-LLM은 개수 +5.3(z 1.9), 방 크기 +6.7(1.7), 상대 거리 +6.1(2.3)이고 <strong>등장 순서 −16.2(z −6.4, n = 618)</strong>, 크기 −4.8(−2.1)입니다. 등장 순서의 20.2는 4지선다 무작위 기준 25%보다 낮습니다(z −2.8). 이 하락은 논문에 설명이 없습니다.</li>
+</ul>
+<h3>3.3 표 4 CV-Bench-3D, BLINK-Spatial</h3>
+<ul>
+<li><strong>BLINK 평균은 세 하위 점수의 단순 평균과 일치합니다</strong>(Ours 77.0, VG-LLM 68.4 등 10행 모두 ±0.07). 보고된 BLINK·CV-Bench 하위 점수 42칸 중 41칸이 공개 검증 분할의 문항 수(깊이 124, 공간관계 143, 다시점 133; CV-Bench-3D 600 + 600; 논문에 없고 공개 벤치마크의 값)로 k/n에 정확히 환원됩니다(예외는 GPT-4V의 BLINK 깊이 60.0 한 칸). 칸당 우연히 환원될 확률은 BLINK에서 약 12–14%이므로 이 문항 수가 맞다는 약한 증거입니다.</li>
+<li><strong>BLINK 평균 77.0은 다시점 한 칸이 만듭니다.</strong> 다시점 87.2(116/133)는 VG-LLM 54.1(72/133)보다 +33.1이고(차이 44문항, McNemar p는 불일치 문항 수에 따라 1e-13에서 6e-7), Wilson 95% 구간은 80.5–91.9와 45.7–62.4입니다. 반면 <strong>공간관계 66.4(95/143)는 10개 모델 가운데 꼴찌</strong>이고 같은 계열 Qwen2.5-VL-7B 86.7(124/143)보다 −20.3점입니다(p ≤ 5e-4). VG-LLM 71.3과의 차이 −4.9는 짝 정보 없이는 p가 0.016에서 0.53 사이라 판정할 수 없습니다. 깊이 77.4 대 79.8(−2.4)은 구별되지 않습니다.</li>
+<li><strong>CV-Bench-3D 평균:</strong> Ours 90.7은 VG-LLM 91.3, Gemini-2.5-Pro 90.8보다 낮아 3위입니다. 차이 −0.6은 n = 1,200에서 표준 오차 0.83 안입니다. 하위 점수로는 거리 91.5가 1위, 깊이 89.8은 Gemini 91.0 다음입니다. 한편 <strong>Qwen2.5-VL 3/7/32/72B 행의 Avg는 깊이와 거리의 평균보다 0.85–4.0 낮아</strong>(예: 7B 77.3 대 80.5) 정의가 다른 출처의 값을 섞은 것으로 보이며, 같은 정의로 맞추면 기준선이 더 높아집니다.</li>
+<li>본문 5.2절의 &quot;일반 공간 추론 벤치마크에서 최고 성능&quot;은 SPAR-Bench 평균과 BLINK 평균·다시점·CV 거리에서만 성립합니다.</li>
+</ul>
+<h2>4. 표본 오차 민감도 (가정값)</h2>
+<p>3D 검출 평가는 클래스별 정답 상자 수 N을 논문이 주지 않습니다. 클래스별 F1을 비율로 근사하고 독립을 가정한 클래스 평균 F1의 표준 오차는 SE = √(F(1−F)/N/C)입니다. F = 0.4, C = 20일 때:</p>
+<table>
+<thead>
+<tr>
+<th>N(클래스당 정답 상자)</th>
+<th>10</th>
+<th>30</th>
+<th>100</th>
+<th>300</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SE (점)</td>
+<td>3.46</td>
+<td>2.00</td>
+<td>1.10</td>
+<td>0.63</td>
+</tr>
+<tr>
+<td>두 모델 차이의 SE (짝짓지 않음)</td>
+<td>4.90</td>
+<td>2.83</td>
+<td>1.55</td>
+<td>0.89</td>
+</tr>
+<tr>
+<td>2시그마로 구별되는 최소 차이</td>
+<td>9.8</td>
+<td>5.7</td>
+<td>3.1</td>
+<td>1.8</td>
+</tr>
+</tbody>
+</table>
+<p>C = 31(표 1)에서는 N = 30일 때 SE 1.61점입니다. 짝지어 같은 영상을 평가하므로 차이의 SE는 이보다 작습니다. 이 표의 결론은 세 가지입니다. ① 그림 6의 큰 격차(+7 이상)는 N이 30 이상이면 표본 오차로 설명되지 않습니다. ② 표 5의 인접 행 차이(2–4점)와 배율 1.0의 ±0.8은 가릴 수 없습니다. ③ 학습 시드 변동은 이 계산에 들어 있지 않고, 단일 학습이라 알 수 없습니다.</p>
+<h2>5. 결과 요약</h2>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 1–2, 결합 스케일링, 영상 전체의 두 불변 변환</td>
+<td>맞음(오차 1e-13 이하)</td>
+</tr>
+<tr>
+<td>&quot;irresolvable&quot;</td>
+<td>과장. 직각 사전으로 f 복원(577.0 정확), 논문 자신도 UniDepth로 추정</td>
+</tr>
+<tr>
+<td>리사이즈 → 깊이만 Z/s, 가로 불변, IoU 0.25의 임계 t = 0.6</td>
+<td>닫힌 식으로 확인. 표 1의 하락 비 1.52–1.56 대 모형 1.5</td>
+</tr>
+<tr>
+<td>그림 6 이득</td>
+<td>배율 1.0에서 차이 없음, 바뀐 배율에서만 +7에서 +45. 확대·축소가 다른 곡선(모형 한계)</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>가산 +9.0 대 관측 +13.0(상호작용 +4.0), 8칸 중 2칸 없음, &quot;사전만&quot;도 내재 행렬 조건</td>
+</tr>
+<tr>
+<td>표 2–4</td>
+<td>SPAR 평균은 20과제 평균과 일치하고 1위. VSI 4위(VG-LLM과 같은 수준), CV 3위, BLINK 평균 1위는 다시점 한 칸, 공간관계 꼴찌</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조와 주장 검증</h1>
+<p>대상: github.com/Vegetebird/CA-MLLM (GitHub 판정 MIT, 별 31, 마지막 push 2026-03-17). 커밋 <code>b59a219add30b268f9e9850580330233315363b1</code>을 2026-12-27에 얕게 clone해(6.4 MB) <code>repo/</code>(gitignore)에 두었습니다. <strong>정적으로만 읽었고 실행, 설치, 가중치·주석 다운로드는 하지 않았습니다.</strong> 읽은 파일: <code>src/qwen_vl/model/camera_utils.py</code>, <code>modeling_qwen2_5_vl.py</code>(카메라·UniDepth 경로), <code>feature_fusion.py</code>, <code>src/qwen_vl/data/data_qwen.py</code>, <code>data/utils.py</code>(증강·전처리), <code>scripts/train/train_sg.sh</code>, <code>scripts/save_scannet_resize.py</code>, <code>src/lmms_eval/tasks/scannet_resize/utils.py</code>(평가), <code>DATASETS.md</code>, <code>README.md</code>. 학습·평가 주석과 체크포인트는 HF에 있고 저장소에 없어서 데이터 쪽은 대조하지 못했습니다.</p>
+<h2>1. 일치하는 부분 (K)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>코드 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>학습률 1e-5, 총 배치 64(GPU 수로 누적), 1 에폭, 워밍업 0.03</td>
+<td><code>scripts/train/train_sg.sh</code></td>
+</tr>
+<tr>
+<td>K2</td>
+<td>Qwen 시각 인코더 동결(<code>tune_mm_vision False</code>), LLM과 MLP 학습</td>
+<td>같은 파일</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>카메라 임베딩이 사인 인코딩에 학습 MLP를 얹은 모듈</td>
+<td><code>CamAwarePositionEmbedding</code></td>
+</tr>
+<tr>
+<td>K4</td>
+<td>증강이 영상과 내재 행렬을 함께 갱신(배율 s는 f, c를 곱하고 자르기는 c에서 오프셋을 뺌, 패딩은 더함)</td>
+<td><code>data/utils.py</code> <code>augment_image_and_intrinsics</code></td>
+</tr>
+<tr>
+<td>K5</td>
+<td>내재 행렬이 없으면 UniDepth가 추정한 내재 행렬을 임베딩에 씀</td>
+<td><code>modeling_qwen2_5_vl.py</code> <code>_process_geometry_features</code></td>
+</tr>
+<tr>
+<td>K6</td>
+<td>평가 지표가 IoU 0.25의 P/R/F1이고 pytorch3d <code>box3d_overlap</code>으로 3D 방향 상자 IoU를 계산</td>
+<td><code>tasks/scannet_resize/utils.py</code></td>
+</tr>
+<tr>
+<td>K7</td>
+<td>증강의 오프셋 정수 처리로 인한 내재 행렬 오차는 최대 0.22%(너비 518, 높이 392 가정)</td>
+<td><code>03</code> §1.4</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문과 다른 부분 (D)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>4.2절: R_x = (u−c_x)/f_x, R_y = (v−c_y)/f_y와 전역 f_x, f_y를 사인 임베딩</td>
+<td><code>generate_camera_aware_position_encoding_grid</code>: [(u−c_x)/100, (v−c_y)/100, f_x/100, f_y/100]을 2π 곱한 사인·코사인으로 만들고 MLP를 통과. f_x로 나누지 않음. 좌표는 518 폭의 기하 인코더 입력 기준</td>
+<td>같은 광선이 f에 따라 다른 입력이 됨(<code>03</code> §1.5). 광선 정규화가 아니라 원시 픽셀 오프셋과 초점 거리를 따로 줌</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>F_vis(2D 시각 인코더 토큰)에 E_cam을 더함(그림 4b)</td>
+<td>E_cam은 <strong>VGGT 기하 인코더의 특징</strong>에 더해지고 병합기를 거쳐 Qwen ViT 토큰과 <code>add</code> 융합됨(<code>feature_fusion_method &quot;add&quot;</code>)</td>
+<td>카메라 정보는 기하 가지로만 LLM에 도달. Qwen ViT 토큰에는 직접 더해지지 않음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>기하 사전 &quot;증류&quot;(초록, 4.4절)와 &quot;효율적인 RGB 전용 추론 유지&quot;(1절)</td>
+<td>증류 손실이 없음(저장소에 &quot;distill&quot;은 README 한 줄). 동결된 UniDepthV2가 <strong>추론할 때마다 실행</strong>되어 점 지도를 만들고 패치 임베딩해 더함(<code>USE_UNIDEPTH = True</code>가 코드에 고정)</td>
+<td>&quot;증류&quot;가 아니라 동결 교사의 특징 주입. 추론에 Qwen 3B + VGGT 1B + UniDepth ViT-B가 모두 필요</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>표 5의 &quot;3D 사전만&quot; 칸을 카메라 비인식 구성 요소로 해석</td>
+<td>내재 행렬이 있으면 <code>unidepth.infer(img*255, Pinhole(K))</code>로 K를 조건으로 점 지도를 만듦</td>
+<td>&quot;광선 임베딩 없음&quot; 행도 입력에 K 정보가 들어가 순수 카메라 비인식이 아님(<code>03</code> §2.4)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>증강: 배율·이동을 흔든다는 서술만 있음(4.3절)</td>
+<td>증강 확률 0.75, 배율 U(0.5, 1.5), 이동 dx ∈ [−48, 48], dy ∈ [−32, 32](<code>data_qwen.py</code> 389–445행). <strong>평가 배율이 0.5–1.5(<code>eval_sg.sh</code>)로 학습 증강 범위와 같음</strong></td>
+<td>&quot;다른 카메라&quot; 평가가 학습 증강이 덮는 변환 범위 안. 분포 밖 카메라 평가가 아님</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>부록 B: Adam, 학습률은 올렸다가 감소</td>
+<td><code>--optim adamw_torch</code>, 가중치 감쇠 0.01, 코사인 스케줄, 시드 0</td>
+<td>기록 차이</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>표 1 &quot;31 common classes&quot;, 그림 6 &quot;20 common classes&quot;, F1@0.25</td>
+<td><code>threedod_aggregate_results</code>는 <strong>클래스별 P/R/F1을 계산해 <code>cate31</code> 31개를 평균</strong>(클래스 평균 F1). 표 1의 P, R, F1은 각각 클래스 평균이라 F1 ≠ 2PR/(P+R)(<code>03</code> §2.1). <code>cate31</code> 목록에 <strong>&quot;lamp&quot;가 두 번</strong>(4번째, 28번째) 있고 &quot;towl&quot;(철자 오류, 논문 표 6의 프롬프트는 &quot;towel&quot;)이 있음. 정답이 없는 클래스는 F1 0으로 평균에 들어감</td>
+<td>절대값이 낮아지고 lamp가 2배로 셈. 레이블이 &quot;towel&quot;이면 해당 항목은 항상 0. 모든 모델에 같이 걸려 모델 간 순위는 거의 같지만, 보고된 F1의 해석(&quot;공통 클래스 31개의 F1&quot;)과 다름</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>IoU 계산</td>
+<td><code>try/except</code>가 IoU 계산 오류를 로그만 남기고 <strong>IoU = 0으로 처리</strong>(<code>compute_ap</code>)</td>
+<td>퇴화한 예측 상자는 조용히 거짓 양성이 됨. 오류 횟수는 보고되지 않음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>정합 방식 서술 없음</td>
+<td>예측을 출력 순서대로 같은 클래스 미사용 정답 중 IoU 최대인 것에 정합(신뢰도 없음), 임계는 <code>&gt;</code> 0.25. <code>translation_errors</code>는 정합된 정답이 아니라 반복의 마지막 <code>gt_box</code>로 계산(지표에는 안 쓰임)</td>
+<td>출력 순서에 의존하는 탐욕 정합. 지표 영향은 작음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>리사이즈 평가 영상</td>
+<td><code>save_scannet_resize.py</code>가 영상만 리사이즈(패딩 0.0). 리사이즈된 내재 행렬은 HF의 평가 주석(<code>cam2img</code>)에 있어 <strong>이 저장소에서 확인할 수 없음</strong>. 확대 때 시야 밖 정답을 제거하는지도 코드에 없음</td>
+<td>카메라 인식 모델이 갱신된 K를 받았는지, 정답이 어떻게 처리됐는지 주석 없이는 검증 불가</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>전처리</td>
+<td>일반 전처리의 패딩은 흰색(1.0), 증강·평가 리사이즈의 패딩은 검은색(0.0)</td>
+<td>축소 평가에서 검은 테두리가 배율 단서가 될 수 있음(<code>03</code> §2.3)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>증강은 학습 전반에 적용된다고 읽힘</td>
+<td>증강(<code>AUGMENT = True</code>)은 <code>image</code> 분기에만 있고 <code>video</code>(mp4) 분기(<code>process_video</code>)에는 K도 증강도 없음</td>
+<td>그림 6b, 6c(비디오) 모델이 증강으로 학습됐는지는 ScanNet 영상이 프레임 목록(<code>images</code>)인지 mp4인지에 달림. 주석 없이는 판단 불가</td>
+</tr>
+</tbody>
+</table>
+<p>그 밖에 <code>LICENCE</code> 파일이 다른 프로젝트(Martinez, Hossain, Romero 2016)의 MIT 문구입니다. 이 저장소는 UniDepth, VGGT, π³의 코드를 같이 번들하므로(<code>src/unidepth</code>, <code>src/qwen_vl/model/vggt</code>, <code>pi3</code>) 하위 라이선스는 따로 확인해야 합니다.</p>
+<h2>3. 주장 검증 (C)</h2>
+<p>판정: 확인 / 부분 확인 / 과장 / 반증 / 미확인.</p>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>위치</th>
+<th>판정과 근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>단일 영상에서 (f, H, Z)가 구별되지 않는다</td>
+<td>식 1–2, 부록 A</td>
+<td><strong>확인.</strong> 결합 스케일링 오차 3.4e-16, 영상 전체의 두 변환 오차 1e-13 이하(<code>03</code> §1.1–1.2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모호성은 풀 수 없다</td>
+<td>초록, 1절</td>
+<td><strong>과장.</strong> 직교성 사전으로 f가 577.0으로 정확히 복원됨. 논문 4.4절이 UniDepth로 내재 행렬을 추정(<code>03</code> §1.3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>리사이즈는 f, c를 s배 하는 내재 행렬 변환이다</td>
+<td>3.3절, 부록 A</td>
+<td><strong>확인.</strong> 코드의 K 갱신(K4)과 일치. 정수 반올림 오차 0.22% 이하</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>카메라 비인식 모델의 깊이는 Z/s가 된다</td>
+<td>3.3절</td>
+<td><strong>부분 확인.</strong> 산술은 맞고 가로는 불변(광축 평행이동). 표 1의 하락 비 1.52–1.56이 모형 1.5와 일치하나 확대·축소가 다른 곡선(<code>03</code> §1.4, §2.3)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>혼합 출처 학습은 카메라 비인식 모델을 해친다</td>
+<td>표 1, 3.2절</td>
+<td><strong>부분 확인.</strong> Qwen −10.3, VG-LLM −0.5(해당 없음). 단일 학습(<code>03</code> §2.1)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>리사이즈 하락의 원인은 내재 행렬의 부재다</td>
+<td>3.2–3.3절</td>
+<td><strong>부분 확인.</strong> 모형과 방향이 맞으나 학습에 증강이 없었던 것, 패딩·자르기 부작용과 분리되지 않음. 분리 실험(증강을 한 카메라 비인식 대조군)은 ×1.2 한 배율에만 있음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>카메라 인식 모델은 카메라가 바뀌어도 강건하다</td>
+<td>그림 6</td>
+<td><strong>부분 확인.</strong> 읽은 값에서 배율 0.5, 0.8, 1.2, 1.5의 보유율이 Ours 0.76–1.00, 기준선 0.07–0.70(<code>03</code> §2.2). 평가 범위가 학습 증강 범위와 같고(D5), 시드가 하나이며, 실제 다른 카메라·데이터셋의 정량 평가가 없음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>내재 행렬을 몰라도 강건하다(UniDepth 추정)</td>
+<td>5.1절, 그림 6c</td>
+<td><strong>부분 확인.</strong> 알려진 K 대비 격차 14–17점(극단 배율), 보유율 0.45–0.53. 0.8–1.1 배율에서만 거의 같음</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>광선 임베딩과 증강은 모두 필수(시너지)</td>
+<td>표 5</td>
+<td><strong>부분 확인.</strong> 상호작용 +4.0이나 8칸 중 2칸 없음, 사전 칸이 K 정보 포함(D4), ×1.2 한 배율</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>SPAR-Bench에서 최고 성능</td>
+<td>표 2</td>
+<td><strong>확인(평균), 단서.</strong> Avg 68.35는 20과제 평균과 정확히 일치. 이득은 High 수준에서 나옴. Medium 표시값은 2개 과제 평균</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>VSI-Bench, CV-Bench-3D, BLINK에서도 최고 성능</td>
+<td>표 3, 4, 5.2절</td>
+<td><strong>반증(VSI, CV), 부분 확인(BLINK).</strong> VSI 46.8은 4위(VG-LLM 47.3과 z −0.41), CV-3D 90.7은 3위, BLINK 평균 1위는 다시점 +33.1 한 칸이며 공간관계는 10개 중 꼴찌(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>카메라 인식은 일반화의 선결 조건(prerequisite)이다</td>
+<td>초록, 결론</td>
+<td><strong>미확인.</strong> 필요성이 아니라 효과만 보임. 같은 증강을 쓴 카메라 비인식 대조군, 정규화(리사이즈 복원) 대조군, 다른 데이터셋 보류 평가가 없음</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>기하 사전 증류로 효율적인 RGB 전용 추론</td>
+<td>1절, 4.4절</td>
+<td><strong>반증.</strong> 증류 손실이 없고 추론마다 UniDepth를 실행(D3)</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>모든 결과가 통계적으로 의미 있다</td>
+<td>5절</td>
+<td><strong>미확인.</strong> 시드, 표준편차, 평가 문항·정답 수가 없다. 표 5 인접 행(2–4점)은 정답 수 30–100 가정에서 표본 오차와 비슷한 크기(<code>03</code> §4)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 재현하지 않은 것</h2>
+<ul>
+<li>체크포인트 추론으로 그림 6을 다시 그리는 것, 증강이 있는 카메라 비인식 대조군과 빠진 두 칸의 학습, 시드 반복, 다른 데이터셋 보류 평가는 GPU와 주석·가중치 다운로드가 필요해 이 맥에서 하지 않았습니다.</li>
+<li>평가 주석(<code>scannet_resize_*</code>)의 <code>cam2img</code> 갱신과 시야 밖 정답 처리는 HF 주석 파일이 있어야 확인됩니다.</li>
+</ul>
+</section></body></html>
