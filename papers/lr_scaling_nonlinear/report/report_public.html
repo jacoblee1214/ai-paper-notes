@@ -1,0 +1,881 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LR 스케일링 비선형성 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>On the Nonlinearity of Learning Rate Scaling for LLM Training (arXiv:2606.29158) 분석 리포트</h1>
+<p class="meta">Yang, Zhang, Xu, Zhang · NeurIPS 2026 스포트라이트(neurips.cc 공식 목록, 2026-12-28) · 분석 판 arXiv v2(2026-12-16) · 논문 라이선스 CC BY 4.0 · 공식 코드 ZaiwenYang/LRTransfer(MIT, 정적 대조) · 공개 표(adamw_wsd, 36 MB) 재적합과 표 재계산(학습·추론·몬테카를로·부트스트랩 없음) · 분석일 2026-12-28</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>곡률의 부호는 재현됩니다.</strong> 공개 표에서 3차 적합의 최적 학습률은 데이터축 24칸 중 23칸, 모델축 6행 모두 위로 휩니다. 표 1 모델축 여섯 행은 1,072M 없이도 0.0054 안에서 일치합니다(우리 0.0169–0.0471, 논문 0.0223–0.0449).</li>
+<li><strong>크기는 추정기에 달려 있습니다.</strong> 같은 모델의 곡률 a가 3차 전체, 짝수·홀수 칸, 국소 포물선에서 64M 0.001–0.074, 417M 0.027–0.083으로 바뀌어 OLS 표준오차의 10배 안팎 이상입니다. 가장 큰 모델(707M)의 데이터축 곡률은 논문 표 1에서도 0.0098 + 0.0080 − 0.0090(1.1 SE)입니다.</li>
+<li><strong>격자 해상도.</strong> 곡률이 만드는 최대 이탈은 격자 간격 1의 0.12–0.36배라 격자 최솟값만으로는 곡률이 읽히지 않고 3차 보간이 만듭니다. 모양을 고정한 합성 곡선에서 3차 적합의 가짜 곡률은 0.003 이하이고 격자 위상 물결은 SD 0.04–0.08이라, 곡선 모양이 D에 무관하면 곡률을 가려낼 만큼은 촘촘합니다. 모양이 D에 따라 변하는 효과는 배제하지 못합니다.</li>
+<li><strong>표 2의 D축 η 행은 재현됩니다</strong>(β ≥ 37.63 %에서 −0.239 대 −0.236, 손실 차 5.58 대 5.65). 시험 점은 (100B, 707M) 하나이고 참값은 비어 있는 학습률 두 칸 안의 3차 보간입니다(구멍 민감도 ≤ 0.07). η_eff 행은 전 궤적(3.8 GB)이 필요해 검증하지 못했습니다.</li>
+<li><strong>설명(§6)의 대수는 맞지만</strong> 최적 학습률에서 T/τ가 2.4–32이고 D와 함께 늘어 &quot;평형에서 사전 평형으로의 이동&quot;의 정량 근거가 약합니다. 식 14가 암시하는 a_eff(64M 0.035)는 논문 실측 0.0057의 6배입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 실험은 재현하지 않았습니다.</strong> 22M–1.072B 모델을 최대 100B 토큰으로 학습하며 H200 16장으로 두 달이 걸렸다고 적혀 있습니다.</li>
+<li><strong>한 것:</strong> 공개 표 재적합(최적점 3차 적합과 델타법 SE, 표 1 곡률, 표 2 재현), 격자 홀짝·국소 포물선·구멍 민감도, 합성 격자 점검, 식 21–24 재귀 검산, 코드 정적 대조(CPU 1초 안팎, 메모리 약 10 MB).</li>
+<li><strong>공식 코드는 학습·수집 스크립트뿐이고 분석 코드가 없습니다.</strong> 그래서 코드 대조와 주장 검증을 함께 두었습니다.</li>
+</ul>
+<h2>논문 그림</h2>
+<p><img src="figures/paper_fig2.png" alt="원시 최적 학습률" /></p>
+<p class="cap">논문 그림 2 (원시 최적 학습률 대 D, N). 출처 Yang 외, arXiv:2606.29158, CC BY 4.0.</p>
+<p><img src="figures/paper_fig3.png" alt="유효 최적 학습률" /></p>
+<p class="cap">논문 그림 3 (유효 최적 학습률 대 D, N). 출처 Yang 외, arXiv:2606.29158, CC BY 4.0. 이 그림의 값은 전 궤적이 필요해 우리가 재계산하지 못했습니다.</p>
+<p><img src="figures/paper_fig4.png" alt="R2_OOD와 ECR" /></p>
+<p class="cap">논문 그림 4 (R²_OOD 대 계산 예산 비율, ECR 대 1−R²_OOD). 출처 Yang 외, arXiv:2606.29158, CC BY 4.0.</p>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_optima.png" alt="공개 표에서 다시 맞춘 최적 학습률과 곡률 민감도" /></p>
+<p class="cap">왼쪽은 공개 표에서 3차 적합으로 다시 맞춘 log₂ η*(점선은 D 20–40B 직선 외삽). 오른쪽은 추정기와 격자 홀짝에 따른 곡률 a(203M은 k = 11이 없어 홀수 칸, 707M은 점이 부족해 짝수·홀수 칸이 없음).</p>
+<p><img src="figures/own_table2.png" alt="표 2 재현" /></p>
+<p class="cap">표 2의 D축 η 행(707M, D_test = 100B) 재현. 논문 값과 공개 격자 재계산.</p>
+<p><img src="figures/own_mech.png" alt="설명 점검" /></p>
+<p class="cap">왼쪽은 최적 학습률에서 학습 길이 T와 평형 시간 τ = 1/(2ηλ)의 비(D = 100B). 오른쪽은 64M에서 식 14로 η*를 η_eff*로 바꿨을 때의 곡률(c는 U/√numel의 가정값, 0.095가 역산값).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: On the Nonlinearity of Learning Rate Scaling for LLM Training (arXiv:2606.29158)</h1>
+<p>분석 판은 arXiv v2(2026-12-16, NeurIPS 2026 camera-ready)입니다. 저자는 Zaiwen Yang, Huaqing Zhang, Jing Xu, Jingzhao Zhang(Tsinghua University, Shanghai Qi Zhi Institute)이고 NeurIPS 2026 스포트라이트입니다. 모든 위치는 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>대규모 모델에서 학습률을 직접 훑는 비용이 크므로 작은 규모의 최적 학습률 η<em>를 큰 규모로 외삽합니다. 기존 방법은 η</em>가 데이터량 D와 모델 크기 N에 대해 로그 선형이라고 가정합니다(식 2: log η*(D, N) = a log D + b log N + c). 이 논문은 이 가정을 다음 세 질문으로 점검합니다.</p>
+<ol>
+<li>최적 원시 학습률 η*는 실제로 로그 선형인가(§5, 그림 2, 표 1).</li>
+<li>정규화된 가중치 공간의 걸음 크기인 유효 학습률 η_eff(식 4)로 바꾸면 더 로그 선형에 가까운가(그림 3, 표 1).</li>
+<li>외삽 축(D 또는 N)과 적합에 쓴 계산 예산 β가 외삽 정확도를 어떻게 바꾸는가(식 11–12, 그림 4, 표 2).</li>
+</ol>
+<p>그리고 η*의 위로 휘는 곡률을 AdamW의 η와 η_eff 사이 사상이 학습 길이에 의존하기 때문이라고 설명하려 합니다(§6).</p>
+<h2>2. 방법</h2>
+<ul>
+<li><strong>정의.</strong> 최적 학습률 η*(D, N) := argmin_η L(w_T(η; D, N))(식 1). 유효 학습률 η_eff(t) = ‖ŵ_{t+1} − ŵ_t‖₂, ŵ = w/‖w‖₂(식 4). 학습 평균 η̄_eff(η; D, N) = (1/T) Σ_t η_eff(t)(식 5). 최적 유효 학습률은 η*가 만드는 평균 유효 학습률입니다(식 6). 임베딩 층은 평균에서 뺍니다(§4).</li>
+<li><strong>네 가지 로그 선형 적합</strong>(식 7–10). 고정 N에서 log η<em>를 log D의 직선으로(식 7), 고정 D에서 log N의 직선으로(식 8), η_eff</em>에 대해서도 같게(식 9, 10).</li>
+<li><strong>최적점 추정</strong>(§4). 각 (D, N)에서 검증 손실을 x = log₂ η(또는 log₂ η_eff)의 3차식 a(x−b)² + c(x−b)³ + d로 맞추고 b를 격자 범위 안으로 잘라 최소점으로 씁니다. 관측한 (x, 손실) 쌍을 복원추출하는 pairs bootstrap 1,000회로 16·84 백분위를 오차막대로 냅니다. 유효 학습률 x의 쌍은 같은 방식입니다.</li>
+<li><strong>곡률 측정</strong>(§5, 표 1). 부트스트랩 복제마다 최적점을 y = ax² + bx + c로 맞추고 a를 보고합니다(a &gt; 0이면 위로 휨).</li>
+<li><strong>외삽 평가</strong>(§4). R²_OOD(식 11)는 로그 공간 예측 결정계수이고 음수가 될 수 있습니다. ECR(식 12) = 예측 학습률이 최적 손실에 닿으려고 더 쓰는 계산 / 기준 계산(C = 6ND). 추가 토큰 D_extra는 예측 학습률의 손실 궤적을 L_η̂(D) = L₀ + A D^−γ로 맞춰 L_η̂(D_test + D_extra) = L*에서 풉니다. 시험 모델은 N_test = 707M, D_test는 50–100B입니다. 적합 집합은 D축(S^(D)_train = {(α_k D_test, N_test)})이거나 N축(S^(N)_train = {(D_test, α_k N_test)})이고 Σα_k = β입니다.</li>
+<li><strong>이론</strong>(§6, 부록 C). AdamW 갱신 w_{t+1} = αw_t − ηu_t(α = 1 − ηλ, 식 17)에서 ‖u_t‖ ≈ U(상수)와 ⟨u_t, u_t′⟩ ≈ U²β₁^|t−t′|를 가정해 가중치 노름 재귀 W²_{t+1} ≈ α²W²_t + η²(1+αβ₁)/(1−αβ₁)·U²(식 21)을 얻고, 닫힌 식(식 22–24)과 유효 학습률 η_eff(t) ≈ √[2ηλ(1−β₁)/(1+β₁) / (1 + (W₀²/W²_{+∞} − 1)e^{−2ηλt})](식 14)를 얻습니다. 평형 영역(t ≫ (2ηλ)⁻¹)에서 η_eff ∝ √η(식 15), 사전 평형 영역(t ≪ (2ηλ)⁻¹)에서 η_eff ∝ η(식 16)입니다. η<em>가 D와 함께 줄어 평형에서 사전 평형 쪽으로 이동하므로 log η</em> 대 log D의 기울기가 줄어 위로 휜다는 논리입니다.</li>
+<li><strong>AdamH</strong>(알고리즘 1, Wen 외의 Hyperball). 가중치와 갱신의 노름을 고정해 걸음 크기를 직접 조절하는 옵티마이저이고, 이것의 최적 η가 거의 로그 선형인지 봅니다(그림 7).</li>
+</ul>
+<h2>3. 실험</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값 (위치)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>12층 GPT-2 계열, 머리 차원 128, 은닉 차원 {256, 512, 768, 1024, 1536, 2048, 2560}, 22M–1,072M(부록 B)</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>FineWeb-100B, 배치 512 × 1024 토큰(약 0.52M 토큰/스텝), 최대 200k 스텝 = 약 100B 토큰</td>
+</tr>
+<tr>
+<td>옵티마이저</td>
+<td>AdamW, 가중치 감쇠 0.1, β₁ = β₂ = 0.95, ε = 1e-8, 임베딩은 별도 AdamW(η = 0.0036)</td>
+</tr>
+<tr>
+<td>학습률 격자</td>
+<td>log₂ η ∈ [−16, −7], 간격 1(10칸). AdamH는 [−10.5, −6.5], 간격 0.5</td>
+</tr>
+<tr>
+<td>일정</td>
+<td>WSD, 워밍업 1,000 스텝, 안정 구간 체크포인트에서 <strong>5,000 스텝 감쇠</strong>로 분기. 10k–200k 스텝(5B–100B, 2.5B 간격)</td>
+</tr>
+<tr>
+<td>평가</td>
+<td>감쇠 뒤 10M 토큰 검증 손실</td>
+</tr>
+<tr>
+<td>시드</td>
+<td>설정당 1회(시드 반복이 보고되지 않음)</td>
+</tr>
+<tr>
+<td>계산</td>
+<td>H200 16장, 약 두 달(부록 B)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>그림 2(원시 η*)와 그림 3(η_eff*): 각각 D축과 N축 로그-로그. 그림 4: R²_OOD(β)와 ECR 대 1−R²_OOD. 그림 5: N = 64M, Adam(감쇠 없음), 상수 학습률에서 η_eff(t)가 큰 η에서 겹치고 큰 η의 검증 손실이 평평함. 그림 6: N = 417M, AdamW에서 η_eff(t)의 두 영역과 가중치 노름의 지수적 포화. 그림 7: AdamH의 η* 대 D와 ECR 비교(N = 64M, 124M, 203M).</li>
+<li><strong>표 1</strong>: 곡률 a_raw, a_eff(고정 N의 데이터축 6행, 고정 log₂ D의 모델축 6행). <strong>표 2</strong>: (100B, 707M)에서 예산 β = 13, 17, 20.64, 37.63, 55.10 %의 로그 학습률 예측 오차, 손실 차(1e-4), ECR.</li>
+<li>데이터셋은 HuggingFace <code>neurips2026lrtransfer/LR-Transfer-Trajectory</code>(CC BY 4.0)로 공개하고, 코드는 <code>github.com/ZaiwenYang/LRTransfer</code>(MIT)입니다.</li>
+</ul>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>η*는 위로 휜다(특히 모델축). 작은 규모의 로그 선형 적합은 큰 규모에서 과소 예측한다</td>
+<td>§5, 그림 2, 표 1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>η_eff*는 측정 범위에서 로그 선형에 더 가깝다(잔여 곡률은 있음)</td>
+<td>§5, 그림 3, 표 1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>적합 예산이 충분하면 D축 외삽이 N축보다 정확하고, η_eff가 η보다 R²_OOD가 높다</td>
+<td>§5, 그림 4a</td>
+</tr>
+<tr>
+<td>4</td>
+<td>ECR은 1−R²_OOD와 거의 선형으로 늘어난다</td>
+<td>그림 4b</td>
+</tr>
+<tr>
+<td>5</td>
+<td>(100B, 707M)에서 β = 37.63 %이면 D축 η_eff*의 ECR이 0.74 %</td>
+<td>표 2, §1</td>
+</tr>
+<tr>
+<td>6</td>
+<td>η* 곡률은 AdamW의 η ↔ η_eff 사상(두 영역)으로 설명된다. η_eff*의 로그 선형성은 전제이며 증명은 열려 있다</td>
+<td>§6, 식 13–16, 부록 C, 그림 5–6</td>
+</tr>
+<tr>
+<td>7</td>
+<td>AdamH의 최적 η가 D에 대해 거의 로그 선형이라 설명을 뒷받침한다</td>
+<td>그림 7</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (논문 자체의 서술과 우리가 본 것)</h2>
+<p>논문이 적은 한계(§7): (i) GPT-2 계열, FineWeb, AdamW, 고정 배치 크기에서만 확인. (ii) 3차 적합은 격자 경계 근처에서 편향이 있을 수 있고 부트스트랩 구간은 학습의 모든 변동을 담지 않음. (iii) 22M–1.072B, 최대 100B 토큰.</p>
+<p>우리가 본 것(<code>03</code>, <code>04</code>):</p>
+<ul>
+<li>3차 적합의 최적점은 간격 1 격자 위에서 보간한 값이고, 곡률이 만드는 최대 이탈은 격자 한 칸의 0.12–0.36배입니다(<code>03</code> §2). 곡률의 크기는 추정기와 격자 홀짝에 따라 바뀝니다.</li>
+<li>일정의 감쇠 구간이 5,000 스텝으로 고정이라 D축에서 감쇠 비율이 50 %(5B)에서 2.5 %(100B)로 달라집니다(분석 설계의 교란).</li>
+<li>최적 학습률에서 T/τ(τ = 1/(2ηλ))가 모든 모델과 D에서 4–32라 &quot;평형에서 사전 평형으로 넘어간다&quot;는 설명의 정량 근거가 약합니다(<code>03</code> §4).</li>
+<li>가중치 감쇠 λ = 0.1이 모든 N, D에서 고정입니다. 감쇠를 ηλ 고정으로 맞춘 전이 설정(<code>../wd_lr_transfer/</code>)과 달리 이 설정의 η* 이동에는 감쇠 효과가 섞입니다.</li>
+<li>공개 자료에는 1,072M 모델이 없고 707M은 D 격자가 성기며 학습률 두 칸이 비어 있습니다(<code>03</code> §1).</li>
+</ul>
+<h2>6. 판본과 학회</h2>
+<ul>
+<li><strong>v1(2026-06-28)</strong> 초록은 &quot;22M–707M … 이 곡률이 유효 학습률로 바꾸면 <strong>대부분 사라진다</strong>&quot;고 했고 곡률은 Pearson r로 보였습니다. <strong>v2(2026-12-16)</strong> 는 1.072B까지 넓혔고 부트스트랩 구간과 곡률 계수 표(표 1)를 더했으며, &quot;더 로그 선형에 가깝다(잔여 곡률 있음)&quot;로 표현을 낮췄습니다. 설명은 &quot;η_eff*의 로그 선형성을 전제로 한 분석&quot;으로 바꿨습니다(v1은 &quot;최적 학습률이 작으면 가중치 노름이 평형에 느리게 수렴해 과도 구간을 줄이려 더 큰 걸음이 필요하다&quot;고 서술). 이 분석은 v2 기준입니다.</li>
+<li><strong>학회:</strong> NeurIPS 2026 스포트라이트. 근거는 <code>neurips.cc/static/virtual/data/neurips-2026-orals-posters.json</code>에서 제목 일치, eventtype Poster, decision &quot;Accept (spotlight)&quot;, id 155689, <code>/virtual/2026/poster/155689</code>(2026-12-28 확인, 받은 JSON은 확인 뒤 삭제). arXiv 주석도 &quot;NeurIPS 2026 camera-ready version&quot;입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 자료 (On the Nonlinearity of LR Scaling)</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>흐름</th>
+<th>대표 논문</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>스케일링 법칙(손실)</td>
+<td>Kaplan 외 2020 (arXiv:2001.08361, 이 저장소 <code>kaplan_scaling/</code>), Hoffmann 외 2022 (<code>chinchilla/</code>)</td>
+<td>계산량 C = 6ND(식 12의 기준 계산)를 쓰는 틀. 학습률은 스케일링 법칙이 다루지 않는 변수입니다</td>
+</tr>
+<tr>
+<td>폭 전이(μP)</td>
+<td>Yang 외 2021 (arXiv:2203.03466, <code>mup/</code>), u-μP, CompleteP, depth-μP</td>
+<td>모델 크기축 전이. 이 논문은 μP가 가중치 노름이 변하는 설정에서 부정확할 수 있다는 후속 연구[20, 48]를 인용하고 D축 전이를 더합니다</td>
+</tr>
+<tr>
+<td>학습률 지수의 이론</td>
+<td>Everett 외 2024 (<code>scaling_exponents/</code>)</td>
+<td>매개변수화별 학습률 지수를 폭 N에 대해 유도. 이 논문은 데이터량 D까지 경험적으로 봅니다</td>
+</tr>
+<tr>
+<td>학습률의 로그 선형 스케일링</td>
+<td>Bjorck 외 2025(ICLR, &quot;Scaling optimal LR across token horizons&quot;), Li 외 2025(Step Law, arXiv:2503.04715), Wang 외 2025(MoE 포함 법칙)</td>
+<td>식 2의 가정의 출처. 이 저장소에는 해당 분석이 없습니다</td>
+</tr>
+<tr>
+<td>AdamW 평형과 유효 학습률</td>
+<td>Li·Lyu·Arora 2020(intrinsic LR), Kosson 외 2024(Rotational Equilibrium, ICML), Kosson 외 2026(<code>wd_lr_transfer/</code>)</td>
+<td>§6과 부록 C의 식 13–16은 이 흐름의 식을 이 논문의 표기로 다시 유도한 것이라고 밝힙니다([19, 20, 23, 42])</td>
+</tr>
+<tr>
+<td>가중치 노름·갱신 노름 제어 옵티마이저</td>
+<td>nGPT, Hyperball(Wen 외 2026, &quot;Fantastic Pretraining Optimizers II&quot;, arXiv:2606.16899), Spectral Sphere</td>
+<td>AdamH(알고리즘 1)의 출처. 이 저장소의 <code>fantastic_optimizers/</code>는 I편입니다</td>
+</tr>
+<tr>
+<td>학습률 일정과 손실 예측</td>
+<td>Hu 외 2024(MiniCPM의 WSD), Hägele 외 2024(<code>wsd_scaling/</code>), Luo 외 2025, Tissue 외 2026</td>
+<td>WSD로 여러 D의 손실을 한 번의 안정 구간에서 얻는 기법(부록 B)</td>
+</tr>
+<tr>
+<td>학습률 외 하이퍼파라미터 전이</td>
+<td>Mlodozeniec 외(ICLR 2026, 폭·깊이·배치·기간 동시 전이), Zhang·Wen·Ma 2026</td>
+<td>§A의 관련 연구</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3차 적합과 pairs bootstrap</td>
+<td>일반 통계(논문은 출처를 적지 않음)</td>
+</tr>
+<tr>
+<td>유효 학습률 ‖ŵ_{t+1} − ŵ_t‖</td>
+<td>Wen 외 2026[42], 스케일 불변 가중치의 걸음 크기 Hoffer 외 2018, Van Laarhoven 2017</td>
+</tr>
+<tr>
+<td>식 13, 14(η_eff 닫힌 식)</td>
+<td>Kosson 외[19, 20], Li 외[23], Wen 외[42]의 AdamW 평형 유도</td>
+</tr>
+<tr>
+<td>학습·평가 코드</td>
+<td>nanoGPT(Karpathy, MIT), 논문 코드 <code>ZaiwenYang/LRTransfer</code>(MIT)</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>FineWeb-100B(Penedo 외, NeurIPS 2024 D&amp;B)</td>
+</tr>
+<tr>
+<td>계산 예산 정의 C = 6ND</td>
+<td>Kaplan 외 2020</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가장 가까운 대안</h2>
+<ul>
+<li><strong>μP / 폭 전이</strong>(<code>mup/</code>): N축 전이를 이론으로 보장하려 합니다. 이 논문의 결과(모델축 곡률이 D축보다 크다, 표 1)는 폭 전이가 같은 LR을 유지해도 AdamW + 고정 가중치 감쇠에서는 최적 학습률이 N에 따라 움직인다는 <code>wd_lr_transfer/</code>의 결론과 같은 방향입니다.</li>
+<li><strong>감쇠를 함께 스케일링(<code>wd_lr_transfer/</code>)</strong>: 이 논문은 λ = 0.1을 모든 N, D에서 고정해 ηλ가 η와 함께 변합니다. Kosson 외의 처방(독립 감쇠로 ηλ 고정)은 η<em>가 폭에 대해 평평해지는 설정이므로 이 논문의 η</em> 곡률이 감쇠 설정의 산물일 가능성을 열어 둡니다(<code>04</code> D5).</li>
+<li><strong>WSM·체크포인트 병합(<code>wsm_merging/</code>)</strong>: 학습률 감쇠를 사후 병합으로 대체합니다. 이 논문은 감쇠 구간을 5,000 스텝으로 고정한 WSD 분기를 쓰므로, 감쇠 비율이 D에 따라 변하는 교란(<code>01</code> §5)이 병합 기반 일정에서는 다르게 나타날 수 있습니다.</li>
+<li><strong><code>wsd_scaling/</code></strong>: 한 번의 안정 구간과 사후 냉각으로 여러 D의 손실을 얻는 같은 방법입니다. 이 논문은 냉각을 5,000 스텝으로 고정했고 <code>wsd_scaling/</code>은 비율 개념을 다룹니다.</li>
+<li><strong><code>scaling_exponents/</code></strong>: 학습률 지수를 이론과 표로 다룹니다. 이 논문의 경험적 지수(우리 직선 기울기: log₂ η* 대 log₂ D가 22M −0.44, 64M −0.57, 124M −0.55, 203M −0.56, 417M −0.54, 707M −0.54)는 곡률이 있어 구간에 따라 달라지는 값입니다.</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mup/</code></td>
+<td>폭 전이의 원 논문. 이 논문의 §1이 인용하는 비교 대상</td>
+</tr>
+<tr>
+<td><code>wd_lr_transfer/</code></td>
+<td>AdamW 평형, 상대 갱신 √(ηλ), 감쇠 설정이 LR 전이를 좌우한다는 같은 계열. 식 14는 그쪽 식 28–35와 같은 재귀에서 나옵니다</td>
+</tr>
+<tr>
+<td><code>scaling_exponents/</code></td>
+<td>학습률 지수의 이론적 유도. 이 논문은 데이터 경험 측면</td>
+</tr>
+<tr>
+<td><code>wsm_merging/</code>(265)</td>
+<td>감쇠 없는 일정. 같은 묶음의 일정 논문</td>
+</tr>
+<tr>
+<td><code>wsd_scaling/</code>, <code>schedule_free/</code></td>
+<td>WSD와 일정 없는 방식. 이 논문의 D 스윕이 WSD의 사후 냉각에 의존</td>
+</tr>
+<tr>
+<td><code>fantastic_optimizers/</code>, <code>optimizer_comparison/</code>, <code>adamw/</code></td>
+<td>옵티마이저별 학습률 조정과 AdamW 정의. AdamH(Hyperball)는 이 저장소에 없음</td>
+</tr>
+<tr>
+<td><code>chinchilla/</code>, <code>kaplan_scaling/</code></td>
+<td>계산 예산 C = 6ND</td>
+</tr>
+<tr>
+<td><code>why_adam_hessian/</code>, <code>muon_scalable/</code></td>
+<td>같은 묶음의 옵티마이저 논문(참고)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2606.29158 (v2, 2026-12-16)</td>
+<td>CC BY 4.0</td>
+<td>v1은 2026-06-28</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>github.com/ZaiwenYang/LRTransfer, 커밋 <code>1a84d345</code></td>
+<td>MIT</td>
+<td>별 1, 마지막 push 2026-11-07, 134 KB. nanoGPT 기반 학습 코드(<code>train.py</code>, <code>optim/adamh.py</code>, <code>models/</code>), 분석 스크립트 없음</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>huggingface.co/datasets/neurips2026lrtransfer/LR-Transfer-Trajectory</td>
+<td>CC BY 4.0</td>
+<td>142개 파일 3.8 GB. <code>adamw_wsd</code>(57개, 36 MB)만 받아 재계산에 사용. 큰 파일(<code>*_ws</code>, 파일당 33–56 MB)은 받지 않음</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>neurips.cc/virtual/2026/poster/155689</td>
+<td></td>
+<td>NeurIPS 2026 스포트라이트</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>코드 저장소에는 학습·감쇠 분기·수집(<code>collect.py</code>) 스크립트가 있고 최적점 추정(3차 적합, 부트스트랩), 곡률, 외삽(R²_OOD, ECR) 스크립트는 없습니다. 정적으로만 읽었고 실행하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 공개 자료로 다시 맞춘 곡률·외삽·설명 검산 (On the Nonlinearity of LR Scaling)</h1>
+<p>저자가 공개한 <code>adamw_wsd</code> 표(HuggingFace <code>neurips2026lrtransfer/LR-Transfer-Trajectory</code>, CC BY 4.0, 57개 파일 36 MB)에서 감쇠 뒤 검증 손실을 읽어 논문의 최적점 추정·곡률·외삽을 다시 맞췄습니다. 스크립트는 <code>load_data.py</code>, <code>lrfit.py</code>, <code>check_curvature.py</code>, <code>check_table2.py</code>, <code>check_hole_mech.py</code>, <code>check_eq23.py</code>이고 결과는 <code>check_*_results.json</code>입니다. 모두 CPU 1초 안팎, 메모리 약 10 MB이고 학습·추론·몬테카를로·부트스트랩은 없습니다.</p>
+<h2>1. 공개 자료의 범위와 결측</h2>
+<ul>
+<li>읽은 열은 각 CSV의 step, phase, train_loss, val_loss입니다. 데이터 행이 머리글보다 한 칸 많아(15 대 16칸) pandas가 step을 색인으로 잡으므로 <code>csv</code> 모듈로 위치를 직접 읽었습니다(<code>load_data.py</code>). <code>512_7.csv</code>에는 빈 줄이 하나 있습니다.</li>
+<li><strong>은닉 차원 256–2048(22M–707M) 여섯 개만 있습니다.</strong> 논문의 1,072M(2560)은 공개 <code>adamw_wsd</code>에 없고, 표 1도 22M–707M 여섯 행입니다. 따라서 v2에서 추가한 1.072B 결과는 재계산하지 못했습니다.</li>
+<li>학습률 격자는 k = −log₂ η ∈ {7, …, 16}(10칸)이고 결측은 다음과 같습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>N</th>
+<th>학습률 칸</th>
+<th>D 행 수</th>
+<th>결측</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>22M, 64M, 124M, 417M</td>
+<td>10</td>
+<td>39 (10k–200k 스텝)</td>
+<td>22M(85k, k = 7)과 124M(190k, k = 8)에서 한 칸씩</td>
+</tr>
+<tr>
+<td>203M</td>
+<td>9 (k = 11 없음)</td>
+<td>39</td>
+<td>k = 11</td>
+</tr>
+<tr>
+<td>707M</td>
+<td>8 (k = 11, 12 없음)</td>
+<td><strong>19</strong>(10k–50k는 5k 간격, 60k–100k는 10k 간격, 이후 115k, 125k, 150k, 185k, 200k. 185k는 k = 7만 있어 제외하면 18행)</td>
+<td>k = 11, 12, 그리고 185k 행 대부분</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>707M(표 2의 시험 모델)의 100B 행은 k = 7, 8, 9, 10, 13, 14, 15, 16이고 손실은 2.962, 2.871, 2.809, 2.773, <strong>2.739</strong>, 2.760, 2.804, 2.889입니다. 격자 최솟값이 k = 13이라 참 최적점은 비어 있는 k = 11–12 쪽에 있을 가능성이 큽니다(3차 적합은 log₂ η* = −12.09, 즉 k = 12.09).</li>
+<li>논문 그림 2의 D 표기와 같습니다(D = 스텝 × 0.5M: 12.5B, 17.5B, 25B, 35B, 50B, 75B가 모두 707M의 존재하는 행). 학습 토큰 실제값은 스텝 × 0.524M이라 5 % 정도 큽니다.</li>
+<li><strong>전 학습 궤적(<code>*_ws</code>)은 받지 않았습니다.</strong> 파일당 55 MB로 한도(50 MB)를 넘고 합계 3.8 GB라서 유효 학습률 η_eff 재계산, 그림 3, 표 2의 η_eff 행, 식 14의 실측 검증은 하지 못했습니다. <code>adamw_wsd</code>의 <code>optimizer_norms_json</code>과 <code>correlations_json</code>은 비어 있고(<code>{}</code>) <code>update_norms_json</code>은 감쇠 끝이라 0에 가깝습니다.</li>
+</ul>
+<h2>2. 최적점 추정과 표 1 곡률 재계산</h2>
+<p><strong>방법.</strong> 각 (N, D)에서 x = −k에 대해 3차 최소제곱을 하고 국소 최소점을 b로 씁니다(논문의 a(x−b)² + c(x−b)³ + d와 같은 모형족: 정류점이 있는 3차). 표준오차는 부트스트랩 대신 델타법입니다: 계수 공분산 s²(XᵀX)⁻¹에서 b의 기울기로 전파합니다(10점, 자유도 6). 모든 적합에서 국소 최소점이 있었고 격자 밖으로 잘린 경우는 없었습니다(<code>check_curvature_results.json</code>의 status 전부 ok). 점별 SE는 0.03–0.18 (log₂ η)입니다.</p>
+<p><strong>데이터축 곡률 a_raw(표 1 왼쪽).</strong> 곡률 a는 log₂ η*의 log₂ D에 대한 이차항입니다. 논문은 어느 D 구간을 썼는지 적지 않아 구간별로 보였습니다.</p>
+<table>
+<thead>
+<tr>
+<th>N</th>
+<th>우리 5–100B</th>
+<th>10B 이상</th>
+<th>20B 이상</th>
+<th>50B 이하</th>
+<th>논문 표 1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>22M</td>
+<td>0.0266</td>
+<td>0.0523</td>
+<td>0.0697</td>
+<td>−0.0066</td>
+<td>0.0166</td>
+</tr>
+<tr>
+<td>64M</td>
+<td>0.0614</td>
+<td>0.0816</td>
+<td>0.0749</td>
+<td>0.0411</td>
+<td>0.0619</td>
+</tr>
+<tr>
+<td>124M</td>
+<td>0.0609</td>
+<td>0.0645</td>
+<td>0.0662</td>
+<td>0.0579</td>
+<td>0.0372</td>
+</tr>
+<tr>
+<td>203M</td>
+<td>0.0774</td>
+<td>0.0616</td>
+<td>0.0481</td>
+<td>0.0993</td>
+<td>0.0496</td>
+</tr>
+<tr>
+<td>417M</td>
+<td>0.0516</td>
+<td>0.0431</td>
+<td>0.0449</td>
+<td>0.0621</td>
+<td>0.0387</td>
+</tr>
+<tr>
+<td>707M</td>
+<td>0.0399</td>
+<td>0.0223</td>
+<td>0.0119</td>
+<td>0.0553</td>
+<td>0.0098</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>곡률의 부호(위로 휨)는 거의 모든 구간·모델에서 재현됩니다</strong>(24칸 중 음수는 22M의 50B 이하 한 칸). 크기는 논문 값과 구간에 따라 0.5–4배 다릅니다. 64M 전 구간 0.0614는 논문 0.0619와 0.8 % 안에서 같지만 다른 모델은 일치하지 않아 논문의 D 구간(또는 점 선택)을 알아야 정확히 대조할 수 있습니다.</li>
+<li>707M은 논문 표 1에서도 0.0098 + 0.0080 − 0.0090(1.1 SE)이라 가장 큰 모델의 데이터축 곡률은 통계적으로 0과 구별되지 않는다고 논문 스스로 보입니다. 우리의 20B 이상 구간 0.0119가 이 값에 가깝습니다. &quot;큰 규모에서 위로 휜다&quot;는 서술은 이 모델에서는 약합니다(<code>04</code> C1).</li>
+</ul>
+<p><strong>모델축 곡률(표 1 오른쪽).</strong> 고정 D에서 log₂ η*를 log₂ N의 이차식으로 맞춥니다. 논문은 7개 N, 우리는 6개 N(1,072M 없음)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>log₂ D</th>
+<th>D</th>
+<th>우리 a</th>
+<th>논문 a_raw</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>33.54</td>
+<td>12.5B</td>
+<td>0.0169 ± 0.0067</td>
+<td>0.0223</td>
+<td>−0.0054</td>
+</tr>
+<tr>
+<td>34.03</td>
+<td>17.5B</td>
+<td>0.0302 ± 0.0057</td>
+<td>0.0309</td>
+<td>−0.0007</td>
+</tr>
+<tr>
+<td>34.54</td>
+<td>25B</td>
+<td>0.0391 ± 0.0060</td>
+<td>0.0395</td>
+<td>−0.0004</td>
+</tr>
+<tr>
+<td>35.03</td>
+<td>35B</td>
+<td>0.0425 ± 0.0063</td>
+<td>0.0440</td>
+<td>−0.0015</td>
+</tr>
+<tr>
+<td>35.54</td>
+<td>50B</td>
+<td>0.0452 ± 0.0059</td>
+<td>0.0440</td>
+<td>+0.0012</td>
+</tr>
+<tr>
+<td>36.13</td>
+<td>75B</td>
+<td>0.0471 ± 0.0068</td>
+<td>0.0449</td>
+<td>+0.0022</td>
+</tr>
+</tbody>
+</table>
+<p>(± 는 OLS의 SE, 점이 6개이고 모형 모수 3개.) 1,072M이 없는데도 여섯 행 모두 0.0054 안에서 일치하므로 <strong>표 1 모델축의 원시 학습률 곡률은 공개 자료로 재현됩니다.</strong> 곡률은 D가 커질수록 0.017에서 0.047로 커집니다.</p>
+<h2>3. 격자 해상도: 곡률은 격자 한 칸보다 작다</h2>
+<ul>
+<li><strong>곡률이 만드는 이탈의 크기.</strong> 이차식이 양끝을 잇는 직선에서 벗어나는 최대량은 a(L/2)²이고 L = log₂(100/5) = 4.32입니다. 데이터축 전 구간에서 22M 0.124, 64M 0.287, 124M 0.285, 203M 0.361, 417M 0.241, 707M 0.186 (log₂ η 단위)입니다. 같은 구간 η*의 이동 폭은 1.9–2.7입니다. <strong>곡률 신호는 학습률 격자 간격 1의 0.12–0.36배</strong>이므로 격자의 어느 칸에 있는지가 아니라 3차 적합의 보간이 곡률을 만듭니다.</li>
+<li><strong>격자 최솟값(보간 없음)만으로는 곡률이 읽히지 않습니다.</strong> 격자 최소 칸을 쓴 a는 64M −0.070, 203M −0.048, 707M −0.241(양의 곡률 재현 안 됨), 22M, 124M, 417M은 +0.027, +0.096, +0.106로 들쭉날쭉합니다. 정수 칸이 계단을 만들기 때문입니다.</li>
+<li><strong>추정기와 격자 홀짝에 대한 민감도(데이터축 a, 5–100B).</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>N</th>
+<th>3차 전체</th>
+<th>짝수 k만(간격 2)</th>
+<th>홀수 k만(간격 2)</th>
+<th>포물선 ±2칸</th>
+<th>포물선 ±1칸</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>22M</td>
+<td>0.027</td>
+<td>−0.037</td>
+<td>0.074</td>
+<td>0.013</td>
+<td>0.033</td>
+</tr>
+<tr>
+<td>64M</td>
+<td>0.061</td>
+<td>0.039</td>
+<td>0.074</td>
+<td>0.034</td>
+<td>0.001</td>
+</tr>
+<tr>
+<td>124M</td>
+<td>0.061</td>
+<td>0.032</td>
+<td>0.056</td>
+<td>0.027</td>
+<td>0.034</td>
+</tr>
+<tr>
+<td>203M</td>
+<td>0.077</td>
+<td>0.080</td>
+<td>(k = 11 없음)</td>
+<td>0.078</td>
+<td>(적합 불가)</td>
+</tr>
+<tr>
+<td>417M</td>
+<td>0.052</td>
+<td>0.083</td>
+<td>0.034</td>
+<td>0.027</td>
+<td>0.074</td>
+</tr>
+<tr>
+<td>707M</td>
+<td>0.040</td>
+<td>(점 부족)</td>
+<td>(점 부족)</td>
+<td><strong>−0.159</strong></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li>부호는 3차 적합 변형에서 대체로 양(예외: 22M 짝수 k), 국소 포물선은 64M 0.001–0.034, 124M 0.027–0.034처럼 <strong>크기가 절반 이하</strong>로 줄거나(64M ±1칸은 0.001) 707M에서는 음으로 뒤집힙니다(구멍 때문, §5).</li>
+<li>홀짝 두 하위 격자(간격 2)의 a는 같은 모델에서 64M 0.035, 124M 0.024, 417M 0.049, 22M 0.111 벌어집니다(22M 짝수는 5점에 모수 4개라 자유도 1). OLS의 a 표준오차는 0.0014–0.0037이므로 <strong>적합 내 오차의 10배 안팎 이상이 추정기·격자 선택으로 달라집니다.</strong> 같은 D의 점들이 같은 학습 실행에서 분기하므로 D 사이 오차가 상관되고 SE는 과소입니다.</li>
+<li>따라서 곡률의 부호는 견고하지만 크기(0.01–0.08)는 어느 추정기를 쓰느냐에 달려 있습니다. 논문이 구간을 부트스트랩으로 보인 것(표 1의 ± 0.003–0.01)은 이 선택 불확실성을 담지 않습니다.</li>
+</ol>
+<ul>
+<li><strong>격자가 가짜 곡률을 만드는가(결정적 합성 점검, <code>check_alias.py</code>).</strong> 실제 곡선(D = 100B, 3차 스플라인 보간)의 모양을 D와 무관하게 고정하고 최적점만 log₂ D에 대해 정확히 선형(곡률 0, 이동 폭 2.0)으로 옮긴 잡음 없는 곡선을 간격 1 격자에서 3차 적합했습니다. 가짜 곡률은 22M 0.003, 64M −0.0003, 124M 0.0005, 417M −0.0003으로 관측 a의 5 % 이하입니다. 대신 <strong>격자 위상에 따른 물결</strong>이 최적점에 SD 0.044–0.082(log₂)로 생기고, 곡선 모양이 정하는 고정 편향은 −0.35–+0.43입니다(상수라서 곡률이 아니라 높이만 이동). 이동 폭 2.5로 늘려 일부 점이 스플라인 범위 밖으로 나가 8–10점만 쓰면 가짜 a가 −0.017–+0.028까지 나와, 점 수가 줄어든 적합에서는 신호의 절반 가까이가 격자 효과일 수 있습니다. <strong>결론: 곡선 모양이 D에 무관하다면 간격 1 격자와 3차 적합은 곡률 0.01–0.08을 가려낼 만큼 촘촘하고(곡률의 최대 이탈 0.12–0.36은 물결 SD의 2–7배), 모양이 D에 따라 변하는 효과(기저 폭, 비대칭의 변화)는 이 점검이 배제하지 못합니다.</strong> 점별 SE(0.03–0.18)가 물결과 같은 크기라 개별 점은 구분하지 못하고 D 전체에 걸친 추세만 구분합니다.</li>
+<li><strong>외삽 오차.</strong> D가 20–40B인 점만 직선으로 맞춰 100B까지 외삽한 예측 − 실측(log₂)은 22M −0.260, 64M −0.278, 124M −0.213, 203M −0.183, 417M −0.161, <strong>707M −0.030</strong>입니다(50B에서는 −0.003–−0.064). 즉 &quot;과소 예측&quot;이 일관되지만 크기는 격자 간격의 3–28 %이고 707M에서는 사실상 로그 선형입니다.</li>
+</ul>
+<h2>4. 표 2 재현: 로그 학습률 오차, 손실 차, ECR (원시 η 행)</h2>
+<p>(100B, 707M)의 참값은 3차 적합 최소점 log₂ η* = −12.085입니다. D축 적합은 D = 5B와 α₂·100B(α₂ = β − 0.05)의 두 점(참값 곡선을 log₂ D로 선형 보간)을 지나는 직선을 100B로 외삽합니다. 손실 차는 같은 3차 곡선에서 L(η̂) − L(η*)입니다. ECR은 η̂에서 각 D의 3차 보간 손실 궤적에 L₀ + A D^−γ를 맞춰(100B 값에 고정) 풀었고, 적합 구간을 D ≥ 50k 스텝 또는 ≥ 100k 스텝으로 잡은 두 값을 적었습니다(논문은 구간을 적지 않음).</p>
+<table>
+<thead>
+<tr>
+<th>β (%)</th>
+<th>로그 학습률 오차: 우리 / 논문</th>
+<th>손실 차(1e-4): 우리 / 논문</th>
+<th>ECR(%): 우리 / 논문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>13.00</td>
+<td>−0.899 / −0.758</td>
+<td>79.8 / 57.3</td>
+<td>15.2–17.3 / 14.70</td>
+</tr>
+<tr>
+<td>17.00</td>
+<td>−0.690 / −0.636</td>
+<td>46.8 / 40.3</td>
+<td>9.2–10.4 / 10.25</td>
+</tr>
+<tr>
+<td>20.64</td>
+<td>−0.542 / −0.519</td>
+<td>28.8 / 26.5</td>
+<td>5.8–6.6 / 6.91</td>
+</tr>
+<tr>
+<td>37.63</td>
+<td><strong>−0.239 / −0.236</strong></td>
+<td><strong>5.58 / 5.65</strong></td>
+<td>1.2–1.4 / 1.55</td>
+</tr>
+<tr>
+<td>55.10</td>
+<td><strong>−0.131 / −0.131</strong></td>
+<td><strong>1.67 / 1.76</strong></td>
+<td>0.37–0.42 / 0.50</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>β ≥ 37.63 %에서 D축 η 행은 오차 0.003 이내, 손실 차 0.1e-4 이내로 일치합니다.</strong> 작은 β는 선형 보간 방식이 논문과 달라 0.05–0.14 벌어집니다. ECR은 적합 구간에 따라 달라지며, 작은 β(13–17 %)에서는 논문보다 3–18 % 크거나 0.9–1.0배이고 β ≥ 20.64 %에서는 5–26 % 작습니다. 순서는 같습니다. 이로써 논문의 표 2 η 행이 이 공개 자료에서 나온 것임이 확인됩니다.</li>
+<li>N축 η 행(작은 모델들을 D = 100B에서 모아 직선을 707M으로 외삽, 모델 조합은 예산에서 역산해 22M + 124M, 64M + 203M, 64M + 124M + 203M으로 정함): 우리 −0.499, −0.206, −0.191 대 논문 −0.564, −0.269, −0.264. 부호와 순서는 같고 크기는 0.06–0.07 작습니다. 손실 차는 24.4, 4.2, 3.5 대 논문 30.1, 11.4, 11.1로 N축이 우리 쪽에서 훨씬 작습니다. 조합 선택과 곡선 보간이 논문과 같지 않을 수 있어 N축 행은 부분 재현입니다.</li>
+<li><strong>η_eff 행(표 2의 D-dim η_eff, N-dim η_eff)은 재계산하지 못했습니다</strong>(<code>*_ws</code> 궤적 필요, §1).</li>
+<li><strong>표 2의 읽는 법에서 주의할 점</strong>(논문 값 그대로): β = 13, 17 %에서는 D축 η의 ECR이 14.70, 10.25로 D축 η_eff의 18.71, 10.40보다 낮거나 같아 &quot;η_eff가 더 낫다&quot;는 β ≥ 20.64 %에서만 성립합니다. β = 20.64 %에서는 N축 η_eff의 ECR 2.34가 D축 6.41보다 낮아 &quot;충분한 예산에서 D축이 낫다&quot;는 β ≥ 37.63 %에서만 성립합니다. 시험 지점은 (100B, 707M) 하나이고 학습 실행은 한 번이며 참값 η* 자체가 3차 보간입니다.</li>
+<li>참값의 구멍 민감도: 707M은 k = 11, 12가 비어 있습니다. 완전한 격자를 가진 모델에서 k = 11, 12를 지우고 다시 맞추면 100B 최적점 이동이 64M −0.017, 124M −0.007, 417M +0.023, 22M −0.054(log₂)이고 50B 이상 최대 0.07입니다. a_raw는 +0.005–+0.019 변합니다. 구멍이 707M 결론을 뒤집을 정도는 아니지만(표 2의 오차 0.13–0.9 대비 작음) 0.02–0.07 정도의 불확실성은 더합니다(<code>check_hole_mech.py</code>).</li>
+</ul>
+<h2>5. 손실 곡선의 잡음과 적합의 잔차</h2>
+<p>3차 적합의 잔차 표준편차(10점, 자유도 6)는 22M 0.005, 64M 0.004, 124M 0.006, 203M 0.007, 417M 0.009, 707M 0.008(중앙값)입니다(최대 0.011). 격자 한 칸 떨어진 곳의 손실 차이는 최적점 근처에서 0.003–0.01이라 <strong>잔차와 같은 크기</strong>입니다. 잔차는 순수 잡음이 아니라 모형 오차(3차 대 비대칭 곡선)를 포함합니다(D에 따라 매끄럽게 변하므로). 그래서 η*의 점별 SE(0.03–0.18)는 델타법으로 계산한 하한이고 시드 변동은 포함하지 않습니다.</p>
+<h2>6. 설명(§6, 식 13–16) 검산</h2>
+<p><strong>대수는 맞습니다.</strong> 부록 C의 재귀(식 21)를 T = 200,000 스텝까지 직접 반복하면 닫힌 식(식 22)과 상대오차 2e-12 이하이고, 지수 근사(식 23)와는 η = 2⁻⁸에서 0.37 %, 2⁻¹⁰에서 0.09 %, 2⁻¹⁴에서 0.004 %입니다(U = 48.6, W₀ = 10.24, β₁ = 0.95, λ = 0.1). 식 14는 식 30(η_eff ≈ ηU/W_t)과 식 23의 합성과 같습니다. 두 영역의 기울기 d log η_eff / d log η는 평형(t = 10⁶, η = 2⁻⁸)에서 0.5000, 사전 평형(t = 10, η = 2⁻¹⁴)에서 1.0000으로 식 15, 16과 맞습니다(<code>check_eq23.py</code>).</p>
+<p><strong>관측과의 정량 연결은 약합니다.</strong></p>
+<ul>
+<li>식 14의 시간 척도 τ = 1/(2ηλ)와 학습 길이 T의 비는 <strong>우리가 맞춘 최적 학습률에서 모든 N과 D에서 2.4–32</strong>입니다(최솟값은 707M의 D = 5B에서 2.4이고 모든 N에서 D와 함께 단조 증가: 64M은 5.0에서 17.5, D = 100B에서 22M 31.8, 64M 17.5, 124M 14.4, 203M 12.0, 417M 10.6, 707M 9.2). 즉 최적 학습률은 학습 대부분을 이미 평형에서 보내고, 학습 길이가 늘수록 평형 비중이 오히려 커집니다. &quot;D가 크면 η<em>가 작아져 사전 평형으로 들어간다&quot;는 문장의 방향(η</em>가 작아지면 τ가 커짐)은 맞지만, T/τ가 1 아래로 내려가지 않으므로 표 1의 곡률을 전적으로 설명할 정도의 영역 이동은 아닙니다. 크기를 알려면 U와 W₀가 필요합니다.</li>
+<li>공개 표에서 U를 직접 읽을 수 없어(<code>optimizer_norms_json</code>이 비어 있음) 가장 큰 학습률(2⁻⁷)의 마지막 행 가중치 노름 59.8을 식 24의 평형 노름으로 보고 U/√numel = c ≈ 0.095를 역산했습니다(5,000 스텝 감쇠가 끼어 거친 값). 64M 모델의 여섯 행렬 종류(q, k, v, 어텐션 투영, MLP 두 개)에 이 c와 초기 노름(표준편차 0.02, 잔차 투영은 0.02/√24)을 넣고, 우리가 맞춘 η*(D)에서 식 14의 평균 η_eff를 계산했습니다.</li>
+<li>결과: 64M에서 a_raw = 0.0614, 식 14가 암시하는 a_eff = <strong>0.0346</strong>(c = 0.095), 민감도로 c = 0.05, 0.2, 0.5를 넣으면 0.0379, 0.0321, 0.0307입니다. <strong>식 14만으로 곡률은 약 40–50 % 줄지만 논문이 실측한 a_eff = 0.0057(64M)에는 한참 못 미칩니다.</strong> 암시된 log η_eff 대 log η 국소 기울기는 0.58에서 0.54–0.73(c에 따라)으로, 평형값 0.5에서 사전 평형값 1.0까지 가는 모습이 아닙니다. 곡률을 거의 없앤 실측 η_eff와의 차이는 식 14의 가정(U 상수, 갱신 직교성 근사)이 이 설정에서 정량적으로 어긋남을 시사하지만, 실측 η_eff를 받지 못해 가를 수 없습니다.</li>
+</ul>
+<h2>7. 요약 표</h2>
+<table>
+<thead>
+<tr>
+<th>점검</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1 모델축 곡률 6칸</td>
+<td>공개 자료로 0.0054 안에서 재현(1,072M 없이)</td>
+</tr>
+<tr>
+<td>표 1 데이터축 곡률</td>
+<td>부호 재현(24칸 중 23칸 양), 크기는 구간 의존(논문은 구간 미기재), 64M만 0.8 % 일치</td>
+</tr>
+<tr>
+<td>곡률 크기 대 격자 간격</td>
+<td>최대 이탈 0.12–0.36칸. 격자 최솟값만으로는 불가, 3차 보간이 만듦. 모양 고정 합성 점검에서 가짜 곡률 ≤ 0.003, 물결 SD 0.04–0.08(점 수가 줄면 가짜 a 최대 0.028)</td>
+</tr>
+<tr>
+<td>추정기·홀짝 민감도</td>
+<td>a가 64M 0.001–0.074, 417M 0.027–0.083으로 변함(OLS SE의 10배 안팎 이상). 부호는 3차 적합에서 견고</td>
+</tr>
+<tr>
+<td>707M 데이터축 곡률</td>
+<td>논문 표 1 자체에서 1.1 SE, 공개 자료의 국소 포물선은 음</td>
+</tr>
+<tr>
+<td>표 2 D축 η 행(β ≥ 37.6 %)</td>
+<td>오차 0.003, 손실 차 0.1e-4 이내 재현. 작은 β는 0.05–0.14 차이</td>
+</tr>
+<tr>
+<td>표 2 N축 η 행</td>
+<td>부호·순서 일치, 크기 0.06–0.07 작고 손실 차 크게 다름(부분 재현)</td>
+</tr>
+<tr>
+<td>η_eff 관련(그림 3, 표 2 η_eff 행, 표 1 a_eff)</td>
+<td>재계산 불가(전 궤적 3.8 GB)</td>
+</tr>
+<tr>
+<td>식 21–24, 14–16 대수</td>
+<td>재귀 대 닫힌 식 2e-12, 기울기 0.5 / 1.0</td>
+</tr>
+<tr>
+<td>설명의 정량 연결</td>
+<td>최적 학습률에서 T/τ = 2.4–32(D와 함께 증가), 식 14가 암시하는 a_eff가 실측 a_eff의 6배</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조 D1–D10과 주장 검증 C1–C10 (On the Nonlinearity of LR Scaling)</h1>
+<p>공식 코드 <code>github.com/ZaiwenYang/LRTransfer</code>(MIT, 커밋 <code>1a84d345</code>, 2026-11-07)를 <code>repo/</code>에 얕게 clone해 정적으로만 읽었습니다(실행 없음). 코드는 학습·감쇠 분기·수집이고 <strong>최적점 추정, 곡률, 외삽, ECR 코드는 없습니다.</strong> 그래서 이 부분은 <code>03</code>의 재계산으로 채웠습니다.</p>
+<h2>1. 논문 ↔ 코드 대조</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>구조</td>
+<td>&quot;GPT-2 계열&quot;, 머리 차원 128, GPT-2 초기화(§4, 부록 B)</td>
+<td><code>models/nanoGPT.py</code>: 회전 위치 임베딩, <strong>QK 정규화</strong>(q, k에 <code>F.rms_norm</code>), 매개변수 없는 RMSNorm, ReLU² MLP, 편향 없음, <strong>임베딩 공유 기본 True</strong>, n_embd 2560에서 n_head 20(머리 128), 잔차 투영 초기화 N(0, 0.02/√(2L))</td>
+<td>서술은 맞지만 GPT-2 원형이 아니라 modded-nanoGPT 계열입니다. QK 정규화로 c_q, c_k만 크기 불변이고 c_v, 투영, MLP는 아닙니다. 논문도 정확한 불변성을 가정하지 않는다고 적었으나(§3), η_eff 평균이 이 행렬 모두에 걸립니다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>옵티마이저</td>
+<td>AdamW, 감쇠 0.1, β₁ = β₂ = 0.95, ε = 1e-8, 임베딩은 별도 AdamW(η = 0.0036, β₁ = 0.9)</td>
+<td><code>train.py</code> <code>custom_adam</code>: <code>torch.optim.AdamW(... betas=(optimizer_mom, 0.95), weight_decay=...)</code>와 임베딩 그룹 <code>embed_lr = 0.0036</code>, <code>betas=(0.9, 0.95)</code></td>
+<td>일치. torch의 AdamW는 η·λ로 감쇠하므로 식 17의 α = 1 − ηλ와 같음. 임베딩 학습률도 스케줄 배율(워밍업·감쇠)을 따르는 최대값이지 &quot;고정&quot;이 아닙니다(<code>LambdaLR</code>가 모든 옵티마이저에 적용)</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>일정</td>
+<td>WSD, 워밍업 1,000, 안정 체크포인트에서 5,000 스텝 감쇠(부록 B)</td>
+<td><code>get_lr</code>: 워밍업 선형, 안정 1.0, 마지막 <code>warmdown_iters</code>에 <code>(num_iterations − it)/warmdown_iters</code>로 0까지 선형. <code>decay.sh</code>는 <code>NUM_ITERS − 5000</code> 체크포인트를 읽고 5,000 스텝 감쇠(<code>save_every 5000</code>)</td>
+<td>일치. 안정 실행(<code>run.sh</code>)은 200k 스텝이고 마지막 1,000 스텝만 감쇠(<code>--warmdown_iters 1000</code>)라 분기 체크포인트에는 영향 없음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>학습률 격자</td>
+<td>log₂ η ∈ [−16, −7], 간격 1</td>
+<td><code>--use_power_learning_rate</code>로 η = 2^(−p)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>가중치 감쇠</td>
+<td>모든 N, D에서 λ = 0.1 고정</td>
+<td><code>run.sh</code>, <code>decay.sh</code>가 <code>--weight_decay 0.1</code> 고정</td>
+<td>일치. 그러나 ηλ가 η·0.1로 함께 움직여 감쇠 스케일링이 전이에 주는 효과가 η* 곡률에 섞임(<code>wd_lr_transfer/</code>의 처방과 다른 설정)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>평가</td>
+<td>감쇠 뒤 10M 토큰 검증 손실</td>
+<td><code>val_tokens</code> 기본값 10,485,760, 검증 로더는 <code>input_val_bin</code></td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>시드</td>
+<td>보고 없음</td>
+<td>저장소 어디에도 <code>seed</code>가 없음(<code>torch.manual_seed</code>, <code>np.random.seed</code> 모두 없음). 초기화는 실행마다 무작위</td>
+<td>모든 η, N이 서로 다른 무작위 초기화에서 한 번만 학습됨. 논문 오차막대(부트스트랩)는 이 변동을 담지 않음</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>유효 학습률</td>
+<td>식 4: ‖ŵ_{t+1} − ŵ_t‖, 임베딩 제외 평균</td>
+<td><code>training_metrics.py</code>: <strong>근사값</strong> lr·‖u‖/‖w_prev‖와 <strong>정확값</strong> ‖ŵ_new − ŵ_prev‖ 둘을 함께 계산하고 평균은 <code>wte</code>, <code>lm_head</code>를 제외</td>
+<td>식 4와 같은 정확값이 있음. 그림에 어느 쪽을 썼는지는 논문과 코드에 없음. 분석 코드가 없어 확인 불가</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>스크립트</td>
+<td>크기별 은닉 차원 변경(§B)</td>
+<td><code>run.sh</code>, <code>decay.sh</code>가 <code>--n_embd 2560 --n_head 20</code>로 고정</td>
+<td>다른 크기는 직접 수정해야 함(비중대 차이)</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>분석</td>
+<td>3차 적합, 1,000회 부트스트랩, 곡률 a, R²_OOD, ECR</td>
+<td><strong>없음</strong></td>
+<td>확인 불가. 곡률 표(표 1)의 D 구간, 외삽 적합 점의 보간 방식, ECR의 궤적 적합 구간이 정해지지 않음(<code>03</code> §2, §4)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>공개 데이터와 논문의 대조</strong>(<code>03</code> §1)</p>
+<ul>
+<li>HF <code>adamw_wsd</code>의 파일 머리글은 15칸인데 데이터 행은 16칸(<code>pandas</code>가 step을 색인으로 잡음). 같은 데이터셋 README의 <code>optimizer_norms_json</code>, <code>correlations_json</code> 열은 검증 행에서 비어 있습니다(<code>{}</code>).</li>
+<li>은닉 차원 2560(1,072M)은 <code>adamw_wsd</code>에 없고, 2048(707M)은 학습률 k = 11, 12가 없으며 D 행이 19개뿐입니다(논문 v2가 1.072B를 추가했다고 적음).</li>
+<li>데이터셋 카드는 CC BY 4.0, 코드는 MIT입니다.</li>
+</ul>
+<h2>2. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장 (위치)</th>
+<th>검증 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>η*가 위로 휜다(표 1, §5, 그림 2)</td>
+<td><strong>부호는 재현</strong>(데이터축 24칸 중 23칸 양, 모델축 6행 모두 양). 크기는 추정기·격자 홀짝으로 a가 0.001–0.083까지 달라지고 가장 큰 모델(707M)의 데이터축은 논문 표 1에서도 1.1 SE(<code>03</code> §2–3)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모델축 곡률 표 1 오른쪽 값</td>
+<td><strong>재현</strong>(6행 모두 0.0054 이내, 1,072M 없이)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>로그 선형 적합이 큰 규모에서 과소 예측(그림 2)</td>
+<td>재현: D 20–40B 직선의 100B 외삽 오차 −0.16–−0.28(22M–417M), 707M은 −0.03(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>곡률이 &quot;측정 가능한 편차&quot;(격자 안에서)</td>
+<td>곡률의 최대 이탈은 격자 한 칸의 0.12–0.36배이고 격자 최솟값만으로는 곡률이 안 보임. 3차 보간의 결과입니다(<code>03</code> §3). 모양을 고정한 합성 곡선에서는 3차 적합이 가짜 곡률(≤ 0.003)을 만들지 않으나 점 수가 줄면 0.028까지. 부호 견고, 크기는 추정기 의존</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>η_eff*가 로그 선형에 더 가깝다(그림 3, 표 1)</td>
+<td><strong>검증 못함</strong>: 전 궤적(<code>*_ws</code>, 3.8 GB) 필요. v1은 &quot;대부분 사라진다&quot;, v2는 &quot;잔여 곡률 있음&quot;(표 1 모델축 a_eff 0.0049–0.0172 &gt; 0)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>충분한 예산에서 D축 외삽이 N축보다 정확하고 η_eff가 η보다 낫다(그림 4, 표 2)</td>
+<td>η 행은 부분 재현(D축 β ≥ 37.6 %에서 오차 0.003, 손실 차 0.1e-4 일치, N축 부분). η_eff 행은 검증 못함. 논문 표 2 자체에서 β ≤ 17 %는 η가 η_eff보다 낫고 β = 20.64 %는 N축 η_eff가 가장 좋음. 시험 지점 하나(100B, 707M), 학습 한 번</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>(100B, 707M)에서 β = 37.63 %이면 D축 η_eff* ECR 0.74 %(표 2, §1)</td>
+<td>η_eff 부분은 검증 못함. 같은 행의 D축 η는 ECR 1.55 %(논문), 우리 1.2–1.4 %</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>AdamW의 η ↔ η_eff 두 영역(식 14–16)</td>
+<td><strong>수식 맞음</strong>(재귀 대 닫힌 식 2e-12, 기울기 0.5 / 1.0)(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>두 영역 사이 이동이 η* 곡률을 설명한다(§6)</td>
+<td><strong>정량 근거 약함</strong>: 최적 학습률에서 T/τ가 2.4–32이고 D와 함께 증가, 식 14가 암시하는 a_eff(64M 0.035)가 실측 0.0057의 6배. 논문도 η_eff*의 로그 선형성을 증명하지 못한 전제로 적음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>AdamH의 η*가 거의 로그 선형(그림 7)이라 설명을 뒷받침</td>
+<td>검증 못함(<code>adamh_wsd</code> 4개 파일은 N = 64M의 4개 학습률만 있어 η* 추정에 부족, <code>*_ws</code> 큼). 논문도 일반 법칙은 아니라고 적음</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
