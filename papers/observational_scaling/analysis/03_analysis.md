@@ -112,3 +112,41 @@ PC3 계수를 −3에서 3까지 고정하고 나머지를 최적화한 프로�
 - V-최적성 모델 선택(그림 7, 표 1)의 전수 탐색 재실행. 표 1의 모델 집합은 컷오프 84 이하 47개에서 고른 그림 7의 선택과 다른 풀(Llama-2-70B 등 포함)에서 고른 것으로 보이며, 이를 확인하려면 저자의 선택 코드와 같은 풀·제약이 필요합니다.
 - 부록 C.4의 AUE(컷오프 비율 스윕), C.8의 NMF·95% 신뢰구간은 재현하지 않았습니다.
 - 모델 평가 자체(벤치마크 점수의 정확성)는 저자 표를 그대로 썼습니다.
+
+## 11. 2024-10 이후 공개 모델의 점수 수집과 사전 등록 계수 시험 (R3의 점수 수집, 2026-12-27)
+
+**시험할 수 있었던 모델 수를 먼저 적으면, 엄격한 시험은 0개, 조건부 시험은 3개(Gemma 3 사전학습 모델)입니다.** 모델 추론과 평가 재실행은 하지 않았고, 공개 기술 보고서의 표 4개(Qwen2.5 arXiv:2412.15115 표 2–5, DeepSeek-V3 arXiv:2412.19437 표 3, Gemma 3 arXiv:2503.19786 표 9·10, OLMo 2 arXiv:2501.00656 표 6)에서 점수를 모았습니다(`analysis/obs_new_models.py`, 결과 `obs_new_models_results.json`). Llama-3.3은 70B 사후 학습 모델만 공개된 것으로 알고 있어 기반 모델 점수가 없다고 보고 넣지 않았고(이 보고서들에서 확인하지 않았음), Phi-4는 보고서를 읽지 않았습니다. OLMo 2는 표 6이 OLMES 형식(객관식·완성형)이라 같은 Qwen 2.5 7B의 ARC-C가 63.7(Qwen 보고서)이 아니라 89.5로 나와 논문의 8개 벤치마크와 다른 형식으로 판단하고 모으지 않았습니다.
+
+### 11.1 수집표와 설정 일치
+
+논문의 설정(부록 B.1.1)은 MMLU 5-shot, ARC-C 25-shot, HellaSwag 10-shot, Winogrande 5-shot, TruthfulQA 0-shot, GSM8K 5-shot(Open LLM Leaderboard v1 값), XWinograd 5-shot(LM Eval Harness), HumanEval(EvalPlus 기본 테스트)입니다.
+
+| 모델(출처) | 모은 점수 / 8 | shot 일치 | 일치하지 않거나 없는 것 |
+|---|---|---|---|
+| Qwen2.5 0.5B–72B 7개(표 2–5) | 7 | 6 | GSM8K 4-shot, XWinograd 없음 |
+| DeepSeek-V3-Base(표 3) | 6 | 4 | ARC-C(25-shot이나 값이 92–95%라 객관식 형식), GSM8K 8-shot, TruthfulQA·XWinograd 없음 |
+| Gemma 3 사전학습 4B·12B·27B(표 9·10) | 6 | 5 | GSM8K 8-shot, TruthfulQA·XWinograd 없음 |
+| Gemma 3 1B(표 9) | 3 | 3 | MMLU, GSM8K, HumanEval 없음 |
+
+- **shot이 같다고 값이 같은 것은 아닙니다.** 같은 모델이 출처에 따라 다르게 보고됩니다. Gemma-2-27B의 Winogrande는 Gemma 3 보고서 79.4, 저장소 CSV 87.3, Qwen2.5 보고서 표 59.7입니다. Qwen2.5-72B는 DeepSeek-V3 보고서(내부 평가 틀)에서 Qwen 자신의 보고서보다 MMLU −1.1, HellaSwag −2.8, Winogrande −1.6, HumanEval −6.1입니다. Gemma 3의 표는 "scoring, 길이 정규화" 형식입니다.
+- 같은 모델에서 보고서 표와 저장소 CSV를 비교하면(모델 12개, 벤치마크별 7–12쌍) 평균 절대 차이는 MMLU 0.5%p, ARC-C 0.2, HellaSwag 0.3, TruthfulQA 0.9, HumanEval 2.7, Winogrande 3.1(Gemma-2-27B의 27.6%p가 이상값), **GSM8K 5.4%p**(4-shot 대 5-shot, 최대 10.0)입니다. 새 모델 점수를 CSV와 섞어 쓰려면 MMLU·ARC-C·HellaSwag는 거의 문제가 없고 GSM8K와 HumanEval, Winogrande는 출처를 맞춰야 합니다.
+
+### 11.2 사전 등록 계수로 시험할 수 있는 과제
+
+- 표 C.1의 사전 등록 과제 가운데 새 모델 점수가 공개된 것은 GSM8K 계열(Naive 5-shot 답만, 8-shot CoT, CoT + 다수결)뿐입니다. Word Unscramble, Persian QA, 3자리 뺄셈, 2자리 곱셈, AgentBench, AgentBoard의 점수는 이 보고서들에 없고 BBH는 3-shot(CoT 여부 불명)이라 설정을 확인하지 못했습니다.
+- 기반 CSV의 GSM8K 열(Open LLM Leaderboard 5-shot)은 사전 등록의 입력 벤치마크이고, 사전 등록 하류 과제 GSM8K는 post-training CSV의 `gsm8k_5`(답만), `gsm8k_cot_8`입니다(Llama-3.1-70B가 0.763 대 0.388로 다름). Qwen2.5의 4-shot은 어느 쪽과도 shot이 다릅니다. DeepSeek-V3와 Gemma 3의 8-shot은 'GSM CoT + Greedy'와 shot이 같습니다.
+- 입력 7개(GSM8K 제외)가 모두 shot 일치로 보고된 모델이 없어서(Qwen2.5는 XWinograd, DeepSeek-V3와 Gemma 3은 TruthfulQA·XWinograd 없음, DeepSeek-V3는 ARC-C 형식도 다름) **엄격한 시험은 0개**입니다. Gemma 3 4B, 12B, 27B는 두 입력을 보정하면 시험할 수 있어 조건부로 시험했습니다.
+
+### 11.3 조건부 시험: 표 C.1 'GSM CoT + Greedy' 식(5.03 MMLU + 2.04 ARC-C − 0.10 HellaSwag + 0.96 Winograd + 1.75 TruthfulQA − 2.39 XWinograd + 2.58 HumanEval − 4.77)
+
+- 식 옮겨 적기 검산: CSV의 모델 87개에서 식 예측 − post-training CSV의 8-shot CoT GSM8K는 평균 −0.002, RMSE 0.068이고 사전 등록 모델 17개의 MSE는 8.4e-3입니다(`03` §5의 재적합 MSE 7.9e-3과 같은 수준). 식을 제대로 옮겼다는 확인입니다.
+- Gemma 3의 결측 입력 두 개(TruthfulQA, XWinograd)는 이 폴더의 PCA 결측 보정(K=1, 학습 평균·표준편차)으로 채웠습니다. 논문은 결측을 LM Eval Harness로 직접 평가했으므로 이는 논문의 프로토콜이 아닙니다.
+
+| 모델 | 예측 | 보고(8-shot CoT) | 오차 | 결측 두 값을 학습 범위 끝으로 바꾼 예측 범위 |
+|---|---|---|---|---|
+| Gemma 3 27B | 0.800 | 0.826 | −0.026 | 0.748–0.918 |
+| Gemma 3 12B | 0.742 | 0.710 | +0.032 | 0.674–0.886 |
+| Gemma 3 4B | 0.461 | 0.384 | +0.077 | 0.350–0.670 |
+
+- **MSE 2.6e-3(3개 모델)로 사전 등록 모델 17개의 MSE(8.4e-3)보다 작고, 예측이 세 모델 모두 보고값에서 0.08 안**에 있어 사전 등록 계수가 이 설정에서 크게 틀리지 않는다는 방향입니다. 그러나 (1) 모델 3개이고 같은 계열이며, (2) 결측 보정에 따라 예측이 0.17–0.32 움직여(민감도 범위가 오차보다 큼) 오차 −0.026–+0.077은 보정 선택에 묻히고, (3) Gemma 3의 GSM8K는 Google 내부 평가 틀의 값이라 CSV의 lm-eval 값과 형식이 같은지 확인하지 못했습니다. 따라서 **사전 등록 계수가 새 모델에서 유지됨을 확인했다고 쓰지 않고, "모순되지 않는다"까지만** 씁니다.
+- 새 모델의 점수 수집만으로는 사전 등록 시험을 하기 어렵습니다. 기술 보고서는 이 논문의 8개 벤치마크를 한 틀로 보고하지 않아(특히 TruthfulQA, XWinograd) 시험하려면 LM Eval Harness 평가가 필요하고 이는 워크스테이션 몫입니다.

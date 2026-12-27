@@ -8,6 +8,7 @@ Ruan, Maddison, Hashimoto(NeurIPS 2024 스포트라이트)를 검증 모드로 �
 - Persian QA의 PC3 계수는 식별되지 않습니다(학습 SSE가 1% 안일 때 시험 MSE 2.9e-3에서 1.3e-2). 논문 3.2e-3 대신 5.8e-3이 나옵니다.
 - PC 3개일 때만 FLOPs보다 낮습니다. 산술에서 PC 1-2개는 FLOPs보다 나쁩니다. 입력이 점수라 기준선과 정보가 다릅니다.
 - 에이전트 예측은 시험 모델 1-2개이고, 학습 집합에 GPT-3.5와 Claude-1.3이 있으며, 시험 20-30%에서 MSE가 6-140배 커집니다.
+- 2024-10 이후 공개 모델(Qwen2.5, DeepSeek-V3, Gemma 3) 12개의 점수를 기술 보고서 표에서 모았지만 8개 벤치마크와 shot이 모두 같은 모델은 없어 사전 등록 계수의 엄격한 시험은 0개입니다. Gemma 3 3개를 결측 2개 보정으로 조건부 시험하면 'GSM CoT + Greedy' MSE 2.6e-3(사전 등록 모델 8.4e-3)으로 모순되지 않으나 보정 민감도가 오차보다 큽니다. 같은 모델도 출처에 따라 GSM8K가 평균 5.4%p 달랐습니다.
 - 그림 6b의 가중치는 K=2로 전체 모델을 적합한 값이고 표 C.1(K=3)과 다릅니다.
 
 | 경로 | 내용 |
@@ -18,6 +19,7 @@ Ruan, Maddison, Hashimoto(NeurIPS 2024 스포트라이트)를 검증 모드로 �
 | `analysis/03_analysis.md` | 재계산과 통계 점검 |
 | `analysis/04_code_verification.md` | 코드 대조 D1-D10, 주장 검증 C1-C13 |
 | `analysis/obs_lib.py`, `obs_checks.py`, `obs_checks_results.json` | 재구현, 재계산, 결과 |
+| `analysis/obs_new_models.py`, `obs_new_models_results.json` | 2024-10 이후 공개 모델 12개 점수 수집(기술 보고서 표 값), 출처 간 차이, Gemma 3 조건부 시험 |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 논문 그림 2, 5, 6과 직접 그린 그래프 |
 
@@ -26,7 +28,7 @@ Ruan, Maddison, Hashimoto(NeurIPS 2024 스포트라이트)를 검증 모드로 �
 ```bash
 git clone --depth 1 https://github.com/ryoungj/ObsScaling /tmp/obs && mkdir -p data && cp /tmp/obs/eval_results/*.csv data/
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python3 analysis/obs_checks.py && python3 analysis/plot_figs.py
+python3 analysis/obs_checks.py && python3 analysis/obs_new_models.py && python3 analysis/plot_figs.py
 ```
 
 실행은 CPU 15초 안팎, 메모리 약 150 MB입니다(numpy, scipy, pandas, matplotlib). 저자 저장소(Apache-2.0)의 데이터는 이 노트에 포함하지 않았습니다.
