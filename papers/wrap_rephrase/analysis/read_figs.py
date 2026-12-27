@@ -78,6 +78,42 @@ for name_key, name in cols.items():
     for dom, r in zip(domains, bs):
         fig2[name][dom] = round(fy2(r.y0), 2)
 res["fig2_ppl"] = fig2
+
+# ---- 그림 3(7쪽), 4(8쪽), 12(21쪽), 13(22쪽): 영역 22개 x 막대 집단 (R6, 2026-12-27)
+def grouped_fig(page_idx, clip, tick_vals, legend):
+    """clip 안의 가는 막대(폭 < 3)를 색별로 모아 영역 순서(x)로 읽는다. 범례 막대(폭 6 이상)의 y 순서가 legend 순서와 같다."""
+    pg = doc[page_idx]
+    fills = [d for d in pg.get_drawings() if d["type"] in ("f", "fs") and d["fill"] and clip[0] <= d["rect"].x0 and d["rect"].x1 <= clip[2] and clip[1] <= d["rect"].y0 and d["rect"].y1 <= clip[3]]
+    sw = sorted([d for d in fills if d["rect"].width >= 6 and d["rect"].height < 4 and tuple(round(v, 2) for v in d["fill"]) != (1.0, 1.0, 1.0)], key=lambda d: d["rect"].y0)
+    colmap = {tuple(round(v, 2) for v in d["fill"]): nm for d, nm in zip(sw, legend)}
+    assert len(colmap) == len(legend), (page_idx, colmap)
+    bars = {nm: [] for nm in legend}
+    base = None
+    for d in fills:
+        k = tuple(round(v, 2) for v in d["fill"])
+        if k in colmap and 1 < d["rect"].width < 3:
+            bars[colmap[k]].append(d["rect"])
+            base = d["rect"].y1
+    tv = {}
+    for w in pg.get_text("words"):
+        xc, yc = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
+        if clip[0] < xc < clip[0] + 40 + 20 and w[4] in tick_vals and clip[1] < yc < clip[3]:
+            if xc < min(r.x0 for rs in bars.values() for r in rs) - 5:
+                tv[w[4]] = yc
+    (a, ya), (b, yb) = [(float(k), tv[k]) for k in list(tick_vals)[-2:]]
+    sc = (b - a) / (ya - yb)  # 값 / 포인트
+    out = {}
+    for nm, rs in bars.items():
+        rs = sorted(rs, key=lambda r: r.x0)
+        assert len(rs) == 22, (page_idx, nm, len(rs))
+        out[nm] = {dm: round((r.y1 - r.y0) * sc, 2) for dm, r in zip(domains, rs)}
+    return out
+
+
+res["fig3_ppl"] = grouped_fig(6, (300, 205, 530, 300), ["0", "20", "40", "60", "80"], ["T5-base", "Qwen-1.8B", "Mistral-7B", "Vicuna-13B"])
+res["fig4_ppl"] = grouped_fig(7, (60, 70, 300, 160), ["0", "10", "20", "30", "40", "50"], ["C4+QA-35B", "C4+Med-35B", "QA-35B", "Med-35B"])
+res["fig12_ppl"] = grouped_fig(20, (300, 310, 530, 400), ["0", "20", "40", "60", "80", "100"], ["Med+C4", "Del+C4", "Sub+C4", "C4"])
+res["fig13_ppl"] = grouped_fig(21, (60, 190, 300, 280), ["0", "25", "50", "75", "100", "125", "150"], ["Easy+C4", "Med+C4", "Hard+C4", "QA+C4", "Combined+C4", "C4"])
 (ROOT / "analysis" / "fig_reads.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
 print(json.dumps(res["fig1b_tokens_acc"], indent=None)[:900])
 print(res["fig1c_avg_ppl"])

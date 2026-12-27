@@ -16,6 +16,7 @@ Allen-Zhu와 Li(ICML 2024 스포트라이트)의 합성 전기 실험을 구현 
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보, 검산과 최소 구현 시험, 이후 문헌 C1-C10 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 36개 |
 | `analysis/run_checks.py`, `results.json`, `paper_tables.py` | 표 재계산과 닫힌 식, 결과, 옮겨 적은 표 값 |
+| `analysis/mean_def_test.py`, `mean_def_results.json` | 평균 열 정의 후보 시험 |
 
 ## 재실행
 

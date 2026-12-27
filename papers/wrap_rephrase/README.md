@@ -16,9 +16,10 @@ Maini 외(ACL 2024 본회의, Anthology 2024.acl-long.757)를 검증 모드로 �
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험, 한계 |
 | `analysis/02_prior_work.md` | 계보, 이후 연구, 이 저장소의 다른 분석과의 관계 |
 | `analysis/03_analysis.md` | 표 재계산, 속도·perplexity·비용 검산 |
-| `analysis/04_claim_verification.md` | 주장 검증 C1-C15, 불일치 D1-D11 |
+| `analysis/04_claim_verification.md` | 주장 검증 C1-C15, 불일치 D1-D12 |
 | `analysis/wrap_checks.py`, `wrap_checks_results.json` | 재계산 스크립트와 결과 |
-| `analysis/read_figs.py`, `fig_reads.json` | 그림 1b, 1c, 2의 벡터 도형에서 값을 읽는 스크립트와 결과 |
+| `analysis/read_figs.py`, `fig_reads.json` | 그림 1b, 1c, 2, 3, 4, 12, 13의 벡터 도형에서 값을 읽는 스크립트와 결과 |
+| `analysis/wrap_fig_rq.py`, `wrap_fig_rq_results.json` | 읽은 값으로 RQ1, RQ2, RQ5, RQ6 주장을 점검하는 스크립트와 결과 |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 논문 그림 1(b)(c), 2와 직접 그린 그래프 |
 
