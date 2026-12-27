@@ -1,0 +1,1052 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Round and Round We Go 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Round and Round We Go! (arXiv:2410.06205) 분석 리포트</h1>
+<p class="meta">Barbero, Vitvitskyi, Perivolaropoulos, Pascanu, Veličković · ICLR 2025 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v3(2025-05-13) · 논문 라이선스 CC BY 4.0 · 공식 코드 없음 · 식 검산과 표 재계산(추론·학습·시뮬레이션·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>식과 명제는 맞습니다.</strong> 식 (2), (3)과 명제 3.1, 3.2, 5.2, 정리 5.3이 오차 3e-14 안에서 확인되고, 명제 3.2는 평균 0뿐 아니라 점수의 제곱 평균이 모든 거리에서 d로 정확히 일정합니다. 그림 2a의 &quot;감쇠&quot;는 d = 256에서 r = 1000–8192의 RMS 0.080으로 무작위 위상 기대값(0.088) 수준의 위상 흩어짐입니다.</li>
+<li><strong>정리 5.3의 &quot;견고함&quot;은 여러 높은 주파수에서만 싸게 얻어집니다.</strong> N = 8192, α ≥ 0.99에 필요한 에너지 ‖ψ‖²가 가장 빠른 8–32개 주파수 배분에서 34–42, 가장 느린 32개에서 4.0e7, 단일 주파수(논문의 d = 2 증명)에서 2.5e9까지 갑니다(g = 1은 710 − 2π·113 = 6e-5의 공명).</li>
+<li><strong>정리 6.1이 깨지는 길이는 N ≳ 2π/g입니다.</strong> Gemma 약 5.8만, θ = 500k Llama 3 약 256만 토큰이라 128k 문맥 안에서는 일어나지 않습니다. 부록 E.1 채널은 약 11,270토큰(학습 문맥의 1.38배)에서 BOS 기여가 음수가 됩니다.</li>
+<li><strong>표 2는 방향이 서술과 맞지만 효과가 작고 단일 실행입니다.</strong> 0.75-RoPE의 개선은 Wiki −0.48%, FlanV2 −0.011%이고, 변형 사이 흩어짐(σ ≈ 1.7–1.9 밀리nat)을 대용 잡음으로 쓰면 z = 1.78, 0.04입니다. <code>partial</code> baseline은 정의가 없습니다.</li>
+<li><strong>부록 C의 한 계산이 틀립니다.</strong> 500,000^{−40/64} ≈ 0.0001은 실제 2.74e-4(2.7배).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 측정은 이 맥에서 재현하지 않았습니다.</strong> Gemma 7B·Llama 3.1 8B의 주파수 사용 분석은 가중치와 추론, Gemma 2B 학습은 약 5e20 FLOP/회(추정)가 필요합니다.</li>
+<li><strong>한 것:</strong> 식·명제의 결정적 검산과 표 재계산(CPU 1초, 메모리 13 MB).</li>
+<li><strong>공식 코드는 없습니다.</strong> 부록 D의 jax <code>apply_p_rope</code> 조각을 numpy로 옮겨 극단(p = 0, 1)과 상대 위치 성질을 확인했습니다.</li>
+</ul>
+<h2>그림</h2>
+<p><img src="figures/paper_fig1.png" alt="RoPE로 위치형 head를 만드는 구성" /></p>
+<p class="cap">논문 그림 1 (구성 도식). © 저자, CC BY 4.0, 출처 arXiv:2410.06205 (v3).</p>
+<p><img src="figures/paper_fig2.png" alt="활성 대 거리" /></p>
+<p class="cap">논문 그림 2 (상수 대 가우스 q, k의 활성). © 저자, CC BY 4.0, 출처 arXiv:2410.06205 (v3).</p>
+<p><img src="figures/paper_fig3.png" alt="층별 주파수별 노름" /></p>
+<p class="cap">논문 그림 3 (Gemma 7B 층·주파수별 q, k 평균 노름). © 저자, CC BY 4.0, 출처 arXiv:2410.06205 (v3).</p>
+<p><img src="figures/own_decay.png" alt="감쇠 재계산" /></p>
+<p class="cap">우리가 그린 그래프: 상수 q = k = 1의 정규화 활성(왼쪽)과 주파수별 정렬 유지 거리(오른쪽).</p>
+<p><img src="figures/own_energy.png" alt="필요 에너지" /></p>
+<p class="cap">우리가 그린 그래프: 대각 head 구성에서 α ≥ 0.99에 필요한 ‖ψ‖²(N = 8192).</p>
+<p><img src="figures/own_table2.png" alt="표 2" /></p>
+<p class="cap">우리가 그린 그래프: 표 2의 RoPE 대비 손실 차이와 변형 사이 흩어짐(대용 잡음).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Round and Round We Go! What makes Rotary Positional Encodings useful?</h1>
+<p>Barbero(Oxford, 연구는 Google DeepMind에서 수행), Vitvitskyi, Perivolaropoulos, Pascanu, Veličković(Google DeepMind). arXiv:2410.06205 v3(2025-05-13, 최신판). 본문 10쪽 + 부록 21쪽, 그림 19개, 표 5개. 학회는 ICLR 2025 포스터입니다. 분석일 2026-12-27.</p>
+<h2>0. 판본과 학회</h2>
+<ul>
+<li><strong>판본 세 개, 제목은 모두 같습니다.</strong> v1(2024-10-08, &quot;Preprint. Under review&quot;), v2, v3(2025-05-13, &quot;Published as a conference paper at ICLR 2025&quot;). 분석 판은 v3입니다.</li>
+<li><strong>v1에서 v3로 바뀐 것(우리가 v1 PDF와 v3 PDF의 표 2를 대조):</strong> 표 2가 4행(NoPE, RoPE, 0.25-RoPE, 0.75-RoPE)에서 7행으로 늘었습니다. 추가된 행은 <code>RoPE θ=500k</code>, <code>0.75-RoPE reversed</code>, <code>0.75-RoPE partial</code>입니다. 기존 4행의 값은 v1과 v3에서 같습니다(NoPE 4.8594/6.6429, RoPE 4.4627/6.4429, 0.25 4.5302/6.5111, 0.75 4.4414/6.4422). 부록 절 번호도 하나씩 밀렸습니다(v1의 D.1, D.2가 v3에서 E.1, E.2). 이 변화는 심사 과정에서 baseline이 추가된 흔적으로 읽힙니다(추정).</li>
+<li><strong>학회 확인:</strong> <code>iclr.cc/static/virtual/data/iclr-2025-orals-posters.json</code>에서 제목이 정확히 일치하고 Poster, id 30251, 경로 <code>/virtual/2025/poster/30251</code>, 저자 5명이 일치합니다(2026-12-27 확인).</li>
+</ul>
+<h2>1. 문제</h2>
+<p>RoPE(Su 외, 2024)가 유용한 이유로 흔히 &quot;상대 거리가 늘수록 attention 계수가 감쇠한다&quot;가 꼽히고, 이 설명이 base θ를 10,000에서 500,000으로 올리는 근거로 쓰입니다(§1, §3). 논문은 (1) 이 감쇠가 일반적으로는 성립하지 않고, (2) 학습된 LLM(Gemma 7B)은 RoPE의 주파수를 용도에 따라 나누어 쓴다고 주장하며, (3) 그 관찰에서 p-RoPE를 제안합니다. 기여는 세 가지입니다(§1).</p>
+<ol>
+<li>감쇠 통념 반박: 명제 3.1, 3.2와 그림 2.</li>
+<li>주파수 사용 분석: 높은 주파수는 위치형 attention(대각, 이전 토큰), 낮은 주파수는 의미형 채널(§4–6, 정리 5.3, 6.1).</li>
+<li>p-RoPE: 가장 낮은 주파수 일부의 회전을 없애는 변형과 Gemma 2B 사전학습 비교(§6.1, 표 2).</li>
+</ol>
+<h2>2. 방법과 정의 (식·절 번호 그대로)</h2>
+<table>
+<thead>
+<tr>
+<th>양</th>
+<th>정의</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>attention</td>
+<td>α_{i,j} = exp(a_{i,j}) / Σ_{ℓ≤i} exp(a_{i,ℓ}), a_{i,j} = k(q_i, k_j) (1/√d 생략)</td>
+<td>식 (1)</td>
+</tr>
+<tr>
+<td>RoPE 주파수</td>
+<td>G = {g_k = θ^{−2(k−1)/d}}, k = 1..d/2. g_1 = 1(가장 빠름), g_{d/2} = θ^{−(d−2)/d} ≈ 1/θ</td>
+<td>§2.1</td>
+</tr>
+<tr>
+<td>회전</td>
+<td>ρ(g) = [[cos g, −sin g],[sin g, cos g]], R_i = ⊕_k ρ(g_k)^i</td>
+<td>식 (2)</td>
+</tr>
+<tr>
+<td>RoPE 커널</td>
+<td>k_RoPE(q_i, k_j) = (R_i q_i)ᵀ(R_j k_j) = Σ_k (q_i^(k))ᵀ ρ(g_k)^{j−i} k_j^(k)</td>
+<td>식 (3)</td>
+</tr>
+<tr>
+<td>NoPE</td>
+<td>k_NoPE(q_i, k_j) = q_iᵀ k_j</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>명제 3.1</td>
+<td>비영 쿼리 q와 거리 r마다 키 k가 있어 RoPE 활성이 거리 r에서 최대</td>
+<td>§3, 증명 A.1</td>
+</tr>
+<tr>
+<td>명제 3.2</td>
+<td>q, k ~ N(0, I)이면 모든 r에서 E[qᵀ R^r k] = 0</td>
+<td>§3, 증명 A.1</td>
+</tr>
+<tr>
+<td>사용량 지표</td>
+<td>k번째 chunk의 활성 기여 상한 |⟨q^(k), k^(k)⟩| ≤ ‖q^(k)‖‖k^(k)‖, 층·head 평균 2-norm</td>
+<td>§4, 그림 3, 4</td>
+</tr>
+<tr>
+<td>정의 5.1</td>
+<td>대각(α_{i,i} &gt; 1−ε)과 이전 토큰(α_{i,i−1} &gt; 1−ε) head를 최대 길이 N까지 임의의 ε로 학습할 수 있음</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>명제 5.2</td>
+<td>NoPE head는 대각·이전 토큰 패턴을 학습할 수 없음(반례 [x_bos, x_1, x_1])</td>
+<td>§5, 증명 A.2</td>
+</tr>
+<tr>
+<td>정리 5.3</td>
+<td>RoPE head는 q_i = k_j = ψ(대각), 또는 k = ρ(g)ψ(이전 토큰)로 학습 가능. ε은 ‖ψ‖²의 함수</td>
+<td>§5, 증명 A.2(부록에서는 &quot;명제 5.3&quot;)</td>
+</tr>
+<tr>
+<td>정리 6.1</td>
+<td>d = 2(주파수 하나)에서 N이 충분히 크면, 어떤 위치의 목표 토큰에 α_{i,n} &gt; 1−ε로 attend하는 head는 토큰을 1–2번 바꾸는 순열에서 틀림</td>
+<td>§6, 증명 A.3</td>
+</tr>
+<tr>
+<td>p-RoPE</td>
+<td>가장 빠른 ⌊p·d/2⌋개 주파수만 회전하고 나머지는 회전 없음(p = 0은 NoPE, p = 1은 RoPE). 구현은 부록 D의 <code>apply_p_rope</code></td>
+<td>§6.1, 부록 D</td>
+</tr>
+</tbody>
+</table>
+<p>p-RoPE의 정의는 본문에서 &quot;가장 낮은 주파수를 제거&quot;라고만 쓰고, 정확한 정의는 부록 D의 코드입니다. 코드는 주파수 지수의 분모에 <code>head_dim</code>을 쓰고(<code>fraction = 2·arange(0, rope_angles)/head_dim</code>) 남는 chunk의 timescale을 무한대로 채워 회전각을 0으로 만듭니다. 그래서 p-RoPE의 남은 주파수는 RoPE의 앞 ⌊p·d/2⌋개와 값이 같고 재배치되지 않습니다(<code>03</code> §6).</p>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거</th>
+<th>설정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>상수 q, k에서는 감쇠, 가우스 q, k에서는 없음</td>
+<td>그림 2, 9</td>
+<td>d와 정규화 미기재. 한 번 그린 곡선</td>
+</tr>
+<tr>
+<td>Gemma 7B는 낮은 주파수에 노름을 몰아 준다</td>
+<td>그림 3, 4, 13, 19</td>
+<td>짧은 인용문 10개(셰익스피어), 층·16 head 평균. 다른 영역(이탈리아어, 중국어, 코드, 산술)은 부록 그림 19</td>
+</tr>
+<tr>
+<td>값(V)에는 이 분포가 없다</td>
+<td>그림 13(c), 14</td>
+<td>RoPE를 안 거치므로 대조로 쓰임</td>
+</tr>
+<tr>
+<td>높은 주파수를 쓰는 head는 위치형</td>
+<td>그림 4–6, 14–16, 표 3–5</td>
+<td>1층 head 5(대각), head 8(이전 토큰), 27층 head 8(대각) 등 소수 head를 눈으로 고름</td>
+</tr>
+<tr>
+<td>Gemma가 정리 5.3의 구성과 닮은 것을 학습</td>
+<td>부록 E.1, 표 3–5</td>
+<td>토큰 7개의 로짓 대 Cauchy–Schwarz 상한</td>
+</tr>
+<tr>
+<td>낮은 주파수는 의미 채널, apostrophe head</td>
+<td>그림 7, 12, 17, 부록 E.1</td>
+<td>head 하나, 입력 하나</td>
+</tr>
+<tr>
+<td>Llama 3.1 8B에서도 같은 양상</td>
+<td>그림 10, 11, 부록 C</td>
+<td>층 평균과 head 4개</td>
+</tr>
+<tr>
+<td>p-RoPE가 RoPE와 같거나 낫다</td>
+<td>표 2</td>
+<td>Gemma 2B 처음부터 학습, Wiki와 FlanV2, 10,000 스텝, 배치 512, 길이 8192, θ = 10,000, 검증 퍼플렉시티</td>
+</tr>
+</tbody>
+</table>
+<p>표 2는 v3에서 다음과 같습니다(검증 퍼플렉시티, Wiki / FlanV2). NoPE 4.8594 / 6.6429, RoPE θ=10k 4.4627 / 6.4429, RoPE θ=500k 4.4485 / 6.4593, 0.75-RoPE reversed 4.4592 / 6.4683, 0.75-RoPE partial 4.4537 / 6.4562, 0.25-RoPE 4.5302 / 6.5111, 0.75-RoPE 4.4414 / 6.4422.</p>
+<h2>4. 헤드라인 결과</h2>
+<ul>
+<li>거리 감쇠는 정렬된(상수) q, k에서만 보이고 무작위 q, k에서는 없습니다(명제 3.2, 그림 2). 임의의 거리에서 점수를 최대로 만드는 키가 있습니다(명제 3.1).</li>
+<li>Gemma 7B의 q, k 노름은 낮은 주파수 chunk에 몰려 있고 첫 층과 마지막 층만 높은 주파수 사용이 눈에 띕니다(그림 3).</li>
+<li>높은 주파수를 쓰는 head는 대각 또는 이전 토큰 패턴을 보입니다. NoPE는 이를 한 head 안에서는 만들 수 없습니다(명제 5.2).</li>
+<li>낮은 주파수 chunk는 의미 정보를 나르지만 문맥이 길면 회전 때문에 견고하지 않습니다(정리 6.1).</li>
+<li>가장 낮은 25% 주파수를 없앤 0.75-RoPE는 Wiki에서 RoPE보다 퍼플렉시티가 0.0213(0.48%) 낮고 FlanV2에서는 0.0007(0.011%) 낮습니다(표 2). 0.25-RoPE는 RoPE보다 나쁘고 NoPE보다는 좋습니다.</li>
+</ul>
+<h2>5. 한계 (논문 §B.5와 우리가 본 것)</h2>
+<ul>
+<li><strong>논문이 인정한 한계(§B.5):</strong> 기계적 해석이라 서술이 RoPE 사용 전체를 덮는다고 장담할 수 없습니다. 중간 주파수 대역의 노름은 0이 아니라 작은 값입니다. p-RoPE 평가는 퍼플렉시티만이고 퍼플렉시티가 낮다고 하류 성능이 좋은 것은 아닙니다. 긴 문맥(32k 이상) 검증은 자원 부족으로 못 했습니다(§6.1, §B.5).</li>
+<li><strong>우리가 더한 것(상세는 <code>03</code>, <code>04</code>):</strong> (a) 표 2는 모든 칸이 단일 실행이고 시드·구간이 없습니다. (b) 표 2의 <code>partial</code> baseline의 정의가 없어 p-RoPE와 무엇이 다른지 알 수 없습니다. (c) 정리 5.3의 &quot;견고함&quot;은 단일 주파수에서는 유한 길이 공명으로 깨지고(<code>03</code> §4), 부록 C의 계산 하나가 맞지 않습니다(<code>03</code> §5). (d) 낮은 주파수의 큰 노름을 &quot;의미 채널&quot;이라 부르지만, 논문 부록 E.1의 근거 사례는 BOS를 가리키는 상수 벡터입니다(<code>04</code> C5). (e) 표 3–5의 &quot;상한 근처&quot;는 대각 head에서 평균 cos 0.74–0.86이고 이전 토큰 head에서는 0.32입니다(<code>03</code> §7).</li>
+<li><strong>범위:</strong> 분석한 모델은 Gemma 7B(주)와 Llama 3.1 8B(부록 C)뿐이고 학습 실험은 Gemma 2B 하나입니다. RoPE 외 위치 인코딩(ALiBi, 사인 절대 위치)은 §B.2에서 추측만 합니다.</li>
+</ul>
+<h2>6. 본문의 표기 불일치 (우리가 본 것)</h2>
+<ul>
+<li>§3 서술은 &quot;임의의 키에 대해 쿼리를 찾을 수 있다&quot;이고 명제 3.1의 진술과 증명은 &quot;임의의 쿼리에 대해 키를 찾는다&quot;입니다. 증명이 맞는 쪽입니다.</li>
+<li>부록 A의 첫 문단은 &quot;A.2는 A.2의 증명, 6절은 A.3의 증명&quot;이라고 적어 절 참조가 틀렸습니다.</li>
+<li>정리 5.3(본문)이 부록에서는 명제 5.3입니다.</li>
+<li>층 번호: 표 3, 5는 &quot;Layer 1&quot;을 첫 층으로(§4 &quot;first layer&quot;), 표 4는 &quot;Layer 27&quot;을 마지막 층으로 씁니다. 28층 모델에서 둘을 함께 만족하려면 0-기반과 1-기반이 섞입니다. 어느 쪽인지 논문에 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 가까운 대안, 관련 분석, 자료</h1>
+<p>이 문서의 &quot;읽은 범위&quot;는 각 줄에 적었습니다. 이후 문헌은 대부분 arXiv 초록까지만 읽었습니다(<code>04</code>에서 판정에 쓰는 범위도 같습니다). 웹 검색은 2회, arXiv API(curl)와 <code>gh api</code>로 나머지를 확인했습니다.</p>
+<h2>1. 계보</h2>
+<pre><code>사인 절대 위치(Vaswani 2017) ─┐
+상대 편향(Shaw, T5), ALiBi ───┤
+                              ├─ RoPE (RoFormer 2021/2024) ── base 키우기(Code Llama, Llama 3: θ = 500k)
+NoPE(Haviv 2022, Kazemnejad 2023)┘        │                    PI / NTK / YaRN (문맥 확장)
+                                          └─ partial rotary (GPT-NeoX 2022, DeepSeek-V2의 분리 RoPE)
+                                                    │
+        Round and Round (2024.10) ── 주파수별 사용 분석 + p-RoPE ──┬─ Gemma 4 global 층의 p-RoPE (구현 문서)
+                                                                    ├─ partial RoPE의 수렴 연구, 학습 가능한 주파수(LeRoPE), head별 주파수(AdaRoPE)
+                                                                    └─ RoPE/NoPE 혼합 구조(Cohere, SWA+NoPE)와 그 기계적 분석
+</code></pre>
+<ul>
+<li><strong>RoPE 원전</strong>: 내적이 상대 위치에만 의존하도록 쿼리·키를 회전합니다. 이 저장소의 <code>roformer/</code>가 식과 &quot;장거리 감쇠&quot; 주장을 다시 검산했습니다. 이 논문은 그 감쇠 주장을 정면으로 반박하는 후속입니다(<code>roformer/</code>의 <code>04</code> C1은 이 논문을 초록으로만 읽고 &quot;수정&quot;으로 판정했습니다. 본문으로 확인한 결과는 이 폴더의 <code>03</code> §2와 <code>04</code> C1입니다).</li>
+<li><strong>NoPE 계열</strong>: 인과 마스크만으로 위치를 배운다는 결과(Kazemnejad 외, arXiv:2305.19466)입니다. 이 논문은 NoPE가 한 head 안에서는 대각·이전 토큰 패턴을 만들 수 없다는 명제 5.2로 NoPE와 RoPE가 상보적이라고 주장합니다. 명제 5.2는 한 head를 고립시킨 표현력 결과이고 Kazemnejad의 보편 근사 증명과 모순이 아닙니다(논문 부록 A.2도 같은 말을 합니다).</li>
+<li><strong>base를 키우는 흐름</strong>: Code Llama(arXiv:2308.12950)가 처음 제안했고 Llama 3(arXiv:2407.21783)가 500,000을 씁니다. 이 논문은 &quot;감쇠를 늦춰서&quot;가 아니라 &quot;낮은 주파수가 더 느려져 의미 채널이 길게 유지돼서&quot;로 설명합니다(§2.2, §6).</li>
+<li><strong>partial rotary</strong>: 논문 부록 D가 lucidrains/x-transformers 이슈 #40(2021-05-10, 닫힘, 제목 &quot;Reason for doing partial rotary embedding?&quot;), GPT-NeoX(Black 외, 2022), DeepSeek-V2(Liu 외, 2024)를 앞선 사례로 들고 &quot;p-RoPE가 더 동기가 분명하다&quot;고 말합니다. 즉 p-RoPE의 새로움은 &quot;일부만 회전한다&quot;가 아니라 <strong>&quot;어느 주파수를 남기고 어느 것을 버리나(낮은 쪽을 버림)&quot;를 분석으로 정한 것</strong>입니다.</li>
+</ul>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RoPE 정의, 식 (3)</td>
+<td>Su 외, Neurocomputing 2024</td>
+<td>그대로 사용, ρ(g)^i = ρ(ig)로 정리</td>
+</tr>
+<tr>
+<td>거리 감쇠 통념</td>
+<td>Su 외 2024 §3.4.3, Xiong 외 2023, Code Llama</td>
+<td>반박 대상</td>
+</tr>
+<tr>
+<td>정렬된 q, k 대 무작위 q, k</td>
+<td>이 논문의 그림 2</td>
+<td>새 관찰. 주석 5가 정렬 가정을 직접 지적</td>
+</tr>
+<tr>
+<td>주파수별 노름으로 사용량 측정</td>
+<td>Cauchy–Schwarz 상한</td>
+<td>새 지표(노름 ≠ 기여, <code>04</code> C3)</td>
+</tr>
+<tr>
+<td>위치형 head(대각, 이전 토큰)</td>
+<td>induction head 계열(Olsson 외 2022) 등. 논문은 &quot;아마 이미 알려짐&quot;이라고 §B.1에 적음</td>
+<td>구성과 NoPE 불가능성 증명이 새 부분</td>
+</tr>
+<tr>
+<td>apostrophe head</td>
+<td>논문이 &quot;아는 한 처음 식별&quot;(§B.1)</td>
+<td>새 사례</td>
+</tr>
+<tr>
+<td>낮은 주파수의 한계(정리 6.1)</td>
+<td>무리수 회전의 조밀성(Masur–Tabachnikov 2002)</td>
+<td>d = 2 증명</td>
+</tr>
+<tr>
+<td>p-RoPE</td>
+<td>partial rotary(GPT-NeoX 이슈 #40)</td>
+<td>남기는 주파수 선택 기준을 분석으로 제시</td>
+</tr>
+<tr>
+<td>무작위 위치(Ruoss 2023)의 재해석</td>
+<td>부록 B.3</td>
+<td>낮은 주파수 사용을 유도한다는 추측(검증 안 함)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안과 이후 흐름 (arXiv 초록 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>번호</th>
+<th>판</th>
+<th>요지(초록)</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fractional Rotation, Full Potential? Partial RoPE</td>
+<td>arXiv:2603.11611</td>
+<td>EMNLP 2026 메인 숏페이퍼</td>
+<td>차원의 약 10%만 회전해도 수렴이 full RoPE와 같고 RoPE 캐시 10배 절감</td>
+<td>p-RoPE의 &quot;일부만 써도 된다&quot;를 여러 구조·길이·데이터에서 검증한 쪽. 어느 주파수를 남기는지는 초록에 없음</td>
+</tr>
+<tr>
+<td>LeRoPE: Learnable RoPE Frequencies</td>
+<td>arXiv:2607.10134</td>
+<td>arXiv(학회 미확인)</td>
+<td>주파수 스칼라를 학습, 52M–2.5B, 높은 노름의 위치형 대역이 나타남, RoPE는 같은 성능에 3.4% 더 많은 FLOPs 필요</td>
+<td>주파수 선택을 학습에 맡김. 낮은 주파수 제거가 최적이라는 주장과는 다른 방향</td>
+</tr>
+<tr>
+<td>AdaRoPE: Not All Attention Heads Should Rotate and Scale Equally</td>
+<td>arXiv:2607.19363</td>
+<td>ICML 2026</td>
+<td>head 역할마다 다른 주파수 범위·스케일이 필요, partial RoPE와 NoPE baseline보다 낫다</td>
+<td>이 논문의 &quot;head마다 주파수 용도가 다르다&quot;의 일반화. partial RoPE를 baseline으로 비교</td>
+</tr>
+<tr>
+<td>Rope to Nope and Back Again</td>
+<td>arXiv:2501.18795</td>
+<td>arXiv</td>
+<td>RoPE, NoPE, QK-Norm의 attention 패턴 분석과 전역·국소 혼합 구조</td>
+<td>NoPE와 RoPE가 상보적이라는 방향</td>
+</tr>
+<tr>
+<td>Shifting Mechanisms: How Positional Encoding Choice Shapes In-Context Retrieval</td>
+<td>arXiv:2609.38530</td>
+<td>arXiv</td>
+<td>22개 모델에서 RoPE 모델은 위치형 검색, RoPE/NoPE 혼합은 의미형 검색으로 이동</td>
+<td>위치형 대 의미형 이분법의 모델 규모 측정</td>
+</tr>
+<tr>
+<td>Massive Values in Self-Attention Modules...</td>
+<td>arXiv:2502.01563</td>
+<td>ICML 2025</td>
+<td>Q, K의 특정 영역에 큰 값이 집중하고 RoPE가 원인</td>
+<td>낮은 주파수 대역의 큰 노름과 같은 현상으로 보임(<code>04</code> C5)</td>
+</tr>
+<tr>
+<td>Massive Spikes in LLMs are Bias Vectors</td>
+<td>arXiv:2606.02288</td>
+<td>arXiv</td>
+<td>스파이크 토큰이 상수 벡터이고 RoPE에서 낮은 주파수 대역(&quot;회전 안정 구역&quot;)에 보존됨</td>
+<td>낮은 주파수 큰 노름이 의미 채널이 아니라 bias일 수 있다는 쪽(<code>04</code> C5)</td>
+</tr>
+<tr>
+<td>On the token distance modeling ability of higher RoPE attention dimension</td>
+<td>arXiv:2410.08703</td>
+<td>EMNLP 2024 Findings</td>
+<td>차원별 기여를 재어 장거리 정보에 쓰이는 &quot;Positional Heads&quot;를 식별</td>
+<td>같은 달의 병행 연구. 이쪽은 장거리에 높은 차원이 쓰인다고 주장</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Gemma 4의 p-RoPE (구현 문서 수준)</strong>: vLLM의 <code>gemma4_rope</code> 문서(2026-12-27 확인)가 &quot;proportional RoPE&quot;를 &quot;주파수 지수의 분모가 head_dim(rotary_dim이 아님)이고 회전하지 않는 차원은 0으로 채운다(cos=1, sin=0)&quot;로 설명하고, 검색 결과의 vLLM 이슈는 전역(global) attention 층이 p-RoPE를 쓴다고 서술합니다. 모델 카드나 논문은 확인하지 못했습니다. 이 설명은 논문 부록 D의 코드와 일치합니다(<code>03</code> §6). 이것이 p-RoPE가 실제 모델에 채택됐다는 증거로 가장 강하지만 간접입니다.</li>
+</ul>
+<h2>4. 이 저장소·이웃 저장소의 관련 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>roformer/</code></td>
+<td>RoPE 원전의 식·감쇠 주장 검산. 이 논문은 감쇠 주장을 반박합니다. 그쪽의 <code>04</code> C1이 이 논문을 초록으로만 읽고 &quot;수정&quot;으로 판정했으므로 이 폴더의 본문 확인이 그 증거 수준을 올립니다. 그쪽의 후속 읽기 항목(R4)이 정확히 이 일입니다</td>
+</tr>
+<tr>
+<td><code>attention_sink_emerges/</code></td>
+<td>sink를 key bias로 규정. 이 논문의 낮은 주파수 큰 노름 대역(BOS를 가리키는 상수 벡터)은 같은 현상의 위치 인코딩 쪽 얼굴일 수 있습니다(추측, <code>04</code> C5). 그쪽은 위치 임베딩(RoPE 등)을 바꿔도 sink가 생긴다고 보고합니다</td>
+</tr>
+<tr>
+<td><code>massive_activations/</code></td>
+<td>거대 활성이 입력 무관 상수 bias로 작동. 낮은 주파수 q, k 대역이 상수 벡터라는 이 논문의 E.1과 겹칩니다(추측)</td>
+</tr>
+<tr>
+<td><code>streamingllm/</code></td>
+<td>윈도 attention이 첫 토큰을 잃으면 깨짐. RoPE에서는 캐시 안 순번으로 위치를 매기는 방식이어서, &quot;낮은 주파수 대역이 BOS를 가리키는 채널&quot;이라는 이 논문의 E.1과 같은 메커니즘이 문맥 길이에서 깨지는 조건(<code>03</code> §5)과 이어집니다</td>
+</tr>
+<tr>
+<td><code>gqa/</code>, <code>transformer/</code></td>
+<td>비교 기준(attention 구조, head 수). 이 논문의 head 단위 분석은 GQA의 키 공유와 별개</td>
+</tr>
+</tbody>
+</table>
+<h2>5. GitHub와 자료 표 (확인 2026-12-27)</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>링크</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2410.06205</td>
+<td>CC BY 4.0 (abs 페이지)</td>
+<td>v3 분석</td>
+</tr>
+<tr>
+<td>ICLR 2025 페이지</td>
+<td>iclr.cc/virtual/2025/poster/30251</td>
+<td>-</td>
+<td>공식 목록 JSON에서 제목 일치</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>없음</td>
+<td>-</td>
+<td>논문이 링크한 것은 부록 D의 <code>apply_p_rope</code> 코드 조각뿐(jax). <code>gh search repos</code>에서 공개 저장소를 찾지 못함</td>
+</tr>
+<tr>
+<td>partial rotary 이슈</td>
+<td>github.com/lucidrains/x-transformers/issues/40</td>
+<td>저장소 MIT</td>
+<td>2021-05-10 생성, 닫힘. 저장소 별 약 5,970, 마지막 push 2026-12-26</td>
+</tr>
+<tr>
+<td>Gemma 4 RoPE 구현 문서</td>
+<td>docs.vllm.ai <code>gemma4_rope</code></td>
+<td>문서</td>
+<td>위 §3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Gemma 7B, Llama 3.1 8B 가중치</strong>는 받지 않았습니다. 이 논문의 주파수 사용 분석을 다시 하려면 가중치가 필요하고 GPU 작업이라 이번 분석에서는 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 식 유도 검산, 표 재계산, 통계 점검</h1>
+<p>범위: 작은 무작위 텐서(차원 ≤ 256, 길이 ≤ 8192, float64, 시드 고정, CPU)의 결정적 검산과 논문 표 수치의 재계산입니다. 학습, 모델 추론, 합성 시뮬레이션(몬테카를로 포함), 가중치 다운로드는 하지 않았습니다. 스크립트는 <code>analysis/rope_checks.py</code>(결과 <code>rope_checks_results.json</code>, 1초, 최대 메모리 13 MB), 그림은 <code>analysis/plot_figs.py</code>입니다. 아래 V번호는 결과 JSON의 키입니다.</p>
+<h2>1. 식 (2), (3)과 회전의 성질 (V1)</h2>
+<ul>
+<li>ρ(g)^i = ρ(ig)를 d = 64, θ = 10,000에서 행렬 거듭제곱 대 직접 구성으로 비교했습니다. 최대 오차 4.1e-15입니다.</li>
+<li>식 (3)의 (R_i q)ᵀ(R_j k) = qᵀ R^{j−i} k는 위치 쌍 5개에서 최대 오차 3.2e-14, R_iᵀR_i = I는 7.9e-15입니다. <strong>식 (2), (3)은 맞습니다.</strong></li>
+</ul>
+<h2>2. 거리 감쇠 반박 (명제 3.2, 그림 2) (V3)</h2>
+<p><strong>명제 3.2의 평균 0은 맞고 분산도 거리와 무관합니다.</strong> q, k ~ N(0, I)이면 E[qᵀR^r k] = 0(논문 증명)이고, 더 강하게 E[(qᵀR^r k)²] = ‖R^r‖_F² = d입니다. R^r은 직교이므로 모든 r에서 정확히 d입니다. 수치로도 d = 128, 256에서 r = 0, 1, 100, 5000, 8000 모두 d와 같았습니다(오차 1e-13). 즉 가우스 q, k에서는 평균뿐 아니라 점수의 제곱 크기도 감쇠가 없습니다.</p>
+<p><strong>상수 q = k = 1(그림 2a)의 &quot;감쇠&quot;는 위상 흩어짐입니다.</strong> a(r) = 2Σ_k cos(r g_k)를 a(0)로 나눈 값(d = 256, θ = 10,000)은 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>r</th>
+<th>1</th>
+<th>10</th>
+<th>100</th>
+<th>500</th>
+<th>1000</th>
+<th>2000</th>
+<th>4000</th>
+<th>8192</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>d = 256</td>
+<td>0.972</td>
+<td>0.675</td>
+<td>0.456</td>
+<td>0.269</td>
+<td>0.193</td>
+<td>0.048</td>
+<td>0.018</td>
+<td>0.069</td>
+</tr>
+<tr>
+<td>d = 128</td>
+<td>0.970</td>
+<td>0.669</td>
+<td>0.477</td>
+<td>0.298</td>
+<td>0.159</td>
+<td>0.029</td>
+<td>0.008</td>
+<td>0.025</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>r = 1000–8192에서 곡선의 RMS는 d = 256에서 0.080, d = 128에서 0.093이고, 위상이 무작위일 때 기대 RMS 1/√(d/2)는 0.088, 0.125입니다. 곡선은 0으로 단조 감쇠하는 것이 아니라 0 둘레의 잡음 수준(최대 |값| 0.24, 0.32)으로 들어갑니다.</li>
+<li>그림 2a의 모양(0.5가 약 100 부근, 5000에서 약 0)은 이 곡선과 같은 모양입니다. 논문은 d와 정규화를 적지 않아 값을 맞출 수는 없습니다(그림 2a의 r = 100은 약 0.5, 우리 d = 256은 0.46). <strong>재현은 모양 수준입니다.</strong></li>
+<li>주파수 하나가 정렬을 유지하는 거리는 r_{1/2} = (π/3)/g_k입니다(cos(r g_k)가 1/2 아래로 내려가는 거리). d = 256, θ = 10,000에서 k = 1, 16, 32, 64, 96, 112, 128이 각각 1.0, 3.1, 9.7, 97, 974, 3,082, 9,745 토큰입니다(<code>own_decay.png</code> 오른쪽). 상수 입력의 감쇠는 높은 주파수가 먼저 어긋나는 효과의 합입니다.</li>
+<li>따라서 &quot;감쇠는 정렬된 q, k의 성질&quot;이라는 논문의 주석 5는 식으로 정확합니다. 같은 이유로 <strong>노름이 낮은 주파수에 몰린 학습된 q, k에서는 정렬 시의 점수가 훨씬 느리게 줄어듭니다</strong>(k = 112 chunk가 정렬 시 1/2로 줄어드는 거리가 3,082 토큰). 즉 &quot;감쇠가 없다&quot;는 문장과 &quot;낮은 주파수 쪽은 거리 감쇠가 느리다&quot;는 사실이 함께 성립합니다. 논문의 §3은 앞의 것만 말합니다.</li>
+</ul>
+<h2>3. 명제 3.1 (임의의 거리에서 최대) (V2)</h2>
+<p>q = ψ, k = R^r ψ로 두고 d = 256의 무작위 ψ에서 거리 m = 0..8191의 활성 a(m) = Σ_k |ψ^(k)|² cos((r−m)g_k)를 구했습니다. r = 0, 1, 5, 100, 1000, 4000에서 argmax가 정확히 m = r이었고, 2등과의 차는 ‖ψ‖²의 1.98%로 r에 무관합니다(병진 불변). d = 16 밀집 행렬 구성으로도 r = 3에서 argmax = 3입니다.</p>
+<ul>
+<li><strong>명제는 맞습니다.</strong> 단 인과 마스크에서는 j ≤ i이므로 r ≥ 0인 경우만 의미가 있습니다(r &lt; 0은 미래 키를 가리킴). 논문 진술은 r ∈ ℤ입니다.</li>
+<li>증명이 쓰는 보조정리 A.1(ng ≡ 0 mod 2π는 n = 0에서만)은 g가 0이 아닌 유리수 또는 대수적 수일 때 π의 초월성으로 성립합니다. 부동소수점 정밀도(bf16)에서는 2등과의 차 1.98%‖ψ‖²가 정밀도 한계와 가까울 수 있어, 수학적 유일성이 수치적 견고성을 뜻하지는 않습니다(<code>04</code> C2).</li>
+</ul>
+<h2>4. 위치형 head: 명제 5.2와 정리 5.3 (V4)</h2>
+<p><strong>명제 5.2(NoPE 반례)는 맞습니다.</strong> [x_bos, x_1, x_1]에서 q_3ᵀk_2 = q_3ᵀk_3이므로 α_{3,3} = 1/(exp(a_{3,1}−a_{3,3}) + 2) &lt; 1/2입니다. 임의 W_Q, W_K, 크기 10^{−1}~10^{1.5}배의 입력 2000회에서 a_{3,2}와 a_{3,3}의 차가 1e-9 안이고 α_{3,3}, α_{3,2}의 최댓값이 0.5(엄밀히는 &lt;)였습니다. 한 head 안에서 같은 토큰이 반복되면 NoPE는 대각 패턴을 만들 수 없습니다. 논문이 부록 A.2에서 밝히듯 head를 고립시킨 결과입니다.</p>
+<p><strong>정리 5.3(RoPE 구성)은 참인데, &quot;견고함&quot;의 비용이 주파수 배분에 크게 달려 있습니다.</strong> 대각 head(q_i = k_j = ψ)에서 최악 위치(i = 8191, 경쟁 키 8191개)에 α_{i,i} ≥ 0.99를 주려면 필요한 에너지 E = ‖ψ‖²를 이분법으로 풀었습니다(d = 256, θ = 10,000). 활성은 a(m) = E·Σ_k w_k cos(m g_k)이고 경쟁 키의 손실은 s_m = Σ_k w_k(1−cos(m g_k))입니다(w는 에너지 배분, 합 1).</p>
+<table>
+<thead>
+<tr>
+<th>에너지 배분 w</th>
+<th>필요한 E (α ≥ 0.99, N = 8192)</th>
+<th>min s_m (거리)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>가장 빠른 8개 균등</td>
+<td>34</td>
+<td>0.17 (6987)</td>
+</tr>
+<tr>
+<td>가장 빠른 32개 균등</td>
+<td>42</td>
+<td>0.11 (1)</td>
+</tr>
+<tr>
+<td>128개 전부 균등</td>
+<td>165</td>
+<td>0.028 (1)</td>
+</tr>
+<tr>
+<td>가장 느린 32개 균등</td>
+<td>4.0e7</td>
+<td>1.2e-7 (1)</td>
+</tr>
+<tr>
+<td>k = 1 하나만(g = 1)</td>
+<td>2.5e9</td>
+<td>1.8e-9 (710)</td>
+</tr>
+<tr>
+<td>k = 16 하나만</td>
+<td>7.5e7</td>
+<td>6.1e-8 (8080)</td>
+</tr>
+<tr>
+<td>k = 64 하나만</td>
+<td>4.8e7</td>
+<td>1.1e-7 (5847)</td>
+</tr>
+<tr>
+<td>k = 128 하나만</td>
+<td>8.0e8</td>
+<td>5.8e-9 (1)</td>
+</tr>
+</tbody>
+</table>
+<p>(<code>own_energy.png</code>)</p>
+<ul>
+<li><strong>높은 주파수 쪽 배분이 에너지를 가장 적게 씁니다.</strong> 가장 빠른 8–32개에 몰면 E ≈ 34–42, 가장 느린 32개에 몰면 4.0e7로 100만 배 차이입니다. &quot;대각 head가 높은 주파수를 쓴다&quot;(§5)는 관찰의 기하학적 이유로 일관됩니다. 단, 이 에너지 척도는 로짓 척도(1/√d 적용 여부와 그림 6의 노름 최대 10)와 직접 비교할 수 없습니다.</li>
+<li><strong>단일 주파수 구성(논문이 증명에서 택한 d = 2)은 N = 8192에서 사실상 쓸 수 없습니다.</strong> g = 1에서도 필요한 E가 2.5e9입니다. 원인은 정수 거리와 2π의 근접 공명입니다: 710 − 2π·113 = 6.0e-5라서 거리 710의 키가 대각 키와 활성이 거의 같습니다(s = 1.8e-9). N을 줄이면 이 공명이 사라져 N = 700에서는 E = 1.35e5, N = 100에서는 2.9e4로 줄지만 그래도 큽니다(<code>V4.single_k1_vs_N</code>). 논문도 &quot;d &gt; 2로 일반화&quot;한다고만 적고 이 비용은 다루지 않습니다. 증명의 d = 2 단순화는 존재 증명으로는 충분하나 &quot;견고함&quot;을 단일 chunk에서 읽으면 안 됩니다.</li>
+<li>이전 토큰 head(k = ρ(g)ψ)는 같은 표에서 경쟁 거리가 한 칸 밀릴 뿐이라 비용 구조가 같습니다(식으로 확인, 별도 계산하지 않음).</li>
+</ul>
+<h2>5. 낮은 주파수와 정리 6.1, 산술 (V5)</h2>
+<p><strong>정리 6.1의 &quot;N이 충분히 크면&quot;의 크기.</strong> 증명은 무리수 회전의 조밀성(보조정리 A.2)으로 위치를 바꿔 부호를 뒤집습니다. 위상 g·N이 2π를 덮으려면 N ≳ 2π/g입니다(자릿수 추정).</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>가장 낮은 주파수 g_min</th>
+<th>2π/g_min (토큰)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemma 7B (d = 256, θ = 10,000)</td>
+<td>1.07e-4</td>
+<td>58,500</td>
+</tr>
+<tr>
+<td>d = 128, θ = 10,000</td>
+<td>1.15e-4</td>
+<td>54,400</td>
+</tr>
+<tr>
+<td>Llama 3 (d = 128, θ = 500,000)</td>
+<td>2.46e-6</td>
+<td>2,559,000</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 길이는 Gemma의 학습 문맥 8k보다 훨씬 길고, <strong>Llama 3의 128k 문맥보다도 20배 깁니다.</strong> 곧 θ = 500,000에서는 정리 6.1의 파괴가 문맥 안에서 일어날 수 없습니다(문맥 128k에서 가장 낮은 주파수가 도는 양은 0.05바퀴). 논문의 &quot;θ를 키우면 의미 채널이 길게 유지된다&quot;는 설명과 방향이 같습니다.</li>
+<li><strong>채택한 d = 2 정리는 존재형입니다.</strong> &quot;어떤 순열에서 틀린다&quot;이고, 실제 입력 분포에서 얼마나 자주 틀리는지는 말하지 않습니다. 주파수 여러 개가 함께 쓰이는 경우의 동시 조밀성은 증명하지 않았습니다(논문은 밴드가 한 주파수에 모여 있다는 관찰로 갈음).</li>
+</ul>
+<p><strong>본문 산술 점검.</strong></p>
+<table>
+<thead>
+<tr>
+<th>논문 문장</th>
+<th>재계산</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>§6 &quot;128k 문맥에서 θ = 10,000이면 약 2.04바퀴&quot;</td>
+<td>1/θ 근사는 2.037바퀴(맞음). 실제 g_min로는 d = 128에서 2.35바퀴, d = 256에서 2.19바퀴</td>
+<td>근사 사용. 방향은 같고 실제가 7–15% 큼</td>
+</tr>
+<tr>
+<td>부록 E.1 &quot;g_119 = 10,000^{−2(119−1)/256} ≈ 0.0002&quot;</td>
+<td>2.05e-4</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>같은 곳 &quot;8000·g_119 ≈ 1.64 ≈ π/2&quot;</td>
+<td>1.643 rad(94°)</td>
+<td>맞음(π/2 = 1.571보다 4.6% 큼)</td>
+</tr>
+<tr>
+<td>부록 C &quot;500,000^{−40/64} ≈ 0.0001&quot;</td>
+<td>2.74e-4. 1e-4가 되는 지수는 약 44.9/64</td>
+<td><strong>틀림(2.7배)</strong>. 지수 45와 40의 혼동으로 보임(추정, 그림 10을 눈으로 읽지 않았음)</td>
+</tr>
+<tr>
+<td>같은 곳 &quot;10,000^{−0.8} ≈ 0.0006&quot;</td>
+<td>6.31e-4</td>
+<td>맞음</td>
+</tr>
+<tr>
+<td>부록 E.1 q_notBOSᵀk_notBOS ≈ −85.5, q_notBOSᵀk_BOS ≈ +24.9</td>
+<td>−85.47, +24.94</td>
+<td>맞음</td>
+</tr>
+</tbody>
+</table>
+<p><strong>부록 E.1 채널이 문맥을 넘으면 깨지는 위치(우리가 계산).</strong> 논문이 적은 두 벡터로 채널 하나의 기여 ‖q‖‖k‖cos(∠k − ∠q − (i−j)g_119)를 거리별로 계산했습니다. 비 BOS 키의 기여는 −85에서 거리 8192에서 −102, BOS 키는 +24.9에서 +20.0입니다. <strong>BOS 키 기여가 처음 음수가 되는 거리는 약 11,270 토큰, 비 BOS 키 기여가 처음 양수가 되는 거리는 약 12,130</strong>이고 거리 16,000에서는 부호가 뒤집힙니다. 학습 문맥 8192의 1.38배 지점에서 이 채널의 &quot;BOS는 +, 나머지는 −&quot;가 끝납니다. 이것은 채널 하나만의 기여이고(다른 주파수 무시), 두 벡터를 입력 하나에서 읽은 값이라 특정 입력에 대한 경고입니다. 정리 6.1의 정성적 예측을 이 사례의 숫자로 확인한 것입니다.</p>
+<h2>6. p-RoPE 구현 검산 (부록 D) (V6)</h2>
+<p>부록 D의 jax <code>apply_p_rope</code>를 numpy로 옮겨(d = 64, 길이 40, θ = 10,000) 확인했습니다.</p>
+<ul>
+<li>p = 1은 블록 대각 ρ(g_k) RoPE와 차원 순열만 다릅니다(분할 배치 대 인접 쌍 배치). 순열하면 최대 오차 7.0e-15.</li>
+<li>p = 0은 항등(오차 0)이라 NoPE와 같습니다. 논문 §6.1의 &quot;p = 0이 NoPE, p = 1이 RoPE&quot;가 맞습니다.</li>
+<li>p = 0.25, 0.75, 1.0에서 위치를 0, 7, 100, 3333 이동해도 점수가 같습니다(오차 3.7e-13). 상대 위치 성질이 유지됩니다.</li>
+<li>회전하지 않는 chunk의 기여는 모든 위치 쌍에서 그대로입니다(오차 0). 따라서 표 1의 p-RoPE &quot;의미 채널 ✓&quot;는 구성상 정확히 거리 불변입니다.</li>
+<li><code>int(rope_percentage * head_dim // 2)</code>는 (p·d)//2의 정수부라 head_dim = 256, p = 0.75에서 96개 chunk를 남깁니다.</li>
+</ul>
+<p><strong>어떤 주파수를 버리나(head_dim 256, θ = 10,000, Gemma 2B 설정).</strong></p>
+<table>
+<thead>
+<tr>
+<th>p</th>
+<th>남긴 chunk</th>
+<th>가장 낮은 남긴 g (파장, 문맥 8192에서 도는 바퀴)</th>
+<th>버린 chunk가 8192에서 도는 바퀴</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.0</td>
+<td>128</td>
+<td>1.07e-4 (58,470토큰, 0.14바퀴)</td>
+<td>-</td>
+</tr>
+<tr>
+<td>0.75</td>
+<td>96</td>
+<td>1.07e-3 (5,847토큰, 1.40바퀴)</td>
+<td>0.14–1.30</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>64</td>
+<td>1.07e-2 (585토큰, 14.0바퀴)</td>
+<td>0.14–13.0</td>
+</tr>
+<tr>
+<td>0.25</td>
+<td>32</td>
+<td>1.07e-1 (58토큰, 140바퀴)</td>
+<td>0.14–130</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>p = 0.75가 버리는 32개는 8k 문맥에서 0.14–1.30바퀴만 도는 chunk입니다.</strong> 파장이 8192보다 긴 chunk(한 바퀴도 못 도는 것)는 28개(k ≥ 101)이고, p = 0.75는 그보다 4개 더(k = 97–100, 1.0–1.3바퀴) 버립니다. 즉 8k에서 p-RoPE가 하는 일은 &quot;거의 안 도는 chunk를 아예 상수로 만든다&quot;이고, 이 chunk들은 문맥 안에서 위상 어긋남이 작습니다(정리 6.1이 겨냥하는 &quot;문맥이 길 때의 파괴&quot;와는 거리가 멉니다). <strong>표 2의 0.75-RoPE 개선이 정리 6.1이 말하는 메커니즘 때문이라는 해석은 8k 설정에서 직접 지지되지 않습니다</strong>(<code>04</code> C6).</li>
+<li><strong>표 2의 <code>partial</code> baseline이 정의되지 않았습니다.</strong> 논문은 RoPE_partial을 &quot;회전 없는 부분이 있는 것&quot;으로만 설명합니다. GPT-NeoX식 partial rotary(회전 차원 수에 맞춰 주파수를 재배치)를 가정하면 0.75 partial의 가장 낮은 주파수는 1.10e-4(8192에서 0.14바퀴)로, 사실상 RoPE의 가장 낮은 주파수를 남깁니다. p-RoPE와의 차이는 바로 &quot;가장 낮은 주파수를 남기느냐&quot;입니다. 어느 방식인지 논문에 없어 이 비교(표 2의 4.4537 대 4.4414)가 주장하는 바(&quot;낮은 주파수를 버리는 것이 중요&quot;)는 baseline 정의에 기댑니다(<code>04</code> D3).</li>
+<li>Gemma 4의 p-RoPE 구현 문서가 말하는 정의(&quot;지수의 분모가 head_dim, 회전 안 하는 차원은 0으로 채움&quot;)는 이 코드와 같습니다(<code>02</code> §3).</li>
+</ul>
+<h2>7. 표 3–5 재계산 (V7)</h2>
+<p>표 3–5는 토큰 7개(BOS 제외)의 로짓과 Cauchy–Schwarz 상한(UB = ‖q‖‖k‖/√d)입니다. 로짓/UB는 정렬이 완벽하면 1, 직교이면 0입니다. 정리 5.3의 구성은 대각 head에서 정확히 1을 줍니다.</p>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>head</th>
+<th>대각 로짓/UB (토큰 1–7 평균, 범위)</th>
+<th>이전 토큰 로짓/UB (평균, 범위)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3</td>
+<td>1층 head 5 (대각)</td>
+<td>0.739 (0.656–0.814), 유효각 42°</td>
+<td>0.277 (−0.046–0.452)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>27층 head 8 (대각)</td>
+<td>0.858 (0.802–0.906), 31°</td>
+<td>0.252 (−0.149–0.567)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>1층 head 8 (이전 토큰)</td>
+<td>0.049 (−0.014–0.085)</td>
+<td>0.322 (0.185–0.446), 71°</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>대각 head는 상한의 74–86%에서 작동</strong>하고 BOS 열도 0.87(표 3), 0.77(표 4)입니다. 구성이 &quot;닮았다&quot;는 서술은 대각 head에서는 합리적입니다.</li>
+<li><strong>이전 토큰 head는 상한의 평균 32%(유효각 71°)입니다.</strong> 논문은 &quot;대각 head보다 상한과의 격차가 크지만 이는 R이 더 복잡하기 때문&quot;이라고 서술합니다(E.1). 격차는 맞지만 &quot;훨씬 가깝다&quot;(표 5 설명의 &quot;significantly larger and closer&quot;)는 서술은 대각 head의 0.74–0.86과 비교하면 약합니다. 또 표 3–5는 <strong>상한이 한 줄이라 이전 토큰 행에도 같은 UB를 쓴 것으로 보이는데</strong>, 이전 토큰의 상한은 ‖q_i‖‖k_{i−1}‖이라 다른 값입니다. 행마다 UB를 어떻게 계산했는지 논문에 없습니다. 위 이전 토큰 비는 &quot;표의 UB로 나눈 값&quot;입니다(<code>04</code> D4).</li>
+<li>표는 입력 하나에서 토큰 7개입니다. head 수준의 분포가 아닙니다.</li>
+</ul>
+<h2>8. 표 2 통계 (V7)</h2>
+<h3>8.1 차이의 크기</h3>
+<p>RoPE(θ = 10k) 대비 손실 차이(ln 비, 밀리 nat)와 퍼플렉시티 상대 차이입니다(<code>own_table2.png</code>).</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>Wiki PPL</th>
+<th>Wiki %</th>
+<th>Wiki 밀리nat</th>
+<th>FlanV2 PPL</th>
+<th>FlanV2 %</th>
+<th>FlanV2 밀리nat</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NoPE</td>
+<td>4.8594</td>
+<td>+8.89</td>
+<td>+85.2</td>
+<td>6.6429</td>
+<td>+3.10</td>
+<td>+30.6</td>
+</tr>
+<tr>
+<td>RoPE θ = 10k</td>
+<td>4.4627</td>
+<td>0</td>
+<td>0</td>
+<td>6.4429</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>RoPE θ = 500k</td>
+<td>4.4485</td>
+<td>−0.32</td>
+<td>−3.2</td>
+<td>6.4593</td>
+<td>+0.25</td>
+<td>+2.5</td>
+</tr>
+<tr>
+<td>0.75-RoPE reversed</td>
+<td>4.4592</td>
+<td>−0.08</td>
+<td>−0.8</td>
+<td>6.4683</td>
+<td>+0.39</td>
+<td>+3.9</td>
+</tr>
+<tr>
+<td>0.75-RoPE partial</td>
+<td>4.4537</td>
+<td>−0.20</td>
+<td>−2.0</td>
+<td>6.4562</td>
+<td>+0.21</td>
+<td>+2.1</td>
+</tr>
+<tr>
+<td>0.25-RoPE</td>
+<td>4.5302</td>
+<td>+1.51</td>
+<td>+15.0</td>
+<td>6.5111</td>
+<td>+1.06</td>
+<td>+10.5</td>
+</tr>
+<tr>
+<td>0.75-RoPE</td>
+<td>4.4414</td>
+<td>−0.48</td>
+<td>−4.8</td>
+<td>6.4422</td>
+<td>−0.011</td>
+<td>−0.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문 서술과 일치하는 것:</strong> 0.75-RoPE가 두 데이터에서 모든 변형보다 낮은 PPL(순위 1위), 0.25-RoPE가 RoPE보다 나쁘고 NoPE보다 낫다, p-RoPE가 θ = 500k, reversed, partial보다 낫다. 표의 모든 비교 방향이 서술과 맞습니다.</li>
+<li><strong>크기:</strong> 0.75-RoPE의 개선은 Wiki −4.8 밀리nat(−0.48%), FlanV2 −0.1 밀리nat(−0.011%)입니다. FlanV2에서는 사실상 같습니다. &quot;개선&quot;이라는 서술(§1, §6.1)은 Wiki의 0.48%에 기댑니다. NoPE와 0.25-RoPE의 차이는 15–85 밀리nat로 위 개선의 3–18배입니다.</li>
+</ul>
+<h3>8.2 잡음 대비</h3>
+<ul>
+<li><strong>모든 칸이 단일 실행이고 시드·구간·학습 곡선이 없습니다.</strong> 시드 분산을 보고한 같은 규모의 학습 비교가 이 저장소에 없어, 변형 사이의 흩어짐을 대용 척도로 썼습니다.</li>
+<li><strong>대용 잡음:</strong> RoPE 계열 다섯 변형(θ = 10k, 500k, reversed, partial, 0.75)의 손실 표본 표준편차 σ는 Wiki 1.9, FlanV2 1.7 밀리nat입니다. 이 값에는 변형 사이의 진짜 차이도 섞여 있어 시드 표준편차의 상한에 가깝다는 가정을 둔 값입니다.</li>
+<li>이 σ를 쓰면 두 단일 실행의 차이의 표준편차는 √2σ ≈ 2.4–2.7 밀리nat이고, <strong>0.75-RoPE 대 RoPE는 Wiki에서 z = 1.78(유의하지 않음), FlanV2에서 z = 0.04</strong>입니다.</li>
+<li>거꾸로, 5% 유의(양측, 단일 실행 둘)에 필요한 시드 표준편차 상한(차이/(1.96√2))은 0.75-RoPE 대 RoPE가 Wiki 1.7 밀리nat, FlanV2 0.04 밀리nat, 대 θ = 500k가 0.58(Wiki), 0.96(FlanV2), 대 partial이 1.0, 0.78, 대 reversed가 1.4, 1.5 밀리nat입니다. 대용 σ 1.7–1.9가 모두 이보다 크거나 비슷하므로, <strong>p-RoPE와 세 baseline의 차이는 이 척도에서 구분되지 않습니다.</strong></li>
+<li><strong>순서의 일관성만은 약한 증거입니다.</strong> 0.75-RoPE가 두 데이터에서 모두 1위일 확률은, 같은 데이터 노이즈에 따라 다섯 후보(RoPE 10k, 500k, reversed, partial, 0.75) 중 무작위라면 (1/5)² = 0.04(사전 지정된 방법에 대한 한쪽 검정, 진짜 차이 없음 가정)입니다. FlanV2에서는 0.75와 RoPE 10k가 0.0007 차이라 사실상 동률이어서 이 수치가 낙관적입니다.</li>
+<li><strong>&quot;같은 성능을 유지한다&quot; 주장:</strong> 동등성 기준(허용 폭)을 논문이 정하지 않았습니다. 허용 폭을 ±5 밀리nat(약 0.5%)로 잡으면 0.75-RoPE는 두 데이터에서 폭 안이지만, 이 폭은 우리가 정한 값이고 시드 구간이 없어 TOST는 할 수 없습니다.</li>
+</ul>
+<h3>8.3 설정 산술</h3>
+<ul>
+<li>학습 토큰은 10,000 × 512 × 8,192 = 4.19e10개입니다. 2B 모델이면 파라미터당 약 21토큰이라 대략 compute-optimal 근처 설정입니다(Gemma 2B 비임베딩 파라미터를 정확히 쓰면 값이 달라짐).</li>
+<li>Wiki는 문서 10%를 검증으로 떼어 약 17.9 GiB가 학습용입니다. 토큰당 3.5–4.5바이트를 가정하면 이 학습은 <strong>Wiki를 약 7.6–9.8번 반복</strong>합니다(가정치, 토크나이저 확인 안 함). 반복 학습 구간에서 표 2의 0.5% 차이가 일반화인지 과적합 경향 차이인지 분리되지 않습니다. FlanV2는 샘플 1,500만 개이고 패킹 여부를 알 수 없어 반복 횟수를 계산하지 못했습니다.</li>
+<li>한 번의 학습은 약 6 × 2e9 × 4.2e10 ≈ 5e20 FLOP, 표 2의 14번(7변형 × 2데이터)은 약 7e21 FLOP입니다(2B 파라미터 가정). 논문이 &quot;자원이 없어 더 큰 문맥은 못 했다&quot;고 쓴 것과 시드 반복이 없는 것은 이 규모에서 자연스럽습니다.</li>
+<li><strong>측정 조건:</strong> 문맥 8k, θ = 10k 하나입니다. 문맥 확장(32k 이상)은 시험하지 않았습니다. p-RoPE가 긴 문맥 일반화를 돕는다는 서술은 §6.1에서 &quot;기대한다&quot;일 뿐입니다.</li>
+</ul>
+<h2>9. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (2), (3), 직교성</td>
+<td>맞음(오차 ≤ 3e-14)</td>
+</tr>
+<tr>
+<td>명제 3.1, 3.2</td>
+<td>맞음. 3.2는 분산 = d로도 확장됨. 3.1은 인과 마스크에서 r ≥ 0</td>
+</tr>
+<tr>
+<td>그림 2</td>
+<td>모양 수준 재현. 감쇠는 위상 흩어짐</td>
+</tr>
+<tr>
+<td>명제 5.2, 정리 5.3</td>
+<td>맞음. 단일 주파수 구성은 N = 8192에서 필요 에너지가 1e7–1e11로 비현실적, 다중 주파수(높은 쪽)면 34–165</td>
+</tr>
+<tr>
+<td>정리 6.1</td>
+<td>존재형. 파괴가 일어나는 길이 N ≳ 2π/g는 Gemma 약 5.8만, Llama 3 약 256만 토큰</td>
+</tr>
+<tr>
+<td>산술</td>
+<td>부록 C의 500,000^{−40/64}가 2.7배 틀림. §6의 2.04바퀴는 근사(실제 2.2–2.35)</td>
+</tr>
+<tr>
+<td>p-RoPE 코드</td>
+<td>p = 0/1 극단과 상대 위치 성질 확인. p = 0.75가 버리는 chunk는 8k에서 0.14–1.30바퀴만 돎</td>
+</tr>
+<tr>
+<td>표 3–5</td>
+<td>대각 head 0.74–0.86(유효각 31–42°), 이전 토큰 head 0.32(71°)</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>방향은 서술과 일치, 크기 Wiki 0.48%, FlanV2 0.011%, 단일 실행, 대용 잡음 안, Wiki 7.6–9.8회 반복(가정)</td>
+</tr>
+</tbody>
+</table>
+<p>재실행: 저장소 루트에서 <code>OMP_NUM_THREADS=1 python3 -I analysis/rope_checks.py &amp;&amp; python3 -I analysis/plot_figs.py</code>(numpy, matplotlib).</p>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (C1–C14)과 논문 내부 불일치 (D1–D8)</h1>
+<p>공식 코드가 없어(부록 D의 jax 코드 조각뿐, <code>02</code> §5) 코드 대조 대신 주장 검증입니다. <strong>이후 문헌은 arXiv 초록까지만 읽었습니다.</strong> 판정 근거가 &quot;우리 계산&quot;이면 <code>03</code>의 절을 적었습니다. 웹 검색은 2회, 나머지는 arXiv API였습니다. 판정 어휘: 확인(식·표 수준), 수정(범위를 좁혀야 함), 약함(증거가 주장보다 작음), 확인 불가.</p>
+<h2>C. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문 주장 (위치)</th>
+<th>이후 문헌 / 우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>RoPE가 유용한 이유가 거리 감쇠라는 통념은 맞지 않는다. 가우스 q, k에서는 감쇠가 없다 (명제 3.2, 그림 2, §3)</td>
+<td><strong>우리</strong>: E[qᵀR^r k] = 0이고 E[(qᵀR^r k)²] = d가 모든 r에서 정확함(<code>03</code> §2). 상수 q, k의 &quot;감쇠&quot;는 위상 흩어짐이며 r = 1000–8192에서 RMS 0.08(무작위 위상 기대 0.088). 단 노름이 낮은 주파수에 몰린 정렬 q, k는 정렬 시 점수가 느리게 줄어듦(주파수 k = 112가 3,082토큰). <code>roformer/</code>의 <code>04</code> C1은 이 논문을 초록으로만 읽고 &quot;수정&quot;으로 판정</td>
+<td><strong>확인(식 수준)</strong>. &quot;감쇠가 없다&quot;가 아니라 &quot;감쇠는 정렬된 q, k의 성질이고 학습된 모델의 주파수 배분에 따라 느리다&quot;로 인용</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>임의의 거리 r에서 점수가 최대인 키가 있다 (명제 3.1)</td>
+<td><strong>우리</strong>: d = 256 무작위 ψ에서 r = 0–4000의 argmax가 모두 정확히 r, 2등과의 차는 ‖ψ‖²의 1.98%(<code>03</code> §3)</td>
+<td><strong>확인</strong>. 인과 마스크에서는 r ≥ 0. 수학적 유일성이 낮은 정밀도에서의 견고성은 아님</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Gemma 7B는 q, k의 노름을 낮은 주파수에 몰아 준다. 값(V)에는 이 분포가 없다 (§4, 그림 3, 4, 13)</td>
+<td><strong>Jin 외 (arXiv:2502.01563, 초록)</strong>: 거대 값이 Q, K의 특정 영역에 모이고 V에는 없으며 RoPE가 원인이라고 보고(ICML 2025). 분포의 방향은 같다. <strong>우리</strong>: 노름은 기여 상한일 뿐이고 실제 점수 기여는 정렬에 달림. 그림 3은 인용문 10개, 모델 하나. 부록 그림 19에서 영역 5개에서도 비슷</td>
+<td><strong>확인(관찰 수준)</strong>, 단 &quot;사용량&quot;과 &quot;노름&quot;을 구별해야 함</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>높은 주파수를 쓰는 head는 위치형이고 NoPE는 한 head에서 이를 만들 수 없다 (§5, 명제 5.2, 정리 5.3)</td>
+<td><strong>우리</strong>: 명제 5.2 반례 2000회 모두 α ≤ 0.5, 정리 5.3 구성의 필요 에너지가 높은 주파수 쪽 34–42, 낮은 쪽 4.0e7(<code>03</code> §4). Gemma 대각 head는 UB의 74–86%(<code>03</code> §7). 같은 달의 EMNLP 2024 Findings(arXiv:2410.08703, 초록)는 차원별 기여로 &quot;Positional Heads&quot;를 찾고 이것이 장거리 정보 상호작용에 쓰인다고 주장합니다. 이 논문의 &quot;위치형 = 높은 주파수&quot;와 같은 방향인지(그쪽의 &quot;higher dimension&quot;이 어느 주파수 쪽인지)는 초록만으로 판단할 수 없습니다</td>
+<td><strong>확인(식), 관찰은 소수 head</strong>. 분석한 head는 사실상 3–4개(1층 head 5와 8, 27층 head 8, Llama 마지막 층 head 1개)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>낮은 주파수 대역은 의미 정보를 나르는 &quot;의미 채널&quot;이다 (§4, §6, 부록 E.1)</td>
+<td><strong>논문 자체</strong>: 근거 사례(apostrophe head)의 낮은 주파수 채널은 비 BOS 토큰에서 거의 상수 벡터(q ≈ [−4.1, 11.3], k ≈ [11.2, −3.5])이고 BOS에서 다른 상수 벡터이므로, 기능은 &quot;BOS 대 나머지&quot;의 구별입니다. <strong>Massive Spikes (arXiv:2606.02288, 초록)</strong>: 스파이크 토큰이 상수 벡터이고 RoPE에 맞서 낮은 주파수 대역(&quot;회전 안정 구역&quot;)에 보존된다고 주장. <strong>Jin 외(2502.01563)</strong>: Q, K의 거대 값이 맥락 지식 이해에 중요. <strong>우리</strong>: 이 채널의 기여가 문맥 8192의 1.38배(약 11,270토큰)에서 부호가 바뀜(<code>03</code> §5)</td>
+<td><strong>약함</strong>. &quot;의미 정보&quot;가 아니라 &quot;상수 bias 또는 BOS(sink) 구별&quot;일 수 있다. <code>attention_sink_emerges/</code>의 key bias 해석과 같은 현상이라는 가설은 추측이고 이 논문은 검증하지 않음</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>p-RoPE(낮은 25% 주파수 제거)는 RoPE의 성능을 유지하고 오히려 개선한다 (§6.1, 표 2)</td>
+<td><strong>우리</strong>: Wiki −0.48%(−4.8 밀리nat), FlanV2 −0.011%(−0.1). 대용 잡음 σ ≈ 1.7–1.9 밀리nat이고 z = 1.78, 0.04(<code>03</code> §8). 단일 실행, 문맥 8k, 8k에서 버려지는 chunk는 0.14–1.30바퀴만 돎(<code>03</code> §6). <strong>AdaRoPE (arXiv:2607.19363, ICML 2026, 초록)</strong>: partial RoPE와 NoPE baseline을 모두 이긴다. <strong>LeRoPE (arXiv:2607.10134, 초록)</strong>: 주파수 학습이 RoPE와 partial RoPE를 모든 규모(52M–2.5B)에서 이김. <strong>Partial RoPE 수렴 연구 (arXiv:2603.11611, EMNLP 2026, 초록)</strong>: 차원의 약 10%만 회전해도 수렴이 full RoPE와 같음. <strong>Gemma 4(vLLM 구현 문서)</strong>: p-RoPE(&quot;proportional RoPE&quot;) 구현이 존재</td>
+<td><strong>방향 지지(간접), 효과 크기는 미확정</strong>. &quot;RoPE보다 낫다&quot;로 인용하지 말고 &quot;일부 주파수를 버려도 같은 수준&quot;으로 인용. 이후 연구는 p-RoPE 자체가 아니라 partial·학습 주파수를 비교 대상으로 삼음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>θ를 500,000으로 키우면 낮은 주파수가 더 느려져 의미 채널이 길게 유지된다. Llama 3.1도 같은 양상이다 (§6, 부록 C, 그림 10, 11)</td>
+<td><strong>우리</strong>: g_min 대비 파괴 길이 2π/g가 θ = 1e4에서 약 5.4–5.8만, θ = 5e5에서 약 256만 토큰으로, 128k 문맥 안에서 파괴가 일어나지 않음(<code>03</code> §5). 부록 C의 500,000^{−40/64} ≈ 0.0001은 2.7배 틀림(2.74e-4). <strong>Xu 외, &quot;Base of RoPE Bounds Context Length&quot;(논문이 인용, NeurIPS 2024)</strong>: base와 문맥 길이의 관계를 논함(본문은 읽지 않음)</td>
+<td><strong>확인(산술), 인과는 약함</strong>. 방향은 맞지만 Llama 3의 이득이 이 메커니즘 때문인지는 시험하지 않음</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>NoPE와 RoPE는 상보적이다: NoPE는 위치형 head를 못 만들고 RoPE는 의미 채널을 견고하게 못 만든다 (§2.2, 표 1)</td>
+<td><strong>Local mixing 논문 (arXiv:2609.38109, 초록)</strong>: SWA와 gated linear 층이 전역 NoPE attention에 recency bias를 넣어 위치를 암묵적으로 인코딩. <strong>Shifting Mechanisms (arXiv:2609.38530, 초록)</strong>: 22개 공개 모델에서 RoPE는 위치형 검색, RoPE/NoPE 혼합은 의미형 검색으로 이동. <strong>Rope to Nope (arXiv:2501.18795, 초록)</strong>: 전역·국소 혼합 구조 제안</td>
+<td><strong>확인(방향)</strong>. 명제 5.2는 head 하나를 고립시킨 결과이고 여러 head·층이 쌓이면 위치 정보가 생김(논문도 인정, 부록 A.2). 혼합 구조의 근거로 인용 가능하나 일반화는 금지</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Gemma 7B가 정리 5.3의 구성과 &quot;strikingly similar&quot;한 것을 학습한다 (§5, 부록 E.1)</td>
+<td><strong>우리</strong>: 대각 head의 로짓/UB 평균 0.74(1층 head 5), 0.86(27층 head 8), 이전 토큰 head 0.32(<code>03</code> §7). 입력 하나, 토큰 7개. UB가 한 줄이라 이전 토큰 행에 맞는 UB인지 불명(D4)</td>
+<td><strong>약함(대각), 약함(이전 토큰)</strong>. &quot;닮았다&quot;는 대각 head에서 합리적, 이전 토큰 head에서는 상한의 3분의 1</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>낮은 주파수 의미 채널은 문맥이 길면 견고하지 않다 (정리 6.1)</td>
+<td><strong>우리</strong>: d = 2에서 N ≳ 2π/g일 때 성립하는 존재형. 부록 E.1 채널은 약 11,270토큰에서 BOS 기여가 음수(<code>03</code> §5)</td>
+<td><strong>확인(존재형)</strong>. 학습된 모델이 실제 입력에서 문맥 초과 시 얼마나 자주 틀리는지는 논문이 보이지 않음</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>높은 주파수를 쓰는 대각 head는 구성의 &quot;견고함&quot;을 갖는다 (§5, 정리 5.3)</td>
+<td><strong>우리</strong>: 단일 주파수(논문의 d = 2 증명)는 N = 8192에서 α ≥ 0.99에 필요한 ‖ψ‖²가 1e7–1e11(g = 1은 정수 공명 710 − 2π·113 = 6.0e-5 때문). 높은 주파수 8–32개에 배분하면 34–42(<code>03</code> §4)</td>
+<td><strong>수정</strong>: 존재 증명은 맞지만 견고함은 여러 주파수에 걸친 배분에서 생김. d = 2 증명만으로 &quot;견고함&quot;을 인용하지 말 것</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>Ruoss 외의 무작위 위치가 낮은 주파수 사용을 유도해서 도움이 된다 (부록 B.3)</td>
+<td>논문이 &quot;검증은 어렵고 범위 밖&quot;이라고 적음</td>
+<td><strong>확인 불가</strong>(추측)</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>위치형 head는 자기회귀 생성 최적화에 중요하다 (§5)</td>
+<td>논문이 대각 head에 대해 &quot;왜 학습하는지는 범위 밖, 아마 학습 'bug'&quot;라고 적음. 근거 실험 없음</td>
+<td><strong>확인 불가</strong></td>
+</tr>
+<tr>
+<td>C14</td>
+<td>p-RoPE는 긴 문맥 일반화를 도울 것이다 (§6.1, 결론)</td>
+<td>논문이 &quot;자원 부족으로 8k만 시험, 기대한다&quot;로 적음. 이후 문헌의 직접 시험은 초록에서 확인하지 못함</td>
+<td><strong>확인 불가</strong>(예측). 8k 결과를 긴 문맥 일반화 증거로 인용하지 말 것</td>
+</tr>
+</tbody>
+</table>
+<h2>D. 논문 내부 불일치와 불명확한 점</h2>
+<p>공식 코드가 없어 코드 대조 대신 논문 안에서 어긋나는 곳을 모았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>위치</th>
+<th>내용</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>§3 본문과 명제 3.1</td>
+<td>서술은 &quot;임의의 키에 대해 쿼리를 찾는다&quot;, 진술과 증명은 &quot;임의의 쿼리에 대해 키를 찾는다&quot;</td>
+<td>증명이 맞는 쪽. 인용 시 진술 쪽을 따름</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>부록 A 첫 문단, 정리 번호</td>
+<td>절 참조 오류(&quot;A.2는 A.2의 증명&quot;), 정리 5.3이 부록에서 명제 5.3</td>
+<td>인용 번호가 판본·위치마다 다름</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>§6.1, 표 2</td>
+<td><code>RoPE partial</code>을 &quot;회전 없는 부분이 있는 것&quot;으로만 설명하고 어떤 주파수 배치인지 정의하지 않음. GPT-NeoX식 재배치면 가장 낮은 주파수를 남김(<code>03</code> §6)</td>
+<td>p-RoPE 대 partial 비교(4.4414 대 4.4537)가 무엇을 뜻하는지 baseline 정의에 달림</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>부록 E.1 표 3–5</td>
+<td>UB가 한 줄. 이전 토큰 행에 쓸 UB(‖q_i‖‖k_{i−1}‖)와 대각 행 UB(‖q_i‖‖k_i‖)가 다를 텐데 하나만 인쇄</td>
+<td>이전 토큰 로짓/UB(평균 0.32)의 해석이 불확실</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>표 3–5, §4</td>
+<td>&quot;Layer 1&quot;을 첫 층으로, &quot;Layer 27&quot;을 마지막 층(28층 모델)으로 씀. 0-기반과 1-기반이 섞임</td>
+<td>어느 층의 head인지 재현 시 혼동</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>부록 C</td>
+<td>500,000^{−40/64} ≈ 0.0001이 실제 2.74e-4(2.7배 차)</td>
+<td>그림 10의 &quot;고노름 대역 시작&quot; 위치 설명이 부정확. 방향(Gemma의 6.3e-4와 같은 자릿수)은 유지</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>그림 2</td>
+<td>d, 정규화, 길이가 명시되지 않음(그림 2b 곡선의 진폭 ±0.5도 정규화 의존)</td>
+<td>값 재현 불가, 모양만 재현(<code>03</code> §2)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>표 2</td>
+<td>시드·구간 없음. v1(4행)에서 v3(7행)로 baseline 3개 추가, 기존 4행 값은 동일</td>
+<td>추가 baseline도 같은 학습 파이프라인인지 불명(같은 값이 재사용된 것으로 보이나 확인 못 함)</td>
+</tr>
+</tbody>
+</table>
+<h2>읽은 범위</h2>
+<ul>
+<li>이후 문헌은 모두 arXiv 초록(및 abs 페이지의 comment 필드)까지입니다: 2603.11611, 2607.10134, 2607.19363, 2501.18795, 2609.38530, 2609.38109, 2502.01563, 2606.02288, 2410.08703.</li>
+<li>Gemma 4 p-RoPE는 vLLM <code>gemma4_rope</code> 문서의 설명과 검색 결과에 보인 vLLM 이슈 요약까지입니다. 모델 카드는 보지 못했습니다.</li>
+<li>학회 표기는 arXiv comment 필드에서 읽었고 공식 목록은 이 논문(ICLR 2025)만 확인했습니다.</li>
+</ul>
+</section></body></html>
