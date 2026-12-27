@@ -20,7 +20,7 @@ DeltaNet(Yang 2024, NeurIPS: WY 표현, 시퀀스 병렬화)     │
  (2510.26692)       DeltaProduct(2502.10297)                    Gated DeltaNet-2(196, 2605.22791)
                        │
    채택: Qwen3-Next, Qwen3.5, Olmo-Hybrid(HF transformers에 모델 파일이 있음, §3)
-   이론: 201 hybrid_expressiveness(2602.01763, 선형 attention 층을 아무리 쌓아도 full attention을 대신 못 함)
+   이론: 201 hybrid_expressiveness(`../hybrid_expressiveness/`, 2602.01763, 선형 attention 층을 아무리 쌓아도 full attention을 대신 못 함)
 ```
 
 이 논문의 자리는 **"Mamba2의 스칼라 감쇠와 DeltaNet의 델타 규칙을 곱 꼴로 합치고 WY 청크 알고리즘에 얹은 것"**입니다. 델타 규칙, WY 표현, 스칼라 감쇠는 모두 앞선 연구의 것이고(§2) 이 논문의 기여는 합성(식 10), 감쇠를 얹은 청크 유도(3.3절, 부록 A), 상보성을 보이는 S-NIAH 사례 연구, H1·H2 하이브리드 구성입니다.
@@ -50,7 +50,7 @@ DeltaNet(Yang 2024, NeurIPS: WY 표현, 시퀀스 병렬화)     │
 | **RWKV-7**(2503.14456, 초록) | 델타 규칙의 일반화: 벡터 값 게이트, in-context 학습률, **완화된 값 대체 규칙**. 이 논문이 5절에서 동시 연구로 언급(S_t = S_{t−1}(diag(d) − a bᵀ) + v kᵀ, 더 완화된 대각 + 저랭크 전이라고 서술). 상태 추적, 모든 정규 언어 인식 | 같은 시기에 독립으로 나온 일반화. 식 (10)의 전이 α(I − βkkᵀ)는 이 DPLR 꼴에서 d = α·1, a = αβk, b = k로 놓은 경우와 같다(우리 대수) |
 | **Grazzi 외**(2411.12537, ICLR 2025) | 대각이 아닌 선형 RNN(DeltaNet 포함)도 고유값 범위가 양수로 제한되면 상태 추적(패리티 등)이 안 되고 **음의 고유값**을 허용하면 풀린다는 이론과 실험(초록 앞부분만 확인) | 이 논문 각주 2가 인용. `03` §4에서 고유값 α(1 − β)가 β > 1이면 음이 되고 ‖A‖ ≤ α는 유지됨을 확인 |
 | **DeltaProduct**(2502.10297, NeurIPS 2025) | DeltaNet의 한 스텝을 온라인 경사 하강 한 스텝으로 해석하고 토큰당 n_h스텝, 곧 Householder 곱을 취해 대각 + 랭크 n_h 전이. 상태 추적과 길이 외삽 개선 | 이 논문 5절이 "적용할 수 있다"고만 한 방향을 실험함 |
-| **201 hybrid_expressiveness**(2602.01763, 같은 묶음, 아직 폴더 없음) | 선형 attention을 순환식으로 쓸 수 있는 모든 변형(Mamba, DeltaNet 포함)에 대해, 순차 함수 합성 과제를 (L+1)층 full attention은 풀지만 L−1층 full attention과 2^{3L²}개의 선형 attention 층을 섞은 하이브리드는 풀지 못한다는 분리(초록) | 이 논문의 "하이브리드 H1, H2가 더 좋다"에 대한 이론적 상한. 층 수가 아닌 full attention 층 수가 표현력을 정함 |
+| **201 hybrid_expressiveness**(`../hybrid_expressiveness/`, 2602.01763, 같은 묶음, 본문 분석 있음) | 선형 attention을 순환식으로 쓸 수 있는 모든 변형(Mamba, DeltaNet 포함)에 대해, 순차 함수 합성 과제를 (L+1)층 full attention은 풀지만 L−1층 full attention과 2^{3L²}개의 선형 attention 층을 섞은 하이브리드는 풀지 못한다는 분리(초록) | 이 논문의 "하이브리드 H1, H2가 더 좋다"에 대한 이론적 상한. 층 수가 아닌 full attention 층 수가 표현력을 정함 |
 | **Titans**(2501.00663, 초록) | 장기 기억 모듈을 테스트 시점에 학습, attention과 결합 | 이 논문 3.1절과 5절이 test-time SGD에 weight decay를 넣는 동시 연구로 언급 |
 
 ### 3.2 채택(HF transformers `modeling_*.py` 정적 확인, 2026-12-27)

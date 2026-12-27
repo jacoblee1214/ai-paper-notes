@@ -1,6 +1,6 @@
 # Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention (arXiv:2605.22791) 분석 노트
 
-Hatamizadeh, Choi, Kautz(NVIDIA, NeurIPS 2026 포스터)를 검증 모드로 분석한 노트입니다. 공식 코드(NVlabs/GatedDeltaNet-2, NVIDIA Source Code License-NC)는 정적으로만 읽었고 이 폴더에는 넣지 않았습니다. 논문의 식과 표 2-6, 부록 표를 다시 계산했습니다. 작은 무작위 텐서(차원 <= 128, 길이 <= 512, float64, CPU, 시드 고정)의 결정적 검산만 했고 **모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드, 설치는 하지 않았습니다.** 논문 라이선스가 CC BY-SA 4.0이라 논문 그림은 넣지 않았고 그림은 모두 직접 그린 것입니다. 원문 PDF는 넣지 않았습니다. 원문은 arxiv.org/abs/2605.22791 에서 받을 수 있습니다.
+Hatamizadeh, Choi, Kautz(NVIDIA, NeurIPS 2026 포스터)를 검증 모드로 분석한 노트입니다. 공식 코드(NVlabs/GatedDeltaNet-2, NVIDIA Source Code License-NC)는 정적으로만 읽었고 이 폴더에는 넣지 않았습니다. 논문의 식과 표 2-6, 부록 표를 다시 계산했습니다. 작은 무작위 텐서(차원 <= 128, 길이 <= 512, float64, CPU, 시드 고정)의 결정적 검산만 했고 **모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드, 설치는 하지 않았습니다.** 논문 라이선스가 CC BY-SA 4.0이라 도식과 차트인 논문 그림 1, 2(`paper_fig*`)를 출처와 라이선스를 적어 넣었고, 나머지 그림은 직접 그린 것입니다. 원문 PDF는 넣지 않았습니다. 원문은 arxiv.org/abs/2605.22791 에서 받을 수 있습니다.
 
 ## 검증 결과 (요약)
 
@@ -18,7 +18,7 @@ Hatamizadeh, Choi, Kautz(NVIDIA, NeurIPS 2026 포스터)를 검증 모드로 분
 | `analysis/04_code_verification.md` | 코드 대조 D1-D13, 주장 검증 C1-C17 |
 | `analysis/gdn2_checks.py`, `gdn2_checks_results.json` | 검산 스크립트와 결과 |
 | `analysis/plot_figs.py` | 그래프 |
-| `report/figures/` | 그림 |
+| `report/figures/` | 논문 그림 1, 2(CC BY-SA 4.0)와 직접 그린 그림 |
 
 ## 재실행
 
@@ -31,4 +31,4 @@ python3 -I analysis/gdn2_checks.py && python3 -I analysis/plot_figs.py
 
 ## 출처와 라이선스
 
-논문은 CC BY-SA 4.0입니다. 이 폴더의 분석과 스크립트는 논문의 식과 표 수치를 다시 계산한 것이고 NVIDIA 코드를 포함하지 않습니다.
+논문은 CC BY-SA 4.0입니다. `report/figures/paper_fig1.png`, `paper_fig2.png`는 논문 그림 1, 2(도식과 차트)를 원문 PDF(arXiv v2)에서 잘라 온 것으로 같은 조건(CC BY-SA 4.0)으로 공유됩니다. 이 폴더의 분석과 스크립트는 논문의 식과 표 수치를 다시 계산한 것이고 NVIDIA 코드를 포함하지 않습니다.

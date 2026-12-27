@@ -66,7 +66,7 @@ README 인용 카드만 읽었습니다(없는 폴더는 쓰지 않았습니다)
 
 | 항목 | 값 | 확인일 |
 |---|---|---|
-| 논문 | arXiv:2605.22791 v2, 36쪽, CC BY-SA 4.0 | 2026-12-27 |
+| 논문 | arXiv:2605.22791 v2, 36쪽, CC BY-SA 4.0 (그림 1, 2는 출처를 적어 게시) | 2026-12-27 |
 | 공식 코드 | `github.com/NVlabs/GatedDeltaNet-2`, 커밋 `de8476d`, 별 389, 마지막 push 2026-10-11, 크기 899 KB | 2026-12-27 |
 | 코드 라이선스 | `LICENSE` = NVIDIA Source Code License-NC(비상업적 연구·평가 용도, 재배포 시 전문 동봉, NVIDIA와 계열사는 상업 이용 가능). GitHub API는 `NOASSERTION`. 소스 파일 머리말은 "All rights reserved … strictly prohibited"라 LICENSE와 표현이 다름 | 2026-12-27 |
 | 코드 구성 | `lit_gpt/gdn2.py`(층, 17.6 KB), `gdn2_ops/chunk_gdn2.py`(청크 Triton 커널, 89.6 KB), `fused_recurrent_gdn2.py`(디코딩 커널, 23 KB), `model.py`, `config.py`(설정 2개), `pretrain.py`, `scripts/*.sh`(slurm 예시 1개), `paper/GDN2_paper.pdf`, `assets/gdn2_figure.png` | 2026-12-27 |

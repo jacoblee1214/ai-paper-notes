@@ -16,7 +16,7 @@
 | 추론 진단 서술 | §4.3의 NSA-R 설명에 "(2) 하드웨어 정렬 설계가 추론 깊이를 유지한다" 문장이 있음 | 이 문장이 삭제됨 (첫 번째 이유만 남음) |
 | 사전학습 토큰 수 | 서론 260B, §4.1 270B | 서론 260B, §3.1 270B (**그대로 불일치**) |
 | 소속·저자 | 소속 번호가 DeepSeek 1, PKU 2 | PKU가 1, DeepSeek가 2이고 교신 저자 표시가 있음. 같은 저자가 Anthology 페이지에는 "Yuxing Wei", PDF 표지에는 "Y. X. Wei"로 적힘 |
-| 라이선스 | arXiv 비독점 배포 라이선스(`arxiv.org/licenses/nonexclusive-distrib/1.0`) | Anthology 사이트 전체에 CC BY 4.0 표시, PDF에 ©2025 ACL |
+| 라이선스 | arXiv 비독점 배포 라이선스(`arxiv.org/licenses/nonexclusive-distrib/1.0`) | Anthology 사이트가 CC BY 4.0 표시, PDF에 ©2025 ACL만 있고 회사 고지 없음. 그림은 이 판에서 잘라 게시(README) |
 
 - 판단: 학회 판은 "significant speedup"과 "하드웨어 정렬이 추론 깊이를 유지한다"는 서술을 줄이고 손실 차이를 "marginally"로 낮췄습니다. 수치는 바뀌지 않았으므로 **인용할 때는 arXiv v2의 수치와 Anthology의 쪽수를 함께 쓸 수 있으나, 서술 인용은 Anthology 문장을 따르는 편이 안전합니다.**
 - 확인 범위: 두 판의 표 1–4와 §3.1(Anthology)·§4.1(arXiv)의 수치가 같은 것은 본문 텍스트 대조입니다. 그림 속 숫자는 arXiv v2 그림의 벡터 값만 읽었습니다(`03` §9).

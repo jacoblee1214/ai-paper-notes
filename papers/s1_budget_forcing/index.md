@@ -11,9 +11,17 @@ summary: "1,000문항 SFT와 budget forcing(끝 구분자 억제 + Wait)으로 �
 
 # s1(Simple test-time scaling)을 다시 검증했습니다
 
-*s1: Simple test-time scaling*(Muennighoff 외, Stanford·UW·AI2, EMNLP 2025)은 1,000문항 SFT(s1K)와 **budget forcing**(사고 토큰 상한으로 끊거나, 생각 끝 구분자를 억제하고 "Wait"를 덧붙여 더 생각하게 함)으로 Qwen2.5-32B-Instruct를 o1-preview급으로 만들고, 사고를 늘리면 AIME24가 50%에서 57%로 오른다고 보고합니다. 이 글은 저자가 공개한 **문항별 평가 결과**(75개 AIME24 실행, 표 2의 MATH500·GPQA 파일)와 논문 표를 다시 계산한 기록입니다. **모델 추론, 학습, API 호출, 가중치 다운로드는 하지 않았습니다.** 논문 그림은 라이선스상 쓰지 않고 직접 그렸습니다.
+*s1: Simple test-time scaling*(Muennighoff 외, Stanford·UW·AI2, EMNLP 2025)은 1,000문항 SFT(s1K)와 **budget forcing**(사고 토큰 상한으로 끊거나, 생각 끝 구분자를 억제하고 "Wait"를 덧붙여 더 생각하게 함)으로 Qwen2.5-32B-Instruct를 o1-preview급으로 만들고, 사고를 늘리면 AIME24가 50%에서 57%로 오른다고 보고합니다. 이 글은 저자가 공개한 **문항별 평가 결과**(75개 AIME24 실행, 표 2의 MATH500·GPQA 파일)와 논문 표를 다시 계산한 기록입니다. **모델 추론, 학습, API 호출, 가중치 다운로드는 하지 않았습니다.** 논문 그림 1, 4, 6은 ACL Anthology 판(CC BY 4.0)에서 가져와 출처를 적었고, 나머지 그림은 직접 그렸습니다.
 
 ## 곡선의 기울기는 일찍 끊는 쪽이 만듭니다
+
+![세 벤치마크의 테스트 시 확장](images/paper_fig1.png)
+
+*출처: ACL Anthology 2025.emnlp-main.1025 그림 1, CC BY 4.0.*
+
+![순차 확장과 병렬 다수결](images/paper_fig4.png)
+
+*출처: ACL Anthology 2025.emnlp-main.1025 그림 4, CC BY 4.0. (a) AIME24의 상한 강제와 Wait, (b) GPQA의 순차 확장 대 다수결.*
 
 ![AIME24 곡선과 Wait 횟수별 변화](images/own_curves.png)
 
@@ -40,6 +48,10 @@ summary: "1,000문항 SFT와 budget forcing(끝 구분자 억제 + Wait)으로 �
 논문의 95% 구간은 공개 문항별 파일로 거의 재현됩니다. 그러나 AIME24 1K-random은 4문항이 나빠지고 개선이 0인 경우라 정확 McNemar p는 0.125인데 백분위 부트스트랩 구간은 0을 뺍니다. 12개 비교의 Holm 보정 뒤에는 유의한 것이 없고(최소 0.19), 초록의 "단독 기준은 AIME24에서 약 −30%"는 표와 맞지 않습니다(절대 평균 −17.8%p, 상대 평균 −35.5%). 59K 전체는 MATH500에서 s1K와 구분되지 않지만(−0.2, [−2.6, 2.2]) AIME24 구간은 [−13.3, +20.0]이라 이 벤치마크로는 어느 쪽도 배제하지 못합니다.
 
 ## 거부 표집, 제어 지표, 순차 대 병렬
+
+![거부 표집 (논문)](images/paper_fig6.png)
+
+*출처: ACL Anthology 2025.emnlp-main.1025 그림 6, CC BY 4.0.*
 
 ![거부 표집](images/own_rejection.png)
 

@@ -50,8 +50,8 @@
 
 | 자료 | 라이선스 | 규모·시점 | 비고 |
 |---|---|---|---|
-| 논문 arXiv:2502.11089 | **arXiv 비독점 배포 라이선스**(abs 페이지 확인, 2026-12-27) | v1 2025-02-16, v2 2025-02-27, 25쪽 | CC BY가 아니므로 그림 게시 불가(README) |
-| ACL Anthology `2025.acl-long.1126` | Anthology 사이트가 2016년 이후 자료에 CC BY 4.0 표시. PDF에 "©2025 Association for Computational Linguistics" | 20쪽, 23078–23097 | 그림 게시 판단은 README(출판사 저작권 고지가 PDF에 있음) |
+| 논문 arXiv:2502.11089 | **arXiv 비독점 배포 라이선스**(abs 페이지 확인, 2026-12-27) | v1 2025-02-16, v2 2025-02-27, 25쪽 | 그림은 이 판에서 쓰지 않음(README) |
+| ACL Anthology `2025.acl-long.1126` | Anthology 사이트가 2016년 이후 자료에 CC BY 4.0 표시. PDF에 "©2025 Association for Computational Linguistics" | 20쪽, 23078–23097 | 그림은 이 판에서 잘라 출처와 CC BY 4.0을 적어 게시(README, 2026-12-27 저장소 규칙) |
 | ACL 2025 공식 수상 페이지 | | Best Paper 4편 중 하나 | `2025.aclweb.org/program/awards/` |
 | 공식 코드 | **없음** | `gh api repos/deepseek-ai/NSA` 404 | 논문 본문에 코드 주소 없음 |
 | fla-org/native-sparse-attention (제3자, 공식 아님) | MIT | 별 1,036, 마지막 push 2026-02-05, 저장소 99 KB, 최종 커밋 `bd67af5`(2025-03-19) | Triton 커널과 PyTorch 참조 구현. `04`가 정적으로 읽음. `repo/fla_nsa/`(gitignore) |

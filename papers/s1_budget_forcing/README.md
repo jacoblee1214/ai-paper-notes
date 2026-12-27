@@ -11,7 +11,7 @@
 | `analysis/04_code_verification.md` | 논문 대 공식 코드 D1-D12, 주장 검증 C1-C14 |
 | `analysis/fetch_results.py`, `fetch_perq.py`, `ablation_perq.json` | 공개 결과 파일 받기, 표 2의 MATH500·GPQA 문항별 0/1 요약 |
 | `analysis/recompute.py`, `recompute_results.json` | 재계산과 검정 |
-| `analysis/plot_figures.py`, `report/figures/` | 그래프(자체 다섯 장) |
+| `analysis/plot_figures.py`, `report/figures/` | 논문 그림 1, 4, 6(Anthology 판 CC BY 4.0)과 자체 그래프 다섯 장 |
 
 ## 재실행
 
@@ -26,4 +26,4 @@ python3 -I analysis/plot_figures.py                         # matplotlib
 
 ## 출처와 라이선스
 
-논문은 arXiv 라이선스상 그림 재게시가 허용되지 않아 논문 그림은 넣지 않았고, 원문 PDF와 공식 코드도 넣지 않았습니다. 평가 결과 데이터셋(simplescaling/results)은 Apache-2.0이며 이 폴더에는 원본 파일을 넣지 않고 내려받는 스크립트만 넣었습니다.
+논문 arXiv 판은 비독점 라이선스이고 ACL Anthology 판(2025.emnlp-main.1025)은 CC BY 4.0입니다. `report/figures/paper_fig*.png`는 Anthology 판의 그림 1, 4, 6(차트)을 잘라 온 것이며 CC BY 4.0입니다(저자 표시: Muennighoff 외). 원문 PDF와 공식 코드는 넣지 않았습니다. 평가 결과 데이터셋(simplescaling/results)은 Apache-2.0이며 이 폴더에는 원본 파일을 넣지 않고 내려받는 스크립트만 넣었습니다.

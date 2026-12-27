@@ -1,6 +1,6 @@
 # Jamba: A Hybrid Transformer-Mamba Language Model (arXiv:2403.19887) 분석 노트
 
-Lieber 외 AI21 Labs(ICLR 2025 포스터)를 검증 모드로 분석한 노트입니다. 공식 학습 코드가 없어, 공개 모델의 `config.json`(1.3 KB), HF `transformers`의 구현(정적 읽기, 공식 아님), 논문의 표와 그림에서 읽은 값으로 **설정값 산술과 표 재계산**을 했습니다. **모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드, 설치는 하지 않았습니다.** 논문은 CC BY-SA 4.0이라 논문 그림은 넣지 않았고(그림 게시 불가) 그림은 모두 직접 그린 것입니다. 원문 PDF는 넣지 않았습니다. 원문은 arxiv.org/abs/2403.19887 에서 받을 수 있습니다.
+Lieber 외 AI21 Labs(ICLR 2025 포스터)를 검증 모드로 분석한 노트입니다. 공식 학습 코드가 없어, 공개 모델의 `config.json`(1.3 KB), HF `transformers`의 구현(정적 읽기, 공식 아님), 논문의 표와 그림에서 읽은 값으로 **설정값 산술과 표 재계산**을 했습니다. **모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드, 설치는 하지 않았습니다.** 논문은 CC BY-SA 4.0이라 도식과 차트인 논문 그림 1–3을 출처와 라이선스를 적어 넣었고(`paper_fig*`), 나머지 그림은 직접 그린 것입니다. 원문 PDF는 넣지 않았습니다. 원문은 arxiv.org/abs/2403.19887 에서 받을 수 있습니다.
 
 ## 검증 결과 (요약)
 
@@ -13,7 +13,7 @@ Lieber 외 AI21 Labs(ICLR 2025 포스터)를 검증 모드로 분석한 노트�
 
 | 경로 | 내용 |
 |---|---|
-| `report/report_public.html` | 통합 리포트 (게시용, 논문 그림 없음) |
+| `report/report_public.html` | 통합 리포트 (게시용) |
 | `analysis/01_paper_analysis.md` | 문제, 방법, 실험 표, 한계, 판본 차이 |
 | `analysis/02_prior_work.md` | 계보, 이후 문헌(초록 수준), 자료 표 |
 | `analysis/03_analysis.md` | 설정값 산술과 표 재계산 |
@@ -21,7 +21,7 @@ Lieber 외 AI21 Labs(ICLR 2025 포스터)를 검증 모드로 분석한 노트�
 | `analysis/jamba_checks.py`, `jamba_checks_results.json` | 검산 스크립트와 결과 |
 | `analysis/inputs.json`, `fig_reads.json`, `read_figures.py` | 입력(설정값, 평가셋 크기), 그림 2-4에서 읽은 값과 읽는 스크립트 |
 | `analysis/plot_figs.py` | 그래프 |
-| `report/figures/` | 직접 그린 그림 |
+| `report/figures/` | 논문 그림 1–3(CC BY-SA 4.0)과 직접 그린 그림 |
 
 ## 재실행
 
@@ -34,4 +34,4 @@ python3 -I analysis/jamba_checks.py && python3 -I analysis/plot_figs.py
 
 ## 출처와 라이선스
 
-논문은 CC BY-SA 4.0입니다. 이 폴더의 분석과 스크립트는 논문의 표 수치와 공개 설정값을 다시 계산한 것이며 논문의 그림과 본문을 옮기지 않았습니다. 인용한 외부 값(Mixtral, Gemma, Llama 2의 표)은 각 논문의 수치입니다.
+논문은 CC BY-SA 4.0입니다. 이 폴더의 분석과 스크립트는 논문의 표 수치와 공개 설정값을 다시 계산한 것이며 논문의 본문을 옮기지 않았습니다. `report/figures/paper_fig1–3.png`는 논문 그림 1–3(도식과 차트)을 원문 PDF(arXiv v2)에서 잘라 온 것으로 CC BY-SA 4.0이며 같은 조건으로 공유됩니다. 인용한 외부 값(Mixtral, Gemma, Llama 2의 표)은 각 논문의 수치입니다.

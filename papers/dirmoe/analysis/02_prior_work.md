@@ -4,7 +4,7 @@
 
 ## 1. 이 저장소에 MoE 원전 분석이 없다는 사실
 
-`ls`로 확인한 결과(2026-12-27) 이 저장소에는 Switch Transformer, GShard, GLaM, Mixtral, DeepSeekMoE, ST-MoE, Expert Choice, ReMoE, Soft-MoE 폴더가 **없습니다**. 따라서 이 문서의 라우터 계보는 DirMoE 본문과 ReMoE 논문에서 읽은 것이고 이 저장소의 근거가 아닙니다. 가장 가까운 비교는 같은 묶음의 `jamba/`(격층 MoE, 16 전문가 top-2, HF 라우터 대조)이고, 이 저장소 안에서 라우터를 정적으로 읽은 유일한 분석입니다. `mixture_of_transformers/`(198)는 전문가 라우팅이 아니라 모달리티별 고정 분리라서 라우터가 없는 쪽의 대조입니다. 이 사실은 리뷰 원고의 MoE 절을 쓸 때 원전(Switch, GShard, Mixtral, DeepSeekMoE) 분석이 먼저 필요하다는 뜻입니다.
+`ls`로 확인한 결과(2026-12-27) 이 저장소에는 Switch Transformer, GShard, GLaM, Mixtral, DeepSeekMoE, ST-MoE, Expert Choice, ReMoE, Soft-MoE 폴더가 **아직 없습니다**. 다만 이 중 Switch Transformers(진행 순서 75번)와 DeepSeekMoE(76번)는 `reading_list.md`의 진행 순서에 있고 워크스테이션 몫으로 남아 있으며(ROADMAP 승인 2026-12-27), Mixtral은 목록의 ★(훑어볼 것, 번호 없음) 항목입니다. GShard, GLaM, ST-MoE, Expert Choice, ReMoE, Soft-MoE는 이 확인 범위에서 목록 확인을 하지 않았습니다. 따라서 이 문서의 라우터 계보는 DirMoE 본문과 ReMoE 논문에서 읽은 것이고 이 저장소의 근거가 아닙니다. 가장 가까운 비교는 같은 묶음의 `jamba/`(격층 MoE, 16 전문가 top-2, HF 라우터 대조)이고, 이 저장소 안에서 라우터를 정적으로 읽은 유일한 분석입니다. `mixture_of_transformers/`(198)는 전문가 라우팅이 아니라 모달리티별 고정 분리라서 라우터가 없는 쪽의 대조입니다. 이 사실은 리뷰 원고의 MoE 절을 쓸 때 원전(Switch, GShard, Mixtral, DeepSeekMoE) 분석이 먼저 필요하다는 뜻입니다.
 
 ## 2. 계보
 

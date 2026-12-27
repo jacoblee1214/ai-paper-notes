@@ -11,7 +11,7 @@ summary: "Hatamizadeh, Choi, Kautz는 델타 규칙 선형 attention의 편집 �
 
 # Gated DeltaNet-2의 지우기·쓰기 분리
 
-*Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention*(Hatamizadeh, Choi, Kautz, NeurIPS 2026)은 델타 규칙 선형 attention의 갱신에서 스칼라 β 하나가 맡던 두 일, 곧 옛 내용을 얼마나 지울지(키 쪽)와 새 값을 얼마나 쓸지(값 쪽)를 채널별 erase 게이트 b_t와 write 게이트 w_t로 나눕니다. 공식 코드는 정적으로만 읽었고(Triton·CUDA가 필요해 실행하지 않았습니다) 논문의 식과 표를 작은 무작위 텐서(차원 ≤ 128, 길이 ≤ 512, float64, CPU)로 다시 계산했습니다. 학습, 모델 추론, 합성 시뮬레이션은 하지 않았습니다. 논문 라이선스가 CC BY-SA 4.0이라 이 글에는 논문 그림을 넣지 않았고 직접 그린 그래프만 있습니다.
+*Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention*(Hatamizadeh, Choi, Kautz, NeurIPS 2026)은 델타 규칙 선형 attention의 갱신에서 스칼라 β 하나가 맡던 두 일, 곧 옛 내용을 얼마나 지울지(키 쪽)와 새 값을 얼마나 쓸지(값 쪽)를 채널별 erase 게이트 b_t와 write 게이트 w_t로 나눕니다. 공식 코드는 정적으로만 읽었고(Triton·CUDA가 필요해 실행하지 않았습니다) 논문의 식과 표를 작은 무작위 텐서(차원 ≤ 128, 길이 ≤ 512, float64, CPU)로 다시 계산했습니다. 학습, 모델 추론, 합성 시뮬레이션은 하지 않았습니다. 논문이 CC BY-SA 4.0이라 도식과 차트인 논문 그림 1, 2는 출처와 라이선스를 적어 넣었고, 나머지 그림은 직접 그린 것입니다.
 
 ## 갱신식
 
@@ -22,6 +22,10 @@ S_t = (I − k_t(b_t⊙k_t)ᵀ) D_t S_{t−1} + k_t(w_t⊙v_t)ᵀ (식 10). b_t 
 식 (9)와 (10)은 같고, 식 (9)는 식 (13)의 유일한 극소입니다(정류점 2e-16). 청크 WY 알고리즘(식 18–25)은 7개 설정(d_k ≠ d_v, 짧은 마지막 청크, 청크 하나, erase 범위 [0, 2] 포함)에서 순환식과 1.4e-15 안에서 같습니다.
 
 다만 논문의 정규화(k̄ = γ^{-1}⊙k)는 유도용이고, 공식 커널은 상대 감쇠 exp(G_r − G_s)를 씁니다. γ^{-1}를 직접 만들면 한 채널의 64토큰 누적 감쇠가 88.7을 넘을 때 float32에서 넘치고(코드 초기화의 최악이 102.4), 상대 감쇠 형식은 같은 입력에서 유한합니다.
+
+![하이브리드와 블록 도식](images/paper_fig1.png)
+
+*출처: Gated DeltaNet-2 (arXiv:2605.22791 v2) 그림 1, CC BY-SA 4.0.*
 
 ![순환식 = 청크식과 float32 점검](images/own_equiv.png)
 
@@ -46,6 +50,10 @@ b가 채널마다 다르면 한 걸음 전이 N = I − k(b⊙k)ᵀ가 대칭이
 - 표 2의 평균 정확도 우위는 재귀형에서 +0.72(Mamba-3 MIMO)–+1.04(Gated DeltaNet)이고, 벤치마크 문항 수(가정치) 기준 항목 표본 오차로 z 1.3–1.9입니다. 시드 반복이 없습니다.
 - 표 3 재귀형의 MK-NIAH-1과 S-NIAH-3 2K는 표본 오차 밖(z 2.3–7.2)이지만, S-NIAH-3 4K는 Gated DeltaNet이 60.6 대 31.8로 훨씬 좋습니다(본문이 말하지 않음). 하이브리드의 간섭 칸 8개는 모두 |z| < 1이고, 같은 모델의 하이브리드는 재귀형보다 S-NIAH-1 4K에서 45점 낮습니다(55.2 대 100.0).
 - 표 5(31.6B)의 KDA 대비 전체 +1.42는 z ≈ 1.5이고 이득이 GSM8K(+4.62)에 모여 있습니다.
+
+![H100 학습 처리량](images/paper_fig2.png)
+
+*출처: Gated DeltaNet-2 (arXiv:2605.22791 v2) 그림 2, CC BY-SA 4.0. 값 표가 없는 차트입니다.*
 
 ![표 3의 표본 오차](images/own_niah.png)
 

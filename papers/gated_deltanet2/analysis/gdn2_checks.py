@@ -373,7 +373,11 @@ GUARD_MARGIN = 1.0 / 32
 
 
 def guard_row(k, b, g):
-    """커널 한 행(한 토큰, 한 head)의 수식. 반환: (b_effective, unsafe, r2, r2_crit)."""
+    """커널 한 행(한 토큰, 한 head)의 수식. 반환: (b_effective, unsafe, r2, r2_crit).
+
+    출처: NVlabs/GatedDeltaNet-2의 chunk_gdn2.py `_gdn2_beta_guard_fwd_kernel`(NVIDIA Source Code License-NC)이 서술하는
+    수식을 읽고 numpy로 직접 다시 쓴 것이다(약 15줄). 코드 자체는 포함하지 않는다.
+    """
     n = float(np.sum(k * k))
     a = float(np.sum(b * k * k))
     nu = float(np.sum(b * b * k * k))

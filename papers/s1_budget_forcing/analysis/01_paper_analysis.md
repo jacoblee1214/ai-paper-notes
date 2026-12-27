@@ -63,4 +63,4 @@
 
 - arXiv: v1(2025-01-31), v2(2025-02, 인용·문장 수정), v3(2025-03-01, §A s1.1 추가와 s1K 정답 개수 문장 추가; 부록 F). 이 분석은 v3입니다. v1, v2 PDF는 받지 않았고 부록 F의 설명만 확인했습니다.
 - ACL Anthology 판(EMNLP 2025, 47쪽, 확인 2026-12-26): 표 1의 s1 행, 표 2의 1K-random·diverse·longest·59K 행, 표 3의 Control/Scaling/Performance 값이 arXiv v3과 같음을 확인했고(나머지 표는 대조하지 않음) 본문은 다시 썼고, 부록 순서가 바뀌어(A s1.1, B 예시, C 결정성, D s1K 세부, E 라이선스, F 학습, G 테스트 시 확장 세부) 표 번호도 달라졌습니다(arXiv 표 4 → Anthology 표 11). 새 내용: "Limitations" 절(위), "s1K 답의 약 절반이 오답이지만 SFT는 정답이 아니라 추론 패턴을 배우는 단계라고 본다"는 문장, 그리고 후속 연구(Yong 외 2025 등) 인용. Anthology 페이지의 초록은 "s1-32B"가 "s1"로 적혀 있습니다. 헤드라인 숫자(50 → 57%, 표 3의 Control/Scaling/Performance)는 그대로입니다.
-- 학회 판은 ©ACL 표기(PDF 1쪽 "©2025 Association for Computational Linguistics")가 있어 그림을 쓰지 않습니다. 인용은 두 판의 번호가 다르므로 판을 밝힙니다.
+- 학회 판은 ©ACL 표기(PDF 1쪽 "©2025 Association for Computational Linguistics")만 있고 CC BY 4.0이라 그림 1, 4, 6을 이 판에서 잘라 출처를 적어 게시합니다(README, 2026-12-27 저장소 규칙). 인용은 두 판의 번호가 다르므로 판을 밝힙니다.

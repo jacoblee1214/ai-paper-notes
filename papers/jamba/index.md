@@ -11,7 +11,7 @@ summary: "Jamba는 Mamba 층과 attention 층을 1:7로 섞고 격층 MoE를 얹
 
 # Jamba의 52B·4GB·3배를 다시 계산했습니다
 
-*Jamba: A Hybrid Transformer-Mamba Language Model*(Lieber 외, AI21 Labs, ICLR 2025)은 Mamba 층과 attention 층을 섞은 하이브리드를 대형으로 처음 공개한 논문입니다. 공식 학습 코드가 없어, 공개 모델의 설정 파일(`config.json`, 1.3 KB)과 논문의 표·그림에서 읽은 값으로 **산술과 표 재계산**만 했습니다. 모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드는 하지 않았습니다. 논문이 CC BY-SA 4.0이라 논문 그림은 넣지 않았고, 아래 그림은 모두 직접 그린 것입니다.
+*Jamba: A Hybrid Transformer-Mamba Language Model*(Lieber 외, AI21 Labs, ICLR 2025)은 Mamba 층과 attention 층을 섞은 하이브리드를 대형으로 처음 공개한 논문입니다. 공식 학습 코드가 없어, 공개 모델의 설정 파일(`config.json`, 1.3 KB)과 논문의 표·그림에서 읽은 값으로 **산술과 표 재계산**만 했습니다. 모델 추론, 학습, 합성 시뮬레이션, 가중치 다운로드는 하지 않았습니다. 논문이 CC BY-SA 4.0이라 도식과 차트인 논문 그림 1–3은 출처와 라이선스를 적어 넣었고, 나머지 그림은 직접 그린 것입니다.
 
 ## 논문이 주장하는 것
 
@@ -23,6 +23,10 @@ summary: "Jamba는 Mamba 층과 attention 층을 1:7로 섞고 격층 MoE를 얹
 
 공개 `config.json`에서 attention 층은 4, 12, 20, 28번(8층마다 5번째)이고 MoE는 홀수 층입니다. 층 종류별로 파라미터를 세면 attention 41,943,040개, Mamba-1 층 105,308,448개, 밀집 MLP 176,160,768개, MoE 층 2,818,637,824개이고 임베딩과 출력층(묶지 않음)을 더한 총합이 **51,570,323,328개로, Hugging Face가 가중치 메타데이터에 적은 총수와 차이 0**입니다. 활성은 12.11B(논문 12B)입니다. 눈여겨볼 점은 총 파라미터의 87.4%가 MoE 전문가이고 attention 층은 0.33%라는 것입니다. 하이브리드의 이득과 MoE의 이득은 분리해서 봐야 합니다.
 
+![Jamba 블록과 층 종류](images/paper_fig1.png)
+
+*출처: Jamba (arXiv:2403.19887 v2) 그림 1, CC BY-SA 4.0. 왼쪽이 Jamba 블록(attention 1층, Mamba 7층, 격층 MoE), 오른쪽이 층 종류입니다.*
+
 KV 캐시는 토큰당 `2 × attention 층 × KV head × head 차원 × 2바이트`입니다. 256K(2^18) 토큰에서 Llama-2 7B 128 GiB, Mistral 32, Mixtral 32, **Jamba 4 GiB로 표 1이 모두 맞습니다.** 단서가 셋 있습니다. "8배"는 KV head가 8개인 모델과의 비교이고 MHA인 Llama-2 7B와는 32배입니다. 표의 Mistral 32GB는 슬라이딩 윈도 4096을 무시한 값입니다(윈도 구현이면 0.5 GiB). 그리고 Mamba 상태(bf16 8.3 MiB)는 표에 포함되지 않았습니다.
 
 ![KV 캐시 재계산](images/own_kv.png)
@@ -33,6 +37,14 @@ KV 캐시는 토큰당 `2 × attention 층 × KV head × head 차원 × 2바이�
 
 - **그림 2**: Llama-2 70B 막대는 16.2K, Mixtral 64.2K, Jamba 140.3K입니다. Jamba는 Mixtral의 2.19배(본문 2배)이지만 **Llama-2 70B의 8.7배로, 본문의 7배와 맞지 않습니다.** 또 가중치(int8)와 bf16 KV만 세면 한계가 Jamba 약 210만, Mixtral 약 30만 토큰이라 그림의 값은 KV가 아닌 다른 메모리가 정하는 것으로 보이고 논문은 이를 설명하지 않습니다. 52B를 bf16으로 두면 103 GB라 int8이어야 80GB에 들어갑니다.
 - **그림 3의 3배**: 그림 3b에서 128K 처리량 비는 **2.49배**입니다(1K 1.04배, 8K 1.08배, 32K 1.40배, 64K 1.89배). 그림 3a의 3배는 Jamba 배치 16(약 1,700 토큰/초)을 Mixtral이 낼 수 있는 가장 큰 배치 8(약 636)과 비교한 **2.67배**이고 같은 배치끼리는 배치 8에서 1.72배입니다. 128K 입력 + 512 출력의 FLOPs와 메모리 읽기로 세면 같은 효율에서의 상한은 약 2.05배입니다. 읽은 2.49배는 Mixtral의 attention이 1.5배 비효율일 때 나옵니다. 또 Mixtral의 학습 문맥은 32K라 128K 비교는 속도만의 비교입니다.
+
+![80GB GPU에 들어가는 문맥 길이](images/paper_fig2.png)
+
+*출처: Jamba (arXiv:2403.19887 v2) 그림 2, CC BY-SA 4.0.*
+
+![처리량 (a: 한 GPU, b: A100 네 장)](images/paper_fig3.png)
+
+*출처: Jamba (arXiv:2403.19887 v2) 그림 3, CC BY-SA 4.0. 값이 적혀 있지 않아 이 글의 수치는 벡터 좌표에서 읽은 것입니다.*
 
 ![처리량](images/own_throughput.png)
 
