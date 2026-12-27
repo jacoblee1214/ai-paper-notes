@@ -1,0 +1,1066 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SOAP 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SOAP: Improving and Stabilizing Shampoo using Adam (arXiv:2409.11321) 분석 리포트</h1>
+<p class="meta">Vyas, Morwani, Zhao, Kwun, Shapira, Brandfonbrener, Janson, Kakade · ICLR 2025 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v2(2025-01-31) · 논문 라이선스 arXiv 비독점 배포(논문 그림 미게시) · 코드 MIT(커밋 a1e5535, 정적 대조만) · 결정적 산술, 그림 벡터 읽기와 재적합(학습·추론·표본 추출·코드 실행·다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>주장 1(지수 1/2 Shampoo = 고유기저의 Adafactor)은 맞습니다.</strong> 정확한 기댓값에서 4e-15, 고윳값이 겹쳐도 성립합니다. 그러나 실험의 Shampoo는 인자별 지수 −1/2.5와 Adam 접목이라 주장 1의 Shampoo가 아닙니다(지수 0.4는 코사인 0.989, 1/4은 0.898).</li>
+<li><strong>효율 이득은 그림 데이터로 재현됩니다.</strong> 2M 배치에서 AdamW 대비 단계 50.0%(360m)·43.5%(660m), 벽시계 48.0%·38.0%. 재적합과 0.005 이내입니다. 그러나 &quot;40%·35% 이상&quot;은 2M 배치에서만이고 256k는 28%·17%, 모든 곡선이 시드 1개, 360m 교차점은 자료 가장자리입니다.</li>
+<li><strong>조정 예산은 SOAP에 불리하지 않습니다</strong>(SOAP 7회, AdamW 25회, Shampoo 37회). 그러나 같은 저장소의 <code>fantastic_optimizers/</code>는 조정된 AdamW 대비 Soap를 1.2–1.3배로 재계산해 논문의 1.7–2.0배(반복)와 크기가 다릅니다.</li>
+<li><strong>메모리·계산량 서술에 보정이 필요합니다.</strong> 기본 SOAP는 AdamW 상태의 3.1배이고 &quot;더 작은&quot; 변형(0.85배)은 공식 코드에 없습니다. §7.3의 m³ + n³ 항은 MLP에서 1.75배 과대입니다. 측정 오버헤드는 FLOP 비에 하나의 상수를 곱해 설명되지 않습니다. &quot;비임베딩 파라미터 수&quot;는 302M·571M이라 &quot;360m·660m&quot;이 아닙니다.</li>
+<li><strong>공식 코드와 논문의 차이:</strong> 첫 호출 갱신 건너뜀, 기저 변경 때 V 재배열(회전 없음), ε·편향 보정 위치, Adafactor·한쪽 변형 옵션 없음.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 실험은 이 맥에서 재현하지 않았습니다.</strong> GPU와 C4 데이터가 필요합니다.</li>
+<li><strong>한 것:</strong> 알고리즘 식 검산, 그림 값 읽기와 재적합, 파라미터·메모리·FLOPs 산술, 공식 코드 정적 대조와 numpy 옮김 비교(CPU 수 초, 메모리 약 20 MB).</li>
+<li><strong>공식 코드는 있습니다.</strong> 실행하지 않고 읽기만 했습니다(<code>04</code>, 실행은</li>
+</ul>
+<h2>우리 그래프 (논문 그림에서 읽은 값으로 직접 다시 그림)</h2>
+<p><img src="figures/own_efficiency.png" alt="효율 이득" /></p>
+<p class="cap">논문 그림 2에서 읽은 값(SOAP 5점, AdamW·Shampoo 최종 손실, 세로선)과 a + bN^(−β) 재적합. 시드 1개, 읽기 오차 약 0.0005.</p>
+<p><img src="figures/own_frequency.png" alt="전처리 주기와 오버헤드" /></p>
+<p class="cap">왼쪽: 논문 그림 1 오른쪽에서 읽은 값(360m, 2M 배치). 오른쪽: 논문 그림 7 왼쪽에서 읽은 값(AdamW 대비 오버헤드 %).</p>
+<p><img src="figures/own_batch.png" alt="배치 크기와 토큰 비용" /></p>
+<p class="cap">논문 그림 4 왼쪽에서 읽은 값. 왼쪽: 손실 2.842까지 추정 단계(점선은 선형 스케일링). 오른쪽: 토큰 비용(256k = 1). AdamW의 512–2048k 점은 추정 방법이 서술되지 않음.</p>
+<p><img src="figures/own_memory.png" alt="메모리" /></p>
+<p class="cap">논문 §7.2 식을 층 모양별로 합산한 메모리 산술(우리 계산).</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: SOAP (arXiv:2409.11321)</h1>
+<p>분석 판: arXiv v2(2025-01-31, ICLR 2025 판). v1(2024-09-17)과의 차이는 확인하지 않았습니다. ICLR 공식 목록의 제목은 &quot;SOAP: Improving and Stabilizing Shampoo using Adam for Language Modeling&quot;이고 arXiv v2 제목에는 &quot;for Language Modeling&quot;이 없습니다. 위치는 쪽이 아니라 <strong>절·그림·식 번호</strong>로 적습니다.</p>
+<h2>문제</h2>
+<p>AlgoPerf에서 Shampoo가 Adam보다 벽시계 28% 빨랐다는 보고(§1)가 있지만 Shampoo는 하이퍼파라미터가 많고(거듭제곱, ε, 이동평균 계수, 전처리 주기, 학습률 접목) 고유분해 계산이 비쌉니다. 목표는 ① Shampoo의 구조를 이해하고 ② 하이퍼파라미터가 Adam보다 하나(전처리 주기 f)만 많은 더 빠르고 안정적인 2차 옵티마이저를 만드는 것입니다.</p>
+<h2>방법</h2>
+<table>
+<thead>
+<tr>
+<th>식·알고리즘</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>알고리즘 1 (이상화된 Shampoo)</td>
+<td>L = E[GGᵀ], R = E[GᵀG](<strong>데이터셋 평균</strong>), Ĥ = L⊗R/Tr(L), 갱신 W ← W − η Ĥ^(−1/2) G = L^(−1/2) G R^(−1/2) · Tr(L)^(1/2)</td>
+</tr>
+<tr>
+<td>알고리즘 2 (이상화된 Adafactor)</td>
+<td>고유기저 Q_L, Q_R에서 G' = Q_Lᵀ G Q_R, A = E[G'⊙G']1, C = 1ᵀE[G'⊙G'], V̂ = A Cᵀ/(1ᵀA), 갱신은 G'/√V̂를 되돌린 것</td>
+</tr>
+<tr>
+<td>주장 1</td>
+<td>알고리즘 1과 2는 같다. 증명은 A_i = λ_i(L의 고윳값), C_j = μ_j (§4.1)</td>
+</tr>
+<tr>
+<td>알고리즘 3 (SOAP)</td>
+<td>G' = Q_LᵀGQ_R, M ← β₁M + (1−β₁)G (원래 공간), M' = Q_LᵀMQ_R, V ← β₂V + (1−β₂)G'⊙G', N' = M'/(√V̂+ε), N = Q_L N' Q_Rᵀ, W ← W − ηN. 그 뒤 L ← β₂L + (1−β₂)GGᵀ, R 동일, f 스텝마다 Q_L, Q_R 갱신</td>
+</tr>
+<tr>
+<td>알고리즘 4</td>
+<td>Q ← QR(PQ) (거듭제곱 반복 1회)</td>
+</tr>
+<tr>
+<td>구현 세부 (§4.1 끝)</td>
+<td>1차원 층은 AdamW, 아주 큰 차원(임베딩·출력층)은 Q = I, 편향 보정·weight decay는 AdamW와 같게, 첫 반복은 eigh로 초기화</td>
+</tr>
+<tr>
+<td>변형 (§7)</td>
+<td>한쪽만 회전(one-sided), Adafactor 사용(factorized), 둘의 조합</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 아이디어는 <strong>고유기저는 천천히 변하지만 그 기저에서의 2차 모멘트는 매 스텝 싸게 갱신할 수 있다</strong>는 것입니다(§4.1). Shampoo는 L, R의 거듭제곱을 f 스텝마다만 갱신하므로 그 사이에는 적응성이 없고(각주 2: 학습률 접목은 층당 스칼라 하나만 적응), SOAP는 V를 매 스텝 갱신합니다.</p>
+<h2>실험 설정 (§5, 부록 A)</h2>
+<ul>
+<li>데이터·모델: C4(T5 토크나이저), OLMo 기반 디코더 210m/360m/660m(폭 1024, 1024, 1408, 깊이 12, 24, 24; MLP 4배, GeLU, RoPE, QK 층정규화, 편향 없음, bf16). 부록 A는 이 크기가 &quot;비임베딩 파라미터 수&quot;라고 적습니다(<code>03</code> §6에서 재계산).</li>
+<li>길이: 단계마다 배치 2,048k ≈ 2M 토큰, 시퀀스 1024, &quot;친칠라 최적&quot;(파라미터의 약 20배 토큰): 360m은 3200단계, 660m은 6400단계. 작은 배치(256k)는 25000단계(§6.3).</li>
+<li>일정: 워밍업(360m 600단계, 660m 1200단계) 후 코사인, 시작·종료는 최대 학습률의 0.1배. β₁ = 0.95, ε = 1e-8, decoupled weight decay 1e-4, z-loss 1e-4. 기본 β₂ = 0.95(작은 배치는 0.99).</li>
+<li>하이퍼파라미터 조정(부록 A.1): 학습률 격자 {0.1, 0.0316, 0.01, ..., 3.16e-4}(7값) 한 줄을 훑고, 360m에서만 최고 3개 학습률 × 추가 하이퍼파라미터를 훑습니다(<code>03</code> §3 표).</li>
+<li>효율 이득 측정(§5): SOAP를 학습 길이 0.5, 0.625, 0.75, 0.875배로 따로 학습시키고(길이마다 학습률 상위 3개 재탐색) 최종 손실에 a + bN^(−β)를 적합해 AdamW·Shampoo의 최종 손실과 만나는 N을 구합니다.</li>
+<li>처리량(§5): H100 한 장, 큰 배치는 gradient accumulation. 분산 구현 비교는 &quot;향후 과제&quot;.</li>
+</ul>
+<h2>주요 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Shampoo(지수 1/2)는 Shampoo 고유기저에서의 Adafactor와 같다</td>
+<td>§4.1 주장 1, 알고리즘 1·2</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>SOAP는 Adam보다 하이퍼파라미터가 하나(f)만 많다</td>
+<td>초록, §1</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>큰 배치(2M)에서 AdamW 대비 반복 40% 이상, 벽시계 35% 이상 감소</td>
+<td>초록, §6.1, 그림 1·2·3</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Shampoo 대비 반복·벽시계 약 20% 감소</td>
+<td>§6.1, 그림 2</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Shampoo보다 f에 둔감하다(f = 1–100 모두 AdamW보다 낫다)</td>
+<td>§6.2, 그림 1 오른쪽, 7 오른쪽</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>임계 배치 크기가 AdamW보다 크다</td>
+<td>§6.3, 그림 4</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>100배 토큰(33.5B)에서도 이득이 유지된다</td>
+<td>§6.4, 그림 5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>메모리: SOAP 2m² + 2n² + 3mn(= Shampoo)이고 factorized + one-sided는 AdamW보다 작다</td>
+<td>§7.2</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>단계당 오버헤드는 m³ + n³ + 2m²n + 2mn²이고 f가 크면 0이 아닌 점근값에 수렴한다</td>
+<td>§7.3, 그림 7 왼쪽</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>고유분해(eigh) 대신 QR 거듭제곱 반복으로도 성능이 같다</td>
+<td>§7.3, 그림 7 오른쪽</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>Adafactor로 바꿔도 손실 증가는 미미하고, 한쪽 회전은 더 크게 악화</td>
+<td>§7.1–7.2, 그림 6</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>효과는 더 큰 규모에서도 유지될 것(가설)</td>
+<td>§9 한계 절</td>
+</tr>
+</tbody>
+</table>
+<p>논문 스스로 인정한 한계(§9): 두 자릿수 작은 규모(360m, 660m), 다른 영역(비전) 미검증, 저정밀 전처리와 분산 구현은 향후 과제, 분산 구현 비교 없음.</p>
+<h2>우리가 보는 한계 (근거는 <code>03</code>, <code>04</code>)</h2>
+<ol>
+<li><strong>모든 곡선이 시드 1개입니다.</strong> 논문 어디에도 시드 수, 오차 막대, 표준편차가 없습니다(PDF 본문에서 &quot;seed&quot; 검색 0건). 격차가 커서(360m 최종 손실 0.119) 결론의 방향은 단단하지만 &quot;40%·35%&quot; 같은 정확한 수치의 신뢰구간은 없습니다.</li>
+<li><strong>조정 예산이 같지 않습니다.</strong> 360m 2M 배치에서 AdamW 25회(학습률 7 + β₁ 9 + β₂ 9), Shampoo 37회, SOAP 7회(학습률만). 660m은 셋 다 7회. 대신 SOAP는 짧은 학습 4길이 × 학습률 3개가 추가로 있고 AdamW에는 대응하는 재탐색이 없습니다(<code>03</code> §3).</li>
+<li><strong>비교한 Shampoo가 주장 1의 Shampoo가 아닙니다.</strong> 실험의 DistributedShampoo는 인자별 지수 −1/2.5, ε = 1e-12, Adam 접목(부록 A)이고, 주장 1은 지수 −1/2, 데이터셋 평균, 접목 없음입니다. 우리의 작은 예(<code>03</code> §1)에서 지수 0.4는 지수 1/2 갱신과 코사인 0.989, 지수 1/4는 0.898입니다.</li>
+<li><strong>효율 이득은 곡선 적합의 해석입니다.</strong> 360m 2M의 교차점은 첫 SOAP 점(0.5)에 걸쳐 있어 사실상 자료의 왼쪽 끝에서 정해집니다(<code>03</code> §2).</li>
+<li><strong>공개 코드에는 논문의 변형(Adafactor, 한쪽)이 없습니다</strong>(<code>04</code> D10). 그림 6과 §7의 메모리·시간 절약은 공개 코드로 재현할 수 없습니다.</li>
+<li><strong>규모와 영역이 작습니다.</strong> 660m 이하 언어 모델 한 데이터셋. 후속 문헌은 이득의 크기가 규모와 조정 방식에 따라 갈린다고 보고합니다(줄어든다는 보고 <code>04</code> C14, 하이퍼파라미터 전이를 맞추면 유지된다는 보고 C15).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: SOAP</h1>
+<h2>계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>SOAP와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>대각 적응</td>
+<td>Adagrad(Duchi 외 2011), Adam(Kingma·Ba 2015), AdamW(Loshchilov·Hutter 2019)</td>
+<td>SOAP는 회전한 좌표에서 AdamW를 그대로 돌립니다. Q = I이면 Adam과 같습니다(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>행렬 전처리</td>
+<td>KFAC(Martens·Grosse 2015), Shampoo(Gupta 외 2018), Anil 외 2020(규모화, 지수 1/2 권고)</td>
+<td>전처리 L, R은 Shampoo와 같은 Kronecker 인자. 갱신 규칙이 다릅니다</td>
+</tr>
+<tr>
+<td>고유기저에서 대각</td>
+<td>E-KFAC(George 외 2018)</td>
+<td>같은 발상. 단 E-KFAC의 대각 전처리는 Adam이 아닙니다(§3). Anil 외 2020 부록 B가 2차원 층에서 SOAP와 사실상 같은 알고리즘을 서술하나 실험은 없고 &quot;개선 없음&quot;이라고 주장(§3)</td>
+</tr>
+<tr>
+<td>저메모리</td>
+<td>Adafactor(Shazeer·Stern 2018; Zhai 외 2022의 모멘텀 판)</td>
+<td>주장 1에서 Shampoo와 동치로 연결</td>
+</tr>
+<tr>
+<td>저랭크 투영</td>
+<td>GaLore(Zhao 외 2024a)</td>
+<td>기울기 SVD로 한쪽 부분공간. SOAP는 L, R의 EMA, 모멘텀을 원래 공간에 두고 회전. 부록 B: 210m에서 GaLore 최적 3.12, Shampoo 3.10</td>
+</tr>
+<tr>
+<td>이론</td>
+<td>Morwani 외 2024(2406.17748)</td>
+<td>지수 1/2 Shampoo가 Adagrad의 최적 Kronecker 근사에 가깝다. 주장 1과 합치면 고유기저가 &quot;최적에 가깝다&quot;는 해석(각주 1)</td>
+</tr>
+<tr>
+<td>구현</td>
+<td>Wang 외 2024(4-bit Shampoo), 거듭제곱 반복 + QR</td>
+<td>알고리즘 4</td>
+</tr>
+<tr>
+<td>후속</td>
+<td><code>04</code>의 후속 문헌 표</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>회전 + 대각 적응</td>
+<td>E-KFAC, Anil 외 2020 부록 B</td>
+</tr>
+<tr>
+<td>지수 1/2, 스칼라 보정 Tr(L)</td>
+<td>Anil 외 2020, Ren·Goldfarb 2021, Morwani 외 2024</td>
+</tr>
+<tr>
+<td>1차원 층은 AdamW</td>
+<td>GaLore</td>
+</tr>
+<tr>
+<td>QR 거듭제곱 반복</td>
+<td>Wang 외 2024</td>
+</tr>
+<tr>
+<td>학습 설정 (β₁ = 0.95, z-loss, 비임베딩 크기 정의)</td>
+<td>Zhao 외 2024c(<code>2407.07972</code>), Wortsman 외 2024</td>
+</tr>
+</tbody>
+</table>
+<h2>이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fantastic_optimizers/</code></td>
+<td>같은 계열을 10종 비교한 논문. <strong>Soap</strong>의 속도 향상을 조정된 AdamW 대비 1.2–1.4배(1.2B에서 약 1.1배)로 재계산했습니다. SOAP 논문의 &quot;반복 40% 감소&quot;(= 1.67–2배)보다 작고, 두 연구의 기준선 조정 방식이 다릅니다(<code>04</code> C13)</td>
+</tr>
+<tr>
+<td><code>muon_scalable/</code></td>
+<td>Muon 쪽 규모화(Moonlight). 그 논문은 SOAP를 참고문헌에 열거만 하고 비교하지 않습니다</td>
+</tr>
+<tr>
+<td><code>muon_heavy_tail/</code></td>
+<td>Muon(직교화) 수렴 이론. SOAP(대각 적응 + 회전)와 대비되는 갈래. 같은 &quot;행렬 구조 활용&quot; 문제의 다른 해법</td>
+</tr>
+<tr>
+<td><code>adam/</code>, <code>adamw/</code></td>
+<td>SOAP의 대각 부분 규칙. 편향 보정, ε 위치, decoupled weight decay의 정의(<code>adamw/</code>: λ = lr·weight_decay)가 <code>04</code> D4, D7의 배경</td>
+</tr>
+</tbody>
+</table>
+<h2>GitHub·자료</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td>github.com/nikhilvyas/SOAP</td>
+<td><code>gh api</code>, 2026-12-27</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>MIT</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>별</td>
+<td>292</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>마지막 push</td>
+<td>2024-12-02</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>분석 커밋</td>
+<td><code>a1e553530fde97d0e6b307d7c82ac6d38b072340</code> (2024-12-02)</td>
+<td><code>git rev-parse</code></td>
+</tr>
+<tr>
+<td>구성</td>
+<td><code>soap.py</code> 431줄(논문 변형인 Adafactor·한쪽 회전 옵션 없음), README는 &quot;preliminary&quot;</td>
+<td>정적 읽기</td>
+</tr>
+<tr>
+<td>논문</td>
+<td>arXiv v2, 라이선스 arXiv 비독점 배포(그림 게시 불가)</td>
+<td>abs 페이지</td>
+</tr>
+<tr>
+<td>학회</td>
+<td>ICLR 2025 포스터, OpenReview <code>IDxZhXrpNf</code></td>
+<td><code>iclr.cc</code> 공식 목록 JSON, 2026-12-27</td>
+</tr>
+<tr>
+<td>JAX 이식</td>
+<td>haydn-jones/SOAP_JAX (README가 &quot;검증하지 않았다&quot;고 명시)</td>
+<td>README</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산: SOAP</h1>
+<p>모든 수치는 <code>soap_checks.py</code>(식·알고리즘·비용 산술, float64 numpy), <code>read_figs.py</code>(논문 그림의 PDF 벡터 읽기), <code>efficiency_refit.py</code>(그림에서 읽은 점의 재적합)의 결과입니다. 학습, 모델 추론, 표본 추출 시뮬레이션, 공식 코드 실행은 하지 않았습니다. 무작위 텐서(시드 고정)는 알고리즘 한 스텝 또는 10스텝 이내 입력으로만 썼습니다. 읽기 오차는 손실 단위 약 0.0005입니다(<code>fig_reads.json</code>의 눈금 적합 잔차 1e-8 이하, 값 자체의 오차는 벡터 좌표 반올림 수준). 그림 읽기 값은 논문이 그림에 직접 표시한 세로선(0.565, 0.8, 0.72, 0.875 등 눈금 글자)과 일치해 읽기 방법을 검증했습니다.</p>
+<h2>1. 주장 1: Shampoo(지수 1/2) = 고유기저에서의 Adafactor (C1)</h2>
+<p>알고리즘 1·2를 유한 데이터셋(S개 기울기, 균등 가중 = 정확한 기댓값)에 적용했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>경우</th>
+<th>max 차이 (갱신 크기 최대 2–4)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5×4, S = 6</td>
+<td>4.4e-15</td>
+</tr>
+<tr>
+<td>3×7, S = 8 (m &lt; n)</td>
+<td>4.0e-15</td>
+</tr>
+<tr>
+<td>6×6, S = 5</td>
+<td>1.1e-15</td>
+</tr>
+<tr>
+<td>고윳값이 겹침(G_b가 직교행렬이라 L = R = I)이고 임의의 직교 기저를 &quot;고유벡터&quot;로 사용</td>
+<td>3.1e-15</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>증명의 핵심 A_i = λ_i는 1.8e-14–3.2e-14, C_j = μ_j는 1.4e-14–5.3e-14 안에서 성립합니다. Tr(L) = Tr(R)이라 정규화를 L로 하든 R로 하든 같습니다.</li>
+<li>증명은 맞습니다. 단 <strong>주장 1이 덮는 범위는 좁습니다.</strong> 데이터셋 평균(이동평균 아님), ε = 0, 인자별 지수 −1/2, 접목 없음. 논문이 §4.1에서 밝히듯 실제 알고리즘은 이동평균이고 고유분해를 f 스텝마다만 합니다.</li>
+<li><strong>지수가 1/2가 아니면 성립하지 않습니다.</strong> 같은 데이터에서 단위 길이로 맞춘 갱신의 상대 차이는 지수 1/4에서 0.453(코사인 0.898), 0.4에서 0.149(코사인 0.989), 1/2에서 4.7e-16입니다. 실험의 DistributedShampoo는 인자별 지수 −1/2.5 = −0.4입니다(부록 A &quot;Default hyperparameters for DistributedShampoo&quot;; 이 지수가 인자별이라는 해석은 −1.82/4 ≈ −1/2.2라는 서술에서 읽은 것이고 구현 코드는 보지 않았습니다). 그래서 <strong>실험의 Shampoo는 주장 1이 SOAP와 연결하는 Shampoo가 아닙니다.</strong></li>
+<li>모멘텀은 기울기에 선형이라 전처리가 고정이면 두 알고리즘 모두 그대로 통과합니다. §4.1의 &quot;모멘텀이 있어도 성립&quot;은 이 의미에서만 자명합니다(이동평균 전처리에서는 확인하지 않음).</li>
+</ul>
+<h2>2. SOAP의 전체 V와 Adafactor의 rank-1 V̂ (C1 단서)</h2>
+<p>SOAP는 고유기저에서 V 전체(m×n)를 유지하고, 주장 1의 Adafactor는 행합 A와 열합 C로 V̂ = ACᵀ/ΣA를 만듭니다.</p>
+<table>
+<thead>
+<tr>
+<th>경우</th>
+<th>‖V − V̂‖_F/‖V‖_F</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>무작위 데이터셋(9개 기울기, 5×4)</td>
+<td>0.288 (V의 특이값 비 s₂/s₁ = 0.23)</td>
+</tr>
+<tr>
+<td>모든 기울기가 외적 a cᵀ의 스칼라배(Kronecker 구조)</td>
+<td>5e-34</td>
+</tr>
+</tbody>
+</table>
+<p>SOAP = Shampoo(지수 1/2) + 대각 보정이 아니라, <strong>기울기에 Kronecker 구조가 없으면 V가 rank-1이 아니고 SOAP가 더 많은 정보를 씁니다.</strong> 이것이 논문이 &quot;Adam이 Adafactor보다 약간 낫다&quot;(§4.1 각주 3, 그림 6)고 한 부분의 수학적 내용입니다.</p>
+<h2>3. 알고리즘 3의 성질</h2>
+<table>
+<thead>
+<tr>
+<th>성질</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q_L = Q_R = I이면 Adam(편향 보정 포함, 10스텝)</td>
+<td>차이 0.0</td>
+</tr>
+<tr>
+<td>기저 고정 시 알고리즘 3(M은 원래 공간에서 누적·매 스텝 회전) = 회전한 기울기에 Adam을 돌린 뒤 되돌린 것</td>
+<td>6.0e-15 (10스텝)</td>
+</tr>
+<tr>
+<td><strong>회전 등변성</strong>(데이터와 기울기를 임의의 직교 P, Q로 회전): SOAP</td>
+<td>1.8e-15</td>
+</tr>
+<tr>
+<td>같은 회전: Adam</td>
+<td>1.23 (등변이 아님)</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;SOAP는 회전된 공간의 Adam&quot;(초록)은 정확하고, Adam에 없는 성질인 <strong>회전 등변성</strong>(층의 입력·출력 좌표를 직교 변환해도 같은 갱신)이 SOAP의 본질적 차이입니다. 단 고유기저를 f 스텝마다만 갱신하므로 이 등변성은 기저를 새로 구하는 시점에서만 성립합니다.</p>
+<h2>4. 알고리즘 4(QR 거듭제곱 반복)의 수렴</h2>
+<p>무작위 직교 시작에서 같은 행렬 L에 알고리즘 4를 k번 반복한 뒤 QᵀLQ의 비대각 성분 비율(프로베니우스):</p>
+<table>
+<thead>
+<tr>
+<th>L의 고윳값</th>
+<th>k = 1</th>
+<th>k = 10</th>
+<th>k = 100</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.5^i</td>
+<td>0.44</td>
+<td>2.7e-3</td>
+<td>5e-16</td>
+</tr>
+<tr>
+<td>i^(−1.5)</td>
+<td>0.59</td>
+<td>1.6e-2</td>
+<td>1.0e-4</td>
+</tr>
+<tr>
+<td>i^(−0.5) (완만)</td>
+<td>0.44</td>
+<td>5.8e-2</td>
+<td>3.1e-3</td>
+</tr>
+</tbody>
+</table>
+<p><strong>고윳값이 몰려 있을수록 거듭제곱 반복이 천천히 수렴합니다.</strong> SOAP는 이미 거의 맞는 Q에서 시작하므로 이 값보다 훨씬 작은 변화만 따라가면 되지만(논문 그림 7 오른쪽에서 eigh와 QR 곡선은 f ≤ 10에서 겹치고 f = 32, 100에서 눈대중으로 0.003–0.01 벌어지며 eigh가 위입니다. eigh 점은 값을 읽지 않았습니다), 한 번의 반복으로 &quot;고유기저&quot;를 정확히 따라간다는 보장은 아닙니다.</p>
+<h2>5. 효율 이득 재계산 (그림 2, 그림 4, 그림 5) (C3, C4, C6, C7)</h2>
+<p>논문 그림 2의 점(SOAP를 학습 길이 0.5–1.0배로 따로 학습, 시드 1개)과 AdamW·Shampoo 최종 손실을 PDF 벡터에서 읽었습니다(<code>fig_reads.json</code>).</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>AdamW 최종</th>
+<th>Shampoo 최종</th>
+<th>SOAP 최종(1.0)</th>
+<th>AdamW−SOAP</th>
+<th>Shampoo−SOAP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>360m, 2M</td>
+<td>2.9430</td>
+<td>2.8665</td>
+<td>2.8236</td>
+<td>0.119</td>
+<td>0.043</td>
+</tr>
+<tr>
+<td>660m, 2M</td>
+<td>2.7288</td>
+<td>2.6802</td>
+<td>2.6531</td>
+<td>0.076</td>
+<td>0.027</td>
+</tr>
+<tr>
+<td>360m, 256k</td>
+<td>2.8419</td>
+<td>2.8149</td>
+<td>2.7986</td>
+<td>0.043</td>
+<td>0.016</td>
+</tr>
+</tbody>
+</table>
+<p>a + bN^(−β) 적합(5점, 자유도 2, RMSE 0.0006–0.0008)과 논문이 표시한 세로선:</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>교차(AdamW) 적합</th>
+<th>논문 세로선</th>
+<th>교차(Shampoo) 적합</th>
+<th>논문 세로선</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>360m, 2M</td>
+<td>0.497</td>
+<td>0.50</td>
+<td>0.750</td>
+<td>0.75</td>
+</tr>
+<tr>
+<td>660m, 2M</td>
+<td>0.568</td>
+<td>0.565</td>
+<td>0.798</td>
+<td>0.80</td>
+</tr>
+<tr>
+<td>360m, 256k</td>
+<td>0.718</td>
+<td>0.72</td>
+<td>0.879</td>
+<td>0.875</td>
+</tr>
+</tbody>
+</table>
+<p><strong>논문의 효율 이득은 그림 데이터로 재현됩니다</strong>(차이 0.005 이하). 이득을 단계와 벽시계로 나누면(벽시계 칸의 x 비로 SOAP의 단계당 시간을 읽음):</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>SOAP 단계당 시간(AdamW = 1)</th>
+<th>Shampoo 총 벽시계</th>
+<th>단계 감소 vs AdamW</th>
+<th>벽시계 감소 vs AdamW</th>
+<th>단계 감소 vs Shampoo</th>
+<th>벽시계 감소 vs Shampoo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>360m, 2M</td>
+<td>1.038</td>
+<td>1.063</td>
+<td>50.0%</td>
+<td>48.0%</td>
+<td>25.0%</td>
+<td>26.6%</td>
+</tr>
+<tr>
+<td>660m, 2M</td>
+<td>1.095</td>
+<td>1.120</td>
+<td>43.5%</td>
+<td>38.0%</td>
+<td>20.0%</td>
+<td>21.9%</td>
+</tr>
+<tr>
+<td>360m, 256k (f = 80)</td>
+<td>1.157</td>
+<td>1.110</td>
+<td>28.0%</td>
+<td>17.0%</td>
+<td>12.5%</td>
+<td>9.9%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초록의 &quot;40% 이상, 35% 이상&quot;은 <strong>2M 배치에서만</strong> 성립합니다. 360m은 50%·48%, 660m은 43.5%·38%이고, 이 중 가장 작은 값이 초록의 하한입니다. 256k 배치는 28%·17%입니다(§6.3은 &quot;25%·15% 이상&quot;).</li>
+<li>Shampoo 대비 &quot;약 20%&quot;는 2M에서 20–27%, 256k에서 10–12%입니다.</li>
+<li>벽시계 이득 = 단계 이득 × 단계당 시간으로 다시 계산하면 48.1%, 38.1%, 16.7%로 그림 값과 일치합니다.</li>
+<li><strong>360m 2M의 AdamW 교차는 자료 가장자리입니다.</strong> 첫 SOAP 점(0.5)의 손실이 AdamW 최종보다 0.0014만 낮아 교차(0.497)가 외삽 구간 바로 안쪽입니다. 점 하나를 빼면 0.4965–0.5076으로 움직입니다.</li>
+<li><strong>민감도</strong>(AdamW·Shampoo 손실을 ±0.003 옮김. 이 크기는 같은 저장소 <code>fantastic_optimizers</code> 분석이 쓴 손실 잡음 대리값 0.001–0.0045 범위의 중간): AdamW 교차는 360m에서 0.490–0.504, 660m에서 0.558–0.579, 256k에서 0.703–0.734(최대 ±1.5%p). 결론(단계 감소 28–50%)의 방향은 이 잡음에 뒤집히지 않습니다. 시드 분산은 논문에 없어 위 범위는 대리값입니다.</li>
+<li>최종 손실 격차는 360m에서 0.119로 크고, 학습 길이를 키우면 줄어듭니다. <strong>100배 토큰(그림 5)</strong>: AdamW 2.7086, SOAP(1.0) 2.6528로 격차 0.056(20배일 때 0.119의 47%), SOAP 점 3개(0.5, 0.75, 1.0)의 선형 보간 교차는 0.544(단계 45.6% 감소, 곡선이 볼록이라 실제 이득은 이보다 약간 큼). 그림 5에는 Shampoo와 SOAP의 짧은 일정 곡선이 없어 이 보간은 3점입니다. &quot;이득이 유지된다&quot;는 <strong>단계 비율은 유지(50% → 약 45%), 손실 격차는 절반</strong>으로 읽는 것이 맞습니다.</li>
+<li><strong>그림 1·3에 그려진 &quot;짧은 일정&quot; SOAP 곡선은 0.625배(−37.5%) 학습입니다.</strong> 곡선 끝 x 위치를 읽으면 660m 4000단계(6400의 0.625), 360m 2000단계(3200의 0.625)입니다. 그 끝 손실이 AdamW보다 0.015 낮아 &quot;같은 최종 성능&quot;이 아니라 더 낮습니다. 40%라는 수치는 곡선이 아니라 적합 교차(0.50, 0.565)에서 나옵니다.</li>
+</ul>
+<h3>임계 배치 크기 (그림 4 왼쪽) (C6)</h3>
+<p>손실 2.842(AdamW 256k 최종 손실)에 이르는 추정 단계(360m):</p>
+<table>
+<thead>
+<tr>
+<th>배치(k)</th>
+<th>AdamW 단계</th>
+<th>SOAP 단계</th>
+<th>SOAP/AdamW</th>
+<th>AdamW 토큰 비용(256k = 1)</th>
+<th>SOAP 토큰 비용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>256</td>
+<td>24,987</td>
+<td>17,948</td>
+<td>0.718</td>
+<td>1.00</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>512</td>
+<td>13,490</td>
+<td>9,391</td>
+<td>0.696</td>
+<td>1.08</td>
+<td>1.05</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>8,717</td>
+<td>5,002</td>
+<td>0.574</td>
+<td>1.40</td>
+<td>1.12</td>
+</tr>
+<tr>
+<td>2048</td>
+<td>5,660</td>
+<td>2,810</td>
+<td>0.496</td>
+<td>1.81</td>
+<td>1.25</td>
+</tr>
+</tbody>
+</table>
+<p>log-log 기울기는 AdamW −0.706, SOAP −0.893(이상 −1). <strong>SOAP의 토큰 비용 증가가 훨씬 작다는 서술은 그림 값으로 확인됩니다.</strong> 단서: ① 2048k 점은 &quot;추정&quot;인데 AdamW의 512–2048k 점을 어떻게 추정했는지(AdamW는 학습 길이별 실행이 없음) 서술이 없습니다. 다만 SOAP의 2048k 값 2,810단계는 그림 2의 SOAP 곡선이 손실 2.842에 닿는 위치(0.875 × 3200 = 2,800)와 맞습니다. ② f를 배치에 반비례로 키웠고(2M에서 10, 256k에서 80) 최적 f를 찾지 않았다고 논문이 인정합니다. ③ 한 모델 크기, 하나의 손실 목표.</p>
+<h2>6. 전처리 주기 (그림 1 오른쪽, 그림 7) (C5, C10)</h2>
+<p>360m, 2M 배치, 최종 손실(그림에서 읽음):</p>
+<table>
+<thead>
+<tr>
+<th>f</th>
+<th>1</th>
+<th>3</th>
+<th>10</th>
+<th>32</th>
+<th>100</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SOAP</td>
+<td>2.8199</td>
+<td>2.8193</td>
+<td>2.8236</td>
+<td>2.8376</td>
+<td>2.8696</td>
+</tr>
+<tr>
+<td>Shampoo</td>
+<td>2.8243</td>
+<td>2.8334</td>
+<td>2.8683</td>
+<td>2.8983</td>
+<td>2.9323</td>
+</tr>
+<tr>
+<td>Shampoo−SOAP</td>
+<td>0.004</td>
+<td>0.014</td>
+<td>0.045</td>
+<td>0.061</td>
+<td>0.063</td>
+</tr>
+<tr>
+<td>SOAP 오버헤드(%, 그림 7 왼쪽)</td>
+<td>25.9</td>
+<td>8.8</td>
+<td>3.8</td>
+<td>2.4</td>
+<td>2.0</td>
+</tr>
+</tbody>
+</table>
+<p>AdamW는 2.9430. f = 1에서 둘이 비슷하고(0.004), f가 커질수록 Shampoo가 더 나빠지며 f = 100의 Shampoo는 AdamW보다 0.011만 낫습니다. &quot;모든 f에서 AdamW보다 낫다&quot;는 성립하지만 Shampoo는 f = 100에서 사실상 이득이 없습니다. 이 곡선은 학습률만 f = 10에서 구한 상위 3개 안에서 다시 골랐고 다른 하이퍼파라미터는 f = 10 최적값에 고정했으므로(부록 A.1) 두 옵티마이저 모두 f가 클수록 최적이 아닌 조건입니다.</p>
+<h2>7. 파라미터 수, 메모리, 계산량 (C8, C9, 부록 A)</h2>
+<h3>7.1 모델 크기 표기 (부록 A)</h3>
+<p>부록 A는 &quot;파라미터 수는 비임베딩 파라미터를 가리킨다&quot;고 적습니다. 폭 d, 깊이 L, MLP 4배, 편향 없음에서 행렬 가중치는 12·L·d²입니다(어텐션 4d² + MLP 8d²).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>행렬 가중치(비임베딩)</th>
+<th>+ 임베딩 1개(32,100 × d)</th>
+<th>+ 임베딩 2개(입출력 분리)</th>
+<th>3200·6400단계 × 2M 토큰</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;360m&quot;(d = 1024, L = 24)</td>
+<td>302.0M</td>
+<td>334.9M</td>
+<td>367.7M</td>
+<td>6.71B 토큰 = 22.2배, 20.0배, 18.3배</td>
+</tr>
+<tr>
+<td>&quot;660m&quot;(d = 1408, L = 24)</td>
+<td>570.9M</td>
+<td>616.1M</td>
+<td>661.3M</td>
+<td>13.42B 토큰 = 23.5배, 21.8배, 20.3배</td>
+</tr>
+</tbody>
+</table>
+<p>비임베딩으로는 302M, 571M이라 &quot;360m&quot;, &quot;660m&quot;이 아닙니다. 360m은 임베딩 1개, 660m은 임베딩 2개를 센 값과 가장 가깝습니다(어휘 32,100은 T5 토크나이저 크기 가정, OLMo의 패딩 어휘는 다를 수 있음). 33.5B 토큰 = &quot;100배&quot;(§6.4)는 335M(임베딩 1개) 기준과 정확히 맞습니다. 비임베딩 정의로는 토큰이 파라미터의 22–24배이고 &quot;약 20배&quot;는 정의에 따라 18–24배의 범위입니다. 결론에는 영향이 작지만 <strong>&quot;친칠라 최적&quot;의 정의를 인용할 때 주의</strong>하라는 뜻입니다.</p>
+<h3>7.2 옵티마이저 메모리 (§7.2)</h3>
+<p>논문 식(기울기 포함, m &gt; n이면 2m² + 2n² + 3mn, AdamW 3mn)을 층 모양별로 합산했습니다(fp32, 가중치·활성값 제외, 코드의 max_precond_dim = 10,000 규칙으로 임베딩·출력층(32,100 × d)은 한쪽만 회전, 임베딩 2개 포함). 블록 하나(fused qkv 3d×d, o d×d, ff 4d×d와 d×4d):</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>360m 블록(백만 float)</th>
+<th>360m 전체</th>
+<th>660m 전체</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AdamW</td>
+<td>37.8</td>
+<td>4.41 GB</td>
+<td>7.94 GB</td>
+</tr>
+<tr>
+<td>SOAP</td>
+<td>134.2</td>
+<td>13.69 GB (AdamW의 <strong>3.10배</strong>)</td>
+<td>25.48 GB (3.21배)</td>
+</tr>
+<tr>
+<td>SOAP 한쪽</td>
+<td>46.1</td>
+<td>5.23 GB</td>
+<td>9.49 GB</td>
+</tr>
+<tr>
+<td>SOAP Adafactor</td>
+<td>121.6</td>
+<td>12.22 GB</td>
+<td>22.83 GB</td>
+</tr>
+<tr>
+<td>SOAP Adafactor + 한쪽</td>
+<td>33.6</td>
+<td>3.76 GB (<strong>0.85배</strong>)</td>
+<td>6.84 GB (0.86배)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;factorized + one-sided는 AdamW보다 작다&quot;는 성립하지만 <strong>fused qkv에서 15%, q·k·v를 따로 둔 구현에서는 6%(360m 4.17 GB 대 4.41 GB)만 작습니다.</strong> 정사각 가중치(d×d)에서는 4n² &gt; 3n²이라 AdamW보다 큽니다. MLP(4d×d)에서 이득이 나옵니다.</li>
+<li>기본 SOAP(한쪽 아님)는 AdamW의 약 3배 상태가 필요하고(qkv의 m = 3d = 3072이면 L, Q_L만 18.9M float), 논문은 이 총량을 표시하지 않습니다.</li>
+</ul>
+<h3>7.3 계산량 (§7.3, 그림 7)</h3>
+<ul>
+<li><strong>§7.3 식의 m³ + n³ 항은 정사각 층에서만 맞습니다.</strong> L, R 갱신은 GGᵀ와 GᵀG라 m²n과 mn² 번의 곱셈이고(m³, n³가 아님), 투영·역투영은 각 2번씩(m²n + mn²). 곱셈 수 합계는 3(m²n + mn²)입니다. 논문 식을 문자 그대로 쓰면 MLP(4d×d)에서 <strong>1.75배</strong>, fused qkv(3d×d)에서 1.44배로 과대 계산됩니다(정사각은 1.00).</li>
+<li><strong>FLOPs로 본 SOAP 단계 오버헤드는 아주 작습니다.</strong> 정확한 곱셈 수에 f 스텝마다의 QR 거듭제곱 반복(2 + 8/3 m³ 가정)을 더하면, 2M 배치 f = 10에서 모델 6ND + 어텐션 대비 360m 0.22%, 660m 0.32%이고 256k 배치 f = 80에서 1.49%, 2.14%입니다.</li>
+<li>그림에서 읽은 <strong>측정 오버헤드</strong>는 360m 2M f = 10에서 3.8%, 660m 9.5%, 256k f = 80에서 15.7%입니다. 측정 ÷ FLOP 비는 17배, 30배, 10.6배로 <strong>하나의 상수(예: fp32 대 bf16 처리량 비 약 15배, H100 데이터시트 기억 기반이라 미확인)로 설명되지 않습니다.</strong> 660m이 360m보다 FLOP 비로는 1.45배 큰데 측정은 2.5배입니다. 연산량이 아니라 작은 행렬 분해(QR)의 지연·커널 수가 오버헤드를 정한다는 해석(논문 §7.3의 &quot;점근값이 0보다 크다&quot;와 일관)이 자연스럽지만 이 분석에서 가려내지는 못했습니다. <strong>오버헤드는 모델·하드웨어·구현에 의존하므로 3.8%를 일반 값으로 인용하면 안 됩니다.</strong></li>
+</ul>
+<h2>8. 하이퍼파라미터 조정 예산 (부록 A.1) (C2, 조정 공정성)</h2>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>AdamW</th>
+<th>Shampoo</th>
+<th>SOAP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>360m, 2M</td>
+<td>학습률 7 + (상위 3 × β₁ 3) + (상위 3 × β₂ 3) = 25회</td>
+<td>7 + (3 × ε 3) + (3 × β 3) + (3 × (지수 쌍) 4) = 37회</td>
+<td>학습률 7회 (β₁ = 0.95는 AdamW 스윕에서 정해 공유, ε·β₂ 기본값)</td>
+</tr>
+<tr>
+<td>660m, 2M</td>
+<td>학습률 7회</td>
+<td>학습률 7회</td>
+<td>학습률 7회</td>
+</tr>
+<tr>
+<td>360m, 256k</td>
+<td>학습률 7 + (3 × β₂ 2) = 13회</td>
+<td>7 + (3 × (β₂, β_sh) 2) = 13회</td>
+<td>학습률 7 + (3 × β₂ 2) = 13회</td>
+</tr>
+<tr>
+<td>짧은 학습(SOAP만)</td>
+<td>해당 없음</td>
+<td>해당 없음</td>
+<td>길이 4개 × 학습률 상위 3개 = 12회</td>
+</tr>
+<tr>
+<td>전처리 주기 스윕(그림 1 오른쪽)</td>
+<td>-</td>
+<td>f마다 상위 3개 학습률</td>
+<td>f마다 상위 3개 학습률</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>공정성: 2M 배치는 회수 면에서 대체로 동등하거나 SOAP에 불리</strong>합니다(SOAP 7회, 기준선 25–37회). 또 AdamW의 β₁·β₂ 추가 스윕, Shampoo의 지수·ε·β 추가 스윕에서 이득이 0.004 미만(Shampoo)이거나 없었다고 보고합니다.</li>
+<li><strong>격자 해상도</strong>: 학습률 격자 간격이 √10배(반 십진단위)입니다. 최적이 격자 사이에 있으면 세 옵티마이저 모두 같은 규칙으로 손해를 보지만, 최적 학습률 근처의 손실 곡률이 옵티마이저마다 다를 수 있습니다. 논문은 상위 3개 학습률의 손실 차이를 보고하지 않습니다.</li>
+<li><strong>비대칭 1</strong>: SOAP의 효율 이득 곡선에만 학습 길이별 재탐색(12회)이 있습니다. AdamW를 같은 길이 0.5–0.875배로 학습시켜 AdamW의 곡선을 그리는 비교는 없습니다(AdamW의 최종 손실 하나와 비교).</li>
+<li><strong>비대칭 2</strong>: 하이퍼파라미터 전이. 360m에서 정한 β₁, ε 등을 660m에 그대로 씁니다(세 옵티마이저 공통).</li>
+<li><strong>시드</strong>: 어디에도 없음.</li>
+<li><strong>독립 비교와의 크기 차이</strong>: 같은 저장소의 <code>fantastic_optimizers</code> 분석은 훨씬 넓게 조정한 AdamW 대비 Soap 속도 향상을 130M·300M·520M, 1x 데이터에서 1.27, 1.22, 1.22배(토큰 기준, 다른 모델·데이터·배치 설정)로 재계산했습니다. 이 논문의 &quot;반복 40% 감소 이상&quot;은 1.67–2.0배(660m 1.77배, 360m 2.0배)로 크기가 다릅니다. 이 분석에서는 두 연구의 차이 원인(기준선 조정 폭, 배치, 데이터, 모델 구조, 속도 향상의 정의)을 가려내지 못했습니다(<code>04</code> C13).</li>
+</ul>
+<h2>9. 한 줄 평가</h2>
+<p>수학(주장 1, 알고리즘 3의 성질)은 맞고, 논문 그림의 효율 이득은 그림 데이터로 재현되며 읽기 방법도 검증됩니다. 그러나 ① 모든 실험이 시드 1개, ② 실험의 Shampoo는 주장 1의 Shampoo가 아님, ③ &quot;40%·35%&quot;는 2M 배치에서만, ④ 오버헤드는 연산량으로 설명되지 않는 측정값, ⑤ 메모리 절약은 공개 코드에 없는 변형에 대한 것이라는 점을 단서로 붙여야 합니다.</p>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증: SOAP</h1>
+<h2>코드 대조</h2>
+<ul>
+<li>코드: <code>nikhilvyas/SOAP</code>(MIT), 커밋 <code>a1e553530fde97d0e6b307d7c82ac6d38b072340</code>(2024-12-02), 파일은 <code>soap.py</code>(431줄) 하나. README는 &quot;official (preliminary) implementation&quot;이고 &quot;저정밀·분산을 지원하는 개선판을 낼 것&quot;이라고 적습니다. <strong>실행하지 않고 정적으로만 읽었습니다.</strong></li>
+<li>확인 방법: 코드를 읽고 <code>step</code>·<code>update_preconditioner</code>·<code>get_orthogonal_matrix_QR</code>의 로직을 numpy로 옮긴 판(<code>soap_checks.py</code>의 <code>soap_code_like</code>)을 알고리즘 3 문자 그대로의 판(<code>soap_literal</code>)과 같은 입력에 넣어 비교했습니다(V4). <strong>공식 파일 자체를 import하거나 실행한 것이 아닙니다.</strong> 옮김이 정확한지는 코드 실행(승인 필요)으로 확인해야 합니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>알고리즘 3: M은 원래 공간에서 누적하고 매 스텝 M' = Q_LᵀMQ_R</td>
+<td><code>exp_avg</code>를 <strong>회전된 공간에 저장</strong>하고, 기저가 바뀔 때만 옛 Q로 되돌린 뒤 새 Q로 다시 투영(<code>update_preconditioner</code>). 주석 처리된 <code>exp_avg_projected = self.project(exp_avg)</code></td>
+<td>수학적으로 같음. 우리 옮김에서 10스텝 최대 차이 3e-15</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>&quot;첫 반복은 eigh로 초기화&quot;(§4.1)</td>
+<td>첫 호출은 <strong>파라미터를 갱신하지 않고</strong> L, R을 (1−β)GGᵀ로 채우고 Q를 eigh로 구한 뒤 <code>continue</code> (주석: 현재 기울기를 투영에 쓰지 않으려고)</td>
+<td>첫 스텝이 건너뛰어짐. 알고리즘 3은 &quot;초기화와 경계 효과 무시&quot;라고만 적음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>알고리즘 3: 기저 갱신 때 V를 어떻게 하는지 서술 없음</td>
+<td>V(<code>exp_avg_sq</code>)는 <strong>새 기저로 회전하지 않고</strong>, 추정 고윳값 내림차순으로 열을 <strong>재배열</strong>만 함(<code>index_select</code>)</td>
+<td>기저가 바뀌면 V의 좌표가 새 기저와 어긋남. 영향의 크기는 측정하지 않음</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>&quot;편향 보정·weight decay는 AdamW와 동일&quot;(§4.1)</td>
+<td>편향 보정을 step_size에 곱함(√(1−β₂ᵗ)/(1−β₁ᵗ)), ε는 √V 뒤에 그대로 더함</td>
+<td>표준 Adam(m̂/(√v̂+ε))과 달리 ε이 √(1−β₂ᵗ)배만큼 상대적으로 큼. 우리 옮김에서 갱신의 상대 차이: |g|~1이면 1e-7, 1e-6이면 0.11, 1e-8이면 0.63 (V4). 기울기가 1e-6 근처일 때만 의미</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>β = (0.95, 0.95) 기본, 256k는 β₂ = 0.99</td>
+<td><code>betas</code> 기본 (0.95, 0.95), <code>shampoo_beta</code> 기본 −1이면 β₂ 사용</td>
+<td>일치. L, R 전용 β를 따로 둘 수 있는 옵션이 있음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>1차원 층은 AdamW(§4.1.1), 아주 큰 차원은 Q = I</td>
+<td><code>precondition_1d</code> 기본 False, <code>max_precond_dim</code> 기본 10,000(T5 어휘 32,100은 초과하므로 임베딩·출력층은 한쪽 회전)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>decoupled weight decay 1e-4(부록 A, Wortsman 외 2024 방식)</td>
+<td><code>p.add_(p, alpha=-lr*weight_decay)</code>, 기본 weight_decay = 0.01</td>
+<td>정의가 <code>adamw/</code> 분석의 λ = lr·weight_decay이고 기본값이 다름. 논문 실험에서 어느 정의였는지 알 수 없음. 같은 숫자를 옮기면 감쇠 세기가 lr배 달라짐</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>&quot;Adam보다 하이퍼파라미터 하나(f)만 많다&quot;(초록, §1)</td>
+<td><code>shampoo_beta</code>, <code>max_precond_dim</code>, <code>merge_dims</code>, <code>precondition_1d</code>, <code>normalize_grads</code>, <code>correct_bias</code> 옵션이 더 있음. README: normalize_grads는 f ≈ 100에서 도움, f ≈ 10에서 해</td>
+<td>논문 설정(기본값)에서는 참. 코드 사용자는 더 많은 선택을 만남</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>알고리즘 4: Q ← QR(PQ)</td>
+<td>먼저 추정 고윳값 diag(QᵀPQ)로 열을 정렬하고(V도 같은 순서로 재배열) PQ를 QR</td>
+<td>정렬 단계는 논문에 없음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>§7: Adafactor 판(factorized), 한쪽 회전(one-sided)과 조합. 그림 6</td>
+<td><strong>공개 코드에 해당 옵션이 없음</strong>(<code>grep factor|one_sided|adafactor</code> 0건). 차원이 <code>max_precond_dim</code>을 넘을 때만 한쪽</td>
+<td>그림 6의 변형과 §7.2·7.3의 메모리·시간 절약은 공개 코드로 재현 불가</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>비교한 Shampoo = DistributedShampoo(지수 −1/2.5, ε = 1e-12, β = 0.95, Adam 접목)</td>
+<td>이 저장소에 없음(비교 기준선)</td>
+<td>주장 1의 Shampoo와 다름(<code>03</code> §1)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>부록 A의 &quot;비임베딩 파라미터 수&quot;</td>
+<td>해당 없음(모델 코드는 공개되지 않음)</td>
+<td><code>03</code> §7.1: 302M·571M(비임베딩)은 &quot;360m&quot;·&quot;660m&quot;과 다름</td>
+</tr>
+</tbody>
+</table>
+<p>주의: 이 대조는 공식 코드를 <strong>실행하지 않은</strong> 상태입니다. 논문의 학습 설정(OLMo 코드, 실행 스크립트, 학습률 스윕 결과)은 저장소에 없어 논문의 손실 수치는 코드로 대조할 수 없습니다.</p>
+<h2>주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장</th>
+<th>결과</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Shampoo(지수 1/2) = 고유기저의 Adafactor</td>
+<td><strong>식은 맞음.</strong> 정확한 기댓값(유한 데이터셋)에서 4e-15, 겹친 고윳값에서도 성립. 단 이동평균·ε &gt; 0·고유분해 주기가 있는 실제 알고리즘이나 지수 −0.4의 실험 Shampoo에는 적용되지 않음</td>
+<td><code>03</code> §1</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>SOAP = 회전 공간의 Adam, 하이퍼파라미터 하나 추가</td>
+<td>회전 공간의 Adam은 정확하고 회전 등변성이 Adam과의 본질적 차이. 코드에는 옵션이 더 있음</td>
+<td><code>03</code> §3, D8</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>AdamW 대비 반복 40%+, 벽시계 35%+ 감소</td>
+<td><strong>2M 배치에서만.</strong> 360m 50.0%·48.0%, 660m 43.5%·38.0%(그림 데이터 재현, 적합 교차와 차이 0.005 이하). 256k 배치는 28.0%·17.0%. 시드 1개</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Shampoo 대비 약 20%</td>
+<td>2M에서 단계 20–25%, 벽시계 22–27%. 256k에서 12.5%·9.9%</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Shampoo보다 f에 둔감, f = 1–100 모두 AdamW보다 낫다</td>
+<td>성립. Shampoo−SOAP 격차 0.004(f=1) → 0.063(f=100). f = 100의 Shampoo는 AdamW보다 0.011만 낫다</td>
+<td><code>03</code> §6</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>임계 배치 크기가 더 크다</td>
+<td>토큰 비용 증가 1.25배(SOAP) 대 1.81배(AdamW)로 확인. AdamW 점의 추정 방법 서술 없음, f를 배치에 반비례로 고정, 한 모델</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>100배 토큰에서 이득 유지</td>
+<td>단계 비율은 약 45% 감소로 유지, 손실 격차는 0.119 → 0.056. Shampoo 없음, SOAP 점 3개</td>
+<td><code>03</code> §5</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>오버헤드 3.8%(f = 10)</td>
+<td>그림 7 왼쪽 읽기와 일치(3.79%). 360m·단일 H100·gradient accumulation 측정. 660m 9.5%, 256k 15.7%. FLOP 비로는 설명되지 않음</td>
+<td><code>03</code> §6, §7.3</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>메모리 2m² + 2n² + 3mn, factorized + 한쪽은 AdamW보다 작다</td>
+<td>식대로 합산하면 SOAP는 AdamW의 3.1배, factorized + 한쪽은 0.85배(fused qkv) 또는 0.94배(분리). 공개 코드에 변형 없음</td>
+<td><code>03</code> §7.2, D10</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>단계당 오버헤드 m³ + n³ + 2m²n + 2mn²</td>
+<td>정사각에서만 맞음. MLP 1.75배, fused qkv 1.44배 과대</td>
+<td><code>03</code> §7.3</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>모델 크기 표기 = 비임베딩 파라미터 수</td>
+<td><strong>틀림(표기 오류).</strong> 302M, 571M. &quot;360m&quot;, &quot;660m&quot;은 임베딩을 센 총 파라미터에 가까움</td>
+<td><code>03</code> §7.1</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>조정된 기준선과의 공정 비교</td>
+<td>2M 360m에서 SOAP 7회 대 기준선 25–37회로 SOAP에 불리하지 않음. 시드 없음, 격자 반 십진단위, SOAP에만 학습 길이별 재탐색</td>
+<td><code>03</code> §8</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>(독립 검증) 조정된 AdamW 대비 속도 향상 크기</td>
+<td><code>fantastic_optimizers</code>(arXiv:2509.02046) 분석의 재계산: Soap 1.2–1.4배(1.2B 약 1.1배), 130M·300M·520M의 1x에서 1.27, 1.22, 1.22배. 이 논문의 1.7–2.0배(반복)보다 작음. 원인 미규명</td>
+<td>저장소 <code>fantastic_optimizers/analysis/03_analysis.md</code> V3</td>
+</tr>
+</tbody>
+</table>
+<h2>이후 문헌 (초록 수준 확인, 본문은 읽지 않음, 2026-12-27 arXiv API. 학회 표기는 Semantic Scholar의 venue 필드이고 공식 목록으로 확인하지 않음)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>문헌</th>
+<th>SOAP와 관련된 서술(초록)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C14</td>
+<td>Wen 외, Fantastic Pretraining Optimizers(arXiv:2509.02046, ICLR 2026)</td>
+<td>행렬 기반 옵티마이저(Muon, Soap)의 속도 향상이 모델이 커지면 1.4배에서 1.1배로 줄어듦. 이 저장소 분석이 표 재계산으로 확인(<code>fantastic_optimizers/</code>). 기준선 조정이 불균등한 이전 주장에 대한 반론</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>Hyperparameter Transfer Enables Consistent Gains of Matrix-Preconditioned Optimizers Across Scales(arXiv:2512.05620)</td>
+<td>μP로 학습률, weight decay(1/width)를 올바르게 전이하면 Muon, SOAP, Shampoo가 190M–1.4B에서 AdamW 대비 약 1.4배 속도 향상을 유지, 잘못 전이하면 이득이 규모에서 급속히 사라짐</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>What Really Matters in Matrix-Whitening Optimizers?(arXiv:2510.25000)</td>
+<td>모든 행렬 백색화가 Adam보다 낫고, <strong>SOAP가 단계당 이득이 가장 크다</strong>. 스펙트럼 정규화만으로 설명되지 않고 분산 적응(variance adaptation)이 빠진 요소</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>Purifying Shampoo(arXiv:2506.03595, NeurIPS 2025)</td>
+<td>Shampoo의 학습률 접목과 낡은 전처리 같은 경험칙을 고유값·고유기저 갱신으로 분해. Adam 접목이 고유값의 낡음과 척도 오류를 완화. 기저 계산 주기를 QR 종료 기준으로 적응 결정 (SOAP의 &quot;고유값은 매 스텝 갱신&quot; 설계와 같은 문제의 다른 해법)</td>
+</tr>
+<tr>
+<td>C18</td>
+<td>SPlus(arXiv:2506.07254, NeurIPS 2025)</td>
+<td>Shampoo는 역행렬을 오래 캐시하면 발산하기 쉽다. 과거 고유기저 + 순간 정규화로 유계 갱신. Adam 대비 단계 44–58%, 벽시계 62–83%</td>
+</tr>
+<tr>
+<td>C19</td>
+<td>The Potential of Second-Order Optimization for LLMs(arXiv:2510.09378, ICLR 2026)</td>
+<td>완전 가우스–뉴턴이 SOAP·Muon 대비 반복 5.4배 감소(150M까지). 근사 방법과 이상적 층별 오라클 사이에 큰 격차</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>위 문헌은 SOAP의 방향(행렬 전처리 + 분산 적응이 효과적)은 지지하고, <strong>크기</strong>(1.4배 대 40% 감소 이상)는 규모와 조정에 따라 달라진다고 합니다. 본문 수치는 직접 확인하지 않았으므로 인용 전에 원문을 읽어야 합니다.</li>
+</ul>
+</section></body></html>
