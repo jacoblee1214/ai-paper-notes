@@ -6,7 +6,7 @@ venue_note: "ICML 2026 포스터. icml.cc 공식 목록(icml-2026-orals-posters.
 tags: [하이브리드 attention, 선형 attention, 표현력, 통신 복잡도, 이론, 구현 모드]
 paper: "A Provable Expressiveness Hierarchy in Hybrid Linear-Full Attention (arXiv:2602.01763)"
 project: "https://arxiv.org/abs/2602.01763"
-summary: "Ye 외(ICML 2026)는 L-순차 함수 합성(다단계 검색)을 (L+1)층 full attention은 풀지만 L−1개의 full 층과 층마다 2^{3L²}개의 선형 층을 쌓은 하이브리드는 풀 수 없음을 증명합니다. 이 노트는 학습 없이 손으로 정한 softmax 가중치로 (L+1)층 구성을 만들어 작은 크기의 입력 전부(최대 1,048,576개)에서 정답임을 확인하고, 선형 attention의 상태가 작으면 같은 상태에서 답이 다른 반례가 나옴을 열거로 보이며, 증명의 상수를 정확한 정수로 다시 계산합니다(pytest 92개). 계산 결과 증명 상수는 맞고 작은 틈 둘이 있으며, 정리가 막는 영역(선형 층 2^{3L²}개, 지수적 문맥)은 실제 모델의 규모와 멀어 점근 분리로 읽어야 합니다."
+summary: "Ye 외(ICML 2026)는 L-순차 함수 합성(다단계 검색)을 (L+1)층 full attention은 풀지만 L−1개의 full 층과 층마다 2^{3L²}개의 선형 층을 쌓은 하이브리드는 풀 수 없음을 증명합니다. 이 노트는 학습 없이 손으로 정한 softmax 가중치로 (L+1)층 구성을 만들어 작은 크기의 입력 전부(최대 1,048,576개)에서 정답임을 확인하고, 선형 attention의 상태가 작으면 같은 상태에서 답이 다른 반례가 나옴을 열거로 보이며, 증명의 상수를 정확한 정수로 다시 계산합니다(pytest 94개). 계산 결과 증명 상수는 맞고 작은 틈 둘이 있으며, 정리가 막는 영역(선형 층 2^{3L²}개, 지수적 문맥)은 실제 모델의 규모와 멀어 점근 분리로 읽어야 합니다."
 ---
 
 # 하이브리드 attention의 표현력 하한을 작은 크기에서 전부 열거해 확인하기
@@ -16,7 +16,7 @@ Ye, He, Liao, Wu, Lu의 논문(ICML 2026)은 선형 attention(Mamba, DeltaNet �
 - **상한(표 1, Chen 외 2025 인용):** (L+1)층 full attention은 polylog 크기로 풉니다.
 - **정리 1.1:** L−1개의 full attention 층과 각 층 뒤의 선형 층 2^{3L²}개로 이루어진 하이브리드는 Hdp ≤ n^{2^{−4L−2}}이면 풀지 못합니다. 선형 attention은 은닉 차원 d² + d의 RNN이라는 보조정리 2.2로 "순환식으로 쓸 수 있는 모든 선형 attention"에 적용됩니다.
 
-이 글은 그 논문을 **학습 없이 코드로 확인한 기록**입니다. 코드는 `analysis/minimal_impl.py`와 `test_minimal_impl.py`(pytest 92개, CPU, 약 1초)입니다. 몬테카를로는 없고 작은 크기는 입력을 전부 열거합니다. 논문 그림은 없고(표 2개) 공식 코드도 없습니다.
+이 글은 그 논문을 **학습 없이 코드로 확인한 기록**입니다. 코드는 `analysis/minimal_impl.py`와 `test_minimal_impl.py`(pytest 94개, CPU, 약 1초)입니다. 몬테카를로는 없고 작은 크기는 입력을 전부 열거합니다. 논문 그림은 없고(표 2개) 공식 코드도 없습니다.
 
 ## 1. (L+1)층 full attention을 손으로 짠다
 
@@ -62,7 +62,7 @@ L = 2에서 (m, n_1) = (2, 2), (3, 1), (1, 3)의 입력 4,096 · 2,187 · 81개,
 
 ```bash
 pip install torch numpy pytest
-PYTHONDONTWRITEBYTECODE=1 python3 -m pytest analysis/test_minimal_impl.py -q -p no:cacheprovider   # 92개
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest analysis/test_minimal_impl.py -q -p no:cacheprovider   # 94개
 cd analysis && python3 run_checks.py                                                               # results.json
 ```
 

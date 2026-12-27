@@ -11,7 +11,7 @@ Widrow-Hoff 델타 규칙(1960) ─ 빠른 가중치 프로그래머(Schlag 2021
         │                                              │
 DeltaNet(Yang 2024, NeurIPS: WY 표현으로 시퀀스 병렬화, 식 5)   │
         └──────────────┬───────────────────────────────┘
-                 Gated DeltaNet(ICLR 2025, 식 6: 스칼라 α와 β)  ← 200번(`gated_deltanet/`, 분석 예정)
+                 Gated DeltaNet(ICLR 2025, 식 6: 스칼라 α와 β)  ← 200번(`../gated_deltanet/`)
                        │
         KDA / Kimi Linear(arXiv:2510.26692, 식 7: 채널별 α, 스칼라 β)
                        │
@@ -60,7 +60,7 @@ README 인용 카드만 읽었습니다(없는 폴더는 쓰지 않았습니다)
 - **`gated_attention/`:** 이름이 비슷하지만 다릅니다. 그쪽은 softmax attention의 출력 뒤에 게이트를 붙여 sink를 줄이는 방법이고, 이 논문의 게이트는 선형 attention 상태의 편집 게이트입니다. 같은 "gating"이라는 말을 다른 뜻으로 쓴다는 점만 구조 비교표에서 주의합니다.
 - **`jamba/`:** attention : Mamba = 1 : 7의 전역 attention 하이브리드(층 비율 계열). 이 논문의 1.3B 하이브리드는 [GDN-2, MLP, SWA, MLP] 반복(재귀 층 : 창 attention 층 = 1 : 1, 창 2K)이라 층 비율과 attention 종류가 다릅니다. 31.6B 실험만 전역 attention 층이 소수 섞인 Nemotron 3 Nano식입니다(부록 E.3).
 - **195 `nemotron_h/`:** 같은 NVIDIA 하이브리드 계열입니다(이 분석을 쓰는 시점에 작성 중이라 읽지 않았습니다). 31.6B 실험의 구조(latent-MoE, 소수 전역 attention)와 논문 인용([38], [39])이 그쪽 계보입니다.
-- **200 Gated Delta Networks, 201 Expressiveness Hierarchy(분석 예정):** 식 (6)의 원전과 표현력 한계가 이 논문의 대조점입니다. 분석이 끝나면 `04`의 C1, C2를 그쪽과 맞춥니다.
+- **`../gated_deltanet/`(200 Gated Delta Networks), `../hybrid_expressiveness/`(201 Expressiveness Hierarchy):** 식 (6)의 원전과 표현력 한계가 이 논문의 대조점입니다. 표기는 다음과 같이 맞춥니다. 이 논문의 식 (6)은 200의 식 (10)이고, 상태는 이쪽이 S ∈ R^{d_k×d_v}(왼쪽 곱)이고 200은 R^{d_v×d_k}(오른쪽 곱)라 서로 전치입니다. 201의 정의 2.1(상태 d×d 고정, g 임의)에는 이 논문의 재귀 층이 듭니다(`../hybrid_expressiveness/analysis/04_claim_verification.md` C3, C10). `04`의 C1, C2에 그 연결을 적었습니다.
 
 ## 5. 자료 표
 

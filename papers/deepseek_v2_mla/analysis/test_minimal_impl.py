@@ -498,3 +498,54 @@ def test_dense_67b_params_formula_and_activation_ratio():
     assert round(total / 1e9) == 67
     ratio = total / deepseek_moe_params(DEEPSEEK_V2)["active_lm_head_only"]
     assert ratio == pytest.approx(3.2, abs=0.1)                         # 활성 파라미터 3.2배 적음, 학습 비용은 42.5%만 절감
+
+
+# ---------------------------------------------------------------------------
+# 05 A1, A2, R3: 모델별 디코딩 표, 손익분기 일반식, 저정밀 수치 차이
+# ---------------------------------------------------------------------------
+def test_break_even_closed_form_and_independence_of_head_count():
+    from minimal_impl import (absorbed_pair_flops, break_even_limit, break_even_queries, expanded_pair_flops,
+                              lift_flops_per_query, pair_gap, restore_flops_per_key)
+    for n_h in (16, 64, 128):
+        R = restore_flops_per_key(n_h, 512, 128, 128)
+        assert R == lift_flops_per_query(n_h, 512, 128, 128)                    # 복원 비용 = 질의당 상승 + 하강
+        gap = pair_gap(n_h, 512, 128, 64, 128)
+        assert gap == absorbed_pair_flops(n_h, 512, 64) - expanded_pair_flops(n_h, 128, 64, 128) == 2 * n_h * (2 * 512 - 256)
+        assert R / gap == pytest.approx(break_even_limit(512, 128, 128))        # n_h가 상쇄된다
+    assert break_even_limit(512, 128, 128) == pytest.approx(170.667, abs=1e-3)  # 03 §4.5의 171
+    qs = [break_even_queries(128, 512, 128, 64, 128, K) for K in (16, 64, 512, 4096, 10 ** 9)]
+    assert qs == sorted(qs) and qs[-1] == pytest.approx(170.667, abs=1e-2)
+    assert break_even_queries(128, 512, 128, 64, 128, 512) == pytest.approx(128.0)
+
+
+def test_causal_prefill_expanded_is_cheaper_at_every_length():
+    """질의당 상승·하강 비용이 키당 복원 비용과 같아 상쇄되므로 흡수형 − 펼친형 = (쌍 수) x (쌍당 차이) > 0."""
+    from minimal_impl import pair_gap, prefill_flops
+    for N in (1, 2, 64, 341, 342, 4096):
+        a = prefill_flops(128, 512, 128, 64, 128, N, "absorbed")
+        e = prefill_flops(128, 512, 128, 64, 128, N, "expanded")
+        assert a - e == N * (N + 1) // 2 * pair_gap(128, 512, 128, 64, 128) > 0
+
+
+def test_decode_tables_for_hf_models():
+    from minimal_impl import HF_GQA_MODELS, HF_MLA_MODELS, decode_table_gqa, decode_table_mla
+    v3, k2, v2 = (decode_table_mla(HF_MLA_MODELS[n], 131072) for n in ("DeepSeek-V3", "Kimi-K2", "DeepSeek-V2"))
+    assert v3["kv_bytes_per_token_latent"] == 61 * 576 * 2 == 70_272
+    assert v2["kv_bytes_per_token_latent"] == 69_120                           # 03 §6.2의 67.5 KiB
+    assert v3["flops_per_byte_absorbed"] == pytest.approx(2 * k2["flops_per_byte_absorbed"], rel=1e-9)   # head 128 대 64
+    g = decode_table_gqa(HF_GQA_MODELS["DeepSeek-LLM-67B"], 131072)
+    assert g["kv_bytes_per_token"] == 389_120                                  # 03 §6.2
+    assert g["kv_bytes_per_token"] / v2["kv_bytes_per_token_latent"] == pytest.approx(5.63, abs=0.01)
+    # 다운로드한 config.json(data/는 gitignore)이 있으면 표의 값과 같아야 한다
+    import extend_checks
+    assert extend_checks.verify(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")) == []
+
+
+def test_low_precision_absorbed_is_as_accurate_as_naive():
+    """R3의 축소판: bf16에서 흡수형 오차가 원래형의 0.7–1.4배 이내이고 float32는 1e-5 이하(기준은 float64 원래형)."""
+    from precision_check import one
+    f32 = one(0, 64, 1.0, torch.float32)
+    assert max(f32["naive"], f32["absorbed"], f32["absorbed_merged"]) < 1e-5
+    b16 = one(0, 64, 1.0, torch.bfloat16)
+    assert 0.7 < b16["absorbed"] / b16["naive"] < 1.4
+    assert b16["naive"] < 0.05 and b16["absorbed_merged"] < 0.05

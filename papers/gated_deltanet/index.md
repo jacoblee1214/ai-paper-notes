@@ -6,7 +6,7 @@ venue_note: "ICLR 2025 포스터. iclr.cc 공식 목록(iclr-2025-orals-posters.
 tags: [선형 attention, Gated DeltaNet, 델타 규칙, Mamba2, 하이브리드, 효율, 구현 모드]
 paper: "Gated Delta Networks: Improving Mamba2 with Delta Rule (arXiv:2412.06464)"
 code: "https://github.com/NVlabs/GatedDeltaNet"
-summary: "Yang, Kautz, Hatamizadeh의 Gated DeltaNet을 학습 없이 PyTorch 순전파로 짜서(pytest 72개) 확인했습니다. 게이트 델타 규칙의 순환형과 감쇠를 얹은 WY 청크형이 float64에서 1e-15 수준으로 같고, α = 1이면 DeltaNet, β = 0이면 상태가 감쇠만 하며, 직교 키에서는 Mamba2 꼴과 같습니다. 델타 규칙은 온라인 회귀의 한 스텝 SGD이고 게이트 델타 규칙은 감쇠 후 SGD라는 해석의 대수가 맞습니다. 다만 v3 3.3절의 청크 출력 식에는 감쇠 마스크 Γ가 빠져 있고, 평균 정확도의 Mamba2 대비 우위는 표본 오차 안이며, 표 5의 평균 열은 항목 단순 평균과 맞지 않습니다. 학습·GPU가 필요한 성능 주장은 재현하지 않았습니다."
+summary: "Yang, Kautz, Hatamizadeh의 Gated DeltaNet을 학습 없이 PyTorch 순전파로 짜서(pytest 82개) 확인했습니다. 게이트 델타 규칙의 순환형과 감쇠를 얹은 WY 청크형이 float64에서 1e-15 수준으로 같고, α = 1이면 DeltaNet, β = 0이면 상태가 감쇠만 하며, 직교 키에서는 Mamba2 꼴과 같습니다. 델타 규칙은 온라인 회귀의 한 스텝 SGD이고 게이트 델타 규칙은 감쇠 후 SGD라는 해석의 대수가 맞습니다. 다만 v3 3.3절의 청크 출력 식에는 감쇠 마스크 Γ가 빠져 있고, 평균 정확도의 Mamba2 대비 우위는 표본 오차 안이며, 표 5의 평균 열은 항목 단순 평균과 맞지 않습니다. 학습·GPU가 필요한 성능 주장은 재현하지 않았습니다."
 ---
 
 # Gated DeltaNet을 학습 없이 순전파로 확인하기
@@ -15,7 +15,7 @@ Gated DeltaNet(Yang, Kautz, Hatamizadeh, ICLR 2025)은 선형 attention의 상�
 
 > S_t = S_{t−1} α_t (I − β_t k_t k_tᵀ) + β_t v_t k_tᵀ,  o_t = S_t q_t   (논문 식 10)
 
-이 글은 핵심 계산을 PyTorch로 직접 짜서(`minimal_impl.py`, CPU, 테스트 72개) **학습 없이 순전파 성질만** 확인한 기록입니다. 모든 입력은 무작위이고 크기는 d_k, d_v ≤ 128, 길이 ≤ 512입니다. 논문 그림은 쓰지 않았고 공식 코드(NVIDIA 비상업 라이선스)는 읽기만 했으며 이 노트에 넣지 않았습니다. 품질, 속도, 학습 효과는 GPU와 학습이 필요해 재현하지 않았습니다.
+이 글은 핵심 계산을 PyTorch로 직접 짜서(`minimal_impl.py`, CPU, 테스트 82개) **학습 없이 순전파 성질만** 확인한 기록입니다. 모든 입력은 무작위이고 크기는 d_k, d_v ≤ 128, 길이 ≤ 512입니다. 논문 그림은 쓰지 않았고 공식 코드(NVIDIA 비상업 라이선스)는 읽기만 했으며 이 노트에 넣지 않았습니다. 품질, 속도, 학습 효과는 GPU와 학습이 필요해 재현하지 않았습니다.
 
 ## 델타 규칙은 SGD 한 스텝이고, 게이트는 그 앞의 감쇠다
 
@@ -55,6 +55,18 @@ Gated DeltaNet(Yang, Kautz, Hatamizadeh, ICLR 2025)은 선형 attention의 상�
 
 토큰당 FLOPs(헤드 하나, 사영 제외)는 Mamba2 꼴 5 d_k d_v, DeltaNet 6 d_k d_v + d_v, 게이트 델타 7 d_k d_v + d_v로 순환에서 약 1.4배입니다. **청크 알고리즘은 FLOPs로는 순환보다 적지 않아**(C = 64에서 1.1–2.0배) 이득은 FLOPs 감소가 아니라 행렬곱 유닛 사용에서 옵니다. 처리량은 GPU 측정이라 재현하지 않았습니다.
 
+이후 채택된 하이브리드 모델의 `config.json`(Hugging Face, 각 1 MB 미만)으로 같은 산술을 해 보면 구성이 모두 3 : 1 근처입니다. 선형 층당 상태는 0.52–0.79M 원소이고, 전역 attention 층의 토큰당 KV는 GQA, MLA 때문에 576–7,680원소로 갈려 손익분기 길이가 72–910토큰입니다. 128K 이상에서는 총 캐시가 전역 층 비율(25–26%)로 수렴합니다.
+
+| 모델 | 층 (선형 + 전역) | 선형 층당 상태 | 전역 층 토큰당 KV | 손익분기 길이 | 128K 총 캐시(bf16) |
+|---|---|---|---|---|---|
+| Qwen3-Next-80B-A3B | 36 + 12 | 524,288 | 1,024 | 512 | 3.04 GiB |
+| Qwen3.5-9B | 24 + 8 | 524,288 | 2,048 | 256 | 4.02 GiB |
+| Qwen3.5-27B | 48 + 16 | 786,432 | 2,048 | 384 | 8.07 GiB |
+| Olmo-Hybrid-7B | 24 + 8 | 552,960 | 7,680 | 72 | 15.03 GiB |
+| Kimi-Linear-48B-A3B (MLA 압축 캐시) | 20 + 7 | 524,288 | 576 | 910 | 1.01 GiB |
+
+헤드 차원도 갈립니다. 이 표의 모델들은 128 / 128(Qwen), 96 / 192(Olmo), 128 / 128(Kimi)이고, FLA의 `GatedDeltaNet` 기본값(head_dim 256)도 128이 아닙니다. 논문 1.3B config가 공식 클래스 기본값에서 얻는 200 / 400과 같은 구성은 없습니다.
+
 ## 논문 표 재계산
 
 - 표 3의 8개 정확도 평균은 10행 중 9행이 0.011 이내로 맞고 Gated DeltaNet-H1만 0.06 어긋납니다. 표 4는 모두 0.05 이내입니다. **표 5의 Avg 열은 14항목 단순 평균과 맞지 않습니다**(인쇄 − 재계산이 −0.62 – +0.25, 표본 가중이나 범주 평균으로도 안 맞음). 상위 네 모델의 순위는 같습니다.
@@ -74,7 +86,7 @@ Gated DeltaNet(Yang, Kautz, Hatamizadeh, ICLR 2025)은 선형 attention의 상�
 
 ```bash
 pip install torch numpy pytest
-python3 -m pytest analysis/test_minimal_impl.py -q   # 72개, 약 0.6초
+python3 -m pytest analysis/test_minimal_impl.py -q   # 82개, 약 0.6초
 cd analysis && python3 run_checks.py                 # results.json
 ```
 

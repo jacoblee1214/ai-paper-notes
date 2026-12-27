@@ -436,3 +436,75 @@ def test_dimension_budget_blocks():
     """청크 알고리즘 FLOPs/토큰이 순환형 7 dk dv보다 큰 C 이상이 존재(행렬곱 이득은 FLOPs가 아니라 처리량에서)."""
     dk, dv = 128, 256
     assert chunk_flops(64, dk, dv) / 64 > recurrent_flops_per_token(dk, dv, "gated_delta")
+
+
+# ---------------------------------------------------------------------------
+# 11. 순환형과 청크형의 autograd 기울기 (05 A1). 가중치 갱신 없음, 입력에 대한 기울기만 본다.
+# ---------------------------------------------------------------------------
+def _grads(fn, q, k, v, al, be, S0, wo, wS):
+    leaves = [x.clone().requires_grad_(True) for x in (q, k, v, al, be, S0)]
+    o, S = fn(*leaves[:5], S0=leaves[5])
+    loss = (o * wo).sum() + (S * wS).sum()
+    loss.backward()
+    return [x.grad for x in leaves]
+
+
+@pytest.mark.parametrize("T,C", [(1, 1), (5, 3), (16, 16), (37, 8), (64, 64), (100, 16), (100, 7)])
+def test_autograd_gradients_recurrent_equals_chunk(T, C):
+    """q, k, v, alpha, beta, S0에 대한 기울기가 순환형과 청크형에서 같다 (float64)."""
+    q, k, v, al, be = make(T=T, seed=T * 10 + C)
+    g = torch.Generator().manual_seed(T + C)
+    S0 = 0.3 * torch.randn(2, 2, 12, 8, generator=g, dtype=DT)
+    wo = torch.randn(2, 2, T, 12, generator=g, dtype=DT)
+    wS = torch.randn(2, 2, 12, 8, generator=g, dtype=DT)
+    g1 = _grads(gated_delta_recurrent, q, k, v, al, be, S0, wo, wS)
+    g2 = _grads(lambda *a, S0: chunk_gated_delta(*a, C, S0=S0), q, k, v, al, be, S0, wo, wS)
+    for name, a, b in zip("q k v alpha beta S0".split(), g1, g2):
+        err = (a - b).abs().max().item() / max(a.abs().max().item(), 1e-300)
+        assert err < 1e-10, (name, err)
+
+
+def test_autograd_gradients_without_unit_keys_and_beta_up_to_two():
+    q, k, v, al, be = make(T=40, unit_keys=False, beta=(0.0, 2.0), seed=11)
+    k = k * 0.7
+    g = torch.Generator().manual_seed(1)
+    S0 = torch.zeros(2, 2, 12, 8, dtype=DT)
+    wo = torch.randn(2, 2, 40, 12, generator=g, dtype=DT)
+    wS = torch.randn(2, 2, 12, 8, generator=g, dtype=DT)
+    g1 = _grads(gated_delta_recurrent, q, k, v, al, be, S0, wo, wS)
+    g2 = _grads(lambda *a, S0: chunk_gated_delta(*a, 8, S0=S0), q, k, v, al, be, S0, wo, wS)
+    for a, b in zip(g1, g2):
+        assert (a - b).abs().max().item() < 1e-8 * (1 + a.abs().max().item())
+
+
+def test_printed_chunk_formula_without_gamma_also_has_wrong_gradient():
+    """3.3절 인쇄본(Gamma 누락)은 순전파뿐 아니라 기울기도 틀린다 (alpha < 1)."""
+    q, k, v, al, be = make(T=32, alpha=(0.5, 0.9), seed=12)
+    S0 = torch.zeros(2, 2, 12, 8, dtype=DT)
+    g = torch.Generator().manual_seed(2)
+    wo = torch.randn(2, 2, 32, 12, generator=g, dtype=DT)
+    wS = torch.zeros(2, 2, 12, 8, dtype=DT)
+    g1 = _grads(gated_delta_recurrent, q, k, v, al, be, S0, wo, wS)
+    g2 = _grads(lambda *a, S0: chunk_gated_delta(*a, 8, S0=S0, paper_as_printed=True), q, k, v, al, be, S0, wo, wS)
+    assert max((a - b).abs().max().item() for a, b in zip(g1, g2)) > 1e-2
+
+
+# ---------------------------------------------------------------------------
+# 12. 하이브리드 모델 config 산술 (05 A2). config_table.CONFIGS는 HF config.json에서 읽은 값.
+# ---------------------------------------------------------------------------
+def test_config_table_matches_state_elems_and_downloaded_configs():
+    from config_table import CONFIGS, LENGTHS, results, verify
+    res = {r["model"]: r for r in results()}
+    for name, c in CONFIGS.items():
+        r = res[name]
+        assert r["n_linear"] + r["n_full"] == c["n_layers"]
+        assert r["state_per_layer"] == state_elems(c["Hv"], c["dk"], c["dv"], c["conv_k"], kd=c["Hk"] * c["dk"], vd=c["Hv"] * c["dv"])
+        # 총 캐시 = 선형 층 상태(길이와 무관) + 전역 층 KV(길이에 비례), 길이가 크면 전역 층 비율로 수렴
+        a, b = r["by_length"][LENGTHS[0]], r["by_length"][LENGTHS[-1]]
+        assert r["by_length"][LENGTHS[0]]["total_elems"] - r["state_total"] == c["n_full"] * LENGTHS[0] * r["kv_per_token_per_full_layer"]
+        assert b["ratio"] == pytest.approx(c["n_full"] / c["n_layers"], rel=0.05)
+        assert a["ratio"] > b["ratio"]
+    assert res["Qwen3-Next-80B-A3B"]["break_even_S_only"] == 512
+    assert res["Kimi-Linear-48B-A3B"]["kv_per_token_per_full_layer"] == 576
+    # 다운로드한 config가 있으면(data/는 gitignore) 표의 값과 같아야 한다
+    assert verify(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")) == []

@@ -36,10 +36,13 @@ def rope_theta(dim: int, base: float = 10000.0, dtype=torch.float64) -> torch.Te
 
 def apply_rope(x: torch.Tensor, pos: torch.Tensor, base: float = 10000.0) -> torch.Tensor:
     """x: (..., N, dim), pos: (N,). 위치 p의 회전 R(p)를 x에 곱한다(쌍 (x_2i, x_2i+1)을 p*theta_i만큼 회전)."""
+    out_dtype = x.dtype
+    if out_dtype in (torch.bfloat16, torch.float16):  # 저정밀 모듈에서도 각도는 float32로 계산한다(실제 구현도 그렇다)
+        x = x.float()
     ang = pos.to(x.dtype)[:, None] * rope_theta(x.shape[-1], base, x.dtype)[None, :]
     cos, sin = ang.cos(), ang.sin()
     x1, x2 = x[..., 0::2], x[..., 1::2]
-    return torch.stack((x1 * cos - x2 * sin, x1 * sin + x2 * cos), dim=-1).flatten(-2)
+    return torch.stack((x1 * cos - x2 * sin, x1 * sin + x2 * cos), dim=-1).flatten(-2).to(out_dtype)
 
 
 def rope_matrix(delta: float, dim: int, base: float = 10000.0, dtype=torch.float64) -> torch.Tensor:
@@ -384,3 +387,95 @@ def gqa_kv_elems_dense_llama(c: dict) -> int:
 
 def mla_kv_elems_model(c: dict) -> int:
     return (c["kv_lora_rank"] + c["qk_rope_head_dim"]) * c["num_hidden_layers"]
+
+
+# ---------------------------------------------------------------------------
+# 05 A1, A2: 모델별 디코딩 표와 원래형 대 흡수형 손익분기의 일반식 (닫힌 식 산술)
+# ---------------------------------------------------------------------------
+# HF config.json에서 읽은 값(2026-12-27). repo는 저장소 이름, file은 data/(gitignore)에 받은 파일 이름이다.
+HF_MLA_MODELS = {
+    "DeepSeek-V2-Lite": dict(repo="deepseek-ai/DeepSeek-V2-Lite", file="v2_lite.json", n_layers=27, n_heads=16,
+                             d_c=512, d_nope=128, d_rope=64, d_v=128, quant=None),
+    "DeepSeek-V2": dict(repo="deepseek-ai/DeepSeek-V2", file="v2.json", n_layers=60, n_heads=128,
+                        d_c=512, d_nope=128, d_rope=64, d_v=128, quant=None),
+    "DeepSeek-V3": dict(repo="deepseek-ai/DeepSeek-V3", file="dsv3.json", n_layers=61, n_heads=128,
+                        d_c=512, d_nope=128, d_rope=64, d_v=128, quant="fp8(가중치)"),
+    "Kimi-K2": dict(repo="moonshotai/Kimi-K2-Instruct", file="kimi_k2.json", n_layers=61, n_heads=64,
+                    d_c=512, d_nope=128, d_rope=64, d_v=128, quant="fp8(가중치)"),
+}
+HF_GQA_MODELS = {
+    "DeepSeek-LLM-67B": dict(repo="deepseek-ai/deepseek-llm-67b-base", file="ds67b.json", n_layers=95, n_heads=64,
+                             n_kv=8, d_head=128),
+}
+
+
+def restore_flops_per_key(n_h, d_c, d_h, d_v):
+    """잠재 벡터 한 개에서 식 (10), (11)로 k^C, v^C를 복원하는 FLOPs."""
+    return 2 * d_c * n_h * (d_h + d_v)
+
+
+def lift_flops_per_query(n_h, d_c, d_h, d_v):
+    """흡수형이 질의마다 한 번 쓰는 길이와 무관한 항: 질의 상승 2 n_h d_h d_c + 출력 하강 2 n_h d_v d_c. 복원 비용과 같다."""
+    return 2 * n_h * d_h * d_c + 2 * n_h * d_v * d_c
+
+
+def absorbed_pair_flops(n_h, d_c, d_r):
+    """흡수형이 (질의, 키) 한 쌍에 쓰는 핵심 FLOPs: 점수 2 n_h (d_c + d_r) + 값 합 2 n_h d_c."""
+    return 2 * n_h * (d_c + d_r) + 2 * n_h * d_c
+
+
+def expanded_pair_flops(n_h, d_h, d_r, d_v):
+    """펼친 K, V 위의 (질의, 키) 한 쌍 핵심 FLOPs: 점수 2 n_h (d_h + d_r) + 값 합 2 n_h d_v."""
+    return 2 * n_h * (d_h + d_r) + 2 * n_h * d_v
+
+
+def pair_gap(n_h, d_c, d_h, d_r, d_v):
+    """흡수형 − 펼친형의 쌍당 FLOPs = 2 n_h (2 d_c - d_h - d_v). d_r는 상쇄된다."""
+    return absorbed_pair_flops(n_h, d_c, d_r) - expanded_pair_flops(n_h, d_h, d_r, d_v)
+
+
+def break_even_limit(d_c, d_h, d_v):
+    """K -> inf에서 원래형이 이기는 최소 질의 수 R / gap = d_c (d_h + d_v) / (2 d_c - d_h - d_v). n_h와 d_r에 무관하다."""
+    return d_c * (d_h + d_v) / (2 * d_c - d_h - d_v)
+
+
+def break_even_queries(n_h, d_c, d_h, d_r, d_v, K):
+    """길이 K의 잠재 캐시를 Q개의 새 질의가 함께 읽을 때(Q개는 각각 K개 키를 봄) 펼친 쪽이 이기는 최소 Q.
+    펼친형 = K R + Q K e, 흡수형 = Q R + Q K a  (R = 복원 = 질의당 상승·하강). Q > K R / (R + K gap)."""
+    R = restore_flops_per_key(n_h, d_c, d_h, d_v)
+    return K * R / (R + K * pair_gap(n_h, d_c, d_h, d_r, d_v))
+
+
+def prefill_flops(n_h, d_c, d_h, d_r, d_v, N, mode):
+    """캐시 없이 N 토큰을 인과 prefill할 때의 핵심 FLOPs (K, V 사영 이후의 부분). 쌍 수 P = N (N + 1) / 2.
+    expanded: N R + P e (키마다 한 번 복원), absorbed: N R + P a (질의마다 상승·하강). 두 R은 같아서 상쇄된다."""
+    P = N * (N + 1) // 2
+    R = restore_flops_per_key(n_h, d_c, d_h, d_v)
+    if mode == "expanded":
+        return N * R + P * expanded_pair_flops(n_h, d_h, d_r, d_v)
+    if mode == "absorbed":
+        return N * lift_flops_per_query(n_h, d_c, d_h, d_v) + P * absorbed_pair_flops(n_h, d_c, d_r)
+    raise ValueError(mode)
+
+
+def decode_table_mla(m: dict, L: int, bytes_per_elem: int = 2) -> dict:
+    """MLA 모델 하나, 길이 L 문맥에서 질의 1개를 디코딩할 때의 전 층 합. 읽는 원소·바이트와 핵심 FLOPs."""
+    n, H, dc, dn, dr, dv = m["n_layers"], m["n_heads"], m["d_c"], m["d_nope"], m["d_rope"], m["d_v"]
+    cfg = MLAConfig(d_model=1, n_heads=H, d_head=dn, d_c=dc, d_rope=dr, d_v=dv)
+    lat, exp = kv_mla(dc, dr), kv_mla_expanded(H, dn, dr, dv)
+    return dict(
+        n_layers=n, L=L, kv_elems_per_token_latent=n * lat, kv_elems_per_token_expanded=n * exp,
+        kv_bytes_per_token_latent=n * lat * bytes_per_elem, read_bytes_latent=n * L * lat * bytes_per_elem,
+        read_bytes_expanded=n * L * exp * bytes_per_elem,
+        flops_absorbed=n * decode_flops_absorbed(cfg, L), flops_expanded_cache=n * decode_flops_naive(cfg, L, False),
+        flops_recompute=n * decode_flops_naive(cfg, L, True),
+        flops_per_byte_absorbed=n * decode_flops_absorbed(cfg, L) / (n * L * lat * bytes_per_elem),
+    )
+
+
+def decode_table_gqa(m: dict, L: int, bytes_per_elem: int = 2) -> dict:
+    n, H, G, dh = m["n_layers"], m["n_heads"], m["n_kv"], m["d_head"]
+    kv = 2 * G * dh
+    flops = n * (4 * L * H * dh)  # 점수 2 L H d_h + 값 합 2 L H d_h
+    return dict(n_layers=n, L=L, kv_elems_per_token=n * kv, kv_bytes_per_token=n * kv * bytes_per_elem,
+                read_bytes=n * L * kv * bytes_per_elem, flops=flops, flops_per_byte=flops / (n * L * kv * bytes_per_elem))

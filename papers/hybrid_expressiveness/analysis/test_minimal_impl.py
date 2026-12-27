@@ -361,3 +361,26 @@ def test_number_of_linear_layers_needed_is_astronomical():
     assert 2 ** (3 * 4 * 4) > 2.8e14
     for layers in (32, 118):
         assert layers < 2 ** (3 * 2 * 2)
+
+
+# ---------------------------------------------------------------------------
+# 하이브리드 config의 이론 열 (05 A2). hybrid_config_table.CONFIGS는 HF config.json에서 읽은 값.
+# ---------------------------------------------------------------------------
+def test_hybrid_config_table_patterns_and_scope():
+    from hybrid_config_table import CONFIGS, results
+    for r in results():
+        p = CONFIGS[r["model"]]["pattern"]
+        assert len(p) == r["n_layers"] and r["full_layers"] + r["linear_layers"] == len(p)
+        assert p[-1] == "F"                                   # 다섯 모델 모두 마지막 층이 full
+        assert r["leading_linear"] == 3 and not r["literal_def_2_3"]  # 정의 2.3 꼴이 아님: 정리 1.1은 침묵
+        assert r["a_first"] == 3 and not r["a_le_1_first"]    # 정리 B.2의 a_1 <= 1도 넘음
+        assert r["hops_by_construction"] == r["full_layers"] - 1
+        # 선형 층만의 개수 세기 길이: n log2 n > 선형 층 수 x 층당 비트의 가장 작은 n
+        n = r["n_star_linear_only"]
+        bits = r["linear_layers"] * r["state_bits_per_layer"]
+        assert n * math.log2(n) > bits >= (n - 1) * math.log2(n - 1)
+
+
+def test_hybrid_config_table_matches_downloaded_configs():
+    from hybrid_config_table import verify
+    assert verify(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")) == []
