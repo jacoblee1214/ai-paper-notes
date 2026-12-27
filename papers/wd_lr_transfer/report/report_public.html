@@ -1,0 +1,904 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Weight Decay may matter more than µP 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Weight Decay may matter more than µP for Learning Rate Transfer in Practice (arXiv:2510.19093) 분석 리포트</h1>
+<p class="meta">Kosson, Welborn, Liu, Jaggi, Chen · ICLR 2026 포스터(iclr.cc 공식 목록, 2026-12-27) · 분석 판 arXiv v2(2026-02-13) · 논문 라이선스 arXiv 비독점 배포 · 공식 코드 없음 · 식 검산, PDF 벡터 그림 읽기와 재계산(학습·추론·표본 추출 시뮬레이션·다운로드·설치 없음) · 분석일 2026-12-27</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>수학은 맞습니다.</strong> AdamW 평형(식 28–35)은 재귀 대 닫힌 식 7e-13, 폭 16배에서 표준 스케일링의 상대 갱신 지수 −0.500, 독립 스케일링 0.000(평형 가중치 RMS 지수 −1.000). 암묵적 warmup 식 (37d)는 재귀와 8e-14, 부록 C의 식 (22)–(25)는 정확한 구적법과 1.8e-15. 인쇄 오류 3건(식 24f, §6 본문 ρ∞, 식 32 경계)과 그림 5 캡션의 s_t 역수 표기.</li>
+<li><strong>독립 WD의 이득은 손실이 아니라 전이입니다.</strong> 그림 1의 벡터에서 읽은 곡선이 표 1, 2와 30칸 일치(손실 차이 ≤ 0.0006). 128의 최적 LR을 쓸 때 후회는 독립 ≤ 0.004, 표준 0.021–0.056(폭 2배당 +0.70옥타브 이동), WD 없음 0.006–0.018이고, 같은 폭의 최소 손실은 세 변형이 거의 같습니다. 폭 1×의 같은 설정 반복 실행 SD는 0.0046입니다.</li>
+<li><strong>정렬 비는 곧 약 1입니다.</strong> 폭 128, 2048의 정렬 비 격차(µP 가정 4배)가 90스텝에 2배 아래로 내려오고 후반 평균 0.99(한 층, 한 실행). 그러나 &quot;B ≫ C가 원인&quot;은 배치 크기를 바꾼 학습 실험이 없는 논증입니다.</li>
+<li><strong>암묵적 warmup은 맞습니다.</strong> 그림 5의 s_t를 읽어 보면 식 (28) 재귀를 실제 일정으로 돌린 값이 0.5–0.9 도달 스텝에서 1.6–5.5 % 안에서 일치하고, 일정 LR 단순형(식 11, 13)은 2.7배 과대입니다.</li>
+<li><strong>µP 없음의 전이 실패는 안정 영역의 수축입니다.</strong> 그림 6에서 µP 없음 + 10 %의 안정 상한이 폭 16배에서 32배 이상 내려가고, 128에서 튜닝한 8e-3은 16×에서 발산하지만 4×에서 튜닝한 LR은 16×에 후회 0입니다. 주 실험은 단일 시드, LLaMA 한 계열, 토큰 20.97B 고정입니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>논문의 학습 실험은 이 맥에서 재현하지 않았습니다.</strong> GPU와 데이터가 필요합니다.</li>
+<li><strong>한 것:</strong> 식 검산(재귀, 구적법, 한 스텝 텐서), 그림 1, 4, 5, 6, 19의 PDF 벡터 읽기와 후회·이동·안정 상한·잡음 재계산(CPU 수 초, 메모리 467 MB 이하).</li>
+<li><strong>공식 코드는 공개되어 있지 않습니다.</strong> 그래서 코드 대조 대신 주장 검증입니다(<code>04</code>).</li>
+</ul>
+<h2>우리 그래프</h2>
+<p><img src="figures/own_transfer_curves.png" alt="전이 곡선" /></p>
+<p class="cap">논문 그림 1에서 읽은 값으로 다시 그린 LR 전이 곡선(별표 = 폭별 최적). 점은 PDF 벡터 마커 중심, 읽은 값이며 표 1과 최대 0.0006 차이.</p>
+<p><img src="figures/own_regret.png" alt="후회" /></p>
+<p class="cap">가장 좁은 폭(128)의 최적 LR을 쓸 때의 손실 후회(그림 1에서 읽은 값). 점선은 최적 주위 2차식 잔차 SD의 중앙값 0.004(곡선 거칠기 척도).</p>
+<p><img src="figures/own_warmup_effect.png" alt="암묵적 warmup" /></p>
+<p class="cap">암묵적 warmup 배율 s_t. 빨강은 논문 그림 5 오른쪽에서 읽은 값, 검정은 식 (28) 재귀를 실제 일정(10 % warmup + 선형 감쇠)으로 돌린 값, 점선은 식 (13).</p>
+<p><img src="figures/own_alignment.png" alt="정렬" /></p>
+<p class="cap">왼쪽: 논문 그림 4 오른쪽에서 읽은 정렬 비(점선은 µP 가정 √C). 오른쪽: 한 스텝 SGD(K = 1, φ = 0)의 갱신 정렬 측정(시드 3개 평균)과 식 (25), 부호 갱신(Adam 첫 스텝)은 속이 빈 표시.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석</h1>
+<p>Kosson, Welborn, Liu, Jaggi, Chen (Amazon FAR, EPFL), &quot;Weight Decay may matter more than µP for Learning Rate Transfer in Practice&quot;, ICLR 2026 포스터, arXiv:2510.19093. 분석 판은 v2(2026-02-13, ICLR 판, 37쪽)입니다. v1(2025-10-21, 29쪽)과의 차이는 §6에 적었습니다. 쪽·절·식·표 번호는 모두 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>학습률(LR)을 작은 모델에서 큰 모델로 옮기는 전이는 큰 규모에서 하이퍼파라미터 탐색 비용을 없애 줍니다. µP는 폭이 커져도 은닉 표현의 갱신 크기가 일정하도록 LR을 폭에 맞춰 줄이는 규칙(Adam이면 η = η_base/m)입니다. 그런데 여러 선행 연구(Wortsman 2024, Blake 2025, Wang &amp; Aitchison 2025, Bergsma 2025)가 <strong>µP는 weight decay를 독립(independent) 변형으로 쓸 때만 실제로 전이된다</strong>고 관찰했고, 왜 그런지는 설명이 없었습니다(§1, 그림 1). 이 논문은 그 이유를 µP의 정렬 가정이 학습 초반 이후에 깨지고 weight decay가 그 자리를 대신하기 때문이라고 주장합니다.</p>
+<h2>2. 방법: 상대 갱신 틀 (§2)</h2>
+<p>층 Y = WX (식 1), X ∈ R^{C×B}, W ∈ R^{K×C}.</p>
+<table>
+<thead>
+<tr>
+<th>식</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(2)</td>
+<td>갱신 정렬 α_ΔW = ‖ΔY‖/(‖ΔW‖‖X‖) = ‖ΔWX‖/(‖ΔW‖‖X‖). 행·표본별 코사인의 가중 제곱평균제곱근. 가중치 정렬 α_W도 같은 꼴</td>
+<td>§2.2</td>
+</tr>
+<tr>
+<td>(3)</td>
+<td>AdamW 평형: ‖W‖ ≈ √(KC·η/λ), ‖ΔW‖/‖W‖ ∝ √(ηλ)</td>
+<td>§2.3, 부록 D</td>
+</tr>
+<tr>
+<td>(4)</td>
+<td>‖ΔY‖/‖Y‖ = (α_ΔW/α_W)·(‖ΔW‖/‖W‖) (상대 표현 변화 = 정렬 비 × 상대 가중치 갱신)</td>
+<td>§2.4</td>
+</tr>
+<tr>
+<td>(5)</td>
+<td>µP 가정: α_ΔW = Θ(1), α_W = Θ(1/√C), 비 = Θ(√C)</td>
+<td>§2.4</td>
+</tr>
+<tr>
+<td>(6)</td>
+<td>따라서 상대 갱신이 1/√m이어야 하고 Adam은 η = η_base/m</td>
+<td>§2.4</td>
+</tr>
+<tr>
+<td>(7), (8)</td>
+<td>폭 m배일 때 표준 스케일링 (η/m, λ), 독립 스케일링 (η/m, mλ)</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>(10)</td>
+<td>가중치의 갱신 합성 W_t = (1−ηλ)^t W_0 + Σ(1−ηλ)^{t−τ}ΔW_τ</td>
+<td>§5.2</td>
+</tr>
+<tr>
+<td>(11)</td>
+<td>독립 스케일링의 암묵적 warmup 배율 s_t (일정 LR 단순 모델)</td>
+<td>§6, 부록 D.3</td>
+</tr>
+<tr>
+<td>(12), (13)</td>
+<td>대체 warmup: 지수 증가 ŝ_t = m^{min(0, t/T_W − 1)}, decay-away ŝ_t = (1 + (m²−1)∏(1−η_τλ)²)^{−1/2}</td>
+<td>§7</td>
+</tr>
+</tbody>
+</table>
+<p>실험은 모두 AdamW(PyTorch 변형, 알고리즘 1)이고, µP 전체가 아니라 Everett 외(2024)의 &quot;표준 매개변수화 + 층별 LR 스케일링&quot;을 µP라 부릅니다(부록 F.2). 입력층·편향·gain의 LR은 1× 폭에서 전역 LR을 스윕한 뒤 고정하고, 폭에 따라 스케일되는 은닉·출력층의 LR만 스윕합니다.</p>
+<h2>3. 핵심 논증 (§3–§7)</h2>
+<ol>
+<li><strong>독립 weight decay는 µP의 상대 갱신 스케일링을 무효화합니다.</strong> 표준 스케일링은 평형에서 상대 갱신이 1/√m로 줄어 µP의 처방(식 6)을 따르고, 독립 스케일링은 곱 ηλ를 보존해 상대 갱신을 전혀 줄이지 않습니다(식 7, 8). 논문은 &quot;이론이 처방한 것과 경험적으로 되는 것의 불일치&quot;를 새로 짚은 점이라 주장합니다(§3).</li>
+<li><strong>정렬 비는 곧 1이 됩니다.</strong> LLaMA 층 <code>layers.13.feed_forward.w1</code>(fan_in 128 대 2048)에서 정렬 비가 폭에 따른 초기값에서 약 1로 떨어집니다(그림 3 가운데, 그림 4 오른쪽, 그림 21). 그래서 상대 표현 변화를 폭에 걸쳐 같게 하려면 상대 가중치 갱신이 폭에 무관해야 하고, 독립 스케일링이 그렇게 합니다(그림 3 오른쪽).</li>
+<li><strong>정렬 가정이 깨지는 이유 (§5, 부록 C).</strong> 갱신 정렬은 배치 크기 B가 폭 C보다 크면 폭에 의존합니다(식 9: 자기 항 1개 + 간섭 항 B−1개). 단순 잡음 모델에서 α_ΔW² ≈ 1/C + 1/B + φ/(1+φ) (식 26, φ는 신호 대 잡음비). 가중치 정렬은 최근 갱신들의 정렬이 지배하게 되어 갱신 정렬과 비슷해집니다(식 10, 그림 21).</li>
+<li><strong>µP + 독립 WD는 암묵적 LR warmup입니다 (§6).</strong> (η, λ) → (η/m, mλ)는 곱이 같아 평형은 같지만 첫 갱신이 m배 작고, 가중치 노름이 평형에 닿으면서 배율 s_t가 1/m에서 1로 올라옵니다(식 11, 그림 5).</li>
+<li><strong>더 강한 warmup으로 µP를 대체할 수 있습니다 (§7).</strong> µP 없이 지수 warmup(exp50)이나 decay-away를 얹으면 LR 전이가 좋아지고 µP만큼은 아니어도 안정적입니다(그림 6, 표 2).</li>
+<li><strong>ResNet-50/ImageNet에서도 대체로 성립하되, 정규화 효과가 교란합니다 (부록 E).</strong> 전이는 LLaMA보다 나쁘고, 훈련 손실 최적 LR은 내려가고 검증 최적 LR은 올라갑니다.</li>
+<li><strong>노름을 고정한 LionAR (부록 H, 그림 19).</strong> 1,000·20,000스텝에서는 상대 LR의 최적이 폭에 거의 무관하고 100스텝에서는 µP 예측처럼 이동한다고 합니다.</li>
+</ol>
+<h2>4. 실험 설정과 규모</h2>
+<ul>
+<li><strong>LLaMA</strong> (부록 F.3): 20 블록, d_emb 128–2048(1×–16×), 헤드 크기 128 고정(헤드 수를 늘림), MLP 3배 확장, 임베딩 비공유. DCLM의 10 % 부분집합(첫 전역 샤드), llama3 토크나이저(어휘 128,256). 20,000스텝 × 배치 256 × 길이 4096 = 1,048,576 토큰/스텝, 총 20.97B 토큰, 최대 폭의 비임베딩 파라미터당 토큰 19.23. 10 % 선형 warmup 뒤 0까지 선형 감쇠, β = (0.9, 0.95), ε = 1e-8, λ = 0.1(gain 제외 전부에 적용), bf16 혼합 정밀도. 폭 2048 한 번 실행에 8 × H200으로 약 14시간.</li>
+<li><strong>LR 격자</strong>: 2배 간격 8점(1e-3, 2e-3, ..., 1.28e-1).</li>
+<li><strong>시드</strong>: 주 실험은 모두 단일 실행입니다. 5시드 평균은 LionAR의 100·1,000스텝에만 있습니다(F.3.6). 오차 막대는 없습니다.</li>
+<li><strong>ResNet</strong> (부록 F.4): ResNet-50 v1.5, 폭 0.25×–4×(4×는 약 384M 파라미터), ImageNet-1k 100 에폭, 배치 1024, 8 × H200으로 4×가 약 10시간.</li>
+</ul>
+<h2>5. 주요 수치 (논문이 숫자로 적은 것)</h2>
+<p>표 1(그림 1의 최소 검증 손실, 괄호는 최적 LR): 독립 WD 4.030 / 3.607 / 3.263 / 2.991 / 2.801(8e-3, 8e-3, 1.6e-2, 8e-3, 8e-3), 표준 WD 4.032 / 3.597 / 3.258 / 2.989 / 2.798(8e-3, 1.6e-2, 3.2e-2, 3.2e-2, 6.4e-2), WD 없음 4.037 / 3.634 / 3.283 / 3.012 / 2.815(1.6e-2, 3.2e-2, 6.4e-2, 6.4e-2, 6.4e-2). 폭은 128, 256, 512, 1024, 2048 순입니다.</p>
+<p>표 2(그림 6, 훈련 손실 마지막 100스텝 평균, 폭 1×/4×/16×): 독립 µP 3.947/3.232/2.792, µP 없음 + 10 % 3.955/3.237/2.785, + 50 % 3.955/3.252/2.808, + decayaway 3.953/3.239/2.800, + exp50 3.953/3.245/2.808.</p>
+<h2>6. v1 → v2 차이</h2>
+<p>v2(ICLR 판)는 v1에 없던 **표 1·2, 부록 G(LR 대 weight decay: 곱 고정 스윕, 그림 17·18), 부록 H(노름 고정 LionAR, 알고리즘 2, 그림 19·20)**와 확장된 관련 연구를 더했습니다(v1 29쪽 → v2 37쪽, 본문 문장 비교와 v1의 &quot;부록 H&quot; 부재로 확인). 초록의 &quot;explain empirical practice&quot;가 &quot;explain empirical observations&quot;로 바뀐 정도의 문구 수정이 있고, 핵심 주장은 같습니다.</p>
+<h2>7. 한계 (저자 서술과 우리 평가)</h2>
+<p>저자 서술: 모델이 AdamW에 한정되고(§9), SGD·행렬 수준 옵티마이저(Muon, Scion)에서는 다를 수 있으며, µP 전체가 아니라 Everett식 단순형을 썼습니다(F.2). 식 11 모델은 실제 모양을 정확히 예측하지 못합니다(§6). ResNet에서는 정규화 교란이 있습니다(§9, 부록 E).</p>
+<p>우리 평가(근거는 <code>03</code>, <code>04</code>):</p>
+<ul>
+<li>주 실험이 **단일 시드, 한 아키텍처 계열(깊이 20 고정), 한 토큰 수(20.97B 고정), 한 배치 크기(1M 토큰 고정)**입니다. 폭을 키울수록 파라미터당 토큰이 4,923에서 19.2로 줄어듭니다(<code>03</code> §8).</li>
+<li>&quot;전이 품질&quot;은 곡선의 최적 위치로 판정하고 손실 비용은 수치로 적지 않습니다. 우리 재계산(<code>03</code> §7)으로는 표준 WD의 전이 후회가 최대 0.056, 독립 WD는 0.004입니다.</li>
+<li>정렬·상대 갱신 측정은 <strong>한 층, 폭 두 개, 한 실행</strong>(layers.13.feed_forward.w1)입니다. 다른 층은 정렬 비 막대(그림 21)만 있습니다.</li>
+<li>잡음 모델(식 14–26)은 SGD(식 20)이고 실험은 Adam입니다. 첫 스텝 부호 갱신은 정렬이 작은 B에서 SGD의 0.80배입니다(<code>03</code> §4).</li>
+<li>이론은 §3과 §5의 서술적 논증이고 정리가 없습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구</h1>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AdamW와 weight decay의 두 변형</td>
+<td>Loshchilov &amp; Hutter 2019 (arXiv:1711.05101, 이 저장소 <code>adamw/</code>)</td>
+<td>&quot;독립&quot; 변형이 원 논문의 λ(스텝당 감쇠율), PyTorch는 ηλ입니다(알고리즘 1, F.1). <code>adamw/</code> <code>03</code> §1.3이 같은 단위 환산을 이미 검산했습니다</td>
+</tr>
+<tr>
+<td>weight decay = 유효 학습률</td>
+<td>Van Laarhoven 2017, Zhang 외 2019 (1810.12281), Li &amp; Arora 2020, Wan 외 2021 (2006.08419)</td>
+<td>&quot;weight decay는 정규화가 아니라 상대 갱신을 조절한다&quot;는 §2.3의 전제</td>
+</tr>
+<tr>
+<td>평형 가중치 노름, 상대 갱신 √(ηλ), 회전 평형</td>
+<td>Kosson 외 2024b, Rotational Equilibrium (2305.17212, ICML 2024)</td>
+<td>식 (3)과 부록 D의 재귀는 이 논문 구조를 이어받음. 부록 D.1이 &quot;Kosson 외 2024b와 비슷한 모델&quot;이라 밝힘</td>
+</tr>
+<tr>
+<td>상대 갱신, warmup은 큰 초기 표현 변화를 막는 것</td>
+<td>Kosson 외 2024a (2410.23922, NeurIPS 2024), LionAR</td>
+<td>§7과 부록 H의 알고리즘 2, 신호 대 잡음비 φ의 정의(식 16)가 여기서 옴</td>
+</tr>
+<tr>
+<td>µP, 폭 전이</td>
+<td>Yang &amp; Hu 2021 (2011.14522), Yang 외 2021 (2203.03466, <code>mup/</code>)</td>
+<td>식 (6)의 처방은 TP5 부록 B.3과 일치한다고 논문이 확인</td>
+</tr>
+<tr>
+<td>지역 변화와 스펙트럼 노름 기반 µP 유도</td>
+<td>Yang, Simon, Bernstein 2023 (2310.17813)</td>
+<td>이 논문이 &quot;지역 표현 변화&quot;만 보는 단순화의 근거 (§2.1, 각주 1)</td>
+</tr>
+<tr>
+<td>정렬 지수와 층별 LR 스케일링</td>
+<td>Everett 외 2024 (2407.05872, ICML 2024)</td>
+<td>이 논문의 &quot;µP&quot;는 Everett의 표준 매개변수화 + 층별 LR(Adafactor &quot;Full Align&quot; 규칙). 무정렬(no-alignment) 설정이 이 논문 결과와 잘 맞는다고 부록 A가 적음</td>
+</tr>
+<tr>
+<td>독립 weight decay가 µP에 필요하다는 관찰</td>
+<td>Wortsman 외 2024 (2309.14322), Blake 외 2025 (u-µP, 2407.17465), Wang &amp; Aitchison 2025 (2405.13698), Bergsma 외 2025 (2505.13738)</td>
+<td>이 논문의 출발점. 설명은 Wang &amp; Aitchison의 EMA 시간 척도(그리고 논문은 그 정당화가 없다고 지적)</td>
+</tr>
+<tr>
+<td>임계 배치 크기</td>
+<td>McCandlish 외 2018 (1812.06162)</td>
+<td>식 (26)의 φ/(1+φ) 항을 &quot;임계 배치 크기 φ⁻¹ + 1의 역수&quot;로 읽음 (부록 C)</td>
+</tr>
+<tr>
+<td>코드 기반, 데이터</td>
+<td>Lingua(Meta, 수정판), DCLM(Li 외 2024)</td>
+<td>학습 설정 (F.3)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과의 대조</h2>
+<table>
+<thead>
+<tr>
+<th>설명</th>
+<th>핵심</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wang &amp; Aitchison 2025</td>
+<td>AdamW 가중치는 갱신의 지수이동평균. 시간 척도 τ = 1/(ηλ)가 크기에 걸쳐 일정해야 함</td>
+<td>논문 §8은 &quot;정당화가 없고 갱신 간 의존을 무시&quot;한다고 비판하고, 대신 µP의 상대 표현 변화에 직접 연결. 두 설명은 독립 스케일링에서 같은 처방(ηλ 일정)을 냄</td>
+</tr>
+<tr>
+<td>Everett 외 2024</td>
+<td>정렬 지수에 따라 최적 LR 스케일이 달라짐. 모든 매개변수화가 전이 가능</td>
+<td>이 논문은 정렬을 한 스텝 단위로 재고(Everett는 시작점부터의 총 변화), weight decay의 역할을 더함</td>
+</tr>
+<tr>
+<td>Haas 외 2025 (2505.22491)</td>
+<td>µP가 예측하는 것보다 높은 LR이 쓰이는 이유는 손실 함수(교차 엔트로피)가 마지막 층을 안정시키기 때문</td>
+<td>정렬 변화를 원인에서 제외. 논문은 측정 정의가 달라서 결론이 다를 수 있다고 적음</td>
+</tr>
+<tr>
+<td>Muon, Scion</td>
+<td>행렬 수준 옵티마이저는 일정한 낮은 갱신 정렬을 만들 수 있어 복잡성을 우회 (§9 추측)</td>
+<td>논문 서술은 추측. <code>muon_scalable/</code>(Muon is Scalable)이 weight decay와 갱신 RMS 맞춤을 다룸</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 이 저장소 다른 분석과의 관계</h2>
+<ul>
+<li><code>mup/</code> (µP, arXiv:2203.03466): <code>04</code> C5가 이 논문을 초록 수준으로 인용했습니다. 이번 분석으로 그 칸을 본문 수준으로 갱신할 수 있습니다(<code>04</code> C1–C4). <code>mup/</code>의 &quot;MuAdamW는 weight decay에 width_mult를 곱해 ηλ를 폭에 무관하게 둔다&quot;(D6)가 이 논문의 <strong>독립 스케일링과 같은 처방</strong>이라는 점이 핵심 연결입니다. 즉 공식 µP 코드는 이미 독립 변형을 쓰고, 이 논문이 그것이 왜 필요한지의 설명을 제공합니다.</li>
+<li><code>adamw/</code> (AdamW, arXiv:1711.05101): <code>04</code> C4, C8이 초록 수준으로 인용. 이 논문의 식 (3)과 <code>adamw/</code> <code>03</code> §1의 단위 환산(λ = lr·weight_decay)이 같은 대상입니다.</li>
+<li><code>muon_scalable/</code>: 평형 RMS u·√(η/(λ(2−ηλ)))를 이미 계산했습니다. 이 분석의 식 (31) ρ∞² = η²/(1−a²) = η/(λ(2−ηλ))와 같은 식입니다(u = 1). 그쪽이 쓰는 AdamW 갱신 RMS 0.2는 우리 재계산(<code>03</code> §6)의 스텝당 갱신 대 모델 비 0.234–0.237과 같은 크기입니다.</li>
+<li><code>fantastic_optimizers/</code>, <code>schedule_free/</code>, <code>wsd_scaling/</code>: weight decay와 학습률 일정을 같이 다루는 분석입니다. <code>wsd_scaling/</code>, <code>schedule_free/</code>는 일정 모양(냉각, 평균)을, 이 논문은 일정과 weight decay가 상대 갱신으로 같이 묶인다는 틀(부록 D, G)을 줍니다.</li>
+</ul>
+<h2>4. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>규모</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2510.19093</td>
+<td>arXiv 비독점 배포 라이선스</td>
+<td>37쪽</td>
+<td>v2 2026-02-13</td>
+<td>그림 게시 불가</td>
+</tr>
+<tr>
+<td>OpenReview</td>
+<td>openreview.net/forum?id=PvTxIdZc1E</td>
+<td></td>
+<td></td>
+<td></td>
+<td>ICLR 2026 포스터 (<code>iclr.cc/virtual/2026/poster/10009637</code>)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td><strong>확인되지 않음</strong></td>
+<td></td>
+<td></td>
+<td></td>
+<td>arXiv abs, OpenReview 페이지, 저자 홈페이지(atlikosson.github.io), 저자 GitHub(atlikosson, 저장소는 홈페이지 하나)를 확인(2026-12-27). 코드 링크 없음</td>
+</tr>
+<tr>
+<td>Lingua (실험 기반 코드, 수정판은 비공개)</td>
+<td>github.com/facebookresearch/lingua</td>
+<td>BSD-3-Clause</td>
+<td>별 4,775</td>
+<td>2025-07-18</td>
+<td>논문은 &quot;수정한 Lingua&quot;라고만 적음</td>
+</tr>
+<tr>
+<td>REQ (회전 평형 코드, 같은 제1저자 이전 연구)</td>
+<td>github.com/epfml/REQ</td>
+<td>Apache-2.0</td>
+<td>별 20</td>
+<td>2024-06-10</td>
+<td>식 (3) 계열 실험의 참고 구현</td>
+</tr>
+<tr>
+<td>DCLM</td>
+<td>github.com/mlfoundations/dclm</td>
+<td>MIT</td>
+<td>별 1,489</td>
+<td>2025-09-09</td>
+<td>데이터는 10 % 부분집합(첫 전역 샤드)</td>
+</tr>
+</tbody>
+</table>
+<p>공식 코드가 없어 <code>04</code>는 코드 대조 대신 주장 검증(C1–Cn)입니다.</p>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>모든 계산은 CPU, 학습 없음입니다. 닫힌 식·재귀 산술, 가우스-에르미트 구적법(결정적), 한 스텝 무작위 텐서(시드 고정, 3개 뽑음), 논문 PDF의 <strong>벡터 그림에서 마커 좌표를 읽은 값</strong>(그림 1, 4, 5, 6, 19)만 썼습니다. 표본을 많이 뽑는 시뮬레이션과 학습은 하지 않았습니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>내용</th>
+<th>시간·메모리(memguard 피크)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/wd_checks.py</code> → <code>wd_checks_results.json</code></td>
+<td>§1–§6, §8</td>
+<td>약 20 s, 467 MB</td>
+</tr>
+<tr>
+<td><code>analysis/read_figs.py</code> → <code>fig_reads.json</code></td>
+<td>PDF 벡터에서 그림 1, 4, 5, 6, 19의 점·곡선 읽기</td>
+<td>수 초, 16 MB</td>
+</tr>
+<tr>
+<td><code>analysis/transfer_metrics.py</code> → <code>transfer_metrics_results.json</code></td>
+<td>§7</td>
+<td>1 s 미만, 13 MB</td>
+</tr>
+<tr>
+<td><code>analysis/plot_figs.py</code></td>
+<td>직접 그린 그림 4장</td>
+<td>수 초, 104 MB</td>
+</tr>
+</tbody>
+</table>
+<p>환경: 저장소 밖의 공용 Python 3.12 가상환경(torch 2.15, numpy 1.26, scipy 1.13, matplotlib, PyMuPDF). 설치한 것 없음.</p>
+<h2>1. AdamW 평형: 식 (3), (28)–(35)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>재귀 (28) 대 닫힌 식 (30), 5개 (η, λ) 조합, 20,000스텝</td>
+<td>상대 차이 최대 7.2e-13</td>
+</tr>
+<tr>
+<td>ρ∞² = η²/(1−a²) (식 31)와 근사 η/(2λ)</td>
+<td>ηλ = 4e-4에서 ρ∞의 비 0.9999, ηλ = 6.4e-3에서 0.9984. 근사는 정확</td>
+</tr>
+<tr>
+<td>평형 상대 갱신 √(2ηλ − η²λ²) (식 34) 대 √(2ηλ)</td>
+<td>η=4e-3, λ=0.1: 0.028281 대 0.028284. 재귀의 20,000스텝 값 0.028281</td>
+</tr>
+<tr>
+<td>(η, λ) = (4e-3, 0.1)과 (η/16, 16λ) = (2.5e-4, 1.6)의 평형 상대 갱신</td>
+<td>둘 다 0.028281 (곱 ηλ = 4e-4가 같음)</td>
+</tr>
+<tr>
+<td>무 weight decay 식 (35)</td>
+<td>ρ² = ρ0² + tη²와 상대 차이 3.2e-13, 상대 갱신 t^{-0.5} 기울기 측정 −0.4985</td>
+</tr>
+<tr>
+<td>폭 m배(1–16)에서 표준 (η/m, λ)</td>
+<td>상대 갱신 지수 −0.500, 평형 RMS 지수 −0.500 (µP 식 6의 m^{-1/2}와 같음)</td>
+</tr>
+<tr>
+<td>독립 (η/m, mλ)</td>
+<td>상대 갱신 지수 0.000, 평형 RMS 지수 <strong>−1.000</strong></td>
+</tr>
+<tr>
+<td>(η/√m, √mλ) (논문이 §6에서 제안한 대안)</td>
+<td>상대 갱신 지수 0.000, 평형 RMS 지수 −0.500</td>
+</tr>
+</tbody>
+</table>
+<p><strong>일치.</strong> 식 (3)의 비례 관계와 §3의 &quot;표준 스케일링은 평형에서 µP 처방을 따르고 독립 스케일링은 그것을 무효화한다&quot;는 산술로 맞습니다. 단 **식 (3)의 상수는 √(KCη/(2λ))**입니다(논문은 비례 기호로 2를 생략). §6 본문의 &quot;ρ∞ = η/2λ&quot;는 ρ∞²의 오기입니다(식 31이 ρ∞² = η²/(1−a²) ≈ η/2λ). 독립 스케일링은 평형 가중치 RMS를 1/m로 줄이므로(논문 §6 마지막 단락이 지적) 가중치 노름이 폭에 따라 초기값(1/√C)보다 작아집니다: 우리 계산으로 그림 5 설정(폭 2048, m = 16)에서 평형 RMS가 µP 없음 0.1414, 독립 0.00884이고 초기 RMS 0.0221은 각각 평형의 0.156배, 2.50배입니다.</p>
+<h2>2. AdamW 한 스텝: 알고리즘 1</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>알고리즘 1(식 그대로)과 <code>torch.optim.AdamW(lr, weight_decay=λ)</code>, 10스텝, 16×64 float64</td>
+<td>최대 절대 차이 5.6e-17</td>
+</tr>
+<tr>
+<td>첫 스텝 갱신 크기 ‖ΔW‖/(η√(KC)) (편향 보정 후 m̂/√v̂ = sign g)</td>
+<td>1.0000 (0.9999998, ε 효과)</td>
+</tr>
+<tr>
+<td>첫 스텝 상대 갱신 비 (η/16 대 η, 같은 ρ0)</td>
+<td>0.0625 = 1/m</td>
+</tr>
+<tr>
+<td>규모 불변 층(열별 RMS 정규화) W → κW, κ = 1, 2, 10</td>
+<td>갱신의 절대 크기 0.128로 같음, 상대 갱신 0.0321 / 0.0161 / 0.00321(∝ 1/κ), 기울기 노름도 ∝ 1/κ</td>
+</tr>
+</tbody>
+</table>
+<p><strong>일치.</strong> 그림 2의 논점(&quot;절대 갱신 크기가 같아도 규모 변환에서는 영향이 다르고 상대 갱신만 불변&quot;)을 한 스텝으로 확인했습니다. 논문의 식 (3)이 쓰는 &quot;Adam이 ‖ΔW‖ ∝ η√(KC)를 준다&quot;는 첫 스텝에서 정확히 성립합니다.</p>
+<h2>3. 모멘텀과 &quot;갱신의 원소별 RMS = 1&quot; 가정 (부록 D.1)</h2>
+<p>부록 D.1은 갱신의 원소별 RMS를 1로 두고, 모멘텀이 있으면 &quot;현재 기울기의 총 기여(충격 응답 합)&quot;로 대체한다고 적습니다.</p>
+<ul>
+<li>충격 응답 합 Σ(1−β₁)β₁ᵏ = 1.0000. 상관 없는 기울기에서 W_T − W_0의 분산 증가는 스텝당 η²의 0.9966배(T = 4000, 편향 보정 포함). 즉 <strong>&quot;총 기여&quot; 정의에서는 가정이 맞습니다.</strong></li>
+<li>같은 모델에서 <strong>스텝당 갱신</strong>의 RMS는 √((1−β₁)/(1+β₁)) = 0.2294(β₁ = 0.9). 그림 5, 9처럼 한 스텝의 ‖ΔW‖를 직접 재면 모델이 말하는 η/ρ보다 이 배율만큼 작게 나옵니다. §6에서 이 예측을 측정과 대조합니다.</li>
+</ul>
+<h2>4. 정렬: 식 (2), (4), (5)와 한 스텝 SGD</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (2)의 가중 코사인 형태 대 ‖ΔWX‖/(‖ΔW‖‖X‖)</td>
+<td>차이 1.4e-17</td>
+</tr>
+<tr>
+<td>식 (4) 항등식</td>
+<td>차이 0.0</td>
+</tr>
+<tr>
+<td>초기화 시점 가중치 정렬 α_W·√C (무작위 W ~ N(0, 1/C), X 256열, 한 번 뽑음)</td>
+<td>C = 128, 512, 2048에서 1.008, 0.997, 1.002 (식 5의 α_W = Θ(1/√C))</td>
+</tr>
+<tr>
+<td>한 스텝 SGD, 뉴런 1개(K = 1), φ = 0, C = 256·2048, B = 1–16384, 시드 3개 평균, 15칸</td>
+<td>측정/식 (25) = 0.978–1.069 (시드 3개 간 (최대−최소)/평균이 칸마다 최대 6.6 %)</td>
+</tr>
+<tr>
+<td>같은 칸의 Adam 첫 스텝(부호 갱신) 정렬 / SGD 정렬</td>
+<td>0.798–0.997. B = 1에서 0.80(= √(2/π)), B ≫ C에서 1에 접근</td>
+</tr>
+</tbody>
+</table>
+<p><strong>일치(SGD).</strong> 부록 C의 잡음 모델은 SGD(식 20) 한 스텝에서 측정과 7 % 안에서 맞습니다: B ≪ C에서 α ≈ 1/√B, B ≫ C에서 α ≈ 1/√C (그림 10과 같은 모양). <strong>단서:</strong> 실험은 Adam이고, 첫 스텝 부호 갱신의 정렬은 작은 B에서 SGD의 0.80배입니다. 모멘텀과 v̂ 정규화를 가진 학습 중 Adam의 정렬에는 이 모델이 직접 보증되지 않습니다.</p>
+<h2>5. 부록 C 식 (22)–(26)</h2>
+<p>기댓값을 가우스-에르미트 구적법(4절점, 피적분 차수 4 ≤ 7)으로 <strong>정확히</strong> 계산해 (C, B) = (2,1), (3,1), (2,2), (2,3)에 φ = 0, 0.5, 2를 넣은 12칸과 대조했습니다. x̃_b, s는 표준 정규, y'_b = ±1의 모든 부호 조합.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E‖X‖² = BC (22e)</td>
+<td>최대 상대 오차 1.8e-15</td>
+</tr>
+<tr>
+<td>E‖Δw‖² = η²C(1+Bφ)/(B(1+φ)) (23g)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td>E‖ΔwᵀX‖² (24f)</td>
+<td>마지막 항을 <strong>2BφC²</strong>로 쓰면 같음. <strong>논문 (24f)의 인쇄본은 2BφC</strong>라서 φ &gt; 0인 칸에서 구적법과 12.5 %(C = 2, B = 1), 21.6 %(C = 3, B = 1)씩 어긋남. 식 (25)는 C로 나눈 뒤라 2BφC가 맞게 들어 있음 → (24f)의 인쇄 오류</td>
+</tr>
+<tr>
+<td>식 (25) α² = E‖ΔwᵀX‖²/(E‖Δw‖²E‖X‖²)</td>
+<td>12칸 모두 같음(1.8e-15). φ = 0에서 1/B + 1/C + 1/(BC)와 정확히 같음(2.2e-16)</td>
+</tr>
+<tr>
+<td>식 (26) α ≈ √(1/C + 1/B + φ/(1+φ)) 대 식 (25), C = 2⁴–2¹⁴, B = 2⁰–2²⁰, φ ∈ {0, 1e-4, ..., 10} 1,617칸</td>
+<td>비 0.972–1.382, 중앙값 0.9999. 최악은 B = 1, φ = 10(근사는 1을 넘는 값을 줌)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>식 (25)의 해는 맞고 근사 (26)은 B가 크거나 φ가 작으면 좋습니다.</strong> 다만 (25)의 &quot;비의 기댓값을 기댓값의 비로 대체&quot;(식 21)는 한 번 더 근사이고 한 스텝 측정과 7 % 안에서 맞았습니다(§4).</p>
+<h2>6. 암묵적 warmup: 식 (11), (13), (32), (37)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 (37d) 대 재귀 (28)을 두 설정에 따로 돌려 얻은 s_t, (m, ρ0/ρ∞) = (16, 0.156), (16, 1), (4, 2.5), (16, 5)</td>
+<td>최대 절대 차이 8.4e-14. s_0 = 1/m 정확, s_∞ → 1</td>
+</tr>
+<tr>
+<td>식 (11) 특수형(ρ0 = ρ∞) 1/√(1 + (m²−1)a^{2t})</td>
+<td>차이 1.1e-16</td>
+</tr>
+<tr>
+<td>식 (32) T_EQ, 8칸(두 (η, λ) × ρ0/ρ∞ ∈ {0.1, 0.4, 3, 5})</td>
+<td>재귀로 잰 첫 도달 스텝이 <strong>ρ²가 평형의 √2배 안</strong>일 때와 식 (32)의 인쇄본이 1스텝 안에서 같음(1523 대 1522, 1317 대 1317, 3701 대 3701, 5074 대 5074). 본문 서술(&quot;RMS 값이 평형의 √2배 안&quot;, 분기 조건 ρ0 &lt; ρ∞/√2, &gt; √2ρ∞)과는 어긋남: RMS 해석이면 로그 인자는 2(1−q²), q²−1이어야 하고 그 값은 854, 649, 2599, 3973</td>
+</tr>
+</tbody>
+</table>
+<p><strong>식 (32)의 경계 서술은 로그 인자와 맞지 않음(경미).</strong> 식 자체는 ρ² 기준에서 맞습니다.</p>
+<p><strong>그림 5 설정과 대조.</strong> LLaMA 폭 2048, η = 4e-3, λ = 0.1, m = 16(독립 스케일링 (η/16, 1.6)), 10 % 선형 warmup(2,000스텝) + 0까지 선형 감쇠 20,000스텝, ρ0 = 1/√2048, 층 <code>layers.13.feed_forward.w1</code>. 그림 5 오른쪽의 s_t(865점)를 벡터에서 읽었고, 첫 점 s ≈ 0.0625 = 1/16이 맞아 y 교정이 맞음을 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>s_t가 처음 닿는 스텝</th>
+<th>0.25</th>
+<th>0.5</th>
+<th>0.75</th>
+<th>0.9</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 5에서 읽은 값</td>
+<td>1,914</td>
+<td>2,693</td>
+<td>4,102</td>
+<td>5,631</td>
+</tr>
+<tr>
+<td>식 (28) 재귀를 <strong>실제 일정</strong>으로</td>
+<td>1,619</td>
+<td>2,544</td>
+<td>3,964</td>
+<td>5,719</td>
+</tr>
+<tr>
+<td>식 (13) decay-away 배율(일정 LR 모델의 일반화)</td>
+<td>4,752</td>
+<td>7,347</td>
+<td>10,032</td>
+<td>13,260</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 §6은 &quot;이 모델이 그림 5의 모양을 정확히 예측하지 못하고 평형 도달 시간을 과대평가한다&quot;고 적었습니다. <strong>일정 LR 단순형(식 11, 13)에 대해서는 맞습니다</strong>(0.5 도달 7,347 대 2,693, 2.7배). 그러나 같은 모델의 <strong>재귀(식 28)를 실제 일정(warmup + 선형 감쇠)으로 돌리면 0.5–0.9 도달 스텝이 측정과 1.6–5.5 % 안</strong>(0.25에서 15 %)에서 맞습니다. 즉 모델 자체는 적절하고 일정 LR 단순화가 문제였던 것입니다. 한 층, 한 실행의 비교입니다.</li>
+<li><strong>절대 크기.</strong> 재귀의 상대 갱신 η_t/ρ_t는 측정보다 4.2–4.3배 큽니다: 1,000–15,000스텝에서 측정/모델 = 0.234, 0.237, 0.236, 0.234, 0.237(기본 설정), 5,000스텝 이후 독립 설정도 0.232–0.236. 이는 §3의 스텝당 갱신 RMS 0.2294(β₁ = 0.9, 상관 없는 잡음)와 3 % 안에서 같은 크기입니다. 해석: 모델의 η/ρ는 &quot;총 기여&quot;이고 그림은 &quot;스텝당 갱신&quot;입니다. 이 설명은 일치로 지지되지만 상관관계이고 원인 검증은 아닙니다. <strong>비 s_t에는 영향이 없어</strong> 위 도달 스텝 비교는 그대로입니다. (같은 크기의 0.2가 <code>muon_scalable/</code>에서 AdamW 갱신 RMS 맞춤값으로 쓰입니다.)</li>
+<li>모델이 예측하는 가중치 RMS: 기본 설정은 2,000스텝에 ρ0의 4.08배, 독립 설정은 0.72배 → 10,000스텝 0.33배(가중치가 초기값 아래로 줄어듦).</li>
+</ul>
+<h2>7. 그림 1, 6, 19에서 읽은 값으로 학습률 전이 재계산</h2>
+<p><strong>읽기 검증.</strong> 그림 1의 15곡선(폭 5 × 3 변형)과 그림 6의 15곡선에서 8개 학습률 점을 읽고(원 마커 중심, y는 눈금선 교정), 논문의 표 1, 2가 적은 최소 손실·최적 LR과 비교했습니다: <strong>30칸 모두 최적 LR 격자점이 일치하고 손실 차이는 최대 0.0006</strong>입니다. 점이 안 찍힌 격자점은 그림 위 끝(손실 약 4.3–4.4)을 넘은 값(발산 포함)으로 봅니다.</p>
+<p><strong>표 1(그림 1) 전이 지표</strong> (LR 격자는 2배 간격이라 격자 번호 = log₂(LR/1e-3)):</p>
+<table>
+<thead>
+<tr>
+<th>변형</th>
+<th>최적 base LR (폭 128–2048)</th>
+<th>가장 좁은 폭의 최적 LR을 그대로 쓸 때 손실 후회 (256 / 512 / 1024 / 2048)</th>
+<th>폭 2배당 최적 이동</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>독립 WD</td>
+<td>8e-3, 8e-3, 1.6e-2, 8e-3, 8e-3</td>
+<td>0 / 0.0041 / 0 / 0</td>
+<td>0.00옥타브</td>
+</tr>
+<tr>
+<td>표준 WD</td>
+<td>8e-3, 1.6e-2, 3.2e-2, 3.2e-2, 6.4e-2</td>
+<td>0.0213 / 0.0271 / 0.0430 / 0.0564</td>
+<td><strong>+0.70옥타브</strong> (총 +3)</td>
+</tr>
+<tr>
+<td>WD 없음</td>
+<td>1.6e-2, 3.2e-2, 6.4e-2, 6.4e-2, 6.4e-2</td>
+<td>0.0064 / 0.0150 / 0.0179 / 0.0166</td>
+<td>+0.50옥타브 (총 +2)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표준 WD의 base LR을 m으로 나눈 실제 LR의 최적은 8e-3, 8e-3, 8e-3, 4e-3, 4e-3입니다. 폭 16배에서 실제 최적 LR이 2배 줄었을 뿐이고(µP 처방은 16배), µP 처방 LR 5e-4는 최적 4e-3보다 8배 낮습니다. 독립 WD의 실제 LR 최적은 1/m 지수 −1.00입니다(η/m, 최적 base LR 일정).</li>
+<li><strong>같은 폭의 최소 손실은 세 변형이 사실상 같습니다</strong>(표 1): 표준 − 독립 = +0.002, −0.010, −0.005, −0.002, −0.003. WD 없음은 +0.007–+0.027로 약간 나쁩니다. 따라서 독립 WD의 이득은 &quot;최적 LR을 다시 찾지 않아도 된다&quot;는 전이이고 손실 자체가 낮아지는 것이 아닙니다. 논문 초록의 &quot;facilitating learning rate transfer&quot;가 정확한 표현입니다.</li>
+<li><strong>후회의 크기 환산.</strong> 독립 WD 최소 손실의 폭 2배당 이득은 0.423, 0.344, 0.272, 0.190입니다. 표준 WD의 폭 2048 후회 0.056은 마지막 폭 2배 이득의 0.29배(고정 토큰에서 폭 1.22배, 파라미터·FLOPs 약 1.5배 상당)입니다. 작지 않지만 극적이지도 않습니다.</li>
+<li><strong>잡음 척도.</strong> (a) 20개 곡선에서 최적 주위 5점에 log₂ LR의 2차식을 맞춘 잔차 표준편차 중앙값 0.0040(최대 0.0079). (b) 그림 6의 네 곡선은 폭 1×에서 m = 1이라 독립 µP, exp50, decayaway의 추가 배율이 항등입니다. 같은 설정을 따로 돌린 4회 실행으로 볼 수 있고, 학습률 격자 점 7개(번호 0–6)에서 4회의 표준편차 중앙값 0.0046(0.0029–0.0068), 최소 손실은 3.947 / 3.955 / 3.953 / 3.953(범위 0.008)입니다. 가장 높은 LR(1.28e-1)에서는 4.2137 / 4.2125 / 4.3187 / 4.2138로 한 번이 0.1 벗어납니다. 독립 µP 곡선이 7개 격자점 모두에서 가장 낮아(3–12e-3) 순수한 무작위 잡음만은 아닐 수 있습니다(코드 판 차이 등, 논문 서술 없음). <strong>결론: 폭 128에서 손실 잡음은 0.003–0.007 수준이며 독립 WD의 후회 ≤ 0.004는 잡음과 구별되지 않고 표준 WD의 후회 0.021–0.056은 잡음의 5–12배입니다</strong>(폭이 클 때의 잡음은 측정되지 않았고 단일 실행입니다).</li>
+</ul>
+<p><strong>표 2(그림 6) 지표</strong> (폭 1×, 4×, 16×):</p>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>최적 LR</th>
+<th>1× 최적 LR의 후회 (4× / 16×)</th>
+<th>최소 손실 (16×, 독립 µP 대비)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>독립 µP + 10 %</td>
+<td>8e-3, 8e-3, 8e-3</td>
+<td>0 / 0</td>
+<td>2.792 (기준)</td>
+</tr>
+<tr>
+<td>µP 없음 + 10 %</td>
+<td>8e-3, 4e-3, 4e-3</td>
+<td>0.0002 / <strong>8e-3에서 발산(그림 위 끝 밖)</strong></td>
+<td>2.785 (−0.007)</td>
+</tr>
+<tr>
+<td>µP 없음 + 50 %</td>
+<td>1.6e-2, 4e-3, 4e-3</td>
+<td>0.0087 / 0.0514</td>
+<td>2.808 (+0.016)</td>
+</tr>
+<tr>
+<td>+ exp50</td>
+<td>8e-3, 8e-3, 8e-3</td>
+<td>0 / 0</td>
+<td>2.808 (+0.016)</td>
+</tr>
+<tr>
+<td>+ decayaway</td>
+<td>8e-3, 8e-3, 8e-3 (16×의 다음 격자점은 위 끝 밖)</td>
+<td>0 / 0</td>
+<td>2.800 (+0.008)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>&quot;µP 없음 + 10 %&quot;의 전이 실패는 1×에서 4×로 가는 한 격자(2배)입니다. <strong>4×의 최적(4e-3)을 16×에 쓰면 후회가 0</strong>입니다(최적이 같은 칸). 즉 &quot;작은 모델&quot;을 128이 아니라 512에서 고르면 µP 없이도 전이됩니다. 128(약 4.3M 비임베딩 파라미터)에서 고른 LR이 큰 폭에서 발산하는 것이 그림 6 가운데의 핵심입니다.</li>
+<li>16×의 µP 없음 + 10 % 최소 손실(2.785)은 독립 µP(2.792)보다 −0.007 낮고, exp50·decayaway는 +0.016, +0.008 높습니다. 차이는 1× 반복 표준편차(0.0046)의 1.5–3.5배이고 모두 단일 실행(폭이 클 때의 잡음은 모름)이라 <strong>방법 간 손실 순서는 확정하기 어렵습니다.</strong></li>
+<li>exp50, decayaway가 LR 최적을 고정하는 것(후회 0)은 구분됩니다.</li>
+<li><strong>안정 상한(그림 6에서 마커가 있는 가장 높은 격자점, 그 다음 점은 그림 위 끝 밖).</strong> µP 없음 + 10 %는 1× ≥ 1.28e-1(격자 끝), 4× 3.2e-2, 16× <strong>4e-3</strong>으로, 폭 16배에서 상한이 32배 이상 내려갑니다(µP의 1/m 처방은 16배). 같은 구간에서 최적은 8e-3에서 4e-3으로 2배만 내려가 <strong>16×의 최적(4e-3)이 안정 상한과 같은 격자점</strong>입니다. 독립 µP는 상한이 6.4e-2(16×)로 최적 8e-3과 세 칸 떨어져 있고, exp50은 16×의 상한 1.6e-2(최적 8e-3, 한 칸 떨어짐), decayaway는 8e-3(최적과 같음, 안정 한계). 즉 &quot;µP 없음&quot;에서 전이를 깨는 것은 최적의 이동보다 <strong>안정 영역의 수축</strong>이고, 이것이 µP(독립)가 주는 여유입니다. 안정 상한은 격자가 2배 간격이고 위 끝 밖의 값이라 상한 자체의 정밀도는 한 칸입니다.</li>
+</ul>
+<p><strong>그림 19(LionAR, 상대 LR, 노름 고정)</strong> (읽은 최적 log₁₀ 상대 LR, 격자 간격 100스텝 0.5옥타브, 1,000·20,000스텝 0.67옥타브):</p>
+<table>
+<thead>
+<tr>
+<th>스텝</th>
+<th>폭 128 → 2048 최적 이동</th>
+<th>µP 예측 (총 −2옥타브)</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100 (5시드 평균)</td>
+<td>−2.5옥타브 (−1.89 → −2.64)</td>
+<td>일치 범위(격자 1칸 0.5)</td>
+<td></td>
+</tr>
+<tr>
+<td>1,000 (5시드 평균)</td>
+<td>−0.67옥타브 (한 칸, 2048만)</td>
+<td>격자 반 칸 불확실성 안에서 −0.33에서 −1.0</td>
+<td>폭 2048은 점 5개뿐(가장 높은 LR 점들이 그림 밖)</td>
+</tr>
+<tr>
+<td>20,000 (단일 실행)</td>
+<td>−0.67옥타브 (128 → 256 한 칸, 이후 평탄)</td>
+<td>위와 같음</td>
+<td>점 10개 모두 있음</td>
+</tr>
+</tbody>
+</table>
+<p>20,000스텝에서 최적은 128이 −1.647, 나머지 네 폭이 −1.8485로 같고 µP 예측(−2옥타브)과 1.0–1.7옥타브(격자 반 칸 불확실성 포함) 차이가 나므로, µP 예측은 반박되고 &quot;일정&quot;은 격자 한 칸 안에서 맞습니다.</p>
+<h2>8. 규모 산술 (부록 F.3)</h2>
+<p>블록 20개, 어텐션 4d², MLP 3배 확장 SwiGLU 3 × 3d² = 9d², 임베딩 제외 → 비임베딩 파라미터 260d²:</p>
+<table>
+<thead>
+<tr>
+<th>d_emb</th>
+<th>비임베딩 파라미터</th>
+<th>토큰/파라미터 (20.97B 토큰)</th>
+<th>6ND FLOPs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>128</td>
+<td>4.26M</td>
+<td>4,923</td>
+<td>5.4e17</td>
+</tr>
+<tr>
+<td>256</td>
+<td>17.0M</td>
+<td>1,231</td>
+<td>2.1e18</td>
+</tr>
+<tr>
+<td>512</td>
+<td>68.2M</td>
+<td>308</td>
+<td>8.6e18</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>273M</td>
+<td>77</td>
+<td>3.4e19</td>
+</tr>
+<tr>
+<td>2048</td>
+<td>1.0905B</td>
+<td><strong>19.23</strong></td>
+<td>1.4e20</td>
+</tr>
+</tbody>
+</table>
+<p>논문이 적은 &quot;19.23 tokens per non-embedding parameter&quot;와 &quot;1B params&quot;를 재현합니다(아키텍처 서술이 맞음). 그림 1의 폭 2048만 변형 3 × 학습률 8 = 24회로 보고된 14시간 × 8 H200을 곱하면 약 2,700 GPU-시간입니다. <strong>폭마다 파라미터당 토큰이 4,923에서 19까지 크게 다르므로 &quot;고정 토큰&quot; 설정</strong>이고, 컴퓨트 최적 학습(Bergsma 외의 τ 지수 법칙) 조건에서의 전이는 측정되지 않았습니다.</p>
+<h2>9. 정리</h2>
+<ul>
+<li>수학(식 3–6, 11, 13, 25, 28–37, 부록 C·D): <strong>맞음.</strong> 인쇄 오류 3건(식 24f의 2BφC, §6 본문 ρ∞, 식 32의 경계), 그림 5 캡션의 s_t는 식 (36)의 역수(blue/orange, 16 → 1)이고 본문·그림 y축(1/16 → 1)과 반대입니다.</li>
+<li>경험 주장: 전이 후회와 최적 이동의 방향과 크기가 그림 1의 값에서 재계산으로 맞음(표 1, 2와 30칸 일치). 표준 WD의 +0.7옥타브/폭 2배 이동과 독립 WD의 0 이동이 구별됩니다.</li>
+<li>잡음: 폭 128에서 0.003–0.007. 폭이 클 때와 시드 분산은 측정되지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 주장 검증 (공식 코드 없음)</h1>
+<p>공식 코드가 공개되어 있지 않아(<code>02</code> §4) 코드 대조 대신 주장별로 (a) 우리 검산·재계산, (b) 이후 문헌을 맞춥니다. 이후 문헌은 읽은 범위를 적었습니다: <strong>본문 일부(인용 문맥과 관련 절)</strong> 또는 <strong>초록만</strong>. 초록만 읽은 것은 초록 서술 수준의 확인입니다.</p>
+<h2>1. 주장 검증 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문 주장 (위치)</th>
+<th>우리 검증</th>
+<th>이후 문헌</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>AdamW 평형에서 ‖W‖ ≈ √(KCη/λ), 상대 갱신 ∝ √(ηλ) (식 3, §2.3, 부록 D)</td>
+<td>재귀 대 닫힌 식 7.2e-13, 평형 상대 갱신 √(2ηλ−η²λ²), 상수는 √(KCη/(2λ)), (η, λ)와 (η/16, 16λ) 같은 평형 값(<code>03</code> §1)</td>
+<td>Kosson 외 2024b(2305.17212, 초록): 회전 평형. <code>muon_scalable/</code> <code>03</code> §4가 같은 평형 RMS 식</td>
+<td><strong>확인(식)</strong>. 도달 시간 1/(2ηλ)가 필요(그림 5 설정 약 1,250스텝)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>표준 스케일링은 µP 처방을 평형에서 따르고, 독립 스케일링은 그것을 덮어씀 (식 7, 8, §3)</td>
+<td>폭 1–16배에서 상대 갱신 지수 표준 −0.500, 독립 0.000, 평형 RMS 지수 독립 −1.000(<code>03</code> §1)</td>
+<td><code>mup/</code> D6: 공식 <code>MuAdamW</code>가 이미 lr/width_mult와 wd × width_mult로 ηλ를 폭 무관하게 둠(독립형). <strong>Hyperparameter Transfer Enables Consistent Gains...(2512.05620, 초록)</strong>: 독립 weight decay를 1/width로 스케일하는 것이 옵티마이저 전반에서 거의 최적</td>
+<td><strong>확인</strong>. 새 점은 &quot;공식 µP가 독립형이라는 사실의 이유 설명&quot;입니다</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>독립 WD + µP는 LR이 잘 전이되고 표준 WD는 나쁘다 (그림 1, 표 1)</td>
+<td>그림 1 벡터에서 15곡선 재독, 표 1과 15칸 일치(≤ 0.0006). 가장 좁은 폭의 최적 LR을 쓸 때 후회: 독립 ≤ 0.004, 표준 0.021–0.056, WD 없음 0.006–0.018. 최적 이동은 폭 2배당 0.00 / +0.70 / +0.50옥타브. <strong>같은 폭 최소 손실은 세 변형이 거의 같음</strong>(표준 − 독립 −0.010–+0.002). 1×에서 같은 설정 4회 반복의 손실 SD 0.0046(<code>03</code> §7)</td>
+<td><strong>Hyperparameter Transfer for Muon under CompleteP(2612.32809, 2026-12-20, 본문 일부)</strong>: Muon에서 독립 decay(λ_hidden = λ0/m_d)를 폭 128–512, 1,000스텝, 2시드로 시험했고 spectral 규칙의 전이를 고치지 못했으며(drift −0.32 → −0.45) 폭 512에서 0.010–0.024 nats 손해. 긴 학습은 시험 안 함. <strong>Quantifying Hyperparameter Transfer(2605.21486, 초록과 관련 연구)</strong>: weight decay는 손실 예측 오차를 줄이지만 고정 스텝에서 점근 손실 격차를 키움, 안정한 매개변수화(SP+Embd+Attn)는 WD 없이도 전이, WD만으로는 불안정 매개변수화를 못 고침</td>
+<td><strong>확인(LLaMA, AdamW, 20,000스텝, 폭 128–2048)</strong>. 조건부: 단일 시드, 고정 토큰 20.97B, 다른 옵티마이저와 짧은 학습에서는 독립 decay가 만능이 아님</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>µP의 정렬 가정(α_ΔW = Θ(1), 정렬 비 Θ(√C))은 학습 초반에만 맞고 정렬 비는 곧 약 1이 된다 (그림 3, 4, 21, 초록)</td>
+<td>그림 4에서 곡선 읽기: 폭 128, 2048의 정렬 비가 초기에 µP 가정(√C)에 가깝다가(2048은 약 34, 가정 45) 폭 간 격차(2048/128)가 2배 아래로 내려가는 첫 스텝은 <strong>90</strong>(학습의 0.45 %), 2,000–19,000스텝 평균 격차 1.08, 두 폭의 후반 평균 정렬 비 0.99. 초기 가중치 정렬은 1/√C와 1.002–1.008배로 일치(<code>03</code> §4)</td>
+<td><strong>Everett 외(2407.05872, 초록)</strong>: 이전 연구의 정렬 가정이 최선의 LR 스케일링을 배제했을 수 있음. <strong>Learning Rate Transfer in Normalized Transformers(2604.27077, 인용 문맥)</strong>: &quot;µP의 정렬 가정이 학습 중 틀리고 weight decay가 있으면 정확히 예측된다&quot;고 인용, nGPT처럼 weight decay가 없는 모델은 교란 요인이라고 적음</td>
+<td><strong>확인(한 층, 폭 2개, 한 실행)</strong>. 다른 층은 그림 21의 막대만 있고 재독하지 않았습니다</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>정렬이 깨지는 이유는 배치 크기가 폭보다 크기 때문이다 (§5.1, 부록 C)</td>
+<td>식 (22)–(25)는 구적법으로 <strong>정확히 맞음</strong>(1.8e-15), 인쇄된 (24f)는 마지막 항이 2BφC²여야 함. 한 스텝 SGD 측정이 식 (25)와 0.98–1.07배. 부호 갱신(Adam 첫 스텝)은 작은 B에서 0.80배. <strong>그러나 실험은 배치 크기를 바꾸지 않음</strong>: B/C를 달리한 학습 측정이 없고 모델은 SGD(<code>03</code> §4–§5)</td>
+<td>없음</td>
+<td><strong>수학 확인, 인과는 미검증</strong>. &quot;B ≫ C가 원인&quot;은 논증이고 학습 실험으로 보인 것이 아님</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>독립 µP는 암묵적 LR warmup이다. s_t는 1/m에서 1로 오름 (§6, 식 11, 그림 5)</td>
+<td>식 (37d) 대 재귀 8e-14. 그림 5 s_t를 읽어(첫 값 0.0625) 식 (28) 재귀(실제 일정)와 도달 스텝이 1.6–5.5 % 안(0.5–0.9), 식 (11, 13) 일정 LR 단순형은 2.7배 과대(<code>03</code> §6)</td>
+<td>Kosson 외 2024a(2410.23922, 초록): warmup은 큰 초기 갱신을 막는다</td>
+<td><strong>확인(한 층, 한 실행)</strong>. 논문이 &quot;모델이 부정확&quot;이라 한 것은 단순형에 대해서만 맞음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>더 강한 warmup(exp50, decayaway)이 µP를 대체한다 (§7, 그림 6, 표 2)</td>
+<td>최적 LR이 1×, 4×, 16×에서 같음(후회 0, <code>03</code> §7). 단 16× 최소 손실은 독립 µP 2.792 대 exp50 2.808, decayaway 2.800(+0.016, +0.008), &quot;µP 없음 + 10 %&quot; 2.785(−0.007). 1×에서 같은 설정 반복의 SD가 0.0046이라 순서 확정은 어려움. decayaway는 16×에서 다음 격자점이 위 끝 밖(안정 한계). µP 없음 + 10 %는 16×에서 안정 상한이 최적과 같은 격자점(4e-3)이고 1×에서 16×까지 상한이 32배 이상 내려감(<code>03</code> §7). exp50·decayaway의 배율은 m을 포함하고 모든 파라미터에 적용됨</td>
+<td>없음</td>
+<td><strong>부분 확인</strong>: LR 최적 고정은 확인, &quot;손실이 같다&quot;는 잡음 안. 더 단순한 비교(µP 없음 + 10 %를 <strong>4×에서 튜닝</strong>)도 16×에서 후회 0이라 &quot;µP 없음은 전이 실패&quot;는 128에서 튜닝했을 때의 서술입니다</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>ResNet-50/ImageNet에서도 대부분 성립 (부록 E)</td>
+<td>재현·재독하지 않음</td>
+<td>없음</td>
+<td><strong>미검증</strong>. 논문이 교란(훈련 손실과 검증 손실의 최적 LR 이동이 반대)을 명시</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>노름을 고정한 LionAR에서 최적 상대 LR은 긴 학습에서 폭에 거의 무관하고 µP 예측(1/√m)과 모순 (부록 H, 그림 19)</td>
+<td>그림 19 벡터 재독: 100스텝(5시드) 총 이동 −2.5옥타브(µP 예측 −2), 1,000스텝(5시드) −0.67, 20,000스텝(<strong>단일 실행</strong>) −0.67옥타브. 격자 간격 0.5–0.67옥타브라 &quot;일정&quot;은 ±1칸 안(<code>03</code> §7)</td>
+<td>없음</td>
+<td><strong>방향 확인</strong>, 해상도가 격자 한 칸(2⁰·⁶⁷배). 20,000스텝은 단일 실행</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>Muon·Scion 같은 행렬 수준 옵티마이저는 이 복잡성을 우회할 수 있다 (§9)</td>
+<td>추측, 검증 없음(논문이 &quot;could potentially&quot;라 씀)</td>
+<td>2512.05620(초록): Shampoo·SOAP·Muon에서도 µP 스케일링이 전이를 개선하나 유한 폭 편차로 최적 LR이 흐르고, blocking과 spectral 정규화로 완화, 독립 WD 1/width가 거의 최적. 2612.32809(본문 일부): Muon에서 AdamW µP 폭 규칙이 폭 128–1024에서 폭 2배당 +0.03옥타브, 후회 ≤ 0.008로 전이, 스펙트럼 규칙은 1k스텝에서 −0.35로 흐름</td>
+<td><strong>확인되지 않음</strong>. 행렬 수준 옵티마이저에서도 규칙 선택이 중요합니다</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>µP의 실용적 이점은 암묵적 warmup뿐이다 (§6 &quot;the only practical benefit ... for longer runs&quot;, 초록)</td>
+<td>표 2에서 µP(독립)과 µP 없음 변형의 최소 손실 차이 −0.007–+0.016(잡음 수준), 그러나 입력층·gain LR을 1× 폭에서 튜닝해 고정하는 프로토콜(F.2)이므로 SP의 임베딩 LR 병목은 처음부터 배제</td>
+<td><strong>Quantifying Hyperparameter Transfer(2605.21486, 초록)</strong>: AdamW에서 µP가 SP보다 나은 압도적 이유는 <strong>임베딩 층 학습률을 최대화</strong>하는 것이고 SP에서는 그 학습률이 병목으로 불안정을 일으킴</td>
+<td><strong>경쟁 설명</strong>. 두 연구는 다른 질문에 답합니다(µP 대 SP 전체 대 µP의 은닉층 LR 스케일링). &quot;µP의 유일한 이점&quot;은 프로토콜 조건부로 읽어야 함</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>독립 WD가 µP에 필요하다는 선행 관찰의 설명으로 EMA 시간 척도(Wang &amp; Aitchison)는 정당화가 없다 (§8)</td>
+<td>식 (3)이 보이는 것: 독립 스케일링에서 ηλ 일정(= 시간 척도 일정)이 상대 갱신을 폭에 무관하게 함. 두 설명이 같은 처방을 냄(<code>03</code> §1)</td>
+<td>Wang &amp; Aitchison(2405.13698, 초록): 최적 EMA 시간 척도(에폭 단위)가 크기에 걸쳐 거의 일정. Power Lines(2505.13738, 초록): τ = B/(ηλD)가 D/N의 거듭제곱 법칙. <strong>Robust Layerwise Scaling Rules(2510.15262, 초록, 4일 먼저 게시)</strong>: 행렬 파라미터에 λ ∝ √d를 쓰는 <strong>다른 규칙</strong>(η ∝ 1/d이면 ηλ ∝ d^(-1/2)), 상위 특이값이 √(η/λ)·d^0.75로 스케일</td>
+<td><strong>미결</strong>. 독립 처방(ηλ 일정)과 ηλ ∝ d^(-1/2) 처방이 서로 다름. 고정 토큰 안에서 어느 쪽이 맞는지는 우리가 가린 것이 아닙니다</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 내부 불일치 (인쇄 오류 수준)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>위치</th>
+<th>내용</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>식 (24f)</td>
+<td>마지막 항이 2BφC로 인쇄됨. 올바른 값은 2BφC². 식 (25)는 올바름(C로 나눈 뒤 2BφC). φ &gt; 0에서 구적법 대비 12–22 % 어긋남</td>
+<td>없음(결과 식은 맞음)</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>§6 본문 (식 11 아래)</td>
+<td>&quot;ρ∞ = η/2λ&quot;는 ρ∞² = η/2λ(식 31)의 오기</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>식 (32)</td>
+<td>본문은 RMS가 평형의 √2배 안, 분기 조건은 ρ0 &lt; ρ∞/√2, &gt; √2ρ∞인데 식의 로그 인자(1−1/√2, √2−1)는 ρ²가 √2배 안일 때의 값(<code>03</code> §6)</td>
+<td>T_EQ를 쓸 때 약 1.8배(q = 0.1에서 1523 대 854) 차이</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>그림 5 캡션</td>
+<td>s_t = ‖ΔW_blue‖‖W_orange‖/(‖W_blue‖‖ΔW_orange‖)(= 식 36의 역수)로 쓰고 &quot;1/m = 1/16에서 시작&quot;이라 적음. 그림의 y축(2⁻⁴ → 2⁰)과 식 (36)은 1/16 → 1</td>
+<td>캡션 식만 뒤집힘</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>식 (3)</td>
+<td>‖W‖ ≈ √(KC·η/λ). 상수는 √(KCη/(2λ)) (비례 관계는 영향 없음)</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>표 1과 표 2, F.3</td>
+<td>그림 1과 표 1은 검증 손실, 그림 6과 표 2는 훈련 손실(마지막 100스텝 평균). F.3은 &quot;보고된 손실은 마지막 100 훈련 스텝 평균&quot;이라 적고 F.3.1이 그림 1만 검증 손실로 다시 돌렸다고 적음. 같은 독립 µP 1× 설정이 표 1에서 4.030, 표 2에서 3.947</td>
+<td>두 표의 값은 비교하지 말 것</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 읽은 범위</h2>
+<table>
+<thead>
+<tr>
+<th>문헌</th>
+<th>읽은 범위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2605.21486 Quantifying Hyperparameter Transfer</td>
+<td>초록, 7절 관련 연구, 6절 weight decay 절의 일부 문장</td>
+</tr>
+<tr>
+<td>2612.32809 Hyperparameter Transfer for Muon under CompleteP</td>
+<td>초록, 독립 decay를 시험한 문단, 관련 연구의 Kosson 문장</td>
+</tr>
+<tr>
+<td>2604.27077 Learning Rate Transfer in Normalized Transformers</td>
+<td>초록, Kosson을 인용한 두 문맥</td>
+</tr>
+<tr>
+<td>2512.05620, 2510.15262, 2405.13698, 2505.13738, 2305.17212, 2410.23922, 2407.05872</td>
+<td>초록만</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
