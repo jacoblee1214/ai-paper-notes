@@ -19,6 +19,7 @@ Wang 외(Xiaohongshu, NeurIPS 2026 스포트라이트)를 검증 모드로 분�
 | `analysis/03_analysis.md` | 평균 곡선 적합, 지수 대응, 재구성, 토큰 적합 품질, 반례, 합성 Mano, 개입 실험 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1–C12, 불일치 D1–D5, 코드 확인 |
 | `analysis/tokfit.py`, `fit_axes.py`, `stepwise_checks.py`, `stepwise_checks_results.json` | 직접 구현한 시그모이드 적합기, 적합 캐시 생성, 검산 전부와 결과 |
+| `analysis/stepwise_r_checks.py`, `stepwise_r_results.json` | R1(τ 제약 해제), R2(지수·쌍곡·시그모이드 AICc), R3(τ 삼분위별 정렬 평균) |
 | `analysis/make_figures.py` | 직접 그린 그래프 |
 | `report/crop_figures.py`, `report/figures/` | 논문 그림 잘라내기(CC BY 4.0)와 그림 |
 

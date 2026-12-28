@@ -10,6 +10,7 @@ Mohri, Duchi, Hashimoto(Stanford, NeurIPS 2026 스포트라이트)를 검증 모
 - 1B에서 하류 점수는 풀, Stop Words, English를 구분하지 못하고(SE 차이의 0.4–1.0배) 절대 수준이 우연에 가깝습니다. 비슷한 크기의 필터 결과 대조에서는 품질 필터가 이깁니다(100M DCLM-Baseline 3.74 대 87M RefinedWeb 3.92, 330M).
 - 같은 총 토큰에서 RefinedWeb은 풀의 7.7배, DCLM-Baseline은 48배 반복되어 반복 가치가 0.29, 0.05로 떨어지고, 고정 품질 배율 모형은 교차 에폭이 풀 크기에 따라 커지는 것(1B에서 0.93 → 7.22)을 설명하지 못합니다.
 - 명제 7.1은 수치로 맞고(최대 오차 7.1e-15) "해가 없음"만 예측하며 이득은 예측하지 못합니다.
+- 그림 1, 2, 3, 5(위), 8의 곡선을 모두 읽어 다시 계산했습니다(범례와 0.005 안). 토큰 격자가 두 배 간격이라 N*는 두 배 구간으로 정해지고, 보간한 670M 풀의 교차는 그림 5 아래 마커와 7% 안에서 맞습니다. 10B 풀의 교차는 마지막 점 하나(여유 0.0036 NLL)입니다. 그림 8 범례는 곡선 최고값입니다. 외삽을 델타법으로 전파해도 구간이 같고, 필터 가치 배율은 q ∝ m^0.28 M^(-0.19)로 적합됩니다(13점).
 
 | 경로 | 내용 |
 |---|---|
@@ -20,6 +21,8 @@ Mohri, Duchi, Hashimoto(Stanford, NeurIPS 2026 스포트라이트)를 검증 모
 | `analysis/04_claim_verification.md` | 주장 검증 C1–C12, 불일치 D1–D8, 코드 확인 |
 | `analysis/filtering_checks.py`, `filtering_checks_results.json` | 검증 스크립트(part: fig6, fig5, tables, downstream, repeat, supply, theory)와 결과 |
 | `analysis/read_fig56.py`, `fig56_reads.json` | 그림 5·6 벡터 마커 읽기와 결과 |
+| `analysis/read_fig_curves.py`, `fig_curves_reads.json` | 그림 1, 2, 3, 5(위), 8 곡선 읽기와 결과 |
+| `analysis/filtering_r_checks.py`, `filtering_r_results.json` | 곡선 재구성, 델타법 외삽, 필터 가치 배율 q 적합 |
 | `analysis/make_figures.py` | 직접 그린 그래프 |
 | `report/crop_figures.py`, `report/figures/` | 논문 그림 잘라내기(CC BY 4.0)와 그림 |
 

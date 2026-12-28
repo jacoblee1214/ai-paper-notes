@@ -6,6 +6,7 @@ Yi, Liu, Cheng, Xu(UChicago 등, ICLR 2026 포스터)를 검증 모드로 분석
 
 - 정리 3.1의 선도항은 정확 구적 대비 상대 오차 최대 0.48%(45개 조합)입니다. 편향 0이면 한 단계 이득은 m2²배이고 합성 표본이 m2 n0/(1 − m2²)개를 넘으면 개선입니다.
 - 정리 4.1의 상계(식 7)는 45개 결정적 전파 모두에서 성립하고 고원에서 0.4% 이내로 거의 등식입니다. 증명의 ρ 표기 |(α+β)/2|는 오타이고 맞는 값은 구간 반폭 (β−α)/2입니다.
+- 그림 3a의 이론 지형은 합성 800개로는 한 σ_c로 재구성되지 않지만 합성 표본 수 100–150에서는 σ_c ≈ 0.8–0.9 하나로 읽은 값이 맞습니다. 공유 오차 검증기의 고원은 ρ/(n(1−a²)), a = λ + (1−λ)ρ이며 λ ≥ 0.9에서는 실데이터보다 나쁩니다(n = 100, w = 1).
 - 극한 MSE는 검증기 편향의 제곱이고 개선 조건은 편향 < 1/√n0입니다. 편향이 있으면 첫 라운드 개선 뒤 고원으로 되돌아가며(n = 100, w = 1, 편향 0.1: 0.0088 → 0.0132, 실데이터 0.01보다 나쁨), 표본 수가 발산하지 않으면 편향 0에서도 θ*에 수렴하지 않습니다.
 - 그림 3a의 이론 지형은 한 σ_c로 재구성되지 않습니다(영 등고선은 σ_c 0.1–0.5, Δ = 0 쪽은 1.3–1.4를 요구). 그림 3d의 비필터 곡선은 랜덤워크 기댓값과 |z| < 1.4로 일치합니다.
 - MNIST 판별기는 매 라운드 새로 학습되고 실 MNIST 60K를 보며, XSUM 검증기는 정답 요약 대비 ROUGE-1입니다. 시드는 하나(MNIST 0, XSUM 42)이고 오차 막대가 없습니다.
@@ -18,6 +19,7 @@ Yi, Liu, Cheng, Xu(UChicago 등, ICLR 2026 포스터)를 검증 모드로 분석
 | `analysis/03_analysis.md` | 식 9–12 검산, 한 단계 MSE, 반복 상계, 그림 3a·3d 재구성, 실험 수치 읽기 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1–C12, 불일치 D1–D9 |
 | `analysis/tn.py`, `tn_check.py`, `collapse_checks.py`, `fig3a_sigma_c_scan.py`, `unfiltered_walk_check.py` | 검산 스크립트 |
+| `analysis/collapse_r_checks.py` | 총 생성 수와 최적 w, 공유 오차 검증기의 고원, 임계 편향 표와 그림 3a의 σ_c·n1 식별 |
 | `analysis/*_results.json` | 스크립트 결과 |
 | `analysis/make_figures.py` | 직접 그린 그래프 |
 | `report/crop_figures.py`, `report/figures/` | 논문 그림 잘라내기(CC BY 4.0)와 그림 |
@@ -30,6 +32,8 @@ curl -L -o paper/paper.pdf https://arxiv.org/pdf/2510.16657
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 python3 analysis/tn_check.py && python3 analysis/collapse_checks.py   # 약 80초, 275 MB
 python3 analysis/fig3a_sigma_c_scan.py && python3 analysis/unfiltered_walk_check.py
+python3 analysis/collapse_r_checks.py r1 && python3 analysis/collapse_r_checks.py r2 100 && python3 analysis/collapse_r_checks.py r2 800
+python3 analysis/collapse_r_checks.py r3a && python3 analysis/collapse_r_checks.py r3b generated && python3 analysis/collapse_r_checks.py r3b retained
 python3 analysis/make_figures.py
 ```
 
