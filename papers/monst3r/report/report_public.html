@@ -1,0 +1,1119 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MonST3R 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>MonST3R (arXiv:2410.03825) 분석 리포트</h1>
+<p class="meta">Zhang, Herrmann, Hur, Jampani, Darrell, Cole, Sun, Yang · arXiv v2 (2025-05-08) · ICLR 2025 스포트라이트 (ICLR 공식 JSON, 2026-12-28) · 공식 코드 Junyi42/monst3r (CC BY-NC-SA 4.0, 커밋 574cc77ad278bad582f470e5382624e01f8769a7) · 분석일 2026-12-28 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>DepthCrafter를 &quot;능가한다&quot;는 서술은 6칸 중 3칸입니다.</strong> 표 2가 쓴 2024-09판 대비 3승 3패이고 최신판(v2)을 쓰면 1승 4패 1무입니다. scale 정렬 블록의 6전 6승은 이동 불변 출력을 척도만으로 평가한 범주 차이입니다. 표 2의 기준선은 DepthCrafter 표에서 옮긴 값이고 ChronoDepth Sintel Abs Rel 한 칸이 0.687(원 표 0.587)입니다 (<code>03</code> §5.1).</li>
+<li><strong>&quot;동시 추정 방법 중 Sintel에서 최고&quot;는 ATE 한 칸입니다.</strong> RPE 두 칸은 CasualSAM이 낫고 TUM ATE는 CasualSAM보다 64% 높습니다. LEAP-VO 행은 원 논문 자기 보고와 2.4배 다릅니다 (<code>03</code> §5.3).</li>
+<li><strong>Sintel 평가의 흐름 모델이 Sintel 학습 단계를 거친 체크포인트일 수 있습니다(추정).</strong> 표 5 흐름 손실·마스크 이득이 모두 Sintel에서 잰 것입니다 (<code>04</code> D2).</li>
+<li><strong>시퀀스가 5–23개라서 칸 단위 우위의 대부분이 시퀀스 단위로 확인되지 않습니다.</strong> Bonn 5개는 5전 5승이어도 p = 0.0625입니다. 같은 모델의 다른 논문 재측정이 Sintel Abs Rel을 15.7% 높게 잽니다 (<code>03</code> §5.1, §6).</li>
+<li><strong>식과 코드가 다릅니다.</strong> 식 10(카메라 흐름)은 표기 오류, 식 12(마스크 갱신)는 코드에서 못 찾음, scale &amp; shift 정렬은 Adam(lr 1e-4)이라 이동 복원 범위가 0.1 m대, KITTI는 흐름 손실을 끈 설정입니다 (<code>03</code> §3, <code>04</code> D2–D11).</li>
+<li><strong>미세조정 규모는 맞습니다.</strong> 표 1 비율이 학습 명령과 일치하고 50만 쌍은 DUSt3R 사전학습의 1.04%, 학습 대상은 268.07 M(46.9%)입니다. 공개 학습 명령은 50 에폭(논문 25)입니다 (<code>03</code> §1–2).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 표 재계산, 닫힌 식, 합성 장난감, 정적 코드 대조만 수 초 안에 돌렸습니다.</li>
+<li><strong>체크포인트 추론이 필요한 점검(흐름 모델 교체, 정렬 방식, KITTI 설정, 시퀀스별 검정)은 워크스테이션 작업입니다.</strong> 학습 재현은 GPU와 큰 데이터셋이 필요해 하지 않았습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: MonST3R (arXiv:2410.03825)</h1>
+<p><em>MonST3R: A Simple Approach for Estimating Geometry in the Presence of Motion</em> (Junyi Zhang, Charles Herrmann, Junhwa Hur, Varun Jampani, Trevor Darrell, Forrester Cole, Deqing Sun, Ming-Hsuan Yang. UC Berkeley, Google DeepMind, Stability AI, UC Merced). ICLR 2025. 분석 판은 arXiv v2(2025-05-08, 본문 15쪽과 부록)이고 v1은 2024-10-04입니다. 아래 식·표·절 번호는 v2 기준입니다.</p>
+<h2>1. 문제</h2>
+<p>움직이는 물체가 있는 영상에서 프레임별 기하(깊이, 카메라 자세, 내부 파라미터)를 구하는 문제입니다. 고전 방법은 깊이·광류·궤적으로 나눠 풀고 전역 최적화로 묶는데, 단계마다 오류가 쌓이고 느립니다(§1). 저자들은 DUSt3R의 점 지도(pointmap)를 시점별로 하나씩 내면 동적 장면에도 쓸 수 있다고 보고, 걸림돌은 &quot;자세와 깊이가 붙은 동적 영상&quot; 학습 데이터가 적다는 점이라고 진단합니다(§1, 그림 2).</p>
+<p>DUSt3R가 동적 장면에서 실패하는 두 가지를 그림 2로 보입니다. 첫째, 움직이는 전경이 정렬 기준이 되어 정적 배경이 어긋납니다. 둘째, 전경 물체의 깊이를 배경 쪽에 놓습니다. 둘 다 학습 분포(정적 건물과 배경)와 시험 분포의 불일치로 설명하고, 재학습으로 풀 수 있다고 봅니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 골격 (§3.1)</h3>
+<ul>
+<li>DUSt3R와 같은 구조입니다. ViT 인코더(CroCo 사전학습), 교차 어텐션 디코더, 두 개의 헤드가 쌍의 첫 이미지 좌표계에서 두 점 지도를 냅니다. 공개 코드 기준으로 인코더는 ViT-L(1024차원, 24블록), 디코더는 ViT-B(768차원, 12블록)이고 헤드는 DPT입니다(<code>04</code> §1).</li>
+<li><strong>동적 장면에서의 점 지도의 정의(§3.2).</strong> 점 지도 하나는 한 시점의 3차원 점입니다. 쌍 (t, t′)에서 네트워크는 X^{t;t t′}, X^{t′;t t′}와 신뢰도 지도를 내며, 두 점 지도 모두 시점 t의 카메라 좌표계에 있습니다. 움직이는 물체는 두 점 지도에서 서로 다른 위치에 나타나고, 정적 요소는 같은 위치에 겹칩니다. DUSt3R와의 차이는 &quot;점 지도 하나가 한 시점에 대응한다&quot;는 해석뿐이고, 네트워크와 손실은 그대로입니다(신뢰도 가중 회귀, §3.2 끝).</li>
+<li><strong>마스크 기준선(§3.1).</strong> 정답 움직임 마스크로 동적 영역을 검은 픽셀과 마스크 토큰으로 가린 DUSt3R를 만들어 비교합니다. 자세 성능이 나빠지는데, 검은 픽셀과 마스크 토큰이 학습 분포 밖이기 때문이라고 설명합니다.</li>
+</ul>
+<h3>2.2 학습 데이터와 전략 (§3.2, 표 1, §4.1)</h3>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>영역</th>
+<th>프레임 수</th>
+<th>장면 수</th>
+<th>동적성</th>
+<th>비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PointOdyssey</td>
+<td>합성</td>
+<td>200k</td>
+<td>131</td>
+<td>현실적</td>
+<td>50%</td>
+</tr>
+<tr>
+<td>TartanAir</td>
+<td>합성</td>
+<td>1000k</td>
+<td>163</td>
+<td>없음</td>
+<td>25%</td>
+</tr>
+<tr>
+<td>Spring</td>
+<td>합성</td>
+<td>6k</td>
+<td>37</td>
+<td>현실적</td>
+<td>5%</td>
+</tr>
+<tr>
+<td>Waymo Perception</td>
+<td>실제</td>
+<td>160k</td>
+<td>798</td>
+<td>주행</td>
+<td>20%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>전략 셋(§3.2):</strong> (1) 인코더는 얼리고 디코더와 헤드만 미세조정합니다. (2) 영상에서 시간 간격(stride) 1–9의 두 프레임을 뽑고, 확률이 간격에 선형으로 늘어 9가 1의 두 배입니다. (3) 중심 자르기로 시야각(FoV)을 바꾸는 증강을 씁니다. 손실은 DUSt3R와 같은 신뢰도 인식 회귀 손실입니다.</li>
+<li><strong>설정(§4.1):</strong> 25 에폭, 에폭당 20,000 쌍, AdamW, 학습률 5×10⁻⁵, GPU당 미니배치 4, RTX 6000 48GB 두 장에서 하루. 해상도는 가장 긴 변이 512입니다.</li>
+</ul>
+<h3>2.3 하류 과제 (§3.3)</h3>
+<ul>
+<li><strong>내부 파라미터와 상대 자세.</strong> 점 지도가 자기 카메라 좌표계에 있으므로 DUSt3R와 같이 초점거리만 풀면 K^t를 얻습니다. 상대 자세는 두 시점의 대응 대신 <strong>같은 시점 안의 2D–3D 대응</strong>으로 PnP + RANSAC을 풉니다(식 1): R*, T* = arg min Σ_{i∈I} ‖x_i − π(K^{t′}(R X_i^{t′;t t′} + T))‖², I = {i | C_i^{t′;t t′} &gt; α}. 에피폴라 행렬이나 프로크루스테스 정렬이 동적 물체 때문에 깨지는 것을 피하려는 선택입니다.</li>
+<li><strong>확신 있는 정적 영역(식 2–3).</strong> 점 지도에서 카메라 운동만으로 생기는 흐름 F_cam^{t→t′} = π(D^{t;t t′} K^{t′} R^{t→t′} K^{t,-1} x̂ + K^{t′} T^{t→t′}) − x를 계산하고(식 2), 기성 광류 F_est(SEA-RAFT, Wang et al. 2024d)와의 smooth-L1 차이가 임계 α보다 작은 픽셀을 정적으로 봅니다: S^{t→t′} = [α &gt; ‖F_cam − F_est‖_{L1}] (식 3).</li>
+</ul>
+<h3>2.4 동적 전역 점 구름과 카메라 자세 (§3.4, 그림 3, 부록 D)</h3>
+<ul>
+<li><strong>영상 그래프.</strong> DUSt3R의 완전 그래프 대신 크기 w의 슬라이딩 창 W_t = {(a,b) | a,b ∈ [t,…,t+w], a≠b}에 속한 쌍만 쓰고, 속도를 위해 일정 간격으로 건너뛴 표본(strided sampling)을 씁니다.</li>
+<li><strong>재매개변수화.</strong> 전역 점 지도를 X^t_{i,j} := P_t h(K_t^{-1}[i D^t_{i,j}; j D^t_{i,j}; D^t_{i,j}])로 두어 손실을 카메라 파라미터 P_t = [R_t|T_t], K_t, 깊이 D_t에 직접 겁니다.</li>
+<li><strong>세 항(식 4–7).</strong>
+<ul>
+<li>정렬(식 4): L_align = Σ_{W^i∈W} Σ_{e∈W^i} Σ_{t∈e} ‖C^{t;e} · (X^t − σ^e P^{t;e} X^{t;e})‖₁. DUSt3R의 전역 정렬 손실이고 쌍별 척도 σ^e와 쌍별 자세 P^{t;e}를 함께 풉니다.</li>
+<li>카메라 궤적 부드러움(식 5, 부록 식 8): L_smooth = Σ_t (‖R_t^⊤ R_{t+1} − I‖<em>F + ‖T</em>{t+1} − T_t‖₂).</li>
+<li>흐름 투영(식 6, 부록 식 9–10): 전역 파라미터로 만든 카메라 운동 흐름 F_cam^{global;t→t′}를 정적 마스크 S^{global;t→t′} 안에서 F_est에 맞춥니다. L_flow = Σ Σ ‖S^{global} · (F_cam^{global} − F_est)‖₁.</li>
+<li>합(식 7): X̂ = arg min L_align + w_smooth L_smooth + w_flow L_flow.</li>
+</ul>
+</li>
+<li><strong>정적 마스크 갱신(부록 식 11–12).</strong> 초기 마스크는 샘플된 쌍별 마스크의 평균(식 11)이고, 최적화 중에는 전역 파라미터로 다시 계산한 마스크와의 논리합으로 갱신합니다(식 12).</li>
+<li><strong>설정(§4.1).</strong> w_smooth = w_flow = 0.01, 흐름 손실은 평균값이 20 아래일 때만 켜고, 흐름 손실이 50보다 큰 픽셀로 마스크를 갱신합니다. Adam 300 반복, 학습률 0.01. 60프레임 영상에서 w = 9, 보폭 2(쌍 약 600개)로 쌍별 추론 약 30초, 전역 최적화 약 1분입니다.</li>
+<li><strong>비디오 깊이:</strong> 전역 점 지도가 자세와 깊이로 매개화되어 있으므로 D̂를 그대로 반환합니다.</li>
+</ul>
+<h3>2.5 거의 순방향인 재구성 (부록 C)</h3>
+<p>모든 프레임을 한 기준 프레임(첫 프레임 또는 가운데 프레임)과 짝지어 쌍별 점 지도를 그대로 전역 점 구름으로 씁니다(X^t = X^{t;t_anchor←t}). RTX 4090 한 장에서 약 40 FPS를 보고합니다. 기준 프레임 선택에 민감하고 전역 정보 공유가 없어 어긋남이 생긴다고 인정합니다.</p>
+<h2>3. 실험과 주장 (표 번호, 수치는 논문 그대로)</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>비교 대상</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>비디오 깊이(Sintel, Bonn, KITTI), 시퀀스별 scale &amp; shift 정렬과 scale 정렬</td>
+<td>단일 프레임 깊이 2, 비디오 깊이 3, 깊이·자세 동시 추정 2</td>
+<td>MonST3R Abs Rel 0.335 / 0.063 / 0.104, δ&lt;1.25 58.5 / 96.4 / 89.5. DepthCrafter(2024-09) 0.292 / 0.075 / 0.110</td>
+</tr>
+<tr>
+<td>3</td>
+<td>단일 프레임 깊이(Sintel, Bonn, KITTI, NYU-v2)</td>
+<td>DUSt3R</td>
+<td>MonST3R Abs Rel 0.345 / 0.076 / 0.101 / 0.091, DUSt3R 0.424 / 0.141 / 0.112 / 0.080</td>
+</tr>
+<tr>
+<td>4</td>
+<td>카메라 자세(Sintel, TUM-dynamics, ScanNet) ATE, RPE 병진, RPE 회전</td>
+<td>자세 전용 4, 깊이·자세 3</td>
+<td>MonST3R Sintel ATE 0.108, TUM 0.074, ScanNet 0.068</td>
+</tr>
+<tr>
+<td>5</td>
+<td>절제(Sintel): 데이터셋 조합, 미세조정 범위, 추론 손실</td>
+<td>자체</td>
+<td>전부 사용 시 ATE 0.108, 미세조정 없음 0.354</td>
+</tr>
+<tr>
+<td>A1</td>
+<td>학습·추론 창 크기, GPU 메모리</td>
+<td>자체</td>
+<td>17.3–29.5 GB</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>w_smooth, w_flow 민감도</td>
+<td>자체</td>
+<td>ATE 0.108–0.138</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문의 주장:</strong> (a) 표 2: &quot;경쟁적이고 더 나은 결과, 특화 비디오 깊이 기법 DepthCrafter(동시기 연구)도 능가&quot;(§4.2). (b) 표 3: 미세조정 후에도 단일 프레임 깊이는 DUSt3R와 &quot;경쟁적&quot;. (c) 표 4: &quot;깊이·자세 동시 추정 방법 중 Sintel과 ScanNet에서 가장 정확하고 자세 전용 방법과도 경쟁적, 정답 내부 파라미터 없이&quot;(§4.3). (d) 표 5: 모든 데이터셋이 자세에 기여하고, 디코더와 헤드만 미세조정하는 편이 낫고, 제안 손실이 깊이에 거의 영향 없이 자세를 개선(§4.5). (e) 서론: 강건성 향상, 최적화 기반 방법보다 빠름, 순방향에 가까운 4D 재구성의 가능성.</li>
+<li><strong>실행 시간:</strong> 최적화 기반 방법보다 빠르다는 주장은 ParticleSfM이 &quot;5배 느리다&quot;(§4.3)는 문장뿐이고 시간 표는 없습니다.</li>
+<li><strong>평가 조건(§4.2–4.3).</strong> 비디오 깊이는 DepthCrafter를 따라 KITTI, Sintel, Bonn을 쓰고 단일 프레임은 NYU-v2를 더합니다. 비디오는 시퀀스마다 하나의 척도·이동 값을, 단일 프레임은 프레임별 중앙값 정렬을 씁니다. 자세는 Sintel 14개 시퀀스(정적이거나 직선 운동은 제외, LEAP-VO·ParticleSfM 규약), TUM-dynamics와 ScanNet은 처음 90프레임을 보폭 3으로 뽑고 Sim(3) Umeyama 정렬 뒤 ATE, RPE를 잽니다.</li>
+</ul>
+<h2>4. 논문이 스스로 밝힌 한계와 우리가 본 빈틈</h2>
+<p>논문이 밝힌 한계(§4.5 Discussions): 시간에 따라 변하는 내부 파라미터는 이론상 되지만 실제로는 세심한 하이퍼파라미터 조정이나 수동 제약이 필요하고, 계산량 때문에 작은 슬라이딩 창을 써서 장기 가림에 취약하고, 열린 들판 같은 분포 밖 입력에 약합니다. 학습 데이터 확장이 핵심 방향이라고 적습니다.</p>
+<p>우리가 본 빈틈(근거는 <code>03</code>, <code>04</code>):</p>
+<ol>
+<li><strong>시퀀스 수가 적습니다.</strong> Bonn 5개, TUM 8개, Sintel 자세 14개, KITTI 13개 시퀀스이고, 단일 실행에 분산과 신뢰구간이 없습니다. Bonn에서는 시퀀스 단위 부호 검정이 5승 0패여도 p = 0.0625라서 5% 유의에 도달할 수 없습니다(<code>03</code> §6).</li>
+<li><strong>&quot;깊이·자세 동시 추정 방법 중 Sintel에서 최고&quot;는 ATE에서만 성립합니다.</strong> RPE 병진·회전은 CasualSAM이 더 낮습니다(<code>03</code> §5.3). TUM에서는 ATE가 CasualSAM(0.045)보다 64% 높습니다.</li>
+<li><strong>DepthCrafter 우위는 어느 판을 쓰느냐에 달려 있습니다.</strong> 표 2가 쓴 2024-09판 대비 6칸 중 3승 3패이고, 최신판(v2)을 쓰면 1승 4패 1무입니다(<code>03</code> §5.1).</li>
+<li><strong>식과 코드가 여러 곳에서 다릅니다.</strong> 식 10의 카메라 흐름, 식 12의 마스크 갱신, 흐름 모델(Sintel은 Sintel 학습 단계를 거친 RAFT 체크포인트), 정렬 방식, KITTI 하이퍼파라미터 등이 논문 서술과 다릅니다(<code>04</code> D1–D12).</li>
+<li><strong>재측정 값이 자기 보고와 다릅니다.</strong> π³ 논문이 MonST3R를 다시 쟀을 때 Sintel Abs Rel이 자기 보고(scale 정렬)보다 15.7% 높습니다(<code>03</code> §5.1).</li>
+</ol>
+</section>
+<section class="chapter"><h1>02. 계보, 후속 문헌, 이 저장소의 다른 분석과의 관계</h1>
+<p>출처는 논문 §2와 참고문헌, 공식 코드, arXiv 초록(후속 문헌, 2026-12-28 arXiv API로 확인)입니다. 후속 문헌의 주장은 초록 수준에서만 읽었고 본문과 표는 확인하지 않았습니다.</p>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>MonST3R에서의 쓰임</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점 지도, 신뢰도 가중 회귀 손실, 쌍별 구조</td>
+<td>DUSt3R(Wang et al., CVPR 2024)</td>
+<td>네트워크와 손실을 그대로 유지. 가중치도 DUSt3R <code>ViTLarge_BaseDecoder_512_dpt</code>에서 시작(<code>04</code> §1)</td>
+</tr>
+<tr>
+<td>CroCo 사전학습 인코더</td>
+<td>CroCo(Weinzaepfel et al., NeurIPS 2022)</td>
+<td>인코더는 얼림(§3.2)</td>
+</tr>
+<tr>
+<td>쌍별 점 지도를 전역으로 맞추는 정렬 손실</td>
+<td>DUSt3R 전역 정렬(식 4)</td>
+<td>창 단위 쌍에 적용, 두 항을 더함</td>
+</tr>
+<tr>
+<td>동적 영상 학습 데이터</td>
+<td>PointOdyssey, TartanAir, Spring, Waymo</td>
+<td>표 1, 비율 50/25/5/20</td>
+</tr>
+<tr>
+<td>같은 시점 2D–3D 대응으로 상대 자세(PnP + RANSAC)</td>
+<td>EPnP, RANSAC</td>
+<td>식 1. 동적 물체가 있으면 두 시점 대응법이 깨지는 점을 피함</td>
+</tr>
+<tr>
+<td>카메라 운동 흐름 대 관측 광류로 정적 영역 추정</td>
+<td>광류 기반 움직임 분할 계열(CasualSAM 등 이전 연구)</td>
+<td>식 2–3, 광류는 SEA-RAFT(논문), 공개 코드는 RAFT 계열 체크포인트(<code>04</code> D2)</td>
+</tr>
+<tr>
+<td>카메라 궤적 부드러움</td>
+<td>영상 기반 SLAM·SfM의 일반적 정규화</td>
+<td>식 5, 식 8</td>
+</tr>
+<tr>
+<td>시퀀스 척도·이동 정렬 평가</td>
+<td>DepthCrafter의 비디오 깊이 평가</td>
+<td>표 2. 기준선 수치 대부분을 DepthCrafter 표에서 가져옴(<code>03</code> §5.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안(논문 §2)</h2>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>접근</th>
+<th>MonST3R와의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CasualSAM(Zhang et al., ECCV 2022)</td>
+<td>테스트 시점에 깊이 망을 미세조정하며 자세와 움직임 마스크를 함께 추정</td>
+<td>무거운 최적화. MonST3R는 순방향 + 가벼운 최적화</td>
+</tr>
+<tr>
+<td>Robust-CVD(Kopf et al., 2021)</td>
+<td>광류와 동적 마스크가 주어진 상태에서 깊이·자세 최적화</td>
+<td>표 2, 4에서 기준선(Sintel만 값이 있는 칸이 많음)</td>
+</tr>
+<tr>
+<td>DepthCrafter(Hu et al., 2024)</td>
+<td>비디오 확산 사전으로 깊이 시퀀스 생성, 척도·이동 불변</td>
+<td>자세가 없음. 동시기 연구라고 논문이 부름</td>
+</tr>
+<tr>
+<td>LEAP-VO, DPVO, DROID-SLAM</td>
+<td>학습 기반 시각 오도메트리</td>
+<td>정답 내부 파라미터를 입력으로 받음(표 4의 별표)</td>
+</tr>
+<tr>
+<td>ParticleSfM</td>
+<td>입자 궤적 + 번들 조정</td>
+<td>최적화 기반이라 5배 느리다고 논문이 적음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 후속과 이 논문이 바꾼 것 (이후 문헌이 어떻게 썼는가)</h2>
+<ul>
+<li><strong>&quot;동적 장면도 점 지도로&quot;라는 존재 증명.</strong> 정적 장면용 DUSt3R를 약 1.4M 프레임·1,129 장면으로 디코더만 미세조정해 동적 영상에 쓸 수 있다는 결과는 이후 문헌이 출발점으로 삼는 위치에 있습니다. 이 저장소의 분석에서 MonST3R는 기준선과 계보의 시작점으로 나옵니다.
+<ul>
+<li><code>../point4d/</code>의 계보도: &quot;피드포워드 4D: MonST3R → St4RTrack → TraceAnything, Any4D, 4RC, V-DPM, Flow4R&quot;. Point4D 표 2는 CoTracker3와 MonST3R를 짝지은 기준선 행(LSFOdyssey EPE 0.61, Dynamic Replica 0.81, PStudio 0.51)을 둡니다(<code>../point4d/analysis/verify_tables.py</code>에 옮겨 둔 값).</li>
+<li><code>../pi3_geometry/</code>의 π³ 논문 표 4: MonST3R를 기준선으로 두고 매개변수 571 M, 1.27 FPS라고 적고 Sintel 비디오 깊이 Abs Rel 0.399(VGGT 0.299, π³ 0.233)를 보고합니다. 이 값은 MonST3R 자기 보고(0.335, scale &amp; shift 정렬 / 0.345, scale 정렬)와 다릅니다(<code>03</code> §5.1).</li>
+</ul>
+</li>
+<li><strong>학습 없이, 또는 다른 입력으로 같은 문제를 푸는 후속(초록 수준).</strong>
+<ul>
+<li>Align3R(arXiv:2412.03079): 단안 깊이 추정을 추가 입력으로 DUSt3R를 미세조정하고 최적화로 깊이와 자세를 구합니다. 동적 영상의 시간 일관 깊이가 목표입니다.</li>
+<li>Easi3R(arXiv:2503.24391, 2025-03-31 제출): DUSt3R의 어텐션 층이 카메라와 물체 운동 정보를 담고 있다고 보고 추론 때 어텐션을 조정해 동적 영역 분할, 자세, 4D 점 지도를 얻는 학습 없는 방법입니다. 초록은 &quot;동적 데이터로 학습하거나 미세조정한 이전 최고 방법을 크게 앞선다&quot;고 주장합니다. 이는 MonST3R의 핵심 전략(소규모 동적 데이터 미세조정)에 대한 직접 반론으로 읽힙니다. 우리는 표를 확인하지 않았습니다.</li>
+<li>CUT3R(arXiv:2501.12387): 상태를 갱신하는 순환 모델로 정적·동적 내용을 모두 받는 온라인 점 지도 생성입니다.</li>
+<li>St4RTrack(arXiv:2504.13152): 같은 순간·같은 세계 좌표계에서 두 점 지도를 예측해 재구성과 추적을 하나로 묶습니다.</li>
+</ul>
+</li>
+<li><strong>무엇이 바뀌었나(이 저장소 근거):</strong> 평가의 비교 조건이 바뀌었습니다. π³ 논문은 비디오 깊이 표에서 시퀀스 스케일 정렬만 쓰고(v1·v2는 scale &amp; shift 행이 더 있었음, <code>../pi3_geometry/analysis/01_paper_analysis.md</code>) MonST3R를 다시 쟀고, 값이 자기 보고보다 나빠졌습니다. 이 논문의 자세·깊이 표가 곧 &quot;동적 영상 기하&quot; 벤치마크 관행(Sintel, Bonn, KITTI, TUM-dynamics, ScanNet)을 굳혔다고 말할 근거는 이 자료에는 없으므로 단정하지 않습니다.</li>
+</ul>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../dust3r/</code></td>
+<td>MonST3R의 부모. 그쪽 분석이 적은 파라미터 수(HF 체크포인트 571,171,208개, 디코더 227 M, DPT 헤드 40.4 M)와 쌍당 MAC 공식을 이 분석이 가져와 트레이너블 비율(46.9%)과 쌍당 계산량을 냈습니다(<code>03</code> §2). DUSt3R 분석은 MonST3R를 &quot;본문 미확인&quot;으로만 적었고 이 분석이 그 칸을 채웁니다. DUSt3R 사전학습은 8.465 M 쌍(본 학습에서 본 쌍 합 48.3 M)이라 MonST3R 미세조정 50만 쌍은 그 1.0%입니다</td>
+</tr>
+<tr>
+<td><code>../mast3r/</code></td>
+<td>같은 계열(점 지도 + 매칭). MASt3R 분석(233)과 같은 방식으로 공개 코드를 정적으로 읽고 학습 명령과 논문 서술의 차이(에폭, 데이터 비중)를 적었습니다. 두 논문 모두 평가 설정 일부가 공개 코드에 없거나 달랐습니다</td>
+</tr>
+<tr>
+<td><code>../pi3_geometry/</code></td>
+<td>MonST3R를 기준선으로 다시 잰 논문. 재측정 대 자기 보고의 간극을 <code>03</code> §5.1에서 정량화했습니다. π³ 쪽이 적은 &quot;기준선 재측정 값이 원 논문 자기 보고와 다름&quot; 점검을 같은 방식으로 적용했습니다</td>
+</tr>
+<tr>
+<td><code>../point4d/</code></td>
+<td>MonST3R + CoTracker3를 기준선으로 쓰는 긴 영상 4D 재구성·추적 논문. Point4D는 시퀀스 수를 밝히지 않아 가정 기반 민감도로 표본 오차를 다뤘고, 이 분석은 MonST3R 쪽 시퀀스 수(5–23)를 코드에서 확정해 같은 형식(n = (2c/r)²)의 민감도를 냈습니다</td>
+</tr>
+<tr>
+<td><code>../fm4d_memory/</code></td>
+<td>4D 기초 모델의 &quot;기억&quot;을 재는 벤치마크. 분석 문서에 MonST3R 언급이 없습니다. 점수 차이가 분산 상한 아래에서 구분되는지 보는 방식(<code>fm4d_memory/</code> 분석)을 표 2·4의 구분 가능성 점검에 참고했습니다</td>
+</tr>
+<tr>
+<td><code>../vggt/</code></td>
+<td>MonST3R와 같은 비디오 깊이·자세 표에 놓이는 후속(VGGT는 Sintel 등에서 더 낮은 오차를 π³ 표 4가 적음). 집계 방식 차이로 점수를 그대로 비교할 수 없다는 그쪽 분석의 주의를 같이 적용합니다</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공식 코드</td>
+<td><code>github.com/Junyi42/monst3r</code></td>
+<td><code>gh api</code>, 2026-12-28</td>
+</tr>
+<tr>
+<td>라이선스</td>
+<td>CC BY-NC-SA 4.0(저장소 <code>LICENSE</code> 본문). GitHub API는 NOASSERTION</td>
+<td><code>LICENSE</code> 읽음</td>
+</tr>
+<tr>
+<td>별 / 포크</td>
+<td>1,397 / 84</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>생성 / 마지막 push</td>
+<td>2024-10-07 / 2025-06-16</td>
+<td><code>gh api</code></td>
+</tr>
+<tr>
+<td>클론한 커밋</td>
+<td><code>574cc77ad278bad582f470e5382624e01f8769a7</code>(2025-06-16), 24 MB(<code>repo/</code>, gitignore)</td>
+<td><code>git rev-parse</code></td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>Hugging Face <code>Junyi42/MonST3R_PO-TA-S-W_ViTLarge_BaseDecoder_512_dpt</code>와 Google Drive 한 곳(README 링크)</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>서브모듈</td>
+<td><code>croco</code>, <code>viser</code>(<code>.gitmodules</code>). <code>third_party/RAFT</code>와 <code>third_party/sam2</code>는 저장소에 포함된 코드</td>
+<td>읽음</td>
+</tr>
+<tr>
+<td>선행 논문</td>
+<td>DUSt3R(arXiv:2312.14132), DepthCrafter(arXiv:2409.02095, v1 2024-09, v2 CVPR 2025 판 수치가 다름)</td>
+<td>DepthCrafter 두 판을 직접 내려받아 표 1 대조(<code>03</code> §5.1)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산: 식, 계산량, 표 재계산, 통계 점검</h1>
+<p>이 맥에서 한 계산은 <code>monst3r_checks.py</code>(numpy, 1초 안팎, 피크 RSS 13 MB)와 <code>plot_figures.py</code>뿐입니다. 논문 표는 <code>paper/paper.txt</code>에서 손으로 옮긴 값이라 원문과 대조해 쓰세요. 모델 추론, 학습, 가중치·데이터셋 다운로드, 공식 코드 실행, 몬테카를로는 하지 않았습니다. 표본 수와 평가 설정은 공식 평가 스크립트와 DepthCrafter 논문에서 확인했고 <code>04</code>의 D 항목이 근거를 적습니다. 시퀀스별 결과가 논문에도 저장소에도 없어서 시퀀스 단위 부트스트랩이나 짝 검정은 할 수 없었습니다(§6).</p>
+<h2>1. 학습 데이터와 규모 (표 1, §3.2, §4.1, 공개 학습 명령)</h2>
+<ul>
+<li><strong>비율은 코드의 쌍 수와 정확히 맞습니다.</strong> 공개 학습 명령의 데이터 항목이 <code>10_000 @ PointOdyssey + 5_000 @ TartanAir + 1_000 @ Spring + 4_000 @ Waymo</code>로 합 20,000쌍/에폭이고, 표 1의 비율 50/25/5/20%와 4항목 모두 일치합니다.</li>
+<li><strong>총 규모.</strong> 프레임 1,366,000개(200k + 1,000k + 6k + 160k), 장면 1,129개입니다. 동적 합성 장면(PointOdyssey + Spring)은 168개이고, 실제 영상은 Waymo 주행 장면 798개뿐이며 비중은 20%입니다. 관절이 있는 동적 물체를 가진 합성 데이터의 비중이 55%, 동적 물체가 없는 TartanAir가 25%입니다.</li>
+<li><strong>미세조정이 본 쌍.</strong> 25 에폭 × 20,000 = 500,000쌍입니다. DUSt3R 분석(<code>../dust3r/</code>)이 센 사전학습 규모(데이터 8.465 M쌍, 본 학습에서 본 쌍 48.3 M)와 비교하면 미세조정은 8.465 M쌍의 5.9%, 본 쌍의 1.04%입니다. &quot;소규모&quot;라는 서술은 맞습니다. 공개 학습 명령은 <code>--epochs=50</code>이라 100만 쌍이고, 논문(25 에폭)의 두 배입니다(<code>04</code> D1).</li>
+<li><strong>데이터셋별 프레임 재사용.</strong> 25 에폭에서 프레임 하나가 보이는 평균 횟수는 PointOdyssey 2.5회, TartanAir 0.25회, Spring 8.3회, Waymo 1.25회입니다(쌍당 프레임 2개 가정). 가장 작은 Spring(37 장면, 6k 프레임)이 가장 많이 반복되고, 가장 큰 TartanAir는 프레임의 4분의 1만 봅니다. 50 에폭이면 모두 두 배입니다.</li>
+<li><strong>반복 수.</strong> 논문 서술(GPU당 배치 4, GPU 2장)대로면 25 × 20,000 / 8 = 62,500 반복입니다. 공개 명령은 <code>--accum_iter=4</code>라서 유효 배치가 32이고 25 에폭이면 15,625, 50 에폭이면 31,250 갱신입니다. 논문은 누적을 적지 않습니다.</li>
+<li><strong>간격(stride) 분포.</strong> 코드의 <code>linear_1_2</code>는 <code>linspace(1, 2, 9)</code>를 정규화한 것으로 확률이 0.0741에서 0.1481까지 늘고 p(9)/p(1) = 2.0으로 논문 서술과 같습니다. 기대 간격은 5.56입니다(균등이면 5.0). 다만 이 분포는 PointOdyssey, TartanAir, Spring에만 적용되고, Waymo는 전처리 스크립트가 간격 1–9의 모든 쌍을 나열한 파일을 쓰므로 간격 사이 가중이 같은 선형이 아닙니다(<code>04</code> D5).</li>
+</ul>
+<h2>2. 파라미터와 계산량</h2>
+<p>닫힌 식으로 구조를 셌습니다(DUSt3R 분석의 방식). 인코더 블록 12d² + 13d (d = 1024, 24블록), 디코더 블록 16d² + 21d (d = 768, 12블록, 두 가지).</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>패치 임베딩</td>
+<td>0.79 M</td>
+</tr>
+<tr>
+<td>인코더 24블록</td>
+<td>302.31 M</td>
+</tr>
+<tr>
+<td>디코더 두 가지</td>
+<td>226.88 M</td>
+</tr>
+<tr>
+<td>DPT 헤드 둘(체크포인트 총 571,171,208개에서 역산)</td>
+<td>40.40 M</td>
+</tr>
+<tr>
+<td>합</td>
+<td>571.17 M</td>
+</tr>
+<tr>
+<td><strong>얼린 부분(패치 임베딩 + 인코더 + 마스크 토큰)</strong></td>
+<td><strong>303.10 M</strong></td>
+</tr>
+<tr>
+<td><strong>학습 대상</strong></td>
+<td><strong>268.07 M (46.9%)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>총 파라미터 571,171,208은 <code>../dust3r/</code> 분석이 적은 <code>naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt</code>의 값이고, MonST3R 공개 체크포인트의 구조 문자열이 같다고 가정했습니다(<code>04</code> §1). 체크포인트 파일은 열지 않았습니다.</li>
+<li><strong>쌍 하나(순서 있는 forward 하나, 헤드 제외)의 계산량.</strong> 512×288(토큰 576개) 0.536 TMAC = 1.07 TFLOP, 512×384 1.48 TFLOP, 512×512 2.06 TFLOP. 마지막은 <code>../dust3r/</code>의 1.032 TMAC와 같습니다.</li>
+<li><strong>추론 시간의 일관성(§4.1).</strong> 60프레임, 창 9 보폭 2(코드 <code>swinstride-5</code>)의 쌍은 간격 {1, 3, 5, 7, 9}의 이웃이라 방향 없는 쌍 275개, 대칭화하면 550개입니다. 논문의 &quot;약 600쌍&quot;과 같은 자릿수입니다. 550 × 1.07 TFLOP ≈ 0.59 PFLOP이 30초 안에 끝나면 DPT 헤드를 빼고도 평균 19.7 TFLOP/s입니다. RTX 6000급 GPU(외부 지식: FP32 피크 수십 TFLOP/s, 확인하지 않음)에서 모순은 없지만 낮은 정밀도나 높은 이용률이 필요한 값입니다.</li>
+<li><strong>약 40 FPS 순방향 모드(부록 C)의 일관성.</strong> 프레임당 순서 있는 쌍 하나면 40 × 1.07 = 42.9 TFLOP/s, 기준 프레임의 인코더를 캐시하면 27.7 TFLOP/s입니다. RTX 4090에서 가능한 범위이지만 반정밀도 사용 여부와 쌍 방향은 논문에 없습니다. 공개 README는 이 모드가 &quot;전역 최적화보다 결과가 나쁘고 카메라 운동이 작은 경우에만 적용된다&quot;고 적습니다(<code>04</code> §4).</li>
+</ul>
+<h2>3. 식 검산</h2>
+<h3>3.1 부드러움 항: 식 5, 식 8과 공개 코드</h3>
+<ul>
+<li><strong>회전 항의 닫힌 식.</strong> ‖R_a^⊤R_b − I‖_F = 2√2 sin(θ/2) (θ는 두 회전의 사이각). 수치 확인: θ = 1°에서 0.024682, 20°에서 0.491151, 90°에서 2.000000으로 닫힌 식과 소수점 아래 6자리까지 일치했습니다. 작은 각도에서는 약 √2 θ(라디안)입니다.</li>
+<li><strong>코드와 식의 일치.</strong> 공개 코드의 <code>relative_pose_loss</code>는 카메라-월드 자세(c2w)에서 inv(P_t)P_{t+1}의 회전 Frobenius 거리와 병진 L2 노름을 더합니다. 세 자세로 확인한 결과 회전 항은 식과 같고(0.098711, 0.804212), 병진 항도 T를 카메라 중심으로 읽을 때 식 5의 ‖T_{t+1} − T_t‖₂와 같습니다(0.509902, 1.048809). T를 월드-카메라(w2c) 병진으로 읽으면 값이 달라지고(0.567573, 1.180101, 약 11% 차이), 논문은 어느 규약인지 적지 않습니다.</li>
+<li><strong>척도 의존.</strong> 병진 항은 장면 척도에 비례하고 회전 항은 척도 불변입니다. DUSt3R 계열 점 지도의 척도는 임의(쌍별 정규화)라서 w_smooth = 0.01의 효과는 장면 척도에 따라 달라집니다. 공개 코드가 병진 항에 별도 가중 <code>translation_weight</code>(평가 기본 1, KITTI 명령 1e-3)를 두는 이유로 보이며 논문 식에는 이 가중이 없습니다(<code>04</code> D6, D8).</li>
+<li><strong>합의 범위.</strong> 식 5는 Σ_{t=0}^{N}으로 쓰여 R_{N+1}을 요구하고 부록 식 8은 Σ_{t=0}^{N−1}입니다. 코드는 인접 쌍 N−1개를 더하므로 식 5의 상한은 한 칸 어긋난 표기입니다.</li>
+</ul>
+<h3>3.2 카메라 운동 흐름: 식 2와 식 10</h3>
+<p>점 3개, 카메라 두 대(c2w)로 정답 투영에서 흐름을 만들고 식을 비교했습니다. 최대 흐름 크기는 93.0 픽셀입니다.</p>
+<table>
+<thead>
+<tr>
+<th>식</th>
+<th>최대 픽셀 오차</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 2(상대 자세 [R|T], t에서 t′)</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>공개 코드(R_{t′}^⊤R_t, R_{t′}^⊤(C_t − C_{t′}))</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>식 10 그대로, c2w 규약</td>
+<td>173.5</td>
+</tr>
+<tr>
+<td>식 10 그대로, w2c 규약</td>
+<td>6.3</td>
+</tr>
+<tr>
+<td>w2c에서 올바른 형태(R_{t′}R_t^⊤, T_{t′} − R_{t′}R_t^⊤T_t)</td>
+<td>0.0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>식 10은 어느 규약에서도 카메라 흐름과 맞지 않습니다.</strong> 식 10은 π(D^t K^{t′} R^{t′}R^{t⊤} K^{t,−1} x̂ + K^{t′}(T^{t′} − T^t)) − x인데, 회전은 w2c 규약의 형태이고 병진은 R_{t′}R_t^⊤T_t 항이 빠졌습니다. 카메라 사이 회전이 작은 장면이라 w2c 읽기에서는 오차가 6.3 픽셀에 그치지만, 올바른 형태가 아닙니다. 공개 코드(<code>get_relative_transform</code>)는 c2w에서 R_{t′}^⊤R_t와 R_{t′}^⊤(T_t − T_{t′})를 쓰고 이 값이 정답과 일치합니다. 따라서 논문의 식 10은 표기 오류이고 구현은 올바른 형태입니다(<code>04</code> D7).</li>
+<li>식 2는 맞습니다.</li>
+</ul>
+<h3>3.3 정렬 손실의 창 중복: 식 4</h3>
+<p>식 4는 창 W^i ∈ W마다 쌍 e ∈ W^i을 합합니다. 문자 그대로 읽으면 간격 g인 쌍이 (w + 1 − g)개의 창에 들어갑니다. w = 9에서 간격 1은 9번, 간격 9는 1번 더해져 가중이 9:1입니다. 공개 코드는 쌍 집합(<code>pairsid</code>)으로 중복을 없애 각 쌍을 한 번만 더합니다. 식은 구현과 다르게 읽힐 수 있는 표기입니다(<code>04</code> D4).</p>
+<h3>3.4 정적 마스크: 식 3, 11, 12</h3>
+<ul>
+<li>식 3은 smooth-L1 흐름 차이가 <strong>절대 임계</strong> α보다 작은 곳을 정적으로 봅니다. 공개 코드(<code>get_motion_mask_from_pairs</code>)는 흐름 차이의 L2 노름을 <strong>쌍마다 최솟값-최댓값으로 정규화</strong>한 뒤 프레임이 속한 모든 쌍에 대해 평균하고 0.35로 자릅니다(<code>motion_mask_thre</code>). 절대 크기가 아니라 쌍 안의 상대 크기 기준이라서, 정적 장면에서도 쌍 안의 가장 큰 오차 근처가 동적으로 표시될 수 있습니다.</li>
+<li>식 12(최적화 중 전역 파라미터로 마스크를 갱신하고 이전 마스크와 논리합)는 공개 코드에서 찾지 못했습니다. <code>dynamic_masks</code>는 초기화 때 한 번 만들어지고(SAM2 정제 경로가 켜지면 논리합으로 더해짐) 세 개의 forward 함수(<code>forward_batchify</code>, <code>forward_window_wise</code>, <code>forward_non_batchify</code>)는 읽기만 합니다. <code>pxl_thre = 50</code>은 마스크를 바꾸지 않고 픽셀별 손실이 50 이상인 픽셀을 손실에서 제외합니다.</li>
+<li>식 12는 실수값인 식 11의 평균 S^t에 논리합을 씁니다. 표기가 일관되지 않습니다.</li>
+</ul>
+<h3>3.5 공개 평가 코드의 scale &amp; shift 정렬이 닿는 범위</h3>
+<p>비디오 깊이 평가(<code>depth_metric.ipynb</code>)는 <code>align_with_lad2=True</code>로 sum|s·p + t − g|를 Adam(<code>lr=1e-4</code>, 최대 1000회, 초기값 s = median(g)/median(p), t = 0)으로 맞춥니다. Adam 한 걸음은 대략 학습률 크기라서 1000회 뒤 s와 t는 시작점에서 0.1 안팎으로만 움직입니다. 합성 깊이(1–60 m, 2,000점) 세 경우로 확인했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>경우</th>
+<th>정답 (s, t)</th>
+<th>Adam 결과 (s, t)</th>
+<th>정렬 후 Abs Rel</th>
+<th>중앙값 정렬 Abs Rel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이동 3 m</td>
+<td>(1.0, 3.0)</td>
+<td>(1.071, 0.142)</td>
+<td>0.149</td>
+<td>0.155</td>
+</tr>
+<tr>
+<td>척도 0.8, 이동 3 m</td>
+<td>(0.8, 3.0)</td>
+<td>(0.857, 0.136)</td>
+<td>0.149</td>
+<td>0.155</td>
+</tr>
+<tr>
+<td>척도 0.8, 이동 없음</td>
+<td>(0.8, 0.0)</td>
+<td>(0.800, 0.000)</td>
+<td>0.000</td>
+<td>0.000</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이동이 큰 출력은 이 정렬로 복원되지 않고, 이동이 없는 출력(점 지도가 척도만 모호한 경우)은 중앙값 정렬과 같습니다. MonST3R의 scale &amp; shift와 scale 정렬 Abs Rel 차이가 Sintel +3.0%, Bonn +3.2%, KITTI +1.9%로 작은 것(§5.1)과 부합합니다.</li>
+<li>이 값이 표 2의 scale &amp; shift 행을 만든 코드인지, 학습률이 기본값이었는지는 논문에 없습니다. 합성 장난감이고 실제 시퀀스(수백만 픽셀, float32)의 수렴은 다를 수 있습니다. 확인하려면 체크포인트로 추론해야 합니다.</li>
+<li>기준선 대부분(DepthCrafter, Marigold 등)의 scale &amp; shift 값은 DepthCrafter 논문의 값입니다(§5.1). 그쪽은 최적 이동을 제대로 푼 값이면 MonST3R의 정렬이 더 약한 조건입니다. 반대로 MonST3R에 유리한 방향의 효과는 이 점검에서 찾지 못했습니다.</li>
+</ul>
+<h2>4. 영상 그래프와 메모리 (부록 표 A1)</h2>
+<ul>
+<li><strong>용어 대응.</strong> 논문의 &quot;창 크기 w, 보폭 2&quot;는 코드의 <code>swinstride</code>에서 간격 {1, 3, …, w}인 이웃 (w + 1)/2개이고, 보폭 없는 &quot;창 크기 w&quot;는 {1, …, w}의 w개입니다. 프레임당 이웃 수로 표 A1의 메모리를 회귀하면 메모리(GB) ≈ 7.88 + 3.08 × 이웃 수이고 R² = 0.9982, 최대 잔차 0.31 GB입니다.</li>
+<li><strong>&quot;창 9 보폭 2가 창 7보다 메모리가 20% 적다&quot;</strong>(23.2 대 29.5 GB)는 21.4% 감소로 맞고, 쌍 수로는 이웃 5개 대 7개라서 28.6% 적습니다. <strong>&quot;창 7 보폭 2 대 창 4가 비슷한 메모리&quot;</strong>(19.9 대 20.1)는 두 설정이 이웃 수가 같아(4개) 메모리가 같은 것이 당연합니다. 이 비교에서 정보가 있는 쪽은 정확도입니다. 학습 창 7과 9에서 보폭 2가 ATE와 Abs Rel을 모두 낮추지만(학습 7: 0.140 / 0.372 대 0.166 / 0.406, 학습 9: 0.121 / 0.359 대 0.148 / 0.362), 학습 창 5에서는 ATE가 나빠집니다(0.180 대 0.178).</li>
+<li>학습 창을 키울수록 표 A1이 개선되는 것은 학습 9열에서 추론 창을 키울수록 ATE가 단조 감소(0.163 → 0.108)하는 것으로 확인됩니다. &quot;학습 창&quot;의 정의(간격 상한으로 보임)는 본문에 없고 표 캡션에만 나옵니다.</li>
+<li><strong>표 A1 기본값 칸의 Abs Rel은 0.345이고 본문 표 2, 5의 0.335와 다릅니다</strong>(ATE 0.108은 같음). 0.345는 표 2의 scale 정렬 값, 표 3의 단일 프레임 값과 같은 수라서 표 A1만 다른 정렬을 썼거나 오타일 수 있습니다. 어느 쪽인지는 논문으로 가릴 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_depthcrafter_versions.png" alt="표 2: MonST3R와 DepthCrafter 두 판의 Abs Rel" /></p>
+<p><em>그래프: 우리가 그림. 표 2의 값과 DepthCrafter 두 판(2024-09, 최신 v2)의 표 1 값을 옮겨 그렸습니다.</em></p>
+<h2>5. 표 재계산</h2>
+<h3>5.1 표 2: 비디오 깊이</h3>
+<ul>
+<li><strong>기준선 행의 출처.</strong> 표 2의 scale &amp; shift 블록에서 Marigold, Depth-Anything-V2, NVDS, ChronoDepth, DepthCrafter 행을 DepthCrafter 논문 v1 표 1(2024-09)과 대조했습니다. <strong>ChronoDepth의 Sintel Abs Rel을 빼고 모든 칸이 일치합니다</strong>(0.687 대 DepthCrafter 표 0.587, δ는 48.6으로 같음). 기준선을 다시 재지 않고 옮겨 왔고, 한 칸은 오타로 보입니다. CasualSAM과 Robust-CVD 행의 출처는 이 자료로 확인하지 못했습니다. scale 정렬 블록의 DepthCrafter 행(0.692 / 0.217 / 0.141)은 DepthCrafter 논문에 없는 값이라 저자들이 직접 잰 것으로 보입니다.</li>
+<li><strong>DepthCrafter 대비 승패.</strong> 표 2가 쓴 2024-09판 대비 MonST3R는 6칸에서 3승 3패입니다(Bonn Abs Rel −16%, KITTI Abs Rel −5.5%, KITTI δ 승 / Sintel Abs Rel +14.7%, Sintel δ, Bonn δ 패). 논문의 &quot;DepthCrafter도 능가&quot;는 6칸 중 절반입니다. DepthCrafter 최신판(v2, 표 1: 0.270 / 69.7, 0.071 / 97.2, 0.104 / 89.6)을 쓰면 1승 4패 1무입니다(Bonn Abs Rel만 승, KITTI Abs Rel 0.104 동률).</li>
+<li><strong>scale 정렬 블록의 6전 6승은 범주 차이입니다.</strong> DepthCrafter는 척도·이동 불변 깊이를 내고(논문 §2가 직접 지적) 척도만 맞추는 평가는 그 출력의 사용 방식이 아닙니다. DepthCrafter의 Abs Rel은 이동 정렬을 빼면 +137%(Sintel), +189%(Bonn), +28%(KITTI)로 나빠지고, MonST3R는 +3.0%, +3.2%, +1.9%입니다. 이 블록은 MonST3R가 척도 하나로 일관된 기하를 낸다는 증거이고, DepthCrafter보다 정확하다는 증거는 아닙니다.</li>
+<li><strong>순위.</strong> scale &amp; shift 블록 7개 행(Robust-CVD는 칸이 비어 제외)에서 MonST3R는 Sintel 2위(Abs Rel, δ 모두), Bonn Abs Rel 1위 δ 2위, KITTI 두 지표 모두 1위입니다.</li>
+<li><strong>다른 논문의 재측정(<code>../pi3_geometry/</code>가 옮겨 둔 π³ 표 4, 시퀀스 스케일만 정렬).</strong> MonST3R의 Abs Rel이 자기 보고의 scale 정렬 값보다 Sintel +15.7%(0.399 대 0.345), Bonn +10.8%(0.072 대 0.065), KITTI +0.9%(0.107 대 0.106)이고 δ는 −4.3, −0.6, −0.9점입니다. 평가 시퀀스 구성, 정렬 구현, 하이퍼파라미터(KITTI는 흐름 가중 0으로 돌린다는 README), 프레임 수 중 무엇이 원인인지는 알 수 없습니다. 같은 모델의 자기 보고와 재측정이 Sintel에서 16% 갈린다는 사실은 인용할 때 기준선 간 격차가 이보다 작으면 비교 조건 차이로 설명될 수 있다는 단서가 됩니다.</li>
+</ul>
+<p><img src="figures/own_remeasure_gap.png" alt="재측정 간극" /></p>
+<p><em>그래프: 우리가 그림. π³ 논문의 MonST3R 재측정 Abs Rel을 MonST3R 자기 보고(비디오 깊이는 scale 정렬 행, 단일 프레임은 표 3)와 비교한 상대 차이.</em></p>
+<h3>5.2 표 3: 단일 프레임 깊이</h3>
+<ul>
+<li>DUSt3R 대비 MonST3R의 Abs Rel 변화는 Sintel −18.6%, Bonn −46.1%, KITTI −9.8%, NYU(정적 실내) **+13.8%**이고 δ는 −2.2, +11.4, +3.0, −1.9점입니다. 8칸에서 5승 3패입니다. 본문의 &quot;DUSt3R와 전반적으로 경쟁적&quot;은 Bonn에서 크게 앞서고 정적 장면(NYU)에서 14% 나쁘다는 것을 숨깁니다. 동적 데이터 미세조정이 정적 장면의 단일 프레임 깊이를 약간 해친다는 신호이고, 논문은 이를 한계로 적지 않습니다.</li>
+<li><strong>재측정 값과 순서.</strong> π³ 표 5(<code>../pi3_geometry/</code>)의 DUSt3R는 Sintel Abs Rel 0.488로 MonST3R 논문(0.424)보다 15.1% 높고, π³가 잰 MonST3R(0.402)는 자기 보고(0.345)보다 16.5% 높습니다. 절대값이 크게 갈리는 대신 비율은 거의 같습니다. MonST3R/DUSt3R = 0.814(논문), 0.824(π³)입니다. 방향과 크기가 둘 다 재현되므로 &quot;MonST3R가 DUSt3R보다 Sintel 단일 프레임 깊이가 낫다&quot;는 비교는 평가 조건 차이에 강합니다.</li>
+<li>표 3의 MonST3R Sintel Abs Rel 0.345는 표 2의 scale 정렬 값과 소수 셋째 자리까지 같습니다(δ는 56.5와 56.2로 다름). 평가 방식이 다른 두 값(프레임별 중앙값 정렬, 시퀀스 스케일 정렬)의 일치는 우연일 수도 있고 복사 오류일 수도 있어서 판정할 수 없습니다.</li>
+</ul>
+<h3>5.3 표 4: 카메라 자세</h3>
+<p><img src="figures/own_pose_cell_winloss.png" alt="표 4 기준선별 칸별 승패" /></p>
+<p><em>그래프: 우리가 그림. 표 4에서 값이 있는 칸만 셌고 같은 값은 &quot;같거나 나쁨&quot;에 넣었습니다.</em></p>
+<ul>
+<li><strong>본문 주장 대 표.</strong> &quot;깊이·자세 동시 추정 방법 중 Sintel과 ScanNet에서 가장 정확하다&quot;(§4.3)를 칸별로 보면 ScanNet은 3칸 모두 MonST3R이 최고이고, <strong>Sintel은 ATE만 최고이며 RPE 병진(0.042 대 CasualSAM 0.035)과 RPE 회전(0.732 대 0.615)은 CasualSAM이 낫습니다.</strong> TUM에서는 ATE가 CasualSAM(0.045)보다 64% 높고(0.074) RPE 병진만 MonST3R(0.019 대 0.020)가 앞섭니다. 같은 동시 추정 계열 안에서 MonST3R는 CasualSAM에 5승 4패입니다.</li>
+<li><strong>자세 전용 방법과의 비교.</strong> ParticleSfM에 4승 2패(Sintel RPE 두 칸 패), 정답 내부 파라미터를 쓰는 LEAP-VO에 5승 4패입니다. LEAP-VO 대비 ATE는 Sintel에서 +21%(0.108 대 0.089), TUM에서 +61%(0.074 대 0.046), ScanNet에서 −2.9%(0.068 대 0.070)입니다. &quot;경쟁적&quot;은 ScanNet ATE에서 같은 수준이고 Sintel과 TUM에서는 지는 것까지 포함한 표현입니다. DROID-SLAM, DPVO, Robust-CVD, 마스크 DUSt3R는 모든 칸에서 앞섭니다.</li>
+<li><strong>기준선 행의 출처가 서로 다릅니다.</strong> LEAP-VO 논문 표 2(MPI Sintel 14개 장면)의 자기 보고와 MonST3R 표 4의 Sintel 행을 대조하면 DROID-SLAM 행(0.175 / 0.084 / 1.912)은 같지만, **DPVO는 ATE 0.076 대 0.115(+51%), LEAP-VO는 ATE 0.037 대 0.089(+141%)**로 다릅니다. 표 4의 기준선은 다시 잰 값이 섞여 있는 것으로 보이며 표에 어느 행이 재측정인지 적혀 있지 않습니다. LEAP-VO 자기 보고(0.037)를 쓰면 MonST3R(0.108)는 2.9배 나쁩니다. 두 표의 평가 프로토콜 차이(보폭, 정렬)가 원인일 수 있어 우열을 단정하지 않습니다.</li>
+<li>표 4의 &quot;DUSt3R w/ mask&quot;(Sintel ATE 0.417)는 표 5의 &quot;미세조정 없음&quot;(0.354)보다 나쁩니다. 후자는 MonST3R의 새 전역 최적화를 쓰는 설정으로 보이므로(추정, 표 5 설명에 명시가 없음), 표 4는 DUSt3R의 기존 전역 정렬(또는 마스크 처리)과의 비교이고 새 최적화 항들의 순효과와 미세조정의 효과가 한 표에서 분리되어 있지 않습니다. 표 5의 미세조정 효과는 0.354 → 0.108(−69.5%)입니다.</li>
+</ul>
+<h3>5.4 표 5와 부록 표 A2: 절제와 민감도</h3>
+<ul>
+<li><strong>데이터 조합(Sintel, ATE).</strong> 미세조정 없음 0.354 → PO 0.220 → PO+TA 0.158 → PO+TA+Spring 0.121 → 4개 전부 0.108. 순서대로 더할 때 항상 줄지만 PointOdyssey를 빼면(TA+Spring+Waymo) 0.167로 PO 하나(0.220)보다 낫고 전부(0.108)보다 55% 나쁩니다. 그러므로 &quot;모든 데이터셋이 자세 성능에 기여한다&quot;는 이 표의 단일 실행 범위에서는 맞습니다. 마지막 단계(Waymo 추가, 0.121 → 0.108)는 11% 개선이고 §5.5의 노이즈 척도(±0.01)와 같은 자릿수입니다.</li>
+<li><strong>미세조정 범위.</strong> 전체 미세조정 ATE 0.181(+68%), 헤드만 0.185(+71%), 디코더+헤드 0.108. 전체 미세조정이 크게 나쁜 것은 학습률 5×10⁻⁵를 인코더까지 그대로 쓴 결과일 수 있는데 학습률을 조정한 대조가 없습니다(설정 불명).</li>
+<li><strong>추론 손실.</strong> 깊이 Abs Rel은 네 설정에서 0.333–0.339로 1.8% 안이라 &quot;깊이에는 거의 영향이 없다&quot;는 맞습니다. ATE는 흐름 손실을 빼면 +29.6%(0.140), 정적 마스크를 빼면 +22.2%, 부드러움을 빼면 +17.6%이고 부드러움 손실의 효과는 RPE 회전에서 가장 커서(0.732 → 1.456) 두 배입니다. 단 흐름 손실과 마스크의 효과는 Sintel에서 쟀고 Sintel 평가에서 쓰이는 흐름 모델이 Sintel 학습 단계를 거친 체크포인트입니다(<code>04</code> D2). 이 이득이 일반적인지는 Sintel 밖 흐름으로 다시 재야 알 수 있습니다.</li>
+<li><strong>표 A2(w_smooth, w_flow 민감도).</strong> 서로 다른 9개 설정의 ATE는 0.108–0.138(중앙값 0.115)이고 기본값(0.01, 0.01)이 9개 중 최솟값입니다. 기본값이 평가 시퀀스 그 자체에서 고른 값이라 기본값 쪽이 중앙값보다 6.1% 낙관적입니다. 가중 하나를 두 배 바꾸는 정도로 ATE가 0.01 안팎 움직이므로 표 A1의 0.005 차이(창 7 대 창 9 보폭 2: 0.113 대 0.108)는 해석하기 어렵습니다.</li>
+</ul>
+<h2>6. 표본 수와 검정력</h2>
+<p>평가 표본 수(공개 평가 스크립트와 DepthCrafter 논문 §4.2로 확인):</p>
+<table>
+<thead>
+<tr>
+<th>벤치마크</th>
+<th>시퀀스(영상) 수</th>
+<th>시퀀스당 프레임</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sintel 비디오 깊이</td>
+<td>23</td>
+<td>약 50</td>
+<td><code>--full_seq</code>(evaluation_script.md), DepthCrafter §4.2</td>
+</tr>
+<tr>
+<td>Bonn 비디오 깊이</td>
+<td>5</td>
+<td>110</td>
+<td><code>eval_metadata.py</code>, <code>prepare_bonn.py</code></td>
+</tr>
+<tr>
+<td>KITTI 비디오 깊이</td>
+<td>13</td>
+<td>110</td>
+<td><code>download_kitti.sh</code>(13개 drive), <code>prepare_kitti.py</code></td>
+</tr>
+<tr>
+<td>NYU-v2 단일 프레임</td>
+<td>654장</td>
+<td>1</td>
+<td>DepthCrafter §4.2 (공개 스크립트는 val 두 tar를 받음)</td>
+</tr>
+<tr>
+<td>Sintel 자세</td>
+<td>14</td>
+<td>643프레임 합</td>
+<td><code>eval_metadata.py</code> 목록과 노트북의 643</td>
+</tr>
+<tr>
+<td>TUM-dynamics 자세</td>
+<td>8</td>
+<td>90 (보폭 3)</td>
+<td><code>download_tum_dynamics.sh</code>(sitting 4 + walking 4), <code>prepare_tum.py</code></td>
+</tr>
+<tr>
+<td>ScanNet 자세</td>
+<td>100</td>
+<td>90 (보폭 3)</td>
+<td><code>download_scannetv2.sh</code>(scene0707–0806)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>TUM-dynamics 8개 중 4개는 sitting 시퀀스</strong>(<code>sitting_static</code>, <code>sitting_xyz</code>, <code>sitting_halfsphere</code>, <code>sitting_rpy</code>)로 움직임이 작은 편입니다(외부 지식, 확인하지 않음). 이 평균은 &quot;동적 장면&quot; 표지보다 부드러운 평가일 수 있습니다.</li>
+<li><strong>집계 방식.</strong> 비디오 깊이 지표는 시퀀스별 계산 뒤 <strong>유효 픽셀 수로 가중해</strong> 평균합니다(<code>depth_metric.ipynb</code>). 유효 픽셀이 많은 시퀀스가 지표를 지배합니다. 자세는 시퀀스 단위 단순 평균이고, 실행이 메모리 부족, 퇴화 공분산, 고유값 미수렴으로 실패한 시퀀스는 건너뛰고 남은 시퀀스만 평균합니다(<code>04</code> D10). 건너뛴 수는 논문에 없습니다.</li>
+<li><strong>시퀀스 단위 부호 검정(양측, 정확) 문턱.</strong> 한 방법이 다른 방법보다 모든 시퀀스에서 낫더라도:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>n</th>
+<th>5% 유의에 필요한 최소 승수</th>
+<th>전승일 때 p</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5 (Bonn)</td>
+<td>불가능</td>
+<td>0.0625</td>
+</tr>
+<tr>
+<td>8 (TUM)</td>
+<td>8</td>
+<td>0.0078</td>
+</tr>
+<tr>
+<td>13 (KITTI)</td>
+<td>11</td>
+<td>0.00024</td>
+</tr>
+<tr>
+<td>14 (Sintel 자세)</td>
+<td>12</td>
+<td>0.00012</td>
+</tr>
+<tr>
+<td>23 (Sintel 깊이)</td>
+<td>17</td>
+<td>약 0</td>
+</tr>
+<tr>
+<td>100 (ScanNet)</td>
+<td>61</td>
+<td>약 0</td>
+</tr>
+</tbody>
+</table>
+<p>Bonn은 5개 시퀀스라서 시퀀스 단위로는 어떤 차이도 5%에 도달할 수 없습니다(Wilcoxon 부호순위도 최소 p = 0.0625).</p>
+<ul>
+<li><strong>차이의 크기와 필요한 표본 수(가정 기반).</strong> 시퀀스별 짝 차이의 표준편차를 경쟁 방법 평균의 c배라 가정하면 z ≥ 2에 필요한 시퀀스 수는 n = (2c/r)², 주어진 n에서 허용되는 c의 상한은 r√n/2입니다(r = 상대 차이, <code>../point4d/</code>와 같은 형식). c는 알 수 없는 가정이고 실제 값이 이보다 크면 결론이 바뀝니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>r</th>
+<th>n</th>
+<th>c = 1일 때 필요 n</th>
+<th>n에서 허용되는 c 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sintel ATE, 대 CasualSAM</td>
+<td>23.4%</td>
+<td>14</td>
+<td>74</td>
+<td>0.44</td>
+</tr>
+<tr>
+<td>ScanNet ATE, 대 마스크 DUSt3R</td>
+<td>16.0%</td>
+<td>100</td>
+<td>156</td>
+<td>0.80</td>
+</tr>
+<tr>
+<td>ScanNet ATE, 대 LEAP-VO</td>
+<td>2.9%</td>
+<td>100</td>
+<td>4,900</td>
+<td>0.14</td>
+</tr>
+<tr>
+<td>Bonn Abs Rel, 대 DepthCrafter v1</td>
+<td>16.0%</td>
+<td>5</td>
+<td>157</td>
+<td>0.18</td>
+</tr>
+<tr>
+<td>Bonn Abs Rel, 대 DepthCrafter v2</td>
+<td>11.3%</td>
+<td>5</td>
+<td>316</td>
+<td>0.13</td>
+</tr>
+<tr>
+<td>KITTI Abs Rel, 대 DepthCrafter v1</td>
+<td>5.5%</td>
+<td>13</td>
+<td>1,345</td>
+<td>0.10</td>
+</tr>
+<tr>
+<td>KITTI Abs Rel, 대 DepthCrafter v2</td>
+<td>0%</td>
+<td>13</td>
+<td>해당 없음</td>
+<td>해당 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>해석: 시퀀스 단위 변동이 평균과 같은 크기(c = 1)라면 위 표의 어느 비교도 해당 n으로는 z ≥ 2에 닿지 않습니다. ScanNet 마스크 DUSt3R 비교는 필요 n이 156으로 n = 100에 못 미치고 c ≤ 0.8이면 충족되며, 이 비교가 가장 가깝습니다. Sintel의 CasualSAM 대비 우위는 n = 14로 c ≤ 0.44일 때만 성립합니다. Bonn과 KITTI의 DepthCrafter 대비 우위는 허용 c가 0.1–0.2라서 이 표본 수에서 <strong>통계적으로 확인되지 않은 우위</strong>입니다. 프레임·픽셀 단위로는 표본이 수십만 개지만 같은 영상 안에서 강하게 상관되므로 독립 표본으로 셀 수 없습니다.</li>
+<li><strong>같다는 판정.</strong> ScanNet ATE에서 MonST3R(0.068)와 LEAP-VO(0.070)는 차이 2.9%이고 n = 100에서 허용되는 c 상한이 0.14라서 &quot;같은 수준&quot;으로 읽어야 하며 우열을 말할 수 없습니다. 동등성 한계는 정해진 값이 없어서 판정 대신 크기만 적습니다.</li>
+</ul>
+<h2>7. 모델 논문 통계 점검 요약</h2>
+<table>
+<thead>
+<tr>
+<th>점검 항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>벤치마크별 평가 표본 수</td>
+<td>위 표. 시퀀스 5–23개(깊이·자세), 이미지 654장(NYU). 논문 본문에는 시퀀스 수가 Sintel 자세(14)에만 적혀 있습니다</td>
+</tr>
+<tr>
+<td>시드·반복</td>
+<td>모든 표가 단일 실행이고 분산이 없습니다. 다만 학습 시드 반복과 최적화 초기값 변화는 논문이 다루지 않았습니다</td>
+</tr>
+<tr>
+<td>기준선 재측정 여부</td>
+<td>표 2의 scale &amp; shift 기준선은 DepthCrafter 표에서 옮긴 값(ChronoDepth Sintel Abs Rel 한 칸 오타), scale 블록 DepthCrafter와 표 4의 일부 자세 기준선은 새로 잰 값으로 보이며 표시가 없습니다. LEAP-VO 행은 자기 보고와 2.4배 다릅니다</td>
+</tr>
+<tr>
+<td>선택 보고</td>
+<td>DepthCrafter는 2024-09판을 씁니다(최신판은 표 2의 우위를 1승 4패 1무로 바꿈). 본문 서술이 표의 칸 일부만 반영합니다(Sintel RPE, TUM ATE)</td>
+</tr>
+<tr>
+<td>하이퍼파라미터 선택</td>
+<td>기본 가중은 평가 시퀀스에서 고른 값입니다(표 A2에서 9개 중 최소). KITTI는 흐름 가중 0, 병진 가중 1e-3으로 따로 돌립니다(<code>04</code> D8)</td>
+</tr>
+<tr>
+<td>평가 집합과 학습·선택 데이터 겹침</td>
+<td>학습 명령의 검증 데이터에 Sintel final이 들어 있습니다(<code>04</code> D9). Sintel 평가에서 흐름 모델이 Sintel로 미세조정된 체크포인트입니다(<code>04</code> D2)</td>
+</tr>
+</tbody>
+</table>
+<h2>8. 이 분석이 하지 않은 것</h2>
+<ul>
+<li>체크포인트 추론, 평가 재현, 학습, 가중치·데이터셋 다운로드, 공식 코드 실행, API 호출을 하지 않았습니다. 공식 코드는 정적으로만 읽었습니다.</li>
+<li>시퀀스별 결과가 공개되지 않아 부트스트랩이나 순열 검정을 하지 않았습니다. 위 민감도는 가정입니다.</li>
+<li>π³ 논문 표 4, 5의 MonST3R와 DUSt3R 값은 <code>../pi3_geometry/analysis/pi3_checks.py</code>에 옮겨 둔 값을 읽었고 π³ 원문은 확인하지 않았습니다. LEAP-VO 값은 LEAP-VO 논문(arXiv:2401.01887) 표 2를 직접 읽었습니다.</li>
+<li>라이선스, 학회, 자료 표는 <code>04</code>에 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공개 코드 대조, 라이선스, 학회, 주장 검증</h1>
+<p>공식 코드 <code>Junyi42/monst3r</code>(커밋 <code>574cc77ad278bad582f470e5382624e01f8769a7</code>, 2025-06-16)를 <code>repo/</code>(gitignore)에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다. 실행, import, 설치, 체크포인트·데이터셋 다운로드는 하지 않았습니다. 서브모듈 <code>croco</code>와 <code>viser</code>는 받지 않았고 <code>third_party/RAFT</code>와 <code>third_party/sam2</code>는 저장소에 들어 있는 코드를 읽었습니다.</p>
+<h2>1. 일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+<th>일치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>데이터 비율</td>
+<td>표 1: PO 50%, TA 25%, Spring 5%, Waymo 20%</td>
+<td>학습 명령 <code>10_000 / 5_000 / 1_000 / 4_000</code> 쌍/에폭(합 20,000)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>에폭당 쌍 수</td>
+<td>20,000(§4.1)</td>
+<td>위와 같음</td>
+<td>예</td>
+</tr>
+<tr>
+<td>간격 확률</td>
+<td>1–9, p(9) = 2 p(1)(§3.2)</td>
+<td><code>dist_type='linear_1_2'</code>, <code>strides=[1..9]</code>(PO, TA, Spring)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>인코더 동결</td>
+<td>인코더 동결, 디코더와 헤드 미세조정(§3.2)</td>
+<td>모델 문자열 <code>freeze='encoder'</code>(마스크 토큰, 패치 임베딩, 인코더 블록 동결)</td>
+<td>예</td>
+</tr>
+<tr>
+<td>모델 구조</td>
+<td>DUSt3R와 같음, ViT 인코더, &quot;ViT-Base 디코더&quot;(§4.1)</td>
+<td><code>enc_embed_dim=1024, enc_depth=24, dec_embed_dim=768, dec_depth=12, head_type='dpt'</code>. 인코더는 ViT-L, 디코더는 ViT-B</td>
+<td>예</td>
+</tr>
+<tr>
+<td>손실</td>
+<td>DUSt3R와 같은 신뢰도 인식 회귀(§3.2)</td>
+<td><code>ConfLoss(Regr3D(L21, norm_mode='avg_dis'), alpha=0.2)</code></td>
+<td>예</td>
+</tr>
+<tr>
+<td>학습률</td>
+<td>5×10⁻⁵(§4.1)</td>
+<td><code>--lr=0.00005 --min_lr=1e-06 --warmup_epochs=3</code></td>
+<td>예(최소·워밍업은 논문에 없음)</td>
+</tr>
+<tr>
+<td>전역 최적화 설정</td>
+<td>Adam, 300 반복, 학습률 0.01, w_smooth = w_flow = 0.01(§4.1)</td>
+<td><code>--n_iter 300</code>, 최적화 <code>lr = 0.01</code>, <code>--temporal_smoothing_weight 0.01</code>, <code>--flow_loss_weight 0.01</code></td>
+<td>예</td>
+</tr>
+<tr>
+<td>창과 보폭</td>
+<td>w = 9, 보폭 2(§4.1)</td>
+<td><code>scene_graph_type='swinstride-5-noncyclic'</code>: 간격 {1, 3, 5, 7, 9}의 이웃(5개)</td>
+<td>예(표기는 다름, <code>03</code> §4)</td>
+</tr>
+<tr>
+<td>평가 시퀀스</td>
+<td>Sintel 14개, TUM·ScanNet 90프레임 보폭 3(§4.3)</td>
+<td><code>eval_metadata.py</code>의 14개 목록, <code>prepare_tum.py</code> <code>[::3][:90]</code>, <code>prepare_scannet.py</code> <code>[:90*3:3]</code></td>
+<td>예</td>
+</tr>
+<tr>
+<td>상대 자세 해법</td>
+<td>PnP + RANSAC(식 1)</td>
+<td><code>init_im_poses.py</code>의 PnP 기반 초기화(정적으로 확인하지 않음)</td>
+<td>확인하지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>구조 문자열이 DUSt3R <code>ViTLarge_BaseDecoder_512_dpt</code>와 같아서 총 571,171,208개 파라미터(<code>../dust3r/</code> 분석이 적은 HF 체크포인트 값)를 같다고 가정하면 학습 대상은 268.07 M(46.9%)입니다(<code>03</code> §2). 체크포인트 파일은 열지 않았습니다.</p>
+<h2>2. 논문 ↔ 코드 차이 (D1–D12)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>논문</th>
+<th>코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>25 에폭, GPU당 배치 4(§4.1). 누적 언급 없음</td>
+<td>공개 학습 명령 <code>--epochs=50</code>, <code>--batch_size=4 --accum_iter=4</code></td>
+<td>명령대로 하면 100만 쌍으로 논문의 두 배, 유효 배치 32. 논문 수치가 어떤 설정의 결과인지 불명</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>광류는 SEA-RAFT(Wang et al., 2024d)(§3.3)</td>
+<td><code>get_flow(sintel_ckpt)</code>: <strong>Sintel 평가에서만</strong> <code>raft-sintel.pth</code>(RAFT v1, <code>load_RAFT()</code> 기본 경로)를 로드하고, 나머지는 SEA-RAFT 계열 <code>Tartan-C-T-TSKH-spring540x960-M.pth</code>를 로드</td>
+<td>저장소가 포함한 RAFT 학습 스크립트(<code>train_standard.sh</code>)의 <code>raft-sintel</code> 단계는 <code>--stage sintel</code>이고 <code>datasets.py</code>가 이 단계에 Sintel <strong>training</strong> clean과 final을 쓴다. <code>raft-sintel.pth</code>가 그 스크립트로 만든 체크포인트라면(내용은 열지 않음) 평가 대상인 Sintel 시퀀스의 정답 흐름을 학습에 쓴 모델이 마스크와 흐름 손실을 만든다. 표 4(Sintel 열)와 표 5의 흐름 손실·마스크 절제가 모두 Sintel이라 영향이 큼</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>정적 마스크: 절대 임계 α(식 3). 최적화 중 전역 파라미터로 갱신(식 12)</td>
+<td>흐름 차이의 L2 노름을 <strong>쌍마다 최소–최대 정규화</strong>, 프레임이 속한 쌍에 대해 평균, 0.35로 이진화(<code>motion_mask_thre</code>). 갱신 코드는 찾지 못함(<code>dynamic_masks</code>는 초기화 때만 대입, 세 forward 함수는 읽기만). 선택 기능 <code>sam2_mask_refine</code>(SAM2로 마스크 정제)는 논문에 없고 평가 기본값은 끔(<code>False</code>), <code>demo.py</code>는 인자를 안 넘겨 클래스 기본값(<code>True</code>)으로 SAM2를 씀</td>
+<td>식 3의 α가 코드에는 없음. 식 12의 갱신 서술은 구현에 대응하지 않음. 데모와 평가 경로의 마스크가 다름</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>식 4: 창마다 쌍을 합(창이 겹치면 한 쌍이 여러 번)</td>
+<td><code>make_pairs</code>가 쌍 집합으로 중복 제거, 한 번만 더함</td>
+<td>문자 그대로 읽으면 w = 9에서 간격 1 대 9의 가중 9:1이나 구현은 균등(<code>03</code> §3.3)</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>간격 1–9, 확률이 선형으로 증가(§3.2). 모든 데이터셋에 적용되는 것처럼 읽힘</td>
+<td>Waymo는 <code>waymo_make_pairs.py</code>가 간격 1–9의 모든 쌍을 나열한 파일(<code>waymo_pairs_video.npz</code>)을 쓰고 5개 카메라 트랙을 모두 씀</td>
+<td>Waymo의 간격 가중이 PO·TA·Spring의 선형 증가와 다름(거의 균등, 큰 간격은 쌍이 약간 적음)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>식 5: 회전 Frobenius + 병진 L2</td>
+<td><code>relative_pose_loss</code>: 회전 + <code>translation_weight</code> × 병진(평가 CLI 기본 1, 클래스 기본 0.1, KITTI 명령 1e-3). c2w 자세에서 inv(P_t)P_{t+1}</td>
+<td>병진 가중은 논문에 없음. 병진은 장면 척도에 비례(<code>03</code> §3.1)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>식 10: π(D K^{t′} R^{t′}R^{t⊤}K^{t,−1}x̂ + K^{t′}(T^{t′} − T^t)) − x</td>
+<td><code>get_relative_transform</code>: R_{t′}^⊤R_t, R_{t′}^⊤(T_t − T_{t′})(c2w)</td>
+<td>식 10은 어느 규약에서도 오차가 있는 표기 오류(최대 픽셀 오차 6.3–173.5). 구현은 정확(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>흐름 손실은 평균이 20 아래일 때 켬, 흐름 손실 50 초과 픽셀로 마스크 갱신(§4.1). L1(식 6)</td>
+<td>흐름 손실은 smooth-L1의 마스크 평균, 픽셀별 손실이 <code>pxl_thre = 50</code> 이상이면 그 픽셀 제외, 한 반복의 평균이 <code>flow_loss_thre = 20</code>(데모 25)을 넘으면 <strong>그 반복의 손실을 0으로</strong>(반복마다 판정), 시작 시점 <code>flow_loss_start_epoch = 0.1</code>(전체 반복의 10%)</td>
+<td>서술과 반복 단위 게이팅이 다름. KITTI 명령은 <code>--flow_loss_weight 0 --translation_weight 1e-3</code>으로 <strong>흐름 손실을 끄고</strong> 돌리며, README는 &quot;갱신한 하이퍼파라미터가 Abs Rel 0.089, δ 91.11을 준다&quot;고 적음(논문 KITTI 0.104, 89.5). 데이터셋별 하이퍼파라미터가 논문에 없음</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>학습 설정만 서술</td>
+<td>학습 명령의 <code>--test_dataset</code>에 <code>SintelDUSt3R(dset='final')</code>가 들어 있고 어느 검증 집합이든 검증 손실 중앙값이 기록 최저이면 <code>best</code> 체크포인트를 저장. <code>--pose_eval_freq</code> 기본 0, <code>--save_best_pose</code>로 Sintel 자세 ATE가 가장 낮을 때 저장하는 옵션이 코드에 있음</td>
+<td>공개 체크포인트가 어떤 기준으로 골라졌는지 문서에 없음. Sintel이 평가 집합이므로 선택 기준이 Sintel이었다면 낙관적. 확인 불가</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>자세 평가: 14개 시퀀스, Sim(3) 정렬 후 ATE 등(§4.3). 시간에 따라 변하는 K^t를 다룰 수 있다고 서술</td>
+<td>평가 기본은 <code>shared_focal = not not_shared_focal</code>로 <strong>영상 전체가 하나의 초점거리를 공유</strong>(데모도 <code>True</code>). 메모리 부족, 퇴화 공분산, 고유값 미수렴이 나면 그 시퀀스를 건너뛰고 평균은 남은 시퀀스의 단순 평균. 깊이는 Sintel <strong>전체</strong>(<code>--full_seq</code>, 23개), 자세는 14개</td>
+<td>&quot;정답 내부 파라미터 없이&quot;는 맞으나 프레임별 내부 파라미터가 아니라 영상당 하나. 건너뛴 시퀀스 수는 논문에 없고 평균은 생존 시퀀스 기준</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>비디오 깊이: 시퀀스당 하나의 scale(+shift) 정렬(§4.2). 지표 평균 방식 미서술</td>
+<td><code>depth_eval.py</code>: scale &amp; shift는 L1 절대오차를 <strong>Adam(lr 1e-4, 1000회)</strong> 으로 근사, scale 정렬은 중앙값 정렬(노트북 주석). 지표는 시퀀스별 계산 뒤 유효 픽셀 수 가중 평균. Sintel과 Bonn은 정답 깊이 70 m 상한</td>
+<td>정렬이 닫힌 해가 아님(§3.5의 장난감: 이동 복원 범위 0.1 m대). 유효 픽셀이 많은 시퀀스가 지표를 지배</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>부록 C: &quot;순방향 재구성, 약 40 FPS, 실시간 가능성&quot;</td>
+<td>README: &quot;결과가 전역 최적화 모드보다 나쁘고 카메라 운동이 작은 경우에만 적용된다&quot;</td>
+<td>논문은 질적 결과만 싣고 정량 지표가 없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>D2 단서.</strong> 체크포인트 내용, 학습 데이터, 로드 경로의 존재는 확인하지 않았고, 파일 이름과 저장소 내 RAFT 학습 스크립트에서 추정한 것입니다. 비-Sintel 평가에 쓰는 <code>Tartan-C-T-TSKH</code> 체크포인트의 약어가 Things, Sintel, KITTI, HD1K를 가리킨다는 해석은 SEA-RAFT 저장소의 이름 규칙(외부 지식, 확인하지 않음)입니다. 사실이면 KITTI 시퀀스(깊이 선택 검증 세트)와도 일부 관계가 있을 수 있습니다. 확인 방법은 흐름 모델을 Things만 학습한 모델로 바꿔 Sintel을 다시 재는 것입니다.</li>
+<li><strong>D3의 SAM2.</strong> <code>optimizer.py</code> 첫머리가 <code>sam2.build_sam</code>을 import하므로 SAM2는 항상 설치해야 하는 의존성입니다. 논문 본문과 부록에는 SAM2가 나오지 않습니다.</li>
+</ul>
+<h2>3. 라이선스</h2>
+<ul>
+<li>코드: <code>LICENSE</code>가 &quot;MonST3R is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 License&quot;라고 적습니다(GitHub API의 SPDX는 NOASSERTION). 비상업 조건이라 공개 저장소에 코드를 옮기지 않았습니다.</li>
+<li>의존: <code>dust3r/</code> 코드는 CC BY-NC-SA 4.0(파일 헤더 확인), <code>third_party/RAFT</code>는 BSD-3 Clause(princeton-vl, <code>LICENSE</code> 확인), <code>croco</code> 서브모듈은 받지 않아 확인하지 못했고, SAM2 코드와 체크포인트의 라이선스도 확인하지 않았습니다.</li>
+<li>데이터: README가 &quot;각 데이터셋 제공자의 라이선스를 직접 확인하라&quot;고 적습니다. PointOdyssey, TartanAir, Spring, Waymo의 라이선스는 확인하지 않았습니다. 체크포인트 가중치의 사용 조건도 확인하지 않았습니다.</li>
+<li>논문: arXiv 비독점 배포 라이선스(<code>https://arxiv.org/licenses/nonexclusive-distrib/1.0/</code>, abs 페이지, 2026-12-28 확인). CC BY가 아니라서 논문 그림은 공개본에 넣지 않습니다. PDF에는 회사 저작권 고지가 없습니다(미 정부 재배포 권한 문장만 있음).</li>
+</ul>
+<h2>4. GitHub 자료 (<code>gh api</code>, 2026-12-28)와 README의 서술</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장소</td>
+<td><code>Junyi42/monst3r</code></td>
+</tr>
+<tr>
+<td>별 / 포크</td>
+<td>1,397 / 84</td>
+</tr>
+<tr>
+<td>생성 / 마지막 push</td>
+<td>2024-10-07 / 2025-06-16</td>
+</tr>
+<tr>
+<td>클론</td>
+<td>24 MB(<code>repo/</code>, gitignore)</td>
+</tr>
+<tr>
+<td>README 변경 기록</td>
+<td>체크포인트(10/07), 전역 최적화 추론 코드(10/18), 4D 시각화(10/18), 학습 코드와 데이터 준비(10/19), 평가 코드(10/20), 메모리 절약 최적화(12/25), 실시간 모드(1/20), 창 단위 모드(3/5)</td>
+</tr>
+<tr>
+<td>메모리</td>
+<td>65프레임 16:9 영상에 약 33 GB VRAM, 비배치 최적화는 약 23 GB(README)</td>
+</tr>
+<tr>
+<td>미해결</td>
+<td>Gradio 데모 미완</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>README의 KITTI 평가 설명이 &quot;갱신한 하이퍼파라미터로 Abs Rel 0.089, δ 91.11&quot;이라고 적은 것은 논문 표 2의 KITTI(0.104 / 89.5)와 다른 설정에서 얻은 값입니다(D8).</li>
+<li>33 GB VRAM은 표 A1(최대 29.5 GB)보다 큽니다. 공개 README의 65프레임 설정(흐름 손실 포함)과 표 A1의 측정 조건이 같은지 알 수 없습니다.</li>
+</ul>
+<h2>5. 학회 확인</h2>
+<ul>
+<li><strong>ICLR 2025 스포트라이트</strong>(공식 JSON <code>https://iclr.cc/static/virtual/data/iclr-2025-orals-posters.json</code>, 2026-12-28 내려받음, 4,040건). 항목 id 28524: <code>decision = &quot;Accept (Spotlight)&quot;</code>, <code>eventtype = &quot;Poster&quot;</code>, <code>session = &quot;Poster Session 3&quot;</code>(2025-04-24, Hall 3 + Hall 2B, 포스터 #97), 주제 Applications-&gt;Computer Vision, OpenReview <code>https://openreview.net/forum?id=lJpqxFgWCM</code>.</li>
+<li>같은 JSON의 분포: Accept (Poster) 3,185, Accept (Spotlight) 380, Accept (Oral) 항목 426(포스터 행사 213 + 구두 행사 213), Accept 49. 이 논문은 구두가 아니라 스포트라이트 결정의 포스터 세션 발표입니다.</li>
+<li>이 논문을 ICLR 2025 포스터로 적는 목록이 있으나 공식 목록의 결정은 스포트라이트입니다(위 JSON 기준).</li>
+</ul>
+<h2>6. 주장 검증 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>우리 검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>DUSt3R 가중치를 동적 영상으로 미세조정하면 자세·깊이가 크게 좋아진다(표 5)</td>
+<td>Sintel ATE 0.354 → 0.108(−69.5%), Abs Rel 0.482 → 0.335. 값은 표 2·4와 일관됨</td>
+<td>재계산 일치. 단일 실행, Sintel 한 곳(<code>03</code> §5.4)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>소규모 데이터 미세조정으로 충분(§1, 결론)</td>
+<td>규모는 총 1.37 M 프레임, 1,129 장면, 50만 쌍(DUSt3R 사전학습의 5.9%)으로 맞음. 비율은 코드와 일치</td>
+<td>맞음. 실제 영상은 Waymo 하나(20%)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>인코더 동결이 최선(표 5)</td>
+<td>전체 미세조정 ATE +68%, 헤드만 +71%. 대조에 학습률 조정이 없고 단일 실행</td>
+<td>방향은 지지, 크기는 설정 의존</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>비디오 깊이에서 DepthCrafter도 능가(§4.2, 표 2)</td>
+<td>2024-09판 대비 6칸 중 3승 3패, 최신판 대비 1승 4패 1무. Bonn·KITTI 우위는 시퀀스 5·13개로 확인되지 않음</td>
+<td><strong>칸 일부에서만 성립</strong>(<code>03</code> §5.1, §6)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>scale 정렬만 쓰면 큰 폭으로 앞선다(§4.2)</td>
+<td>6전 6승, 단 DepthCrafter는 이동 불변 출력이라 비교 범주가 다름</td>
+<td>수치는 맞고 해석은 제한적</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>미세조정 뒤에도 단일 프레임 깊이는 DUSt3R와 &quot;경쟁적&quot;(§4.2, 표 3)</td>
+<td>5승 3패. Bonn Abs Rel −46%, NYU(정적) +13.8%</td>
+<td>부분적으로 맞음. 정적 장면 열화를 서술하지 않음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>깊이·자세 동시 추정 방법 중 Sintel과 ScanNet에서 가장 정확(§4.3, 표 4)</td>
+<td>ScanNet 3/3, Sintel 1/3(ATE만), TUM ATE는 CasualSAM이 낫다</td>
+<td><strong>Sintel은 ATE 한정</strong>(<code>03</code> §5.3)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>자세 전용 방법과 경쟁적, 정답 내부 파라미터 없이(§4.3)</td>
+<td>LEAP-VO 대비 5승 4패(Sintel +21%, TUM +61%, ScanNet −2.9% ATE). 내부 파라미터는 영상당 하나로 공유(D10). LEAP-VO 행이 자기 보고와 2.4배 다름</td>
+<td>부분적. 기준선 행 일부가 재측정으로 보임</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>최적화 기반 방법보다 빠르다(서론, §4.3)</td>
+<td>시간 표가 없음. ParticleSfM이 &quot;5배 느리다&quot;는 서술과 60프레임 약 90초(쌍별 30초 + 전역 1분)만. 계산량은 일관(<code>03</code> §2)</td>
+<td><strong>표로 검증되지 않음</strong></td>
+</tr>
+<tr>
+<td>C10</td>
+<td>제안 손실이 깊이에는 거의 영향 없이 자세를 개선(§4.5, 표 5, A2)</td>
+<td>깊이 Abs Rel 0.333–0.339(1.8%), ATE +17.6–29.6%. 흐름 모델이 Sintel로 미세조정된 체크포인트(D2)</td>
+<td>방향은 지지, 일반성은 미확인</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>거의 순방향의 4D 재구성이 가능하다(부록 C)</td>
+<td>정량 지표 없음. README는 전역 최적화보다 나쁘다고 적음(D12)</td>
+<td>질적 주장</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>어려운 장면에서 강건하다(서론, 그림 A3–A5)</td>
+<td>정량 지표 없음. 시퀀스별 오차 분포가 없음</td>
+<td>검증 불가</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 참고: 논문 내부 서술 불일치</h2>
+<ul>
+<li>표 A1의 기본값 칸 Abs Rel 0.345와 본문 표 2·5의 0.335(<code>03</code> §4).</li>
+<li>ChronoDepth Sintel Abs Rel 0.687(DepthCrafter 표 0.587)(<code>03</code> §5.1).</li>
+<li>식 5의 합 상한 N과 식 8의 N−1, 식 10의 규약, 식 12의 실수·논리 혼용(<code>03</code> §3).</li>
+<li>본문 &quot;Sintel과 ScanNet에서 동시 추정 방법 중 최고&quot;와 표 4(<code>03</code> §5.3).</li>
+<li>표 3의 MonST3R Sintel Abs Rel 0.345가 표 2의 scale 정렬 값과 같음(<code>03</code> §5.2).</li>
+<li>v1과 v2의 본문 차이는 비교하지 않았습니다.</li>
+</ul>
+</section></body></html>
