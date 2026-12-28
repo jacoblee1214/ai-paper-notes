@@ -1,0 +1,959 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SAM 3D 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>SAM 3D: 3Dfy Anything in Images (arXiv:2511.16624) 분석 리포트</h1>
+<p class="meta">SAM 3D Team(Meta Superintelligence Labs) · CVPR 2026 구두(cvpr.thecvf.com 공식 목록 Accept (Oral), 2026-12-28 확인) · 분석 판 arXiv v2(2026-06-02) · 공식 코드 정적 대조(`main` f91db41, 추론 코드), 표 재계산, 그림 8·10·16에서 막대 값 읽기, 모델 추론 없음 · 분석일 2026-12-28 · 논문 라이선스 arXiv 비독점 배포(논문 그림은 넣지 않고, 읽은 값으로 다시 그린 차트만 사용)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>&quot;최소 5:1 승률&quot;은 그림 8의 막대로 재현되지 않습니다.</strong> 막대는 순차 토너먼트의 승자 비율로 보이고 SAM 3D는 실제 영상 물체 77.1–88.0%, 장면 72.5–85.5%입니다. 나머지 합 대비 비는 2.6–7.3:1이고, 우리 모형(독립·동일 세기)으로 일대일 승률로 환산하면 5.9–13.7:1입니다. 평가자 수, 평가 횟수, 동점, 신뢰구간이 없고 ADT 장면 평가가 40프레임이면 구간이 ±11퍼센트포인트입니다(<code>03</code> §2).</li>
+<li><strong>표 9는 수락된 554개만의 값입니다.</strong> ADD-S@0.1이 k/554 격자와 맞고 수락 기준이 보고 지표(2D IoU)와 같아 그 개선은 구성상 보장됩니다. 성공률은 418에서 422(순 +4개)로 McNemar p 0.125 이상입니다(<code>03</code> §5).</li>
+<li><strong>표 7은 독립 제거 실험이 아닙니다.</strong> 두 행이 표 4의 행과 네 수치가 모두 같고 라벨이 모순됩니다. 독립 증거는 한 행입니다(<code>03</code> §7).</li>
+<li><strong>주석 규모 수치가 서로 다른 정의로 공존합니다.</strong> 영상 수 100만(본문), 36만(A.1), 50만(표 5), 학습 가능 형상 3.14M 중 SFT 0.5–0.6M, 선호 7M 중 DPO 44K. 시간 하한 약 123,400 사람-시간(<code>03</code> §6).</li>
+<li><strong>형상·배치 이득은 큽니다.</strong> SA-3DAO F1 x1.44, Chamfer 2.1분의 1이고 같은 형상의 FoundationPose 비교에서도 ADD-S@0.1이 +0.118(ADT), +0.215(SA-3DAO). 단 ADD-S@0.1은 관대한 임계이고 실패는 지름의 0.70배 이상 벗어납니다(<code>03</code> §1, §4).</li>
+<li><strong>코드는 추론용입니다.</strong> 데이터 엔진, DPO 손실, 학습 루프·설정, 데이터가 없고 기본 추론은 증류가 꺼진 25단계입니다. 체크포인트는 승인제이며 VRAM 32 GB 이상 GPU가 필요합니다(<code>04</code> §1, D4).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>이 맥에서는 모델 추론, 체크포인트·SA-3DAO 다운로드, 설치, API 호출을 하지 않았고 계산은 모두 수 초였습니다(최대 RSS 수십 MB).</li>
+<li><strong>재현되지 않은 부분:</strong> 표 2–12의 모든 모델 수치(체크포인트 접근 승인, GPU 필요), 선호 평가(평가 자료와 n 미공개), 데이터 엔진과 후학습(코드·데이터 없음).</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: SAM 3D: 3Dfy Anything in Images (arXiv:2511.16624)</h1>
+<p>분석 판은 arXiv v2(2026-06-02, 최신)입니다. v1은 2025-11-20입니다. 두 판의 본문 차이는 비교하지 않았습니다. 분석일 2026-12-28. 저자는 Meta Superintelligence Labs의 SAM 3D Team(핵심 기여자 Chen, Chu, Gleize, Liang, Sax, Tang, Wang 외, 프로젝트 책임 Dollár, Gkioxari, Feiszli, Malik)입니다. 공식 코드는 <code>facebookresearch/sam-3d-objects</code>이고 프로젝트 페이지는 <code>https://ai.meta.com/sam3d/</code>입니다. 쪽수는 본문 13쪽과 부록 31쪽으로 모두 44쪽입니다.</p>
+<h2>0. 한 문단 요약</h2>
+<p>마스크로 지정한 물체 하나를 입력 이미지 한 장에서 3D 형상, 질감, 배치(회전·평행이동·스케일)로 복원하는 생성 모델입니다. 모델은 두 단계 잠재 flow matching입니다. 기하 모델(12억 매개변수 Mixture-of-Transformers)이 거친 복셀 형상과 배치를 내고, 질감·정제 모델(6억 매개변수 희소 flow 트랜스포머)이 복셀을 정제하고 질감을 입힙니다. 학습은 LLM식 다단계(합성 사전학습, 렌더 붙여넣기 중간 학습, 실제 이미지 후학습)입니다. 후학습 데이터는 사람이 모델 후보 여럿 가운데 고르고 점 구름에 맞춰 정렬하는 model-in-the-loop 데이터 엔진으로 모았고, 사전·중간 학습 토큰이 약 5.2조, 후학습 토큰이 표 5 기준 0.9조입니다. 평가 벤치마크 SA-3DAO(전문 3D 아티스트가 만든 정답 1,000개)와 사람 선호 평가에서 기존 image-to-3D 방법을 앞선다고 보고합니다.</p>
+<h2>1. 문제</h2>
+<p>2.1절은 3D 물체를 2D로 사영하는 사진 촬영을 역으로 푸는 조건부 분포 p(S, T, R, t, s | I, M)을 근사하는 생성 모델 q를 학습한다고 정식화합니다. S는 형상, T는 질감, (R, t, s)는 카메라 좌표계의 회전·평행이동·스케일, I는 이미지, M은 마스크입니다. 서론이 짚는 어려움은 데이터입니다. 자연 이미지와 쌍인 3D 정답이 대규모로 없고, 일반 주석자는 메시를 직접 만들 수 없으며, 기존 모델은 고립된 물체의 렌더로 학습해 가림과 혼잡에 약합니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 구조 (2.2절, 그림 2, 부록 C.1)</h3>
+<ul>
+<li>입력 인코딩: DINOv2로 (잘라낸 물체 이미지, 그 마스크)와 (전체 이미지, 전체 마스크) 두 쌍을 인코딩해 조건 토큰 4묶음을 만듭니다. 선택적으로 거친 장면 점 지도(LiDAR 또는 단안 깊이 추정)를 받습니다.</li>
+<li>기하 모델: O ∈ R^(64^3)(16^3 × 8 잠재), R ∈ R^6(6D 회전), t ∈ R^3, s ∈ R^3을 분포 p(O, R, t, s | I, M)로 모델링합니다. 형상 4,096 토큰, 배치 1 토큰을 폭 1024 공간으로 사영해 MoT에 넣습니다. MoT는 형상용 트랜스포머와 배치용 트랜스포머 둘로 이루어지고 공동 자기어텐션에서만 정보를 나눕니다.</li>
+<li>질감·정제 모델: 기하 모델이 낸 O의 활성 복셀만 받아 6억 매개변수 희소 잠재 flow 트랜스포머가 세부 형상과 질감을 냅니다. 디코더 두 개(메시 D_m, 3D 가우시안 D_g)가 같은 VAE 인코더의 구조 잠재 공간을 공유합니다. 보조: Depth-VAE(보이는 복셀에만 특징을 역투영, C.6).</li>
+</ul>
+<h3>2.2 학습 (3절, 표 1, 부록 B, C)</h3>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>데이터</th>
+<th>규모(표 5)</th>
+<th>학습률</th>
+<th>토큰</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>사전학습</td>
+<td>Iso-3DO: 메시 2.7M개 x 24 시점 렌더</td>
+<td>이미지 64.8M</td>
+<td>1e-4</td>
+<td>2.5T</td>
+</tr>
+<tr>
+<td>중간학습 1</td>
+<td>RP-3DO(FO): 렌더 물체를 자연 이미지에 붙임</td>
+<td>표본 55.1M, 메시 2.87M</td>
+<td>1e-4</td>
+<td>2.4T</td>
+</tr>
+<tr>
+<td>중간학습 2</td>
+<td>RP-3DO(OS-R), ProcThor</td>
+<td>표본 5.95M, 메시 2.38M</td>
+<td>1e-4</td>
+<td>0.3T</td>
+</tr>
+<tr>
+<td>SFT</td>
+<td>MITL-3DO(사람 정렬), Art-3DO(아티스트)</td>
+<td>메시 0.6M, 영상 0.5M</td>
+<td>1e-5</td>
+<td>0.9T</td>
+</tr>
+<tr>
+<td>정렬(DPO)</td>
+<td>MITL 선호</td>
+<td>메시 88K, 표본 44K</td>
+<td>2.5e-6</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>목적식: 형상·회전·평행이동·스케일 각각의 속도장 회귀를 가중합한 rectified conditional flow matching(식 1, 부록 C.2). 경로 x_τ = τ x_1 + (1-τ) x_0이고 목표 속도는 x_1 - x_0입니다. 가중치 λ는 형상 1.0, 회전 0.1, 평행이동 1.0, 스케일 0.1입니다(표 5).</li>
+<li>DPO(식 2·3, C.3): Diffusion-DPO를 flow matching에 맞춘 형태입니다. 같은 입력의 선호 쌍 (x^w, x^l)에 대해 학습 모델과 고정 참조 모델의 속도 오차 차이 Δ로 -log σ(-βT w(τ) Δ)를 최소화합니다. 형상과 질감 예측에만 적용하고, SAM 3D 이외 방법(검색, 다시점 확산 질감)이 낸 음성은 뺍니다.</li>
+<li>증류(식 4, C.4): shortcut 모델(Frans et al., 2024)로 기하 모델의 함수 평가 수를 25에서 4로 줄입니다. CFG(가이던스 강도 2, 질감은 1)도 모델에 증류합니다. 약 4K 반복, 목적은 75% flow matching + 25% 자기 일관성입니다.</li>
+<li>학습 자원(C.7): 사전학습 A100 512장 200 에폭, 중간학습 A100 320장 50 에폭 + 128장 50 에폭 + 256장 12 에폭, SFT H200 128장 100 에폭, DPO A100 128장 1 에폭. 질감 쪽은 A100 256장(사전·중간), 192장(SFT), 128장(DPO)입니다.</li>
+</ul>
+<h3>2.3 데이터 엔진 (3.2절, 그림 5, 부록 A)</h3>
+<ul>
+<li>1단계(물체 선택): 이미지와 마스크를 SA-1B, MetaCLIP, SA-V, Ego4D 등에서 3D 지향 분류(LVIS 1,200 범주를 형상 중심으로 병합)에 맞춰 뽑습니다. 평균 10초.</li>
+<li>2단계(형상·질감 선택): 후보 N = 8개(6–10개)를 앙상블(검색, text-to-3D, image-to-3D, SAM 3D 체크포인트)에서 만들고 사람이 두 개씩 비교하며 최선을 고른 뒤 품질 기준 α로 등급을 매깁니다. 평균 80초. 기준 미달은 음성으로 쓰거나 2.5단계로 보냅니다.</li>
+<li>2.5단계: 어떤 모델도 합리적 형상을 못 내는 어려운 경우만 전문 3D 아티스트가 직접 만듭니다(Art-3DO). 개수는 &quot;작은 비율&quot;이라고만 쓰여 있습니다.</li>
+<li>3단계: 점 구름 위에서 메시의 회전·평행이동·스케일을 사람이 맞춥니다. 평균 150초.</li>
+<li>순환: 수집(현재 모델 + 앙상블 + 사람) → 갱신(SFT + DPO) → 반복(알고리즘 1). 훈련 데이터의 약 80%가 최종적으로 SAM 3D 자체가 낸 후보에서 왔습니다(3.2.1절).</li>
+<li>규모: 본문은 &quot;거의 100만 장의 영상, 약 314만 개의 질감 없는 메시, 약 10만 개의 질감 있는 메시&quot;, A.5는 &quot;수명 전체에서 학습 가능 형상 3.14M, 배치 1.23M, 학습 가능 질감 100K, 쌍 선호 7M 이상&quot;이라고 씁니다. 수치 사이의 불일치는 <code>03</code> §6에서 다룹니다.</li>
+</ul>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>형상 정확도</td>
+<td>표 2</td>
+<td>SA-3DAO F1@0.01 0.2344(최고 기준선 Hi3DGen 0.1629), Chamfer 0.0400(TripoSG 0.0844). ISO3D는 ULIP 0.1488, Uni3D 0.3707로 기준선과 비슷</td>
+</tr>
+<tr>
+<td>배치 정확도</td>
+<td>표 3</td>
+<td>SA-3DAO ADD-S@0.1 0.7232, ADT 0.7673. 파이프라인 기준선(Trellis 또는 HY3D + Megapose 또는 FoundationPose)과 공동 모델 MIDI와 비교</td>
+</tr>
+<tr>
+<td>사람 선호(형상·질감 합친 결과, 장면)</td>
+<td>그림 8, 9, 표 8</td>
+<td>5:1(물체), 6:1(장면) 승률이라고 서술</td>
+</tr>
+<tr>
+<td>다단계 학습</td>
+<td>표 4, 표 7, 그림 17</td>
+<td>단계가 더해질수록 거의 단조 개선. 지식 제거 실험</td>
+</tr>
+<tr>
+<td>데이터 엔진 반복</td>
+<td>그림 10</td>
+<td>Elo가 반복마다 거의 선형 증가, 정렬 데이터 늘리면 한계이익 체감</td>
+</tr>
+<tr>
+<td>배치 최적화</td>
+<td>표 9</td>
+<td>렌더 비교로 ADT 지표 추가 개선</td>
+</tr>
+<tr>
+<td>회전 표현</td>
+<td>표 10</td>
+<td>6D 정규화 회전이 쿼터니언보다 ICP 회전 오차 낮음</td>
+</tr>
+<tr>
+<td>증류</td>
+<td>그림 18, E.8</td>
+<td>4단계가 25단계에 근접, 속도 10배(4단계), 38배(1단계)</td>
+</tr>
+<tr>
+<td>입력 마스크 강건성</td>
+<td>그림 20, E.9</td>
+<td>정성적</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 한계 (부록 F와 우리가 본 것)</h2>
+<p>논문이 적은 한계: 기하 해상도 64^3과 복셀당 최대 32개 가우시안이라 손·얼굴·가는 구조가 뭉개집니다. 물체를 하나씩 예측해서 접촉, 안정성, 관통, 같은 바닥 평면을 추론하지 못합니다. 질감이 포즈를 모르고 예측되어 회전 대칭 물체에서 방향이 틀어진 질감이 나옵니다.</p>
+<p>우리가 <code>03</code>, <code>04</code>에서 더한 것: 선호 평가의 표본 수·평가자 수·신뢰구간이 없고 그림 8의 막대가 5:1이라는 서술과 같은 양이 아닙니다. 표 9는 수락된 554개만의 값으로 보이고 2D IoU 개선이 구성상 보장됩니다. 표 7의 두 행이 표 4의 행과 같은 수치입니다. 주석 규모 수치가 본문과 부록에서 다릅니다. 모든 정량 수치가 단일 학습·단일 평가이고 시드가 없습니다. 코드는 추론용이고 데이터 엔진과 학습 설정은 공개되지 않았으며 체크포인트는 접근 승인이 필요합니다.</p>
+<h2>5. 우리 분석의 핵심 질문과 위치</h2>
+<table>
+<thead>
+<tr>
+<th>질문</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>주석 파이프라인의 규모와 수치가 서로 맞는가</td>
+<td><code>03</code> §6, <code>04</code> C4</td>
+</tr>
+<tr>
+<td>사람 선호 평가의 표본, 확률 환산, 신뢰구간</td>
+<td><code>03</code> §2, §3</td>
+</tr>
+<tr>
+<td>표 2, 3, 4, 7, 8, 9의 재계산과 일관성</td>
+<td><code>03</code> §4, §5, §7</td>
+</tr>
+<tr>
+<td>데이터 엔진 Elo가 정말 선형이고 데이터 효과인가</td>
+<td><code>03</code> §8</td>
+</tr>
+<tr>
+<td>공개 코드가 논문과 같은가</td>
+<td><code>04</code> D1–D9</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 가까운 연구: SAM 3D</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>이 논문이 가져온 것</th>
+<th>출처(논문의 인용)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인식이 3D 복원을 가능하게 한다</td>
+<td>서론의 중심 통찰(&quot;recognition enables 3D reconstruction&quot;). 낯선 물체도 본 적 있는 부분의 조합으로 일반화</td>
+<td>Roberts 1963, Debevec 외, Kar 외 2015, Gkioxari 외 2019(Mesh R-CNN), Xiang 외 2025(TRELLIS)</td>
+</tr>
+<tr>
+<td>이미지에서 3D로 가는 두 단계 잠재 flow</td>
+<td>거친 구조 복셀을 먼저 내고 희소 복셀에서 질감과 세부를 정제하는 구조, 구조 잠재(SLAT)와 두 디코더(메시·가우시안) 공유</td>
+<td>TRELLIS(Xiang 외 2025). 이 논문은 단일 고립 물체 대신 배치까지 낸다</td>
+</tr>
+<tr>
+<td>다중 모달 한 모델</td>
+<td>MoT: 모달리티별 트랜스포머 가중치와 공동 자기어텐션, 구조화 어텐션 마스크</td>
+<td>Mixture-of-Transformers(Liang 외 2025a), BAGEL(Deng 외 2025). 이 저장소 <code>../mixture_of_transformers/</code></td>
+</tr>
+<tr>
+<td>흐름 매칭과 증류</td>
+<td>rectified flow, CFG 증류를 포함한 shortcut 모델</td>
+<td>Liu 외 2022(<code>../sd3_rectified_flow/</code>), Frans 외 2024, <code>../classifier_free_guidance/</code>, <code>../progressive_distillation/</code>, <code>../meanflow/</code>(이웃 한 단계 흐름)</td>
+</tr>
+<tr>
+<td>LLM식 다단계 학습</td>
+<td>사전학습, 중간학습, 후학습(SFT, DPO)의 단계 구성과 &quot;합성 먼저, 실제 나중&quot;</td>
+<td>Llama 3, OLMo 2, 중간학습 서베이(Mo 외 2025)</td>
+</tr>
+<tr>
+<td>선호 정렬</td>
+<td>Diffusion-DPO를 flow matching에 맞춘 DPO(식 2·3)</td>
+<td>Rafailov 외 2023, Wallace 외 2024. 메시 생성의 선호 후학습은 이 저장소 <code>../postmesh/</code>가 가까움</td>
+</tr>
+<tr>
+<td>사람이 후보를 고르는 데이터 엔진</td>
+<td>사람이 생성하는 대신 후보 N개 가운데 고르는 best-of-N 검증, 전문가 반복(ExIt)</td>
+<td>Anthony 외 2017, RAFT(Dong 외 2023), 이 저장소 <code>../sam2/</code>, <code>../sam3/</code>의 데이터 엔진</td>
+</tr>
+<tr>
+<td>합성 데이터로 자연 이미지 조건</td>
+<td>렌더한 3D 물체를 자연 이미지에 붙이는 render-paste(RP-3DO)</td>
+<td>FlowNet의 Flying Chairs(Dosovitskiy 외 2015), FlyingThings3D</td>
+</tr>
+<tr>
+<td>비전 인코더</td>
+<td>DINOv2로 물체 이미지, 전체 이미지, 각각의 마스크를 인코딩</td>
+<td>Oquab 외 2023(<code>../dinov2/</code>). 후속 <code>../dinov3/</code>는 이 논문에 쓰이지 않음</td>
+</tr>
+<tr>
+<td>점 지도</td>
+<td>단안 깊이로 점 지도를 만들어 조건에 쓰거나 센서 깊이를 쓴다</td>
+<td>Wang 외 2025a(공식 코드는 MoGe 모듈). 이 저장소 <code>../vggt/</code>, <code>../pi3_geometry/</code>, <code>../dust3r/</code>는 다시점 쪽 계열</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과 달라진 점</h2>
+<ul>
+<li><strong>TRELLIS, Hunyuan3D-2.0/2.1, Direct3D-S2, TripoSG, Hi3DGen(표 2의 기준선)</strong>: 고립된 단일 물체 입력과 렌더된 합성 학습 데이터 중심입니다. SAM 3D는 마스크와 전체 이미지를 함께 받고, 실제 이미지에서 사람이 고른 3D를 후학습에 씁니다. 배치(R, t, s)를 같은 모델이 냅니다.</li>
+<li><strong>MIDI, 파이프라인(형상 모델 + Megapose 또는 FoundationPose)</strong>: 형상과 배치를 분리하거나 장면 수준 합성 학습에 의존합니다. SAM 3D는 물체 하나씩 공동으로 냅니다. 한 번에 한 물체라 물체 사이 물리적 상호작용은 모릅니다(한계 F).</li>
+<li><strong>SAM, SAM 2, SAM 3 계열 데이터 엔진</strong>: SAM(마스크)은 사람이 마스크를 직접 편집하고, SAM 2는 사람이 프레임별 수정, SAM 3는 AI 검증자가 사람을 대체하는 비율을 늘립니다. SAM 3D는 마스크를 SAM 계열에서 받고 사람은 <strong>고르고 맞추기만</strong> 합니다(메시를 만들지 않음). 이 저장소의 <code>../sam2/analysis/03_analysis.md</code> 3절과 <code>../sam3/analysis/03_analysis.md</code> 5·6절이 각각의 처리량 산술과 AI 검증자 정확도를 다룹니다.</li>
+<li><strong>PostMesh(<code>../postmesh/</code>)</strong>: 메시 생성기를 규칙 보상과 DPO형 손실로 후학습합니다. SAM 3D의 DPO가 사람 선호를 쓰는 점과 대비됩니다.</li>
+<li><strong>LLM 정렬과의 대응(A.8)</strong>: SAM 3D가 스스로 쓴 대로, 데이터 수집은 정책 평가이고 갱신은 SFT와 DPO입니다. 알고리즘 1은 RAFT·ExIt의 변형이며 &quot;앙상블과 사람 선택&quot;이 증폭 단계입니다.</li>
+</ul>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>새로움</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>두 단계 구조(기하 + 질감)</td>
+<td>이어받음</td>
+<td>TRELLIS</td>
+</tr>
+<tr>
+<td>MoT로 형상과 배치 공동 모델링</td>
+<td>새로 조합</td>
+<td>Liang 외, Deng 외</td>
+</tr>
+<tr>
+<td>배치 6D 회전과 정규화</td>
+<td>적용</td>
+<td>Zhou 외 2019(6D 회전), 부록 E.4의 정규화 추가</td>
+</tr>
+<tr>
+<td>render-paste 중간학습(FO, OS-R, OS-A)</td>
+<td>새로움</td>
+<td>Flying Chairs류 아이디어</td>
+</tr>
+<tr>
+<td>MITL 후보 선택과 점 구름 정렬</td>
+<td>새로움(핵심)</td>
+<td>ExIt, RAFT, 사람 비교</td>
+</tr>
+<tr>
+<td>아티스트 메시를 가장 어려운 표본에만</td>
+<td>새로움</td>
+<td>A.3</td>
+</tr>
+<tr>
+<td>Depth-VAE(보이는 복셀에만 역투영)</td>
+<td>개선</td>
+<td>TRELLIS SLAT VAE</td>
+</tr>
+<tr>
+<td>shortcut 증류에 CFG 포함</td>
+<td>적용</td>
+<td>Frans 외 2024</td>
+</tr>
+<tr>
+<td>보상 모델 best-of-N 복구(VLM, DPO 암묵 보상)</td>
+<td>새로움</td>
+<td>Lambert 외 2024(RewardBench) 아이디어</td>
+</tr>
+<tr>
+<td>레이아웃 시험 시점 최적화(렌더 비교)</td>
+<td>오래된 기법</td>
+<td>Megapose, FoundationPose류</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../sam3/</code></td>
+<td>같은 Meta SAM 계열의 최근 논문(ICLR 2026). 데이터 엔진의 AI 검증자 처리량 산술(2.21배는 음성 비중 88.5% 가정)과 같은 종류의 &quot;사람 대 모델 역할 분담&quot; 점검이 이 분석 <code>03</code> §6의 대응 항목입니다. SAM 3D는 마스크 입력을 SAM 3가 줄 수 있다고 쓰지만(E.9) 논문 본문의 평가는 정답 마스크나 SAM 계열 마스크를 쓰는지 분명하지 않습니다</td>
+</tr>
+<tr>
+<td><code>../sam2/</code></td>
+<td>데이터 엔진 단계별 시간·품질 산술 형식. SAM 3D는 1단계 10초, 2단계 80초, 3단계 150초를 평균으로만 줍니다</td>
+</tr>
+<tr>
+<td><code>../postmesh/</code></td>
+<td>메시 생성의 선호 후학습. 보상이 규칙이냐 사람이냐가 다르고 DPO 계열이라는 점이 같습니다</td>
+</tr>
+<tr>
+<td><code>../mixture_of_transformers/</code></td>
+<td>SAM 3D의 MoT 원천</td>
+</tr>
+<tr>
+<td><code>../dinov2/</code>, <code>../dinov3/</code></td>
+<td>SAM 3D의 조건 인코더가 DINOv2임</td>
+</tr>
+<tr>
+<td><code>../vggt/</code>, <code>../pi3_geometry/</code>, <code>../deja_view/</code></td>
+<td>점 지도를 직접 회귀하는 다시점 기하 계열. SAM 3D는 단일 이미지 생성 모델이고 점 지도를 선택적 조건으로만 씀</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 공식 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>내용</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>확인일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>github.com/facebookresearch/sam-3d-objects (<code>main</code> f91db41, 274 MB, 이 저장소에는 19 MB만 sparse clone)</td>
+<td>추론 코드, 레이아웃 최적화, shortcut 모델 클래스, 환경 설정</td>
+<td>SAM License(GitHub API NOASSERTION, 파일은 2025-11-19판)</td>
+<td>7,961</td>
+<td>2026-06-02</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>Hugging Face <code>facebook/sam-3d-objects</code></td>
+<td>체크포인트(접근 승인 필요, setup.md), 인코더 가중치(2026-06-01)</td>
+<td>확인 못함(승인제)</td>
+<td>-</td>
+<td>-</td>
+<td>크기 확인 못함</td>
+</tr>
+<tr>
+<td>ai.meta.com/datasets/sa-3dao-sam-3d-artist-objects</td>
+<td>SA-3DAO 벤치마크와 HF 리더보드(2026-06-02 공개)</td>
+<td>확인 못함</td>
+<td>-</td>
+<td>-</td>
+<td>받지 않음</td>
+</tr>
+<tr>
+<td>github.com/facebookresearch/sam-3d-body</td>
+<td>자매 모델(SAM 3D Body, 인체 메시)</td>
+<td>확인 못함</td>
+<td>-</td>
+<td>-</td>
+<td>읽지 않음</td>
+</tr>
+<tr>
+<td>온라인 데모, 프로젝트 페이지</td>
+<td>ai.meta.com/sam3d</td>
+<td>-</td>
+<td>-</td>
+<td>-</td>
+<td>열지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>TRELLIS, Hunyuan3D, MIDI 등 비교 대상의 저장소 정보는 확인하지 않았습니다(웹 검색 0회, 범위 밖).</p>
+</section>
+<section class="chapter"><h1>03. 검증 분석: 표 재계산, 선호 평가 통계, 주석 규모 감사</h1>
+<p>맥에서 하는 가벼운 계산 판입니다. 모든 계산은 <code>analysis/sam3d_checks.py</code>(표 값은 논문 PDF에서 옮김, 닫힌 식과 정수 격자 검사, 시뮬레이션 없음)와 결과 <code>analysis/sam3d_checks_results.json</code>에 있습니다. 그림 8, 10, 16에서 읽은 값은 렌더한 PNG의 막대를 픽셀로 잰 것(<code>analysis/read_fig8.py</code>, <code>read_fig10.py</code>)이라 ±0.5퍼센트포인트(그림 8), ±5 Elo(그림 10) 정도의 읽기 오차가 있습니다. <strong>모델 추론, 체크포인트·데이터셋 다운로드, 공식 코드 실행은 하지 않았습니다.</strong> 평가 표본 수는 논문이 밝힌 것만 쓰고, 밝히지 않은 것은 &quot;가정&quot;이라고 표시했습니다.</p>
+<h2>1. 식 검산</h2>
+<ul>
+<li><strong>flow matching 속도(식 1, C.2).</strong> x_τ = τ x_1 + (1-τ) x_0의 시간 미분이 x_1 - x_0임을 수치 미분으로 확인했습니다(x_0 = (0.3, -1.2), x_1 = (2.0, 0.5)에서 (1.7, 1.7)와 일치). 논문 서술과 같습니다.</li>
+<li><strong>DPO 목적(식 2·3).</strong> 논문의 Δ는 (‖v^w - v_θ(x^w)‖² - ‖v^w - v_ref(x^w)‖²) - (‖v^l - v_θ(x^l)‖² - ‖v^l - v_ref(x^l)‖²) 꼴입니다. Diffusion-DPO와 같은 모양이고, 승자의 오차가 참조 모델보다 줄고 패자의 오차가 늘수록 Δ가 음수가 되어 손실이 줄어드는 부호 구조입니다. 단, 논문이 적은 3행의 항 묶음에서 두 번째 괄호의 부호가 PDF 텍스트에서 흐릿하게 나와 부호는 식 자체가 아니라 Diffusion-DPO 원식 기준으로 읽었습니다(PDF 추출 한계).</li>
+<li><strong>증류 속도 산술(E.8).</strong> 흐름 일치 모드는 CFG를 첫 절반 단계에만 적용하므로 NFE가 단계 수의 1.5배입니다. 25단계의 NFE는 37.5입니다. shortcut 1단계는 NFE 1이라 37.5배(논문 38배), 4단계는 NFE 4라 9.4배(논문 10배)입니다. 논문의 &quot;10배&quot;는 9.4배를 올림한 값이고, 속도가 NFE에 비례하고 텍스처 모델은 증류하지 않았다는 가정이 붙습니다(E.8). 코드의 CFG 구간 <code>[0, 500]</code>(1,000 중 절반)이 이 서술과 맞습니다(<code>04</code> D4).</li>
+<li><strong>Elo와 승률 환산(그림 10 캡션).</strong> &quot;400점 차이가 10:1&quot;은 표준 Elo(밑 10, 척도 400)와 맞습니다. 승률 5:1은 280점, 6:1은 311점 차이에 해당합니다.</li>
+<li><strong>ADD-S@0.1의 관대함(식 8, 9).</strong> 지름 d인 구에서 같은 모양을 δ만큼 평행이동했을 때의 ADD-S를 수치 적분으로 계산하면 δ/(2d)입니다(δ = 0.1d에서 0.050, 0.2d에서 0.100). 구에 한해 평행이동 오차가 지름의 20%까지 ADD-S@0.1을 통과합니다. 평면에 가까운 물체나 평면 안에서의 이동은 더 관대하고, 정답과 형상이 다르면 양방향 평균이라 오차가 섞입니다. &quot;성공&quot;이 엄격한 배치 정확도가 아니라는 점은 <code>03</code> §4에서 쓰입니다.</li>
+</ul>
+<h2>2. 사람 선호 평가의 설계와 표본 수 (그림 8, D.2)</h2>
+<h3>2.1 논문이 밝힌 것과 밝히지 않은 것</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가 집합</td>
+<td>SA-1B 1,000쌍, MetaCLIP 1,000개(가림이 있는 것), LVIS 영상 1,000장(장면당 물체 10–30개), ADT 영상 프레임 40장(장면당 약 30물체), ISO3D 101장(3D Arena의 합성 영상, D.3.1)</td>
+</tr>
+<tr>
+<td>비교 방식</td>
+<td>이미지와 마스크 물체에 대해 모델 A와 B 중 하나를 고르고, 이긴 것을 모델 C와 비교하는 식으로 이어지는 순차 이진 선택. 순서는 무작위, 모델은 익명</td>
+</tr>
+<tr>
+<td>평가자 수, 항목당 평가 횟수, 평가자 훈련, 일치도</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>신뢰구간, 유의성 검정</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>동점 허용 여부</td>
+<td>그림 8·9에는 동점이 없음. 선택은 강제로 보임</td>
+</tr>
+<tr>
+<td>집합의 선택 방식</td>
+<td>MetaCLIP은 &quot;중간 정도이거나 심하게 가린&quot; 물체를 골랐고, ADT는 40프레임만 골랐다고 쓰지만 선택 규칙이 없음</td>
+</tr>
+</tbody>
+</table>
+<p>본문의 &quot;Pref Set&quot;은 MetaCLIP와 SA-1B(4절)라고 쓰여 있는데 그림 8의 &quot;Scene Pref Set&quot;과 &quot;Object Pref Set&quot;의 정확한 구성(몇 장면, 몇 물체)은 어디에도 없습니다.</p>
+<h3>2.2 그림 8의 막대는 일대일 승률이 아니라 순차 토너먼트의 승자 비율입니다</h3>
+<p>그림 8의 막대는 한 항목당 승자 모델 하나를 센 비율로 보입니다(막대 합이 100%이고 범례가 모델 3-4개). 그림에서 읽은 SAM 3D의 비율은 아래와 같습니다(<code>analysis/read_fig8.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th>집합</th>
+<th>모델 수</th>
+<th>SAM 3D 비율</th>
+<th>나머지 합과의 비</th>
+<th>토너먼트 모형으로 환산한 일대일 승률</th>
+<th>환산 비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>장면 Scene Pref Set</td>
+<td>4</td>
+<td>72.5%</td>
+<td>2.6:1</td>
+<td>86.4%</td>
+<td>6.3:1</td>
+</tr>
+<tr>
+<td>장면 LVIS</td>
+<td>4</td>
+<td>77.9%</td>
+<td>3.5:1</td>
+<td>89.3%</td>
+<td>8.4:1</td>
+</tr>
+<tr>
+<td>장면 ADT</td>
+<td>4</td>
+<td>85.5%</td>
+<td>5.9:1</td>
+<td>93.2%</td>
+<td>13.7:1</td>
+</tr>
+<tr>
+<td>물체 SA-3DAO</td>
+<td>3</td>
+<td>88.0%</td>
+<td>7.3:1</td>
+<td>92.6%</td>
+<td>12.5:1</td>
+</tr>
+<tr>
+<td>물체 Object Pref Set</td>
+<td>3</td>
+<td>78.4%</td>
+<td>3.6:1</td>
+<td>86.3%</td>
+<td>6.3:1</td>
+</tr>
+<tr>
+<td>물체 LVIS</td>
+<td>3</td>
+<td>77.1%</td>
+<td>3.4:1</td>
+<td>85.4%</td>
+<td>5.9:1</td>
+</tr>
+<tr>
+<td>물체 ISO3D</td>
+<td>3</td>
+<td>68.6%</td>
+<td>2.2:1</td>
+<td>79.5%</td>
+<td>3.9:1</td>
+</tr>
+</tbody>
+</table>
+<p>환산 모형(우리 가정): SAM 3D가 모든 경쟁 모델에 대해 같은 일대일 승률 p를 갖고 비교가 서로 독립이며, 순서가 무작위인 순차 토너먼트입니다. 모델이 4개면 SAM 3D가 첫 두 자리에 있을 확률 1/2에서 3번, 세 번째 자리 1/4에서 2번, 마지막 1/4에서 1번 이겨야 하므로 승자 비율은 S(p) = 0.5p³ + 0.25p² + 0.25p이고, 3개면 S(p) = (2/3)p² + (1/3)p입니다. 이 모형을 풀어 p를 얻었습니다. 경쟁 모델들의 세기가 다르면 환산값이 달라지므로 환산은 방향을 보는 용도입니다.</p>
+<p><img src="figures/own_pref_shares.png" alt="선호 평가 환산" /></p>
+<p class="cap">그림. 파랑은 논문 그림 8에서 읽은 값(SAM 3D 막대의 길이를 픽셀로 잰 값, ±0.5퍼센트포인트), 주황은 그 값을 순차 토너먼트 모형으로 환산한 우리 추정입니다. 출처: 그림 8, 우리가 다시 그림.</p>
+<p>해석:</p>
+<ul>
+<li>초록의 &quot;실제 물체와 장면에서 <strong>최소 5:1</strong> 승률&quot;, 본문 4.1절의 &quot;5:1 head-to-head&quot;와 &quot;6:1 scene&quot;은 그림 8의 막대 비로는 재현되지 않습니다. 실제 영상 물체 집합 3개(SA-3DAO, Object Pref Set, LVIS)의 나머지 합 대비 비는 7.3, 3.6, 3.4:1이고 장면 3개는 2.6, 3.5, 5.9:1입니다. 서술이 가리키는 양(일대일 승률인지, 가장 강한 경쟁 모델 대비인지)은 정의되어 있지 않습니다.</li>
+<li>위 토너먼트 모형으로 일대일 승률을 환산하면 실제 영상 물체는 5.9–12.5:1, 장면은 6.3–13.7:1입니다. 따라서 &quot;5:1 이상&quot;은 평가가 D.2의 순차 토너먼트로 이루어졌고 경쟁 모델에 대한 승률이 비슷하다는 가정에서 지지됩니다. 직접 일대일 비교 수치는 질감만 표 8에 있습니다.</li>
+<li>합성 영상인 ISO3D(101장)는 &quot;실제&quot;가 아니고 환산 비 3.9:1이라 &quot;at least 5:1&quot;의 범위 밖입니다. 초록은 이를 &quot;실제 물체와 장면&quot;이라고 적어 맞습니다.</li>
+</ul>
+<h3>2.3 표본 오차 (모두 가정한 n으로 계산, Wilson 95% 구간)</h3>
+<table>
+<thead>
+<tr>
+<th>집합과 가정한 n</th>
+<th>SAM 3D 비율</th>
+<th>95% 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ISO3D, n = 101 영상</td>
+<td>68.6%</td>
+<td>59.0–76.8%</td>
+</tr>
+<tr>
+<td>ADT 장면, n = 40 프레임(장면 단위로 판정하면)</td>
+<td>85.5%</td>
+<td>71.5–93.3%</td>
+</tr>
+<tr>
+<td>ADT, n = 1,027 물체(물체 단위 판정이면)</td>
+<td>85.5%</td>
+<td>83.2–87.5%</td>
+</tr>
+<tr>
+<td>LVIS 물체, n = 1,000</td>
+<td>77.1%</td>
+<td>74.4–79.6%</td>
+</tr>
+<tr>
+<td>SA-3DAO, n = 1,000</td>
+<td>88.0%</td>
+<td>85.8–89.9%</td>
+</tr>
+<tr>
+<td>SA-3DAO, 영상 군집 설계 효과 1.8 가정</td>
+<td>88.0%</td>
+<td>85.0–90.4%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>SA-3DAO는 물체 1,000개가 아니라 영상 약 556장에 걸친 약 960개 물체입니다(그림 16 막대에서 읽은 값: 1개 350, 2개 98, 3개 53, 4개 31, 5개 13, 6개 8, 7개 2, 8개 1). 같은 영상의 물체는 장면 맥락을 공유하므로 독립 표본이 아닙니다.</li>
+<li>ADT 장면 비교가 40프레임 단위라면 구간이 ±11퍼센트포인트라 &quot;장면 6:1&quot; 최고치인 ADT 값이 장면 Pref Set(72.5%)과 구별되지 않습니다. 반대로 물체 단위라면 1,027 표본이지만 같은 40프레임 안의 물체라 군집이 큽니다. 어느 쪽인지 논문이 말하지 않습니다.</li>
+<li>위 구간은 사람 평가의 무작위 잡음만 담습니다. 입력 마스크 선택, 평가자 편향(첫 후보 선호, 형상 대칭에 대한 취향), 모델 시드(한 번 샘플)는 들어 있지 않습니다. 모델 쪽 시드는 <code>04</code> D8에서 코드로 확인했듯이 seed 인자가 하나라 한 번 표본이라는 점이 평가에 반영되어 있는지 알 수 없습니다.</li>
+</ul>
+<h2>3. 질감 선호 (표 8, 그림 9, 표 4의 WR, 그림 17)</h2>
+<ul>
+<li><strong>표 8은 일대일 승률이고 그림 9와 일치합니다.</strong> 그림 9의 막대(ISO3D 63.8, 70.1, 81.1, 83.3, SA-3DAO 86.2, 77.4, 86.2, 84.5)를 읽은 값이 표 8과 맞습니다. 승률의 비(승/패)로 보면 SAM 3D 대 Trellis는 ISO3D 4.3:1, Pref Set 6.7:1, SA-3DAO 6.3:1, LVIS 8.2:1이고, 가장 가까운 Hunyuan3D-2.1 ISO3D는 1.8:1입니다. 질감 비교는 모든 방법에 SAM 3D의 형상을 쥐여 준 것이라 상대 방법이 자기 형상으로 만든 결과와의 비교가 아닙니다(논문도 인정, 4.1절). 이 조건이 SAM 3D에 유리한지 불리한지는 방법마다 다릅니다(형상 품질이 올라 기준선에도 이득이라고 논문이 주장).</li>
+<li><strong>Trellis 행과 HY3D-2.1 행이 Pref Set, SA-3DAO, LVIS에서 세 칸 모두 같습니다</strong>(87.0, 86.2, 89.1). ISO3D만 다릅니다(81.1 대 63.8). 서로 다른 모델 둘이 독립적으로 세 칸 모두 같은 소수점 첫째 자리 값을 낼 확률은 매우 낮습니다. 그림 9의 SA-3DAO 막대도 두 모델이 같게 그려져 있어 그림과 표가 일치하므로 표만의 오타가 아니라 집계 단계의 복사일 가능성이 있습니다. 어느 쪽인지는 저자 문의가 필요합니다.</li>
+<li><strong>소수점 격자로 본 최소 평가 횟수.</strong> 한 열의 네 값이 모두 k/n(소수점 첫째 자리 반올림)이 되게 하는 가장 작은 공통 n이 ISO3D 318, Pref Set 262, SA-3DAO 239, LVIS 230입니다. 이는 ISO3D가 영상 101장인데 판정이 318회 이상(영상당 평균 3.1회 이상)이었거나 동점을 제외한 가중이었다는 뜻이고, 평가자 수·반복이 있었다는 간접 증거이지만 정확한 n은 복원되지 않습니다.</li>
+<li><strong>표 4의 질감 WR.</strong> 단계 사이 승률 60.7(중간학습 대 사전학습), 66.9(SFT 대 중간학습), 66.4(DPO 대 SFT)입니다. 표본 수 미보고라 구간을 줄 수 없습니다. n = 1,000을 가정하면 ±3퍼센트포인트라 DPO 대 SFT 66.4와 SFT 66.9의 차이는 구별되지 않지만 세 값 모두 50%와는 구별됩니다.</li>
+<li><strong>그림 17의 숫자는 승률이 아니라 순마진(승-패)으로 읽힙니다.</strong> 캡션은 &quot;ablation이 없는 모델에 대한 human preference rate&quot;이지만, &quot;Train on MITL Preference&quot; 32.8%는 표 4의 DPO(MITL) 질감 WR 66.4의 순마진 2 x 66.4 - 100 = 32.8과 정확히 같습니다. 반면 &quot;Train on MITL-3DO&quot; 6.8%와 &quot;Train on RP-FO&quot; 9.2%는 표 4의 SFT 66.9(순마진 33.8)와 중간학습 60.7(21.4)과 맞지 않습니다. 그림 17의 대조군(어떤 단계를 뺀 모델)이 표 4의 누적 대조군과 다르다고 읽는 것이 가장 단순한 설명이지만, 논문에 정의가 없습니다. 본문 C.5의 &quot;MITL 질감 주석을 2배로 하면 선호율이 14.2% 개선&quot;은 그림 17의 막대 값이고 승률 64.2%인지 순마진 14.2%인지 정의가 없으므로 인용하지 않는 것이 안전합니다.</li>
+</ul>
+<h2>4. 형상·배치 표 (표 2, 표 3)</h2>
+<h3>4.1 표 2 (SA-3DAO 형상)</h3>
+<ul>
+<li>SAM 3D의 이득은 최고 기준선 대비 F1@0.01 x1.44(Hi3DGen 0.1629), vIoU x1.51(Hi3DGen 0.1531), Chamfer 2.11분의 1(TripoSG 0.0844), EMD 1.69분의 1(HY3D-2.0 0.2049)입니다. 여섯 기준선 전부를 네 지표 모두에서 앞섭니다. 표본(SA-3DAO 약 1,000 물체)에서 이 크기의 이득은 물체별 표준편차 정보 없이도 대부분의 합리적 분산 가정에서 유의합니다(예: 쌍 차이 표준편차가 평균 차이의 5배여도 z가 6.3).</li>
+<li>ISO3D(101장)는 지각 유사도(ULIP, Uni3D)라 정답이 없습니다. ULIP는 SAM 3D 0.1488로 TripoSG 0.1529에 지고(표에도 TripoSG 굵게), HY3D-2.0 0.1484와는 0.0004 차이입니다. Uni3D는 0.3707 대 Trellis 0.3698로 0.0009 차이입니다. 쌍 차이의 표준편차가 약 0.0046 이하여야 z=1.96을 넘는 크기로, 이 지표의 영상별 분산을 모르므로 본문의 &quot;matches or exceeds&quot;를 동률 이상으로 읽는 것이 맞고 우위로는 못 읽습니다. 캡션이 TripoSG의 메시 해상도 때문이라고 밝힙니다.</li>
+</ul>
+<h3>4.2 표 3 (배치)와 &quot;2% -&gt; 77%&quot;</h3>
+<ul>
+<li>본문 &quot;ADD-S@0.1 2% -&gt; 77%&quot;는 ADT에서 MIDI 0.0175를 SAM 3D 0.7673과 비교한 것입니다. MIDI는 공동 모델이고 이 도메인에서 거의 실패합니다(학습 데이터가 합성 장면 위주라는 설명은 외부 지식이라 확인하지 않았습니다). 파이프라인 기준선 가운데 가장 좋은 것(HY3D-2.0 + FoundationPose)은 ADT 0.5992이므로 격차는 +0.168입니다(SA-3DAO는 최고 기준선 0.5396 대비 +0.184). 이득은 실재하고 크지만 &quot;2% -&gt; 77%&quot;는 가장 약한 비교 대상을 고른 표현입니다.</li>
+<li>SAM 3D 형상을 FoundationPose와 이은 &quot;SAM 3D + FoundationPose&quot; 행이 ADT에서 0.6495, SA-3DAO에서 0.5079입니다. 같은 형상으로 배치 부분만 바꾸면 SAM 3D의 공동 모델이 0.7673과 0.7232로 앞섭니다. 형상 품질이 아니라 배치 방식의 이득을 따로 볼 수 있는 이 행이 가장 공정한 비교입니다(+0.118, +0.215).</li>
+<li>SA-3DAO의 SAM 3D 평균 ADD-S 0.2661과 ADD-S@0.1 0.7232를 함께 쓰면, 성공한 72.3%가 평균에 기여하는 양이 최대 0.0723이므로 실패한 27.7%의 평균 ADD-S가 지름의 0.70배 이상입니다. 즉 실패는 경계선 근처가 아니라 지름의 70% 이상 벗어나는 큰 실패입니다. 이 숫자는 표의 두 값에서 나온 부등식이라 항목별 데이터 없이 얻은 하한입니다.</li>
+<li>ADD-S@0.1은 소수 4자리 값이라 표본 크기의 단서가 됩니다. ADT 열 중 SAM 3D 0.7673(788/1,027), SAM 3D + FoundationPose 0.6495, HY3D-2.1 + FoundationPose 0.4129, MIDI 0.0175(18/1,027)는 n = 1,027과 정수 격자가 맞지만 Trellis + Megapose 0.1971, HY3D-2.0 + Megapose 0.4211, HY3D-2.0 + FoundationPose 0.5992는 n = 1,027에서 만들어지지 않습니다. SA-3DAO의 여섯 값은 3,000 이하의 어떤 공통 n에서도 만들어지지 않고, n = 1,000으로도 안 됩니다. 행마다 분모가 다르거나(실패 제외, 물체가 아닌 장면별 평균), 지표가 항목별 평균의 평균일 수 있습니다. 어느 쪽인지 알 수 없으므로 행 사이 비교의 표본 수는 미정입니다.</li>
+<li>형식 문제: 표 3의 파이프라인 기준선이 어떤 깊이·점 지도 입력을 썼는지 쓰여 있지 않습니다(FoundationPose는 깊이를 요구). SAM 3D는 단안 깊이 추정(MoGe류)으로 만든 점 지도를 조건으로 썼다고 4절이 밝힙니다. 기준선에 같은 점 지도를 줬는지가 비교 조건의 핵심이지만 서술이 없습니다.</li>
+</ul>
+<h2>5. 표 9: 시험 시점 배치 최적화의 수락 표본</h2>
+<ul>
+<li>논문 본문은 &quot;ADT 1,027개 중 최적화가 수락된 554개에서 3D 배치 지표와 2D 마스크 IoU 지표가 모두 크게 개선&quot;이라고 씁니다. 표 9의 ADD-S@0.1은 0.7545와 0.7617이고, 두 값이 모두 k/554에서 나옵니다(k = 418, 422). 1,027에서는 둘 다 만들어지지 않습니다. 소수 4자리 값이 우연히 격자에 맞을 확률이 값마다 5.6% 정도라 둘이 함께 맞을 확률은 약 0.3%입니다. 그러므로 표 9는 <strong>수락된 554개만의 값</strong>입니다. 표 9의 기본 행(3D IoU 0.4837, ICP 14.47, ADD-S 0.08265, ADD-S@0.1 0.7545)이 표 3의 ADT 행(0.4970, 15.25, 0.0765, 0.7673)과 다른 것도 같은 설명과 맞습니다(다른 부분집합).</li>
+<li>수락 기준이 &quot;최적화 뒤 마스크 IoU가 초기 마스크 IoU보다 큰 것&quot;이고(E.3), 보고된 2D IoU(0.5143에서 0.6487)가 같은 마스크로 잰 값이므로 <strong>2D IoU의 증가는 수락 조건 때문에 구성상 보장됩니다.</strong> 독립 증거는 3D 지표입니다.</li>
+<li>3D 지표: 3D IoU 0.4837에서 0.5258(+0.042), ICP 회전 14.47에서 14.15, ADD-S 0.0827에서 0.0793, ADD-S@0.1은 0.7545에서 0.7617, 즉 554개 중 성공이 418에서 422로 순 +4개(+0.72퍼센트포인트)입니다. 성공 판정이 바뀐 표본이 순 4개이므로 정확 McNemar 검정은 모든 불일치 쌍 수(4, 6, 8, 12, 20)에서 p가 0.125 이상입니다(최선의 경우 4 대 0이 p = 0.125). 이 임계값(성공 여부) 기준으로는 개선이 통계적으로 구별되지 않습니다. 연속 지표(3D IoU)의 개선은 쌍 자료가 없어 검정하지 못했습니다.</li>
+<li>수락되지 않은 473개는 초기 배치를 유지하므로 전체 1,027개에서의 효과는 희석됩니다: ADD-S@0.1은 +0.39퍼센트포인트, 3D IoU는 약 +0.023입니다(수락 안 된 표본이 변하지 않는다고 가정). 본문 서술(&quot;can further improve performance&quot;)은 3D IoU와 2D IoU에서는 맞고, 성공률 지표에서는 약합니다.</li>
+<li>공식 코드의 같은 기준은 mesh 경로에서 &quot;최적화 뒤 IoU가 0.5 이상이고 초기보다 클 것&quot;입니다(<code>04</code> D6). 논문에 없는 0.5 하한이 있습니다.</li>
+</ul>
+<h2>6. 주석 파이프라인의 규모 감사 (3.2절, 부록 A, 표 5·6)</h2>
+<h3>6.1 논문 안의 수치가 서로 어긋나는 곳</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>본문 3.2.1</th>
+<th>부록</th>
+<th>표 5·6</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>주석한 영상 수</td>
+<td>&quot;거의 100만 장&quot;</td>
+<td>A.1 &quot;36만 장에서 85만 개 고유 물체&quot;</td>
+<td>SFT 영상 0.5M, DPO 영상 31K, 질감 SFT 100K</td>
+<td>세 수치(1,000,000, 360,000, 500,000)가 다른 층을 센 것으로 보이나 정의가 없음</td>
+</tr>
+<tr>
+<td>형상 수</td>
+<td>&quot;약 314만 개의 질감 없는 메시&quot;</td>
+<td>A.5 &quot;3.14M 학습 가능 형상&quot;</td>
+<td>SFT 메시 0.6M</td>
+<td>3.14M이 85만 물체 인스턴스의 3.7배. 알고리즘 1은 항목당 승자 하나만 쓰므로 한 물체가 여러 번 수집된 것</td>
+</tr>
+<tr>
+<td>SFT 사용량</td>
+<td></td>
+<td>C.7 &quot;마지막 실행은 50만 표본을 남기는 컷오프&quot;</td>
+<td>0.6M 메시, 0.6M 표본</td>
+<td>학습 가능 형상의 15.9%(500K)~19.1%(600K)만 SFT에 쓰임. 나머지는 낮은 α 반복에서 모인 것이거나 기준 미달</td>
+</tr>
+<tr>
+<td>선호</td>
+<td></td>
+<td>A.5 &quot;7M 이상의 쌍 선호&quot;</td>
+<td>DPO 88K 메시, 44K 표본</td>
+<td>DPO에 쓰인 44K 표본은 7M의 0.63%. 7M이 일대일 비교 횟수이고 항목당 후보 8개면 약 100만 항목에 해당</td>
+</tr>
+<tr>
+<td>후학습 토큰</td>
+<td>&quot;마지막 후학습 반복은 0.5조 토큰&quot;</td>
+<td></td>
+<td>SFT 0.9T</td>
+<td>최종 반복만이 0.5T이고 표 5는 SFT 전체를 센 것일 수 있으나 설명 없음</td>
+</tr>
+<tr>
+<td>중간학습 토큰</td>
+<td>&quot;2.7조 토큰&quot;</td>
+<td></td>
+<td>FO 2.4T + OS-R 0.3T</td>
+<td>일치(단계 누적이 아니라 중간학습 합)</td>
+</tr>
+<tr>
+<td>RP-3DO</td>
+<td>&quot;6,100만 표본, 280만 고유 메시&quot;</td>
+<td>B.2.1·B.2.2</td>
+<td>55.1M + 5.95M = 61.05M</td>
+<td>합 일치. 고유 메시는 FO 2.87M, OS-R 2.38M 중복을 제거해 2.8M이라 함(2.87M이 이미 2.8M보다 큼, 반올림 아닌 불일치)</td>
+</tr>
+<tr>
+<td>단계별 시간</td>
+<td></td>
+<td>A.5 1단계 10초, 2단계 80초(후보 6–10개), 3단계 150초</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>RP-3DO 행의 &quot;280만 고유 메시&quot;는 FO 단독 고유 메시 2.87M(표 5)보다 작아 합집합 크기로는 맞지 않습니다. 요약 수치의 반올림 또는 오기로 보이고 결론에는 영향이 없습니다.</p>
+<p><img src="figures/own_scale_audit.png" alt="주석 규모 수치" /></p>
+<p class="cap">그림. 논문 본문, 부록 A, 표 5, C.7에 나온 규모 수치를 한 축에 모은 것(로그 축). 값은 모두 본문·표의 수치이고 그림에서 읽은 값이 아닙니다.</p>
+<h3>6.2 시간 산술</h3>
+<ul>
+<li>시간이 학습 가능 형상 3.14M개에 2단계 80초(69,778시간), 배치 1.23M개에 3단계 150초(51,250시간), 85만 인스턴스에 1단계 10초(2,361시간)이면 **하한으로 약 123,400 사람-시간(2,080시간/년 기준 59 사람-년)**입니다. 하한인 이유는 학습 가능이 품질 기준을 통과한 표본이라, 통과하지 못한 2단계 시도와 음성, 반복 수집이 세어지지 않았기 때문입니다.</li>
+<li>한 물체의 2단계+3단계는 230초로, 아티스트의 가장 쉬운 물체 5분(300초)보다 짧고 가장 어려운 물체 5시간 이상(18,000초)의 약 78분의 1입니다. 형상만 보면 2단계 69,778시간 대, 3.14M개를 아티스트가 최소 5분씩 만들었을 때의 약 261,700시간으로 3.8배 이상 쌉니다. 이 비교는 아티스트가 모든 물체를 가장 쉬운 시간에 끝낸다는 보수적 가정이고, MITL의 3단계(배치 정렬)는 아티스트 메시에 없는 추가 산출이라는 점에서 사과 대 사과는 아닙니다.</li>
+<li>2단계 후보 선택은 N-1번의 쌍 비교이므로 N = 8이면 7번, 80초면 비교 한 번에 약 11초입니다. 사람 두 명의 일치도가 75% 미만이라는 E.7의 서술은 이 비교 하나하나가 상당히 잡음이 있다는 뜻입니다. 후보가 8개일 때 순차 토너먼트가 진짜 최선을 고를 확률은 일치도 밖의 추가 가정(후보 간 품질 차이)이 필요해 계산하지 않았습니다.</li>
+</ul>
+<h3>6.3 보상 모델 대 사람 일치도 (E.7)</h3>
+<ul>
+<li>VLM 판정 68.9%, DPO 암묵 보상 약 65%, 사람 두 명 일치도 75% 미만이라고 합니다. 평가 표본 수가 없습니다. 두 값의 차이 3.9퍼센트포인트를 독립 비교로 구별하려면 각 팔 약 1,100개 이상의 비교가 필요합니다(같은 비교에서의 쌍 자료이면 더 적음). 따라서 &quot;둘이 비슷하다&quot;는 판단은 표본 수에 의존합니다.</li>
+<li>일치도 상한 75% 미만은 인간 쌍이 가까운 후보 사이를 가를 때의 값입니다(저자 각주: 비슷한 메시가 여럿일 때). SAM 3D 출력과 기준선 출력을 비교하는 평가(그림 8)의 일치도는 다를 것이므로 이 값을 평가 잡음 추정에 쓰면 안 됩니다.</li>
+<li>복구 파이프라인: N = 2에서 50으로 늘려 원래 실패한 표본의 86.8%를 복구했고 음식 범주 비율이 4%에서 36%(9배)로 올랐습니다(산술 일치). 복구된 데이터로 SFT를 하면 꼬리 보류 집합 Chamfer 0.0059에서 0.0053(-10%), Epic Kitchens 0.0094에서 0.0090(-4%), SA-3DAO 0.0083에서 0.0081(-2%)이고 F1은 0.39에서 0.41, 0.30에서 0.32, 0.26에서 0.26(변화 없음)입니다(표 12). 표 12의 SA-3DAO Chamfer 0.0083은 표 4의 같은 벤치마크 최종 값 0.0400과 4.8배 다릅니다(평가 프로토콜 또는 체크포인트가 다름, 설명 없음). 즉 표 12의 SA-3DAO 변화는 사실상 없습니다.</li>
+</ul>
+<h2>7. 절제와 표의 일관성 (표 4, 7, 10)</h2>
+<ul>
+<li><strong>표 7의 두 행이 표 4의 행과 수치가 모두 같습니다.</strong> &quot;w/o Art-3DO&quot;(0.2027, 0.2025, 0.0578, 0.1510)는 표 4의 &quot;+SFT (MITL-3DO)&quot; 행이고, &quot;w/o DPO on MITL-3DO&quot;(0.2156, 0.2156, 0.0498, 0.1367)는 표 4의 &quot;+DPO (MITL-3DO)&quot; 행입니다. 두 번째는 라벨과 정면으로 모순입니다. 표 4의 DPO(MITL) 행은 MITL DPO를 <strong>한 모델</strong>의 값인데 표 7이 그것을 &quot;DPO on MITL을 뺀&quot; 값이라고 부릅니다. 첫 번째도 &quot;아티스트 데이터만 뺀&quot; 값이라면 MITL의 DPO가 들어간 0.2156 행이어야 하는데 DPO가 없는 0.2027 행입니다. 따라서 표 7은 단일 요인 제거가 아니라 표 4의 누적 단계 값을 재활용한 것으로 보이고, 독립적인 세 번의 제거 실험이 아닙니다. 독립 증거는 &quot;w/o MITL-3DO&quot; 0.2211 한 행(F1이 최종 0.2344에서 -5.7%)뿐입니다. 본문의 &quot;어느 단계를 빼도 notable drop&quot;은 이 한 행과 표 4의 누적 증가로만 지지됩니다.</li>
+<li><strong>표 4의 단계별 F1 증가:</strong> 사전학습 0.1349 -&gt; 중간학습 +0.0356 -&gt; SFT(MITL) +0.0322 -&gt; DPO(MITL) +0.0129 -&gt; SFT(Art) +0.0175 -&gt; DPO(Art) +0.0013. 마지막 DPO(Art)의 F1 +0.0013과 vIoU -0.0026(0.2337에서 0.2311, 굵은 표시는 SFT(Art))은 단일 실행에서 구별되지 않습니다. Chamfer는 0.0445에서 0.0400(-10%)이라 이 단계의 효과는 있어도 지표마다 방향이 갈립니다. 논문이 &quot;near-monotonic&quot;이라고 쓴 이유로 보입니다.</li>
+<li><strong>표 10(회전 표현, n = 216, 사전학습 데이터, 단일 실행):</strong> 쿼터니언에서 6D로 가면 ICP 회전 오차는 17.96에서 15.54(-13.5%)로 줄지만 Chamfer는 0.0061에서 0.0074(+21%)로 <strong>나빠집니다</strong>. 논문은 이를 &quot;notable reduction in oriented rotation error&quot;로만 쓰고 Chamfer 악화를 언급하지 않습니다. 정규화한 6D는 Chamfer 0.0049(-34%), ICP 14.59(-6.1%)로 둘 다 좋아집니다. 216개 표본·단일 실행에서 회전 -13.5%는 표본 수를 감안해도 불확실하고, 쿼터니언 대 6D의 Chamfer 악화를 설명하지 않습니다.</li>
+<li><strong>표 11:</strong> Depth-VAE는 PSNR 30.65에서 30.87(+0.22dB), 데이터 확대로 31.60입니다. GSO 전체에서 단일 평가입니다.</li>
+</ul>
+<h2>8. 데이터 엔진 Elo (그림 10)</h2>
+<ul>
+<li>그림 10a를 읽은 값은 Pre-train 1319, v1 1428, v2 1483, v3 1577, v4 1619, v5 1696, v6 1775입니다. 직선 적합 기울기는 체크포인트당 72.9점(약 3주 간격), R² 0.992이고 증가분은 +109, +55, +93, +43, +77, +78로 고르지 않습니다. &quot;near-linear&quot;는 적합 R²로는 맞습니다. v6와 사전학습의 차 456점은 일대일 승률 13.8:1에 해당합니다.</li>
+<li>그러나 논문 자신이 쓰듯 각 체크포인트는 &quot;사전학습과 중간학습을 키우고 후학습 단계를 추가한&quot; 누적 변화입니다(4.2절). 선형성은 <strong>데이터 엔진의 효과가 아니라 모든 축의 변화가 합쳐진 시간 추세</strong>입니다. 데이터만 분리한 그림 10b에서는 증가분이 +102, +58, +34, +16(Set 1에서 Set 4)으로, 연속 비가 0.57, 0.59, 0.46인 거의 기하 감쇠이고 &quot;+2x pre-training&quot; 막대(1593)는 Set 3과 Set 4 사이에 놓입니다. Set 1–4의 크기가 논문에 없어서 데이터 양에 대한 지수나 로그 선형 적합은 하지 못했습니다.</li>
+<li>두 패널은 같은 눈금이 아닙니다. 사전학습 모델이 (a)에서 1319, (b)에서 1390이고 검색 기준선이 (a)에서 약 1343, (b)에서 약 1406입니다. 쌍 비교 집합이 달라 패널 사이의 Elo 절대값은 비교할 수 없습니다.</li>
+<li>Elo를 만든 비교 횟수, 표준오차, 시작 점수, 비교 상대 분포가 없습니다. 사전학습 모델(1319)이 검색 기준선(약 1343)보다 낮고 v1부터 넘는다는 읽기는 그림에서 맞지만, 차 24점은 표준오차 없이 구별할 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_elo_scaling.png" alt="Elo 곡선" /></p>
+<p class="cap">그림. 논문 그림 10a, 10b에서 읽은 값(막대 윗변을 픽셀로 잰 값, ±5 Elo)과 직선 적합. 출처: 그림 10, 우리가 다시 그림.</p>
+<h2>9. 학습 토큰·계산 산술 (표 5, 6, C.7)</h2>
+<ul>
+<li>사전학습 토큰 2.5T를 메시 2.7M x 200 에폭(5.4억 메시 통과)으로 나누면 메시당 4,630 토큰입니다. 기하 모델 입력 4,097 토큰(형상 4,096 + 배치 1)에 조건 토큰이 더해진 값으로 읽히며 일관됩니다(차 533). 중간학습(FO)은 100 에폭 가정에서 통과당 8,362, OS-R 12 에폭에서 10,504, SFT는 100 에폭에서 15,000으로 단계마다 늘어납니다. 전체 에폭·토큰 정의(조건 토큰 포함 여부)가 한 곳에 없어서 이 값은 일관성 점검이지 검증이 아닙니다.</li>
+<li>합계: 기하 모델 토큰은 사전 2.5T + 중간 2.7T + SFT 0.9T = 6.1T입니다. 3.2.2절 &quot;마지막 후학습 반복 0.5조&quot;와 표 5 SFT 0.9T는 같은 양이 아닙니다.</li>
+<li>매개변수: 기하 12억 + 질감·정제 6억 = 약 18억입니다. 폭 1024와 블록 수는 논문에 없고 코드의 구성 파일(<code>pipeline.yaml</code>)은 접근 승인된 체크포인트 쪽에 있어서 확인하지 못했습니다. 일반 트랜스포머 블록은 폭 d에서 약 12d²개이므로 폭 1024이면 블록당 약 1,260만 개이고 12억이려면 약 95블록이 필요합니다. 논문이 말하는 폭 1024가 입력 사영 폭일 뿐 트랜스포머 내부 폭이 아니거나 MoT가 모달리티별 가중치로 크기를 키운 것으로 보이며(<code>04</code> D2), 이 산술이 단순 단일 스트림 가정과 맞지 않는다는 점만 기록합니다.</li>
+</ul>
+<h2>10. 판정 요약</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2의 SA-3DAO 형상 우위</td>
+<td>재계산 일치, 네 지표 모두 큰 폭으로 유의할 가능성이 높음</td>
+</tr>
+<tr>
+<td>표 2의 ISO3D &quot;동급 이상&quot;</td>
+<td>표 수치 일치. 차이가 0.001 이하라 구별 불가</td>
+</tr>
+<tr>
+<td>표 3의 배치 우위</td>
+<td>산술 일치, 가장 공정한 비교(같은 형상의 FoundationPose)에서도 +0.12–0.22. &quot;2% -&gt; 77%&quot;는 가장 약한 기준선 선택</td>
+</tr>
+<tr>
+<td>&quot;최소 5:1&quot; 선호</td>
+<td>그림 8의 막대 비로는 재현되지 않고, 순차 토너먼트 모형 환산에서만 5.9:1 이상. n, 평가자 수, 구간이 없음</td>
+</tr>
+<tr>
+<td>표 4의 다단계 개선</td>
+<td>산술 일치. 마지막 DPO(Art) 단계는 지표 방향이 갈리고 단일 실행</td>
+</tr>
+<tr>
+<td>표 7의 단계 제거</td>
+<td>두 행이 표 4의 행과 같고 라벨이 모순. 독립 제거는 한 행</td>
+</tr>
+<tr>
+<td>표 9의 시험 시점 최적화</td>
+<td>554개 수락 표본만의 값이고 2D IoU는 구성상 개선. 성공률은 순 +4개로 구별 불가</td>
+</tr>
+<tr>
+<td>&quot;거의 100만 장, 3.14M 형상, 7M 선호&quot;</td>
+<td>부록 A.1, 표 5와 맞지 않는 수치가 공존. 정의 필요</td>
+</tr>
+<tr>
+<td>그림 10a 선형 Elo</td>
+<td>적합은 맞으나 교락, 데이터 효과는 10b에서 체감</td>
+</tr>
+<tr>
+<td>증류 10배, 38배</td>
+<td>NFE 산술 9.4배, 37.5배로 일치</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증: SAM 3D</h1>
+<p>공식 코드 <code>facebookresearch/sam-3d-objects</code>의 <code>main</code>(커밋 <code>f91db411c50efee93d8db7aeb323885650f6f722</code>, 2026-06-02)를 <code>repo/</code>(gitignore)에 <code>--depth 1 --filter=blob:none</code> sparse로 받아 정적으로만 읽었습니다(19 MB). 실행, import, 설치는 하지 않았습니다. 이 저장소는 <strong>추론 코드</strong>입니다. 체크포인트(Hugging Face <code>facebook/sam-3d-objects</code>, 접근 승인 필요)와 모델 구성 파일(<code>checkpoints/hf/pipeline.yaml</code>)은 받지 못해서 블록 수·폭·학습 설정 같은 수치는 확인하지 못했습니다.</p>
+<h2>1. 코드가 공개하는 것과 하지 않는 것</h2>
+<table>
+<thead>
+<tr>
+<th>논문의 요소</th>
+<th>공개 코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기하 모델(MoT)과 질감·정제 모델, VAE 디코더, 추론 파이프라인</td>
+<td>있음(<code>model/backbone/tdfy_dit/</code>, <code>pipeline/</code>)</td>
+</tr>
+<tr>
+<td>flow matching 학습 손실, 시간 표본 추출, ODE 풀이기</td>
+<td>있음(<code>generator/flow_matching/</code>)</td>
+</tr>
+<tr>
+<td>shortcut 증류 손실(식 4, 알고리즘 2)</td>
+<td>있음(<code>generator/shortcut/model.py</code>)</td>
+</tr>
+<tr>
+<td>레이아웃 시험 시점 최적화(렌더 비교)</td>
+<td>있음(<code>pipeline/layout_post_optimization_utils.py</code>, 1,294줄)</td>
+</tr>
+<tr>
+<td>DPO 손실(식 2·3), 선호 데이터</td>
+<td><strong>없음</strong>(소스에서 dpo·preference 문자열이 나오는 곳은 흐름 매칭 풀이기의 midpoint 방법 주석(문자열 우연 일치)과 <code>NormalizedPointmap</code> 이름(역시 문자열 우연 일치)뿐이고 DPO 손실 구현은 없음)</td>
+</tr>
+<tr>
+<td>데이터 엔진(주석 UI, 후보 앙상블, 사람 선택, AI·VLM 보상 순위)</td>
+<td><strong>없음</strong></td>
+</tr>
+<tr>
+<td>학습 루프와 학습 설정(에폭, 학습률, 데이터 혼합)</td>
+<td><strong>없음</strong>(학습기·옵티마이저 호출이 소스에 없음)</td>
+</tr>
+<tr>
+<td>데이터(Iso-3DO, RP-3DO, MITL-3DO, Art-3DO)</td>
+<td><strong>없음</strong>. SA-3DAO 벤치마크만 별도로 공개(2026-06-02, 받지 않음)</td>
+</tr>
+</tbody>
+</table>
+<p>따라서 논문이 가장 힘주는 &quot;사람·모델 협업 데이터 엔진&quot;과 후학습(SFT, DPO) 단계는 공개 자료만으로는 재현도 검증도 되지 않습니다. 코드는 최종 모델을 돌려서 결과를 얻는 용도입니다.</p>
+<h2>2. 논문 대 코드 차이 D1–D10</h2>
+<ul>
+<li><strong>D1. 라이선스 문구.</strong> <code>LICENSE</code>는 SAM License(2025-11-19판)이고 군사·ITAR·핵·스파이 용도 금지와 무역 통제 준수를 담습니다(1.b.v절). 특허 조항(1.a.i)이 &quot;SAM 3 Materials&quot;와 &quot;the Work&quot;를 가리키는데 이것은 SAM 3의 라이선스 문구가 그대로 복사된 것으로 보입니다(저장소 이름은 SAM 3D). GitHub API는 NOASSERTION입니다. 논문은 &quot;코드와 가중치를 공개한다&quot;고만 쓰고 조건은 쓰지 않습니다. README는 &quot;체크포인트와 코드는 SAM License&quot;라고 씁니다. 상업·군사 관련 사용은 이 라이선스 전문을 직접 읽고 판단해야 합니다. 환경은 리눅스 64비트와 VRAM 32 GB 이상 NVIDIA GPU를 요구합니다(<code>doc/setup.md</code>).</li>
+<li><strong>D2. 모델 크기.</strong> MoT 클래스 <code>SparseStructureFlowModel</code>(<code>mot_sparse_structure_flow.py</code>)은 <code>num_blocks</code>, <code>model_channels</code>, 헤드 채널 64, MLP 배율 4, 모달리티별 LayerNorm(<code>latent_names</code>로 ModuleDict)을 인자로 받고 <code>freeze_shared_parameters</code>로 한 모달리티만 학습하는 구조를 지원합니다. 논문 C.1의 &quot;한 모달리티만 미세조정&quot;과 맞습니다. 그러나 실제 블록 수·폭은 체크포인트 쪽 설정에 있어 12억·6억 매개변수와 폭 1024를 코드만으로는 확인하지 못했습니다(<code>03</code> §9).</li>
+<li><strong>D3. 추론 기본값.</strong> 파이프라인 생성자 기본값이 구조(기하) 단계 <code>ss_inference_steps = 25</code>, <code>ss_rescale_t = 3</code>, <code>ss_cfg_strength = 7</code>, <code>ss_cfg_interval = [0, 500]</code>, 질감 단계 <code>slat_inference_steps = 25</code>, <code>slat_cfg_strength = 5</code>, <code>slat_rescale_t = 3</code>입니다. 논문은 25단계와 &quot;CFG를 첫 절반 단계에 적용&quot;(E.8)만 말하고 가이던스 7과 5, 시간 재조정 3은 없습니다. CFG 구간 <code>[0, 500]</code>(time_scale 1000의 절반)은 논문과 맞습니다.</li>
+<li><strong>D4. 증류는 기본값이 꺼져 있습니다.</strong> <code>run</code>의 <code>use_stage1_distillation=False</code>, <code>use_stage2_distillation=False</code>가 기본이고 README 빠른 시작도 이 기본값입니다. 즉 공개 코드의 기본 추론은 25단계 CFG 흐름 매칭이지 논문이 &quot;sub-second&quot;라고 말하는 4단계 증류 모드가 아닙니다. 증류 모드는 <code>no_shortcut=False</code>로 켜고 이때 CFG 강도를 0으로 둡니다(CFG를 모델에 증류했다는 C.4와 맞음). 논문 E.8은 질감 모델은 최종 공개에서 증류하지 않았다고 쓰는데 코드는 질감 단계에도 같은 증류 옵션을 가집니다(체크포인트에 shortcut 가중치가 있는지는 확인하지 못함).</li>
+<li><strong>D5. 학습 시간 분포와 풀이기.</strong> 코드의 흐름 매칭 클래스 기본값은 시간 τ를 로짓 정규(평균 0, 표준편차 1)에서 뽑고 <code>sigma_min = 0</code>(rectified)이며 풀이기 기본 Euler, 손실은 평균 제곱오차입니다. 논문 식 1은 시간 분포를 말하지 않고(DPO 식 3은 τ ~ U(0, T)) 합 대 평균 같은 정규화도 말하지 않습니다. 이것은 클래스 기본값이고 실제 학습 설정은 체크포인트 구성 파일에 있어 비교하지 못했습니다.</li>
+<li><strong>D6. 레이아웃 최적화와 수락 기준.</strong> 논문 E.3은 &quot;마스크와 픽셀 모두를 렌더 비교하고, 최적화 뒤 마스크 IoU가 초기보다 클 때만 수락&quot;이라고 씁니다. 코드는 두 경로입니다. (a) 메시 경로: 손실이 마스크 MSE x 200 + 회전 정규화 0.1 + 평행이동 정규화 0.05 + 스케일 정규화 0.05이고(RGB 없음), Adam으로 1단계 5회(학습률 1e-2, 평행이동·스케일)와 2단계 25회(5e-3, 회전 포함), 손실 변화 1e-5 미만이면 조기 종료합니다. 수락 조건은 &quot;최적화 뒤 IoU가 0.5 미만이거나 초기 IoU 이하이면 거부&quot;입니다. 논문에 없는 <strong>0.5 하한</strong>이 있습니다. (b) 3D 가우시안 경로: RGB와 마스크 손실을 쓰고 &quot;최적화 IoU가 초기보다 <strong>작을 때만</strong> 거부&quot;하므로 같으면 수락합니다(논문의 &quot;초과&quot;와 다름). 기본 <code>with_layout_postprocess=False</code>라서 이 최적화는 기본으로 꺼져 있고 형상 ICP(<code>Enable_shape_ICP</code>)도 꺼진 설정으로 호출됩니다. 표 9의 어떤 경로·설정인지는 논문이 말하지 않습니다(<code>03</code> §5).</li>
+<li><strong>D7. 회전 표현.</strong> 코드에 6D 회전의 평균·표준편차 상수(<code>ROTATION_6D_MEAN</code>, <code>ROTATION_6D_STD</code>)와 &quot;6drotation_normalized&quot;가 있어 E.4의 정규화 6D 회전과 맞습니다. 포즈 목표 규약(<code>ScaleShiftInvariant</code>, <code>ScaleShiftInvariantWTranslationScale</code>, <code>DisparitySpace</code>)은 논문에 설명되지 않은 선택지이고 논문은 &quot;정규화한 카메라 좌표계의 평행이동과 스케일&quot;이라고만 씁니다.</li>
+<li><strong>D8. 시드와 표본 수.</strong> 추론 인자는 <code>seed</code> 하나이고(<code>inference(image, mask, seed=42)</code>) 한 번에 표본 하나를 냅니다. 논문은 평가에서 입력당 몇 개를 뽑았는지, 시드를 어떻게 정했는지 쓰지 않습니다. 생성 모델이므로 같은 입력의 결과가 시드에 따라 달라지고 사람 선호 평가와 SA-3DAO 지표는 모두 단일 표본에 기반한 값으로 읽어야 합니다(<code>03</code> §2.3).</li>
+<li><strong>D9. 점 지도.</strong> 단안 깊이 모듈은 MoGe(<code>pipeline/depth_models/moge.py</code>)이고 논문이 말하는 &quot;Wang et al. 2025a&quot;의 구현으로 보입니다. 논문은 MoGe라는 이름을 본문에서 직접 쓰지 않습니다. 센서 점 지도 입력도 선택으로 지원합니다.</li>
+<li><strong>D10. 입력 전처리.</strong> 파이프라인의 기본 전처리는 이미지와 마스크를 518로 크기 조정(이미지 bicubic, 마스크 nearest)하고 마스크 둘레 상자로 자릅니다(상자 배율 1.0, 패딩 0.1). 논문은 DINOv2 해상도나 자르기 규칙을 쓰지 않습니다.</li>
+</ul>
+<h2>3. 일치한 항목</h2>
+<ul>
+<li>구조: 기하 단계 후 질감 단계, 형상·배치 공동 예측(R 6D, t, s 3), 메시와 가우시안 디코더 둘.</li>
+<li>증류 구현: 75% 흐름 매칭 + 25% 자기 일관성(코드 주석), 알고리즘 2의 두 번 걸음 CFG 목표를 담은 클래스.</li>
+<li>흐름 목표: x_t = (1 - (1 - σ_min) t) x_0 + t x_1, 목표 x_1 - (1 - σ_min) x_0이고 σ_min = 0이면 논문 식과 같음.</li>
+<li>질감 단계가 기하 단계에서 나온 활성 복셀을 받는 구조.</li>
+</ul>
+<h2>4. 주장 검증 C1–C10</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>근거 위치</th>
+<th>검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>SA-3DAO 형상에서 최고 기준선 대비 F1 x1.44, Chamfer 2.1분의 1</td>
+<td>표 2</td>
+<td>표 값 재계산(<code>03</code> §4.1)</td>
+<td>산술 일치, 큰 폭이라 단서 적음(단일 실행)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>배치 지표에서 파이프라인·공동 모델 기준선 모두 앞섬</td>
+<td>표 3</td>
+<td><code>03</code> §4.2</td>
+<td>일치. 가장 공정한 비교는 SAM 3D 형상 + FoundationPose 행(+0.12, +0.22). &quot;2% -&gt; 77%&quot;는 가장 약한 기준선 선택</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>실제 물체·장면에서 최소 5:1(물체), 6:1(장면) 승률</td>
+<td>초록, 4.1절, 그림 8</td>
+<td><code>03</code> §2.2</td>
+<td>그림 막대 비로는 재현되지 않음. 순차 토너먼트 모형 환산으로만 지지. n, 평가자 수, 구간 없음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>주석 규모(거의 100만 장, 약 314만 메시, 100K 질감, 7M 선호)</td>
+<td>3.2.1절, A.5</td>
+<td><code>03</code> §6, 그림 own_scale_audit</td>
+<td>부록 A.1(36만 장, 85만 인스턴스)과 표 5(SFT 0.5M 영상, DPO 44K)가 서로 다른 정의로 보이나 설명 없음. 시간 하한 123K 사람-시간</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>다단계 학습이 단계마다 형상을 개선</td>
+<td>표 4</td>
+<td><code>03</code> §7</td>
+<td>산술 일치. 마지막 DPO(Art)는 F1 +0.0013, vIoU -0.0026으로 구별 불가</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>실제 데이터 단계를 빼면 성능이 notable하게 하락</td>
+<td>표 7</td>
+<td><code>03</code> §7</td>
+<td>두 행이 표 4의 행과 수치 동일이고 라벨 모순. 독립 제거는 w/o MITL-3DO(-5.7%) 한 행</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>데이터 엔진을 돌릴수록 Elo가 거의 선형 증가</td>
+<td>그림 10a</td>
+<td><code>03</code> §8</td>
+<td>적합 R² 0.992, 기울기 73/체크포인트. 모든 축 변화가 합쳐진 시간 추세라 데이터 효과로 인용 불가. 10b는 증가분 +102, +58, +34, +16</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>렌더 비교 최적화가 배치 지표를 추가 개선</td>
+<td>표 9, E.3</td>
+<td><code>03</code> §5</td>
+<td>554개 수락 표본만의 값. 2D IoU는 구성상 개선. ADD-S@0.1은 순 +4개(0.125 이상 p)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>증류로 4단계 10배, 1단계 38배 빠르고 품질은 25단계에 근접</td>
+<td>E.8, 그림 18</td>
+<td>NFE 산술(<code>03</code> §1)</td>
+<td>속도 산술 일치(9.4배, 37.5배). 그림 18의 품질 곡선은 재계산하지 않음. 절대 지연이나 GPU가 논문에 없어 &quot;sub-second&quot;는 확인 못함. 공개 코드 기본값은 증류 꺼짐(D4)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>흐름 매칭 하나로 충분하고 기하 손실은 규모가 커지면 불필요</td>
+<td>C.2</td>
+<td>해당 절제 표 없음</td>
+<td>데이터 없음. 서술만이고 소규모 계산에서 도움이 된다는 관찰의 증거도 보고되지 않음</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 확인하지 못한 것</h2>
+<ul>
+<li>12억·6억 매개변수와 폭 1024, 블록 수, 학습 설정의 실제 값(체크포인트 구성이 승인 뒤에 있음).</li>
+<li>그림 18(증류 품질), 그림 20(마스크 강건성), 그림 6·7·21·22(정성 비교)는 읽지 않았고 수치로 재계산하지 않았습니다.</li>
+<li>표 2, 3의 항목별 값(물체별 지표)은 공개되지 않아 부트스트랩이나 McNemar를 돌리지 못했습니다. SA-3DAO 리더보드(HF <code>facebook/sa3dao-leaderboard</code>)와 벤치마크는 받지 않았습니다.</li>
+<li>논문 v1과 v2의 본문 차이.</li>
+</ul>
+</section></body></html>
