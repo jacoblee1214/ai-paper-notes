@@ -1,0 +1,1020 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MASt3R 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Grounding Image Matching in 3D with MASt3R (arXiv:2406.09756) 분석 리포트</h1>
+<p class="meta">Leroy, Cabon, Revaud (NAVER LABS Europe) · arXiv v1 (2024-06-14) · ECCV 2024 구두 (공식 프로그램 JSON과 Crossref, 2026-12-28) · 공식 코드 naver/mast3r (CC BY-NC-SA 4.0, 커밋 f5209afc300cec36239a7ac992263f36847bbba0) · 분석일 2026-12-28 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>Map-free의 &quot;30점&quot;은 대부분 깊이 출처의 차이입니다.</strong> 표 2에서 MASt3R(자체 메트릭 깊이) 0.933과 LoFTR+KBR 0.634의 차이는 29.9점이지만 같은 표의 DUSt3R는 0.697이고, 그 대비 23.6점 중 20.7점(87.7%)이 DPT에서 자체 깊이로 바꾼 것입니다. 같은 DPT 깊이의 향상은 2.9점이고 매칭 없는 직접 회귀가 0.941로 매칭(0.933)과 같은 수준입니다 (<code>03</code> §3).</li>
+<li><strong>식 11은 그대로는 학습되지 않습니다.</strong> 부호가 음수이고 τ = 0.07이 곱해지면 로짓이 ±0.07이라 손실이 우연 수준(12.58 대 12.48)에 붙습니다. 공개 코드는 +유사도/T입니다 (<code>03</code> §1.1, <code>04</code> D1).</li>
+<li><strong>공개 학습 명령이 논문과 여러 곳 다릅니다.</strong> β 0.075(논문 1), 대응 8192개(4096), 에폭 50(35), 데이터 비중 불균등, 인코더 경로 no_grad 등 D1–D10 (<code>04</code> §2).</li>
+<li><strong>빠른 매칭의 64배는 N/k = 65.5와 맞고, 정리(B.2, B.4)는 두 인스턴스에서 일치합니다.</strong> 한 번의 N×N 행렬곱과 비교하면 약 14배(그림 3 가운데 읽기), 전수 행렬곱 FLOPs는 모델 순전파와 같은 자릿수입니다 (<code>03</code> §2).</li>
+<li><strong>표 4에서 Aachen 밤 질의 수가 본문(98)과 표(n = 191에서만 27칸 모두 격자 일치)에서 어긋나고,</strong> InLoc의 &quot;크게 앞선다&quot;는 질의 131, 198개에서 불일치 비율이 10–20% 이하일 때만 유의합니다 (<code>03</code> §4.3).</li>
+<li><strong>DTU Overall 0.374는 정답 카메라 방법 7개 중 2개만 이깁니다.</strong> 삼각측량에 정답 카메라를 씁니다 (<code>03</code> §4.1).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 표 재계산, 닫힌 식, 정리 확인, 정적 코드 대조만 수 초 안에 돌렸습니다.</li>
+<li><strong>체크포인트로 Map-free 같은 질의에서 깊이 출처와 매칭을 분리하는 측정은 워크스테이션 작업입니다.</strong> 학습 재현은 쌍 2,275만 개 관찰(650k × 35 에폭) 규모와 라이선스가 제한적인 데이터 때문에 불가능합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Grounding Image Matching in 3D with MASt3R (arXiv:2406.09756)</h1>
+<p>분석 판은 arXiv v1(2024-06-14)이고 이 논문은 v1만 있습니다(arXiv API, 2026-12-28). 게재본은 ECCV 2024 구두 발표입니다(<code>04</code> §5). 쪽수와 식·표 번호는 arXiv v1 기준입니다. 근거 위치는 (절, 식, 표, 그림)으로 적습니다.</p>
+<h2>1. 문제</h2>
+<p>이미지 매칭(두 이미지의 대응 화소 찾기)은 3D 비전 파이프라인의 핵심인데 대부분 2D 문제로 다룹니다. 저자들은 대응 화소가 &quot;같은 3D 점을 보는 화소&quot;이고, 2D 대응과 상대 카메라 자세가 에피폴라 행렬로 이어진 같은 문제의 두 얼굴이라고 주장합니다(§1). 근거로 DUSt3R(점 지도 회귀 모델)가 매칭용으로 학습되지 않았는데도 Map-free 재위치화 리더보드 1위라는 점을 듭니다(§1, §2). 다만 DUSt3R의 대응은 &quot;극단적 시점 변화에 강하지만 부정확&quot;하다고 진단합니다(§3.2: 회귀는 잡음이 있고 매칭으로 학습된 적이 없음).</p>
+<h2>2. 방법</h2>
+<h3>2.1 DUSt3R 골격 (§3.1, 식 1–7)</h3>
+<ul>
+<li>이미지 I¹, I²를 ViT로 따로 인코딩하고(식 1–2), 서로 교차 어텐션하는 디코더로 H'¹, H'²를 얻고(식 3), 헤드가 인코더와 디코더 출력을 이어 붙인 입력에서 점 지도 X^{1,1}, X^{2,1}(둘 다 카메라 1 좌표계)와 신뢰도 C를 회귀합니다(식 4–5).</li>
+<li>회귀 손실은 ℓ_regr(v,i) = ‖X_i^{v,1}/z − X̂_i^{v,1}/ẑ‖ 이고 z, ẑ는 유효한 3D 점의 원점까지 평균 거리입니다(식 6).</li>
+<li><strong>메트릭 변경(이 논문의 첫 수정):</strong> 정답이 메트릭인 데이터에서는 z := ẑ로 두어 ℓ_regr = ‖X − X̂‖/ẑ 로 씁니다(§3.1 &quot;Metric predictions&quot;). 그러면 예측 크기가 손실에 들어가서 출력 스케일이 학습됩니다. 신뢰도 가중 손실 L_conf = Σ C·ℓ − α log C 는 DUSt3R와 같습니다(식 7).</li>
+</ul>
+<h3>2.2 매칭 헤드와 손실 (§3.2, 식 8–12)</h3>
+<ul>
+<li>
+<p>헤드: D¹ = Head¹_desc([H¹, H'¹]), D² = Head²_desc([H², H'²]) ∈ ℝ^{H×W×d} (식 8–9). 구현은 &quot;GELU로 이은 2층 MLP&quot;이고 마지막에 단위 노름으로 정규화합니다. d = 24(§4.1, 부록 D).</p>
+</li>
+<li>
+<p>매칭 손실(InfoNCE)은 정답 점 지도에서 구한 상호 대응 집합 M̂ = {(i,j) | X̂_i^{1,1} = X̂_j^{2,1}} 위에서 정의합니다(식 10).</p>
+<p>L_match = − Σ_{(i,j)∈M̂} [ log( s_τ(i,j) / Σ_{k∈P¹} s_τ(k,j) ) + log( s_τ(i,j) / Σ_{k∈P²} s_τ(i,k) ) ]</p>
+<p>s_τ(i,j) = exp[−τ D¹_iᵀ D²_j] (식 11). P¹ = {i | (i,j) ∈ M̂}, P² = {j | (i,j) ∈ M̂}.</p>
+</li>
+<li>
+<p>총 손실 L_total = L_conf + β L_match (식 12), β = 1, τ = 0.07(부록 D). 논문은 이 손실이 &quot;정확한 화소를 맞혀야만 보상받는 분류 손실&quot;이라서 고정밀 매칭을 유도한다고 설명합니다.</p>
+</li>
+</ul>
+<h3>2.3 빠른 상호 최근접 매칭 (§3.3, 식 13–15, 부록 B)</h3>
+<ul>
+<li>상호 최근접 집합 M = {(i,j) | j = NN₂(D¹_i), i = NN₁(D²_j)} (식 13–14). 단순 구현은 O(W²H²)입니다.</li>
+<li>빠른 방법: 이미지 1에서 k개 시작점 U⁰를 격자로 뽑고, U^t → NN₂ → V^t → NN₁ → U^{t+1} 을 반복합니다(식 15). U^{t+1} = U^t인 점(순환)은 상호 쌍으로 저장하고 수렴한 점은 다음 반복에서 뺍니다. 복잡도 O(kWH), 단순 방식 대비 WH/k 배 빠르다고 주장합니다. 출력 크기는 |M_k| ≤ k입니다.</li>
+<li>부록 B: 최근접 그래프의 각 연결 성분이 하나의 순환을 뿌리로 가진 수형도임을 보입니다(명제 B.1, 보조정리 B.2, 따름정리 B.3, 명제 B.4). 유사도가 경로를 따라 단조 증가한다는 식 21이 핵심입니다. 일부만 뽑은 결과가 더 정확한 이유는 큰 수렴 분지를 가진 대응이 더 많이 뽑혀 공간 분포가 고르기 때문이라고 설명합니다(부록 B.2, 그림 10–12).</li>
+</ul>
+<h3>2.4 코스-투-파인 (§3.4, 식 16–17)</h3>
+<p>512 화소를 넘는 이미지는 낮춰 거친 대응 M⁰_k를 얻고, 원 해상도에서 변 512, 50% 겹치는 창 쌍을 대응의 90%를 덮을 때까지 탐욕적으로 고른 뒤 창 쌍마다 MASt3R와 빠른 매칭을 돌려 합칩니다.</p>
+<h3>2.5 학습 (§4.1, 표 6)</h3>
+<ul>
+<li>데이터 14개 혼합(Habitat, ARKitScenes, BlendedMVS, MegaDepth, Static Scenes 3D, ScanNet++, CO3D-v2, Waymo, Map-free, WildRGB, Virtual KITTI, Unreal4K, TartanAir, 내부 데이터셋). 이 중 10개가 메트릭 정답을 가집니다.</li>
+<li>DUSt3R 체크포인트로 초기화, ViT-Large 인코더와 ViT-Base 디코더, 에폭당 650k 쌍을 데이터셋에 균등 배분, 35 에폭, 코사인 스케줄, 기본 학습률 1e-4, AdamW(가중치 감쇠 0.05, β = (0.9, 0.95)), 배치 64, 웜업 7 에폭, 입력 512×{384, 336, 288, 256, 160}, 무작위 자르기와 색 변형(표 6).</li>
+<li>대응 샘플은 정답 점 지도의 상호 대응에서 쌍마다 4096개를 무작위로 뽑고, 모자라면 가짜 대응으로 채웁니다(§4.1).</li>
+<li>빠른 NN 구현: 3D 점(d=3)은 KD 트리, 특징(d=24)은 FAISS(§4.1).</li>
+</ul>
+<h2>3. 실험과 주장 (표 번호, 수치는 논문 그대로)</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 1</td>
+<td>Map-free 검증 집합 절제 (I–V)</td>
+<td>AUC(VCRE&lt;90px) 0.704 / 0.732 / 0.744 / 0.752 / 0.934, V는 자체 메트릭 깊이</td>
+</tr>
+<tr>
+<td>표 2</td>
+<td>Map-free 시험 집합 비교</td>
+<td>MASt3R(자체 깊이) AUC 0.933, 정밀도 79.3%, 중앙 오차 0.36 m 2.2°. LoFTR+KBR 0.634, DUSt3R 0.697</td>
+</tr>
+<tr>
+<td>그림 3</td>
+<td>부분 표집 k와 시간</td>
+<td>k = 3000에서 64배 빠르고 AUC가 오히려 오름 (그림에서 읽은 값)</td>
+</tr>
+<tr>
+<td>표 3 왼쪽</td>
+<td>CO3Dv2, RealEstate10K 상대 자세 (10프레임, 쌍 45개)</td>
+<td>Re10K mAA(30) 76.4 (DUSt3R 61.2, DUSt3R-GA 67.7). CO3D RRA@15 94.6, RTA@15 91.9, mAA(30) 81.8</td>
+</tr>
+<tr>
+<td>표 3 오른쪽</td>
+<td>DTU 제로샷 MVS</td>
+<td>Overall 0.374 (DUSt3R 1.741), 정답 카메라 학습 방법 최고 0.295</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>Aachen Day-Night, InLoc</td>
+<td>MASt3R top20: Aachen 낮 83.4/95.3/99.4, InLoc DUC2 71.0/84.7/89.3</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>코스-투-파인 절제</td>
+<td>Aachen 밤 top1 0.25 m: 55.5 → 70.2. DTU Overall 0.622 → 0.374</td>
+</tr>
+</tbody>
+</table>
+<p>본문이 내세우는 주장 정리:</p>
+<ol>
+<li>매칭 헤드와 InfoNCE로 DUSt3R보다 정확한 대응을 얻는다(§3.2, 표 1 II → IV).</li>
+<li>빠른 상호 최근접 매칭이 약 두 자릿수(64배) 빠르면서 정확도도 오른다(§3.3, 그림 3, 부록 B).</li>
+<li>Map-free에서 &quot;최고 공개 방법보다 절대 30점&quot;(VCRE AUC)을 앞선다(초록, §4.2).</li>
+<li>상대 자세, 시각 위치 추정, MVS에서 최고 수준이거나 경쟁력이 있다(§4.3–4.5).</li>
+</ol>
+<h2>4. 논문이 스스로 밝힌 한계와 우리가 본 빈틈</h2>
+<p>논문이 밝힌 것: 입력 최대 변 512 화소라서 고해상도는 코스-투-파인이 필요하다(§3.4). 직접 회귀는 큰 장면(Aachen, InLoc)에서 매우 나쁘다(§4.4, 표 4 마지막 행: Aachen 낮 0.25 m 1.5%). &quot;MASt3R가 DUSt3R를 이기는 것은 아마 더 오래, 더 많은 데이터로 학습했기 때문&quot;이라는 혼입(표 1 설명).</p>
+<p>우리가 본 빈틈(자세한 근거는 <code>03</code>, <code>04</code>):</p>
+<ul>
+<li>표 2의 &quot;30점&quot;은 MASt3R 자체 메트릭 깊이를 쓴 행과 외부 깊이를 쓴 행의 비교이고, 같은 표의 DUSt3R(0.697)와는 23.6점입니다. 같은 DPT 깊이로 맞추면 DUSt3R 대비 +2.9점(<code>03</code> §3).</li>
+<li>직접 회귀(매칭 없음)가 AUC 0.941로 매칭 행(0.933)보다 높습니다. Map-free에서는 매칭 헤드가 필요하지 않다는 뜻입니다(표 2, 논문도 &quot;on par&quot;라고 인정).</li>
+<li>식 11의 부호와 τ의 위치가 공개 학습 코드와 다릅니다(<code>03</code> §1.1, <code>04</code> D1).</li>
+<li>식 10의 매칭 신호는 쌍당 4096개 표집 대응으로 만들어져, 정답 이웃 화소가 음성에 들어올 기대 개수가 0.17개입니다(<code>03</code> §1.2). 논문의 &quot;옆 화소는 보상받지 못한다&quot;는 설명은 이 표집 비율에 의존합니다.</li>
+<li>공개 코드에는 Map-free, DTU, CO3D·RealEstate 평가 코드가 없습니다(<code>04</code> D10).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 후속 문헌, 이 저장소의 다른 분석과의 관계</h1>
+<p>작성일 2026-12-28. 후속 문헌은 arXiv 메타데이터(제목, 번호, 날짜)와 공식 코드 README까지만 확인했고 본문은 읽지 않았습니다(웹 검색 0회). GitHub 정보는 <code>gh api</code>(2026-12-28)입니다.</p>
+<h2>1. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문에서 하는 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>점 지도 회귀, 신뢰도 손실, 쌍별 ViT 인코더·디코더</td>
+<td>DUSt3R (arXiv:2312.14132)</td>
+<td>골격과 초기 가중치를 그대로 씀 (§3.1, §4.1)</td>
+</tr>
+<tr>
+<td>메트릭 정답이면 정규화 생략</td>
+<td>이 논문의 수정 (§3.1)</td>
+<td>출력 스케일 학습. Map-free 같은 메트릭 과제에 필요</td>
+</tr>
+<tr>
+<td>밀집 특징 헤드 + InfoNCE</td>
+<td>InfoNCE [95], 밀집 매칭 계열(LoFTR [82], DKM [27] 등)</td>
+<td>식 8–11</td>
+</tr>
+<tr>
+<td>상호 최근접 매칭</td>
+<td>D2-Net [26] 등</td>
+<td>식 13–14의 정의. 빠른 변형은 새로움 (식 15)</td>
+</tr>
+<tr>
+<td>코스-투-파인</td>
+<td>일반 기법 [66, 86]</td>
+<td>창 쌍을 탐욕적으로 골라 MASt3R를 창마다 돌림 (식 16–17)</td>
+</tr>
+<tr>
+<td>검색 쌍 선정과 정답 대응</td>
+<td>DUSt3R 학습 방식 [104]</td>
+<td>오프더셸프 검색과 점 매칭으로 학습 쌍 구성 (§4.1)</td>
+</tr>
+<tr>
+<td>최근접 탐색</td>
+<td>KD 트리 (3D), FAISS (24차원)</td>
+<td>§4.1 서술. 공개 코드는 다름 (<code>04</code> D8)</td>
+</tr>
+<tr>
+<td>평가: Map-free 재위치화</td>
+<td>Arnold 외 (ECCV 2022, arXiv:2210.05494)</td>
+<td>VCRE, 자세 정밀도, AUC (§4.2)</td>
+</tr>
+</tbody>
+</table>
+<p>새로운 것은 사실상 세 가지입니다: (1) DUSt3R에 특징 헤드와 InfoNCE를 얹은 것, (2) 시작점을 일부만 뽑는 순환 탐색, (3) 메트릭 정답을 쓰는 스케일 처리. 나머지는 DUSt3R 위에서 학습 규모(14개 데이터셋, 에폭 35, 쌍 650k)를 키운 것입니다.</p>
+<h2>2. 가까운 대안</h2>
+<ul>
+<li><strong>희소·밀집 2D 매칭:</strong> SIFT, SuperPoint+SuperGlue, LightGlue, LoFTR, DKM. 표 2, 4의 기준선. 깊이 지도가 없어서 Map-free에서는 외부 단안 깊이(DPT, KBR)로 스케일을 보충합니다.</li>
+<li><strong>DUSt3R 매칭:</strong> 같은 팀의 이전 모델. 3D 점 공간에서 상호 최근접을 구합니다(표 1 행 I).</li>
+<li><strong>자세 회귀·확산 계열:</strong> PoseReg, PoseDiffusion, RelPose++, RayDiffusion. 표 3의 기준선이고 다시점 입력을 씁니다.</li>
+</ul>
+<h2>3. 후속과 이 논문이 바꾼 것 (이후 문헌이 어떻게 썼는가)</h2>
+<table>
+<thead>
+<tr>
+<th>후속</th>
+<th>확인한 수준</th>
+<th>이 논문과의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MASt3R-SfM (arXiv:2409.19152, 2024-09-27, 3DV 2025)</td>
+<td>제목·공식 README</td>
+<td>이 논문의 특징과 쌍 검색, 희소 전역 정렬을 묶은 SfM. 공식 코드에서 <code>make_pairs</code>와 <code>sparse_global_alignment</code>로 구현</td>
+</tr>
+<tr>
+<td>MASt3R-SLAM (arXiv:2412.12392, 2024-12-16)</td>
+<td>제목만</td>
+<td>특징 매칭을 SLAM에 사용(제목 수준)</td>
+</tr>
+<tr>
+<td>MUSt3R (arXiv:2503.01661, 2025-03-03), Pow3R (arXiv:2503.17316, 2025-03-21)</td>
+<td>제목만</td>
+<td>같은 연구실 계열. 다시점 확장, 카메라·장면 사전 정보 입력</td>
+</tr>
+<tr>
+<td>DUNE</td>
+<td>공식 README(<code>dunemast3r_cvpr25</code>)</td>
+<td>MASt3R 저장소가 부분 지원하는 다른 인코더</td>
+</tr>
+<tr>
+<td>VGGT (arXiv:2503.11651)</td>
+<td>이 저장소 <code>vggt/</code> 분석</td>
+<td>다시점 단일 forward. 표 1에서 MASt3R를 시험 시 최적화 기준선으로, 표 2 DTU에서 정답 카메라 방법으로 비교</td>
+</tr>
+<tr>
+<td>π³</td>
+<td>이 저장소 <code>pi3_geometry/</code> 분석</td>
+<td>VGGT 행을 재측정해 자기 보고와 다른 값을 얻음</td>
+</tr>
+</tbody>
+</table>
+<p>이후 문헌의 사용에서 확인한 것:</p>
+<ul>
+<li><strong>VGGT의 MASt3R 기준선 값은 이 논문의 자기 보고와 일치합니다.</strong> <code>vggt/analysis/03_analysis.md</code>가 적은 &quot;MASt3R 대비 +8.9(Re10K), +6.4(CO3Dv2)&quot;에 VGGT의 85.3과 88.2를 대입하면 76.4와 81.8이고, 이 논문 표 3의 mAA(30)과 같습니다. 이 논문은 이 값을 **쌍별 예측(45쌍)**으로 냈다고 명시합니다(§4.3). VGGT는 같은 값을 시험 시 최적화(전역 정렬 등)를 쓰는 10프레임 기준선 행으로 표시합니다. 같은 수치가 다른 조건의 행에 들어간 것일 수 있어 인용할 때 확인이 필요합니다(원문 대조 전 추정).</li>
+<li><strong>DTU:</strong> VGGT 표 2는 MASt3R 0.374를 정답 카메라 방법 쪽에서 이기지 못했다고 기록합니다(<code>vggt/</code> 분석: 0.382 대 0.374). 이 논문 표 3과 일치합니다.</li>
+<li><strong>기준선 재측정 문제의 선례:</strong> <code>pi3_geometry/</code>에서 확인한 &quot;재측정 값이 자기 보고와 다름&quot;과 같은 종류의 점검을 이 논문에도 적용했습니다. 이 논문 표 3의 DUSt3R-GA 행(96.2/86.8/76.7/67.7)과 DUSt3R 쌍별 행(94.3/88.4/77.2/61.2)은 <code>dust3r/analysis/03_analysis.md</code>가 옮긴 DUSt3R 논문의 GA 행과 PnP 행 값과 같습니다. 두 행 모두 DUSt3R 논문의 자기 보고를 가져온 것으로 보이고 이 논문이 다시 잰 값은 없는 것으로 보입니다(논문에 재측정 여부 명시 없음). 같은 문서가 CO3Dv2는 DUSt3R의 학습 데이터에도 일부 들어 있어 제로샷이 아니라고 지적했고, 이 논문의 학습 데이터 14개에도 CO3D-v2가 들어 있습니다(§4.1). 따라서 표 3의 CO3D 열은 도메인 안의 비교이고 RealEstate10K 열만 학습에 쓰지 않은 데이터입니다.</li>
+</ul>
+<p>이 논문이 바꾼 것: (1) &quot;3D 모델이 매칭 모델이 될 수 있다&quot;는 방향을 세웠고(Map-free 정밀도), (2) 메트릭 점 지도를 일반화했고(표 1 행 V), (3) 이후 SfM·SLAM에서 학습된 특징 매칭을 3D 정렬 파이프라인에 넣는 형태를 열었습니다. 반대로 Map-free 표에서는 매칭 없이 직접 회귀한 점 지도만으로도 같은 성능이 나와서(표 2: 0.941 대 0.933), 이후 다시점 회귀 모델(VGGT 등)이 매칭 단계를 없애는 방향으로 간 것과 맞닿아 있습니다(해석, 원문으로 확인된 것은 아님).</p>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>분석</th>
+<th>연결</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dust3r/</code></td>
+<td>부모 논문. DUSt3R <code>03</code> §1.1이 보인 &quot;출력 스케일은 학습되지 않는다&quot;를 이 논문이 메트릭 정답 10개 데이터셋에서 푼다. 전역 정렬 병목(<code>03</code> §4)을 이 논문은 쌍별 평가로 비켜 간다</td>
+</tr>
+<tr>
+<td><code>vggt/</code></td>
+<td>단일 forward 후속. 표 1·2의 MASt3R 기준선 값이 이 논문 자기 보고와 일치</td>
+</tr>
+<tr>
+<td><code>pi3_geometry/</code></td>
+<td>기준선 재측정과 집계 방식 차이 점검의 선례</td>
+</tr>
+<tr>
+<td><code>deja_view/</code></td>
+<td>다시점 피드포워드 재구성 계열의 한 구성원으로 MASt3R를 인용</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>값 (2026-12-28)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>naver/mast3r</code></td>
+<td>별 3,203, 포크 294, 열린 이슈 108, 생성 2024-06-14, 마지막 push 2025-06-30, GitHub 라이선스 표기 NOASSERTION (LICENSE 파일은 CC BY-NC-SA 4.0)</td>
+</tr>
+<tr>
+<td>공식 코드 커밋</td>
+<td><code>f5209afc300cec36239a7ac992263f36847bbba0</code> (2025-06-30)</td>
+</tr>
+<tr>
+<td><code>naver/dust3r</code> (서브모듈)</td>
+<td>별 7,441, 마지막 push 2025-09-24. 이 분석에서는 서브모듈을 받지 않음</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td><code>MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric</code> 하나가 공개. 받지 않음</td>
+</tr>
+<tr>
+<td>데이터 라이선스</td>
+<td>체크포인트 학습에 쓴 데이터 라이선스를 CHECKPOINTS_NOTICE가 나열. Niantic Map-free 데이터셋 라이선스는 README가 &quot;매우 제한적&quot;이라고 적음</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산: 식, 계산량, 표 재계산, 통계 점검</h1>
+<p>검증 모드, 맥에서 하는 가벼운 계산 판입니다. 모든 계산은 <code>mast3r_checks.py</code>(numpy)이고 결과는 <code>mast3r_checks_results.json</code>, 그래프는 <code>plot_figures.py</code>입니다. 모델 추론, 가중치·데이터셋 다운로드, 공식 코드 실행, 몬테카를로는 하지 않았습니다. §2.3은 정리를 한 인스턴스에서 확인한 결정적 계산이고 일반화한 통계가 아닙니다. 논문 수치는 <code>paper/paper.txt</code>의 표를 옮긴 것입니다.</p>
+<h2>1. 손실 식 검산</h2>
+<h3>1.1 식 11의 부호와 τ의 위치 (식 10–11)</h3>
+<p>논문은 s_τ(i,j) = exp[−τ D¹_iᵀ D²_j], τ = 0.07로 씁니다(식 11, 부록 D). 이 식을 문자 그대로 단위 노름 특징에 적용하면 로짓 범위가 [−0.07, 0.07]이고 부호가 음수라서 유사한 쌍일수록 s가 작습니다. 512개 대응의 인스턴스에서 계산한 결과(<code>mast3r_checks_results.json</code>의 <code>6_infonce</code>):</p>
+<table>
+<thead>
+<tr>
+<th>읽는 방식</th>
+<th>로짓 범위</th>
+<th>양성 쌍이 가까운 인스턴스의 손실</th>
+<th>두 특징을 같게 했을 때(D² = D¹)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>식 11 문자 그대로 (−τ, τ = 0.07)</td>
+<td>[−0.07, 0.07]</td>
+<td>12.577 (우연 수준 2 ln 512 = 12.477)</td>
+<td>12.617 (손실이 오름)</td>
+</tr>
+<tr>
+<td>공개 코드 방식 (+유사도/T, T = 0.07)</td>
+<td>[−14.3, 14.3]</td>
+<td>1.418</td>
+<td>0.026</td>
+</tr>
+</tbody>
+</table>
+<p>문자 그대로의 식은 우연 수준에 붙어 있고 정렬할수록 손실이 올라가므로 학습이 되지 않습니다. 공개 코드의 <code>InfoNCE</code>는 <code>sim = desc1 @ desc2ᵀ / T</code>(부호 +, T로 나눔)이고 <code>mode='proper'</code>일 때 식 10과 같은 양방향 형태입니다. 재작성한 코드 방식과 식 10(s = exp(+유사도/T))이 소수점 아래 9자리까지 일치합니다(<code>code_proper_equals_eq10_with_s=exp(+sim/T)</code>: true). 결론: 식 11은 표기 오류로 보이고(부호와 τ를 곱하는 위치), 실제 학습은 T = 0.07(기본값) 또는 0.05(공개 학습 명령)를 나누는 소프트맥스입니다(<code>04</code> D1). 이것이 논문 결과에 영향을 주는지는 알 수 없습니다.</p>
+<h3>1.2 매칭 신호가 정밀도를 강제하는가 (식 10, §3.2, §4.1)</h3>
+<p>논문은 매칭 손실이 &quot;정확한 화소를 맞혀야만 보상받고 옆 화소는 아니다&quot;라서 고정밀 매칭을 유도한다고 말합니다. 이 효과는 음성 집합 P가 정답 이웃 화소를 담을 때만 생깁니다. 식 10의 음성은 쌍당 표집한 정답 대응의 다른 화소들뿐입니다(P¹, P²). 512×384(N = 196,608 화소)에서 쌍당 4096개를 뽑을 때(§4.1) 한 양성 대응의 반경 r 이웃 화소 중 표집된 음성의 기대 개수는 ((2r+1)² − 1) × 4096/N 입니다.</p>
+<table>
+<thead>
+<tr>
+<th>반경 r (화소)</th>
+<th>4096개 표집(논문)</th>
+<th>8192개 표집(공개 학습 명령)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 (3×3)</td>
+<td>0.167</td>
+<td>0.333</td>
+</tr>
+<tr>
+<td>2 (5×5)</td>
+<td>0.50</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>4 (9×9)</td>
+<td>1.67</td>
+<td>3.33</td>
+</tr>
+</tbody>
+</table>
+<p>3×3 이웃이 음성에 들어올 기대 개수는 0.17개입니다. 따라서 &quot;옆 화소를 벌한다&quot;는 설명은 표집 비율(2.1%)에 크게 의존하며, 실제로 인접 화소를 구분하게 만드는 신호는 약합니다. 반대로 코스-투-파인과 확대 증강이 정밀도에 기여할 수 있습니다(귀속하려면 절제가 필요함, 본 분석 범위 밖). 같은 이유로 24차원 구 위의 손실 바닥도 계산했습니다. 음성들이 양성과 코사인 c를 가지고 N = 4096개일 때 한 방향 손실의 바닥은 log(1 + 4095·exp(−(1−c)/T)) 입니다.</p>
+<table>
+<thead>
+<tr>
+<th>c</th>
+<th>T = 0.07</th>
+<th>T = 0.05</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.5</td>
+<td>1.444</td>
+<td>0.171</td>
+</tr>
+<tr>
+<td>0.3</td>
+<td>0.171</td>
+<td>0.0034</td>
+</tr>
+<tr>
+<td>0.1</td>
+<td>0.0106</td>
+<td>0.0001</td>
+</tr>
+</tbody>
+</table>
+<p>음성 코사인이 0.5 이하로 흩어지기만 해도 손실이 0.17 이하(T = 0.05)입니다. 24차원 구에는 코사인 0.5 이하로 흩어진 점이 매우 많이 들어갑니다(24차원의 키싱 수가 196,560이라는 알려진 값에서 따라 나옴, 외부 지식). 즉 d = 24가 4096개 음성에는 용량 제약이 아닙니다. 논문이 d = 24 선택의 근거를 적지 않았고(§4.1은 값만 적음) 절제도 없습니다.</p>
+<h3>1.3 메트릭 회귀 손실 (§3.1)</h3>
+<p>z := ẑ이면 ℓ = ‖X − X̂‖/ẑ 이므로 예측 X를 s배 하면 s = 1에서만 최소입니다. DUSt3R에서 정규화 손실이 출력 크기에 불변임을 보인 것(<code>dust3r/</code> <code>03</code> §1.1)과 달리, 정답이 메트릭인 데이터에서는 크기가 학습됩니다. 논문은 10개 데이터셋이 메트릭이라고 적습니다(§4.1). 공식 학습 명령에서는 <code>norm_mode='?avg_dis'</code>(앞의 <code>?</code>가 &quot;메트릭 장면은 정규화하지 않음&quot;)가 이 처리에 해당합니다(<code>04</code>).</p>
+<h2>2. 빠른 상호 최근접 매칭의 산술</h2>
+<h3>2.1 질의 수와 속도비 (식 13–15, 그림 3)</h3>
+<ul>
+<li>512×384에서 화소는 N = 196,608개이고 단순 상호 매칭의 비교 쌍은 N² = 3.87×10¹⁰입니다. 유사도 행렬을 한 번에 담으면 fp32로 154.6 GB입니다(블록 처리가 필요함).</li>
+<li>같은 알고리즘에서 시작점만 k개와 N개로 바꾸면 질의 수 비는 반복 횟수가 같을 때 N/k이고 k = 3000에서 65.5입니다. 논문이 그림 3에 적은 &quot;64× faster&quot;는 이론값의 97.7%입니다. 서술 &quot;WH/k 배&quot;는 모든 점을 시작점으로 둔 같은 알고리즘과의 비교일 때 맞고, &quot;단순한 O(W²H²) 방식&quot;과의 비교로 읽으면 반복 횟수 인자가 빠져 있습니다.</li>
+<li>그림 3 가운데 막대에서 읽은 활성 점 수(근사: 2950, 2650, 1000, 300, 80, 10, 0)의 합을 시작점 수 3000으로 나누면 시작점당 평균 반복 수 T̄ ≈ 2.33입니다. 한 번의 N×N 행렬곱(양방향 argmax, 2N²d FLOPs = 1.86 TFLOP)과 비교하면 빠른 방식은 2Nd·(ΣU + ΣV) ≈ 0.13 TFLOP이라서 <strong>14.1배</strong>입니다(질의가 양방향 같다고 가정). 64배는 시작점 N개로 같은 반복을 돌릴 때(또는 CPU의 KD 트리·FAISS 구현)와의 비교입니다.</li>
+<li>k = 768, 3000, 12000, 49000의 이상 속도비는 256, 65.5, 16.4, 4.0입니다.</li>
+</ul>
+<p><img src="figures/own_fast_nn_arithmetic.png" alt="own_fast_nn_arithmetic.png" /></p>
+<p>그래프: 왼쪽은 같은 알고리즘의 이상 속도비 N/k, 오른쪽은 반복에 따라 남는 시작점 비율. 논문 그림 3 가운데에서 읽은 값(근사)과 우리가 만든 두 인스턴스(무작위 24차원 단위 벡터, 공간적으로 매끈한 특징)를 함께 그렸습니다. 두 인스턴스는 일반화용이 아니라 §2.3의 정리 확인용입니다.</p>
+<h3>2.2 전수 매칭과 모델 순전파의 FLOPs (§3.3 &quot;orders of magnitude slower than the inference time&quot;)</h3>
+<p>논문은 단순 상호 매칭이 특징 계산 자체보다 &quot;훨씬 오래 걸린다&quot;고 씁니다. 순전파 FLOPs를 근사하면(토큰 768개/장, ViT-L 인코더 24층 d = 1024, ViT-B 디코더 12층 d = 768, 자기·교차 어텐션과 MLP 포함, DPT 헤드 제외) 약 1.48 TFLOP이고 전수 행렬곱은 1.86 TFLOP으로 비슷한 크기입니다(비 1.25). GPU에서 행렬곱으로 하면 두 비용은 같은 자릿수입니다. &quot;훨씬 오래&quot;라는 서술은 그림 3 오른쪽의 조건(CPU 한 코어, 3D 점은 KD 트리)에서 성립합니다. 공개 코드의 특징 매칭은 GPU 블록 행렬곱(<code>block_size=2**13</code>, <code>dist='dot'</code>)이므로 그 서술이 그대로 성립하는지는 이 분석에서 측정하지 않았습니다(시간 측정은 워크스테이션 작업).</p>
+<h3>2.3 정리 검산: 보조정리 B.2와 식 21, 명제 B.4</h3>
+<p>최근접 그래프에서 모든 시작점이 상호 쌍(길이 2 순환)에 도달하고, 경로를 따라 유사도가 단조 증가하며, k개 시작점의 출력이 k개 이하이고 전체 상호 집합 M의 부분집합인지를 두 인스턴스에서 확인했습니다(N ≈ 3000, d = 24, 시드 0 한 개, 통계가 아닌 구조 확인).</p>
+<table>
+<thead>
+<tr>
+<th>인스턴스</th>
+<th>M의 크기</th>
+<th>모든 시작점 수렴</th>
+<th>식 21 단조</th>
+<th>모든 시작점으로 구한 쌍 = M</th>
+<th>k 시작점</th>
+<th>출력 ≤ k, ⊂ M</th>
+<th>질의 수 비 / 이상 N/k</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>무작위 단위 벡터</td>
+<td>1492</td>
+<td>예</td>
+<td>예</td>
+<td>예</td>
+<td>46</td>
+<td>46, 예</td>
+<td>66.0 / 65.2</td>
+</tr>
+<tr>
+<td>공간적으로 매끈한 특징</td>
+<td>754</td>
+<td>예</td>
+<td>예</td>
+<td>예</td>
+<td>47</td>
+<td>45(분지 합류로 k 미만), 예</td>
+<td>69.4 / 65.4</td>
+</tr>
+</tbody>
+</table>
+<p>두 인스턴스 모두 정리와 일치합니다(명제 B.4의 |M_k| ≤ k, 매끈한 쪽에서 합류로 47 대신 45). 모든 시작점을 쓰면 5회 이내에 모두 수렴했습니다(그림 3의 &quot;6회&quot;와 같은 경향). 일반 이미지 특징에서 이 분포가 같은지는 확인하지 않았고(워크스테이션), 그림 3 가운데의 감소가 우리 인스턴스보다 느린 점(5회 후에도 0.3% 잔존)은 실제 특징에서 분지가 깊기 때문일 수 있습니다.</p>
+<p>논문 서술의 작은 불일치: 그림 3 설명은 &quot;iteration t = 1…6&quot;이고 축은 0–6, 본문은 &quot;5회 후 대부분 수렴&quot;, 부록 B.2는 &quot;6회 후 0&quot;입니다.</p>
+<h2>3. Map-free 표 1·2의 비교 조건</h2>
+<h3>3.1 &quot;30점&quot;의 분해 (표 2)</h3>
+<p><img src="figures/own_mapfree_depth_source.png" alt="own_mapfree_depth_source.png" /></p>
+<p>그래프: 논문 표 2(시험 집합, VCRE&lt;90px AUC)를 우리가 옮겨 그린 것. 색은 스케일 보충에 쓴 깊이 출처입니다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>AUC 차이(점)</th>
+<th>같은 조건인가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MASt3R(자체 깊이) − LoFTR+KBR</td>
+<td><strong>29.9</strong></td>
+<td>아니오. MASt3R는 자체 메트릭 깊이, LoFTR는 외부 KBR 깊이</td>
+</tr>
+<tr>
+<td>MASt3R(자체 깊이) − DUSt3R(DPT)</td>
+<td>23.6</td>
+<td>아니오. 같은 표의 최상위 기준선</td>
+</tr>
+<tr>
+<td>MASt3R(DPT) − DUSt3R(DPT)</td>
+<td>2.9</td>
+<td>예. 같은 DPT 깊이이고, 다만 학습 데이터와 시간이 다름(표 1 설명)</td>
+</tr>
+<tr>
+<td>MASt3R(DPT) − LoFTR+KBR</td>
+<td>9.2</td>
+<td>부분적. 깊이가 다름(DPT 대 KBR)</td>
+</tr>
+<tr>
+<td>MASt3R(자체 깊이) − MASt3R(DPT)</td>
+<td>20.7</td>
+<td>깊이 출처만 바꿈</td>
+</tr>
+<tr>
+<td>직접 회귀 − 매칭(자체 깊이)</td>
+<td>+0.8</td>
+<td>매칭을 쓰지 않아도 같은 수준</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>초록과 §4.2의 &quot;30% 절대 향상&quot;은 &quot;두 번째로 좋은 공개 방법 LoFTR+KBR 63.4%&quot;를 기준으로 합니다. 그런데 같은 표 2의 DUSt3R는 69.7%이고 서론도 DUSt3R를 &quot;현재 최고 성능자&quot;라고 적습니다. 서론의 기준선과 비교 기준이 다릅니다. DUSt3R를 기준으로 하면 향상은 23.6점입니다.</li>
+<li>DUSt3R 대비 향상 23.6점 중 <strong>20.7점(87.7%)이 깊이 출처의 변화</strong>이고 매칭·학습 효과는 2.9점입니다. 이 분해는 한 경로(깊이를 DPT로 고정해 매칭·학습 효과를 먼저, 그다음 깊이 교체)이고, DUSt3R에 자체 깊이를 붙인 행이 없어 다른 경로는 계산할 수 없습니다. 논문도 &quot;상당 부분은 MASt3R가 메트릭 깊이를 예측하기 때문&quot;이라고 인정하며 DPT 변형도 기준선을 이긴다고 주장합니다(§4.2). 그 주장 자체(DPT 변형이 모든 기준선보다 낫다)는 표와 일치합니다(0.726 &gt; 0.697 &gt; 0.634).</li>
+<li>직접 회귀(점 지도에 PnP)가 AUC 0.941, 자세 AUC 0.777로 매칭 행(0.933, 0.740)을 앞섭니다. Map-free의 헤드라인 성능은 매칭 헤드 없이도 나옵니다. 논문 본문도 &quot;on par&quot;라고 인정합니다(§4.2).</li>
+</ul>
+<h3>3.2 표 1 절제 읽기 (검증 집합, 65 장면)</h3>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>VCRE AUC 차이(점)</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>II − I (DUSt3R → MASt3R, 3D 점 매칭)</td>
+<td>+2.8</td>
+<td>매칭 방식은 같고 학습만 다름. 학습 데이터·시간 혼입(논문 인정)</td>
+</tr>
+<tr>
+<td>IV − II (3D 점 → 특징 매칭)</td>
+<td>+2.0</td>
+<td>같은 가중치에서 매칭 대상만 바꿈. 특징 헤드의 순효과에 가장 가까움</td>
+</tr>
+<tr>
+<td>IV − III (3D 손실 추가)</td>
+<td>+0.8</td>
+<td>아래 설명</td>
+</tr>
+<tr>
+<td>V − IV (자체 깊이)</td>
+<td>+18.2</td>
+<td>깊이 출처</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문은 &quot;매칭 손실만으로 학습(III)하면 전반적으로 나빠진다. 특히 자세(중앙 회전 10.8° 대 3.0°)&quot;라고 씁니다. 그러나 VCRE 재투영 오차(107.7 px 대 112.9 px)와 정밀도(51.7% 대 51.5%)는 III가 IV보다 <strong>같거나 낫습니다</strong>. AUC 차이는 0.8점이고 자세 지표에서만 크게 나빠집니다. &quot;3D 접지가 매칭을 개선한다&quot;는 결론은 자세 지표에는 맞고 VCRE 지표에는 맞지 않습니다(표 1에서 직접 확인).</li>
+<li>각 차이는 65 장면 위에서 한 번 측정한 값입니다(시드·반복 없음). 장면을 독립 단위로 두었을 때, 짝지은 장면별 차이의 표준편차 SD_d가 아래 값보다 작아야 차이가 z &gt; 1.96입니다: IV−III 3.3점, IV−II 8.2점, II−I 11.5점(공식 SD_d &lt; Δ·√n/1.96). 장면별 AUC의 짝 차이 SD는 알 수 없으므로 IV−III(0.8점, 상한 3.3점)은 유의하지 않을 가능성이 높고, 나머지는 판정할 수 없습니다.</li>
+</ul>
+<h3>3.3 표본 수와 차이의 크기</h3>
+<p>Map-free 평가 표본(Map-free 논문 arXiv:2210.05494 3절): 검증 36,998 질의 프레임, 65 장소. 시험 14,778 질의 프레임(73,902 프레임에서 부표집), 130 장소. MASt3R 논문은 장면 수(460/65/130)만 적습니다(§4.2).</p>
+<table>
+<thead>
+<tr>
+<th>비교(시험 집합)</th>
+<th>차이(점)</th>
+<th>장면 단위 SD_d 상한(점)</th>
+<th>프레임을 독립으로 볼 때</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AUC: MASt3R(DPT) − DUSt3R</td>
+<td>2.9</td>
+<td>16.9</td>
+<td></td>
+</tr>
+<tr>
+<td>정밀도: MASt3R(DPT) − DUSt3R</td>
+<td>3.9</td>
+<td>22.7</td>
+<td>비짝 z = 6.7</td>
+</tr>
+<tr>
+<td>AUC: MASt3R(DPT) − LoFTR+KBR</td>
+<td>9.2</td>
+<td>53.5</td>
+<td></td>
+</tr>
+<tr>
+<td>AUC: 자체 깊이 − 직접 회귀</td>
+<td>0.8</td>
+<td>4.7</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>프레임을 독립으로 보면 정밀도 79.3%의 Wilson 95% 구간은 78.6–80.0%로 좁지만, 한 장소의 질의 프레임은 같은 장면을 공유하므로 독립이 아닙니다. 장소를 독립 단위로 보면 71.5–85.3%입니다. 두 값은 각각 하한과 상한이고 실제는 사이입니다.</li>
+<li>기준선 대비 9.2점, 23.6점, 29.9점은 어느 쪽으로 봐도 큽니다. 2.9점(같은 DPT 깊이)은 장면별 짝 차이 SD가 16.9점보다 작으면 유의한데, 장면별 AUC 차이 SD의 크기를 모르므로 판정할 수 없습니다. 0.8점(매칭 대 직접 회귀)은 SD_d가 4.7점을 넘으면 구별되지 않으므로 &quot;같다&quot;를 동등성 검정으로 보인 것이 아니라 &quot;차이가 작다&quot;까지만 말할 수 있습니다.</li>
+<li>시드와 반복 실행은 보고되지 않았고 모든 표가 단일 실행입니다.</li>
+</ul>
+<h2>4. 표 3–5 재계산과 표본</h2>
+<h3>4.1 표 3 오른쪽과 표 5 오른쪽 (DTU)</h3>
+<ul>
+<li>Overall = (Acc. + Comp.)/2를 14개 행(표 3 오른쪽 13행 + 표 5의 거친 매칭 행)에서 재계산해 모두 소수점 셋째 자리까지 일치합니다.</li>
+<li>MASt3R Overall 0.374는 정답 카메라로 학습한 7개 방법 중 <strong>2개(MVSNet 0.462, CIDER 0.427)만 이기고</strong> 5개(CVP-MVSNet 0.351, UCS-Net 0.344, CER-MVS 0.332, PatchmatchNet 0.352, GeoMVSNet 0.295)에는 집니다. 본문은 &quot;최고 방법과 경쟁한다&quot;고 서술하고, 표 설명은 제로샷 방법 중 MASt3R만 &quot;합리적인 성능&quot;을 낸다고 쓰는데, 제로샷 비교 대상이 DUSt3R 하나뿐입니다.</li>
+<li>표 5 오른쪽 &quot;오차가 거의 두 배&quot;는 거친 매칭만 쓸 때 Acc. 1.62배, Comp. 1.72배, Overall 1.66배입니다.</li>
+<li>삼각측량에는 정답 카메라가 쓰였고(§4.5 &quot;카메라는 정답 기준 좌표계에서 삼각측량에만 사용&quot;), 정답 카메라 없이 재구성하는 것이 아닙니다. 매칭 자체가 카메라를 쓰지 않는다는 뜻으로 읽어야 합니다.</li>
+<li>DTU의 시험 스캔 수는 논문에 없습니다(표준 평가는 22 스캔, 외부 지식). 장면별 값이 없어 차이는 검정하지 않았습니다.</li>
+</ul>
+<h3>4.2 표 3 왼쪽 (CO3Dv2, RealEstate10K 상대 자세)</h3>
+<ul>
+<li>본문 수치 재계산: Re10K mAA(30) 76.4 − 67.7(DUSt3R-GA) = 8.7, 76.4 − 61.2(DUSt3R 쌍별) = 15.2. 둘 다 본문과 일치합니다.</li>
+<li>CO3D RRA@15는 MASt3R 94.6으로 DUSt3R-GA 96.2보다 1.6점 낮습니다. 본문은 &quot;번역과 mAA에서 선두&quot;라고만 쓰므로 맞습니다. RTA@15는 DUSt3R 쌍별 88.4보다 3.5점, mAA(30)은 4.6점 높습니다.</li>
+<li>평가 단위는 CO3D 41개 범주 × 시퀀스(수는 논문에 없음), Re10K 1.8K 클립 × 45쌍입니다. Re10K에서 8.7점 차이의 장면 단위 SD_d 상한은 188점으로 클립 수 1,800에서는 어떤 현실적 SD에도 유의합니다.</li>
+<li>비교 조건: MASt3R는 쌍별 예측이고 다른 방법은 다시점입니다. 괄호 값(RelPose++ 85.5, RayDiff 93.3)은 8뷰입니다. 표의 DUSt3R 두 행은 DUSt3R 논문 값으로 보이며(<code>02</code> §3) 다시 잰 것이 아닙니다. CO3D-v2는 MASt3R 학습 데이터에도 들어 있어 CO3D 열은 도메인 안 평가입니다(§4.1 데이터 목록).</li>
+</ul>
+<h3>4.3 표 4–5 (Aachen, InLoc)</h3>
+<p><strong>평가 표본 수 검산.</strong> 표 4는 백분율만 있고 질의 수가 없습니다. 모든 값이 어떤 정수 개수/n의 반올림 또는 내림으로 나오는지(격자 가능성)를 n별로 검사했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>열</th>
+<th>n</th>
+<th>가능한 칸 수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Aachen 낮</td>
+<td>824</td>
+<td>27/27</td>
+</tr>
+<tr>
+<td>Aachen 밤</td>
+<td><strong>98</strong>(논문 본문)</td>
+<td><strong>9/27</strong></td>
+</tr>
+<tr>
+<td>Aachen 밤</td>
+<td><strong>191</strong></td>
+<td><strong>27/27</strong></td>
+</tr>
+<tr>
+<td>InLoc DUC1</td>
+<td>198</td>
+<td>30/30</td>
+</tr>
+<tr>
+<td>InLoc DUC2</td>
+<td>131</td>
+<td>30/30</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>논문 본문은 Aachen에 &quot;낮 질의 824개와 밤 질의 98개&quot;라고 적지만(§4.4), 표의 밤 열 백분율은 n = 98로는 27칸 중 9칸만 설명되고 <strong>n = 191로 27칸 모두</strong> 설명됩니다. 기준선 값(Kapture, SuperGlue, LightGlue, LoFTR)과 MASt3R 값이 같은 n = 191에 놓입니다. Aachen v1.1의 밤 질의가 191개라는 알려진 값(외부 지식)과 일치하므로, 본문의 98은 v1.0 수치로 보이고 표는 v1.1로 평가했을 가능성이 큽니다(추정. 평가 코드의 데이터 버전은 확인하지 못함, <code>04</code> D10).</li>
+<li>InLoc의 DUC1 198, DUC2 131은 합 329로 본문의 질의 수와 일치합니다.</li>
+</ul>
+<p><strong>표본 오차 안인지.</strong> 질의가 같으므로 짝 검정이 맞고, 짝 불일치 수를 모르므로 McNemar의 z &gt; 1.96 조건을 닫힌 식으로 바꿔 불일치 쌍 수의 상한을 구했습니다(순차이 Δ개일 때 b + c &lt; (Δ/1.96)²).</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>n</th>
+<th>순차이(개)</th>
+<th>유의하려면 불일치 질의 수</th>
+<th>불일치 비율 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DUC2 첫 임계 MASt3R top20 71.0 대 DKM 63.4</td>
+<td>131</td>
+<td>10</td>
+<td>26 미만</td>
+<td>19.9%</td>
+</tr>
+<tr>
+<td>DUC2 셋째 임계 top40 91.6 대 DKM 87.8</td>
+<td>131</td>
+<td>5</td>
+<td>6.5 미만</td>
+<td>5.0%</td>
+</tr>
+<tr>
+<td>DUC1 첫 임계 top40 56.1 대 DKM 51.5</td>
+<td>198</td>
+<td>9</td>
+<td>21.1 미만</td>
+<td>10.6%</td>
+</tr>
+<tr>
+<td>DUC1 둘째 임계 top40 79.3 대 DKM 75.3</td>
+<td>198</td>
+<td>8</td>
+<td>16.7 미만</td>
+<td>8.4%</td>
+</tr>
+<tr>
+<td>Aachen 밤 첫 임계 SP+SG 77.0 대 MASt3R top20 76.4</td>
+<td>191</td>
+<td>1</td>
+<td>0.3 미만</td>
+<td>0.1%</td>
+</tr>
+<tr>
+<td>Aachen 낮 첫 임계 SP+SG 89.8 대 MASt3R top20 83.4</td>
+<td>824</td>
+<td>53</td>
+<td>731 미만</td>
+<td>88.7%</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_inloc_mcnemar.png" alt="own_inloc_mcnemar.png" /></p>
+<p>그래프: InLoc에서 MASt3R와 DKM의 차이가 유의하려면 두 방법이 갈리는 질의 비율이 얼마 이하여야 하는지. 붉은 띠(20–35%)는 우리의 가정이며 측정이 아닙니다.</p>
+<ul>
+<li>본문은 InLoc에서 &quot;최고 방법을 크게 앞선다(significantly outperforming)&quot;고 쓰지만, 서로 다른 두 방법이 같은 질의의 20% 이상에서 갈리는 것이 흔하다면(가정) 표의 InLoc 우위는 대부분 짝 검정으로 유의하지 않습니다. DUC2 첫 임계의 순차이는 10개(7.6점), DUC1 첫 임계는 9개(4.6점)로 질의 131개, 198개 위에서 작습니다. 질의별 성공 여부가 공개되면 바로 짝 검정을 할 수 있습니다.</li>
+<li>반대로 Aachen 낮의 첫 임계에서 SP+SG와의 6.4점 격차(우리 계산: 740개 대 687개 정답)는 불일치가 거의 모든 질의가 아닌 한 유의한 열세입니다. 본문 &quot;competitive&quot;는 5 m 임계(99.4 동률)에서 맞고 0.25 m 임계에서는 열세입니다.</li>
+<li>Aachen 밤의 SP+SG 77.0과 MASt3R 76.4는 1개 질의 차이라서 같다고 부를 수 없고 구별할 수도 없습니다(동등성 한계가 없음).</li>
+<li>표 5 왼쪽의 코스-투-파인 이득 밤 top1(0.25 m): 55.5 → 70.2(+14.7점, 191개 질의에서 28개). 본문 &quot;최대 15%&quot;와 일치합니다.</li>
+<li>기준선은 모두 다른 문헌 값으로 보이며 다시 잰 것이 아닙니다(논문에 명시 없음). DUSt3R top1, top20은 이 논문 저자가 잰 값으로 보이지만 평가 설정(검색 쌍, 허용오차)이 같은지는 확인하지 못했습니다.</li>
+</ul>
+<h2>5. 모델 논문 통계 점검 요약</h2>
+<table>
+<thead>
+<tr>
+<th>벤치마크 (표)</th>
+<th>평가 표본</th>
+<th>시드·반복</th>
+<th>기준선</th>
+<th>차이가 표본 오차 안인가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Map-free 검증 (표 1)</td>
+<td>36,998 프레임, 65 장면</td>
+<td>단일 실행</td>
+<td>자기 변형(I–V)</td>
+<td>IV−III 0.8점은 장면 SD_d &lt; 3.3점이어야 유의 → 가능성 낮음. 나머지는 판정 불가</td>
+</tr>
+<tr>
+<td>Map-free 시험 (표 2)</td>
+<td>14,778 프레임, 130 장면</td>
+<td>단일 실행</td>
+<td>리더보드 값(RPR, SIFT, SP+SG, LoFTR)으로 보이나 출처 미명시, DUSt3R는 저자 측정으로 보임</td>
+<td>같은 DPT 깊이 2.9점은 SD_d &lt; 16.9점이면 유의. 자체 깊이 +23.6점과 직접 회귀 0.8점의 의미는 <code>03</code> §3.1</td>
+</tr>
+<tr>
+<td>CO3Dv2, RealEstate10K (표 3)</td>
+<td>CO3D 41 범주(시퀀스 수 미기재), Re10K 1.8K 클립 × 45쌍</td>
+<td>단일 실행</td>
+<td>DUSt3R 두 행은 DUSt3R 논문 값으로 보임, 나머지는 다른 논문 값, 괄호는 8뷰</td>
+<td>Re10K +8.7점은 유의. CO3D는 도메인 안 평가</td>
+</tr>
+<tr>
+<td>DTU (표 3, 5)</td>
+<td>시험 스캔 수 미기재(표준 22)</td>
+<td>단일 실행</td>
+<td>문헌 값. 정답 카메라 방법 7개 중 5개에 짐</td>
+<td>장면별 값이 없어 검정 불가</td>
+</tr>
+<tr>
+<td>Aachen, InLoc (표 4)</td>
+<td>낮 824, 밤 191(표 격자로 추정, 본문은 98), DUC1 198, DUC2 131</td>
+<td>단일 실행</td>
+<td>문헌 값으로 보임</td>
+<td>InLoc 우위는 불일치 질의가 10–20% 이하일 때만 유의. Aachen 낮 열세는 유의</td>
+</tr>
+</tbody>
+</table>
+<p>모든 표가 단일 실행이고 신뢰구간과 시드 분산이 없습니다. <code>pi3_geometry/</code>에서 찾은 기준선 재측정 문제와 같은 종류의 점검 결과: 표 3의 DUSt3R 두 행이 원 논문 값과 같고(재측정 없음), VGGT 표 1이 MASt3R 행으로 이 논문의 쌍별 값을 가져온 것으로 보입니다(<code>02</code> §3).</p>
+<h2>6. 파라미터와 학습 규모 산술</h2>
+<ul>
+<li>설명자 헤드(공개 코드): <code>Mlp(입력 1024 + 768 = 1792, 은닉 4 × 1792 = 7168, 출력 24 × 16² = 6144)</code> 다음에 pixel shuffle입니다. 파라미터는 헤드당 56.9 M, 두 헤드 113.8 M(<code>two_confs=True</code>이면 58.7 M, 117.5 M). 논문은 &quot;단순한 2층 MLP&quot;라고만 적고 크기를 적지 않습니다. 같은 패치 안 256 화소의 특징이 한 토큰에서 한 번에 나오는 구조입니다(<code>04</code> D7).</li>
+<li>논문 학습 규모: 650k 쌍/에폭 × 35 에폭 = 22.75 M 쌍 관찰, 배치 64로 에폭당 10,156 단계, 총 355,460 단계.</li>
+<li>공개 학습 명령의 쌍 수 합: 698,820 쌍/에폭(논문의 1.075배), 50 에폭이면 34.9 M 쌍. 데이터 비중은 Niantic Map-free 20.9%, Virtual KITTI 0.16%, Unreal4K 0.65%로 14개 균등(7.14%)과 크게 다릅니다(<code>04</code> D5).</li>
+</ul>
+<h2>7. 이 분석이 하지 않은 것</h2>
+<ul>
+<li>모델 추론, 체크포인트·데이터 다운로드, 시간 측정, 매칭 성능 재현. 필요하면 워크스테이션 작업으로 제안합니다.</li>
+<li>질의별·장면별 원자료가 없어 짝 검정과 신뢰구간을 계산하지 못했습니다(닫힌 식의 조건으로만 판정).</li>
+<li>그림 3 오른쪽과 그림 12의 값은 읽지 않았고(AUC 상승폭 약 0.04는 육안 근사), 그림 3 가운데는 막대 높이를 육안으로 읽은 근사값입니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공개 코드 대조, 라이선스, 학회, 주장 검증</h1>
+<p>공식 코드 <code>naver/mast3r</code>(커밋 <code>f5209afc300cec36239a7ac992263f36847bbba0</code>, 2025-06-30)를 <code>--depth 1</code>로 받아 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, 가중치 다운로드는 하지 않았습니다. <code>dust3r</code> 서브모듈은 받지 않아 <code>repo/dust3r/</code>가 비어 있고, DUSt3R 쪽 클래스(<code>Regr3D</code>의 부모, <code>ConfLoss</code>, <code>dust3r_visloc</code>)는 읽지 못했습니다. 공식 코드는 논문보다 1년 뒤의 판이고, README의 &quot;학습 명령&quot;은 공개 체크포인트(<code>..._catmlpdpt_metric</code>)를 만든 명령이라고 설명될 뿐 논문 실험과 같다고 적혀 있지는 않습니다. 따라서 아래 D는 &quot;논문에 적힌 것과 공개 자료가 다른 곳&quot;이며 논문이 틀렸다는 뜻이 아닙니다.</p>
+<h2>1. 일치한 것</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>구조</td>
+<td>ViT-L 인코더(24층, d 1024), ViT-B 디코더(12층, d 768) (§4.1)</td>
+<td><code>enc_embed_dim=1024, enc_depth=24, dec_embed_dim=768, dec_depth=12</code></td>
+</tr>
+<tr>
+<td>특징 차원</td>
+<td>d = 24</td>
+<td><code>output_mode='pts3d+desc24'</code></td>
+</tr>
+<tr>
+<td>특징 정규화</td>
+<td>단위 노름</td>
+<td><code>reg_desc(..., mode='norm')</code></td>
+</tr>
+<tr>
+<td>헤드 입력</td>
+<td>인코더와 디코더 출력을 이어 붙임 (식 4–5, 8–9)</td>
+<td><code>torch.cat([enc_output, dec_output])</code></td>
+</tr>
+<tr>
+<td>신뢰도 손실 α</td>
+<td>0.2 (부록 D)</td>
+<td><code>ConfLoss(Regr3D(...), alpha=0.2)</code></td>
+</tr>
+<tr>
+<td>메트릭 정규화 생략</td>
+<td>z := ẑ (§3.1)</td>
+<td><code>norm_mode='?avg_dis'</code> (<code>?</code> = 메트릭 장면은 정규화하지 않음)</td>
+</tr>
+<tr>
+<td>기본 학습률, 배치</td>
+<td>1e-4, 64</td>
+<td><code>--lr 0.0001</code>, 배치 4 × accum 2 × GPU 8 = 64</td>
+</tr>
+<tr>
+<td>입력 해상도</td>
+<td>512×{384, 336, 288, 256, 160} (표 6)</td>
+<td><code>resolution=[(512, 384), ..., (512, 160)]</code></td>
+</tr>
+<tr>
+<td>초기화</td>
+<td>DUSt3R 체크포인트</td>
+<td><code>--pretrained DUSt3R_ViTLarge_BaseDecoder_512_dpt.pth</code></td>
+</tr>
+<tr>
+<td>코스-투-파인</td>
+<td>변 512, 겹침 50%, 대응 90% 커버 (§3.4)</td>
+<td><code>select_pairs_of_crops(maxdim=512, overlap=.5)</code>, <code>greedy_selection(target=0.9)</code></td>
+</tr>
+<tr>
+<td>쌍 선정</td>
+<td>대응의 최근접은 점곱 최대 = L2 최소 (단위 노름)</td>
+<td><code>dist='dot'</code></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 ↔ 코드 차이</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>논문</th>
+<th>공개 코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>식 11: s_τ = exp[−τ D¹ᵀD²], τ = 0.07 (부록 D)</td>
+<td><code>sim = desc1 @ desc2ᵀ / T</code>(부호 +, T로 나눔), 기본 T = 0.07, 학습 명령은 T = 0.05</td>
+<td>식 11을 그대로 쓰면 로짓 범위 ±0.07이라 학습 불가(<code>03</code> §1.1). 표기 오류로 보이고 T 값도 명령과 다름</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 10: 양방향 InfoNCE (분모가 P¹, P²)</td>
+<td><code>InfoNCE.mode</code>가 <code>'all'</code>(기본), <code>'proper'</code>, <code>'dual'</code>. <code>'all'</code>은 분모가 유사도 행렬 전체 합. 학습 명령은 <code>'proper'</code>(식 10 형태)</td>
+<td>기본값으로 돌리면 식 10과 다른 손실. 학습 명령은 일치</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>총 손실 L_total = L_conf + β L_match, β = 1 (식 12, 부록 D). 매칭 신뢰도 언급 없음</td>
+<td><code>0.075 * ConfMatchingLoss(MatchingLoss(...), alpha=10.0, confmode='mean')</code>, 모델에 <code>two_confs=True</code>로 설명자 신뢰도 헤드 추가(<code>desc_conf_mode=('exp', 0, inf)</code>)</td>
+<td>β가 1이 아니라 0.075이고 매칭 손실이 학습된 신뢰도로 가중됨. 논문에 없는 구성 요소</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>쌍당 정답 대응 4096개 표집 (§4.1)</td>
+<td><code>n_corres=8192</code>, <code>blocksize=8192</code></td>
+<td>음성 수와 <code>03</code> §1.2의 이웃 음성 기대 개수가 2배</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>14개 데이터셋, 에폭당 650k 쌍을 균등 배분, 35 에폭, 웜업 7 (§4.1, 표 6). Waymo 포함</td>
+<td>학습 명령은 15개 항목(DL3DV 두 변형 포함, Waymo 없음), 에폭당 698,820 쌍, 50 에폭, 웜업 8, 최소 학습률 1e-6. 비중이 불균등: Niantic Map-free 20.9%, Virtual KITTI 0.16%</td>
+<td>14개 균등이면 각 7.14%. 공개 체크포인트는 논문 학습과 같은 조건이 아닐 수 있음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>인코더 학습 여부 언급 없음</td>
+<td><code>AsymmetricMASt3R.forward</code>가 <code>encode_symmetrized</code>를 <code>with torch.no_grad()</code>로 호출하고 메서드에도 <code>@torch.no_grad()</code>가 붙음</td>
+<td>코드 경로상 인코더 출력에 기울기가 흐르지 않음. 옵티마이저 파라미터 그룹은 <code>dust3r</code> 서브모듈 쪽이라 확인하지 못했음. 논문은 &quot;DUSt3R로 초기화&quot;만 서술</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>헤드: &quot;GELU로 이은 2층 MLP&quot; (§3.2)</td>
+<td><code>Mlp(1792 → 7168 → (24+1)·16²)</code>를 패치 토큰마다 적용한 뒤 <code>pixel_shuffle(16)</code>로 화소 특징 생성</td>
+<td>헤드당 약 56.9 M 파라미터(두 헤드 113.8 M, <code>two_confs</code>이면 117.5 M). 논문에 규모 없음. 같은 패치의 256 화소 특징이 한 토큰에서 한 번에 나옴</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>빠른 매칭: 이미지 1에서 k개 시작점, 순환 검사로 수렴(식 15), 특징은 FAISS (§3.3, §4.1)</td>
+<td><code>fast_reciprocal_NNs</code>: 격자 S = 8(512×384에서 k = 3072), 최대 10회, 수렴 판정은 &quot;이전 반복과 같은 포인터&quot;. SfM 경로의 <code>extract_correspondences_nonsym</code>은 두 방향(1→2, 2→1)을 각각 돌려 합집합이고 README 기본 예시는 한 방향 1회. 특징 NN은 GPU 블록 점곱(<code>block_size=2**13</code>), 3D 점은 KD 트리. FAISS는 검색 모델에만 사용</td>
+<td>SfM 경로는 출력이 최대 약 2k(논문의</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>Aachen, InLoc 평가의 매칭 방식 미서술</td>
+<td><code>visloc.py</code> 기본 <code>--pixel_tol 5</code>: 지도 이미지의 모든 유효 화소를 시작점으로 1회 최근접 왕복 후 5 화소 허용 오차로 수렴 판정(<code>max_iter=1</code>). 코스-투-파인은 <code>--coarse_to_fine</code> 옵션</td>
+<td>시각 위치 추정은 식 15의 반복 순환 알고리즘이 아니라 허용 오차 변형으로 돌림. 표 4가 어느 쪽인지 논문에 없음</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>Map-free, DTU, CO3D, RealEstate10K 평가 (§4.2–4.5)</td>
+<td>이 코드에는 VCRE·AUC, Chamfer, RRA·RTA·mAA 계산이 없음. <code>visloc.py</code>는 7-Scenes, Cambridge Landmarks, Aachen, InLoc을 다루고 평가 모듈은 <code>dust3r_visloc</code>(받지 않은 서브모듈)</td>
+<td>표 1–3, 5의 대부분은 공개 코드로 독립 재현할 수 없음. 논문 표 4에 없는 7-Scenes, Cambridge는 코드만 지원</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 라이선스</h2>
+<ul>
+<li><strong>논문(arXiv abs, 2026-12-28):</strong> 비독점 배포 라이선스(<code>arxiv.org/licenses/nonexclusive-distrib/1.0</code>), CC BY 계열 아님. 논문 그림과 원문 PDF는 공개본에 넣지 않습니다.</li>
+<li><strong>공식 코드:</strong> <code>LICENSE</code>가 CC BY-NC-SA 4.0(비상업), GitHub API의 라이선스 필드는 NOASSERTION.</li>
+<li><strong>체크포인트:</strong> <code>CHECKPOINTS_NOTICE</code>가 학습 데이터별 라이선스 조건을 나열하고 README는 &quot;Niantic Map-free 데이터셋 라이선스는 매우 제한적&quot;이라고 적습니다. 상업 사용은 코드, 가중치, 학습 데이터 세 층에서 막혀 있을 가능성이 큽니다(<code>dust3r/</code> 분석과 같은 결론, LICENSE와 NOTICE 전문은 읽지 않고 헤더와 README 문장만 확인).</li>
+<li><strong>공개본:</strong> 논문 그림 없음. 우리가 그린 그래프 3장과 표만 게시합니다.</li>
+</ul>
+<h2>4. GitHub 자료 (<code>gh api</code>, 2026-12-28)</h2>
+<p><code>naver/mast3r</code> 별 3,203, 포크 294, 열린 이슈 108, 생성 2024-06-14, 마지막 push 2025-06-30. README의 BibTeX는 <code>@misc</code>로 <code>booktitle = {ECCV}</code>만 적습니다(게재본 서지는 §5의 Crossref).</p>
+<h2>5. 학회 확인</h2>
+<ul>
+<li><strong>ECCV 2024 구두 발표.</strong> 공식 프로그램 JSON <code>eccv.ecva.net/static/virtual/data/eccv-2024-orals-posters.json</code>(2026-12-28, HTTP 200, 2,587건)에서 같은 제목 두 건을 확인했습니다: id 524 <code>Oral</code>(세션 &quot;Oral 2C: Multi-View And Visual Odometry&quot;, 2024-10-01), id 523 <code>Poster</code>(Poster Session 2). 구두와 포스터를 모두 한 논문이 가집니다.</li>
+<li><strong>서지:</strong> Crossref(<code>api.crossref.org</code>, 2026-12-28) DOI 10.1007/978-3-031-73220-1_5, Springer LNCS &quot;Computer Vision – ECCV 2024&quot;, 71–91쪽, 2024-11-03 게재. LNCS 권 번호는 확인하지 않았습니다.</li>
+<li>reading_list의 &quot;ECCV 2024 ✓&quot;와 일치하고 발표 형식(구두)을 추가로 확인했습니다. arXiv v1과 게재본의 본문 차이는 비교하지 않았습니다.</li>
+</ul>
+<h2>6. 주장 검증 (C1–C12)</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>주장(근거 위치)</th>
+<th>판정</th>
+<th>우리 검증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>매칭 헤드 + InfoNCE가 DUSt3R식 3D 점 매칭보다 정확하다 (§4.2 표 1 II → IV)</td>
+<td>방향 지지</td>
+<td>같은 가중치에서 AUC +2.0점, 자세 중앙 오차 3.6° → 3.0°. 단일 실행, 65 장면(<code>03</code> §3.2)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>MASt3R가 DUSt3R보다 낫다 (표 1 I → II)</td>
+<td>지지하나 혼입</td>
+<td>+2.8점. 학습 데이터와 시간이 다름(논문 인정)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>3D에 접지된 학습이 매칭을 개선한다 (표 1 III 대 IV)</td>
+<td>부분적</td>
+<td>자세에는 맞고(10.8° 대 3.0°), VCRE 재투영 오차와 정밀도는 III가 같거나 낫다</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>빠른 매칭이 64배 빠르고 정확도도 오른다 (§3.3, 그림 3)</td>
+<td>속도는 산술과 일치, 정확도는 육안</td>
+<td>N/k = 65.5, 보고 64배 = 이상치의 97.7%(같은 알고리즘 비교). 정확도 상승은 그림에서 육안 확인만</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Map-free에서 최고 공개 방법보다 절대 30점 (초록, §4.2 표 2)</td>
+<td>조건부</td>
+<td>29.9점은 자체 깊이 대 LoFTR+KBR. DUSt3R 대비 23.6점 중 20.7점이 깊이 출처. 같은 DPT 깊이로는 +2.9점(<code>03</code> §3.1)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>직접 회귀도 매칭과 같은 수준이다 (§4.2)</td>
+<td>표와 일치</td>
+<td>0.941 대 0.933, 자세 AUC 0.777 대 0.740. 매칭은 Map-free에서 필수가 아님</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>CO3Dv2·RealEstate에서 번역과 mAA 선두 (표 3 왼쪽)</td>
+<td>수치는 일치</td>
+<td>8.7, 15.2점 재계산 일치. 회전(RRA@15)은 DUSt3R-GA보다 1.6점 낮음. CO3D는 도메인 안, 비교는 쌍별 대 다시점</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>InLoc에서 최고 방법을 크게 앞선다 (§4.4 표 4)</td>
+<td>짝 검정 없이는 불확실</td>
+<td>DUC1 198, DUC2 131 질의. 순차이 5–10개. 불일치 질의가 10–20% 이하일 때만 유의</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Aachen에서 경쟁적이다 (§4.4)</td>
+<td>부분적</td>
+<td>낮 0.25 m에서 SP+SG보다 6.4점 낮음(824 질의에서 유의). 5 m에서 동률</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>DTU에서 정답 카메라 최고 방법과 경쟁한다 (§4.5 표 3 오른쪽)</td>
+<td>약함</td>
+<td>Overall 0.374는 7개 중 2개만 이김, GeoMVSNet 0.295에 0.079 뒤짐. 제로샷 비교 대상은 DUSt3R 하나</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>코스-투-파인이 중요하다 (부록 C 표 5)</td>
+<td>지지</td>
+<td>Aachen 밤 top1 +14.7점(191 질의에서 28개), DTU 오차 1.66배</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>빠른 매칭의 수렴·크기 정리 (부록 B: 보조정리 B.2, 명제 B.4)</td>
+<td>지지</td>
+<td>두 인스턴스에서 모든 시작점 수렴, 식 21 단조,</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 참고: 논문 내부 서술 불일치</h2>
+<ul>
+<li>초록은 DUSt3R를 &quot;현재 최고 성능자&quot;로 세우는데(§1), 표 2의 비교는 LoFTR+KBR을 &quot;두 번째로 좋은 공개 방법&quot;으로 삼습니다.</li>
+<li>Aachen 질의 수를 본문은 낮 824, 밤 98로 적고(§4.4), 표 4의 밤 백분율은 n = 191에서만 모두 격자에 맞습니다(<code>03</code> §4.3).</li>
+<li>그림 3 설명의 반복 번호(1…6)와 축(0–6), 본문의 &quot;5회 후&quot;, 부록의 &quot;6회 후&quot;가 서로 어긋납니다.</li>
+</ul>
+</section></body></html>
