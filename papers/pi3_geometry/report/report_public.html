@@ -1,0 +1,1464 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>π³ 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>π³: Permutation-Equivariant Visual Geometry Learning (arXiv:2507.13347) 분석 리포트</h1>
+<p class="meta">Wang, Zhou 외(Shanghai AI Laboratory 등) · ICLR 2026 포스터(iclr.cc/virtual/2026/poster/10010780, 2026-12-28 확인) · 분석 판 arXiv v3(2026-03-07), v1·v2와의 차이는 `01` §0 · 공식 코드 정적 대조(`main` a65e87e, `training` 97ae7a4, `evaluation` 97ce97b)와 표 재계산, 무작위 가중치 토이, 모델 추론 없음 · 분석일 2026-12-28 · 논문 라이선스 CC BY 4.0(그림 4 하나만 사용)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>순열 등변성은 구조의 귀결입니다.</strong> 코드에서 프레임 번호와 기준 토큰이 없음을 확인했고, 토이로 24개 순열 전부에서 오차 1.8e-15(float64)를 얻었습니다. 기준 토큰을 하나 넣으면 0.7–0.85로 깨집니다(<code>03</code> §1). 표 6의 π³ DTU 잔차 0.003은 구조로 설명되지 않고 스크립트는 공개되지 않았습니다(<code>03</code> §5).</li>
+<li><strong>기준이 없어도 게이지는 남습니다.</strong> 식 7은 임의의 가역 왼쪽 인수에 불변이고 출력이 SE(3)이라 실제 자유도는 Sim(3)입니다. 스케일은 점 정렬의 s*로 묶이고, 학습 코드의 GT 정규화는 첫 프레임에 묶여 있습니다(<code>03</code> §2, <code>04</code> D7).</li>
+<li><strong>표 1의 VGGT 행이 VGGT 논문과 다릅니다.</strong> Re10K AUC@30 77.62 대 85.3이고 격차는 +8.28에서 +0.60이 됩니다. 평가 코드의 집계(풀링 대 범주 평균)가 후보 원인입니다(<code>03</code> §4, <code>04</code> D14).</li>
+<li><strong>표 10이 표 2·3과 맞지 않습니다.</strong> 30칸 중 10칸이 허용 오차 밖이고 Fast3R 7-Scenes 희소 한 칸은 정의상 불가능합니다. π³ 순위는 바뀌지 않습니다(<code>03</code> §3.1).</li>
+<li><strong>이득의 출처가 섞여 있습니다.</strong> 줄기는 VGGT 앞 18쌍으로 초기화되고 처음부터 학습하면 VGGT보다 나쁩니다(표 8). 절제 이득은 ETH3D에 집중되고 시드는 한 번입니다(<code>03</code> §7).</li>
+<li><strong>통계.</strong> 점 지도 평가는 7-Scenes 18, NRGBD 9, DTU 22, ETH3D 13개 장면이고 희소 설정은 프레임 1–5장입니다. VGGT 대비 표 1 12승 3패, 표 2·3 29승 6패 1무이며 DTU Acc 같은 작은 격차는 표본 수로 구별되지 않을 수 있습니다(<code>03</code> §3.3, §6).</li>
+<li><strong>코드와 라이선스.</strong> 매개변수 958,696,732(체크포인트 958,696,738과 6개 차이). 가중치는 CC BY-NC 4.0이고 VGGT-1B에서 초기화했습니다(<code>04</code> D12).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>코드와 가중치는 공개되어 있고 학습·평가 코드도 있습니다. 이 맥에서는 모델 추론, 가중치·데이터 다운로드, 설치, API 호출을 하지 않았고 계산은 모두 수 초였습니다(최대 RSS 216 MB).</li>
+<li><strong>재현되지 않은 부분:</strong> 표 1–11의 모든 모델 수치, 표 6(순서별 표준편차)과 표 7·8의 스크립트·설정(공개되어 있지 않음), 학습 15개 데이터셋 중 12개와 내부 동적 데이터.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: π³ (arXiv:2507.13347)</h1>
+<p><em>π³: Permutation-Equivariant Visual Geometry Learning</em> (Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang, Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chunhua Shen, Tong He; Shanghai AI Laboratory, Shanghai Jiao Tong University, Zhejiang University 외). 분석 판은 arXiv v3(2026-03-07)입니다. 쪽 번호와 표·식 번호는 모두 v3 기준입니다.</p>
+<h2>0. 판본과 학회</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>학회</td>
+<td><strong>ICLR 2026 포스터</strong></td>
+<td><code>iclr.cc/virtual/2026/poster/10010780</code>, 공식 목록 JSON의 <code>Accept (Poster)</code>, OpenReview <code>forum?id=DTQIjngDta</code>(2026-12-28 확인)</td>
+</tr>
+<tr>
+<td>v1</td>
+<td>2025-07-17, 제목 &quot;π³: <strong>Scalable</strong> Permutation-Equivariant Visual Geometry Learning&quot;</td>
+<td>arXiv abs v1, PDF 첫 쪽</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2025-09-09, 제목에서 &quot;Scalable&quot; 삭제</td>
+<td>arXiv abs v2</td>
+</tr>
+<tr>
+<td>v3</td>
+<td>2026-03-07, ICLR 2026 게재 형식(분석 판)</td>
+<td>PDF 첫 쪽</td>
+</tr>
+</tbody>
+</table>
+<p>v1의 PDF를 받아 v2·v3와 대조한 결과는 다음과 같습니다.</p>
+<ul>
+<li>v1에는 모델 크기 확장 절(4.7절, Small 196.49M, Base 390.13M, Large 892.37M, 그림 2·9)이 있었고 v2·v3에는 없습니다. 제목의 &quot;Scalable&quot;도 같이 사라졌습니다.</li>
+<li>v1의 절제는 7-Scenes·NRGBD 평균 지표 하나(기준 0.1498 → 스케일 불변 점 지도 0.1145 → 전체 0.0625, 모든 모델을 인코더만 DINOv2로 초기화하고 처음부터 학습)였습니다. v3 표 7은 ETH3D, 7-Scenes, NRGBD 세 데이터셋의 Acc, Comp, NC로 바뀌었고 모든 변형을 VGGT 가중치로 초기화합니다(부록 A.6).</li>
+<li>v1의 학습 설정은 단계마다 100 에폭, 에폭당 1,000 반복, Adam, 학습률 1e-4였고 v2부터 80 에폭, 에폭당 800 반복, OneCycleLR 5e-5로 적혀 있습니다(부록 A.2).</li>
+<li>v1과 v2에는 비디오 깊이 표에 &quot;scale &amp; shift&quot; 정렬 행이 하나 더 있었고(예: Sintel Abs Rel 0.210), v3에는 scale 정렬만 있습니다(표 4).</li>
+<li>v3에서 부록 A.4(VGGT와 처음부터 학습 비교, 표 8)가 보입니다. v2에도 같은 표가 있습니다(v2 표 9).</li>
+<li>표 1, 3, 6(순서별 표준편차)과 표 4의 π³ 행은 세 판에서 같고, 7-Scenes 희소 점 지도 행은 v1에서 v2로 갈 때 조금 바뀌었습니다(π³ Acc 평균 0.048에서 0.047, VGGT 0.046에서 0.044).</li>
+</ul>
+<p>v2와 v3의 차이는 표 번호 재배열과 게재 형식 정리 외에 확인하지 못했습니다(텍스트 전체 diff는 쪽 나눔 때문에 의미가 없어서 핵심 문장과 표를 grep으로 대조했습니다).</p>
+<h2>1. 문제와 주장</h2>
+<p>DUSt3R 이후의 피드포워드 기하 모델(Fast3R, FLARE, CUT3R, VGGT)은 입력 영상 중 하나를 기준 시점으로 정하고, 그 카메라 좌표계를 전역 좌표계로 씁니다(서론, 2.2절). 저자들은 이 선택이 불필요한 귀납 편향이라서, 기준이 나쁘면 품질이 급락하고 성능 상한도 낮춘다고 주장합니다(그림 2, 서론 2쪽). π³는 기준 시점 없이 모든 뷰에서 <strong>아핀 불변 카메라 자세</strong>와 <strong>스케일 불변 국소 점 지도</strong>를 내는 <strong>순열 등변</strong> 네트워크입니다(초록, 3절).</p>
+<p>기여는 세 가지로 서술됩니다(서론 끝). 첫째, 고정 기준 시점 의존을 체계적으로 짚었다는 것. 둘째, 순열 등변 구조 π³. 셋째, 자세·깊이·점 지도 전반의 최고 성능입니다.</p>
+<h2>2. 방법</h2>
+<table>
+<thead>
+<tr>
+<th>부분</th>
+<th>내용</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>입력·출력</td>
+<td>N장 영상 S = (I₁..I_N)에서 (T_i ∈ SE(3), X_i ∈ R^{H×W×3} 국소 점 지도, C_i 신뢰도)</td>
+<td>식 1</td>
+</tr>
+<tr>
+<td>순열 등변</td>
+<td>φ(P_π(S)) = P_π(φ(S))</td>
+<td>식 2, 3</td>
+</tr>
+<tr>
+<td>실현</td>
+<td>프레임 번호 위치 임베딩과 기준 토큰(VGGT의 카메라 토큰)을 모두 제거. DINOv2 인코더 → 프레임 어텐션과 전역 어텐션 교대 → 디코더</td>
+<td>3.1절, 그림 3</td>
+</tr>
+<tr>
+<td>스케일 불변 점</td>
+<td>장면 전체에서 하나의 스케일 s*를 깊이 가중 L1로 풂(ROE 솔버)</td>
+<td>식 4, 5</td>
+</tr>
+<tr>
+<td>법선 손실</td>
+<td>인접 화소 외적으로 법선, 각도 손실</td>
+<td>식 6</td>
+</tr>
+<tr>
+<td>신뢰도</td>
+<td>재구성 오차가 임계 ε 이하면 1인 이진 라벨에 BCE</td>
+<td>3.2절</td>
+</tr>
+<tr>
+<td>아핀 불변 자세</td>
+<td>상대 자세 T̂_{i←j} = T̂_i⁻¹ T̂_j만 감독, 평행이동에는 같은 s*를 곱함</td>
+<td>식 7, 10</td>
+</tr>
+<tr>
+<td>자세 손실</td>
+<td>L_cam = (1/(N(N−1))) Σ_{i≠j} (L_rot + λ_trans L_trans), L_rot는 측지 각, L_trans는 Huber</td>
+<td>식 8, 9, 10</td>
+</tr>
+<tr>
+<td>전체 손실</td>
+<td>L = L_points + λ_normal L_normal + λ_conf L_conf + λ_cam L_cam</td>
+<td>식 11</td>
+</tr>
+<tr>
+<td>구조 세부</td>
+<td>인코더 DINOv2, 교대 어텐션 36층(VGGT 48층), 자세·점·신뢰도 디코더는 5층 변환기 세 개(가중치 별도), 자세 헤드는 Reloc3r 계열(MLP, 평균 풀링, MLP, 9D 회전을 SVD로 직교화)</td>
+<td>부록 A.1</td>
+</tr>
+<tr>
+<td>학습</td>
+<td>15개 데이터셋 혼합. 2단계(224×224, 그다음 무작위 해상도 10만–25.5만 화소), 단계당 80 에폭 × 800 반복, 한 GPU당 64장(1단계), 48장(2단계), 16·64 A100. <strong>VGGT 가중치로 초기화하고 인코더는 동결.</strong> 신뢰도 헤드는 나머지를 얼리고 따로 학습</td>
+<td>3.4절, 부록 A.2</td>
+</tr>
+<tr>
+<td>손실 가중치</td>
+<td>λ_normal = 1.0, λ_conf = 0.05, λ_cam = 0.1, λ_trans = 100.0, 정렬 해상도 4096, 학습률 5e-5와 OneCycleLR, 기울기 클리핑 1.0(옵티마이저 이름은 논문에 없고 공개 학습 코드는 AdamW)</td>
+<td>부록 A.2</td>
+</tr>
+</tbody>
+</table>
+<p>핵심 서술 두 가지를 짚어 둡니다.</p>
+<ol>
+<li>식 7의 상대 자세는 세계 좌표계 변환에 불변이라서, 네트워크가 내는 T̂_i는 &quot;임의의 유사 변환까지만&quot; 정해집니다(3.3절). 그래서 평가에는 Sim(3) 정렬이 들어갑니다(부록 A.5).</li>
+<li>3.3절 끝과 부록 A.3은 π³의 예측 자세 분포가 VGGT보다 저차원 구조를 가진다고 주장합니다(그림 4, 6). 이 분석의 수치는 <code>03</code> 8절에서 점검합니다.</li>
+</ol>
+<h2>3. 실험과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>과제·데이터</th>
+<th>비교 대상</th>
+<th>주요 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>카메라 자세: RealEstate10K, CO3Dv2(각도 지표), Sintel, TUM-dynamics, ScanNet(거리 지표)</td>
+<td>Fast3R, CUT3R, FLARE, VGGT</td>
+<td>Sintel ATE 0.074(VGGT 0.167), Re10K AUC@30 85.90(77.62)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>점 지도: 7-Scenes, NRGBD, 희소·조밀</td>
+<td>위와 같음</td>
+<td>NRGBD 희소 Acc 평균 0.026(VGGT 0.051)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>점 지도: DTU, ETH3D</td>
+<td>위와 같음</td>
+<td>ETH3D Acc 평균 0.194(0.280)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>비디오 깊이: Sintel, Bonn, KITTI(시퀀스 스케일 정렬), 매개변수, FPS</td>
+<td>DUSt3R ~ VGGT 9개</td>
+<td>Sintel Abs Rel 0.233(0.299), 959M 매개변수, 57.4 FPS(VGGT 43.2)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>단안 깊이: Sintel, Bonn, KITTI, NYU-v2</td>
+<td>VGGT, MoGe v1·v2 외</td>
+<td>VGGT 모두 이김, MoGe와는 &quot;경쟁적&quot;</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>순서별 표준편차</strong>: DTU, ETH3D에서 N개 뷰를 번갈아 첫 뷰로 두고 지표의 표준편차</td>
+<td>Fast3R, FLARE, VGGT</td>
+<td>DTU Acc 0.003 대 VGGT 0.033, ETH3D 0.000</td>
+</tr>
+<tr>
+<td>7</td>
+<td>절제(ETH3D, 7-Scenes, NRGBD): 모델 1(기준 토큰), 모델 2(+스케일 불변 점), 전체(+아핀 불변 자세)</td>
+<td>자기 변형</td>
+<td>ETH3D Acc 평균 0.229 → 0.197 → 0.131</td>
+</tr>
+<tr>
+<td>8</td>
+<td>처음부터 학습 비교(부록 A.4, 224×224, 80 에폭): π³, VGGT, π³ + 전역 점 대리 과제</td>
+<td>VGGT</td>
+<td>π³ 단독은 VGGT보다 나쁘고 대리 과제를 더하면 ETH3D·NRGBD에서 좋아짐</td>
+</tr>
+<tr>
+<td>9, 10, 11</td>
+<td>엄격한 각도 임계값(Re10K), Chamfer 거리, Depth Anything V2와의 단안 비교(부록 A.7)</td>
+<td></td>
+<td>Re10K AUC@5 58.63(VGGT 35.46)</td>
+</tr>
+</tbody>
+</table>
+<p>도식과 그림은 그림 1(장면 재구성), 그림 2(기준 프레임 변경 성능 비교), 그림 3(구조 비교), 그림 4·6(자세 분포), 그림 5·7(정성 비교)입니다.</p>
+<h2>4. 주장 목록과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>고정 기준 시점은 해로운 귀납 편향이다(기준이 나쁘면 성능 급락)</td>
+<td>서론, 그림 2</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>π³는 구조적으로 순열 등변이고 입력 순서에 강건하다</td>
+<td>식 2, 3, 표 6</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>자세·점 지도·깊이 전반에서 최고 또는 동등한 성능</td>
+<td>표 1–5, 9–11</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>더 작고(959M 대 1.26B) 더 빠르다(57.4 대 43.2 FPS)</td>
+<td>표 4</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>두 요소(스케일 불변 점, 아핀 불변 자세)가 모두 기여한다</td>
+<td>표 7</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>예측 자세가 저차원 다양체를 이룬다</td>
+<td>그림 4, 6, 부록 A.3</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>처음부터 학습해도 VGGT보다 낫다(전역 점 대리 과제를 쓰면)</td>
+<td>표 8</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 논문이 적은 한계</h2>
+<p>부록 A.8은 투명 물체, 확산 모델 기반 방법보다 거친 세부, MLP와 pixel shuffle 업샘플링의 격자 무늬 가짜 구조를 한계로 꼽습니다. 처음부터 학습하는 경우의 불안정(부록 A.4의 &quot;cold start&quot;, N×N 상대 제약 결합)도 본문 밖 부록에서 인정합니다.</p>
+</section>
+<section class="chapter"><h1>02. 선행 연구와 계보: π³</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>단계</th>
+<th>연구</th>
+<th>기준 시점의 쓰임</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>고전</td>
+<td>SfM, MVS(COLMAP 계열)</td>
+<td>한 영상의 카메라를 전역 좌표계로 삼고 번들 조정으로 정제</td>
+<td>논문 서론, 2.1절</td>
+</tr>
+<tr>
+<td>쌍 회귀</td>
+<td>DUSt3R(arXiv:2312.14132)</td>
+<td>쌍의 첫 영상 좌표계로 점 지도 회귀, 여러 장은 전역 정렬</td>
+<td>논문 2.2절</td>
+</tr>
+<tr>
+<td>다중 영상 단일 forward</td>
+<td>Fast3R, FLARE, CUT3R</td>
+<td>첫 영상 또는 지정 영상의 좌표계(Type A·B)</td>
+<td>논문 그림 3, 2.2절</td>
+</tr>
+<tr>
+<td>다중 과제</td>
+<td>VGGT(arXiv:2503.11651)</td>
+<td>첫 프레임에 카메라 토큰과 프레임 번호 임베딩을 두어 기준 표시</td>
+<td>논문 3.1절</td>
+</tr>
+<tr>
+<td><strong>순열 등변</strong></td>
+<td><strong>π³(이 논문)</strong></td>
+<td><strong>기준 없음.</strong> 상대 자세만 감독</td>
+<td>3.1, 3.3절</td>
+</tr>
+<tr>
+<td>후속</td>
+<td>Pi3X(2025-12-28 공개), Pi4(저장소 README 안내), Depth Anything 3, MapAnything, RelationVGGT</td>
+<td>π³ 구조 위에 조건 입력·메트릭 스케일·다운스트림</td>
+<td>공식 README, 이 저장소의 <code>../depth_anything_3/</code>, <code>../relation_vggt/</code></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>가져온 곳</th>
+<th>논문의 서술</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>교대 어텐션(프레임·전역)</td>
+<td>VGGT</td>
+<td>&quot;similar to (Wang et al., 2025a)&quot;</td>
+</tr>
+<tr>
+<td>인코더 DINOv2 ViT-L</td>
+<td>DINOv2(+레지스터)</td>
+<td>부록 A.1, VGGT의 인코더와 같음</td>
+</tr>
+<tr>
+<td>초기화</td>
+<td><strong>VGGT 사전학습 가중치</strong>(인코더, 교대 어텐션)</td>
+<td>부록 A.2 한 문장. 인코더는 동결</td>
+</tr>
+<tr>
+<td>점 지도 정렬 ROE 솔버, 법선 손실</td>
+<td>MoGe</td>
+<td>식 4, 식 6, &quot;following Wang et al. (2025c)&quot;</td>
+</tr>
+<tr>
+<td>자세 헤드와 손실</td>
+<td>Reloc3r</td>
+<td>부록 A.1, 3.3절(&quot;Following Dong et al. (2025)&quot;)</td>
+</tr>
+<tr>
+<td>9D 회전 + SVD 직교화</td>
+<td>Levinson et al. 2020</td>
+<td>부록 A.1</td>
+</tr>
+<tr>
+<td>2단계 해상도 학습</td>
+<td>DUSt3R, MoGe</td>
+<td>부록 A.2</td>
+</tr>
+<tr>
+<td>평가 프로토콜</td>
+<td>VGGT(각도 지표), CUT3R(거리·점 지도·깊이), Spann3R 데이터 준비</td>
+<td>4.1–4.3절</td>
+</tr>
+</tbody>
+</table>
+<p>따라서 π³의 새로움은 <strong>교대 어텐션 줄기에서 기준 시점 표시를 없애고, 감독을 상대 자세 손실로 바꾼 것</strong> 두 가지입니다. 줄기의 가중치까지 VGGT에서 가져왔으므로, 성능 차이의 원인을 구조 변경 하나로 돌리기 어렵습니다(<code>03</code> 7절).</p>
+<h2>3. 가까운 대안과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>기준 시점 처리</th>
+<th>π³와의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VGGT</td>
+<td>첫 프레임에 카메라 토큰, 첫 카메라 좌표계로 정규화</td>
+<td>입력 순서 의존(표 6). 코드 대조는 <code>../vggt/analysis/04_code_verification.md</code> 참고</td>
+</tr>
+<tr>
+<td>CUT3R, Fast3R, FLARE</td>
+<td>첫 프레임 또는 지정 프레임 좌표계</td>
+<td>같은 계열, 순서 민감(표 6의 Fast3R, FLARE)</td>
+</tr>
+<tr>
+<td>DUSt3R</td>
+<td>쌍 + 전역 정렬</td>
+<td>정렬 단계 필요(<code>../dust3r/</code>)</td>
+</tr>
+<tr>
+<td>Depth Anything 3</td>
+<td>깊이 + 광선, 자세 입력은 선택. 논문이 π³를 &quot;직교&quot;로 서술</td>
+<td>순열 등변 설계는 아님(<code>../depth_anything_3/</code>)</td>
+</tr>
+<tr>
+<td>RelationVGGT</td>
+<td>Pi3X 줄기를 동결해 특징만 사용</td>
+<td>다운스트림 응용(<code>../relation_vggt/</code>)</td>
+</tr>
+<tr>
+<td>OVGGT</td>
+<td>VGGT 계열 스트리밍(KV 캐시 예산)</td>
+<td>정적 N장이 아니라 스트림(<code>../ovggt/</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>연결</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>../vggt/</code></td>
+<td>비교 기준 모델. 표 1의 VGGT 행이 VGGT 논문 자기 보고와 다릅니다(<code>03</code> 4절). 매개변수 닫힌 식, 계산량 구조는 같은 방법(<code>../vggt/analysis/arch_cost.py</code>)을 따랐습니다.</td>
+</tr>
+<tr>
+<td><code>../dust3r/</code></td>
+<td>기준 시점·전역 정렬 계보의 시작. 손실의 정규화 불변성(출력 스케일이 학습되지 않음)과 π³의 s* 구조를 비교할 수 있습니다.</td>
+</tr>
+<tr>
+<td><code>../depth_anything_3/</code></td>
+<td>π³를 비교 기준으로 쓰는 후속 평가: 기하 +21.5%(대 Pi3)는 일치, 표 3 7Scenes w/ pose에서 Pi3 57.5가 Giant 56.5보다 높음. 이 저장소에서 π³의 외부 재평가 자료로 쓸 수 있습니다.</td>
+</tr>
+<tr>
+<td><code>../relation_vggt/</code></td>
+<td>Pi3X 줄기를 동결 백본으로 사용합니다. 그 분석의 코드 대조(D1)가 &quot;Pi3 인코더 토큰&quot;을 DINOv2-L과 36블록 디코더 전체로 읽은 것과 이 폴더 <code>04</code> D1의 구조 확인이 같은 줄기를 가리킵니다.</td>
+</tr>
+<tr>
+<td><code>../geometry_matter/</code></td>
+<td>동적 영상에서 π³를 기하 인코더로 쓴 VLM 결합 실험. 기하 모델 자체의 비교는 아닙니다.</td>
+</tr>
+<tr>
+<td><code>../ovggt/</code></td>
+<td>VGGT 계열의 장편 영상 처리. π³는 N이 커지면 전역 어텐션이 지배한다는 점(<code>03</code> 9절)에서 같은 문제를 공유합니다.</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>위치</th>
+<th>라이선스</th>
+<th>규모</th>
+<th>확인일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2507.13347 v3</td>
+<td><strong>CC BY 4.0</strong>(arXiv abs)</td>
+<td>17쪽</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/yyfz/Pi3, 기본 브랜치 <code>main</code>, 커밋 <code>a65e87e</code>(2026-11-18)</td>
+<td>코드 BSD-3-Clause(README 표와 GitHub API 일치)</td>
+<td>별 2,322, 포크 177, 저장소 크기 43.9 MB(얕은 clone 84 MB, 예제 영상 포함)</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>학습 코드</td>
+<td><code>training</code> 브랜치(<code>97ae7a4</code>, 2026-07-03)</td>
+<td>같음</td>
+<td>예제 데이터 로더 3개만 포함(CO3Dv2, ScanNet, TartanAir)</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>평가 코드</td>
+<td><code>evaluation</code> 브랜치(<code>97ce97b</code>, 2025-08-25)</td>
+<td>같음</td>
+<td>seq-id-map, 시퀀스 목록 포함</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>가중치 <code>yyfz233/Pi3</code></td>
+<td>Hugging Face</td>
+<td><strong>README: CC BY-NC 4.0(비상업)</strong>, HF 모델 카드 태그는 <code>bsd-2-clause</code></td>
+<td><code>model.safetensors</code> 3,834,909,248 바이트, 매개변수 958,696,738(F32)</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>가중치 <code>yyfz233/Pi3X</code></td>
+<td>Hugging Face</td>
+<td>README: CC BY-NC 4.0</td>
+<td>같은 계열</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>데이터(15종)</td>
+<td>GTA-SfM, CO3D, WildRGB-D, Habitat, ARKitScenes, TartanAir, ScanNet, ScanNet++, BlendedMVG, MatrixCity, MegaDepth, Hypersim, Taskonomy, Mid-Air, 내부 동적 장면</td>
+<td>각 데이터셋</td>
+<td><strong>내부 동적 장면 데이터는 비공개</strong></td>
+<td>논문 3.4절</td>
+</tr>
+</tbody>
+</table>
+<p>가중치 라이선스가 CC BY-NC인 점은 VGGT-1B(CC BY-NC 4.0)에서 초기화한 가중치라는 사실과 같이 읽어야 합니다. 상업 사용은 이 모델을 그대로 쓸 수 없고, 코드(BSD-3)만 쓰는 선택지가 남습니다.</p>
+</section>
+<section class="chapter"><h1>03. 검산과 통계 점검: π³</h1>
+<p>이 문서의 계산은 <code>analysis/pi3_checks.py</code>(표 재계산, 표본 수 민감도, 매개변수·MAC), <code>analysis/equivariance_toy.py</code>(무작위 가중치 torch 토이, CPU), <code>analysis/plot_figs.py</code>(그래프)로 다시 돌릴 수 있고, 결과는 <code>analysis/*_results.json</code>에 있습니다. 모델 추론, 가중치·데이터 다운로드, 공식 코드 실행은 하지 않았습니다(최대 RSS 216 MB, 실행마다 수 초).</p>
+<h2>1. 순열 등변성(식 2)의 구조적 확인과 토이 검산</h2>
+<h3>1.1 왜 성립하는가 (논문에는 증명이 없습니다)</h3>
+<p>논문은 &quot;순서에 의존하는 모든 구성 요소를 뺐다&quot;(3.1절)고만 씁니다. 공식 코드(<code>pi3/models/pi3.py</code>)를 정적으로 읽으면 다음 네 가지가 성립해서 식 2가 따라옵니다.</p>
+<ol>
+<li>인코더는 뷰마다 같은 가중치로 따로 적용됩니다(<code>reshape(B*N, ...)</code>). 이는 뷰 방향 등변입니다.</li>
+<li>교대 어텐션의 짝수 층(<code>i % 2 == 0</code>)은 뷰마다 따로 어텐션하고(프레임 어텐션), 홀수 층은 N·hw 토큰 전체에 한 번에 어텐션합니다(전역). 어텐션은 키·값 순열에 불변이고 질의 순열에 등변이므로, 토큰이 어느 뷰에서 왔는지가 위치 정보로 새지 않는 한 두 연산 모두 뷰 순열에 등변입니다.</li>
+<li>위치 정보는 이미지 안의 2D RoPE뿐이고(<code>PositionGetter</code>, 뷰 번호 인수 없음), 레지스터 토큰 5개는 모든 뷰에 같은 값과 위치 0으로 들어갑니다(<code>pos_special = zeros</code>). 프레임 번호 임베딩과 카메라 토큰은 없습니다.</li>
+<li>디코더와 헤드는 뷰마다 독립입니다(<code>point_decoder</code>, <code>camera_decoder</code>, 평균 풀링은 뷰 안에서만).</li>
+</ol>
+<p>따라서 등변성은 구조에서 나오는 성질이고 학습으로 얻는 성질이 아닙니다. 논문의 &quot;empirically validated&quot;(3.1절)는 이 점에서 약한 표현입니다. 표 6은 구조적 성질의 수치 확인이지 새로운 증거가 아닙니다.</p>
+<h3>1.2 토이: 24개 순열 전부 (<code>equivariance_toy.py</code> E1)</h3>
+<p>골격만 줄인 무작위 가중치 모델(뷰별 패치 임베딩, 프레임·전역 어텐션 4층 교대, 뷰별 디코더 한 층, 국소 점 지도 xy·z와 SVD 직교화 자세)과, 같은 구조에서 VGGT처럼 첫 뷰에만 기준 토큰과 기준 임베딩을 더한 변형을 비교했습니다(N = 4, 모든 24개 순열, 같은 가중치).</p>
+<table>
+<thead>
+<tr>
+<th>구조</th>
+<th>float64 상대 오차</th>
+<th>float32</th>
+<th>bfloat16(CPU)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>순열 등변(기준 표시 없음)</td>
+<td>1.8e-15(자세), 1.2e-15(점)</td>
+<td>6.5e-7</td>
+<td>1.1e-16(자세), 0(점)</td>
+</tr>
+<tr>
+<td>기준 시점 방식</td>
+<td>0.70(자세), 0.84(점)</td>
+<td>0.70</td>
+<td>0.70</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>기준 표시를 하나만 넣어도 오차가 0.7–0.85로 커집니다. 등변성은 &quot;기준 표시 없음&quot;이라는 한 줄 조건이 전부이고, 있으면 깨집니다.</li>
+<li>CPU bfloat16에서는 순열이 출력을 바꾸지 못했습니다(행렬 곱이 float32로 누적되고 반올림에서 가려지는 것으로 보이며, 원인은 확인하지 않았습니다). 따라서 이 토이는 <strong>논문 표 6의 π³ DTU 잔차 0.003(평균 대비 0.25%)이 어디서 오는지 설명하지 못합니다.</strong> GPU의 bf16 flash attention 비결정성, ICP 초기화와 부분 표집, 평가 파이프라인 중 무엇인지는 이 맥에서 가릴 수 없습니다.</li>
+</ul>
+<p><img src="figures/own_equivariance_toy.png" alt="own_equivariance_toy.png" /></p>
+<p><em>그래프: 우리가 그림. 무작위 가중치 토이에서 24개 순열 전부에 대한 등변 오차(로그 눈금).</em></p>
+<h3>1.3 같은 영상 두 장 (E3)</h3>
+<p>같은 영상을 두 번 넣으면 등변 구조는 출력이 같아야 합니다. 토이에서 자세 최대 차이 0.0, 점 지도 최대 차이 0.0이었고, 기준 방식은 자세 최대 차이 0.60이었습니다. 구조적 귀결이지 표 어디에서도 확인된 적이 없는 성질입니다.</p>
+<h3>1.4 표 6 방식의 토이 표준편차 (E2)</h3>
+<p>N개 뷰를 번갈아 첫 뷰로 두고 뷰 0·1 사이 상대 회전 각의 표준편차를 냈습니다. 등변 구조는 float64에서 1.4e-13도, 기준 방식은 16.96도(평균 23.9도)였습니다. 무작위 가중치라서 절대 크기는 의미가 없고, 0과 비영(非零)을 가르는 구조의 차이만 보면 됩니다.</p>
+<h2>2. 기준 없는 출력의 불변성: 게이지와 손실 (식 7–10)</h2>
+<h3>2.1 식 7의 불변성</h3>
+<p>식 7의 상대 자세 T̂_{i←j} = T̂_i⁻¹ T̂_j는 모든 자세에 같은 가역 행렬 G를 왼쪽에 곱해도 변하지 않습니다. (G T̂_i)⁻¹(G T̂_j) = T̂_i⁻¹ G⁻¹ G T̂_j입니다. 토이에서 임의 가역 행렬(비강체 포함)을 곱해도 최대 차이 4.4e-16이었습니다(E4).</p>
+<p>단, 네트워크 출력은 SVD로 직교화한 SE(3) 자세라서 <strong>실제 자유도는 강체 변환 6개와 스케일 1개, 곧 Sim(3)이고 일반 아핀이 아닙니다.</strong> 논문의 &quot;affine-invariant&quot;는 식 7의 대수적 성질을 가리키는 느슨한 이름이고, &quot;affine-invariant camera pose&quot;를 일반 아핀 변환(전단 포함)에 불변이라고 읽으면 틀립니다. 논문 3.3절 본문도 &quot;a rigid transformation and a single, unknown global scale factor&quot;로 풀어 씁니다.</p>
+<h3>2.2 스케일과 s*</h3>
+<p>회전은 전역 스케일에 불변이고 상대 평행이동만 s배가 됩니다. 식 10은 점 지도 정렬(식 4)로 구한 s*를 예측 평행이동에 곱해 비교합니다. 공식 <code>CameraLoss</code>와 같은 계산으로 토이를 돌린 결과입니다(E4, 6개 카메라).</p>
+<table>
+<thead>
+<tr>
+<th>경우</th>
+<th>손실</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>예측 = 정답</td>
+<td>0.00141</td>
+</tr>
+<tr>
+<td>예측 = G·정답(강체 게이지만 다름)</td>
+<td>0.00141 (같음)</td>
+</tr>
+<tr>
+<td>예측 = G·정답이고 평행이동이 1/s배(s = 3.7), s* = s 적용</td>
+<td>0.00141 (같음)</td>
+</tr>
+<tr>
+<td>위와 같은데 s* 없이(스케일 1)</td>
+<td>81.76</td>
+</tr>
+<tr>
+<td>평행이동에 표준편차 0.05 잡음</td>
+<td>2.39 (G를 곱해도 같음)</td>
+</tr>
+</tbody>
+</table>
+<p>0.00141은 acos 인수를 1−1e-6으로 자르는 수치 하한(acos(1−1e-6))입니다. 스케일은 점 지도 쪽에서 풀리므로 <em><em>점 지도와 자세의 스케일 일관성이 s</em> 하나에 묶입니다.</em>* 한쪽이 틀리면 다른 쪽 손실도 따라 틀어지는 결합이고, 이것이 부록 A.4가 말하는 &quot;N×N 상대 제약이 처음부터 학습에서 불안정&quot;의 한 원인일 수 있습니다(추측).</p>
+<h3>2.3 훈련 목표의 작은 순서 의존 (공식 학습 코드 <code>loss.py</code>)</h3>
+<p><code>Pi3Loss.prepare_gt</code>는 정답 점과 자세를 <strong>첫 프레임 좌표계</strong>로 옮긴 뒤, 그 좌표계에서의 평균 점 거리(<code>norm_factor</code>)로 정규화합니다. 예측은 자기 국소 점의 평균 거리로 정규화합니다(<code>normalize_pred</code>). 점 손실은 s*로 스케일을 다시 맞추므로 영향이 없지만, 자세 손실의 Huber(δ = 0.1)와 가중 100은 스케일에 의존합니다. 즉 <strong>어떤 뷰가 첫 번째였는지에 따라 평행이동 손실의 단위가 달라집니다.</strong> 합성 장면 하나(호 위 8개 카메라, 깊이 2–6)에서 <code>norm_factor</code>의 최대/최소는 기준선 반지름 0.5에서 1.017, 3에서 1.028, 10에서 1.270이었습니다(E5). 크기는 장면에 따라 다르고 실제 데이터 분포는 확인하지 않았습니다. 학습 데이터의 프레임 순서가 무작위라면 평균적으로는 상쇄되지만, 훈련 목표가 엄밀히 순열 불변은 아닙니다(<code>04</code> D8).</p>
+<h3>2.4 평가 프로토콜이 이미 게이지를 흡수합니다</h3>
+<p>표 1의 RRA, RTA, AUC는 쌍 단위 상대 지표이고 ATE는 Sim(3) 정렬 뒤에 계산하며(부록 A.5), 점 지도는 Umeyama와 ICP로 정렬합니다(4.2절). 그러므로 <strong>&quot;기준 시점이 없다&quot;는 사실 자체는 이 평가 지표를 바꾸지 않고</strong>, 이득이 있다면 네트워크 내부 표현의 품질이나 입력 순서에 대한 민감도에서 나와야 합니다. 후자는 표 6이 측정합니다(5절).</p>
+<h2>3. 표 재계산</h2>
+<h3>3.1 표 10의 Chamfer 거리가 표 2·3과 맞지 않는 칸 (V1)</h3>
+<p>부록 표 10은 CD = (Acc + Comp)/2라고 정의합니다. 장면별 CD를 평균한 값은 (평균 Acc + 평균 Comp)/2와 같아야 하므로, 표 2·3의 평균 열로 30칸(5개 방법 × 6개 설정)을 다시 계산했습니다. 반올림(세 자리 두 번)으로 설명되는 허용 오차 0.001을 넘는 칸이 <strong>10개</strong>입니다.</p>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>설정</th>
+<th>(Acc + Comp)/2</th>
+<th>표 10</th>
+<th>상대 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fast3R</td>
+<td>7-Scenes 희소</td>
+<td>0.1195</td>
+<td><strong>0.150</strong></td>
+<td>+25.5%</td>
+</tr>
+<tr>
+<td>π³</td>
+<td>DTU</td>
+<td>1.5235</td>
+<td>1.472</td>
+<td>−3.4%</td>
+</tr>
+<tr>
+<td>Fast3R</td>
+<td>ETH3D</td>
+<td>0.905</td>
+<td>0.875</td>
+<td>−3.3%</td>
+</tr>
+<tr>
+<td>CUT3R</td>
+<td>NRGBD 조밀</td>
+<td>0.067</td>
+<td>0.065</td>
+<td>−3.0%</td>
+</tr>
+<tr>
+<td>VGGT</td>
+<td>ETH3D</td>
+<td>0.2925</td>
+<td>0.287</td>
+<td>−1.9%</td>
+</tr>
+<tr>
+<td>π³</td>
+<td>ETH3D</td>
+<td>0.202</td>
+<td>0.199</td>
+<td>−1.5%</td>
+</tr>
+<tr>
+<td>CUT3R</td>
+<td>DTU</td>
+<td>4.071</td>
+<td>4.021</td>
+<td>−1.2%</td>
+</tr>
+<tr>
+<td>FLARE</td>
+<td>DTU</td>
+<td>2.8575</td>
+<td>2.834</td>
+<td>−0.8%</td>
+</tr>
+<tr>
+<td>CUT3R</td>
+<td>ETH3D</td>
+<td>0.682</td>
+<td>0.684</td>
+<td>+0.3%</td>
+</tr>
+<tr>
+<td>VGGT</td>
+<td>DTU</td>
+<td>1.617</td>
+<td>1.619</td>
+<td>+0.1%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Fast3R 7-Scenes 희소는 표 10의 CD 평균(0.150)이 두 성분 평균 중 큰 값(Comp 0.144)보다도 큽니다. 두 성분의 평균이 최댓값을 넘을 수 없으므로 <strong>정의로는 불가능한 값</strong>입니다.</li>
+<li>π³ DTU는 표 10의 순위 주장(CD-mean 1.472 대 VGGT 1.619)이 표 3의 값(1.5235 대 1.617)으로도 같은 방향이지만 격차가 8.9%에서 5.8%로 줄어듭니다.</li>
+<li>중앙값 열은 중앙값의 평균과 평균의 중앙값이 달라서 일치 검사를 하지 않았습니다(참고 값은 <code>pi3_checks_results.json</code>).</li>
+<li>원인(표 10을 다른 실행이나 다른 설정에서 얻은 것인지, 표 3의 오기인지)은 논문에 없습니다. π³의 순위를 뒤집는 칸은 없습니다.</li>
+</ul>
+<p><img src="figures/own_cd_check.png" alt="own_cd_check.png" /></p>
+<p><em>그래프: 우리가 그림. 표 10의 CD 평균을 (Acc 평균 + Comp 평균)/2와 비교한 상대 편차(허용 오차 0.001을 넘는 10칸).</em></p>
+<h3>3.2 표 1 대 표 9의 일관성 (V2)</h3>
+<p>단조성(임계값이 커지면 RRA, RTA, AUC도 커짐), AUC ≤ min(RRA, RTA), 표 9의 @15가 표 1의 @30보다 작음을 5개 방법 모두에서 확인했고 <strong>위반은 0개</strong>입니다. 표 1의 AUC@30은 모두 min(RRA, RTA)@30 이하입니다.</p>
+<h3>3.3 승패 집계: π³ 대 VGGT (V3)</h3>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>칸 수</th>
+<th>π³ 승</th>
+<th>패</th>
+<th>동률</th>
+<th>지는 칸</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 (자세)</td>
+<td>15</td>
+<td>12</td>
+<td>3</td>
+<td>0</td>
+<td>CO3Dv2 AUC(88.41 대 88.59), TUM ATE(0.014 대 0.012), TUM RPE-r(0.312 대 0.311)</td>
+</tr>
+<tr>
+<td>2, 3 (점 지도 Acc, Comp, NC의 평균·중앙값)</td>
+<td>36</td>
+<td>29</td>
+<td>6</td>
+<td>1</td>
+<td>7-Scenes 희소 5칸(Acc 평균 0.047 대 0.044, Comp 평균 0.075 대 0.056 외), NRGBD 조밀 NC 중앙값</td>
+</tr>
+<tr>
+<td>4 (비디오 깊이)</td>
+<td>6</td>
+<td>6</td>
+<td>0</td>
+<td>0</td>
+<td></td>
+</tr>
+<tr>
+<td>5 (단안 깊이)</td>
+<td>8</td>
+<td>8</td>
+<td>0</td>
+<td>0</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>표 5에서 MoGe v1과는 8칸 중 3승 4패 1무(Sintel Abs Rel 0.277 대 0.273, Sintel δ 0.614 대 0.695, KITTI Abs Rel 0.060 대 0.049, KITTI δ 0.971 대 0.979에서 짐)이고, 논문도 &quot;경쟁적(competitively)&quot;이라고만 씁니다. 따라서 π³의 우위는 &quot;VGGT 대비 거의 모든 칸, 7-Scenes 희소 점 지도와 TUM은 제외&quot;로 정리됩니다. <strong>7-Scenes 희소는 프레임 3–5장짜리 평가</strong>(공식 seq-id-map, kf200)라서 기준 시점 방식의 영향이 가장 큰 설정이 아닌데도 π³가 집니다.</p>
+<h2>4. 비교 조건: 표 1의 VGGT 행 (V2)</h2>
+<p>π³ 논문의 표 1은 VGGT를 RealEstate10K AUC@30 77.62, CO3Dv2 88.59로 적습니다. 이 저장소 <code>../vggt/</code>의 분석이 읽은 VGGT 논문 자기 보고는 85.3과 88.2입니다. π³의 85.90과 비교한 격차는 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>데이터</th>
+<th>VGGT (π³ 논문의 재측정)</th>
+<th>VGGT (VGGT 논문 자기 보고)</th>
+<th>π³</th>
+<th>격차(재측정 기준)</th>
+<th>격차(자기 보고 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RealEstate10K AUC@30</td>
+<td>77.62</td>
+<td>85.3</td>
+<td>85.90</td>
+<td><strong>+8.28</strong></td>
+<td><strong>+0.60</strong></td>
+</tr>
+<tr>
+<td>CO3Dv2 AUC@30</td>
+<td>88.59</td>
+<td>88.2</td>
+<td>88.41</td>
+<td>−0.18</td>
+<td>+0.21</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/own_protocol_gap.png" alt="own_protocol_gap.png" /></p>
+<p><em>그래프: 우리가 그림. VGGT 행으로 π³ 논문의 재측정값과 VGGT 논문의 자기 보고 값을 바꿔 놓은 비교.</em></p>
+<ul>
+<li>RealEstate10K에서 π³ 논문이 선전하는 +8.3점의 격차는, VGGT 논문의 자기 보고 값으로 보면 +0.6점입니다. 같은 π³ 수치 하나에 VGGT 행만 다른 출처로 바꾼 결과입니다.</li>
+<li>FLARE 행도 다릅니다(π³ 논문 Re10K 80.01, CO3Dv2 73.99; VGGT 논문 78.8, 83.3). 특히 CO3Dv2에서 FLARE의 두 값이 9점 넘게 차이 납니다.</li>
+<li>공식 평가 브랜치를 보면 π³의 CO3Dv2 평가는 2,506개 시퀀스, Re10K는 1,719개 시퀀스에서 시퀀스당 무작위 10프레임(시드 42)을 뽑아 <strong>모든 쌍의 오차를 한 풀에 모아</strong> AUC를 계산합니다(<code>relpose/eval_angle.py</code>). VGGT 논문은 CO3D에서 범주별로 AUC를 구해 41개 범주를 평균한다고 <code>../vggt/</code>가 확인했습니다. 집계 방식이 다르므로 점수를 그대로 비교할 수 없습니다. 77.62가 이 차이 때문인지는 가중치를 받아 실행해야 알 수 있습니다.</li>
+<li>부록 A.5에 따르면 표 1의 모든 방법이 CO3Dv2로 학습했고, RealEstate10K는 CUT3R만 학습에 썼습니다. 따라서 π³의 일반화 주장은 RealEstate10K(CUT3R 제외), Sintel, TUM-dynamics(제로샷)에서만 성립하고, CO3Dv2와 ScanNet은 학습 분포 안의 평가입니다.</li>
+</ul>
+<h2>5. 표 6: 순서별 표준편차의 의미 (V5)</h2>
+<p>표 6은 시퀀스에서 N개의 뷰를 번갈아 첫 뷰로 두어 N번 평가하고, 그 N개 지표의 표준편차를 낸 것입니다(4.4절).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>DTU Acc std</th>
+<th>평균 Acc(표 3)</th>
+<th>변동 계수</th>
+<th>ETH3D Acc std</th>
+<th>평균 Acc(표 3)</th>
+<th>변동 계수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fast3R</td>
+<td>0.578</td>
+<td>3.340</td>
+<td>17.3%</td>
+<td>0.182</td>
+<td>0.832</td>
+<td>21.9%</td>
+</tr>
+<tr>
+<td>VGGT</td>
+<td>0.033</td>
+<td>1.338</td>
+<td>2.5%</td>
+<td>0.049</td>
+<td>0.280</td>
+<td>17.5%</td>
+</tr>
+<tr>
+<td>π³</td>
+<td>0.003</td>
+<td>1.198</td>
+<td>0.25%</td>
+<td>0.000</td>
+<td>0.194</td>
+<td>0%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>VGGT의 DTU 이득(1.338 대 1.198, 격차 0.14)은 자기 표준편차 0.033의 4.2배라서 기준 선택으로 뒤집히지 않습니다. ETH3D는 격차 0.086이 VGGT 표준편차 0.049의 1.76배라서, 나쁜 기준을 고르면 π³와의 격차가 거의 사라질 수 있습니다. 논문 그림 2는 Acc 0.95(VGGT, 기준이 나쁜 경우)와 0.12(π³)를 적지만 어느 데이터셋과 어떤 기준 선택인지는 본문에 없습니다.</li>
+<li>등변 구조는 이론상 표준편차가 0이어야 합니다. DTU의 0.003이 비영인 이유는 논문에 없습니다(<code>03</code> 1.2절의 토이로는 설명되지 않음).</li>
+<li>표 6의 표본은 DTU 22개 장면과 ETH3D 13개 장면입니다(공식 seq-id-map). 표준편차는 장면별로 구해 평균한 것인지, 전체에서 구한 것인지도 서술되어 있지 않습니다.</li>
+</ul>
+<h2>6. 평가 표본 수와 민감도 (V6)</h2>
+<p>공식 평가 브랜치(<code>97ce97b</code>)의 seq-id-map에서 센 표본 수입니다.</p>
+<table>
+<thead>
+<tr>
+<th>평가</th>
+<th>표본</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RealEstate10K 자세</td>
+<td>1,719 시퀀스 × 10프레임(쌍 45개)</td>
+</tr>
+<tr>
+<td>CO3Dv2 자세</td>
+<td>2,506 시퀀스 × 10프레임</td>
+</tr>
+<tr>
+<td>7-Scenes 점 지도</td>
+<td>18 시퀀스, 희소 3–5프레임(kf200), 조밀 13–25프레임(kf40)</td>
+</tr>
+<tr>
+<td>NRGBD</td>
+<td>9 시퀀스, 희소 1–4프레임(kf500), 조밀 4–16프레임(kf100)</td>
+</tr>
+<tr>
+<td>DTU</td>
+<td>22 장면 × 10프레임</td>
+</tr>
+<tr>
+<td>ETH3D</td>
+<td>13 장면 × 3–9프레임</td>
+</tr>
+<tr>
+<td>비디오 깊이</td>
+<td>Sintel 14, Bonn 5 시퀀스(KITTI 수는 평가 설정에 없음)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>7-Scenes와 NRGBD 희소 설정은 <strong>프레임 1–5장</strong>입니다. NRGBD 희소의 일부 장면은 1장이라 다시점 재구성이 아닙니다.</li>
+<li><strong>Re10K RTA@30</strong>(π³ 95.62, FLARE 95.23, CUT3R 95.10, VGGT 93.13): 시퀀스 1,719개를 독립 단위로 두고 Wilson 95% 구간을 내면 π³ [94.55, 96.49], FLARE [94.12, 96.14]로 겹칩니다. 독립 이항 가정의 z는 π³ 대 FLARE 0.55, 대 CUT3R 0.72, 대 VGGT 3.17입니다. 같은 시퀀스를 모든 방법에 쓰는 짝 설계라서 실제 오차는 더 작지만, <strong>π³가 FLARE, CUT3R보다 낫다는 말은 RTA@30에서 근거가 약합니다.</strong></li>
+<li><strong>점 지도 장면별 로그 비율 z:</strong> 장면별 점수가 공개되지 않아 장면별 로그 비율의 표준편차 σ를 0.3, 0.5, 0.8로 가정해 z = 평균 로그 비율 ÷ (σ/√n)를 냈습니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>칸 (π³ 대 VGGT, 평균)</th>
+<th>n</th>
+<th>평균 로그 비율</th>
+<th>z (σ 0.3 / 0.5 / 0.8)</th>
+<th>z ≥ 2가 되는 σ 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NRGBD 희소 Acc .026 대 .051</td>
+<td>9</td>
+<td>−0.674</td>
+<td>−6.7 / −4.0 / −2.5</td>
+<td>1.01</td>
+</tr>
+<tr>
+<td>ETH3D Acc .194 대 .280</td>
+<td>13</td>
+<td>−0.367</td>
+<td>−4.4 / −2.7 / −1.7</td>
+<td>0.66</td>
+</tr>
+<tr>
+<td>ETH3D Comp .210 대 .305</td>
+<td>13</td>
+<td>−0.373</td>
+<td>−4.5 / −2.7 / −1.7</td>
+<td>0.67</td>
+</tr>
+<tr>
+<td>7-Scenes 조밀 Acc .016 대 .022</td>
+<td>18</td>
+<td>−0.318</td>
+<td>−4.5 / −2.7 / −1.7</td>
+<td>0.68</td>
+</tr>
+<tr>
+<td>DTU Acc 1.198 대 1.338</td>
+<td>22</td>
+<td>−0.111</td>
+<td>−1.7 / −1.0 / −0.65</td>
+<td>0.26</td>
+</tr>
+<tr>
+<td>NRGBD 조밀 Acc .015 대 .017</td>
+<td>9</td>
+<td>−0.125</td>
+<td>−1.3 / −0.75 / −0.47</td>
+<td>0.19</td>
+</tr>
+<tr>
+<td>DTU Comp 1.849 대 1.896</td>
+<td>22</td>
+<td>−0.025</td>
+<td>−0.4 / −0.2 / −0.15</td>
+<td>0.06</td>
+</tr>
+<tr>
+<td>7-Scenes 희소 Acc .047 대 .044 (π³가 나쁨)</td>
+<td>18</td>
+<td>+0.066</td>
+<td>0.9 / 0.6 / 0.4</td>
+<td>0.14</td>
+</tr>
+<tr>
+<td>7-Scenes 희소 Comp .075 대 .056 (π³가 나쁨)</td>
+<td>18</td>
+<td>+0.292</td>
+<td>4.1 / 2.5 / 1.6</td>
+<td>0.62</td>
+</tr>
+</tbody>
+</table>
+<p>결과: NRGBD 희소와 ETH3D의 대폭 개선은 σ ≤ 0.66이면 유의하고, <strong>DTU Acc(8.9% 개선)와 NRGBD 조밀, 7-Scenes 조밀의 작은 차이는 σ가 0.26 이하여야 유의라서 구별되지 않을 수 있습니다.</strong> 7-Scenes 희소 Comp의 열세(1.34배)는 σ ≤ 0.62이면 유의한 열세입니다. 비디오 깊이는 Sintel Abs Rel 0.233 대 0.299(14 시퀀스)에서 σ ≤ 0.47이어야 유의이고, Bonn Abs Rel 0.049 대 0.057은 5 시퀀스라서 σ ≤ 0.17이어야 유의합니다. Sintel ATE 0.074 대 0.167은 σ ≤ 1.5까지 유의라서 견고합니다.</p>
+<h2>7. 절제(표 7, 8)와 처음부터 학습 비교 (V4)</h2>
+<h3>7.1 표 7</h3>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>Acc 평균 모델 1 → 모델 2 → 전체</th>
+<th>모델 1 → 모델 2 상대 개선</th>
+<th>모델 2 → 전체</th>
+<th>Comp 평균</th>
+<th>NC 평균</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ETH3D</td>
+<td>0.229 → 0.197 → 0.131</td>
+<td>14.0%</td>
+<td><strong>33.5%</strong></td>
+<td>0.166 → 0.118 → 0.079</td>
+<td>0.802 → 0.820 → 0.841</td>
+</tr>
+<tr>
+<td>7-Scenes</td>
+<td>0.020 → 0.020 → 0.019</td>
+<td>0.0%</td>
+<td>5.0%</td>
+<td>0.019 → 0.020 → 0.020</td>
+<td>0.715 → 0.716 → 0.723</td>
+</tr>
+<tr>
+<td>NRGBD</td>
+<td>0.034 → 0.031 → 0.028</td>
+<td>8.8%</td>
+<td>9.7%</td>
+<td>0.025 → 0.023 → 0.022</td>
+<td>0.859 → 0.861 → 0.875</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이득은 ETH3D에 집중되고 7-Scenes에서는 세 자리 반올림 안에서 보이지 않습니다. 논문이 &quot;실내보다 야외에서 스케일 불변 점 지도 이득이 뚜렷하다&quot;고 쓰지만, 야외 장면이 들어 있는 평가셋은 ETH3D 하나뿐이고, ETH3D의 실내외 구성은 이 저장소에서 확인하지 않았습니다(논문도 장면 분류를 밝히지 않습니다).</li>
+<li>모델 1, 2는 기준 토큰과 무작위 기준 시점을 쓰고, 전체 모델은 이를 뺀 것이므로 <strong>&quot;아핀 불변 자세&quot;가 무엇을 바꾸는지가 분리되지 않습니다.</strong> 모델 2에서 전체 모델로 갈 때 (i) 기준 토큰 제거, (ii) 감독이 기준 좌표계 자세에서 상대 자세로, (iii) 훈련이 입력 순서를 잊는 대칭성의 세 가지가 한꺼번에 바뀝니다. 절제는 이 묶음의 효과를 보일 뿐 (ii)와 (iii)를 가르지 않습니다.</li>
+<li>모든 값은 시드 한 번이고 분산이 없습니다. 모든 변형이 224×224, 80 에폭, VGGT 초기화입니다(부록 A.6).</li>
+</ul>
+<h3>7.2 표 8(부록 A.4): 처음부터 학습</h3>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>π³ 단독 Acc, Comp</th>
+<th>VGGT Acc, Comp</th>
+<th>π³ + 전역 점 대리 Acc, Comp</th>
+<th>π³ 단독 / VGGT</th>
+<th>대리 포함 / VGGT</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ETH3D</td>
+<td>0.618, 0.453</td>
+<td>0.563, 0.449</td>
+<td>0.418, 0.266</td>
+<td>1.10, 1.01</td>
+<td>0.74, 0.59</td>
+</tr>
+<tr>
+<td>7-Scenes</td>
+<td>0.064, 0.068</td>
+<td>0.057, 0.046</td>
+<td>0.059, 0.071</td>
+<td>1.12, 1.48</td>
+<td>1.04, 1.54</td>
+</tr>
+<tr>
+<td>NRGBD</td>
+<td>0.071, 0.047</td>
+<td>0.060, 0.042</td>
+<td>0.052, 0.035</td>
+<td>1.18, 1.12</td>
+<td>0.87, 0.83</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>π³ 단독은 6칸 모두 VGGT보다 나쁩니다.</strong> 대리 과제를 더하면 6칸 중 4칸에서 좋아지고 7-Scenes 두 칸(Acc 1.04배, Comp 1.54배)은 여전히 나쁩니다.</li>
+<li>대리 과제는 <strong>기준 프레임에 대한 전역 점 지도를 예측하는 보조 헤드</strong>(코드 <code>use_global_points</code>, 첫 프레임 토큰에 교차 어텐션)입니다. 저자는 최종 모델이 여전히 순열 등변이라고 쓰지만, 학습 신호에 기준 시점이 들어옵니다. 이는 서론의 &quot;기준 시점이 불필요한 귀납 편향&quot;이라는 논지와 긴장합니다. 공개 학습 설정은 <code>use_global_points: false</code>이고 주 결과는 VGGT 초기화(기준 시점 감독으로 이미 학습된 줄기)로 얻었으므로, <strong>기준 없는 학습만으로 VGGT를 넘긴다는 증거는 없습니다.</strong></li>
+<li>이 표의 비교는 224×224, 80 에폭의 작은 설정이고 시드가 한 번이며 표본 수는 7-Scenes 18, NRGBD 9, ETH3D 13개 장면입니다.</li>
+</ul>
+<h3>7.3 주 비교의 공정성</h3>
+<p>주 결과(표 1–5)의 π³는 VGGT 사전학습 가중치로 초기화하고 인코더를 동결한 모델입니다(부록 A.2). 기준선(Fast3R, FLARE, CUT3R, VGGT)은 각자의 공개 가중치이고 학습 데이터와 계산 예산이 같지 않습니다. 학습 계산은 2단계 각 80 에폭 × 800 반복, A100 16장과 64장(3.4절, 부록 A.2)이며 총 GPU 시간은 논문에 없습니다. π³의 이득 중 얼마가 &quot;VGGT의 18+18층을 가져와 더 학습한 것&quot;이고 얼마가 구조 변경인지 분리하는 통제 실험이 없습니다.</p>
+<h2>8. 그림 4의 자세 분포 분석 (V8, E6)</h2>
+<p>그림 4의 두 선 그래프를 300 dpi로 잘라 눈금에서 읽은 고유값입니다(오차 위치 ±0.01, 회전 ±0.03).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>위치 PC1, PC2, PC3</th>
+<th>상위 2개 비율</th>
+<th>회전 PC1, PC2, PC3</th>
+<th>PC1 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>π³</td>
+<td>0.245, 0.229, 0.037</td>
+<td>0.93</td>
+<td>1.88, 0.13, 0.07</td>
+<td>0.90</td>
+</tr>
+<tr>
+<td>VGGT</td>
+<td>0.031, 0.026, 0.011</td>
+<td>0.84</td>
+<td>0.12, 0.04, 0.01</td>
+<td>0.71</td>
+</tr>
+</tbody>
+</table>
+<p><img src="figures/paper_fig4.png" alt="paper_fig4.png" /></p>
+<p><em>그림: 논문 그림 4(예측 자세 분포의 위치·회전 고유값). © 저자, CC BY 4.0, 출처 arXiv:2507.13347 (v3). 판독값은 위 표.</em></p>
+<ul>
+<li>논문 서술은 &quot;분산이 훨씬 적은 주성분에 집중&quot;이지만, 그림의 <strong>절대 고유값은 π³가 VGGT의 위치 7.5배, 회전 12배</strong>입니다(총분산 0.511 대 0.068, 2.08 대 0.17). 이는 두 모델의 출력 단위(스케일)가 달라서 생기는 차이일 가능성이 큽니다. VGGT는 첫 카메라 좌표계와 평균 점 거리로 정규화되고 π³의 게이지는 네트워크가 정합니다(<code>04</code> D8).</li>
+<li>정규화한 비율로 보면 위치 상위 2개는 0.93 대 0.84, 회전 PC1은 0.90 대 0.71로 π³가 더 집중되어 있습니다. 방향은 서술과 같지만 크기는 작습니다. 위치 PC1과 PC2가 거의 같다는 사실(0.245 대 0.229)은 곡선이 아니라 <strong>평면</strong>에 가까운 분포를 뜻합니다.</li>
+<li>어느 데이터셋, 몇 프레임, 몇 개 시퀀스의 자세인지 본문과 부록 A.3에 없습니다. 회전은 절대 회전 행렬을 축-각 벡터로 바꿔 PCA하는데(부록 A.3), 절대 회전은 세계 좌표계 G에 따라 R_i → R_G R_i로 달라집니다. 같은 요(yaw) 궤도(카메라 25개, ±60도)에서 G를 28개 격자 값으로 바꾸면 PC1 비율이 0.922–1.000 범위에서 움직였습니다(E6). 크기는 작지만 <strong>이 분석은 게이지 불변이 아닙니다.</strong></li>
+<li>그림 6의 3D 산점도는 정성 시각화입니다.</li>
+</ul>
+<h2>9. 매개변수와 계산량 (V7)</h2>
+<p>공식 코드의 구조에서 닫힌 식으로 센 매개변수는 <strong>958,696,732개</strong>이고 Hugging Face 메타데이터는 958,696,738개입니다(차이 −6, 상대 6.3e-9). 논문 표 4의 959M과 맞습니다. 체크포인트 파일 3,834,909,248 바이트 ÷ 4 = 958,727,312로도 0.003% 안입니다.</p>
+<table>
+<thead>
+<tr>
+<th>부분</th>
+<th>매개변수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인코더 DINOv2 ViT-L/14 + 레지스터(mask_token 제외, LayerScale 포함)</td>
+<td>304,371,712</td>
+</tr>
+<tr>
+<td>교대 어텐션 36블록(폭 1024, 헤드 16, LayerScale, qk-norm)</td>
+<td>453,547,008</td>
+</tr>
+<tr>
+<td>점 디코더(5블록) + 선형 헤드</td>
+<td>66,731,596</td>
+</tr>
+<tr>
+<td>신뢰도 디코더 + 헤드</td>
+<td>66,329,796</td>
+</tr>
+<tr>
+<td>카메라 디코더 + 카메라 헤드</td>
+<td>65,604,096 + 2,107,404</td>
+</tr>
+<tr>
+<td>레지스터 토큰 5개</td>
+<td>5,120</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>VGGT(닫힌 식 1,256,537,516개, <code>../vggt/</code>) 대비 0.763배입니다. 줄기에서 12블록이 줄어든 만큼(블록당 12.6M)이 대부분입니다. 인코더를 동결하므로 <strong>학습되는 매개변수는 654.3M</strong>입니다.</li>
+<li>논문의 &quot;5층 변환기 디코더 세 개&quot;(부록 A.1)는 코드에서 폭 1024, 헤드 16의 <code>BlockRope</code> 5개에 입력 2048 → 1024 투영과 출력 선형을 더한 구조이고, 이 크기가 위 표의 65–67M입니다. 즉 가벼운 헤드가 아니라 <strong>디코더 세 개가 약 199M</strong>으로, 줄기 다음으로 큽니다(논문은 &quot;lightweight&quot;라고 씁니다).</li>
+</ul>
+<p><strong>전역 어텐션의 비중.</strong> 36블록 중 18개가 전역입니다. 토큰 T = N × (패치 + 5)에서 전역 어텐션 MAC은 블록당 2·T²·d이고 선형 층은 블록당 12·d²·T입니다. 둘이 같아지는 토큰 수는 T = 12d = 12,288입니다.</p>
+<table>
+<thead>
+<tr>
+<th>해상도</th>
+<th>N</th>
+<th>토큰</th>
+<th>전역 어텐션 GMAC</th>
+<th>선형 GMAC</th>
+<th>어텐션 비중</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>224×224</td>
+<td>8</td>
+<td>2,088</td>
+<td>161</td>
+<td>946</td>
+<td>14.5%</td>
+</tr>
+<tr>
+<td>224×224</td>
+<td>64</td>
+<td>16,704</td>
+<td>10,286</td>
+<td>7,567</td>
+<td>57.6%</td>
+</tr>
+<tr>
+<td>518×518</td>
+<td>8</td>
+<td>10,992</td>
+<td>4,454</td>
+<td>4,979</td>
+<td>47.2%</td>
+</tr>
+<tr>
+<td>518×518</td>
+<td>24</td>
+<td>32,976</td>
+<td>40,087</td>
+<td>14,938</td>
+<td>72.9%</td>
+</tr>
+<tr>
+<td>518×518</td>
+<td>256</td>
+<td>351,744</td>
+<td>4,560,956</td>
+<td>159,335</td>
+<td>96.6%</td>
+</tr>
+</tbody>
+</table>
+<p>(36층 전체, 인코더와 디코더 헤드 제외, 값은 닫힌 식 근사이고 측정이 아닙니다.) 표 4의 <strong>57.4 FPS는 N이 적혀 있지 않습니다.</strong> 공식 저장소의 측정 파일(<code>benchmark_pi3.json</code>, A800 80 GB, bf16, 2026-03-13)은 224×224 최대 N = 4,096에서 520 s, 7.9 img/s(최대 VRAM 47.8 GB)이고 518×518 N = 1,024에서 902 s, 1.1 img/s입니다. FPS는 N에 따라 두 자릿수 이상 달라지므로, VGGT 대비 &quot;57.4 대 43.2 FPS&quot;는 N과 해상도를 같게 두었는지 확인해야 합니다. 구조만으로 보면 전역 어텐션 블록 수의 비는 18/24 = 0.75라서 N이 클 때 π³가 최대 1.33배 빠를 수 있습니다. 반면 모든 토큰에 걸리는 폭 1024 블록의 수는 π³가 인코더 24 + 교대 36 + 디코더 3×5 = 75개, VGGT가 인코더 24 + 교대 48 = 72개(DPT 헤드 제외)로 비슷하므로, N이 작을 때의 속도 차이는 블록 수가 아니라 헤드 구조(VGGT의 DPT 헤드 대 π³의 선형 헤드)에서 나올 것입니다. 표 4의 1.33배(57.4/43.2)가 어느 쪽에서 나왔는지는 N을 모르면 가를 수 없습니다.</p>
+<h2>10. 요약</h2>
+<ul>
+<li>순열 등변성은 구조에서 정확히 나오고(토이 오차 1.8e-15), 표 6의 0.003은 구조로 설명되지 않는 잔차입니다.</li>
+<li>표 1의 VGGT 행이 VGGT 자기 보고와 달라서 Re10K의 +8.28 격차가 +0.60으로 줄 수 있고, 표 10은 30칸 중 10칸이 표 2·3과 어긋나며 한 칸은 정의상 불가능합니다.</li>
+<li>π³의 이득은 구조 변경, VGGT 초기화, 계산 예산이 섞여 있고 처음부터 학습하면 대리 과제 없이는 VGGT보다 나쁩니다.</li>
+<li>점 지도의 작은 격차(DTU Acc 8.9% 등)와 RTA@30의 π³ 대 FLARE·CUT3R 차이는 표본 수로 구별되지 않을 수 있습니다. NRGBD 희소와 ETH3D의 큰 개선은 견고합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 코드 대조와 주장 검증: π³</h1>
+<p>공식 저장소 <code>yyfz/Pi3</code>의 <code>main</code>(커밋 <code>a65e87e</code>, 2026-11-18, 추론 코드), <code>training</code> 브랜치(<code>97ae7a4</code>, 2026-07-03), <code>evaluation</code> 브랜치(<code>97ce97b</code>, 2025-08-25)를 <strong>정적으로만</strong> 읽었습니다. <code>main</code>은 <code>repo/</code>에 얕게 clone했고 두 브랜치는 <code>gh api</code>로 필요한 파일만 받았습니다. 코드는 실행하지 않았습니다. 인용한 줄은 파일 이름과 함수로 적습니다.</p>
+<h2>1. 공개 범위</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>공개 여부</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>추론 코드와 가중치(Pi3, Pi3X)</td>
+<td>공개. 가중치는 CC BY-NC 4.0</td>
+</tr>
+<tr>
+<td>학습 코드</td>
+<td>공개(<code>training</code> 브랜치). 데이터 로더는 <strong>CO3Dv2, ScanNet, TartanAir 3개만</strong>(논문은 15종, 내부 동적 데이터 비공개)</td>
+</tr>
+<tr>
+<td>평가 코드</td>
+<td>공개(<code>evaluation</code> 브랜치). 자세(각도·거리), 점 지도, 단안·비디오 깊이. seq-id-map, 시퀀스 목록 포함</td>
+</tr>
+<tr>
+<td>순서별 표준편차(표 6) 평가 스크립트</td>
+<td><strong>저장소에서 찾지 못함.</strong> <code>mv_recon/eval.py</code>는 한 번만 평가하고 순열 반복이 없음</td>
+</tr>
+<tr>
+<td>절제 모델 1·2, 처음부터 학습 VGGT 비교</td>
+<td>설정·체크포인트 없음. <code>use_global_points</code> 옵션만 있음</td>
+</tr>
+<tr>
+<td>벤치마크 JSON</td>
+<td><code>benchmark_pi3.json</code>, <code>benchmark_pi3x.json</code>(A800, bf16, 최대 N)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 논문 ↔ 코드 차이</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>논문</th>
+<th>공식 코드</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>줄기 구조와 초기화</td>
+<td>교대 어텐션 36층(VGGT 48), VGGT에서 초기화(부록 A.1, A.2)</td>
+<td><code>pi3.py</code>: 36개 <code>BlockRope</code>(폭 1024, 16 헤드, LayerScale 0.01, qk-norm)를 짝수 층 프레임, 홀수 층 전역으로 쌓음. <code>pi3_training.py</code>가 VGGT의 <code>frame_blocks.idx</code>를 층 <code>2·idx</code>, <code>global_blocks.idx</code>를 <code>2·idx+1</code>로 옮기고 <code>strict=False</code>로 읽어 <strong>인덱스 ≥ 36(VGGT의 뒤 6쌍)은 버림</strong></td>
+<td>중. 줄기는 &quot;VGGT의 앞 18쌍&quot;이고 논문에 이 사실이 없음</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>디코더</td>
+<td>5층 변환기 세 개(가중치 별도)</td>
+<td><code>TransformerDecoder(depth=5)</code>: 입력은 <strong>마지막 두 층 출력의 연결(2048)</strong>, 투영 후 폭 1024, 헤드 16. 자세 디코더 출력 512</td>
+<td>낮음. 매개변수 약 199M(<code>03</code> 9절)으로 &quot;lightweight&quot;와 거리</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>신뢰도</td>
+<td>BCE, 임계 ε 아래이면 1</td>
+<td>점 손실 평균이 <strong>0.02 미만이면 1</strong>, 거기에 <strong>SegFormer(ADE20K B0)로 하늘 마스크를 만들어 하늘 화소를 0으로</strong> 하는 BCE를 더함(<code>loss.py</code>). 가중치 0.05. 3단계(신뢰도만) <strong>20 에폭</strong>(<code>train_pi3_conf.yaml</code>)</td>
+<td>중. 논문은 ε 값과 하늘 항을 적지 않고 &quot;few epochs&quot;</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>카메라 손실</td>
+<td>Huber δ 미기재, λ_trans = 100, λ_cam = 0.1</td>
+<td><code>huber_loss(delta=0.1)</code>, 가중 100과 0.1 일치. 회전은 <code>acos</code> 인수를 ±(1−1e-6)로 자름</td>
+<td>낮음. δ를 논문이 안 적음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>점 손실</td>
+<td>식 4, 5: 깊이 1/z 가중 L1, ROE 풀이</td>
+<td><code>weights = 1/(clamp(z, 0.1·평균 z) + 1e-6)</code>, 정렬은 유효 점을 <strong>최근접 보간으로 4,096개로 줄여</strong> <code>align_points_scale</code>(ROE) 호출, 배치 항목(장면)당 스케일 하나</td>
+<td>낮음–중. 부분 표집이 뷰 순서의 영향을 받을 수 있음(훈련 단계)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>법선 손실</td>
+<td>식 6: 인접 외적의 각도(arccos)</td>
+<td>깊이 경계(<code>depth_edge rtol 0.03</code>) 제외, <strong>고·중품질 데이터셋에서만</strong> 적용, 각도를 [1°, 90°]로 자르고 β = 3° smooth L1</td>
+<td>낮음</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>정규화</td>
+<td>서술 없음</td>
+<td>GT를 <strong>첫 프레임 좌표계</strong>로 옮긴 뒤 그 좌표계의 평균 점 거리로 정규화, 예측은 자기 국소 점 평균 거리로 정규화</td>
+<td>중. 훈련 목표가 엄밀히 순열 불변이 아님(<code>03</code> 2.3절)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>게이지(평행이동 단위)</td>
+<td>&quot;affine-invariant&quot;</td>
+<td>출력 자세의 단위는 <strong>훈련 때의 정규화(평균 점 거리 1)에 묶인 임의 단위</strong>이고 학습이 게이지를 직접 감독하지 않음</td>
+<td>중. 그림 4의 고유값 크기 비교(<code>03</code> 8절)에 영향</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>학습 설정</td>
+<td>80 에폭 × 800, 학습률 5e-5, OneCycleLR, 1단계 GPU당 64장, 2단계 48장</td>
+<td><code>train_pi3_highres.yaml</code>은 <code>max_img_per_gpu: 24</code>이고 <strong>48은 신뢰도 단계 설정</strong>(<code>train_pi3_conf.yaml</code>)에 있음. 옵티마이저는 <strong>AdamW, 가중치 감쇠 0.05, β = (0.9, 0.95)</strong>(논문 미기재). 인코더 학습률 5e-6은 동결이라 쓰이지 않음</td>
+<td>중. 논문 서술과 공개 설정 중 어느 쪽이 실제 학습인지 불분명</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>자세 헤드</td>
+<td>MLP, 평균 풀링, MLP</td>
+<td>잔차 선형 블록 2개(각 3선형) → 평균 풀링 → 선형 2개 → <code>fc_t</code>(3), <code>fc_rot</code>(9), <code>svd_orthogonalize</code>(행 정규화 후 SVD, 행렬식 보정)</td>
+<td>일치</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>순열 등변 구조</td>
+<td>위치·프레임 임베딩 제거</td>
+<td>확인함: 프레임 번호 입력 없음, RoPE는 이미지 격자 좌표만, 레지스터 토큰은 모든 뷰에 같은 값(<code>pos</code> 0)</td>
+<td><strong>일치</strong>(<code>03</code> 1.1절)</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>가중치 라이선스</td>
+<td>서술 없음</td>
+<td>README: 코드 BSD-3-Clause, <strong>가중치 CC BY-NC 4.0</strong>. HF 모델 카드 메타데이터는 <code>bsd-2-clause</code>. VGGT-1B(CC BY-NC) 가중치로 초기화</td>
+<td>높음(상업 사용)</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>Pi3X</td>
+<td>서술 없음</td>
+<td>2025-12-28 추가: 합성곱 헤드로 격자 무늬 제거, 연속 신뢰도, 자세·내부 파라미터·깊이 조건 주입, <strong>근사 메트릭 스케일</strong>. README는 원 π³보다 &quot;약간 더 나은 품질&quot;이라고 씀</td>
+<td>높음. 논문 표는 Pi3 원본. 후속 연구(<code>../relation_vggt/</code>)는 Pi3X를 씀</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>자세 평가 집계</td>
+<td>VGGT 방식 인용</td>
+<td><code>eval_angle.py</code>는 모든 시퀀스의 쌍 오차를 한 리스트에 모아 <code>Racc</code>, <code>Tacc</code>, <code>Auc</code>를 구함(시퀀스 평균·범주 평균 아님). CO3Dv2 2,506, Re10K 1,719 시퀀스</td>
+<td>높음. VGGT 논문과 집계가 다름(<code>03</code> 4절)</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>점 지도 평가</td>
+<td>7-Scenes, NRGBD: CUT3R 방식</td>
+<td><code>mv_recon/eval.py</code>: Umeyama → ICP(문턱 0.1, DTU는 100) → Acc, Comp, NC. 7-Scenes 희소는 <strong>3–5프레임</strong>, NRGBD 희소 1–4프레임(seq-id-map)</td>
+<td>중. 희소 설정이 다시점이 아닌 시퀀스를 포함</td>
+</tr>
+<tr>
+<td>D16</td>
+<td>FPS</td>
+<td>KITTI, 한 장 A800(표 4)</td>
+<td>N, 해상도 미기재. 공식 benchmark는 최대 N 총 시간(224², N = 4,096에서 7.9 img/s)</td>
+<td>중(<code>03</code> 9절)</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 일치를 확인한 항목</h2>
+<ul>
+<li>손실 가중치 λ_normal = 1.0, λ_conf = 0.05, λ_cam = 0.1, λ_trans = 100(<code>loss.py</code>, <code>Pi3Loss</code>).</li>
+<li>상대 자세는 모든 순서쌍 i ≠ j에서 <code>se3_inverse(pred_i) @ pred_j</code>(<code>CameraLoss</code>).</li>
+<li>예측 평행이동에 s*(점 정렬에서 온 스케일)를 곱해 비교(식 10).</li>
+<li>편향 입력 없는 순열 등변 구조(D11).</li>
+<li>매개변수 958,696,732 대 체크포인트 958,696,738(<code>03</code> 9절).</li>
+<li>2단계 해상도 설정(10만–25.5만 화소, 종횡비 [0.5, 2.0])과 80 에폭 × 800 반복.</li>
+</ul>
+<h2>4. 주장 검증</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>순열 등변이고 입력 순서에 불변</td>
+<td><strong>구조적으로 확인</strong>(코드 정적 읽기 + 토이 24순열 오차 1.8e-15)</td>
+<td>D11, <code>03</code> 1절</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>VGGT가 기준 선택에 민감하고 π³는 아님(표 6)</td>
+<td><strong>방향은 지지, 크기는 확인 불가.</strong> π³ 잔차 0.003은 구조로 설명되지 않음. 스크립트 비공개</td>
+<td><code>03</code> 5절, 1절</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Sintel ATE 0.167 → 0.074 등 자세 SOTA</td>
+<td><strong>수치 재계산 일치, 비교 조건 단서.</strong> 표 1 VGGT 행이 VGGT 논문과 다름(Re10K 77.62 대 85.3), 집계 방식 다름</td>
+<td><code>03</code> 4절, D14</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>점 지도 SOTA(표 2, 3)</td>
+<td><strong>부분.</strong> 36칸 중 29승 6패 1무, 7-Scenes 희소는 진다. 작은 격차는 표본 수로 구별 안 됨</td>
+<td><code>03</code> 3.3절, 6절</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>비디오·단안 깊이 SOTA</td>
+<td><strong>지지</strong>(VGGT 상대 14/14승). MoGe와는 3승 4패 1무</td>
+<td><code>03</code> 3.3절</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>더 작고 더 빠름(959M, 57.4 FPS)</td>
+<td><strong>매개변수는 확인, FPS는 확인 불가.</strong> N 미기재, 블록 수 산술로는 헤드 구조에 의존</td>
+<td><code>03</code> 9절</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>스케일 불변 점 지도와 아핀 불변 자세가 모두 기여(표 7)</td>
+<td><strong>부분.</strong> 이득은 ETH3D에 집중, 7-Scenes에서 보이지 않음, 요소가 분리되지 않음, 시드 1</td>
+<td><code>03</code> 7.1절</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>자세 분포가 저차원 다양체(그림 4)</td>
+<td><strong>방향만 지지.</strong> 절대 고유값은 π³가 7.5–12배 크고, 비율로는 0.93 대 0.84, 0.90 대 0.71. 분석이 게이지 불변이 아님</td>
+<td><code>03</code> 8절</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>처음부터 학습해도 VGGT보다 낫다(표 8)</td>
+<td><strong>지지 안 됨.</strong> 단독은 6칸 모두 나쁘고 대리 과제는 기준 프레임 신호를 씀</td>
+<td><code>03</code> 7.2절</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>표 10의 Chamfer 거리가 표 2·3의 Acc, Comp 평균</td>
+<td><strong>10칸 불일치, 1칸은 정의상 불가능</strong>(Fast3R 7-Scenes 희소)</td>
+<td><code>03</code> 3.1절</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>&quot;reference-free&quot; 시스템이 안정적이고 다재다능(결론)</td>
+<td><strong>방향은 지지</strong>하나 학습은 VGGT 초기화에 의존</td>
+<td><code>03</code> 7.3절</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 코드로 재확인한 사실의 요약</h2>
+<ul>
+<li>공식 코드의 줄기는 VGGT의 앞 18쌍(프레임·전역)을 그대로 가져온 것이고, 순열 등변은 새 층을 더해서가 아니라 <strong>기준 표시를 빼서</strong> 만들어집니다.</li>
+<li>학습·평가 코드가 공개되어 있어서 표 1–5의 다수는 원리상 재현이 가능합니다. 표 6, 7, 8의 실험은 스크립트나 설정이 없습니다.</li>
+<li>상업 사용: 코드는 BSD-3, 가중치는 CC BY-NC 4.0이고 VGGT-1B 가중치에서 초기화되어 있습니다(D12).</li>
+</ul>
+</section></body></html>
