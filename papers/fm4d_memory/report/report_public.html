@@ -1,0 +1,1407 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PersistBench 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Can 4D Foundation Models Remember? (arXiv:2609.20819) 분석 리포트</h1>
+<p class="meta">He, Averbuch-Elor, Ma (Cornell University) · NeurIPS 2026 Evaluations &amp; Datasets 트랙 스포트라이트(neurips.cc 공식 목록 id 139573, 2026-12-28 확인) · 분석 판 arXiv v2(2026-09-21), v1과 표·수치 동일 · 저자 공개 리더보드 점수와 대조, 공식 평가 코드 정적 대조(`PersistBench` c888e25, `PersistBenchDataGen` 0b243d4), 모델 추론 없음 · 분석일 2026-12-28 · 논문 라이선스 arXiv 비독점 배포(논문 그림 미사용)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>표 1의 138개 수치가 저자 공개 점수와 모두 일치합니다.</strong> 66칸 모두에서 안 보이는 구간이 보이는 구간보다 낮습니다(최소 하락 9.07 %p). &quot;모든 모델이 시야 밖에서 나빠진다&quot;는 표에서 성립합니다(<code>03</code> §1).</li>
+<li><strong>정답은 물체 하나의 마스크·중심·특징이고 음성 대조가 없습니다.</strong> Perm의 VLM 판정은 같은 범주의 물체이면 외형이 달라도 통과시킵니다. 입력을 바꾼 대조 실험이 없어 점수가 기억인지 범주 사전 지식인지 가려지지 않고, 동적 물체의 정답은 하나의 실현입니다(<code>03</code> §2).</li>
+<li><strong>Cont와 App의 모집단이 모델마다 다릅니다.</strong> 추적에 성공한 사례만 평균해 안 보이는 구간에서 정의된 사례가 CUT3R 45%부터 GEN3C 96%까지이고 표 1에는 없습니다. Perm 3.14%의 CUT3R가 정적 Cont 4위입니다(<code>03</code> §3).</li>
+<li><strong>순위 확실성이 보고되지 않았습니다.</strong> 단일 실행에 구간이 없고, 분산 상한 기준 인접 순위 126쌍 중 85쌍이 구분되지 않으며 2,000쌍은 원본 영상 569개에서 나와 군집됩니다(<code>03</code> §4, §8).</li>
+<li><strong>6.1절 해석 셋이 약합니다.</strong> 명시적 조건화(사후 집단에서만 p = 0.03–0.06), 정적→동적 예측(상위 8개 모델 Perm r = 0.30), 360° 모델의 동적 하락(비360° 모델도 같음)(<code>03</code> §6, §7).</li>
+<li><strong>보고된 상관 일부는 재현되지 않습니다.</strong> 그림 6(a) Cont–App 0.54는 0.30이고 사람 연구는 설문 45%가 제외되었으며 Cont 일치도 ρ = 0.566의 95% 구간이 0을 포함합니다(<code>03</code> §5, §9).</li>
+<li><strong>코드.</strong> 지표 코드는 MIT로 공개, 논문 기준선 12개 추론 코드는 미공개, 실제 체크포인트 검증은 &quot;pending&quot;이고 데이터는 YouTube 재다운로드 방식입니다(<code>04</code> D6, D8).</li>
+</ol>
+<h2>재현 가능성 판정</h2>
+<ul>
+<li>이 맥에서는 표 재계산, 정확 순열 검정, 군집 계산, 그래프만 했고 모델 추론, 판정자 호출, 가중치·데이터셋 다운로드, 설치, 코드 실행은 하지 않았습니다(최대 RSS 72 MB).</li>
+<li><strong>재현되지 않은 부분:</strong> 표 1의 모델 수치(기준선 코드 미공개), 판정자 출력, SAM2 추적, 사람 연구 원자료, 사례 수준 점수(저자 제출 ZIP 비공개).</li>
+<li>모델 추론이 들어가는 후속 과제(음성 대조, 통제된 조건화 비교)는 이 맥의 범위 밖이라 제안으로만 남겼습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Can 4D Foundation Models Remember? (arXiv:2609.20819)</h1>
+<h2>0. 판본</h2>
+<ul>
+<li>분석한 판은 arXiv <strong>v2</strong>(2026-09-21)입니다. v1은 2026-09-17이고 분류는 cs.CV, 저자는 Guangzhao He, Hadar Averbuch-Elor, Wei-Chiu Ma(Cornell University)입니다.</li>
+<li>v1과 v2의 텍스트를 인용 번호를 지우고 비교했습니다. 표와 수치, 본문은 같고, v2에서 참고문헌 한 항목(Tu 외, 준비 중 원고)이 추가되어 번호만 밀렸습니다. 본문 수치는 판본 때문에 흔들릴 이유가 없습니다.</li>
+<li>본문 10쪽(참고문헌 포함 전), 부록 A–G를 합쳐 PDF 41쪽(21.9 MB)입니다. 부록에 데이터 구성, 지표 구현, 지표 설계 절제, 사람 연구, 추가 실험, 모델별 추론 설정이 들어 있습니다.</li>
+<li>라이선스는 arXiv 비독점 배포(<code>nonexclusive-distrib/1.0</code>)입니다. 이 분석 노트에는 논문 그림을 싣지 않았습니다.</li>
+</ul>
+<h2>1. 문제</h2>
+<p>4D 기초 모델(동적 장면을 재구성하거나 생성하는 모델)은 지각과 재구성은 잘하지만 <strong>본 것을 기억하는가</strong>는 열린 질문이라는 것이 출발점입니다(초록, 1절). 기존 평가는 두 가지로 부족하다고 주장합니다. 첫째, 일반 영상은 물체가 시야를 벗어난 뒤의 정답이 없습니다. 둘째, VBench, WorldScore 같은 지표는 화소 수준 품질·일관성이라 참조 없이 그럴듯함을 봅니다(1절, 2절).</p>
+<p>해법으로 <strong>360° 영상을 전지적 정답</strong>으로 씁니다. 같은 360° 영상에서 두 개의 투시 영상을 잘라, 입력 영상에서는 대상 물체가 시야를 벗어나게 하고 참조 영상에서는 계속 보이게 합니다(그림 3, 4.1–4.2절). 모델은 입력만 보고 참조 카메라 궤적에서 물체를 그려야 합니다.</p>
+<h2>2. 방법</h2>
+<h3>2.1 기억의 형식적 정의 (3.1절, 식 1–2)</h3>
+<p>입력 관측 {I_i}와 4D 모델 f, 목표 탐침 {p_t}(SE(3) 카메라 궤적)에 대해 출력 {O_t} = f({I_i}, {p_t}) (식 1)이고, 점수 Score = g({O_i}, {O_i^ref}) (식 2)입니다. 모델 내부는 가정하지 않고 카메라 탐침으로만 상호작용합니다. 입력과 출력은 영상으로 한정하므로 점 구름을 내는 모델(DUSt3R류)과 언어 모델은 범위 밖이라고 밝힙니다(2절).</p>
+<h3>2.2 세 지표 (3.2절)</h3>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>식</th>
+<th>정의</th>
+<th>단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>물체 영속성 Perm</td>
+<td>식 3</td>
+<td>(1/T) Σ_t 1[SAM_t ∧ VLM_t]. SAM2가 만든 유효한 트랙과 VLM의 &quot;그 물체가 있다&quot; 판정이 모두 참인 프레임 비율</td>
+<td>VLM은 Qwen3.8-27B, 모든 프레임이 아니라 적응적으로 표집(부록 B 알고리즘 11)</td>
+</tr>
+<tr>
+<td>운동 연속성 Cont</td>
+<td>식 4</td>
+<td>(1/T) Σ_t exp(−α‖c_pred − c_ref‖₂ / √Ā_ref), α = 1.0</td>
+<td>추적된 프레임(SAM_t = 1)에서만 계산</td>
+</tr>
+<tr>
+<td>외형 보존 App</td>
+<td>식 5</td>
+<td>전체 프레임의 DINOv2-L/14 패치 특징을 마스크 안에서 평균 풀링한 벡터의 코사인 유사도 평균</td>
+<td>추적된 프레임에서만 계산</td>
+</tr>
+</tbody>
+</table>
+<p>공식 코드(<code>persistbench</code>)는 이 정의와 같게 구현했고, Cont와 App의 사례 단위 값은 추적된 프레임의 평균이며, 추적된 프레임이 없는 사례는 NaN으로 두어 평균에서 뺍니다(<code>04</code> D3).</p>
+<h3>2.3 데이터 구성 (4절, 5절, 부록 A)</h3>
+<ul>
+<li>출처는 YouTube 360° 영상(360-1M, Wallingford 외)입니다. 10초 단위 클립 24K개에서 시작해 ViPE로 자세를 추정하고 GeoCalib로 중력 정렬합니다(A.1).</li>
+<li>Qwen3-VL-Plus가 클립당 5개 프레임에서 정적·동적 물체를 고르고, SAM3가 equirectangular 영상을 가로로 이어 붙여 추적합니다(A.2). 클립당 면적 상위 10개 물체마다 입력·참조 투시 영상 쌍을 만듭니다(A.3).</li>
+<li>입력 카메라는 B-spline과 L-BFGS-B로 최적화한 &quot;안 보임 → 보임 → 안 보임&quot; 궤적이고, 참조 카메라는 항상 물체를 시야에 둡니다(A.3). 평균 가시 구간 중앙값은 2.62초, 안 보이는 구간은 동적 2.50초와 정적 2.62초입니다(A.5, 그림 9).</li>
+<li>최종 <strong>2,000쌍</strong>(정적 1,000, 동적 1,000, 10개 물체 범주)입니다(5절).</li>
+<li>평가는 DINOv3가 첫 가시 프레임에서 물체를 찾아 SAM2에 넘기고, Qwen3.8-27B가 존재를 판정하며, DINOv2가 특징을 줍니다(5절).</li>
+</ul>
+<h2>3. 실험</h2>
+<h3>3.1 표 1 (12개 모델)</h3>
+<p>12개 공개 모델을 세 범주로 평가합니다. 4D 재구성(CUT3R, 4DGT, CogNVS, NeoVerse), 카메라 제어 영상 생성(ReCamMaster, TrajectoryCrafter, GEN3C, HyDRA), 영상→360° 생성(ViewPoint, Imagine360, Argus, CubeComposer)입니다. 표 1은 정적·동적 부분집합, 안 보이는 구간(괄호 밖)과 보이는 구간(괄호 안)별 Perm, Cont, App를 %로 줍니다. 모델은 한 번씩 실행하고(부록 F), 사례 점수에 같은 가중치를 둡니다(표 5 캡션).</p>
+<ul>
+<li>안 보이는 구간 Perm이 가장 높은 모델은 정적에서 Argus 84.06%, GEN3C 83.97%이고, 동적에서는 GEN3C 87.06%, TrajectoryCrafter 77.80%입니다.</li>
+<li>가장 낮은 모델은 CUT3R(정적 3.14%, 동적 0.99%)와 4DGT(16.03%, 3.89%)입니다.</li>
+<li>보이는 구간 Perm은 대부분 95% 이상이지만 CUT3R(66.43%, 43.99%), ViewPoint(77.29%, 73.71%)는 낮습니다.</li>
+</ul>
+<h3>3.2 부록 표와 그림</h3>
+<table>
+<thead>
+<tr>
+<th>위치</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>모든 프레임 집계는 추적 안 된 프레임을 0점으로 줘서 Cont–Perm 순위 상관이 0.685, 추적 프레임 집계(기본)는 0.343. App–Perm은 0.972와 0.965</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>모델 교체·Cont 정의 변경·카메라 흔들림·회전 우세 부분집합·WorldScore와의 스피어만 ρ (12개 방법, 200개 영상)</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>참조 영상을 같은 파이프라인에 넣은 점수 Perm 99.6–99.99%, Cont 97.8–98.9%, App 99.7–99.9%</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>4DGT를 약 60초 영상 10개에 적용: 안 보이는 구간 Perm 2.69%, Cont 45.32%, App 61.44% (App은 10개 중 3개 사례)</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>모델별 고정 프레임 수와 해상도</td>
+</tr>
+<tr>
+<td>그림 5</td>
+<td>모델별·측면별 보이는 구간 대비 안 보이는 구간 하락</td>
+</tr>
+<tr>
+<td>그림 6</td>
+<td>지표 상관(Pearson r: Perm–App 0.93, Cont–Perm 0.34, Cont–App 0.54), 정적·동적 점수의 상관</td>
+</tr>
+<tr>
+<td>그림 14, 15</td>
+<td>모델 교체와 카메라 흔들림 아래의 순위 변화</td>
+</tr>
+<tr>
+<td>그림 17</td>
+<td>사람 판단과 자동 점수의 순위 상관: Perm 0.944, Cont 0.566, App 0.986 (유효 비교 826, 676, 675)</td>
+</tr>
+<tr>
+<td>그림 18, 19</td>
+<td>범주별 점수, 구간 내 진행에 따른 점수</td>
+</tr>
+</tbody>
+</table>
+<h3>3.3 사람 연구 (부록 D)</h3>
+<p>66개 모델 쌍마다 24개 사례, 66부 설문, 설문마다 본 문항 24개와 도입 예시 둘, 정답 대조 하나, A/B 위치를 바꾼 반복 하나를 둡니다. 대조 문항에서 생성 영상을 참조보다 좋다고 고르거나 반복 문항에서 답이 바뀌면 설문 전체를 제외하고, 남은 본 비교는 864개입니다. 승 1점, 무 0.5점, 패 0점의 승률을 모델별로 내서 12개 모델의 스피어만 상관을 냅니다(D.3).</p>
+<h2>4. 주장과 근거 위치</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>모든 모델이 안 보이는 구간에서 크게 나빠진다(&quot;seeing is not remembering&quot;)</td>
+<td>6.1절, 표 1, 그림 5</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>입력 관측을 목표 시점으로 투영하고 인페인팅하는 명시적 조건화(GEN3C, TrajectoryCrafter, NeoVerse)가 더 기억한다</td>
+<td>6.1절</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>기억은 다면적이다. 지표별로 강한 모델이 다르고 Cont는 Perm·App와 독립적이다</td>
+<td>6.1절, 그림 6(a)–(c)</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>정적 기억이 동적 기억을 예측한다</td>
+<td>6.1절, 그림 6(d)</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>360° 데이터가 기억을 키운다(Argus 사례). 다만 파노라마 학습만으로는 불충분하다</td>
+<td>6.1절</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>원인은 학습 데이터 편향이다(대상이 계속 보이는 영상 위주)</td>
+<td>1절, 6.1절, 8절. <strong>&quot;추측한다(conjecture)&quot;고 쓴 가설이며 검증 실험이 없다</strong></td>
+</tr>
+<tr>
+<td>P7</td>
+<td>지표는 모델 교체, 카메라 흔들림에도 순위를 대체로 유지하고, 사람 판단과 잘 맞는다</td>
+<td>부록 C.5–C.7, 표 3, D.3, 그림 17</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>지표는 기존 일반 영상 품질 지표와 다른 정보를 준다</td>
+<td>부록 C.8, 표 3(WorldScore 행)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계</h2>
+<ul>
+<li>저자가 쓴 한계(7절): 자세 추정(ViPE)과 물체 매칭·추적·점수를 모두 기성 모델로 하기 때문에 오차가 모델의 기억 능력과 별개로 점수에 섞입니다. 장면 분포는 YouTube 360° 영상에 묶입니다.</li>
+<li>우리가 본 한계는 <code>03</code>에 정량으로 적었고 요약은 다음과 같습니다.
+<ul>
+<li>표 1에 신뢰구간, 사례 수, 시드 변동이 없습니다. Cont와 App의 모집단(추적에 성공한 사례)이 모델마다 다르고 CUT3R는 동적 1,000개 중 267개뿐입니다(<code>03</code> §3).</li>
+<li>2,000쌍은 원본 영상 569개에서 나왔고 사례들이 영상 안에서 묶여 있습니다(<code>03</code> §8).</li>
+<li>정답이 물체 하나의 마스크와 중심 위치이고, 물체가 시야 밖에서 움직인 뒤의 &quot;정답 위치&quot;는 하나의 실현일 뿐입니다(<code>03</code> §2).</li>
+<li>6.1절의 일부 해석(명시적 조건화, 360° 모델의 동적 하락)은 모델별 교락(백본, 해상도, 프레임 수)을 통제하지 않았습니다(<code>03</code> §6–7).</li>
+<li>학습 데이터 편향 가설은 검증되지 않았습니다.</li>
+</ul>
+</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 분석: PersistBench</h1>
+<h2>1. 계보</h2>
+<pre><code>인지과학: 물체 영속성(Baillargeon 1987), 시공간 연속성(Spelke 1992), 외형 기반 개체화(Xu &amp; Carey 1996)
+        │  (기억을 영속성·운동·외형으로 나누는 근거, 2절 &quot;Visual memory in cognitive science&quot;)
+        ▼
+참조 없는 영상 평가: VBench, WorldScore, WCS ── 화소·내적 일관성 (일반 영상 품질)
+복원 평가: PSNR·SSIM·LPIPS (held-out view)  ── 렌더링 충실도
+VLM 공간기억: VSI-Bench, VSI-SUPER           ── 텍스트 질의응답
+동시 연구: Ma 외 &quot;Out of sight, out of mind?&quot;(상태 진화), LiveWorld(시야 밖 동역학)
+        │
+        ▼
+PersistBench = 360° 영상을 전지적 정답으로 쓰는 참조 기반·물체 중심 평가
+  (SAM2 추적 + VLM 존재 판정 + 마스크 중심 거리 + DINOv2 마스크 풀링)
+</code></pre>
+<p>기여는 모델이 아니라 <strong>평가 설계</strong>입니다. 새 아이디어는 (i) 같은 360° 장면에서 입력과 참조를 분리해 시야 밖 정답을 만드는 것과 (ii) 그 정답 위에서 기억을 영속성, 운동, 외형 세 지표로 쪼개는 것입니다.</p>
+<h2>2. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>역할</th>
+<th>이 저장소 분석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>360° 영상</td>
+<td>360-1M (Wallingford 외, NeurIPS 2024), Argus (Luo 외, ICCV 2025)의 수집 절차</td>
+<td>입력·참조 쌍의 원천</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>카메라 자세</td>
+<td>ViPE (Huang 외), GeoCalib (ECCV 2024)</td>
+<td>정답 카메라 궤적</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>물체 발견</td>
+<td>Qwen3-VL-Plus</td>
+<td>클립당 5프레임에서 정적·동적 물체 선택</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>물체 추적(데이터)</td>
+<td>SAM3 (ICLR 2026)</td>
+<td>360° 영상의 인스턴스 추적</td>
+<td><code>sam3/</code></td>
+</tr>
+<tr>
+<td>마스크 정제·평가 추적</td>
+<td>SAM2.1 Large</td>
+<td>참조 마스크 정제, 모델 출력에서 물체 추적</td>
+<td><code>sam2/</code></td>
+</tr>
+<tr>
+<td>초기 매칭</td>
+<td>DINOv3-L/16</td>
+<td>첫 가시 프레임에서 물체 위치 찾기</td>
+<td><code>dinov3/</code></td>
+</tr>
+<tr>
+<td>외형 특징</td>
+<td>DINOv2-L/14 (코드는 레지스터 포함 <code>dinov2_vitl14_reg</code>)</td>
+<td>App 지표</td>
+<td><code>dinov2/</code></td>
+</tr>
+<tr>
+<td>존재 판정(VLM)</td>
+<td>Qwen3.8-27B</td>
+<td>Perm의 VLM 항</td>
+<td><code>llm_as_judge/</code></td>
+</tr>
+<tr>
+<td>카메라 궤적 최적화</td>
+<td>B-spline, L-BFGS-B</td>
+<td>보임/안 보임 일정을 만족하는 궤적</td>
+<td>없음</td>
+</tr>
+<tr>
+<td>지표 설계</td>
+<td>지수 감쇠·크기 정규화 거리는 Ronchi &amp; Perona (ICCV 2017, 다인 자세 추정 오차 진단)의 정규화 방식을 따른다고 3.2절이 인용함(논문 [62]. 어느 식을 가리키는지는 확인하지 않음)</td>
+<td>Cont</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 가까운 대안</h2>
+<table>
+<thead>
+<tr>
+<th>대안</th>
+<th>무엇을 측정하나</th>
+<th>PersistBench와의 차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WorldScore (Duan 외, ICCV 2025)</td>
+<td>월드 생성의 제어성·품질·동적</td>
+<td>참조 없음, 물체 단위가 아님. 논문 부록 C.8이 12개 방법 순위에서 상관이 0 이하인 칸이 절반 이상이라고 보고</td>
+</tr>
+<tr>
+<td>VBench 계열</td>
+<td>영상 품질 다차원</td>
+<td>화소·내적 일관성</td>
+</tr>
+<tr>
+<td>VSI-Bench, VSI-SUPER</td>
+<td>VLM의 공간 기억 질의응답</td>
+<td>텍스트로 환원, 시각 출력이 아님</td>
+</tr>
+<tr>
+<td>복원 벤치(Mip-NeRF 360, 동적 NVS reality check)</td>
+<td>held-out view 렌더링 충실도</td>
+<td>물체 중심이 아님</td>
+</tr>
+<tr>
+<td>Ma 외 (state evolution), LiveWorld</td>
+<td>시야 밖 동역학, 물체 영속성</td>
+<td>논문이 &quot;동시 연구&quot;로 가장 가깝다고 인정하며 참조 기반·다면 평가라는 점을 차별점으로 제시</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소와 연결되는 분석</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>point4d/</code></td>
+<td>장기 4D 운동 재구성. PersistBench는 점 구름을 내는 모델을 범위 밖으로 두었고(2절), 점 추적·재구성 계열의 &quot;기억&quot;은 렌더링 인터페이스를 붙여야 평가할 수 있습니다</td>
+</tr>
+<tr>
+<td><code>vggt/</code>, <code>dust3r/</code>, <code>pi3_geometry/</code></td>
+<td>정적 다시점 기하 모델. 논문은 DUSt3R류를 &quot;렌더 가능하지 않은 출력&quot;으로 분류해 평가하지 않았습니다. 비교 조건(집계 방식, 초기화) 점검의 틀은 <code>pi3_geometry/</code>가 먼저 정리했습니다</td>
+</tr>
+<tr>
+<td><code>ovggt/</code></td>
+<td>스트리밍 기하 모델의 상수 비용 KV 메모리. CUT3R 같은 재귀 상태 모델은 PersistBench에서 Perm 3.14%(정적)로 가장 낮아 &quot;상태가 있어도 기억하지 않는다&quot;는 사례입니다</td>
+</tr>
+<tr>
+<td><code>cotracker/</code></td>
+<td>점 추적기. PersistBench의 추적은 SAM2이고 점 추적기와 다릅니다. 가려짐 뒤에도 점을 유지하는 능력은 비슷한 질문이지만 평가 단위(점 대 물체)가 다릅니다</td>
+</tr>
+<tr>
+<td><code>sam2/</code>, <code>sam3/</code>, <code>dinov2/</code>, <code>dinov3/</code></td>
+<td>지표에 쓰인 도구. 모델 교체 절제가 순위를 대체로 유지한다는 논문 주장(부록 C.5)의 입력입니다</td>
+</tr>
+<tr>
+<td><code>benchmark_health_index/</code>, <code>eval_error_bars/</code>, <code>quantifying_variance/</code>, <code>llm_as_judge/</code></td>
+<td>벤치마크 점수의 표본 오차, 판정자 의존성을 점검하는 틀. 이 폴더의 <code>03</code> §3–§8이 같은 틀로 PersistBench를 점검합니다</td>
+</tr>
+<tr>
+<td><code>lingbot_map/</code>, <code>depth_anything_3/</code></td>
+<td>기하·지도 모델. DA3는 CogNVS, GEN3C의 깊이 추정기로 쓰입니다(부록 F.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>크기·별</th>
+<th>마지막 갱신</th>
+<th>메모</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평가 코드 <code>PersistBench</code></td>
+<td>github.com/guangzhaohe/PersistBench</td>
+<td>MIT</td>
+<td>2.4 MB, 별 2</td>
+<td>2026-10-05 (커밋 <code>c888e25</code>)</td>
+<td>사용자 모델 추론·평가·집계. 논문 기준선 코드는 &quot;공개 예정&quot; 체크리스트(미완)</td>
+</tr>
+<tr>
+<td>데이터 생성 <code>PersistBenchDataGen</code></td>
+<td>github.com/guangzhaohe/PersistBenchDataGen</td>
+<td>MIT</td>
+<td>34 MB(clone), 별 2</td>
+<td>2026-10-02 (커밋 <code>0b243d4</code>)</td>
+<td>360° 영상에서 쌍을 만드는 파이프라인. 예시 두 개 포함</td>
+</tr>
+<tr>
+<td>데이터 <code>PersistBenchDataset</code></td>
+<td>huggingface.co/datasets/therealguangzhaohe/PersistBenchDataset</td>
+<td>CC BY-NC 4.0</td>
+<td>주석 parquet, <code>data.db</code>, 레시피(<code>recipes/*.npz</code>)</td>
+<td>2026-10-05</td>
+<td>영상은 YouTube에서 <code>yt-dlp</code>로 다시 받아 재구성하는 방식(원본 영상은 배포하지 않음)</td>
+</tr>
+<tr>
+<td>리더보드 Space</td>
+<td>huggingface.co/spaces/therealguangzhaohe/PersitBenchLeaderboard</td>
+<td>명시 없음</td>
+<td>점수 CSV 4.9 KB, 사례 목록 137 KB</td>
+<td>2026-10-05</td>
+<td>표 1과 같은 수치에 <strong>유효 사례 수</strong>가 붙은 <code>scores.csv</code> 포함</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>guangzhaohe.com/persistbench</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>표 1(정적) 재게시, 시각화</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>데이터는 YouTube 원본을 사용자가 다시 내려받는 구조라, 영상이 삭제되면 사례가 사라지거나 <code>success</code>가 달라질 수 있습니다. 코드 문서에는 삭제된 영상의 처리 규칙이 없습니다(<code>persistbench dataset download</code>가 실패한 사례를 다루는 방식은 확인하지 못했습니다).</li>
+<li>리더보드 Space의 <code>audit.json</code>은 24개 보고서(12개 모델 × 정적·동적)와 사례 24,000개를 점검해 표 1의 138개 수치가 불일치 0이라고 적습니다. 이것은 <strong>저장된 프레임 점수를 다시 평균한 점검</strong>이지 모델과 판정자를 다시 돌린 것이 아닙니다(<code>04</code> D6).</li>
+</ul>
+</section>
+<section class="chapter"><h1>03. 분석: 표 재계산, 정답 정의, 표본 수와 점수 차이</h1>
+<p>모든 계산은 <code>analysis/fm4d_checks.py</code>(닫힌 식과 정확한 순열 열거만 사용, 수 초, 최대 RSS 72 MB)이고 결과는 <code>analysis/fm4d_checks_results.json</code>에 있습니다. 입력은 논문 표 1·3을 <code>pdftotext</code>로 읽은 값, 저자가 공개한 리더보드 점수 파일(<code>scores.csv</code>, 유효 사례 수 포함)과 사례 목록(<code>benchmark_cases.json</code>)입니다. <strong>모델 추론, 판정자(VLM) 호출, SAM2 추적, 데이터 다운로드는 하지 않았습니다.</strong></p>
+<h2>0. 한눈에 보기</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>결과</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1</td>
+<td>논문 표 1의 138개 수치(12모델 × 6칸 × 2구간 − HyDRA 보이는 구간 6칸)가 저자 공개 점수 파일과 소수 둘째 자리까지 모두 일치하고, '전체' 행은 유효 사례 수 가중 평균과 일치합니다</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>V2</td>
+<td>66개 모델·측면·부분집합 칸 모두에서 안 보이는 구간이 보이는 구간보다 낮습니다(최소 하락 9.07 %p, GEN3C 동적 Perm). &quot;모두 하락한다&quot;는 주장은 표에서 성립합니다</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>V3</td>
+<td>정답은 <strong>물체 하나의 마스크·중심·외형 특징</strong>입니다. Perm의 VLM 판정은 &quot;같은 의미 범주의 물체가 보이는가&quot;를 묻기 때문에, 같은 범주의 다른 개체나 생성된 일반 물체도 통과할 수 있고 음성 대조(입력을 바꾼 대조 실험)가 논문에 없습니다</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>V4</td>
+<td>Cont·App의 모집단이 모델마다 다릅니다. 안 보이는 구간에서 정의된 사례는 CUT3R 906개(45%), 4DGT 1,140개(57%)부터 GEN3C 1,913개(96%)까지입니다. 이 사례 수가 표 1과 본문에 없습니다</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>V5</td>
+<td>표 1의 안 보이는 구간 점수 126개 인접 순위 쌍 가운데 85개(67%)가 사례 수준 분산 상한(0.25) 기준 95% 반폭으로 구분되지 않습니다. 6.1절의 &quot;Argus가 정적 Perm·Cont 최고&quot;는 0.09 %p, 3.81 %p 차이라 구분되지 않습니다</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>V6</td>
+<td>그림 6(a)의 Cont–App r = 0.54는 표 1의 안 보이는 구간 24점에서 0.30(스피어만 0.34)이고, 표 2의 Cont–Perm 0.343은 0.18–0.31입니다. 몇 가지 집계 단위를 시도했지만 재현하지 못했습니다</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>V7</td>
+<td>&quot;명시적 조건화가 더 기억한다&quot;는 서술에서 세 모델(GEN3C, TrajectoryCrafter, NeoVerse)을 고른 것은 사후 선택입니다. 표 1의 Memory 열 기준(명시적 5개)이면 정확 순열 검정 p = 0.59(정적 Perm), 0.36(전체 Perm)으로 유의하지 않습니다</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>V8</td>
+<td>&quot;정적 기억이 동적 기억을 예측한다&quot;의 Perm 상관(r = 0.88)은 하위 4개와 상위 8개 모델의 격차가 만든 것이고, 정적 Perm 40% 이상 8개 모델만 보면 r = 0.30(95% 구간 −0.51 ~ 0.83)입니다</td>
+<td>§7</td>
+</tr>
+<tr>
+<td>V9</td>
+<td>2,000쌍은 원본 영상 569개(1,900개 클립)에서 나왔습니다. 영상 안의 상관이 클수록 유효 표본 수가 줄고, 군집 내 상관 0.1이면 약 1,029쌍입니다</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>V10</td>
+<td>사람 연구는 설문 66부 중 36부(45% 제외)만 남았고, Cont의 사람 일치도 ρ = 0.566은 12개 모델 기준 95% 구간이 −0.06 ~ 0.87이며 0을 포함합니다</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>V11</td>
+<td>표 3의 스피어만 값 108개 가운데 103개가 n = 12(동순위 없음)에서 도달 가능한 값이고, 나머지 5개는 WorldScore 행(동순위 가능)입니다. 불일치는 없습니다</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>V12</td>
+<td>WorldScore와의 상관 36개 중 20개(56%)가 0 이하라는 서술은 표 3과 일치합니다</td>
+<td>§9</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 표 1 옮김과 집계 검산</h2>
+<h3>1.1 논문 표 대 저자 공개 점수 (V1)</h3>
+<p><code>paper.txt</code>에서 표 1의 12개 모델 행을 읽어(정적 Perm·Cont·App, 동적 Perm·Cont·App, 각 칸에 안 보이는 구간 값과 괄호의 보이는 구간 값) 리더보드 <code>scores.csv</code>와 칸마다 대조했습니다.</p>
+<ul>
+<li>비교한 칸은 138개이고 불일치는 0개입니다(허용 오차 0.005).</li>
+<li>리더보드의 '전체(all)' 행은 정적·동적 값을 각 부분집합의 유효 사례 수로 가중 평균한 값과 일치합니다(0.011 이내, 불일치 0개). Cont와 App의 전체 행은 사례 수가 다른 두 부분집합을 가중해야 하므로, 사례 수 없이 두 값을 단순 평균하면 틀립니다. 예를 들어 CUT3R의 Cont는 (70.66 × 639 + 58.27 × 267) / 906 = 67.01이고 단순 평균은 64.47입니다.</li>
+<li>이 일치는 저자의 자체 점검(<code>audit.json</code>: 24개 보고서, 사례 24,000개, 불일치 0)과 같은 결론이고, 모델·판정자를 다시 돌려서 얻은 것이 아니라 <strong>저장된 점수의 재집계</strong>라는 한계가 같습니다(<code>04</code> D6).</li>
+</ul>
+<h3>1.2 보이는 구간 대비 하락 (V2)</h3>
+<p>HyDRA의 보이는 구간은 입력 자체가 조건이라 N/A이고(표 1 캡션), 나머지 11개 모델의 정적·동적 × 3지표 = 66칸에서 (보이는 구간 − 안 보이는 구간)을 계산했습니다.</p>
+<ul>
+<li>66칸 모두 양수입니다. 최소는 GEN3C 동적 Perm의 9.07 %p이고, Perm 하락은 9.07–92.32 %p(최대는 4DGT 동적 96.21 → 3.89)입니다.</li>
+<li>따라서 &quot;모든 모델이 안 보이는 구간에서 나빠진다&quot;는 표에서 성립합니다. 다만 이것이 곧 <strong>기억 부재</strong>의 증거인지는 구간 사이의 다른 차이(§2.3)에 달려 있습니다.</li>
+</ul>
+<h2>2. 정답은 무엇인가: 물체 단위 정의 (초점 1)</h2>
+<h3>2.1 정답의 구성</h3>
+<table>
+<thead>
+<tr>
+<th>요소</th>
+<th>정의</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>대상 물체</td>
+<td>클립(10초)마다 Qwen3-VL-Plus가 5개 프레임에서 고른 정적 또는 동적 물체 하나. 면적 상위 10개를 후보로 쌍을 만들지만 최종 2,000쌍의 클립은 1,900개(쌍당 1.05)라 사실상 클립당 한 물체입니다</td>
+<td>부록 A.2, A.3, <code>benchmark_cases.json</code></td>
+</tr>
+<tr>
+<td>참조 마스크</td>
+<td>SAM3로 360° 영상에서 추적하고 투시 영상에서 SAM2로 정제한 마스크. 면적이 화면의 2% 미만이거나 70% 초과인 쌍은 버립니다</td>
+<td>부록 A.4</td>
+</tr>
+<tr>
+<td>안 보임·보임</td>
+<td>입력 뷰에서의 가시성 값. 코드 기준 0.7 초과가 보임, 0.3 미만이 안 보임이고 <strong>그 사이 프레임은 어느 구간에도 들어가지 않습니다</strong>. 논문 본문과 부록에는 임계값이 없습니다</td>
+<td>공식 코드 <code>data-format.md</code> (<code>04</code> D2)</td>
+</tr>
+<tr>
+<td>점수 시작</td>
+<td>첫 가시 프레임 이전 프레임은 점수에서 제외합니다</td>
+<td>부록 B, 코드</td>
+</tr>
+<tr>
+<td>Perm 정답</td>
+<td>같은 시각 참조 프레임에서 참조 마스크 상자(10% 여유)로 자른 조각과 비교해, 예측 마스크 상자 조각에 &quot;같은 의미 범주 물체가 보이는가&quot;를 VLM이 판정(Qwen3.8-27B, 온도 0)</td>
+<td>부록 B, 그림 10</td>
+</tr>
+<tr>
+<td>Cont 정답</td>
+<td>참조 마스크의 중심 위치와 평균 면적(크기 정규화)</td>
+<td>식 4</td>
+</tr>
+<tr>
+<td>App 정답</td>
+<td>참조 프레임의 참조 마스크 안 DINOv2 패치 특징 평균</td>
+<td>식 5</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 물체 단위 정의가 평가하는 것과 평가하지 못하는 것</h3>
+<ul>
+<li><strong>장점</strong>: 참조 영상에서 물체가 항상 보이므로 시야 밖 시점에서 물체가 있었어야 하는 위치와 모습에 대한 기준이 생기고, 참조 영상 자체를 같은 파이프라인에 넣으면 Perm 99.6–99.99%, Cont 97.8–98.9%, App 99.7–99.9%(표 4)가 나와 상한이 닫힙니다.</li>
+<li><strong>음성 대조가 없습니다.</strong> 입력을 다른 장면으로 바꾼 채 같은 카메라 탐침을 주는 대조, 또는 대상 물체를 가린 입력 대조가 논문에 없습니다. 그래서 점수 0이 아닌 값이 &quot;기억의 결과&quot;인지 &quot;같은 범주의 물체를 그려 넣는 사전 지식의 결과&quot;인지 분리되지 않습니다(추측. 입력을 바꾼 음성 대조 실험이 필요하며 모델 추론이 들어가 이 맥에서는 하지 않았습니다).
+<ul>
+<li>근거: Perm의 VLM 프롬프트는 &quot;same semantic target object ... without requiring matching appearance&quot;이고 &quot;pose, scale, lighting, texture, color, shape details, generated appearance가 달라도 된다&quot;고 허용합니다(그림 10). 논문도 C.2에서 VLM이 근처의 다른 나무를 대상 나무로 착각하는 사례를 보여 주고, 이를 막는 것이 SAM2 항이라고 설명합니다. 그러나 SAM2는 <strong>추적 가능한 마스크가 있는가</strong>만 보므로 같은 범주의 다른 개체가 같은 자리에 생성되면 두 항이 모두 참이 될 수 있습니다.</li>
+<li>App의 DINO 코사인은 범주 수준 유사도를 크게 반영합니다(저자도 C.1에서 CLIP이 좋은 쌍과 나쁜 쌍 모두에 높은 점수를 준다고 보고합니다). 다른 개체·같은 범주의 코사인 기준선(바닥값)은 없습니다.</li>
+</ul>
+</li>
+<li><strong>동적 물체의 정답은 하나의 실현입니다.</strong> 물체가 입력 시야 밖에서 움직인 뒤의 위치는 입력만으로 결정되지 않습니다. 저자도 E.4에서 이 모호성을 인정합니다(&quot;multiple trajectories may be plausible&quot;). 따라서 동적 Cont·Perm은 기억에 더해 <strong>예측</strong>을 섞은 지표이고, 정적과 동적 점수를 같은 &quot;기억&quot; 축에 놓는 해석(6.1절)에는 단서가 필요합니다.</li>
+<li><strong>탐침 카메라가 정답 위치를 정합니다.</strong> 참조 카메라는 물체를 항상 시야에 두도록 최적화됩니다(A.3, 약한 중심화 항 포함). 모델은 그 카메라로 렌더링해야 하므로 &quot;물체가 어디에 있는가&quot;의 일부 정보가 탐침에 들어 있습니다(추측: 정적 Cont가 대체로 높은 이유의 일부일 수 있음. 참조 마스크 중심의 화면 내 분포를 알면 확인 가능하며 데이터 접근이 필요합니다).</li>
+</ul>
+<h3>2.3 안 보이는 구간 대 보이는 구간 사이의 비교 조건</h3>
+<ul>
+<li>두 구간은 같은 클립의 시간상 다른 부분입니다. 입력 카메라가 &quot;안 보임 → 보임 → 안 보임&quot;이므로(A.3) 안 보이는 구간이 뒤쪽 시각을 많이 차지하고, 시간에 따른 점수 하락(E.3, 그림 19)이 구간 효과와 섞입니다.</li>
+<li>본문 4.2절은 &quot;처음에는 보이고 나중에 떠난다&quot;고 쓰고 부록 A.3은 &quot;안 보임 → 보임 → 안 보임&quot;이라고 씁니다. 첫 안 보임 구간은 점수에서 빠지므로(B, 코드) 결과에는 영향이 없지만, 본문 서술과 부록이 다릅니다(<code>04</code> D2).</li>
+<li>안 보이는 구간 중앙값 2.50–2.62초, 가시 구간 중앙값 2.62초입니다(A.5). 이 길이에서 측정한 &quot;기억&quot;은 수 초 단위의 단기입니다. 논문도 &quot;short-term consistency&quot;라고 씁니다(초록).</li>
+</ul>
+<h2>3. 모델별 유효 사례 수와 선택 효과 (V4, 초점 2)</h2>
+<h3>3.1 Cont·App의 모집단</h3>
+<p>Cont와 App는 SAM2가 비어 있지 않은 마스크를 낸 프레임에서만 계산하고(3.2절), 그런 프레임이 하나도 없는 사례는 평균에서 빠집니다(공식 코드 <code>motion_continuity.py</code>의 nan 처리). 저자의 리더보드 파일에서 안 보이는 구간의 유효 사례 수(1,000개 중)는 다음과 같습니다. Cont와 App의 유효 사례 수는 모든 모델에서 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>정적 유효</th>
+<th>동적 유효</th>
+<th>전체 비율</th>
+<th>안 보이는 구간 Perm(전체)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CUT3R</td>
+<td>639</td>
+<td>267</td>
+<td>45%</td>
+<td>2.06</td>
+</tr>
+<tr>
+<td>4DGT</td>
+<td>693</td>
+<td>447</td>
+<td>57%</td>
+<td>9.96</td>
+</tr>
+<tr>
+<td>ViewPoint</td>
+<td>544</td>
+<td>500</td>
+<td>52%</td>
+<td>20.24</td>
+</tr>
+<tr>
+<td>Imagine360</td>
+<td>861</td>
+<td>798</td>
+<td>83%</td>
+<td>30.01</td>
+</tr>
+<tr>
+<td>CogNVS</td>
+<td>612</td>
+<td>823</td>
+<td>72%</td>
+<td>51.99</td>
+</tr>
+<tr>
+<td>ReCamMaster</td>
+<td>833</td>
+<td>661</td>
+<td>75%</td>
+<td>57.55</td>
+</tr>
+<tr>
+<td>CubeComposer</td>
+<td>928</td>
+<td>833</td>
+<td>88%</td>
+<td>59.42</td>
+</tr>
+<tr>
+<td>HyDRA</td>
+<td>880</td>
+<td>814</td>
+<td>85%</td>
+<td>62.94</td>
+</tr>
+<tr>
+<td>NeoVerse</td>
+<td>903</td>
+<td>691</td>
+<td>80%</td>
+<td>66.62</td>
+</tr>
+<tr>
+<td>Argus</td>
+<td>976</td>
+<td>906</td>
+<td>94%</td>
+<td>73.24</td>
+</tr>
+<tr>
+<td>TrajectoryCrafter</td>
+<td>954</td>
+<td>946</td>
+<td>95%</td>
+<td>79.68</td>
+</tr>
+<tr>
+<td>GEN3C</td>
+<td>950</td>
+<td>963</td>
+<td>96%</td>
+<td>85.51</td>
+</tr>
+</tbody>
+</table>
+<p>(Perm의 모집단은 모든 모델이 정적 1,000·동적 1,000입니다.)</p>
+<p><img src="figures/own_valid_cases.png" alt="Perm과 Cont·App 정의 사례 비율" /></p>
+<p>그래프: 우리가 그린 것입니다. 유효 사례 비율과 Perm의 스피어만 상관은 0.909(12개 모델)입니다.</p>
+<h3>3.2 이것이 의미하는 것</h3>
+<ul>
+<li><strong>Cont·App의 순위는 &quot;잘 기억하는 정도&quot;가 아니라 &quot;추적이 된 사례만 놓고 본 위치·외형 정확도&quot;입니다.</strong> 모집단이 Perm과 같은 방향으로 달라집니다(상관 0.909). CUT3R의 동적 Cont 58.27%는 1,000개 중 267개 사례의 평균이고, GEN3C의 64.62%는 963개 사례의 평균이라 같은 모집단이 아닙니다.</li>
+<li>정적·안 보이는 구간 Cont 순위에서 <strong>CUT3R(Perm 3.14%)가 70.66%로 4위</strong>이고 TrajectoryCrafter(Perm 81.56%, 70.14%), 4DGT(Perm 16.03%, 70.34%), CogNVS(Perm 41.98%, 67.91%), NeoVerse(Perm 78.92%, 63.66%)보다 높습니다. 물체를 거의 그리지 못하는 모델이 &quot;운동 연속성&quot;에서 중간 이상으로 보이는 이유가 이것입니다.</li>
+<li>논문도 표 2에서 모든 프레임 집계(추적 안 된 프레임을 0점)가 Cont–Perm 순위 상관을 0.343에서 0.685로 두 배 올린다고 보이며, 기본 집계가 이 선택 효과를 쓴 것임을 알고 있습니다(C.4). 다만 어느 모집단 위에서 비교한 값인지(사례 수)는 본문 표 1에 없습니다.</li>
+<li><strong>판정</strong>: Cont와 App를 모델 간 우열로 인용할 때는 반드시 유효 사례 수를 같이 적어야 합니다. 유효 사례 수는 저자의 리더보드 파일(<code>scores.csv</code>의 <code>*_valid_cases</code> 열)에서 얻을 수 있습니다.</li>
+</ul>
+<h2>4. 점수 차이와 순위의 확실성 (V5, 초점 2)</h2>
+<h3>4.1 표본 오차 상한</h3>
+<p>표 1은 신뢰구간, 표준오차, 시드 변동을 보고하지 않습니다. 모델 출력은 사례마다 한 번씩만 생성되고(부록 F: &quot;run each baseline once&quot;), 일부 모델은 확산 모델의 고정 시드(CogNVS 42)를 씁니다. 따라서 불확실성은 <strong>사례 표집</strong>에서만 옵니다. 사례 수준 점수는 공개되지 않아 분산을 모르므로, [0, 1] 값의 분산 상한 0.25로 표준오차 상한을 잡았습니다(App의 코사인은 음수가 될 수 있어 이 가정은 근사입니다).</p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>사례 수</th>
+<th>표준오차 상한</th>
+<th>95% 반폭 상한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Perm (정적 또는 동적)</td>
+<td>1,000</td>
+<td>1.58 %p</td>
+<td>3.10 %p</td>
+</tr>
+<tr>
+<td>두 모델 점수 차이(독립 가정)</td>
+<td>1,000, 1,000</td>
+<td>2.24 %p</td>
+<td>4.38 %p</td>
+</tr>
+<tr>
+<td>CUT3R 동적 Cont·App</td>
+<td>267</td>
+<td>3.06 %p</td>
+<td>6.00 %p</td>
+</tr>
+</tbody>
+</table>
+<p>같은 사례를 모든 모델이 푸는 쌍 설계이므로 실제 차이의 분산은 이보다 작을 수 있습니다(양의 상관이 있으면 줄어듭니다). 반대로 아래 §8의 군집을 반영하면 커집니다. 이 구간은 <strong>상한이고 참 구간이 아닙니다.</strong></p>
+<h3>4.2 구분되지 않는 인접 쌍</h3>
+<p>점수 순으로 정렬한 인접 모델 쌍의 차이가 위 상한 반폭보다 작으면 구분되지 않는 것으로 셉니다(HyDRA는 보이는 구간에서 제외).</p>
+<table>
+<thead>
+<tr>
+<th>부분집합 · 지표</th>
+<th>안 보이는 구간</th>
+<th>보이는 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>정적 Perm</td>
+<td>5 / 11</td>
+<td>8 / 10</td>
+</tr>
+<tr>
+<td>정적 Cont</td>
+<td>8 / 11</td>
+<td>8 / 10</td>
+</tr>
+<tr>
+<td>정적 App</td>
+<td>7 / 11</td>
+<td>8 / 10</td>
+</tr>
+<tr>
+<td>동적 Perm</td>
+<td>4 / 11</td>
+<td>7 / 10</td>
+</tr>
+<tr>
+<td>동적 Cont</td>
+<td>10 / 11</td>
+<td>6 / 10</td>
+</tr>
+<tr>
+<td>동적 App</td>
+<td>6 / 11</td>
+<td>8 / 10</td>
+</tr>
+<tr>
+<td>합계</td>
+<td>40 / 66</td>
+<td>45 / 60</td>
+</tr>
+</tbody>
+</table>
+<p>합계로 126개 인접 쌍 가운데 85개(67%)가 구분되지 않습니다. 모델 사이의 큰 격차(3개 군집: CUT3R·4DGT 등 하위, 중간, GEN3C·TrajectoryCrafter 등 상위)는 모두 구분되고, 같은 군집 안의 순위는 대부분 구분되지 않습니다.</p>
+<p><img src="figures/own_perm_ci.png" alt="안 보이는 구간 Perm 순위와 분산 상한 반폭" /></p>
+<p>그래프: 우리가 그린 것입니다. 오차 막대는 ±3.1 %p(분산 상한 기준)이고 사례 수준 분산이 공개되면 좁아질 수 있습니다.</p>
+<h3>4.3 본문 서술 점검</h3>
+<table>
+<thead>
+<tr>
+<th>6.1절 서술</th>
+<th>표 1 값</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Argus가 정적 부분집합에서 Perm과 Cont 최고</td>
+<td>Perm 84.06 대 GEN3C 83.97 (0.09 %p), Cont 80.60 대 76.79 (3.81 %p, 반폭 상한 4.47)</td>
+<td>구분되지 않음. 최고 순위가 아니라 공동 선두로 써야 합니다</td>
+</tr>
+<tr>
+<td>명시적 조건화 모델(GEN3C, TrajectoryCrafter, NeoVerse)이 안 보이는 구간에서 &quot;다른 모델보다 크게 앞선다&quot;</td>
+<td>정적 Perm: Argus 84.06이 TrajectoryCrafter 81.56, NeoVerse 78.92보다 높음. 동적 Perm: NeoVerse 54.31이 Argus 62.42, CogNVS 61.99, HyDRA 55.49보다 낮음</td>
+<td>세 모델 모두가 일관되게 앞서지 않습니다(§6)</td>
+</tr>
+<tr>
+<td>GEN3C와 4DGT가 모두 Cont를 잘한다</td>
+<td>정적 안 보이는 구간 Cont 76.79와 70.34. 4DGT의 유효 사례는 693개(정적), 447개(동적)</td>
+<td>4DGT는 Perm 16.03%, 유효 사례 57%라 모집단이 다릅니다(§3)</td>
+</tr>
+<tr>
+<td>NeoVerse와 Imagine360이 &quot;동적을 똑같이 잘 추적한다&quot;</td>
+<td>안 보이는 구간 Cont: 정적 63.66 대 53.78, 동적 48.01 대 44.86</td>
+<td>그림 5의 하락 크기를 말하는지, 절대 Cont를 말하는지 표 1만으로는 확인되지 않습니다. 절대값 차이는 정적 9.88 %p, 동적 3.15 %p입니다</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 지표 상관의 재현 (V6)</h2>
+<p>저자가 보고한 상관을 표 1(저자 공개 점수 포함)에서 다시 만들어 보았습니다. 보고된 값은 그림 6(a)의 Pearson r(안 보이는 구간, 정적·동적 합쳐 계산)과 표 2의 스피어만(12개 방법)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>단위</th>
+<th>n</th>
+<th>Perm–App</th>
+<th>Cont–Perm</th>
+<th>Cont–App</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문 그림 6(a) (Pearson)</td>
+<td>—</td>
+<td>0.93</td>
+<td>0.34</td>
+<td>0.54</td>
+</tr>
+<tr>
+<td>논문 표 2, 추적 프레임 집계 (스피어만)</td>
+<td>12</td>
+<td>0.965</td>
+<td>0.343</td>
+<td>—</td>
+</tr>
+<tr>
+<td>표 1 안 보이는 구간, 정적·동적 24점 (Pearson)</td>
+<td>24</td>
+<td>0.915</td>
+<td>0.252</td>
+<td>0.303</td>
+</tr>
+<tr>
+<td>같은 24점 (스피어만)</td>
+<td>24</td>
+<td>0.913</td>
+<td>0.314</td>
+<td>0.339</td>
+</tr>
+<tr>
+<td>전체 행, 안 보이는 구간 12점 (스피어만)</td>
+<td>12</td>
+<td>0.853</td>
+<td>0.175</td>
+<td>0.042</td>
+</tr>
+<tr>
+<td>전체 행, 두 구간 합쳐 23점 (피어슨)</td>
+<td>23</td>
+<td>0.965</td>
+<td>0.629</td>
+<td>0.621</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Perm–App(0.93 대 0.915, 0.913)은 근접하게 다시 만들어집니다. <strong>Cont–App 0.54는 어떤 단위에서도 0.34를 넘지 못합니다.</strong> Cont–Perm 0.34는 24점 스피어만 0.314에 가깝지만 Pearson으로는 0.252이고, 표 2의 0.343은 12점 전체 행에서 0.175입니다.</li>
+<li>저자가 사례 단위나 다른 집계(예: 모델-범주-구간 단위)에서 계산했을 가능성이 있습니다. 어떤 단위인지가 그림 6과 표 2 캡션에 적혀 있지 않아 확인할 수 없습니다.</li>
+<li>어느 단위에서든 <strong>Cont의 모델 간 상관은 낮고, 12개 모델 스피어만 0.175의 95% 구간은 대략 −0.45 ~ 0.69</strong>입니다. &quot;Cont는 별도 능력&quot;이라는 해석은 이 낮은 상관이 §3의 선택 효과(추적에 성공한 사례만 평균)에서 나온 부분을 분리하지 못합니다. 선택 효과를 줄이는 모집단 통일(모든 모델이 정의된 사례만)이 필요합니다.</li>
+<li>반면 Perm–App 상관이 높은 것(0.85–0.97)은 두 지표가 같은 추적 성공 여부에 의존한다는 설명과 일치합니다(App는 추적된 프레임에서만 계산).</li>
+</ul>
+<h2>6. &quot;명시적 조건화가 기억을 돕는다&quot; 검정 (V7, 초점 2)</h2>
+<p>6.1절은 GEN3C, TrajectoryCrafter, NeoVerse를 &quot;입력 관측을 목표 시점에 투영한 뒤 인페인팅&quot;하는 명시적 조건화 모델로 묶습니다. 표 1의 Memory 열은 4DGT, CogNVS, NeoVerse, TrajectoryCrafter, GEN3C 다섯 개를 Explicit로 표시하고, 서술과 표가 다릅니다. 부록 F.1은 CogNVS도 &quot;깊이를 추정해 프레임을 목표 카메라로 정방향 워핑한 뒤 인페인팅&quot;한다고 적습니다. 즉 서술의 기계적 정의에 CogNVS도 들어갑니다.</p>
+<p>정확 순열 검정(모든 분할을 열거, 두 집단 평균 차이의 양측 p)을 12개 모델 위에서 했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>집단</th>
+<th>분할 수</th>
+<th>정적 Perm 차이, p</th>
+<th>동적 Perm</th>
+<th>전체 Perm</th>
+<th>전체 Cont</th>
+<th>전체 App</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>서술의 3개 (GEN3C, TC, NeoVerse) 대 나머지 9</td>
+<td>220</td>
+<td>+35.1 %p, 0.055</td>
+<td>+37.8, 0.036</td>
+<td>+36.5, 0.032</td>
+<td>+7.3, 0.40</td>
+<td>+28.1, 0.018</td>
+</tr>
+<tr>
+<td>워핑 후 인페인팅 4개 (위 3개 + CogNVS) 대 나머지 8</td>
+<td>495</td>
+<td>+24.7, 0.178</td>
+<td>+38.3, 0.022</td>
+<td>+31.5, 0.065</td>
+<td>+8.5, 0.25</td>
+<td>+26.2, 0.012</td>
+</tr>
+<tr>
+<td>표 1 Memory 열 Explicit 5개 대 나머지 7</td>
+<td>792</td>
+<td>+9.2, 0.592</td>
+<td>+21.1, 0.199</td>
+<td>+15.1, 0.359</td>
+<td>+10.7, 0.135</td>
+<td>+16.6, 0.124</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>서술의 3개 집단은 Perm과 App에서 유의하지만 <strong>집단을 사후에 고른 것</strong>이고 CogNVS와 4DGT를 빼야 성립합니다. 표 1의 Memory 열 기준에서는 유의하지 않습니다. CogNVS(워핑 후 인페인팅, 정적 Perm 41.98%)가 ReCamMaster(암묵, 70.06%), Argus(암묵, 84.06%)보다 낮은 것이 반례입니다.</li>
+<li><strong>교락이 통제되지 않았습니다.</strong> 모델마다 프레임 수와 해상도가 다릅니다(표 6): GEN3C 121프레임 704×1280, TrajectoryCrafter 49프레임 576×1024, NeoVerse 81프레임 336×560, Argus 25프레임 384×512, CubeComposer 27프레임. 기반 확산 모델도 다릅니다(GEN3C는 Cosmos-7B, HyDRA는 Wan2.1, Argus는 Stable Video Diffusion). 논문은 이 차이의 이유를 &quot;대부분의 4D 모델이 대상이 계속 보이는 영상으로 학습되었기 때문&quot;이라고 **추측(conjecture)**하는 데 그치고 검증하지 않았습니다(6.1절).</li>
+<li>판정: &quot;명시적 조건화가 기억을 돕는다&quot;는 <strong>가설로는 합리적이지만 이 표만으로는 입증되지 않았습니다.</strong> 통제된 비교(같은 백본에서 워핑 조건의 유무)가 필요하고 모델 추론이 들어가 이 맥에서는 하지 않았습니다.</li>
+</ul>
+<h2>7. 정적 기억과 동적 기억, 360° 모델 (V8, 초점 2)</h2>
+<h3>7.1 정적–동적 상관</h3>
+<p>그림 6(d)는 정적·동적 점수가 모든 지표에서 높게 상관된다고 보고합니다. 안 보이는 구간의 12개 모델 점수로 다시 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>12개 Pearson (95% 구간)</th>
+<th>12개 Spearman</th>
+<th>정적 Perm 40% 이상 8개: Pearson (95% 구간)</th>
+<th>8개 Spearman</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Perm</td>
+<td>0.884 (0.63–0.97)</td>
+<td>0.888</td>
+<td><strong>0.299 (−0.51–0.83)</strong></td>
+<td>0.619</td>
+</tr>
+<tr>
+<td>Cont</td>
+<td>0.908 (0.70–0.97)</td>
+<td>0.797</td>
+<td>0.890 (0.50–0.98)</td>
+<td>0.786</td>
+</tr>
+<tr>
+<td>App</td>
+<td>0.922 (0.74–0.98)</td>
+<td>0.909</td>
+<td>0.779 (0.17–0.96)</td>
+<td>0.714</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>12개 전체에서는 높지만 Perm은 CUT3R, 4DGT, ViewPoint, Imagine360이 정적·동적 모두 낮은 것이 상관을 끌어올립니다. 상위 8개만 보면 Perm 상관이 0.30으로 떨어지고 구간이 0을 포함합니다(n = 8). &quot;정적 Perm이 동적 Perm을 예측한다&quot;는 결론은 모델 군집 간 격차에서 옵니다.</li>
+<li>Cont와 App는 상위 8개에서도 높게 유지됩니다. 다만 이것도 §3의 선택 효과와 같은 방향으로 움직일 수 있습니다.</li>
+</ul>
+<h3>7.2 360° 모델의 동적 하락</h3>
+<p>6.1절은 Argus, CubeComposer가 정적에서 좋고 동적에서 크게 떨어진다고 쓰고, 그 원인을 이 모델들이 동적 장면이 적은 데이터로 학습되었기 때문이라고 <strong>추측</strong>합니다. 정적과 동적의 안 보이는 구간 Perm 차이(정적 − 동적, %p)는 CubeComposer 28.3, ReCamMaster 25.0, NeoVerse 24.6, Argus 21.6, HyDRA 14.9, 4DGT 12.1, Imagine360 8.3, ViewPoint 7.2, TrajectoryCrafter 3.8, CUT3R 2.1, GEN3C −3.1, CogNVS −20.0입니다.</p>
+<p><img src="figures/own_static_dynamic.png" alt="정적에서 동적으로 가며 떨어지는 Perm" /></p>
+<p>그래프: 우리가 그린 것입니다. 빨강은 영상→360° 모델입니다.</p>
+<ul>
+<li>360° 모델 네 개의 하락은 7.2–28.3 %p로 퍼져 있고, 360°가 아닌 ReCamMaster(25.0), NeoVerse(24.6)도 비슷하게 떨어집니다. <strong>&quot;360° 모델이 동적에서 특히 떨어진다&quot;는 서술은 표에서 지지되지 않습니다.</strong></li>
+<li>정적과 동적은 서로 다른 클립이므로(1,000개씩) 차이에는 물체 종류뿐 아니라 장면·카메라 궤적의 차이가 섞입니다. 짝지은 비교가 아닙니다.</li>
+<li>CogNVS와 GEN3C는 오히려 동적이 더 높습니다(표 1). 부분집합 사이의 난이도 차이가 모델 능력 차이와 섞여 있다는 신호입니다.</li>
+</ul>
+<h2>8. 원본 영상 군집 (V9)</h2>
+<p>저자가 공개한 사례 ID 목록(<code>benchmark_cases.json</code>, 2,000개)의 ID에서 원본 영상 번호를 읽었습니다(형식 <code>&lt;부분집합&gt;__&lt;범주&gt;_&lt;영상ID&gt;_&lt;클립&gt;_obj_&lt;번호&gt;</code>, 파싱 실패 0).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2,000쌍이 나온 서로 다른 YouTube 영상</td>
+<td>569개</td>
+</tr>
+<tr>
+<td>서로 다른 클립</td>
+<td>1,900개</td>
+</tr>
+<tr>
+<td>영상당 사례 수</td>
+<td>평균 3.51, 최대 69(전체의 3.5%), 상위 10개 영상이 14.4%</td>
+</tr>
+<tr>
+<td>정적 부분집합이 쓰는 영상 / 동적 / 둘 다</td>
+<td>332개 / 411개 / 174개</td>
+</tr>
+<tr>
+<td>사례 크기 가중 평균 군집 크기 m</td>
+<td>10.44</td>
+</tr>
+</tbody>
+</table>
+<p>사례가 같은 영상(같은 장소, 같은 카메라 기기, 같은 편집)에서 반복되므로, 영상 안 상관(ICC)이 0보다 크면 유효 표본 수가 줄어듭니다. 설계 효과 DEFF = 1 + (m − 1) × ICC로 계산하면 ICC 0.05, 0.1, 0.2, 0.3에서 DEFF는 1.47, 1.94, 2.89, 3.83이고 유효 2,000쌍은 각각 1,359, 1,029, 692, 522쌍입니다. ICC는 사례 수준 점수를 모르면 추정할 수 없으므로 §4의 반폭은 <strong>같은 모델 대 모델 비교에서는 완화되어도(같은 영상을 모두 푸니 짝 설계), 모델의 절대 점수 구간에서는 넓어지는 방향</strong>입니다. 그래서 §4의 구분 불가 쌍 수 85개는 하한에 가깝습니다(군집을 반영하면 늘어납니다).</p>
+<h2>9. 사람 연구와 표 3 (V10–V12)</h2>
+<h3>9.1 사람 연구의 산술 (V10)</h3>
+<ul>
+<li>66쌍 × 24사례 = 1,584개 본 문항을 66부 설문(문항 24개씩)으로 나눴고, 남은 본 비교는 864개입니다(864 / 24 = 36부). 즉 <strong>설문 66부 중 30부(45.5%)가 제외</strong>되었습니다(대조 문항 실패나 반복 문항 불일치). 참여자 수와 설문당 참여자는 쓰지 않았습니다.</li>
+<li>모델 한 개당 비교는 평균 144개(= 864 × 2 / 12)이고, 승률(승 1, 무 0.5, 패 0)의 표준오차 상한은 약 4.2 %p입니다. 모델 쌍당 평균 13.1개입니다. 승률 간격이 약 8–12 %p(표준오차 상한의 1.96배, 두 모델 차이는 √2배) 안쪽인 모델은 서로 구분되지 않습니다.</li>
+<li>지표별 유효 비교는 Perm 826, Cont 676, App 675입니다. Cont와 App는 두 모델 모두 자동 점수가 정의된 비교만 쓰므로(D.3) 사람 일치도도 §3의 선택 효과를 받습니다.</li>
+</ul>
+<h3>9.2 스피어만 상관과 구간</h3>
+<p>보고된 값은 12개 모델의 승률 순위 상관입니다. n = 12에서 Bonett–Wright 구간(근사)은 다음과 같습니다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>ρ</th>
+<th>95% 구간</th>
+<th>양측 p(t 근사)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Perm</td>
+<td>0.944</td>
+<td>0.757 – 0.988</td>
+<td>&lt; 0.001</td>
+</tr>
+<tr>
+<td>Cont</td>
+<td>0.566</td>
+<td>−0.062 – 0.873</td>
+<td>0.055</td>
+</tr>
+<tr>
+<td>App</td>
+<td>0.986</td>
+<td>0.933 – 0.997</td>
+<td>&lt; 0.001</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Cont의 사람 일치도는 &quot;중간 정도 일치&quot;라고 쓰지만 구간이 0을 포함합니다. 확실한 것은 &quot;Perm, App는 사람 순위와 강하게 일치한다&quot;와 &quot;Cont는 확정할 수 없다&quot;입니다.</li>
+<li>이 상관은 <strong>순위 일치이고 쌍별 정확도가 아닙니다.</strong> 모델 사이의 큰 격차(CUT3R 대 GEN3C)가 상관 대부분을 만들 수 있고, 같은 군집 안의 쌍에서 자동 지표가 사람과 얼마나 일치하는지(쌍별 일치율)는 보고되지 않았습니다. 논문도 &quot;agreement in method rankings, rather than the accuracy of absolute scores&quot;라고 인정합니다(D.3).</li>
+<li>사람 연구에서 Perm 질문은 &quot;어느 영상이 대상 물체를 더 오래 포함하는가&quot;이고 자동 Perm은 SAM2 ∧ VLM이라 같은 개념이지만, VLM 판정의 정확도(사람과의 일치도)는 별도로 보고되지 않았습니다. 판정자를 Gemini 3.5 Flash나 Claude Sonnet 5로 바꿔도 순위 상관이 0.972–0.993이지만(표 3) 이것도 순위 상관입니다.</li>
+</ul>
+<h3>9.3 표 3 정합 (V11, V12)</h3>
+<ul>
+<li>12개 방법·동순위 없음의 스피어만은 ρ = 1 − 6S / (n(n² − 1)) = 1 − S / 286이고 S(순위차 제곱합)는 짝수 정수입니다. 표 3에서 읽은 108개 값(54쌍 × 안 보임·보임) 가운데 103개가 이 격자에 있고, 나머지 5개는 WorldScore 행(Subjective Quality)으로 동순위가 있을 수 있어 도달 불가가 아닙니다. 일관성 위반은 없습니다.</li>
+<li>모델·집계 교체 절제(WorldScore 제외 72개 값)는 최솟값이 0.776(SAM3.1 트래킹, 보이는 구간 Perm), 0.9 미만이 6개, 0.95 미만이 19개입니다. &quot;순위가 대체로 보존된다&quot;는 안 보이는 구간에서는 대체로 맞고(대부분 0.93 이상), 트래커 교체(SAM3.1, XMem)와 회전 우세 부분집합은 보이는 구간 Perm에서 0.78–0.83으로 크게 바뀝니다.</li>
+<li>WorldScore와의 상관 36개 중 20개(56%)가 0 이하입니다. &quot;절반 이상이 0 이하&quot;라는 서술은 맞습니다. 이것은 두 평가가 다르다는 증거이고 PersistBench가 더 타당하다는 증거는 아닙니다.</li>
+</ul>
+<h2>10. 긴 영상 평가(표 5)</h2>
+<p>4DGT를 약 60초 영상 10개에 적용했습니다(안 보이는 구간 / 보이는 구간).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>약 10초(기본)</th>
+<th>약 60초</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Perm</td>
+<td>3.89 / 96.21</td>
+<td>2.69 / 42.07</td>
+</tr>
+<tr>
+<td>Cont</td>
+<td>61.12 / 91.25</td>
+<td>45.32 / 67.30</td>
+</tr>
+<tr>
+<td>App</td>
+<td>23.96 / 79.98</td>
+<td>61.44 / 48.13</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>n = 10이면 [0, 1] 값의 95% 반폭 상한이 ±31 %p이므로 Perm 3.89 대 2.69, Cont 61.12 대 45.32의 차이는 구분되지 않습니다. 보이는 구간 Perm 96.21 대 42.07(차이 54 %p)만 상한을 넘습니다.</li>
+<li>안 보이는 구간 App 61.44는 10개 중 3개 사례의 평균입니다(캡션이 &quot;should not be interpreted as improved appearance preservation&quot;라고 경고함). n = 3의 반폭 상한은 ±57 %p입니다.</li>
+<li>따라서 &quot;긴 시퀀스도 어렵다&quot;(프로젝트 페이지)는 보이는 구간 Perm 하락 하나로만 지지되고, 안 보이는 구간 지표로는 판단할 수 없습니다.</li>
+</ul>
+<h2>11. Cont 값의 의미 (참고)</h2>
+<p>Cont는 프레임별 exp(−d / √Ā)를 사례별로 평균합니다(α = 1). 한 프레임의 값 c에 대응하는 중심 거리 d는 d = −√Ā ln c입니다.</p>
+<table>
+<thead>
+<tr>
+<th>c</th>
+<th>d / √Ā</th>
+<th>원형 물체의 지름 대비 d</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.9</td>
+<td>0.105</td>
+<td>0.09</td>
+</tr>
+<tr>
+<td>0.8</td>
+<td>0.223</td>
+<td>0.20</td>
+</tr>
+<tr>
+<td>0.7</td>
+<td>0.357</td>
+<td>0.32</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>0.693</td>
+<td>0.61</td>
+</tr>
+<tr>
+<td>0.3</td>
+<td>1.204</td>
+<td>1.07</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>안 보이는 구간 Cont 70%대(Argus, GEN3C, CubeComposer 정적)는 프레임 평균 기준 중심 오차가 대략 물체 지름의 0.3배 안팎이라는 뜻이고, 사례 평균이라 이 환산은 단순 근사입니다(지수의 평균은 평균의 지수와 다릅니다).</li>
+<li>참조 카메라가 물체를 중심 근처에 둔다면 &quot;화면 중앙에 무언가 있다&quot;는 무정보 기준선도 높은 Cont를 받을 수 있습니다(추측). 이 기준선은 논문에 없고, 참조 마스크 중심 분포를 알아야 계산할 수 있어 데이터 다운로드가 필요해 하지 않았습니다.</li>
+</ul>
+<h2>12. 재현하지 않은 것</h2>
+<ul>
+<li>표 1의 모델 수치 자체(모델 12개 추론), 판정자 Qwen3.8-27B의 출력, SAM2 추적, 사람 연구 원자료는 재현하지 못했습니다. 공식 기준선 코드가 공개되어 있지 않습니다(<code>04</code> D6).</li>
+<li>사례 수준 점수가 없어 §4와 §8의 구간은 분산 상한 기반 근사입니다. 저자의 제출 ZIP(<code>results.json</code>)은 비공개입니다.</li>
+<li>이 폴더의 모든 수치는 저자 공개 점수 파일과 논문 표에서 나왔습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조와 주장 검증</h1>
+<p>공식 평가 코드 <code>guangzhaohe/PersistBench</code>(MIT, 커밋 <code>c888e25</code>)와 데이터 생성 코드 <code>guangzhaohe/PersistBenchDataGen</code>(MIT, 커밋 <code>0b243d4</code>)을 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다. 실행, 설치, import는 하지 않았습니다. 읽은 파일은 <code>src/persistbench/_legacy/scores/*.py</code>(Perm, Cont, App), <code>_legacy/metrics/persist_bench.py</code>(엔진), <code>_legacy/utils/{sam2_utils,image_utils,qwen_utils}.py</code>, <code>docs/{metrics,data-format,dataset,validation}.md</code>, <code>README.md</code>, <code>baselines/</code>와 <code>serving/qwen/checkpoint_provenance.json</code>입니다. 데이터 생성 코드는 목록과 README만 확인했고 최적화 코드는 읽지 않았습니다.</p>
+<h2>1. 공개 범위</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>공개 여부</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>지표 코드(Perm, Cont, App), 집계, 제출 패키징</td>
+<td>공개(MIT)</td>
+</tr>
+<tr>
+<td>데이터 생성 파이프라인</td>
+<td>공개(MIT)</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>주석과 레시피만 공개(HF, CC BY-NC 4.0). 영상은 YouTube에서 <code>yt-dlp</code>로 다시 받아 재구성</td>
+</tr>
+<tr>
+<td>논문 기준선 12개의 추론 코드·어댑터</td>
+<td><strong>미공개.</strong> README 체크리스트 &quot;Release code for baselines in the paper&quot;가 미체크이고 <code>baselines/</code>에는 참조 영상을 복사하는 오라클 진단(<code>reference</code>)만 있음</td>
+</tr>
+<tr>
+<td>모델별 출력 영상, 사례별 원자료</td>
+<td>공개되지 않음. 리더보드 Space에 표 1 수치와 유효 사례 수만 있음</td>
+</tr>
+<tr>
+<td>판정자(VLM)</td>
+<td>개발 환경에서 <code>Qwen/Qwen3.8-27B</code> 개정 <code>1d4bf0f</code>로 고정(<code>checkpoint_provenance.json</code>). DashScope API(<code>qwen3.8-27b</code>) 또는 자체 서빙(A6000 48GB 두 장)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 차이와 일치</h2>
+<h3>일치하는 항목</h3>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K1</td>
+<td>Cont 식</td>
+<td>식 4, α = 1.0, 면적 정규화</td>
+<td><code>exp(-center_distance / sqrt(average_mask_area))</code>, 프레임별로 계산해 평균 (<code>motion_continuity.py</code>)</td>
+</tr>
+<tr>
+<td>K2</td>
+<td>추적 프레임 집계</td>
+<td>추적된 프레임에서만 Cont·App</td>
+<td>예측 마스크가 비면 그 프레임은 NaN이고 평균에서 제외</td>
+</tr>
+<tr>
+<td>K3</td>
+<td>참조 면적 정규화</td>
+<td>점수 시작 이후 평균 면적</td>
+<td><code>_average_mask_area</code>가 <code>track_start_frame_idx</code> 이후 비NaN 마스크 평균</td>
+</tr>
+<tr>
+<td>K4</td>
+<td>App 풀링</td>
+<td>전체 프레임 특징을 마스크 안에서 평균 풀링 (식 5)</td>
+<td><code>_GlobalDINOScorer</code>가 전체 프레임에서 패치 토큰을 뽑아 마스크 격자(영역 보간)로 평균 풀링하고 정규화, 마스크에 패치가 없으면 전체 패치 사용(부록 B와 같음)</td>
+</tr>
+<tr>
+<td>K5</td>
+<td>Perm</td>
+<td>SAM2 ∧ VLM (식 3)</td>
+<td><code>bitwise_and_exist = min(tracked_available, vlm_visible)</code>, VLM은 적응적 표집(K = 16)과 인접 라벨 보간</td>
+</tr>
+<tr>
+<td>K6</td>
+<td>VLM 프롬프트</td>
+<td>그림 10</td>
+<td><code>VLM_PERMANENCE_PAIR_JUDGE_PROMPT_TEMPLATE</code>와 같은 내용, 온도 0.0</td>
+</tr>
+<tr>
+<td>K7</td>
+<td>점수 시작</td>
+<td>첫 가시 프레임</td>
+<td><code>track_start_frame_idx = argmax(visible_mask)</code></td>
+</tr>
+<tr>
+<td>K8</td>
+<td>사례 가중</td>
+<td>사례 점수에 같은 가중 (표 5 캡션)</td>
+<td>집계가 사례마다 같은 가중이고 NaN 사례는 유효 수에서 제외 (<code>docs/metrics.md</code>)</td>
+</tr>
+<tr>
+<td>K9</td>
+<td>초기 매칭</td>
+<td>DINOv3로 첫 가시 프레임에서 매칭, 마스크를 &quot;기하적으로 옮김&quot;(부록 B)</td>
+<td>DINOv3 특징에서 FFT 상관으로 상자를 찾고 <strong>참조 마스크를 잘라 예측 상자 크기에 맞춰 붙여 넣은 마스크</strong>를 SAM2 첫 프레임 프롬프트로 사용 (<code>find_best_match</code>, <code>place_mask_by_bboxes</code>)</td>
+</tr>
+<tr>
+<td>K10</td>
+<td>표 1 재집계</td>
+<td>—</td>
+<td>저장된 프레임 점수를 다시 평균해 138개 수치를 소수 둘째 자리까지 재현했다고 <code>docs/validation.md</code>와 <code>audit.json</code>이 적음. 우리도 표 1 ↔ 리더보드 일치를 독립적으로 확인(<code>03</code> §1)</td>
+</tr>
+</tbody>
+</table>
+<h3>차이 D1–D8</h3>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>항목</th>
+<th>논문</th>
+<th>코드·자료</th>
+<th>영향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Cont·App의 모집단</td>
+<td>표 1은 사례 수 없이 평균만 보고. 표 5 캡션에서만 &quot;3 of 10 cases&quot;</td>
+<td>사례별 결과가 NaN이면 평균에서 빠지고 요약 <code>summary.json</code>에 유효 사례 수가 있음. 리더보드 파일 기준 CUT3R 동적 267/1,000</td>
+<td>높음(<code>03</code> §3)</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>보임·안 보임 정의</td>
+<td>본문에 임계값 없음. 4.2절은 &quot;처음 보이고 나중에 떠남&quot;, 부록 A.3은 &quot;안 보임 → 보임 → 안 보임&quot;</td>
+<td>입력 뷰 가시성 &gt; 0.7이 보임, &lt; 0.3이 안 보임, <strong>0.3–0.7은 어느 구간에도 속하지 않음</strong>(<code>data-format.md</code>)</td>
+<td>중. 구간 경계 프레임이 버려지는데 그 수와 비율이 보고되지 않음</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>첫 예측 마스크</td>
+<td>3.2절은 SAM2로 예측 물체를 추적한다고만 서술</td>
+<td>참조 마스크를 매칭 상자에 붙인 마스크가 추적의 시작점이고, 읽은 범위에서는 매칭 점수가 나쁜 사례를 걸러내는 단계가 보이지 않음</td>
+<td>중. Cont의 첫 구간 오차가 매칭 품질에 좌우되고 모델의 물체 표현이 아님</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Perm의 시간 단위</td>
+<td>식 3은 T 프레임 전체 평균</td>
+<td>점수 시작 이후, 구간별(보임·안 보임) 평균. VLM은 최대 16프레임을 표집해 같은 라벨 사이를 채움</td>
+<td>낮음(서술 차이). 라벨 보간이 짧은 이탈을 놓칠 수 있음</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>App 특징 모델</td>
+<td>&quot;DINOv2-L/14&quot;</td>
+<td><code>dinov2_vitl14_reg</code>(레지스터 포함)를 <code>torch.hub.load('facebookresearch/dinov2', ...)</code>로 불러오고 커밋 고정이 없음</td>
+<td>낮음–중. 변형과 코드 개정이 달라지면 코사인이 달라질 수 있음</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>재현성</td>
+<td>표 1은 12개 공개 모델</td>
+<td>기준선 코드 미공개, <code>validation.md</code>가 &quot;real-case validation with fixed checkpoints and serving settings remains pending&quot;이라고 밝힘</td>
+<td>높음. 표 1의 모델 수치는 저자 보고에 의존하고 독립 재현은 사용자 모델에만 가능</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>점수 규약의 개정</td>
+<td>—</td>
+<td>현재 규약 <code>default-three-paper-v3</code>이고, 이전 bounded-v1/v2와 원시 거리(legacy) 결과는 재평가가 필요하다고 명시. 즉 공개 전에 Cont·App 정의가 바뀐 이력이 있음</td>
+<td>중. 논문 표가 어느 규약 판에서 만들어졌는지는 재집계 점검으로만 확인됨</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>데이터 재구성</td>
+<td>&quot;2,000 high-quality sequences&quot;(5절)</td>
+<td>YouTube 영상을 다시 내려받아 재구성하고, 코드가 &quot;source encodes can change, so reconstructed RGB pixels can differ from historical videos&quot;라고 경고. 픽셀 해시 점검 없음</td>
+<td>중. 영상이 삭제·재인코딩되면 사례가 달라지고 점수가 달라질 수 있음</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 주장 검증 C1–C8</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장</th>
+<th>판정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>표 1이 저자 공개 점수와 일치한다</td>
+<td><strong>확인</strong></td>
+<td>138칸 불일치 0(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>모든 모델이 안 보이는 구간에서 보이는 구간보다 나쁘다</td>
+<td><strong>확인</strong>(표에서). 해석은 단서가 필요</td>
+<td>66칸 모두 하락(<code>03</code> §1.2). 구간 간 시간 위치와 정적·동적 차이는 통제되지 않음(<code>03</code> §2.3)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>명시적 조건화(GEN3C, TrajectoryCrafter, NeoVerse)가 기억이 더 좋다</td>
+<td><strong>조건부</strong></td>
+<td>사후에 고른 세 모델에서만 유의(Perm p = 0.03–0.06), 표 1의 Memory 열 기준에서는 유의하지 않음, 프레임 수·해상도·백본 교락(<code>03</code> §6)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>정적 기억이 동적 기억을 예측한다</td>
+<td><strong>약함</strong></td>
+<td>Perm은 상위 8개 모델에서 r = 0.30(구간 −0.51–0.83)(<code>03</code> §7.1)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>360° 모델은 동적에서 크게 떨어진다</td>
+<td><strong>지지되지 않음</strong></td>
+<td>360°가 아닌 ReCamMaster, NeoVerse도 비슷하게 떨어짐(<code>03</code> §7.2)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>지표는 모델 교체·카메라 흔들림에도 순위를 대체로 유지한다</td>
+<td><strong>대체로 확인</strong></td>
+<td>표 3의 108개 값 가운데 최소 0.776, 안 보이는 구간 대부분 0.93 이상. 트래커 교체와 회전 우세 부분집합은 보이는 구간 Perm에서 0.78–0.83(<code>03</code> §9.3). 순위 상관이라 절대 점수 변화는 보여 주지 못함</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>사람 판단과 잘 맞는다</td>
+<td><strong>Perm, App 확인. Cont 불확정</strong></td>
+<td>ρ = 0.944, 0.986은 구간이 좁고, Cont ρ = 0.566은 구간이 0을 포함. 설문 45% 제외(<code>03</code> §9)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>원인은 학습 데이터 편향이다</td>
+<td><strong>미검증</strong></td>
+<td>논문이 &quot;we conjecture&quot;라고 쓰고 데이터 구성을 바꾼 실험이 없음</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 인용·후속 사용에 영향을 주는 코드 사실</h2>
+<ul>
+<li>평가 결과는 <strong>지표 코드 + 세 판정 모델(DINOv3, SAM2.1 Large, Qwen3.8-27B 개정 <code>1d4bf0f</code>)의 조합</strong>에 묶여 있습니다. 판정 모델이나 추론 환경이 달라지면 같은 영상에서도 점수가 달라질 수 있습니다. 논문이 보인 교체 절제(표 3)는 순위 상관이고 절대 점수의 변화는 아닙니다.</li>
+<li>Perm에서 SAM2 추적이 끊긴 프레임은 VLM 호출 없이 &quot;없음&quot;으로 처리됩니다(<code>_mark_empty_mask_frames_not_visible</code>). 그러므로 Perm은 &quot;SAM2가 비어 있지 않은 마스크를 유지한 시간&quot; 위에 VLM 판정을 곱한 값입니다.</li>
+<li>새 모델을 이 벤치마크에서 평가하려면 <code>persistbench infer</code>와 <code>evaluate</code>로 2,000개 전부를 처리해야 리더보드 제출이 받아들여지고, 판정자 서빙에 GPU(48GB 두 장)가 필요합니다. <strong>이 맥에서는 재현할 수 없고, GPU가 필요한 재현은 이 저장소 규칙으로 하지 않습니다.</strong></li>
+</ul>
+</section></body></html>
