@@ -16,6 +16,7 @@
 | `analysis/04_code_verification.md` | 논문 대 공개 코드 대조, 라이선스, 학회 확인, 주장 검증 |
 | `analysis/extract_tables.py`, `odinw_tables.json` | 부록 표 12–14, 18을 논문 텍스트에서 읽는 스크립트와 결과(논문 텍스트는 넣지 않음) |
 | `analysis/grounding_dino_checks.py` | 표 재계산, 짝 비교, LVIS 일관성, 파라미터·MAC 산술 (numpy) |
+| `analysis/odinw_stats.py`, `prompt_tokens.py`, `dino_baseline_bound.py` | ODinW 데이터셋별 표본 수, 프롬프트 토큰 수, DINO 기준선 대응 민감도(입력 파일은 저장소에 없고 각 스크립트 머리말에 출처가 있음) |
 | `analysis/toy_fusion_checks.py` | 부분 문장 마스크, 질의 선택, 양방향 교차어텐션 토이 (torch, 무작위 텐서) |
 | `analysis/plot_figures.py` | 그래프 세 장 생성 (matplotlib) |
 | `report/figures/` | 그래프 세 장 |

@@ -58,7 +58,7 @@ README의 체크포인트 표 2행 GroundingDINO-B(Swin-B)의 데이터는 `COCO
 
 ### D11. LVIS·ODinW·RefCOCO 평가 코드가 없음
 
-표 3–5의 평가 스크립트가 공식 저장소에 없습니다. MMDetection의 `configs/grounding_dino/{lvis,odinw,refcoco}`가 있으나 LVIS 지표는 FixAP로 이 논문의 지표 구현과 같다는 근거가 없고(`03` §2.5), T의 minival AP가 28.8 대 논문 27.4입니다.
+표 3–5의 평가 스크립트가 공식 저장소에 없습니다. MMDetection의 `configs/grounding_dino/{lvis,odinw,refcoco}`가 있으나 LVIS 지표는 FixAP로 이 논문의 지표 구현과 같다는 근거가 없고(`03` §2.5), T의 minival AP가 28.8 대 논문 27.4입니다. R 실행(2026-12-28, `03` §2.5): MMDetection 설정은 `chunked_size=40`, 이미지당 `max_per_img=300`(청크마다), 평가 FixAP(`topk=10000`)이고 LVIS 이름 5쌍이 괄호 삭제 뒤 같은 이름이 되는 것을 확인함.
 
 ### D12. 파라미터와 구성
 
@@ -99,5 +99,5 @@ README의 체크포인트 표 2행 GroundingDINO-B(Swin-B)의 데이터는 `COCO
 ## 6. 미확인과 한계
 
 - 모델 추론과 가중치 다운로드를 하지 않아 표 값 재현은 하지 않았습니다. 구조 대조는 정적이고 연산 성질은 직접 전사한 토이로 확인했습니다.
-- 데이터셋 표본 수(LVIS minival, ODinW 데이터셋별, RefCOCO 분할)는 알려진 표준 값을 쓰고 데이터 문서로 직접 확인하지 못했습니다.
+- 데이터셋 표본 수 중 ODinW 데이터셋별 시험 이미지·상자 수는 ELEVATER 부록 표 6으로 확인했습니다(`03` §1.2.1). LVIS minival과 RefCOCO 분할의 표본 수는 알려진 표준 값을 쓰고 데이터 문서로 직접 확인하지 못했습니다(주석 파일 대기).
 - ODinW 겹침(`ShellfishOpenImages` 등)은 이름 기준 의심이고 이미지 단위 확인은 하지 않았습니다.

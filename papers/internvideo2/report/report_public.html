@@ -415,6 +415,7 @@ li { margin: 2px 0; }
 <ul>
 <li>표본: 301 x 1,999K(표 21 합) = <strong>6.02억 표본</strong>(영상 클립 통과 횟수).</li>
 <li>표본당 FLOPs(전방 2PN + 어텐션 4LN²d): 학생 학습(전방+후방 2+재계산 1 = 4배, 416+1 토큰) <strong>20.1 TFLOP</strong>, 교사 InternViT-6B(프레임별 257 토큰 x 8) <strong>24.6 TFLOP</strong>, 교사 VideoMAEv2-g(튜블릿 2, 2,048 토큰) <strong>5.1 TFLOP</strong>, 합계 <strong>49.8 TFLOP</strong>. 교사 둘이 합계의 **60%**입니다(공식 코드 <code>clip_teacher</code>·<code>mae_teacher</code>가 전체 토큰을 처리).</li>
+<li>R 실행(2026-12-28, <code>flops_meta.py</code>): 구조를 meta 장치 torch 모듈로 옮겨 <code>FlopCounterMode</code>로 센 값이 위 산술과 일치합니다(학생 학습 20.11, 교사 InternViT-6B 24.59, 교사 VideoMAEv2-g 5.08, 합계 49.78 TFLOP, 패치 임베딩 제외 시 비율 1.0000). 6B 파라미터는 5.902B, 1B급은 1.011B입니다. 같은 식을 두 번 쓴 것이 아니라 구조 코드를 따로 옮겨 계산했으나, 옮긴 구조가 공식 코드와 같은지는 정적으로 읽은 범위입니다.</li>
 <li>총 346.6 PFLOP-일을 110,592 GPU 시간에 나누면 GPU당 **75.2 TFLOP/s = A100 bf16 312 TFLOP/s의 24%**입니다. 학습이 실제로 가능한 범위(20–50%)에 있으므로 &quot;256 A100 18일 = 301에폭 x 2M 영상&quot;은 산술상 일관됩니다. 학생이 16프레임을 받았다면 46%가 되어 상단에 걸리므로, 스크립트가 16프레임을 읽고 <code>td_ratio = 2</code>로 학생에게는 8프레임만 주는 구조(<code>04</code> D2)가 이 산술과 맞습니다.</li>
 <li>따라서 **&quot;표본당 계산의 60%가 학습되지 않는 교사&quot;**이고, 1단계를 학생 6B만의 비용(6B 인코더의 20% 토큰 학습)으로 읽으면 계산을 40%로 과소평가합니다. 교사 InternViT-6B를 학습한 비용(InternVL의 몫)은 따로입니다.</li>
 </ul>
@@ -476,11 +477,11 @@ li { margin: 2px 0; }
 <li><strong>표 2 &quot;학습 자료&quot; 열:</strong> InternVideo2s1 행은 &quot;IV-1.1M&quot;(1B)·&quot;IV-2M&quot;(6B)입니다. 그러나 학생은 InternViT-6B(수십억 규모 이미지-텍스트로 학습)와 VideoMAEv2-g(영상 135만)를 교사로 쓰므로, 열의 &quot;2M&quot;은 <strong>라벨 없는 영상 수일 뿐 교사가 본 자료를 포함하지 않습니다</strong>. 비교 행의 &quot;IV-3B&quot;, &quot;I-3B&quot;, &quot;V-12M&quot; 등은 자기 모델이 직접 본 자료입니다. 같은 열 안의 숫자가 같은 양을 세지 않습니다.</li>
 <li><strong>&quot;16프레임만&quot;(§5.1.1):</strong> 표 2의 &quot;16 x 224&quot;는 한 번 입력되는 프레임 수입니다. 공식 MODEL_ZOO는 &quot;16x3x4&quot;(프레임 x 공간 크롭 3 x 시간 클립 4)이므로 영상당 12뷰, 실제로 모델에 들어가는 프레임은 192입니다. 경쟁 행의 &quot;64 x 266&quot; 등은 자신의 뷰 수가 표에 없습니다. 프레임 수 우위 서술은 뷰 수가 맞춰졌을 때만 말할 수 있습니다.</li>
 <li><strong>미세조정 경로:</strong> K400 91.9–92.1은 K-Mash 사전학습 → <strong>K710(라벨 있음) 미세조정</strong> → K400 미세조정 순서입니다(MODEL_ZOO &quot;K-Mash PT + K710 FT&quot;). 논문 표 2에는 중간 K710 단계가 없고, MiT·ANet·HACS는 더 긴 사슬(K710 → K400 → 대상)입니다.</li>
-<li><strong>같은 영상 영역:</strong> K-Mash는 K710, SSv2, MiT, ANet, HACS의 영상을 라벨 없이 포함합니다(표 21). 이 자료의 <strong>검증·시험 영상 제외 여부는 서술이 없습니다.</strong> 표 2(미세조정)에서는 같은 도메인 사전학습이 일반적이지만, 표 5·6의 <strong>제로샷</strong>(SSv2-MC, MiT, K400)과 표 9의 ANet 제로샷은 &quot;라벨 없이&quot;가 아니라 &quot;해당 도메인 영상을 사전학습에서 봤다&quot;는 조건입니다. SSv2-MC 제로샷 63.5(차이 +15.1)와 표 4 선형 탐침 SSv2 56.7(+18.4, 비교 DINOv2-g는 이미지 모델)의 큰 폭에 이 영향이 섞여 있을 수 있고, 이번에 분리하지 못했습니다.</li>
+<li><strong>같은 영상 영역:</strong> K-Mash는 K710, SSv2, MiT, ANet, HACS의 영상을 라벨 없이 포함합니다(표 21). 이 자료의 <strong>검증·시험 영상 제외 여부는 서술이 없습니다.</strong>(R2 부분 확인, 2026-12-28: K710는 UniFormerV2 문서가 &quot;훈련 분할 합집합, YouTube ID 중복 제거, 다른 Kinetics의 시험 영상 누출 제거&quot;라고 적어 K710 자체는 정리된 목록입니다. 표 21의 ANet 15K는 ActivityNet v1.3 전체(약 10K 훈련 + 약 5K 검증, 일반 지식)와 자릿수가 맞아 훈련 영상만이 아니라 검증 영상을 포함할 가능성이 있으나 K-Mash 목록 파일은 Google Drive 폴더라 받지 못해 영상 ID 대조는 하지 못했습니다.) 표 2(미세조정)에서는 같은 도메인 사전학습이 일반적이지만, 표 5·6의 <strong>제로샷</strong>(SSv2-MC, MiT, K400)과 표 9의 ANet 제로샷은 &quot;라벨 없이&quot;가 아니라 &quot;해당 도메인 영상을 사전학습에서 봤다&quot;는 조건입니다. SSv2-MC 제로샷 63.5(차이 +15.1)와 표 4 선형 탐침 SSv2 56.7(+18.4, 비교 DINOv2-g는 이미지 모델)의 큰 폭에 이 영향이 섞여 있을 수 있고, 이번에 분리하지 못했습니다.</li>
 <li><strong>표 4 프레임:</strong> InternVideo2s1 행은 16 x 224이고 DINOv2-g·OpenCLIP-G는 8 x 224입니다. 본문의 +3.2(K400), +8.0(SSv2), +4.8(UCF)은 재계산으로 일치하지만(81.6−78.4, 46.3−38.3, 96.0−91.2) 프레임이 두 배입니다.</li>
 <li><strong>표 5·6의 모델:</strong> 제로샷 행동 인식은 <code>InternVideo2clip</code>(2단계에서 대조만 남긴 변형)이고, 제로샷 검색(표 9)은 <code>InternVideo2s2</code>(영상-텍스트 일치 헤드 포함)입니다. 공식 MODEL_ZOO에서 clip 변형의 MSR-VTT 제로샷은 50.9/50.6, s2는 55.9/53.7이므로 <strong>두 모델은 서로 다른 모델이고, 검색 수치를 clip 변형의 행동 인식과 같은 모델의 결과로 읽으면 안 됩니다.</strong></li>
 <li><strong>표 9 평가 방식:</strong> 공식 평가 코드는 코사인 유사도(<code>_sim</code>), 이중 소프트맥스(<code>_dsl</code>), 일치 헤드 재순위(<code>_match</code>, 상위 k_test = 128)를 모두 내고 최고 모델 기준은 <code>_match</code>입니다(<code>04</code> D8). 논문 본문은 &quot;텍스트 인코더와 영상 표현을 매칭&quot;이라고만 쓰고 어느 점수를 보고했는지 적지 않았습니다. 비교 행(CLIP 등)이 재순위 없이 보고한 값이면 조건이 다릅니다.</li>
-<li><strong>기준선 재측정 없음:</strong> 표 2–14의 비교 행은 각 원 논문의 인쇄값으로 보이고(인용 표기), 이 논문이 기준선을 다시 측정했다는 서술이 없습니다. 같은 문제의 징후로, 표 9의 VideoCoCa-g는 MSR-VTT T2V 34.4에 V2T 64.7(차이 30점), VideoPrism-g는 39.7에 71.0(31점)이고 다른 행의 비대칭은 10점 이하입니다. 본문은 VideoPrism V2T를 예외로 인정하지만, 17.3점 차이(71.0 대 53.7)는 검색 프로토콜이 다르다는 신호로 읽어야 하고 &quot;예외&quot;로 끝낼 폭이 아닙니다.</li>
+<li><strong>기준선 재측정 없음:</strong> 표 2–14의 비교 행은 각 원 논문의 인쇄값으로 보이고(인용 표기), 이 논문이 기준선을 다시 측정했다는 서술이 없습니다. 같은 문제의 징후로, 표 9의 VideoCoCa-g는 MSR-VTT T2V 34.4에 V2T 64.7(차이 30점), VideoPrism-g는 39.7에 71.0(31점)이고 다른 행의 비대칭은 10점 이하입니다. 본문은 VideoPrism V2T를 예외로 인정하지만, 17.3점 차이(71.0 대 53.7)는 검색 프로토콜이 다르다는 신호로 읽어야 하고 &quot;예외&quot;로 끝낼 폭이 아닙니다. <strong>R 실행(2026-12-28, <code>retrieval_protocol_check.py</code>)으로 원인이 확인되었습니다.</strong> 두 기준선의 MSR-VTT 값은 원 논문의 <strong>full 분할</strong>(2,990개) 값입니다: VideoPrism 논문 표 18이 VideoPrism-g 39.7/71.0, VideoCoCa-g 34.3/64.7이고 VideoCoCa 자체 표도 MSR-VTT Full에서 34.3/64.7입니다(표 9의 34.4는 0.1 차이). VideoPrism은 표 3에서 <strong>1K-A 분할</strong>(1,000개)도 따로 보고하며 VideoPrism-g 52.7/51.7, VideoCoCa-g 43.9/45.4로 T2V와 V2T가 거의 대칭입니다. InternVideo2의 MSR-VTT 평가는 공식 설정 이름(<code>msrvtt_1k_test_match</code>)으로 1K-A로 보이나 논문은 분할을 적지 않습니다. 즉 표 9는 InternVideo2의 1K-A 값(55.9/53.7)을 기준선의 full 분할 값과 한 표에 놓은 것이고, 같은 1K-A 값으로 맞추면 VideoPrism-g 대비 T2V +3.2, V2T +2.0(VideoCoCa-g 대비 +12.0, +8.3)입니다. 표 9의 T2V +16.2(55.9 대 39.7)는 분할 차이를 포함한 값이고 V2T −17.3은 &quot;예외&quot;가 아니라 비교 조건이 달라서 생긴 값으로 읽힙니다. full 분할의 V2T는 영상 하나에 캡션 20개가 걸려 맞는 후보가 많아 쉬워지는 것으로 추정되나 이 문서들에서 확인하지는 않았습니다.</li>
 </ol>
 <h2>5. 핵심 주장 표 점검</h2>
 <p><code>internvideo2_checks.py</code>의 득실표에 본문 표 66칸을 올렸습니다(표 2–10, 12–14, 25). 그림 3에서 요약합니다.</p>
@@ -512,14 +513,14 @@ li { margin: 2px 0; }
 </table>
 <p><img src="figures/own_margin_ledger.png" alt="본문 표 66칸의 우위 폭" /></p>
 <ul>
-<li><strong>열세 6칸:</strong> 표 3 K700(−0.1), 표 3 SSv2(−4.5, V-JEPA-H 72.2), 표 6 K400(−3.7, VideoPrism-g 76.4), 표 9 MSR-VTT V2T(−17.3), 표 14 EgoSchema(−12.2, Gemini 1.5 Pro 72.2), 표 25 LSMDC MC(−5.9, 미세조정 VIOLET 82.8).</li>
+<li><strong>열세 6칸:</strong> 표 3 K700(−0.1), 표 3 SSv2(−4.5, V-JEPA-H 72.2), 표 6 K400(−3.7, VideoPrism-g 76.4), 표 9 MSR-VTT V2T(−17.3, 단 기준선 값이 다른 분할이라 같은 1K-A 값으로 맞추면 +2.0, 위 4절 8번), 표 14 EgoSchema(−12.2, Gemini 1.5 Pro 72.2), 표 25 LSMDC MC(−5.9, 미세조정 VIOLET 82.8).</li>
 <li><strong>서술과 표가 어긋나는 곳(§5.1.1):</strong> &quot;주의 탐침에서 SSv2는 최신 ViFM(V-JEPA, VideoPrism)과 같거나 앞선다&quot;고 썼지만 표 3은 67.7로 VideoPrism-g 68.5(독립 가정 z −1.9)와 V-JEPA-H 72.2(z −11)보다 <strong>낮습니다</strong>(<code>04</code> C3). &quot;표 9에서 MSR-VTT V2T만 예외&quot;라는 서술은 표 14·6·3의 다른 열세를 일반화하지 않습니다.</li>
 <li><strong>셀 수와 &quot;60개 이상 과제&quot;:</strong> 본문 표만으로 세면 66칸이고, 그림 1의 70과제, 초록의 &quot;60개 이상&quot;, ECCV 초록의 &quot;74개 중 60개&quot;를 본문 표 만으로는 맞출 수 없습니다. 과제 단위 정의(자료 x 설정 x 지표, 변형 모델별)가 없으므로 &quot;60개 SOTA&quot;는 인용 가능한 수치가 아닙니다(<code>04</code> C1).</li>
 </ul>
 <h2>6. 표 내부 일관성</h2>
 <ul>
 <li><strong>표 16의 평균 열:</strong> 7행을 모두 5열 평균으로 재계산해 인쇄값과 0.05 이내로 일치합니다(77.32, 77.42, 78.46, 79.00, 79.12, 79.02, 79.56).</li>
-<li><strong>표 15 평균:</strong> 미세조정 행동 인식은 표 2의 16프레임 행에서 73.20, 73.57로 인쇄값 73.2, 73.6과 일치하고, 검색 T2V 평균도 54.97, 56.93으로 55.0, 56.9와 일치합니다(이득 1.97 대 1.9). <strong>제로샷 행동 인식은 일치하지 않습니다</strong>: 표 6 K400 top-1, 표 5 SSv2-MC, MiT로 계산하면 1B 55.4, 6B 56.37, 이득 <strong>0.97</strong>인데 표 15는 55.5, 56.9, 이득 <strong>+1.4</strong>입니다. 6B의 K400 제로샷이 1B보다 낮으므로(72.7 대 73.1) 평균 이득은 다른 두 자료가 만듭니다. 평균 정의가 쓰이지 않았습니다(<code>04</code> D12).</li>
+<li><strong>표 15 평균:</strong> 미세조정 행동 인식은 표 2의 16프레임 행에서 73.20, 73.57로 인쇄값 73.2, 73.6과 일치하고, 검색 T2V 평균도 54.97, 56.93으로 55.0, 56.9와 일치합니다(이득 1.97 대 1.9). <strong>제로샷 행동 인식은 일치하지 않습니다</strong>: 표 6 K400 top-1, 표 5 SSv2-MC, MiT로 계산하면 1B 55.4, 6B 56.37, 이득 <strong>0.97</strong>인데 표 15는 55.5, 56.9, 이득 <strong>+1.4</strong>입니다. 6B의 K400 제로샷이 1B보다 낮으므로(72.7 대 73.1) 평균 이득은 다른 두 자료가 만듭니다. 평균 정의가 쓰이지 않았습니다(<code>04</code> D12). R 실행(2026-12-28, <code>table15_subsets.py</code>): 표 5·6의 열 11개(UCF, HMDB, MiT, SSv2-MC, Charades, K400·K600·K700의 top-1과 AVG)의 부분집합 2,047개를 전수 열거해 1B 55.5와 6B 56.9가 모두 반올림 안에서(±0.05) 맞는 집합을 찾았으나 <strong>없었습니다.</strong> 1B만 맞는 집합이 4개, 6B만 맞는 집합이 9개이고, 캡션이 말한 K400·SSv2·MiT(K400은 top-1이면 55.40/56.37, AVG이면 58.50/59.53)는 어느 쪽도 아닙니다. 표 15의 제로샷 행동 인식 평균은 표 5·6의 인쇄값으로 재현되지 않으며 이 열에는 표에 없는 자료나 다른 가중이 쓰였을 가능성이 남습니다.</li>
 <li><strong>표 24 대 표 9:</strong> 표 24의 8프레임 행 24개 값이 표 9와 모두 같습니다(재계산 일치). 4프레임 대 8프레임은 일관되게 8프레임을 보고했고 LSMDC T2V 6B에서는 4프레임 34.8이 8프레임 33.8보다 높은데도 8프레임을 썼으므로 프레임 선택의 이득 고르기는 보이지 않습니다.</li>
 <li><strong>표 7 대 표 23(시간 행동 위치 확인):</strong> 표 23은 마지막 7개 층 가운데 층을 바꾼 mAP입니다. 6B의 표 7 값은 THUMOS14 72.0, ANet 41.2, HACS 43.3, FineAction 27.7로 <strong>각각 층 스윕 최댓값과 같습니다</strong>. 즉 층을 시험 점수로 골랐다는 뜻이고(검증 분할 서술 없음), 마지막 층 대비 이득은 THUMOS14 +1.7, HACS +1.2, FineAction <strong>+2.4</strong>(25.3 → 27.7)입니다. 1B 행은 THUMOS14 69.8(스윕 최대 69.9), ActivityNet 40.4(스윕 최대 40.0, <strong>+0.4</strong>), HACS 42.4(스윕 최대 41.4, <strong>+1.0</strong>)로 <strong>스윕에 없는 값</strong>이 표 7에 들어 있습니다(설명 없음, <code>04</code> D13). 6B 대 1B의 이득은 최선 층 기준 THUMOS14 2.1, ActivityNet 1.2, HACS 1.9, FineAction 0.5이고, FineAction은 마지막 층에서 −0.1입니다. 본문 &quot;6B가 거의 일관되게 1B를 앞선다(FineAction 제외)&quot;는 선택된 층 기준입니다.</li>
 <li><strong>오타와 서술 불일치:</strong> 부록 표 26의 &quot;442.5&quot;(VideoChat2 Hypothetical, 인접 값으로 보아 44.5 또는 42.5), 표 25 설명은 본문이 &quot;MSR-VTT와 VATEX&quot;라 쓰고 표는 MSR-VTT와 LSMDC, 표 14 근처 &quot;MVBench 67.2&quot;는 표 15·19의 같은 모델 계열 값과 연결 서술이 없음.</li>
@@ -567,7 +568,7 @@ li { margin: 2px 0; }
 </tr>
 </tbody>
 </table>
-<p>기억 기반 값은 데이터셋 문서로 다시 확인해야 합니다. 아래 z는 <strong>독립 표본 가정</strong>이라서, 같은 평가 영상에서 두 모델을 짝지으면 SE가 더 작아집니다(영상별 결과가 공개되지 않아 짝 검정은 못 함). 이 가정에서 z가 작으면 &quot;구분되지 않음&quot;이 아니라 &quot;이 정보로는 구분할 수 없음&quot;이고, z가 크면 짝 가정에서도 대체로 구분됩니다.</p>
+<p>기억 기반 값은 데이터셋 문서로 다시 확인해야 합니다. R 실행(2026-12-28, <code>eval_sizes_license.py</code>): ESC-50 2,000(저장소 README), LSMDC 시험 1,000(CLIP4Clip README), MSR-VTT 1K-A 1,000과 full 2,990(VideoPrism 논문)은 확인했고, <strong>NExT-QA 검증은 공식 <code>val.csv</code>에서 4,996문항(570영상)으로 5,000이 아니었습니다</strong>(z는 거의 영향 없음). SSv2 검증 24,777, MSVD 670, DiDeMo 1,004, ActivityNet 4,917, VATEX 1,500은 문서로 확인하지 못해 기억 기반으로 남습니다. 가중치 라이선스: Hugging Face의 OpenGVLab InternVideo2 저장소 22개의 라이선스 표기는 Apache-2.0 16개, MIT 5개(Stage2_6B와 Chat 계열), 표기 없음 1개(distillation 모음)이고 11개는 자동 승인 접근 신청 게이트가 걸려 있습니다(메타데이터 기준, 학습 자료의 이용 조건은 별개이며 확인하지 않음). 아래 z는 <strong>독립 표본 가정</strong>이라서, 같은 평가 영상에서 두 모델을 짝지으면 SE가 더 작아집니다(영상별 결과가 공개되지 않아 짝 검정은 못 함). 이 가정에서 z가 작으면 &quot;구분되지 않음&quot;이 아니라 &quot;이 정보로는 구분할 수 없음&quot;이고, z가 크면 짝 가정에서도 대체로 구분됩니다.</p>
 <h3>7.2 결과</h3>
 <table>
 <thead>
@@ -771,7 +772,7 @@ li { margin: 2px 0; }
 </table>
 <ul>
 <li><strong>같은 LLM에서 UMT-L 인코더는 60.4, InternVideo2-1B는 60.3</strong>입니다(차이 −0.1, SE 1.1). 표 14의 +9.2점은 Vicuna에서 Mistral로 바뀐 LLM의 효과가 대부분이고, <strong>인코더 이득은 MVBench에서 검출되지 않습니다.</strong> 논문은 &quot;이 결과가 학습한 영상 표현의 중요성을 검증한다&quot;고 썼는데, 이 표만으로는 그 주장을 지지하지 못합니다(<code>04</code> C9).</li>
-<li><strong>Perception Test의 53.0 → 63.4 상승은 인코더가 아니라 학습 자료입니다.</strong> HD 단계에서 PerceptionTestQA 등이 학습 자료에 들어갑니다(§4.3). 같은 벤치마크 훈련 분할로 학습한 모델과 안 한 모델(LLaVA-Next-Video 48.8, VideoLLaMA2 51.4–52.2, Gemini 54.7)을 같은 열에 둡니다. 평가 분할과 훈련 분할이 겹치지 않는지는 논문에 서술이 없고, 도메인 일치 이득을 분리할 수 없습니다.</li>
+<li><strong>Perception Test의 53.0 → 63.4 상승은 인코더가 아니라 학습 자료입니다.</strong> HD 단계에서 PerceptionTestQA 등이 학습 자료에 들어갑니다(§4.3). 같은 벤치마크 훈련 분할로 학습한 모델과 안 한 모델(LLaVA-Next-Video 48.8, VideoLLaMA2 51.4–52.2, Gemini 54.7)을 같은 열에 둡니다. 평가 분할과 훈련 분할이 겹치지 않는지는 논문에 서술이 없고, 도메인 일치 이득을 분리할 수 없습니다. R 실행(2026-12-28, <code>hd_stage_exposure.py</code>): 논문 §4.3은 HD 단계에 PerceptionTestQA, TVQA, NTU-RGB-D, EgotaskQA와 DiDeMo·COCO 접지 자료를 더했다고 적지만, 공개된 Ask-Anything <code>videochat2_instruction_hd</code> 설정(51개 항목)에는 앞의 네 가지가 없고 DiDeMo·COCO 접지와 GPT-4 주석 영상(ShareGPT4Video 계열), EgoQA, K710·SSv2 분류, NExT-QA, CLEVRER가 있습니다. MVBench 20개 과제 중 11개의 출처 데이터셋(CLEVRER 5, Perception Test 4, NTU RGB+D 1, TVQA 1)이 학습 자료(CLEVRER는 공개 3단계·HD 설정, 나머지는 논문 서술의 HD 단계)에 있습니다. 표 14의 Perception Test 53.0 → 60.1 상승 단계(HD)가 PerceptionTestQA 추가 단계와 일치하지만, 공개 설정에는 그 자료가 없어 어떤 자료가 실제로 쓰였는지 코드로 확인되지 않습니다. 출처 데이터셋 수준의 노출 정리이고 샘플 겹침은 확인하지 못했습니다.</li>
 <li><strong>EgoSchema 열은 전체 집합</strong>(표 19로 확인: 55.8이 전체, 66.4가 부분집합)이고, Gemini 등 인용 행이 같은 집합인지 표기가 없습니다.</li>
 <li>표 14의 6B 결과는 없습니다. 3단계에 쓰인 것은 1B입니다(<code>03</code> §2.4).</li>
 </ul>
@@ -886,7 +887,7 @@ li { margin: 2px 0; }
 <td>표 15 평균</td>
 <td>제로샷 행동 인식 55.5 → 56.9(+1.4)</td>
 <td>표 5·6의 K400, SSv2-MC, MiT로 55.4 → 56.37(+0.97)</td>
-<td>평균 정의 불명(<code>03</code> §6)</td>
+<td>평균 정의 불명(<code>03</code> §6). R 실행(2026-12-28): 표 5·6의 열 부분집합 2,047개 전수 열거에서 둘 다 맞는 집합 없음</td>
 </tr>
 <tr>
 <td>D13</td>
@@ -944,7 +945,7 @@ li { margin: 2px 0; }
 <td>C5</td>
 <td>제로샷 검색 6자료 SOTA(MSR-VTT V2T 제외)</td>
 <td><strong>조건 단서</strong></td>
-<td>우위 폭은 크나(예: MSVD T2V +10.2) 기준선은 인용 값이고 V2T 비대칭 31점인 행이 있음(<code>03</code> §4.8), 점수 종류 불명(D8), ANet 영상이 사전학습에 있음</td>
+<td>우위 폭은 크나(예: MSVD T2V +10.2) 기준선은 인용 값이고 V2T 비대칭 31점인 행이 있음(<code>03</code> §4.8, R 실행 2026-12-28: 기준선 MSR-VTT 값은 full 분할이고 같은 1K-A 값으로 맞추면 VideoPrism-g 대비 T2V +3.2, V2T +2.0이라 &quot;V2T만 예외&quot;는 비교 조건 차이), 점수 종류 불명(D8), ANet 영상이 사전학습에 있음</td>
 </tr>
 <tr>
 <td>C6</td>

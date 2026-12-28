@@ -19,6 +19,7 @@ Fu 외(CVPR 2025 포스터)를 검증 모드로 분석한 노트입니다. 저�
 | `analysis/03_analysis.md` | 규모·구성, 표 산술, 정답 위치, 보기 길이·자막 겹침, 구분 가능성, 리더보드·포화 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1-C15, 공개 자료 대조 D1-D8 |
 | `analysis/video_mme_check.py`, `subtitle_overlap_check.py`, `plot_figs.py` | 재계산과 그래프. 결과는 같은 폴더의 json |
+| `analysis/surface_logit_cv.py`, `subtitle_rules_ext.py` | 표면 특징 교차검증 로짓, 자막 겹침 규칙 확장 |
 | `analysis/leaderboard_snapshot_2026-12-28.json` | 리더보드 52행 전사(video-mme.github.io) |
 | `report/figures/` | 직접 그린 그래프 |
 
@@ -29,7 +30,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 mkdir -p data
 curl -L https://huggingface.co/datasets/lmms-lab/Video-MME/resolve/ead1408f75b618502df9a1d8e0950166bf0a2a0b/videomme/test-00000-of-00001.parquet -o data/test-00000-of-00001.parquet
 curl -L https://huggingface.co/datasets/lmms-lab/Video-MME/resolve/ead1408f75b618502df9a1d8e0950166bf0a2a0b/subtitle.zip -o data/subtitle.zip
-cd analysis && python3 video_mme_check.py && python3 subtitle_overlap_check.py && python3 plot_figs.py
+cd analysis && python3 video_mme_check.py && python3 subtitle_overlap_check.py && python3 surface_logit_cv.py && python3 subtitle_rules_ext.py && python3 plot_figs.py
 ```
 
 입력은 합계 약 8 MB이고 CPU에서 수 초, 메모리는 약 175 MB입니다(numpy, scipy, pandas, pyarrow, matplotlib 필요). 데이터 사용 조건은 저장소 README를 따르십시오.

@@ -1,6 +1,6 @@
 # Perception Test: A Diagnostic Benchmark for Multimodal Video Models (arXiv:2305.13786) 분석 노트
 
-Pătrăucean 외(NeurIPS 2023 Datasets and Benchmarks 포스터)를 검증 모드로 분석한 노트입니다. 저자가 공개한 객관식 질문 주석(학습, 검증, 시험)과 공식 노트북으로 규모, 영역×추론 표, 기준선, 표본 오차를 다시 계산했습니다. **영상, 모델, 시험 정답은 받지 않았고 모델 추론과 학습은 하지 않았습니다.** 논문은 arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 그림은 모두 직접 그린 차트입니다. 문항 원문은 넣지 않고 집계 수치만 넣었습니다. 원문 PDF는 넣지 않았습니다(arxiv.org/abs/2305.13786).
+Pătrăucean 외(NeurIPS 2023 Datasets and Benchmarks 포스터)를 검증 모드로 분석한 노트입니다. 저자가 공개한 객관식 질문 주석(학습, 검증, 시험)과 공식 노트북으로 규모, 영역×추론 표, 기준선, 표본 오차를 다시 계산했습니다. **영상, 모델, 시험 정답은 받지 않았고 모델 추론과 학습은 하지 않았습니다.** 학습 분할의 전체 주석 zip(26 MB, 물체·행동·소리 구간 포함)은 받아 집계만 냈습니다. 논문은 arXiv 비독점 배포 라이선스라 논문 그림은 넣지 않았고 그림은 모두 직접 그린 차트입니다. 문항 원문은 넣지 않고 집계 수치만 넣었습니다. 원문 PDF는 넣지 않았습니다(arxiv.org/abs/2305.13786).
 
 ## 검증 결과 (요약)
 
@@ -18,6 +18,9 @@ Pătrăucean 외(NeurIPS 2023 Datasets and Benchmarks 포스터)를 검증 모�
 | `analysis/03_analysis.md` | 재계산, 기준선, 표본 오차, 사람 기준선 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1-C14, 공개 자료 차이 D1-D6 |
 | `analysis/pt_checks.py`, `pt_checks_results.json` | 주석 집계 스크립트와 결과 |
+| `analysis/freq8_expected.py`, `freq8_expected_results.json` | 8-shot 빈도 기준선 기댓값(초기하 열거) |
+| `analysis/train_annotation_counts.py`, `train_annotation_counts_results.json` | 학습 주석 전체의 주석 수 집계(표 3 대조) |
+| `analysis/read_figure3.py`, `figure3_read_results.json` | 논문 그림 3 막대 판독(그림에서 읽은 값, 원문 PDF 필요) |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 직접 그린 그래프 세 장 |
 
@@ -27,7 +30,8 @@ Pătrăucean 외(NeurIPS 2023 Datasets and Benchmarks 포스터)를 검증 모�
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 mkdir -p data && cd data
 for s in train valid test; do curl -sLO https://storage.googleapis.com/dm-perception-test/zip_data/mc_question_${s}_annotations.zip; mkdir -p mc_question_${s}_annotations; bsdtar -xf mc_question_${s}_annotations.zip -C mc_question_${s}_annotations; done
-cd .. && python3 -I analysis/pt_checks.py && python3 -I analysis/plot_figs.py
+cd .. && python3 -I analysis/pt_checks.py && python3 -I analysis/freq8_expected.py && python3 -I analysis/plot_figs.py
+# 학습 전체 주석(26 MB zip, 132 MB JSON): curl -sLO https://storage.googleapis.com/dm-perception-test/zip_data/train_annotations.zip; mkdir -p data/train_annotations; bsdtar -xf train_annotations.zip -C data/train_annotations; python3 -I analysis/train_annotation_counts.py
 ```
 
 검산은 CPU에서 1초 안팎이고 메모리는 약 17 MB입니다(표준 라이브러리, 그래프는 matplotlib). 주석 zip은 deflate64라 `bsdtar`로 풉니다.

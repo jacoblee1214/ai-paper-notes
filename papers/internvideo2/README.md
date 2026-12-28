@@ -16,6 +16,7 @@
 | `analysis/03_analysis.md` | 구조·식 검산, 3단계 계산·자료 산술, 비교 조건, 득실표, 표 일관성, 표본 오차 |
 | `analysis/04_code_verification.md` | 논문 대 공식 코드 대조(D1–D13), 주장 검증(C1–C13) |
 | `analysis/internvideo2_checks.py` | 재계산(표준 라이브러리), 결과는 `internvideo2_checks_results.json` |
+| `analysis/retrieval_protocol_check.py`, `table15_subsets.py`, `flops_meta.py`, `hd_stage_exposure.py`, `eval_sizes_license.py` | 검색 분할 대조, 표 15 평균 부분집합 열거, meta 장치 FLOPs 교차 검산, 지시 학습 자료 노출 정리, 표본 수·라이선스 확인(일부는 저장소에 없는 참고 파일을 읽으며 머리말에 출처가 있음) |
 | `analysis/plot_figures.py` | 그래프 세 장 생성 (matplotlib) |
 
 ## 재실행

@@ -18,6 +18,7 @@ Mangalam, Akshulakov, Malik(NeurIPS 2023 Datasets and Benchmarks 스포트라이
 | `analysis/03_analysis.md` | 규모·군집, 정답 분포, 보기 길이 편향, 인증서 점검, 표 6 구분 가능성, 사람 기준선, 포화 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1-C12, 공식 저장소 대조 D1-D8 |
 | `analysis/egoschema_check.py`, `egoschema_check_results.json` | 재계산 스크립트와 결과 |
+| `analysis/style_and_cv_checks.py`, `style_and_cv_results.json` | 500 대 4,531 보기 문체 비교, 표면 특징 교차검증 |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 그래프와 논문 도식·차트(CC BY 4.0) |
 
@@ -29,7 +30,7 @@ mkdir -p data
 for f in questions.json subset_answers.json uid_to_ego4d.json; do
   curl -L https://raw.githubusercontent.com/egoschema/EgoSchema/505c787376b5e066d0ae406d0e0d41245cebba15/$f -o data/$f
 done
-cd analysis && python3 egoschema_check.py && python3 plot_figs.py
+cd analysis && python3 egoschema_check.py && python3 style_and_cv_checks.py && python3 plot_figs.py
 ```
 
 입력은 합계 5.3 MB이고 CPU에서 수 초, 메모리는 약 12 MB입니다(numpy, scipy, matplotlib 필요).
