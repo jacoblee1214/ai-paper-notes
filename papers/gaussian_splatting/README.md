@@ -17,6 +17,7 @@ Kerbl et al.(ACM TOG 2023, SIGGRAPH 2023)의 3D Gaussian Splatting을 구현 모
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 29개 |
 | `analysis/arith_checks.py`, `arith_results.json` | 알파 차이, 정렬 오차, 투영 오차, 타일 대 조밀, 메모리 표, 기울기 검사 |
 | `analysis/verify_tables.py`, `verify_results.json` | 표 1-9 재계산, 장면별 승패 |
+| `analysis/r4_...`, `r5_...` (정적 읽기), `r6_hand_gradient.py`, `r7_stopthepop_toy.py`, `r8_alpha_conversion_toy.py`와 결과 json | simple-knn 정의, 워밍업 코드 위치, 손 기울기 대 autograd, 화소별 정렬 토이, α 변환 토이 (r4, r5는 공식 코드 clone이 있어야 다시 돌릴 수 있음) |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 두 장 |
 
 ## 재실행

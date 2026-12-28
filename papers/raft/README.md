@@ -15,6 +15,7 @@ Teed, Deng의 *RAFT: Recurrent All-Pairs Field Transforms for Optical Flow*(ECCV
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌, 검산·표 재계산, 주장 C1–C12와 불일치 D1–D12 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 63개 |
 | `analysis/run_checks.py`, `run_checks_results.json` | 표 재계산과 산술, 레벨별 argmax 토이와 결과 |
+| `analysis/r5_r6_baseline_tables.py`, `r7_train_scripts_static.py`와 결과 json | FlowNet2 3.14 대 3.54 출처, 후속 논문의 RAFT 기준선 복사 확인(옮긴 표 값 대조), 공식 학습 스크립트와 표 3 정적 대조(r7은 공식 clone이 있어야 다시 돌릴 수 있음) |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 두 장 |
 
 ## 재실행

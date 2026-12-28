@@ -138,3 +138,39 @@
 - 학습된 갱신기의 변위 크기별 오류 곡선(색인 창 밖의 흐름을 갱신기가 어떻게 따라잡는지).
 - 반복 수에 따른 수렴(그림 10)과 200회까지의 비발산.
 - 전 화소 쌍 대 O(NM) 구현의 실제 지연·메모리(GPU).
+
+## 9. 후속 R 항목 (R5-R7, 2026-12-28)
+
+### R5. FlowNet2 Sintel final 3.14 대 3.54 (`r5_r6_baseline_tables.py`)
+
+FlowNet2 원 논문(arXiv:1612.01925)의 표는 FlowNet2를 2.02/3.14, FlowNet2-css를 2.51/3.54로 적습니다. LiteFlowNet(arXiv:1805.07036) 표 2는 FlowNet2를 2.02/3.54로 적고 최종 패스 칸에 각주 4를 달아 "Large discrepancy exists as the authors mistakenly evaluated the results on the disparity dataset"이라고 설명하며, 값을 저자 제공 모델로 계산했다고 밝힙니다(각주 3, 4, 5). LiteFlowNet2(arXiv:1903.07414)의 표도 같습니다. RAFT 표 1의 각주 1("FlowNet2는 시차 분할에서 보고했고 3.54는 표준 데이터에서 평가한 값")이 이 설명과 맞습니다. 곧 3.14는 원 논문이 시차(disparity) 데이터에서 잘못 평가한 값이고 3.54가 표준 Sintel 학습 데이터에서의 값입니다(출처는 LiteFlowNet이 쓴 설명이며 우리가 모델을 돌려 확인한 것은 아닙니다). FlowNet2-css의 3.54는 우연의 일치입니다.
+
+또 **이 폴더가 이전에 "3.541"로 적은 것은 값이 아니라 "3.54"에 붙은 각주 표지 1이었습니다.** RAFT 논문 표 1을 그림으로 확인했습니다("3.54¹"). `run_checks.py`의 상수와 문서의 해당 값을 3.54로 고쳤습니다. 기준값에 따른 결론은 그대로입니다: 3.54이면 3회 갱신(3.52)이 이미 FlowNet2를 넘고, 3.14이면 8회(2.88)에서 넘어 "6회"와 맞습니다.
+
+### R6. 후속 논문의 RAFT 기준선은 복사인가 (`r5_r6_baseline_tables.py`)
+
+GMA 표 2, FlowFormer 표 1, SEA-RAFT 표 2, 3을 PDF 본문에서 옮겨 RAFT 표 1과 같음 비교를 했습니다(옮긴 값 사이의 비교이고 계산은 없습니다).
+
+| 비교 | 결과 |
+|---|---|
+| C+T 행 1.43/2.71/5.04/17.4 | GMA, FlowFormer, SEA-RAFT 모두 RAFT 표 1과 같음(복사) |
+| FlowFormer의 C+T+S+K+H 행 (0.76)(1.22)(0.63)(1.5) 1.94 3.18 5.10, warm-start 행 (0.77)(1.27) 1.61 2.86 | RAFT 표 1과 같음 |
+| SEA-RAFT 표 3의 RAFT(Sintel test 1.61⋆/2.86⋆, KITTI Fl-all 5.10) | Sintel은 RAFT의 warm-start 값(⋆), KITTI는 2-view 값. 2-view Sintel test는 1.94/3.18 |
+| GMA 표 2의 RAFT(C+T+S/K+H) 행 | train 열 (0.76)(1.22)(0.63)(1.5)는 RAFT 2-view, test Sintel 1.61?/2.86?은 warm-start(?로 표시), Fl-all 5.10은 2-view |
+| FlowFormer 표의 AutoFlow 행 RAFT 1.95/2.57/4.23 | RAFT 표 1에 없는 다른 출처 |
+
+- 세 후속 논문은 RAFT를 다시 학습·평가하지 않고 RAFT 표 1의 숫자를 가져왔습니다. 비교는 같은 학습 데이터 그룹(C+T, C+T+S+K+H)끼리이고 표지(⋆, ?, †)를 단 곳도 있으나, Sintel test의 RAFT 값이 warm-start라서 2-view로 평가한 방법과의 비교는 같은 조건이 아닙니다. 이 표를 인용할 때는 RAFT 값이 warm-start인지 표시해야 합니다.
+
+### R7. 공식 학습 스크립트와 표 3 (`r7_train_scripts_static.py`)
+
+| 항목 | 표 3, §4(GPU 2장 가정) | `train_standard.sh` | `train_mixed.sh` |
+|---|---|---|---|
+| 단계 수 | 100k, 100k, 100k, 50k | 같음 | 120k, 120k, 120k, 50k |
+| 배치 합계(Chairs, Things, Sintel, KITTI) | 12, 6, 6, 6 | **10**, 6, 6, 6 | 8, 5, 5, 5 |
+| lr(Chairs, Things, Sintel, KITTI) | 4e-4, 1.2e-4, 1.2e-4, 1e-4 | 4e-4, **1.25e-4, 1.25e-4**, 1e-4 | 2.5e-4, 1e-4, 1e-4, 1e-4 |
+| 가중치 감쇠, 크롭 | 1e-4, 1e-4, 1e-5, 1e-5, 표의 크롭 | 같음 | 같음 |
+| γ | 표 3에 열 없음(§3.4는 0.8) | Sintel, KITTI **0.85** | 같음(0.85) |
+
+- 평가 반복 수는 코드가 Sintel 32, KITTI 24(Chairs 검증 24)로 §4 서술과 일치합니다. 작은 모델은 은닉 96, 문맥 64, 상관 레벨 4, 반지름 3이고 큰 모델은 반지름 4입니다(논문 본문에 작은 모델의 반지름 서술은 찾지 못함). 학습은 `AdamW`, `OneCycleLR`, 기울기 **노름** 클리핑(`clip_grad_norm_`)입니다(§4의 "[−1, 1] 범위 클리핑"과 다름, D7).
+- Sintel 단계의 혼합은 코드가 `100 x sintel_clean + 100 x sintel_final + 200 x kitti + 5 x hd1k + things(clean)`입니다. 쌍 수를 가정(Sintel 패스당 1,041, KITTI 200, HD1K 1,047, FlyingThings3D 학습 40,302, 데이터는 이 맥에서 확인하지 않음)하면 비율은 S 0.709, T 0.137, K 0.136, H 0.018로 표 3의 S .71, T .135, K .135, H .02와 0.002 안에서 맞습니다(H는 반올림). 거꾸로 논문 비율이 함의하는 크기는 T ≈ 40,000쌍, H ≈ 1,185쌍이고 가정과 같은 규모입니다. FlyingChairs 학습 쌍은 repo의 `chairs_split.txt`에서 22,232개로 셌습니다. 곧 부록의 혼합 비율은 코드의 가중(100, 100, 200, 5, 1)로 재현됩니다(데이터셋 크기를 가정한 한에서).
+

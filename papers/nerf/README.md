@@ -16,6 +16,7 @@ Mildenhall et al.(ECCV 2020 구두, 최우수 논문 명예상)의 NeRF를 구�
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보, 식 검산·표 재계산, 이후 문헌 C1-C13과 공식 코드 정적 대조 D1-D9 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 24개 |
 | `analysis/arith_checks.py`, `arith_results.json` | 파라미터·저장량·MAC·학습 계산량 산술, 표 1-2 재계산 |
+| `analysis/r5_thin_shell_scan.py`, `r6_last_delta_white_bg.py`, `r7_mipnerf_tables.py`와 결과 json | 얇은 껍질 놓침 임계 스캔, 마지막 δ와 흰 배경 상호작용, Mip-NeRF 표 2 옮김·재계산 |
 | `analysis/plot_figures.py`, `plot_results.json`, `figures/` | 우리가 그린 그래프 두 장 |
 
 ## 재실행

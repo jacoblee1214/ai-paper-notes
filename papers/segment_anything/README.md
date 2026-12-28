@@ -16,6 +16,7 @@ Kirillov et al.(ICCV 2023, Best Paper Honorable Mention)의 Segment Anything을 
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보, 식·비용 검산, 이후 문헌 C1-C10과 공식 코드 정적 대조 D1-D8 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 24개 |
 | `analysis/scale_arith.py`, `scale_arith_results.json` | 인코더·디코더 MAC·파라미터 닫힌 식, SA-1B 규모, Wilson 구간 |
+| `analysis/r1_encoder_configs.py`, `r2_checkpoint_sizes.py`, `r3_open_images.py`와 결과 json | SAM 2·MobileSAM·EfficientSAM·EdgeSAM 인코더 MAC(공식 소스, meta 장치), 체크포인트 크기 대조, Open Images 정확한 수 재계산 |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 한 장 |
 
 ## 재실행

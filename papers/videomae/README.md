@@ -16,6 +16,7 @@ Tong et al.(NeurIPS 2022)의 VideoMAE를 구현 모드로 분석한 노트입니
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보, 식 검산·표 재계산, 이후 문헌 C1-C8과 공식 코드 정적 대조 D1-D10, 논문 표의 소견 E1-E8 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 34개 |
 | `analysis/arith_checks.py`, `arith_results.json` | 표 5-7 GFLOPs·파라미터, 사전학습 비용 분해, 누출 닫힌 식, 표 정합 |
+| `analysis/r1_copy_baseline.py`, `r6_scripts_static.py`와 결과 json | 합성 영상의 같은 위치 복사 기준선(닫힌 식·전수 열거), 공식 scripts 전수 파싱과 표 9·10 대조(r6은 공식 clone이 있어야 다시 돌릴 수 있음) |
 | `analysis/saved_tensor_measure.py`, `saved_tensor_measure_results.json` | 보관 텐서 원소 수 적합과 표 1a 메모리 대조 |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 두 장과 논문 그림 3, 4 |
 
