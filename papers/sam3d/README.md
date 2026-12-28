@@ -20,6 +20,7 @@ SAM 3D Team(Meta Superintelligence Labs)의 단일 이미지 3D 물체 복원 �
 | `analysis/04_code_verification.md` | 코드 대조 D1-D10, 주장 검증 C1-C10 |
 | `analysis/sam3d_checks.py`, `sam3d_checks_results.json` | 표 재계산, 정수 격자 검사, 환산(표준 라이브러리 + numpy) |
 | `analysis/read_fig8.py`, `read_fig10.py` | 그림 8, 10의 막대를 픽셀로 읽는 스크립트 |
+| `analysis/r2_tournament_sensitivity.py` | 경쟁 모델 세기 불균등에서의 토너먼트 환산 민감도(정확한 열거, 결과 JSON 포함) |
 | `analysis/plot_figs.py` | 그래프 |
 | `report/figures/` | 우리가 그린 그래프 3장 |
 

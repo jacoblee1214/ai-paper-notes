@@ -18,6 +18,7 @@ Wang, Zhou 외(Shanghai AI Laboratory)의 "기준 시점 없는 순열 등변 �
 | `analysis/03_analysis.md` | 등변성 토이, 게이지 불변성, 표 재계산, 표본 수 민감도, 절제, 그림 4, 매개변수·MAC |
 | `analysis/04_code_verification.md` | 코드 대조 D1-D16, 주장 검증 C1-C11 |
 | `analysis/pi3_checks.py`, `equivariance_toy.py`, `plot_figs.py` | 표 재계산, 토이, 그래프 |
+| `analysis/r5_auc_aggregation.py` | 풀링 AUC 대 범주 평균 AUC의 닫힌 식 상한(공식 seq-id-map이 있으면 읽음) |
 | `analysis/*_results.json` | 결과(집계값만) |
 | `report/figures/` | 우리가 그린 그래프 3장과 논문 그림 4 |
 

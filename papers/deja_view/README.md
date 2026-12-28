@@ -18,6 +18,8 @@ Burzio, Fischer 외(NeurIPS 2026 구두)를 검증 모드로 분석한 노트입
 | `analysis/03_analysis.md` | 산술, K별 정확도 표, 표 재계산, 표본 오차 |
 | `analysis/04_code_verification.md` | 논문과 코드 대조 M1-M12, D1-D14, 주장 C1-C14 |
 | `analysis/deja_checks.py`, `deja_checks_results.json` | 검산 스크립트와 결과 |
+| `analysis/r2_extract_figs.py` | 그림 3(b), 7, 8을 PDF 벡터 경로에서 읽는 스크립트(논문 PDF는 포함하지 않음)와 결과 |
+| `analysis/a3_pi3_row_check.py` | 표 3의 Pi3 행(매개변수, FLOPs) 대조 |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 논문 그림 3, 5, 7, 8과 직접 그린 그래프 |
 

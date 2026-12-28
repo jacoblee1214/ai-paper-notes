@@ -55,7 +55,7 @@
 |---|---|---|---|---|---|
 | github.com/facebookresearch/sam-3d-objects (`main` f91db41, 274 MB, 이 저장소에는 19 MB만 sparse clone) | 추론 코드, 레이아웃 최적화, shortcut 모델 클래스, 환경 설정 | SAM License(GitHub API NOASSERTION, 파일은 2025-11-19판) | 7,961 | 2026-06-02 | 2026-12-28 |
 | Hugging Face `facebook/sam-3d-objects` | 체크포인트(접근 승인 필요, setup.md), 인코더 가중치(2026-06-01) | 확인 못함(승인제) | - | - | 크기 확인 못함 |
-| ai.meta.com/datasets/sa-3dao-sam-3d-artist-objects | SA-3DAO 벤치마크와 HF 리더보드(2026-06-02 공개) | 확인 못함 | - | - | 받지 않음 |
+| ai.meta.com/datasets/sa-3dao-sam-3d-artist-objects | SA-3DAO 벤치마크와 HF 리더보드(2026-06-02 공개) | **CC BY-NC 4.0**(데이터 카드, 2026-12-28 확인) | 이미지-메시 쌍 1,000개 중 100개(이미지·마스크·3D)만 공개하고 900개는 대회용으로 비공개(데이터 카드). 영상 수는 적혀 있지 않음 | 2026-12-28 | 받지 않음(카드 읽기만) |
 | github.com/facebookresearch/sam-3d-body | 자매 모델(SAM 3D Body, 인체 메시) | 확인 못함 | - | - | 읽지 않음 |
 | 온라인 데모, 프로젝트 페이지 | ai.meta.com/sam3d | - | - | - | 열지 않음 |
 

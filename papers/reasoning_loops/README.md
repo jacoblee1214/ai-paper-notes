@@ -18,6 +18,7 @@ Pipis 외(ICML 2026 스포트라이트)를 검증 모드로 분석한 노트입�
 | `analysis/03_analysis.md` | 표본 오차, 정의 민감도, 합성 과제의 정확한 계산, 판본 비교 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1-C14 |
 | `analysis/loops_checks.py`, `*_results.json` | 재계산 스크립트와 결과 |
+| `analysis/r1_margin_phase.py`, `r3_repetition_accuracy.py` | margin 걷기·위상도의 정확한 계산, 반복·정확도 합산(결과 JSON 포함) |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 직접 그린 그래프 |
 

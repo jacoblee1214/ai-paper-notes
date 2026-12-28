@@ -17,6 +17,7 @@ Venhoff 외(ICML 2026 스포트라이트)를 검증 모드로 분석한 노트�
 | `analysis/03_analysis.md` | 표 재계산, 문항 오차, 시드·선택, 소거, 버전 비교 |
 | `analysis/04_claim_verification.md` | 주장 검증 C1-C13 |
 | `analysis/base_thinking_checks.py`, `*_results.json` | 재계산 스크립트와 결과 |
+| `analysis/r7_holdout_line.py`, `r8_taxonomy.py` | 보류 혼합 예측선, 부록 G 범주 이름 묶음 비교(결과 JSON 포함) |
 | `analysis/plot_figs.py` | 직접 그린 그래프 |
 | `report/figures/` | 논문 그림 3, 4와 직접 그린 그래프 |
 
