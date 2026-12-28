@@ -1,0 +1,1089 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Grounding DINO 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 4px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 92%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Grounding DINO (arXiv:2303.05499) 분석 리포트</h1>
+<p class="meta">Liu 외 (IDEA, 칭화대 외) · arXiv v5 (2024-07-19) · ECCV 2024 포스터 (공식 프로그램 JSON과 Crossref, 2026-12-28) · 공식 코드 IDEA-Research/GroundingDINO (Apache-2.0, 커밋 856dde20aee659246248e20734ef9ba5214f5e44, 추론 전용) · 분석일 2026-12-28 · arXiv 비독점 배포 라이선스(CC BY 아님)</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>ODinW 제로샷 26.1은 사전학습에 COCO와 Open Images가 든 L의 값이고, 같은 사전학습의 GLIP-T 대비 이득은 소수 데이터셋에 몰립니다.</strong> 표 18에서 Grounding DINO-T가 GLIP-T보다 평균 +2.79 AP(표준오차 1.20)이지만 상위 5개 데이터셋이 총 이득의 87.2%이고 나머지 30개의 평균 차는 +0.42입니다(윌콕슨 정확 p 0.042, 부호 검정 p 0.18). L − T 3.78점 중 Open Images·VOC 계열 이름의 데이터셋 3개가 1.36점을 설명합니다 (<code>03</code> §1).</li>
+<li><strong>&quot;더 일정하다&quot;는 중앙값 논거는 근거가 약합니다.</strong> 평균이 같은 GLIPv2-T와 중앙값 11.9 대 8.9이지만 중앙값은 분산이 아니고 변동계수는 1.14 대 1.28로 비슷합니다 (<code>03</code> §1.4).</li>
+<li><strong>융합 단계 산술은 맞고 지배항은 영상 FFN입니다.</strong> 파라미터는 공개 구성에서 172.84M(논문 172M), 순전파는 N_T 128, 800×1333에서 463 GMAC(표 20의 464)이나 N_T 32–256에서 413–530이라 조건 미기재입니다. 양방향 교차 항은 N_T에 비례해 3%에서 20%, 언어 유도 질의 선택은 0.4–0.6%입니다 (<code>03</code> §3).</li>
+<li><strong>표 내부 불일치가 세 곳 있습니다.</strong> 질의 선택의 LVIS 이득은 본문 +3.0 대 표 7 +2.5, LVIS 표 3·17 12행은 AP = 0.084 APr + 0.425 APc + 0.491 APf에 잔차 0.25 이하인데 표 15는 보고 AP 15.8 대 예측 24.5, 표 8과 본문의 분류 매칭·손실 가중치가 바뀌어 있습니다 (<code>03</code> §2).</li>
+<li><strong>공개 코드는 추론 전용이고 논문과 다른 점이 있습니다.</strong> 교차어텐션이 층에서 먼저 돌고 투영을 공유하며(D1), 디코더 교차어텐션 순서가 반대이고(D7), 256 토큰 초과를 조용히 자르며(D6), 부분 문장 마스크가 마침표 없는 캡션에서 배치에 의존합니다(D4). 학습과 LVIS·ODinW·RefCOCO 평가 코드가 없습니다 (<code>04</code>).</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>이 맥에서 모델 추론과 논문 수치 재현은 하지 않았습니다.</strong> 표 재계산, 닫힌 식, 파라미터·MAC 산술, 무작위 텐서 토이, 정적 코드 대조만 수 초 안에 돌렸습니다.</li>
+<li><strong>프롬프트 구성에 따른 질의 경쟁 실측, 계산량 실측, 절제 재현은 워크스테이션 작업입니다.</strong> 학습 코드가 공개되지 않아 학습 재현은 MMDetection의 재구현을 써야 하고 대형 데이터와 GPU 여러 장이 필요합니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Grounding DINO (arXiv:2303.05499)</h1>
+<p><em>Grounding DINO: Marrying DINO with Grounded Pre-Training for Open-Set Object Detection</em> (Shilong Liu, Zhaoyang Zeng, Tianhe Ren, Feng Li, Hao Zhang, Jie Yang, Qing Jiang, Chunyuan Li, Jianwei Yang, Hang Su, Jun Zhu, Lei Zhang. 칭화대, IDEA, HKUST, CUHK-Shenzhen, Microsoft Research, SCUT). ECCV 2024 포스터. 분석 판은 arXiv v5(2024-07-19, 최신)이고 v1(2023-03-09)과의 차이는 §0에 적었습니다. 분석일 2026-12-28.</p>
+<h2>0. 판 사이의 차이 (v1 대 v5)</h2>
+<p>v1과 v5의 본문을 <code>pdftotext</code>로 받아 비교했습니다. 표 2–7의 숫자는 v1과 v5가 같고 달라진 것은 서술과 부록입니다.</p>
+<ul>
+<li><strong>LVIS 희귀 범주 서술이 바뀌었습니다.</strong> v1은 &quot;900 질의 설계가 희귀 범주를 제한한다고 의심한다&quot;고 쓰고 단발 검출기는 모든 제안을 쓴다고 대비했습니다. v5는 DETR 계열의 일반적 한계라고 쓰고 부록 C.5(표 15)에 질의 1200개, 1500개 실험을 더해 이 가설을 시험했습니다.</li>
+<li><strong>ODinW 서술이 바뀌었습니다.</strong> v1은 GLIPv2와 &quot;새 기법 없이 비슷하다&quot;고 썼고, v5는 평균이 같은(22.3) 대신 중앙값(11.9 대 8.9)과 파라미터 수(172M 대 232M)로 &quot;더 일정하고 더 작다&quot;고 주장하는 단락을 더했습니다(<code>03</code> §1.4가 이 주장을 점검합니다).</li>
+<li><strong>v5에 더해진 것:</strong> 표 3의 DetCLIPv2 행(40.4)과 &quot;DetCLIPv2보다 못하다&quot;는 문장, 부록 C.6(BERT-L), C.7(Detic 유사 라벨), C.8(GLIP 대비 데이터셋별), C.9(RefCOCO 처음부터 학습), 한계와 사회적 영향 절, 표 8(하이퍼파라미터).</li>
+</ul>
+<h2>1. 문제와 주장</h2>
+<p>닫힌 집합 검출기에 언어를 넣어 사람이 준 범주 이름이나 지시 표현(&quot;man in blue&quot;)으로 임의의 물체를 찾는 열린 집합 검출기를 만듭니다. 주장은 두 가지입니다(§1).</p>
+<ol>
+<li><strong>강한 결합</strong>: 검출기를 목(neck), 질의 초기화, 머리(head) 세 단계로 나누고(그림 2) 세 단계 모두에서 언어와 영상을 섞습니다. 기존 GLIP은 단계 A만, OV-DETR은 단계 B만 섞습니다(표 1).</li>
+<li><strong>큰 접지 사전학습</strong>: GLIP처럼 검출을 구절 접지로 바꾸고, 범주 이름을 이어 붙인 프롬프트에서 관련 없는 범주끼리 주의를 막는 부분 문장(sub-sentence) 표현을 씁니다(§3.4).</li>
+</ol>
+<p>평가는 세 설정입니다. 닫힌 집합 COCO, 제로샷 COCO·LVIS·ODinW, 지시 표현 RefCOCO/+/g(§4). 논문의 정의(각주 1)에서 &quot;제로샷&quot;은 시험 데이터셋의 학습 분할을 학습에 쓰지 않는다는 뜻이고 범주가 새롭다는 뜻이 아닙니다.</p>
+<h2>2. 방법</h2>
+<p>이중 인코더, 단일 디코더입니다(§3). 영상 백본(Swin-T/L)과 텍스트 백본(BERT-base)이 따로 특징을 만들고, 특징 강화기, 언어 유도 질의 선택, 교차 모달 디코더가 순서대로 섞습니다(그림 3). d = 256, 질의 N_q = 900, 텍스트 토큰 최대 256개(§3.2, §4.1).</p>
+<p><strong>특징 강화기</strong>(§3.1, 그림 3 블록 2). 6개 층이고 층마다 영상 쪽 변형(deformable) 자기어텐션, 텍스트 쪽 보통 자기어텐션, 텍스트-영상과 영상-텍스트 교차어텐션 두 모듈, FFN을 씁니다. 영상 토큰 수 N_I는 &quot;10,000을 넘고&quot; 텍스트 토큰 N_T는 256 미만입니다(§3.2).</p>
+<p><strong>언어 유도 질의 선택</strong>(§3.2, 식 1).</p>
+<p>$$ I_{N_q} = \mathrm{Top}_{N_q}!\big(\mathrm{Max}^{(-1)}(X_I X_T^{\top})\big) $$</p>
+<p>X_I ∈ R^{N_I×d}, X_T ∈ R^{N_T×d}. 영상 토큰마다 텍스트 토큰 축으로 최댓값을 취해 상위 N_q개의 인덱스를 고르고(부록 알고리즘 1), 선택된 인코더 특징은 DINO의 혼합 질의 선택처럼 위치(동적 앵커 박스) 쪽만 초기화하고 내용 쪽 질의는 학습되는 임베딩입니다.</p>
+<p><strong>교차 모달 디코더</strong>(§3.3, 그림 3 블록 3). 층마다 자기어텐션, 영상 교차어텐션, 텍스트 교차어텐션, FFN입니다. DINO 디코더 층보다 텍스트 교차어텐션이 하나 많습니다. 6층이고 영상 교차어텐션은 변형 어텐션입니다.</p>
+<p><strong>부분 문장 텍스트 특징</strong>(§3.4, 그림 4). 문장 수준(범주를 하나씩 따로 인코딩)과 낱말 수준(모두 이어 붙여 한 번에 인코딩) 표현의 장단을 절충해, 서로 다른 범주 이름 사이의 어텐션을 마스크로 막으면서 낱말별 특징을 유지합니다.</p>
+<p><strong>손실</strong>(§3.5, §4.1). 상자 L1과 GIoU, 질의와 텍스트 토큰 사이 점곱 로짓에 초점 손실(focal loss)을 씁니다. 헝가리안 매칭 비용 가중치는 본문에서 분류 2.0, L1 5.0, GIoU 2.0이고 손실 가중치는 1.0, 5.0, 2.0이라고 쓰는데, 부록 표 8은 <code>set cost class</code> 1.0과 <code>ce loss coef</code> 2.0으로 적어 서로 바뀌어 있습니다(<code>03</code> §2.4, 논문 안의 불일치). 모든 디코더 층과 인코더 출력에 보조 손실을 둡니다.</p>
+<h2>3. 학습 설정</h2>
+<ul>
+<li><strong>모델:</strong> Grounding DINO T(Swin-T, 172M 파라미터, 표 4)와 L(Swin-L, 341M). 영상 특징은 T가 8×–32×에 64×를 더한 4단계, L이 4×–32×(§4.1).</li>
+<li><strong>하이퍼파라미터</strong>(표 8): AdamW, lr 1e-4(백본 1e-5, 텍스트 백본 1e-5), 가중치 감쇠 1e-4, 기울기 노름 0.1, 인코더·디코더 각 6층, FFN 2048, 헤드 8, 질의 900.</li>
+<li><strong>자원:</strong> T는 V100 16장, 배치 32. L은 A100 64장, 배치 64(§4.1). 에폭 수와 학습 시간은 본문에 없습니다.</li>
+<li><strong>데이터</strong>(부록 B): 검출(COCO, O365, OpenImages(OI)), 접지(GoldG: Flickr30k Entities와 Visual Genome, RefC: RefCOCO/+/g), 캡션(Cap4M은 GLIP-T가 달아 준 유사 라벨, L은 GLIP-L의 것). O365v1(약 60만 장)은 T에, O365v2(약 170만 장)는 L에 씁니다.</li>
+<li><strong>COCO·RefC를 쓴 모델이 있습니다.</strong> 표 2의 &quot;52.5 AP 제로샷&quot;은 O365,OI,GoldG만 쓴 L이고, 표 4의 ODinW 26.1과 표 3의 LVIS 33.9는 COCO와 RefC까지 학습에 넣은 L입니다(표 4, 표 3의 사전학습 열).</li>
+</ul>
+<h2>4. 실험표 요약</h2>
+<table>
+<thead>
+<tr>
+<th>표</th>
+<th>내용</th>
+<th>핵심 수치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2</td>
+<td>COCO 제로샷과 미세조정</td>
+<td>T(O365) 46.7, T(+GoldG) 48.1, T(+Cap4M) 48.4, L 52.5(O365,OI,GoldG). 미세조정 62.6(COCO minival), 63.0 test-dev(1.5배 크기)</td>
+</tr>
+<tr>
+<td>표 3</td>
+<td>LVIS minival AP, APr/APc/APf</td>
+<td>T 25.6 → 27.4(Cap4M), L 33.9. DetCLIPv2-T 40.4. 미세조정 T 52.1</td>
+</tr>
+<tr>
+<td>표 4</td>
+<td>ODinW 35개 제로샷/소량/전량 AP 평균·중앙값</td>
+<td>제로샷 T 20.0, T(Cap4M) 22.3, L 26.1(Florence 25.8). 소량 46.4, 전량 70.7</td>
+</tr>
+<tr>
+<td>표 5</td>
+<td>RefCOCO/+/g Top-1</td>
+<td>제로샷 T(O365,GoldG) 50.41 / 57.24 / 43.21(RefCOCO val/testA/testB), 접지에 RefC 추가 73.98, 미세조정 89.19</td>
+</tr>
+<tr>
+<td>표 6</td>
+<td>COCO·RefC 추가 효과</td>
+<td>RefC 추가로 LVIS 25.6→21.9, ODinW 20.0→17.7. COCO까지 추가하면 COCO 제로샷 56.1(제로샷 아님)</td>
+</tr>
+<tr>
+<td>표 7</td>
+<td>절제(O365, Swin-T)</td>
+<td>전체 46.7 / 56.9 / LVIS 16.1. 인코더 결합 제거 45.8 / 56.1 / 13.1</td>
+</tr>
+<tr>
+<td>표 9</td>
+<td>DINO 가중치로 초기화</td>
+<td>COCO 46.4, LVIS 26.1, ODinW 18.5(처음부터 48.1 / 25.6 / 20.0)</td>
+</tr>
+<tr>
+<td>표 11</td>
+<td>R50 12에폭 닫힌 집합</td>
+<td>48.1(DINO 49.0)</td>
+</tr>
+<tr>
+<td>표 15</td>
+<td>질의 900/1200/1500</td>
+<td>COCO 46.7/46.7/46.9, LVIS AP 15.8/15.7/15.8</td>
+</tr>
+<tr>
+<td>표 20</td>
+<td>효율</td>
+<td>T 172M, 464 GFLOPs, 8.37 FPS 대 GLIP-T 232M, 488G, 6.11 FPS</td>
+</tr>
+</tbody>
+</table>
+<p>부록 표 12–14는 ODinW 35개 데이터셋별 AP, 표 18은 GLIP-T와 데이터셋별 비교입니다. 03에서 이 값을 <code>odinw_tables.json</code>으로 읽어 재계산했습니다.</p>
+<h2>5. 논문이 인정하는 한계</h2>
+<ul>
+<li>분할 과제(GLIPv2)는 못 합니다. 학습 데이터가 최대 GLIP-L보다 적어 성능에 제한이 있을 수 있습니다. 일부 경우 거짓 양성이 나오고 환각을 줄일 기법이나 데이터가 더 필요합니다(결론의 Limitations).</li>
+<li>닫힌 집합 COCO에서 DINO(49.0)보다 낮습니다(표 11, 48.1). 새 모듈이 최적화를 어렵게 한다고 추측합니다(C.2).</li>
+<li>LVIS 희귀 범주에서 GLIP보다 낮고 DetCLIPv2(40.4)보다 크게 못합니다(표 3). 학습 데이터 분포 차이 탓이라고 설명합니다.</li>
+<li>지시 표현 데이터 없이는 RefCOCO가 낮습니다(§4.3, 그림 8): 한 표현에 상자 하나라는 RefCOCO의 형식이 접지 학습과 다릅니다.</li>
+</ul>
+<h2>6. 근거 위치 정리</h2>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>세 단계 결합, 비교표</td>
+<td>§1 그림 2, 표 1</td>
+</tr>
+<tr>
+<td>식 1(언어 유도 질의 선택), 알고리즘 1</td>
+<td>§3.2, 부록 A.2</td>
+</tr>
+<tr>
+<td>교차 모달 디코더 순서</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>부분 문장 마스크</td>
+<td>§3.4 그림 4</td>
+</tr>
+<tr>
+<td>COCO 제로샷 52.5</td>
+<td>표 2 마지막에서 두 번째 행</td>
+</tr>
+<tr>
+<td>ODinW 제로샷 26.1</td>
+<td>표 4, 표 14</td>
+</tr>
+<tr>
+<td>절제</td>
+<td>표 7</td>
+</tr>
+<tr>
+<td>데이터 사용</td>
+<td>부록 B</td>
+</tr>
+<tr>
+<td>효율</td>
+<td>표 20</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>02. 계보와 관련 연구: Grounding DINO</h1>
+<h2>1. 이름이 비슷한 다른 계열과 구분</h2>
+<p>&quot;DINO&quot;가 들어간 논문이 이 저장소에 셋 있고 서로 다른 계열입니다.</p>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>논문</th>
+<th>계열</th>
+<th>Grounding DINO와의 관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(이 폴더)</td>
+<td>Grounding DINO (2303.05499)</td>
+<td><strong>검출기 DINO</strong>(DETR 계열) + 접지</td>
+<td>DINO(2203.03605, &quot;DETR with Improved deNoising anchOr boxes&quot;)의 이름을 가져왔고 구조를 확장합니다</td>
+</tr>
+<tr>
+<td><code>dino/</code></td>
+<td>Emerging Properties in Self-Supervised ViT (2104.14294)</td>
+<td><strong>자기 증류</strong> 자기지도 학습</td>
+<td>이름만 같습니다. 센터링·샤프닝, 교사 EMA는 Grounding DINO에 없습니다</td>
+</tr>
+<tr>
+<td><code>dinov2/</code></td>
+<td>DINOv2 (2304.07193)</td>
+<td>자기지도 시각 특징</td>
+<td>이름만 같습니다. Grounding DINO의 영상 백본은 Swin이고 DINOv2를 쓰지 않습니다</td>
+</tr>
+</tbody>
+</table>
+<p>검출기 DINO(Zhang 외 2022)는 DAB-DETR의 동적 앵커 박스, DN-DETR의 질의 노이즈 제거, 대조 노이즈 제거, 혼합 질의 선택, 두 단계 상자 정제를 합친 DETR 계열입니다. 자기 증류 DINO와 달리 <strong>지도 학습 검출기</strong>입니다. 인용할 때 &quot;DINO&quot;만 쓰면 둘이 섞이므로 <code>DETR-DINO</code>나 <code>DINO (Zhang et al.)</code>로 구분해야 합니다.</p>
+<h2>2. 계보</h2>
+<pre><code>DETR (2020) → Deformable DETR → DAB-DETR → DN-DETR → DINO (2022)  ──┐
+                                                                   ├→ Grounding DINO (2023)
+CLIP류 영상-텍스트 정렬 → ViLD, RegionCLIP, OV-DETR  (CLIP 의존)       │
+MDETR → GLIP (구절 접지로 검출 재정의) → GLIPv2  ─────────────────────┘
+</code></pre>
+<h3>구성 요소별 출처</h3>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+<th>이 논문이 한 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>검출 몸통, 변형 어텐션, 동적 앵커, 혼합 질의 선택, 두 단계</td>
+<td>DINO, Deformable DETR, DAB-DETR</td>
+<td>그대로 가져옴(그림 5가 새 모듈을 파랗게 표시)</td>
+</tr>
+<tr>
+<td>검출을 구절 접지로 바꿈, 범주 이름 이어 붙이기, 영역-낱말 대조 손실</td>
+<td>GLIP(2112.03857)</td>
+<td>같은 방식. 분류는 질의와 텍스트 토큰의 점곱 + 초점 손실</td>
+</tr>
+<tr>
+<td>영상-텍스트 양방향 교차어텐션</td>
+<td>GLIP 저장소 <code>maskrcnn_benchmark/utils/fuse_helper.py</code>에 같은 이름의 <code>BiMultiHeadAttention</code>과 <code>BiAttentionBlock</code>이 있고 같은 점수 행렬을 두 방향에 쓰는 구조도 같음(2026-12-28 <code>gh api</code>로 확인)</td>
+<td>DETR 계열 목(neck)에 층마다 넣음</td>
+</tr>
+<tr>
+<td>언어 유도 질의 선택(식 1)</td>
+<td>새로움. 질의 초기화 단계에 텍스트를 넣는 시도는 OV-DETR가 CLIP 임베딩 질의로 했음</td>
+<td>상위 N_q개 위치만 정하고 내용 질의는 학습 임베딩</td>
+</tr>
+<tr>
+<td>디코더의 텍스트 교차어텐션</td>
+<td>MDETR, DQ-DETR의 디코더 결합과 가까움</td>
+<td>층마다 하나 더함</td>
+</tr>
+<tr>
+<td>부분 문장 마스크</td>
+<td>새로움(문장 수준 [OWL-ViT, DetCLIP]과 낱말 수준 [GLIP, MDETR]의 절충)</td>
+<td>범주 사이 어텐션을 막음</td>
+</tr>
+<tr>
+<td>데이터</td>
+<td>GLIP의 O365, GoldG, Cap4M 유사 라벨</td>
+<td>같은 데이터를 재사용(Cap4M은 GLIP이 달아 준 라벨)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>독창성의 크기.</strong> 이 논문의 기여는 &quot;세 단계 결합&quot;이라는 설계 틀과 그 구현입니다. 데이터와 손실은 GLIP과 거의 같아서, 성능 차이가 구조 때문인지 학습 설정 때문인지는 표 7의 절제(O365 단독, Swin-T)에서만 분리됩니다. 그 절제의 차이는 0.3–0.9 AP(COCO)와 0.5–3.0 AP(LVIS)입니다(<code>03</code> §2).</p>
+<h2>3. 가까운 대안과 후속</h2>
+<p>arXiv API로 번호와 날짜를 확인한 논문만 적었습니다(2026-12-28).</p>
+<table>
+<thead>
+<tr>
+<th>논문</th>
+<th>arXiv</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GLIP, GLIPv2</td>
+<td>2112.03857, 2206.05836</td>
+<td>직접 기준선. DyHead 기반, 단계 A만 결합</td>
+</tr>
+<tr>
+<td>OWL-ViT, OWLv2</td>
+<td>2205.06230, 2306.09683</td>
+<td>CLIP 기반, 자기 학습으로 확장. 검출기 몸통이 ViT</td>
+</tr>
+<tr>
+<td>DetCLIPv2</td>
+<td>2304.04514</td>
+<td>LVIS 제로샷에서 이 논문(27.4)보다 훨씬 높은 40.4(표 3, v5에 추가)</td>
+</tr>
+<tr>
+<td>OmDet</td>
+<td>2209.05946</td>
+<td>표 4의 ODinW 기준선</td>
+</tr>
+<tr>
+<td>Grounded SAM</td>
+<td>2401.14159</td>
+<td>Grounding DINO 상자로 SAM을 프롬프트해 마스크를 얻는 조합(로봇 파이프라인의 표준 부품)</td>
+</tr>
+<tr>
+<td>MM-Grounding-DINO</td>
+<td>2401.02361</td>
+<td>공개되지 않은 학습 코드를 대신하는 오픈 재구현과 학습 파이프라인(MMDetection). 학습 데이터와 평가 규약을 공개</td>
+</tr>
+<tr>
+<td>YOLO-World</td>
+<td>2401.17270</td>
+<td>실시간 열린 어휘 검출. 텍스트-영상 결합을 가볍게 함</td>
+</tr>
+<tr>
+<td>Grounding DINO 1.5</td>
+<td>2405.10300</td>
+<td>같은 팀의 후속(API 제공 중심). 논문은 아키텍처 세부가 적음</td>
+</tr>
+<tr>
+<td>LLMDet</td>
+<td>2501.18954</td>
+<td>LLM 감독으로 열린 어휘 검출기 학습. SAM 3 분석의 기준선</td>
+</tr>
+<tr>
+<td>DINO-X</td>
+<td>2411.14347</td>
+<td>같은 팀의 통합 비전 모델</td>
+</tr>
+<tr>
+<td>SAM 3</td>
+<td>2511.16719</td>
+<td>개념 프롬프트 분할. Grounding DINO를 기준선으로 씀(아래 §4)</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 이 저장소의 다른 분석과의 관계</h2>
+<table>
+<thead>
+<tr>
+<th>폴더</th>
+<th>관계</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sam2/</code></td>
+<td>SAM 2는 클릭·상자·마스크 프롬프트를 받는 분할·추적이고 텍스트를 받지 않습니다. 텍스트로 찾으려면 Grounding DINO가 상자를 주고 SAM 계열이 마스크를 만드는 조합이 필요합니다. 역할이 다르고 겹치지 않습니다</td>
+</tr>
+<tr>
+<td><code>sam3/</code></td>
+<td>SAM 3는 이 논문이 푸는 문제(텍스트로 지정한 개념의 위치 찾기)를 종단으로 푸는 후속입니다. 기준선으로 gDino-T(LVIS 상자 AP 20.5), gDino-B(25.7)를 <strong>저자가 직접 재측정</strong>했고(SAM 3 분석 03 §1), 이 논문 표 3의 T 27.4(minival, Cap4M)와 측정 조건이 달라 수치를 직접 비교할 수 없습니다. 같은 분석이 &quot;Gold NP의 93%는 학습에서 본 개념&quot;이라고 확인해 SAM 3의 우위를 읽을 때의 조건을 보였고, 이 논문의 &quot;제로샷&quot;(학습 분할만 안 씀)과 비슷한 정의 문제를 가집니다</td>
+</tr>
+<tr>
+<td><code>clip/</code></td>
+<td>CLIP류 영상 수준 대조 사전학습에 의존하지 않고(§1) 영역-텍스트 접지 데이터로 학습하는 점이 대비됩니다. 이 논문이 인용하는 RegionCLIP의 관찰(&quot;CLIP은 영역-텍스트 쌍에 약하다&quot;)이 동기입니다. 분류 점수는 CLIP처럼 정규화된 코사인이 아니라 정규화 없는 점곱이고 온도가 없습니다(<code>04</code> D5)</td>
+</tr>
+<tr>
+<td><code>dinov2/</code>, <code>dino/</code></td>
+<td>이름만 비슷한 다른 계열(§1)</td>
+</tr>
+<tr>
+<td><code>qwen25_vl/</code>, <code>relation_vggt/</code>, <code>self_correction_amplify/</code></td>
+<td>이 논문을 외부 도구로 씁니다(위치 지정 데이터 합성, 주체 마스크 생성, 결정적 추출기). 방법은 다룹니다</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>주소</th>
+<th>라이선스</th>
+<th>별</th>
+<th>마지막 push</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arxiv.org/abs/2303.05499</td>
+<td>arXiv 비독점 배포 라이선스</td>
+<td></td>
+<td>v5 2024-07-19</td>
+<td></td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/IDEA-Research/GroundingDINO</td>
+<td>Apache-2.0</td>
+<td>10,812</td>
+<td>2024-08-12</td>
+<td><strong>추론 코드만</strong>. README의 &quot;학습 코드 공개&quot; 항목이 미완료</td>
+</tr>
+<tr>
+<td>Grounded-Segment-Anything</td>
+<td>github.com/IDEA-Research/Grounded-Segment-Anything</td>
+<td>Apache-2.0</td>
+<td>17,809</td>
+<td>2024-09-05</td>
+<td>SAM과 결합</td>
+</tr>
+<tr>
+<td>Grounded-SAM-2</td>
+<td>github.com/IDEA-Research/Grounded-SAM-2</td>
+<td>Apache-2.0</td>
+<td>3,838</td>
+<td>2025-11-11</td>
+<td>SAM 2와 결합</td>
+</tr>
+<tr>
+<td>Grounding-DINO-1.5-API</td>
+<td>github.com/IDEA-Research/Grounding-DINO-1.5-API</td>
+<td>Apache-2.0</td>
+<td>1,151</td>
+<td>2025-01-21</td>
+<td>API 클라이언트</td>
+</tr>
+<tr>
+<td>MMDetection</td>
+<td>github.com/open-mmlab/mmdetection</td>
+<td>Apache-2.0</td>
+<td>33,072</td>
+<td>2024-08-21</td>
+<td>오픈 재구현. 학습과 LVIS·ODinW·RefCOCO 평가 설정이 있음</td>
+</tr>
+<tr>
+<td>GLIP</td>
+<td>github.com/microsoft/GLIP</td>
+<td>MIT</td>
+<td>2,611</td>
+<td>2024-01-24</td>
+<td>직접 기준선</td>
+</tr>
+<tr>
+<td>detrex</td>
+<td>github.com/IDEA-Research/detrex</td>
+<td>Apache-2.0</td>
+<td>2,316</td>
+<td>2025-09-11</td>
+<td>DETR 계열 모음</td>
+</tr>
+<tr>
+<td>ECCV 2024 공식 프로그램</td>
+<td>eccv.ecva.net/static/virtual/data/eccv-2024-orals-posters.json</td>
+<td></td>
+<td></td>
+<td></td>
+<td>포스터 세션 1(2024-10-01)</td>
+</tr>
+</tbody>
+</table>
+<p>별과 push 날짜는 <code>gh api</code>로 2026-12-28에 확인했습니다. 가중치는 저장소 릴리스와 Hugging Face에 있으나 이 분석에서 받지 않았습니다.</p>
+<h2>6. 공개 구현 생태계가 보여 주는 것 (MMDetection README 기준)</h2>
+<p>공식 README의 COCO 제로샷 평가 안내는 &quot;결과는 48.5&quot;이고 같은 README의 체크포인트 표와 논문 표 2는 48.4입니다(0.1 차이). MMDetection은 공식 가중치를 변환해 제로샷 48.5를 얻었다고 적고(독립 평가로 읽을 수 있음), 그 README는 LVIS를 FixAP로 평가한다고 밝힙니다. 이 논문은 LVIS 지표 정의를 쓰지 않았습니다(<code>03</code> §2.5). 공식 B 체크포인트(COCO, O365, GoldG, Cap4M, OpenImage, ODinW-35, RefCOCO로 학습)는 두 README 모두 &quot;제로샷&quot; 표에 넣지만 ODinW-35와 COCO를 학습에 썼으므로 ODinW와 COCO에서 제로샷이 아닙니다.</p>
+</section>
+<section class="chapter"><h1>03. 검증: 표 재계산, 융합 단계 산술, 토이 확인</h1>
+<p>모든 수치는 <code>analysis/grounding_dino_checks.py</code>(numpy, 표 재계산과 산술)와 <code>analysis/toy_fusion_checks.py</code>(torch, 무작위 텐서 토이)가 만들고 결과는 <code>*_results.json</code>에 있습니다. 실행은 둘 다 몇 초이고 memguard 한도 1,024 MB 아래(최대 183 MB)였습니다. 모델 추론, 가중치·데이터셋 다운로드, 공식 코드 실행은 하지 않았습니다. ODinW 데이터셋별 값은 <code>paper/paper.txt</code>의 부록 표 12–14, 18에서 <code>extract_tables.py</code>가 정규식으로 읽었고(<code>odinw_tables.json</code>) 손으로 옮기지 않았습니다.</p>
+<h2>1. 제로샷 표의 비교 조건: 사전학습 데이터</h2>
+<h3>1.1 표마다 모델이 본 데이터가 다릅니다</h3>
+<table>
+<thead>
+<tr>
+<th>표·행</th>
+<th>사전학습 데이터</th>
+<th>이 행의 &quot;제로샷&quot;</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>표 2 T(O365) 46.7</td>
+<td>O365v1</td>
+<td>COCO 학습 분할 미사용. O365가 COCO 범주를 &quot;거의&quot; 덮어 근사 대응(표 2 각주 †, 각주 4)</td>
+</tr>
+<tr>
+<td>표 2 L 52.5</td>
+<td>O365v2, OI, GoldG</td>
+<td>COCO 학습 분할 미사용. 캡션 없음</td>
+</tr>
+<tr>
+<td>표 2 비교 GLIP-L 49.8</td>
+<td>FourODs, GoldG, <strong>Cap24M</strong></td>
+<td>캡션 2,400만 장 사용</td>
+</tr>
+<tr>
+<td>표 3 L 33.9, 표 4 L 26.1</td>
+<td>O365v2, OI, GoldG, Cap4M, <strong>COCO, RefC</strong></td>
+<td>COCO와 RefCOCO를 학습에 씀</td>
+</tr>
+<tr>
+<td>표 4 Florence 25.8</td>
+<td>FLD900M(영상-텍스트 9억 쌍), O365, GoldG</td>
+<td></td>
+</tr>
+<tr>
+<td>표 4 DetCLIP 24.9</td>
+<td>O365, GoldG, YFCC1M</td>
+<td></td>
+</tr>
+<tr>
+<td>표 3 DetCLIPv2-T 40.4</td>
+<td>O365, GoldG, <strong>CC15M</strong></td>
+<td>같은 T 크기인데 캡션 1,500만 장</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>표 2의 +2.7(L 52.5 대 GLIP-L 49.8)은 구조만의 효과가 아닙니다.</strong> 데이터 구성이 다르고 한쪽만 캡션을 씁니다. 같은 비교를 T 크기에서 하면 O365 단독 +0.5(DINO 46.2 대 46.7), +1.8(GLIP-T(B) 44.9 대 46.7), O365+GoldG +1.4(GLIP-T(C) 46.7 대 48.1)입니다(<code>tables.table2_claims</code>). 본문의 &quot;+0.5AP, +1.8AP&quot;는 표와 맞습니다(§4.2). 이 크기의 차이는 단일 실행이라 표본 오차 안일 수 있습니다(§5).</li>
+<li><strong>표 3·4의 L 행은 COCO와 RefC까지 학습에 넣었습니다.</strong> 같은 논문 표 6이 Swin-T에서 이 두 데이터를 추가하면 ODinW(20.0 → 17.7 → 17.4)와 LVIS(25.6 → 21.9 → 22.3)가 <strong>내려간다</strong>고 보입니다. 그래서 L의 26.1과 33.9는 이 손해를 안고 나온 값으로 읽을 수도 있고, T와 L이 같은 레시피가 아니어서 표 6의 방향이 L에 그대로 옮겨진다고 말할 수도 없습니다(<code>tables.table6_data_addition_T</code>).</li>
+<li><strong>&quot;Florence보다 높다&quot;는 +0.3입니다</strong>(L 평균 26.12 대 25.8). Florence는 데이터셋별 값이 논문에 없어 짝 비교가 불가능합니다. L의 데이터셋 간 표준편차가 27.5라 평균의 데이터셋 간 표준오차(σ/√35)가 4.6입니다. 이 값이 &quot;비교 오차&quot;는 아니지만(비교 대상과 같은 데이터셋을 쓰므로 짝 차이의 SE가 더 작음) 0.3점 차이를 순위로 쓸 근거는 평균과 단일 실행뿐입니다.</li>
+</ul>
+<h3>1.2 ODinW 겹침 의심 데이터셋(이름 기준, 이미지 수준 확인 전)</h3>
+<p>L의 사전학습에 OpenImages(OI)와 COCO가 들어 있고, ODinW-35의 데이터셋 중 <code>ShellfishOpenImages</code>, <code>VehiclesOpenImages</code>는 이름이 Open Images에서 온 것임을 가리키며 <code>PascalVOC</code>는 범주가 COCO와 거의 같습니다. 논문은 이 겹침을 다루지 않습니다. 이름만으로 단정하지 않고, 겹침이 있다면 어느 정도의 점수를 설명하는지 상한을 계산했습니다(<code>odinw.L_vs_T_decomposition</code>).</p>
+<table>
+<thead>
+<tr>
+<th>데이터셋</th>
+<th>T(Cap4M) AP</th>
+<th>L AP</th>
+<th>L − T</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ShellfishOpenImages</td>
+<td>29.56</td>
+<td>62.47</td>
+<td><strong>+32.91</strong></td>
+</tr>
+<tr>
+<td>PascalVOC</td>
+<td>55.65</td>
+<td>66.01</td>
+<td>+10.36</td>
+</tr>
+<tr>
+<td>VehiclesOpenImages</td>
+<td>58.49</td>
+<td>62.74</td>
+<td>+4.25</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>L 평균 − T(Cap4M) 평균 = 26.12 − 22.34 = <strong>3.78</strong>. 겹침 의심 세 데이터셋이 이 차이에서 <strong>1.36점</strong>(36%)을 설명하고, 이 셋을 뺀 32개 평균은 L 22.60 대 T 19.95(차 2.65)입니다. <code>ShellfishOpenImages</code> 하나만 빼도 34개 평균 차가 2.92로 내려갑니다.</li>
+<li>결론: L 대 T의 3.78점 중 상당한 몫이 OI·COCO 계열 데이터셋 몇 개에서 오고, 이 셋이 겹침인지는 R1에서 확인해야 합니다. 이 논문의 &quot;ODinW 신기록 26.1&quot;을 인용할 때는 사전학습에 COCO·OI가 들어 있음을 같이 적어야 합니다.</li>
+<li>L이 T보다 낮은 데이터셋은 35개 중 5개입니다.</li>
+</ul>
+<h3>1.3 평균 AP 자체가 소수 데이터셋에 기댑니다</h3>
+<p>ODinW 평균은 AP가 높은 몇 개 데이터셋과 0에 가까운 다수의 평균입니다. 표 13(T)과 표 14(L)에서 AP 10 미만 데이터셋이 각각 16개이고, GLIP-T는 19개입니다. 상위 5개 데이터셋이 AP 합의 38.7%(L), 42.4%(T)를 차지합니다(<code>odinw.mean_concentration</code>). 평균 차이를 말할 때는 <strong>어떤 데이터셋이 올렸는지</strong>를 보여야 합니다.</p>
+<h3>1.4 GLIP-T 대 Grounding DINO-T 짝 비교 (표 18, 같은 사전학습)</h3>
+<p>같은 O365+GoldG+Cap4M으로 학습한 Swin-T 두 모델을 35개 데이터셋에서 짝으로 비교했습니다(<code>odinw.glip_vs_gdino_T_paired</code>).</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>평균 차 (GDINO − GLIP)</td>
+<td>+2.79 AP (평균 22.3 대 19.55)</td>
+</tr>
+<tr>
+<td>평균 차의 표준오차</td>
+<td>1.20 (짝 t = 2.33)</td>
+</tr>
+<tr>
+<td>이긴 데이터셋</td>
+<td>GDINO 22개, GLIP 13개 (부호 검정 p = 0.18)</td>
+</tr>
+<tr>
+<td>윌콕슨 부호순위(정확, 동점 평균 순위)</td>
+<td>p = 0.042</td>
+</tr>
+<tr>
+<td>차의 중앙값</td>
+<td>+0.34</td>
+</tr>
+<tr>
+<td>차이가 큰 상위 5개 데이터셋이 총 이득에서 차지하는 비율</td>
+<td><strong>87.2%</strong></td>
+</tr>
+<tr>
+<td>상위 5개를 뺀 평균 차</td>
+<td>+0.42</td>
+</tr>
+<tr>
+<td>가장 크게 진 데이터셋</td>
+<td>Packages −11.8, NorthAmericaMushrooms −6.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>상위 5개는 thermalDogsAndPeople +24.2, WildfireSmoke +17.7, pistols +17.2, ThermalCheetah +15.0, BCCD +11.0입니다. <strong>GDINO-T의 +2.8점은 거의 전부 이 다섯 데이터셋에서 오고</strong>, 나머지 30개의 평균 차는 +0.4입니다.</li>
+<li>부호 검정은 유의하지 않고 윌콕슨만 0.05 아래입니다. 데이터셋 35개는 독립이라는 가정이 필요하고, 데이터셋별 시험 이미지 수가 논문에 없어 데이터셋 크기 차이는 반영하지 못합니다.</li>
+<li>논문은 <strong>중앙값이 높다는 점(11.9 대 8.9)을 &quot;더 일정하다&quot;의 근거로 씁니다</strong>(§4.2). 중앙값은 분산이 아닙니다. 변동계수(표준편차/평균)는 GDINO-T 1.14, GLIP-T 1.28로 비슷하고, 중앙값의 이웃(16–20번째 값)은 GDINO-T가 9.95, 10.3, <strong>11.96</strong>, 15.6, 17.5, GLIP-T가 3.0, 3.7, <strong>5.1</strong>, 8.0, 10.0이라 중앙값 한 칸이 몇 점씩 움직입니다. GLIPv2-T는 데이터셋별 값이 논문에 없어 11.9 대 8.9를 검정할 수 없습니다.</li>
+<li>재계산 일치: 표 4의 T 평균·중앙값 20.0/9.5(표 12: 19.96/9.46), 22.3/11.9(표 13: 22.34/11.96), L 26.1/18.4(표 14: 26.12/18.44), GLIP-T 19.6/5.1(표 18: 19.55/5.1). 표 18의 GDINO 열은 표 13과 칸마다 같습니다. 중앙값 11.96은 11.9로 내림되었고 모두 반올림·내림 차이입니다.</li>
+</ul>
+<p><img src="figures/own_odinw_paired.png" alt="own_odinw_paired.png" /></p>
+<p class="cap">그림 1. ODinW 35개 데이터셋의 AP 차이(표 18에서 우리가 계산). 파랑이 Grounding DINO-T 우세.</p>
+<h2>2. 다른 표의 재계산과 일관성</h2>
+<h3>2.1 표 2 본문 서술은 표와 맞습니다</h3>
+<p>+0.5, +1.8, 접지 데이터 &gt;1 AP(48.1 대 46.7 = 1.4), 62.6 대 62.5(0.1)가 모두 표에서 계산됩니다. 미세조정은 T가 DINO(Swin-T)와 같은 56.9로, <strong>구조 이점이 미세조정 후에는 0.0</strong>입니다(제로샷 +0.5와 대비). L이 DINO를 0.1 앞선다는 서술은 1.5배 입력에서 이득이 줄었다는 문장과 함께 읽어야 합니다.</p>
+<h3>2.2 같은 설정이 세 표에서 다른 값입니다 (LVIS minival 제로샷 AP)</h3>
+<p>Swin-T, O365 단독, 전체 모델이 표 7 #0에서 <strong>16.1</strong>, 표 9(처음부터 O365)에서 <strong>16.2</strong>, 표 15(질의 900)에서 <strong>15.8</strong>입니다. COCO 제로샷은 세 곳 모두 46.7입니다. 최대 차이 0.4 AP는 <strong>같은 설정의 재평가 변동이나 학습 변동의 하한</strong>으로 읽을 수 있는 유일한 정보입니다. 이 크기는 표 7의 sub-sentence 절제 효과(+0.5)와 같은 자릿수입니다.</p>
+<h3>2.3 표 7 절제: 크기와 본문 서술</h3>
+<table>
+<thead>
+<tr>
+<th>제거한 것</th>
+<th>COCO 제로샷 Δ</th>
+<th>COCO 미세조정 Δ</th>
+<th>LVIS Δ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인코더 결합</td>
+<td>−0.9</td>
+<td>−0.8</td>
+<td>−3.0</td>
+</tr>
+<tr>
+<td>언어 유도 질의 선택(정적 선택으로)</td>
+<td>−0.4</td>
+<td>−0.3</td>
+<td><strong>−2.5</strong></td>
+</tr>
+<tr>
+<td>텍스트 교차어텐션</td>
+<td>−0.6</td>
+<td>−0.6</td>
+<td>−1.8</td>
+</tr>
+<tr>
+<td>부분 문장(낱말 수준으로)</td>
+<td>−0.3</td>
+<td>−0.3</td>
+<td>−0.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문 §4.5는 &quot;언어 유도 질의 선택, 텍스트 교차어텐션, 부분 문장이 LVIS에서 각각 +3.0, +1.8, +0.5 AP&quot;라고 쓰지만 표는 질의 선택이 +2.5입니다</strong>(16.1 − 13.6). +3.0은 인코더 결합 제거(16.1 − 13.1)의 값입니다. 숫자가 한 칸씩 밀린 것으로 보입니다.</li>
+<li>COCO에서 질의 선택(0.4)과 부분 문장(0.3)의 효과는 §2.2의 0.4 변동과 같은 크기라 <strong>단일 실행으로는 구분되지 않습니다</strong>. 논문도 두 기법이 미세조정에서 &quot;미미하다&quot;고 인정합니다. LVIS의 인코더 결합 3.0, 질의 선택 2.5, 텍스트 교차어텐션 1.8은 0.4 변동보다 큽니다.</li>
+<li>표 7은 O365 단독(캡션·접지 없음) 설정입니다. 이 기법들이 접지 데이터가 있는 설정(표 2–4)에서도 같은 크기인지는 보이지 않습니다.</li>
+</ul>
+<h3>2.4 부록 표 8과 본문 §4.1의 하이퍼파라미터가 서로 바뀌어 있습니다</h3>
+<p>본문은 헝가리안 매칭 가중치를 분류 2.0, L1 5.0, GIoU 2.0, 손실 가중치를 1.0, 5.0, 2.0으로 씁니다. 표 8은 <code>set cost class</code> 1.0, <code>ce loss coef</code> 2.0입니다. 분류 항의 매칭 가중치와 손실 가중치가 서로 뒤바뀐 모양입니다(저장소에는 학습 코드와 설정이 없어 어느 쪽이 맞는지 확인할 수 없습니다. <code>04</code> D2).</p>
+<h3>2.5 LVIS 표: AP는 APr/APc/APf의 고정 가중 평균이고, 표 15만 맞지 않습니다</h3>
+<p>같은 minival에서 AP가 범주 그룹 AP의 고정 가중 평균이면 모든 행이 한 가중치로 설명되어야 합니다. 표 3(제로샷 6행, 미세조정 4행)과 표 17(2행) 12행에 합 1 제약 최소제곱을 하면 가중치는 <strong>희귀 0.084, 보통 0.425, 빈번 0.491</strong>이고 모든 행의 잔차가 0.25 AP 이하입니다(<code>tables.lvis_ap_vs_subsets</code>, 그림 <code>own_lvis_consistency</code>). 즉 표 3은 한 평가 규약으로 일관되고, 베이스라인(GLIP, DetCLIPv2, MDETR, Mask R-CNN) 행도 같은 가중치에 들어옵니다.</p>
+<ul>
+<li><strong>의미 1: LVIS minival의 AP에서 희귀 범주의 가중은 약 8%입니다.</strong> LVIS v1 전체 범주 수의 비(337/461/405 = 0.28/0.38/0.34)와 크게 다릅니다. minival에서 유효한 희귀 범주가 적다는 뜻으로 보이며(데이터 문서 확인 필요) 이 minival에서는 희귀 범주 성능이 AP에 거의 안 보입니다. GDINO-T(O365,GoldG)는 GLIP-T(C)보다 APr이 −3.3 낮고 APf가 +1.2 높은데, AP에는 희귀 몫 −0.28, 빈번 몫 +0.58로 반영되어 AP는 +0.7입니다(표 3). &quot;희귀에서 약하다&quot;는 서술이 헤드라인 AP에서 가려지는 구조입니다.</li>
+<li><strong>의미 2: 표 15는 이 가중치에 맞지 않습니다.</strong> 질의 900/1200/1500의 APr/APc/APf는 9.4/22.9/28.4, 9.0/23.1/29.1, 9.2/23.0/29.0이고 표 3 가중치로 계산한 AP는 24.5, 24.9, 24.8인데 <strong>보고된 AP는 15.8, 15.7, 15.8로 약 9점 낮습니다</strong>. 표 15의 AP 열은 표 7, 9의 값(16.1, 16.2)과 같은 규모이고 APr/c/f 열은 표 3의 O365+GoldG 모델(25.6)에 가까운 규모입니다. 같은 행의 두 열이 다른 모델이나 다른 평가에서 왔을 가능성이 있고, 이 표 15는 질의 수 효과를 보이는 유일한 표입니다. 저자 확인이 필요합니다.</li>
+<li>MMDetection README는 LVIS를 FixAP(Dave 외, arXiv:2102.01066)로 평가한다고 밝히고 T(O365,GoldG,Cap4M)가 minival AP 28.8(APr 18.8)입니다. 이 논문의 27.4(APr 18.1)와 평가 규약이 달라 직접 비교하지 못합니다. 논문은 어떤 LVIS 지표 구현을 썼는지 적지 않습니다.</li>
+</ul>
+<p><img src="figures/own_lvis_consistency.png" alt="own_lvis_consistency.png" /></p>
+<p class="cap">그림 2. 표 3·17(파랑)은 한 가중치로 일관되고 표 15(빨강)만 약 9점 어긋남.</p>
+<h3>2.6 표 9, 11</h3>
+<ul>
+<li>표 9: DINO 가중치로 초기화하면 LVIS 26.1(+0.5), ODinW 18.5(−1.5), COCO 46.4(−1.7). 논문은 &quot;비슷한 성능&quot;이라고 쓰지만 방향이 지표마다 다르고 +0.5는 §2.2의 0.4 변동과 같은 크기입니다. 처음부터 학습할 때 새 모듈이 DINO 가중치를 안 쓴다는 점과 수렴 속도 비교(표 10, 그림)만 일관된 이점입니다.</li>
+<li>표 11: R50 12에폭에서 Grounding DINO 48.1, DINO 49.0(−0.9). 논문이 이를 인정합니다. MMDetection의 R50 스크래치 재현은 48.9(README의 &quot;공식 48.1&quot; 대비 +0.8)이고 &quot;초기화 전략과 log scaler를 바꿔서&quot;라고 설명합니다.</li>
+</ul>
+<h3>2.7 표 5 RefCOCO: 표본 수와 같은 사전학습 비교</h3>
+<p>표준 분할 크기(RefCOCO val 10,834, testA 5,657, testB 5,095, RefCOCO+ val 10,758, testA 5,726, testB 4,889, RefCOCOg val 4,896, test 9,602. 저자 데이터 문서로 확인하지 못함)로 독립 가정의 이항 SE를 계산했습니다(<code>table5_REC</code>).</p>
+<ul>
+<li>같은 사전학습(O365,GoldG) GLIP-T(B) 대비 GDINO-T는 <strong>8개 분할 모두 높고</strong>(+0.15 ~ +4.15), 독립 가정에서 |z| &gt; 1.96인 분할이 5개입니다(RefCOCO testA +2.55, RefCOCO+ 세 분할 +2.39, +4.15, +2.39, RefCOCOg val +1.88은 z 1.97). RefCOCO val(+0.45)과 testB(+0.15), RefCOCOg test(+1.05)는 구분되지 않습니다. 같은 이미지를 평가하므로 짝 SE는 이보다 작아 실제 유의성은 더 높을 수 있습니다.</li>
+<li>그러나 GLIP-T(+Cap4M)와 비교하면 RefCOCO val −0.01, testB −0.62로 같거나 낮습니다. 논문은 &quot;같은 설정에서 GLIP을 앞선다&quot;고 쓰는데 GLIP-T(B)와 같은 데이터(O365,GoldG)에서의 비교이고, 캡션을 쓰는 GLIP-T와는 8개 중 6개만 높습니다.</li>
+<li>표 5의 두 번째 큰 항목: 접지 학습에 RefC를 넣기만 해도(미세조정 없이) RefCOCO가 50 → 74로 오르는 것은 논문이 RefCOCO의 &quot;한 표현 한 상자&quot; 형식 차이로 설명합니다(그림 8). 즉 이 표는 제로샷 능력보다 <strong>형식 적응</strong>을 보입니다.</li>
+<li>L 행(*)은 논문이 데이터 누수 가능성을 각주로 인정합니다(COCO 학습에 RefCOCO 시험 이미지가 포함될 수 있음).</li>
+</ul>
+<h2>3. 융합 단계 산술</h2>
+<h3>3.1 파라미터 수: 172M은 공개 코드 구조에서 재현됩니다</h3>
+<p>공개 구성 파일(<code>GroundingDINO_SwinT_OGC.py</code>)의 차원으로 파라미터를 더하면 <strong>172.84M</strong>이고 논문 표 4·20의 172M과 맞습니다(0.5%, <code>params</code>). 검증으로 같은 식으로 센 Swin-T(분류 헤드 포함)가 28,288,354개(알려진 28.29M)입니다.</p>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>파라미터</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BERT-base(풀러 포함)</td>
+<td>109.48M</td>
+</tr>
+<tr>
+<td>Swin-T(헤드 제외)</td>
+<td>27.52M</td>
+</tr>
+<tr>
+<td>특징 강화기 6층</td>
+<td>21.91M(그 중 양방향 교차 어텐션 9.47M)</td>
+</tr>
+<tr>
+<td>디코더 6층</td>
+<td>10.86M</td>
+</tr>
+<tr>
+<td>입력 투영, feat_map, 헤드, 질의 임베딩 등</td>
+<td>약 3.07M</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>BERT를 빼면 63.4M이고, 여기서 텍스트 쪽 층(강화기의 텍스트 자기어텐션 4.7M, 양방향 교차 9.5M, 디코더의 텍스트 교차어텐션 1.6M, feat_map 0.2M, 합 약 16M)을 빼면 47.4M으로 DINO-Swin-T 49M(표 4)과 3% 안에서 맞습니다. 즉 <strong>텍스트와 결합 모듈이 영상 쪽 몸통에 더한 것은 BERT 109.5M 말고 약 16M</strong>입니다. 172M의 3분의 2는 BERT입니다. 이 BERT는 큰 비중이지만 학습률이 1e-5로 낮고(표 8) 추론 때는 프롬프트가 같으면 한 번만 돌리면 됩니다.</li>
+<li>GLIP-T 232M 대비 172M(−26%)은 파라미터 산술로 맞습니다. GLIP-T의 구성은 이 분석에서 세지 않았습니다.</li>
+</ul>
+<h3>3.2 계산량: 464 GFLOPs는 텍스트 길이와 입력 크기에 크게 의존하는데 논문이 적지 않습니다</h3>
+<p>표 20은 T가 464 GFLOPs, GLIP-T가 488G, FPS 8.37 대 6.11이라고 하고 <strong>입력 크기, 텍스트 길이, 카운터, GPU를 적지 않았습니다</strong>. 공개 코드의 구조(변형 어텐션 4단계 N_I = 22,223 @ 800×1333, 인코더 FFN 2048, 교차 어텐션 임베딩 1024)로 MAC을 세면(<code>macs</code>):</p>
+<table>
+<thead>
+<tr>
+<th>텍스트 토큰 N_T</th>
+<th>총 GMAC</th>
+<th>특징 강화기</th>
+<th>그 중 양방향 교차의 N_I×N_T항</th>
+<th>질의 선택</th>
+<th>디코더</th>
+<th>백본(근사)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>32</td>
+<td>413</td>
+<td>289</td>
+<td>13</td>
+<td>1.6</td>
+<td>21</td>
+<td>96</td>
+</tr>
+<tr>
+<td>64</td>
+<td>430</td>
+<td>303</td>
+<td>26</td>
+<td>1.8</td>
+<td>21</td>
+<td>96</td>
+</tr>
+<tr>
+<td><strong>128</strong></td>
+<td><strong>463</strong></td>
+<td>330</td>
+<td>52</td>
+<td>2.2</td>
+<td>22</td>
+<td>96</td>
+</tr>
+<tr>
+<td>195</td>
+<td>498</td>
+<td>358</td>
+<td>80</td>
+<td>2.6</td>
+<td>22</td>
+<td>96</td>
+</tr>
+<tr>
+<td>256</td>
+<td>530</td>
+<td>383</td>
+<td>105</td>
+<td>2.9</td>
+<td>22</td>
+<td>96</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>N_T = 128, 800×1333에서 463 GMAC로 표 20의 464와 맞습니다.</strong> 그러나 N_T 32에서 256까지 413–530이 나오고, &quot;FLOPs&quot;가 MAC인지 FLOP(= 2×MAC)인지, 입력 크기, 텍스트 길이를 논문이 적지 않아 <strong>이 일치를 재현이라고 부를 수 없습니다</strong>(백본은 Swin-T 4.5 GMAC@224를 해상도 비례로 늘린 근사입니다. 그림 <code>own_flops_vs_text_length</code>).</li>
+<li><strong>계산량의 지배항은 융합이 아니라 영상 쪽 FFN입니다.</strong> N_I = 22,223 영상 토큰에 층마다 FFN(256→2048→256) 23.3 GMAC이 6층이라 약 140 GMAC이고, 교차 어텐션의 투영 3개(17.5 GMAC/층)가 약 105 GMAC입니다. 영상-텍스트 교차의 N_I×N_T 항(점수와 값 가중합 세 번)은 N_T에 비례해 **3%(N_T 32)에서 20%(N_T 256)**를 차지합니다.</li>
+<li><strong>언어 유도 질의 선택의 비용은 무시할 만합니다</strong>: N_I×N_T×d 점곱과 선형 하나로 1.6–2.9 GMAC, 총합의 0.4–0.6%입니다. 점수 행렬(N_I × N_T 실수)은 N_T 256에서 약 23 MB(fp32)입니다. 이 모듈의 효과(표 7: LVIS +2.5)를 비용 대비로 보면 파라미터도 늘지 않으므로 가장 효율이 좋은 기법입니다.</li>
+<li><strong>FPS 비 1.37은 FLOPs 비 0.95만으로 설명되지 않습니다</strong>(1.30배 남음). 어텐션 구현(변형 어텐션 커널, 점수 행렬 크기), 정밀도, GPU 차이일 수 있고 논문에는 측정 조건이 없습니다.</li>
+</ul>
+<p><img src="figures/own_flops_vs_text_length.png" alt="own_flops_vs_text_length.png" /></p>
+<p class="cap">그림 3. 공개 구성에서 센 순전파 MAC(우리 산술). 백본은 근사.</p>
+<h3>3.3 프롬프트 길이: 최대 256 토큰이 LVIS 같은 큰 어휘에서 만드는 제약</h3>
+<ul>
+<li>COCO 80개 범주 프롬프트는 낱말 95개 + 마침표 80개 + [CLS], [SEP] = <strong>최소 177 토큰</strong>이고, 낱말이 하위 낱말로 쪼개지면(frisbee, skis 등) 늘어납니다. 256 한도 안이지만 여유가 79 토큰 이하입니다(실제 길이는 토크나이저로 세야 함).</li>
+<li>LVIS 1,203개 범주는 이름이 1토큰이어도 마침표까지 <strong>최소 2,408 토큰</strong>이라 한 프롬프트에 안 들어가고 <strong>최소 10개 청크</strong>로 나눠 이미지마다 모델을 청크 수만큼 돌려야 합니다. 논문은 이 청크 방식을 적지 않았고 MMDetection의 구현(<code>chunked_size</code> 시험 설정)으로 확인되는 규약입니다. 청크 방식은 §3.4의 질의 경쟁 구조 때문에 점수에 영향을 줄 수 있습니다.</li>
+<li>공식 코드는 256 토큰을 넘으면 <strong>조용히 자릅니다</strong>(<code>04</code> D6).</li>
+</ul>
+<h3>3.4 질의 900개를 범주들이 나눠 씁니다</h3>
+<p>언어 유도 질의 선택은 프롬프트의 모든 토큰에서 최댓값을 취한 뒤 상위 900개를 고릅니다. 프롬프트에 방해 범주 토큰이 더해지면 선택 집합이 바뀝니다. 무작위 토이(N_I 4,000, d 64, 질의 900, 고정 시드)에서 &quot;찾는 토큰 8개만&quot;의 선택과 방해 토큰을 더한 선택의 겹침 비율은 방해 8개에서 0.52, 24개에서 0.37, 56개에서 0.32였습니다. 이 토이는 독립 무작위 특징이라 수치 자체는 일반화되지 않고 <strong>구조적 성질</strong>만 보입니다. COCO처럼 범주 80개가 한 프롬프트에 있으면 900개 질의가 80개 범주에 나뉘고, 한 범주의 선택은 다른 범주의 존재에 의존합니다. 그래서 같은 범주도 프롬프트 구성에 따라 검출이 달라질 수 있습니다(실제 모델로 확인하지 않음).</p>
+<h2>4. 토이 확인 (<code>toy_fusion_checks.py</code>)</h2>
+<p>공식 코드의 연산을 읽은 그대로 직접 다시 쓴 코드(전사)이고 공식 코드를 import하거나 실행하지 않았습니다. 고정 시드, 무작위 텐서입니다.</p>
+<p><strong>S. 부분 문장 마스크.</strong></p>
+<ul>
+<li>토큰 열 <code>[CLS] c1 c1 . c2 . c3 c3 c3 . [SEP]</code>에서 블록 안은 모두 1이고 서로 다른 범주 사이는 모두 0이며 [CLS]와 [SEP]는 자기 자신만 봅니다. 위치 id가 범주마다 0부터 다시 시작합니다([0,0,1,2,0,1,0,1,2,3,0]).</li>
+<li>2층 무작위 트랜스포머에서 범주 3의 토큰을 바꿨을 때 <strong>범주 1의 출력 최대 변화가 마스크를 쓰면 0.0, 쓰지 않으면 0.437</strong>입니다. 자기 범주(3)는 2.93 변합니다. 마스크가 &quot;범주 간 격리&quot;를 정확히 구현합니다.</li>
+<li>캡션이 마침표로 끝나면 배치에 패딩이 붙어도 [SEP] 처리가 같습니다. <strong>마침표 없이 끝나는 캡션에서는</strong> 단독일 때 [SEP]가 마지막 범주 블록과 분리되지만 패딩이 붙은 배치에서는 [SEP]가 마지막 범주 블록에 합류하고 위치 id가 2가 됩니다. 공개 코드의 마스크 규칙이 &quot;맨 끝 열&quot;에 의존하기 때문입니다(<code>04</code> D4). 배치 크기 1의 데모와 같은 캡션만 쓰는 COCO 평가에서는 영향이 없습니다.</li>
+</ul>
+<p><strong>Q. 언어 유도 질의 선택.</strong></p>
+<ul>
+<li>텍스트 토큰 순서를 섞어도, 이미지 토큰 순열에 대해서도 선택 집합이 같습니다(순열 불변, 등변).</li>
+<li>패딩 40개를 −∞로 가리면 선택이 같습니다. 모든 로짓이 음수인 경우 가리지 않으면 선택 900개 중 703개가 바뀌어 <strong>패딩 마스크가 필수</strong>입니다(공개 코드는 −∞로 채움).</li>
+<li>선택은 top-k 인덱스라 미분이 끊어집니다(선택된 인덱스로 고른 상자의 손실이 텍스트 쪽으로 보내는 기울기가 None). 공개 코드는 선택된 앵커를 <code>detach()</code>합니다. 텍스트가 질의 선택에서 배우는 길은 인코더 출력의 보조 손실(§3.5)뿐입니다.</li>
+</ul>
+<p><strong>B. 양방향 교차 어텐션.</strong></p>
+<ul>
+<li>점수 행렬 하나(이미지 토큰 × 텍스트 토큰)에서 이미지→텍스트 가중치는 텍스트 축으로, 텍스트→이미지 가중치는 이미지 축으로 따로 정규화합니다. 두 방향의 합은 각각 1이고 패딩이 받는 가중치는 0이며 두 방향 가중치 행렬은 서로의 전치가 아닙니다. 논문의 그림 3 블록 2(독립된 두 교차어텐션 모듈)와 달리 코드는 하나의 질의/키 투영을 공유합니다(<code>04</code> D1). 투영을 공유하면 층의 파라미터가 9.47M(6층)이고 독립된 두 모듈이면 약 12.6M입니다(1024 임베딩, 6층 기준 8개 투영 대 6개).</li>
+</ul>
+<h2>5. 모델 논문 통계 점검 (공통 항목)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COCO</td>
+<td>val2017(minival) 5,000장, 시험 이미지 수는 표준 값. 단일 실행, 시드·구간·분산 없음(논문 전문에 &quot;seed&quot; 없음)</td>
+</tr>
+<tr>
+<td>LVIS</td>
+<td>minival(MDETR의 부분집합, 약 5,000장으로 알려짐, 문서 확인 전). AP 지표 구현 미기재. 희귀 범주 가중 약 8%(§2.5)</td>
+</tr>
+<tr>
+<td>ODinW</td>
+<td>35개 데이터셋. 데이터셋별 시험 이미지 수와 범주 수는 논문에 없음(표 12–14는 AP만). 데이터셋 짝 비교는 표 18의 GLIP-T만 가능</td>
+</tr>
+<tr>
+<td>RefCOCO/+/g</td>
+<td>표준 분할 8개, 이항 SE 0.7–1.0점(§2.7)</td>
+</tr>
+<tr>
+<td>시드·분산</td>
+<td>전 표 단일 실행. §2.2의 같은 설정 세 값(16.1/16.2/15.8)이 유일한 반복 정보</td>
+</tr>
+<tr>
+<td>기준선 재측정</td>
+<td>GLIP REC 결과는 공식 코드와 체크포인트로 재측정(§4.3 각주). DINO의 COCO 제로샷은 O365 모델을 COCO에 근사 대응시켜 재측정(표 2 각주, &quot;정확한 대응이 아니다&quot;). 그 외 기준선은 각 논문의 자기 보고값으로 보이며 출처 표기가 없음</td>
+</tr>
+<tr>
+<td>학습 규모</td>
+<td>에폭 수와 총 학습 시간 미기재(부록은 일부 변형의 에폭만 적음)</td>
+</tr>
+<tr>
+<td>v5의 변경</td>
+<td>표 3에 DetCLIPv2를 더했고 &quot;열세&quot;를 인정, ODinW 해석에 중앙값 논거를 추가(§1.4)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>기준선 비교 조건의 문제 3건(277번 <code>pi3_geometry/</code>의 점검 방식과 같은 관점).</strong></p>
+<ol>
+<li>표 4의 GLIPv2-T, DetCLIP, Florence 등 기준선은 자기 보고값으로 보이며 데이터셋별 값이 없어 같은 35개 데이터셋 평균인지 확인할 수 없습니다.</li>
+<li>표 2의 DINO(Swin-T) 46.2는 저자들이 O365 모델에 범주 근사 대응을 만들어 재측정한 값입니다. 대응이 근사라 이 +0.5는 대응 규칙에 의존합니다.</li>
+<li>표 4의 L은 사전학습에 COCO와 OI가 들어 있고 기준선은 그렇지 않습니다(§1.1–1.2).</li>
+</ol>
+<h2>6. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>확인</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ODinW 표 4, 12–14, 18 평균·중앙값 재계산</td>
+<td>일치(반올림 차이)</td>
+</tr>
+<tr>
+<td>파라미터 172M</td>
+<td>공개 구성에서 172.84M, 일치</td>
+</tr>
+<tr>
+<td>464 GFLOPs</td>
+<td>N_T 128, 800×1333, MAC에서 463으로 일치하나 조건 미기재, N_T 32–256에서 413–530</td>
+</tr>
+<tr>
+<td>표 7 본문 서술 +3.0/+1.8/+0.5</td>
+<td>질의 선택은 표에서 +2.5(본문과 불일치)</td>
+</tr>
+<tr>
+<td>같은 설정의 LVIS AP</td>
+<td>16.1/16.2/15.8 (표 7/9/15)</td>
+</tr>
+<tr>
+<td>표 3·17의 AP 대 APr/c/f 일관성</td>
+<td>12행 일관(희귀 0.084/보통 0.425/빈번 0.491, 잔차 ≤ 0.25)</td>
+</tr>
+<tr>
+<td>표 15 AP 대 APr/c/f</td>
+<td>불일치(보고 15.8 대 예측 24.5)</td>
+</tr>
+<tr>
+<td>GDINO-T 대 GLIP-T ODinW(같은 데이터)</td>
+<td>+2.79, 상위 5개 데이터셋이 87%, 윌콕슨 p 0.042, 부호 p 0.18</td>
+</tr>
+<tr>
+<td>표 8 대 본문 하이퍼파라미터</td>
+<td>분류 매칭 가중치와 손실 가중치가 뒤바뀜</td>
+</tr>
+<tr>
+<td>부분 문장 마스크 토이</td>
+<td>범주 격리 정확(0.0 대 0.437)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 대조, 라이선스, 학회, 주장 검증</h1>
+<h2>1. 범위</h2>
+<ul>
+<li>공식 코드 <code>IDEA-Research/GroundingDINO</code>를 <code>repo/</code>(gitignore)에 얕게 clone했고(커밋 <code>856dde20aee659246248e20734ef9ba5214f5e44</code>, 2024-08-12, 24 MB) 정적으로만 읽었습니다. 실행, import, 설치, 가중치 다운로드는 하지 않았습니다.</li>
+<li><strong>저장소는 추론 코드입니다.</strong> README의 TODO에서 &quot;Release training codes&quot;가 미완료이고 학습 루프, 손실, 헝가리안 매칭, 데이터 로더(접지 데이터), 평가 스크립트(LVIS, ODinW, RefCOCO)가 없습니다. 있는 것은 모델 정의(<code>groundingdino/models/GroundingDINO/</code>), 구성 파일 2개(SwinT_OGC, SwinB), 데모, COCO 제로샷 평가 예(<code>demo/test_ap_on_coco.py</code>)입니다.</li>
+<li>그래서 대조는 모델 구조와 추론 규칙에 한정되고, 학습 설정(표 8)과 LVIS·ODinW·RefCOCO 표는 코드로 독립 확인되지 않습니다.</li>
+<li>제3자 구현으로 <code>open-mmlab/mmdetection</code>(Apache-2.0)의 <code>configs/grounding_dino/</code> README와 <code>mmdet/models/detectors/grounding_dino.py</code>를 <code>gh api</code>로 읽었습니다(2026-12-28). 학습·평가 설정이 공개되어 있으나 같은 방식으로 실행하지 않았습니다.</li>
+</ul>
+<h2>2. 논문과 코드의 차이 D1–D12</h2>
+<h3>D1. 특징 강화기 층의 구조와 순서</h3>
+<ul>
+<li><strong>논문</strong>(§3.1, 그림 3 블록 2): 층마다 자기어텐션(영상은 변형, 텍스트는 보통) → 텍스트-영상 교차어텐션과 영상-텍스트 교차어텐션(독립된 두 모듈로 그림) → FFN.</li>
+<li><strong>코드</strong>(<code>transformer.py</code> <code>TransformerEncoder.forward</code>, <code>fuse_modules.py</code>): 층마다 <strong>교차어텐션(BiAttentionBlock)이 먼저</strong> 돌고, 다음에 텍스트 층(자기어텐션+FFN), 마지막에 영상 변형 층(자기어텐션+FFN)입니다. 교차어텐션은 <code>BiMultiHeadAttention</code> 하나로, 영상 질의 투영(v_proj)과 텍스트 키 투영(l_proj) <strong>하나씩만 공유</strong>하고 값 투영과 출력 투영만 방향별입니다. 같은 점수 행렬을 영상→텍스트에는 텍스트 축 softmax로, 텍스트→영상에는 전치해 영상 축 softmax로 씁니다. 임베딩 1024, 헤드 4, 사전 LayerNorm, 층 스케일 γ(초깃값 1e-4), drop path 0.1(구성 파일 <code>fusion_droppath</code>).</li>
+<li><strong>영향:</strong> 표 7 &quot;encoder fusion&quot;의 효과가 코드의 순서(교차어텐션이 먼저)에서 나온 것이라 논문 그림을 따라 짠 구현은 같은 결과가 아닐 수 있습니다. 투영 공유로 파라미터가 6층에서 9.47M으로 독립 두 모듈(약 12.6M)보다 작습니다(<code>03</code> §4 B). 파라미터 합은 172.84M으로 논문의 172M과 맞아 이 구조가 보고된 모델의 구조와 같음을 뒷받침합니다(<code>03</code> §3.1).</li>
+</ul>
+<h3>D2. 학습 설정을 코드로 확인할 수 없음</h3>
+<ul>
+<li>학습 코드가 없어 표 8(하이퍼파라미터), 에폭 수, 헝가리안 매칭 가중치, 손실 가중치를 확인할 수 없습니다. 논문 안에서 본문 §4.1(분류 매칭 2.0, 손실 1.0)과 표 8(<code>set cost class</code> 1.0, <code>ce loss coef</code> 2.0)이 서로 바뀌어 있습니다(<code>03</code> §2.4).</li>
+<li>모델 빌더는 <code>dn_number=0</code>으로 노이즈 제거 질의를 끕니다. 구성 파일에는 <code>dn_box_noise_scale</code>, <code>dn_label_noise_ratio</code>, <code>dn_labelbook_size</code>가 남아 있으나 논문은 학습에서 DINO의 노이즈 제거를 쓰는지 적지 않습니다. 추론 코드라서 확인할 수 없습니다.</li>
+<li>구성 파일에는 <code>use_checkpoint=True</code>, <code>use_transformer_ckpt=True</code>(기울기 체크포인팅)가 켜져 있고 이는 학습 메모리용 설정이 그대로 남은 것입니다.</li>
+</ul>
+<h3>D3. 언어 유도 질의 선택: 식 1과 코드</h3>
+<ul>
+<li><strong>논문 식 1과 알고리즘 1:</strong> <code>logits = einsum(image_feat, text_feat)</code>, 영상 토큰마다 텍스트 축 <code>max</code>, <code>topk</code> 900.</li>
+<li><strong>코드</strong>(<code>transformer.py</code> <code>Transformer.forward</code>, <code>two_stage_type=&quot;standard&quot;</code>): ① 점곱의 입력은 인코더 출력 <code>memory</code>가 아니라 <code>enc_output</code>(선형) + <code>enc_output_norm</code>(LayerNorm)을 거친 <code>output_memory</code>이고, 텍스트 특징은 강화기를 통과한 <code>memory_text</code>입니다(식 1의 X_I와 X_T와 같은 기호지만 입력이 한 번 더 변환됨). ② 점곱은 <code>ContrastiveEmbed</code>로 온도, 스케일, 편향이 없고 패딩 토큰을 −∞로 채우고 256으로 패딩합니다. ③ <code>max</code>의 대상에 [CLS], [SEP], 마침표 토큰이 포함됩니다(마스크는 패딩만 가림). ④ 선택된 것은 <strong>상자 앵커 위치(<code>refpoint_embed_undetach.detach()</code>)뿐</strong>이고 내용 질의는 학습되는 <code>tgt_embed</code>입니다(<code>embed_init_tgt=True</code>). 논문 §3.2도 내용 질의를 학습 가능하다고 쓰지만 &quot;선택된 인덱스로 특징을 뽑아 질의를 초기화한다&quot;는 문장과 식 1만 보면 선택된 특징이 질의에 들어가는 것으로 읽힙니다. ⑤ 인코더 출력의 분류기(<code>enc_out_class_embed</code>)는 구성 파일에서 공유하지 않지만 파라미터가 없습니다.</li>
+<li><strong>영향:</strong> 선택은 미분되지 않으므로(<code>03</code> §4 Q) 텍스트가 질의 선택에서 배우는 길은 인코더 출력 보조 손실뿐이고, 이 보조 손실의 존재는 논문 §3.5가 &quot;인코더 출력에 보조 손실&quot;이라 쓰는 것으로만 확인됩니다.</li>
+</ul>
+<h3>D4. 부분 문장 마스크가 배치 구성과 캡션 끝 모양에 의존</h3>
+<p><code>bertwarper.py</code>의 <code>generate_masks_with_special_tokens_and_transfer_map</code>은 특수 토큰([CLS], [SEP], &quot;.&quot;, &quot;?&quot;)마다 직전 특수 토큰 다음부터 그 위치까지를 한 블록으로 묶습니다. 맨 앞 열과 <strong>텐서의 맨 뒤 열(n−1)</strong> 의 토큰만 자기 자신만 봅니다. 캡션이 마침표로 끝나면 [SEP]는 마침표 바로 뒤에서 혼자 블록이 되어 배치 구성과 무관합니다. 마침표 없이 끝나는 캡션은 단독일 때 [SEP]가 열 n−1이라 분리되지만, <strong>더 긴 캡션과 한 배치로 패딩되면 [SEP]가 마지막 범주 블록에 합류</strong>하고 위치 id가 2가 됩니다. 직접 전사한 토이에서 확인했습니다(<code>03</code> §4 S). README는 범주를 마침표로 구분하라고 안내하고 데모는 마침표를 붙이므로 일상 사용에서는 영향이 작습니다.</p>
+<h3>D5. 분류 점수의 집계 규칙이 논문에 없음</h3>
+<p>논문 §3.5는 &quot;각 질의를 텍스트 특징과 점곱해 토큰별 로짓을 만들고 초점 손실을 쓴다&quot;까지만 적습니다. 평가 코드(<code>demo/test_ap_on_coco.py</code>, <code>PostProcessCocoGrounding</code>)는 로짓에 시그모이드를 취하고 <strong>범주가 차지하는 토큰 구간의 평균</strong>(<code>positive_map</code>을 합 1로 정규화한 행렬곱)을 범주 점수로 씁니다. 두 낱말 이상의 이름(traffic light)과 한 낱말 이름의 점수 스케일이 같은 규칙으로 평균되고, 이 규칙이 AP에 미치는 영향은 논문에 없습니다. 점수 상위 300개(<code>num_select=300</code>)를 질의×범주 평면(900 × 91)에서 고릅니다.</p>
+<h3>D6. 256 토큰 초과 시 조용히 자름</h3>
+<p><code>GroundingDINO.forward</code>는 토큰 열이 256을 넘으면 마스크, 위치 id, 입력 id를 앞 256개로 <strong>경고 없이</strong> 자릅니다. 어휘가 큰 LVIS(<code>03</code> §3.3)에서는 청크 분할이 필요하지만 공식 저장소에 청크 코드가 없습니다(MMDetection은 <code>chunked_size</code> 시험 설정을 둠). <code>self.max_text_len</code>은 생성자 인수를 무시하고 256으로 고정됩니다.</p>
+<h3>D7. 디코더 층의 교차어텐션 순서</h3>
+<ul>
+<li><strong>논문</strong>(§3.3, 그림 3 블록 3): 자기어텐션 → 영상 교차어텐션 → 텍스트 교차어텐션 → FFN.</li>
+<li><strong>코드</strong>(<code>DeformableTransformerDecoderLayer.forward</code>): 자기어텐션 → <strong>텍스트 교차어텐션</strong>(<code>nn.MultiheadAttention</code>, 8헤드) → <strong>영상 교차어텐션</strong>(변형 어텐션) → FFN. 순서가 바뀌어 있습니다.</li>
+</ul>
+<h3>D8. 평가 예의 프롬프트 구성이 두 함수에 흩어져 있음</h3>
+<p><code>demo/test_ap_on_coco.py</code>는 모델 입력 프롬프트를 <code>&quot; . &quot;.join(cat_list) + ' .'</code>로 직접 만들고 양성 지도(positive map)는 <code>build_captions_and_token_span</code>이 따로 만든 문자열로 계산합니다. 두 문자열은 COCO처럼 이름이 소문자이고 &quot;/&quot;가 없을 때만 같습니다. <code>build_captions_and_token_span</code>은 이름에 &quot;/&quot;가 있으면 <code>random.choice</code>로 대안 중 하나를 고르므로(시드 고정 없음) 그런 이름의 데이터셋에서는 프롬프트와 양성 지도가 어긋나거나 평가가 비결정적일 수 있습니다.</p>
+<h3>D9. README의 COCO 수치 두 가지</h3>
+<p>&quot;COCO Zero-shot Evaluations&quot;는 결과가 <strong>48.5</strong>라고 쓰고 같은 README의 체크포인트 표와 논문 표 2는 <strong>48.4</strong>입니다. MMDetection이 변환 가중치로 낸 값은 48.5이고 공식 값을 48.4로 적습니다. 0.1 차이이고 정밀도(반올림 대 내림)나 평가 구현 차이일 수 있습니다.</p>
+<h3>D10. 공개 B 체크포인트는 제로샷이 아님</h3>
+<p>README의 체크포인트 표 2행 GroundingDINO-B(Swin-B)의 데이터는 <code>COCO, O365, GoldG, Cap4M, OpenImage, ODinW-35, RefCOCO</code>이고 COCO box AP 56.7로 적혀 있습니다. COCO와 ODinW-35가 학습에 들어 있어 두 데이터셋에서 제로샷이 아닙니다. 이 체크포인트에 해당하는 논문 행은 없습니다(L은 Swin-L이고 ODinW-35를 쓰지 않음). MMDetection README의 B 행 ODinW35 평균 0.492(T 0.227)는 같은 이유로 제로샷 비교에 쓸 수 없습니다.</p>
+<h3>D11. LVIS·ODinW·RefCOCO 평가 코드가 없음</h3>
+<p>표 3–5의 평가 스크립트가 공식 저장소에 없습니다. MMDetection의 <code>configs/grounding_dino/{lvis,odinw,refcoco}</code>가 있으나 LVIS 지표는 FixAP로 이 논문의 지표 구현과 같다는 근거가 없고(<code>03</code> §2.5), T의 minival AP가 28.8 대 논문 27.4입니다.</p>
+<h3>D12. 파라미터와 구성</h3>
+<p>구성 파일의 차원(hidden 256, FFN 2048, 헤드 8, 질의 900, 인코더·디코더 6층, 변형 어텐션 4점)은 논문 §4.1, 표 8과 일치합니다. 텍스트 강화기(헤드 4, FFN 1024)와 교차어텐션(임베딩 1024, 헤드 4)의 크기는 논문에 없고 코드에서만 알 수 있습니다. 이 구성으로 센 파라미터는 172.84M으로 표 4의 172M과 맞습니다.</p>
+<h2>3. 라이선스와 재사용</h2>
+<table>
+<thead>
+<tr>
+<th>자료</th>
+<th>라이선스</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv 비독점 배포 라이선스</td>
+<td>CC BY 아님. 논문 그림 게시 불가</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>Apache-2.0(LICENSE 파일 확인)</td>
+<td>별 10,812, 마지막 push 2024-08-12</td>
+</tr>
+<tr>
+<td>체크포인트</td>
+<td>저장소 릴리스(GitHub, Hugging Face)</td>
+<td>학습 데이터(COCO, O365, GoldG 등)의 사용 조건은 각 데이터셋을 따름. 받지 않음</td>
+</tr>
+<tr>
+<td>MMDetection 재구현</td>
+<td>Apache-2.0</td>
+<td>학습 코드 포함</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 학회 확인</h2>
+<ul>
+<li>reading_list의 표기는 &quot;ECCV 2024 △&quot;였고 공식 목록에서 확인했습니다.</li>
+<li>ECCV 2024 공식 프로그램 JSON(<code>https://eccv.ecva.net/static/virtual/data/eccv-2024-orals-posters.json</code>, 2026-12-28, 2,587개 항목)에서 같은 제목의 항목은 <strong>id 395, Poster, &quot;Poster Session 1&quot;, 2024-10-01 01:30-03:30(PDT)</strong> 하나입니다. 구두 항목은 없습니다.</li>
+<li>Crossref에서 DOI <code>10.1007/978-3-031-72970-6_3</code>, Springer LNCS(Computer Vision – ECCV 2024), 38–55쪽, 2024-11-23 게재로 확인했습니다.</li>
+<li>표기: <strong>ECCV 2024 포스터</strong>.</li>
+<li>분석 판은 arXiv v5(2024-07-19)입니다. ECCV 최종본과 같은지 본문 차이는 비교하지 않았습니다.</li>
+</ul>
+<h2>5. 주장 검증 C1–C10</h2>
+<table>
+<thead>
+<tr>
+<th>번호</th>
+<th>주장(위치)</th>
+<th>검증</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>COCO 제로샷 52.5 AP (표 2, L, O365v2+OI+GoldG)</td>
+<td>옮겨 온 값이고 재현하지 않음. 비교 대상 GLIP-L 49.8은 Cap24M을 쓰고 이 행은 캡션이 없음</td>
+<td>확인 불가, 데이터 차이로 구조 효과 분리 안 됨(<code>03</code> §1.1)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>T 제로샷 48.4 (표 2)</td>
+<td>README 48.4/48.5, MMDetection 변환 가중치 독립 평가 48.5</td>
+<td>제3자 평가로 일치(우리는 실행하지 않음)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>ODinW 제로샷 26.1, Florence 25.8 초과 (표 4)</td>
+<td>표 14 평균 재계산 26.12 일치. +0.3. L이 COCO, OI를 학습에 씀. 겹침 의심 3개가 L−T 이득의 36%</td>
+<td>일치하나 조건부 (<code>03</code> §1.1–1.2)</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>GLIPv2-T보다 데이터셋 간 성능이 일정(중앙값 11.9 대 8.9, §4.2)</td>
+<td>중앙값은 분산이 아님, 변동계수 비슷, GLIPv2 데이터셋별 값 없음</td>
+<td>지지되지 않음 (<code>03</code> §1.4)</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>세 결합 기법이 모두 기여 (표 7)</td>
+<td>방향은 일관, COCO 효과 0.3–0.9는 단일 실행이라 구분 불가, LVIS 0.5–3.0. 본문 +3.0은 표 +2.5</td>
+<td>부분 지지 (<code>03</code> §2.3)</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>접지·캡션 데이터가 LVIS에 도움(표 3, 표 6), GLIP보다 확장성 좋음(Cap4M +1.8 대 +1.1)</td>
+<td>표 3은 내부 일관(가중 평균 잔차 ≤0.25). +1.8 대 +1.1은 단일 실행, 차 0.7. 표 15는 AP와 부분 AP가 어긋남</td>
+<td>방향 지지, 크기 불확실 (<code>03</code> §2.5)</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>GLIP-T 대비 더 작고 효율적 (표 20)</td>
+<td>파라미터 172.84M 재현. 464 GFLOPs는 N_T 128, 800×1333, MAC에서 463이나 조건 미기재. FPS 조건 없음</td>
+<td>파라미터만 확인, 속도 불명 (<code>03</code> §3.1–3.2)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>REC에서 GLIP을 앞섬(표 5)</td>
+<td>같은 사전학습 8분할 모두 높고 5개가 독립 가정에서도 유의. GLIP-T(+Cap4M)와는 6/8</td>
+<td>지지(조건부) (<code>03</code> §2.7)</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>세 단계 결합이 열린 집합 검출에 필요(§1, 표 1)</td>
+<td>표 7은 제거 절제만(O365 단독 소규모). A만, B만, C만 쓰는 구성과의 직접 비교 없음</td>
+<td>제거 방향만 지지</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>개념 일반화가 CLIP 없이 접지 학습으로 가능(§1)</td>
+<td>접지 데이터 유무로 LVIS 16.1 → 25.6(표 9), 같은 모델. 범주가 겹치지 않는 새 범주 시험은 아님(제로샷 정의가 학습 분할 기준)</td>
+<td>지지(정의 단서)</td>
+</tr>
+</tbody>
+</table>
+<h2>6. 미확인과 한계</h2>
+<ul>
+<li>모델 추론과 가중치 다운로드를 하지 않아 표 값 재현은 하지 않았습니다. 구조 대조는 정적이고 연산 성질은 직접 전사한 토이로 확인했습니다.</li>
+<li>데이터셋 표본 수(LVIS minival, ODinW 데이터셋별, RefCOCO 분할)는 알려진 표준 값을 쓰고 데이터 문서로 직접 확인하지 못했습니다.</li>
+<li>ODinW 겹침(<code>ShellfishOpenImages</code> 등)은 이름 기준 의심이고 이미지 단위 확인은 하지 않았습니다.</li>
+</ul>
+</section></body></html>
