@@ -571,6 +571,55 @@ li { margin: 2px 0; }
 </ul>
 <h3>2.6 학습 계산량 산술(추정)</h3>
 <p>논문 §5: 64 TPU-v3 코어, 코어당 24프레임 영상 4개, 50,000스텝, 영상당 질의 256개 중 정제는 32개. 공개 구조로 계산하면 영상당 순전파 316 GMAC, 스텝당 256영상이므로 총 클립 샘플 1,280만 개(Panning 10만 영상을 128번 순회), 순전파+역전파 총 약 24 EFLOP입니다. 64개 코어의 bf16 최대 성능(코어당 61.5 TFLOP/s)의 100%로도 1.7시간이고, 효율 10–40%라면 약 4–17시간입니다. 논문은 학습 시간을 적지 않았습니다. CoTracker(A100 32개, 40시간)에 비해 학습 자체는 가볍고, 비용은 Kubric 영상 생성에 있습니다.</p>
+<h3>2.7 CoTracker와 같은 열의 질의당 비용 (R7, 2026-12-28)</h3>
+<p><code>analysis/cost_common_table.py</code>가 이 폴더의 TAPIR 산술(§2.2)과 CoTracker 분석의 구조 산술(질의 하나, 100프레임 영상, first, 6반복, 24개 창, 트랙 90개에서 3.94 TMAC)을 같은 열로 맞춥니다. TAPIR는 백본을 영상당 한 번만 돌려 질의가 공유하고(프레임당 9.42 GMAC), 질의·프레임당 0.105 GMAC(초기화와 정제 4회)를 더합니다.</p>
+<table>
+<thead>
+<tr>
+<th>질의 수 Q (영상 1개, 100프레임)</th>
+<th>TAPIR (TMAC)</th>
+<th>CoTracker (TMAC, 특징 CNN 제외)</th>
+<th>비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>0.95</td>
+<td>3.94</td>
+<td>4.1</td>
+</tr>
+<tr>
+<td>10</td>
+<td>1.05</td>
+<td>39.4</td>
+<td>37.7</td>
+</tr>
+<tr>
+<td>50</td>
+<td>1.47</td>
+<td>197</td>
+<td>134</td>
+</tr>
+<tr>
+<td>256</td>
+<td>3.63</td>
+<td>1,009</td>
+<td>278</td>
+</tr>
+<tr>
+<td>1,024</td>
+<td>11.7</td>
+<td>4,035</td>
+<td>346</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>TAPIR의 한계 질의 비용은 100프레임 질의 하나에 약 10.5 GMAC이고 CoTracker는 질의 하나에 3.94 TMAC이라 질의가 많을수록 비가 커집니다(약 375배로 수렴). 백본이 질의 비용과 같아지는 Q는 TAPIR에서 약 90입니다.</li>
+<li>같은 열의 정확도는 CoTracker 논문 표 1에서 DAVIS first AJ 62.2 대 TAPIR 56.2(+6.0), strided 65.9 대 61.3(+4.6)입니다. 즉 CoTracker의 약 +5 AJ는 질의 하나에 3.9배(Q=1)에서 수백 배(Q=256) 계산량을 쓰고 얻은 값입니다. <code>cotracker/</code> 분석의 &quot;정확도 대비 비교이지 계산량 대비 비교가 아니다&quot;를 TAPIR 쪽 숫자로 채운 표입니다.</li>
+<li>한계: 두 값은 구조 산술이고 실측 시간이 아닙니다. 해상도가 다릅니다(TAPIR 256×256, CoTracker 384×512). CoTracker 값은 특징 CNN을 뺐고, CoTracker의 프록시 구조가 N=90에서 전체 어텐션보다 1.6배 비싼 점을 그대로 씁니다. 평가가 실제로 질의 점을 몇 개씩 묶어 돌리는지는 평가 코드마다 다릅니다.</li>
+</ul>
 <h2>3. 파라미터 수와 공개 체크포인트 크기</h2>
 <p>공식 코드(<code>tapir_model.py</code>, <code>resnet.py</code>)에서 구조를 읽어 센 값입니다.</p>
 <table>
@@ -603,6 +652,13 @@ li { margin: 2px 0; }
 <li>정제망이 전체의 83%입니다. 논문 표 1의 TAPIR 29.3M은 논문 주 모델(TSM-ResNet)의 값이고 공개 체크포인트와 다른 구조입니다. CoTracker3의 표 2는 TAPIR 31M으로 적습니다(공개 체크포인트와 맞음).</li>
 <li>체크포인트 파일 크기(HTTP 헤더, 받지 않음): Jax <code>.npy</code> 124,307,770 B, PyTorch <code>.pt</code> 124,348,474 B. 구조 계산의 4바이트 × 31.072M = 124,289,308 B보다 각각 18 KB(0.015%), 59 KB(0.048%) 큽니다. 파일은 값 외에 메타데이터를 담으므로 양의 오버헤드로 합당합니다.</li>
 <li><strong>점수 지도 수 L을 가를 수 있습니다.</strong> 코드의 <code>pyramid_level=0</code>(config와 Colab)이면 점수 지도가 stride 4와 8의 두 개이고 합계는 31.072M, <code>pyramid_level=1</code>(클래스 기본값)이면 세 개로 31.097M, 4 × 파라미터 = 124,389,660 B입니다. 이는 두 파일 모두보다 커서(−82 KB, −41 KB) 불가능합니다. 나머지 구조 계산이 맞다는 가정 아래, <strong>공개 체크포인트는 점수 지도 2개</strong>입니다. 논문 §6은 &quot;3개 피라미드 층&quot;이라고 적어서 L의 세는 방식이 다르거나 서술과 구현이 다릅니다(<code>04</code> D2).</li>
+</ul>
+<h3>3.1 무작위 가중치 PyTorch 모듈로 교차 검산 (R6, 2026-12-28)</h3>
+<p><code>analysis/torch_crosscheck.py</code>가 같은 구조(ResNet-18형 V2 블록과 인스턴스 정규화, 12블록 깊이별 합성곱 믹서, 비용 볼륨 머리)를 <code>nn.Module</code>로 다시 짜서 무작위 초기화한 뒤 <code>numel()</code> 합과 <code>FlopCounterMode</code>(FLOPs/2)로 센 결과입니다. 학습된 가중치와 학습 입력이 없고 모듈을 텐서 한 번씩만 통과시켰습니다(최대 메모리 265 MB).</p>
+<ul>
+<li>파라미터는 ResNet 5,212,480, 믹서 25,854,340(블록당 2,117,120), 머리 5,507, 합계 <strong>31,072,327</strong>로 §3의 손 계산과 정확히 같습니다.</li>
+<li>MAC는 백본 9,415,163,904(프레임당, 256×256), 믹서 25,760,768, 점수 지도 18,816, 초기화 비용 볼륨 262,144, 초기화 합성곱 1,474,560으로 <code>tapir_checks.py</code> 값과 모두 같습니다(상대 차이 0.0%).</li>
+<li>이 검산이 보이는 것은 <strong>산술이 맞다는 것</strong>입니다. 구조 자체(층 구성, 정규화 종류, 헤드 위치)는 같은 분석이 읽은 것을 옮겼으므로 독립 검증이 아닙니다. 구조의 맞음은 §3의 파일 크기 대조(0.05% 안)가 맡습니다.</li>
 </ul>
 <h2>4. 표 내부 일관성과 본문 서술</h2>
 <table>
@@ -677,6 +733,13 @@ li { margin: 2px 0; }
 <li><strong>학습 데이터가 다릅니다.</strong> PIPs는 자체 데이터(FlyingThings++), TAPIR와 TAP-Net은 Kubric입니다. 표 5의 Chain-free PIPs(같은 데이터·같은 백본으로 PIPs의 사슬만 제거)가 이를 분리합니다(§6).</li>
 <li><strong>모델 선택에 DAVIS를 썼습니다.</strong> §3.3은 &quot;최고 모델을 주로 DAVIS를 보고 골랐다&quot;고 적고 TAP-Vid는 DAVIS를 검증용으로 쓰기를 권합니다. 근접 구성들 사이의 DAVIS AJ 범위(표 12, 표 7의 3–5회, 표 10)가 1.0점이라 선택 편향은 이 정도 크기이고 19.3점의 격차에는 영향이 거의 없습니다.</li>
 <li><strong>고해상도 기준선이 빠졌습니다.</strong> TAP-Vid는 PIPs의 DAVIS 1080p 값을 AJ 48.6(256 기준 42.0)으로 적습니다. TAPIR의 고해상도 65.7(표 4)과 직접 비교한 표는 논문에 없습니다(둘의 차이는 17.1).</li>
+</ul>
+<h3>5.1 후속 논문의 TAPIR 행은 옮긴 값인가 (R8, 2026-12-28)</h3>
+<p><code>analysis/baseline_provenance.py</code>가 BootsTAPIR(arXiv:2402.00847) 표 1·2와 TAPNext(arXiv:2504.05579) 표 1의 TAPIR 행을 이 논문 표 2·3(Panning MOVi-E 행)과 칸 단위로 대조합니다(한 칸 = AJ, δavg, OA 중 하나).</p>
+<ul>
+<li><strong>BootsTAPIR</strong>: strided 3개 데이터셋 9칸과 query-first의 Kinetics, DAVIS 6칸, 합 15칸이 이 논문과 같습니다. query-first의 세 번째 데이터셋은 RGB-S가 아니라 RoboTAP(TAPIR 59.6 / 73.4 / 87.0)이고 이 논문에 없어 새로 잰 값으로 읽힙니다. 즉 RGB-S first의 55.5(이 논문)와 60.3(CoTracker)의 불일치 문제는 BootsTAPIR에서는 데이터셋이 바뀌어 나타나지 않습니다.</li>
+<li><strong>TAPNext</strong>: DAVIS first, strided와 Kinetics first, strided 12칸 중 11칸이 이 논문과 같고 <strong>DAVIS first의 AJ만 58.5</strong>입니다(이 논문 56.2, δ 70.0과 OA 86.5는 같음). 58.5는 공식 저장소 README 표의 값(<code>02</code>)과 같아 한 행에 논문 값과 README 값이 섞인 것으로 보입니다. 같은 표의 &quot;Online TAPIR&quot; 행은 56.2 / 70.0 / 86.5로 이 논문과 3칸 모두 같습니다. 어느 쪽이 어느 설정인지 표에 설명이 없습니다.</li>
+<li>정리하면 두 논문 모두 TAPIR 값을 다시 재지 않고 옮겼고, 예외는 TAPNext의 DAVIS first AJ 한 칸(+2.3)과 BootsTAPIR의 RoboTAP입니다. 한 모델이 논문마다 다른 설정의 값으로 쓰이는 정도는 CoTracker(RGB-S first 60.3)와 TAPNext(DAVIS first AJ 58.5)에서 확인되고, BootsTAPIR는 전승 사슬을 그대로 지킵니다.</li>
 </ul>
 <h2>6. 기준선 격차의 분해</h2>
 <h3>6.1 표 5로 본 PIPs → TAPIR</h3>
@@ -1193,5 +1256,11 @@ li { margin: 2px 0; }
 <li>공식 코드 실행, 체크포인트·TAP-Vid 데이터 다운로드, 영상별 지표 재계산, 시드 분산 추정(재학습), 표 9 시간 재측정은 모두 모델 추론·학습·GPU가 필요해 하지 않았습니다.</li>
 <li>논문 v1(2023-06-14)과 v2의 숫자를 비교해 <code>xx.x</code> 형식 수치 270개가 다 같음을 확인했습니다. v2는 공개 버전을 §4.4에서 §6으로 옮기고 표 번호를 바꾼 개정으로 보입니다.</li>
 <li>TAP-Vid 점 수, 영상 수는 TAP-Vid 논문 표 2에서 옮겼고 데이터를 받아 다시 세지 않았습니다.</li>
+</ul>
+<h2>R 실행으로 확인(2026-12-28)</h2>
+<ul>
+<li>R6: 무작위 가중치 PyTorch 모듈로 파라미터 31,072,327과 MAC(백본 9.415 GMAC, 정제 반복 25.78 MMAC 등)를 세어 <code>tapir_checks.py</code>와 정확히 일치함을 확인했습니다(<code>03</code> §3.1). 결론 같음. 구조의 독립 검증은 아닙니다.</li>
+<li>R7: CoTracker와 질의 수 Q 열로 맞춘 비용 표를 만들었습니다. Q=1에서 4.1배, Q=256에서 278배입니다(<code>03</code> §2.7).</li>
+<li>R8: BootsTAPIR의 TAPIR 값은 15칸 모두, TAPNext는 12칸 중 11칸이 이 논문의 값을 옮긴 것이고 TAPNext DAVIS first AJ 58.5만 다릅니다(<code>03</code> §5.1).</li>
 </ul>
 </section></body></html>

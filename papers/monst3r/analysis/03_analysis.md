@@ -74,6 +74,16 @@
 | 척도 0.8, 이동 3 m | (0.8, 3.0) | (0.857, 0.136) | 0.149 | 0.155 |
 | 척도 0.8, 이동 없음 | (0.8, 0.0) | (0.800, 0.000) | 0.000 | 0.000 |
 
+- **100만 점 확인(R3(a), 2026-12-28, `analysis/align_lad_check.py`).** 깊이를 로그정규(중앙값 8 m, σ 0.9) 분위수 격자 100만 점(0.1–80 m로 자름, 99분위 64.9 m), 예측에 결정적 상대 잡음 5%를 얹은 합성 입력에서 Adam 정렬(lr 1e-4, 1000회, 공개 코드의 초기값)과 닫힌 LAD 정렬(IRLS 50회)을 비교했습니다. 무작위 수를 쓰지 않았습니다.
+
+| 경우(정답 s, t) | Adam (s, t) | LAD (s, t) | Abs Rel: 중앙값 척도 / Adam / LAD |
+|---|---|---|---|
+| (1.0, 0 m) | (0.995, 0.025) | (0.995, 0.025) | 0.040 / 0.040 / 0.040 |
+| (1.0, 3 m) | (1.504, 0.147) | (0.997, 3.002) | 0.571 / 0.520 / 0.026 |
+| (0.8, 3 m) | (1.184, 0.150) | (0.798, 3.002) | 0.571 / 0.513 / 0.026 |
+| (0.3, 10 m) | (−1.10, 0.155) | (0.299, 9.999) | 4.750 / 4.374 / 0.048 |
+
+이동이 없으면 Adam과 LAD가 같고, 이동이 3 m만 있어도 Adam의 Abs Rel은 LAD의 약 20배이고 중앙값 척도 정렬과 거의 같습니다(0.520 대 0.571). 이동 t는 어느 경우에도 0.15 m 이하로만 움직입니다. 2,000점 장난감의 결론이 100만 점 두꺼운 꼬리 분포에서도 같게 나왔습니다. 다만 실제 MonST3R 출력에 이동이 얼마나 있는지는 이 입력이 알려 주지 않고(실제 시퀀스는 R3(b), 워크스테이션), 공개 평가 코드가 표 2 숫자를 만든 코드라는 보장도 없습니다. float64로 계산했습니다.
 - 이동이 큰 출력은 이 정렬로 복원되지 않고, 이동이 없는 출력(점 지도가 척도만 모호한 경우)은 중앙값 정렬과 같습니다. MonST3R의 scale & shift와 scale 정렬 Abs Rel 차이가 Sintel +3.0%, Bonn +3.2%, KITTI +1.9%로 작은 것(§5.1)과 부합합니다.
 - 이 값이 표 2의 scale & shift 행을 만든 코드인지, 학습률이 기본값이었는지는 논문에 없습니다. 합성 장난감이고 실제 시퀀스(수백만 픽셀, float32)의 수렴은 다를 수 있습니다. 확인하려면 체크포인트로 추론해야 합니다.
 - 기준선 대부분(DepthCrafter, Marigold 등)의 scale & shift 값은 DepthCrafter 논문의 값입니다(§5.1). 그쪽은 최적 이동을 제대로 푼 값이면 MonST3R의 정렬이 더 약한 조건입니다. 반대로 MonST3R에 유리한 방향의 효과는 이 점검에서 찾지 못했습니다.
@@ -93,7 +103,7 @@
 
 ### 5.1 표 2: 비디오 깊이
 
-- **기준선 행의 출처.** 표 2의 scale & shift 블록에서 Marigold, Depth-Anything-V2, NVDS, ChronoDepth, DepthCrafter 행을 DepthCrafter 논문 v1 표 1(2024-09)과 대조했습니다. **ChronoDepth의 Sintel Abs Rel을 빼고 모든 칸이 일치합니다**(0.687 대 DepthCrafter 표 0.587, δ는 48.6으로 같음). 기준선을 다시 재지 않고 옮겨 왔고, 한 칸은 오타로 보입니다. CasualSAM과 Robust-CVD 행의 출처는 이 자료로 확인하지 못했습니다. scale 정렬 블록의 DepthCrafter 행(0.692 / 0.217 / 0.141)은 DepthCrafter 논문에 없는 값이라 저자들이 직접 잰 것으로 보입니다.
+- **기준선 행의 출처.** 표 2의 scale & shift 블록에서 Marigold, Depth-Anything-V2, NVDS, ChronoDepth, DepthCrafter 행을 DepthCrafter 논문 v1 표 1(2024-09)과 대조했습니다. **ChronoDepth의 Sintel Abs Rel을 빼고 모든 칸이 일치합니다**(0.687 대 DepthCrafter 표 0.587, δ는 48.6으로 같음). 기준선을 다시 재지 않고 옮겨 왔고, 한 칸은 오타로 보입니다. CasualSAM과 Robust-CVD 행의 출처는 이 자료로 확인하지 못했습니다(R4, 2026-12-28: Robust-CVD 원 논문은 Sintel 깊이를 프레임별 지표로 보고해 Abs Rel이 0.38–0.44 수준이라 표 2의 0.703과 다른 프로토콜의 값이고, CasualSAM 논문은 arXiv 판이 없어 읽지 못했습니다). scale 정렬 블록의 DepthCrafter 행(0.692 / 0.217 / 0.141)은 DepthCrafter 논문에 없는 값이라 저자들이 직접 잰 것으로 보입니다.
 - **DepthCrafter 대비 승패.** 표 2가 쓴 2024-09판 대비 MonST3R는 6칸에서 3승 3패입니다(Bonn Abs Rel −16%, KITTI Abs Rel −5.5%, KITTI δ 승 / Sintel Abs Rel +14.7%, Sintel δ, Bonn δ 패). 논문의 "DepthCrafter도 능가"는 6칸 중 절반입니다. DepthCrafter 최신판(v2, 표 1: 0.270 / 69.7, 0.071 / 97.2, 0.104 / 89.6)을 쓰면 1승 4패 1무입니다(Bonn Abs Rel만 승, KITTI Abs Rel 0.104 동률).
 - **scale 정렬 블록의 6전 6승은 범주 차이입니다.** DepthCrafter는 척도·이동 불변 깊이를 내고(논문 §2가 직접 지적) 척도만 맞추는 평가는 그 출력의 사용 방식이 아닙니다. DepthCrafter의 Abs Rel은 이동 정렬을 빼면 +137%(Sintel), +189%(Bonn), +28%(KITTI)로 나빠지고, MonST3R는 +3.0%, +3.2%, +1.9%입니다. 이 블록은 MonST3R가 척도 하나로 일관된 기하를 낸다는 증거이고, DepthCrafter보다 정확하다는 증거는 아닙니다.
 - **순위.** scale & shift 블록 7개 행(Robust-CVD는 칸이 비어 제외)에서 MonST3R는 Sintel 2위(Abs Rel, δ 모두), Bonn Abs Rel 1위 δ 2위, KITTI 두 지표 모두 1위입니다.
@@ -118,6 +128,7 @@
 - **본문 주장 대 표.** "깊이·자세 동시 추정 방법 중 Sintel과 ScanNet에서 가장 정확하다"(§4.3)를 칸별로 보면 ScanNet은 3칸 모두 MonST3R이 최고이고, **Sintel은 ATE만 최고이며 RPE 병진(0.042 대 CasualSAM 0.035)과 RPE 회전(0.732 대 0.615)은 CasualSAM이 낫습니다.** TUM에서는 ATE가 CasualSAM(0.045)보다 64% 높고(0.074) RPE 병진만 MonST3R(0.019 대 0.020)가 앞섭니다. 같은 동시 추정 계열 안에서 MonST3R는 CasualSAM에 5승 4패입니다.
 - **자세 전용 방법과의 비교.** ParticleSfM에 4승 2패(Sintel RPE 두 칸 패), 정답 내부 파라미터를 쓰는 LEAP-VO에 5승 4패입니다. LEAP-VO 대비 ATE는 Sintel에서 +21%(0.108 대 0.089), TUM에서 +61%(0.074 대 0.046), ScanNet에서 −2.9%(0.068 대 0.070)입니다. "경쟁적"은 ScanNet ATE에서 같은 수준이고 Sintel과 TUM에서는 지는 것까지 포함한 표현입니다. DROID-SLAM, DPVO, Robust-CVD, 마스크 DUSt3R는 모든 칸에서 앞섭니다.
 - **기준선 행의 출처가 서로 다릅니다.** LEAP-VO 논문 표 2(MPI Sintel 14개 장면)의 자기 보고와 MonST3R 표 4의 Sintel 행을 대조하면 DROID-SLAM 행(0.175 / 0.084 / 1.912)은 같지만, **DPVO는 ATE 0.076 대 0.115(+51%), LEAP-VO는 ATE 0.037 대 0.089(+141%)**로 다릅니다. 표 4의 기준선은 다시 잰 값이 섞여 있는 것으로 보이며 표에 어느 행이 재측정인지 적혀 있지 않습니다. LEAP-VO 자기 보고(0.037)를 쓰면 MonST3R(0.108)는 2.9배 나쁩니다. 두 표의 평가 프로토콜 차이(보폭, 정렬)가 원인일 수 있어 우열을 단정하지 않습니다.
+- **원 논문 대조(R4, 2026-12-28, 읽은 PDF: ParticleSfM arXiv:2207.09137 표 1·2, Robust-CVD arXiv:2012.05901 표 1, DPVO arXiv:2208.04726).** Sintel 열은 ParticleSfM 행(0.129 / 0.031 / 0.535)과 Robust-CVD 행(0.360 / 0.154 / 3.443)이 ParticleSfM 논문 표 1(14개 시퀀스, 전체 집합)의 "Ours"와 "R-CVD" 행과 소수점 셋째 자리까지 같고, DROID-SLAM 행(0.175 / 0.084 / 1.912)도 같습니다. 즉 Robust-CVD의 Sintel 자세 값은 Robust-CVD 원 논문이 아니라 ParticleSfM 논문의 재측정에서 옮겨 온 것입니다(Robust-CVD 원 논문 표 1의 ATE는 0.16–0.22로 다른 프로토콜). ScanNet 열은 다릅니다. ParticleSfM 논문 표 2는 ParticleSfM 0.349 / 0.024 / 0.924, R-CVD 0.468 / 0.065 / 7.626인데 MonST3R 표 4는 0.136 / 0.023 / 0.836, 0.227 / 0.064 / 7.374입니다. RPE는 비슷하고 ATE가 2.6배(ParticleSfM) 가까이 다릅니다. MonST3R는 ScanNet과 TUM에서 "첫 90프레임, 보폭 3"으로 평가한다고 적으므로(§4.3) 이 열의 기준선은 같은 설정으로 다시 잰 값으로 읽힙니다(추정, 표에 표시 없음). DPVO는 DPVO 논문에 Sintel·ScanNet 표가 없습니다(TartanAir, EuRoC, TUM-RGBD, ICL-NUIM만). 표 4의 DPVO* Sintel 값(0.115 / 0.072 / 1.975)은 DPVO 논문에서 옮긴 값이 아니고, LEAP-VO 논문의 DPVO 값(ATE 0.076)과도 다르므로 MonST3R 저자가 직접 돌린 값으로 보입니다. CasualSAM 행은 CasualSAM 논문을 구하지 못해 대조하지 못했습니다. 한편 CUT3R 논문(arXiv:2501.12387) 표 3은 ScanNet 열의 ParticleSfM(0.136 / 0.023 / 0.836), Robust-CVD(0.227 / 0.064 / 7.374), CasualSAM(0.158 / 0.034 / 1.618)을, 부록 표는 표 2의 Robust-CVD(0.703), CasualSAM(0.387), ChronoDepth(0.687)를 같은 값으로 싣고 있어, 이 값들이 이후 논문으로 전파된 것을 확인했습니다. 결론: 표 4 기준선 행은 "원 논문 값 옮김"(Sintel의 ParticleSfM, Robust-CVD, DROID-SLAM)과 "재측정"(ScanNet 전부, DPVO, LEAP-VO)이 섞여 있고, 표에는 구분이 없습니다.
 - 표 4의 "DUSt3R w/ mask"(Sintel ATE 0.417)는 표 5의 "미세조정 없음"(0.354)보다 나쁩니다. 후자는 MonST3R의 새 전역 최적화를 쓰는 설정으로 보이므로(추정, 표 5 설명에 명시가 없음), 표 4는 DUSt3R의 기존 전역 정렬(또는 마스크 처리)과의 비교이고 새 최적화 항들의 순효과와 미세조정의 효과가 한 표에서 분리되어 있지 않습니다. 표 5의 미세조정 효과는 0.354 → 0.108(−69.5%)입니다.
 
 ### 5.4 표 5와 부록 표 A2: 절제와 민감도

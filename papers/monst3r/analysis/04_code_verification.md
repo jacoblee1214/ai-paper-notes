@@ -93,3 +93,8 @@
 - 본문 "Sintel과 ScanNet에서 동시 추정 방법 중 최고"와 표 4(`03` §5.3).
 - 표 3의 MonST3R Sintel Abs Rel 0.345가 표 2의 scale 정렬 값과 같음(`03` §5.2).
 - v1과 v2의 본문 차이는 비교하지 않았습니다.
+
+## 8. R 실행으로 확인(2026-12-28)
+
+- R3(a): 100만 점 두꺼운 꼬리 합성 깊이에서 Adam 정렬(`depth_eval.py` 방식)과 닫힌 LAD 정렬을 비교했습니다. 이동이 3 m만 있어도 Adam의 Abs Rel이 약 20배(0.520 대 0.026)이고 중앙값 척도 정렬과 거의 같습니다. D11의 결론이 큰 표본에서도 같습니다(`03` §3.5, `analysis/align_lad_check.py`).
+- R4: ParticleSfM, Robust-CVD, DPVO 원 논문과 표 4 행을 대조했습니다. Sintel의 ParticleSfM, Robust-CVD, DROID-SLAM 행은 ParticleSfM 논문 표 1과 일치하고, ScanNet 열과 DPVO 행은 원 논문 값이 아니며, CasualSAM은 대조하지 못했습니다(`03` §5.3). 기존 결론(기준선에 재측정이 섞임)은 같고 범위가 구체화되었습니다.

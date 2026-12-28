@@ -148,7 +148,7 @@ out["table6_size_vs_generalization"] = {"datasets": names, "n_images": n_img, "m
 
 # ------------------------------------------------------------------ 5. 평가 표본 수 대비 민감도 (이미지별 결과가 없어 가정으로 계산)
 # n: NYU 654, KITTI 697, ETH3D 454, Sintel 1064, DIODE 771, DDAD 3950.
-#    NYU, KITTI는 공식 저장소 파일 목록 줄 수(654, 697), DDAD는 ZoeDepth 표 7(3950), 나머지는 MiDaS·DIODE 문서의 기억 기반(확인 필요).
+#    NYU, KITTI는 공식 저장소 파일 목록 줄 수(654, 697), DDAD는 ZoeDepth 표 7(3950), Sintel, ETH3D는 MiDaS 논문, DIODE는 ZoeDepth 표 7의 합(devkit 목록은 612).
 N_EVAL = {"KITTI": 697, "NYU": 654, "Sintel": 1064, "DDAD": 3950, "ETH3D": 454, "DIODE": 771}
 sens = {}
 claims = {"DA-L vs MiDaS (표 2)": ("DA-L", "MiDaS-L"), "DA-B vs MiDaS (표 2)": ("DA-B", "MiDaS-L"), "DA-S vs MiDaS (표 2)": ("DA-S", "MiDaS-L"),
@@ -163,7 +163,7 @@ for cname, (a, b) in claims.items():
         rows[d] = {"delta_absrel": round(delta, 3), "n": N_EVAL[d], "z": zs}
     sens[cname] = rows
 out["table2_sensitivity"] = {"assumption": "짝지은 이미지별 AbsRel 차이의 표준편차 = r x 기준선 평균 AbsRel, 이미지를 독립으로 봄(장면 내 프레임 상관이 크면 z는 줄어듦). 이미지별 결과가 없어 가정으로만 계산",
-                             "n_source": "KITTI 697, NYU 654: 공식 저장소 train_test_inputs 줄 수. DDAD 3950: ZoeDepth 표 7. Sintel 1064, ETH3D 454, DIODE 771: 기억 기반(논문에 없음)",
+                             "n_source": "KITTI 697, NYU 654: 공식 저장소 train_test_inputs 줄 수. DDAD 3950: ZoeDepth 표 7. Sintel 1064, ETH3D 454: MiDaS 논문 표 1·§4. DIODE 771: ZoeDepth 표 7(325 + 446), DIODE devkit 목록은 612",
                              "claims": sens}
 # 필요한 최소 차이 (z=2, r=0.6)
 out["table2_min_detectable_delta_absrel_z2"] = {d: round(2 * 0.6 * T2["MiDaS-L"][i][0] / math.sqrt(N_EVAL[d]) , 4) for i, d in enumerate(DS)}
