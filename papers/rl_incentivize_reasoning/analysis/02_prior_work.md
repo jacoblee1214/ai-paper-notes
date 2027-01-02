@@ -13,7 +13,7 @@
 
 ## 2. 가까운 대안과 이후 문헌
 
-2027-01-02에 arXiv API(curl)로 제목·초록·코멘트를 확인했습니다. **초록 수준의 확인이고 본문은 읽지 않았습니다.**
+2027-01-02에 arXiv API(curl)로 제목·초록·코멘트를 확인했습니다. **아래 표는 초록 수준의 확인입니다. ProRL, CoT-Pass@K, Invisible Leash 세 편은 같은 날 PDF의 곡선·표를 읽어 `03` §9에서 검산했습니다(본문 전체 정독은 아님).**
 
 | arXiv | 제목 | 이 논문과의 관계(초록 기준) |
 |---|---|---|
@@ -26,9 +26,9 @@
 | 2509.06941 | Outcome-based Exploration for LLM Reasoning | **처방.** 결과 기반 RL이 학습 집합에서도 생성 다양성을 줄이고 그 손실이 풀지 못한 문제로 번진다고 분석하고, 최종 결과 기준 탐험 보너스를 제안 |
 | 2504.07912 | Echo Chamber: RL Post-training Amplifies Behaviors Learned in Pretraining (COLM 2025) | **지지.** 처음부터 학습한 모델에서 RL이 사전학습 혼합물의 지배적 출력 분포로 수렴해 그 패턴을 증폭한다고 보고 |
 | 2507.10532 | Reasoning or Memorization? Unreliable Results of RL Due to Data Contamination (AAAI 2026) | **교란.** Qwen2.5가 MATH-500, AMC, AIME 같은 널리 쓰는 벤치마크에 오염돼 있다고 보고. 이 논문의 기반은 Qwen2.5가 대부분이라 **기반의 큰 k 곡선이 암기로 부풀려졌을 가능성**과 RL이 그 암기를 꺼내는지 여부가 남는 질문 |
-| 2506.10947 | Spurious Rewards: Rethinking Training Signals in RLVR | 제목과 번호만 확인했습니다(초록 미확인). 위 오염 논문의 초록이 "무작위·틀린 보상으로도 성능이 오른다는 연구들"로 같은 쟁점을 가리킵니다 |
+| 2506.10947 | Spurious Rewards: Rethinking Training Signals in RLVR | **교란(같은 계열의 분석).** 무작위·틀린·형식 보상으로도 Qwen2.5-Math의 MATH-500이 오른다고 보고하며, 이 논문의 기반 곡선과 같은 Qwen2.5가 사전 행동(코드 추론)에 기대 큰 이득을 낼 수 있음을 뜻합니다. 별도 분석(`../spurious_rewards/`)에서 그림 1의 큰 증분은 견고하지만 기반 프롬프트 기준선이 결과를 좌우함을 확인했습니다 |
 
-이 표에서 **ProRL, CoT-Pass@K, 오염 논문**이 이 논문의 결론을 가장 크게 흔듭니다. 이 분석은 세 논문을 읽지 않았고(초록만), 각 논문의 곡선과 표를 같은 방법(끝 격차의 문항 수 환산, 쌍 검정 범위)으로 검산하는 일은 후속 과제로 남깁니다.
+이 표에서 **ProRL, CoT-Pass@K, 오염 논문**이 이 논문의 결론을 가장 크게 흔든다고 초록은 말합니다. **ProRL, CoT-Pass@K, Invisible Leash의 곡선과 표를 같은 방법(끝 격차의 문항 수 환산, 쌍 검정 범위)으로 검산한 결과(2027-01-02, `03` §9):** 세 편 모두 수학에서 이 논문의 방향(Minerva·Olympiad 같은 큰 벤치마크에서 RL이 기반을 못 넘는 견고한 패널이 있음)을 확인하고, 반박은 수학이 아니라 기반이 형식에서 실패하는 Reasoning Gym 과제(ProRL)와 LLM 검증자가 기반 풀이를 기각하는 CoT-Pass@K의 격차에서 옵니다. AIME24의 1–4문항 끝 격차는 논문 사이에서 부호가 바뀝니다(같은 Qwen2.5-32B 대 DAPO-Qwen-32B에서 Yue 외 기반 +2문항, Wen 외 RL +1문항). 오염 논문(2507.10532)은 읽지 않았습니다.
 
 ## 3. 구성 요소별 출처
 

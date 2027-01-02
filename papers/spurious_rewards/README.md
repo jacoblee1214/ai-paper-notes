@@ -11,6 +11,9 @@
 | `analysis/04_code_verification.md` | 논문 대 공식 코드 D1-D11, 주장 검증 C1-C14 |
 | `analysis/digitize_figs.py`, `digitize_seeds.py` + 결과 JSON | 원문 PDF 벡터 읽기(그림 1, 2, 3, 8, 10) |
 | `analysis/stats_checks.py`, `clip_bias_enumeration.py`, `data_checks.py` + 결과 JSON | 정확 검정 범위와 표 산술, 클리핑 편향 전수 열거, 저자 자료 점검 |
+| `analysis/digitize_appx_figs.py`, `appx_figs_analysis.py` + 결과 JSON | 그림 12·13·15·16 곡선 읽기와 문항 환산 |
+| `analysis/clip_bias_extension.py` + 결과 JSON | 클리핑 편향 전수 열거의 확장 |
+| `analysis/digitize_followups.py`, `followups_analysis.py` + 결과 JSON | 후속 3편의 수치 검산 |
 | `analysis/plot_figures.py`, `report/figures/` | 자체 차트 다섯 장 |
 
 ## 재실행
@@ -21,6 +24,10 @@ git clone --depth 1 https://github.com/ruixin31/Spurious_Rewards.git repo      #
 OMP_NUM_THREADS=1 python3 -I analysis/digitize_figs.py && python3 -I analysis/digitize_seeds.py   # pymupdf, numpy, scipy (paper/paper.pdf 필요)
 OMP_NUM_THREADS=1 python3 -I analysis/stats_checks.py                          # numpy, scipy
 OMP_NUM_THREADS=1 python3 -I analysis/clip_bias_enumeration.py                 # numpy
+python3 -I analysis/digitize_appx_figs.py && python3 -I analysis/appx_figs_analysis.py   # pymupdf, numpy
+OMP_NUM_THREADS=1 python3 -I analysis/clip_bias_extension.py                  # numpy
+# 후속 3편: .scratch/b6/에 PDF 3개를 받은 뒤(주소는 digitize_followups.py 머리말)
+python3 -I analysis/digitize_followups.py && python3 -I analysis/followups_analysis.py
 python3 -I analysis/data_checks.py                                             # 표준 라이브러리, repo/ 필요
 python3 -I analysis/plot_figures.py                                            # matplotlib
 ```

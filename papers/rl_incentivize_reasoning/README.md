@@ -12,6 +12,9 @@
 | `analysis/passk_checks.py`, `passk_checks_results.json` | 식 2, 표 2-6, ΔSE, Wilson(난수 없음) |
 | `analysis/digitize_*.py`, `digitize_*_results.json` | 원문 PDF 벡터 곡선 읽기(그림 2, 3, 4, 7, 8, 9, 10, 11) |
 | `analysis/curves_analysis.py`, `curves_analysis_results.json` | 교차 k, 문항 수 환산, 정확 검정 범위, 로그 오즈 토이 |
+| `analysis/digitize_appx.py`, `curves_appx_analysis.py` + 결과 JSON | 부록 그림 12·13·16·17·18 곡선 읽기와 문항 수 환산 |
+| `analysis/digitize_hist.py`, `hist_analysis.py` + 결과 JSON | 그림 14·5 히스토그램 막대 읽기, 항등식 점검, 로그 오즈 토이의 히스토그램 예측 |
+| `analysis/digitize_followups.py`, `followups_analysis.py` + 결과 JSON | 후속 3편(ProRL, CoT-Pass@K, Invisible Leash)의 공개 값 검산 |
 | `analysis/plot_figures.py`, `report/crop_figures.py`, `report/figures/` | 그래프(자체 다섯 장)와 논문 그림 차트 다섯 장 |
 
 ## 재실행
@@ -23,6 +26,10 @@ python3 -I analysis/digitize_fig2.py                            # pymupdf, numpy
 python3 -I analysis/digitize_fig8.py
 python3 -I analysis/digitize_extra.py
 OMP_NUM_THREADS=1 python3 -I analysis/curves_analysis.py        # numpy, scipy
+python3 -I analysis/digitize_appx.py && python3 -I analysis/digitize_hist.py    # pymupdf, numpy
+OMP_NUM_THREADS=1 python3 -I analysis/curves_appx_analysis.py && OMP_NUM_THREADS=1 python3 -I analysis/hist_analysis.py   # numpy, scipy
+# 후속 3편: .scratch/b6/에 PDF 3개를 받은 뒤(주소는 digitize_followups.py 머리말)
+python3 -I analysis/digitize_followups.py && python3 -I analysis/followups_analysis.py
 python3 -I analysis/plot_figures.py                             # matplotlib
 python3 report/crop_figures.py                                  # pymupdf, Pillow
 ```
