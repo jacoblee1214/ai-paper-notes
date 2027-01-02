@@ -37,14 +37,14 @@ iDDPM 2021 (코사인 격자, 학습 분산) + ADM 2021 (네트워크) ───
 | Consistency Models (Song 외, arXiv:2303.01469, ICML 2023) | 증류 교사의 PF-ODE를 EDM 틀에서 사용 | 이 저장소에서 원문 미확인. 초록은 확산 모델 증류와 독립 학습 양쪽을 제시 |
 | Improved Techniques for Training CMs (iCT, arXiv:2310.14189) | 일관성 학습의 개선 | 초록 수준 |
 | Consistency Models Made Easy (ECT, arXiv:2406.14548) | 확산 모델을 일관성 모델의 특수 경우로 보고 사전학습 확산 모델에서 미세조정 | 초록 수준 |
-| Analyzing and Improving the Training Dynamics of Diffusion Models (EDM2, Karras 외, arXiv:2312.02696) | 저자들의 후속. ADM 구조를 바꾸지 않고 층에서 활성, 가중치, 갱신 크기를 보존하도록 재설계 | ImageNet-512 FID 2.41 → 1.81(결정적 표집)(초록). 같은 "크기 보존" 철학을 네트워크 전체로 확장 |
+| Analyzing and Improving the Training Dynamics of Diffusion Models (EDM2, Karras 외, arXiv:2312.02696) | 저자들의 후속. ADM 구조를 바꾸지 않고 층에서 활성, 가중치, 갱신 크기를 보존하도록 재설계 | ImageNet-512 FID 2.41 → 1.81(결정적 표집)(초록). 같은 "크기 보존" 철학을 네트워크 전체로 확장. **본문과 공식 코드를 읽음(2027-01-02):** 전처리 네 식과 λ(σ)는 EDM 그대로이고 잡음 분포, 손실(불확실성 가중), 옵티마이저, EMA, 층이 바뀜(`03` §7.2, `04` C17) |
 | Guiding a Diffusion Model with a Bad Version of Itself (autoguidance, arXiv:2406.02507, NeurIPS 2024) | 저자들의 후속 | 작고 덜 학습된 자기 자신으로 안내. 이 저장소의 `../classifier_free_guidance/` `04` C6에 이미 정리 |
 | Align Your Steps (Sabour 외, arXiv:2404.14507) | "시간 격자를 손으로 고른다"는 EDM 식 5의 가정에 대한 대응 | 초록: 기존 문헌이 손으로 만든 휴리스틱에 의존, 풀이기별 최적 일정을 제안 |
 | On the Importance of Noise Scheduling (Chen, arXiv:2301.10972) | EDM §6의 "고해상도에서는 재조정 필요"와 같은 방향 | 초록: 최적 일정이 과제에 따라 다르고 이미지가 커질수록 더 잡음 쪽으로 이동, 입력 배율 b 조정이 간단한 방법 |
 | Understanding Diffusion Objectives as the ELBO (Kingma & Gao, arXiv:2303.00848) | 여러 확산 손실 가중을 하나로 묶음 | `../sd3_rectified_flow/` `02`, `03` §1.2에서 EDM 가중의 상수 배를 정리 |
-| Rethinking FID (Jayasumana 외, arXiv:2401.09603) | EDM의 평가 지표 FID에 대한 반론 | 초록: 정규성 가정과 표본 복잡도 문제, 사람 평가와 어긋남, 표본 수에 따라 결과가 달라짐 |
+| Rethinking FID (Jayasumana 외, arXiv:2401.09603) | EDM의 평가 지표 FID에 대한 반론 | 초록: 정규성 가정과 표본 복잡도 문제, 사람 평가와 어긋남, 표본 수에 따라 결과가 달라짐. 같은 체크포인트의 반복 변동 표는 없음(본문 확인, 2027-01-02). 반복 변동의 실측은 Chong & Forsyth(arXiv:1911.07023) 표 1(`03` §7.4) |
 
-- 이 저장소에서 원문으로 읽은 것은 EDM뿐이고, 위 표의 나머지는 arXiv API 초록으로만 확인했습니다. 본문 주장으로 인용하려면 해당 논문을 직접 읽어야 합니다.
+- 이 저장소에서 원문으로 읽은 것은 EDM과 EDM2(2027-01-02)이고, 위 표의 나머지는 arXiv API 초록으로만 확인했습니다. 본문 주장으로 인용하려면 해당 논문을 직접 읽어야 합니다.
 
 ## 4. 이 저장소와 이웃 저장소의 분석과의 관계
 
@@ -65,5 +65,5 @@ iDDPM 2021 (코사인 격자, 학습 분산) + ADM 2021 (네트워크) ───
 |---|---|---|---|---|
 | arXiv:2206.00364 | 논문 v2(2022-10-11, 19 MB, 본문 12쪽 + 부록) | arXiv 비독점 배포 라이선스(CC가 아님) | v1 2022-06-01, v2 2022-10-11 | PDF를 받아 `pdftotext`로 변환. v1도 받아 표 2와 초록을 대조 |
 | github.com/NVlabs/edm | 저자 공식 PyTorch 구현, 사전학습 모델 링크 | CC BY-NC-SA 4.0(`LICENSE.txt`, GitHub API는 NOASSERTION) | clone 4.6 MB, 별 2,019, 포크 216, 마지막 push 2024-03-16 | `repo/`에 얕은 clone, 커밋 `008a4e5`, 정적으로만 읽음 |
-| github.com/NVlabs/edm2 | 후속 EDM2 구현 | 확인 안 함(API는 NOASSERTION) | 별 856, 마지막 push 2024-12-09 | 읽지 않음 |
+| github.com/NVlabs/edm2 | 후속 EDM2 구현 | 확인 안 함(API는 NOASSERTION) | 별 856, 마지막 push 2024-12-09 | 정적으로 읽음(커밋 `4bf8162`, `training/networks_edm2.py`, `training_loop.py`), 실행 안 함 |
 | NeurIPS 2022 proceedings | `papers.nips.cc/paper_files/paper/2022/hash/a98846e9d9cc01cfb87eb694d946ce6b-Abstract-Conference.html` | — | 공개일 2022-12-06 | 페이지 메타데이터 확인 |
