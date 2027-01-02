@@ -1,6 +1,6 @@
 # 02. 계보와 주변 연구
 
-이웃 논문의 요약은 모두 **초록 수준**입니다(arXiv API로 제목·초록만 확인, 2027-01-02). 본문을 읽지 않았고 수치는 초록에 적힌 것만 인용합니다.
+이웃 논문의 요약은 **초록 수준**입니다(arXiv API로 제목·초록만 확인, 2027-01-02). 본문을 읽지 않았고 수치는 초록에 적힌 것만 인용합니다. 예외로 iCT(2310.14189), ECT(2406.14548), sCM(2410.11081)은 2027-01-02에 PDF 본문을 읽었고(`03` §10.1, `04` C16, C17) 아래 해당 행에 본문 수준 내용을 붙였습니다.
 
 ## 1. 계보: 이 논문 이전
 
@@ -22,13 +22,13 @@
 | 논문 | arXiv | 초록에서 확인한 내용 | 이 분석과의 관계 |
 |---|---|---|---|
 | Consistent Diffusion Models (Daras 외) | 2302.09057 | 확산 샘플링의 표류(drift)를 줄이려고 일관성을 학습 | **이름만 비슷한 다른 방법**. 이 논문(일관성 함수)과 무관하며 인용을 섞지 않도록 주의 |
-| Improved Techniques for Training Consistency Models (iCT, Song, Dhariwal) | 2310.14189 | CT가 "이전에 간과된 결함"을 가졌다며 교사의 EMA를 없애고, LPIPS 대신 Pseudo-Huber, 로그정규 잡음 스케줄, 주기적 이산화 단계 두 배 증가를 제안. LPIPS가 평가에 편향을 준다고 적음. 1스텝 FID CIFAR-10 2.51, ImageNet 64 3.25, 2스텝 2.24와 2.77을 보고 | 정리 2와 표 1·2의 LPIPS 사용을 직접 고침. `03` §4가 CT 고정점의 옌센 간극을 보이는 것과 같은 방향의 문제의식(초록은 결함의 내용을 적지 않아 우리가 같은 결함이라고 단정하지는 않음) |
+| Improved Techniques for Training Consistency Models (iCT, Song, Dhariwal) | 2310.14189 | CT가 "이전에 간과된 결함"을 가졌다며 교사의 EMA를 없애고, LPIPS 대신 Pseudo-Huber, 로그정규 잡음 스케줄, 주기적 이산화 단계 두 배 증가를 제안. LPIPS가 평가에 편향을 준다고 적음. 1스텝 FID CIFAR-10 2.51, ImageNet 64 3.25, 2스텝 2.24와 2.77을 보고 | 정리 2와 표 1·2의 LPIPS 사용을 직접 고침. **본문 정독(2027-01-02): 고친 "결함"은 정리 2의 논거 (i)(θ⁻ ≠ θ에서 CT ≈ CD라는 추론)이고 델타 분포 토이의 명제 1로 보입니다(`04` C16). `03` §4의 유한 N 옌센 간극과는 다른 문제입니다.** 표 2·3의 FID는 단일 값이고 FastGAN·StyleGAN-XL 계열은 ImageNet 특징을 판별기에 쓴다는 이유로 비교에서 제외 |
 | Consistency Trajectory Models (CTM, Kim 외) | 2310.02279 | CM을 일반화해 한 네트워크가 점수와 임의 시각 사이의 이동을 모두 출력. 품질–속도 교환을 자연스럽게 제공 (ICLR 2024) | 일관성 함수의 (t → ε)를 (t → s)로 일반화. `../meanflow/`의 (r, t) 평균 속도와 같은 계열 |
 | Latent Consistency Models (LCM) | 2310.04378 | 사전학습 잠재 확산(Stable Diffusion)에 CD를 적용해 2–4스텝 추론 | CD의 대규모 응용 |
 | Multistep Consistency Models | 2403.06807 | CM과 TRACT를 통합해 1스텝 CM과 ∞스텝 확산 사이를 보간. 2–8스텝으로 ImageNet 64에서 FID 1.4(8스텝)를 보고 | `03` §5의 다단계 표집 분석의 확장(구간을 나눠 학습) |
-| Consistency Models Made Easy (ECT, Geng 외) | 2406.14548 | 확산 모델을 CM의 특수한 경우로 보고 사전학습 확산 모델에서 출발해 일관성 조건을 점점 강하게 조인다. CIFAR-10 2스텝 FID 2.73을 A100 1장 1시간에 달성해 CD(수백 GPU 시간)에 맞먹는다고 적음 | 이산화 Δt → 0 커리큘럼. `03` §3–§4의 "Δt가 작을수록 정확하지만 어렵다"의 닫힌 식 쪽 근거와 같은 방향. 이 저장소 `../decoupled_meanflow/`가 인용하는 계열 |
+| Consistency Models Made Easy (ECT, Geng 외) | 2406.14548 | 확산 모델을 CM의 특수한 경우로 보고 사전학습 확산 모델에서 출발해 일관성 조건을 점점 강하게 조인다. CIFAR-10 2스텝 FID 2.73을 A100 1장 1시간에 달성해 CD(수백 GPU 시간)에 맞먹는다고 적음 | 이산화 Δt → 0 커리큘럼. 본문 정독(2027-01-02): 초록의 2.73은 q = 256 고정의 1시간 설정이고 표 1의 2스텝은 2.11–2.20, 1스텝 3.60은 iCT-deep 2.51보다 나쁨(`04` C17). `03` §10.2의 닫힌 식 고정점 계산은 커리큘럼의 고정점 열이 사슬 길이 K^{−0.34}로만 줄어 같은 K에서 ρ = 7 격자와 같다고 보임(학습 동역학은 모델링하지 않음). 이 저장소 `../decoupled_meanflow/`가 인용하는 계열 |
 | Truncated Consistency Models (TCM) | 2410.14895 | 모든 중간 시각의 잡음 제거까지 학습하는 패러다임이 1스텝 생성에 불리하다고 보고, 시간 구간을 잘라 학습 (ICLR 2025) | `03` §2의 F\* 크기 관찰(작은 t에서 목표가 매우 작음)과 같은 종류의 지적 |
-| Simplifying, Stabilizing and Scaling Continuous-Time CMs (sCM, Lu, Song) | 2410.11081 | 확산 과정과 CM의 매개화를 통합하고 연속시간 불안정의 원인을 분석해 1.5B 모델까지 확장. 2스텝 FID CIFAR-10 2.06, ImageNet 64 1.48, 512 1.88 (ICLR 2025 구두) | 부록 B의 연속시간 손실이 실제로 규모에서 작동하게 됨. `03` §6의 g = ∂_t f + ∂_x f · v 잔차가 그 손실의 핵심 항 |
+| Simplifying, Stabilizing and Scaling Continuous-Time CMs (sCM, Lu, Song) | 2410.11081 | 확산 과정과 CM의 매개화를 통합하고 연속시간 불안정의 원인을 분석해 1.5B 모델까지 확장. 2스텝 FID CIFAR-10 2.06, ImageNet 64 1.48, 512 1.88 (ICLR 2025 구두) | 부록 B의 연속시간 손실이 실제로 규모에서 작동하게 됨. `03` §6의 g = ∂_t f + ∂_x f · v 잔차가 그 손실의 핵심 항. 본문 정독(2027-01-02): 한계 절이 "참 사상의 접선이 서포트가 끊긴 다봉 데이터에서 병리적일 수 있다"고 추측으로 적음(`03` §1의 L\*와 같은 현상, 수치는 없음). 교사 FID 2.01, 1.33, 1.73 대비 2스텝이 10% 이내 |
 | Consistency Flow Matching | 2407.02398 | 속도 일관성으로 직선 흐름을 정의 | 일관성을 속도장에 적용. `../csfm_flow_source/` 계열 |
 | One Step Diffusion via Shortcut Models | 2410.12557 | 노이즈와 스텝 크기에 조건을 준 한 네트워크로 1단계 생성 | `../meanflow/`, `../alphaflow/`와 같은 계보 |
 | Towards a mathematical theory for consistency training (Li 외) | 2402.07802 | 일관성 학습이 Wasserstein 거리 ε 안의 표본을 내려면 학습 스텝 수가 d^{5/2}/ε 차수를 넘으면 충분함을 보임 | 정리 2의 유한 N 비자명 버전. `03` §4(CT 고정점이 N^-0.33로 수렴)는 1차원 토이의 수치이고 이 논문의 상한과 직접 비교하지 않음 |

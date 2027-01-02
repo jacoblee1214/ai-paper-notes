@@ -9,11 +9,13 @@ Peebles와 Xie의 *Scalable Diffusion Models with Transformers*(ICCV 2023)를 �
 - 그림 8의 상관 -0.93은 표 4의 12점에서 log10 Gflops 기준으로 -0.930(95% 구간 -0.98에서 -0.76)입니다. 선형 Gflops로는 -0.73이고, 같은 Gflops 대역(5-7.4)에서 FID가 68에서 119까지 갈립니다.
 - 패치를 반으로 줄일 때 Gflops는 8에서 4로 갈 때 3.93배("적어도 4배"가 아님). cross-attention 부담은 16.0%, XL/2는 LDM-4보다 14.5% 더 많은 Gflops를 씁니다.
 - FID 2.27 대 StyleGAN-XL 2.30의 격차(1.3%)는 복호기 선택(2.27-2.46)과 FP32 재평가(2.21, 공식 README)보다 작습니다.
+- 후속 계산: adaLN-Zero는 깊이 4-24, 폭 64-256의 초기화에서 순전파·역전파 크기 비가 정확히 1이고, 게이트 없이 변조만 0으로 둔 adaLN은 깊이 24에서 4.6-5.9배로 커집니다(항등성은 게이트에서 나옴). SiT, SiT+REPA, EDM2 표에서 log Gflops-FID 상관은 -0.93에서 -1.00이지만 단조 크기 축이라 약한 검증이고, 같은 Gflops에서 레시피만 바꾸면 FID가 0.41-0.88배, 로그-로그 기울기는 -0.19에서 -0.69입니다.
 
 | 경로 | 내용 |
 |---|---|
-| `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌(초록 수준), 검산·표 재계산, 주장 C1-C15와 코드 대조 D1-D12 |
-| `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 46개 |
+| `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌(초록 수준), 검산·표 재계산, 주장 C1-C16과 코드 대조 D1-D12 |
+| `analysis/minimal_impl.py`, `test_minimal_impl.py`, `test_followup.py` | 구현과 pytest 50개 |
+| `analysis/r1_init_scaling.py`, `r2_cross_recipe.py`와 결과 json | 후속: 깊이·폭별 초기화 시점 크기, 다른 레시피 표의 Gflops-FID 상관 |
 | `analysis/run_checks.py`, `run_checks_results.json` | 표 4 재계산, 상관, 활성 크기 검산과 결과 |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 두 장과 논문 그림 3(CC BY 4.0) |
 
