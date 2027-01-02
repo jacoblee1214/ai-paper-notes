@@ -36,5 +36,6 @@
 | 가중치 | huggingface.co/datasets/zhouk777/PAGE4D 의 `checkpoint_mask.pt`, `checkpoint_nomask.pt`(각 6.78 GB) | 파일 안내 없음(코드 라이선스 문서는 가중치와 학습 데이터를 포함하지 않는다고 명시) | — | 2026-04-27 |
 | 프로젝트 페이지 | page4d.github.io | — | — | — |
 | ICLR 2026 | OpenReview Nfmzp5PBzr | — | — | — |
+| MPI Sintel 깊이·카메라(R3) | sintel.is.tue.mpg.de, `MPI-Sintel-depth-training-20150305.zip`(1.6 GB 중 카메라 파일과 깊이 26장만 범위 요청으로 받음, 37.7 MB) | 비상업 과학 연구용(sintel.is.tue.mpg.de/license). 원자료는 `data/`(gitignore)에 두고 공개본에는 파생 통계만 넣음 | — | 2015-03-05 |
 
 가중치는 받지 않았습니다(6.78 GB 두 개, 1 GB 이상).

@@ -61,7 +61,7 @@ PersistBench = 360° 영상을 전지적 정답으로 쓰는 참조 기반·물�
 |---|---|---|---|---|---|
 | 평가 코드 `PersistBench` | github.com/guangzhaohe/PersistBench | MIT | 2.4 MB, 별 2 | 2026-10-05 (커밋 `c888e25`) | 사용자 모델 추론·평가·집계. 논문 기준선 코드는 "공개 예정" 체크리스트(미완) |
 | 데이터 생성 `PersistBenchDataGen` | github.com/guangzhaohe/PersistBenchDataGen | MIT | 34 MB(clone), 별 2 | 2026-10-02 (커밋 `0b243d4`) | 360° 영상에서 쌍을 만드는 파이프라인. 예시 두 개 포함 |
-| 데이터 `PersistBenchDataset` | huggingface.co/datasets/therealguangzhaohe/PersistBenchDataset | CC BY-NC 4.0 | 주석 parquet, `data.db`, 레시피(`recipes/*.npz`) | 2026-10-05 | 영상은 YouTube에서 `yt-dlp`로 다시 받아 재구성하는 방식(원본 영상은 배포하지 않음) |
+| 데이터 `PersistBenchDataset` | huggingface.co/datasets/therealguangzhaohe/PersistBenchDataset | CC BY-NC 4.0 | 주석 parquet, `data.db`, 레시피(`recipes/*.npz`) | 2026-10-05 | 영상은 YouTube에서 `yt-dlp`로 다시 받아 재구성하는 방식(원본 영상은 배포하지 않음). 2027-01-02에 `data.db`(2.3 MB)만 받아 집계함(`03` §8.1), 원자료는 공개본에 넣지 않고 파생 통계만 넣음 |
 | 리더보드 Space | huggingface.co/spaces/therealguangzhaohe/PersitBenchLeaderboard | 명시 없음 | 점수 CSV 4.9 KB, 사례 목록 137 KB | 2026-10-05 | 표 1과 같은 수치에 **유효 사례 수**가 붙은 `scores.csv` 포함 |
 | 프로젝트 페이지 | guangzhaohe.com/persistbench | — | — | — | 표 1(정적) 재게시, 시각화 |
 
