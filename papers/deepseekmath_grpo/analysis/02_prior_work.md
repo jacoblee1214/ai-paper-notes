@@ -44,7 +44,7 @@
 |---|---|---|---|---|
 | 논문 | https://arxiv.org/abs/2402.03300 | arXiv 비독점 배포(nonexclusive-distrib 1.0) | v1 2024-02-05, v3 2024-04-27, 30쪽 | 논문 그림 게시 불가 |
 | 공식 저장소 | https://github.com/deepseek-ai/DeepSeek-Math | 코드 MIT, 모델은 별도 Model Agreement | 별 3,536, 마지막 push 2024-04-15, 저장소 크기 약 98 MB | `evaluation/`(평가 스크립트, 데이터, 결과 요약, `outputs.zip` 100 MB), 이미지, `replicate/`. **RL 학습 코드와 코퍼스 분류기 코드는 없음** |
-| 로컬 clone | `repo/`(gitignore) | | 커밋 `b8b0f8ce093d80bf8e9a641e44142f06d092c305`, sparse checkout(evaluation의 코드·설정·few-shot만, `outputs.zip`은 받지 않음) | 정적으로만 읽음 |
+| 로컬 clone | `repo/`(gitignore) | | 커밋 `b8b0f8ce093d80bf8e9a641e44142f06d092c305`, sparse checkout(evaluation의 코드·설정·few-shot만, `outputs.zip`은 clone에 포함하지 않고 2027-01-02에 따로 받아 `data/`(gitignore)에서 읽음) | 정적으로만 읽음 |
 | 공개 체크포인트 | Hugging Face `deepseek-ai/deepseek-math-7b-{base,instruct,rl}` | Model Agreement(상업 사용 허용) | 컨텍스트 4096 | 받지 않음 |
 
 ## 5. 이 저장소의 다른 분석과의 관계

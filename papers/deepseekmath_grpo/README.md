@@ -15,6 +15,7 @@ Shao 외(DeepSeek-AI)의 기술 보고서 *DeepSeekMath: Pushing the Limits of M
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌(초록 수준), 검산·표 재계산, 주장 C1-C18과 논문 내부·결과 파일·공개 구현 대조 D1-D11 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py`, `test_followup.py` | 구현과 pytest 82개, 후속 점검 12개 |
 | `analysis/r1_digitize_fig5_fig6.py`, `r3_shared_params_passk.py`, `r4_length6_enumeration.py`, `r5_impl_axes.py`와 `_results.json` | 후속 계산(R1 그림 5·6 판독은 `paper/paper.pdf`가 있어야 다시 돌릴 수 있음) |
+| `analysis/r2_paired_outputs.py`, `r2_paired_outputs_results.json` | 표 5 문항별 McNemar 정확 검정(저자 공개 `outputs.zip`을 `data/outputs.zip`에 받아야 다시 돌릴 수 있음, 결과 json은 정답 수와 p만 담음) |
 | `analysis/run_checks.py`, `run_checks_results.json` | 03의 수치를 만드는 스크립트와 결과 |
 | `analysis/digitize_fig7.py`, `digitize_fig7_results.json` | 논문 그림 7의 벡터 곡선 판독(원문 PDF를 `paper/paper.pdf`에 두고 실행) |
 | `analysis/recompute_tables.py`, `recompute_tables_results.json` | 표 재계산과 산술 |
@@ -34,6 +35,8 @@ python3 r1_digitize_fig5_fig6.py
 python3 r3_shared_params_passk.py
 python3 r4_length6_enumeration.py
 python3 r5_impl_axes.py
+# 표 5 짝 검정(저자 저장소 evaluation/outputs.zip을 ../data/outputs.zip에 받아 둘 것)
+python3 r2_paired_outputs.py
 ```
 
 ## 출처와 라이선스

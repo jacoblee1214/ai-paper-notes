@@ -14,7 +14,7 @@ Hu 외의 *LoRA: Low-Rank Adaptation of Large Language Models*(ICLR 2022 포스�
 |---|---|
 | `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌(초록 수준), 검산·표 재계산, 주장 C1-C14와 코드 대조 D1-D9 |
 | `analysis/minimal_impl.py`, `test_minimal_impl.py`, `test_followup.py` | 구현과 pytest 34개, 후속 점검 10개 |
-| `analysis/r1_merge_cycles.py`, `r2_wikisql_threshold.py`, `r3_gauge_phi.py`, `r4_multistep_scaling.py`와 `_results.json` | 후속 계산 |
+| `analysis/r1_merge_cycles.py`, `r2_wikisql_threshold.py`, `r3_gauge_phi.py`, `r4_multistep_scaling.py`, `r5_adapter_svd.py`와 `_results.json` | 후속 계산(R5는 공개 어댑터 파일을 `data/`에 받아야 다시 돌릴 수 있음) |
 | `analysis/run_checks.py`, `run_checks_results.json` | 표 재계산, 산술, 배율 표와 결과 |
 | `analysis/plot_figures.py`, `figures/` | 우리가 그린 그래프 두 장 |
 
@@ -27,6 +27,7 @@ python3 -m pytest -q -p no:cacheprovider
 python3 run_checks.py
 python3 plot_figures.py
 python3 r1_merge_cycles.py && python3 r3_gauge_phi.py && python3 r4_multistep_scaling.py && python3 r2_wikisql_threshold.py
+# R5: data/banking77, data/python에 어댑터 받은 뒤(safetensors 필요): python3 r5_adapter_svd.py
 ```
 
 ## 출처와 라이선스
