@@ -8,23 +8,29 @@ Rafailov 외(Stanford)의 *Direct Preference Optimization: Your Language Model i
 - 참조에서 DPO 방향과 RLHF 기울기의 코사인은 쌍을 참조 정책에서 뽑으면 0.9995(1차에서는 같음), 균등하게 뽑으면 약 0.55입니다.
 - 시퀀스 수준 표에서는 702쌍 모두에서 선호 응답의 로그 확률이 올라가지만, 마르코프 표에서는 0.7–1.6%의 쌍에서 1차로 내려갑니다.
 - 결정적 라벨 쌍 하나에서는 마진이 끝없이 커지고 유한 최소점이 없으며, label smoothing은 유한 최소점 logit(1 − ε)을 줍니다.
+- 그림 2·3을 PDF 벡터에서 읽으면 TL;DR 승률이 모두 k/256 꼴이라 평가 프롬프트 수 256(오차 막대는 표준오차 1개 폭)으로 역산되고, DPO 0.617 대 PPO 0.570의 격차(12문항)는 독립 가정에서 z = 1.08이며 온도 0.5 이상의 격차는 표본 오차 밖입니다. 길이 1–4 토이에서 DPO는 스스로 길이를 늘리지 않고, SimPO식 보상의 γ = 0 고정점은 참조와 무관하며 더 짧습니다. 참조에서 DPO, cDPO, IPO의 방향은 같고 IPO·cDPO의 고정점은 척도가 줄어듭니다.
 - 논문 부록 A.4의 기울기 가중 오기, 표 2의 N이 판정 수라는 점, 공식 코드 기본 학습률 5e-7 대 논문 1e-6을 확인했습니다.
 
 | 경로 | 내용 |
 |---|---|
-| `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌(초록 수준), 검산·표 재계산, 주장 C1–C17과 코드·내부 대조 D1–D10 |
-| `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 52개 |
+| `analysis/01_paper_analysis.md` ... `04_claim_verification.md` | 논문 분석, 계보와 이후 문헌(초록 수준), 검산·표 재계산, 주장 C1–C17과 코드·내부 대조 D1–D11 |
+| `analysis/minimal_impl.py`, `test_minimal_impl.py` | 구현과 pytest 52개, 후속 점검 13개(`test_followup.py`) |
 | `analysis/run_checks.py`, `run_checks_results.json` | 03의 수치를 만드는 스크립트와 결과 |
 | `analysis/plot_figs.py`, `figures/` | 직접 계산한 값의 그래프와 논문 그림 1 |
+| `analysis/r1_digitize_fig2_fig3.py`, `r2_length_toy.py`, `r3_variant_fixed_points.py`와 `_results.json` | 후속 계산: 그림 2·3 PDF 벡터 판독(n = 256 역산), 길이 토이와 SimPO식 보상, IPO·cDPO·DPOP 고정점 |
 
 ## 재실행
 
 ```bash
-pip install torch numpy pytest matplotlib
+pip install torch numpy pytest matplotlib scipy pymupdf
 cd analysis
-python3 -m pytest test_minimal_impl.py -q -p no:cacheprovider
+python3 -m pytest -q -p no:cacheprovider
 python3 run_checks.py
 python3 plot_figs.py
+# 후속 계산(r1은 paper/paper.pdf가 analysis/의 상위 폴더에 있어야 함)
+python3 r1_digitize_fig2_fig3.py
+python3 r2_length_toy.py
+python3 r3_variant_fixed_points.py
 ```
 
 ## 출처와 라이선스
