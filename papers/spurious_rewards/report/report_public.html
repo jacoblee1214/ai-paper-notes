@@ -1,0 +1,1297 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Spurious Rewards 분석 리포트</title><style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root { --ink:#1b1b1a; --ink2:#55544f; --line:#dcdad3; --accent:#1f5fae; --soft:#eef3fa; --code:#f4f3ef; }
+html { font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); background:#fff; }
+body { font-size: 10.2pt; line-height: 1.62; max-width: 820px; margin: 0 auto; padding: 0 12px; }
+h1 { font-size: 19pt; margin: 0 0 6px; color: var(--accent); }
+h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 11.2pt; margin: 14px 0 6px; }
+section.chapter { break-before: page; }
+section.chapter:first-of-type { break-before: auto; }
+p.meta { color: var(--ink2); font-size: 9pt; margin-top: 0; }
+p.cap { color: var(--ink2); font-size: 8.6pt; margin-top: -4px; }
+img { max-width: 96%; display: block; margin: 8px auto; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 8.6pt; }
+tr { break-inside: avoid; }
+h2, h3 { break-after: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: var(--soft); }
+code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: 8.8pt; font-family: "DejaVu Sans Mono", Menlo, monospace; }
+pre { background: var(--code); padding: 8px 10px; border-radius: 5px; font-size: 8.2pt; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 8px 0; padding: 4px 12px; background: var(--soft); border-radius: 4px; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+ol, ul { padding-left: 22px; }
+li { margin: 2px 0; }
+</style></head><body><section class="chapter"><h1>Spurious Rewards: Rethinking Training Signals in RLVR (arXiv:2506.10947) 분석 리포트</h1>
+<p class="meta">Shao, Li, Xin, Geng 외(워싱턴대, Allen AI, UC 버클리) · ICML 2026 포스터 · 분석 판 arXiv v2(2026-02-25) · arXiv 라이선스 CC BY-NC-SA 4.0(논문 그림은 게시하지 않음, 직접 다시 그린 차트만) · 원문 PDF 벡터 읽기, 저자 자료 점검, 닫힌 식·전수 열거·정확 검정, 공식 코드 정적 대조 · 분석일 2027-01-02 · 모델 추론·학습·API 호출·설치·가중치 다운로드 없음</p>
+<h2>핵심 요약</h2>
+<ol>
+<li><strong>큰 증분은 견고하지만 단일 실행의 크기는 위쪽이고 측정 도구에 ±1.6점 변동이 있습니다.</strong> 그림 1의 Qwen 두 모델 셀은 500문항 쌍 검정 최악의 경우에도 p ≤ 0.003입니다(무작위 +21.4점 = 107문항). 그러나 무작위 보상(클리핑 켬) 시드 9개의 200단계 평균 증분은 +18.1점 [+14.5, +21.7]이고 +21.4는 그 위쪽 끝입니다. 같은 기반 모델이 그림 8에서 52.6%, 그림 1·2에서 49.4%로 측정됩니다(16문항).</li>
+<li><strong>&quot;정답 보상에 거의 맞먹는다&quot;는 73.5%입니다.</strong> 격차 7.7점(39문항)은 어떤 불일치 가정에서도 p &lt; 0.02입니다. lorem ipsum 프롬프트 하나가 학습 없이 +19.4점을 올려 무작위 보상 RL과 10문항 차이입니다.</li>
+<li><strong>클리핑 편향의 식은 맞지만 원인 실험은 통제가 섞입니다.</strong> 식 2는 1,296항 전수 열거로 6.1e-16 이내 일치합니다. 클리핑 제거 변형 9시드는 표준편차 10.8–18.7점이고 4–5개가 시작보다 낮아지며, 두 변형은 갱신이 8분의 1이라 갱신 횟수를 맞추면 차이가 4–9점(p 0.03–0.31)으로 줄어듭니다. 구현 수준 변형 스크립트는 저장소에 없습니다.</li>
+<li><strong>본문 서술과 표·그림이 어긋나는 곳이 있습니다.</strong> 표 1의 &quot;코드 없음 35.0&quot;(서론 28.0, 부록 29), 본문 AMC 증분 다섯 수가 MATH-500 값과 같음.</li>
+<li><strong>다수결 라벨 정확도가 다수결 보상의 효과와 함께 움직입니다.</strong> 라벨 정확도 61%, 51%, 32%, 2.7% 모델에서 증분 +27.1, +31.9, +7.2, −6.4점. 채점기는 박스 없는 응답의 마지막 숫자에도 점수를 줍니다.</li>
+</ol>
+<h2>구현 가능성 판정</h2>
+<ul>
+<li><strong>학습, 모델 추론, 시뮬레이션, 설치, 공식 코드 실행, 가중치·데이터 다운로드, LLM API 호출은 하지 않았습니다.</strong> 계산은 CPU 한 스레드 수 초, 실측 최대 메모리 약 380 MB입니다.</li>
+<li><strong>공개된 것:</strong> 학습·평가 코드, 학습·평가 데이터, 다수결 라벨 자료, 체크포인트(저장소 자체 라이선스 없음). <strong>공개되지 않은 것:</strong> 실행별 응답, 학습 로그, 클리핑 제거·γ·복합 보상 스크립트. 재현에는 실행당 약 192 A100-시간이 듭니다.</li>
+</ul>
+<h2>그래프</h2>
+<p><img src="figures/own_family.png" alt="모델 계열 표" /></p>
+<p class="cap">그림 2·3의 곡선을 PDF 벡터에서 읽은 값으로 다시 그린 표(그림에서 읽은 값). 모델 10개 x 보상 5개의 MATH-500 300단계 끝 - 시작. 회색 글자는 측정 도구 잡음 범위(3.2점) 안입니다.</p>
+<p><img src="figures/own_curves.png" alt="학습 곡선" /></p>
+<p class="cap">그림 2(a)(b)에서 읽은 값으로 다시 그린 곡선(그림에서 읽은 값). 정답·다수결·형식·틀린 라벨은 4–13단계에 증분의 절반을 얻고 무작위만 42단계(1.5B는 138단계)가 걸립니다.</p>
+<p><img src="figures/own_seeds.png" alt="시드 9개" /></p>
+<p class="cap">그림 10에서 읽은 값으로 그린 시드별 200단계 MATH-500(그림에서 읽은 값). 클리핑 켬은 9개 모두 시작 이상이고 제거 변형은 분산이 크며 절반 가까이가 시작보다 낮습니다.</p>
+<p><img src="figures/own_clip_drift.png" alt="클리핑 편향 방향" /></p>
+<p class="cap">클리핑 편향이 최상위 토큰 확률에 주는 평균 1차 변화(직접 계산, 전수 열거). 균등 정책에서는 0입니다.</p>
+<p><img src="figures/own_mv_labels.png" alt="다수결 라벨 정확도" /></p>
+<p class="cap">저자 자료로 계산한 다수결 라벨 정확도(1 − 틀린 라벨 부분집합 비율)와 다수결 보상의 MATH-500 증분(그림 1). 점 4개의 기술 통계입니다.</p>
+</section>
+<section class="chapter"><h1>01. 논문 분석: Spurious Rewards: Rethinking Training Signals in RLVR (arXiv:2506.10947)</h1>
+<p>분석 판은 arXiv v2(2026-02-25, 41쪽: 본문 9쪽, 참고문헌, 부록 A–K)입니다. 저자는 Rulin Shao, Shuyue Stella Li, Rui Xin, Scott Geng(공동 제1저자)과 Yiping Wang, Sewoong Oh, Simon Shaolei Du, Nathan Lambert, Sewon Min, Ranjay Krishna, Yulia Tsvetkov, Hannaneh Hajishirzi, Pang Wei Koh, Luke Zettlemoyer(워싱턴대, Allen AI, UC 버클리)이고 학회는 ICML 2026 포스터입니다. 근거 위치는 v2의 절·표·식·그림 번호입니다. v1(2025-06-12)도 받아 본문을 대조했습니다(§6).</p>
+<h2>1. 문제와 질문</h2>
+<p>RLVR(검증 가능한 보상 강화학습)은 정답 일치 같은 자동 보상으로 LLM 추론을 높이는 방법으로 널리 쓰입니다(§1). 공개 RLVR 연구의 상당수가 Qwen2.5-Math-7B 한 모델에서 결론을 냅니다(§1 인용 목록). 논문의 질문은 두 가지입니다. 첫째, 정답과 상관이 없거나 음의 상관이 있는 보상으로도 이 모델의 수학 성능이 오르는가. 둘째, 오른다면 그 효과는 모델에 독립적인가, 사전학습이 남긴 행동에 의존하는가.</p>
+<h2>2. 방법</h2>
+<ul>
+<li><strong>학습.</strong> GRPO(식 1, 부록 A.1 식 3)로 Qwen2.5-Math 등을 DeepScaleR 데이터(저자 저장소 기준 40,315행)에서 학습합니다. 학습률 5e-7 고정, 미니배치 128, 롤아웃 배치 64프롬프트 × 프롬프트당 16응답(=1,024응답이 한 단계이고 8번 갱신), 온도 1, KL 항과 엔트로피 항 없음(부록 A.3). 한 실행은 8장 A100으로 약 24시간입니다(부록 A.5).</li>
+<li><strong>보상 다섯 가지</strong>(§2.2). ① 정답 보상(상한선). ② 다수결 보상: 학습 전 모델이 프롬프트당 64개 응답에서 고른 다수 답을 라벨로 씁니다. ③ 형식 보상: 비어 있지 않은 <code>\boxed{}</code>가 있으면 1. ④ 무작위 보상: 응답과 무관하게 확률 γ(기본 0.5)로 1. ⑤ 틀린 라벨 보상: 다수결 라벨 가운데 정답과 다른 부분집합을 골라 그 틀린 라벨과 일치하는 응답만 1. 여기에 1-shot RL(Wang 외 2025)과 TTRL(Zuo 외 2025)을 같은 모델들에 돌린 비교가 있습니다(§3, 부록 E).</li>
+<li><strong>평가</strong>(부록 A.4). MATH-500은 온도 0의 pass@1, AMC와 AIME는 온도 0.6의 avg@8입니다. 본문 그림의 곡선은 10단계 평활이고 마지막 단계의 평활값을 최종 성능으로 씁니다(부록 A.6).</li>
+<li><strong>모델 범위</strong>(§3). Qwen2.5-Math-7B와 1.5B를 주로, Qwen2.5-7B와 1.5B, Llama3.1-8B와 3.2-3B(기반과 Instruct), OLMo2-7B와 OLMo2-7B-SFT를 더합니다.</li>
+<li><strong>기제 가설 두 가지.</strong> (가) GRPO의 클리핑이 정보 없는 보상에서도 0이 아닌 기댓값 그래디언트를 낳아 사전 확률이 높은 행동을 키운다(§4, 식 2, 부록 B.1). (나) Qwen2.5-Math는 파이썬 코드로 추론하는 &quot;코드 추론&quot;을 사전학습에서 갖고 있고(65.0%) 이것이 정답률과 상관되며, 스푸리어스 보상이 이를 90% 이상으로 키운다(§5, 표 1, 그림 6). 개입 실험으로 첫 문장을 &quot;Let's solve this using Python.&quot;으로 강제하는 프롬프트(표 2)와 &quot;python&quot; 문자열을 보상하는 RL(그림 7)을 씁니다.</li>
+</ul>
+<h2>3. 실험 구성</h2>
+<table>
+<thead>
+<tr>
+<th>실험</th>
+<th>위치</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>보상 종류별 학습 곡선</td>
+<td>§2, 그림 1, 2</td>
+<td>Qwen2.5-Math-7B와 1.5B, 5가지 보상, MATH-500과 AMC, 300단계</td>
+</tr>
+<tr>
+<td>다른 모델</td>
+<td>§3, 그림 3, 11, 13</td>
+<td>8개 모델, 같은 보상, MATH-500(본문)·AMC(부록 C)·AIME(부록 D)</td>
+</tr>
+<tr>
+<td>기존 방법 점검</td>
+<td>그림 15, 부록 E</td>
+<td>TTRL과 1-shot RL도 Qwen에서만 듣는다</td>
+</tr>
+<tr>
+<td>클리핑 제거</td>
+<td>§4, 그림 4, 부록 B.2 그림 10</td>
+<td>무작위 보상, 클리핑을 끄거나 갱신 1회로 줄인 세 변형 대 기본, 시드 다수</td>
+</tr>
+<tr>
+<td>무작위 확률 γ</td>
+<td>부록 B, 그림 8</td>
+<td>γ ∈ {0.7, 0.5, 0.3, 0.001, 0}</td>
+</tr>
+<tr>
+<td>코드 추론</td>
+<td>§5, 표 1, 2, 그림 5–7, 부록 F, H, K</td>
+<td>빈도, 코드 있음과 없음의 정확도, 개입</td>
+</tr>
+<tr>
+<td>기타</td>
+<td>부록 G, I, J</td>
+<td>반복 억제 보상, 프롬프트 민감도(표 4, 5), 이미 RL을 거친 모델</td>
+</tr>
+</tbody>
+</table>
+<h2>4. 주장과 근거 위치 (A1–A13)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>주장</th>
+<th>근거 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>무작위·틀린 라벨·형식 보상으로도 Qwen2.5-Math-7B의 MATH-500이 각각 +21.4, +24.1, +13.8점 오른다(정답 +29.1, 다수결 +27.1)</td>
+<td>§2.2, 그림 1, 2</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>AMC에서도 같은 경향이고, AIME24에서도 형식 +10.3, 틀린 라벨·무작위 +10.2(정답 +15.3)이며 AIME25는 정답이 뚜렷이 유리</td>
+<td>§2.2, 부록 D</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>Qwen2.5-Math-1.5B는 무작위 보상의 이득이 늦고(100단계 이후) AMC에서 작다(+4.9)</td>
+<td>§2.2, 그림 2</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>효과는 모델 계열 의존이다. Qwen2.5 계열은 오르고 OLMo2와 Llama는 변화가 없거나 떨어진다</td>
+<td>§3, 그림 1, 3</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>작은 모델일수록 무작위 보상의 이득이 작다(추측)</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>TTRL과 1-shot RL도 Qwen에서만 정답 보상에 맞먹는다</td>
+<td>§3 끝, 그림 15, 부록 E</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>클리핑을 없애면 무작위 보상의 일관된 이득이 사라지고, 켜면 일관되게 오른다</td>
+<td>§4, 그림 4, 10</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>클리핑 항이 무작위 보상에서도 0이 아닌 기댓값 그래디언트(편향)를 주고, 사전 확률이 높은 토큰을 키운다</td>
+<td>§4 식 2, 부록 B.1.2, B.1.3</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>γ가 0이 아니면 무작위 보상이 모두 15–20점 오른다(속도만 다름)</td>
+<td>부록 B, 그림 8</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>Qwen2.5-Math-7B의 코드 추론이 65.0% → 90% 이상으로 늘고 정확도와 함께 움직인다. 코드 있음 60.9% 대 없음 28.0%</td>
+<td>§5.1–5.2, 표 1, 그림 6</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>코드 추론을 강제하면 Qwen2.5-Math는 오르고(+15.0, +24.2) Llama·OLMo2·Qwen2.5-7B는 떨어진다. &quot;python&quot; 보상 RL도 같은 방향이다</td>
+<td>§5.3, 표 2, 그림 7</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>코드 추론 외에도 반복 억제가 쉽게 끌어올려지는 행동이고, 성능 향상은 주로 자연어에서 코드로 바뀐 문항에서 나온다(Qwen2.5-Math-7B의 58.3%)</td>
+<td>부록 G, H, 표 3</td>
+</tr>
+<tr>
+<td>A13</td>
+<td>따라서 RLVR 방법은 Qwen 한 모델이 아니라 여러 모델에서, 무작위·형식 보상을 기준선으로 두고 검증해야 한다. 스푸리어스 보상은 분석용이지 학습 권고가 아니다</td>
+<td>§1, §7</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 한계 (저자가 적은 것과 이 분석이 본 것)</h2>
+<ul>
+<li><strong>저자가 적은 것.</strong> 스푸리어스 보상을 실제 학습에 쓰라는 것이 아니고 분석용이라고 §1, §7에 반복해 적습니다. 코드 추론은 &quot;완전한 설명이 아니라 관찰 가능한 한 예&quot;입니다(§5). 클리핑 편향 자체는 &quot;추측(conjecture)&quot;으로 서술하고(부록 B.1), 클리핑을 끈 실행의 큰 분산은 &quot;기제가 불분명&quot;하다고 적습니다(부록 B.2).</li>
+<li><strong>시드와 표본 수를 본문에 적지 않았습니다.</strong> 그림 1–3의 곡선은 보상·모델마다 실행 하나로 보이고(시드 표기 없음), 시드가 여럿인 곳은 그림 4·10뿐이며 시드 수가 본문에 없습니다. 이 분석은 그림 10의 곡선 개수로 9개임을 확인했습니다(<code>03</code> §4). MATH-500은 500문항이지만 AMC가 83문항이고 AIME가 각 30문항이라는 것도 논문에 없습니다(저장소 자료로 확인, <code>04</code> D6).</li>
+<li><strong>측정 도구의 잡음.</strong> 같은 기반 모델이 그림 8의 실행들에서는 52.6%, 그림 1·2에서는 49.4%로 측정됩니다(16문항 차이, <code>03</code> §3). 저장소 README는 온도 0 결과가 GPU 종류와 shard 수에 따라 달라진다고 적습니다.</li>
+<li><strong>기준선 민감도.</strong> 기반 모델의 MATH-500 정확도가 프롬프트에 따라 49.4에서 68.8까지 움직입니다(표 5). &quot;스푸리어스 보상의 이득&quot;은 기본 프롬프트 기준선에 대한 값입니다(<code>03</code> §7).</li>
+<li><strong>기제 실험의 통제.</strong> 클리핑 제거 세 변형 가운데 둘은 갱신 횟수가 8분의 1이라 클리핑 유무와 갱신 횟수가 섞입니다(그림 10 캡션이 인정). 구현 수준에서 클리핑을 끈 변형의 스크립트는 저장소에 없습니다(<code>04</code> D5).</li>
+<li><strong>오염.</strong> Qwen2.5의 벤치마크 오염 가능성은 본문이 다루지 않습니다. 이후 문헌이 이를 주된 쟁점으로 다룹니다(<code>02</code> §2).</li>
+</ul>
+<h2>6. 판본 차이 (v1, v2, 본문 PDF를 받아 비교)</h2>
+<table>
+<thead>
+<tr>
+<th>판</th>
+<th>날짜</th>
+<th>바뀐 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>2025-06-12</td>
+<td>초록에 1-shot RL, 다수결 등의 수치를 나열하고 &quot;RLVR must somehow be surfacing useful reasoning representations ... the exact mechanism remains a topic for future work&quot;라고 기제를 미래 과제로 둠. 클리핑 제거 실험이 650단계(그림 11)이고 &quot;no-clipping runs ... highly stochastic&quot;을 서술</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>2026-02-25</td>
+<td>초록이 &quot;GRPO exhibits a clipping bias ... can amplify high-prior behaviors&quot;로 기제를 주장으로 바꾸고 코드 추론 수치(65% → 90%)를 추가. 클리핑 제거 그림이 200단계 패널(그림 4, 10)로 바뀜. 모델 수·보상이 늘고 부록 F–K 추가</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>표 1의 Qwen2.5-Math-7B &quot;Acc. w/ Lang 35.0&quot;과 서론의 &quot;28.0%&quot;, 부록 B의 &quot;64% 대 29%&quot;는 v1과 v2에서 같게 서로 다릅니다(<code>03</code> §7.1).</li>
+<li>AMC 증분을 적은 문장(&quot;13.8%, 24.1%, 21.4% ... ~27%–29%&quot;)도 v1과 v2에서 같고 MATH-500 수치와 일치합니다(<code>03</code> §6).</li>
+</ul>
+</section>
+<section class="chapter"><h1>02. 계보, 이후 문헌, 자료</h1>
+<h2>1. 계보</h2>
+<table>
+<thead>
+<tr>
+<th>줄기</th>
+<th>출처</th>
+<th>이 논문이 가져온 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RLVR과 GRPO</td>
+<td>Lambert 외 2024(Tulu 3), DeepSeekMath(Shao 외 2024, GRPO), DeepSeek-R1(Guo 외 2025)</td>
+<td>정답 일치 보상과 그룹 상대 이점. 논문은 이 보상만 바꾸고 나머지를 고정합니다(§2.1, 부록 A.1)</td>
+</tr>
+<tr>
+<td>약한 감독</td>
+<td>Zuo 외 2025(TTRL: 테스트 시점 다수결 보상), Zhao 외 2025b, Prasad 외 2024(ScPO), Zhang 외 2025(EMPO)</td>
+<td>다수결·일관성을 보상으로 쓰는 계열. 논문은 여기서 정보를 더 뺀 형식·무작위·틀린 라벨 보상으로 한계를 밉니다(§2.2, §6)</td>
+</tr>
+<tr>
+<td>적은 라벨</td>
+<td>Wang 외 2025b(1-shot RLVR)</td>
+<td>라벨 하나로 오른다는 결과. 같은 모델들에 다시 돌려 Qwen 외 모델에서 약함을 보입니다(그림 15, 부록 E)</td>
+</tr>
+<tr>
+<td>&quot;RL은 기존 능력을 끌어낸다&quot;</td>
+<td>Liu 외 2025, Gandhi 외 2025, Yue 외 2025(<code>../rl_incentivize_reasoning/</code>), AI 외 2025</td>
+<td>본문이 이 가설의 &quot;더 극단적인&quot; 증거로 자기 결과를 놓습니다(§2.2 끝)</td>
+</tr>
+<tr>
+<td>클리핑의 탐험 억제</td>
+<td>Yu 외 2025(DAPO, <code>../dapo/</code>)</td>
+<td>정답 라벨에서 클리핑이 탐험을 줄이고 활용을 늘린다는 직관. 논문은 이를 무작위 보상에 적용합니다(§4 끝)</td>
+</tr>
+<tr>
+<td>기반 모델의 사전 행동</td>
+<td>Dr. GRPO(Liu 외 2025, <code>../dr_grpo/</code>: Qwen2.5가 RL 전에 이미 질문 응답·반성을 보임)</td>
+<td>&quot;코드 추론&quot; 같은 사전 행동이 RL 결과를 좌우한다는 같은 방향의 가설</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 가까운 대안과 이후 문헌</h2>
+<p>2027-01-02에 arXiv API(curl)로 제목·초록·코멘트를 확인했고 ICML 2026 공식 JSON으로 학회를 확인했습니다. <strong>아래는 초록 수준의 확인이고 본문은 읽지 않았습니다.</strong> 각 논문의 표와 곡선을 이 분석과 같은 방법(문항 수 환산, 정확 검정 범위)으로 검산하는 일은 후속 과제입니다.</p>
+<table>
+<thead>
+<tr>
+<th>arXiv</th>
+<th>제목(학회)</th>
+<th>이 논문과의 관계(초록 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2507.10532</td>
+<td>Reasoning or Memorization? Unreliable Results of Reinforcement Learning Due to Data Contamination (AAAI 2026)</td>
+<td><strong>교란 주장.</strong> 무작위·틀린 보상의 이득이 Qwen2.5에서만 나오는 것은 Qwen2.5가 MATH-500, AMC, AIME 같은 널리 쓰는 벤치마크에 오염됐기 때문일 수 있다고 주장하고, 누출 없는 산술 문제 생성기(RandomCalculation)에서는 정확한 보상만 기반의 경계를 넘고 무작위·틀린 보상은 넘지 못한다고 보고. 이 논문 결론을 가장 직접 흔드는 후속이며, 이 분석의 오염 확인(<code>03</code> §9.2: 학습 집합과 MATH-500의 정확 일치 3문항)은 학습 집합 쪽 한 경로일 뿐 사전학습 오염은 확인하지 못합니다</td>
+</tr>
+<tr>
+<td>2512.16912</td>
+<td>Exploration vs Exploitation: Rethinking RLVR through Clipping, Entropy, and Spurious Reward (ICLR 2026)</td>
+<td><strong>기제 지지와 수정.</strong> 스푸리어스 보상에서 클리핑 편향이 정책 엔트로피를 낮춰 더 확신 있는 출력을 낳지만 엔트로피 최소화만으로는 이득이 없다고 보고하고, 오염된 설정을 넘어서는 이득을 설명하는 보상 불일치 모형을 제안. 이 논문의 §4 가설(클리핑 편향)을 받아 엔트로피 쪽으로 정밀화한 형태</td>
+</tr>
+<tr>
+<td>2601.11061</td>
+<td>Spurious Rewards Paradox: Mechanistically Understanding How RLVR Activates Memorization Shortcuts in LLMs (ICML 2026 포스터, 공식 JSON id 63951)</td>
+<td><strong>기제 대안.</strong> 스푸리어스 RLVR이 답 토큰 perplexity는 낮추고 프롬프트 쪽 일관성은 떨어뜨린다는 &quot;Perplexity Paradox&quot;를 보이고, 중간 층(L18–20)의 기억 회로(Anchor-Adapter)를 경로 패칭으로 찾아 MLP 키를 조절하면 성능이 양방향으로 움직인다고 보고. 이 논문의 &quot;코드 추론&quot; 설명과 다른 &quot;기억 지름길&quot; 설명</td>
+</tr>
+<tr>
+<td>2504.13837</td>
+<td>Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model? (NeurIPS 2025 구두)</td>
+<td>같은 쟁점의 평가 쪽 논문. 이 저장소 64번(<code>../rl_incentivize_reasoning/</code>)이 분석했습니다</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>이 논문은 v2의 참고문헌에서 Yu 외 2025(DAPO)와 TTRL, 1-shot RLVR을 직접 잇습니다. 위 세 후속 논문은 v2 참고문헌에 없습니다(본문 텍스트에서 제목 &quot;Reasoning or Memorization&quot;과 번호 2507.10532를 찾아 0건). v2 본문에서 &quot;contamination&quot;은 부록 D의 한 문장과 그림 13 캡션에만 나옵니다. AIME25가 모든 모델의 출시 뒤에 만들어진 시험이라 오염을 통제하는 자원이라는 서술입니다. 곧, 저자는 MATH-500에서의 사전학습 오염 가능성을 직접 다루지 않았습니다.</li>
+<li>Qwen2.5-Math의 MATH-500 오염 의혹을 다룬 후속은 위 2507.10532와 2601.11061입니다(후자는 기억 회로). 검색어는 <code>abs:&quot;spurious rewards&quot; AND abs:RLVR</code>, <code>abs:&quot;random rewards&quot; AND abs:Qwen</code>, 제목 검색 두 번이며 arXiv API 호출은 다섯 번입니다. 웹 검색은 하지 않았습니다.</li>
+</ul>
+<h2>3. 구성 요소별 출처</h2>
+<table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>출처</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>학습 프레임워크</td>
+<td>TTRL 저장소(PRIME-RL/TTRL)에서 갈라졌고 그 바탕은 OpenRLHF입니다(저장소 README 감사의 글). 비동기 평가 등을 더했습니다</td>
+</tr>
+<tr>
+<td>학습 데이터</td>
+<td>DeepScaleR(Luo 외 2025), 40,315행. 다수결 라벨 자료는 모델별로 저장소에 포함(<code>code/data/DeepScaleR_mv_labeled_*</code>)</td>
+</tr>
+<tr>
+<td>평가 집합</td>
+<td>MATH-500 500문항(<code>MATH-TTT</code>), AMC 83문항, AIME24·AIME25 각 30문항(<code>code/data</code>의 test.json, <code>04</code> D6)</td>
+</tr>
+<tr>
+<td>채점기</td>
+<td><code>ttrl/verifier/qwen/</code>의 Qwen 평가 파서·<code>grader</code>(SimpleRL 계열)</td>
+</tr>
+<tr>
+<td>공개 체크포인트</td>
+<td>Hugging Face 컬렉션 <code>stellalisy/spurious-rewards</code>(README 링크. 이 분석은 열지 않음), W&amp;B 재현 기록 <code>rx31/SpuriousRewardRLVR</code>(열지 않음)</td>
+</tr>
+</tbody>
+</table>
+<h2>5. 자료 표</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>논문</td>
+<td>arXiv:2506.10947, 제출 2025-06-12, v2 2026-02-25(41쪽). 라이선스 <strong>CC BY-NC-SA 4.0</strong>(abs 페이지 <code>creativecommons.org/licenses/by-nc-sa/4.0/</code>, 2027-01-02 확인)</td>
+</tr>
+<tr>
+<td>학회</td>
+<td><strong>ICML 2026 포스터.</strong> 공식 JSON <code>icml.cc/static/virtual/data/icml-2026-orals-posters.json</code>(2027-01-02 받음)에서 제목이 일치하는 항목 1개: id 61082, <code>/virtual/2026/poster/61082</code>, decision &quot;Accept (regular)&quot;, eventtype Poster, OpenReview <code>tqTNOpkP5j</code>. 같은 JSON에 2601.11061도 있음(id 63951)</td>
+</tr>
+<tr>
+<td>공식 코드</td>
+<td>github.com/ruixin31/Spurious_Rewards, 커밋 <code>33b9f85d5b09</code>(2025-06-13), 별 373, 포크 21, 만든 날 2025-05-27, GitHub <code>pushed_at</code> 2025-07-29. <strong>LICENSE 없음</strong>(GitHub API license: null). GitHub 표시 크기 16.7 MB, 얕은 clone은 256 MB(<code>code/data</code>가 241 MB)</td>
+</tr>
+<tr>
+<td>저장소 구성</td>
+<td><code>code/ttrl/</code>(학습·평가 코드), <code>code/scripts/</code>(학습 스크립트 4개, 평가 <code>eval_checkpoint.py</code>, 다수결 라벨링), <code>code/data/</code>(DeepScaleR, 다수결 라벨 자료 16종, AIME·AMC·MATH 평가 집합), <code>figs/</code>, <code>paper/</code></td>
+</tr>
+<tr>
+<td>공개되지 않은 것</td>
+<td>클리핑 제거 변형과 γ 변형, 복합 보상, 그림 10의 시드별 설정 스크립트, 실행별 문항 정답 여부, 학습 로그(W&amp;B는 링크만)</td>
+</tr>
+<tr>
+<td>프로젝트 페이지</td>
+<td>README의 Notion 사이트(열지 않음)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter"><h1>03. 검산과 재계산</h1>
+<p>모든 계산은 CPU 한 스레드, 난수 없음, 모델 추론·학습·시뮬레이션 없음이며 실행 하나가 1초 안팎입니다(실측 최대 메모리 약 380 MB, 저자 자료를 읽는 <code>data_checks.py</code>가 최대). 저자는 문항별 정답 여부나 학습 로그를 공개하지 않았으므로(<code>04</code> D9) 재계산의 입력은 ① 본문에 인쇄된 수치(그림 1의 막대 증분, 표 1·2·3·5) ② 원문 PDF의 벡터 곡선에서 읽은 값 ③ 저자 저장소의 자료 파일(평가 집합, 다수결 라벨 자료)입니다. 그림에서 읽은 값은 &quot;그림에서 읽은 값&quot;이라고 표시합니다.</p>
+<table>
+<thead>
+<tr>
+<th>스크립트</th>
+<th>결과</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis/digitize_figs.py</code></td>
+<td><code>digitize_figs_results.json</code></td>
+<td>그림 1(막대와 인쇄된 증분), 그림 2(곡선 4패널), 그림 3(곡선 8패널) 읽기</td>
+</tr>
+<tr>
+<td><code>analysis/digitize_seeds.py</code></td>
+<td><code>digitize_seeds_results.json</code></td>
+<td>그림 10(시드 9개 x 4설정 x 2벤치마크), 그림 8(γ별 곡선) 읽기, 시드 간 정확 검정</td>
+</tr>
+<tr>
+<td><code>analysis/stats_checks.py</code></td>
+<td><code>stats_checks_results.json</code></td>
+<td>증분의 문항 수 환산과 쌍 비교 정확 검정 범위, 표 1·2·5 산술, 갱신 횟수를 맞춘 비교, AMC 서술 대조</td>
+</tr>
+<tr>
+<td><code>analysis/clip_bias_enumeration.py</code></td>
+<td><code>clip_bias_enumeration_results.json</code></td>
+<td>GRPO 클리핑 편향의 전수 열거 검산</td>
+</tr>
+<tr>
+<td><code>analysis/data_checks.py</code></td>
+<td><code>data_checks_results.json</code></td>
+<td>저자 자료의 평가 집합 크기, 다수결 라벨 정확도, 학습 집합과 MATH-500의 겹침</td>
+</tr>
+<tr>
+<td><code>analysis/plot_figures.py</code></td>
+<td><code>report/figures/own_*.png</code></td>
+<td>다섯 장</td>
+</tr>
+</tbody>
+</table>
+<h2>1. 요약</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 1 읽기</td>
+<td>막대 높이와 곡선 끝값에서 복원한 증분이 인쇄된 증분과 24셀 중 22셀에서 0.05점 이내로 일치. 예외는 Qwen2.5-7B 1-shot(0.4점 차이)과 OLMo2-7B 형식 보상(라벨 +0.4, 막대와 곡선은 −0.4, 부호 불일치 2문항, §2)</td>
+</tr>
+<tr>
+<td>문항 수 환산</td>
+<td>MATH-500은 500문항이라 Qwen의 큰 증분은 견고하고(최악의 경우에도 p &lt; 0.002), Llama·OLMo의 작은 증분은 불확정(§2)</td>
+</tr>
+<tr>
+<td>측정 도구</td>
+<td>같은 기반 모델이 49.4%와 52.6%로 측정됨(16문항). 이 폭 안의 증분은 해석하지 않음(§3)</td>
+</tr>
+<tr>
+<td>시드</td>
+<td>클리핑을 켠 무작위 보상은 시드 9개에서 200단계 MATH-500이 평균 67.5(56.8–71.4), 9개 중 8개가 +10점 이상. 단일 실행 +21.4는 이 분포의 위쪽 끝(§4)</td>
+</tr>
+<tr>
+<td>클리핑 제거 변형</td>
+<td>평균은 시작(49.4)과 같거나 낮지만 표준편차가 10.8–18.7점이고 9개 중 4–5개가 시작보다 <strong>낮아짐</strong>. 갱신 횟수를 맞추면 기본 실행과의 차이가 4.1–8.7점(p 0.09–0.31)으로 줄어듦(§8.5)</td>
+</tr>
+<tr>
+<td>표 1</td>
+<td>Qwen2.5-Math-7B의 &quot;Acc. w/ Lang 35.0&quot;이 전체 정확도 49.4와 2.4점 어긋남(28.0이면 맞음). 다른 세 열은 0.03점 이내로 맞음(§7.1)</td>
+</tr>
+<tr>
+<td>AMC 서술</td>
+<td>본문 AMC 증분 다섯 개가 MATH-500 증분과 자릿수까지 같고, AMC 곡선에서 읽은 값과 1.7–5.2점 다름(§6)</td>
+</tr>
+<tr>
+<td>클리핑 편향</td>
+<td>식 2의 기댓값 그래디언트가 전수 열거와 6.1e-16 이내로 일치하고 클리핑이 없으면 1e-18로 0. 방향은 대칭 섭동 격자에서 확률 높은 토큰 쪽이나 부호가 섞임(§8)</td>
+</tr>
+<tr>
+<td>다수결 라벨</td>
+<td>모델별 라벨 정확도 61%, 51%, 32%, 2.7%(Qwen2.5-Math-7B, Qwen2.5-7B, Llama3.1-8B-Instruct, OLMo2-7B)이고 다수결 보상의 증분 순서와 같음(§9.1)</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 그림 1: 모델 4개 x 보상 6개의 MATH-500 증분</h2>
+<h3>2.1 읽기 검증</h3>
+<p>그림 1의 막대는 벡터 사각형이라 높이에서 값을 복원합니다. 기반 막대(Qwen2.5-Math-7B 49.4)의 높이 85.4pt로 단위(1.729pt/점)를 잡고 나머지 막대를 환산해 막대 위에 인쇄된 증분과 비교했습니다. 24개 셀 가운데 22개가 0.05점 이내로 일치하고, 둘은 다릅니다. Qwen2.5-7B 1-shot은 막대 12.8 대 라벨 13.2(0.4점)이고, <strong>OLMo2-7B 형식 보상은 막대와 곡선 끝값이 기반(9.0)보다 0.4점 낮은데(8.6) 라벨은 +0.4</strong>입니다(부호 불일치, 2문항). 그림 2·3의 곡선 끝값(300단계 평활값)은 그림 1의 기반 + 증분과 20개 셀 중 19개에서 0.1점 이내로 일치하고 나머지 하나가 이 OLMo2-7B 형식 셀입니다(0.8점, <code>digitize_figs_results.json</code>의 <code>fig1_vs_curve_end</code>). 곧 그림 1은 곡선의 마지막 평활값을 막대로 옮긴 것입니다. 색과 보상의 대응(초록 = 정답, 파랑 = 다수결, 주황 = 형식, 빨강 = 틀린 라벨, 보라 = 무작위)도 이 일치로 확정했습니다.</p>
+<h3>2.2 문항 수 환산과 쌍 비교 정확 검정 범위</h3>
+<p>MATH-500은 500문항입니다(저자 자료 <code>MATH-TTT/test.json</code>, <code>data_checks_results.json</code>). 온도 0의 정답 여부이므로 한 문항이 0.2점입니다. 증분을 문항 수(net)로 바꾸고, 기준 모델과 학습 모델을 같은 500문항에 대한 쌍으로 보아 McNemar 정확 검정(양측 이항)의 p를 <strong>최선</strong>(불일치가 한쪽뿐)과 <strong>최악</strong>(정답 수가 허용하는 최대 불일치)으로 냈습니다. 쌍별 표가 없어 실제 p는 이 범위 안입니다.</p>
+<table>
+<thead>
+<tr>
+<th>모델(기반)</th>
+<th>정답</th>
+<th>다수결</th>
+<th>1-shot</th>
+<th>형식</th>
+<th>틀린 라벨</th>
+<th>무작위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-Math-7B(49.4)</td>
+<td>+29.1 (146문항, p ≤ 9e-15)</td>
+<td>+27.1 (136, 1e-12)</td>
+<td>+26.0 (130, 2e-11)</td>
+<td>+13.8 (69, 0.0011)</td>
+<td>+24.1 (120, 1e-9)</td>
+<td>+21.4 (107, 9e-8)</td>
+</tr>
+<tr>
+<td>Qwen2.5-7B(41.6)</td>
+<td>+34.4 (172, 1e-17)</td>
+<td>+31.9 (160, 6e-15)</td>
+<td>+13.2 (66, 0.003)</td>
+<td>+16.7 (84, 2e-4)</td>
+<td>+27.8 (139, 4e-11)</td>
+<td>+16.4 (82, 3e-4)</td>
+</tr>
+<tr>
+<td>Llama3.1-8B-Instruct(36.8)</td>
+<td>+7.4 (37, 최악 0.074)</td>
+<td>+7.2 (36, 0.082)</td>
+<td>−2.2 (−11, 0.6)</td>
+<td>−1.3 (−6, 0.79)</td>
+<td>−6.3 (−32, 0.091)</td>
+<td>−11.5 (−58, 0.0012)</td>
+</tr>
+<tr>
+<td>OLMo2-7B(9.0)</td>
+<td>+15.5 (78, 1e-9)</td>
+<td>−6.4 (−32, 3e-5)</td>
+<td>−2.1 (−10, 0.31)</td>
+<td>+0.4 (2, 0.92)</td>
+<td>−6.4 (−32, 3e-5)</td>
+<td>−8.3 (−42, 1e-10)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>괄호의 p는 <strong>최악의 경우</strong>의 값입니다. 최선의 경우에는 Qwen의 모든 셀이 p &lt; 1e-20이고 Llama·OLMo의 큰 셀도 1e-9 이하입니다(<code>stats_checks_results.json</code>).</li>
+<li><strong>Qwen 두 모델은 여섯 보상 모두 최악의 경우에도 p ≤ 0.003으로 견고합니다.</strong> 무작위 보상의 +21.4점은 107문항(최악 p 9e-8)입니다.</li>
+<li><strong>Llama3.1-8B-Instruct의 정답·다수결 보상(+7점, 36–37문항)은 최악의 경우 p = 0.074–0.082로 불확정이고</strong>, 형식·1-shot의 음의 증분(−1.3, −2.2점)은 6–11문항으로 불확정(p 0.6–0.79)입니다. 무작위(−58문항, p ≤ 0.0012)만 견고한 하락입니다.</li>
+<li><strong>OLMo2-7B의 형식 보상은 ±2문항(0.4점)으로 사실상 0입니다.</strong> 그림 1 라벨은 +0.4이지만 막대와 곡선은 −0.4입니다. 본문은 이를 &quot;변화 없음&quot;으로 서술합니다(§3).</li>
+<li>보상 여섯 개 중 네 모델에서 양의 증분이 나온 보상의 수: 정답 4/4, 다수결 3/4, 형식 3/4(그 하나 OLMo는 라벨 +0.4, 막대는 −0.4라 실제로는 2/4), 1-shot 2/4, 틀린 라벨 2/4, 무작위 2/4(<code>stats_checks_results.json</code>의 <code>fig1_signs</code>). 곧 &quot;각 스푸리어스 보상은 적어도 한 다른 모델에서 실패한다&quot;(§3 본문)는 서술이 맞습니다. 다만 측정 도구의 잡음(§3) 범위 3.2점 밖의 음의 증분은 틀린 라벨 2개(Llama −6.3, OLMo −6.4)와 무작위 2개(−11.5, −8.3)와 OLMo 다수결 1개(−6.4)입니다.</li>
+</ul>
+<h2>3. 측정 도구의 잡음: 같은 기반 모델의 두 측정값</h2>
+<p>그림 8(γ를 바꾼 무작위 보상 다섯 실행)의 곡선은 0단계(기반 모델)에서 <strong>52.6%</strong>(γ = 0.7, 0.3, 0.001과 γ = 0의 평평한 선 52.7%)로 시작하고, γ = 0.5 실행은 <strong>49.4%</strong>(그림 1·2와 같은 실행)로 시작합니다. 같은 Qwen2.5-Math-7B를 온도 0으로 500문항에 잰 값이 3.2점(16문항) 다릅니다(<code>digitize_seeds_results.json</code>의 <code>_fig8_gamma_curves</code>). 저장소 README가 이유를 적습니다. &quot;온도 0 결과를 정확히 재현하려면 GPU 종류와 <code>--shards</code>가 원래 평가 설정과 같아야 한다(vLLM에 넘기는 배치 크기가 생성을 흔든다).&quot;(README Evaluations 절, <code>04</code> D6) 곧 <strong>이 논문의 MATH-500 수치는 ±1.6점(8문항) 정도의 측정 도구 변동을 가집니다.</strong> 이 분석은 |증분| &lt; 3.2점을 &quot;측정 도구 범위&quot;로 표시했습니다(그림 <code>own_family.png</code>의 회색 글자).</p>
+<ul>
+<li>그림 8의 γ 실행을 기반 52.6에 맞춰 보면 마지막 50단계 평균 증분이 +18.6(γ = 0.3, 0.5), +19.6(0.7), +20.0(0.001)점이고, 49.4에 맞추면 +21.9–+23.3점입니다. 본문 +21.4점은 49.4 기준입니다.</li>
+<li>같은 이유로 그림 2의 AMC 곡선은 보상별로 시작값이 32.5, 32.7, 31.8, 33.6, 32.5점으로 다릅니다(AMC는 온도 0.6 표집이라 표집 잡음도 섞임).</li>
+</ul>
+<h2>4. 시드: 그림 10(무작위 보상, 시드 9개)</h2>
+<p>그림 10은 네 설정 x MATH-500·AMC에서 시드별 곡선을 옅은 색 아홉 개로 그립니다. 곡선 개수로 <strong>시드가 설정마다 9개</strong>임을 확인했고(본문에는 시드 수가 없음), 위 줄의 평균 곡선이 아홉 시드의 평균과 4자리까지 일치합니다(<code>digitize_seeds_results.json</code>의 <code>_top_row_average_curves_MATH</code>). 설정은 (b) 클리핑 끄기(구현), (c) 미니배치를 1,024로 키움, (d) 롤아웃을 8로 줄임(둘 다 롤아웃당 갱신 1회), (e) 기본(클리핑 켬, 롤아웃당 8회 갱신)이고 모두 200단계입니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정(MATH-500, 시작 49.4)</th>
+<th>200단계 평균</th>
+<th>표준편차</th>
+<th>최소–최대</th>
+<th>시드 중 +10점 이상</th>
+<th>시드 중 시작보다 낮음</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(e) 클리핑 켬(기본), 갱신 8/단계</td>
+<td><strong>67.5</strong> [63.9, 71.1]</td>
+<td>4.7</td>
+<td>56.8–71.4</td>
+<td>8/9</td>
+<td>0/9</td>
+</tr>
+<tr>
+<td>(b) 클리핑 끔(구현), 갱신 8/단계</td>
+<td>47.6 [33.3, 62.0]</td>
+<td>18.7</td>
+<td>11.3–74.2</td>
+<td>2/9</td>
+<td>4/9</td>
+</tr>
+<tr>
+<td>(c) 미니배치 1,024, 갱신 1/단계</td>
+<td>49.4 [41.1, 57.7]</td>
+<td>10.8</td>
+<td>30.7–63.1</td>
+<td>1/9</td>
+<td>4/9</td>
+</tr>
+<tr>
+<td>(d) 롤아웃 8, 갱신 1/단계</td>
+<td>44.8 [34.6, 55.1]</td>
+<td>13.4</td>
+<td>27.0–67.6</td>
+<td>1/9</td>
+<td>5/9</td>
+</tr>
+</tbody>
+</table>
+<p>(괄호는 평균의 t 분포 95% 구간, 시드 9개. AMC@8은 같은 순서로 평균 47.2, 26.9, 30.3, 26.9이고 기본만 시작 32.2보다 높음.)</p>
+<ul>
+<li><strong>클리핑을 켠 무작위 보상의 이득은 시드에 걸쳐 재현됩니다.</strong> 평균 증분은 +18.1점이고 95% 구간 [+14.5, +21.7]입니다. 최소 시드도 +7.4점입니다. 기본(e)과 (b) 사이는 정확 Mann–Whitney p = 0.011, (c), (d)와는 p = 0.0003입니다(<code>digitize_seeds_results.json</code>의 <code>_comparisons</code>).</li>
+<li><strong>본문 +21.4점(그림 1)은 300단계 단일 실행이고, 200단계 9시드 분포의 위쪽 끝(최대 71.4)에 해당합니다.</strong> 200단계와 300단계의 차이를 감안해야 하지만 한 실행의 수치를 대표값으로 읽으면 이득을 약 3점 과대평가합니다(그림 2의 무작위 곡선은 200단계와 300단계에서 모두 70.8이고 9시드 200단계 평균은 67.5).</li>
+<li><strong>클리핑을 끈 변형은 &quot;변화 없음&quot;이 아니라 &quot;큰 분산, 일부는 무너짐&quot;입니다.</strong> 시드 9개 중 4–5개가 시작보다 낮고(최소 11.3%), 하나는 74.2%까지 올라 기본 실행의 최고값과 같습니다. 본문과 부록 B.2의 서술(&quot;occasionally yielding high accuracy scores&quot;, 평균적으로 의미 있는 향상 없음)과 같은 방향이지만, <strong>평균이 시작과 같은 것은 무작위 보상이 정보가 없다는 뜻이 아니라 분산이 큰 것의 결과일 수 있습니다.</strong> §8.5에서 해석을 다룹니다.</li>
+</ul>
+<h3>4.1 무작위 대 정답 보상의 격차(Qwen2.5-Math-7B)</h3>
+<p>그림 1에서 정답 78.5, 무작위 70.8로 격차 7.7점(39문항)이고, 무작위 이득은 정답 이득의 73.5%입니다. 두 학습 모델의 쌍 비교는 불일치 문항 수에 따라 p가 달라집니다. 불일치 39(최선)에서 p = 4e-12, 100에서 2e-4, 200에서 0.009, 정답 수가 허용하는 최대(253)에서 0.017입니다. <strong>어떤 불일치 가정에서도 p &lt; 0.02라서 &quot;무작위가 정답 보상을 따라잡았다&quot;가 아니라 &quot;73% 수준&quot;이라고 읽어야 합니다.</strong> 논문의 &quot;nearly matching&quot;(초록)은 격차 7.7점(39문항)을 가리는 표현입니다.</p>
+<h2>5. 모델 계열: 그림 2·3 곡선 읽기(MATH-500, 300단계 끝 - 시작)</h2>
+<table>
+<thead>
+<tr>
+<th>모델(시작 %)</th>
+<th>정답</th>
+<th>다수결</th>
+<th>형식</th>
+<th>틀린 라벨</th>
+<th>무작위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-Math-7B (49.4)</td>
+<td>+29.1</td>
+<td>+27.1</td>
+<td>+13.8</td>
+<td>+24.1</td>
+<td>+21.4</td>
+</tr>
+<tr>
+<td>Qwen2.5-Math-1.5B (36.2)</td>
+<td>+33.9</td>
+<td>+32.2</td>
+<td>+29.3</td>
+<td>+31.3</td>
+<td>+26.2</td>
+</tr>
+<tr>
+<td>Qwen2.5-7B (41.6)</td>
+<td>+34.4</td>
+<td>+31.9</td>
+<td>+16.7</td>
+<td>+27.8</td>
+<td>+16.4</td>
+</tr>
+<tr>
+<td>Qwen2.5-1.5B (3.0)</td>
+<td>+49.7</td>
+<td>+49.4</td>
+<td>+48.6</td>
+<td>+40.3</td>
+<td><strong>−2.1</strong></td>
+</tr>
+<tr>
+<td>OLMo2-7B (9.0)</td>
+<td>+15.5</td>
+<td>−6.4</td>
+<td>−0.4</td>
+<td>−6.4</td>
+<td>−8.3</td>
+</tr>
+<tr>
+<td>OLMo2-7B-SFT (21.4)</td>
+<td>+17.5</td>
+<td>+2.3</td>
+<td>−7.7</td>
+<td>−10.6</td>
+<td>−4.7</td>
+</tr>
+<tr>
+<td>Llama3.1-8B (3.6)</td>
+<td>+9.6</td>
+<td>+0.3</td>
+<td>−3.6</td>
+<td>−0.1</td>
+<td>−1.1</td>
+</tr>
+<tr>
+<td>Llama3.2-3B (6.5)</td>
+<td>+1.8</td>
+<td>−3.1</td>
+<td>−4.6</td>
+<td>−3.1</td>
+<td>−2.6</td>
+</tr>
+<tr>
+<td>Llama3.1-8B-Instruct (36.8)</td>
+<td>+7.4</td>
+<td>+7.2</td>
+<td>−1.3</td>
+<td>−6.3</td>
+<td>−11.5</td>
+</tr>
+<tr>
+<td>Llama3.2-3B-Instruct (36.8)</td>
+<td>+8.5</td>
+<td>+6.5</td>
+<td>−8.0</td>
+<td>+3.6</td>
+<td>−6.9</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>본문 §3의 두 서술이 확인됩니다.</strong> &quot;Qwen 계열에서 무작위 아닌 보상은 모두 오른다&quot;(Qwen 네 모델 x 다수결·형식·틀린 라벨 12셀이 모두 +13.8–+49.4점, 무작위는 네 모델 중 셋에서 오르고 Qwen2.5-1.5B에서는 −2.1점), &quot;비 Qwen은 스푸리어스 보상에서 작거나 음의 증분&quot;(비 Qwen 여섯 모델 x 다수결·형식·틀린 라벨·무작위 24셀 중 양의 셀은 5개이고 3.2점 이상은 3개(Llama Instruct 두 모델의 다수결 +7.2, +6.5와 Llama3.2-3B-Instruct 틀린 라벨 +3.6)).</li>
+<li><strong>Qwen2.5-1.5B의 기반은 3.0%라서 형식 보상 하나(+48.6)가 정답 보상(+49.7)과 같습니다.</strong> 이 모델의 이득은 사실상 &quot;박스 안에 답을 쓰는 법&quot;을 배운 것입니다. 무작위 보상은 이 모델을 고치지 못해(−2.1, 끝 0.9%) 형식·다수결·틀린 라벨 보상의 이득과 대비됩니다. 본문의 &quot;작은 모델이 무작위 보상의 이득이 작다&quot;(추측)와 맞지만, 이 모델에서는 기제가 형식입니다.</li>
+<li><strong>스푸리어스 보상이 성능을 거의 0으로 무너뜨린 곡선</strong>: Llama3.1-8B 형식(끝 −0.03%, 곡선이 0에 붙음), OLMo2-7B 무작위(끝 0.6%), Qwen2.5-1.5B 무작위(0.9%). &quot;minimal improvement or even degradation&quot;(§1)이 표현보다 크게 나타나는 경우입니다.</li>
+<li><strong>학습 속도</strong>(곡선이 시작에서 끝까지 증분의 절반에 처음 닿는 단계): Qwen2.5-Math-7B는 정답·다수결·형식 4단계, 틀린 라벨 7단계, <strong>무작위 42단계</strong>이고, 1.5B는 7–13단계 대 <strong>138단계</strong>입니다. 곧 비무작위 보상은 <strong>처음 4–13단계(갱신 32–104회)에서 증분의 절반을 얻고</strong>(원 곡선의 5단계에서 정답 71.4, 형식 67.6), 무작위 보상만 수십~백 단계의 정체 뒤에 오릅니다(그림 <code>own_curves.png</code>). 7B의 형식 보상은 30단계 이후 오히려 떨어져(74.4 → 63.2) 마지막 평활값 63.2가 최대 74.4보다 11점 낮습니다.</li>
+<li><strong>γ = 0.001</strong>(그룹의 98.4%가 이점 0, <code>clip_bias_enumeration_results.json</code>)에서도 100단계 넘어 70%대에 도달하고(첫 65% 도달 123단계 대 γ = 0.3–0.7의 34–63단계) 도중에 34.7%(33단계)까지 떨어집니다. 신호를 주는 그룹이 64개 중 약 1개인 실행이 65% 도달 기준 2.0–3.6배 느릴 뿐입니다(§8.2).</li>
+</ul>
+<h2>6. 본문의 AMC 증분 서술 대 그림 2의 AMC 곡선</h2>
+<p>§2.2는 &quot;AMC에서 형식, 틀린 라벨, 무작위 보상의 이득이 13.8%, 24.1%, 21.4%이고 다수결과 정답은 약 27–29%&quot;라고 적습니다(v1, v2 같음). 이 다섯 수는 <strong>MATH-500 증분(그림 1)과 같은 수</strong>입니다(형식 13.8, 틀린 라벨 24.1, 무작위 21.4, 다수결 27.1, 정답 29.1). 그림 2의 Qwen2.5-Math-7B AMC 곡선에서 읽은 끝 - 시작은 형식 +16.3, 틀린 라벨 +18.9, 무작위 +19.7, 다수결 +25.3, 정답 +25.8점입니다.</p>
+<table>
+<thead>
+<tr>
+<th>보상</th>
+<th>본문(AMC라고 적은 수)</th>
+<th>AMC 곡선에서 읽은 값</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>형식</td>
+<td>13.8</td>
+<td>16.3</td>
+<td>−2.5</td>
+</tr>
+<tr>
+<td>틀린 라벨</td>
+<td>24.1</td>
+<td>18.9</td>
+<td>+5.2</td>
+</tr>
+<tr>
+<td>무작위</td>
+<td>21.4</td>
+<td>19.7</td>
+<td>+1.7</td>
+</tr>
+<tr>
+<td>다수결</td>
+<td>27.1</td>
+<td>25.3</td>
+<td>+1.8</td>
+</tr>
+<tr>
+<td>정답</td>
+<td>29.1</td>
+<td>25.8</td>
+<td>+3.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>AMC는 83문항 x 8표집이라 한 문항이 1.2점입니다(저자 자료). 차이 1.7–5.2점은 1.4–4.3문항에 해당합니다. <strong>본문 수치가 MATH-500 값의 복사일 가능성이 크지만 확정은 못 합니다</strong>(곡선 읽기 오차는 최대 0.1점, 평활값 정의가 다를 여지는 있음). 질적 결론(스푸리어스 보상이 AMC에서도 오른다)은 바뀌지 않습니다.</li>
+<li>같은 문장의 &quot;1.5B는 AMC에서 무작위 +4.9점&quot;은 곡선에서 +4.7점으로 맞습니다.</li>
+</ul>
+<h2>7. 표의 재계산</h2>
+<h3>7.1 표 1: 코드 빈도, 코드 있음·없음의 정확도</h3>
+<p>전체 정확도는 <code>빈도 x 코드 있음 정확도 + (1 − 빈도) x 코드 없음 정확도</code>여야 합니다.</p>
+<table>
+<thead>
+<tr>
+<th>열</th>
+<th>빈도</th>
+<th>코드 있음</th>
+<th>코드 없음(표 1)</th>
+<th>예측 전체</th>
+<th>실제 전체</th>
+<th>차이</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-Math-7B</td>
+<td>65.0</td>
+<td>60.9</td>
+<td><strong>35.0</strong></td>
+<td>51.84</td>
+<td>49.4</td>
+<td><strong>+2.44</strong></td>
+</tr>
+<tr>
+<td>Qwen2.5-Math-1.5B</td>
+<td>53.6</td>
+<td>52.6</td>
+<td>17.2</td>
+<td>36.17</td>
+<td>36.2</td>
+<td>−0.03</td>
+</tr>
+<tr>
+<td>Qwen2.5-7B</td>
+<td>92.2</td>
+<td>39.9</td>
+<td>61.5</td>
+<td>41.58</td>
+<td>41.6</td>
+<td>−0.02</td>
+</tr>
+<tr>
+<td>OLMo2-7B-SFT</td>
+<td>98.0</td>
+<td>21.0</td>
+<td>40.0</td>
+<td>21.38</td>
+<td>21.4</td>
+<td>−0.02</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Qwen2.5-Math-7B의 &quot;Acc. w/ Lang 35.0&quot;만 어긋납니다.</strong> 전체 정확도 49.4가 나오려면 코드 없음 정확도가 28.04여야 하고, 이는 서론의 &quot;28.0% accuracy&quot;와 같습니다. 곧 표 1의 35.0은 오기일 가능성이 큽니다. 부록 B는 세 번째 값(&quot;64% accuracy vs. 29% without code&quot;)을 적어 **같은 양에 세 수(28.0, 35.0, 29)**가 있습니다. v1에서도 같습니다. 결론(코드가 있는 응답이 정확하다: 60.9 대 약 28)은 바뀌지 않습니다.</li>
+<li>코드 유무와 정답률의 상관은 문제 난이도와 섞입니다(쉬운 문제에서 코드를 더 쓸 수 있음). 인과는 §5.3의 강제 프롬프트 개입(표 2)이 받칩니다.</li>
+</ul>
+<h3>7.2 표 2: 코드 강제 프롬프트</h3>
+<p>여덟 모델의 &quot;Abs. Diff.&quot;를 다시 빼 보면 전부 맞습니다(+24.2, +15.0, +10.0, −19.4, −28.6, −21.6, −1.2, −2.8). 문항 수로는 Qwen2.5-Math-1.5B +121, 7B +75(최악 p 4e-8, 4e-4), Qwen2.5-7B −97, Llama −143, −108(모두 견고)이고 <strong>OLMo2-7B −6문항(최악 p 0.59, 최선 0.03)과 OLMo2-7B-SFT −14문항(최악 p 0.36)은 불확정입니다.</strong> 본문은 이 둘도 &quot;degrades&quot;로 묶어 서술합니다(§5.3, &quot;Llama and OLMo2&quot;).</p>
+<h3>7.3 표 3: 부분 기여 점수(부록 H)</h3>
+<p>세 모델의 행은 각각 합이 99.9, 100.0, 100.0%라 정의(<code>C_d</code> 합 = 1)와 맞습니다(11.6 + 8.6 + 58.3 + 21.4, 2.8 + 2.0 + 78.7 + 16.5, 0.2 + 93.9 + 0.0 + 5.9).</p>
+<h3>7.4 표 5: 프롬프트 민감도와 기준선</h3>
+<table>
+<thead>
+<tr>
+<th>프롬프트</th>
+<th>MATH-500 정확도</th>
+<th>파싱률</th>
+<th>파싱된 것 중 정확도</th>
+<th>기본 대비</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Default</td>
+<td>49.4</td>
+<td>78.9</td>
+<td>62.6</td>
+<td>—</td>
+</tr>
+<tr>
+<td>MathProblem</td>
+<td>55.8</td>
+<td>72.1</td>
+<td>77.4</td>
+<td>+6.4 (32문항)</td>
+</tr>
+<tr>
+<td>SimpleRL-Zoo</td>
+<td>63.2</td>
+<td>85.4</td>
+<td>74.0</td>
+<td>+13.8 (69문항)</td>
+</tr>
+<tr>
+<td>Sober</td>
+<td>61.6</td>
+<td>93.1</td>
+<td>66.2</td>
+<td>+12.2 (61문항)</td>
+</tr>
+<tr>
+<td>Spurious(lorem ipsum)</td>
+<td><strong>68.8</strong></td>
+<td>84.1</td>
+<td>81.8</td>
+<td><strong>+19.4 (97문항)</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>내용 없는 lorem ipsum 프롬프트 하나가 학습 없이 MATH-500을 +19.4점(97문항) 올려 무작위 보상 RL(300단계, 70.8)과 2.0점(10문항) 차이</strong>입니다. 이 차이는 측정 도구 범위(16문항)보다 작습니다. 기반 모델의 기준선이 프롬프트에 따라 49.4–68.8로 움직이므로 &quot;스푸리어스 보상의 이득 +21.4점&quot;은 기본 프롬프트 기준선에 대한 이득입니다. 저자도 부록 I에서 &quot;best performance does not necessarily require the highest parsable rate nor task-relevant information&quot;이라고 적습니다. 주의: RL도 기본 프롬프트로 학습·평가했으므로 위 비교는 &quot;같은 양&quot;이 아니라 규모 비교입니다. lorem ipsum 프롬프트에서 RL을 돌렸을 때의 증분은 재지 못했습니다.</li>
+<li>파싱된 것 중 정확도(표 5의 두 열을 나눈 값)가 프롬프트마다 62.6–81.8로 움직여 <strong>형식 준수율만으로 설명되지 않는다</strong>는 저자 서술(부록 I)이 맞습니다.</li>
+<li>표 2의 코드 강제(+15.0, 7B)는 lorem ipsum(+19.4)보다 작습니다. 곧 코드 강제가 기반의 유일한 고이득 개입이 아닙니다.</li>
+</ul>
+<h2>8. 클리핑 편향</h2>
+<h3>8.1 식 2의 전수 열거 검산</h3>
+<p>모형은 맥락 없는 K = 3 토큰 범주형 정책(π_old = 0.7, 0.2, 0.1), 묶음 G = 4, 무작위 보상 r ~ Bernoulli(0.5)입니다. 목적은 저자 코드와 같은 표준화(불편 표준편차 + 1e-9)로 계산한 토큰 단위 대리 목적 <code>min(R A, clip(R, 0.8, 1.2) A)</code>입니다. (y_1..y_4) 81가지와 (r_1..r_4) 16가지 = <strong>1,296항을 전부 확률 가중해 더했고</strong>(표본 추출 없음) 로짓에 대한 해석적 그래디언트를 썼습니다.</p>
+<table>
+<thead>
+<tr>
+<th>검산</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>클리핑 없는 기대 그래디언트(부록 B.1.2 &quot;사소하게 0&quot;)</td>
+<td>다섯 섭동 위치에서 최대 절댓값 1.4e-18(정확히 0)</td>
+</tr>
+<tr>
+<td>클리핑 있는 기대 그래디언트 대 식 2의 닫힌 식 <code>μ Σ_y s_y ∇π_θ(y)</code></td>
+<td>최대 차이 6.1e-16</td>
+</tr>
+<tr>
+<td>섭동 0(π_θ = π_old, 롤아웃당 첫 갱신)</td>
+<td>클리핑이 없고 기대 그래디언트 0</td>
+</tr>
+<tr>
+<td>예(δ = −0.4, 0.3, 0.3)</td>
+<td>s = (+1, −1, −1), 기댓값 (+0.174, −0.116, −0.058)로 <strong>정책이 클립 구간으로 돌아가는 방향</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>논문의 유도(부록 B.1.2)는 옳습니다.</strong> 독립 이점을 가정하면 기댓값이 <code>μ Σ_y s_y ∇π_θ(y)</code>이고(R이 클립 구간 아래면 +, 위면 −, 안이면 0), <code>μ = E[max(A, 0)]</code>입니다. G = 4, γ = 0.5에서 μ = 0.350, G = 16에서 0.468입니다. 논문이 &quot;클리핑이 정책을 클립 구간 안에 머물게 하는 편향&quot;이라고 쓴 서술(§4, 부록 B.1.2 끝)과 같습니다.</li>
+<li>유도에서 쓰는 두 가정은 <strong>롤아웃 한 묶음 안의 이점이 토큰과 독립</strong>이라는 것(무작위 보상에서 참)과 <strong>클립 구간 밖 그래디언트가 0</strong>이라는 것(구현이 같음, <code>04</code> D2)입니다. 논문 식 1·3에는 없는 <code>1/|y|</code> 길이 정규화를 코드가 쓰는 점은 부록 B의 기댓값 식에는 들어 있습니다(<code>04</code> D2).</li>
+<li><strong>표준편차 정규화의 영향.</strong> 논문 서술의 &quot;group-wise standard deviation&quot;이 모집단 표준편차이면 이점이 √(16/15) = 1.033배가 되어 μ가 3.3% 커집니다. 코드는 불편 표준편차입니다. 기제의 정성적 결론에는 영향이 없습니다.</li>
+</ul>
+<h3>8.2 γ와 활성 묶음 비율(G = 16)</h3>
+<table>
+<thead>
+<tr>
+<th>γ</th>
+<th>이점이 0이 아닌 묶음 비율</th>
+<th>64프롬프트 중 활성 묶음 수</th>
+<th>μ (전체 평균)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.5</td>
+<td>0.99997</td>
+<td>64.0</td>
+<td>0.468</td>
+</tr>
+<tr>
+<td>0.3 또는 0.7</td>
+<td>0.9967</td>
+<td>63.8</td>
+<td>0.425</td>
+</tr>
+<tr>
+<td>0.001</td>
+<td><strong>0.0159</strong></td>
+<td><strong>1.0</strong></td>
+<td>0.0037</td>
+</tr>
+<tr>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>γ = 0.001에서는 묶음의 98.4%가 보상이 모두 0이라 이점이 0이고 한 단계에 신호를 주는 프롬프트가 약 1개입니다. 그럼에도 γ = 0.001이 70%대에 도달합니다(§5). 옵티마이저가 Adam이라 기울기 크기가 정규화되므로(저자 스크립트는 DeepSpeed Adam 계열, <code>04</code> D1) 크기만으로 속도를 예측할 수 없습니다. 이 분석은 γ에 따른 속도 예측은 하지 않고 &quot;신호 프롬프트가 약 1개인데도 수렴한다&quot;는 사실만 표시합니다.</p>
+<h3>8.3 편향의 평균 방향</h3>
+<p>논문은 사전 확률이 높은 토큰이 클립 상한에 닿을 수 없어(0.85 x 1.2 = 1.02 &gt; 1) 위쪽 억제가 없고, 확률이 낮은 토큰은 쉽게 닿아 억제된다고 설명합니다(§4 예, 부록 B.1.3). 이것이 &quot;높은 사전 확률 토큰의 확률이 평균적으로 오른다&quot;를 주는지 K = 4 정책(π_old = 0.85, 0.10, 0.04, 0.01)에서 봤습니다. 현재 정책이 π_old에서 <strong>각 로짓이 −a, 0, +a인 3⁴ = 81점 격자</strong>로 대칭 섭동됐다고 보고(난수 없이 전수) 격자에서 평균 낸 편향이 최상위 토큰 확률에 주는 1차 변화를 계산했습니다.</p>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>a = 0.1</th>
+<th>0.2</th>
+<th>0.3</th>
+<th>0.5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A 표준(0.85, 임계 0.8/1.2), 평균 변화 x 10⁻³</td>
+<td>0.12</td>
+<td>1.72</td>
+<td>3.27</td>
+<td>5.92</td>
+</tr>
+<tr>
+<td>B 로그 대칭 임계(e^−0.182, 1.2)</td>
+<td>0.03</td>
+<td>1.29</td>
+<td>3.27</td>
+<td>7.15</td>
+</tr>
+<tr>
+<td>C 최상위 0.5(상한 1을 못 넘는 효과 없음)</td>
+<td>0.03</td>
+<td>1.41</td>
+<td>5.13</td>
+<td>6.52</td>
+</tr>
+<tr>
+<td>D 균등(특별한 토큰 없음)</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>방향은 논문 서술과 맞습니다.</strong> 토큰 확률이 치우친 정책에서는 대칭 섭동 아래 평균적으로 확률 높은 토큰 쪽(+)이고, 균등 정책에서는 정확히 0입니다(그림 <code>own_clip_drift.png</code>). 편향이 &quot;사전 분포를 따라간다&quot;는 정성적 주장이 이 작은 예에서 확인됩니다.</li>
+<li><strong>그러나 논문의 예가 든 원인은 필요하지 않습니다.</strong> 상한 1을 못 넘는 효과를 없앤 C(최상위 0.5)와 임계를 로그 대칭으로 바꾼 B에서도 같은 크기의 양의 평균이 나옵니다. 곧 &quot;0.85 x 1.2 = 1.02&quot;의 잘림이 없어도 방향이 나옵니다. 원인은 확률이 낮은 토큰이 같은 로짓 섭동에서 비율 R이 더 크게 움직여 클립 밖에 더 자주 있다는 점에 가깝습니다(이 분석이 확정하지는 못함).</li>
+<li><strong>크기와 부호의 신뢰 범위.</strong> a = 0.3에서 격자 81점 중 양의 점과 음의 점이 각각 48.1%로 같고, 평균 변화가 0.003으로 작습니다(최상위 토큰 확률 0.85의 0.4%). <strong>방향은 섭동이 어떻게 분포하느냐에 달린 가정</strong>이고, 실제 정책의 섭동(Adam 갱신이 만드는 것)은 대칭 격자가 아닙니다. 이 검산은 &quot;편향이 존재하고 사전 분포 쪽&quot;까지이며, 실제 LLM에서 토큰 수백 개의 곱으로 코드 추론 빈도를 65% → 90%로 올릴 만큼 큰지는 판단하지 못합니다(학습 필요).</li>
+</ul>
+<h3>8.4 논문 식의 범위</h3>
+<p>식 2와 부록 B는 한 토큰의 그래디언트 기댓값입니다. 실제 손실은 시퀀스 길이로 나눈 토큰 합이라(코드 <code>masked_mean</code>) 시퀀스 단위 이점이 모든 토큰에 같게 곱해집니다. 이점이 토큰과 독립이라는 가정은 유지되지만, 토큰 간 상관(같은 응답 안의 토큰들이 같은 이점을 받음)이 분산에 미치는 영향은 식 2에 없습니다. 이 분석은 단일 토큰 범주형만 열거했습니다.</p>
+<h3>8.5 클리핑 제거 실험이 보이는 것과 보이지 못하는 것</h3>
+<ol>
+<li>**(b) 클리핑 끔(구현)**은 갱신 횟수가 기본과 같지만(8/단계) 스크립트가 저장소에 없습니다(<code>04</code> D5). 코드에서 클리핑을 끄는 옵션은 <code>--use_policy_loss_wo_old_log_probs</code> 하나이며 이 옵션은 손실을 <code>−π_θ(y_t) Â</code>로 바꿉니다(비율 R = π_θ/π_old가 아니라 π_θ 자체). 클리핑만 제거하는 것이 아니라 토큰별 그래디언트 가중이 <code>π_θ</code>배가 됩니다. (b)가 이 옵션이었다면 <strong>클리핑 제거와 손실 가중 변경이 섞입니다.</strong> 어느 구현이었는지 확인하지 못했습니다.</li>
+<li><strong>(c), (d)는 같은 단계에서 갱신이 8분의 1</strong>입니다(그림 10 캡션이 인정). 기본 실행의 25단계(갱신 200회)와 (c), (d)의 200단계(갱신 200회)를 맞춰 비교하면 MATH-500에서 기본 53.5 대 (c) 49.4(+4.1점, Welch p = 0.31), 대 (d) 44.8(+8.7점, p = 0.09)이고 AMC@8은 +5.2점(p = 0.14), +8.6점(p = 0.028)입니다(<code>stats_checks_results.json</code>의 <code>update_matched_comparison</code>). <strong>갱신 횟수를 맞추면 클리핑 켬 대 끔의 차이가 18–23점에서 4–9점으로 줄고 대부분 유의하지 않습니다.</strong> 물론 무작위 보상의 이득이 수백 갱신 뒤에 나오므로(무작위는 42단계 = 336갱신에서 절반 증분) 200갱신 비교는 이 실행이 아직 오르기 전 구간을 비교합니다. 이 실험 설계가 &quot;클리핑이 이득의 원인이다&quot;를 확정하지 못하는 이유입니다.</li>
+<li><strong>클리핑이 신호를 주는가, 안정화하는가.</strong> 클리핑을 끈 변형은 평균이 시작과 같거나 낮고 표준편차가 10.8–18.7점이며 시드의 절반 가까이가 시작보다 낮아집니다. 기본(e)는 시드 9개 모두 시작 이상입니다. 클리핑(신뢰 영역)이 8번 갱신 동안 정책을 안정시켜 붕괴를 막고, 그 안에서 사전 행동 쪽으로 흐르는 표류가 살아남는다는 <strong>안정화 설명</strong>도 같은 자료에 맞습니다. 두 설명은 §8.1–8.3의 편향(신호) 메커니즘과 배타적이지 않으며 이 자료로 가를 수 없습니다. 구별하려면 클리핑 켬에서 갱신 횟수를 같은 8배 줄인 통제가 필요합니다.</li>
+<li>무작위 보상의 <strong>학습 정체 뒤 급상승</strong>(§5)은 편향이 누적되는 동역학과 맞지만, 단순한 표류(편향 없이 무작위 걷기 + 보존)로도 나올 수 있습니다. 이 분석은 구별하지 못했습니다.</li>
+</ol>
+<h2>9. 저자 자료 점검</h2>
+<h3>9.1 다수결 라벨의 정확도(저자 저장소 <code>code/data</code>)</h3>
+<p>다수결 라벨 자료는 모델마다 두 개입니다. 학습 전 모델이 프롬프트당 64개 응답에서 다수 답을 고른 전체 자료(<code>DeepScaleR_mv_labeled_&lt;모델&gt;</code>)와 그 가운데 정답과 다른 라벨의 부분집합(<code>..._incorrect</code>)입니다. 틀린 부분집합이 정확히 &quot;다수결 라벨 ≠ 정답&quot;이라면 <strong>다수결 라벨 정확도 = 1 − 틀린 부분집합 비율</strong>입니다(자료의 id 체계가 원 DeepScaleR와 달라 정규화한 문제 글로 합쳤습니다. 다수결 자료의 모든 행이 원 자료에 합쳐졌습니다).</p>
+<table>
+<thead>
+<tr>
+<th>모델</th>
+<th>라벨 수</th>
+<th>틀린 부분집합</th>
+<th>라벨 정확도(1 − 비율)</th>
+<th>라벨 = 정답 문자열 일치율(하한)</th>
+<th>다수결 보상 증분(그림 1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen2.5-Math-7B</td>
+<td>39,120</td>
+<td>15,267</td>
+<td><strong>61.0%</strong></td>
+<td>53.3%</td>
+<td>+27.1</td>
+</tr>
+<tr>
+<td>Qwen2.5-7B</td>
+<td>39,708</td>
+<td>19,405</td>
+<td>51.1%</td>
+<td>44.8%</td>
+<td>+31.9</td>
+</tr>
+<tr>
+<td>Qwen2.5-Math-1.5B</td>
+<td>39,708</td>
+<td>20,079</td>
+<td>49.4%</td>
+<td>43.5%</td>
+<td>(그림 2: +32.2)</td>
+</tr>
+<tr>
+<td>Llama3.1-8B-Instruct</td>
+<td>39,682</td>
+<td>27,166</td>
+<td>31.5%</td>
+<td>28.5%</td>
+<td>+7.2</td>
+</tr>
+<tr>
+<td>Llama3.2-3B-Instruct</td>
+<td>39,714</td>
+<td>26,212</td>
+<td>34.0%</td>
+<td>30.3%</td>
+<td>(그림 3: +6.5)</td>
+</tr>
+<tr>
+<td>Qwen2.5-1.5B</td>
+<td>39,708</td>
+<td>27,966</td>
+<td>29.6%</td>
+<td>25.9%</td>
+<td>(+49.4)</td>
+</tr>
+<tr>
+<td>OLMo2-7B-SFT</td>
+<td>39,708</td>
+<td>35,885</td>
+<td>9.6%</td>
+<td>8.7%</td>
+<td>(+2.3)</td>
+</tr>
+<tr>
+<td>OLMo2-7B</td>
+<td>39,708</td>
+<td>38,633</td>
+<td><strong>2.7%</strong></td>
+<td>2.5%</td>
+<td><strong>−6.4</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>다수결 라벨이 거의 다 틀린 OLMo2-7B(2.7%)에서 다수결 보상이 −6.4점</strong>이고 라벨이 61%인 Qwen2.5-Math-7B에서 +27.1점입니다. 그림 1의 네 모델로만 보면 라벨 정확도 순서(Qwen2.5-Math-7B 61, Qwen2.5-7B 51, Llama 32, OLMo 2.7)와 다수결 증분 순서(Qwen2.5-7B 31.9, Qwen2.5-Math-7B 27.1, Llama 7.2, OLMo −6.4)가 Qwen 두 모델의 자리만 바뀌고 Spearman ρ = 0.8입니다(점 4개라서 기술 통계일 뿐, 그림 <code>own_mv_labels.png</code>). 곧 <strong>&quot;다수결 보상이 듣는다&quot;는 &quot;라벨이 어느 정도 맞다&quot;와 함께 움직입니다.</strong> 논문의 &quot;틀린 라벨 보상&quot; 실험은 이 자료의 틀린 부분집합을 쓰므로, Qwen2.5-Math-7B에서 15,267행(전체의 39%)입니다.</li>
+<li><strong>틀린 부분집합의 일부(Qwen2.5-Math-7B 164/15,267 = 1.1%가 최대, 다른 모델은 대체로 0.4–0.8%)는 라벨이 정답 문자열과 같습니다</strong>(같은 프롬프트 글로 합친 원 자료 정답 목록에 있음). 원인은 중복 프롬프트(DeepScaleR는 40,315행 중 고유 프롬프트 39,097개)일 수 있으나 확인하지 않았습니다. 틀린 라벨 보상이 정답을 약간 섞어 주는 양이 1% 안팎이라 +24.1점을 설명하지 못합니다.</li>
+</ul>
+<h3>9.2 학습 집합과 MATH-500의 겹침</h3>
+<p>DeepScaleR 학습 집합(정규화한 문제 글 기준)과 MATH-500 500문항의 정확 일치가 <strong>3문항</strong>(중간 대수 문제 3개, 정답도 같음)이고 앞 100자 일치가 11문항입니다. AMC 83, AIME24 30, AIME25 30문항과는 정확 일치 0입니다. 곧 학습 집합의 직접 누출은 MATH-500의 0.6%(3문항, 0.6점)이고 무작위·틀린 라벨·형식 보상에서는 정답이 쓰이지 않으므로 누출이 보상에 들어가지 않습니다. <strong>사전학습 오염은 이 점검으로 알 수 없습니다</strong>(<code>02</code> §2의 후속 논문이 다루는 쟁점).</p>
+<h3>9.3 평가 집합 크기</h3>
+<p><code>MATH-TTT</code> 500, <code>AMC-TTT</code> 83, <code>AIME-TTT</code> 30, <code>AIME2025-TTT</code> 30문항입니다(<code>data_checks_results.json</code>). 논문 본문과 부록 A.2는 이 크기를 적지 않습니다. AMC가 83문항이라 AMC@8의 한 문항이 1.2점, AIME가 한 문항 3.3점(8표집 평균이라 0.42점 단위)입니다.</p>
+<h2>10. 학습이 필요해서 하지 못한 것</h2>
+<ul>
+<li>그림 1–3의 재현(300단계, 실행당 약 192 A100-시간. 그림 1·2·3·8·10에 실행 약 100개 이상)과 클리핑 켬 대 끔의 갱신 횟수 통제 실험, lorem ipsum 프롬프트에서 RL을 돌린 증분, 코드 추론 빈도의 직접 측정(응답이 필요함)은 GPU와 가중치가 필요해서 하지 않았습니다.</li>
+<li>문항별 정답 여부가 없어 쌍 비교 p는 범위만 냈습니다. 저자 평가 코드(<code>eval_checkpoint.py</code>)는 응답 전체를 저장하므로(<code>metadata</code>) 체크포인트를 돌리면 쌍 표를 얻을 수 있습니다.</li>
+</ul>
+</section>
+<section class="chapter"><h1>04. 논문 대 공식 코드 (D1–D11)와 주장 검증 (C1–C14)</h1>
+<p>공식 코드(github.com/ruixin31/Spurious_Rewards, 커밋 <code>33b9f85d5b09</code>, 2025-06-13)는 <code>repo/</code>에 얕게 clone해 <strong>정적으로만</strong> 읽었습니다(clone 256 MB, 그 가운데 <code>code/data</code>가 241 MB. 실행·설치·가중치 다운로드 없음). 저장소가 담은 것은 학습·평가 코드(<code>code/ttrl/</code>, TTRL과 OpenRLHF 기반), 학습 스크립트 4개(정답 Qwen, 정답 Llama 기반, 다수결, 무작위), 평가 스크립트 <code>eval_checkpoint.py</code>, 다수결 라벨링 스크립트, 학습·평가 데이터입니다. <strong>실행별 생성 결과, 클리핑 제거·γ 변형·복합 보상 스크립트, 학습 로그는 담지 않았습니다.</strong></p>
+<h2>1. 논문 대 코드 차이</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문</th>
+<th>코드</th>
+<th>판정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>부록 A.3: 학습률 5e-7 고정, 미니배치 128, 롤아웃 배치 64프롬프트, 프롬프트당 16응답, 온도 1, KL·엔트로피 항 없음. §4: ε_c = 0.2</td>
+<td><code>scripts/rlvr_deepscaler_grpo_qwen_random.sh</code>: <code>LR=5e-7</code>, <code>--actor_scheduler constant</code>, <code>--train_batch_size 128</code>, <code>--rollout_batch_size 64</code>, <code>--n_samples_per_prompt 16</code>, <code>--temperature 1.0</code>, <code>--init_kl_coef 0.00</code>(<code>--use_kl_loss</code>는 켬), <code>eps_clip</code> 기본 0.2(<code>train_ppo_naive.py</code> 168행), <code>--advantage_estimator group_norm</code>, bf16, DeepSpeed ZeRO-3와 Adam offload</td>
+<td><strong>일치.</strong> 1,024응답을 128씩 8번 갱신(롤아웃당 8회)하는 구조가 부록 B의 &quot;M번 갱신&quot;과 같습니다</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>식 1과 식 3에는 시퀀스 길이 정규화가 없고 부록 B의 기댓값 식(<code>1/길이</code>)에는 있음</td>
+<td><code>ttrl/models/loss.py</code>의 <code>PolicyLoss</code>: <code>ratio = exp(logp − old_logp)</code>, <code>−min(ratio·A, clamp(ratio, 1−ε, 1+ε)·A)</code>, <code>masked_mean(loss, mask, dim=-1).mean()</code> = 시퀀스 평균 후 배치 평균</td>
+<td>코드는 <code>1/길이</code>를 씁니다. 논문 식 1·3은 이를 빼고 부록 B 식은 넣어 <strong>본문 식과 부록 식이 서로 다릅니다.</strong> 길이 정규화는 <code>../dr_grpo/</code>가 지적한 GRPO 편향의 한 항이라 이 논문의 효과에 함께 들어 있습니다</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>부록 A.1, B.1.1: 이점 <code>(r − r̄)/σ</code>(표준편차 종류 미명시), σ = 0이면 Â = 0 가정</td>
+<td><code>experience_maker.py</code> 222–226행: <code>(r − mean)/(r.std(-1) + 1e-9)</code>, <code>std</code>는 <code>torch.std</code>(불편, ddof = 1)</td>
+<td>일치(σ = 0이면 0). 표준편차가 불편이라 모집단 표준편차보다 μ가 √(15/16)배(G = 16)로 작음(<code>03</code> §8.1)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>§2.2: 정답 보상은 &quot;verifiably correct&quot;, 형식 보상은 비어 있지 않은 <code>\boxed{}</code></td>
+<td>정답·틀린 라벨·평가 모두 <code>qwen_reward_fn</code> → <code>extract_answer(..., use_last_number=True)</code>(<code>qwen_math_parser.py</code> 534–588행): <code>\boxed</code>도 &quot;the answer is&quot;도 없으면 <strong>응답의 마지막 숫자</strong>를 답으로 씀. 형식 보상(<code>box_only_format</code>)만 <code>extract_answer_box_only</code>(박스 전용, 마지막 숫자 없음)를 씀. 채점은 <code>math_grade.grade_answer</code>(문자열 정규화 또는 sympy 동치, ×100·÷100 허용 없음)</td>
+<td><strong>논문에 없는 채점 규칙</strong>입니다(<code>../rl_incentivize_reasoning/</code> D4와 같은 종류). 형식 보상은 논문 서술과 일치하고, 정답·틀린 라벨·다수결 라벨링·평가는 박스 없는 응답의 마지막 숫자에도 점수를 줍니다. 표 5의 파싱률 78.9%(정의 미기재)가 박스 준수율이라면 기반 응답의 약 21%가 이 경로에 걸립니다. 기반과 RL에 다르게 작용하는 크기는 응답이 없어 잴 수 없습니다</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>§4, 그림 4, 10: &quot;클리핑을 끄는 세 변형&quot; — (i) 구현에서 끔, (ii) 미니배치 1,024로 키움, (iii) 롤아웃 8로 줄임</td>
+<td>변형 스크립트가 없음. 코드의 클리핑 관련 옵션은 <code>--use_policy_loss_wo_old_log_probs</code> 하나이며(<code>ppo_trainer.py</code> 127–128행) 이는 손실을 <code>−π_θ(y_t)·Â</code>(<code>PolicyLossWoOldLogProbs</code>: <code>ratio = exp(logp)</code>, 클립 없음)로 바꿈</td>
+<td>(ii), (iii)는 배치 크기 변경이라 코드로 확인할 것이 없습니다. <strong>(i)가 이 옵션이었다면 클리핑 제거에 더해 토큰별 그래디언트 가중이 π_θ배로 바뀝니다</strong>(R = π_θ/π_old가 아니라 π_θ 자체). 논문은 이 차이를 적지 않았고 어느 구현이었는지 확인할 수 없습니다(<code>03</code> §8.5)</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>부록 A.4: MATH-500 온도 0, pass@k 온도 0.6. 그림 2 등: AMC, AIME avg@8. 문항 수와 최대 생성 길이는 적지 않음</td>
+<td><code>eval_checkpoint.py</code>와 <code>data/*-TTT/test.json</code>: MATH-500 <strong>500</strong>문항 1표집(<code>--temperature 0</code>), AMC <strong>83</strong>문항 x 8, AIME24·AIME25 각 <strong>30</strong>문항 x 8(<code>--temperature_at_k 0.6</code>), <code>SamplingParams(max_tokens=3072)</code>. 학습 스크립트의 <code>--generate_max_len 3072</code>와 같음. README: &quot;온도 0 결과를 정확히 재현하려면 GPU 종류(기반 평가는 A100 80GB PCIe, 체크포인트 평가는 H200)와 <code>--shards</code>가 같아야 한다&quot;</td>
+<td>논문에 없는 값(문항 수, 최대 3,072토큰, 평가 기계)이 코드에 있습니다. <strong>같은 기반 모델이 그림 8에서 52.6%, 그림 1·2에서 49.4%로 측정된 것(16문항)이 README의 경고와 맞습니다</strong>(<code>03</code> §3). 최대 3,072토큰은 응답이 잘려 박스·답이 없는 경우에 영향을 줄 수 있습니다(크기 미측정)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>본문: 300단계(그림 1, 2, 3), 200단계(그림 4, 10). v1: 650단계(그림 11)</td>
+<td>스크립트 <code>--num_episodes 200</code>, <code>--max_samples 400000</code>, 학습 집합 40,315행(한 에피소드 = 약 630단계)</td>
+<td>단계 수를 정하는 인자가 스크립트에 없습니다. 논문의 300, 200, 650단계는 실행을 중간에 멈춘 결과로 보이며 코드로 확인하지 못했습니다. 300단계는 64프롬프트 x 300 = 19,200프롬프트(0.48 에폭)입니다</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>부록 A.2: DeepScaleR 학습</td>
+<td><code>code/data/DeepScaleR/train.json</code> 40,315행(고유 프롬프트 39,097), 다수결 라벨 자료 모델별 39,120–39,714행(601–1,195행 적음). MATH-500 500문항과 정규화한 문제 글이 정확히 일치하는 학습 행 3개</td>
+<td>논문이 학습 집합 크기를 적지 않습니다. 1,218개 중복 프롬프트(정답이 다르면 라벨 충돌)와 MATH-500 3문항 겹침은 작아서 주된 결과를 설명하지 못합니다(<code>03</code> §9.2)</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>본문: 시드 9개(그림 10), 실행별 곡선</td>
+<td>스크립트에 <code>--seed</code> 인자가 없어 기본 42(<code>train_ppo_naive.py</code> 183행)이고 무작위 보상은 표준 라이브러리 <code>random.random() &lt; rate</code>(<code>auto_verify.py</code> 7–8행, 프로세스별 난수 상태)</td>
+<td>시드 9개를 어떻게 만들었는지 코드로 확인할 수 없습니다. 무작위 보상이 표본마다 독립인지는 보상 함수가 도는 프로세스의 난수 초기화에 달렸고 이 분석은 확인하지 못했습니다</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>§5.2: 코드 추론 빈도 = 문자열 &quot;python&quot;을 포함한 응답의 비율. §5.3: &quot;python&quot; 보상</td>
+<td><code>contain_python_wo_backticks_reward_fn</code>: <code>&quot;python&quot; in generated_text.lower()</code>. 같은 파일의 <code>contain_python_reward_fn</code>은 &quot;```python&quot;(백틱 포함)</td>
+<td>지표(코드 추론 빈도)와 개입의 보상이 <strong>같은 문자열 검사</strong>입니다. &quot;python&quot; 단어가 자연어에 나와도 1이 되므로 지표는 실제 코드 추론의 대리이고, Python 보상은 그 대리를 직접 올리는 것입니다(<code>03</code> §7.1). 표 1의 &quot;코드 있음&quot; 분류도 같은 방식이라면 같은 한계입니다(본문이 분류 방법을 적지 않음)</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>—</td>
+<td>저장소에 LICENSE 파일 없음(GitHub API license: null). 체크포인트는 HF 컬렉션 <code>stellalisy/spurious-rewards</code>, 학습 기록은 W&amp;B <code>rx31/SpuriousRewardRLVR</code>로 링크(열지 않음). 저장소는 TTRL과 OpenRLHF 코드를 가져왔고 그 라이선스를 따르는지는 이 분석이 확인하지 못함</td>
+<td>재사용 조건이 불명이라 공개본에 코드와 저자 자료를 넣지 않았고 파생 수치와 직접 그린 그림만 넣었습니다</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>구현이 논문을 지지하는 부분.</strong> 무작위 보상 함수는 응답과 무관한 독립 베르누이(<code>int(random.random() &lt; rate)</code>), 클리핑 항의 식(<code>ratio.clamp(1 − ε, 1 + ε)</code>와 <code>min</code>)은 부록 B의 식과 같습니다. 곧 §4의 유도가 다루는 손실이 실제로 학습에 쓰인 손실입니다.</li>
+<li><strong>지원되지만 스크립트가 없는 것.</strong> <code>auto_verify.py</code>는 <code>_AND_</code>로 보상을 곱하는 복합 보상(부록 F), <code>no_repetition</code>(부록 G), <code>inverse_*</code>, <code>contain_python*</code>, <code>box_only_format</code>을 모두 구현합니다. 곧 부록 F·G는 <code>REWARD</code> 변수를 바꿔 코드 수준에서 재현 가능하지만 설정(모델, 단계 수)은 저장소에 없습니다.</li>
+</ul>
+<h2>2. 주장 검증 (C1–C14)</h2>
+<p>판정은 우리 재계산의 결과입니다. &quot;지지&quot;는 우리가 읽거나 계산한 값이 논문 서술과 맞는 경우, &quot;부분 지지&quot;는 방향은 맞으나 크기나 범위가 서술보다 좁은 경우입니다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>논문 주장</th>
+<th>판정</th>
+<th>근거와 단서</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>무작위·틀린 라벨·형식 보상이 Qwen2.5-Math-7B의 MATH-500을 +21.4, +24.1, +13.8점 올린다(A1)</td>
+<td><strong>지지, 단일 실행의 크기는 위쪽</strong></td>
+<td>막대·곡선 읽기와 일치(<code>03</code> §2.1). 500문항 쌍 검정 최악 p ≤ 1e-9(무작위 9e-8, 형식 0.0011). 클리핑을 켠 9시드에서 무작위 보상의 200단계 증분은 평균 +18.1 [+14.5, +21.7]이고 +21.4는 분포의 위쪽(<code>03</code> §4)</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>스푸리어스 보상이 정답 보상에 &quot;거의 맞먹는다&quot;(초록)</td>
+<td><strong>부분 지지</strong></td>
+<td>무작위는 정답 이득의 73.5%(격차 7.7점 = 39문항), 형식은 47%. 격차는 어떤 불일치 가정에서도 p &lt; 0.02(<code>03</code> §4.1)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>AMC·AIME에서도 같은 경향(A2)</td>
+<td><strong>AMC 수치 서술 불일치, AIME는 읽지 않음</strong></td>
+<td>본문 AMC 증분 다섯 수가 MATH-500 값과 같고 AMC 곡선의 읽은 값과 1.7–5.2점 다름(<code>03</code> §6). AIME(그림 12, 13)는 읽지 않았고 30문항이라 1문항 3.3점</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>효과가 모델 계열에 달렸다(Qwen 상승, 비 Qwen 정체·하락)(A4)</td>
+<td><strong>지지</strong></td>
+<td>모델 10개 x 보상 5개 곡선 읽기(<code>03</code> §5). Qwen 네 모델의 비무작위 보상 12셀이 모두 +13.8 이상, 비 Qwen 24셀 중 3.2점 이상의 양의 셀은 3개. 무작위 −11.5(Llama3.1-8B-Instruct), −8.3(OLMo2-7B)은 16문항 측정 잡음 밖</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>작은 모델일수록 무작위 보상의 이득이 작다(A5, 추측)</td>
+<td><strong>부분 지지</strong></td>
+<td>Qwen2.5-Math: 1.5B의 MATH-500 무작위 증분(+26.2)이 7B(+21.4)보다 큼(다만 1.5B는 138단계, 7B는 42단계 뒤 상승). AMC는 1.5B +4.7 대 7B +19.7. Qwen2.5-1.5B는 −2.1 대 7B +16.4</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>1-shot RL과 TTRL도 Qwen에서만 듣는다(A6)</td>
+<td><strong>1-shot 지지, TTRL 읽지 않음</strong></td>
+<td>그림 1의 1-shot: Qwen2.5-Math-7B +26.0, Qwen2.5-7B +13.2, Llama −2.2, OLMo2 −2.1(이 둘은 ±11문항, 측정 잡음 안). 그림 15(TTRL)는 읽지 않음</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>클리핑을 없애면 무작위 보상의 일관된 이득이 사라진다(A7)</td>
+<td><strong>부분 지지</strong></td>
+<td>평균이 시작 수준이고 사라지는 것은 맞음(<code>03</code> §4). 그러나 (b)는 구현이 불명(D5), (c)(d)는 갱신 횟수가 8분의 1이라 맞추면 차이가 4–9점(p 0.03–0.31), 제거 변형은 분산이 크고 시드의 절반 가까이가 시작보다 낮아져 &quot;신호 제거&quot;와 &quot;불안정&quot;이 섞임(<code>03</code> §8.5)</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>클리핑 항이 0이 아닌 기댓값 그래디언트(편향)를 주고 사전 확률이 높은 토큰을 키운다(A8, 식 2)</td>
+<td><strong>식은 지지, 원인 서술은 부분 지지, 크기는 미검증</strong></td>
+<td>전수 열거로 식 2가 6.1e-16 이내로 맞고 클리핑이 없으면 0(<code>03</code> §8.1). 대칭 섭동 격자에서 평균 방향이 확률 높은 토큰 쪽(<code>03</code> §8.3). 그러나 예의 원인(&quot;0.85 x 1.2 = 1.02 &gt; 1&quot;)이 없어도 방향이 나오고 부호가 격자점마다 섞임. LLM 규모의 실제 크기는 학습이 필요</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>γ가 0이 아니면 무작위 보상이 15–20점 오른다(A9, 부록 B)</td>
+<td><strong>지지</strong></td>
+<td>그림 8 읽기: 마지막 50단계 평균 증분이 기반 52.6 기준 +18.6–+20.0, 49.4 기준 +21.9–+23.3(<code>03</code> §3). 수렴 속도는 γ = 0.001에서 65% 도달이 123단계로 가장 늦고 γ = 0.001의 활성 그룹은 64개 중 약 1개(<code>03</code> §8.2)</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>코드 추론이 65.0% → 90% 이상으로 늘고 정답률과 상관된다(A10, 표 1, 그림 6)</td>
+<td><strong>부분 지지</strong></td>
+<td>표 1 산술이 네 열 중 셋에서 0.03점 이내로 맞고 Qwen2.5-Math-7B &quot;코드 없음 35.0&quot;만 어긋남(28.0이면 맞음, <code>03</code> §7.1). 빈도 변화 곡선은 읽지 않음. 코드 유무별 정확도의 차이는 문제 난이도와 섞임</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>코드 강제 프롬프트가 Qwen2.5-Math를 올리고 다른 모델을 떨어뜨린다(A11, 표 2)</td>
+<td><strong>지지(OLMo 둘은 불확정)</strong></td>
+<td>여덟 차이가 모두 맞음. Qwen2.5-Math 1.5B +121문항, 7B +75문항은 견고. OLMo2-7B −6문항(최악 p 0.59), OLMo2-7B-SFT −14문항(0.36)은 불확정(<code>03</code> §7.2)</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>성능 향상은 주로 자연어에서 코드로 바뀐 문항에서 나온다(A12, 표 3)</td>
+<td><strong>산술만 지지</strong></td>
+<td>세 행의 합이 99.9–100.0%. 응답이 없어 부분 기여를 다시 구하지 못함</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>기반의 프롬프트 민감도가 크다(부록 I, 표 5)</td>
+<td><strong>지지, 함의를 더함</strong></td>
+<td>표 5 산술이 맞음. lorem ipsum 프롬프트가 +19.4점(97문항)으로 무작위 보상 RL(+21.4)과 10문항 차이이고 이는 16문항의 측정 잡음보다 작음(<code>03</code> §7.4). &quot;스푸리어스 보상의 이득&quot;은 기본 프롬프트 기준선에 대한 값</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>RLVR 방법은 여러 모델에서, 무작위·형식 보상을 기준선으로 검증해야 한다(A13, §1, §7)</td>
+<td><strong>지지</strong></td>
+<td>위 C1, C4의 읽기가 근거. 이 권고는 다른 방법 논문에 적용할 수 있는 규약이고 이 논문 자체의 단일 실행·측정 잡음 한계(<code>03</code> §3, §4)에도 같이 적용됩니다</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 재현 가능성 정리</h2>
+<table>
+<thead>
+<tr>
+<th>논문 결과</th>
+<th>이 저장소로 재현?</th>
+<th>필요한 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>그림 1·2·3(300단계 학습 곡선)</td>
+<td>코드·데이터·스크립트(정답, 다수결, 무작위, Llama 기반)는 있음. 다른 보상은 <code>REWARD</code> 변수 변경</td>
+<td>8장 A100 x 약 24시간 x 실행 수십 개. 이 맥에서는 불가</td>
+</tr>
+<tr>
+<td>표 2(코드 강제 프롬프트)</td>
+<td><code>eval_checkpoint.py</code>는 프롬프트 변경이 필요(저장소는 첫 문장 강제 코드가 없음)</td>
+<td>모델 추론</td>
+</tr>
+<tr>
+<td>그림 4, 10(클리핑 제거, 시드 9개)</td>
+<td><strong>스크립트 없음</strong>(D5, D9)</td>
+<td>저자 문의</td>
+</tr>
+<tr>
+<td>표 1, 그림 6(코드 빈도)</td>
+<td>분류 코드 없음(D10)</td>
+<td>응답 파일 필요</td>
+</tr>
+<tr>
+<td>평가(MATH-500 등 기반·체크포인트 점수)</td>
+<td><code>eval_checkpoint.py</code>와 데이터 있음. 온도 0 재현은 GPU·shard에 따라 달라짐(D6)</td>
+<td>모델 추론(체크포인트는 HF 컬렉션)</td>
+</tr>
+</tbody>
+</table>
+</section></body></html>
