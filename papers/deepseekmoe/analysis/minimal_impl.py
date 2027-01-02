@@ -355,3 +355,119 @@ def expected_drop_fraction_topk(T: int, n_routed: int, k_active: int, capacity: 
     pmf = binom.pmf(list(ks), T, q)
     per_expert = float(sum((k - capacity) * p for k, p in zip(ks, pmf)))
     return n_routed * per_expert / (T * k_active)
+
+
+# --------------------------------------------------------------------------------------
+# 8. 장치 통신 모형 확장 (비균등 배정, 장치 제한 라우팅)과 허브 구성의 손실 곡면 (닫힌 식, 학습 없음)
+# --------------------------------------------------------------------------------------
+
+
+def elementary_symmetric(w: list[float], k_max: int) -> list[float]:
+    """e_0..e_kmax of w (동적 계획, 음수 항 없음). e_k(w) = sum over k-subsets of the product of weights."""
+    e = [1.0] + [0.0] * k_max
+    for x in w:
+        for j in range(k_max, 0, -1):
+            e[j] += x * e[j - 1]
+    return e
+
+
+def conditional_poisson_inclusion(w: list[float], k: int) -> list[float]:
+    """토큰이 K'-부분집합 S를 고를 확률이 prod_{i in S} w_i에 비례한다고 모형화할 때(조건부 푸아송 표집) 전문가 i가 뽑힐 확률.
+    pi_i = w_i e_{k-1}(w without i) / e_k(w). 합은 K'. 가중치가 모두 같으면 균등 무작위 부분집합(pi = K'/N')이다."""
+    ek = elementary_symmetric(w, k)[k]
+    out = []
+    for i, wi in enumerate(w):
+        rest = w[:i] + w[i + 1 :]
+        out.append(wi * elementary_symmetric(rest, k - 1)[k - 1] / ek)
+    return out
+
+
+def expected_devices_touched_weighted(w: list[float], k: int, device_of: list[int]) -> float:
+    """같은 모형(부분집합 확률 prop. prod w_i)에서 토큰이 닿는 서로 다른 장치 수의 기댓값.
+    장치 d가 안 닿을 확률 = e_k(장치 d 밖의 w) / e_k(w). 가중치가 같고 장치마다 전문가 수가 같으면 expected_devices_touched와 같다."""
+    ek = elementary_symmetric(w, k)[k]
+    total = 0.0
+    for d in sorted(set(device_of)):
+        outside = [x for x, dv in zip(w, device_of) if dv != d]
+        total += 1.0 - elementary_symmetric(outside, k)[k] / ek
+    return total
+
+
+def device_limited_touched(n_routed: int, k_active: int, n_devices: int, m_limit: int) -> dict:
+    """장치 제한 라우팅(DeepSeek-V2): 장치별 최고 점수가 높은 M개 장치를 고른 뒤 그 장치들의 전문가 중 상위 K'개를 고른다.
+    모든 전문가 점수가 서로 독립이고 같은 분포(교환 가능)라는 가정 아래 정확한 기댓값을 점수 순위 위의 동적 계획으로 구한다(표본 추출 없음).
+    반환: touched(닿는 장치 수 기댓값), retained(제한 없는 상위 K' 중 선택된 장치 안에 있는 비율의 기댓값), p_all_retained(제한이 선택을 바꾸지 않을 확률).
+    점수 내림차순으로 전문가를 한 개씩 펼치면 다음 전문가가 어느 장치인지는 남은 개수에 비례한다."""
+    per = n_routed // n_devices
+    M = min(m_limit, n_devices)
+    # (1) 닿는 장치 수: 상태 (s = 지금까지 본 장치 수, p = 뽑은 수). s < M인 동안 본 항목은 모두 뽑힌다.
+    dist = {(0, 0): 1.0}
+    touched = 0.0
+    frontier = dist
+    for p in range(k_active):
+        nxt: dict[tuple[int, int], float] = {}
+        for (s, pp), pr in frontier.items():
+            if s >= M:
+                nxt[(s, pp + 1)] = nxt.get((s, pp + 1), 0.0) + pr
+                continue
+            rem = n_routed - pp
+            seen = (s * per - pp) / rem
+            nxt[(s, pp + 1)] = nxt.get((s, pp + 1), 0.0) + pr * seen
+            nxt[(s + 1, pp + 1)] = nxt.get((s + 1, pp + 1), 0.0) + pr * (1.0 - seen)
+        frontier = nxt
+    for (s, _), pr in frontier.items():
+        touched += pr * s
+    # (2) 제한이 없었을 때의 상위 K' 중 선택된 장치 안에 있는 개수: 상태 (s, r = 유지된 수), 펼친 수 t
+    states = {(0, 0): 1.0}
+    for t in range(k_active):
+        nxt = {}
+        rem = n_routed - t
+        for (s, r), pr in states.items():
+            seen = (s * per - r) / rem
+            unseen = ((n_devices - s) * per - (t - r)) / rem
+            if seen > 0:
+                nxt[(s, r + 1)] = nxt.get((s, r + 1), 0.0) + pr * seen
+            if unseen > 0:
+                if s < M:
+                    nxt[(s + 1, r + 1)] = nxt.get((s + 1, r + 1), 0.0) + pr * unseen
+                else:
+                    nxt[(s, r)] = nxt.get((s, r), 0.0) + pr * unseen
+        states = nxt
+    e_r = sum(pr * r for (s, r), pr in states.items())
+    p_all = sum(pr for (s, r), pr in states.items() if r == k_active)
+    return {"touched": touched, "retained": e_r / k_active, "p_all_retained": p_all}
+
+
+def hub_config_loss(n_routed: int, k_active: int, h: int, eps: float, alpha: float = 1.0) -> float:
+    """허브 구성의 손실 닫힌 식. 모든 토큰이 같은 h개 허브를 고르고(평균 게이트 확률 eps), 나머지 K' - h 자리는 남은 N' - h개 전문가에
+    대칭으로 퍼진다(각 전문가의 평균 확률 (1 - h eps)/(N' - h)). f_hub = N'/K', f_non = N'(K' - h)/(K'(N' - h)).
+    L = alpha (h f_hub eps + (N' - h) f_non (1 - h eps)/(N' - h)). eps -> 0이면 alpha N'(K' - h)/(K'(N' - h))이고 h = K' - 1이면
+    03 §2.2의 N'/(K'(N' - K' + 1))이다."""
+    M = n_routed - h
+    f_hub = n_routed / k_active
+    f_non = n_routed * (k_active - h) / (k_active * M)
+    return alpha * (h * f_hub * eps + f_non * (1.0 - h * eps))
+
+
+def hub_bias_grads(n_routed: int, k_active: int, h: int, eps: float, alpha: float = 1.0) -> dict:
+    """허브 구성에서 전문가별 로짓 편향(모든 토큰에 같이 더해지는 스칼라)의 기울기 닫힌 식 (f 상수).
+    허브 하나: dL/db_hub = alpha eps (1 - h eps)(f_hub - f_non) > 0 (경사 하강이 허브 편향을 내림).
+    비허브 하나: dL/db_j = -alpha h eps (1 - h eps)(f_hub - f_non)/(N' - h) < 0 (편향이 오름).
+    정확한 식이고 고른 전문가의 확률이 1에 가깝다는 근사는 쓰지 않는다."""
+    M = n_routed - h
+    f_hub = n_routed / k_active
+    f_non = n_routed * (k_active - h) / (k_active * M)
+    core = alpha * eps * (1.0 - h * eps) * (f_hub - f_non)
+    return {"hub": core, "non_hub": -h * core / M, "f_hub": f_hub, "f_non": f_non}
+
+
+def hub_escape_steps(n_routed: int, k_active: int, h: int, g0: float, gap_total: float) -> float:
+    """보조 손실만의 경사 흐름(학습률 eta, 단위 eta*alpha = 1)에서 허브가 고른 전문가보다 g0 낮은 상태로 시작해, 고르지 않은 전문가
+    아래로 떨어질 때까지 걸리는 시간. gap_total = (고른 전문가 로짓) - (고르지 않은 전문가 로짓), 허브는 그 사이에 있다.
+    eps ~ exp(-g)이면 d exp(g)/dt = (N'/(N' - h))(f_hub - f_non)이라 t* = (exp(gap_total) - exp(g0)) / ((N'/(N' - h))(f_hub - f_non)).
+    허브 평균 확률 eps << 1과 모든 토큰이 같은 로짓 간격을 가진다는 가정. LM 손실의 기울기는 들어 있지 않다."""
+    M = n_routed - h
+    f_hub = n_routed / k_active
+    f_non = n_routed * (k_active - h) / (k_active * M)
+    rate = (n_routed / M) * (f_hub - f_non)
+    return (math.exp(gap_total) - math.exp(g0)) / rate

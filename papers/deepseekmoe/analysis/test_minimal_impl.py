@@ -452,3 +452,118 @@ def test_table1_humaneval_and_mbpp_entries_are_integer_counts():
     for v in mbpp:
         k = round(v * 500 / 100)
         assert round(100 * k / 500, 1) == v
+
+
+# ---- 8. 장치 통신 모형 확장과 허브 곡면 (R2, R3) ---------------------------------------------------
+
+
+def test_conditional_poisson_matches_enumeration_and_uniform_weights():
+    w = [1.0, 2.0, 0.5, 3.0, 1.5]
+    k = 2
+    combos = list(itertools.combinations(range(len(w)), k))
+    prob = [math.prod(w[i] for i in c) for c in combos]
+    z = sum(prob)
+    pi = [sum(p for c, p in zip(combos, prob) if i in c) / z for i in range(len(w))]
+    got = mi.conditional_poisson_inclusion(w, k)
+    assert got == pytest.approx(pi, abs=1e-12) and sum(got) == pytest.approx(k)
+    dev = [0, 0, 1, 1, 2]
+    exact = sum(p * len({dev[i] for i in c}) for c, p in zip(combos, prob)) / z
+    assert mi.expected_devices_touched_weighted(w, k, dev) == pytest.approx(exact, abs=1e-12)
+    # 가중치가 같으면 균등 부분집합의 닫힌 식과 일치
+    assert mi.expected_devices_touched_weighted([1.0] * 16, 6, [i // 2 for i in range(16)]) == pytest.approx(
+        mi.expected_devices_touched(16, 6, 8), abs=1e-12
+    )
+
+
+def test_device_limited_dp_matches_permutation_enumeration():
+    # N' = 6, D = 3 (장치당 2), K' = 3, M = 2: 모든 점수 순서(720가지)를 열거
+    N, D, K, M = 6, 3, 3, 2
+    dev = [i // 2 for i in range(N)]
+    touched = retained = p_all = 0.0
+    perms = list(itertools.permutations(range(N)))  # 점수 순위: perm[0]이 가장 높은 전문가
+    for perm in perms:
+        best: dict[int, int] = {}
+        for rank, e in enumerate(perm):
+            best.setdefault(dev[e], rank)  # 장치의 최고 순위
+        chosen_devs = set(sorted(best, key=best.get)[:M])
+        pool = [e for e in perm if dev[e] in chosen_devs][:K]
+        touched += len({dev[e] for e in pool})
+        top = perm[:K]
+        r = sum(dev[e] in chosen_devs for e in top)
+        retained += r / K
+        p_all += r == K
+    got = mi.device_limited_touched(N, K, D, M)
+    assert got["touched"] == pytest.approx(touched / len(perms), abs=1e-12)
+    assert got["retained"] == pytest.approx(retained / len(perms), abs=1e-12)
+    assert got["p_all_retained"] == pytest.approx(p_all / len(perms), abs=1e-12)
+
+
+def test_device_limited_limits():
+    for N, K, D in [(16, 2, 8), (64, 6, 8), (160, 6, 8)]:
+        full = mi.device_limited_touched(N, K, D, D)
+        assert full["touched"] == pytest.approx(mi.expected_devices_touched(N, K, D), abs=1e-12)
+        assert full["retained"] == pytest.approx(1.0) and full["p_all_retained"] == pytest.approx(1.0)
+        assert mi.device_limited_touched(N, K, D, 1)["touched"] == pytest.approx(1.0)
+        vals = [mi.device_limited_touched(N, K, D, M)["touched"] for M in range(1, D + 1)]
+        assert all(a <= b + 1e-12 for a, b in zip(vals, vals[1:]))
+        assert all(v <= M + 1e-12 for M, v in zip(range(1, D + 1), vals))
+
+
+def _hub_scores(N, K, h, T, eps, delta):
+    """허브 h개(확률 eps)를 모든 토큰이 고르고, 나머지 K - h 자리는 남은 N - h개 중 순환 구간으로 대칭으로 고르는 점수 [1, T, N]."""
+    M = N - h
+    s = torch.full((1, T, N), 0.0, dtype=torch.float64)
+    s[..., :h] = eps
+    for t in range(T):
+        chosen = [h + (t + j) % M for j in range(K - h)]
+        rest = 1.0 - h * eps - (M - (K - h)) * delta
+        for j in range(h, N):
+            s[0, t, j] = delta
+        for j in chosen:
+            s[0, t, j] = rest / (K - h)
+    return s
+
+
+@pytest.mark.parametrize("N,K,h", [(8, 3, 2), (8, 3, 1), (12, 4, 3), (12, 4, 2)])
+def test_hub_closed_form_loss_and_bias_gradients(N, K, h):
+    eps, delta = 0.004, 0.0005
+    M = N - h
+    T = 6 * M
+    s = _hub_scores(N, K, h, T, eps, delta)
+    assert torch.allclose(s.sum(-1), torch.ones(1, T, dtype=torch.float64))
+    r = mi.topk_route(s, K)
+    assert r["mask"][..., :h].all()  # 허브는 모든 토큰의 선택에 들어 있음
+    loss = mi.expert_balance_loss(s, r["mask"], K).item()
+    assert loss == pytest.approx(mi.hub_config_loss(N, K, h, eps), rel=1e-12)
+    # 로짓 편향의 기울기: s = softmax(z + b)일 때 b에 대한 autograd (f는 상수)
+    z = torch.log(s).clone()
+    b = torch.zeros(N, dtype=torch.float64, requires_grad=True)
+    p = torch.softmax(z + b, dim=-1)
+    f = mi.expert_load(r["mask"], K)
+    L = (f * p.mean(dim=1)).sum()
+    L.backward()
+    g = mi.hub_bias_grads(N, K, h, eps)
+    assert b.grad[0].item() == pytest.approx(g["hub"], rel=1e-9)
+    assert b.grad[h].item() == pytest.approx(g["non_hub"], rel=1e-9)
+    assert g["hub"] > 0 > g["non_hub"]
+
+
+def test_loss_is_mean_of_selected_expert_mean_scores():
+    """L = alpha (N'/K') mean_t sum_{i in S_t} P_i: 손실은 고른 전문가들의 배치 평균 점수 합이라, 평균 점수가 낮은 전문가를 고를수록 낮다."""
+    g = torch.Generator().manual_seed(3)
+    s = torch.softmax(torch.randn(2, 40, 12, generator=g, dtype=torch.float64) * 2, dim=-1)
+    r = mi.topk_route(s, 3)
+    P = s.mean(dim=1)
+    direct = (12 / 3) * torch.stack([(r["mask"][b] * P[b]).sum(-1).mean() for b in range(2)]).mean()
+    assert mi.expert_balance_loss(s, r["mask"], 3).item() == pytest.approx(direct.item(), rel=1e-12)
+
+
+def test_hub_swap_cost_sign_is_eps_versus_one_over_n_prime():
+    """토큰 하나가 허브 자리를 비허브 u로 바꾸면 손실이 alpha N'/(K'T) (P_u - P_hub)만큼 변한다. 부호는 eps < 1/N'이면 양수."""
+    N, K, h = 12, 4, 3
+    M = N - h
+    for eps, expect_positive in [(0.5 / N, True), (1.5 / N, False)]:
+        P_u = (1 - h * eps) / M
+        assert (P_u - eps > 0) == expect_positive
+    assert mi.hub_config_loss(64, 6, 5, 0.0) == pytest.approx(64 / (6 * 59))
+    assert mi.hub_escape_steps(64, 6, 5, 3.0, 10.0) > mi.hub_escape_steps(64, 6, 5, 3.0, 8.0) > 0
